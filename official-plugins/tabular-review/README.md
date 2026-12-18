@@ -1,13 +1,29 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 
-# 表格化审阅（tabular-review）
+# 表格化审阅（tabular-review）0.2.0
 
-一组文件 × 一组问题 → 一张审阅表。AI 逐份文件抽取答案，每个格子带原文引文，点「跳到原文」打开文件并定位；律师逐格确认或修改，最后导出 Excel（审阅表 + 证据明细两张表）。
+一组文件 × 一组问题 → 一张审阅表。宿主把每份文件全文读完、按列作答并逐字核验引文；插件只负责表格、核对与导出。
 
-- 形态：纯 Web 插件，工作区视图；权限 `file_read`（读项目文件文本）、`ai`（`ai.request`，按用户 Credits 计费）、`file_write`（`files.download` 导出）。
-- 最低宿主：0.81.0（`ui.openFile` 的 `locator` 与 `files.download` 在该版本加入，尚未发版）。
-- 设计文档：`docs/plans/stella-alignment/tabular-review.md`。
+- 形态：纯 Web 插件，工作区视图；权限 `file_read`、`ai`、`file_write`（`files.download` 导出）。
+- 宿主接口（dev-board#2506，见 `docs/PLUGIN_SPEC.md` §8.4「文档库与逐份提取」）：`docs.*` 存表，`extract.*` 运行与取结果，
+  `extract.passage` 取原文上下文，`ai.status` / `ai.signIn` 就地登录，`ui.openFile` 带 `{fileId, locator:{quote, occurrence, page}}`。
+  本版 SDK 没有这些方法的糖衣，一律 `awd.call(方法, 参数)`。老宿主回 `unknown_method` 时只显示升级提示。
+- `minHostVersion` 仍是 0.81.0（仓库规则：发版提交再抬）；在没有 `docs.*` 的宿主上会显示升级提示。
+
+## 界面
+
+表始终在屏幕上；点格子在右侧栏看短答案、一句理由和原文上下文（高亮引文，补充协议改掉的旧条款灰色删除线）；
+「在原文中打开」是次要动作。方向键移动，Enter 打开 / 确认并下移，E 修改，R 重跑此格，O 打开原文，Esc 逐层关闭。
+计数行把每份文件、每个格子归到一类（数字相加等于总数），点一下就筛选。首次是一屏设置页，之后从「文件」「问题」按钮和列头菜单改。
+模板：并购尽调 · 重大合同、借款合同、股东协议 / 投资协议、保密协议、租赁合同、空白。
+
+## 数据
+
+一张表是一个 `docs` 文档（`kind: tabular-review.table`）：`meta`、`view`（排序、筛选、列宽）、`col:<id>`（标题、问题、类型、补充说明）、
+`row:<fileId>`（以文件 id 为键，改名不丢行）、`rv:<fileId>:<colId>`（律师的确认 / 修改，`docs.patch` 带 `ifVersions`）。
+AI 答案在宿主的 `extract.results` 里，运行从不写律师层，所以已确认 / 已修改的格子不会被覆盖；重跑时它们进 `skip`，不再付费。
+改了问题的格子由插件按 `promptHash` 比较标「待重跑」，旧答案保留。0.1.2 存在插件 KV 里的表会在第一次打开时导入「审阅表（旧版迁移）」（只迁律师确认 / 修改过的格子），然后清掉 KV。
 
 ## 开发
 
@@ -17,11 +33,7 @@ NODE_PATH=frontend/node_modules node --test official-plugins/tabular-review/test
 ./official-plugins/tabular-review/build.sh                          # 测试并打 dist/tabular-review-<版本>.zip（含 SDK）
 ```
 
-本地试装：把 zip 解压到 `backend/plugins/tabular-review/`（桌面版为 `~/.aiworkdeck/plugins/tabular-review/`），在插件广场点「重新扫描」。上架需走 `docs/PLUGIN_DISTRIBUTION.md` 的审核签名流程。
-
-## 已知限制（第一期）
-
-- 审阅表保存在插件 KV（64 KB 上限），文件或问题较多时可能存不下，界面会提示及时导出。
-- PDF 只按引文定位（显示引文卡片），没有页码高亮；扫描件需先做 OCR。
-- 每份文件最多审阅前 8 段（约 10 万字），超出部分在行内注明。
-- 只导出 Excel；Word 导出见设计文档第二期。
+文件：`web/panel.js`（界面与状态）、`web/table-model.js`（归类、计数、筛选排序、运行范围、哈希、迁移、导出行，纯逻辑）、
+`web/grid.js`（行虚拟化）、`web/bridge.js`（桥调用与分页）、`web/templates.js`、`web/docx.js`（Word 写出器）、`web/ui.js`（只用 textContent 拼 DOM）。
+`web/review-core.js` 与 `web/xlsx.js` 由 pitch-materials 逐字节复用，改动须同步那边并抬它的版本（本版两者均未改）。
+测试与截图说明见 `tests/README.md`。

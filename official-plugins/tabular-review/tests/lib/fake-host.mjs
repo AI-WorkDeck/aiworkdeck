@@ -1,0 +1,352 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// 假宿主：在内存里实现插件桥的 docs.* / extract.* / ai.* / files.* / storage.* / ui.openFile / files.download，
+// 形状照 docs/PLUGIN_SPEC.md §8.4 与 phase2/contract-changes.md。Node 测试与无头浏览器截图共用（不依赖 node 模块）。
+// 运行是按步推进的模拟：每次 extract.status 推进一步（autoStep），或由测试显式 step()。
+
+const ACTIVE = ['queued', 'reading', 'awaiting_confirmation', 'running']
+const UNREADABLE = ['no_text_layer', 'empty', 'corrupt', 'encrypted', 'unsupported', 'no_permission']
+
+export function bridgeError(code, message) {
+  const e = new Error(message || code)
+  e.code = code
+  return e
+}
+
+/**
+ * opts:
+ *   files: [{ id, path, name, size }]
+ *   text(fileId) → 全文（extract.passage 用）
+ *   answer(fileId, col) → 单元格的答案部分 { basis, verified, value, quotes, detail?, conflict?, looked? }
+ *   failures: { fileId: failureClass }     读不了 / 没读成
+ *   partial: { fileId: 0..1 }              只读到一部分（too_large）
+ *   hash(col) → promptHash                 与宿主同一算法
+ *   ai: { ready, reason?, channel }
+ *   confirmAbove: 估算调用超过此数进 awaiting_confirmation
+ *   onConfirm: async (run) → boolean       宿主费用确认框
+ *   onSignIn: async () → boolean
+ */
+export function createFakeHost(opts = {}) {
+  opts = Object.fromEntries(Object.entries(opts).filter(([, v]) => v !== undefined))
+  const o = Object.assign({
+    projectId: '5', files: [], kv: {}, failures: {}, partial: {}, filesPerStep: 3, centsPerCall: 0.08, currency: 'USD',
+    confirmAbove: 300, autoStep: true, ai: { ready: true, channel: 'platform' }, unknown: [],
+    onConfirm: async () => true, onSignIn: async () => true,
+    text: () => '', answer: defaultAnswer, hash: () => 'h'
+  }, opts)
+  const docs = new Map()
+  const runs = new Map()
+  const tables = new Map() // tableId → { seq, cells: Map(fileId:colId → cell) }
+  const stamps = new Map(o.files.map((f) => [String(f.id), 's1']))
+  const log = []
+  let nDoc = 0; let nRun = 0
+  const now = () => new Date(Date.UTC(2026, 11, 18, 10, 32, 0) + log.length * 1000).toISOString()
+
+  function table(id) {
+    if (!tables.has(id)) tables.set(id, { seq: 0, cells: new Map() })
+    return tables.get(id)
+  }
+  function writeCell(tableId, cell) {
+    const T = table(tableId)
+    T.seq += 1
+    const c = Object.assign({}, cell, { seq: T.seq, updatedAt: now() })
+    T.cells.set(c.fileId + ':' + c.columnId, c)
+    return c
+  }
+  function fileOf(id) { return o.files.find((f) => String(f.id) === String(id)) }
+
+  // ------------------------------------------------------------ docs.*
+  function docView(d) {
+    let size = 0
+    d.entries.forEach((e) => { size += JSON.stringify(e.value).length })
+    return { id: d.id, name: d.name, kind: d.kind, version: d.version, updatedAt: d.updatedAt, updatedBy: 'Me', entryCount: d.entries.size, sizeChars: size }
+  }
+  function docGet(id) {
+    const d = docs.get(id)
+    if (!d) throw bridgeError('not_found', 'Document not found')
+    return d
+  }
+
+  // ------------------------------------------------------------ extract.*
+  function activeRun(tableId) {
+    for (const r of runs.values()) if (r.tableId === tableId && ACTIVE.includes(r.status)) return r
+    return null
+  }
+  function latestRun(tableId) {
+    let last = null
+    for (const r of runs.values()) if (r.tableId === tableId) last = r
+    return activeRun(tableId) || last
+  }
+  function statusView(r) {
+    if (!r) return { run: null, files: [] }
+    const files = r.files.map((f) => Object.assign({}, f, { windows: f.windowsDone + '/' + f.windowsTotal, retryable: !!f.failureClass && !UNREADABLE.includes(f.failureClass) }))
+    const done = r.files.filter((f) => f.status === 'done' || f.status === 'failed').length
+    const cellsDone = r.files.reduce((n, f) => n + (f.status === 'done' || f.status === 'failed' ? f.cols.length : 0), 0)
+    const finished = !ACTIVE.includes(r.status)
+    return {
+      run: {
+        id: r.id, tableId: r.tableId, status: r.status, phase: r.status === 'awaiting_confirmation' ? 'confirming' : r.status === 'running' ? 'extracting' : finished ? 'finished' : 'reading',
+        language: r.language,
+        counts: { filesTotal: r.files.length, filesRead: done, filesPartial: r.files.filter((f) => f.charsRead < f.charsTotal && f.status === 'done').length, filesFailed: r.files.filter((f) => f.status === 'failed').length, filesDone: done, cellsTotal: r.cellsTotal, cellsDone, calls: r.calls },
+        estimate: { calls: r.estCalls, windows: r.files.length, cents: r.estCalls * o.centsPerCall, currency: o.currency },
+        cost: { estimateCents: r.estCalls * o.centsPerCall, settledCents: r.settled ? r.calls * o.centsPerCall : null, settled: !!r.settled, channel: o.ai.channel || 'platform', currency: o.currency },
+        needsConfirmation: r.status === 'awaiting_confirmation',
+        remainingFiles: r.files.filter((f) => f.status !== 'done' && f.status !== 'failed').length,
+        createdAt: r.createdAt, confirmedAt: null, finishedAt: finished ? now() : null, error: r.error || null
+      },
+      files
+    }
+  }
+  function finishFile(r, f) {
+    const cls = o.failures[f.fileId]
+    const frac = o.partial[f.fileId]
+    r.calls += Math.max(1, Math.ceil(f.cols.length / 10))
+    if (cls) {
+      f.status = 'failed'; f.failureClass = cls
+      f.failureDetail = 'fixed host sentence'
+      f.cols.forEach((col) => writeCell(r.tableId, baseCell(f.fileId, col, r, { basis: 'not_read', verified: false, value: { type: col.type }, quotes: [], failure: { class: cls, detail: 'fixed host sentence', retryable: !UNREADABLE.includes(cls) } })))
+      return
+    }
+    f.status = 'done'
+    f.windowsDone = f.windowsTotal
+    f.charsRead = frac ? Math.floor(f.charsTotal * frac) : f.charsTotal
+    f.fullyRead = !frac
+    if (frac) f.failureClass = 'too_large'
+    f.cols.forEach((col) => {
+      const a = o.answer(f.fileId, col, { partial: !!frac })
+      const looked = { windows: f.windowsTotal + '/' + f.windowsTotal, chars: f.charsRead + '/' + f.charsTotal }
+      let cell = Object.assign({ verified: true, quotes: [], value: { type: col.type } }, a, { looked: Object.assign(looked, a.looked || {}) })
+      if (frac && cell.basis === 'silent') cell = Object.assign(cell, { basis: 'not_read', failure: { class: 'too_large', detail: 'fixed host sentence', retryable: false } })
+      writeCell(r.tableId, baseCell(f.fileId, col, r, cell))
+    })
+  }
+  function baseCell(fileId, col, r, rest) {
+    return Object.assign({ fileId: String(fileId), columnId: col.id, runId: r.id, promptHash: o.hash(col), status: 'done', stamp: stamps.get(String(fileId)) }, rest)
+  }
+  function settle(r) {
+    if (r.files.some((f) => f.status === 'queued' || f.status === 'running' || f.status === 'reading')) return
+    r.status = r.files.some((f) => f.status === 'failed' || f.charsRead < f.charsTotal) ? 'partial' : 'done'
+  }
+  /** 推进所有活动运行一步：正在读的读完，再从队列里拿 filesPerStep 份开始读 */
+  function step() {
+    for (const r of runs.values()) {
+      if (r.status !== 'running' && r.status !== 'reading' && r.status !== 'queued') continue
+      r.status = 'running'
+      r.files.filter((f) => f.status === 'running').forEach((f) => finishFile(r, f))
+      r.files.filter((f) => f.status === 'queued').slice(0, o.filesPerStep).forEach((f) => {
+        f.status = 'running'
+        f.cols.forEach((col) => {
+          const prev = table(r.tableId).cells.get(f.fileId + ':' + col.id)
+          writeCell(r.tableId, Object.assign({}, prev || baseCell(f.fileId, col, r, { basis: null, verified: false, value: { type: col.type }, quotes: [] }), { status: 'running', runId: r.id }))
+        })
+      })
+      settle(r)
+    }
+  }
+  function stopUnfinished(r, status) {
+    r.status = status
+    r.files.forEach((f) => {
+      if (f.status === 'done' || f.status === 'failed') return
+      f.status = 'cancelled'
+      f.cols.forEach((col) => {
+        const prev = table(r.tableId).cells.get(f.fileId + ':' + col.id)
+        if (prev && prev.basis) writeCell(r.tableId, Object.assign({}, prev, { status: 'done' }))
+        else writeCell(r.tableId, baseCell(f.fileId, col, r, { basis: 'not_read', verified: false, value: { type: col.type }, quotes: [], failure: { class: 'cancelled', detail: 'stopped', retryable: true } }))
+      })
+    })
+  }
+
+  // ------------------------------------------------------------ 调用入口
+  async function call(method, params = {}) {
+    log.push({ method, params: JSON.parse(JSON.stringify(params, (k, v) => (v instanceof Uint8Array ? '[bytes:' + v.length + ']' : v))) })
+    if (o.unknown.includes(method) || o.unknown.includes(method.split('.')[0] + '.*')) throw bridgeError('unknown_method', 'Unknown method: ' + method)
+    switch (method) {
+      case 'context.get': return { projectId: o.projectId }
+      case 'files.list': return { files: o.files.map((f) => ({ id: String(f.id), path: f.path, name: f.name || f.path.split('/').pop(), size: f.size || 1000 })) }
+      case 'storage.get': return { key: params.key, value: o.kv[params.key] === undefined ? null : JSON.parse(JSON.stringify(o.kv[params.key])) }
+      case 'storage.set': o.kv[params.key] = params.value; return {}
+      case 'events.subscribe': case 'events.unsubscribe': return { subscribed: [] }
+      case 'ui.openFile': case 'ui.toast': return {}
+      case 'files.download': return { started: true, name: params.name }
+      case 'ai.status': return Object.assign({}, o.ai)
+      case 'ai.signIn': { const ok = await o.onSignIn(); if (ok) o.ai = { ready: true, channel: 'platform' }; return { connected: !!ok } }
+
+      case 'docs.list': return { docs: [...docs.values()].filter((d) => !params.kind || d.kind === params.kind).map(docView) }
+      case 'docs.create': {
+        const id = 'doc' + (++nDoc)
+        const d = { id, name: params.name, kind: params.kind, version: 0, entries: new Map(), updatedAt: now() }
+        docs.set(id, d)
+        return { doc: docView(d) }
+      }
+      case 'docs.get': {
+        const d = docGet(params.id)
+        let keys = [...d.entries.keys()].sort()
+        if (params.prefix) keys = keys.filter((k) => k.startsWith(params.prefix))
+        if (params.keys) keys = keys.filter((k) => params.keys.includes(k))
+        if (params.after) keys = keys.filter((k) => k > params.after)
+        const limit = Math.min(params.limit || 500, 2000)
+        const page = keys.slice(0, limit)
+        const out = { doc: docView(d), entries: page.map((k) => ({ key: k, value: JSON.parse(JSON.stringify(d.entries.get(k).value)), version: d.entries.get(k).version })) }
+        if (keys.length > limit) out.next = page[page.length - 1]
+        return out
+      }
+      case 'docs.patch': {
+        const d = docGet(params.id)
+        const set = params.set || {}; const remove = params.remove || []
+        if (Object.keys(set).length + remove.length > 500) throw bridgeError('quota_exceeded', 'Too many entries in one patch')
+        const conflicts = []
+        Object.entries(params.ifVersions || {}).forEach(([k, v]) => {
+          const cur = d.entries.get(k)
+          const have = cur ? cur.version : 0
+          if (have !== v) conflicts.push({ key: k, version: have, value: cur ? cur.value : null, updatedBy: 'Li Wei' })
+        })
+        if (conflicts.length) return { version: d.version, entries: [], conflicts }
+        d.version += 1
+        const entries = []
+        Object.entries(set).forEach(([k, v]) => {
+          if (!/^[A-Za-z0-9:._-]{1,160}$/.test(k)) throw bridgeError('invalid_params', 'Bad key ' + k)
+          if (JSON.stringify(v).length > 16000) throw bridgeError('quota_exceeded', 'Value too large')
+          const cur = d.entries.get(k)
+          const e = { value: JSON.parse(JSON.stringify(v)), version: (cur ? cur.version : 0) + 1 }
+          d.entries.set(k, e)
+          entries.push({ key: k, version: e.version })
+        })
+        remove.forEach((k) => d.entries.delete(k))
+        d.updatedAt = now()
+        return { version: d.version, entries }
+      }
+      case 'docs.rename': docGet(params.id).name = params.name; return {}
+      case 'docs.delete': docs.delete(params.id); tables.delete(params.id); return {}
+
+      case 'extract.start': {
+        const tableId = params.tableId
+        docGet(tableId)
+        if (!o.ai.ready) throw bridgeError('ai_unavailable', 'Sign in first')
+        if (activeRun(tableId)) throw bridgeError('run_in_progress', 'An extraction is already running for this table')
+        if (params.files.length > 500 || params.columns.length > 30) throw bridgeError('invalid_params', 'Too large')
+        const skip = new Set((params.skip || []).map(([f, c]) => f + ':' + c))
+        const id = 'run' + (++nRun)
+        const files = params.files.map((fid) => {
+          const total = Math.max((o.text(fid) || '').length, 10000)
+          return { fileId: String(fid), status: 'queued', charsRead: 0, charsTotal: total, windowsDone: 0, windowsTotal: 1, fullyRead: false, failureClass: null, failureDetail: null,
+            cols: params.columns.filter((c) => !skip.has(fid + ':' + c.id)) }
+        })
+        const cellsTotal = files.reduce((n, f) => n + f.cols.length, 0)
+        if (cellsTotal > 10000) throw bridgeError('invalid_params', 'Too many cells')
+        const estCalls = files.reduce((n, f) => n + Math.max(1, Math.ceil(f.cols.length / 10)), 0)
+        const r = { id, tableId, language: params.language, files, cellsTotal, estCalls, calls: 0, status: estCalls > o.confirmAbove ? 'awaiting_confirmation' : 'reading', createdAt: now(), columns: params.columns, skip: params.skip || [] }
+        runs.set(id, r)
+        files.forEach((f) => f.cols.forEach((col) => {
+          const prev = table(tableId).cells.get(f.fileId + ':' + col.id)
+          writeCell(tableId, Object.assign({}, prev || baseCell(f.fileId, col, r, { basis: null, verified: false, value: { type: col.type }, quotes: [] }), { status: 'pending', runId: id }))
+        }))
+        return { runId: id }
+      }
+      case 'extract.status': {
+        if (o.autoStep) step()
+        if (params.runId) { const r = runs.get(params.runId); if (!r) throw bridgeError('not_found', 'Run not found'); return statusView(r) }
+        return statusView(latestRun(params.tableId))
+      }
+      case 'extract.results': {
+        const T = table(params.tableId)
+        const since = params.sinceSeq || 0
+        const maxSeq = T.seq
+        const limit = Math.min(params.limit || 1000, 1000)
+        const all = [...T.cells.values()].filter((c) => c.seq > since && c.seq <= maxSeq).sort((a, b) => a.seq - b.seq)
+        const page = all.slice(0, limit).map((c) => {
+          const out = JSON.parse(JSON.stringify(c))
+          if (out.status === 'done' && out.stamp && stamps.get(out.fileId) !== out.stamp) out.status = 'stale_file'
+          delete out.stamp
+          return out
+        })
+        const res = { cells: page, maxSeq }
+        if (all.length > limit) res.next = page[page.length - 1].seq
+        return res
+      }
+      case 'extract.confirm': {
+        const r = runs.get(params.runId)
+        if (!r || r.status !== 'awaiting_confirmation') throw bridgeError('invalid_state', 'Not awaiting confirmation')
+        if (!(await o.onConfirm(r))) throw bridgeError('declined', 'The user declined the cost')
+        r.status = 'reading'
+        return {}
+      }
+      case 'extract.cancel': {
+        const r = runs.get(params.runId)
+        if (!r || !ACTIVE.includes(r.status)) throw bridgeError('invalid_state', 'Not running')
+        stopUnfinished(r, 'cancelled')
+        return {}
+      }
+      case 'extract.resume': {
+        const r = runs.get(params.runId)
+        if (!r || !['interrupted', 'cancelled', 'partial', 'failed'].includes(r.status)) throw bridgeError('invalid_state', 'Cannot resume')
+        r.files.forEach((f) => { if (f.status === 'cancelled' || f.status === 'queued' || (f.status === 'failed' && !UNREADABLE.includes(f.failureClass)) || (f.status === 'done' && f.failureClass === 'model_error')) { f.status = 'queued'; f.failureClass = null } })
+        r.error = null
+        r.status = 'reading'
+        return {}
+      }
+      case 'extract.passage': {
+        const text = o.text(params.fileId) || ''
+        let at = -1
+        for (let i = 0, from = 0; i < (params.occurrence || 1); i++) { at = text.indexOf(params.quote, from); if (at < 0) break; from = at + 1 }
+        if (at < 0) throw bridgeError('not_found', 'The quote was not found in the document')
+        const b = params.before == null ? 200 : params.before; const a = params.after == null ? 200 : params.after
+        const out = { before: text.slice(Math.max(0, at - b), at), match: text.slice(at, at + params.quote.length), after: text.slice(at + params.quote.length, at + params.quote.length + a) }
+        if (o.pageOf) { const p = o.pageOf(params.fileId, at); if (p) out.page = p }
+        return out
+      }
+    }
+    throw bridgeError('unknown_method', 'Unknown method: ' + method)
+  }
+
+  return {
+    call, step, log, docs, runs, tables, opts: o,
+    /** 后端重启：所有活动运行标为 interrupted（不自动继续） */
+    interrupt() { for (const r of runs.values()) if (ACTIVE.includes(r.status)) stopUnfinished(r, 'interrupted') },
+    /** 调用额度用完（contract-changes 17/18）：正在读的文件只答出第一列，其余格与没开始的文件都是 not_read + model_error；状态 partial，run.error 说明原因 */
+    budgetStop(error) {
+      for (const r of runs.values()) {
+        if (!ACTIVE.includes(r.status)) continue
+        const me = (f, col) => writeCell(r.tableId, baseCell(f.fileId, col, r, { basis: 'not_read', verified: false, value: { type: col.type }, quotes: [], failure: { class: 'model_error', detail: 'fixed host sentence', retryable: true } }))
+        r.files.forEach((f) => {
+          if (f.status === 'done' || f.status === 'failed') return
+          if (f.status === 'running') {
+            const [first, ...rest] = f.cols
+            if (first) { const a = o.answer(f.fileId, first, {}); writeCell(r.tableId, baseCell(f.fileId, first, r, Object.assign({ verified: true, quotes: [], value: { type: first.type } }, a, { looked: { windows: '1/1', chars: f.charsTotal + '/' + f.charsTotal } }))) }
+            rest.forEach((col) => me(f, col))
+            f.status = 'done'; f.charsRead = f.charsTotal; f.failureClass = 'model_error'
+          } else {
+            f.cols.forEach((col) => me(f, col))
+            f.status = 'failed'; f.failureClass = 'model_error'
+          }
+        })
+        r.status = r.files.some((f) => f.status === 'done') ? 'partial' : 'failed'
+        r.error = error || 'The run reached its call limit and stopped.'
+      }
+    },
+    finishAll() { for (let i = 0; i < 1000; i++) { if (![...runs.values()].some((r) => ACTIVE.includes(r.status) && r.status !== 'awaiting_confirmation')) return; step() } },
+    touch(fileId) { stamps.set(String(fileId), 's' + Math.random()) },
+    calls: (method) => log.filter((l) => l.method === method)
+  }
+}
+
+/** 默认答案：每份文件按列给一个确定的结果，够界面用 */
+export function defaultAnswer(fileId, col) {
+  if (col.type === 'yesno') return { basis: 'clause', verified: true, value: { type: 'yesno', bool: true, text: 'Yes', reason: 'Clause 9' }, quotes: [{ text: 'quote ' + fileId, locator: { type: 'docx', quote: 'quote ' + fileId, occurrence: 1 }, window: 1 }] }
+  return { basis: 'clause', verified: true, value: { type: col.type, text: 'Answer ' + fileId + ' ' + col.id, reason: 'Found in clause 9' }, quotes: [{ text: 'quote ' + fileId, locator: { type: 'docx', quote: 'quote ' + fileId, occurrence: 1 }, window: 1 }] }
+}
+
+/** 给 JSDOM 或浏览器里的面板用：把假宿主包成 SDK 的样子（ready / call / files.list / storage / events / theme） */
+export function sdkFor(host, context) {
+  const call = (m, p) => host.call(m, p || {})
+  return {
+    version: 'fake',
+    context,
+    ready: async () => context,
+    call,
+    files: { list: async () => (await call('files.list')).files, read: (path) => call('files.read', { path }) },
+    storage: { get: async (key) => (await call('storage.get', { key })).value, set: (key, value) => call('storage.set', { key, value }) },
+    events: { on() { return () => {} } },
+    theme: { get: () => ({ mode: context.theme || 'light', tokens: {} }), onChange() { return () => {} } },
+    ui: { toast: (message) => call('ui.toast', { message }), openFile: (path) => call('ui.openFile', { path }) }
+  }
+}

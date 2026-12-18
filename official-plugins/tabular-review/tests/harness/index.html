@@ -1,0 +1,25 @@
+<!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>tabular-review fake host</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #EDF2F0; font: 12px -apple-system, 'PingFang SC', sans-serif; }
+  body.dark { background: #151A19; }
+  /* 示意的工作台框：左栏 64px、顶栏 44px、右侧 AI 栏 40px、状态栏 26px；插件只占中间这一栏 */
+  #pane { position: absolute; top: 80px; left: 64px; right: 56px; bottom: 34px; border: 1px solid #E3EAE6; border-radius: 8px; overflow: hidden; background: #F9FBFA; }
+  body.dark #pane { border-color: #252C2A; background: #1C2221; }
+  #tab { position: absolute; top: 44px; left: 72px; height: 36px; display: flex; align-items: flex-end; color: #465250; font-weight: 600; }
+  body.dark #tab { color: #B5BFBB; }
+  iframe { border: 0; width: 100%; height: 100%; display: block; }
+  body.bare #pane { inset: 0; border: 0; border-radius: 0; } body.bare #tab { display: none; }
+</style>
+</head>
+<body>
+<div id="tab"></div>
+<div id="pane"><iframe id="plugin" sandbox="allow-scripts allow-forms" title="plugin"></iframe></div>
+<script type="module" src="/harness/harness.mjs"></script>
+</body>
+</html>

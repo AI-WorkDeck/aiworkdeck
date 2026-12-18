@@ -1,0 +1,65 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// DOM 小工具：只用 createElement + textContent 拼界面，数据永远不进 innerHTML。图标是 16px 线性 SVG。
+(function (root) {
+  'use strict';
+  const SVG = 'http://www.w3.org/2000/svg';
+
+  /** h('button', { class, text, title, data: {...}, on: {click}, attrs: {...} }, children...) */
+  function h(tag, opts, ...children) {
+    const el = document.createElement(tag);
+    const o = opts || {};
+    if (o.class) el.className = o.class;
+    if (o.text != null) el.textContent = String(o.text);
+    if (o.title != null) el.title = String(o.title);
+    if (o.data) Object.keys(o.data).forEach((k) => { if (o.data[k] != null) el.dataset[k] = String(o.data[k]); });
+    if (o.attrs) Object.keys(o.attrs).forEach((k) => {
+      const v = o.attrs[k];
+      if (v == null || v === false) return;
+      el.setAttribute(k, v === true ? '' : String(v));
+    });
+    if (o.style) Object.keys(o.style).forEach((k) => { el.style.setProperty(k, o.style[k]); });
+    if (o.on) Object.keys(o.on).forEach((k) => el.addEventListener(k, o.on[k]));
+    if (o.value != null) el.value = String(o.value);
+    if (o.disabled) el.disabled = true;
+    append(el, children);
+    return el;
+  }
+  function append(el, children) {
+    children.forEach((c) => {
+      if (c == null || c === false) return;
+      if (Array.isArray(c)) append(el, c);
+      else if (typeof c === 'string' || typeof c === 'number') el.appendChild(document.createTextNode(String(c)));
+      else el.appendChild(c);
+    });
+    return el;
+  }
+
+  const P = (d) => ['path', { d }];
+  const ICONS = {
+    chev: [P('M4 6l4 4 4-4')], x: [P('M4 4l8 8M12 4l-8 8')], up: [P('M4 10l4-4 4 4')], down: [P('M4 6l4 4 4-4')],
+    check: [P('M3.5 8.5l3 3 6-7')], pen: [P('M10.5 3.5l2 2L6 12H4v-2z')],
+    dots: [['circle', { cx: 4, cy: 8, r: 0.9 }], ['circle', { cx: 8, cy: 8, r: 0.9 }], ['circle', { cx: 12, cy: 8, r: 0.9 }]],
+    search: [['circle', { cx: 7, cy: 7, r: 4.2 }], P('M10.2 10.2L13.5 13.5')],
+    arrUp: [P('M8 13V3M4 7l4-4 4 4')], arrDown: [P('M8 3v10M4 9l4 4 4-4')],
+    file: [P('M4 2h5l3 3v9H4z'), P('M9 2v3h3')],
+    list: [P('M5 4h8M5 8h8M5 12h8'), ['circle', { cx: 2.5, cy: 4, r: 0.6 }], ['circle', { cx: 2.5, cy: 8, r: 0.6 }], ['circle', { cx: 2.5, cy: 12, r: 0.6 }]],
+    dl: [P('M8 2v8M4.5 6.5L8 10l3.5-3.5M3 13h10')], play: [P('M5 3.5v9l7-4.5z')], stop: [['rect', { x: 4.5, y: 4.5, width: 7, height: 7, rx: 1 }]],
+    redo: [P('M12.5 5.5A5 5 0 1 0 13 9'), P('M13 2.5v3h-3')], folder: [P('M2 4h4l1.5 1.5H14V13H2z')],
+    filter: [P('M2.5 3.5h11l-4.2 5v4l-2.6 1.2V8.5z')]
+  };
+  function ic(name, cls) {
+    const svg = document.createElementNS(SVG, 'svg');
+    svg.setAttribute('class', 'i' + (cls ? ' ' + cls : ''));
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('aria-hidden', 'true');
+    (ICONS[name] || []).forEach(([tag, attrs]) => {
+      const n = document.createElementNS(SVG, tag);
+      Object.keys(attrs).forEach((k) => n.setAttribute(k, String(attrs[k])));
+      svg.appendChild(n);
+    });
+    return svg;
+  }
+
+  root.AWD_TR_UI = { h, ic, append };
+})(typeof self !== 'undefined' ? self : this);

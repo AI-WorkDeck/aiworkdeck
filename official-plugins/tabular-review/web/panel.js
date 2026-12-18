@@ -1,454 +1,1504 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// 表格化审阅面板：选文件 → 定义问题列 → 批量抽取 → 表格 → 点格子看出处/跳原文 → 确认/修改 → 导出 xlsx。
+// 表格审阅面板（0.2.0）：表始终在屏幕上；点格子在右侧栏看短答案、理由和原文上下文；
+// 表存在宿主文档库（docs.*），逐份读取由宿主运行（extract.*），插件只渲染和记录律师的确认与修改。
 (function () {
   'use strict';
 
-  const core = window.AWD_TR_CORE;
-  const xlsx = window.AWD_TR_XLSX;
+  const M = window.AWD_TR_MODEL;
+  const TPL = window.AWD_TR_TEMPLATES;
+  const G = window.AWD_TR_GRID;
+  const XLSX = window.AWD_TR_XLSX;
+  const DOCX = window.AWD_TR_DOCX;
+  const { h, ic } = window.AWD_TR_UI;
   const L10N = window.AWD_TR_L10N || {};
-  const $ = (id) => document.getElementById(id);
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const B = window.AWD_TR_BRIDGE.create(window.awd, M.KIND);
+  const POLL_MS = window.__TR_POLL_MS__ || 1500;
+  const ROW_H = 72;
 
+  // ---------------------------------------------------------------- 文案
   let locale = 'zh-CN';
   function t(key, params) {
     const hit = (L10N[locale] || {})[key] ?? (L10N['en-US'] || {})[key] ?? (L10N['zh-CN'] || {})[key] ?? key;
     return String(hit).replace(/\{(\w+)\}/g, (m, k) => (params && params[k] != null ? String(params[k]) : m));
   }
+  const isZh = () => locale.startsWith('zh');
 
-  const state = {
-    projectId: '',
-    files: [],
-    filter: '',
-    review: emptyReview(),
-    running: false,
-    cancelled: false,
-    active: null,
-    editing: false,
-    storageWarned: false
+  // ---------------------------------------------------------------- 状态
+  const S = {
+    projectId: '', phase: 'loading', tables: [], T: null,
+    files: new Map(), cells: new Map(), seq: 0,
+    run: null, runFiles: new Map(), runLabel: null, startedRunId: null, confirmAsked: new Set(),
+    ai: { ready: true }, ui: { search: '', chip: null, filters: {}, sort: null },
+    rows: [], sel: null, panel: null, panelW: 400, editing: false, draftShort: null, editQ: null, renaming: false,
+    fileList: [], menu: null, toast: null, setup: null, passages: new Map(), justFilled: new Map(), pendingDelete: null, busy: false, fatal: null,
+    drafts: {}
   };
+  const ctx = () => ({ files: S.files, cells: S.cells, cols: S.T ? S.T.cols : [], rows: S.T ? S.T.rows : [], rv: S.T ? S.T.rv : new Map(), run: S.run, runFiles: S.runFiles });
+  const app = document.getElementById('app');
+  const $ = (sel) => app.querySelector(sel);
+  let grid = null;
+  let pollTimer = 0;
+  let polling = false; let pollAgain = false;
 
-  function emptyReview() {
-    return { version: 1, columns: [], rows: [], cells: {} };
-  }
-
-  function el(tag, attrs, children) {
-    const node = document.createElement(tag);
-    Object.entries(attrs || {}).forEach(([k, v]) => {
-      if (v == null || v === false) return;
-      if (k === 'text') node.textContent = v;
-      else if (k === 'className') node.className = v;
-      else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
-      else node.setAttribute(k, v === true ? '' : v);
-    });
-    (children || []).forEach((c) => c && node.appendChild(c));
-    return node;
-  }
-
-  function notice(message, kind) {
-    const box = $('notice');
-    box.textContent = message || '';
-    box.dataset.kind = kind || '';
-    box.hidden = !message;
-  }
-
+  // ---------------------------------------------------------------- 工具
   function errText(e) {
-    if (e && e.code === 'unknown_method') return t('panel.err.upgrade');
-    if (e && e.code === 'permission_denied') return t('panel.err.permission');
-    return (e && e.message) || t('panel.err.generic');
+    const code = e && e.code;
+    if (code === 'unknown_method') return t('panel.err.upgrade');
+    if (code === 'permission_denied') return t('panel.err.permission');
+    if (code === 'quota_exceeded') return t('panel.err.quota');
+    if (code === 'ai_unavailable') return t('panel.err.aiUnavailable');
+    if (code === 'no_project') return t('panel.err.noProject');
+    if (code === 'not_found') return t('panel.err.notFound');
+    return t('panel.err.generic');
   }
-
-  // ---------- 存储（插件 KV 上限 64 KB；超限时提示导出，不阻断使用）----------
-
-  const reviewKey = () => 'review:' + state.projectId;
-
-  async function save() {
+  function money(cents, currency) {
+    if (cents == null || !isFinite(cents) || !currency) return '';
+    const v = cents / 100;
     try {
-      await awd.storage.set(reviewKey(), state.review);
-    } catch (e) {
-      if (!state.storageWarned) {
-        state.storageWarned = true;
-        notice(e && e.code === 'quota_exceeded' ? t('panel.err.storageFull') : errText(e), 'warn');
-      }
-    }
+      return new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: v < 0.1 ? 3 : 2 }).format(v);
+    } catch (e) { return currency + ' ' + v.toFixed(2); }
   }
-
-  async function load() {
-    try {
-      const saved = await awd.storage.get(reviewKey());
-      if (saved && saved.version === 1 && Array.isArray(saved.columns) && Array.isArray(saved.rows)) {
-        state.review = Object.assign(emptyReview(), saved);
-        state.review.rows.forEach((r) => { if (r.status === 'running' || r.status === 'reading') r.status = 'idle'; });
-      }
-    } catch (e) { /* 读不到就从空表开始 */ }
-    if (!state.review.columns.length) state.review.columns = core.templateColumns('contract', t);
+  function when(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (isNaN(d)) return '';
+    try { return new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(d); } catch (e) { return d.toISOString().slice(0, 16); }
   }
-
-  // ---------- 文件 ----------
-
-  async function loadFiles() {
-    try {
-      const list = await awd.files.list();
-      state.files = list.filter((f) => core.isReadable(f.path)).sort((a, b) => a.path.localeCompare(b.path));
-    } catch (e) {
-      state.files = [];
-      notice(errText(e), 'error');
-    }
-    // 已被删掉的文件不再出现在审阅表里
-    const alive = new Set(state.files.map((f) => f.path));
-    state.review.rows = state.review.rows.filter((r) => alive.has(r.path));
-    renderFiles();
+  function toast(text, act, fn, ms) {
+    clearTimeout(toast.timer);
+    S.toast = { text, act, fn };
+    renderToast();
+    toast.timer = setTimeout(() => { S.toast = null; renderToast(); }, ms || 4000);
   }
+  const fileTag = (ext) => ({ pdf: 'PDF', xls: 'XLS', xlsx: 'XLS', csv: 'XLS', ppt: 'PPT', pptx: 'PPT', txt: 'TXT', md: 'TXT' }[ext] || 'DOC');
+  const fileCls = (ext) => ({ pdf: 'pdf', xls: 'xlsx', xlsx: 'xlsx', csv: 'xlsx', ppt: 'pptx', pptx: 'pptx' }[ext] || 'docx');
+  const prettyFolder = (f) => f.split('/').filter(Boolean).map((s) => s.replace(/^\d+(\.\d+)*[-_. ]+/, '')).join(' / ');
 
-  function selectedPaths() {
-    return new Set(state.review.rows.map((r) => r.path));
-  }
-
-  function toggleFile(path, on) {
-    const rows = state.review.rows;
-    if (on && !rows.some((r) => r.path === path)) {
-      if (rows.length >= core.LIMITS.files) { notice(t('panel.err.tooManyFiles', { n: core.LIMITS.files }), 'warn'); return; }
-      rows.push({ path, status: 'idle', note: '' });
-    } else if (!on) {
-      state.review.rows = rows.filter((r) => r.path !== path);
-      delete state.review.cells[path];
-    }
-  }
-
-  function renderFiles() {
-    const list = $('file-list');
-    list.textContent = '';
-    const chosen = selectedPaths();
-    const q = state.filter.trim().toLowerCase();
-    const shown = state.files.filter((f) => !q || f.path.toLowerCase().includes(q));
-    if (!shown.length) list.appendChild(el('p', { className: 'hint', text: state.files.length ? t('panel.files.noMatch') : t('panel.files.empty') }));
-    shown.forEach((f) => {
-      list.appendChild(el('label', { className: 'file-item' }, [
-        el('input', { type: 'checkbox', checked: chosen.has(f.path), disabled: state.running,
-          onchange: (e) => { toggleFile(f.path, e.target.checked); renderAll(); save(); } }),
-        el('span', { className: 'file-path', text: f.path, title: f.path })
-      ]));
-    });
-    $('file-count').textContent = t('panel.files.count', { n: chosen.size });
-  }
-
-  // ---------- 问题列 ----------
-
-  function clearColumnCells(colId) {
-    Object.values(state.review.cells).forEach((row) => {
-      if (row[colId] && core.LOCKED.indexOf(row[colId].status) < 0) delete row[colId];
-    });
-  }
-
-  function renderColumns() {
-    const box = $('column-list');
-    box.textContent = '';
-    state.review.columns.forEach((col, i) => {
-      const typeSelect = el('select', { className: 'awd-select', 'aria-label': t('panel.columns.type'), disabled: state.running,
-        onchange: (e) => { col.type = e.target.value; clearColumnCells(col.id); renderTable(); save(); } },
-      core.COLUMN_TYPES.map((type) => el('option', { value: type, selected: col.type === type, text: t('panel.type.' + type) })));
-      box.appendChild(el('div', { className: 'column-item' }, [
-        el('span', { className: 'column-index', text: String(i + 1) }),
-        el('input', { className: 'awd-input column-title', value: col.title, maxlength: '60', placeholder: t('panel.columns.titlePlaceholder'),
-          'aria-label': t('panel.columns.title'), disabled: state.running,
-          onchange: (e) => { col.title = e.target.value.trim() || col.title; renderTable(); save(); } }),
-        typeSelect,
-        el('textarea', { className: 'awd-input column-prompt', rows: '2', maxlength: String(core.LIMITS.prompt), placeholder: t('panel.columns.promptPlaceholder'),
-          'aria-label': t('panel.columns.prompt'), disabled: state.running,
-          onchange: (e) => { col.prompt = e.target.value.trim(); clearColumnCells(col.id); renderTable(); save(); } }, []),
-        el('button', { type: 'button', className: 'awd-btn awd-btn-xs', text: t('panel.columns.remove'), disabled: state.running,
-          onclick: () => { state.review.columns.splice(i, 1); Object.values(state.review.cells).forEach((r) => delete r[col.id]); renderAll(); save(); } })
-      ]));
-      box.lastChild.querySelector('textarea').value = col.prompt || '';
-    });
-    $('column-count').textContent = t('panel.columns.count', { n: state.review.columns.length });
-  }
-
-  function addColumn() {
-    const cols = state.review.columns;
-    if (cols.length >= core.LIMITS.columns) { notice(t('panel.err.tooManyColumns', { n: core.LIMITS.columns }), 'warn'); return; }
-    cols.push({ id: core.newColumnId(cols), title: t('panel.columns.newTitle', { n: cols.length + 1 }), prompt: '', type: 'text' });
-    renderAll();
-    save();
-  }
-
-  function applyTemplate(id) {
-    if (state.running) return;
-    state.review.columns = id === 'blank' ? [] : core.templateColumns(id, t);
-    state.review.cells = {};
-    state.active = null;
-    renderAll();
-    save();
-  }
-
-  // ---------- 表格 ----------
-
-  function rowCells(path) {
-    return state.review.cells[path] || (state.review.cells[path] = {});
-  }
-
-  function renderTable() {
-    const { columns, rows } = state.review;
-    const head = $('table-head');
-    const body = $('table-body');
-    head.textContent = '';
-    body.textContent = '';
-    head.appendChild(el('tr', {}, [el('th', { scope: 'col', text: t('panel.table.file') })]
-      .concat(columns.map((c) => el('th', { scope: 'col', title: c.prompt, text: c.title })))));
-    if (!rows.length || !columns.length) {
-      body.appendChild(el('tr', {}, [el('td', { colspan: String(columns.length + 1), className: 'hint', text: t('panel.table.empty') })]));
-      return;
-    }
-    rows.forEach((row) => {
-      const cells = state.review.cells[row.path] || {};
-      const name = row.path.split('/').pop();
-      const fileCell = el('th', { scope: 'row', className: 'row-file', title: row.path }, [
-        el('span', { text: name }),
-        row.status === 'running' || row.status === 'reading' ? el('span', { className: 'awd-badge awd-badge-info', text: t('panel.row.' + row.status) }) : null,
-        row.note ? el('span', { className: 'row-note', text: row.note }) : null
-      ]);
-      body.appendChild(el('tr', {}, [fileCell].concat(columns.map((c) => {
-        const cell = cells[c.id];
-        const status = cell ? cell.status : 'empty';
-        const isActive = state.active && state.active.path === row.path && state.active.col === c.id;
-        return el('td', { className: 'cell' }, [
-          el('button', { type: 'button', className: 'cell-btn status-' + status + (isActive ? ' is-active' : ''),
-            'aria-label': c.title + ' · ' + name, onclick: () => { state.active = { path: row.path, col: c.id }; state.editing = false; renderTable(); renderDetail(); } }, [
-            el('span', { className: 'cell-dot', 'aria-hidden': 'true' }),
-            el('span', { className: 'cell-text', text: cell ? core.cellText(cell, t) : '—' })
-          ])
-        ]);
-      }))));
-    });
-  }
-
-  // ---------- 格子详情：出处、跳原文、确认、修改 ----------
-
-  function renderDetail() {
-    const box = $('detail');
-    box.textContent = '';
-    const a = state.active;
-    const col = a && state.review.columns.find((c) => c.id === a.col);
-    if (!a || !col) { box.hidden = true; return; }
-    box.hidden = false;
-    const cell = (state.review.cells[a.path] || {})[a.col];
-    const status = cell ? cell.status : 'empty';
-    const ev = cell && cell.evidence;
-    box.appendChild(el('div', { className: 'detail-head' }, [
-      el('strong', { text: col.title }),
-      el('span', { className: 'awd-badge status-badge status-' + status, text: t('panel.status.' + status) }),
-      el('button', { type: 'button', className: 'awd-btn awd-btn-xs', text: t('panel.detail.close'), onclick: () => { state.active = null; renderTable(); renderDetail(); } })
-    ]));
-    box.appendChild(el('p', { className: 'hint', text: a.path }));
-    box.appendChild(el('p', { className: 'detail-question', text: col.prompt || col.title }));
-    if (state.editing) {
-      const input = el('textarea', { className: 'awd-input', rows: '4', maxlength: '2000', 'aria-label': t('panel.detail.answer') });
-      input.value = cell && cell.answer ? cell.answer : '';
-      box.appendChild(input);
-      box.appendChild(el('div', { className: 'detail-actions' }, [
-        el('button', { type: 'button', className: 'awd-btn awd-btn-primary awd-btn-sm', text: t('panel.detail.save'), onclick: () => {
-          rowCells(a.path)[a.col] = core.editCell(cell, input.value);
-          state.editing = false; renderTable(); renderDetail(); save();
-        } }),
-        el('button', { type: 'button', className: 'awd-btn awd-btn-sm', text: t('panel.detail.cancel'), onclick: () => { state.editing = false; renderDetail(); } })
-      ]));
-    } else {
-      box.appendChild(el('p', { className: 'detail-answer', text: cell ? core.cellText(cell, t) : t('panel.status.empty') }));
-      if (cell && cell.status === 'edited' && cell.aiAnswer) box.appendChild(el('p', { className: 'hint', text: t('panel.detail.aiAnswer', { answer: cell.aiAnswer }) }));
-      if (cell && cell.status === 'unverified') box.appendChild(el('p', { className: 'hint', text: t('panel.detail.unverifiedHint') }));
-      if (cell && cell.status === 'error') box.appendChild(el('p', { className: 'hint', text: cell.error || t('panel.err.generic') }));
-      if (ev) {
-        box.appendChild(el('blockquote', { className: 'detail-quote', text: ev.excerpt }));
-      } else if (cell && cell.status !== 'not_found') {
-        box.appendChild(el('p', { className: 'hint', text: t('panel.detail.noAnchor') }));
-      }
-      box.appendChild(el('div', { className: 'detail-actions' }, [
-        ev ? el('button', { type: 'button', className: 'awd-btn awd-btn-sm', text: t('panel.detail.jump'), onclick: () => jump(a.path, ev) }) : null,
-        cell && (cell.status === 'ai_draft' || cell.status === 'edited') ? el('button', { type: 'button', className: 'awd-btn awd-btn-primary awd-btn-sm', text: t('panel.detail.confirm'), disabled: state.running,
-          onclick: () => { rowCells(a.path)[a.col] = core.confirmCell(cell); renderTable(); renderDetail(); save(); } }) : null,
-        el('button', { type: 'button', className: 'awd-btn awd-btn-sm', text: t('panel.detail.edit'), disabled: state.running, onclick: () => { state.editing = true; renderDetail(); } })
-      ]));
-    }
-  }
-
-  async function jump(path, ev) {
-    try {
-      await awd.call('ui.openFile', { path, locator: ev.locator });
-    } catch (e) {
-      notice(errText(e), 'error');
-    }
-  }
-
-  // ---------- 批量抽取 ----------
-
-  function setRunning(on) {
-    state.running = on;
-    $('run').disabled = on;
-    $('export').disabled = on;
-    $('template-apply').disabled = on;
-    $('add-column').disabled = on;
-    renderFiles();
-    renderColumns();
-  }
-
-  function progress(title, done, total, detail) {
-    awd.ui.progress('#progress', title == null ? null : {
-      title,
-      detail,
-      percent: total ? (done / total) * 100 : undefined,
-      safetyNote: t('panel.run.safety'),
-      cancelText: state.running ? t('panel.run.stop') : undefined,
-      onCancel: state.running ? () => { state.cancelled = true; } : undefined
-    });
-  }
-
-  function askConfirm(calls) {
-    return new Promise((resolve) => {
-      const bar = $('confirm');
-      bar.textContent = '';
-      bar.hidden = false;
-      const done = (ok) => { bar.hidden = true; bar.textContent = ''; resolve(ok); };
-      bar.appendChild(el('span', { text: t('panel.run.estimate', { calls, minutes: Math.max(1, Math.ceil(calls / core.LIMITS.perMinute)) }) }));
-      bar.appendChild(el('button', { type: 'button', className: 'awd-btn awd-btn-primary awd-btn-sm', text: t('panel.run.confirm'), onclick: () => done(true) }));
-      bar.appendChild(el('button', { type: 'button', className: 'awd-btn awd-btn-sm', text: t('panel.run.cancel'), onclick: () => done(false) }));
-    });
-  }
-
-  async function run() {
-    const { columns, rows } = state.review;
-    if (!rows.length) { notice(t('panel.err.noFiles'), 'warn'); return; }
-    if (!columns.length || columns.some((c) => !(c.prompt || '').trim())) { notice(t('panel.err.noColumns'), 'warn'); return; }
-    const work = rows.filter((r) => core.pendingColumns(columns, state.review.cells[r.path]).length);
-    if (!work.length) { notice(t('panel.run.nothing'), 'info'); return; }
-    notice('');
-    state.cancelled = false;
-    setRunning(true);
-    const texts = new Map();
-    let calls = 0;
-    try {
-      for (let i = 0; i < work.length && !state.cancelled; i++) {
-        const row = work[i];
-        progress(t('panel.run.reading'), i, work.length, row.path);
-        try {
-          const res = await awd.files.read(row.path);
-          const text = String((res && res.content) || '');
-          if (!text.trim()) throw new Error(t('panel.err.emptyText'));
-          texts.set(row.path, text);
-          calls += core.estimateCalls(text.length, core.pendingColumns(columns, state.review.cells[row.path]), locale);
-        } catch (e) {
-          markRowError(row, errText(e));
-        }
-      }
-      progress(null);
-      renderTable();
-      if (state.cancelled || !texts.size || !(await askConfirm(calls))) return;
-
-      const limiter = core.createLimiter({ sleep });
-      const queue = work.filter((r) => texts.has(r.path));
-      let done = 0;
-      const ask = (req) => core.withRetry(async () => {
-        await limiter();
-        return awd.ai.request(req.prompt, { system: req.system, purpose: 'tabular-review', timeoutMs: 180000 });
-      }, { sleep, isCancelled: () => state.cancelled });
-      const worker = async () => {
-        while (queue.length && !state.cancelled) {
-          const row = queue.shift();
-          const pending = core.pendingColumns(columns, state.review.cells[row.path]);
-          row.status = 'running';
-          renderTable();
-          try {
-            const result = await core.reviewFile({ path: row.path, text: texts.get(row.path), columns: pending, language: locale, ask, isCancelled: () => state.cancelled });
-            Object.assign(rowCells(row.path), result.cells);
-            row.status = 'done';
-            row.note = result.truncated ? t('panel.row.truncated', { n: result.chunks }) : '';
-          } catch (e) {
-            if (e && e.code === 'cancelled') row.status = 'idle';
-            else markRowError(row, errText(e));
-          }
-          done++;
-          progress(t('panel.run.extracting'), done, texts.size, t('panel.run.progress', { done, total: texts.size }));
-          renderTable();
-          if (state.active && state.active.path === row.path) renderDetail();
-          await save();
-        }
-      };
-      progress(t('panel.run.extracting'), 0, texts.size, t('panel.run.progress', { done: 0, total: texts.size }));
-      await Promise.all([worker(), worker()]);
-      notice(state.cancelled ? t('panel.run.stopped') : t('panel.run.finished'), 'info');
-    } finally {
-      state.review.rows.forEach((r) => { if (r.status === 'running' || r.status === 'reading') r.status = 'idle'; });
-      setRunning(false);
-      progress(null);
-      renderTable();
-      await save();
-    }
-  }
-
-  function markRowError(row, message) {
-    row.status = 'error';
-    row.note = message;
-    const cells = rowCells(row.path);
-    core.pendingColumns(state.review.columns, cells).forEach((c) => { cells[c.id] = { status: 'error', error: message }; });
-  }
-
-  // ---------- 导出 ----------
-
-  async function exportXlsx() {
-    if (!state.review.rows.length || !state.review.columns.length) { notice(t('panel.err.nothingToExport'), 'warn'); return; }
-    const bytes = xlsx.buildXlsx(core.exportSheets(state.review, t));
-    const d = new Date();
-    const pad = (n) => String(n).padStart(2, '0');
-    const name = t('panel.export.fileName') + '-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + '.xlsx';
-    try {
-      await awd.call('files.download', { name, data: bytes });
-      notice(t('panel.export.started'), 'info');
-    } catch (e) {
-      notice(errText(e), 'error');
-    }
-  }
-
-  // ---------- 静态文案与启动 ----------
-
-  function renderStatic() {
+  // ---------------------------------------------------------------- 启动
+  async function start() {
+    const c = await window.awd.ready();
+    locale = (c && c.language) || 'zh-CN';
+    S.projectId = (c && c.projectId) || '';
     document.documentElement.lang = locale;
     document.documentElement.dir = locale === 'ar-SA' ? 'rtl' : 'ltr';
     document.title = t('panel.title');
-    document.querySelectorAll('[data-i18n]').forEach((node) => { node.textContent = t(node.dataset.i18n); });
-    document.querySelectorAll('[data-i18n-placeholder]').forEach((node) => { node.placeholder = t(node.dataset.i18nPlaceholder); });
-    const select = $('template-select');
-    select.textContent = '';
-    ['contract', 'lease', 'blank'].forEach((id) => select.appendChild(el('option', { value: id, text: t('panel.tpl.' + id + '.name') })));
-  }
-
-  function renderAll() {
-    renderFiles();
-    renderColumns();
-    renderTable();
-    renderDetail();
-  }
-
-  async function start() {
-    const ctx = await awd.ready();
-    locale = (ctx && ctx.language) || 'zh-CN';
-    state.projectId = (ctx && ctx.projectId) || '';
-    renderStatic();
-    if (!state.projectId) { notice(t('panel.err.noProject'), 'warn'); return; }
-    $('file-filter').addEventListener('input', (e) => { state.filter = e.target.value; renderFiles(); });
-    $('select-all').addEventListener('click', () => {
-      const q = state.filter.trim().toLowerCase();
-      state.files.filter((f) => !q || f.path.toLowerCase().includes(q)).forEach((f) => toggleFile(f.path, true));
-      renderAll(); save();
-    });
-    $('clear-files').addEventListener('click', () => { state.review.rows = []; state.review.cells = {}; state.active = null; renderAll(); save(); });
-    $('template-apply').addEventListener('click', () => applyTemplate($('template-select').value));
-    $('add-column').addEventListener('click', addColumn);
-    $('run').addEventListener('click', () => { run().catch((e) => notice(errText(e), 'error')); });
-    $('export').addEventListener('click', exportXlsx);
-    await load();
+    if (!S.projectId) { S.phase = 'message'; S.fatal = t('panel.err.noProject'); return render(); }
+    try {
+      S.tables = await B.listTables();
+    } catch (e) {
+      S.phase = 'message';
+      S.fatal = e && e.code === 'unknown_method' ? t('panel.err.upgrade') : errText(e);
+      return render();
+    }
     await loadFiles();
-    renderAll();
-    try { awd.events.on('files.changed', () => { if (!state.running) loadFiles().then(renderAll); }); } catch (e) { /* 旧宿主无事件通道 */ }
+    await refreshAi();
+    await migrateLegacy();
+    if (S.tables.length) {
+      let last = null;
+      try { last = await window.awd.storage.get('last:' + S.projectId); } catch (e) { /* 没有就算了 */ }
+      const pick = S.tables.find((d) => d.id === last) || S.tables.slice().sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0];
+      await openTable(pick.id);
+    } else {
+      openSetup(null);
+    }
+    try { window.awd.events.on('files.changed', () => { loadFiles().then(() => { if (S.phase === 'grid') renderGridRows(); else if (S.phase === 'setup') render(); }); }); } catch (e) { /* 旧宿主没有事件通道 */ }
   }
 
-  start().catch((e) => notice(errText(e), 'error'));
+  async function loadFiles() {
+    try {
+      const list = await window.awd.files.list();
+      S.fileList = (list || []).filter((f) => f && f.id != null && M.isReadable(f.path)).map((f) => ({ id: String(f.id), path: f.path, name: f.name || String(f.path).split('/').pop(), size: f.size }));
+      S.files = new Map(S.fileList.map((f) => [f.id, f]));
+    } catch (e) {
+      S.fileList = S.fileList || [];
+    }
+  }
+  async function refreshAi() {
+    try { S.ai = await B.aiStatus(); } catch (e) { S.ai = { ready: true }; }
+  }
+
+  /**
+   * 0.1.2 存在插件 KV 里的表：本机有旧数据就导入一张「审阅表（旧版迁移）」（项目里已有别人建的表也导入；KV 是每台设备各自的），
+   * 全部写进去后才清掉 KV；中途失败删掉半成品，旧数据留着下次重试（review-2407 #5）
+   */
+  async function migrateLegacy() {
+    let saved = null;
+    try { saved = await window.awd.storage.get('review:' + S.projectId); } catch (e) { return; }
+    const words = (k) => Object.keys(L10N).map((l) => (L10N[l] || {})[k]).filter(Boolean);
+    const plan = M.migrateLegacy(saved, S.fileList || [], { yes: words('panel.v.yes'), no: words('panel.v.no'), colName: (n) => t('panel.table.colN', { n }) });
+    if (!plan || !plan.cols) return;
+    let doc = null;
+    try {
+      doc = await B.create(t('panel.table.migratedName'));
+      await B.patch(doc.id, plan.set);
+      await window.awd.storage.set('review:' + S.projectId, null);
+      S.migrated = true;
+    } catch (e) {
+      if (doc && !S.migrated) { try { await B.remove(doc.id); } catch (e2) { /* 删不掉就留着，旧数据还在 */ } }
+      toast(errText(e));
+    }
+    try { S.tables = await B.listTables(); } catch (e) { /* 用原来的清单 */ }
+  }
+
+  async function openTable(id, noFallback) {
+    S.busy = true;
+    stopPolling();
+    let loaded;
+    try {
+      await commitPendingDelete();
+      loaded = await B.loadEntries(id);
+    } catch (e) {
+      // 表已被删除或网络断了：不要卡在 busy（review-2407 #6）
+      S.busy = false;
+      toast(errText(e));
+      try { S.tables = await B.listTables(); } catch (e2) { /* 下次再刷新 */ }
+      if (S.T && S.phase === 'grid') { render(); if (M.isActiveRun(S.run)) startPolling(); }
+      else if (!noFallback && S.tables.some((d) => d.id !== id)) return openTable(S.tables.find((d) => d.id !== id).id, true);
+      else openSetup(null);
+      return;
+    }
+    const { doc, entries } = loaded;
+    S.T = M.tableFromEntries(doc, entries);
+    S.cells = new Map(); S.seq = 0; S.run = null; S.runFiles = new Map(); S.runLabel = null; S.passages = new Map();
+    S.sel = null; S.panel = null; S.editing = false; S.editQ = null; S.menu = null;
+    const v = S.T.view || {};
+    S.ui = { search: '', chip: null, filters: v.filters || {}, sort: v.sort || null };
+    try { await window.awd.storage.set('last:' + S.projectId, id); } catch (e) { /* KV 满了不影响 */ }
+    if (!S.T.cols.length || !S.T.rows.length) { S.busy = false; return openSetup(S.T); }
+    try {
+      const res = await B.results(S.T.id, 0);
+      mergeCells(res.cells, true);
+      S.seq = res.maxSeq;
+      applyStatus(await B.status({ tableId: S.T.id }));
+    } catch (e) { toast(errText(e)); }
+    S.phase = 'grid';
+    S.busy = false;
+    render();
+    if (M.isActiveRun(S.run)) startPolling();
+    if (S.migrated) { S.migrated = false; toast(t('panel.toast.migrated'), null, null, 8000); }
+  }
+
+  // ---------------------------------------------------------------- 运行
+  function applyStatus(st) {
+    S.run = st && st.run ? st.run : null;
+    S.runFiles = new Map(((st && st.files) || []).map((f) => [String(f.fileId), f]));
+  }
+  function mergeCells(list, initial) {
+    const changed = new Set();
+    const now = performance.now();
+    list.forEach((c) => {
+      const k = M.cellKey(c.fileId, c.columnId);
+      const prev = S.cells.get(k);
+      if (prev && prev.seq != null && c.seq != null && c.seq < prev.seq) return; // 晚到的旧响应不回滚（review-2407 #8）
+      S.cells.set(k, c);
+      changed.add(String(c.fileId));
+      if (!initial && c.status === 'done' && (!prev || prev.status === 'pending' || prev.status === 'running')) S.justFilled.set(k, now);
+    });
+    return changed;
+  }
+  function startPolling() {
+    stopPolling();
+    pollTimer = setTimeout(pollOnce, POLL_MS);
+  }
+  function stopPolling() { clearTimeout(pollTimer); pollTimer = 0; pollAgain = false; }
+  /** 同一时间只有一个轮询在路上；路上时再要求轮询，就在这次回来后立即再跑一次（review-2407 #8） */
+  async function pollOnce() {
+    clearTimeout(pollTimer); pollTimer = 0;
+    if (polling) { pollAgain = true; return; }
+    polling = true; pollAgain = false;
+    let next = false;
+    try { next = await pollStep(); } finally { polling = false; }
+    if (!next) return;
+    if (pollAgain) { pollAgain = false; pollOnce(); return; }
+    if (M.isActiveRun(S.run)) pollTimer = setTimeout(pollOnce, POLL_MS);
+    else { S.startedRunId = null; renderChrome(); }
+  }
+  async function pollStep() {
+    if (!S.T || !S.run) return false;
+    const tableId = S.T.id;
+    try {
+      const st = await B.status({ runId: S.run.id });
+      if (!S.T || S.T.id !== tableId) return false;
+      applyStatus(st);
+      const res = await B.results(tableId, S.seq);
+      if (!S.T || S.T.id !== tableId) return false;
+      const changed = mergeCells(res.cells);
+      S.seq = Math.max(S.seq, res.maxSeq);
+      if (S.run && S.run.status === 'awaiting_confirmation' && S.startedRunId === S.run.id && !S.confirmAsked.has(S.run.id)) {
+        S.confirmAsked.add(S.run.id);
+        confirmRun(true);
+      }
+      refreshAfterData(changed);
+    } catch (e) {
+      if (e && e.code === 'not_found') { S.run = null; renderChrome(); return false; }
+    }
+    return true;
+  }
+
+  async function startRun(targets, label) {
+    if (!S.T || S.busy) return;
+    if (!S.ai.ready) { toast(t('panel.err.aiUnavailable')); return; }
+    if (M.isActiveRun(S.run)) { toast(t('panel.toast.busy')); return; }
+    const plan = M.runPlan(targets, ctx());
+    if (!plan.cells) { toast(t('panel.toast.nothing')); return; }
+    if (plan.over) { toast(t('panel.err.limit.' + plan.over, { n: M.LIMITS[plan.over] })); return; }
+    const params = { tableId: S.T.id, files: plan.files, columns: plan.columns, language: locale };
+    if (plan.skip.length) params.skip = plan.skip;
+    S.busy = true;
+    try {
+      const res = await B.start(params);
+      S.startedRunId = res.runId;
+      S.runLabel = label || (plan.columns.length === 1 && plan.files.length > 1 ? plan.columns[0].title : null);
+      S.run = { id: res.runId, status: 'queued', counts: { filesTotal: plan.files.length, filesDone: 0, cellsTotal: plan.cells, cellsDone: 0 } };
+      S.runFiles = new Map(plan.files.map((f) => [f, { fileId: f, status: 'queued' }]));
+    } catch (e) {
+      S.busy = false;
+      if (e && e.code === 'run_in_progress') {
+        try { applyStatus(await B.status({ tableId: S.T.id })); } catch (e2) { /* 下次轮询再说 */ }
+        toast(t('panel.toast.busy'));
+        renderChrome();
+        if (M.isActiveRun(S.run)) startPolling();
+        return;
+      }
+      if (e && e.code === 'ai_unavailable') { await refreshAi(); render(); }
+      toast(errText(e));
+      return;
+    }
+    S.busy = false;
+    refreshAfterData(new Set(plan.files));
+    pollOnce();
+  }
+
+  async function confirmRun(own) {
+    if (!S.run) return;
+    const runId = S.run.id;
+    S.confirming = runId;
+    renderTop();
+    try {
+      await B.confirm(runId);
+    } catch (e) {
+      if (e && e.code === 'declined') {
+        if (own) { try { await B.cancel(runId); } catch (e2) { /* 已经不在等待状态 */ } }
+        toast(t('panel.toast.declined'));
+      } else if (e && e.code === 'permission_denied') toast(t('panel.err.notPayer'));
+      else if (!(e && e.code === 'invalid_state')) toast(errText(e));
+    } finally { S.confirming = null; }
+    pollOnce();
+  }
+  async function stopRun() {
+    if (!S.run) return;
+    try { await B.cancel(S.run.id); } catch (e) { if (!(e && e.code === 'invalid_state')) toast(errText(e)); }
+    pollOnce();
+  }
+  async function resumeRun() {
+    if (!S.run) return;
+    if (S.run.status === 'awaiting_confirmation') return confirmRun(false);
+    if (!S.ai.ready) { toast(t('panel.err.aiUnavailable')); return; }
+    try {
+      await B.resume(S.run.id);
+      S.startedRunId = S.run.id;
+      S.confirmAsked.delete(S.run.id);
+      S.run = Object.assign({}, S.run, { status: 'queued' });
+      renderChrome();
+      pollOnce();
+    } catch (e) {
+      toast(e && e.code === 'permission_denied' ? t('panel.err.notPayer') : errText(e));
+    }
+  }
+
+  // ---------------------------------------------------------------- 律师层（rv:<fileId>:<colId>）
+  async function writeRv(k, value) {
+    const T = S.T;
+    const key = 'rv:' + k;
+    const before = T.rv.get(k);
+    if (value) T.rv.set(k, value); else T.rv.delete(k);
+    refreshAfterData(new Set([k.slice(0, k.indexOf(':'))]));
+    const ifVersions = {}; ifVersions[key] = T.versions.get(key) || 0;
+    try {
+      const res = value ? await B.patch(T.id, { [key]: value }, null, ifVersions) : await B.patch(T.id, null, [key], ifVersions);
+      if (res && res.conflicts && res.conflicts.length) {
+        const c = res.conflicts[0];
+        T.versions.set(key, c.version);
+        if (c.value) T.rv.set(k, c.value); else T.rv.delete(k);
+        toast(t('panel.toast.conflict', { who: c.updatedBy || '' }));
+      } else if (res) {
+        (res.entries || []).forEach((e) => T.versions.set(e.key, e.version));
+        if (!value) T.versions.delete(key);
+      }
+    } catch (e) {
+      if (before) T.rv.set(k, before); else T.rv.delete(k);
+      toast(errText(e));
+    }
+    refreshAfterData(new Set([k.slice(0, k.indexOf(':'))]));
+  }
+  async function writeEntries(set, remove, table) {
+    const T = table || S.T;
+    try {
+      const res = await B.patch(T.id, set || {}, remove || []);
+      if (res && res.entries) res.entries.forEach((e) => T.versions.set(e.key, e.version));
+      return true;
+    } catch (e) { toast(errText(e)); return false; }
+  }
+  function saveView() {
+    const v = { sort: S.ui.sort || null, filters: S.ui.filters || {}, widths: (S.T.view && S.T.view.widths) || {} };
+    S.T.view = v;
+    clearTimeout(saveView.timer);
+    saveView.timer = setTimeout(() => { if (S.T) writeEntries({ view: v }); }, 600);
+  }
+
+  // ---------------------------------------------------------------- 选中与动作
+  function curCell() {
+    if (!S.sel || !S.T) return null;
+    const r = S.T.rows.find((x) => x.fileId === S.sel.row);
+    const c = S.T.cols.find((x) => x.id === S.sel.col);
+    if (!r || !c) return null;
+    return { r, c, info: M.cellInfo(r, c, ctx(), t) };
+  }
+  const canReview = (cc) => cc && cc.info.kind === 'answer' && !!cc.info.cell;
+  function select(fileId, colId, open) {
+    const prev = S.sel && S.sel.row;
+    S.sel = { row: fileId, col: colId };
+    S.editing = false; S.draftShort = null;
+    if (open) S.panel = 'cell';
+    const idx = S.rows.findIndex((r) => r.fileId === fileId);
+    if (grid && idx >= 0) grid.ensureRowVisible(idx);
+    if (grid) grid.patchRows([prev, fileId].filter(Boolean));
+    ensureColVisible(colId);
+    renderSide();
+    focusGrid();
+  }
+  function ensureColVisible(colId) {
+    const wrap = $('.grid-wrap'); if (!wrap) return;
+    const td = wrap.querySelector('td[data-cell="' + cssEsc(S.sel.row + '|' + colId) + '"]');
+    if (td && td.classList.contains('rowmsg')) return;
+    const fcol = wrap.querySelector('td.fcol, th.fcol');
+    if (!td || !td.getBoundingClientRect) return;
+    const tr = td.getBoundingClientRect(); const gr = wrap.getBoundingClientRect();
+    const fw = fcol ? fcol.offsetWidth : 0;
+    const rtl = document.documentElement.dir === 'rtl';
+    // 冻结的文件列在行首（RTL 在右侧）；scrollLeft 增大总是让内容左移，两个方向同一个算法镜像（review-2407 #9）
+    if (!rtl) {
+      if (tr.left < gr.left + fw) wrap.scrollLeft -= gr.left + fw - tr.left;
+      else if (tr.right > gr.right) wrap.scrollLeft += tr.right - gr.right;
+    } else {
+      if (tr.right > gr.right - fw) wrap.scrollLeft += tr.right - (gr.right - fw);
+      else if (tr.left < gr.left) wrap.scrollLeft -= gr.left - tr.left;
+    }
+  }
+  function cssEsc(s) { return String(s).replace(/["\\]/g, '\\$&'); }
+  function focusGrid() { const g = $('.grid-wrap'); if (g && document.activeElement !== g && !isTyping()) g.focus({ preventScroll: true }); }
+  // 轮询会重画标题行与右侧栏：正在输入的框按 id 记下草稿，重画后放回原值、焦点和光标（review-2407 #1）
+  const DRAFT_IDS = ['ed-v', 'ed-note', 'eq-name', 'eq-q', 'rename'];
+  const draft = (id, fallback) => (S.drafts[id] != null ? S.drafts[id] : fallback);
+  function keepFocus(box) {
+    const a = document.activeElement;
+    if (!a || !a.id || !box.contains(a) || DRAFT_IDS.indexOf(a.id) < 0) return () => {};
+    const id = a.id; let s0 = null; let s1 = null;
+    try { s0 = a.selectionStart; s1 = a.selectionEnd; } catch (e) { /* 没有选区 */ }
+    return () => {
+      const el = document.getElementById(id);
+      if (!el || el === document.activeElement) return;
+      el.focus({ preventScroll: true });
+      try { if (s0 != null) el.setSelectionRange(s0, s1); } catch (e) { /* 没有选区 */ }
+    };
+  }
+  function isTyping() { const a = document.activeElement; const tag = a && a.tagName; return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'; }
+
+  function move(dr, dc) {
+    const rows = S.rows; const cols = S.T.cols;
+    if (!rows.length || !cols.length) return;
+    if (!S.sel) return select(rows[0].fileId, cols[0].id, false);
+    let ri = rows.findIndex((r) => r.fileId === S.sel.row); let ci = cols.findIndex((c) => c.id === S.sel.col);
+    if (ri < 0) ri = 0; if (ci < 0) ci = 0;
+    const rtl = document.documentElement.dir === 'rtl';
+    ri = Math.max(0, Math.min(rows.length - 1, ri + dr));
+    ci = Math.max(0, Math.min(cols.length - 1, ci + (rtl ? -dc : dc)));
+    select(rows[ri].fileId, cols[ci].id, false);
+  }
+  function confirmCell(advance) {
+    const cc = curCell();
+    if (canReview(cc) && !cc.info.locked) {
+      writeRv(M.cellKey(cc.r.fileId, cc.c.id), { state: 'confirmed', at: new Date().toISOString(), aiSeq: cc.info.cell.seq || 0, aiHash: M.answerHash(cc.info.cell) });
+    }
+    if (advance) move(1, 0); else renderSide();
+  }
+  function saveEdit() {
+    const cc = curCell(); if (!cc) return;
+    const note = ($('#ed-note') || {}).value || '';
+    const rv = { state: 'edited', note: note.slice(0, 2000), at: new Date().toISOString(), aiSeq: (cc.info.cell && cc.info.cell.seq) || 0 };
+    if (cc.c.type === 'yesno') rv.short = S.draftShort || (cc.info.rv && cc.info.rv.short) || defaultShort(cc);
+    else rv.value = (($('#ed-v') || {}).value || '').slice(0, 2000);
+    S.editing = false; S.draftShort = null;
+    writeRv(M.cellKey(cc.r.fileId, cc.c.id), rv);
+    renderSide();
+    focusGrid();
+  }
+  function defaultShort(cc) { const s = cc.info.d && cc.info.d.short; return s === 'yes' || s === 'no' || s === 'none' ? s : 'yes'; }
+
+  function rerunCell() {
+    const cc = curCell();
+    if (!cc || cc.info.locked || cc.info.kind === 'rowmsg') return;
+    startRun([[cc.r.fileId, cc.c.id]], cc.c.title);
+  }
+  function rerunRow(fileId) { startRun(M.rowTargets(fileId, ctx())); }
+  function rerunCol(colId) { const c = S.T.cols.find((x) => x.id === colId); startRun(M.columnTargets(colId, ctx()), c && c.title); }
+  function runPending() { startRun(M.pendingTargets(ctx(), t)); }
+
+  async function openInDoc(q) {
+    const cc = curCell(); if (!cc || !q) return;
+    const f = S.files.get(cc.r.fileId);
+    const loc = Object.assign({}, q.locator || {});
+    if (!loc.type) loc.type = M.extOf(f && f.path) === 'pdf' ? 'pdf' : 'docx';
+    if (!loc.quote) loc.quote = q.text;
+    try {
+      await window.awd.call('ui.openFile', { fileId: cc.r.fileId, path: f ? f.path : cc.r.pathAtAdd, locator: loc });
+    } catch (e) { toast(errText(e)); }
+  }
+
+  // 问题（列）
+  async function saveQ(colId) {
+    const c = S.T.cols.find((x) => x.id === colId); if (!c) return;
+    const title = ($('#eq-name').value || '').trim().slice(0, M.LIMITS.title);
+    const prompt = ($('#eq-q').value || '').trim().slice(0, M.LIMITS.prompt);
+    if (title) c.title = title;
+    if (prompt) c.prompt = prompt;
+    S.editQ = null;
+    await writeEntries({ ['col:' + c.id]: M.colEntry(c) });
+    render();
+  }
+  async function moveCol(colId, d) {
+    const cols = S.T.cols; const k = cols.findIndex((c) => c.id === colId); const j = k + d;
+    if (k < 0 || j < 0 || j >= cols.length) return;
+    const [c] = cols.splice(k, 1); cols.splice(j, 0, c);
+    const set = {};
+    cols.forEach((x, i) => { x.order = i; set['col:' + x.id] = M.colEntry(x); });
+    render();
+    await writeEntries(set);
+  }
+  function delCol(colId) {
+    commitPendingDelete();
+    const cols = S.T.cols; const k = cols.findIndex((c) => c.id === colId); if (k < 0) return;
+    const [c] = cols.splice(k, 1);
+    if (S.sel && S.sel.col === colId) { S.sel = null; if (S.panel === 'cell') S.panel = null; }
+    if (S.ui.sort && S.ui.sort.col === colId) S.ui.sort = null;
+    delete S.ui.filters[colId];
+    // 记下是哪张表：6 秒内换了表，提交与撤销都只动这张表（review-2407 #2）
+    const pd = { T: S.T, col: c, index: k, timer: setTimeout(() => commitPendingDelete(), 6000) };
+    pd.undo = () => {
+      clearTimeout(pd.timer);
+      if (S.pendingDelete !== pd) return;
+      S.pendingDelete = null;
+      pd.T.cols.splice(pd.index, 0, pd.col);
+      if (S.T === pd.T) render();
+    };
+    S.pendingDelete = pd;
+    render();
+    toast(t('panel.toast.deleted', { c: c.title }), t('panel.toast.undo'), pd.undo, 6000);
+  }
+  function commitPendingDelete() {
+    const pd = S.pendingDelete; if (!pd) return null;
+    S.pendingDelete = null;
+    clearTimeout(pd.timer);
+    if (S.toast && S.toast.fn === pd.undo) { S.toast = null; renderToast(); }
+    const T = pd.T;
+    const remove = ['col:' + pd.col.id];
+    T.rv.forEach((_, k) => { if (k.endsWith(':' + pd.col.id)) remove.push('rv:' + k); });
+    remove.forEach((k) => { if (k.startsWith('rv:')) T.rv.delete(k.slice(3)); });
+    const set = {}; T.cols.forEach((x, i) => { x.order = i; set['col:' + x.id] = M.colEntry(x); });
+    return writeEntries(set, remove, T);
+  }
+  async function addCol() {
+    const title = ($('#nc-name').value || '').trim().slice(0, M.LIMITS.title);
+    const prompt = ($('#nc-q').value || '').trim().slice(0, M.LIMITS.prompt);
+    const type = $('#nc-type').value || 'text';
+    if (!title || !prompt) { toast(t('panel.err.colIncomplete')); return; }
+    if (S.T.cols.length >= M.LIMITS.columns) { toast(t('panel.err.limit.columns', { n: M.LIMITS.columns })); return; }
+    const col = { id: M.newColumnId(S.T.cols), title, prompt, type, order: S.T.cols.length };
+    S.T.cols.push(col);
+    S.draftCol = null;
+    S.panel = null;
+    render();
+    const wrap = $('.grid-wrap'); if (wrap) wrap.scrollLeft = document.documentElement.dir === 'rtl' ? -wrap.scrollWidth : wrap.scrollWidth;
+    if (await writeEntries({ ['col:' + col.id]: M.colEntry(col) })) startRun(M.columnTargets(col.id, ctx()), col.title);
+  }
+
+  // 文件
+  async function toggleFolder(folder, on) {
+    const set = {};
+    S.T.rows.forEach((r) => {
+      if (folderOf(r) !== folder) return;
+      r.off = !on;
+      const v = { fileId: r.fileId, pathAtAdd: r.pathAtAdd, order: r.order };
+      if (r.off) v.off = true;
+      set['row:' + r.fileId] = v;
+    });
+    renderGridRows(); renderChrome();
+    await writeEntries(set);
+  }
+  function folderOf(r) { const lab = M.fileLabel(r, ctx()); return lab.folder.split('/')[0] || ''; }
+  async function addFiles(ids) {
+    const have = new Set(S.T.rows.map((r) => r.fileId));
+    const fresh = ids.filter((id) => !have.has(id));
+    if (!fresh.length) return;
+    if (S.T.rows.length + fresh.length > M.LIMITS.files) { toast(t('panel.err.limit.files', { n: M.LIMITS.files })); return; }
+    let order = S.T.rows.reduce((n, r) => Math.max(n, (r.order || 0) + 1), 0);
+    const set = {};
+    fresh.forEach((id) => {
+      const f = S.files.get(id);
+      const row = { fileId: id, pathAtAdd: f ? f.path : '', order: order++ };
+      S.T.rows.push(row);
+      set['row:' + id] = { fileId: id, pathAtAdd: row.pathAtAdd, order: row.order };
+    });
+    S.panel = null; S.addSel = null;
+    render();
+    if (grid) grid.scrollToRow(S.rows.length - 1, 0.6);
+    if (await writeEntries(set)) startRun(fresh.reduce((out, id) => out.concat(M.rowTargets(id, ctx())), []));
+  }
+
+  // 表
+  async function renameTable(name) {
+    const n = String(name || '').trim().slice(0, M.LIMITS.name);
+    S.renaming = false;
+    if (!n || n === S.T.name) return render();
+    S.T.name = n;
+    render();
+    try { await B.rename(S.T.id, n); S.tables = await B.listTables(); } catch (e) { toast(errText(e)); }
+  }
+
+  // ---------------------------------------------------------------- 首次设置
+  function openSetup(T) {
+    stopPolling();
+    commitPendingDelete();
+    const tpl = 'ma';
+    S.setup = { table: T, prev: S.T && S.T !== T ? S.T.id : null, sel: new Set(T ? T.rows.map((r) => r.fileId) : []), tpl: T && T.cols.length ? null : tpl,
+      cols: T && T.cols.length ? T.cols.map((c) => Object.assign({}, c)) : TPL.columnsOf(tpl, t), adding: false };
+    S.phase = 'setup';
+    S.menu = null;
+    render();
+  }
+  function setupGroups() {
+    const groups = new Map();
+    (S.fileList || []).forEach((f) => {
+      const parts = f.path.split('/');
+      const g = parts.length > 1 ? parts[0] : '';
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(f.id);
+    });
+    return [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0], locale, { numeric: true }));
+  }
+  async function runFromSetup() {
+    const st = S.setup;
+    if (!st.sel.size || !st.cols.length || S.busy) return;
+    S.busy = true;
+    renderSetupFoot();
+    try {
+      let doc = st.table;
+      if (!doc) {
+        const tplName = st.tpl && st.tpl !== 'blank' ? t('panel.tpl.' + st.tpl + '.name') : t('panel.table.defaultName', { n: S.tables.length + 1 });
+        const created = await B.create(tplName.slice(0, M.LIMITS.name));
+        doc = { id: created.id, name: created.name, version: created.version };
+      }
+      const set = { meta: { schema: 1, template: st.tpl || 'custom', createdAt: new Date().toISOString() }, view: { sort: null, filters: {}, widths: {} } };
+      const remove = [];
+      if (st.table) {
+        st.table.cols.forEach((c) => { if (!st.cols.some((x) => x.id === c.id)) remove.push('col:' + c.id); });
+        st.table.rows.forEach((r) => { if (!st.sel.has(r.fileId)) remove.push('row:' + r.fileId); });
+      }
+      st.cols.forEach((c, i) => { c.order = i; set['col:' + c.id] = M.colEntry(c); });
+      let order = 0;
+      (S.fileList || []).forEach((f) => { if (st.sel.has(f.id)) set['row:' + f.id] = { fileId: f.id, pathAtAdd: f.path, order: order++ }; });
+      await B.patch(doc.id, set, remove);
+      S.tables = await B.listTables();
+      S.busy = false;
+      S.setup = null;
+      await openTable(doc.id);
+      startRun(M.pendingTargets(ctx(), t));
+    } catch (e) {
+      S.busy = false;
+      toast(errText(e));
+      renderSetupFoot();
+    }
+  }
+
+  // ---------------------------------------------------------------- 导出
+  function stamp() {
+    const d = new Date(); const p = (n) => String(n).padStart(2, '0');
+    return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes());
+  }
+  async function exportAs(fmt, filtered) {
+    const rows = filtered ? S.rows : M.activeRows(ctx());
+    const data = M.exportRows(ctx(), rows, t);
+    const base = String(S.T.name || t('panel.title')).replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80) + (filtered ? t('panel.export.filteredSuffix') : '');
+    const name = base + '-' + stamp() + '.' + fmt;
+    let bytes;
+    if (fmt === 'xlsx') {
+      bytes = XLSX.buildXlsx([{ name: t('panel.export.sheetMain'), rows: data.main }, { name: t('panel.export.sheetSrc'), rows: data.src }]);
+    } else {
+      const c = ctx();
+      bytes = DOCX.buildDocx({
+        title: S.T.name, subtitle: t('panel.export.docSub', { n: rows.length, c: c.cols.length, d: new Date().toLocaleDateString(locale) }),
+        head: [t('panel.export.file')].concat(c.cols.map((x) => x.title)), widths: [1.3].concat(c.cols.map(() => 1)),
+        rows: rows.map((r) => {
+          const fs = M.fileState(r, c);
+          const lab = M.fileLabel(r, c);
+          return [{ main: lab.name, sub: prettyFolder(lab.folder) }].concat(c.cols.map((col) => {
+            const ci = M.cellInfo(r, col, c, t, fs);
+            if (ci.kind === 'rowmsg') return { main: M.fileReason(fs, t) };
+            if (ci.kind === 'notReached') return { main: ci.failed ? t('panel.v.notRead') : t('panel.v.notReached') };
+            if (ci.kind !== 'answer') return { main: '—' };
+            const tag = ci.cat === 'check' ? (ci.d.mismatch ? t('panel.tag.mismatch') : t('panel.cc.check')) : ci.cat === 'confirmed' || ci.cat === 'edited' || ci.cat === 'stale' ? t('panel.cc.' + ci.cat) : '';
+            return { main: ci.d.mismatch && !ci.d.edited ? ci.d.why : ci.d.text, sub: ci.d.mismatch && !ci.d.edited ? '' : ci.d.why, tag };
+          }));
+        }),
+        appendixTitle: t('panel.side.src'),
+        appendix: data.src.slice(1).map((s) => ({ heading: s[0] + ' · ' + s[1] + (s[4] ? ' · ' + s[4] : ''), text: s[5], struck: s[4] === t('panel.src.old') }))
+      });
+    }
+    try {
+      await window.awd.call('files.download', { name, data: bytes });
+      toast(t('panel.toast.exported', { f: name }));
+    } catch (e) { toast(errText(e)); }
+  }
+
+  // ---------------------------------------------------------------- 渲染：外壳
+  function render() {
+    S.menu = S.menu && S.phase === 'grid' ? S.menu : null;
+    app.textContent = '';
+    grid = null;
+    if (S.phase === 'loading') { app.appendChild(h('div', { class: 'tr-msg' }, h('span', { class: 'skel' }), h('span', { class: 'skel' }))); return; }
+    if (S.phase === 'message') { app.appendChild(h('div', { class: 'tr-msg', attrs: { role: 'status' } }, h('p', { text: S.fatal }))); return; }
+    const tr = h('div', { class: 'tr' });
+    app.appendChild(tr);
+    if (S.phase === 'setup') {
+      tr.append(h('div', { class: 'tr-banner' }), h('div', { class: 'setup' }));
+      renderBanner(); renderSetup();
+    } else {
+      tr.append(h('div', { class: 'tr-top' }), h('div', { class: 'tr-banner' }), h('div', { class: 'tr-count', attrs: { role: 'toolbar' } }),
+        h('div', { class: 'tr-body' }, h('div', { class: 'grid-wrap', attrs: { tabindex: '0', 'aria-label': S.T.name } }), h('div', { class: 'side-slot' })));
+      setupGrid();
+      renderTop(); renderBanner(); renderCount(); renderGridRows(); renderSide();
+    }
+    renderMenu(); renderToast();
+  }
+  function renderChrome() {
+    if (S.phase !== 'grid') return;
+    renderTop(); renderBanner(); renderCount();
+    if (grid) grid.refreshHead();
+    renderSide();
+  }
+  function refreshAfterData(changedFiles) {
+    if (S.phase !== 'grid' || !grid) return;
+    const before = S.rows.map((r) => r.fileId).join('|');
+    const next = M.visibleRows(ctx(), S.ui, t, locale);
+    if (next.map((r) => r.fileId).join('|') !== before || S.ui.sort) { S.rows = next; grid.setRows(next); }
+    else grid.patchRows([...changedFiles]);
+    renderChrome();
+    setTimeout(() => { const now = performance.now(); S.justFilled.forEach((v, k) => { if (now - v > 400) S.justFilled.delete(k); }); }, 500);
+  }
+  function renderGridRows() {
+    if (!grid) return;
+    S.rows = M.visibleRows(ctx(), S.ui, t, locale);
+    grid.setRows(S.rows);
+  }
+
+  // ---------------------------------------------------------------- 标题行
+  function statusLine() {
+    const R = S.run;
+    if (!R) return null;
+    const c = R.counts || {};
+    const cost = R.cost || {};
+    const est = R.estimate || {};
+    const currency = cost.currency || est.currency;
+    const active = M.isActiveRun(R);
+    let costFrag = '';
+    if (cost.settled && cost.settledCents != null) costFrag = t('panel.cost.settled', { c: money(cost.settledCents, currency) });
+    else if (cost.estimateCents != null && currency) {
+      if (active) {
+        const frac = est.calls > 0 ? Math.min(1, (c.calls || 0) / est.calls) : 0;
+        costFrag = c.calls ? t('panel.cost.soFar', { c: money(cost.estimateCents * frac, currency) }) : '';
+      } else costFrag = t('panel.cost.about', { c: money(cost.estimateCents, currency) });
+    }
+    let text; let cls = '';
+    if (R.status === 'awaiting_confirmation') {
+      text = S.startedRunId === R.id ? t('panel.st.confirming', { calls: est.calls || '' }) : t('panel.st.confirmingOther'); cls = 'warn'; costFrag = '';
+    } else if (active) {
+      cls = 'busy';
+      if (S.runLabel) text = t('panel.st.runningCol', { col: S.runLabel, d: c.cellsDone || 0, n: c.cellsTotal || 0 });
+      else text = t('panel.st.reading', { d: c.filesDone || 0, n: c.filesTotal || 0 });
+    } else if (R.status === 'interrupted') { text = t('panel.st.interrupted', { r: R.remainingFiles || 0 }); cls = 'warn'; costFrag = ''; }
+    else if (R.status === 'cancelled') { text = t('panel.st.stopped', { d: c.filesDone || 0, n: c.filesTotal || 0 }); cls = 'warn'; }
+    else if (R.status === 'failed') { text = t('panel.st.failed') + (R.error ? ' · ' + R.error : ''); cls = 'warn'; }
+    else if (stoppedEarly(R)) { text = t('panel.st.stoppedEarly') + (R.error ? ' · ' + R.error : ''); cls = 'warn'; }
+    else {
+      const k = M.activeRows(ctx()).filter((r) => M.fileState(r, ctx()).cat === 'failed').length;
+      text = k ? t('panel.st.doneFailed', { k }) : t('panel.st.done');
+      if (k) cls = 'warn';
+    }
+    return { text: costFrag ? text + ' · ' + costFrag : text, cls, pct: active ? pctOf(R) : 0, active, title: R.error || '' };
+  }
+  /** 额度用完或插件被停用而提前结束的 partial（contract-changes 17/18）：要说原因、给“继续运行”（review-2407 #3） */
+  function stoppedEarly(R) { return !!R && R.status === 'partial' && (!!R.error || R.remainingFiles > 0); }
+  function pctOf(R) {
+    const c = R.counts || {};
+    if (S.runLabel && c.cellsTotal) return Math.round((c.cellsDone / c.cellsTotal) * 100);
+    return c.filesTotal ? Math.round(((c.filesDone || 0) / c.filesTotal) * 100) : 0;
+  }
+  function renderTop() {
+    const top = $('.tr-top'); if (!top) return;
+    const restore = keepFocus(top);
+    top.textContent = '';
+    const st = statusLine();
+    const R = S.run;
+    const noAi = !S.ai.ready;
+    let runBtn = null;
+    if (R && M.isActiveRun(R) && R.status !== 'awaiting_confirmation') {
+      runBtn = h('button', { class: 'btn sm', data: { act: 'stop' }, title: t('panel.btn.stop') }, ic('stop', 'sm'), h('span', { class: 'lbl-txt', text: t('panel.btn.stop') }));
+    } else if (R && (R.status === 'interrupted' || R.status === 'cancelled' || R.status === 'failed' || stoppedEarly(R) || (R.status === 'awaiting_confirmation' && S.confirming !== R.id))) {
+      runBtn = h('button', { class: 'btn sm primary', data: { act: 'resume' }, disabled: noAi, title: t('panel.btn.resume') }, ic('play', 'sm'), h('span', { class: 'lbl-txt', text: t('panel.btn.resume') }));
+    } else if (!R || !M.isActiveRun(R)) {
+      const k = M.pendingTargets(ctx(), t).length;
+      if (k) runBtn = h('button', { class: 'btn sm primary', data: { act: 'runPending' }, disabled: noAi, title: t('panel.btn.runK', { k }) }, ic('play', 'sm'), h('span', { class: 'lbl-txt', text: t('panel.btn.runK', { k }) }));
+    }
+    const nameEl = S.renaming
+      ? h('input', { class: 'inp rename', attrs: { id: 'rename', maxlength: String(M.LIMITS.name), 'aria-label': t('panel.menu.rename') }, value: draft('rename', S.T.name) })
+      : h('button', { class: 'tr-name', data: { act: 'tables' }, attrs: { 'aria-haspopup': 'menu' } }, h('span', { text: S.T.name }), ic('chev', 'sm'));
+    top.append(nameEl);
+    if (st) top.append(h('span', { class: 'tr-run ' + st.cls, title: st.title, attrs: { 'aria-live': 'polite' } }, h('i', { class: 'dot' }), h('span', { text: st.text })));
+    top.append(h('span', { class: 'tr-actions' },
+      runBtn,
+      h('button', { class: 'btn sm' + (S.panel === 'files' || S.panel === 'add' ? ' on' : ''), data: { act: 'files' }, title: t('panel.btn.files'), attrs: { 'aria-pressed': String(S.panel === 'files') } }, ic('file', 'sm'), h('span', { class: 'lbl-txt', text: t('panel.btn.files') })),
+      h('button', { class: 'btn sm' + (S.panel === 'questions' ? ' on' : ''), data: { act: 'questions' }, title: t('panel.btn.questions'), attrs: { 'aria-pressed': String(S.panel === 'questions') } }, ic('list', 'sm'), h('span', { class: 'lbl-txt', text: t('panel.btn.questions') })),
+      h('button', { class: 'btn sm', data: { act: 'export' }, title: t('panel.btn.export'), attrs: { 'aria-haspopup': 'menu' } }, ic('dl', 'sm'), h('span', { class: 'lbl-txt', text: t('panel.btn.export') }))));
+    if (st && st.active) top.append(h('div', { class: 'tr-prog' }, h('i', { style: { width: st.pct + '%' } })));
+    restore();
+    if (S.renaming) setTimeout(() => { const i = $('#rename'); if (i && document.activeElement !== i) { i.focus(); i.select(); } }, 0);
+  }
+  function renderBanner() {
+    const b = $('.tr-banner'); if (!b) return;
+    b.textContent = '';
+    if (S.ai.ready) return;
+    const reason = S.ai.reason || 'sign_in';
+    const box = h('div', { class: 'notice', attrs: { role: 'status' } }, h('span', { text: t('panel.ai.' + (reason === 'no_balance' ? 'noBalance' : reason === 'sign_in' ? 'signIn' : 'unavailable')) }));
+    if (reason === 'sign_in') box.append(h('button', { class: 'btn xs', data: { act: 'signin' }, text: t('panel.btn.signIn') }));
+    b.appendChild(box);
+  }
+
+  // ---------------------------------------------------------------- 计数行
+  function renderCount() {
+    const box = $('.tr-count'); if (!box) return;
+    const prevSearch = $('#search');
+    const hadFocus = prevSearch && document.activeElement === prevSearch;
+    const pos = hadFocus ? prevSearch.selectionStart : null;
+    box.textContent = '';
+    const n = M.counts(ctx(), t);
+    const queuedLbl = M.isActiveRun(S.run) ? t('panel.fc.queued') : t('panel.fc.toread');
+    const chip = (k, key, num, lbl, warn) => {
+      const on = !!(S.ui.chip && S.ui.chip.k === k && S.ui.chip.v === key);
+      return h('button', { class: 'chip' + (on ? ' on' : '') + (num ? '' : ' zero') + (warn ? ' warn' : ''), data: { chip: k + ':' + key }, attrs: { 'aria-pressed': String(on) } },
+        key === 'confirmed' ? ic('check', 'mk ok') : key === 'edited' ? ic('pen', 'mk ed') : null,
+        lbl + ' ', h('b', { text: String(num) }), on ? ic('x', 'sm x') : null);
+    };
+    const files = ['read', 'bad', 'partial', 'failed', 'queued'].filter((k) => k === 'read' || n.fc[k]);
+    const cells = ['todo', 'confirmed', 'edited', 'none', 'check'].concat(['stale', 'pending', 'nores'].filter((k) => n.cc[k]));
+    box.append(
+      h('span', { class: 'cg' }, h('span', { class: 'total num', text: t('panel.count.files', { n: n.files }) }),
+        files.map((k) => chip('f', k, n.fc[k], k === 'queued' ? queuedLbl : t('panel.fc.' + k), k === 'bad' || k === 'partial' || k === 'failed'))),
+      h('span', { class: 'sep' }),
+      h('span', { class: 'cg' }, h('span', { class: 'total num', text: t('panel.count.cells', { n: n.cells }) }),
+        cells.map((k) => chip('c', k, n.cc[k], t('panel.cc.' + k), k === 'check'))),
+      h('span', { class: 'search-wrap' }, ic('search', 'sm'), h('input', { class: 'tr-search', attrs: { id: 'search', type: 'search', placeholder: t('panel.count.search'), 'aria-label': t('panel.count.search') }, value: S.ui.search })));
+    if (hadFocus) { const s = $('#search'); s.focus(); try { s.setSelectionRange(pos, pos); } catch (e) { /* type=search 某些内核不支持 */ } }
+  }
+
+  // ---------------------------------------------------------------- 表格
+  const DEFAULT_W = { file: 240, yesno: 168, date: 140, amount: 200, text: 220, quote: 260 };
+  function setupGrid() {
+    const wrap = $('.grid-wrap');
+    grid = G.createGrid({
+      wrap, rowHeight: ROW_H, overscan: 10,
+      colSpan: () => S.T.cols.length + 1,
+      renderColgroup(cg) {
+        const widths = (S.T.view && S.T.view.widths) || {};
+        cg.append(h('col', { class: 'w-file', style: widths.__file ? { width: widths.__file + 'px' } : null }));
+        S.T.cols.forEach((c) => cg.append(h('col', { data: { col: c.id }, style: { width: (widths[c.id] || DEFAULT_W[c.type] || 220) + 'px' } })));
+      },
+      renderHead(thead) {
+        const tr = h('tr');
+        const sortIc = (id) => (S.ui.sort && S.ui.sort.col === id ? ic(S.ui.sort.dir === 'asc' ? 'arrUp' : 'arrDown', 'sm sort') : null);
+        tr.append(h('th', { class: 'fcol', attrs: { scope: 'col' } }, h('div', { class: 'th-in' },
+          h('button', { class: 'th-btn', data: { sort: '__file' } }, h('span', { text: t('panel.grid.file') }), sortIc('__file')))));
+        const pending = staleCols();
+        S.T.cols.forEach((c) => {
+          const filt = S.ui.filters[c.id] && S.ui.filters[c.id].length;
+          tr.append(h('th', { data: { col: c.id }, attrs: { scope: 'col' } }, h('div', { class: 'th-in' },
+            h('button', { class: 'th-btn', data: { sort: c.id }, title: c.prompt }, h('span', { text: c.title }), sortIc(c.id)),
+            pending.has(c.id) ? h('span', { class: 'th-stale', text: t('panel.cc.stale') }) : null,
+            h('button', { class: 'th-menu' + (S.menu && S.menu.type === 'col' && S.menu.col === c.id ? ' on' : '') + (filt ? ' filtered' : ''), data: { colmenu: c.id }, attrs: { 'aria-label': t('panel.menu.colMenu', { c: c.title }), 'aria-haspopup': 'menu' } }, ic(filt ? 'filter' : 'dots', 'sm'))),
+          h('span', { class: 'th-grip', data: { grip: c.id }, attrs: { 'aria-hidden': 'true' } })));
+        });
+        thead.appendChild(tr);
+      },
+      renderEmpty() {
+        if (!M.activeRows(ctx()).length && !S.ui.search && !S.ui.chip) return h('div', { class: 'g-empty' }, h('b', { text: t('panel.grid.noRowsAll') }), h('button', { class: 'btn sm', data: { act: 'files' }, text: t('panel.btn.files') }));
+        return h('div', { class: 'g-empty' }, h('b', { text: t('panel.grid.noRows') }), h('button', { class: 'btn sm', data: { act: 'clearFilters' }, text: t('panel.menu.clearFilter') }));
+      },
+      renderRow
+    });
+  }
+  function staleCols() {
+    const out = new Set();
+    const c = ctx();
+    S.T.cols.forEach((col) => {
+      const h0 = M.promptHash(col);
+      for (const r of c.rows) {
+        if (r.off) continue;
+        const cell = c.cells.get(M.cellKey(r.fileId, col.id));
+        if (cell && cell.basis !== 'not_read' && (cell.status === 'stale_prompt' || (cell.promptHash && cell.promptHash !== h0)) && !M.isLocked(c.rv.get(M.cellKey(r.fileId, col.id)))) { out.add(col.id); break; }
+      }
+    });
+    return out;
+  }
+
+  function renderRow(row) {
+    const c = ctx();
+    const fs = M.fileState(row, c);
+    const lab = M.fileLabel(row, c);
+    const selRow = S.sel && S.sel.row === row.fileId;
+    const tr = h('tr', { class: 'r' + (selRow ? ' sel-row' : '') });
+    let meta;
+    if (fs.cat === 'partial') {
+      meta = h('div', { class: 'fmeta warn' }, t('panel.file.partial', { p: fs.pct }), fs.retryable ? ' · ' : null,
+        fs.retryable ? h('button', { class: 'lnk', data: { rowact: 'reread', row: row.fileId }, text: t('panel.btn.reread') }) : null);
+    } else if (fs.staleFile) {
+      meta = h('div', { class: 'fmeta warn' }, t('panel.file.stale'), ' · ', h('button', { class: 'lnk', data: { rowact: 'reread', row: row.fileId }, text: t('panel.btn.reread') }));
+    } else meta = h('div', { class: 'fmeta', text: prettyFolder(lab.folder) });
+    tr.append(h('td', { class: 'fcol' },
+      h('div', { class: 'fname' }, h('span', { class: 'ft ' + fileCls(lab.ext), text: fileTag(lab.ext) }), h('b', { title: lab.path, text: lab.name })), meta));
+    if (M.rowBad(fs)) {
+      const err = fs.cat !== 'failed';
+      let act = null;
+      if (fs.cat === 'failed') act = h('button', { class: 'btn xs', data: { rowact: 'retry', row: row.fileId }, disabled: !S.ai.ready, text: t('panel.btn.retry') });
+      else if (fs.cls === 'no_text_layer' || fs.cls === 'ocr_not_allowed') act = h('button', { class: 'btn xs', data: { rowact: 'retry', row: row.fileId }, disabled: !S.ai.ready, title: t('panel.file.ocrHint'), text: t('panel.btn.reread') });
+      const selBad = selRow ? ' sel' : '';
+      tr.append(h('td', { class: 'rowmsg ' + (err ? 'err' : 'warn') + selBad, data: { cell: row.fileId + '|' + (S.T.cols[0] ? S.T.cols[0].id : '') }, attrs: { colspan: String(S.T.cols.length) } },
+        h('div', { class: 'rm' }, h('span', { text: M.fileReason(fs, t) }), act)));
+      return tr;
+    }
+    S.T.cols.forEach((col) => tr.append(renderCell(row, col, fs)));
+    return tr;
+  }
+
+  function renderCell(row, col, fs) {
+    const c = ctx();
+    const info = M.cellInfo(row, col, c, t, fs);
+    const k = M.cellKey(row.fileId, col.id);
+    const sel = S.sel && S.sel.row === row.fileId && S.sel.col === col.id;
+    const dim = S.ui.chip && S.ui.chip.k === 'c' && S.ui.chip.v !== info.cat;
+    let cls = '';
+    let inner;
+    if (info.kind === 'queued' && !info.old) { inner = [h('div', { class: 'v' }, h('span', { class: 't', text: '—' }))]; cls = 'c-queued'; }
+    else if (info.kind === 'queued') { inner = cellBody(info.old, col, info); cls = 'c-stale'; }
+    else if (info.kind === 'running') { inner = [h('span', { class: 'skel' }), h('span', { class: 'skel' })]; cls = 'c-running'; }
+    else if (info.kind === 'notRun') { inner = [h('div', { class: 'v' }, h('span', { class: 't', text: '—' }))]; cls = 'c-queued'; }
+    else if (info.kind === 'notReached') { inner = [h('div', { class: 'v' }, h('span', { class: 't', text: info.failed ? t('panel.v.notRead') : t('panel.v.notReached') }))]; cls = 'c-partial'; }
+    else {
+      inner = cellBody(info.d, col, info);
+      if (info.cat === 'stale') cls = 'c-stale';
+      else if (info.cat === 'check') cls = 'c-check';
+      else if (info.cat === 'none') cls = 'c-none';
+    }
+    const filled = S.justFilled.get(k);
+    const age = filled ? performance.now() - filled : 1e9;
+    const box = h('div', { class: age < 140 ? 'fill-in' : '', style: age < 140 ? { 'animation-delay': '-' + Math.round(age) + 'ms' } : null }, inner);
+    return h('td', { class: [cls, dim ? 'c-dim' : '', sel ? 'sel' : ''].filter(Boolean).join(' '), data: { cell: row.fileId + '|' + col.id } },
+      h('button', { class: 'cell', data: { cell: row.fileId + '|' + col.id }, attrs: { tabindex: '-1', 'aria-label': col.title } }, box));
+  }
+  function cellBody(d, col, info) {
+    const mk = info.locked ? ic(info.rv.state === 'confirmed' ? 'check' : 'pen', 'mk ' + (info.rv.state === 'confirmed' ? 'ok' : 'ed')) : null;
+    const out = [];
+    if (info.cat === 'stale') {
+      out.push(h('div', { class: 'v' }, h('span', { class: 't num', text: d.text }), h('span', { class: 'tag mute', text: t('panel.cc.stale') })));
+    } else if (!d.edited && (d.mismatch || (col.type === 'yesno' && d.short === 'check'))) {
+      out.push(h('div', { class: 'v' }, mk, h('span', { class: 'tag warn', text: d.mismatch ? t('panel.tag.mismatch') : t('panel.cc.check') })));
+    } else {
+      const tag = !d.edited && info.cat === 'check' ? h('span', { class: 'tag warn', text: t('panel.cc.check') }) : null;
+      out.push(h('div', { class: 'v' }, mk, h('span', { class: 't num', text: d.text }), tag));
+    }
+    if (d.why) out.push(h('div', { class: 'why', text: d.why }));
+    return out;
+  }
+
+  // ---------------------------------------------------------------- 右侧栏
+  function renderSide() {
+    const slot = $('.side-slot'); if (!slot) return;
+    const keepScroll = slot.querySelector('.side-body');
+    const top = keepScroll ? keepScroll.scrollTop : 0;
+    const sameView = renderSide.last === sideKey();
+    const restore = keepFocus(slot);
+    slot.textContent = '';
+    if (!S.panel) { renderSide.last = null; return; }
+    let parts;
+    if (S.panel === 'cell') parts = sideCell();
+    else if (S.panel === 'questions') parts = sideQuestions();
+    else if (S.panel === 'files') parts = sideFiles();
+    else if (S.panel === 'add') parts = sideAdd();
+    if (!parts) { S.panel = null; return; }
+    const side = h('aside', { class: 'side' + (sameView ? ' still' : ''), style: { '--side-w': S.panelW + 'px' }, attrs: { 'aria-label': parts.label || '' } },
+      h('div', { class: 'side-grip', data: { sidegrip: '1' } }),
+      h('div', { class: 'side-head' }, parts.head),
+      h('div', { class: 'side-body' }, parts.body),
+      parts.foot && parts.foot.length ? h('div', { class: 'side-foot' }, parts.foot) : null);
+    slot.appendChild(side);
+    renderSide.last = sideKey();
+    // 按键提示放不下时（长语种、窄栏）先收起提示，不让按钮换行或被截断
+    const foot = side.querySelector('.side-foot');
+    if (foot && (foot.scrollWidth > foot.clientWidth + 1 || [...foot.querySelectorAll('.bl')].some((b) => b.scrollWidth > b.clientWidth + 1))) foot.classList.add('compact');
+    if (sameView) side.querySelector('.side-body').scrollTop = top;
+    restore();
+    if (S.focusAfter) { const el = side.querySelector(S.focusAfter); S.focusAfter = null; if (el) { el.focus(); if (el.select && el.tagName === 'INPUT') el.select(); } }
+  }
+  const sideKey = () => S.panel + '|' + (S.panel === 'cell' && S.sel ? S.sel.row + '|' + S.sel.col : '');
+  const bl = (text) => h('span', { class: 'bl', text });
+  const closeBtn = () => h('button', { class: 'icon-btn', data: { act: 'closeSide' }, title: t('panel.side.close'), attrs: { 'aria-label': t('panel.side.close') } }, ic('x'));
+
+  function sideCell() {
+    const cc = curCell(); if (!cc) return null;
+    const { r, c, info } = cc;
+    const lab = M.fileLabel(r, ctx());
+    const idx = S.rows.findIndex((x) => x.fileId === r.fileId);
+    const head = [h('div', { class: 'tt' }, h('h3', { text: c.title }), h('p', { title: lab.path, text: lab.name })),
+      h('button', { class: 'icon-btn', data: { act: 'prevRow' }, title: t('panel.side.prev'), attrs: { 'aria-label': t('panel.side.prev') }, disabled: idx <= 0 }, ic('up')),
+      h('button', { class: 'icon-btn', data: { act: 'nextRow' }, title: t('panel.side.next'), attrs: { 'aria-label': t('panel.side.next') }, disabled: idx < 0 || idx >= S.rows.length - 1 }, ic('down')),
+      closeBtn()];
+    const body = []; const foot = [];
+    if (info.kind === 'rowmsg') {
+      const fs = info.fs;
+      body.push(h('div', { class: 'row-msg-side' + (fs.cat === 'failed' ? '' : ' err'), text: M.fileReason(fs, t) }));
+      if (fs.cat === 'failed') foot.push(h('button', { class: 'btn sm primary', data: { rowact: 'retry', row: r.fileId }, disabled: !S.ai.ready }, ic('redo', 'sm'), t('panel.btn.retry')));
+      else if (fs.cls === 'no_text_layer' || fs.cls === 'ocr_not_allowed') {
+        body.push(h('p', { class: 'ans-q', text: t('panel.file.ocrHint') }));
+        foot.push(h('button', { class: 'btn sm', data: { rowact: 'retry', row: r.fileId }, disabled: !S.ai.ready }, ic('redo', 'sm'), t('panel.btn.reread')));
+      }
+    } else if (info.kind === 'running' || (info.kind === 'queued' && !info.old)) {
+      body.push(h('span', { class: 'skel' }), h('span', { class: 'skel' }));
+    } else if (info.kind === 'notRun') {
+      body.push(h('div', { class: 'ans' }, h('span', { class: 'big none', text: '—' })), h('div', { class: 'ans-why', text: t('panel.side.notRun') }));
+      body.push(h('div', { class: 'ans-q', text: t('panel.side.question', { q: c.prompt }) }));
+      foot.push(h('button', { class: 'btn sm primary', data: { act: 'rerunCell' }, disabled: !S.ai.ready || M.isActiveRun(S.run) }, ic('play', 'sm'), t('panel.btn.runCell')));
+    } else if (info.kind === 'notReached') {
+      const pct = info.fs.pct != null ? info.fs.pct : (info.cell && info.cell.looked && M.parseChars(info.cell.looked.chars) ? M.pctOf(M.parseChars(info.cell.looked.chars).read, M.parseChars(info.cell.looked.chars).total) : 0);
+      body.push(h('div', { class: 'ans' }, h('span', { class: 'big warn', text: info.failed ? t('panel.v.notRead') : t('panel.v.notReached') })));
+      body.push(h('div', { class: 'ans-why', text: info.failed ? t('panel.side.notReadWhy') : t('panel.side.partial', { p: pct }) }));
+      body.push(h('div', { class: 'ans-q', text: t('panel.side.question', { q: c.prompt }) }));
+      if (info.failed || info.fs.retryable) foot.push(h('button', { class: 'btn sm primary', data: { rowact: 'reread', row: r.fileId }, disabled: !S.ai.ready || M.isActiveRun(S.run) }, ic('redo', 'sm'), t(info.failed ? 'panel.btn.retry' : 'panel.btn.reread')));
+    } else {
+      const d = info.kind === 'queued' ? info.old : info.d;
+      const cell = info.cell;
+      const tag = info.cat === 'stale' ? h('span', { class: 'tag mute', text: t('panel.tag.stale') })
+        : info.cat === 'confirmed' ? h('span', { class: 'tag ok', text: t('panel.cc.confirmed') })
+          : info.cat === 'edited' ? h('span', { class: 'tag ed', text: t('panel.cc.edited') })
+            : info.cat === 'check' && !(c.type === 'yesno' && !d.mismatch) ? h('span', { class: 'tag warn', text: d.mismatch ? t('panel.tag.mismatch') : t('panel.cc.check') }) : null;
+      const big = d.mismatch && !d.edited ? d.why : (c.type === 'yesno' && d.short === 'check' && !d.edited ? t('panel.cc.check') : d.text);
+      body.push(h('div', { class: 'ans' }, h('span', { class: 'big' + (d.silent && !d.edited ? ' none' : ''), text: big || '—' }), tag));
+      if (info.reconfirm) body.push(h('div', { class: 'ans-edit-was', text: t('panel.side.reconfirm') }));
+      const why = d.mismatch && !d.edited ? '' : d.why;
+      if (why) body.push(h('div', { class: 'ans-why', text: why }));
+      if (d.edited && cell) body.push(h('div', { class: 'ans-edit-was', text: t('panel.side.aiWas', { v: M.display(cell, c, null, t).text || '—' }) }));
+      if (S.editing) body.push(editBox(cc));
+      const quotes = (cell && cell.quotes) || [];
+      const old = cell && cell.conflict && cell.conflict.kind === 'amended' ? (cell.conflict.quotes || []) : [];
+      const n = quotes.length + old.length;
+      body.push(h('div', { class: 'src-h', text: n > 1 ? t('panel.side.srcN', { n }) : t('panel.side.src') }));
+      if (!n) body.push(h('p', { class: 'src-none', text: cell && cell.basis === 'silent' ? t('panel.side.noSrc') : (cell ? t('panel.side.noQuote') : t('panel.side.legacy')) }));
+      quotes.forEach((q) => body.push(sourceBlock(r, q, false)));
+      old.forEach((q) => body.push(sourceBlock(r, q, true)));
+      if (cell && cell.basis === 'silent' && cell.looked && cell.looked.related) body.push(sourceBlock(r, cell.looked.related, false, true));
+      body.push(h('div', { class: 'ans-q', text: t('panel.side.question', { q: c.prompt }) }));
+      if (!S.editing && info.kind === 'answer') {
+        const busy = M.isActiveRun(S.run);
+        if (cell && info.rv && info.rv.state === 'confirmed') foot.push(h('button', { class: 'btn sm', data: { act: 'unconfirm' } }, bl(t('panel.btn.unconfirm'))));
+        else if (cell && !(info.rv && info.rv.state === 'edited')) foot.push(h('button', { class: 'btn sm primary', data: { act: 'confirm' } }, ic('check', 'sm'), bl(t('panel.btn.confirm')), h('kbd', { text: 'Enter' })));
+        foot.push(h('button', { class: 'btn sm', data: { act: 'edit' } }, bl(t('panel.btn.edit')), h('kbd', { text: 'E' })));
+        if (info.rv && info.rv.state === 'edited' && cell) foot.push(h('button', { class: 'btn sm ghost', data: { act: 'restore' } }, bl(t('panel.btn.restore'))));
+        if (!info.locked) foot.push(h('button', { class: 'btn sm ghost', data: { act: 'rerunCell' }, title: 'R', disabled: !S.ai.ready || busy }, ic('redo', 'sm'), bl(t('panel.btn.rerunCell'))));
+        foot.push(h('span', { class: 'grow' }), h('button', { class: 'icon-btn', data: { act: 'cellMore' }, title: t('panel.side.more'), attrs: { 'aria-label': t('panel.side.more'), 'aria-haspopup': 'menu' } }, ic('dots')));
+      }
+    }
+    return { head, body, foot, label: c.title };
+  }
+
+  function passageKey(fileId, q) { const loc = q.locator || {}; return fileId + '|' + (loc.quote || q.text) + '|' + (loc.occurrence || 1); }
+  function sourceBlock(row, q, struck, related) {
+    const key = passageKey(row.fileId, q);
+    let p = S.passages.get(key);
+    if (!p) { p = { state: 'loading' }; S.passages.set(key, p); fetchPassage(row.fileId, q, key); }
+    const loc = q.locator || {};
+    const label = struck ? t('panel.src.old') : related ? t('panel.src.related') : '';
+    const where = p.state === 'ok' ? M.clauseLabel(p.data) : (loc.page ? { page: loc.page } : '');
+    const whereText = where && where.page ? t('panel.src.page', { p: where.page }) : where && where.clause ? where.clause : '';
+    const para = h('p', { class: 'passage' });
+    if (p.state === 'ok') {
+      const d = p.data;
+      const c = M.trimContext(d.before, d.after);
+      if (c.before) para.append((c.cutBefore ? '…' : '') + c.before);
+      para.append(h('mark', { text: d.match }));
+      if (c.after) para.append(c.after + (c.cutAfter ? '…' : ''));
+    } else para.append(h('mark', { text: q.text || loc.quote || '' }));
+    return h('div', { class: 'src' + (struck ? ' old' : '') },
+      h('div', { class: 'src-where' }, label ? h('b', { text: label }) : null, whereText ? (label ? h('span', { class: 'ltr', text: whereText }) : h('b', { class: 'ltr', text: whereText })) : null,
+        h('button', { class: 'open', data: { open: key }, text: t('panel.side.open') })),
+      para);
+  }
+  async function fetchPassage(fileId, q, key) {
+    const loc = q.locator || {};
+    try {
+      const params = { tableId: S.T.id, fileId, quote: loc.quote || q.text, before: 200, after: 200 };
+      if (loc.occurrence) params.occurrence = loc.occurrence;
+      const data = await B.passage(params);
+      S.passages.set(key, { state: 'ok', data, q });
+    } catch (e) {
+      S.passages.set(key, { state: 'err', q });
+    }
+    if (S.panel === 'cell') renderSide();
+  }
+  function editBox(cc) {
+    const { c, info } = cc;
+    const cur = info.rv && info.rv.state === 'edited' ? info.rv : null;
+    const btns = h('div', { class: 'edit-acts' },
+      h('button', { class: 'btn sm primary', data: { act: 'saveEdit' } }, t('panel.btn.save'), ' ', h('kbd', { text: '⌘↵' })),
+      h('button', { class: 'btn sm', data: { act: 'cancelEdit' } }, t('panel.btn.cancel'), ' ', h('kbd', { text: 'Esc' })));
+    const note = h('textarea', { class: 'inp', attrs: { id: 'ed-note', placeholder: t('panel.side.note'), maxlength: '2000', 'aria-label': t('panel.side.note') } });
+    note.value = draft('ed-note', cur ? cur.note || '' : '');
+    if (c.type === 'yesno') {
+      const s = S.draftShort || (cur && cur.short) || defaultShort(cc);
+      return h('div', { class: 'edit-box' },
+        h('div', { class: 'seg', attrs: { role: 'radiogroup' } }, ['yes', 'no', 'none'].map((k) =>
+          h('button', { class: s === k ? 'on' : '', data: { short: k }, attrs: { role: 'radio', 'aria-checked': String(s === k) }, text: t('panel.v.' + k) }))),
+        note, btns);
+    }
+    const v = cur ? cur.value : (info.d && !info.d.silent && !info.d.mismatch ? info.d.text : '');
+    return h('div', { class: 'edit-box' }, h('input', { class: 'inp', attrs: { id: 'ed-v', maxlength: '2000', 'aria-label': t('panel.side.answer') }, value: draft('ed-v', v || '') }), note, btns);
+  }
+
+  function sideQuestions() {
+    const head = [h('div', { class: 'tt' }, h('h3', { text: t('panel.q.title') }), h('p', { text: t('panel.q.sub', { n: S.T.cols.length }) })), closeBtn()];
+    const body = [];
+    const stale = staleCols();
+    S.T.cols.forEach((c, k) => {
+      if (S.editQ === c.id) {
+        const ta = h('textarea', { class: 'inp', attrs: { id: 'eq-q', maxlength: String(M.LIMITS.prompt), 'aria-label': t('panel.q.question') } });
+        ta.value = draft('eq-q', c.prompt);
+        body.push(h('div', { class: 'q' }, h('div', { class: 'edit-box flush' },
+          h('input', { class: 'inp', attrs: { id: 'eq-name', maxlength: String(M.LIMITS.title), 'aria-label': t('panel.q.name') }, value: draft('eq-name', c.title) }), ta,
+          h('div', { class: 'edit-acts' }, h('button', { class: 'btn sm primary', data: { act: 'saveQ', col: c.id }, text: t('panel.btn.save') }), h('button', { class: 'btn sm', data: { act: 'cancelQ' }, text: t('panel.btn.cancel') })),
+          h('p', { class: 'ans-q flush', text: t('panel.q.editHint') }))));
+        return;
+      }
+      const busy = M.isActiveRun(S.run);
+      body.push(h('div', { class: 'q' },
+        h('div', { class: 'q-h' }, h('b', { text: c.title }), h('span', { class: 'q-t', text: t('panel.type.' + c.type) })),
+        h('p', { text: c.prompt }),
+        stale.has(c.id) ? h('p', { class: 'q-stale', text: t('panel.tag.stale') }) : null,
+        h('div', { class: 'q-acts' },
+          h('button', { class: 'btn xs ghost', data: { act: 'editQ', col: c.id }, text: t('panel.btn.edit') }),
+          h('button', { class: 'btn xs ghost', data: { act: 'rerunCol', col: c.id }, disabled: !S.ai.ready || busy, text: t('panel.menu.rerunCol') }),
+          h('button', { class: 'btn xs ghost', data: { act: 'moveCol', col: c.id, d: -1 }, disabled: k === 0, text: t('panel.q.up') }),
+          h('button', { class: 'btn xs ghost', data: { act: 'moveCol', col: c.id, d: 1 }, disabled: k === S.T.cols.length - 1, text: t('panel.q.down') }),
+          h('button', { class: 'btn xs ghost danger', data: { act: 'delCol', col: c.id }, text: t('panel.menu.delete') }))));
+    });
+    body.push(addColForm('addCol', t('panel.q.addRun'), true));
+    return { head, body, label: t('panel.q.title') };
+  }
+  function addColForm(act, label, play) {
+    const d = S.draftCol || {};
+    const q = h('textarea', { class: 'inp', attrs: { id: 'nc-q', placeholder: t('panel.q.question'), maxlength: String(M.LIMITS.prompt), 'aria-label': t('panel.q.question') } });
+    q.value = d.prompt || '';
+    const sel = h('select', { class: 'sel', attrs: { id: 'nc-type', 'aria-label': t('panel.q.type') } },
+      M.TYPES.map((k) => { const o = h('option', { attrs: { value: k }, text: t('panel.type.' + k) }); if ((d.type || 'text') === k) o.selected = true; return o; }));
+    return h('div', { class: 'add-col' }, h('div', { class: 'lbl', text: t('panel.q.add') }),
+      h('input', { class: 'inp', attrs: { id: 'nc-name', placeholder: t('panel.q.name'), maxlength: String(M.LIMITS.title), 'aria-label': t('panel.q.name') }, value: d.title || '' }),
+      q, sel,
+      h('div', null, h('button', { class: 'btn sm primary', data: { act }, disabled: play && !S.ai.ready }, play ? ic('play', 'sm') : null, label)));
+  }
+
+  function sideFiles() {
+    const groups = new Map();
+    S.T.rows.forEach((r) => { const g = folderOf(r); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(r); });
+    const n = M.activeRows(ctx()).length;
+    const head = [h('div', { class: 'tt' }, h('h3', { text: t('panel.f.title') }), h('p', { text: t('panel.f.sub', { n }) })), closeBtn()];
+    const c = ctx();
+    const list = h('div', { class: 'list' }, [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0], locale, { numeric: true })).map(([g, rs]) => {
+      const nb = { bad: 0, partial: 0, failed: 0 };
+      rs.forEach((r) => { const k = M.fileState(r, c).cat; if (k in nb) nb[k]++; if (k === 'missing') nb.bad++; });
+      const probs = Object.keys(nb).filter((k) => nb[k]).map((k) => t('panel.fc.' + k) + ' ' + nb[k]).join(' · ');
+      const on = rs.some((r) => !r.off);
+      const box = h('input', { attrs: { type: 'checkbox' }, data: { folder: g } }); box.checked = on;
+      return h('label', { class: 'li' }, box, h('span', { class: 'grow' }, h('span', { class: 'nm', text: g ? prettyFolder(g) : t('panel.setup.root') }), probs ? h('span', { class: 'sub warn', text: probs }) : null), h('span', { class: 'sub num', text: String(rs.length) }));
+    }));
+    return { head, body: [list], foot: [h('button', { class: 'btn sm', data: { act: 'addFiles' } }, ic('folder', 'sm'), t('panel.f.add'))], label: t('panel.f.title') };
+  }
+  function sideAdd() {
+    const have = new Set(S.T.rows.map((r) => r.fileId));
+    const avail = (S.fileList || []).filter((f) => !have.has(f.id));
+    S.addSel = S.addSel || new Set();
+    const head = [h('div', { class: 'tt' }, h('h3', { text: t('panel.f.add') }), h('p', { text: t('panel.setup.selected', { n: S.addSel.size }) })), closeBtn()];
+    const body = [];
+    if (!avail.length) body.push(h('p', { class: 'src-none', text: t('panel.f.none') }));
+    const groups = new Map();
+    avail.forEach((f) => { const parts = f.path.split('/'); const g = parts.length > 1 ? parts.slice(0, -1).join('/') : ''; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(f); });
+    [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0], locale, { numeric: true })).forEach(([g, fs]) => {
+      body.push(h('div', { class: 'mh', text: g ? prettyFolder(g) : t('panel.setup.root') }));
+      fs.forEach((f) => {
+        const box = h('input', { attrs: { type: 'checkbox' }, data: { addfile: f.id } }); box.checked = S.addSel.has(f.id);
+        body.push(h('label', { class: 'li' }, box, h('span', { class: 'grow' }, h('span', { class: 'nm', title: f.path, text: f.name }))));
+      });
+    });
+    const foot = [h('button', { class: 'btn sm primary', data: { act: 'addRun' }, disabled: !S.addSel.size || !S.ai.ready }, ic('play', 'sm'), t('panel.f.addRun', { n: S.addSel.size })),
+      h('button', { class: 'btn sm', data: { act: 'files' }, text: t('panel.btn.cancel') })];
+    return { head, body: [h('div', { class: 'list' }, body)], foot, label: t('panel.f.add') };
+  }
+
+  // ---------------------------------------------------------------- 首次设置页
+  function renderSetup() {
+    const box = $('.setup'); if (!box) return;
+    box.textContent = '';
+    const st = S.setup;
+    const total = (S.fileList || []).length;
+    const groups = setupGroups();
+    const filesSec = h('section', null, h('h2', null, t('panel.setup.files'), st.sel.size ? h('span', { class: 'n', text: t('panel.setup.selected', { n: st.sel.size }) }) : null));
+    if (!total) filesSec.append(h('div', { class: 'drop', text: t('panel.setup.noFiles') }));
+    else {
+      const all = h('input', { attrs: { type: 'checkbox' }, data: { sall: '1' } }); all.checked = st.sel.size === total; all.indeterminate = st.sel.size > 0 && st.sel.size < total;
+      const tree = h('div', { class: 'tree' }, h('label', { class: 'li' }, all, h('span', { class: 'grow' }, h('b', { text: t('panel.setup.all') })), h('span', { class: 'sub num', text: String(total) })));
+      groups.forEach(([g, ids]) => {
+        const k = ids.filter((id) => st.sel.has(id)).length;
+        const cb = h('input', { attrs: { type: 'checkbox' }, data: { sgroup: g } }); cb.checked = k === ids.length; cb.indeterminate = k > 0 && k < ids.length;
+        tree.append(h('label', { class: 'li sub-li' }, cb, h('span', { class: 'grow nm', text: g || t('panel.setup.root') }), h('span', { class: 'sub num', text: (k ? k + ' / ' : '') + ids.length })));
+      });
+      filesSec.append(tree);
+    }
+    const qSec = h('section', null, h('h2', null, t('panel.setup.questions'), st.cols.length ? h('span', { class: 'n', text: t('panel.q.sub', { n: st.cols.length }) }) : null));
+    qSec.append(h('div', { class: 'tpls' }, TPL.TEMPLATES.map((x) => h('button', { class: 'btn sm' + (st.tpl === x.id ? ' on' : ''), data: { tpl: x.id }, attrs: { 'aria-pressed': String(st.tpl === x.id) }, text: t('panel.tpl.' + x.id + '.name') }))));
+    if (st.cols.length) {
+      qSec.append(h('div', { class: 'qlist' }, st.cols.map((c) => h('div', { class: 'q' },
+        h('div', { class: 'q-h' }, h('b', { text: c.title }), h('span', { class: 'q-t', text: t('panel.type.' + c.type) }),
+          h('button', { class: 'icon-btn sm', data: { act: 'setupDel', col: c.id }, title: t('panel.menu.delete'), attrs: { 'aria-label': t('panel.menu.delete') } }, ic('x', 'sm'))),
+        h('p', { text: c.prompt })))));
+    }
+    if (st.adding || st.tpl === 'blank' || !st.cols.length) qSec.append(addColForm('setupAdd', t('panel.q.add'), false));
+    else qSec.append(h('div', { class: 'add-more' }, h('button', { class: 'btn sm ghost', data: { act: 'setupAddOpen' }, text: t('panel.q.add') })));
+    box.append(h('div', { class: 'setup-in' }, filesSec, qSec, h('div', { class: 'setup-foot' })));
+    renderSetupFoot();
+  }
+  function renderSetupFoot() {
+    const foot = $('.setup-foot'); if (!foot) return;
+    foot.textContent = '';
+    const st = S.setup;
+    const n = st.sel.size; const c = st.cols.length;
+    let msg; let ok = n && c && S.ai.ready && !S.busy;
+    if (!n || !c) msg = t('panel.setup.estNone');
+    else if (n > M.LIMITS.files) { msg = t('panel.err.limit.files', { n: M.LIMITS.files }); ok = false; }
+    else if (n * c > M.LIMITS.cells) { msg = t('panel.err.limit.cells', { n: M.LIMITS.cells }); ok = false; }
+    else {
+      const e = M.estimate(n, c, lastRate());
+      msg = e.cents != null ? t('panel.setup.est', { n, c, calls: e.calls, cost: money(e.cents, e.currency), min: e.minutes }) : t('panel.setup.estNoCost', { n, c, calls: e.calls, min: e.minutes });
+    }
+    foot.append(h('span', { class: 'est', text: msg }));
+    if (S.tables.length && S.setup.prev) foot.append(h('button', { class: 'btn', data: { act: 'setupCancel' }, text: t('panel.btn.cancel') }));
+    foot.append(h('button', { class: 'btn primary', data: { act: 'startRun' }, disabled: !ok }, ic('play', 'sm'), t('panel.btn.run')));
+  }
+  function lastRate() {
+    const R = S.lastRunForRate || S.run;
+    if (!R || !R.cost || !R.estimate || !(R.estimate.calls > 0)) return null;
+    const cents = R.cost.settled && R.cost.settledCents != null ? R.cost.settledCents : R.cost.estimateCents;
+    if (cents == null) return null;
+    return { centsPerCall: cents / Math.max(1, (R.counts && R.counts.calls) || R.estimate.calls), currency: R.cost.currency };
+  }
+
+  // ---------------------------------------------------------------- 浮层
+  function openMenu(type, anchor, extra) {
+    S.menu = Object.assign({ type, anchor }, extra || {});
+    renderMenu();
+    if (type === 'col' && grid) grid.refreshHead();
+  }
+  function closeMenu() {
+    if (!S.menu) return;
+    const wasCol = S.menu.type === 'col';
+    S.menu = null;
+    renderMenu();
+    if (wasCol && grid) grid.refreshHead();
+  }
+  function renderMenu() {
+    const old = document.getElementById('menu'); if (old) old.remove();
+    if (!S.menu) return;
+    const m = S.menu; const items = [];
+    const mi = (attrs, ...kids) => h('button', Object.assign({ class: 'mi' }, attrs), kids);
+    if (m.type === 'col') {
+      const c = S.T.cols.find((x) => x.id === m.col); if (!c) { S.menu = null; return; }
+      const k = S.T.cols.indexOf(c);
+      const cnt = {};
+      M.activeRows(ctx()).forEach((r) => { const v = M.filterVal(r, c, ctx(), t); cnt[v] = (cnt[v] || 0) + 1; });
+      let vals = Object.keys(cnt);
+      if (c.type === 'yesno') vals = ['yes', 'no', 'check', 'none', M.NORES].filter((v) => cnt[v]);
+      else if (c.type === 'date') vals.sort((a, b) => (a === M.NORES) - (b === M.NORES) || b.localeCompare(a));
+      else vals.sort((a, b) => (a === M.NORES) - (b === M.NORES) || cnt[b] - cnt[a]);
+      const sel = new Set(S.ui.filters[c.id] || []);
+      const sorted = S.ui.sort && S.ui.sort.col === c.id ? S.ui.sort.dir : null;
+      items.push(mi({ class: 'mi' + (sorted === 'asc' ? ' cur' : ''), data: { m: 'sort', dir: 'asc' } }, ic('arrUp', 'sm'), t('panel.menu.asc')),
+        mi({ class: 'mi' + (sorted === 'desc' ? ' cur' : ''), data: { m: 'sort', dir: 'desc' } }, ic('arrDown', 'sm'), t('panel.menu.desc')), h('hr'),
+        h('div', { class: 'mh', text: t('panel.menu.filterBy') }));
+      vals.slice(0, 12).forEach((v) => {
+        const box = h('input', { attrs: { type: 'checkbox' }, data: { fv: v } }); box.checked = sel.has(v);
+        items.push(h('label', { class: 'mi' }, box, h('span', { class: 'mv', text: filterLabel(c, v) }), h('span', { class: 'r', text: String(cnt[v]) })));
+      });
+      if (sel.size) items.push(mi({ data: { m: 'clearVf' } }, t('panel.menu.clearFilter')));
+      items.push(h('hr'), mi({ data: { m: 'editQ' } }, t('panel.menu.editQ')),
+        mi({ data: { m: 'rerunCol' }, disabled: !S.ai.ready || M.isActiveRun(S.run) }, t('panel.menu.rerunCol')),
+        mi({ data: { m: 'move', d: -1 }, disabled: k === 0 }, t('panel.menu.left')),
+        mi({ data: { m: 'move', d: 1 }, disabled: k === S.T.cols.length - 1 }, t('panel.menu.right')), h('hr'),
+        mi({ class: 'mi danger', data: { m: 'del' } }, t('panel.menu.delete')));
+    } else if (m.type === 'export') {
+      const vis = S.rows.length; const all = M.activeRows(ctx()).length;
+      items.push(mi({ data: { m: 'ex', f: 'xlsx' } }, t('panel.export.xlsx')), mi({ data: { m: 'ex', f: 'docx' } }, t('panel.export.docx')));
+      if (vis !== all) items.push(h('hr'), h('div', { class: 'mh', text: t('panel.export.filtered', { n: vis }) }),
+        mi({ data: { m: 'ex', f: 'xlsx', filtered: '1' } }, t('panel.export.xlsx')), mi({ data: { m: 'ex', f: 'docx', filtered: '1' } }, t('panel.export.docx')));
+    } else if (m.type === 'tables') {
+      S.tables.forEach((d) => {
+        const cur = S.T && d.id === S.T.id;
+        const sub = cur ? t('panel.menu.tableSub', { n: S.T.rows.length, c: S.T.cols.length, d: when(d.updatedAt) }) : when(d.updatedAt);
+        items.push(mi({ class: 'mi' + (cur ? ' cur' : ''), data: { m: 'table', id: d.id } }, h('span', { class: 'tbl' }, h('span', { class: 'tbl-name', text: d.name }), h('span', { class: 'tbl-sub', text: sub })), cur ? ic('check', 'sm') : null));
+      });
+      items.push(h('hr'), mi({ data: { m: 'newTable' } }, t('panel.menu.newTable')), mi({ data: { m: 'rename' } }, t('panel.menu.rename')));
+    } else if (m.type === 'cellMore') {
+      const cc = curCell();
+      items.push(mi({ data: { m: 'rerunRow' }, disabled: !S.ai.ready || M.isActiveRun(S.run) || !cc }, t('panel.menu.rerunRow')), mi({ data: { m: 'editQ2' } }, t('panel.menu.editQ')));
+    }
+    const menu = h('div', { class: 'menu', attrs: { id: 'menu', role: 'menu' } }, items);
+    document.body.appendChild(menu);
+    positionMenu(menu);
+  }
+  function filterLabel(c, v) {
+    if (v === M.NORES) return t('panel.cc.nores');
+    if (c.type === 'yesno' || v === 'none' || v === 'check') return ['yes', 'no', 'none', 'check'].indexOf(v) >= 0 ? t('panel.v.' + v) : v;
+    return v;
+  }
+  function positionMenu(menu) {
+    const a = S.menu.anchor && document.querySelector(S.menu.anchor);
+    if (!a || !a.getBoundingClientRect) return;
+    const r = a.getBoundingClientRect(); const mw = menu.offsetWidth; const mh = menu.offsetHeight;
+    const rtl = document.documentElement.dir === 'rtl';
+    const alignEnd = rtl ? !S.menu.alignEnd : S.menu.alignEnd;
+    let left = alignEnd ? r.right - mw : r.left;
+    left = Math.max(8, Math.min(left, innerWidth - mw - 8));
+    let top = r.bottom + 4; if (top + mh > innerHeight - 8) top = Math.max(8, r.top - mh - 4);
+    menu.style.left = left + 'px'; menu.style.top = top + 'px';
+  }
+  function renderToast() {
+    const old = document.getElementById('toast'); if (old) old.remove();
+    if (!S.toast) return;
+    document.body.appendChild(h('div', { class: 'toast', attrs: { id: 'toast', role: 'status' } }, h('span', { text: S.toast.text }),
+      S.toast.act ? h('button', { class: 'btn', data: { toastact: '1' }, text: S.toast.act }) : null));
+  }
+
+  // ---------------------------------------------------------------- 事件
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest('button, label, input, [data-cell]');
+    const inMenu = e.target.closest('#menu');
+    if (S.menu && !inMenu) {
+      const opener = el && (el.dataset.colmenu || el.dataset.act === 'export' || el.dataset.act === 'tables' || el.dataset.act === 'cellMore');
+      if (!opener) { closeMenu(); if (!el) return; }
+    }
+    if (!el || el.disabled) return;
+    const d = el.dataset;
+    if (d.toastact) { const f = S.toast && S.toast.fn; S.toast = null; renderToast(); if (f) f(); return; }
+    if (d.chip) {
+      const [k, v] = d.chip.split(':');
+      S.ui.chip = S.ui.chip && S.ui.chip.k === k && S.ui.chip.v === v ? null : { k, v };
+      const w = $('.grid-wrap'); if (w) w.scrollTop = 0;
+      renderGridRows(); renderCount(); return;
+    }
+    if (d.sort) {
+      const s = S.ui.sort && S.ui.sort.col === d.sort ? S.ui.sort : null;
+      S.ui.sort = !s ? { col: d.sort, dir: 'asc' } : s.dir === 'asc' ? { col: d.sort, dir: 'desc' } : null;
+      saveView(); renderGridRows(); return;
+    }
+    if (d.colmenu) {
+      if (S.menu && S.menu.type === 'col' && S.menu.col === d.colmenu) return closeMenu();
+      return openMenu('col', '[data-colmenu="' + cssEsc(d.colmenu) + '"]', { col: d.colmenu, alignEnd: true });
+    }
+    if (d.cell && (el.tagName === 'BUTTON' || el.classList.contains('rowmsg'))) { const [rk, cid] = d.cell.split('|'); return select(rk, cid, true); }
+    if (d.rowact) { if (d.rowact === 'retry' || d.rowact === 'reread') rerunRow(d.row); return; }
+    if (d.m) return menuAct(el);
+    if (d.short) { S.draftShort = d.short; return renderSide(); }
+    if (d.tpl) {
+      const st = S.setup;
+      st.tpl = d.tpl; st.cols = TPL.columnsOf(d.tpl, t); st.adding = false;
+      return renderSetup();
+    }
+    if (d.open) { const p = S.passages.get(d.open); return openInDoc(p && p.q ? p.q : findQuote(d.open)); }
+    switch (d.act) {
+      case 'tables': return S.menu && S.menu.type === 'tables' ? closeMenu() : openMenu('tables', '[data-act="tables"]');
+      case 'export': return S.menu && S.menu.type === 'export' ? closeMenu() : openMenu('export', '[data-act="export"]', { alignEnd: true });
+      case 'cellMore': return S.menu && S.menu.type === 'cellMore' ? closeMenu() : openMenu('cellMore', '[data-act="cellMore"]', { alignEnd: true });
+      case 'files': S.panel = S.panel === 'files' ? null : 'files'; S.addSel = null; S.editQ = null; renderTop(); return renderSide();
+      case 'questions': S.panel = S.panel === 'questions' ? null : 'questions'; S.editQ = null; renderTop(); return renderSide();
+      case 'closeSide': S.panel = null; S.editing = false; renderTop(); renderSide(); return focusGrid();
+      case 'prevRow': return move(-1, 0);
+      case 'nextRow': return move(1, 0);
+      case 'confirm': return confirmCell(true);
+      case 'unconfirm': case 'restore': { const cc = curCell(); if (cc) writeRv(M.cellKey(cc.r.fileId, cc.c.id), null); return renderSide(); }
+      case 'edit': S.editing = true; S.drafts = {}; S.focusAfter = '#ed-v, #ed-note'; return renderSide();
+      case 'cancelEdit': S.editing = false; S.draftShort = null; renderSide(); return focusGrid();
+      case 'saveEdit': return saveEdit();
+      case 'rerunCell': return rerunCell();
+      case 'stop': return stopRun();
+      case 'resume': return resumeRun();
+      case 'runPending': return runPending();
+      case 'signin': return signIn();
+      case 'rerunCol': return rerunCol(d.col);
+      case 'editQ': S.editQ = d.col; S.drafts = {}; S.focusAfter = '#eq-q'; return renderSide();
+      case 'cancelQ': S.editQ = null; return renderSide();
+      case 'saveQ': return saveQ(d.col);
+      case 'moveCol': return moveCol(d.col, +d.d);
+      case 'delCol': return delCol(d.col);
+      case 'addCol': return addCol();
+      case 'addFiles': S.panel = 'add'; S.addSel = new Set(); renderTop(); return renderSide();
+      case 'addRun': return addFiles([...(S.addSel || [])]);
+      case 'clearFilters': S.ui.chip = null; S.ui.filters = {}; S.ui.search = ''; saveView(); renderCount(); renderGridRows(); grid && grid.refreshHead(); return;
+      case 'startRun': return runFromSetup();
+      case 'setupCancel': { const prev = S.setup.prev; S.setup = null; return openTable(prev); }
+      case 'setupAddOpen': S.setup.adding = true; S.focusAfterSetup = '#nc-name'; renderSetup(); { const i = $('#nc-name'); if (i) i.focus(); } return;
+      case 'setupAdd': return setupAddCol();
+      case 'setupDel': S.setup.cols = S.setup.cols.filter((c) => c.id !== d.col); S.setup.tpl = S.setup.tpl === 'blank' ? 'blank' : null; return renderSetup();
+    }
+  });
+  function findQuote(key) {
+    const cc = curCell(); if (!cc || !cc.info.cell) return null;
+    const all = (cc.info.cell.quotes || []).concat((cc.info.cell.conflict && cc.info.cell.conflict.quotes) || []);
+    return all.find((q) => passageKey(cc.r.fileId, q) === key) || all[0];
+  }
+  function setupAddCol() {
+    const title = ($('#nc-name').value || '').trim().slice(0, M.LIMITS.title);
+    const prompt = ($('#nc-q').value || '').trim().slice(0, M.LIMITS.prompt);
+    const type = $('#nc-type').value || 'text';
+    if (!title || !prompt) { toast(t('panel.err.colIncomplete')); return; }
+    if (S.setup.cols.length >= M.LIMITS.columns) { toast(t('panel.err.limit.columns', { n: M.LIMITS.columns })); return; }
+    S.setup.cols.push({ id: M.newColumnId(S.setup.cols), title, prompt, type, order: S.setup.cols.length });
+    if (S.setup.tpl !== 'blank') S.setup.tpl = null;
+    S.setup.adding = false; S.draftCol = null;
+    renderSetup();
+  }
+  async function signIn() {
+    try {
+      const res = await B.signIn();
+      if (res && res.connected) { await refreshAi(); render(); }
+    } catch (e) { toast(errText(e)); }
+  }
+  function menuAct(el) {
+    const d = el.dataset; const m = S.menu;
+    if (d.m === 'sort') { S.ui.sort = { col: m.col, dir: d.dir }; closeMenu(); saveView(); return renderGridRows(); }
+    if (d.m === 'clearVf') { delete S.ui.filters[m.col]; closeMenu(); saveView(); renderGridRows(); return; }
+    if (d.m === 'editQ' || d.m === 'editQ2') { const col = d.m === 'editQ' ? m.col : S.sel && S.sel.col; closeMenu(); S.panel = 'questions'; S.editQ = col; S.drafts = {}; S.focusAfter = '#eq-q'; renderTop(); return renderSide(); }
+    if (d.m === 'rerunCol') { closeMenu(); return rerunCol(m.col); }
+    if (d.m === 'move') { closeMenu(); return moveCol(m.col, +d.d); }
+    if (d.m === 'del') { closeMenu(); return delCol(m.col); }
+    if (d.m === 'ex') { closeMenu(); return exportAs(d.f, !!d.filtered); }
+    if (d.m === 'table') { closeMenu(); if (!S.T || d.id !== S.T.id) openTable(d.id).catch((e) => toast(errText(e))); return; }
+    if (d.m === 'newTable') { closeMenu(); return openSetup(null); }
+    if (d.m === 'rename') { closeMenu(); S.renaming = true; S.drafts = {}; return renderTop(); }
+    if (d.m === 'rerunRow') { closeMenu(); const cc = curCell(); if (cc) rerunRow(cc.r.fileId); }
+  }
+  document.addEventListener('change', (e) => {
+    const el = e.target; const d = el.dataset || {};
+    if (d.fv != null && S.menu) {
+      const cid = S.menu.col; const set = new Set(S.ui.filters[cid] || []);
+      if (el.checked) set.add(d.fv); else set.delete(d.fv);
+      if (set.size) S.ui.filters[cid] = [...set]; else delete S.ui.filters[cid];
+      saveView(); renderGridRows(); renderMenu(); grid && grid.refreshHead(); return;
+    }
+    if (d.folder != null) return toggleFolder(d.folder, el.checked);
+    if (d.addfile != null) { if (el.checked) S.addSel.add(d.addfile); else S.addSel.delete(d.addfile); return renderSide(); }
+    if (d.sall != null) { S.setup.sel = el.checked ? new Set(S.fileList.map((f) => f.id)) : new Set(); return renderSetup(); }
+    if (d.sgroup != null) {
+      setupGroups().forEach(([g, ids]) => { if (g === d.sgroup) ids.forEach((id) => { if (el.checked) S.setup.sel.add(id); else S.setup.sel.delete(id); }); });
+      return renderSetup();
+    }
+    if (el.id === 'nc-type') S.draftCol = Object.assign(S.draftCol || {}, { type: el.value });
+  });
+  document.addEventListener('input', (e) => {
+    const el = e.target;
+    if (el.id === 'search') {
+      S.ui.search = el.value;
+      const w = $('.grid-wrap'); if (w) w.scrollTop = 0;
+      renderGridRows(); return;
+    }
+    if (DRAFT_IDS.indexOf(el.id) >= 0) S.drafts[el.id] = el.value;
+    if (el.id === 'nc-name' || el.id === 'nc-q') S.draftCol = Object.assign(S.draftCol || {}, { title: ($('#nc-name') || {}).value, prompt: ($('#nc-q') || {}).value });
+  });
+  document.addEventListener('keydown', (e) => {
+    const typing = isTyping();
+    if (e.key === 'Escape') {
+      if (S.menu) { closeMenu(); return; }
+      if (S.editing) { S.editing = false; S.draftShort = null; renderSide(); return focusGrid(); }
+      if (S.editQ) { S.editQ = null; return renderSide(); }
+      if (S.renaming) { S.renaming = false; return renderTop(); }
+      if (S.panel) { S.panel = null; renderTop(); renderSide(); return focusGrid(); }
+      return;
+    }
+    if (e.target.id === 'rename' && e.key === 'Enter') { e.preventDefault(); return renameTable(e.target.value); }
+    if (S.editing && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); return saveEdit(); }
+    if (typing || S.phase !== 'grid' || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target.closest && e.target.closest('#menu')) return;
+    const k = e.key;
+    if (k === 'ArrowDown') { e.preventDefault(); return move(1, 0); }
+    if (k === 'ArrowUp') { e.preventDefault(); return move(-1, 0); }
+    if (k === 'ArrowRight') { e.preventDefault(); return move(0, 1); }
+    if (k === 'ArrowLeft') { e.preventDefault(); return move(0, -1); }
+    if (!S.sel) return;
+    if (e.target.tagName === 'BUTTON' && !e.target.classList.contains('cell') && (k === 'Enter' || k === ' ')) return;
+    if (k === 'Enter') { e.preventDefault(); if (S.panel !== 'cell') { S.panel = 'cell'; renderTop(); return renderSide(); } return confirmCell(true); }
+    if (k === ' ') { e.preventDefault(); S.panel = S.panel === 'cell' ? null : 'cell'; renderTop(); return renderSide(); }
+    if (k === 'e' || k === 'E') { e.preventDefault(); const cc = curCell(); if (canReview(cc) || (cc && cc.info.kind === 'answer')) { S.panel = 'cell'; S.editing = true; S.drafts = {}; S.focusAfter = cc.c.type === 'yesno' ? '#ed-note' : '#ed-v'; renderSide(); } return; }
+    if (k === 'r' || k === 'R') { e.preventDefault(); return rerunCell(); }
+    if (k === 'o' || k === 'O') { const cc = curCell(); const q = cc && cc.info.cell && cc.info.cell.quotes && cc.info.cell.quotes[0]; if (q) openInDoc(q); }
+  });
+  document.addEventListener('focusout', (e) => {
+    if (e.target.id === 'rename' && S.renaming) setTimeout(() => { if (S.renaming && e.target.isConnected && document.activeElement !== e.target) renameTable(e.target.value); }, 0);
+  });
+  // 拖右侧栏左缘改宽；拖列头右缘改列宽（存 view.widths）
+  document.addEventListener('pointerdown', (e) => {
+    const sg = e.target.closest('[data-sidegrip]');
+    const cg = e.target.closest('[data-grip]');
+    if (!sg && !cg) return;
+    e.preventDefault();
+    const rtl = document.documentElement.dir === 'rtl';
+    const startX = e.clientX;
+    if (sg) {
+      const side = sg.parentElement; const startW = S.panelW;
+      sg.classList.add('drag');
+      const mv = (ev) => { S.panelW = Math.max(340, Math.min(560, startW + (rtl ? 1 : -1) * (ev.clientX - startX))); side.style.setProperty('--side-w', S.panelW + 'px'); };
+      const up = () => { sg.classList.remove('drag'); removeEventListener('pointermove', mv); removeEventListener('pointerup', up); };
+      addEventListener('pointermove', mv); addEventListener('pointerup', up);
+      return;
+    }
+    const id = cg.dataset.grip;
+    const col = grid && grid.table.querySelector('col[data-col="' + cssEsc(id) + '"]');
+    if (!col) return;
+    const startW = parseFloat(col.style.width) || 220;
+    const mv = (ev) => { col.style.width = Math.max(110, Math.min(560, startW + (rtl ? -1 : 1) * (ev.clientX - startX))) + 'px'; };
+    const up = () => {
+      removeEventListener('pointermove', mv); removeEventListener('pointerup', up);
+      const widths = Object.assign({}, (S.T.view && S.T.view.widths) || {});
+      widths[id] = Math.round(parseFloat(col.style.width));
+      S.T.view = Object.assign({}, S.T.view || {}, { widths });
+      saveView();
+    };
+    addEventListener('pointermove', mv); addEventListener('pointerup', up);
+  });
+  addEventListener('resize', () => { if (S.menu) renderMenu(); });
+
+  start().catch((e) => { S.phase = 'message'; S.fatal = errText(e); render(); });
+  // 测试与截图用的只读窗口：不改状态
+  window.__TR_STATE__ = S;
 })();
