@@ -18,6 +18,8 @@ export default {
   "forbidden": "No tienes permiso para hacer esto. Pide acceso al responsable del asunto o al administrador de tu despacho.",
   "balanceLow": "Se ha agotado tu crédito de IA; esta solicitud no se ha cobrado. Recárgalo en Ajustes → Cuenta y saldo.",
   "balanceLowTurn": "Tu crédito de IA se agotó a mitad de este turno. El paso que alcanzó el límite no se ha cobrado; los pasos anteriores están en el coste de este turno, abajo. Recárgalo en Ajustes → Cuenta y saldo.",
+  "balanceTooLowForRequest": "Tu saldo de IA no alcanza para esta solicitud; no se ha cobrado. Recárgalo en Ajustes → Cuenta y saldo.",
+  "platformCreditsUnavailable": "El servicio de IA no puede atender solicitudes ahora mismo por un problema de nuestra parte. No es tu saldo y no se ha cobrado nada. Inténtalo más tarde.",
   "rateLimited": "Hay demasiadas solicitudes ahora mismo y el servicio de modelos las está limitando. Espera un minuto e inténtalo de nuevo.",
   "modelUnavailable": "El modelo seleccionado no está disponible ahora. Inténtalo más tarde o elige otro modelo debajo del cuadro de mensaje.",
   "modelKeyInvalid": "El proveedor del modelo rechazó la clave que este dispositivo sigue usando de una configuración anterior. Inicia sesión para usar en su lugar la IA de AI WorkDeck.",

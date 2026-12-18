@@ -21,6 +21,8 @@ const LIVE = {
   unknown: ['errors', 'unknown'],
   modelKeyInvalid: ['errors', 'modelKeyInvalid'],
   timeout: ['errors', 'timeout'],
+  balanceTooLowForRequest: ['errors', 'balanceTooLowForRequest'],
+  platformCreditsUnavailable: ['errors', 'platformCreditsUnavailable'],
 }
 
 test('saved failure notices match the live ones in every language', async () => {

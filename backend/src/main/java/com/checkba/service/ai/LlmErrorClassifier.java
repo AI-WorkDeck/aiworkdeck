@@ -265,6 +265,44 @@ public final class LlmErrorClassifier {
         return false;
     }
 
+    private static final java.util.regex.Pattern CAN_ONLY_AFFORD =
+            java.util.regex.Pattern.compile("can only afford (\\d{1,9})", java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static final java.util.regex.Pattern LIMIT_SOURCE =
+            java.util.regex.Pattern.compile("\"limit_source\"\\s*:\\s*\"([a-z_]{1,64})\"");
+
+    /**
+     * OpenRouter's up-front reservation refusal (402): "You requested up to M tokens, but can only afford N".
+     * Returns N, or -1 when the text is not there. Reads a response body or an exception chain.
+     */
+    static int affordableTokens(String body) {
+        if (body == null) return -1;
+        java.util.regex.Matcher m = CAN_ONLY_AFFORD.matcher(body);
+        return m.find() ? Integer.parseInt(m.group(1)) : -1;
+    }
+
+    static int affordableTokens(Throwable err) {
+        for (Throwable t = err; t != null; t = (t.getCause() == t ? null : t.getCause())) {
+            int n = affordableTokens(t.getMessage());
+            if (n >= 0) return n;
+        }
+        return -1;
+    }
+
+    /**
+     * {@code error.metadata.limit_source} of an OpenRouter 402: {@code openrouter_credits} = the account balance behind
+     * the key (for the intl platform that is our account, not the user's wallet); {@code openrouter_key_limit} = the
+     * key's own limit (the intl platform sets it from the user's wallet). Null when absent.
+     */
+    static String limitSource(Throwable err) {
+        for (Throwable t = err; t != null; t = (t.getCause() == t ? null : t.getCause())) {
+            String msg = t.getMessage();
+            if (msg == null) continue;
+            java.util.regex.Matcher m = LIMIT_SOURCE.matcher(msg);
+            if (m.find()) return m.group(1);
+        }
+        return null;
+    }
+
     /**
      * 按异常链分类。就近优先：链上先出现的判定生效，避免外层包装异常的通用文案盖过内层状态码。
      */

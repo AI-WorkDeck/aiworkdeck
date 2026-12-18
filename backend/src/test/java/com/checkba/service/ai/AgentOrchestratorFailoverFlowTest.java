@@ -239,6 +239,45 @@ class AgentOrchestratorFailoverFlowTest {
         verify(chatModelFactory, never()).getStreamingChatModel(BACKUP);
     }
 
+    private static String affordBody(int affordable, String limitSource) {
+        return "{\"error\":{\"message\":\"This request requires more credits, or fewer max_tokens. You requested up to 32768 tokens, but can only afford "
+                + affordable + ". To increase, visit https://openrouter.ai/settings/credits\",\"code\":402,\"metadata\":{\"limit_source\":\""
+                + limitSource + "\"}}}";
+    }
+
+    @Test
+    @DisplayName("0.95.1 winpc: intl platform 402 from OpenRouter's own account credits is not the user's wallet: no top-up, no 'ran out'")
+    void intlPlatformAccountCreditsRefusalIsNotReportedAsTheUsersWallet() {
+        when(chatModelFactory.resolveProvider()).thenReturn(com.checkba.config.AiModelProperties.Provider.AWD_CLOUD);
+        when(chatModelFactory.intlPlatform()).thenReturn(true);
+        when(chatModelFactory.getStreamingChatModel(PRIMARY)).thenReturn(
+                new FailingModel(new dev.ai4j.openai4j.OpenAiHttpException(402, affordBody(1500, "openrouter_credits"))));
+
+        run("conv-intl-platform-credits");
+
+        assertTrue(allText().contains("[AI_NOTICE:platformCreditsUnavailable]"), allText());
+        assertFalse(allText().contains("no_credits"), allText());
+        assertFalse(allText().contains("AI_QUOTA_EXHAUSTED"), allText());
+        assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-intl-platform-credits").status());
+        verify(chatModelFactory, never()).getStreamingChatModel(BACKUP);
+    }
+
+    @Test
+    @DisplayName("0.95.1 winpc: wallet has money but not enough for this request: top-up notice says 'too low for this request', not 'ran out'")
+    void walletTooLowForThisRequestSaysSo() {
+        when(chatModelFactory.resolveProvider()).thenReturn(com.checkba.config.AiModelProperties.Provider.AWD_CLOUD);
+        when(chatModelFactory.intlPlatform()).thenReturn(true);
+        when(chatModelFactory.getStreamingChatModel(PRIMARY)).thenReturn(
+                new FailingModel(new dev.ai4j.openai4j.OpenAiHttpException(402, affordBody(1500, "openrouter_key_limit"))));
+
+        run("conv-intl-key-limit");
+
+        assertTrue(allText().contains("no_credits"), allText());
+        assertTrue(allText().contains("\"notice\":\"balanceTooLowForRequest\""), allText());
+        assertFalse(allText().contains("已用完") || allText().contains("run out"), allText());
+        verify(chatModelFactory, never()).getStreamingChatModel(BACKUP);
+    }
+
     @Test
     @DisplayName("模型下线 404：立刻换备选把本轮跑完，用户看到切换提示而不是报错")
     void switchesToBackupOnModelOffline() {

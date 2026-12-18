@@ -865,9 +865,10 @@ public class ChatModelFactory {
         if (bailian || apiKey == null || apiKey.startsWith("awdai_")) return null;
         OpenRouterStreamingChatModel.ProviderRouting routing = forEndpoint(baseUrl, zdrRoutingFor(modelId, platform));
         if (routing == null) return null;
-        return DsmlSafeChatModel.of(new StreamBackedChatModel(new OpenRouterStreamingChatModel(apiKey, baseUrl, modelId,
-                timeout, aiModelProperties.getOpenRouter().getMaxRequestsPerHost(), zdrHelperReasoningEffort(modelId), routing),
-                timeout, maxOutputTokens, maxAttempts));
+        OpenRouterStreamingChatModel transport = new OpenRouterStreamingChatModel(apiKey, baseUrl, modelId,
+                timeout, aiModelProperties.getOpenRouter().getMaxRequestsPerHost(), zdrHelperReasoningEffort(modelId), routing);
+        if (platform) transport.withDefaultOutputCap(INTL_PLATFORM_OUTPUT_CAP);   // bailian/awdai_ returned null above
+        return DsmlSafeChatModel.of(new StreamBackedChatModel(transport, timeout, maxOutputTokens, maxAttempts));
     }
 
     /**
@@ -1412,6 +1413,16 @@ public class ChatModelFactory {
         return p.effortFor(modelId);
     }
 
+    /**
+     * Output cap for intl platform requests that set none (the agent turn, background calls). Without one, OpenRouter
+     * reserves its fixed per-request cap (131072 for DeepSeek V4) against the balance up front: Kimi K3 ($16/M output)
+     * reserves about $2.10 per round, so a wallet under that cannot chat at all (0.95.1, winpc QA). 32768 leaves room
+     * for the longest single replies the product asks for (a streamed document body of ~20k Chinese characters plus
+     * medium reasoning); a reply that does reach it ends with finish_reason=length, which the orchestrator already
+     * turns into a "continue" pause. cn (Bailian) and own-key channels are unchanged.
+     */
+    static final int INTL_PLATFORM_OUTPUT_CAP = 32768;
+
     private dev.langchain4j.model.chat.StreamingChatLanguageModel getOrCreatePlatformStreamingModel(
             String modelId, String reasoningEffortOverride) {
         recordModelUse("AWD_CLOUD", modelId, true);
@@ -1424,8 +1435,10 @@ public class ChatModelFactory {
         return streamingModelCache.computeIfAbsent(cacheKey, k -> {
             log.info("Creating new AWD Cloud StreamingChatModel for: {} (effort={})", modelId, effort);
             AiModelProperties.OpenRouter config = aiModelProperties.getOpenRouter();
-            return streamingModel(apiKey, baseUrl, modelId, config.getTimeout(),
+            var model = streamingModel(apiKey, baseUrl, modelId, config.getTimeout(),
                     config.getMaxRequestsPerHost(), effort, connection.bailian() ? null : forEndpoint(baseUrl, providerRoutingFor(modelId, true)));
+            return !connection.bailian() && model instanceof OpenRouterStreamingChatModel or
+                    ? or.withDefaultOutputCap(INTL_PLATFORM_OUTPUT_CAP) : model;
         });
     }
 
