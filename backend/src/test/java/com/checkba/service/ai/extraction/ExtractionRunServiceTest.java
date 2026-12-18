@@ -808,6 +808,48 @@ class ExtractionRunServiceTest {
         }
     }
 
+    private ExtractionRun finishedRun(String id, String table, String currency, BigDecimal estimate, BigDecimal settled) {
+        ExtractionRun r = new ExtractionRun();
+        r.setId(id);
+        r.setPluginId(PLUGIN);
+        r.setProjectId(PROJECT);
+        r.setTableRef(table);
+        r.setUserId(USER);
+        r.setLanguage("zh-CN");
+        r.setStatus(ExtractionRun.DONE);
+        r.setFilesTotal(1);
+        r.setCellsTotal(1);
+        r.setCreatedAt(LocalDateTime.now().minusHours(2));
+        r.setFinishedAt(LocalDateTime.now().minusHours(1));
+        r.setChannel("byok");
+        r.setCurrency(currency);
+        r.setEstimateCents(estimate);
+        r.setSettledCents(settled);
+        r.setColumnsJson("law");
+        return runs.save(r);
+    }
+
+    @Test
+    @DisplayName("review-2409 #5：表的花费合计报出别的币种的运行数；旧运行的结算额满 30 分钟落库，之后轮询不再重算；OCR 另计")
+    @SuppressWarnings("unchecked")
+    void tableCostReportsOtherCurrencyAndPersistsSettled() {
+        String table = table();
+        finishedRun("01TABLECOSTOLDUSD00000000A", table, "USD", new BigDecimal("5"), null);
+        finishedRun("01TABLECOSTOLDCNY00000000B", table, "CNY", new BigDecimal("7"), null);
+        ExtractionRun current = finishedRun("01TABLECOSTCURRENT0000000C", table, "USD", new BigDecimal("3"), new BigDecimal("2"));
+        Map<String, Object> run = (Map<String, Object>) service.status(PLUGIN, PROJECT, current.getId()).get("run");
+        Map<String, Object> total = (Map<String, Object>) run.get("tableCost");
+        assertNotNull(runs.findById("01TABLECOSTOLDUSD00000000A").orElseThrow().getSettledCents(),
+                "the old run's settled amount is persisted once it is past SETTLE_AFTER");
+        assertEquals(2, total.get("runs"));
+        assertEquals(1, total.get("excludedRuns"), "the CNY run is left out of the sum and must be reported: " + total);
+        assertEquals(2.0, ((Number) total.get("cents")).doubleValue(), 1e-6, "old USD run had no AI calls: settled 0");
+        assertEquals(true, total.get("settled"));
+        assertNull(runs.findById("01TABLECOSTOLDCNY00000000B").orElseThrow().getSettledCents());
+        assertEquals("billed_separately", total.get("ocr"));
+        assertEquals("billed_separately", ((Map<String, Object>) run.get("cost")).get("ocr"));
+    }
+
     @Test
     @DisplayName("查看状态时写结算额不能把刚「继续」的运行写回终态（否则同表能再开第二个运行）")
     void statusDoesNotOverwriteResumedRun() throws Exception {

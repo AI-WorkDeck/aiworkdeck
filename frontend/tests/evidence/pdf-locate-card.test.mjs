@@ -261,6 +261,23 @@ test('真渲染：收起后只剩一行——第几页 + 引文（一行放不�
   assert.ok(!miss.includes('class="elc-line">利率'))
 })
 
+test('review-2409 #7：只有坐标没有引文 → 条展开、画页位图示意位置；有引文的照旧不画', async () => {
+  const vm = makeVm(() => ({ found: false, page: null, rects: [] }))
+  vm.applyLocator({ type: 'pdf', page: 3, rects: [{ page: 3, x: 0.12, y: 0.3, w: 0.6, h: 0.04 }] })
+  assert.equal(vm.pdfLocateCollapsed, false, '收起的一行没有引文可放，位置提示要直接可见')
+  vm.applyLocator({ type: 'pdf', page: 3, quote: '注册资本', rects: [{ page: 3, x: 0.12, y: 0.3, w: 0.6, h: 0.04 }] })
+  assert.equal(vm.pdfLocateCollapsed, true)
+  const html = await render({
+    pdfSrc: 'blob:fake#page=3', pdfLocateStatus: '', pdfLocateStatusKey: '', pdfLocateCollapsed: false,
+    pdfLocate: { page: 3, quote: '', rects: [{ x: 0.12, y: 0.3, w: 0.6, h: 0.04 }] },
+    pdfMapRectStyle: (r) => ({ left: (r.x * 100) + '%', top: (r.y * 100) + '%' }),
+  })
+  assert.match(html, /files\.locate\.pdfPage\{"page":3\}/)
+  assert.match(html, /files\.locate\.rectsTitle/)
+  assert.match(html, /class="elc-map"/)
+  assert.match(html, /class="elc-map-rect" style="left:12%;top:30%;"/)
+})
+
 test('源码契约：定位条在阅读器上方占一行（不浮在页面上）', () => {
   const css = SFC.slice(SFC.indexOf('<style'))
   const card = css.match(/\n\.evidence-locate-card \{([^}]*)\}/)

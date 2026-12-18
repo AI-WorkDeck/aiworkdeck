@@ -75,6 +75,13 @@
               <text v-if="pdfLocateStatus === 'searching'" class="elc-sub">{{ $t('files.locate.searching') }}</text>
               <text v-else-if="pdfLocateStatusKey" class="elc-miss">{{ $t(pdfLocateStatusKey) }}</text>
               <text v-if="pdfLocate.quote" class="elc-quote">{{ pdfLocate.quote }}</text>
+              <!-- 只有坐标没有引文（review-2409 #7）：阅读器没有文字可高亮，用页位图示意引文在本页的位置 -->
+              <template v-else-if="pdfLocate.rects.length">
+                <text class="elc-sub">{{ $t('files.locate.rectsTitle') }}</text>
+                <view class="elc-map">
+                  <view v-for="(r, i) in pdfLocate.rects" :key="i" class="elc-map-rect" :style="pdfMapRectStyle(r)"></view>
+                </view>
+              </template>
             </template>
           </view>
         </view>
@@ -853,7 +860,8 @@ export default {
       this.evidenceRectVisible = false
       this.evidenceRectUndimmed = false
       this.pdfLocateVisible = !!this.pdfLocate
-      this.pdfLocateCollapsed = true
+      // 只有坐标没有引文：展开，让页位图直接可见（收起的那一行没有引文可放）
+      this.pdfLocateCollapsed = !(this.pdfLocate && !this.pdfLocate.quote && this.pdfLocate.rects.length)
       this.pdfViewerPage = this.pdfLocate ? this.pdfLocate.page : null
       this.pdfViewerFragment = this.pdfLocate ? pdfQuoteFragment(this.pdfLocate.quote, loc && loc.occurrence) : ''
       this._pdfViewerTouched = false
@@ -923,6 +931,15 @@ export default {
       if (this.pdfLocateVisible && !this._pdfViewerTouched) this.pdfViewerPage = Number(r.page)
     },
     // 复制引文：内置 PDF 引擎没有可编程的查找接口，复制出去让用户自己在阅读器里查找
+    // 页位图上的框：归一化坐标直接落成百分比，不掺任何猜测
+    pdfMapRectStyle(r) {
+      return {
+        left: (r.x * 100) + '%',
+        top: (r.y * 100) + '%',
+        width: Math.max(1.5, r.w * 100) + '%',
+        height: Math.max(1.5, r.h * 100) + '%'
+      }
+    },
     copyPdfQuote() {
       const q = this.pdfLocate && this.pdfLocate.quote
       if (!q) return
@@ -1277,6 +1294,23 @@ export default {
   margin-top: 8rpx;
   font-size: 20rpx;
   color: var(--awd-text-2);
+}
+
+/* 页位图（只有坐标没有引文时）：A4 竖版比例的纸面示意，框按归一化坐标落百分比 */
+.elc-map {
+  position: relative;
+  width: 180rpx;
+  height: 254rpx;
+  margin: 8rpx 0;
+  background: var(--awd-surface);
+  border: 1rpx solid var(--awd-border-strong);
+}
+
+.elc-map-rect {
+  position: absolute;
+  box-sizing: border-box;
+  background: var(--awd-accent);
+  border: 1rpx solid var(--awd-accent);
 }
 
 .elc-miss {

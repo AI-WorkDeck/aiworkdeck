@@ -1521,6 +1521,8 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         cost.put("settled", settled != null);
         cost.put("channel", r.getChannel());
         cost.put("currency", rate.currency());
+        // 扫描件的云端识别按页另行计费（发起人的 OCR 设置与通道），不在预估、确认门槛、调用上限和这里的金额里
+        cost.put("ocr", OCR_BILLED_SEPARATELY);
         run.put("cost", cost);
         run.put("tableCost", tableCost(r, settled, rate.currency()));
         run.put("needsConfirmation", ExtractionRun.AWAITING_CONFIRMATION.equals(r.getStatus()));
@@ -1562,19 +1564,29 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         BigDecimal sum = BigDecimal.ZERO;
         boolean allSettled = true;
         int counted = 0;
+        int excluded = 0;
         ExtractionCostService.Rate now = null;
         for (ExtractionRun r : runs.findByPluginIdAndProjectIdAndTableRefOrderByCreatedAtDesc(current.getPluginId(),
                 current.getProjectId(), current.getTableRef())) {
             boolean isCurrent = r.getId().equals(current.getId());
             String cur = r.getCurrency() == null ? "USD" : r.getCurrency();
-            if (!cur.equals(currency)) continue;
+            if (!cur.equals(currency)) {
+                // 别的币种不能相加：不计入合计，但报出来，界面不能把合计说成整张表的花费
+                excluded++;
+                continue;
+            }
             BigDecimal settled = isCurrent ? currentSettled : r.getSettledCents();
             if (!isCurrent && settled == null && !r.isActive()) {
-                // 同 view：通道与币种没变才按现在的系数汇总已对账的调用（只读，不落库）
+                // 同 view：通道与币种没变才按现在的系数汇总已对账的调用；结束满 SETTLE_AFTER 才落库（只写这一列、只在仍是那个终态时），
+                // 落了库以后每次轮询不再重算
                 try {
                     if (now == null) now = costService.rate();
                     if (java.util.Objects.equals(now.currency(), r.getCurrency()) && java.util.Objects.equals(now.channel(), r.getChannel())) {
                         settled = costService.settledCents(r.getId(), now, r.getFinishedAt());
+                    }
+                    if (settled != null && !live.containsKey(r.getId()) && r.getFinishedAt() != null
+                            && r.getFinishedAt().plus(ExtractionCostService.SETTLE_AFTER).isBefore(LocalDateTime.now())) {
+                        runs.saveSettledCents(r.getId(), settled, r.getStatus(), r.getFinishedAt());
                     }
                 } catch (Exception ignored) {
                     // 拿不到：用预估
@@ -1593,8 +1605,13 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         m.put("settled", allSettled);
         m.put("currency", currency);
         m.put("runs", counted);
+        m.put("excludedRuns", excluded);
+        m.put("ocr", OCR_BILLED_SEPARATELY);
         return m;
     }
+
+    /** run.cost.ocr / run.tableCost.ocr：云端识别另行计费，不含在金额里。 */
+    static final String OCR_BILLED_SEPARATELY = "billed_separately";
 
     private static Object cents(BigDecimal v) {
         return v == null ? null : v.setScale(2, java.math.RoundingMode.HALF_UP).doubleValue();

@@ -246,7 +246,7 @@ NORMAL `#3B82F6`，`tagTypes.js` 与 TagService 两处同值）。分组展示�
 
 **下载**：`DownloadList.vue` 是**孤儿组件**（全仓库无引用、未挂载）；文件下载实际走 FileController `GET /api/files/{fileId}/download`。
 **插件导出 `files.download`（表格化审阅 film round 1 #14）**：`PluginPane.saveDownload` → `utils/hostDownload.js` 的 `runHostDownload`：
-先 `host.fs.setNextDownloadFolder(项目根, 文件名)`（IPC `fs:setNextDownloadFolder`，主进程核实是已存在的绝对目录，槽位只给文件名相同的下一次 will-download，一次性消费），
+先 `host.fs.setNextDownloadFolder(项目根, 文件名)`（IPC `fs:setNextDownloadFolder`，主进程核实是已存在的绝对目录；每次导出登记一条 `{token, filename, dir}`，will-download 按文件名认领最早一条、两分钟过期，done 回报带 `token`，`watchDownloadDone(fs, name, {token})` 按 token 认领——不要改回单槽位/按文件名认领，并发同名导出和中间插进来的浏览器下载会串，review-2409 #8），
 再订阅 `checkba:download-done`、click，**等对话框有结果才回复插件**（取消回 `cancelled`、失败回 `download_failed`；超过 50 秒先回 pending，避开 SDK 60 秒超时）。
 存好由宿主弹选项表「已保存到：路径」+「打开 / 在访达中显示」，经 `fs:actOnSavedDownload` 执行——只认 `export-download.js` 记下的 completed 存盘路径，「打开」另限 xlsx/docx/csv/pdf。
 网页版无回报，立刻回复且不说「已保存到」。回归 `frontend/tests/plugin-sdk/download-save-flow.test.mjs`、`desktop/tests/plugin-download-folder.test.js`。
@@ -468,7 +468,7 @@ AwdDialog 队列非空时持有 `overlayState` 的 `'awd-dialog'`（`utils/dialo
   片段与 `pdfViewerPage` 一起在 `applyLocator` 定下（`pdfViewerFragment`，进 iframe key）。不认片段的阅读器只当 hash 多一段。
   `.evidence-locate-card` 是阅读器**上方**的一行（`.preview-pdf` 改 flex 列、卡 `order:-1`，不再绝对定位压在页面上；
   右上、右下都压过正文，dev-board#2506/#2513），默认收起：第几页 + 引文（或查找状态）+ 复制；展开看整段引文。
-  原来的 A4「页位图」已去掉——只有一道横线的白框看不出东西（走查 #6）；`rects` 仍补进 `appliedLocator` 但不再画。
+  有引文时不画 A4「页位图」——只有一道横线的白框看不出东西（走查 #6），高亮交给文字片段；**只有 `rects` 没有引文**时阅读器无字可高亮，条默认展开并画页位图（`pdfMapRectStyle`，review-2409 #7）。
 - **只有 `quote`、没有 `rects` 时到后端查（dev-board#2506）**：`applyLocator` → `lookupPdfQuote` →
   `services/pdfLocate.js` → `GET /api/projects/{pid}/files/{fid}/pdf-locate?quote=&page=&occurrence=`
   （`ProjectFilePdfLocateController` + `service/file/PdfQuoteLocator`，PDFBox 文字层、去空白逐字归一匹配）。

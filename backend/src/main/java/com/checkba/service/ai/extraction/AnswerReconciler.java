@@ -88,10 +88,24 @@ public final class AnswerReconciler {
                 }
                 if (found) {
                     boolean amends = bool(a.get("amends"));
-                    List<Quote> originals = amends ? originals(a.path("original"), quotes, verifier, window) : List.of();
+                    List<Quote> originals = List.of();
+                    if (amends) {
+                        // 原条款也被列进了答案引文：拿掉它们再核对「是不是另一段」，否则原条款与自己重叠、永远不认（review-2409 #3）
+                        List<Quote> named = new ArrayList<>();
+                        for (JsonNode o : a.path("original")) {
+                            QuoteVerifier.Match m = verifier.verify(o.asText(""));
+                            if (m != null) named.add(quote(m, window));
+                        }
+                        originals = originals(a.path("original"), amendingOnly(quotes, named), verifier, window);
+                        List<Quote> kept = withoutOriginals(quotes, originals);
+                        if (kept != quotes) {
+                            quotes.clear();
+                            quotes.addAll(kept);
+                        }
+                    }
                     out.put(col.id(), new Candidate(col.id(), window, value, quotes, !quotes.isEmpty(), reason,
                             cap(a.path("detail").asText(""), MAX_DETAIL), amends, conflict(a.get("conflict")), originals,
-                            notDirect(a, value, reason)));
+                            notDirect(a, value, reason, quotes)));
                     continue;
                 }
             }
@@ -137,9 +151,10 @@ public final class AnswerReconciler {
 
     /**
      * 引文没有直接写明这个答案：模型标了 support:"inferred"（或 direct:false），或者答案自己说是「隐含」「实质上」的。
-     * 没给就不标。
+     * 没给就不标。那个词本来就在核验过的引文里（「未提出异议的，推定验收合格」「All implied warranties are excluded」）
+     * 是照抄条款，不算推断。
      */
-    static boolean notDirect(JsonNode a, Map<String, Object> value, String reason) {
+    static boolean notDirect(JsonNode a, Map<String, Object> value, String reason, List<Quote> quotes) {
         if ("inferred".equalsIgnoreCase(a.path("support").asText("").trim())) return true;
         Boolean b = boolOrNull(a.get("direct"));
         if (b != null && !b) return true;
@@ -147,7 +162,12 @@ public final class AnswerReconciler {
         String t = text == null ? "" : String.valueOf(text);
         // 标题值一边给答案、一边说「未约定……」：答案靠的是「没写」，引文不能直接证明
         if (ABSENCE.matcher(t).find()) return true;
-        return IMPLIED.matcher(t + " " + (reason == null ? "" : reason)).find();
+        java.util.regex.Matcher m = IMPLIED.matcher(t + " " + (reason == null ? "" : reason));
+        while (m.find()) {
+            String word = m.group().toLowerCase(java.util.Locale.ROOT);
+            if (quotes.stream().noneMatch(q -> q.text().toLowerCase(java.util.Locale.ROOT).contains(word))) return true;
+        }
+        return false;
     }
 
     private static final Pattern ABSENCE = Pattern.compile("未约定|未规定|未明确|没有约定|未作约定|\\bnot\\s+(stated|specified|provided|addressed)\\b",
@@ -174,6 +194,21 @@ public final class AnswerReconciler {
             }
         }
         return out;
+    }
+
+    /** 答案引文里不是点名原条款的那些（与点名原条款重叠的拿掉）；全是原条款时原样返回，至少留一条修改条款。 */
+    static List<Quote> amendingOnly(List<Quote> quotes, List<Quote> named) {
+        List<Quote> out = new ArrayList<>(quotes);
+        out.removeIf(q -> overlapsAny(q, named));
+        return out.isEmpty() ? quotes : out;
+    }
+
+    /** 从答案引文里拿掉已认定的原条款；拿完一条不剩就原样返回。 */
+    static List<Quote> withoutOriginals(List<Quote> quotes, List<Quote> originals) {
+        if (originals.isEmpty()) return quotes;
+        List<Quote> kept = new ArrayList<>(quotes);
+        kept.removeIf(q -> overlapsAny(q, originals));
+        return kept.isEmpty() ? quotes : kept;
     }
 
     /** 合并时模型点名的原条款：只认这一列候选里的引文，且不能与修改条款是同一段。 */
@@ -207,10 +242,14 @@ public final class AnswerReconciler {
     private static final Pattern NOT_STATED_REASON = Pattern.compile(
             "(按|视为|视作|当作|作为)(本(合同|协议|文件))?(未约定|未提及|没有约定|未作约定)(处理)?|作(未约定|未提及)处理"
                     + "|(故|因此|所以|应)(答|按|视为)?(本(合同|协议|文件))?(未约定|未提及|没有约定|未作约定)(处理)?[。.]?\\s*$"
-                    + "|(不|并非|(?<!除)非)(视为|属于|是|构成|作为)?(本)?(合同|协议)(的)?(期限|条款|约定)"
-                    // 文件只是引用、转述了别的合同的条款（判决书、函件，film #17）：不是它自己的约定
-                    + "|(引用|援引|转述|提及|复述)(了)?[^。；;]{0,16}(合同|协议)[^。；;]{0,8}(条款|约定)"
-                    + "|\\b(quotes?|quoting|cites?|citing|refers?\\s+to|mentions?)\\s+(the|a|another|an)\\s+[^.;]{0,30}(contract|agreement)('s)?\\s+[^.;]{0,20}(clause|provision)"
+                    // 「不是合同期限」「非合同条款」：只认句末的结论，「非本协议约定的用途」「不属于本合同约定的服务范围」是正面答案
+                    + "|(不|并非|(?<!除)非)(视为|属于|是|构成|作为)?(本)?(合同|协议)(的)?(期限|条款)(?=[，。；,;.\\s]|$)"
+                    // 文件只是引用、转述了别的合同的条款（判决书、函件，film #17）：不是它自己的约定。
+                    // 主语须是判决书、函件这类非合同文件——补充协议、工作说明书援引主合同条款是它自己的约定
+                    + "|(判决书?|裁定书?|裁决书?|调解书|决定书|起诉状|答辩状|律师函|函件|信函|通知书|证书|会议纪要|邮件)[^。；;，,]{0,8}"
+                    + "(引用|援引|转述|提及|复述)(了)?[^。；;]{0,16}(合同|协议)[^。；;]{0,8}(条款|约定)"
+                    + "|\\b(letter|judge?ment|ruling|award|notice|certificate|e-?mail|memo(randum)?|complaint|pleading|minutes)\\b[^.;]{0,20}"
+                    + "\\b(quotes?|quoting|cites?|citing|refers?\\s+to|mentions?)\\s+(the|a|another|an)\\s+[^.;]{0,30}(contract|agreement)('s)?\\s+[^.;]{0,20}(clause|provision)"
                     + "|found\\s*[:=：]\\s*false"
                     + "|\\bnot\\s+(a|the)\\s+(contract|agreement)('s)?\\s+(term|provision|clause)"
                     + "|(treat(ed)?|count(ed)?|regard(ed)?|answer(ed)?)\\s+(it\\s+)?as\\s+(not\\s+(stated|specified|provided|addressed)|absent|silent|none)"
@@ -249,11 +288,23 @@ public final class AnswerReconciler {
                     + "|(change\\s+(of|in)\\s+(control|shareholding|shareholders?)|acquires\\s+control)[^.;]{0,120}\\bdeemed\\b[^.;]{0,30}\\bassign",
             Pattern.CASE_INSENSITIVE);
 
-    /** 转让限制一列：引文全是「股东或控制权变更视为转让」的条款（film #19）：那是控制权变更，不是一般的转让限制。 */
+    /** 一般的转让限制：「不得转让」「未经……同意……转让」「may not assign」「without … consent」。 */
+    private static final Pattern GENERAL_RESTRICTION = Pattern.compile(
+            "不得(转让|转移)|未经[^。]{0,20}同意[^。]{0,20}(转让|转移)"
+                    + "|\\b(may|shall)\\s+not\\s+assign|without\\s+(the\\s+)?(prior\\s+)?(written\\s+)?consent",
+            Pattern.CASE_INSENSITIVE);
+
+    /**
+     * 转让限制一列：引文全是「股东或控制权变更视为转让」的条款（film #19）：那是控制权变更，不是一般的转让限制。
+     * 同一段引文里除了「视为转让」还有一般的转让限制（「未经同意不得转让……控股股东变更的，视为转让」）就照常作答。
+     */
     static boolean deemedAssignmentOnly(ExtractionColumn col, List<Quote> quotes) {
         String q = col.title() + " " + col.prompt();
         if (quotes.isEmpty() || !ASSIGNMENT_COLUMN.matcher(q).find() || COC_COLUMN.matcher(q).find()) return false;
-        for (Quote x : quotes) if (!DEEMED_ASSIGNMENT.matcher(x.text()).find()) return false;
+        for (Quote x : quotes) {
+            if (!DEEMED_ASSIGNMENT.matcher(x.text()).find()) return false;
+            if (GENERAL_RESTRICTION.matcher(DEEMED_ASSIGNMENT.matcher(x.text()).replaceAll(" ")).find()) return false;
+        }
         return true;
     }
 
@@ -439,26 +490,24 @@ public final class AnswerReconciler {
             boolean amended = conflict != null && "amended".equals(conflict.get("kind"));
             List<Quote> originals = List.of();
             if (amended) {
-                originals = keepOriginals(citedQuotes(a.path("originalQuoteIds"), quoteIds, own), quotes);
+                List<Quote> named = citedQuotes(a.path("originalQuoteIds"), quoteIds, own);
+                // 同一编号既在 quoteIds 又在 originalQuoteIds：核对时不拿它和自己比（review-2409 #3）
+                List<Quote> amending = amendingOnly(quotes, named);
+                originals = keepOriginals(named, amending);
                 if (originals.isEmpty()) {
                     // 没点名原条款：沿用被引候选在窗口里已核验的原条款
                     List<Quote> fromCands = new ArrayList<>();
                     for (Candidate cand : own) {
                         if (cand.quotes().stream().anyMatch(quotes::contains)) fromCands.addAll(cand.originals());
                     }
-                    originals = keepOriginals(fromCands, quotes);
+                    originals = keepOriginals(fromCands, amending);
                 }
                 // 原条款被当作答案引了：从答案引文里拿掉，只留修改后的
-                if (!originals.isEmpty()) {
-                    List<Quote> old = originals;
-                    List<Quote> kept = new ArrayList<>(quotes);
-                    kept.removeIf(q -> old.stream().anyMatch(o -> o.start() == q.start()));
-                    if (!kept.isEmpty()) quotes = kept;
-                }
+                quotes = withoutOriginals(quotes, originals);
             }
             int window = quotes.isEmpty() ? own.get(0).window() : quotes.get(quotes.size() - 1).window();
             out.put(col.id(), new Candidate(col.id(), window, value, quotes, !quotes.isEmpty(), reason,
-                    cap(a.path("detail").asText(""), MAX_DETAIL), amended, conflict, originals, notDirect(a, value, reason)));
+                    cap(a.path("detail").asText(""), MAX_DETAIL), amended, conflict, originals, notDirect(a, value, reason, quotes)));
         }
         return out;
     }

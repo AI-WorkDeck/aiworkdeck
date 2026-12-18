@@ -76,12 +76,47 @@ test('打开 / 显示：只认 completed 回报记下的路径', async () => {
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
-test('接线：will-download 一次性消费项目目录槽位；IPC 与 preload 已接', () => {
+test('接线：will-download 按文件名认领登记、done 带 token；IPC 与 preload 已接', () => {
   const handler = CODE.match(/session\.on\('will-download'[\s\S]*?\n {2}\}\)/)
   assert.ok(handler)
-  assert.match(handler[0], /const downloadFolder = nextDownloadFolder\s*\n\s*nextDownloadFolder = null/)
-  assert.match(CODE, /ipcMain\.handle\('fs:setNextDownloadFolder'[\s\S]*?statSync\(dirPath\)\.isDirectory\(\)/)
+  assert.match(handler[0], /claimExpectedDownload\(expectedDownloads, item\.getFilename\(\)\)/)
+  assert.match(handler[0], /reportDownloadDone\(item, webContents, expected && expected\.token\)/)
+  assert.doesNotMatch(CODE, /nextDownloadFolder/, 'no single shared slot any more')
+  assert.match(CODE, /ipcMain\.handle\('fs:setNextDownloadFolder'[\s\S]*?statSync\(dirPath\)\.isDirectory\(\)[\s\S]*?expectDownload\(expectedDownloads/)
   assert.match(CODE, /ipcMain\.handle\('fs:actOnSavedDownload'[\s\S]*?actOnSavedDownload\(action, filePath, \{ shell \}\)/)
   assert.match(PRELOAD, /setNextDownloadFolder: \(dirPath, filename\) => ipcRenderer\.invoke\('fs:setNextDownloadFolder', \{ dirPath, filename \}\)/)
   assert.match(PRELOAD, /actOnSavedDownload: \(action, path\) => ipcRenderer\.invoke\('fs:actOnSavedDownload', \{ action, path \}\)/)
+})
+
+test('review-2409 #8：并发导出与中间插进来的下载各认各的登记，done 回报带 token', () => {
+  const queue = []
+  const t0 = 1_000_000
+  const a = dl.expectDownload(queue, { filename: 'a.xlsx', dir: '/p/a' }, t0)
+  const b = dl.expectDownload(queue, { filename: 'b.xlsx', dir: '/p/b' }, t0)
+  const a2 = dl.expectDownload(queue, { filename: 'a.xlsx', dir: null }, t0)
+  assert.notStrictEqual(a, a2)
+  // 浏览器面板插进来一次无关下载：不消费任何登记
+  assert.strictEqual(dl.claimExpectedDownload(queue, 'page.pdf', t0), null)
+  // b 先触发：拿到自己的目录，不冲掉 a
+  assert.deepStrictEqual(dl.claimExpectedDownload(queue, 'b.xlsx', t0), { token: b, filename: 'b.xlsx', dir: '/p/b', at: t0 })
+  // 同名两次按先后认领
+  assert.strictEqual(dl.claimExpectedDownload(queue, 'a.xlsx', t0).token, a)
+  assert.strictEqual(dl.claimExpectedDownload(queue, 'a.xlsx', t0).token, a2)
+  assert.strictEqual(queue.length, 0)
+  // 点了却没触发下载的登记两分钟后过期，不带偏以后的同名下载
+  dl.expectDownload(queue, { filename: 'c.xlsx', dir: '/p' }, t0)
+  assert.strictEqual(dl.claimExpectedDownload(queue, 'c.xlsx', t0 + 3 * 60 * 1000), null)
+
+  const sent = []
+  const item = new EventEmitter()
+  item.getFilename = () => 'a.xlsx'
+  item.getSavePath = () => ''
+  dl.reportDownloadDone(item, { isDestroyed: () => false, send: (ch, d) => sent.push(d) }, a)
+  item.emit('done', {}, 'cancelled')
+  const plain = new EventEmitter()
+  plain.getFilename = () => 'page.pdf'
+  plain.getSavePath = () => ''
+  dl.reportDownloadDone(plain, { isDestroyed: () => false, send: (ch, d) => sent.push(d) })
+  plain.emit('done', {}, 'cancelled')
+  assert.deepStrictEqual(sent, [{ filename: 'a.xlsx', savePath: '', state: 'cancelled', token: a }, { filename: 'page.pdf', savePath: '', state: 'cancelled' }])
 })

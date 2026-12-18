@@ -19,15 +19,22 @@ export const DOWNLOAD_REPLY_MS = 50 * 1000
  */
 export async function runHostDownload({ fs, name, click, resolveFolder = null, onSettled = null, replyWithinMs = DOWNLOAD_REPLY_MS }) {
   const desktop = !!(fs && typeof fs.onDownloadDone === 'function')
-  if (desktop && typeof fs.setNextDownloadFolder === 'function' && typeof resolveFolder === 'function') {
-    // 拿不到项目目录就退回系统默认目录，不阻塞下载
+  // 主进程为这次下载登记一条并回 token：完成回报按 token 认领，同名的并发下载、中间插进来的别的下载都不会串
+  // （review-2409 #8）。拿不到项目目录照样登记，对话框退回系统默认目录，不阻塞下载
+  let token = null
+  if (desktop && typeof fs.setNextDownloadFolder === 'function') {
+    let dir = ''
     try {
-      const dir = await resolveFolder()
-      if (typeof dir === 'string' && dir) await fs.setNextDownloadFolder(dir, name)
+      const d = typeof resolveFolder === 'function' ? await resolveFolder() : null
+      if (typeof d === 'string') dir = d
+    } catch (e) { /* ignore */ }
+    try {
+      const r = await fs.setNextDownloadFolder(dir, name)
+      if (r && typeof r.token === 'string' && r.token) token = r.token
     } catch (e) { /* ignore */ }
   }
   // 先订阅再 click，否则快的时候会错过回报
-  const done = desktop ? watchDownloadDone(fs, name) : null
+  const done = desktop ? watchDownloadDone(fs, name, { token }) : null
   click()
   if (!done) return { state: 'started' }
   // 回报超时（30 分钟没结果）：不知道结局，按「已发起」算，不提示保存成功

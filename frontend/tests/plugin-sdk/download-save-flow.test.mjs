@@ -113,3 +113,28 @@ test('网页版（没有 download-done 回报）：照旧浏览器下载、立�
   assert.deepEqual(r, { ok: true, result: { started: true, name: NAME } })
   assert.deepEqual(h.log.map(e => e[0]), ['click'])
 })
+
+test('review-2409 #8：同名的两次导出并发，各自按 token 认领完成回报；没登记的同名回报不认', async () => {
+  const listeners = new Set()
+  let seq = 0
+  const fs = {
+    setNextDownloadFolder: async () => ({ ok: true, token: 't' + (++seq) }),
+    onDownloadDone: (fn) => { listeners.add(fn); return () => listeners.delete(fn) },
+  }
+  const finish = (d) => { for (const fn of [...listeners]) fn(d) }
+  const outcomes = []
+  const first = hostDownload.runHostDownload({ fs, name: NAME, click() {}, resolveFolder: async () => PROJECT_ROOT }).then(r => outcomes.push(['first', r]))
+  const second = hostDownload.runHostDownload({ fs, name: NAME, click() {}, resolveFolder: async () => null }).then(r => outcomes.push(['second', r]))
+  for (let i = 0; i < 5; i++) await tick()
+  // 浏览器面板里同名的一次下载（没有 token）：两边都不认
+  finish({ filename: NAME, savePath: '/elsewhere/' + NAME, state: 'completed' })
+  // 第二次先存完
+  finish({ filename: NAME, savePath: '/b/' + NAME, state: 'completed', token: 't2' })
+  await second
+  await tick()
+  assert.deepEqual(outcomes, [['second', { state: 'completed', savePath: '/b/' + NAME }]])
+  finish({ filename: NAME, savePath: '', state: 'cancelled', token: 't1' })
+  await first
+  assert.deepEqual(outcomes[1], ['first', { state: 'cancelled', savePath: '' }])
+  assert.equal(listeners.size, 0)
+})

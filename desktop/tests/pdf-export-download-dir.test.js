@@ -75,7 +75,7 @@ test('接线：will-download 用 exportDefaultPath 算默认路径并挂 done �
   assert.match(handler[0], /const sourceFilePath = nextExportSource\s*\n\s*nextExportSource = null/,
     '读取之后必须马上清空——否则下一次跟导出无关的下载会被上一次的目录带偏')
   assert.match(handler[0], /exportDefaultPath\(\{ filename: item\.getFilename\(\), recoveryPath, sourceFilePath, downloadFolder \}\)/)
-  assert.match(handler[0], /reportDownloadDone\(item, webContents\)/)
+  assert.match(handler[0], /reportDownloadDone\(item, webContents[,)]/)
   assert.match(CODE, /ipcMain\.handle\('fs:setNextExportSource'/)
   assert.doesNotMatch(CODE, /nextDownloadDir/, '旧的「渲染层截目录」接口要拆干净')
   assert.match(PRELOAD, /setNextExportSource: \(filePath\) => ipcRenderer\.invoke\('fs:setNextExportSource', \{ filePath \}\)/)

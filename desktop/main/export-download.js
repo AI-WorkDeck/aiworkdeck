@@ -39,6 +39,32 @@ function exportDefaultPath({ filename, recoveryPath, sourceFilePath, downloadFol
   return name
 }
 
+// 插件导出的登记表（review-2409 #8）：原来是一个槽位，两次并发的 files.download、或中间插进一次浏览器面板的
+// 下载，都会把槽位冲掉或消费掉；渲染层又只按文件名认领完成回报，同名的两次会在第一次结束时一起结束。
+// 现在每次导出登记一条 { token, filename, dir }，will-download 按文件名认领最早的那条，done 回报带上 token，
+// 渲染层按 token 认领自己那一次。过期的登记（点了却没触发下载）两分钟后丢掉，不让它带偏以后的同名下载。
+const EXPECT_TTL_MS = 2 * 60 * 1000
+let expectSeq = 0
+
+function pruneExpected(queue, now) {
+  for (let i = queue.length - 1; i >= 0; i--) if (now - queue[i].at > EXPECT_TTL_MS) queue.splice(i, 1)
+}
+
+/** 登记一次即将发生的插件下载，返回 token。dir 已由调用方核实（不合格传 null，对话框开在系统默认目录）。 */
+function expectDownload(queue, { filename, dir = null }, now = Date.now()) {
+  pruneExpected(queue, now)
+  const token = 'dl' + (++expectSeq) + '-' + now.toString(36)
+  queue.push({ token, filename, dir: dir || null, at: now })
+  return token
+}
+
+/** will-download 时按文件名认领最早的一条登记（认领即移除）；没有返回 null。 */
+function claimExpectedDownload(queue, filename, now = Date.now()) {
+  pruneExpected(queue, now)
+  const i = queue.findIndex(e => e.filename === filename)
+  return i < 0 ? null : queue.splice(i, 1)[0]
+}
+
 // 存完可以「打开」的类型：只有导出链路自己产出的办公文件与 PDF。用户在对话框里改成别的
 // 扩展名（.command / .app …）时不替他执行，只给「在访达中显示」。
 const OPENABLE_EXTENSIONS = new Set(['.xlsx', '.docx', '.csv', '.pdf'])
@@ -86,8 +112,11 @@ async function actOnSavedDownload(action, filePath, { shell, statSync = require(
   return error ? { ok: false, reason: 'open-failed' } : { ok: true }
 }
 
-/** 下载项结束时回报给发起下载的那个页面。state: 'completed' | 'cancelled' | 'interrupted'。 */
-function reportDownloadDone(item, webContents) {
+/**
+ * 下载项结束时回报给发起下载的那个页面。state: 'completed' | 'cancelled' | 'interrupted'。
+ * token：这次下载认领到的插件导出登记（见 expectDownload），有就带上，渲染层按它认领。
+ */
+function reportDownloadDone(item, webContents, token = null) {
   if (!item || typeof item.once !== 'function') return
   item.once('done', (_e, state) => {
     if (state === 'completed') {
@@ -99,9 +128,10 @@ function reportDownloadDone(item, webContents) {
         filename: item.getFilename(),
         savePath: typeof item.getSavePath === 'function' ? item.getSavePath() : '',
         state,
+        ...(token ? { token } : {}),
       })
     } catch (e) { /* 窗口已关：没人等这条回报 */ }
   })
 }
 
-module.exports = { exportDefaultPath, reportDownloadDone, rememberSavedDownload, isSavedDownload, actOnSavedDownload }
+module.exports = { exportDefaultPath, reportDownloadDone, rememberSavedDownload, isSavedDownload, actOnSavedDownload, expectDownload, claimExpectedDownload }

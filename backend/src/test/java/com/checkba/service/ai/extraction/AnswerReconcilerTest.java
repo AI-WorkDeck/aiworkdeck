@@ -228,4 +228,116 @@ class AnswerReconcilerTest {
             assertEquals(clause, cand.quotes().get(0).text());
         }
     }
+
+    @Test
+    @DisplayName("review-2409 #1：援引、提及别的合同条款或「非本协议约定的用途」的正面答案不是「未约定」；原有的未约定写法照样认")
+    void positiveAnswersCitingOtherTermsAreKept() {
+        List<String> wrong = new java.util.ArrayList<>();
+        for (String reason : List.of(
+                "补充协议第二条援引主合同第五条约定，将转让改为须书面同意",
+                "工作说明书第3条援引了框架协议的争议解决条款，约定提交北京仲裁委员会仲裁",
+                "乙方不得将资料用于非本协议约定的用途",
+                "超出部分不属于本合同约定的服务范围",
+                "The amendment refers to the Principal Agreement's assignment clause and requires consent.",
+                "Clause 2 of the SOW cites the Master Agreement's governing law provision, English law.")) {
+            if (AnswerReconciler.concludesNotStated(Map.of("text", "x"), reason)) wrong.add("silenced: " + reason);
+        }
+        for (String reason : List.of(
+                "这是认证证书的有效期，不是合同期限，故按未约定处理",
+                "许可证自身的有效期不是合同期限，因此不视为合同期限。",
+                "本文件为不动产权证书，使用期限是证书载明的权利期限，非合同期限。",
+                "判决书引用了合同中的争议解决条款，约定由原告住所地人民法院管辖。",
+                "The letter quotes the supply agreement's dispute clause.",
+                "The permit's validity is not a contract term.",
+                "Certificate validity, not a contract term, so treated as not stated.")) {
+            if (!AnswerReconciler.concludesNotStated(Map.of("text", "x"), reason)) wrong.add("missed: " + reason);
+        }
+        assertEquals(List.of(), wrong);
+    }
+
+    @Test
+    @DisplayName("review-2409 #2：同一段引文既有一般转让限制又有「控股股东变更视为转让」：转让限制照常作答；只有视为转让的仍不算")
+    void generalRestrictionWithDeemedClauseIsKept() {
+        ExtractionColumn c = col("assign", "转让限制");
+        String zh = "未经对方书面同意，任何一方不得转让本合同项下的权利义务。一方控股股东变更的，视为转让。";
+        String en = "Neither Party may assign this Agreement without the prior written consent of the other Party. Any change of control of a Party shall be deemed an assignment.";
+        String pureZh = "甲方控股股东变更的，视为甲方转让本合同，应事先取得乙方的书面同意。";
+        String pureEn = "Any change of control of a Party shall be deemed an assignment of this Agreement.";
+        QuoteVerifier v = new QuoteVerifier(zh + "\n" + en + "\n" + pureZh + "\n" + pureEn + "\n");
+        String raw = "{\"answers\":[{\"id\":\"assign\",\"found\":true,\"value\":{\"text\":\"须经书面同意\"},\"quotes\":[\"%s\"],\"reason\":\"第十条\"}]}";
+        for (String q : List.of(zh, en)) {
+            assertNotNull(AnswerReconciler.parseWindow(raw.formatted(q), List.of(c), 1, v, "zh-CN").candidates().get("assign"), q);
+        }
+        for (String q : List.of(pureZh, pureEn)) {
+            assertNull(AnswerReconciler.parseWindow(raw.formatted(q), List.of(c), 1, v, "zh-CN").candidates().get("assign"), q);
+        }
+    }
+
+    static final String ORIG3 = "第二条 本合同有效期三年。";
+    static final String AMEND3 = "补充协议第二条：本合同有效期变更为五年。";
+    static final String DOC3 = "第一条 甲方向乙方采购包装材料。\n" + ORIG3 + "\n补充协议\n" + AMEND3 + "\n";
+
+    @SuppressWarnings("unchecked")
+    @Test
+    @DisplayName("review-2409 #3 单窗口：原条款同时列在 quotes 与 original：认作原条款，答案引文只留修改后的")
+    void originalCitedInBothPlacesSingleWindow() {
+        ExtractionColumn c = col("term", "合同期限");
+        String raw = "{\"answers\":[{\"id\":\"term\",\"found\":true,\"value\":{\"text\":\"五年\"},\"quotes\":[\"" + AMEND3 + "\",\"" + ORIG3
+                + "\"],\"original\":[\"" + ORIG3 + "\"],\"reason\":\"补充协议改为五年\",\"amends\":true}]}";
+        AnswerReconciler.Candidate cand = AnswerReconciler.parseWindow(raw, List.of(c), 1, new QuoteVerifier(DOC3), "zh-CN")
+                .candidates().get("term");
+        AnswerReconciler.Cell cell = AnswerReconciler.clauseCell(cand, "docx", Map.of());
+        List<Map<String, Object>> old = (List<Map<String, Object>>) cell.conflict().get("quotes");
+        assertEquals(1, old.size(), "original wording lost: " + old);
+        assertEquals(ORIG3, old.get(0).get("text"));
+        assertEquals(1, cell.quotes().size(), "superseded wording still cited as evidence: " + cell.quotes());
+        assertEquals(AMEND3, cell.quotes().get(0).get("text"));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    @DisplayName("review-2409 #3 合并：同一编号既在 quoteIds 又在 originalQuoteIds：认作原条款并从答案引文里拿掉")
+    void originalCitedInBothPlacesMerge() {
+        ExtractionColumn c = col("term", "合同期限");
+        QuoteVerifier v = new QuoteVerifier(DOC3);
+        AnswerReconciler.Quote origQ = AnswerReconciler.quote(v.verify(ORIG3), 1);
+        AnswerReconciler.Quote amendQ = AnswerReconciler.quote(v.verify(AMEND3), 2);
+        AnswerReconciler.Candidate a = new AnswerReconciler.Candidate("term", 1, Map.of("type", "text", "text", "三年"),
+                List.of(origQ), true, "", "", false, null, List.of(), false);
+        AnswerReconciler.Candidate b = new AnswerReconciler.Candidate("term", 2, Map.of("type", "text", "text", "五年"),
+                List.of(amendQ), true, "补充协议改为五年", "", true, null, List.of(), false);
+        Map<String, List<AnswerReconciler.Candidate>> byCol = Map.of("term", List.of(a, b));
+        Map<String, AnswerReconciler.Quote> ids = new LinkedHashMap<>();
+        AnswerReconciler.reconcileUser(List.of(c), byCol, Map.of(), 2, ids);
+        String origId = ids.entrySet().stream().filter(e -> e.getValue() == origQ).findFirst().orElseThrow().getKey();
+        String amendId = ids.entrySet().stream().filter(e -> e.getValue() == amendQ).findFirst().orElseThrow().getKey();
+        String raw = "{\"answers\":[{\"id\":\"term\",\"found\":true,\"value\":{\"text\":\"五年\"},\"quoteIds\":[\"" + amendId + "\",\"" + origId
+                + "\"],\"originalQuoteIds\":[\"" + origId + "\"],\"reason\":\"补充协议改为五年\",\"conflict\":{\"kind\":\"amended\",\"note\":\"改期限\"}}]}";
+        AnswerReconciler.Candidate got = AnswerReconciler.parseReconcile(raw, List.of(c), ids, byCol, "zh-CN").get("term");
+        AnswerReconciler.Cell cell = AnswerReconciler.clauseCell(got, "docx", Map.of());
+        List<Map<String, Object>> old = (List<Map<String, Object>>) cell.conflict().get("quotes");
+        assertEquals(1, old.size(), "original wording lost: " + old);
+        assertEquals(ORIG3, old.get(0).get("text"));
+        assertEquals(1, cell.quotes().size(), "superseded wording still cited as evidence: " + cell.quotes());
+        assertEquals(AMEND3, cell.quotes().get(0).get("text"));
+    }
+
+    @Test
+    @DisplayName("review-2409 #6：「推定」「implied」本来就在引文里（照抄条款）：不标需核对；引文里没有的照样标")
+    void impliedWordFromTheQuoteIsNotAnInference() {
+        String zh = "甲方收货后十日内未提出异议的，推定验收合格。";
+        String en = "All implied warranties are excluded.";
+        QuoteVerifier v = new QuoteVerifier(zh + "\n" + en + "\n");
+        ExtractionColumn c = col("acc", "验收");
+        String raw = "{\"answers\":[{\"id\":\"acc\",\"found\":true,\"value\":{\"text\":\"%s\"},\"quotes\":[\"%s\"],\"reason\":\"第五条\",\"support\":\"stated\"}]}";
+        assertFalse(AnswerReconciler.parseWindow(raw.formatted("十日内未提出异议的，推定验收合格", zh), List.of(c), 1, v, "zh-CN")
+                .candidates().get("acc").doubtful());
+        assertFalse(AnswerReconciler.parseWindow(raw.formatted("All implied warranties are excluded", en), List.of(c), 1, v, "zh-CN")
+                .candidates().get("acc").doubtful());
+        // 引文里没有这个词：答案是推出来的，照样标
+        assertTrue(AnswerReconciler.parseWindow(raw.formatted("隐含须经同意", zh), List.of(c), 1, v, "zh-CN")
+                .candidates().get("acc").doubtful());
+        assertTrue(AnswerReconciler.parseWindow(raw.formatted("warranties are implied", zh), List.of(c), 1, v, "zh-CN")
+                .candidates().get("acc").doubtful());
+    }
 }
