@@ -4,10 +4,12 @@
   macOS DMG 安装窗口的背景图源文件。改完这里，在本目录下重新生成两张 PNG：
 
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --disable-gpu \
+    --use-mock-keychain --password-store=basic \
     --hide-scrollbars --force-device-scale-factor=1 --window-size=3840,2160 \
     --screenshot="$PWD/background.png" "file://$PWD/dmg-background.html"
 
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --disable-gpu \
+    --use-mock-keychain --password-store=basic \
     --hide-scrollbars --force-device-scale-factor=2 --window-size=3840,2160 \
     --screenshot="$PWD/background@2x.png" "file://$PWD/dmg-background.html"
 
