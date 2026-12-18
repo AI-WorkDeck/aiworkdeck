@@ -6,9 +6,12 @@ package com.checkba.service.ai.extraction;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** 服务端逐字核验（dev-board#2506）：全半角、空白、引号、页码、第几处出现、省略号。 */
@@ -90,5 +93,26 @@ class QuoteVerifierTest {
         assertEquals("前文。前文。前文。", p[0]);
         assertEquals("目标句子在这里", p[1]);
         assertEquals("。后文。后文", p[2]);
+    }
+
+    @Test
+    @DisplayName("200 万字的正文配病态引文（首段到处都有、后段不存在 / 长串重复字）：几秒内结束，结果不变")
+    void pathologicalQuotesFinishFast() {
+        String chinese = "的".repeat(2_000_000);
+        String latin = "a".repeat(2_000_000);
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+            QuoteVerifier v = new QuoteVerifier(chinese);
+            assertNull(v.find("的…ZZZZ", 1));
+            assertNull(v.passage("的…ZZZZ", 1, 400, 400));
+            assertNull(v.find("的的…的的…ZZZZ", 1));
+            QuoteVerifier w = new QuoteVerifier(latin);
+            assertNull(w.find("a".repeat(499) + "b", 1));
+            assertNull(w.find("aa…" + "a".repeat(300) + "b", 1));
+            // 能找到的照样找到，第几处不变
+            QuoteVerifier.Match m = w.find("a".repeat(120), 10_000);
+            assertNotNull(m);
+            assertEquals(9_999, m.start());
+            assertEquals(10_000, m.occurrence());
+        });
     }
 }

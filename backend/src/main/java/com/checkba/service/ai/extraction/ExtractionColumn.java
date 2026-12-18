@@ -19,8 +19,9 @@ import java.util.regex.Pattern;
 /**
  * 表的一列（一个要问每份文件的问题）。插件传来，宿主校验上限（第三方插件同样适用）。
  *
- * <p>promptHash：SHA-256( UTF-8( JSON.stringify([title, prompt, type, choices || [], guidance || '']) ) ) 的前 32 个十六进制字符。
- * 插件可以用同一配方自己算，与格子上的 promptHash 比较判断「问题改过、答案过期」。
+ * <p>promptHash：SHA-256( UTF-8( JSON.stringify([title, prompt, type, choices || [], guidance || '']) ) ) 的前 32 个十六进制字符，
+ * 按插件<b>传来的原值</b>算（不去首尾空白、不补默认类型；没给的 title/prompt/type 是 null），转义同 JavaScript 的 JSON.stringify。
+ * 插件可以用同一配方对自己发出的列算，与格子上的 promptHash 比较判断「问题改过、答案过期」。
  */
 public record ExtractionColumn(String id, String title, String prompt, String type, List<String> choices,
                                String guidance, String promptHash) {
@@ -91,13 +92,35 @@ public record ExtractionColumn(String id, String title, String prompt, String ty
         if (guidance.length() > MAX_GUIDANCE) {
             throw PluginBridgeException.quota(LangText.of("guidance 超过 " + MAX_GUIDANCE + " 字", "guidance exceeds " + MAX_GUIDANCE + " characters"));
         }
-        return new ExtractionColumn(id, title, prompt, type, List.copyOf(choices), guidance, hash(title, prompt, type, choices, guidance));
+        return new ExtractionColumn(id, title, prompt, type, List.copyOf(choices), guidance,
+                hash(m.get("title"), m.get("prompt"), m.get("type"), ch, m.get("guidance")));
     }
 
-    static String hash(String title, String prompt, String type, List<String> choices, String guidance) {
+    /** 运行落库的列规格里带着发起时算的 promptHash（规格本身是归一后的值，重算会不一样）。 */
+    ExtractionColumn withPromptHash(String hash) {
+        return new ExtractionColumn(id, title, prompt, type, choices, guidance, hash);
+    }
+
+    /** 对插件传来的原值算，与插件端 JSON.stringify([title, prompt, type, choices || [], guidance || '']) 逐字节一致。 */
+    static String hash(Object title, Object prompt, Object type, Object choices, Object guidance) {
         try {
-            String json = JSON.writeValueAsString(List.of(title, prompt, type, choices, guidance));
-            byte[] d = MessageDigest.getInstance("SHA-256").digest(json.getBytes(StandardCharsets.UTF_8));
+            StringBuilder json = new StringBuilder("[");
+            jsValue(json, title);
+            json.append(',');
+            jsValue(json, prompt);
+            json.append(',');
+            jsValue(json, type);
+            json.append(",[");
+            if (choices instanceof List<?> list) {
+                for (int i = 0; i < list.size(); i++) {
+                    if (i > 0) json.append(',');
+                    jsValue(json, list.get(i));
+                }
+            }
+            json.append("],");
+            jsValue(json, guidance == null || "".equals(guidance) ? "" : guidance);
+            json.append(']');
+            byte[] d = MessageDigest.getInstance("SHA-256").digest(json.toString().getBytes(StandardCharsets.UTF_8));
             StringBuilder sb = new StringBuilder();
             for (int i = 0; i < 16; i++) sb.append(String.format("%02x", d[i]));
             return sb.toString();
@@ -106,9 +129,42 @@ public record ExtractionColumn(String id, String title, String prompt, String ty
         }
     }
 
-    /** 存进 extraction_run.columns_json 的形状（与插件传入的一致）。 */
+    /** 存进 extraction_run_column.spec_json 的形状（与插件传入的一致，另带 promptHash）。 */
     public Map<String, Object> toMap() {
-        return Map.of("id", id, "title", title, "prompt", prompt, "type", type, "choices", choices, "guidance", guidance);
+        return Map.of("id", id, "title", title, "prompt", prompt, "type", type, "choices", choices, "guidance", guidance,
+                "promptHash", promptHash);
+    }
+
+    /** JSON.stringify 对一个值的写法：字符串按 JavaScript 的转义（控制字符与落单的代理项写成小写十六进制的转义）。 */
+    private static void jsValue(StringBuilder sb, Object v) throws Exception {
+        if (v == null) {
+            sb.append("null");
+            return;
+        }
+        if (!(v instanceof String s)) {
+            sb.append(JSON.writeValueAsString(v));
+            return;
+        }
+        sb.append('"');
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            switch (c) {
+                case '"' -> sb.append("\\\"");
+                case '\\' -> sb.append("\\\\");
+                case '\b' -> sb.append("\\b");
+                case '\f' -> sb.append("\\f");
+                case '\n' -> sb.append("\\n");
+                case '\r' -> sb.append("\\r");
+                case '\t' -> sb.append("\\t");
+                default -> {
+                    boolean lone = Character.isHighSurrogate(c) ? !(i + 1 < s.length() && Character.isLowSurrogate(s.charAt(i + 1)))
+                            : Character.isLowSurrogate(c) && !(i > 0 && Character.isHighSurrogate(s.charAt(i - 1)));
+                    if (c < 0x20 || lone) sb.append(String.format("\\u%04x", (int) c));
+                    else sb.append(c);
+                }
+            }
+        }
+        sb.append('"');
     }
 
     private static String str(Object o) {

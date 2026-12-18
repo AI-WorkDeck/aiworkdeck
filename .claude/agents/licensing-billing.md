@@ -117,7 +117,7 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
 
 ## 第三方插件逐份提取的记账路径（dev-board#2506 PR-B）
 
-`service/ai/extraction/ExtractionRunService` 的每次模型调用在池线程里包 `PlatformAiUserScope`，用户是**发起运行的人**（模型与记账 ID 在启动线程取好，池线程不继承），其他成员只能查看，费用全记发起人。每次调用用新增的 `TokenUsageService.recordUsageReturningId(projectId, userId, modelId, usage, null)` 记 `token_usage` 并拿回行 ID，写进 `extraction_run_usage` 关联表；`run.cost.settledCents` = 关联行对账完成后 `token_usage.cost` 之和 × 钱包汇率（含加价，与模型选择器同口径），关联行全部有 cost 或运行结束满 30 分钟（取已对上账的合计）之前为 `null`，界面写「约 X」。地雷：`PlatformUsageAccountant` 按累计差分记账，同一把 key 上并发的调用有的行永远拿不到单独的 cost，所以不能等「全部行都有 cost」，单次运行的结算额是近似值（总额精确）。平台通道不向律师展示 token 数。估算超过 300 次调用时运行停在 `awaiting_confirmation`，由宿主费用框确认（仅发起人可确认或恢复）。地雷：绕开 `PlatformAiUserScope` 会让调用落到机器级 Key 或错误用户头上；`recordUsageReturningId` 是新方法，原 `recordUsage` 行为不变。
+`service/ai/extraction/ExtractionRunService` 的每次模型调用在池线程里包 `PlatformAiUserScope`，用户是**发起运行的人**（模型与记账 ID 在启动线程取好，池线程不继承），其他成员只能查看，费用全记发起人。每次调用用新增的 `TokenUsageService.recordUsageReturningId(projectId, userId, modelId, usage, null)` 记 `token_usage` 并拿回行 ID，写进 `extraction_run_usage` 关联表；`run.cost.settledCents` = 关联行对账完成后 `token_usage.cost` 之和 × 钱包汇率（含加价，与模型选择器同口径），关联行全部有 cost 或运行结束满 30 分钟（取已对上账的合计）之前为 `null`，界面写「约 X」。结算额在运行结束满 30 分钟后才落库（停止时在途的调用会晚些记账），运行之后钱包币种或通道变了则不折算、保持 `null`。地雷：`PlatformUsageAccountant` 按累计差分记账，同一把 key 上并发的调用有的行永远拿不到单独的 cost，所以不能等「全部行都有 cost」，单次运行的结算额是近似值（总额精确）。平台通道不向律师展示 token 数。估算超过 300 次调用时运行停在 `awaiting_confirmation`，由宿主费用框确认（仅发起人可确认或恢复）。地雷：绕开 `PlatformAiUserScope` 会让调用落到机器级 Key 或错误用户头上；`recordUsageReturningId` 是新方法，原 `recordUsage` 行为不变。
 
 ## 关键文件地图
 

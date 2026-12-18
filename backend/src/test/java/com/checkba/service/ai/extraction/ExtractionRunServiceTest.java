@@ -4,6 +4,7 @@
 package com.checkba.service.ai.extraction;
 
 import com.checkba.config.AiModelProperties;
+import com.checkba.model.entity.ExtractionCell;
 import com.checkba.model.entity.ExtractionRun;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.model.entity.TokenUsage;
@@ -113,6 +114,12 @@ class ExtractionRunServiceTest {
     PluginDocService docService;
     TokenUsageService tokenUsageService;
     ExtractionCostService cost;
+    ProjectFileRepository fileRepo;
+    DocumentReadService reader;
+    ChatModelFactory factory;
+    PluginHostFactory hosts;
+    /** 每次抽取正文前调用（参数是文件 id），测试用来卡住某一次读取。 */
+    volatile java.util.function.Consumer<Long> readHook;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -125,6 +132,7 @@ class ExtractionRunServiceTest {
         docs.deleteAll();
         tokenUsages.deleteAll();
         ProjectFileRepository repo = Mockito.mock(ProjectFileRepository.class);
+        fileRepo = repo;
         when(repo.findAllById(any())).thenAnswer(inv -> {
             List<ProjectFile> out = new ArrayList<>();
             for (Object id : (Iterable<?>) inv.getArgument(0)) if (files.containsKey((Long) id)) out.add(files.get((Long) id));
@@ -134,18 +142,20 @@ class ExtractionRunServiceTest {
         ProjectFileTextExtractor extractor = Mockito.mock(ProjectFileTextExtractor.class);
         when(extractor.extractText(any())).thenAnswer(inv -> {
             ProjectFile f = inv.getArgument(0);
+            java.util.function.Consumer<Long> hook = readHook;
+            if (hook != null) hook.accept(f.getId());
             String t = texts.get(f.getId());
             if (t == null) throw new java.io.IOException("broken zip");
             return t;
         });
-        DocumentReadService reader = new DocumentReadService(extractor) {
+        reader = new DocumentReadService(extractor) {
             @Override
             public String stamp(ProjectFile file) {
                 return stamps.get(file.getId());
             }
         };
         model = new Script();
-        ChatModelFactory factory = Mockito.mock(ChatModelFactory.class);
+        factory = Mockito.mock(ChatModelFactory.class);
         when(factory.getAuxChatModel(any(Duration.class))).thenReturn(model);
         when(factory.auxModelIdInEffect()).thenReturn("test/model");
         when(factory.resolveProvider()).thenReturn(AiModelProperties.Provider.OPENROUTER);
@@ -165,19 +175,28 @@ class ExtractionRunServiceTest {
             usageIds.incrementAndGet();
             return tokenUsages.save(u).getId();
         });
-        PluginHostFactory hosts = Mockito.mock(PluginHostFactory.class);
+        hosts = Mockito.mock(PluginHostFactory.class);
         when(hosts.tryAcquireExtractionCall(anyString(), any())).thenReturn(0L);
         docService = new PluginDocService(docs, entries, users, tx);
         cost = new ExtractionCostService(tokenUsageService, tokenUsages, usages);
-        service = new ExtractionRunService(runs, runFiles, cells, usages, runColumns, repo, reader, factory, tokenUsageService,
-                hosts, docService, cost, 2);
-        service.windowTokens = 2_000;
-        service.backoffMs = 1;
+        service = newService(runs, cells, cost);
         docService.setDeletionListener(service);
+    }
+
+    private ExtractionRunService newService(ExtractionRunRepository runRepo, ExtractionCellRepository cellRepo,
+                                            ExtractionCostService costService) {
+        ExtractionRunService s = new ExtractionRunService(runRepo, runFiles, cellRepo, usages, runColumns, fileRepo, reader, factory,
+                tokenUsageService, hosts, docService, costService, 2);
+        s.windowTokens = 2_000;
+        s.backoffMs = 1;
+        return s;
     }
 
     @AfterEach
     void tearDown() {
+        readHook = null;
+        CountDownLatch g = model.gate;
+        if (g != null) g.countDown();
         service.shutdown();
     }
 
@@ -581,6 +600,266 @@ class ExtractionRunServiceTest {
         assertNull(cost.settledCents("RUNX", rate, LocalDateTime.now()));
         assertNull(cost.settledCents("RUNX", rate, null));
         assertEquals(0, new BigDecimal("3.5").compareTo(cost.settledCents("RUNX", rate, LocalDateTime.now().minusMinutes(31))));
+    }
+
+    // ------------------------------------------------------------------ review fixes (PR #2405)
+
+    private ExtractionCell storedCell(String table, long fileId, String columnId, long seq, String stamp) {
+        ExtractionCell c = new ExtractionCell();
+        c.setPluginId(PLUGIN);
+        c.setProjectId(PROJECT);
+        c.setTableRef(table);
+        c.setFileId(fileId);
+        c.setColumnId(columnId);
+        c.setSeq(seq);
+        c.setStatus(ExtractionCell.DONE);
+        c.setBasis("silent");
+        c.setValueJson("{\"type\":\"text\"}");
+        c.setQuotesJson("[]");
+        c.setFileStamp(stamp);
+        c.setUpdatedAt(LocalDateTime.now());
+        return cells.save(c);
+    }
+
+    @Test
+    @DisplayName("启动失败（取不到模型）不留下卡住的 queued 运行：同一张表随后能正常开跑")
+    void failedStartLeavesNoStuckRun() throws Exception {
+        file(90, "a.docx", "本合同适用香港法律。\n");
+        String table = table();
+        List<Map<String, Object>> cols = List.of(col("law", "text", "适用法律？"));
+        Mockito.doThrow(new IllegalStateException("/Users/someone/.awd/keys: no key")).when(factory).getAuxChatModel(any(Duration.class));
+        PluginBridgeException e = assertThrows(PluginBridgeException.class, () -> start(table, List.of(90L), cols));
+        assertEquals("ai_unavailable", e.code());
+        assertTrue(runs.findAll().stream().noneMatch(ExtractionRun::isActive), "no run may stay active after a failed start");
+        assertFalse(e.getMessage().contains("/Users/"), "provider/local detail must not reach the plugin: " + e.getMessage());
+        Mockito.doReturn(model).when(factory).getAuxChatModel(any(Duration.class));
+        model.rule = req -> req.answer("law", true, "{\"text\":\"香港法律\"}", "本合同适用香港法律。", "第一条");
+        Map<String, Object> r = service.start(PLUGIN, PROJECT, USER, body(table, List.of(90L), cols));
+        assertNull(r.get("inProgress"));
+        assertEquals("done", awaitFinished((String) r.get("runId")).get("status"));
+    }
+
+    @Test
+    @DisplayName("增量轮询：两次查询之间落库的格子不会因 maxSeq 跳过")
+    @SuppressWarnings("unchecked")
+    void deltaPollingDoesNotSkipCellsCommittedMidRead() {
+        file(91, "a.docx", "正文");
+        file(92, "b.docx", "正文");
+        String table = table();
+        storedCell(table, 91, "a", 1, "1:91");
+        storedCell(table, 91, "b", 2, "1:91");
+        ExtractionCellRepository hooked = Mockito.mock(ExtractionCellRepository.class, org.mockito.AdditionalAnswers.delegatesTo(cells));
+        java.util.concurrent.atomic.AtomicBoolean once = new java.util.concurrent.atomic.AtomicBoolean(true);
+        Mockito.doAnswer(inv -> {
+            List<ExtractionCell> page = cells.since(inv.getArgument(0), inv.getArgument(1), inv.getArgument(2),
+                    (long) inv.getArgument(3), inv.getArgument(4));
+            // 另一个线程恰好在这时写下一格
+            if (once.getAndSet(false)) storedCell(table, 92, "late", 3, "1:92");
+            return page;
+        }).when(hooked).since(anyString(), anyLong(), anyString(), anyLong(), any());
+        ExtractionRunService svc = newService(runs, hooked, cost);
+        try {
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            Map<String, Object> r1 = svc.results(PLUGIN, PROJECT, table, 0L, null);
+            for (Map<String, Object> c : (List<Map<String, Object>>) r1.get("cells")) seen.add(c.get("fileId") + ":" + c.get("columnId"));
+            long since = ((Number) r1.get("maxSeq")).longValue();
+            Map<String, Object> r2 = svc.results(PLUGIN, PROJECT, table, since, null);
+            for (Map<String, Object> c : (List<Map<String, Object>>) r2.get("cells")) seen.add(c.get("fileId") + ":" + c.get("columnId"));
+            assertTrue(seen.contains("92:late"), "the cell written between the two queries was skipped: " + seen + " r1=" + r1 + " r2=" + r2);
+        } finally {
+            svc.shutdown();
+        }
+    }
+
+    @Test
+    @DisplayName("分页拉全量：第二页起也标 stale_file")
+    @SuppressWarnings("unchecked")
+    void staleFileOnEveryPage() {
+        file(93, "a.docx", "正文");
+        String table = table();
+        storedCell(table, 93, "a", 1, "1:93");
+        storedCell(table, 93, "b", 2, "1:93");
+        stamps.put(93L, "2:changed");
+        Map<String, Object> p1 = service.results(PLUGIN, PROJECT, table, 0L, 1);
+        assertEquals("stale_file", ((List<Map<String, Object>>) p1.get("cells")).get(0).get("status"));
+        Map<String, Object> p2 = service.results(PLUGIN, PROJECT, table, ((Number) p1.get("next")).longValue(), 1);
+        assertEquals("stale_file", ((List<Map<String, Object>>) p2.get("cells")).get(0).get("status"));
+    }
+
+    @Test
+    @DisplayName("模型总答非 JSON（每窗口问两次）：实际调用不超过确认过的预估的 1.2 倍，超了就停下")
+    @SuppressWarnings("unchecked")
+    void runtimeBudgetCapsSpend() throws Exception {
+        file(100, "a.docx", filler(300, "代工"));
+        service.confirmThreshold = 2;
+        model.rule = req -> "我看了这一段，没有找到相关的约定。";
+        String table = table();
+        String runId = start(table, List.of(100L), List.of(col("x", "yesno", "有没有排他条款？")));
+        Map<String, Object> run = awaitFinished(runId);
+        assertEquals("awaiting_confirmation", run.get("status"));
+        int estimate = ((Number) ((Map<String, Object>) run.get("estimate")).get("calls")).intValue();
+        service.confirm(PLUGIN, PROJECT, USER, runId);
+        run = awaitFinished(runId);
+        int budget = (int) Math.ceil(estimate * 1.2);
+        assertTrue(model.calls.get() <= budget, "spent " + model.calls.get() + " calls on an estimate of " + estimate);
+        assertTrue(List.of("partial", "failed").contains(run.get("status")), String.valueOf(run));
+        assertNotNull(run.get("error"));
+        assertEquals("not_read", cellsOf(table).get("100:x").get("basis"));
+    }
+
+    @Test
+    @DisplayName("运行中插件被封禁或停用：不再发新的模型调用，运行停下")
+    void revokedPluginStopsRun() throws Exception {
+        for (long i = 110; i < 116; i++) file(i, "合同" + i + ".docx", "第一条 本合同适用香港法律。\n");
+        com.checkba.service.ai.PluginService plugins = Mockito.mock(com.checkba.service.ai.PluginService.class);
+        java.util.concurrent.atomic.AtomicBoolean revoked = new java.util.concurrent.atomic.AtomicBoolean();
+        when(plugins.isEnabled(PLUGIN)).thenReturn(true);
+        when(plugins.revokedReason(PLUGIN)).thenAnswer(inv -> revoked.get() ? "malicious" : null);
+        service.setPluginService(plugins);
+        model.rule = req -> {
+            revoked.set(true);
+            return req.answer("law", true, "{\"text\":\"香港法律\"}", "本合同适用香港法律。", "第一条");
+        };
+        String table = table();
+        String runId = start(table, List.of(110L, 111L, 112L, 113L, 114L, 115L), List.of(col("law", "text", "适用法律？")));
+        Map<String, Object> run = awaitFinished(runId);
+        assertTrue(model.calls.get() <= 2, "calls after revoke: " + model.calls.get());
+        assertTrue(List.of("partial", "failed").contains(run.get("status")), String.valueOf(run));
+        assertNotNull(run.get("error"));
+    }
+
+    @Test
+    @DisplayName("停止与跑完赛跑：停止读到的是旧的进行中状态，也不能把已完成的运行改成 cancelled")
+    void cancelRacingFinishKeepsDone() throws Exception {
+        file(95, "a.docx", "本合同适用香港法律。\n");
+        model.gate = new CountDownLatch(1);
+        model.rule = req -> req.answer("law", true, "{\"text\":\"香港法律\"}", "本合同适用香港法律。", "第一条");
+        ExtractionRunRepository hooked = Mockito.mock(ExtractionRunRepository.class, org.mockito.AdditionalAnswers.delegatesTo(runs));
+        java.util.concurrent.atomic.AtomicBoolean armed = new java.util.concurrent.atomic.AtomicBoolean();
+        Mockito.doAnswer(inv -> {
+            java.util.Optional<ExtractionRun> r = runs.findById(inv.getArgument(0));
+            if (armed.getAndSet(false)) {
+                // 停止请求刚读到运行（还在进行），这时运行跑完了
+                model.gate.countDown();
+                long deadline = System.currentTimeMillis() + 10_000;
+                while (runs.findById(inv.getArgument(0)).orElseThrow().isActive() && System.currentTimeMillis() < deadline) Thread.sleep(10);
+                Thread.sleep(200);
+            }
+            return r;
+        }).when(hooked).findById(anyString());
+        ExtractionRunService svc = newService(hooked, cells, cost);
+        try {
+            String table = table();
+            String runId = (String) svc.start(PLUGIN, PROJECT, USER, body(table, List.of(95L), List.of(col("law", "text", "适用法律？")))).get("runId");
+            Thread.sleep(200);
+            armed.set(true);
+            try {
+                svc.cancel(PLUGIN, PROJECT, runId);
+            } catch (PluginBridgeException e) {
+                assertEquals("invalid_state", e.code());
+            }
+            assertEquals("done", runs.findById(runId).orElseThrow().getStatus());
+            assertEquals("clause", cellsOf(table).get("95:law").get("basis"));
+        } finally {
+            svc.shutdown();
+        }
+    }
+
+    @Test
+    @DisplayName("查看状态时写结算额不能把刚「继续」的运行写回终态（否则同表能再开第二个运行）")
+    void statusDoesNotOverwriteResumedRun() throws Exception {
+        file(96, "a.docx", "本合同适用英国法律。\n");
+        String table = table();
+        ExtractionRun r = new ExtractionRun();
+        r.setId("01CANCELLEDRUN0000000000A");
+        r.setPluginId(PLUGIN);
+        r.setProjectId(PROJECT);
+        r.setTableRef(table);
+        r.setUserId(USER);
+        r.setLanguage("zh-CN");
+        r.setStatus(ExtractionRun.CANCELLED);
+        r.setFilesTotal(1);
+        r.setCellsTotal(1);
+        r.setCreatedAt(LocalDateTime.now().minusHours(2));
+        r.setFinishedAt(LocalDateTime.now().minusHours(1));
+        r.setChannel("byok");
+        r.setCurrency("USD");
+        r.setColumnsJson("law");
+        runs.save(r);
+        com.checkba.model.entity.ExtractionRunColumn rc = new com.checkba.model.entity.ExtractionRunColumn();
+        rc.setRunId(r.getId());
+        rc.setColumnId("law");
+        rc.setPosition(0);
+        rc.setSpecJson("{\"id\":\"law\",\"title\":\"适用法律\",\"prompt\":\"适用法律？\",\"type\":\"text\",\"choices\":[],\"guidance\":\"\"}");
+        runColumns.save(rc);
+        com.checkba.model.entity.ExtractionFile ef = new com.checkba.model.entity.ExtractionFile();
+        ef.setRunId(r.getId());
+        ef.setFileId(96L);
+        ef.setColumnIds("law");
+        ef.setStatus("cancelled");
+        ef.setFailureClass("cancelled");
+        runFiles.save(ef);
+        CountDownLatch release = new CountDownLatch(1);
+        readHook = id -> {
+            try {
+                release.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+        java.util.concurrent.atomic.AtomicReference<ExtractionRunService> ref = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicBoolean armed = new java.util.concurrent.atomic.AtomicBoolean(true);
+        ExtractionCostService racing = new ExtractionCostService(tokenUsageService, tokenUsages, usages) {
+            @Override
+            public BigDecimal settledCents(String runId, Rate rate, LocalDateTime finishedAt) {
+                // 读状态与写结算额之间，付费人点了「继续」
+                if (armed.getAndSet(false)) ref.get().resume(PLUGIN, PROJECT, USER, runId);
+                return BigDecimal.ONE;
+            }
+        };
+        ExtractionRunService svc = newService(runs, cells, racing);
+        ref.set(svc);
+        try {
+            svc.status(PLUGIN, PROJECT, r.getId());
+            assertTrue(runs.findById(r.getId()).orElseThrow().isActive(), "the resumed run was written back to a finished state");
+        } finally {
+            release.countDown();
+            svc.shutdown();
+        }
+    }
+
+    @Test
+    @DisplayName("停止后立即继续：旧的在途线程醒来不能改写继续后的格子")
+    void staleThreadAfterCancelResumeDoesNotTouchCells() throws Exception {
+        file(97, "a.docx", "第一条 本合同适用香港法律。\n");
+        stamps.remove(97L);
+        service.keepTextChars = 0;
+        model.rule = req -> req.answer("law", true, "{\"text\":\"香港法律\"}", "本合同适用香港法律。", "第一条");
+        java.util.concurrent.atomic.AtomicInteger reads = new java.util.concurrent.atomic.AtomicInteger();
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        readHook = id -> {
+            if (reads.incrementAndGet() == 2) {
+                entered.countDown();
+                try {
+                    release.await(10, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        };
+        String table = table();
+        String runId = start(table, List.of(97L), List.of(col("law", "text", "适用法律？")));
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+        service.cancel(PLUGIN, PROJECT, runId);
+        service.resume(PLUGIN, PROJECT, USER, runId);
+        assertEquals("done", awaitFinished(runId).get("status"));
+        assertEquals("done", cellsOf(table).get("97:law").get("status"));
+        release.countDown();
+        Thread.sleep(500);
+        Map<String, Object> cell = cellsOf(table).get("97:law");
+        assertEquals("done", cell.get("status"), "a stale thread rewrote the resumed run's cell: " + cell);
+        assertEquals("clause", cell.get("basis"));
     }
 
     // ------------------------------------------------------------------ scripted model

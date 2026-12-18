@@ -64,20 +64,26 @@ public final class QuoteVerifier {
         }
         int total = pieces.stream().mapToInt(String::length).sum();
         if (pieces.isEmpty() || total < MIN_CHARS) return null;
-        String first = pieces.get(0);
+        // 每段一个只往前走的 KMP 扫描器：插件可随意传引文（extract.passage），朴素的 indexOf 循环在 200 万字的正文上
+        // 会退化成「首段的每处出现 × 扫到文末」，一次请求就能占满 CPU 几分钟。这里每段最多扫一遍全文。
+        String text = norm.text();
+        Scanner[] scan = new Scanner[pieces.size()];
+        for (int i = 0; i < pieces.size(); i++) scan[i] = new Scanner(text, pieces.get(i));
         int from = 0;
         int seen = 0;
         while (true) {
-            int at = norm.text().indexOf(first, from);
+            int at = scan[0].next(from);
             if (at < 0) return null;
-            int end = at + first.length();
+            int end = at + pieces.get(0).length();
             boolean ok = true;
             int[][] spans = new int[pieces.size()][];
             spans[0] = new int[]{at, end};
             for (int i = 1; i < pieces.size(); i++) {
-                int next = norm.text().indexOf(pieces.get(i), end);
+                int next = scan[i].next(end);
+                // 后面这一段在这里之后再也没有：再往后的出现也不会有
+                if (next < 0) return null;
                 // 省略号略去的不该太长：两段相隔超过 2,000 字多半不是同一句
-                if (next < 0 || next - end > 2000) {
+                if (next - end > 2000) {
                     ok = false;
                     break;
                 }
@@ -86,6 +92,56 @@ public final class QuoteVerifier {
             }
             if (ok && ++seen >= occurrence) return build(spans);
             from = at + 1;
+        }
+    }
+
+    /**
+     * 在 text 里按出现先后找 pattern（可重叠）的 KMP 扫描器。查询位置只增不减时（find 的用法），
+     * 全部查询合计只扫一遍 text。
+     */
+    private static final class Scanner {
+        private final String text;
+        private final String pattern;
+        private final int[] fail;
+        private int pos;
+        private int matched;
+        private int last = -1;
+        private boolean done;
+
+        Scanner(String text, String pattern) {
+            this.text = text;
+            this.pattern = pattern;
+            this.fail = new int[pattern.length()];
+            for (int i = 1, k = 0; i < pattern.length(); i++) {
+                while (k > 0 && pattern.charAt(i) != pattern.charAt(k)) k = fail[k - 1];
+                if (pattern.charAt(i) == pattern.charAt(k)) k++;
+                fail[i] = k;
+            }
+        }
+
+        /** 起点 ≥ min 的第一处出现；没有返回 -1。min 须不小于上一次的 min。 */
+        int next(int min) {
+            if (last >= min) return last;
+            while (!done) {
+                last = advance();
+                if (last < 0) done = true;
+                else if (last >= min) return last;
+            }
+            return -1;
+        }
+
+        private int advance() {
+            int m = pattern.length();
+            while (pos < text.length()) {
+                char c = text.charAt(pos++);
+                while (matched > 0 && c != pattern.charAt(matched)) matched = fail[matched - 1];
+                if (c == pattern.charAt(matched)) matched++;
+                if (matched == m) {
+                    matched = fail[m - 1];
+                    return pos - m;
+                }
+            }
+            return -1;
         }
     }
 
@@ -144,13 +200,8 @@ public final class QuoteVerifier {
         if (n.isEmpty()) return 1;
         int target = normIndexAtOrAfter(absStart);
         int count = 0;
-        int from = 0;
-        while (true) {
-            int at = norm.text().indexOf(n, from);
-            if (at < 0 || at > target) break;
-            count++;
-            from = at + 1;
-        }
+        Scanner scan = new Scanner(norm.text(), n);
+        for (int at = scan.next(0); at >= 0 && at <= target; at = scan.next(at + 1)) count++;
         return Math.max(1, count);
     }
 
