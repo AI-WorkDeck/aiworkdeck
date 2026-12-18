@@ -23,6 +23,7 @@ const fs = require('node:fs')
 const vm = require('node:vm')
 const { EventEmitter } = require('node:events')
 const { createServiceManager, findFreePort } = require('../main/services/service-manager')
+const { relaunchApp } = require('../main/relaunch')
 
 // 对照用：老老实实响应 SIGTERM 的服务（默认行为即退出）
 const POLITE_SERVICE = `
@@ -149,7 +150,7 @@ function section(from, to) {
   return MAIN_SRC.slice(start, end)
 }
 
-function quitHarness({ stopAll, prepare = async () => {}, fullUpdate = null, restart = false, noServices = false }) {
+function quitHarness({ stopAll, prepare = async () => {}, fullUpdate = null, restart = false, noServices = false, relaunch }) {
   const events = []
   const windows = []
   class Window extends EventEmitter {
@@ -165,6 +166,7 @@ function quitHarness({ stopAll, prepare = async () => {}, fullUpdate = null, res
   new Window()
   const context = vm.createContext({
     app, BrowserWindow: Window, console, path,
+    relaunchApp: relaunch || ((a, opts) => relaunchApp(a, opts)),
     openPaths: { resume: () => events.push('resume-open-paths') },
     prepareRendererForQuit: prepare, fullUpdate, updateRestartRequested: restart, updateService: null, mainWindow: { webContents: { send: (type) => events.push(type) } },
     process: { pid: 4242, platform: 'darwin', env: {} },
@@ -271,17 +273,31 @@ test('主动重启完整更新：原生更新器接管重开，只在停服后�
   assert.ok(!h.events.includes('exit:0'))
 })
 
-function preparationHarness() {
-  const handlers = {}, listeners = {}, sent = [], timers = [], cleared = new Set()
+function preparationHarness({ recovery = null, dialogResponse = 1, visible = true } = {}) {
+  const handlers = {}, listeners = {}, sent = [], timers = [], cleared = new Set(), logs = [], dialogs = []
   const sender = new EventEmitter()
   sender.send = (type, data) => sent.push({ type, data })
+  const win = new EventEmitter()
+  win.isDestroyed = () => false
+  win.isVisible = () => visible
+  win.webContents = sender
+  const dialog = {
+    showMessageBox: async (first, second) => {
+      const parent = second ? first : null
+      const opts = second || first
+      dialogs.push({ parent, opts })
+      const value = typeof dialogResponse === 'function' ? await dialogResponse(opts, parent) : dialogResponse
+      return { response: value }
+    },
+  }
   const context = vm.createContext({
-    require, mainWindow: { isDestroyed: () => false, webContents: sender },
+    require, mainWindow: win, mainWindowRecovery: recovery, dialog, AbortController,
+    logDesktopEvent: (type, data) => logs.push({ type, data }),
     ipcMain: { on: (name, fn) => { listeners[name] = fn }, handle: (name, fn) => { handlers[name] = fn } },
-    setTimeout: (fn) => { timers.push(fn); return timers.length }, clearTimeout: id => cleared.add(id)
+    setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length }, clearTimeout: id => cleared.add(id)
   })
   vm.runInContext(`${section('// Acknowledgement comes only', "app.on('window-all-closed'")}\nglobalThis.prepare = prepareRendererForQuit`, context)
-  return { handlers, listeners, sent, timers, cleared, sender, prepare: context.prepare }
+  return { handlers, listeners, sent, timers, cleared, logs, dialogs, sender, win, prepare: context.prepare }
 }
 
 test('退出IPC真实接线：只接受主renderer同requestId的ACK，过期/伪造ACK无效', async () => {
@@ -299,12 +315,16 @@ test('退出IPC真实接线：只接受主renderer同requestId的ACK，过期/�
   assert.equal(resolved, true)
 })
 
-test('退出IPC：未注册、超时与用户取消均拒绝退出准备', async () => {
+test('退出IPC：未注册、已响应后的保存超时与用户取消均拒绝退出准备', async () => {
   const h = preparationHarness()
   await assert.rejects(h.prepare(), /尚未准备/)
   h.listeners['checkba:quit-handler-ready']({ sender: h.sender })
   const timeout = h.prepare()
-  h.timers.at(-1)()
+  const requestId = h.sent[0].data.requestId
+  // Renderer acknowledged receipt and entered saving stage -> 60s save deadline protects real work.
+  assert.equal(h.handlers['checkba:quit-stage']({ sender: h.sender }, { requestId, stage: 'saving' }), true)
+  assert.equal(h.timers.at(-1).ms, 60000)
+  h.timers.at(-1).fn()
   await assert.rejects(timeout, /取消退出/)
   const cancelled = h.prepare()
   h.handlers['checkba:cancel-quit']({ sender: h.sender })
@@ -393,15 +413,197 @@ test('Mac close and a concurrent quit share one native preparation and one rende
   await Promise.all([closing, quitting])
 })
 
-test('renderer loss during an untimed confirmation cancels preparation and removes liveness listeners', async () => {
+test('renderer loss during an untimed confirmation bypasses quit guard and removes liveness listeners', async () => {
   const h = preparationHarness()
   h.listeners['checkba:quit-handler-ready']({ sender: h.sender })
   const pending = h.prepare()
   const requestId = h.sent[0].data.requestId
   h.handlers['checkba:quit-stage']({ sender: h.sender }, { requestId, stage: 'confirming' })
   h.sender.emit('render-process-gone')
-  await assert.rejects(pending, /取消退出/)
+  await pending
   assert.equal(h.sender.listenerCount('destroyed'), 0)
   assert.equal(h.sender.listenerCount('render-process-gone'), 0)
+  assert.equal(h.win.listenerCount('unresponsive'), 0)
   assert.equal(h.handlers['checkba:quit-stage']({ sender: h.sender }, { requestId, stage: 'saving' }), false)
+  assert.ok(h.logs.some((e) => e.type === 'quit-guard-bypassed' && e.data.reason === 'renderer-gone-during-quit'))
+})
+
+test('dead, crashed, gone, recovery-page, or load-failed renderer bypasses quit guard immediately without prompting', async () => {
+  // 1) webContents.isCrashed() === true
+  const crashed = preparationHarness()
+  crashed.listeners['checkba:quit-handler-ready']({ sender: crashed.sender })
+  crashed.sender.isCrashed = () => true
+  await crashed.prepare()
+  assert.equal(crashed.sent.length, 0)
+  assert.equal(crashed.dialogs.length, 0)
+  assert.ok(crashed.logs.some((e) => e.type === 'quit-guard-bypassed' && e.data.reason === 'renderer-crashed'))
+
+  // 2) webContents.isDestroyed() === true
+  const destroyed = preparationHarness()
+  destroyed.sender.isDestroyed = () => true
+  await destroyed.prepare()
+  assert.equal(destroyed.sent.length, 0)
+  assert.equal(destroyed.dialogs.length, 0)
+  assert.ok(destroyed.logs.some((e) => e.type === 'quit-guard-bypassed' && e.data.reason === 'webcontents-destroyed'))
+
+  // 3) renderer recovery reports dead/non-workbench states (even without quit-handler-ready)
+  for (const reason of ['renderer-gone', 'renderer-recovery-page', 'renderer-load-failed']) {
+    const h = preparationHarness({ recovery: { getQuitBypassReason: () => reason } })
+    await h.prepare()
+    assert.equal(h.sent.length, 0, reason)
+    assert.equal(h.dialogs.length, 0, reason)
+    assert.ok(h.logs.some((e) => e.type === 'quit-guard-bypassed' && e.data.reason === reason), reason)
+  }
+
+  // 4) sender.send throws synchronously -> allows exit instead of trapping user
+  const brokenSend = preparationHarness()
+  brokenSend.listeners['checkba:quit-handler-ready']({ sender: brokenSend.sender })
+  brokenSend.sender.send = () => { throw new Error('Object has been destroyed') }
+  await brokenSend.prepare()
+  assert.ok(brokenSend.logs.some((e) => e.type === 'quit-guard-bypassed' && e.data.reason === 'ipc-send-failed'))
+
+  // 5) page finished loading >5s ago without ever registering quit-handler-ready -> allows exit
+  const stale = preparationHarness({ recovery: { getQuitBypassReason: () => null, isReadyHandlerStale: () => true } })
+  await stale.prepare()
+  assert.ok(stale.logs.some((e) => e.type === 'quit-guard-bypassed' && e.data.reason === 'quit-handler-missing'))
+
+  // 6) renderer died between prepare-quit send and 5s ack timeout -> bypasses silently without dialog
+  const diedQuietly = preparationHarness()
+  diedQuietly.listeners['checkba:quit-handler-ready']({ sender: diedQuietly.sender })
+  const pendingDied = diedQuietly.prepare()
+  diedQuietly.sender.isCrashed = () => true
+  diedQuietly.timers[0].fn()
+  await pendingDied
+  assert.equal(diedQuietly.dialogs.length, 0)
+  assert.ok(diedQuietly.logs.some((e) => e.type === 'quit-guard-bypassed' && e.data.reason === 'renderer-crashed'))
+})
+
+test('live slow or unresponsive renderer prompts user (never silently discards unsaved work, never traps)', async () => {
+  // 1) Slow live renderer hits 5s ack timeout; user clicks Wait -> does NOT quit without saving; finishes on late ACK.
+  const slowWait = preparationHarness({ dialogResponse: 1 })
+  slowWait.listeners['checkba:quit-handler-ready']({ sender: slowWait.sender })
+  let slowResolved = false
+  const slowPending = slowWait.prepare().then(() => { slowResolved = true })
+  const slowReqId = slowWait.sent[0].data.requestId
+  assert.equal(slowWait.timers[0].ms, 5000)
+  slowWait.timers[0].fn()
+  await sleep(10)
+  assert.equal(slowWait.dialogs.length, 1)
+  assert.equal(slowResolved, false, 'clicking Wait must not quit before renderer finishes saving')
+  assert.equal(slowWait.timers.at(-1).ms, 60000, 'clicking Wait re-arms the 60s save deadline')
+  slowWait.handlers['checkba:quit-prepared']({ sender: slowWait.sender }, { requestId: slowReqId, ok: true })
+  await slowPending
+  assert.equal(slowResolved, true)
+
+  // 2) Wedged live renderer hits 5s ack timeout; user clicks Quit Now -> resolves and logs user-forced bypass.
+  const slowForce = preparationHarness({ dialogResponse: 0 })
+  slowForce.listeners['checkba:quit-handler-ready']({ sender: slowForce.sender })
+  const forcePending = slowForce.prepare()
+  slowForce.timers[0].fn()
+  await forcePending
+  assert.equal(slowForce.dialogs.length, 1)
+  assert.ok(slowForce.logs.some((e) => e.type === 'quit-guard-bypassed' && e.data.reason === 'user-forced-ack-timeout'))
+
+  // 3) Live renderer becomes unresponsive mid-save; Wait keeps saving alive, Quit Now exits cleanly.
+  const savingWait = preparationHarness({ dialogResponse: 1 })
+  savingWait.listeners['checkba:quit-handler-ready']({ sender: savingWait.sender })
+  let savingDone = false
+  const savingPending = savingWait.prepare().then(() => { savingDone = true })
+  const saveReqId = savingWait.sent[0].data.requestId
+  savingWait.handlers['checkba:quit-stage']({ sender: savingWait.sender }, { requestId: saveReqId, stage: 'saving' })
+  savingWait.win.emit('unresponsive')
+  await sleep(10)
+  assert.equal(savingWait.dialogs.length, 1)
+  assert.equal(savingDone, false, 'unresponsive during active save must not silently discard edits')
+  savingWait.handlers['checkba:quit-prepared']({ sender: savingWait.sender }, { requestId: saveReqId, ok: true })
+  await savingPending
+  assert.equal(savingDone, true)
+
+  const savingForce = preparationHarness({ dialogResponse: 0 })
+  savingForce.listeners['checkba:quit-handler-ready']({ sender: savingForce.sender })
+  const savingForcePending = savingForce.prepare()
+  savingForce.win.emit('unresponsive')
+  await savingForcePending
+  assert.ok(savingForce.logs.some((e) => e.type === 'quit-guard-bypassed' && e.data.reason === 'user-forced-unresponsive-during-quit'))
+
+  // 4) Already-unresponsive live window before quit: Wait cancels, Quit Now allows exit.
+  const preWait = preparationHarness({ recovery: { getQuitBypassReason: () => null, isUnresponsive: () => true }, dialogResponse: 1 })
+  await assert.rejects(preWait.prepare(), /取消退出/)
+  assert.equal(preWait.dialogs.length, 1)
+
+  const preForce = preparationHarness({ recovery: { getQuitBypassReason: () => null, isUnresponsive: () => true }, dialogResponse: 0 })
+  await preForce.prepare()
+  assert.equal(preForce.dialogs.length, 1)
+  assert.ok(preForce.logs.some((e) => e.type === 'quit-guard-bypassed' && e.data.reason === 'user-forced-unresponsive'))
+
+  // 5) N1 regression: unresponsive fires BEFORE 5s ack timeout while dialog is open -> clicking Wait MUST still arm the 60s deadline (never hang forever).
+  let resolveDialog1
+  const overlap = preparationHarness({ dialogResponse: () => new Promise((r) => { resolveDialog1 = r }) })
+  overlap.listeners['checkba:quit-handler-ready']({ sender: overlap.sender })
+  const overlapPending = overlap.prepare()
+  overlap.win.emit('unresponsive')
+  assert.equal(overlap.dialogs.length, 1)
+  // Ack timeout fires while the unresponsive dialog is still open (deduped).
+  overlap.timers[0].fn()
+  assert.equal(overlap.dialogs.length, 1)
+  // User clicks Wait -> 60s save deadline MUST be armed so quit cannot hang forever.
+  resolveDialog1(1)
+  await sleep(10)
+  assert.equal(overlap.timers.length, 2)
+  assert.equal(overlap.timers[1].ms, 60000)
+  overlap.timers[1].fn()
+  await assert.rejects(overlapPending, /取消退出/)
+
+  // 6) N2 regression: confirming stage arrives while ack-timeout dialog is open -> clicking Wait MUST NOT arm a 60s timer.
+  let resolveDialog2
+  const confirmRace = preparationHarness({ dialogResponse: () => new Promise((r) => { resolveDialog2 = r }) })
+  confirmRace.listeners['checkba:quit-handler-ready']({ sender: confirmRace.sender })
+  const confirmPending = confirmRace.prepare()
+  const confirmReqId = confirmRace.sent[0].data.requestId
+  confirmRace.timers[0].fn()
+  assert.equal(confirmRace.dialogs.length, 1)
+  confirmRace.handlers['checkba:quit-stage']({ sender: confirmRace.sender }, { requestId: confirmReqId, stage: 'confirming' })
+  resolveDialog2(1)
+  await sleep(10)
+  assert.equal(confirmRace.timers.length, 1, 'Wait during confirming stage must not re-arm a 60s timer')
+  confirmRace.handlers['checkba:quit-prepared']({ sender: confirmRace.sender }, { requestId: confirmReqId, ok: true })
+  await confirmPending
+
+  // 7) N3 regression: hidden Mac window uses parentless dialog (never invisible sheet) and aborts signal on responsive/finish.
+  let capturedSignal
+  const hiddenPrompt = preparationHarness({
+    visible: false,
+    dialogResponse: (opts) => new Promise((resolve) => {
+      capturedSignal = opts.signal
+      opts.signal.addEventListener('abort', () => resolve(1))
+    }),
+  })
+  hiddenPrompt.listeners['checkba:quit-handler-ready']({ sender: hiddenPrompt.sender })
+  const hiddenPending = hiddenPrompt.prepare()
+  const hiddenReqId = hiddenPrompt.sent[0].data.requestId
+  hiddenPrompt.timers[0].fn()
+  assert.equal(hiddenPrompt.dialogs.length, 1)
+  assert.equal(hiddenPrompt.dialogs[0].parent, null, 'hidden window must show a parentless dialog, not a hidden sheet')
+  assert.equal(capturedSignal.aborted, false)
+  hiddenPrompt.win.emit('responsive')
+  assert.equal(capturedSignal.aborted, true, 'responsive event must abort/dismiss the unresponsive dialog')
+  hiddenPrompt.handlers['checkba:quit-prepared']({ sender: hiddenPrompt.sender }, { requestId: hiddenReqId, ok: true })
+  await hiddenPending
+})
+
+test('before-quit hot-patch restart delegates to relaunchApp before exit(0)', async () => {
+  const calls = []
+  const h = quitHarness({
+    restart: true,
+    stopAll: async () => h.events.push('stopped'),
+    relaunch: (app, opts) => {
+      calls.push({ app, opts })
+      h.events.push('safe-relaunch')
+    },
+  })
+  h.app.emit('before-quit', { preventDefault() {} })
+  await sleep(30)
+  assert.equal(calls.length, 1)
+  assert.ok(h.events.indexOf('stopped') < h.events.indexOf('safe-relaunch'))
+  assert.ok(h.events.indexOf('safe-relaunch') < h.events.indexOf('exit:0'))
 })

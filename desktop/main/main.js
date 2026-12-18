@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 const path = require('path')
-const { app, BrowserWindow, BrowserView, ipcMain, shell, desktopCapturer, screen, clipboard, Menu, globalShortcut, nativeTheme, powerMonitor } = require('electron')
+const { app, BrowserWindow, BrowserView, ipcMain, shell, desktopCapturer, screen, clipboard, Menu, globalShortcut, nativeTheme, powerMonitor, dialog } = require('electron')
 const { createServiceManager } = require('./services/service-manager')
 const { BackendSupervisor } = require('./services/backend-supervisor')
 const { createBackendDescriptor } = require('./services/backend-service')
@@ -13,6 +13,7 @@ const { createModelManager } = require('./services/model-manager')
 const { initLocalFileService } = require('./file-service')
 const { createBrowserViewRegistry } = require('./browser-views')
 const { createClipboardPoller, startChangeCounter } = require('./clipboard-watch')
+const { relaunchApp } = require('./relaunch')
 
 // 单实例锁：必须在文件最开头、任何 app.whenReady()/服务拉起逻辑之前拿。
 //
@@ -117,6 +118,7 @@ let backendSupervisor = null
 let backendStartupFailed = false
 /** @type {BrowserWindow | null} */
 let mainWindow = null
+let mainWindowRecovery = null
 // mac activate 可能早于异步服务启动完成；首窗统一由启动链创建。
 let mainWindowStartupReady = false
 // 主窗口在后端端口分配后就创建（不等后端就绪），页面先显示启动页；
@@ -544,12 +546,9 @@ function createMainWindow() {
     getAppContext: () => ({ appRoot: appEntryPath ? path.dirname(appEntryPath) : null, devOrigin: IS_DEV ? DEV_SERVER_URL : null })
   })
 
+  const createdWindow = mainWindow
   // UI：直接复用现有 frontend（开发态用 dev server）
-  if (IS_DEV) {
-    mainWindow.loadURL(DEV_SERVER_URL)
-    // 截图走查时那扇分离的 DevTools 窗恒在应用窗之上，正文区域拍不到；给个开关关掉它。
-    if (!process.env.AIWORKDECK_DEV_NO_DEVTOOLS) mainWindow.webContents.openDevTools({ mode: 'detach' })
-  } else {
+  const resolveAppEntryPath = () => {
     // Production Mode: Load from dist
     // (packaged builds carry the frontend via electron-builder extraResources)
     // 增量更新 seam：overlay 的 frontend-h5 组件整目录覆盖内置（设计 §4.2）
@@ -564,8 +563,46 @@ function createMainWindow() {
         }
       } catch (e) { /* overlay 损坏时静默回内置 */ }
     }
+    return distPath
+  }
+  if (!IS_DEV) appEntryPath = resolveAppEntryPath()
+  const loadAppEntry = () => {
+    if (createdWindow.isDestroyed()) return
+    if (IS_DEV) {
+      return mainWindow === createdWindow ? mainWindow.loadURL(DEV_SERVER_URL) : createdWindow.loadURL(DEV_SERVER_URL)
+    }
+    const distPath = resolveAppEntryPath()
     appEntryPath = distPath
-    mainWindow.loadFile(distPath)
+    return mainWindow === createdWindow ? mainWindow.loadFile(distPath) : createdWindow.loadFile(distPath)
+  }
+
+  // 主窗口渲染进程崩溃/加载失败自愈（dev-board#2502）：有界退避重载，耗尽后展示极简恢复页，
+  // 绝不留永久白屏；同时向退出守卫同步渲染进程存活状态。
+  const createdRecovery = require('./renderer-recovery').installRendererRecovery(createdWindow, {
+    loadAppEntry,
+    requestRestart: () => {
+      if (typeof logDesktopEvent === 'function') {
+        logDesktopEvent('restart-requested', { reason: 'renderer-recovery' })
+      }
+      updateRestartRequested = true
+      app.quit()
+    },
+    isQuitting: () => quitInProgress,
+    onRendererGone: () => {
+      if (typeof quitHandlerSender !== 'undefined' && quitHandlerSender === createdWindow.webContents) {
+        quitHandlerSender = null
+      }
+    },
+    log: (type, data) => {
+      if (typeof logDesktopEvent === 'function') logDesktopEvent(type, data)
+    },
+  })
+  if (typeof mainWindowRecovery !== 'undefined') mainWindowRecovery = createdRecovery
+
+  Promise.resolve(loadAppEntry()).catch(() => {})
+  if (IS_DEV) {
+    // 截图走查时那扇分离的 DevTools 窗恒在应用窗之上，正文区域拍不到；给个开关关掉它。
+    if (!process.env.AIWORKDECK_DEV_NO_DEVTOOLS) createdWindow.webContents.openDevTools({ mode: 'detach' })
   }
 
   // 无边框窗口：全屏时 mac 的交通灯会隐藏，渲染层顶栏左侧那段留白必须跟着归零，
@@ -609,8 +646,15 @@ function createMainWindow() {
   // 启动时恢复用户上次手动最大化的状态（问题 18）——唯一一处打在主窗口上的几何 setter
   if (restored.maximized) mainWindow.maximize()
 
-  const createdWindow = mainWindow
   let closePreparationPending = false
+  const sendQuitCancelled = (payload) => {
+    try {
+      const wc = createdWindow.webContents
+      if (wc && !wc.isDestroyed?.() && !wc.isCrashed?.()) {
+        wc.send('checkba:quit-cancelled', payload)
+      }
+    } catch (_) { /* Renderer already gone. */ }
+  }
   createdWindow.on('close', (event) => {
     saveMainWindowState()
     if (quitInProgress && !services) return
@@ -622,16 +666,22 @@ function createMainWindow() {
       // Cmd+Q during the confirmation adopts this same preparation for real exit.
       if (quitInProgress || createdWindow.isDestroyed()) return
       createdWindow.hide()
-      createdWindow.webContents.send('checkba:quit-cancelled', { windowHidden: true })
+      sendQuitCancelled({ windowHidden: true })
     }).catch((error) => {
       if (!quitInProgress && !createdWindow.isDestroyed()) {
-        createdWindow.webContents.send('checkba:quit-cancelled', { error: String(error.message || error) })
+        sendQuitCancelled({ error: String(error.message || error) })
       }
     }).finally(() => { closePreparationPending = false })
   })
   createdWindow.on('closed', () => {
+    createdRecovery.dispose()
     // 旧窗迟到的 closed 不能断开新窗的剪贴板、菜单和原生弹窗。
-    if (mainWindow === createdWindow) mainWindow = null
+    if (mainWindow === createdWindow) {
+      mainWindow = null
+      if (typeof mainWindowRecovery !== 'undefined' && mainWindowRecovery === createdRecovery) {
+        mainWindowRecovery = null
+      }
+    }
   })
 
   mainWindow.on('resize', () => views.layoutAll())
@@ -2002,7 +2052,12 @@ app.whenReady().then(() => {
       try {
         const { createUpdateService } = require('./services/update-service')
         const { extractTar } = require('./services/pysvc-runtime')
-        fullUpdate = require('./services/full-update').createFullUpdate({ app, autoUpdater: require('electron').autoUpdater, dataDir: overlayCtx().dataDir })
+        fullUpdate = require('./services/full-update').createFullUpdate({
+          app,
+          autoUpdater: require('electron').autoUpdater,
+          dataDir: overlayCtx().dataDir,
+          relaunch: () => relaunchApp(app, { log: logDesktopEvent }),
+        })
         updateService = createUpdateService(overlayCtx(), {
           initialError: fullUpdate.lastError(),
           prepareInstaller: (file, version, onStage) => fullUpdate.prepare(file, version, onStage),
@@ -2063,8 +2118,65 @@ app.whenReady().then(() => {
 
 // Acknowledgement comes only from the main renderer, after task suspension and
 // dirty editors have been saved. An old/stale window cannot authorize exit.
+// Dead/crashed/gone/recovery renderers bypass silently; live but unresponsive or
+// slow-to-ack renderers prompt the user (Quit Now vs Wait) so unsaved work is
+// never silently discarded and the user is never trapped.
+const QUIT_IPC_ACK_TIMEOUT_MS = 5000
+const QUIT_SAVE_TIMEOUT_MS = 60000
 let quitPreparation = null
 let quitHandlerSender = null
+function logQuitGuardBypass(reason, extra = {}) {
+  if (typeof logDesktopEvent === 'function') {
+    logDesktopEvent('quit-guard-bypassed', { reason, ...extra })
+  }
+}
+function getDeadRendererQuitBypassReason(win, sender) {
+  if (!win || win.isDestroyed?.()) return 'window-destroyed'
+  if (!sender || sender.isDestroyed?.()) return 'webcontents-destroyed'
+  if (typeof sender.isCrashed === 'function' && sender.isCrashed()) return 'renderer-crashed'
+  if (typeof mainWindowRecovery !== 'undefined' && mainWindowRecovery?.getQuitBypassReason) {
+    const recoveryReason = mainWindowRecovery.getQuitBypassReason()
+    if (recoveryReason) return recoveryReason
+  }
+  return null
+}
+async function confirmForceQuitWhenUnresponsive(win, reason, signal) {
+  const deadReason = getDeadRendererQuitBypassReason(win, win?.webContents)
+  if (deadReason) return { force: true, reason: deadReason }
+  const nativeDialog = typeof dialog !== 'undefined' ? dialog : null
+  if (!nativeDialog || typeof nativeDialog.showMessageBox !== 'function') {
+    return { force: false, reason }
+  }
+  const tL = (pair) => {
+    try { return require('./app-language').t(pair) }
+    catch (_) { return pair.en || pair.zh || '' }
+  }
+  const opts = {
+    type: 'warning',
+    message: tL({ zh: '页面暂时没有响应', en: 'Page is not responding' }),
+    detail: tL({
+      zh: '可以继续等待保存完成，或立即退出（未保存的改动可能会丢失）。',
+      en: 'Wait for saving to finish, or quit now (unsaved changes may be lost).',
+    }),
+    buttons: [
+      tL({ zh: '立即退出', en: 'Quit Now' }),
+      tL({ zh: '继续等待', en: 'Wait' }),
+    ],
+    defaultId: 1,
+    cancelId: 1,
+    ...(signal ? { signal } : {}),
+  }
+  try {
+    // On macOS, a sheet attached to a hidden window (after red-X close) can be invisible.
+    const visibleParent = win && !win.isDestroyed?.() && (typeof win.isVisible !== 'function' || win.isVisible()) ? win : null
+    const { response } = visibleParent
+      ? await nativeDialog.showMessageBox(visibleParent, opts)
+      : await nativeDialog.showMessageBox(opts)
+    return { force: response === 0, reason: response === 0 ? `user-forced-${reason}` : reason }
+  } catch (_) {
+    return { force: false, reason }
+  }
+}
 ipcMain.on('checkba:quit-handler-ready', (event) => {
   if (event.sender === mainWindow?.webContents) quitHandlerSender = event.sender
 })
@@ -2086,36 +2198,126 @@ ipcMain.handle('checkba:quit-stage', (event, data = {}) => {
 async function prepareRendererForQuit() {
   if (quitPreparation) return quitPreparation.promise
   if (!mainWindow || mainWindow.isDestroyed()) return
-  if (quitHandlerSender !== mainWindow.webContents) throw new Error('工作台尚未准备好退出，请稍后重试')
+  const win = mainWindow
+  const sender = win.webContents
+  const bypassReason = getDeadRendererQuitBypassReason(win, sender)
+  if (bypassReason) {
+    logQuitGuardBypass(bypassReason)
+    return
+  }
+  if (typeof mainWindowRecovery !== 'undefined' && mainWindowRecovery?.isUnresponsive?.()) {
+    const decision = await confirmForceQuitWhenUnresponsive(win, 'unresponsive')
+    if (decision.force) {
+      logQuitGuardBypass(decision.reason)
+      return
+    }
+    throw new Error('已取消退出')
+  }
+  if (quitHandlerSender !== sender) {
+    if (typeof mainWindowRecovery !== 'undefined' && mainWindowRecovery?.isReadyHandlerStale?.()) {
+      logQuitGuardBypass('quit-handler-missing')
+      return
+    }
+    throw new Error('工作台尚未准备好退出，请稍后重试')
+  }
   const preparation = { id: require('crypto').randomUUID(), settled: false }
   let timer
+  let currentStage = 'awaiting-ack'
+  let ackTimedOut = false
+  let promptOpen = false
+  let promptController = null
+  const dismissPrompt = () => {
+    try { promptController?.abort() } catch (_) { /* ignore */ }
+    promptController = null
+  }
+  const promptOnce = (reason) => {
+    if (preparation.settled || promptOpen) return
+    promptOpen = true
+    promptController = typeof AbortController === 'function' ? new AbortController() : null
+    confirmForceQuitWhenUnresponsive(win, reason, promptController?.signal).then((decision) => {
+      promptOpen = false
+      promptController = null
+      if (preparation.settled) return
+      if (decision.force) {
+        logQuitGuardBypass(decision.reason)
+        preparation.resolve()
+        return
+      }
+      // On Wait: preserve untimed confirming stage; otherwise ensure the 60s save deadline is armed
+      // whenever the initial ack timer already fired or a save stage is active.
+      if (currentStage !== 'confirming' && (ackTimedOut || currentStage !== 'awaiting-ack')) {
+        preparation.armSaveTimeout()
+      }
+    }).catch(() => {
+      promptOpen = false
+      promptController = null
+      if (!preparation.settled && currentStage !== 'confirming' && (ackTimedOut || currentStage !== 'awaiting-ack')) {
+        preparation.armSaveTimeout()
+      }
+    })
+  }
   preparation.promise = new Promise((resolve, reject) => {
     const finish = (error) => {
       if (preparation.settled) return
       preparation.settled = true
       clearTimeout(timer)
+      dismissPrompt()
       error ? reject(error) : resolve()
     }
     preparation.resolve = () => finish()
     preparation.reject = finish
-    preparation.setStage = (stage) => {
+    preparation.armSaveTimeout = () => {
       clearTimeout(timer)
-      if (stage !== 'confirming') timer = setTimeout(() => finish(new Error('任务或文档仍在保存，已取消退出')), 60000)
+      timer = setTimeout(() => finish(new Error('任务或文档仍在保存，已取消退出')), QUIT_SAVE_TIMEOUT_MS)
+    }
+    preparation.armAckTimeout = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        if (preparation.settled) return
+        ackTimedOut = true
+        const deadReason = getDeadRendererQuitBypassReason(win, sender)
+        if (deadReason) {
+          logQuitGuardBypass(deadReason, { afterAckTimeoutMs: QUIT_IPC_ACK_TIMEOUT_MS })
+          finish()
+          return
+        }
+        promptOnce('ack-timeout')
+      }, QUIT_IPC_ACK_TIMEOUT_MS)
+    }
+    preparation.setStage = (stage) => {
+      currentStage = stage
+      clearTimeout(timer)
+      if (stage !== 'confirming') preparation.armSaveTimeout()
     }
   })
   quitPreparation = preparation
-  preparation.setStage('pausing')
-  const sender = mainWindow.webContents
-  const rendererLost = () => preparation.reject(new Error('工作台已停止响应，已取消退出'))
-  sender.once('destroyed', rendererLost)
-  sender.once('render-process-gone', rendererLost)
+  preparation.armAckTimeout()
+  const bypassOnLoss = (reason) => () => {
+    if (quitHandlerSender === sender) quitHandlerSender = null
+    logQuitGuardBypass(reason)
+    preparation.resolve()
+  }
+  const onDestroyed = bypassOnLoss('renderer-destroyed-during-quit')
+  const onGone = bypassOnLoss('renderer-gone-during-quit')
+  const onUnresponsive = () => promptOnce('unresponsive-during-quit')
+  const onResponsive = () => dismissPrompt()
+  sender.once('destroyed', onDestroyed)
+  sender.once('render-process-gone', onGone)
+  win.on?.('unresponsive', onUnresponsive)
+  win.on?.('responsive', onResponsive)
   try {
     try { sender.send('checkba:prepare-quit', { requestId: preparation.id }) }
-    catch (error) { preparation.reject(error) }
+    catch (error) {
+      logQuitGuardBypass('ipc-send-failed', { message: String(error?.message || error) })
+      preparation.resolve()
+    }
     await preparation.promise
   } finally {
-    sender.removeListener('destroyed', rendererLost)
-    sender.removeListener('render-process-gone', rendererLost)
+    dismissPrompt()
+    sender.removeListener('destroyed', onDestroyed)
+    sender.removeListener('render-process-gone', onGone)
+    win.removeListener?.('unresponsive', onUnresponsive)
+    win.removeListener?.('responsive', onResponsive)
     if (quitPreparation === preparation) quitPreparation = null
   }
 }
@@ -2130,7 +2332,11 @@ app.on('activate', () => {
     updateRestartRequested = true
     return
   }
-  if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.show(); mainWindow.focus() }
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.show()
+    mainWindow.focus()
+    if (typeof mainWindowRecovery !== 'undefined') mainWindowRecovery?.ensureHealthyOnActivate?.()
+  }
   else if (mainWindowStartupReady && BrowserWindow.getAllWindows().length === 0) createMainWindow()
 })
 
@@ -2197,11 +2403,11 @@ app.on('before-quit', async (e) => {
         if (await fullUpdate.installOnQuit(restart)) return
         // A second launch can arrive while the Windows helper is starting.
         // The successor will see its lock and ask it to reopen after installation.
-        if (!restart && updateRestartRequested) app.relaunch()
-      } else if (updateRestartRequested) app.relaunch()
+        if (!restart && updateRestartRequested) relaunchApp(app, { log: logDesktopEvent })
+      } else if (updateRestartRequested) relaunchApp(app, { log: logDesktopEvent })
     } catch (err) {
       logDesktopEvent('update-install-error', { message: String(err.message || err) })
-      if (updateRestartRequested) app.relaunch()
+      if (updateRestartRequested) relaunchApp(app, { log: logDesktopEvent })
     }
     app.exit(0)
   }

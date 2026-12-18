@@ -90,6 +90,7 @@ function harness({ platform = 'win32', systemDark = false } = {}) {
         './services/backend-access-token': require('../main/services/backend-access-token'),
         './window-state': require('../main/window-state'),
         './navigation-guard': require('../main/navigation-guard'),
+        './renderer-recovery': require('../main/renderer-recovery'),
       }
       assert.ok(name in stubs, '多了一个没桩的 require: ' + name)
       return stubs[name]
