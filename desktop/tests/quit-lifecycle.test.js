@@ -23,6 +23,7 @@ const fs = require('node:fs')
 const vm = require('node:vm')
 const { EventEmitter } = require('node:events')
 const { createServiceManager, findFreePort } = require('../main/services/service-manager')
+const { relaunchApp } = require('../main/relaunch')
 
 // 对照用：老老实实响应 SIGTERM 的服务（默认行为即退出）
 const POLITE_SERVICE = `
@@ -149,7 +150,7 @@ function section(from, to) {
   return MAIN_SRC.slice(start, end)
 }
 
-function quitHarness({ stopAll, prepare = async () => {}, fullUpdate = null, restart = false, noServices = false }) {
+function quitHarness({ stopAll, prepare = async () => {}, fullUpdate = null, restart = false, noServices = false, relaunch }) {
   const events = []
   const windows = []
   class Window extends EventEmitter {
@@ -165,6 +166,7 @@ function quitHarness({ stopAll, prepare = async () => {}, fullUpdate = null, res
   new Window()
   const context = vm.createContext({
     app, BrowserWindow: Window, console, path,
+    relaunchApp: relaunch || ((a, opts) => relaunchApp(a, opts)),
     openPaths: { resume: () => events.push('resume-open-paths') },
     prepareRendererForQuit: prepare, fullUpdate, updateRestartRequested: restart, updateService: null, mainWindow: { webContents: { send: (type) => events.push(type) } },
     process: { pid: 4242, platform: 'darwin', env: {} },
@@ -271,17 +273,21 @@ test('主动重启完整更新：原生更新器接管重开，只在停服后�
   assert.ok(!h.events.includes('exit:0'))
 })
 
-function preparationHarness() {
-  const handlers = {}, listeners = {}, sent = [], timers = [], cleared = new Set()
+function preparationHarness({ recovery = null } = {}) {
+  const handlers = {}, listeners = {}, sent = [], timers = [], cleared = new Set(), logs = []
   const sender = new EventEmitter()
   sender.send = (type, data) => sent.push({ type, data })
+  const win = new EventEmitter()
+  win.isDestroyed = () => false
+  win.webContents = sender
   const context = vm.createContext({
-    require, mainWindow: { isDestroyed: () => false, webContents: sender },
+    require, mainWindow: win, mainWindowRecovery: recovery,
+    logDesktopEvent: (type, data) => logs.push({ type, data }),
     ipcMain: { on: (name, fn) => { listeners[name] = fn }, handle: (name, fn) => { handlers[name] = fn } },
-    setTimeout: (fn) => { timers.push(fn); return timers.length }, clearTimeout: id => cleared.add(id)
+    setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length }, clearTimeout: id => cleared.add(id)
   })
   vm.runInContext(`${section('// Acknowledgement comes only', "app.on('window-all-closed'")}\nglobalThis.prepare = prepareRendererForQuit`, context)
-  return { handlers, listeners, sent, timers, cleared, sender, prepare: context.prepare }
+  return { handlers, listeners, sent, timers, cleared, logs, sender, win, prepare: context.prepare }
 }
 
 test('退出IPC真实接线：只接受主renderer同requestId的ACK，过期/伪造ACK无效', async () => {
@@ -299,12 +305,16 @@ test('退出IPC真实接线：只接受主renderer同requestId的ACK，过期/�
   assert.equal(resolved, true)
 })
 
-test('退出IPC：未注册、超时与用户取消均拒绝退出准备', async () => {
+test('退出IPC：未注册、已响应后的保存超时与用户取消均拒绝退出准备', async () => {
   const h = preparationHarness()
   await assert.rejects(h.prepare(), /尚未准备/)
   h.listeners['checkba:quit-handler-ready']({ sender: h.sender })
   const timeout = h.prepare()
-  h.timers.at(-1)()
+  const requestId = h.sent[0].data.requestId
+  // Renderer acknowledged receipt and entered saving stage -> 60s save deadline protects real work.
+  assert.equal(h.handlers['checkba:quit-stage']({ sender: h.sender }, { requestId, stage: 'saving' }), true)
+  assert.equal(h.timers.at(-1).ms, 60000)
+  h.timers.at(-1).fn()
   await assert.rejects(timeout, /取消退出/)
   const cancelled = h.prepare()
   h.handlers['checkba:cancel-quit']({ sender: h.sender })
@@ -393,15 +403,89 @@ test('Mac close and a concurrent quit share one native preparation and one rende
   await Promise.all([closing, quitting])
 })
 
-test('renderer loss during an untimed confirmation cancels preparation and removes liveness listeners', async () => {
+test('renderer loss during an untimed confirmation bypasses quit guard and removes liveness listeners', async () => {
   const h = preparationHarness()
   h.listeners['checkba:quit-handler-ready']({ sender: h.sender })
   const pending = h.prepare()
   const requestId = h.sent[0].data.requestId
   h.handlers['checkba:quit-stage']({ sender: h.sender }, { requestId, stage: 'confirming' })
   h.sender.emit('render-process-gone')
-  await assert.rejects(pending, /取消退出/)
+  await pending
   assert.equal(h.sender.listenerCount('destroyed'), 0)
   assert.equal(h.sender.listenerCount('render-process-gone'), 0)
+  assert.equal(h.win.listenerCount('unresponsive'), 0)
   assert.equal(h.handlers['checkba:quit-stage']({ sender: h.sender }, { requestId, stage: 'saving' }), false)
+  assert.ok(h.logs.some((e) => e.type === 'quit-guard-bypassed' && e.data.reason === 'renderer-gone-during-quit'))
+})
+
+test('dead, crashed, gone, recovery-page, or unresponsive renderer never blocks quit or close', async () => {
+  // 1) webContents.isCrashed() === true
+  const crashed = preparationHarness()
+  crashed.listeners['checkba:quit-handler-ready']({ sender: crashed.sender })
+  crashed.sender.isCrashed = () => true
+  await crashed.prepare()
+  assert.equal(crashed.sent.length, 0)
+  assert.ok(crashed.logs.some((e) => e.type === 'quit-guard-bypassed' && e.data.reason === 'renderer-crashed'))
+
+  // 2) webContents.isDestroyed() === true
+  const destroyed = preparationHarness()
+  destroyed.sender.isDestroyed = () => true
+  await destroyed.prepare()
+  assert.equal(destroyed.sent.length, 0)
+  assert.ok(destroyed.logs.some((e) => e.type === 'quit-guard-bypassed' && e.data.reason === 'webcontents-destroyed'))
+
+  // 3) renderer recovery reports gone / recovery-page / load-failed / unresponsive (even without quit-handler-ready)
+  for (const reason of ['renderer-gone', 'renderer-recovery-page', 'renderer-load-failed', 'renderer-unresponsive']) {
+    const h = preparationHarness({ recovery: { getQuitBypassReason: () => reason } })
+    await h.prepare()
+    assert.equal(h.sent.length, 0, reason)
+    assert.ok(h.logs.some((e) => e.type === 'quit-guard-bypassed' && e.data.reason === reason), reason)
+  }
+
+  // 4) silent wedged renderer never replies to checkba:prepare-quit -> short 5s IPC-ack timeout allows exit
+  const wedged = preparationHarness()
+  wedged.listeners['checkba:quit-handler-ready']({ sender: wedged.sender })
+  const pending = wedged.prepare()
+  assert.equal(wedged.timers.length, 1)
+  assert.equal(wedged.timers[0].ms, 5000)
+  wedged.timers[0].fn()
+  await pending
+  assert.ok(wedged.logs.some((e) => e.type === 'quit-guard-bypassed' && e.data.reason === 'ipc-ack-timeout'))
+
+  // 5) window becomes unresponsive mid-quit -> allows exit immediately
+  const frozen = preparationHarness()
+  frozen.listeners['checkba:quit-handler-ready']({ sender: frozen.sender })
+  const frozenPending = frozen.prepare()
+  frozen.win.emit('unresponsive')
+  await frozenPending
+  assert.ok(frozen.logs.some((e) => e.type === 'quit-guard-bypassed' && e.data.reason === 'renderer-unresponsive-during-quit'))
+
+  // 6) sender.send throws synchronously -> allows exit instead of trapping user
+  const brokenSend = preparationHarness()
+  brokenSend.listeners['checkba:quit-handler-ready']({ sender: brokenSend.sender })
+  brokenSend.sender.send = () => { throw new Error('Object has been destroyed') }
+  await brokenSend.prepare()
+  assert.ok(brokenSend.logs.some((e) => e.type === 'quit-guard-bypassed' && e.data.reason === 'ipc-send-failed'))
+
+  // 7) page finished loading >5s ago without ever registering quit-handler-ready -> allows exit
+  const stale = preparationHarness({ recovery: { getQuitBypassReason: () => null, isReadyHandlerStale: () => true } })
+  await stale.prepare()
+  assert.ok(stale.logs.some((e) => e.type === 'quit-guard-bypassed' && e.data.reason === 'quit-handler-missing'))
+})
+
+test('before-quit hot-patch restart delegates to relaunchApp before exit(0)', async () => {
+  const calls = []
+  const h = quitHarness({
+    restart: true,
+    stopAll: async () => h.events.push('stopped'),
+    relaunch: (app, opts) => {
+      calls.push({ app, opts })
+      h.events.push('safe-relaunch')
+    },
+  })
+  h.app.emit('before-quit', { preventDefault() {} })
+  await sleep(30)
+  assert.equal(calls.length, 1)
+  assert.ok(h.events.indexOf('stopped') < h.events.indexOf('safe-relaunch'))
+  assert.ok(h.events.indexOf('safe-relaunch') < h.events.indexOf('exit:0'))
 })
