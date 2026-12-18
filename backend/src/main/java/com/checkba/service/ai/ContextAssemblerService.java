@@ -535,7 +535,7 @@ public class ContextAssemblerService {
         // 工具协议变体（gap P2）：按通道与模型二选一，会话内不变，所以仍属稳定段。
         final boolean nativeProtocol = resolveNativeProtocol(modelKey);
         systemText.append(spliceToolGuidance(ToolProtocolPrompt.select(loadBasePrompt(english), nativeProtocol),
-                conversationId, english, agentMode));
+                conversationId, english, agentMode, assignmentOffered(projectId, userId, conversationId)));
 
         // Determine current phase based on state
         String currentPhase = determinePhase(planId, taskListId);
@@ -2339,6 +2339,49 @@ public class ContextAssemblerService {
      */
     private String spliceToolGuidance(String basePrompt, String conversationId, boolean english,
                                       AgentMode agentMode) {
+        return spliceToolGuidance(basePrompt, conversationId, english, agentMode, false);
+    }
+
+    /** 交办规则那一段：交办工具不下发的地方整段去掉（复审 M1，与工具清单同一个判定 {@code AssignmentTools.offeredIn}）。 */
+    static final String ASSIGNMENT_RULE_START = "<!-- ASSIGNMENT_RULE_START -->";
+    static final String ASSIGNMENT_RULE_END = "<!-- ASSIGNMENT_RULE_END -->";
+
+    private volatile com.checkba.service.ai.tools.AssignmentTools assignmentTools;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setAssignmentTools(@org.springframework.context.annotation.Lazy com.checkba.service.ai.tools.AssignmentTools assignmentTools) {
+        this.assignmentTools = assignmentTools;
+    }
+
+    boolean assignmentOffered(String projectId, Long userId, String conversationId) {
+        com.checkba.service.ai.tools.AssignmentTools tools = assignmentTools;
+        if (tools == null) return false;
+        Long project;
+        try {
+            project = projectId == null ? null : Long.valueOf(projectId.strip());
+        } catch (NumberFormatException e) {
+            return false;
+        }
+        try {
+            return tools.offeredIn(project, userId, conversationId);
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    public static String keepOrStripAssignmentRule(String fragment, boolean offered) {
+        if (fragment == null) return null;
+        int start = fragment.indexOf(ASSIGNMENT_RULE_START), end = fragment.indexOf(ASSIGNMENT_RULE_END);
+        if (start < 0 || end < start) return fragment;
+        if (offered) {
+            return fragment.substring(0, start) + fragment.substring(start + ASSIGNMENT_RULE_START.length(), end).replaceFirst("^\\n", "")
+                    + fragment.substring(end + ASSIGNMENT_RULE_END.length());
+        }
+        return fragment.substring(0, start) + fragment.substring(end + ASSIGNMENT_RULE_END.length());
+    }
+
+    private String spliceToolGuidance(String basePrompt, String conversationId, boolean english,
+                                      AgentMode agentMode, boolean assignmentOffered) {
         // Office/WPS has its own renderer and does not support workbench reference cards.
         String cardsStart = "<!-- LEGAL_REFERENCE_CARDS_START -->";
         String cardsEnd = "<!-- LEGAL_REFERENCE_CARDS_END -->";
@@ -2354,7 +2397,7 @@ public class ContextAssemblerService {
         String stem = toolGuidanceStem(
                 clientCapabilityService.capabilityOf(conversationId),
                 clientCapabilityService.officeHostOf(conversationId));
-        String fragment = loadPromptFragment(stem, english);
+        String fragment = keepOrStripAssignmentRule(loadPromptFragment(stem, english), assignmentOffered);
         if (basePrompt.contains(TOOL_GUIDANCE_PLACEHOLDER)) {
             return basePrompt.replace(TOOL_GUIDANCE_PLACEHOLDER, fragment);
         }

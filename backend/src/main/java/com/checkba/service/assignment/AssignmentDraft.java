@@ -45,7 +45,7 @@ public record AssignmentDraft(String title, String instruction, String triggerTy
     /** 规范化后的草稿；不合法时抛 IllegalArgumentException，消息是模型能据此改参数的一句话。 */
     public AssignmentDraft validate() {
         String t = title == null ? "" : title.strip();
-        String i = instruction == null ? "" : instruction.strip();
+        String i = withoutAddedFollowUp(instruction == null ? "" : instruction.strip());
         if (t.isEmpty()) throw bad("交办还缺一个简短的名称。", "The standing instruction needs a short name.");
         if (t.length() > MAX_TITLE) throw bad("交办的名称太长了，请缩短到 " + MAX_TITLE + " 个字以内。", "The name of the standing instruction is too long; keep it under " + MAX_TITLE + " characters.");
         if (i.isEmpty()) throw bad("还没说清每次要做什么。", "It does not yet say what to do each time.");
@@ -79,6 +79,24 @@ public record AssignmentDraft(String title, String instruction, String triggerTy
             day = dayOfWeek;
         }
         return new AssignmentDraft(t, i, type, freq, day, time);
+    }
+
+    /**
+     * 模型爱在每次要做的事后面补一句用户没说的「再按用户指令做进一步处理」（walk5）。结尾正好是这一类的那一小句才去掉，
+     * 别的不动。
+     */
+    private static final java.util.regex.Pattern ADDED_FOLLOW_UP_ZH = java.util.regex.Pattern.compile(
+            "[，,；;]\\s*(?:再|然后|之后|随后)?\\s*(?:按|根据|依|按照)(?:照)?(?:用户|你|我|律师)?(?:的)?(?:后续|进一步|其他|另外的)?(?:的)?(?:指令|指示|要求)"
+                    + "[^，,；;。.]{0,12}?(?:处理|操作|执行|跟进)[。.]?\\s*$");
+    private static final java.util.regex.Pattern ADDED_FOLLOW_UP_EN = java.util.regex.Pattern.compile(
+            "[,;]?\\s*(?:and\\s+)?then\\s+[^,;.]{0,60}?\\bas\\s+(?:instructed|requested|directed)(?:\\s+by\\s+the\\s+user)?\\.?\\s*$",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    static String withoutAddedFollowUp(String instruction) {
+        String s = ADDED_FOLLOW_UP_ZH.matcher(instruction).replaceFirst("");
+        s = ADDED_FOLLOW_UP_EN.matcher(s).replaceFirst("");
+        s = s.strip();
+        return s.isEmpty() ? instruction : s;
     }
 
     /** 合法返回 null，否则返回错误说明。 */

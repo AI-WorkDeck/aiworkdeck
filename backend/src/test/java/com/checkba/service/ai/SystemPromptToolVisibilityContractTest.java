@@ -630,7 +630,8 @@ class SystemPromptToolVisibilityContractTest {
         String stable = system.substring(0, system.indexOf(ContextAssemblerService.SYSTEM_VOLATILE_SEPARATOR));
         String stem = ContextAssemblerService.toolGuidanceStem(
                 capabilities.capabilityOf(conv), capabilities.officeHostOf(conv));
-        String fragment = readPrompt(stem + (english ? ".en.md" : ".md"));
+        // 交办规则那一段按会话去留（复审 M1）；本装配没有交办工具，按去掉后的片段找
+        String fragment = ContextAssemblerService.keepOrStripAssignmentRule(readPrompt(stem + (english ? ".en.md" : ".md")), false);
         int at = stable.indexOf(fragment);
         assertTrue(at >= 0, conv + "：稳定段里找不到原样拼入的片段 " + stem);
         return stable.substring(0, at) + stable.substring(at + fragment.length());

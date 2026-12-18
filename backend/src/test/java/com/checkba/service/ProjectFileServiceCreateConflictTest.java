@@ -296,4 +296,22 @@ class ProjectFileServiceCreateConflictTest {
 
         assertThrows(IllegalArgumentException.class, () -> projectFileService.move(30L, 404L, null, 1L));
     }
+
+    @org.junit.jupiter.api.Test
+    @org.junit.jupiter.api.DisplayName("带内容建文件（交办结果）：不物化空白模板，内容一次写进，元数据与行同一次保存")
+    void createWithContentNeverMaterialisesTheBlankTemplate() throws Exception {
+        when(projectFileRepository.save(org.mockito.ArgumentMatchers.any())).thenAnswer(inv -> inv.getArgument(0));
+        byte[] bytes = "full docx bytes".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        ProjectFile f = projectFileService.createFileWithContent(PROJECT_ID, PARENT_ID, "结果.docx", "docx", 10001L,
+                ProjectFileService.ConflictPolicy.RENAME, bytes, "{\"origin\":\"assignment\",\"runId\":77}");
+        org.mockito.Mockito.verify(storageService, org.mockito.Mockito.never()).createFromTemplate(org.mockito.ArgumentMatchers.anyString());
+        org.mockito.ArgumentCaptor<java.io.InputStream> in = org.mockito.ArgumentCaptor.forClass(java.io.InputStream.class);
+        org.mockito.Mockito.verify(storageService).save(org.mockito.ArgumentMatchers.eq(f.getFilePath()), in.capture());
+        org.junit.jupiter.api.Assertions.assertArrayEquals(bytes, in.getValue().readAllBytes());
+        org.junit.jupiter.api.Assertions.assertEquals((long) bytes.length, f.getFileSize());
+        org.junit.jupiter.api.Assertions.assertTrue(f.getMetaJson().contains("\"runId\":77"));
+        // every other caller keeps the template behaviour
+        projectFileService.createFile(PROJECT_ID, PARENT_ID, "空白.docx", "docx", null, null, null, 3L, ProjectFileService.ConflictPolicy.RENAME);
+        org.mockito.Mockito.verify(storageService).createFromTemplate(org.mockito.ArgumentMatchers.anyString());
+    }
 }

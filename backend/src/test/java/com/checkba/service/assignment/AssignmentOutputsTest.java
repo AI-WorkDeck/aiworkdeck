@@ -32,51 +32,96 @@ class AssignmentOutputsTest {
         assertFalse(AssignmentOutputs.isOutputOf(null, 77L));
     }
 
-    @org.junit.jupiter.api.Test
-    void theOutputIsSavedOnceEvenIfTheRunRowWasNotUpdatedBeforeAQuit() {
-        com.checkba.service.ProjectFileService fileService = org.mockito.Mockito.mock(com.checkba.service.ProjectFileService.class);
-        com.checkba.repository.ProjectFileRepository repo = org.mockito.Mockito.mock(com.checkba.repository.ProjectFileRepository.class);
-        com.checkba.service.ai.AiDocxExportService docx = org.mockito.Mockito.mock(com.checkba.service.ai.AiDocxExportService.class);
-        com.checkba.storage.ProjectStorageResolver storage = org.mockito.Mockito.mock(com.checkba.storage.ProjectStorageResolver.class);
-        AssignmentOutputs outputs = new AssignmentOutputs(fileService, repo, docx, storage,
+    private com.checkba.service.ProjectFileService fileService;
+    private com.checkba.repository.ProjectFileRepository repo;
+    private com.checkba.service.ai.AiDocxExportService docx;
+    private AssignmentOutputs outputs;
+    private java.util.List<com.checkba.model.entity.ProjectFile> inFolder;
+
+    private void wire() {
+        fileService = org.mockito.Mockito.mock(com.checkba.service.ProjectFileService.class);
+        repo = org.mockito.Mockito.mock(com.checkba.repository.ProjectFileRepository.class);
+        docx = org.mockito.Mockito.mock(com.checkba.service.ai.AiDocxExportService.class);
+        outputs = new AssignmentOutputs(fileService, repo, docx, org.mockito.Mockito.mock(com.checkba.storage.ProjectStorageResolver.class),
                 org.mockito.Mockito.mock(com.checkba.service.LocalProjectFileChangeService.class));
         com.checkba.model.entity.ProjectFile folder = new com.checkba.model.entity.ProjectFile();
         folder.setId(50L);
         org.mockito.Mockito.when(fileService.ensureFolderPath(org.mockito.ArgumentMatchers.eq(7L), org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.any())).thenReturn(folder);
-        java.util.List<com.checkba.model.entity.ProjectFile> inFolder = new java.util.ArrayList<>();
+        inFolder = new java.util.ArrayList<>();
         org.mockito.Mockito.when(repo.findByProjectIdAndParentIdAndIsDeletedFalseOrderBySortOrderAsc(7L, 50L)).thenReturn(inFolder);
         org.mockito.Mockito.when(repo.save(org.mockito.ArgumentMatchers.any())).thenAnswer(inv -> inv.getArgument(0));
-        org.mockito.Mockito.when(docx.exportMarkdownToDocx(org.mockito.ArgumentMatchers.eq(7L), org.mockito.ArgumentMatchers.eq(50L),
-                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
-                .thenAnswer(inv -> {
-                    com.checkba.model.entity.ProjectFile f = new com.checkba.model.entity.ProjectFile();
-                    f.setId(900L);
-                    f.setName(inv.getArgument(3));
-                    f.setUserId(AssignmentOutputs.AGENT_USER_ID);
-                    inFolder.add(f);   // the row exists from here on, without the run id in its metadata
-                    throw new IllegalStateException("app quit before the metadata was written");
-                });
-        org.mockito.Mockito.when(repo.findById(900L)).thenAnswer(inv -> java.util.Optional.of(inFolder.get(0)));
+        org.mockito.Mockito.when(repo.findById(org.mockito.ArgumentMatchers.anyLong())).thenAnswer(inv ->
+                inFolder.stream().filter(f -> f.getId().equals(inv.getArgument(0))).findFirst());
+    }
 
-        com.checkba.model.entity.AssistantAssignment a = new com.checkba.model.entity.AssistantAssignment();
-        a.setId(4L);
-        a.setTitle("本案进展");
+    private static com.checkba.model.entity.AssistantAssignmentRun run77() {
         com.checkba.model.entity.AssistantAssignmentRun run = new com.checkba.model.entity.AssistantAssignmentRun();
         run.setId(77L);
         run.setProjectId(7L);
         run.setStartedAt(java.time.LocalDateTime.of(2026, 12, 18, 7, 46));
-        AssignmentPrompt.Entry entry = new AssignmentPrompt.Entry("本案进展简报", "列了进展。", null, "正文");
+        return run;
+    }
 
-        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
-                () -> outputs.save(a, run, entry, java.time.LocalDateTime.of(2026, 12, 18, 7, 47)));
-        // relaunch: recovery harvests the same run again, a minute later
-        com.checkba.model.entity.ProjectFile again = outputs.save(a, run, entry, java.time.LocalDateTime.of(2026, 12, 18, 7, 48));
-        assertEquals(900L, again.getId(), "the file written before the quit is reused");
-        assertTrue(AssignmentOutputs.isOutputOf(again.getMetaJson(), 77L));
-        org.mockito.Mockito.verify(docx, org.mockito.Mockito.times(1)).exportMarkdownToDocx(org.mockito.ArgumentMatchers.any(),
+    private static com.checkba.model.entity.AssistantAssignment a4() {
+        com.checkba.model.entity.AssistantAssignment a = new com.checkba.model.entity.AssistantAssignment();
+        a.setId(4L);
+        a.setTitle("本案进展");
+        return a;
+    }
+
+    @org.junit.jupiter.api.Test
+    void aNewOutputIsCreatedInOneStepWithItsMarker() {
+        wire();
+        org.mockito.Mockito.when(docx.exportMarkdownToDocxComplete(org.mockito.ArgumentMatchers.eq(7L), org.mockito.ArgumentMatchers.eq(50L),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString())).thenAnswer(inv -> {
+                    com.checkba.model.entity.ProjectFile f = new com.checkba.model.entity.ProjectFile();
+                    f.setId(901L);
+                    f.setName(inv.getArgument(3));
+                    f.setMetaJson(inv.getArgument(5));
+                    return f;
+                });
+        com.checkba.model.entity.ProjectFile f = outputs.save(a4(), run77(), new AssignmentPrompt.Entry("本案进展简报", "列了进展。", null, "正文"),
+                java.time.LocalDateTime.of(2026, 12, 18, 7, 47));
+        assertTrue(AssignmentOutputs.isOutputOf(f.getMetaJson(), 77L), "the marker is written together with the row");
+        org.mockito.Mockito.verify(docx, org.mockito.Mockito.never()).exportMarkdownToDocx(org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString(),
                 org.mockito.ArgumentMatchers.anyString());
-        assertEquals(1, inFolder.size(), "still one file");
+    }
+
+    @org.junit.jupiter.api.Test
+    void aBlankFileLeftByAQuitIsOverwrittenWithTheFullOutputSoOneFullFileRemains() {
+        wire();
+        // the old flow's blank template, picked up by the folder watcher as an ordinary user-owned row, no marker
+        com.checkba.model.entity.ProjectFile blank = new com.checkba.model.entity.ProjectFile();
+        blank.setId(900L);
+        blank.setName("本案进展简报 2026-12-18 0746.docx");
+        blank.setUserId(3L);
+        blank.setFileSize(13_371L);
+        inFolder.add(blank);
+        com.checkba.model.entity.ProjectFile other = new com.checkba.model.entity.ProjectFile();
+        other.setId(800L);
+        other.setName("本案进展简报 2026-12-17 0900.docx");
+        other.setMetaJson(AssignmentOutputs.mergedMeta(null, 4L, 76L));
+        inFolder.add(other);
+        org.mockito.Mockito.when(docx.overwriteMarkdownDocx(org.mockito.ArgumentMatchers.eq(7L), org.mockito.ArgumentMatchers.eq(900L),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(inv -> {
+                    blank.setFileSize(40_000L);
+                    return blank;
+                });
+
+        com.checkba.model.entity.ProjectFile f = outputs.save(a4(), run77(), new AssignmentPrompt.Entry("本案进展简报", "列了进展。", null, "正文"),
+                java.time.LocalDateTime.of(2026, 12, 18, 7, 48));
+
+        assertEquals(900L, f.getId(), "the run's own blank file is reused, not a second file");
+        assertEquals(40_000L, f.getFileSize(), "and it now holds the full output");
+        assertTrue(AssignmentOutputs.isOutputOf(f.getMetaJson(), 77L));
+        assertEquals(2, inFolder.size());
+        assertFalse(AssignmentOutputs.isOutputOf(other.getMetaJson(), 77L), "another run's file is never touched");
+        org.mockito.Mockito.verify(docx, org.mockito.Mockito.never()).exportMarkdownToDocxComplete(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString());
     }
 }

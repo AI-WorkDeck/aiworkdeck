@@ -918,8 +918,56 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
     private long pendingSinceNanos = 0L;
     private java.util.concurrent.ScheduledFuture<?> coalesceFuture;
 
+    /**
+     * 先不发的正文（dev-board#2509 走查 W1）：用户这句话像交办、而这一轮可能要补一轮提醒时，正文攒着不往前端发；
+     * 本轮收尾时编排器决定 {@link #releaseHeldText()}（照常显示）或 {@link #discardHeldText()}（这一轮作废，一个字都不显示）。
+     * 只在这种轮次打开，普通对话照旧边生成边显示。思考与过程事件不受影响，律师看到的是「思考中」。
+     */
+    private final StringBuilder heldText = new StringBuilder();
+    private volatile boolean holdingText;
+
+    public void holdText() {
+        holdingText = true;
+    }
+
+    public boolean holdingText() {
+        return holdingText;
+    }
+
+    /** 把攒着的正文照原样发出去（在本轮其他事件之前），之后不再攒。 */
+    public void releaseHeldText() {
+        String held;
+        synchronized (heldText) {
+            holdingText = false;
+            held = heldText.toString();
+            heldText.setLength(0);
+        }
+        if (!held.isEmpty()) {
+            flushPendingText();
+            sendTextDeltaNow(held);
+        }
+    }
+
+    /** 这一轮的正文作废：不发给前端。返回被丢掉的正文（只给日志与测试）。 */
+    public String discardHeldText() {
+        synchronized (heldText) {
+            holdingText = false;
+            String held = heldText.toString();
+            heldText.setLength(0);
+            return held;
+        }
+    }
+
     private void emitText(String text) {
         if (text == null || text.isEmpty()) return;
+        if (holdingText) {
+            synchronized (heldText) {
+                if (holdingText) {
+                    heldText.append(text);
+                    return;
+                }
+            }
+        }
         synchronized (pendingText) {
             if (!firstTextEmitted) {
                 // 首字节的感知速度不许因为省钱而变慢
@@ -1059,6 +1107,7 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         // 有编排器回调时把错误处置完全交给它：瞬时错误可能走自动重试，
         // 此时不能先发 error 事件（前端会渲染"执行中断"），是否发由回调决定。
         if (onErrorCallback != null) {
+            releaseHeldText();   // 出错时攒着的正文照常给用户，不吞
             flushPendingText();
             onErrorCallback.accept(error);
         } else {

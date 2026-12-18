@@ -1352,7 +1352,7 @@ $color-accent: var(--awd-mint); // Mint Green
     background-clip: padding-box;
     border: 1px solid var(--awd-border);
     border-block-start: 0;
-    border-radius: 0 0 8px 8px;
+    border-radius: 0 0 var(--awd-radius-dialog) var(--awd-radius-dialog);
     box-shadow: var(--awd-shadow-lg);
     z-index: 1001; /* Higher than mask (999) to ensure clicks work */
     display: flex;

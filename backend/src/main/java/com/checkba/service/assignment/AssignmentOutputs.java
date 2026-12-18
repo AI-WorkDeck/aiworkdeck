@@ -55,21 +55,30 @@ class AssignmentOutputs {
         // 重启后再收尾）算出来是同一个名字，能认出已经存过的那份
         LocalDateTime stamp = run.getStartedAt() != null ? run.getStartedAt() : now;
         String name = title + " " + stamp.format(STAMP) + ".docx";
-        // 同一次运行已经存过一份：沿用，不再生成第二份。认法二选一——元数据里记着这次运行；
-        // 或者同名、由 AI 助手存的、还没来得及写元数据（建文件与写元数据之间退出）
+        String markdown = AssignmentTexts.documentNote() + "\n\n" + (entry.body() == null ? "" : entry.body());
+        // 同一次运行已经存过一份（kill matrix row 51 / 走查 W3）：
+        //   元数据里记着这次运行 → 新流程一次建成、内容完整，直接沿用；
+        //   同名（这次运行开跑时刻定下的名字）、在交办文件夹里、没有任何运行号 → 是这次运行自己没写完的那份
+        //   （旧流程的空白模板、或文件夹监听抢先收进来的同一文件，谁建的行都一样），用完整内容整篇覆盖并补上元数据。
+        //   别的文件（带别的运行号、名字不同）一概不碰。
+        ProjectFile row = null;
         for (ProjectFile existing : fileRepository.findByProjectIdAndParentIdAndIsDeletedFalseOrderBySortOrderAsc(projectId, folder.getId())) {
             if (isOutputOf(existing.getMetaJson(), run.getId())) return existing;
-            if (name.equals(existing.getName()) && AGENT_USER_ID.equals(existing.getUserId())
+            if (row == null && name.equals(existing.getName()) && !Boolean.TRUE.equals(existing.getIsFolder())
                     && !hasRunId(existing.getMetaJson())) {
-                existing.setMetaJson(mergedMeta(existing.getMetaJson(), assignment.getId(), run.getId()));
-                return fileRepository.save(existing);
+                row = existing;
             }
         }
-        String markdown = AssignmentTexts.documentNote() + "\n\n" + (entry.body() == null ? "" : entry.body());
-        ProjectFile created = docx.exportMarkdownToDocx(projectId, folder.getId(), AGENT_USER_ID, name, markdown);
-        ProjectFile row = fileRepository.findById(created.getId()).orElse(created);
-        row.setMetaJson(mergedMeta(row.getMetaJson(), assignment.getId(), run.getId()));
-        fileRepository.save(row);
+        if (row != null) {
+            ProjectFile full = docx.overwriteMarkdownDocx(projectId, row.getId(), AGENT_USER_ID, markdown, null);
+            ProjectFile fresh = fileRepository.findById(full.getId()).orElse(full);
+            fresh.setMetaJson(mergedMeta(fresh.getMetaJson(), assignment.getId(), run.getId()));
+            row = fileRepository.save(fresh);
+        } else {
+            // 先生成完整内容，再一次建好文件行（带元数据）和磁盘文件：文件夹里不出现空白那一刻
+            row = docx.exportMarkdownToDocxComplete(projectId, folder.getId(), AGENT_USER_ID, name, markdown,
+                    mergedMeta(null, assignment.getId(), run.getId()));
+        }
         try {
             if (storage.hasLocalRoot(projectId)) localChanges.filesChanged(projectId);
         } catch (RuntimeException ignored) {

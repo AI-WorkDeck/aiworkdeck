@@ -336,8 +336,22 @@ public class AssignmentCost {
         }
     }
 
+    /**
+     * 退出（复审 S1-B）：结算线程不再接新活、正在跑的那次打断，不在关库途中写运行行。
+     * 只认根上下文的关闭（子上下文关闭不算退出）。
+     */
+    @org.springframework.context.event.EventListener(org.springframework.context.event.ContextClosedEvent.class)
+    public void onContextClosed(org.springframework.context.event.ContextClosedEvent event) {
+        if (event.getApplicationContext().getParent() != null) return;
+        closing = true;
+        refresher.shutdownNow();
+    }
+
+    private volatile boolean closing;
+
     /** 不占调用线程：结算要问网站，可能要几秒。 */
     public void refreshRecentAsync() {
+        if (closing) return;
         if (!refreshing.compareAndSet(false, true)) return;
         try {
             refresher.execute(() -> {

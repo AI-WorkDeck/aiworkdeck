@@ -29,6 +29,8 @@ class AssignmentToolOfferingTest {
     static final String VAGUE_ASK = "这个案子后面对方肯定还会陆续发材料过来，你帮我盯着，来了就先过一遍，把要点和风险列给我";
     /** 一次性的请求：不是交办（真实模型对照里断言不调 create_assignment；离线只能断言工具在场）。 */
     static final String ONE_OFF_ASK = "把刚收到的这份答辩状出个摘要和风险清单";
+    /** 写法偏好：应存记忆、不出卡（真实模型对照断言），也不许被交办闸认成交办。 */
+    static final String WRITING_PREFERENCE = "以后回复我都用简体中文，不要用繁体";
 
     private static List<String> firstCallOffered(String mode, String capability, String scope, String input) {
         EvalCase c = new EvalCase();
@@ -211,9 +213,24 @@ class AssignmentToolOfferingTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {NEW_FILE_ASK, WEEKLY_NINE_ASK, EN_NEW_FILE_ASK, EN_FRIDAY_ASK, VAGUE_ASK, ONE_OFF_ASK})
+    @ValueSource(strings = {NEW_FILE_ASK, WEEKLY_NINE_ASK, EN_NEW_FILE_ASK, EN_FRIDAY_ASK, VAGUE_ASK, ONE_OFF_ASK, WRITING_PREFERENCE})
     @DisplayName("走查 W1+：验收句与几种说法在桌面 AGENT 首轮都下发交办工具（判断交给模型与提示规则）")
     void everyAcceptanceSentenceOffersTheTool(String input) {
         assertTrue(firstCallOffered("AGENT", null, null, input).contains("create_assignment"), input);
+    }
+
+    @Test
+    @DisplayName("复审 M1：交办规则只在交办工具下发的会话里留，不下发的地方（散件 / 随手 / 客户 / 服务器）整段去掉")
+    void theRuleFollowsTheSamePredicateAsTheTool() throws Exception {
+        for (String stem : new String[] {"tools-lowa", "tools-none"}) {
+            for (boolean en : new boolean[] {false, true}) {
+                String raw = fragment(stem, en);
+                String kept = com.checkba.service.ai.ContextAssemblerService.keepOrStripAssignmentRule(raw, true);
+                String stripped = com.checkba.service.ai.ContextAssemblerService.keepOrStripAssignmentRule(raw, false);
+                assertTrue(kept.contains("`create_assignment`") && !kept.contains("ASSIGNMENT_RULE"), stem);
+                assertFalse(stripped.contains("create_assignment"), stem);
+                assertFalse(stripped.contains("ASSIGNMENT_RULE"), stem);
+            }
+        }
     }
 }

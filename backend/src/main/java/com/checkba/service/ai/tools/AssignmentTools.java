@@ -95,6 +95,16 @@ public class AssignmentTools implements AgentToolComponent {
         return null;
     }
 
+    /**
+     * 这次对话里交办工具到底下不下发——唯一的判定（复审 M1）：工具清单、提示里的交办规则、
+     * 「该调交办没调」的补一轮提醒，都只认它。交办自己的运行（assignment 作用域）也不下发。
+     */
+    public boolean offeredIn(Long projectId, Long userId, String conversationId) {
+        if (!isAvailable() || unavailableReason(projectId, userId, conversationId) != null) return false;
+        String scope = messages == null || conversationId == null ? null : messages.conversationScopeOf(conversationId);
+        return hiddenInScope(scope).isEmpty();
+    }
+
     /** 这类会话里不下发交办工具：交办自己的运行不能再建交办。 */
     public static Set<String> hiddenInScope(String conversationScope) {
         return ConversationIssuanceService.ASSIGNMENT_SCOPE.equals(conversationScope) ? Set.of(TOOL) : Set.of();
@@ -112,7 +122,7 @@ public class AssignmentTools implements AgentToolComponent {
     @ToolMeta(displayName = "交办", category = "task", access = ToolMeta.Access.WRITE, confirm = true)
     public String create_assignment(
             @P("简短标题，不超过 12 个汉字，如「新文件摘要」") String title,
-            @P("每次做什么，尽量照用户原话，一句话、40 字以内，如用户说「以后对方每发来新文件，先出摘要和风险清单」就写「先出摘要和风险清单」。不写何时触发（「每发来新文件时」「每周一」由 triggerType 表达），不加括号补充说明，不添加用户没说的步骤") String instruction,
+            @P("每次做什么，尽量照用户原话，一句话、40 字以内，如用户说「以后对方每发来新文件，先出摘要和风险清单」就写「先出摘要和风险清单」。不写何时触发（「每发来新文件时」「每周一」由 triggerType 表达），不加括号补充说明，不添加用户没说的步骤（例如不要加「再按用户指令做进一步处理」）") String instruction,
             @P("NEW_FILE 或 SCHEDULE") String triggerType,
             @P(value = "SCHEDULE 时填 DAILY 或 WEEKLY", required = false) String frequency,
             @P(value = "WEEKLY 时填星期几，1=周一 … 7=周日", required = false) Integer dayOfWeek,

@@ -231,6 +231,31 @@ public class AiDocxExportService {
     }
 
     /**
+     * 先生成完整的 docx 字节，再一次建好文件行（带元数据）与磁盘文件（dev-board#2509 交办结果）：
+     * 项目文件夹里不出现空白模板那一刻，文件夹监听看到的只会是完整的文件。其他调用方照旧用 {@link #exportMarkdownToDocx}。
+     */
+    public ProjectFile exportMarkdownToDocxComplete(Long projectId, Long parentId, Long userId, String fileName,
+                                                    String markdownContent, String metaJson) {
+        if (projectId == null) throw new IllegalArgumentException("项目 ID 不能为空");
+        if (!StringUtils.hasText(fileName)) throw new IllegalArgumentException("文件名不能为空");
+        String markdown = stripXmlInvalidChars(markdownContent == null ? "" : markdownContent);
+        byte[] bytes;
+        try {
+            bytes = renderDocx(projectId, markdown, null).toByteArray();
+        } catch (Exception e) {
+            throw new RuntimeException("生成 Word 文件失败: " + e.getMessage(), e);
+        }
+        ProjectFile file = projectFileService.createFileWithContent(projectId, parentId, fileName, "docx", userId,
+                ProjectFileService.ConflictPolicy.RENAME, bytes, metaJson);
+        try {
+            projectRagService.refreshProjectKnowledgeIncremental(String.valueOf(projectId), file.getFilePath());
+        } catch (Exception ragEx) {
+            log.warn("刷新项目知识库失败: projectId={}, path={}", projectId, file.getFilePath(), ragEx);
+        }
+        return file;
+    }
+
+    /**
      * 用新的 Markdown 整篇重写一份已有的 docx（write_docx 同轮重写/分段追加本轮自己生成的那份，tasks-10 t03/t04）。
      * 不新建行、不改名：字节经 {@link ProjectFileService#overwriteBinaryContent} 落盘并进版本记录，再增量刷新知识库。
      */

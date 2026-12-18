@@ -12,6 +12,7 @@ import com.checkba.repository.AssistantAssignmentSeenFileRepository;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.ProjectRepository;
 import com.checkba.repository.TokenUsageRepository;
+import com.checkba.service.AiAssistantFiles;
 import com.checkba.service.LangText;
 import com.checkba.service.ProjectMemberService;
 import com.checkba.service.account.AccountException;
@@ -1075,6 +1076,35 @@ class AssignmentEngineTest {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> service.update(a.getId(), USER, null, 50L, null));
         assertTrue(e.getMessage().contains("$1") && e.getMessage().contains("$10,000"), e.getMessage());
+    }
+
+    @Test
+    void aRowInsideTheAssistantFolderNeverTriggersWhoeverOwnsItAndAtAnyDepth() {
+        AssistantAssignment a = assignment(AssistantAssignment.NEW_FILE);
+        ProjectFile root = folderRow(AiAssistantFiles.FOLDER_NAME, null);
+        ProjectFile sub = folderRow("交办", root.getId());
+        ProjectFile watcherRow = file("本案进展简报 2026-12-18 0746.docx", "w-blank", "sha-blank", clock.now().minusMinutes(5));
+        watcherRow.setParentId(sub.getId());
+        files.save(watcherRow);   // user-owned, no marker: what the folder watcher adds
+        ProjectFile orphan = file("草稿.docx", "w-orphan", "sha-orphan", clock.now().minusMinutes(5));
+        orphan.setFilePath("projects/7/AI Assistant Files/交办/草稿.docx");   // parent chain missing, path still says where it is
+        files.save(orphan);
+        assertEquals(0, engine.sweepNewFiles());
+        assertTrue(runsOf(a).isEmpty());
+    }
+
+    private ProjectFile folderRow(String name, Long parent) {
+        ProjectFile f = new ProjectFile();
+        f.setProjectId(PROJECT);
+        f.setIsFolder(true);
+        f.setName(name);
+        f.setParentId(parent);
+        f.setSortOrder(0);
+        f.setUserId(USER);
+        f.setCreatedAt(clock.now().minusDays(1));
+        f.setUpdatedAt(clock.now().minusDays(1));
+        f.setIsDeleted(false);
+        return files.save(f);
     }
 
     // ---------------------------------------------------------------- dispatch

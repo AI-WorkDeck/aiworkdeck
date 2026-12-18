@@ -235,6 +235,8 @@ class SystemPromptSizeReportTest {
         String base = ToolProtocolPrompt.select(
                 resource(english ? "prompts/system_prompt.en.md" : "prompts/system_prompt.md"), false);
         String fragment = english ? PromptProfile.apply(resource("prompts/" + stem + ".en.md")) : PromptProfile.apply(resource("prompts/" + stem + ".md"));
+        // 交办规则那一段只在下发交办工具的会话里留（复审 M1）；本报告的会话没有交办工具，按去掉后的片段比
+        fragment = ContextAssemblerService.keepOrStripAssignmentRule(fragment, false);
         int ph = base.indexOf(PLACEHOLDER);
         assertTrue(ph >= 0 && ph == base.lastIndexOf(PLACEHOLDER), "基底里的工具指引占位标记应恰好一处");
         String spliced = (String) invoke(assembler, "spliceToolGuidance",

@@ -163,4 +163,25 @@ class AssignmentToolsTest {
         String en = com.checkba.service.AppLanguageScope.call("en-US", () -> AssignmentTools.confirmationReply(a));
         assertTrue(en.contains("Standing instruction set: every day at 09:00, I will"), en);
     }
+
+    @Test
+    void oneDecisionForTheToolThePromptRuleAndTheGate() {
+        com.checkba.repository.ProjectRepository projects = mock(com.checkba.repository.ProjectRepository.class);
+        tools.setProjects(projects);
+        when(service.canUse(7L, 3L)).thenReturn(true);
+        when(projects.findById(7L)).thenReturn(java.util.Optional.of(project("LITIGATION")));
+        assertTrue(tools.offeredIn(7L, 3L, "conv-desktop"), "a normal desktop matter chat");
+
+        for (String type : new String[] {com.checkba.model.entity.Project.LOOSE_FILES, com.checkba.model.entity.Project.SCRATCH}) {
+            when(projects.findById(7L)).thenReturn(java.util.Optional.of(project(type)));
+            assertFalse(tools.offeredIn(7L, 3L, "conv-desktop"), type);
+        }
+        when(projects.findById(7L)).thenReturn(java.util.Optional.of(project("LITIGATION")));
+        when(service.canUse(7L, 5L)).thenReturn(false);
+        assertFalse(tools.offeredIn(7L, 5L, "conv-desktop"), "client view");
+        AssignmentTools server = new AssignmentTools(service, messages, sse, false);
+        assertFalse(server.offeredIn(7L, 3L, "conv-desktop"), "team server / cloud (not local mode)");
+        when(messages.conversationScopeOf("conv-run")).thenReturn("assignment");
+        assertFalse(tools.offeredIn(7L, 3L, "conv-run"), "an assignment's own run");
+    }
 }

@@ -163,7 +163,13 @@ public class AssignmentEngine {
      * 运行行保持 RUNNING，下次启动由 {@link #recover()} 记为中断。
      */
     @org.springframework.context.event.EventListener(org.springframework.context.event.ContextClosedEvent.class)
-    public void onContextClosed() {
+    public void onContextClosed(org.springframework.context.event.ContextClosedEvent event) {
+        // 只认根上下文的关闭（复审 S1-B）：子上下文（若有）关闭不是退出
+        if (event != null && event.getApplicationContext().getParent() != null) return;
+        onContextClosed();
+    }
+
+    void onContextClosed() {
         if (!localMode || closing) return;
         closing = true;
         worker.shutdownNow();
@@ -292,7 +298,9 @@ public class AssignmentEngine {
         Set<Long> aiSubtree = AiAssistantFiles.subtreeIds(a.getProjectId(), files);
         List<ProjectFile> candidates = rows.stream()
                 .filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && !Boolean.TRUE.equals(f.getIsDeleted()))
-                .filter(f -> !aiSubtree.contains(f.getId()))
+                // AI 助手文件夹整棵子树不算新文件（复审 / kill matrix row 51）：按祖先判（任何深度、谁建的行、有没有标记都一样），
+                // 再按路径兜底——父链断了、或文件夹监听抢先收进来的行，路径里照样带着「AI Assistant Files」那一段
+                .filter(f -> !aiSubtree.contains(f.getId()) && !underAssistantFolderByPath(f))
                 .filter(f -> !Objects.equals(f.getUserId(), AssignmentOutputs.AGENT_USER_ID))
                 .filter(f -> !generatedOrBlank(f.getMetaJson()))
                 .filter(f -> !sensitive(f))
@@ -437,6 +445,14 @@ public class AssignmentEngine {
     private boolean waiting(AssistantAssignment a, ProjectFile f, Instant instant) {
         Instant since = waitingSince.computeIfAbsent(holdKey(a, f), k -> instant);
         return since.plus(BATCH_HOLD).isAfter(instant);
+    }
+
+    static boolean underAssistantFolderByPath(ProjectFile f) {
+        String path = f.getFilePath();
+        if (path == null || path.isBlank()) return false;
+        String p = path.replace('\\', '/');
+        String seg = AiAssistantFiles.FOLDER_NAME;
+        return p.startsWith(seg + "/") || p.contains("/" + seg + "/");
     }
 
     static boolean sensitive(ProjectFile f) {
@@ -664,8 +680,10 @@ public class AssignmentEngine {
                         ? files.findById(latest.getOutputFileId()).filter(f -> !Boolean.TRUE.equals(f.getIsDeleted())).orElse(null)
                         : null;
                 if (file == null) {
+                    if (closing) return;
                     file = outputs.save(a, latest, entry, now);
                     if (file != null) {
+                        if (closing) return;
                         latest.setOutputFileId(file.getId());
                         latest = runs.save(latest);
                     }
@@ -675,6 +693,7 @@ public class AssignmentEngine {
                 fail(r, AssignmentTexts.SAVE_FAILED, null, now, null);
                 return;
             }
+            if (closing) return;
             AssistantAssignmentRun current = runs.findById(r.getId()).orElse(null);
             if (current == null || !AssistantAssignmentRun.RUNNING.equals(current.getStatus())) return;
             current.setStatus(AssistantAssignmentRun.SUCCEEDED);
@@ -774,7 +793,7 @@ public class AssignmentEngine {
     private List<AssignmentPrompt.FileRef> projectFiles(AssistantAssignment a) {
         Set<Long> aiSubtree = AiAssistantFiles.subtreeIds(a.getProjectId(), files);
         return files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(a.getProjectId()).stream()
-                .filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && !aiSubtree.contains(f.getId()))
+                .filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && !aiSubtree.contains(f.getId()) && !underAssistantFolderByPath(f))
                 .filter(f -> !sensitive(f))   // 与新文件扫描同口径（复审 11）：脱敏恢复包与映射表不列
                 .sorted(Comparator.comparing(AssignmentEngine::lastChange).reversed())
                 .limit(MAX_LISTED_PROJECT_FILES)

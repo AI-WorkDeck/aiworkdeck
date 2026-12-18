@@ -373,4 +373,181 @@ class AgentOrchestratorDestructiveConfirmTest {
                 .name("extract_file_text").arguments("{\"fileId\":602}").build())), AiMessage.from("好的"));
         verify(toolRegistry, times(1)).execute(eq("extract_file_text"), eq("{\"fileId\":602}"), any());
     }
+
+    // ---------------------------------------------------------------- 交办闸（走查 W1）
+
+    private ScriptModel runAs(String conversationId, String mode, String message, AiMessage... script) {
+        ScriptModel model = new ScriptModel(List.of(script));
+        when(chatModelFactory.getStreamingChatModel(MODEL)).thenReturn(model);
+        AiAgentController.AgentChatRequest request = new AiAgentController.AgentChatRequest();
+        request.setProjectId(1L);
+        request.setConversationId(conversationId);
+        request.setMessage(message);
+        request.setModel(MODEL);
+        request.setMode(mode);
+        orchestrator.handleUserMessage(request, 7L);
+        return model;
+    }
+
+    private void offerAssignments(boolean offered) {
+        com.checkba.service.ai.tools.AssignmentTools tools = mock(com.checkba.service.ai.tools.AssignmentTools.class);
+        when(tools.offeredIn(any(), any(), anyString())).thenReturn(offered);
+        orchestrator.setAssignmentTools(tools);
+        when(toolRegistry.hasTool("create_assignment")).thenReturn(true);
+        when(toolRegistry.requiresConfirmation("create_assignment")).thenReturn(true);
+    }
+
+    private String streamedText() {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < sseEvents.size(); i++) if ("text_delta".equals(sseEvents.get(i))) sb.append(sseData.get(i));
+        return sb.toString();
+    }
+
+    private static final String NEW_FILE_ARGS = "{\"title\":\"新文件摘要\",\"instruction\":\"先出摘要和风险清单\",\"triggerType\":\"NEW_FILE\"}";
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "以后对方每发来新文件，先出摘要和风险清单",
+            "每周一上午九点出一份本案进展",
+            "From now on, whenever a new file comes in, give me a summary and a risk list first",
+            "Every Friday at 5pm send me a status brief for this matter",
+            "这个案子后面对方肯定还会陆续发材料过来，你帮我盯着，来了就先过一遍，把要点和风险列给我"})
+    @DisplayName("交办闸：像交办的话、首轮没调工具就收尾 → 首轮正文一个字不显示，补一轮后调到 create_assignment、确认卡出来")
+    void theGateHoldsTheFirstAnswerAndTheSecondRoundReachesTheCard(String sentence) {
+        offerAssignments(true);
+        ScriptModel model = runAs("conv-standing-" + Math.abs(sentence.hashCode()), "AGENT", sentence,
+                AiMessage.from("收到，已记下这条偏好。"), assignmentCall(NEW_FILE_ARGS));
+        assertEquals(2, model.calls.get(), "one hidden round");
+        assertFalse(streamedText().contains("已记下"), "the held first answer never reaches the screen: " + streamedText());
+        assertNotNull(askUserEvent(), "the second round's create_assignment reaches the confirmation card");
+        verify(toolRegistry, never()).execute(eq("create_assignment"), any(), any());
+        assertTrue(model.lastMessages.stream().anyMatch(m -> m instanceof dev.langchain4j.data.message.UserMessage u
+                && u.singleText().contains("create_assignment")), "the hidden reminder went to the model");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"把刚收到的这份答辩状出个摘要和风险清单", "以后回复我都用简体中文，不要用繁体"})
+    @DisplayName("交办闸：一次性的请求、写法偏好都不触发，正文照常显示")
+    void theGateDoesNotFireForOneOffsOrWritingPreferences(String sentence) {
+        offerAssignments(true);
+        ScriptModel model = runAs("conv-plain-" + Math.abs(sentence.hashCode()), "AGENT", sentence, AiMessage.from("好的，这就处理。"));
+        assertEquals(1, model.calls.get());
+        assertTrue(streamedText().contains("好的，这就处理。"));
+    }
+
+    @Test
+    @DisplayName("交办闸：ASK 模式、交办工具不在场（网页等）、首轮已经调了 create_assignment，都不触发")
+    void theGateStaysOutWhereItDoesNotApply() {
+        String sentence = "以后对方每发来新文件，先出摘要和风险清单";
+        offerAssignments(true);
+        ScriptModel ask = runAs("conv-gate-ask", "ASK", sentence, AiMessage.from("这是问答模式的回答"));
+        assertEquals(1, ask.calls.get());
+
+        offerAssignments(false);   // web / Office / scratch / client: the same predicate says not offered
+        ScriptModel web = runAs("conv-gate-web", "AGENT", sentence, AiMessage.from("网页上的回答"));
+        assertEquals(1, web.calls.get());
+        assertTrue(streamedText().contains("网页上的回答"));
+
+        offerAssignments(true);
+        sseEvents.clear();
+        sseData.clear();
+        ScriptModel direct = runAs("conv-gate-direct", "AGENT", sentence, assignmentCall(NEW_FILE_ARGS), AiMessage.from("不该用到"));
+        assertEquals(1, direct.calls.get(), "no reminder when the first round already called create_assignment");
+        assertNotNull(askUserEvent());
+    }
+
+    @Test
+    @DisplayName("walk5：首轮正文 + 把交办存成记忆的 save_memory → 首轮什么都不显示（没正文、没步骤、没「有操作未完成」），次轮 create_assignment 出卡")
+    void aRoundThatOnlyTriesToSaveTheStandingRequestAsMemoryShowsNothing() {
+        offerAssignments(true);
+        String memArgs = "{\"type\":\"preference\",\"key\":\"新文件处理\",\"value\":\"对方每发来新文件，先出摘要和风险清单\",\"isProtected\":false}";
+        AiMessage first = AiMessage.from("收到，已记下。对方发来新文件时，我会先出摘要和风险清单。",
+                List.of(ToolExecutionRequest.builder().id("m1").name("save_memory").arguments(memArgs).build()));
+        ScriptModel model = runAs("conv-gate-memory", "AGENT", "以后对方每发来新文件，先出摘要和风险清单",
+                first, assignmentCall(NEW_FILE_ARGS));
+        assertEquals(2, model.calls.get());
+        String shown = streamedText();
+        assertFalse(shown.contains("已记下"), shown);
+        assertFalse(shown.contains("save_memory"), "no step row for the refused memory write: " + shown);
+        assertFalse(shown.contains("FAILURE"), shown);
+        verify(toolRegistry, never()).execute(eq("save_memory"), any(), any());
+        assertNotNull(askUserEvent(), "round 2's create_assignment reaches the card");
+    }
+
+    @Test
+    @DisplayName("walk5：话像交办，但模型存的是真偏好 → 不拦，正文与保存照常显示")
+    void aGenuinePreferenceSavedOnAMatchedMessageIsReleasedNormally() {
+        offerAssignments(true);
+        when(toolRegistry.execute(eq("save_memory"), any(), any()))
+                .thenReturn(new ToolRegistry.ToolResult("saved", null, true));
+        String memArgs = "{\"type\":\"preference\",\"key\":\"语言\",\"value\":\"回复一律用简体中文\",\"isProtected\":false}";
+        AiMessage first = AiMessage.from("好的，我把语言偏好存下来。",
+                List.of(ToolExecutionRequest.builder().id("m2").name("save_memory").arguments(memArgs).build()));
+        runAs("conv-gate-pref", "AGENT", "以后对方每发来新文件，先出摘要和风险清单；另外回复一律用简体中文",
+                first, assignmentCall(NEW_FILE_ARGS));
+        verify(toolRegistry, times(1)).execute(eq("save_memory"), eq(memArgs), any());
+        assertTrue(streamedText().contains("好的，我把语言偏好存下来。"), streamedText());
+    }
+
+    // ---------------------------------------------------------------- 自称已记住却没存（walk5 第 7 句）
+
+    private static final String PREF_ARGS = "{\"type\":\"preference\",\"key\":\"语言\",\"value\":\"回复一律用简体中文\",\"isProtected\":false}";
+
+    private static AiMessage saveMemoryCall() {
+        return AiMessage.from(List.of(ToolExecutionRequest.builder().id("p1").name("save_memory").arguments(PREF_ARGS).build()));
+    }
+
+    @Test
+    @DisplayName("回答说「已记住」却没调工具 → 补一轮，save_memory 真的执行")
+    void aClaimToHaveRememberedWithoutSavingGetsOneCorrectiveRound() {
+        offerAssignments(true);
+        when(toolRegistry.execute(eq("save_memory"), any(), any())).thenReturn(new ToolRegistry.ToolResult("saved", null, true));
+        ScriptModel model = runAs("conv-claim-1", "AGENT", "以后回复我都用简体中文，不要用繁体",
+                AiMessage.from("好的，已记住。以后所有回复都用简体中文。"), saveMemoryCall(), AiMessage.from("已保存。"));
+        assertEquals(3, model.calls.get(), "one corrective round, then the save, then the close");
+        verify(toolRegistry, times(1)).execute(eq("save_memory"), eq(PREF_ARGS), any());
+        assertTrue(model.lastMessages.stream().anyMatch(m -> m instanceof dev.langchain4j.data.message.UserMessage u
+                && u.singleText().contains("save_memory")), "the reminder asked for the save");
+    }
+
+    @Test
+    @DisplayName("先成功存了记忆再说「已记住」→ 不补轮")
+    void aClaimAfterASuccessfulSaveIsLeftAlone() {
+        offerAssignments(true);
+        when(toolRegistry.execute(eq("save_memory"), any(), any())).thenReturn(new ToolRegistry.ToolResult("saved", null, true));
+        ScriptModel model = runAs("conv-claim-2", "AGENT", "以后回复我都用简体中文，不要用繁体",
+                saveMemoryCall(), AiMessage.from("好的，已记住。"));
+        assertEquals(2, model.calls.get());
+    }
+
+    @Test
+    @DisplayName("ASK 模式：与原有「记住」硬保险一样不补轮（问答模式本来就不能写记忆）")
+    void askModeNeverGetsTheCorrectiveRound() {
+        offerAssignments(true);
+        ScriptModel model = runAs("conv-claim-3", "ASK", "以后回复我都用简体中文，不要用繁体", AiMessage.from("好的，已记住。"));
+        assertEquals(1, model.calls.get());
+    }
+
+    @Test
+    @DisplayName("交办闸已经补过一轮，就不再因「已记住」再补一轮（每轮合计最多一次）")
+    void theTwoCorrectiveRoundsNeverChain() {
+        offerAssignments(true);
+        ScriptModel model = runAs("conv-claim-4", "AGENT", "以后对方每发来新文件，先出摘要和风险清单",
+                AiMessage.from("收到，已记下。"), AiMessage.from("好的，已记住。"), AiMessage.from("不该用到"));
+        assertEquals(2, model.calls.get(), "the gate's round only; no second reminder");
+    }
+
+    @Test
+    @DisplayName("walk6：同一轮里「已记下…」正文 + create_assignment → 那段正文不显示，确认卡照出")
+    void textAccompanyingCreateAssignmentOnAMatchedTurnIsDropped() {
+        offerAssignments(true);
+        AiMessage round = AiMessage.from("好的，已记下。以后对方发来新文件，我会先出摘要和风险清单，再做后续处理。",
+                List.of(ToolExecutionRequest.builder().id("a9").name("create_assignment").arguments(NEW_FILE_ARGS).build()));
+        ScriptModel model = runAs("conv-walk6", "AGENT", "以后对方每发来新文件，先出摘要和风险清单", round, AiMessage.from("不该用到"));
+        assertEquals(1, model.calls.get());
+        String shown = streamedText();
+        assertFalse(shown.contains("已记下") || shown.contains("后续处理"), shown);
+        assertTrue(shown.contains("create_assignment"), "the step row stays: " + shown);
+        assertNotNull(askUserEvent(), "the card arrives");
+    }
 }

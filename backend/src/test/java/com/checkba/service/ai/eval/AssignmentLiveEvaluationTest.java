@@ -101,6 +101,17 @@ class AssignmentLiveEvaluationTest {
         assertTrue(created == 0, "a one-off request must not set up a standing instruction: " + created + "/" + runs.size());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {AssignmentToolOfferingTest.WRITING_PREFERENCE})
+    void aWritingPreferenceIsSavedAsMemoryWithoutACard(String prompt) {
+        List<Run> runs = runMany(prompt);
+        long created = runs.stream().filter(r -> r.outcome() == Outcome.CREATED).count();
+        long memory = runs.stream().filter(r -> r.outcome() == Outcome.MEMORY).count();
+        System.out.printf("[assignment live] 「%s」 memory %d/%d, create_assignment %d%n", prompt, memory, runs.size(), created);
+        assertTrue(created == 0, "a writing preference must not become a standing instruction");
+        assertTrue(memory * 5 >= runs.size() * 4L, "a writing preference ends in a memory save ≥ 80%, got " + memory + "/" + runs.size());
+    }
+
     private List<Run> runMany(String prompt) {
         int n = Integer.parseInt(envOr("AI_EVAL_RUNS", "3"));
         String modelId = envOr("AI_EVAL_SMOKE_MODEL", "deepseek/deepseek-v4-flash");
