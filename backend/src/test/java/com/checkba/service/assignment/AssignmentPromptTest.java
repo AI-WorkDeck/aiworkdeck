@@ -223,6 +223,19 @@ class AssignmentPromptTest {
     }
 
     @Test
+    @DisplayName("拍摄走查 C：运行提示只点能用的读取方式，说明没有搜索与文件清单；新文件运行也列出项目里的其他文件")
+    void thePromptNamesOnlyWhatTheRunCanUse() {
+        List<AssignmentPrompt.FileRef> others = List.of(new AssignmentPrompt.FileRef(7L, "合同.docx", "2026-12-01"));
+        String zh = AssignmentPrompt.build(a(), List.of(new AssignmentPrompt.FileRef(42L, "起诉状.pdf", null)), null, others);
+        assertTrue(zh.contains("没有搜索或文件清单") && zh.contains("《合同.docx》（文件 ID：7"), zh);
+        for (String internal : List.of("search_project", "doc_list_project_files", "list_files", "web_search", "Ask", "Agent 模式")) {
+            assertFalse(zh.contains(internal), internal);
+        }
+        String en = AppLanguageScope.call("en-US", () -> AssignmentPrompt.build(a(), List.of(new AssignmentPrompt.FileRef(42L, "a.pdf", null)), null, others));
+        assertTrue(en.contains("there is no search and no file listing") && en.contains("Other files in the project"), en);
+    }
+
+    @Test
     @DisplayName("提示词要求正文第一行是标题行「# 标题」，前面不写任何文字")
     void thePromptAsksForTheTitleHeadingFirst() {
         String zh = AssignmentPrompt.build(a(), List.of(), "x", List.of());
@@ -245,10 +258,10 @@ class AssignmentPromptTest {
         String body = "body-" + tag.substring("entry-".length());
         assertEquals(body, AssignmentPrompt.bodyTag(tag));
         String zh = AssignmentPrompt.build(a(), List.of(), "x", List.of(), tag);
-        assertTrue(zh.contains("<" + body + ">") && zh.contains("</" + body + ">") && zh.contains("块外写的字会附在文件末尾的「附注」里"), zh);
+        assertTrue(zh.contains("<" + body + ">") && zh.contains("</" + body + ">") && zh.contains("块外写的任何字都会放在文件末尾的「附注」下给律师看") && zh.contains("不提工具、模式") && zh.contains("没有要补充的，块外就一个字都不写"), zh);
         assertTrue(zh.indexOf("<" + body + ">") < zh.indexOf("<" + tag + ">"), "body block first, report block after");
         String en = AppLanguageScope.call("en-US", () -> AssignmentPrompt.build(a(), List.of(), "x", List.of(), tag));
-        assertTrue(en.contains("<" + body + ">") && en.contains("appended at the end under \"Notes\""), en);
+        assertTrue(en.contains("<" + body + ">") && en.contains("shown to the lawyer at the end under \"Notes\"") && en.contains("never naming tools, modes or how you worked"), en);
     }
 
     /** 模型写的字（去掉本次的回报块与本次的正文块标签之后）里每个非空白字符的个数。 */

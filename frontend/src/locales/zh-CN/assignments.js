@@ -77,6 +77,7 @@ export default {
     scheduled: '计划于 {time}',
     pausedNote: '这条交办已暂停。可以在 AI 面板的“交办”里恢复。',
     waitingFiles: '另有 {count} 份新文件排在下一次运行',
+    unreadableFiles: '另有 {count} 份文件没能读取，没有处理，各有一条单独的回报',
     loadFailed: '内容没有加载出来。',
   },
 }

@@ -31,6 +31,7 @@
         <p v-if="entry.needs" class="aed-body aed-needs">{{ entry.needs }}</p>
       </template>
       <p v-if="waitingFiles" class="aed-note">{{ $t('assignments.entry.waitingFiles', { count: waitingFiles }, waitingFiles) }}</p>
+      <p v-if="unreadableFiles" class="aed-note">{{ $t('assignments.entry.unreadableFiles', { count: unreadableFiles }, unreadableFiles) }}</p>
       <p v-if="metaText" class="aed-meta">{{ metaText }}</p>
 
       <footer v-if="actions.length" class="aed-footer">
@@ -89,6 +90,11 @@ export default {
     // New files that arrived during this run wait for the next one (backend `waitingFiles`).
     waitingFiles() {
       const count = Number(this.entry && this.entry.waitingFiles)
+      return Number.isInteger(count) && count > 0 ? count : 0
+    },
+    // Files of this batch the assistant could not read, each with its own 没能读取 entry (backend `unreadableFiles`, review F14-3).
+    unreadableFiles() {
+      const count = Number(this.entry && this.entry.unreadableFiles)
       return Number.isInteger(count) && count > 0 ? count : 0
     },
     failureSaysWhere() { return !!this.entry && SAYS_WHERE_TO_RESUME.includes(failureCodeOf(this.entry)) },

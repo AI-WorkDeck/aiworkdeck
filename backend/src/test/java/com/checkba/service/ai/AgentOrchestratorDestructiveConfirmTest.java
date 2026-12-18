@@ -325,8 +325,9 @@ class AgentOrchestratorDestructiveConfirmTest {
                 AiMessage.from(List.of(ToolExecutionRequest.builder().id("m1").name("memory_read").arguments(args).build())),
                 AiMessage.from("好的"));
         verify(toolRegistry, never()).execute(eq("memory_read"), any(), any());
+        // 拍摄走查 B：拒绝回给模型的是一句白话（按运行语言），不带工具名、模式名
         assertTrue(model.lastMessages.stream().anyMatch(m -> m instanceof dev.langchain4j.data.message.ToolExecutionResultMessage t
-                && t.text().startsWith("Error:")), "refused, with a reason the model can read");
+                && plainRefusal(t.text(), false)), "refused, with a plain reason the model can read");
     }
 
     @Test
@@ -337,6 +338,12 @@ class AgentOrchestratorDestructiveConfirmTest {
                 AiMessage.from(List.of(ToolExecutionRequest.builder().id("m2").name("memory_read").arguments(args).build())),
                 AiMessage.from("好的"));
         verify(toolRegistry, times(1)).execute(eq("memory_read"), eq(args), any());
+    }
+
+    private static boolean plainRefusal(String text, boolean otherMatter) {
+        String zh = com.checkba.service.AppLanguageScope.call("zh-CN", () -> AgentOrchestrator.assignmentRunRefusal(otherMatter));
+        String en = com.checkba.service.AppLanguageScope.call("en-US", () -> AgentOrchestrator.assignmentRunRefusal(otherMatter));
+        return text.equals(zh) || text.equals(en);
     }
 
     private static com.checkba.model.entity.ProjectFile fileIn(long id, long project, boolean folder) {
@@ -360,7 +367,7 @@ class AgentOrchestratorDestructiveConfirmTest {
                 AiMessage.from("好的"));
         verify(toolRegistry, never()).execute(eq("extract_file_text"), any(), any());
         assertTrue(model.lastMessages.stream().anyMatch(m -> m instanceof dev.langchain4j.data.message.ToolExecutionResultMessage t
-                && t.text().startsWith("Error:")));
+                && plainRefusal(t.text(), true)));
     }
 
     @Test

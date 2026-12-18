@@ -96,6 +96,7 @@ export default {
     scheduled: "排定於 {time}",
     pausedNote: "這筆交辦已暫停。可以在 AI 面板的「交辦」裡恢復。",
     waitingFiles: "另有 {count} 份新檔案排在下一次執行",
+    unreadableFiles: "另有 {count} 份檔案無法讀取，沒有處理，各有一則單獨的回報",
     loadFailed: "內容載入失敗。",
   },
 }

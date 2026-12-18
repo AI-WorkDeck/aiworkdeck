@@ -18,16 +18,10 @@
           <p class="as-meta">
             <span v-if="stateText(item)" class="as-chip">{{ stateText(item) }}</span>
             <span>{{ triggerText(item) }}</span>
-            <span class="as-sep" aria-hidden="true">·</span>
-            <span :class="{ 'is-failed': lastRun(item).failed }">{{ lastRun(item).text }}</span>
-            <template v-if="monthText(item)">
-              <span class="as-sep" aria-hidden="true">·</span>
-              <span>{{ monthText(item) }}</span>
-            </template>
-            <template v-if="unconfirmedText(item)">
-              <span class="as-sep" aria-hidden="true">·</span>
-              <span>{{ unconfirmedText(item) }}</span>
-            </template>
+            <!-- Walk L3: each separator travels with the item after it, so a wrapped line never ends in a lone 「·」 -->
+            <span class="as-joined" :class="{ 'is-failed': lastRun(item).failed }"><span class="as-sep" aria-hidden="true">·</span>{{ lastRun(item).text }}</span>
+            <span v-if="monthText(item)" class="as-joined"><span class="as-sep" aria-hidden="true">·</span>{{ monthText(item) }}</span>
+            <span v-if="unconfirmedText(item)" class="as-joined"><span class="as-sep" aria-hidden="true">·</span>{{ unconfirmedText(item) }}</span>
           </p>
         </div>
         <component :is="'button'" type="button" class="as-more" :title="$t('assignments.more')" :aria-label="$t('assignments.more')"
@@ -212,12 +206,29 @@ export default {
       if (next) { event.preventDefault(); next.focus() }
     },
     onKey(event) {
+      if (event.key === 'Tab') { this.onTab(event); return }
       if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return
       // The edit dialog (v-awd-modal) and the delete confirmation (AwdDialog) close themselves.
       if (this.editing || document.querySelector('.awd-dlg-mask')) return
       event.preventDefault(); event.stopPropagation()
       if (this.menu) this.closeMenu(true)
       else this.$emit('close')
+    },
+    // Walk L1: Tab stays inside the list. Without this the workbench's modal focus guard (utils/modalFocusGuard.js) sees
+    // the full-screen mask covering the editor and parks focus on the mask, so the row's ⋯ was never reachable.
+    // Handled in the window capture phase, before that guard (it yields to a prevented event).
+    onTab(event) {
+      if (event.isComposing || this.editing || document.querySelector('.awd-dlg-mask')) return
+      if (this.menu) { event.preventDefault(); this.closeMenu(true); return }
+      const root = this.$refs.panel
+      if (!root) return
+      const controls = [...root.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+        .filter(el => !el.disabled && el.getAttribute('aria-hidden') !== 'true')
+      event.preventDefault(); event.stopPropagation()
+      if (!controls.length) { root.focus(); return }
+      const at = controls.indexOf(document.activeElement)
+      const next = event.shiftKey ? controls[at <= 0 ? controls.length - 1 : at - 1] : controls[(at + 1) % controls.length]
+      next.focus()
     },
     runMenu(action) {
       const item = this.menuItem
@@ -311,7 +322,9 @@ export default {
 .as-instruction { margin: 1px 0 0; font-size: 12px; line-height: 1.5; color: var(--awd-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .as-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 5px; margin: 3px 0 0; font-size: 11px; line-height: 1.6; color: var(--awd-text-3); }
 .as-meta .is-failed { color: var(--awd-danger-text); }
-.as-sep { color: var(--awd-text-3); }
+.as-sep { color: var(--awd-text-3); margin-inline-end: 5px; }
+/* Walk L3: the separator and its item are one flex item, so they wrap together */
+.as-joined { display: inline; }
 .as-chip { padding: 0 6px; border-radius: 3px; background: var(--awd-surface-2); color: var(--awd-text-2); line-height: 16px; }
 .as-row:hover .as-chip { background: var(--awd-surface-3); }
 .as-more { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin: 0; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--awd-text-3); cursor: pointer; font: inherit; }

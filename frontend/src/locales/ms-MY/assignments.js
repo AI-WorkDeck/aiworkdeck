@@ -96,6 +96,7 @@ export default {
     scheduled: "Dijadualkan pada {time}",
     pausedNote: "Arahan tetap ini dijeda. Anda boleh menyambungnya semula di bawah Arahan Tetap dalam panel AI.",
     waitingFiles: "{count} lagi fail baharu menunggu larian seterusnya",
+    unreadableFiles: "{count} fail lagi tidak dapat dibaca dan tidak diproses; setiap satu ada entri sendiri",
     loadFailed: "Butiran tidak dapat dimuatkan.",
   },
 }

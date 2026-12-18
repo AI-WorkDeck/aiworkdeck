@@ -465,3 +465,45 @@ test('list: the covered chat is inert while the list is open; focus moves in and
   assert.equal(document.activeElement, trigger, 'focus is back on the button that opened it')
   el.remove(); trigger.remove()
 })
+
+// Walk L1: Tab from the open list lands on a control inside the list (each row's ⋯), never on the mask outside it.
+test('list: Tab and Shift+Tab cycle through the list controls', async t => {
+  const outside = document.createElement('div'); outside.className = 'dropdown-fixed-mask'; outside.tabIndex = -1; document.body.append(outside)
+  t.after(() => outside.remove())
+  const f = mount(t, Panel(panelDeps({ listAssignments: async () => [row(), row({ id: 6, title: '每周进展' })], updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
+  await tick()
+  const mores = [...f.host.querySelectorAll('.as-more')]
+  assert.equal(mores.length, 2)
+  assert.ok(document.activeElement.classList.contains('as-panel'))
+  const tab = shiftKey => { const e = new window.KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true }); window.dispatchEvent(e); return e }
+  const first = tab(false)
+  assert.ok(first.defaultPrevented, 'the browser and the modal focus guard do not move focus')
+  assert.equal(document.activeElement, mores[0], 'Tab lands on the first row ⋯')
+  tab(false); assert.equal(document.activeElement, mores[1])
+  tab(false); assert.equal(document.activeElement, mores[0], 'wraps inside the list')
+  tab(true); assert.equal(document.activeElement, mores[1], 'Shift+Tab goes backwards and wraps')
+  assert.ok(f.host.contains(document.activeElement) && document.activeElement !== outside)
+})
+
+// Review F14-3: the entry detail says how many files of the batch could not be read (same number as the list summary).
+test('entry: the detail says how many files of the batch could not be read', async t => {
+  const f = mount(t, Detail(entryDeps({ getAssignmentEntry: async () => baseEntry({ unreadableFiles: 2 }), decideAssignmentEntry: async () => ({}), retryAssignmentEntry: async () => ({}) }, fakeUni())), { notice })
+  await tick()
+  assert.ok(f.host.textContent.includes('另有 2 份文件没能读取，没有处理，各有一条单独的回报'), f.host.textContent)
+  const g = mount(t, Detail(entryDeps({ getAssignmentEntry: async () => baseEntry({ unreadableFiles: 0 }), decideAssignmentEntry: async () => ({}), retryAssignmentEntry: async () => ({}) }, fakeUni())), { notice })
+  await tick()
+  assert.ok(!g.host.textContent.includes('没能读取'))
+})
+
+// Walk L3: a separator always travels with the item after it, so a wrapped line never ends in a lone 「·」.
+test('list: every separator sits inside the item that follows it', async t => {
+  const rows = [row({ waitingFiles: { count: 1, names: ['被告答辩状.pdf'] } }), row({ id: 6, lastRun: { id: 9, status: 'FAILED', finishedAt: null }, spentMonth: { cents: 12, currency: 'USD', unconfirmedRuns: 2 } })]
+  const f = mount(t, Panel(panelDeps({ listAssignments: async () => rows, updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
+  await tick()
+  const seps = [...f.host.querySelectorAll('.as-sep')]
+  assert.ok(seps.length >= 4)
+  for (const sep of seps) {
+    assert.ok(sep.parentElement.classList.contains('as-joined'), sep.parentElement.outerHTML)
+    assert.equal(sep.parentElement.firstElementChild, sep)
+  }
+})

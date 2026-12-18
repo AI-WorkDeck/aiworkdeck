@@ -1811,6 +1811,61 @@ class AssignmentEngineTest {
         assertEquals(2, runsOf(a).size());
     }
 
+    // ---------------------------------------------------------------- 复审 R14-1：孤儿见过行、一件出错不拦别的
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("复审 R14-1：见过行挂着已不存在的运行，不抛错，那份文件照常读一次")
+    void anOrphanedSeenRowDoesNotThrowAndTheFileRunsOnce() {
+        AssistantAssignment a = watermarked();
+        file("孤儿.pdf", "or-1", "sha-or-1", clock.now().minusMinutes(5));
+        com.checkba.model.entity.AssistantAssignmentSeenFile orphan = new com.checkba.model.entity.AssistantAssignmentSeenFile();
+        orphan.setAssignmentId(a.getId()); orphan.setFileUid("or-1"); orphan.setSha256("sha-or-1");
+        orphan.setRunId(987654L); orphan.setCreatedAt(clock.now());
+        seen.save(orphan);
+        assertDoesNotThrow(() -> service.assignmentView(reload(a)));
+        assertNotNull(service.assignmentView(reload(a)).get("waitingFiles"), "a seen row whose run is gone counts as not seen");
+        assertEquals(1, engine.sweepNewFiles());
+        assertEquals(0, engine.sweepNewFiles());
+        assertEquals(1, runsOf(a).size(), "runs once");
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("复审 R14-1：暂停时只删了排队的运行就崩了（孤儿见过行留着），恢复后下一轮照常读那份文件")
+    void aCrashBetweenTheTwoDeletesRecoversOnTheNextSweep() {
+        AssistantAssignment a = watermarked();
+        file("崩溃前.pdf", "cr-1", "sha-cr-1", clock.now().minusMinutes(5));
+        assertEquals(1, engine.sweepNewFiles());
+        assignments.pauseIfActive(a.getId(), AssignmentTexts.USER, clock.now());
+        assertEquals(1, runs.deleteQueuedExceptRetries(a.getId()));   // 第一步做了，第二步（deleteOrphaned）没做
+        assertTrue(seen.existsByAssignmentIdAndFileUid(a.getId(), "cr-1"), "the orphan is left behind");
+        service.update(a.getId(), USER, null, null, AssistantAssignment.ACTIVE);
+        assertEquals(1, engine.sweepNewFiles(), "recovers: the file is read again once");
+        assertEquals(0, engine.sweepNewFiles());
+        assertEquals(1, runsOf(a).size());
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("复审 R14-1：一件交办出错（扫描、派发）不拦另一件")
+    void oneFailingInstructionDoesNotStopAnother() {
+        AssistantAssignment broken = watermarked();
+        AssistantAssignment fine = watermarked();
+        file("共同的新文件.pdf", "iso-1", "sha-iso-1", clock.now().minusMinutes(5));
+        // 扫描：坏的那件在查「见过」时抛错
+        AssistantAssignmentSeenFileRepository flaky = mock(AssistantAssignmentSeenFileRepository.class, org.mockito.AdditionalAnswers.delegatesTo(seen));
+        doThrow(new IllegalStateException("boom")).when(flaky).findSeenRuns(org.mockito.ArgumentMatchers.eq(broken.getId()), any());
+        AssignmentService svc = new AssignmentService(assignments, runs, members, projects, files, flaky, cost, clock);
+        AssignmentEngine e = new AssignmentEngine(assignments, runs, flaky, files, svc, cost, runner, outputs,
+                new TransactionTemplate(transactions), true, clock, f -> shas.get(f.getId()));
+        assertEquals(1, e.sweepNewFiles(), "the other instruction still queues its run");
+        assertEquals(1, runsOf(fine).size());
+        assertTrue(runsOf(broken).isEmpty());
+        // 派发：坏的那件开跑前的上限检查抛错，另一件照常开跑
+        queued(broken, "sched:boom");
+        doThrow(new IllegalStateException("boom")).when(cost).capBlock(org.mockito.ArgumentMatchers.argThat(x -> x != null && broken.getId().equals(x.getId())), any());
+        assertDoesNotThrow(() -> e.dispatch());
+        assertTrue(runner.started.contains(runsOf(fine).get(0).getId()), "the other run started");
+    }
+
     @Test
     @org.junit.jupiter.api.DisplayName("代价：5000 份已跑完的文件之后，水位不动时每轮取回 5000 行；前移之后取回 0 行")
     void costOfASweepOnABusyMatter() {

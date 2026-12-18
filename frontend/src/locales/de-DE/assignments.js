@@ -96,6 +96,7 @@ export default {
     scheduled: "Geplant für {time}",
     pausedNote: "Diese Daueranweisung ist pausiert. Sie können sie im KI-Bereich unter „Daueranweisungen“ fortsetzen.",
     waitingFiles: "{count} weitere neue Datei wartet auf den nächsten Lauf | {count} weitere neue Dateien warten auf den nächsten Lauf",
+    unreadableFiles: "{count} weitere Datei konnte nicht gelesen werden und wurde nicht verarbeitet; sie hat einen eigenen Eintrag | {count} weitere Dateien konnten nicht gelesen werden und wurden nicht verarbeitet; jede hat einen eigenen Eintrag",
     loadFailed: "Der Inhalt konnte nicht geladen werden.",
   },
 }

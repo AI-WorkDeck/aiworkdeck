@@ -96,6 +96,7 @@ export default {
     scheduled: "{time} に予定",
     pausedNote: "この継続指示は一時停止中です。AIパネルの「継続指示」から再開できます。",
     waitingFiles: "ほかに新しいファイル {count} 件が次回の実行を待っています",
+    unreadableFiles: "ほかに {count} 件のファイルを読み取れず、処理していません（それぞれ別の項目があります）",
     loadFailed: "内容を読み込めませんでした。",
   },
 }

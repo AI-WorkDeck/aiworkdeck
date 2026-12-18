@@ -96,6 +96,7 @@ export default {
     scheduled: "Prevista per {time}",
     pausedNote: "Questa istruzione permanente è in pausa. Puoi riprenderla da «Istruzioni permanenti» nel pannello IA.",
     waitingFiles: "Ancora {count} nuovo file attende la prossima esecuzione | Altri {count} nuovi file attendono la prossima esecuzione",
+    unreadableFiles: "Non è stato possibile leggere {count} altro file, che non è stato elaborato; ha una voce a sé | Non è stato possibile leggere altri {count} file, che non sono stati elaborati; ognuno ha una voce a sé",
     loadFailed: "Impossibile caricare il contenuto.",
   },
 }

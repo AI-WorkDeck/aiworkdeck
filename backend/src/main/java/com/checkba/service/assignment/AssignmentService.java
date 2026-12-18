@@ -253,9 +253,23 @@ public class AssignmentService {
      * 律师亲手点的重试（retry:）不撤。撤掉的运行占着的文件放回「没见过」。返回撤掉的条数。
      */
     public int closeQueued(Long assignmentId) {
-        int closed = runs.deleteQueuedExceptRetries(assignmentId);
-        if (closed > 0 && seen != null) seen.deleteOrphaned(assignmentId);
-        return closed;
+        // 两步删除放进一个事务（复审 R14-1）：撤掉了运行、却没放回它占着的文件，就会留下挂着已不存在运行的见过行。
+        // 没有事务管理器时（单测）照旧两步；万一留下了，扫描时按没见过处理并清掉（见 AssignmentEngine.sweep）
+        java.util.function.Supplier<Integer> both = () -> {
+            int closed = runs.deleteQueuedExceptRetries(assignmentId);
+            if (closed > 0 && seen != null) seen.deleteOrphaned(assignmentId);
+            return closed;
+        };
+        org.springframework.transaction.support.TransactionTemplate t = tx;
+        Integer closed = t == null ? both.get() : t.execute(status -> both.get());
+        return closed == null ? 0 : closed;
+    }
+
+    private org.springframework.transaction.support.TransactionTemplate tx;
+
+    @Autowired(required = false)
+    void setTransactionManager(org.springframework.transaction.PlatformTransactionManager transactions) {
+        this.tx = transactions == null ? null : new org.springframework.transaction.support.TransactionTemplate(transactions);
     }
 
     static boolean costPause(String reason) {
@@ -437,6 +451,8 @@ public class AssignmentService {
         m.put("triggerLabel", triggerLabel(r, a));
         // 这次运行后面还排着几份新文件（每次最多读 20 份，走查 W5），详情页据此写「另有 N 份新文件排在下一次运行」
         m.put("waitingFiles", waiting(r));
+        // 这一批里读不到、各有一条「没能读取」回报的文件份数（复审 F14-3，与列表摘要同一个数）
+        m.put("unreadableFiles", AssistantAssignmentRun.SUCCEEDED.equals(r.getStatus()) ? unreadableInBatch(r) : 0);
         m.put("assignmentState", a == null ? null : a.getState());
         m.put("assignmentPausedReason", a == null ? null : a.getPausedReason());
         m.put("projectId", r.getProjectId());
@@ -591,7 +607,7 @@ public class AssignmentService {
      * 一次新文件扫描的结果。candidates：要读的；settledThrough：从水位起连续「已了结」的最后一行 id（没有可推进的为 null），
      * 水位可以推进到这里，之后的扫描不再取这些行。
      */
-    record NewFileScan(List<ProjectFile> candidates, Long settledThrough) {}
+    record NewFileScan(List<ProjectFile> candidates, Long settledThrough, boolean orphans) {}
 
     /**
      * 只越过进来超过这么久的行。行号在插入时就分配、提交时才看得见：导入整个文件夹是一个事务，提交前它的行看不见，
@@ -611,11 +627,11 @@ public class AssignmentService {
      * 只越过从水位起连续已了结、且进来超过 {@link #WATERMARK_LAG} 的那一段，挡住的那一行及之后都留着。
      */
     NewFileScan scanNewFiles(AssistantAssignment a) {
-        if (files == null || a == null || a.getProjectId() == null) return new NewFileScan(List.of(), null);
+        if (files == null || a == null || a.getProjectId() == null) return new NewFileScan(List.of(), null, false);
         List<ProjectFile> rows = a.getFileWatermark() != null
                 ? files.findByProjectIdAndIsFolderFalseAndIsDeletedFalseAndIdGreaterThan(a.getProjectId(), a.getFileWatermark())
                 : files.findByProjectIdAndIsFolderFalseAndIsDeletedFalseAndCreatedAtAfter(a.getProjectId(), a.getActivatedAt());
-        if (rows == null || rows.isEmpty()) return new NewFileScan(List.of(), null);
+        if (rows == null || rows.isEmpty()) return new NewFileScan(List.of(), null, false);
         rows = rows.stream().filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && !Boolean.TRUE.equals(f.getIsDeleted()))
                 .sorted(java.util.Comparator.comparing(ProjectFile::getId)).toList();
         // uid → 它挂着的运行（null = 不挂运行）；一次 IN 查询（分批），再一次按 id 取这些运行的状态
@@ -638,9 +654,16 @@ public class AssignmentService {
         LocalDateTime passable = now().minus(WATERMARK_LAG);
         Long settledThrough = null;
         boolean blocked = false;
+        boolean orphans = false;
         for (ProjectFile f : rows) {
             boolean settled;
             List<Long> attached = seenRuns.get(fileKey(f));
+            if (attached != null) {
+                // 挂着已不存在的运行（复审 R14-1）：这一行按没见过算；全都是这种就当这份文件没见过
+                List<Long> live = attached.stream().filter(id -> id == null || status.containsKey(id)).toList();
+                if (live.size() != attached.size()) orphans = true;
+                attached = live.isEmpty() ? null : live;
+            }
             if (attached != null) {
                 // 见过：只有挂着的运行都已结束（或不挂运行）才算了结；排队 / 在跑的还可能被暂停撤回
                 settled = attached.stream().allMatch(id -> id == null || TERMINAL.contains(status.get(id)));
@@ -659,7 +682,7 @@ public class AssignmentService {
             if (!blocked && settled) settledThrough = f.getId();
             else blocked = true;
         }
-        return new NewFileScan(candidates, settledThrough);
+        return new NewFileScan(candidates, settledThrough, orphans);
     }
 
     /** 文件在「见过」表里的键：uid，没有 uid 的老行用 id。 */

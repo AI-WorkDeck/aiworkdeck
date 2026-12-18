@@ -260,17 +260,28 @@ public class AssignmentEngine {
         int queued = 0;
         for (AssistantAssignment a : assignments.findByStateAndTriggerTypeAndNextFireAtLessThanEqual(
                 AssistantAssignment.ACTIVE, AssistantAssignment.SCHEDULE, now)) {
+            try {
+                if (fireDue(a, now)) queued++;
+            } catch (RuntimeException e) {
+                // 一件交办出错不拦别的（复审 R14-1）
+                log.warn("[Assignment] schedule failed for assignment {}: {}", a.getId(), e.toString());
+            }
+        }
+        return queued;
+    }
+
+    private boolean fireDue(AssistantAssignment a, LocalDateTime now) {
+        {
             LocalDateTime due = a.getNextFireAt();
             // 已有一条定时运行在排队或在跑（review 7）：只把时间推过去，不再补第二条
             boolean pending = runs.countByAssignmentIdAndStatusInAndIdempotencyKeyStartingWith(a.getId(),
                     List.of(AssistantAssignmentRun.QUEUED, AssistantAssignmentRun.RUNNING), "sched:") > 0;
             // 先定点推进再入队：律师此刻删除或暂停了它，这一步落空，不入队也不写回 ACTIVE
-            if (assignments.advanceSchedule(a.getId(), due, AssignmentSchedule.nextAfter(a, now), now) != 1) continue;
-            if (pending) continue;
+            if (assignments.advanceSchedule(a.getId(), due, AssignmentSchedule.nextAfter(a, now), now) != 1) return false;
+            if (pending) return false;
             ObjectNode detail = JSON.createObjectNode().put("scheduledFor", due.format(MINUTE));
-            if (enqueue(a, "sched:" + due, detail, List.of()) != null) queued++;
+            return enqueue(a, "sched:" + due, detail, List.of()) != null;
         }
-        return queued;
     }
 
     // ================================================================ 1. trigger: new files
@@ -299,9 +310,20 @@ public class AssignmentEngine {
         // AI 助手文件夹整棵子树、交办自己的产出、空白新建、脱敏恢复包、空文件都不算；一个文件（uid）对一条交办
         // 最多触发一次，已经见过的 uid 一次查询去掉。只查库：没有新行时到此为止，不读文件、不算哈希、不查树骨架。
         AssignmentService.NewFileScan scan = service.scanNewFiles(a);
+        // 见过表里挂着已不存在的运行（暂停撤掉排队运行时，两步删除之间崩溃留下的，复审 R14-1）：那份文件按没见过处理，
+        // 先把这些孤儿行清掉再扫一遍，文件照常读一次（安全的方向）
+        if (scan.orphans()) {
+            seen.deleteOrphaned(a.getId());
+            scan = service.scanNewFiles(a);
+        }
         // 水位越过已了结的那一段（拍摄走查 F1 复审）：稳态下一次扫描只取比最后一份了结的文件更新的行，通常是 0 行
         if (a.getFileWatermark() != null && scan.settledThrough() != null && scan.settledThrough() > a.getFileWatermark()) {
-            assignments.advanceFileWatermark(a.getId(), a.getFileWatermark(), scan.settledThrough());
+            try {
+                assignments.advanceFileWatermark(a.getId(), a.getFileWatermark(), scan.settledThrough());
+            } catch (RuntimeException e) {
+                // 水位没推上去只是下一轮多取几行，扫描照常
+                log.warn("[Assignment] watermark advance failed for assignment {}: {}", a.getId(), e.toString());
+            }
         }
         List<ProjectFile> candidates = scan.candidates();
         if (candidates.isEmpty()) return false;
@@ -327,7 +349,12 @@ public class AssignmentEngine {
             if (sha == null) {
                 // 内容读不到：试满 MAX_HASH_ATTEMPTS 轮（约 5 分钟）就放弃这一份，并在消息中心留一条「没能读取」的回报
                 if (hashFailures.merge(holdKey(a, f), 1, Integer::sum) >= MAX_HASH_ATTEMPTS) {
-                    recordUnreadable(a, f, now);
+                    try {
+                        recordUnreadable(a, f, now);
+                    } catch (RuntimeException e) {
+                        // 这一条没记上：下一轮再试（hashFailures 已清，约 5 分钟后），别的文件照常
+                        log.warn("[Assignment] could not record unreadable file {} for assignment {}: {}", f.getId(), a.getId(), e.toString());
+                    }
                     held.add(keyOf(f));
                     continue;
                 }
@@ -609,26 +636,42 @@ public class AssignmentEngine {
         long running = runs.countByStatus(AssistantAssignmentRun.RUNNING);
         for (AssistantAssignmentRun r : runs.findByStatusOrderByQueuedAtAsc(AssistantAssignmentRun.QUEUED)) {
             if (running >= GLOBAL_RUNNING_CAP) break;
-            AssistantAssignment a = assignments.findById(r.getAssignmentId()).orElse(null);
-            if (a == null || AssistantAssignment.DELETED.equals(a.getState())) {
-                runs.deleteIfQueued(r.getId());
-                continue;
+            try {
+                running += dispatchOne(r, now, running);
+            } catch (RuntimeException e) {
+                // 一条排队运行出错不拦别的（复审 R14-1）；已认领成 RUNNING 的记为没能开始
+                log.warn("[Assignment] dispatch failed for run {}: {}", r.getId(), e.toString());
+                try {
+                    fail(r, AssignmentTexts.START_FAILED, null, now, null);
+                } catch (RuntimeException ignored) {
+                    log.debug("[Assignment] could not mark run {} failed: {}", r.getId(), ignored.toString());
+                }
             }
-            // 暂停中的交办只跑律师亲手点的重试；别的排队运行撤掉，不留到恢复后一口气补跑（P1-2）
-            if (AssistantAssignment.PAUSED.equals(a.getState()) && !r.getIdempotencyKey().startsWith("retry:")) {
-                service.closeQueued(a.getId());
-                continue;
-            }
-            if (runs.countByAssignmentIdAndStatus(a.getId(), AssistantAssignmentRun.RUNNING) > 0) continue;
-            if (runs.claim(r.getId(), now) != 1) continue;
-            AssistantAssignmentRun claimed = runs.findById(r.getId()).orElse(null);
-            if (claimed == null) continue;
-            running++;
-            if (!startClaimed(claimed, a, now)) running--;
         }
         if (lastCostRefresh == null || !now.isBefore(lastCostRefresh.plus(COST_REFRESH_EVERY))) {
             lastCostRefresh = now;
             cost.refreshRecentAsync();
+        }
+    }
+
+    /** 认领并开始一条排队的运行；返回这次多占的在跑名额（0 或 1）。 */
+    private int dispatchOne(AssistantAssignmentRun r, LocalDateTime now, long running) {
+        {
+            AssistantAssignment a = assignments.findById(r.getAssignmentId()).orElse(null);
+            if (a == null || AssistantAssignment.DELETED.equals(a.getState())) {
+                runs.deleteIfQueued(r.getId());
+                return 0;
+            }
+            // 暂停中的交办只跑律师亲手点的重试；别的排队运行撤掉，不留到恢复后一口气补跑（P1-2）
+            if (AssistantAssignment.PAUSED.equals(a.getState()) && !r.getIdempotencyKey().startsWith("retry:")) {
+                service.closeQueued(a.getId());
+                return 0;
+            }
+            if (runs.countByAssignmentIdAndStatus(a.getId(), AssistantAssignmentRun.RUNNING) > 0) return 0;
+            if (runs.claim(r.getId(), now) != 1) return 0;
+            AssistantAssignmentRun claimed = runs.findById(r.getId()).orElse(null);
+            if (claimed == null) return 0;
+            return startClaimed(claimed, a, now) ? 1 : 0;
         }
     }
 
@@ -866,7 +909,10 @@ public class AssignmentEngine {
         } catch (Exception ignored) {
             // 坏的触发记录：按定时处理
         }
-        List<AssignmentPrompt.FileRef> listed = triggered.isEmpty() ? projectFiles(a) : List.of();
+        // 新文件运行也附上项目里的其他文件（拍摄走查 C）：这次没有搜索与文件清单工具，要对照别的文件只能按这里的 ID 读
+        Set<Long> triggeredIds = new java.util.HashSet<>();
+        triggered.forEach(t -> triggeredIds.add(t.id()));
+        List<AssignmentPrompt.FileRef> listed = projectFiles(a).stream().filter(f -> !triggeredIds.contains(f.id())).toList();
         return AssignmentPrompt.build(a, triggered, scheduledFor == null ? now().format(MINUTE) : scheduledFor, listed,
                 r.getEntryTag());
     }

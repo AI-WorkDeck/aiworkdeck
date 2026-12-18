@@ -96,6 +96,7 @@ export default {
     scheduled: "Dự kiến lúc {time}",
     pausedNote: "Chỉ thị thường trực này đang tạm dừng. Bạn có thể tiếp tục trong mục “Chỉ thị thường trực” của bảng AI.",
     waitingFiles: "Còn {count} tệp mới đang chờ lần chạy tiếp theo",
+    unreadableFiles: "Còn {count} tệp không đọc được và chưa được xử lý; mỗi tệp có mục riêng",
     loadFailed: "Không tải được nội dung.",
   },
 }

@@ -96,6 +96,7 @@ export default {
     scheduled: "{time} 예정",
     pausedNote: "이 상시 지시는 일시 중지되었습니다. AI 패널의 ‘상시 지시’에서 재개할 수 있습니다.",
     waitingFiles: "새 파일 {count}개가 다음 실행을 기다리고 있습니다",
+    unreadableFiles: "파일 {count}개를 더 읽지 못해 처리하지 않았습니다. 각각 별도 항목이 있습니다",
     loadFailed: "내용을 불러오지 못했습니다.",
   },
 }

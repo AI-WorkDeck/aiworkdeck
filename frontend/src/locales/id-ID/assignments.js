@@ -96,6 +96,7 @@ export default {
     scheduled: "Dijadwalkan pada {time}",
     pausedNote: "Instruksi tetap ini sedang dijeda. Anda dapat melanjutkannya di Instruksi Tetap pada panel AI.",
     waitingFiles: "{count} file baru lagi menunggu jalankan berikutnya",
+    unreadableFiles: "{count} file lain tidak dapat dibaca dan tidak diproses; masing-masing punya entri sendiri",
     loadFailed: "Isi tidak dapat dimuat.",
   },
 }

@@ -609,7 +609,10 @@ public class ContextAssemblerService {
         systemText.append(nativeProtocol ? ToolProtocolPrompt.nativeText(enforcement) : enforcement);
 
         // [Injection] Mode-Specific Constraints (CRITICAL)
-        String modeConstraints = english ? getModeConstraintsEn(agentMode) : getModeConstraints(agentMode);
+        // 交办运行（dev-board#2509 拍摄走查 C）：不给通用的问答模式说明（它列着版本工具、让人「切换到 Agent 模式」），
+        // 换成只说这次能用什么的一段；上文基础提示里提到的其他工具（按文件名 / 正文搜索、文件清单、写文件……）这次都没有
+        String modeConstraints = matterOnlyMemory ? assignmentRunConstraints(english)
+                : english ? getModeConstraintsEn(agentMode) : getModeConstraints(agentMode);
         systemText.append(nativeProtocol ? ToolProtocolPrompt.nativeText(modeConstraints) : modeConstraints);
 
         // [Injection] 工具渐进披露的硬规则（dev-board#810；活跃文档类目裁剪生效时同样注入，#1064）。
@@ -1145,7 +1148,8 @@ public class ContextAssemblerService {
         // 只对有项目文件树可整理的会话说：Office/WPS 任务窗格会话的编辑范围就是打开的那一份文档
         // （见上面 :471 那段硬边界），而且 Word 面的 #419/#422 末位块靠「排在最后」生效，
         // 在它后面再压一段无关指引等于把它挤走。
-        if (clientCapabilityService.capabilityOf(conversationId) != ClientCapabilityService.Capability.OFFICE) {
+        // 交办运行不挂这一段：整理文件用的批量移动 / 回收站 / 文件清单工具与 search_project_content 这次都不可用（拍摄走查 C）
+        if (!matterOnlyMemory && clientCapabilityService.capabilityOf(conversationId) != ClientCapabilityService.Capability.OFFICE) {
             if (english) {
                 systemText.append("**When organising, archiving or re-filing SEVERAL project files, you MUST submit them in one ");
                 systemText.append("call to the batch move tool (files category, up to 50 entries per batch); do NOT call ");
@@ -2483,6 +2487,44 @@ public class ContextAssemblerService {
      * - PLAN: 规划模式，必须先生成计划并等待确认
      * - AGENT: 自动执行模式（默认行为）
      */
+    /**
+     * 交办运行的模式说明（拍摄走查 C）：只点这次能用的读取方式，明说别的工具都没有、需要的文件已列在任务说明里。
+     * 不出现模式名，也不点用不了的工具名——模型会照着去调，或把「不可用」写进交给律师的文件。
+     */
+    static String assignmentRunConstraints(boolean english) {
+        return english ? """
+
+# THIS RUN: READ-ONLY STANDING INSTRUCTION
+
+- You can only read. The only tools you have this time: extract_file_text (read a file by its ID), review_files (check several files one by one), list_attached_files, and reading this project's memory.
+- Every other tool mentioned above (searching files by name or content, file listings, writing or moving files, the web) is not available in this run. Do not try them. The files you need are listed with their IDs in the task message.
+- Do not output `<artifact>` or `<process>` tags. Write nothing to memory.
+- Answer in the shape the task message asks for. Never mention tools, modes or how you worked in your answer.
+
+OUTPUT FORMAT:
+<thinking>...</thinking>
+
+<final>
+the answer, in the shape the task message asks for
+</final>
+""" : """
+
+# 这次运行：只读的交办
+
+- 只能读取。这次能用的只有：extract_file_text（按文件 ID 读取文件）、review_files（逐份核查多份文件）、list_attached_files，以及读取本项目的记忆。
+- 上文提到的其他工具（按文件名或正文搜索、文件清单、写入或移动文件、上网）这次都没有，不要去调。需要的文件已在任务说明里列出了 ID。
+- 不输出 `<artifact>`、`<process>` 标签，不写记忆。
+- 按任务说明要求的格式作答。回答里不提工具、模式，也不讲你是怎么做的。
+
+输出格式：
+<thinking>……</thinking>
+
+<final>
+按任务说明要求的格式写出的回答
+</final>
+""";
+    }
+
     private String getModeConstraints(AgentMode mode) {
         if (mode == null) mode = AgentMode.AGENT;
         
