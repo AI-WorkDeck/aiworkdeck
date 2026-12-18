@@ -127,13 +127,61 @@ class ProjectStoreQuarantineTest {
         assertTrue(outcome.moved().isEmpty());
     }
 
+    /** Writes the version repository's [awd] stamp (RepoIdentityGuard, dev-board#2204). */
+    private void versionRepo(long id, String uid, String stampedLocalRoot) throws Exception {
+        write("repos/project-" + id + ".git/config", "[core]\n\tbare = false\n");
+        write("repos/project-" + id + ".git/objects/cc/dd", "version object");
+        FileBasedConfig c = new FileBasedConfig(root.resolve("repos/project-" + id + ".git/config").toFile(), FS.DETECTED);
+        c.load();
+        if (uid != null) c.setString("awd", null, "projectUid", uid);
+        if (stampedLocalRoot != null) c.setString("awd", null, "localRoot", stampedLocalRoot);
+        c.save();
+    }
+
+    /** Unstamped memory from before this change: the version repository's folder stamp says whose it is. */
     @Test
     void memoryFromBeforeThisChangeIsKeptForALocalFolderProjectAndStamped() throws Exception {
         String folder = caseFolder.toAbsolutePath().normalize().toString();
         memoryRepo(4, null);
-        quarantine().quarantineLeftovers(project(4, folder));
+        versionRepo(4, "uid-old-4", folder);
+        var outcome = quarantine().quarantineLeftovers(project(4, folder));
         assertTrue(Files.exists(root.resolve("repos/project-4-memory.git/objects/aa/bb")));
         assertEquals(folder, config(4, "localRoot"));
+        assertTrue(outcome.moved().isEmpty());
+    }
+
+    /** Release review M: after a database recovery, case B must not adopt case A's unstamped memory. */
+    @Test
+    void unstampedMemoryOfAnotherCaseFolderIsMovedAwayFromALocalFolderProject() throws Exception {
+        String folder = caseFolder.toAbsolutePath().normalize().toString();
+        memoryRepo(11, null);
+        versionRepo(11, "uid-old-11", "/somewhere/else/case-a");
+        var outcome = quarantine().quarantineLeftovers(project(11, folder));
+        assertFalse(Files.exists(root.resolve("repos/project-11-memory.git")), "case A's memory is not adopted");
+        assertFalse(Files.exists(root.resolve("repos/memory-worktrees/project-11-memory")));
+        assertEquals(2, outcome.moved().size());
+        assertTrue(Files.exists(root.resolve("repos/project-11.git/objects/cc/dd")), "the version repository keeps its own guard");
+    }
+
+    /** A version repository stamped for a managed project (no folder) means the memory was a managed project's. */
+    @Test
+    void unstampedMemoryOfAManagedProjectIsMovedAwayFromALocalFolderProject() throws Exception {
+        memoryRepo(12, null);
+        versionRepo(12, "uid-old-12", null);
+        var outcome = quarantine().quarantineLeftovers(project(12, caseFolder.toString()));
+        assertFalse(Files.exists(root.resolve("repos/project-12-memory.git")));
+        assertEquals(2, outcome.moved().size());
+    }
+
+    /** Neither repository carries a stamp (both from before #2204/#2207): nothing to tell them apart, keep it. */
+    @Test
+    void unstampedMemoryWithNoStampedVersionRepositoryIsKept() throws Exception {
+        String folder = caseFolder.toAbsolutePath().normalize().toString();
+        memoryRepo(13, null);
+        var outcome = quarantine().quarantineLeftovers(project(13, folder));
+        assertTrue(Files.exists(root.resolve("repos/project-13-memory.git/objects/aa/bb")));
+        assertEquals(folder, config(13, "localRoot"));
+        assertTrue(outcome.moved().isEmpty());
     }
 
     @Test
@@ -179,6 +227,24 @@ class ProjectStoreQuarantineTest {
         } finally {
             assertTrue(root.resolve("orphaned").toFile().setWritable(true), "restore write access for @TempDir cleanup");
         }
+    }
+
+    /** A record where nothing moved and every move failed is announced too: the leftovers are still in place. */
+    @Test
+    void aRecordWhereEveryMoveFailedIsAnnouncedAsNotMoved() throws Exception {
+        write("orphaned/20261217-090000-project-14.json",
+                "{\"projectId\":14,\"projectName\":\"B\",\"at\":\"2026-12-17T09:00:00Z\",\"moved\":[],\"kept\":[],"
+                        + "\"notMoved\":[\"/x/repos/project-14-memory.git (AccessDeniedException)\"]}");
+        write("orphaned/20261217-090001-project-15.json",
+                "{\"projectId\":15,\"at\":\"2026-12-17T09:00:01Z\",\"moved\":[],\"kept\":[\"/x\"],\"notMoved\":[]}");
+        ProjectStorageResolver storage = mock(ProjectStorageResolver.class);
+        when(storage.globalRoot()).thenReturn(root);
+        var snapshot = new LocalStorageMessageCenterSource(storage).list(7L, 20);
+        assertEquals(1, snapshot.items().size(), "only the failed record is announced");
+        assertEquals(1, snapshot.unread());
+        assertEquals(14L, snapshot.items().get(0).projectId());
+        assertEquals(StorageText.get("notMovedTitle"), snapshot.items().get(0).title());
+        assertTrue(snapshot.items().get(0).body().contains(root.resolve("orphaned").toString()));
     }
 
     @Test

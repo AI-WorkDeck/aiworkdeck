@@ -19,7 +19,7 @@ import java.util.Map;
 
 /**
  * dev-board#2207: tells the user, in the message centre, that a new project's leftovers from an earlier database were
- * moved to {@code {globalRoot}/orphaned}. The entries are the move records themselves ({@code <time>-project-<id>.json});
+ * moved to {@code {globalRoot}/orphaned}, or that none of them could be moved. The entries are the move records themselves ({@code <time>-project-<id>.json});
  * marking one read writes {@code readAt} into it. Local only: nothing is stored in the database.
  */
 @Component
@@ -52,14 +52,19 @@ public class LocalStorageMessageCenterSource implements MessageCenterSource {
         long unread = 0;
         for (Path record : records()) {
             ObjectNode r = read(record);
-            if (r == null || r.path("moved").isEmpty()) continue;
+            if (r == null) continue;
+            // Announce a move, and also a record where nothing moved and every move failed: those leftovers are
+            // still in place. A record with only "kept" entries (same case folder re-opened) says nothing.
+            boolean movedAny = !r.path("moved").isEmpty();
+            if (!movedAny && r.path("notMoved").isEmpty()) continue;
             Instant at = parse(r.path("at").asText(null));
             Instant readAt = parse(r.path("readAt").asText(null));
             if (readAt == null) unread++;
             if (items.size() < limit) {
                 long projectId = r.path("projectId").asLong();
                 items.add(new Entry(ID + ":" + record.getFileName(), ID, StorageText.get("noticeSource"), "info",
-                        StorageText.get("orphanedTitle"), StorageText.get("orphanedBody").replace("{path}", parking().toString()),
+                        StorageText.get(movedAny ? "orphanedTitle" : "notMovedTitle"),
+                        StorageText.get(movedAny ? "orphanedBody" : "notMovedBody").replace("{path}", parking().toString()),
                         projectId, String.valueOf(projectId), r.path("projectName").asText(null), at, readAt, "none", Map.of()));
             }
         }

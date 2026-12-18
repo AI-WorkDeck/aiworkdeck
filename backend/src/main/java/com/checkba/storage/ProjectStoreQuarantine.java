@@ -38,7 +38,8 @@ import java.util.Objects;
  * shows as a notice ({@link LocalStorageMessageCenterSource}). Two exceptions, matching {@code RepoIdentityGuard} (dev-board#2204):
  * <ul>
  *   <li>a local-folder project re-opened on a fresh database (KW "database recovery") keeps the memory repository
- *       that is stamped with the same folder, or that carries no stamp yet (memory from before this change);</li>
+ *       that is stamped with the same folder; memory without a stamp yet (from before this change) is judged by the
+ *       version repository's folder stamp, and kept only if that matches or neither repository is stamped;</li>
  *   <li>a local-folder project never uses {@code projects/{id}}, so that folder is left alone.</li>
  * </ul>
  * The version repository keeps its own guard ({@code RepoIdentityGuard}).
@@ -83,8 +84,7 @@ public class ProjectStoreQuarantine {
         Path memoryGit = root.resolve("repos").resolve(repoKey + ".git");
         Path memoryTree = root.resolve("repos").resolve("memory-worktrees").resolve(repoKey);
         if (notEmpty(memoryGit) || notEmpty(memoryTree)) {
-            String stampedRoot = readConfig(memoryGit, KEY_LOCAL_ROOT);
-            boolean sameFolder = localRoot != null && (stampedRoot == null || localRoot.equals(stampedRoot));
+            boolean sameFolder = localRoot != null && localRoot.equals(memoryOwnerFolder(root, id, memoryGit, localRoot));
             if (sameFolder) {
                 // The same case folder re-opened on a fresh database: this memory is the case's own. Adopt it.
                 stampMemory(memoryGit, project.getUid(), localRoot);
@@ -125,6 +125,23 @@ public class ProjectStoreQuarantine {
         } catch (RuntimeException e) {
             return localRoot.trim();
         }
+    }
+
+    /**
+     * The case folder the memory repository belongs to: its own stamp; without one (memory from before this change),
+     * the version repository's {@code [awd] localRoot} stamp ({@code repos/project-{id}.git}, dev-board#2204). A version
+     * repository stamped for a managed project (uid, no folder) means the memory was not a local folder's. Only when
+     * neither repository is stamped is there nothing to tell them apart, and the memory is taken as this folder's.
+     */
+    private static String memoryOwnerFolder(Path root, long id, Path memoryGit, String localRoot) {
+        String stamped = readConfig(memoryGit, KEY_LOCAL_ROOT);
+        if (stamped != null) return stamped;
+        Path versionGit = root.resolve("repos").resolve("project-" + id + ".git");
+        String versionRoot = readConfig(versionGit, KEY_LOCAL_ROOT);
+        if (versionRoot != null && !versionRoot.isBlank()) return versionRoot;
+        String versionUid = readConfig(versionGit, KEY_PROJECT_UID);
+        if (versionUid != null && !versionUid.isBlank()) return null;
+        return localRoot;
     }
 
     private static boolean notEmpty(Path dir) {
