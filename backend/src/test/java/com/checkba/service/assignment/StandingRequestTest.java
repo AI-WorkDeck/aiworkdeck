@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.service.assignment;
 
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -51,5 +52,16 @@ class StandingRequestTest {
         String longOneParagraph = "each time the lessor delivers a new document, whenever a new file comes in ".repeat(4);
         assertTrue(longOneParagraph.length() > StandingRequest.MAX_TYPED_LENGTH);
         assertFalse(StandingRequest.matchesTypedMessage(longOneParagraph));
+    }
+
+    @Test
+    @DisplayName("复审 8 F8-1：CRLF 空行、只含空白的空行都算分段，不匹配；单个换行（一段里折行）照常匹配")
+    void crlfAndWhitespaceBlankLinesBreakParagraphs() {
+        String first = "以后对方每发来新文件，先出摘要和风险清单";
+        assertTrue(StandingRequest.matchesTypedMessage(first));
+        assertTrue(StandingRequest.matchesTypedMessage(first + "\r\n存成新文件"), "a single CRLF is one paragraph");
+        for (String sep : new String[]{"\n\n", "\r\n\r\n", "\n \n", "\r\n\t\r\n", "\r\r", "\n\u3000\n"}) {
+            assertFalse(StandingRequest.matchesTypedMessage(first + sep + "第二段"), "separator " + sep.replace("\r", "\\r").replace("\n", "\\n"));
+        }
     }
 }

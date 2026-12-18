@@ -2203,7 +2203,9 @@ SSE query 都显式携带范围；不匹配的普通面板连接在替换 emitte
 - 「以后每…就…」的引导（走查 W1，复审 R7 后改成先引导、不藏不撤）：
   - **判定**：`assignment/StandingRequest.matchesTypedMessage`。两类将来的触发——东西进来 + 以后 / 每当；按时重复 + 动作。没有「按日期」这一类（本期不支持）。只认律师自己打的一段、≤200 字的话，粘贴的条款与文书不认。
   - **第一轮提示**：普通 AGENT 模式、`AssignmentTools.offeredIn()` 为真、且匹配时，第一轮在用户消息后贴一条只给模型看的提示（`AgentOrchestrator.standingRequestNote()`），用完即从消息栈拿掉，不进历史。
-  - **跟进一轮**：第一轮一个工具都没调时，带同一条提示再跑一轮。这一轮照常流式显示，接在第一段下面；第一段先进执行日志，屏幕与历史一致。每轮最多一次，与其他纠正轮不叠加。
+  - **没有跟进轮**（复审 8 R8-1 删除）：第一轮没理会提示，律师得到的就是普通回答，可以再说一次。提示在第一轮有了回应后拿掉；第一轮空回应走原有重试，重试仍带着这条提示。匹配与不匹配的回合只差这一条提示（以及存记忆时的那句回执）。
+  - **交办运行的草稿**（走查 B1）：编排器记下交办会话最后一轮的回答（`takeAssignmentFinalAnswer`），草稿只用这一轮；`AssignmentPrompt.body` 再按固定规则去掉回报块、引子、读全了的覆盖句和重复的旧版本。交办运行不因第一行缺覆盖句再重写一轮（`FileCoverageGate.exemptFirstLine`）。
+  - **交办会话的模型请求计数**（走查 B2）：拿到模型、发请求前计一次（`assignmentModelRequestsSent`）；失败时 0 次 → 成本直接记 NONE，不知道（重启后）→ 仍 PENDING。
   - **流式**：`AgentStreamHandler` 与 master 一致，什么都不藏、不撤。
   - **记忆回执**：把交办当偏好（type=preference 或空）存进记忆时，`standingMemoryRefusal` 不写记忆，回一句改调 create_assignment。回执按完成显示，不标红。事实、决定、结论、引用一概不拦。
   - **「记住」硬保险**：与 master 相同，只认用户说「记住」。

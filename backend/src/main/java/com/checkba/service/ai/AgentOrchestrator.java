@@ -580,12 +580,8 @@ public class AgentOrchestrator {
         boolean assignmentRun;
         /** 本轮下发了交办工具（{@code AssignmentTools.offeredIn}，复审 M1 的同一个判定）。 */
         boolean assignmentOffered;
-        /** 律师自己打的短句像交办、交办工具也在（走查 W1）。 */
-        boolean standingMatch;
         /** 本轮贴着的交办提示（只给模型看，用完就从消息栈里拿掉）。 */
         dev.langchain4j.data.message.UserMessage standingNote;
-        /** 交办的跟进一轮每轮最多一次。 */
-        boolean standingFollowUpDone;
         /**
          * 本轮已经被 {@code list_tools} 展开的工具类目（dev-board#810）。
          *
@@ -1054,6 +1050,45 @@ public class AgentOrchestrator {
         if (guard != null && guard.assignmentRun && guard.conversationId != null && noticeKey != null) {
             assignmentFailureKeys.put(guard.conversationId, noticeKey);
         }
+    }
+
+    /**
+     * 交办运行最后一轮的回答（dev-board#2509 走查 B1）：只有这一轮的正文，不含前面被纠正重写的旧版本和工具前的过程话。
+     * 草稿以它为准；进程重启丢失时，引擎退回从落库的整段里按固定规则取正文。
+     */
+    private final java.util.concurrent.ConcurrentHashMap<String, String> assignmentFinalAnswers =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** 取走这条交办会话最后一轮的回答；没有（未跑完或进程重启过）返回 null。 */
+    public String takeAssignmentFinalAnswer(String conversationId) {
+        return conversationId == null ? null : assignmentFinalAnswers.remove(conversationId);
+    }
+
+    /**
+     * 交办会话里真正发出去的模型请求数（走查 B2）：在发请求那一步计数。跑失败时据此分清「一次都没调用模型、
+     * 不可能计费」与「调用过、等结算」。
+     */
+    private final java.util.concurrent.ConcurrentHashMap<String, Integer> assignmentModelRequests =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * 这条交办会话发出过几次模型请求：0 = 本进程里确定一次都没发；null = 不知道（会话不是本进程跑的，如重启之后）。
+     * 只在本进程见过这条会话开跑时才回 0——由 {@link #noteAssignmentConversationStarted} 登记。
+     */
+    public Integer assignmentModelRequestsSent(String conversationId) {
+        return conversationId == null ? null : assignmentModelRequests.get(conversationId);
+    }
+
+    /** 引擎提交一次交办运行之前登记（计数从 0 起）；登记过的会话才能说「确定没调用过模型」。 */
+    public void noteAssignmentConversationStarted(String conversationId) {
+        if (conversationId != null) assignmentModelRequests.putIfAbsent(conversationId, 0);
+    }
+
+    /** 运行收尾后清掉这条会话的计数。 */
+    public void forgetAssignmentConversation(String conversationId) {
+        if (conversationId == null) return;
+        assignmentModelRequests.remove(conversationId);
+        assignmentFinalAnswers.remove(conversationId);
     }
 
     /** 取走并清掉这条交办会话最近一次失败的提示键；没有记过返回 null。 */
@@ -3179,6 +3214,8 @@ public class AgentOrchestrator {
             // 交办运行先认出来（复审 6）：后面任何一步抛的失败（含取模型时的账户 / 余额失败）都要记下原因
             guard.assignmentRun = ConversationIssuanceService.ASSIGNMENT_SCOPE.equals(
                     messageService.conversationScopeOf(conversationId));
+            // 交办运行的正文直接存成 Word：不要求第一行写覆盖句（重写一轮只会让正文出现两遍，走查 B1）；「共 N 份」的核对照旧
+            if (guard.assignmentRun) guard.fileCoverage.exemptFirstLine();
             if (request.getActiveContext() != null && request.getActiveContext().getId() != null) {
                 try {
                     guard.activeFileId = Long.parseLong(request.getActiveContext().getId().trim());
@@ -3422,9 +3459,8 @@ public class AgentOrchestrator {
                     && !guard.unusableTools.contains(com.checkba.service.ai.tools.AssignmentTools.TOOL)
                     && toolRegistry.hasTool(com.checkba.service.ai.tools.AssignmentTools.TOOL);
             // 交办提示（走查 W1）：只在普通 AGENT 模式、交办工具在场、律师自己打的短句像交办时，第一轮贴一条只给模型看的提示
-            guard.standingMatch = guard.assignmentOffered && agentMode == AgentMode.AGENT
-                    && com.checkba.service.assignment.StandingRequest.matchesTypedMessage(request.getMessage());
-            if (guard.standingMatch) {
+            if (guard.assignmentOffered && agentMode == AgentMode.AGENT
+                    && com.checkba.service.assignment.StandingRequest.matchesTypedMessage(request.getMessage())) {
                 guard.standingNote = dev.langchain4j.data.message.UserMessage.from(standingRequestNote());
                 messages.add(guard.standingNote);
             }
@@ -3668,31 +3704,11 @@ public class AgentOrchestrator {
             }
 
             dev.langchain4j.data.message.AiMessage aiMessage = response.content();
-            // 交办闸（走查 W1）：用户这句话有将来的触发、交办工具也在，这一轮却没调工具（或只存了记忆）就要收尾 →
-            // 这一轮的正文作废（攒着没发，律师一个字都没看到），补一轮隐藏的提醒；调了工具就照常放出正文
-            // 交办的跟进一轮（dev-board#2509 走查 W1）：话像交办、第一轮带了那条提示却一个工具都没调 →
-            // 再跑一轮（同一条提示，照常流式显示、接在第一段回答下面）；每轮最多一次，不与其他纠正轮叠加。什么都不藏、不撤
-            if (guard.standingNote != null) {
+            // 交办提示（dev-board#2509 走查 W1）只陪第一轮：这一轮有了回应就从消息栈里拿掉；空回应重试仍算第一轮，提示留着。
+            // 不追加任何跟进轮——模型没理会提示时律师得到的就是普通回答，可以再说一次（复审 8 R8-1）
+            if (guard.standingNote != null && !isEmptyResponse(aiMessage, handler.hasStreamedTokens())) {
                 messages.remove(guard.standingNote);
                 guard.standingNote = null;
-                boolean roundCalls = aiMessage != null && (aiMessage.hasToolExecutionRequests()
-                        || (aiMessage.text() != null && xmlToolCallParser.containsToolCall(aiMessage.text())));
-                if (!roundCalls && !summaryOnly && standingFollowUpAllowed(guard, agentMode)) {
-                    guard.standingFollowUpDone = true;
-                    guard.claimNudged = true;     // 不与其他纠正轮叠加
-                    guard.rememberNudged = true;
-                    String first = aiMessage == null || aiMessage.text() == null ? "" : aiMessage.text();
-                    // 第一段已经在屏幕上：进历史，与屏幕一致（跟进轮出错或被取消时也不丢）
-                    appendBoundedExecutionLog(executionLog, first + "\n");
-                    guard.takeStreamSnapshot();
-                    log.info("Standing request answered without any tool in {}, one visible follow-up round", conversationId);
-                    if (!first.isBlank()) messages.add(dev.langchain4j.data.message.AiMessage.from(first));
-                    guard.standingNote = dev.langchain4j.data.message.UserMessage.from(standingRequestNote());
-                    messages.add(guard.standingNote);
-                    continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
-                            depth + 1, executionLog, agentMode, guard);
-                    return;
-                }
             }
             if (summaryOnly) {
                 // Buffer this round until validated: neither native nor XML tool hallucinations
@@ -4705,6 +4721,9 @@ public class AgentOrchestrator {
             if (!content.isEmpty()) {
                 // Prepend execution log for history persistence
                 String fullContent = executionLog.length() > 0 ? executionLog.toString() + content : content;
+                if (guard.assignmentRun && guard.conversationId != null) {
+                    assignmentFinalAnswers.put(guard.conversationId, content);
+                }
                 saveAssistantMessage(guard, projectId, userId, fullContent);
             }
             // 触发记忆写入管线（异步：对话摘要 / 项目记忆 / MemCell 原子记忆提取）
@@ -5079,6 +5098,10 @@ public class AgentOrchestrator {
             // Re-resolve on every round: logout/zero balance must stop continuation, and an
             // account switch must never keep spending the previous model instance's key.
             StreamingChatLanguageModel currentModel = chatModelFactory.getStreamingChatModel(modelId);
+            // 交办计数（走查 B2）：拿到模型、马上发请求才算一次；拿模型时就失败（没登录、模型下架、余额不足）不算
+            if (guard.assignmentRun && guard.conversationId != null) {
+                assignmentModelRequests.merge(guard.conversationId, 1, Integer::sum);
+            }
             guard.trackInflight(startGeneration(currentModel, messages, visible, handler));
         } catch (Exception e) {
             // 同步抛错与异步失败共用终态闸：取消看门狗并执行有限重试 / 模型切换。
@@ -7023,28 +7046,23 @@ public class AgentOrchestrator {
     }
 
     /**
-     * 交办提示（dev-board#2509 走查 W1）：话像交办、交办工具在场、普通 AGENT 模式时，只在第一轮（以及至多一轮跟进）
+     * 交办提示（dev-board#2509 走查 W1）：话像交办、交办工具在场、普通 AGENT 模式时，只在第一轮
      * 贴在用户消息后面，只给模型看，不进历史。不是交办就让模型照常回答。
      */
     static String standingRequestNote() {
         return LangText.of(
-                "[系统提示] 用户这句话可能是交办（以后每当某事发生、或按固定时间反复去做的事）。如果是交办：先调用 create_assignment，调用之前不写任何文字——"
+                "[系统提示] 用户这句话可能是交办。凡是要你以后每当某事发生、或按固定时间去做一件事的（例如每来新文件就出摘要、每周出一份进展），就是交办，不是偏好；"
+                        + "不要反问用户是交办还是偏好，弹出的确认卡就是给用户确认或取消的地方。是交办：先调用 create_assignment，调用之前不写任何文字——"
                         + "不复述要做什么，也不说「好的」「记下了」之类；弹出的确认卡就是这次的回复，要说的话等用户点了确认或取消之后再说。"
-                        + "如果只是关于你怎么写、怎么称呼用户的偏好，用 save_memory 保存。如果两者都不是，忽略这条提示，照常回答。",
-                "[System note] The user's message may be a standing instruction (something to do whenever an event happens or on a schedule). "
+                        + "只有关于你怎么写、怎么称呼用户的习惯才是偏好，用 save_memory 保存。如果两者都不是，忽略这条提示，照常回答。",
+                "[System note] The user's message may be a standing instruction. Anything you are asked to do from now on whenever an event happens or at a repeating time "
+                        + "(for example summarise every new file, or report every week) is a standing instruction, not a preference; do not ask the user which it is, "
+                        + "because the confirmation card is where they confirm or cancel. "
                         + "If it is: call create_assignment first, with no text before the call - do not describe what you will do and do not "
                         + "write \"OK\", \"noted\" or \"I'll…\"; the confirmation card that appears is the reply, and anything you need to say "
-                        + "comes after the user confirms or cancels. If it is a preference about how you write or address the user, save it with "
+                        + "comes after the user confirms or cancels. Only a habit about how you write or address the user is a preference: save that with "
                         + "save_memory. If it is neither, ignore this note and answer normally.");
     }
-
-    /** 跟进一轮：只一次，只在普通 AGENT 模式，且本轮还没有任何纠正轮。 */
-    static boolean standingFollowUpAllowed(RunGuard guard, AgentMode agentMode) {
-        return guard != null && guard.standingMatch && !guard.standingFollowUpDone && agentMode == AgentMode.AGENT
-                && !guard.claimNudged && !guard.rememberNudged && !guard.relistNudged;
-    }
-
-    static final java.util.Set<String> STANDING_MEMORY_WRITES = java.util.Set.of("save_memory", "memory_write", "memory_edit");
 
     /**
      * 交办工具在场时，把「以后每当某事发生就去做」当成偏好存进记忆的 save_memory，回一句让模型改调 create_assignment（走查 W1）。

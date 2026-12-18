@@ -641,6 +641,53 @@ class AssignmentEngineTest {
         assertTrue(runner.cancelled.contains(left.getId()));
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            AssignmentTexts.MODEL_GONE, AssignmentTexts.NO_ACCESS, AssignmentTexts.NOT_SIGNED_IN, AssignmentTexts.NO_BALANCE,
+            AssignmentTexts.MODEL_ERROR, AssignmentTexts.INTERRUPTED})
+    @org.junit.jupiter.api.DisplayName("走查 B2：会话已开、模型请求一次都没发出去就失败 → 立刻记不计费（NONE），不挂「结算中」、不挡上限闸")
+    void aRunThatNeverCalledTheModelClosesAsNone(String code) {
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        AssistantAssignmentRun r = running(a, "k1", "conv-precall");
+        runner.sent.put("conv-precall", false);
+        runner.polls.put(r.getId(), AssignmentRunner.Poll.failed(code, null));
+        engine.dispatch();
+        AssistantAssignmentRun failed = reload(r);
+        assertEquals(AssistantAssignmentRun.FAILED, failed.getStatus());
+        assertEquals(AssistantAssignmentRun.COST_NONE, failed.getCostState(), code);
+        assertTrue(runner.released.contains(r.getId()));
+        assertNull(cost.capBlock(reload(a), clock.now()), "nothing unknown is left to block the next run");
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("走查 B2：发过请求、或不知道发没发（重启之后）→ 仍按结算中")
+    void aRunThatCalledTheModelOrMayHaveStaysPending() {
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        AssistantAssignmentRun called = running(a, "k1", "conv-called");
+        runner.sent.put("conv-called", true);
+        runner.polls.put(called.getId(), AssignmentRunner.Poll.failed(AssignmentTexts.MODEL_ERROR, null));
+        AssistantAssignmentRun unknown = running(a, "k2", "conv-unknown");
+        runner.polls.put(unknown.getId(), AssignmentRunner.Poll.failed(AssignmentTexts.MODEL_ERROR, null));
+        engine.dispatch();
+        assertEquals(AssistantAssignmentRun.COST_PENDING, reload(called).getCostState());
+        assertEquals(AssistantAssignmentRun.COST_PENDING, reload(unknown).getCostState());
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("走查 B2：会话已存、提交时抛错且没发出请求 → 撤掉提交，记不计费")
+    void aStartThatThrowsBeforeAnyModelCallIsWithdrawnAndCostsNothing() {
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        AssistantAssignmentRun r = queued(a, "k1");
+        runner.startFailure = new IllegalStateException("inbox refused");
+        runner.sentByDefault = false;
+        engine.dispatch();
+        AssistantAssignmentRun failed = reload(r);
+        assertEquals(AssignmentTexts.START_FAILED, failed.getFailureCode());
+        assertNotNull(failed.getConversationId());
+        assertEquals(AssistantAssignmentRun.COST_NONE, failed.getCostState());
+        assertTrue(runner.cancelled.contains(r.getId()), "a submission that may have landed is withdrawn");
+    }
+
     @Test
     void harvestingAgainAfterACrashReusesTheSavedOutput() {
         AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
@@ -1434,6 +1481,19 @@ class AssignmentEngineTest {
 
         @Override public void cancel(AssistantAssignmentRun run) {
             cancelled.add(run.getId());
+        }
+
+        /** 编排器记下的「发没发过模型请求」：按会话；没登记 = 不知道（null）。 */
+        final Map<String, Boolean> sent = new HashMap<>();
+        Boolean sentByDefault;
+        final List<Long> released = new ArrayList<>();
+
+        @Override public Boolean modelRequestsSent(AssistantAssignmentRun run) {
+            return sent.getOrDefault(run.getConversationId(), sentByDefault);
+        }
+
+        @Override public void release(AssistantAssignmentRun run) {
+            released.add(run.getId());
         }
     }
 

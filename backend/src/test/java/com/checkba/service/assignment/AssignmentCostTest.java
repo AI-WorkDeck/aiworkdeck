@@ -360,6 +360,39 @@ class AssignmentCostTest {
     }
 
     @Test
+    @org.junit.jupiter.api.DisplayName("走查 B3：命中提示缓存的输入按输入价的 1/4 估，不再按全价（走查里八成以上命中缓存，估算高了数倍）")
+    void cachedInputIsEstimatedAtAQuarterOfTheInputPrice() {
+        com.checkba.service.ai.PlatformModelCatalog catalog = mock(com.checkba.service.ai.PlatformModelCatalog.class);
+        when(catalog.current()).thenReturn(new com.checkba.service.ai.PlatformModelCatalog.Catalog("bailian", "CNY", "qwen3.8-max",
+                1.0, List.of(new com.checkba.service.ai.PlatformModelCatalog.Model("qwen3.8-max", "Qwen 3.8 Max", "Alibaba Cloud",
+                        128_000, 8_000, true, false, 2.4, 9.6, false))));
+        cost.setCatalog(catalog);
+        when(prices.currentRate()).thenReturn(CNY);
+        AssistantAssignment a = assignment("CNY", 3000);
+        AssistantAssignmentRun r = run(27, AssistantAssignmentRun.COST_PENDING, null, null);
+        r.setFinishedAt(null);
+        TokenUsage cached = row("qwen3.8-max", "platform", null, 1_000_000, 100_000);
+        cached.setCachedTokens(800_000);
+        when(usage.findByConversationId("conv-27")).thenReturn(List.of(cached));
+
+        // input: (200k + 800k × 1/4) × ¥2.4/M = ¥0.96; output ¥0.96; × margin 1.1 = ¥2.112 → 212 (full price would be 370)
+        assertEquals(212, cost.monthSpent(a, NOW).cents());
+    }
+
+    @Test
+    void theInputShareWeighsCacheReadsWritesAndMissingFields() {
+        TokenUsage t = row("m", "platform", null, 1000, 0);
+        assertEquals(0, BigDecimal.ONE.compareTo(AssignmentCost.inputShare(t, 1000)), "no cache fields: full price");
+        t.setCachedTokens(500);
+        t.setCacheWriteTokens(100);
+        // (400 + 500/4 + 100 × 1.25) / 1000
+        assertEquals(0, new BigDecimal("0.65").compareTo(AssignmentCost.inputShare(t, 1000)));
+        t.setCachedTokens(5000);   // a bogus count larger than the prompt is clamped
+        t.setCacheWriteTokens(0);
+        assertEquals(0, new BigDecimal("0.25").compareTo(AssignmentCost.inputShare(t, 1000)));
+    }
+
+    @Test
     void platformWithoutAGatewayAnswerWaitsForReconciliation() {
         AssistantAssignmentRun r = run(26, AssistantAssignmentRun.COST_PENDING, null, null);
         when(usage.findByConversationId("conv-26")).thenReturn(List.of(

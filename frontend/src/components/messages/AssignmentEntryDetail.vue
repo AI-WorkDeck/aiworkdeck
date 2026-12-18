@@ -46,6 +46,7 @@ import { ICONS } from '@/config/icons.js'
 import { getAssignmentEntry, decideAssignmentEntry, retryAssignmentEntry } from '@/services/assignments.js'
 import { entryStateLabel, entryTriggerText, costText, shortDateTime } from '@/utils/assignmentFormat.js'
 import { errorText } from '@/utils/errorToast.js'
+import { requireRecharge } from '@/utils/requireAccount.js'
 import { getAppLanguage } from '@/utils/appLanguage.js'
 
 // Failures that another try cannot fix: over the monthly cap, or the chosen model is unavailable.
@@ -107,6 +108,12 @@ export default {
         // Over the monthly cap or the model is gone: retrying hits the same wall. Lead to the list to raise the cap
         // or pick a model instead.
         const code = failureCodeOf(entry)
+        // Out of credit: another try fails the same way. Top up (same dialog as the chat notice's 充值), then resume
+        // from the list, which picks up the waiting file.
+        if (code === 'NO_BALANCE') {
+          const list = this.canOpenAssignments ? [{ key: 'list', label: this.$t('assignments.entry.openList') }] : []
+          return [{ key: 'topUp', label: this.$t('errors.actions.topUp'), primary: true }, ...list, ignore]
+        }
         if (LIST_FIRST.includes(code) && this.canOpenAssignments) return [{ key: 'list', label: this.$t('assignments.entry.openList'), primary: true }, ignore]
         return entry.canRetry ? [{ key: 'retry', label: this.$t('common.retry'), primary: true }, ignore] : [ignore]
       }
@@ -138,6 +145,7 @@ export default {
     async run(key) {
       const entry = this.entry
       if (!entry || this.busy) return
+      if (key === 'topUp') { requireRecharge(); return }
       if (key === 'list') { this.$emit('open-assignments', entry.projectId ?? (this.notice.target && this.notice.target.projectId)); return }
       this.busy = true; this.actionError = ''
       const before = entry.decision

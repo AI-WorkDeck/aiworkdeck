@@ -50,6 +50,23 @@ public class ImGatewayService {
             throw new IllegalArgumentException(com.checkba.service.LangText.of("账户已变化，本次操作已停止", "Account has changed; this operation was stopped"));
     }
 
+    /**
+     * The site has no official case server at all (decided from the site, nothing was dialled; dev-board#2509 B4):
+     * the panel's background reads get a quiet empty answer marked {@code cloudStatus: "none"} instead of an error;
+     * anything the lawyer asked for explicitly gets the plain "not available on this site" sentence.
+     */
+    static Object notProvided(String action, com.checkba.version.OfficialCloudService.NotProvided none) {
+        Map<String,Object> empty = new java.util.LinkedHashMap<>();
+        switch (action) {
+            case "self" -> { }
+            case "agentScopes" -> empty.put("agents", java.util.List.of());
+            case "list" -> empty.put("conversations", java.util.List.of());
+            default -> throw new IllegalArgumentException(none.getMessage(), none);
+        }
+        empty.put("cloudStatus", "none");
+        return empty;
+    }
+
     /** Override only for bounded loopback timeout tests. */
     protected Duration bodyDeadline() { return Duration.ofSeconds(30); }
 
@@ -61,7 +78,12 @@ public class ImGatewayService {
         if (!ImService.ACTIONS.contains(action)) throw new IllegalArgumentException(com.checkba.service.LangText.of("不支持的沟通操作", "Unsupported IM action"));
         assertAccountScope(expectedScope);
         if (!localMode) return service.executeRequest(userId, action, params);
-        CloudConnection connection = cloud.connectOfficial(userId);
+        CloudConnection connection;
+        try {
+            connection = cloud.connectOfficial(userId);
+        } catch (com.checkba.version.OfficialCloudService.NotProvided none) {
+            return notProvided(action, none);
+        }
         String fingerprint = connection.getAccountFingerprint();
         if (fingerprint == null || !fingerprint.equals(expectedScope) || !fingerprint.equals(account.accountFingerprintOrNull()))
             throw new IllegalArgumentException(com.checkba.service.LangText.of("账户已变化，请重新打开沟通面板", "Account has changed; please reopen the IM panel"));

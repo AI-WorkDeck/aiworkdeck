@@ -66,7 +66,7 @@ export default {
     paused: "一時停止中",
     pausedCap: "一時停止中：今月の上限に達しました",
     pausedCapUnconfirmed: "一時停止中：見積もりで今月の上限に達しました。上限を上げるか、金額の確定を待つと再開します",
-    pausedNoBalance: "一時停止中：残高が不足しています",
+    pausedNoBalance: "一時停止中：AI クレジットを使い切りました",
     pausedNotSignedIn: "一時停止中：サインインが必要です",
     pausedModelGone: "一時停止中：使用モデルが利用できなくなりました。再開すると現在の既定モデルを使います",
     pausedNoAccess: "一時停止中：この案件へのアクセス権がありません",

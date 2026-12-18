@@ -50,6 +50,16 @@ class ImGatewayServiceTest {
   assertTrue(assertThrows(IllegalArgumentException.class,()->gateway.execute(7L,"list",Map.of())).getMessage().contains("尚未开通"));
   verifyNoInteractions(service);
  }
+ @Test @DisplayName("B4：本站没有官方案件库 → 面板的后台读取（self / agentScopes / list）安静地回空并标 cloudStatus=none；别的操作说一句「本站没有」，都不是服务器内部错误")
+ void aSiteWithoutACaseServerAnswersQuietly() {
+  when(cloud.connectOfficial(7L)).thenThrow(new OfficialCloudService.NotProvided());
+  assertEquals(Map.of("cloudStatus","none"),gateway.execute(7L,"self",Map.of()));
+  assertEquals(Map.of("agents",java.util.List.of(),"cloudStatus","none"),gateway.execute(7L,"agentScopes",Map.of()));
+  assertEquals(Map.of("conversations",java.util.List.of(),"cloudStatus","none"),gateway.execute(7L,"list",Map.of()));
+  IllegalArgumentException send=assertThrows(IllegalArgumentException.class,()->gateway.execute(7L,"send",Map.of()));
+  assertEquals(new OfficialCloudService.NotProvided().getMessage(),send.getMessage());
+  assertNull(path.get(),"nothing is dialled"); verifyNoInteractions(service);
+ }
  @Test void rejectsUnknownActionsBeforeAnyBridge() {
   assertThrows(IllegalArgumentException.class,()->gateway.execute(7L,"https://other.invalid",Map.of()));
   verifyNoInteractions(cloud);

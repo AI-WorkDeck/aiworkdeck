@@ -111,7 +111,7 @@ public class MessageCenterGateway {
             params.remove("projectContext");
             if ("projectGroup".equals(action)) {
                 if (projectId==null || !projectMembers.hasReadPermission(projectId,userId)) throw bad(com.checkba.service.LangText.of("没有当前项目的访问权限", "You do not have access to the current project"));
-                String scope=im.captureAccountScope(); var connection=cloud.connectOfficial(userId);
+                String scope=im.captureAccountScope(); var connection=officialConnection(userId);
                 if (!userId.equals(connection.getUserId()) || !scope.equals(connection.getAccountFingerprint())) throw bad(com.checkba.service.LangText.of("账户已变化，请重新打开消息中心", "Account has changed; please reopen the Message Center"));
                 var remote=projectRemotes.findByProjectId(projectId).filter(r -> connection.getId().equals(r.getConnectionId()))
                         .orElseThrow(() -> bad(com.checkba.service.LangText.of("先将项目放入官方案件库后再创建项目群", "Please sync the project to the official case library before creating a project group")));
@@ -225,6 +225,11 @@ public class MessageCenterGateway {
             throw bad(com.checkba.service.LangText.of("账户已变化，请重新打开消息中心", "Account has changed; please reopen the Message Center"));
         return projectRemotes.findByConnectionIdAndRemoteProjectId(connection.getId(),remoteId)
                 .filter(r -> projectMembers.hasReadPermission(r.getProjectId(),userId)).map(r -> r.getProjectId()).orElse(null);
+    }
+    /** 本站没有官方案件库（B4）：说一句「本站没有」，不落成「服务器内部错误」。 */
+    private com.checkba.model.entity.CloudConnection officialConnection(Long userId) {
+        try { return cloud.connectOfficial(userId); }
+        catch (OfficialCloudService.NotProvided none) { throw new IllegalArgumentException(none.getMessage(),none); }
     }
     private static void merge(Map<String,Object> into,Map<String,Object> from) {
         List<Map<String,Object>> merged=rows(into.get("notifications")); merged.addAll(rows(from.get("notifications"))); into.put("notifications",merged);

@@ -10,13 +10,14 @@ import { ICONS } from '../../src/config/icons.js'
 import assignments from '../../src/locales/zh-CN/assignments.js'
 import common from '../../src/locales/zh-CN/common.js'
 import messageCenter from '../../src/locales/zh-CN/messageCenter.js'
+import errors from '../../src/locales/zh-CN/errors.js'
 const require = createRequire(import.meta.url)
 const { JSDOM } = require('jsdom'), { parse } = require('@vue/compiler-sfc')
 const dom = new JSDOM('<!doctype html><body></body>', { url: 'http://localhost' })
 for (const key of ['window', 'document', 'Document', 'Element', 'Node', 'HTMLElement', 'SVGElement']) globalThis[key] = dom.window[key]
 const Vue = require('vue/dist/vue.cjs.js')
 const tick = async () => { for (let i = 0; i < 3; i++) { await new Promise(resolve => setImmediate(resolve)); await Vue.nextTick() } }
-const TABLES = { assignments, common, messageCenter }
+const TABLES = { assignments, common, messageCenter, errors }
 const $t = (key, params = {}) => {
   const [ns, ...path] = key.split('.')
   let value = TABLES[ns]
@@ -43,8 +44,8 @@ function mount(t, component, props) {
   return { host, get vm() { return vm } }
 }
 
-const entryDeps = (api, uni) => ({ ICONS, ...format, errorText, getAppLanguage: () => 'zh-CN', uni, ...api })
-const Detail = load('messages/AssignmentEntryDetail.vue', ['ICONS', 'getAssignmentEntry', 'decideAssignmentEntry', 'retryAssignmentEntry', 'entryStateLabel', 'entryTriggerText', 'costText', 'shortDateTime', 'errorText', 'getAppLanguage', 'uni'])
+const entryDeps = (api, uni, extra = {}) => ({ ICONS, ...format, errorText, getAppLanguage: () => 'zh-CN', uni, requireRecharge: () => {}, ...api, ...extra })
+const Detail = load('messages/AssignmentEntryDetail.vue', ['ICONS', 'getAssignmentEntry', 'decideAssignmentEntry', 'retryAssignmentEntry', 'entryStateLabel', 'entryTriggerText', 'costText', 'shortDateTime', 'errorText', 'getAppLanguage', 'uni', 'requireRecharge'])
 const baseEntry = (extra = {}) => ({ id: 41, assignmentId: 5, assignmentTitle: '对方来件摘要', projectId: 3, status: 'SUCCEEDED', decision: 'PENDING', did: '为答辩状出了摘要和风险清单。', needs: '请核对第三条风险。', outputFile: { id: 88, name: '答辩状摘要.docx' }, failure: null, pausedAssignment: false, cost: { state: 'PENDING', cents: null, currency: 'USD' }, trigger: { type: 'NEW_FILE', files: [{ id: 7, name: '答辩状.docx' }] }, canRetry: false, createdAt: '2026-12-01T01:00:00Z', finishedAt: '2026-12-01T01:02:00Z', ...extra })
 const notice = { id: 'local:assignment:41', sourceId: 'assignment', title: '对方来件摘要', sourceName: '交办', actionState: 'pending', target: { kind: 'assignment', projectId: 3, recordId: 41 } }
 
@@ -138,9 +139,9 @@ test('entry detail: decided entries show only their state', async t => {
 })
 
 const Empty = { props: ['title', 'hint'], template: '<div class="empty-stub">{{ title }}|{{ hint }}</div>' }
-const Panel = load('assignments/AssignmentsPanel.vue', ['AwdEmptyState', 'listAssignments', 'updateAssignment', 'deleteAssignment', 'triggerSentence', 'lastRunText', 'monthSpendText', 'stateLabel', 'capFromInput', 'capToInput', 'showDialog', 'errorText', 'setGlobalOverlay', 'getAppLanguage', 'uni'])
+const Panel = load('assignments/AssignmentsPanel.vue', ['AwdEmptyState', 'listAssignments', 'updateAssignment', 'deleteAssignment', 'triggerSentence', 'lastRunText', 'monthSpendText', 'stateLabel', 'capFromInput', 'capToInput', 'showDialog', 'errorText', 'setGlobalOverlay', 'getAppLanguage', 'uni', 'requireRecharge'])
 const row = (extra = {}) => ({ id: 5, projectId: 3, title: '来件摘要', instruction: '对方每发来新文件，先出摘要和风险清单', trigger: { type: 'NEW_FILE', frequency: null, dayOfWeek: null, timeOfDay: null }, state: 'ACTIVE', pausedReason: null, capCents: 500, capCurrency: 'USD', spentMonth: { cents: 12, currency: 'USD', pending: false, estimate: false }, lastRun: null, nextFireAt: null, createdAt: '2026-12-01T00:00:00Z', ...extra })
-const panelDeps = (api, uni, extra = {}) => ({ AwdEmptyState: Empty, ...format, errorText, setGlobalOverlay: () => {}, getAppLanguage: () => 'zh-CN', showDialog: async () => ({ confirm: true }), uni, ...api, ...extra })
+const panelDeps = (api, uni, extra = {}) => ({ AwdEmptyState: Empty, ...format, errorText, setGlobalOverlay: () => {}, getAppLanguage: () => 'zh-CN', showDialog: async () => ({ confirm: true }), requireRecharge: () => {}, uni, ...api, ...extra })
 
 test('list: empty state, then rows with trigger, last run and month spend', async t => {
   let rows = []
@@ -296,7 +297,7 @@ for (const code of ['CAP', 'COST_UNKNOWN', 'MODEL_GONE']) {
   })
 }
 
-for (const code of ['INTERRUPTED', 'TIMEOUT', 'MODEL_ERROR', 'NO_BALANCE', 'NOT_SIGNED_IN']) test(`entry detail: a ${code} failure still offers 重试 first`, async t => {
+for (const code of ['INTERRUPTED', 'TIMEOUT', 'MODEL_ERROR', 'NOT_SIGNED_IN']) test(`entry detail: a ${code} failure still offers 重试 first`, async t => {
   const failed = baseEntry({ status: 'FAILED', did: null, needs: null, outputFile: null, failure: { code, message: '没有完成。' }, canRetry: true })
   const f = mount(t, Detail(entryDeps({ getAssignmentEntry: async () => failed, decideAssignmentEntry: async () => ({}), retryAssignmentEntry: async () => ({}) }, fakeUni())), { notice, canOpenAssignments: true })
   await tick()
@@ -312,7 +313,7 @@ test('entry detail: UNKNOWN cost reads 费用未知, the REST triggerLabel leads
 })
 
 test('list: every paused reason the backend sends has its own words', async t => {
-  const reasons = { MODEL_GONE: '已暂停：所用模型已不可用，恢复后改用当前默认模型', NO_ACCESS: '已暂停：没有这个项目的权限', NOT_SIGNED_IN: '已暂停：需要登录', COST_UNKNOWN: '已暂停：费用暂未确认，约一小时内自动恢复，也可现在恢复', CAP: '已暂停：本月上限已到', NO_BALANCE: '已暂停：余额不足', USER: '已暂停' }
+  const reasons = { MODEL_GONE: '已暂停：所用模型已不可用，恢复后改用当前默认模型', NO_ACCESS: '已暂停：没有这个项目的权限', NOT_SIGNED_IN: '已暂停：需要登录', COST_UNKNOWN: '已暂停：费用暂未确认，约一小时内自动恢复，也可现在恢复', CAP: '已暂停：本月上限已到', NO_BALANCE: '已暂停：AI 额度已用完', USER: '已暂停' }
   const rows = Object.keys(reasons).map((pausedReason, i) => row({ id: i + 1, state: 'PAUSED', pausedReason }))
   const f = mount(t, Panel(panelDeps({ listAssignments: async () => rows, updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
   await tick()
@@ -380,4 +381,36 @@ test('entry detail: new files that arrived during the run are said to wait for t
     await tick()
     assert.ok(!g.host.textContent.includes('排在下一次运行'), String(waitingFiles))
   }
+})
+
+// no-balance walk: a NO_BALANCE entry offered 重试 (fails again) and no way to add credit.
+test('entry detail: NO_BALANCE leads with 充值 (the top-up dialog), then the 交办 list, then 忽略; no 重试', async t => {
+  const failed = baseEntry({ status: 'FAILED', did: null, needs: null, outputFile: null, failure: { code: 'NO_BALANCE', message: '余额不足，这次没有运行。充值后在交办列表里恢复。' }, pausedAssignment: true, canRetry: true, cost: { state: 'NONE' } })
+  const topUps = [], opened = []
+  const host = document.createElement('div'); document.body.append(host)
+  const app = Vue.createApp({ render: () => Vue.h(Detail(entryDeps({ getAssignmentEntry: async () => failed, decideAssignmentEntry: async () => ({}), retryAssignmentEntry: async () => { throw new Error('no retry') } }, fakeUni(), { requireRecharge: () => topUps.push(1) })), { notice, canOpenAssignments: true, onOpenAssignments: id => opened.push(id) }) })
+  app.config.globalProperties.$t = $t
+  app.mount(host); t.after(() => { app.unmount(); host.remove() })
+  await tick()
+  const buttons = [...host.querySelectorAll('.aed-footer button')]
+  assert.deepEqual(buttons.map(b => b.textContent.trim()), ['充值', '打开交办列表', '忽略'])
+  assert.ok(buttons[0].classList.contains('primary') && !buttons[1].classList.contains('primary'))
+  buttons[0].click(); await tick()
+  assert.deepEqual(topUps, [1])
+  buttons[1].click(); await tick()
+  assert.deepEqual(opened, [3])
+})
+
+test('list: a row paused for no balance offers 充值 in its menu; others do not', async t => {
+  const topUps = []
+  const rows = [row({ id: 1, state: 'PAUSED', pausedReason: 'NO_BALANCE' }), row({ id: 2, state: 'PAUSED', pausedReason: 'USER' })]
+  const f = mount(t, Panel(panelDeps({ listAssignments: async () => rows, updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni(), { requireRecharge: () => topUps.push(1) })), { projectId: '3' })
+  await tick()
+  const items = () => [...document.querySelectorAll('.as-menu-item')].map(b => b.textContent.trim())
+  f.host.querySelectorAll('.as-more')[0].click(); await tick()
+  assert.deepEqual(items(), ['恢复', '充值', '编辑', '删除'])
+  ;[...document.querySelectorAll('.as-menu-item')][1].click(); await tick()
+  assert.deepEqual(topUps, [1])
+  f.host.querySelectorAll('.as-more')[1].click(); await tick()
+  assert.deepEqual(items(), ['恢复', '编辑', '删除'])
 })

@@ -66,7 +66,7 @@ export default {
     paused: "Gepauzeerd",
     pausedCap: "Gepauzeerd: maandlimiet bereikt",
     pausedCapUnconfirmed: "Gepauzeerd: maandlimiet bereikt op basis van schattingen; verhoog de limiet of wacht op de cijfers",
-    pausedNoBalance: "Gepauzeerd: onvoldoende saldo",
+    pausedNoBalance: "Gepauzeerd: AI-tegoed is op",
     pausedNotSignedIn: "Gepauzeerd: inloggen nodig",
     pausedModelGone: "Gepauzeerd: het model is niet meer beschikbaar; bij hervatten wordt het huidige standaardmodel gebruikt",
     pausedNoAccess: "Gepauzeerd: geen toegang tot dit dossier",

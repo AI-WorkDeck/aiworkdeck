@@ -66,7 +66,7 @@ export default {
     paused: "Dijeda",
     pausedCap: "Dijeda: batas bulanan tercapai",
     pausedCapUnconfirmed: "Dijeda: batas bulanan tercapai menurut perkiraan; naikkan batas atau tunggu angkanya",
-    pausedNoBalance: "Dijeda: saldo tidak cukup",
+    pausedNoBalance: "Dijeda: kredit AI habis",
     pausedNotSignedIn: "Dijeda: perlu masuk",
     pausedModelGone: "Dijeda: modelnya tidak tersedia lagi; saat dilanjutkan memakai model bawaan saat ini",
     pausedNoAccess: "Dijeda: tidak punya akses ke perkara ini",

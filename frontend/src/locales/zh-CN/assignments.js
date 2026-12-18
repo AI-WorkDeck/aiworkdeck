@@ -47,7 +47,7 @@ export default {
     paused: '已暂停',
     pausedCap: '已暂停：本月上限已到',
     pausedCapUnconfirmed: '已暂停：按估算已到本月上限，调高上限或等费用确认后恢复',
-    pausedNoBalance: '已暂停：余额不足',
+    pausedNoBalance: '已暂停：AI 额度已用完',
     pausedNotSignedIn: '已暂停：需要登录',
     pausedModelGone: '已暂停：所用模型已不可用，恢复后改用当前默认模型',
     pausedNoAccess: '已暂停：没有这个项目的权限',

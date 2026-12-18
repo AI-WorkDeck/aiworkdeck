@@ -109,7 +109,7 @@ class AssignmentMessageCenterSourceTest {
         var untitled = s.items().stream().filter(e -> e.id().equals("13")).findFirst().orElseThrow();
         assertEquals("新文件摘要", untitled.title(), "falls back to the assignment title");
         var fail = s.items().stream().filter(e -> e.id().equals("12")).findFirst().orElseThrow();
-        assertTrue(fail.body().startsWith("余额不足"), fail.body());
+        assertTrue(fail.body().startsWith("AI 额度已用完"), fail.body());
     }
 
     @Test

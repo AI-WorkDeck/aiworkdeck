@@ -37,6 +37,11 @@ public class ImScopedAgentHost implements ImProjectActionHandler {
             Map<String, Object> remote = map(gateway.executeWithinScope(userId, accountScope, action, Map.of()));
             List<Object> agents = new ArrayList<>();
             Map<String, Object> result = new LinkedHashMap<>(remote);
+            // 本站没有官方案件库（B4）：项目助手在这里用不了，列表照常空着，不报错、不给「尚未就绪」的提示
+            if ("none".equals(remote.get("cloudStatus"))) {
+                result.put("agents", agents);
+                return result;
+            }
             try {
                 Long boundProject=boundProject(userId,projectId,accountScope);
                 Map<String,Object> entry=new LinkedHashMap<>();
@@ -124,7 +129,9 @@ public class ImScopedAgentHost implements ImProjectActionHandler {
         var remote=projectRemotes.findByProjectId(projectId).orElse(null);
         if (remote==null) return null;
         gateway.assertAccountScope(accountScope);
-        var connection=officialCloud.connectOfficial(userId);
+        com.checkba.model.entity.CloudConnection connection;
+        try { connection=officialCloud.connectOfficial(userId); }
+        catch (OfficialCloudService.NotProvided none) { throw new IllegalArgumentException(none.getMessage(), none); }
         if (!Objects.equals(userId,connection.getUserId()) || !Objects.equals(accountScope,connection.getAccountFingerprint()))
             throw new IllegalArgumentException(com.checkba.service.LangText.of("账户已变化，请重新打开项目助手", "Account has changed; please reopen the Project Assistant"));
         if (!Objects.equals(connection.getId(),remote.getConnectionId())) return null;

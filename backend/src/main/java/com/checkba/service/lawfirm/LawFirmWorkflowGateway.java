@@ -74,7 +74,11 @@ public class LawFirmWorkflowGateway implements LawFirmCloudCaller {
                                        String tooLarge,String notUpgraded,String unavailable,String notCompleted,String needAccount){
         String fingerprint=account.accountFingerprintOrNull();
         if(fingerprint==null)throw new IllegalArgumentException(needAccount);
-        var connection=cloud.connectOfficial(userId);
+        com.checkba.model.entity.CloudConnection connection;
+        // 本站没有官方案件库（B4）：一句「本站没有」，调用方按不可用处理（工时汇总等后台读取本来就吞掉这类失败）
+        try{connection=cloud.connectOfficial(userId);}
+        catch(com.checkba.version.OfficialCloudService.NotProvided none){throw new IllegalArgumentException(
+                LangText.of("本站暂未提供律所云端","Firm cloud is not available on this site yet"),none);}
         if(!fingerprint.equals(connection.getAccountFingerprint())||!fingerprint.equals(account.accountFingerprintOrNull()))throw changed();
         try {
             byte[] payload=mapper.writeValueAsBytes(Map.of("action",action,"params",params==null?Map.of():params));

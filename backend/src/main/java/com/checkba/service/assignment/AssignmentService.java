@@ -372,6 +372,8 @@ public class AssignmentService {
         s.put("pending", spent.pending());
         s.put("estimate", spent.estimate());
         s.put("unknown", spent.unknown());
+        // 合计里有还没结清、按 token 估的部分（走查 B3）：估算按偏高的一侧取（缓存按输入价 1/4 计），结清后换成实数
+        s.put("upperEstimate", spent.pending());
         // 月合计里含几次暂按估算计的运行（每次按上限的五分之一），以及这次因上限暂停是不是靠这些暂记撞上的（协调方规则 4）
         s.put("unconfirmedRuns", spent.unconfirmedRuns());
         s.put("capReachedWithUnconfirmed", AssistantAssignment.PAUSED.equals(a.getState())

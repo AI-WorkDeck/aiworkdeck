@@ -42,4 +42,16 @@ interface AssignmentRunner {
 
     /** 超时：停掉这一轮。 */
     void cancel(AssistantAssignmentRun run);
+
+    /**
+     * 这次运行有没有真正发出过模型请求（走查 B2）：FALSE = 确定一次都没发（不可能计费）；TRUE = 发过；
+     * null = 不知道（例如应用重启过，会话不是这个进程跑的）。只有 FALSE 能让失败的运行直接记为不计费。
+     */
+    default Boolean modelRequestsSent(AssistantAssignmentRun run) {
+        return null;
+    }
+
+    /** 运行行已经收尾：放掉为这条会话记的东西。 */
+    default void release(AssistantAssignmentRun run) {
+    }
 }

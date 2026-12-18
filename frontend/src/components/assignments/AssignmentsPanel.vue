@@ -41,6 +41,7 @@
       <div v-if="menu" class="as-menu-mask" @click="closeMenu(true)" @contextmenu.prevent="closeMenu(true)"></div>
       <div v-if="menu" ref="menuEl" class="as-menu" role="menu" :style="{ left: menu.x + 'px', top: menu.y + 'px' }" @keydown="onMenuKey">
         <component :is="'button'" type="button" role="menuitem" class="as-menu-item" @click="runMenu('toggle')">{{ menuItem && menuItem.state === 'PAUSED' ? $t('assignments.resume') : $t('assignments.pause') }}</component>
+        <component :is="'button'" v-if="menuItem && menuItem.state === 'PAUSED' && menuItem.pausedReason === 'NO_BALANCE'" type="button" role="menuitem" class="as-menu-item" @click="runMenu('topUp')">{{ $t('errors.actions.topUp') }}</component>
         <component :is="'button'" type="button" role="menuitem" class="as-menu-item" @click="runMenu('edit')">{{ $t('assignments.edit') }}</component>
         <component :is="'button'" type="button" role="menuitem" class="as-menu-item is-danger" @click="runMenu('delete')">{{ $t('common.delete') }}</component>
       </div>
@@ -73,6 +74,7 @@ import { listAssignments, updateAssignment, deleteAssignment } from '@/services/
 import { triggerSentence, lastRunText, monthSpendText, stateLabel, capFromInput, capToInput } from '@/utils/assignmentFormat.js'
 import { showDialog } from '@/utils/dialog.js'
 import { errorText } from '@/utils/errorToast.js'
+import { requireRecharge } from '@/utils/requireAccount.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
 import { getAppLanguage } from '@/utils/appLanguage.js'
 
@@ -87,7 +89,8 @@ const capReached = item => {
   if (spent.currency && item.capCurrency && spent.currency !== item.capCurrency) return false
   return Number(spent.cents) >= cap
 }
-const MENU_HEIGHT = 104
+const MENU_ITEM_HEIGHT = 32
+const menuHeight = item => 8 + MENU_ITEM_HEIGHT * (item && item.state === 'PAUSED' && item.pausedReason === 'NO_BALANCE' ? 4 : 3)
 let instanceSeq = 0
 
 export default {
@@ -173,7 +176,8 @@ export default {
       const rect = event.currentTarget.getBoundingClientRect()
       const x = Math.max(8, Math.min(rect.right - MENU_WIDTH, window.innerWidth - MENU_WIDTH - 8))
       const below = rect.bottom + 4
-      const y = below + MENU_HEIGHT > window.innerHeight - 8 ? Math.max(8, rect.top - MENU_HEIGHT - 4) : below
+      const height = menuHeight(item)
+      const y = below + height > window.innerHeight - 8 ? Math.max(8, rect.top - height - 4) : below
       this._menuTrigger = event.currentTarget
       this.menu = { id: item.id, x, y }
       this.$nextTick(() => { const first = this.$refs.menuEl && this.$refs.menuEl.querySelector('.as-menu-item'); if (first) first.focus() })
@@ -204,6 +208,7 @@ export default {
       this.closeMenu()
       if (!item) return
       if (action === 'toggle') this.togglePause(item)
+      else if (action === 'topUp') requireRecharge()
       else if (action === 'edit') this.openEdit(item)
       else if (action === 'delete') this.remove(item)
     },

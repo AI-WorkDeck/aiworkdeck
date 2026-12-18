@@ -31,6 +31,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -271,6 +272,39 @@ class AgentOrchestratorFailoverFlowTest {
         run("assign-other");
         String key = orchestrator.takeAssignmentFailureKey("assign-other");
         assertFalse(AiFailureNotices.isQuotaKey(key), String.valueOf(key));
+    }
+
+    @Test
+    @DisplayName("走查 B2：交办会话没拿到模型就失败（没登录）→ 记下 0 次请求；发出过请求 → 至少 1 次；本进程没登记过的会话 → 不知道（null）")
+    void assignmentRunsCountModelRequestsActuallySent() {
+        orchestrator.noteAssignmentConversationStarted("assign-nocall");
+        when(chatModelFactory.getStreamingChatModel(PRIMARY))
+                .thenThrow(com.checkba.service.account.AccountRequired.exception("platform_ai", "请登录"));
+        run("assign-nocall");
+        assertEquals(0, orchestrator.assignmentModelRequestsSent("assign-nocall"));
+
+        org.mockito.Mockito.doReturn(new FailingModel(new IllegalStateException("boom")))
+                .when(chatModelFactory).getStreamingChatModel(PRIMARY);
+        orchestrator.noteAssignmentConversationStarted("assign-called");
+        run("assign-called");
+        assertTrue(orchestrator.assignmentModelRequestsSent("assign-called") >= 1);
+
+        assertNull(orchestrator.assignmentModelRequestsSent("assign-restarted"), "not seen by this process: unknown");
+        orchestrator.forgetAssignmentConversation("assign-called");
+        assertNull(orchestrator.assignmentModelRequestsSent("assign-called"));
+    }
+
+    @Test
+    @DisplayName("走查 B1：交办会话记下最后一轮的回答（只这一轮），取一次即清；普通对话不记")
+    void assignmentRunsKeepTheFinalRoundAnswer() {
+        when(chatModelFactory.getStreamingChatModel(PRIMARY)).thenReturn(new HealthyModel("# 摘要\n交付的正文"));
+        run("assign-final");
+        run("conv-plain-final");
+        String last = orchestrator.takeAssignmentFinalAnswer("assign-final");
+        assertNotNull(last);
+        assertTrue(last.contains("交付的正文"), last);
+        assertNull(orchestrator.takeAssignmentFinalAnswer("assign-final"), "taken once");
+        assertNull(orchestrator.takeAssignmentFinalAnswer("conv-plain-final"));
     }
 
     private static String affordBody(int affordable, String limitSource) {

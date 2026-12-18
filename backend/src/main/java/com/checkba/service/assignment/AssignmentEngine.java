@@ -616,6 +616,14 @@ public class AssignmentEngine {
                 started = runner.start(saved, a, prompt(saved, a), conversation);
             } catch (RuntimeException e) {
                 log.warn("[Assignment] run {} could not start: {}", r.getId(), e.toString());
+                // 提交可能已经进了收件箱：先撤掉，免得它之后照样跑起来（这次已记为失败）
+                if (saved.getConversationId() != null) {
+                    try {
+                        runner.cancel(saved);
+                    } catch (RuntimeException ignored) {
+                        log.debug("[Assignment] cancel after failed start: {}", ignored.toString());
+                    }
+                }
                 fail(saved, AssignmentTexts.START_FAILED, null, now, null);
                 return false;
             }
@@ -706,6 +714,7 @@ public class AssignmentEngine {
                 current.setCostState(AssistantAssignmentRun.COST_PENDING);
             }
             runs.save(current);
+            release(current);
         });
     }
 
@@ -718,7 +727,10 @@ public class AssignmentEngine {
         current.setFailureMessage(message == null ? null : (message.length() > 2000 ? message.substring(0, 2000) : message));
         current.setFinishedAt(now);
         if (r.getConversationId() != null) current.setConversationId(r.getConversationId());
-        current.setCostState(current.getConversationId() == null ? AssistantAssignmentRun.COST_NONE : AssistantAssignmentRun.COST_PENDING);
+        // 一次模型请求都没发出去（模型下架、没登录、开跑就被拒、提交失败）就不可能计费：直接记不计费（走查 B2）。
+        // 不知道发没发（重启之后）仍按结算中，由结算查实
+        current.setCostState(current.getConversationId() == null || Boolean.FALSE.equals(modelRequestsSent(current))
+                ? AssistantAssignmentRun.COST_NONE : AssistantAssignmentRun.COST_PENDING);
         // 先定点暂停（只暂停仍是 ACTIVE 的，律师刚删除 / 暂停的不被写回），再把运行行一次存完（复审 N4）：
         // 不在后面再整行写一遍，免得把这期间的结算、律师的忽略 / 重试盖掉
         boolean paused = pauseReason != null && assignments.pauseIfActive(current.getAssignmentId(), pauseReason, now) == 1;
@@ -728,6 +740,23 @@ public class AssignmentEngine {
         // 恢复后与暂停期间进来的一起读一次（走查 l）；不暂停的失败照旧算已处理，不重复触发
         if (current.getConversationId() == null && pauseReason != null) seen.deleteByRunId(current.getId());
         if (paused) service.closeQueued(current.getAssignmentId());   // 暂停时撤掉排队的运行（P1-2）
+        release(current);
+    }
+
+    private Boolean modelRequestsSent(AssistantAssignmentRun r) {
+        try {
+            return runner.modelRequestsSent(r);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private void release(AssistantAssignmentRun r) {
+        try {
+            if (r.getConversationId() != null) runner.release(r);
+        } catch (RuntimeException ignored) {
+            log.debug("[Assignment] release failed for run {}: {}", r.getId(), ignored.toString());
+        }
     }
 
     // ================================================================ restart

@@ -49,6 +49,11 @@ public final class StandingRequest {
     /** 律师自己打的一句话最长多少字（复审 R7-2）：粘贴进来的条款、文书不算。 */
     static final int MAX_TYPED_LENGTH = 200;
 
+    /** 空行 = 分段：任何换行（\n、\r\n、\r、U+2028 等）之后只隔空白又一个换行（复审 8 F8-1）。
+     * 换行写成原子组：Java 的 \\R 会回溯，把一个 \r\n 拆成两个换行当空行。 */
+    private static final Pattern PARAGRAPH_BREAK = Pattern.compile(
+            "(?>\\r\\n|[\\n\\r\\u0085\\u2028\\u2029])[\\h\\x0B\\f]*(?>\\r\\n|[\\n\\r\\u0085\\u2028\\u2029])");
+
     /**
      * 只认律师自己打的短消息：一段话、不超过 {@link #MAX_TYPED_LENGTH} 字。粘贴的合同条款或文书（长、分段）一概不认，
      * 免得「each time the lessor delivers a new document」这类条款被当成交办。
@@ -56,7 +61,7 @@ public final class StandingRequest {
     public static boolean matchesTypedMessage(String message) {
         if (message == null) return false;
         String t = message.strip();
-        if (t.isEmpty() || t.length() > MAX_TYPED_LENGTH || t.contains("\n\n")) return false;
+        if (t.isEmpty() || t.length() > MAX_TYPED_LENGTH || PARAGRAPH_BREAK.matcher(t).find()) return false;
         return matches(t);
     }
 }

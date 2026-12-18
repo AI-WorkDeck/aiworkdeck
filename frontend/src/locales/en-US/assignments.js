@@ -47,7 +47,7 @@ export default {
     paused: 'Paused',
     pausedCap: 'Paused: monthly limit reached',
     pausedCapUnconfirmed: 'Paused: monthly limit reached on estimates; raise the limit or wait for the figures to resume',
-    pausedNoBalance: 'Paused: insufficient balance',
+    pausedNoBalance: 'Paused: AI credit has run out',
     pausedNotSignedIn: 'Paused: sign-in needed',
     pausedModelGone: 'Paused: its model is no longer available; resuming uses the current default model',
     pausedNoAccess: 'Paused: no access to this matter',

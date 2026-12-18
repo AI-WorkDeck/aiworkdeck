@@ -66,7 +66,7 @@ export default {
     paused: "En pausa",
     pausedCap: "En pausa: se alcanzó el límite mensual",
     pausedCapUnconfirmed: "En pausa: límite mensual alcanzado según estimaciones; suba el límite o espere las cifras",
-    pausedNoBalance: "En pausa: saldo insuficiente",
+    pausedNoBalance: "En pausa: se agotó el crédito de IA",
     pausedNotSignedIn: "En pausa: hay que iniciar sesión",
     pausedModelGone: "En pausa: su modelo ya no está disponible; al reanudar se usa el modelo predeterminado actual",
     pausedNoAccess: "En pausa: sin acceso a este asunto",

@@ -66,7 +66,7 @@ export default {
     paused: "Pausiert",
     pausedCap: "Pausiert: Monatslimit erreicht",
     pausedCapUnconfirmed: "Pausiert: Monatslimit laut Schätzung erreicht; Limit erhöhen oder auf die Zahlen warten",
-    pausedNoBalance: "Pausiert: Guthaben reicht nicht",
+    pausedNoBalance: "Pausiert: KI-Guthaben aufgebraucht",
     pausedNotSignedIn: "Pausiert: Anmeldung nötig",
     pausedModelGone: "Pausiert: Das Modell ist nicht mehr verfügbar; beim Fortsetzen wird das aktuelle Standardmodell verwendet",
     pausedNoAccess: "Pausiert: kein Zugriff auf diese Akte",

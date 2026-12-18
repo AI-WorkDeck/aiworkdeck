@@ -495,26 +495,33 @@ class AgentOrchestratorDestructiveConfirmTest {
     }
 
     @Test
-    @DisplayName("第一轮一个工具都没调 → 跑一轮看得见的跟进（同一条提示）；第一段照样显示、照样留着；最多一轮")
-    void oneVisibleFollowUpRoundWhenRoundOneCalledNothing() {
+    @DisplayName("复审 8 R8-1：第一轮一个工具都没调 → 这一轮就是回答，回合照常结束；没有跟进轮，第二轮从不发生")
+    void roundOneWithoutAToolIsTheWholeAnswer() {
         offerAssignments(true);
-        ScriptModel model = runAs("conv-follow", "AGENT", STANDING,
+        ScriptModel model = runAs("conv-no-follow", "AGENT", STANDING,
                 AiMessage.from("好的，以后新文件来了我先出摘要和风险清单。"), assignmentCall(NEW_FILE_ARGS), AiMessage.from("不该用到"));
-        assertEquals(2, model.calls.get());
-        assertEquals(1, notes(model.sent.get(1)), "the follow-up round carries the same note once");
-        String shown = streamedText();
-        assertTrue(shown.contains("好的，以后新文件来了我先出摘要和风险清单。"), "nothing is withheld: " + shown);
-        assertNotNull(askUserEvent());
+        assertEquals(1, model.calls.get(), "no follow-up round of any kind");
+        assertEquals("{\"content\":\"好的，以后新文件来了我先出摘要和风险清单。\"}", streamedText());
+        assertNull(askUserEvent(), "no card appears unless the model itself called the tool");
     }
 
     @Test
-    @DisplayName("跟进一轮之后仍没调工具 → 不再跟进（只一次）")
-    void neverMoreThanOneFollowUp() {
+    @DisplayName("复审 8 R8-1 (c)：第一轮空回应 → 走原有的空回应重试，重试仍是第一轮、照样带着那一条提示")
+    void anEmptyRoundOneIsRetriedWithTheNoteStillThere() {
         offerAssignments(true);
-        ScriptModel model = runAs("conv-follow-once", "AGENT", STANDING,
-                AiMessage.from("好的。"), AiMessage.from("明白了。"), AiMessage.from("不该用到"));
+        ScriptModel model = runAs("conv-empty-first", "AGENT", STANDING,
+                AiMessage.from(""), assignmentCall(NEW_FILE_ARGS), AiMessage.from("不该用到"));
+        // 空回应的重试按原有节奏延后几秒（TRANSIENT 第一次 8 秒）才发
+        long deadline = System.currentTimeMillis() + 15_000;
+        while (model.calls.get() < 2 && System.currentTimeMillis() < deadline) {
+            try { Thread.sleep(100); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+        }
+        for (int i = 0; i < 50 && askUserEvent() == null; i++) {
+            try { Thread.sleep(100); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+        }
         assertEquals(2, model.calls.get());
-        assertTrue(streamedText().contains("好的。") && streamedText().contains("明白了。"));
+        assertEquals(1, notes(model.sent.get(1)), "the retry is still round 1: the note is there exactly once");
+        assertNotNull(askUserEvent());
     }
 
     @Test

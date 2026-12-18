@@ -66,7 +66,7 @@ export default {
     paused: "Đã tạm dừng",
     pausedCap: "Đã tạm dừng: đã đạt hạn mức tháng",
     pausedCapUnconfirmed: "Đã tạm dừng: đạt hạn mức tháng theo ước tính; tăng hạn mức hoặc chờ số liệu để tiếp tục",
-    pausedNoBalance: "Đã tạm dừng: số dư không đủ",
+    pausedNoBalance: "Đã tạm dừng: số dư AI đã hết",
     pausedNotSignedIn: "Đã tạm dừng: cần đăng nhập",
     pausedModelGone: "Đã tạm dừng: mô hình đã dùng không còn khả dụng; khi tiếp tục sẽ dùng mô hình mặc định hiện tại",
     pausedNoAccess: "Đã tạm dừng: không có quyền với vụ việc này",

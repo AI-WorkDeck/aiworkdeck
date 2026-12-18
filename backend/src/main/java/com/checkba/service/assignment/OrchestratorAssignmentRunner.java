@@ -70,7 +70,20 @@ class OrchestratorAssignmentRunner implements AssignmentRunner {
 
     @Override
     public String issue(AssistantAssignmentRun run, AssistantAssignment assignment) {
-        return issuance.issue(run.getUserId(), run.getProjectId(), ConversationIssuanceService.ASSIGNMENT_SCOPE);
+        String conversation = issuance.issue(run.getUserId(), run.getProjectId(), ConversationIssuanceService.ASSIGNMENT_SCOPE);
+        orchestrator.noteAssignmentConversationStarted(conversation);
+        return conversation;
+    }
+
+    @Override
+    public Boolean modelRequestsSent(AssistantAssignmentRun run) {
+        Integer sent = orchestrator.assignmentModelRequestsSent(run.getConversationId());
+        return sent == null ? null : sent > 0;
+    }
+
+    @Override
+    public void release(AssistantAssignmentRun run) {
+        orchestrator.forgetAssignmentConversation(run.getConversationId());
     }
 
     @Override
@@ -110,7 +123,9 @@ class OrchestratorAssignmentRunner implements AssignmentRunner {
         if (state == null || AgentRunStateService.RunStatus.RUNNING.name().equals(state)) return Poll.running();
         ProjectAiMessage last = lastAssistant(conversation);
         if (AgentRunStateService.RunStatus.FINISHED.name().equals(state)) {
-            String text = last == null ? "" : AssignmentPrompt.visibleAnswer(last.getContent());
+            // 草稿只用最后一轮的回答（走查 B1）；重启后拿不到就从落库的整段按固定规则取
+            String text = AssignmentPrompt.finalAnswer(orchestrator.takeAssignmentFinalAnswer(conversation),
+                    last == null ? "" : last.getContent());
             return text.isBlank() ? Poll.failed(AssignmentTexts.EMPTY, null) : Poll.finished(text);
         }
         if (AgentRunStateService.RunStatus.AWAITING_INPUT.name().equals(state)) {

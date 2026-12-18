@@ -442,6 +442,15 @@ public class AssignmentCost {
         return new Estimated(micros.setScale(0, RoundingMode.CEILING), "USD");
     }
 
+    /**
+     * 命中提示缓存的输入按输入价的几分之几估（走查 B3）。厂商的缓存读价是输入价的 1/10（Anthropic、DeepSeek 命中、
+     * 新一代 OpenAI）到 1/4（Gemini 等）；取 1/4 这一头：估算仍是上沿，但不再把八成以上命中缓存的长对话按全价算。
+     * 只有少数旧模型（缓存价 1/2）会被低估，最多低估到实价的约六成；结清后一律换成实数。
+     */
+    static final BigDecimal CACHE_READ_SHARE = new BigDecimal("0.25");
+    /** 写入缓存按输入价的 1.25 倍（Anthropic / Qwen 显式缓存）。 */
+    static final BigDecimal CACHE_WRITE_SHARE = new BigDecimal("1.25");
+
     /** 一行用量的美元金额；算不出返回 null。 */
     private BigDecimal rowUsd(TokenUsage t) {
         boolean platform = PlatformUsageAccountant.SOURCE_PLATFORM.equals(t.getCostSource());
@@ -451,14 +460,36 @@ public class AssignmentCost {
         int prompt = t.getPromptTokens() == null ? 0 : t.getPromptTokens();
         int completion = t.getCompletionTokens() == null ? 0 : t.getCompletionTokens();
         if (prompt == 0 && completion == 0) return BigDecimal.ZERO;
+        BigDecimal share = inputShare(t, prompt);
         // 待对账的平台行先按平台目录的价钱估（桌面上能选的模型目录里都有价；复审 B），其次静态价目表，都没有才算不出
         if (platform) {
-            BigDecimal fromCatalog = catalogUsd(t.getModel(), prompt, completion);
-            if (fromCatalog != null) return fromCatalog;
+            BigDecimal input = catalogUsd(t.getModel(), prompt, 0);
+            BigDecimal output = catalogUsd(t.getModel(), 0, completion);
+            if (input != null && output != null) return input.multiply(share).add(output);
         }
         // 价目表里没有的模型：TokenUsageService 会回 0，这里不能信
         if (tokenUsage == null || AllowedModels.fromId(t.getModel()) == null) return null;
-        return tokenUsage.calculateCost(t.getModel(), prompt, completion);
+        // 分档按整段输入取（与 calculateCost 一致），再把输入那部分按缓存折扣缩小
+        BigDecimal all = tokenUsage.calculateCost(t.getModel(), prompt, completion);
+        BigDecimal input = tokenUsage.calculateCost(t.getModel(), prompt, 0);
+        return input.multiply(share).add(all.subtract(input));
+    }
+
+    /**
+     * 输入部分按缓存折扣后的价钱占全价的比例：(未命中 + 命中 × 1/4 + 写入 × 1.25) / 输入总数。
+     * 没回缓存字段的行（null）按全价——宁可估高，不当成命中。
+     */
+    static BigDecimal inputShare(TokenUsage t, int prompt) {
+        if (prompt <= 0) return BigDecimal.ONE;
+        long cached = Math.max(0, t.getCachedTokens() == null ? 0 : t.getCachedTokens());
+        long written = Math.max(0, t.getCacheWriteTokens() == null ? 0 : t.getCacheWriteTokens());
+        cached = Math.min(cached, prompt);
+        written = Math.min(written, prompt - cached);
+        long plain = prompt - cached - written;
+        BigDecimal weighted = BigDecimal.valueOf(plain)
+                .add(BigDecimal.valueOf(cached).multiply(CACHE_READ_SHARE))
+                .add(BigDecimal.valueOf(written).multiply(CACHE_WRITE_SHARE));
+        return weighted.divide(BigDecimal.valueOf(prompt), 12, RoundingMode.HALF_UP);
     }
 
     /** 平台目录里这个模型的价钱折成美元（目录按人民币标价时用账户汇率换算）；目录里没有、或换算不了返回 null。 */
