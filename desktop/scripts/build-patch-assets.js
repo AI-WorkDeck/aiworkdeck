@@ -229,7 +229,9 @@ async function main() {
   // 补丁的全部意义就是小。任何一次"大文件漏进排除规则"（v0.11.0 的 LOWA 引擎与
   // CJK 字体）都会静默把补丁涨成几十 MB，用户侧只会表现为"更新有点慢"而不会
   // 报错——所以在产出时就炸，别等用户发现。
-  const MAX_COMPONENT_MB = 8
+  // backend-app sits right at 8MB on its own (0.95.1: 7.999MB; 0.95.2 went 0.0xMB over), so 8 caught normal growth.
+  // 10 still catches a stray large file (those add tens of MB).
+  const MAX_COMPONENT_MB = 10
   const oversized = components.filter((c) => c.size > MAX_COMPONENT_MB * 1048576)
   if (oversized.length && !process.env.ALLOW_LARGE_PATCH) {
     console.error('[build-patch-assets] 补丁组件体积异常（多半是大文件漏进了排除规则）：')
