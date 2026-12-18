@@ -1,6 +1,6 @@
 /* SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors */
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
-/* 表格审阅 0.2.0。颜色、圆角、控件高度、动效时长全部是宿主 --awd-* 令牌（Obsidian Pine 浅/深）；
+/* 表格审阅 0.2.1。颜色、圆角、控件高度、动效时长全部是宿主 --awd-* 令牌（Obsidian Pine 浅/深）；
    宿主经 SDK 注入真实值，这里的值只是给老宿主的兜底。横向定位一律用逻辑属性，ar-SA 从右往左也成立。 */
 :root {
   --awd-font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
@@ -109,6 +109,7 @@ kbd { font-family: var(--awd-font-mono, 'JetBrains Mono', 'SF Mono', SFMono-Regu
 /* D. 表格（行虚拟化：固定行高 72px） */
 .tr-body { flex: 1; min-height: 0; display: flex; border-top: 1px solid var(--awd-border-subtle, #E3EAE6); }
 .grid-wrap { flex: 1; min-width: 0; overflow: auto; position: relative; outline: none; }
+.grid-wrap > .g-pad { position: absolute; top: 0; inset-inline-start: 0; width: 1px; height: 1px; pointer-events: none; }
 .side-slot { display: contents; }
 table.g { border-collapse: separate; border-spacing: 0; font-size: 12.5px; table-layout: fixed; width: max-content; min-width: 100%; }
 col.w-file { width: 240px; }
@@ -172,9 +173,11 @@ td.rowmsg { padding: 0 12px; color: var(--awd-text-2, #465250); font-size: 12px;
 td.rowmsg .rm { display: flex; align-items: center; gap: 10px; position: sticky; inset-inline-start: 252px; max-width: 640px; height: 71px; }
 td.rowmsg.err .rm > span { color: var(--awd-danger-text, #9A3A30); }
 td.rowmsg.warn .rm > span { color: var(--awd-warning-text, #8A6320); }
+td.rowmsg .rm > span.rm-hint, td.rowmsg.err .rm > span.rm-hint { color: var(--awd-text-2, #465250); }
 .g-empty { padding: 48px 16px; text-align: center; color: var(--awd-text-2, #465250); display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .g-empty b { color: var(--awd-text, #0B1F1C); font-weight: 600; }
 .g-empty[hidden] { display: none; }
+.g-empty p { margin: 0; max-width: 440px; font-size: 12.5px; }
 
 /* E. 右侧栏 */
 .side { position: relative; flex: none; width: min(var(--side-w, 400px), 48cqw); min-width: min(340px, 48cqw); border-inline-start: 1px solid var(--awd-border, #D2DDD7); background: var(--awd-surface, #F9FBFA); display: flex; flex-direction: column; min-height: 0; animation: sideIn var(--awd-motion-base, 220ms) cubic-bezier(.2,.8,.2,1); }
@@ -226,9 +229,11 @@ td.rowmsg.warn .rm > span { color: var(--awd-warning-text, #8A6320); }
 .seg button.on { background: var(--awd-surface, #F9FBFA); color: var(--awd-text, #0B1F1C); border-color: var(--awd-border-subtle, #E3EAE6); font-weight: 600; }
 .inp { width: 100%; min-height: var(--awd-control-md, 32px); padding: 5px 10px; border-radius: var(--awd-radius-md, 6px); border: 1px solid var(--awd-border, #D2DDD7); background: var(--awd-surface, #F9FBFA); color: var(--awd-text, #0B1F1C); font: inherit; font-size: 13px; }
 textarea.inp { resize: vertical; min-height: 60px; line-height: 1.5; }
+textarea.inp.ans-inp { min-height: 0; font-weight: 500; }
 .inp:focus { outline: none; border-color: var(--awd-accent, #1E4D45); box-shadow: 0 0 0 2px var(--awd-accent-soft, #E3EDE9); }
 .lbl { font-size: 11.5px; color: var(--awd-text-2, #465250); font-weight: 600; }
 .row-msg-side { padding: 10px 12px; border-radius: var(--awd-radius-sm, 4px); background: var(--awd-warning-soft, #F8F1E2); color: var(--awd-warning-text, #8A6320); font-size: 12.5px; }
+.row-msg-hint { margin: 10px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--awd-text-2, #465250); }
 .row-msg-side.err { background: var(--awd-danger-soft, #FAF0EE); color: var(--awd-danger-text, #9A3A30); }
 
 /* 问题 / 文件栏 */

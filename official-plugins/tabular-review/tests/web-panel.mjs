@@ -233,9 +233,9 @@ test('导出 Excel 带核对状态列与出处表；Word 是合法 docx；全部
   // 导出内容：直接用模型核对
   const ctx = p.w.__TR_STATE__
   const data = M.exportRows({ files: ctx.files, cells: ctx.cells, cols: ctx.T.cols, rows: ctx.T.rows, rv: ctx.T.rv, run: ctx.run, runFiles: ctx.runFiles }, ctx.T.rows, (k, prm) => k + (prm ? JSON.stringify(prm) : ''))
-  assert.deepEqual(data.main[0].slice(0, 4), ['panel.export.file', 'panel.export.folder', '控制权变更', '控制权变更 · panel.export.status'])
+  assert.deepEqual(data.main[0].slice(0, 6), ['panel.export.file', 'panel.export.folder', 'panel.export.fileStatus', '控制权变更', '控制权变更 · panel.export.reason', '控制权变更 · panel.export.status'])
   const r12 = data.main.find((r) => r[0] === '采购合同B.pdf')
-  assert.equal(r12[3], 'panel.cc.check')
+  assert.equal(r12[5], 'panel.cc.check')
   assert.ok(data.src.some((r) => r[5] === '乙方控股股东变更的，甲方有权解除本合同。'), '出处表带原文')
   p.q('[data-act="export"]').click(); await tick()
   p.q('[data-m="ex"][data-f="docx"]').click(); await tick(20)

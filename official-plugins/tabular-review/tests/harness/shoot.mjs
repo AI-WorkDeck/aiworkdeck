@@ -36,8 +36,17 @@ const SCENES = {
     await f.evaluate((sel) => { const el = document.querySelector(sel); el.value = '' }, box)
     await f.type(box, (await f.evaluate(() => document.documentElement.lang)).startsWith('zh') ? '以第二号补充协议为准' : 'Per amendment No. 2')
   } },
+  // 文字列的修改框：多行（film r1 #7）；右侧栏开着时选靠右的列，整列滚进视野、不留半截空白列（film r1 #9）
+  edittext: { scene: 'done', act: async (f, focus) => {
+    const col = await f.evaluate(() => { const th = [...document.querySelectorAll('th[data-col]')].reverse().find((x) => x.querySelector('.th-btn').title && x.dataset.col); return th && th.dataset.col })
+    await openCellById(f, focus, col)
+    await f.click('[data-act="edit"]')
+  } },
   budget: { scene: 'budget' },
   check: { scene: 'done', act: async (f) => { await f.click('[data-chip="c:check"]') } },
+  // AI 一格也没标需核对时点“需核对”：空表要说清为什么（film r1 #12）
+  checkempty: { scene: 'done', params: { nocheck: '1' }, act: async (f) => { await f.click('[data-chip="c:check"]') } },
+  exportmenu: { scene: 'done', act: async (f) => { await f.click('[data-act="export"]') } },
   signedout: { scene: 'signedout' },
   partial: { scene: 'done', act: async (f) => {
     const id = await f.evaluate(() => { const m = document.querySelector('.fmeta.warn'); return m && m.closest('tr').dataset.row })
@@ -88,7 +97,7 @@ for (const [name, spec] of Object.entries(SCENES)) {
       const file = name + '-' + theme + '-' + lang + '.png'
       if (only && !file.includes(only)) continue
       await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 })
-      await page.goto(base + '?' + new URLSearchParams({ scene: spec.scene, theme, lang }), { waitUntil: 'load' })
+      await page.goto(base + '?' + new URLSearchParams(Object.assign({ scene: spec.scene, theme, lang }, spec.params || {})), { waitUntil: 'load' })
       let frame = null
       for (let i = 0; i < 150 && !frame; i++) { frame = page.frames().find((f) => f.url().includes('/web/index.html')); if (!frame) await sleep(100) }
       if (!frame) throw new Error('plugin frame did not load for ' + file)

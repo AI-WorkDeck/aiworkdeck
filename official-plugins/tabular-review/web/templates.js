@@ -13,7 +13,7 @@
   const TEMPLATES = [
     { id: 'ma', cols: [
       { id: 'change_of_control', type: 'text', g: 1 },
-      { id: 'assignment', type: 'text' },
+      { id: 'assignment', type: 'text', g: 1 },
       { id: 'exclusivity', type: 'text', g: 1 },
       { id: 'term', type: 'text', g: 1 },
       { id: 'governing_law', type: 'text', g: 1 },

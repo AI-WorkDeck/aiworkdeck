@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// 表格审阅面板（0.2.0）：表始终在屏幕上；点格子在右侧栏看短答案、理由和原文上下文；
+// 表格审阅面板（0.2.1）：表始终在屏幕上；点格子在右侧栏看短答案、理由和原文上下文；
 // 表存在宿主文档库（docs.*），逐份读取由宿主运行（extract.*），插件只渲染和记录律师的确认与修改。
 (function () {
   'use strict';
@@ -32,7 +32,7 @@
     ai: { ready: true }, ui: { search: '', chip: null, filters: {}, sort: null },
     rows: [], sel: null, panel: null, panelW: 400, editing: false, draftShort: null, editQ: null, renaming: false,
     fileList: [], menu: null, toast: null, setup: null, passages: new Map(), justFilled: new Map(), pendingDelete: null, busy: false, fatal: null,
-    drafts: {}
+    drafts: {}, rereads: new Map(), rate: null, scanSeen: new Set()
   };
   const ctx = () => ({ files: S.files, cells: S.cells, cols: S.T ? S.T.cols : [], rows: S.T ? S.T.rows : [], rv: S.T ? S.T.rv : new Map(), run: S.run, runFiles: S.runFiles });
   const app = document.getElementById('app');
@@ -40,6 +40,7 @@
   let grid = null;
   let pollTimer = 0;
   let polling = false; let pollAgain = false;
+  let onResizeTimer = 0;
 
   // ---------------------------------------------------------------- 工具
   function errText(e) {
@@ -93,6 +94,7 @@
     }
     await loadFiles();
     await refreshAi();
+    try { const r = await window.awd.storage.get('rate'); if (r && r.centsPerCall > 0 && r.currency) S.rate = r; } catch (e) { /* 没记过单价 */ }
     await migrateLegacy();
     if (S.tables.length) {
       let last = null;
@@ -171,6 +173,7 @@
       mergeCells(res.cells, true);
       S.seq = res.maxSeq;
       applyStatus(await B.status({ tableId: S.T.id }));
+      noteFinishedRun();
     } catch (e) { toast(errText(e)); }
     S.phase = 'grid';
     S.busy = false;
@@ -212,7 +215,7 @@
     if (!next) return;
     if (pollAgain) { pollAgain = false; pollOnce(); return; }
     if (M.isActiveRun(S.run)) pollTimer = setTimeout(pollOnce, POLL_MS);
-    else { S.startedRunId = null; renderChrome(); }
+    else { noteFinishedRun(); S.startedRunId = null; renderChrome(); }
   }
   async function pollStep() {
     if (!S.T || !S.run) return false;
@@ -236,7 +239,7 @@
     return true;
   }
 
-  async function startRun(targets, label) {
+  async function startRun(targets, label, rereads) {
     if (!S.T || S.busy) return;
     if (!S.ai.ready) { toast(t('panel.err.aiUnavailable')); return; }
     if (M.isActiveRun(S.run)) { toast(t('panel.toast.busy')); return; }
@@ -249,6 +252,7 @@
     try {
       const res = await B.start(params);
       S.startedRunId = res.runId;
+      if (rereads) S.rereads.set(String(res.runId), rereads);
       S.runLabel = label || (plan.columns.length === 1 && plan.files.length > 1 ? plan.columns[0].title : null);
       S.run = { id: res.runId, status: 'queued', counts: { filesTotal: plan.files.length, filesDone: 0, cellsTotal: plan.cells, cellsDone: 0 } };
       S.runFiles = new Map(plan.files.map((f) => [f, { fileId: f, status: 'queued' }]));
@@ -364,27 +368,37 @@
     const idx = S.rows.findIndex((r) => r.fileId === fileId);
     if (grid && idx >= 0) grid.ensureRowVisible(idx);
     if (grid) grid.patchRows([prev, fileId].filter(Boolean));
-    ensureColVisible(colId);
     renderSide();
+    ensureColVisible(colId); // 右侧栏打开后表变窄，按变窄后的宽度算
     focusGrid();
   }
+  /** 选中格所在列整列露出在冻结的文件列之外；按列宽算，不靠渲染出来的位置（film r1 #9，LTR / RTL 同一算法） */
   function ensureColVisible(colId) {
-    const wrap = $('.grid-wrap'); if (!wrap) return;
-    const td = wrap.querySelector('td[data-cell="' + cssEsc(S.sel.row + '|' + colId) + '"]');
-    if (td && td.classList.contains('rowmsg')) return;
-    const fcol = wrap.querySelector('td.fcol, th.fcol');
-    if (!td || !td.getBoundingClientRect) return;
-    const tr = td.getBoundingClientRect(); const gr = wrap.getBoundingClientRect();
-    const fw = fcol ? fcol.offsetWidth : 0;
+    const wrap = $('.grid-wrap'); if (!wrap || !S.T || !grid) return;
+    const k = S.T.cols.findIndex((c) => c.id === colId); if (k < 0) return;
+    if (S.sel) { const td = wrap.querySelector('td[data-cell="' + cssEsc(S.sel.row + '|' + colId) + '"]'); if (td && td.classList.contains('rowmsg')) return; }
+    const view = wrap.clientWidth || 0;
+    if (!view) return;
+    const fileW = fileColW();
+    const starts = []; const ends = [];
+    let x = fileW;
+    S.T.cols.forEach((c) => { starts.push(x); x += colW(c); ends.push(x); });
+    // 表比面板窄时被拉满（没有横向滚动），按比例放大的列宽不用管
+    const tw = parseFloat(grid.table.style.width) || x;
+    if (tw <= view) return setPad(wrap, 0);
     const rtl = document.documentElement.dir === 'rtl';
-    // 冻结的文件列在行首（RTL 在右侧）；scrollLeft 增大总是让内容左移，两个方向同一个算法镜像（review-2407 #9）
-    if (!rtl) {
-      if (tr.left < gr.left + fw) wrap.scrollLeft -= gr.left + fw - tr.left;
-      else if (tr.right > gr.right) wrap.scrollLeft += tr.right - gr.right;
-    } else {
-      if (tr.right > gr.right - fw) wrap.scrollLeft += tr.right - (gr.right - fw);
-      else if (tr.left < gr.left) wrap.scrollLeft -= gr.left - tr.left;
-    }
+    // RTL 时 scrollLeft 从 0 往负数走；换成“从行首量起的距离”再算
+    const pos = Math.abs(wrap.scrollLeft || 0);
+    const r = M.scrollForColumn({ pos, fileW, view, starts, ends, index: k, max: tw - view });
+    setPad(wrap, r.over ? tw + r.over : 0);
+    if (r.pos !== pos) wrap.scrollLeft = rtl && r.pos ? -r.pos : r.pos;
+  }
+  /** 最后几列要贴着冻结列露出时，表尾补一段空白（一个不占版面的定位点把可滚动宽度撑到 w） */
+  function setPad(wrap, w) {
+    let pad = wrap.querySelector(':scope > .g-pad');
+    if (!w) { if (pad) pad.remove(); return; }
+    if (!pad) { pad = h('div', { class: 'g-pad', attrs: { 'aria-hidden': 'true' } }); wrap.appendChild(pad); }
+    pad.style.insetInlineStart = (w - 1) + 'px';
   }
   function cssEsc(s) { return String(s).replace(/["\\]/g, '\\$&'); }
   function focusGrid() { const g = $('.grid-wrap'); if (g && document.activeElement !== g && !isTyping()) g.focus({ preventScroll: true }); }
@@ -441,7 +455,11 @@
     if (!cc || cc.info.locked || cc.info.kind === 'rowmsg') return;
     startRun([[cc.r.fileId, cc.c.id]], cc.c.title);
   }
-  function rerunRow(fileId) { startRun(M.rowTargets(fileId, ctx())); }
+  function rerunRow(fileId) {
+    const row = S.T.rows.find((r) => r.fileId === fileId);
+    const bad = row && M.rowBad(M.fileState(row, ctx()));
+    startRun(M.rowTargets(fileId, ctx()), null, bad ? [fileId] : null);
+  }
   function rerunCol(colId) { const c = S.T.cols.find((x) => x.id === colId); startRun(M.columnTargets(colId, ctx()), c && c.title); }
   function runPending() { startRun(M.pendingTargets(ctx(), t)); }
 
@@ -450,7 +468,13 @@
     const f = S.files.get(cc.r.fileId);
     const loc = Object.assign({}, q.locator || {});
     if (!loc.type) loc.type = M.extOf(f && f.path) === 'pdf' ? 'pdf' : 'docx';
-    if (!loc.quote) loc.quote = q.text;
+    // 一段之内的引文发全文：宿主先找整句、找不到再自己按词边界截短（locator.quote 在后端截成 120 字，会停在词中间）；
+    // 跨段的引文宿主会把换行压成空格、整句找不到，仍发定位句
+    // 宿主的 occurrence 数的是定位句出现的次数，多段拼起来（“…”）的也不是原文：这两种仍发定位句（review-2408-b #2）
+    const full = String(q.text || '');
+    const flat = (x) => String(x || '').replace(/\s+/g, '');
+    if (full && !/[\r\n]/.test(full) && (loc.occurrence || 1) === 1 && full.indexOf('\u2026') < 0 && (!loc.quote || flat(full).indexOf(flat(loc.quote)) >= 0)) loc.quote = full;
+    else if (!loc.quote) loc.quote = full;
     try {
       await window.awd.call('ui.openFile', { fileId: cc.r.fileId, path: f ? f.path : cc.r.pathAtAdd, locator: loc });
     } catch (e) { toast(errText(e)); }
@@ -626,9 +650,65 @@
     const d = new Date(); const p = (n) => String(n).padStart(2, '0');
     return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes());
   }
+  /**
+   * extract.passage 与 docs.* 共用宿主每（插件，用户）每分钟 300 次的额度（PLUGIN_SPEC §8.4）。导出取上下文在一分钟里
+   * 最多用 PASSAGE_PER_MIN 次，其余额度留给确认 / 修改 / 存视图；右侧栏的单次读取也记进来但不拦。
+   */
+  const PASSAGE_PER_MIN = 120;
+  const PASSAGE_BEFORE = 400; // 右侧栏与导出同一个前文长度：条款号从前文里找，长度不同位置就随谁先取而变
+  const passageTimes = [];
+  function passageBudget() {
+    const now = Date.now();
+    while (passageTimes.length && now - passageTimes[0] > 60000) passageTimes.shift();
+    return PASSAGE_PER_MIN - passageTimes.length;
+  }
+  /**
+   * 导出前把每处引文的上下文取齐（出处表的“位置”要从前文里找条款号，film r1 #15）。已取过的复用；
+   * 同时最多 6 个请求；超出本分钟的份额或遇到额度错误就停，这些不记成取不到（下次导出再取）。
+   * 返回 { done, total }：done 是已有结果的（取到，或宿主说引文不存在）。
+   */
+  async function loadPassagesFor(rows) {
+    const c = ctx(); const keys = new Map();
+    rows.forEach((r) => {
+      if (M.extOf(M.fileLabel(r, c).path) === 'pdf') return; // PDF 有页码，不用取
+      c.cols.forEach((col) => {
+        const cell = c.cells.get(M.cellKey(r.fileId, col.id));
+        if (!cell || cell.basis !== 'clause') return;
+        const qs = (cell.quotes || []).concat(M.oldQuotes(cell));
+        qs.forEach((q) => { const key = passageKey(r.fileId, q); if (!keys.has(key)) keys.set(key, [r.fileId, q, key]); });
+      });
+    });
+    const settled = (p) => p && (p.state === 'ok' || (p.state === 'err' && !p.retry));
+    const list = [...keys.values()].filter(([, , k]) => !settled(S.passages.get(k)));
+    let next = 0; let stop = false;
+    const worker = async () => {
+      while (!stop && next < list.length) {
+        if (passageBudget() <= 0) { stop = true; break; }
+        const [fid, q, key] = list[next++];
+        passageTimes.push(Date.now());
+        const loc = q.locator || {};
+        try {
+          const params = { tableId: S.T.id, fileId: fid, quote: loc.quote || q.text, before: PASSAGE_BEFORE, after: 200 };
+          if (loc.occurrence) params.occurrence = loc.occurrence;
+          const data = await B.passage(params);
+          S.passages.set(key, { state: 'ok', data, q });
+        } catch (e) {
+          if (e && e.code === 'not_found') S.passages.set(key, { state: 'err', q });
+          else if (e && e.code === 'quota_exceeded') stop = true;
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(6, list.length) }, worker));
+    let done = 0;
+    keys.forEach((v, k) => { if (settled(S.passages.get(k))) done++; });
+    return { done, total: keys.size };
+  }
   async function exportAs(fmt, filtered) {
     const rows = filtered ? S.rows : M.activeRows(ctx());
-    const data = M.exportRows(ctx(), rows, t);
+    if (rows.length > 20) toast(t('panel.toast.exporting'));
+    const got = await loadPassagesFor(rows);
+    const passageOf = (fid, q) => { const p = S.passages.get(passageKey(fid, q)); return p && p.state === 'ok' ? p.data : null; };
+    const data = M.exportRows(ctx(), rows, t, { passageOf });
     const base = String(S.T.name || t('panel.title')).replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80) + (filtered ? t('panel.export.filteredSuffix') : '');
     const name = base + '-' + stamp() + '.' + fmt;
     let bytes;
@@ -642,9 +722,12 @@
         rows: rows.map((r) => {
           const fs = M.fileState(r, c);
           const lab = M.fileLabel(r, c);
-          return [{ main: lab.name, sub: prettyFolder(lab.folder) }].concat(c.cols.map((col) => {
+          // 读不了的文件：原因只在文件格里写一次，问题格留空（film r1 #15）
+          const bad = M.rowBad(fs);
+          const first = { main: lab.name, sub: prettyFolder(lab.folder) + (bad ? (lab.folder ? '\n' : '') + M.fileReason(fs, t) : fs.cat === 'partial' ? (lab.folder ? '\n' : '') + t('panel.file.partial', { p: fs.pct }) : '') };
+          return [first].concat(c.cols.map((col) => {
+            if (bad) return { main: '' };
             const ci = M.cellInfo(r, col, c, t, fs);
-            if (ci.kind === 'rowmsg') return { main: M.fileReason(fs, t) };
             if (ci.kind === 'notReached') return { main: ci.failed ? t('panel.v.notRead') : t('panel.v.notReached') };
             if (ci.kind !== 'answer') return { main: '—' };
             const tag = ci.cat === 'check' ? (ci.d.mismatch ? t('panel.tag.mismatch') : t('panel.cc.check')) : ci.cat === 'confirmed' || ci.cat === 'edited' || ci.cat === 'stale' ? t('panel.cc.' + ci.cat) : '';
@@ -652,13 +735,20 @@
           }));
         }),
         appendixTitle: t('panel.side.src'),
-        appendix: data.src.slice(1).map((s) => ({ heading: s[0] + ' · ' + s[1] + (s[4] ? ' · ' + s[4] : ''), text: s[5], struck: s[4] === t('panel.src.old') }))
+        appendix: data.src.slice(1).map((s) => ({ heading: s[0] + ' · ' + s[1] + (s[4] ? ' · ' + s[4] : ''), text: s[5], struck: String(s[4]).startsWith(t('panel.src.old')) }))
       });
     }
     try {
-      await window.awd.call('files.download', { name, data: bytes });
-      toast(t('panel.toast.exported', { f: name }));
-    } catch (e) { toast(errText(e)); }
+      const res = await window.awd.call('files.download', { name, data: bytes });
+      // 宿主存好了（saved:true）会自己说存在哪里、给「打开 / 在访达中显示」，插件不再说“已开始下载”
+      const saved = !!(res && res.saved === true);
+      // 没取齐的引文位置说清楚，不让出处表悄悄留空（review-2408 #1）
+      if (got.done < got.total) toast((saved ? '' : t('panel.toast.exported', { f: name }) + (/^(zh|ja)/.test(locale) ? '。' : '. ')) + t('panel.toast.whereSome', { x: got.done, y: got.total }), null, null, 10000);
+      else if (!saved) toast(t('panel.toast.exported', { f: name }));
+    } catch (e) {
+      if (e && e.code === 'cancelled') return; // 用户自己关了另存为对话框
+      toast(errText(e));
+    }
   }
 
   // ---------------------------------------------------------------- 渲染：外壳
@@ -711,17 +801,19 @@
     const est = R.estimate || {};
     const currency = cost.currency || est.currency;
     const active = M.isActiveRun(R);
+    const estCents = est.cents != null ? est.cents : cost.estimateCents;
+    const estText = estCents != null && currency ? money(estCents, currency) : '';
     let costFrag = '';
-    if (cost.settled && cost.settledCents != null) costFrag = t('panel.cost.settled', { c: money(cost.settledCents, currency) });
-    else if (cost.estimateCents != null && currency) {
-      if (active) {
-        const frac = est.calls > 0 ? Math.min(1, (c.calls || 0) / est.calls) : 0;
-        costFrag = c.calls ? t('panel.cost.soFar', { c: money(cost.estimateCents * frac, currency) }) : '';
-      } else costFrag = t('panel.cost.about', { c: money(cost.estimateCents, currency) });
-    }
+    if (active) {
+      // 运行中：已花多少 + 宿主给的预计总数（film r1 #3）
+      const spent = c.calls ? M.runCents(R) : null;
+      if (spent != null && currency) costFrag = estText ? t('panel.cost.soFarOf', { c: money(spent, currency), e: estText }) : t('panel.cost.soFar', { c: money(spent, currency) });
+      else if (estText) costFrag = t('panel.cost.estimate', { e: estText });
+    } else costFrag = finishedCost(R);
     let text; let cls = '';
     if (R.status === 'awaiting_confirmation') {
-      text = S.startedRunId === R.id ? t('panel.st.confirming', { calls: est.calls || '' }) : t('panel.st.confirmingOther'); cls = 'warn'; costFrag = '';
+      text = S.startedRunId === R.id ? t('panel.st.confirming', { calls: est.calls || '' }) : t('panel.st.confirmingOther'); cls = 'warn';
+      costFrag = S.startedRunId === R.id && estText ? t('panel.cost.estimate', { e: estText }) : '';
     } else if (active) {
       cls = 'busy';
       if (S.runLabel) text = t('panel.st.runningCol', { col: S.runLabel, d: c.cellsDone || 0, n: c.cellsTotal || 0 });
@@ -735,7 +827,76 @@
       text = k ? t('panel.st.doneFailed', { k }) : t('panel.st.done');
       if (k) cls = 'warn';
     }
+    // 扫描件的云端识别另行计费、不在这些金额里：表里有扫描件才说（老宿主不带 ocr 就不说，contract-changes 29）
+    const ocrApart = cost.ocr === 'billed_separately' || (R.tableCost && R.tableCost.ocr === 'billed_separately');
+    if (costFrag && ocrApart && M.hasScan(ctx(), S.scanSeen)) costFrag += ' · ' + t('panel.cost.ocrApart');
     return { text: costFrag ? text + ' · ' + costFrag : text, cls, pct: active ? pctOf(R) : 0, active, title: R.error || '' };
+  }
+  /**
+   * 跑完的运行：这张表一共花了多少（表里记下的每次运行之和），有过不止一次运行时也写本次花了多少；
+   * 一次什么也没做的重跑（0）不显示成“花费 $0.00”顶掉之前的花费（film r1 #11）
+   */
+  function finishedCost(R) {
+    const mine = M.runCents(R);
+    const cur = (R.cost && R.cost.currency) || (R.estimate && R.estimate.currency);
+    const tot = M.tableCost(S.T && S.T.runs, R);
+    if (tot && tot.runs > 1 && tot.cents > 0) {
+      // 宿主给的 tableCost 数的就是全表；老宿主用插件自己的账：只有表里每次运行都记进了账（格子上的 runId 都在账上、
+      // 没有别的币种）才叫“全表合计”，否则说清是几次的合计
+      const known = new Set(S.T.runs.keys()); known.add(M.safeId(R.id, 'run'));
+      let whole = !tot.skipped;
+      if (whole && !tot.whole) S.cells.forEach((c) => { if (c.runId != null && !known.has(M.safeId(c.runId, 'run'))) whole = false; });
+      const all = whole ? t('panel.cost.total', { c: money(tot.cents, tot.currency) }) : t('panel.cost.recorded', { n: tot.runs, c: money(tot.cents, tot.currency) });
+      return mine > 0 && cur ? t('panel.cost.thisRun', { c: money(mine, cur) }) + ' · ' + all : all;
+    }
+    if (!(mine > 0) || !cur) return '';
+    return R.cost && R.cost.settled && R.cost.settledCents != null ? t('panel.cost.settled', { c: money(mine, cur) }) : t('panel.cost.about', { c: money(mine, cur) });
+  }
+  /** 运行结束（或打开表时看到的是已结束的运行）：记进表的花费账、记下单价给下次预估、告诉用户重读的结果 */
+  function noteFinishedRun() {
+    const R = S.run; const T = S.T;
+    if (!T || !R || M.isActiveRun(R) || R.status === 'awaiting_confirmation') return;
+    const cents = M.runCents(R);
+    const cur = (R.cost && R.cost.currency) || (R.estimate && R.estimate.currency);
+    if (cents != null && cur && !T.ledgerReadOnly) {
+      const id = M.safeId(R.id, 'run');
+      const v = { cents: Math.round(cents * 100) / 100, currency: cur, settled: !!(R.cost && R.cost.settled) };
+      const prev = T.runs.get(id);
+      T.unsavedRuns = T.unsavedRuns || new Set();
+      if (!prev || prev.cents !== v.cents || prev.currency !== v.currency || prev.settled !== v.settled) {
+        T.runs.set(id, Object.assign({ at: R.finishedAt || new Date().toISOString() }, v));
+        T.unsavedRuns.add(id);
+      }
+      // 之前没写进去的（额度、网络）这次一并补记；只有没有写权限才不再写
+      if (T.unsavedRuns.size) {
+        const ids = [...T.unsavedRuns]; const set = {};
+        ids.forEach((k) => { set['run:' + k] = T.runs.get(k); });
+        B.patch(T.id, set).then((res) => { ids.forEach((k) => T.unsavedRuns.delete(k)); (res && res.entries || []).forEach((e) => T.versions.set(e.key, e.version)); })
+          .catch((e) => { if (e && e.code === 'permission_denied') T.ledgerReadOnly = true; }); // 只读成员写不进：只显示本次的花费
+      }
+    }
+    const calls = R.counts && R.counts.calls;
+    if (cents > 0 && calls > 0 && cur) {
+      S.rate = { centsPerCall: cents / calls, currency: cur };
+      try { window.awd.storage.set('rate', S.rate); } catch (e) { /* 存不下就只用这次 */ }
+    }
+    const ids = S.rereads.get(String(R.id));
+    if (ids) {
+      S.rereads.delete(String(R.id));
+      const c = ctx();
+      ids.forEach((fid) => {
+        const row = T.rows.find((r) => r.fileId === fid); if (!row) return;
+        const fs = M.fileState(row, c);
+        const name = M.fileLabel(row, c).name;
+        // 宿主只有“扫描件没开识别”这一句按运行语言写（简繁中文或英文，写明去设置里哪一项改，contract-changes 27），
+        // 运行语言与界面一致且是中英文时优先用它；其余原因宿主只写中文或英文（繁体也是简体），一律用插件自己按失败类翻译的原因与提示（review-2408-b #3）
+        const rf = S.runFiles && S.runFiles.get(String(fid));
+        const detail = M.ocrOff(fs) && R.language === locale && /^(zh|en)/i.test(locale) ? String((rf && rf.failureDetail) || '').trim().replace(/[。．.!！\s]+$/u, '') : '';
+        if (M.rowBad(fs) && detail) toast(t('panel.toast.rereadStill', { f: name, why: detail }), null, null, 10000);
+        else if (M.rowBad(fs)) toast(t('panel.toast.rereadStill', { f: name, why: M.fileReason(fs, t) }) + (M.ocrOff(fs) ? (/^(zh|ja)/.test(locale) ? '' : ' ') + t('panel.file.ocrHint') : ''), null, null, 8000);
+        else toast(t('panel.toast.rereadOk', { f: name }));
+      });
+    }
   }
   /** 额度用完或插件被停用而提前结束的 partial（contract-changes 17/18）：要说原因、给“继续运行”（review-2407 #3） */
   function stoppedEarly(R) { return !!R && R.status === 'partial' && (!!R.error || R.remainingFiles > 0); }
@@ -795,7 +956,9 @@
     const queuedLbl = M.isActiveRun(S.run) ? t('panel.fc.queued') : t('panel.fc.toread');
     const chip = (k, key, num, lbl, warn) => {
       const on = !!(S.ui.chip && S.ui.chip.k === k && S.ui.chip.v === key);
-      return h('button', { class: 'chip' + (on ? ' on' : '') + (num ? '' : ' zero') + (warn ? ' warn' : ''), data: { chip: k + ':' + key }, attrs: { 'aria-pressed': String(on) } },
+      // 待确认（AI 答了、你还没确认）与需核对（AI 自己标出没把握）字面相近：悬停说清区别（film r1 #12）
+      const tip = k === 'c' && (key === 'todo' || key === 'check') ? t('panel.cc.' + key + 'Tip') : null;
+      return h('button', { class: 'chip' + (on ? ' on' : '') + (num ? '' : ' zero') + (warn ? ' warn' : ''), data: { chip: k + ':' + key }, title: tip, attrs: { 'aria-pressed': String(on) } },
         key === 'confirmed' ? ic('check', 'mk ok') : key === 'edited' ? ic('pen', 'mk ed') : null,
         lbl + ' ', h('b', { text: String(num) }), on ? ic('x', 'sm x') : null);
     };
@@ -813,6 +976,17 @@
 
   // ---------------------------------------------------------------- 表格
   const DEFAULT_W = { file: 240, yesno: 168, date: 140, amount: 200, text: 220, quote: 260 };
+  const colW = (c) => { const w = (S.T.view && S.T.view.widths) || {}; return w[c.id] || DEFAULT_W[c.type] || 220; };
+  /** 冻结的文件列宽度：与 panel.css 的断点一致（插件宽 ≤900 时 190，窗口 ≤700 时 132） */
+  function fileColW() {
+    const v = (S.T.view && S.T.view.widths) || {};
+    if (v.__file) return v.__file;
+    const tr = $('.tr');
+    if (window.innerWidth && window.innerWidth <= 700) return 132;
+    if (tr && tr.clientWidth && tr.clientWidth <= 900) return 190;
+    return DEFAULT_W.file;
+  }
+  const tableW = () => fileColW() + S.T.cols.reduce((n, c) => n + colW(c), 0);
   function setupGrid() {
     const wrap = $('.grid-wrap');
     grid = G.createGrid({
@@ -821,7 +995,9 @@
       renderColgroup(cg) {
         const widths = (S.T.view && S.T.view.widths) || {};
         cg.append(h('col', { class: 'w-file', style: widths.__file ? { width: widths.__file + 'px' } : null }));
-        S.T.cols.forEach((c) => cg.append(h('col', { data: { col: c.id }, style: { width: (widths[c.id] || DEFAULT_W[c.type] || 220) + 'px' } })));
+        S.T.cols.forEach((c) => cg.append(h('col', { data: { col: c.id }, style: { width: colW(c) + 'px' } })));
+        // 表宽写死成各列之和：table-layout: fixed 只有在表有确定宽度时才按列宽排，否则长答案会把列撑宽（film r1 #4）
+        if (cg.parentNode) cg.parentNode.style.width = tableW() + 'px';
       },
       renderHead(thead) {
         const tr = h('tr');
@@ -841,10 +1017,19 @@
       },
       renderEmpty() {
         if (!M.activeRows(ctx()).length && !S.ui.search && !S.ui.chip) return h('div', { class: 'g-empty' }, h('b', { text: t('panel.grid.noRowsAll') }), h('button', { class: 'btn sm', data: { act: 'files' }, text: t('panel.btn.files') }));
-        return h('div', { class: 'g-empty' }, h('b', { text: t('panel.grid.noRows') }), h('button', { class: 'btn sm', data: { act: 'clearFilters' }, text: t('panel.menu.clearFilter') }));
+        return h('div', { class: 'g-empty' }, h('b', { text: t('panel.grid.noRows') }), emptyWhy() ? h('p', { text: emptyWhy() }) : null,
+          h('button', { class: 'btn sm', data: { act: 'clearFilters' }, text: t('panel.menu.clearFilter') }));
       },
       renderRow
     });
+  }
+  /** 筛选后一行都没有时说清为什么（film r1 #12） */
+  function emptyWhy() {
+    const ch = S.ui.chip;
+    if (ch && ch.k === 'c' && ch.v === 'check') return t('panel.grid.noCheck');
+    if (ch) return t('panel.grid.noChip', { c: ch.k === 'f' ? (ch.v === 'queued' ? t(M.isActiveRun(S.run) ? 'panel.fc.queued' : 'panel.fc.toread') : t('panel.fc.' + ch.v)) : t('panel.cc.' + ch.v) });
+    if (S.ui.search) return t('panel.grid.noSearch', { q: S.ui.search });
+    return '';
   }
   function staleCols() {
     const out = new Set();
@@ -878,11 +1063,14 @@
     if (M.rowBad(fs)) {
       const err = fs.cat !== 'failed';
       let act = null;
+      let hint = null;
       if (fs.cat === 'failed') act = h('button', { class: 'btn xs', data: { rowact: 'retry', row: row.fileId }, disabled: !S.ai.ready, text: t('panel.btn.retry') });
-      else if (fs.cls === 'no_text_layer' || fs.cls === 'ocr_not_allowed') act = h('button', { class: 'btn xs', data: { rowact: 'retry', row: row.fileId }, disabled: !S.ai.ready, title: t('panel.file.ocrHint'), text: t('panel.btn.reread') });
+      // 扫描件：OCR 没开时重读什么也不会发生，只说原因和去哪里开（film r1 #5）；开了但识别失败的才给重读
+      else if (M.ocrOff(fs)) hint = h('span', { class: 'rm-hint', text: t('panel.file.ocrHint') });
+      else if (fs.cls === 'no_text_layer') act = h('button', { class: 'btn xs', data: { rowact: 'retry', row: row.fileId }, disabled: !S.ai.ready, text: t('panel.btn.reread') });
       const selBad = selRow ? ' sel' : '';
       tr.append(h('td', { class: 'rowmsg ' + (err ? 'err' : 'warn') + selBad, data: { cell: row.fileId + '|' + (S.T.cols[0] ? S.T.cols[0].id : '') }, attrs: { colspan: String(S.T.cols.length) } },
-        h('div', { class: 'rm' }, h('span', { text: M.fileReason(fs, t) }), act)));
+        h('div', { class: 'rm' }, h('span', { text: M.fileReason(fs, t) }), hint, act)));
       return tr;
     }
     S.T.cols.forEach((col) => tr.append(renderCell(row, col, fs)));
@@ -920,9 +1108,9 @@
     if (info.cat === 'stale') {
       out.push(h('div', { class: 'v' }, h('span', { class: 't num', text: d.text }), h('span', { class: 'tag mute', text: t('panel.cc.stale') })));
     } else if (!d.edited && (d.mismatch || (col.type === 'yesno' && d.short === 'check'))) {
-      out.push(h('div', { class: 'v' }, mk, h('span', { class: 'tag warn', text: d.mismatch ? t('panel.tag.mismatch') : t('panel.cc.check') })));
+      out.push(h('div', { class: 'v' }, mk, h('span', { class: 'tag warn', text: d.mismatch ? t('panel.tag.mismatch') : t('panel.cc.check'), title: d.check || null })));
     } else {
-      const tag = !d.edited && info.cat === 'check' ? h('span', { class: 'tag warn', text: t('panel.cc.check') }) : null;
+      const tag = !d.edited && info.cat === 'check' ? h('span', { class: 'tag warn', text: t('panel.cc.check'), title: d.check || null }) : null;
       out.push(h('div', { class: 'v' }, mk, h('span', { class: 't num', text: d.text }), tag));
     }
     if (d.why) out.push(h('div', { class: 'why', text: d.why }));
@@ -975,11 +1163,13 @@
     if (info.kind === 'rowmsg') {
       const fs = info.fs;
       body.push(h('div', { class: 'row-msg-side' + (fs.cat === 'failed' ? '' : ' err'), text: M.fileReason(fs, t) }));
-      if (fs.cat === 'failed') foot.push(h('button', { class: 'btn sm primary', data: { rowact: 'retry', row: r.fileId }, disabled: !S.ai.ready }, ic('redo', 'sm'), t('panel.btn.retry')));
-      else if (fs.cls === 'no_text_layer' || fs.cls === 'ocr_not_allowed') {
-        body.push(h('p', { class: 'ans-q', text: t('panel.file.ocrHint') }));
-        foot.push(h('button', { class: 'btn sm', data: { rowact: 'retry', row: r.fileId }, disabled: !S.ai.ready }, ic('redo', 'sm'), t('panel.btn.reread')));
-      }
+      const busy = M.isActiveRun(S.run);
+      if (fs.cat === 'failed') foot.push(h('button', { class: 'btn sm primary', data: { rowact: 'retry', row: r.fileId }, disabled: !S.ai.ready || busy }, ic('redo', 'sm'), t('panel.btn.retry')));
+      else if (M.ocrOff(fs)) {
+        // 用户去设置里开了 OCR 之后才有用：按钮写明前提，结果用提示条告诉他（film r1 #5）
+        body.push(h('p', { class: 'row-msg-hint', text: t('panel.file.ocrHint') }));
+        foot.push(h('button', { class: 'btn sm', data: { rowact: 'retry', row: r.fileId }, disabled: !S.ai.ready || busy }, ic('redo', 'sm'), t('panel.btn.rereadOcr')));
+      } else if (fs.cls === 'no_text_layer') foot.push(h('button', { class: 'btn sm', data: { rowact: 'retry', row: r.fileId }, disabled: !S.ai.ready || busy }, ic('redo', 'sm'), t('panel.btn.reread')));
     } else if (info.kind === 'running' || (info.kind === 'queued' && !info.old)) {
       body.push(h('span', { class: 'skel' }), h('span', { class: 'skel' }));
     } else if (info.kind === 'notRun') {
@@ -998,16 +1188,17 @@
       const tag = info.cat === 'stale' ? h('span', { class: 'tag mute', text: t('panel.tag.stale') })
         : info.cat === 'confirmed' ? h('span', { class: 'tag ok', text: t('panel.cc.confirmed') })
           : info.cat === 'edited' ? h('span', { class: 'tag ed', text: t('panel.cc.edited') })
-            : info.cat === 'check' && !(c.type === 'yesno' && !d.mismatch) ? h('span', { class: 'tag warn', text: d.mismatch ? t('panel.tag.mismatch') : t('panel.cc.check') }) : null;
+            : info.cat === 'check' && !(c.type === 'yesno' && d.short === 'check' && !d.mismatch) ? h('span', { class: 'tag warn', text: d.mismatch ? t('panel.tag.mismatch') : t('panel.cc.check') }) : null;
       const big = d.mismatch && !d.edited ? d.why : (c.type === 'yesno' && d.short === 'check' && !d.edited ? t('panel.cc.check') : d.text);
       body.push(h('div', { class: 'ans' }, h('span', { class: 'big' + (d.silent && !d.edited ? ' none' : ''), text: big || '—' }), tag));
       if (info.reconfirm) body.push(h('div', { class: 'ans-edit-was', text: t('panel.side.reconfirm') }));
       const why = d.mismatch && !d.edited ? '' : d.why;
       if (why) body.push(h('div', { class: 'ans-why', text: why }));
+      if (info.cat === 'check' && d.check) body.push(h('div', { class: 'ans-why ans-check', text: d.check }));
       if (d.edited && cell) body.push(h('div', { class: 'ans-edit-was', text: t('panel.side.aiWas', { v: M.display(cell, c, null, t).text || '—' }) }));
       if (S.editing) body.push(editBox(cc));
       const quotes = (cell && cell.quotes) || [];
-      const old = cell && cell.conflict && cell.conflict.kind === 'amended' ? (cell.conflict.quotes || []) : [];
+      const old = M.oldQuotes(cell);
       const n = quotes.length + old.length;
       body.push(h('div', { class: 'src-h', text: n > 1 ? t('panel.side.srcN', { n }) : t('panel.side.src') }));
       if (!n) body.push(h('p', { class: 'src-none', text: cell && cell.basis === 'silent' ? t('panel.side.noSrc') : (cell ? t('panel.side.noQuote') : t('panel.side.legacy')) }));
@@ -1053,12 +1244,14 @@
   async function fetchPassage(fileId, q, key) {
     const loc = q.locator || {};
     try {
-      const params = { tableId: S.T.id, fileId, quote: loc.quote || q.text, before: 200, after: 200 };
+      const params = { tableId: S.T.id, fileId, quote: loc.quote || q.text, before: PASSAGE_BEFORE, after: 200 };
       if (loc.occurrence) params.occurrence = loc.occurrence;
+      passageTimes.push(Date.now());
       const data = await B.passage(params);
       S.passages.set(key, { state: 'ok', data, q });
     } catch (e) {
-      S.passages.set(key, { state: 'err', q });
+      // 只有“引文不存在”是定论；额度、网络错误这次先不显示，导出时会再取
+      S.passages.set(key, { state: 'err', q, retry: !(e && e.code === 'not_found') });
     }
     if (S.panel === 'cell') renderSide();
   }
@@ -1078,7 +1271,19 @@
         note, btns);
     }
     const v = cur ? cur.value : (info.d && !info.d.silent && !info.d.mismatch ? info.d.text : '');
-    return h('div', { class: 'edit-box' }, h('input', { class: 'inp', attrs: { id: 'ed-v', maxlength: '2000', 'aria-label': t('panel.side.answer') }, value: draft('ed-v', v || '') }), note, btns);
+    // 答案常是一整句：多行框，行数跟着内容走（film r1 #7）
+    const ans = h('textarea', { class: 'inp ans-inp', attrs: { id: 'ed-v', maxlength: '2000', 'aria-label': t('panel.side.answer') } });
+    ans.value = draft('ed-v', v || '');
+    fitRows(ans);
+    return h('div', { class: 'edit-box' }, ans, note, btns);
+  }
+  /** 多行框的行数：按内容估（每行约 26 个汉字 / 50 个西文字符），2 到 10 行 */
+  function fitRows(el) {
+    const lines = String(el.value || '').split('\n').reduce((n, ln) => {
+      const w = [...ln].reduce((x, ch) => x + (/[\u0000-\u024f]/.test(ch) ? 1 : 2), 0);
+      return n + Math.max(1, Math.ceil(w / 52));
+    }, 0);
+    el.rows = Math.max(2, Math.min(10, lines));
   }
 
   function sideQuestions() {
@@ -1202,18 +1407,22 @@
     else if (n * c > M.LIMITS.cells) { msg = t('panel.err.limit.cells', { n: M.LIMITS.cells }); ok = false; }
     else {
       const e = M.estimate(n, c, lastRate());
-      msg = e.cents != null ? t('panel.setup.est', { n, c, calls: e.calls, cost: money(e.cents, e.currency), min: e.minutes }) : t('panel.setup.estNoCost', { n, c, calls: e.calls, min: e.minutes });
+      msg = e.cents != null ? t('panel.setup.est', { n, c, calls: e.calls, cost: money(e.cents, e.currency), min: e.minutes }) : t('panel.setup.estCostLater', { n, c, calls: e.calls, min: e.minutes });
     }
     foot.append(h('span', { class: 'est', text: msg }));
     if (S.tables.length && S.setup.prev) foot.append(h('button', { class: 'btn', data: { act: 'setupCancel' }, text: t('panel.btn.cancel') }));
     foot.append(h('button', { class: 'btn primary', data: { act: 'startRun' }, disabled: !ok }, ic('play', 'sm'), t('panel.btn.run')));
   }
+  /** 每次调用约多少钱：这张表最近一次运行的，没有就用上次任何一张表记下的（storage 'rate'）；都没有返回 null */
   function lastRate() {
-    const R = S.lastRunForRate || S.run;
-    if (!R || !R.cost || !R.estimate || !(R.estimate.calls > 0)) return null;
-    const cents = R.cost.settled && R.cost.settledCents != null ? R.cost.settledCents : R.cost.estimateCents;
-    if (cents == null) return null;
-    return { centsPerCall: cents / Math.max(1, (R.counts && R.counts.calls) || R.estimate.calls), currency: R.cost.currency };
+    const R = S.run;
+    if (R && R.cost && R.estimate && R.estimate.calls > 0) {
+      // 没结算时 runCents 已按发出的调用折算，除以同一个调用数（取消的运行不能用整次估算除以已发的几次）
+      const calls = (R.counts && R.counts.calls) || 0;
+      const cents = M.runCents(R);
+      if (cents != null && cents > 0) return { centsPerCall: cents / (calls || R.estimate.calls), currency: R.cost.currency || R.estimate.currency };
+    }
+    return S.rate && S.rate.centsPerCall > 0 && S.rate.currency ? S.rate : null;
   }
 
   // ---------------------------------------------------------------- 浮层
@@ -1375,7 +1584,7 @@
   });
   function findQuote(key) {
     const cc = curCell(); if (!cc || !cc.info.cell) return null;
-    const all = (cc.info.cell.quotes || []).concat((cc.info.cell.conflict && cc.info.cell.conflict.quotes) || []);
+    const all = (cc.info.cell.quotes || []).concat(M.oldQuotes(cc.info.cell));
     return all.find((q) => passageKey(cc.r.fileId, q) === key) || all[0];
   }
   function setupAddCol() {
@@ -1434,6 +1643,7 @@
       renderGridRows(); return;
     }
     if (DRAFT_IDS.indexOf(el.id) >= 0) S.drafts[el.id] = el.value;
+    if (el.id === 'ed-v') fitRows(el);
     if (el.id === 'nc-name' || el.id === 'nc-q') S.draftCol = Object.assign(S.draftCol || {}, { title: ($('#nc-name') || {}).value, prompt: ($('#nc-q') || {}).value });
   });
   document.addEventListener('keydown', (e) => {
@@ -1457,8 +1667,8 @@
     if (k === 'ArrowLeft') { e.preventDefault(); return move(0, -1); }
     if (!S.sel) return;
     if (e.target.tagName === 'BUTTON' && !e.target.classList.contains('cell') && (k === 'Enter' || k === ' ')) return;
-    if (k === 'Enter') { e.preventDefault(); if (S.panel !== 'cell') { S.panel = 'cell'; renderTop(); return renderSide(); } return confirmCell(true); }
-    if (k === ' ') { e.preventDefault(); S.panel = S.panel === 'cell' ? null : 'cell'; renderTop(); return renderSide(); }
+    if (k === 'Enter') { e.preventDefault(); if (S.panel !== 'cell') { S.panel = 'cell'; renderTop(); renderSide(); return ensureColVisible(S.sel.col); } return confirmCell(true); }
+    if (k === ' ') { e.preventDefault(); S.panel = S.panel === 'cell' ? null : 'cell'; renderTop(); renderSide(); return ensureColVisible(S.sel.col); }
     if (k === 'e' || k === 'E') { e.preventDefault(); const cc = curCell(); if (canReview(cc) || (cc && cc.info.kind === 'answer')) { S.panel = 'cell'; S.editing = true; S.drafts = {}; S.focusAfter = cc.c.type === 'yesno' ? '#ed-note' : '#ed-v'; renderSide(); } return; }
     if (k === 'r' || k === 'R') { e.preventDefault(); return rerunCell(); }
     if (k === 'o' || k === 'O') { const cc = curCell(); const q = cc && cc.info.cell && cc.info.cell.quotes && cc.info.cell.quotes[0]; if (q) openInDoc(q); }
@@ -1486,7 +1696,12 @@
     const col = grid && grid.table.querySelector('col[data-col="' + cssEsc(id) + '"]');
     if (!col) return;
     const startW = parseFloat(col.style.width) || 220;
-    const mv = (ev) => { col.style.width = Math.max(110, Math.min(560, startW + (rtl ? -1 : 1) * (ev.clientX - startX))) + 'px'; };
+    const startT = parseFloat(grid.table.style.width) || 0;
+    const mv = (ev) => {
+      const w = Math.max(110, Math.min(560, startW + (rtl ? -1 : 1) * (ev.clientX - startX)));
+      col.style.width = w + 'px';
+      if (startT) grid.table.style.width = (startT - startW + w) + 'px';
+    };
     const up = () => {
       removeEventListener('pointermove', mv); removeEventListener('pointerup', up);
       const widths = Object.assign({}, (S.T.view && S.T.view.widths) || {});
@@ -1496,7 +1711,11 @@
     };
     addEventListener('pointermove', mv); addEventListener('pointerup', up);
   });
-  addEventListener('resize', () => { if (S.menu) renderMenu(); });
+  addEventListener('resize', () => {
+    if (S.menu) renderMenu();
+    // 跨过窄屏断点时文件列变宽变窄，表宽跟着重算
+    clearTimeout(onResizeTimer); onResizeTimer = setTimeout(() => { if (grid && S.phase === 'grid') grid.refreshHead(); }, 150);
+  });
 
   start().catch((e) => { S.phase = 'message'; S.fatal = errText(e); render(); });
   // 测试与截图用的只读窗口：不改状态

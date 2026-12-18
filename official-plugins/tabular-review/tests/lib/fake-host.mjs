@@ -19,18 +19,26 @@ export function bridgeError(code, message) {
  *   text(fileId) → 全文（extract.passage 用）
  *   answer(fileId, col) → 单元格的答案部分 { basis, verified, value, quotes, detail?, conflict?, looked? }
  *   failures: { fileId: failureClass }     读不了 / 没读成
+ *   failureDetails: { fileId: 句子 }        宿主的固定说法（默认 'fixed host sentence'；扫描件识别失败时是“扫描件识别失败”）
  *   partial: { fileId: 0..1 }              只读到一部分（too_large）
  *   hash(col) → promptHash                 与宿主同一算法
  *   ai: { ready, reason?, channel }
  *   confirmAbove: 估算调用超过此数进 awaiting_confirmation
  *   onConfirm: async (run) → boolean       宿主费用确认框
  *   onSignIn: async () → boolean
+ *   tableCost: false                       老宿主：extract.status 的 run 不带 tableCost（默认带，contract-changes 26）
+ *   ocr: false                             #2409 之前的宿主：cost / tableCost 不带 ocr（默认带 'billed_separately'，contract-changes 29）
+ *   excludedRuns: n                        tableCost.excludedRuns：别的币种、没加进 cents 的运行个数（默认 0，contract-changes 30）
+ *   download: 'saved' | 'cancelled' | 'failed' | 'started'   files.download 的结局（默认 'started'：网页版，立刻回复、不带 saved）
+ *
+ * 答案里可带 value.check: { note }（引文没直接写明答案，contract-changes 24）与
+ * conflict: { kind: 'amended', quotes }（quotes 只放被修改的原条款，可为空，contract-changes 23），原样写进单元格。
  */
 export function createFakeHost(opts = {}) {
   opts = Object.fromEntries(Object.entries(opts).filter(([, v]) => v !== undefined))
   const o = Object.assign({
     projectId: '5', files: [], kv: {}, failures: {}, partial: {}, filesPerStep: 3, centsPerCall: 0.08, currency: 'USD',
-    confirmAbove: 300, autoStep: true, ai: { ready: true, channel: 'platform' }, unknown: [],
+    confirmAbove: 300, autoStep: true, tableCost: true, ocr: true, excludedRuns: 0, download: 'started', ai: { ready: true, channel: 'platform' }, unknown: [],
     onConfirm: async () => true, onSignIn: async () => true,
     text: () => '', answer: defaultAnswer, hash: () => 'h'
   }, opts)
@@ -89,22 +97,36 @@ export function createFakeHost(opts = {}) {
         language: r.language,
         counts: { filesTotal: r.files.length, filesRead: done, filesPartial: r.files.filter((f) => f.charsRead < f.charsTotal && f.status === 'done').length, filesFailed: r.files.filter((f) => f.status === 'failed').length, filesDone: done, cellsTotal: r.cellsTotal, cellsDone, calls: r.calls },
         estimate: { calls: r.estCalls, windows: r.files.length, cents: r.estCalls * o.centsPerCall, currency: o.currency },
-        cost: { estimateCents: r.estCalls * o.centsPerCall, settledCents: r.settled ? r.calls * o.centsPerCall : null, settled: !!r.settled, channel: o.ai.channel || 'platform', currency: o.currency },
+        cost: { estimateCents: r.estCalls * o.centsPerCall, settledCents: r.settled ? r.calls * o.centsPerCall : null, settled: !!r.settled, channel: o.ai.channel || 'platform', currency: o.currency, ...(o.ocr ? { ocr: 'billed_separately' } : {}) },
         needsConfirmation: r.status === 'awaiting_confirmation',
         remainingFiles: r.files.filter((f) => f.status !== 'done' && f.status !== 'failed').length,
-        createdAt: r.createdAt, confirmedAt: null, finishedAt: finished ? now() : null, error: r.error || null
+        createdAt: r.createdAt, confirmedAt: null, finishedAt: finished ? now() : null, error: r.error || null,
+        ...(o.tableCost ? { tableCost: tableCostOf(r) } : {})
       },
       files
     }
   }
+  /** 这张表所有运行的花费：结束的按实际发出的调用（没调用 AI 的重读是 0），进行中的按预估（同宿主 ExtractionRunService.tableCost） */
+  function tableCostOf(cur) {
+    let cents = 0; let n = 0; let settled = true
+    for (const r of runs.values()) {
+      if (r.tableId !== cur.tableId) continue
+      const active = ACTIVE.includes(r.status)
+      cents += (active ? r.estCalls : r.calls) * o.centsPerCall
+      if (!r.settled) settled = false
+      n++
+    }
+    return { cents: Math.round(cents * 100) / 100, settled, currency: o.currency, runs: n, ...(o.ocr ? { excludedRuns: o.excludedRuns, ocr: 'billed_separately' } : {}) }
+  }
   function finishFile(r, f) {
     const cls = o.failures[f.fileId]
     const frac = o.partial[f.fileId]
-    r.calls += Math.max(1, Math.ceil(f.cols.length / 10))
+    // 读不出正文的文件不调用模型（扫描件没开 OCR、空文件、损坏……），这样的运行什么也没花
+    if (!cls || !UNREADABLE.includes(cls)) r.calls += Math.max(1, Math.ceil(f.cols.length / 10))
     if (cls) {
       f.status = 'failed'; f.failureClass = cls
-      f.failureDetail = 'fixed host sentence'
-      f.cols.forEach((col) => writeCell(r.tableId, baseCell(f.fileId, col, r, { basis: 'not_read', verified: false, value: { type: col.type }, quotes: [], failure: { class: cls, detail: 'fixed host sentence', retryable: !UNREADABLE.includes(cls) } })))
+      f.failureDetail = o.failureDetails && f.fileId in o.failureDetails ? o.failureDetails[f.fileId] : 'fixed host sentence'
+      f.cols.forEach((col) => writeCell(r.tableId, baseCell(f.fileId, col, r, { basis: 'not_read', verified: false, value: { type: col.type }, quotes: [], failure: { class: cls, detail: f.failureDetail, retryable: !UNREADABLE.includes(cls) } })))
       return
     }
     f.status = 'done'
@@ -167,7 +189,11 @@ export function createFakeHost(opts = {}) {
       case 'storage.set': o.kv[params.key] = params.value; return {}
       case 'events.subscribe': case 'events.unsubscribe': return { subscribed: [] }
       case 'ui.openFile': case 'ui.toast': return {}
-      case 'files.download': return { started: true, name: params.name }
+      case 'files.download':
+        // 桌面版等另存为对话框有了结果才回复：存好 saved:true（宿主自己提示存在哪里），关掉对话框报 cancelled
+        if (o.download === 'cancelled') throw bridgeError('cancelled', 'Save cancelled')
+        if (o.download === 'failed') throw bridgeError('download_failed', 'The file was not saved')
+        return o.download === 'saved' ? { started: true, name: params.name, saved: true } : { started: true, name: params.name }
       case 'ai.status': return Object.assign({}, o.ai)
       case 'ai.signIn': { const ok = await o.onSignIn(); if (ok) o.ai = { ready: true, channel: 'platform' }; return { connected: !!ok } }
 

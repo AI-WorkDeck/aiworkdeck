@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 
-# 表格化审阅：测试、截图与真机走查
+# 表格审阅：测试、截图与真机走查
 
 ## 自动测试（JSDOM + 假宿主）
 
@@ -12,9 +12,20 @@ cd frontend && npm run check:locales
 
 - `web-panel.mjs`：首次设置与运行、重开后续上运行、中断后继续、锁定格不被重跑、改问题标待重跑不清空、没读到与未约定分开、
   筛选排序、导出、旧宿主升级提示、旧版数据迁移、未登录就地登录、原文上下文与「在原文中打开」、键盘、删除列撤销、promptHash 与宿主一致。
+- `film-r1.test.mjs`：真机录制第 1 轮的问题（列宽不随答案撑开、整列露出不留半截列 LTR/RTL、只跑一列时的计数、全表合计花费与什么也没做的重读、
+  扫描件重读、预估写钱、多行修改框、待确认 / 需核对与空筛选说明、导出的位置 / 换行 / 理由列 / 读不了的原因、20 语种一个名字）。
+- `film-r1-host.test.mjs`：宿主录屏第 1 轮的改动（contract-changes 23-28）插件跟上：`value.check` 算需核对、标题行用 `run.tableCost`（老宿主仍用插件的账）、
+  重读还是读不了写宿主的 `failureDetail`、另存为存好（`saved:true`）不再提示 / 取消静默、修改过的格子只显示真正的原条款、在原文中打开发整句引文。
+- `review-2408.test.mjs`：PR #2408 复核（大表导出取上下文不吃光每分钟文档额度、额度错误不缓存、导出提示位置查了几处、PDF 换行补空格、
+  最后一列的表尾空白、取消运行的单价、花费账写失败补记、行首日期不算条款号、运行外的格子不显示排队、不全的合计不叫全表合计）。
+- `review-2408-b.test.mjs`：PR #2408 第二轮复核（推断的“是”仍写“是”带需核对、不修改就能确认；在原文中打开遇 occurrence ≥ 2 或“…”拼合引文发定位句；
+  重读原因只有 OCR 没开那句按运行语言用宿主的，其余按失败类；`value.check` 的说法按界面语言；插件账上有别的币种时不叫全表合计；各语种模板补充说明 ≤ 1,000 字）。
+- `review-2409.test.mjs`：宿主 PR #2409 复核（contract-changes 29-30）：扫描件识别另行计费时，表里有扫描件（读不了或这次开着面板见过）才在花费旁写「不含扫描件识别（另行计费）」，
+  宿主不带 `ocr` 时不写；`tableCost.excludedRuns > 0` 时不叫全表合计。
 - `grid-virtual.test.mjs`：300 份 × 20 列挂上的格子不超过 1,500 个，滚动换行，单行更新不重建整表。
 - `model.test.mjs`：纯逻辑（SHA-256、运行范围、归类、条款位置、迁移、docx）。
-- `lib/fake-host.mjs`：内存里的假宿主（`docs.*` / `extract.*` / `ai.*` / `files.*` / `storage.*`），形状照 PLUGIN_SPEC §8.4 与 contract-changes。
+- `lib/fake-host.mjs`：内存里的假宿主（`docs.*` / `extract.*` / `ai.*` / `files.*` / `storage.*`），形状照 PLUGIN_SPEC §8.4 与 contract-changes；
+  默认是新宿主（`run.tableCost`、`cost.ocr` / `tableCost.ocr`、`tableCost.excludedRuns`、`files.download` 网页版回复），`tableCost: false` 模拟老宿主，`ocr: false` 模拟 #2409 之前的宿主，`excludedRuns: n` 模拟别的币种的运行，`download: 'saved' | 'cancelled' | 'failed'` 模拟桌面另存为的结局。
 
 ## 无头浏览器截图（真插件 + 假宿主，走真实的 postMessage 桥）
 
@@ -27,15 +38,16 @@ node official-plugins/tabular-review/tests/harness/shoot.mjs <输出目录> [名
 
 插件放在 `sandbox="allow-scripts allow-forms"` 的 iframe 里（没有 allow-same-origin，与 PluginPane 一致）。Chrome 以无头方式启动，
 带 `--use-mock-keychain --password-store=basic`，只访问 127.0.0.1。手动看某个场景：`node tests/harness/serve.mjs`，
-打开打印出的地址，`?scene=firstrun|choosing|running|interrupted|budget|failed|done|signedout|partial|scan&theme=dark&lang=en|ar`（`budget` 是调用额度用完停下的运行）。
+打开打印出的地址，`?scene=firstrun|choosing|running|interrupted|budget|failed|done|signedout|partial|scan&theme=dark&lang=en|ar`（`budget` 是调用额度用完停下的运行；
+加 `nocheck=1` 时 AI 一格也不标需核对）。`shoot.mjs` 的场景另有 `edittext`（文字列多行修改框、右侧栏开着时选最后一列）、`checkempty`、`exportmenu`。
 
 ## 真机走查（桌面版 + 真宿主，协调人在集成包上做）
 
-前提：集成包里同时有 PR-B（`docs.*` / `extract.*`）和本插件 0.2.0；用 QA 账号登录平台通道；材料用 phase1 的虚构夹具（A 数据室、B 借款合同、C1 股东协议、C2 保密协议）。
+前提：集成包里同时有 PR-B（`docs.*` / `extract.*`）和本插件 0.2.1；用 QA 账号登录平台通道；材料用 phase1 的虚构夹具（A 数据室、B 借款合同、C1 股东协议、C2 保密协议）。
 
 1. 装插件：把 `official-plugins/tabular-review/`（`manifest.json`、`web/`、`l10n/`，再放一份 `sdk/plugin-sdk/awd-plugin-sdk.js` 到 `web/`）
    放进 `~/.aiworkdeck/plugins/tabular-review/`，插件广场点「重新扫描」；或用 `build.sh` 打的 zip。PR-D 合入后随包自带。
-2. 新建项目，导入一套夹具，左栏打开「表格化审阅」：应先出设置页。选模板（A 用并购尽调，B 用借款合同，C1 用股东协议，C2 用保密协议）、全选文件、运行。
+2. 新建项目，导入一套夹具，左栏打开「表格审阅」：应先出设置页。选模板（A 用并购尽调，B 用借款合同，C1 用股东协议，C2 用保密协议）、全选文件、运行。
 3. 观察：标题行「正在读 d / n 份 · 已花约 …」、进度细线、计数行各项相加等于总数；超过 300 次调用时宿主弹费用确认框。
 4. 跑到一半关掉标签再打开：应接上同一次运行继续显示进度；重启后端：应显示「已中断，还剩 N 份」和「继续运行」，不会自己继续。
 5. 核对：点格子看右侧栏的原文上下文与高亮；「在原文中打开」对 Word 应定位到引文、PDF 应跳到页码；方向键、Enter、E、R、Esc。
