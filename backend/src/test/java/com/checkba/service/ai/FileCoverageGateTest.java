@@ -30,6 +30,27 @@ class FileCoverageGateTest {
     }
 
     @Test
+    @DisplayName("英文界面的覆盖句（dev-board#2460）：读得出已读/总数——读全可说总数，没读全仍纠正「in total」，第一行缺覆盖时给出英文句子")
+    void englishCoverageLineIsRecognised() {
+        FileCoverageGate full = new FileCoverageGate();
+        full.noteToolResult("review_files", true, "Read all 200 files one by one (200 / 200).\n核查要求：…");
+        String answer = "Read all 200 files one by one (200 / 200).\n17 contracts in total have a change-of-control clause.";
+        assertNull(full.nudgeIfNeeded(answer));
+        assertNull(full.noticeIfStillClaimed(answer));
+
+        FileCoverageGate partial = new FileCoverageGate();
+        partial.noteToolResult("review_files", true, "Read 199 / 200 files; 1 could not be read (see Unread below); the findings below exclude unread files.\n…");
+        assertNotNull(partial.nudgeIfNeeded("Read 199 / 200 files.\n17 contracts in total have a change-of-control clause."),
+                "没读全仍不许说 in total");
+
+        FileCoverageGate missing = new FileCoverageGate();
+        missing.noteToolResult("review_files", true, "Read all 200 files one by one (200 / 200).\n…");
+        String nudge = com.checkba.service.AppLanguageScope.call("en-US", () -> missing.nudgeIfNeeded("## Summary\n17 contracts have the clause."));
+        assertNotNull(nudge);
+        assertTrue(nudge.contains("Read all 200 files one by one (200 / 200)."), nudge);
+    }
+
+    @Test
     @DisplayName("逐份读完后说「共 17 份」且第一行写了覆盖情况 → 放行")
     void completeReviewMayStateTotal() {
         FileCoverageGate gate = new FileCoverageGate();
