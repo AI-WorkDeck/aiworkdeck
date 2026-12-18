@@ -76,8 +76,9 @@ jobs:
         env:
           AWD_BENCH_OUTPUT: ${{ runner.temp }}/lowa-bench.json
         run: |
-          # The runner has no display and no SUID sandbox helper.
-          xvfb-run -a npx electron --no-sandbox --disable-dev-shm-usage scripts/bench-lowa.js
+          # The runner has no display and no SUID sandbox helper. It has no GPU either: the engine canvas needs WebGL,
+          # so allow SwiftShader software WebGL (dev-board#2491; nightly 12-17 died on getParameter of a null context).
+          xvfb-run -a npx electron --no-sandbox --disable-dev-shm-usage --enable-unsafe-swiftshader scripts/bench-lowa.js
           { echo '```json'; cat "$AWD_BENCH_OUTPUT"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
