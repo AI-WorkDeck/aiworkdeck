@@ -69,6 +69,34 @@ public class RecordingToolRegistry extends ToolRegistry {
         this.liveTools = liveTools == null ? java.util.Set.of() : liveTools;
     }
 
+    /**
+     * 假装装了插件、声明了这些 read 工具（manifest tools[].access=read）：进候选集，也进 {@link #declaredReadToolNames()}。
+     * 用来验「交办运行只认白名单」（dev-board#2509 复审 12）——真插件要整套宿主服务才绑得上。
+     */
+    private List<String> fakeDeclaredReadTools = List.of();
+
+    public void setFakeDeclaredReadTools(List<String> names) {
+        this.fakeDeclaredReadTools = names == null ? List.of() : List.copyOf(names);
+    }
+
+    @Override
+    public List<dev.langchain4j.agent.tool.ToolSpecification> getAllSpecifications(String conversationId, String activeDocKind) {
+        List<dev.langchain4j.agent.tool.ToolSpecification> all = super.getAllSpecifications(conversationId, activeDocKind);
+        if (fakeDeclaredReadTools.isEmpty()) return all;
+        List<dev.langchain4j.agent.tool.ToolSpecification> out = new ArrayList<>(all);
+        for (String name : fakeDeclaredReadTools) {
+            out.add(dev.langchain4j.agent.tool.ToolSpecification.builder().name(name).description("fake plugin read tool").build());
+        }
+        return out;
+    }
+
+    @Override
+    public java.util.Set<String> declaredReadToolNames() {
+        java.util.Set<String> names = new java.util.HashSet<>(super.declaredReadToolNames());
+        names.addAll(fakeDeclaredReadTools);
+        return names;
+    }
+
     /** 设置工具桩输出（key = 别名解析后的工具名） */
     public void setStubs(Map<String, String> stubs) {
         this.stubs = stubs == null ? Map.of() : stubs;

@@ -3,6 +3,7 @@
 package com.checkba.service.ai.tools;
 
 import com.checkba.model.entity.AssistantAssignment;
+import com.checkba.service.assignment.AssignmentConfirmation;
 import com.checkba.service.LangText;
 import com.checkba.service.ProjectAiMessageService;
 import com.checkba.service.ai.SseEmitterService;
@@ -29,6 +30,7 @@ class AssignmentToolsTest {
         messages = mock(ProjectAiMessageService.class);
         sse = mock(SseEmitterService.class);
         tools = new AssignmentTools(service, messages, sse, true);
+        when(service.canUse(anyLong(), anyLong())).thenReturn(true);
     }
 
     @AfterEach
@@ -41,14 +43,45 @@ class AssignmentToolsTest {
         when(messages.conversationScopeOf("conv-a")).thenReturn("assignment");
         String out = tools.create_assignment("t", "i", "NEW_FILE", null, null, null, 7L, "conv-a", 3L);
         assertTrue(out.startsWith("Error:"), out);
-        verifyNoInteractions(service, sse);
+        verify(service, never()).create(any(), any(), any(), any(), any(), any());
+        verifyNoInteractions(sse);
+    }
+
+    @Test
+    void aCallThatDidNotPassTheConfirmationCardCreatesNothing() {
+        String out = tools.create_assignment("新文件摘要", "先出摘要和风险清单", "NEW_FILE", null, null, null, 7L, "conv-1", 3L);
+        assertTrue(out.startsWith("Error:") && out.contains("确认卡"), out);
+        verify(service, never()).create(any(), any(), any(), any(), any(), any());
+        verifyNoInteractions(sse);
+    }
+
+    @Test
+    void theApprovedJsonIsWhatRunsNotTheBoundParameters() {
+        AssistantAssignment a = new AssistantAssignment();
+        a.setTitle("周报");
+        a.setTriggerType(AssistantAssignment.SCHEDULE);
+        a.setFrequency(AssistantAssignment.WEEKLY);
+        a.setDayOfWeek(1);
+        a.setTimeOfDay("09:00");
+        when(service.create(any(), eq(7L), eq(3L), eq("conv-2"), any(), any())).thenReturn(a);
+        AssignmentConfirmation.approve("conv-2", "{\"title\":\"周报\",\"instruction\":\"出本案进展\","
+                + "\"triggerType\":\"SCHEDULE\",\"frequency\":\"WEEKLY\",\"dayOfWeek\":1,\"timeOfDay\":\"09:00\"}");
+        // the bound parameters disagree (as Integer.parseInt("+3") would); the approved JSON wins
+        tools.create_assignment("别的", "别的", "SCHEDULE", "WEEKLY", 3, "10:00", 7L, "conv-2", 3L);
+        org.mockito.ArgumentCaptor<com.checkba.service.assignment.AssignmentDraft> d =
+                org.mockito.ArgumentCaptor.forClass(com.checkba.service.assignment.AssignmentDraft.class);
+        verify(service).create(d.capture(), eq(7L), eq(3L), eq("conv-2"), any(), any());
+        assertEquals(1, d.getValue().dayOfWeek());
+        assertEquals("出本案进展", d.getValue().instruction());
     }
 
     @Test
     void invalidArgumentsCreateNothing() {
+        AssignmentConfirmation.approve("conv-1", "{\"title\":\"t\",\"instruction\":\"i\",\"triggerType\":\"DATE\"}");
         String out = tools.create_assignment("t", "i", "DATE", null, null, null, 7L, "conv-1", 3L);
         assertTrue(out.startsWith("Error:") && out.contains("没有建立"), out);
-        verifyNoInteractions(service, sse);
+        verify(service, never()).create(any(), any(), any(), any(), any(), any());
+        verifyNoInteractions(sse);
     }
 
     @Test
@@ -59,10 +92,57 @@ class AssignmentToolsTest {
         a.setTriggerType(AssistantAssignment.NEW_FILE);
         when(service.create(any(), eq(7L), eq(3L), eq("conv-1"), any(), any())).thenReturn(a);
 
+        AssignmentConfirmation.approve("conv-1", "{\"title\":\"新文件摘要\",\"instruction\":\"先出摘要和风险清单\",\"triggerType\":\"NEW_FILE\"}");
         String out = tools.create_assignment("新文件摘要", "先出摘要和风险清单", "NEW_FILE", null, null, null, 7L, "conv-1", 3L);
 
         assertFalse(out.startsWith("Error"), out);
         assertTrue(out.contains("新文件摘要"));
         verify(sse).send("conv-1", "client_action", "{\"action\":\"assignment_changed\",\"projectId\":7}");
+    }
+
+    // ---------------------------------------------------------------- where the tool is not offered (复审 5 / 17)
+
+    private static com.checkba.model.entity.Project project(String type) {
+        com.checkba.model.entity.Project p = new com.checkba.model.entity.Project();
+        p.setId(7L);
+        p.setProjectType(type);
+        return p;
+    }
+
+    private static final String APPROVED = "{\"title\":\"新文件摘要\",\"instruction\":\"先出摘要\",\"triggerType\":\"NEW_FILE\"}";
+
+    @Test
+    void refusedInLooseFileAndScratchWorkspacesEvenAfterTheCard() {
+        com.checkba.repository.ProjectRepository projects = mock(com.checkba.repository.ProjectRepository.class);
+        tools.setProjects(projects);
+        for (String type : new String[] {com.checkba.model.entity.Project.LOOSE_FILES, com.checkba.model.entity.Project.SCRATCH}) {
+            when(projects.findById(7L)).thenReturn(java.util.Optional.of(project(type)));
+            assertNotNull(tools.unavailableReason(7L, 3L, "conv-1"), type);
+            AssignmentConfirmation.approve("conv-1", APPROVED);
+            String out = tools.create_assignment("新文件摘要", "先出摘要", "NEW_FILE", null, null, null, 7L, "conv-1", 3L);
+            assertTrue(out.startsWith("Error:") && out.contains("项目"), type + " → " + out);
+            assertNull(AssignmentConfirmation.takeApproved("conv-1"), "the approved card is used up");
+        }
+        when(projects.findById(7L)).thenReturn(java.util.Optional.of(project("LITIGATION")));
+        assertNull(tools.unavailableReason(7L, 3L, "conv-1"));
+        verify(service, never()).create(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void refusedForAClientViewer() {
+        when(service.canUse(7L, 5L)).thenReturn(false);
+        AssignmentConfirmation.approve("conv-c", APPROVED);
+        String out = tools.create_assignment("新文件摘要", "先出摘要", "NEW_FILE", null, null, null, 7L, "conv-c", 5L);
+        assertTrue(out.startsWith("Error:"), out);
+        verify(service, never()).create(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void refusedInOfficeAndWpsTaskPanes() {
+        com.checkba.service.ai.ClientCapabilityService caps = new com.checkba.service.ai.ClientCapabilityService();
+        caps.record("conv-office", "office", "word", "wps");
+        tools.setCapabilities(caps);
+        assertNotNull(tools.unavailableReason(7L, 3L, "conv-office"));
+        assertNull(tools.unavailableReason(7L, 3L, "conv-desktop"), "the desktop workbench (LOWA, the default) keeps it");
     }
 }

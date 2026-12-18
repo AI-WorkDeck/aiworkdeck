@@ -12,6 +12,8 @@ public final class AssignmentTexts {
     public static final String NO_BALANCE = "NO_BALANCE";
     public static final String NOT_SIGNED_IN = "NOT_SIGNED_IN";
     public static final String CAP = "CAP";
+    /** 本月花费算不出（币种折算不了、模型不在价目表），上限闸按算不出暂停（dev-board#2509 复审 4）。 */
+    public static final String COST_UNKNOWN = "COST_UNKNOWN";
     public static final String NO_ACCESS = "NO_ACCESS";
     public static final String USER = "USER";
     public static final String INTERRUPTED = "INTERRUPTED";
@@ -21,6 +23,8 @@ public final class AssignmentTexts {
     public static final String EMPTY = "EMPTY";
     public static final String SAVE_FAILED = "SAVE_FAILED";
     public static final String START_FAILED = "START_FAILED";
+    /** 交办记下的模型已不在可选范围（dev-board#2509 走查）：暂停，恢复时改用当前默认模型。 */
+    public static final String MODEL_GONE = "MODEL_GONE";
 
     private static final String[] DAYS_ZH = {"周一", "周二", "周三", "周四", "周五", "周六", "周日"};
     private static final String[] DAYS_EN = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
@@ -61,6 +65,12 @@ public final class AssignmentTexts {
         return when(a.getTriggerType(), a.getFrequency(), a.getDayOfWeek(), a.getTimeOfDay());
     }
 
+    /** 一次进来的新文件超过每次上限时，回报里补的那句（dev-board#2509 P1-2）：多出来的排在下一次运行。 */
+    public static String waitingNote(int count) {
+        return LangText.of("另有 " + count + " 份新文件排在下一次运行。",
+                count + " more new files are queued for the next run.");
+    }
+
     /** 失败回报的那句话。MODEL_ERROR / NEEDS_INPUT 带上运行时记下的原话。 */
     public static String failure(String code, String stored) {
         String detail = stored == null ? "" : stored.strip();
@@ -72,10 +82,16 @@ public final class AssignmentTexts {
                     "You need to sign in, so this did not run. Sign in, then resume it in Standing instructions.");
             case CAP -> LangText.of("本月上限已到，这次没有运行。下月自动恢复，也可以调高上限。",
                     "This month's limit is reached, so this did not run. It resumes next month, or you can raise the limit.");
+            case COST_UNKNOWN -> LangText.of("本月已花多少暂时算不出，无法确认没超上限，这次没有运行。花费结清后在交办列表里恢复。",
+                    "This month's spending cannot be worked out yet, so it is not certain the limit is not reached. This did not run. Resume it in Standing instructions once the cost is settled.");
             case NO_ACCESS -> LangText.of("你已没有这个项目的权限，这次没有运行。",
                     "You no longer have access to this project, so this did not run.");
-            case INTERRUPTED -> LangText.of("应用退出时这次运行被中断，没有自动重跑。",
-                    "The app closed while this was running. It was not rerun automatically.");
+            case INTERRUPTED -> LangText.of("运行被中断（应用退出或重启），没有自动重跑。",
+                    "This run was interrupted (the app closed or restarted). It was not rerun automatically.");
+            // 「交办已暂停」由回报里单独那一行说（pausedAssignment），这里不重复
+            case MODEL_GONE -> LangText.of("这件交办用的模型已不可用，这次没有完成。在交办列表里恢复后，会改用当前的默认模型。",
+                    "The model this standing instruction used is no longer available, so this did not finish. "
+                            + "Resume it in Standing instructions and it will use the current default model.");
             case TIMEOUT -> LangText.of("运行超过 15 分钟没有结束，已停止。",
                     "This ran for more than 15 minutes without finishing, so it was stopped.");
             case EMPTY -> LangText.of("AI 助手这次没有给出结果。", "The AI Assistant gave no result this time.");

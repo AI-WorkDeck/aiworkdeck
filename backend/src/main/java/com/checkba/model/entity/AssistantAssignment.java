@@ -42,7 +42,7 @@ public class AssistantAssignment {
     @Column(length = 5) private String timeOfDay;
     private LocalDateTime nextFireAt;
     @Column(length = 16, nullable = false) private String state = ACTIVE;
-    /** USER / CAP / NO_BALANCE / NOT_SIGNED_IN / NO_ACCESS */
+    /** USER / CAP / COST_UNKNOWN / NO_BALANCE / NOT_SIGNED_IN / NO_ACCESS / MODEL_GONE */
     @Column(length = 16) private String pausedReason;
     /** 暂停的时刻：CAP 暂停据此判断「已到下个月」自动恢复。 */
     private LocalDateTime pausedAt;
@@ -52,6 +52,11 @@ public class AssistantAssignment {
     @Column(length = 16) private String appLanguage;
     @Column(length = 64) private String sourceConversationId;
     @Column(nullable = false) private LocalDateTime activatedAt;
+    /**
+     * 新文件水位（dev-board#2509）：设立时项目里最大的文件行 id，之后 id 更大的行才算新文件。
+     * 按行号不按时间，系统时钟回拨后进来的文件照样触发。旧行为 null 时退回按 activatedAt 比较。
+     */
+    private Long fileWatermark;
     @Column(nullable = false) private LocalDateTime createdAt;
     @Column(nullable = false) private LocalDateTime updatedAt;
 }

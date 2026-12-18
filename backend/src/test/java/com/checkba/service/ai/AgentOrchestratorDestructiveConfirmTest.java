@@ -26,6 +26,8 @@ import dev.langchain4j.model.output.Response;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.ParameterizedTest;
 import org.mockito.ArgumentCaptor;
 
 import java.util.ArrayList;
@@ -107,6 +109,8 @@ class AgentOrchestratorDestructiveConfirmTest {
         when(messageService.listByConversationId(any()))
                 .thenReturn(List.of(mock(ProjectAiMessage.class), mock(ProjectAiMessage.class)));
         when(messageService.upsertAssistantMessage(any(), any(), any(), any(), any())).thenReturn(1L);
+        when(messageService.conversationScopeOf(org.mockito.ArgumentMatchers.startsWith("assign-run")))
+                .thenReturn(ConversationIssuanceService.ASSIGNMENT_SCOPE);
 
         ContextAssemblerService assembler = mock(ContextAssemblerService.class);
         when(assembler.assemble(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
@@ -265,5 +269,70 @@ class AgentOrchestratorDestructiveConfirmTest {
         assertFalse(s.contains("机密机密"), s);
         assertTrue(s.contains("a.docx"), s);
         assertTrue(s.length() <= 125, s);
+    }
+
+    // ---------------------------------------------------------------- 交办（dev-board#2509 P1-1）
+
+    private static AiMessage assignmentCall(String args) {
+        return AiMessage.from(List.of(ToolExecutionRequest.builder()
+                .id("a1").name("create_assignment").arguments(args).build()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"+1\"", "\"３\"", "\"٣\"", "1.5", "\"\"", "8"})
+    @DisplayName("交办参数不合法（reviewer 的 +1 / 全角 / 阿拉伯数字等）：不出卡，也不分发，错误交回模型")
+    void invalidAssignmentArgsFailClosed(String day) {
+        when(toolRegistry.requiresConfirmation("create_assignment")).thenReturn(true);
+        String args = "{\"title\":\"x\",\"instruction\":\"y\",\"triggerType\":\"SCHEDULE\",\"frequency\":\"WEEKLY\","
+                + "\"dayOfWeek\":" + day + ",\"timeOfDay\":\"09:00\"}";
+        ScriptModel model = run("conv-a-" + Math.abs(day.hashCode()), "每周一出进展", assignmentCall(args), AiMessage.from("好的"));
+        verify(toolRegistry, never()).execute(eq("create_assignment"), any(), any());
+        assertNull(askUserEvent(), "invalid arguments must not show a card");
+        assertTrue(model.lastMessages.stream().anyMatch(m -> m instanceof dev.langchain4j.data.message.ToolExecutionResultMessage t
+                && t.text().startsWith("Error:")), "the validation error goes back to the model");
+    }
+
+    @Test
+    @DisplayName("交办：合法参数先出卡；答「确认」才按卡上那份参数执行，执行时工具拿得到这份确认，执行完即收回")
+    void validAssignmentNeedsTheCardAndHandsTheApprovedArgsToTheTool() {
+        when(toolRegistry.requiresConfirmation("create_assignment")).thenReturn(true);
+        String args = "{\"title\":\"周报\",\"instruction\":\"出本案进展\",\"triggerType\":\"SCHEDULE\",\"frequency\":\"WEEKLY\","
+                + "\"dayOfWeek\":1,\"timeOfDay\":\"09:00\"}";
+        List<String> seenApproval = new CopyOnWriteArrayList<>();
+        when(toolRegistry.execute(eq("create_assignment"), any(), any())).thenAnswer(inv -> {
+            seenApproval.add(String.valueOf(com.checkba.service.assignment.AssignmentConfirmation.takeApproved("conv-a-ok")));
+            return new ToolRegistry.ToolResult("ok", null, true);
+        });
+        run("conv-a-ok", "每周一上午出本案进展", assignmentCall(args));
+        verify(toolRegistry, never()).execute(eq("create_assignment"), any(), any());
+        String card = askUserEvent();
+        assertNotNull(card);
+        run("conv-a-ok", answer(card, "确认"), AiMessage.from("已设好"));
+        verify(toolRegistry, times(1)).execute(eq("create_assignment"), eq(args), any());
+        assertEquals(List.of(args), seenApproval);
+        assertNull(com.checkba.service.assignment.AssignmentConfirmation.takeApproved("conv-a-ok"), "approval does not linger");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"team", "firm", "user", ""})
+    @DisplayName("交办运行（复审 12c）：记忆工具只读本项目；team / firm / 个人空间的读取一律拒绝，不执行")
+    void anAssignmentRunCannotReadMemoryOutsideTheMatter(String scope) {
+        String args = "{\"scope\":\"" + scope + "\",\"path\":\"remember.md\"}";
+        ScriptModel model = run("assign-run-" + (scope.isEmpty() ? "blank" : scope), "交办运行",
+                AiMessage.from(List.of(ToolExecutionRequest.builder().id("m1").name("memory_read").arguments(args).build())),
+                AiMessage.from("好的"));
+        verify(toolRegistry, never()).execute(eq("memory_read"), any(), any());
+        assertTrue(model.lastMessages.stream().anyMatch(m -> m instanceof dev.langchain4j.data.message.ToolExecutionResultMessage t
+                && t.text().startsWith("Error:")), "refused, with a reason the model can read");
+    }
+
+    @Test
+    @DisplayName("交办运行：本项目的记忆照常可读")
+    void anAssignmentRunCanReadThisMattersMemory() {
+        String args = "{\"scope\":\"project\",\"path\":\"remember.md\"}";
+        run("assign-run-project", "交办运行",
+                AiMessage.from(List.of(ToolExecutionRequest.builder().id("m2").name("memory_read").arguments(args).build())),
+                AiMessage.from("好的"));
+        verify(toolRegistry, times(1)).execute(eq("memory_read"), eq(args), any());
     }
 }

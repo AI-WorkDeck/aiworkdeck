@@ -10,8 +10,28 @@ import org.junit.jupiter.api.Test;
 import java.io.InputStream;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.checkba.controller.ai.AiAgentController.AgentChatRequest;
+import com.checkba.model.entity.AgentInboxItem;
+import com.checkba.model.entity.AgentRunRecord;
+import com.checkba.model.entity.AssistantAssignment;
+import com.checkba.model.entity.AssistantAssignmentRun;
+import com.checkba.model.entity.ProjectAiMessage;
+import com.checkba.repository.AgentRunRecordRepository;
+import com.checkba.service.ProjectAiMessageService;
+import com.checkba.service.ai.AgentInboxService;
+import com.checkba.service.ai.AgentOrchestrator;
+import com.checkba.service.ai.AgentRunStateService;
+import com.checkba.service.ai.ChatModelFactory;
+import com.checkba.service.ai.ConversationIssuanceService;
+import org.junit.jupiter.api.BeforeEach;
+import org.mockito.ArgumentCaptor;
+
+import java.util.List;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
 /** 跑到一半额度用完（dev-board#2509）要认成 NO_BALANCE，别的故障不能误认。 */
 class OrchestratorAssignmentRunnerTest {
@@ -42,5 +62,177 @@ class OrchestratorAssignmentRunnerTest {
         }
         assertFalse(OrchestratorAssignmentRunner.quotaFailure(null, n.get("networkUnreachable").get("zh-CN")));
         assertFalse(OrchestratorAssignmentRunner.quotaFailure(null, "模型暂时不可用，请稍后重试"));
+    }
+
+    // ---------------------------------------------------------------- start / poll / cancel against fakes (复审 14)
+
+    ConversationIssuanceService issuance;
+    ProjectAiMessageService messages;
+    AgentInboxService inbox;
+    AgentOrchestrator orchestrator;
+    AgentRunStateService runStates;
+    AgentRunRecordRepository records;
+    OrchestratorAssignmentRunner runner;
+    AssistantAssignmentRun run;
+    AssistantAssignment assignment;
+
+    @BeforeEach
+    void setUp() {
+        issuance = mock(ConversationIssuanceService.class);
+        messages = mock(ProjectAiMessageService.class);
+        inbox = mock(AgentInboxService.class);
+        orchestrator = mock(AgentOrchestrator.class);
+        runStates = mock(AgentRunStateService.class);
+        records = mock(AgentRunRecordRepository.class);
+        runner = new OrchestratorAssignmentRunner(issuance, messages, inbox, orchestrator, runStates, records,
+                mock(ChatModelFactory.class));
+        when(inbox.conversationLock(any())).thenReturn(new Object());
+        when(inbox.nextPending(any())).thenReturn(Optional.empty());
+        run = new AssistantAssignmentRun();
+        run.setId(41L);
+        run.setUserId(3L);
+        run.setProjectId(7L);
+        run.setConversationId("conv-a");
+        assignment = new AssistantAssignment();
+        assignment.setTitle("新文件摘要");
+        assignment.setModelId("deepseek/deepseek-v4-flash");
+        assignment.setAppLanguage("zh-CN");
+    }
+
+    private static ProjectAiMessage assistant(String content, String display) {
+        ProjectAiMessage m = new ProjectAiMessage();
+        m.setRole("ASSISTANT");
+        m.setContent(content);
+        m.setDisplayContent(display);
+        return m;
+    }
+
+    @Test
+    void issueUsesTheAssignmentScope() {
+        when(issuance.issue(3L, 7L, ConversationIssuanceService.ASSIGNMENT_SCOPE)).thenReturn("conv-new");
+        assertEquals("conv-new", runner.issue(run, assignment));
+    }
+
+    @Test
+    void startSubmitsAnAskRunWithNoEditorAndTheAssignmentsModel() {
+        AgentInboxItem item = new AgentInboxItem();
+        item.setId("item-1");
+        item.setState(AgentInboxService.PENDING);
+        when(inbox.submit(any(), eq(3L))).thenReturn(item);
+        when(orchestrator.acceptInboxSubmission("item-1", false)).thenReturn("agent-run-1");
+
+        AssignmentRunner.Started started = runner.start(run, assignment, "PROMPT", "conv-a");
+
+        ArgumentCaptor<AgentChatRequest> req = ArgumentCaptor.forClass(AgentChatRequest.class);
+        verify(inbox).submit(req.capture(), eq(3L));
+        assertEquals("ASK", req.getValue().getMode());
+        assertEquals("none", req.getValue().getClientCapability());
+        assertEquals("conv-a", req.getValue().getConversationId());
+        assertEquals("PROMPT", req.getValue().getMessage());
+        assertEquals("deepseek/deepseek-v4-flash", req.getValue().getModel());
+        assertEquals("assignment-run-41", req.getValue().getClientRequestId());
+        assertEquals("agent-run-1", started.agentRunId());
+        verify(messages).updateConversationTitle("conv-a", "新文件摘要");
+    }
+
+    @Test
+    void aWithdrawnSubmissionIsNotStarted() {
+        AgentInboxItem item = new AgentInboxItem();
+        item.setId("item-2");
+        item.setState(AgentInboxService.DELETED);
+        when(inbox.submit(any(), any())).thenReturn(item);
+        assertThrows(IllegalStateException.class, () -> runner.start(run, assignment, "P", "conv-a"));
+        verify(orchestrator, never()).acceptInboxSubmission(any(), anyBoolean());
+    }
+
+    @Test
+    void pollRunningWhileTheTurnIsActiveOrQueued() {
+        when(orchestrator.activeRunId("conv-a")).thenReturn("agent-run-1");
+        assertEquals(AssignmentRunner.State.RUNNING, runner.poll(run).state());
+        when(orchestrator.activeRunId("conv-a")).thenReturn(null);
+        when(inbox.nextPending("conv-a")).thenReturn(Optional.of(new AgentInboxItem()));
+        assertEquals(AssignmentRunner.State.RUNNING, runner.poll(run).state());
+    }
+
+    @Test
+    void pollFinishedReturnsTheVisibleAnswerAndEmptyIsAFailure() {
+        when(runStates.statusName("conv-a")).thenReturn("FINISHED");
+        when(messages.listByConversationId("conv-a")).thenReturn(List.of(
+                assistant("<process name=\"x\"><tool_code>t()</tool_code></process><final># 摘要</final>", null)));
+        AssignmentRunner.Poll p = runner.poll(run);
+        assertEquals(AssignmentRunner.State.FINISHED, p.state());
+        assertEquals("# 摘要", p.text());
+
+        when(messages.listByConversationId("conv-a")).thenReturn(List.of(assistant("<process>x</process>", null)));
+        assertEquals(AssignmentTexts.EMPTY, runner.poll(run).code());
+    }
+
+    @Test
+    void pollFallsBackToThePersistedRunRecordAfterARestart() {
+        when(runStates.statusName("conv-a")).thenReturn(null);
+        AgentRunRecord record = new AgentRunRecord();
+        record.setStatus("INTERRUPTED");
+        when(records.findByConversationId("conv-a")).thenReturn(Optional.of(record));
+        assertEquals(AssignmentTexts.INTERRUPTED, runner.poll(run).code());
+    }
+
+    @Test
+    void pollAwaitingInputCarriesTheQuestion() {
+        when(runStates.statusName("conv-a")).thenReturn("AWAITING_INPUT");
+        when(messages.listByConversationId("conv-a")).thenReturn(List.of(
+                assistant("<question kind=\"ask_user\">要哪份合同？</question>", null)));
+        AssignmentRunner.Poll p = runner.poll(run);
+        assertEquals(AssignmentRunner.State.NEEDS_INPUT, p.state());
+        assertEquals("要哪份合同？", p.text());
+    }
+
+    @Test
+    void pollErrorsMapToNoBalanceSignedOutOrModelError() {
+        when(runStates.statusName("conv-a")).thenReturn("ERROR");
+        when(messages.listByConversationId("conv-a")).thenReturn(List.of(assistant("出错了", "\u2063模型出错")));
+
+        when(orchestrator.takeAssignmentFailureKey("conv-a")).thenReturn("quotaExhausted");
+        assertEquals(AssignmentTexts.NO_BALANCE, runner.poll(run).code());
+
+        // 复审 6: signed out / not connected is an account reason, not a model error
+        when(orchestrator.takeAssignmentFailureKey("conv-a")).thenReturn(AgentOrchestrator.ASSIGNMENT_SIGNED_OUT);
+        assertEquals(AssignmentTexts.NOT_SIGNED_IN, runner.poll(run).code());
+
+        // 走查 i: the instruction's model is gone -> its own code, so the engine pauses instead of failing every trigger
+        when(orchestrator.takeAssignmentFailureKey("conv-a")).thenReturn(AgentOrchestrator.ASSIGNMENT_MODEL_GONE);
+        assertEquals(AssignmentTexts.MODEL_GONE, runner.poll(run).code());
+
+        when(orchestrator.takeAssignmentFailureKey("conv-a")).thenReturn(null);
+        AssignmentRunner.Poll p = runner.poll(run);
+        assertEquals(AssignmentTexts.MODEL_ERROR, p.code());
+        assertEquals("模型出错", p.text());
+    }
+
+    @Test
+    void aGoneModelIsRecordedUnderItsOwnKey() {
+        assertEquals(AgentOrchestrator.ASSIGNMENT_MODEL_GONE, AgentOrchestrator.assignmentAccountKeyForTests(
+                new com.checkba.service.account.AccountException(com.checkba.service.account.AccountException.Kind.CONFLICT,
+                        "所选模型已不可用", com.checkba.service.ai.PlatformModelCatalog.MODEL_UNAVAILABLE_REASON)));
+    }
+
+    @Test
+    void noConversationMeansItNeverStarted() {
+        run.setConversationId(null);
+        assertEquals(AssignmentTexts.START_FAILED, runner.poll(run).code());
+    }
+
+    @Test
+    void cancelDropsPendingInputAndStopsTheTurn() {
+        AgentInboxService.ItemView pending = new AgentInboxService.ItemView("i-1", "m", null, "queue", AgentInboxService.PENDING,
+                0, 5, null, null, null, null, null);
+        AgentInboxService.ItemView applied = new AgentInboxService.ItemView("i-0", "m", null, "queue", "applied",
+                0, 2, null, null, null, null, null);
+        when(inbox.snapshot("conv-a")).thenReturn(new AgentInboxService.Snapshot(List.of(applied, pending), null, null));
+
+        runner.cancel(run);
+
+        verify(inbox).delete("conv-a", "i-1", 5);
+        verify(inbox, never()).delete(eq("conv-a"), eq("i-0"), anyLong());
+        verify(orchestrator).setCancelled("conv-a");
     }
 }

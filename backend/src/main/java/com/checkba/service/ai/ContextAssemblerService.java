@@ -498,9 +498,14 @@ public class ContextAssemblerService {
         final Long projectIdForTasks = projectIdLong;
         final int memoryIndexChars = (int) Math.min(16_000,
                 Math.max(0, contextProperties.getMemoryReserve() * contextProperties.getCharsPerToken()));
+        // 交办运行（dev-board#2509）只看本人与本项目的记忆索引，不注入团队 / 律所的
+        final boolean matterOnlyMemory = messageService != null && conversationId != null
+                && ConversationIssuanceService.ASSIGNMENT_SCOPE.equals(messageService.conversationScopeOf(conversationId));
         java.util.function.Supplier<String> memIndexTask =
                 (memoryDocumentService != null && userId != null)
-                        ? () -> memoryDocumentService.contextIndexes(userId, projectIdForTasks, memoryIndexChars)
+                        ? (matterOnlyMemory
+                                ? () -> memoryDocumentService.contextIndexes(userId, projectIdForTasks, memoryIndexChars, true)
+                                : () -> memoryDocumentService.contextIndexes(userId, projectIdForTasks, memoryIndexChars))
                         : null;
         java.util.function.Supplier<Optional<ProjectMemory>> projectMemoryTask =
                 projectIdForTasks != null ? () -> memoryManager.getProjectMemory(projectIdForTasks) : null;

@@ -92,7 +92,7 @@ class AssignmentEngineTest {
         when(members.isClient(anyLong(), anyLong())).thenReturn(false);
         cost = spy(new AssignmentCost(runs, usage, null, null, null, clock));
         doNothing().when(cost).refreshRecentAsync();
-        service = new AssignmentService(assignments, runs, members, projects, files, cost, clock);
+        service = new AssignmentService(assignments, runs, members, projects, files, seen, cost, clock);
         outputs = mock(AssignmentOutputs.class);
         when(outputs.save(any(), any(), any(), any())).thenAnswer(inv -> {
             ProjectFile f = new ProjectFile();
@@ -227,6 +227,7 @@ class AssignmentEngineTest {
         AssistantAssignment a = assignment(AssistantAssignment.NEW_FILE);
         ProjectFile f = file("合同.docx", "uid-2", "sha-1", clock.now().minusMinutes(5));
         assertEquals(1, engine.sweepNewFiles());
+        engine.dispatch();   // first run is running; the next new file gets its own run
 
         // the lawyer keeps editing the triggered file (still inside the quiet window) while a new file arrives
         shas.put(f.getId(), "sha-2");
@@ -291,6 +292,7 @@ class AssignmentEngineTest {
         AssistantAssignment a = assignment(AssistantAssignment.NEW_FILE);
         file("答辩状.pdf", "uid-a", "sha-a", clock.now().minusMinutes(5));
         assertEquals(1, engine.sweepNewFiles());
+        engine.dispatch();   // the first run is now running, so the next file gets a run of its own
 
         file("补充证据.pdf", "uid-b", "sha-b", clock.now().minusMinutes(1));
         assertEquals(1, engine.sweepNewFiles());
@@ -409,17 +411,464 @@ class AssignmentEngineTest {
         assertTrue(runner.started.isEmpty());
     }
 
+    /** The queued run is dispatched and finishes, so the next sweep may queue the next batch. */
+    private AssistantAssignmentRun runAndFinish(AssistantAssignment a) {
+        AssistantAssignmentRun q = runs.findByAssignmentIdAndStatus(a.getId(), AssistantAssignmentRun.QUEUED).get(0);
+        engine.dispatch();
+        runner.polls.put(q.getId(), AssignmentRunner.Poll.finished("读完了"));
+        engine.dispatch();
+        return reload(q);
+    }
+
+    private long queuedCount(AssistantAssignment a) {
+        return runs.findByAssignmentIdAndStatus(a.getId(), AssistantAssignmentRun.QUEUED).size();
+    }
+
+    @Test
+    void aBulkImportDrainsInSequenceTwentyAtATimeWithOneQueuedRun() {
+        AssistantAssignment a = assignment(AssistantAssignment.NEW_FILE);
+        for (int i = 0; i < 45; i++) file(String.format("证据%02d.pdf", i), "bulk-" + i, "sha-bulk-" + i, clock.now().minusMinutes(5));
+
+        assertEquals(1, engine.sweepNewFiles());
+        assertEquals(0, engine.sweepNewFiles(), "never a second queued run");
+        assertEquals(1, queuedCount(a));
+        AssistantAssignmentRun first = runAndFinish(a);
+        assertEquals(20, ((List<?>) AssignmentService.triggerView(first).get("files")).size());
+        assertEquals(25, AssignmentService.triggerView(first).get("waiting"));
+        assertTrue(first.getTriggerDetail().contains("bulk-0\"") && first.getTriggerDetail().contains("bulk-19\""), "oldest first");
+        String body = AssignmentService.entryBody(first);
+        assertTrue(body.contains("另有 25 份新文件排在下一次运行"), body);
+        assertFalse(seen.existsByAssignmentIdAndFileUid(a.getId(), "bulk-20"), "the overflow is not marked seen");
+
+        assertEquals(1, engine.sweepNewFiles());
+        assertEquals(1, queuedCount(a));
+        AssistantAssignmentRun second = runAndFinish(a);
+        assertEquals(20, ((List<?>) AssignmentService.triggerView(second).get("files")).size());
+        assertEquals(5, AssignmentService.triggerView(second).get("waiting"));
+
+        assertEquals(1, engine.sweepNewFiles());
+        AssistantAssignmentRun third = runAndFinish(a);
+        assertEquals(5, ((List<?>) AssignmentService.triggerView(third).get("files")).size());
+        assertEquals(0, AssignmentService.triggerView(third).get("waiting"));
+        assertFalse(AssignmentService.entryBody(third).contains("排在下一次"));
+
+        assertEquals(0, engine.sweepNewFiles());
+        assertEquals(3, runsOf(a).size());
+    }
+
+    @Test
+    void aPauseInTheMiddleOfABulkImportStopsTheRestUntilResumed() {
+        AssistantAssignment a = assignment(AssistantAssignment.NEW_FILE);
+        for (int i = 0; i < 45; i++) file(String.format("证据%02d.pdf", i), "bp-" + i, "sha-bp-" + i, clock.now().minusMinutes(5));
+        assertEquals(1, engine.sweepNewFiles());
+        runAndFinish(a);
+        assertEquals(1, engine.sweepNewFiles());   // second batch queued
+
+        service.update(a.getId(), USER, null, null, AssistantAssignment.PAUSED);
+        assertEquals(0, queuedCount(a), "pausing closes the queued run");
+        assertFalse(seen.existsByAssignmentIdAndFileUid(a.getId(), "bp-20"), "its files go back to unseen");
+        for (int i = 0; i < 3; i++) assertEquals(0, engine.sweepNewFiles());
+        assertEquals(1, runsOf(a).size(), "nothing more runs while paused");
+
+        service.update(a.getId(), USER, null, null, AssistantAssignment.ACTIVE);
+        assertEquals(1, engine.sweepNewFiles());
+        AssistantAssignmentRun next = runsOf(a).stream().filter(r -> AssistantAssignmentRun.QUEUED.equals(r.getStatus()))
+                .findFirst().orElseThrow();
+        assertEquals(20, ((List<?>) AssignmentService.triggerView(next).get("files")).size());
+        assertEquals(5, AssignmentService.triggerView(next).get("waiting"));
+        assertTrue(next.getTriggerDetail().contains("bp-20\""), "resumes with the oldest unread file");
+    }
+
+    @Test
+    void filesArrivingWhileARunIsQueuedJoinIt() {
+        AssistantAssignment a = assignment(AssistantAssignment.NEW_FILE);
+        file("一.pdf", "j-1", "sj-1", clock.now().minusMinutes(5));
+        assertEquals(1, engine.sweepNewFiles());
+        file("二.pdf", "j-2", "sj-2", clock.now().minusMinutes(1));
+        assertEquals(0, engine.sweepNewFiles());
+        List<AssistantAssignmentRun> all = runsOf(a);
+        assertEquals(1, all.size());
+        assertEquals(2, ((List<?>) AssignmentService.triggerView(all.get(0)).get("files")).size());
+        assertEquals(0, AssignmentService.triggerView(all.get(0)).get("waiting"));
+    }
+
+    @Test
+    void pausingClosesQueuedRunsAndResumingPicksTheirFilesUpOnce() {
+        AssistantAssignment a = assignment(AssistantAssignment.NEW_FILE);
+        file("一.pdf", "p-1", "sp-1", clock.now().minusMinutes(5));
+        assertEquals(1, engine.sweepNewFiles());
+
+        service.update(a.getId(), USER, null, null, AssistantAssignment.PAUSED);
+        assertTrue(runsOf(a).isEmpty(), "the queued run is closed, not kept for later");
+        assertFalse(seen.existsByAssignmentIdAndFileUid(a.getId(), "p-1"), "its file counts as not yet seen");
+        file("暂停期间.pdf", "p-2", "sp-2", clock.now().minusMinutes(2));
+        assertEquals(0, engine.sweepNewFiles(), "nothing runs while paused");
+
+        service.update(a.getId(), USER, null, null, AssistantAssignment.ACTIVE);
+        assertEquals(1, engine.sweepNewFiles());
+        List<AssistantAssignmentRun> all = runsOf(a);
+        assertEquals(1, all.size());
+        assertEquals(2, ((List<?>) AssignmentService.triggerView(all.get(0)).get("files")).size());
+        assertEquals(0, engine.sweepNewFiles());
+    }
+
+    @Test
+    void anUnreadableFileHoldsTheBatchAtMostAMinuteThenTheOthersRun() {
+        AssistantAssignment a = assignment(AssistantAssignment.NEW_FILE);
+        file("ok.pdf", "h-ok", "sha-ok", clock.now().minusMinutes(5));
+        file("broken.pdf", "h-broken", null, clock.now().minusMinutes(5));
+        assertEquals(0, engine.sweepNewFiles(), "held briefly so files that arrive together run together");
+        clock.advanceSeconds(70);
+        assertEquals(1, engine.sweepNewFiles());
+        String detail = runsOf(a).get(0).getTriggerDetail();
+        assertTrue(detail.contains("h-ok") && !detail.contains("h-broken"), detail);
+        // a later file is not held up by the broken one either
+        engine.dispatch();
+        file("later.pdf", "h-later", "sha-later", clock.now().minusMinutes(1));
+        assertEquals(1, engine.sweepNewFiles());
+    }
+
+    @Test
+    void aFileThatNeverStopsChangingDoesNotStarveTheOthers() {
+        AssistantAssignment a = assignment(AssistantAssignment.NEW_FILE);
+        file("ok.pdf", "c-ok", "sha-c-ok", clock.now().minusMinutes(5));
+        ProjectFile busy = file("syncing.pdf", "c-busy", "sha-busy", clock.now().minusMinutes(5));
+        for (int i = 0; i < 3; i++) {
+            busy.setUpdatedAt(clock.now());
+            busy.setFileSize(busy.getFileSize() + 1);
+            files.save(busy);
+            assertEquals(0, engine.sweepNewFiles());
+            clock.advanceSeconds(20);
+        }
+        busy.setUpdatedAt(clock.now());
+        busy.setFileSize(busy.getFileSize() + 1);
+        files.save(busy);
+        assertEquals(1, engine.sweepNewFiles());
+        assertTrue(runsOf(a).get(0).getTriggerDetail().contains("c-ok"));
+        assertFalse(runsOf(a).get(0).getTriggerDetail().contains("c-busy"));
+    }
+
+    @Test
+    void afterTheClockJumpsBackAFileStillFires() {
+        AssignmentDraft draft = new AssignmentDraft("新文件摘要", "先出摘要和风险清单", AssistantAssignment.NEW_FILE, null, null, null).validate();
+        AssistantAssignment a = service.create(draft, PROJECT, USER, "conv", "deepseek/deepseek-v4-flash", "zh-CN");
+        // the system clock was set back an hour: the new row's createdAt is before the activation time
+        ProjectFile f = file("对方来函.pdf", "jump-1", "sha-jump", clock.now().minusHours(1));
+        assertTrue(f.getCreatedAt().isBefore(a.getActivatedAt()));
+        assertEquals(1, engine.sweepNewFiles());
+    }
+
+    @Test
+    void aFutureDatedFileSettlesBySteadinessNotByItsTimestamp() {
+        AssistantAssignment a = assignment(AssistantAssignment.NEW_FILE);
+        file("来自快一小时的电脑.pdf", "future-1", "sha-future", clock.now().plusHours(1));
+        assertEquals(0, engine.sweepNewFiles());
+        clock.advanceSeconds(20);
+        assertEquals(1, engine.sweepNewFiles(), "unchanged for 15 real seconds counts as settled");
+        assertEquals(1, runsOf(a).size());
+    }
+
+    @Test
+    void recoveryKitsAndMappingFilesNeverTrigger() {
+        AssistantAssignment a = assignment(AssistantAssignment.NEW_FILE);
+        ProjectFile mapping = file("映射表.xlsx", "s-map", "sha-map", clock.now().minusMinutes(5));
+        mapping.setSensitiveMapping(true);
+        files.save(mapping);
+        file("合同.awd-recovery", "s-kit", "sha-kit", clock.now().minusMinutes(5));
+        assertEquals(0, engine.sweepNewFiles());
+        assertTrue(runsOf(a).isEmpty());
+    }
+
+    @Test
+    void theSchedulerDoesNotResurrectAnInstructionDeletedMeanwhile() {
+        AssistantAssignment a = daily("09:00", clock.now().minusMinutes(5));
+        AssistantAssignmentRepository racing = mock(AssistantAssignmentRepository.class,
+                org.mockito.AdditionalAnswers.delegatesTo(assignments));
+        doAnswer(inv -> {
+            List<AssistantAssignment> stale = assignments.findByStateAndTriggerTypeAndNextFireAtLessThanEqual(
+                    inv.getArgument(0), inv.getArgument(1), inv.getArgument(2));
+            service.delete(a.getId(), USER);   // the lawyer deletes it while the tick holds the stale row
+            return stale;
+        }).when(racing).findByStateAndTriggerTypeAndNextFireAtLessThanEqual(any(), any(), any());
+        AssignmentEngine raced = new AssignmentEngine(racing, runs, seen, files, service, cost, runner, outputs,
+                new TransactionTemplate(transactions), true, clock, f -> shas.get(f.getId()));
+
+        assertEquals(0, raced.fireDueSchedules());
+        assertEquals(AssistantAssignment.DELETED, reload(a).getState());
+        assertTrue(runsOf(a).isEmpty());
+    }
+
+    @Test
+    void aCapPauseClosesTheOtherQueuedRuns() {
+        AssistantAssignment a = daily("09:00", LocalDateTime.of(2026, 12, 17, 9, 0));
+        AssistantAssignmentRun spent = queued(a, "earlier");
+        spent.setStatus(AssistantAssignmentRun.SUCCEEDED);
+        spent.setFinishedAt(clock.now().minusDays(1));
+        spent.setCostState(AssistantAssignmentRun.COST_SETTLED);
+        spent.setCostMicros(6_000_000L);
+        spent.setCostCurrency("USD");
+        runs.save(spent);
+        AssistantAssignmentRun first = queued(a, "sched:1");
+        AssistantAssignmentRun second = queued(a, "sched:2");
+
+        engine.dispatch();
+
+        assertEquals(AssistantAssignmentRun.FAILED, reload(first).getStatus());
+        assertTrue(runs.findById(second.getId()).isEmpty(), "the backlog is closed when the cap pauses it");
+        assertTrue(runner.started.isEmpty());
+    }
+
+    @Test
+    void quittingAfterSubmittingKeepsTheCostUnknownNotNone() {
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        AssistantAssignmentRun r = queued(a, "k1");
+        runner.startFailure = new IllegalStateException("app closing");
+        engine.dispatch();
+        AssistantAssignmentRun failed = reload(r);
+        assertEquals(AssignmentTexts.START_FAILED, failed.getFailureCode());
+        assertNotNull(failed.getConversationId(), "the conversation was stored before submitting");
+        assertEquals(AssistantAssignmentRun.COST_PENDING, failed.getCostState(), "maybe billed: settle it, do not show 0");
+
+        // a run left RUNNING with a stored conversation, no answer: interrupted, pending inbox withdrawn, cost pending
+        AssistantAssignmentRun left = running(a, "k2", "conv-left");
+        engine.recover();
+        AssistantAssignmentRun interrupted = reload(left);
+        assertEquals(AssignmentTexts.INTERRUPTED, interrupted.getFailureCode());
+        assertEquals(AssistantAssignmentRun.COST_PENDING, interrupted.getCostState());
+        assertTrue(runner.cancelled.contains(left.getId()));
+    }
+
+    @Test
+    void harvestingAgainAfterACrashReusesTheSavedOutput() {
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        AssistantAssignmentRun r = running(a, "k1", "conv-crash");
+        ProjectFile saved = file("周报 2026-12-16 0950.docx", "out-1", "sha-out", clock.now().minusMinutes(1));
+        r.setOutputFileId(saved.getId());   // saved before the app quit; status was never set
+        runs.save(r);
+        runner.polls.put(r.getId(), AssignmentRunner.Poll.finished("<entry><title>周报</title><did>列了进展。</did></entry>正文"));
+
+        engine.recover();
+
+        org.mockito.Mockito.verify(outputs, org.mockito.Mockito.never()).save(any(), any(), any(), any());
+        AssistantAssignmentRun done = reload(r);
+        assertEquals(AssistantAssignmentRun.SUCCEEDED, done.getStatus());
+        assertEquals(saved.getId(), done.getOutputFileId());
+    }
+
+    @Test
+    void deletingNeverRemovesARunThatWasClaimedMeanwhile() {
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        AssistantAssignmentRun r = queued(a, "k1");
+        AssistantAssignmentRunRepository racing = mock(AssistantAssignmentRunRepository.class,
+                org.mockito.AdditionalAnswers.delegatesTo(runs));
+        doAnswer(inv -> {
+            List<AssistantAssignmentRun> list = runs.findByAssignmentIdAndStatus(inv.getArgument(0), inv.getArgument(1));
+            runs.claim(r.getId(), clock.now());   // the engine claims it while delete holds the stale list
+            return list;
+        }).when(racing).findByAssignmentIdAndStatus(any(), any());
+        doAnswer(inv -> {
+            runs.claim(r.getId(), clock.now());   // the engine claims it just before the delete statement runs
+            return runs.deleteQueued(inv.getArgument(0));
+        }).when(racing).deleteQueued(any());
+        AssignmentService raced = new AssignmentService(assignments, racing, members, projects, files, seen, cost, clock);
+
+        raced.delete(a.getId(), USER);
+
+        assertTrue(runs.findById(r.getId()).isPresent(), "a running (maybe billed) run keeps its row");
+        assertEquals(AssistantAssignmentRun.RUNNING, reload(r).getStatus());
+    }
+
+    @Test
+    void aUserEditDoesNotUndoAnEnginePauseThatHappenedMeanwhile() {
+        AssistantAssignment a = assignment(AssistantAssignment.NEW_FILE);
+        AssistantAssignmentRepository racing = mock(AssistantAssignmentRepository.class,
+                org.mockito.AdditionalAnswers.delegatesTo(assignments));
+        boolean[] once = {true};
+        doAnswer(inv -> {
+            var found = assignments.findById(inv.getArgument(0));
+            if (once[0]) {
+                once[0] = false;
+                clock.advanceSeconds(1);
+                assignments.pauseIfActive(a.getId(), AssignmentTexts.CAP, clock.now());   // the engine pauses for the cap
+            }
+            return found;
+        }).when(racing).findById(any());
+        AssignmentService raced = new AssignmentService(racing, runs, members, projects, files, seen, cost, clock);
+
+        raced.update(a.getId(), USER, "只出摘要", null, null);
+
+        AssistantAssignment now = reload(a);
+        assertEquals("只出摘要", now.getInstruction(), "the lawyer's edit is kept");
+        assertEquals(AssistantAssignment.PAUSED, now.getState(), "and the engine's pause is not undone");
+        assertEquals(AssignmentTexts.CAP, now.getPausedReason());
+    }
+
+    @Test
+    void pausingWhileFilesAreBeingHashedWritesNoRun() {
+        AssistantAssignment a = assignment(AssistantAssignment.NEW_FILE);
+        file("一.pdf", "hp-1", "sha-hp-1", clock.now().minusMinutes(5));
+        AssignmentEngine pausing = new AssignmentEngine(assignments, runs, seen, files, service, cost, runner, outputs,
+                new TransactionTemplate(transactions), true, clock, f -> {
+                    service.update(a.getId(), USER, null, null, AssistantAssignment.PAUSED);
+                    return shas.get(f.getId());
+                });
+        assertEquals(0, pausing.sweepNewFiles());
+        assertTrue(runsOf(a).isEmpty());
+        assertFalse(seen.existsByAssignmentIdAndFileUid(a.getId(), "hp-1"), "the file is not marked seen either");
+    }
+
+    @Test
+    void aScheduledInstructionNeverGetsASecondCatchUpRun() {
+        AssistantAssignment a = daily("09:00", LocalDateTime.of(2026, 12, 14, 9, 0));
+        queued(a, "sched:2026-12-14T09:00");   // Monday's run never started before the app closed
+        a.setNextFireAt(LocalDateTime.of(2026, 12, 15, 9, 0));
+        assignments.save(a);
+
+        assertEquals(0, engine.fireDueSchedules());
+        assertEquals(1, runsOf(a).size());
+        assertTrue(reload(a).getNextFireAt().isAfter(clock.now()), "the schedule still moves on");
+    }
+
+    @Test
+    void aFailedStartupRecoveryIsRetriedByTheNextTick() throws Exception {
+        AssistantAssignmentRunRepository flaky = mock(AssistantAssignmentRunRepository.class,
+                org.mockito.AdditionalAnswers.delegatesTo(runs));
+        int[] calls = {0};
+        doAnswer(inv -> {
+            if (calls[0]++ == 0) throw new org.springframework.dao.DataAccessResourceFailureException("db not ready");
+            return runs.findByStatus(inv.getArgument(0));
+        }).when(flaky).findByStatus(any());
+        AssignmentEngine e = new AssignmentEngine(assignments, flaky, seen, files, service, cost, runner, outputs,
+                new TransactionTemplate(transactions), true, clock, f -> shas.get(f.getId()));
+        assertThrows(RuntimeException.class, e::recover);
+        assertFalse(e.recovered());
+
+        e.dispatchTick();
+        for (int i = 0; i < 100 && !e.recovered(); i++) Thread.sleep(20);
+        assertTrue(e.recovered(), "the tick retries recovery instead of leaving the engine off");
+    }
+
+    @Test
+    void recoveryKeepsARealFailureReasonAndPauses() {
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        AssistantAssignmentRun r = running(a, "k1", "conv-quota");
+        runner.polls.put(r.getId(), AssignmentRunner.Poll.failed(AssignmentTexts.NO_BALANCE, null));
+        engine.recover();
+        assertEquals(AssignmentTexts.NO_BALANCE, reload(r).getFailureCode());
+        assertEquals(AssistantAssignment.PAUSED, reload(a).getState());
+        assertEquals(AssignmentTexts.NO_BALANCE, reload(a).getPausedReason());
+    }
+
+    @Test
+    void signedOutMidRunPausesWithItsOwnReason() {
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        AssistantAssignmentRun r = running(a, "k1", "conv-out");
+        runner.polls.put(r.getId(), AssignmentRunner.Poll.failed(AssignmentTexts.NOT_SIGNED_IN, null));
+        engine.dispatch();
+        assertEquals(AssistantAssignment.PAUSED, reload(a).getState());
+        assertEquals(AssignmentTexts.NOT_SIGNED_IN, reload(a).getPausedReason());
+    }
+
+    @Test
+    void aModelThatIsGonePausesAndResumingUsesTheDefault() {
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        AssistantAssignmentRun r = running(a, "k1", "conv-model");
+        runner.polls.put(r.getId(), AssignmentRunner.Poll.failed(AssignmentTexts.MODEL_GONE, null));
+        engine.dispatch();
+        assertEquals(AssignmentTexts.MODEL_GONE, reload(a).getPausedReason());
+        String body = AssignmentService.entryBody(reload(r));
+        assertTrue(body.contains("恢复") && !body.contains("模型列表"), body);
+        assertTrue(reload(r).getPausedAssignment(), "the entry says the instruction is paused");
+
+        service.update(a.getId(), USER, null, null, AssistantAssignment.ACTIVE);
+        assertEquals(AssistantAssignment.ACTIVE, reload(a).getState());
+        assertNull(reload(a).getModelId(), "resume falls back to the current default model");
+    }
+
+    @Test
+    void theRunTimeoutCountsRealMinutesAcrossADaylightSavingJump() {
+        ZoneId ny = ZoneId.of("America/New_York");
+        MutableClock nyClock = new MutableClock(LocalDateTime.of(2027, 3, 14, 3, 0), ny);   // just after spring-forward
+        AssignmentEngine e = new AssignmentEngine(assignments, runs, seen, files, service, cost, runner, outputs,
+                new TransactionTemplate(transactions), true, nyClock, f -> shas.get(f.getId()));
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        AssistantAssignmentRun r = running(a, "k1", "conv-dst");
+        r.setStartedAt(LocalDateTime.of(2027, 3, 14, 1, 58));   // two real minutes ago
+        runs.save(r);
+        e.dispatch();
+        assertEquals(AssistantAssignmentRun.RUNNING, reload(r).getStatus(), "2 real minutes is not a 15-minute timeout");
+        assertTrue(runner.cancelled.isEmpty());
+    }
+
+    @Test
+    void filesOfARunThatFailedOnTheCapAreReadOnceAfterResume() {
+        AssistantAssignment a = assignment(AssistantAssignment.NEW_FILE);
+        AssistantAssignmentRun spent = queued(a, "earlier");
+        spent.setStatus(AssistantAssignmentRun.SUCCEEDED);
+        spent.setFinishedAt(clock.now().minusHours(2));
+        spent.setCostState(AssistantAssignmentRun.COST_SETTLED);
+        spent.setCostMicros(6_000_000L);
+        spent.setCostCurrency("USD");
+        runs.save(spent);
+        file("鉴定申请书.docx", "cap-1", "sha-cap-1", clock.now().minusMinutes(5));
+        assertEquals(1, engine.sweepNewFiles());
+        engine.dispatch();   // fails on the cap and pauses
+        assertEquals(AssistantAssignment.PAUSED, reload(a).getState());
+
+        service.update(a.getId(), USER, null, 5000L, null);   // the lawyer raises the cap: auto-resume
+        assertEquals(AssistantAssignment.ACTIVE, reload(a).getState());
+        assertEquals(1, engine.sweepNewFiles(), "the unread file is picked up once");
+        assertEquals(0, engine.sweepNewFiles());
+    }
+
+    @Test
+    void aRunFinishedBeforeARestartIsHarvestedWithItsStoredEntryTag() {
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        AssistantAssignmentRun r = running(a, "k1", "conv-restart");
+        String previousProcessTag = "entry-0a1b2c3d-000000000000";   // signed with the old process's key
+        r.setEntryTag(previousProcessTag);
+        runs.save(r);
+        runner.polls.put(r.getId(), AssignmentRunner.Poll.finished("# 正文\n<" + previousProcessTag + "><title>本周进展</title>"
+                + "<did>读了 2 份文件，列出 1 处风险。</did></" + previousProcessTag + ">"));
+
+        engine.recover();
+
+        AssistantAssignmentRun done = reload(r);
+        assertEquals(AssistantAssignmentRun.SUCCEEDED, done.getStatus());
+        assertEquals("读了 2 份文件，列出 1 处风险。", done.getDid());
+        assertEquals("本周进展", done.getTitle());
+    }
+
+    @Test
+    void theEntryTagIsStoredBeforeTheRunStartsAndUsedInThePrompt() {
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        AssistantAssignmentRun r = queued(a, "k1");
+        engine.dispatch();
+        String tag = reload(r).getEntryTag();
+        assertNotNull(tag);
+        assertTrue(runner.lastPrompt.contains("<" + tag + ">"), "the prompt asks for the stored tag");
+    }
+
     // ---------------------------------------------------------------- dispatch
 
     @Test
     void claimIsExclusive() {
         AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
         AssistantAssignmentRun r = queued(a, "k1");
-        assertEquals(1, runs.claim(r.getId(), clock.now()));
-        assertEquals(0, runs.claim(r.getId(), clock.now()), "second claim must get nothing");
+        // someone else claims the row between the engine listing it as QUEUED and claiming it
+        AssistantAssignmentRunRepository racing = mock(AssistantAssignmentRunRepository.class,
+                org.mockito.AdditionalAnswers.delegatesTo(runs));
+        doAnswer(inv -> {
+            runs.claim(inv.getArgument(0), inv.getArgument(1));
+            return runs.claim(inv.getArgument(0), inv.getArgument(1));
+        }).when(racing).claim(any(), any());
+        AssignmentEngine raced = new AssignmentEngine(assignments, racing, seen, files, service, cost, runner, outputs,
+                new TransactionTemplate(transactions), true, clock, f -> shas.get(f.getId()));
 
-        engine.dispatch();
-        assertTrue(runner.started.isEmpty(), "a row someone else claimed is never started again");
+        raced.dispatch();
+
+        assertTrue(runner.started.isEmpty(), "a row someone else claimed is never started by this engine");
+        assertEquals(0, runs.claim(r.getId(), clock.now()), "second claim must get nothing");
     }
 
     @Test
@@ -450,7 +899,7 @@ class AssignmentEngineTest {
         engine.dispatch();
         AssistantAssignmentRun r = runsOf(a).get(0);
         runner.polls.put(r.getId(), AssignmentRunner.Poll.finished(
-                "<entry><title>本周变化</title><did>读了 3 份新文件。</did><needs>请核对第二份的金额。</needs></entry>\n# 正文"));
+                "# 正文\n" + AssignmentPrompt.entryBlock("本周变化", "读了 3 份新文件。", "请核对第二份的金额。")));
 
         engine.dispatch();
         engine.dispatch();
@@ -698,10 +1147,20 @@ class AssignmentEngineTest {
             if (paidAccess != null) throw paidAccess;
         }
 
-        @Override public Started start(AssistantAssignmentRun run, AssistantAssignment assignment, String prompt) {
+        RuntimeException startFailure;
+        String lastPrompt = "";
+
+        @Override public String issue(AssistantAssignmentRun run, AssistantAssignment assignment) {
+            return "conv-" + UUID.randomUUID();
+        }
+
+        @Override public Started start(AssistantAssignmentRun run, AssistantAssignment assignment, String prompt, String conversationId) {
             assertTrue(prompt.contains(assignment.getInstruction()));
+            assertEquals(conversationId, run.getConversationId(), "the conversation is stored before submitting");
+            if (startFailure != null) throw startFailure;
             started.add(run.getId());
-            return new Started("conv-" + UUID.randomUUID(), "run-" + run.getId());
+            lastPrompt = prompt;
+            return new Started(conversationId, "run-" + run.getId());
         }
 
         @Override public Poll poll(AssistantAssignmentRun run) {

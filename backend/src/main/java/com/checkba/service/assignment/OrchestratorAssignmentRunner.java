@@ -60,8 +60,12 @@ class OrchestratorAssignmentRunner implements AssignmentRunner {
     }
 
     @Override
-    public Started start(AssistantAssignmentRun run, AssistantAssignment assignment, String prompt) {
-        String conversation = issuance.issue(run.getUserId(), run.getProjectId(), ConversationIssuanceService.ASSIGNMENT_SCOPE);
+    public String issue(AssistantAssignmentRun run, AssistantAssignment assignment) {
+        return issuance.issue(run.getUserId(), run.getProjectId(), ConversationIssuanceService.ASSIGNMENT_SCOPE);
+    }
+
+    @Override
+    public Started start(AssistantAssignmentRun run, AssistantAssignment assignment, String prompt, String conversation) {
         AgentChatRequest request = new AgentChatRequest();
         request.setProjectId(run.getProjectId());
         request.setConversationId(conversation);
@@ -107,8 +111,15 @@ class OrchestratorAssignmentRunner implements AssignmentRunner {
             return Poll.failed(AssignmentTexts.INTERRUPTED, null);
         }
         String notice = notice(last);
-        if (quotaFailure(orchestrator.takeAssignmentFailureKey(conversation), notice)) {
+        String failureKey = orchestrator.takeAssignmentFailureKey(conversation);
+        if (quotaFailure(failureKey, notice)) {
             return Poll.failed(AssignmentTexts.NO_BALANCE, null);
+        }
+        if (AgentOrchestrator.ASSIGNMENT_SIGNED_OUT.equals(failureKey)) {
+            return Poll.failed(AssignmentTexts.NOT_SIGNED_IN, null);
+        }
+        if (AgentOrchestrator.ASSIGNMENT_MODEL_GONE.equals(failureKey)) {
+            return Poll.failed(AssignmentTexts.MODEL_GONE, null);
         }
         return Poll.failed(AssignmentTexts.MODEL_ERROR, notice);
     }

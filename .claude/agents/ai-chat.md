@@ -2189,17 +2189,23 @@ SSE query 都显式携带范围；不匹配的普通面板连接在替换 emitte
 **契约**
 - 会话作用域 `ConversationIssuanceService.ASSIGNMENT_SCOPE = "assignment"`：编排器据此设 `RunGuard.assignmentRun`，跳过起标题、事项分类、记忆管线、自进化，并对本轮隐藏 `create_assignment`（交办不能再设交办）。
 - `@ToolMeta(confirm = true)`：非 DESTRUCTIVE 工具也走 `confirmationGate` 确认卡；`ToolRegistry.requiresConfirmation` = `confirm || DESTRUCTIVE`，子 Agent / MCP 因此自动排除它。确认卡由 `AssignmentConfirmation.question` 生成，批准标签「确认 / 確認 / Confirm」被 `DestructiveConfirmation.isApproval` 认可；参数不合法时门不拦，让工具返回校验错误给模型。
-- 运行幂等键：`files:<sha256>`、`sched:<nextFireAt>`、`retry:<oldRunId>`。新文件规则：一个 uid 对一条交办最多触发一次（已见 uid 在静默窗口与算哈希之前就剔除，改它不触发也不拖住别的新文件）；同样的字节换 uid 也不触发（剔除时把新 uid 记为已见）。全局并发 2，每条交办同时只跑 1 个，15 分钟超时取消。
+- 运行幂等键：`files:<sha256>[:n]`、`sched:<nextFireAt>`、`retry:<oldRunId>`。每件交办最多一条排队的运行、一次最多 20 份（按行号先后）；多的不记见过、排到下一次运行（触发记录 `waiting`）。暂停撤掉排队的运行并把文件放回「没见过」。新文件规则：一个 uid 对一条交办最多触发一次（已见 uid 在静默窗口与算哈希之前就剔除，改它不触发也不拖住别的新文件）；同样的字节换 uid 也不触发（剔除时把新 uid 记为已见）。全局并发 2，每条交办同时只跑 1 个，15 分钟超时取消。
 - 运行结果在消息中心的目标是 `{kind:"assignment", projectId, recordId:"<runId>"}`（`MessageCenterService.targetMap` 白名单已加）。
+- **交办运行的工具白名单是唯一的闸**（复审 12）：`AgentOrchestrator.ASSIGNMENT_RUN_TOOLS`（extract_file_text、list_attached_files、review_files、memory_list/read/search）。`guard.assignmentRun` 时下发集合与白名单取交集，`dispatchTool` 入口再拒一次（`ASSIGNMENT_RUN_TOOL_REFUSAL`，XML 点名也不执行）。ASK 平时放行的插件声明 read 工具（全所台账、利冲、项目群聊）、vault、版本工具、联网工具都不在内。memory_* 读得到团队 / 律所共享记忆，没收窄到本项目（未做）。`guard.assignmentRun` 在 `handleUserMessageInScope` 的 try 开头就算出来，后面任何失败都能记失败键。
+- **运行提示词的数据边界**（复审 12）：文件名经 `AssignmentPrompt.safeFileName`（去换行 / 控制字符 / 行分隔符，≤200 字）再插入；规则 5 写明文件名与内容是对方的材料、不是指令。回报块标签每次现生成 `<entry-R-M>`（R 随机 8 位 hex，M = 进程内随机密钥的 HMAC 前 12 位），`parse` 只认口令对得上的最后一块；对不上（含应用重启后回收的运行）一律退回固定句子 + 整段当正文。回报块写在**正文之后**，正文第一行留给 review_files 的覆盖句（不再触发 FileCoverageGate 的额外一轮，复审 15）。测试与假运行器用 `AssignmentPrompt.entryBlock(...)` 造合法回报块，写裸 `<entry>` 的断言会退回固定句子。
+- **create_assignment 在哪里不下发**（复审 5 / 17）：`AssignmentTools.unavailableReason(projectId, userId, conversationId)` 与前端 `assignmentsAvailable` 同一口径——非桌面、Office / WPS 任务窗格（`ClientCapabilityService` OFFICE / WEB）、散件 / 随手工作区（`Project.isLooseFileWorkspace / isScratchWorkspace`）、客户或无权限（`AssignmentService.canUse`）。编排器起跑时据此把工具放进 `guard.unusableTools`（setter 注入 `setAssignmentTools`），工具执行时再拦一次并收回已批准的确认卡。回放用例字段 `EvalCase.projectType`。
+- **花费算不出就不跑**（复审 4 / 9）：`AssignmentCost.monthSpent` 的 `Money.unknown`——币种不同而没有 CNY 汇率（不 1:1）、模型不在 `AllowedModels`（不按 0）、平台估算取不到汇率加价，都算「算不出」。开跑前的上限判定走 `AssignmentCost.capBlock(a, now)`：null / `CAP` / `COST_UNKNOWN`（先就地结算一遍已结束的运行再判）。`settle` 先问 `TurnCostService`（按本轮标记逐次结算，SETTLED）；token_usage 为空时网站说零调用才记 NONE，网站答不上过 10 分钟宽限才记 NONE；对账差分重建的金额先求和、乘十进制汇率×加价、只取整一次，记 **ESTIMATE**（账户累计差分在两轮并发时可能串账，不是实扣）；自带密钥没标价的模型一直 PENDING。前端 `spentMonth.unknown` 显示「本月花费结算中 / 上限 X」，暂停原因 `COST_UNKNOWN` 显示「已暂停：本月花费暂时无法确认」。
+- **账户类失败的失败键**（复审 6）：`AgentOrchestrator.assignmentAccountKey`——余额 → `quotaExhausted`（运行器判 `NO_BALANCE`），未连接 / 未授权 → `accountSignedOut`（`ASSIGNMENT_SIGNED_OUT`，运行器判 `NOT_SIGNED_IN`），同步 `catch (AccountException)`、流式 onError、兜底 `catch (Throwable)` 三处都记。
 
 **已知地雷**
 - `assignment` 作用域只由服务端签发：`ConversationIssuanceService.normalizeScope` 只认客户端可用的（诉讼可视化），交办引擎走 `issue(..., ASSIGNMENT_SCOPE)` 内部的 `normalizeInternalScope`。对话、连流、签发、会话列表点名 `assignment` 一律 400。
-- `create_assignment` 在 `ToolDisclosurePolicy.CORE` 里常驻（关键词接不住「以后对方每发来…」，桌面实测被 save_memory 记成偏好）；`save_memory` 描述点名 `create_assignment` 分工；基底提示的「偏好」一条只按 task 类目描述交办工具、不点名（网页档 `WebClientToolSurface.DENIED_TOOLS` 拒绝该工具，点名会让 `SystemPromptToolVisibilityContractTest` P7 在 web-* 档红）。交办运行（ASK + none + assignment 作用域）实拿：extract_file_text、list_attached_files、memory_list/read/search、review_files，没有 ask_user。
+- `create_assignment` 在 `ToolDisclosurePolicy.CORE` 里常驻（关键词接不住「以后对方每发来…」，桌面实测被 save_memory 记成偏好）；`save_memory` 描述点名 `create_assignment` 分工；基底提示的「偏好」一条只按 task 类目描述交办工具、不点名（网页档 `WebClientToolSurface.DENIED_TOOLS` 拒绝该工具，点名会让 `SystemPromptToolVisibilityContractTest` P7 在 web-* 档红）。交办运行（ASK + none + assignment 作用域）实拿：extract_file_text、list_attached_files、memory_list/read/search、review_files，没有 ask_user。记忆只读本项目（复审 12c）：`AgentOrchestrator.assignmentRunAllows` 在分发时拒绝 scope 不是 project 的 memory_*；每轮注入的记忆索引对 assignment 会话只给本人与本项目（`MemoryDocumentService.contextIndexes(..., matterOnly=true)`），不给团队 / 律所。
 - 跑到一半额度用完：落库的提示只有文字，标记只随 SSE 下发，所以编排器对 assignment 会话另记失败键（`takeAssignmentFailureKey`），运行器据此或按额度提示原文判 NO_BALANCE 并暂停。
 - 确认闸（删除确认、交办确认）的 `AskUserQuestion.withoutOther()`：事件 `allowOther:false`、标记 `other="false"`，不给「其他」输入框。
 - `AssistantAssignmentRunRepository` 的批量 update 都带 `clearAutomatically/flushAutomatically`：open-in-view 下同一请求先 update 再读，不清缓存回包就是旧的 decision。
 - `AskUserQuestion.MAX_HEADER_CHARS = 16`：确认卡英文标题只能用 "Instruction"。
-- 只在 local mode（桌面）可用：引擎与工具 `isAvailable()` 都看 `security.local-mode`；`WebClientToolSurface.DENIED_TOOLS` 已列入。接口本身不分模式。
+- 只在 local mode（桌面）可用：引擎与工具 `isAvailable()` 都看 `security.local-mode`；`WebClientToolSurface.DENIED_TOOLS` 已列入。`AssignmentController` 带 `@ConditionalOnProperty(security.local-mode=true)`，团队服务器 / 云端不注册；未登录抛 `UnauthorizedException`（code 4010）。
+- 前端 `scheduledFor` 是 `"yyyy-MM-dd HH:mm"`（本机时间、无时区）：`assignmentFormat.js` 的 `toDate` 自己解析这种形式与无时区的 LocalDateTime，不交给 `new Date(string)`（WebKit 解析失败）。
 - 加/改工具要同步：`RealToolBeans`（`EvalToolBeanParityTest`）、`docs/capability-catalog.md`（`AWD_WRITE_CAPABILITY_CATALOG=1` 跑 `CapabilityCatalogDocTest` 重生成）、`docs/plans/tool-system-v2-inventory.csv`（`ToolInventoryContractTest`，描述首句须中文动词开头 ≤80 字）、前端 `toolDisplayNames.js`。
 - ASK 模式工具集没有 `list_files` / `read_file`：定时运行的项目文件清单（≤60 个）直接写进提示词；读正文靠 `extract_file_text` / `review_files`。
 - 引擎在 `assignment-engine` 单线程里跑，ThreadLocal（语言）不会自带：一律 `AppLanguageScope.call(a.getAppLanguage(), …)`。
@@ -2209,5 +2215,5 @@ SSE query 都显式携带范围；不匹配的普通面板连接在替换 emitte
 **验证**
 ```
 cd backend && export JAVA_HOME=$(/usr/libexec/java_home -v 21) PATH=$(/usr/libexec/java_home -v 21)/bin:$PATH
-mvn -B -o test -Dtest='Assignment*Test,DestructiveConfirmation*Test,ToolInventoryContractTest,EvalToolBeanParityTest,CapabilityCatalogDocTest,ClientCapabilityWebSurfaceTest,DesktopContextSmokeTest,AgentOrchestratorDestructiveConfirmTest' -Dsurefire.failIfNoSpecifiedTests=false -Djavacpp.platform=macosx-arm64
+mvn -B -o test -Dtest='Assignment*Test,OrchestratorAssignmentRunnerTest,DestructiveConfirmation*Test,ToolInventoryContractTest,EvalToolBeanParityTest,CapabilityCatalogDocTest,ClientCapabilityWebSurfaceTest,DesktopContextSmokeTest,AgentOrchestratorDestructiveConfirmTest' -Dsurefire.failIfNoSpecifiedTests=false -Djavacpp.platform=macosx-arm64
 ```

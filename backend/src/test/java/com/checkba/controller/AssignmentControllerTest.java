@@ -53,7 +53,7 @@ class AssignmentControllerTest {
         AssignmentCost cost = mock(AssignmentCost.class);
         when(cost.monthSpent(any(), any())).thenReturn(new AssignmentCost.Money(0, "USD", false, false));
         AssignmentService service = new AssignmentService(assignments, runs, members, mock(ProjectRepository.class),
-                mock(ProjectFileRepository.class), cost);
+                mock(ProjectFileRepository.class), mock(com.checkba.repository.AssistantAssignmentSeenFileRepository.class), cost);
         controller = new AssignmentController(service, cost);
         auth = mockStatic(AuthController.class);
         auth.when(() -> AuthController.getUserIdFromSession("owner")).thenReturn(OWNER);
@@ -74,6 +74,8 @@ class AssignmentControllerTest {
         a.setCreatedAt(LocalDateTime.now());
         when(assignments.findById(1L)).thenReturn(Optional.of(a));
         when(assignments.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        // 修改走乐观锁的定点更新（dev-board#2509 review 3）：mock 仓库按「没被别处改过」回 1
+        when(assignments.saveIfUnchanged(any(), any(), any())).thenReturn(1);
         when(assignments.findByProjectIdAndUserIdAndStateNotOrderByCreatedAtDesc(eq(7L), eq(OWNER), any())).thenReturn(List.of(a));
 
         r = new AssistantAssignmentRun();
@@ -128,8 +130,19 @@ class AssignmentControllerTest {
     }
 
     @Test
-    void signedOutIsRefused() {
-        assertThrows(IllegalArgumentException.class, () -> controller.list(7L, null));
+    void signedOutIsRefusedAsUnauthenticated() {
+        // UnauthorizedException → GlobalExceptionHandler code 4010, which the frontend treats as an expired session
+        assertThrows(com.checkba.exception.UnauthorizedException.class, () -> controller.list(7L, null));
+        assertThrows(com.checkba.exception.UnauthorizedException.class, () -> controller.entry(11L, null));
+    }
+
+    @Test
+    void registeredOnlyInDesktopLocalMode() {
+        org.springframework.boot.autoconfigure.condition.ConditionalOnProperty c =
+                AssignmentController.class.getAnnotation(org.springframework.boot.autoconfigure.condition.ConditionalOnProperty.class);
+        assertNotNull(c, "team-server / cloud deployments must not expose the assignment endpoints");
+        assertArrayEquals(new String[] {"security.local-mode"}, c.name());
+        assertEquals("true", c.havingValue());
     }
 
     @Test

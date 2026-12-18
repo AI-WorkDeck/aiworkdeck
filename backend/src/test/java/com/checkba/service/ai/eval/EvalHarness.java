@@ -178,6 +178,7 @@ public final class EvalHarness {
         RecordingToolRegistry registry = new RecordingToolRegistry(toolBeans, pluginService);
         registry.init();
         registry.setStubs(c.toolStubs);
+        registry.setFakeDeclaredReadTools(c.fakeDeclaredReadTools);
         registry.setPerturbations(perturbationList);
         registry.setLiveTools(java.util.Set.of(com.checkba.service.ai.tools.SkillTools.TOOL_NAME,
                 com.checkba.service.ai.ToolDisclosurePolicy.CATALOG_TOOL));
@@ -319,6 +320,19 @@ public final class EvalHarness {
         // ContextAssemblerService 在本 harness 里是 mock，system prompt 段不走这条路；
         // 那一段的护栏在 ContextAssemblerServiceTest。
         orchestrator.setToolDisclosurePolicy(disclosurePolicy);
+        // 交办工具按项目类型与客户端决定下不下发（dev-board#2509 复审 5 / 17），与生产一样把它交给编排器
+        for (com.checkba.service.ai.tools.AgentToolComponent bean : toolBeans) {
+            if (bean instanceof com.checkba.service.ai.tools.AssignmentTools assignmentTools) {
+                com.checkba.repository.ProjectRepository projects = mock(com.checkba.repository.ProjectRepository.class);
+                com.checkba.model.entity.Project project = new com.checkba.model.entity.Project();
+                project.setId(1L);
+                project.setProjectType(c.projectType);
+                when(projects.findById(1L)).thenReturn(java.util.Optional.of(project));
+                assignmentTools.setProjects(projects);
+                assignmentTools.setCapabilities(registry.capabilities());
+                orchestrator.setAssignmentTools(assignmentTools);
+            }
+        }
         if (!perturbationList.isEmpty()) {
             com.checkba.service.ai.harness.HarnessDiagnosticService diagnosticService =
                     new com.checkba.service.ai.harness.HarnessDiagnosticService(disclosurePolicy, skillRegistry, skillRouter);

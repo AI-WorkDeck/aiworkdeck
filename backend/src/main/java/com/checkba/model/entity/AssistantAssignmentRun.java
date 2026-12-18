@@ -45,6 +45,8 @@ public class AssistantAssignmentRun {
     @Column(columnDefinition = "TEXT") private String failureMessage;
     @Column(length = 64) private String conversationId;
     @Column(length = 64) private String agentRunId;
+    /** 这次运行回报块的标签（{@code entry-R-M}），开跑前生成并存下：重启后收尾照样认得（dev-board#2509）。 */
+    @Column(length = 40) private String entryTag;
     @Column(length = 1000) private String did;
     @Column(length = 1000) private String needs;
     @Column(length = 80) private String title;

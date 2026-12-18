@@ -47,7 +47,8 @@ class AssignmentMessageCenterSourceTest {
         when(members.isClient(anyLong(), anyLong())).thenReturn(false);
         when(members.hasReadPermission(9L, USER)).thenReturn(false);   // lost access to project 9
         AssignmentService service = new AssignmentService(assignments, runs, members, projects,
-                mock(ProjectFileRepository.class), mock(AssignmentCost.class), clock);
+                mock(ProjectFileRepository.class), mock(com.checkba.repository.AssistantAssignmentSeenFileRepository.class),
+                mock(AssignmentCost.class), clock);
         source = new AssignmentMessageCenterSource(runs, assignments, projects, service, clock);
         AssistantAssignment a = new AssistantAssignment();
         a.setId(1L);
@@ -121,5 +122,25 @@ class AssignmentMessageCenterSourceTest {
         assertThrows(IllegalArgumentException.class, () -> source.markRead(99L, "11"));
         assertThrows(IllegalArgumentException.class, () -> source.target(99L, "11"));
         assertThrows(IllegalArgumentException.class, () -> source.markRead(USER, "abc"));
+    }
+
+    @Test
+    void failedRunsAreMarkedAsFailuresAndEveryEntryNamesItsTrigger() {
+        AssistantAssignmentRun ok = run(21, 7, AssistantAssignmentRun.SUCCEEDED, AssistantAssignmentRun.PENDING, false);
+        ok.setTriggerDetail("{\"files\":[{\"id\":5,\"name\":\"鉴定申请书.docx\"},{\"id\":6,\"name\":\"b.pdf\"},"
+                + "{\"id\":8,\"name\":\"c.pdf\"}]}");
+        AssistantAssignmentRun bad = run(22, 7, AssistantAssignmentRun.FAILED, AssistantAssignmentRun.PENDING, true);
+        bad.setTriggerDetail("{\"files\":[{\"id\":5,\"name\":\"鉴定申请书.docx\"}]}");
+        when(runs.findByUserIdAndStatusInOrderByFinishedAtDesc(eq(USER), any())).thenReturn(List.of(bad, ok));
+
+        MessageCenterSource.Snapshot s = source.list(USER, 50);
+
+        var okEntry = s.items().stream().filter(e -> e.id().equals("21")).findFirst().orElseThrow();
+        var badEntry = s.items().stream().filter(e -> e.id().equals("22")).findFirst().orElseThrow();
+        assertEquals("ASSIGNMENT_REPORT", okEntry.kind());
+        assertEquals("ASSIGNMENT_FAILED", badEntry.kind());
+        assertEquals("鉴定申请书.docx 等 3 个文件", okEntry.target().get("triggerLabel"));
+        assertEquals("鉴定申请书.docx", badEntry.target().get("triggerLabel"));
+        assertEquals(2, s.attention(), "unread or pending, each counted once");
     }
 }

@@ -284,6 +284,13 @@ public class MemoryDocumentService {
 
     /** 每轮注入的索引快照；组织列表只请求一次，详细主题文件仍由工具按需读取。 */
     public String contextIndexes(Long userId, Long projectId, int maxChars) {
+        return contextIndexes(userId, projectId, maxChars, false);
+    }
+
+    /**
+     * matterOnly：只给本人与本项目的索引，不给团队 / 律所（dev-board#2509 交办运行：无人值守的一轮只该看这件事的材料）。
+     */
+    public String contextIndexes(Long userId, Long projectId, int maxChars, boolean matterOnly) {
         int budget = Math.max(0, maxChars);
         if (userId == null || budget == 0) return "";
         StringBuilder out = new StringBuilder();
@@ -291,6 +298,7 @@ public class MemoryDocumentService {
                 transactions.execute(status -> listLocalSpaces(userId, projectId)));
         for (MemorySpaceView space : localSpaces) {
             if (!space.available() || !space.readable() || space.id() == null) continue;
+            if (matterOnly && !"user".equals(space.scope()) && !"project".equals(space.scope())) continue;
             try {
                 MemoryFileView index = read(userId, space.id(), INDEX_PATH);
                 appendBounded(out, "\n## " + space.label() + " [" + space.scope() + "]\n"
@@ -300,7 +308,7 @@ public class MemoryDocumentService {
             }
             if (out.length() >= budget) break;
         }
-        if (out.length() < budget) {
+        if (!matterOnly && out.length() < budget) {
             for (OrganizationIndex index : organizationIndexes(userId)) {
                 appendBounded(out, "\n## " + index.space().label() + " [" + index.space().scope() + "]\n"
                         + index.file().content() + "\n", budget);

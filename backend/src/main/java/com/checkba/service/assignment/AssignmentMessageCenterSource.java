@@ -66,7 +66,8 @@ public class AssignmentMessageCenterSource implements MessageCenterSource {
         }
         long unread = rows.stream().filter(e -> !e.read()).count();
         long pending = rows.stream().filter(e -> "pending".equals(e.actionState())).count();
-        return new Snapshot(rows.stream().limit(limit).toList(), unread, pending, List.of(), rows.size() > limit);
+        long attention = rows.stream().filter(e -> !e.read() || "pending".equals(e.actionState())).count();
+        return new Snapshot(rows.stream().limit(limit).toList(), unread, pending, List.of(), rows.size() > limit, attention);
     }
 
     @Override
@@ -88,7 +89,8 @@ public class AssignmentMessageCenterSource implements MessageCenterSource {
         String title = r.getTitle() != null && !r.getTitle().isBlank() ? r.getTitle()
                 : a == null ? AssignmentTexts.sourceName() : a.getTitle();
         Instant created = instant(r.getFinishedAt() == null ? r.getQueuedAt() : r.getFinishedAt());
-        return new Entry(String.valueOf(r.getId()), ID, AssignmentTexts.sourceName(), "ASSIGNMENT_REPORT",
+        String kind = AssistantAssignmentRun.FAILED.equals(r.getStatus()) ? KIND_FAILED : KIND_REPORT;
+        return new Entry(String.valueOf(r.getId()), ID, AssignmentTexts.sourceName(), kind,
                 title, AssignmentService.entryBody(r), r.getProjectId(), "local-project:" + r.getProjectId(), projectName,
                 created, instant(r.getReadAt()), actionState(r.getDecision()), target(r, a));
     }
@@ -109,6 +111,8 @@ public class AssignmentMessageCenterSource implements MessageCenterSource {
 
     private static Map<String, Object> target(AssistantAssignmentRun r, AssistantAssignment a) {
         Map<String, Object> t = target(r);
+        String label = AssignmentService.triggerLabel(r, a);
+        if (label != null && !label.isBlank()) t.put(TRIGGER_LABEL, label);
         if (a != null && a.getTitle() != null && !a.getTitle().isBlank()) {
             t.put(ASSIGNMENT_TITLE, a.getTitle().replaceAll("[\\r\\n]+", " ").strip());
         }
@@ -117,6 +121,10 @@ public class AssignmentMessageCenterSource implements MessageCenterSource {
 
     /** 条目载荷里交办标题的字段（target 内）：消息中心的目标白名单已放行。 */
     public static final String ASSIGNMENT_TITLE = "assignmentTitle";
+    /** 触发说明（「鉴定申请书.docx 等 3 个文件」「每天 09:00」），在 target 内。 */
+    public static final String TRIGGER_LABEL = "triggerLabel";
+    public static final String KIND_REPORT = "ASSIGNMENT_REPORT";
+    public static final String KIND_FAILED = "ASSIGNMENT_FAILED";
 
     private Instant instant(LocalDateTime t) {
         return t == null ? null : t.atZone(clock.getZone()).toInstant();

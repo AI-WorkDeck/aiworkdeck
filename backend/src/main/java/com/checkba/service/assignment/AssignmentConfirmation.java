@@ -22,6 +22,27 @@ public final class AssignmentConfirmation {
     static final String CANCEL_EN = "Cancel";
     static final int MAX_INSTRUCTION_SHOWN = 120;
 
+    /**
+     * 律师在确认卡上点了「确认」、正在按原参数重放的那一次调用（dev-board#2509 P1-1）。
+     * 编排器重放前放进来、分发完收回；工具只认这里的参数 JSON——没经过确认卡的调用什么也建不了，
+     * 执行用的参数与卡上显示的是同一份、同一个解析器读的。
+     */
+    private static final java.util.concurrent.ConcurrentHashMap<String, String> APPROVED =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    public static void approve(String conversationId, String argsJson) {
+        if (conversationId != null && argsJson != null) APPROVED.put(conversationId, argsJson);
+    }
+
+    public static void withdraw(String conversationId) {
+        if (conversationId != null) APPROVED.remove(conversationId);
+    }
+
+    /** 取走这条会话刚确认的参数；没有（没过卡）返回 null。 */
+    public static String takeApproved(String conversationId) {
+        return conversationId == null ? null : APPROVED.remove(conversationId);
+    }
+
     /** 单选回答里，这几个标签算「确认」。 */
     public static boolean isConfirmLabel(String label) {
         return CONFIRM_ZH.equals(label) || CONFIRM_ZH_HANT.equals(label) || CONFIRM_EN.equals(label);

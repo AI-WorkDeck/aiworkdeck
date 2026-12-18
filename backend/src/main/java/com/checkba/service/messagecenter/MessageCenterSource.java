@@ -29,7 +29,14 @@ public interface MessageCenterSource {
             this(id,sourceId,sourceName,kind,title,body,projectId,projectKey,projectName,createdAt,readAt,actionState,target,readAt!=null);
         }
     }
-    record Snapshot(List<Entry> items, long unread, long pending, List<String> unavailableSources, boolean hasMore) {
+    /**
+     * attention：未读或待处理的条数，同一条只算一次；-1 = 来源没给，按返回的这一页现算（dev-board#2509，只增不改）。
+     */
+    record Snapshot(List<Entry> items, long unread, long pending, List<String> unavailableSources, boolean hasMore,
+                    long attention) {
+        public Snapshot(List<Entry> items,long unread,long pending,List<String> unavailableSources,boolean hasMore) {
+            this(items,unread,pending,unavailableSources,hasMore,-1);
+        }
         public Snapshot(List<Entry> items,long unread,long pending) { this(items,unread,pending,List.of(),false); }
     }
     record ConversationSnapshot(List<Map<String,Object>> items,List<String> unavailableSources) {}

@@ -4,15 +4,20 @@
 package com.checkba.service.ai.tools;
 
 import com.checkba.model.entity.AssistantAssignment;
+import com.checkba.model.entity.Project;
+import com.checkba.repository.ProjectRepository;
 import com.checkba.service.LangText;
 import com.checkba.service.ProjectAiMessageService;
+import com.checkba.service.ai.ClientCapabilityService;
 import com.checkba.service.ai.ConversationIssuanceService;
 import com.checkba.service.ai.SseEmitterService;
+import com.checkba.service.assignment.AssignmentConfirmation;
 import com.checkba.service.assignment.AssignmentDraft;
 import com.checkba.service.assignment.AssignmentService;
 import com.checkba.service.assignment.AssignmentTexts;
 import dev.langchain4j.agent.tool.P;
 import dev.langchain4j.agent.tool.Tool;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -40,9 +45,54 @@ public class AssignmentTools implements AgentToolComponent {
         this.localMode = localMode;
     }
 
+    private ProjectRepository projects;
+    private ClientCapabilityService capabilities;
+
+    @Autowired(required = false)
+    public void setProjects(ProjectRepository projects) {
+        this.projects = projects;
+    }
+
+    @Autowired(required = false)
+    public void setCapabilities(ClientCapabilityService capabilities) {
+        this.capabilities = capabilities;
+    }
+
     @Override
     public boolean isAvailable() {
         return localMode;
+    }
+
+    /**
+     * 这一轮能不能设交办；null = 能，否则是交给模型转述的原因（dev-board#2509 复审 5 / 17）。
+     * 与前端 {@code assignmentsAvailable}（桌面 + 有名字的项目 + 不是随手工作区 + 不是客户视角）同一口径，
+     * 另加 Office / WPS 任务窗格：那几处都没有「交办」列表，建了就既看不到也停不了。编排器据此不下发，工具里再拦一次。
+     */
+    public String unavailableReason(Long projectId, Long userId, String conversationId) {
+        if (!localMode) {
+            return LangText.of("交办只在桌面端可用。", "Standing instructions are only available in the desktop app.");
+        }
+        if (capabilities != null && conversationId != null) {
+            ClientCapabilityService.Capability cap = capabilities.capabilityOf(conversationId);
+            if (cap == ClientCapabilityService.Capability.OFFICE || cap == ClientCapabilityService.Capability.WEB) {
+                return LangText.of("交办要在桌面端工作台的项目对话里设置，这里设不了。",
+                        "Set up standing instructions from a project chat in the desktop workbench, not here.");
+            }
+        }
+        if (projectId == null || userId == null) {
+            return LangText.of("交办要在项目对话里设置。", "Set up standing instructions from a project conversation.");
+        }
+        if (projects != null) {
+            Project p = projects.findById(projectId).orElse(null);
+            if (p == null || p.isLooseFileWorkspace() || p.isScratchWorkspace()) {
+                return LangText.of("交办只能设在正式项目里，这里设不了。先把材料放进一个项目，再在项目对话里设置。",
+                        "Standing instructions can only be set in a project. Put the material in a project and set it up from that project's chat.");
+            }
+        }
+        if (assignments != null && !assignments.canUse(projectId, userId)) {
+            return LangText.of("你在这个项目里不能设交办。", "You cannot set up standing instructions in this project.");
+        }
+        return null;
     }
 
     /** 这类会话里不下发交办工具：交办自己的运行不能再建交办。 */
@@ -58,11 +108,11 @@ public class AssignmentTools implements AgentToolComponent {
             + "用户要按日期触发（如期限前一周）时，告诉用户暂不支持，不要调用本工具。"
             + "每次运行只读文件、把结果存成新文件，不改原文件。"
             + "不要在文字里请用户确认：设立前会自动弹出确认卡。"
-            + "title 与 instruction 用用户的语言写；instruction 只写每次做什么，一句话，不重复触发条件，不加用户没要求的步骤。")
+            + "title 与 instruction 用用户的语言写；instruction 尽量照用户原话只写每次做什么，一句话，不重复触发条件，不加括号补充，不加用户没要求的步骤。")
     @ToolMeta(displayName = "交办", category = "task", access = ToolMeta.Access.WRITE, confirm = true)
     public String create_assignment(
             @P("简短标题，不超过 12 个汉字，如「新文件摘要」") String title,
-            @P("每次做什么：一句话，约 40 字以内，如「出摘要和风险清单」；不写何时触发（由 triggerType 表达），不添加用户没说的步骤") String instruction,
+            @P("每次做什么，尽量照用户原话，一句话、40 字以内，如用户说「以后对方每发来新文件，先出摘要和风险清单」就写「先出摘要和风险清单」。不写何时触发（「每发来新文件时」「每周一」由 triggerType 表达），不加括号补充说明，不添加用户没说的步骤") String instruction,
             @P("NEW_FILE 或 SCHEDULE") String triggerType,
             @P(value = "SCHEDULE 时填 DAILY 或 WEEKLY", required = false) String frequency,
             @P(value = "WEEKLY 时填星期几，1=周一 … 7=周日", required = false) Integer dayOfWeek,
@@ -70,18 +120,22 @@ public class AssignmentTools implements AgentToolComponent {
             Long projectId,
             String conversationId,
             Long userId) {
-        if (!localMode) {
-            return "Error: " + LangText.of("交办只在桌面端可用。", "Standing instructions are only available in the desktop app.");
-        }
-        if (projectId == null || userId == null) {
-            return "Error: " + LangText.of("交办要在项目对话里设置。", "Set up standing instructions from a project conversation.");
+        String unavailable = unavailableReason(projectId, userId, conversationId);
+        if (unavailable != null) {
+            AssignmentConfirmation.withdraw(conversationId);
+            return "Error: " + unavailable + LangText.of(" 交办没有建立。", " Nothing was set up.");
         }
         if (!hiddenInScope(messages.conversationScopeOf(conversationId)).isEmpty()) {
             return "Error: " + LangText.of("交办运行中不能再新建交办。", "A standing instruction run cannot create another one.");
         }
+        // 只执行律师在确认卡上点过「确认」的那份参数（编排器重放时放进来）；上面的形参只是给模型看的参数表
+        String approved = AssignmentConfirmation.takeApproved(conversationId);
+        if (approved == null) {
+            return "Error: " + LangText.of("交办要先在确认卡上确认，这次没有建立。", "A standing instruction needs the confirmation card first. Nothing was set up.");
+        }
         AssignmentDraft draft;
         try {
-            draft = new AssignmentDraft(title, instruction, triggerType, frequency, dayOfWeek, timeOfDay).validate();
+            draft = AssignmentDraft.fromArgsJson(approved).validate();
         } catch (IllegalArgumentException e) {
             return "Error: " + e.getMessage() + LangText.of(" 交办没有建立。", " Nothing was set up.");
         }

@@ -20,6 +20,7 @@
 # 2026-12-10 dev-board#2151：slide_set_shape_text / slide_add_text_box 描述加「- 」要点写法与回包 level/bullet 说明（lowa-pptx 三行约 +300 token）；其余非 ask 行各 +28（容差内，这些宿主不下发这两个工具），一并对齐实测
 # 2026-12-17 dev-board#2467：review_files 进核心集（问一批文件时逐份读完，走查 AG1），各宿主 +1 工具、约 +185 token；ask 档同（只读，问答模式也给）
 # 2026-12-18 dev-board#2509：create_assignment 进核心集（桌面端普通对话常驻，「以后每…」不再被记成偏好），save_memory 描述加与交办的分工；非 ask 档各 +1 工具、约 +487 token；ask 档不下发
+# 2026-12-18 dev-board#2509 复审 17：Office / WPS 任务窗格不再下发 create_assignment（三个宿主各 -1 个、-418 token）
 lowa-docx,neutral,35,8429
 lowa-docx,typical,44,11518
 lowa-docx,worst,37,8766
@@ -32,15 +33,15 @@ lowa-pptx,worst,39,10055
 lowa-nofile,neutral,25,6090
 lowa-nofile,typical,29,7888
 lowa-nofile,worst,27,6427
-office-word,neutral,30,7055
-office-word,typical,34,8853
-office-word,worst,32,7392
-office-excel,neutral,28,6890
-office-excel,typical,32,8688
-office-excel,worst,30,7227
-office-ppt,neutral,27,6647
-office-ppt,typical,31,8445
-office-ppt,worst,29,6984
+office-word,neutral,29,6637
+office-word,typical,33,8435
+office-word,worst,31,6974
+office-excel,neutral,27,6472
+office-excel,typical,31,8270
+office-excel,worst,29,6809
+office-ppt,neutral,26,6229
+office-ppt,typical,30,8027
+office-ppt,worst,28,6566
 none,neutral,21,5222
 none,typical,25,7020
 none,worst,23,5559

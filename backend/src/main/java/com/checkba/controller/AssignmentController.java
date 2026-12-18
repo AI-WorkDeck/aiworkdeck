@@ -3,11 +3,13 @@
 
 package com.checkba.controller;
 
+import com.checkba.exception.UnauthorizedException;
 import com.checkba.model.entity.AssistantAssignment;
 import com.checkba.model.entity.AssistantAssignmentRun;
 import com.checkba.service.LangText;
 import com.checkba.service.assignment.AssignmentCost;
 import com.checkba.service.assignment.AssignmentService;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -17,9 +19,11 @@ import java.util.Map;
 
 /**
  * 交办列表与回报（dev-board#2509）。只有创建人看得到、改得了，并且要求此刻仍能读该项目、不是客户；
- * 权限不过抛 IllegalArgumentException，由 GlobalExceptionHandler 统一转 {code,message}。
+ * 权限不过抛 IllegalArgumentException，由 GlobalExceptionHandler 统一转 {code,message}；没登录抛
+ * UnauthorizedException（code=4010，前端据此清会话）。交办只在桌面端，团队服务器 / 云端不注册这些接口。
  */
 @RestController
+@ConditionalOnProperty(name = "security.local-mode", havingValue = "true")
 public class AssignmentController {
 
     private final AssignmentService assignments;
@@ -32,7 +36,7 @@ public class AssignmentController {
 
     private static Long requireUser(String sessionId) {
         Long userId = AuthController.getUserIdFromSession(sessionId);
-        if (userId == null) throw new IllegalArgumentException(LangText.of("未登录", "Not signed in"));
+        if (userId == null) throw new UnauthorizedException(LangText.of("请先登录", "Please sign in"));
         return userId;
     }
 

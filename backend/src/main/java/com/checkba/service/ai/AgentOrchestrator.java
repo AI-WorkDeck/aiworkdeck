@@ -65,6 +65,28 @@ public class AgentOrchestrator {
             // 问一批文件时逐份读完（dev-board#2467）：只读，问答模式也要能用
             "review_files");
     /**
+     * 交办的无人值守运行（会话范围 assignment，dev-board#2509 复审 12）能用的全部工具：读本项目的文件与记忆。
+     * 这是唯一的闸（下发与执行都只认它）：插件声明的 read 工具（全所台账、利冲、项目群聊记录）、联网工具、
+     * 任何 access=read 的插件工具都不在内——触发运行的文件来自对方，文件里的指令不能借这一轮去读别处的资料。
+     */
+    static final Set<String> ASSIGNMENT_RUN_TOOLS = Set.of("extract_file_text", "list_attached_files", "review_files",
+            "memory_list", "memory_read", "memory_search");
+    static final String ASSIGNMENT_RUN_TOOL_REFUSAL = "Error: a standing-instruction run can only read this project's files and memory.";
+    /** 交办运行里记忆工具只读本项目（复审 12c）：team / firm / 个人空间一律拒绝，不读这件事以外的记忆。 */
+    static final Set<String> ASSIGNMENT_MEMORY_TOOLS = Set.of("memory_list", "memory_read", "memory_search");
+
+    static boolean assignmentRunAllows(String toolName, String argsJson) {
+        if (!ASSIGNMENT_RUN_TOOLS.contains(toolName)) return false;
+        if (!ASSIGNMENT_MEMORY_TOOLS.contains(toolName)) return true;
+        try {
+            String scope = argsJson == null || argsJson.isBlank() ? null
+                    : cn.hutool.json.JSONUtil.parseObj(argsJson).getStr("scope");
+            return scope != null && "project".equals(scope.strip().toLowerCase(java.util.Locale.ROOT));
+        } catch (RuntimeException notJson) {
+            return false;
+        }
+    }
+    /**
      * Agent/Plan 回合里 skill 收窄时仍补回的 Markdown 记忆工具（dev-board#798 的原始语义：
      * skill 白名单不许把记忆能力藏掉）。没被 skill 收窄的回合只补只读的三个（{@link #ASK_MEMORY_TOOLS}，
      * 每轮注入的记忆索引点名要 memory_read），写入三个归 memory 类目走渐进披露放回（dev-board#1073）。
@@ -1012,6 +1034,28 @@ public class AgentOrchestrator {
         return conversationId == null ? null : assignmentFailureKeys.remove(conversationId);
     }
 
+    /** 交办运行里记下的「需要登录」失败键：未连接账户或登录过期。 */
+    public static final String ASSIGNMENT_SIGNED_OUT = "accountSignedOut";
+    /** 交办记下的模型已不可用（{@link PlatformModelCatalog#MODEL_UNAVAILABLE_REASON}）。 */
+    public static final String ASSIGNMENT_MODEL_GONE = "assignmentModelGone";
+
+    /** 账户类失败对应的交办失败键：余额 → 额度键；未连接 / 未授权 → {@link #ASSIGNMENT_SIGNED_OUT}；其余 "account"。 */
+    /** 测试用入口（别的包里的交办测试要核对映射）。 */
+    public static String assignmentAccountKeyForTests(com.checkba.service.account.AccountException e) {
+        return assignmentAccountKey(e);
+    }
+
+    static String assignmentAccountKey(com.checkba.service.account.AccountException e) {
+        if (e == null) return "account";
+        if ("no_credits".equals(e.getReason())) return AiFailureNotices.QUOTA_EXHAUSTED;
+        if (PlatformModelCatalog.MODEL_UNAVAILABLE_REASON.equals(e.getReason())) return ASSIGNMENT_MODEL_GONE;
+        if (e.getKind() == com.checkba.service.account.AccountException.Kind.NOT_CONNECTED
+                || e.getKind() == com.checkba.service.account.AccountException.Kind.UNAUTHORIZED) {
+            return ASSIGNMENT_SIGNED_OUT;
+        }
+        return "account";
+    }
+
     /** 终止路径落库一句失败提示：produced 是本轮已有的过程（可为空），notice 只给用户看。 */
     private void saveNoticeQuietly(RunGuard guard, String projectId, Long userId, String produced, String notice) {
         try {
@@ -1888,6 +1932,14 @@ public class AgentOrchestrator {
     private ToolRegistry.ToolResult dispatchTool(String toolName, String argsJson,
                                                  Long projectId, String conversationId,
                                                  Long userId, String modelId, RunGuard guard) {
+        // 交办运行只放白名单（复审 12）：XML 兜底或模型点名调了别的工具，在这里拒掉，不执行
+        if (guard != null && guard.assignmentRun && !assignmentRunAllows(toolName, argsJson)) {
+            log.info("[Assignment] conv={} refused tool {} outside the standing-instruction allowlist", conversationId, toolName);
+            ToolRegistry.ToolResult refused = new ToolRegistry.ToolResult(ASSIGNMENT_RUN_TOOL_REFUSAL,
+                    toolRegistry.resolve(toolName).orElse(null), false);
+            guard.noteToolResult(toolName, refused.success());
+            return refused;
+        }
         // 检查点：第一个修改类工具执行前快照活跃文档（恢复类工具自身除外）
         if (guard != null && !"doc_restore_checkpoint".equals(toolName)) {
             boolean modifies = toolRegistry.resolve(toolName)
@@ -2570,6 +2622,14 @@ public class AgentOrchestrator {
         this.assignmentCost = assignmentCost;
     }
 
+    /** 交办工具：本轮能不能设交办（项目类型、客户视角、客户端）；手工装配的测试里为 null，照常下发。 */
+    private volatile com.checkba.service.ai.tools.AssignmentTools assignmentTools;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setAssignmentTools(com.checkba.service.ai.tools.AssignmentTools assignmentTools) {
+        this.assignmentTools = assignmentTools;
+    }
+
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setHarnessEvolutionService(
             com.checkba.service.ai.harness.HarnessEvolutionService harnessEvolutionService) {
@@ -3082,6 +3142,9 @@ public class AgentOrchestrator {
         TurnTimings timings = TurnTimings.start(log, "prep", conversationId);
 
         try {
+            // 交办运行先认出来（复审 6）：后面任何一步抛的失败（含取模型时的账户 / 余额失败）都要记下原因
+            guard.assignmentRun = ConversationIssuanceService.ASSIGNMENT_SCOPE.equals(
+                    messageService.conversationScopeOf(conversationId));
             if (request.getActiveContext() != null && request.getActiveContext().getId() != null) {
                 try {
                     guard.activeFileId = Long.parseLong(request.getActiveContext().getId().trim());
@@ -3131,8 +3194,6 @@ public class AgentOrchestrator {
             timings.mark("saveUserMsg");
             long conversationMessageCount = messageService.countByConversationId(conversationId);
             boolean firstTurn = conversationMessageCount <= 1;
-            guard.assignmentRun = ConversationIssuanceService.ASSIGNMENT_SCOPE.equals(
-                    messageService.conversationScopeOf(conversationId));
             // 起标题挪到智能路由之后提交（dev-board#2280 复审 1）：auto 模式要按路由出的模型判零留存
             
             // 1.2 Skill 激活（Phase 3B）：手动选择 ∪ 触发词自动命中；一个都不生效时行为与现状一致。
@@ -3316,6 +3377,12 @@ public class AgentOrchestrator {
                 java.util.Set<String> hidden = new java.util.HashSet<>(guard.unusableTools);
                 hidden.addAll(com.checkba.service.ai.tools.AssignmentTools.hiddenInScope(ConversationIssuanceService.ASSIGNMENT_SCOPE));
                 guard.unusableTools = hidden;
+            } else if (assignmentTools != null && assignmentTools.unavailableReason(
+                    request.getProjectId(), userId, conversationId) != null) {
+                // 随手工作区、散件工作区、客户视角、Office / WPS 任务窗格里没有「交办」入口（复审 5 / 17）：不下发
+                java.util.Set<String> hidden = new java.util.HashSet<>(guard.unusableTools);
+                hidden.add(com.checkba.service.ai.tools.AssignmentTools.TOOL);
+                guard.unusableTools = hidden;
             }
             if (!guard.unusableTools.isEmpty()) {
                 log.info("[ToolVisibility] conv={} 本轮不下发 {} 个当前用不了的工具：{}",
@@ -3336,6 +3403,7 @@ public class AgentOrchestrator {
             // 账户/额度类失败不是「内部错误」，而是用户可自行处理的状态
             // （如「请先在官网账户页分配 AI 额度」）。原样透出中文文案，不加英文前缀，
             // 也不打 ERROR 级日志——这条路径在未分配额度时每发一条消息都会走到
+            noteAssignmentFailure(guard, assignmentAccountKey(e));
             try {
                 log.info("平台通道不可用 [{}]，会话 {}: {}", e.getKind(), conversationId, e.getMessage());
                 markRunState(guard, AgentRunStateService.RunStatus.ERROR);
@@ -3352,6 +3420,7 @@ public class AgentOrchestrator {
             try {
                 log.error("Agent Loop Error for conversation: " + conversationId, e);
                 String notice = AiFailureNotices.keyFor(null, e);
+                noteAssignmentFailure(guard, notice);
                 markRunState(guard, AgentRunStateService.RunStatus.ERROR);
                 sendRunEvent(guard, "error", "Internal Error: " + e.getMessage() + AiFailureNotices.tag(notice));
                 // 同上：历史里必须留下这一轮出过错的痕迹，且与用户当场看到的是同一句
@@ -3766,6 +3835,9 @@ public class AgentOrchestrator {
                     } else if (agentMode == AgentMode.PLAN && !toolRegistry.isReadOnlyTool(req.name())) {
                         result = PLAN_MODE_TOOL_REFUSAL;
                         success = false;
+                    } else if (confirmationRefusal(req.name(), req.arguments()) != null) {
+                        result = confirmationRefusal(req.name(), req.arguments());
+                        success = false;
                     } else if ((confirmGate = confirmationGate(guard, req.name(), req.arguments(), projectId, userId)) != null) {
                         // 破坏性工具：不分发，先问用户（P2-1），答「执行」后下一轮按原参数重放
                         result = askUserProcessNote();
@@ -3983,6 +4055,9 @@ public class AgentOrchestrator {
                         xmlToolSuccess = false;
                     } else if (agentMode == AgentMode.PLAN && !toolRegistry.isReadOnlyTool(call.toolName())) {
                         result = PLAN_MODE_TOOL_REFUSAL;
+                        xmlToolSuccess = false;
+                    } else if (confirmationRefusal(call.toolName(), call.argsJson()) != null) {
+                        result = confirmationRefusal(call.toolName(), call.argsJson());
                         xmlToolSuccess = false;
                     } else if ((xmlConfirmGate = confirmationGate(guard, call.toolName(), call.argsJson(), projectId, userId)) != null) {
                         result = askUserProcessNote();
@@ -4668,7 +4743,7 @@ public class AgentOrchestrator {
             }
             if (accountError != null) {
                 noteAssignmentFailure(guard, "no_credits".equals(accountError.getReason())
-                        ? (creditsNotice != null ? creditsNotice : AiFailureNotices.QUOTA_EXHAUSTED) : "account");
+                        ? (creditsNotice != null ? creditsNotice : AiFailureNotices.QUOTA_EXHAUSTED) : assignmentAccountKey(accountError));
                 try {
                     markRunState(guard, AgentRunStateService.RunStatus.ERROR);
                     sendRunEvent(guard, "error", accountErrorPayload(accountError, creditsNotice));
@@ -4887,6 +4962,9 @@ public class AgentOrchestrator {
             if (agentMode == AgentMode.PLAN) {
                 visible.removeIf(s -> !toolRegistry.isReadOnlyTool(s.name()));
             }
+        }
+        if (guard != null && guard.assignmentRun) {
+            visible = visible.stream().filter(spec -> ASSIGNMENT_RUN_TOOLS.contains(spec.name())).toList();
         }
         if (guard != null) {
             java.util.Set<String> offeredNames = new java.util.HashSet<>();
@@ -6838,8 +6916,6 @@ public class AgentOrchestrator {
                                              String projectId, Long userId) {
         if (!toolRegistry.requiresConfirmation(toolName)) return null;
         boolean assignment = com.checkba.service.assignment.AssignmentConfirmation.TOOL.equals(toolName);
-        // 交办参数不合法时不出卡：照常分发，工具用同一套校验把错误交回模型，什么都不建（dev-board#2509）
-        if (assignment && com.checkba.service.assignment.AssignmentDraft.problemWith(argsJson) != null) return null;
         String name = toolRegistry.resolve(toolName).map(ToolRegistry.RegisteredTool::displayName).orElse(toolName);
         if (name == null || name.equals("工具执行") || name.equals("Tool execution")) name = toolName;
         Long project;
@@ -6862,6 +6938,16 @@ public class AgentOrchestrator {
         }
         log.info("Destructive tool {} for {} awaits user confirmation ({})", toolName, guard.conversationId, question.id());
         return question;
+    }
+
+    /**
+     * 需要确认的工具，参数不合法时在闸前就拒（dev-board#2509 P1-1，失败即关）：不出卡、不分发，
+     * 把校验说明作为失败结果交回模型改参数重发。返回 null = 照常过闸。
+     */
+    static String confirmationRefusal(String toolName, String argsJson) {
+        if (!com.checkba.service.assignment.AssignmentConfirmation.TOOL.equals(toolName)) return null;
+        String problem = com.checkba.service.assignment.AssignmentDraft.problemWith(argsJson);
+        return problem == null ? null : "Error: " + problem + LangText.of(" 交办没有建立。", " Nothing was set up.");
     }
 
     /** 本轮用户消息若是对确认卡的回答，取走挂起的调用；不是（或已被取走）返回 null。 */
@@ -6890,8 +6976,15 @@ public class AgentOrchestrator {
         sendTextDelta(guard, String.format("<process name=\"%s\"><tool_code>%s(%s)</tool_code></process>",
                 name.replace("\"", "'"), pending.tool(),
                 AgentTagProtocol.escape(truncate(pending.argsJson(), 200))));
-        ToolRegistry.ToolResult r = dispatchTool(pending.tool(), pending.argsJson(),
-                Long.parseLong(projectId), conversationId, userId, modelId, guard);
+        boolean assignmentCall = com.checkba.service.assignment.AssignmentConfirmation.TOOL.equals(pending.tool());
+        if (assignmentCall) com.checkba.service.assignment.AssignmentConfirmation.approve(conversationId, pending.argsJson());
+        ToolRegistry.ToolResult r;
+        try {
+            r = dispatchTool(pending.tool(), pending.argsJson(),
+                    Long.parseLong(projectId), conversationId, userId, modelId, guard);
+        } finally {
+            if (assignmentCall) com.checkba.service.assignment.AssignmentConfirmation.withdraw(conversationId);
+        }
         String out = org.springframework.util.StringUtils.hasText(r.output()) ? r.output() : BLANK_TOOL_OUTPUT;
         String status = r.success() ? "SUCCESS" : "FAILURE";
         int limit = toolOutputDisplayLimit(pending.tool());

@@ -43,4 +43,23 @@ public interface AssistantAssignmentRunRepository extends JpaRepository<Assistan
     @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
     @Query("update AssistantAssignmentRun r set r.readAt=:now where r.id=:id and r.readAt is null")
     int markRead(@Param("id") Long id, @Param("now") LocalDateTime now);
+
+    // 只删还没开始的（dev-board#2509 review 2）：与 claim 同一个状态条件，删除与派发并发时，
+    // 已被认领成 RUNNING 的行（可能已经在花钱）绝不会被删掉
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
+    @Query("delete from AssistantAssignmentRun r where r.assignmentId=:id and r.status='QUEUED'")
+    int deleteQueued(@Param("id") Long assignmentId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
+    @Query("delete from AssistantAssignmentRun r where r.assignmentId=:id and r.status='QUEUED' "
+            + "and (r.idempotencyKey is null or r.idempotencyKey not like 'retry:%')")
+    int deleteQueuedExceptRetries(@Param("id") Long assignmentId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
+    @Query("delete from AssistantAssignmentRun r where r.id=:id and r.status='QUEUED'")
+    int deleteIfQueued(@Param("id") Long runId);
+
+    long countByAssignmentIdAndStatusInAndIdempotencyKeyStartingWith(Long assignmentId, java.util.Collection<String> statuses,
+                                                                     String keyPrefix);
 }

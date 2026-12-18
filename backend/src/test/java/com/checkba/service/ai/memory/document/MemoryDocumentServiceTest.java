@@ -498,6 +498,25 @@ class MemoryDocumentServiceTest {
     }
 
     @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void aStandingInstructionRunSeesOnlyItsOwnAndThisMattersIndex() {
+        when(organizations.listSpaces(6L)).thenReturn(List.of(
+                new MemorySpaceView("team:t-6", "team", "团队记忆", true, false, true, null),
+                new MemorySpaceView("firm:f-6", "firm", "律所记忆", true, false, true, null)));
+        when(organizations.read(eq(6L), eq("team:t-6"), eq("remember.md")))
+                .thenReturn(new MemoryFileView("remember.md", "团队", "# team-only-rule", 1, null, false));
+        when(organizations.read(eq(6L), eq("firm:f-6"), eq("remember.md")))
+                .thenReturn(new MemoryFileView("remember.md", "律所", "# firm-only-rule", 1, null, false));
+
+        String normal = service.contextIndexes(6L, null, 16_000);
+        assertTrue(normal.contains("team-only-rule") && normal.contains("firm-only-rule"), normal);
+        String matter = service.contextIndexes(6L, null, 16_000, true);
+        assertFalse(matter.contains("team-only-rule"), matter);
+        assertFalse(matter.contains("firm-only-rule"), matter);
+        assertTrue(matter.contains("[user]"), "the user's own index is kept: " + matter);
+    }
+
+    @Test
     void noTeamStillReturnsVisibleUnavailableOrganizationSpaces() {
         List<MemorySpaceView> spaces = service.listSpaces(3L, null);
         assertEquals(List.of("user", "project", "team", "firm"),

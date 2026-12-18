@@ -31,10 +31,12 @@ public record AssignmentDraft(String title, String instruction, String triggerTy
         } catch (Exception e) {
             args = new JSONObject();
         }
+        // 唯一的参数解析（dev-board#2509 P1-1）：确认卡与工具执行都读这一份；只认整数或纯 ASCII 的 1–7，
+        // 「+1」「３」「٣」「1.5」一律当不合法，不出卡也不执行
         Integer day = null;
         Object rawDay = args.get("dayOfWeek");
-        if (rawDay instanceof Number n) day = n.intValue();
-        else if (rawDay != null && String.valueOf(rawDay).strip().matches("\\d{1,2}")) day = Integer.valueOf(String.valueOf(rawDay).strip());
+        if (rawDay instanceof Number n) day = n.doubleValue() == Math.rint(n.doubleValue()) ? n.intValue() : -1;
+        else if (rawDay != null && String.valueOf(rawDay).strip().matches("[1-7]")) day = Integer.valueOf(String.valueOf(rawDay).strip());
         else if (rawDay != null && !String.valueOf(rawDay).isBlank()) day = -1;
         return new AssignmentDraft(args.getStr("title"), args.getStr("instruction"), args.getStr("triggerType"),
                 args.getStr("frequency"), day, args.getStr("timeOfDay"));

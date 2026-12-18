@@ -63,7 +63,8 @@ class AssignmentDecisionReplyTest {
         ProjectMemberService members = mock(ProjectMemberService.class);
         when(members.hasReadPermission(anyLong(), anyLong())).thenReturn(true);
         when(members.isClient(anyLong(), anyLong())).thenReturn(false);
-        service = new AssignmentService(assignments, runs, members, projects, files, mock(AssignmentCost.class), clock);
+        service = new AssignmentService(assignments, runs, members, projects, files,
+                mock(com.checkba.repository.AssistantAssignmentSeenFileRepository.class), mock(AssignmentCost.class), clock);
         AssistantAssignment a = new AssistantAssignment();
         a.setProjectId(7L);
         a.setUserId(USER);

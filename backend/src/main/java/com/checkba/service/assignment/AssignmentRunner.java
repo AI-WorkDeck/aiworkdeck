@@ -26,8 +26,14 @@ interface AssignmentRunner {
     /** 付费通道的同步预检；不过时抛 {@code AccountException}。 */
     void ensurePaidAccess(Long userId);
 
-    /** 新开一个 assignment 范围的隐藏对话，把 prompt 交给编排器。 */
-    Started start(AssistantAssignmentRun run, AssistantAssignment assignment, String prompt);
+    /**
+     * 新开一个 assignment 范围的隐藏对话，只签发、还不提交。引擎先把会话 id 落到运行行上再 {@link #start}：
+     * 提交之后应用退出，重启时也知道这次可能已经计费（成本按「结算中」处理，不当成没花钱）。
+     */
+    String issue(AssistantAssignmentRun run, AssistantAssignment assignment);
+
+    /** 把 prompt 交给编排器，在 {@link #issue} 签发的会话里跑。 */
+    Started start(AssistantAssignmentRun run, AssistantAssignment assignment, String prompt, String conversationId);
 
     Poll poll(AssistantAssignmentRun run);
 

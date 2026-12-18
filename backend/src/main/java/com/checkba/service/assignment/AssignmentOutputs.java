@@ -50,7 +50,11 @@ class AssignmentOutputs {
         Long projectId = run.getProjectId();
         ProjectFile folder = files.ensureFolderPath(projectId, AGENT_USER_ID,
                 List.of(AiAssistantFiles.FOLDER_NAME, AssignmentTexts.folderName()));
-        String title = safeName(entry.title() == null || entry.title().isBlank() ? assignment.getTitle() : entry.title());
+        // 同一次运行已经存过一份（存完还没记到运行行上就退出了）：沿用，不再生成第二份（P2）
+        for (ProjectFile existing : fileRepository.findByProjectIdAndParentIdAndIsDeletedFalseOrderBySortOrderAsc(projectId, folder.getId())) {
+            if (isOutputOf(existing.getMetaJson(), run.getId())) return existing;
+        }
+        String title = safeName(withoutDates(entry.title() == null || entry.title().isBlank() ? assignment.getTitle() : entry.title()));
         String name = title + " " + now.format(STAMP) + ".docx";
         String markdown = AssignmentTexts.documentNote() + "\n\n" + (entry.body() == null ? "" : entry.body());
         ProjectFile created = docx.exportMarkdownToDocx(projectId, folder.getId(), AGENT_USER_ID, name, markdown);
@@ -77,6 +81,29 @@ class AssignmentOutputs {
         node.put("assignmentId", assignmentId);
         node.put("runId", runId);
         return node.toString();
+    }
+
+    static boolean isOutputOf(String metaJson, Long runId) {
+        if (metaJson == null || metaJson.isBlank() || runId == null) return false;
+        try {
+            var node = JSON.readTree(metaJson);
+            return "assignment".equals(node.path("origin").asText("")) && node.path("runId").asLong(-1) == runId;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** 文件名后面会接运行时间；标题里自带的日期去掉，免得「2026-12-18 本案进展简报 2026-12-18 0503.docx」。 */
+    private static final java.util.regex.Pattern DATE_FRAGMENT = java.util.regex.Pattern.compile(
+            "[（(\\[【]?\\s*(?:\\d{4}\\s*[-./年]\\s*\\d{1,2}\\s*[-./月]\\s*\\d{1,2}\\s*日?|\\d{4}\\s*年\\s*\\d{1,2}\\s*月"
+                    + "|\\d{1,2}\\s*月\\s*\\d{1,2}\\s*日|\\d{8})\\s*[)）\\]】]?");
+
+    static String withoutDates(String title) {
+        if (title == null) return null;
+        String s = DATE_FRAGMENT.matcher(title).replaceAll(" ");
+        s = s.replaceAll("[（(\\[【]\\s*[)）\\]】]", " ").replaceAll("\\s+", " ").strip();
+        s = s.replaceAll("^[\\s\\-–—_·:：,，]+|[\\s\\-–—_·:：,，]+$", "").strip();
+        return s.isEmpty() ? title.strip() : s;
     }
 
     static String safeName(String title) {

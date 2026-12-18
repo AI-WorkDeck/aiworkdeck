@@ -20,7 +20,7 @@ import java.util.*;
 public class MessageCenterService {
     private static final Set<String> STATES = Set.of("none","pending","done","cancelled");
     private static final Set<String> TARGET_KEYS = Set.of("kind","pluginId","view","recordId","projectId",
-            "projectKey","conversationId","requestId","itemId","connectionId",
+            "projectKey","conversationId","requestId","itemId","connectionId","triggerLabel",
             // 交办条目的来源行「来自 交办 · <交办标题>」（dev-board#2509）
             "assignmentTitle");
     private final MessageCenterNoticeRepository notices;
@@ -140,7 +140,7 @@ public class MessageCenterService {
     public Map<String,Object> list(Long userId,int limit,boolean localOnly) {
         requireUser(userId); limit=Math.max(1,Math.min(200,limit));
         List<Map<String,Object>> items=new ArrayList<>(); List<String> errors=new ArrayList<>();
-        long unread=0,pending=0; boolean hasMore=false;
+        long unread=0,pending=0,attention=0; boolean hasMore=false;
         if (!localOnly) {
             List<MessageCenterNotice> rows=notices.findByRecipientIdOrderByCreatedAtDesc(userId,PageRequest.of(0,1000));
             List<MessageCenterNotice> visible=new ArrayList<>();
@@ -155,6 +155,7 @@ public class MessageCenterService {
             errors.addAll(unavailable);
             unread=visible.stream().filter(n -> n.getReadAt()==null).count();
             pending=visible.stream().filter(n -> "pending".equals(n.getActionState())).count();
+            attention=visible.stream().filter(n -> n.getReadAt()==null || "pending".equals(n.getActionState())).count();
             visible.stream().limit(limit).forEach(n -> items.add(view(n)));
             hasMore=visible.size()>limit || rows.size()==1000;
         }
@@ -163,13 +164,17 @@ public class MessageCenterService {
                 var snapshot=source.list(userId,limit);
                 for (var entry : snapshot.items()) items.add(entryView(source,entry,localOnly));
                 unread+=snapshot.unread(); pending+=snapshot.pending();
+                // 来源没给 attention：按这一页现算，至少不少于未读、待处理里较大的那个
+                attention+=snapshot.attention()>=0 ? snapshot.attention()
+                        : Math.max(Math.max(snapshot.unread(),snapshot.pending()),
+                                snapshot.items().stream().filter(e -> !e.read() || "pending".equals(e.actionState())).count());
                 for (String unavailable:snapshot.unavailableSources()) errors.add(source.id()+":"+unavailable);
                 hasMore|=snapshot.hasMore() || snapshot.items().size()>=limit;
             } catch (RuntimeException failure) { errors.add(source.id()); }
         }
         items.sort(Comparator.comparing((Map<String,Object> n) -> Objects.toString(n.get("createdAt"),"")).reversed());
         Map<String,Object> result=new LinkedHashMap<>(); result.put("notifications",items);
-        result.put("counts",Map.of("unreadNotifications",unread,"pending",pending));
+        result.put("counts",Map.of("unreadNotifications",unread,"pending",pending,"attention",attention));
         result.put("hasMore",hasMore); result.put("unavailableSources",errors); return result;
     }
 

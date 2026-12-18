@@ -1,0 +1,273 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package com.checkba.service.assignment;
+
+import com.checkba.model.entity.AssistantAssignment;
+import com.checkba.model.entity.AssistantAssignmentRun;
+import com.checkba.model.entity.TokenUsage;
+import com.checkba.repository.AssistantAssignmentRunRepository;
+import com.checkba.repository.TokenUsageRepository;
+import com.checkba.service.ai.ModelPriceDisplayService;
+import com.checkba.service.ai.TokenUsageService;
+import com.checkba.service.ai.TurnCostService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+/**
+ * 交办的花费（dev-board#2509 复审 4 / 9）：月上限算不出就不跑（不 1:1 折币、不把没标价的模型算 0），
+ * 结算先问网站、对账重建的金额先求和再取整且只记 ESTIMATE。
+ */
+class AssignmentCostTest {
+
+    static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 18, 10, 0);
+    static final ModelPriceDisplayService.ChargedRate CNY = new ModelPriceDisplayService.ChargedRate(
+            "CNY", 7.2, 1.1, "reported", "live", null);
+
+    AssistantAssignmentRunRepository runs;
+    TokenUsageRepository usage;
+    TurnCostService turnCost;
+    ModelPriceDisplayService prices;
+    TokenUsageService tokenUsage;
+    AssignmentCost cost;
+    List<AssistantAssignmentRun> monthRuns;
+
+    @BeforeEach
+    void setUp() {
+        runs = mock(AssistantAssignmentRunRepository.class);
+        usage = mock(TokenUsageRepository.class);
+        turnCost = mock(TurnCostService.class);
+        prices = mock(ModelPriceDisplayService.class);
+        tokenUsage = mock(TokenUsageService.class, CALLS_REAL_METHODS);   // calculateCost is pure (AllowedModels)
+        when(turnCost.turnCost(any(), any(), any())).thenReturn(Map.of("available", false));
+        monthRuns = new ArrayList<>();
+        when(runs.findByAssignmentIdAndQueuedAtGreaterThanEqual(eq(1L), any())).thenReturn(monthRuns);
+        cost = new AssignmentCost(runs, usage, turnCost, prices, tokenUsage,
+                Clock.fixed(NOW.atZone(ZoneId.systemDefault()).toInstant(), ZoneId.systemDefault()));
+    }
+
+    private static AssistantAssignment assignment(String currency, long capCents) {
+        AssistantAssignment a = new AssistantAssignment();
+        a.setId(1L);
+        a.setCapCurrency(currency);
+        a.setCapCents(capCents);
+        return a;
+    }
+
+    private AssistantAssignmentRun run(long id, String state, Long micros, String currency) {
+        AssistantAssignmentRun r = new AssistantAssignmentRun();
+        r.setId(id);
+        r.setAssignmentId(1L);
+        r.setUserId(3L);
+        r.setConversationId("conv-" + id);
+        r.setAgentRunId("run-" + id + "-abcdefgh");
+        r.setCostState(state);
+        r.setCostMicros(micros);
+        r.setCostCurrency(currency);
+        r.setQueuedAt(NOW.minusDays(1));
+        r.setFinishedAt(NOW.minusHours(1));
+        monthRuns.add(r);
+        return r;
+    }
+
+    private static TokenUsage row(String model, String source, BigDecimal cost, int prompt, int completion) {
+        TokenUsage t = new TokenUsage();
+        t.setModel(model);
+        t.setCostSource(source);
+        t.setCost(cost);
+        t.setPromptTokens(prompt);
+        t.setCompletionTokens(completion);
+        return t;
+    }
+
+    // ---------------------------------------------------------------- cap: fail closed (复审 4)
+
+    @Test
+    void usdSpendAgainstAYuanCapWithoutARateIsUnknownNotOneToOne() {
+        AssistantAssignment a = assignment("CNY", 3000);   // ¥30
+        run(10, AssistantAssignmentRun.COST_ESTIMATE, 29_000_000L, "USD");   // $29 ≈ ¥209
+        when(prices.currentRate()).thenReturn(null);
+
+        AssignmentCost.Money m = cost.monthSpent(a, NOW);
+        assertTrue(m.unknown(), "$29 must never be read as ¥29");
+        assertEquals(AssignmentTexts.COST_UNKNOWN, cost.capBlock(a, NOW));
+
+        when(prices.currentRate()).thenReturn(CNY);
+        AssignmentCost.Money converted = cost.monthSpent(a, NOW);
+        assertFalse(converted.unknown());
+        assertEquals(20880, converted.cents());   // 29 × 7.2 = ¥208.80
+        assertEquals(AssignmentTexts.CAP, cost.capBlock(a, NOW));
+    }
+
+    @Test
+    void yuanSpendAgainstADollarCapOnAnInternationalRateIsUnknown() {
+        AssistantAssignment a = assignment("USD", 500);
+        run(11, AssistantAssignmentRun.COST_SETTLED, 10_000_000L, "CNY");
+        when(prices.currentRate()).thenReturn(new ModelPriceDisplayService.ChargedRate("USD", 1, 1.1, "reported", "live", null));
+        assertTrue(cost.monthSpent(a, NOW).unknown());
+        assertEquals(AssignmentTexts.COST_UNKNOWN, cost.capBlock(a, NOW));
+    }
+
+    @Test
+    void anUnpricedModelIsUnknownNotZero() {
+        AssistantAssignment a = assignment("USD", 500);
+        AssistantAssignmentRun r = run(12, AssistantAssignmentRun.COST_PENDING, null, null);
+        r.setFinishedAt(null);   // still running: nothing to settle first
+        // BYOK custom model: TokenUsageService stored cost 0 because it has no price for it
+        when(usage.findByConversationId("conv-12")).thenReturn(List.of(
+                row("my-org/custom-model", "estimate", BigDecimal.ZERO, 200_000, 50_000)));
+        AssignmentCost.Money m = cost.monthSpent(a, NOW);
+        assertTrue(m.unknown());
+        assertTrue(m.pending());
+        assertEquals(AssignmentTexts.COST_UNKNOWN, cost.capBlock(a, NOW));
+    }
+
+    @Test
+    void pricedPendingSpendCountsAndKnownSpendUnderTheCapRuns() {
+        AssistantAssignment a = assignment("USD", 500);
+        AssistantAssignmentRun r = run(13, AssistantAssignmentRun.COST_PENDING, null, null);
+        r.setFinishedAt(null);
+        when(usage.findByConversationId("conv-13")).thenReturn(List.of(
+                row("deepseek/deepseek-v4-flash", "estimate", null, 100_000, 10_000)));
+        AssignmentCost.Money m = cost.monthSpent(a, NOW);
+        assertFalse(m.unknown());
+        assertTrue(m.pending() && m.estimate());
+        assertTrue(m.cents() > 0);
+        assertNull(cost.capBlock(a, NOW));
+    }
+
+    @Test
+    void capBlockSettlesFinishedRunsBeforeGivingUp() {
+        AssistantAssignment a = assignment("USD", 500);
+        AssistantAssignmentRun r = run(14, AssistantAssignmentRun.COST_PENDING, null, null);
+        when(usage.findByConversationId("conv-14")).thenReturn(List.of(
+                row("qwen3.8-flash", "platform", null, 1000, 100)));   // domestic id, not in AllowedModels
+        when(turnCost.turnCost(3L, "conv-14", "run-14-abcdefgh"))
+                .thenReturn(Map.of("available", true, "pending", 0, "calls", 1, "currency", "USD", "micros", 20_000L));
+        doAnswer(inv -> {
+            r.setCostState(inv.getArgument(1));
+            r.setCostMicros(inv.getArgument(2));
+            r.setCostCurrency(inv.getArgument(3));
+            return 1;
+        }).when(runs).updateCost(eq(14L), any(), any(), any());
+
+        assertNull(cost.capBlock(a, NOW), "the gateway's figure makes the month known again");
+        assertEquals(AssistantAssignmentRun.COST_SETTLED, r.getCostState());
+    }
+
+    // ---------------------------------------------------------------- settle (复审 9)
+
+    @Test
+    void emptyTokenUsageAsksTheGatewayBeforeConcludingNone() {
+        AssistantAssignmentRun r = run(20, AssistantAssignmentRun.COST_PENDING, null, null);
+        r.setFinishedAt(NOW.minusHours(2));   // well past NO_USAGE_GRACE
+        when(usage.findByConversationId("conv-20")).thenReturn(List.of());
+        when(turnCost.turnCost(3L, "conv-20", "run-20-abcdefgh"))
+                .thenReturn(Map.of("available", true, "pending", 0, "calls", 2, "currency", "USD", "micros", 123_456L));
+
+        cost.settle(r);
+
+        verify(runs).updateCost(20L, AssistantAssignmentRun.COST_SETTLED, 123_456L, "USD");
+        verify(runs, never()).updateCost(eq(20L), eq(AssistantAssignmentRun.COST_NONE), any(), any());
+    }
+
+    @Test
+    void emptyTokenUsageWithTheGatewayStillSettlingStaysPending() {
+        AssistantAssignmentRun r = run(21, AssistantAssignmentRun.COST_PENDING, null, null);
+        r.setFinishedAt(NOW.minusHours(2));
+        when(usage.findByConversationId("conv-21")).thenReturn(List.of());
+        when(turnCost.turnCost(any(), any(), any()))
+                .thenReturn(Map.of("available", true, "pending", 1, "calls", 0, "currency", "USD", "micros", 0L));
+        cost.settle(r);
+        verify(runs, never()).updateCost(anyLong(), any(), any(), any());
+    }
+
+    @Test
+    void emptyTokenUsageWithoutAGatewayIsNoneOnlyAfterTheGrace() {
+        AssistantAssignmentRun r = run(22, AssistantAssignmentRun.COST_PENDING, null, null);
+        r.setFinishedAt(NOW.minusMinutes(2));
+        when(usage.findByConversationId("conv-22")).thenReturn(List.of());
+        cost.settle(r);
+        verify(runs, never()).updateCost(anyLong(), any(), any(), any());
+
+        r.setFinishedAt(NOW.minusMinutes(30));
+        cost.settle(r);
+        verify(runs).updateCost(22L, AssistantAssignmentRun.COST_NONE, null, null);
+    }
+
+    @Test
+    void reconciledPlatformRowsAreSummedThenRoundedOnceAndStoredAsAnEstimate() {
+        AssistantAssignmentRun r = run(23, AssistantAssignmentRun.COST_PENDING, null, null);
+        List<TokenUsage> ten = new ArrayList<>();
+        for (int i = 0; i < 10; i++) ten.add(row("deepseek/deepseek-v4-flash", "platform", new BigDecimal("0.0005"), 1000, 100));
+        when(usage.findByConversationId("conv-23")).thenReturn(ten);
+        when(prices.currentRate()).thenReturn(CNY);
+
+        cost.settle(r);
+
+        // $0.005 × 7.2 × 1.1 = ¥0.0396 → 39 600 micros. Per-call rounding up to ¥0.01 would have made it ¥0.10.
+        verify(runs).updateCost(23L, AssistantAssignmentRun.COST_ESTIMATE, 39_600L, "CNY");
+    }
+
+    @Test
+    void byokRowsAreAnEstimateAndAnUnpricedModelStaysPending() {
+        AssistantAssignmentRun priced = run(24, AssistantAssignmentRun.COST_PENDING, null, null);
+        when(usage.findByConversationId("conv-24")).thenReturn(List.of(
+                row("deepseek/deepseek-v4-flash", "estimate", null, 1_000_000, 0)));
+        cost.settle(priced);
+        verify(runs).updateCost(eq(24L), eq(AssistantAssignmentRun.COST_ESTIMATE), longThat(m -> m > 0), eq("USD"));
+
+        AssistantAssignmentRun unpriced = run(25, AssistantAssignmentRun.COST_PENDING, null, null);
+        unpriced.setFinishedAt(NOW.minusDays(3));
+        when(usage.findByConversationId("conv-25")).thenReturn(List.of(
+                row("my-org/custom-model", "estimate", BigDecimal.ZERO, 1000, 1000)));
+        cost.settle(unpriced);
+        verify(runs, never()).updateCost(eq(25L), any(), any(), any());
+    }
+
+    @Test
+    void platformWithoutAGatewayAnswerWaitsForReconciliation() {
+        AssistantAssignmentRun r = run(26, AssistantAssignmentRun.COST_PENDING, null, null);
+        when(usage.findByConversationId("conv-26")).thenReturn(List.of(
+                row("deepseek/deepseek-v4-flash", "platform", null, 1000, 100)));
+        when(prices.currentRate()).thenReturn(CNY);
+        cost.settle(r);
+        verify(runs, never()).updateCost(anyLong(), any(), any(), any());
+
+        r.setFinishedAt(NOW.minusDays(3));   // past SETTLE_WINDOW: a token estimate in the account currency
+        cost.settle(r);
+        verify(runs).updateCost(eq(26L), eq(AssistantAssignmentRun.COST_ESTIMATE), longThat(m -> m > 0), eq("CNY"));
+    }
+
+    @Test
+    void viewNeverShowsAnUnsettledRunAsZero() {
+        AssistantAssignmentRun r = run(27, AssistantAssignmentRun.COST_PENDING, null, null);
+        Map<String, Object> v = AssignmentCost.view(r);
+        assertEquals("PENDING", v.get("state"));
+        assertNull(v.get("cents"));
+    }
+
+    @Test
+    void anInterruptedRunThatMayHaveBeenBilledShowsUnknownAfterTheGraceNotSettlingForever() {
+        AssistantAssignmentRun r = run(31, AssistantAssignmentRun.COST_PENDING, null, null);
+        r.setStatus(AssistantAssignmentRun.FAILED);
+        r.setFinishedAt(NOW.minusMinutes(2));
+        assertEquals(AssistantAssignmentRun.COST_PENDING, AssignmentCost.view(r, NOW).get("state"), "still settling at first");
+        r.setFinishedAt(NOW.minusMinutes(30));
+        assertEquals("UNKNOWN", AssignmentCost.view(r, NOW).get("state"));
+        assertNull(AssignmentCost.view(r, NOW).get("cents"), "never shown as zero");
+        r.setStatus(AssistantAssignmentRun.SUCCEEDED);
+        assertEquals(AssistantAssignmentRun.COST_PENDING, AssignmentCost.view(r, NOW).get("state"), "a finished run keeps settling");
+    }
+}

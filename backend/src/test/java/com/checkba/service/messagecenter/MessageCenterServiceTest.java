@@ -163,7 +163,7 @@ class MessageCenterServiceTest {
         var rows=(List<?>)result.get("notifications");var row=(Map<?,?>)rows.get(0);
         assertEquals("local:synthetic-dd:connection:1",row.get("id"));assertEquals(true,row.get("read"));
         assertNull(row.get("createdAt"));assertNull(row.get("readAt"));
-        assertEquals(Map.of("unreadNotifications",2L,"pending",3L),result.get("counts"));
+        assertEquals(Map.of("unreadNotifications",2L,"pending",3L,"attention",3L),result.get("counts"));
         assertEquals(List.of("synthetic-dd:failed-connection"),result.get("unavailableSources"));assertEquals(true,result.get("hasMore"));
     }
     @Test void policyOutageHidesWholeSourceButKeepsOtherSourcesAndReadFailureIsNotAcknowledged() {
@@ -175,7 +175,7 @@ class MessageCenterServiceTest {
         var result=service.list(colleague,100,false);
         assertEquals(List.of("lawfirm"),result.get("unavailableSources"));
         assertEquals(1,((List<?>)result.get("notifications")).size());assertEquals(pluginId,list(colleague).get(0).get("id"));
-        assertEquals(Map.of("unreadNotifications",1L,"pending",1L),result.get("counts"));
+        assertEquals(Map.of("unreadNotifications",1L,"pending",1L,"attention",1L),result.get("counts"));
         String failedId=(String)failed.get(0).get("id");
         var readError=assertThrows(IllegalArgumentException.class,()->service.read(colleague,failedId,false));
         assertTrue(readError.getMessage().contains("暂时无法核对"));
