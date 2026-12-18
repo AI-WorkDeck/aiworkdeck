@@ -36,6 +36,7 @@ export default {
     7: "domingo",
   },
   cost: {
+    unknown: "Custo desconhecido",
     pending: "Em apuração",
     estimate: "Cerca de {amount}",
   },
@@ -45,6 +46,7 @@ export default {
     capOnly: "Limite mensal {cap}",
     spent: "Neste mês {spent}",
     spentAbout: "Neste mês cerca de {spent}",
+    unknownOfCap: "Custo do mês ainda em apuração / limite {cap}",
   },
   time: {
     today: "Hoje {time}",
@@ -63,6 +65,14 @@ export default {
     pausedCap: "Pausada: limite mensal atingido",
     pausedNoBalance: "Pausada: saldo insuficiente",
     pausedNotSignedIn: "Pausada: é preciso entrar",
+    pausedModelGone: "Pausada: o modelo não está mais disponível; ao retomar, usa o modelo padrão atual",
+    pausedNoAccess: "Pausada: sem acesso a este caso",
+    pausedCostUnknown: "Pausada: custo do mês ainda desconhecido",
+    capReached: "Limite mensal atingido",
+  },
+  notice: {
+    done: "Instrução permanente concluída: {title}",
+    failed: "A instrução permanente não terminou: {title}",
   },
   entry: {
     pending: "Pendente",
@@ -71,6 +81,7 @@ export default {
     failed: "Não terminou",
     retried: "Na fila de novo",
     sourceWithTitle: "De {name} · {title}",
+    openList: "Abrir instruções permanentes",
     accept: "Aceitar",
     ignore: "Ignorar",
     files: "{name} e mais {count}",

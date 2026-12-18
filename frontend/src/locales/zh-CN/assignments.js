@@ -25,13 +25,14 @@ export default {
     weekly: '每{day} {time}',
   },
   weekday: { 1: '周一', 2: '周二', 3: '周三', 4: '周四', 5: '周五', 6: '周六', 7: '周日' },
-  cost: { pending: '结算中', estimate: '约 {amount}' },
+  cost: { pending: '结算中', estimate: '约 {amount}', unknown: '费用未知' },
   month: {
     ofCap: '本月 {spent} / {cap}',
     aboutOfCap: '本月约 {spent} / {cap}',
     capOnly: '本月上限 {cap}',
     spent: '本月 {spent}',
     spentAbout: '本月约 {spent}',
+    unknownOfCap: '本月花费结算中 / 上限 {cap}',
   },
   time: { today: '今天 {time}', yesterday: '昨天 {time}', dateTime: '{date} {time}' },
   lastRun: {
@@ -46,6 +47,14 @@ export default {
     pausedCap: '已暂停：本月上限已到',
     pausedNoBalance: '已暂停：余额不足',
     pausedNotSignedIn: '已暂停：需要登录',
+    pausedModelGone: '已暂停：所用模型已不可用，恢复后改用当前默认模型',
+    pausedNoAccess: '已暂停：没有这个项目的权限',
+    pausedCostUnknown: '已暂停：本月花费暂时无法确认',
+    capReached: '本月上限已到',
+  },
+  notice: {
+    done: '交办完成：{title}',
+    failed: '交办没有完成：{title}',
   },
   entry: {
     pending: '待处理',
@@ -54,6 +63,7 @@ export default {
     failed: '没有完成',
     retried: '已重新排队',
     sourceWithTitle: '来自 {name} · {title}',
+    openList: '打开交办列表',
     accept: '接受',
     ignore: '忽略',
     files: '{name} 和另外 {count} 个文件',

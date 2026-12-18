@@ -245,3 +245,80 @@ test('list: load error offers retry', async t => {
   f.host.querySelector('.as-error button').click(); await tick()
   assert.match(f.host.textContent, /还没有交办/)
 })
+
+// dev-board#2509 walk (F1): left open, the list said 「上次 05:10」 through a whole run and 「正在运行」 75 s after it
+// succeeded. Nothing told it: awd:assignments-changed only fires when the chat creates one, and a background run ends
+// by leaving a message-center entry.
+test('list: follows a run while open (polls while running, stops after), and refreshes on message-center changes', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const uni = fakeUni(); let calls = 0
+  const states = [
+    [row({ lastRun: { id: 9, status: 'RUNNING', finishedAt: null } })],
+    [row({ lastRun: { id: 9, status: 'SUCCEEDED', finishedAt: new Date().toISOString() } })],
+    [row({ lastRun: { id: 9, status: 'SUCCEEDED', finishedAt: new Date().toISOString() } }), row({ id: 6, title: '新的', lastRun: null })],
+  ]
+  const f = mount(t, Panel(panelDeps({ listAssignments: async () => states[Math.min(calls++, states.length - 1)], updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, uni)), { projectId: '3' })
+  await tick()
+  assert.ok(f.host.textContent.includes('正在运行'))
+  t.mock.timers.tick(4000); await tick()
+  assert.equal(calls, 2)
+  assert.ok(!f.host.textContent.includes('正在运行') && f.host.textContent.includes('上次 今天'), f.host.textContent)
+  t.mock.timers.tick(20000); await tick()
+  assert.equal(calls, 2, 'no polling once nothing is running')
+  uni.handlers.get('awd:message-center-changed')(); await tick()
+  assert.equal(f.host.querySelectorAll('.as-row').length, 2)
+})
+
+test('list: spend at or over the cap says so before the backend pauses it (F6)', async t => {
+  const f = mount(t, Panel(panelDeps({ listAssignments: async () => [row({ capCents: 10, spentMonth: { cents: 14, currency: 'USD', pending: false, estimate: true } })], updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
+  await tick()
+  assert.equal(f.host.querySelector('.as-chip').textContent.trim(), '本月上限已到')
+})
+
+// F5: a run stopped by the monthly cap (or a model that is gone) must not lead with 重试 — it would fail the same way.
+for (const code of ['CAP', 'COST_UNKNOWN', 'MODEL_GONE']) {
+  test(`entry detail: a ${code} failure leads to the 交办 list, 忽略 second`, async t => {
+    const failed = baseEntry({ status: 'FAILED', did: null, needs: null, outputFile: null, failure: { code, message: '没有完成。' }, canRetry: true, cost: { state: 'NONE', cents: 0, currency: 'USD' } })
+    const opened = []
+    const api = { getAssignmentEntry: async () => failed, decideAssignmentEntry: async () => ({}), retryAssignmentEntry: async () => { throw new Error('should not retry') } }
+    const host = document.createElement('div'); document.body.append(host)
+    const app = Vue.createApp({ render: () => Vue.h(Detail(entryDeps(api, fakeUni())), { notice, canOpenAssignments: true, onOpenAssignments: id => opened.push(id) }) })
+    app.config.globalProperties.$t = $t
+    app.mount(host); t.after(() => { app.unmount(); host.remove() })
+    await tick()
+    const buttons = [...host.querySelectorAll('.aed-footer button')]
+    assert.deepEqual(buttons.map(b => b.textContent.trim()), ['打开交办列表', '忽略'])
+    assert.ok(buttons[0].classList.contains('primary'))
+    buttons[0].click(); await tick()
+    assert.deepEqual(opened, [3])
+  })
+}
+
+for (const code of ['INTERRUPTED', 'TIMEOUT', 'MODEL_ERROR', 'NO_BALANCE', 'NOT_SIGNED_IN']) test(`entry detail: a ${code} failure still offers 重试 first`, async t => {
+  const failed = baseEntry({ status: 'FAILED', did: null, needs: null, outputFile: null, failure: { code, message: '没有完成。' }, canRetry: true })
+  const f = mount(t, Detail(entryDeps({ getAssignmentEntry: async () => failed, decideAssignmentEntry: async () => ({}), retryAssignmentEntry: async () => ({}) }, fakeUni())), { notice, canOpenAssignments: true })
+  await tick()
+  assert.deepEqual([...f.host.querySelectorAll('.aed-footer button')].map(b => b.textContent.trim()), ['重试', '忽略'])
+})
+
+test('entry detail: UNKNOWN cost reads 费用未知, the REST triggerLabel leads the meta line, and a failure that names the list is not repeated', async t => {
+  const failed = baseEntry({ status: 'FAILED', did: null, needs: null, outputFile: null, triggerLabel: '证人证言.docx', failure: { code: 'NO_BALANCE', message: '余额不足，这次没有运行。充值后在交办列表里恢复。' }, pausedAssignment: true, canRetry: true, cost: { state: 'UNKNOWN', cents: null, currency: null } })
+  const f = mount(t, Detail(entryDeps({ getAssignmentEntry: async () => failed, decideAssignmentEntry: async () => ({}), retryAssignmentEntry: async () => ({}) }, fakeUni())), { notice })
+  await tick()
+  assert.ok(f.host.querySelector('.aed-meta').textContent.startsWith('证人证言.docx · 费用未知'), f.host.querySelector('.aed-meta').textContent)
+  assert.equal(f.host.querySelector('.aed-note'), null)
+})
+
+test('list: every paused reason the backend sends has its own words', async t => {
+  const reasons = { MODEL_GONE: '已暂停：所用模型已不可用，恢复后改用当前默认模型', NO_ACCESS: '已暂停：没有这个项目的权限', NOT_SIGNED_IN: '已暂停：需要登录', COST_UNKNOWN: '已暂停：本月花费暂时无法确认', CAP: '已暂停：本月上限已到', NO_BALANCE: '已暂停：余额不足', USER: '已暂停' }
+  const rows = Object.keys(reasons).map((pausedReason, i) => row({ id: i + 1, state: 'PAUSED', pausedReason }))
+  const f = mount(t, Panel(panelDeps({ listAssignments: async () => rows, updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
+  await tick()
+  assert.deepEqual([...f.host.querySelectorAll('.as-chip')].map(c => c.textContent.trim()), Object.values(reasons))
+})
+
+test('list: a month whose spend cannot be worked out shows no figure', async t => {
+  const f = mount(t, Panel(panelDeps({ listAssignments: async () => [row({ spentMonth: { cents: null, currency: 'USD', unknown: true } })], updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
+  await tick()
+  assert.ok(f.host.textContent.includes('本月花费结算中 / 上限 $5.00'), f.host.textContent)
+})

@@ -36,6 +36,7 @@ export default {
     7: "วันอาทิตย์",
   },
   cost: {
+    unknown: "ไม่ทราบค่าใช้จ่าย",
     pending: "กำลังสรุปยอด",
     estimate: "ประมาณ {amount}",
   },
@@ -45,6 +46,7 @@ export default {
     capOnly: "เพดานรายเดือน {cap}",
     spent: "เดือนนี้ {spent}",
     spentAbout: "เดือนนี้ประมาณ {spent}",
+    unknownOfCap: "ค่าใช้จ่ายเดือนนี้ยังรอสรุป / วงเงิน {cap}",
   },
   time: {
     today: "วันนี้ {time}",
@@ -63,6 +65,14 @@ export default {
     pausedCap: "หยุดชั่วคราว: ถึงเพดานของเดือนนี้แล้ว",
     pausedNoBalance: "หยุดชั่วคราว: ยอดคงเหลือไม่พอ",
     pausedNotSignedIn: "หยุดชั่วคราว: ต้องเข้าสู่ระบบ",
+    pausedModelGone: "หยุดชั่วคราว: โมเดลที่ใช้ไม่พร้อมใช้งานแล้ว เมื่อกลับมาทำต่อจะใช้โมเดลเริ่มต้นปัจจุบัน",
+    pausedNoAccess: "หยุดชั่วคราว: ไม่มีสิทธิ์เข้าถึงเรื่องนี้",
+    pausedCostUnknown: "หยุดชั่วคราว: ยังไม่ทราบค่าใช้จ่ายเดือนนี้",
+    capReached: "ถึงเพดานของเดือนนี้แล้ว",
+  },
+  notice: {
+    done: "คำสั่งประจำเสร็จแล้ว: {title}",
+    failed: "คำสั่งประจำทำไม่เสร็จ: {title}",
   },
   entry: {
     pending: "รอดำเนินการ",
@@ -71,6 +81,7 @@ export default {
     failed: "ทำไม่เสร็จ",
     retried: "เข้าคิวใหม่แล้ว",
     sourceWithTitle: "จาก {name} · {title}",
+    openList: "เปิดคำสั่งประจำ",
     accept: "ยอมรับ",
     ignore: "ละเว้น",
     files: "{name} และอีก {count} ไฟล์",

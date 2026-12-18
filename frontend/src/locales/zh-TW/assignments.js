@@ -36,6 +36,7 @@ export default {
     7: "週日",
   },
   cost: {
+    unknown: "費用未知",
     pending: "結算中",
     estimate: "約 {amount}",
   },
@@ -45,6 +46,7 @@ export default {
     capOnly: "本月上限 {cap}",
     spent: "本月 {spent}",
     spentAbout: "本月約 {spent}",
+    unknownOfCap: "本月花費結算中 / 上限 {cap}",
   },
   time: {
     today: "今天 {time}",
@@ -63,6 +65,14 @@ export default {
     pausedCap: "已暫停：本月上限已到",
     pausedNoBalance: "已暫停：餘額不足",
     pausedNotSignedIn: "已暫停：需要登入",
+    pausedModelGone: "已暫停：所用模型已不可用，恢復後改用目前預設模型",
+    pausedNoAccess: "已暫停：沒有這個專案的權限",
+    pausedCostUnknown: "已暫停：本月花費暫時無法確認",
+    capReached: "本月上限已到",
+  },
+  notice: {
+    done: "交辦完成：{title}",
+    failed: "交辦沒有完成：{title}",
   },
   entry: {
     pending: "待處理",
@@ -71,6 +81,7 @@ export default {
     failed: "沒有完成",
     retried: "已重新排入佇列",
     sourceWithTitle: "來自 {name} · {title}",
+    openList: "打開交辦列表",
     accept: "接受",
     ignore: "忽略",
     files: "{name} 和另外 {count} 個檔案",

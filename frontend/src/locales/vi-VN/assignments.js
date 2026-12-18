@@ -36,6 +36,7 @@ export default {
     7: "Chủ nhật",
   },
   cost: {
+    unknown: "Không rõ chi phí",
     pending: "Đang chốt",
     estimate: "Khoảng {amount}",
   },
@@ -45,6 +46,7 @@ export default {
     capOnly: "Hạn mức tháng {cap}",
     spent: "Tháng này {spent}",
     spentAbout: "Tháng này khoảng {spent}",
+    unknownOfCap: "Chi phí tháng này đang chờ quyết toán / hạn mức {cap}",
   },
   time: {
     today: "Hôm nay {time}",
@@ -63,6 +65,14 @@ export default {
     pausedCap: "Đã tạm dừng: đã đạt hạn mức tháng",
     pausedNoBalance: "Đã tạm dừng: số dư không đủ",
     pausedNotSignedIn: "Đã tạm dừng: cần đăng nhập",
+    pausedModelGone: "Đã tạm dừng: mô hình đã dùng không còn khả dụng; khi tiếp tục sẽ dùng mô hình mặc định hiện tại",
+    pausedNoAccess: "Đã tạm dừng: không có quyền với vụ việc này",
+    pausedCostUnknown: "Đã tạm dừng: chưa xác định được chi phí tháng này",
+    capReached: "Đã đạt hạn mức tháng",
+  },
+  notice: {
+    done: "Chỉ thị thường trực đã xong: {title}",
+    failed: "Chỉ thị thường trực chưa hoàn tất: {title}",
   },
   entry: {
     pending: "Chờ xử lý",
@@ -71,6 +81,7 @@ export default {
     failed: "Chưa hoàn tất",
     retried: "Đã xếp hàng lại",
     sourceWithTitle: "Từ {name} · {title}",
+    openList: "Mở Chỉ thị thường trực",
     accept: "Chấp nhận",
     ignore: "Bỏ qua",
     files: "{name} và {count} tệp khác",

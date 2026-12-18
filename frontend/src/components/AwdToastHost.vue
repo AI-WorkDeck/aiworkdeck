@@ -17,7 +17,11 @@
         v-for="item in state.items"
         :key="item.id"
         class="awd-toast"
-        :class="'awd-toast--' + semantic(item.icon)"
+        :class="['awd-toast--' + semantic(item.icon), { 'awd-toast--action': item.onTap }]"
+        :role="item.onTap ? 'button' : undefined"
+        :tabindex="item.onTap ? 0 : undefined"
+        @click="tap(item)"
+        @keydown.enter.prevent="tap(item)"
       >
         <span class="awd-toast__icon" aria-hidden="true">
           <svg v-if="item.icon === 'success'" viewBox="0 0 20 20" width="16" height="16" fill="none">
@@ -100,6 +104,13 @@ export default {
     semantic(icon) {
       return toastSemantic(icon)
     },
+    // A toast with an action (showActionToast) runs it once and goes away; a plain toast ignores clicks.
+    tap(item) {
+      if (!item.onTap) return
+      const run = item.onTap
+      this.dismiss(item.id)
+      run()
+    },
     dismiss(id) {
       delete this.timers[id]
       const idx = this.state.items.findIndex((it) => it.id === id)
@@ -150,6 +161,10 @@ export default {
   box-shadow: var(--awd-shadow-md);
   pointer-events: auto;
 }
+
+.awd-toast--action { cursor: pointer; }
+.awd-toast--action:hover { background: var(--awd-surface-2); }
+.awd-toast--action:focus-visible { outline: 2px solid var(--awd-accent); outline-offset: 2px; }
 
 .awd-toast--success { border-left-color: var(--awd-accent); }
 .awd-toast--success .awd-toast__icon { color: var(--awd-accent); }

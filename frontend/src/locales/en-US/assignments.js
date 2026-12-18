@@ -25,13 +25,14 @@ export default {
     weekly: 'Every {day} at {time}',
   },
   weekday: { 1: 'Monday', 2: 'Tuesday', 3: 'Wednesday', 4: 'Thursday', 5: 'Friday', 6: 'Saturday', 7: 'Sunday' },
-  cost: { pending: 'Settling', estimate: 'About {amount}' },
+  cost: { pending: 'Settling', estimate: 'About {amount}', unknown: 'Cost unknown' },
   month: {
     ofCap: 'This month {spent} / {cap}',
     aboutOfCap: 'This month about {spent} / {cap}',
     capOnly: 'Monthly limit {cap}',
     spent: 'This month {spent}',
     spentAbout: 'This month about {spent}',
+    unknownOfCap: 'This month: cost still settling / limit {cap}',
   },
   time: { today: 'Today {time}', yesterday: 'Yesterday {time}', dateTime: '{date}, {time}' },
   lastRun: {
@@ -46,6 +47,14 @@ export default {
     pausedCap: 'Paused: monthly limit reached',
     pausedNoBalance: 'Paused: insufficient balance',
     pausedNotSignedIn: 'Paused: sign-in needed',
+    pausedModelGone: 'Paused: its model is no longer available; resuming uses the current default model',
+    pausedNoAccess: 'Paused: no access to this matter',
+    pausedCostUnknown: 'Paused: cost so far this month is unknown',
+    capReached: 'Monthly limit reached',
+  },
+  notice: {
+    done: 'Standing instruction done: {title}',
+    failed: 'Standing instruction did not finish: {title}',
   },
   entry: {
     pending: 'Pending',
@@ -54,6 +63,7 @@ export default {
     failed: 'Did not finish',
     retried: 'Queued again',
     sourceWithTitle: 'From {name} · {title}',
+    openList: 'Open standing instructions',
     accept: 'Accept',
     ignore: 'Ignore',
     files: '{name} and {count} more',

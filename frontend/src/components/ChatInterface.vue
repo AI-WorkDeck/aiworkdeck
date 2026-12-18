@@ -308,6 +308,7 @@
              <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                <path v-for="(d, gi) in ICONS.listChecks" :key="gi" :d="d" />
              </svg>
+             <view v-if="assignmentsRunning" class="conv-dot header-dot dot-running" :title="$t('assignments.lastRun.running')"></view>
           </component>
           <view class="icon-btn" @tap="startNewChat" :title="$t('chat.newConversation')">
              <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1163,6 +1164,8 @@ export default {
     // 交办入口（dev-board#2509）：宿主判定桌面端 + 正式项目才为真；网页端不渲染入口
     assignmentsAvailable: { type: Boolean, default: false },
     assignmentsOpen: { type: Boolean, default: false },
+    // 本项目有一次交办正在运行：入口上挂与历史入口同款的运行点
+    assignmentsRunning: { type: Boolean, default: false },
     // NEW: Current active tab for auto-context injection
     activeTab: {
       type: Object,

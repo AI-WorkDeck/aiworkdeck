@@ -559,7 +559,8 @@ export function createTagStreamParser({ onMainText, onThinkingText, onQuestion, 
               kind: 'ask_user',
               id: attrs.id || '',
               header: attrs.header || '',
-              multiSelect: attrs.multi === 'true'
+              multiSelect: attrs.multi === 'true',
+              allowOther: attrs.other !== 'false'
             })
           }
         } else if (name === 'option') {

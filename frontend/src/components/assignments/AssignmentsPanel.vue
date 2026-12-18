@@ -73,6 +73,16 @@ import { setGlobalOverlay } from '@/utils/overlayState.js'
 import { getAppLanguage } from '@/utils/appLanguage.js'
 
 const MENU_WIDTH = 152
+// While a row is running or queued the list re-reads itself this often (dev-board#2509), and stops when none is.
+const RUN_POLL_MS = 4000
+const isRunActive = item => ['RUNNING', 'QUEUED'].includes(item && item.lastRun && item.lastRun.status)
+// This month's spend already reached the cap: the backend pauses at the next trigger, the row says it now.
+const capReached = item => {
+  const cap = Number(item && item.capCents), spent = item && item.spentMonth
+  if (!(cap > 0) || !spent || spent.unknown || spent.cents == null || !Number.isFinite(Number(spent.cents))) return false
+  if (spent.currency && item.capCurrency && spent.currency !== item.capCurrency) return false
+  return Number(spent.cents) >= cap
+}
 const MENU_HEIGHT = 104
 let instanceSeq = 0
 
@@ -95,8 +105,11 @@ export default {
     this._serial = 0
     this._onChanged = (event) => { if (!event || event.projectId == null || String(event.projectId) === String(this.projectId)) this.load(true) }
     this._onFocus = () => this.load(true)
+    this._onMessages = () => this.load(true)
     this._onKey = (event) => this.onKey(event)
     uni.$on('awd:assignments-changed', this._onChanged)
+    // A background run ends by leaving an entry in the message center; nothing else tells this list.
+    uni.$on('awd:message-center-changed', this._onMessages)
     window.addEventListener('focus', this._onFocus)
     window.addEventListener('keydown', this._onKey, true)
     this.load()
@@ -104,6 +117,8 @@ export default {
   beforeUnmount() {
     this._alive = false
     uni.$off('awd:assignments-changed', this._onChanged)
+    uni.$off('awd:message-center-changed', this._onMessages)
+    clearTimeout(this._pollTimer)
     window.removeEventListener('focus', this._onFocus)
     window.removeEventListener('keydown', this._onKey, true)
     setGlobalOverlay(false, this._overlayKey)
@@ -118,19 +133,29 @@ export default {
         this.items = Array.isArray(list) ? list : []
         this.error = ''
         this.loaded = true
+        this.schedulePoll()
       } catch (error) {
         if (!this._alive || serial !== this._serial) return
         // A quiet refresh that fails keeps the rows the lawyer is looking at.
         if (!quiet || !this.items.length) this.error = errorText(error, this.$t('assignments.loadFailed'))
         this.loaded = true
+        if (quiet) this.schedulePoll()
       } finally {
         if (this._alive && serial === this._serial) this.loading = false
       }
     },
+    schedulePoll() {
+      clearTimeout(this._pollTimer)
+      if (this._alive && this.items.some(isRunActive)) this._pollTimer = setTimeout(() => this.load(true), RUN_POLL_MS)
+    },
     triggerText(item) { return triggerSentence(item.trigger, this.$t.bind(this)) },
     lastRun(item) { return lastRunText(item.lastRun, this.$t.bind(this), getAppLanguage()) },
     monthText(item) { return monthSpendText(item, this.$t.bind(this)) },
-    stateText(item) { return stateLabel(item, this.$t.bind(this)) },
+    stateText(item) {
+      const paused = stateLabel(item, this.$t.bind(this))
+      if (paused || item.state === 'PAUSED') return paused
+      return capReached(item) ? this.$t('assignments.state.capReached') : ''
+    },
     currencyName(currency) { return currency === 'USD' || currency === 'CNY' ? this.$t('assignments.currency.' + currency) : (currency || '') },
 
     openMenu(item, event) {

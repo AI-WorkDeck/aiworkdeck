@@ -36,6 +36,7 @@ export default {
     7: "الأحد",
   },
   cost: {
+    unknown: "التكلفة غير معروفة",
     pending: "قيد التسوية",
     estimate: "نحو {amount}",
   },
@@ -45,6 +46,7 @@ export default {
     capOnly: "الحد الشهري {cap}",
     spent: "هذا الشهر {spent}",
     spentAbout: "هذا الشهر نحو {spent}",
+    unknownOfCap: "تكلفة هذا الشهر قيد التسوية / الحد {cap}",
   },
   time: {
     today: "اليوم {time}",
@@ -63,6 +65,14 @@ export default {
     pausedCap: "متوقفة مؤقتًا: بلغت الحد الشهري",
     pausedNoBalance: "متوقفة مؤقتًا: الرصيد غير كافٍ",
     pausedNotSignedIn: "متوقفة مؤقتًا: يلزم تسجيل الدخول",
+    pausedModelGone: "متوقفة مؤقتًا: النموذج المستخدم لم يعد متاحًا؛ عند الاستئناف يُستخدم النموذج الافتراضي الحالي",
+    pausedNoAccess: "متوقفة مؤقتًا: لا صلاحية لهذا الملف",
+    pausedCostUnknown: "متوقفة مؤقتًا: تكلفة هذا الشهر غير معروفة بعد",
+    capReached: "بلغت الحد الشهري",
+  },
+  notice: {
+    done: "اكتملت التعليمة الدائمة: {title}",
+    failed: "لم تكتمل التعليمة الدائمة: {title}",
   },
   entry: {
     pending: "قيد الانتظار",
@@ -71,6 +81,7 @@ export default {
     failed: "لم تكتمل",
     retried: "أُعيدت إلى قائمة الانتظار",
     sourceWithTitle: "من {name} · {title}",
+    openList: "فتح التعليمات الدائمة",
     accept: "قبول",
     ignore: "تجاهل",
     files: "{name} وملفات أخرى ({count})",

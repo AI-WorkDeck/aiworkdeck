@@ -36,6 +36,7 @@ export default {
     7: "Minggu",
   },
   cost: {
+    unknown: "Biaya tidak diketahui",
     pending: "Sedang diselesaikan",
     estimate: "Sekitar {amount}",
   },
@@ -45,6 +46,7 @@ export default {
     capOnly: "Batas bulanan {cap}",
     spent: "Bulan ini {spent}",
     spentAbout: "Bulan ini sekitar {spent}",
+    unknownOfCap: "Biaya bulan ini masih dihitung / batas {cap}",
   },
   time: {
     today: "Hari ini {time}",
@@ -63,6 +65,14 @@ export default {
     pausedCap: "Dijeda: batas bulanan tercapai",
     pausedNoBalance: "Dijeda: saldo tidak cukup",
     pausedNotSignedIn: "Dijeda: perlu masuk",
+    pausedModelGone: "Dijeda: modelnya tidak tersedia lagi; saat dilanjutkan memakai model bawaan saat ini",
+    pausedNoAccess: "Dijeda: tidak punya akses ke perkara ini",
+    pausedCostUnknown: "Dijeda: biaya bulan ini belum diketahui",
+    capReached: "Batas bulanan tercapai",
+  },
+  notice: {
+    done: "Instruksi tetap selesai: {title}",
+    failed: "Instruksi tetap tidak selesai: {title}",
   },
   entry: {
     pending: "Menunggu",
@@ -71,6 +81,7 @@ export default {
     failed: "Tidak selesai",
     retried: "Diantrekan lagi",
     sourceWithTitle: "Dari {name} · {title}",
+    openList: "Buka Instruksi Tetap",
     accept: "Terima",
     ignore: "Abaikan",
     files: "{name} dan {count} lainnya",

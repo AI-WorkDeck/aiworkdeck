@@ -36,6 +36,7 @@ export default {
     7: "Sonntag",
   },
   cost: {
+    unknown: "Kosten unbekannt",
     pending: "Abrechnung läuft",
     estimate: "Etwa {amount}",
   },
@@ -45,6 +46,7 @@ export default {
     capOnly: "Monatslimit {cap}",
     spent: "Diesen Monat {spent}",
     spentAbout: "Diesen Monat etwa {spent}",
+    unknownOfCap: "Kosten diesen Monat noch offen / Limit {cap}",
   },
   time: {
     today: "Heute, {time}",
@@ -63,6 +65,14 @@ export default {
     pausedCap: "Pausiert: Monatslimit erreicht",
     pausedNoBalance: "Pausiert: Guthaben reicht nicht",
     pausedNotSignedIn: "Pausiert: Anmeldung nötig",
+    pausedModelGone: "Pausiert: Das Modell ist nicht mehr verfügbar; beim Fortsetzen wird das aktuelle Standardmodell verwendet",
+    pausedNoAccess: "Pausiert: kein Zugriff auf diese Akte",
+    pausedCostUnknown: "Pausiert: Kosten diesen Monat noch unbekannt",
+    capReached: "Monatslimit erreicht",
+  },
+  notice: {
+    done: "Daueranweisung erledigt: {title}",
+    failed: "Daueranweisung nicht abgeschlossen: {title}",
   },
   entry: {
     pending: "Offen",
@@ -71,6 +81,7 @@ export default {
     failed: "Nicht abgeschlossen",
     retried: "Erneut eingeplant",
     sourceWithTitle: "Von {name} · {title}",
+    openList: "Daueranweisungen öffnen",
     accept: "Annehmen",
     ignore: "Ignorieren",
     files: "{name} und {count} weitere",

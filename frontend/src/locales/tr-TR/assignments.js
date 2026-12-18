@@ -36,6 +36,7 @@ export default {
     7: "Pazar",
   },
   cost: {
+    unknown: "Maliyet bilinmiyor",
     pending: "Hesaplanıyor",
     estimate: "Yaklaşık {amount}",
   },
@@ -45,6 +46,7 @@ export default {
     capOnly: "Aylık sınır {cap}",
     spent: "Bu ay {spent}",
     spentAbout: "Bu ay yaklaşık {spent}",
+    unknownOfCap: "Bu ayın maliyeti henüz kesinleşmedi / limit {cap}",
   },
   time: {
     today: "Bugün {time}",
@@ -63,6 +65,14 @@ export default {
     pausedCap: "Duraklatıldı: aylık sınıra ulaşıldı",
     pausedNoBalance: "Duraklatıldı: bakiye yetersiz",
     pausedNotSignedIn: "Duraklatıldı: giriş yapmanız gerekiyor",
+    pausedModelGone: "Duraklatıldı: modeli artık kullanılamıyor; sürdürülünce geçerli varsayılan model kullanılır",
+    pausedNoAccess: "Duraklatıldı: bu dosyaya erişim yok",
+    pausedCostUnknown: "Duraklatıldı: bu ayın maliyeti henüz bilinmiyor",
+    capReached: "Aylık sınıra ulaşıldı",
+  },
+  notice: {
+    done: "Kalıcı talimat tamamlandı: {title}",
+    failed: "Kalıcı talimat tamamlanmadı: {title}",
   },
   entry: {
     pending: "Bekliyor",
@@ -71,6 +81,7 @@ export default {
     failed: "Tamamlanmadı",
     retried: "Yeniden sıraya alındı",
     sourceWithTitle: "{name} kaynağından · {title}",
+    openList: "Kalıcı Talimatları aç",
     accept: "Kabul et",
     ignore: "Yoksay",
     files: "{name} ve {count} dosya daha",

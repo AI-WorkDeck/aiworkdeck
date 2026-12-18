@@ -36,6 +36,7 @@ export default {
     7: "日曜日",
   },
   cost: {
+    unknown: "費用不明",
     pending: "精算中",
     estimate: "約 {amount}",
   },
@@ -45,6 +46,7 @@ export default {
     capOnly: "月間上限 {cap}",
     spent: "今月 {spent}",
     spentAbout: "今月 約 {spent}",
+    unknownOfCap: "今月の費用は精算中 / 上限 {cap}",
   },
   time: {
     today: "今日 {time}",
@@ -63,6 +65,14 @@ export default {
     pausedCap: "一時停止中：今月の上限に達しました",
     pausedNoBalance: "一時停止中：残高が不足しています",
     pausedNotSignedIn: "一時停止中：サインインが必要です",
+    pausedModelGone: "一時停止中：使用モデルが利用できなくなりました。再開すると現在の既定モデルを使います",
+    pausedNoAccess: "一時停止中：この案件へのアクセス権がありません",
+    pausedCostUnknown: "一時停止中：今月の費用がまだ確定していません",
+    capReached: "今月の上限に達しました",
+  },
+  notice: {
+    done: "継続指示が完了しました：{title}",
+    failed: "継続指示は完了しませんでした：{title}",
   },
   entry: {
     pending: "未対応",
@@ -71,6 +81,7 @@ export default {
     failed: "完了しませんでした",
     retried: "再実行待ち",
     sourceWithTitle: "{name} より · {title}",
+    openList: "継続指示を開く",
     accept: "承認",
     ignore: "無視",
     files: "{name} ほか {count} 件",

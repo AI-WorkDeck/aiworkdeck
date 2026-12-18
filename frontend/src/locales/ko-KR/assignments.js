@@ -36,6 +36,7 @@ export default {
     7: "일요일",
   },
   cost: {
+    unknown: "비용 알 수 없음",
     pending: "정산 중",
     estimate: "약 {amount}",
   },
@@ -45,6 +46,7 @@ export default {
     capOnly: "월 한도 {cap}",
     spent: "이번 달 {spent}",
     spentAbout: "이번 달 약 {spent}",
+    unknownOfCap: "이번 달 비용 정산 중 / 한도 {cap}",
   },
   time: {
     today: "오늘 {time}",
@@ -63,6 +65,14 @@ export default {
     pausedCap: "일시 중지됨: 이번 달 한도에 도달",
     pausedNoBalance: "일시 중지됨: 잔액 부족",
     pausedNotSignedIn: "일시 중지됨: 로그인 필요",
+    pausedModelGone: "일시 중지됨: 사용하던 모델을 더 이상 쓸 수 없습니다. 재개하면 현재 기본 모델을 사용합니다",
+    pausedNoAccess: "일시 중지됨: 이 사건에 대한 권한 없음",
+    pausedCostUnknown: "일시 중지됨: 이번 달 비용을 아직 알 수 없음",
+    capReached: "이번 달 한도에 도달",
+  },
+  notice: {
+    done: "상시 지시 완료: {title}",
+    failed: "상시 지시를 끝내지 못함: {title}",
   },
   entry: {
     pending: "처리 대기",
@@ -71,6 +81,7 @@ export default {
     failed: "완료하지 못함",
     retried: "다시 대기열에 추가됨",
     sourceWithTitle: "{name}에서 · {title}",
+    openList: "상시 지시 열기",
     accept: "수락",
     ignore: "무시",
     files: "{name} 외 {count}개 파일",

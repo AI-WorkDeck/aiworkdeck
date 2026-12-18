@@ -36,6 +36,7 @@ export default {
     7: "रविवार",
   },
   cost: {
+    unknown: "लागत अज्ञात",
     pending: "हिसाब हो रहा है",
     estimate: "लगभग {amount}",
   },
@@ -45,6 +46,7 @@ export default {
     capOnly: "मासिक सीमा {cap}",
     spent: "इस महीने {spent}",
     spentAbout: "इस महीने लगभग {spent}",
+    unknownOfCap: "इस महीने की लागत अभी तय हो रही है / सीमा {cap}",
   },
   time: {
     today: "आज {time}",
@@ -63,6 +65,14 @@ export default {
     pausedCap: "रोका गया: इस महीने की सीमा पूरी हो गई",
     pausedNoBalance: "रोका गया: शेष राशि कम है",
     pausedNotSignedIn: "रोका गया: साइन इन ज़रूरी है",
+    pausedModelGone: "रोका गया: इसका मॉडल अब उपलब्ध नहीं है; फिर शुरू करने पर मौजूदा डिफ़ॉल्ट मॉडल इस्तेमाल होगा",
+    pausedNoAccess: "रोका गया: इस मामले की अनुमति नहीं है",
+    pausedCostUnknown: "रोका गया: इस महीने की लागत अभी पता नहीं",
+    capReached: "इस महीने की सीमा पूरी हो गई",
+  },
+  notice: {
+    done: "स्थायी निर्देश पूरा हुआ: {title}",
+    failed: "स्थायी निर्देश पूरा नहीं हुआ: {title}",
   },
   entry: {
     pending: "लंबित",
@@ -71,6 +81,7 @@ export default {
     failed: "पूरा नहीं हुआ",
     retried: "फिर से कतार में",
     sourceWithTitle: "{name} से · {title}",
+    openList: "स्थायी निर्देश खोलें",
     accept: "स्वीकार करें",
     ignore: "अनदेखा करें",
     files: "{name} और {count} अन्य",

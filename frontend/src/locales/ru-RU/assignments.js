@@ -36,6 +36,7 @@ export default {
     7: "воскресенье",
   },
   cost: {
+    unknown: "Стоимость неизвестна",
     pending: "Идёт расчёт",
     estimate: "Около {amount}",
   },
@@ -45,6 +46,7 @@ export default {
     capOnly: "Лимит на месяц {cap}",
     spent: "В этом месяце {spent}",
     spentAbout: "В этом месяце около {spent}",
+    unknownOfCap: "Расходы за месяц ещё уточняются / лимит {cap}",
   },
   time: {
     today: "Сегодня, {time}",
@@ -63,6 +65,14 @@ export default {
     pausedCap: "Приостановлено: достигнут лимит месяца",
     pausedNoBalance: "Приостановлено: недостаточно средств на балансе",
     pausedNotSignedIn: "Приостановлено: нужно войти",
+    pausedModelGone: "Приостановлено: модель больше недоступна; после возобновления будет использована текущая модель по умолчанию",
+    pausedNoAccess: "Приостановлено: нет доступа к этому делу",
+    pausedCostUnknown: "Приостановлено: расходы за месяц пока неизвестны",
+    capReached: "Достигнут лимит месяца",
+  },
+  notice: {
+    done: "Постоянное поручение выполнено: {title}",
+    failed: "Постоянное поручение не завершено: {title}",
   },
   entry: {
     pending: "Ожидает",
@@ -71,6 +81,7 @@ export default {
     failed: "Не завершено",
     retried: "Снова в очереди",
     sourceWithTitle: "От {name} · {title}",
+    openList: "Открыть постоянные поручения",
     accept: "Принять",
     ignore: "Игнорировать",
     files: "{name} и ещё {count}",

@@ -36,6 +36,7 @@ export default {
     7: "zondag",
   },
   cost: {
+    unknown: "Kosten onbekend",
     pending: "Wordt berekend",
     estimate: "Ongeveer {amount}",
   },
@@ -45,6 +46,7 @@ export default {
     capOnly: "Maandlimiet {cap}",
     spent: "Deze maand {spent}",
     spentAbout: "Deze maand ongeveer {spent}",
+    unknownOfCap: "Kosten deze maand nog niet bekend / limiet {cap}",
   },
   time: {
     today: "Vandaag {time}",
@@ -63,6 +65,14 @@ export default {
     pausedCap: "Gepauzeerd: maandlimiet bereikt",
     pausedNoBalance: "Gepauzeerd: onvoldoende saldo",
     pausedNotSignedIn: "Gepauzeerd: inloggen nodig",
+    pausedModelGone: "Gepauzeerd: het model is niet meer beschikbaar; bij hervatten wordt het huidige standaardmodel gebruikt",
+    pausedNoAccess: "Gepauzeerd: geen toegang tot dit dossier",
+    pausedCostUnknown: "Gepauzeerd: kosten deze maand nog onbekend",
+    capReached: "Maandlimiet bereikt",
+  },
+  notice: {
+    done: "Vaste opdracht klaar: {title}",
+    failed: "Vaste opdracht niet afgerond: {title}",
   },
   entry: {
     pending: "In afwachting",
@@ -71,6 +81,7 @@ export default {
     failed: "Niet afgerond",
     retried: "Opnieuw in de wachtrij",
     sourceWithTitle: "Van {name} · {title}",
+    openList: "Vaste opdrachten openen",
     accept: "Accepteren",
     ignore: "Negeren",
     files: "{name} en {count} andere",

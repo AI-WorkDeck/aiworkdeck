@@ -7,7 +7,7 @@ import zh from '../../src/locales/zh-CN/assignments.js'
 import en from '../../src/locales/en-US/assignments.js'
 import {
   triggerSentence, formatMoney, costText, monthSpendText, shortDateTime, lastRunText,
-  stateLabel, entryStateLabel, entryTriggerText, capFromInput, capToInput, takeNewAssignmentNotice,
+  stateLabel, entryStateLabel, entryTriggerText, capFromInput, capToInput,
 } from '../../src/utils/assignmentFormat.js'
 
 const translator = (table) => (key, params = {}) => {
@@ -65,6 +65,28 @@ test('month spend against the cap', () => {
   assert.equal(monthSpendText({ capCents: 3000, capCurrency: 'CNY', spentMonth: { cents: 0, currency: 'CNY' } }, t), '本月 ¥0.00 / ¥30.00')
   assert.equal(monthSpendText({ capCents: 3000, capCurrency: 'CNY', spentMonth: { cents: null, currency: 'CNY' } }, t), '本月上限 ¥30.00')
   assert.equal(monthSpendText(a, tEn), 'This month $0.12 / $5.00')
+  // Part of the month cannot be priced: no figure at all, never a partial sum that looks like the total
+  const unknown = { ...a, spentMonth: { cents: 0, currency: 'USD', pending: true, estimate: true, unknown: true } }
+  assert.equal(monthSpendText(unknown, t), '本月花费结算中 / 上限 $5.00')
+  assert.equal(monthSpendText(unknown, tEn), 'This month: cost still settling / limit $5.00')
+})
+
+test('local date times from the backend parse without relying on Date string parsing (WebKit)', () => {
+  // WebKit's Date parser rejects "yyyy-MM-dd HH:mm"; simulate that and check we still read it.
+  const RealDate = globalThis.Date
+  class WebKitDate extends RealDate {
+    constructor (...args) {
+      if (args.length === 1 && typeof args[0] === 'string' && / \d{2}:\d{2}/.test(args[0])) super(NaN)
+      else super(...args)
+    }
+  }
+  globalThis.Date = WebKitDate
+  try {
+    assert.equal(shortDateTime('2026-12-18 09:00', t, 'zh-CN', NOW), '今天 09:00')
+    assert.equal(shortDateTime('2026-12-17T21:05:30', t, 'zh-CN', NOW), '昨天 21:05')
+  } finally {
+    globalThis.Date = RealDate
+  }
 })
 
 test('short date time: today, yesterday, this year, other year', () => {
@@ -93,6 +115,7 @@ test('state label for each paused reason', () => {
   assert.equal(stateLabel({ state: 'PAUSED', pausedReason: 'CAP' }, t), '已暂停：本月上限已到')
   assert.equal(stateLabel({ state: 'PAUSED', pausedReason: 'NO_BALANCE' }, t), '已暂停：余额不足')
   assert.equal(stateLabel({ state: 'PAUSED', pausedReason: 'NOT_SIGNED_IN' }, t), '已暂停：需要登录')
+  assert.equal(stateLabel({ state: 'PAUSED', pausedReason: 'COST_UNKNOWN' }, t), '已暂停：本月花费暂时无法确认')
   assert.equal(stateLabel({ state: 'PAUSED', pausedReason: 'CAP' }, tEn), 'Paused: monthly limit reached')
 })
 
@@ -107,7 +130,9 @@ test('entry trigger: one file, several files, scheduled time', () => {
   assert.equal(entryTriggerText({ type: 'NEW_FILE', files: [{ id: 1, name: '答辩状.docx' }] }, t, 'zh-CN', NOW), '答辩状.docx')
   assert.equal(entryTriggerText({ type: 'NEW_FILE', files: [{ id: 1, name: '答辩状.docx' }, { id: 2, name: '证据.pdf' }, { id: 3, name: 'b.pdf' }] }, t, 'zh-CN', NOW), '答辩状.docx 和另外 2 个文件')
   assert.equal(entryTriggerText({ type: 'NEW_FILE', files: [{ id: 1, name: 'a.docx' }, { id: 2, name: 'b.pdf' }] }, tEn, 'en-US', NOW), 'a.docx and 1 more')
-  assert.equal(entryTriggerText({ type: 'SCHEDULE', files: [], scheduledFor: new Date(2026, 11, 18, 9, 0).toISOString() }, t, 'zh-CN', NOW), '计划于 今天 09:00')
+  // The backend sends scheduledFor as "yyyy-MM-dd HH:mm" (AssignmentEngine MINUTE format), not ISO
+  assert.equal(entryTriggerText({ type: 'SCHEDULE', files: [], scheduledFor: '2026-12-18 09:00' }, t, 'zh-CN', NOW), '计划于 今天 09:00')
+  assert.equal(entryTriggerText({ type: 'SCHEDULE', files: [], scheduledFor: '2026-12-01 09:00' }, t, 'zh-CN', NOW), '计划于 12月1日 09:00')
   assert.equal(entryTriggerText({ type: 'NEW_FILE', files: [] }, t, 'zh-CN', NOW), '新文件进入本项目时')
 })
 
@@ -124,19 +149,6 @@ test('monthly cap input round trip', () => {
   assert.equal(capToInput(250), '2.5')
   assert.equal(capToInput(1234), '12.34')
   assert.equal(capToInput(null), '')
-})
-
-test('a new assignment notice for the open project is reported once; older or other-project ones are not', () => {
-  const since = new Date(2026, 11, 18, 10, 0).getTime()
-  const seen = new Set()
-  const fresh = { id: 'assignment:7', sourceId: 'assignment', createdAt: new Date(2026, 11, 18, 10, 5).toISOString(), target: { kind: 'assignment', projectId: '3', recordId: '7' } }
-  const old = { id: 'assignment:6', sourceId: 'assignment', createdAt: new Date(2026, 11, 18, 9, 0).toISOString(), target: { kind: 'assignment', projectId: '3', recordId: '6' } }
-  const other = { id: 'assignment:8', sourceId: 'assignment', createdAt: new Date(2026, 11, 18, 10, 6).toISOString(), target: { kind: 'assignment', projectId: '4', recordId: '8' } }
-  const dd = { id: 'dd:1', sourceId: 'dd', createdAt: new Date(2026, 11, 18, 10, 6).toISOString(), target: { projectId: '3' } }
-  assert.equal(takeNewAssignmentNotice([old, other, dd], seen, since, 3), false)
-  assert.equal(takeNewAssignmentNotice([fresh, old, other, dd], seen, since, 3), true)
-  assert.equal(takeNewAssignmentNotice([fresh, old, other, dd], seen, since, 3), false)
-  assert.equal(takeNewAssignmentNotice(null, seen, since, 3), false)
 })
 
 test('zh-CN and en-US carry the same keys', () => {

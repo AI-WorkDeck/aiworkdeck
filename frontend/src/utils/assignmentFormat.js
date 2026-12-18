@@ -4,8 +4,18 @@
 // Pure: every function takes the translator `t(key, params)` (and a locale for dates), so node tests run it directly.
 
 const pad = n => String(n).padStart(2, '0')
+// The backend sends local wall-clock times without a zone, e.g. scheduledFor "2026-12-18 09:00" or a LocalDateTime
+// "2026-12-18T09:00:05". WebKit rejects the space form in `new Date(...)`, so read those fields ourselves (local time).
+const LOCAL_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?$/
 const toDate = value => {
   if (value == null || value === '') return null
+  if (typeof value === 'string') {
+    const m = LOCAL_DATE_TIME.exec(value.trim())
+    if (m) {
+      const date = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] || 0), Number(m[5] || 0), Number(m[6] || 0))
+      return Number.isFinite(date.getTime()) ? date : null
+    }
+  }
   const date = new Date(value)
   return Number.isFinite(date.getTime()) ? date : null
 }
@@ -37,19 +47,27 @@ export function formatMoney(cents, currency) {
   return currency ? `${amount} ${currency}` : amount
 }
 
-/** Cost of one run. NONE (nothing charged) → ''; PENDING → 「结算中」; ESTIMATE → 「约 $0.03」; SETTLED → `$0.03`. */
+/**
+ * Cost of one run. NONE (nothing charged) → ''; PENDING → 「结算中」; UNKNOWN (may have been charged, can no longer be
+ * worked out) → 「费用未知」; ESTIMATE → 「约 $0.03」; SETTLED → `$0.03`.
+ */
 export function costText(cost, t) {
   if (!cost || cost.state === 'NONE') return ''
+  if (cost.state === 'UNKNOWN') return t('assignments.cost.unknown')
   if (cost.state === 'PENDING') return t('assignments.cost.pending')
   const money = formatMoney(cost.cents, cost.currency)
   if (!money) return t('assignments.cost.pending')
   return cost.state === 'ESTIMATE' ? t('assignments.cost.estimate', { amount: money }) : money
 }
 
-/** 「本月 $0.12 / $5.00」; spend that is still partly an estimate reads 「本月约 $0.12 / $5.00」. */
+/**
+ * 「本月 $0.12 / $5.00」; spend that is still partly an estimate reads 「本月约 $0.12 / $5.00」.
+ * When part of the month's cost cannot be worked out (`spentMonth.unknown`) no figure is shown: 「本月花费结算中 / 上限 $5.00」.
+ */
 export function monthSpendText(assignment, t) {
   const cap = formatMoney(assignment?.capCents, assignment?.capCurrency)
   const spent = assignment?.spentMonth
+  if (spent?.unknown) return cap ? t('assignments.month.unknownOfCap', { cap }) : t('assignments.cost.pending')
   const money = spent ? formatMoney(spent.cents, spent.currency || assignment?.capCurrency) : ''
   if (!money) return cap ? t('assignments.month.capOnly', { cap }) : ''
   if (!cap) return t(spent.pending || spent.estimate ? 'assignments.month.spentAbout' : 'assignments.month.spent', { spent: money })
@@ -79,7 +97,10 @@ export function lastRunText(lastRun, t, locale, now) {
   return { text: when ? t('assignments.lastRun.at', { time: when }) : t('assignments.lastRun.never'), failed: false }
 }
 
-const PAUSED_KEYS = { USER: 'paused', CAP: 'pausedCap', NO_BALANCE: 'pausedNoBalance', NOT_SIGNED_IN: 'pausedNotSignedIn' }
+const PAUSED_KEYS = {
+  USER: 'paused', CAP: 'pausedCap', NO_BALANCE: 'pausedNoBalance', NOT_SIGNED_IN: 'pausedNotSignedIn',
+  COST_UNKNOWN: 'pausedCostUnknown', MODEL_GONE: 'pausedModelGone', NO_ACCESS: 'pausedNoAccess',
+}
 
 /** '' when running; 「已暂停」 or 「已暂停：本月上限已到」 etc. */
 export function stateLabel(assignment, t) {
@@ -122,21 +143,4 @@ export function capToInput(cents) {
   const value = Number(cents)
   if (cents == null || !Number.isFinite(value) || value <= 0) return ''
   return String(Number((value / 100).toFixed(2)))
-}
-
-/**
- * Message-center poll → file tree freshness. True when `notices` holds an assignment entry for `projectId` that was not
- * seen before and arrived after `sinceMs` (entries from before the app opened are already in the tree). Marks them seen.
- */
-export function takeNewAssignmentNotice(notices, seen, sinceMs, projectId) {
-  if (!Array.isArray(notices) || projectId == null || projectId === '') return false
-  let found = false
-  for (const notice of notices) {
-    if (!notice || notice.sourceId !== 'assignment' || !notice.id || seen.has(notice.id)) continue
-    seen.add(notice.id)
-    const created = toDate(notice.createdAt)
-    const project = notice.target?.projectId ?? notice.projectId
-    if (created && created.getTime() >= sinceMs && String(project) === String(projectId)) found = true
-  }
-  return found
 }

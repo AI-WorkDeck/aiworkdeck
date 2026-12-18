@@ -20,7 +20,7 @@
     <template v-if="entry">
       <template v-if="entry.status === 'FAILED'">
         <p class="aed-body">{{ (entry.failure && entry.failure.message) || notice.body }}</p>
-        <p v-if="entry.pausedAssignment" class="aed-note">{{ $t('assignments.entry.pausedNote') }}</p>
+        <p v-if="entry.pausedAssignment && !failureSaysWhere" class="aed-note">{{ $t('assignments.entry.pausedNote') }}</p>
       </template>
       <template v-else>
         <p v-if="entry.did" class="aed-body">{{ entry.did }}</p>
@@ -47,6 +47,12 @@ import { entryStateLabel, entryTriggerText, costText, shortDateTime } from '@/ut
 import { errorText } from '@/utils/errorToast.js'
 import { getAppLanguage } from '@/utils/appLanguage.js'
 
+// Failures that another try cannot fix: over the monthly cap, or the chosen model is unavailable.
+const LIST_FIRST = ['CAP', 'COST_UNKNOWN', 'MODEL_GONE']
+// Their failure text already says to resume from the 交办 list; the generic paused note would say it twice.
+const SAYS_WHERE_TO_RESUME = ['NO_BALANCE', 'NOT_SIGNED_IN', 'COST_UNKNOWN', 'MODEL_GONE']
+const failureCodeOf = entry => String(entry.failureCode || (entry.failure && entry.failure.code) || '').toUpperCase()
+
 // The run id: the notice target carries it; older payloads only have it at the end of the notice id ('assignment:<runId>').
 const entryIdOf = notice => {
   const fromTarget = notice?.target?.recordId
@@ -60,8 +66,9 @@ export default {
   props: {
     notice: { type: Object, required: true },
     opening: { type: Boolean, default: false },
+    canOpenAssignments: { type: Boolean, default: false },
   },
-  emits: ['open-file', 'decided'],
+  emits: ['open-file', 'open-assignments', 'decided'],
   data: () => ({ entry: null, loading: false, loadError: '', busy: false, actionError: '', retried: false }),
   computed: {
     docIcon() { return ICONS.doc },
@@ -77,18 +84,26 @@ export default {
       const title = this.entry && typeof this.entry.assignmentTitle === 'string' ? this.entry.assignmentTitle.trim() : ''
       return title && title !== this.notice.title ? this.$t('assignments.entry.sourceWithTitle', { name, title }) : this.$t('messageCenter.source', { name })
     },
+    failureSaysWhere() { return !!this.entry && SAYS_WHERE_TO_RESUME.includes(failureCodeOf(this.entry)) },
     metaText() {
       const entry = this.entry
       if (!entry) return ''
       const locale = getAppLanguage()
-      return [entryTriggerText(entry.trigger, this.t, locale), costText(entry.cost, this.t), shortDateTime(entry.finishedAt || entry.createdAt, this.t, locale)]
+      const trigger = typeof entry.triggerLabel === 'string' && entry.triggerLabel.trim() ? entry.triggerLabel.trim() : entryTriggerText(entry.trigger, this.t, locale)
+      return [trigger, costText(entry.cost, this.t), shortDateTime(entry.finishedAt || entry.createdAt, this.t, locale)]
         .filter(Boolean).join(' · ')
     },
     actions() {
       const entry = this.entry
       if (!entry || entry.decision !== 'PENDING' || this.retried) return []
       const ignore = { key: 'ignore', label: this.$t('assignments.entry.ignore') }
-      if (entry.status === 'FAILED') return entry.canRetry ? [{ key: 'retry', label: this.$t('common.retry'), primary: true }, ignore] : [ignore]
+      if (entry.status === 'FAILED') {
+        // Over the monthly cap or the model is gone: retrying hits the same wall. Lead to the list to raise the cap
+        // or pick a model instead.
+        const code = failureCodeOf(entry)
+        if (LIST_FIRST.includes(code) && this.canOpenAssignments) return [{ key: 'list', label: this.$t('assignments.entry.openList'), primary: true }, ignore]
+        return entry.canRetry ? [{ key: 'retry', label: this.$t('common.retry'), primary: true }, ignore] : [ignore]
+      }
       return [{ key: 'accept', label: this.$t('assignments.entry.accept'), primary: true }, ignore]
     },
   },
@@ -117,6 +132,7 @@ export default {
     async run(key) {
       const entry = this.entry
       if (!entry || this.busy) return
+      if (key === 'list') { this.$emit('open-assignments', entry.projectId ?? (this.notice.target && this.notice.target.projectId)); return }
       this.busy = true; this.actionError = ''
       const before = entry.decision
       const decision = key === 'accept' ? 'ACCEPTED' : 'IGNORED'

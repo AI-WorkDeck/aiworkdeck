@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { normalizeMessageTarget } from '../../src/utils/messageTargets.js'
 import { mentionsAssistant } from '../../src/utils/assistantMention.js'
+import { isFailedAssignmentNotice, assignmentTriggerLabel } from '../../src/utils/assignmentNotice.js'
 import zh from '../../src/locales/zh-CN/messageCenter.js'
 const require = createRequire(import.meta.url)
 const { JSDOM } = require('jsdom'), { parse } = require('@vue/compiler-sfc')
@@ -39,7 +40,7 @@ async function mount(t, { conversations = [conv()], notices = [], override, self
     throw new Error(`unhandled ${action}:${im}`)
   }
   const uni = { $on(name,callback){events.set(name,callback)},$off(name){events.delete(name)},$emit(){} }
-  const options = new Function('MessageConversationPane','messageCenterRequest','messageCenterIdentity','normalizeMessageTarget','requireAccount','ACCOUNT_CHANGED_EVENT','uni','mentionsAssistant','AssignmentEntryDetail',script)(Child,request,()=>identity,normalizeMessageTarget,async()=>false,'account-changed',uni,mentionsAssistant,{ props:['notice','opening'], template:'<div class="aed-stub">{{ notice.title }}</div>' })
+  const options = new Function('MessageConversationPane','messageCenterRequest','messageCenterIdentity','normalizeMessageTarget','requireAccount','ACCOUNT_CHANGED_EVENT','uni','mentionsAssistant','AssignmentEntryDetail','isFailedAssignmentNotice','assignmentTriggerLabel',script)(Child,request,()=>identity,normalizeMessageTarget,async()=>false,'account-changed',uni,mentionsAssistant,{ props:['notice','opening','canOpenAssignments'], template:'<div class="aed-stub">{{ notice.title }}</div>' },isFailedAssignmentNotice,assignmentTriggerLabel)
   let vm; const host=document.createElement('div');document.body.append(host)
   const app=Vue.createApp({render:()=>Vue.h({...options,template:source.template.content},{currentProjectId:projectId,activeFileIds,inviteProject,openProjects,openTarget:openTarget||(async(...args)=>targets.push(args)),ref:value=>vm=value})})
   app.config.globalProperties.$t=(key,args)=>{let result=zh[key.split('.').at(-1)]||key; for(const[k,v]of Object.entries(args||{}))result=result.replace(`{${k}}`,v);return result}
@@ -262,4 +263,25 @@ test('assignment entries render their own detail without the generic pending hin
  const f=await mount(t,{notices:[notice]});f.host.querySelectorAll('[role=tab]')[2].click();await tick();f.host.querySelector('.inbox-row').click();await tick()
  assert.ok(f.host.querySelector('.aed-stub'));assert.doesNotMatch(f.host.textContent,/阅读通知不会代替业务确认/);assert.equal(f.host.querySelector('.notice-actions'),null)
  f.vm.onAssignmentDecided(f.vm.selectedNotice,{decision:'ACCEPTED'});await tick();assert.equal(f.vm.selectedNotice.actionState,'done');assert.ok(f.host.querySelector('.aed-stub'))
+})
+// dev-board#2509 walk (F4): two interrupted runs looked exactly like finished ones (same icon, 「待处理」, no file name).
+test('a failed assignment entry is marked as not finished and names what started it',async t=>{
+ const ok={id:'local:assignment:41',sourceId:'assignment',kind:'ASSIGNMENT_REPORT',title:'答辩状摘要',body:'已出摘要',sourceName:'交办',actionState:'pending',target:{kind:'assignment',projectId:3,recordId:41}}
+ const failed={id:'local:assignment:42',sourceId:'assignment',kind:'ASSIGNMENT_FAILED',title:'来件摘要',body:'应用退出时这次运行被中断。',sourceName:'交办',actionState:'pending',target:{kind:'assignment',projectId:3,recordId:42,triggerLabel:'鉴定申请书.docx'}}
+ const f=await mount(t,{notices:[ok,failed]});f.host.querySelectorAll('[role=tab]')[2].click();await tick()
+ const rows=[...f.host.querySelectorAll('.inbox-row')]
+ const failedRow=rows.find(r=>r.textContent.includes('来件摘要')),okRow=rows.find(r=>r.textContent.includes('答辩状摘要'))
+ assert.ok(failedRow.querySelector('.row-icon.is-failed'));assert.equal(okRow.querySelector('.row-icon.is-failed'),null)
+ assert.ok(failedRow.querySelector('.row-pending.is-failed'));assert.equal(failedRow.querySelector('.row-pending').textContent.trim(),'assignments.entry.failed')
+ assert.equal(okRow.querySelector('.row-pending').textContent.trim(),'待处理')
+ assert.equal(failedRow.querySelector('.row-preview').textContent.trim(),'鉴定申请书.docx · 应用退出时这次运行被中断。')
+})
+// F3: clicking 「交办完成：…」 opens that entry in the message center.
+test('focusing a notice opens its tab, selects it and marks it read',async t=>{
+ const entry={id:'local:assignment:43',sourceId:'assignment',title:'延期举证申请',body:'已出初稿',sourceName:'交办',actionState:'pending',target:{kind:'assignment',projectId:3,recordId:43}}
+ const f=await mount(t,{notices:[entry]})
+ assert.equal(f.vm.category,'conversations')
+ f.vm.focusNotice('local:assignment:43');await tick()
+ assert.equal(f.vm.category,'pending');assert.equal(f.vm.selection,'local:assignment:43');assert.ok(f.host.querySelector('.aed-stub'))
+ assert.ok(f.calls.some(c=>c.action==='read'&&c.params.id==='local:assignment:43'))
 })

@@ -36,6 +36,7 @@ export default {
     7: "Κυριακή",
   },
   cost: {
+    unknown: "Άγνωστο κόστος",
     pending: "Σε υπολογισμό",
     estimate: "Περίπου {amount}",
   },
@@ -45,6 +46,7 @@ export default {
     capOnly: "Μηνιαίο όριο {cap}",
     spent: "Αυτόν τον μήνα {spent}",
     spentAbout: "Αυτόν τον μήνα περίπου {spent}",
+    unknownOfCap: "Το κόστος του μήνα δεν έχει εκκαθαριστεί / όριο {cap}",
   },
   time: {
     today: "Σήμερα {time}",
@@ -63,6 +65,14 @@ export default {
     pausedCap: "Σε παύση: έφτασε το μηνιαίο όριο",
     pausedNoBalance: "Σε παύση: ανεπαρκές υπόλοιπο",
     pausedNotSignedIn: "Σε παύση: απαιτείται σύνδεση",
+    pausedModelGone: "Σε παύση: το μοντέλο δεν είναι πλέον διαθέσιμο· με τη συνέχιση χρησιμοποιείται το τρέχον προεπιλεγμένο μοντέλο",
+    pausedNoAccess: "Σε παύση: χωρίς πρόσβαση σε αυτή την υπόθεση",
+    pausedCostUnknown: "Σε παύση: το κόστος του μήνα δεν είναι ακόμη γνωστό",
+    capReached: "Έφτασε το μηνιαίο όριο",
+  },
+  notice: {
+    done: "Η μόνιμη οδηγία ολοκληρώθηκε: {title}",
+    failed: "Η μόνιμη οδηγία δεν ολοκληρώθηκε: {title}",
   },
   entry: {
     pending: "Σε εκκρεμότητα",
@@ -71,6 +81,7 @@ export default {
     failed: "Δεν ολοκληρώθηκε",
     retried: "Μπήκε ξανά στην ουρά",
     sourceWithTitle: "Από {name} · {title}",
+    openList: "Άνοιγμα μόνιμων οδηγιών",
     accept: "Αποδοχή",
     ignore: "Αγνόηση",
     files: "{name} και άλλα {count}",
