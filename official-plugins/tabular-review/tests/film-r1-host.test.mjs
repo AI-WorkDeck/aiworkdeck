@@ -75,7 +75,7 @@ test('#26：标题行用宿主的 run.tableCost 写全表合计（面板关着�
   const first = host.runs.get('run1').calls * cpc
   const second = host.runs.get('run2').calls * cpc
   const st = await host.call('extract.status', { tableId: host.tableId })
-  assert.deepEqual(st.run.tableCost, { cents: Math.round((first + second) * 100) / 100, settled: false, currency: 'USD', runs: 2 }, '假宿主照 contract-changes 26 给 tableCost')
+  assert.deepEqual(st.run.tableCost, { cents: Math.round((first + second) * 100) / 100, settled: false, currency: 'USD', runs: 2, excludedRuns: 0, ocr: 'billed_separately' }, '假宿主照 contract-changes 26 / 29 / 30 给 tableCost')
   const line = p.q('.tr-run').textContent
   assert.match(line, new RegExp('本次约 ' + esc(fmt(second)) + ' · 全表合计约 ' + esc(fmt(first + second))), line)
 })

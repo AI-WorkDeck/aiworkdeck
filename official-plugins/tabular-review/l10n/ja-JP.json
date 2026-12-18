@@ -40,6 +40,7 @@
   "panel.cost.thisRun": "今回 約 {c}",
   "panel.cost.total": "表全体 約 {c}",
   "panel.cost.recorded": "記録済みの {n} 回の実行 合計 約 {c}",
+  "panel.cost.ocrApart": "スキャン認識は含まれません（別途課金）",
   "panel.ai.signIn": "実行するにはサインインしてください。表にある結果は残ります。",
   "panel.ai.noBalance": "残高が不足しているため実行できません。表にある結果は残ります。",
   "panel.ai.unavailable": "現在 AI を利用できません。表にある結果は残ります。",

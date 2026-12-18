@@ -40,6 +40,7 @@
   "panel.cost.thisRun": "larian ini kira-kira {c}",
   "panel.cost.total": "seluruh jadual kira-kira {c}",
   "panel.cost.recorded": "{n} larian direkodkan kira-kira {c}",
+  "panel.cost.ocrApart": "tidak termasuk pengecaman imbasan (dicaj berasingan)",
   "panel.ai.signIn": "Log masuk untuk menjalankan. Keputusan yang sudah ada dalam jadual dikekalkan.",
   "panel.ai.noBalance": "Baki tidak mencukupi untuk menjalankan. Keputusan yang sudah ada dalam jadual dikekalkan.",
   "panel.ai.unavailable": "AI tidak tersedia buat masa ini. Keputusan yang sudah ada dalam jadual dikekalkan.",

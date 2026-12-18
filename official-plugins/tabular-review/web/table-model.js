@@ -155,6 +155,16 @@
     return !/识别失败|識別失敗|could not be recogni[sz]ed|recogni[sz]ation failed|OCR failed/i.test(fs.detail || '');
   }
 
+  /**
+   * 表里有扫描件：有文件因为没有文字层读不了。宿主不标记识别成功的扫描件，seen 记下这次打开面板以来见过的，
+   * 开了 OCR 重读成功后仍算（contract-changes 29）
+   */
+  function hasScan(ctx, seen) {
+    const rows = activeRows(ctx);
+    rows.forEach((r) => { const fs = fileState(r, ctx); if (fs.cat === 'bad' && (fs.cls === 'no_text_layer' || fs.cls === 'ocr_not_allowed')) seen.add(String(r.fileId)); });
+    return rows.some((r) => seen.has(String(r.fileId)));
+  }
+
   // ---------------------------------------------------------------- 格子
   /** 律师确认时看到的 AI 答案的指纹：确认后答案被别的运行改了，确认就不再算数（review-2407 #4） */
   const hashCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
@@ -502,7 +512,9 @@
       // 宿主只加同币种、别的币种静默跳过：账上有别的币种的运行就不叫全表合计（review-2408-b #5）
       let other = 0;
       (ledger || new Map()).forEach((v) => { if (v && v.currency && v.currency !== hc.currency) other++; });
-      return hc.runs > 0 ? { cents: +hc.cents, currency: hc.currency, runs: +hc.runs, settled: !!hc.settled, skipped: other, whole: !other } : null;
+      // 宿主自己数出的别的币种的运行（contract-changes 30）同样不叫全表合计
+      const ex = +hc.excludedRuns || 0;
+      return hc.runs > 0 ? { cents: +hc.cents, currency: hc.currency, runs: +hc.runs, settled: !!hc.settled, skipped: other + ex, whole: !other && !ex } : null;
     }
     const all = new Map();
     (ledger || new Map()).forEach((v, id) => { if (v && v.cents != null) all.set(String(id), v); });
@@ -696,7 +708,7 @@
   return {
     KIND, LIMITS, TYPES, READABLE, UNREADABLE, RETRYABLE, FILE_CATS, CELL_CATS, NORES,
     extOf, isReadable, cellKey, isActiveRun, sha256Hex, columnSpec, promptHash,
-    fileState, rowBad, ocrOff, isLocked, answerHash, cellInfo, display, needsCheck, yesnoShort, isMismatch, checkNote, oldQuotes,
+    fileState, rowBad, ocrOff, hasScan, isLocked, answerHash, cellInfo, display, needsCheck, yesnoShort, isMismatch, checkNote, oldQuotes,
     counts, filterVal, sortKey, fileLabel, visibleRows, activeRows,
     runPlan, pendingTargets, columnTargets, rowTargets, runnableRow, estimate, clauseLabel, trimContext, joinBreaks, scrollForColumn, runCents, tableCost, fileStatusText,
     migrateLegacy, newColumnId, safeId, tableFromEntries, colEntry, exportRows, fileReason, parseChars, pctOf

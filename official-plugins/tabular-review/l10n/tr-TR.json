@@ -40,6 +40,7 @@
   "panel.cost.thisRun": "bu çalıştırma yaklaşık {c}",
   "panel.cost.total": "tüm tablo yaklaşık {c}",
   "panel.cost.recorded": "kaydedilen {n} çalıştırma yaklaşık {c}",
+  "panel.cost.ocrApart": "tarama tanıma hariç (ayrıca ücretlendirilir)",
   "panel.ai.signIn": "Çalıştırmak için giriş yapın. Tabloda hâlihazırda bulunan sonuçlar korunur.",
   "panel.ai.noBalance": "Çalıştırmak için bakiye yetersiz. Tabloda hâlihazırda bulunan sonuçlar korunur.",
   "panel.ai.unavailable": "Yapay zekâ şu anda kullanılamıyor. Tabloda hâlihazırda bulunan sonuçlar korunur.",

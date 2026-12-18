@@ -42,6 +42,7 @@
   "panel.cost.thisRun": "本次约 {c}",
   "panel.cost.total": "全表合计约 {c}",
   "panel.cost.recorded": "已记下的 {n} 次运行合计约 {c}",
+  "panel.cost.ocrApart": "不含扫描件识别（另行计费）",
 
   "panel.ai.signIn": "登录后才能运行。表里已有的结果都在。",
   "panel.ai.noBalance": "余额不足，充值后才能运行。表里已有的结果都在。",

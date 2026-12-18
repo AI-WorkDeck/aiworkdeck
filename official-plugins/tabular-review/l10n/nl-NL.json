@@ -40,6 +40,7 @@
   "panel.cost.thisRun": "deze run ongeveer {c}",
   "panel.cost.total": "hele tabel ongeveer {c}",
   "panel.cost.recorded": "{n} vastgelegde runs ongeveer {c}",
+  "panel.cost.ocrApart": "exclusief herkenning van scans (apart gefactureerd)",
   "panel.ai.signIn": "Log in om uit te voeren. Resultaten die al in de tabel staan, blijven bewaard.",
   "panel.ai.noBalance": "Onvoldoende saldo om uit te voeren. Resultaten die al in de tabel staan, blijven bewaard.",
   "panel.ai.unavailable": "De AI is momenteel niet beschikbaar. Resultaten die al in de tabel staan, blijven bewaard.",

@@ -40,6 +40,7 @@
   "panel.cost.thisRun": "dieser Lauf ca. {c}",
   "panel.cost.total": "ganze Tabelle ca. {c}",
   "panel.cost.recorded": "{n} erfasste Läufe ca. {c}",
+  "panel.cost.ocrApart": "ohne Erkennung gescannter Dateien (separat berechnet)",
   "panel.ai.signIn": "Melden Sie sich an, um zu starten. Bereits vorhandene Ergebnisse in der Tabelle bleiben erhalten.",
   "panel.ai.noBalance": "Das Guthaben reicht zum Starten nicht aus. Bereits vorhandene Ergebnisse in der Tabelle bleiben erhalten.",
   "panel.ai.unavailable": "Die KI ist derzeit nicht verfügbar. Bereits vorhandene Ergebnisse in der Tabelle bleiben erhalten.",

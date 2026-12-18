@@ -27,6 +27,8 @@ export function bridgeError(code, message) {
  *   onConfirm: async (run) → boolean       宿主费用确认框
  *   onSignIn: async () → boolean
  *   tableCost: false                       老宿主：extract.status 的 run 不带 tableCost（默认带，contract-changes 26）
+ *   ocr: false                             #2409 之前的宿主：cost / tableCost 不带 ocr（默认带 'billed_separately'，contract-changes 29）
+ *   excludedRuns: n                        tableCost.excludedRuns：别的币种、没加进 cents 的运行个数（默认 0，contract-changes 30）
  *   download: 'saved' | 'cancelled' | 'failed' | 'started'   files.download 的结局（默认 'started'：网页版，立刻回复、不带 saved）
  *
  * 答案里可带 value.check: { note }（引文没直接写明答案，contract-changes 24）与
@@ -36,7 +38,7 @@ export function createFakeHost(opts = {}) {
   opts = Object.fromEntries(Object.entries(opts).filter(([, v]) => v !== undefined))
   const o = Object.assign({
     projectId: '5', files: [], kv: {}, failures: {}, partial: {}, filesPerStep: 3, centsPerCall: 0.08, currency: 'USD',
-    confirmAbove: 300, autoStep: true, tableCost: true, download: 'started', ai: { ready: true, channel: 'platform' }, unknown: [],
+    confirmAbove: 300, autoStep: true, tableCost: true, ocr: true, excludedRuns: 0, download: 'started', ai: { ready: true, channel: 'platform' }, unknown: [],
     onConfirm: async () => true, onSignIn: async () => true,
     text: () => '', answer: defaultAnswer, hash: () => 'h'
   }, opts)
@@ -95,7 +97,7 @@ export function createFakeHost(opts = {}) {
         language: r.language,
         counts: { filesTotal: r.files.length, filesRead: done, filesPartial: r.files.filter((f) => f.charsRead < f.charsTotal && f.status === 'done').length, filesFailed: r.files.filter((f) => f.status === 'failed').length, filesDone: done, cellsTotal: r.cellsTotal, cellsDone, calls: r.calls },
         estimate: { calls: r.estCalls, windows: r.files.length, cents: r.estCalls * o.centsPerCall, currency: o.currency },
-        cost: { estimateCents: r.estCalls * o.centsPerCall, settledCents: r.settled ? r.calls * o.centsPerCall : null, settled: !!r.settled, channel: o.ai.channel || 'platform', currency: o.currency },
+        cost: { estimateCents: r.estCalls * o.centsPerCall, settledCents: r.settled ? r.calls * o.centsPerCall : null, settled: !!r.settled, channel: o.ai.channel || 'platform', currency: o.currency, ...(o.ocr ? { ocr: 'billed_separately' } : {}) },
         needsConfirmation: r.status === 'awaiting_confirmation',
         remainingFiles: r.files.filter((f) => f.status !== 'done' && f.status !== 'failed').length,
         createdAt: r.createdAt, confirmedAt: null, finishedAt: finished ? now() : null, error: r.error || null,
@@ -114,7 +116,7 @@ export function createFakeHost(opts = {}) {
       if (!r.settled) settled = false
       n++
     }
-    return { cents: Math.round(cents * 100) / 100, settled, currency: o.currency, runs: n }
+    return { cents: Math.round(cents * 100) / 100, settled, currency: o.currency, runs: n, ...(o.ocr ? { excludedRuns: o.excludedRuns, ocr: 'billed_separately' } : {}) }
   }
   function finishFile(r, f) {
     const cls = o.failures[f.fileId]

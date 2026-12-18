@@ -40,6 +40,7 @@
   "panel.cost.thisRun": "proses ini sekitar {c}",
   "panel.cost.total": "seluruh tabel sekitar {c}",
   "panel.cost.recorded": "{n} proses tercatat sekitar {c}",
+  "panel.cost.ocrApart": "tidak termasuk pengenalan pindaian (ditagih terpisah)",
   "panel.ai.signIn": "Masuk untuk menjalankan. Hasil yang sudah ada di tabel tetap disimpan.",
   "panel.ai.noBalance": "Saldo tidak cukup untuk menjalankan. Hasil yang sudah ada di tabel tetap disimpan.",
   "panel.ai.unavailable": "AI sedang tidak tersedia. Hasil yang sudah ada di tabel tetap disimpan.",

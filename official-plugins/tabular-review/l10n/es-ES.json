@@ -40,6 +40,7 @@
   "panel.cost.thisRun": "esta ejecución: unos {c}",
   "panel.cost.total": "toda la tabla: unos {c}",
   "panel.cost.recorded": "{n} ejecuciones registradas: unos {c}",
+  "panel.cost.ocrApart": "no incluye el reconocimiento de escaneos (se factura aparte)",
   "panel.ai.signIn": "Inicie sesión para ejecutar. Los resultados que ya están en la tabla se conservan.",
   "panel.ai.noBalance": "Saldo insuficiente para ejecutar. Los resultados que ya están en la tabla se conservan.",
   "panel.ai.unavailable": "La IA no está disponible en este momento. Los resultados que ya están en la tabla se conservan.",

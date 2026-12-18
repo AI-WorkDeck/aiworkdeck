@@ -40,6 +40,7 @@
   "panel.cost.thisRun": "lần chạy này khoảng {c}",
   "panel.cost.total": "cả bảng khoảng {c}",
   "panel.cost.recorded": "{n} lần chạy đã ghi khoảng {c}",
+  "panel.cost.ocrApart": "chưa gồm nhận dạng bản quét (tính phí riêng)",
   "panel.ai.signIn": "Đăng nhập để chạy. Các kết quả đã có trong bảng được giữ nguyên.",
   "panel.ai.noBalance": "Không đủ số dư để chạy. Các kết quả đã có trong bảng được giữ nguyên.",
   "panel.ai.unavailable": "Hiện chưa dùng được AI. Các kết quả đã có trong bảng được giữ nguyên.",

@@ -20,10 +20,12 @@ cd frontend && npm run check:locales
   最后一列的表尾空白、取消运行的单价、花费账写失败补记、行首日期不算条款号、运行外的格子不显示排队、不全的合计不叫全表合计）。
 - `review-2408-b.test.mjs`：PR #2408 第二轮复核（推断的“是”仍写“是”带需核对、不修改就能确认；在原文中打开遇 occurrence ≥ 2 或“…”拼合引文发定位句；
   重读原因只有 OCR 没开那句按运行语言用宿主的，其余按失败类；`value.check` 的说法按界面语言；插件账上有别的币种时不叫全表合计；各语种模板补充说明 ≤ 1,000 字）。
+- `review-2409.test.mjs`：宿主 PR #2409 复核（contract-changes 29-30）：扫描件识别另行计费时，表里有扫描件（读不了或这次开着面板见过）才在花费旁写「不含扫描件识别（另行计费）」，
+  宿主不带 `ocr` 时不写；`tableCost.excludedRuns > 0` 时不叫全表合计。
 - `grid-virtual.test.mjs`：300 份 × 20 列挂上的格子不超过 1,500 个，滚动换行，单行更新不重建整表。
 - `model.test.mjs`：纯逻辑（SHA-256、运行范围、归类、条款位置、迁移、docx）。
 - `lib/fake-host.mjs`：内存里的假宿主（`docs.*` / `extract.*` / `ai.*` / `files.*` / `storage.*`），形状照 PLUGIN_SPEC §8.4 与 contract-changes；
-  默认是新宿主（`run.tableCost`、`files.download` 网页版回复），`tableCost: false` 模拟老宿主，`download: 'saved' | 'cancelled' | 'failed'` 模拟桌面另存为的结局。
+  默认是新宿主（`run.tableCost`、`cost.ocr` / `tableCost.ocr`、`tableCost.excludedRuns`、`files.download` 网页版回复），`tableCost: false` 模拟老宿主，`ocr: false` 模拟 #2409 之前的宿主，`excludedRuns: n` 模拟别的币种的运行，`download: 'saved' | 'cancelled' | 'failed'` 模拟桌面另存为的结局。
 
 ## 无头浏览器截图（真插件 + 假宿主，走真实的 postMessage 桥）
 

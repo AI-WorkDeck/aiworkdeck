@@ -40,6 +40,7 @@
   "panel.cost.thisRun": "本次約 {c}",
   "panel.cost.total": "全表合計約 {c}",
   "panel.cost.recorded": "已記下的 {n} 次執行合計約 {c}",
+  "panel.cost.ocrApart": "不含掃描檔辨識（另行計費）",
   "panel.ai.signIn": "登入後才能執行。表中已有的結果會保留。",
   "panel.ai.noBalance": "餘額不足，無法執行。表中已有的結果會保留。",
   "panel.ai.unavailable": "AI 目前無法使用。表中已有的結果會保留。",

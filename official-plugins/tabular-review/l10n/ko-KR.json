@@ -40,6 +40,7 @@
   "panel.cost.thisRun": "이번 실행 약 {c}",
   "panel.cost.total": "표 전체 약 {c}",
   "panel.cost.recorded": "기록된 실행 {n}회 합계 약 {c}",
+  "panel.cost.ocrApart": "스캔 인식 제외(별도 과금)",
   "panel.ai.signIn": "실행하려면 로그인하세요. 표에 있는 결과는 유지됩니다.",
   "panel.ai.noBalance": "잔액이 부족해 실행할 수 없습니다. 표에 있는 결과는 유지됩니다.",
   "panel.ai.unavailable": "지금은 AI를 사용할 수 없습니다. 표에 있는 결과는 유지됩니다.",

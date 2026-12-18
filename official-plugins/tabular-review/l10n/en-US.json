@@ -42,6 +42,7 @@
   "panel.cost.thisRun": "this run about {c}",
   "panel.cost.total": "whole table about {c}",
   "panel.cost.recorded": "{n} recorded runs about {c}",
+  "panel.cost.ocrApart": "excludes scan recognition (billed separately)",
 
   "panel.ai.signIn": "Sign in to run. Results already in the table are kept.",
   "panel.ai.noBalance": "Not enough balance to run. Results already in the table are kept.",

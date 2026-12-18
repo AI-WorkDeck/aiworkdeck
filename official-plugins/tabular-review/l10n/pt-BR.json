@@ -40,6 +40,7 @@
   "panel.cost.thisRun": "esta execução: cerca de {c}",
   "panel.cost.total": "tabela inteira: cerca de {c}",
   "panel.cost.recorded": "{n} execuções registradas: cerca de {c}",
+  "panel.cost.ocrApart": "não inclui o reconhecimento de digitalizações (cobrado à parte)",
   "panel.ai.signIn": "Entre para executar. Os resultados que já estão na tabela são mantidos.",
   "panel.ai.noBalance": "Saldo insuficiente para executar. Os resultados que já estão na tabela são mantidos.",
   "panel.ai.unavailable": "A IA não está disponível no momento. Os resultados que já estão na tabela são mantidos.",

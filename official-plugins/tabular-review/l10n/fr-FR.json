@@ -40,6 +40,7 @@
   "panel.cost.thisRun": "cette exécution : environ {c}",
   "panel.cost.total": "tableau entier : environ {c}",
   "panel.cost.recorded": "{n} exécutions enregistrées : environ {c}",
+  "panel.cost.ocrApart": "hors reconnaissance des numérisations (facturée séparément)",
   "panel.ai.signIn": "Connectez-vous pour lancer. Les résultats déjà présents dans le tableau sont conservés.",
   "panel.ai.noBalance": "Solde insuffisant pour lancer. Les résultats déjà présents dans le tableau sont conservés.",
   "panel.ai.unavailable": "L'IA n'est pas disponible pour le moment. Les résultats déjà présents dans le tableau sont conservés.",

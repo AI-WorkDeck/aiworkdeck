@@ -32,7 +32,7 @@
     ai: { ready: true }, ui: { search: '', chip: null, filters: {}, sort: null },
     rows: [], sel: null, panel: null, panelW: 400, editing: false, draftShort: null, editQ: null, renaming: false,
     fileList: [], menu: null, toast: null, setup: null, passages: new Map(), justFilled: new Map(), pendingDelete: null, busy: false, fatal: null,
-    drafts: {}, rereads: new Map(), rate: null
+    drafts: {}, rereads: new Map(), rate: null, scanSeen: new Set()
   };
   const ctx = () => ({ files: S.files, cells: S.cells, cols: S.T ? S.T.cols : [], rows: S.T ? S.T.rows : [], rv: S.T ? S.T.rv : new Map(), run: S.run, runFiles: S.runFiles });
   const app = document.getElementById('app');
@@ -827,6 +827,9 @@
       text = k ? t('panel.st.doneFailed', { k }) : t('panel.st.done');
       if (k) cls = 'warn';
     }
+    // 扫描件的云端识别另行计费、不在这些金额里：表里有扫描件才说（老宿主不带 ocr 就不说，contract-changes 29）
+    const ocrApart = cost.ocr === 'billed_separately' || (R.tableCost && R.tableCost.ocr === 'billed_separately');
+    if (costFrag && ocrApart && M.hasScan(ctx(), S.scanSeen)) costFrag += ' · ' + t('panel.cost.ocrApart');
     return { text: costFrag ? text + ' · ' + costFrag : text, cls, pct: active ? pctOf(R) : 0, active, title: R.error || '' };
   }
   /**

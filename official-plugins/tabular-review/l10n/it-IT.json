@@ -40,6 +40,7 @@
   "panel.cost.thisRun": "questa esecuzione circa {c}",
   "panel.cost.total": "tutta la tabella circa {c}",
   "panel.cost.recorded": "{n} esecuzioni registrate circa {c}",
+  "panel.cost.ocrApart": "escluso il riconoscimento delle scansioni (addebitato a parte)",
   "panel.ai.signIn": "Acceda per avviare. I risultati già presenti nella tabella vengono mantenuti.",
   "panel.ai.noBalance": "Saldo insufficiente per avviare. I risultati già presenti nella tabella vengono mantenuti.",
   "panel.ai.unavailable": "L'IA al momento non è disponibile. I risultati già presenti nella tabella vengono mantenuti.",
