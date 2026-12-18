@@ -12,6 +12,7 @@ export default {
   attachmentImportUncertain: "L’esito in corso non è confermato e potrebbe completarsi in background. Controlla l’albero dei file prima di reimportare. Gli elementi completati sono conservati.",
   attachmentImportPaused: "Importazione sospesa o parzialmente fallita. Gli elementi completati restano; riprova i rimanenti.",
   attachmentRetryRemaining: "Riprova {count} elementi rimanenti",
+  saveWaiting: "Verifica del salvataggio del documento…",
   contextPreparingProgress: "Preparazione allegati: {completed}/{total} registrati (non necessariamente letti)",
   contextNoticeDeferred: "Altri {count} elementi sono conservati per la lettura a gruppi secondo necessità; potrebbe richiedere tempo.",
   contextPreparationTimeout: "La preparazione è scaduta e questo turno è terminato. Gli allegati restano. Indica i file prioritari, riduci l’ambito o riprova manualmente più tardi.",

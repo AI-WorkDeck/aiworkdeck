@@ -12,6 +12,7 @@ export default {
   attachmentImportUncertain: "Chưa xác nhận kết quả thao tác đang chạy; có thể vẫn hoàn tất trong nền. Kiểm tra cây tệp trước khi nhập lại. Các mục đã xong được giữ lại.",
   attachmentImportPaused: "Đã tạm dừng nhập hoặc có lỗi một phần. Giữ lại mục đã xong; có thể thử lại phần còn lại.",
   attachmentRetryRemaining: "Thử lại {count} mục còn lại",
+  saveWaiting: "Đang xác nhận tài liệu đã được lưu…",
   contextPreparingProgress: "Đang chuẩn bị: đã đăng ký {completed}/{total} mục (chưa chắc đã đọc nội dung)",
   contextNoticeDeferred: "Giữ lại {count} mục nữa để đọc theo đợt khi cần; có thể mất thêm thời gian.",
   contextPreparationTimeout: "Chuẩn bị quá thời gian và lượt này đã dừng. Tệp đính kèm được giữ lại. Chọn tệp ưu tiên, thu hẹp phạm vi hoặc thử lại thủ công sau.",

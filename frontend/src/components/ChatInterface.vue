@@ -11,6 +11,9 @@
       <text v-if="contextProgress.name">{{ contextProgress.name }}</text>
       <button type="button" @click="handleAbort">{{ $t('chat.cancel') }}</button>
     </view>
+    <view v-if="saveWaiting && isStreaming" class="attachment-status" role="status" aria-live="polite">
+      <text>{{ $t('chat.saveWaiting') }}</text>
+    </view>
     <view v-if="importBatch" class="attachment-status" role="status" aria-live="polite">
       <text v-if="importBatch.running || importScanning">{{ $t('chat.attachmentBatchHint') }}</text>
       <text v-if="importScanning">{{ $t('chat.attachmentScanning', { count: importBatch.items.length }) }}</text>
@@ -1196,6 +1199,7 @@ export default {
     const {
       bubbles,
       contextProgress,
+      saveWaiting,
       isStreaming,
       sendMessage: sendAgentMessage,
       abort,
@@ -5671,7 +5675,7 @@ export default {
        tempSelectedParent,
        folderTree,
        isUploading,
-       importSkipped, importFileCount, contextProgress, importBatch, importScanning, importRemaining, importFailed, cancelImport, runPendingImports,
+       importSkipped, importFileCount, contextProgress, saveWaiting, importBatch, importScanning, importRemaining, importFailed, cancelImport, runPendingImports,
        triggerFileSelect,
        selectFilesForUpload,
        triggerFolderUploadInput,

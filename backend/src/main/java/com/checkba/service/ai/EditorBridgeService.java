@@ -572,6 +572,9 @@ public class EditorBridgeService {
         return new WriteMark(token, null, null);
     }
 
+    /** How long the stream-end flush receipt is awaited: the page's own flush budget (10 s) plus margin (dev-board#2407). */
+    static long STREAM_END_RECEIPT_TIMEOUT_MS = 12_000;
+
     /**
      * doc_stream_end: register the editor's flush receipt (it answers on /editor-result with this id once the tail
      * is written). Until then the turn's last write is unknown. Nothing waits on it; a run's end cancels it.
@@ -585,6 +588,9 @@ public class EditorBridgeService {
             pendingRequests.remove(receiptId);
             if (result != null) noteWriteReceipt(conversationId, receiptId, result.isSuccess(), result.getData());
         });
+        // dev-board#2407: a page that never answers (an older page, a lost request) must not hold the summary's save
+        // wait for its full length. The page waits at most 10 s for its own flush, then answers.
+        future.orTimeout(STREAM_END_RECEIPT_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
         return receiptId;
     }
 
