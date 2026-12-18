@@ -652,4 +652,15 @@ class AssignmentCostTest {
         when(usage.findByConversationId("conv-65")).thenReturn(List.of(reported(1_000_000, 0, 20_000, "9.99")));
         assertEquals(3, cost.monthSpent(assignment("USD", 100_000), NOW).cents());
     }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("复审 12 R12-1：有 token 的行实扣记成 0（或更少）→ 当没收到，退回 token 全价估")
+    void aZeroProviderCostOnARowWithTokensFallsBackToTheTokenEstimate() {
+        when(prices.currentRate()).thenReturn(USD_MARGIN);
+        TokenUsage zero = reported(1_000_000, 900_000, 20_000, "0");
+        TokenUsage none = reported(1_000_000, 900_000, 20_000, null);
+        assertEquals(AssignmentCost.centsOf(BigDecimal.valueOf(tokenMicros(none, USD_MARGIN))), pending(66, List.of(zero)).cents());
+        assertFalse(AssignmentCost.reportedCharge(zero));
+        assertTrue(AssignmentCost.reportedCharge(reported(0, 0, 0, "0")), "no tokens and 0: a real zero");
+    }
 }

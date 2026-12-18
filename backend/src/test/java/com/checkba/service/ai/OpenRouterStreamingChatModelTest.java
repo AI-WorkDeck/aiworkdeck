@@ -472,8 +472,8 @@ class OpenRouterStreamingChatModelTest {
         CostCollector t = streamWithUsage("{\"prompt_tokens\":10,\"completion_tokens\":2,\"cost\":\"0.00002\"}", "sk-or-x", true);
         assertEquals(0, new java.math.BigDecimal("0.00002").compareTo(t.cost.get()));
         stopServer(); startServer();
-        CostCollector z = streamWithUsage("{\"prompt_tokens\":10,\"completion_tokens\":2,\"cost\":0}", "sk-or-x", true);
-        assertEquals(0, java.math.BigDecimal.ZERO.compareTo(z.cost.get()), "zero is a real figure");
+        CostCollector z = streamWithUsage("{\"prompt_tokens\":0,\"completion_tokens\":0,\"cost\":0}", "sk-or-x", true);
+        assertEquals(0, java.math.BigDecimal.ZERO.compareTo(z.cost.get()), "zero is a real figure for a call with no tokens");
     }
 
     @Test
@@ -499,5 +499,77 @@ class OpenRouterStreamingChatModelTest {
         assertFalse(OpenRouterStreamingChatModel.reportsProviderCost("sk-x", null));
         assertNull(OpenRouterStreamingChatModel.providerCostOf(new com.fasterxml.jackson.databind.ObjectMapper()
                 .readTree("{\"cost\":1e400}")), "non-finite");
+    }
+
+    @Test
+    @DisplayName("复审 12 R12-1: a cost of 0 on a call that has tokens is not a charge figure — absent, the row falls back")
+    void zeroCostWithTokensIsAbsent() throws Exception {
+        CostCollector c = streamWithUsage("{\"prompt_tokens\":12000,\"completion_tokens\":300,\"cost\":0}", "sk-or-x", true);
+        assertEquals(0, c.costCalls.get());
+        assertNull(OpenRouterStreamingChatModel.providerCostOf(new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree("{\"prompt_tokens\":0,\"completion_tokens\":5,\"cost\":\"0.0\"}")));
+    }
+
+    @Test
+    @DisplayName("复审 12 R12-3: hostile cost values are ignored; tiny scales round UP to the column scale; parsing never throws")
+    void hostileCostValuesAreIgnoredAndScaleRoundsUp() throws Exception {
+        com.fasterxml.jackson.databind.ObjectMapper big = new com.fasterxml.jackson.databind.ObjectMapper()
+                .enable(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
+        for (String usage : new String[]{
+                "{\"prompt_tokens\":1,\"cost\":\"1e1000000000\"}",
+                "{\"prompt_tokens\":1,\"cost\":\"999999999999\"}",
+                "{\"prompt_tokens\":1,\"cost\":\"0.000000000000000000000000000001\"}",   // > 32 chars
+                "{\"prompt_tokens\":1,\"cost\":\"100000.5\"}",
+                "{\"prompt_tokens\":1,\"cost\":1e15}",
+                "{\"prompt_tokens\":1,\"cost\":1e1000000000}",
+                "{\"prompt_tokens\":1,\"cost\":\" 1,5 \"}",
+                "{\"prompt_tokens\":1,\"cost\":true}"}) {
+            assertNull(OpenRouterStreamingChatModel.providerCostOf(big.readTree(usage)), usage);
+            assertNull(OpenRouterStreamingChatModel.providerCostOf(new com.fasterxml.jackson.databind.ObjectMapper().readTree(usage)), usage);
+        }
+        assertEquals(new java.math.BigDecimal("0.0000000002"), OpenRouterStreamingChatModel.providerCostOf(
+                big.readTree("{\"prompt_tokens\":1,\"cost\":0.00000000010001}")), "rounded UP, never truncated");
+        assertEquals(new java.math.BigDecimal("100000"), OpenRouterStreamingChatModel.providerCostOf(
+                big.readTree("{\"prompt_tokens\":1,\"cost\":\"100000\"}")));
+    }
+
+    @Test
+    @DisplayName("复审 12 R12-3: a hostile cost on the stream → the turn completes as on master and the row is written with provider_cost null")
+    void aHostileCostNeverDisturbsTheTurn() throws Exception {
+        serveStream(chunk("{\"content\":\"ok\"}", "stop")
+                + "data: {\"id\":\"gen-1\",\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":2,"
+                + "\"cost\":\"1e1000000000\"}}\n\ndata: [DONE]\n\n");
+        OpenRouterStreamingChatModel model = new OpenRouterStreamingChatModel("sk-or-x", baseUrl(), "deepseek/deepseek-v4-pro", Duration.ofSeconds(5));
+        model.providerCostChannel = true;
+        TokenUsageService usage = org.mockito.Mockito.mock(TokenUsageService.class);
+        AgentStreamHandler h = new AgentStreamHandler(org.mockito.Mockito.mock(SseEmitterService.class), "conv-h", usage,
+                "1", 1L, "deepseek/deepseek-v4-pro", 0L);
+        CountDownLatch done = new CountDownLatch(1);
+        AtomicReference<Response<AiMessage>> result = new AtomicReference<>();
+        h.setOnComplete(r -> { result.set(r); done.countDown(); });
+        h.setOnError(e -> done.countDown());
+        model.generate(List.of(UserMessage.from("hi")), h);
+        assertTrue(done.await(10, TimeUnit.SECONDS));
+        assertNotNull(result.get(), "the turn completed");
+        assertEquals("ok", result.get().content().text());
+        org.mockito.Mockito.verify(usage).recordUsage(org.mockito.ArgumentMatchers.eq(1L), org.mockito.ArgumentMatchers.eq(1L),
+                org.mockito.ArgumentMatchers.eq("deepseek/deepseek-v4-pro"), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.eq("conv-h"), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.<java.math.BigDecimal>isNull());
+    }
+
+    @Test
+    @DisplayName("复审 12 F12-2: the cost is reported once, from the last usage block — an earlier block's cost does not survive a final block without one")
+    void onlyTheLastUsageBlockCounts() throws Exception {
+        serveStream(chunk("{\"content\":\"ok\"}", null)
+                + "data: {\"id\":\"gen-1\",\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":1,\"cost\":0.001}}\n\n"
+                + chunk("{\"content\":\"!\"}", "stop")
+                + "data: {\"id\":\"gen-1\",\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":2}}\n\ndata: [DONE]\n\n");
+        OpenRouterStreamingChatModel model = new OpenRouterStreamingChatModel("sk-or-x", baseUrl(), "deepseek/deepseek-v4-pro", Duration.ofSeconds(5));
+        model.providerCostChannel = true;
+        CostCollector c = new CostCollector();
+        model.generate(List.of(UserMessage.from("hi")), c);
+        assertTrue(c.settled.await(10, TimeUnit.SECONDS));
+        assertEquals(0, c.costCalls.get());
     }
 }

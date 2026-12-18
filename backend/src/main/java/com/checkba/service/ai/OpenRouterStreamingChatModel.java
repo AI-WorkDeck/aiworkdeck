@@ -642,7 +642,10 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 next.modelForLog = modelName;
                 next.offerTools(toolSpecifications);
                 next.generationTag = generationTag;
-                next.providerCost = session.providerCost;
+                // 复审 12 R12-2：出字后换家，第一家已经出过字、也会计费，第二家的 usage.cost 不含它——这次调用不报实扣，
+                // 估算退回对账差分或 token 全价，绝不少算第一家
+                next.providerCost = false;
+                srh.onProviderCost(null);
                 String retryBody = withProviderRequeue(liveBody.get(), from, providerRouting == null ? null : providerRouting.sort());
                 log.warn("Requeueing {} on another provider (was {}): stream stalled after the first token", modelName, from);
                 inflight.session = next;
@@ -1120,9 +1123,19 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
     record CacheUsage(int promptTokens, int cachedTokens, int cacheWriteTokens) {
     }
 
+    /** 一次调用最多记多少美元；超过就当读错了（复审 12 R12-3）。 */
+    static final java.math.BigDecimal MAX_PROVIDER_COST = java.math.BigDecimal.valueOf(100_000);
+    /** 数字字符串最长多少字符。 */
+    static final int MAX_COST_TEXT = 32;
+    /** 列的小数位数（token_usage.provider_cost DECIMAL(20,10)）；更细的向上取整，绝不往下截。 */
+    static final int PROVIDER_COST_SCALE = 10;
+    private static final java.util.regex.Pattern PLAIN_DECIMAL = java.util.regex.Pattern.compile("^\\d{1,6}(?:\\.\\d{1,20})?$");
+
     /**
-     * 最后一个流事件里 {@code usage.cost}（OpenRouter：本次调用记到账上的金额，美元）。可以没有、为 null、为 0、
-     * 为数字或数字字符串；负数、非有限数、读不出的一律当没有（返回 null）。
+     * 最后一个流事件里 {@code usage.cost}（OpenRouter：本次调用记到账上的金额，美元）。可以没有、为 null、为数字或
+     * 数字字符串。以下一律当没有（返回 null）：负数、非有限数、读不出的；字符串不是普通小数（不认指数写法）或超过
+     * {@value #MAX_COST_TEXT} 字符；数值超过 10 万美元（复审 12 R12-3）；这一块带了 token 数却报 0（复审 12 R12-1）。
+     * 小数位超过列宽的向上取整到 {@value #PROVIDER_COST_SCALE} 位。不会抛异常。
      */
     static java.math.BigDecimal providerCostOf(JsonNode usage) {
         if (usage == null || !usage.isObject()) return null;
@@ -1133,15 +1146,25 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
             if (cost.isNumber()) {
                 if ((cost.isDouble() || cost.isFloat()) && !Double.isFinite(cost.doubleValue())) return null;
                 value = cost.decimalValue();
+                // 整数位过多（含 1e1000000000 这类指数）在任何缩放之前就拒掉：比较只看位数，不分配大数
+                if (value.precision() - value.scale() > 6) return null;
             } else if (cost.isTextual()) {
-                value = new java.math.BigDecimal(cost.asText().trim());
+                String text = cost.asText().trim();
+                if (text.length() > MAX_COST_TEXT || !PLAIN_DECIMAL.matcher(text).matches()) return null;
+                value = new java.math.BigDecimal(text);
             } else {
                 return null;
             }
-        } catch (NumberFormatException | ArithmeticException e) {
+            if (value.signum() < 0 || value.compareTo(MAX_PROVIDER_COST) > 0) return null;
+            if (value.signum() == 0 && hasTokens(usage)) return null;   // 有 token 却报 0：不是实扣，退回估算
+            return value.scale() > PROVIDER_COST_SCALE ? value.setScale(PROVIDER_COST_SCALE, java.math.RoundingMode.CEILING) : value;
+        } catch (RuntimeException e) {
             return null;
         }
-        return value.signum() < 0 ? null : value;
+    }
+
+    private static boolean hasTokens(JsonNode usage) {
+        return usage.path("prompt_tokens").asLong(0) > 0 || usage.path("completion_tokens").asLong(0) > 0;
     }
 
     /** 直连 OpenRouter（主机是 openrouter.ai）且不是国内网关凭据：只有它的 usage.cost 是本次实扣。 */
@@ -1240,6 +1263,8 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         volatile String generationTag;
         /** 这条流来自直连 OpenRouter：读 usage.cost（dev-board#2512）。 */
         volatile boolean providerCost;
+        /** 最后一个 usage 块里的 cost（已核过范围）；收尾时报给 handler。 */
+        private volatile java.math.BigDecimal lastProviderCost;
         private volatile boolean generationReported;
         /** 只用于日志（零留存拒绝）。 */
         volatile String modelForLog;
@@ -1355,9 +1380,16 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                     reasoningHandler.onCacheUsage(
                             cache.promptTokens(), cache.cachedTokens(), cache.cacheWriteTokens());
                 }
-                // dev-board#2512：OpenRouter 的本次实扣，只给直连 OpenRouter 的通道（国内网关与别的兼容端点不报）
-                java.math.BigDecimal cost = providerCost ? providerCostOf(root.get("usage")) : null;
-                if (cost != null) reasoningHandler.onProviderCost(cost);
+            }
+            // dev-board#2512：OpenRouter 的本次实扣，只给直连 OpenRouter 的通道（国内网关与别的兼容端点不报）。
+            // 记最后一个 usage 块里的值（复审 12 F12-2：后面的块没带 cost 就作废前面的），收尾时报一次
+            JsonNode usageBlock = root.get("usage");
+            if (providerCost && usageBlock != null && usageBlock.isObject()) {
+                try {
+                    lastProviderCost = providerCostOf(usageBlock);
+                } catch (RuntimeException ignored) {
+                    lastProviderCost = null;   // 读不了就当没有：绝不影响这一轮
+                }
             }
             return false;
         }
@@ -1409,6 +1441,13 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                         && !response.content().hasToolExecutionRequests())) {
                 handler.onError(new EmptyResponseException(reportedUsage));
                 return;
+            }
+            if (providerCost && lastProviderCost != null && reasoningHandler != null) {
+                try {
+                    reasoningHandler.onProviderCost(lastProviderCost);
+                } catch (RuntimeException ignored) {
+                    // 只影响交办的估算；这一轮照常收尾
+                }
             }
             handler.onComplete(response);
         }
