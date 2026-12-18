@@ -105,6 +105,7 @@
   "panel.side.srcN": "Sources · {n}",
   "panel.side.noSrc": "Read in full; no relevant clause found.",
   "panel.side.noQuote": "No quote for this cell could be found in the document.",
+  "panel.side.checkNote": "The quote does not state this answer directly. Please check the document.",
   "panel.side.legacy": "This cell came from the old version and has no source.",
   "panel.side.partial": "Only {p}% of this file was read; the answer may be in the unread part.",
   "panel.side.notReadWhy": "The AI did not answer for this cell. Retrying usually works.",

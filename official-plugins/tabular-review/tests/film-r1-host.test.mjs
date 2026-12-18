@@ -37,17 +37,17 @@ test('#24：value.check 的格子算需核对（计数、是 / 否、筛选、�
   assert.ok(p.cell('11', 'coc').classList.contains('c-check'))
   assert.match(p.cell('11', 'coc').textContent, /需核对/)
   assert.equal(p.cell('11', 'coc').querySelector('.tag.warn').title, NOTE, '悬停看到宿主的说法')
-  assert.match(p.cell('12', 'yn').textContent, /需核对/, '是 / 否列不直接写“是”')
-  assert.doesNotMatch(p.cell('12', 'yn').textContent, /^是/)
+  assert.match(p.cell('12', 'yn').textContent, /需核对/, '是 / 否列带需核对标签')
+  assert.match(p.cell('12', 'yn').textContent, /^是/, '推断的“是”仍写“是”（review-2408-b #1）')
   assert.doesNotMatch(p.cell('13', 'coc').textContent, /需核对/)
-  // 筛选：需核对只留这两行；是 / 否列的筛选值是 check
+  // 筛选：需核对只留这两行；是 / 否列的筛选值仍是 yes（review-2408-b #1）
   p.q('[data-chip="c:check"]').click(); await tick()
   assert.deepEqual([...p.state().rows.map((r) => r.fileId)], ['11', '12'])
   p.q('[data-chip="c:check"]').click(); await tick()
   const S = p.state()
   const ctx = { files: S.files, cells: S.cells, cols: S.T.cols, rows: S.T.rows, rv: S.T.rv, run: S.run, runFiles: S.runFiles }
   const zh = (k, prm) => p.w.AWD_TR_L10N['zh-CN'][k].replace(/\{(\w+)\}/g, (m, x) => (prm && prm[x] != null ? prm[x] : m))
-  assert.equal(M.filterVal(S.T.rows[1], S.T.cols[1], ctx, zh), 'check')
+  assert.equal(M.filterVal(S.T.rows[1], S.T.cols[1], ctx, zh), 'yes')
   // 右侧栏：答案下写宿主的说法
   p.cell('11', 'coc').querySelector('button').click(); await tick()
   assert.equal(p.q('.side .ans-check').textContent, NOTE)

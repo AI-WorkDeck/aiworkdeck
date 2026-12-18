@@ -105,6 +105,7 @@
   "panel.side.srcN": "出处 · {n} 处",
   "panel.side.noSrc": "全文已读，没找到相关条款。",
   "panel.side.noQuote": "这一格没有能在原文里找到的引文。",
+  "panel.side.checkNote": "引文没有直接写明这个答案，请核对原文。",
   "panel.side.legacy": "这一格来自旧版，没有出处。",
   "panel.side.partial": "这份文件只读到 {p}%，这一格可能在没读到的部分。",
   "panel.side.notReadWhy": "读这一格时 AI 没有答复，重试一次通常就好。",

@@ -97,6 +97,7 @@
   "panel.side.srcN": "出處 · {n} 處",
   "panel.side.noSrc": "已讀完全文，沒有找到相關條款。",
   "panel.side.noQuote": "在文件中找不到這一格的引文。",
+  "panel.side.checkNote": "引文沒有直接寫明這個答案，請核對原文。",
   "panel.side.legacy": "這一格來自舊版，沒有出處。",
   "panel.side.partial": "這份檔案只讀到 {p}%，答案可能在未讀取的部分。",
   "panel.side.notReadWhy": "AI 沒有回答這一格，重試通常可以解決。",

@@ -97,6 +97,7 @@
   "panel.side.srcN": "Nguồn · {n}",
   "panel.side.noSrc": "Đã đọc toàn bộ; không tìm thấy điều khoản liên quan.",
   "panel.side.noQuote": "Không tìm thấy trích dẫn cho ô này trong tài liệu.",
+  "panel.side.checkNote": "Trích dẫn không nêu trực tiếp câu trả lời này. Vui lòng kiểm tra trong tài liệu.",
   "panel.side.legacy": "Ô này đến từ phiên bản cũ và không có nguồn.",
   "panel.side.partial": "Chỉ đọc được {p}% tệp này; câu trả lời có thể nằm ở phần chưa đọc.",
   "panel.side.notReadWhy": "AI không trả lời cho ô này. Thử lại thường sẽ được.",

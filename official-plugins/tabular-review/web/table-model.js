@@ -176,7 +176,7 @@
   function yesnoShort(cell) {
     if (cell.basis === 'silent') return 'none';
     if (cell.conflict && cell.conflict.kind !== 'amended') return 'check';
-    if (checkNote(cell) != null) return 'check';
+    // value.check 不改是 / 否：格子写“是”再带需核对标签（needsCheck 已算它），律师可以直接确认（review-2408-b #1）
     if (cell.verified === false) return 'check';
     const v = cell.value || {};
     if (v.bool === true) return 'yes';
@@ -282,7 +282,8 @@
     const short = col.type === 'yesno' ? yesnoShort(cell) : (cell.basis === 'silent' ? 'none' : (needsCheck(cell, col) ? 'check' : null));
     let why = reasonText(cell);
     if (mismatch) why = String((cell.value && cell.value.text) || (cell.conflict && cell.conflict.note) || why);
-    const check = cell.basis === 'clause' ? checkNote(cell) : null;
+    // 宿主的 note 只写中文或英文：一律显示插件自己按界面语言的说法（review-2408-b #4）
+    const check = cell.basis === 'clause' && checkNote(cell) != null ? t('panel.side.checkNote') : null;
     return { text: answerText(cell, col, t), why, short, mismatch, silent: cell.basis === 'silent', check };
   }
 
@@ -498,7 +499,10 @@
   function tableCost(ledger, run) {
     const hc = run && run.tableCost;
     if (hc && hc.cents != null && hc.currency) {
-      return hc.runs > 0 ? { cents: +hc.cents, currency: hc.currency, runs: +hc.runs, settled: !!hc.settled, skipped: 0, whole: true } : null;
+      // 宿主只加同币种、别的币种静默跳过：账上有别的币种的运行就不叫全表合计（review-2408-b #5）
+      let other = 0;
+      (ledger || new Map()).forEach((v) => { if (v && v.currency && v.currency !== hc.currency) other++; });
+      return hc.runs > 0 ? { cents: +hc.cents, currency: hc.currency, runs: +hc.runs, settled: !!hc.settled, skipped: other, whole: !other } : null;
     }
     const all = new Map();
     (ledger || new Map()).forEach((v, id) => { if (v && v.cents != null) all.set(String(id), v); });

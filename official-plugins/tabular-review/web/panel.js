@@ -470,8 +470,10 @@
     if (!loc.type) loc.type = M.extOf(f && f.path) === 'pdf' ? 'pdf' : 'docx';
     // 一段之内的引文发全文：宿主先找整句、找不到再自己按词边界截短（locator.quote 在后端截成 120 字，会停在词中间）；
     // 跨段的引文宿主会把换行压成空格、整句找不到，仍发定位句
+    // 宿主的 occurrence 数的是定位句出现的次数，多段拼起来（“…”）的也不是原文：这两种仍发定位句（review-2408-b #2）
     const full = String(q.text || '');
-    if (full && !/[\r\n]/.test(full)) loc.quote = full;
+    const flat = (x) => String(x || '').replace(/\s+/g, '');
+    if (full && !/[\r\n]/.test(full) && (loc.occurrence || 1) === 1 && full.indexOf('\u2026') < 0 && (!loc.quote || flat(full).indexOf(flat(loc.quote)) >= 0)) loc.quote = full;
     else if (!loc.quote) loc.quote = full;
     try {
       await window.awd.call('ui.openFile', { fileId: cc.r.fileId, path: f ? f.path : cc.r.pathAtAdd, locator: loc });
@@ -883,10 +885,10 @@
         const row = T.rows.find((r) => r.fileId === fid); if (!row) return;
         const fs = M.fileState(row, c);
         const name = M.fileLabel(row, c).name;
-        // 宿主这次给的原因（扫描件没开识别时写明去设置里哪一项改，contract-changes 27）优先。宿主只写中文或英文，
-        // 其余语种仍用插件自己按失败类翻译的原因与提示，不在一句里混两种语言
+        // 宿主只有“扫描件没开识别”这一句按运行语言写（简繁中文或英文，写明去设置里哪一项改，contract-changes 27），
+        // 运行语言与界面一致且是中英文时优先用它；其余原因宿主只写中文或英文（繁体也是简体），一律用插件自己按失败类翻译的原因与提示（review-2408-b #3）
         const rf = S.runFiles && S.runFiles.get(String(fid));
-        const detail = /^(zh|en)/i.test(locale) ? String((rf && rf.failureDetail) || '').trim().replace(/[。．.!！\s]+$/u, '') : '';
+        const detail = M.ocrOff(fs) && R.language === locale && /^(zh|en)/i.test(locale) ? String((rf && rf.failureDetail) || '').trim().replace(/[。．.!！\s]+$/u, '') : '';
         if (M.rowBad(fs) && detail) toast(t('panel.toast.rereadStill', { f: name, why: detail }), null, null, 10000);
         else if (M.rowBad(fs)) toast(t('panel.toast.rereadStill', { f: name, why: M.fileReason(fs, t) }) + (M.ocrOff(fs) ? (/^(zh|ja)/.test(locale) ? '' : ' ') + t('panel.file.ocrHint') : ''), null, null, 8000);
         else toast(t('panel.toast.rereadOk', { f: name }));
@@ -1183,7 +1185,7 @@
       const tag = info.cat === 'stale' ? h('span', { class: 'tag mute', text: t('panel.tag.stale') })
         : info.cat === 'confirmed' ? h('span', { class: 'tag ok', text: t('panel.cc.confirmed') })
           : info.cat === 'edited' ? h('span', { class: 'tag ed', text: t('panel.cc.edited') })
-            : info.cat === 'check' && !(c.type === 'yesno' && !d.mismatch) ? h('span', { class: 'tag warn', text: d.mismatch ? t('panel.tag.mismatch') : t('panel.cc.check') }) : null;
+            : info.cat === 'check' && !(c.type === 'yesno' && d.short === 'check' && !d.mismatch) ? h('span', { class: 'tag warn', text: d.mismatch ? t('panel.tag.mismatch') : t('panel.cc.check') }) : null;
       const big = d.mismatch && !d.edited ? d.why : (c.type === 'yesno' && d.short === 'check' && !d.edited ? t('panel.cc.check') : d.text);
       body.push(h('div', { class: 'ans' }, h('span', { class: 'big' + (d.silent && !d.edited ? ' none' : ''), text: big || '—' }), tag));
       if (info.reconfirm) body.push(h('div', { class: 'ans-edit-was', text: t('panel.side.reconfirm') }));

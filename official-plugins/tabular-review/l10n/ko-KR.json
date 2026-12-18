@@ -97,6 +97,7 @@
   "panel.side.srcN": "출처 · {n}건",
   "panel.side.noSrc": "전문을 읽었지만 관련 조항을 찾지 못했습니다.",
   "panel.side.noQuote": "이 셀에 해당하는 인용문을 문서에서 찾지 못했습니다.",
+  "panel.side.checkNote": "인용문에 이 답변이 직접 적혀 있지 않습니다. 원문에서 확인하세요.",
   "panel.side.legacy": "이 셀은 이전 버전에서 온 것이라 출처가 없습니다.",
   "panel.side.partial": "이 파일은 {p}%만 읽었습니다. 답이 읽지 못한 부분에 있을 수 있습니다.",
   "panel.side.notReadWhy": "AI가 이 셀에 답하지 않았습니다. 다시 시도하면 대개 해결됩니다.",

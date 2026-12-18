@@ -97,6 +97,7 @@
   "panel.side.srcN": "Fonti · {n}",
   "panel.side.noSrc": "Letto per intero; nessuna clausola pertinente trovata.",
   "panel.side.noQuote": "Nel documento non è stata trovata alcuna citazione per questa cella.",
+  "panel.side.checkNote": "La citazione non indica direttamente questa risposta. Verificare nel documento.",
   "panel.side.legacy": "Questa cella proviene dalla versione precedente e non ha una fonte.",
   "panel.side.partial": "È stato letto solo il {p}% di questo file; la risposta potrebbe trovarsi nella parte non letta.",
   "panel.side.notReadWhy": "L'IA non ha risposto per questa cella. Riprovare di solito funziona.",

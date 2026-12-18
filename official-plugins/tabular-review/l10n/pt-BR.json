@@ -97,6 +97,7 @@
   "panel.side.srcN": "Origens · {n}",
   "panel.side.noSrc": "Lido por completo; nenhuma cláusula relevante encontrada.",
   "panel.side.noQuote": "Não foi encontrada no documento nenhuma citação para esta célula.",
+  "panel.side.checkNote": "A citação não afirma esta resposta diretamente. Verifique no documento.",
   "panel.side.legacy": "Esta célula veio da versão antiga e não tem origem.",
   "panel.side.partial": "Apenas {p}% deste arquivo foi lido; a resposta pode estar na parte não lida.",
   "panel.side.notReadWhy": "A IA não respondeu nesta célula. Tentar novamente costuma resolver.",

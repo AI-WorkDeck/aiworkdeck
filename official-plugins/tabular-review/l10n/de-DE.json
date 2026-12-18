@@ -97,6 +97,7 @@
   "panel.side.srcN": "Quellen · {n}",
   "panel.side.noSrc": "Vollständig gelesen; keine einschlägige Klausel gefunden.",
   "panel.side.noQuote": "Für diese Zelle wurde im Dokument kein Zitat gefunden.",
+  "panel.side.checkNote": "Das Zitat nennt diese Antwort nicht ausdrücklich. Bitte im Dokument prüfen.",
   "panel.side.legacy": "Diese Zelle stammt aus der alten Version und hat keine Quelle.",
   "panel.side.partial": "Nur {p} % dieser Datei wurden gelesen; die Antwort steht möglicherweise im ungelesenen Teil.",
   "panel.side.notReadWhy": "Die KI hat für diese Zelle keine Antwort geliefert. Ein erneuter Versuch hilft meist.",

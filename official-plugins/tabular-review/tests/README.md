@@ -18,6 +18,8 @@ cd frontend && npm run check:locales
   重读还是读不了写宿主的 `failureDetail`、另存为存好（`saved:true`）不再提示 / 取消静默、修改过的格子只显示真正的原条款、在原文中打开发整句引文。
 - `review-2408.test.mjs`：PR #2408 复核（大表导出取上下文不吃光每分钟文档额度、额度错误不缓存、导出提示位置查了几处、PDF 换行补空格、
   最后一列的表尾空白、取消运行的单价、花费账写失败补记、行首日期不算条款号、运行外的格子不显示排队、不全的合计不叫全表合计）。
+- `review-2408-b.test.mjs`：PR #2408 第二轮复核（推断的“是”仍写“是”带需核对、不修改就能确认；在原文中打开遇 occurrence ≥ 2 或“…”拼合引文发定位句；
+  重读原因只有 OCR 没开那句按运行语言用宿主的，其余按失败类；`value.check` 的说法按界面语言；插件账上有别的币种时不叫全表合计；各语种模板补充说明 ≤ 1,000 字）。
 - `grid-virtual.test.mjs`：300 份 × 20 列挂上的格子不超过 1,500 个，滚动换行，单行更新不重建整表。
 - `model.test.mjs`：纯逻辑（SHA-256、运行范围、归类、条款位置、迁移、docx）。
 - `lib/fake-host.mjs`：内存里的假宿主（`docs.*` / `extract.*` / `ai.*` / `files.*` / `storage.*`），形状照 PLUGIN_SPEC §8.4 与 contract-changes；

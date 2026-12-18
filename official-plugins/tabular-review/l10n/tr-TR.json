@@ -97,6 +97,7 @@
   "panel.side.srcN": "Kaynaklar · {n}",
   "panel.side.noSrc": "Baştan sona okundu; ilgili hüküm bulunamadı.",
   "panel.side.noQuote": "Bu hücre için belgede alıntı bulunamadı.",
+  "panel.side.checkNote": "Alıntı bu yanıtı doğrudan belirtmiyor. Lütfen belgeden kontrol edin.",
   "panel.side.legacy": "Bu hücre eski sürümden geldi ve kaynağı yok.",
   "panel.side.partial": "Bu dosyanın yalnızca %{p} kadarı okundu; yanıt okunmayan kısımda olabilir.",
   "panel.side.notReadWhy": "Yapay zekâ bu hücre için yanıt vermedi. Genellikle yeniden denemek işe yarar.",

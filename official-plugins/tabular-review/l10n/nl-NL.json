@@ -97,6 +97,7 @@
   "panel.side.srcN": "Bronnen · {n}",
   "panel.side.noSrc": "Volledig gelezen; geen relevante bepaling gevonden.",
   "panel.side.noQuote": "Er is in het document geen citaat voor deze cel gevonden.",
+  "panel.side.checkNote": "Het citaat vermeldt dit antwoord niet rechtstreeks. Controleer het document.",
   "panel.side.legacy": "Deze cel komt uit de oude versie en heeft geen bron.",
   "panel.side.partial": "Slechts {p}% van dit bestand is gelezen; het antwoord staat mogelijk in het ongelezen deel.",
   "panel.side.notReadWhy": "De AI heeft voor deze cel geen antwoord gegeven. Opnieuw proberen helpt meestal.",

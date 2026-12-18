@@ -97,6 +97,7 @@
   "panel.side.srcN": "Sumber · {n}",
   "panel.side.noSrc": "Dibaca penuh; tidak ditemukan klausul yang relevan.",
   "panel.side.noQuote": "Kutipan untuk sel ini tidak ditemukan di dokumen.",
+  "panel.side.checkNote": "Kutipan tidak menyatakan jawaban ini secara langsung. Periksa dokumennya.",
   "panel.side.legacy": "Sel ini berasal dari versi lama dan tidak memiliki sumber.",
   "panel.side.partial": "Hanya {p}% dari file ini yang terbaca; jawabannya mungkin ada di bagian yang belum terbaca.",
   "panel.side.notReadWhy": "AI tidak menjawab untuk sel ini. Mencoba lagi biasanya berhasil.",
