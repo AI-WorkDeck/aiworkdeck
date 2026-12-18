@@ -3,6 +3,7 @@
 // Writes the plugin SDK into bundled official Web plugins that do not get it from another sync script.
 // The desktop and PluginBundledInstaller copy web/ as is, so the panel needs its own byte-identical copy
 // (guarded by frontend/tests/plugin-sdk/sdk-parity.test.mjs). Run after every SDK change: node scripts/sync-bundled-sdk.mjs
+// then bump the plugin's manifest version: PluginBundledInstaller only upgrades installed copies on a newer version.
 import { copyFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'

@@ -19,7 +19,7 @@ for (const copy of [
   'backend/src/main/resources/plugin-dev/awd-plugin-sdk.js'
 ]) {
   test('SDK 副本逐字节一致：' + copy, () => {
-    assert.ok(source.equals(readFileSync(resolve(root, copy))), copy + ' 与 sdk/plugin-sdk/awd-plugin-sdk.js 不一致')
+    assert.ok(source.equals(readFileSync(resolve(root, copy))), copy + ' 与 sdk/plugin-sdk/awd-plugin-sdk.js 不一致（内置插件副本：node scripts/sync-bundled-sdk.mjs，并升该插件 manifest 版本）')
   })
 }
 

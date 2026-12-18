@@ -28,7 +28,7 @@ Python 服务：docker compose up（仅内网端口，由后端编排，不对�
 内置插件（检索、语音、脱敏、诉讼可视化、表格化审阅等，清单见 `PluginBundledInstaller.IDS`）只有在后端设了
 `AI_PLUGINS_BUNDLED_DIR` 时才会装：把仓库的 `official-plugins/` 拷到服务器（如 `/opt/aiworkdeck/official-plugins/`），
 启动后端时带上 `AI_PLUGINS_BUNDLED_DIR=/opt/aiworkdeck/official-plugins`（对应 `ai.plugins.bundled-dir`）。
-不设则 Web 用户的左栏没有这些插件，只能去插件市场逐个装。后端首次启动时复制一次到 `AI_PLUGINS_DIR`；
+不设则 Web 用户的左栏没有这些插件；在线插件市场未上架的那几个就用不了。后端首次启动时复制一次到 `AI_PLUGINS_DIR`；
 之后只升级仍带 `.awd-bundled` 标记的副本，不覆盖从市场装的同名插件。升级服务器时同步更新这份目录。
 
 nginx 用 [nginx.conf.example](nginx.conf.example)，改域名和证书即可。

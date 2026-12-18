@@ -5,7 +5,7 @@ Web 插件与宿主之间那座 postMessage 桥的插件侧实现。单文件、
 
 **这里是源头。** 官网插件模板 zip 里的 `web/awd-plugin-sdk.js`
 （官网仓 `lib/plugin-template.ts` 的 `WEB_SDK_JS` 常量）与
-本仓 `examples/hello-web-plugin/web/awd-plugin-sdk.js` 都是**分发副本**，
+本仓 `examples/hello-web-plugin/web/awd-plugin-sdk.js`、内置插件 `official-plugins/tabular-review/web/awd-plugin-sdk.js`（`node scripts/sync-bundled-sdk.mjs` 写出；同步后要升该插件 manifest 版本，否则已装用户拿不到新 SDK）都是**分发副本**，
 必须与本文件逐字节一致。改动顺序：先改这里，再同步示例、后端 plugin-dev 与官网模板的分发副本；类型和 manifest schema 同步其对应副本。
 
 对应的宿主端实现在 `frontend/src/components/PluginPane.vue`。
