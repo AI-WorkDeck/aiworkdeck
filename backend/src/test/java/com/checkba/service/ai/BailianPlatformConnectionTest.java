@@ -70,11 +70,11 @@ class BailianPlatformConnectionTest {
         PlatformAiChannel channel = mock(PlatformAiChannel.class);
         when(channel.connection()).thenReturn(new PlatformAiKeyService.Resolved("sk-or-test", "intl", null));
         PlatformModelCatalog catalog = new PlatformModelCatalog(channel, (method,url,key,body) ->
-                new AccountTransport.Reply(200, "{\"data\":[{\"id\":\"anthropic/claude-sonnet-5\",\"architecture\":{\"input_modalities\":[\"text\",\"image\"],\"output_modalities\":[\"text\"]},\"supported_parameters\":[\"tools\"],\"pricing\":{\"prompt\":\"0.000003\",\"completion\":\"0.000015\"}}]}"),
+                new AccountTransport.Reply(200, "{\"data\":[{\"id\":\"moonshotai/kimi-k3\",\"architecture\":{\"input_modalities\":[\"text\",\"image\"],\"output_modalities\":[\"text\"]},\"supported_parameters\":[\"tools\"],\"pricing\":{\"prompt\":\"0.000003\",\"completion\":\"0.000015\"}}]}"),
                 "https://openrouter.ai/api/v1");
-        assertEquals("anthropic/claude-sonnet-5", catalog.failover(
-                List.of("retired/model", "anthropic/claude-sonnet-5"), "qwen/old", Set.of(), true));
-        assertNull(catalog.failover(List.of("anthropic/claude-sonnet-5"), "qwen/old", Set.of("anthropic/claude-sonnet-5"), true));
+        assertEquals("moonshotai/kimi-k3", catalog.failover(
+                List.of("retired/model", "moonshotai/kimi-k3"), "qwen/old", Set.of(), true));
+        assertNull(catalog.failover(List.of("moonshotai/kimi-k3"), "qwen/old", Set.of("moonshotai/kimi-k3"), true));
     }
 
     @Test void internationalCatalogueRecognizesPromptLengthOverrides() throws Exception {
@@ -83,11 +83,11 @@ class BailianPlatformConnectionTest {
         for (String overrides : List.of("", ",\"overrides\":[]",
                 ",\"overrides\":[{\"min_prompt_tokens\":272000,\"prompt\":\"0.000004\",\"completion\":\"0.000018\"}]")) {
             var catalog = service.parse("""
-                    {"data":[{"id":"openai/gpt-5.6-terra","context_length":1050000,
+                    {"data":[{"id":"moonshotai/kimi-k3","context_length":1050000,
                     "architecture":{"input_modalities":["text","image"],"output_modalities":["text"]},
                     "supported_parameters":["tools"],
                     "pricing":{"prompt":"0.000002","completion":"0.000012"%s}}]}
-                    """.formatted(overrides), false, "openai/gpt-5.6-terra");
+                    """.formatted(overrides), false, "moonshotai/kimi-k3");
             var model = catalog.models().get(0);
             assertEquals(overrides.contains("min_prompt_tokens"), model.tiered());
             assertEquals("USD", catalog.currency());

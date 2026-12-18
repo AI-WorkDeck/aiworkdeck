@@ -206,22 +206,29 @@ class SmartModelRouterTest {
         assertEquals("medium", decision.reasoningEffort());
     }
     @Test
-    @DisplayName("claudeDefault（国际站平台 AI）：三档都走 Claude Sonnet 5.5，档位只定思考强度；不开时规则不变（dev-board#1951）")
-    void claudeDefaultRoutesEveryTierToClaudeSonnet55() {
+    @DisplayName("国际站平台 AI 的智能模式只用开放权重模型：DEEP/带图 → Kimi K3，其余 → DeepSeek V4 Pro")
+    void intlPlatformAutoRoutesToDeepSeekV4ProOrKimiK3ByTier() {
         SmartModelRouter.RouteDecision fast = router.route("auto", "Hi, what does force majeure mean?",
                 AgentMode.ASK, List.of(), null, List.of(), AllowedModels.Region.INTERNATIONAL, true);
         assertEquals(SmartModelRouter.Tier.FAST, fast.tier());
-        assertEquals(AllowedModels.CLAUDE_SONNET_5_5.getModelId(), fast.effectiveModelId());
-        assertEquals("Claude Sonnet 5.5", fast.effectiveModelName());
-        assertEquals("low", fast.reasoningEffort());
+        assertEquals(AllowedModels.DEEPSEEK_V4_PRO.getModelId(), fast.effectiveModelId());
 
         String edit = "Rewrite clause 3 so the liability cap is 12 months of fees and keep the carve-outs.";
         List<AiAgentController.ContextItem> doc = List.of(fileItem("501", "MSA.docx", "word"));
         SmartModelRouter.RouteDecision balanced = router.route("auto", edit, AgentMode.AGENT, doc, null, List.of(),
                 AllowedModels.Region.INTERNATIONAL, true);
         assertEquals(SmartModelRouter.Tier.BALANCED, balanced.tier());
-        assertEquals(AllowedModels.CLAUDE_SONNET_5_5.getModelId(), balanced.effectiveModelId());
-        assertEquals("medium", balanced.reasoningEffort());
+        assertEquals(AllowedModels.DEEPSEEK_V4_PRO.getModelId(), balanced.effectiveModelId());
+
+        SmartModelRouter.RouteDecision deep = router.route("auto", edit, AgentMode.PLAN, doc, null, List.of(),
+                AllowedModels.Region.INTERNATIONAL, true);
+        assertEquals(SmartModelRouter.Tier.DEEP, deep.tier());
+        assertEquals(AllowedModels.KIMI_K3.getModelId(), deep.effectiveModelId());
+
+        for (SmartModelRouter.RouteDecision d : List.of(fast, balanced, deep)) {
+            assertFalse(d.effectiveModelId().startsWith("anthropic/") || d.effectiveModelId().startsWith("openai/")
+                    || d.effectiveModelId().startsWith("google/"), d.effectiveModelId());
+        }
 
         SmartModelRouter.RouteDecision off = router.route("auto", edit, AgentMode.AGENT, doc, null, List.of(),
                 AllowedModels.Region.INTERNATIONAL, false);

@@ -182,6 +182,8 @@ export default {
   "batchQuickDisplay": "Быстрый поиск: {question}",
   "fileCheckTitle": "Таблица проверки · совпадений: {count}",
   "fileCheckCopy": "Копировать таблицу",
+  "fileCheckOpenTab": "Открыть во вкладке",
+  "fileCheckTabName": "Таблица проверки",
   "fileCheckColFile": "Файл",
   "fileCheckColResult": "Вывод",
   "fileCheckColClause": "Пункт",

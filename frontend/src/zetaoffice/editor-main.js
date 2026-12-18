@@ -489,6 +489,7 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
   selectionDrag = attachSelectionDrag({
     canvas: document.getElementById('qtcanvas'),
     execute: (action, params) => endpoint.executor.executeCommand(action, params),
+    whenIdle: () => endpoint.executor.whenIdle(),
     onAfterDrop: () => {
       overlay?.focus()
       overlay?.reposition()

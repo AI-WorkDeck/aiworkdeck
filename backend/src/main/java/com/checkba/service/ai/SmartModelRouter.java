@@ -38,8 +38,8 @@ import java.util.regex.Pattern;
  *       {@link AllowedModels#KIMI_K3}。</li>
  * </ul>
  *
- * <p><b>国际站平台 AI（{@code claudeDefault}）</b>：三档一律 {@link AllowedModels#CLAUDE_SONNET_5_5}，
- * 档位只决定思考强度；国产模型仍可手动选（dev-board#1951）。境内站与自带 key 的用户不受影响。
+ * <p><b>国际站平台 AI（{@code claudeDefault}）</b>：DEEP 档或带图 → {@link AllowedModels#KIMI_K3}，
+ * 其余 → {@link AllowedModels#DEEPSEEK_V4_PRO}（国际站 OpenRouter 账户只能用开放权重模型）。境内站与自带 key 的用户不受影响。
  */
 @Service
 public class SmartModelRouter {
@@ -118,7 +118,7 @@ public class SmartModelRouter {
     }
 
     /**
-     * @param claudeDefault 国际站平台 AI：智能模式各档都用 Claude Sonnet 5.5（dev-board#1951）
+     * @param claudeDefault 国际站平台 AI（名字沿用 dev-board#1951）：开放权重模型：DEEP/带图 → Kimi K3，其余 → DeepSeek V4 Pro
      */
     public RouteDecision route(
             String requestedModel,
@@ -144,8 +144,10 @@ public class SmartModelRouter {
         AllowedModels.Region region = networkRegion != null ? networkRegion : AllowedModels.Region.GLOBAL;
 
         Tier tier = classifyTier(safeMessage, msgLen, agentMode, nonDirContextCount, hasImage, skills);
+        // The intl OpenRouter account is restricted to open-weight models. intl platform Auto =
+        // DeepSeek V4 Pro; the higher tier (and images, which V4 Pro cannot read) = Kimi K3.
         AllowedModels selected = claudeDefault
-                ? AllowedModels.CLAUDE_SONNET_5_5
+                ? (tier == Tier.DEEP || hasImage ? AllowedModels.KIMI_K3 : AllowedModels.DEEPSEEK_V4_PRO)
                 : selectModel(tier, hasImage, region, agentMode, skills, safeMessage);
         String effort = selectReasoningEffort(tier, selected, skills, safeMessage);
 

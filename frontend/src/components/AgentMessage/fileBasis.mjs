@@ -4,7 +4,7 @@
 // 读了哪些文件（dev-board#2467，走查 AG2）：工具行写出文件名，答案下列出依据文件。
 // 只从后端已经下发的工具调用与回执里解析，不另造数据：
 //   extract_file_text 的回执以「[文件 名称]」或「[文件 名称，全文 N 字符…」开头，调用串里带 fileId；
-//   review_files 的回执第一行是「已逐份读完…（R / T）」或「已读 R / T 份…」，命中行形如「1. 路径 (fileId=N)｜…」。
+//   review_files 的回执第一行是「已逐份读完…（R / T）」或「已读 R / T 份…」（英文界面 Read all N files … (R / T). / Read R / T files…），命中行形如「1. 路径 (fileId=N)｜…」。
 
 const READ_TOOLS = new Set(['extract_file_text', 'read_document'])
 
@@ -32,9 +32,11 @@ function readFileId(code) {
 /** review_files 回执的覆盖数：{ read, total }；解析不出返回 null。 */
 export function reviewCoverage(output) {
   const first = String(output || '').split('\n', 1)[0]
-  if (!/^(已逐份读完|已读 )/.test(first)) return null
-  // 只认句尾的「（R / T）」或句首的「已读 R / T 份」：文件夹名里的「2024/12」不是覆盖数
+  if (!/^(已逐份读完|已读 |Read )/.test(first)) return null
+  // 只认句尾的「（R / T）」或句首的「已读 R / T 份」：文件夹名里的「2024/12」不是覆盖数。
+  // 英文界面同理：句尾「(R / T).」或句首「Read R / T files」（后端 FileReviewTools.coverageLine）
   const m = first.match(/（(\d+) \/ (\d+)）/) || first.match(/^已读 (\d+) \/ (\d+) 份/)
+    || first.match(/\((\d+) \/ (\d+)\)\.?$/) || first.match(/^Read (\d+) \/ (\d+) files/)
   return m ? { read: Number(m[1]), total: Number(m[2]) } : null
 }
 

@@ -36,14 +36,16 @@
 ## 快速上手：Claude Code → Word 修订
 
 1. 安装[桌面版](https://workdeck.ai/zh/start)（macOS / Windows），打开放着 `.docx` 的案件文件夹，或者使用 [`demo/seed/en`](demo/seed/en) 里的虚构供货纠纷案卷。
-2. 打开 **设置 → MCP → 本机 MCP 服务**，复制令牌（`awdm_...`）。
+2. 打开 **设置 → 外部工具连接（MCP）**，在 **对外 MCP 服务** 下点 **开启**，并立刻复制令牌（`awdm_...`）：它只显示这一次，出现在现成的配置块里。
 3. 接入 Claude Code：
 
 ```bash
 claude mcp add aiworkdeck -e AWD_MCP_TOKEN=awdm_... -e AWD_MCP_URL=http://127.0.0.1:5269/mcp -- npx -y @aiworkdeck/mcp-stdio-bridge@0.1.2
 ```
 
-在 Mac 上用 v0.94.1 实测：服务打开之后，从接入到收到第一条回答不到 30 秒。接着粘贴一条提示词：
+在 Windows 上，Claude Code 可能需要在 `npx` 前加 `cmd /c`（`-- cmd /c npx -y @aiworkdeck/mcp-stdio-bridge@0.1.2`）；也可以直接粘贴设置页里显示的 Claude Code 命令。
+
+用 v0.95.0 实测（Windows 应用，Mac 上的 Claude Code）：约 12 秒收到第一条回答，含首次 `npx` 下载。接着粘贴一条提示词：
 
 | 提示词 | 效果 |
 |---|---|
@@ -55,7 +57,9 @@ claude mcp add aiworkdeck -e AWD_MCP_TOKEN=awdm_... -e AWD_MCP_URL=http://127.0.
 | `In 01-Supply-Agreement.docx, propose a tracked change that adds one sentence to Article 7 so that confidentiality survives termination for three years.` | 以修订形式插入一句条款。 |
 | `Check 01-Supply-Agreement.docx for defined terms that are used inconsistently and propose tracked-change fixes, one reason per edit. If there are none, say so and change nothing.` | 核对定义术语；用法一致时不做任何修改。 |
 
-以上提示词都在 Claude Code 中对英文示范案卷实际跑过。Agent 只提出修改；你点击接受后文件才会变化，Word 里显示署名 `Claude Code · MCP` 的修订。
+以上提示词都在 0.95.0 上用 Claude Code 对英文示范案卷实际跑过。Agent 只提出修改；提案会在文件上显示角标，并在打开的文档顶部出现提示条；只有你点击 **接受并套用为修订** 后文件才会变化，Word 里随后显示署名 `Claude Code · MCP` 的修订。
+
+每条提案都对应它提出时的文件版本。你接受其中一条后，同一文件上更早的提案会显示 **已过期**，只能拒绝；请让 Agent 重新提一条。
 
 ## 为什么是 IDE
 

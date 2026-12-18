@@ -365,7 +365,8 @@ export default {
   "resumeActivityLog": "Activiteitenlog hervatten",
   "recordingActiveTip": "Je tijd in bestanden en webpagina's wordt op deze computer vastgelegd, klaar om als tijdregistraties te importeren. Klik om het log te bekijken; pauzeer het met de opnameknop in de bovenbalk.",
   "recordingDefaultOnTitle": "Activiteitenlogboek staat standaard aan",
-  "recordingDefaultOnBody": "De tijd in bestanden en webpagina’s wordt nu automatisch per project gelogd, klaar om aan het eind van de maand als tijdregistratie te importeren. Klik om te stoppen op Activiteitenlogboek in de bovenbalk (in het ⋯-menu bij smalle vensters).",
+  "recordingDefaultOnBody": "De tijd in bestanden en webpagina's wordt op deze computer per project vastgelegd en kan als uren worden geïmporteerd.",
+  "recordingDefaultOnTurnOff": "Activiteitenlogboek uitschakelen",
   "insertedToDoc": "In het document ingevoegd",
   "insertFailed": "Invoegen mislukt",
   "imageDownloadFailed": "Downloaden van afbeelding mislukt",
@@ -449,9 +450,7 @@ export default {
   },
   "welcome": {
     "quickChatPlaceholder": "Stel een vraag en druk op Enter om een vrije chat te starten…",
-    "quickChatPlaceholderInProject": "Stel een vraag en druk op Enter om in dit project een nieuwe chat te starten…",
     "enterChatMode": "Vrije chat starten",
-    "newChatInProject": "Nieuwe chat in dit project",
     "quickNewDocx": "Nieuw leeg document",
     "quickNewMd": "Nieuwe Markdown",
     "quickChatSend": "Verzenden"
