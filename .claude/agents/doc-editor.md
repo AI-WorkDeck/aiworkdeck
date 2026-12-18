@@ -833,6 +833,15 @@ IME 光标定位优先用 `XController.getViewData()` 的实时分号数据与 V
 - `OfficeNavigation` 合并在途读取，切页直接使用返回清单；工具栏状态提供当前页/表及数量。普通修改只失效当前页，未知/结构变化保守失效全部。缩略图仅可见项加一个邻项、逐项让出事件循环；输入、未保存、保存中不启动新图，每次开工前复核。单页在途时再次修改须丢弃旧图并重画，不能将旧结果重新标为最新。
 - 回归：`tests/lowa-unit/clipboard-selection.test.mjs`、`tests/revision-view/clipboard-errors.test.mjs`、`tests/toolbar/office-navigation-scheduling.test.mjs`、`open-critical-path.test.mjs`。组件/模拟事件测试不等于 macOS 实际中文候选窗测试。
 
+## 浏览器没有 WebGL（dev-board#2491）
+
+引擎（Qt5 WASM）建画布时只要 `webgl`（WebGL 1）；浏览器关了硬件加速又没有软件兜底时它起到一半就崩（`getParameter` of undefined、随后满屏 unaligned access）。现在 `bootZetaOffice` 在 crossOriginIsolated 检查之后、取引擎/字体之前用 `zetaOfficeWebGL.js` 的 `hasEngineWebGL()` 先试一次：用**临时 canvas**（绝不碰 `#qtcanvas`，拿过 context 的画布就不能再 transferControlToOffscreen）要 `webgl`，用完 `WEBGL_lose_context` 释放；没有就 reject `code:'EDITOR_NO_WEBGL'`，引擎一个字节都不下载。`editor-main.js` 的 `boot-failed` 带上 `code`。桌面（Electron）走同一条，不加任何 GPU/SwiftShader 开关。
+- 宿主 `LibreOfficeEditor.onNoWebGL()`：`statusKey='noWebGLFailed'`（以 Failed 结尾，`libreBootingInstances` 不收，AI 命令回「编辑器未就绪」）、`docLoadFailed=true`（保存闸：不标脏、不自动保存、Cmd+S 不导出）。有预览的（docx、xlsx 第一屏、pptx 只有缓存）在进度条位置显示一行 `editor.status.noWebGLFailed`（「请在浏览器中开启硬件加速后再编辑。」，20 语种）+ 只读预览；没有预览的显示一张卡片（文件名 + 这一行），不转圈、不给重试、不显示错误码。备胎过继到无 WebGL 的实例时同样补预览。
+- `.libre-preview-host { direction: ltr }`：预览跟着文件走，不跟界面方向，否则 ar-SA 下中文 docx 被镜像。
+- PDF 走 FilePreview 的 iframe，不经过 LOWA，不受影响。
+- 测试里关掉 WebGL：Chrome 159 只加 `--disable-gpu`（不能带 `--enable-unsafe-swiftshader`，那会给出软件 WebGL）。`_boot.mjs` 的 `launchBrowser` 收 `args` / `LOWA_CHROME_ARGS`。
+- 回归：`tests/lowa-unit/no-webgl-boot.test.mjs`、`tests/project-home/libre-no-webgl.test.mjs`；真组件 + 真引擎 `npm run test:lowa-no-webgl`（uni H5 小宿主编出真实 LibreOfficeEditor，docx/xlsx/pptx × 浅/深/ar-SA，断言错误码、预览、无写请求，截图落 `NO_WEBGL_OUT`）。
+
 ## 首次显示的原生菜单隐藏屏障（dev-board#1530）
 
 `LibreOfficeEditor.finishDocLoad` 在真实模型装载后、发布 `ready` 前调用 `prepareInitialChrome`；初始 `set_chrome` 必须回报菜单、状态栏、各工具栏均不可见，Calc 还须确认原生 sheet tabs 不可见。仅 `success:true` 不够。`chromeInitialized` 独立于 `ready`/`docLoadFailed`：隐藏失败保留加载遮罩并提供仅重试显示设置的入口，不重载已打开字节、不把显示失败误判成文档装载失败、也不改变保存闸或脏标记。此时 `ready` 仍表示模型能执行命令，AI 编辑与正常保存不因显示失败停用；不能把它当成用户已看到正文的信号。执行器与装载世代不符的迟到回执不得放开新文档。

@@ -118,6 +118,7 @@ export default {
     "loadingDoc": "Belge yükleniyor…",
     "initFailed": "Başlatma başarısız",
     "bootFailed": "Belge motoru başlatılamadı",
+    "noWebGLFailed": "Düzenlemek için tarayıcınızda donanım hızlandırmayı açın.",
     "loadFailed": "Belge yüklenemedi",
     "fileMissingFailed": "Dosya artık diskte değil",
     "downloadFailed": "Okuma başarısız — yerel servisin çalıştığından emin olun",

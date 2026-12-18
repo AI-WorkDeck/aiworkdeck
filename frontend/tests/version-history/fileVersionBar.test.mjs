@@ -5,6 +5,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { baseParse, compile } from '@vue/compiler-dom'
+import { parse as parseSfc } from '@vue/compiler-sfc'
 import * as Vue from 'vue'
 import { renderToString } from '@vue/server-renderer'
 import { alignProvenance, provenanceSummary } from '../../src/utils/provenanceAlign.js'
@@ -52,7 +53,8 @@ function saveContext(over = {}) {
 
 test('真实保存栏模板只渲染本文件保存状态，版本信息不再占据正文上方', async () => {
   const source = read('../../src/components/LibreOfficeEditor.vue')
-  const template = source.match(/<template>([\s\S]*?)<\/template>/)[1]
+  // 用 SFC 解析取模板块：模板里有嵌套的 <template v-else>，按第一个 </template> 截会截断。
+  const template = parseSfc(source).descriptor.template.content
   const wrapper = baseParse(template).children.find(node => node.type === 1)
   const bar = wrapper.children.find(node => node.type === 1 && node.props.some(prop =>
     prop.name === 'class' && /libre-(save|prov)-bar/.test(prop.value?.content || '')))

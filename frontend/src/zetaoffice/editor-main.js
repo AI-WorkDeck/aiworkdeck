@@ -601,5 +601,6 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
   if (VERIFY) vlog('boot failed: ' + reason)
   // boot 挂了（WASM/CDN 拉不到、防火墙拦截、字体加载失败）必须告诉宿主：
   // 否则 'ready' 永远不来，宿主的进度条会一直走下去，用户看不到任何原因。
-  try { hostTransport.send({ __lo: 'lo-relay', type: 'boot-failed', message: reason }) } catch (err) { /* ignore */ }
+  // code：没有 WebGL 时是 EDITOR_NO_WEBGL（dev-board#2491），宿主据此显示只读预览、封住保存。
+  try { hostTransport.send({ __lo: 'lo-relay', type: 'boot-failed', message: reason, code: (e && e.code) || '' }) } catch (err) { /* ignore */ }
 })

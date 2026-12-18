@@ -118,6 +118,7 @@ export default {
     "loadingDoc": "文書を読み込み中…",
     "initFailed": "初期化に失敗しました",
     "bootFailed": "文書エンジンの起動に失敗しました",
+    "noWebGLFailed": "編集するには、ブラウザーでハードウェア アクセラレーションをオンにしてください。",
     "loadFailed": "文書の読み込みに失敗しました",
     "fileMissingFailed": "ファイルがディスク上に存在しません",
     "downloadFailed": "読み取りに失敗しました。ローカルサービスが起動しているか確認してください",

@@ -118,6 +118,7 @@ export default {
     "loadingDoc": "문서 불러오는 중…",
     "initFailed": "초기화 실패",
     "bootFailed": "문서 엔진을 시작하지 못했습니다",
+    "noWebGLFailed": "편집하려면 브라우저에서 하드웨어 가속을 켜 주세요.",
     "loadFailed": "문서를 불러오지 못했습니다",
     "fileMissingFailed": "파일이 디스크에 더 이상 존재하지 않습니다",
     "downloadFailed": "읽기 실패 — 로컬 서비스가 실행 중인지 확인해 주세요",

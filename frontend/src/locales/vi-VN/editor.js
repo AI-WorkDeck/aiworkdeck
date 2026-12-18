@@ -118,6 +118,7 @@ export default {
     "loadingDoc": "Đang tải tài liệu…",
     "initFailed": "Khởi tạo thất bại",
     "bootFailed": "Bộ máy tài liệu khởi động thất bại",
+    "noWebGLFailed": "Hãy bật tăng tốc phần cứng trong trình duyệt để chỉnh sửa.",
     "loadFailed": "Tải tài liệu thất bại",
     "fileMissingFailed": "Tệp không còn tồn tại trên ổ đĩa",
     "downloadFailed": "Đọc tệp thất bại — vui lòng đảm bảo dịch vụ cục bộ đang chạy",

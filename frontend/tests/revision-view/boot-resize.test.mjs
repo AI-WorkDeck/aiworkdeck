@@ -4,6 +4,11 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { bootZetaOffice } from '../../src/composables/zetaOfficeBoot.js'
 
+// 引擎启动前先用 document.createElement('canvas') 探 WebGL（dev-board#2491）。桩 document 给这块
+// 探针画布一个 WebGL 上下文，boot 才走得到本文件要测的路径；没有 WebGL 的拒绝见
+// lowa-unit/no-webgl-boot.test.mjs。
+const webglCanvas = () => ({ getContext: (kind) => (kind === 'webgl' ? {} : null) })
+
 test('Qt resize follows actual canvas changes, never an idle heartbeat', async t => {
   const names = ['document', 'Module', 'ResizeObserver', 'dispatchEvent', 'setInterval']
   const saved = new Map(names.map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]))
@@ -17,7 +22,7 @@ test('Qt resize follows actual canvas changes, never an idle heartbeat', async t
     disconnect(){disconnected=true}
   }
   const port={onmessage:null}, canvas={clientWidth:800,clientHeight:600,style:{}}
-  globalThis.document={createElement:()=>({}),body:{appendChild:s=>{
+  globalThis.document={createElement:tag=>(tag==='canvas'?webglCanvas():{}),body:{appendChild:s=>{
     globalThis.Module.uno_main=Promise.resolve(port);s.onload()
   }}}
   const boot=await bootZetaOffice({canvas,sofficeBaseUrl:''})
@@ -44,7 +49,7 @@ test('only explicit initial-document boot reaches the office pthread; UI stays h
   globalThis.dispatchEvent = () => {}
   for (const initialDocument of [false, true]) {
     const port = { onmessage: null }, canvas = { clientWidth: 800, clientHeight: 600, style: { visibility: 'hidden' } }
-    globalThis.document = { createElement: () => ({}), body: { appendChild: s => {
+    globalThis.document = { createElement: tag => (tag === 'canvas' ? webglCanvas() : {}), body: { appendChild: s => {
       globalThis.Module.uno_main = Promise.resolve(port); s.onload()
     } } }
     const boot = await bootZetaOffice({ canvas, sofficeBaseUrl: 'http://localhost/lowa/', initialDocument, uiLang: '' })

@@ -118,6 +118,7 @@ export default {
     "loadingDoc": "Cargando documento…",
     "initFailed": "Error de inicialización",
     "bootFailed": "El motor de documentos no pudo iniciarse",
+    "noWebGLFailed": "Activa la aceleración por hardware en el navegador para editar.",
     "loadFailed": "Error al cargar el documento",
     "fileMissingFailed": "El archivo ya no está en el disco",
     "downloadFailed": "Error de lectura: asegúrate de que el servicio local esté en ejecución",
