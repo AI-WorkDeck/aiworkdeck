@@ -249,7 +249,7 @@ export const ACTION_BUDGET_MS = {
 
 /**
  * Create an executor client bound (later, via connect) to a ZetaOffice worker
- * thread port. Returns { connect, isConnected, executeCommand }.
+ * thread port. Returns { connect, isConnected, executeCommand, whenIdle }.
  *
  * @param {object} [opts]
  * @param {number} [opts.timeoutMs=30000]
@@ -264,6 +264,18 @@ export function createLibreOfficeExecutor(opts = {}) {
   let workerPort = null
   let reqSeq = 0
   const pending = new Map() // reqId -> {resolve, reject, timer}
+  // whenIdle (dev-board#2196): resolves once no command is waiting for a worker result. The worker runs
+  // commands one at a time on the engine thread, so a command sent while this is idle starts at once.
+  let idleWaiters = []
+  function settle(reqId) {
+    pending.delete(reqId)
+    if (pending.size || !idleWaiters.length) return
+    const waiters = idleWaiters; idleWaiters = []
+    for (const w of waiters) w()
+  }
+  function whenIdle() {
+    return pending.size ? new Promise(resolve => idleWaiters.push(resolve)) : Promise.resolve()
+  }
 
   function handleMessage(e) {
     const d = (e && e.data) || {}
@@ -279,7 +291,7 @@ export function createLibreOfficeExecutor(opts = {}) {
     const entry = pending.get(d.reqId)
     if (!entry) return
     clearTimeout(entry.timer)
-    pending.delete(d.reqId)
+    settle(d.reqId)
     entry.resolve(d.result)
   }
 
@@ -316,7 +328,7 @@ export function createLibreOfficeExecutor(opts = {}) {
     return new Promise((resolve, reject) => {
       const timer = waitForCompletion ? null : setTimeout(() => {
         if (pending.has(reqId)) {
-          pending.delete(reqId)
+          settle(reqId)
           let isEn = false
           try {
             const l = (typeof localStorage !== 'undefined' && localStorage.getItem('checkba_app_language'))
@@ -336,7 +348,7 @@ export function createLibreOfficeExecutor(opts = {}) {
         workerPort.postMessage({ cmd: 'exec', reqId, action, params: params || {} })
       } catch (e) {
         clearTimeout(timer)
-        pending.delete(reqId)
+        settle(reqId)
         reject(e)
       }
     })
@@ -398,5 +410,5 @@ export function createLibreOfficeExecutor(opts = {}) {
     } catch (e) { /* 静默 */ }
   }
 
-  return { connect, isConnected, executeCommand }
+  return { connect, isConnected, executeCommand, whenIdle }
 }

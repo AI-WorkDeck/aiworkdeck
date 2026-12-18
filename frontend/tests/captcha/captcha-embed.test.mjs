@@ -40,6 +40,7 @@ function fakeTimers() {
       }
     },
     pending() { return timers.size },
+    now() { return now },
   }
 }
 
@@ -52,6 +53,7 @@ function makeController(extra = {}) {
     onSize: (h) => sizes.push(h),
     setTimer: t.setTimer,
     clearTimer: t.clearTimer,
+    now: t.now,
     ...extra,
   })
   return { c, sent, sizes, t }
@@ -105,13 +107,14 @@ test('ready 之前的 getToken 排队，ready 到了先 reset 再 get-token', as
   assert.equal(await p, 'tok-1')
 })
 
-test('ready 之后每次取都重新 reset（token 一次性）', async () => {
-  const { c, sent } = makeController()
+test('ready 之后没有备用 token 时每次取都重新 reset（token 一次性）；在等时不再另发预取', async () => {
+  const { c, sent, t } = makeController({ timeoutMs: 20000 })
   c.handle(msg('ready'))
   const p1 = c.getToken()
   c.handle(msg('token', { token: 'a' }))
   assert.equal(await p1, 'a')
   const p2 = c.getToken()
+  t.advance(15000) // 预取定时器到点时正有人在取：取本身先 reset，不重复发
   c.handle(msg('token', { token: 'b' }))
   assert.equal(await p2, 'b')
   assert.deepEqual(types(sent), ['reset', 'get-token', 'reset', 'get-token'])
@@ -152,16 +155,85 @@ test('等待中的空串 token（reset 回调）不结束等待；error 立刻�
   assert.equal(await p2, '')
 })
 
-test('没人在等时的自动 token 不留存；并发调用共用一次请求', async () => {
+test('并发调用共用一次请求', async () => {
   const { c, sent } = makeController()
   c.handle(msg('ready'))
-  c.handle(msg('token', { token: 'stale' }))
   const a = c.getToken()
   const b = c.getToken()
   assert.equal(a, b)
   assert.deepEqual(types(sent), ['reset', 'get-token'])
   c.handle(msg('token', { token: 'fresh' }))
   assert.equal(await a, 'fresh')
+})
+
+// dev-board#2492：控件装上就自动跑出一枚 token；点「发送」时再 reset 重跑要 3-6 秒，
+// 桌面端 3 秒兜底必然先到。没人在等时产出的 token 留作备用，发送时直接交出。
+test('没人在等时的自动 token 留作备用：getToken 不 reset 直接交出，15 秒后才 reset 预取下一枚', async () => {
+  const { c, sent, t } = makeController()
+  c.handle(msg('ready'))
+  c.handle(msg('token', { token: 'auto-1' }))
+  assert.equal(await c.getToken(), 'auto-1')
+  assert.deepEqual(types(sent), [], '交出时一条都不发：官网核销这枚之前不重置控件')
+  t.advance(14999)
+  assert.deepEqual(types(sent), [])
+  t.advance(1)
+  assert.deepEqual(types(sent), ['reset'], '只发预取用的 reset，不发 get-token')
+  // 控件回调把刚交出去的那枚再报一次：不能再当备用
+  c.handle(msg('token', { token: 'auto-1' }))
+  // 预取到的下一枚
+  c.handle(msg('token', { token: 'auto-2' }))
+  assert.equal(await c.getToken(), 'auto-2')
+  t.advance(15000)
+  // 备用已用完：再取走正常的 reset + get-token
+  const p = c.getToken()
+  assert.deepEqual(types(sent), ['reset', 'reset', 'reset', 'get-token'])
+  // 交出过的 token 迟到的回调：在等的请求也不收（那枚已被核销）
+  c.handle(msg('token', { token: 'auto-1' }))
+  c.handle(msg('token', { token: 'req-3' }))
+  assert.equal(await p, 'req-3')
+})
+
+test('备用 token 过了有效期不交出，改走 reset + get-token', async () => {
+  const { c, sent, t } = makeController({ spareMaxAgeMs: 240000 })
+  c.handle(msg('ready'))
+  c.handle(msg('token', { token: 'old' }))
+  t.advance(240000)
+  const p = c.getToken()
+  assert.deepEqual(types(sent), ['reset', 'get-token'])
+  c.handle(msg('token', { token: 'new' }))
+  assert.equal(await p, 'new')
+})
+
+test('托管页报 error（如 Cloudflare 脚本被拦）：标记 errored、丢掉备用；之后出了 token 才清标记', async () => {
+  const { c } = makeController()
+  c.handle(msg('ready'))
+  c.handle(msg('token', { token: 'auto' }))
+  c.handle(msg('error', { code: 'script-load-failed' }))
+  assert.equal(c.state.errored, true)
+  const p = c.getToken()
+  c.handle(msg('token', { token: 'again' }))
+  assert.equal(await p, 'again', '备用已丢，走 reset + get-token')
+  assert.equal(c.state.errored, false)
+})
+
+test('disabled / destroy 之后备用 token 作废', async () => {
+  const { c } = makeController()
+  c.handle(msg('ready'))
+  c.handle(msg('token', { token: 'auto' }))
+  c.destroy()
+  assert.equal(await c.getToken(), '')
+  const { c: c1, t: t1, sent: s1 } = makeController()
+  c1.handle(msg('ready'))
+  c1.handle(msg('token', { token: 'x' }))
+  assert.equal(await c1.getToken(), 'x')
+  c1.destroy()
+  assert.equal(t1.pending(), 0, 'destroy 清掉预取定时器')
+  assert.deepEqual(s1, [])
+  const { c: c2 } = makeController()
+  c2.handle(msg('ready'))
+  c2.handle(msg('token', { token: 'auto' }))
+  c2.handle(msg('disabled'))
+  assert.equal(await c2.getToken(), '')
 })
 
 test('size 消息调高度；非法值忽略、过大截断', () => {
@@ -237,6 +309,8 @@ test('交互式挑战：等待中控件长出来（size>0），超时放宽到�
   assert.equal(done, false, '人还在点勾选框，8 秒一到就回空串等于永远过不去')
   c.handle(msg('token', { token: 'human' }))
   assert.equal(await p, 'human')
+  assert.equal(t.pending(), 1, '只剩交出 token 后的预取定时器')
+  t.advance(15000)
   assert.equal(t.pending(), 0)
 })
 
