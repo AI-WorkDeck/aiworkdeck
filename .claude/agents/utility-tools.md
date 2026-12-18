@@ -455,12 +455,25 @@ AwdDialog 队列非空时持有 `overlayState` 的 `'awd-dialog'`（`utils/dialo
   纯函数这时返回 null，组件就什么都不画。**绝不补默认值凑一个框出来**——补出来的是假高亮。
 - **pdf 不做「叠在原生视图上的高亮」**。PDF 由 Chromium 内置插件在 iframe 里渲染，它是
   不透明的：页面的实际像素位置、滚动量、工具栏高度都读不到，照着 `#page=` + `view=FitH`
-  猜出来的坐标会把高亮画到别的行上。所以做法是：跳页仍走 `pdfSrc` 的 `#page=`，右上角浮
-  `.evidence-locate-card`——有 `rects` 就在 A4 比例的**页位图**上按归一化坐标画（那是能算准的），
-  没有 `rects` 只有 `quote` 就**如实显示「未能在本页定位到引文」**并给「复制引文」让用户自己在
-  阅读器里查找（内置引擎没有可编程的查找接口）。要做真正的页内高亮，只有两条路：引 pdf.js
-  自己渲染页面，或让后端用已有的 PDFBox（`PdfEditService` 里已经有找文字算 quad 的机器）
-  出「页面 PNG + 引文 rects」——两条都不是「在现有预览之上加一层」能糊出来的。
+  猜出来的坐标会把高亮画到别的行上。所以做法是：跳页仍走 `pdfSrc` 的 `#page=`，**右下角**浮
+  可收起的 `.evidence-locate-card`（原来在右上角盖住页面顶部正文，dev-board#2506）——有 `rects`
+  就在 A4 比例的**页位图**上按归一化坐标画（那是能算准的）。
+- **只有 `quote`、没有 `rects` 时到后端查（dev-board#2506）**：`applyLocator` → `lookupPdfQuote` →
+  `services/pdfLocate.js` → `GET /api/projects/{pid}/files/{fid}/pdf-locate?quote=&page=&occurrence=`
+  （`ProjectFilePdfLocateController` + `service/file/PdfQuoteLocator`，PDFBox 文字层、去空白逐字归一匹配）。
+  查到就把 `page`/`rects` 补进 `appliedLocator`；阅读器的 `#page=` 与 iframe key 读的是单独的 `pdfViewerPage`，
+  页码晚到时只有**卡还开着、指针没进过阅读器**（`markPdfViewerTouched`，iframe `@mouseenter`）才重挂跳页——
+  用户已经在翻、或关了卡，就只在卡上写第几页，不把人拽走、不重下流式文件。卡片状态 `pdfLocateStatus`：
+  `searching`「正在查找」/ `missing`（服务端 `found:false`）「未在本文件中找到」/ `noText`（`found:false` 且
+  `hasText:false`，扫描件）「没有可搜索的文字」/ `failed`（请求失败、无项目 id）「暂时查不到」——**只有 missing 才许说
+  未找到**。旋转页只回页码不画框。插件引文、依据窗格、AI 引用都走这条。
+  接口开销有上限：文件超 64MB 不查、只扫前 2000 页、10 秒抽字预算（超限回 `truncated:true`），整份文档一个
+  stripper 顺序抽一遍、命中即停，流缓存走临时文件；结果按 文件 id+updatedAt+大小+参数 缓存在控制器里（LRU 256）。
+  不存在 / 别的项目 / 无权读回同一个 `FileAccessDeniedException`；PDFBox 的运行时异常一律映射成「无法读取」，不透原文。
+  匹配前整串 NFKC（分解形重音与合成形对齐）；**阿拉伯语/希伯来语未处理**：Collector 用的是视觉序的 TextPosition，
+  不是 PDFBox 方向校正后的串，RTL 多词引文大概率找不到。
+  回归：`tests/evidence/pdf-locate-card.test.mjs`、后端 `PdfQuoteLocatorTest` / `ProjectFilePdfLocateControllerTest`。
+  页内真高亮仍只有两条路：引 pdf.js 自己渲染页面，或后端出「页面 PNG + 引文 rects」。
 - **PDF 的页级操作在后端，不在预览层**（dev-board#805）。合卷 / 拆分 / 提页 / 删页 / 转正 /
   编页码与贝茨号是 `PdfTools` 的六个工具（`pdf_merge` / `pdf_split` / `pdf_extract_pages` /
   `pdf_delete_pages` / `pdf_rotate_pages` / `pdf_add_page_numbers`），底层 `PdfEditService`（PDFBox）。

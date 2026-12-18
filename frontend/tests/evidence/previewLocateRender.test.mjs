@@ -72,11 +72,12 @@ async function render(state) {
   }
 }
 
-test('真渲染 pdf：有引文无坐标 → 卡上是「未能在本页定位到引文」，且 iframe 指向 #page=3', async () => {
+test('真渲染 pdf：有引文无坐标、服务端查无此句 → 卡上是「未找到」，且 iframe 指向 #page=3', async () => {
   const html = await render({
     isPdf: true,
     pdfSrc: 'blob:fake#page=3',
     pdfLocateVisible: true,
+    pdfLocateStatus: 'missing',
     pdfLocate: { page: 3, quote: '统一社会信用代码 91310000MA1FL', rects: [] },
   })
   assert.match(html, /class="evidence-locate-card"/)

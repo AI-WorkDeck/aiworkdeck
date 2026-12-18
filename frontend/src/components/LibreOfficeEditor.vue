@@ -984,6 +984,9 @@ export default {
       this.onEvidenceDrop({ dataTransfer: { getData: (type) => (type === 'application/x-checkba-file' ? raw : '') } })
     },
     // ---- EvidenceLink：消费 pendingLocator（docx：书签优先，其次 quote 查找）----
+    // 只看不写（dev-board#2506）：打开定位只许发只动视图光标的命令（goto_bookmark / find_navigate）。
+    // 不许用 find_text_locations——它给每处匹配插 __ai_anchor_ 书签，文档变成已修改，
+    // 自动保存把原件重新导出（插件「在原文中打开」、依据窗格、文件链接、AI 引用都走这里）。
     async consumeLocator() {
       const f = this.file
       const loc = f && f.pendingLocator
@@ -999,9 +1002,20 @@ export default {
           } catch (e) { done = false }
         }
         if (!done && loc.quote) {
-          const found = await exec('find_text_locations', { keyword: String(loc.quote).slice(0, 200) })
-          const first = found && Array.isArray(found.matches) && found.matches[0]
-          if (first && first.anchorId) await exec('set_selection', { anchor: first.anchorId })
+          // 引文跨段时编辑器的查找匹配不上，退一步用第一段非空文字；再不行用第一句（至多 40 字）——
+          // 插件 ui.openFile 的引文换行已被压成空格（sanitizePluginLocator），跨段引文只能靠这一步
+          const quote = String(loc.quote).trim()
+          const keys = [quote.slice(0, 200)]
+          const firstLine = quote.split(/\s*\n\s*/).find(Boolean)
+          if (firstLine && firstLine !== quote) keys.push(firstLine.slice(0, 200))
+          const sentence = (firstLine || quote).match(/^[\s\S]*?(?:[。！？；!?;]|\.(?=\s|$))/)
+          const head = (sentence ? sentence[0] : (firstLine || quote)).slice(0, 40).trim()
+          if (head && !keys.includes(head)) keys.push(head)
+          const occurrence = Number(loc.occurrence) >= 1 ? Math.floor(Number(loc.occurrence)) : undefined
+          for (const keyword of keys) {
+            const r = await exec('find_navigate', { keyword, direction: 'next', fromStart: true, occurrence })
+            if (r && r.found) break
+          }
         }
       } catch (e) {
         this.appendLog('locator failed: ' + (e && e.message ? e.message : e))

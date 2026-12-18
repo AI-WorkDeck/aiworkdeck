@@ -345,6 +345,9 @@ jobs:
       - name: Chinese metric fonts load, stay out of the font list and never reach the saved file (dev-board#2231)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-cjk-metric-fonts
+      - name: Opening Word/Excel/PPT at a quote never marks the file modified; later edits still do (dev-board#2506)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-locator-no-write
 
   frontend:
     name: Frontend (build:h5)
