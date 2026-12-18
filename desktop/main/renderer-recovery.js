@@ -109,6 +109,7 @@ function installRendererRecovery(win, options = {}) {
   let recoveryPageCrashCount = 0
   let unresponsive = false
   let loadedAt = null
+  let hasCommittedAppPage = false
   let disposed = false
 
   function clearTimers() {
@@ -199,6 +200,7 @@ function installRendererRecovery(win, options = {}) {
 
     gone = true
     loadedAt = null
+    hasCommittedAppPage = false
     if (stableTimer) { clearTimeoutFn(stableTimer); stableTimer = null }
     try { onRendererGone(details) } catch (_) { /* ignore */ }
     log('render-process-gone', {
@@ -231,6 +233,19 @@ function installRendererRecovery(win, options = {}) {
     if (errorCode === ERR_ABORTED) return
     if (isRecoveryPageUrl(validatedURL)) return
 
+    // If a live workbench page is already committed on screen, a failed secondary
+    // main-frame navigation must not wipe open unsaved editors or bypass the quit guard.
+    const liveUrl = currentUrl()
+    const pageStillAlive = hasCommittedAppPage && !!liveUrl && liveUrl !== 'about:blank' && !isRecoveryPageUrl(liveUrl)
+    if (pageStillAlive) {
+      log('main-navigation-load-failed', {
+        errorCode,
+        errorDescription: String(errorDescription || ''),
+        ignoredBecausePageAlive: true,
+      })
+      return
+    }
+
     loadFailed = true
     loadedAt = null
     log('main-load-failed', {
@@ -249,6 +264,7 @@ function installRendererRecovery(win, options = {}) {
       gone = false
       loadFailed = false
       unresponsive = false
+      hasCommittedAppPage = false
       return
     }
     gone = false
@@ -256,6 +272,7 @@ function installRendererRecovery(win, options = {}) {
     showingRecovery = false
     recoveryPageCrashCount = 0
     unresponsive = false
+    hasCommittedAppPage = true
     loadedAt = now()
     if (attempts > 0) {
       log('renderer-recovery-loaded', { attempts })

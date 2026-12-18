@@ -2140,7 +2140,7 @@ function getDeadRendererQuitBypassReason(win, sender) {
   }
   return null
 }
-async function confirmForceQuitWhenUnresponsive(win, reason) {
+async function confirmForceQuitWhenUnresponsive(win, reason, signal) {
   const deadReason = getDeadRendererQuitBypassReason(win, win?.webContents)
   if (deadReason) return { force: true, reason: deadReason }
   const nativeDialog = typeof dialog !== 'undefined' ? dialog : null
@@ -2151,21 +2151,27 @@ async function confirmForceQuitWhenUnresponsive(win, reason) {
     try { return require('./app-language').t(pair) }
     catch (_) { return pair.en || pair.zh || '' }
   }
+  const opts = {
+    type: 'warning',
+    message: tL({ zh: '页面暂时没有响应', en: 'Page is not responding' }),
+    detail: tL({
+      zh: '可以继续等待保存完成，或立即退出（未保存的改动可能会丢失）。',
+      en: 'Wait for saving to finish, or quit now (unsaved changes may be lost).',
+    }),
+    buttons: [
+      tL({ zh: '立即退出', en: 'Quit Now' }),
+      tL({ zh: '继续等待', en: 'Wait' }),
+    ],
+    defaultId: 1,
+    cancelId: 1,
+    ...(signal ? { signal } : {}),
+  }
   try {
-    const { response } = await nativeDialog.showMessageBox(win, {
-      type: 'warning',
-      message: tL({ zh: '页面暂时没有响应', en: 'Page is not responding' }),
-      detail: tL({
-        zh: '可以继续等待保存完成，或立即退出（未保存的改动可能会丢失）。',
-        en: 'Wait for saving to finish, or quit now (unsaved changes may be lost).',
-      }),
-      buttons: [
-        tL({ zh: '立即退出', en: 'Quit Now' }),
-        tL({ zh: '继续等待', en: 'Wait' }),
-      ],
-      defaultId: 1,
-      cancelId: 1,
-    })
+    // On macOS, a sheet attached to a hidden window (after red-X close) can be invisible.
+    const visibleParent = win && !win.isDestroyed?.() && (typeof win.isVisible !== 'function' || win.isVisible()) ? win : null
+    const { response } = visibleParent
+      ? await nativeDialog.showMessageBox(visibleParent, opts)
+      : await nativeDialog.showMessageBox(opts)
     return { force: response === 0, reason: response === 0 ? `user-forced-${reason}` : reason }
   } catch (_) {
     return { force: false, reason }
@@ -2216,22 +2222,38 @@ async function prepareRendererForQuit() {
   }
   const preparation = { id: require('crypto').randomUUID(), settled: false }
   let timer
+  let currentStage = 'awaiting-ack'
+  let ackTimedOut = false
   let promptOpen = false
-  const promptOnce = (reason, onWait) => {
+  let promptController = null
+  const dismissPrompt = () => {
+    try { promptController?.abort() } catch (_) { /* ignore */ }
+    promptController = null
+  }
+  const promptOnce = (reason) => {
     if (preparation.settled || promptOpen) return
     promptOpen = true
-    confirmForceQuitWhenUnresponsive(win, reason).then((decision) => {
+    promptController = typeof AbortController === 'function' ? new AbortController() : null
+    confirmForceQuitWhenUnresponsive(win, reason, promptController?.signal).then((decision) => {
       promptOpen = false
+      promptController = null
       if (preparation.settled) return
       if (decision.force) {
         logQuitGuardBypass(decision.reason)
         preparation.resolve()
-      } else if (onWait) {
-        onWait()
+        return
+      }
+      // On Wait: preserve untimed confirming stage; otherwise ensure the 60s save deadline is armed
+      // whenever the initial ack timer already fired or a save stage is active.
+      if (currentStage !== 'confirming' && (ackTimedOut || currentStage !== 'awaiting-ack')) {
+        preparation.armSaveTimeout()
       }
     }).catch(() => {
       promptOpen = false
-      if (!preparation.settled && onWait) onWait()
+      promptController = null
+      if (!preparation.settled && currentStage !== 'confirming' && (ackTimedOut || currentStage !== 'awaiting-ack')) {
+        preparation.armSaveTimeout()
+      }
     })
   }
   preparation.promise = new Promise((resolve, reject) => {
@@ -2239,6 +2261,7 @@ async function prepareRendererForQuit() {
       if (preparation.settled) return
       preparation.settled = true
       clearTimeout(timer)
+      dismissPrompt()
       error ? reject(error) : resolve()
     }
     preparation.resolve = () => finish()
@@ -2251,18 +2274,18 @@ async function prepareRendererForQuit() {
       clearTimeout(timer)
       timer = setTimeout(() => {
         if (preparation.settled) return
+        ackTimedOut = true
         const deadReason = getDeadRendererQuitBypassReason(win, sender)
         if (deadReason) {
           logQuitGuardBypass(deadReason, { afterAckTimeoutMs: QUIT_IPC_ACK_TIMEOUT_MS })
           finish()
           return
         }
-        promptOnce('ack-timeout', () => {
-          if (!preparation.settled) preparation.armSaveTimeout()
-        })
+        promptOnce('ack-timeout')
       }, QUIT_IPC_ACK_TIMEOUT_MS)
     }
     preparation.setStage = (stage) => {
+      currentStage = stage
       clearTimeout(timer)
       if (stage !== 'confirming') preparation.armSaveTimeout()
     }
@@ -2277,9 +2300,11 @@ async function prepareRendererForQuit() {
   const onDestroyed = bypassOnLoss('renderer-destroyed-during-quit')
   const onGone = bypassOnLoss('renderer-gone-during-quit')
   const onUnresponsive = () => promptOnce('unresponsive-during-quit')
+  const onResponsive = () => dismissPrompt()
   sender.once('destroyed', onDestroyed)
   sender.once('render-process-gone', onGone)
   win.on?.('unresponsive', onUnresponsive)
+  win.on?.('responsive', onResponsive)
   try {
     try { sender.send('checkba:prepare-quit', { requestId: preparation.id }) }
     catch (error) {
@@ -2288,9 +2313,11 @@ async function prepareRendererForQuit() {
     }
     await preparation.promise
   } finally {
+    dismissPrompt()
     sender.removeListener('destroyed', onDestroyed)
     sender.removeListener('render-process-gone', onGone)
     win.removeListener?.('unresponsive', onUnresponsive)
+    win.removeListener?.('responsive', onResponsive)
     if (quitPreparation === preparation) quitPreparation = null
   }
 }

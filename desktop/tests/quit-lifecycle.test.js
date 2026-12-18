@@ -273,22 +273,25 @@ test('主动重启完整更新：原生更新器接管重开，只在停服后�
   assert.ok(!h.events.includes('exit:0'))
 })
 
-function preparationHarness({ recovery = null, dialogResponse = 1 } = {}) {
+function preparationHarness({ recovery = null, dialogResponse = 1, visible = true } = {}) {
   const handlers = {}, listeners = {}, sent = [], timers = [], cleared = new Set(), logs = [], dialogs = []
   const sender = new EventEmitter()
   sender.send = (type, data) => sent.push({ type, data })
   const win = new EventEmitter()
   win.isDestroyed = () => false
+  win.isVisible = () => visible
   win.webContents = sender
   const dialog = {
-    showMessageBox: async (_win, opts) => {
-      dialogs.push(opts)
-      const value = typeof dialogResponse === 'function' ? await dialogResponse(opts) : dialogResponse
+    showMessageBox: async (first, second) => {
+      const parent = second ? first : null
+      const opts = second || first
+      dialogs.push({ parent, opts })
+      const value = typeof dialogResponse === 'function' ? await dialogResponse(opts, parent) : dialogResponse
       return { response: value }
     },
   }
   const context = vm.createContext({
-    require, mainWindow: win, mainWindowRecovery: recovery, dialog,
+    require, mainWindow: win, mainWindowRecovery: recovery, dialog, AbortController,
     logDesktopEvent: (type, data) => logs.push({ type, data }),
     ipcMain: { on: (name, fn) => { listeners[name] = fn }, handle: (name, fn) => { handlers[name] = fn } },
     setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length }, clearTimeout: id => cleared.add(id)
@@ -532,6 +535,60 @@ test('live slow or unresponsive renderer prompts user (never silently discards u
   await preForce.prepare()
   assert.equal(preForce.dialogs.length, 1)
   assert.ok(preForce.logs.some((e) => e.type === 'quit-guard-bypassed' && e.data.reason === 'user-forced-unresponsive'))
+
+  // 5) N1 regression: unresponsive fires BEFORE 5s ack timeout while dialog is open -> clicking Wait MUST still arm the 60s deadline (never hang forever).
+  let resolveDialog1
+  const overlap = preparationHarness({ dialogResponse: () => new Promise((r) => { resolveDialog1 = r }) })
+  overlap.listeners['checkba:quit-handler-ready']({ sender: overlap.sender })
+  const overlapPending = overlap.prepare()
+  overlap.win.emit('unresponsive')
+  assert.equal(overlap.dialogs.length, 1)
+  // Ack timeout fires while the unresponsive dialog is still open (deduped).
+  overlap.timers[0].fn()
+  assert.equal(overlap.dialogs.length, 1)
+  // User clicks Wait -> 60s save deadline MUST be armed so quit cannot hang forever.
+  resolveDialog1(1)
+  await sleep(10)
+  assert.equal(overlap.timers.length, 2)
+  assert.equal(overlap.timers[1].ms, 60000)
+  overlap.timers[1].fn()
+  await assert.rejects(overlapPending, /取消退出/)
+
+  // 6) N2 regression: confirming stage arrives while ack-timeout dialog is open -> clicking Wait MUST NOT arm a 60s timer.
+  let resolveDialog2
+  const confirmRace = preparationHarness({ dialogResponse: () => new Promise((r) => { resolveDialog2 = r }) })
+  confirmRace.listeners['checkba:quit-handler-ready']({ sender: confirmRace.sender })
+  const confirmPending = confirmRace.prepare()
+  const confirmReqId = confirmRace.sent[0].data.requestId
+  confirmRace.timers[0].fn()
+  assert.equal(confirmRace.dialogs.length, 1)
+  confirmRace.handlers['checkba:quit-stage']({ sender: confirmRace.sender }, { requestId: confirmReqId, stage: 'confirming' })
+  resolveDialog2(1)
+  await sleep(10)
+  assert.equal(confirmRace.timers.length, 1, 'Wait during confirming stage must not re-arm a 60s timer')
+  confirmRace.handlers['checkba:quit-prepared']({ sender: confirmRace.sender }, { requestId: confirmReqId, ok: true })
+  await confirmPending
+
+  // 7) N3 regression: hidden Mac window uses parentless dialog (never invisible sheet) and aborts signal on responsive/finish.
+  let capturedSignal
+  const hiddenPrompt = preparationHarness({
+    visible: false,
+    dialogResponse: (opts) => new Promise((resolve) => {
+      capturedSignal = opts.signal
+      opts.signal.addEventListener('abort', () => resolve(1))
+    }),
+  })
+  hiddenPrompt.listeners['checkba:quit-handler-ready']({ sender: hiddenPrompt.sender })
+  const hiddenPending = hiddenPrompt.prepare()
+  const hiddenReqId = hiddenPrompt.sent[0].data.requestId
+  hiddenPrompt.timers[0].fn()
+  assert.equal(hiddenPrompt.dialogs.length, 1)
+  assert.equal(hiddenPrompt.dialogs[0].parent, null, 'hidden window must show a parentless dialog, not a hidden sheet')
+  assert.equal(capturedSignal.aborted, false)
+  hiddenPrompt.win.emit('responsive')
+  assert.equal(capturedSignal.aborted, true, 'responsive event must abort/dismiss the unresponsive dialog')
+  hiddenPrompt.handlers['checkba:quit-prepared']({ sender: hiddenPrompt.sender }, { requestId: hiddenReqId, ok: true })
+  await hiddenPending
 })
 
 test('before-quit hot-patch restart delegates to relaunchApp before exit(0)', async () => {

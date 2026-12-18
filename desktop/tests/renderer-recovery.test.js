@@ -179,15 +179,26 @@ test('clean-exit and quitting suppress auto-recovery; did-fail-load ignores subf
   assert.equal(h.timers.length, 0)
   assert.equal(h.recovery.getQuitBypassReason(), null)
 
-  // Main-frame real failure triggers recovery and allows quit immediately.
+  // Main-frame initial load failure triggers recovery and allows quit immediately.
   h.wc.emit('did-fail-load', {}, -6, 'ERR_FILE_NOT_FOUND', 'file:///app/index.html', true)
   assert.equal(h.recovery.getQuitBypassReason(), 'renderer-load-failed')
   assert.equal(h.timers.length, 1)
 
+  // N4 regression: if a live workbench page is already committed on screen, a failed secondary
+  // main-frame navigation must NOT mark loadFailed or schedule a reload over open unsaved editors.
+  h.runNextTimer()
+  h.wc.emit('did-finish-load')
+  assert.equal(h.recovery.getQuitBypassReason(), null)
+  const timersBefore = h.timers.length
+  h.wc.emit('did-fail-load', {}, -6, 'ERR_FILE_NOT_FOUND', 'file:///other/missing.html', true)
+  assert.equal(h.recovery.getQuitBypassReason(), null, 'failed secondary navigation must not bypass quit guard while workbench is alive')
+  assert.equal(h.timers.length, timersBefore, 'must not schedule reload over an already-loaded live workbench')
+  assert.ok(h.logs.some((e) => e.type === 'main-navigation-load-failed' && e.data.ignoredBecausePageAlive === true))
+
   // During app quit, crashes must not schedule reload.
   h.setQuitting(true)
-  h.runNextTimer()
-  assert.equal(h.getAppLoads(), 0)
+  h.wc.emit('render-process-gone', {}, { reason: 'crashed', exitCode: 1 })
+  assert.equal(h.timers.length, timersBefore)
 })
 
 test('unresponsive, activate recovery, isReadyHandlerStale, recovery crash cap, and window close timer cleanup', () => {
