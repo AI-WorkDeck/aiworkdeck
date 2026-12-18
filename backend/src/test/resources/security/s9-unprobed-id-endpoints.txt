@@ -8,6 +8,7 @@ DELETE /api/addin/git-links/{id}
 DELETE /api/agent/harness/evolutions/{id}
 DELETE /api/agent/inbox/{conversationId}/{messageId}
 DELETE /api/ai/conversation/{conversationId}
+DELETE /api/assignments/{id}
 DELETE /api/clipboard/{id}
 DELETE /api/dd-client/connections/{id}
 DELETE /api/dd/items/{itemId}
@@ -30,6 +31,7 @@ GET /api/agent/inbox/{conversationId}
 GET /api/agent/turn-cost/{conversationId}/{runId}
 GET /api/agent/undo/{conversationId}
 GET /api/ai/conversation/{conversationId}/metadata
+GET /api/assignment-entries/{id}
 GET /api/clipboard/{id}/file
 GET /api/cloud/connections/{id}/remote-projects
 GET /api/dd-client/connections/{id}/dd/**
@@ -95,6 +97,8 @@ POST /api/agent/undo/{conversationId}
 POST /api/ai/conversation/{conversationId}/fork
 POST /api/ai/conversation/{conversationId}/pin
 POST /api/ai/conversation/{conversationId}/title
+POST /api/assignment-entries/{id}/decision
+POST /api/assignment-entries/{id}/retry
 POST /api/auth/device-token/{id}/revoke
 POST /api/auth/totp/reset/{targetUserId}
 POST /api/capabilities/{slot}/rollback
@@ -188,6 +192,7 @@ POST /git/{repo}.git/git-receive-pack
 POST /git/{repo}.git/git-upload-pack
 PUT /api/account/team/members/{accountId}
 PUT /api/account/team/projects/{projectKey}/alias
+PUT /api/assignments/{id}
 PUT /api/dd/items/{itemId}/info
 PUT /api/dd/items/{itemId}/parent
 PUT /api/dd/items/{itemId}/status

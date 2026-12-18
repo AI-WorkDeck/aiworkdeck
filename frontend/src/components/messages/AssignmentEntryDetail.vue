@@ -3,7 +3,7 @@
 <!-- 交办回报（dev-board#2509）：消息中心详情区里，一次交办运行的结果。画在宿主的 notice-paper 里，自己不再套卡片。 -->
 <template>
   <div class="aed">
-    <header class="aed-heading">
+    <header>
       <div class="aed-source">
         <span>{{ sourceText }}</span>
         <span v-if="chip.text" class="aed-state" :class="'is-' + chip.tone">{{ chip.text }}</span>

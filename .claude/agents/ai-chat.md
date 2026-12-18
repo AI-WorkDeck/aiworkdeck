@@ -2194,7 +2194,7 @@ SSE query 都显式携带范围；不匹配的普通面板连接在替换 emitte
 
 **已知地雷**
 - `assignment` 作用域只由服务端签发：`ConversationIssuanceService.normalizeScope` 只认客户端可用的（诉讼可视化），交办引擎走 `issue(..., ASSIGNMENT_SCOPE)` 内部的 `normalizeInternalScope`。对话、连流、签发、会话列表点名 `assignment` 一律 400。
-- `create_assignment` 在 `ToolDisclosurePolicy.CORE` 里常驻（关键词接不住「以后对方每发来…」，桌面实测被 save_memory 记成偏好）；`save_memory` 描述与基底提示的「偏好」一条互相点名分工。交办运行（ASK + none + assignment 作用域）实拿：extract_file_text、list_attached_files、memory_list/read/search、review_files，没有 ask_user。
+- `create_assignment` 在 `ToolDisclosurePolicy.CORE` 里常驻（关键词接不住「以后对方每发来…」，桌面实测被 save_memory 记成偏好）；`save_memory` 描述点名 `create_assignment` 分工；基底提示的「偏好」一条只按 task 类目描述交办工具、不点名（网页档 `WebClientToolSurface.DENIED_TOOLS` 拒绝该工具，点名会让 `SystemPromptToolVisibilityContractTest` P7 在 web-* 档红）。交办运行（ASK + none + assignment 作用域）实拿：extract_file_text、list_attached_files、memory_list/read/search、review_files，没有 ask_user。
 - 跑到一半额度用完：落库的提示只有文字，标记只随 SSE 下发，所以编排器对 assignment 会话另记失败键（`takeAssignmentFailureKey`），运行器据此或按额度提示原文判 NO_BALANCE 并暂停。
 - 确认闸（删除确认、交办确认）的 `AskUserQuestion.withoutOther()`：事件 `allowOther:false`、标记 `other="false"`，不给「其他」输入框。
 - `AssistantAssignmentRunRepository` 的批量 update 都带 `clearAutomatically/flushAutomatically`：open-in-view 下同一请求先 update 再读，不清缓存回包就是旧的 decision。
