@@ -5,6 +5,11 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { bootZetaOffice } from '../../src/composables/zetaOfficeBoot.js'
 
+// 引擎启动前先用 document.createElement('canvas') 探 WebGL（dev-board#2491）。桩 document 给这块
+// 探针画布一个 WebGL 上下文，boot 才走得到本文件要测的路径；没有 WebGL 的拒绝见
+// lowa-unit/no-webgl-boot.test.mjs。
+const webglCanvas = () => ({ getContext: (kind) => (kind === 'webgl' ? {} : null) })
+
 function environment(t) {
   const keys = ['document', 'Module', 'ResizeObserver', 'dispatchEvent']
   const saved = new Map(keys.map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]))
@@ -13,7 +18,7 @@ function environment(t) {
   const port = { onmessage: null }
   globalThis.ResizeObserver = class { observe() {} disconnect() { disconnects++ } }
   globalThis.dispatchEvent = () => {}
-  globalThis.document = { createElement: () => ({}), body: { appendChild(s) {
+  globalThis.document = { createElement: tag => (tag === 'canvas' ? webglCanvas() : {}), body: { appendChild(s) {
     script = s
     globalThis.Module.uno_main = new Promise(resolve => { resolvePort = resolve })
   } } }
