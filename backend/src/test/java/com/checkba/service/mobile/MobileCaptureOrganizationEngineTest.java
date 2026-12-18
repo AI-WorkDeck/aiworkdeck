@@ -288,11 +288,14 @@ class MobileCaptureOrganizationEngineTest {
             return new com.checkba.service.ai.PlatformAiKeyService.Resolved("test-platform-key", "test-snapshot", null);});
         assertThrows(RuntimeException.class,()->factory.getPlatformAuxChatModel(Duration.ofSeconds(2),700,true));
         var selected=PlatformAiUserScope.call(42L,()->factory.getPlatformAuxChatModel(Duration.ofSeconds(2),700,true));
-        assertEquals(AllowedModels.QWEN_3_7_FLASH.getModelId(),selected.modelId());
-        assertEquals(selected.modelId(),((OpenAiChatModel) DsmlSafeChatModel.unwrap(selected.model())).modelName());
+        // intl account is open-weight only: images go to the intl vision model (Kimi K3) under the intl policy,
+        // never the server's BYOK default and never a non-vision auxiliary
+        assertEquals(AllowedModels.KIMI_K3.getModelId(),selected.modelId());
+        assertFalse(DsmlSafeChatModel.unwrap(selected.model()) instanceof OpenAiChatModel, "intl requests carry the provider policy");
         verify(credits).ensureCredits(42L);verify(channel).connection();
         when(auxiliary.auxModelId()).thenReturn("deepseek/deepseek-v4-flash");
-        assertThrows(RuntimeException.class,()->PlatformAiUserScope.call(42L,()->factory.getPlatformAuxChatModel(Duration.ofSeconds(2),700,true)));
+        assertEquals(AllowedModels.KIMI_K3.getModelId(),
+                PlatformAiUserScope.call(42L,()->factory.getPlatformAuxChatModel(Duration.ofSeconds(2),700,true)).modelId());
         verify(channel,times(2)).connection();verify(channel,never()).apiKey();
         when(channel.usesMachineKey(43L)).thenReturn(true);
         assertThrows(RuntimeException.class,()->PlatformAiUserScope.call(43L,()->factory.getPlatformAuxChatModel(Duration.ofSeconds(2),700,false)));

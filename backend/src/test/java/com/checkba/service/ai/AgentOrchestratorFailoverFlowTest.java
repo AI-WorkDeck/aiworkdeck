@@ -430,6 +430,69 @@ class AgentOrchestratorFailoverFlowTest {
         verify(chatModelFactory, never()).getStreamingChatModel(eq(BACKUP));
     }
 
+    private static final String TOS_BODY = "{\"error\":{\"message\":\"This request violates the provider Terms Of Service.\",\"code\":403,\"metadata\":{\"reason\":\"violation of provider Terms Of Service\"}}}";
+
+    @Test
+    @DisplayName("国际站开放权重模型：国际站平台遇到 ToS 403 不报错，改用国际站默认模型重试一次")
+    void intlTermsOfServiceRefusalRetriesOnceWithIntlDefault() {
+        String intlDefault = "deepseek/deepseek-v4-pro";
+        when(chatModelFactory.intlPlatform()).thenReturn(true);
+        when(chatModelFactory.intlDefaultModel()).thenReturn(intlDefault);
+        when(chatModelFactory.getStreamingChatModel(PRIMARY))
+                .thenReturn(new FailingModel(new dev.ai4j.openai4j.OpenAiHttpException(403, TOS_BODY)));
+        when(chatModelFactory.getStreamingChatModel(intlDefault)).thenReturn(new HealthyModel("已改用默认模型"));
+
+        run("conv-intl-tos");
+
+        verify(chatModelFactory, org.mockito.Mockito.atLeastOnce()).getStreamingChatModel(eq(intlDefault));
+        assertTrue(allText().contains(intlDefault), allText());
+        assertEquals(AgentRunStateService.RunStatus.FINISHED, runState.get("conv-intl-tos").status());
+    }
+
+    @Test
+    @DisplayName("国际站开放权重模型：安全网只重试一次——默认模型也被 ToS 拒绝时终态报错，不打转")
+    void intlTermsOfServiceSafetyNetFiresOnlyOnce() {
+        String intlDefault = "deepseek/deepseek-v4-pro";
+        when(chatModelFactory.intlPlatform()).thenReturn(true);
+        when(chatModelFactory.intlDefaultModel()).thenReturn(intlDefault);
+        when(chatModelFactory.getStreamingChatModel(PRIMARY))
+                .thenReturn(new FailingModel(new dev.ai4j.openai4j.OpenAiHttpException(403, TOS_BODY)));
+        java.util.concurrent.atomic.AtomicInteger defaultCalls = new java.util.concurrent.atomic.AtomicInteger();
+        StreamingChatLanguageModel refusedDefault = new StreamingChatLanguageModel() {
+            @Override
+            public void generate(List<ChatMessage> messages, StreamingResponseHandler<AiMessage> handler) {
+                defaultCalls.incrementAndGet();
+                handler.onError(new dev.ai4j.openai4j.OpenAiHttpException(403, TOS_BODY));
+            }
+
+            @Override
+            public void generate(List<ChatMessage> messages, List<ToolSpecification> tools,
+                                 StreamingResponseHandler<AiMessage> handler) {
+                generate(messages, handler);
+            }
+        };
+        when(chatModelFactory.getStreamingChatModel(intlDefault)).thenReturn(refusedDefault);
+
+        run("conv-intl-tos-twice");
+
+        assertEquals(1, defaultCalls.get(), "the safety net retries once, then gives up");
+        assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-intl-tos-twice").status());
+    }
+
+    @Test
+    @DisplayName("国际站开放权重模型：非国际站平台（国内/自备 Key）ToS 403 行为不变：FATAL 终态、不换模型")
+    void termsOfServiceRefusalOutsideIntlPlatformStaysFatal() {
+        when(chatModelFactory.intlPlatform()).thenReturn(false);
+        when(chatModelFactory.getStreamingChatModel(PRIMARY))
+                .thenReturn(new FailingModel(new dev.ai4j.openai4j.OpenAiHttpException(403, TOS_BODY)));
+
+        run("conv-byok-tos");
+
+        verify(chatModelFactory, never()).getStreamingChatModel(eq(BACKUP));
+        verify(chatModelFactory, never()).intlDefaultModel();
+        assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-byok-tos").status());
+    }
+
     @Test
     @DisplayName("鉴权类 FATAL 错误不换模型：重放也不会好，白换一次还多花一次调用")
     void doesNotFailoverOnFatalError() {
