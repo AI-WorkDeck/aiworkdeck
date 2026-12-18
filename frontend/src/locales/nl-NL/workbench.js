@@ -222,7 +222,7 @@ export default {
   "railLabelTmeet": "Overleg",
   "railLabelProjectIm": "Chat",
   "railLabelDesensitize": "Lakken",
-  "railLabelTabular": "Tabellen",
+  "railLabelTabular": "Tabular review",
   "railEditDoneBtn": "Klaar",
   "railEditMenuItem": "Pictogrammen ordenen",
   "leftPaneIdle": "Linkerdeelmerk inactief",

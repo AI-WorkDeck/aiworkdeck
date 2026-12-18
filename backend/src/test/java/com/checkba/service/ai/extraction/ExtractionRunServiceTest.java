@@ -330,6 +330,49 @@ class ExtractionRunServiceTest {
         assertEquals(1, model.reconcileCalls.get());
         List<Map<String, Object>> quotes = (List<Map<String, Object>>) cell.get("quotes");
         assertTrue(quotes.stream().anyMatch(q -> amended.equals(q.get("text"))));
+        // film #13：struck「原条款」不能是答案引文本身（以前 conflict.quotes 就是 quotes 的拷贝）
+        List<Map<String, Object>> old = (List<Map<String, Object>>) ((Map<String, Object>) cell.get("conflict")).get("quotes");
+        assertTrue(old.stream().noneMatch(q -> amended.equals(q.get("text"))), "superseded quote duplicates the amendment: " + old);
+    }
+
+    @Test
+    @DisplayName("film #5：运行读文件时在发起人的作用域里（扫描件识别按发起人的设置）；没调用 AI 的重读不把表的花费合计清零")
+    @SuppressWarnings("unchecked")
+    void readsAsPayerAndKeepsTableCost() throws Exception {
+        List<Long> seen = Collections.synchronizedList(new ArrayList<>());
+        readHook = id -> seen.add(com.checkba.service.ai.PlatformAiUserScope.current());
+        file(41, "合同.docx", "本合同适用新加坡法律。\n");
+        file(42, "扫描件.pdf", null);
+        model.rule = req -> req.answer("law", true, "{\"text\":\"新加坡法律\"}", "本合同适用新加坡法律。", "第一条");
+        String table = table();
+        Map<String, Object> first = awaitFinished(start(table, List.of(41L, 42L), List.of(col("law", "text", "适用法律？"))));
+        assertFalse(seen.isEmpty());
+        assertTrue(seen.stream().allMatch(u -> u != null && u == USER), "reads must run as the payer: " + seen);
+        double firstCost = ((Number) ((Map<String, Object>) first.get("cost")).get("settledCents")).doubleValue();
+        assertTrue(firstCost > 0);
+        // 只重读那份打不开的：没有调用 AI，这次运行花费 0，表的合计仍是上一次的
+        Map<String, Object> again = awaitFinished(start(table, List.of(42L), List.of(col("law", "text", "适用法律？"))));
+        assertEquals(0, ((Number) ((Map<String, Object>) again.get("counts")).get("calls")).intValue());
+        Map<String, Object> total = (Map<String, Object>) again.get("tableCost");
+        assertNotNull(total, "extract.status must report the table total");
+        assertEquals(firstCost, ((Number) total.get("cents")).doubleValue(), 1e-6);
+        assertEquals(2, total.get("runs"));
+    }
+
+    @Test
+    @DisplayName("film #20：模型给了 found:true 和标题值，理由却说「按未约定处理」：格子是 silent，没有标题值")
+    @SuppressWarnings("unchecked")
+    void notStatedConclusionIsSilent() throws Exception {
+        String line = "本证书有效期至2027年12月31日。";
+        file(40, "质量管理体系认证证书.pdf", "质量管理体系认证证书\n" + line + "\n");
+        model.rule = req -> req.answer("term", true, "{\"text\":\"有效期至2027年12月31日\"}", line,
+                "这是认证证书的有效期，不是合同期限，故按未约定处理");
+        String table = table();
+        String runId = start(table, List.of(40L), List.of(col("term", "text", "合同期限")));
+        assertEquals("done", awaitFinished(runId).get("status"));
+        Map<String, Object> cell = cellsOf(table).get("40:term");
+        assertEquals("silent", cell.get("basis"));
+        assertNull(((Map<String, Object>) cell.get("value")).get("text"));
     }
 
     @Test

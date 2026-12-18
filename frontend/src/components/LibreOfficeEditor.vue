@@ -992,6 +992,7 @@ export default {
       const loc = f && f.pendingLocator
       if (!loc || !this.ready || !this.executor || this._consumingLocator) return
       this._consumingLocator = true
+      this._locatorSelection = null
       const exec = (action, params) => this.executor.executeCommand(action, params)
       try {
         let done = false
@@ -1002,19 +1003,45 @@ export default {
           } catch (e) { done = false }
         }
         if (!done && loc.quote) {
-          // 引文跨段时编辑器的查找匹配不上，退一步用第一段非空文字；再不行用第一句（至多 40 字）——
-          // 插件 ui.openFile 的引文换行已被压成空格（sanitizePluginLocator），跨段引文只能靠这一步
+          // 截短只截在词边界（dev-board#2513）：英文按字数截会停在词中间（「…prior written con」）；
+          // 中日文、泰文等不用空格分词，逐字截就是合法边界
+          const spaced = (ch) => /[\p{L}\p{N}]/u.test(ch || '') && !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u.test(ch)
+          const cut = (s, max) => {
+            const cps = Array.from(s)
+            if (cps.length <= max) return s
+            let end = max
+            if (spaced(cps[max - 1]) && spaced(cps[max])) {
+              let i = max - 1
+              while (i > 0 && spaced(cps[i - 1])) i--
+              if (i > 0) end = i // 一整段没有空格的长词（URL 之类）就照字数截
+            }
+            return cps.slice(0, end).join('').trim()
+          }
+          // 先查整句引文（至多 500 字）；查不到再退：前 200 字 → 第一段非空文字 → 第一句（至多 40 字）。
+          // 引文跨段时编辑器的查找匹配不上，插件 ui.openFile 的引文换行已被压成空格（sanitizePluginLocator），
+          // 跨段引文只能靠第一句
           const quote = String(loc.quote).trim()
-          const keys = [quote.slice(0, 200)]
+          const keys = [cut(quote, 500)]
+          const prefix = cut(quote, 200)
+          if (!keys.includes(prefix)) keys.push(prefix)
           const firstLine = quote.split(/\s*\n\s*/).find(Boolean)
-          if (firstLine && firstLine !== quote) keys.push(firstLine.slice(0, 200))
+          if (firstLine && firstLine !== quote) {
+            const line = cut(firstLine, 500)
+            if (!keys.includes(line)) keys.push(line)
+          }
           const sentence = (firstLine || quote).match(/^[\s\S]*?(?:[。！？；!?;]|\.(?=\s|$))/)
-          const head = (sentence ? sentence[0] : (firstLine || quote)).slice(0, 40).trim()
+          const head = cut((sentence ? sentence[0] : (firstLine || quote)).trim(), 40)
           if (head && !keys.includes(head)) keys.push(head)
           const occurrence = Number(loc.occurrence) >= 1 ? Math.floor(Number(loc.occurrence)) : undefined
           for (const keyword of keys) {
-            const r = await exec('find_navigate', { keyword, direction: 'next', fromStart: true, occurrence })
-            if (r && r.found) break
+            // extendToWordEnd：上游已截在词中间的引文（表格审阅的定位句 ≤120 字）补选到词尾；
+            // contextAbove：引文上方留几行，条款标题不被滚出视口（只对 Word 生效）
+            const r = await exec('find_navigate', { keyword, direction: 'next', fromStart: true, occurrence, extendToWordEnd: true, contextAbove: true })
+            if (r && r.found) {
+              // 定位造的选区不是用户选的：不进 AI 对话框的「已选中」胶囊（isLocatorSelection）
+              if (r.text) this._locatorSelection = String(r.text).replace(/\s+/g, ' ').trim()
+              break
+            }
           }
         }
       } catch (e) {
@@ -1023,6 +1050,15 @@ export default {
         this._consumingLocator = false
         this.$emit('locator-consumed', f.id)
       }
+    },
+    // 宿主读选区（activeSelectionContext）时问一声：这段是不是打开定位刚选上的（dev-board#2513）。
+    // 是就不当用户选区；读到别的选区（用户点了别处、选了别的、打字）就作废记录，之后再选回同一段也算用户的。
+    isLocatorSelection(text) {
+      const mark = this._locatorSelection
+      if (!mark) return false
+      if (String(text || '').replace(/\s+/g, ' ').trim() === mark) return true
+      this._locatorSelection = null
+      return false
     },
     // ---- 菜单栏命令入口 ----------------------------------------------------
     // 「文档」菜单经 appMenuBridge → project-overview 的活跃编辑器 → 这里。

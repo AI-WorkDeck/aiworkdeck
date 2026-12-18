@@ -28,5 +28,8 @@ export default {
   "extractSpendTitle": "确认 AI 提取费用",
   "extractSpendBody": "“{plugin}”将调用 AI 约 {calls} 次，预计费用约 {amount}，实际金额以结算为准。是否开始提取？",
   "extractSpendBodyNoAmount": "“{plugin}”将调用 AI 约 {calls} 次，费用以结算为准。是否开始提取？",
-  "extractSpendOk": "开始提取"
+  "extractSpendOk": "开始提取",
+  "downloadSavedTo": "已保存到：{path}",
+  "downloadFailed": "文件没有保存成功，请重试。",
+  "downloadActionFailed": "无法完成操作，文件可能已被移动或删除。"
 }

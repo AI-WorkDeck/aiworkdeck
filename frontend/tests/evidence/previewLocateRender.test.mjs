@@ -56,7 +56,6 @@ async function render(state) {
       $t: (k, p) => (p ? k + JSON.stringify(p) : k),
       formatFileSize: (n) => String(n),
       formatClock: (s) => 's' + s,
-      pdfMapRectStyle: (r) => ({ left: r.x * 100 + '%', top: r.y * 100 + '%' }),
     },
   })
   // uni 的 view/text/web-view 在这儿都是未知元素，缺席的属性也只是 undefined，
@@ -78,6 +77,8 @@ test('真渲染 pdf：有引文无坐标、服务端查无此句 → 卡上是�
     pdfSrc: 'blob:fake#page=3',
     pdfLocateVisible: true,
     pdfLocateStatus: 'missing',
+    pdfLocateStatusKey: 'files.locate.quoteNotFound',
+    pdfLocateCollapsed: false,
     pdfLocate: { page: 3, quote: '统一社会信用代码 91310000MA1FL', rects: [] },
   })
   assert.match(html, /class="evidence-locate-card"/)
@@ -85,20 +86,22 @@ test('真渲染 pdf：有引文无坐标、服务端查无此句 → 卡上是�
   assert.match(html, /class="elc-miss">files\.locate\.quoteNotFound</)
   assert.match(html, /class="elc-quote">统一社会信用代码 91310000MA1FL</)
   assert.match(html, /files\.locate\.copyQuote/)
-  assert.ok(!html.includes('elc-map'), '没有坐标就不该画页位图——那才是假高亮')
+  assert.ok(!html.includes('elc-map'), '页面上不画任何框——阅读器的像素位置读不到，画了就是假高亮')
   assert.match(html, /<iframe src="blob:fake#page=3"/)
 })
 
-test('真渲染 pdf：有坐标 → 画页位图，不再显示「未能定位」', async () => {
+test('真渲染 pdf：有坐标（找到了）→ 收起的一行是引文本身，不说「未能定位」，不画页位图', async () => {
   const html = await render({
     isPdf: true,
     pdfSrc: 'blob:fake#page=3',
     pdfLocateVisible: true,
+    pdfLocateCollapsed: true,
+    pdfLocateStatusKey: '',
     pdfLocate: { page: 3, quote: '注册资本', rects: [{ x: 0.12, y: 0.3, w: 0.6, h: 0.04 }] },
   })
-  assert.match(html, /class="elc-map"/)
-  assert.match(html, /class="elc-map-rect" style="left:12%;top:30%;"/)
-  assert.ok(!html.includes('quoteNotFound'), '画得出框就不该再说定位不到')
+  assert.match(html, /class="elc-line">注册资本</)
+  assert.ok(!html.includes('elc-map'))
+  assert.ok(!html.includes('quoteNotFound'), '找到了就不该再说定位不到')
 })
 
 test('真渲染图片：定位框与工具栏（含旋转、定位框开关）都在', async () => {

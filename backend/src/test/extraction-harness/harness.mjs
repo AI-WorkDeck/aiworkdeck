@@ -131,11 +131,12 @@ const flat = cells.map(c => {
   if (c.basis === 'silent') status = 'not_found'
   else if (c.basis === 'not_read') status = 'error'
   return { file: byId[c.fileId] || c.fileId, column: titleOf[c.columnId] || c.columnId, answer: c.basis === 'clause' ? answerText(c) : '', quote, status,
-    verified: c.verified, basis: c.basis, conflict: c.conflict ? c.conflict.kind : null }
+    verified: c.verified, basis: c.basis, conflict: c.conflict ? c.conflict.kind : null, check: !!(c.value && c.value.check) }
 })
 fs.writeFileSync(path.join(args.out, 'cells.flat.json'), JSON.stringify(flat, null, 1))
 fs.writeFileSync(path.join(args.out, 'cells.raw.json'), JSON.stringify(cells, null, 1))
 fs.writeFileSync(path.join(args.out, 'run.json'), JSON.stringify({ projectId: pid, tableId: doc.id, runId, seconds, status }, null, 1))
 const count = (pred) => cells.filter(pred).length
 console.log(JSON.stringify({ cells: cells.length, clause: count(c => c.basis === 'clause'), unverified: count(c => c.basis === 'clause' && !c.verified),
-  silent: count(c => c.basis === 'silent'), notRead: count(c => c.basis === 'not_read'), conflicts: count(c => c.conflict) }))
+  silent: count(c => c.basis === 'silent'), notRead: count(c => c.basis === 'not_read'), conflicts: count(c => c.conflict),
+  check: count(c => c.value && c.value.check) }))

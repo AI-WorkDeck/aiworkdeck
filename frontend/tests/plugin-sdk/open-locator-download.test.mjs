@@ -4,6 +4,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { runHostDownload } from '../../src/utils/hostDownload.js'
 
 const source = readFileSync(new URL('../../src/components/PluginPane.vue', import.meta.url), 'utf8')
 const body = source.slice(source.indexOf('<script>') + 8, source.indexOf('</script>'))
@@ -13,8 +14,8 @@ const files = [{ id: 7, name: '合同', isFolder: true }, { id: 42, parentId: 7,
 function harness(permissions) {
   const events = [], downloads = []
   const uni = { $on() {}, $off() {}, $emit: (...args) => events.push(args) }
-  const options = new Function('getProjectFiles', 'uni', 'window', 'getAppLanguage', body)(
-    async () => files, uni, { addEventListener() {}, removeEventListener() {} }, () => 'zh-CN')
+  const options = new Function('getProjectFiles', 'uni', 'window', 'getAppLanguage', 'runHostDownload', body)(
+    async () => files, uni, { addEventListener() {}, removeEventListener() {} }, () => 'zh-CN', runHostDownload)
   const vm = { ...options.data(), projectId: 5, pluginId: 'tabular-review', permissions, $refs: {}, $emit() {} }
   for (const [key, fn] of Object.entries(options.methods)) vm[key] = fn.bind(vm)
   for (const [key, fn] of Object.entries(options.computed)) Object.defineProperty(vm, key, { get: fn.bind(vm) })

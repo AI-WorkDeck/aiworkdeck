@@ -222,7 +222,7 @@ export default {
   "railLabelTmeet": "ประชุม",
   "railLabelProjectIm": "แชท",
   "railLabelDesensitize": "ปิดบัง",
-  "railLabelTabular": "ตาราง",
+  "railLabelTabular": "การตรวจทานแบบตาราง",
   "railEditDoneBtn": "เสร็จสิ้น",
   "railEditMenuItem": "จัดเรียงไอคอน",
   "leftPaneIdle": "แผงด้านซ้ายว่างอยู่",

@@ -40,5 +40,8 @@ export default {
   "extractSpendTitle": "Подтвердите стоимость AI-извлечения",
   "extractSpendBody": "{plugin} обратится к AI примерно {calls} раз. Ориентировочная стоимость — около {amount}; итоговая сумма рассчитывается по завершении. Начать извлечение?",
   "extractSpendBodyNoAmount": "{plugin} обратится к AI примерно {calls} раз. Стоимость рассчитывается по завершении. Начать извлечение?",
-  "extractSpendOk": "Начать извлечение"
+  "extractSpendOk": "Начать извлечение",
+  "downloadSavedTo": "Сохранено: {path}",
+  "downloadFailed": "Файл не сохранён. Попробуйте ещё раз.",
+  "downloadActionFailed": "Не удалось выполнить действие. Возможно, файл перемещён или удалён."
 }

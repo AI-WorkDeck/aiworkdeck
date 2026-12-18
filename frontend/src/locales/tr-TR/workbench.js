@@ -222,7 +222,7 @@ export default {
   "railLabelTmeet": "Toplantı",
   "railLabelProjectIm": "Sohbet",
   "railLabelDesensitize": "Maskele",
-  "railLabelTabular": "Tablolar",
+  "railLabelTabular": "Tablolu İnceleme",
   "railEditDoneBtn": "Bitti",
   "railEditMenuItem": "Simgeleri düzenle",
   "leftPaneIdle": "Sol panel boşta",

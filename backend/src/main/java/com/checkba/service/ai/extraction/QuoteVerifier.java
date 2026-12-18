@@ -161,7 +161,7 @@ public final class QuoteVerifier {
             text = sb.toString();
         }
         text = text.replace('\f', '\n').strip();
-        if (text.length() > QUOTE_MAX) text = text.substring(0, QUOTE_MAX);
+        if (text.length() > QUOTE_MAX) text = cutAtWord(text, QUOTE_MAX);
         // 定位句：最长那段引文里、同一段落内最长的一截
         int[] best = spans[0];
         for (int[] s : spans) if (s[1] - s[0] > best[1] - best[0]) best = s;
@@ -186,12 +186,36 @@ public final class QuoteVerifier {
         }
         String locator = piece.substring(bestStart, bestEnd);
         if (locator.length() > LOCATOR_MAX) {
-            locator = locator.substring(0, LOCATOR_MAX).strip();
+            // 不截在词中间（film #8：「…prior written con|sent」），编辑器按它选中的范围就停在整词上
+            locator = cutAtWord(locator, LOCATOR_MAX);
         }
         int locatorAbs = bs + bestStart;
         int occurrence = occurrenceOf(locator, locatorAbs);
         Integer page = pages == null ? null : pages.pageOf(start);
         return new Match(start, end, text, locator, occurrence, page);
+    }
+
+    /**
+     * 截到最多 max 字：落在一个用空格分词的词中间（拉丁、西里尔、希腊、阿拉伯等）就退到这个词之前；
+     * 中日文、泰文等不用空格分词的按字截。退得太多（超过一半）就照字截。
+     */
+    static String cutAtWord(String s, int max) {
+        if (s.length() <= max) return s;
+        int cut = max;
+        if (wordChar(s.charAt(max - 1)) && wordChar(s.charAt(max))) {
+            int i = max - 1;
+            while (i > max / 2 && wordChar(s.charAt(i))) i--;
+            if (i > max / 2) cut = i + 1;
+        }
+        return s.substring(0, cut).strip();
+    }
+
+    private static boolean wordChar(char c) {
+        if (!Character.isLetterOrDigit(c)) return c == '\'' || c == '\u2019';
+        Character.UnicodeScript sc = Character.UnicodeScript.of(c);
+        return sc != Character.UnicodeScript.HAN && sc != Character.UnicodeScript.HIRAGANA && sc != Character.UnicodeScript.KATAKANA
+                && sc != Character.UnicodeScript.THAI && sc != Character.UnicodeScript.LAO && sc != Character.UnicodeScript.KHMER
+                && sc != Character.UnicodeScript.MYANMAR;
     }
 
     /** locator 在原文里第几处出现（按归一后的文本数，数到 absStart 这一处为止）。 */

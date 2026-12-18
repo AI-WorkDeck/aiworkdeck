@@ -222,7 +222,7 @@ export default {
   "railLabelTmeet": "Σύσκεψη",
   "railLabelProjectIm": "Μηνύματα",
   "railLabelDesensitize": "Απόκρυψη",
-  "railLabelTabular": "Πίνακες",
+  "railLabelTabular": "Πινακοποιημένος έλεγχος",
   "railEditDoneBtn": "Τέλος",
   "railEditMenuItem": "Τακτοποίηση εικονιδίων",
   "leftPaneIdle": "Το αριστερό παράθυρο είναι σε αδράνεια",

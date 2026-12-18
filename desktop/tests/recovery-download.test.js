@@ -82,7 +82,7 @@ test('will-download 真的用上了这个默认路径', () => {
   assert.match(handler[0], /recovery-download/, '没接上就仍然开在上次用过的目录')
   // BUG-34：默认路径改由 export-download.js 的 exportDefaultPath 统一算（复敏固定目录
   // 优先级最高，见 pdf-export-download-dir.test.js 的优先级用例）。
-  assert.match(handler[0], /exportDefaultPath\(\{ filename: item\.getFilename\(\), recoveryPath, sourceFilePath \}\)/,
+  assert.match(handler[0], /exportDefaultPath\(\{ filename: item\.getFilename\(\), recoveryPath, sourceFilePath, downloadFolder \}\)/,
     '复敏文件走固定目录，其它下载看导出源目录，都没有才退回原行为')
   assert.match(handler[0], /app\.getPath\('documents'\)/)
 })

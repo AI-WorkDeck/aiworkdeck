@@ -222,7 +222,7 @@ export default {
   "railLabelTmeet": "Встреча",
   "railLabelProjectIm": "Чат",
   "railLabelDesensitize": "Скрыть",
-  "railLabelTabular": "Таблицы",
+  "railLabelTabular": "Табличная проверка",
   "railEditDoneBtn": "Готово",
   "railEditMenuItem": "Упорядочить значки",
   "leftPaneIdle": "Левая панель простаивает",

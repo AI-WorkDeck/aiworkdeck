@@ -54,7 +54,7 @@ test('引文定位符：只发 find_navigate（从文档开头数），不插书
   const t = makeVm({ type: 'docx', quote: '甲方应于十日内付款' })
   await t.run()
   assertReadOnly(t.calls)
-  assert.deepEqual(t.calls, [['find_navigate', { keyword: '甲方应于十日内付款', direction: 'next', fromStart: true, occurrence: undefined }]])
+  assert.deepEqual(t.calls, [['find_navigate', { keyword: '甲方应于十日内付款', direction: 'next', fromStart: true, occurrence: undefined, extendToWordEnd: true, contextAbove: true }]])
   assert.deepEqual(t.emitted, [['locator-consumed', 42]])
 })
 
@@ -69,11 +69,11 @@ test('occurrence 原样带给 find_navigate（第 n 处），非法值不带', a
   assert.equal(bad.calls[0][1].occurrence, undefined)
 })
 
-test('引文超长截到 200 字；跨段引文找不到时退用第一段', async () => {
+test('先查整句引文（至多 500 字），找不到再退前 200 字；跨段引文找不到时退用第一段', async () => {
   const long = '甲'.repeat(260)
-  const t = makeVm({ type: 'docx', quote: long })
+  const t = makeVm({ type: 'docx', quote: long }, (a, p) => ({ success: true, found: p.keyword.length === 200 }))
   await t.run()
-  assert.equal(t.calls[0][1].keyword.length, 200)
+  assert.deepEqual(t.calls.map(([, p]) => p.keyword.length), [260, 200])
   const multi = makeVm({ type: 'docx', quote: '第四条 付款\n  甲方应于十日内付款' }, (a, p) => ({ success: true, found: !p.keyword.includes('\n') }))
   await multi.run()
   assertReadOnly(multi.calls)
@@ -87,11 +87,11 @@ test('插件引文换行已压成空格、整句跨段找不到：退用第一�
   await t.run()
   assertReadOnly(t.calls)
   assert.deepEqual(t.calls.map(([, p]) => p.keyword), [quote, '第四条 付款。'])
-  // 没有句号的长引文：截前 40 字
+  // 没有句号的长引文：截前 40 字，截在词边界（dev-board#2513，locator-quote-cut.test.mjs）
   const long = 'Clause twelve covers the limitation of liability for indirect losses arising'
   const l = makeVm({ type: 'docx', quote: long }, (a, p) => ({ success: true, found: p.keyword.length <= 40 }))
   await l.run()
-  assert.deepEqual(l.calls.map(([, p]) => p.keyword), [long, long.slice(0, 40).trim()])
+  assert.deepEqual(l.calls.map(([, p]) => p.keyword), [long, 'Clause twelve covers the limitation of'])
   // 英文句点：句末的点才算，小数点不算
   const en = makeVm({ type: 'docx', quote: 'Rate is 4.5 per cent. The Buyer shall pay.' }, () => ({ success: true, found: false }))
   await en.run()

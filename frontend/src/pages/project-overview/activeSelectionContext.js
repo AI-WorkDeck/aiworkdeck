@@ -58,6 +58,10 @@ export function buildActiveSelectionChip(activeSelection, activeDocChip) {
   }
 }
 
+function isLocatorSelection(inst, text) {
+  try { return typeof inst.isLocatorSelection === 'function' && inst.isLocatorSelection(text) === true } catch (e) { return false }
+}
+
 /**
  * 从当前活跃编辑器实例（LOWA Writer 或 PlainTextEditor）读取当前选区文本。
  *
@@ -85,6 +89,9 @@ export async function readActiveSelection(libreRefs, plainTextRefs, { side, file
       const text = (res && res.success !== false && res.hasSelection !== false)
         ? normalizeSelectionText(res.text)
         : ''
+      // 打开定位（插件「在原文中打开」、依据窗格、AI 引用）选上的引文不是用户选的，不做成胶囊（dev-board#2513）。
+      // 空选区也要问一声：用户点了别处，定位的记录就作废，之后再手动选同一段才算用户的
+      if (isLocatorSelection(inst, text)) return { fileId: id, text: '' }
       return { fileId: id, text }
     } catch (e) {
       return { fileId: id, text: '' }
@@ -135,7 +142,10 @@ export async function readActivePointer(libreRefs, { side, fileId } = {}) {
       // 发送路径等不起：office 线程正忙（AI 修订风暴、整篇导出）时 800ms 内拿不到就放弃，
       // 退回只带选区文字的旧行为，不拖住发送。
       const res = await inst.executor.executeCommand('get_ai_pointer', {}, { background: true, timeoutMs: POINTER_READ_TIMEOUT_MS })
-      return res && res.success !== false ? res : null
+      if (!res || res.success === false) return null
+      // 定位选上的引文同样不随消息发出（与胶囊一致）；退回 null = 不带选区
+      if (res.kind === 'selection' && isLocatorSelection(inst, res.selectionText)) return null
+      return res
     } catch (e) {
       return null
     }

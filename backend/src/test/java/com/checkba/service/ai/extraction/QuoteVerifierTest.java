@@ -115,4 +115,24 @@ class QuoteVerifierTest {
             assertEquals(10_000, m.occurrence());
         });
     }
+
+    @Test
+    @DisplayName("film #8：定位句超过 120 字时不截在英文单词中间（以前停在「…prior written con」）")
+    void locatorQuoteEndsOnAWord() {
+        String clause = "5.1.1 Neither Party may assign or transfer any of its rights or obligations under this Agreement without the "
+                + "prior written consent of the other Party, which consent shall not be unreasonably withheld or delayed.";
+        QuoteVerifier v = new QuoteVerifier("5. ASSIGNMENT\n" + clause + "\n6. NOTICES\n");
+        QuoteVerifier.Match m = v.verify(clause);
+        assertNotNull(m);
+        String loc = m.locatorQuote();
+        assertTrue(loc.length() <= QuoteVerifier.LOCATOR_MAX);
+        assertTrue(clause.startsWith(loc));
+        char next = clause.charAt(loc.length());
+        assertTrue(!Character.isLetterOrDigit(next), "locator stops mid-word: \"" + loc + "|" + clause.substring(loc.length(), loc.length() + 6) + "\"");
+        // 中文照字截满
+        String zh = "任何一方未经对方事先书面同意，不得将本合同项下的全部或部分权利义务转让给任何第三方；但向其关联方转让的，只需提前十日书面通知对方，"
+                + "且转让方应对受让方的履约承担连带责任。双方另有书面约定的除外，本条在合同终止后继续有效，对双方的承继者同样具有约束力。";
+        QuoteVerifier.Match z = new QuoteVerifier(zh).verify(zh);
+        assertEquals(QuoteVerifier.LOCATOR_MAX, z.locatorQuote().length());
+    }
 }

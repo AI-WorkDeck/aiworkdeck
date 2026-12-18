@@ -40,5 +40,8 @@ export default {
   "extractSpendTitle": "AI 추출 비용 확인",
   "extractSpendBody": "{plugin}에서 AI를 약 {calls}회 호출합니다. 예상 비용은 약 {amount}이며 실제 금액은 정산 시 확정됩니다. 추출을 시작할까요?",
   "extractSpendBodyNoAmount": "{plugin}에서 AI를 약 {calls}회 호출합니다. 비용은 정산 시 확정됩니다. 추출을 시작할까요?",
-  "extractSpendOk": "추출 시작"
+  "extractSpendOk": "추출 시작",
+  "downloadSavedTo": "저장 위치: {path}",
+  "downloadFailed": "파일을 저장하지 못했습니다. 다시 시도해 주세요.",
+  "downloadActionFailed": "작업을 완료할 수 없습니다. 파일이 이동되었거나 삭제되었을 수 있습니다."
 }

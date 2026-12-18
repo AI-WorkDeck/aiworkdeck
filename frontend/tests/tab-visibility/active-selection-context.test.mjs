@@ -144,4 +144,29 @@ describe('Writer 指针 (get_ai_pointer)', () => {
     const bad = mk({ executor: { executeCommand: async () => { throw new Error('x') } } })
     assert.equal(await readActivePointer({ 'left:7': bad }, { side: 'left', fileId: 7 }), null)
   })
+
+  it('打开定位选上的引文不是用户选区：不做胶囊、不随消息发出（dev-board#2513）', async () => {
+    const QUOTE = 'Neither Party may assign or transfer any of its rights'
+    const mk = (res, isLocatorSelection) => ({
+      ready: true, file: { id: 9 }, docKind: 'writer', isLocatorSelection,
+      executor: { executeCommand: async () => res },
+    })
+    const asked = []
+    const fromLocator = (t) => { asked.push(t); return t === QUOTE }
+    // 胶囊
+    assert.deepEqual(await readActiveSelection({ 'left:9': mk({ success: true, text: QUOTE }, fromLocator) }, {}, { side: 'left', fileId: 9 }), { fileId: 9, text: '' })
+    assert.deepEqual(await readActiveSelection({ 'left:9': mk({ success: true, text: 'prior written consent' }, fromLocator) }, {}, { side: 'left', fileId: 9 }), { fileId: 9, text: 'prior written consent' })
+    // 发送时的实时指针
+    assert.equal(await readActivePointer({ 'left:9': mk({ success: true, kind: 'selection', selectionText: QUOTE }, fromLocator) }, { side: 'left', fileId: 9 }), null)
+    assert.equal((await readActivePointer({ 'left:9': mk({ success: true, kind: 'selection', selectionText: 'other' }, fromLocator) }, { side: 'left', fileId: 9 })).kind, 'selection')
+    assert.equal((await readActivePointer({ 'left:9': mk({ success: true, kind: 'cursor', paragraphText: '段' }, fromLocator) }, { side: 'left', fileId: 9 })).kind, 'cursor')
+    assert.deepEqual(asked, [QUOTE, 'prior written consent', QUOTE, 'other'])
+    // 空选区（用户点了别处）也要交给实例判断，让它作废定位记录
+    asked.length = 0
+    await readActiveSelection({ 'left:9': mk({ success: true, text: '' }, fromLocator) }, {}, { side: 'left', fileId: 9 })
+    assert.deepEqual(asked, [''])
+    // 旧实例没有这个方法、或方法抛错：照旧
+    assert.deepEqual(await readActiveSelection({ 'left:9': mk({ success: true, text: QUOTE }) }, {}, { side: 'left', fileId: 9 }), { fileId: 9, text: QUOTE })
+    assert.deepEqual(await readActiveSelection({ 'left:9': mk({ success: true, text: QUOTE }, () => { throw new Error('x') }) }, {}, { side: 'left', fileId: 9 }), { fileId: 9, text: QUOTE })
+  })
 })

@@ -265,6 +265,10 @@ contextBridge.exposeInMainWorld('checkbaDesktop', {
     // BUG-34：导出 PDF 前报一次源文件的绝对路径，存盘对话框默认展开到它所在的目录
     // （而不是系统「上次用过的目录」）。一次性消费，见 main/export-download.js。
     setNextExportSource: (filePath) => ipcRenderer.invoke('fs:setNextExportSource', { filePath }),
+    // 插件导出（files.download）：存盘对话框默认开在项目文件夹。只作用于文件名相同的下一次下载。
+    setNextDownloadFolder: (dirPath, filename) => ipcRenderer.invoke('fs:setNextDownloadFolder', { dirPath, filename }),
+    // 存完后「打开 / 在访达中显示」：action 为 'open' | 'reveal'，path 只认主进程记下的已完成存盘路径。
+    actOnSavedDownload: (action, path) => ipcRenderer.invoke('fs:actOnSavedDownload', { action, path }),
     // BUG-34：下载项结束（completed / cancelled / interrupted）的回报，导出成功提示等它。
     // 载荷 { filename, savePath, state }；返回退订函数。
     onDownloadDone: (handler) => {

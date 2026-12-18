@@ -40,5 +40,8 @@ export default {
   "extractSpendTitle": "Conferma il costo dell'estrazione IA",
   "extractSpendBody": "{plugin} chiamerà l'IA circa {calls} volte, con un costo stimato di circa {amount}. L'importo definitivo viene addebitato al termine. Avviare l'estrazione?",
   "extractSpendBodyNoAmount": "{plugin} chiamerà l'IA circa {calls} volte. Il costo viene addebitato al termine. Avviare l'estrazione?",
-  "extractSpendOk": "Avvia estrazione"
+  "extractSpendOk": "Avvia estrazione",
+  "downloadSavedTo": "Salvato in: {path}",
+  "downloadFailed": "Il file non è stato salvato. Riprova.",
+  "downloadActionFailed": "Operazione non riuscita. Il file potrebbe essere stato spostato o eliminato."
 }

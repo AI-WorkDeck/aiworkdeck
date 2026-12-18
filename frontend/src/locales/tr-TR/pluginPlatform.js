@@ -40,5 +40,8 @@ export default {
   "extractSpendTitle": "AI çıkarma maliyetini onaylayın",
   "extractSpendBody": "{plugin}, AI hizmetini yaklaşık {calls} kez çağıracak; tahmini maliyet yaklaşık {amount}. Kesin tutar işlem bitince hesaplanır. Çıkarma başlatılsın mı?",
   "extractSpendBodyNoAmount": "{plugin}, AI hizmetini yaklaşık {calls} kez çağıracak. Maliyet işlem bitince hesaplanır. Çıkarma başlatılsın mı?",
-  "extractSpendOk": "Çıkarmayı Başlat"
+  "extractSpendOk": "Çıkarmayı Başlat",
+  "downloadSavedTo": "Şuraya kaydedildi: {path}",
+  "downloadFailed": "Dosya kaydedilmedi. Lütfen tekrar deneyin.",
+  "downloadActionFailed": "Bu işlem yapılamadı. Dosya taşınmış veya silinmiş olabilir."
 }

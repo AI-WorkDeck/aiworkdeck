@@ -13,7 +13,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { parsePdfLocator, parseImageRect, parseMediaStartSec } from '../../src/utils/evidenceLocator.js'
+import { parsePdfLocator, pdfQuoteFragment, parseImageRect, parseMediaStartSec } from '../../src/utils/evidenceLocator.js'
 
 const SRC = readFileSync(new URL('../../src/components/FilePreview.vue', import.meta.url), 'utf8')
 
@@ -21,7 +21,8 @@ const SRC = readFileSync(new URL('../../src/components/FilePreview.vue', import.
 function pickMethod(name) {
   const m = SRC.match(new RegExp('\\n    ' + name + '\\(([^)]*)\\) \\{\\n([\\s\\S]*?)\\n    \\},'))
   assert.ok(m, 'FilePreview.vue 里找不到方法 ' + name)
-  return new Function(m[1], m[2])
+  // 方法体里用到的模块级 import（pdfQuoteFragment）作为第一个参数注入
+  return new Function('pdfQuoteFragment', m[1], m[2])
 }
 
 function makeVm(locator, opts = {}) {
@@ -35,6 +36,8 @@ function makeVm(locator, opts = {}) {
     evidenceRectVisible: false,
     evidenceRectUndimmed: false,
     pdfLocateVisible: false,
+    pdfViewerPage: null,
+    pdfViewerFragment: '',
     imageNaturalWidth: opts.natW || 0,
     imageNaturalHeight: opts.natH || 0,
     imageScale: 1,
@@ -54,8 +57,8 @@ function makeVm(locator, opts = {}) {
   Object.defineProperty(vm, 'imageLocatorRect', { get: () => parseImageRect(vm.appliedLocator) })
   Object.defineProperty(vm, 'mediaLocatorSec', { get: () => parseMediaStartSec(vm.appliedLocator) })
   for (const name of ['applyLocator', 'relocateMedia', 'clearEvidenceRectTimers', 'toggleEvidenceRect',
-    'hideEvidenceRect', 'closePdfLocate', 'pdfMapRectStyle', 'pdfSrc']) {
-    vm[name] = pickMethod(name).bind(vm)
+    'hideEvidenceRect', 'closePdfLocate', 'pdfSrc']) {
+    vm[name] = pickMethod(name).bind(vm, pdfQuoteFragment)
   }
   // 没坐标时到后端查引文位置（async，契约用例在 pdf-locate-card.test.mjs），这里只验控制流
   vm.lookups = []
@@ -76,7 +79,7 @@ function makeVm(locator, opts = {}) {
 
 test('pdf 定位实例：{type:pdf, page:3, quote} → 跳第 3 页、引文卡亮起、无 rects 时如实报未定位', () => {
   const vm = makeVm({ type: 'pdf', page: 3, quote: '统一社会信用代码 91310000MA1FL…' })
-  assert.equal(vm.pdfSrc(), 'blob:fake#page=3', '#page= 必须拼上，跳页靠它')
+  assert.equal(vm.pdfSrc(), 'blob:fake#page=3&' + pdfQuoteFragment('统一社会信用代码 91310000MA1FL…'), '#page= 必须拼上，跳页靠它；引文片段让阅读器高亮')
   assert.equal(vm.pdfLocateVisible, true)
   assert.equal(vm.pdfLocate.page, 3)
   assert.equal(vm.pdfLocate.quote, '统一社会信用代码 91310000MA1FL…')
@@ -88,12 +91,11 @@ test('pdf 定位实例：{type:pdf, page:3, quote} → 跳第 3 页、引文卡�
   assert.equal(vm.pdfLocateVisible, false)
 })
 
-test('pdf 定位实例：带 rects 时按归一化坐标落成百分比，不掺猜测', () => {
+test('pdf 定位实例：带 rects 时不查后端；页面上不画框（阅读器的像素位置读不到），高亮交给阅读器的文字片段', () => {
   const vm = makeVm({ type: 'pdf', page: 3, quote: '注册资本', rects: [{ page: 3, x: 0.12, y: 0.3, w: 0.6, h: 0.04 }] })
   assert.equal(vm.pdfLocate.rects.length, 1)
-  assert.deepEqual(vm.pdfMapRectStyle(vm.pdfLocate.rects[0]), {
-    left: '12%', top: '30%', width: '60%', height: '4%',
-  })
+  assert.equal(vm.pdfSrc(), 'blob:fake#page=3&' + pdfQuoteFragment('注册资本'))
+  assert.equal(vm.evidenceRectVisible, false)
 })
 
 test('pdf 定位实例：locator 只有类型（OCR 什么都没给）→ 卡不出现，退化成只打开文件', () => {
