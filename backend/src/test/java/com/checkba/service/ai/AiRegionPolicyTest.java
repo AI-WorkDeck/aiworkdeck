@@ -3,7 +3,6 @@
 package com.checkba.service.ai;
 
 import com.checkba.config.AiRegionProperties;
-import com.checkba.model.ai.AgentMode;
 import com.checkba.service.account.AccountTransport;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -80,7 +79,6 @@ class AiRegionPolicyTest {
         p.record(null, region);
         for (String id : List.of("anthropic/claude-sonnet-5.5", "openai/gpt-5.6-terra", "google/gemini-3.6-flash")) {
             assertEquals(REGION, p.platform(id), country + " " + id);
-            assertEquals(REGION, p.byok(id), country + " " + id);
         }
     }
 
@@ -89,12 +87,10 @@ class AiRegionPolicyTest {
     void unknownDenies() {
         AiRegionPolicy p = AiRegionFixtures.observed(null, "anthropic");
         assertEquals(REGION, p.platform("anthropic/claude-sonnet-5.5"));
-        assertEquals(REGION, p.byok("anthropic/claude-sonnet-5.5"));
         AiRegionPolicy q = AiRegionFixtures.observed("US", "anthropic");
         assertEquals(OK, q.platform("anthropic/claude-sonnet-5.5"));
         q.record(null, null); // older website: no aiRegion in the key response
         assertEquals(OFF, q.platform("anthropic/claude-sonnet-5.5"));
-        assertEquals(REGION, q.byok("anthropic/claude-sonnet-5.5"));
     }
 
     @Test
@@ -108,18 +104,19 @@ class AiRegionPolicyTest {
         assertEquals(OK, p.platform("anthropic/claude-sonnet-5.5"));
         p.clock = () -> now.plus(Duration.ofHours(25));
         assertEquals(OFF, p.platform("anthropic/claude-sonnet-5.5"));
-        assertEquals(REGION, p.byok("anthropic/claude-sonnet-5.5"));
         assertEquals(1, refreshes.get());
     }
 
     @Test
-    @DisplayName("BYOK: country list only (no account switch); no observed country → deny")
-    void byok() {
-        assertEquals(OK, AiRegionFixtures.observed("US").byok("anthropic/claude-sonnet-5.5"));
-        assertEquals(OK, AiRegionFixtures.observed("VE").byok("google/gemini-3.6-flash"));
-        assertEquals(REGION, AiRegionFixtures.observed("VE").byok("anthropic/claude-sonnet-5.5"));
-        assertEquals(REGION, AiRegionPolicy.withDefaults().byok("anthropic/claude-sonnet-5.5"));
-        assertEquals(OK, AiRegionPolicy.withDefaults().byok("deepseek/deepseek-v4-flash"));
+    @DisplayName("team server: open-weight only, no region recorded even with a supported country and the switch on")
+    void teamServerIsOutsideTheGate() {
+        AiRegionPolicy p = AiRegionPolicy.withDefaults();
+        p.setLocalModeForTest(false);
+        p.record(null, AiRegionFixtures.aiRegion("US", "anthropic"));
+        p.record(7L, AiRegionFixtures.aiRegion("US", "anthropic"));
+        assertNull(p.current(), "nothing cached on a team server");
+        assertEquals(OFF, p.platform("anthropic/claude-sonnet-5.5"));
+        assertEquals(OK, p.platform("deepseek/deepseek-v4-pro"));
     }
 
     @Test
@@ -130,7 +127,6 @@ class AiRegionPolicyTest {
         p.setNetworkRegionServiceForTest(n);
         when(n.effectiveRegion()).thenReturn(AllowedModels.Region.GLOBAL);
         assertEquals(REGION, p.platform("anthropic/claude-sonnet-5.5"));
-        assertEquals(REGION, p.byok("anthropic/claude-sonnet-5.5"));
         when(n.effectiveRegion()).thenReturn(AllowedModels.Region.INTERNATIONAL);
         assertEquals(OK, p.platform("anthropic/claude-sonnet-5.5"));
         // an international client signal never widens a denied country
@@ -190,22 +186,5 @@ class AiRegionPolicyTest {
                 catalog(AiRegionFixtures.observed("HK", "anthropic")).resolve("anthropic/claude-sonnet-5.5"));
         assertEquals("anthropic/claude-sonnet-5.5",
                 catalog(AiRegionFixtures.observed("US", "anthropic")).resolve("anthropic/claude-sonnet-5.5"));
-    }
-
-    @Test
-    @DisplayName("Auto (BYOK): a denied country never gets a closed-weight pick")
-    void autoPicksOnlyAllowed() {
-        SmartModelRouter router = new SmartModelRouter();
-        router.setRegionPolicyForTest(AiRegionFixtures.observed("HK"));
-        for (String msg : List.of("对比这两份协议的违约责任条款差异", "你好")) {
-            for (AgentMode mode : AgentMode.values()) {
-                SmartModelRouter.RouteDecision d = router.route("auto", msg, mode, List.of(), null, List.of(),
-                        AllowedModels.Region.INTERNATIONAL);
-                assertFalse(AiRegionPolicy.isClosedWeight(d.effectiveModelId()), msg + " " + mode + " " + d.effectiveModelId());
-            }
-        }
-        router.setRegionPolicyForTest(AiRegionFixtures.observed("US"));
-        assertTrue(AiRegionPolicy.isClosedWeight(router.route("auto", "对比这两份协议的违约责任条款差异", AgentMode.PLAN,
-                List.of(), null, List.of(), AllowedModels.Region.INTERNATIONAL).effectiveModelId()));
     }
 }

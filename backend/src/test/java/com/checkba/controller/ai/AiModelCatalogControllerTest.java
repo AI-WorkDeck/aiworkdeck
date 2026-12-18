@@ -38,12 +38,6 @@ import static org.mockito.Mockito.when;
  */
 class AiModelCatalogControllerTest {
 
-    /** These cases exercise the listing for a user whose country allows closed-weight BYOK models (item 302). */
-    private static AiModelCatalogController us(AiModelCatalogController c) {
-        c.setRegionPolicyForTest(com.checkba.service.ai.AiRegionFixtures.observed("US"));
-        return c;
-    }
-
     @SuppressWarnings("unchecked")
     private Map<String, Object> body(AllowedModels.Region region) {
         NetworkRegionService regionService = mock(NetworkRegionService.class);
@@ -59,7 +53,7 @@ class AiModelCatalogControllerTest {
         // 鉴权是静态入口（AuthController.getUserIdFromSession），单测里桩掉它是本仓既有做法
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("session-ok")).thenReturn(1L);
-            ResponseEntity<?> response = us(new AiModelCatalogController(regionService, factory))
+            ResponseEntity<?> response = new AiModelCatalogController(regionService, factory)
                     .listModels("session-ok");
             assertEquals(200, response.getStatusCode().value());
             return (Map<String, Object>) response.getBody();
@@ -121,7 +115,7 @@ class AiModelCatalogControllerTest {
                 .thenAnswer(inv -> AllowedModels.supportsVision(inv.getArgument(0)));
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession(null)).thenReturn(null);
-            ResponseEntity<?> response = us(new AiModelCatalogController(regionService, factory))
+            ResponseEntity<?> response = new AiModelCatalogController(regionService, factory)
                     .listModels(null);
             assertEquals(401, response.getStatusCode().value());
         }
@@ -146,7 +140,7 @@ class AiModelCatalogControllerTest {
                 .thenAnswer(inv -> new ChatModelFactory.ResolvedTarget(provider, inv.getArgument(0)));
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("session-ok")).thenReturn(1L);
-            ResponseEntity<?> response = us(new AiModelCatalogController(regionService, factory, priceService))
+            ResponseEntity<?> response = new AiModelCatalogController(regionService, factory, priceService)
                     .listModels("session-ok");
             return (Map<String, Object>) response.getBody();
         }
@@ -236,7 +230,7 @@ class AiModelCatalogControllerTest {
         ModelPriceDisplayService price = rateService(CNY_RATE);
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("session-ok")).thenReturn(1L);
-            Map<String, Object> response = (Map<String, Object>) us(new AiModelCatalogController(region, factory, price))
+            Map<String, Object> response = (Map<String, Object>) new AiModelCatalogController(region, factory, price)
                     .listModels("session-ok").getBody();
             Map<String, Object> display = (Map<String, Object>) response.get("priceDisplay");
             assertEquals("unknown", display.get("channel"));
@@ -277,7 +271,7 @@ class AiModelCatalogControllerTest {
                 "USD", 1, 1.2, "reported", "live", "2026-10-29T00:00:00Z"));
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("session-ok")).thenReturn(1L);
-            Map<String, Object> response = (Map<String, Object>) us(new AiModelCatalogController(region, factory, price))
+            Map<String, Object> response = (Map<String, Object>) new AiModelCatalogController(region, factory, price)
                     .listModels("session-ok").getBody();
             List<Map<String, Object>> rows = (List<Map<String, Object>>) response.get("models");
             for (Map<String, Object> row : rows) {
@@ -324,7 +318,7 @@ class AiModelCatalogControllerTest {
                         "qwen3.8-max", "Qwen3.8-Max", "Alibaba Cloud", 262_144, 32_768, true, true, 12, 36, false))));
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("session-ok")).thenReturn(1L);
-            ResponseEntity<?> response = us(new AiModelCatalogController(mock(NetworkRegionService.class), factory))
+            ResponseEntity<?> response = new AiModelCatalogController(mock(NetworkRegionService.class), factory)
                     .listModels("session-ok");
             Map<String, Object> pd = (Map<String, Object>) ((Map<String, Object>) response.getBody()).get("priceDisplay");
             assertEquals("CNY", pd.get("listCurrency"));
@@ -332,30 +326,6 @@ class AiModelCatalogControllerTest {
             assertEquals(1.2, ((Number) pd.get("marginMultiplier")).doubleValue(), 1e-9);
             Map<String, Object> model = ((List<Map<String, Object>>) ((Map<String, Object>) response.getBody()).get("models")).get(0);
             assertEquals(14.4, ((Number) model.get("displayInputPerM")).doubleValue(), 1e-9);
-        }
-    }
-
-    @Test
-    @DisplayName("item 302: BYOK with no observed country hides closed-weight models and flags regionLimited; US does not")
-    @SuppressWarnings("unchecked")
-    void byokRegionHidesClosedWeightAndFlagsTheNotice() {
-        NetworkRegionService regionService = mock(NetworkRegionService.class);
-        ChatModelFactory factory = mock(ChatModelFactory.class);
-        when(factory.resolveDefaultModel()).thenReturn(AllowedModels.CLAUDE_SONNET_5_5.getModelId());
-        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
-            auth.when(() -> AuthController.getUserIdFromSession("session-ok")).thenReturn(1L);
-            AiModelCatalogController c = new AiModelCatalogController(regionService, factory);
-            Map<String, Object> denied = (Map<String, Object>) c.listModels("session-ok").getBody();
-            List<String> ids = ((List<Map<String, Object>>) denied.get("models")).stream().map(m -> (String) m.get("id")).toList();
-            assertTrue(ids.stream().noneMatch(com.checkba.service.ai.AiRegionPolicy::isClosedWeight), ids.toString());
-            assertTrue(ids.contains(AllowedModels.GROK_4_5.getModelId()), "x-ai is not a closed-weight family here");
-            assertEquals(true, denied.get("regionLimited"));
-            org.junit.jupiter.api.Assertions.assertFalse(com.checkba.service.ai.AiRegionPolicy.isClosedWeight((String) denied.get("defaultModel")),
-                    "a denied saved default falls back silently");
-            c.setRegionPolicyForTest(com.checkba.service.ai.AiRegionFixtures.observed("US"));
-            Map<String, Object> us = (Map<String, Object>) c.listModels("session-ok").getBody();
-            assertEquals(false, us.get("regionLimited"));
-            assertEquals(AllowedModels.CLAUDE_SONNET_5_5.getModelId(), us.get("defaultModel"));
         }
     }
 }

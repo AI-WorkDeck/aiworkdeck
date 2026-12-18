@@ -936,7 +936,7 @@ public class ChatModelFactory {
         }
 
         if (AllowedModels.isAllowed(targetModel)) {
-            return new ResolvedTarget(AiModelProperties.Provider.OPENROUTER, guardByok(targetModel));
+            return new ResolvedTarget(AiModelProperties.Provider.OPENROUTER, targetModel);
         }
 
         // 供应商为 OPENROUTER 时，空/非白名单的 modelId 统一走 OpenRouter 默认模型，
@@ -947,7 +947,7 @@ public class ChatModelFactory {
                 log.warn("Model '{}' is not in the allowed list, falling back to OpenRouter default: {}",
                         targetModel, defaultModel);
             }
-            return new ResolvedTarget(AiModelProperties.Provider.OPENROUTER, guardByok(defaultModel));
+            return new ResolvedTarget(AiModelProperties.Provider.OPENROUTER, defaultModel);
         }
 
         // 剩下只有 OLLAMA 一档（本地/实验，只支持 ASK 模式）
@@ -976,18 +976,6 @@ public class ChatModelFactory {
         if (!AiRegionPolicy.isClosedWeight(modelId) || regionPolicy().allowsPlatform(modelId)) return modelId;
         if (platformAiChannel != null && platformAiChannel.isBailian()) return modelId;
         String fallback = intlDefaultModel();
-        log.info("Model {} is not available in this region, using {}", modelId, fallback);
-        return fallback;
-    }
-
-    /**
-     * Final guard for BYOK: a closed-weight id the country list denies is replaced by the BYOK default, and if that is
-     * denied too, by the shipped open-weight default.
-     */
-    public String guardByok(String modelId) {
-        if (regionPolicy().allowsByok(modelId)) return modelId;
-        String fallback = AllowedModels.canonicalModelId(getSetting("ai.defaultModel", aiModelProperties.getOpenRouter().getDefaultModel()));
-        if (!AllowedModels.isAllowed(fallback) || !regionPolicy().allowsByok(fallback)) fallback = AllowedModels.DEEPSEEK_V4_FLASH.getModelId();
         log.info("Model {} is not available in this region, using {}", modelId, fallback);
         return fallback;
     }

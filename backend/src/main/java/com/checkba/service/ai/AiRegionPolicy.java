@@ -5,6 +5,7 @@ package com.checkba.service.ai;
 import com.checkba.config.AiRegionProperties;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
@@ -26,8 +27,10 @@ import java.util.function.Supplier;
  * the country is also on the desktop copy of the list and not CN/HK/MO, and no client signal narrows it.
  * With every switch off (today) this is exactly the 0.95.1 behaviour: every closed-weight model is hidden.
  *
- * <p><b>BYOK</b> (the user's own OpenRouter key): the account switch does not apply; the country list does, using the
- * server-observed country from the latest key exchange. No observed country → deny.
+ * <p><b>BYOK</b> is not gated (GM decision 2026-12-17): the user's own key is left to the providers.
+ *
+ * <p><b>Team servers</b> ({@code security.local-mode=false}) are outside the gate: the platform channel gets open-weight
+ * models only, and no region is recorded or cached on the server.
  *
  * <p>Client-reported signals (OS locale, timezone, {@code ai.networkRegion}, {@link NetworkRegionService}) may only narrow.
  * Open-weight models are never affected.
@@ -57,6 +60,10 @@ public class AiRegionPolicy {
     @Autowired(required = false)
     private NetworkRegionService networkRegionService;
 
+    /** Desktop only. Team servers ({@code false}) never record a region and get open-weight models only. */
+    @Value("${security.local-mode:false}")
+    private boolean localMode = true;
+
     /** Re-runs a key exchange when the platform verdict is stale (set by {@link PlatformAiChannel}). */
     private volatile Runnable staleRefresher;
 
@@ -69,6 +76,7 @@ public class AiRegionPolicy {
 
     void setNetworkRegionServiceForTest(NetworkRegionService s) { this.networkRegionService = s; }
     void setStaleRefresher(Runnable r) { this.staleRefresher = r; }
+    void setLocalModeForTest(boolean v) { this.localMode = v; }
 
     // ---------------- family ----------------
 
@@ -90,9 +98,10 @@ public class AiRegionPolicy {
      * Records the {@code aiRegion} of a key-exchange response. A response without it (older website) clears what we
      * had, so an old verdict is never kept alive past a newer exchange.
      *
-     * @param userId the per-user key owner (server mode), or null for this machine's own connection
+     * @param userId the per-user key owner, or null for this machine's own connection
      */
     public void record(Long userId, Object aiRegion) {
+        if (!localMode) return; // team servers keep no region
         String key = userId == null ? MACHINE : "u:" + userId;
         ObservedRegion parsed = parse(aiRegion, clock.get());
         if (parsed == null) observed.remove(key);
@@ -136,6 +145,7 @@ public class AiRegionPolicy {
     public Verdict platform(String modelId) {
         Family f = familyOf(modelId);
         if (f == null) return Verdict.ALLOWED;
+        if (!localMode) return Verdict.SWITCH_OFF; // team servers: open-weight only
         ObservedRegion r = current();
         if (r == null) {
             Runnable refresher = staleRefresher;
@@ -147,15 +157,7 @@ public class AiRegionPolicy {
         return ok ? Verdict.ALLOWED : Verdict.REGION;
     }
 
-    /** BYOK (the user's own OpenRouter key): country list only, deny without an observed country. */
-    public Verdict byok(String modelId) {
-        Family f = familyOf(modelId);
-        if (f == null) return Verdict.ALLOWED;
-        return listed(f, observedCountry()) && !narrowedByClient() ? Verdict.ALLOWED : Verdict.REGION;
-    }
-
     public boolean allowsPlatform(String modelId) { return platform(modelId) == Verdict.ALLOWED; }
-    public boolean allowsByok(String modelId) { return byok(modelId) == Verdict.ALLOWED; }
 
     private boolean listed(Family f, String country) {
         if (country == null || NEVER_COUNTRIES.contains(country)) return false;

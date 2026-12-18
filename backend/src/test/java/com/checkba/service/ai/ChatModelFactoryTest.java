@@ -65,9 +65,6 @@ class ChatModelFactoryTest {
                         new com.checkba.service.telemetry.InstallIdentityService(
                                 System.getProperty("java.io.tmpdir")),
                         "test"));
-        // BYOK tests here exercise routing, not the region rule (item 302): an observed US region keeps closed-weight
-        // BYOK models usable; every platform switch stays off, so platform behaviour equals 0.95.1.
-        factory.setAiRegionPolicyForTest(AiRegionFixtures.observed("US"));
     }
 
     @org.junit.jupiter.params.ParameterizedTest
@@ -1756,20 +1753,13 @@ class ChatModelFactoryTest {
     // ---------------- closed-weight region rule (item 302): the final guard before any request ----------------
 
     @Test
-    @DisplayName("item 302: BYOK in a denied or unknown country never sends a closed-weight id")
-    void byokFinalGuardDeniesClosedWeightOutsideTheLists() {
+    @DisplayName("item 302: BYOK is not gated — a closed-weight pick is sent as chosen, whatever the region")
+    void byokIsNotGated() {
         setDbProvider("OPENROUTER");
-        for (AiRegionPolicy p : java.util.List.of(AiRegionFixtures.observed("HK"), AiRegionFixtures.observed("CN"),
-                AiRegionFixtures.observed(null), AiRegionPolicy.withDefaults())) {
+        for (AiRegionPolicy p : java.util.List.of(AiRegionFixtures.observed("HK"), AiRegionPolicy.withDefaults())) {
             factory.setAiRegionPolicyForTest(p);
-            for (String id : java.util.List.of("anthropic/claude-sonnet-5.5", "openai/gpt-5.6-terra", "google/gemini-3.6-flash")) {
-                ChatModelFactory.ResolvedTarget t = factory.resolveTarget(id, false);
-                assertEquals(AiModelProperties.Provider.OPENROUTER, t.channel());
-                assertFalse(AiRegionPolicy.isClosedWeight(t.modelId()), id + " -> " + t.modelId());
-            }
+            assertEquals("anthropic/claude-sonnet-5.5", factory.resolveTarget("anthropic/claude-sonnet-5.5", false).modelId());
         }
-        factory.setAiRegionPolicyForTest(AiRegionFixtures.observed("US"));
-        assertEquals("anthropic/claude-sonnet-5.5", factory.resolveTarget("anthropic/claude-sonnet-5.5", false).modelId());
     }
 
     @Test
