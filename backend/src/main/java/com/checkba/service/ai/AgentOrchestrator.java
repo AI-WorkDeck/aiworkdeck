@@ -458,6 +458,8 @@ public class AgentOrchestrator {
         final Set<String> triedModels = new java.util.LinkedHashSet<>();
         // 本轮遇到过零留存拒绝（#2274 复审 B1'）：之后每一跳都只许换到零留存模型，随重启检查点保存
         boolean zeroRetentionRefused;
+        /** The intl ToS-403 safety net switches to the intl default at most once per run. */
+        boolean providerTermsFallbackUsed;
         int consecutiveFailures;
         // 本轮 LLM 调用的失败重试次数（每个成功完成的轮次、每次切模型后清零）
         int llmRetries;
@@ -4706,6 +4708,22 @@ public class AgentOrchestrator {
                 // 原来这条路只有上面这行 warn，用户看到的是「又失败了」，而唯一的出路
                 // （去掉几份附件）没有任何东西指向它——界面上附件标签还好端端挂着。
                 sendContextNotice(guard, ContextTurnSink.OVERFLOW);
+            }
+
+            // Safety net: OpenRouter refusing a model with 403 "violation of provider Terms Of Service" is FATAL by
+            // status, but on the international platform it means a closed-weight model slipped through (our account
+            // is restricted to open-weight models). Retry once with the intl default (DeepSeek V4 Pro) instead of erroring.
+            if (replayable && !guard.providerTermsFallbackUsed && chatModelFactory.intlPlatform()
+                    && LlmErrorClassifier.isProviderTermsRefusal(err)) {
+                guard.providerTermsFallbackUsed = true;
+                String fallback = chatModelFactory.intlDefaultModel();
+                if (fallback != null && !fallback.equalsIgnoreCase(modelId)) {
+                    guard.triedModels.add(modelId == null ? "" : modelId.toLowerCase(java.util.Locale.ROOT));
+                    if (switchToFailoverModel(fallback, kind, err, messages, conversationId,
+                            projectId, userId, modelId, depth, executionLog, agentMode, guard)) {
+                        return;
+                    }
+                }
             }
 
             if (replayable && failoverProperties.isEnabled() && kind.failoverable()) {

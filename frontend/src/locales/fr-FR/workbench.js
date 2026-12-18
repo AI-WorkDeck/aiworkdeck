@@ -365,7 +365,8 @@ export default {
   "resumeActivityLog": "Reprendre le journal d'activité",
   "recordingActiveTip": "Votre temps passé dans les fichiers et les pages web est enregistré sur cet ordinateur, prêt à être importé en saisies de temps. Cliquez pour voir le journal ; pour le suspendre, utilisez le bouton d'enregistrement de la barre supérieure.",
   "recordingDefaultOnTitle": "Le journal d'activité est activé par défaut",
-  "recordingDefaultOnBody": "Le temps passé dans les fichiers et pages web est désormais journalisé automatiquement par projet, prêt à être importé en temps passé en fin de mois. Pour l'arrêter, cliquez sur « Journal d'activité » dans la barre supérieure (dans le menu ⋯ si la fenêtre est étroite).",
+  "recordingDefaultOnBody": "Le temps passé dans les fichiers et les pages web est enregistré sur cet ordinateur par projet, prêt à être importé comme temps de travail.",
+  "recordingDefaultOnTurnOff": "Désactiver le journal d'activité",
   "insertedToDoc": "Inséré dans le document",
   "insertFailed": "Échec de l'insertion",
   "imageDownloadFailed": "Échec du téléchargement de l'image",
@@ -449,9 +450,7 @@ export default {
   },
   "welcome": {
     "quickChatPlaceholder": "Posez une question et appuyez sur Entrée pour démarrer un chat temporaire…",
-    "quickChatPlaceholderInProject": "Posez une question et appuyez sur Entrée pour démarrer une nouvelle conversation dans ce projet…",
     "enterChatMode": "Démarrer un chat temporaire",
-    "newChatInProject": "Nouvelle conversation dans ce projet",
     "quickNewDocx": "Nouveau document vierge",
     "quickNewMd": "Nouveau Markdown",
     "quickChatSend": "Envoyer"

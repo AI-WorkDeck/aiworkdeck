@@ -34,18 +34,20 @@
         <text class="welcome-reviews-open">{{ $t('workbench.reviewsOpen') }}</text>
       </view>
 
-      <view class="welcome-quick-chat" @keydown.esc="showModelDropdown = false">
+      <!-- 项目已打开时只留右侧 AI 面板一个提问框；这里退成一排快捷按钮（dev-board#2460 owner 定） -->
+      <view class="welcome-quick-chat" :class="{ 'is-tools-only': inProject }" @keydown.esc="showModelDropdown = false">
         <textarea
+          v-if="!inProject"
           v-model="quickPrompt"
           class="welcome-quick-chat-input"
-          :placeholder="$t(currentProjectId != null ? 'workbench.welcome.quickChatPlaceholderInProject' : 'workbench.welcome.quickChatPlaceholder')"
+          :placeholder="$t('workbench.welcome.quickChatPlaceholder')"
           :maxlength="-1"
           :auto-height="true"
           @keydown.enter.exact.prevent="submitQuickChat"
         />
         <view class="welcome-quick-chat-actions">
           <view class="welcome-quick-chat-tools">
-            <view class="welcome-quick-tool" role="button" tabindex="0" data-quick="model"
+            <view v-if="!inProject" class="welcome-quick-tool" role="button" tabindex="0" data-quick="model"
               :aria-expanded="showModelDropdown ? 'true' : 'false'"
               @tap="toggleModels" @keydown.enter.stop.prevent="toggleModels" @keydown.space.stop.prevent="toggleModels">
               <text>{{ selectedModel ? selectedModel.name : $t('chat.selectModel') }}</text>
@@ -70,14 +72,13 @@
               <text>{{ $t('meeting.startRecording') }}</text>
             </view>
           </view>
-          <view class="welcome-quick-send" data-quick="send" @tap="submitQuickChat">
-            <!-- 项目已打开时宿主会在本项目新建一段对话再发送（问题 13），按钮如实说 -->
-            <text>{{ quickPrompt.trim() ? $t('workbench.welcome.quickChatSend') : $t(currentProjectId != null ? 'workbench.welcome.newChatInProject' : 'workbench.welcome.enterChatMode') }}</text>
+          <view v-if="!inProject" class="welcome-quick-send" data-quick="send" @tap="submitQuickChat">
+            <text>{{ quickPrompt.trim() ? $t('workbench.welcome.quickChatSend') : $t('workbench.welcome.enterChatMode') }}</text>
           </view>
         </view>
       </view>
 
-      <ModelSelectorDropdown v-if="showModelDropdown" class="welcome-model-dropdown" placement="down"
+      <ModelSelectorDropdown v-if="showModelDropdown && !inProject" class="welcome-model-dropdown" placement="down"
         :groups="modelGroups" :current-model-id="selectedModel?.id || ''"
         :price-display="modelCatalog.priceDisplay" :network-region-basis="modelCatalog.networkRegionBasis || ''"
         :empty-state="modelsState" @select="selectWelcomeModel" @retry="loadModels(false)" />
@@ -263,6 +264,9 @@ export default {
     }
   },
   computed: {
+    inProject() {
+      return this.currentProjectId != null
+    },
     modelGroups() {
       const groups = []
       for (const model of this.modelCatalog.models || []) {
@@ -558,7 +562,20 @@ export default {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.welcome-quick-chat:focus-within {
+.welcome-quick-chat.is-tools-only {
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+}
+
+.welcome-quick-chat.is-tools-only .welcome-quick-chat-actions {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
+
+.welcome-quick-chat:not(.is-tools-only):focus-within {
   border-color: var(--awd-accent);
   box-shadow: 0 0 0 2px var(--awd-accent-soft);
 }

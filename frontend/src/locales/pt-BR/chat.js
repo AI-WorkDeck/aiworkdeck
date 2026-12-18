@@ -182,6 +182,8 @@ export default {
   "batchQuickDisplay": "Busca rápida: {question}",
   "fileCheckTitle": "Tabela de verificação · {count} arquivos com resultado",
   "fileCheckCopy": "Copiar tabela",
+  "fileCheckOpenTab": "Abrir em uma aba",
+  "fileCheckTabName": "Tabela de verificação",
   "fileCheckColFile": "Arquivo",
   "fileCheckColResult": "Conclusão",
   "fileCheckColClause": "Cláusula",

@@ -182,6 +182,8 @@ export default {
   "batchQuickDisplay": "Schnellsuche: {question}",
   "fileCheckTitle": "Prüftabelle · {count} Dateien mit Treffer",
   "fileCheckCopy": "Tabelle kopieren",
+  "fileCheckOpenTab": "Als Tab öffnen",
+  "fileCheckTabName": "Prüftabelle",
   "fileCheckColFile": "Datei",
   "fileCheckColResult": "Ergebnis",
   "fileCheckColClause": "Klausel",

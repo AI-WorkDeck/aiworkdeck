@@ -365,7 +365,8 @@ export default {
   "resumeActivityLog": "Aktivitätsprotokoll fortsetzen",
   "recordingActiveTip": "Ihre Zeit in Dateien und Webseiten wird auf diesem Computer protokolliert und kann als Zeiteinträge importiert werden. Klicken, um das Protokoll anzuzeigen; pausieren Sie es mit der Aufnahmetaste in der oberen Leiste.",
   "recordingDefaultOnTitle": "Aktivitätsprotokoll ist standardmäßig aktiv",
-  "recordingDefaultOnBody": "Die Zeit in Dateien und Webseiten wird jetzt automatisch pro Projekt protokolliert und kann am Monatsende als Zeiteinträge importiert werden. Zum Beenden in der oberen Leiste auf „Aktivitätsprotokoll“ klicken (bei schmalen Fenstern im Menü ⋯).",
+  "recordingDefaultOnBody": "Die Zeit in Dateien und Webseiten wird auf diesem Computer pro Projekt protokolliert und kann als Zeiteinträge importiert werden.",
+  "recordingDefaultOnTurnOff": "Aktivitätsprotokoll ausschalten",
   "insertedToDoc": "In das Dokument eingefügt",
   "insertFailed": "Einfügen fehlgeschlagen",
   "imageDownloadFailed": "Bild-Download fehlgeschlagen",
@@ -449,9 +450,7 @@ export default {
   },
   "welcome": {
     "quickChatPlaceholder": "Stellen Sie eine Frage und drücken Sie die Eingabetaste, um einen freien Chat zu starten…",
-    "quickChatPlaceholderInProject": "Stellen Sie eine Frage und drücken Sie die Eingabetaste, um in diesem Projekt einen neuen Chat zu beginnen…",
     "enterChatMode": "Freien Chat starten",
-    "newChatInProject": "Neuer Chat in diesem Projekt",
     "quickNewDocx": "Neues leeres Dokument",
     "quickNewMd": "Neues Markdown",
     "quickChatSend": "Senden"

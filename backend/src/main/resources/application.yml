@@ -903,3 +903,26 @@ litviz:
   dir: ${LITVIZ_DIR:}
   python: ${LITVIZ_PYTHON:}
   graphviz-dir: ${LITVIZ_GRAPHVIZ_DIR:}
+
+# 国际站平台通道（OpenRouter + 官网下发的 key）的模型与数据保护策略（2026-12-17 GM 批准，长期设置）。
+# 国际站 OpenRouter 账户只能用开放权重模型：闭源权重（Anthropic/Google/OpenAI）一律以
+# "violation of provider Terms Of Service" 403 拒绝。默认 DeepSeek V4 Pro，高档 Kimi K3，辅助调用 DeepSeek V4 Flash。
+# 国内站（百炼）不读这一段。
+# 国际站每个请求都带：provider.zdr=true、data_collection=deny、only（下表，按模型）、ignore（中国大陆主机，含模型厂商自家 API）。
+# only 名单 2026-12-17 按 OpenRouter /api/v1/endpoints/zdr 核对（每家都有 ZDR 端点）。
+platform:
+  intl:
+    blocked-model-prefixes:
+      - anthropic/
+      - openai/
+      - google/
+    default-model: deepseek/deepseek-v4-pro
+    deep-model: moonshotai/kimi-k3
+    fallback-model: x-ai/grok-4.3
+    helper-model: deepseek/deepseek-v4-flash
+    ignore-providers: [DeepSeek, Moonshot AI, Alibaba, Baidu, SiliconFlow, StreamLake]
+    only-providers:
+      "[deepseek/deepseek-v4-pro]": [DeepInfra, Azure]
+      "[moonshotai/kimi-k3]": [Together, Fireworks, Amazon Bedrock, Nebius, DeepInfra, Parasail, BaseTen]
+      "[x-ai/grok-4.3]": [xAI]
+      "[deepseek/deepseek-v4-flash]": [DeepInfra, Azure]

@@ -197,6 +197,8 @@ export default {
   batchQuickDisplay: 'Quick search: {question}',
   fileCheckTitle: 'Check table · {count} files with a match',
   fileCheckCopy: 'Copy table',
+  fileCheckOpenTab: 'Open as tab',
+  fileCheckTabName: 'Check table',
   fileCheckColFile: 'File',
   fileCheckColResult: 'Finding',
   fileCheckColClause: 'Clause',
