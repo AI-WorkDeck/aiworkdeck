@@ -2741,7 +2741,7 @@ import { mergeMembers } from '@/utils/mergeMembers.js'
 import { remoteAheadText, collabAgeText, COLLAB_FRESH_MS } from '@/utils/collabWording.js'
 import { versionEntryState } from '@/utils/versionEntryState.js'
 import { createVersionExitGuard } from '@/utils/versionExitGuard.js'
-import { showSheet } from '@/utils/dialog.js'
+import { showSheet, showDialog } from '@/utils/dialog.js'
 import AvatarInitial from '@/components/account/AvatarInitial.vue'
 import { recordProjectVisit, getRecentProjectIds, syncRecentToMenuFetching } from '@/utils/recentProjects.js'
 import { markdownToPlainText } from '@/utils/markdownPlain.js'
@@ -7157,13 +7157,17 @@ export default {
         activityTracker.start()
         this.isRecording = activityTracker.getRecordingState()
         if (this.isRecording) this.trackCurrentTab()
-        // 默认开启后第一次进项目：告知一次已在记录、在哪里关（dev-board#1890）
+        // 默认开启后第一次进项目：一句话告知，附一个就地关闭的勾选项（dev-board#1890；文案按 owner 定缩短，dev-board#2460）。
+        // 用勾选项而不是「取消」按钮当开关：Esc / 点遮罩都算取消，不能因此把记录关掉。
         if (this.isRecording && activityTracker.takeDefaultOnNotice()) {
-            uni.showModal({
+            showDialog({
                 title: this.$t('workbench.recordingDefaultOnTitle'),
                 content: this.$t('workbench.recordingDefaultOnBody'),
                 showCancel: false,
-                confirmText: this.$t('common.confirm')
+                optionLabel: this.$t('workbench.recordingDefaultOnTurnOff'),
+                optionChecked: false
+            }).then((r) => {
+                if (r && r.confirm && r.option === true && this.isRecording) this.toggleRecording()
             })
         }
     },
