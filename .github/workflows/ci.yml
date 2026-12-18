@@ -246,16 +246,6 @@ jobs:
       - name: Install dependencies
         working-directory: frontend
         run: npm ci
-      - name: Install pinned Chrome for the engine tests
-        # Stopgap, dev-board card in the PR: the runner image ubuntu26/20261214.36 moved google-chrome from
-        # 158.0.8127.88 to 159.0.8154.58, and on 159 the engine fails with memory errors ("unaligned accesses",
-        # "memory access out of bounds") and editor timeouts; every run on 158 passed. Remove when the engine
-        # runs on 159 again.
-        working-directory: frontend
-        run: |
-          OUT=$(npx --no-install @puppeteer/browsers install "chrome@158.0.8127.88" --path "$RUNNER_TEMP/browsers")
-          echo "LOWA_CHROME=$(echo "$OUT" | tail -n1 | awk '{print $2}')" >> "$GITHUB_ENV"
-          "$(echo "$OUT" | tail -n1 | awk '{print $2}')" --version
       - name: Build the editor bundle
         working-directory: frontend
         run: npm run build:zetaoffice
@@ -288,73 +278,73 @@ jobs:
         working-directory: frontend
         env:
           TZ: Asia/Shanghai
-        run: PUPPETEER_EXECUTABLE_PATH="$LOWA_CHROME" npm run test:lowa-revision-roundtrip
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-revision-roundtrip
       - name: Workbook image insert on the real engine
         working-directory: frontend
-        run: PUPPETEER_EXECUTABLE_PATH="$LOWA_CHROME" npm run test:lowa-sheet-image
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-sheet-image
       - name: New-document templates (A4/Letter, 16:9) on the real engine
         working-directory: frontend
-        run: PUPPETEER_EXECUTABLE_PATH="$LOWA_CHROME" npm run test:lowa-new-document-templates
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-new-document-templates
       - name: Default text size and page breaks survive the first save on the real engine
         working-directory: frontend
-        run: PUPPETEER_EXECUTABLE_PATH="$LOWA_CHROME" npm run test:lowa-default-font-size
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-default-font-size
       - name: Word editing restrictions survive saving on the real engine (dev-board#2430)
         working-directory: frontend
-        run: PUPPETEER_EXECUTABLE_PATH="$LOWA_CHROME" npm run test:lowa-document-protection
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-document-protection
       - name: PPT slide move keeps native chrome hidden on the real engine
         working-directory: frontend
-        run: PUPPETEER_EXECUTABLE_PATH="$LOWA_CHROME" npm run test:lowa-ppt-move-hidden-chrome
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-ppt-move-hidden-chrome
       - name: PPT slide moves land after new slides and an idle with hidden chrome on the real engine (dev-board#2301)
         working-directory: frontend
-        run: PUPPETEER_EXECUTABLE_PATH="$LOWA_CHROME" npm run test:lowa-ppt-move-after-insert
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-ppt-move-after-insert
       - name: Word and a cold-opened PPT take the host theme from boot, no grey frame, on the real engine (dev-board#2363)
         working-directory: frontend
-        run: PUPPETEER_EXECUTABLE_PATH="$LOWA_CHROME" npm run test:lowa-boot-theme
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-boot-theme
       - name: New slide, new sheet and page break are each one Undo step on the real engine
         working-directory: frontend
-        run: PUPPETEER_EXECUTABLE_PATH="$LOWA_CHROME" npm run test:lowa-insert-undo
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-insert-undo
       - name: Edits in a heavily tracked document post one modified each, with no per-redline listener storm, in all three views
         working-directory: frontend
-        run: PUPPETEER_EXECUTABLE_PATH="$LOWA_CHROME" npm run test:lowa-final-view-edit-signals
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-final-view-edit-signals
       - name: Backspace and Delete before a hidden deleted paragraph mark in Final view delete one character (dev-board#2209)
         working-directory: frontend
-        run: PUPPETEER_EXECUTABLE_PATH="$LOWA_CHROME" npm run test:lowa-final-view-joined-delete
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-final-view-joined-delete
       - name: Undo and redo in Final view bring back the exact document; a docx saved there shows its revisions in Word (dev-board#2237)
         working-directory: frontend
-        run: PUPPETEER_EXECUTABLE_PATH="$LOWA_CHROME" npm run test:lowa-final-view-undo
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-final-view-undo
       - name: An edit in Final view writes exactly the text shown, keeps every hidden deletion and is one Undo step (review of PR #2320)
         working-directory: frontend
-        run: PUPPETEER_EXECUTABLE_PATH="$LOWA_CHROME" npm run test:lowa-final-view-text-safety
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-final-view-text-safety
       - name: Accept/Reject at the cursor never resolves a change away from the caret; with none under it, it only selects the next one (dev-board#2253)
         working-directory: frontend
-        run: PUPPETEER_EXECUTABLE_PATH="$LOWA_CHROME" npm run test:lowa-resolve-at-cursor-target
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-resolve-at-cursor-target
       - name: AI document reads show tables in place as small markers (dev-board#2255)
         working-directory: frontend
-        run: PUPPETEER_EXECUTABLE_PATH="$LOWA_CHROME" npm run test:lowa-doc-read-tables
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-doc-read-tables
       - name: AI-added slides use the layout's real title and body placeholders, kept after save as .pptx
         working-directory: frontend
-        run: PUPPETEER_EXECUTABLE_PATH="$LOWA_CHROME" npm run test:lowa-ppt-ai-slide-body
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-ppt-ai-slide-body
       - name: File-tree PDF via the built-in engine prints the final version
         working-directory: frontend
-        run: PUPPETEER_EXECUTABLE_PATH="$LOWA_CHROME" npm run test:lowa-pdf-final-view
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-pdf-final-view
       - name: Word review balloons, anchors and final-text paragraph reads on the real engine
         working-directory: frontend
-        run: PUPPETEER_EXECUTABLE_PATH="$LOWA_CHROME" npm run test:lowa-word-review
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-word-review
       - name: Inline paragraph reads after an AI final-text read on the real engine
         working-directory: frontend
-        run: PUPPETEER_EXECUTABLE_PATH="$LOWA_CHROME" npm run test:lowa-agent-read-inline
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-agent-read-inline
       - name: Format Painter in Word and Excel on the real engine (saved-file checks)
         working-directory: frontend
-        run: PUPPETEER_EXECUTABLE_PATH="$LOWA_CHROME" npm run test:lowa-format-painter
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-format-painter
       - name: Backspace/Delete next to a comment keep the comment and its range (saved-file checks)
         working-directory: frontend
-        run: PUPPETEER_EXECUTABLE_PATH="$LOWA_CHROME" npm run test:lowa-comment-anchor-keys
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-comment-anchor-keys
       - name: AI anchor bookmarks stay out of saved files and still work in the session (saved-file checks)
         working-directory: frontend
-        run: PUPPETEER_EXECUTABLE_PATH="$LOWA_CHROME" npm run test:lowa-anchor-not-saved
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-anchor-not-saved
       - name: Chinese metric fonts load, stay out of the font list and never reach the saved file (dev-board#2231)
         working-directory: frontend
-        run: PUPPETEER_EXECUTABLE_PATH="$LOWA_CHROME" npm run test:lowa-cjk-metric-fonts
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-cjk-metric-fonts
 
   frontend:
     name: Frontend (build:h5)
