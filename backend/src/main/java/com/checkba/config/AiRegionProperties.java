@@ -16,7 +16,7 @@ import java.util.Map;
  *
  * <p>The website ({@code lib/platform-ai/ai-region.ts}) is the source of truth; this copy is the offline default and is
  * only ever used to narrow (a platform verdict is re-checked against it; BYOK uses it with the server-observed country).
- * Keep the two in step. UA is left out: each provider supports only part of Ukraine and a country header cannot tell which.
+ * Keep the two in step. UA is left out: each provider supports only part of Ukraine and a country lookup cannot tell which.
  */
 @Component
 @ConfigurationProperties(prefix = "ai.region")
