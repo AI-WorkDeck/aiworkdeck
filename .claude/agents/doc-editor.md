@@ -869,4 +869,6 @@ Qt/WASM 放映陷阱：UNO `activate/gotoNextSlide` 只改变状态，渲染循�
 - 光标：引擎不给画布设光标（真机读回 `auto`）。`editor-main.js` 按回包里的 `formatPainter` 切 `html.lo-format-painter`，`editor.html` 用 `!important` 换成刷子 SVG（压过选区拖拽写的内联 cursor）；开着时 `zetaOfficeSelectionDrag` 让出按下事件。
 - **已知缺口（跨格式联查）**：Impress 上引擎能上膛（State=true）但刷不上（选中形状点目标、文字编辑态拖选目标都无效，2026-12-09 真引擎探针），所以 PPT 不显示按钮、`ui_command` 报不支持；PDF 无格式概念，不适用。跟进见 dev-board#2168。
 - 回归：`npm run test:lowa-format-painter`（真引擎、真鼠标，结果读导出的 docx `w:rPr/w:jc` 与 xlsx `styles.xml`）；`tests/lowa-unit/nativeKeyDocs.test.mjs` 的 Esc 用例。
+- **拖选中途不许跑选区端点读取（dev-board#2196）**：`get_cursor_rect({selectionRects:true})` 为量选区两端要临时挪视图光标；它若在鼠标按住期间执行，这次拖选到 Writer 那里就成了一次点击（格式刷只刷上段落格式，普通拖选丢选区）。真引擎上在拖到一半时发这条读取，r11 与 r14 都必现；不带 selectionRects 的读取无害。宿主只在松手后发它，但 worker 按顺序执行命令，队列里有活时它会晚几百毫秒落进下一次拖选。所以 `zetaOfficeSelectionDrag.refreshSelection` 先等执行器 `whenIdle()`（`libreofficeExecutorClient`：没有命令在等 worker 回包），再查一次没按着键才发；2 s 内不空闲就放弃这一次。别把这条读取改回「定时器一到就发」。单测 `tests/lowa-unit/selection-read-idle.test.mjs`。
+- 测引擎时注意：`LOWA_ENGINE_DIR` 直接用构建产物目录时，`soffice.js` 没经过 `fetch-lowa-assets.js` 的 `stripEmbindLeakWarning`，每次 UNO 调用回 JS 都要造一次 Error 堆栈（实测 get_ui_state 约 35 ms，打过补丁约 2.5 ms），与产品不一致；对比引擎前先给它套上同一补丁。
 
