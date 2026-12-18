@@ -133,6 +133,44 @@ class FileReviewToolsTest {
     }
 
     @Test
+    @DisplayName("每份一行可列成表：结论与要做单独成栏，字段里的竖线和换行不拆行；未读排在未发现名单之前")
+    void eachHitIsOneTableRowWithResultAndTodo() throws Exception {
+        dataroom();
+        ProjectContextHolder.setProjectId("7");
+        when(models.getAuxChatModel(any(Duration.class))).thenReturn(new ChatLanguageModel() {
+            @Override
+            public Response<AiMessage> generate(List<ChatMessage> messages) {
+                String prompt = ((UserMessage) messages.get(0)).singleText();
+                Matcher m = Pattern.compile("<<<[0-9a-f]+#(\\d+)>>> [^\\n]*\\n([^<]*)").matcher(prompt);
+                List<String> out = new ArrayList<>();
+                while (m.find()) {
+                    boolean hit = m.group(2).contains("控制权");
+                    out.add(hit
+                            ? "{\"k\":" + m.group(1) + ",\"found\":true,\"clause\":\"第3条｜控制权\",\"quote\":\"控制权\",\"note\":\"乙方可\\n解除\",\"result\":\"可解除\",\"todo\":\"交割前取得乙方书面同意\"}"
+                            : "{\"k\":" + m.group(1) + ",\"found\":false}");
+                }
+                return Response.from(AiMessage.from("[" + String.join(",", out) + "]"));
+            }
+        });
+
+        String out = tools.review_files("控制权变更条款", null);
+
+        String row = out.lines().filter(l -> l.contains("(fileId=11)")).findFirst().orElseThrow();
+        assertTrue(row.contains("｜结论：可解除｜第3条 控制权｜「控制权」｜乙方可 解除｜要做：交割前取得乙方书面同意"), row);
+        assertTrue(out.indexOf("未读 1 份") < out.indexOf("未发现相关内容的"), "未读的原因不能排在长名单后面被截掉：" + out);
+        // 英文界面：结论、说明、下一步要回英文（实测模型把问题写成中英混合，按问题语言判断不可靠）
+        assertTrue(com.checkba.service.AppLanguageScope.call("en-US", FileReviewTools::answerLanguageLine).contains("in English"));
+        assertEquals("", com.checkba.service.AppLanguageScope.call("zh-CN", FileReviewTools::answerLanguageLine));
+        // 英文结论放得下（12 字上限曾把「Consent required」截成「Consent requ…」）
+        ProjectFile f = new ProjectFile();
+        f.setId(1L);
+        f.setName("a.docx");
+        FileReviewTools.Item item = new FileReviewTools.Item(f, "a.docx");
+        item.record(new FileReviewTools.Part(item, "x", 0, 1), true, "c", "q", "n", "Consent required", "t");
+        assertEquals("Consent required", item.result);
+    }
+
+    @Test
     @DisplayName("只查一个文件夹且读全：覆盖句写「已逐份读完」，可以说共 N 份")
     void folderScopeFullyRead() throws Exception {
         dataroom();

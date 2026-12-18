@@ -462,6 +462,10 @@
                @stop-generation="handleAbort"
                @reading-interaction="followLatest = false"
              />
+             <!-- 逐份核查表（dev-board#2460 方案 B 流程二）：这一轮跑过 review_files 就挂在最后一条回答下 -->
+             <FileCheckTable v-if="fileCheckFor(turn, msg)" :table="fileCheckFor(turn, msg)"
+                             @open-file="row => $emit('open-file', { name: row.name, fileId: row.fileId })"
+                             @copy="copyToClipboard(fileCheckText(fileCheckFor(turn, msg)))" />
              <!-- 「审合同并修订」结果卡（dev-board#2460）：挂在这一轮最后一条回答下 -->
              <ReviewResultCard v-if="reviewCardFor(turn, msg)" v-bind="reviewCardFor(turn, msg)"
                                :busy="isStreaming || reviewActionBusy"
@@ -506,6 +510,9 @@
                           :parties-loading="reviewTask.partiesLoading" :hint-index="reviewTask.hintIndex" :output-name="reviewTask.outputName"
                           :busy="reviewTask.busy" :error="reviewTask.error" :blocked="isLocalOnlyProvider ? $t('chat.reviewNeedsCloud') : ''" :choice="reviewTask.choice"
                           @pick-file="pickReviewFile" @start="startReviewTask" @close="closeReviewTask" />
+          <BatchScopeCard v-else-if="batchTask.open" :total="batchTask.total" :folder="batchTask.folder" :loading="batchTask.loading"
+                          :busy="batchTask.busy" :error="batchTask.error" :initial-question="batchTask.question"
+                          @start="startBatchTask" @close="closeBatchTask" />
           <view v-else class="home-tasks">
              <component :is="'button'" v-for="task in homeTasks" :key="task.id" type="button"
                      class="home-task" :data-home-task="task.id"
@@ -1054,6 +1061,9 @@ import { useChatSuggestions } from '@/composables/useChatSuggestions.js'
 import ChatMoreMenu from './chat/ChatMoreMenu.vue'
 import ReviewTaskCard from './chat/ReviewTaskCard.vue'
 import ReviewResultCard from './chat/ReviewResultCard.vue'
+import BatchScopeCard from './chat/BatchScopeCard.vue'
+import FileCheckTable from './chat/FileCheckTable.vue'
+import { suggestFolder, batchMessage, fileCheckFromProcesses, tableText } from '@/utils/fileCheck.js'
 import ReviewExportDialog from './chat/ReviewExportDialog.vue'
 import { parseDecisions, countEdits, formatDuration, adoptPrompt, clientText, exportNames } from '@/utils/reviewResult.js'
 import { copyToClipboard } from '@/utils/chatClipboard.js'
@@ -1108,7 +1118,7 @@ import {
 
 export default {
   name: 'ChatInterface',
-  components: { OcrRoutingCard, OcrConsentCard, ChatSuggestionControl, ChatMoreMenu, ReviewTaskCard, ReviewResultCard, ReviewExportDialog, RootBubble, ChatTurnRail, MentionPicker, BackgroundTaskIndicator, AgentInbox, NowDoingStrip, OptionalComponentCard },
+  components: { OcrRoutingCard, OcrConsentCard, ChatSuggestionControl, ChatMoreMenu, ReviewTaskCard, ReviewResultCard, ReviewExportDialog, BatchScopeCard, FileCheckTable, RootBubble, ChatTurnRail, MentionPicker, BackgroundTaskIndicator, AgentInbox, NowDoingStrip, OptionalComponentCard },
   inject: { openSettingsTab: { default: null } },
   methods: {
     goToMcpManagement() {
@@ -2308,7 +2318,7 @@ export default {
     const homeTasks = computed(() => {
       return [
         { id: 'review', title: t('chat.homeTaskReview'), desc: t('chat.homeTaskReviewDesc'), workflow: contractReviewWorkflow.value },
-        { id: 'batch-check', title: t('chat.homeTaskBatch'), desc: t('chat.homeTaskBatchDesc'), prompt: t('chat.homeTaskBatchPrompt') },
+        { id: 'batch-check', title: t('chat.homeTaskBatch'), desc: t('chat.homeTaskBatchDesc') },
         { id: 'draft', title: t('chat.homeTaskDraft'), desc: t('chat.homeTaskDraftDesc'), prompt: t('chat.homeTaskDraftPrompt') },
         { id: 'compare', title: t('chat.homeTaskCompare'), desc: t('chat.homeTaskCompareDesc'), prompt: t('chat.homeTaskComparePrompt') }
       ]
@@ -2630,9 +2640,69 @@ export default {
       }
     }
 
+    // 「在一批文件里查条款」范围卡（流程二第 1 步）：先说有多少份、要多久，由律师选范围
+    const batchTask = reactive({ open: false, total: 0, folder: null, loading: false, busy: false, error: '', question: '' })
+    let batchSeq = 0
+    const openBatchTask = async () => {
+      const seq = ++batchSeq
+      Object.assign(batchTask, { open: true, total: 0, folder: null, loading: true, busy: false, error: '' })
+      focusInChat('.batch-card')
+      let tree = []
+      try {
+        const resp = props.projectId ? await getProjectFiles(props.projectId, null, true) : []
+        tree = Array.isArray(resp) ? resp : (resp?.data || [])
+      } catch (e) { tree = [] }
+      if (seq !== batchSeq) return
+      batchTask.total = tree.filter(f => !f.isFolder).length
+      batchTask.folder = suggestFolder(tree)
+      batchTask.loading = false
+    }
+    const closeBatchTask = () => {
+      batchSeq++
+      batchTask.open = false
+      batchTask.busy = false
+      focusInChat('[data-home-task="batch-check"]')
+    }
+    const startBatchTask = async ({ question, scope }) => {
+      if (batchTask.busy || !props.projectId) return
+      const seq = ++batchSeq
+      batchTask.busy = true
+      batchTask.error = ''
+      batchTask.question = question
+      try {
+        if (!(await ensureAiAccount()) || seq !== batchSeq) return
+        switchToAgentForTask()
+        pendingTaskMessage.value = batchMessage(t, question, scope)
+        batchTask.open = false
+        if (!(await handleSubmit())) {
+          // 没发出去：卡片带着刚写的问题回来
+          batchTask.open = true
+          batchTask.error = t('chat.batchSendFailed')
+        } else {
+          batchTask.question = ''
+        }
+      } finally {
+        if (seq === batchSeq) batchTask.busy = false
+      }
+    }
+    const fileCheckCache = new WeakMap()
+    const fileCheckFor = (turn, msg) => {
+      if (!isLastAnswerOf(turn, msg) || msg.isStreaming || (isStreaming.value && turn === chatTurns.value[chatTurns.value.length - 1])) return null
+      const list = (turn.assistants || []).map(a => a.bubble)
+      const key = list.map(b => (b.processes || []).length + ':' + String(b.content || '').length).join(',')
+      const hit = fileCheckCache.get(msg)
+      if (hit && hit.key === key) return hit.table
+      let table = null
+      for (const b of list) table = fileCheckFromProcesses(b.processes) || table
+      fileCheckCache.set(msg, { key, table })
+      return table
+    }
+    const fileCheckText = (table) => table ? tableText(t, table) : ''
+
     const applyHomeTask = (task) => {
       if (!task) return
       if (task.id === 'review') return openReviewTask()
+      if (task.id === 'batch-check') return openBatchTask()
       if (task.workflow) return applyBuiltinWorkflow(task.workflow)
       switchToAgentForTask()
       inputPrompt.value = task.prompt
@@ -5480,6 +5550,7 @@ export default {
        applyHomeTask,
        reviewTask,
        reviewRunsVersion, reviewActionBusy, reviewBubbleView, reviewCardFor, adoptDecision, keepDecision,
+       batchTask, closeBatchTask, startBatchTask, fileCheckFor, fileCheckText, copyToClipboard,
        copyDecisionsForClient, openReviewExport, runReviewExport, reviewExport,
        pickReviewFile,
        openReviewTask,
