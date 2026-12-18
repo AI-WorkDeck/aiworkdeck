@@ -68,7 +68,7 @@ export default {
     pausedNotSignedIn: "已暫停：需要登入",
     pausedModelGone: "已暫停：所用模型已不可用，恢復後改用目前預設模型",
     pausedNoAccess: "已暫停：沒有這個專案的權限",
-    pausedCostUnknown: "已暫停：本月花費暫時無法確認",
+    pausedCostUnknown: "已暫停：費用暫未確認，約一小時內自動恢復，也可現在恢復",
     capReached: "本月上限已到",
   },
   notice: {

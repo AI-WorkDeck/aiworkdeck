@@ -49,7 +49,7 @@ export default {
     pausedNotSignedIn: '已暂停：需要登录',
     pausedModelGone: '已暂停：所用模型已不可用，恢复后改用当前默认模型',
     pausedNoAccess: '已暂停：没有这个项目的权限',
-    pausedCostUnknown: '已暂停：本月花费暂时无法确认',
+    pausedCostUnknown: '已暂停：费用暂未确认，约一小时内自动恢复，也可现在恢复',
     capReached: '本月上限已到',
   },
   notice: {

@@ -62,4 +62,8 @@ public interface AssistantAssignmentRunRepository extends JpaRepository<Assistan
 
     long countByAssignmentIdAndStatusInAndIdempotencyKeyStartingWith(Long assignmentId, java.util.Collection<String> statuses,
                                                                      String keyPrefix);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
+    @Query("update AssistantAssignmentRun r set r.costAccepted=true where r.id=:id")
+    int markCostAccepted(@Param("id") Long runId);
 }

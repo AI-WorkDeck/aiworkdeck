@@ -68,7 +68,7 @@ export default {
     pausedNotSignedIn: "Duraklatıldı: giriş yapmanız gerekiyor",
     pausedModelGone: "Duraklatıldı: modeli artık kullanılamıyor; sürdürülünce geçerli varsayılan model kullanılır",
     pausedNoAccess: "Duraklatıldı: bu dosyaya erişim yok",
-    pausedCostUnknown: "Duraklatıldı: bu ayın maliyeti henüz bilinmiyor",
+    pausedCostUnknown: "Duraklatıldı: maliyet henüz doğrulanmadı. Yaklaşık bir saat içinde kendiliğinden devam eder veya şimdi devam ettirin",
     capReached: "Aylık sınıra ulaşıldı",
   },
   notice: {

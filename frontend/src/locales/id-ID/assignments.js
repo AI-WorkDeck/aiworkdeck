@@ -68,7 +68,7 @@ export default {
     pausedNotSignedIn: "Dijeda: perlu masuk",
     pausedModelGone: "Dijeda: modelnya tidak tersedia lagi; saat dilanjutkan memakai model bawaan saat ini",
     pausedNoAccess: "Dijeda: tidak punya akses ke perkara ini",
-    pausedCostUnknown: "Dijeda: biaya bulan ini belum diketahui",
+    pausedCostUnknown: "Dijeda: biaya belum dikonfirmasi. Akan lanjut sendiri dalam sekitar satu jam, atau lanjutkan sekarang",
     capReached: "Batas bulanan tercapai",
   },
   notice: {

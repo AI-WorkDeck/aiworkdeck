@@ -68,7 +68,7 @@ export default {
     pausedNotSignedIn: "Gepauzeerd: inloggen nodig",
     pausedModelGone: "Gepauzeerd: het model is niet meer beschikbaar; bij hervatten wordt het huidige standaardmodel gebruikt",
     pausedNoAccess: "Gepauzeerd: geen toegang tot dit dossier",
-    pausedCostUnknown: "Gepauzeerd: kosten deze maand nog onbekend",
+    pausedCostUnknown: "Gepauzeerd: kosten nog niet bevestigd. Wordt binnen ongeveer een uur vanzelf hervat, of hervat nu",
     capReached: "Maandlimiet bereikt",
   },
   notice: {

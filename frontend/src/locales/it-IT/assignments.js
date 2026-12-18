@@ -68,7 +68,7 @@ export default {
     pausedNotSignedIn: "In pausa: serve l’accesso",
     pausedModelGone: "In pausa: il suo modello non è più disponibile; alla ripresa si usa il modello predefinito attuale",
     pausedNoAccess: "In pausa: nessun accesso a questa pratica",
-    pausedCostUnknown: "In pausa: costo del mese non ancora noto",
+    pausedCostUnknown: "In pausa: costo non ancora confermato. Riprende da solo entro circa un'ora, oppure riprendi ora",
     capReached: "Limite mensile raggiunto",
   },
   notice: {

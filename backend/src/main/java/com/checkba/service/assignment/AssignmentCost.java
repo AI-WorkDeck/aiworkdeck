@@ -38,6 +38,8 @@ public class AssignmentCost {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AssignmentCost.class);
     static final Duration SETTLE_WINDOW = Duration.ofHours(48);
     static final Duration NO_USAGE_GRACE = Duration.ofMinutes(10);
+    /** 网站完全不答时，一次运行的未知费用最多挡住交办这么久（协调方规则 a）。 */
+    static final Duration NO_ANSWER_HOLD = Duration.ofHours(1);
     /** 只在回报的 cost.state 里出现：可能计费了、但还算不出（见 {@link #view(AssistantAssignmentRun, LocalDateTime)}）。 */
     public static final String COST_UNKNOWN_VIEW = AssistantAssignmentRun.COST_UNKNOWN;
 
@@ -132,19 +134,27 @@ public class AssignmentCost {
                 // 交出去了、却一行用量都没记下（被取消 / 被打断）：花了多少不知道，算不出，绝不按 0（复审 N1）。
                 // capBlock 据此先就地结算一遍（问网站），网站确认零调用才放行
                 if (all.isEmpty()) {
-                    if (r.getConversationId() != null) unknown = true;
+                    if (r.getConversationId() != null && !accepted(r)) unknown = true;
                     continue;
                 }
-                // 不经 AWD 账户的用量不算进上限（协调方规则 A）：只估平台那部分，一行平台用量都没有就是 0
+                // 不经 AWD 账户的用量不算进上限（协调方规则 A）：只估平台那部分。一行平台用量都没有：
+                // 还在跑的按 0；已经结束、还没下「不计费」结论的按算不出（复审 R3-1），让上限闸先就地结算一遍，
+                // 网站答不上或确认没扣费就成 NOT_BILLED 放行，网站说还有没结的就照旧挡着
                 List<TokenUsage> billed = platformRows(all);
-                if (billed.isEmpty()) continue;
+                if (billed.isEmpty()) {
+                    if (r.getFinishedAt() != null && !accepted(r)) unknown = true;
+                    continue;
+                }
                 Estimated e = estimate(billed, rate);
                 part = e == null ? null : convert(e.micros(), e.currency(), currency, rate);
             } else {
                 continue;
             }
-            if (part == null) unknown = true;
-            else micros = micros.add(part);
+            if (part == null) {
+                if (!accepted(r)) unknown = true;   // 已不再挡上限的（1 小时没答 / 律师接受）不算「算不出」
+            } else {
+                micros = micros.add(part);
+            }
         }
         return new Money(centsOf(micros), currency, pending, estimate || pending, unknown);
     }
@@ -208,25 +218,44 @@ public class AssignmentCost {
                 runs.updateCost(r.getId(), AssistantAssignmentRun.COST_NONE, null, null);
             } else if (passed(r.getFinishedAt(), SETTLE_WINDOW)) {
                 runs.updateCost(r.getId(), AssistantAssignmentRun.COST_UNKNOWN, null, null);
+            } else if (!gatewayKnows && !accepted(r) && passed(r.getFinishedAt(), NO_ANSWER_HOLD)) {
+                // 网站一个小时都没答（协调方规则 a）：不再挡住交办，结算照常在后台试到 SETTLE_WINDOW；
+                // 网站答了、只是说还在结（规则 b），照旧挡着
+                runs.markCostAccepted(r.getId());
             }
             return;
         }
-        // 用量全部不经 AWD 账户（本机 Ollama 等）：不计费、不进上限；混合时只算平台那部分（协调方规则 A）
+        boolean pastWindow = passed(r.getFinishedAt(), SETTLE_WINDOW);
+        // 用量全部不经 AWD 账户（本机 Ollama 等）：不计费、不进上限；混合时只算平台那部分（协调方规则 A）。
+        // 但网站还说这一轮有没结的扣费，就不能下「不计费」的结论（复审 R3-1：用量行的来源是收尾时才读的设置，
+        // 中途换了通道或读设置失败会记错）：等它结清；过了窗口还没结，收成费用未知
         List<TokenUsage> billedRows = platformRows(rows);
         if (billedRows.isEmpty()) {
+            if (gatewayKnows && !gatewaySettled) {
+                if (pastWindow) runs.updateCost(r.getId(), AssistantAssignmentRun.COST_UNKNOWN, null, null);
+                return;
+            }
             runs.updateCost(r.getId(), AssistantAssignmentRun.COST_NOT_BILLED, null, null);
             return;
         }
         rows = billedRows;
         ModelPriceDisplayService.ChargedRate rate = rate();
         // 网站答得上、只是还有未结的：等它结清，不拿差分顶替（存成 ESTIMATE 之后就不会再问网站了）
-        boolean pastWindow = passed(r.getFinishedAt(), SETTLE_WINDOW);
         if (gatewayKnows && !pastWindow) return;
         boolean reconciled = rows.stream().allMatch(t -> !PlatformUsageAccountant.SOURCE_PLATFORM.equals(t.getCostSource())
                 || t.getCost() != null);
-        if ((reconciled || pastWindow) && rate != null) {
-            Estimated e = estimate(rows, rate);
-            if (e != null) runs.updateCost(r.getId(), AssistantAssignmentRun.COST_ESTIMATE, e.micros().longValue(), e.currency());
+        Estimated e = rate == null ? null : estimate(rows, rate);
+        if ((reconciled || pastWindow) && e != null) {
+            runs.updateCost(r.getId(), AssistantAssignmentRun.COST_ESTIMATE, e.micros().longValue(), e.currency());
+            return;
+        }
+        if (e != null) return;   // 估得出、只是还没对完账：照旧等
+        // 估不出（没有汇率 / 模型哪个价目表里都没有，复审 R3-2）：过了窗口收成费用未知，不再挂成「结算中」；
+        // 网站完全不答时，一小时后就不再挡住交办（协调方规则 a），结算照常在后台试
+        if (pastWindow) {
+            runs.updateCost(r.getId(), AssistantAssignmentRun.COST_UNKNOWN, null, null);
+        } else if (!gatewayKnows && !accepted(r) && passed(r.getFinishedAt(), NO_ANSWER_HOLD)) {
+            runs.markCostAccepted(r.getId());
         }
     }
 
@@ -284,6 +313,38 @@ public class AssignmentCost {
     }
 
     // ---------------------------------------------------------------- helpers
+
+    static boolean accepted(AssistantAssignmentRun r) {
+        return Boolean.TRUE.equals(r.getCostAccepted());
+    }
+
+    /**
+     * 律师在「花费算不出」暂停时亲手恢复（协调方规则 c）：本月挡着上限闸的那几次（费用未知的）记为已接受，
+     * 立刻不再挡，同一次运行不会再让交办停下。返回记下的条数。
+     */
+    public int acceptUnknown(AssistantAssignment a, LocalDateTime now) {
+        LocalDateTime since = now.toLocalDate().withDayOfMonth(1).atStartOfDay();
+        ModelPriceDisplayService.ChargedRate rate = rate();
+        String currency = a.getCapCurrency() == null ? "USD" : a.getCapCurrency();
+        int n = 0;
+        for (AssistantAssignmentRun r : runs.findByAssignmentIdAndQueuedAtGreaterThanEqual(a.getId(), since)) {
+            if (accepted(r) || !AssistantAssignmentRun.COST_PENDING.equals(r.getCostState())) continue;
+            List<TokenUsage> all = rows(r);
+            boolean unknownHere;
+            if (all.isEmpty()) {
+                unknownHere = r.getConversationId() != null;
+            } else {
+                List<TokenUsage> billed = platformRows(all);
+                Estimated e = billed.isEmpty() ? new Estimated(BigDecimal.ZERO, currency) : estimate(billed, rate);
+                unknownHere = e == null || convert(e.micros(), e.currency(), currency, rate) == null;
+            }
+            if (unknownHere) {
+                runs.markCostAccepted(r.getId());
+                n++;
+            }
+        }
+        return n;
+    }
 
     /** 两个本地时间之间真实过了多久：经本机时区换成瞬时（夏令时拨钟不误判，复审 10）。 */
     static Duration elapsed(LocalDateTime from, LocalDateTime to) {

@@ -68,7 +68,7 @@ export default {
     pausedNotSignedIn: "Đã tạm dừng: cần đăng nhập",
     pausedModelGone: "Đã tạm dừng: mô hình đã dùng không còn khả dụng; khi tiếp tục sẽ dùng mô hình mặc định hiện tại",
     pausedNoAccess: "Đã tạm dừng: không có quyền với vụ việc này",
-    pausedCostUnknown: "Đã tạm dừng: chưa xác định được chi phí tháng này",
+    pausedCostUnknown: "Đã tạm dừng: chưa xác nhận được chi phí. Sẽ tự tiếp tục trong khoảng một giờ, hoặc tiếp tục ngay bây giờ",
     capReached: "Đã đạt hạn mức tháng",
   },
   notice: {

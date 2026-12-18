@@ -115,7 +115,7 @@ test('state label for each paused reason', () => {
   assert.equal(stateLabel({ state: 'PAUSED', pausedReason: 'CAP' }, t), '已暂停：本月上限已到')
   assert.equal(stateLabel({ state: 'PAUSED', pausedReason: 'NO_BALANCE' }, t), '已暂停：余额不足')
   assert.equal(stateLabel({ state: 'PAUSED', pausedReason: 'NOT_SIGNED_IN' }, t), '已暂停：需要登录')
-  assert.equal(stateLabel({ state: 'PAUSED', pausedReason: 'COST_UNKNOWN' }, t), '已暂停：本月花费暂时无法确认')
+  assert.equal(stateLabel({ state: 'PAUSED', pausedReason: 'COST_UNKNOWN' }, t), '已暂停：费用暂未确认，约一小时内自动恢复，也可现在恢复')
   assert.equal(stateLabel({ state: 'PAUSED', pausedReason: 'CAP' }, tEn), 'Paused: monthly limit reached')
 })
 

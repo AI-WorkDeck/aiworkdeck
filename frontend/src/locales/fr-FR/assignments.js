@@ -68,7 +68,7 @@ export default {
     pausedNotSignedIn: "En pause : connexion requise",
     pausedModelGone: "En pause : son modèle n’est plus disponible ; à la reprise, le modèle par défaut actuel est utilisé",
     pausedNoAccess: "En pause : pas d’accès à ce dossier",
-    pausedCostUnknown: "En pause : coût du mois encore inconnu",
+    pausedCostUnknown: "En pause : coût pas encore confirmé. Reprise automatique dans environ une heure, ou reprenez maintenant",
     capReached: "Plafond mensuel atteint",
   },
   notice: {

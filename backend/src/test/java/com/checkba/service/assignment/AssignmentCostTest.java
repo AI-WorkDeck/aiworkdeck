@@ -393,4 +393,88 @@ class AssignmentCostTest {
         r.setStatus(AssistantAssignmentRun.SUCCEEDED);
         assertEquals(AssistantAssignmentRun.COST_PENDING, AssignmentCost.view(r, NOW).get("state"), "a finished run keeps settling");
     }
+
+    @Test
+    void withNoGatewayAnswerAnUnknownRunStopsBlockingAfterAnHourButKeepsSettling() {
+        AssistantAssignment a = assignment("USD", 500);
+        AssistantAssignmentRun cut = run(50, AssistantAssignmentRun.COST_PENDING, null, null);
+        cut.setStatus(AssistantAssignmentRun.FAILED);
+        when(usage.findByConversationId("conv-50")).thenReturn(List.of());
+        doAnswer(inv -> {
+            cut.setCostAccepted(true);
+            return 1;
+        }).when(runs).markCostAccepted(50L);
+
+        cut.setFinishedAt(NOW.minusMinutes(30));
+        assertEquals(AssignmentTexts.COST_UNKNOWN, cost.capBlock(a, NOW), "within the hour it still holds");
+
+        cut.setFinishedAt(NOW.minusMinutes(61));
+        assertNull(cost.capBlock(a, NOW), "after an hour without any answer it no longer blocks");
+        verify(runs).markCostAccepted(50L);
+        verify(runs, never()).updateCost(eq(50L), any(), any(), any());   // still PENDING: settling goes on
+
+        // the real figure arriving later is still recorded
+        when(turnCost.turnCost(3L, "conv-50", "run-50-abcdefgh"))
+                .thenReturn(Map.of("available", true, "pending", 0, "calls", 2, "currency", "USD", "micros", 80_000L));
+        cost.settle(cut);
+        verify(runs).updateCost(50L, AssistantAssignmentRun.COST_SETTLED, 80_000L, "USD");
+    }
+
+    @Test
+    void whenTheGatewaySaysStillPendingTheRunKeepsBlocking() {
+        AssistantAssignment a = assignment("USD", 500);
+        AssistantAssignmentRun cut = run(51, AssistantAssignmentRun.COST_PENDING, null, null);
+        cut.setStatus(AssistantAssignmentRun.FAILED);
+        cut.setFinishedAt(NOW.minusHours(3));
+        when(usage.findByConversationId("conv-51")).thenReturn(List.of());
+        when(turnCost.turnCost(3L, "conv-51", "run-51-abcdefgh"))
+                .thenReturn(Map.of("available", true, "pending", 1, "calls", 0, "currency", "USD", "micros", 0L));
+        assertEquals(AssignmentTexts.COST_UNKNOWN, cost.capBlock(a, NOW));
+        verify(runs, never()).markCostAccepted(anyLong());
+    }
+
+    @Test
+    void nonPlatformRowsAreNotConcludedNotBilledWhileTheGatewayStillReportsAPendingCharge() {
+        AssistantAssignment a = assignment("USD", 500);
+        AssistantAssignmentRun r = run(60, AssistantAssignmentRun.COST_PENDING, null, null);
+        r.setFinishedAt(NOW.minusMinutes(20));
+        // the row says "estimate" (settings read at completion), but the account has a charge still settling
+        when(usage.findByConversationId("conv-60")).thenReturn(List.of(
+                row("deepseek/deepseek-v4-pro", "estimate", BigDecimal.ZERO, 1000, 100)));
+        when(turnCost.turnCost(3L, "conv-60", "run-60-abcdefgh"))
+                .thenReturn(Map.of("available", true, "pending", 1, "calls", 0, "currency", "USD", "micros", 0L));
+
+        cost.settle(r);
+        verify(runs, never()).updateCost(eq(60L), eq(AssistantAssignmentRun.COST_NOT_BILLED), any(), any());
+        assertTrue(cost.monthSpent(a, NOW).unknown());
+        assertEquals(AssignmentTexts.COST_UNKNOWN, cost.capBlock(a, NOW));
+
+        r.setFinishedAt(NOW.minusHours(49));   // still pending past the window: unknown, never "not billed"
+        cost.settle(r);
+        verify(runs).updateCost(60L, AssistantAssignmentRun.COST_UNKNOWN, null, null);
+        verify(runs, never()).updateCost(eq(60L), eq(AssistantAssignmentRun.COST_NOT_BILLED), any(), any());
+    }
+
+    @Test
+    void unpriceablePlatformRowsStopBlockingAfterAnHourWithoutAnswerAndCloseAsUnknownAfterTheWindow() {
+        AssistantAssignment a = assignment("USD", 500);
+        AssistantAssignmentRun r = run(61, AssistantAssignmentRun.COST_PENDING, null, null);
+        r.setStatus(AssistantAssignmentRun.SUCCEEDED);
+        when(prices.currentRate()).thenReturn(CNY);
+        when(usage.findByConversationId("conv-61")).thenReturn(List.of(row("gone/old-model", "platform", null, 1000, 100)));
+        doAnswer(inv -> {
+            r.setCostAccepted(true);
+            return 1;
+        }).when(runs).markCostAccepted(61L);
+
+        r.setFinishedAt(NOW.minusMinutes(30));
+        assertEquals(AssignmentTexts.COST_UNKNOWN, cost.capBlock(a, NOW), "inside the hour it still holds");
+        r.setFinishedAt(NOW.minusMinutes(61));
+        assertNull(cost.capBlock(a, NOW), "no figure and no answer for an hour: no longer blocks");
+        verify(runs).markCostAccepted(61L);
+
+        r.setFinishedAt(NOW.minusHours(49));
+        cost.settle(r);
+        verify(runs).updateCost(61L, AssistantAssignmentRun.COST_UNKNOWN, null, null);   // not 结算中 forever
+    }
 }

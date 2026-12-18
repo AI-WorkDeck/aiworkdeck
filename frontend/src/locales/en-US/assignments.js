@@ -49,7 +49,7 @@ export default {
     pausedNotSignedIn: 'Paused: sign-in needed',
     pausedModelGone: 'Paused: its model is no longer available; resuming uses the current default model',
     pausedNoAccess: 'Paused: no access to this matter',
-    pausedCostUnknown: 'Paused: cost so far this month is unknown',
+    pausedCostUnknown: 'Paused: cost not confirmed yet. Resumes on its own within about an hour, or resume now',
     capReached: 'Monthly limit reached',
   },
   notice: {

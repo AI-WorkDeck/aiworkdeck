@@ -68,7 +68,7 @@ export default {
     pausedNotSignedIn: "一時停止中：サインインが必要です",
     pausedModelGone: "一時停止中：使用モデルが利用できなくなりました。再開すると現在の既定モデルを使います",
     pausedNoAccess: "一時停止中：この案件へのアクセス権がありません",
-    pausedCostUnknown: "一時停止中：今月の費用がまだ確定していません",
+    pausedCostUnknown: "一時停止中：費用がまだ確認できていません。約1時間以内に自動で再開します。今すぐ再開することもできます",
     capReached: "今月の上限に達しました",
   },
   notice: {

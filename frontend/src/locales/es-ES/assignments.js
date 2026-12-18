@@ -68,7 +68,7 @@ export default {
     pausedNotSignedIn: "En pausa: hay que iniciar sesión",
     pausedModelGone: "En pausa: su modelo ya no está disponible; al reanudar se usa el modelo predeterminado actual",
     pausedNoAccess: "En pausa: sin acceso a este asunto",
-    pausedCostUnknown: "En pausa: el coste del mes aún no se conoce",
+    pausedCostUnknown: "En pausa: el coste aún no está confirmado. Se reanuda solo en aproximadamente una hora, o reanúdalo ahora",
     capReached: "Se alcanzó el límite mensual",
   },
   notice: {

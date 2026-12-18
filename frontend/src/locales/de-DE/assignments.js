@@ -68,7 +68,7 @@ export default {
     pausedNotSignedIn: "Pausiert: Anmeldung nötig",
     pausedModelGone: "Pausiert: Das Modell ist nicht mehr verfügbar; beim Fortsetzen wird das aktuelle Standardmodell verwendet",
     pausedNoAccess: "Pausiert: kein Zugriff auf diese Akte",
-    pausedCostUnknown: "Pausiert: Kosten diesen Monat noch unbekannt",
+    pausedCostUnknown: "Pausiert: Kosten noch nicht bestätigt. Wird in etwa einer Stunde automatisch fortgesetzt, oder jetzt fortsetzen",
     capReached: "Monatslimit erreicht",
   },
   notice: {

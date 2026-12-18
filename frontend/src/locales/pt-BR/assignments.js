@@ -68,7 +68,7 @@ export default {
     pausedNotSignedIn: "Pausada: é preciso entrar",
     pausedModelGone: "Pausada: o modelo não está mais disponível; ao retomar, usa o modelo padrão atual",
     pausedNoAccess: "Pausada: sem acesso a este caso",
-    pausedCostUnknown: "Pausada: custo do mês ainda desconhecido",
+    pausedCostUnknown: "Pausada: custo ainda não confirmado. Retoma sozinha em cerca de uma hora, ou retome agora",
     capReached: "Limite mensal atingido",
   },
   notice: {

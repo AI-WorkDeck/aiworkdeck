@@ -68,7 +68,7 @@ export default {
     pausedNotSignedIn: "일시 중지됨: 로그인 필요",
     pausedModelGone: "일시 중지됨: 사용하던 모델을 더 이상 쓸 수 없습니다. 재개하면 현재 기본 모델을 사용합니다",
     pausedNoAccess: "일시 중지됨: 이 사건에 대한 권한 없음",
-    pausedCostUnknown: "일시 중지됨: 이번 달 비용을 아직 알 수 없음",
+    pausedCostUnknown: "일시 중지됨: 비용이 아직 확인되지 않았습니다. 약 1시간 안에 자동으로 재개되며, 지금 바로 재개할 수도 있습니다",
     capReached: "이번 달 한도에 도달",
   },
   notice: {

@@ -904,6 +904,30 @@ class AssignmentEngineTest {
         assertEquals(800L, now.getCapCents());
     }
 
+    @Test
+    void resumingByHandAcceptsTheUnknownCostAndTheSameRunNeverPausesItAgain() {
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        // a submitted run that recorded nothing and has no gateway answer yet (well inside the hour)
+        AssistantAssignmentRun cut = running(a, "k-cut", "conv-cut");
+        cut.setStatus(AssistantAssignmentRun.FAILED);
+        cut.setFinishedAt(clock.now().minusMinutes(5));
+        runs.save(cut);
+        AssistantAssignmentRun next = queued(a, "k-next");
+        engine.dispatch();
+        assertEquals(AssistantAssignment.PAUSED, reload(a).getState());
+        assertEquals(AssignmentTexts.COST_UNKNOWN, reload(a).getPausedReason());
+
+        service.update(a.getId(), USER, null, null, AssistantAssignment.ACTIVE);   // the lawyer resumes now
+
+        assertEquals(AssistantAssignment.ACTIVE, reload(a).getState());
+        assertTrue(reload(cut).getCostAccepted(), "the acceptance is recorded on the run");
+        AssistantAssignmentRun again = queued(a, "k-again");
+        engine.dispatch();
+        assertEquals(AssistantAssignment.ACTIVE, reload(a).getState(), "the same unknown run does not pause it again");
+        assertTrue(runner.started.contains(again.getId()));
+        assertEquals(AssistantAssignmentRun.FAILED, reload(next).getStatus());
+    }
+
     // ---------------------------------------------------------------- dispatch
 
     @Test

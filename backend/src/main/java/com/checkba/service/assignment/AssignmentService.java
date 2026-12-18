@@ -190,8 +190,13 @@ public class AssignmentService {
                                 "This month's limit is reached. Raise the limit to resume."));
                     }
                     if (AssignmentTexts.COST_UNKNOWN.equals(block)) {
-                        throw new IllegalArgumentException(LangText.of("本月已花多少还算不出，暂时不能恢复。花费结清后会自动恢复。",
-                                "This month's spending cannot be worked out yet, so it can't resume now. It resumes on its own once the cost is settled."));
+                        // 律师亲手恢复 = 接受这几次费用未知（协调方规则 c）：记在运行行上，立刻不再挡，也不会因同一次再停
+                        cost.acceptUnknown(a, now);
+                        block = cost.capBlock(a, now);
+                        if (AssignmentTexts.CAP.equals(block)) {
+                            throw new IllegalArgumentException(LangText.of("本月上限已到。调高上限后再恢复。",
+                                    "This month's limit is reached. Raise the limit to resume."));
+                        }
                     }
                     resume(a, now);
                 }
