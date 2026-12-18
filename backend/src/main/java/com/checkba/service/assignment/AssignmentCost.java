@@ -61,6 +61,14 @@ public class AssignmentCost {
     });
     private final AtomicBoolean refreshing = new AtomicBoolean();
 
+    /** 平台模型目录（带每个可选模型的价钱）：待对账的平台用量先按它估（复审 B）。可空：测试与非桌面。 */
+    private volatile com.checkba.service.ai.PlatformModelCatalog catalog;
+
+    @Autowired(required = false)
+    void setCatalog(com.checkba.service.ai.PlatformModelCatalog catalog) {
+        this.catalog = catalog;
+    }
+
     @Autowired
     public AssignmentCost(AssistantAssignmentRunRepository runs, TokenUsageRepository usage,
                           TurnCostService turnCost, ModelPriceDisplayService prices, TokenUsageService tokenUsage) {
@@ -119,8 +127,11 @@ public class AssignmentCost {
                 part = r.getCostMicros() == null ? null
                         : convert(BigDecimal.valueOf(r.getCostMicros()), r.getCostCurrency(), currency, rate);
             } else if (AssistantAssignmentRun.COST_PENDING.equals(state)) {
+                // 不经 AWD 账户的用量不算进上限（协调方规则 A）：只估平台那部分，一行平台用量都没有就是 0
+                List<TokenUsage> billed = platformRows(rows(r));
+                if (billed.isEmpty()) continue;
                 pending = true;
-                Estimated e = estimate(rows(r), rate);
+                Estimated e = estimate(billed, rate);
                 part = e == null ? null : convert(e.micros(), e.currency(), currency, rate);
             } else {
                 continue;
@@ -189,13 +200,14 @@ public class AssignmentCost {
             }
             return;
         }
-        boolean platform = rows.stream().anyMatch(t -> PlatformUsageAccountant.SOURCE_PLATFORM.equals(t.getCostSource()));
-        ModelPriceDisplayService.ChargedRate rate = rate();
-        if (!platform) {
-            Estimated e = estimate(rows, null);
-            if (e != null) runs.updateCost(r.getId(), AssistantAssignmentRun.COST_ESTIMATE, e.micros().longValue(), e.currency());
+        // 用量全部不经 AWD 账户（本机 Ollama 等）：不计费、不进上限；混合时只算平台那部分（协调方规则 A）
+        List<TokenUsage> billedRows = platformRows(rows);
+        if (billedRows.isEmpty()) {
+            runs.updateCost(r.getId(), AssistantAssignmentRun.COST_NOT_BILLED, null, null);
             return;
         }
+        rows = billedRows;
+        ModelPriceDisplayService.ChargedRate rate = rate();
         // 网站答得上、只是还有未结的：等它结清，不拿差分顶替（存成 ESTIMATE 之后就不会再问网站了）
         boolean pastWindow = passed(r.getFinishedAt(), SETTLE_WINDOW);
         if (gatewayKnows && !pastWindow) return;
@@ -296,9 +308,39 @@ public class AssignmentCost {
         int prompt = t.getPromptTokens() == null ? 0 : t.getPromptTokens();
         int completion = t.getCompletionTokens() == null ? 0 : t.getCompletionTokens();
         if (prompt == 0 && completion == 0) return BigDecimal.ZERO;
-        // 价目表里没有的模型（自带密钥的自定义模型、百炼的 id）：TokenUsageService 会回 0，这里不能信
+        // 待对账的平台行先按平台目录的价钱估（桌面上能选的模型目录里都有价；复审 B），其次静态价目表，都没有才算不出
+        if (platform) {
+            BigDecimal fromCatalog = catalogUsd(t.getModel(), prompt, completion);
+            if (fromCatalog != null) return fromCatalog;
+        }
+        // 价目表里没有的模型：TokenUsageService 会回 0，这里不能信
         if (tokenUsage == null || AllowedModels.fromId(t.getModel()) == null) return null;
         return tokenUsage.calculateCost(t.getModel(), prompt, completion);
+    }
+
+    /** 平台目录里这个模型的价钱折成美元（目录按人民币标价时用账户汇率换算）；目录里没有、或换算不了返回 null。 */
+    private BigDecimal catalogUsd(String modelId, int prompt, int completion) {
+        com.checkba.service.ai.PlatformModelCatalog c = catalog;
+        if (c == null || modelId == null) return null;
+        try {
+            com.checkba.service.ai.PlatformModelCatalog.Catalog current = c.current();
+            com.checkba.service.ai.PlatformModelCatalog.Model m = current.models().stream()
+                    .filter(x -> modelId.equals(x.id())).findFirst().orElse(null);
+            if (m == null) return null;
+            BigDecimal amount = BigDecimal.valueOf(m.inputPricePerMillion()).multiply(BigDecimal.valueOf(prompt))
+                    .add(BigDecimal.valueOf(m.outputPricePerMillion()).multiply(BigDecimal.valueOf(completion)))
+                    .divide(BigDecimal.valueOf(1_000_000), 12, RoundingMode.HALF_UP);
+            if (!"CNY".equals(current.currency())) return amount;
+            ModelPriceDisplayService.ChargedRate rate = rate();
+            if (rate == null || !(rate.exchangeRate() > 0)) return null;
+            return amount.divide(BigDecimal.valueOf(rate.exchangeRate()), 12, RoundingMode.HALF_UP);
+        } catch (RuntimeException unavailable) {
+            return null;
+        }
+    }
+
+    private static List<TokenUsage> platformRows(List<TokenUsage> rows) {
+        return rows.stream().filter(t -> PlatformUsageAccountant.SOURCE_PLATFORM.equals(t.getCostSource())).toList();
     }
 
     /** 汇率 × 加价，按十进制相乘（7.2 × 1.1 用 double 乘出来是 7.920000000000001，会把取整推高一位）。 */

@@ -124,9 +124,10 @@ class AssignmentCostTest {
         AssistantAssignment a = assignment("USD", 500);
         AssistantAssignmentRun r = run(12, AssistantAssignmentRun.COST_PENDING, null, null);
         r.setFinishedAt(null);   // still running: nothing to settle first
-        // BYOK custom model: TokenUsageService stored cost 0 because it has no price for it
+        // a platform row on a model priced neither in the platform catalogue nor in AllowedModels
+        when(prices.currentRate()).thenReturn(CNY);
         when(usage.findByConversationId("conv-12")).thenReturn(List.of(
-                row("my-org/custom-model", "estimate", BigDecimal.ZERO, 200_000, 50_000)));
+                row("my-org/custom-model", "platform", null, 200_000, 50_000)));
         AssignmentCost.Money m = cost.monthSpent(a, NOW);
         assertTrue(m.unknown());
         assertTrue(m.pending());
@@ -138,8 +139,9 @@ class AssignmentCostTest {
         AssistantAssignment a = assignment("USD", 500);
         AssistantAssignmentRun r = run(13, AssistantAssignmentRun.COST_PENDING, null, null);
         r.setFinishedAt(null);
+        when(prices.currentRate()).thenReturn(CNY);
         when(usage.findByConversationId("conv-13")).thenReturn(List.of(
-                row("deepseek/deepseek-v4-flash", "estimate", null, 100_000, 10_000)));
+                row("deepseek/deepseek-v4-flash", "platform", null, 100_000, 10_000)));
         AssignmentCost.Money m = cost.monthSpent(a, NOW);
         assertFalse(m.unknown());
         assertTrue(m.pending() && m.estimate());
@@ -221,19 +223,61 @@ class AssignmentCostTest {
     }
 
     @Test
-    void byokRowsAreAnEstimateAndAnUnpricedModelStaysPending() {
-        AssistantAssignmentRun priced = run(24, AssistantAssignmentRun.COST_PENDING, null, null);
+    void usageOutsideTheAwdAccountIsNotBilledAndNeverPauses() {
+        AssignmentCost.Money before;
+        AssistantAssignment a = assignment("CNY", 3000);
+        AssistantAssignmentRun local = run(24, AssistantAssignmentRun.COST_PENDING, null, null);
+        local.setFinishedAt(null);   // still running: counts as pending spend while it runs
         when(usage.findByConversationId("conv-24")).thenReturn(List.of(
-                row("deepseek/deepseek-v4-flash", "estimate", null, 1_000_000, 0)));
-        cost.settle(priced);
-        verify(runs).updateCost(eq(24L), eq(AssistantAssignmentRun.COST_ESTIMATE), longThat(m -> m > 0), eq("USD"));
-
-        AssistantAssignmentRun unpriced = run(25, AssistantAssignmentRun.COST_PENDING, null, null);
-        unpriced.setFinishedAt(NOW.minusDays(3));
-        when(usage.findByConversationId("conv-25")).thenReturn(List.of(
+                row("qwen3:32b", "ollama", BigDecimal.ZERO, 1_000_000, 200_000),
                 row("my-org/custom-model", "estimate", BigDecimal.ZERO, 1000, 1000)));
-        cost.settle(unpriced);
-        verify(runs, never()).updateCost(eq(25L), any(), any(), any());
+        before = cost.monthSpent(a, NOW);
+        assertFalse(before.unknown(), "local / own-key usage never makes the month unknown");
+        assertEquals(0, before.cents());
+        assertNull(cost.capBlock(a, NOW));
+
+        local.setFinishedAt(NOW.minusMinutes(1));
+        cost.settle(local);
+        verify(runs).updateCost(24L, AssistantAssignmentRun.COST_NOT_BILLED, null, null);
+        local.setCostState(AssistantAssignmentRun.COST_NOT_BILLED);
+        assertEquals("NOT_BILLED", AssignmentCost.view(local, NOW).get("state"));
+        assertNull(AssignmentCost.view(local, NOW).get("cents"));
+        assertNull(cost.capBlock(a, NOW));
+    }
+
+    @Test
+    void mixedUsageCountsOnlyThePlatformPart() {
+        AssistantAssignment a = assignment("CNY", 3000);
+        AssistantAssignmentRun r = run(25, AssistantAssignmentRun.COST_PENDING, null, null);
+        r.setFinishedAt(null);
+        when(prices.currentRate()).thenReturn(CNY);
+        when(usage.findByConversationId("conv-25")).thenReturn(List.of(
+                row("deepseek/deepseek-v4-flash", "platform", null, 100_000, 10_000),
+                row("my-org/custom-model", "estimate", BigDecimal.ZERO, 5_000_000, 5_000_000)));
+        AssignmentCost.Money m = cost.monthSpent(a, NOW);
+        assertFalse(m.unknown(), "the unpriced own-key row is not billed, so it cannot make the month unknown");
+        assertTrue(m.cents() > 0);
+    }
+
+    @Test
+    void aPendingPlatformRunOnACatalogPricedModelCountsItsEstimateAndDoesNotPause() {
+        com.checkba.service.ai.PlatformModelCatalog catalog = mock(com.checkba.service.ai.PlatformModelCatalog.class);
+        when(catalog.current()).thenReturn(new com.checkba.service.ai.PlatformModelCatalog.Catalog("bailian", "CNY", "qwen3.8-max",
+                1.0, List.of(new com.checkba.service.ai.PlatformModelCatalog.Model("qwen3.8-max", "Qwen 3.8 Max", "Alibaba Cloud",
+                        128_000, 8_000, true, false, 2.4, 9.6, false))));
+        cost.setCatalog(catalog);
+        when(prices.currentRate()).thenReturn(CNY);
+        AssistantAssignment a = assignment("CNY", 3000);
+        AssistantAssignmentRun first = run(26, AssistantAssignmentRun.COST_PENDING, null, null);
+        first.setFinishedAt(null);   // the first run is still settling when the second trigger arrives
+        when(usage.findByConversationId("conv-26")).thenReturn(List.of(
+                row("qwen3.8-max", "platform", null, 1_000_000, 100_000)));   // not in AllowedModels
+
+        AssignmentCost.Money m = cost.monthSpent(a, NOW);
+        assertFalse(m.unknown());
+        // 2.4 + 0.96 = ¥3.36 at catalogue price, × margin 1.1 = ¥3.70 (rounded up once)
+        assertEquals(370, m.cents());
+        assertNull(cost.capBlock(a, NOW), "a normal catalogue model does not pause the instruction");
     }
 
     @Test

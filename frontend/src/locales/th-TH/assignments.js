@@ -37,6 +37,7 @@ export default {
   },
   cost: {
     unknown: "ไม่ทราบค่าใช้จ่าย",
+    notBilled: "ไม่ได้เรียกเก็บผ่าน AI WorkDeck",
     pending: "กำลังสรุปยอด",
     estimate: "ประมาณ {amount}",
   },

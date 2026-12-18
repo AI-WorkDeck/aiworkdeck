@@ -37,6 +37,7 @@ export default {
   },
   cost: {
     unknown: "Kosten onbekend",
+    notBilled: "Niet gefactureerd door AI WorkDeck",
     pending: "Wordt berekend",
     estimate: "Ongeveer {amount}",
   },

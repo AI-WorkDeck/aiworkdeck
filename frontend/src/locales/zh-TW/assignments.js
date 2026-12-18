@@ -37,6 +37,7 @@ export default {
   },
   cost: {
     unknown: "費用未知",
+    notBilled: "不經 AWD 計費",
     pending: "結算中",
     estimate: "約 {amount}",
   },

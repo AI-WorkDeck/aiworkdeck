@@ -37,6 +37,7 @@ export default {
   },
   cost: {
     unknown: "Άγνωστο κόστος",
+    notBilled: "Δεν χρεώνεται μέσω AI WorkDeck",
     pending: "Σε υπολογισμό",
     estimate: "Περίπου {amount}",
   },

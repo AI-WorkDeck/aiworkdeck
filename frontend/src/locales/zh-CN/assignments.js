@@ -25,7 +25,7 @@ export default {
     weekly: '每{day} {time}',
   },
   weekday: { 1: '周一', 2: '周二', 3: '周三', 4: '周四', 5: '周五', 6: '周六', 7: '周日' },
-  cost: { pending: '结算中', estimate: '约 {amount}', unknown: '费用未知' },
+  cost: { pending: '结算中', estimate: '约 {amount}', unknown: '费用未知', notBilled: '不经 AWD 计费' },
   month: {
     ofCap: '本月 {spent} / {cap}',
     aboutOfCap: '本月约 {spent} / {cap}',

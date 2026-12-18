@@ -52,7 +52,8 @@ test('entry detail: did, output file, needs, meta, then accept applies at once a
   const uni = fakeUni(); let release
   const calls = []
   const api = { getAssignmentEntry: async id => { calls.push(['get', id]); return baseEntry() }, decideAssignmentEntry: (id, decision) => { calls.push(['decide', id, decision]); return new Promise(r => { release = () => r({ ...baseEntry(), decision }) }) }, retryAssignmentEntry: async () => {} }
-  const f = mount(t, Detail(entryDeps(api, uni)), { notice })
+  let opened = 0
+  const f = mount(t, Detail(entryDeps(api, uni)), { notice, onOpenFile: () => { opened += 1 } })
   await tick()
   assert.deepEqual(calls[0], ['get', '41'])
   const text = f.host.textContent
@@ -68,6 +69,7 @@ test('entry detail: did, output file, needs, meta, then accept applies at once a
   assert.deepEqual(calls[1], ['decide', 41, 'ACCEPTED'])
   assert.deepEqual(uni.events, [['awd:message-center-changed']])
   f.host.querySelector('.aed-file').click()
+  assert.equal(opened, 1, 'clicking the output file asks the pane to open it')
 })
 
 test('entry detail: a refused decision restores the buttons and shows the server message inline', async t => {
@@ -321,4 +323,19 @@ test('list: a month whose spend cannot be worked out shows no figure', async t =
   const f = mount(t, Panel(panelDeps({ listAssignments: async () => [row({ spentMonth: { cents: null, currency: 'USD', unknown: true } })], updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
   await tick()
   assert.ok(f.host.textContent.includes('本月花费结算中 / 上限 $5.00'), f.host.textContent)
+})
+
+test('NOT_BILLED: the entry says 不经 AWD 计费 (no amount, not 结算中); a month of only such runs reads $0.00 / cap with no cap chip', async t => {
+  const entry = baseEntry({ cost: { state: 'NOT_BILLED', cents: null, currency: null } })
+  const f = mount(t, Detail(entryDeps({ getAssignmentEntry: async () => entry, decideAssignmentEntry: async () => ({}), retryAssignmentEntry: async () => ({}) }, fakeUni())), { notice })
+  await tick()
+  const meta = f.host.querySelector('.aed-meta').textContent
+  assert.ok(meta.includes('答辩状.docx · 不经 AWD 计费'), meta)
+  assert.ok(!meta.includes('结算中') && !meta.includes('$'), meta)
+  assert.equal(format.costText({ state: 'NOT_BILLED', cents: null }, $t), '不经 AWD 计费')
+
+  const list = mount(t, Panel(panelDeps({ listAssignments: async () => [row({ capCents: 500, spentMonth: { cents: 0, currency: 'USD', pending: false, estimate: false } })], updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
+  await tick()
+  assert.ok(list.host.textContent.includes('本月 $0.00 / $5.00'), list.host.textContent)
+  assert.equal(list.host.querySelector('.as-chip'), null)
 })

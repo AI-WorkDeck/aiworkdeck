@@ -49,11 +49,13 @@ export function formatMoney(cents, currency) {
 
 /**
  * Cost of one run. NONE (nothing charged) → ''; PENDING → 「结算中」; UNKNOWN (may have been charged, can no longer be
- * worked out) → 「费用未知」; ESTIMATE → 「约 $0.03」; SETTLED → `$0.03`.
+ * worked out) → 「费用未知」; NOT_BILLED (not through the AWD account) → 「不经 AWD 计费」; ESTIMATE → 「约 $0.03」; SETTLED → `$0.03`.
  */
 export function costText(cost, t) {
   if (!cost || cost.state === 'NONE') return ''
   if (cost.state === 'UNKNOWN') return t('assignments.cost.unknown')
+  // Usage that did not go through the AI WorkDeck account: no amount to show, and it is not 「结算中」 either.
+  if (cost.state === 'NOT_BILLED') return t('assignments.cost.notBilled')
   if (cost.state === 'PENDING') return t('assignments.cost.pending')
   const money = formatMoney(cost.cents, cost.currency)
   if (!money) return t('assignments.cost.pending')

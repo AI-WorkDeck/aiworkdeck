@@ -30,6 +30,8 @@ public class AssistantAssignmentRun {
     public static final String COST_PENDING = "PENDING";
     public static final String COST_SETTLED = "SETTLED";
     public static final String COST_ESTIMATE = "ESTIMATE";
+    /** 这次的用量全部不经 AWD 账户（本机 Ollama 等）：不计入月上限，界面显示「不经 AWD 计费」（dev-board#2509）。 */
+    public static final String COST_NOT_BILLED = "NOT_BILLED";
 
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;

@@ -25,7 +25,7 @@ export default {
     weekly: 'Every {day} at {time}',
   },
   weekday: { 1: 'Monday', 2: 'Tuesday', 3: 'Wednesday', 4: 'Thursday', 5: 'Friday', 6: 'Saturday', 7: 'Sunday' },
-  cost: { pending: 'Settling', estimate: 'About {amount}', unknown: 'Cost unknown' },
+  cost: { pending: 'Settling', estimate: 'About {amount}', unknown: 'Cost unknown', notBilled: 'Not billed by AI WorkDeck' },
   month: {
     ofCap: 'This month {spent} / {cap}',
     aboutOfCap: 'This month about {spent} / {cap}',
