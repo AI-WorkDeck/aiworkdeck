@@ -47,7 +47,18 @@ public class TokenUsageService {
     @Transactional
     public void recordUsage(Long projectId, Long userId, String modelId, dev.langchain4j.model.output.TokenUsage usage,
                             String conversationId, Integer cachedTokens, Integer cacheWriteTokens) {
-        recordUsageReturningId(projectId, userId, modelId, usage, conversationId, cachedTokens, cacheWriteTokens);
+        recordUsageReturningId(projectId, userId, modelId, usage, conversationId, cachedTokens, cacheWriteTokens, null);
+    }
+
+    /**
+     * 同上，并带上 OpenRouter 在流末尾回报的本次实扣 {@code usage.cost}（美元，可空，dev-board#2512）。
+     * 只记在平台通道的行上，供交办「结算中」的估算读取；不进 cost、不影响对账。
+     */
+    @Transactional
+    public void recordUsage(Long projectId, Long userId, String modelId, dev.langchain4j.model.output.TokenUsage usage,
+                            String conversationId, Integer cachedTokens, Integer cacheWriteTokens,
+                            java.math.BigDecimal providerCost) {
+        recordUsageReturningId(projectId, userId, modelId, usage, conversationId, cachedTokens, cacheWriteTokens, providerCost);
     }
 
     /**
@@ -57,11 +68,12 @@ public class TokenUsageService {
     @Transactional
     public Long recordUsageReturningId(Long projectId, Long userId, String modelId,
                                        dev.langchain4j.model.output.TokenUsage usage, String conversationId) {
-        return recordUsageReturningId(projectId, userId, modelId, usage, conversationId, null, null);
+        return recordUsageReturningId(projectId, userId, modelId, usage, conversationId, null, null, null);
     }
 
     private Long recordUsageReturningId(Long projectId, Long userId, String modelId, dev.langchain4j.model.output.TokenUsage usage,
-                                        String conversationId, Integer cachedTokens, Integer cacheWriteTokens) {
+                                        String conversationId, Integer cachedTokens, Integer cacheWriteTokens,
+                                        java.math.BigDecimal providerCost) {
         if (usage == null) return null;
 
         try {
@@ -87,6 +99,7 @@ public class TokenUsageService {
             if (platformChannel) {
                 entity.setCost(null);
                 entity.setCostSource(PlatformUsageAccountant.SOURCE_PLATFORM);
+                entity.setProviderCost(providerCost);
             } else {
                 entity.setCost(calculateCost(modelId, promptTokens, completionTokens));
                 entity.setCostSource(PlatformUsageAccountant.SOURCE_ESTIMATE);

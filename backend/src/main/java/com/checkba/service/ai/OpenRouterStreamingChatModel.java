@@ -91,6 +91,8 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
 
     private final OkHttpClient client;
     private final String endpoint;
+    /** 直连 OpenRouter：流末尾的 usage.cost 是本次实扣（dev-board#2512）。测试可改。 */
+    boolean providerCostChannel;
     private final String apiKey;
     private final String modelName;
     /** 本模型是否需要显式提示缓存断点，见 {@link #requiresExplicitPromptCache}。 */
@@ -302,6 +304,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         this.explicitPromptCache = !(apiKey != null && apiKey.startsWith("awdai_")) && requiresExplicitPromptCache(modelName);
         this.splitVolatile = !(apiKey != null && apiKey.startsWith("awdai_")) && splitsVolatileSystem(modelName);
         String base = baseUrl == null ? "" : baseUrl;
+        this.providerCostChannel = reportsProviderCost(apiKey, baseUrl);
         this.endpoint = (base.endsWith("/") ? base.substring(0, base.length() - 1) : base) + "/chat/completions";
         Duration t = timeout == null ? Duration.ofSeconds(60) : timeout;
         // 四个超时同值，与 openai4j 0.23 的 OpenAiClient 口径一致：callTimeout 是整通墙钟上限，
@@ -550,6 +553,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         // Q24 国际平台通道（非 awdai_）：轮次里的每次生成都记下 OpenRouter 生成 id，按 id 查实扣金额
         final String generationTag = apiKey != null && !apiKey.startsWith("awdai_") ? turnTagOf(handler) : null;
         session.generationTag = generationTag;
+        session.providerCost = providerCostChannel;
         // Explicit paid writing requests do not transparently retry a failed connection.
         // International general chat retains its original policy; domestic requests never replay uncertain charges.
         OkHttpClient transport = maxOutputTokens == null && !(apiKey != null && apiKey.startsWith("awdai_"))
@@ -614,6 +618,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 next.modelForLog = modelName;
                 next.offerTools(toolSpecifications);
                 next.generationTag = generationTag;
+                next.providerCost = session.providerCost;
                 String retryBody = withProviderRequeue(liveBody.get(), from, providerRouting.sort());
                 log.warn("Requeueing {} on another provider (was {}): only keep-alive before first byte",
                         modelName, from == null ? "unknown" : from);
@@ -637,6 +642,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 next.modelForLog = modelName;
                 next.offerTools(toolSpecifications);
                 next.generationTag = generationTag;
+                next.providerCost = session.providerCost;
                 String retryBody = withProviderRequeue(liveBody.get(), from, providerRouting == null ? null : providerRouting.sort());
                 log.warn("Requeueing {} on another provider (was {}): stream stalled after the first token", modelName, from);
                 inflight.session = next;
@@ -1114,6 +1120,41 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
     record CacheUsage(int promptTokens, int cachedTokens, int cacheWriteTokens) {
     }
 
+    /**
+     * 最后一个流事件里 {@code usage.cost}（OpenRouter：本次调用记到账上的金额，美元）。可以没有、为 null、为 0、
+     * 为数字或数字字符串；负数、非有限数、读不出的一律当没有（返回 null）。
+     */
+    static java.math.BigDecimal providerCostOf(JsonNode usage) {
+        if (usage == null || !usage.isObject()) return null;
+        JsonNode cost = usage.get("cost");
+        if (cost == null || cost.isNull()) return null;
+        java.math.BigDecimal value;
+        try {
+            if (cost.isNumber()) {
+                if ((cost.isDouble() || cost.isFloat()) && !Double.isFinite(cost.doubleValue())) return null;
+                value = cost.decimalValue();
+            } else if (cost.isTextual()) {
+                value = new java.math.BigDecimal(cost.asText().trim());
+            } else {
+                return null;
+            }
+        } catch (NumberFormatException | ArithmeticException e) {
+            return null;
+        }
+        return value.signum() < 0 ? null : value;
+    }
+
+    /** 直连 OpenRouter（主机是 openrouter.ai）且不是国内网关凭据：只有它的 usage.cost 是本次实扣。 */
+    static boolean reportsProviderCost(String apiKey, String baseUrl) {
+        if (apiKey != null && apiKey.startsWith("awdai_")) return false;
+        try {
+            String host = baseUrl == null ? null : java.net.URI.create(baseUrl.trim()).getHost();
+            return host != null && (host.equalsIgnoreCase("openrouter.ai") || host.toLowerCase(java.util.Locale.ROOT).endsWith(".openrouter.ai"));
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
     static CacheUsage cacheUsageOf(JsonNode usage) {
         if (usage == null || !usage.isObject()) return null;
         JsonNode details = usage.path("prompt_tokens_details");
@@ -1197,6 +1238,8 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
 
         /** Q24 国际：OpenRouter 的生成 id 记到本轮标记下（只在内存里），之后按 id 查实扣金额。null = 不记。 */
         volatile String generationTag;
+        /** 这条流来自直连 OpenRouter：读 usage.cost（dev-board#2512）。 */
+        volatile boolean providerCost;
         private volatile boolean generationReported;
         /** 只用于日志（零留存拒绝）。 */
         volatile String modelForLog;
@@ -1312,6 +1355,9 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                     reasoningHandler.onCacheUsage(
                             cache.promptTokens(), cache.cachedTokens(), cache.cacheWriteTokens());
                 }
+                // dev-board#2512：OpenRouter 的本次实扣，只给直连 OpenRouter 的通道（国内网关与别的兼容端点不报）
+                java.math.BigDecimal cost = providerCost ? providerCostOf(root.get("usage")) : null;
+                if (cost != null) reasoningHandler.onProviderCost(cost);
             }
             return false;
         }

@@ -438,4 +438,66 @@ class OpenRouterStreamingChatModelTest {
         assertEquals("开始写入。\n", m.text());
         assertEquals("开始写入。\n", c.content.toString());
     }
+
+    // ==================== dev-board#2512: usage.cost on the final stream event ====================
+
+    private static final class CostCollector implements ReasoningStreamingHandler {
+        final AtomicReference<java.math.BigDecimal> cost = new AtomicReference<>();
+        final AtomicInteger costCalls = new AtomicInteger();
+        final CountDownLatch settled = new CountDownLatch(1);
+        @Override public void onNext(String token) { }
+        @Override public void onComplete(Response<AiMessage> r) { settled.countDown(); }
+        @Override public void onError(Throwable t) { settled.countDown(); }
+        @Override public void onProviderCost(java.math.BigDecimal c) { cost.set(c); costCalls.incrementAndGet(); }
+    }
+
+    private CostCollector streamWithUsage(String usageJson, String apiKey, boolean openRouter) throws Exception {
+        serveStream(chunk("{\"content\":\"ok\"}", "stop")
+                + "data: {\"id\":\"gen-1\",\"choices\":[],\"usage\":" + usageJson + "}\n\ndata: [DONE]\n\n");
+        OpenRouterStreamingChatModel model = new OpenRouterStreamingChatModel(apiKey, baseUrl(), "deepseek/deepseek-v4-pro", Duration.ofSeconds(5));
+        model.providerCostChannel = openRouter;   // the test server is on 127.0.0.1, not openrouter.ai
+        CostCollector c = new CostCollector();
+        model.generate(List.of(UserMessage.from("hi")), c);
+        assertTrue(c.settled.await(10, TimeUnit.SECONDS));
+        return c;
+    }
+
+    @Test
+    @DisplayName("dev-board#2512: usage.cost on the final event (number or numeric string) reaches onProviderCost once")
+    void finalChunkCostIsReported() throws Exception {
+        CostCollector n = streamWithUsage("{\"prompt_tokens\":12000,\"completion_tokens\":300,\"cost\":0.0041235}", "sk-or-x", true);
+        assertEquals(0, new java.math.BigDecimal("0.0041235").compareTo(n.cost.get()));
+        assertEquals(1, n.costCalls.get());
+        stopServer(); startServer();
+        CostCollector t = streamWithUsage("{\"prompt_tokens\":10,\"completion_tokens\":2,\"cost\":\"0.00002\"}", "sk-or-x", true);
+        assertEquals(0, new java.math.BigDecimal("0.00002").compareTo(t.cost.get()));
+        stopServer(); startServer();
+        CostCollector z = streamWithUsage("{\"prompt_tokens\":10,\"completion_tokens\":2,\"cost\":0}", "sk-or-x", true);
+        assertEquals(0, java.math.BigDecimal.ZERO.compareTo(z.cost.get()), "zero is a real figure");
+    }
+
+    @Test
+    @DisplayName("dev-board#2512: absent, null, negative, non-numeric cost → nothing; the China gateway and other hosts never report")
+    void badOrForeignCostIsIgnored() throws Exception {
+        for (String usage : new String[]{
+                "{\"prompt_tokens\":10,\"completion_tokens\":2}",
+                "{\"prompt_tokens\":10,\"completion_tokens\":2,\"cost\":null}",
+                "{\"prompt_tokens\":10,\"completion_tokens\":2,\"cost\":-0.5}",
+                "{\"prompt_tokens\":10,\"completion_tokens\":2,\"cost\":\"NaN\"}",
+                "{\"prompt_tokens\":10,\"completion_tokens\":2,\"cost\":\"abc\"}",
+                "{\"prompt_tokens\":10,\"completion_tokens\":2,\"cost\":{\"x\":1}}"}) {
+            CostCollector c = streamWithUsage(usage, "sk-or-x", true);
+            assertEquals(0, c.costCalls.get(), usage);
+            stopServer(); startServer();
+        }
+        CostCollector foreign = streamWithUsage("{\"prompt_tokens\":10,\"completion_tokens\":2,\"cost\":0.01}", "sk-or-x", false);
+        assertEquals(0, foreign.costCalls.get(), "not openrouter.ai: never reported");
+        assertTrue(OpenRouterStreamingChatModel.reportsProviderCost("sk-or-x", "https://openrouter.ai/api/v1"));
+        assertFalse(OpenRouterStreamingChatModel.reportsProviderCost("awdai_x", "https://openrouter.ai/api/v1"), "China gateway credential");
+        assertFalse(OpenRouterStreamingChatModel.reportsProviderCost("sk-x", "https://www.aiworkdeck.cn/api/account/ai/v1"));
+        assertFalse(OpenRouterStreamingChatModel.reportsProviderCost("sk-x", "https://openrouter.ai.evil.example/api/v1"));
+        assertFalse(OpenRouterStreamingChatModel.reportsProviderCost("sk-x", null));
+        assertNull(OpenRouterStreamingChatModel.providerCostOf(new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree("{\"cost\":1e400}")), "non-finite");
+    }
 }
