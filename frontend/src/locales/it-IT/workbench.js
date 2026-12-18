@@ -365,7 +365,8 @@ export default {
   "resumeActivityLog": "Riprendi il registro attività",
   "recordingActiveTip": "Il tempo trascorso su file e pagine web viene registrato su questo computer, pronto da importare come voci di tempo. Fai clic per vedere il registro; per sospenderlo usa il pulsante di registrazione nella barra superiore.",
   "recordingDefaultOnTitle": "Il registro attività è attivo per impostazione predefinita",
-  "recordingDefaultOnBody": "Il tempo trascorso su file e pagine web viene ora registrato automaticamente per progetto, pronto da importare come ore a fine mese. Per interromperlo, fai clic su «Registro attività» nella barra superiore (nel menu ⋯ con finestre strette).",
+  "recordingDefaultOnBody": "Il tempo trascorso su file e pagine web viene registrato su questo computer per progetto, pronto da importare come ore di lavoro.",
+  "recordingDefaultOnTurnOff": "Disattiva il registro attività",
   "insertedToDoc": "Inserito nel documento",
   "insertFailed": "Inserimento non riuscito",
   "imageDownloadFailed": "Download dell'immagine non riuscito",
@@ -449,9 +450,7 @@ export default {
   },
   "welcome": {
     "quickChatPlaceholder": "Fai una domanda e premi Invio per avviare una chat libera…",
-    "quickChatPlaceholderInProject": "Fai una domanda e premi Invio per avviare una nuova chat in questo progetto…",
     "enterChatMode": "Avvia chat libera",
-    "newChatInProject": "Nuova chat in questo progetto",
     "quickNewDocx": "Nuovo documento vuoto",
     "quickNewMd": "Nuovo Markdown",
     "quickChatSend": "Invia"

@@ -252,6 +252,20 @@ public final class LlmErrorClassifier {
     }
 
     /**
+     * OpenRouter refusing the model for our account: 403 "... violation of provider Terms Of Service"
+     * (closed-weight models on the intl account). Stays FATAL for classification; the orchestrator's intl safety net reads this.
+     */
+    public static boolean isProviderTermsRefusal(Throwable err) {
+        for (Throwable t = err; t != null; t = (t.getCause() == t ? null : t.getCause())) {
+            String msg = t.getMessage();
+            boolean tos = msg != null && msg.toLowerCase(Locale.ROOT).contains("terms of service");
+            if (t instanceof dev.ai4j.openai4j.OpenAiHttpException http) return http.code() == 403 && tos;
+            if (tos && msg.contains("403")) return true;
+        }
+        return false;
+    }
+
+    /**
      * 按异常链分类。就近优先：链上先出现的判定生效，避免外层包装异常的通用文案盖过内层状态码。
      */
     public static Kind classify(Throwable err) {

@@ -365,7 +365,8 @@ export default {
   "resumeActivityLog": "Sambung pengelogan aktiviti",
   "recordingActiveTip": "Masa anda dalam fail dan halaman web dilog pada komputer ini, sedia diimport sebagai entri masa. Klik untuk melihat log; untuk menjeda, gunakan butang rakam pada bar atas.",
   "recordingDefaultOnTitle": "Log aktiviti dihidupkan secara lalai",
-  "recordingDefaultOnBody": "Masa dalam fail dan halaman web kini direkodkan secara automatik mengikut projek, sedia untuk diimport sebagai entri masa pada akhir bulan. Untuk menghentikannya, klik Log Aktiviti di bar atas (dalam menu ⋯ jika tetingkap sempit).",
+  "recordingDefaultOnBody": "Masa dalam fail dan halaman web direkodkan pada komputer ini mengikut projek, sedia untuk diimport sebagai jam kerja.",
+  "recordingDefaultOnTurnOff": "Matikan log aktiviti",
   "insertedToDoc": "Dimasukkan ke dalam dokumen",
   "insertFailed": "Gagal memasukkan",
   "imageDownloadFailed": "Muat turun imej gagal",
@@ -449,9 +450,7 @@ export default {
   },
   "welcome": {
     "quickChatPlaceholder": "Ajukan soalan dan tekan Enter untuk memulakan sembang kasual…",
-    "quickChatPlaceholderInProject": "Taip soalan dan tekan Enter untuk memulakan sembang baharu dalam projek ini…",
     "enterChatMode": "Mulakan sembang kasual",
-    "newChatInProject": "Sembang Baharu dalam Projek Ini",
     "quickNewDocx": "Dokumen kosong baharu",
     "quickNewMd": "Markdown baharu",
     "quickChatSend": "Hantar"

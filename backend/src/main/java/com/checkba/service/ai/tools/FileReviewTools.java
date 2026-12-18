@@ -556,7 +556,19 @@ public class FileReviewTools implements AgentToolComponent {
 
     // ---------------------------------------------------------------- output
 
+    /**
+     * 回执第一行：给用户看的覆盖句，跟界面语言走（模型照抄进回答第一行）。
+     * 读它的三处要同步：{@code FileCoverageGate}（TOOL_COVERAGE / READ_OF_TOTAL）、前端 {@code fileBasis.mjs reviewCoverage}。
+     */
     static String coverageLine(int read, int total, int unreadable, int skipped, String scope) {
+        if (LangText.isEnglish()) {
+            String where = scope == null ? "" : " in \u201c" + scope + "\u201d";
+            if (read == total) return "Read all " + total + " files" + where + " one by one (" + read + " / " + total + ").";
+            StringBuilder sb = new StringBuilder("Read " + read + " / " + total + " files");
+            if (unreadable > 0) sb.append("; ").append(unreadable).append(" could").append(" not be read (see Unread below)");
+            if (skipped > 0) sb.append("; ").append(skipped).append(skipped == 1 ? " more was" : " more were").append(" over the per-run limit and not read");
+            return sb.append("; the findings below exclude unread files.").toString();
+        }
         String where = scope == null ? "" : "「" + scope + "」里";
         if (read == total) return "已逐份读完" + where + "全部 " + total + " 份文件（" + read + " / " + total + "）。";
         StringBuilder sb = new StringBuilder("已读 " + read + " / " + total + " 份");

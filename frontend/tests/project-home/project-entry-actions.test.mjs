@@ -30,9 +30,16 @@ test('问题 13：有项目时欢迎页提问先在本项目新建对话，再�
   assert.match(body, /this\.restoredLastConversation = true/)
 })
 
-test('问题 13：欢迎页按钮与占位提示在有项目时改说「在本项目新建对话」', () => {
-  assert.match(welcome, /currentProjectId != null \? 'workbench\.welcome\.newChatInProject' : 'workbench\.welcome\.enterChatMode'/)
-  assert.match(welcome, /currentProjectId != null \? 'workbench\.welcome\.quickChatPlaceholderInProject' : 'workbench\.welcome\.quickChatPlaceholder'/)
+test('dev-board#2460：项目已打开时欢迎页不再有第二个提问框，只留快捷按钮；没项目时照旧', () => {
+  assert.match(welcome, /inProject\(\) \{\n\s+return this\.currentProjectId != null/)
+  assert.match(welcome, /<textarea\n\s+v-if="!inProject"/)
+  assert.match(welcome, /v-if="!inProject" class="welcome-quick-tool"[^>]*data-quick="model"/)
+  assert.match(welcome, /v-if="!inProject" class="welcome-quick-send"/)
+  assert.match(welcome, /<ModelSelectorDropdown v-if="showModelDropdown && !inProject"/)
+  // 新建 Word / Markdown 这排快捷按钮不受影响
+  assert.doesNotMatch(welcome, /v-if="!inProject"[^>]*data-quick="new-(docx|md)"/)
+  assert.match(welcome, /\.welcome-quick-chat\.is-tools-only \{/)
+  assert.doesNotMatch(welcome, /quickChatPlaceholderInProject|newChatInProject/)
 })
 
 test('问题 14：切换器下拉底部有「关闭项目」，执行 file.closeProject', () => {

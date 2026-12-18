@@ -199,6 +199,8 @@ export default {
   batchQuickDisplay: '快速搜：{question}',
   fileCheckTitle: '核查表 · {count} 份有相关内容',
   fileCheckCopy: '复制表格',
+  fileCheckOpenTab: '在标签页中打开',
+  fileCheckTabName: '核查表',
   fileCheckColFile: '文件',
   fileCheckColResult: '结论',
   fileCheckColClause: '条款',

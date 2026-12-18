@@ -187,9 +187,10 @@ class ChatModelFactoryTest {
         setDbProvider("OLLAMA");
         when(platformAiChannel.apiKey()).thenReturn("synthetic-per-user-key");
         var chosen=PlatformAiUserScope.call(7L,()->factory.getPlatformAuxChatModel(java.time.Duration.ofSeconds(3),700,true));
-        assertEquals(AllowedModels.QWEN_3_7_FLASH.getModelId(),chosen.modelId());
-        assertInstanceOf(OpenAiChatModel.class,DsmlSafeChatModel.unwrap(chosen.model()));
-        assertEquals(chosen.modelId(),((OpenAiChatModel)DsmlSafeChatModel.unwrap(chosen.model())).modelName());
+        // intl account is open-weight only: photo/video organising uses the intl vision model under the intl policy
+        assertEquals(AllowedModels.KIMI_K3.getModelId(),chosen.modelId());
+        assertInstanceOf(StreamBackedChatModel.class,DsmlSafeChatModel.unwrap(chosen.model()));
+        assertEquals(chosen.modelId(),((StreamBackedChatModel)DsmlSafeChatModel.unwrap(chosen.model())).delegate().modelName());
         verify(creditsGate).ensureCredits(7L);verify(usageAccountant).ensureBaselineAsync(7L);
         assertNull(PlatformAiUserScope.current());
     }
@@ -201,10 +202,9 @@ class ChatModelFactoryTest {
         helperRouting();
         properties.getOpenRouter().setDefaultModel("anthropic/claude-sonnet-5.5");
         var timeout = java.time.Duration.ofSeconds(3);
-        var refused = assertThrows(com.checkba.exception.FeatureNotConfiguredException.class,
-                () -> PlatformAiUserScope.call(7L, () -> factory.getPlatformAuxChatModel(timeout, 700, true)));
-        assertEquals(ChatModelFactory.captureNoVisionNotice(), refused.getMessage(), "采集整理有自己的话，不叫用户换模型");
-        assertEquals(ChatModelFactory.CAPTURE_ZERO_RETENTION_VISION, refused.getFeature(), "采集记录靠这个键存原因、给手机端 notice");
+        // intl: images go to the intl vision model (Kimi K3, zero-retention hosts) instead of being refused
+        var vision = PlatformAiUserScope.call(7L, () -> factory.getPlatformAuxChatModel(timeout, 700, true));
+        assertEquals("moonshotai/kimi-k3", vision.modelId());
         var text = PlatformAiUserScope.call(7L, () -> factory.getPlatformAuxChatModel(timeout, 700, false));
         assertEquals("deepseek/deepseek-v4-flash", text.modelId(), "dev-board#2280：音频转写文字走零留存辅助模型");
     }
@@ -217,6 +217,8 @@ class ChatModelFactoryTest {
         assertThrows(com.checkba.service.account.AccountException.class,()->PlatformAiUserScope.call(7L,()->factory.getPlatformAuxChatModel(timeout,700,true)));
         when(platformAiChannel.usesMachineKey(7L)).thenReturn(false);
         when(systemSettingService.get(eq("ai.auxModel"),any())).thenReturn("deepseek/deepseek-v4-flash");
+        // cn: a non-vision auxiliary is refused for images, no fallback (intl uses its own vision model instead)
+        when(platformAiChannel.isBailian()).thenReturn(true);
         assertThrows(com.checkba.exception.FeatureNotConfiguredException.class,()->PlatformAiUserScope.call(7L,()->factory.getPlatformAuxChatModel(timeout,700,true)));
         verify(creditsGate).ensureCredits(7L);
     }
@@ -243,7 +245,8 @@ class ChatModelFactoryTest {
             properties.getOpenRouter().setBaseUrl(domestic ? "http://127.0.0.1:1/forbidden" : endpoint);
             doReturn(new PlatformAiKeyService.Resolved("synthetic-account-72", "snapshot", null,
                     domestic ? "bailian" : "openrouter", domestic ? endpoint : null, null)).when(platformAiChannel).connection();
-            String modelId = domestic ? "qwen3.8-flash" : AllowedModels.QWEN_3_7_FLASH.getModelId();
+            // intl is open-weight only: vision organising uses the intl vision model (Kimi K3)
+            String modelId = domestic ? "qwen3.8-flash" : AllowedModels.KIMI_K3.getModelId();
             var catalogue = mock(PlatformModelCatalog.class);
             when(catalogue.model(modelId)).thenReturn(new PlatformModelCatalog.Model(
                     modelId, "Flash", "Provider", 100000, 4000, true, true, 0.1, 0.2, false));
@@ -701,7 +704,8 @@ class ChatModelFactoryTest {
         when(platformAiChannel.apiKey()).thenReturn("sk-or-provisioned");
         when(platformAiChannel.keyFingerprint()).thenReturn("abc123");
 
-        assertInstanceOf(OpenAiChatModel.class, DsmlSafeChatModel.unwrap(factory.getAuxChatModel()));
+        // intl platform: every request carries the intl provider policy, so it goes through the routed transport
+        assertInstanceOf(StreamBackedChatModel.class, DsmlSafeChatModel.unwrap(factory.getAuxChatModel()));
         verify(platformAiChannel, atLeastOnce()).apiKey();
         verify(systemSettingService, never()).get(eq("external.openrouter.apiKey"), any());
     }
@@ -887,8 +891,10 @@ class ChatModelFactoryTest {
         setDbProvider("AWD_CLOUD");
         when(platformAiChannel.apiKey()).thenReturn("sk-or-intl-runtime");
         factory.clearCache();
-        assertEquals(zdrOnly, PlatformAiUserScope.call(72L, () -> routeOf.apply(factory.getChatModel(flash))),
-                "国际平台通道（OpenRouter 运行时 key）也带");
+        assertEquals(OpenRouterStreamingChatModel.ProviderRouting.intl(zdrOnly, java.util.List.of("DeepInfra", "Azure"),
+                        java.util.List.of("DeepSeek", "Moonshot AI", "Alibaba", "Baidu", "SiliconFlow", "StreamLake")),
+                PlatformAiUserScope.call(72L, () -> routeOf.apply(factory.getChatModel(flash))),
+                "国际平台通道（OpenRouter 运行时 key）带完整国际站策略");
         when(platformAiChannel.apiKey()).thenReturn("awdai_account-a");
         when(platformAiChannel.isBailian()).thenReturn(true);
         factory.clearCache();
@@ -984,8 +990,11 @@ class ChatModelFactoryTest {
         when(platformAiChannel.apiKey()).thenReturn("sk-or-provisioned");
         when(platformAiChannel.keyFingerprint()).thenReturn("abc123");
 
-        assertInstanceOf(OpenAiChatModel.class, DsmlSafeChatModel.unwrap(factory.getChatModel("anthropic/claude-sonnet-5")));
+        assertInstanceOf(StreamBackedChatModel.class, DsmlSafeChatModel.unwrap(factory.getChatModel("anthropic/claude-sonnet-5")));
         assertInstanceOf(OpenRouterStreamingChatModel.class, factory.getStreamingChatModel("anthropic/claude-sonnet-5"));
+        // the intl account is open-weight only: a closed-weight pick goes out as the intl default
+        assertEquals("deepseek/deepseek-v4-pro",
+                ((OpenRouterStreamingChatModel) factory.getStreamingChatModel("anthropic/claude-sonnet-5")).modelName());
         // 白名单短路分支绝不能先命中——那条路用的是 BYOK 的 key
         verify(platformAiChannel, atLeastOnce()).apiKey();
         verify(systemSettingService, never()).get(eq("external.openrouter.apiKey"), any());
@@ -1638,7 +1647,8 @@ class ChatModelFactoryTest {
             PlatformAiUserScope.call(7L, () -> { sendSuggestion("auto", "deepseek/deepseek-v4-flash"); return null; });
         });
         assertEquals(2, bodies.size());
-        assertEquals(claude, bodies.get(0).path("model").asText());
+        // the intl account is open-weight only: a closed-weight turn model goes out as the intl default
+        assertEquals("deepseek/deepseek-v4-pro", bodies.get(0).path("model").asText());
         assertEquals("deepseek/deepseek-v4-flash", bodies.get(1).path("model").asText());
         for (var body : bodies) assertTrue(body.path("provider").path("zdr").asBoolean(), body.toString());
         verify(creditsGate, atLeastOnce()).ensureCredits(7L);

@@ -365,7 +365,8 @@ export default {
   "resumeActivityLog": "Etkinlik kaydını sürdür",
   "recordingActiveTip": "Dosyalarda ve web sayfalarında geçirdiğiniz süre bu bilgisayarda kaydedilir ve zaman girişi olarak içe aktarılabilir. Günlüğü görmek için tıklayın; duraklatmak için üst çubuktaki kayıt düğmesini kullanın.",
   "recordingDefaultOnTitle": "Etkinlik günlüğü varsayılan olarak açık",
-  "recordingDefaultOnBody": "Dosyalarda ve web sayfalarında geçen süre artık proje bazında otomatik olarak kaydediliyor ve ay sonunda zaman kaydı olarak içe aktarılabiliyor. Durdurmak için üst çubuktaki Etkinlik Günlüğü düğmesine tıklayın (dar pencerelerde ⋯ menüsünde).",
+  "recordingDefaultOnBody": "Dosyalarda ve web sayfalarında geçen süre bu bilgisayarda proje bazında kaydedilir ve çalışma saati olarak içe aktarılabilir.",
+  "recordingDefaultOnTurnOff": "Etkinlik günlüğünü kapat",
   "insertedToDoc": "Belgeye eklendi",
   "insertFailed": "Ekleme başarısız oldu",
   "imageDownloadFailed": "Görsel indirilemedi",
@@ -449,9 +450,7 @@ export default {
   },
   "welcome": {
     "quickChatPlaceholder": "Hızlı sohbet başlatmak için bir soru yazıp Enter'a basın…",
-    "quickChatPlaceholderInProject": "Bir soru yazın ve bu projede yeni sohbet başlatmak için Enter'a basın…",
     "enterChatMode": "Hızlı sohbet başlat",
-    "newChatInProject": "Bu Projede Yeni Sohbet",
     "quickNewDocx": "Yeni boş belge",
     "quickNewMd": "Yeni Markdown",
     "quickChatSend": "Gönder"
