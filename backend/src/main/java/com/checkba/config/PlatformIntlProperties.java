@@ -57,7 +57,8 @@ public class PlatformIntlProperties {
 
     public boolean isBlocked(String modelId) {
         if (modelId == null || blockedModelPrefixes == null) return false;
-        String id = modelId.trim().toLowerCase(Locale.ROOT);
+        // OpenRouter "latest" aliases carry a leading ~ (~anthropic/claude-sonnet-latest)
+        String id = modelId.trim().toLowerCase(Locale.ROOT).replaceFirst("^~+", "");
         return blockedModelPrefixes.stream().anyMatch(p -> p != null && !p.isBlank()
                 && id.startsWith(p.trim().toLowerCase(Locale.ROOT)));
     }

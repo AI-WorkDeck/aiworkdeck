@@ -71,6 +71,21 @@ class PlatformIntlPolicyTest {
     }
 
     @Test
+    @DisplayName("OpenRouter 的 ~ 别名（~anthropic/claude-sonnet-latest 等）同样被屏蔽：不进目录，选了回落默认")
+    void tildeAliasesOfBlockedFamiliesAreBlocked() throws Exception {
+        PlatformIntlProperties p = PlatformIntlProperties.defaults();
+        assertTrue(p.isBlocked("~anthropic/claude-sonnet-latest"));
+        assertTrue(p.isBlocked("~openai/gpt-latest"));
+        assertTrue(p.isBlocked("~google/gemini-flash-latest"));
+        assertFalse(p.isBlocked("~moonshotai/kimi-latest"));
+        PlatformModelCatalog catalog = catalogServing(FULL);
+        String withAliases = listing(row("~anthropic/claude-sonnet-latest", true), row("~google/gemini-flash-latest", true),
+                row("deepseek/deepseek-v4-pro", true));
+        assertTrue(catalog.parse(withAliases, false, null).models().stream().noneMatch(m -> m.id().startsWith("~")));
+        assertEquals("deepseek/deepseek-v4-pro", catalog.resolve("~anthropic/claude-sonnet-latest"));
+    }
+
+    @Test
     @DisplayName("官网下发的默认是被屏蔽的模型时也不用它；V4 Pro 不在目录里就用 Grok 4.3")
     void blockedServerDefaultIsIgnoredAndGrokCoversAMissingV4Pro() throws Exception {
         PlatformModelCatalog catalog = catalogServing(FULL);
