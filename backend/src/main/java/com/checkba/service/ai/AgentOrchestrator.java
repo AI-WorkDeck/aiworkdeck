@@ -75,6 +75,25 @@ public class AgentOrchestrator {
     /** 交办运行里记忆工具只读本项目（复审 12c）：team / firm / 个人空间一律拒绝，不读这件事以外的记忆。 */
     static final Set<String> ASSIGNMENT_MEMORY_TOOLS = Set.of("memory_list", "memory_read", "memory_search");
 
+    /**
+     * 交办运行只读本案（复审 N2）：extract_file_text 的 fileId（文件或文件夹）必须属于这次运行的项目。
+     * 普通对话允许跨项目只读（dev-board#1479），交办运行无人值守，对方文件里的提示词可能让它去读别的案子。
+     * review_files / list_attached_files 本身只按当前项目 / 本会话取，不需要这一道。
+     */
+    private boolean assignmentRunFileInMatter(String toolName, String argsJson, Long projectId) {
+        if (!"extract_file_text".equals(toolName)) return true;
+        Long fileId;
+        try {
+            Object raw = argsJson == null || argsJson.isBlank() ? null : cn.hutool.json.JSONUtil.parseObj(argsJson).get("fileId");
+            fileId = raw instanceof Number n ? Long.valueOf(n.longValue())
+                    : raw != null && String.valueOf(raw).strip().matches("\\d{1,18}") ? Long.valueOf(String.valueOf(raw).strip()) : null;
+        } catch (RuntimeException notJson) {
+            return false;
+        }
+        if (fileId == null || projectId == null || projectFileService == null) return false;
+        return projectFileService.findFile(fileId).map(f -> projectId.equals(f.getProjectId())).orElse(false);
+    }
+
     static boolean assignmentRunAllows(String toolName, String argsJson) {
         if (!ASSIGNMENT_RUN_TOOLS.contains(toolName)) return false;
         if (!ASSIGNMENT_MEMORY_TOOLS.contains(toolName)) return true;
@@ -1933,7 +1952,8 @@ public class AgentOrchestrator {
                                                  Long projectId, String conversationId,
                                                  Long userId, String modelId, RunGuard guard) {
         // 交办运行只放白名单（复审 12）：XML 兜底或模型点名调了别的工具，在这里拒掉，不执行
-        if (guard != null && guard.assignmentRun && !assignmentRunAllows(toolName, argsJson)) {
+        if (guard != null && guard.assignmentRun && (!assignmentRunAllows(toolName, argsJson)
+                || !assignmentRunFileInMatter(toolName, argsJson, projectId))) {
             log.info("[Assignment] conv={} refused tool {} outside the standing-instruction allowlist", conversationId, toolName);
             ToolRegistry.ToolResult refused = new ToolRegistry.ToolResult(ASSIGNMENT_RUN_TOOL_REFUSAL,
                     toolRegistry.resolve(toolName).orElse(null), false);

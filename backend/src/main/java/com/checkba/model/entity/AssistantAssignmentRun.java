@@ -32,6 +32,11 @@ public class AssistantAssignmentRun {
     public static final String COST_ESTIMATE = "ESTIMATE";
     /** 这次的用量全部不经 AWD 账户（本机 Ollama 等）：不计入月上限，界面显示「不经 AWD 计费」（dev-board#2509）。 */
     public static final String COST_NOT_BILLED = "NOT_BILLED";
+    /**
+     * 费用未知的终态（dev-board#2509 复审 2）：交出去了、没有用量记录、网站过了结算窗口（48 小时）仍答不上。
+     * 回报写「费用未知」；不再计入月上限，也不再挡住交办。
+     */
+    public static final String COST_UNKNOWN = "UNKNOWN";
 
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;

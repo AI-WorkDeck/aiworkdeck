@@ -82,8 +82,8 @@ public final class AssignmentTexts {
                     "You need to sign in, so this did not run. Sign in, then resume it in Standing instructions.");
             case CAP -> LangText.of("本月上限已到，这次没有运行。下月自动恢复，也可以调高上限。",
                     "This month's limit is reached, so this did not run. It resumes next month, or you can raise the limit.");
-            case COST_UNKNOWN -> LangText.of("本月已花多少暂时算不出，无法确认没超上限，这次没有运行。花费结清后在交办列表里恢复。",
-                    "This month's spending cannot be worked out yet, so it is not certain the limit is not reached. This did not run. Resume it in Standing instructions once the cost is settled.");
+            case COST_UNKNOWN -> LangText.of("本月已花多少暂时算不出，无法确认没超上限，这次没有运行。花费结清后会自动恢复。",
+                    "This month's spending cannot be worked out yet, so it is not certain the limit is not reached. This did not run. It resumes on its own once the cost is settled.");
             case NO_ACCESS -> LangText.of("你已没有这个项目的权限，这次没有运行。",
                     "You no longer have access to this project, so this did not run.");
             case INTERRUPTED -> LangText.of("运行被中断（应用退出或重启），没有自动重跑。",

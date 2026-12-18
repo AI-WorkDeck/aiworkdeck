@@ -662,19 +662,15 @@ public class AssignmentEngine {
         current.setFinishedAt(now);
         if (r.getConversationId() != null) current.setConversationId(r.getConversationId());
         current.setCostState(current.getConversationId() == null ? AssistantAssignmentRun.COST_NONE : AssistantAssignmentRun.COST_PENDING);
+        // 先定点暂停（只暂停仍是 ACTIVE 的，律师刚删除 / 暂停的不被写回），再把运行行一次存完（复审 N4）：
+        // 不在后面再整行写一遍，免得把这期间的结算、律师的忽略 / 重试盖掉
+        boolean paused = pauseReason != null && assignments.pauseIfActive(current.getAssignmentId(), pauseReason, now) == 1;
+        if (paused) current.setPausedAssignment(true);
         runs.save(current);
         // 没开始就停下、并且暂停了交办（上限 / 余额 / 登录 / 权限）：这次的文件一份都没读，放回「没见过」，
         // 恢复后与暂停期间进来的一起读一次（走查 l）；不暂停的失败照旧算已处理，不重复触发
         if (current.getConversationId() == null && pauseReason != null) seen.deleteByRunId(current.getId());
-        // 定点暂停（P2）：只暂停仍是 ACTIVE 的，律师刚删除 / 暂停的不被写回；暂停时撤掉排队的运行（P1-2）
-        if (pauseReason != null && assignments.pauseIfActive(current.getAssignmentId(), pauseReason, now) == 1) {
-            service.closeQueued(current.getAssignmentId());
-            AssistantAssignmentRun paused = runs.findById(current.getId()).orElse(null);
-            if (paused != null) {
-                paused.setPausedAssignment(true);
-                runs.save(paused);
-            }
-        }
+        if (paused) service.closeQueued(current.getAssignmentId());   // 暂停时撤掉排队的运行（P1-2）
     }
 
     // ================================================================ restart
@@ -741,6 +737,7 @@ public class AssignmentEngine {
         Set<Long> aiSubtree = AiAssistantFiles.subtreeIds(a.getProjectId(), files);
         return files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(a.getProjectId()).stream()
                 .filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && !aiSubtree.contains(f.getId()))
+                .filter(f -> !sensitive(f))   // 与新文件扫描同口径（复审 11）：脱敏恢复包与映射表不列
                 .sorted(Comparator.comparing(AssignmentEngine::lastChange).reversed())
                 .limit(MAX_LISTED_PROJECT_FILES)
                 .map(f -> new AssignmentPrompt.FileRef(f.getId(), f.getName(),

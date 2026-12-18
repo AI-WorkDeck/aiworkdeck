@@ -417,6 +417,8 @@ class AssignmentEngineTest {
         engine.dispatch();
         runner.polls.put(q.getId(), AssignmentRunner.Poll.finished("读完了"));
         engine.dispatch();
+        // settled like a real platform run (a submitted run with nothing recorded would hold the next one as unknown)
+        runs.updateCost(q.getId(), AssistantAssignmentRun.COST_SETTLED, 10_000L, "USD");
         return reload(q);
     }
 
@@ -849,6 +851,59 @@ class AssignmentEngineTest {
         assertTrue(runner.lastPrompt.contains("<" + tag + ">"), "the prompt asks for the stored tag");
     }
 
+    @Test
+    void aScheduledRunsFileListLeavesOutRecoveryKitsAndMappingFiles() {
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        file("起诉状.pdf", "sch-1", "sha-sch-1", clock.now().minusDays(1));
+        ProjectFile mapping = file("脱敏映射表.xlsx", "sch-2", "sha-sch-2", clock.now().minusDays(1));
+        mapping.setSensitiveMapping(true);
+        files.save(mapping);
+        file("合同.awd-recovery", "sch-3", "sha-sch-3", clock.now().minusDays(1));
+        queued(a, "sched:x");
+        engine.dispatch();
+        assertTrue(runner.lastPrompt.contains("起诉状.pdf"), runner.lastPrompt);
+        assertFalse(runner.lastPrompt.contains("脱敏映射表"), runner.lastPrompt);
+        assertFalse(runner.lastPrompt.contains(".awd-recovery"), runner.lastPrompt);
+    }
+
+    @Test
+    void aFailureThatPausesWritesTheRunRowOnce() {
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        AssistantAssignmentRun r = running(a, "k1", "conv-once");
+        runner.polls.put(r.getId(), AssignmentRunner.Poll.failed(AssignmentTexts.NO_BALANCE, null));
+        AssistantAssignmentRunRepository counting = mock(AssistantAssignmentRunRepository.class,
+                org.mockito.AdditionalAnswers.delegatesTo(runs));
+        AssignmentEngine e = new AssignmentEngine(assignments, counting, seen, files, service, cost, runner, outputs,
+                new TransactionTemplate(transactions), true, clock, f -> shas.get(f.getId()));
+        e.dispatch();
+        verify(counting, times(1)).save(any());   // no second full-row write that could undo a settle / ignore / retry
+        assertTrue(reload(r).getPausedAssignment());
+        assertEquals(AssistantAssignment.PAUSED, reload(a).getState());
+    }
+
+    @Test
+    void twoEditsAtTheSameInstantBothSurvive() {
+        AssistantAssignment a = assignment(AssistantAssignment.NEW_FILE);
+        AssistantAssignmentRepository racing = mock(AssistantAssignmentRepository.class,
+                org.mockito.AdditionalAnswers.delegatesTo(assignments));
+        boolean[] once = {true};
+        doAnswer(inv -> {
+            var found = assignments.findById(inv.getArgument(0));
+            if (once[0]) {
+                once[0] = false;
+                service.update(a.getId(), USER, "只出摘要", null, null);   // another edit, same clock instant
+            }
+            return found;
+        }).when(racing).findById(any());
+        AssignmentService raced = new AssignmentService(racing, runs, members, projects, files, seen, cost, clock);
+
+        raced.update(a.getId(), USER, null, 800L, null);
+
+        AssistantAssignment now = reload(a);
+        assertEquals("只出摘要", now.getInstruction(), "the other edit is not overwritten");
+        assertEquals(800L, now.getCapCents());
+    }
+
     // ---------------------------------------------------------------- dispatch
 
     @Test
@@ -898,8 +953,9 @@ class AssignmentEngineTest {
         queued(a, "k1");
         engine.dispatch();
         AssistantAssignmentRun r = runsOf(a).get(0);
-        runner.polls.put(r.getId(), AssignmentRunner.Poll.finished(
-                "# 正文\n" + AssignmentPrompt.entryBlock("本周变化", "读了 3 份新文件。", "请核对第二份的金额。")));
+        String tag = r.getEntryTag();   // the tag stored at start is the only one accepted
+        runner.polls.put(r.getId(), AssignmentRunner.Poll.finished("# 正文\n<" + tag + "><title>本周变化</title>"
+                + "<did>读了 3 份新文件。</did><needs>请核对第二份的金额。</needs></" + tag + ">"));
 
         engine.dispatch();
         engine.dispatch();

@@ -75,7 +75,7 @@ class AssignmentControllerTest {
         when(assignments.findById(1L)).thenReturn(Optional.of(a));
         when(assignments.save(any())).thenAnswer(inv -> inv.getArgument(0));
         // 修改走乐观锁的定点更新（dev-board#2509 review 3）：mock 仓库按「没被别处改过」回 1
-        when(assignments.saveIfUnchanged(any(), any(), any())).thenReturn(1);
+        when(assignments.saveIfUnchanged(any(), org.mockito.ArgumentMatchers.anyLong(), any())).thenReturn(1);
         when(assignments.findByProjectIdAndUserIdAndStateNotOrderByCreatedAtDesc(eq(7L), eq(OWNER), any())).thenReturn(List.of(a));
 
         r = new AssistantAssignmentRun();

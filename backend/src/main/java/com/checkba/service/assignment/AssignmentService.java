@@ -154,7 +154,7 @@ public class AssignmentService {
     /** 改一次；读到之后被别处改过返回 null。 */
     private AssistantAssignment applyUpdate(Long id, Long userId, String instruction, Long capCents, String state) {
         AssistantAssignment a = requireOwn(id, userId);
-        LocalDateTime expected = a.getUpdatedAt();
+        long expected = a.getVersion() == null ? 0L : a.getVersion();
         boolean pausedNow = false;
         LocalDateTime now = now();
         if (instruction != null) {

@@ -67,6 +67,7 @@ class AgentOrchestratorDestructiveConfirmTest {
     private List<String> sseEvents;
     private List<String> sseData;
     private AgentOrchestrator orchestrator;
+    private ProjectFileService projectFiles;
 
     private static final class ScriptModel implements StreamingChatLanguageModel {
         private final List<AiMessage> script;
@@ -137,7 +138,7 @@ class AgentOrchestratorDestructiveConfirmTest {
         orchestrator = new AgentOrchestrator(
                 chatModelFactory, messageService, sse, mock(TokenUsageService.class), assembler,
                 toolRegistry, skillRouter, parser, mock(MemoryPipelineService.class),
-                mock(ProjectFileService.class), mock(EditorBridgeService.class),
+                projectFiles = mock(ProjectFileService.class), mock(EditorBridgeService.class),
                 mock(ConversationFileChangeService.class), mock(TodoListService.class),
                 mock(DocumentCheckpointService.class), runState,
                 mock(com.checkba.version.WorkSessionService.class), new AiFailoverProperties(),
@@ -334,5 +335,42 @@ class AgentOrchestratorDestructiveConfirmTest {
                 AiMessage.from(List.of(ToolExecutionRequest.builder().id("m2").name("memory_read").arguments(args).build())),
                 AiMessage.from("好的"));
         verify(toolRegistry, times(1)).execute(eq("memory_read"), eq(args), any());
+    }
+
+    private static com.checkba.model.entity.ProjectFile fileIn(long id, long project, boolean folder) {
+        com.checkba.model.entity.ProjectFile f = new com.checkba.model.entity.ProjectFile();
+        f.setId(id);
+        f.setProjectId(project);
+        f.setIsFolder(folder);
+        return f;
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {501L, 502L})
+    @DisplayName("交办运行只读本案（复审 N2）：同一律师的另一个案子的文件 ID、文件夹 ID 都拒绝，不执行")
+    void anAssignmentRunCannotReadAnotherMattersFileOrFolder(long id) {
+        // run() uses project 1; matter B is project 2, owned by the same user
+        when(projectFiles.findFile(501L)).thenReturn(java.util.Optional.of(fileIn(501L, 2L, false)));
+        when(projectFiles.findFile(502L)).thenReturn(java.util.Optional.of(fileIn(502L, 2L, true)));
+        String args = "{\"fileId\":" + id + "}";
+        ScriptModel model = run("assign-run-cross-" + id, "交办运行",
+                AiMessage.from(List.of(ToolExecutionRequest.builder().id("x1").name("extract_file_text").arguments(args).build())),
+                AiMessage.from("好的"));
+        verify(toolRegistry, never()).execute(eq("extract_file_text"), any(), any());
+        assertTrue(model.lastMessages.stream().anyMatch(m -> m instanceof dev.langchain4j.data.message.ToolExecutionResultMessage t
+                && t.text().startsWith("Error:")));
+    }
+
+    @Test
+    @DisplayName("交办运行：本案的文件照常可读；普通对话不受这道限制")
+    void anAssignmentRunReadsItsOwnMattersFile() {
+        when(projectFiles.findFile(601L)).thenReturn(java.util.Optional.of(fileIn(601L, 1L, false)));
+        when(projectFiles.findFile(602L)).thenReturn(java.util.Optional.of(fileIn(602L, 2L, false)));
+        run("assign-run-own", "交办运行", AiMessage.from(List.of(ToolExecutionRequest.builder().id("x2")
+                .name("extract_file_text").arguments("{\"fileId\":601}").build())), AiMessage.from("好的"));
+        verify(toolRegistry, times(1)).execute(eq("extract_file_text"), eq("{\"fileId\":601}"), any());
+        run("conv-plain-cross", "读一下另一个案子的文件", AiMessage.from(List.of(ToolExecutionRequest.builder().id("x3")
+                .name("extract_file_text").arguments("{\"fileId\":602}").build())), AiMessage.from("好的"));
+        verify(toolRegistry, times(1)).execute(eq("extract_file_text"), eq("{\"fileId\":602}"), any());
     }
 }

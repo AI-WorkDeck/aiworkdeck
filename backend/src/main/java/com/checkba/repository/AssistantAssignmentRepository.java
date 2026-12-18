@@ -22,39 +22,40 @@ public interface AssistantAssignmentRepository extends JpaRepository<AssistantAs
 
     /** 定时交办到点：只在仍是 ACTIVE、且 nextFireAt 还是读到的那个值时推进；返回 1 才入队。 */
     @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
-    @Query("update AssistantAssignment a set a.nextFireAt=:next, a.updatedAt=:now "
+    @Query("update AssistantAssignment a set a.nextFireAt=:next, a.updatedAt=:now, a.version=coalesce(a.version, 0) + 1 "
             + "where a.id=:id and a.state='ACTIVE' and a.nextFireAt=:due")
     int advanceSchedule(@Param("id") Long id, @Param("due") LocalDateTime due, @Param("next") LocalDateTime next,
                         @Param("now") LocalDateTime now);
 
     /** 引擎暂停（上限 / 余额 / 登录 / 权限）：只暂停仍是 ACTIVE 的。 */
     @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
-    @Query("update AssistantAssignment a set a.state='PAUSED', a.pausedReason=:reason, a.pausedAt=:now, a.updatedAt=:now "
+    @Query("update AssistantAssignment a set a.state='PAUSED', a.pausedReason=:reason, a.pausedAt=:now, a.updatedAt=:now, a.version=coalesce(a.version, 0) + 1 "
             + "where a.id=:id and a.state='ACTIVE'")
     int pauseIfActive(@Param("id") Long id, @Param("reason") String reason, @Param("now") LocalDateTime now);
 
     /** 新的月份自动恢复：只恢复仍因上限暂停的。 */
     @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
     @Query("update AssistantAssignment a set a.state='ACTIVE', a.pausedReason=null, a.pausedAt=null, "
-            + "a.nextFireAt=:next, a.updatedAt=:now where a.id=:id and a.state='PAUSED' and a.pausedReason=:reason")
+            + "a.nextFireAt=:next, a.updatedAt=:now, a.version=coalesce(a.version, 0) + 1 where a.id=:id and a.state='PAUSED' and a.pausedReason=:reason")
     int resumeIfPausedFor(@Param("id") Long id, @Param("reason") String reason, @Param("next") LocalDateTime next,
                           @Param("now") LocalDateTime now);
 
     /** 律师删除：只改状态，不整行写回别的字段。 */
     @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
-    @Query("update AssistantAssignment a set a.state='DELETED', a.nextFireAt=null, a.updatedAt=:now where a.id=:id")
+    @Query("update AssistantAssignment a set a.state='DELETED', a.nextFireAt=null, a.updatedAt=:now, a.version=coalesce(a.version, 0) + 1 where a.id=:id")
     int markDeleted(@Param("id") Long id, @Param("now") LocalDateTime now);
 
     /**
-     * 律师的修改（内容 / 上限 / 暂停恢复）：乐观锁，按读到时的 updatedAt 比对——这期间后台改过（暂停、推进定时）
-     * 就落空，调用方重读后再改，不把后台的变化覆盖掉。不用 @Version：ddl-auto 给旧行加的版本列是 null。
+     * 律师的修改（内容 / 上限 / 暂停恢复）：乐观锁，按读到时的版本号比对（复审 N3）——这期间后台或另一次修改动过它
+     * （每次写都把 version 加一）就落空，调用方重读后再改。不按 updatedAt：同一毫秒的两次写、时钟回拨都会误判成没变。
+     * 不用 JPA {@code @Version}：这里的写都是 JPQL 批量更新，自己加一更直接；旧行的 null 按 0（coalesce）。
      */
     @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
     @Query("update AssistantAssignment a set a.instruction=:#{#x.instruction}, a.capCents=:#{#x.capCents}, "
             + "a.state=:#{#x.state}, a.pausedReason=:#{#x.pausedReason}, a.pausedAt=:#{#x.pausedAt}, "
-            + "a.nextFireAt=:#{#x.nextFireAt}, a.activatedAt=:#{#x.activatedAt}, a.modelId=:#{#x.modelId}, a.updatedAt=:now "
-            + "where a.id=:#{#x.id} and a.state<>'DELETED' and a.updatedAt=:expected")
-    int saveIfUnchanged(@Param("x") AssistantAssignment changed, @Param("expected") LocalDateTime expectedUpdatedAt,
+            + "a.nextFireAt=:#{#x.nextFireAt}, a.activatedAt=:#{#x.activatedAt}, a.modelId=:#{#x.modelId}, a.updatedAt=:now, a.version=coalesce(a.version, 0) + 1 "
+            + "where a.id=:#{#x.id} and a.state<>'DELETED' and coalesce(a.version, 0)=:expected")
+    int saveIfUnchanged(@Param("x") AssistantAssignment changed, @Param("expected") long expectedVersion,
                         @Param("now") LocalDateTime now);
 
     /** 入队前在同一事务里复核：仍是 ACTIVE 才写运行行。 */

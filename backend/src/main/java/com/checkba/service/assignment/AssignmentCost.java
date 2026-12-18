@@ -39,7 +39,7 @@ public class AssignmentCost {
     static final Duration SETTLE_WINDOW = Duration.ofHours(48);
     static final Duration NO_USAGE_GRACE = Duration.ofMinutes(10);
     /** 只在回报的 cost.state 里出现：可能计费了、但还算不出（见 {@link #view(AssistantAssignmentRun, LocalDateTime)}）。 */
-    public static final String COST_UNKNOWN_VIEW = "UNKNOWN";
+    public static final String COST_UNKNOWN_VIEW = AssistantAssignmentRun.COST_UNKNOWN;
 
     /** unknown：本月花费有一部分算不出（见 {@link #monthSpent}），cents 只是算得出的那部分，不能当全额。 */
     public record Money(long cents, String currency, boolean pending, boolean estimate, boolean unknown) {
@@ -127,10 +127,17 @@ public class AssignmentCost {
                 part = r.getCostMicros() == null ? null
                         : convert(BigDecimal.valueOf(r.getCostMicros()), r.getCostCurrency(), currency, rate);
             } else if (AssistantAssignmentRun.COST_PENDING.equals(state)) {
-                // 不经 AWD 账户的用量不算进上限（协调方规则 A）：只估平台那部分，一行平台用量都没有就是 0
-                List<TokenUsage> billed = platformRows(rows(r));
-                if (billed.isEmpty()) continue;
+                List<TokenUsage> all = rows(r);
                 pending = true;
+                // 交出去了、却一行用量都没记下（被取消 / 被打断）：花了多少不知道，算不出，绝不按 0（复审 N1）。
+                // capBlock 据此先就地结算一遍（问网站），网站确认零调用才放行
+                if (all.isEmpty()) {
+                    if (r.getConversationId() != null) unknown = true;
+                    continue;
+                }
+                // 不经 AWD 账户的用量不算进上限（协调方规则 A）：只估平台那部分，一行平台用量都没有就是 0
+                List<TokenUsage> billed = platformRows(all);
+                if (billed.isEmpty()) continue;
                 Estimated e = estimate(billed, rate);
                 part = e == null ? null : convert(e.micros(), e.currency(), currency, rate);
             } else {
@@ -194,9 +201,13 @@ public class AssignmentCost {
             return;
         }
         if (rows.isEmpty()) {
-            if (r.getConversationId() == null || gatewaySettled
-                    || (!gatewayKnows && passed(r.getFinishedAt(), NO_USAGE_GRACE))) {
+            // 没有用量记录（复审 N1 / 2）：没交出去，或网站确认零调用 → NONE；
+            // 网站答不上就一直算「不知道」（上限按算不出处理），过了 SETTLE_WINDOW 仍答不上，收成 UNKNOWN 终态：
+            // 回报照样写「费用未知」，但不再计入上限、不再挡住交办（否则网站永远不答，交办就永远停着）
+            if (r.getConversationId() == null || gatewaySettled) {
                 runs.updateCost(r.getId(), AssistantAssignmentRun.COST_NONE, null, null);
+            } else if (passed(r.getFinishedAt(), SETTLE_WINDOW)) {
+                runs.updateCost(r.getId(), AssistantAssignmentRun.COST_UNKNOWN, null, null);
             }
             return;
         }
@@ -262,7 +273,7 @@ public class AssignmentCost {
         Map<String, Object> m = new java.util.LinkedHashMap<>();
         String state = r.getCostState() == null ? AssistantAssignmentRun.COST_NONE : r.getCostState();
         if (AssistantAssignmentRun.COST_PENDING.equals(state) && AssistantAssignmentRun.FAILED.equals(r.getStatus())
-                && r.getFinishedAt() != null && r.getFinishedAt().plus(NO_USAGE_GRACE).isBefore(now)) {
+                && r.getFinishedAt() != null && elapsed(r.getFinishedAt(), now).compareTo(NO_USAGE_GRACE) > 0) {
             state = COST_UNKNOWN_VIEW;
         }
         m.put("state", state);
@@ -273,6 +284,12 @@ public class AssignmentCost {
     }
 
     // ---------------------------------------------------------------- helpers
+
+    /** 两个本地时间之间真实过了多久：经本机时区换成瞬时（夏令时拨钟不误判，复审 10）。 */
+    static Duration elapsed(LocalDateTime from, LocalDateTime to) {
+        java.time.ZoneId zone = java.time.ZoneId.systemDefault();
+        return Duration.between(from.atZone(zone).toInstant(), to.atZone(zone).toInstant());
+    }
 
     private record Estimated(BigDecimal micros, String currency) {}
 

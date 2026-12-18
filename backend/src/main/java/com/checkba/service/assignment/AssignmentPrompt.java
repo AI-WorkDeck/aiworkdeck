@@ -142,7 +142,8 @@ public final class AssignmentPrompt {
         while (m.find()) {
             boolean expected = expectedTag != null
                     && expectedTag.equalsIgnoreCase("entry-" + m.group(1) + "-" + m.group(2));
-            if (!expected && !sign(m.group(1).toLowerCase()).equals(m.group(2).toLowerCase())) continue;
+            // 知道这次的标签就只认它（复审 N5）；只有旧行（没存标签）才退回按本进程密钥核对
+            if (expectedTag != null ? !expected : !sign(m.group(1).toLowerCase()).equals(m.group(2).toLowerCase())) continue;
             start = m.start();
             end = m.end();
             block = m.group(3);

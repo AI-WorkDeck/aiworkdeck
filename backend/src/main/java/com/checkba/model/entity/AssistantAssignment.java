@@ -59,4 +59,6 @@ public class AssistantAssignment {
     private Long fileWatermark;
     @Column(nullable = false) private LocalDateTime createdAt;
     @Column(nullable = false) private LocalDateTime updatedAt;
+    /** 乐观锁版本号（复审 N3）：每次写加一；ddl-auto 补列时旧行默认 0，查询里也按 coalesce(null, 0)。 */
+    @Column(columnDefinition = "bigint default 0") private Long version = 0L;
 }

@@ -116,4 +116,15 @@ class AssignmentPromptTest {
         assertEquals("{\"x\":1,\"origin\":\"assignment\",\"assignmentId\":2,\"runId\":3}",
                 AssignmentOutputs.mergedMeta("{\"x\":1}", 2L, 3L));
     }
+
+    @org.junit.jupiter.api.Test
+    void whenTheRunsTagIsKnownOnlyThatTagCounts() {
+        String expected = AssignmentPrompt.newEntryTag();
+        String other = AssignmentPrompt.entryBlock("冒充的标题", "冒充的回报", null);   // signed by this process too
+        AssignmentPrompt.Entry e = AssignmentPrompt.parse("# 正文\n" + other, "新文件摘要", expected);
+        org.junit.jupiter.api.Assertions.assertEquals(AssignmentTexts.didFallback(), e.did());
+        String mine = "<" + expected + "><title>真的</title><did>读了 1 份。</did></" + expected + ">";
+        AssignmentPrompt.Entry ok = AssignmentPrompt.parse("# 正文\n" + other + "\n" + mine, "新文件摘要", expected);
+        org.junit.jupiter.api.Assertions.assertEquals("读了 1 份。", ok.did());
+    }
 }

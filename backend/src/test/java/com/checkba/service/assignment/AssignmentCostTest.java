@@ -196,16 +196,95 @@ class AssignmentCostTest {
     }
 
     @Test
-    void emptyTokenUsageWithoutAGatewayIsNoneOnlyAfterTheGrace() {
+    void emptyTokenUsageWithoutAGatewayStaysUnknownUntilTheSettleWindowThenStopsCounting() {
         AssistantAssignmentRun r = run(22, AssistantAssignmentRun.COST_PENDING, null, null);
-        r.setFinishedAt(NOW.minusMinutes(2));
+        r.setFinishedAt(NOW.minusMinutes(30));
         when(usage.findByConversationId("conv-22")).thenReturn(List.of());
         cost.settle(r);
-        verify(runs, never()).updateCost(anyLong(), any(), any(), any());
+        verify(runs, never()).updateCost(anyLong(), any(), any(), any());   // no answer: still unknown, not NONE
 
-        r.setFinishedAt(NOW.minusMinutes(30));
+        r.setFinishedAt(NOW.minusHours(49));
         cost.settle(r);
-        verify(runs).updateCost(22L, AssistantAssignmentRun.COST_NONE, null, null);
+        verify(runs).updateCost(22L, AssistantAssignmentRun.COST_UNKNOWN, null, null);
+        r.setCostState(AssistantAssignmentRun.COST_UNKNOWN);
+        assertEquals("UNKNOWN", AssignmentCost.view(r, NOW).get("state"));
+        AssistantAssignment a = assignment("USD", 500);
+        assertFalse(cost.monthSpent(a, NOW).unknown(), "the closed unknown state no longer blocks the instruction");
+        assertNull(cost.capBlock(a, NOW));
+    }
+
+    @Test
+    void aSubmittedRunWithNothingRecordedBlocksTheNextRunUntilTheGatewayAnswers() {
+        AssistantAssignment a = assignment("USD", 500);
+        AssistantAssignmentRun cut = run(40, AssistantAssignmentRun.COST_PENDING, null, null);
+        cut.setStatus(AssistantAssignmentRun.FAILED);   // cancelled / interrupted after submitting
+        cut.setFinishedAt(NOW.minusMinutes(1));
+        when(usage.findByConversationId("conv-40")).thenReturn(List.of());
+
+        AssignmentCost.Money m = cost.monthSpent(a, NOW);
+        assertTrue(m.unknown(), "nothing recorded is unknown, not zero");
+        assertEquals(AssignmentTexts.COST_UNKNOWN, cost.capBlock(a, NOW), "the next trigger is held");
+        verify(turnCost).turnCost(3L, "conv-40", "run-40-abcdefgh");   // settled on demand first
+
+        // the gateway confirms the turn made no calls: none, and the next run may start
+        when(turnCost.turnCost(3L, "conv-40", "run-40-abcdefgh"))
+                .thenReturn(Map.of("available", true, "pending", 0, "calls", 0, "currency", "USD", "micros", 0L));
+        doAnswer(inv -> {
+            cut.setCostState(inv.getArgument(1));
+            return 1;
+        }).when(runs).updateCost(eq(40L), any(), any(), any());
+        assertNull(cost.capBlock(a, NOW));
+        assertEquals(AssistantAssignmentRun.COST_NONE, cut.getCostState());
+    }
+
+    @Test
+    void aSubmittedRunWhoseGatewayChargeIsOverTheCapBlocksAsCap() {
+        AssistantAssignment a = assignment("USD", 500);
+        AssistantAssignmentRun cut = run(41, AssistantAssignmentRun.COST_PENDING, null, null);
+        cut.setStatus(AssistantAssignmentRun.FAILED);
+        when(usage.findByConversationId("conv-41")).thenReturn(List.of());
+        when(turnCost.turnCost(3L, "conv-41", "run-41-abcdefgh"))
+                .thenReturn(Map.of("available", true, "pending", 0, "calls", 3, "currency", "USD", "micros", 6_000_000L));
+        doAnswer(inv -> {
+            cut.setCostState(inv.getArgument(1));
+            cut.setCostMicros(inv.getArgument(2));
+            cut.setCostCurrency(inv.getArgument(3));
+            return 1;
+        }).when(runs).updateCost(eq(41L), any(), any(), any());
+        assertEquals(AssignmentTexts.CAP, cost.capBlock(a, NOW));
+    }
+
+    @Test
+    void theUnknownLabelCountsRealMinutesAcrossADaylightSavingJump() {
+        java.util.TimeZone before = java.util.TimeZone.getDefault();
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/New_York"));
+            AssistantAssignmentRun r = run(42, AssistantAssignmentRun.COST_PENDING, null, null);
+            r.setStatus(AssistantAssignmentRun.FAILED);
+            r.setFinishedAt(LocalDateTime.of(2027, 3, 14, 1, 58));   // spring-forward: 03:00 is two real minutes later
+            assertEquals(AssistantAssignmentRun.COST_PENDING,
+                    AssignmentCost.view(r, LocalDateTime.of(2027, 3, 14, 3, 0)).get("state"));
+        } finally {
+            java.util.TimeZone.setDefault(before);
+        }
+    }
+
+    @Test
+    void billingIsDecidedByWhereTheCallWentNotByTheModelName() {
+        AssistantAssignment a = assignment("USD", 500);
+        // a platform call whose model id looks like a local one still counts (here: unpriced, so unknown — never excluded)
+        AssistantAssignmentRun platform = run(43, AssistantAssignmentRun.COST_PENDING, null, null);
+        platform.setFinishedAt(null);
+        when(prices.currentRate()).thenReturn(CNY);
+        when(usage.findByConversationId("conv-43")).thenReturn(List.of(row("qwen3:32b", "platform", null, 1000, 100)));
+        assertTrue(cost.monthSpent(a, NOW).unknown());
+        monthRuns.clear();
+        // a call outside the account on a platform model name is not billed
+        AssistantAssignmentRun local = run(44, AssistantAssignmentRun.COST_PENDING, null, null);
+        when(usage.findByConversationId("conv-44")).thenReturn(List.of(
+                row("deepseek/deepseek-v4-pro", "estimate", new BigDecimal("0.40"), 1_000_000, 100_000)));
+        cost.settle(local);
+        verify(runs).updateCost(44L, AssistantAssignmentRun.COST_NOT_BILLED, null, null);
     }
 
     @Test
