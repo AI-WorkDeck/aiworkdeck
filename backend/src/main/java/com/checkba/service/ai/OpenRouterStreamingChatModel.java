@@ -219,9 +219,30 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
      *                          首选不可用时 OpenRouter 照常换到其它家。空 = 不带
      */
     public record ProviderRouting(String sort, List<String> quantizations, boolean allowFallbacks,
-                                  int requeueAfterSeconds, boolean zdr, List<String> order) {
+                                  int requeueAfterSeconds, boolean zdr, List<String> order,
+                                  List<String> only, List<String> ignore, boolean denyDataCollection) {
         public ProviderRouting {
             order = order == null ? List.of() : List.copyOf(order);
+            only = only == null ? List.of() : List.copyOf(only);
+            ignore = ignore == null ? List.of() : List.copyOf(ignore);
+        }
+
+        public ProviderRouting(String sort, List<String> quantizations, boolean allowFallbacks,
+                               int requeueAfterSeconds, boolean zdr, List<String> order) {
+            this(sort, quantizations, allowFallbacks, requeueAfterSeconds, zdr, order, List.of(), List.of(), false);
+        }
+
+        /**
+         * International platform policy (platform.intl): zero retention, no data collection, the model's allow-list
+         * and the never-use list are hard filters. Sort/quantization/requeue from {@code base} are kept; the
+         * preferred-provider order is dropped when an allow-list is set (it would point outside it).
+         */
+        public static ProviderRouting intl(ProviderRouting base, List<String> only, List<String> ignore) {
+            List<String> allow = only == null ? List.of() : only;
+            List<String> order = base == null || !allow.isEmpty() ? List.of() : base.order();
+            return new ProviderRouting(base == null ? null : base.sort(),
+                    base == null ? List.of() : base.quantizations(), base == null || base.allowFallbacks(),
+                    base == null ? 0 : base.requeueAfterSeconds(), true, order, allow, ignore, true);
         }
 
         public ProviderRouting(String sort, List<String> quantizations, boolean allowFallbacks,
@@ -670,11 +691,20 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
             }
             p.put("allow_fallbacks", routing.allowFallbacks());
             if (routing.zdr()) p.put("zdr", true);
+            if (routing.denyDataCollection()) p.put("data_collection", "deny");
+            if (!routing.only().isEmpty()) {
+                com.fasterxml.jackson.databind.node.ArrayNode a = p.putArray("only");
+                for (String s : routing.only()) if (s != null && !s.isBlank()) a.add(s.trim());
+            }
+            if (!routing.ignore().isEmpty()) {
+                com.fasterxml.jackson.databind.node.ArrayNode a = p.putArray("ignore");
+                for (String s : routing.ignore()) if (s != null && !s.isBlank()) a.add(s.trim());
+            }
             root.set("provider", p);
             return LENIENT.writeValueAsString(root);
         } catch (IOException | ClassCastException e) {
             // 零留存是硬承诺：加不进去就不发，绝不退回不带过滤的原报文；排序/优先供应商只是偏好，照旧放行
-            if (routing.zdr()) throw new IllegalStateException("Cannot add the zero-data-retention filter to the request", e);
+            if (routing.zdr() || routing.denyDataCollection() || !routing.ignore().isEmpty()) throw new IllegalStateException("Cannot add the zero-data-retention filter to the request", e);
             log.warn("Could not add provider routing to request body: {}", e.getClass().getSimpleName());
             return body;
         }
@@ -691,7 +721,11 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
             JsonNode existing = root.get("provider");
             ObjectNode p = existing instanceof ObjectNode o ? o : root.putObject("provider");
             if (fromProvider != null && !fromProvider.isBlank()) {
-                p.putArray("ignore").add(fromProvider.trim());
+                // Keep the existing never-use list (intl policy); add the provider that just failed.
+                JsonNode prior = p.get("ignore");
+                com.fasterxml.jackson.databind.node.ArrayNode ignore = p.putArray("ignore");
+                if (prior != null && prior.isArray()) prior.forEach(ignore::add);
+                ignore.add(fromProvider.trim());
             } else {
                 p.put("sort", "throughput".equalsIgnoreCase(sort == null ? "" : sort.trim()) ? "latency" : "throughput");
             }

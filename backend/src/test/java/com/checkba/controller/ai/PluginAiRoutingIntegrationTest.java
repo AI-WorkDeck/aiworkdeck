@@ -105,10 +105,11 @@ class PluginAiRoutingIntegrationTest {
     @Test void sharedRouteUsesSessionAccountAndIgnoresByokEndpoint() throws Exception {
         assertEquals("fixture answer", request(8L).get("text")); assertEquals(0, request(9L).get("code"));
         assertEquals(List.of("Bearer synthetic-shared-8", "Bearer synthetic-shared-9"), sharedRequests); assertTrue(ownRequests.isEmpty());
-        assertEquals(List.of("qwen/qwen3.7-flash", "qwen/qwen3.7-flash"), models);
+        // intl platform account is open-weight only: helper calls use the intl helper model (DeepSeek V4 Flash)
+        assertEquals(List.of("deepseek/deepseek-v4-flash", "deepseek/deepseek-v4-flash"), models);
         verify(credits).ensureCredits(8L); verify(credits).ensureCredits(9L);
         verify(accountant).ensureBaselineAsync(8L); verify(accountant).ensureBaselineAsync(9L);
-        verify(usage).recordUsage(eq(7L), eq(8L), eq("qwen/qwen3.7-flash"), any(), isNull());
+        verify(usage).recordUsage(eq(7L), eq(8L), eq("deepseek/deepseek-v4-flash"), any(), isNull());
     }
     @Test void byokRouteNeverResolvesOrDebitsSharedAccount() throws Exception {
         settingsData.put("ai.activeProvider", "OPENROUTER");
@@ -123,7 +124,8 @@ class PluginAiRoutingIntegrationTest {
     @Test void failedSharedBalanceCheckPreventsBothRoutes() throws Exception {
         doThrow(new IllegalStateException("synthetic no credit")).when(credits).ensureCredits(8L);
         assertEquals("ai_failed", request(8L).get("errorCode")); assertTrue(sharedRequests.isEmpty()); assertTrue(ownRequests.isEmpty());
-        verifyNoInteractions(channel);
+        // reading which site the account is on (intl policy) is fine; no key may be resolved before the balance check
+        verify(channel, never()).apiKey(); verify(channel, never()).connection();
     }
     @Test void sharedHttpFailureDoesNotTryByok() throws Exception {
         sharedStatus = 401; assertEquals("ai_failed", request(8L).get("errorCode"));

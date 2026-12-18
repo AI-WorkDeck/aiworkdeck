@@ -20,7 +20,7 @@ import static org.mockito.Mockito.*;
 /** 问题记录 8：登录后首问报「模型目录暂时不可用」——首拉失败要重试、换 key、兜底旧快照。 */
 class PlatformModelCatalogTest {
     private static final String BASE = "https://openrouter.ai/api/v1";
-    private static final String OK = "{\"data\":[{\"id\":\"anthropic/claude-sonnet-5\",\"architecture\":{\"input_modalities\":[\"text\"],\"output_modalities\":[\"text\"]},\"supported_parameters\":[\"tools\"],\"pricing\":{\"prompt\":\"0.000003\",\"completion\":\"0.000015\"}}]}";
+    private static final String OK = "{\"data\":[{\"id\":\"deepseek/deepseek-v4-pro\",\"architecture\":{\"input_modalities\":[\"text\"],\"output_modalities\":[\"text\"]},\"supported_parameters\":[\"tools\"],\"pricing\":{\"prompt\":\"0.000003\",\"completion\":\"0.000015\"}}]}";
 
     private PlatformAiChannel channel;
     private final Deque<AccountTransport.Reply> replies = new ArrayDeque<>();
@@ -44,7 +44,7 @@ class PlatformModelCatalogTest {
     @Test
     void transientFailureIsRetriedOnce() {
         replies.add(new AccountTransport.Reply(AccountTransport.Reply.NETWORK_FAILURE, null));
-        assertEquals("anthropic/claude-sonnet-5", catalog.current().defaultModel());
+        assertEquals("deepseek/deepseek-v4-pro", catalog.current().defaultModel());
         assertEquals(2, calls.size());
     }
 
@@ -62,7 +62,7 @@ class PlatformModelCatalogTest {
         when(channel.connection()).thenReturn(
                 new PlatformAiKeyService.Resolved("sk-or-a", "fp-a", null),
                 new PlatformAiKeyService.Resolved("sk-or-b", "fp-b", null));
-        assertEquals("anthropic/claude-sonnet-5", catalog.current().defaultModel());
+        assertEquals("deepseek/deepseek-v4-pro", catalog.current().defaultModel());
         verify(channel).onKeyRejected(any(), eq("fp-a"));
         assertEquals(List.of("sk-or-a", "sk-or-b"), calls);
     }
@@ -78,14 +78,15 @@ class PlatformModelCatalogTest {
     }
     /** dev-board#1951：国际站官网不下发默认模型时，不能落到 OpenRouter 排在最前的随便哪个模型。 */
     @Test
-    void internationalCatalogueWithoutServerDefaultPrefersClaudeSonnet55() {
+    void internationalCatalogueWithoutServerDefaultPrefersDeepSeekV4Pro() {
         String row = "{\"id\":\"%s\",\"architecture\":{\"input_modalities\":[\"text\"],\"output_modalities\":[\"text\"]},"
                 + "\"supported_parameters\":[\"tools\"],\"pricing\":{\"prompt\":\"0.000002\",\"completion\":\"0.00001\"}}";
         String listing = "{\"data\":[" + String.format(row, "stealth/tinsel-alpha") + "," + String.format(row, "deepseek/deepseek-v4-flash")
-                + "," + String.format(row, "anthropic/claude-sonnet-5.5") + "]}";
+                + "," + String.format(row, "anthropic/claude-sonnet-5.5") + "," + String.format(row, "deepseek/deepseek-v4-pro") + "]}";
         replies.add(new AccountTransport.Reply(200, listing));
-        assertEquals("anthropic/claude-sonnet-5.5", catalog.current().defaultModel());
-        assertEquals("anthropic/claude-sonnet-5.5", catalog.resolve("default"));
+        // the intl account is restricted to open-weight models; the intl default is DeepSeek V4 Pro
+        assertEquals("deepseek/deepseek-v4-pro", catalog.current().defaultModel());
+        assertEquals("deepseek/deepseek-v4-pro", catalog.resolve("default"));
     }
 
     @Test
