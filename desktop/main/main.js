@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 const path = require('path')
-const { app, BrowserWindow, BrowserView, ipcMain, shell, desktopCapturer, screen, clipboard, Menu, globalShortcut, nativeTheme, powerMonitor } = require('electron')
+const { app, BrowserWindow, BrowserView, ipcMain, shell, desktopCapturer, screen, clipboard, Menu, globalShortcut, nativeTheme, powerMonitor, dialog } = require('electron')
 const { createServiceManager } = require('./services/service-manager')
 const { BackendSupervisor } = require('./services/backend-supervisor')
 const { createBackendDescriptor } = require('./services/backend-service')
@@ -567,9 +567,13 @@ function createMainWindow() {
   }
   if (!IS_DEV) appEntryPath = resolveAppEntryPath()
   const loadAppEntry = () => {
-    if (IS_DEV) return createdWindow.loadURL(DEV_SERVER_URL)
-    appEntryPath = resolveAppEntryPath()
-    return createdWindow.loadFile(appEntryPath)
+    if (createdWindow.isDestroyed()) return
+    if (IS_DEV) {
+      return mainWindow === createdWindow ? mainWindow.loadURL(DEV_SERVER_URL) : createdWindow.loadURL(DEV_SERVER_URL)
+    }
+    const distPath = resolveAppEntryPath()
+    appEntryPath = distPath
+    return mainWindow === createdWindow ? mainWindow.loadFile(distPath) : createdWindow.loadFile(distPath)
   }
 
   // 主窗口渲染进程崩溃/加载失败自愈（dev-board#2502）：有界退避重载，耗尽后展示极简恢复页，
@@ -2114,8 +2118,9 @@ app.whenReady().then(() => {
 
 // Acknowledgement comes only from the main renderer, after task suspension and
 // dirty editors have been saved. An old/stale window cannot authorize exit.
-// If the renderer is dead, crashed, gone, unresponsive, or fails to acknowledge
-// the unsaved-check IPC within QUIT_IPC_ACK_TIMEOUT_MS, never trap the user.
+// Dead/crashed/gone/recovery renderers bypass silently; live but unresponsive or
+// slow-to-ack renderers prompt the user (Quit Now vs Wait) so unsaved work is
+// never silently discarded and the user is never trapped.
 const QUIT_IPC_ACK_TIMEOUT_MS = 5000
 const QUIT_SAVE_TIMEOUT_MS = 60000
 let quitPreparation = null
@@ -2125,7 +2130,7 @@ function logQuitGuardBypass(reason, extra = {}) {
     logDesktopEvent('quit-guard-bypassed', { reason, ...extra })
   }
 }
-function getRendererQuitBypassReason(win, sender) {
+function getDeadRendererQuitBypassReason(win, sender) {
   if (!win || win.isDestroyed?.()) return 'window-destroyed'
   if (!sender || sender.isDestroyed?.()) return 'webcontents-destroyed'
   if (typeof sender.isCrashed === 'function' && sender.isCrashed()) return 'renderer-crashed'
@@ -2134,6 +2139,37 @@ function getRendererQuitBypassReason(win, sender) {
     if (recoveryReason) return recoveryReason
   }
   return null
+}
+async function confirmForceQuitWhenUnresponsive(win, reason) {
+  const deadReason = getDeadRendererQuitBypassReason(win, win?.webContents)
+  if (deadReason) return { force: true, reason: deadReason }
+  const nativeDialog = typeof dialog !== 'undefined' ? dialog : null
+  if (!nativeDialog || typeof nativeDialog.showMessageBox !== 'function') {
+    return { force: false, reason }
+  }
+  const tL = (pair) => {
+    try { return require('./app-language').t(pair) }
+    catch (_) { return pair.en || pair.zh || '' }
+  }
+  try {
+    const { response } = await nativeDialog.showMessageBox(win, {
+      type: 'warning',
+      message: tL({ zh: '页面暂时没有响应', en: 'Page is not responding' }),
+      detail: tL({
+        zh: '可以继续等待保存完成，或立即退出（未保存的改动可能会丢失）。',
+        en: 'Wait for saving to finish, or quit now (unsaved changes may be lost).',
+      }),
+      buttons: [
+        tL({ zh: '立即退出', en: 'Quit Now' }),
+        tL({ zh: '继续等待', en: 'Wait' }),
+      ],
+      defaultId: 1,
+      cancelId: 1,
+    })
+    return { force: response === 0, reason: response === 0 ? `user-forced-${reason}` : reason }
+  } catch (_) {
+    return { force: false, reason }
+  }
 }
 ipcMain.on('checkba:quit-handler-ready', (event) => {
   if (event.sender === mainWindow?.webContents) quitHandlerSender = event.sender
@@ -2158,10 +2194,18 @@ async function prepareRendererForQuit() {
   if (!mainWindow || mainWindow.isDestroyed()) return
   const win = mainWindow
   const sender = win.webContents
-  const bypassReason = getRendererQuitBypassReason(win, sender)
+  const bypassReason = getDeadRendererQuitBypassReason(win, sender)
   if (bypassReason) {
     logQuitGuardBypass(bypassReason)
     return
+  }
+  if (typeof mainWindowRecovery !== 'undefined' && mainWindowRecovery?.isUnresponsive?.()) {
+    const decision = await confirmForceQuitWhenUnresponsive(win, 'unresponsive')
+    if (decision.force) {
+      logQuitGuardBypass(decision.reason)
+      return
+    }
+    throw new Error('已取消退出')
   }
   if (quitHandlerSender !== sender) {
     if (typeof mainWindowRecovery !== 'undefined' && mainWindowRecovery?.isReadyHandlerStale?.()) {
@@ -2172,6 +2216,24 @@ async function prepareRendererForQuit() {
   }
   const preparation = { id: require('crypto').randomUUID(), settled: false }
   let timer
+  let promptOpen = false
+  const promptOnce = (reason, onWait) => {
+    if (preparation.settled || promptOpen) return
+    promptOpen = true
+    confirmForceQuitWhenUnresponsive(win, reason).then((decision) => {
+      promptOpen = false
+      if (preparation.settled) return
+      if (decision.force) {
+        logQuitGuardBypass(decision.reason)
+        preparation.resolve()
+      } else if (onWait) {
+        onWait()
+      }
+    }).catch(() => {
+      promptOpen = false
+      if (!preparation.settled && onWait) onWait()
+    })
+  }
   preparation.promise = new Promise((resolve, reject) => {
     const finish = (error) => {
       if (preparation.settled) return
@@ -2181,16 +2243,28 @@ async function prepareRendererForQuit() {
     }
     preparation.resolve = () => finish()
     preparation.reject = finish
+    preparation.armSaveTimeout = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => finish(new Error('任务或文档仍在保存，已取消退出')), QUIT_SAVE_TIMEOUT_MS)
+    }
     preparation.armAckTimeout = () => {
       clearTimeout(timer)
       timer = setTimeout(() => {
-        logQuitGuardBypass('ipc-ack-timeout', { timeoutMs: QUIT_IPC_ACK_TIMEOUT_MS })
-        finish()
+        if (preparation.settled) return
+        const deadReason = getDeadRendererQuitBypassReason(win, sender)
+        if (deadReason) {
+          logQuitGuardBypass(deadReason, { afterAckTimeoutMs: QUIT_IPC_ACK_TIMEOUT_MS })
+          finish()
+          return
+        }
+        promptOnce('ack-timeout', () => {
+          if (!preparation.settled) preparation.armSaveTimeout()
+        })
       }, QUIT_IPC_ACK_TIMEOUT_MS)
     }
     preparation.setStage = (stage) => {
       clearTimeout(timer)
-      if (stage !== 'confirming') timer = setTimeout(() => finish(new Error('任务或文档仍在保存，已取消退出')), QUIT_SAVE_TIMEOUT_MS)
+      if (stage !== 'confirming') preparation.armSaveTimeout()
     }
   })
   quitPreparation = preparation
@@ -2202,10 +2276,10 @@ async function prepareRendererForQuit() {
   }
   const onDestroyed = bypassOnLoss('renderer-destroyed-during-quit')
   const onGone = bypassOnLoss('renderer-gone-during-quit')
-  const onUnresponsive = bypassOnLoss('renderer-unresponsive-during-quit')
+  const onUnresponsive = () => promptOnce('unresponsive-during-quit')
   sender.once('destroyed', onDestroyed)
   sender.once('render-process-gone', onGone)
-  win.once?.('unresponsive', onUnresponsive)
+  win.on?.('unresponsive', onUnresponsive)
   try {
     try { sender.send('checkba:prepare-quit', { requestId: preparation.id }) }
     catch (error) {

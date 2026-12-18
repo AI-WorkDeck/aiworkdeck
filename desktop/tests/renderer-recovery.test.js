@@ -5,6 +5,7 @@ const assert = require('node:assert/strict')
 const { EventEmitter } = require('node:events')
 const palette = require('../../design/tokens/awd-palette.json')
 
+const { installMainWindowGuards } = require('../main/navigation-guard')
 const {
   DEFAULT_RETRY_DELAYS_MS,
   RECOVERY_RELOAD_URL,
@@ -189,23 +190,81 @@ test('clean-exit and quitting suppress auto-recovery; did-fail-load ignores subf
   assert.equal(h.getAppLoads(), 0)
 })
 
-test('unresponsive, activate recovery, and window close timer cleanup', () => {
+test('unresponsive, activate recovery, isReadyHandlerStale, recovery crash cap, and window close timer cleanup', () => {
   const h = makeHarness()
+  // Live unresponsive window is tracked via isUnresponsive() and never silently bypassed as dead.
   h.win.emit('unresponsive')
-  assert.equal(h.recovery.getQuitBypassReason(), 'renderer-unresponsive')
-  h.win.emit('responsive')
+  assert.equal(h.recovery.isUnresponsive(), true)
   assert.equal(h.recovery.getQuitBypassReason(), null)
+  h.win.emit('responsive')
+  assert.equal(h.recovery.isUnresponsive(), false)
 
-  // If renderer crashed and user hid window then clicked Dock, activate triggers reload.
-  h.wc._crashed = true
+  // isReadyHandlerStale tracks elapsed time since non-recovery did-finish-load and resets on crash.
+  assert.equal(h.recovery.isReadyHandlerStale(5000), false)
+  h.wc.emit('did-finish-load')
+  assert.equal(h.recovery.isReadyHandlerStale(5000), false)
+  h.advanceNow(4999)
+  assert.equal(h.recovery.isReadyHandlerStale(5000), false)
+  h.advanceNow(1)
+  assert.equal(h.recovery.isReadyHandlerStale(5000), true)
+  h.wc.emit('render-process-gone', {}, { reason: 'crashed', exitCode: 1 })
+  assert.equal(h.recovery.isReadyHandlerStale(5000), false)
+  h.runNextTimer()
+
+  // Exhaust retries -> recovery page crashes twice -> clears showingRecovery (leaving gone=true) so Dock activate can reload.
+  for (let i = 0; i < DEFAULT_RETRY_DELAYS_MS.length; i++) {
+    h.wc.emit('render-process-gone', {}, { reason: 'crashed', exitCode: 1 })
+    if (i < DEFAULT_RETRY_DELAYS_MS.length - 1) h.runNextTimer()
+  }
+  assert.equal(h.recovery.getQuitBypassReason(), 'renderer-recovery-page')
+  h.wc.emit('render-process-gone', {}, { reason: 'crashed', exitCode: 1 }) // 1st recovery crash -> re-renders recovery page
+  assert.equal(h.recovery.getQuitBypassReason(), 'renderer-recovery-page')
+  h.wc.emit('render-process-gone', {}, { reason: 'crashed', exitCode: 1 }) // 2nd recovery crash -> stops looping, leaves gone=true
+  assert.equal(h.recovery.getQuitBypassReason(), 'renderer-gone')
   assert.equal(h.recovery.ensureHealthyOnActivate(), true)
-  assert.equal(h.getAppLoads(), 1)
 
   // Pending retry timers are cleared on window closed.
   h.wc.emit('render-process-gone', {}, { reason: 'killed', exitCode: 9 })
   assert.equal(h.timers.some((t) => !t.cleared), true)
   h.win.emit('closed')
   assert.equal(h.timers.every((t) => t.cleared), true)
+})
+
+test('cooperates with real navigation-guard: recovery links trigger actions and never call shell.openExternal', () => {
+  const h = makeHarness()
+  const openedExternal = []
+  h.wc.setWindowOpenHandler = () => {}
+  installMainWindowGuards(h.wc, {
+    appRoot: '/app',
+    devOrigin: null,
+    preloadDir: '/app/preload',
+    openExternal: (url) => openedExternal.push(url),
+    sendInternal: () => {},
+    sendOpenTab: () => {},
+    log: () => {},
+  })
+
+  for (let i = 0; i <= DEFAULT_RETRY_DELAYS_MS.length; i++) {
+    h.wc.emit('render-process-gone', {}, { reason: 'crashed', exitCode: 11 })
+    if (i < DEFAULT_RETRY_DELAYS_MS.length) h.runNextTimer()
+  }
+  assert.equal(h.recovery.getQuitBypassReason(), 'renderer-recovery-page')
+
+  let reloadPrevented = false
+  h.wc.emit('will-navigate', { url: RECOVERY_RELOAD_URL, preventDefault: () => { reloadPrevented = true } }, RECOVERY_RELOAD_URL)
+  assert.equal(reloadPrevented, true)
+  assert.equal(h.getAppLoads(), DEFAULT_RETRY_DELAYS_MS.length + 1)
+  assert.deepEqual(openedExternal, [])
+
+  for (let i = 0; i <= DEFAULT_RETRY_DELAYS_MS.length; i++) {
+    h.wc.emit('render-process-gone', {}, { reason: 'crashed', exitCode: 11 })
+    if (i < DEFAULT_RETRY_DELAYS_MS.length) h.runNextTimer()
+  }
+  let restartPrevented = false
+  h.wc.emit('will-navigate', { url: RECOVERY_RESTART_URL, preventDefault: () => { restartPrevented = true } }, RECOVERY_RESTART_URL)
+  assert.equal(restartPrevented, true)
+  assert.equal(h.getRestarts(), 1)
+  assert.deepEqual(openedExternal, [])
 })
 
 test('recoveryHtml follows Obsidian Pine palette tokens, strict CSP, zero scripts, i18n, and RTL', () => {
@@ -217,6 +276,7 @@ test('recoveryHtml follows Obsidian Pine palette tokens, strict CSP, zero script
   assert.match(zhHtml, /Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"/)
   assert.doesNotMatch(zhHtml, /<script/i)
   assert.match(zhHtml, /页面暂时无法显示/)
+  assert.match(zhHtml, /已保存的文件不受影响/)
   assert.match(zhHtml, /重新加载/)
   assert.match(zhHtml, /重启应用/)
   assert.match(zhHtml, new RegExp(RECOVERY_RELOAD_URL))

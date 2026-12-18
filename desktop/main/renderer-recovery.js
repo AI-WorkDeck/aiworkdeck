@@ -42,8 +42,8 @@ function recoveryHtml(langHelpers = defaultLanguageHelpers()) {
   const dir = (getLocaleEntry(lang) || {}).dir === 'rtl' ? 'rtl' : 'ltr'
   const title = t({ zh: '页面暂时无法显示', en: "Page couldn't load" })
   const body = t({
-    zh: '你的本地文件不受影响，可以重新加载或重启应用。',
-    en: 'Your local files are safe. Reload the page or restart the app.',
+    zh: '已保存的文件不受影响，可以重新加载或重启应用。',
+    en: 'Saved files are not affected. Reload the page or restart the app.',
   })
   const reloadLabel = t({ zh: '重新加载', en: 'Reload' })
   const restartLabel = t({ zh: '重启应用', en: 'Restart' })
@@ -211,7 +211,12 @@ function installRendererRecovery(win, options = {}) {
 
     if (showingRecovery) {
       // Bound re-renders of the fallback recovery page itself so it can never loop.
-      if (recoveryPageCrashCount >= 1) return
+      // After the second crash, clear showingRecovery (leaving gone=true) so quit
+      // still bypasses and Dock activate can attempt a fresh reload later.
+      if (recoveryPageCrashCount >= 1) {
+        showingRecovery = false
+        return
+      }
       recoveryPageCrashCount += 1
       showRecoveryScreen('recovery-page-gone', { reason, exitCode })
       return
@@ -308,8 +313,11 @@ function installRendererRecovery(win, options = {}) {
     if (showingRecovery) return 'renderer-recovery-page'
     if (gone) return 'renderer-gone'
     if (loadFailed) return 'renderer-load-failed'
-    if (unresponsive) return 'renderer-unresponsive'
     return null
+  }
+
+  function isUnresponsive() {
+    return unresponsive
   }
 
   function isReadyHandlerStale(thresholdMs = 5000) {
@@ -351,6 +359,7 @@ function installRendererRecovery(win, options = {}) {
 
   return {
     getQuitBypassReason,
+    isUnresponsive,
     isReadyHandlerStale,
     ensureHealthyOnActivate,
     dispose,
