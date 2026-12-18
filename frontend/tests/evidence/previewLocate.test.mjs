@@ -57,6 +57,9 @@ function makeVm(locator, opts = {}) {
     'hideEvidenceRect', 'closePdfLocate', 'pdfMapRectStyle', 'pdfSrc']) {
     vm[name] = pickMethod(name).bind(vm)
   }
+  // 没坐标时到后端查引文位置（async，契约用例在 pdf-locate-card.test.mjs），这里只验控制流
+  vm.lookups = []
+  vm.lookupPdfQuote = (loc) => { vm.lookups.push(loc) }
   // setTimeout 收进队列，测试里手动跑，免得等真的 3 秒
   vm.__setTimeout = globalThis.setTimeout
   globalThis.setTimeout = (fn) => { timers.push(fn); return timers.length }
@@ -77,7 +80,8 @@ test('pdf 定位实例：{type:pdf, page:3, quote} → 跳第 3 页、引文卡�
   assert.equal(vm.pdfLocateVisible, true)
   assert.equal(vm.pdfLocate.page, 3)
   assert.equal(vm.pdfLocate.quote, '统一社会信用代码 91310000MA1FL…')
-  assert.deepEqual(vm.pdfLocate.rects, [], '没有坐标就是没有——模板据此显示「未能在本页定位到引文」')
+  assert.deepEqual(vm.pdfLocate.rects, [], '没有坐标就是没有——不猜')
+  assert.equal(vm.lookups.length, 1, '没有坐标要去后端文字层里查（只有查无此句才说「未找到」）')
   assert.equal(vm.evidenceRectVisible, false, 'pdf 不画图片框')
   assert.deepEqual(vm.emitted, [['locator-consumed', 7]])
   vm.closePdfLocate()

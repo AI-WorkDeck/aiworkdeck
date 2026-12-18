@@ -52,29 +52,35 @@
         <!-- PDF 预览：本地 blob 由浏览器/Electron 内置 PDF 引擎原生渲染，数据不出本机（#36） -->
         <view v-else-if="isPdf" class="preview-pdf">
           <!-- #ifdef H5 -->
-          <iframe v-if="pdfResourceUrl" :key="pdfResourceUrl" ref="pdfViewer" :src="pdfSrc" referrerpolicy="no-referrer" class="preview-iframe" frameborder="0" @load="onPdfViewerLoad" @error="onPdfViewerError"></iframe>
+          <iframe v-if="pdfResourceUrl" :key="pdfViewerKey" ref="pdfViewer" :src="pdfSrc" referrerpolicy="no-referrer" class="preview-iframe" frameborder="0" @load="onPdfViewerLoad" @error="onPdfViewerError"></iframe>
           <!-- #endif -->
           <!-- #ifndef H5 -->
-          <web-view v-if="pdfResourceUrl" :key="pdfResourceUrl" ref="pdfViewer" :src="pdfSrc" referrerpolicy="no-referrer" @load="onPdfViewerLoad" @error="onPdfViewerError" />
+          <web-view v-if="pdfResourceUrl" :key="pdfViewerKey" ref="pdfViewer" :src="pdfSrc" referrerpolicy="no-referrer" @load="onPdfViewerLoad" @error="onPdfViewerError" />
           <!-- #endif -->
 
           <!-- EvidenceLink 引文定位卡（P3）：跳页由 pdfSrc 的 #page= 完成，这张卡负责
-               「引文在本页哪儿」。有 rects 就按归一化坐标画在页位图上；没有 rects 就
-               如实说未能定位，只给引文原文与复制按钮（让用户在阅读器里自己 Ctrl+F）。 -->
-          <view v-if="pdfLocate && pdfLocateVisible" class="evidence-locate-card">
+               「引文在本页哪儿」。有 rects 就按归一化坐标画在页位图上；只有引文没有坐标时
+               先到后端文字层里查（lookupPdfQuote，dev-board#2506），服务端真的没找到才说
+               「未找到」，请求失败另说。卡在右下角、可收起，不挡正文。 -->
+          <view v-if="pdfLocate && pdfLocateVisible" class="evidence-locate-card" :class="{ 'is-collapsed': pdfLocateCollapsed }">
             <view class="elc-head">
-              <text class="elc-title">{{ pdfLocate.page ? $t('files.locate.pdfPage', { page: pdfLocate.page }) : $t('files.locate.pdfNoPage') }}</text>
+              <text class="elc-title" @tap="togglePdfLocateCollapsed">{{ pdfLocate.page ? $t('files.locate.pdfPage', { page: pdfLocate.page }) : $t('files.locate.pdfNoPage') }}</text>
+              <view class="elc-toggle" :title="$t(pdfLocateCollapsed ? 'files.locate.expand' : 'files.locate.collapse')" @tap="togglePdfLocateCollapsed"><text>{{ pdfLocateCollapsed ? '︿' : '﹀' }}</text></view>
               <view class="elc-close" :title="$t('files.locate.close')" @tap="closePdfLocate"><text>×</text></view>
             </view>
-            <template v-if="pdfLocate.rects.length">
-              <text class="elc-sub">{{ $t('files.locate.rectsTitle') }}</text>
-              <view class="elc-map">
-                <view v-for="(r, i) in pdfLocate.rects" :key="i" class="elc-map-rect" :style="pdfMapRectStyle(r)"></view>
-              </view>
+            <template v-if="!pdfLocateCollapsed">
+              <template v-if="pdfLocate.rects.length">
+                <text class="elc-sub">{{ $t('files.locate.rectsTitle') }}</text>
+                <view class="elc-map">
+                  <view v-for="(r, i) in pdfLocate.rects" :key="i" class="elc-map-rect" :style="pdfMapRectStyle(r)"></view>
+                </view>
+              </template>
+              <text v-else-if="pdfLocate.quote && pdfLocateStatus === 'searching'" class="elc-sub">{{ $t('files.locate.searching') }}</text>
+              <text v-else-if="pdfLocate.quote && pdfLocateStatus === 'missing'" class="elc-miss">{{ $t('files.locate.quoteNotFound') }}</text>
+              <text v-else-if="pdfLocate.quote && pdfLocateStatus === 'failed'" class="elc-miss">{{ $t('files.locate.searchFailed') }}</text>
+              <text v-if="pdfLocate.quote" class="elc-quote">{{ pdfLocate.quote }}</text>
+              <view v-if="pdfLocate.quote" class="elc-copy" @tap="copyPdfQuote"><text>{{ $t('files.locate.copyQuote') }}</text></view>
             </template>
-            <text v-else-if="pdfLocate.quote" class="elc-miss">{{ $t('files.locate.quoteNotFound') }}</text>
-            <text v-if="pdfLocate.quote" class="elc-quote">{{ pdfLocate.quote }}</text>
-            <view v-if="pdfLocate.quote" class="elc-copy" @tap="copyPdfQuote"><text>{{ $t('files.locate.copyQuote') }}</text></view>
           </view>
         </view>
 
@@ -191,6 +197,7 @@ import { isEncryptedOoxml } from '@/utils/editorLoadFailure.js'
 import { getAuthHeaders, getSessionId } from '@/utils/auth.js'
 import { buildStreamUrl } from '@/utils/media/mediaSource.js'
 import { getFileLocalPath } from '@/services/api.js'
+import { locatePdfQuote } from '@/services/pdfLocate.js'
 import { host } from '@/services/host.js'
 import { revealInFolderKey } from '@/utils/windowChrome.js'
 import { shouldAcceptResponse } from '@/utils/requestGeneration.js'
@@ -293,7 +300,10 @@ export default {
       appliedLocator: null,
       evidenceRectVisible: false,
       evidenceRectUndimmed: false,
-      pdfLocateVisible: false
+      pdfLocateVisible: false,
+      // ''|searching|found|missing|failed：只有服务端回 found:false 才是 missing（才说「未找到」）
+      pdfLocateStatus: '',
+      pdfLocateCollapsed: false
     }
   },
   computed: {
@@ -400,6 +410,12 @@ export default {
       const loc = this.pdfLocate
       return this.pdfResourceUrl + (loc && loc.page ? '#page=' + loc.page : '')
     },
+    // 页码在阅读器载入之后才查到时（lookupPdfQuote），换 key 重挂 iframe，让 #page= 一定生效，
+    // 不赌内置阅读器会响应 hash 变化
+    pdfViewerKey() {
+      const loc = this.pdfLocate
+      return this.pdfResourceUrl + '|' + (loc && loc.page ? loc.page : '')
+    },
     // {page, quote, rects}；缺字段的 locator（OCR 常见）在这里就退化成 null
     pdfLocate() {
       return parsePdfLocator(this.appliedLocator)
@@ -501,6 +517,7 @@ export default {
       this.evidenceRectVisible = false
       this.evidenceRectUndimmed = false
       this.pdfLocateVisible = false
+      this.pdfLocateStatus = ''
       this.pdfStreamUrl = ''
       // 清理旧的 blobUrl
       if (this.blobUrl) {
@@ -819,6 +836,8 @@ export default {
       this.evidenceRectVisible = false
       this.evidenceRectUndimmed = false
       this.pdfLocateVisible = !!this.pdfLocate
+      this.pdfLocateCollapsed = false
+      this.lookupPdfQuote(loc)
       if (this.imageLocatorRect) {
         // 框常驻（用户要缩放、旋转之后核对它还罩不罩得住那块内容），
         // 只有压暗周边的遮罩 3s 后淡掉
@@ -847,6 +866,34 @@ export default {
     },
     closePdfLocate() {
       this.pdfLocateVisible = false
+    },
+    togglePdfLocateCollapsed() {
+      this.pdfLocateCollapsed = !this.pdfLocateCollapsed
+    },
+    // pdf 定位符带引文却没给坐标（插件、依据窗格、AI 引用常见）：到后端文字层里查它在第几页、
+    // 哪几行（dev-board#2506），查到就补进 appliedLocator——#page= 跳页、页位图画框都从它来。
+    // 只有服务端回 found:false 才说「未找到」；请求失败、没有项目 id 另说「暂时查不到」。
+    async lookupPdfQuote(loc) {
+      const parsed = parsePdfLocator(loc)
+      this.pdfLocateStatus = parsed && parsed.rects.length ? 'found' : ''
+      if (!parsed || !parsed.quote || parsed.rects.length || !this.isPdf) return
+      const f = this.file
+      const pid = (f && f.projectId) || this.projectId
+      if (!f || f.id == null || !pid) { this.pdfLocateStatus = 'failed'; return }
+      const seq = (this._pdfLocateSeq = (this._pdfLocateSeq || 0) + 1)
+      const current = () => seq === this._pdfLocateSeq && this.appliedLocator === loc
+      this.pdfLocateStatus = 'searching'
+      let r
+      try {
+        r = await locatePdfQuote(pid, f.id, { quote: parsed.quote, page: parsed.page, occurrence: loc.occurrence })
+      } catch (e) {
+        if (current()) this.pdfLocateStatus = 'failed'
+        return
+      }
+      if (!current()) return
+      if (!r || !r.found || !(Number(r.page) >= 1)) { this.pdfLocateStatus = 'missing'; return }
+      this.appliedLocator = { ...loc, page: Number(r.page), rects: Array.isArray(r.rects) ? r.rects : [] }
+      this.pdfLocateStatus = 'found'
     },
     // 引文在页位图上的位置：归一化坐标直接落成百分比，不掺任何猜测
     pdfMapRectStyle(r) {
@@ -1137,21 +1184,24 @@ export default {
   position: relative;
 }
 
-/* EvidenceLink 引文定位卡（P3）：浮在原生 PDF 视图右上角。
+/* EvidenceLink 引文定位卡（P3）：浮在原生 PDF 视图右下角（dev-board#2506：原来在右上角盖住页面顶部的正文），
+   可收起成只剩标题一行。
    刻意不去猜内置 PDF 引擎的排版几何——它是不透明插件，页面的实际像素位置读不到，
    照着猜画出来的高亮会偏到别的行上，那是假高亮。这里只画能算准的两样：
    跳到了第几页（阅读器自己完成）、引文在页面上的归一化位置（页位图）。 */
 .evidence-locate-card {
   position: absolute;
-  top: 16rpx;
-  right: 16rpx;
+  bottom: 16rpx;
+  inset-inline-end: 16rpx;
   z-index: 5;
   width: 380rpx;
+  max-height: 60%;
+  overflow: auto;
   box-sizing: border-box;
   padding: 16rpx;
   background: var(--awd-surface);
   border: 1rpx solid var(--awd-border);
-  border-left: 6rpx solid var(--awd-accent);
+  border-inline-start: 6rpx solid var(--awd-accent);
   border-radius: 10rpx;
   box-shadow: 0 6rpx 20rpx rgba(15, 23, 42, 0.16);
 }
@@ -1164,11 +1214,19 @@ export default {
 }
 
 .elc-title {
+  flex: 1;
+  cursor: pointer;
   font-size: 24rpx;
   font-weight: 600;
   color: var(--awd-accent-text);
 }
 
+.evidence-locate-card.is-collapsed {
+  width: auto;
+  padding: 8rpx 12rpx;
+}
+
+.elc-toggle,
 .elc-close {
   padding: 0 8rpx;
   font-size: 28rpx;
@@ -1177,6 +1235,7 @@ export default {
   cursor: pointer;
 }
 
+.elc-toggle:hover,
 .elc-close:hover {
   color: var(--awd-text);
 }

@@ -8633,31 +8633,66 @@ const EXEC = {
   //
   // 上一个：UNO 没有 findPrevious，所以按文档序收齐全部匹配（上限 500，再多的
   // 文档里逐个跳也没意义），再按当前光标位置挑前一个/后一个，到头绕回。
+  //
+  // 打开证据定位（宿主 consumeLocator）用两个附加参数，同样只读（dev-board#2506）：
+  //   fromStart  不看当前光标，从文档开头数（已打开的标签光标停在别处也落得准）；
+  //   occurrence 第 n 处（1 起），隐含 fromStart。实际不足 n 处就落第一处并回 occurrenceMissing。
+  // Excel 在 fromStart 下按工作表顺序查全部表（引文可能不在当前表）。
   find_navigate(p) {
     const kw = String((p && p.keyword) || '');
     if (!kw) return tableFail('find_navigate requires {keyword}');
+    // 定位调用再加一道闸：整段在 disableSetModified 下跑，选区/切表/切页即便被引擎记成修改也不会触发自动保存
+    if (p && (p.fromStart || p.occurrence) && !p.__viewOnly) {
+      return withViewOnlyChange(function () { return EXEC.find_navigate(Object.assign({}, p, { __viewOnly: true })); });
+    }
     const dir = String((p && p.direction) || 'next').toLowerCase();
+    const occ = Math.floor(Number(p && p.occurrence));
+    const fromStart = !!(p && p.fromStart) || occ >= 1;
+    // fromStart 时的目标序号（0 起）：第 occurrence 处，越界落第一处
+    const startTarget = function (n) { return occ >= 1 && occ <= n ? occ - 1 : 0; };
+    const occMissing = function (n) { return occ >= 1 && occ > n; };
     if (typeof isCalcDoc === 'function' && isCalcDoc()) {
-      const sr = EXEC.sheet_search({ query: kw, matchCase: !!(p && p.matchCase) });
-      if (!sr || !sr.success) return sr || tableFail('查找失败');
-      const matches = sr.hits || sr.matches || [];
-      if (!matches.length) return { success: true, found: false, total: 0 };
-      const curSel = activeCalcSelection();
-      let curIdx = -1;
-      for (let i = 0; i < matches.length; i++) {
-        if ((matches[i].sheet || sr.sheet) === curSel.sheetName && matches[i].cell === curSel.cellName) {
-          curIdx = i;
-          break;
+      const matchCase = !!(p && p.matchCase);
+      let matches = [], truncated = false, sheetName = '';
+      if (fromStart) {
+        const sheets = xModel.getSheets();
+        const count = sheets.getCount();
+        for (let si = 0; si < count && matches.length < 500; si++) {
+          const r = EXEC.sheet_search({ sheet: String(si), query: kw, matchCase: matchCase });
+          if (!r || !r.success) continue; // 单表超出扫描上限等：跳过这张表，不整体失败
+          for (const h of (r.hits || [])) matches.push({ sheet: r.sheet, cell: h.cell });
+          if (r.truncated) truncated = true;
         }
+      } else {
+        const sr = EXEC.sheet_search({ query: kw, matchCase: matchCase });
+        if (!sr || !sr.success) return sr || tableFail('查找失败');
+        matches = sr.hits || sr.matches || [];
+        truncated = !!sr.truncated;
+        sheetName = sr.sheet;
       }
+      if (!matches.length) return { success: true, found: false, total: 0 };
       const n = matches.length;
-      const target = dir === 'prev'
-        ? (curIdx <= 0 ? n - 1 : curIdx - 1)
-        : (curIdx < 0 ? 0 : (curIdx + 1) % n);
+      let target;
+      if (fromStart) target = startTarget(n);
+      else {
+        const curSel = activeCalcSelection();
+        let curIdx = -1;
+        for (let i = 0; i < matches.length; i++) {
+          if ((matches[i].sheet || sheetName) === curSel.sheetName && matches[i].cell === curSel.cellName) {
+            curIdx = i;
+            break;
+          }
+        }
+        target = dir === 'prev'
+          ? (curIdx <= 0 ? n - 1 : curIdx - 1)
+          : (curIdx < 0 ? 0 : (curIdx + 1) % n);
+      }
       const hit = matches[target];
-      const targetSheet = hit.sheet || sr.sheet;
+      const targetSheet = hit.sheet || sheetName;
       EXEC.sheet_select_range({ sheet: targetSheet, range: hit.cell });
-      return { success: true, found: true, index: target + 1, total: n, truncated: !!sr.truncated, sheet: targetSheet, cell: hit.cell };
+      const res = { success: true, found: true, index: target + 1, total: n, truncated: truncated, sheet: targetSheet, cell: hit.cell };
+      if (occMissing(n)) res.occurrenceMissing = true;
+      return res;
     }
     if (typeof isImpressDoc === 'function' && isImpressDoc()) {
       const pages = slidePages();
@@ -8692,13 +8727,15 @@ const EXEC = {
         }
       }
       const n = hits.length;
-      const target = dir === 'prev'
+      const target = fromStart ? startTarget(n) : dir === 'prev'
         ? (curIdx <= 0 ? n - 1 : curIdx - 1)
         : (curIdx < 0 ? 0 : (curIdx + 1) % n);
       const chosen = hits[target];
       EXEC.slide_goto({ slideNumber: chosen.slideNumber, shapeName: chosen.shapeName });
       try { if (ctrl && ctrl.select) ctrl.select(chosen.shape); } catch (e) {}
-      return { success: true, found: true, index: target + 1, total: n, truncated: false, slideNumber: chosen.slideNumber, slideIndex: chosen.slideIndex, shapeName: chosen.shapeName, shapeIndex: chosen.shapeIndex };
+      const res = { success: true, found: true, index: target + 1, total: n, truncated: false, slideNumber: chosen.slideNumber, slideIndex: chosen.slideIndex, shapeName: chosen.shapeName, shapeIndex: chosen.shapeIndex };
+      if (occMissing(n)) res.occurrenceMissing = true;
+      return res;
     }
     const sd = xModel.createSearchDescriptor();
     sd.setSearchString(kw);
@@ -8734,14 +8771,16 @@ const EXEC = {
       finally { releaseUno(owner); }
     }
     const n = all.length;
-    const target = dir === 'prev'
+    const target = fromStart ? startTarget(n) : dir === 'prev'
       ? (curIdx <= 0 ? n - 1 : curIdx - 1)
       : (curIdx < 0 ? 0 : (curIdx + 1) % n);
     const selected = selectVisibly(all[target]);
     releaseUno.apply(null, all); // search hits stay live marks until released (dev-board#2166)
     releaseUno(hit);
     if (!selected) return tableFail('无法选中该匹配');
-    return { success: true, found: true, index: target + 1, total: n, truncated: n >= 500 };
+    const res = { success: true, found: true, index: target + 1, total: n, truncated: n >= 500 };
+    if (occMissing(n)) res.occurrenceMissing = true;
+    return res;
   },
   // 视图缩放（触控板捏合 / Cmd+加减号 / 工具栏缩放控件）。
   // {value} 给绝对百分比，{delta} 给相对增量；不传就只读回当前值。
