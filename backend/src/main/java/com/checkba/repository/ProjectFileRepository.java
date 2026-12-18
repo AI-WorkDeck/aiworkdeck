@@ -66,7 +66,18 @@ public interface ProjectFileRepository extends JpaRepository<ProjectFile, Long> 
 
     /** 少量标签恢复只读取给定 ID，不加载完整项目文件清单。 */
     List<ProjectFile> findByProjectIdAndIdInAndIsDeletedFalse(Long projectId, List<Long> fileIds);
-    
+
+    /** 交办的新文件扫描（dev-board#2509）：某时刻之后进项目、未删除的文件行。 */
+    List<ProjectFile> findByProjectIdAndIsFolderFalseAndIsDeletedFalseAndCreatedAtAfter(
+            Long projectId, java.time.LocalDateTime after);
+
+    /** 同上，按行号水位：设立时记下的最大 id 之后新建的行；不受系统时钟回拨影响。 */
+    List<ProjectFile> findByProjectIdAndIsFolderFalseAndIsDeletedFalseAndIdGreaterThan(Long projectId, Long afterId);
+
+    /** 项目里当前最大的文件行 id（含已删除），交办设立时作新文件水位；空项目返回 null。 */
+    @Query("SELECT MAX(pf.id) FROM ProjectFile pf WHERE pf.projectId = :projectId")
+    Long maxIdInProject(@org.springframework.data.repository.query.Param("projectId") Long projectId);
+
     @org.springframework.data.jpa.repository.Query("SELECT pf FROM ProjectFile pf WHERE pf.projectId = :projectId AND pf.isDeleted = false ORDER BY pf.sortOrder ASC")
     List<ProjectFile> findByProjectIdOrderBySortOrderAsc(Long projectId);
 

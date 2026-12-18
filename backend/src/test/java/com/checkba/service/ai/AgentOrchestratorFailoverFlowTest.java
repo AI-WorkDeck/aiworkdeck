@@ -31,6 +31,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -109,6 +111,9 @@ class AgentOrchestratorFailoverFlowTest {
         when(messageService.listByConversationId(any()))
                 .thenReturn(List.of(mock(ProjectAiMessage.class), mock(ProjectAiMessage.class)));
         when(messageService.upsertAssistantMessage(any(), any(), any(), any(), any())).thenReturn(1L);
+        // 交办运行（dev-board#2509）：以 assign- 开头的会话按 assignment 作用域算
+        when(messageService.conversationScopeOf(org.mockito.ArgumentMatchers.startsWith("assign-")))
+                .thenReturn(ConversationIssuanceService.ASSIGNMENT_SCOPE);
 
         ContextAssemblerService assembler = mock(ContextAssemblerService.class);
         when(assembler.assemble(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
@@ -237,6 +242,69 @@ class AgentOrchestratorFailoverFlowTest {
         assertTrue(allText().contains("no_credits"), allText());
         assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-runtime-quota").status());
         verify(chatModelFactory, never()).getStreamingChatModel(BACKUP);
+    }
+
+    @Test
+    @DisplayName("dev-board#2509: an assignment run that hits the platform credit limit is recorded as quota; an ordinary chat records nothing")
+    void assignmentRunRecordsQuotaFailureKey() {
+        when(chatModelFactory.resolveProvider()).thenReturn(com.checkba.config.AiModelProperties.Provider.AWD_CLOUD);
+        when(chatModelFactory.getStreamingChatModel(PRIMARY)).thenReturn(
+                new FailingModel(new RuntimeException("status code: 402 - Insufficient credits")));
+
+        run("assign-quota");
+        run("conv-plain-quota");
+
+        assertEquals(AiFailureNotices.QUOTA_EXHAUSTED, orchestrator.takeAssignmentFailureKey("assign-quota"));
+        assertNull(orchestrator.takeAssignmentFailureKey("assign-quota"), "taken once");
+        assertNull(orchestrator.takeAssignmentFailureKey("conv-plain-quota"));
+    }
+
+    @Test
+    @DisplayName("dev-board#2509: an assignment run on its own key that runs out of quota records quotaExhausted; other errors record their own key")
+    void assignmentRunRecordsByokQuotaAndOtherKeys() {
+        when(chatModelFactory.getStreamingChatModel(PRIMARY)).thenReturn(
+                new FailingModel(new RuntimeException("status code: 402 - Insufficient credits")));
+        run("assign-byok-quota");
+        assertEquals(AiFailureNotices.QUOTA_EXHAUSTED, orchestrator.takeAssignmentFailureKey("assign-byok-quota"));
+
+        when(chatModelFactory.getStreamingChatModel(PRIMARY)).thenReturn(
+                new FailingModel(new IllegalStateException("boom")));
+        run("assign-other");
+        String key = orchestrator.takeAssignmentFailureKey("assign-other");
+        assertFalse(AiFailureNotices.isQuotaKey(key), String.valueOf(key));
+    }
+
+    @Test
+    @DisplayName("走查 B2：交办会话没拿到模型就失败（没登录）→ 记下 0 次请求；发出过请求 → 至少 1 次；本进程没登记过的会话 → 不知道（null）")
+    void assignmentRunsCountModelRequestsActuallySent() {
+        orchestrator.noteAssignmentConversationStarted("assign-nocall");
+        when(chatModelFactory.getStreamingChatModel(PRIMARY))
+                .thenThrow(com.checkba.service.account.AccountRequired.exception("platform_ai", "请登录"));
+        run("assign-nocall");
+        assertEquals(0, orchestrator.assignmentModelRequestsSent("assign-nocall"));
+
+        org.mockito.Mockito.doReturn(new FailingModel(new IllegalStateException("boom")))
+                .when(chatModelFactory).getStreamingChatModel(PRIMARY);
+        orchestrator.noteAssignmentConversationStarted("assign-called");
+        run("assign-called");
+        assertTrue(orchestrator.assignmentModelRequestsSent("assign-called") >= 1);
+
+        assertNull(orchestrator.assignmentModelRequestsSent("assign-restarted"), "not seen by this process: unknown");
+        orchestrator.forgetAssignmentConversation("assign-called");
+        assertNull(orchestrator.assignmentModelRequestsSent("assign-called"));
+    }
+
+    @Test
+    @DisplayName("走查 B1：交办会话记下最后一轮的回答（只这一轮），取一次即清；普通对话不记")
+    void assignmentRunsKeepTheFinalRoundAnswer() {
+        when(chatModelFactory.getStreamingChatModel(PRIMARY)).thenReturn(new HealthyModel("# 摘要\n交付的正文"));
+        run("assign-final");
+        run("conv-plain-final");
+        String last = orchestrator.takeAssignmentFinalAnswer("assign-final");
+        assertNotNull(last);
+        assertTrue(last.contains("交付的正文"), last);
+        assertNull(orchestrator.takeAssignmentFinalAnswer("assign-final"), "taken once");
+        assertNull(orchestrator.takeAssignmentFinalAnswer("conv-plain-final"));
     }
 
     private static String affordBody(int affordable, String limitSource) {

@@ -120,4 +120,15 @@ class AiChatConversationAdminTest {
         assertEquals(200, c.pinConversation("c-1", null, null).getStatusCode().value());
         verify(svc, times(2)).updateConversationPinned("c-1", false);
     }
+
+    @Test
+    @DisplayName("会话列表：客户端点名 assignment 作用域 → 400，不列交办运行的隐藏会话")
+    void listingAssignmentConversationsIsRefused() {
+        ProjectAiMessageService svc = mock(ProjectAiMessageService.class);
+        var runState = mock(com.checkba.service.ai.AgentRunStateService.class);
+        var e = assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> controller(svc, runState).getConversations(42L, null, "assignment"));
+        assertEquals(400, e.getStatusCode().value());
+        verifyNoInteractions(svc);
+    }
 }

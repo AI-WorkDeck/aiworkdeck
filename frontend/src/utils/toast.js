@@ -20,6 +20,7 @@ import {
   createShowLoadingInvoke,
   createHideLoadingInvoke,
   pushToastItem,
+  normalizeToastOptions,
 } from './toastCore.js'
 
 const CONTAINER_ID = 'awd-toast-host'
@@ -62,6 +63,15 @@ function setLoading(opts) {
 
 function clearLoading() {
   state.loading = null
+}
+
+/**
+ * A toast the user can click (dev-board#2509: 「交办完成：…」 opens the entry). Same look and stack as uni.showToast;
+ * clicking runs `onTap` and dismisses it. Never covers the page with a mask.
+ */
+export function showActionToast({ title, icon = 'none', duration = 5000, onTap } = {}) {
+  const base = normalizeToastOptions({ title, icon, duration })
+  pushItem({ ...base, mask: false, onTap: typeof onTap === 'function' ? onTap : null })
 }
 
 let bridgeInstalled = false

@@ -69,6 +69,30 @@ class MessageCenterGatewayTest {
         assertEquals("unavailable",result.get("cloudStatus"));
         assertEquals("No official library on this site",result.get("cloudError"));
     }
+    /** A real OfficialCloudService on the international site, whose HTTP seam fails the test if it is ever dialled. */
+    private OfficialCloudService internationalCloud(String key) {
+        var repo=mock(com.checkba.repository.CloudConnectionRepository.class);
+        when(repo.findFirstByUserIdAndServerUrl(any(),any())).thenReturn(java.util.Optional.empty());
+        when(account.connectionSnapshot()).thenReturn(new AccountService.ConnectionSnapshot("https://www.workdeck.ai",key,key==null?null:"scope-a",0));
+        return new OfficialCloudService("","https://www.workdeck.ai",account,repo,mock(com.checkba.version.CloudSyncService.class)) {
+            @Override protected String httpPost(String url,String body) { throw new AssertionError("must not dial "+url); }
+        };
+    }
+    @Test void siteWithoutCaseServerListsLocalSourcesOnlyWithNoneStatusAndNeverDials() {
+        when(dd.conversations(7L)).thenReturn(List.of(Map.of("id","customer-chat","unreadCount",2)));
+        var gateway=new MessageCenterGateway(true,service,im,internationalCloud("awdk_intl"),account,sources,handlers,mapper,remotes,members);
+        var result=MessageCenterGateway.map(gateway.execute(7L,"list",Map.of(),null));
+        assertEquals("none",result.get("cloudStatus"));assertFalse(result.containsKey("cloudError"));
+        assertEquals(List.of(),result.get("unavailableSources"));assertEquals(1,((List<?>)result.get("conversations")).size());
+        var counts=MessageCenterGateway.map(gateway.execute(7L,"counts",Map.of(),null));
+        assertEquals("none",counts.get("cloudStatus"));assertEquals(false,counts.get("partial"));assertFalse(counts.containsKey("cloudError"));
+        assertEquals(2L,counts.get("unreadMessages"));
+    }
+    @Test void signedOutOnSiteWithoutCaseServerStillAsksForAccount() {
+        var gateway=new MessageCenterGateway(true,service,im,internationalCloud(null),account,sources,handlers,mapper,remotes,members);
+        var e=assertThrows(com.checkba.service.account.AccountException.class,()->gateway.execute(7L,"list",Map.of(),null));
+        assertEquals(com.checkba.service.account.AccountException.Kind.NOT_CONNECTED,e.getKind());
+    }
     @Test void bridgeFailureAfterAccountSwitchCannotReturnOldMailbox() {
         when(cloud.connectOfficial(7L)).thenAnswer(i->{
             when(account.accountFingerprintOrNull()).thenReturn("scope-b");

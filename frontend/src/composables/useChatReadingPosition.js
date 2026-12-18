@@ -8,6 +8,7 @@ export function useChatReadingPosition(listRef, contentRef, onViewportChange = (
   let observer
   let disposed = false
   let lastTop = 0
+  let lastHeight = 0
   const element = ref => ref.value?.$el || ref.value
   const scrollToBottom = () => {
     followLatest.value = true
@@ -17,6 +18,7 @@ export function useChatReadingPosition(listRef, contentRef, onViewportChange = (
       if (list) {
         list.scrollTop = list.scrollHeight
         lastTop = list.scrollTop
+        lastHeight = list.scrollHeight
       }
     })
   }
@@ -24,9 +26,14 @@ export function useChatReadingPosition(listRef, contentRef, onViewportChange = (
     const list = element(listRef)
     if (!list) return
     const distance = list.scrollHeight - list.clientHeight - list.scrollTop
-    if (list.scrollTop < lastTop - 1) followLatest.value = false
+    // Content that got shorter (the turn's process steps fold up when it ends) pulls scrollTop down
+    // while the reader stays at the bottom. That is not the reader scrolling up; if it were read as
+    // one, the confirmation card arriving next would land below the fold behind 「回到最新」.
+    const clamped = list.scrollHeight < lastHeight && distance <= 1
+    if (list.scrollTop < lastTop - 1 && !clamped) followLatest.value = false
     else if (distance <= 48) followLatest.value = true
     lastTop = list.scrollTop
+    lastHeight = list.scrollHeight
     onViewportChange()
   }
   // Jumping and the "is it on screen" test must resolve the same element, or the locator

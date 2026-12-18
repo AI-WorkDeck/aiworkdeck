@@ -51,6 +51,12 @@ final class FileCoverageGate {
     private String reviewRead;
     private String reviewTotal;
     private boolean nudged;
+    private boolean firstLineExempt;
+
+    /** 不要求第一行写覆盖句（交办运行，dev-board#2509 走查 B1）；「共 N 份」的核对不受影响。 */
+    void exemptFirstLine() {
+        firstLineExempt = true;
+    }
 
     void noteToolResult(String toolName, boolean success, String output) {
         if (!success || output == null) return;
@@ -81,7 +87,7 @@ final class FileCoverageGate {
     /** 第一次：返回给模型的隐形纠正（null = 放行）。 */
     String nudgeIfNeeded(String content) {
         if (nudged || content == null || content.isBlank()) return null;
-        if (reviewRan && !statesCoverage(firstLine(content))) {
+        if (reviewRan && !firstLineExempt && !statesCoverage(firstLine(content))) {
             nudged = true;
             return LangText.of(
                     "[系统提醒] 你用 review_files 逐份核查过，但回答第一行没有写读了几份、共几份。重写回答：第一行照写「" + reviewCoverage

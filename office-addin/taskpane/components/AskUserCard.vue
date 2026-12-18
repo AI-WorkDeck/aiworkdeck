@@ -37,7 +37,7 @@
         </span>
       </button>
       <button
-        v-if="actionable"
+        v-if="actionable && question.allowOther !== false"
         type="button"
         class="ask-choice ask-choice-other"
         :class="{ 'is-chosen': otherOpen }"

@@ -320,3 +320,4 @@ qichacha_equity_penetration,builtin,qichacha,ALL,read,N,Y,4,420,45,zh,zh,new,qic
 calculate,builtin,math,ALL,read,N,Y,1,180,60,zh,zh,new,calculate,math,N,N,N,N,N,N,N,N,Y,dev-board#1922: exact calculator with % / 万 / 亿 units; pure local
 vault_search,builtin,vault,ALL,read,N,Y,1,260,62,zh,zh,new,vault_search,memory,N,N,N,N,N,N,N,N,N,dev-board#1998 A3: search the local Team Vault notes; offered only when a local vault has notes; desktop only
 vault_read,builtin,vault,ALL,read,N,Y,1,140,45,zh,zh,new,vault_read,memory,N,N,N,N,N,N,N,N,N,dev-board#1998 A3: read one Team Vault note in full with its [[cite]] form; desktop only
+create_assignment,builtin,task,ALL,write,Y,Y,6,480,24,zh,zh,new,create_assignment,tasks,Y,Y,Y,Y,Y,Y,Y,Y,N,dev-board#2509: standing instruction (NEW_FILE / SCHEDULE); confirm card via ToolMeta.confirm; desktop only; hidden in assignment-scope runs

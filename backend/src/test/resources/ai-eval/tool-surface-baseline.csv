@@ -19,30 +19,33 @@
 # 2026-12-06 dev-board#1998/#1992：save_memory 描述加「团队规矩 → scope=team/firm」（各行约 +100 token）；同时对齐 master 已漂移的 lowa-xlsx/typical（54 个）与 ask 三行（+19，与本改动无关）
 # 2026-12-10 dev-board#2151：slide_set_shape_text / slide_add_text_box 描述加「- 」要点写法与回包 level/bullet 说明（lowa-pptx 三行约 +300 token）；其余非 ask 行各 +28（容差内，这些宿主不下发这两个工具），一并对齐实测
 # 2026-12-17 dev-board#2467：review_files 进核心集（问一批文件时逐份读完，走查 AG1），各宿主 +1 工具、约 +185 token；ask 档同（只读，问答模式也给）
-lowa-docx,neutral,34,7942
-lowa-docx,typical,43,11031
-lowa-docx,worst,36,8279
-lowa-xlsx,neutral,35,8693
-lowa-xlsx,typical,54,13776
-lowa-xlsx,worst,37,9030
-lowa-pptx,neutral,36,9231
-lowa-pptx,typical,40,11047
-lowa-pptx,worst,37,9383
-lowa-nofile,neutral,24,5603
-lowa-nofile,typical,28,7401
-lowa-nofile,worst,26,5940
-office-word,neutral,29,6568
-office-word,typical,33,8366
-office-word,worst,31,6905
-office-excel,neutral,27,6403
-office-excel,typical,31,8201
-office-excel,worst,29,6740
-office-ppt,neutral,26,6160
-office-ppt,typical,30,7958
-office-ppt,worst,28,6497
-none,neutral,20,4735
-none,typical,24,6533
-none,worst,22,5072
+# 2026-12-18 dev-board#2509：create_assignment 进核心集（桌面端普通对话常驻，「以后每…」不再被记成偏好），save_memory 描述加与交办的分工；非 ask 档各 +1 工具、约 +487 token；ask 档不下发
+# 2026-12-18 dev-board#2509 复审 17：Office / WPS 任务窗格不再下发 create_assignment（三个宿主各 -1 个、-418 token）
+# 2026-12-18 dev-board#2509 走查 W1：create_assignment 描述加「照用户原话、不加后续步骤」等说明（下发交办工具的桌面宿主 +112），save_memory 描述去掉交办工具名、改成「没存成功不说已记下」（各宿主 -2）；工具数不变
+lowa-docx,neutral,35,8539
+lowa-docx,typical,44,11628
+lowa-docx,worst,37,8876
+lowa-xlsx,neutral,36,9290
+lowa-xlsx,typical,56,14558
+lowa-xlsx,worst,38,9627
+lowa-pptx,neutral,37,9828
+lowa-pptx,typical,42,11829
+lowa-pptx,worst,39,10165
+lowa-nofile,neutral,25,6200
+lowa-nofile,typical,29,7998
+lowa-nofile,worst,27,6537
+office-word,neutral,29,6635
+office-word,typical,33,8433
+office-word,worst,31,6972
+office-excel,neutral,27,6470
+office-excel,typical,31,8268
+office-excel,worst,29,6807
+office-ppt,neutral,26,6227
+office-ppt,typical,30,8025
+office-ppt,worst,28,6564
+none,neutral,21,5332
+none,typical,25,7130
+none,worst,23,5669
 ask,neutral,9,1457
 ask,typical,9,1457
 ask,worst,9,1457

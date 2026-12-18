@@ -2835,6 +2835,8 @@ export function useAgentStream() {
                         id: decodeAttr(attributes.id || ''),
                         header: decodeAttr(attributes.header || ''),
                         multiSelect: attributes.multi === 'true',
+                        // 确认关卡落的标记带 other="false"：不给「其他」（同 SSE 载荷的 allowOther:false）
+                        allowOther: attributes.other !== 'false',
                         descriptions: [],
                         answer: null
                     })

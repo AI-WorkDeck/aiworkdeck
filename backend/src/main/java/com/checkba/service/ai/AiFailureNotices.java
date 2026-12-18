@@ -123,6 +123,28 @@ public final class AiFailureNotices {
         return c.length() < 400 && OLD.stream().anyMatch(c::startsWith);
     }
 
+    /** 额度类提示的键：用户的余额 / 配额用完，或余额不够这一次请求（dev-board#2509 的交办据此暂停）。 */
+    public static final String QUOTA_EXHAUSTED = "quotaExhausted";
+    public static final String BALANCE_TOO_LOW = "balanceTooLowForRequest";
+
+    public static boolean isQuotaKey(String key) {
+        return QUOTA_EXHAUSTED.equals(key) || BALANCE_TOO_LOW.equals(key);
+    }
+
+    /**
+     * 落库的一句提示（displayContent 去掉标记后）是不是额度类：与文案表任一语种的原文逐字相同才算。
+     * 平台通道的「AI 额度已用完…」由编排器另写，不在表里，靠 {@link AgentOrchestrator#takeAssignmentFailureKey} 认。
+     */
+    public static boolean isQuotaNotice(String notice) {
+        if (notice == null || notice.isBlank()) return false;
+        String n = notice.strip();
+        for (String key : List.of(QUOTA_EXHAUSTED, BALANCE_TOO_LOW)) {
+            Map<String, String> texts = TEXTS.get(key);
+            if (texts != null && texts.values().stream().anyMatch(t -> t != null && t.strip().equals(n))) return true;
+        }
+        return false;
+    }
+
     static String text(String key) {
         return LangText.of(TEXTS.get(key));
     }

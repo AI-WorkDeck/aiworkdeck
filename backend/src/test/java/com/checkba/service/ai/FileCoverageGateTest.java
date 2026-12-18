@@ -118,4 +118,18 @@ class FileCoverageGateTest {
         gate.noteToolResult("search_project_content", true, "x");
         assertNull(gate.nudgeIfNeeded("交易对方共 3 家公司：甲、乙、丙。"));
     }
+
+    @Test
+    @DisplayName("交办运行（走查 B1）：不因第一行缺覆盖句再重写一轮（重写会让草稿里正文出现两遍）；「共 N 份」没读全照样纠正")
+    void assignmentRunsSkipOnlyTheFirstLineRewrite() {
+        FileCoverageGate gate = new FileCoverageGate();
+        gate.exemptFirstLine();
+        gate.noteToolResult("review_files", true, "已逐份读完全部 6 份文件（6 / 6）。\n…");
+        assertNull(gate.nudgeIfNeeded("《补充函》摘要与风险清单\n一、文件摘要…"), "no rewrite round for the missing coverage line");
+
+        FileCoverageGate partial = new FileCoverageGate();
+        partial.exemptFirstLine();
+        partial.noteToolResult("review_files", true, "已读 4 / 6 份，2 份读取失败。\n…");
+        assertNotNull(partial.nudgeIfNeeded("摘要\n共 6 份合同都有违约条款。"), "an unsupported total is still corrected");
+    }
 }

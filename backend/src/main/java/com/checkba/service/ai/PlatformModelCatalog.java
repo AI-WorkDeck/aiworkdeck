@@ -17,6 +17,9 @@ import java.util.concurrent.ConcurrentHashMap;
 @Service
 @Slf4j
 public class PlatformModelCatalog {
+
+    /** 所选模型已不在可选范围时 AccountException 的 reason。 */
+    public static final String MODEL_UNAVAILABLE_REASON = "model_unavailable";
     private final PlatformAiChannel channel;
     private final AccountTransport transport;
     private final String openRouterBase;
@@ -192,8 +195,10 @@ public class PlatformModelCatalog {
                 || SmartModelRouter.isAutoModel(requested) || "bailian".equals(catalog.provider()) && AllowedModels.isAllowed(requested)) {
             return catalog.defaultModel();
         }
+        // reason 让后台交办认出「模型没了」（dev-board#2509）：暂停并在恢复时改用默认模型，而不是每次触发都照样失败
         throw new AccountException(AccountException.Kind.CONFLICT,
-                LangText.of("所选模型已不可用，请从模型列表重新选择", "The selected model is unavailable. Choose another model from the catalogue"));
+                LangText.of("所选模型已不可用，请从模型列表重新选择", "The selected model is unavailable. Choose another model from the catalogue"),
+                MODEL_UNAVAILABLE_REASON);
     }
 
     public SmartModelRouter.RouteDecision adapt(SmartModelRouter.RouteDecision route, boolean needsVision) {

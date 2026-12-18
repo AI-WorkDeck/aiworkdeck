@@ -159,8 +159,28 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
      */
     static final long IDLE_CONNECTION_EVICT_SECONDS = 30;
 
+    /**
+     * 模型流式请求的分发线程用守护线程（复审 S1-A）：OkHttp 默认的分发线程不是守护线程、空闲 60 秒才退，
+     * 退出前一分钟内有过任何一次模型调用（对话或交办），进程就要等它，桌面壳 45 秒后只好强杀。
+     * 池子的语义与 OkHttp 默认一致：不限线程数、空闲 60 秒回收、SynchronousQueue 直接交接。
+     */
+    static java.util.concurrent.ExecutorService daemonDispatcherExecutor() {
+        java.util.concurrent.atomic.AtomicInteger n = new java.util.concurrent.atomic.AtomicInteger();
+        return new java.util.concurrent.ThreadPoolExecutor(0, Integer.MAX_VALUE, 60, java.util.concurrent.TimeUnit.SECONDS,
+                new java.util.concurrent.SynchronousQueue<>(), r -> {
+                    Thread t = new Thread(r, "OkHttp Dispatcher (model) " + n.incrementAndGet());
+                    t.setDaemon(true);
+                    return t;
+                });
+    }
+
+    /** 测试用：共享客户端的分发线程池。 */
+    static java.util.concurrent.ExecutorService sharedDispatcherExecutor() {
+        return SHARED_CLIENT.dispatcher().executorService();
+    }
+
     private static OkHttpClient createSharedClient() {
-        okhttp3.Dispatcher dispatcher = new okhttp3.Dispatcher();
+        okhttp3.Dispatcher dispatcher = new okhttp3.Dispatcher(daemonDispatcherExecutor());
         dispatcher.setMaxRequestsPerHost(DEFAULT_MAX_REQUESTS_PER_HOST);
         return new OkHttpClient.Builder()
                 .dispatcher(dispatcher)

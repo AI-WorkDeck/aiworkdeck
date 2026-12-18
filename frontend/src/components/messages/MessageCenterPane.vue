@@ -10,6 +10,7 @@
       </button>
     </header>
     <div v-if="error" class="center-error" role="alert"><span>{{ error }}</span><button @click="refresh()">{{ $t('messageCenter.retry') }}</button><button v-if="accountRequired" @click="connectAccount">{{ $t('messageCenter.login') }}</button></div>
+    <p v-if="cloudQuiet && !error" class="center-hint cloud-quiet" role="status"><span>{{ $t('messageCenter.cloudNotConnected') }}</span><button class="text-button" :disabled="loading" @click="refresh()">{{ $t('messageCenter.retry') }}</button></p>
     <p v-if="unavailableSources.length" class="center-hint source-warning" role="status">{{ $t('messageCenter.sourcesUnavailable') }}</p>
     <div class="center-body" :class="{ 'has-selection': !!(selectedConversation || selectedNotice) }">
       <aside class="center-list" :aria-label="$t('messageCenter.title')">
@@ -29,11 +30,11 @@
             <p v-if="projectReason && projectReason !== error && !clientWithoutIm" class="center-hint">{{ projectReason }}</p>
           </template>
           <button v-for="item in items" :key="itemKey(item)" class="inbox-row" :class="{ selected: selection === itemKey(item), unread: category === 'conversations' ? item.unreadCount > 0 : !isNoticeRead(item) }" :aria-current="selection === itemKey(item) ? 'true' : undefined" @click="selectItem(item)">
-            <span class="row-icon" :class="{ 'is-pending': item.actionState === 'pending' }" aria-hidden="true"><svg viewBox="0 0 24 24"><path v-if="item.agent" d="M12 3v3m-6 0h12a3 3 0 0 1 3 3v9H3V9a3 3 0 0 1 3-3Zm2 5h.01M16 11h.01M8 15h8M1 11v4m22-4v4" /><path v-else-if="category === 'conversations'" d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l-3 3V11.5a9 9 0 1 1 18 0Z" /><path v-else-if="item.actionState === 'pending'" d="M8 4H5v17h14V4h-3M8 2h8v5H8zM8 14l3 3 5-6" /><path v-else d="M14 2H5v20h14V7l-5-5Zm0 0v6h5M8 12h8M8 16h6" /></svg></span>
+            <span class="row-icon" :class="{ 'is-pending': item.actionState === 'pending' && !isFailedAssignmentNotice(item), 'is-failed': isFailedAssignmentNotice(item) }" aria-hidden="true"><svg viewBox="0 0 24 24"><path v-if="item.agent" d="M12 3v3m-6 0h12a3 3 0 0 1 3 3v9H3V9a3 3 0 0 1 3-3Zm2 5h.01M16 11h.01M8 15h8M1 11v4m22-4v4" /><path v-else-if="category === 'conversations'" d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l-3 3V11.5a9 9 0 1 1 18 0Z" /><path v-else-if="isFailedAssignmentNotice(item)" d="M12 3 2 20h20L12 3Zm0 6v5m0 3h.01" /><path v-else-if="item.actionState === 'pending'" d="M8 4H5v17h14V4h-3M8 2h8v5H8zM8 14l3 3 5-6" /><path v-else d="M14 2H5v20h14V7l-5-5Zm0 0v6h5M8 12h8M8 16h6" /></svg></span>
             <span class="row-content">
               <span class="row-title"><span class="row-title-text">{{ item.title }}<template v-if="item.historicalDiscussion"> · {{ $t('messageCenter.historicalDiscussion') }}</template></span><span v-if="category === 'conversations' && item.unreadCount" class="unread-count">{{ item.unreadCount > 99 ? '99+' : item.unreadCount }}</span><span v-else-if="category !== 'conversations' && !isNoticeRead(item)" class="unread-dot" :aria-label="$t('messageCenter.unread')"></span></span>
-              <span v-if="category === 'conversations' ? item.lastMessage : item.body" class="row-preview">{{ category === 'conversations' ? (item.lastMessage?.text || item.lastMessage || '') : item.body }}</span>
-              <span class="row-meta"><span>{{ item.projectName || item.sourceName || (item.agent ? $t('messageCenter.' + item.agent.scope) : '') }}</span><span v-if="item.actionState === 'pending'" class="row-pending">{{ $t('messageCenter.statusPending') }}</span></span>
+              <span v-if="category === 'conversations' ? item.lastMessage : noticePreview(item)" class="row-preview">{{ category === 'conversations' ? (item.lastMessage?.text || item.lastMessage || '') : noticePreview(item) }}</span>
+              <span class="row-meta"><span>{{ item.projectName || item.sourceName || (item.agent ? $t('messageCenter.' + item.agent.scope) : '') }}</span><span v-if="isFailedAssignmentNotice(item) && item.actionState === 'pending'" class="row-pending is-failed">{{ $t('assignments.entry.failed') }}</span><span v-else-if="item.actionState === 'pending'" class="row-pending">{{ $t('messageCenter.statusPending') }}</span></span>
             </span>
           </button>
           <div v-if="!loading && !error && !items.length" class="center-empty"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM4 14h5l2 3h2l2-3h5" /></svg><p>{{ $t(search.trim() ? 'messageCenter.emptySearch' : category === 'pending' ? 'messageCenter.emptyPending' : 'messageCenter.empty') }}</p><button v-if="search.trim()" @click="search = ''">{{ $t('messageCenter.clearSearch') }}</button></div>
@@ -44,7 +45,11 @@
         <MessageConversationPane v-if="selectedConversation && current" :conversation="selectedConversation" :messages="current.messages" :pending-messages="current.pending" :draft="current.draft" :self-id="selectedConversation.sourceId === 'dd-client' ? current.selfId : selfId" :loading="current.loading" :has-more="current.hasMore" :error="current.error" :agent-status="current.status" :agent-busy="isAgentBusy(current)" :failures="Object.values(current.failures)" :can-reply="!!lastOwnMessage(current)" @back="selection = ''" @draft="current.draft = $event" @send="sendMessage" @retry-send="sendMessage($event)" @older="loadMessages(selectedConversation, true)" @reply="askAssistant" @retry-reply="requestReply(selectedConversation, $event)" @private="openPrivate" @invite="createInvite" @download="downloadAttachment" />
         <article v-else-if="selectedNotice" class="notice-detail">
           <button class="notice-back" @click="selection = ''">{{ $t('messageCenter.back') }}</button>
-          <div class="notice-paper">
+          <div v-if="selectedNotice.sourceId === 'assignment'" class="notice-paper">
+            <AssignmentEntryDetail :notice="selectedNotice" :opening="opening" :can-open-assignments="!!openAssignments" @open-file="openNotice" @open-assignments="openAssignments && openAssignments($event)" @decided="onAssignmentDecided(selectedNotice, $event)" />
+            <p v-if="noticeError" class="center-error" role="alert"><span>{{ noticeError }}</span><button v-if="noticeNeedsProject && openProjects" @click="openProjects()">{{ $t('messageCenter.openProjects') }}</button></p>
+          </div>
+          <div v-else class="notice-paper">
             <header class="notice-heading">
               <div class="notice-source"><span>{{ $t('messageCenter.source', { name: selectedNotice.sourceName || selectedNotice.sourceId }) }}</span><span v-if="selectedNotice.actionState && selectedNotice.actionState !== 'none'" class="notice-state" :class="{ 'is-pending': selectedNotice.actionState === 'pending' }">{{ $t('messageCenter.' + ({pending:'statusPending',done:'statusDone',cancelled:'statusCancelled'}[selectedNotice.actionState] || 'notifications')) }}</span></div>
               <h3>{{ selectedNotice.title }}</h3>
@@ -82,16 +87,20 @@ import { mentionsAssistant } from '@/utils/assistantMention.js'
 import { getCurrentUser } from '@/utils/auth.js'
 const isClientUser = () => { try { const user = getCurrentUser(); return !!(user && user.role === 'CLIENT') } catch (e) { return false } }
 import MessageConversationPane from './MessageConversationPane.vue'
+import AssignmentEntryDetail from './AssignmentEntryDetail.vue'
 import { messageCenterRequest, messageCenterIdentity } from '@/services/messageCenter.js'
 import { normalizeMessageTarget } from '@/utils/messageTargets.js'
+import { isFailedAssignmentNotice, assignmentTriggerLabel } from '@/utils/assignmentNotice.js'
 import { requireAccount, ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js'
 
+// The backend's text when the cloud rejected the saved credential (HTTP 401): reconnecting the account does help.
+const EXPIRED_CREDENTIAL = /凭据已失效|credentials have expired/i
 const conversationKey = row => `${row.sourceId === 'dd-client' ? `dd:${row.connectionId}:` : 'im:'}${row.id}`
 const historyState = () => ({ messages: [], pending: [], draft: '', failures: {}, status: null, admitting: false, loading: false, hasMore: false, error: '', humanCount: null, selfId: null })
 export default {
-  components: { MessageConversationPane },
-  props: { activeFileIds: { type: Array, default: () => [] }, currentProjectId: { type: [String, Number], default: null }, initialConversationId: { type: String, default: '' }, openTarget: { type: Function, required: true }, inviteProject: { type: Function, default: null }, openProjects: { type: Function, default: null } },
-  data: () => ({ category: 'conversations', selection: '', search: '', projectKey: '', projects: [], conversations: [], notifications: [], counts: {}, agents: [], projectReason: '', unavailableSources: [], histories: {}, selfId: null, loading: false, error: '', accountRequired: false, hasMore: false, identityLoaded: false, imUnavailable: false, form: '', formType: 'DIRECT', formValue: '', creating: false, noticeError: '', noticeNeedsProject: false, opening: false, invite: null, epoch: 0, listSerial: 0 }),
+  components: { MessageConversationPane, AssignmentEntryDetail },
+  props: { activeFileIds: { type: Array, default: () => [] }, currentProjectId: { type: [String, Number], default: null }, initialConversationId: { type: String, default: '' }, initialNoticeId: { type: String, default: '' }, openAssignments: { type: Function, default: null }, openTarget: { type: Function, required: true }, inviteProject: { type: Function, default: null }, openProjects: { type: Function, default: null }, accountLinked: { type: Boolean, default: false } },
+  data: () => ({ category: 'conversations', selection: '', search: '', projectKey: '', projects: [], conversations: [], notifications: [], counts: {}, agents: [], projectReason: '', unavailableSources: [], histories: {}, selfId: null, loading: false, error: '', accountRequired: false, hasMore: false, identityLoaded: false, imUnavailable: false, form: '', formType: 'DIRECT', formValue: '', creating: false, noticeError: '', noticeNeedsProject: false, cloudQuiet: false, opening: false, invite: null, epoch: 0, listSerial: 0 }),
   computed: {
     // C17-4: a client (access code, no AI WorkDeck account) whose IM calls are refused gets neither the
     // connect-account hint nor the account-only actions (项目群 / 新建会话 / 邀请码加入); their matter chat still lists.
@@ -103,7 +112,7 @@ export default {
     selectedNotice() { return this.category !== 'conversations' ? this.notifications.find(row => row.id === this.selection) : null },
     current() { return this.selectedConversation ? this.histories[this.selection] : null },
   },
-  watch: { initialConversationId(value) { if (value) this.focusConversation(value) }, currentProjectId() { this.resetAccount() } },
+  watch: { initialConversationId(value) { if (value) this.focusConversation(value) }, initialNoticeId(value) { if (value) this.focusNotice(value) }, currentProjectId() { this.resetAccount() } },
   mounted() {
     this._alive = true
     this._accountChanged = () => this.resetAccount()
@@ -132,9 +141,22 @@ export default {
       if (!scope) return conversation
       return { ...conversation, ...(scope.localProjectId ? { localProjectId: scope.localProjectId } : {}), historicalDiscussion: scope.legacyScopeKey === conversation.agent.scopeKey && !conversation.agent.private && conversation.type !== 'AGENT_DIRECT' }
     },
+    isFailedAssignmentNotice,
+    // dev-board#2509: a failed standing-instruction run names what started it, so two interrupted runs are told apart.
+    noticePreview(item) {
+      const trigger = assignmentTriggerLabel(item)
+      return [trigger, item.body].filter(Boolean).join(' · ')
+    },
+    // Open one notice (a 「交办完成」 toast was clicked): its tab, selected and marked read.
+    focusNotice(id) {
+      const notice = this.notifications.find(row => row.id === id)
+      if (!notice) return
+      this.category = notice.actionState === 'pending' ? 'pending' : 'notifications'
+      this.selectItem(notice)
+    },
     itemKey(item) { return this.category === 'conversations' ? conversationKey(item) : item.id },
     state(conversation) { const key = conversationKey(conversation); if (!this.histories[key]) this.histories[key] = historyState(); return this.histories[key] },
-    resetAccount() { this.epoch++; this.listSerial++; this.selection = ''; this.conversations = []; this.notifications = []; this.projects = []; this.counts = {}; this.agents = []; this.histories = {}; this.selfId = null; this.projectKey = ''; this.projectReason = ''; this.unavailableSources = []; this.invite = null; this.form = ''; this.formType = 'DIRECT'; this.formValue = ''; this.error = ''; this.noticeError = ''; this.identityLoaded = false; this.imUnavailable = false; this.loading = false; this.creating = false; this.opening = false; this.refresh(true) },
+    resetAccount() { this.cloudQuiet = false; this.epoch++; this.listSerial++; this.selection = ''; this.conversations = []; this.notifications = []; this.projects = []; this.counts = {}; this.agents = []; this.histories = {}; this.selfId = null; this.projectKey = ''; this.projectReason = ''; this.unavailableSources = []; this.invite = null; this.form = ''; this.formType = 'DIRECT'; this.formValue = ''; this.error = ''; this.noticeError = ''; this.identityLoaded = false; this.imUnavailable = false; this.loading = false; this.creating = false; this.opening = false; this.refresh(true) },
     async connectAccount() { if (await requireAccount()) this.resetAccount() },
     async refresh(initial = false) {
       const ticket = this.ticket(), serial = ++this.listSerial
@@ -144,13 +166,21 @@ export default {
         if (!this.valid(ticket) || serial !== this.listSerial) return
         this.conversations = (result.conversations || []).map(row => this.withProjectContext(row)); this.notifications = result.notifications || []; this.counts = result.counts || {}; this.hasMore = !!result.hasMore; this.unavailableSources = result.unavailableSources || []
         const known = new Map(this.projects.map(project => [project.key, project])); for (const project of result.projects || []) if (project.key) known.set(project.key, project); this.projects = [...known.values()]
-        this.error = ''; this.accountRequired = false
+        this.error = ''; this.accountRequired = false; this.cloudQuiet = false
         // C17：客户（凭访问码进来）没有 AI WorkDeck 账户，不该被要求「连接账号」——他的项目消息走受邀连接。
         // 只在不是客户、且没有任何受邀会话时提示连接账户。
         const clientOnly = isClientUser() || this.conversations.some(row => row.sourceId === 'dd-client')
-        if (result.cloudStatus === 'unavailable' && !clientOnly) { this.error = result.cloudError || this.$t('messageCenter.serviceFailed'); this.accountRequired = true }
+        // cloudStatus 'none': the site has no case server at all; local messages simply show, nothing is said.
+        // 'unavailable': the list itself came back (local sources are shown) and only the cloud part is missing. With an
+        // already linked account 连接账号 would do nothing, so say it quietly. Signed out / unlinked or an expired
+        // credential keep the error and its buttons.
+        if (result.cloudStatus === 'unavailable' && !clientOnly) {
+          if (this.accountLinked && !EXPIRED_CREDENTIAL.test(String(result.cloudError || ''))) this.cloudQuiet = true
+          else { this.error = result.cloudError || this.$t('messageCenter.serviceFailed'); this.accountRequired = true }
+        }
         if (!this.identityLoaded) await this.loadIdentity(ticket)
         if (this.valid(ticket) && initial && this.initialConversationId) await this.focusConversation(this.initialConversationId)
+        if (this.valid(ticket) && initial && this.initialNoticeId) this.focusNotice(this.initialNoticeId)
       } catch (error) { if (this.valid(ticket) && serial === this.listSerial) { this.error = error.message || this.$t('messageCenter.serviceFailed'); this.accountRequired = !!error.accountRequired } }
       finally { if (this.valid(ticket) && serial === this.listSerial) this.loading = false }
     },
@@ -283,6 +313,8 @@ export default {
       finally { draft.busy = false }
     },
     async copyInvite() { const result = this.invite?.result; if (!result) return; try { await navigator.clipboard.writeText(result.code); result.copied = true } catch (_) { /* The code stays selectable for manual copying. */ } },
+    // dev-board#2509: accept / ignore / retry on a standing-instruction entry settles the pending item at once
+    onAssignmentDecided(notice, { decision } = {}) { if (notice.actionState === 'pending') { notice.actionState = decision === 'ACCEPTED' ? 'done' : 'cancelled'; this.counts.pending = Math.max(0, (this.counts.pending || 0) - 1) } },
     isNoticeRead(notice) { return typeof notice.read === 'boolean' ? notice.read : !!notice.readAt },
     async markNoticeRead(notice) { if (this.isNoticeRead(notice)) return; const ticket = this.ticket(); try { await messageCenterRequest('read', { id: notice.id }); if (this.valid(ticket)) { notice.read = true; this.counts.unreadNotifications = Math.max(0, (this.counts.unreadNotifications || 0) - 1); uni.$emit('awd:message-center-changed') } } catch (error) { if (this.valid(ticket)) this.noticeError = error.message } },
     async openNotice() {
@@ -336,6 +368,7 @@ export default {
 .inbox-row.selected { background: var(--awd-accent-wash); border-color: var(--awd-border); }
 .row-icon { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: var(--awd-radius-dialog, 8px); background: var(--awd-bg); color: var(--awd-text-2); }
 .row-icon.is-pending { color: var(--awd-accent-text); background: var(--awd-accent-wash); }
+.row-icon.is-failed { color: var(--awd-danger-text); background: var(--awd-danger-soft); }
 .selected .row-icon { background: var(--awd-surface); }
 .row-content { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 6px; }
 .row-title { display: flex; justify-content: space-between; gap: 8px; align-items: center; line-height: 1.55; }
@@ -345,6 +378,7 @@ export default {
 .row-meta { display: flex; align-items: center; gap: 6px; color: var(--awd-text-3); font-size: 11px; line-height: 1.5; }
 .row-meta > span:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .row-pending { color: var(--awd-accent-text); flex: none; margin-left: auto; }
+.row-pending.is-failed { color: var(--awd-danger-text); }
 .unread-count { font-size: 10px; min-width: 17px; text-align: center; border-radius: 10px; padding: 0 4px; background: var(--awd-accent); color: var(--awd-text-on-accent); flex: none; }
 .unread-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--awd-accent); flex: none; }
 .center-detail { position: relative; min-width: 0; min-height: 0; background: var(--awd-bg); }
@@ -356,6 +390,9 @@ export default {
 .center-empty { padding: 32px 12px; text-align: center; color: var(--awd-text-2); font-size: 12px; line-height: 1.7; }
 .center-empty svg { width: 28px; height: 28px; color: var(--awd-text-3); }
 .center-hint { font-size: 11px; color: var(--awd-text-2); line-height: 1.8; overflow-wrap: anywhere; margin: 0; padding: 4px 8px; }
+.cloud-quiet { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; padding: 6px 24px; color: var(--awd-text-3); }
+.cloud-quiet .text-button { min-height: 0; padding: 0; border: 0; background: transparent; color: var(--awd-accent-text); font-size: 11px; }
+.cloud-quiet .text-button:hover { background: transparent; text-decoration: underline; }
 .source-warning { padding: 10px 24px; margin: 0; background: var(--awd-warning-soft); color: var(--awd-warning-text); }
 .recent-only { border-top: 1px solid var(--awd-border-subtle); margin: 0; padding: 10px 16px; }
 .center-error { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--awd-danger-text, var(--awd-danger)); padding: 8px 12px; overflow-wrap: anywhere; margin: 12px 16px 0; border-inline-start: 3px solid var(--awd-danger-text, var(--awd-danger)); border-radius: var(--awd-radius-sm, 4px); background: var(--awd-danger-soft); }

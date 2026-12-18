@@ -332,6 +332,26 @@ public class ProjectFileService {
     public ProjectFile createFile(Long projectId, Long parentId, String name, String fileType,
                                   Long fileSize, String filePath, String wpsFileId, Long userId,
                                   ConflictPolicy policy) {
+        return createFileInternal(projectId, parentId, name, fileType, fileSize, filePath, wpsFileId, userId, policy,
+                null, null);
+    }
+
+    /**
+     * 建一份带完整内容的文件（dev-board#2509 交办结果）：不先物化空白模板再写正文——项目文件夹里只出现一次，
+     * 出现时就是完整的（落盘走存储的「同目录 ~$ 临时文件 + 原子替换」，文件夹监听忽略 ~$ 开头的名字）。
+     * metaJson 与文件行同一次保存，没有「行建了、元数据还没写」的空当。其他调用方照旧走 {@link #createFile}。
+     */
+    @Transactional
+    public ProjectFile createFileWithContent(Long projectId, Long parentId, String name, String fileType, Long userId,
+                                             ConflictPolicy policy, byte[] content, String metaJson) {
+        if (content == null) throw new IllegalArgumentException("content must not be null");
+        return createFileInternal(projectId, parentId, name, fileType, (long) content.length, null, null, userId, policy,
+                content, metaJson);
+    }
+
+    private ProjectFile createFileInternal(Long projectId, Long parentId, String name, String fileType,
+                                           Long fileSize, String filePath, String wpsFileId, Long userId,
+                                           ConflictPolicy policy, byte[] content, String metaJson) {
         if (projectId == null) {
             throw new IllegalArgumentException(LangText.of("项目 ID 不能为空", "Project ID must not be empty"));
         }
@@ -375,6 +395,7 @@ public class ProjectFileService {
         file.setUserId(userId);
         file.setCreatedAt(LocalDateTime.now());
         file.setUpdatedAt(LocalDateTime.now());
+        if (metaJson != null) file.setMetaJson(metaJson);
 
         ProjectFile savedFile = projectFileRepository.save(file);
 
@@ -385,7 +406,11 @@ public class ProjectFileService {
         boolean existedBeforeTemplate = officialCloud && storageServiceFactory.getStorageService().exists(filePath);
         if (officialCloud && !existedBeforeTemplate) removeNewCloudFileOnRollback(projectId, filePath);
         try {
-            storageServiceFactory.getStorageService().createFromTemplate(filePath);
+            if (content != null) {
+                storageServiceFactory.getStorageService().save(filePath, new java.io.ByteArrayInputStream(content));
+            } else {
+                storageServiceFactory.getStorageService().createFromTemplate(filePath);
+            }
             if (officialCloud) cloudStorageQuota.requireCurrentProjectUsage(projectId);
             log.info("物理文件创建成功: {}", filePath);
         } catch (Exception e) {
@@ -395,6 +420,8 @@ public class ProjectFileService {
                 }
                 throw e;
             }
+            // 带内容建文件（交办结果）写不进去就整笔回滚：不留一行没有文件的记录
+            if (content != null) throw new IllegalStateException("文件写入失败: " + e.getMessage(), e);
             log.warn("物理文件创建失败（首次保存时会重新写入）: {}", filePath, e);
         }
 

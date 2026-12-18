@@ -1,0 +1,856 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package com.checkba.service.assignment;
+
+import com.checkba.model.entity.AssistantAssignment;
+import com.checkba.model.entity.AssistantAssignmentRun;
+import com.checkba.model.entity.AssistantAssignmentSeenFile;
+import com.checkba.model.entity.ProjectFile;
+import com.checkba.repository.AssistantAssignmentRepository;
+import com.checkba.repository.AssistantAssignmentRunRepository;
+import com.checkba.repository.AssistantAssignmentSeenFileRepository;
+import com.checkba.repository.ProjectFileRepository;
+import com.checkba.service.AiAssistantFiles;
+import com.checkba.service.AppLanguageScope;
+import com.checkba.service.account.AccountException;
+import com.checkba.storage.StorageServiceFactory;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
+import java.util.function.Supplier;
+
+/**
+ * 交办的运行引擎（dev-board#2509，仅桌面端 security.local-mode=true）。
+ *
+ * <p>三个定时步都只把活交给自己的单线程执行器，调度线程（全局只有 4 个）立刻返回：
+ * 触发（每 20 秒：定时 + 新文件扫描）、派发与收尾（每 3 秒）。真正的一轮对话跑在编排器自己的线程池里，
+ * 这里只认领、交出去、回头看结束没有。启动时先处理上次遗留的 RUNNING 行，处理完才开始派发。
+ *
+ * <p>引擎不写、不删、不改任何已有文件，也不往应用外发任何东西；结果只存成新文件。
+ */
+@Component
+public class AssignmentEngine {
+
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AssignmentEngine.class);
+
+    static final int GLOBAL_RUNNING_CAP = 2;
+    static final Set<String> PAUSING_CODES = Set.of(AssignmentTexts.NO_BALANCE, AssignmentTexts.NOT_SIGNED_IN,
+            AssignmentTexts.NO_ACCESS, AssignmentTexts.MODEL_GONE, AssignmentTexts.CAP, AssignmentTexts.COST_UNKNOWN);
+    static final Duration QUIET = Duration.ofSeconds(15);
+    static final Duration RUN_TIMEOUT = Duration.ofMinutes(15);
+    static final Duration COST_REFRESH_EVERY = Duration.ofMinutes(1);
+    static final int MAX_FILES_PER_RUN = 20;
+    /** 一份文件内容一直读不到时，最多试这么多轮（每轮 20 秒，约 5 分钟），之后本进程内跳过它。 */
+    static final int MAX_HASH_ATTEMPTS = 15;
+    /** 还在变 / 读不到的那一份最多让整批等这么久，之后别的文件照常触发、它单独留到落定。 */
+    static final Duration BATCH_HOLD = Duration.ofMinutes(1);
+    static final int MAX_LISTED_PROJECT_FILES = 60;
+    private static final DateTimeFormatter MINUTE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("yyyy-MM-dd");
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    private final AssistantAssignmentRepository assignments;
+    private final AssistantAssignmentRunRepository runs;
+    private final AssistantAssignmentSeenFileRepository seen;
+    private final ProjectFileRepository files;
+    private final AssignmentService service;
+    private final AssignmentCost cost;
+    private final AssignmentRunner runner;
+    private final AssignmentOutputs outputs;
+    private final TransactionTemplate tx;
+    private final boolean localMode;
+    private final Clock clock;
+    private final Function<ProjectFile, String> hasher;
+
+    private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "assignment-engine");
+        t.setDaemon(true);
+        return t;
+    });
+    private final AtomicBoolean fireQueued = new AtomicBoolean();
+    private final AtomicBoolean dispatchQueued = new AtomicBoolean();
+    private final AtomicBoolean recoverQueued = new AtomicBoolean();
+    private volatile boolean closing;
+    private volatile boolean recovered;
+    private volatile LocalDateTime lastCostRefresh;
+    private volatile LocalDateTime lastCostKnownCheck;
+    private final Map<Long, CachedHash> hashCache = new ConcurrentHashMap<>();
+    private final Map<String, Instant> waitingSince = new ConcurrentHashMap<>();
+    private final Map<String, Integer> hashFailures = new ConcurrentHashMap<>();
+    private final Set<String> givenUp = ConcurrentHashMap.newKeySet();
+    private final Map<Long, Observation> observations = new ConcurrentHashMap<>();
+
+    private record Observation(LocalDateTime updatedAt, Long size, Instant since) {}
+
+    private record CachedHash(LocalDateTime updatedAt, Long size, String sha) {}
+
+    @Autowired
+    AssignmentEngine(AssistantAssignmentRepository assignments, AssistantAssignmentRunRepository runs,
+                     AssistantAssignmentSeenFileRepository seen, ProjectFileRepository files,
+                     AssignmentService service, AssignmentCost cost, AssignmentRunner runner, AssignmentOutputs outputs,
+                     PlatformTransactionManager transactions, StorageServiceFactory storage,
+                     @Value("${security.local-mode:false}") boolean localMode) {
+        this(assignments, runs, seen, files, service, cost, runner, outputs,
+                transactions == null ? null : new TransactionTemplate(transactions), localMode,
+                Clock.systemDefaultZone(), f -> sha256Of(storage, f));
+    }
+
+    AssignmentEngine(AssistantAssignmentRepository assignments, AssistantAssignmentRunRepository runs,
+                     AssistantAssignmentSeenFileRepository seen, ProjectFileRepository files,
+                     AssignmentService service, AssignmentCost cost, AssignmentRunner runner, AssignmentOutputs outputs,
+                     TransactionTemplate tx, boolean localMode, Clock clock, Function<ProjectFile, String> hasher) {
+        this.assignments = assignments;
+        this.runs = runs;
+        this.seen = seen;
+        this.files = files;
+        this.service = service;
+        this.cost = cost;
+        this.runner = runner;
+        this.outputs = outputs;
+        this.tx = tx;
+        this.localMode = localMode;
+        this.clock = clock;
+        this.hasher = hasher;
+    }
+
+    private LocalDateTime now() {
+        return LocalDateTime.now(clock);
+    }
+
+    // ================================================================ scheduling (thin wrappers)
+
+    @EventListener(ApplicationReadyEvent.class)
+    public void onApplicationReady() {
+        if (!localMode || closing) return;
+        worker.execute(() -> safely("recover", this::recover));
+    }
+
+    /**
+     * 退出（走查 W2）：退出从不等交办。ContextClosedEvent 在 Web 服务器优雅停机之前发布——此刻起不再接 tick、
+     * 不再派发、不再收尾（不在关库途中写文件和运行行），工作线程立刻停。正在跑的那一轮在一条后台守护线程上取消
+     * （模型的流式请求挂在 OkHttp 的非守护线程上，不取消它进程就要等这一轮自己跑完），不等它取消完。
+     * 运行行保持 RUNNING，下次启动由 {@link #recover()} 记为中断。
+     */
+    @org.springframework.context.event.EventListener(org.springframework.context.event.ContextClosedEvent.class)
+    public void onContextClosed(org.springframework.context.event.ContextClosedEvent event) {
+        // 只认根上下文的关闭（复审 S1-B）：子上下文（若有）关闭不是退出
+        if (event != null && event.getApplicationContext().getParent() != null) return;
+        onContextClosed();
+    }
+
+    void onContextClosed() {
+        if (!localMode || closing) return;
+        closing = true;
+        worker.shutdownNow();
+        Thread cancel = new Thread(() -> {
+            try {
+                for (AssistantAssignmentRun r : runs.findByStatus(AssistantAssignmentRun.RUNNING)) {
+                    try {
+                        runner.cancel(r);
+                    } catch (RuntimeException e) {
+                        log.debug("[Assignment] cancel on exit failed for run {}: {}", r.getId(), e.toString());
+                    }
+                }
+            } catch (RuntimeException e) {
+                log.debug("[Assignment] cancel on exit skipped: {}", e.toString());
+            }
+        }, "assignment-exit-cancel");
+        cancel.setDaemon(true);
+        cancel.start();
+    }
+
+    boolean closing() {
+        return closing;
+    }
+
+    @Scheduled(fixedDelay = 20_000, initialDelay = 20_000)
+    public void triggerTick() {
+        if (!localMode || closing) return;
+        if (!recovered) {
+            retryRecover();
+            return;
+        }
+        submit(fireQueued, () -> {
+            safely("schedule", this::fireDueSchedules);
+            safely("sweep", this::sweepNewFiles);
+        });
+    }
+
+    @Scheduled(fixedDelay = 3_000, initialDelay = 10_000)
+    public void dispatchTick() {
+        if (!localMode || closing) return;
+        if (!recovered) {
+            retryRecover();
+            return;
+        }
+        submit(dispatchQueued, () -> safely("dispatch", this::dispatch));
+    }
+
+    /** 启动时的恢复没成功（review 8）：每次 tick 再试，成功之前不触发、不派发。 */
+    private void retryRecover() {
+        submit(recoverQueued, () -> safely("recover", this::recover));
+    }
+
+    private void submit(AtomicBoolean queued, Runnable body) {
+        if (!queued.compareAndSet(false, true)) return;
+        try {
+            worker.execute(() -> {
+                try { body.run(); } finally { queued.set(false); }
+            });
+        } catch (RuntimeException e) {
+            queued.set(false);
+        }
+    }
+
+    private static void safely(String step, Runnable body) {
+        try {
+            body.run();
+        } catch (RuntimeException e) {
+            log.warn("[Assignment] {} step failed: {}", step, e.toString());
+        }
+    }
+
+    // ================================================================ 1. trigger: schedules
+
+    /** 到点的定时交办入队一次，再把 nextFireAt 推到现在之后；错过几次也只补这一次。返回新入队的条数。 */
+    int fireDueSchedules() {
+        if (!localMode || closing) return 0;
+        LocalDateTime now = now();
+        service.resumeCapPausedInNewMonth(now);
+        // 「花费算不出」暂停的，每分钟复查一次（结算可能要联网）
+        if (lastCostKnownCheck == null || !now.isBefore(lastCostKnownCheck.plus(COST_REFRESH_EVERY))) {
+            lastCostKnownCheck = now;
+            service.resumeWhenCostKnown(now);
+        }
+        int queued = 0;
+        for (AssistantAssignment a : assignments.findByStateAndTriggerTypeAndNextFireAtLessThanEqual(
+                AssistantAssignment.ACTIVE, AssistantAssignment.SCHEDULE, now)) {
+            LocalDateTime due = a.getNextFireAt();
+            // 已有一条定时运行在排队或在跑（review 7）：只把时间推过去，不再补第二条
+            boolean pending = runs.countByAssignmentIdAndStatusInAndIdempotencyKeyStartingWith(a.getId(),
+                    List.of(AssistantAssignmentRun.QUEUED, AssistantAssignmentRun.RUNNING), "sched:") > 0;
+            // 先定点推进再入队：律师此刻删除或暂停了它，这一步落空，不入队也不写回 ACTIVE
+            if (assignments.advanceSchedule(a.getId(), due, AssignmentSchedule.nextAfter(a, now), now) != 1) continue;
+            if (pending) continue;
+            ObjectNode detail = JSON.createObjectNode().put("scheduledFor", due.format(MINUTE));
+            if (enqueue(a, "sched:" + due, detail, List.of()) != null) queued++;
+        }
+        return queued;
+    }
+
+    // ================================================================ 1. trigger: new files
+
+    /** 扫描新文件。返回新入队的运行条数。 */
+    int sweepNewFiles() {
+        if (!localMode || closing) return 0;
+        LocalDateTime now = now();
+        int queued = 0;
+        for (AssistantAssignment a : assignments.findByStateAndTriggerType(AssistantAssignment.ACTIVE, AssistantAssignment.NEW_FILE)) {
+            try {
+                if (sweep(a, now)) queued++;
+            } catch (RuntimeException e) {
+                log.warn("[Assignment] sweep failed for assignment {}: {}", a.getId(), e.toString());
+            }
+        }
+        return queued;
+    }
+
+    private record Candidate(ProjectFile file, String key, String sha) {}
+
+    private boolean sweep(AssistantAssignment a, LocalDateTime now) {
+        if (!service.canUse(a.getProjectId(), a.getUserId())) return false;
+        // 新文件按行号水位找（review 1）：系统时钟回拨后进来的行，createdAt 可能早于设立时间，按时间比会永远漏掉
+        List<ProjectFile> rows = a.getFileWatermark() != null
+                ? files.findByProjectIdAndIsFolderFalseAndIsDeletedFalseAndIdGreaterThan(a.getProjectId(), a.getFileWatermark())
+                : files.findByProjectIdAndIsFolderFalseAndIsDeletedFalseAndCreatedAtAfter(a.getProjectId(), a.getActivatedAt());
+        if (rows.isEmpty()) return false;
+        Set<Long> aiSubtree = AiAssistantFiles.subtreeIds(a.getProjectId(), files);
+        List<ProjectFile> candidates = rows.stream()
+                .filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && !Boolean.TRUE.equals(f.getIsDeleted()))
+                // AI 助手文件夹整棵子树不算新文件（复审 / kill matrix row 51）：按祖先判（任何深度、谁建的行、有没有标记都一样），
+                // 再按路径兜底——父链断了、或文件夹监听抢先收进来的行，路径里照样带着「AI Assistant Files」那一段
+                .filter(f -> !aiSubtree.contains(f.getId()) && !underAssistantFolderByPath(f))
+                .filter(f -> !Objects.equals(f.getUserId(), AssignmentOutputs.AGENT_USER_ID))
+                .filter(f -> !generatedOrBlank(f.getMetaJson()))
+                .filter(f -> !sensitive(f))
+                .filter(f -> f.getFileSize() != null && f.getFileSize() > 0)
+                .filter(f -> !givenUp.contains(holdKey(a, f)))
+                .sorted(Comparator.comparing(ProjectFile::getId))
+                .toList();
+        // 一个文件（uid）对一条交办最多触发一次：已经见过的 uid 先去掉，改它不再触发，也不拖住别的新文件
+        candidates = candidates.stream().filter(f -> !seen.existsByAssignmentIdAndFileUid(a.getId(), keyOf(f))).toList();
+        if (candidates.isEmpty()) return false;
+        // 一起进来的几个文件合成一次运行：还在变（或内容还读不到）的那一份，先让整批等它最多 BATCH_HOLD；
+        // 过了还不行就把它单独留下、别的照常触发（review 1：一份坏文件 / 一直在写的文件不能堵住别的）。
+        // 「还在变」看两次扫描之间 (updatedAt, size) 有没有动、按真实流逝的时间算，不怕系统时钟回拨。
+        Instant instant = clock.instant();
+        List<ProjectFile> settled = new ArrayList<>();
+        for (ProjectFile f : candidates) {
+            if (!settled(f, now, instant)) {
+                if (waiting(a, f, instant)) return false;
+                continue;
+            }
+            settled.add(f);
+        }
+        List<Candidate> fresh = new ArrayList<>();
+        List<Candidate> duplicates = new ArrayList<>();
+        Set<String> inBatch = new java.util.HashSet<>();
+        for (ProjectFile f : settled) {
+            String sha = hashOf(f);
+            if (sha == null) {
+                // 内容读不到：试满 MAX_HASH_ATTEMPTS 轮就放弃这一份（本进程内不再试），不让它一直占着
+                if (hashFailures.merge(holdKey(a, f), 1, Integer::sum) >= MAX_HASH_ATTEMPTS) {
+                    givenUp.add(holdKey(a, f));
+                    log.warn("[Assignment] file {} could not be read for assignment {}; skipped", f.getId(), a.getId());
+                    continue;
+                }
+                if (waiting(a, f, instant)) return false;
+                continue;
+            }
+            waitingSince.remove(holdKey(a, f));
+            hashFailures.remove(holdKey(a, f));
+            String key = keyOf(f);
+            if (seen.existsByAssignmentIdAndSha256(a.getId(), sha)) {
+                // 同样的内容换了个 uid（复制、另存）：不触发，记下这个 uid，下一轮不用再算一遍哈希
+                markSeen(a, key, sha);
+                continue;
+            }
+            if (!inBatch.add(sha)) {
+                duplicates.add(new Candidate(f, key, sha));
+                continue;
+            }
+            fresh.add(new Candidate(f, key, sha));
+        }
+        if (fresh.isEmpty()) return false;
+        // 每件交办最多一条排队的运行，一次最多读 MAX_FILES_PER_RUN 份、按进来的先后（P1-2，协调方定的规则）：
+        // 已有一条在排队就往里补到上限；装不下的不记为见过，留到下一次运行，回报里写明有几份排在后面。
+        // 一次大批导入就这样一条接一条地跑完，月上限与暂停照常能把它停住。
+        AssistantAssignmentRun queued = runs.findByAssignmentIdAndStatus(a.getId(), AssistantAssignmentRun.QUEUED).stream()
+                .filter(r -> r.getIdempotencyKey() != null && r.getIdempotencyKey().startsWith("files:"))
+                .findFirst().orElse(null);
+        if (queued != null) {
+            mergeInto(a, queued, fresh, duplicates);
+            return false;
+        }
+        List<Candidate> read = fresh.size() > MAX_FILES_PER_RUN ? fresh.subList(0, MAX_FILES_PER_RUN) : fresh;
+        List<String> keys = read.stream().map(c -> c.key() + "@" + c.sha()).sorted().toList();
+        String idem = "files:" + sha256Hex(String.join("\n", keys).getBytes(StandardCharsets.UTF_8));
+        // 同一批文件第二次读（上次没开始就因上限等暂停、文件已放回）：键加序号；去重靠同一事务里写的「见过」
+        String base = idem;
+        for (int n = 2; runs.findByAssignmentIdAndIdempotencyKey(a.getId(), idem).isPresent(); n++) idem = base + ":" + n;
+        ObjectNode detail = JSON.createObjectNode();
+        ArrayNode list = detail.putArray("files");
+        for (Candidate c : read) list.addObject().put("id", c.file().getId()).put("name", c.file().getName()).put("uid", c.key());
+        if (fresh.size() > read.size()) detail.put(WAITING, fresh.size() - read.size());
+        return enqueue(a, idem, detail, withCopies(read, duplicates)) != null;
+    }
+
+    static final String WAITING = "waiting";
+
+    /** 这次要读的，加上与它们内容相同的副本（副本不另读，跟着记为见过）。 */
+    private static List<Candidate> withCopies(List<Candidate> read, List<Candidate> duplicates) {
+        Set<String> shas = new java.util.HashSet<>();
+        read.forEach(c -> shas.add(c.sha()));
+        List<Candidate> out = new ArrayList<>(read);
+        duplicates.stream().filter(d -> shas.contains(d.sha())).forEach(out::add);
+        return out;
+    }
+
+    /** 并进已在排队的那条：补到上限为止；装不下的留着不记见过，只在 waiting 里记份数。 */
+    private void mergeInto(AssistantAssignment a, AssistantAssignmentRun queued, List<Candidate> fresh, List<Candidate> duplicates) {
+        ObjectNode detail;
+        try {
+            detail = queued.getTriggerDetail() != null && JSON.readTree(queued.getTriggerDetail()) instanceof ObjectNode o
+                    ? o : JSON.createObjectNode();
+        } catch (Exception e) {
+            detail = JSON.createObjectNode();
+        }
+        ArrayNode list = detail.has("files") && detail.get("files").isArray() ? (ArrayNode) detail.get("files") : detail.putArray("files");
+        int room = Math.max(0, MAX_FILES_PER_RUN - list.size());
+        List<Candidate> added = fresh.size() > room ? fresh.subList(0, room) : fresh;
+        for (Candidate c : added) list.addObject().put("id", c.file().getId()).put("name", c.file().getName()).put("uid", c.key());
+        int waiting = fresh.size() - added.size();
+        if (waiting > 0) detail.put(WAITING, waiting);
+        else detail.remove(WAITING);
+        if (added.isEmpty() && waiting == detailWaiting(queued)) return;   // 没变化
+        final ObjectNode merged = detail;
+        final List<Candidate> seenNow = withCopies(added, duplicates);
+        Runnable write = () -> {
+            if (!AssistantAssignment.ACTIVE.equals(assignments.stateOf(a.getId()))) return;
+            AssistantAssignmentRun current = runs.findById(queued.getId()).orElse(null);
+            if (current == null || !AssistantAssignmentRun.QUEUED.equals(current.getStatus())) {
+                throw new IllegalStateException("queued run " + queued.getId() + " is no longer queued");
+            }
+            current.setTriggerDetail(merged.toString());
+            runs.save(current);
+            for (Candidate c : seenNow) saveSeen(a, c.key(), c.sha(), current.getId());
+        };
+        if (tx == null) write.run();
+        else tx.executeWithoutResult(status -> write.run());
+    }
+
+    private static int detailWaiting(AssistantAssignmentRun r) {
+        try {
+            return r.getTriggerDetail() == null ? 0 : JSON.readTree(r.getTriggerDetail()).path(WAITING).asInt(0);
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    /** 落定了：最后一次修改已在 15 秒前；或者连续两次扫描之间没动过、且真实时间已过 15 秒（时钟回拨后的「未来」时间也认）。 */
+    private boolean settled(ProjectFile f, LocalDateTime now, Instant instant) {
+        LocalDateTime last = lastChange(f);
+        Observation seenBefore = observations.get(f.getId());
+        if (seenBefore == null || !Objects.equals(seenBefore.updatedAt(), f.getUpdatedAt())
+                || !Objects.equals(seenBefore.size(), f.getFileSize())) {
+            observations.put(f.getId(), new Observation(f.getUpdatedAt(), f.getFileSize(), instant));
+            seenBefore = observations.get(f.getId());
+        }
+        if (!last.isAfter(now.minus(QUIET)) && !last.isAfter(now)) return true;
+        return !seenBefore.since().plus(QUIET).isAfter(instant);
+    }
+
+    /** 这一份还没好：等它不超过 BATCH_HOLD（整批一起等，true）；超过了就不等它（false）。 */
+    private boolean waiting(AssistantAssignment a, ProjectFile f, Instant instant) {
+        Instant since = waitingSince.computeIfAbsent(holdKey(a, f), k -> instant);
+        return since.plus(BATCH_HOLD).isAfter(instant);
+    }
+
+    static boolean underAssistantFolderByPath(ProjectFile f) {
+        String path = f.getFilePath();
+        if (path == null || path.isBlank()) return false;
+        String p = path.replace('\\', '/');
+        String seg = AiAssistantFiles.FOLDER_NAME;
+        return p.startsWith(seg + "/") || p.contains("/" + seg + "/");
+    }
+
+    static boolean sensitive(ProjectFile f) {
+        // 与 FileTools / FileContextLoader 同口径（review 11）：脱敏恢复包与映射表不是案件材料
+        return Boolean.TRUE.equals(f.getSensitiveMapping())
+                || com.checkba.service.sensitive.SensitiveRecoveryKit.isRecoveryFile(f.getName())
+                || com.checkba.service.sensitive.SensitiveRecoveryKit.isRecoveryFile(f.getFilePath());
+    }
+
+    private static String holdKey(AssistantAssignment a, ProjectFile f) {
+        return a.getId() + ":" + f.getId();
+    }
+
+    private static String keyOf(ProjectFile f) {
+        return f.getUid() == null || f.getUid().isBlank() ? "id:" + f.getId() : f.getUid();
+    }
+
+    private void markSeen(AssistantAssignment a, String key, String sha) {
+        try {
+            saveSeen(a, key, sha, null);
+        } catch (DataIntegrityViolationException race) {
+            // 另一处已经记过
+        }
+    }
+
+    private void saveSeen(AssistantAssignment a, String key, String sha, Long runId) {
+        AssistantAssignmentSeenFile s = new AssistantAssignmentSeenFile();
+        s.setAssignmentId(a.getId());
+        s.setFileUid(key);
+        s.setSha256(sha);
+        s.setRunId(runId);
+        s.setCreatedAt(now());
+        seen.save(s);
+    }
+
+    private static LocalDateTime lastChange(ProjectFile f) {
+        LocalDateTime c = f.getCreatedAt(), u = f.getUpdatedAt();
+        if (c == null) return u == null ? LocalDateTime.MIN : u;
+        return u != null && u.isAfter(c) ? u : c;
+    }
+
+    static boolean generatedOrBlank(String metaJson) {
+        if (metaJson == null || metaJson.isBlank()) return false;
+        try {
+            String origin = JSON.readTree(metaJson).path("origin").asText("");
+            return "blank".equals(origin) || "assignment".equals(origin);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private String hashOf(ProjectFile f) {
+        CachedHash cached = hashCache.get(f.getId());
+        if (cached != null && Objects.equals(cached.updatedAt(), f.getUpdatedAt()) && Objects.equals(cached.size(), f.getFileSize())) {
+            return cached.sha();
+        }
+        String sha = hasher.apply(f);
+        if (sha != null) hashCache.put(f.getId(), new CachedHash(f.getUpdatedAt(), f.getFileSize(), sha));
+        return sha;
+    }
+
+    /** 同一事务里写 seen_file 与一条 QUEUED 运行；幂等键撞了就什么都不写。 */
+    private AssistantAssignmentRun enqueue(AssistantAssignment a, String key, JsonNode detail, List<Candidate> seenFiles) {
+        if (runs.findByAssignmentIdAndIdempotencyKey(a.getId(), key).isPresent()) return null;
+        Supplier<AssistantAssignmentRun> write = () -> {
+            // 同一事务里复核（review 3）：扫描 / 算哈希期间律师暂停或删除了它，就什么都不写
+            if (!AssistantAssignment.ACTIVE.equals(assignments.stateOf(a.getId()))) return null;
+            AssistantAssignmentRun r = new AssistantAssignmentRun();
+            r.setAssignmentId(a.getId());
+            r.setProjectId(a.getProjectId());
+            r.setUserId(a.getUserId());
+            r.setIdempotencyKey(key);
+            r.setTriggerType(a.getTriggerType());
+            r.setTriggerDetail(detail.toString());
+            r.setStatus(AssistantAssignmentRun.QUEUED);
+            r.setQueuedAt(now());
+            r = runs.save(r);
+            for (Candidate c : seenFiles) saveSeen(a, c.key(), c.sha(), r.getId());
+            return r;
+        };
+        try {
+            return tx == null ? write.get() : tx.execute(status -> write.get());
+        } catch (DataIntegrityViolationException race) {
+            return null;
+        }
+    }
+
+    // ================================================================ 2 + 3. dispatch and harvest
+
+    /** 先收尾在跑的，再按全局 2 个、每件交办 1 个的上限认领排队的。 */
+    void dispatch() {
+        if (!localMode || closing) return;
+        LocalDateTime now = now();
+        for (AssistantAssignmentRun r : runs.findByStatus(AssistantAssignmentRun.RUNNING)) {
+            try {
+                checkRunning(r, now);
+            } catch (RuntimeException e) {
+                log.warn("[Assignment] harvest failed for run {}: {}", r.getId(), e.toString());
+            }
+        }
+        long running = runs.countByStatus(AssistantAssignmentRun.RUNNING);
+        for (AssistantAssignmentRun r : runs.findByStatusOrderByQueuedAtAsc(AssistantAssignmentRun.QUEUED)) {
+            if (running >= GLOBAL_RUNNING_CAP) break;
+            AssistantAssignment a = assignments.findById(r.getAssignmentId()).orElse(null);
+            if (a == null || AssistantAssignment.DELETED.equals(a.getState())) {
+                runs.deleteIfQueued(r.getId());
+                continue;
+            }
+            // 暂停中的交办只跑律师亲手点的重试；别的排队运行撤掉，不留到恢复后一口气补跑（P1-2）
+            if (AssistantAssignment.PAUSED.equals(a.getState()) && !r.getIdempotencyKey().startsWith("retry:")) {
+                service.closeQueued(a.getId());
+                continue;
+            }
+            if (runs.countByAssignmentIdAndStatus(a.getId(), AssistantAssignmentRun.RUNNING) > 0) continue;
+            if (runs.claim(r.getId(), now) != 1) continue;
+            AssistantAssignmentRun claimed = runs.findById(r.getId()).orElse(null);
+            if (claimed == null) continue;
+            running++;
+            if (!startClaimed(claimed, a, now)) running--;
+        }
+        if (lastCostRefresh == null || !now.isBefore(lastCostRefresh.plus(COST_REFRESH_EVERY))) {
+            lastCostRefresh = now;
+            cost.refreshRecentAsync();
+        }
+    }
+
+    /** 预检 + 交给编排器。没能开始（预检不过）返回 false。 */
+    private boolean startClaimed(AssistantAssignmentRun r, AssistantAssignment a, LocalDateTime now) {
+        return Boolean.TRUE.equals(AppLanguageScope.call(a.getAppLanguage(), () -> {
+            if (!service.canUse(a.getProjectId(), a.getUserId())) {
+                fail(r, AssignmentTexts.NO_ACCESS, null, now, AssignmentTexts.NO_ACCESS);
+                return false;
+            }
+            // 上限闸（复审 4）：null = 可以跑；CAP = 到了上限；COST_UNKNOWN = 花费算不出，不能确认没超
+            String block = cost.capBlock(a, now);
+            if (block != null) {
+                // 上限里含有暂记的、还没确认的运行时，回报写清楚（协调方规则 4）；暂停原因仍是 CAP
+                int unconfirmed = AssignmentTexts.CAP.equals(block) ? cost.monthSpent(a, now).unconfirmedRuns() : 0;
+                if (unconfirmed > 0) fail(r, AssignmentTexts.CAP_UNCONFIRMED, String.valueOf(unconfirmed), now, block);
+                else fail(r, block, null, now, block);
+                return false;
+            }
+            try {
+                runner.ensurePaidAccess(a.getUserId());
+            } catch (AccountException e) {
+                String pause = accountPause(e);
+                fail(r, pause != null ? pause : "ACCOUNT", pause != null ? null : e.getMessage(), now, pause);
+                return false;
+            }
+            // 先签发会话并落到运行行上，再提交（P2）：提交后应用退出，重启时知道这次可能已经计费，
+            // 成本按「结算中」处理、由结算查实，不当成没花钱
+            AssignmentRunner.Started started;
+            AssistantAssignmentRun saved = r;
+            try {
+                String conversation = runner.issue(r, a);
+                r.setConversationId(conversation);
+                r.setCostState(AssistantAssignmentRun.COST_PENDING);
+                r.setEntryTag(AssignmentPrompt.newEntryTag());
+                r.setPlatformDispatch(runner.platformChannel());
+                saved = runs.save(r);
+                started = runner.start(saved, a, prompt(saved, a), conversation);
+            } catch (RuntimeException e) {
+                log.warn("[Assignment] run {} could not start: {}", r.getId(), e.toString());
+                // 提交可能已经进了收件箱：先撤掉，免得它之后照样跑起来（这次已记为失败）
+                if (saved.getConversationId() != null) {
+                    try {
+                        runner.cancel(saved);
+                    } catch (RuntimeException ignored) {
+                        log.debug("[Assignment] cancel after failed start: {}", ignored.toString());
+                    }
+                }
+                fail(saved, AssignmentTexts.START_FAILED, null, now, null);
+                return false;
+            }
+            saved.setAgentRunId(started.agentRunId());
+            runs.save(saved);
+            return true;
+        }));
+    }
+
+    static String accountPause(AccountException e) {
+        if ("no_credits".equals(e.getReason())) return AssignmentTexts.NO_BALANCE;
+        if (e.getKind() == AccountException.Kind.NOT_CONNECTED || e.getKind() == AccountException.Kind.UNAUTHORIZED) {
+            return AssignmentTexts.NOT_SIGNED_IN;
+        }
+        return null;
+    }
+
+    private void checkRunning(AssistantAssignmentRun r, LocalDateTime now) {
+        AssignmentRunner.Poll poll = runner.poll(r);
+        switch (poll.state()) {
+            case RUNNING -> {
+                if (r.getStartedAt() != null && elapsedSince(r.getStartedAt()).compareTo(RUN_TIMEOUT) > 0) {
+                    runner.cancel(r);
+                    fail(r, AssignmentTexts.TIMEOUT, null, now, null);
+                }
+            }
+            case FINISHED -> harvest(r, poll.text(), now);
+            case NEEDS_INPUT -> fail(r, AssignmentTexts.NEEDS_INPUT, poll.text(), now, null);
+            // 跑到一半额度用完：与预检同样处理，暂停这件交办，免得下一次照样失败
+            case FAILED -> fail(r, poll.code(), poll.text(), now, pauseFor(poll.code()));
+        }
+    }
+
+    /** 这类失败下次照样会失败，暂停这件交办（与预检同样处理）：余额、登录、权限、模型不可用。 */
+    static String pauseFor(String code) {
+        return code != null && PAUSING_CODES.contains(code) ? code : null;
+    }
+
+    /**
+     * 从一个本地时间到现在真实过了多久（review 10）：经时区换成瞬时再相减，夏令时拨钟不会把 15 分钟算成 2 分钟或 75 分钟。
+     */
+    Duration elapsedSince(LocalDateTime local) {
+        return Duration.between(local.atZone(clock.getZone()).toInstant(), clock.instant());
+    }
+
+    private void harvest(AssistantAssignmentRun r, String answer, LocalDateTime now) {
+        if (closing) return;   // 退出中不存结果文件、不改运行行：留给下次启动的 recover
+        AssistantAssignment a = assignments.findById(r.getAssignmentId()).orElse(null);
+        if (a == null) {
+            fail(r, AssignmentTexts.SAVE_FAILED, null, now, null);
+            return;
+        }
+        AppLanguageScope.run(a.getAppLanguage(), () -> {
+            AssistantAssignmentRun latest = runs.findById(r.getId()).orElse(r);
+            if (!AssistantAssignmentRun.RUNNING.equals(latest.getStatus())) return;
+            // 按开跑前存下的标签认回报块：重启后进程密钥换了也认得
+            AssignmentPrompt.Entry entry = AssignmentPrompt.parse(answer, a.getTitle(), latest.getEntryTag());
+            ProjectFile file;
+            try {
+                // 收尾可以重来（P2）：这次运行已经存过结果文件就沿用，重启后再收尾不会多出第二份
+                file = latest.getOutputFileId() != null
+                        ? files.findById(latest.getOutputFileId()).filter(f -> !Boolean.TRUE.equals(f.getIsDeleted())).orElse(null)
+                        : null;
+                if (file == null) {
+                    if (closing) return;
+                    file = outputs.save(a, latest, entry, now);
+                    if (file != null) {
+                        if (closing) return;
+                        latest.setOutputFileId(file.getId());
+                        latest = runs.save(latest);
+                    }
+                }
+            } catch (RuntimeException e) {
+                log.warn("[Assignment] run {} result could not be saved: {}", r.getId(), e.toString());
+                fail(r, AssignmentTexts.SAVE_FAILED, null, now, null);
+                return;
+            }
+            if (closing) return;
+            AssistantAssignmentRun current = runs.findById(r.getId()).orElse(null);
+            if (current == null || !AssistantAssignmentRun.RUNNING.equals(current.getStatus())) return;
+            current.setStatus(AssistantAssignmentRun.SUCCEEDED);
+            current.setTitle(entry.title());
+            current.setDid(entry.did());
+            current.setNeeds(entry.needs());
+            current.setOutputFileId(file == null ? null : file.getId());
+            current.setFinishedAt(now);
+            if (!AssistantAssignmentRun.COST_PENDING.equals(current.getCostState()) && current.getConversationId() != null) {
+                current.setCostState(AssistantAssignmentRun.COST_PENDING);
+            }
+            runs.save(current);
+            release(current);
+        });
+    }
+
+    /** 记为失败；只改仍在 RUNNING 的行。pauseReason 非空时一并暂停交办。 */
+    private void fail(AssistantAssignmentRun r, String code, String message, LocalDateTime now, String pauseReason) {
+        AssistantAssignmentRun current = runs.findById(r.getId()).orElse(null);
+        if (current == null || !AssistantAssignmentRun.RUNNING.equals(current.getStatus())) return;
+        current.setStatus(AssistantAssignmentRun.FAILED);
+        current.setFailureCode(code);
+        current.setFailureMessage(message == null ? null : (message.length() > 2000 ? message.substring(0, 2000) : message));
+        current.setFinishedAt(now);
+        if (r.getConversationId() != null) current.setConversationId(r.getConversationId());
+        // 一次模型请求都没发出去（模型下架、没登录、开跑就被拒、提交失败）就不可能计费：直接记不计费（走查 B2）。
+        // 不知道发没发（重启之后）仍按结算中，由结算查实
+        current.setCostState(current.getConversationId() == null || Boolean.FALSE.equals(modelRequestsSent(current))
+                ? AssistantAssignmentRun.COST_NONE : AssistantAssignmentRun.COST_PENDING);
+        // 先定点暂停（只暂停仍是 ACTIVE 的，律师刚删除 / 暂停的不被写回），再把运行行一次存完（复审 N4）：
+        // 不在后面再整行写一遍，免得把这期间的结算、律师的忽略 / 重试盖掉
+        boolean paused = pauseReason != null && assignments.pauseIfActive(current.getAssignmentId(), pauseReason, now) == 1;
+        if (paused) current.setPausedAssignment(true);
+        runs.save(current);
+        // 没开始就停下、并且暂停了交办（上限 / 余额 / 登录 / 权限）：这次的文件一份都没读，放回「没见过」，
+        // 恢复后与暂停期间进来的一起读一次（走查 l）；不暂停的失败照旧算已处理，不重复触发
+        if (current.getConversationId() == null && pauseReason != null) seen.deleteByRunId(current.getId());
+        if (paused) service.closeQueued(current.getAssignmentId());   // 暂停时撤掉排队的运行（P1-2）
+        release(current);
+    }
+
+    private Boolean modelRequestsSent(AssistantAssignmentRun r) {
+        try {
+            return runner.modelRequestsSent(r);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private void release(AssistantAssignmentRun r) {
+        try {
+            if (r.getConversationId() != null) runner.release(r);
+        } catch (RuntimeException ignored) {
+            log.debug("[Assignment] release failed for run {}: {}", r.getId(), ignored.toString());
+        }
+    }
+
+    // ================================================================ restart
+
+    /**
+     * 启动时处理上次遗留的 RUNNING：对话里已有最终回答的照常收尾，没有的记为 INTERRUPTED。
+     * 不自动重放（请求可能已经计费）；QUEUED 原样继续。
+     */
+    void recover() {
+        if (!localMode) {
+            recovered = true;
+            return;
+        }
+        LocalDateTime now = now();
+        // 读不到在跑的列表（启动时数据库还没好）就整体抛出，recovered 保持 false，下一次 tick 再试（review 8）
+        for (AssistantAssignmentRun r : runs.findByStatus(AssistantAssignmentRun.RUNNING)) {
+            try {
+                AssignmentRunner.Poll poll = r.getConversationId() == null ? null : runner.poll(r);
+                if (poll != null && poll.state() == AssignmentRunner.State.FINISHED) {
+                    harvest(r, poll.text(), now);
+                } else if (poll != null && poll.state() == AssignmentRunner.State.FAILED) {
+                    // 退出前已经失败了：保留真实原因（余额不足等）并照样暂停，不改写成「中断」
+                    fail(r, poll.code(), poll.text(), now, pauseFor(poll.code()));
+                } else if (poll != null && poll.state() == AssignmentRunner.State.NEEDS_INPUT) {
+                    fail(r, AssignmentTexts.NEEDS_INPUT, poll.text(), now, null);
+                } else {
+                    // 还挂在收件箱里没开跑的那条撤掉：不重放（可能已经计费），成本按结算查实
+                    if (r.getConversationId() != null) runner.cancel(r);
+                    fail(r, AssignmentTexts.INTERRUPTED, null, now, null);
+                }
+            } catch (RuntimeException e) {
+                log.warn("[Assignment] recovery failed for run {}: {}", r.getId(), e.toString());
+                fail(r, AssignmentTexts.INTERRUPTED, null, now, null);
+            }
+        }
+        recovered = true;
+    }
+
+    boolean recovered() {
+        return recovered;
+    }
+
+    // ================================================================ prompt
+
+    private String prompt(AssistantAssignmentRun r, AssistantAssignment a) {
+        List<AssignmentPrompt.FileRef> triggered = new ArrayList<>();
+        String scheduledFor = null;
+        try {
+            JsonNode detail = r.getTriggerDetail() == null ? JSON.createObjectNode() : JSON.readTree(r.getTriggerDetail());
+            for (JsonNode f : detail.path("files")) {
+                triggered.add(new AssignmentPrompt.FileRef(f.path("id").asLong(), f.path("name").asText(""), null));
+            }
+            scheduledFor = detail.path("scheduledFor").asText(null);
+        } catch (Exception ignored) {
+            // 坏的触发记录：按定时处理
+        }
+        List<AssignmentPrompt.FileRef> listed = triggered.isEmpty() ? projectFiles(a) : List.of();
+        return AssignmentPrompt.build(a, triggered, scheduledFor == null ? now().format(MINUTE) : scheduledFor, listed,
+                r.getEntryTag());
+    }
+
+    /** 定时运行时附上项目文件清单（最近修改在前），不含 AI 助手文件。 */
+    private List<AssignmentPrompt.FileRef> projectFiles(AssistantAssignment a) {
+        Set<Long> aiSubtree = AiAssistantFiles.subtreeIds(a.getProjectId(), files);
+        return files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(a.getProjectId()).stream()
+                .filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && !aiSubtree.contains(f.getId()) && !underAssistantFolderByPath(f))
+                .filter(f -> !sensitive(f))   // 与新文件扫描同口径（复审 11）：脱敏恢复包与映射表不列
+                .sorted(Comparator.comparing(AssignmentEngine::lastChange).reversed())
+                .limit(MAX_LISTED_PROJECT_FILES)
+                .map(f -> new AssignmentPrompt.FileRef(f.getId(), f.getName(),
+                        lastChange(f).equals(LocalDateTime.MIN) ? "" : lastChange(f).format(DAY)))
+                .toList();
+    }
+
+    // ================================================================ hashing
+
+    static String sha256Of(StorageServiceFactory storage, ProjectFile f) {
+        if (storage == null || f.getFilePath() == null || f.getFilePath().isBlank()) return null;
+        try (InputStream in = storage.getStorageService().load(f.getFilePath()).getInputStream()) {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] buf = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buf)) > 0) digest.update(buf, 0, n);
+            return HexFormat.of().formatHex(digest.digest());
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    static String sha256Hex(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}

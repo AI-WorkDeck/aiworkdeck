@@ -163,6 +163,7 @@
               :header="bubble.question.header || ''"
               :descriptions="bubble.question.descriptions || []"
               :multi-select="!!bubble.question.multiSelect"
+              :allow-other="bubble.question.allowOther !== false"
               :answer="bubble.question.answer || null"
               @answer="$emit('answer-question', $event)"
             />

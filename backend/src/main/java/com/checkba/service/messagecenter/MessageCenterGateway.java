@@ -111,7 +111,7 @@ public class MessageCenterGateway {
             params.remove("projectContext");
             if ("projectGroup".equals(action)) {
                 if (projectId==null || !projectMembers.hasReadPermission(projectId,userId)) throw bad(com.checkba.service.LangText.of("没有当前项目的访问权限", "You do not have access to the current project"));
-                String scope=im.captureAccountScope(); var connection=cloud.connectOfficial(userId);
+                String scope=im.captureAccountScope(); var connection=officialConnection(userId);
                 if (!userId.equals(connection.getUserId()) || !scope.equals(connection.getAccountFingerprint())) throw bad(com.checkba.service.LangText.of("账户已变化，请重新打开消息中心", "Account has changed; please reopen the Message Center"));
                 var remote=projectRemotes.findByProjectId(projectId).filter(r -> connection.getId().equals(r.getConnectionId()))
                         .orElseThrow(() -> bad(com.checkba.service.LangText.of("先将项目放入官方案件库后再创建项目群", "Please sync the project to the official case library before creating a project group")));
@@ -147,7 +147,9 @@ public class MessageCenterGateway {
                 merge(result,remote); conversations.addAll(rows(remote.get("conversations")));
                 result.put("cloudStatus","connected");
             } catch (IllegalArgumentException unavailable) {
-                result.put("cloudStatus","unavailable"); result.put("cloudError",unavailable.getMessage());
+                // The site has no official case server at all (decided from the site, nothing was dialled): local only.
+                if (unavailable.getCause() instanceof OfficialCloudService.NotProvided) result.put("cloudStatus","none");
+                else { result.put("cloudStatus","unavailable"); result.put("cloudError",unavailable.getMessage()); }
             }
         } else {
             result=new LinkedHashMap<>(service.list(userId,limit,false));
@@ -175,6 +177,7 @@ public class MessageCenterGateway {
             result.put("notifications",filteredNotices); result.put("conversations",filteredConversations);
             result.put("counts",Map.of("unreadNotifications",filteredNotices.stream().filter(n -> !isRead(n)).count(),
                     "pending",filteredNotices.stream().filter(n -> "pending".equals(n.get("actionState"))).count(),
+                    "attention",filteredNotices.stream().filter(n -> !isRead(n) || "pending".equals(n.get("actionState"))).count(),
                     "unreadMessages",filteredConversations.stream().mapToLong(c -> number(c.get("unreadCount"))).sum()));
         }
         if (local) assertAccount(scope); return result;
@@ -223,10 +226,16 @@ public class MessageCenterGateway {
         return projectRemotes.findByConnectionIdAndRemoteProjectId(connection.getId(),remoteId)
                 .filter(r -> projectMembers.hasReadPermission(r.getProjectId(),userId)).map(r -> r.getProjectId()).orElse(null);
     }
+    /** 本站没有官方案件库（B4）：说一句「本站没有」，不落成「服务器内部错误」。 */
+    private com.checkba.model.entity.CloudConnection officialConnection(Long userId) {
+        try { return cloud.connectOfficial(userId); }
+        catch (OfficialCloudService.NotProvided none) { throw new IllegalArgumentException(none.getMessage(),none); }
+    }
     private static void merge(Map<String,Object> into,Map<String,Object> from) {
         List<Map<String,Object>> merged=rows(into.get("notifications")); merged.addAll(rows(from.get("notifications"))); into.put("notifications",merged);
         Map<String,Object> counts=new LinkedHashMap<>();
         for (String key:List.of("unreadNotifications","pending")) counts.put(key,number(map(into.get("counts")).get(key))+number(map(from.get("counts")).get(key)));
+        counts.put("attention",attention(map(into.get("counts")))+attention(map(from.get("counts"))));
         into.put("counts",counts); into.put("hasMore",Boolean.TRUE.equals(into.get("hasMore"))||Boolean.TRUE.equals(from.get("hasMore")));
         List<Object> errors=new ArrayList<>((List<?>)into.get("unavailableSources"));
         if (from.get("unavailableSources") instanceof List<?> list) errors.addAll(list); into.put("unavailableSources",errors);
@@ -238,7 +247,8 @@ public class MessageCenterGateway {
         try { connection=cloud.connectOfficial(userId); }
         catch (com.checkba.version.VersionException | IllegalStateException unavailable) {
             im.assertAccountScope(scope);
-            throw new IllegalArgumentException(unavailable instanceof com.checkba.version.VersionException version && version.isUserFacing()?version.getMessage():
+            throw new IllegalArgumentException(unavailable instanceof OfficialCloudService.NotProvided
+                    || unavailable instanceof com.checkba.version.VersionException version && version.isUserFacing()?unavailable.getMessage():
                     com.checkba.service.LangText.of("云端消息中心暂不可用", "Cloud Message Center is temporarily unavailable"),unavailable);
         }
         if (!scope.equals(connection.getAccountFingerprint())) throw bad(com.checkba.service.LangText.of("账户已变化，请重新打开消息中心", "Account has changed; please reopen the Message Center"));
@@ -267,6 +277,11 @@ public class MessageCenterGateway {
         if (value==null) return Map.of(); if (!(value instanceof Map<?,?>)) throw bad(com.checkba.service.LangText.of("消息请求格式无效", "Invalid message request format")); return (Map<String,Object>)value;
     }
     @SuppressWarnings("unchecked") private static List<Map<String,Object>> rows(Object value) { return value instanceof List<?> list?new ArrayList<>((List<Map<String,Object>>)list):new ArrayList<>(); }
+    /** 旧版云端不给 attention：退回未读与待处理中较大的那个（至少不少报）。 */
+    private static long attention(Map<String,Object> counts) {
+        return counts.containsKey("attention") ? number(counts.get("attention"))
+                : Math.max(number(counts.get("unreadNotifications")),number(counts.get("pending")));
+    }
     private static long number(Object value) { return value instanceof Number n?n.longValue():0; }
     private static boolean isRead(Map<String,Object> row) { return row.get("read") instanceof Boolean read?read:row.get("readAt")!=null; }
     private static IllegalArgumentException bad(String s) { return new IllegalArgumentException(s); }

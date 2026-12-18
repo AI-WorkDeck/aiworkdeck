@@ -127,6 +127,11 @@ public class ToolDisclosurePolicy {
             // list_attached_files 改为条件核心（本轮有附件时由编排器补）。
             // —— 记忆：检索与保存各一个（memory_list/read 由编排器每轮另补，memory_search 退到 memory 类目；write/edit/delete 走 memory 类目，skill 收窄时由编排器兜底，dev-board#1073）——
             "query_memory", "save_memory",
+            // —— 交办（dev-board#2509）：「以后对方每发来新文件，先…」这类说法五花八门，关键词放回接不住，
+            //    首轮又会被 save_memory 当成偏好记走（桌面实测）。常驻，与 save_memory 互相点名分工。
+            //    只在桌面端注册可用；ASK 白名单、PLAN 只读裁剪、子 Agent（需确认的工具）、网页白名单、
+            //    交办自己的运行（unusableTools）照旧把它挡在外面 ——
+            "create_assignment",
 
             // —— 法源与公网：律师最高频的外部检索。law_search 的 mode=keyword 已并入（V4），
             //    law_recognition 等退到 legal 类目（「法规」「法条」等关键词会在起跑时把它预先放回）。
@@ -267,7 +272,8 @@ public class ToolDisclosurePolicy {
         // 归进 legal 比落 misc 好找——模型要的是「法规这一族还有什么」，不是「杂项里翻翻看」。
         CATEGORIES.put("legal", List.of("law_", "name:get_law_article", "name:case_search"));
         CATEGORIES.put("meeting", List.of("meeting_", "tmeet_"));
-        CATEGORIES.put("task", List.of("task_", "name:deadline_compute"));
+        // 交办（dev-board#2509）是「以后每次都这样做」的长期任务，与日程事项同属律师要跟踪的事
+        CATEGORIES.put("task", List.of("task_", "name:deadline_compute", "name:create_assignment"));
         // 文件标签不是事项（T-19）：tag_list / tag_file / tag_remove_from_file 原先挂在 task 下
         CATEGORIES.put("tag", List.of("tag_"));
         CATEGORIES.put("mcp", List.of("user_mcp_"));

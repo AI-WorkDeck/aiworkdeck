@@ -8,6 +8,7 @@ description: 授权与计费领域。任务涉及解锁门（试用码/账户 Ke
 ## 切站后的官方案件库与消息中心（dev-board#1657）
 
 `OfficialCloudService` 在调用时从 `SiteProfileService` 解析当前账户站点，不得缓存启动站点；显式自建地址仍优先。国际站派生 `https://case.workdeck.ai`，与大陆案件库独立，不得回落大陆；服务上线与客户端代码交付须分别验收（dev-board#1659）。消息中心连接阶段的案件库业务异常与网络异常须进入既有云端不可用状态，保留本地来源；账户变化守卫仍拒绝旧账户结果。回归见 `OfficialCloudServiceTest` 与 `MessageCenterGatewayTest`。
+国际案件库未部署期间，`OfficialCloudEndpoint.INTL_CASE_SERVER_LIVE=false`（唯一开关，上线改 true；显式 `cloud.collab.base-url` 不受影响）令国际站 `resolve` 回 null：`connectOfficial` 不发请求，已登录抛 `OfficialCloudService.NotProvided`、未登录仍 4011；消息中心列表回 `cloudStatus:"none"`（无 cloudError、不计 partial）。
 
 
 ## 切站请求归属（dev-board#1660）

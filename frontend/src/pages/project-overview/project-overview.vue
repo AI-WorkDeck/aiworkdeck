@@ -1376,7 +1376,7 @@
                       :key="activeFileLeft.id"
                       :version-spec="activeFileLeft.versionSpec"
                     />
-                    <MessageCenterPane v-else-if="activeFileLeft.tabType === 'message-center'" :current-project-id="projectId" :active-file-ids="messageActiveFileIds" :initial-conversation-id="activeFileLeft.messageFocus || ''" :open-target="openMessageTarget" :invite-project="inviteMessageProject" :open-projects="openProjectsPane" />
+                    <MessageCenterPane v-else-if="activeFileLeft.tabType === 'message-center'" :current-project-id="projectId" :active-file-ids="messageActiveFileIds" :initial-conversation-id="activeFileLeft.messageFocus || ''" :initial-notice-id="activeFileLeft.noticeFocus || ''" :open-assignments="openAssignmentsList" :account-linked="accountConnected" :open-target="openMessageTarget" :invite-project="inviteMessageProject" :open-projects="openProjectsPane" />
                     <DdClientWorkspace v-else-if="activeFileLeft.tabType === 'dd-client'" :navigation-target="activeFileLeft.ddClientTarget || null" />
                     <ClientAgentBuilder v-else-if="activeFileLeft.tabType === 'client-agent'" :project-id="projectId" />
                     <VaultWorkspace v-else-if="activeFileLeft.tabType === 'vault'" :navigation-target="activeFileLeft.vaultTarget || null" />
@@ -1684,7 +1684,7 @@
                       :key="activeFileRight.id"
                       :version-spec="activeFileRight.versionSpec"
                     />
-                    <MessageCenterPane v-else-if="activeFileRight.tabType === 'message-center'" :current-project-id="projectId" :active-file-ids="messageActiveFileIds" :initial-conversation-id="activeFileRight.messageFocus || ''" :open-target="openMessageTarget" :invite-project="inviteMessageProject" :open-projects="openProjectsPane" />
+                    <MessageCenterPane v-else-if="activeFileRight.tabType === 'message-center'" :current-project-id="projectId" :active-file-ids="messageActiveFileIds" :initial-conversation-id="activeFileRight.messageFocus || ''" :initial-notice-id="activeFileRight.noticeFocus || ''" :open-assignments="openAssignmentsList" :account-linked="accountConnected" :open-target="openMessageTarget" :invite-project="inviteMessageProject" :open-projects="openProjectsPane" />
                     <DdClientWorkspace v-else-if="activeFileRight.tabType === 'dd-client'" :navigation-target="activeFileRight.ddClientTarget || null" />
                     <ClientAgentBuilder v-else-if="activeFileRight.tabType === 'client-agent'" :project-id="projectId" />
                     <VaultWorkspace v-else-if="activeFileRight.tabType === 'vault'" :navigation-target="activeFileRight.vaultTarget || null" />
@@ -1981,6 +1981,9 @@
                 :project-name="isLooseWorkspace ? $t('workbench.looseFiles') : project.name"
                 :recent-history="chatHistoryList.slice(0, 3)"
                 :history-badge="historyBadge"
+                :assignments-available="assignmentsAvailable"
+                :assignments-open="showAssignmentsDrawer"
+                :assignments-running="assignmentsRunning"
                 :active-tab="currentActiveTab"
                 :active-tab-pane="focusedPane"
                 :active-selection="activeSelection"
@@ -1992,6 +1995,7 @@
                 @fork-from-message="branchConversationFromMessage"
                 @close="toggleAiPanel"
                 @toggle-history="toggleHistoryDrawer"
+                @toggle-assignments="toggleAssignmentsDrawer"
                 @new-chat="startNewChat"
                 @load-history="loadHistoryChat"
                 @message-action="handleChatInterfaceAction"
@@ -2061,7 +2065,7 @@
             <!-- So I need to keep the History Drawer (dropdown) here, assuming they are positioned ok. -->
 
             <!-- 3. History Dropdown (Unified style) -->
-            <view v-if="showHistoryDrawer" class="ai-dropdown-panel" @tap.stop style="top: 36px; border-radius: 0 0 8px 8px;">
+            <view v-if="showHistoryDrawer" class="ai-dropdown-panel" @tap.stop>
                 <view class="menu-item header">{{ $t('workbench.historyConversations') }}</view>
                 <!-- 过滤框（dev-board#796）：纯前端，列表本来就全量在 chatHistoryList 里。
                      案子跑上几十轮之后只靠自动起的标题和时间根本认不出来是哪一次。 -->
@@ -2117,6 +2121,11 @@
                 </scroll-view>
             </view>
             <view v-if="showHistoryDrawer" class="dropdown-fixed-mask" @tap.stop="toggleHistoryDrawer"></view>
+            <!-- 交办列表（dev-board#2509）：与历史下拉同一种浮层，仅桌面端正式项目 -->
+            <view v-if="showAssignmentsDrawer && assignmentsAvailable" class="ai-dropdown-panel" @tap.stop>
+                <AssignmentsPanel :project-id="String(projectId)" @close="showAssignmentsDrawer = false" />
+            </view>
+            <view v-if="showAssignmentsDrawer && assignmentsAvailable" class="dropdown-fixed-mask" @tap.stop="showAssignmentsDrawer = false"></view>
           </view>
         </view>
       </view>
@@ -2802,6 +2811,7 @@ import ClientAgentBuilder from '@/components/client-agent/ClientAgentBuilder.vue
 import { clientAgentTabMethods, clientAgentBuilderAvailable } from './clientAgentTab.js'
 import VaultWorkspace from '@/components/vault/VaultWorkspace.vue'
 import VaultSaveDialog from '@/components/vault/VaultSaveDialog.vue'
+import AssignmentsPanel from '@/components/assignments/AssignmentsPanel.vue'
 import { vaultTabMethods } from './vaultTab.js'
 import { vaultNoteNameFromMarkdown } from '@/components/vault/vaultTree.js'
 import MessageCenterPane from '@/components/messages/MessageCenterPane.vue'
@@ -2971,6 +2981,7 @@ export default {
     ClientAgentBuilder,
     VaultWorkspace,
     VaultSaveDialog,
+    AssignmentsPanel,
     MessageCenterPane,
     InviteMemberDialog,
     CollabDialog,
@@ -3193,6 +3204,8 @@ export default {
 
       // AI New Features
       showHistoryDrawer: false,
+      showAssignmentsDrawer: false,
+      assignmentsRunning: false,
       convMenu: { visible: false, chat: null, x: 0, y: 0 },
       loadingHistory: false,
       chatHistoryList: [],
@@ -3756,6 +3769,10 @@ export default {
     },
     hasNamedProject() {
       return this.hasProject && !this.isLooseWorkspace
+    },
+    // 交办（dev-board#2509）：v1 只在桌面端、正式项目（非散文件 / 临时工作区 / 客户视角）里出现
+    assignmentsAvailable() {
+      return isDesktopHost() && this.hasNamedProject && !this.isScratchWorkspace && !this.isClientView
     },
     canWatchLocalProjectFiles() {
       return this.projectInfoLoaded && !this.isClientView
@@ -4639,6 +4656,8 @@ export default {
       if (query?.inviteMembers === '1' && this.hasProject) this.showInviteModal = true
       if (query?.tab === 'messages') this.openMessageCenterTab()
       if (query?.messageId) this.resolveMessageTarget(query.messageId)
+      // 交办回报「打开交办列表」跨项目进来（dev-board#2509）
+      if (query?.assignments === '1' && this.hasProject) { await this._restartProjectReady; this.openAssignmentsList(this.projectId) }
       // 日历薄壳页 / 提醒通知转进来时带 ?tab=calendar&focus=&group=（dev-board#1048）
       if (query && query.tab === 'vault') this.openVaultTab()
       if (query && query.tab === 'calendar') {
@@ -9408,10 +9427,15 @@ export default {
       else if (action === 'delete') this.confirmDeleteConversation(chat)
     },
     toggleHistoryDrawer() {
+        this.showAssignmentsDrawer = false
         this.showHistoryDrawer = !this.showHistoryDrawer
         if (this.showHistoryDrawer) {
             this.fetchChatHistory()
         }
+    },
+    toggleAssignmentsDrawer() {
+      this.showHistoryDrawer = false
+      this.showAssignmentsDrawer = !this.showAssignmentsDrawer
     },
     startNewChat() {
       this.cancelRestartRecovery()

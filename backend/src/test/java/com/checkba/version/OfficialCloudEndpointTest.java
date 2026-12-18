@@ -12,7 +12,8 @@ import static org.junit.jupiter.api.Assertions.*;
  *
  * 三条分支各有各的理由，别合并成一句三目：
  * ① 显式配置优先——自建/私有部署靠它把「官方」指到自己的服务器上（能力保留是拍板项）；
- * ② 国际站（workdeck.ai）走 case.workdeck.ai，与大陆独立；
+ * ② 国际站（workdeck.ai）：案件库未部署时（INTL_CASE_SERVER_LIVE=false）回 null = 本站没有，
+ *    上线后走 case.workdeck.ai，与大陆独立；
  * ③ 其余（大陆站）走 case.aiworkdeck.com。
  */
 class OfficialCloudEndpointTest {
@@ -25,10 +26,19 @@ class OfficialCloudEndpointTest {
                 OfficialCloudEndpoint.resolve(null, "https://www.aiworkdeck.com"));
     }
 
+    /** 国际案件库尚未部署（dev-board#1659）：按站点判定没有，不派生一个不存在的主机。 */
     @Test
-    void internationalAccountGetsItsOwnCaseLibrary() {
-        assertEquals("https://case.workdeck.ai", OfficialCloudEndpoint.resolve("", "https://www.workdeck.ai"));
-        assertEquals("https://case.workdeck.ai", OfficialCloudEndpoint.resolve(null, "https://workdeck.ai"));
+    void internationalSiteHasNoCaseLibraryWhileTheSwitchIsOff() {
+        assertFalse(OfficialCloudEndpoint.INTL_CASE_SERVER_LIVE);
+        assertNull(OfficialCloudEndpoint.resolve("", "https://www.workdeck.ai"));
+        assertNull(OfficialCloudEndpoint.resolve(null, "https://workdeck.ai"));
+    }
+
+    @Test
+    void internationalAccountGetsItsOwnCaseLibraryOnceTheSwitchIsOn() {
+        assertEquals("https://case.workdeck.ai", OfficialCloudEndpoint.resolve("", "https://www.workdeck.ai", true));
+        assertEquals("https://case.workdeck.ai", OfficialCloudEndpoint.resolve(null, "https://workdeck.ai", true));
+        assertEquals("https://case.aiworkdeck.com", OfficialCloudEndpoint.resolve("", "https://www.aiworkdeck.com", true));
     }
 
     /** 域名是否「workdeck.ai 系」按主机判定，不能用 contains——那会把 workdeck.ai.evil.com 也算进去。 */

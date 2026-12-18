@@ -1346,9 +1346,14 @@ $color-accent: var(--awd-mint); // Mint Green
     top: 36px; /* Exactly below header (Reverted to 36px) */
     left: 0;
     right: 0;
+    /* 历史 / 交办两个下拉共用（dev-board#2509 走查 P4）：盖在对话上要有一条干净的下沿——
+       不透明底铺满整个盒子，左右与下边框 + 阴影都取令牌；圆角与内容一起裁掉，下面卡片的边不会从角上透出来 */
     background: var(--awd-surface);
-    border-bottom: 1px solid var(--awd-border);
-    box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+    background-clip: padding-box;
+    border: 1px solid var(--awd-border);
+    border-block-start: 0;
+    border-radius: 0 0 var(--awd-radius-dialog) var(--awd-radius-dialog);
+    box-shadow: var(--awd-shadow-lg);
     z-index: 1001; /* Higher than mask (999) to ensure clicks work */
     display: flex;
     flex-direction: column;

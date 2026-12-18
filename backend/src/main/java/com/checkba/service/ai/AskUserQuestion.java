@@ -34,7 +34,21 @@ import java.util.regex.Pattern;
  * 反问停机同一套 AWAITING_INPUT 语义。
  */
 public record AskUserQuestion(String id, String question, String header,
-                              List<Option> options, boolean multiSelect) {
+                              List<Option> options, boolean multiSelect, boolean allowOther) {
+
+    /** 普通提问：前端照旧给「其他」自由输入。 */
+    public AskUserQuestion(String id, String question, String header, List<Option> options, boolean multiSelect) {
+        this(id, question, header, options, multiSelect, true);
+    }
+
+    /**
+     * 确认闸用（删除确认、交办确认）：只能点选项，不给「其他」自由输入——闸只认单选的确认标签，
+     * 打字回答不会放行，给了输入框等于让律师写一段话却什么也没发生。
+     * 事件载荷带 {@code allowOther:false}、标记带 {@code other="false"}；普通提问两处都不带。
+     */
+    public AskUserQuestion withoutOther() {
+        return new AskUserQuestion(id, question, header, options, multiSelect, false);
+    }
 
     /** 工具名（{@code AskUserTools} 的方法名必须与它一致，ToolDeclarationContractTest 钉着）。 */
     public static final String TOOL_NAME = "ask_user";
@@ -206,6 +220,7 @@ public record AskUserQuestion(String id, String question, String header,
         if (id != null && !id.isBlank()) sb.append(" id=\"").append(attr(id)).append('"');
         if (header != null && !header.isBlank()) sb.append(" header=\"").append(attr(header)).append('"');
         if (multiSelect) sb.append(" multi=\"true\"");
+        if (!allowOther) sb.append(" other=\"false\"");
         sb.append('>').append(AgentTagProtocol.escape(question));
         for (Option o : options) {
             sb.append("\n<option");
@@ -234,6 +249,7 @@ public record AskUserQuestion(String id, String question, String header,
         }
         payload.put("options", opts);
         payload.put("multiSelect", multiSelect);
+        if (!allowOther) payload.put("allowOther", false);
         try {
             return MAPPER.writeValueAsString(payload);
         } catch (Exception e) {

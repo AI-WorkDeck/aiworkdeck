@@ -48,6 +48,20 @@ class ImScopedAgentHostTest {
                 .thenReturn(Map.of("id","bound-project-group","projectId",77L,"agent",Map.of("scope","project","scopeKey","project:77","private",false)));
         when(gateway.executeWithinScope(7L,"qa-account","agentScopes",Map.of())).thenReturn(Map.of("agents",List.of()));
     }
+    @Test @DisplayName("B4：本站没有官方案件库 → 助手列表安静地空着：不加项目助手、不给「尚未就绪」、不报错；点项目助手说一句「本站没有」")
+    void aSiteWithoutACaseServerListsNoAssistantsQuietly() {
+        when(gateway.executeWithinScope(7L,"qa-account","agentScopes",Map.of())).thenReturn(Map.of("agents",List.of(),"cloudStatus","none"));
+        var catalogue=(Map<?,?>)host.execute(7L,2L,"agentScopes",Map.of());
+        assertEquals(List.of(),catalogue.get("agents")); assertEquals("none",catalogue.get("cloudStatus"));
+        assertFalse(catalogue.containsKey("projectReason"));
+        ProjectRemoteRepository remotes=mock(ProjectRemoteRepository.class); OfficialCloudService official=mock(OfficialCloudService.class);
+        ProjectRemote remote=new ProjectRemote(); remote.setProjectId(2L); remote.setConnectionId(11L); remote.setRemoteProjectId("77");
+        when(remotes.findByProjectId(2L)).thenReturn(Optional.of(remote)); when(official.connectOfficial(7L)).thenThrow(new OfficialCloudService.NotProvided());
+        ReflectionTestUtils.setField(host,"projectRemotes",remotes); ReflectionTestUtils.setField(host,"officialCloud",official);
+        IllegalArgumentException e=assertThrows(IllegalArgumentException.class,
+                ()->host.execute(7L,2L,"ensureAgent",Map.of("scope","project","scopeKey",uid,"private",false)));
+        assertEquals(new OfficialCloudService.NotProvided().getMessage(),e.getMessage());
+    }
     @Test void boundProjectCatalogueAndSharedEnsureReuseTheActualProjectGroup() {
         bindOfficialProject();
         var catalogue=(Map<?,?>)host.execute(7L,2L,"agentScopes",Map.of()); var scope=(Map<?,?>)((List<?>)catalogue.get("agents")).get(0);

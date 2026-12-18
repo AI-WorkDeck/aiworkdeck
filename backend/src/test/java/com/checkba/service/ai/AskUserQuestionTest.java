@@ -167,6 +167,25 @@ class AskUserQuestionTest {
     }
 
     @Test
+    void normalQuestionsKeepTheOtherInputAndConfirmationGatesDropIt() throws Exception {
+        AskUserQuestion normal = AskUserQuestion.of("清理指什么？", OPTIONS, false, "清理范围", "ask-1");
+        assertTrue(normal.allowOther());
+        assertFalse(new ObjectMapper().readTree(normal.toEventJson()).has("allowOther"));
+        assertFalse(normal.toMarkup().contains("other="));
+
+        AskUserQuestion destructive = DestructiveConfirmation.question("move_to_trash", "{\"fileIds\":[1]}", "ask-2",
+                "move_to_trash", null);
+        AskUserQuestion assignment = com.checkba.service.assignment.AssignmentConfirmation.question(
+                "{\"title\":\"新文件摘要\",\"instruction\":\"出摘要\",\"triggerType\":\"NEW_FILE\"}", "ask-3", "$5.00");
+        for (AskUserQuestion gate : java.util.List.of(destructive, assignment)) {
+            JsonNode json = new ObjectMapper().readTree(gate.toEventJson());
+            assertFalse(json.get("allowOther").asBoolean(true), gate.toEventJson());
+            assertTrue(gate.toMarkup().contains(" other=\"false\">"), gate.toMarkup());
+            assertTrue(AgentOrchestrator.containsQuestion(gate.toMarkup()));
+        }
+    }
+
+    @Test
     void orchestratorRebuildsTheQuestionFromArgumentsNotFromToolOutput() {
         assertNull(AgentOrchestrator.askUserFrom("doc_delete_text", "{\"text\":\"x\"}"));
         assertNull(AgentOrchestrator.askUserFrom(AskUserQuestion.TOOL_NAME, "{\"question\":\"q\",\"options\":[\"A\"]}"),

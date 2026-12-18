@@ -103,6 +103,13 @@ public @interface ToolMeta {
      */
     Access access() default Access.INFERRED;
 
+    /**
+     * 不是破坏性操作、但每次执行前仍要律师在确认卡上点头（dev-board#2509 交办）。
+     * 与 access=DESTRUCTIVE 同走 {@code ToolRegistry.requiresConfirmation}：编排器出确认卡、
+     * 子 Agent 拒绝、不投影 MCP。
+     */
+    boolean confirm() default false;
+
     /** {@link #access()} 的取值。 */
     enum Access {
         /** 未声明，按工具名推断。 */

@@ -19,7 +19,8 @@ import java.util.Locale;
  *   <li>{@code cloud.collab.base-url} 显式配置优先——自建与私有部署靠它把「官方」
  *       指到自己的服务器上（能力保留是拍板项，不做成写死的域名）；</li>
  *   <li>账户连的是国际站（{@code workdeck.ai} 系）时走国际独立案件库：
- *       账户与案卷留在国际站，不回落大陆服务器；</li>
+ *       账户与案卷留在国际站，不回落大陆服务器；国际案件库尚未部署时
+ *       （{@link #INTL_CASE_SERVER_LIVE} = false）回 null = 本站没有官方案件库，客户端不去连；</li>
  *   <li>其余（大陆站）走 {@link #CN_OFFICIAL_BASE_URL}。</li>
  * </ul>
  *
@@ -33,21 +34,34 @@ public final class OfficialCloudEndpoint {
 
     public static final String INTL_OFFICIAL_BASE_URL = "https://case.workdeck.ai";
 
+    /**
+     * 站点有没有官方案件库的唯一开关（dev-board#1659）。大陆站恒有；国际站的 case.workdeck.ai
+     * 尚未部署（公网 DNS 里没有这个主机），为 false 时 {@link #resolve} 对国际站回 null，
+     * 客户端按站点判定「没有案件库」，不再每次去连一个不存在的主机。国际案件库上线时把这里改成 true。
+     * 显式配置的 {@code cloud.collab.base-url} 不受这个开关影响。
+     */
+    static final boolean INTL_CASE_SERVER_LIVE = false;
+
     private OfficialCloudEndpoint() {
     }
 
     /**
      * @param configuredBaseUrl {@code cloud.collab.base-url}，留空表示按账户站点派生
      * @param accountBaseUrl    {@code ai.account.base-url}（local-mode 下已由 site.json 决定）
-     * @return 当前站点的官方案件库地址
+     * @return 当前站点的官方案件库地址；null = 本站没有官方案件库（见 {@link #INTL_CASE_SERVER_LIVE}）
      * @throws IllegalArgumentException 显式配置了非 https 且非回环的地址
      */
     public static String resolve(String configuredBaseUrl, String accountBaseUrl) {
+        return resolve(configuredBaseUrl, accountBaseUrl, INTL_CASE_SERVER_LIVE);
+    }
+
+    /** 单测用：按给定的国际站开关解析（验证开关打开后国际站的地址）。 */
+    static String resolve(String configuredBaseUrl, String accountBaseUrl, boolean intlCaseServerLive) {
         if (configuredBaseUrl != null && !configuredBaseUrl.isBlank()) {
             return AccountEndpoint.requireSecure(configuredBaseUrl.trim());
         }
         if (isInternationalSite(accountBaseUrl)) {
-            return INTL_OFFICIAL_BASE_URL;
+            return intlCaseServerLive ? INTL_OFFICIAL_BASE_URL : null;
         }
         return CN_OFFICIAL_BASE_URL;
     }

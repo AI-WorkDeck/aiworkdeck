@@ -1,0 +1,189 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package com.checkba.service.ai.tools;
+
+import com.checkba.model.entity.AssistantAssignment;
+import com.checkba.model.entity.Project;
+import com.checkba.repository.ProjectRepository;
+import com.checkba.service.LangText;
+import com.checkba.service.ProjectAiMessageService;
+import com.checkba.service.ai.ClientCapabilityService;
+import com.checkba.service.ai.ConversationIssuanceService;
+import com.checkba.service.ai.SseEmitterService;
+import com.checkba.service.assignment.AssignmentConfirmation;
+import com.checkba.service.assignment.AssignmentDraft;
+import com.checkba.service.assignment.AssignmentService;
+import com.checkba.service.assignment.AssignmentTexts;
+import dev.langchain4j.agent.tool.P;
+import dev.langchain4j.agent.tool.Tool;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+import java.util.Set;
+
+/**
+ * 交办（dev-board#2509）：律师在对话里交给 AI 助手一件长期任务，之后由后台引擎按触发条件自动运行。
+ * 执行前必须经确认卡（{@code @ToolMeta(confirm = true)}）；只在桌面端提供；子 Agent 与交办自己的运行都拿不到。
+ */
+@Component
+public class AssignmentTools implements AgentToolComponent {
+
+    public static final String TOOL = "create_assignment";
+
+    private final AssignmentService assignments;
+    private final ProjectAiMessageService messages;
+    private final SseEmitterService sse;
+    private final boolean localMode;
+
+    public AssignmentTools(AssignmentService assignments, ProjectAiMessageService messages, SseEmitterService sse,
+                           @Value("${security.local-mode:false}") boolean localMode) {
+        this.assignments = assignments;
+        this.messages = messages;
+        this.sse = sse;
+        this.localMode = localMode;
+    }
+
+    private ProjectRepository projects;
+    private ClientCapabilityService capabilities;
+
+    @Autowired(required = false)
+    public void setProjects(ProjectRepository projects) {
+        this.projects = projects;
+    }
+
+    @Autowired(required = false)
+    public void setCapabilities(ClientCapabilityService capabilities) {
+        this.capabilities = capabilities;
+    }
+
+    @Override
+    public boolean isAvailable() {
+        return localMode;
+    }
+
+    /**
+     * 这一轮能不能设交办；null = 能，否则是交给模型转述的原因（dev-board#2509 复审 5 / 17）。
+     * 与前端 {@code assignmentsAvailable}（桌面 + 有名字的项目 + 不是随手工作区 + 不是客户视角）同一口径，
+     * 另加 Office / WPS 任务窗格：那几处都没有「交办」列表，建了就既看不到也停不了。编排器据此不下发，工具里再拦一次。
+     */
+    public String unavailableReason(Long projectId, Long userId, String conversationId) {
+        if (!localMode) {
+            return LangText.of("交办只在桌面端可用。", "Standing instructions are only available in the desktop app.");
+        }
+        if (capabilities != null && conversationId != null) {
+            ClientCapabilityService.Capability cap = capabilities.capabilityOf(conversationId);
+            if (cap == ClientCapabilityService.Capability.OFFICE || cap == ClientCapabilityService.Capability.WEB) {
+                return LangText.of("交办要在桌面端工作台的项目对话里设置，这里设不了。",
+                        "Set up standing instructions from a project chat in the desktop workbench, not here.");
+            }
+        }
+        if (projectId == null || userId == null) {
+            return LangText.of("交办要在项目对话里设置。", "Set up standing instructions from a project conversation.");
+        }
+        if (projects != null) {
+            Project p = projects.findById(projectId).orElse(null);
+            if (p == null || p.isLooseFileWorkspace() || p.isScratchWorkspace()) {
+                return LangText.of("交办只能设在正式项目里，这里设不了。先把材料放进一个项目，再在项目对话里设置。",
+                        "Standing instructions can only be set in a project. Put the material in a project and set it up from that project's chat.");
+            }
+        }
+        if (assignments != null && !assignments.canUse(projectId, userId)) {
+            return LangText.of("你在这个项目里不能设交办。", "You cannot set up standing instructions in this project.");
+        }
+        return null;
+    }
+
+    /**
+     * 这次对话里交办工具到底下不下发——唯一的判定（复审 M1）：工具清单、提示里的交办规则、
+     * 「该调交办没调」的补一轮提醒，都只认它。交办自己的运行（assignment 作用域）也不下发。
+     */
+    public boolean offeredIn(Long projectId, Long userId, String conversationId) {
+        if (!isAvailable() || unavailableReason(projectId, userId, conversationId) != null) return false;
+        String scope = messages == null || conversationId == null ? null : messages.conversationScopeOf(conversationId);
+        return hiddenInScope(scope).isEmpty();
+    }
+
+    /** 这类会话里不下发交办工具：交办自己的运行不能再建交办。 */
+    public static Set<String> hiddenInScope(String conversationScope) {
+        return ConversationIssuanceService.ASSIGNMENT_SCOPE.equals(conversationScope) ? Set.of(TOOL) : Set.of();
+    }
+
+    @Tool("为当前项目设一条交办：以后 AI 助手会自动重复做同一件事。"
+            + "何时用：用户要你以后每当某事发生、或按固定时间去做一件事（「以后对方每发来新文件，先出摘要和风险清单」「每周一上午出本案进展」"
+            + "「每次…都…」「from now on whenever…」「every Monday…」），这是交办，调用本工具；"
+            + "不要存成记忆或偏好——记忆只记事实和回答方式上的偏好。"
+            + "触发方式只有两种：NEW_FILE（有新文件进入本项目）和 SCHEDULE（每天或每周的固定时间）。"
+            + "用户要按日期触发（如期限前一周）时，告诉用户暂不支持，不要调用本工具。"
+            + "每次运行只读文件、把结果存成新文件，不改原文件。"
+            + "不要在文字里请用户确认：设立前会自动弹出确认卡。"
+            + "title 与 instruction 用用户的语言写；instruction 尽量照用户原话只写每次做什么，一句话，不重复触发条件，不加括号补充，不加用户没要求的步骤。")
+    @ToolMeta(displayName = "交办", category = "task", access = ToolMeta.Access.WRITE, confirm = true)
+    public String create_assignment(
+            @P("简短标题，不超过 12 个汉字，如「新文件摘要」") String title,
+            @P("每次做什么，尽量照用户原话，一句话、40 字以内，如用户说「以后对方每发来新文件，先出摘要和风险清单」就写「先出摘要和风险清单」。不写何时触发（「每发来新文件时」「每周一」由 triggerType 表达），不加括号补充说明，不添加用户没说的步骤（例如不要加「再按用户指令做进一步处理」）") String instruction,
+            @P("NEW_FILE 或 SCHEDULE") String triggerType,
+            @P(value = "SCHEDULE 时填 DAILY 或 WEEKLY", required = false) String frequency,
+            @P(value = "WEEKLY 时填星期几，1=周一 … 7=周日", required = false) Integer dayOfWeek,
+            @P(value = "SCHEDULE 时填 24 小时制本地时间 HH:mm；用户只说「上午」等没给时刻时填 09:00", required = false) String timeOfDay,
+            Long projectId,
+            String conversationId,
+            Long userId) {
+        String unavailable = unavailableReason(projectId, userId, conversationId);
+        if (unavailable != null) {
+            AssignmentConfirmation.withdraw(conversationId);
+            return "Error: " + unavailable + LangText.of(" 交办没有建立。", " Nothing was set up.");
+        }
+        if (!hiddenInScope(messages.conversationScopeOf(conversationId)).isEmpty()) {
+            return "Error: " + LangText.of("交办运行中不能再新建交办。", "A standing instruction run cannot create another one.");
+        }
+        // 只执行律师在确认卡上点过「确认」的那份参数（编排器重放时放进来）；上面的形参只是给模型看的参数表
+        String approved = AssignmentConfirmation.takeApproved(conversationId);
+        if (approved == null) {
+            return "Error: " + LangText.of("交办要先在确认卡上确认，这次没有建立。", "A standing instruction needs the confirmation card first. Nothing was set up.");
+        }
+        AssignmentDraft draft;
+        try {
+            draft = AssignmentDraft.fromArgsJson(approved).validate();
+        } catch (IllegalArgumentException e) {
+            return "Error: " + e.getMessage() + LangText.of(" 交办没有建立。", " Nothing was set up.");
+        }
+        AssistantAssignment created;
+        try {
+            created = assignments.create(draft, projectId, userId, conversationId,
+                    ToolContextHolder.currentModelId(), LangText.localeCode());
+        } catch (IllegalArgumentException e) {
+            return "Error: " + e.getMessage() + LangText.of(" 交办没有建立。", " Nothing was set up.");
+        }
+        if (sse != null && conversationId != null) {
+            sse.send(conversationId, "client_action",
+                    "{\"action\":\"assignment_changed\",\"projectId\":" + projectId + "}");
+        }
+        return confirmationReply(created);
+    }
+
+    /**
+     * 确认后给模型的结果（走查 W6）：一句现成的话，用 AI 助手自己的口吻、产品用词，照原样回给用户；
+     * 不让模型自由发挥成「系统会自动生成」「这条规则」之类。
+     */
+    static String confirmationReply(AssistantAssignment created) {
+        String what = created.getInstruction() == null ? "" : created.getInstruction().strip()
+                .replaceAll("[。．.！!；;，,、：:\\s]+$", "");
+        boolean newFile = AssistantAssignment.NEW_FILE.equals(created.getTriggerType());
+        String sentenceZh = "交办已设好：" + (newFile ? "以后每有新文件进入本项目，" : AssignmentTexts.when(created) + "，")
+                + "我" + what + "，存成新文件，并在消息中心提醒你。可在上方「交办」里暂停、修改或删除。";
+        String sentenceEn = "Standing instruction set: " + (newFile ? "from now on, whenever a new file arrives in this project, "
+                : lowerFirst(AssignmentTexts.when(created)) + ", ") + "I will " + what
+                + ", save the result as a new file and let you know in the message center. "
+                + "You can pause, edit or delete it under Standing instructions at the top.";
+        return LangText.of(
+                "回复用户时只说下面这句话，一字不改，不要增减内容，不要说「系统」「规则」或「机器人」：\n" + sentenceZh,
+                "Reply to the user with exactly the sentence below, unchanged, adding nothing; never say \"system\", \"rule\" or \"bot\":\n"
+                        + sentenceEn);
+    }
+
+    private static String lowerFirst(String s) {
+        return s == null || s.isEmpty() ? "" : Character.toLowerCase(s.charAt(0)) + s.substring(1);
+    }
+}

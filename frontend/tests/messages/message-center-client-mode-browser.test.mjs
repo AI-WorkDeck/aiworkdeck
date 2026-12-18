@@ -29,7 +29,7 @@ const listeners=new Map();const uni={$on:(e,f)=>{if(!listeners.has(e))listeners.
 const ACCOUNT_CHANGED_EVENT='account-changed';const requireAccount=async()=>false;const messageCenterIdentity=()=>'synthetic-client';const mentionsAssistant=()=>false;
 const getCurrentUser=()=>({id:3,role:${JSON.stringify(role)}});
 const messageCenterRequest=async(action,params={},projectId)=>{const response=await fetch('/api/message-center/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,params,projectId})});const data=await response.json();if(!response.ok)throw new Error(data.message);return data};
-${targetsCode}${child.js}${parent.js}
+${targetsCode}${child.js}const AssignmentEntryDetail={props:['notice','opening','canOpenAssignments'],render:()=>null};const isFailedAssignmentNotice=()=>false;const assignmentTriggerLabel=()=>'';${parent.js}
 const i18n=${JSON.stringify(zh)};const app=Vue.createApp({render:()=>Vue.h(MessageCenterPane,{currentProjectId:9,openTarget:async()=>{},onVnodeMounted:(vn)=>{window.pane=vn.component.proxy}})});app.config.globalProperties.$t=(key,args)=>{let text=i18n[key.split('.').at(-1)]||key;for(const [k,v]of Object.entries(args||{}))text=text.replace('{'+k+'}',v);return text};window.vm=app.mount('#app');</script></body></html>`
 }
 

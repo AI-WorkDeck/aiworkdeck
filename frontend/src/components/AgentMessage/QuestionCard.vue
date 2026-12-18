@@ -44,7 +44,7 @@
           </span>
         </button>
         <button
-          v-if="actionable && options.length"
+          v-if="actionable && options.length && allowOther"
           type="button"
           class="q-choice q-choice-other"
           :class="{ 'is-chosen': otherOpen }"
@@ -108,6 +108,8 @@ const props = defineProps({
   /** 与 options 按下标对齐的选项说明 */
   descriptions: { type: Array, default: () => [] },
   multiSelect: { type: Boolean, default: false },
+  /** false = 确认关卡（交办 / 不可撤回操作）：只有那几个选项，不给「其他」自由输入 */
+  allowOther: { type: Boolean, default: true },
   /** 已作答时当时的选择 {selected: string[], other: string}，只读态据此高亮 */
   answer: { type: Object, default: null }
 })
@@ -284,6 +286,11 @@ function submit() {
   margin: 0;
   padding: 0;
   color: var(--awd-text);
+}
+
+/* 提问正文是几行短句、以单个换行分开：Markdown 把单个换行当空格并进同一段，这里按行显示 */
+.q-body :deep(.markdown-body p) {
+  white-space: pre-line;
 }
 
 /* ---- ask_user（dev-board#868）---- */

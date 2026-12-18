@@ -1,0 +1,74 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package com.checkba.repository;
+
+import com.checkba.model.entity.AssistantAssignmentRun;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+
+public interface AssistantAssignmentRunRepository extends JpaRepository<AssistantAssignmentRun, Long> {
+    Optional<AssistantAssignmentRun> findByAssignmentIdAndIdempotencyKey(Long assignmentId, String idempotencyKey);
+    List<AssistantAssignmentRun> findByStatus(String status);
+    List<AssistantAssignmentRun> findByStatusOrderByQueuedAtAsc(String status);
+    long countByStatus(String status);
+    long countByAssignmentIdAndStatus(Long assignmentId, String status);
+    List<AssistantAssignmentRun> findByAssignmentIdAndStatus(Long assignmentId, String status);
+    List<AssistantAssignmentRun> findByAssignmentIdAndQueuedAtGreaterThanEqual(Long assignmentId, LocalDateTime since);
+    Optional<AssistantAssignmentRun> findFirstByAssignmentIdAndStatusInOrderByFinishedAtDesc(Long assignmentId, Collection<String> statuses);
+    List<AssistantAssignmentRun> findByUserIdAndStatusInOrderByFinishedAtDesc(Long userId, Collection<String> statuses);
+    List<AssistantAssignmentRun> findByCostStateAndFinishedAtGreaterThanEqual(String costState, LocalDateTime since);
+
+    /** 原子认领：只有 QUEUED 的行能变成 RUNNING，返回 1 才算拿到。 */
+    @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
+    @Query("update AssistantAssignmentRun r set r.status='RUNNING', r.startedAt=:now where r.id=:id and r.status='QUEUED'")
+    int claim(@Param("id") Long id, @Param("now") LocalDateTime now);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
+    @Query("update AssistantAssignmentRun r set r.costState=:state, r.costMicros=:micros, r.costCurrency=:currency where r.id=:id")
+    int updateCost(@Param("id") Long id, @Param("state") String state, @Param("micros") Long micros,
+                   @Param("currency") String currency);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
+    @Query("update AssistantAssignmentRun r set r.decision=:decision where r.id=:id and r.status in ('SUCCEEDED','FAILED')")
+    int updateDecision(@Param("id") Long id, @Param("decision") String decision);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
+    @Query("update AssistantAssignmentRun r set r.readAt=:now where r.id=:id and r.readAt is null")
+    int markRead(@Param("id") Long id, @Param("now") LocalDateTime now);
+
+    // 只删还没开始的（dev-board#2509 review 2）：与 claim 同一个状态条件，删除与派发并发时，
+    // 已被认领成 RUNNING 的行（可能已经在花钱）绝不会被删掉
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
+    @Query("delete from AssistantAssignmentRun r where r.assignmentId=:id and r.status='QUEUED'")
+    int deleteQueued(@Param("id") Long assignmentId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
+    @Query("delete from AssistantAssignmentRun r where r.assignmentId=:id and r.status='QUEUED' "
+            + "and (r.idempotencyKey is null or r.idempotencyKey not like 'retry:%')")
+    int deleteQueuedExceptRetries(@Param("id") Long assignmentId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
+    @Query("delete from AssistantAssignmentRun r where r.id=:id and r.status='QUEUED'")
+    int deleteIfQueued(@Param("id") Long runId);
+
+    long countByAssignmentIdAndStatusInAndIdempotencyKeyStartingWith(Long assignmentId, java.util.Collection<String> statuses,
+                                                                     String keyPrefix);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
+    @Query("update AssistantAssignmentRun r set r.costAccepted=true where r.id=:id")
+    int markCostAccepted(@Param("id") Long runId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
+    @Query("update AssistantAssignmentRun r set r.standInMicros=:micros, r.standInCurrency=:currency "
+            + "where r.id=:id and r.standInMicros is null")
+    int freezeStandIn(@Param("id") Long runId, @Param("micros") Long micros, @Param("currency") String currency);
+}

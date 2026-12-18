@@ -53,11 +53,12 @@ class OfficialCloudServiceTest {
                 sites.baseUrl(), null, "scope", 0)).when(accountService).connectionSnapshot();
         assertSame(mainland,service.connectOfficial(ME));
         when(sites.baseUrl()).thenReturn("https://workdeck.ai");
-        assertEquals("https://case.workdeck.ai",service.officialBaseUrl());assertTrue(service.available());
+        // 国际案件库尚未部署：本站没有，绝不回落到大陆那条连接
+        assertNull(service.officialBaseUrl());assertFalse(service.available());
         assertEquals(false,service.status(ME).get("connected"));
-        CloudConnection international=new CloudConnection();international.setId(10L);international.setUserId(ME);
-        international.setServerUrl("https://case.workdeck.ai");international.setAccountFingerprint("scope");rows.put(10L,international);
-        assertSame(international,service.connectOfficial(ME));
+        doAnswer(i -> new AccountService.ConnectionSnapshot(
+                sites.baseUrl(), "awdk_intl", "scope", 0)).when(accountService).connectionSnapshot();
+        assertThrows(OfficialCloudService.NotProvided.class,()->service.connectOfficial(ME));
         verify(accountService,never()).currentKeyOrNull();
         when(sites.baseUrl()).thenReturn("https://www.aiworkdeck.com");
         assertSame(mainland,service.connectOfficial(ME));
@@ -296,19 +297,28 @@ class OfficialCloudServiceTest {
         assertEquals(0, httpCalls);
     }
 
-    /** 国际桥接使用国际独立地址，绝不发给大陆。 */
+    /** 国际站没有官方案件库（dev-board#1659）：按站点判定，一次请求都不发，也绝不发给大陆。 */
     @Test
-    void internationalSiteBridgesToItsOwnCaseLibrary() {
+    void internationalSiteWithoutCaseServerNeverDials() {
         OfficialCloudService svc = service("", "https://www.workdeck.ai");
 
         connectedAccount("awdk_intl", "fp-intl");
-        assertTrue(svc.available());
-        assertEquals("https://case.workdeck.ai", svc.officialBaseUrl());
-        CloudConnection connection = svc.connectOfficial(ME);
-        assertEquals("https://case.workdeck.ai/api/auth/awdk-login", lastUrl);
-        assertEquals("https://case.workdeck.ai", connection.getServerUrl());
-        assertEquals("fp-intl", connection.getAccountFingerprint());
-        assertEquals(1, httpCalls);
+        assertFalse(svc.available());
+        assertNull(svc.officialBaseUrl());
+        assertThrows(OfficialCloudService.NotProvided.class, () -> svc.connectOfficial(ME));
+        assertThrows(OfficialCloudService.NotProvided.class, () -> svc.reconnectOfficial(ME));
+        svc.refreshDisplayName(ME, "Current account");
+        assertEquals(0, httpCalls);
+        assertTrue(rows.isEmpty());
+    }
+
+    /** 未登录照旧回 4011（账户提示），不被「本站没有案件库」盖掉。 */
+    @Test
+    void internationalSiteSignedOutStillReportsAccountRequired() {
+        OfficialCloudService svc = service("", "https://www.workdeck.ai");
+        var ex = assertThrows(com.checkba.service.account.AccountException.class, () -> svc.connectOfficial(ME));
+        assertEquals(com.checkba.service.account.AccountException.Kind.NOT_CONNECTED, ex.getKind());
+        assertEquals(0, httpCalls);
     }
 
     @Test

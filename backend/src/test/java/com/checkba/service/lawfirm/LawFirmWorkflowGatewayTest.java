@@ -39,6 +39,16 @@ class LawFirmWorkflowGatewayTest {
             verifyNoInteractions(service);
         } finally {server.stop(0);}
     }
+    /** B4：本站没有官方案件库 → 一句「本站暂未提供律所云端」（IllegalArgumentException，界面照常显示），不是服务器内部错误、不回落本机。 */
+    @Test void aSiteWithoutACaseServerSaysSoInsteadOfAnInternalError() {
+        var cloud=mock(OfficialCloudService.class);var account=mock(AccountService.class);var service=mock(LawFirmWorkflowService.class);
+        when(account.accountFingerprintOrNull()).thenReturn("synthetic-a");
+        when(cloud.connectOfficial(1L)).thenThrow(new OfficialCloudService.NotProvided());
+        var gateway=new LawFirmWorkflowGateway(true,cloud,account,service,new ObjectMapper());
+        IllegalArgumentException e=assertThrows(IllegalArgumentException.class,()->gateway.execute(1L,"workflowOverview",Map.of()));
+        assertEquals("本站暂未提供律所云端",e.getMessage());
+        verifyNoInteractions(service);
+    }
     @Test void disconnectedLocalAccountNeverUsesLocalWorkflowService() {
         var cloud=mock(OfficialCloudService.class);var account=mock(AccountService.class);var service=mock(LawFirmWorkflowService.class);
         var gateway=new LawFirmWorkflowGateway(true,cloud,account,service,new ObjectMapper());

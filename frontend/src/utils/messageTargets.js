@@ -21,5 +21,7 @@ export function normalizeMessageTarget(raw) {
   if (raw.kind === 'agent' && project && key(raw.conversationId)) return { kind: 'agent', conversationId: key(raw.conversationId), ...common }
   if (raw.kind === 'client-agent' && project) return { kind: 'client-agent', ...common }
   if (raw.kind === 'calendar' && key(raw.recordId)) return { kind: 'calendar', recordId: key(raw.recordId), ...common }
+  // dev-board#2509: one run of a standing instruction (交办); recordId is the run id, the entry names its output file
+  if (raw.kind === 'assignment' && project && id(raw.recordId)) return { kind: 'assignment', recordId: id(raw.recordId), ...common }
   return null
 }

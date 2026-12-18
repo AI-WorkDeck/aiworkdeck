@@ -39,6 +39,12 @@ public class EvalCase {
     public boolean nativeProtocol;
     /** Agent 模式：AGENT（默认）/ PLAN / ASK */
     public String mode = "AGENT";
+    /** 可选：会话作用域（ConversationIssuanceService 的 scope，如交办运行的 "assignment"）；缺省 null = 普通对话 */
+    public String conversationScope;
+    /** 项目类型（Project.projectType，如 LOOSE_FILES / SCRATCH）；null = 普通项目。交办工具按它决定下不下发。 */
+    public String projectType;
+    /** 假装插件声明了这些 read 工具（见 RecordingToolRegistry#setFakeDeclaredReadTools）。 */
+    public List<String> fakeDeclaredReadTools;
     /** 用户输入 */
     public String userInput;
     /** Optional synthetic assembled history; null preserves legacy replay setup. Never loads real history. */

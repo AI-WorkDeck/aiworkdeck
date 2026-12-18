@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { normalizeMessageTarget } from '../../src/utils/messageTargets.js'
 import { mentionsAssistant } from '../../src/utils/assistantMention.js'
+import { isFailedAssignmentNotice, assignmentTriggerLabel } from '../../src/utils/assignmentNotice.js'
 import zh from '../../src/locales/zh-CN/messageCenter.js'
 const require = createRequire(import.meta.url)
 const { JSDOM } = require('jsdom'), { parse } = require('@vue/compiler-sfc')
@@ -19,7 +20,7 @@ const script = source.script.content.replace(/^import .*$/gm, '').replace('expor
 const tick = async () => { await new Promise(resolve => setImmediate(resolve)); await Vue.nextTick() }
 const deferred = () => { let resolve, reject; const promise = new Promise((yes,no) => { resolve = yes; reject = no }); return { promise, resolve, reject } }
 const conv = (extra = {}) => ({id:'c1',title:'测试项目群',type:'GROUP',role:'OWNER',unreadCount:2,...extra})
-async function mount(t, { conversations = [conv()], notices = [], override, selfId = 7, projectId = null, inviteProject = null, activeFileIds = [], openProjects = null, openTarget = null } = {}) {
+async function mount(t, { conversations = [conv()], notices = [], override, selfId = 7, projectId = null, inviteProject = null, activeFileIds = [], openProjects = null, openTarget = null, accountLinked = false } = {}) {
   let identity = 'account-one'; const calls = [], targets = [], events = new Map(), state = { messages: [], status: null, conversations, notices }
   const request = async (action, params, project) => {
     calls.push({action,params:structuredClone(params),project})
@@ -39,9 +40,9 @@ async function mount(t, { conversations = [conv()], notices = [], override, self
     throw new Error(`unhandled ${action}:${im}`)
   }
   const uni = { $on(name,callback){events.set(name,callback)},$off(name){events.delete(name)},$emit(){} }
-  const options = new Function('MessageConversationPane','messageCenterRequest','messageCenterIdentity','normalizeMessageTarget','requireAccount','ACCOUNT_CHANGED_EVENT','uni','mentionsAssistant',script)(Child,request,()=>identity,normalizeMessageTarget,async()=>false,'account-changed',uni,mentionsAssistant)
+  const options = new Function('MessageConversationPane','messageCenterRequest','messageCenterIdentity','normalizeMessageTarget','requireAccount','ACCOUNT_CHANGED_EVENT','uni','mentionsAssistant','AssignmentEntryDetail','isFailedAssignmentNotice','assignmentTriggerLabel',script)(Child,request,()=>identity,normalizeMessageTarget,async()=>false,'account-changed',uni,mentionsAssistant,{ props:['notice','opening','canOpenAssignments'], template:'<div class="aed-stub">{{ notice.title }}</div>' },isFailedAssignmentNotice,assignmentTriggerLabel)
   let vm; const host=document.createElement('div');document.body.append(host)
-  const app=Vue.createApp({render:()=>Vue.h({...options,template:source.template.content},{currentProjectId:projectId,activeFileIds,inviteProject,openProjects,openTarget:openTarget||(async(...args)=>targets.push(args)),ref:value=>vm=value})})
+  const app=Vue.createApp({render:()=>Vue.h({...options,template:source.template.content},{currentProjectId:projectId,activeFileIds,inviteProject,openProjects,accountLinked,openTarget:openTarget||(async(...args)=>targets.push(args)),ref:value=>vm=value})})
   app.config.globalProperties.$t=(key,args)=>{let result=zh[key.split('.').at(-1)]||key; for(const[k,v]of Object.entries(args||{}))result=result.replace(`{${k}}`,v);return result}
   app.mount(host);t.after(()=>{app.unmount();host.remove()});await tick();clearInterval(vm._poll)
   return {host,vm,calls,targets,state,accountChanged(){identity='account-two';events.get('account-changed')()},request}
@@ -254,4 +255,57 @@ test('C14: in a project group the assistant answers only when called with @; fai
  for(const text of ['@助手 总结一下','@项目助手 再说一遍']){type(f,text);await f.vm.sendMessage();await tick()}
  assert.equal(f.calls.filter(c=>c.params.action==='agentReply').length,2)
  assert.equal(Object.keys(f.vm.current.failures).length,1,'only the latest failure is shown')
+})
+
+// dev-board#2509: a standing-instruction entry takes over the detail; the generic hint and 去处理 button are not shown.
+test('assignment entries render their own detail without the generic pending hint or business button',async t=>{
+ const notice={id:'local:assignment:41',sourceId:'assignment',title:'对方来件摘要',body:'已出摘要和风险清单',sourceName:'交办',actionState:'pending',target:{kind:'assignment',projectId:3,recordId:41}}
+ const f=await mount(t,{notices:[notice]});f.host.querySelectorAll('[role=tab]')[2].click();await tick();f.host.querySelector('.inbox-row').click();await tick()
+ assert.ok(f.host.querySelector('.aed-stub'));assert.doesNotMatch(f.host.textContent,/阅读通知不会代替业务确认/);assert.equal(f.host.querySelector('.notice-actions'),null)
+ f.vm.onAssignmentDecided(f.vm.selectedNotice,{decision:'ACCEPTED'});await tick();assert.equal(f.vm.selectedNotice.actionState,'done');assert.ok(f.host.querySelector('.aed-stub'))
+})
+// dev-board#2509 walk (F4): two interrupted runs looked exactly like finished ones (same icon, 「待处理」, no file name).
+test('a failed assignment entry is marked as not finished and names what started it',async t=>{
+ const ok={id:'local:assignment:41',sourceId:'assignment',kind:'ASSIGNMENT_REPORT',title:'答辩状摘要',body:'已出摘要',sourceName:'交办',actionState:'pending',target:{kind:'assignment',projectId:3,recordId:41}}
+ const failed={id:'local:assignment:42',sourceId:'assignment',kind:'ASSIGNMENT_FAILED',title:'来件摘要',body:'应用退出时这次运行被中断。',sourceName:'交办',actionState:'pending',target:{kind:'assignment',projectId:3,recordId:42,triggerLabel:'鉴定申请书.docx'}}
+ const f=await mount(t,{notices:[ok,failed]});f.host.querySelectorAll('[role=tab]')[2].click();await tick()
+ const rows=[...f.host.querySelectorAll('.inbox-row')]
+ const failedRow=rows.find(r=>r.textContent.includes('来件摘要')),okRow=rows.find(r=>r.textContent.includes('答辩状摘要'))
+ assert.ok(failedRow.querySelector('.row-icon.is-failed'));assert.equal(okRow.querySelector('.row-icon.is-failed'),null)
+ assert.ok(failedRow.querySelector('.row-pending.is-failed'));assert.equal(failedRow.querySelector('.row-pending').textContent.trim(),'assignments.entry.failed')
+ assert.equal(okRow.querySelector('.row-pending').textContent.trim(),'待处理')
+ assert.equal(failedRow.querySelector('.row-preview').textContent.trim(),'鉴定申请书.docx · 应用退出时这次运行被中断。')
+})
+// F3: clicking 「交办完成：…」 opens that entry in the message center.
+test('focusing a notice opens its tab, selects it and marks it read',async t=>{
+ const entry={id:'local:assignment:43',sourceId:'assignment',title:'延期举证申请',body:'已出初稿',sourceName:'交办',actionState:'pending',target:{kind:'assignment',projectId:3,recordId:43}}
+ const f=await mount(t,{notices:[entry]})
+ assert.equal(f.vm.category,'conversations')
+ f.vm.focusNotice('local:assignment:43');await tick()
+ assert.equal(f.vm.category,'pending');assert.equal(f.vm.selection,'local:assignment:43');assert.ok(f.host.querySelector('.aed-stub'))
+ assert.ok(f.calls.some(c=>c.action==='read'&&c.params.id==='local:assignment:43'))
+})
+
+// P5: three cloud states. 'none' = the site has no case server (says nothing); 'unavailable' with a linked account =
+// one quiet line and 重试; signed out / expired credential = the red error with 连接账号, as before.
+const cloudList = (cloudStatus, cloudError) => (action, params, state) => action === 'list' ? { conversations: [], notifications: structuredClone(state.notices), counts: {}, projects: [], cloudStatus, ...(cloudError ? { cloudError } : {}) } : undefined
+test('no case server at all: nothing is said, no buttons',async t=>{
+ const f=await mount(t,{conversations:[],override:cloudList('none'),accountLinked:true})
+ assert.equal(f.host.querySelector('.center-error'),null);assert.equal(f.host.querySelector('.cloud-quiet'),null)
+})
+test('case server unreachable with a linked account: one quiet line with 重试, no 连接账号',async t=>{
+ const f=await mount(t,{conversations:[],override:cloudList('unavailable','云端消息中心暂不可用'),accountLinked:true})
+ assert.equal(f.host.querySelector('.center-error'),null)
+ const line=f.host.querySelector('.cloud-quiet');assert.ok(line)
+ assert.deepEqual([...line.querySelectorAll('button')].map(b=>b.textContent.trim()),[zh.retry])
+ const before=f.calls.filter(c=>c.action==='list').length;line.querySelector('button').click();await tick()
+ assert.equal(f.calls.filter(c=>c.action==='list').length,before+1)
+})
+test('signed out, or an expired credential: the red error and 连接账号 stay',async t=>{
+ for (const [linked,error] of [[false,'云端消息中心暂不可用'],[true,'云端账户凭据已失效，请重新连接账户']]) {
+  const f=await mount(t,{conversations:[],override:cloudList('unavailable',error),accountLinked:linked})
+  const box=f.host.querySelector('.center-error');assert.ok(box,error)
+  assert.ok(box.textContent.includes(error));assert.equal(box.querySelectorAll('button').length,2)
+  assert.equal(f.host.querySelector('.cloud-quiet'),null)
+ }
 })
