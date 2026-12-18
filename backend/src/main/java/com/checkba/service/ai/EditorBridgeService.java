@@ -572,13 +572,13 @@ public class EditorBridgeService {
         return new WriteMark(token, null, null);
     }
 
+    /** How long the stream-end flush receipt is awaited: the page's own flush budget (10 s) plus margin (dev-board#2407). */
+    static long STREAM_END_RECEIPT_TIMEOUT_MS = 12_000;
+
     /**
      * doc_stream_end: register the editor's flush receipt (it answers on /editor-result with this id once the tail
      * is written). Until then the turn's last write is unknown. Nothing waits on it; a run's end cancels it.
      */
-    /** How long the stream-end flush receipt is awaited: the page's own flush budget (10 s) plus margin (dev-board#2407). */
-    static long STREAM_END_RECEIPT_TIMEOUT_MS = 12_000;
-
     public String expectStreamEndReceipt(String conversationId) {
         String receiptId = UUID.randomUUID().toString();
         CompletableFuture<EditorActionResult> future = new CompletableFuture<>();
