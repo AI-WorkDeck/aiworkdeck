@@ -123,9 +123,9 @@ class OrchestratorAssignmentRunner implements AssignmentRunner {
         if (state == null || AgentRunStateService.RunStatus.RUNNING.name().equals(state)) return Poll.running();
         ProjectAiMessage last = lastAssistant(conversation);
         if (AgentRunStateService.RunStatus.FINISHED.name().equals(state)) {
-            // 草稿只用最后一轮的回答（走查 B1）；重启后拿不到就从落库的整段按固定规则取
+            // 草稿只用最后一轮的回答（走查 B1）；重启后拿不到就用落库的整段
             String text = AssignmentPrompt.finalAnswer(orchestrator.takeAssignmentFinalAnswer(conversation),
-                    last == null ? "" : last.getContent());
+                    last == null ? "" : last.getContent(), run.getEntryTag());
             return text.isBlank() ? Poll.failed(AssignmentTexts.EMPTY, null) : Poll.finished(text);
         }
         if (AgentRunStateService.RunStatus.AWAITING_INPUT.name().equals(state)) {

@@ -443,11 +443,10 @@ public class AssignmentCost {
     }
 
     /**
-     * 命中提示缓存的输入按输入价的几分之几估（走查 B3）。厂商的缓存读价是输入价的 1/10（Anthropic、DeepSeek 命中、
-     * 新一代 OpenAI）到 1/4（Gemini 等）；取 1/4 这一头：估算仍是上沿，但不再把八成以上命中缓存的长对话按全价算。
-     * 只有少数旧模型（缓存价 1/2）会被低估，最多低估到实价的约六成；结清后一律换成实数。
+     * 命中提示缓存的输入按全价估（复审 9 R9-4）：估算只能偏高、不能偏低（上限闸靠它）。各家缓存读价从 1/10 到不打折都有，
+     * 价目表里也没有按模型核实过的缓存读价，所以不打折。结清后一律换成实数。
      */
-    static final BigDecimal CACHE_READ_SHARE = new BigDecimal("0.25");
+    static final BigDecimal CACHE_READ_SHARE = BigDecimal.ONE;
     /** 写入缓存按输入价的 1.25 倍（Anthropic / Qwen 显式缓存）。 */
     static final BigDecimal CACHE_WRITE_SHARE = new BigDecimal("1.25");
 
@@ -476,7 +475,7 @@ public class AssignmentCost {
     }
 
     /**
-     * 输入部分按缓存折扣后的价钱占全价的比例：(未命中 + 命中 × 1/4 + 写入 × 1.25) / 输入总数。
+     * 输入部分占全价的比例：(未命中 + 命中 × 1 + 写入 × 1.25) / 输入总数，不会小于 1。
      * 没回缓存字段的行（null）按全价——宁可估高，不当成命中。
      */
     static BigDecimal inputShare(TokenUsage t, int prompt) {

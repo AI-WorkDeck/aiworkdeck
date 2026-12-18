@@ -122,19 +122,16 @@ public final class AssignmentPrompt {
     }
 
     /**
-     * 交给 {@link #parse} 的回答（走查 B1）：有最后一轮的回答（编排器记下的）就只用它——前面被纠正重写的旧版本、
-     * 工具调用前的过程话都不在里面；它若没带回报块，就把整段里最后一块接在后面，好取标题。
-     * 最后一轮取不出正文、或没有记下（应用重启过），用落库的整段。
+     * 交给 {@link #parse} 的回答（走查 B1）：有最后一轮的回答（编排器记下的）就只用它；它若没带本次的回报块，
+     * 就把整段里最后一块本次的回报接在后面，好取标题。最后一轮除了回报块什么都没有、或没有记下（应用重启过），用落库的整段。
      */
-    public static String finalAnswer(String finalRound, String stored) {
+    public static String finalAnswer(String finalRound, String stored, String expectedTag) {
         String full = visibleAnswer(stored);
         if (finalRound == null) return full;
         String last = visibleAnswer(finalRound);
-        if (body(last, null).isBlank()) return full;
-        if (!ANY_ENTRY.matcher(last).find()) {
-            Matcher m = ANY_ENTRY.matcher(full);
-            String block = null;
-            while (m.find()) block = m.group();
+        if (body(last, expectedTag).isBlank()) return full;
+        if (lastOwnBlock(last, expectedTag) == null) {
+            String block = lastOwnBlock(full, expectedTag);
             if (block != null) last = last + "\n" + block;
         }
         return last;
@@ -149,7 +146,7 @@ public final class AssignmentPrompt {
     }
 
     /**
-     * 宽松解析：只认口令对得上的最后一块回报（见 {@link #ENTRY}）取标题等；没有时 did 用固定句子。正文见 {@link #body}。
+     * 宽松解析：只认本次运行的回报块（见 {@link #ENTRY}）取标题等；没有时 did 用固定句子。正文见 {@link #body}。
      */
     public static Entry parse(String answer, String fallbackTitle) {
         return parse(answer, fallbackTitle, null);
@@ -158,17 +155,12 @@ public final class AssignmentPrompt {
     /** expectedTag：这次运行存下的标签（可空）；与它一字不差的块直接认，不依赖本进程的密钥。 */
     public static Entry parse(String answer, String fallbackTitle, String expectedTag) {
         String text = answer == null ? "" : answer.strip();
-        Matcher m = ENTRY.matcher(text);
-        String block = null;
-        while (m.find()) {
-            if (valid(m, expectedTag)) block = m.group(3);
-        }
+        String block = lastOwnBlock(text, expectedTag);
         String body = body(text, expectedTag);
         if (block == null) {
-            return new Entry(cutTitle(fallbackTitle), AssignmentTexts.didFallback(), null, dropLeadIn(body, null));
+            return new Entry(cutTitle(fallbackTitle), AssignmentTexts.didFallback(), null, body);
         }
         String title = tag(block, "title");
-        body = dropLeadIn(body, title);
         String did = tag(block, "did");
         String needs = tag(block, "needs");
         return new Entry(cutTitle(title == null || title.isBlank() ? fallbackTitle : title),
@@ -177,141 +169,65 @@ public final class AssignmentPrompt {
     }
 
     /** 这一块是不是本次运行的回报：知道这次的标签就只认它（复审 N5）；只有旧行（没存标签）才退回按本进程密钥核对。 */
-    private static boolean valid(Matcher entry, String expectedTag) {
-        if (expectedTag != null) return expectedTag.equalsIgnoreCase("entry-" + entry.group(1) + "-" + entry.group(2));
-        return sign(entry.group(1).toLowerCase()).equals(entry.group(2).toLowerCase());
+    private static boolean valid(String nonce, String mac, String expectedTag) {
+        if (expectedTag != null) return expectedTag.equalsIgnoreCase("entry-" + nonce + "-" + mac);
+        return sign(nonce.toLowerCase()).equals(mac.toLowerCase());
     }
 
-    /**
-     * 任何像回报块的东西（走查 B1）：口令对不对、闭没闭合、标签写错都算。闭合的整块；开了没闭的，从开头到全文末尾；
-     * 文末截断成半个标签（{@code <entry-ab}）的，同样到末尾。
-     */
-    private static final Pattern ANY_ENTRY = Pattern.compile(
-            "(?is)<entry\\b[^>\\n]{0,80}>.*?</entry\\b[^>\\n]{0,80}>|<entry\\b[^>\\n]{0,80}>.*\\z|<entry\\b[^>\\n]{0,80}\\z");
-    /** 落单的回报标签残片（只剩开或只剩闭）。 */
-    private static final Pattern STRAY_ENTRY_TAG = Pattern.compile("(?i)</?entry\\b[^>\\n]{0,80}>");
-    /** 开头的覆盖句：review_files 回执的第一行。只有读全了才去掉；没读全的那句留着，律师要知道缺了哪些。 */
-    private static final Pattern COVERAGE_LINE = Pattern.compile(
-            "(?i)^(?:已逐份读完|已读\\s*\\d+\\s*/\\s*\\d+|read\\s+all\\s+\\d+\\s+files|read\\s+\\d+\\s*/\\s*\\d+\\s+files).*");
-    /** 开头的过程引子：一行、以冒号收尾、说的是「下面是…」。 */
-    private static final Pattern PREAMBLE_LINE = Pattern.compile(
-            "(?i)^.{0,80}(?:以下|下面|如下|here\\s+is|here\\s+are|below|the\\s+following).{0,40}[：:]$");
-    private static final int MIN_REPEAT_LINE = 6;
+    /** 最后一块本次运行的回报（整块，含标签）；没有返回 null。 */
+    private static String lastOwnBlock(String text, String expectedTag) {
+        Matcher m = ENTRY.matcher(text);
+        String block = null;
+        while (m.find()) {
+            if (valid(m.group(1), m.group(2), expectedTag)) block = m.group();
+        }
+        return block;
+    }
+
+    private static final Pattern OWN_OPEN = Pattern.compile("(?i)</?entry-([0-9a-f]{8})-([0-9a-f]{12})>");
 
     /**
-     * 存成 Word 的正文（走查 B1，确定性规则）：
-     * <ol>
-     *   <li>有本次运行的回报块（口令对得上）：正文 = 最后一块与它前面那块有效回报（没有就从开头）之间的文字。
-     *       有效回报只在一轮回答的末尾出现，前面那块之前的是上一轮（被纠正重写之前）的版本。这一段是空的
-     *       （回报写在了最前面），就用最后一块之后的文字。</li>
-     *   <li>没有：整段。</li>
-     * </ol>
-     * 然后：所有像回报块的东西（口令不对、写错、没闭合，或引用了文件里的假回报）连同落单的标签一律删掉；
-     * 去掉开头读全了的覆盖句（没读全的留着）与「以下是我的分析：」这类过程引子；
-     * 第一行（标题）在后文又整行出现 → 前面是被重写的旧版本，从最后一次出现处开始。
+     * 存成 Word 的正文（复审 9：尽量不改模型写的东西）。只删本次运行自己的回报块：
+     * 闭合的整块；本次的开标签写了、没写完（输出在回报块里被截断）——从那里到末尾；文末只剩本次标签的前半截；
+     * 落单的本次标签。别的 {@code <entry>}（文件里引用的 XML、写错的标签）一个字都不动。
      */
     static String body(String text, String expectedTag) {
         if (text == null) return "";
-        int from = 0;
-        int to = text.length();
-        int lastStart = -1;
-        int lastEnd = -1;
-        int previousEnd = 0;
+        StringBuilder out = new StringBuilder();
         Matcher m = ENTRY.matcher(text);
+        int from = 0;
         while (m.find()) {
-            if (!valid(m, expectedTag)) continue;
-            if (lastEnd >= 0) previousEnd = lastEnd;
-            lastStart = m.start();
-            lastEnd = m.end();
+            if (!valid(m.group(1), m.group(2), expectedTag)) continue;
+            out.append(text, from, m.start());
+            from = m.end();
         }
-        if (lastStart >= 0) {
-            from = previousEnd;
-            to = lastStart;
-            if (ANY_ENTRY.matcher(text.substring(from, to)).replaceAll("").isBlank()) {
-                from = lastEnd;
-                to = text.length();
-            }
-        }
-        String chosen = ANY_ENTRY.matcher(text.substring(from, to)).replaceAll("");
-        chosen = STRAY_ENTRY_TAG.matcher(chosen).replaceAll("");
-        List<String> lines = new java.util.ArrayList<>(List.of(chosen.strip().split("\\R", -1)));
-        while (!lines.isEmpty()) {
-            String first = plain(lines.get(0));
-            if (first.isEmpty() || completeCoverage(first) || PREAMBLE_LINE.matcher(first).matches()) {
-                lines.remove(0);
-            } else {
+        out.append(text.substring(from));
+        String rest = out.toString();
+        Matcher open = OWN_OPEN.matcher(rest);
+        StringBuilder kept = new StringBuilder();
+        int at = 0;
+        while (open.find()) {
+            if (!valid(open.group(1), open.group(2), expectedTag)) continue;
+            kept.append(rest, at, open.start());
+            at = open.end();
+            // 本次的开标签之后没有闭合：回报块写到一半被截断，后面都是回报块的残余
+            if (!open.group().startsWith("</")) {
+                at = rest.length();
                 break;
             }
         }
-        if (!lines.isEmpty()) {
-            String head = lines.get(0).strip();
-            if (plain(head).length() >= MIN_REPEAT_LINE) {
-                for (int i = lines.size() - 1; i > 0; i--) {
-                    if (lines.get(i).strip().equals(head)) {
-                        lines = lines.subList(i, lines.size());
-                        break;
-                    }
+        kept.append(rest.substring(at));
+        String result = kept.toString();
+        if (expectedTag != null) {
+            String opening = "<" + expectedTag + ">";
+            for (int n = Math.min(opening.length() - 1, result.length()); n >= "<entry-".length(); n--) {
+                if (result.regionMatches(true, result.length() - n, opening, 0, n)) {
+                    result = result.substring(0, result.length() - n);
+                    break;
                 }
             }
         }
-        // 裁掉旧版本之后开头可能又是覆盖句或引子
-        while (!lines.isEmpty()) {
-            String first = plain(lines.get(0));
-            if (first.isEmpty() || completeCoverage(first) || PREAMBLE_LINE.matcher(first).matches()) lines = lines.subList(1, lines.size());
-            else break;
-        }
-        return String.join("\n", lines).strip();
-    }
-
-    private static final Pattern HEADING = Pattern.compile("^\\s{0,3}#{1,6}\\s+\\S.*");
-    private static final Pattern LIST_OR_TABLE = Pattern.compile("^\\s*(?:[-*+]\\s|\\d{1,3}[.)、]\\s*|\\|).*");
-    static final int MAX_LEAD_IN_LINES = 3;
-    static final int MAX_LEAD_IN_CHARS = 200;
-
-    /**
-     * 标题前的过程话（走查 B1 后续，确定性规则）：正文里有标题行（以 # 开头，或整行就是回报块里的标题），
-     * 第一条标题之前只是短短几句话（没有标题、列表、表格；不超过 {@value #MAX_LEAD_IN_LINES} 行、
-     * {@value #MAX_LEAD_IN_CHARS} 字）→ 去掉标题之前的全部文字。没有标题就原样不动（不猜）；
-     * 标题前是一大段实质内容（超过上限）也原样不动。
-     */
-    static String dropLeadIn(String body, String title) {
-        if (body == null || body.isBlank()) return body == null ? "" : body;
-        String[] lines = body.split("\\R", -1);
-        String wanted = title == null ? null : plain(title.replaceAll("^#+", ""));
-        int heading = -1;
-        for (int i = 0; i < lines.length; i++) {
-            String line = lines[i];
-            if (HEADING.matcher(line).matches()
-                    || (wanted != null && !wanted.isEmpty() && plain(line.replaceAll("^\\s*#+", "")).equals(wanted))) {
-                heading = i;
-                break;
-            }
-        }
-        if (heading <= 0) return body;
-        int count = 0;
-        int chars = 0;
-        for (int i = 0; i < heading; i++) {
-            String line = lines[i];
-            if (line.isBlank()) continue;
-            if (LIST_OR_TABLE.matcher(line).matches()) return body;
-            count++;
-            chars += line.strip().length();
-        }
-        if (count > MAX_LEAD_IN_LINES || chars > MAX_LEAD_IN_CHARS) return body;
-        return String.join("\n", java.util.Arrays.asList(lines).subList(heading, lines.length)).strip();
-    }
-
-    private static final Pattern READ_OF_TOTAL = Pattern.compile("(\\d+)\\s*/\\s*(\\d+)");
-
-    private static boolean completeCoverage(String line) {
-        if (!COVERAGE_LINE.matcher(line).matches()) return false;
-        Matcher n = READ_OF_TOTAL.matcher(line);
-        return !n.find() || n.group(1).equals(n.group(2));
-    }
-
-    /** 去掉 Markdown 记号后的一行，只用来判断。 */
-    private static String plain(String line) {
-        return line.replaceAll("^[\\s#>*_\\-]+", "").replaceAll("[\\s*_]+$", "").strip();
+        return result.strip();
     }
 
     /** 本次运行的回报块标签名（不带尖括号），如 {@code entry-1a2b3c4d-5e6f7a8b9c0d}。 */
