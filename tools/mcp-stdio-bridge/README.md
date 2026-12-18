@@ -9,7 +9,7 @@ Connects stdio-only MCP clients (Claude Desktop, Grok Build (formerly Cursor), a
 
 ## Requirements
 
-- [AI WorkDeck desktop](https://github.com/AI-WorkDeck/aiworkdeck/releases/latest) running locally with **Settings → MCP → Local MCP service** enabled.
+- [AI WorkDeck desktop](https://github.com/AI-WorkDeck/aiworkdeck/releases/latest) running locally with **Local MCP service** turned on (**Settings → External Tool Connections (MCP)**).
 - Node.js 18+ (note: the desktop app also bundles this bridge internally, so Node.js is not required if you copy the in-app configuration snippet).
 
 ## Usage
