@@ -23,14 +23,19 @@ const child = component('MessageConversationPane', 'MessageConversationPane'), p
 const targetsCode = read('utils/messageTargets.js').replace('export function', 'function')
 const CONNECT = '请先连接 AI WorkDeck 账户'
 
+// Values written into the inline <script> below: JSON, with the characters that could end the script element or
+// break a JS string literal escaped (CodeQL js/bad-code-sanitization).
+const UNSAFE = { '<': '\\u003C', '>': '\\u003E', '/': '\\u002F', '\u2028': '\\u2028', '\u2029': '\\u2029' }
+const scriptJson = value => JSON.stringify(value).replace(/[<>/\u2028\u2029]/g, c => UNSAFE[c])
+
 function page(role) {
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>body{margin:0}#app{height:100vh}${child.css}${parent.css}</style></head><body><div id="app"></div><script src="/vue.js"></script><script>
 const listeners=new Map();const uni={$on:(e,f)=>{if(!listeners.has(e))listeners.set(e,new Set());listeners.get(e).add(f)},$off:(e,f)=>listeners.get(e)?.delete(f),$emit:(e)=>{for(const f of listeners.get(e)||[])f()}};
 const ACCOUNT_CHANGED_EVENT='account-changed';const requireAccount=async()=>false;const messageCenterIdentity=()=>'synthetic-client';const mentionsAssistant=()=>false;
-const getCurrentUser=()=>({id:3,role:${JSON.stringify(role)}});
+const getCurrentUser=()=>({id:3,role:${scriptJson(role)}});
 const messageCenterRequest=async(action,params={},projectId)=>{const response=await fetch('/api/message-center/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,params,projectId})});const data=await response.json();if(!response.ok)throw new Error(data.message);return data};
 ${targetsCode}${child.js}const AssignmentEntryDetail={props:['notice','opening','canOpenAssignments'],render:()=>null};const isFailedAssignmentNotice=()=>false;const assignmentTriggerLabel=()=>'';${parent.js}
-const i18n=${JSON.stringify(zh)};const app=Vue.createApp({render:()=>Vue.h(MessageCenterPane,{currentProjectId:9,openTarget:async()=>{},onVnodeMounted:(vn)=>{window.pane=vn.component.proxy}})});app.config.globalProperties.$t=(key,args)=>{let text=i18n[key.split('.').at(-1)]||key;for(const [k,v]of Object.entries(args||{}))text=text.replace('{'+k+'}',v);return text};window.vm=app.mount('#app');</script></body></html>`
+const i18n=${scriptJson(zh)};const app=Vue.createApp({render:()=>Vue.h(MessageCenterPane,{currentProjectId:9,openTarget:async()=>{},onVnodeMounted:(vn)=>{window.pane=vn.component.proxy}})});app.config.globalProperties.$t=(key,args)=>{let text=i18n[key.split('.').at(-1)]||key;for(const [k,v]of Object.entries(args||{}))text=text.replace('{'+k+'}',v);return text};window.vm=app.mount('#app');</script></body></html>`
 }
 
 async function render(t, role) {
