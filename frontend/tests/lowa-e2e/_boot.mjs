@@ -110,7 +110,7 @@ export async function launchBrowser(puppeteer, { headed = false } = {}) {
   // 改造前 apply_house_style 在 150 页上要跑几分钟，默认值会把基线直接打成
   // ProtocolError；改造后单条命令已不会冻住主线程这么久（150 页 apply_house_style
   // 约 18s），但保留大预算，让回归时大文档组能量出真实数字而不是死在协议层。
-  return puppeteer.launch({ executablePath: CHROME, headless: headed ? false : 'new', protocolTimeout: 600000, args: ['--no-sandbox', '--disable-dev-shm-usage'] })
+  return puppeteer.launch({ executablePath: CHROME, headless: headed ? false : 'new', protocolTimeout: 600000, args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-mock-keychain', '--password-store=basic'] })
 }
 
 // 每次引擎启动的时限（PR #2363 的 CI 里有一次启动卡住 9 分钟，被当成作业超时报出）。用 Node 计时器而不是
