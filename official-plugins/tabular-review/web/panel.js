@@ -645,40 +645,62 @@
     return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes());
   }
   /**
+   * extract.passage 与 docs.* 共用宿主每（插件，用户）每分钟 300 次的额度（PLUGIN_SPEC §8.4）。导出取上下文在一分钟里
+   * 最多用 PASSAGE_PER_MIN 次，其余额度留给确认 / 修改 / 存视图；右侧栏的单次读取也记进来但不拦。
+   */
+  const PASSAGE_PER_MIN = 120;
+  const PASSAGE_BEFORE = 400; // 右侧栏与导出同一个前文长度：条款号从前文里找，长度不同位置就随谁先取而变
+  const passageTimes = [];
+  function passageBudget() {
+    const now = Date.now();
+    while (passageTimes.length && now - passageTimes[0] > 60000) passageTimes.shift();
+    return PASSAGE_PER_MIN - passageTimes.length;
+  }
+  /**
    * 导出前把每处引文的上下文取齐（出处表的“位置”要从前文里找条款号，film r1 #15）。已取过的复用；
-   * 同时最多 6 个请求；取不到的只是不写位置。
+   * 同时最多 6 个请求；超出本分钟的份额或遇到额度错误就停，这些不记成取不到（下次导出再取）。
+   * 返回 { done, total }：done 是已有结果的（取到，或宿主说引文不存在）。
    */
   async function loadPassagesFor(rows) {
-    const c = ctx(); const want = [];
+    const c = ctx(); const keys = new Map();
     rows.forEach((r) => {
       if (M.extOf(M.fileLabel(r, c).path) === 'pdf') return; // PDF 有页码，不用取
       c.cols.forEach((col) => {
         const cell = c.cells.get(M.cellKey(r.fileId, col.id));
         if (!cell || cell.basis !== 'clause') return;
         const qs = (cell.quotes || []).concat(cell.conflict && cell.conflict.kind === 'amended' ? cell.conflict.quotes || [] : []);
-        qs.forEach((q) => { const key = passageKey(r.fileId, q); const p = S.passages.get(key); if (!p || p.state === 'loading') want.push([r.fileId, q, key]); });
+        qs.forEach((q) => { const key = passageKey(r.fileId, q); if (!keys.has(key)) keys.set(key, [r.fileId, q, key]); });
       });
     });
-    const seen = new Set(); const list = want.filter(([, , k]) => (seen.has(k) ? false : seen.add(k)));
-    let next = 0;
+    const settled = (p) => p && (p.state === 'ok' || (p.state === 'err' && !p.retry));
+    const list = [...keys.values()].filter(([, , k]) => !settled(S.passages.get(k)));
+    let next = 0; let stop = false;
     const worker = async () => {
-      while (next < list.length) {
+      while (!stop && next < list.length) {
+        if (passageBudget() <= 0) { stop = true; break; }
         const [fid, q, key] = list[next++];
+        passageTimes.push(Date.now());
         const loc = q.locator || {};
         try {
-          const params = { tableId: S.T.id, fileId: fid, quote: loc.quote || q.text, before: 400, after: 200 };
+          const params = { tableId: S.T.id, fileId: fid, quote: loc.quote || q.text, before: PASSAGE_BEFORE, after: 200 };
           if (loc.occurrence) params.occurrence = loc.occurrence;
           const data = await B.passage(params);
-          if (!S.passages.has(key) || S.passages.get(key).state !== 'ok') S.passages.set(key, { state: 'ok', data, q });
-        } catch (e) { if (!S.passages.has(key)) S.passages.set(key, { state: 'err', q }); }
+          S.passages.set(key, { state: 'ok', data, q });
+        } catch (e) {
+          if (e && e.code === 'not_found') S.passages.set(key, { state: 'err', q });
+          else if (e && e.code === 'quota_exceeded') stop = true;
+        }
       }
     };
     await Promise.all(Array.from({ length: Math.min(6, list.length) }, worker));
+    let done = 0;
+    keys.forEach((v, k) => { if (settled(S.passages.get(k))) done++; });
+    return { done, total: keys.size };
   }
   async function exportAs(fmt, filtered) {
     const rows = filtered ? S.rows : M.activeRows(ctx());
     if (rows.length > 20) toast(t('panel.toast.exporting'));
-    await loadPassagesFor(rows);
+    const got = await loadPassagesFor(rows);
     const passageOf = (fid, q) => { const p = S.passages.get(passageKey(fid, q)); return p && p.state === 'ok' ? p.data : null; };
     const data = M.exportRows(ctx(), rows, t, { passageOf });
     const base = String(S.T.name || t('panel.title')).replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80) + (filtered ? t('panel.export.filteredSuffix') : '');
@@ -712,7 +734,9 @@
     }
     try {
       await window.awd.call('files.download', { name, data: bytes });
-      toast(t('panel.toast.exported', { f: name }));
+      // 没取齐的引文位置说清楚，不让出处表悄悄留空（review-2408 #1）
+      if (got.done < got.total) toast(t('panel.toast.exported', { f: name }) + (/^(zh|ja)/.test(locale) ? '。' : '. ') + t('panel.toast.whereSome', { x: got.done, y: got.total }), null, null, 10000);
+      else toast(t('panel.toast.exported', { f: name }));
     } catch (e) { toast(errText(e)); }
   }
 
@@ -803,7 +827,11 @@
     const cur = (R.cost && R.cost.currency) || (R.estimate && R.estimate.currency);
     const tot = M.tableCost(S.T && S.T.runs, R);
     if (tot && tot.runs > 1 && tot.cents > 0) {
-      const all = t('panel.cost.total', { c: money(tot.cents, tot.currency) });
+      // 只有表里每次运行都记进了账（格子上的 runId 都在账上、没有别的币种）才叫“全表合计”，否则说清是几次的合计
+      const known = new Set(S.T.runs.keys()); known.add(M.safeId(R.id, 'run'));
+      let whole = !tot.skipped;
+      if (whole) S.cells.forEach((c) => { if (c.runId != null && !known.has(M.safeId(c.runId, 'run'))) whole = false; });
+      const all = whole ? t('panel.cost.total', { c: money(tot.cents, tot.currency) }) : t('panel.cost.recorded', { n: tot.runs, c: money(tot.cents, tot.currency) });
       return mine > 0 && cur ? t('panel.cost.thisRun', { c: money(mine, cur) }) + ' · ' + all : all;
     }
     if (!(mine > 0) || !cur) return '';
@@ -819,10 +847,17 @@
       const id = M.safeId(R.id, 'run');
       const v = { cents: Math.round(cents * 100) / 100, currency: cur, settled: !!(R.cost && R.cost.settled) };
       const prev = T.runs.get(id);
+      T.unsavedRuns = T.unsavedRuns || new Set();
       if (!prev || prev.cents !== v.cents || prev.currency !== v.currency || prev.settled !== v.settled) {
         T.runs.set(id, Object.assign({ at: R.finishedAt || new Date().toISOString() }, v));
-        B.patch(T.id, { ['run:' + id]: T.runs.get(id) }).then((res) => { (res && res.entries || []).forEach((e) => T.versions.set(e.key, e.version)); })
-          .catch(() => { T.ledgerReadOnly = true; }); // 只读成员写不进：只显示本次的花费
+        T.unsavedRuns.add(id);
+      }
+      // 之前没写进去的（额度、网络）这次一并补记；只有没有写权限才不再写
+      if (T.unsavedRuns.size) {
+        const ids = [...T.unsavedRuns]; const set = {};
+        ids.forEach((k) => { set['run:' + k] = T.runs.get(k); });
+        B.patch(T.id, set).then((res) => { ids.forEach((k) => T.unsavedRuns.delete(k)); (res && res.entries || []).forEach((e) => T.versions.set(e.key, e.version)); })
+          .catch((e) => { if (e && e.code === 'permission_denied') T.ledgerReadOnly = true; }); // 只读成员写不进：只显示本次的花费
       }
     }
     const calls = R.counts && R.counts.calls;
@@ -1188,12 +1223,14 @@
   async function fetchPassage(fileId, q, key) {
     const loc = q.locator || {};
     try {
-      const params = { tableId: S.T.id, fileId, quote: loc.quote || q.text, before: 200, after: 200 };
+      const params = { tableId: S.T.id, fileId, quote: loc.quote || q.text, before: PASSAGE_BEFORE, after: 200 };
       if (loc.occurrence) params.occurrence = loc.occurrence;
+      passageTimes.push(Date.now());
       const data = await B.passage(params);
       S.passages.set(key, { state: 'ok', data, q });
     } catch (e) {
-      S.passages.set(key, { state: 'err', q });
+      // 只有“引文不存在”是定论；额度、网络错误这次先不显示，导出时会再取
+      S.passages.set(key, { state: 'err', q, retry: !(e && e.code === 'not_found') });
     }
     if (S.panel === 'cell') renderSide();
   }
@@ -1359,8 +1396,10 @@
   function lastRate() {
     const R = S.run;
     if (R && R.cost && R.estimate && R.estimate.calls > 0) {
-      const cents = R.cost.settled && R.cost.settledCents != null ? R.cost.settledCents : R.cost.estimateCents;
-      if (cents != null && cents > 0) return { centsPerCall: cents / Math.max(1, (R.counts && R.counts.calls) || R.estimate.calls), currency: R.cost.currency || R.estimate.currency };
+      // 没结算时 runCents 已按发出的调用折算，除以同一个调用数（取消的运行不能用整次估算除以已发的几次）
+      const calls = (R.counts && R.counts.calls) || 0;
+      const cents = M.runCents(R);
+      if (cents != null && cents > 0) return { centsPerCall: cents / (calls || R.estimate.calls), currency: R.cost.currency || R.estimate.currency };
     }
     return S.rate && S.rate.centsPerCall > 0 && S.rate.currency ? S.rate : null;
   }

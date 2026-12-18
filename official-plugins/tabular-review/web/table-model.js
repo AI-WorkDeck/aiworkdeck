@@ -226,7 +226,6 @@
     const base = { fs, cell, rv, locked, reconfirm };
     if (cell && cell.status === 'running') return Object.assign(base, { kind: 'running', cat: 'pending' });
     if (cell && cell.status === 'pending') return Object.assign(base, { kind: 'queued', cat: 'pending', old: cell.basis ? display(cell, col, rv, t) : null });
-    if (!cell && fs.live) return Object.assign(base, { kind: fs.live === 'running' ? 'running' : 'queued', cat: 'pending' });
     if (!cell || (cell.basis === 'not_read' && cell.failure && cell.failure.class === 'cancelled')) {
       if (locked) return Object.assign(base, { kind: 'answer', cat: rv.state, d: display(null, col, rv, t) });
       return Object.assign(base, { kind: 'notRun', cat: 'pending' });
@@ -425,17 +424,19 @@
     if (zh && zh.length) return { clause: zh[zh.length - 1] };
     const en = text.match(/\b(?:Clause|Section|Article)\s+\d+(?:\.\d+)*/gi);
     if (en && en.length) return { clause: en[en.length - 1] };
-    // 英文合同常见的编号段落：“5.1 Neither Party…”、“5. ASSIGNMENT”（行首的编号）
-    const num = [...text.matchAll(/(?:^|\n)[ \t]*(\d{1,2}(?:\.\d{1,2}){0,3})[.)]?[ \t]+(?=[A-Z])/g)];
-    if (num.length) return { clause: num[num.length - 1][1] };
+    // 英文合同常见的编号段落：“5.1 Neither Party…”、“5. ASSIGNMENT”。只认换行之后的（窗口开头不一定是行首），
+    // 而且要么是小数编号，要么是“N.”加全大写标题：行首的“30 Business Days”“12 March 2021”不是条款号
+    const num = [...text.matchAll(/\n[ \t]*(?:(\d{1,2}(?:\.\d{1,2}){1,3})[.)]?[ \t]+(?=[A-Z])|(\d{1,2})\.[ \t]+(?=[A-Z][A-Z]+\b))/g)];
+    if (num.length) { const m = num[num.length - 1]; return { clause: m[1] || m[2] }; }
     return '';
   }
 
-  /** PDF 文字层的硬换行：中日文之间直接接上，西文单词之间补一个空格（film r1 #15） */
+  /** PDF 文字层的硬换行：两边都是中日文（字或标点）时直接接上，其余一律补一个空格（film r1 #15） */
+  const CJK = /[\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef]/;
   function joinBreaks(text) {
     return String(text || '').replace(/[ \t]*\r?\n[ \t]*/g, (m, off, all) => {
       const a = all.charAt(off - 1); const b = all.charAt(off + m.length);
-      return /[A-Za-z0-9,;:]/.test(a) && /[A-Za-z0-9(]/.test(b) ? ' ' : '';
+      return !a || !b || (CJK.test(a) && CJK.test(b)) ? '' : ' ';
     });
   }
 
@@ -449,7 +450,8 @@
    */
   function scrollForColumn(o) {
     const k = o.index; const s = o.starts[k]; const e = o.ends[k];
-    if (s >= o.pos + o.fileW - 0.5 && e <= o.pos + o.view + 0.5) return { pos: o.pos, over: 0 };
+    // 已经整列可见：不动；表尾补过空白（最后几列）时空白要留着，否则浏览器把滚动位置拉回去
+    if (s >= o.pos + o.fileW - 0.5 && e <= o.pos + o.view + 0.5) return { pos: o.pos, over: Math.max(0, o.pos - Math.max(0, o.max)) };
     let next = s - o.fileW;
     if (s >= o.pos + o.fileW - 0.5) {
       for (let j = 0; j <= k; j++) { if (o.starts[j] - o.fileW >= e - o.view - 0.5) { next = o.starts[j] - o.fileW; break; } }
@@ -471,7 +473,7 @@
   }
   /**
    * 这张表一共花了多少：表里记下的每次运行（run:<id> 条目）加上眼前这次（同一 id 以眼前为准）。
-   * 只加同一币种；返回 { cents, currency, runs, settled }，没有可算的返回 null（film r1 #11）
+   * 只加同一币种；返回 { cents, currency, runs, settled, skipped }，skipped 是币种不同没加进去的次数；没有可算的返回 null（film r1 #11）
    */
   function tableCost(ledger, run) {
     const all = new Map();
@@ -479,9 +481,9 @@
     const cur = run && run.cost ? runCents(run) : null;
     const currency = (run && run.cost && run.cost.currency) || (run && run.estimate && run.estimate.currency) || ([...all.values()][0] || {}).currency;
     if (run && cur != null) all.set(safeId(run.id, 'run'), { cents: cur, currency, settled: !!run.cost.settled });
-    let cents = 0; let n = 0; let settled = true;
-    all.forEach((v) => { if (v.currency && currency && v.currency !== currency) return; cents += +v.cents || 0; n++; if (!v.settled) settled = false; });
-    return n ? { cents, currency, runs: n, settled } : null;
+    let cents = 0; let n = 0; let settled = true; let skipped = 0;
+    all.forEach((v) => { if (v.currency && currency && v.currency !== currency) { skipped++; return; } cents += +v.cents || 0; n++; if (!v.settled) settled = false; });
+    return n ? { cents, currency, runs: n, settled, skipped } : null;
   }
 
   /**

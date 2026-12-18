@@ -41,6 +41,7 @@
   "panel.cost.settled": "cost {c}",
   "panel.cost.thisRun": "this run about {c}",
   "panel.cost.total": "whole table about {c}",
+  "panel.cost.recorded": "{n} recorded runs about {c}",
 
   "panel.ai.signIn": "Sign in to run. Results already in the table are kept.",
   "panel.ai.noBalance": "Not enough balance to run. Results already in the table are kept.",
@@ -187,6 +188,7 @@
   "panel.export.docSub": "{n} files · {c} questions · exported {d}",
 
   "panel.toast.exported": "Download started: {f}",
+  "panel.toast.whereSome": "Clause locations looked up for {x} of {y} quotes; calls per minute are limited, so export again in a minute to fill in the rest",
   "panel.toast.exporting": "Preparing the export…",
   "panel.toast.deleted": "Deleted \"{c}\"",
   "panel.toast.undo": "Undo",

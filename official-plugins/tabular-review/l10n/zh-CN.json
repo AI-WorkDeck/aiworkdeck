@@ -41,6 +41,7 @@
   "panel.cost.settled": "花费 {c}",
   "panel.cost.thisRun": "本次约 {c}",
   "panel.cost.total": "全表合计约 {c}",
+  "panel.cost.recorded": "已记下的 {n} 次运行合计约 {c}",
 
   "panel.ai.signIn": "登录后才能运行。表里已有的结果都在。",
   "panel.ai.noBalance": "余额不足，充值后才能运行。表里已有的结果都在。",
@@ -187,6 +188,7 @@
   "panel.export.docSub": "{n} 份文件 · {c} 个问题 · 导出于 {d}",
 
   "panel.toast.exported": "已开始下载：{f}",
+  "panel.toast.whereSome": "已查 {x} / {y} 处引文的条款位置；每分钟的调用次数有上限，过一分钟再导出可补齐其余的",
   "panel.toast.exporting": "正在准备导出……",
   "panel.toast.deleted": "已删除“{c}”",
   "panel.toast.undo": "撤销",
