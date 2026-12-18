@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // 假宿主页面：把插件放进 sandbox="allow-scripts allow-forms" 的 iframe（没有 allow-same-origin，与 PluginPane 一致），
 // 走真实的 postMessage 桥（init / call / result），由 tests/lib/fake-host.mjs 应答。
-// URL 参数：scene=firstrun|choosing|running|interrupted|failed|done|signedout|partial|scan  theme=light|dark  lang=zh|en  data=ref|synthetic  bare=1
+// URL 参数：scene=firstrun|choosing|running|interrupted|budget|failed|done|signedout|partial|scan  theme=light|dark  lang=zh|en  data=ref|synthetic  bare=1
 import { createFakeHost } from '/lib/fake-host.mjs'
 import { fromReference, synthetic } from '/harness/demo-data.mjs'
 
@@ -48,10 +48,12 @@ if (scene !== 'firstrun' && scene !== 'choosing') {
   }
   host.opts.autoStep = false
   await host.call('extract.start', { tableId: doc.id, files: demo.files.map((f) => f.id), columns: demo.cols.map((c) => M.columnSpec(c)), language: lang === 'zh' ? 'zh-CN' : 'en-US' })
-  if (scene === 'running' || scene === 'interrupted') {
+  if (scene === 'running' || scene === 'interrupted' || scene === 'budget') {
     const steps = Math.round((demo.files.length * 0.55) / host.opts.filesPerStep)
     for (let i = 0; i < steps; i++) host.step()
     if (scene === 'interrupted') host.interrupt()
+    // 调用额度用完停下（contract-changes 17）：run.error 是宿主的固定句子
+    if (scene === 'budget') host.budgetStop(lang === 'zh' ? '本次运行已用完调用额度，已停止。' : 'This run used up its call budget and stopped.')
   } else {
     host.finishAll()
     // 律师层：按顺序挑一些已答的格子确认 / 修改（偏向前面的行，像真实的核对进度）

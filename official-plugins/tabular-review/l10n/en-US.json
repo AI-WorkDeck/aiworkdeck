@@ -28,6 +28,7 @@
   "panel.st.done": "Done",
   "panel.st.doneFailed": "Done · {k} files not read",
   "panel.st.stopped": "Stopped · read {d} / {n} files",
+  "panel.st.stoppedEarly": "Stopped early",
   "panel.st.interrupted": "Interrupted, {r} files left",
   "panel.st.failed": "This run did not finish",
   "panel.st.confirming": "Waiting for you to confirm the cost · about {calls} AI calls",
@@ -100,6 +101,7 @@
   "panel.side.question": "Question: {q}",
   "panel.side.open": "Open in document",
   "panel.side.aiWas": "AI answer was: {v}",
+  "panel.side.reconfirm": "The AI answer changed after you confirmed it. Please check it again.",
   "panel.side.note": "Note (optional)",
   "panel.side.answer": "Answer",
   "panel.src.page": "Page {p}",
@@ -155,6 +157,7 @@
 
   "panel.table.defaultName": "Review table {n}",
   "panel.table.migratedName": "Review table (migrated)",
+  "panel.table.colN": "Question {n}",
 
   "panel.export.xlsx": "Excel (with sources and status)",
   "panel.export.docx": "Word table",

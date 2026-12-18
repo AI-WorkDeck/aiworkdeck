@@ -140,6 +140,15 @@
   const rowBad = (fs) => fs.cat === 'bad' || fs.cat === 'failed' || fs.cat === 'missing';
 
   // ---------------------------------------------------------------- 格子
+  /** 律师确认时看到的 AI 答案的指纹：确认后答案被别的运行改了，确认就不再算数（review-2407 #4） */
+  const hashCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+  function answerHash(cell) {
+    if (!cell) return '';
+    if (hashCache && hashCache.has(cell)) return hashCache.get(cell);
+    const v = sha256Hex(JSON.stringify([cell.basis || null, cell.value || null, (cell.quotes || []).map((q) => q.text || ''), cell.conflict ? cell.conflict.kind : null])).slice(0, 16);
+    if (hashCache) hashCache.set(cell, v);
+    return v;
+  }
   function isLocked(rv) { return !!rv && (rv.state === 'confirmed' || rv.state === 'edited'); }
 
   function yesnoShort(cell) {
@@ -193,10 +202,12 @@
     const fs = fsIn || fileState(row, ctx);
     const k = cellKey(row.fileId, col.id);
     const cell = ctx.cells.get(k);
-    const rv = ctx.rv.get(k);
+    let rv = ctx.rv.get(k);
     if (rowBad(fs)) return { kind: 'rowmsg', cat: 'nores', fs };
+    const reconfirm = !!(rv && rv.state === 'confirmed' && rv.aiHash && cell && cell.basis && cell.basis !== 'not_read' && answerHash(cell) !== rv.aiHash);
+    if (reconfirm) rv = null;
     const locked = isLocked(rv);
-    const base = { fs, cell, rv, locked };
+    const base = { fs, cell, rv, locked, reconfirm };
     if (cell && cell.status === 'running') return Object.assign(base, { kind: 'running', cat: 'pending' });
     if (cell && cell.status === 'pending') return Object.assign(base, { kind: 'queued', cat: 'pending', old: cell.basis ? display(cell, col, rv, t) : null });
     if (!cell && fs.live) return Object.assign(base, { kind: fs.live === 'running' ? 'running' : 'queued', cat: 'pending' });
@@ -214,7 +225,7 @@
     const stale = !locked && (cell.status === 'stale_prompt' || cell.status === 'stale_file' || (!!cell.promptHash && cell.promptHash !== promptHash(col)));
     if (locked) cat = rv.state;
     else if (stale) cat = 'stale';
-    else if (needsCheck(cell, col)) cat = 'check';
+    else if (reconfirm || needsCheck(cell, col)) cat = 'check';
     else if (cell.basis === 'silent') cat = 'none';
     else cat = 'todo';
     return Object.assign(base, { kind: 'answer', cat, stale, d });
@@ -368,7 +379,8 @@
       ctx.cols.forEach((c) => {
         const ci = cellInfo(r, c, ctx, t, fs);
         if (ci.locked) return;
-        if (ci.cat === 'stale' || ci.kind === 'notRun') out.push([r.fileId, c.id]);
+        // 调用额度用完等原因没读成的格子（not_read + model_error）也要能一键补跑（review-2407 #3）
+        if (ci.cat === 'stale' || ci.kind === 'notRun' || (ci.kind === 'notReached' && ci.failed)) out.push([r.fileId, c.id]);
       });
     });
     return out;
@@ -431,12 +443,15 @@
    * 旧快照 → 新表条目。旧 AI 草稿无处安放（宿主才写 AI 层），只迁律师确认 / 修改过的格子；
    * 行按路径对上当前项目文件（找不到的丢掉并计数）。
    */
-  function migrateLegacy(saved, files) {
+  function migrateLegacy(saved, files, opts) {
     if (!saved || saved.version !== 1 || !Array.isArray(saved.columns)) return null;
+    const o = opts || {};
+    const yesWords = ['是', 'yes'].concat(o.yes || []);
+    const noWords = ['否', 'no'].concat(o.no || []);
     const byPath = new Map(files.map((f) => [f.path, f]));
     const set = {};
     const cols = saved.columns.slice(0, LIMITS.columns).map((c, i) => ({
-      id: safeId(c.id, 'c' + (i + 1)), title: String(c.title || '').slice(0, LIMITS.title) || ('Q' + (i + 1)),
+      id: safeId(c.id, 'c' + (i + 1)), title: String(c.title || '').slice(0, LIMITS.title) || (o.colName ? o.colName(i + 1) : 'Q' + (i + 1)),
       prompt: String(c.prompt || c.title || '').slice(0, LIMITS.prompt), type: OLD_TYPES[c.type] || 'text', order: i
     }));
     cols.forEach((c) => { set['col:' + c.id] = { title: c.title, prompt: c.prompt, type: c.type, order: c.order }; });
@@ -450,8 +465,11 @@
         const old = cells[saved.columns[i].id];
         if (!old || (old.status !== 'confirmed' && old.status !== 'edited') || !old.answer) return;
         const rv = { state: old.status, at: new Date().toISOString(), aiSeq: 0 };
-        if (c.type === 'yesno') rv.short = /^(否|no\b)/i.test(old.answer) ? 'no' : (/^(是|yes\b)/i.test(old.answer) ? 'yes' : 'none');
-        else rv.value = String(old.answer).slice(0, 2000);
+        if (c.type === 'yesno') {
+          // 认不出是 / 否的答案不锁定（不能把“Peut-être”锁成“未约定”），留给重新运行后由律师核对（review-2407 #5）
+          rv.short = startsWithWord(old.answer, noWords) ? 'no' : (startsWithWord(old.answer, yesWords) ? 'yes' : null);
+          if (!rv.short) return;
+        } else rv.value = String(old.answer).slice(0, 2000);
         if (c.type === 'yesno') rv.note = String(old.answer).slice(0, 2000);
         set['rv:' + f.id + ':' + c.id] = rv;
         kept++;
@@ -459,6 +477,17 @@
     });
     set.meta = { schema: 1, template: 'legacy', createdAt: new Date().toISOString() };
     return { set, lost, kept, rows: order, cols: cols.length };
+  }
+  /** 答案以某个词开头；用空格分词的语种要求词后不紧跟字母或数字（“No” 不吃掉 “Non”），中日泰文不分词（“是的”算是） */
+  function startsWithWord(text, words) {
+    const s = String(text || '').trim().toLowerCase();
+    return words.some((w) => {
+      const x = String(w || '').trim().toLowerCase();
+      if (!x || !s.startsWith(x)) return false;
+      if (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]$/u.test(x)) return true;
+      const next = s.charAt(x.length);
+      return !next || !/[\p{L}\p{N}]/u.test(next);
+    });
   }
   function safeId(id, fallback) {
     const s = String(id || '').replace(/[^A-Za-z0-9._-]/g, '').slice(0, 60);
@@ -545,7 +574,7 @@
   return {
     KIND, LIMITS, TYPES, READABLE, UNREADABLE, RETRYABLE, FILE_CATS, CELL_CATS, NORES,
     extOf, isReadable, cellKey, isActiveRun, sha256Hex, columnSpec, promptHash,
-    fileState, rowBad, isLocked, cellInfo, display, needsCheck, yesnoShort, isMismatch,
+    fileState, rowBad, isLocked, answerHash, cellInfo, display, needsCheck, yesnoShort, isMismatch,
     counts, filterVal, sortKey, fileLabel, visibleRows, activeRows,
     runPlan, pendingTargets, columnTargets, rowTargets, runnableRow, estimate, clauseLabel, trimContext,
     migrateLegacy, newColumnId, safeId, tableFromEntries, colEntry, exportRows, fileReason, parseChars, pctOf

@@ -27,6 +27,16 @@ const SCENES = {
   interrupted: { scene: 'interrupted' },
   done: { scene: 'done' },
   side: { scene: 'done', act: async (f, focus) => { await openCell(f, focus, 0) } },
+  // 右侧栏打开修改框并输入（轮询期间不会被冲掉，review-2407 #1）
+  edit: { scene: 'done', act: async (f, focus) => {
+    await openCell(f, focus, 2)
+    await f.click('[data-act="edit"]')
+    await sleep(200)
+    const box = (await f.$('#ed-v')) ? '#ed-v' : '#ed-note'
+    await f.evaluate((sel) => { const el = document.querySelector(sel); el.value = '' }, box)
+    await f.type(box, (await f.evaluate(() => document.documentElement.lang)).startsWith('zh') ? '以第二号补充协议为准' : 'Per amendment No. 2')
+  } },
+  budget: { scene: 'budget' },
   check: { scene: 'done', act: async (f) => { await f.click('[data-chip="c:check"]') } },
   signedout: { scene: 'signedout' },
   partial: { scene: 'done', act: async (f) => {

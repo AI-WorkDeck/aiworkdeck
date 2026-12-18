@@ -27,7 +27,7 @@ node official-plugins/tabular-review/tests/harness/shoot.mjs <输出目录> [名
 
 插件放在 `sandbox="allow-scripts allow-forms"` 的 iframe 里（没有 allow-same-origin，与 PluginPane 一致）。Chrome 以无头方式启动，
 带 `--use-mock-keychain --password-store=basic`，只访问 127.0.0.1。手动看某个场景：`node tests/harness/serve.mjs`，
-打开打印出的地址，`?scene=firstrun|choosing|running|interrupted|failed|done|signedout|partial|scan&theme=dark&lang=en|ar`。
+打开打印出的地址，`?scene=firstrun|choosing|running|interrupted|budget|failed|done|signedout|partial|scan&theme=dark&lang=en|ar`（`budget` 是调用额度用完停下的运行）。
 
 ## 真机走查（桌面版 + 真宿主，协调人在集成包上做）
 

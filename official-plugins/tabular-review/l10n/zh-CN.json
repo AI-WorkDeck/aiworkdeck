@@ -28,6 +28,7 @@
   "panel.st.done": "已完成",
   "panel.st.doneFailed": "已完成 · {k} 份没读成",
   "panel.st.stopped": "已停止 · 读了 {d} / {n} 份",
+  "panel.st.stoppedEarly": "提前停止",
   "panel.st.interrupted": "已中断，还剩 {r} 份",
   "panel.st.failed": "这次运行没有完成",
   "panel.st.confirming": "等你确认花费 · 约 {calls} 次 AI 调用",
@@ -100,6 +101,7 @@
   "panel.side.question": "问题：{q}",
   "panel.side.open": "在原文中打开",
   "panel.side.aiWas": "AI 原答案：{v}",
+  "panel.side.reconfirm": "确认之后 AI 答案变了，请重新核对。",
   "panel.side.note": "说明（可选）",
   "panel.side.answer": "答案",
   "panel.src.page": "第 {p} 页",
@@ -155,6 +157,7 @@
 
   "panel.table.defaultName": "审阅表 {n}",
   "panel.table.migratedName": "审阅表（旧版迁移）",
+  "panel.table.colN": "问题 {n}",
 
   "panel.export.xlsx": "Excel（含出处和核对状态）",
   "panel.export.docx": "Word 表格",

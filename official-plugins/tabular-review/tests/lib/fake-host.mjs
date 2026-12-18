@@ -279,7 +279,8 @@ export function createFakeHost(opts = {}) {
       case 'extract.resume': {
         const r = runs.get(params.runId)
         if (!r || !['interrupted', 'cancelled', 'partial', 'failed'].includes(r.status)) throw bridgeError('invalid_state', 'Cannot resume')
-        r.files.forEach((f) => { if (f.status === 'cancelled' || f.status === 'queued' || (f.status === 'failed' && !UNREADABLE.includes(f.failureClass))) { f.status = 'queued'; f.failureClass = null } })
+        r.files.forEach((f) => { if (f.status === 'cancelled' || f.status === 'queued' || (f.status === 'failed' && !UNREADABLE.includes(f.failureClass)) || (f.status === 'done' && f.failureClass === 'model_error')) { f.status = 'queued'; f.failureClass = null } })
+        r.error = null
         r.status = 'reading'
         return {}
       }
@@ -301,6 +302,27 @@ export function createFakeHost(opts = {}) {
     call, step, log, docs, runs, tables, opts: o,
     /** 后端重启：所有活动运行标为 interrupted（不自动继续） */
     interrupt() { for (const r of runs.values()) if (ACTIVE.includes(r.status)) stopUnfinished(r, 'interrupted') },
+    /** 调用额度用完（contract-changes 17/18）：正在读的文件只答出第一列，其余格与没开始的文件都是 not_read + model_error；状态 partial，run.error 说明原因 */
+    budgetStop(error) {
+      for (const r of runs.values()) {
+        if (!ACTIVE.includes(r.status)) continue
+        const me = (f, col) => writeCell(r.tableId, baseCell(f.fileId, col, r, { basis: 'not_read', verified: false, value: { type: col.type }, quotes: [], failure: { class: 'model_error', detail: 'fixed host sentence', retryable: true } }))
+        r.files.forEach((f) => {
+          if (f.status === 'done' || f.status === 'failed') return
+          if (f.status === 'running') {
+            const [first, ...rest] = f.cols
+            if (first) { const a = o.answer(f.fileId, first, {}); writeCell(r.tableId, baseCell(f.fileId, first, r, Object.assign({ verified: true, quotes: [], value: { type: first.type } }, a, { looked: { windows: '1/1', chars: f.charsTotal + '/' + f.charsTotal } }))) }
+            rest.forEach((col) => me(f, col))
+            f.status = 'done'; f.charsRead = f.charsTotal; f.failureClass = 'model_error'
+          } else {
+            f.cols.forEach((col) => me(f, col))
+            f.status = 'failed'; f.failureClass = 'model_error'
+          }
+        })
+        r.status = r.files.some((f) => f.status === 'done') ? 'partial' : 'failed'
+        r.error = error || 'The run reached its call limit and stopped.'
+      }
+    },
     finishAll() { for (let i = 0; i < 1000; i++) { if (![...runs.values()].some((r) => ACTIVE.includes(r.status) && r.status !== 'awaiting_confirmation')) return; step() } },
     touch(fileId) { stamps.set(String(fileId), 's' + Math.random()) },
     calls: (method) => log.filter((l) => l.method === method)

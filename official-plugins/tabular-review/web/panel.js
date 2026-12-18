@@ -31,13 +31,15 @@
     run: null, runFiles: new Map(), runLabel: null, startedRunId: null, confirmAsked: new Set(),
     ai: { ready: true }, ui: { search: '', chip: null, filters: {}, sort: null },
     rows: [], sel: null, panel: null, panelW: 400, editing: false, draftShort: null, editQ: null, renaming: false,
-    fileList: [], menu: null, toast: null, setup: null, passages: new Map(), justFilled: new Map(), pendingDelete: null, busy: false, fatal: null
+    fileList: [], menu: null, toast: null, setup: null, passages: new Map(), justFilled: new Map(), pendingDelete: null, busy: false, fatal: null,
+    drafts: {}
   };
   const ctx = () => ({ files: S.files, cells: S.cells, cols: S.T ? S.T.cols : [], rows: S.T ? S.T.rows : [], rv: S.T ? S.T.rv : new Map(), run: S.run, runFiles: S.runFiles });
   const app = document.getElementById('app');
   const $ = (sel) => app.querySelector(sel);
   let grid = null;
   let pollTimer = 0;
+  let polling = false; let pollAgain = false;
 
   // ---------------------------------------------------------------- 工具
   function errText(e) {
@@ -91,7 +93,7 @@
     }
     await loadFiles();
     await refreshAi();
-    if (!S.tables.length) await migrateLegacy();
+    await migrateLegacy();
     if (S.tables.length) {
       let last = null;
       try { last = await window.awd.storage.get('last:' + S.projectId); } catch (e) { /* 没有就算了 */ }
@@ -116,27 +118,47 @@
     try { S.ai = await B.aiStatus(); } catch (e) { S.ai = { ready: true }; }
   }
 
-  /** 0.1.2 存在插件 KV 里的表：第一次打开时导入一张「审阅表（旧版迁移）」，然后清掉 KV */
+  /**
+   * 0.1.2 存在插件 KV 里的表：本机有旧数据就导入一张「审阅表（旧版迁移）」（项目里已有别人建的表也导入；KV 是每台设备各自的），
+   * 全部写进去后才清掉 KV；中途失败删掉半成品，旧数据留着下次重试（review-2407 #5）
+   */
   async function migrateLegacy() {
     let saved = null;
     try { saved = await window.awd.storage.get('review:' + S.projectId); } catch (e) { return; }
-    const plan = M.migrateLegacy(saved, S.fileList || []);
+    const words = (k) => Object.keys(L10N).map((l) => (L10N[l] || {})[k]).filter(Boolean);
+    const plan = M.migrateLegacy(saved, S.fileList || [], { yes: words('panel.v.yes'), no: words('panel.v.no'), colName: (n) => t('panel.table.colN', { n }) });
     if (!plan || !plan.cols) return;
+    let doc = null;
     try {
-      const doc = await B.create(t('panel.table.migratedName'));
+      doc = await B.create(t('panel.table.migratedName'));
       await B.patch(doc.id, plan.set);
       await window.awd.storage.set('review:' + S.projectId, null);
-      S.tables = await B.listTables();
       S.migrated = true;
     } catch (e) {
+      if (doc && !S.migrated) { try { await B.remove(doc.id); } catch (e2) { /* 删不掉就留着，旧数据还在 */ } }
       toast(errText(e));
     }
+    try { S.tables = await B.listTables(); } catch (e) { /* 用原来的清单 */ }
   }
 
-  async function openTable(id) {
+  async function openTable(id, noFallback) {
     S.busy = true;
     stopPolling();
-    const { doc, entries } = await B.loadEntries(id);
+    let loaded;
+    try {
+      await commitPendingDelete();
+      loaded = await B.loadEntries(id);
+    } catch (e) {
+      // 表已被删除或网络断了：不要卡在 busy（review-2407 #6）
+      S.busy = false;
+      toast(errText(e));
+      try { S.tables = await B.listTables(); } catch (e2) { /* 下次再刷新 */ }
+      if (S.T && S.phase === 'grid') { render(); if (M.isActiveRun(S.run)) startPolling(); }
+      else if (!noFallback && S.tables.some((d) => d.id !== id)) return openTable(S.tables.find((d) => d.id !== id).id, true);
+      else openSetup(null);
+      return;
+    }
+    const { doc, entries } = loaded;
     S.T = M.tableFromEntries(doc, entries);
     S.cells = new Map(); S.seq = 0; S.run = null; S.runFiles = new Map(); S.runLabel = null; S.passages = new Map();
     S.sel = null; S.panel = null; S.editing = false; S.editQ = null; S.menu = null;
@@ -168,6 +190,7 @@
     list.forEach((c) => {
       const k = M.cellKey(c.fileId, c.columnId);
       const prev = S.cells.get(k);
+      if (prev && prev.seq != null && c.seq != null && c.seq < prev.seq) return; // 晚到的旧响应不回滚（review-2407 #8）
       S.cells.set(k, c);
       changed.add(String(c.fileId));
       if (!initial && c.status === 'done' && (!prev || prev.status === 'pending' || prev.status === 'running')) S.justFilled.set(k, now);
@@ -178,17 +201,28 @@
     stopPolling();
     pollTimer = setTimeout(pollOnce, POLL_MS);
   }
-  function stopPolling() { clearTimeout(pollTimer); pollTimer = 0; }
+  function stopPolling() { clearTimeout(pollTimer); pollTimer = 0; pollAgain = false; }
+  /** 同一时间只有一个轮询在路上；路上时再要求轮询，就在这次回来后立即再跑一次（review-2407 #8） */
   async function pollOnce() {
-    pollTimer = 0;
-    if (!S.T || !S.run) return;
+    clearTimeout(pollTimer); pollTimer = 0;
+    if (polling) { pollAgain = true; return; }
+    polling = true; pollAgain = false;
+    let next = false;
+    try { next = await pollStep(); } finally { polling = false; }
+    if (!next) return;
+    if (pollAgain) { pollAgain = false; pollOnce(); return; }
+    if (M.isActiveRun(S.run)) pollTimer = setTimeout(pollOnce, POLL_MS);
+    else { S.startedRunId = null; renderChrome(); }
+  }
+  async function pollStep() {
+    if (!S.T || !S.run) return false;
     const tableId = S.T.id;
     try {
       const st = await B.status({ runId: S.run.id });
-      if (!S.T || S.T.id !== tableId) return;
+      if (!S.T || S.T.id !== tableId) return false;
       applyStatus(st);
       const res = await B.results(tableId, S.seq);
-      if (!S.T || S.T.id !== tableId) return;
+      if (!S.T || S.T.id !== tableId) return false;
       const changed = mergeCells(res.cells);
       S.seq = Math.max(S.seq, res.maxSeq);
       if (S.run && S.run.status === 'awaiting_confirmation' && S.startedRunId === S.run.id && !S.confirmAsked.has(S.run.id)) {
@@ -197,10 +231,9 @@
       }
       refreshAfterData(changed);
     } catch (e) {
-      if (e && e.code === 'not_found') { S.run = null; renderChrome(); return; }
+      if (e && e.code === 'not_found') { S.run = null; renderChrome(); return false; }
     }
-    if (M.isActiveRun(S.run)) pollTimer = setTimeout(pollOnce, POLL_MS);
-    else { S.startedRunId = null; renderChrome(); }
+    return true;
   }
 
   async function startRun(targets, label) {
@@ -240,6 +273,8 @@
   async function confirmRun(own) {
     if (!S.run) return;
     const runId = S.run.id;
+    S.confirming = runId;
+    renderTop();
     try {
       await B.confirm(runId);
     } catch (e) {
@@ -248,13 +283,13 @@
         toast(t('panel.toast.declined'));
       } else if (e && e.code === 'permission_denied') toast(t('panel.err.notPayer'));
       else if (!(e && e.code === 'invalid_state')) toast(errText(e));
-    }
-    if (!pollTimer) pollOnce();
+    } finally { S.confirming = null; }
+    pollOnce();
   }
   async function stopRun() {
     if (!S.run) return;
     try { await B.cancel(S.run.id); } catch (e) { if (!(e && e.code === 'invalid_state')) toast(errText(e)); }
-    if (!pollTimer) pollOnce();
+    pollOnce();
   }
   async function resumeRun() {
     if (!S.run) return;
@@ -297,10 +332,11 @@
     }
     refreshAfterData(new Set([k.slice(0, k.indexOf(':'))]));
   }
-  async function writeEntries(set, remove) {
+  async function writeEntries(set, remove, table) {
+    const T = table || S.T;
     try {
-      const res = await B.patch(S.T.id, set || {}, remove || []);
-      if (res && res.entries) res.entries.forEach((e) => S.T.versions.set(e.key, e.version));
+      const res = await B.patch(T.id, set || {}, remove || []);
+      if (res && res.entries) res.entries.forEach((e) => T.versions.set(e.key, e.version));
       return true;
     } catch (e) { toast(errText(e)); return false; }
   }
@@ -341,13 +377,32 @@
     const tr = td.getBoundingClientRect(); const gr = wrap.getBoundingClientRect();
     const fw = fcol ? fcol.offsetWidth : 0;
     const rtl = document.documentElement.dir === 'rtl';
+    // 冻结的文件列在行首（RTL 在右侧）；scrollLeft 增大总是让内容左移，两个方向同一个算法镜像（review-2407 #9）
     if (!rtl) {
       if (tr.left < gr.left + fw) wrap.scrollLeft -= gr.left + fw - tr.left;
       else if (tr.right > gr.right) wrap.scrollLeft += tr.right - gr.right;
+    } else {
+      if (tr.right > gr.right - fw) wrap.scrollLeft += tr.right - (gr.right - fw);
+      else if (tr.left < gr.left) wrap.scrollLeft -= gr.left - tr.left;
     }
   }
   function cssEsc(s) { return String(s).replace(/["\\]/g, '\\$&'); }
   function focusGrid() { const g = $('.grid-wrap'); if (g && document.activeElement !== g && !isTyping()) g.focus({ preventScroll: true }); }
+  // 轮询会重画标题行与右侧栏：正在输入的框按 id 记下草稿，重画后放回原值、焦点和光标（review-2407 #1）
+  const DRAFT_IDS = ['ed-v', 'ed-note', 'eq-name', 'eq-q', 'rename'];
+  const draft = (id, fallback) => (S.drafts[id] != null ? S.drafts[id] : fallback);
+  function keepFocus(box) {
+    const a = document.activeElement;
+    if (!a || !a.id || !box.contains(a) || DRAFT_IDS.indexOf(a.id) < 0) return () => {};
+    const id = a.id; let s0 = null; let s1 = null;
+    try { s0 = a.selectionStart; s1 = a.selectionEnd; } catch (e) { /* 没有选区 */ }
+    return () => {
+      const el = document.getElementById(id);
+      if (!el || el === document.activeElement) return;
+      el.focus({ preventScroll: true });
+      try { if (s0 != null) el.setSelectionRange(s0, s1); } catch (e) { /* 没有选区 */ }
+    };
+  }
   function isTyping() { const a = document.activeElement; const tag = a && a.tagName; return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'; }
 
   function move(dr, dc) {
@@ -364,7 +419,7 @@
   function confirmCell(advance) {
     const cc = curCell();
     if (canReview(cc) && !cc.info.locked) {
-      writeRv(M.cellKey(cc.r.fileId, cc.c.id), { state: 'confirmed', at: new Date().toISOString(), aiSeq: cc.info.cell.seq || 0 });
+      writeRv(M.cellKey(cc.r.fileId, cc.c.id), { state: 'confirmed', at: new Date().toISOString(), aiSeq: cc.info.cell.seq || 0, aiHash: M.answerHash(cc.info.cell) });
     }
     if (advance) move(1, 0); else renderSide();
   }
@@ -428,26 +483,30 @@
     if (S.sel && S.sel.col === colId) { S.sel = null; if (S.panel === 'cell') S.panel = null; }
     if (S.ui.sort && S.ui.sort.col === colId) S.ui.sort = null;
     delete S.ui.filters[colId];
-    const pd = { col: c, index: k, timer: setTimeout(() => commitPendingDelete(), 6000) };
-    S.pendingDelete = pd;
-    render();
-    toast(t('panel.toast.deleted', { c: c.title }), t('panel.toast.undo'), () => {
+    // 记下是哪张表：6 秒内换了表，提交与撤销都只动这张表（review-2407 #2）
+    const pd = { T: S.T, col: c, index: k, timer: setTimeout(() => commitPendingDelete(), 6000) };
+    pd.undo = () => {
       clearTimeout(pd.timer);
       if (S.pendingDelete !== pd) return;
       S.pendingDelete = null;
-      S.T.cols.splice(pd.index, 0, pd.col);
-      render();
-    }, 6000);
+      pd.T.cols.splice(pd.index, 0, pd.col);
+      if (S.T === pd.T) render();
+    };
+    S.pendingDelete = pd;
+    render();
+    toast(t('panel.toast.deleted', { c: c.title }), t('panel.toast.undo'), pd.undo, 6000);
   }
   function commitPendingDelete() {
-    const pd = S.pendingDelete; if (!pd) return;
+    const pd = S.pendingDelete; if (!pd) return null;
     S.pendingDelete = null;
     clearTimeout(pd.timer);
+    if (S.toast && S.toast.fn === pd.undo) { S.toast = null; renderToast(); }
+    const T = pd.T;
     const remove = ['col:' + pd.col.id];
-    S.T.rv.forEach((_, k) => { if (k.endsWith(':' + pd.col.id)) remove.push('rv:' + k); });
-    remove.forEach((k) => { if (k.startsWith('rv:')) S.T.rv.delete(k.slice(3)); });
-    const set = {}; S.T.cols.forEach((x, i) => { x.order = i; set['col:' + x.id] = M.colEntry(x); });
-    writeEntries(set, remove);
+    T.rv.forEach((_, k) => { if (k.endsWith(':' + pd.col.id)) remove.push('rv:' + k); });
+    remove.forEach((k) => { if (k.startsWith('rv:')) T.rv.delete(k.slice(3)); });
+    const set = {}; T.cols.forEach((x, i) => { x.order = i; set['col:' + x.id] = M.colEntry(x); });
+    return writeEntries(set, remove, T);
   }
   async function addCol() {
     const title = ($('#nc-name').value || '').trim().slice(0, M.LIMITS.title);
@@ -510,6 +569,7 @@
   // ---------------------------------------------------------------- 首次设置
   function openSetup(T) {
     stopPolling();
+    commitPendingDelete();
     const tpl = 'ma';
     S.setup = { table: T, prev: S.T && S.T !== T ? S.T.id : null, sel: new Set(T ? T.rows.map((r) => r.fileId) : []), tpl: T && T.cols.length ? null : tpl,
       cols: T && T.cols.length ? T.cols.map((c) => Object.assign({}, c)) : TPL.columnsOf(tpl, t), adding: false };
@@ -668,7 +728,8 @@
       else text = t('panel.st.reading', { d: c.filesDone || 0, n: c.filesTotal || 0 });
     } else if (R.status === 'interrupted') { text = t('panel.st.interrupted', { r: R.remainingFiles || 0 }); cls = 'warn'; costFrag = ''; }
     else if (R.status === 'cancelled') { text = t('panel.st.stopped', { d: c.filesDone || 0, n: c.filesTotal || 0 }); cls = 'warn'; }
-    else if (R.status === 'failed') { text = t('panel.st.failed'); cls = 'warn'; }
+    else if (R.status === 'failed') { text = t('panel.st.failed') + (R.error ? ' · ' + R.error : ''); cls = 'warn'; }
+    else if (stoppedEarly(R)) { text = t('panel.st.stoppedEarly') + (R.error ? ' · ' + R.error : ''); cls = 'warn'; }
     else {
       const k = M.activeRows(ctx()).filter((r) => M.fileState(r, ctx()).cat === 'failed').length;
       text = k ? t('panel.st.doneFailed', { k }) : t('panel.st.done');
@@ -676,6 +737,8 @@
     }
     return { text: costFrag ? text + ' · ' + costFrag : text, cls, pct: active ? pctOf(R) : 0, active, title: R.error || '' };
   }
+  /** 额度用完或插件被停用而提前结束的 partial（contract-changes 17/18）：要说原因、给“继续运行”（review-2407 #3） */
+  function stoppedEarly(R) { return !!R && R.status === 'partial' && (!!R.error || R.remainingFiles > 0); }
   function pctOf(R) {
     const c = R.counts || {};
     if (S.runLabel && c.cellsTotal) return Math.round((c.cellsDone / c.cellsTotal) * 100);
@@ -683,6 +746,7 @@
   }
   function renderTop() {
     const top = $('.tr-top'); if (!top) return;
+    const restore = keepFocus(top);
     top.textContent = '';
     const st = statusLine();
     const R = S.run;
@@ -690,14 +754,14 @@
     let runBtn = null;
     if (R && M.isActiveRun(R) && R.status !== 'awaiting_confirmation') {
       runBtn = h('button', { class: 'btn sm', data: { act: 'stop' }, title: t('panel.btn.stop') }, ic('stop', 'sm'), h('span', { class: 'lbl-txt', text: t('panel.btn.stop') }));
-    } else if (R && (R.status === 'interrupted' || R.status === 'cancelled' || R.status === 'failed' || (R.status === 'awaiting_confirmation' && S.startedRunId !== R.id))) {
+    } else if (R && (R.status === 'interrupted' || R.status === 'cancelled' || R.status === 'failed' || stoppedEarly(R) || (R.status === 'awaiting_confirmation' && S.confirming !== R.id))) {
       runBtn = h('button', { class: 'btn sm primary', data: { act: 'resume' }, disabled: noAi, title: t('panel.btn.resume') }, ic('play', 'sm'), h('span', { class: 'lbl-txt', text: t('panel.btn.resume') }));
     } else if (!R || !M.isActiveRun(R)) {
       const k = M.pendingTargets(ctx(), t).length;
       if (k) runBtn = h('button', { class: 'btn sm primary', data: { act: 'runPending' }, disabled: noAi, title: t('panel.btn.runK', { k }) }, ic('play', 'sm'), h('span', { class: 'lbl-txt', text: t('panel.btn.runK', { k }) }));
     }
     const nameEl = S.renaming
-      ? h('input', { class: 'inp rename', attrs: { id: 'rename', maxlength: String(M.LIMITS.name), 'aria-label': t('panel.menu.rename') }, value: S.T.name })
+      ? h('input', { class: 'inp rename', attrs: { id: 'rename', maxlength: String(M.LIMITS.name), 'aria-label': t('panel.menu.rename') }, value: draft('rename', S.T.name) })
       : h('button', { class: 'tr-name', data: { act: 'tables' }, attrs: { 'aria-haspopup': 'menu' } }, h('span', { text: S.T.name }), ic('chev', 'sm'));
     top.append(nameEl);
     if (st) top.append(h('span', { class: 'tr-run ' + st.cls, title: st.title, attrs: { 'aria-live': 'polite' } }, h('i', { class: 'dot' }), h('span', { text: st.text })));
@@ -707,6 +771,7 @@
       h('button', { class: 'btn sm' + (S.panel === 'questions' ? ' on' : ''), data: { act: 'questions' }, title: t('panel.btn.questions'), attrs: { 'aria-pressed': String(S.panel === 'questions') } }, ic('list', 'sm'), h('span', { class: 'lbl-txt', text: t('panel.btn.questions') })),
       h('button', { class: 'btn sm', data: { act: 'export' }, title: t('panel.btn.export'), attrs: { 'aria-haspopup': 'menu' } }, ic('dl', 'sm'), h('span', { class: 'lbl-txt', text: t('panel.btn.export') }))));
     if (st && st.active) top.append(h('div', { class: 'tr-prog' }, h('i', { style: { width: st.pct + '%' } })));
+    restore();
     if (S.renaming) setTimeout(() => { const i = $('#rename'); if (i && document.activeElement !== i) { i.focus(); i.select(); } }, 0);
   }
   function renderBanner() {
@@ -870,6 +935,7 @@
     const keepScroll = slot.querySelector('.side-body');
     const top = keepScroll ? keepScroll.scrollTop : 0;
     const sameView = renderSide.last === sideKey();
+    const restore = keepFocus(slot);
     slot.textContent = '';
     if (!S.panel) { renderSide.last = null; return; }
     let parts;
@@ -889,6 +955,7 @@
     const foot = side.querySelector('.side-foot');
     if (foot && (foot.scrollWidth > foot.clientWidth + 1 || [...foot.querySelectorAll('.bl')].some((b) => b.scrollWidth > b.clientWidth + 1))) foot.classList.add('compact');
     if (sameView) side.querySelector('.side-body').scrollTop = top;
+    restore();
     if (S.focusAfter) { const el = side.querySelector(S.focusAfter); S.focusAfter = null; if (el) { el.focus(); if (el.select && el.tagName === 'INPUT') el.select(); } }
   }
   const sideKey = () => S.panel + '|' + (S.panel === 'cell' && S.sel ? S.sel.row + '|' + S.sel.col : '');
@@ -934,6 +1001,7 @@
             : info.cat === 'check' && !(c.type === 'yesno' && !d.mismatch) ? h('span', { class: 'tag warn', text: d.mismatch ? t('panel.tag.mismatch') : t('panel.cc.check') }) : null;
       const big = d.mismatch && !d.edited ? d.why : (c.type === 'yesno' && d.short === 'check' && !d.edited ? t('panel.cc.check') : d.text);
       body.push(h('div', { class: 'ans' }, h('span', { class: 'big' + (d.silent && !d.edited ? ' none' : ''), text: big || '—' }), tag));
+      if (info.reconfirm) body.push(h('div', { class: 'ans-edit-was', text: t('panel.side.reconfirm') }));
       const why = d.mismatch && !d.edited ? '' : d.why;
       if (why) body.push(h('div', { class: 'ans-why', text: why }));
       if (d.edited && cell) body.push(h('div', { class: 'ans-edit-was', text: t('panel.side.aiWas', { v: M.display(cell, c, null, t).text || '—' }) }));
@@ -1001,7 +1069,7 @@
       h('button', { class: 'btn sm primary', data: { act: 'saveEdit' } }, t('panel.btn.save'), ' ', h('kbd', { text: '⌘↵' })),
       h('button', { class: 'btn sm', data: { act: 'cancelEdit' } }, t('panel.btn.cancel'), ' ', h('kbd', { text: 'Esc' })));
     const note = h('textarea', { class: 'inp', attrs: { id: 'ed-note', placeholder: t('panel.side.note'), maxlength: '2000', 'aria-label': t('panel.side.note') } });
-    note.value = cur ? cur.note || '' : '';
+    note.value = draft('ed-note', cur ? cur.note || '' : '');
     if (c.type === 'yesno') {
       const s = S.draftShort || (cur && cur.short) || defaultShort(cc);
       return h('div', { class: 'edit-box' },
@@ -1010,7 +1078,7 @@
         note, btns);
     }
     const v = cur ? cur.value : (info.d && !info.d.silent && !info.d.mismatch ? info.d.text : '');
-    return h('div', { class: 'edit-box' }, h('input', { class: 'inp', attrs: { id: 'ed-v', maxlength: '2000', 'aria-label': t('panel.side.answer') }, value: v || '' }), note, btns);
+    return h('div', { class: 'edit-box' }, h('input', { class: 'inp', attrs: { id: 'ed-v', maxlength: '2000', 'aria-label': t('panel.side.answer') }, value: draft('ed-v', v || '') }), note, btns);
   }
 
   function sideQuestions() {
@@ -1020,9 +1088,9 @@
     S.T.cols.forEach((c, k) => {
       if (S.editQ === c.id) {
         const ta = h('textarea', { class: 'inp', attrs: { id: 'eq-q', maxlength: String(M.LIMITS.prompt), 'aria-label': t('panel.q.question') } });
-        ta.value = c.prompt;
+        ta.value = draft('eq-q', c.prompt);
         body.push(h('div', { class: 'q' }, h('div', { class: 'edit-box flush' },
-          h('input', { class: 'inp', attrs: { id: 'eq-name', maxlength: String(M.LIMITS.title), 'aria-label': t('panel.q.name') }, value: c.title }), ta,
+          h('input', { class: 'inp', attrs: { id: 'eq-name', maxlength: String(M.LIMITS.title), 'aria-label': t('panel.q.name') }, value: draft('eq-name', c.title) }), ta,
           h('div', { class: 'edit-acts' }, h('button', { class: 'btn sm primary', data: { act: 'saveQ', col: c.id }, text: t('panel.btn.save') }), h('button', { class: 'btn sm', data: { act: 'cancelQ' }, text: t('panel.btn.cancel') })),
           h('p', { class: 'ans-q flush', text: t('panel.q.editHint') }))));
         return;
@@ -1194,7 +1262,7 @@
       const vis = S.rows.length; const all = M.activeRows(ctx()).length;
       items.push(mi({ data: { m: 'ex', f: 'xlsx' } }, t('panel.export.xlsx')), mi({ data: { m: 'ex', f: 'docx' } }, t('panel.export.docx')));
       if (vis !== all) items.push(h('hr'), h('div', { class: 'mh', text: t('panel.export.filtered', { n: vis }) }),
-        mi({ data: { m: 'ex', f: 'xlsx', filtered: '1' } }, 'Excel'), mi({ data: { m: 'ex', f: 'docx', filtered: '1' } }, 'Word'));
+        mi({ data: { m: 'ex', f: 'xlsx', filtered: '1' } }, t('panel.export.xlsx')), mi({ data: { m: 'ex', f: 'docx', filtered: '1' } }, t('panel.export.docx')));
     } else if (m.type === 'tables') {
       S.tables.forEach((d) => {
         const cur = S.T && d.id === S.T.id;
@@ -1280,7 +1348,7 @@
       case 'nextRow': return move(1, 0);
       case 'confirm': return confirmCell(true);
       case 'unconfirm': case 'restore': { const cc = curCell(); if (cc) writeRv(M.cellKey(cc.r.fileId, cc.c.id), null); return renderSide(); }
-      case 'edit': S.editing = true; S.focusAfter = '#ed-v, #ed-note'; return renderSide();
+      case 'edit': S.editing = true; S.drafts = {}; S.focusAfter = '#ed-v, #ed-note'; return renderSide();
       case 'cancelEdit': S.editing = false; S.draftShort = null; renderSide(); return focusGrid();
       case 'saveEdit': return saveEdit();
       case 'rerunCell': return rerunCell();
@@ -1289,7 +1357,7 @@
       case 'runPending': return runPending();
       case 'signin': return signIn();
       case 'rerunCol': return rerunCol(d.col);
-      case 'editQ': S.editQ = d.col; S.focusAfter = '#eq-q'; return renderSide();
+      case 'editQ': S.editQ = d.col; S.drafts = {}; S.focusAfter = '#eq-q'; return renderSide();
       case 'cancelQ': S.editQ = null; return renderSide();
       case 'saveQ': return saveQ(d.col);
       case 'moveCol': return moveCol(d.col, +d.d);
@@ -1331,14 +1399,14 @@
     const d = el.dataset; const m = S.menu;
     if (d.m === 'sort') { S.ui.sort = { col: m.col, dir: d.dir }; closeMenu(); saveView(); return renderGridRows(); }
     if (d.m === 'clearVf') { delete S.ui.filters[m.col]; closeMenu(); saveView(); renderGridRows(); return; }
-    if (d.m === 'editQ' || d.m === 'editQ2') { const col = d.m === 'editQ' ? m.col : S.sel && S.sel.col; closeMenu(); S.panel = 'questions'; S.editQ = col; S.focusAfter = '#eq-q'; renderTop(); return renderSide(); }
+    if (d.m === 'editQ' || d.m === 'editQ2') { const col = d.m === 'editQ' ? m.col : S.sel && S.sel.col; closeMenu(); S.panel = 'questions'; S.editQ = col; S.drafts = {}; S.focusAfter = '#eq-q'; renderTop(); return renderSide(); }
     if (d.m === 'rerunCol') { closeMenu(); return rerunCol(m.col); }
     if (d.m === 'move') { closeMenu(); return moveCol(m.col, +d.d); }
     if (d.m === 'del') { closeMenu(); return delCol(m.col); }
     if (d.m === 'ex') { closeMenu(); return exportAs(d.f, !!d.filtered); }
-    if (d.m === 'table') { closeMenu(); if (!S.T || d.id !== S.T.id) openTable(d.id); return; }
+    if (d.m === 'table') { closeMenu(); if (!S.T || d.id !== S.T.id) openTable(d.id).catch((e) => toast(errText(e))); return; }
     if (d.m === 'newTable') { closeMenu(); return openSetup(null); }
-    if (d.m === 'rename') { closeMenu(); S.renaming = true; return renderTop(); }
+    if (d.m === 'rename') { closeMenu(); S.renaming = true; S.drafts = {}; return renderTop(); }
     if (d.m === 'rerunRow') { closeMenu(); const cc = curCell(); if (cc) rerunRow(cc.r.fileId); }
   }
   document.addEventListener('change', (e) => {
@@ -1365,6 +1433,7 @@
       const w = $('.grid-wrap'); if (w) w.scrollTop = 0;
       renderGridRows(); return;
     }
+    if (DRAFT_IDS.indexOf(el.id) >= 0) S.drafts[el.id] = el.value;
     if (el.id === 'nc-name' || el.id === 'nc-q') S.draftCol = Object.assign(S.draftCol || {}, { title: ($('#nc-name') || {}).value, prompt: ($('#nc-q') || {}).value });
   });
   document.addEventListener('keydown', (e) => {
@@ -1390,12 +1459,12 @@
     if (e.target.tagName === 'BUTTON' && !e.target.classList.contains('cell') && (k === 'Enter' || k === ' ')) return;
     if (k === 'Enter') { e.preventDefault(); if (S.panel !== 'cell') { S.panel = 'cell'; renderTop(); return renderSide(); } return confirmCell(true); }
     if (k === ' ') { e.preventDefault(); S.panel = S.panel === 'cell' ? null : 'cell'; renderTop(); return renderSide(); }
-    if (k === 'e' || k === 'E') { e.preventDefault(); const cc = curCell(); if (canReview(cc) || (cc && cc.info.kind === 'answer')) { S.panel = 'cell'; S.editing = true; S.focusAfter = cc.c.type === 'yesno' ? '#ed-note' : '#ed-v'; renderSide(); } return; }
+    if (k === 'e' || k === 'E') { e.preventDefault(); const cc = curCell(); if (canReview(cc) || (cc && cc.info.kind === 'answer')) { S.panel = 'cell'; S.editing = true; S.drafts = {}; S.focusAfter = cc.c.type === 'yesno' ? '#ed-note' : '#ed-v'; renderSide(); } return; }
     if (k === 'r' || k === 'R') { e.preventDefault(); return rerunCell(); }
     if (k === 'o' || k === 'O') { const cc = curCell(); const q = cc && cc.info.cell && cc.info.cell.quotes && cc.info.cell.quotes[0]; if (q) openInDoc(q); }
   });
   document.addEventListener('focusout', (e) => {
-    if (e.target.id === 'rename' && S.renaming) setTimeout(() => { if (S.renaming) renameTable(e.target.value); }, 0);
+    if (e.target.id === 'rename' && S.renaming) setTimeout(() => { if (S.renaming && e.target.isConnected && document.activeElement !== e.target) renameTable(e.target.value); }, 0);
   });
   // 拖右侧栏左缘改宽；拖列头右缘改列宽（存 view.widths）
   document.addEventListener('pointerdown', (e) => {

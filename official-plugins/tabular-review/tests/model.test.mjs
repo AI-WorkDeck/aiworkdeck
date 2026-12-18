@@ -135,3 +135,28 @@ test('docx：合法 ZIP，正文只有纯文本 run，特殊字符转义，横�
   assert.match(xml, /<w:br\/><w:t xml:space="preserve">第二行/)
   assert.doesNotMatch(xml, /w:fldSimple|w:instrText/)
 })
+
+test('review-2407 #3：运行 N 格把调用额度用完时没读成的格子（not_read + model_error）算进去', () => {
+  const rows = [{ fileId: '1', order: 0 }]
+  const cells = {
+    '1:a': done('1', 'a'),
+    '1:b': { fileId: '1', columnId: 'b', status: 'done', basis: 'not_read', verified: false, value: { type: 'yesno' }, quotes: [], failure: { class: 'model_error', retryable: true } },
+    '1:c': { fileId: '1', columnId: 'c', status: 'done', basis: 'not_read', verified: false, value: { type: 'date' }, quotes: [], failure: { class: 'too_large' } }
+  }
+  const ctx = ctxOf({ rows, cols, cells })
+  assert.deepEqual(M.pendingTargets(ctx, t), [['1', 'b']], '可重试的没读成格进运行；只读了一部分的不算')
+})
+
+test('review-2407 #5/#10：旧版是否列认 20 语种的是 / 否，认不出的不锁成“未约定”；没有标题的列名走词条', () => {
+  const saved = { version: 1, columns: [{ id: 'yn', title: '', prompt: 'p', type: 'yesno' }],
+    rows: [{ path: 'a.docx' }, { path: 'b.docx' }, { path: 'c.docx' }, { path: 'd.docx' }],
+    cells: { 'a.docx': { yn: { status: 'confirmed', answer: 'Ja, § 9' } }, 'b.docx': { yn: { status: 'confirmed', answer: 'Non' } },
+      'c.docx': { yn: { status: 'confirmed', answer: 'Peut-être' } }, 'd.docx': { yn: { status: 'confirmed', answer: '否，第 3 条排除' } } } }
+  const files = ['a', 'b', 'c', 'd'].map((x, i) => ({ id: String(i + 1), path: x + '.docx' }))
+  const plan = M.migrateLegacy(saved, files, { yes: ['是', 'Yes', 'Ja', 'Oui'], no: ['否', 'No', 'Nein', 'Non'], colName: (n) => '问题 ' + n })
+  assert.equal(plan.set['rv:1:yn'].short, 'yes')
+  assert.equal(plan.set['rv:2:yn'].short, 'no')
+  assert.equal(plan.set['rv:3:yn'], undefined, '认不出是否的答案不锁定，等重新运行后由律师核对')
+  assert.equal(plan.set['rv:4:yn'].short, 'no')
+  assert.equal(plan.set['col:yn'].title, '问题 1')
+})

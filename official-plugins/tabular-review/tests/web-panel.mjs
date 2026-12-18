@@ -4,7 +4,8 @@
 // 没读到与未约定分开、筛选排序、导出带状态和出处、旧宿主提示升级、旧版数据迁移、未登录就地登录、中断后继续。
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { M, TPL, openPanel, seededHost, runAll, makeHost, hostHash, tick } from './lib/panel-env.mjs'
+import { M, TPL, openPanel, seededHost, runAll, makeHost, hostHash, tick, wait } from './lib/panel-env.mjs'
+import { bridgeError } from './lib/fake-host.mjs'
 
 const FILES = [
   { id: '11', path: '05-重大合同/采购/采购合同A.docx' },
@@ -401,4 +402,248 @@ test('从项目添加文件：只跑新行', async (t) => {
   await p.until(() => host.calls('extract.start').length === 2)
   assert.deepEqual(host.calls('extract.start')[1].params.files, ['16'])
   await p.until(() => !M.isActiveRun(p.state().run) && p.cell('16', 'coc'))
+})
+
+// ---------------------------------------------------------------- review-2407 回归
+/** 另开一张同列同行的表，返回 id；rv 可带律师层 */
+async function addTable(host, name, rv) {
+  const { doc } = await host.call('docs.create', { name, kind: M.KIND })
+  const set = Object.assign({ meta: { schema: 1, template: 'ma' }, view: {} }, rv || {})
+  COLS.forEach((c, i) => { set['col:' + c.id] = M.colEntry(Object.assign({ order: i }, c)) })
+  FILES.forEach((f, i) => { set['row:' + f.id] = { fileId: f.id, pathAtAdd: f.path, order: i } })
+  await host.call('docs.patch', { id: doc.id, set })
+  return doc.id
+}
+const typeInto = (p, sel, text, caret) => {
+  const el = p.q(sel); el.focus(); el.value = text
+  el.dispatchEvent(new p.w.Event('input', { bubbles: true }))
+  if (caret != null) el.setSelectionRange(caret, caret)
+  return el
+}
+/** 等面板再轮询 n 次（每次轮询都会重画标题行和右侧栏） */
+async function polls(p, host, n) {
+  const k = host.calls('extract.status').length
+  await p.until(() => host.calls('extract.status').length >= k + n)
+  await tick(20)
+}
+
+test('review-2407 #1：运行中每次轮询都不冲掉正在输入的修改框、问题框与表名（文字、焦点、光标都在）', async (t) => {
+  const host = await seededHost(base())
+  await runAll(host, COLS, FILES)
+  host.opts.autoStep = false
+  await host.call('extract.start', { tableId: host.tableId, files: ['12'], columns: [M.columnSpec(COLS[1])], language: 'zh-CN' })
+  host.step()
+  const p = await openPanel(host)
+  t.after(() => p.close())
+  assert.ok(M.isActiveRun(p.state().run), '别的标签页的运行进行中，面板在轮询')
+  p.cell('11', 'law').querySelector('button').click(); await tick()
+  p.key('e'); await tick()
+  typeInto(p, '#ed-v', '英格兰法', 2)
+  await polls(p, host, 2)
+  assert.equal(p.q('#ed-v').value, '英格兰法', '修改框里的字还在')
+  assert.equal(p.doc.activeElement && p.doc.activeElement.id, 'ed-v', '焦点还在修改框')
+  assert.equal(p.q('#ed-v').selectionStart, 2, '光标位置不变')
+  typeInto(p, '#ed-note', '见补充协议', 1)
+  await polls(p, host, 2)
+  assert.equal(p.q('#ed-v').value, '英格兰法')
+  assert.equal(p.q('#ed-note').value, '见补充协议')
+  assert.equal(p.doc.activeElement && p.doc.activeElement.id, 'ed-note')
+  assert.equal(p.q('#ed-note').selectionStart, 1)
+  p.key('Enter', { metaKey: true }); await tick(20)
+  assert.match(p.cell('11', 'law').textContent, /英格兰法/, '保存的是输入的文字')
+  // 改问题
+  p.q('[data-act="questions"]').click(); await tick()
+  p.q('[data-act="editQ"][data-col="law"]').click(); await tick()
+  typeInto(p, '#eq-q', '适用哪国法律？', 3)
+  await polls(p, host, 2)
+  assert.equal(p.q('#eq-q').value, '适用哪国法律？')
+  assert.equal(p.doc.activeElement && p.doc.activeElement.id, 'eq-q')
+  assert.equal(p.q('#eq-q').selectionStart, 3)
+  p.q('[data-act="cancelQ"]').click(); await tick()
+  // 改表名
+  p.q('[data-act="tables"]').click(); await tick()
+  p.q('[data-m="rename"]').click(); await tick(20)
+  typeInto(p, '#rename', '采购', 1)
+  await polls(p, host, 2)
+  assert.equal(p.q('#rename').value, '采购')
+  assert.equal(p.doc.activeElement && p.doc.activeElement.id, 'rename')
+  assert.equal(p.q('#rename').selectionStart, 1, '不会每次轮询都全选')
+  assert.equal(host.calls('docs.rename').length, 0, '没按回车不提交')
+})
+
+test('review-2407 #2：删除列后马上换表，6 秒后提交删的是原来那张表，另一张表的同名列和律师层不动', async (t) => {
+  const host = await seededHost(base())
+  await runAll(host, COLS, FILES)
+  const a = host.tableId
+  const b = await addTable(host, '另一张表', { 'rv:11:law': { state: 'confirmed', at: '2026-12-18T10:00:00Z', aiSeq: 0 } })
+  host.opts.kv['last:5'] = a
+  const p = await openPanel(host)
+  t.after(() => p.close())
+  assert.equal(p.state().T.id, a)
+  p.q('[data-colmenu="law"]').click(); await tick()
+  p.q('[data-m="del"]').click(); await tick()
+  p.q('[data-act="tables"]').click(); await tick()
+  p.q('[data-m="table"][data-id="' + b + '"]').click()
+  await p.until(() => p.state().T && p.state().T.id === b && p.q('.grid-wrap'))
+  await wait(6300); await tick(20)
+  const keysOf = async (id) => (await host.call('docs.get', { id })).entries.map((e) => e.key)
+  assert.ok((await keysOf(b)).includes('col:law'), 'B 的列还在')
+  assert.ok((await keysOf(b)).includes('rv:11:law'), 'B 的律师确认还在')
+  assert.ok(!(await keysOf(a)).includes('col:law'), 'A 的列删掉了')
+  assert.ok(p.q('th[data-col="law"]'), '屏幕上的 B 仍有这一列')
+})
+
+test('review-2407 #3：调用额度用完停下的运行（partial + run.error）显示原因与“继续运行”，不显示“已完成”', async (t) => {
+  const host = await seededHost(base())
+  host.opts.autoStep = false
+  await host.call('extract.start', { tableId: host.tableId, files: FILES.map((f) => f.id), columns: COLS.map(M.columnSpec), language: 'zh-CN' })
+  host.step()
+  host.budgetStop('本次运行已达到调用上限，已停止。')
+  host.opts.autoStep = true
+  const p = await openPanel(host)
+  t.after(() => p.close())
+  assert.equal(p.state().run.status, 'partial')
+  const st = p.q('.tr-run').textContent
+  assert.doesNotMatch(st, /已完成/)
+  assert.match(st, /本次运行已达到调用上限/, '原因直接显示，不只在悬停提示里')
+  assert.ok(p.q('[data-act="resume"]'), '有继续运行')
+  p.q('[data-act="resume"]').click()
+  await p.until(() => host.calls('extract.resume').length === 1)
+  await p.until(() => !M.isActiveRun(p.state().run))
+})
+
+test('review-2407 #4：确认后 AI 答案被别的运行改了，不再显示已确认，标需核对并能重新确认', async (t) => {
+  const host = await seededHost(base())
+  await runAll(host, COLS, FILES)
+  const p = await openPanel(host)
+  t.after(() => p.close())
+  p.cell('11', 'coc').querySelector('button').click(); await tick()
+  p.q('[data-act="confirm"]').click()
+  await p.until(() => host.calls('docs.patch').some((c) => c.params.set && c.params.set['rv:11:coc']))
+  await tick(20)
+  assert.ok(p.cell('11', 'coc').querySelector('.mk.ok'))
+  // 另一个标签页在确认之前发起的运行（范围里有这一格）现在写回了新答案
+  const was = host.opts.answer
+  host.opts.answer = (fid, col, x) => (fid === '11' && col.id === 'coc' ? { basis: 'clause', verified: true, value: { type: 'yesno', bool: false, text: '否', reason: '新读法' }, quotes: [] } : was(fid, col, x))
+  await runAll(host, [COLS[0]], [FILES[0]])
+  const p2 = await openPanel(host)
+  t.after(() => p2.close())
+  const td = p2.cell('11', 'coc')
+  assert.match(td.textContent, /否/)
+  assert.equal(td.querySelector('.mk.ok'), null, '律师没看过的答案不带对勾')
+  assert.match(td.textContent, /需核对/)
+  td.querySelector('button').click(); await tick()
+  assert.ok(p2.q('[data-act="confirm"]'), '可以重新确认')
+  assert.match(p2.q('.side-body').textContent, /确认之后 AI 答案变了/)
+  // 同一答案再轮询 / 重开不会误判
+  const p3 = await openPanel(host)
+  t.after(() => p3.close())
+  p3.cell('12', 'term').querySelector('button').click(); await tick()
+  p3.q('[data-act="confirm"]').click()
+  await p3.until(() => host.calls('docs.patch').some((c) => c.params.set && c.params.set['rv:12:term']))
+  const p4 = await openPanel(host)
+  t.after(() => p4.close())
+  assert.ok(p4.cell('12', 'term').querySelector('.mk.ok'), '答案没变时对勾保留')
+})
+
+test('review-2407 #5：本机有 0.1.2 旧数据时即使项目已有表也导入；写入失败删掉半成品、保留旧数据，下次重试', async (t) => {
+  const saved = { version: 1, columns: [{ id: 'coc', title: '控制权变更', prompt: '有无控制权变更条款？', type: 'yesno' }],
+    rows: [{ path: FILES[0].path, status: 'done' }], cells: { [FILES[0].path]: { coc: { status: 'confirmed', answer: '是' } } } }
+  const host = await seededHost(Object.assign(base(), { kv: { 'review:5': saved } }))
+  const p = await openPanel(host)
+  t.after(() => p.close())
+  const names = [...host.docs.values()].map((d) => d.name)
+  assert.deepEqual(names.sort(), ['审阅表（旧版迁移）', '重大合同审阅'].sort(), '项目已有表（别人建的）也导入本机旧数据')
+  assert.equal(host.opts.kv['review:5'], null)
+  // 写入失败
+  const h2 = makeHost({ files: FILES, kv: { 'review:5': saved } })
+  const call = h2.call
+  let fail = true
+  h2.call = async (m, prm) => { if (m === 'docs.patch' && fail) { fail = false; throw bridgeError('network_error', 'offline') } return call(m, prm) }
+  const q1 = await openPanel(h2)
+  t.after(() => q1.close())
+  assert.equal(h2.docs.size, 0, '半成品表删掉')
+  assert.ok(h2.opts.kv['review:5'], '旧数据还在')
+  const q2 = await openPanel(h2)
+  t.after(() => q2.close())
+  assert.deepEqual([...h2.docs.values()].map((d) => d.name), ['审阅表（旧版迁移）'], '下次打开重试成功')
+  assert.ok(q2.cell('11', 'coc').querySelector('.mk.ok'))
+})
+
+test('review-2407 #6：打开的表已被删除时提示并恢复，之后仍能运行', async (t) => {
+  const host = await seededHost(base())
+  await runAll(host, COLS, FILES)
+  const b = await addTable(host, '另一张表')
+  host.opts.kv['last:5'] = host.tableId
+  const p = await openPanel(host)
+  t.after(() => p.close())
+  p.q('[data-act="tables"]').click(); await tick()
+  host.docs.delete(b)
+  p.q('[data-m="table"][data-id="' + b + '"]').click()
+  await p.until(() => /没找到/.test((p.q('#toast') || {}).textContent || ''))
+  assert.equal(p.state().busy, false)
+  assert.ok(!p.state().tables.some((d) => d.id === b), '表清单已刷新')
+  p.cell('12', 'term').querySelector('button').click(); await tick()
+  p.key('r')
+  await p.until(() => host.calls('extract.start').length === 2)
+})
+
+test('review-2407 #7：自己发起的运行请宿主确认花费失败（非拒绝）时，显示按钮可以再确认', async (t) => {
+  const host = await seededHost(Object.assign(base(), { confirmAbove: 2 }))
+  const p = await openPanel(host)
+  t.after(() => p.close())
+  host.opts.onConfirm = async () => { throw bridgeError('network_error', 'offline') }
+  p.q('[data-act="runPending"]').click()
+  await p.until(() => host.calls('extract.confirm').length === 1)
+  await p.until(() => p.q('[data-act="resume"]'))
+  assert.equal(p.state().run.status, 'awaiting_confirmation')
+  host.opts.onConfirm = async () => true
+  p.q('[data-act="resume"]').click()
+  await p.until(() => host.calls('extract.confirm').length === 2)
+  await p.until(() => ['done', 'partial'].includes(p.state().run.status))
+})
+
+test('review-2407 #8：同一时间只有一个轮询在路上；旧的（seq 更小的）格子不会覆盖新的', async (t) => {
+  const host = await seededHost(base())
+  await runAll(host, COLS, FILES)
+  host.opts.autoStep = false
+  await host.call('extract.start', { tableId: host.tableId, files: ['12'], columns: [M.columnSpec(COLS[1])], language: 'zh-CN' })
+  host.step()
+  const call = host.call
+  let inFlight = 0; let maxInFlight = 0
+  host.call = async (m, prm) => {
+    if (m !== 'extract.status' && m !== 'extract.results') return call(m, prm)
+    inFlight++; maxInFlight = Math.max(maxInFlight, inFlight)
+    try { await wait(15); return await call(m, prm) } finally { inFlight-- }
+  }
+  const p = await openPanel(host)
+  t.after(() => p.close())
+  await polls(p, host, 1)
+  maxInFlight = 0
+  // 轮询在路上时点停止：停止后的立即刷新不能再开第二条轮询
+  await p.until(() => inFlight > 0)
+  p.q('[data-act="stop"]').click()
+  await p.until(() => !M.isActiveRun(p.state().run))
+  await wait(60)
+  assert.equal(maxInFlight, 1, '轮询不并发')
+  // 旧响应：把 11:coc 的旧版本（seq 更小）塞进后面的增量结果
+  const old = JSON.parse(JSON.stringify(p.state().cells.get('11:coc')))
+  const was = host.opts.answer
+  host.opts.answer = (fid, col, x) => (fid === '11' && col.id === 'coc' ? { basis: 'clause', verified: true, value: { type: 'yesno', bool: false, text: '否', reason: '新读法' }, quotes: [] } : was(fid, col, x))
+  host.opts.autoStep = true
+  p.cell('11', 'coc').querySelector('button').click(); await tick()
+  p.key('r')
+  await p.until(() => host.calls('extract.start').length === 3 && p.state().startedRunId == null && !M.isActiveRun(p.state().run) && /否/.test(p.cell('11', 'coc').textContent))
+  let replay = true
+  const call2 = host.call
+  host.call = async (m, prm) => {
+    const res = await call2(m, prm)
+    if (m === 'extract.results' && prm.sinceSeq && replay) { replay = false; return Object.assign({}, res, { cells: [old].concat(res.cells) }) }
+    return res
+  }
+  p.cell('12', 'term').querySelector('button').click(); await tick()
+  p.key('r')
+  await p.until(() => host.calls('extract.start').length === 4 && !replay && p.state().startedRunId == null && !M.isActiveRun(p.state().run))
+  await tick(20)
+  assert.match(p.cell('11', 'coc').textContent, /否/, '旧响应没有把格子滚回去')
 })
