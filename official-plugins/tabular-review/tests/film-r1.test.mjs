@@ -124,7 +124,7 @@ test('film r1 #11 / #5：标题行写全表合计花费；什么也没做的重�
   const first = host.runs.get('run1').calls * host.opts.centsPerCall
   const fmt = (cents) => new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: cents / 100 < 0.1 ? 3 : 2 }).format(cents / 100)
   let p = await openPanel(host)
-  assert.match(p.q('.tr-run').textContent, new RegExp('已完成 · 花费约 ' + fmt(first).replace(/[$.]/g, '\\$&')))
+  assert.match(p.q('.tr-run').textContent, new RegExp('已完成 · 花费约 ' + fmt(first).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
   await p.until(() => host.calls('docs.patch').some((c) => c.params.set && c.params.set['run:run1']))
   // 扫描件（OCR 没开）：行里不给没用的“重读”，只说原因和去哪里开
   const row = p.q('tr[data-row="14"] td.rowmsg')
@@ -140,19 +140,19 @@ test('film r1 #11 / #5：标题行写全表合计花费；什么也没做的重�
   assert.match(p.q('#toast').textContent, /“扫描合同.pdf”还是读不了：扫描件，没有文字层。在设置里开启扫描件识别（OCR）后可以重读。/)
   const line = p.q('.tr-run').textContent
   assert.doesNotMatch(line, /\$0\.00(?!\d)/, '什么也没做的运行不显示 $0.00')
-  assert.match(line, new RegExp('全表合计约 ' + fmt(first).replace(/[$.]/g, '\\$&')))
+  assert.match(line, new RegExp('全表合计约 ' + fmt(first).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
   // 再跑一列：本次 + 全表合计
   p.q('[data-colmenu="law"]').click(); await tick()
   p.q('[data-m="rerunCol"]').click()
   await p.until(() => host.calls('extract.start').length === 3 && !M.isActiveRun(p.state().run) && p.state().run.id === 'run3')
   const third = host.runs.get('run3').calls * host.opts.centsPerCall
-  assert.match(p.q('.tr-run').textContent, new RegExp('本次约 ' + fmt(third).replace(/[$.]/g, '\\$&') + ' · 全表合计约 ' + fmt(first + third).replace(/[$.]/g, '\\$&')))
+  assert.match(p.q('.tr-run').textContent, new RegExp('本次约 ' + fmt(third).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' · 全表合计约 ' + fmt(first + third).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
   // 重开面板：合计记在表里
   await p.until(() => host.calls('docs.patch').some((c) => c.params.set && c.params.set['run:run3']))
   p.close()
   p = await openPanel(host)
   t.after(() => p.close())
-  assert.match(p.q('.tr-run').textContent, new RegExp('全表合计约 ' + fmt(first + third).replace(/[$.]/g, '\\$&')))
+  assert.match(p.q('.tr-run').textContent, new RegExp('全表合计约 ' + fmt(first + third).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
 })
 
 test('film r1 #5：扫描件识别失败（OCR 开着）才给“重读”；重读时行显示正在读', async (t) => {
