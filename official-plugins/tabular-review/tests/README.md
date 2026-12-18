@@ -1,0 +1,46 @@
+<!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
+# 表格化审阅：测试、截图与真机走查
+
+## 自动测试（JSDOM + 假宿主）
+
+```sh
+NODE_PATH=frontend/node_modules node --test official-plugins/tabular-review/tests/*.mjs official-plugins/pitch-materials/tests/*.mjs
+cd frontend && npm run check:locales
+```
+
+- `web-panel.mjs`：首次设置与运行、重开后续上运行、中断后继续、锁定格不被重跑、改问题标待重跑不清空、没读到与未约定分开、
+  筛选排序、导出、旧宿主升级提示、旧版数据迁移、未登录就地登录、原文上下文与「在原文中打开」、键盘、删除列撤销、promptHash 与宿主一致。
+- `grid-virtual.test.mjs`：300 份 × 20 列挂上的格子不超过 1,500 个，滚动换行，单行更新不重建整表。
+- `model.test.mjs`：纯逻辑（SHA-256、运行范围、归类、条款位置、迁移、docx）。
+- `lib/fake-host.mjs`：内存里的假宿主（`docs.*` / `extract.*` / `ai.*` / `files.*` / `storage.*`），形状照 PLUGIN_SPEC §8.4 与 contract-changes。
+
+## 无头浏览器截图（真插件 + 假宿主，走真实的 postMessage 桥）
+
+```sh
+CHROME_PATH="<Chrome for Testing 可执行文件>" \
+TR_DEMO_DATA=<可选：phase2/ui-options/src/data.json，虚构数据> \
+TR_LANGS=zh,en \
+node official-plugins/tabular-review/tests/harness/shoot.mjs <输出目录> [名字片段]
+```
+
+插件放在 `sandbox="allow-scripts allow-forms"` 的 iframe 里（没有 allow-same-origin，与 PluginPane 一致）。Chrome 以无头方式启动，
+带 `--use-mock-keychain --password-store=basic`，只访问 127.0.0.1。手动看某个场景：`node tests/harness/serve.mjs`，
+打开打印出的地址，`?scene=firstrun|choosing|running|interrupted|failed|done|signedout|partial|scan&theme=dark&lang=en|ar`。
+
+## 真机走查（桌面版 + 真宿主，协调人在集成包上做）
+
+前提：集成包里同时有 PR-B（`docs.*` / `extract.*`）和本插件 0.2.0；用 QA 账号登录平台通道；材料用 phase1 的虚构夹具（A 数据室、B 借款合同、C1 股东协议、C2 保密协议）。
+
+1. 装插件：把 `official-plugins/tabular-review/`（`manifest.json`、`web/`、`l10n/`，再放一份 `sdk/plugin-sdk/awd-plugin-sdk.js` 到 `web/`）
+   放进 `~/.aiworkdeck/plugins/tabular-review/`，插件广场点「重新扫描」；或用 `build.sh` 打的 zip。PR-D 合入后随包自带。
+2. 新建项目，导入一套夹具，左栏打开「表格化审阅」：应先出设置页。选模板（A 用并购尽调，B 用借款合同，C1 用股东协议，C2 用保密协议）、全选文件、运行。
+3. 观察：标题行「正在读 d / n 份 · 已花约 …」、进度细线、计数行各项相加等于总数；超过 300 次调用时宿主弹费用确认框。
+4. 跑到一半关掉标签再打开：应接上同一次运行继续显示进度；重启后端：应显示「已中断，还剩 N 份」和「继续运行」，不会自己继续。
+5. 核对：点格子看右侧栏的原文上下文与高亮；「在原文中打开」对 Word 应定位到引文、PDF 应跳到页码；方向键、Enter、E、R、Esc。
+6. 改一列的问题：旧答案变灰并标「待重跑」，标题行出现「运行 N 格」；已确认 / 已修改的格子不变，重跑后仍是律师的版本。
+7. 长合同（A 里 13–15 万字的 5 份）末尾条款应能答到；扫描件、空文件、损坏文件整行写原因；没读全的文件显示「只读到 p%」，格子是「没读到」不是「未约定」。
+8. 导出 Excel（两张表：审阅表带核对状态列，出处表一行一处引文）和 Word（横向表格 + 出处附录），用 Office 打开核对。
+9. 退出登录后打开：顶部「登录后才能运行」，点登录就地登录；表里结果照常显示。
+10. 0.1.2 留下的旧表（同一项目插件 KV 有 `review:<项目>`）：第一次打开应出现「审阅表（旧版迁移）」。

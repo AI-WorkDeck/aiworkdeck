@@ -1,0 +1,553 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// 表格审阅的纯逻辑：格子与文件的状态归类、计数、筛选排序、运行范围、提示词哈希、旧版迁移、导出行。
+// 不碰 DOM、不调桥；浏览器（sandbox iframe）与 Node 测试共用。
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.AWD_TR_MODEL = api;
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const KIND = 'tabular-review.table';
+  const LIMITS = { files: 500, columns: 30, cells: 10000, title: 200, prompt: 500, guidance: 1000, name: 120 };
+  const TYPES = ['yesno', 'date', 'amount', 'text', 'quote'];
+  // 与宿主 files.read 的可抽取文本白名单一致（review-core.js READABLE_EXTS）
+  const READABLE = ['doc', 'docx', 'rtf', 'pdf', 'txt', 'md', 'xls', 'xlsx', 'ppt', 'pptx', 'csv', 'html', 'htm'];
+  // 读不了：换个时间重跑也没用（扫描件要先开 OCR）
+  const UNREADABLE = ['no_text_layer', 'ocr_not_allowed', 'empty', 'corrupt', 'encrypted', 'unsupported', 'no_permission'];
+  const RETRYABLE = ['model_error', 'timeout'];
+  const ACTIVE = ['queued', 'reading', 'awaiting_confirmation', 'running'];
+
+  const extOf = (p) => { const s = String(p || ''); const i = s.lastIndexOf('.'); return i < 0 ? '' : s.slice(i + 1).toLowerCase(); };
+  const isReadable = (p) => READABLE.indexOf(extOf(p)) >= 0;
+  const cellKey = (fileId, colId) => fileId + ':' + colId;
+  const isActiveRun = (run) => !!run && ACTIVE.indexOf(run.status) >= 0;
+
+  // ---------------------------------------------------------------- SHA-256（sandbox 里未必有 crypto.subtle）
+  const K = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01,
+    0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+    0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70,
+    0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
+    0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
+  function utf8(s) {
+    if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(s);
+    return Uint8Array.from(unescape(encodeURIComponent(s)), (c) => c.charCodeAt(0));
+  }
+  function sha256Hex(str) {
+    const msg = utf8(str);
+    const len = msg.length;
+    const total = ((len + 9 + 63) >> 6) << 6;
+    const buf = new Uint8Array(total);
+    buf.set(msg);
+    buf[len] = 0x80;
+    const dv = new DataView(buf.buffer);
+    dv.setUint32(total - 8, Math.floor(len / 0x20000000), false);
+    dv.setUint32(total - 4, (len << 3) >>> 0, false);
+    const h = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    const w = new Uint32Array(64);
+    const rotr = (x, n) => (x >>> n) | (x << (32 - n));
+    for (let off = 0; off < total; off += 64) {
+      for (let i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4, false);
+      for (let i = 16; i < 64; i++) {
+        const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+        const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+      }
+      let [a, b, c, d, e, f, g, hh] = h;
+      for (let i = 0; i < 64; i++) {
+        const t1 = (hh + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) >>> 0;
+        const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) >>> 0;
+        hh = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+      }
+      h[0] = (h[0] + a) >>> 0; h[1] = (h[1] + b) >>> 0; h[2] = (h[2] + c) >>> 0; h[3] = (h[3] + d) >>> 0;
+      h[4] = (h[4] + e) >>> 0; h[5] = (h[5] + f) >>> 0; h[6] = (h[6] + g) >>> 0; h[7] = (h[7] + hh) >>> 0;
+    }
+    return h.map((x) => x.toString(16).padStart(8, '0')).join('');
+  }
+
+  /** 发给宿主的列对象：只带有值的字段，哈希与发送的是同一个对象（contract-changes 16） */
+  function columnSpec(col) {
+    const out = { id: col.id, title: col.title, prompt: col.prompt, type: col.type };
+    if (col.guidance) out.guidance = col.guidance;
+    return out;
+  }
+  function promptHash(col) {
+    const s = columnSpec(col);
+    return sha256Hex(JSON.stringify([s.title, s.prompt, s.type, s.choices || [], s.guidance || ''])).slice(0, 32);
+  }
+
+  // ---------------------------------------------------------------- 文件状态
+  function pctOf(read, total) {
+    if (!(total > 0)) return 100;
+    return Math.max(0, Math.min(99, Math.floor((read / total) * 100)));
+  }
+  function parseChars(s) {
+    const m = /^(\d+)\/(\d+)$/.exec(String(s || ''));
+    return m ? { read: +m[1], total: +m[2] } : null;
+  }
+
+  /**
+   * 一行文件现在是什么状态。ctx: { files: Map, cells: Map, cols: [], run, runFiles: Map }
+   * cat: read | bad | partial | failed | queued | missing；live: queued | running（只在运行中）
+   */
+  function fileState(row, ctx) {
+    const f = ctx.files.get(row.fileId);
+    if (!f) return { cat: 'missing', cls: 'missing' };
+    const active = isActiveRun(ctx.run);
+    const rf = ctx.runFiles.get(row.fileId);
+    let staleFile = false;
+    let partial = null;
+    let classes = [];
+    let anyCell = false;
+    let anyAnswered = false;
+    for (const c of ctx.cols) {
+      const cell = ctx.cells.get(cellKey(row.fileId, c.id));
+      if (!cell) continue;
+      anyCell = true;
+      if (cell.status === 'stale_file') staleFile = true;
+      const ch = cell.looked && parseChars(cell.looked.chars);
+      if (ch && ch.read < ch.total) partial = ch;
+      if (cell.basis === 'not_read' && cell.failure) classes.push(cell.failure.class);
+      else if (cell.status !== 'pending' && cell.status !== 'running') anyAnswered = true;
+    }
+    if (rf && active) {
+      if (rf.status === 'queued') return { cat: 'queued', live: 'queued' };
+      if (rf.status === 'reading' || rf.status === 'read' || rf.status === 'running') return { cat: 'queued', live: 'running' };
+    }
+    if (rf && rf.failureClass && rf.failureClass !== 'cancelled' && rf.failureClass !== 'too_large') {
+      const cls = rf.failureClass;
+      if (UNREADABLE.indexOf(cls) >= 0) return { cat: 'bad', cls };
+      if (RETRYABLE.indexOf(cls) >= 0 && !anyAnswered) return { cat: 'failed', cls, retryable: true };
+    }
+    if (rf && !active && (rf.status === 'queued' || rf.status === 'reading' || rf.status === 'cancelled') && !anyAnswered) {
+      return { cat: 'queued', toread: true };
+    }
+    if (rf && rf.charsTotal > 0 && rf.charsRead < rf.charsTotal && rf.status === 'done') partial = { read: rf.charsRead, total: rf.charsTotal };
+    if (!anyCell) return { cat: 'queued', toread: true, fresh: true };
+    if (!anyAnswered && classes.length) {
+      const cls = classes[0];
+      if (UNREADABLE.indexOf(cls) >= 0) return { cat: 'bad', cls };
+      if (RETRYABLE.indexOf(cls) >= 0) return { cat: 'failed', cls, retryable: true };
+    }
+    if (partial || classes.indexOf('too_large') >= 0) {
+      const p = partial || { read: 0, total: 0 };
+      return { cat: 'partial', pct: pctOf(p.read, p.total), staleFile, retryable: classes.indexOf('model_error') >= 0 };
+    }
+    return { cat: 'read', staleFile };
+  }
+  const rowBad = (fs) => fs.cat === 'bad' || fs.cat === 'failed' || fs.cat === 'missing';
+
+  // ---------------------------------------------------------------- 格子
+  function isLocked(rv) { return !!rv && (rv.state === 'confirmed' || rv.state === 'edited'); }
+
+  function yesnoShort(cell) {
+    if (cell.basis === 'silent') return 'none';
+    if (cell.conflict && cell.conflict.kind !== 'amended') return 'check';
+    if (cell.verified === false) return 'check';
+    const v = cell.value || {};
+    if (v.bool === true) return 'yes';
+    if (v.bool === false) return 'no';
+    return 'check';
+  }
+  function needsCheck(cell, col) {
+    if (cell.basis !== 'clause') return false;
+    if (cell.conflict && cell.conflict.kind !== 'amended') return true;
+    if (cell.verified === false) return true;
+    if (col.type === 'yesno') return yesnoShort(cell) === 'check';
+    return false;
+  }
+  const isMismatch = (cell) => !!(cell && cell.conflict && cell.conflict.kind === 'words_vs_figures');
+
+  function groupDigits(s) {
+    const m = /^(-?)(\d+)(\.\d+)?$/.exec(String(s));
+    if (!m) return String(s);
+    return m[1] + m[2].replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (m[3] || '');
+  }
+  /** 答案第一行的文字（不含标签） */
+  function answerText(cell, col, t) {
+    const v = cell.value || {};
+    if (cell.basis === 'silent') return t('panel.v.none');
+    if (col.type === 'yesno') return t('panel.v.' + yesnoShort(cell));
+    if (col.type === 'date' && v.date) return v.date;
+    if (col.type === 'amount' && !v.text && v.amount && v.amount.value != null) {
+      return (v.amount.currency ? v.amount.currency + ' ' : '') + groupDigits(v.amount.value);
+    }
+    if (v.text) return String(v.text);
+    if (v.choice) return String(v.choice);
+    if (v.date) return v.date;
+    return cell.detail ? String(cell.detail) : '';
+  }
+  function reasonText(cell) {
+    const v = cell.value || {};
+    return String(v.reason || cell.detail || '');
+  }
+
+  /**
+   * 一个格子的显示与归类。kind:
+   *   rowmsg（整行读不了）| queued（排队，—）| running（骨架）| notRun（没运行过，—）| notReached（没读到）| answer
+   * cat（计数行的类）：todo confirmed edited none check stale pending nores
+   */
+  function cellInfo(row, col, ctx, t, fsIn) {
+    const fs = fsIn || fileState(row, ctx);
+    const k = cellKey(row.fileId, col.id);
+    const cell = ctx.cells.get(k);
+    const rv = ctx.rv.get(k);
+    if (rowBad(fs)) return { kind: 'rowmsg', cat: 'nores', fs };
+    const locked = isLocked(rv);
+    const base = { fs, cell, rv, locked };
+    if (cell && cell.status === 'running') return Object.assign(base, { kind: 'running', cat: 'pending' });
+    if (cell && cell.status === 'pending') return Object.assign(base, { kind: 'queued', cat: 'pending', old: cell.basis ? display(cell, col, rv, t) : null });
+    if (!cell && fs.live) return Object.assign(base, { kind: fs.live === 'running' ? 'running' : 'queued', cat: 'pending' });
+    if (!cell || (cell.basis === 'not_read' && cell.failure && cell.failure.class === 'cancelled')) {
+      if (locked) return Object.assign(base, { kind: 'answer', cat: rv.state, d: display(null, col, rv, t) });
+      return Object.assign(base, { kind: 'notRun', cat: 'pending' });
+    }
+    if (cell.basis === 'not_read') {
+      if (locked) return Object.assign(base, { kind: 'answer', cat: rv.state, d: display(cell, col, rv, t) });
+      const cls = cell.failure && cell.failure.class;
+      return Object.assign(base, { kind: 'notReached', cat: 'nores', failed: RETRYABLE.indexOf(cls) >= 0, cls });
+    }
+    const d = display(cell, col, rv, t);
+    let cat;
+    const stale = !locked && (cell.status === 'stale_prompt' || cell.status === 'stale_file' || (!!cell.promptHash && cell.promptHash !== promptHash(col)));
+    if (locked) cat = rv.state;
+    else if (stale) cat = 'stale';
+    else if (needsCheck(cell, col)) cat = 'check';
+    else if (cell.basis === 'silent') cat = 'none';
+    else cat = 'todo';
+    return Object.assign(base, { kind: 'answer', cat, stale, d });
+  }
+
+  /** 第一行、第二行、短值、标签。律师改过的以律师为准 */
+  function display(cell, col, rv, t) {
+    if (rv && rv.state === 'edited') {
+      const short = col.type === 'yesno' ? (rv.short || 'none') : null;
+      return {
+        text: col.type === 'yesno' ? t('panel.v.' + short) : String(rv.value || ''),
+        why: String(rv.note || (cell ? reasonText(cell) : '')),
+        short, edited: true
+      };
+    }
+    if (!cell) {
+      // 旧版迁移来的已确认格子：只有律师层
+      return { text: col.type === 'yesno' ? t('panel.v.' + (rv && rv.short || 'none')) : String((rv && rv.value) || ''), why: String((rv && rv.note) || ''), short: rv && rv.short };
+    }
+    const mismatch = isMismatch(cell);
+    const short = col.type === 'yesno' ? yesnoShort(cell) : (cell.basis === 'silent' ? 'none' : (needsCheck(cell, col) ? 'check' : null));
+    let why = reasonText(cell);
+    if (mismatch) why = String((cell.value && cell.value.text) || (cell.conflict && cell.conflict.note) || why);
+    return { text: answerText(cell, col, t), why, short, mismatch, silent: cell.basis === 'silent' };
+  }
+
+  // ---------------------------------------------------------------- 计数与筛选
+  const FILE_CATS = ['read', 'bad', 'partial', 'failed', 'queued'];
+  const CELL_CATS = ['todo', 'confirmed', 'edited', 'none', 'check', 'stale', 'pending', 'nores'];
+
+  function activeRows(ctx) { return ctx.rows.filter((r) => !r.off); }
+
+  function counts(ctx, t) {
+    const fc = { read: 0, bad: 0, partial: 0, failed: 0, queued: 0 };
+    const cc = {}; CELL_CATS.forEach((k) => { cc[k] = 0; });
+    const rows = activeRows(ctx);
+    rows.forEach((r) => {
+      const fs = fileState(r, ctx);
+      fc[fs.cat === 'missing' ? 'bad' : fs.cat]++;
+      ctx.cols.forEach((c) => { cc[cellInfo(r, c, ctx, t, fs).cat]++; });
+    });
+    return { files: rows.length, cells: rows.length * ctx.cols.length, fc, cc };
+  }
+
+  const NORES = '\u0000nores';
+  function filterVal(row, col, ctx, t) {
+    const ci = cellInfo(row, col, ctx, t);
+    if (ci.kind !== 'answer') return NORES;
+    if (col.type === 'yesno') return ci.d.short || 'check';
+    if (ci.d.silent && !ci.d.edited) return 'none';
+    if (col.type === 'date') return String(ci.d.text).slice(0, 4);
+    return String(ci.d.text);
+  }
+
+  function sortKey(row, col, ctx, t) {
+    const ci = cellInfo(row, col, ctx, t);
+    if (ci.kind !== 'answer') return null;
+    if (col.type === 'yesno') { const o = { yes: 0, no: 1, check: 2, none: 3 }[ci.d.short]; return o == null ? 4 : o; }
+    if (ci.d.silent && !ci.d.edited) return null;
+    if (col.type === 'amount') {
+      const v = ci.cell && ci.cell.value && ci.cell.value.amount;
+      if (!ci.d.edited && v && v.value != null && isFinite(+v.value)) return +v.value;
+      const m = String(ci.d.text).replace(/,/g, '').match(/-?\d+(\.\d+)?/);
+      return m ? +m[0] : null;
+    }
+    return String(ci.d.text);
+  }
+
+  function fileLabel(row, ctx) {
+    const f = ctx.files.get(row.fileId);
+    const path = (f && f.path) || row.pathAtAdd || '';
+    const name = (f && f.name) || path.split('/').pop() || row.fileId;
+    const folder = path.split('/').slice(0, -1).join('/');
+    return { name, folder, path, ext: extOf(name) };
+  }
+
+  /** 搜索 → 计数筛选 → 按答案筛选 → 排序。ui: { search, chip:{k,v}, filters:{colId:[...]}, sort:{col,dir} } */
+  function visibleRows(ctx, ui, t, lang) {
+    let rows = activeRows(ctx);
+    if (ui.search) {
+      const q = ui.search.toLowerCase();
+      rows = rows.filter((r) => fileLabel(r, ctx).path.toLowerCase().includes(q));
+    }
+    if (ui.chip) {
+      if (ui.chip.k === 'f') rows = rows.filter((r) => { const c = fileState(r, ctx).cat; return (c === 'missing' ? 'bad' : c) === ui.chip.v; });
+      else rows = rows.filter((r) => { const fs = fileState(r, ctx); return ctx.cols.some((c) => cellInfo(r, c, ctx, t, fs).cat === ui.chip.v); });
+    }
+    const filters = ui.filters || {};
+    Object.keys(filters).forEach((cid) => {
+      const col = ctx.cols.find((c) => c.id === cid);
+      const set = filters[cid];
+      if (!col || !set || !set.length) return;
+      rows = rows.filter((r) => set.indexOf(filterVal(r, col, ctx, t)) >= 0);
+    });
+    if (ui.sort) {
+      const dir = ui.sort.dir === 'desc' ? -1 : 1;
+      const col = ctx.cols.find((c) => c.id === ui.sort.col);
+      const collator = typeof Intl !== 'undefined' ? new Intl.Collator(lang || undefined, { numeric: true }) : null;
+      const keyed = rows.map((r) => ({ r, k: col ? sortKey(r, col, ctx, t) : fileLabel(r, ctx).path }));
+      keyed.sort((a, b) => {
+        if (a.k == null && b.k == null) return a.r.order - b.r.order;
+        if (a.k == null) return 1;
+        if (b.k == null) return -1;
+        const d = typeof a.k === 'number' && typeof b.k === 'number' ? a.k - b.k
+          : (collator ? collator.compare(String(a.k), String(b.k)) : String(a.k).localeCompare(String(b.k)));
+        return d * dir || a.r.order - b.r.order;
+      });
+      rows = keyed.map((x) => x.r);
+    }
+    return rows;
+  }
+
+  // ---------------------------------------------------------------- 运行范围
+  /**
+   * 把一组目标格子变成 extract.start 的参数：files × columns 减去 skip。
+   * 锁定格（已确认 / 已修改）永远进 skip；读不了的文件不进 files。
+   */
+  function runPlan(targets, ctx) {
+    const want = new Set();
+    targets.forEach(([f, c]) => {
+      if (isLocked(ctx.rv.get(cellKey(f, c)))) return;
+      want.add(cellKey(f, c));
+    });
+    const rowOrder = ctx.rows.map((r) => r.fileId);
+    const colOrder = ctx.cols.map((c) => c.id);
+    const fileSet = new Set(); const colSet = new Set();
+    want.forEach((k) => { const i = k.indexOf(':'); fileSet.add(k.slice(0, i)); colSet.add(k.slice(i + 1)); });
+    const files = rowOrder.filter((f) => fileSet.has(f));
+    const colIds = colOrder.filter((c) => colSet.has(c));
+    const skip = [];
+    files.forEach((f) => colIds.forEach((c) => { if (!want.has(cellKey(f, c))) skip.push([f, c]); }));
+    const columns = colIds.map((id) => columnSpec(ctx.cols.find((c) => c.id === id)));
+    const cells = files.length * colIds.length - skip.length;
+    let over = null;
+    if (files.length > LIMITS.files) over = 'files';
+    else if (colIds.length > LIMITS.columns) over = 'columns';
+    else if (cells > LIMITS.cells) over = 'cells';
+    return { files, columns, skip, cells, over };
+  }
+
+  function runnableRow(row, ctx) {
+    const fs = fileState(row, ctx);
+    return !row.off && fs.cat !== 'bad' && fs.cat !== 'missing';
+  }
+  /** 「运行 N 格」：问题改过的、新加的、从没跑过的（不含锁定、不含读不了的文件、不含正在跑的） */
+  function pendingTargets(ctx, t) {
+    const out = [];
+    activeRows(ctx).forEach((r) => {
+      const fs = fileState(r, ctx);
+      if (rowBad(fs)) return;
+      ctx.cols.forEach((c) => {
+        const ci = cellInfo(r, c, ctx, t, fs);
+        if (ci.locked) return;
+        if (ci.cat === 'stale' || ci.kind === 'notRun') out.push([r.fileId, c.id]);
+      });
+    });
+    return out;
+  }
+  function columnTargets(colId, ctx) {
+    return activeRows(ctx).filter((r) => runnableRow(r, ctx)).map((r) => [r.fileId, colId]);
+  }
+  function rowTargets(fileId, ctx) {
+    return ctx.cols.map((c) => [fileId, c.id]);
+  }
+
+  // ---------------------------------------------------------------- 估算（宿主会在运行时给准数）
+  function estimate(nFiles, nCols, rate) {
+    const calls = Math.max(nFiles ? 1 : 0, Math.round(nFiles * Math.ceil(Math.max(1, nCols) / 10) * 1.25));
+    const minutes = Math.max(1, Math.round((calls * 7) / 4 / 60));
+    const cents = rate && rate.centsPerCall > 0 ? calls * rate.centsPerCall : null;
+    return { calls, minutes, cents, currency: rate && rate.currency };
+  }
+
+  // ---------------------------------------------------------------- 条款位置标签（契约里没有条款标题，从前文里找）
+  function clauseLabel(passage) {
+    if (!passage) return '';
+    if (passage.page) return { page: passage.page };
+    const text = String(passage.before || '') + String(passage.match || '').slice(0, 40);
+    const zh = text.match(/第[一二三四五六七八九十百零〇两\d]{1,6}条/g);
+    if (zh && zh.length) return { clause: zh[zh.length - 1] };
+    const en = text.match(/\b(?:Clause|Section|Article)\s+\d+(?:\.\d+)*/gi);
+    if (en && en.length) return { clause: en[en.length - 1] };
+    return '';
+  }
+
+  /**
+   * 原文上下文只留引文所在的段落附近：前文从最后一个换行（或较远的句末）之后开始，后文到下一个换行或第二个句末为止。
+   * 返回 { before, after, cutBefore, cutAfter }，cut* 表示有被截掉的部分（显示省略号）。
+   */
+  function trimContext(before, after, max) {
+    const lim = max || 160;
+    let b = String(before || ''); let a = String(after || '');
+    const origB = b.length; const origA = a.length;
+    const nl = b.lastIndexOf('\n');
+    if (nl >= 0) b = b.slice(nl + 1);
+    if (b.length > lim) {
+      const tail = b.slice(-lim);
+      const m = tail.search(/[。！？；.!?;]\s*/);
+      b = m >= 0 && m < tail.length - 1 ? tail.slice(m + 1).replace(/^\s+/, '') : tail;
+    }
+    const nl2 = a.indexOf('\n');
+    if (nl2 >= 0) a = a.slice(0, nl2);
+    if (a.length > lim) {
+      const head = a.slice(0, lim);
+      const ends = [...head.matchAll(/[。！？；.!?;]/g)].map((x) => x.index);
+      a = ends.length ? head.slice(0, ends[Math.min(1, ends.length - 1)] + 1) : head;
+    }
+    return { before: b, after: a, cutBefore: b.length < origB && nl < 0, cutAfter: a.length < origA && nl2 < 0 };
+  }
+
+  // ---------------------------------------------------------------- 旧版（0.1.2，插件 KV）迁移
+  const OLD_TYPES = { text: 'text', yesno: 'yesno', date: 'date', number: 'amount' };
+  /**
+   * 旧快照 → 新表条目。旧 AI 草稿无处安放（宿主才写 AI 层），只迁律师确认 / 修改过的格子；
+   * 行按路径对上当前项目文件（找不到的丢掉并计数）。
+   */
+  function migrateLegacy(saved, files) {
+    if (!saved || saved.version !== 1 || !Array.isArray(saved.columns)) return null;
+    const byPath = new Map(files.map((f) => [f.path, f]));
+    const set = {};
+    const cols = saved.columns.slice(0, LIMITS.columns).map((c, i) => ({
+      id: safeId(c.id, 'c' + (i + 1)), title: String(c.title || '').slice(0, LIMITS.title) || ('Q' + (i + 1)),
+      prompt: String(c.prompt || c.title || '').slice(0, LIMITS.prompt), type: OLD_TYPES[c.type] || 'text', order: i
+    }));
+    cols.forEach((c) => { set['col:' + c.id] = { title: c.title, prompt: c.prompt, type: c.type, order: c.order }; });
+    let lost = 0; let order = 0; let kept = 0;
+    (saved.rows || []).forEach((r) => {
+      const f = byPath.get(r.path);
+      if (!f) { lost++; return; }
+      set['row:' + f.id] = { fileId: f.id, pathAtAdd: f.path, order: order++ };
+      const cells = (saved.cells || {})[r.path] || {};
+      cols.forEach((c, i) => {
+        const old = cells[saved.columns[i].id];
+        if (!old || (old.status !== 'confirmed' && old.status !== 'edited') || !old.answer) return;
+        const rv = { state: old.status, at: new Date().toISOString(), aiSeq: 0 };
+        if (c.type === 'yesno') rv.short = /^(否|no\b)/i.test(old.answer) ? 'no' : (/^(是|yes\b)/i.test(old.answer) ? 'yes' : 'none');
+        else rv.value = String(old.answer).slice(0, 2000);
+        if (c.type === 'yesno') rv.note = String(old.answer).slice(0, 2000);
+        set['rv:' + f.id + ':' + c.id] = rv;
+        kept++;
+      });
+    });
+    set.meta = { schema: 1, template: 'legacy', createdAt: new Date().toISOString() };
+    return { set, lost, kept, rows: order, cols: cols.length };
+  }
+  function safeId(id, fallback) {
+    const s = String(id || '').replace(/[^A-Za-z0-9._-]/g, '').slice(0, 60);
+    return s || fallback;
+  }
+  function newColumnId(cols) {
+    let n = cols.length + 1;
+    const used = new Set(cols.map((c) => c.id));
+    while (used.has('q' + n)) n++;
+    return 'q' + n;
+  }
+
+  // ---------------------------------------------------------------- 文档条目 ⇄ 表
+  function tableFromEntries(doc, entries) {
+    const T = { id: doc.id, name: doc.name, version: doc.version, meta: {}, cols: [], rows: [], rv: new Map(), view: {}, versions: new Map() };
+    entries.forEach((e) => {
+      T.versions.set(e.key, e.version);
+      const v = e.value;
+      if (!v || typeof v !== 'object') return;
+      if (e.key === 'meta') T.meta = v;
+      else if (e.key === 'view') T.view = v;
+      else if (e.key.startsWith('col:')) T.cols.push(Object.assign({}, v, { id: e.key.slice(4) }));
+      else if (e.key.startsWith('row:')) T.rows.push(Object.assign({}, v, { fileId: e.key.slice(4) }));
+      else if (e.key.startsWith('rv:')) T.rv.set(e.key.slice(3), v);
+    });
+    T.cols.sort((a, b) => (a.order || 0) - (b.order || 0));
+    T.rows.sort((a, b) => (a.order || 0) - (b.order || 0));
+    return T;
+  }
+  function colEntry(col) {
+    const v = { title: col.title, prompt: col.prompt, type: col.type, order: col.order };
+    if (col.guidance) v.guidance = col.guidance;
+    return v;
+  }
+
+  // ---------------------------------------------------------------- 导出
+  /** 审阅表 + 出处两张表；status 列写核对状态，出处表一行一处引文 */
+  function exportRows(ctx, rows, t) {
+    const head = [t('panel.export.file'), t('panel.export.folder')];
+    ctx.cols.forEach((c) => { head.push(c.title, c.title + ' · ' + t('panel.export.status')); });
+    const main = [head];
+    const src = [[t('panel.export.file'), t('panel.export.question'), t('panel.export.answer'), t('panel.export.status'), t('panel.export.where'), t('panel.export.quote')]];
+    const statusName = (ci) => {
+      if (ci.kind === 'rowmsg') return t('panel.cc.nores');
+      if (ci.kind === 'notReached') return t('panel.cc.nores');
+      if (ci.kind !== 'answer') return t('panel.cc.pending');
+      if (ci.d && ci.d.mismatch && ci.cat === 'check') return t('panel.tag.mismatch');
+      return t('panel.cc.' + ci.cat);
+    };
+    rows.forEach((r) => {
+      const lab = fileLabel(r, ctx);
+      const fs = fileState(r, ctx);
+      const line = [lab.name, lab.folder];
+      ctx.cols.forEach((c) => {
+        const ci = cellInfo(r, c, ctx, t, fs);
+        let text = '';
+        if (ci.kind === 'rowmsg') text = fileReason(fs, t);
+        else if (ci.kind === 'notReached') text = ci.failed ? t('panel.v.notRead') : t('panel.v.notReached');
+        else if (ci.kind === 'answer') {
+          text = ci.d.mismatch && !ci.d.edited ? ci.d.why : ci.d.text;
+          if (ci.d.why && !(ci.d.mismatch && !ci.d.edited)) text += '\n' + ci.d.why;
+        }
+        line.push(text, statusName(ci));
+        if (ci.kind === 'answer' && ci.cell && ci.cell.quotes) {
+          ci.cell.quotes.forEach((q) => {
+            const loc = q.locator || {};
+            src.push([lab.path, c.title, ci.d.text, statusName(ci), loc.page ? t('panel.src.page', { p: loc.page }) : '', q.text || loc.quote || '']);
+          });
+          const old = ci.cell.conflict && ci.cell.conflict.kind === 'amended' ? ci.cell.conflict.quotes || [] : [];
+          old.forEach((q) => src.push([lab.path, c.title, ci.d.text, statusName(ci), t('panel.src.old'), q.text || (q.locator && q.locator.quote) || '']));
+        }
+      });
+      main.push(line);
+    });
+    return { main, src };
+  }
+
+  function fileReason(fs, t) {
+    if (fs.cat === 'missing') return t('panel.file.missing');
+    if (fs.cat === 'failed') return t('panel.file.failed');
+    return t('panel.file.' + (fs.cls || 'corrupt'));
+  }
+
+  return {
+    KIND, LIMITS, TYPES, READABLE, UNREADABLE, RETRYABLE, FILE_CATS, CELL_CATS, NORES,
+    extOf, isReadable, cellKey, isActiveRun, sha256Hex, columnSpec, promptHash,
+    fileState, rowBad, isLocked, cellInfo, display, needsCheck, yesnoShort, isMismatch,
+    counts, filterVal, sortKey, fileLabel, visibleRows, activeRows,
+    runPlan, pendingTargets, columnTargets, rowTargets, runnableRow, estimate, clauseLabel, trimContext,
+    migrateLegacy, newColumnId, safeId, tableFromEntries, colEntry, exportRows, fileReason, parseChars, pctOf
+  };
+});
