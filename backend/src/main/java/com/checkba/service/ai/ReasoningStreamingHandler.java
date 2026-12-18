@@ -60,6 +60,13 @@ public interface ReasoningStreamingHandler extends StreamingResponseHandler<AiMe
     }
 
     /**
+     * OpenRouter 在最后一个流事件 {@code usage.cost} 里回报的本次调用实扣（美元，厂商口径；dev-board#2512）。
+     * 只在直连 OpenRouter 的通道、值为有限非负数时回调；与 {@link #onCacheUsage} 同在最后一块，先于 onComplete。
+     */
+    default void onProviderCost(java.math.BigDecimal costUsd) {
+    }
+
+    /**
      * 本轮实际承接请求的上游供应商（OpenRouter 在每个流式分片顶层带 {@code "provider"}，
      * 如 {@code "Moonshot AI"}）。每轮至多回调一次，且在该分片的内容回调之前。
      *

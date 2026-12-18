@@ -407,10 +407,12 @@ public class AssignmentService {
         s.put("pending", spent.pending());
         s.put("estimate", spent.estimate());
         s.put("unknown", spent.unknown());
-        // 月合计里含几次暂按估算计的运行（每次按上限的五分之一），以及这次因上限暂停是不是靠这些暂记撞上的（协调方规则 4）
+        // 月合计里含几次暂按估算计的运行（每次按上限的五分之一），以及这次因上限暂停时合计里是不是还有没结清的估算
+        // （暂记的、结算中的、只能估的都算）：列表要说「按估算已到上限」（协调方规则 4）
         s.put("unconfirmedRuns", spent.unconfirmedRuns());
         s.put("capReachedWithUnconfirmed", AssistantAssignment.PAUSED.equals(a.getState())
-                && AssignmentTexts.CAP.equals(a.getPausedReason()) && spent.unconfirmedRuns() > 0);
+                && AssignmentTexts.CAP.equals(a.getPausedReason())
+                && (spent.unconfirmedRuns() > 0 || spent.pending() || spent.estimate()));
         m.put("spentMonth", s);
         m.put("lastRun", lastRun(a));
         // 新文件已经进来、还在等它落定（约 15 秒不再变化）才开跑：列表与 AI 面板据此先说一句（拍摄走查 F1）

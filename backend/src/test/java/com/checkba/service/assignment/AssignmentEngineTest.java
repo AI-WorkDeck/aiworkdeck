@@ -1018,6 +1018,33 @@ class AssignmentEngineTest {
     }
 
     @Test
+    @org.junit.jupiter.api.DisplayName("因上限暂停、本月合计只有结算中的 token 估算 → capReachedWithUnconfirmed；只有已结算的 → 否；调高上限照常恢复")
+    void capReachedOnPendingEstimatesSaysSoAndRaisingTheCapResumes() {
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);   // $5.00 cap
+        a.setState(AssistantAssignment.PAUSED);
+        a.setPausedReason(AssignmentTexts.CAP);
+        a = assignments.save(a);
+
+        // only pending token estimates in the month: $6.00, no stand-ins
+        doReturn(new AssignmentCost.Money(600, "USD", true, true, false, 0)).when(cost).monthSpent(any(), any());
+        @SuppressWarnings("unchecked") Map<String, Object> pending =
+                (Map<String, Object>) service.assignmentView(reload(a)).get("spentMonth");
+        assertEquals(0, pending.get("unconfirmedRuns"));
+        assertEquals(true, pending.get("capReachedWithUnconfirmed"));
+
+        // only settled runs: the same total is a real figure
+        doReturn(new AssignmentCost.Money(600, "USD", false, false, false, 0)).when(cost).monthSpent(any(), any());
+        @SuppressWarnings("unchecked") Map<String, Object> settled =
+                (Map<String, Object>) service.assignmentView(reload(a)).get("spentMonth");
+        assertEquals(false, settled.get("capReachedWithUnconfirmed"));
+
+        // raising the cap above the pending estimates resumes it
+        doReturn(new AssignmentCost.Money(600, "USD", true, true, false, 0)).when(cost).monthSpent(any(), any());
+        service.update(a.getId(), USER, null, 1000L, null);
+        assertEquals(AssistantAssignment.ACTIVE, reload(a).getState());
+    }
+
+    @Test
     void aLateFigureReplacesTheStandIn() {
         AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
         AssistantAssignmentRun r = unconfirmedRun(a, "late", clock.now().minusHours(2));

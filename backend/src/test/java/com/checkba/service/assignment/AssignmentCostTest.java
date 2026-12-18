@@ -567,4 +567,100 @@ class AssignmentCostTest {
         assertNull(cost.capBlock(a, NOW), "after acceptance the next trigger is not held again");
         assertEquals(100, cost.monthSpent(a, NOW).cents());
     }
+
+    // ---------------------------------------------------------------- dev-board#2512: provider cost on usage rows
+
+    static final ModelPriceDisplayService.ChargedRate USD_MARGIN = new ModelPriceDisplayService.ChargedRate("USD", 1, 1.1, "reported", "live", null);
+
+    private static TokenUsage reported(int prompt, int cached, int completion, String providerCost) {
+        TokenUsage t = row("deepseek/deepseek-v4-flash", "platform", null, prompt, completion);
+        t.setCachedTokens(cached);
+        t.setProviderCost(providerCost == null ? null : new BigDecimal(providerCost));
+        return t;
+    }
+
+    /** Token estimate for one row, in micro-units after the factor — what master computed for it. */
+    private long tokenMicros(TokenUsage t, ModelPriceDisplayService.ChargedRate rate) {
+        BigDecimal usd = tokenUsage.calculateCost(t.getModel(), t.getPromptTokens(), t.getCompletionTokens());
+        return usd.multiply(BigDecimal.valueOf(1_000_000)).multiply(BigDecimal.valueOf(rate.exchangeRate()))
+                .multiply(BigDecimal.valueOf(rate.marginMultiplier())).setScale(0, java.math.RoundingMode.CEILING).longValue();
+    }
+
+    private AssignmentCost.Money pending(long id, List<TokenUsage> rows) {
+        AssistantAssignmentRun r = run(id, AssistantAssignmentRun.COST_PENDING, null, null);
+        r.setFinishedAt(null);
+        when(usage.findByConversationId("conv-" + id)).thenReturn(rows);
+        return cost.monthSpent(assignment("USD", 100_000), NOW);
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("dev-board#2512：有 OpenRouter 回报的实扣 → 估算 = 实扣 × 汇率 × 加价，逐行向上取整（与官网按次结算同算法）")
+    void rowsWithAProviderCostEstimateAtCostTimesTheFactor() {
+        when(prices.currentRate()).thenReturn(USD_MARGIN);
+        AssignmentCost.Money m = pending(60, List.of(reported(1_000_000, 900_000, 20_000, "0.04"),
+                reported(1_000_000, 900_000, 20_000, "0.06")));
+        // 0.04 × 1.1 + 0.06 × 1.1 = $0.11 → 11 cents (the tokens alone would price far higher)
+        assertFalse(m.unknown());
+        assertEquals(11, m.cents());
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("dev-board#2512：没收到实扣的行照旧按 token 全价估；同一次运行两种行相加")
+    void rowsWithoutAProviderCostKeepTheFullTokenEstimateAndAMixedRunSumsBoth() {
+        when(prices.currentRate()).thenReturn(USD_MARGIN);
+        TokenUsage none = reported(1_000_000, 900_000, 20_000, null);
+        long tokens = tokenMicros(none, USD_MARGIN);
+        assertEquals(AssignmentCost.centsOf(BigDecimal.valueOf(tokens)), pending(61, List.of(none)).cents(), "unchanged from master");
+        monthRuns.clear();
+        AssignmentCost.Money mixed = pending(62, List.of(none, reported(1_000_000, 900_000, 20_000, "0.04")));
+        assertEquals(AssignmentCost.centsOf(BigDecimal.valueOf(tokens + 44_000)), mixed.cents());
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("dev-board#2512：本机此刻没有汇率与加价 → 算不出（挡住上限闸），不往低里猜")
+    void withoutTheFactorTheEstimateIsUnknownNotLow() {
+        when(prices.currentRate()).thenReturn(null);
+        AssignmentCost.Money m = pending(63, List.of(reported(1_000_000, 900_000, 20_000, "0.04")));
+        assertTrue(m.unknown());
+        assertEquals(AssignmentTexts.COST_UNKNOWN, cost.capBlock(assignment("USD", 100_000), NOW));
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("dev-board#2512：走查 kill-matrix 形态（九成输入命中缓存）→ 估算贴近厂商实扣，不再是好几倍")
+    void heavyCachedInputEstimatesNearTheProviderFigure() {
+        when(prices.currentRate()).thenReturn(USD_MARGIN);
+        // one run of the kill-matrix tenant: ~134k prompt tokens, ~124k of them cached, ~2.7k out. With cache reads at
+        // about a tenth of the input price the provider charges roughly a fifth of the full-price token figure.
+        List<TokenUsage> rows = new ArrayList<>();
+        long tokens = 0;
+        for (int i = 0; i < 9; i++) {
+            TokenUsage t = reported(14_900, 13_760, 296, "0.00025");
+            rows.add(t);
+            tokens += tokenMicros(t, USD_MARGIN);
+        }
+        AssignmentCost.Money m = pending(64, rows);
+        long provider = 9 * 275;   // 0.00025 × 1.1 = 0.000275 per call
+        assertEquals(AssignmentCost.centsOf(BigDecimal.valueOf(provider)), m.cents());
+        assertTrue(tokens >= 3 * provider, "the full-price token estimate was several times higher: " + tokens + " vs " + provider);
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("dev-board#2512：已结清（SETTLED）的运行照旧用官网的实数，行上的实扣不参与")
+    void aSettledRunIsUntouched() {
+        when(prices.currentRate()).thenReturn(USD_MARGIN);
+        run(65, AssistantAssignmentRun.COST_SETTLED, 30_000L, "USD");
+        when(usage.findByConversationId("conv-65")).thenReturn(List.of(reported(1_000_000, 0, 20_000, "9.99")));
+        assertEquals(3, cost.monthSpent(assignment("USD", 100_000), NOW).cents());
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("复审 12 R12-1：有 token 的行实扣记成 0（或更少）→ 当没收到，退回 token 全价估")
+    void aZeroProviderCostOnARowWithTokensFallsBackToTheTokenEstimate() {
+        when(prices.currentRate()).thenReturn(USD_MARGIN);
+        TokenUsage zero = reported(1_000_000, 900_000, 20_000, "0");
+        TokenUsage none = reported(1_000_000, 900_000, 20_000, null);
+        assertEquals(AssignmentCost.centsOf(BigDecimal.valueOf(tokenMicros(none, USD_MARGIN))), pending(66, List.of(zero)).cents());
+        assertFalse(AssignmentCost.reportedCharge(zero));
+        assertTrue(AssignmentCost.reportedCharge(reported(0, 0, 0, "0")), "no tokens and 0: a real zero");
+    }
 }
