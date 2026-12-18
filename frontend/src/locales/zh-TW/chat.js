@@ -182,6 +182,8 @@ export default {
   "batchQuickDisplay": "快速搜：{question}",
   "fileCheckTitle": "核查表 · {count} 份有相關內容",
   "fileCheckCopy": "複製表格",
+  "fileCheckOpenTab": "在分頁中開啟",
+  "fileCheckTabName": "核查表",
   "fileCheckColFile": "檔案",
   "fileCheckColResult": "結論",
   "fileCheckColClause": "條款",
