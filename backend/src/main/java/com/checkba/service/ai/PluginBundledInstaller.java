@@ -18,7 +18,7 @@ public class PluginBundledInstaller {
     private static final Set<String> IDS = Set.of(
             "search", "voice", "desensitize", "litigation-visual",
             "calendar", "favorites", "clipboard", "insight",
-            "theme-inkwash-zen", "theme-anime-twilight", "theme-aurora-glass");
+            "theme-inkwash-zen", "theme-anime-twilight", "theme-aurora-glass", "tabular-review");
     private static final String MARKER = ".awd-bundled";
     private final SystemSettingService settings;
     private final Path source;

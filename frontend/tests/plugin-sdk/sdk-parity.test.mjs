@@ -15,6 +15,7 @@ const source = readFileSync(resolve(root, 'sdk/plugin-sdk/awd-plugin-sdk.js'))
 for (const copy of [
   'examples/hello-web-plugin/web/awd-plugin-sdk.js',
   'examples/checklist-helper/web/awd-plugin-sdk.js',
+  'official-plugins/tabular-review/web/awd-plugin-sdk.js', // written by scripts/sync-bundled-sdk.mjs
   'backend/src/main/resources/plugin-dev/awd-plugin-sdk.js'
 ]) {
   test('SDK 副本逐字节一致：' + copy, () => {

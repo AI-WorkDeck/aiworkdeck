@@ -4,6 +4,10 @@
 # 1) 全站 COOP/COEP —— LOWA 需要 SharedArrayBuffer，crossOriginIsolated 只能来自
 #    响应头（zetaOfficeBoot.js 会检查并报错）。副作用：页面里所有跨域子资源
 #    （图片/脚本）必须带 CORS/CORP，因此 LOWA 与字体一律同源部署，不走 CDN。
+#    Web 插件 iframe 是无 allow-same-origin 的 sandbox（opaque origin），它对
+#    /api/plugin-web/ 的脚本/样式请求算跨域，后端在该路由上自带
+#    Cross-Origin-Resource-Policy: cross-origin；这里不要用 proxy_hide_header 去掉它，
+#    否则插件面板白屏（dev-board#2506）。
 # 2) /lowa/ 预压缩 brotli 回放 —— fetch-lowa-assets.js 落盘的 soffice.wasm/.data
 #    是 CDN 原样的 brotli 字节（省 2/3 体积），必须回放 Content-Encoding: br。
 #    自建引擎若是 identity（看 lowa/.encodings.json），删掉对应 location 即可。

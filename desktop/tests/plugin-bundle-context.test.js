@@ -17,3 +17,15 @@ test('development backend resolves plugin source from project checkout', () => {
   assert.equal(command.env.AI_PLUGINS_BUNDLED_DIR, path.join(ctx.projectRoot, 'official-plugins'))
   assert.equal(command.env.AI_PLUGINS_OAUTH_REDIRECT_URI, 'http://localhost:19743/api/plugins/oauth/callback')
 })
+test('packaged official-plugins filter ships manifest, web and l10n of every id the backend installs as bundled', () => {
+  const fs = require('node:fs')
+  const root = path.join(__dirname, '..', '..')
+  const java = fs.readFileSync(path.join(root, 'backend/src/main/java/com/checkba/service/ai/PluginBundledInstaller.java'), 'utf8')
+  const ids = [...java.match(/IDS = Set\.of\(([^)]*)\)/)[1].matchAll(/"([a-z0-9-]+)"/g)].map(m => m[1])
+  assert.ok(ids.includes('tabular-review'))
+  const resources = require('../package.json').build.extraResources
+  const filter = resources.find(r => r.to === 'official-plugins').filter
+  for (const id of ids) {
+    for (const entry of [id + '/manifest.json', id + '/web/**', id + '/l10n/**']) assert.ok(filter.includes(entry), 'missing ' + entry)
+  }
+})

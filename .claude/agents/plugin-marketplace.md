@@ -75,7 +75,10 @@ description: 插件市场领域。任务涉及插件广场页、在线 Skill 广
 
 客户端侧：`controller/ai/PluginWebController`（`GET /api/plugin-web/{id}/**`，服务
 `plugins/<id>/web/`，只服务已启用插件，CSP 按 manifest `network` 权限放开
-`connect-src`）+ `PluginPane.vue` 的 sandbox iframe 与 postMessage 桥。
+`connect-src`；带 `Cross-Origin-Resource-Policy: cross-origin`：Web 版页面是 COEP require-corp，
+而 sandbox iframe 是 opaque origin，它的 `<script src>`/`<link>` 算跨域 no-cors 请求，缺 CORP 会被
+浏览器拦成白屏面板（dev-board#2506；`__icon` 由宿主同源 `<img>` 取，不需要）。这个控制器只有这两个无登录的静态路由，
+不要往里加带用户数据的接口）+ `PluginPane.vue` 的 sandbox iframe 与 postMessage 桥。
 形态、协议与 SDK 契约见 `docs/PLUGIN_SPEC.md` §8 与 `.claude/agents/plugin-system.md`。
 
 `manifest.packs: ["<packId>"]`：`PluginMarketService.install` 成功后逐个

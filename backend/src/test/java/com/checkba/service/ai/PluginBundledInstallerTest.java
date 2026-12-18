@@ -115,6 +115,50 @@ class PluginBundledInstallerTest {
             }
         }
     }
+    void copyShipped(String id, String version) throws Exception {
+        Path shipped = Path.of("../official-plugins").resolve(id), target = source.resolve(id);
+        for (String sub : List.of("web", "l10n")) {
+            try (var paths = Files.walk(shipped.resolve(sub))) {
+                for (Path file : paths.toList()) {
+                    Path out = target.resolve(shipped.relativize(file));
+                    if (Files.isDirectory(file)) Files.createDirectories(out);
+                    else Files.copy(file, out, StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+        }
+        var manifest = cn.hutool.json.JSONUtil.parseObj(Files.readString(shipped.resolve("manifest.json")));
+        if (version != null) manifest.set("version", version);
+        Files.writeString(target.resolve("manifest.json"), manifest.toString());
+    }
+    @Test void tabularReviewIsBundledInstalledAndUpgradedOnlyWhenOwned() throws Exception {
+        Path shipped = Path.of("../official-plugins/tabular-review"), installed = plugins.resolve("tabular-review");
+        String version = cn.hutool.json.JSONUtil.parseObj(Files.readString(shipped.resolve("manifest.json"))).getStr("version");
+        copyShipped("tabular-review", "0.0.1");
+        installer.installDefaults();
+        assertTrue(Files.isRegularFile(installed.resolve(".awd-bundled")));
+        assertEquals("0.0.1", settings.get("plugin.bundled.tabular-review"));
+        copyShipped("tabular-review", null);
+        installer.installDefaults();
+        assertEquals(version, settings.get("plugin.bundled.tabular-review"));
+        for (String file : List.of("web/index.html", "web/awd-plugin-sdk.js", "l10n/en-US.json")) {
+            assertArrayEquals(Files.readAllBytes(shipped.resolve(file)), Files.readAllBytes(installed.resolve(file)), file);
+        }
+        assertFalse(Files.exists(installed.resolve("tests")), "source-only tests must not be installed");
+        assertFalse(Files.exists(installed.resolve("build.sh")));
+    }
+    @Test void tabularReviewBundleDoesNotReplaceAMarketInstall() throws Exception {
+        Path market = plugins.resolve("tabular-review");
+        Files.createDirectories(market.resolve("web"));
+        Files.writeString(market.resolve("manifest.json"), "{\"id\":\"tabular-review\",\"version\":\"0.0.9\"}");
+        Files.writeString(market.resolve("web/index.html"), "market");
+        copyShipped("tabular-review", "9.9.9");
+        installer.installDefaults();
+        copyShipped("tabular-review", "10.0.0");
+        installer.installDefaults();
+        assertEquals("market", Files.readString(market.resolve("web/index.html")));
+        assertFalse(Files.exists(market.resolve(".awd-bundled")));
+        assertThrows(IllegalArgumentException.class, () -> installer.install("tabular-review"));
+    }
     @Test void symlinkPayloadIsRejectedWithoutReplacingExistingInstallation() throws Exception {
         installer.installDefaults(); bundle("1.1.0");
         Path outside = temp.resolve("outside"); Files.writeString(outside, "not a plugin resource");
