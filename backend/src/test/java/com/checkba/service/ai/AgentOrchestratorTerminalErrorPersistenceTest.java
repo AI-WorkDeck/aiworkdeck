@@ -521,7 +521,7 @@ class AgentOrchestratorTerminalErrorPersistenceTest {
     void everyNoticeHasEveryLanguage() throws Exception {
         try (var in = getClass().getResourceAsStream("/i18n/ai-failure-notices.json")) {
             var root = new com.fasterxml.jackson.databind.ObjectMapper().readTree(in);
-            assertEquals(12, root.size());
+            assertEquals(14, root.size());   // +balanceTooLowForRequest, platformCreditsUnavailable (0.95.2)
             root.fields().forEachRemaining(e -> {
                 for (com.checkba.util.AppLocale locale : com.checkba.util.AppLocale.values()) {
                     assertFalse(e.getValue().path(locale.code()).asText().isBlank(), e.getKey() + " " + locale.code());

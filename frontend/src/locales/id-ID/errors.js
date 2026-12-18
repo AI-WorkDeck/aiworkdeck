@@ -18,6 +18,8 @@ export default {
   "forbidden": "Anda tidak memiliki izin untuk melakukan ini. Minta akses kepada penanggung jawab perkara atau admin firma Anda.",
   "balanceLow": "Kredit AI Anda sudah habis; permintaan ini tidak dikenai biaya. Isi ulang di Pengaturan → Akun & saldo.",
   "balanceLowTurn": "Kredit AI Anda habis di tengah giliran ini. Langkah yang mencapai batas tidak dikenai biaya; langkah-langkah sebelumnya termasuk dalam biaya giliran ini di bawah. Isi ulang di Pengaturan → Akun & saldo.",
+  "balanceTooLowForRequest": "Saldo AI Anda tidak cukup untuk permintaan ini; permintaan ini tidak dikenai biaya. Isi ulang di Pengaturan → Akun & saldo.",
+  "platformCreditsUnavailable": "Layanan AI belum dapat menerima permintaan saat ini karena masalah di pihak kami. Ini bukan karena saldo Anda, dan tidak ada biaya yang dikenakan. Coba lagi nanti.",
   "rateLimited": "Terlalu banyak permintaan saat ini, sehingga layanan model membatasi laju. Tunggu semenit lalu coba lagi.",
   "modelUnavailable": "Model yang dipilih sedang tidak tersedia. Coba lagi nanti, atau pilih model lain di bawah kotak pesan.",
   "modelKeyInvalid": "Penyedia model menolak kunci yang masih digunakan perangkat ini dari pengaturan lama. Masuk untuk menggunakan AI milik AI WorkDeck sebagai gantinya.",

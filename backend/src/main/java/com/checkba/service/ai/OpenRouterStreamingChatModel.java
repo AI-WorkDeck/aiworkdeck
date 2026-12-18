@@ -102,6 +102,11 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
      * 断点只会让 Anthropic 按 1.25 倍收一笔没人读的缓存写入。报文与原来的 OpenAiChatModel 同形（摘掉分界标记）。
      */
     private volatile boolean oneShot;
+    /**
+     * Output cap sent when the caller sets none (the agent turn). Null = none (OpenRouter then reserves its fixed
+     * per-request cap, 131072 for DeepSeek V4, against the balance before the request reaches a provider).
+     */
+    private volatile Integer defaultOutputCap;
     /** 思考强度；null = 请求体不带 reasoning 字段（dev-board#1061）。 */
     private final String reasoningEffort;
     /** 供应商路由偏好；null = 请求体不带 provider 字段（dev-board#1061）。 */
@@ -362,6 +367,45 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         return send(messages, toolSpecifications, null, handler)::cancel;
     }
 
+    /** Output cap for requests that set none (see {@link #defaultOutputCap}); returns itself. */
+    OpenRouterStreamingChatModel withDefaultOutputCap(int cap) {
+        this.defaultOutputCap = cap > 0 ? cap : null;
+        return this;
+    }
+
+    Integer defaultOutputCap() {
+        return defaultOutputCap;
+    }
+
+    /**
+     * Smallest affordable budget worth retrying with: below this an answer (with reasoning) would be cut off at once.
+     */
+    static final int AFFORD_RETRY_FLOOR = 2048;
+
+    /**
+     * The cap for one retry after a 402 "can only afford N", or null when N is unknown or the cap would fall below
+     * {@link #AFFORD_RETRY_FLOOR}. Not "just under N": N is priced at the model's listed rate, while the reservation is
+     * made at the rate of the providers the request allows. Live check 2026-12-17 (deepseek-v4-flash, provider.only
+     * DeepInfra/Azure, N=16226): 15415, 12000, 10000 and 9000 were refused with weight_exceeds_budget; 8113 and 8000
+     * passed. So the retry asks for a little under N/2.
+     */
+    static Integer affordRetryCap(String errorBody) {
+        int n = LlmErrorClassifier.affordableTokens(errorBody);
+        if (n < 0) return null;
+        int cap = n / 2 - Math.max(64, n / 40);
+        return cap < AFFORD_RETRY_FLOOR ? null : cap;
+    }
+
+    static String withMaxTokens(String body, int maxTokens) {
+        try {
+            ObjectNode root = (ObjectNode) LENIENT.readTree(body);
+            root.put("max_tokens", maxTokens);
+            return LENIENT.writeValueAsString(root);
+        } catch (IOException e) {
+            throw new IllegalStateException("Cannot encode max_tokens", e);
+        }
+    }
+
     /** 标成一次性后台调用（见 {@link #oneShot}）；返回自身。 */
     OpenRouterStreamingChatModel oneShot() {
         this.oneShot = true;
@@ -444,6 +488,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         }
         if (maxOutputTokens != null) rb.maxTokens(maxOutputTokens);
         else if (TEST_OUTPUT_CAP != null) rb.maxTokens(TEST_OUTPUT_CAP);
+        else if (defaultOutputCap != null) rb.maxTokens(defaultOutputCap);
         // openai4j 0.23 的 Json 开着 INDENT_OUTPUT（字节码实证），于是每一个请求体都是
         // 缩进过的漂亮 JSON。工具 schema 嵌套很深（tools→function→parameters→properties→
         // 每个参数），缩进在那上面是个大乘数：本机实测 200 个工具的请求体 213110 字节，
@@ -499,7 +544,8 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         // retry predicate on OkHttp's dispatcher thread before that assignment, so the predicate waits for it
         // briefly instead of treating "not assigned yet" as "cancelled" (CI flake on Linux, 2026-11-25).
         final java.util.concurrent.atomic.AtomicReference<Inflight> holder = new java.util.concurrent.atomic.AtomicReference<>();
-        final String sentBody = body;
+        // The body actually in use: an affordability retry lowers max_tokens, and later resends keep that.
+        final java.util.concurrent.atomic.AtomicReference<String> liveBody = new java.util.concurrent.atomic.AtomicReference<>(body);
         final AtomicBoolean connectionRetryUsed = new AtomicBoolean(false);
         java.util.function.Predicate<IOException> retryOnce = requestId == null ? null : e -> {
             Inflight in = holder.get();
@@ -510,11 +556,25 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
             if (in == null || in.cancelled || !isConnectionLevelFailure(e) || !connectionRetryUsed.compareAndSet(false, true)) return false;
             log.warn("Platform AI request {} failed at the connection level ({}); retrying once with the same request id",
                     requestId, e.getClass().getSimpleName());
-            in.call = enqueue(transport, sentBody, session, requestId, turnTag, null);
+            in.call = enqueue(transport, liveBody.get(), session, requestId, turnTag, null, null);
             if (in.cancelled) in.call.cancel();
             return true;
         };
-        Inflight inflight = new Inflight(enqueue(transport, body, session, requestId, turnTag, retryOnce), session);
+        // 402 "can only afford N" (OpenRouter reserves max_tokens against the balance up front): retry once with a cap
+        // just under N. Nothing was generated or charged; not for the platform gateway (awdai_), which does its own billing.
+        final AtomicBoolean affordRetryUsed = new AtomicBoolean(false);
+        java.util.function.Predicate<String> affordRetry = requestId != null ? null : errBody -> {
+            Inflight in = holder.get();
+            Integer cap = affordRetryCap(errBody);
+            if (in == null || in.cancelled || cap == null || in.session != session
+                    || !affordRetryUsed.compareAndSet(false, true)) return false;
+            log.warn("{}: OpenRouter can only afford part of max_tokens; retrying once with max_tokens={}", modelName, cap);
+            liveBody.set(withMaxTokens(liveBody.get(), cap));
+            in.call = enqueue(transport, liveBody.get(), session, null, turnTag, null, null);
+            if (in.cancelled) in.call.cancel();
+            return true;
+        };
+        Inflight inflight = new Inflight(enqueue(transport, body, session, requestId, turnTag, retryOnce, affordRetry), session);
         holder.set(inflight);
 
         // 首字节前排队换家（dev-board#1061）：判定交给 handler 的看门狗（它手里有「保活 vs 真字节」
@@ -522,7 +582,6 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         // 包括我们自己 cancel 换来的那个 IOException），再掐旧请求、带 ignore 重发一次。
         if (maxOutputTokens == null && providerRouting != null && providerRouting.requeueAfterSeconds() > 0
                 && handler instanceof ReasoningStreamingHandler rh) {
-            final String baseBody = body;
             java.util.concurrent.atomic.AtomicBoolean used = new java.util.concurrent.atomic.AtomicBoolean(false);
             rh.bindProviderRequeue(providerRouting.requeueAfterSeconds(), () -> {
                 if (inflight.cancelled || !used.compareAndSet(false, true)) return false;
@@ -535,11 +594,11 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 next.modelForLog = modelName;
                 next.offerTools(toolSpecifications);
                 next.generationTag = generationTag;
-                String retryBody = withProviderRequeue(baseBody, from, providerRouting.sort());
+                String retryBody = withProviderRequeue(liveBody.get(), from, providerRouting.sort());
                 log.warn("Requeueing {} on another provider (was {}): only keep-alive before first byte",
                         modelName, from == null ? "unknown" : from);
                 inflight.session = next;
-                inflight.call = enqueue(transport, retryBody, next, null, turnTag, null);
+                inflight.call = enqueue(transport, retryBody, next, null, turnTag, null, null);
                 if (inflight.cancelled) inflight.call.cancel();   // 停止恰好落在换家这一刻
                 return true;
             });
@@ -547,7 +606,6 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         // 出字后停滞换家（dev-board#2233）：与上面的首字节前换家各用一次。只在知道是哪家停滞时重发，
         // 所以不经 OpenRouter 的通道（百炼等上游不报供应商）天然不触发；平台账户 Key（awdai_）的网关不认 provider，排除。
         if (maxOutputTokens == null && requestId == null && handler instanceof ReasoningStreamingHandler srh) {
-            final String stallBody = body;
             AtomicBoolean stallUsed = new AtomicBoolean(false);
             srh.bindStallRequeue(() -> {
                 StreamSession old = inflight.session;
@@ -559,10 +617,10 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 next.modelForLog = modelName;
                 next.offerTools(toolSpecifications);
                 next.generationTag = generationTag;
-                String retryBody = withProviderRequeue(stallBody, from, providerRouting == null ? null : providerRouting.sort());
+                String retryBody = withProviderRequeue(liveBody.get(), from, providerRouting == null ? null : providerRouting.sort());
                 log.warn("Requeueing {} on another provider (was {}): stream stalled after the first token", modelName, from);
                 inflight.session = next;
-                inflight.call = enqueue(transport, retryBody, next, null, turnTag, null);
+                inflight.call = enqueue(transport, retryBody, next, null, turnTag, null, null);
                 if (inflight.cancelled) inflight.call.cancel();
                 return true;
             });
@@ -584,9 +642,11 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
      *
      * @param requestId     非 null 时带 {@code X-Request-Id}（平台网关的幂等键，Q19）
      * @param onConnFailure 非 null 且返回 true = 已接手重发，这次失败不交给 session
+     * @param onAffordRefusal 非 null：402 的响应体交给它，返回 true = 已接手重发（较小的 max_tokens），这次失败不交给 session
      */
     private Call enqueue(OkHttpClient transport, String body, StreamSession session, String requestId,
-                         String turnTag, java.util.function.Predicate<IOException> onConnFailure) {
+                         String turnTag, java.util.function.Predicate<IOException> onConnFailure,
+                         java.util.function.Predicate<String> onAffordRefusal) {
         Request.Builder rb = new Request.Builder()
                 .url(endpoint)
                 .header("Authorization", "Bearer " + (apiKey == null ? "" : apiKey))
@@ -611,6 +671,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                     ResponseBody rb0 = r.body();
                     if (!r.isSuccessful()) {
                         String errBody = rb0 == null ? "" : rb0.string();
+                        if (r.code() == 402 && onAffordRefusal != null && !call.isCanceled() && onAffordRefusal.test(errBody)) return;
                         session.fail(new OpenAiHttpException(r.code(), errBody));
                         return;
                     }

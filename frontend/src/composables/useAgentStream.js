@@ -2088,9 +2088,12 @@ export function useAgentStream() {
                 } else if (isCreditsRequired(accountPayload)) {
                     // Q29: a catalogued notice with a 充值 button; since N9 it is the only way to Top Up here
                     const ranBefore = !!String(currentAssistantBubble.value.content || '').trim()
+                    // 0.95.2: the backend names the notice when it knows better than "ran out" (balance too low for this request)
+                    const named = accountPayload.notice === 'balanceTooLowForRequest' ? accountPayload.notice : ''
                     const notice = toUserMessage(errMsg, { fallbackKey: 'balanceLow', partial: ranBefore })
                     // N9: earlier steps of this turn ran and were charged (the footer shows them); say so
-                    currentAssistantBubble.value.errorNotice = ranBefore && notice.key === 'balanceLow' ? { ...notice, key: 'balanceLowTurn' } : notice
+                    currentAssistantBubble.value.errorNotice = named ? { ...notice, key: named, action: 'topUp' }
+                        : ranBefore && notice.key === 'balanceLow' ? { ...notice, key: 'balanceLowTurn' } : notice
                 } else
                 // 地域拒绝（后端 LlmErrorClassifier.REGION_BLOCKED_MARKER）：上游返回的是一句英文
                 // 「This model is not available in your region」，原样拼给用户等于没有信息。

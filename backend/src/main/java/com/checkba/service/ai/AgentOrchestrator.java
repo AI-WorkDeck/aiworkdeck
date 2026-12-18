@@ -4600,8 +4600,28 @@ public class AgentOrchestrator {
             if (bqtCode != null) {
                 accountError = com.checkba.service.account.BqtBilling.rejected(bqtCode);
             }
-            if (accountError == null && kind == LlmErrorClassifier.Kind.QUOTA_EXHAUSTED
-                    && chatModelFactory.resolveProvider() == com.checkba.config.AiModelProperties.Provider.AWD_CLOUD) {
+            boolean platformQuota = accountError == null && kind == LlmErrorClassifier.Kind.QUOTA_EXHAUSTED
+                    && chatModelFactory.resolveProvider() == com.checkba.config.AiModelProperties.Provider.AWD_CLOUD;
+            // 0.95.1 winpc QA: on the intl platform, limit_source=openrouter_credits is the balance of OUR OpenRouter
+            // account behind the provisioned key, not the user's wallet (that one is the key limit). Topping up would
+            // not help and "your credit has run out" would be false: say the service is short on our side.
+            if (platformQuota && chatModelFactory.intlPlatform()
+                    && "openrouter_credits".equals(LlmErrorClassifier.limitSource(err))) {
+                String notice = "platformCreditsUnavailable";
+                finishWithError(guard, projectId, userId,
+                        "Stream Error: the AI service account could not cover this request (limit_source=openrouter_credits)"
+                                + AiFailureNotices.tag(notice), executionLog, AiFailureNotices.text(notice));
+                return;
+            }
+            String creditsNotice = null;
+            if (platformQuota && LlmErrorClassifier.affordableTokens(err) > 0) {
+                // The wallet still covers part of the request (OpenRouter reserves the output cap up front), so it has
+                // not run out: say the balance is too low for this request. Still a top-up case.
+                creditsNotice = "balanceTooLowForRequest";
+                accountError = new com.checkba.service.account.AccountException(
+                        com.checkba.service.account.AccountException.Kind.CONFLICT,
+                        AiFailureNotices.text(creditsNotice), "no_credits");
+            } else if (platformQuota) {
                 accountError = new com.checkba.service.account.AccountException(
                         com.checkba.service.account.AccountException.Kind.CONFLICT,
                         // N9 (rc-0.94.0): steps before the cut-off ran and were charged (the turn footer shows them)
@@ -4612,7 +4632,7 @@ public class AgentOrchestrator {
             if (accountError != null) {
                 try {
                     markRunState(guard, AgentRunStateService.RunStatus.ERROR);
-                    sendRunEvent(guard, "error", accountErrorPayload(accountError));
+                    sendRunEvent(guard, "error", accountErrorPayload(accountError, creditsNotice));
                     if (summaryOnly) {
                         saveNoticeQuietly(guard, projectId, userId, executionLog.toString(),
                                 "<final>" + accountError.getMessage() + "</final>");
@@ -6348,7 +6368,13 @@ public class AgentOrchestrator {
      * useAgentStream 同样先试 JSON。其余 error 路径（LLM 故障、内部错误）载荷不变，仍是字符串。
      */
     static String accountErrorPayload(com.checkba.service.account.AccountException e) {
+        return accountErrorPayload(e, null);
+    }
+
+    /** @param notice the catalogued notice key the client shows (errors.*), or null to let it choose */
+    static String accountErrorPayload(com.checkba.service.account.AccountException e, String notice) {
         java.util.Map<String, Object> body = new java.util.LinkedHashMap<>();
+        if (notice != null) body.put("notice", notice);
         body.put("message", e.getMessage() == null ? "" : e.getMessage());
         boolean required = e.getKind() == com.checkba.service.account.AccountException.Kind.NOT_CONNECTED;
         body.put("code", required ? com.checkba.service.account.AccountRequired.CODE : 1);
