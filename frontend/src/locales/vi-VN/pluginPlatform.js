@@ -36,5 +36,9 @@ export default {
   "reopenCheckout": "Mở lại trang thanh toán",
   "checkPaymentStatus": "Tôi đã thanh toán — kiểm tra ngay",
   "confirmSubscribe": "Thanh toán {amount} để mở khóa",
-  "signInRequiredNotice": "Kết nối tài khoản AI WorkDeck để mua và đồng bộ thẻ"
+  "signInRequiredNotice": "Kết nối tài khoản AI WorkDeck để mua và đồng bộ thẻ",
+  "extractSpendTitle": "Xác nhận chi phí trích xuất bằng AI",
+  "extractSpendBody": "{plugin} sẽ gọi AI khoảng {calls} lần, chi phí ước tính khoảng {amount}. Số tiền cuối cùng được quyết toán sau khi chạy xong. Bắt đầu trích xuất?",
+  "extractSpendBodyNoAmount": "{plugin} sẽ gọi AI khoảng {calls} lần. Chi phí được quyết toán sau khi chạy xong. Bắt đầu trích xuất?",
+  "extractSpendOk": "Bắt đầu trích xuất"
 }

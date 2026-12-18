@@ -36,5 +36,9 @@ export default {
   "reopenCheckout": "เปิดหน้าชำระเงินอีกครั้ง",
   "checkPaymentStatus": "ชำระแล้ว — ตรวจสอบตอนนี้",
   "confirmSubscribe": "ชำระ {amount} เพื่อปลดล็อก",
-  "signInRequiredNotice": "เชื่อมต่อบัญชี AI WorkDeck เพื่อซื้อและซิงค์สิทธิ์ของคุณ"
+  "signInRequiredNotice": "เชื่อมต่อบัญชี AI WorkDeck เพื่อซื้อและซิงค์สิทธิ์ของคุณ",
+  "extractSpendTitle": "ยืนยันค่าใช้จ่ายการดึงข้อมูลด้วย AI",
+  "extractSpendBody": "{plugin} จะเรียกใช้ AI ประมาณ {calls} ครั้ง ค่าใช้จ่ายโดยประมาณราว {amount} ยอดจริงจะคำนวณเมื่อดำเนินการเสร็จ เริ่มดึงข้อมูลหรือไม่",
+  "extractSpendBodyNoAmount": "{plugin} จะเรียกใช้ AI ประมาณ {calls} ครั้ง ค่าใช้จ่ายจะคำนวณเมื่อดำเนินการเสร็จ เริ่มดึงข้อมูลหรือไม่",
+  "extractSpendOk": "เริ่มดึงข้อมูล"
 }

@@ -47,7 +47,22 @@ public class TokenUsageService {
     @Transactional
     public void recordUsage(Long projectId, Long userId, String modelId, dev.langchain4j.model.output.TokenUsage usage,
                             String conversationId, Integer cachedTokens, Integer cacheWriteTokens) {
-        if (usage == null) return;
+        recordUsageReturningId(projectId, userId, modelId, usage, conversationId, cachedTokens, cacheWriteTokens);
+    }
+
+    /**
+     * 同 {@link #recordUsage(Long, Long, String, dev.langchain4j.model.output.TokenUsage, String)}，返回落库行的 id
+     * （记账失败或 usage 为空时返回 null）。抽取运行（dev-board#2506）把这些 id 挂到运行上，平台通道对账后据此汇总实扣金额。
+     */
+    @Transactional
+    public Long recordUsageReturningId(Long projectId, Long userId, String modelId,
+                                       dev.langchain4j.model.output.TokenUsage usage, String conversationId) {
+        return recordUsageReturningId(projectId, userId, modelId, usage, conversationId, null, null);
+    }
+
+    private Long recordUsageReturningId(Long projectId, Long userId, String modelId, dev.langchain4j.model.output.TokenUsage usage,
+                                        String conversationId, Integer cachedTokens, Integer cacheWriteTokens) {
+        if (usage == null) return null;
 
         try {
             com.checkba.model.entity.TokenUsage entity = new com.checkba.model.entity.TokenUsage();
@@ -84,8 +99,10 @@ public class TokenUsageService {
             }
             log.debug("Recorded usage for model {}: {} tokens, source={}",
                     modelId, totalTokens, entity.getCostSource());
+            return entity.getId();
         } catch (Exception e) {
             log.error("Failed to record token usage", e);
+            return null;
         }
     }
 

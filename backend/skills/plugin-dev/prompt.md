@@ -62,7 +62,7 @@
 | 调用 | 参数 | 返回（Promise） | 说明 |
 |---|---|---|---|
 | `awd.ready()` | - | `{ pluginId, projectId, language, theme, themeTokens }` | 等宿主握手；业务逻辑放在它 resolve 之后 |
-| `awd.files.list()` | - | `Array<{ path, name, size }>` | 项目文件列表；需 `file_read` |
+| `awd.files.list()` | - | `Array<{ path, name, size }>` | 项目文件列表；需 `file_read`。宿主下一版起每项另带 `id`（改名不变，行应以它为键；用 `awd.call('files.list')` 读原始结果，SDK 封装可能不透传） |
 | `awd.files.read(path)` | 文件 path | `{ path, content, truncated }` | 读文本内容，上限 5MB（超出截断，`truncated: true`）；扩展名不在可抽取白名单的按二进制拒绝；需 `file_read` |
 | `awd.ui.toast(message)` | 字符串 | `{}` | 在宿主界面弹一条提示 |
 | `awd.storage.get(key)` | 字符串 | 存过的值，无则 `null` | 插件级 KV |
@@ -71,7 +71,7 @@
 | `awd.chat.send(prompt)` | 字符串，上限 4000 字 | `{}` | **v2.5 新增**：把 `prompt` 作为可见用户消息发进 AI 对话（起草类动作走这条，不要直调工具） |
 | `awd.ui.openWorkspace()` | 无 | `{}` | **SDK 1.8**：打开本插件已声明的 workspace；未声明或不可用返回 `unavailable`，旧宿主返回 `unknown_method` |
 | `awd.ui.openFile(path)` | 文件 path | `{}` | **v2.5 新增**：把项目文件打开到工作台中栏；需 `file_read` |
-| `awd.call('ui.openFile', { path, locator })` | path + 可选定位符 `{type:'docx',quote}` / `{type:'pdf',quote?,page?}` | `{}` | **宿主 0.81.0 起**：打开并定位到引文/页码；老宿主忽略 locator；需 `file_read` |
+| `awd.call('ui.openFile', { path, locator })` | path + 可选定位符 `{type:'docx',quote}` / `{type:'pdf',quote?,page?}` | `{}` | **宿主 0.81.0 起**：打开并定位到引文/页码；老宿主忽略 locator；宿主下一版起也可传 `{ fileId }` 代替 `path`，locator 的 `quote` 可带 `occurrence`（第几处匹配）；需 `file_read` |
 | `awd.call('files.download', { name, data })` | `.xlsx`/`.docx`/`.csv` 文件名 + `ArrayBuffer`/`Uint8Array`（≤20 MiB） | `{ started, name }` | **宿主 0.81.0 起**：sandbox 不能直接下载，导出办公文件走这条；需 `file_write` |
 | `awd.evidence.link(params)` | `{ anchor: {selection:true}\|{quote}, docPath?, targets:[{path, locator?, relation?, note?}] }` | `{ linkKey, targetIds }` | 在当前 Word 文档的选区/引文上建底稿关联；需 `editor` |
 | `awd.evidence.list(params)` | `{ docPath?, path?, status? }` | `{ links: [...] }` | 列底稿关联；需 `file_read` |
@@ -83,9 +83,12 @@
 | `awd.events.on(name, cb)` | 事件名 + 回调 | 退订函数 | **v2.7**：订阅宿主事件——`files.changed`（需 `file_read`）/`selection.changed`（需 `editor`）/`project.switched`。事件只是「该重拉了」的信号（data 为空或极小），数据自己用 files.list/doc.exec 拉；老宿主上不报错、只是永不触发 |
 | `awd.ai.request(prompt, opts?)` | 字符串 + `{ system?, purpose? }` | AI 输出文本 | **v2.7**：面板内一次性静默推理，走平台 Credits 的辅助模型（插件免带 Key）；prompt+system ≤ 16000 字符、每分钟 10 次；需 `ai` 权限。**要工具、要落文档、要让用户看见过程的场景用 `awd.chat.send`，不用这条** |
 | `awd.settings.get(key)` | 设置键 | 字符串值 | **v2.9（宿主 0.28+）**：读 manifest 顶层 `settings` 声明的配置项——用户在插件广场详情页填写；installation 范围由可信宿主表单写入，新宿主允许 settings.update 修改 user/project 非密设置；secret 项拿不到（permission_denied）；配置变更会推 `settings.changed` 事件（用 `awd.events.on('settings.changed', cb)` 接）。与 `awd.storage` 的区别：settings 是用户配置，storage 是插件自己的 KV |
+| `awd.call('docs.list'/'docs.create'/'docs.get'/'docs.patch'/'docs.rename'/'docs.delete', …)` | `docs.get {id, prefix?, keys?, after?, limit≤2000}`；`docs.patch {id, set?, remove?, ifVersions?}` | `docs.get` → `{doc, entries:[{key,value,version}], next?}`；`docs.patch` → `{version, entries, conflicts?}` | **宿主下一版起（待发版）**：项目级文档库，除小配置外的数据一律用它，**不要用 `storage.*`**（storage 是 64KB 的 localStorage、每台设备各一份）。value ≤16000 字符、键 `[A-Za-z0-9:._-]{1,160}`；每条目有版本，patch 带 `ifVersions` 时冲突会作为结果 `conflicts` 返回（不是报错，也不写入）；每项目 ≤50 文档，超限 `quota_exceeded`；项目成员可见，客户角色拒绝 |
+| `awd.call('extract.start', { tableId, files, columns, language, skip? })` 及 `extract.status/results/confirm/cancel/resume/passage` | 见 PLUGIN_SPEC §8.4 | `extract.start` → `{runId}` | **宿主下一版起（待发版）**：宿主逐份读完项目文件、按列提取并核验引文；需 `file_read`+`ai`。超过 300 次调用估算时宿主弹费用确认框（`extract.confirm`，仅发起人），费用记发起人；格子带 `basis`(clause/silent/not_read)、`verified`、`quotes`，**`not_read` 不是「没有该条款」**；该表已有运行时 `extract.start` 报 `run_in_progress`，SDK 取不到 runId，改调 `extract.status({tableId})` |
+| `awd.call('ai.status')` / `awd.call('ai.signIn')` | `{}` | `{ready, reason?, channel}` / `{connected}` | **宿主下一版起（待发版）**：判断能否用 AI、就地唤起登录；需 `ai` |
 | `awd.call(method, params)` | 任意方法 | 宿主的 result | 底层通道，上面的都是它的封装 |
 
-错误处理：reject 的 Error 带 `code` 字段——`permission_denied`（manifest 没声明所需权限）、`unknown_method`（宿主不认识的方法，多见于老宿主还不支持新方法，插件要能降级处理）、`quota_exceeded`（KV 超限 / `chat.send` 超 4000 字 / `ai.request` 超长或超频）、`not_found`（文件/链接不存在）、`invalid_params`（参数缺失或形状不对）、`invoke_failed`（`tools.invoke` 目标工具未声明或执行出错）、`no_active_document`（doc.*/evidence.* 需要聚焦文档但没有）、`action_not_allowed`（`doc.exec` 的原语不对插件开放）、`ai_failed`（模型调用失败）、`experimental_not_allowed`（`x-` 前缀实验方法只对开发安装的插件开放）。给用户看的报错要转成中文人话。
+错误处理：reject 的 Error 带 `code` 字段——`permission_denied`（manifest 没声明所需权限）、`unknown_method`（宿主不认识的方法，多见于老宿主还不支持新方法，插件要能降级处理）、`quota_exceeded`（KV 超限 / `chat.send` 超 4000 字 / `ai.request` 超长或超频）、`not_found`（文件/链接不存在）、`invalid_params`（参数缺失或形状不对）、`invoke_failed`（`tools.invoke` 目标工具未声明或执行出错）、`no_active_document`（doc.*/evidence.* 需要聚焦文档但没有）、`action_not_allowed`（`doc.exec` 的原语不对插件开放）、`ai_failed`（模型调用失败）、`invalid_state` / `declined` / `ai_unavailable` / `no_project` / `run_in_progress`（`extract.*` 与 `ai.*`，见 PLUGIN_SPEC §8.4）、`experimental_not_allowed`（`x-` 前缀实验方法只对开发安装的插件开放）。给用户看的报错要转成中文人话。
 
 manifest 建议：用到 v2.7 能力（doc.*/events/ai.request）时声明 `"minHostVersion": "0.27.4"`——老宿主不认识新方法，声明后 0.27.4+ 的宿主能在装的时候就给出「请升级客户端」的明确提示，而不是运行期一堆 `unknown_method`。
 

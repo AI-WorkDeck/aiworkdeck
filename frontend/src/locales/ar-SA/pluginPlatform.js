@@ -36,5 +36,9 @@ export default {
   "reopenCheckout": "إعادة فتح صفحة الدفع",
   "checkPaymentStatus": "أتممت الدفع — تحقق الآن",
   "confirmSubscribe": "ادفع {amount} للتفعيل",
-  "signInRequiredNotice": "قم بتوصيل حساب AI WorkDeck لشراء البطاقة ومزامنتها"
+  "signInRequiredNotice": "قم بتوصيل حساب AI WorkDeck لشراء البطاقة ومزامنتها",
+  "extractSpendTitle": "تأكيد تكلفة الاستخراج بالذكاء الاصطناعي",
+  "extractSpendBody": "سيستدعي {plugin} الذكاء الاصطناعي نحو {calls} مرة، بتكلفة تقديرية تبلغ نحو {amount}. يُحتسب المبلغ النهائي بعد انتهاء العملية. هل تريد بدء الاستخراج؟",
+  "extractSpendBodyNoAmount": "سيستدعي {plugin} الذكاء الاصطناعي نحو {calls} مرة. تُحتسب التكلفة بعد انتهاء العملية. هل تريد بدء الاستخراج؟",
+  "extractSpendOk": "بدء الاستخراج"
 }

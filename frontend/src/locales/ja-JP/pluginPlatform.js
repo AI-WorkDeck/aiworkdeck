@@ -36,5 +36,9 @@ export default {
   "reopenCheckout": "決済ページを再度開く",
   "checkPaymentStatus": "支払い完了・今すぐ確認",
   "confirmSubscribe": "{amount} を支払って有効化",
-  "signInRequiredNotice": "パスの購入と同期には AI WorkDeck アカウントの接続が必要です"
+  "signInRequiredNotice": "パスの購入と同期には AI WorkDeck アカウントの接続が必要です",
+  "extractSpendTitle": "AI 抽出の費用を確認",
+  "extractSpendBody": "「{plugin}」は AI を約 {calls} 回呼び出します。見積もり費用は約 {amount} で、実際の金額は精算時に確定します。抽出を開始しますか？",
+  "extractSpendBodyNoAmount": "「{plugin}」は AI を約 {calls} 回呼び出します。費用は精算時に確定します。抽出を開始しますか？",
+  "extractSpendOk": "抽出を開始"
 }

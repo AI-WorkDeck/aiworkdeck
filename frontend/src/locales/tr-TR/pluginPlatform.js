@@ -36,5 +36,9 @@ export default {
   "reopenCheckout": "Ödeme sayfasını yeniden aç",
   "checkPaymentStatus": "Ödemeyi tamamladım — kontrol et",
   "confirmSubscribe": "Açmak için {amount} öde",
-  "signInRequiredNotice": "Kart satın almak için AI WorkDeck hesabınızı bağlayın"
+  "signInRequiredNotice": "Kart satın almak için AI WorkDeck hesabınızı bağlayın",
+  "extractSpendTitle": "AI çıkarma maliyetini onaylayın",
+  "extractSpendBody": "{plugin}, AI hizmetini yaklaşık {calls} kez çağıracak; tahmini maliyet yaklaşık {amount}. Kesin tutar işlem bitince hesaplanır. Çıkarma başlatılsın mı?",
+  "extractSpendBodyNoAmount": "{plugin}, AI hizmetini yaklaşık {calls} kez çağıracak. Maliyet işlem bitince hesaplanır. Çıkarma başlatılsın mı?",
+  "extractSpendOk": "Çıkarmayı Başlat"
 }

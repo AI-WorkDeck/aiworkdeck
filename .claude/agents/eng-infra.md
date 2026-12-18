@@ -353,6 +353,9 @@ Mac 后台打包会实跑 `UserMcpStdioClientTest`。其进程树夹具的 child
 |---|---|---|
 | `mvn -B test` | backend/ | 51 个 *Test.java：IDOR/鉴权/分片上传/编排/记忆/证据/市场/脱敏 + **回放评测 OrchestratorReplayEvalTest**（resources/ai-eval/cases/ 10 组）+ DesktopContextSmokeTest。**必须 JDK 21**（本机默认 25 SIGBUS）。surefire 堆在 pom 里显式 `-Xmx6g`：全量套件末尾常驻约 3.5GB，CI 默认堆（16GB 的 1/4）不够 |
 | `OPENROUTER_API_KEY=… mvn test -Dtest=RealLlmSmokeTest` | backend/ | 真实 LLM 冒烟（默认跳过） |
+| `mvn test -Dtest=PluginDocServiceTest,PluginDocControllerTest,DocumentReadServiceTest,QuoteVerifierTest,ExtractionRunServiceTest,PluginHostQuotaTest` | backend/ | 第三方插件文档库与逐份提取（dev-board#2506 PR-B）：`PluginDocServiceTest`（限额、版本冲突、键规则）、`PluginDocControllerTest`（同时覆盖 doc 与 extraction 两个控制器的闸序：会话/插件启停/权限/CLIENT/文件可读）、`DocumentReadServiceTest`（与 `review_files` 共用的读文件）、`QuoteVerifierTest`（引文逐字核验）、`ExtractionRunServiceTest`（生命周期、取消/中断/续跑、费用确认、记账关联）、`PluginHostQuotaTest`（新增文档 300 次/分钟与提取 120 次/分钟两个窗口）。需 JDK 21 |
+| `node --test tests/plugin-sdk/docs-extract-bridge.test.mjs` | frontend/ | 宿主桥 `docs.*`/`extract.*`/`ai.*` 的分派、权限、费用确认框不可绕过、`run_in_progress` 形状（`utils/pluginDocsBridge.js`） |
+| `node backend/src/test/extraction-harness/harness.mjs --api <本机后端> --dir <夹具目录> --name <项目名> --columns <columns.json> --set <键> --lang zh-CN --out <目录>` | 仓库根 | **不随产品发布**的真模型召回台架：驱动一个正在跑的 local-mode 后端，经 REST 建项目、传夹具、起一次提取运行（自己点掉费用确认），等跑完后把单元格写成 Phase 1 的 `score.py` 读的扁平 JSON。耗真实模型费用，不进 CI |
 | `npm test` | desktop/ | service-manager / model-manager / pysvc-runtime / overlay（补丁覆盖层）/ update-service（验签/下载/激活/回滚，本地 HTTP 伪造更新服务器） |
 | `npm run check:emits` | frontend/ | @event 绑定 vs $emit 声明静态护栏（scripts/check-emit-bindings.mjs） |
 | `npm run test:commands` | frontend/ | 命令注册表守卫（tests/commands/，17 条）：加速键查重、编辑器保留键黑名单、Esc/Enter/Tab、macOS 系统截图键、客户视图过滤、菜单树可序列化。**已进 CI**，改 config/commands/ 会被它拦 |

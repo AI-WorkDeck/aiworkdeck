@@ -1,0 +1,1782 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package com.checkba.service.ai.extraction;
+
+import com.checkba.config.AiModelProperties;
+import com.checkba.model.entity.ExtractionCell;
+import com.checkba.model.entity.ExtractionFile;
+import com.checkba.model.entity.ExtractionRun;
+import com.checkba.model.entity.ExtractionRunColumn;
+import com.checkba.model.entity.ExtractionRunUsage;
+import com.checkba.model.entity.ProjectFile;
+import com.checkba.repository.ExtractionCellRepository;
+import com.checkba.repository.ExtractionFileRepository;
+import com.checkba.repository.ExtractionRunColumnRepository;
+import com.checkba.repository.ExtractionRunRepository;
+import com.checkba.repository.ExtractionRunUsageRepository;
+import com.checkba.repository.ProjectFileRepository;
+import com.checkba.service.LangText;
+import com.checkba.service.ai.ChatModelFactory;
+import com.checkba.service.ai.PlatformAiChannel;
+import com.checkba.service.ai.PlatformAiUserScope;
+import com.checkba.service.ai.TokenUsageService;
+import com.checkba.service.ai.context.ProjectContextHolder;
+import com.checkba.service.ai.tools.ToolFileGuard;
+import com.checkba.service.evidence.Ulid;
+import com.checkba.service.plugin.PluginBridgeException;
+import com.checkba.service.plugin.PluginDocService;
+import com.checkba.service.plugin.PluginHostFactory;
+import com.checkba.util.AppLocale;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.langchain4j.data.message.AiMessage;
+import dev.langchain4j.data.message.ChatMessage;
+import dev.langchain4j.data.message.SystemMessage;
+import dev.langchain4j.data.message.UserMessage;
+import dev.langchain4j.model.chat.ChatLanguageModel;
+import dev.langchain4j.model.output.Response;
+import jakarta.annotation.PreDestroy;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+
+/**
+ * 服务端抽取运行（dev-board#2506，桥 extract.*）：表格化审阅把「读全文、问模型、核引文、合并」全部放到宿主做。
+ *
+ * <p>为什么在宿主：插件 0.1.2 在面板里切段，只送前 8 段（约 11 万字），长合同末尾的条款永远读不到却显示「未提及」；
+ * 一列答过就不再问后面的段落，补充协议改过的条款被漏掉。这里每个窗口都送（2,000,000 字以内没有窗口上限、不提前停），
+ * 同一文件多处候选再合并一次（后面的补充协议、修订、附件优先；大小写金额不一致、条款矛盾只报告不裁断）。
+ *
+ * <p>生命周期：queued → reading（每份读一次，带文字层的 PDF 按页）→ 预估 → 超过 {@value #CONFIRM_THRESHOLD_CALLS} 次调用时
+ * awaiting_confirmation（宿主自己弹确认，插件绕不过）→ running → done / partial / cancelled / failed；
+ * 后端重启时进行中的记 interrupted，只有用户点「继续」（resume）才接着跑，不会自己花钱。
+ *
+ * <p>并发：全宿主一个文件线程池（ai.extraction.parallel-files，桌面 4）；每次运行同时最多 3 份文件、4 个模型调用；
+ * 每人同时最多 2 个进行中的运行；每张表同一时刻只有一个运行（第二个人发起时拿到 run_in_progress，挂到同一个上）。
+ * 每次调用在发起人的 PlatformAiUserScope 里做、记账，token_usage 的 id 挂到运行上用来汇总实扣金额。
+ */
+@Service
+@Slf4j
+public class ExtractionRunService implements PluginDocService.TableDeletionListener {
+
+    public static final int MAX_FILES = 500;
+    public static final int MAX_CELLS = 10_000;
+    public static final int MAX_FILE_CHARS = 2_000_000;
+    public static final int CONFIRM_THRESHOLD_CALLS = 300;
+    static final int COLUMNS_PER_CALL = 10;
+    static final int OVERLAP_CHARS = 1_500;
+    static final int DEFAULT_WINDOW_TOKENS = 24_000;
+    static final double CONTEXT_SHARE = 0.35;
+    static final int PER_RUN_FILES = 3;
+    static final int PER_RUN_CALLS = 4;
+    static final int PER_USER_ACTIVE = 2;
+    static final int MAX_RESULTS_LIMIT = 1_000;
+    static final long FLUSH_MS = 500;
+    static final Duration CALL_TIMEOUT = Duration.ofSeconds(120);
+    /** 读完的正文在内存里留到跑完（免得重读）；一次运行合计超过这个量就不留，跑到时再读。 */
+    static final long KEEP_TEXT_CHARS = 60_000_000L;
+    static final Set<String> ACTIVE = Set.of(ExtractionRun.QUEUED, ExtractionRun.READING,
+            ExtractionRun.AWAITING_CONFIRMATION, ExtractionRun.RUNNING);
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final java.util.regex.Pattern FATAL_CODE = java.util.regex.Pattern.compile("\\b(401|402|4011)\\b");
+
+    private final ExtractionRunRepository runs;
+    private final ExtractionFileRepository runFiles;
+    private final ExtractionCellRepository cells;
+    private final ExtractionRunUsageRepository usages;
+    private final ExtractionRunColumnRepository runColumns;
+    private final ProjectFileRepository projectFiles;
+    private final DocumentReadService reader;
+    private final ChatModelFactory chatModelFactory;
+    private final TokenUsageService tokenUsageService;
+    private final PluginHostFactory hostFactory;
+    private final PluginDocService docService;
+    private final ExtractionCostService costService;
+    private PlatformAiChannel platformAiChannel;
+    private com.checkba.service.account.AccountService accountService;
+    private com.checkba.service.ProjectMemberService projectMemberService;
+    private com.checkba.service.ai.PluginService pluginService;
+
+    // 测试里调小
+    int windowTokens = DEFAULT_WINDOW_TOKENS;
+    long backoffMs = 2_000;
+    int confirmThreshold = CONFIRM_THRESHOLD_CALLS;
+    int maxFileChars = MAX_FILE_CHARS;
+    long keepTextChars = KEEP_TEXT_CHARS;
+
+    private final ExecutorService filePool;
+    private final ExecutorService callPool;
+    private final Map<String, RunCtx> live = new ConcurrentHashMap<>();
+    private final Map<String, AtomicLong> seqs = new ConcurrentHashMap<>();
+    private final Object startLock = new Object();
+    private final TextCache textCache = new TextCache(40_000_000L);
+    /** 全宿主所有进行中的运行留在内存里的正文字数合计（上限 keepTextChars）。 */
+    private final AtomicLong keptChars = new AtomicLong();
+
+    public ExtractionRunService(ExtractionRunRepository runs, ExtractionFileRepository runFiles, ExtractionCellRepository cells,
+                                ExtractionRunUsageRepository usages, ExtractionRunColumnRepository runColumns,
+                                ProjectFileRepository projectFiles, DocumentReadService reader,
+                                ChatModelFactory chatModelFactory, TokenUsageService tokenUsageService,
+                                PluginHostFactory hostFactory, PluginDocService docService, ExtractionCostService costService,
+                                @Value("${ai.extraction.parallel-files:4}") int parallelFiles) {
+        this.runs = runs;
+        this.runFiles = runFiles;
+        this.cells = cells;
+        this.usages = usages;
+        this.runColumns = runColumns;
+        this.projectFiles = projectFiles;
+        this.reader = reader;
+        this.chatModelFactory = chatModelFactory;
+        this.tokenUsageService = tokenUsageService;
+        this.hostFactory = hostFactory;
+        this.docService = docService;
+        this.costService = costService;
+        this.filePool = Executors.newFixedThreadPool(Math.max(1, parallelFiles), daemon("extraction-file"));
+        this.callPool = Executors.newCachedThreadPool(daemon("extraction-call"));
+    }
+
+    @Autowired(required = false)
+    public void setPlatformAiChannel(PlatformAiChannel platformAiChannel) {
+        this.platformAiChannel = platformAiChannel;
+    }
+
+    @Autowired(required = false)
+    public void setAccountService(com.checkba.service.account.AccountService accountService) {
+        this.accountService = accountService;
+    }
+
+    @Autowired(required = false)
+    public void setProjectMemberService(com.checkba.service.ProjectMemberService projectMemberService) {
+        this.projectMemberService = projectMemberService;
+    }
+
+    @Autowired(required = false)
+    public void setPluginService(com.checkba.service.ai.PluginService pluginService) {
+        this.pluginService = pluginService;
+    }
+
+    @PreDestroy
+    void shutdown() {
+        filePool.shutdownNow();
+        callPool.shutdownNow();
+    }
+
+    private static java.util.concurrent.ThreadFactory daemon(String name) {
+        AtomicInteger n = new AtomicInteger();
+        return r -> {
+            Thread t = new Thread(r, name + "-" + n.incrementAndGet());
+            t.setDaemon(true);
+            return t;
+        };
+    }
+
+    // ================================================================== state held while a run is live
+
+    /** 一份文件在本次运行里的工作。 */
+    static final class FileWork {
+        ExtractionFile row;
+        ProjectFile file;
+        List<ExtractionColumn> cols;
+        volatile DocumentReadService.RunText text;
+        /** text 计入全宿主留存额度的字数（0 = 没计入）。 */
+        long kept;
+        /** 这一轮（开跑或继续）要处理的文件。 */
+        boolean todo = true;
+    }
+
+    /** 进行中的一次运行。counters 改动与落库都在 synchronized(this) 里。 */
+    final class RunCtx {
+        final ExtractionRun run;
+        final List<ExtractionColumn> cols;
+        final Map<Long, FileWork> files = new LinkedHashMap<>();
+        final Semaphore calls = new Semaphore(PER_RUN_CALLS);
+        final Deque<FileWork> queue = new ArrayDeque<>();
+        int inFlight;
+        int pendingPhase;
+        volatile boolean cancelled;
+        volatile String fatal;
+        ChatLanguageModel model;
+        long lastFlush;
+        ExtractionCostService.Rate rate;
+        /** 这一轮（开跑或确认后）最多发出的模型调用数，见 beginRunning。 */
+        volatile int budget = Integer.MAX_VALUE;
+        final AtomicInteger callsReserved = new AtomicInteger();
+
+        RunCtx(ExtractionRun run, List<ExtractionColumn> cols) {
+            this.run = run;
+            this.cols = cols;
+        }
+
+        String key() {
+            return run.getPluginId() + "|" + run.getProjectId() + "|" + run.getTableRef();
+        }
+    }
+
+    // ================================================================== start
+
+    /** extract.start：校验、建运行、开始读。同一张表已有进行中的运行时回 {runId, inProgress:true}。 */
+    public Map<String, Object> start(String pluginId, Long projectId, Long userId, Map<String, Object> body) {
+        Map<String, Object> b = body == null ? Map.of() : body;
+        String tableRef = b.get("tableId") instanceof String s ? s : null;
+        docService.require(pluginId, projectId, tableRef);
+        String language = b.get("language") instanceof String s ? AppLocale.normalize(s) : null;
+        if (language == null || !AppLocale.isSupported(language)) {
+            throw PluginBridgeException.invalid(LangText.of("language 必须是支持的界面语言之一", "language must be one of the supported UI languages"));
+        }
+        List<ExtractionColumn> cols = ExtractionColumn.parseAll(b.get("columns"));
+        List<Long> fileIds = fileIds(b.get("files"));
+        Map<Long, Set<String>> skip = skip(b.get("skip"));
+        int cellsTotal = 0;
+        for (Long f : fileIds) {
+            for (ExtractionColumn c : cols) if (!skip.getOrDefault(f, Set.of()).contains(c.id())) cellsTotal++;
+        }
+        if (cellsTotal > MAX_CELLS) {
+            throw PluginBridgeException.quota(LangText.of("一次最多 " + MAX_CELLS + " 格，请分批", "At most " + MAX_CELLS + " cells per run; run in batches"));
+        }
+        Map<Long, ProjectFile> byId = projectFilesInScope(projectId, userId, fileIds);
+
+        synchronized (startLock) {
+            for (ExtractionRun r : runs.findByPluginIdAndProjectIdAndTableRef(pluginId, projectId, tableRef)) {
+                if (r.isActive()) {
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    out.put("runId", r.getId());
+                    out.put("inProgress", true);
+                    return out;
+                }
+            }
+            if (runs.countByUserIdAndStatusIn(userId, ACTIVE) >= PER_USER_ACTIVE) {
+                throw PluginBridgeException.quota(LangText.of("每人同时最多 " + PER_USER_ACTIVE + " 个进行中的抽取，请等当前的完成",
+                        "At most " + PER_USER_ACTIVE + " extraction runs per person at a time; wait for one to finish"));
+            }
+            Map<String, Object> ai = aiStatus(userId);
+            if (!Boolean.TRUE.equals(ai.get("ready"))) {
+                throw new PluginBridgeException("ai_unavailable", "sign_in".equals(ai.get("reason"))
+                        ? LangText.of("请先登录 AI WorkDeck 账户", "Sign in to your AI WorkDeck account first")
+                        : "no_balance".equals(ai.get("reason"))
+                        ? LangText.of("账户余额不足", "Your account balance is used up")
+                        : LangText.of("AI 暂不可用", "AI is not available right now"));
+            }
+            // 模型在任何落库之前取：取不到（BYOK 没配 key、地区策略拒绝等）时不能留下一个 queued 的运行占着这张表
+            ChatLanguageModel model = modelFor(userId);
+            LocalDateTime now = LocalDateTime.now();
+            ExtractionRun run = new ExtractionRun();
+            run.setId(Ulid.next());
+            run.setPluginId(pluginId);
+            run.setProjectId(projectId);
+            run.setTableRef(tableRef);
+            run.setUserId(userId);
+            run.setLanguage(language);
+            run.setStatus(ExtractionRun.QUEUED);
+            run.setColumnsJson(String.join(",", cols.stream().map(ExtractionColumn::id).toList()));
+            int skipped = fileIds.size() * cols.size() - cellsTotal;
+            run.setScopeJson(AnswerReconciler.write(Map.of("files", fileIds.size(), "columns", cols.size(), "skipped", skipped)));
+            run.setFilesTotal(fileIds.size());
+            run.setCellsTotal(cellsTotal);
+            run.setCreatedAt(now);
+            run.setUpdatedAt(now);
+            run.setModelId(chatModelFactory.auxModelIdInEffect());
+            ExtractionCostService.Rate rate = costService.rate();
+            run.setChannel(rate.channel());
+            run.setCurrency(rate.currency());
+            runs.save(run);
+            RunCtx ctx = new RunCtx(run, cols);
+            ctx.rate = rate;
+            ctx.model = model;
+            try {
+                List<ExtractionRunColumn> colRows = new ArrayList<>();
+                for (int i = 0; i < cols.size(); i++) {
+                    ExtractionRunColumn rc = new ExtractionRunColumn();
+                    rc.setRunId(run.getId());
+                    rc.setColumnId(cols.get(i).id());
+                    rc.setPosition(i);
+                    rc.setSpecJson(AnswerReconciler.write(cols.get(i).toMap()));
+                    colRows.add(rc);
+                }
+                runColumns.saveAll(colRows);
+                List<ExtractionFile> rows = new ArrayList<>();
+                for (Long fid : fileIds) {
+                    ExtractionFile row = new ExtractionFile();
+                    row.setRunId(run.getId());
+                    row.setFileId(fid);
+                    ProjectFile pf = byId.get(fid);
+                    row.setPath(cap(pf.getName(), 500));
+                    List<String> todo = new ArrayList<>();
+                    for (ExtractionColumn c : cols) if (!skip.getOrDefault(fid, Set.of()).contains(c.id())) todo.add(c.id());
+                    row.setColumnIds(String.join(",", todo));
+                    row.setUpdatedAt(now);
+                    rows.add(row);
+                }
+                rows = runFiles.saveAll(rows);
+                for (ExtractionFile row : rows) ctx.files.put(row.getFileId(), work(ctx, row, byId.get(row.getFileId())));
+                markPending(ctx);
+                live.put(run.getId(), ctx);
+                beginReading(ctx);
+            } catch (RuntimeException e) {
+                abandonStart(ctx, e);
+                throw e;
+            }
+            return Map.of("runId", run.getId());
+        }
+    }
+
+    /** 建了运行之后开跑失败：记 failed，格子退回，免得这张表一直显示「进行中」、也不占发起人的名额。 */
+    private void abandonStart(RunCtx ctx, RuntimeException cause) {
+        log.warn("extraction run {} could not start: {}", ctx.run.getId(), cause.toString());
+        live.remove(ctx.run.getId());
+        synchronized (ctx) {
+            ctx.cancelled = true;
+            ctx.queue.clear();
+            releaseTexts(ctx);
+            try {
+                ExtractionRun run = ctx.run;
+                run.setStatus(ExtractionRun.FAILED);
+                run.setError(text(ctx, "抽取没能开始，请重试", "The run could not start; please try again"));
+                run.setFinishedAt(LocalDateTime.now());
+                run.setUpdatedAt(LocalDateTime.now());
+                revertUnfinished(run, "model_error", null);
+                runs.save(run);
+            } catch (Exception e) {
+                log.warn("extraction run {}: could not record the failed start: {}", ctx.run.getId(), e.toString());
+            }
+        }
+    }
+
+    private FileWork work(RunCtx ctx, ExtractionFile row, ProjectFile pf) {
+        FileWork fw = new FileWork();
+        fw.row = row;
+        fw.file = pf;
+        Set<String> ids = new HashSet<>(List.of(row.getColumnIds() == null || row.getColumnIds().isEmpty()
+                ? new String[0] : row.getColumnIds().split(",")));
+        fw.cols = ctx.cols.stream().filter(c -> ids.contains(c.id())).toList();
+        return fw;
+    }
+
+    private ChatLanguageModel modelFor(Long userId) {
+        // 模型在发起请求的线程上取（dev-board#2280：工作线程上取到的会是默认模型）
+        try {
+            return PlatformAiUserScope.call(userId, () -> chatModelFactory.getAuxChatModel(CALL_TIMEOUT));
+        } catch (Exception e) {
+            // 原文可能带本机路径或服务商原话，只记日志
+            log.warn("extraction: no model for user {}: {}", userId, e.toString());
+            throw new PluginBridgeException("ai_unavailable", LangText.of("AI 暂不可用", "AI is not available right now"));
+        }
+    }
+
+    private static List<Long> fileIds(Object raw) {
+        if (!(raw instanceof List<?> list) || list.isEmpty()) {
+            throw PluginBridgeException.invalid(LangText.of("files 不能为空", "files is required"));
+        }
+        if (list.size() > MAX_FILES) {
+            throw PluginBridgeException.quota(LangText.of("一次最多 " + MAX_FILES + " 份文件，请分批", "At most " + MAX_FILES + " files per run"));
+        }
+        Set<Long> out = new LinkedHashSet<>();
+        for (Object o : list) out.add(fileId(o));
+        return new ArrayList<>(out);
+    }
+
+    static Long fileId(Object o) {
+        if (o instanceof Number n && n.longValue() > 0 && n.doubleValue() == n.longValue()) return n.longValue();
+        if (o instanceof String s && s.matches("\\d{1,18}")) return Long.valueOf(s);
+        throw PluginBridgeException.invalid(LangText.of("文件 id 无效：", "Invalid file id: ") + cap(String.valueOf(o), 40));
+    }
+
+    private static Map<Long, Set<String>> skip(Object raw) {
+        Map<Long, Set<String>> out = new HashMap<>();
+        if (raw == null) return out;
+        if (!(raw instanceof List<?> list) || list.size() > MAX_CELLS) {
+            throw PluginBridgeException.invalid(LangText.of("skip 必须是 [文件 id, 列 id] 的数组", "skip must be an array of [fileId, columnId]"));
+        }
+        for (Object o : list) {
+            if (!(o instanceof List<?> pair) || pair.size() != 2 || !(pair.get(1) instanceof String col)) {
+                throw PluginBridgeException.invalid(LangText.of("skip 必须是 [文件 id, 列 id] 的数组", "skip must be an array of [fileId, columnId]"));
+            }
+            out.computeIfAbsent(fileId(pair.get(0)), k -> new HashSet<>()).add(col);
+        }
+        return out;
+    }
+
+    /** 每个 fileId 必须是本项目的、没删的、不是文件夹，且过读取闸。 */
+    private Map<Long, ProjectFile> projectFilesInScope(Long projectId, Long userId, List<Long> ids) {
+        Map<Long, ProjectFile> byId = new HashMap<>();
+        for (ProjectFile f : projectFiles.findAllById(ids)) byId.put(f.getId(), f);
+        String prevProject = ProjectContextHolder.getProjectId();
+        Long prevUser = ProjectContextHolder.getUserId();
+        ProjectContextHolder.setProjectId(String.valueOf(projectId));
+        ProjectContextHolder.setUserId(userId);
+        try {
+            for (Long id : ids) {
+                ProjectFile f = byId.get(id);
+                if (f == null || !projectId.equals(f.getProjectId()) || Boolean.TRUE.equals(f.getIsDeleted())
+                        || Boolean.TRUE.equals(f.getIsFolder()) || "folder".equalsIgnoreCase(f.getFileType())
+                        || ToolFileGuard.rejectIfCannotRead(f, projectMemberService) != null) {
+                    throw PluginBridgeException.invalid(LangText.of("不是本项目里可读的文件：", "Not a readable file in this project: ") + id);
+                }
+            }
+        } finally {
+            ProjectContextHolder.clear();
+            if (prevProject != null) ProjectContextHolder.setProjectId(prevProject);
+            if (prevUser != null) ProjectContextHolder.setUserId(prevUser);
+        }
+        return byId;
+    }
+
+    /**
+     * 开跑时：范围内的格子标 pending（旧答案保留，界面灰显）；同一列别的格子（不在范围或锁定跳过）
+     * 问题改了的标 stale_prompt。
+     */
+    private void markPending(RunCtx ctx) {
+        ExtractionRun run = ctx.run;
+        Map<String, ExtractionColumn> colById = new HashMap<>();
+        for (ExtractionColumn c : ctx.cols) colById.put(c.id(), c);
+        Map<String, ExtractionCell> existing = new HashMap<>();
+        List<ExtractionCell> all = cells.findByPluginIdAndProjectIdAndTableRef(run.getPluginId(), run.getProjectId(), run.getTableRef());
+        for (ExtractionCell c : all) existing.put(c.getFileId() + "|" + c.getColumnId(), c);
+        List<ExtractionCell> save = new ArrayList<>();
+        Set<String> inScope = new HashSet<>();
+        LocalDateTime now = LocalDateTime.now();
+        for (FileWork fw : ctx.files.values()) {
+            for (ExtractionColumn c : fw.cols) {
+                String k = fw.row.getFileId() + "|" + c.id();
+                inScope.add(k);
+                ExtractionCell cell = existing.get(k);
+                if (cell == null) {
+                    cell = new ExtractionCell();
+                    cell.setPluginId(run.getPluginId());
+                    cell.setProjectId(run.getProjectId());
+                    cell.setTableRef(run.getTableRef());
+                    cell.setFileId(fw.row.getFileId());
+                    cell.setColumnId(c.id());
+                }
+                cell.setStatus(ExtractionCell.PENDING);
+                cell.setRunId(run.getId());
+                cell.setSeq(nextSeq(ctx.key()));
+                cell.setUpdatedAt(now);
+                save.add(cell);
+            }
+        }
+        for (ExtractionCell cell : all) {
+            ExtractionColumn c = colById.get(cell.getColumnId());
+            if (c == null || inScope.contains(cell.getFileId() + "|" + cell.getColumnId())) continue;
+            if (cell.getPromptHash() != null && !cell.getPromptHash().equals(c.promptHash())
+                    && ExtractionCell.DONE.equals(cell.getStatus())) {
+                cell.setStatus(ExtractionCell.STALE_PROMPT);
+                cell.setSeq(nextSeq(ctx.key()));
+                cell.setUpdatedAt(now);
+                save.add(cell);
+            }
+        }
+        cells.saveAll(save);
+    }
+
+    private long nextSeq(String key) {
+        return seqs.computeIfAbsent(key, k -> {
+            String[] p = k.split("\\|", 3);
+            return new AtomicLong(cells.maxSeq(p[0], Long.valueOf(p[1]), p[2]));
+        }).incrementAndGet();
+    }
+
+    // ================================================================== reading
+
+    private void beginReading(RunCtx ctx) {
+        synchronized (ctx) {
+            ctx.run.setStatus(ExtractionRun.READING);
+            ctx.queue.clear();
+            for (FileWork fw : ctx.files.values()) {
+                if (fw.todo && needsWork(fw) && fw.text == null) ctx.queue.add(fw);
+            }
+            ctx.pendingPhase = ctx.queue.size();
+            flush(ctx, true);
+            if (ctx.pendingPhase == 0) {
+                afterReading(ctx);
+                return;
+            }
+            pump(ctx, true);
+        }
+    }
+
+    private boolean needsWork(FileWork fw) {
+        return !ExtractionFile.DONE.equals(fw.row.getStatus()) && !fw.cols.isEmpty()
+                && !(ExtractionFile.FAILED.equals(fw.row.getStatus()) && !retryable(fw.row.getFailureClass()));
+    }
+
+    static boolean retryable(String failureClass) {
+        return "model_error".equals(failureClass) || "timeout".equals(failureClass) || "cancelled".equals(failureClass)
+                || failureClass == null;
+    }
+
+    /** 在 synchronized(ctx) 里调：把排队的文件补进线程池，每次运行同时最多 PER_RUN_FILES 份。 */
+    private void pump(RunCtx ctx, boolean reading) {
+        while (ctx.inFlight < PER_RUN_FILES && !ctx.queue.isEmpty() && !ctx.cancelled) {
+            FileWork fw = ctx.queue.poll();
+            ctx.inFlight++;
+            filePool.submit(() -> {
+                try {
+                    if (reading) readFile(ctx, fw);
+                    else processFile(ctx, fw);
+                } catch (Throwable t) {
+                    log.warn("extraction run {} file {} failed: {}", ctx.run.getId(), fw.row.getFileId(), t.toString());
+                    failFile(ctx, fw, "model_error", text(ctx, "处理这份文件时出错，可以重试", "Something went wrong with this file; you can retry"));
+                } finally {
+                    synchronized (ctx) {
+                        ctx.inFlight--;
+                        ctx.pendingPhase--;
+                        if (!ctx.cancelled) {
+                            if (ctx.pendingPhase <= 0) {
+                                if (reading) afterReading(ctx);
+                                else finish(ctx);
+                            } else {
+                                pump(ctx, reading);
+                            }
+                        }
+                    }
+                }
+            });
+        }
+    }
+
+    private void readFile(RunCtx ctx, FileWork fw) {
+        if (ctx.cancelled) return;
+        synchronized (ctx) {
+            fw.row.setStatus(ExtractionFile.READING);
+        }
+        DocumentReadService.RunText t = reader.readForRun(fw.file, maxFileChars);
+        String stamp = reader.stamp(fw.file);
+        synchronized (ctx) {
+            if (ctx.cancelled) return;
+            fw.row.setFileStamp(stamp);
+            applyRead(ctx, fw, t);
+            flush(ctx, false);
+        }
+    }
+
+    /** 在 synchronized(ctx) 里：记下读取结果与覆盖事实。 */
+    private void applyRead(RunCtx ctx, FileWork fw, DocumentReadService.RunText t) {
+        ExtractionFile row = fw.row;
+        row.setUpdatedAt(LocalDateTime.now());
+        if (t.failed()) {
+            row.setStatus(ExtractionFile.FAILED);
+            row.setFailureClass(t.failureClass());
+            row.setFailureDetail(cap(t.reason(), 200));
+            row.setFullyRead(false);
+            fw.text = t;
+            return;
+        }
+        row.setStatus(ExtractionFile.READ);
+        row.setFailureClass(null);
+        row.setFailureDetail(null);
+        row.setCharsTotal(t.charsTotal());
+        row.setCharsRead(t.text().length());
+        row.setFullyRead(t.fullyRead());
+        row.setPageCount(t.pageCount());
+        row.setWindowsTotal(windows(ctx, t.text()).size());
+        // 留存额度按全宿主算（不是每次运行各 6000 万字）：超了就不留，跑到时从缓存取或重读
+        releaseText(fw);
+        long len = t.text().length();
+        if (keptChars.addAndGet(len) <= keepTextChars) {
+            fw.text = t;
+            fw.kept = len;
+        } else {
+            keptChars.addAndGet(-len);
+        }
+        textCache.put(fw.row.getFileId(), fw.row.getFileStamp(), t);
+    }
+
+    /** 全部读完：算预估；超过门槛等宿主确认，否则开跑。在 synchronized(ctx) 里调。 */
+    private void afterReading(RunCtx ctx) {
+        ExtractionRun run = ctx.run;
+        int filesRead = 0, filesPartial = 0, filesFailed = 0;
+        long calls = 0, windowsTotal = 0, tokensIn = 0, tokensOut = 0;
+        int typicalPrompt = 0;
+        for (FileWork fw : ctx.files.values()) {
+            ExtractionFile row = fw.row;
+            if (ExtractionFile.FAILED.equals(row.getStatus())) {
+                filesFailed++;
+                continue;
+            }
+            if (row.getCharsRead() > 0 || ExtractionFile.READ.equals(row.getStatus()) || ExtractionFile.DONE.equals(row.getStatus())) filesRead++;
+            if (!row.isFullyRead() && row.getCharsTotal() > 0) filesPartial++;
+            if (!fw.todo || !needsWork(fw)) continue;
+            int groups = (fw.cols.size() + COLUMNS_PER_CALL - 1) / COLUMNS_PER_CALL;
+            int w = Math.max(1, row.getWindowsTotal());
+            windowsTotal += w;
+            calls += (long) w * groups + (w > 1 ? 1 : 0);
+            double cpt = fw.text != null && fw.text.text() != null ? Windowing.charsPerToken(fw.text.text()) : 2.0;
+            long docTokens = (long) (row.getCharsRead() / cpt) + (long) w * OVERLAP_CHARS / 2;
+            int promptTokens = ExtractionCostService.PROMPT_OVERHEAD_TOKENS + ExtractionCostService.PER_COLUMN_PROMPT_TOKENS * Math.min(COLUMNS_PER_CALL, fw.cols.size());
+            tokensIn += docTokens * groups + (long) w * groups * promptTokens;
+            tokensOut += (long) w * fw.cols.size() * ExtractionCostService.PER_COLUMN_OUTPUT_TOKENS;
+            typicalPrompt = Math.max(typicalPrompt, (int) Math.min(Integer.MAX_VALUE, docTokens / w + promptTokens));
+        }
+        run.setFilesRead(filesRead);
+        run.setFilesPartial(filesPartial);
+        run.setFilesFailed(filesFailed);
+        run.setEstimateCalls((int) Math.min(Integer.MAX_VALUE, calls));
+        run.setEstimateWindows((int) Math.min(Integer.MAX_VALUE, windowsTotal));
+        run.setEstimateCents(costService.estimateCents(run.getModelId(), tokensIn, tokensOut, typicalPrompt, ctx.rate));
+        if (calls > confirmThreshold && run.getConfirmedAt() == null) {
+            run.setStatus(ExtractionRun.AWAITING_CONFIRMATION);
+            // 等确认可能等很久：读好的正文不占着内存（确认后从缓存取或重读）
+            releaseTexts(ctx);
+            flush(ctx, true);
+            return;
+        }
+        beginRunning(ctx);
+    }
+
+    private void beginRunning(RunCtx ctx) {
+        ctx.run.setStatus(ExtractionRun.RUNNING);
+        // 实际调用的硬上限：预估（确认框里给的数）的 1.2 倍，不低于免确认门槛。JSON 不合格重问、合并重问、
+        // 重试都算在里面；到了就停下（partial），剩下的由付费人「继续」时重新预估、超过门槛再确认。
+        ctx.budget = Math.max(confirmThreshold, (int) Math.min(Integer.MAX_VALUE, (long) Math.ceil(ctx.run.getEstimateCalls() * 1.2)));
+        ctx.callsReserved.set(0);
+        ctx.queue.clear();
+        for (FileWork fw : ctx.files.values()) {
+            if (!fw.todo || ExtractionFile.DONE.equals(fw.row.getStatus())) continue;
+            ctx.queue.add(fw);
+        }
+        ctx.pendingPhase = ctx.queue.size();
+        flush(ctx, true);
+        if (ctx.pendingPhase == 0) {
+            finish(ctx);
+            return;
+        }
+        pump(ctx, false);
+    }
+
+    // ================================================================== processing one file
+
+    private List<ExtractionPrompts.Window> windows(RunCtx ctx, String text) {
+        int tokens = windowTokens;
+        try {
+            tokens = chatModelFactory.platformContextBudget(ctx.run.getModelId(), windowTokens, CONTEXT_SHARE);
+        } catch (Exception ignored) {
+            // 目录取不到上下文容量：按默认窗口
+        }
+        int chars = (int) Math.max(2_000, tokens * Windowing.charsPerToken(text));
+        return Windowing.split(text, chars, Math.min(OVERLAP_CHARS, chars / 4));
+    }
+
+    private void processFile(RunCtx ctx, FileWork fw) throws Exception {
+        if (ctx.cancelled || ctx.fatal != null) return;
+        if (fw.cols.isEmpty()) {
+            synchronized (ctx) {
+                fw.row.setStatus(ExtractionFile.DONE);
+                ctx.run.setFilesDone(ctx.run.getFilesDone() + 1);
+                flush(ctx, false);
+            }
+            return;
+        }
+        DocumentReadService.RunText t = fw.text;
+        if (t == null) {
+            t = textCache.get(fw.row.getFileId(), fw.row.getFileStamp());
+            if (t == null) {
+                t = reader.readForRun(fw.file, maxFileChars);
+                String stamp = reader.stamp(fw.file);
+                synchronized (ctx) {
+                    if (ctx.cancelled) return;
+                    fw.row.setFileStamp(stamp);
+                    applyRead(ctx, fw, t);
+                }
+            }
+        }
+        synchronized (ctx) {
+            // 停下之后醒来的旧线程不再落库：「继续」可能已经用同一个 runId 接手了这些格子
+            if (ctx.cancelled) return;
+            fw.row.setStatus(t.failed() ? ExtractionFile.FAILED : ExtractionFile.RUNNING);
+            setCellStatus(ctx, fw, ExtractionCell.RUNNING);
+        }
+        if (t.failed()) {
+            writeFailure(ctx, fw, t.failureClass(), t.reason(), false);
+            return;
+        }
+        String text = t.text();
+        QuoteVerifier verifier = new QuoteVerifier(text, t);
+        List<ExtractionPrompts.Window> wins = windows(ctx, text);
+        List<List<ExtractionColumn>> groups = new ArrayList<>();
+        for (int i = 0; i < fw.cols.size(); i += COLUMNS_PER_CALL) {
+            groups.add(fw.cols.subList(i, Math.min(fw.cols.size(), i + COLUMNS_PER_CALL)));
+        }
+        String name = fw.file.getName();
+        long total = t.charsTotal();
+        Map<String, List<AnswerReconciler.Candidate>> byCol = new LinkedHashMap<>();
+        Map<String, AnswerReconciler.Quote> related = new HashMap<>();
+        Set<String> incomplete = new HashSet<>();
+        List<Future<AnswerReconciler.WindowResult>> futures = new ArrayList<>();
+        List<List<ExtractionColumn>> futureCols = new ArrayList<>();
+        // 同一份文件同时最多 PER_RUN_CALLS 个任务占着线程（长文件 × 多列一次全提交会开出上百个线程，都卡在每次运行的并发闸上）
+        Semaphore slots = new Semaphore(PER_RUN_CALLS);
+        for (ExtractionPrompts.Window w : wins) {
+            for (List<ExtractionColumn> g : groups) {
+                slots.acquire();
+                futures.add(callPool.submit(() -> {
+                    try {
+                        return windowCall(ctx, name, w, total, g, verifier);
+                    } finally {
+                        slots.release();
+                    }
+                }));
+                futureCols.add(g);
+            }
+        }
+        boolean[] windowOk = new boolean[wins.size()];
+        java.util.Arrays.fill(windowOk, true);
+        for (int i = 0; i < futures.size(); i++) {
+            AnswerReconciler.WindowResult r;
+            try {
+                r = futures.get(i).get();
+            } catch (Exception e) {
+                r = null;
+            }
+            if (r == null) {
+                windowOk[i / groups.size()] = false;
+                for (ExtractionColumn c : futureCols.get(i)) incomplete.add(c.id());
+                continue;
+            }
+            for (ExtractionColumn c : futureCols.get(i)) {
+                // 模型漏答这一列：这个窗口对这一列算没读到
+                if (!r.answered().contains(c.id())) incomplete.add(c.id());
+            }
+            for (AnswerReconciler.Candidate cand : r.candidates().values()) {
+                byCol.computeIfAbsent(cand.columnId(), k -> new ArrayList<>()).add(cand);
+            }
+            r.related().forEach(related::putIfAbsent);
+        }
+        int windowsDone = 0;
+        for (boolean ok : windowOk) if (ok) windowsDone++;
+        if (ctx.cancelled) return;
+        for (List<AnswerReconciler.Candidate> list : byCol.values()) {
+            list.sort((a, b) -> Integer.compare(a.window(), b.window()));
+            // 有核验通过的就不用没核验的（编出来的「适用中国法律」通常就没有能核验的引文）
+            if (list.stream().anyMatch(AnswerReconciler.Candidate::verified)) list.removeIf(c -> !c.verified());
+        }
+        Map<String, AnswerReconciler.Candidate> finals = reconcile(ctx, fw, wins, byCol);
+        Map<String, Map<String, Object>> cellsOut = new LinkedHashMap<>();
+        String locType = DocumentReadService.isPdf(fw.file) ? "pdf" : "docx";
+        String windowsLabel = wins.size() + "/" + wins.size();
+        for (ExtractionColumn c : fw.cols) {
+            Map<String, Object> looked = new LinkedHashMap<>();
+            looked.put("windows", (incomplete.contains(c.id()) ? countAnswered(c.id(), futures, futureCols) : wins.size()) + "/" + wins.size());
+            looked.put("chars", text.length() + "/" + total);
+            AnswerReconciler.Candidate cand = finals.get(c.id());
+            AnswerReconciler.Cell cell;
+            if (cand != null) {
+                cell = AnswerReconciler.clauseCell(cand, locType, looked);
+            } else if (t.fullyRead() && !incomplete.contains(c.id())) {
+                AnswerReconciler.Quote rel = related.get(c.id());
+                if (rel != null) looked.put("related", AnswerReconciler.quoteMap(rel, locType));
+                cell = new AnswerReconciler.Cell("silent", false, Map.of("type", c.type()), null, List.of(), looked, null, null);
+            } else {
+                Map<String, Object> failure = new LinkedHashMap<>();
+                if (incomplete.contains(c.id())) {
+                    failure.put("class", "model_error");
+                    failure.put("detail", text(ctx, "部分段落 AI 没有答复，这一格没有读全", "AI did not answer for some parts; this cell was not fully read"));
+                    failure.put("retryable", true);
+                } else {
+                    failure.put("class", "too_large");
+                    failure.put("detail", text(ctx, "文件超过 " + maxFileChars + " 字，只读了前面的部分",
+                            "The file is longer than " + maxFileChars + " characters; only the first part was read"));
+                    failure.put("retryable", false);
+                }
+                cell = new AnswerReconciler.Cell("not_read", false, Map.of("type", c.type()), null, List.of(), looked, null, failure);
+            }
+            cellsOut.put(c.id(), cellMap(cell));
+        }
+        synchronized (ctx) {
+            if (ctx.cancelled) return;
+            writeCells(ctx, fw, cellsOut);
+            fw.row.setWindowsTotal(wins.size());
+            fw.row.setWindowsDone(windowsDone);
+            boolean failedSome = !incomplete.isEmpty();
+            fw.row.setStatus(ExtractionFile.DONE);
+            if (failedSome) {
+                fw.row.setFailureClass("model_error");
+                fw.row.setFailureDetail(cap(text(ctx, "部分段落 AI 没有答复", "AI did not answer for some parts"), 200));
+            }
+            fw.row.setUpdatedAt(LocalDateTime.now());
+            fw.row = runFiles.save(fw.row);
+            ctx.run.setFilesDone(ctx.run.getFilesDone() + 1);
+            if (failedSome) ctx.run.setFilesFailed(ctx.run.getFilesFailed() + 1);
+            releaseText(fw);
+            fw.text = null;
+            flush(ctx, false);
+        }
+    }
+
+    private static int countAnswered(String colId, List<Future<AnswerReconciler.WindowResult>> futures,
+                                     List<List<ExtractionColumn>> futureCols) {
+        int n = 0;
+        for (int i = 0; i < futures.size(); i++) {
+            boolean has = futureCols.get(i).stream().anyMatch(c -> c.id().equals(colId));
+            if (!has) continue;
+            try {
+                AnswerReconciler.WindowResult r = futures.get(i).get();
+                if (r != null && r.answered().contains(colId)) n++;
+            } catch (Exception ignored) {
+                // 没答
+            }
+        }
+        return n;
+    }
+
+    /** 一个窗口一组列：调用模型，JSON 不合格重问一次；失败返回 null。 */
+    private AnswerReconciler.WindowResult windowCall(RunCtx ctx, String name, ExtractionPrompts.Window w, long total,
+                                                    List<ExtractionColumn> cols, QuoteVerifier verifier) {
+        String language = ctx.run.getLanguage();
+        for (int attempt = 0; attempt < 2; attempt++) {
+            if (ctx.cancelled || ctx.fatal != null) return null;
+            String tag = Long.toHexString(ThreadLocalRandom.current().nextLong() | Long.MIN_VALUE);
+            List<ChatMessage> msgs = List.of(SystemMessage.from(ExtractionPrompts.windowSystem(language)),
+                    UserMessage.from(ExtractionPrompts.windowUser(cols, name, w, total, tag)));
+            String raw = callModel(ctx, msgs);
+            if (raw == null) return null;
+            AnswerReconciler.WindowResult r = AnswerReconciler.parseWindow(raw, cols, w.index(), verifier, language);
+            if (r != null) return r;
+            log.info("extraction run {}: window {}/{} answer was not valid JSON (attempt {})", ctx.run.getId(), w.index(), w.count(), attempt + 1);
+        }
+        return null;
+    }
+
+    /** 多处候选：值一致的直接合并，不一致的整份文件一次合并调用（每次最多 10 列）。 */
+    private Map<String, AnswerReconciler.Candidate> reconcile(RunCtx ctx, FileWork fw, List<ExtractionPrompts.Window> wins,
+                                                              Map<String, List<AnswerReconciler.Candidate>> byCol) {
+        Map<String, AnswerReconciler.Candidate> out = new HashMap<>();
+        List<ExtractionColumn> need = new ArrayList<>();
+        for (ExtractionColumn c : fw.cols) {
+            List<AnswerReconciler.Candidate> list = byCol.get(c.id());
+            if (list == null || list.isEmpty()) continue;
+            if (list.size() == 1) out.put(c.id(), list.get(0));
+            else if (AnswerReconciler.agree(list)) out.put(c.id(), AnswerReconciler.mergeAgreeing(list));
+            else need.add(c);
+        }
+        if (need.isEmpty()) return out;
+        Map<Integer, List<String>> headings = new HashMap<>();
+        for (ExtractionPrompts.Window w : wins) headings.put(w.index(), w.headings());
+        String language = ctx.run.getLanguage();
+        for (int i = 0; i < need.size(); i += COLUMNS_PER_CALL) {
+            List<ExtractionColumn> group = need.subList(i, Math.min(need.size(), i + COLUMNS_PER_CALL));
+            Map<String, List<AnswerReconciler.Candidate>> sub = new LinkedHashMap<>();
+            for (ExtractionColumn c : group) sub.put(c.id(), byCol.get(c.id()));
+            Map<String, AnswerReconciler.Candidate> got = new HashMap<>();
+            for (int attempt = 0; attempt < 2 && got.isEmpty() && !ctx.cancelled && ctx.fatal == null; attempt++) {
+                Map<String, AnswerReconciler.Quote> ids = new LinkedHashMap<>();
+                String tag = Long.toHexString(ThreadLocalRandom.current().nextLong() | Long.MIN_VALUE);
+                String user = "Document: \"" + ExtractionPrompts.oneLine(fw.file.getName(), 200) + "\" ("
+                        + wins.size() + " windows)\n\n<<<CANDIDATES " + tag + ">>>\n"
+                        + AnswerReconciler.reconcileUser(group, sub, headings, wins.size(), ids) + "<<<END " + tag + ">>>\n";
+                String raw = callModel(ctx, List.of(SystemMessage.from(ExtractionPrompts.reconcileSystem(language)), UserMessage.from(user)));
+                if (raw == null) break;
+                got = AnswerReconciler.parseReconcile(raw, group, ids, sub, language);
+            }
+            for (ExtractionColumn c : group) {
+                if (got.containsKey(c.id())) {
+                    AnswerReconciler.Candidate r = got.get(c.id());
+                    if (r != null) out.put(c.id(), r);
+                } else {
+                    // 合并没有给出结论：取最后一处（后文优先），并如实标出多处说法不一
+                    List<AnswerReconciler.Candidate> list = sub.get(c.id());
+                    AnswerReconciler.Candidate last = list.get(list.size() - 1);
+                    List<AnswerReconciler.Quote> quotes = new ArrayList<>();
+                    for (AnswerReconciler.Candidate cand : list) for (AnswerReconciler.Quote q : cand.quotes()) {
+                        if (quotes.size() < AnswerReconciler.MAX_QUOTES) quotes.add(q);
+                    }
+                    Map<String, Object> conflict = new LinkedHashMap<>();
+                    conflict.put("kind", "inconsistent");
+                    conflict.put("note", text(ctx, "文件里有多处说法不一致，请核对", "The document says different things in different places; please check"));
+                    out.put(c.id(), new AnswerReconciler.Candidate(c.id(), last.window(), last.value(), quotes, last.verified(),
+                            last.reason(), last.detail(), false, conflict));
+                }
+            }
+        }
+        return out;
+    }
+
+    // ================================================================== model calls
+
+    /** 一次模型调用：等频控名额 → 每次运行最多 4 个在途 → 发起人的平台作用域里调用并记账；可重试的失败重试 2 次。 */
+    private String callModel(RunCtx ctx, List<ChatMessage> msgs) {
+        ExtractionRun run = ctx.run;
+        for (int attempt = 0; ; attempt++) {
+            if (ctx.cancelled || ctx.fatal != null) return null;
+            try {
+                waitQuota(ctx);
+                ctx.calls.acquire();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return null;
+            }
+            boolean reserved = false;
+            try {
+                // 插件在运行中被停用或封禁：不再替它花钱（闸只在请求时查过一次）
+                if (!pluginActive(run.getPluginId())) {
+                    ctx.fatal = text(ctx, "插件已被停用或封禁，抽取已停下", "The plugin was disabled or revoked; the run stopped");
+                    log.warn("extraction run {} stopped: plugin {} is disabled or revoked", run.getId(), run.getPluginId());
+                    return null;
+                }
+                if (ctx.callsReserved.incrementAndGet() > ctx.budget) {
+                    ctx.callsReserved.decrementAndGet();
+                    ctx.fatal = text(ctx, "AI 调用次数超过了预估，抽取已停下；点「继续」可接着读剩下的",
+                            "The run used more AI calls than estimated and stopped; resume it to read the rest");
+                    log.warn("extraction run {} stopped at its call budget of {}", run.getId(), ctx.budget);
+                    return null;
+                }
+                reserved = true;
+                Response<AiMessage> r = PlatformAiUserScope.call(run.getUserId(), () -> ctx.model.generate(msgs));
+                recordUsage(ctx, r);
+                return r == null || r.content() == null ? null : r.content().text();
+            } catch (Exception e) {
+                // 没有得到回答的调用不算进上限
+                if (reserved) ctx.callsReserved.decrementAndGet();
+                String msg = String.valueOf(e.getMessage());
+                if (fatal(msg)) {
+                    // 服务商原话可能带账户、路径等细节：插件只看到固定的一句，原文记日志
+                    ctx.fatal = text(ctx, "AI 账户不可用（未登录、余额不足或密钥被拒），抽取已停下",
+                            "The AI account is unavailable (signed out, out of balance or key rejected); the run stopped");
+                    log.warn("extraction run {} stopped: {}", run.getId(), cap(msg, 400));
+                    return null;
+                }
+                if (attempt >= 2) {
+                    log.warn("extraction run {} model call failed after retries: {}", run.getId(), cap(msg, 300));
+                    return null;
+                }
+            } finally {
+                ctx.calls.release();
+            }
+            try {
+                Thread.sleep(backoffMs * (attempt == 0 ? 1 : 3));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return null;
+            }
+        }
+    }
+
+    /** 余额不足、未登录、密钥被拒：再试也不会好，整次运行停下来。 */
+    static boolean fatal(String msg) {
+        String m = msg == null ? "" : msg.toLowerCase();
+        return m.contains("insufficient") || FATAL_CODE.matcher(m).find()
+                || m.contains("余额不足") || m.contains("not connected") || m.contains("未连接");
+    }
+
+    private boolean pluginActive(String pluginId) {
+        return pluginService == null || (pluginService.isEnabled(pluginId) && pluginService.revokedReason(pluginId) == null);
+    }
+
+    private void waitQuota(RunCtx ctx) throws InterruptedException {
+        while (!ctx.cancelled) {
+            long wait = hostFactory.tryAcquireExtractionCall(ctx.run.getPluginId(), ctx.run.getUserId());
+            if (wait <= 0) return;
+            Thread.sleep(Math.min(wait, 2_000));
+        }
+    }
+
+    private void recordUsage(RunCtx ctx, Response<AiMessage> r) {
+        dev.langchain4j.model.output.TokenUsage u = r == null ? null : r.tokenUsage();
+        Long id = null;
+        try {
+            if (u != null) {
+                id = tokenUsageService.recordUsageReturningId(ctx.run.getProjectId(), ctx.run.getUserId(), ctx.run.getModelId(), u, null);
+            }
+        } catch (Exception e) {
+            log.warn("extraction run {} usage record failed: {}", ctx.run.getId(), e.toString());
+        }
+        if (id != null) {
+            ExtractionRunUsage link = new ExtractionRunUsage();
+            link.setRunId(ctx.run.getId());
+            link.setTokenUsageId(id);
+            try {
+                usages.save(link);
+            } catch (Exception e) {
+                log.warn("extraction run {} usage link failed: {}", ctx.run.getId(), e.toString());
+            }
+        }
+        synchronized (ctx) {
+            ctx.run.setCalls(ctx.run.getCalls() + 1);
+            if (u != null) {
+                ctx.run.setTokensIn(ctx.run.getTokensIn() + (u.inputTokenCount() == null ? 0 : u.inputTokenCount()));
+                ctx.run.setTokensOut(ctx.run.getTokensOut() + (u.outputTokenCount() == null ? 0 : u.outputTokenCount()));
+            }
+            flush(ctx, false);
+        }
+    }
+
+    // ================================================================== writing results
+
+    private Map<String, Object> cellMap(AnswerReconciler.Cell c) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("basis", c.basis());
+        m.put("verified", c.verified());
+        m.put("value", c.value());
+        if (c.detail() != null) m.put("detail", c.detail());
+        m.put("quotes", c.quotes());
+        if (c.looked() != null) m.put("looked", c.looked());
+        if (c.conflict() != null) m.put("conflict", c.conflict());
+        if (c.failure() != null) m.put("failure", c.failure());
+        return m;
+    }
+
+    /** 在 synchronized(ctx) 里：一份文件的格子写库（upsert，seq++）。 */
+    @SuppressWarnings("unchecked")
+    private void writeCells(RunCtx ctx, FileWork fw, Map<String, Map<String, Object>> out) {
+        ExtractionRun run = ctx.run;
+        Map<String, ExtractionCell> existing = new HashMap<>();
+        for (ExtractionCell c : cells.findByPluginIdAndProjectIdAndTableRefAndFileIdIn(run.getPluginId(), run.getProjectId(),
+                run.getTableRef(), List.of(fw.row.getFileId()))) existing.put(c.getColumnId(), c);
+        Map<String, ExtractionColumn> colById = new HashMap<>();
+        for (ExtractionColumn c : ctx.cols) colById.put(c.id(), c);
+        List<ExtractionCell> save = new ArrayList<>();
+        LocalDateTime now = LocalDateTime.now();
+        for (Map.Entry<String, Map<String, Object>> e : out.entrySet()) {
+            ExtractionCell cell = existing.get(e.getKey());
+            if (cell == null) {
+                cell = new ExtractionCell();
+                cell.setPluginId(run.getPluginId());
+                cell.setProjectId(run.getProjectId());
+                cell.setTableRef(run.getTableRef());
+                cell.setFileId(fw.row.getFileId());
+                cell.setColumnId(e.getKey());
+            }
+            Map<String, Object> m = e.getValue();
+            cell.setRunId(run.getId());
+            cell.setStatus(ExtractionCell.DONE);
+            cell.setBasis((String) m.get("basis"));
+            cell.setVerified(Boolean.TRUE.equals(m.get("verified")));
+            cell.setValueJson(capJson(m.get("value"), 4_000));
+            cell.setQuotesJson(capJson(m.get("quotes"), 12_000));
+            cell.setDetail(cap((String) m.get("detail"), 1_200));
+            cell.setLookedJson(m.get("looked") == null ? null : capJson(m.get("looked"), 4_000));
+            cell.setConflictJson(m.get("conflict") == null ? null : capJson(m.get("conflict"), 12_000));
+            cell.setFailureJson(m.get("failure") == null ? null : capJson(m.get("failure"), 600));
+            ExtractionColumn col = colById.get(e.getKey());
+            cell.setPromptHash(col == null ? null : col.promptHash());
+            cell.setFileStamp(fw.row.getFileStamp());
+            cell.setSeq(nextSeq(ctx.key()));
+            cell.setUpdatedAt(now);
+            save.add(cell);
+        }
+        cells.saveAll(save);
+        run.setCellsDone(Math.min(run.getCellsTotal(), run.getCellsDone() + out.size()));
+    }
+
+    private void writeFailure(RunCtx ctx, FileWork fw, String cls, String detail, boolean retryable) {
+        Map<String, Map<String, Object>> out = new LinkedHashMap<>();
+        for (ExtractionColumn c : fw.cols) {
+            Map<String, Object> failure = new LinkedHashMap<>();
+            failure.put("class", cls);
+            failure.put("detail", cap(detail, 200));
+            failure.put("retryable", retryable);
+            out.put(c.id(), cellMap(new AnswerReconciler.Cell("not_read", false, Map.of("type", c.type()), null, List.of(),
+                    null, null, failure)));
+        }
+        synchronized (ctx) {
+            if (ctx.cancelled) return;
+            writeCells(ctx, fw, out);
+            fw.row.setStatus(ExtractionFile.FAILED);
+            fw.row.setFailureClass(cls);
+            fw.row.setFailureDetail(cap(detail, 200));
+            fw.row.setUpdatedAt(LocalDateTime.now());
+            fw.row = runFiles.save(fw.row);
+            ctx.run.setFilesDone(ctx.run.getFilesDone() + 1);
+            flush(ctx, false);
+        }
+    }
+
+    private void failFile(RunCtx ctx, FileWork fw, String cls, String detail) {
+        try {
+            if (!ctx.cancelled) writeFailure(ctx, fw, cls, detail, true);
+        } catch (Exception e) {
+            log.warn("extraction run {}: could not record a failed file: {}", ctx.run.getId(), e.toString());
+        }
+    }
+
+    private void setCellStatus(RunCtx ctx, FileWork fw, String status) {
+        ExtractionRun run = ctx.run;
+        List<ExtractionCell> list = cells.findByPluginIdAndProjectIdAndTableRefAndFileIdIn(run.getPluginId(), run.getProjectId(),
+                run.getTableRef(), List.of(fw.row.getFileId()));
+        Set<String> ids = new HashSet<>();
+        for (ExtractionColumn c : fw.cols) ids.add(c.id());
+        List<ExtractionCell> save = new ArrayList<>();
+        for (ExtractionCell c : list) {
+            if (!ids.contains(c.getColumnId()) || !run.getId().equals(c.getRunId())) continue;
+            c.setStatus(status);
+            c.setSeq(nextSeq(ctx.key()));
+            save.add(c);
+        }
+        cells.saveAll(save);
+    }
+
+    /** 跑完：都读全读到了是 done，有失败或只读了一部分的是 partial；整次被停下（余额等）且一份没完成是 failed。 */
+    private void finish(RunCtx ctx) {
+        ExtractionRun run = ctx.run;
+        if (ctx.cancelled) return;
+        int failed = 0, partial = 0;
+        for (FileWork fw : ctx.files.values()) {
+            if (ExtractionFile.FAILED.equals(fw.row.getStatus()) || fw.row.getFailureClass() != null) failed++;
+            if (!fw.row.isFullyRead() && fw.row.getCharsTotal() > 0) partial++;
+        }
+        run.setFilesFailed(failed);
+        run.setFilesPartial(partial);
+        if (ctx.fatal != null) {
+            revertUnfinished(run, "model_error", ctx.fatal);
+            run.setError(cap(ctx.fatal, 500));
+            run.setStatus(run.getFilesDone() == 0 ? ExtractionRun.FAILED : ExtractionRun.PARTIAL);
+        } else {
+            run.setStatus(failed == 0 && partial == 0 ? ExtractionRun.DONE : ExtractionRun.PARTIAL);
+        }
+        run.setFinishedAt(LocalDateTime.now());
+        releaseTexts(ctx);
+        flush(ctx, true);
+        live.remove(run.getId());
+    }
+
+    /** 在 synchronized(ctx) 里：归还 fw 计入全宿主留存额度的正文。 */
+    private void releaseText(FileWork fw) {
+        if (fw.kept > 0) {
+            keptChars.addAndGet(-fw.kept);
+            fw.kept = 0;
+            fw.text = null;
+        }
+    }
+
+    private void releaseTexts(RunCtx ctx) {
+        for (FileWork fw : ctx.files.values()) releaseText(fw);
+    }
+
+    /** 在 synchronized(ctx) 里：最多每 500 ms 落一次计数（PluginJobService 的做法）。 */
+    private void flush(RunCtx ctx, boolean force) {
+        long now = System.currentTimeMillis();
+        // 停下之后在途线程的收尾不再落库：停止时已写了最终状态，「继续」可能已经接手了这次运行
+        if (!force && ctx.cancelled) return;
+        if (!force && now - ctx.lastFlush < FLUSH_MS) return;
+        ctx.lastFlush = now;
+        ctx.run.setUpdatedAt(LocalDateTime.now());
+        runs.save(ctx.run);
+        if (force) {
+            for (FileWork fw : ctx.files.values()) fw.row = runFiles.save(fw.row);
+        }
+    }
+
+    // ================================================================== confirm / cancel / resume
+
+    private ExtractionRun requireRun(String pluginId, Long projectId, String runId) {
+        ExtractionRun r = runId == null || !runId.matches("[0-9A-Za-z]{1,32}") ? null : runs.findById(runId).orElse(null);
+        if (r == null || !r.getPluginId().equals(pluginId) || !r.getProjectId().equals(projectId)) {
+            throw PluginBridgeException.notFound(LangText.of("抽取运行不存在", "Extraction run not found"));
+        }
+        return r;
+    }
+
+    /** 宿主弹过确认之后：付费人本人确认才开跑。 */
+    public void confirm(String pluginId, Long projectId, Long userId, String runId) {
+        ExtractionRun r = requireRun(pluginId, projectId, runId);
+        if (!r.getUserId().equals(userId)) {
+            throw PluginBridgeException.denied(LangText.of("只有发起这次抽取的人能确认费用", "Only the person who started this run can confirm its cost"));
+        }
+        synchronized (startLock) {
+            RunCtx ctx = live.get(runId);
+            if (ctx == null) {
+                r = runs.findById(runId).orElse(r);
+                if (!ExtractionRun.AWAITING_CONFIRMATION.equals(r.getStatus())) throw invalidState();
+                ctx = rebuild(r, userId);
+            }
+            synchronized (ctx) {
+                if (!ExtractionRun.AWAITING_CONFIRMATION.equals(ctx.run.getStatus())) throw invalidState();
+                ctx.run.setConfirmedAt(LocalDateTime.now());
+                live.put(runId, ctx);
+                beginRunning(ctx);
+            }
+        }
+    }
+
+    /** 停下：不再发新的调用，已完成的文件保留；没完成的格子有旧答案的保留旧答案，没有的记「未读（已停止）」。 */
+    public void cancel(String pluginId, Long projectId, String runId) {
+        requireRun(pluginId, projectId, runId);
+        // 与确认、继续同在 startLock 里；不在内存里的运行重新读一遍状态（先前读到的可能已经跑完）
+        synchronized (startLock) {
+            RunCtx ctx = live.remove(runId);
+            if (ctx != null) {
+                cancelLive(ctx);
+                return;
+            }
+            ExtractionRun r = runs.findById(runId).orElse(null);
+            if (r == null || !r.isActive()) throw invalidState();
+            r.setStatus(ExtractionRun.CANCELLED);
+            r.setFinishedAt(LocalDateTime.now());
+            markFilesStopped(r, "cancelled");
+            revertUnfinished(r, "cancelled", null);
+            runs.save(r);
+        }
+    }
+
+    private void cancelLive(RunCtx ctx) {
+        synchronized (ctx) {
+            // 跑完与停止同时发生、跑完先拿到锁：保持跑完的结果
+            if (!ctx.run.isActive()) throw invalidState();
+            ctx.cancelled = true;
+            releaseTexts(ctx);
+            ctx.queue.clear();
+            for (FileWork fw : ctx.files.values()) {
+                if (!ExtractionFile.DONE.equals(fw.row.getStatus()) && !ExtractionFile.FAILED.equals(fw.row.getStatus())) {
+                    fw.row.setStatus(ExtractionFile.CANCELLED);
+                    fw.row.setFailureClass("cancelled");
+                }
+            }
+            ctx.run.setStatus(ExtractionRun.CANCELLED);
+            ctx.run.setFinishedAt(LocalDateTime.now());
+            revertUnfinished(ctx.run, "cancelled", null);
+            flush(ctx, true);
+        }
+    }
+
+    /** 继续：中断、停下或部分失败（AI 出错）的运行，把没完成的文件重新排队。付费人本人才能继续。 */
+    public void resume(String pluginId, Long projectId, Long userId, String runId) {
+        ExtractionRun r = requireRun(pluginId, projectId, runId);
+        if (!r.getUserId().equals(userId)) {
+            throw PluginBridgeException.denied(LangText.of("只有发起这次抽取的人能继续（费用记在发起人名下）",
+                    "Only the person who started this run can resume it (it is billed to them)"));
+        }
+        if (!ExtractionRun.INTERRUPTED.equals(r.getStatus()) && !ExtractionRun.CANCELLED.equals(r.getStatus())
+                && !ExtractionRun.PARTIAL.equals(r.getStatus()) && !ExtractionRun.FAILED.equals(r.getStatus())) {
+            throw invalidState();
+        }
+        synchronized (startLock) {
+            for (ExtractionRun other : runs.findByPluginIdAndProjectIdAndTableRef(pluginId, projectId, r.getTableRef())) {
+                if (other.isActive() && !other.getId().equals(runId)) {
+                    throw new PluginBridgeException("run_in_progress", LangText.of("这张表有另一个抽取正在进行", "Another run is in progress for this table"));
+                }
+            }
+            if (runs.countByUserIdAndStatusIn(userId, ACTIVE) >= PER_USER_ACTIVE) {
+                throw PluginBridgeException.quota(LangText.of("每人同时最多 " + PER_USER_ACTIVE + " 个进行中的抽取",
+                        "At most " + PER_USER_ACTIVE + " extraction runs per person at a time"));
+            }
+            RunCtx ctx = rebuild(r, userId);
+            List<FileWork> redo = new ArrayList<>();
+            for (FileWork fw : ctx.files.values()) {
+                ExtractionFile row = fw.row;
+                boolean again = !ExtractionFile.DONE.equals(row.getStatus())
+                        && !(ExtractionFile.FAILED.equals(row.getStatus()) && !retryable(row.getFailureClass()));
+                boolean modelError = ExtractionFile.DONE.equals(row.getStatus()) && "model_error".equals(row.getFailureClass());
+                if (again || modelError) {
+                    row.setStatus(ExtractionFile.QUEUED);
+                    row.setFailureClass(null);
+                    row.setFailureDetail(null);
+                    if (modelError) ctx.run.setFilesDone(Math.max(0, ctx.run.getFilesDone() - 1));
+                    redo.add(fw);
+                }
+            }
+            if (redo.isEmpty()) throw invalidState();
+            for (FileWork fw : ctx.files.values()) fw.todo = redo.contains(fw);
+            ctx.run.setStatus(ExtractionRun.QUEUED);
+            ctx.run.setFinishedAt(null);
+            ctx.run.setError(null);
+            ctx.run.setConfirmedAt(null);
+            // 再跑的只是剩下的：把它们的格子重新标 pending
+            Map<Long, FileWork> keep = new LinkedHashMap<>(ctx.files);
+            ctx.files.clear();
+            for (FileWork fw : redo) ctx.files.put(fw.row.getFileId(), fw);
+            markPending(ctx);
+            ctx.files.clear();
+            ctx.files.putAll(keep);
+            live.put(runId, ctx);
+            beginReading(ctx);
+        }
+    }
+
+    private RunCtx rebuild(ExtractionRun r, Long userId) {
+        List<ExtractionColumn> cols = new ArrayList<>();
+        for (ExtractionRunColumn rc : runColumns.findByRunIdOrderByPositionAsc(r.getId())) {
+            try {
+                Map<String, Object> spec = JSON.readValue(rc.getSpecJson(), new TypeReference<Map<String, Object>>() {});
+                ExtractionColumn c = ExtractionColumn.parse(spec);
+                // 规格是归一后的值：用发起时按插件原值算的 promptHash
+                if (spec.get("promptHash") instanceof String h && h.matches("[0-9a-f]{32}")) c = c.withPromptHash(h);
+                cols.add(c);
+            } catch (Exception e) {
+                throw invalidState();
+            }
+        }
+        RunCtx ctx = new RunCtx(r, cols);
+        ctx.rate = costService.rate();
+        ctx.model = modelFor(userId);
+        List<ExtractionFile> rows = runFiles.findByRunIdOrderByIdAsc(r.getId());
+        Map<Long, ProjectFile> byId = new HashMap<>();
+        for (ProjectFile f : projectFiles.findAllById(rows.stream().map(ExtractionFile::getFileId).toList())) byId.put(f.getId(), f);
+        for (ExtractionFile row : rows) {
+            ProjectFile pf = byId.get(row.getFileId());
+            if (pf == null || Boolean.TRUE.equals(pf.getIsDeleted())) {
+                // 文件在中途被删了：这份记为未读
+                row.setStatus(ExtractionFile.FAILED);
+                row.setFailureClass("no_permission");
+                row.setFailureDetail(cap(LangText.of("文件已删除", "the file was deleted"), 200));
+                runFiles.save(row);
+                continue;
+            }
+            ctx.files.put(row.getFileId(), work(ctx, row, pf));
+        }
+        return ctx;
+    }
+
+    private static PluginBridgeException invalidState() {
+        return new PluginBridgeException("invalid_state", LangText.of("这次抽取当前的状态不能这样操作", "The run is not in a state that allows this"));
+    }
+
+    private void markFilesStopped(ExtractionRun r, String cls) {
+        List<ExtractionFile> rows = runFiles.findByRunIdOrderByIdAsc(r.getId());
+        for (ExtractionFile row : rows) {
+            if (!ExtractionFile.DONE.equals(row.getStatus()) && !ExtractionFile.FAILED.equals(row.getStatus())) {
+                row.setStatus(ExtractionFile.CANCELLED);
+                row.setFailureClass(cls);
+            }
+        }
+        runFiles.saveAll(rows);
+    }
+
+    /** 这次运行还没写出结果的格子：有旧答案的恢复成旧答案，没有的记 not_read。 */
+    private void revertUnfinished(ExtractionRun run, String cls, String detail) {
+        List<ExtractionCell> list = cells.findByPluginIdAndProjectIdAndTableRefAndRunId(run.getPluginId(), run.getProjectId(),
+                run.getTableRef(), run.getId());
+        String key = run.getPluginId() + "|" + run.getProjectId() + "|" + run.getTableRef();
+        List<ExtractionCell> save = new ArrayList<>();
+        for (ExtractionCell c : list) {
+            if (!ExtractionCell.PENDING.equals(c.getStatus()) && !ExtractionCell.RUNNING.equals(c.getStatus())) continue;
+            if (c.getBasis() == null) {
+                c.setBasis("not_read");
+                c.setVerified(false);
+                c.setQuotesJson("[]");
+                Map<String, Object> failure = new LinkedHashMap<>();
+                failure.put("class", cls);
+                failure.put("detail", cap(detail != null ? detail : LangText.of("抽取在读到这里之前停止了", "the run stopped before this cell was read"), 200));
+                failure.put("retryable", true);
+                c.setFailureJson(capJson(failure, 600));
+            }
+            c.setStatus(ExtractionCell.DONE);
+            c.setSeq(nextSeq(key));
+            c.setUpdatedAt(LocalDateTime.now());
+            save.add(c);
+        }
+        cells.saveAll(save);
+    }
+
+    /** 后端重启：进行中的运行记为 interrupted（不是 failed），不自动继续。等确认的保持原样。 */
+    @EventListener(ApplicationReadyEvent.class)
+    public void recoverInterrupted() {
+        try {
+            for (ExtractionRun r : runs.findByStatusIn(List.of(ExtractionRun.QUEUED, ExtractionRun.READING, ExtractionRun.RUNNING))) {
+                if (live.containsKey(r.getId())) continue;
+                r.setStatus(ExtractionRun.INTERRUPTED);
+                r.setUpdatedAt(LocalDateTime.now());
+                markFilesStopped(r, "cancelled");
+                revertUnfinished(r, "cancelled", LangText.of("应用重启，抽取中断", "the app restarted and the run was interrupted"));
+                runs.save(r);
+                log.info("extraction run {} marked interrupted after a restart", r.getId());
+            }
+        } catch (Exception e) {
+            log.warn("extraction runs: interrupted-run recovery failed: {}", e.toString());
+        }
+    }
+
+    @Override
+    public void onTableDeleted(String pluginId, Long projectId, String tableRef) {
+        List<ExtractionRun> list = runs.findByPluginIdAndProjectIdAndTableRef(pluginId, projectId, tableRef);
+        List<String> ids = new ArrayList<>();
+        for (ExtractionRun r : list) {
+            RunCtx ctx = live.remove(r.getId());
+            if (ctx != null) {
+                ctx.cancelled = true;
+                synchronized (ctx) {
+                    ctx.queue.clear();
+                    releaseTexts(ctx);
+                }
+            }
+            ids.add(r.getId());
+        }
+        cells.deleteTable(pluginId, projectId, tableRef);
+        if (!ids.isEmpty()) {
+            runFiles.deleteByRunIdIn(ids);
+            usages.deleteByRunIdIn(ids);
+            runColumns.deleteByRunIdIn(ids);
+            runs.deleteAllById(ids);
+        }
+        seqs.remove(pluginId + "|" + projectId + "|" + tableRef);
+    }
+
+    // ================================================================== reads for the plugin
+
+    public Map<String, Object> status(String pluginId, Long projectId, String runId) {
+        return view(requireRun(pluginId, projectId, runId));
+    }
+
+    /** extract.status({tableId})：进行中的那个，没有就最近一次；都没有回 run:null。 */
+    public Map<String, Object> activeRun(String pluginId, Long projectId, String tableRef) {
+        docService.require(pluginId, projectId, tableRef);
+        List<ExtractionRun> list = runs.findByPluginIdAndProjectIdAndTableRefOrderByCreatedAtDesc(pluginId, projectId, tableRef);
+        ExtractionRun pick = list.stream().filter(ExtractionRun::isActive).findFirst().orElse(list.isEmpty() ? null : list.get(0));
+        if (pick == null) {
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("run", null);
+            out.put("files", List.of());
+            return out;
+        }
+        return view(pick);
+    }
+
+    private Map<String, Object> view(ExtractionRun stored) {
+        RunCtx ctx = live.get(stored.getId());
+        ExtractionRun r = stored;
+        List<ExtractionFile> rows;
+        if (ctx != null) {
+            synchronized (ctx) {
+                r = copy(ctx.run);
+                rows = new ArrayList<>();
+                for (FileWork fw : ctx.files.values()) rows.add(fw.row);
+                rows = rows.stream().map(ExtractionRunService::copy).toList();
+            }
+        } else {
+            rows = runFiles.findByRunIdOrderByIdAsc(r.getId());
+        }
+        Map<String, Object> run = new LinkedHashMap<>();
+        run.put("id", r.getId());
+        run.put("tableId", r.getTableRef());
+        run.put("status", r.getStatus());
+        run.put("phase", phase(r.getStatus()));
+        run.put("language", r.getLanguage());
+        Map<String, Object> counts = new LinkedHashMap<>();
+        counts.put("filesTotal", r.getFilesTotal());
+        counts.put("filesRead", r.getFilesRead());
+        counts.put("filesPartial", r.getFilesPartial());
+        counts.put("filesFailed", r.getFilesFailed());
+        counts.put("filesDone", r.getFilesDone());
+        counts.put("cellsTotal", r.getCellsTotal());
+        counts.put("cellsDone", r.getCellsDone());
+        counts.put("calls", r.getCalls());
+        run.put("counts", counts);
+        ExtractionCostService.Rate rate = new ExtractionCostService.Rate(r.getChannel(), r.getCurrency() == null ? "USD" : r.getCurrency(), 1.0);
+        Map<String, Object> estimate = new LinkedHashMap<>();
+        estimate.put("calls", r.getEstimateCalls());
+        estimate.put("windows", r.getEstimateWindows());
+        estimate.put("cents", cents(r.getEstimateCents()));
+        estimate.put("currency", rate.currency());
+        run.put("estimate", estimate);
+        BigDecimal settled = null;
+        if (!r.isActive()) {
+            settled = r.getSettledCents();
+            if (settled == null) {
+                try {
+                    ExtractionCostService.Rate current = costService.rate();
+                    // 运行之后换过通道或钱包币种：现在的折算系数不适用于这次运行标的币种，先显示估算
+                    if (java.util.Objects.equals(current.currency(), r.getCurrency()) && java.util.Objects.equals(current.channel(), r.getChannel())) {
+                        settled = costService.settledCents(r.getId(), current, r.getFinishedAt());
+                    }
+                    // 停止后在途的调用还可能晚些记账：结束满 SETTLE_AFTER 才落库；只改这一列，且只在运行仍是读到的那个终态时
+                    // （整实体保存会把刚「继续」的运行写回终态）
+                    if (settled != null && ctx == null && r.getFinishedAt() != null
+                            && r.getFinishedAt().plus(ExtractionCostService.SETTLE_AFTER).isBefore(LocalDateTime.now())) {
+                        runs.saveSettledCents(r.getId(), settled, r.getStatus(), r.getFinishedAt());
+                    }
+                } catch (Exception ignored) {
+                    // 对账前拿不到：显示估算
+                }
+            }
+        }
+        Map<String, Object> cost = new LinkedHashMap<>();
+        cost.put("estimateCents", cents(r.getEstimateCents()));
+        cost.put("settledCents", cents(settled));
+        cost.put("settled", settled != null);
+        cost.put("channel", r.getChannel());
+        cost.put("currency", rate.currency());
+        run.put("cost", cost);
+        run.put("needsConfirmation", ExtractionRun.AWAITING_CONFIRMATION.equals(r.getStatus()));
+        int remaining = 0;
+        List<Map<String, Object>> files = new ArrayList<>();
+        for (ExtractionFile f : rows) {
+            if (!ExtractionFile.DONE.equals(f.getStatus()) && !ExtractionFile.FAILED.equals(f.getStatus())) remaining++;
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("fileId", String.valueOf(f.getFileId()));
+            m.put("status", f.getStatus());
+            m.put("charsRead", f.getCharsRead());
+            m.put("charsTotal", f.getCharsTotal());
+            m.put("windows", f.getWindowsDone() + "/" + f.getWindowsTotal());
+            m.put("windowsDone", f.getWindowsDone());
+            m.put("windowsTotal", f.getWindowsTotal());
+            m.put("fullyRead", f.isFullyRead());
+            if (f.getPageCount() != null) m.put("pages", f.getPageCount());
+            m.put("failureClass", f.getFailureClass());
+            if (f.getFailureDetail() != null) m.put("failureDetail", f.getFailureDetail());
+            m.put("retryable", f.getFailureClass() != null && retryable(f.getFailureClass()));
+            files.add(m);
+        }
+        run.put("remainingFiles", remaining);
+        run.put("createdAt", PluginDocServiceIso.iso(r.getCreatedAt()));
+        run.put("confirmedAt", PluginDocServiceIso.iso(r.getConfirmedAt()));
+        run.put("finishedAt", PluginDocServiceIso.iso(r.getFinishedAt()));
+        run.put("error", r.getError());
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("run", run);
+        out.put("files", files);
+        return out;
+    }
+
+    private static Object cents(BigDecimal v) {
+        return v == null ? null : v.setScale(2, java.math.RoundingMode.HALF_UP).doubleValue();
+    }
+
+    static String phase(String status) {
+        return switch (status) {
+            case ExtractionRun.QUEUED, ExtractionRun.READING -> "reading";
+            case ExtractionRun.AWAITING_CONFIRMATION -> "confirming";
+            case ExtractionRun.RUNNING -> "extracting";
+            default -> "finished";
+        };
+    }
+
+    private static ExtractionRun copy(ExtractionRun r) {
+        ExtractionRun c = new ExtractionRun();
+        org.springframework.beans.BeanUtils.copyProperties(r, c);
+        return c;
+    }
+
+    private static ExtractionFile copy(ExtractionFile r) {
+        ExtractionFile c = new ExtractionFile();
+        org.springframework.beans.BeanUtils.copyProperties(r, c);
+        return c;
+    }
+
+    /** extract.results：按 seq 增量拉格子；全量拉（sinceSeq=0）时顺带按文件指纹标出 stale_file。 */
+    public Map<String, Object> results(String pluginId, Long projectId, String tableRef, Long sinceSeq, Integer limit) {
+        docService.require(pluginId, projectId, tableRef);
+        int lim = limit == null ? MAX_RESULTS_LIMIT : limit;
+        if (lim < 1 || lim > MAX_RESULTS_LIMIT) {
+            throw PluginBridgeException.invalid(LangText.of("limit 应为 1–" + MAX_RESULTS_LIMIT, "limit must be 1-" + MAX_RESULTS_LIMIT));
+        }
+        long since = sinceSeq == null ? 0 : Math.max(0, sinceSeq);
+        // 先取 maxSeq 再取这一页、只要 seq ≤ maxSeq 的：两次查询之间落库的格子留给下一次（sinceSeq=maxSeq）轮询，不会被跳过
+        long maxSeq = cells.maxSeq(pluginId, projectId, tableRef);
+        List<ExtractionCell> page = new ArrayList<>(cells.since(pluginId, projectId, tableRef, since, PageRequest.of(0, lim + 1)));
+        page.removeIf(c -> c.getSeq() > maxSeq);
+        boolean more = page.size() > lim;
+        if (more) page = page.subList(0, lim);
+        // 每一页都按文件戳标 stale_file（分页拉全量时第二页起也要有）；只查这一页涉及的文件
+        Map<Long, String> stamps = new HashMap<>();
+        Set<Long> fileIds = new HashSet<>();
+        for (ExtractionCell c : page) if (c.getFileStamp() != null) fileIds.add(c.getFileId());
+        for (ProjectFile f : projectFiles.findAllById(fileIds)) {
+            String s = reader.stamp(f);
+            if (s != null) stamps.put(f.getId(), s);
+        }
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (ExtractionCell c : page) out.add(cellView(c, stamps.get(c.getFileId())));
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("cells", out);
+        res.put("maxSeq", maxSeq);
+        if (more) res.put("next", page.get(page.size() - 1).getSeq());
+        return res;
+    }
+
+    private Map<String, Object> cellView(ExtractionCell c, String currentStamp) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("fileId", String.valueOf(c.getFileId()));
+        m.put("columnId", c.getColumnId());
+        m.put("seq", c.getSeq());
+        String status = c.getStatus();
+        if (ExtractionCell.DONE.equals(status) && currentStamp != null && c.getFileStamp() != null && !currentStamp.equals(c.getFileStamp())) {
+            status = "stale_file";
+        }
+        m.put("status", status);
+        m.put("basis", c.getBasis());
+        m.put("verified", c.isVerified());
+        m.put("value", parse(c.getValueJson()));
+        if (c.getDetail() != null) m.put("detail", c.getDetail());
+        Object quotes = parse(c.getQuotesJson());
+        m.put("quotes", quotes == null ? List.of() : quotes);
+        if (c.getLookedJson() != null) m.put("looked", parse(c.getLookedJson()));
+        if (c.getConflictJson() != null) m.put("conflict", parse(c.getConflictJson()));
+        if (c.getFailureJson() != null) m.put("failure", parse(c.getFailureJson()));
+        m.put("promptHash", c.getPromptHash());
+        m.put("runId", c.getRunId());
+        m.put("updatedAt", PluginDocServiceIso.iso(c.getUpdatedAt()));
+        return m;
+    }
+
+    /**
+     * extract.passage：引文前后的原文（各 ≤400 字），取自运行核验时用的同一份正文。
+     */
+    public Map<String, Object> passage(String pluginId, Long projectId, Map<String, Object> body) {
+        Map<String, Object> b = body == null ? Map.of() : body;
+        docService.require(pluginId, projectId, b.get("tableId") instanceof String s ? s : null);
+        Long fileId = fileId(b.get("fileId"));
+        String quote = b.get("quote") instanceof String s ? s : null;
+        if (quote == null || quote.isBlank() || quote.length() > 500) {
+            throw PluginBridgeException.invalid(LangText.of("quote 应为 1–500 字", "quote must be 1-500 characters"));
+        }
+        int occurrence = intParam(b.get("occurrence"), 1, 1, 10_000, "occurrence");
+        int before = intParam(b.get("before"), 200, 0, 400, "before");
+        int after = intParam(b.get("after"), 200, 0, 400, "after");
+        ProjectFile pf = projectFiles.findById(fileId).orElse(null);
+        if (pf == null || !projectId.equals(pf.getProjectId()) || Boolean.TRUE.equals(pf.getIsDeleted()) || Boolean.TRUE.equals(pf.getIsFolder())) {
+            throw PluginBridgeException.notFound(LangText.of("文件不存在", "File not found"));
+        }
+        String stamp = reader.stamp(pf);
+        DocumentReadService.RunText t = textCache.get(fileId, stamp);
+        if (t == null) {
+            t = reader.readForRun(pf, maxFileChars);
+            if (!t.failed()) textCache.put(fileId, stamp, t);
+        }
+        if (t.failed()) throw PluginBridgeException.notFound(LangText.of("读不出这份文件的正文", "This file has no readable text"));
+        String[] p = new QuoteVerifier(t.text(), t).passage(quote, occurrence, before, after);
+        if (p == null) throw PluginBridgeException.notFound(LangText.of("原文里没有找到这段引文", "The quote was not found in the document"));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("before", p[0]);
+        out.put("match", p[1]);
+        out.put("after", p[2]);
+        if (p[3] != null) out.put("page", Integer.valueOf(p[3]));
+        return out;
+    }
+
+    private static int intParam(Object raw, int dflt, int min, int max, String name) {
+        if (raw == null) return dflt;
+        if (!(raw instanceof Number n) || n.doubleValue() != n.intValue() || n.intValue() < min || n.intValue() > max) {
+            throw PluginBridgeException.invalid(name + LangText.of(" 应为 " + min + "–" + max + " 的整数", " must be an integer " + min + "-" + max));
+        }
+        return n.intValue();
+    }
+
+    // ================================================================== ai.status
+
+    /** ai.status：{ready, reason?: sign_in | no_balance | unavailable, channel: platform | byok}。不花钱，不弹窗。 */
+    public Map<String, Object> aiStatus(Long userId) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        AiModelProperties.Provider provider;
+        try {
+            provider = chatModelFactory.resolveProvider();
+        } catch (Exception e) {
+            out.put("ready", false);
+            out.put("reason", "unavailable");
+            out.put("channel", "byok");
+            return out;
+        }
+        if (provider == AiModelProperties.Provider.AWD_CLOUD) {
+            out.put("channel", "platform");
+            if (platformAiChannel != null && !platformAiChannel.availableFor(userId)) {
+                out.put("ready", false);
+                out.put("reason", "sign_in");
+                return out;
+            }
+            if (balanceUsedUp()) {
+                out.put("ready", false);
+                out.put("reason", "no_balance");
+                return out;
+            }
+            out.put("ready", true);
+            return out;
+        }
+        out.put("channel", "byok");
+        out.put("ready", true);
+        return out;
+    }
+
+    /** 本机连的账户余额确定为 0（取不到、或有别的计费通道时不下这个结论）。 */
+    private boolean balanceUsedUp() {
+        try {
+            if (accountService == null || !accountService.isConnected()) return false;
+            Map<String, Object> snap = accountService.balanceSnapshot();
+            if (snap == null || snap.containsKey("bqtQingtian") || snap.containsKey("circleFirm") || snap.get("subscription") != null) return false;
+            return snap.get("balanceCents") instanceof Number n && n.doubleValue() <= 0;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    // ================================================================== helpers
+
+    private String text(RunCtx ctx, String zh, String en) {
+        String lang = ctx.run.getLanguage();
+        return lang != null && lang.startsWith("zh") ? zh : en;
+    }
+
+    static String cap(String s, int max) {
+        if (s == null) return null;
+        return s.length() <= max ? s : s.substring(0, max);
+    }
+
+    private static String capJson(Object o, int max) {
+        String s = AnswerReconciler.write(o);
+        if (s.length() <= max) return s;
+        log.warn("extraction cell field over {} chars; stored truncated marker", max);
+        return o instanceof Collection<?> ? "[]" : "{}";
+    }
+
+    private static Object parse(String json) {
+        if (json == null) return null;
+        try {
+            return JSON.readValue(json, Object.class);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** 最近读过的正文（passage 与重跑时免得重读），按字符总量淘汰。 */
+    static final class TextCache {
+        private final long maxChars;
+        private final LinkedHashMap<String, DocumentReadService.RunText> map = new LinkedHashMap<>(16, 0.75f, true);
+        private long chars;
+
+        TextCache(long maxChars) {
+            this.maxChars = maxChars;
+        }
+
+        synchronized DocumentReadService.RunText get(Long fileId, String stamp) {
+            return stamp == null ? null : map.get(fileId + "@" + stamp);
+        }
+
+        synchronized void put(Long fileId, String stamp, DocumentReadService.RunText t) {
+            if (stamp == null || t == null || t.failed()) return;
+            String k = fileId + "@" + stamp;
+            DocumentReadService.RunText old = map.put(k, t);
+            if (old != null) chars -= old.text().length();
+            chars += t.text().length();
+            var it = map.entrySet().iterator();
+            while (chars > maxChars && it.hasNext()) {
+                var e = it.next();
+                if (e.getKey().equals(k)) continue;
+                chars -= e.getValue().text().length();
+                it.remove();
+            }
+        }
+    }
+
+    /** 时间格式与文档库一致（ISO 瞬时）。 */
+    static final class PluginDocServiceIso {
+        static String iso(LocalDateTime t) {
+            return t == null ? null : t.atZone(java.time.ZoneId.systemDefault()).toInstant().toString();
+        }
+    }
+
+}

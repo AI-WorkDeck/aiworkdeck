@@ -36,5 +36,9 @@ export default {
   "reopenCheckout": "결제 페이지 다시 열기",
   "checkPaymentStatus": "결제 완료 — 지금 확인",
   "confirmSubscribe": "{amount} 결제 및 잠금 해제",
-  "signInRequiredNotice": "패스를 구매하고 동기화하려면 AI WorkDeck 계정을 연결해야 합니다"
+  "signInRequiredNotice": "패스를 구매하고 동기화하려면 AI WorkDeck 계정을 연결해야 합니다",
+  "extractSpendTitle": "AI 추출 비용 확인",
+  "extractSpendBody": "{plugin}에서 AI를 약 {calls}회 호출합니다. 예상 비용은 약 {amount}이며 실제 금액은 정산 시 확정됩니다. 추출을 시작할까요?",
+  "extractSpendBodyNoAmount": "{plugin}에서 AI를 약 {calls}회 호출합니다. 비용은 정산 시 확정됩니다. 추출을 시작할까요?",
+  "extractSpendOk": "추출 시작"
 }

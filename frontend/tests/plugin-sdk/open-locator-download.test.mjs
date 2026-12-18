@@ -55,3 +55,33 @@ test('files.download 需 file_write，只认办公扩展名，MIME 由宿主决�
   assert.equal((await h.vm.handleCall('files.download', { name: 'a.docx', data: new ArrayBuffer(20 * 1024 * 1024 + 1) })).error.code, 'quota_exceeded')
   assert.equal(h.downloads.length, 1)
 })
+
+test('定位符保留 occurrence（1..10000 的整数，pdf/docx 都可），越界或非整数丢弃', async () => {
+  const h = harness(['file_read'])
+  const path = '合同/租赁合同.docx'
+  await h.vm.handleCall('ui.openFile', { path, locator: { type: 'docx', quote: '租期', occurrence: 3 } })
+  await h.vm.handleCall('ui.openFile', { path, locator: { type: 'pdf', page: 2, quote: '租期', occurrence: 10000 } })
+  await h.vm.handleCall('ui.openFile', { path, locator: { type: 'docx', quote: '租期', occurrence: 10001 } })
+  await h.vm.handleCall('ui.openFile', { path, locator: { type: 'docx', quote: '租期', occurrence: 1.5 } })
+  await h.vm.handleCall('ui.openFile', { path, locator: { type: 'docx', quote: '租期', occurrence: 0 } })
+  const locators = h.events.filter(e => e[0] === 'awd:open-evidence-target').map(e => e[1].locator)
+  assert.deepEqual(locators, [
+    { type: 'docx', quote: '租期', occurrence: 3 },
+    { type: 'pdf', quote: '租期', page: 2, occurrence: 10000 },
+    { type: 'docx', quote: '租期' },
+    { type: 'docx', quote: '租期' },
+    { type: 'docx', quote: '租期' },
+  ])
+})
+
+test('ui.openFile 接受 {fileId}（按当前项目清单解析），files.list 带字符串 id', async () => {
+  const h = harness(['file_read'])
+  assert.equal((await h.vm.handleCall('ui.openFile', { fileId: '42', locator: { type: 'docx', quote: '租期' } })).ok, true)
+  assert.equal((await h.vm.handleCall('ui.openFile', { fileId: 42 })).ok, true)
+  assert.equal((await h.vm.handleCall('ui.openFile', { fileId: '7' })).error.code, 'not_found')
+  assert.equal((await h.vm.handleCall('ui.openFile', { fileId: '999' })).error.code, 'not_found')
+  const opened = h.events.filter(e => e[0] === 'awd:open-evidence-target').map(e => e[1])
+  assert.deepEqual(opened.map(e => e.fileId), [42, 42])
+  assert.deepEqual(opened[0].locator, { type: 'docx', quote: '租期' })
+  assert.deepEqual((await h.vm.handleCall('files.list', {})).result.files, [{ id: '42', path: '合同/租赁合同.docx', name: '租赁合同.docx', size: 0 }])
+})
