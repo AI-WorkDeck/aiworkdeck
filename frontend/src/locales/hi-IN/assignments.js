@@ -48,6 +48,7 @@ export default {
     spent: "इस महीने {spent}",
     spentAbout: "इस महीने लगभग {spent}",
     unknownOfCap: "इस महीने की लागत अभी तय हो रही है / सीमा {cap}",
+    unconfirmed: "{count} अपुष्ट रन शामिल, अनुमान से गिने गए",
   },
   time: {
     today: "आज {time}",
@@ -64,6 +65,7 @@ export default {
   state: {
     paused: "रोका गया",
     pausedCap: "रोका गया: इस महीने की सीमा पूरी हो गई",
+    pausedCapUnconfirmed: "रोका गया: अनुमान से इस महीने की सीमा पूरी; सीमा बढ़ाएँ या आँकड़ों का इंतज़ार करें",
     pausedNoBalance: "रोका गया: शेष राशि कम है",
     pausedNotSignedIn: "रोका गया: साइन इन ज़रूरी है",
     pausedModelGone: "रोका गया: इसका मॉडल अब उपलब्ध नहीं है; फिर शुरू करने पर मौजूदा डिफ़ॉल्ट मॉडल इस्तेमाल होगा",

@@ -477,4 +477,55 @@ class AssignmentCostTest {
         cost.settle(r);
         verify(runs).updateCost(61L, AssistantAssignmentRun.COST_UNKNOWN, null, null);   // not 结算中 forever
     }
+
+    @Test
+    void aRunDispatchedOnThePlatformIsNeverNotBilledWhateverItsRowsSay() {
+        AssistantAssignment a = assignment("USD", 500);
+        AssistantAssignmentRun r = run(70, AssistantAssignmentRun.COST_PENDING, null, null);
+        r.setPlatformDispatch(true);
+        r.setFinishedAt(NOW.minusMinutes(20));
+        when(usage.findByConversationId("conv-70")).thenReturn(List.of(
+                row("deepseek/deepseek-v4-pro", "estimate", BigDecimal.ZERO, 1000, 100)));   // no gateway answer (default)
+        cost.settle(r);
+        verify(runs, never()).updateCost(eq(70L), eq(AssistantAssignmentRun.COST_NOT_BILLED), any(), any());
+        assertEquals(AssignmentTexts.COST_UNKNOWN, cost.capBlock(a, NOW));
+        r.setFinishedAt(NOW.minusHours(49));
+        cost.settle(r);
+        verify(runs).updateCost(70L, AssistantAssignmentRun.COST_UNKNOWN, null, null);
+        verify(runs, never()).updateCost(eq(70L), eq(AssistantAssignmentRun.COST_NOT_BILLED), any(), any());
+    }
+
+    @Test
+    void handResumeOnACurrencyMismatchIsAcceptedAtTheStandInOrRefusedNeverResumedToPauseAgain() {
+        AssistantAssignment a = assignment("CNY", 3000);
+        AssistantAssignmentRun r = run(71, AssistantAssignmentRun.COST_SETTLED, 290_000L, "USD");   // no rate: can't convert
+        when(prices.currentRate()).thenReturn(null);
+        doAnswer(inv -> {
+            r.setCostAccepted(true);
+            return 1;
+        }).when(runs).markCostAccepted(71L);
+        assertEquals(AssignmentTexts.COST_UNKNOWN, cost.capBlock(a, NOW));
+        assertEquals(1, cost.acceptUnknown(a, NOW), "counted the same way it is accepted");
+        assertNull(cost.capBlock(a, NOW));
+        assertEquals(600, cost.monthSpent(a, NOW).cents(), "¥6.00 = a fifth of the ¥30 cap");
+    }
+
+    @Test
+    void handResumeOnAFinishedNonPlatformRunTheGatewayStillReportsIsAcceptedTheSameWayItIsCounted() {
+        AssistantAssignment a = assignment("USD", 500);
+        AssistantAssignmentRun r = run(72, AssistantAssignmentRun.COST_PENDING, null, null);
+        r.setPlatformDispatch(false);
+        r.setFinishedAt(NOW.minusMinutes(5));
+        when(usage.findByConversationId("conv-72")).thenReturn(List.of(row("qwen3:32b", "estimate", BigDecimal.ZERO, 100, 10)));
+        when(turnCost.turnCost(3L, "conv-72", "run-72-abcdefgh"))
+                .thenReturn(Map.of("available", true, "pending", 1, "calls", 0, "currency", "USD", "micros", 0L));
+        doAnswer(inv -> {
+            r.setCostAccepted(true);
+            return 1;
+        }).when(runs).markCostAccepted(72L);
+        assertEquals(AssignmentTexts.COST_UNKNOWN, cost.capBlock(a, NOW));
+        assertEquals(1, cost.acceptUnknown(a, NOW));
+        assertNull(cost.capBlock(a, NOW), "after acceptance the next trigger is not held again");
+        assertEquals(100, cost.monthSpent(a, NOW).cents());
+    }
 }

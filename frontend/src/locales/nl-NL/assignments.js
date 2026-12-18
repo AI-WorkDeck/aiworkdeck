@@ -48,6 +48,7 @@ export default {
     spent: "Deze maand {spent}",
     spentAbout: "Deze maand ongeveer {spent}",
     unknownOfCap: "Kosten deze maand nog niet bekend / limiet {cap}",
+    unconfirmed: "inclusief {count} onbevestigde uitvoering, geschat | inclusief {count} onbevestigde uitvoeringen, geschat",
   },
   time: {
     today: "Vandaag {time}",
@@ -64,6 +65,7 @@ export default {
   state: {
     paused: "Gepauzeerd",
     pausedCap: "Gepauzeerd: maandlimiet bereikt",
+    pausedCapUnconfirmed: "Gepauzeerd: maandlimiet bereikt op basis van schattingen; verhoog de limiet of wacht op de cijfers",
     pausedNoBalance: "Gepauzeerd: onvoldoende saldo",
     pausedNotSignedIn: "Gepauzeerd: inloggen nodig",
     pausedModelGone: "Gepauzeerd: het model is niet meer beschikbaar; bij hervatten wordt het huidige standaardmodel gebruikt",

@@ -32,6 +32,9 @@ interface AssignmentRunner {
      */
     String issue(AssistantAssignmentRun run, AssistantAssignment assignment);
 
+    /** 这一轮会不会走平台（AWD 账户）通道：开跑前记到运行行上，结算时据此不把它判成「不计费」。 */
+    boolean platformChannel();
+
     /** 把 prompt 交给编排器，在 {@link #issue} 签发的会话里跑。 */
     Started start(AssistantAssignmentRun run, AssistantAssignment assignment, String prompt, String conversationId);
 

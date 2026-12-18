@@ -48,6 +48,7 @@ export default {
     spent: "Tháng này {spent}",
     spentAbout: "Tháng này khoảng {spent}",
     unknownOfCap: "Chi phí tháng này đang chờ quyết toán / hạn mức {cap}",
+    unconfirmed: "gồm {count} lần chạy chưa xác nhận, tính theo ước tính",
   },
   time: {
     today: "Hôm nay {time}",
@@ -64,6 +65,7 @@ export default {
   state: {
     paused: "Đã tạm dừng",
     pausedCap: "Đã tạm dừng: đã đạt hạn mức tháng",
+    pausedCapUnconfirmed: "Đã tạm dừng: đạt hạn mức tháng theo ước tính; tăng hạn mức hoặc chờ số liệu để tiếp tục",
     pausedNoBalance: "Đã tạm dừng: số dư không đủ",
     pausedNotSignedIn: "Đã tạm dừng: cần đăng nhập",
     pausedModelGone: "Đã tạm dừng: mô hình đã dùng không còn khả dụng; khi tiếp tục sẽ dùng mô hình mặc định hiện tại",

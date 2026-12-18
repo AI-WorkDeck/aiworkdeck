@@ -193,9 +193,14 @@ public class AssignmentService {
                         // 律师亲手恢复 = 接受这几次费用未知（协调方规则 c）：记在运行行上，立刻不再挡，也不会因同一次再停
                         cost.acceptUnknown(a, now);
                         block = cost.capBlock(a, now);
+                        // 接受之后仍挡着就不恢复（复审 R4-3）：绝不设成 ACTIVE、下一次触发又停下
                         if (AssignmentTexts.CAP.equals(block)) {
-                            throw new IllegalArgumentException(LangText.of("本月上限已到。调高上限后再恢复。",
-                                    "This month's limit is reached. Raise the limit to resume."));
+                            throw new IllegalArgumentException(LangText.of("本月上限已到（含暂按估算计的运行）。调高上限后再恢复。",
+                                    "This month's limit is reached (including runs counted at an estimate). Raise the limit to resume."));
+                        }
+                        if (block != null) {
+                            throw new IllegalArgumentException(LangText.of("本月已花多少还算不出，暂时不能恢复。",
+                                    "This month's spending cannot be worked out yet, so it can't resume now."));
                         }
                     }
                     resume(a, now);
@@ -259,6 +264,13 @@ public class AssignmentService {
         for (AssistantAssignment a : assignments.findByStateAndPausedReason(AssistantAssignment.PAUSED, AssignmentTexts.COST_UNKNOWN)) {
             if (cost.capBlock(a, now) == null) {
                 resumed += assignments.resumeIfPausedFor(a.getId(), AssignmentTexts.COST_UNKNOWN,
+                        AssignmentSchedule.nextAfter(a, now), now);
+            }
+        }
+        // 因上限暂停、而上限里含暂记的：实数到了、低于暂记，又回到上限之内就自动恢复（协调方规则 4「等费用确认后会自动恢复」）
+        for (AssistantAssignment a : assignments.findByStateAndPausedReason(AssistantAssignment.PAUSED, AssignmentTexts.CAP)) {
+            if (cost.capBlock(a, now) == null) {
+                resumed += assignments.resumeIfPausedFor(a.getId(), AssignmentTexts.CAP,
                         AssignmentSchedule.nextAfter(a, now), now);
             }
         }
@@ -356,6 +368,10 @@ public class AssignmentService {
         s.put("pending", spent.pending());
         s.put("estimate", spent.estimate());
         s.put("unknown", spent.unknown());
+        // 月合计里含几次暂按估算计的运行（每次按上限的五分之一），以及这次因上限暂停是不是靠这些暂记撞上的（协调方规则 4）
+        s.put("unconfirmedRuns", spent.unconfirmedRuns());
+        s.put("capReachedWithUnconfirmed", AssistantAssignment.PAUSED.equals(a.getState())
+                && AssignmentTexts.CAP.equals(a.getPausedReason()) && spent.unconfirmedRuns() > 0);
         m.put("spentMonth", s);
         m.put("lastRun", lastRun(a));
         m.put("nextFireAt", a.getNextFireAt());

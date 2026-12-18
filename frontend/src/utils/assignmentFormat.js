@@ -107,6 +107,8 @@ const PAUSED_KEYS = {
 /** '' when running; 「已暂停」 or 「已暂停：本月上限已到」 etc. */
 export function stateLabel(assignment, t) {
   if (!assignment || assignment.state !== 'PAUSED') return ''
+  // On the cap, but the total leans on estimates for runs whose cost is not confirmed yet: say so, and how it resumes.
+  if (assignment.pausedReason === 'CAP' && assignment.spentMonth?.capReachedWithUnconfirmed) return t('assignments.state.pausedCapUnconfirmed')
   return t('assignments.state.' + (PAUSED_KEYS[assignment.pausedReason] || 'paused'))
 }
 

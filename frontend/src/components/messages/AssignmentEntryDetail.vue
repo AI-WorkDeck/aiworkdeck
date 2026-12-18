@@ -48,7 +48,7 @@ import { errorText } from '@/utils/errorToast.js'
 import { getAppLanguage } from '@/utils/appLanguage.js'
 
 // Failures that another try cannot fix: over the monthly cap, or the chosen model is unavailable.
-const LIST_FIRST = ['CAP', 'COST_UNKNOWN', 'MODEL_GONE']
+const LIST_FIRST = ['CAP', 'CAP_UNCONFIRMED', 'COST_UNKNOWN', 'MODEL_GONE']
 // Their failure text already says to resume from the 交办 list; the generic paused note would say it twice.
 const SAYS_WHERE_TO_RESUME = ['NO_BALANCE', 'NOT_SIGNED_IN', 'COST_UNKNOWN', 'MODEL_GONE']
 const failureCodeOf = entry => String(entry.failureCode || (entry.failure && entry.failure.code) || '').toUpperCase()

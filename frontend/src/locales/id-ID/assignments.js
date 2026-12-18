@@ -48,6 +48,7 @@ export default {
     spent: "Bulan ini {spent}",
     spentAbout: "Bulan ini sekitar {spent}",
     unknownOfCap: "Biaya bulan ini masih dihitung / batas {cap}",
+    unconfirmed: "termasuk {count} jalankan belum dikonfirmasi, dihitung perkiraan",
   },
   time: {
     today: "Hari ini {time}",
@@ -64,6 +65,7 @@ export default {
   state: {
     paused: "Dijeda",
     pausedCap: "Dijeda: batas bulanan tercapai",
+    pausedCapUnconfirmed: "Dijeda: batas bulanan tercapai menurut perkiraan; naikkan batas atau tunggu angkanya",
     pausedNoBalance: "Dijeda: saldo tidak cukup",
     pausedNotSignedIn: "Dijeda: perlu masuk",
     pausedModelGone: "Dijeda: modelnya tidak tersedia lagi; saat dilanjutkan memakai model bawaan saat ini",

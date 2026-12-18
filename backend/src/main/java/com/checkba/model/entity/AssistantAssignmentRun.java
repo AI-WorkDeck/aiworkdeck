@@ -59,6 +59,8 @@ public class AssistantAssignmentRun {
      * 只管上限闸；结算照常在后台试到 48 小时，算出来就记实数。
      */
     private Boolean costAccepted;
+    /** 开跑时这一轮走的是不是平台（AWD 账户）通道（复审 R4 / 协调方规则 5）：是的话，费用永远不会被判成「不经 AWD 计费」。 */
+    private Boolean platformDispatch;
     @Column(length = 1000) private String did;
     @Column(length = 1000) private String needs;
     @Column(length = 80) private String title;

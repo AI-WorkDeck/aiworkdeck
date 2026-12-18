@@ -33,6 +33,7 @@ export default {
     spent: '本月 {spent}',
     spentAbout: '本月约 {spent}',
     unknownOfCap: '本月花费结算中 / 上限 {cap}',
+    unconfirmed: '含 {count} 次未确认的运行，暂按估算计',
   },
   time: { today: '今天 {time}', yesterday: '昨天 {time}', dateTime: '{date} {time}' },
   lastRun: {
@@ -45,6 +46,7 @@ export default {
   state: {
     paused: '已暂停',
     pausedCap: '已暂停：本月上限已到',
+    pausedCapUnconfirmed: '已暂停：按估算已到本月上限，调高上限或等费用确认后恢复',
     pausedNoBalance: '已暂停：余额不足',
     pausedNotSignedIn: '已暂停：需要登录',
     pausedModelGone: '已暂停：所用模型已不可用，恢复后改用当前默认模型',

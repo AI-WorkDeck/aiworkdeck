@@ -48,6 +48,7 @@ export default {
     spent: "Neste mês {spent}",
     spentAbout: "Neste mês cerca de {spent}",
     unknownOfCap: "Custo do mês ainda em apuração / limite {cap}",
+    unconfirmed: "inclui {count} execução não confirmada, contada por estimativa | inclui {count} execuções não confirmadas, contadas por estimativa",
   },
   time: {
     today: "Hoje {time}",
@@ -64,6 +65,7 @@ export default {
   state: {
     paused: "Pausada",
     pausedCap: "Pausada: limite mensal atingido",
+    pausedCapUnconfirmed: "Pausada: limite mensal atingido por estimativa; aumente o limite ou aguarde os valores",
     pausedNoBalance: "Pausada: saldo insuficiente",
     pausedNotSignedIn: "Pausada: é preciso entrar",
     pausedModelGone: "Pausada: o modelo não está mais disponível; ao retomar, usa o modelo padrão atual",

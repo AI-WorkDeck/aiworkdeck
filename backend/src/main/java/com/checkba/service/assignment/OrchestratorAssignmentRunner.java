@@ -60,6 +60,15 @@ class OrchestratorAssignmentRunner implements AssignmentRunner {
     }
 
     @Override
+    public boolean platformChannel() {
+        try {
+            return models.resolveProvider() == com.checkba.config.AiModelProperties.Provider.AWD_CLOUD;
+        } catch (RuntimeException unknown) {
+            return true;   // 读不出就按平台算：宁可算不出，也不把要计费的当成不计费
+        }
+    }
+
+    @Override
     public String issue(AssistantAssignmentRun run, AssistantAssignment assignment) {
         return issuance.issue(run.getUserId(), run.getProjectId(), ConversationIssuanceService.ASSIGNMENT_SCOPE);
     }

@@ -48,6 +48,7 @@ export default {
     spent: "Bu ay {spent}",
     spentAbout: "Bu ay yaklaşık {spent}",
     unknownOfCap: "Bu ayın maliyeti henüz kesinleşmedi / limit {cap}",
+    unconfirmed: "onaylanmamış {count} çalışma dahil, tahminle sayıldı",
   },
   time: {
     today: "Bugün {time}",
@@ -64,6 +65,7 @@ export default {
   state: {
     paused: "Duraklatıldı",
     pausedCap: "Duraklatıldı: aylık sınıra ulaşıldı",
+    pausedCapUnconfirmed: "Duraklatıldı: aylık sınıra tahmine göre ulaşıldı; sınırı yükseltin ya da rakamları bekleyin",
     pausedNoBalance: "Duraklatıldı: bakiye yetersiz",
     pausedNotSignedIn: "Duraklatıldı: giriş yapmanız gerekiyor",
     pausedModelGone: "Duraklatıldı: modeli artık kullanılamıyor; sürdürülünce geçerli varsayılan model kullanılır",

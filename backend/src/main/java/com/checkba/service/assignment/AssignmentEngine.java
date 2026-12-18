@@ -540,7 +540,10 @@ public class AssignmentEngine {
             // 上限闸（复审 4）：null = 可以跑；CAP = 到了上限；COST_UNKNOWN = 花费算不出，不能确认没超
             String block = cost.capBlock(a, now);
             if (block != null) {
-                fail(r, block, null, now, block);
+                // 上限里含有暂记的、还没确认的运行时，回报写清楚（协调方规则 4）；暂停原因仍是 CAP
+                int unconfirmed = AssignmentTexts.CAP.equals(block) ? cost.monthSpent(a, now).unconfirmedRuns() : 0;
+                if (unconfirmed > 0) fail(r, AssignmentTexts.CAP_UNCONFIRMED, String.valueOf(unconfirmed), now, block);
+                else fail(r, block, null, now, block);
                 return false;
             }
             try {
@@ -559,6 +562,7 @@ public class AssignmentEngine {
                 r.setConversationId(conversation);
                 r.setCostState(AssistantAssignmentRun.COST_PENDING);
                 r.setEntryTag(AssignmentPrompt.newEntryTag());
+                r.setPlatformDispatch(runner.platformChannel());
                 saved = runs.save(r);
                 started = runner.start(saved, a, prompt(saved, a), conversation);
             } catch (RuntimeException e) {

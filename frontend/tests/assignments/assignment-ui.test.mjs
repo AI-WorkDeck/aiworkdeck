@@ -339,3 +339,34 @@ test('NOT_BILLED: the entry says 不经 AWD 计费 (no amount, not 结算中); a
   assert.ok(list.host.textContent.includes('本月 $0.00 / $5.00'), list.host.textContent)
   assert.equal(list.host.querySelector('.as-chip'), null)
 })
+
+test('unconfirmed runs: the cost line says how many are counted at an estimate', async t => {
+  const f = mount(t, Panel(panelDeps({ listAssignments: async () => [row({ spentMonth: { cents: 120, currency: 'USD', pending: false, estimate: true, unconfirmedRuns: 2 } })], updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
+  await tick()
+  const meta = f.host.querySelector('.as-meta').textContent.replace(/\s+/g, '')
+  assert.ok(meta.includes('本月约$1.20/$5.00·含2次未确认的运行，暂按估算计'), meta)
+})
+
+test('a cap pause that rests on unconfirmed runs says so once, with how it resumes', async t => {
+  const f = mount(t, Panel(panelDeps({ listAssignments: async () => [row({ state: 'PAUSED', pausedReason: 'CAP', spentMonth: { cents: 520, currency: 'USD', pending: false, estimate: true, unconfirmedRuns: 1, capReachedWithUnconfirmed: true } })], updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
+  await tick()
+  assert.equal(f.host.querySelector('.as-chip').textContent.trim(), '已暂停：按估算已到本月上限，调高上限或等费用确认后恢复')
+  assert.ok(!f.host.textContent.includes('未确认的运行'), 'not stacked a second time on the cost line')
+})
+
+test('entry detail: CAP_UNCONFIRMED leads to the 交办 list like CAP', async t => {
+  const failed = baseEntry({ status: 'FAILED', did: null, needs: null, outputFile: null, failure: { code: 'CAP_UNCONFIRMED', message: '按估算已到本月上限。' }, canRetry: true })
+  const f = mount(t, Detail(entryDeps({ getAssignmentEntry: async () => failed, decideAssignmentEntry: async () => ({}), retryAssignmentEntry: async () => ({}) }, fakeUni())), { notice, canOpenAssignments: true })
+  await tick()
+  const buttons = [...f.host.querySelectorAll('.aed-footer button')]
+  assert.deepEqual(buttons.map(b => b.textContent.trim()), ['打开交办列表', '忽略'])
+  assert.ok(buttons[0].classList.contains('primary'))
+})
+
+test('en-US unconfirmed note picks singular and plural through vue-i18n', async () => {
+  const { createI18n } = await import('vue-i18n')
+  const en = (await import('../../src/locales/en-US/assignments.js')).default
+  const i18n = createI18n({ legacy: false, locale: 'en-US', messages: { 'en-US': { assignments: en } } })
+  assert.equal(i18n.global.t('assignments.month.unconfirmed', { count: 1 }, 1), 'includes 1 unconfirmed run, counted at an estimate')
+  assert.equal(i18n.global.t('assignments.month.unconfirmed', { count: 3 }, 3), 'includes 3 unconfirmed runs, counted at an estimate')
+})

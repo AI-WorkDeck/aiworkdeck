@@ -928,6 +928,76 @@ class AssignmentEngineTest {
         assertEquals(AssistantAssignmentRun.FAILED, reload(next).getStatus());
     }
 
+    /** A finished, submitted run that recorded nothing and that the gateway never answers for. */
+    private AssistantAssignmentRun unconfirmedRun(AssistantAssignment a, String key, LocalDateTime finished) {
+        AssistantAssignmentRun r = running(a, key, "conv-" + key);
+        r.setStatus(AssistantAssignmentRun.FAILED);
+        r.setFinishedAt(finished);
+        return runs.save(r);
+    }
+
+    @Test
+    void withCostReportingDownAllMonthAnHourlyInstructionStopsAfterFiveUnconfirmedRuns() {
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);   // cap $5.00 -> stand-in $1.00 a run
+        int started = 0;
+        for (int hour = 0; hour < 48 && AssistantAssignment.ACTIVE.equals(reload(a).getState()); hour++) {
+            AssistantAssignmentRun q = queued(a, "h" + hour);
+            engine.dispatch();
+            if (runner.started.contains(q.getId())) {
+                started++;
+                // the run ends with nothing recorded; the gateway never answers
+                AssistantAssignmentRun done = reload(q);
+                done.setStatus(AssistantAssignmentRun.FAILED);
+                done.setFinishedAt(clock.now());
+                runs.save(done);
+            }
+            clock.advanceSeconds(3_600 + 120);   // an hour later: the 1-hour rule accepts it
+            service.resumeWhenCostKnown(clock.now());
+        }
+        assertEquals(5, started, "five unconfirmed runs at a fifth of the cap each, then the cap holds");
+        AssistantAssignment paused = reload(a);
+        assertEquals(AssistantAssignment.PAUSED, paused.getState());
+        assertEquals(AssignmentTexts.CAP, paused.getPausedReason());
+        Map<String, Object> view = service.assignmentView(paused);
+        @SuppressWarnings("unchecked") Map<String, Object> spent = (Map<String, Object>) view.get("spentMonth");
+        assertEquals(5, spent.get("unconfirmedRuns"));
+        assertEquals(true, spent.get("capReachedWithUnconfirmed"));
+        AssistantAssignmentRun last = runsOf(a).stream().filter(r -> AssignmentTexts.CAP_UNCONFIRMED.equals(r.getFailureCode()))
+                .findFirst().orElseThrow();
+        String body = AssignmentService.entryBody(last);
+        assertTrue(body.contains("含 5 次未确认的运行") && body.contains("调高上限"), body);
+    }
+
+    @Test
+    void aLateFigureReplacesTheStandIn() {
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        AssistantAssignmentRun r = unconfirmedRun(a, "late", clock.now().minusHours(2));
+        runs.markCostAccepted(r.getId());
+        assertEquals(100, cost.monthSpent(a, clock.now()).cents(), "a fifth of the $5.00 cap stands in");
+        runs.updateCost(r.getId(), AssistantAssignmentRun.COST_SETTLED, 230_000L, "USD");   // $0.23 arrives
+        AssignmentCost.Money m = cost.monthSpent(a, clock.now());
+        assertEquals(23, m.cents());
+        assertEquals(0, m.unconfirmedRuns());
+    }
+
+    @Test
+    void handResumeWhileTheGatewayReportsPendingResumesAndCountsTheStandIn() {
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        AssistantAssignmentRun r = unconfirmedRun(a, "pend", clock.now().minusMinutes(5));
+        queued(a, "next");
+        engine.dispatch();
+        assertEquals(AssignmentTexts.COST_UNKNOWN, reload(a).getPausedReason());
+
+        service.update(a.getId(), USER, null, null, AssistantAssignment.ACTIVE);
+
+        assertEquals(AssistantAssignment.ACTIVE, reload(a).getState());
+        assertTrue(reload(r).getCostAccepted());
+        assertEquals(1, cost.monthSpent(a, clock.now()).unconfirmedRuns());
+        AssistantAssignmentRun again = queued(a, "again");
+        engine.dispatch();
+        assertTrue(runner.started.contains(again.getId()), "stays resumed through the next trigger");
+    }
+
     // ---------------------------------------------------------------- dispatch
 
     @Test
@@ -1229,6 +1299,12 @@ class AssignmentEngineTest {
 
         RuntimeException startFailure;
         String lastPrompt = "";
+
+        boolean platform = true;
+
+        @Override public boolean platformChannel() {
+            return platform;
+        }
 
         @Override public String issue(AssistantAssignmentRun run, AssistantAssignment assignment) {
             return "conv-" + UUID.randomUUID();

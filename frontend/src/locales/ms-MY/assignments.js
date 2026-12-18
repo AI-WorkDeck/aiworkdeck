@@ -48,6 +48,7 @@ export default {
     spent: "Bulan ini {spent}",
     spentAbout: "Bulan ini kira-kira {spent}",
     unknownOfCap: "Kos bulan ini masih dikira / had {cap}",
+    unconfirmed: "termasuk {count} larian belum disahkan, dikira secara anggaran",
   },
   time: {
     today: "Hari ini {time}",
@@ -64,6 +65,7 @@ export default {
   state: {
     paused: "Dijeda",
     pausedCap: "Dijeda: had bulanan dicapai",
+    pausedCapUnconfirmed: "Dijeda: had bulanan dicapai mengikut anggaran; naikkan had atau tunggu angka",
     pausedNoBalance: "Dijeda: baki tidak mencukupi",
     pausedNotSignedIn: "Dijeda: perlu log masuk",
     pausedModelGone: "Dijeda: modelnya tidak lagi tersedia; apabila disambung, model lalai semasa digunakan",

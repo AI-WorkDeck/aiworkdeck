@@ -44,7 +44,10 @@ public class AssignmentCost {
     public static final String COST_UNKNOWN_VIEW = AssistantAssignmentRun.COST_UNKNOWN;
 
     /** unknown：本月花费有一部分算不出（见 {@link #monthSpent}），cents 只是算得出的那部分，不能当全额。 */
-    public record Money(long cents, String currency, boolean pending, boolean estimate, boolean unknown) {
+    public record Money(long cents, String currency, boolean pending, boolean estimate, boolean unknown, int unconfirmedRuns) {
+        public Money(long cents, String currency, boolean pending, boolean estimate, boolean unknown) {
+            this(cents, currency, pending, estimate, unknown, 0);
+        }
         public Money(long cents, String currency, boolean pending, boolean estimate) {
             this(cents, currency, pending, estimate, false);
         }
@@ -121,42 +124,71 @@ public class AssignmentCost {
         boolean pending = false;
         boolean estimate = false;
         boolean unknown = false;
+        int unconfirmed = 0;
+        BigDecimal standIn = standInMicros(a);
         for (AssistantAssignmentRun r : runs.findByAssignmentIdAndQueuedAtGreaterThanEqual(a.getId(), since)) {
-            String state = r.getCostState();
-            BigDecimal part;
-            if (AssistantAssignmentRun.COST_SETTLED.equals(state) || AssistantAssignmentRun.COST_ESTIMATE.equals(state)) {
-                estimate |= AssistantAssignmentRun.COST_ESTIMATE.equals(state);
-                part = r.getCostMicros() == null ? null
-                        : convert(BigDecimal.valueOf(r.getCostMicros()), r.getCostCurrency(), currency, rate);
-            } else if (AssistantAssignmentRun.COST_PENDING.equals(state)) {
-                List<TokenUsage> all = rows(r);
-                pending = true;
-                // 交出去了、却一行用量都没记下（被取消 / 被打断）：花了多少不知道，算不出，绝不按 0（复审 N1）。
-                // capBlock 据此先就地结算一遍（问网站），网站确认零调用才放行
-                if (all.isEmpty()) {
-                    if (r.getConversationId() != null && !accepted(r)) unknown = true;
-                    continue;
+            Part part = classify(r, currency, rate);
+            pending |= AssistantAssignmentRun.COST_PENDING.equals(r.getCostState());
+            estimate |= AssistantAssignmentRun.COST_ESTIMATE.equals(r.getCostState());
+            switch (part.kind()) {
+                case KNOWN -> micros = micros.add(part.micros());
+                case UNKNOWN -> {
+                    // 费用不明、已接受的（1 小时没答 / 律师亲手恢复 / 48 小时窗口过了）：按上限的五分之一暂记（协调方规则 1），
+                    // 实数到了就换成实数；没接受的让上限闸按「算不出」挡着
+                    if (accepted(r) || AssistantAssignmentRun.COST_UNKNOWN.equals(r.getCostState())) {
+                        micros = micros.add(standIn);
+                        unconfirmed++;
+                    } else {
+                        unknown = true;
+                    }
                 }
-                // 不经 AWD 账户的用量不算进上限（协调方规则 A）：只估平台那部分。一行平台用量都没有：
-                // 还在跑的按 0；已经结束、还没下「不计费」结论的按算不出（复审 R3-1），让上限闸先就地结算一遍，
-                // 网站答不上或确认没扣费就成 NOT_BILLED 放行，网站说还有没结的就照旧挡着
-                List<TokenUsage> billed = platformRows(all);
-                if (billed.isEmpty()) {
-                    if (r.getFinishedAt() != null && !accepted(r)) unknown = true;
-                    continue;
-                }
-                Estimated e = estimate(billed, rate);
-                part = e == null ? null : convert(e.micros(), e.currency(), currency, rate);
-            } else {
-                continue;
-            }
-            if (part == null) {
-                if (!accepted(r)) unknown = true;   // 已不再挡上限的（1 小时没答 / 律师接受）不算「算不出」
-            } else {
-                micros = micros.add(part);
+                case NONE -> { }
             }
         }
-        return new Money(centsOf(micros), currency, pending, estimate || pending, unknown);
+        return new Money(centsOf(micros), currency, pending, estimate || pending || unconfirmed > 0, unknown, unconfirmed);
+    }
+
+    /** 一次费用不明的运行暂记多少：上限的五分之一（向上取整，上限币种）——一个月最多放过五次没确认的运行。 */
+    static BigDecimal standInMicros(AssistantAssignment a) {
+        long cap = a.getCapCents() == null ? 0 : a.getCapCents();
+        return BigDecimal.valueOf((cap + 4) / 5).multiply(BigDecimal.valueOf(10_000));
+    }
+
+    enum PartKind { KNOWN, UNKNOWN, NONE }
+
+    record Part(PartKind kind, BigDecimal micros) {
+        static final Part NONE = new Part(PartKind.NONE, BigDecimal.ZERO);
+        static final Part UNKNOWN = new Part(PartKind.UNKNOWN, null);
+    }
+
+    /**
+     * 这次运行在上限里算多少——唯一的判定（复审 R4-3：monthSpent 与 acceptUnknown 都用它）：
+     * KNOWN = 有数；UNKNOWN = 花了但不知道多少；NONE = 不计（没花、不经 AWD 账户、还在跑的本机调用）。
+     */
+    Part classify(AssistantAssignmentRun r, String currency, ModelPriceDisplayService.ChargedRate rate) {
+        String state = r.getCostState();
+        if (AssistantAssignmentRun.COST_SETTLED.equals(state) || AssistantAssignmentRun.COST_ESTIMATE.equals(state)) {
+            BigDecimal part = r.getCostMicros() == null ? null
+                    : convert(BigDecimal.valueOf(r.getCostMicros()), r.getCostCurrency(), currency, rate);
+            return part == null ? Part.UNKNOWN : new Part(PartKind.KNOWN, part);
+        }
+        if (AssistantAssignmentRun.COST_UNKNOWN.equals(state)) return Part.UNKNOWN;
+        if (!AssistantAssignmentRun.COST_PENDING.equals(state)) return Part.NONE;
+        List<TokenUsage> all = rows(r);
+        // 交出去了、却一行用量都没记下（被取消 / 被打断）：算不出，绝不按 0（复审 N1）
+        if (all.isEmpty()) return r.getConversationId() != null ? Part.UNKNOWN : Part.NONE;
+        // 不经 AWD 账户的用量不算进上限（协调方规则 A）：只估平台那部分。一行平台用量都没有时：
+        // 开跑时走的是平台通道的，按算不出（复审 R4 / 规则 5，用量行的来源是收尾时才读的设置，可能记错）；
+        // 否则还在跑的按 0，已经结束、还没下「不计费」结论的按算不出（复审 R3-1）
+        List<TokenUsage> billed = platformRows(all);
+        if (billed.isEmpty()) return r.getFinishedAt() != null ? Part.UNKNOWN : Part.NONE;
+        Estimated e = estimate(billed, rate);
+        BigDecimal part = e == null ? null : convert(e.micros(), e.currency(), currency, rate);
+        return part == null ? Part.UNKNOWN : new Part(PartKind.KNOWN, part);
+    }
+
+    static boolean platformDispatch(AssistantAssignmentRun r) {
+        return Boolean.TRUE.equals(r.getPlatformDispatch());
     }
 
     /**
@@ -231,6 +263,18 @@ public class AssignmentCost {
         // 中途换了通道或读设置失败会记错）：等它结清；过了窗口还没结，收成费用未知
         List<TokenUsage> billedRows = platformRows(rows);
         if (billedRows.isEmpty()) {
+            // 开跑时走的是平台通道（规则 5）：不管用量行怎么写，都不下「不计费」的结论——网站确认零调用才是 NONE，
+            // 否则按费用不明：一小时没答就不再挡（暂记五分之一上限），过了窗口收成 UNKNOWN
+            if (platformDispatch(r)) {
+                if (gatewaySettled) {
+                    runs.updateCost(r.getId(), AssistantAssignmentRun.COST_NONE, null, null);
+                } else if (pastWindow) {
+                    runs.updateCost(r.getId(), AssistantAssignmentRun.COST_UNKNOWN, null, null);
+                } else if (!gatewayKnows && !accepted(r) && passed(r.getFinishedAt(), NO_ANSWER_HOLD)) {
+                    runs.markCostAccepted(r.getId());
+                }
+                return;
+            }
             if (gatewayKnows && !gatewaySettled) {
                 if (pastWindow) runs.updateCost(r.getId(), AssistantAssignmentRun.COST_UNKNOWN, null, null);
                 return;
@@ -328,17 +372,8 @@ public class AssignmentCost {
         String currency = a.getCapCurrency() == null ? "USD" : a.getCapCurrency();
         int n = 0;
         for (AssistantAssignmentRun r : runs.findByAssignmentIdAndQueuedAtGreaterThanEqual(a.getId(), since)) {
-            if (accepted(r) || !AssistantAssignmentRun.COST_PENDING.equals(r.getCostState())) continue;
-            List<TokenUsage> all = rows(r);
-            boolean unknownHere;
-            if (all.isEmpty()) {
-                unknownHere = r.getConversationId() != null;
-            } else {
-                List<TokenUsage> billed = platformRows(all);
-                Estimated e = billed.isEmpty() ? new Estimated(BigDecimal.ZERO, currency) : estimate(billed, rate);
-                unknownHere = e == null || convert(e.micros(), e.currency(), currency, rate) == null;
-            }
-            if (unknownHere) {
+            // 与 monthSpent 同一个判定（复审 R4-3）；网站说还在结的也接受（协调方规则 2），实数到了照样替换暂记
+            if (!accepted(r) && classify(r, currency, rate).kind() == PartKind.UNKNOWN) {
                 runs.markCostAccepted(r.getId());
                 n++;
             }

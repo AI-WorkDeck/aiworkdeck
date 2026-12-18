@@ -48,6 +48,7 @@ export default {
     spent: "이번 달 {spent}",
     spentAbout: "이번 달 약 {spent}",
     unknownOfCap: "이번 달 비용 정산 중 / 한도 {cap}",
+    unconfirmed: "미확인 실행 {count}회 포함, 추정치로 계산",
   },
   time: {
     today: "오늘 {time}",
@@ -64,6 +65,7 @@ export default {
   state: {
     paused: "일시 중지됨",
     pausedCap: "일시 중지됨: 이번 달 한도에 도달",
+    pausedCapUnconfirmed: "일시 중지됨: 추정치로 이번 달 한도 도달. 한도를 올리거나 금액 확정을 기다리면 재개됩니다",
     pausedNoBalance: "일시 중지됨: 잔액 부족",
     pausedNotSignedIn: "일시 중지됨: 로그인 필요",
     pausedModelGone: "일시 중지됨: 사용하던 모델을 더 이상 쓸 수 없습니다. 재개하면 현재 기본 모델을 사용합니다",

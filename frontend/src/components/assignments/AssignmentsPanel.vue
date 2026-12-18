@@ -24,6 +24,10 @@
               <span class="as-sep" aria-hidden="true">·</span>
               <span>{{ monthText(item) }}</span>
             </template>
+            <template v-if="unconfirmedText(item)">
+              <span class="as-sep" aria-hidden="true">·</span>
+              <span>{{ unconfirmedText(item) }}</span>
+            </template>
           </p>
         </div>
         <component :is="'button'" type="button" class="as-more" :title="$t('assignments.more')" :aria-label="$t('assignments.more')"
@@ -151,6 +155,12 @@ export default {
     triggerText(item) { return triggerSentence(item.trigger, this.$t.bind(this)) },
     lastRun(item) { return lastRunText(item.lastRun, this.$t.bind(this), getAppLanguage()) },
     monthText(item) { return monthSpendText(item, this.$t.bind(this)) },
+    // Runs counted at a stand-in estimate. Not repeated when the paused chip already says the cap rests on estimates.
+    unconfirmedText(item) {
+      const count = Number(item && item.spentMonth && item.spentMonth.unconfirmedRuns)
+      if (!(count > 0) || (item.state === 'PAUSED' && item.spentMonth.capReachedWithUnconfirmed)) return ''
+      return this.$t('assignments.month.unconfirmed', { count }, count)
+    },
     stateText(item) {
       const paused = stateLabel(item, this.$t.bind(this))
       if (paused || item.state === 'PAUSED') return paused

@@ -48,6 +48,7 @@ export default {
     spent: "هذا الشهر {spent}",
     spentAbout: "هذا الشهر نحو {spent}",
     unknownOfCap: "تكلفة هذا الشهر قيد التسوية / الحد {cap}",
+    unconfirmed: "يشمل تشغيلات غير مؤكدة ({count})، محسوبة تقديريًا",
   },
   time: {
     today: "اليوم {time}",
@@ -64,6 +65,7 @@ export default {
   state: {
     paused: "متوقفة مؤقتًا",
     pausedCap: "متوقفة مؤقتًا: بلغت الحد الشهري",
+    pausedCapUnconfirmed: "متوقفة مؤقتًا: بلغت الحد الشهري تقديريًا؛ ارفع الحد أو انتظر الأرقام للاستئناف",
     pausedNoBalance: "متوقفة مؤقتًا: الرصيد غير كافٍ",
     pausedNotSignedIn: "متوقفة مؤقتًا: يلزم تسجيل الدخول",
     pausedModelGone: "متوقفة مؤقتًا: النموذج المستخدم لم يعد متاحًا؛ عند الاستئناف يُستخدم النموذج الافتراضي الحالي",

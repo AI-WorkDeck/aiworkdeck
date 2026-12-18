@@ -48,6 +48,7 @@ export default {
     spent: "本月 {spent}",
     spentAbout: "本月約 {spent}",
     unknownOfCap: "本月花費結算中 / 上限 {cap}",
+    unconfirmed: "含 {count} 次未確認的運行，暫按估算計",
   },
   time: {
     today: "今天 {time}",
@@ -64,6 +65,7 @@ export default {
   state: {
     paused: "已暫停",
     pausedCap: "已暫停：本月上限已到",
+    pausedCapUnconfirmed: "已暫停：按估算已到本月上限，調高上限或等費用確認後恢復",
     pausedNoBalance: "已暫停：餘額不足",
     pausedNotSignedIn: "已暫停：需要登入",
     pausedModelGone: "已暫停：所用模型已不可用，恢復後改用目前預設模型",

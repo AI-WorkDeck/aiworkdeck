@@ -25,6 +25,8 @@ public final class AssignmentTexts {
     public static final String START_FAILED = "START_FAILED";
     /** 交办记下的模型已不在可选范围（dev-board#2509 走查）：暂停，恢复时改用当前默认模型。 */
     public static final String MODEL_GONE = "MODEL_GONE";
+    /** 失败代码（不是暂停原因）：到了上限，其中有暂记的、还没确认费用的运行。暂停原因仍是 CAP。 */
+    public static final String CAP_UNCONFIRMED = "CAP_UNCONFIRMED";
 
     private static final String[] DAYS_ZH = {"周一", "周二", "周三", "周四", "周五", "周六", "周日"};
     private static final String[] DAYS_EN = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
@@ -82,6 +84,10 @@ public final class AssignmentTexts {
                     "You need to sign in, so this did not run. Sign in, then resume it in Standing instructions.");
             case CAP -> LangText.of("本月上限已到，这次没有运行。下月自动恢复，也可以调高上限。",
                     "This month's limit is reached, so this did not run. It resumes next month, or you can raise the limit.");
+            case CAP_UNCONFIRMED -> LangText.of("本月上限已到，其中含 " + (detail.isEmpty() ? "几" : detail)
+                            + " 次未确认的运行，暂按估算计，这次没有运行。调高上限，或等费用确认后会自动恢复。",
+                    "This month's limit is reached, including " + (detail.isEmpty() ? "some" : detail)
+                            + " unconfirmed runs counted at an estimate, so this did not run. Raise the limit, or it resumes on its own once the costs are confirmed.");
             case COST_UNKNOWN -> LangText.of("本月已花多少暂时算不出，无法确认没超上限，这次没有运行。花费结清后会自动恢复。",
                     "This month's spending cannot be worked out yet, so it is not certain the limit is not reached. This did not run. It resumes on its own once the cost is settled.");
             case NO_ACCESS -> LangText.of("你已没有这个项目的权限，这次没有运行。",

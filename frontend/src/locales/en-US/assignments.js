@@ -33,6 +33,7 @@ export default {
     spent: 'This month {spent}',
     spentAbout: 'This month about {spent}',
     unknownOfCap: 'This month: cost still settling / limit {cap}',
+    unconfirmed: 'includes {count} unconfirmed run, counted at an estimate | includes {count} unconfirmed runs, counted at an estimate',
   },
   time: { today: 'Today {time}', yesterday: 'Yesterday {time}', dateTime: '{date}, {time}' },
   lastRun: {
@@ -45,6 +46,7 @@ export default {
   state: {
     paused: 'Paused',
     pausedCap: 'Paused: monthly limit reached',
+    pausedCapUnconfirmed: 'Paused: monthly limit reached on estimates; raise the limit or wait for the figures to resume',
     pausedNoBalance: 'Paused: insufficient balance',
     pausedNotSignedIn: 'Paused: sign-in needed',
     pausedModelGone: 'Paused: its model is no longer available; resuming uses the current default model',
