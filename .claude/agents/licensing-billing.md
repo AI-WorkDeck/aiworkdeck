@@ -496,6 +496,14 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
   `setupCaptcha` 在阿里云脚本到齐之后若发现装配已被取代或挂点已随弹层卸载，回 null——这只在两道 throw 之后判，
   且那时结果已无人消费，不算「装不出来」。
   护栏 `tests/captcha/captcha-failure.test.mjs`。
+- **桌面端 Turnstile 3 秒兜底只判「没加载出来」，不判「还在跑」**（dev-board#2492，0.91.0 起的旧问题）：
+  `captchaFallback.acquireOrFallback` 的 3 秒预算原先从点「发送」算起，而托管页每次 reset 重跑挑战要 2.7-12 秒
+  （2026-12-17 Electron 45 webview 实测），结果几乎每次都被切到图片兼容验证、文案还说「没加载出来」。现在：
+  到点时 `widget.isReady()`（托管页已 ready、未 disabled、没报过 error）为真就继续等控制器收口（桌面 webview
+  非交互 15 秒、勾选框 60 秒）；没 ready / 报过 error 仍 3 秒切图片验证。`captchaEmbedCore` 把没人在等时控件
+  自动产出的 token 留作备用（4 分钟内、没交出过才用），发送时直接交出不 reset；交出后 15 秒再发 `reset` 后台预取，
+  推迟是因为 Cloudflare 文档没说 reset 会不会作废已发出、尚未核销的 token。护栏 `tests/captcha/captcha-embed.test.mjs`、
+  `tests/account/turnstile-fallback.test.mjs`。
 - **桌面壳里托管页挂 `<webview>`，不挂 iframe**（dev-board#863，2026-09-23 真桌面壳实测）：主窗口
   `webPreferences.webSecurity=false`，嵌在这种 WebContents 里的 Turnstile 挑战帧会被 Chromium 以
   `Terminating renderer for bad IPC message, reason 1` 杀掉渲染进程，控件卡死（`[Cloudflare Turnstile]
