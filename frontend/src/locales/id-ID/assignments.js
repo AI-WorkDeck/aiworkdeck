@@ -58,6 +58,7 @@ export default {
   lastRun: {
     never: "Belum pernah dijalankan",
     running: "Sedang berjalan",
+    waiting: "{count} file baru, segera dimulai",
     at: "Terakhir {time}",
     failedAt: "Terakhir tidak selesai, {time}",
     failed: "Terakhir tidak selesai",
@@ -75,6 +76,8 @@ export default {
   },
   notice: {
     done: "Instruksi tetap selesai: {title}",
+    waitingOne: "File baru “{name}” diterima. Instruksi tetap segera dimulai.",
+    waitingMany: "{count} file baru diterima. Instruksi tetap segera dimulai.",
     failed: "Instruksi tetap tidak selesai: {title}",
   },
   entry: {

@@ -54,7 +54,9 @@ import java.util.function.Supplier;
  * 交办的运行引擎（dev-board#2509，仅桌面端 security.local-mode=true）。
  *
  * <p>三个定时步都只把活交给自己的单线程执行器，调度线程（全局只有 4 个）立刻返回：
- * 触发（每 20 秒：定时 + 新文件扫描）、派发与收尾（每 3 秒）。真正的一轮对话跑在编排器自己的线程池里，
+ * 触发（每 5 秒：定时 + 新文件扫描；新文件还要落定 15 秒，见 {@link #QUIET}）、派发与收尾（每 3 秒）。
+ * 一次扫描只查库：生效中的新文件交办一条查询，每件交办权限两条、水位之后的新行一条（project_file 主键范围），
+ * 有新行时再一条「见过」的 IN 查询；全都见过就到此为止。只有真没见过的新文件才查树骨架、读内容算哈希。真正的一轮对话跑在编排器自己的线程池里，
  * 这里只认领、交出去、回头看结束没有。启动时先处理上次遗留的 RUNNING 行，处理完才开始派发。
  *
  * <p>引擎不写、不删、不改任何已有文件，也不往应用外发任何东西；结果只存成新文件。
@@ -71,8 +73,8 @@ public class AssignmentEngine {
     static final Duration RUN_TIMEOUT = Duration.ofMinutes(15);
     static final Duration COST_REFRESH_EVERY = Duration.ofMinutes(1);
     static final int MAX_FILES_PER_RUN = 20;
-    /** 一份文件内容一直读不到时，最多试这么多轮（每轮 20 秒，约 5 分钟），之后本进程内跳过它。 */
-    static final int MAX_HASH_ATTEMPTS = 15;
+    /** 一份文件内容一直读不到时，最多试这么多轮（每轮 5 秒，约 5 分钟），之后本进程内跳过它。 */
+    static final int MAX_HASH_ATTEMPTS = 60;
     /** 还在变 / 读不到的那一份最多让整批等这么久，之后别的文件照常触发、它单独留到落定。 */
     static final Duration BATCH_HOLD = Duration.ofMinutes(1);
     static final int MAX_LISTED_PROJECT_FILES = 60;
@@ -194,7 +196,7 @@ public class AssignmentEngine {
         return closing;
     }
 
-    @Scheduled(fixedDelay = 20_000, initialDelay = 20_000)
+    @Scheduled(fixedDelay = 5_000, initialDelay = 20_000)
     public void triggerTick() {
         if (!localMode || closing) return;
         if (!recovered) {
@@ -290,26 +292,13 @@ public class AssignmentEngine {
 
     private boolean sweep(AssistantAssignment a, LocalDateTime now) {
         if (!service.canUse(a.getProjectId(), a.getUserId())) return false;
-        // 新文件按行号水位找（review 1）：系统时钟回拨后进来的行，createdAt 可能早于设立时间，按时间比会永远漏掉
-        List<ProjectFile> rows = a.getFileWatermark() != null
-                ? files.findByProjectIdAndIsFolderFalseAndIsDeletedFalseAndIdGreaterThan(a.getProjectId(), a.getFileWatermark())
-                : files.findByProjectIdAndIsFolderFalseAndIsDeletedFalseAndCreatedAtAfter(a.getProjectId(), a.getActivatedAt());
-        if (rows.isEmpty()) return false;
-        Set<Long> aiSubtree = AiAssistantFiles.subtreeIds(a.getProjectId(), files);
-        List<ProjectFile> candidates = rows.stream()
-                .filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && !Boolean.TRUE.equals(f.getIsDeleted()))
-                // AI 助手文件夹整棵子树不算新文件（复审 / kill matrix row 51）：按祖先判（任何深度、谁建的行、有没有标记都一样），
-                // 再按路径兜底——父链断了、或文件夹监听抢先收进来的行，路径里照样带着「AI Assistant Files」那一段
-                .filter(f -> !aiSubtree.contains(f.getId()) && !underAssistantFolderByPath(f))
-                .filter(f -> !Objects.equals(f.getUserId(), AssignmentOutputs.AGENT_USER_ID))
-                .filter(f -> !generatedOrBlank(f.getMetaJson()))
-                .filter(f -> !sensitive(f))
-                .filter(f -> f.getFileSize() != null && f.getFileSize() > 0)
+        // 候选口径与列表上的「有 N 份新文件」共用 AssignmentService.unseenNewFiles（拍摄走查 F1）：
+        // 新文件按行号水位找（review 1：系统时钟回拨后进来的行，createdAt 可能早于设立时间，按时间比会永远漏掉）；
+        // AI 助手文件夹整棵子树、交办自己的产出、空白新建、脱敏恢复包、空文件都不算；一个文件（uid）对一条交办
+        // 最多触发一次，已经见过的 uid 一次查询去掉。只查库：没有新行时到此为止，不读文件、不算哈希、不查树骨架。
+        List<ProjectFile> candidates = service.unseenNewFiles(a).stream()
                 .filter(f -> !givenUp.contains(holdKey(a, f)))
-                .sorted(Comparator.comparing(ProjectFile::getId))
                 .toList();
-        // 一个文件（uid）对一条交办最多触发一次：已经见过的 uid 先去掉，改它不再触发，也不拖住别的新文件
-        candidates = candidates.stream().filter(f -> !seen.existsByAssignmentIdAndFileUid(a.getId(), keyOf(f))).toList();
         if (candidates.isEmpty()) return false;
         // 一起进来的几个文件合成一次运行：还在变（或内容还读不到）的那一份，先让整批等它最多 BATCH_HOLD；
         // 过了还不行就把它单独留下、别的照常触发（review 1：一份坏文件 / 一直在写的文件不能堵住别的）。

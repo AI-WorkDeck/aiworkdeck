@@ -58,6 +58,7 @@ export default {
   lastRun: {
     never: "Nog niet uitgevoerd",
     running: "Bezig",
+    waiting: "{count} nieuw bestand, start zo | {count} nieuwe bestanden, start zo",
     at: "Laatst {time}",
     failedAt: "Laatste keer niet afgerond, {time}",
     failed: "Laatste keer niet afgerond",
@@ -75,6 +76,8 @@ export default {
   },
   notice: {
     done: "Vaste opdracht klaar: {title}",
+    waitingOne: "Nieuw bestand ‘{name}’ ontvangen. De vaste opdracht start zo.",
+    waitingMany: "{count} nieuw bestand ontvangen. De vaste opdracht start zo. | {count} nieuwe bestanden ontvangen. De vaste opdracht start zo.",
     failed: "Vaste opdracht niet afgerond: {title}",
   },
   entry: {

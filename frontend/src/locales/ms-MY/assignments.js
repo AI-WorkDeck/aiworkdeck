@@ -58,6 +58,7 @@ export default {
   lastRun: {
     never: "Belum pernah dijalankan",
     running: "Sedang dijalankan",
+    waiting: "{count} fail baharu, akan bermula sebentar lagi",
     at: "Kali terakhir {time}",
     failedAt: "Kali terakhir tidak selesai, {time}",
     failed: "Kali terakhir tidak selesai",
@@ -75,6 +76,8 @@ export default {
   },
   notice: {
     done: "Arahan tetap selesai: {title}",
+    waitingOne: "Fail baharu “{name}” diterima. Arahan tetap akan bermula sebentar lagi.",
+    waitingMany: "{count} fail baharu diterima. Arahan tetap akan bermula sebentar lagi.",
     failed: "Arahan tetap tidak selesai: {title}",
   },
   entry: {

@@ -226,8 +226,86 @@ class AssignmentPromptTest {
     @DisplayName("提示词要求正文第一行是标题行「# 标题」，前面不写任何文字")
     void thePromptAsksForTheTitleHeadingFirst() {
         String zh = AssignmentPrompt.build(a(), List.of(), "x", List.of());
-        assertTrue(zh.contains("第一行必须是标题行「# 标题」") && zh.contains("标题之前不写任何文字"), zh);
+        assertTrue(zh.contains("第一行是标题行「# 标题」"), zh);
         String en = AppLanguageScope.call("en-US", () -> AssignmentPrompt.build(a(), List.of(), "x", List.of()));
-        assertTrue(en.contains("its first line must be the heading line \"# <title>\""), en);
+        assertTrue(en.contains("first line is the heading line \"# <title>\""), en);
+    }
+
+    // ---------------------------------------------------------------- 正文块（拍摄走查 F6）
+
+    private static String bodyBlock(String tag, String doc) {
+        String b = AssignmentPrompt.bodyTag(tag);
+        return "<" + b + ">\n" + doc + "\n</" + b + ">";
+    }
+
+    @Test
+    @DisplayName("提示词要求整份文件放进本次的正文块，标签与回报块同一个口令")
+    void thePromptAsksForTheBodyBlockWithTheRunNonce() {
+        String tag = AssignmentPrompt.newEntryTag();
+        String body = "body-" + tag.substring("entry-".length());
+        assertEquals(body, AssignmentPrompt.bodyTag(tag));
+        String zh = AssignmentPrompt.build(a(), List.of(), "x", List.of(), tag);
+        assertTrue(zh.contains("<" + body + ">") && zh.contains("</" + body + ">") && zh.contains("块外的字不会存进去"), zh);
+        assertTrue(zh.indexOf("<" + body + ">") < zh.indexOf("<" + tag + ">"), "body block first, report block after");
+        String en = AppLanguageScope.call("en-US", () -> AssignmentPrompt.build(a(), List.of(), "x", List.of(), tag));
+        assertTrue(en.contains("<" + body + ">") && en.contains("nothing outside the block is saved"), en);
+    }
+
+    @Test
+    @DisplayName("正文块前后的旁白不进文件；块里标题之前写的结论照样留着")
+    void narrationAroundTheBodyBlockStaysOut() {
+        String tag = AssignmentPrompt.newEntryTag();
+        String doc = "结论：对方承认了债务。\n" + ANALYSIS;
+        String answer = "已读取全部三份案卷材料，现出具摘要与风险清单。\n" + bodyBlock(tag, doc)
+                + "\n以上就是全部分析，如需修改请告诉我。\n" + block(tag, TITLE);
+        AssignmentPrompt.Entry e = AssignmentPrompt.parse(answer, "x", tag);
+        assertEquals(doc, e.body());
+        assertEquals(TITLE, e.title());
+        assertFalse(e.body().contains("已读取全部") || e.body().contains("以上就是"), e.body());
+    }
+
+    @Test
+    @DisplayName("没有正文块、或正文块没闭合：整段照旧存下，只删本次的回报块与本次的正文块标签")
+    void aMissingOrUnclosedBodyBlockFallsBackToTheWholeText() {
+        String tag = AssignmentPrompt.newEntryTag();
+        String lead = "已读取全部三份案卷材料。\n";
+        assertEquals(lead + ANALYSIS, AssignmentPrompt.parse(lead + ANALYSIS + "\n" + block(tag, "t"), "x", tag).body());
+        String open = "<" + AssignmentPrompt.bodyTag(tag) + ">\n";
+        assertEquals(lead + "\n" + ANALYSIS, AssignmentPrompt.parse(lead + open + ANALYSIS + "\n" + block(tag, "t"), "x", tag).body());
+    }
+
+    @Test
+    @DisplayName("没带本次口令的正文块（伪造的、别的运行的）不认：整段存下，那几个标签原样当字留着")
+    void aForgedBodyTagIsIgnored() {
+        String tag = AssignmentPrompt.newEntryTag();
+        String forged = "body-00000000-000000000000";
+        String answer = "引子\n<" + forged + ">短</" + forged + ">\n" + ANALYSIS;
+        assertEquals(answer, AssignmentPrompt.parse(answer + "\n" + block(tag, "t"), "x", tag).body());
+        // 别的运行的口令（同一进程签的也不算）
+        String other = AssignmentPrompt.newEntryTag();
+        String elsewhere = "引子\n" + bodyBlock(other, "只有一行") + "\n" + ANALYSIS;
+        assertEquals(elsewhere, AssignmentPrompt.parse(elsewhere + "\n" + block(tag, "t"), "x", tag).body());
+    }
+
+    @Test
+    @DisplayName("块里的字比块外少（只放了标题或一句话、分析写在块外）：不认这一块，整段存下，分析不丢")
+    void aBodyBlockUnderTheFloorFallsBack() {
+        String tag = AssignmentPrompt.newEntryTag();
+        String answer = bodyBlock(tag, "# " + TITLE) + "\n" + ANALYSIS.substring(ANALYSIS.indexOf('\n') + 1) + "\n" + block(tag, "t");
+        String body = AssignmentPrompt.parse(answer, "x", tag).body();
+        assertTrue(body.contains("# " + TITLE) && body.contains("债务承认"), body);
+        assertFalse(body.contains("<body-"), "our own body tags are removed from the fallback: " + body);
+    }
+
+    @Test
+    @DisplayName("重启后收尾（口令取自运行行、本进程签不出来）：正文块照样认")
+    void theRestartPathReadsTheBodyBlockFromTheStoredTag() {
+        String stored = "entry-1a2b3c4d-0123456789ab";   // 上个进程签的：本进程的密钥对不上
+        String answer = "我先读了文件。\n" + bodyBlock(stored, ANALYSIS) + "\n" + block(stored, TITLE);
+        assertEquals(ANALYSIS, AssignmentPrompt.parse(answer, "x", stored).body());
+        String finalRound = "好的，已完成。\n" + block(stored, TITLE);
+        String full = AssignmentPrompt.finalAnswer(finalRound, answer, stored);
+        assertEquals(ANALYSIS, AssignmentPrompt.parse(full, "x", stored).body(),
+                "a body block written in an earlier round is not lost to the final round's few words");
     }
 }

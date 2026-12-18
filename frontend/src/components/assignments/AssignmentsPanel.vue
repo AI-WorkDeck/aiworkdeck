@@ -82,6 +82,8 @@ const MENU_WIDTH = 152
 // While a row is running or queued the list re-reads itself this often (dev-board#2509), and stops when none is.
 const RUN_POLL_MS = 4000
 const isRunActive = item => ['RUNNING', 'QUEUED'].includes(item && item.lastRun && item.lastRun.status)
+// 拍摄走查 F1: new files arrived and wait to settle before the run starts (about 15 s).
+const waitingCount = item => (item && item.state === 'ACTIVE' && !isRunActive(item) && Number(item.waitingFiles && item.waitingFiles.count)) || 0
 // This month's spend already reached the cap: the backend pauses at the next trigger, the row says it now.
 const capReached = item => {
   const cap = Number(item && item.capCents), spent = item && item.spentMonth
@@ -117,6 +119,8 @@ export default {
     uni.$on('awd:assignments-changed', this._onChanged)
     // A background run ends by leaving an entry in the message center; nothing else tells this list.
     uni.$on('awd:message-center-changed', this._onMessages)
+    // A new file may make a row say 「有 1 份新文件，稍后开始」.
+    uni.$on('awd:files-changed', this._onChanged)
     window.addEventListener('focus', this._onFocus)
     window.addEventListener('keydown', this._onKey, true)
     this.load()
@@ -125,6 +129,7 @@ export default {
     this._alive = false
     uni.$off('awd:assignments-changed', this._onChanged)
     uni.$off('awd:message-center-changed', this._onMessages)
+    uni.$off('awd:files-changed', this._onChanged)
     clearTimeout(this._pollTimer)
     window.removeEventListener('focus', this._onFocus)
     window.removeEventListener('keydown', this._onKey, true)
@@ -153,10 +158,14 @@ export default {
     },
     schedulePoll() {
       clearTimeout(this._pollTimer)
-      if (this._alive && this.items.some(isRunActive)) this._pollTimer = setTimeout(() => this.load(true), RUN_POLL_MS)
+      if (this._alive && this.items.some(item => isRunActive(item) || waitingCount(item) > 0)) this._pollTimer = setTimeout(() => this.load(true), RUN_POLL_MS)
     },
     triggerText(item) { return triggerSentence(item.trigger, this.$t.bind(this)) },
-    lastRun(item) { return lastRunText(item.lastRun, this.$t.bind(this), getAppLanguage()) },
+    lastRun(item) {
+      const waiting = waitingCount(item)
+      if (waiting > 0) return { text: this.$t('assignments.lastRun.waiting', { count: waiting }, waiting), failed: false }
+      return lastRunText(item.lastRun, this.$t.bind(this), getAppLanguage())
+    },
     monthText(item) { return monthSpendText(item, this.$t.bind(this)) },
     // Runs counted at a stand-in estimate. Not repeated when the paused chip already says the cap rests on estimates.
     unconfirmedText(item) {

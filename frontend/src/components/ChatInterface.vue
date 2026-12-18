@@ -303,12 +303,14 @@
           </view>
           <!-- 交办（dev-board#2509）：仅桌面端、仅正式项目；列表浮层由宿主画，同历史下拉 -->
           <component :is="'button'" v-if="assignmentsAvailable" type="button" class="icon-btn chat-assign-btn"
-                  :title="$t('assignments.title')" :aria-label="$t('assignments.title')"
+                  :title="assignmentsWaiting && !assignmentsRunning ? assignmentsWaiting : $t('assignments.title')"
+                  :aria-label="assignmentsWaiting && !assignmentsRunning ? assignmentsWaiting : $t('assignments.title')"
                   :aria-expanded="assignmentsOpen ? 'true' : 'false'" @click="$emit('toggle-assignments')">
              <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                <path v-for="(d, gi) in ICONS.listChecks" :key="gi" :d="d" />
              </svg>
-             <view v-if="assignmentsRunning" class="conv-dot header-dot dot-running" :title="$t('assignments.lastRun.running')"></view>
+             <!-- 拍摄走查 F1：新文件在等落定时是静止的点，开跑后换成跳动的点 -->
+             <view v-if="assignmentsRunning || assignmentsWaiting" class="conv-dot header-dot" :class="assignmentsRunning ? 'dot-running' : 'dot-waiting'" :title="assignmentsRunning ? $t('assignments.lastRun.running') : assignmentsWaiting"></view>
           </component>
           <view class="icon-btn" @tap="startNewChat" :title="$t('chat.newConversation')">
              <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1166,6 +1168,8 @@ export default {
     assignmentsOpen: { type: Boolean, default: false },
     // 本项目有一次交办正在运行：入口上挂与历史入口同款的运行点
     assignmentsRunning: { type: Boolean, default: false },
+    // 新文件已到、交办稍后开始时那句话（宿主给）；空 = 没在等
+    assignmentsWaiting: { type: String, default: '' },
     // NEW: Current active tab for auto-context injection
     activeTab: {
       type: Object,
@@ -6224,6 +6228,7 @@ export default {
   margin-right: 6px;
 }
 .conv-dot.dot-running { background: var(--awd-mint); animation: conv-dot-pulse 1.2s ease-in-out infinite; }
+.conv-dot.dot-waiting { background: var(--awd-mint); }
 .conv-dot.dot-attention { background: var(--awd-warning); }
 .conv-dot.dot-unread { background: var(--awd-info); }
 .conv-dot.dot-error { background: var(--awd-danger); }

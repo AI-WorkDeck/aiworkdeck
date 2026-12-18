@@ -58,6 +58,7 @@ export default {
   lastRun: {
     never: "Aún no se ha ejecutado",
     running: "En ejecución",
+    waiting: "{count} archivo nuevo, empieza en breve | {count} archivos nuevos, empieza en breve",
     at: "Última vez {time}",
     failedAt: "La última vez no terminó, {time}",
     failed: "La última vez no terminó",
@@ -75,6 +76,8 @@ export default {
   },
   notice: {
     done: "Instrucción permanente terminada: {title}",
+    waitingOne: "Recibido el archivo nuevo «{name}». La instrucción permanente empieza en breve.",
+    waitingMany: "Recibido {count} archivo nuevo. La instrucción permanente empieza en breve. | Recibidos {count} archivos nuevos. La instrucción permanente empieza en breve.",
     failed: "La instrucción permanente no terminó: {title}",
   },
   entry: {

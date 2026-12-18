@@ -1362,6 +1362,16 @@ $color-accent: var(--awd-mint); // Mint Green
     animation: slideDown 0.15s ease-out;
 }
 
+/* 交办列表（拍摄走查 F3）：铺满 AI 面板头部以下的内容区，盖住整段对话；只用面板自己的底色，不加遮罩与阴影 */
+.ai-dropdown-panel.is-sheet {
+    inset-block-end: 0;
+    max-height: none;
+    border: 0;
+    border-block-start: 1px solid var(--awd-border-subtle);
+    border-radius: 0;
+    box-shadow: none;
+}
+
 @keyframes slideDown {
     from { opacity: 0; transform: translateY(-5px); }
     to { opacity: 1; transform: translateY(0); }

@@ -58,6 +58,7 @@ export default {
   lastRun: {
     never: "ยังไม่เคยทำงาน",
     running: "กำลังทำงาน",
+    waiting: "ไฟล์ใหม่ {count} ไฟล์ จะเริ่มในไม่ช้า",
     at: "ครั้งล่าสุด {time}",
     failedAt: "ครั้งล่าสุดทำไม่เสร็จ {time}",
     failed: "ครั้งล่าสุดทำไม่เสร็จ",
@@ -75,6 +76,8 @@ export default {
   },
   notice: {
     done: "คำสั่งประจำเสร็จแล้ว: {title}",
+    waitingOne: "ได้รับไฟล์ใหม่ “{name}” คำสั่งประจำจะเริ่มในไม่ช้า",
+    waitingMany: "ได้รับไฟล์ใหม่ {count} ไฟล์ คำสั่งประจำจะเริ่มในไม่ช้า",
     failed: "คำสั่งประจำทำไม่เสร็จ: {title}",
   },
   entry: {

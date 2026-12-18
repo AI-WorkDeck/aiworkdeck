@@ -58,6 +58,7 @@ export default {
   lastRun: {
     never: "Chưa chạy lần nào",
     running: "Đang chạy",
+    waiting: "{count} tệp mới, sắp bắt đầu",
     at: "Lần trước {time}",
     failedAt: "Lần trước chưa hoàn tất, {time}",
     failed: "Lần trước chưa hoàn tất",
@@ -75,6 +76,8 @@ export default {
   },
   notice: {
     done: "Chỉ thị thường trực đã xong: {title}",
+    waitingOne: "Đã nhận tệp mới “{name}”. Chỉ thị thường trực sắp bắt đầu.",
+    waitingMany: "Đã nhận {count} tệp mới. Chỉ thị thường trực sắp bắt đầu.",
     failed: "Chỉ thị thường trực chưa hoàn tất: {title}",
   },
   entry: {

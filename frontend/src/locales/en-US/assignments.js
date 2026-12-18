@@ -39,6 +39,7 @@ export default {
   lastRun: {
     never: 'Not run yet',
     running: 'Running',
+    waiting: '{count} new file, starts shortly | {count} new files, starts shortly',
     at: 'Last run {time}',
     failedAt: 'Last run did not finish, {time}',
     failed: 'Last run did not finish',
@@ -56,6 +57,8 @@ export default {
   },
   notice: {
     done: 'Standing instruction done: {title}',
+    waitingOne: 'New file “{name}” received. The standing instruction starts shortly.',
+    waitingMany: '{count} new file received. The standing instruction starts shortly. | {count} new files received. The standing instruction starts shortly.',
     failed: 'Standing instruction did not finish: {title}',
   },
   entry: {

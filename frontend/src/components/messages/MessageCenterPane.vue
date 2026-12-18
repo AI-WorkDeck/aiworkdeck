@@ -99,8 +99,8 @@ const conversationKey = row => `${row.sourceId === 'dd-client' ? `dd:${row.conne
 const historyState = () => ({ messages: [], pending: [], draft: '', failures: {}, status: null, admitting: false, loading: false, hasMore: false, error: '', humanCount: null, selfId: null })
 export default {
   components: { MessageConversationPane, AssignmentEntryDetail },
-  props: { activeFileIds: { type: Array, default: () => [] }, currentProjectId: { type: [String, Number], default: null }, initialConversationId: { type: String, default: '' }, initialNoticeId: { type: String, default: '' }, openAssignments: { type: Function, default: null }, openTarget: { type: Function, required: true }, inviteProject: { type: Function, default: null }, openProjects: { type: Function, default: null }, accountLinked: { type: Boolean, default: false } },
-  data: () => ({ category: 'conversations', selection: '', search: '', projectKey: '', projects: [], conversations: [], notifications: [], counts: {}, agents: [], projectReason: '', unavailableSources: [], histories: {}, selfId: null, loading: false, error: '', accountRequired: false, hasMore: false, identityLoaded: false, imUnavailable: false, form: '', formType: 'DIRECT', formValue: '', creating: false, noticeError: '', noticeNeedsProject: false, cloudQuiet: false, opening: false, invite: null, epoch: 0, listSerial: 0 }),
+  props: { activeFileIds: { type: Array, default: () => [] }, currentProjectId: { type: [String, Number], default: null }, initialConversationId: { type: String, default: '' }, initialNoticeId: { type: String, default: '' }, openAssignments: { type: Function, default: null }, openTarget: { type: Function, required: true }, inviteProject: { type: Function, default: null }, openProjects: { type: Function, default: null }, accountLinked: { type: Boolean, default: false }, viewState: { type: Object, default: null } },
+  data: () => ({ category: 'conversations', selection: '', search: '', projectKey: '', projects: [], conversations: [], notifications: [], counts: {}, agents: [], projectReason: '', unavailableSources: [], histories: {}, selfId: null, loading: false, error: '', accountRequired: false, hasMore: false, identityLoaded: false, imUnavailable: false, form: '', formType: 'DIRECT', formValue: '', creating: false, noticeError: '', noticeNeedsProject: false, cloudQuiet: false, opening: false, invite: null, epoch: 0, listSerial: 0, handledNotice: '', handledConversation: '' }),
   computed: {
     // C17-4: a client (access code, no AI WorkDeck account) whose IM calls are refused gets neither the
     // connect-account hint nor the account-only actions (项目群 / 新建会话 / 邀请码加入); their matter chat still lists.
@@ -111,8 +111,10 @@ export default {
     selectedConversation() { return this.category === 'conversations' ? this.conversations.find(row => conversationKey(row) === this.selection) : null },
     selectedNotice() { return this.category !== 'conversations' ? this.notifications.find(row => row.id === this.selection) : null },
     current() { return this.selectedConversation ? this.histories[this.selection] : null },
+    // F2: the workbench unmounts this pane whenever another tab of the pane is active; the host's tab object keeps the view.
+    viewSnapshot() { return { category: this.category, projectKey: this.projectKey, search: this.search, selection: this.selection, handledNotice: this.handledNotice, handledConversation: this.handledConversation } },
   },
-  watch: { initialConversationId(value) { if (value) this.focusConversation(value) }, initialNoticeId(value) { if (value) this.focusNotice(value) }, currentProjectId() { this.resetAccount() } },
+  watch: { initialConversationId(value) { if (value) { this.handledConversation = ''; this.focusConversation(value) } }, initialNoticeId(value) { if (value) { this.handledNotice = ''; this.focusNotice(value) } }, currentProjectId() { this.resetAccount() }, viewSnapshot(view) { if (this.viewState) this.viewState.messageCenterView = { ...view, identity: messageCenterIdentity(), projectId: String(this.currentProjectId ?? '') } } },
   mounted() {
     this._alive = true
     this._accountChanged = () => this.resetAccount()
@@ -121,6 +123,7 @@ export default {
     uni.$on('awd:message-center-changed', this._onMessagesChanged)
     this._onFocus = () => this.refresh()
     window.addEventListener('focus', this._onFocus)
+    this.restoreView()
     this.refresh(true)
     this._poll = setInterval(() => { if (document.hidden) return; if (this.selectedConversation) this.loadMessages(this.selectedConversation); if (++this._pollCount % 5 === 0) this.refresh() }, 3000)
     this._pollCount = 0
@@ -147,10 +150,17 @@ export default {
       const trigger = assignmentTriggerLabel(item)
       return [trigger, item.body].filter(Boolean).join(' · ')
     },
+    // Same account and project only; a closed tab brings a new tab object and so starts fresh.
+    restoreView() {
+      const saved = this.viewState?.messageCenterView
+      if (!saved || saved.identity !== messageCenterIdentity() || saved.projectId !== String(this.currentProjectId ?? '')) return
+      Object.assign(this, { category: saved.category, projectKey: saved.projectKey, search: saved.search, selection: saved.selection, handledNotice: saved.handledNotice, handledConversation: saved.handledConversation })
+    },
     // Open one notice (a 「交办完成」 toast was clicked): its tab, selected and marked read.
     focusNotice(id) {
       const notice = this.notifications.find(row => row.id === id)
       if (!notice) return
+      this.handledNotice = id
       this.category = notice.actionState === 'pending' ? 'pending' : 'notifications'
       this.selectItem(notice)
     },
@@ -179,8 +189,12 @@ export default {
           else { this.error = result.cloudError || this.$t('messageCenter.serviceFailed'); this.accountRequired = true }
         }
         if (!this.identityLoaded) await this.loadIdentity(ticket)
-        if (this.valid(ticket) && initial && this.initialConversationId) await this.focusConversation(this.initialConversationId)
-        if (this.valid(ticket) && initial && this.initialNoticeId) this.focusNotice(this.initialNoticeId)
+        // A focus already shown before the pane was left is not replayed over what the lawyer picked since.
+        const conversationFocus = initial && this.initialConversationId && this.initialConversationId !== this.handledConversation
+        const noticeFocus = initial && this.initialNoticeId && this.initialNoticeId !== this.handledNotice
+        if (this.valid(ticket) && conversationFocus) await this.focusConversation(this.initialConversationId)
+        if (this.valid(ticket) && noticeFocus) this.focusNotice(this.initialNoticeId)
+        if (this.valid(ticket) && initial && !conversationFocus && !noticeFocus && this.category === 'conversations' && this.selection) { const kept = this.conversations.find(row => conversationKey(row) === this.selection); if (kept) this.selectItem(kept) }
       } catch (error) { if (this.valid(ticket) && serial === this.listSerial) { this.error = error.message || this.$t('messageCenter.serviceFailed'); this.accountRequired = !!error.accountRequired } }
       finally { if (this.valid(ticket) && serial === this.listSerial) this.loading = false }
     },
@@ -205,7 +219,7 @@ export default {
       if (item.sourceId === 'dd-client') { try { const self = await this.im('self', {}, item); if (this.valid(ticket)) state.selfId = self.id } catch (_) { /* Never infer an invited user's identity from the official account. */ } }
     },
     async focusConversation(id) {
-      const ticket = this.ticket()
+      const ticket = this.ticket(); this.handledConversation = id
       let conversation = this.conversations.find(row => row.sourceId !== 'dd-client' && String(row.id) === String(id))
       if (!conversation) { try { conversation = await this.im('agentInfo', { conversationId: id }); if (!this.valid(ticket)) return; this.conversations.unshift(conversation) } catch (error) { if (this.valid(ticket)) this.error = error.message; return } }
       this.category = 'conversations'; this.selectItem(conversation)

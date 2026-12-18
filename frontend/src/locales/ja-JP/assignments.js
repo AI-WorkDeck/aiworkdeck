@@ -58,6 +58,7 @@ export default {
   lastRun: {
     never: "まだ実行されていません",
     running: "実行中",
+    waiting: "新しいファイル {count} 件、まもなく開始",
     at: "前回 {time}",
     failedAt: "前回は完了しませんでした {time}",
     failed: "前回は完了しませんでした",
@@ -75,6 +76,8 @@ export default {
   },
   notice: {
     done: "継続指示が完了しました：{title}",
+    waitingOne: "新しいファイル「{name}」を受け取りました。継続指示はまもなく始まります。",
+    waitingMany: "新しいファイル {count} 件を受け取りました。継続指示はまもなく始まります。",
     failed: "継続指示は完了しませんでした：{title}",
   },
   entry: {

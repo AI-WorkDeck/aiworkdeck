@@ -2183,10 +2183,12 @@ SSE query 都显式携带范围；不匹配的普通面板连接在替换 emitte
 
 **文件地图**（后端包根 `com/checkba/`）
 - 实体 / 仓库：`model/entity/AssistantAssignment*.java`（交办、运行、已见文件三张表），`repository/AssistantAssignment*Repository.java`（`claim` / `updateDecision` / `markRead` 是带状态条件的 `@Modifying` 更新）。
-- `service/assignment/`：`AssignmentEngine`（单线程 worker：`triggerTick` 20s 触发、`dispatchTick` 3s 派发、启动时 `recover`）、`AssignmentService`（权限、CRUD、决定、重试、DTO 视图）、`OrchestratorAssignmentRunner`（发 `assignment` 作用域会话 → inbox → `acceptInboxSubmission`；轮询判定完成/失败/追问）、`AssignmentPrompt`（运行提示词与 `<entry>` 解析）、`AssignmentOutputs`（存到「AI Assistant Files/交办」）、`AssignmentCost`（月度花费与运行成本结算）、`AssignmentConfirmation`（确认卡文案）、`AssignmentTexts`（失败与说明文案）、`AssignmentMessageCenterSource`（消息中心 kind `assignment`，localOnly）。
+- `service/assignment/`：`AssignmentEngine`（单线程 worker：`triggerTick` 5s 触发（拍摄走查 F1；新文件仍须落定 15s）、`dispatchTick` 3s 派发、启动时 `recover`）、`AssignmentService`（权限、CRUD、决定、重试、DTO 视图）、`OrchestratorAssignmentRunner`（发 `assignment` 作用域会话 → inbox → `acceptInboxSubmission`；轮询判定完成/失败/追问）、`AssignmentPrompt`（运行提示词与 `<entry>` 解析）、`AssignmentOutputs`（存到「AI Assistant Files/交办」）、`AssignmentCost`（月度花费与运行成本结算）、`AssignmentConfirmation`（确认卡文案）、`AssignmentTexts`（失败与说明文案）、`AssignmentMessageCenterSource`（消息中心 kind `assignment`，localOnly）。
 - 工具 `service/ai/tools/AssignmentTools.java`；接口 `controller/AssignmentController.java`（`GET /api/projects/{pid}/assignments`、`PUT|DELETE /api/assignments/{id}`、`GET /api/assignment-entries/{id}`、`POST …/{id}/decision`、`POST …/{id}/retry`）。
 
 **契约**
+- 新文件候选口径只有一处：`AssignmentService.unseenNewFiles`（引擎扫描与列表 `waitingFiles: {count, names≤3}` 共用）。只查库：水位之后的行一条查询 + `findSeenUids` 一条 IN 查询；全都见过就返回，不查树骨架、不读文件、不算哈希（`aSweepWithNothingNewDoesNoFileIo` 守着）。`lastRun` 依次取 RUNNING → QUEUED → 最近结束，前端把 QUEUED 当在跑。
+- 正文块（拍摄走查 F6）：提示词要求整份文件放进 `<body-N-M>…</body-N-M>`，口令与回报块 `entry-N-M` 相同（`AssignmentPrompt.bodyTag`，不另存列）。存稿取最后一块闭合、口令对得上的正文块，前提是块内非空白字数不少于块外；否则退回 master 行为（整段、只删本次回报块与本次正文块标签），从不按猜测删字。`finalAnswer` 在最后一轮没有正文块而整段有时用整段。
 - 会话作用域 `ConversationIssuanceService.ASSIGNMENT_SCOPE = "assignment"`：编排器据此设 `RunGuard.assignmentRun`，跳过起标题、事项分类、记忆管线、自进化，并对本轮隐藏 `create_assignment`（交办不能再设交办）。
 - `@ToolMeta(confirm = true)`：非 DESTRUCTIVE 工具也走 `confirmationGate` 确认卡；`ToolRegistry.requiresConfirmation` = `confirm || DESTRUCTIVE`，子 Agent / MCP 因此自动排除它。确认卡由 `AssignmentConfirmation.question` 生成，批准标签「确认 / 確認 / Confirm」被 `DestructiveConfirmation.isApproval` 认可；参数不合法时门不拦，让工具返回校验错误给模型。
 - 运行幂等键：`files:<sha256>[:n]`、`sched:<nextFireAt>`、`retry:<oldRunId>`。每件交办最多一条排队的运行、一次最多 20 份（按行号先后）；多的不记见过、排到下一次运行（触发记录 `waiting`）。暂停撤掉排队的运行并把文件放回「没见过」。新文件规则：一个 uid 对一条交办最多触发一次（已见 uid 在静默窗口与算哈希之前就剔除，改它不触发也不拖住别的新文件）；同样的字节换 uid 也不触发（剔除时把新 uid 记为已见）。全局并发 2，每条交办同时只跑 1 个，15 分钟超时取消。

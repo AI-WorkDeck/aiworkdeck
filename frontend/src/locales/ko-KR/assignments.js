@@ -58,6 +58,7 @@ export default {
   lastRun: {
     never: "아직 실행된 적 없음",
     running: "실행 중",
+    waiting: "새 파일 {count}개, 곧 시작",
     at: "마지막 {time}",
     failedAt: "지난번에 끝내지 못함 {time}",
     failed: "지난번에 끝내지 못함",
@@ -75,6 +76,8 @@ export default {
   },
   notice: {
     done: "상시 지시 완료: {title}",
+    waitingOne: "새 파일 “{name}”을(를) 받았습니다. 상시 지시가 곧 시작됩니다.",
+    waitingMany: "새 파일 {count}개를 받았습니다. 상시 지시가 곧 시작됩니다.",
     failed: "상시 지시를 끝내지 못함: {title}",
   },
   entry: {

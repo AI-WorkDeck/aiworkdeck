@@ -58,6 +58,7 @@ export default {
   lastRun: {
     never: "Noch nie ausgeführt",
     running: "Läuft",
+    waiting: "{count} neue Datei, startet gleich | {count} neue Dateien, startet gleich",
     at: "Zuletzt {time}",
     failedAt: "Zuletzt nicht abgeschlossen, {time}",
     failed: "Zuletzt nicht abgeschlossen",
@@ -75,6 +76,8 @@ export default {
   },
   notice: {
     done: "Daueranweisung erledigt: {title}",
+    waitingOne: "Neue Datei „{name}“ erhalten. Die Daueranweisung startet gleich.",
+    waitingMany: "{count} neue Datei erhalten. Die Daueranweisung startet gleich. | {count} neue Dateien erhalten. Die Daueranweisung startet gleich.",
     failed: "Daueranweisung nicht abgeschlossen: {title}",
   },
   entry: {

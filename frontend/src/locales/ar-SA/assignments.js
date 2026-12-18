@@ -58,6 +58,7 @@ export default {
   lastRun: {
     never: "لم تُشغَّل بعد",
     running: "قيد التشغيل",
+    waiting: "ملفات جديدة ({count})، يبدأ قريبًا",
     at: "آخر مرة {time}",
     failedAt: "لم تكتمل المرة الأخيرة، {time}",
     failed: "لم تكتمل المرة الأخيرة",
@@ -75,6 +76,8 @@ export default {
   },
   notice: {
     done: "اكتملت التعليمة الدائمة: {title}",
+    waitingOne: "وصل ملف جديد «{name}». تبدأ التعليمة الدائمة قريبًا.",
+    waitingMany: "وصلت ملفات جديدة ({count}). تبدأ التعليمة الدائمة قريبًا.",
     failed: "لم تكتمل التعليمة الدائمة: {title}",
   },
   entry: {

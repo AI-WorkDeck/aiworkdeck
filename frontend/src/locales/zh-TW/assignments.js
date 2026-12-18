@@ -58,6 +58,7 @@ export default {
   lastRun: {
     never: "還沒執行過",
     running: "執行中",
+    waiting: "有 {count} 份新檔案，稍後開始",
     at: "上次 {time}",
     failedAt: "上次沒有完成 {time}",
     failed: "上次沒有完成",
@@ -75,6 +76,8 @@ export default {
   },
   notice: {
     done: "交辦完成：{title}",
+    waitingOne: "收到新檔案「{name}」，交辦稍後開始",
+    waitingMany: "收到 {count} 份新檔案，交辦稍後開始",
     failed: "交辦沒有完成：{title}",
   },
   entry: {

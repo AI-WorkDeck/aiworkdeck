@@ -414,3 +414,24 @@ test('list: a row paused for no balance offers 充值 in its menu; others do not
   f.host.querySelectorAll('.as-more')[1].click(); await tick()
   assert.deepEqual(items(), ['恢复', '编辑', '删除'])
 })
+
+// 拍摄走查 F1: new files arrived and wait to settle; the row says so until the run starts, then 「正在运行」.
+test('list: a row with new files waiting says so until the run starts, and keeps polling', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const uni = fakeUni()
+  let rows = [row({ waitingFiles: { count: 1, names: ['被告答辩状.pdf'] } })]
+  let calls = 0
+  const f = mount(t, Panel(panelDeps({ listAssignments: async () => { calls++; return rows }, updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, uni)), { projectId: '3' })
+  await tick()
+  const meta = () => f.host.querySelector('.as-meta').textContent.replace(/\s+/g, ' ')
+  assert.ok(meta().includes('有 1 份新文件，稍后开始'), meta())
+  rows = [row({ waitingFiles: null, lastRun: { id: 9, status: 'QUEUED', finishedAt: null } })]
+  const before = calls
+  t.mock.timers.tick(4000); await tick()
+  assert.equal(calls, before + 1, 'a waiting row keeps the list polling')
+  assert.ok(meta().includes('正在运行') && !meta().includes('稍后开始'), meta())
+  // a paused instruction does not say it is waiting
+  rows = [row({ state: 'PAUSED', pausedReason: 'USER', waitingFiles: { count: 2, names: ['a.pdf', 'b.pdf'] } })]
+  uni.handlers.get('awd:files-changed')({ projectId: '3' }); await tick()
+  assert.ok(!meta().includes('稍后开始'), meta())
+})

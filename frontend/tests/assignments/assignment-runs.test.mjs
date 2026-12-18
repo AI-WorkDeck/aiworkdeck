@@ -93,3 +93,39 @@ test('a file change speeds up the reads only when the matter has an active new-f
   t.mock.timers.tick(4000); await tick()
   assert.equal(g.calls(), from + 2)
 })
+
+// 拍摄走查 F1: after a file lands, ~20 s passed with nothing on screen. Now the 交办 button shows a still dot with a
+// tooltip as soon as the list says files are waiting, one quiet notice per batch, and the dot pulses once the run starts.
+test('new files waiting to settle: one notice per batch, the dot until the run starts, then running', async t => {
+  const waitingRow = (names, count = names.length) => ({ id: 5, state: 'ACTIVE', trigger: { type: 'NEW_FILE' }, lastRun: null, waitingFiles: { count, names } })
+  const lists = [
+    [waitingRow(['被告答辩状.pdf'])],
+    [waitingRow(['被告答辩状.pdf'])],
+    [{ ...waitingRow([]), waitingFiles: null, lastRun: { id: 9, status: 'QUEUED' } }],
+    [{ ...waitingRow([]), waitingFiles: null, lastRun: { id: 9, status: 'SUCCEEDED' } }],
+    [waitingRow(['证据一.pdf', '证据二.pdf', '证据三.pdf'], 3)],
+  ]
+  const f = mount(t, { lists, notices: () => [] })
+  await tick()
+  assert.deepEqual(f.vm.assignmentsWaiting, { count: 1, names: ['被告答辩状.pdf'] })
+  assert.equal(f.vm.assignmentsRunning, false)
+  assert.equal(f.toasts.length, 1)
+  assert.match(f.toasts[0].title, /^assignments\.notice\.waitingOne/)
+  assert.match(f.vm.assignmentWaitingText(f.vm.assignmentsWaiting), /^assignments\.notice\.waitingOne/, 'the tooltip says the same')
+  t.mock.timers.tick(4000); await tick()
+  assert.equal(f.toasts.length, 1, 'the same batch is announced once')
+  assert.ok(f.vm.assignmentsWaiting)
+  t.mock.timers.tick(4000); await tick()
+  assert.equal(f.vm.assignmentsWaiting, null)
+  assert.equal(f.vm.assignmentsRunning, true, 'queued counts as running: the second indicator change')
+  assert.equal(f.toasts.length, 1, 'no second toast when the run starts')
+  t.mock.timers.tick(5000); await tick(); await tick()
+  assert.equal(f.vm.assignmentsRunning, false)
+  f.listeners.get('awd:files-changed')({ projectId: 3 }); await tick()
+  assert.equal(f.vm.assignmentsWaiting.count, 3)
+  assert.equal(f.toasts.length, 2, 'a new batch is announced again')
+  assert.match(f.toasts[1].title, /^assignments\.notice\.waitingMany/)
+  f.vm.showAiPanel = true
+  f.toasts[1].onTap()
+  assert.equal(f.vm.showAssignmentsDrawer, true, 'the notice opens the 交办 list')
+})

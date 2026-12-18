@@ -39,6 +39,7 @@ export default {
   lastRun: {
     never: '还没运行过',
     running: '正在运行',
+    waiting: '有 {count} 份新文件，稍后开始',
     at: '上次 {time}',
     failedAt: '上次没有完成 {time}',
     failed: '上次没有完成',
@@ -56,6 +57,8 @@ export default {
   },
   notice: {
     done: '交办完成：{title}',
+    waitingOne: '收到新文件“{name}”，交办稍后开始',
+    waitingMany: '收到 {count} 份新文件，交办稍后开始',
     failed: '交办没有完成：{title}',
   },
   entry: {

@@ -1497,6 +1497,64 @@ class AssignmentEngineTest {
         }
     }
 
+    // ---------------------------------------------------------------- 拍摄走查 F1：等待落定时列表先说一句
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("新文件进来、还在等它落定：列表行带 waitingFiles（份数 + 前三个名字），开跑后消失、改成在跑")
+    @SuppressWarnings("unchecked")
+    void theViewSaysNewFilesAreWaitingUntilTheRunStarts() {
+        AssistantAssignment a = assignment(AssistantAssignment.NEW_FILE);
+        assertNull(service.assignmentView(a).get("waitingFiles"), "nothing new yet");
+        // 刚进来（5 秒前）：还没落定，扫描不入队，但列表已经知道
+        file("答辩状.pdf", "w-1", "sha-w1", clock.now().minusSeconds(5));
+        file("证据目录.pdf", "w-2", "sha-w2", clock.now().minusSeconds(4));
+        assertEquals(0, engine.sweepNewFiles(), "still inside the quiet window");
+        Map<String, Object> waiting = (Map<String, Object>) service.assignmentView(reload(a)).get("waitingFiles");
+        assertNotNull(waiting);
+        assertEquals(2, waiting.get("count"));
+        assertEquals(List.of("答辩状.pdf", "证据目录.pdf"), waiting.get("names"));
+        assertEquals(0, hashCalls[0], "the view never reads a file");
+        // 落定、入队：不再「等」，lastRun 是 QUEUED（AI 面板与列表当作在跑）
+        clock.advanceSeconds(20);
+        assertEquals(1, engine.sweepNewFiles());
+        Map<String, Object> view = service.assignmentView(reload(a));
+        assertNull(view.get("waitingFiles"));
+        assertEquals(AssistantAssignmentRun.QUEUED, ((Map<String, Object>) view.get("lastRun")).get("status"));
+        // 暂停的、定时的交办不说「等」
+        file("又一份.pdf", "w-3", "sha-w3", clock.now());
+        AssistantAssignment paused = reload(a);
+        paused.setState(AssistantAssignment.PAUSED);
+        assertNull(service.assignmentView(paused).get("waitingFiles"));
+        assertNull(service.assignmentView(daily("09:00", clock.now().plusHours(1))).get("waitingFiles"));
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("5 秒一扫也便宜：没有新行、或新行全都见过时，不读文件、不算哈希、不查树骨架")
+    void aSweepWithNothingNewDoesNoFileIo() {
+        ProjectFileRepository counting = mock(ProjectFileRepository.class, org.mockito.AdditionalAnswers.delegatesTo(files));
+        AssignmentService svc = new AssignmentService(assignments, runs, members, projects, counting, seen, cost, clock);
+        AssignmentEngine e = new AssignmentEngine(assignments, runs, seen, counting, svc, cost, runner, outputs,
+                new TransactionTemplate(transactions), true, clock, f -> { hashCalls[0]++; return shas.get(f.getId()); });
+        file("旧文件.pdf", "old-1", "sha-old", clock.now().minusHours(3));
+        AssistantAssignment a = assignment(AssistantAssignment.NEW_FILE);
+        a.setFileWatermark(files.maxIdInProject(PROJECT));
+        assignments.save(a);
+
+        for (int i = 0; i < 5; i++) assertEquals(0, e.sweepNewFiles());
+        assertEquals(0, hashCalls[0]);
+        verify(counting, never()).findTreeSkeletonByProjectId(anyLong());
+
+        // 一份新文件读过、入队之后：之后每轮只剩「水位之后的行」与一条「见过」的 IN 查询
+        file("新文件.pdf", "new-1", "sha-new", clock.now().minusMinutes(1));
+        assertEquals(1, e.sweepNewFiles());
+        int hashed = hashCalls[0];
+        clearInvocations(counting);
+        for (int i = 0; i < 5; i++) assertEquals(0, e.sweepNewFiles());
+        assertEquals(hashed, hashCalls[0], "seen files are not hashed again");
+        verify(counting, never()).findTreeSkeletonByProjectId(anyLong());
+        verify(counting, times(5)).findByProjectIdAndIsFolderFalseAndIsDeletedFalseAndIdGreaterThan(anyLong(), anyLong());
+    }
+
     static final class MutableClock extends Clock {
         private Instant instant;
         private final ZoneId zone;

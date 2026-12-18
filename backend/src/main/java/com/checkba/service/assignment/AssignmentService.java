@@ -378,13 +378,25 @@ public class AssignmentService {
                 && AssignmentTexts.CAP.equals(a.getPausedReason()) && spent.unconfirmedRuns() > 0);
         m.put("spentMonth", s);
         m.put("lastRun", lastRun(a));
+        // 新文件已经进来、还在等它落定（约 15 秒不再变化）才开跑：列表与 AI 面板据此先说一句（拍摄走查 F1）
+        m.put("waitingFiles", safeWaitingFiles(a));
         m.put("nextFireAt", a.getNextFireAt());
         m.put("createdAt", a.getCreatedAt());
         return m;
     }
 
+    private Map<String, Object> safeWaitingFiles(AssistantAssignment a) {
+        try {
+            return waitingFilesView(a);
+        } catch (RuntimeException e) {
+            return null;   // 只是一句提示，读不到不影响列表
+        }
+    }
+
     private Map<String, Object> lastRun(AssistantAssignment a) {
         List<AssistantAssignmentRun> running = runs.findByAssignmentIdAndStatus(a.getId(), AssistantAssignmentRun.RUNNING);
+        // 已入队、等派发（至多 3 秒）的那条也算在跑：文件落定之后不会有一段「既不在等、也不在跑」的空档
+        if (running.isEmpty()) running = runs.findByAssignmentIdAndStatus(a.getId(), AssistantAssignmentRun.QUEUED);
         AssistantAssignmentRun r = !running.isEmpty() ? running.get(0)
                 : runs.findFirstByAssignmentIdAndStatusInOrderByFinishedAtDesc(a.getId(), TERMINAL).orElse(null);
         if (r == null) return null;
@@ -508,6 +520,59 @@ public class AssignmentService {
         if (later <= 0 || !AssistantAssignmentRun.SUCCEEDED.equals(r.getStatus())) return did;
         String note = AssignmentTexts.waitingNote(later);
         return did.isBlank() ? note : did + (did.endsWith("\n") ? "" : "\n") + note;
+    }
+
+    /** uid 一次最多带这么多个进 IN 查询。 */
+    private static final int SEEN_CHUNK = 500;
+
+    /**
+     * 新文件交办此刻还没见过的新文件（dev-board#2509 拍摄走查 F1）：与引擎扫描同一个候选口径——行号水位之后的、
+     * 不在 AI 助手文件夹、不是交办自己产出 / 空白新建、不是脱敏恢复包、有内容、这件交办还没见过的。按进来的先后排。
+     * 只查库，不读文件、不算哈希：已见过的 uid 一次 IN 查询去掉，剩下为空就不再查整棵树的骨架。
+     */
+    public List<ProjectFile> unseenNewFiles(AssistantAssignment a) {
+        if (files == null || a == null || a.getProjectId() == null) return List.of();
+        List<ProjectFile> rows = a.getFileWatermark() != null
+                ? files.findByProjectIdAndIsFolderFalseAndIsDeletedFalseAndIdGreaterThan(a.getProjectId(), a.getFileWatermark())
+                : files.findByProjectIdAndIsFolderFalseAndIsDeletedFalseAndCreatedAtAfter(a.getProjectId(), a.getActivatedAt());
+        if (rows == null || rows.isEmpty()) return List.of();
+        List<ProjectFile> unseen = rows;
+        if (seen != null) {
+            List<String> keys = rows.stream().map(AssignmentService::fileKey).distinct().toList();
+            Set<String> known = new java.util.HashSet<>();
+            for (int i = 0; i < keys.size(); i += SEEN_CHUNK) {
+                known.addAll(seen.findSeenUids(a.getId(), keys.subList(i, Math.min(keys.size(), i + SEEN_CHUNK))));
+            }
+            unseen = rows.stream().filter(f -> !known.contains(fileKey(f))).toList();
+        }
+        if (unseen.isEmpty()) return List.of();
+        Set<Long> aiSubtree = com.checkba.service.AiAssistantFiles.subtreeIds(a.getProjectId(), files);
+        return unseen.stream()
+                .filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && !Boolean.TRUE.equals(f.getIsDeleted()))
+                // AI 助手文件夹整棵子树不算新文件（复审 / kill matrix row 51）：按祖先判，再按路径兜底
+                .filter(f -> !aiSubtree.contains(f.getId()) && !AssignmentEngine.underAssistantFolderByPath(f))
+                .filter(f -> !Objects.equals(f.getUserId(), AssignmentOutputs.AGENT_USER_ID))
+                .filter(f -> !AssignmentEngine.generatedOrBlank(f.getMetaJson()))
+                .filter(f -> !AssignmentEngine.sensitive(f))
+                .filter(f -> f.getFileSize() != null && f.getFileSize() > 0)
+                .sorted(java.util.Comparator.comparing(ProjectFile::getId))
+                .toList();
+    }
+
+    /** 文件在「见过」表里的键：uid，没有 uid 的老行用 id。 */
+    static String fileKey(ProjectFile f) {
+        return f.getUid() == null || f.getUid().isBlank() ? "id:" + f.getId() : f.getUid();
+    }
+
+    /** 列表上的「有 N 份新文件，稍后开始」：只对生效中的新文件交办算，名字给前三个。 */
+    private Map<String, Object> waitingFilesView(AssistantAssignment a) {
+        if (!AssistantAssignment.ACTIVE.equals(a.getState()) || !AssistantAssignment.NEW_FILE.equals(a.getTriggerType())) return null;
+        List<ProjectFile> pending = unseenNewFiles(a);
+        if (pending.isEmpty()) return null;
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("count", pending.size());
+        m.put("names", pending.stream().limit(3).map(ProjectFile::getName).toList());
+        return m;
     }
 
     AssignmentCost cost() {

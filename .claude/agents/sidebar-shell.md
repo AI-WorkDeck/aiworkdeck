@@ -203,6 +203,8 @@ filelink 点击定位、多 target 弹窗、method 小条；契约见 ai-doc-bri
 - 列表与历史下拉同一种浮层：`project-overview.vue` 里 `showAssignmentsDrawer` 控制的 `.ai-dropdown-panel` + `.dropdown-fixed-mask`，内容是 `components/assignments/AssignmentsPanel.vue`（行内「⋯」菜单与编辑框 Teleport 到 body；Esc 先关菜单再关面板；编辑框开着时持有 `setGlobalOverlay`）。开历史会关交办，反之亦然。刷新时机：打开、窗口回焦、`awd:assignments-changed`（ChatInterface 收到 SSE `client_action` `assignment_changed` 时按项目发出）。
 - 入口二：消息中心「待处理」。`sourceId === 'assignment'` 的通知在 `MessageCenterPane.vue` 详情区换成 `components/messages/AssignmentEntryDetail.vue`（同一张 `notice-paper`，不再套卡；不显示通用的「阅读通知不会代替业务确认」与「去处理」）。接受 / 忽略 / 重试先改界面再请求，失败复原并就地报错，成功后发 `awd:message-center-changed`。
 - 打开产出文件走目标机制：`utils/messageTargets.js` 白名单 `{kind:'assignment', projectId, recordId}`；`messageCenterTab.js` 的 `openMessageTarget` 同项目取回报后经 `openFileLinkTarget({fileId})` 打开，跨项目走现有 `leaveWorkbench(...&messageId=)`。
+- 等待落定（拍摄走查 F1）：列表行带 `waitingFiles` 时，`refreshAssignmentRuns` 置 `assignmentsWaiting`，交办按钮显示静止的点（tooltip 同提示文案），每批只出一条 `showActionToast`（`assignments.notice.waitingOne/waitingMany`，点开交办列表），并保持 4s 快读直到开跑；开跑后点改为跳动，不再出第二条。列表行显示 `assignments.lastRun.waiting`。交办抽屉加 `.is-sheet` 铺满 AI 面板头部以下（历史下拉不变：它的 scroll-view 自带 350px 高）。
+- 消息中心保留视图（拍摄走查 F2）：工作台按活动标签 `v-else-if` 渲染，切走即卸载；`MessageCenterPane` 的 `viewState` prop 收宿主的标签对象，分类 / 项目筛选 / 搜索 / 选中项写在 `tab.messageCenterView`，重挂时同账户同项目才恢复；已处理过的 noticeFocus 不重放，新的 toast 焦点照常覆盖。不进标签快照。
 - 文件树新鲜度：`refreshMessageCenterBadge` 发现未读数上涨时调一次 `refreshFilesForAssignments`（`list` 取 20 条，`takeNewAssignmentNotice` 判是否本项目新回报），命中就 `fileTree.loadFiles()`（它自己发 `awd:files-changed`），树没挂载时直接发该事件。
 - 文案与格式：`locales/<locale>/assignments.js`；句子拼装是纯函数 `utils/assignmentFormat.js`；接口 `services/assignments.js`。
 

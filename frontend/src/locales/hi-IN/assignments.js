@@ -58,6 +58,7 @@ export default {
   lastRun: {
     never: "अभी तक नहीं चला",
     running: "चल रहा है",
+    waiting: "{count} नई फ़ाइल, जल्द शुरू होगा",
     at: "पिछली बार {time}",
     failedAt: "पिछली बार पूरा नहीं हुआ, {time}",
     failed: "पिछली बार पूरा नहीं हुआ",
@@ -75,6 +76,8 @@ export default {
   },
   notice: {
     done: "स्थायी निर्देश पूरा हुआ: {title}",
+    waitingOne: "नई फ़ाइल “{name}” मिली। स्थायी निर्देश जल्द शुरू होगा।",
+    waitingMany: "{count} नई फ़ाइलें मिलीं। स्थायी निर्देश जल्द शुरू होगा।",
     failed: "स्थायी निर्देश पूरा नहीं हुआ: {title}",
   },
   entry: {

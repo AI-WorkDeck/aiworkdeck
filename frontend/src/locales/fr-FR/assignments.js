@@ -58,6 +58,7 @@ export default {
   lastRun: {
     never: "Jamais exécutée",
     running: "En cours",
+    waiting: "{count} nouveau fichier, démarre sous peu | {count} nouveaux fichiers, démarre sous peu",
     at: "Dernière exécution {time}",
     failedAt: "La dernière exécution n’a pas abouti, {time}",
     failed: "La dernière exécution n’a pas abouti",
@@ -75,6 +76,8 @@ export default {
   },
   notice: {
     done: "Instruction permanente terminée : {title}",
+    waitingOne: "Nouveau fichier « {name} » reçu. L’instruction permanente démarre sous peu.",
+    waitingMany: "{count} nouveau fichier reçu. L’instruction permanente démarre sous peu. | {count} nouveaux fichiers reçus. L’instruction permanente démarre sous peu.",
     failed: "L’instruction permanente n’a pas abouti : {title}",
   },
   entry: {

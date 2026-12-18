@@ -121,7 +121,7 @@ public class AssignmentTools implements AgentToolComponent {
             + "title 与 instruction 用用户的语言写；instruction 尽量照用户原话只写每次做什么，一句话，不重复触发条件，不加括号补充，不加用户没要求的步骤。")
     @ToolMeta(displayName = "交办", category = "task", access = ToolMeta.Access.WRITE, confirm = true)
     public String create_assignment(
-            @P("简短标题，不超过 12 个汉字，如「新文件摘要」") String title,
+            @P("简短标题，一个完整的短语，16 个汉字以内（英文约 40 个字符以内），如「新文件摘要与风险清单」；宁可换个说法也不要从词中间截断，不要写成「新文件摘要与风险」这样说了一半的标题") String title,
             @P("每次做什么，尽量照用户原话，一句话、40 字以内，如用户说「以后对方每发来新文件，先出摘要和风险清单」就写「先出摘要和风险清单」。不写何时触发（「每发来新文件时」「每周一」由 triggerType 表达），不加括号补充说明，不添加用户没说的步骤（例如不要加「再按用户指令做进一步处理」）") String instruction,
             @P("NEW_FILE 或 SCHEDULE") String triggerType,
             @P(value = "SCHEDULE 时填 DAILY 或 WEEKLY", required = false) String frequency,
