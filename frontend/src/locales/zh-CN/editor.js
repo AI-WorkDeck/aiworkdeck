@@ -122,6 +122,7 @@ export default {
     loadingDoc: '加载文档中…',
     initFailed: '初始化失败',
     bootFailed: '文档引擎启动失败',
+    noWebGLFailed: '请在浏览器中开启硬件加速后再编辑。',
     loadFailed: '文档加载失败',
     // 装载失败三分（dev-board#539）：404 = 文件已不在磁盘上（重试没有意义），
     // 读取超时/连不上本机服务 = 确认服务在跑后重试有意义，其余沿用 loadFailed。

@@ -118,6 +118,7 @@ export default {
     "loadingDoc": "Document laden…",
     "initFailed": "Initialisatie mislukt",
     "bootFailed": "De document-engine kon niet worden gestart",
+    "noWebGLFailed": "Schakel hardwareversnelling in je browser in om te bewerken.",
     "loadFailed": "Laden van het document is mislukt",
     "fileMissingFailed": "Het bestand staat niet meer op de schijf",
     "downloadFailed": "Lezen mislukt — controleer of de lokale service actief is",

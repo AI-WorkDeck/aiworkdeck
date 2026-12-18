@@ -118,6 +118,7 @@ export default {
     "loadingDoc": "載入文件中…",
     "initFailed": "初始化失敗",
     "bootFailed": "文件引擎啟動失敗",
+    "noWebGLFailed": "請在瀏覽器中開啟硬體加速後再編輯。",
     "loadFailed": "文件載入失敗",
     "fileMissingFailed": "檔案已不在磁碟上",
     "downloadFailed": "讀取失敗，請確認本機服務正在執行",
