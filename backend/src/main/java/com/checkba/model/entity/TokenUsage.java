@@ -60,6 +60,13 @@ public class TokenUsage {
     private Integer cacheWriteTokens;
 
     /**
+     * 平台通道（国际站 OpenRouter）在最后一个流事件 {@code usage.cost} 里回报的本次调用实扣（美元，厂商口径，未含加价与汇率）
+     * （dev-board#2512）。只用于交办「结算中」的估算，不进 cost、不改对账与结算；没回、非 OpenRouter 通道、非流式调用为 null。
+     */
+    @Column(precision = 20, scale = 10)
+    private java.math.BigDecimal providerCost;
+
+    /**
      * cost 的口径（Spec §3「本地统计 vs 平台结算」两套数字必须分开标注）：
      * <ul>
      *   <li>{@code estimate}：BYOK 通道，按 {@code AllowedModels} 的单价表本地估算，不是真实账单；</li>
@@ -157,6 +164,14 @@ public class TokenUsage {
 
     public void setCacheWriteTokens(Integer cacheWriteTokens) {
         this.cacheWriteTokens = cacheWriteTokens;
+    }
+
+    public java.math.BigDecimal getProviderCost() {
+        return providerCost;
+    }
+
+    public void setProviderCost(java.math.BigDecimal providerCost) {
+        this.providerCost = providerCost;
     }
 
     public String getCostSource() {

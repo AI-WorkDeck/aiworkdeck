@@ -49,6 +49,8 @@ class OpenRouterStallRequeueTest {
     private final List<String> bodies = new CopyOnWriteArrayList<>();
     private final CountDownLatch release = new CountDownLatch(1);
     private final CountDownLatch firstChunkSent = new CountDownLatch(1);
+    /** Appended to every later response before [DONE] (a final usage block, dev-board#2512). */
+    private volatile String laterUsage = "";
 
     @BeforeEach
     void start() throws IOException {
@@ -96,7 +98,7 @@ class OpenRouterStallRequeueTest {
             }
             byte[] ok = ("data: {\"id\":\"g2\",\"provider\":\"Cohere\",\"object\":\"chat.completion.chunk\","
                     + "\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"已建好开庭事项。\"},"
-                    + "\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n").getBytes(StandardCharsets.UTF_8);
+                    + "\"finish_reason\":\"stop\"}]}\n\n" + laterUsage + "data: [DONE]\n\n").getBytes(StandardCharsets.UTF_8);
             ex.sendResponseHeaders(200, ok.length);
             try (OutputStream os = ex.getResponseBody()) { os.write(ok); }
         });
@@ -294,5 +296,35 @@ class OpenRouterStallRequeueTest {
         advanceAndTick(s, 170);
         assertEquals(1, bodies.size());
         assertEquals(1, s.settled().getCount());
+    }
+
+    @Test
+    @DisplayName("复审 12 R12-2: after a stall requeue the second provider's usage.cost is not recorded (it leaves out the first, also billed, attempt)")
+    void aStallRequeueRecordsNoProviderCost() throws Exception {
+        laterUsage = "data: {\"id\":\"g2\",\"choices\":[],\"usage\":{\"prompt_tokens\":900,\"completion_tokens\":40,\"cost\":0.0021}}\n\n";
+        serve("DeepInfra", "\n\n");
+        TokenUsageService usage = mock(TokenUsageService.class);
+        SseEmitterService sse = mock(SseEmitterService.class);
+        AgentStreamHandler h = new AgentStreamHandler(sse, "conv-stall", usage, "1", 1L, "deepseek/deepseek-v4-flash", 0L);
+        CountDownLatch settled = new CountDownLatch(1);
+        h.setOnComplete(r -> settled.countDown());
+        h.setOnError(e -> settled.countDown());
+        h.armInactivityWatchdog(3600, 3600);
+        h.setStallRequeueAllowed(true);
+        OpenRouterStreamingChatModel model = new OpenRouterStreamingChatModel("sk-test",
+                "http://127.0.0.1:" + server.getAddress().getPort() + "/api/v1", "deepseek/deepseek-v4-flash",
+                Duration.ofSeconds(30), 32, null, null);
+        model.providerCostChannel = true;   // the test server is on 127.0.0.1
+        AgentOrchestrator.startGeneration(model, List.of(UserMessage.from("建一个开庭事项")), null, h);
+        assertTrue(firstChunkSent.await(10, TimeUnit.SECONDS));
+        long deadline = System.currentTimeMillis() + 5000;
+        while (!h.hasStreamedTokens() && System.currentTimeMillis() < deadline) Thread.sleep(20);
+        Thread.sleep(200);
+
+        assertTrue(h.checkStallRequeue(181));
+        assertTrue(settled.await(10, TimeUnit.SECONDS));
+        assertEquals(2, bodies.size());
+        verify(usage).recordUsage(eq(1L), eq(1L), eq("deepseek/deepseek-v4-flash"), any(), eq("conv-stall"),
+                any(), any(), org.mockito.ArgumentMatchers.<java.math.BigDecimal>isNull());
     }
 }

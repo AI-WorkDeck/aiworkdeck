@@ -420,23 +420,45 @@ public class AssignmentCost {
     private record Estimated(BigDecimal micros, String currency) {}
 
     /**
-     * 按 token 估算一次运行（先求和、只取整一次）。平台通道折成账户币种并乘加价（取不到汇率 = 算不出）；
+     * 估算一次运行。平台通道的行：OpenRouter 在流末尾回报了本次实扣（{@code providerCost}，dev-board#2512）就用它 ×
+     * 汇率 × 加价，逐行向上取整到微单位（与官网按次结算同一算法）；没回报的行照旧按 token 估（缓存输入按全价），先求和、只取整一次。
+     * 平台通道折成账户币种并乘加价；本机此刻没有汇率与加价就整体算不出（返回 null），不往低里猜。
      * 自带密钥是厂商美元价。任何一行的价钱算不出（模型不在价目表）就整体算不出：返回 null，绝不按 0 计。
      */
+    /**
+     * 这一行能按厂商回报的实扣估：有值，且有 token 的行实扣必须大于 0（复审 12 R12-1：有 token 却是 0，按没收到处理，
+     * 退回对账差分或 token 全价）。
+     */
+    static boolean reportedCharge(TokenUsage t) {
+        BigDecimal c = t.getProviderCost();
+        if (c == null) return false;
+        if (c.signum() > 0) return true;
+        int prompt = t.getPromptTokens() == null ? 0 : t.getPromptTokens();
+        int completion = t.getCompletionTokens() == null ? 0 : t.getCompletionTokens();
+        return c.signum() == 0 && prompt == 0 && completion == 0;
+    }
+
     private Estimated estimate(List<TokenUsage> rows, ModelPriceDisplayService.ChargedRate rate) {
         BigDecimal usd = BigDecimal.ZERO;
+        BigDecimal reportedMicros = BigDecimal.ZERO;   // 已乘汇率与加价
         boolean platform = false;
+        BigDecimal factor = factor(rate);
         for (TokenUsage t : rows) {
-            platform |= PlatformUsageAccountant.SOURCE_PLATFORM.equals(t.getCostSource());
+            boolean platformRow = PlatformUsageAccountant.SOURCE_PLATFORM.equals(t.getCostSource());
+            platform |= platformRow;
+            if (platformRow && reportedCharge(t) && factor != null) {
+                reportedMicros = reportedMicros.add(t.getProviderCost().multiply(BigDecimal.valueOf(1_000_000))
+                        .multiply(factor).setScale(0, RoundingMode.CEILING));
+                continue;
+            }
             BigDecimal cost = rowUsd(t);
             if (cost == null) return null;
             usd = usd.add(cost);
         }
         BigDecimal micros = usd.multiply(BigDecimal.valueOf(1_000_000));
         if (platform) {
-            BigDecimal factor = factor(rate);
             if (factor == null) return null;
-            return new Estimated(micros.multiply(factor).setScale(0, RoundingMode.CEILING),
+            return new Estimated(micros.multiply(factor).setScale(0, RoundingMode.CEILING).add(reportedMicros),
                     "CNY".equals(rate.currency()) ? "CNY" : "USD");
         }
         return new Estimated(micros.setScale(0, RoundingMode.CEILING), "USD");

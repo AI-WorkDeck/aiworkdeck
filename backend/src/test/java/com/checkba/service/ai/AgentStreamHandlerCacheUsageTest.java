@@ -25,7 +25,7 @@ class AgentStreamHandlerCacheUsageTest {
         handler.onCacheUsage(1000, 900, 0);
         handler.onComplete(Response.from(AiMessage.from("ok"), new TokenUsage(1000, 20)));
         verify(service).recordUsage(eq(1L), eq(1L), eq("deepseek/deepseek-v4-flash"), any(), eq("conv"),
-                eq(900), eq(0));
+                eq(900), eq(0), org.mockito.ArgumentMatchers.<java.math.BigDecimal>isNull());
     }
 
     @Test
@@ -37,7 +37,8 @@ class AgentStreamHandlerCacheUsageTest {
         handler.onNext("ok");
         handler.onComplete(Response.from(AiMessage.from("ok"), new TokenUsage(10, 2)));
         verify(service).recordUsage(eq(1L), eq(1L), eq("script"), any(), eq("conv"),
-                org.mockito.ArgumentMatchers.<Integer>isNull(), org.mockito.ArgumentMatchers.<Integer>isNull());
+                org.mockito.ArgumentMatchers.<Integer>isNull(), org.mockito.ArgumentMatchers.<Integer>isNull(),
+                org.mockito.ArgumentMatchers.<java.math.BigDecimal>isNull());
     }
 
     @Test
@@ -56,5 +57,19 @@ class AgentStreamHandlerCacheUsageTest {
             String json = String.valueOf(payload.getValue());
             org.junit.jupiter.api.Assertions.assertTrue(json.contains("\"platform\":" + platform), json);
         }
+    }
+
+    @Test
+    void providerCostReportedBeforeCompletionIsPassedToRecordUsage() {
+        TokenUsageService service = mock(TokenUsageService.class);
+        AgentStreamHandler handler = new AgentStreamHandler(mock(SseEmitterService.class), "conv",
+                service, "1", 1L, "deepseek/deepseek-v4-pro", 0L);
+        handler.setOnComplete(ignored -> {});
+        handler.onNext("ok");
+        handler.onCacheUsage(12000, 9000, 0);
+        handler.onProviderCost(new java.math.BigDecimal("0.0041235"));
+        handler.onComplete(Response.from(AiMessage.from("ok"), new TokenUsage(12000, 300)));
+        verify(service).recordUsage(eq(1L), eq(1L), eq("deepseek/deepseek-v4-pro"), any(), eq("conv"),
+                eq(9000), eq(0), eq(new java.math.BigDecimal("0.0041235")));
     }
 }

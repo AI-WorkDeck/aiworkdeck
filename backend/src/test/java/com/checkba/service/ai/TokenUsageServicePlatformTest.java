@@ -36,4 +36,23 @@ class TokenUsageServicePlatformTest {
         assertEquals(1000,capture.getAllValues().get(0).getPromptTokens());
         assertNull(capture.getAllValues().get(1).getCachedTokens());assertNull(capture.getAllValues().get(1).getCacheWriteTokens());
     }
+
+    @Test void platformRowsKeepTheProviderCostBesideTheTokensAndOtherRowsDoNot() {
+        // dev-board#2512: an amount next to the token counts; the reconciled cost and its source are unchanged
+        var repository=mock(TokenUsageRepository.class);
+        var models=mock(ChatModelFactory.class);
+        when(models.resolveProvider()).thenReturn(com.checkba.config.AiModelProperties.Provider.AWD_CLOUD);
+        var service=new TokenUsageService(repository,models,mock(PlatformUsageAccountant.class));
+        service.recordUsage(1L,2L,"deepseek/deepseek-v4-pro",new dev.langchain4j.model.output.TokenUsage(12000,300),"c",9000,0,
+                new java.math.BigDecimal("0.0041235"));
+        when(models.resolveProvider()).thenReturn(com.checkba.config.AiModelProperties.Provider.OPENROUTER);
+        service.recordUsage(1L,2L,"deepseek/deepseek-v4-pro",new dev.langchain4j.model.output.TokenUsage(12000,300),"c",9000,0,
+                new java.math.BigDecimal("0.0041235"));
+        var capture=ArgumentCaptor.forClass(TokenUsage.class);verify(repository,times(2)).save(capture.capture());
+        TokenUsage platform=capture.getAllValues().get(0), own=capture.getAllValues().get(1);
+        assertEquals(new java.math.BigDecimal("0.0041235"),platform.getProviderCost());
+        assertNull(platform.getCost(),"the reconciled cost stays empty until reconciliation");
+        assertEquals("platform",platform.getCostSource());
+        assertNull(own.getProviderCost(),"only platform rows carry it");
+    }
 }

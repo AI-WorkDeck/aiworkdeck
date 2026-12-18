@@ -480,6 +480,13 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
     /** 本轮上游回报的缓存读/写 token 数；null = 上游没回缓存字段。handler 每轮新建，不需跨轮清零。 */
     private volatile Integer cachedTokens;
     private volatile Integer cacheWriteTokens;
+    /** OpenRouter 回报的本次实扣（美元）；null = 没回或不是 OpenRouter 通道（dev-board#2512）。 */
+    private volatile java.math.BigDecimal providerCost;
+
+    @Override
+    public void onProviderCost(java.math.BigDecimal costUsd) {
+        this.providerCost = costUsd;
+    }
 
     /**
      * 上游供应商：同一个模型在 OpenRouter 上可能有十几家供应商，首字慢/断流常常只是某一家在排队。
@@ -1020,7 +1027,7 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         if (response.tokenUsage() != null) {
             tokenUsageService.recordUsage(
                 Long.parseLong(projectId), userId, modelId, response.tokenUsage(), conversationId,
-                cachedTokens, cacheWriteTokens
+                cachedTokens, cacheWriteTokens, providerCost
             );
         }
         
