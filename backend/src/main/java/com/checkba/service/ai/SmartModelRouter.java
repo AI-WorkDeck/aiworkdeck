@@ -46,6 +46,12 @@ public class SmartModelRouter {
 
     public static final String AUTO_MODEL_ID = "auto";
 
+    /** Closed-weight region rule (item 302). Field-injected; callers that build this router by hand get the shipped lists. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AiRegionPolicy regionPolicy = AiRegionPolicy.withDefaults();
+
+    void setRegionPolicyForTest(AiRegionPolicy p) { this.regionPolicy = p; }
+
     /** 与 {@link ContextAssemblerService} 保持同口径的视觉图片后缀集合。 */
     private static final Set<String> VISION_IMAGE_EXTENSIONS = Set.of(
             "png", "jpg", "jpeg", "webp", "gif", "bmp");
@@ -149,6 +155,10 @@ public class SmartModelRouter {
         AllowedModels selected = claudeDefault
                 ? (tier == Tier.DEEP || hasImage ? AllowedModels.KIMI_K3 : AllowedModels.DEEPSEEK_V4_PRO)
                 : selectModel(tier, hasImage, region, agentMode, skills, safeMessage);
+        // Auto picks only models the closed-weight region rule allows (item 302): otherwise the open-weight pick
+        if (!claudeDefault && regionPolicy != null && !regionPolicy.allowsByok(selected.getModelId())) {
+            selected = selectModel(tier, hasImage, AllowedModels.Region.GLOBAL, agentMode, skills, safeMessage);
+        }
         String effort = selectReasoningEffort(tier, selected, skills, safeMessage);
 
         return new RouteDecision(

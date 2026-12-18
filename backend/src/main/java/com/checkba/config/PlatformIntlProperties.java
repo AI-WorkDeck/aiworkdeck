@@ -9,7 +9,6 @@ import org.springframework.stereotype.Component;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -24,8 +23,6 @@ import java.util.Map;
 @ConfigurationProperties(prefix = "platform.intl")
 public class PlatformIntlProperties {
 
-    /** Closed-weight prefixes hidden from the intl picker and Auto; an explicit pick of one falls back to the default. */
-    private List<String> blockedModelPrefixes = new ArrayList<>(List.of("anthropic/", "openai/", "google/"));
     /** Default and Auto (non-deep) model. */
     private String defaultModel = "deepseek/deepseek-v4-pro";
     /** Auto's higher tier (deep reasoning, images). */
@@ -40,8 +37,6 @@ public class PlatformIntlProperties {
     /** Per-model {@code provider.only} allow-list (keys are model ids; yml keys need "[...]"). */
     private Map<String, List<String>> onlyProviders = new LinkedHashMap<>();
 
-    public List<String> getBlockedModelPrefixes() { return blockedModelPrefixes; }
-    public void setBlockedModelPrefixes(List<String> v) { this.blockedModelPrefixes = v; }
     public String getDefaultModel() { return defaultModel; }
     public void setDefaultModel(String v) { this.defaultModel = v; }
     public String getDeepModel() { return deepModel; }
@@ -55,12 +50,12 @@ public class PlatformIntlProperties {
     public Map<String, List<String>> getOnlyProviders() { return onlyProviders; }
     public void setOnlyProviders(Map<String, List<String>> v) { this.onlyProviders = v; }
 
+    /**
+     * Closed-weight family (Anthropic, OpenAI, Google, {@code ~} aliases included). Whether such a model is offered is
+     * decided by {@link com.checkba.service.ai.AiRegionPolicy} (item 302), which replaced the fixed prefix list.
+     */
     public boolean isBlocked(String modelId) {
-        if (modelId == null || blockedModelPrefixes == null) return false;
-        // OpenRouter "latest" aliases carry a leading ~ (~anthropic/claude-sonnet-latest)
-        String id = modelId.trim().toLowerCase(Locale.ROOT).replaceFirst("^~+", "");
-        return blockedModelPrefixes.stream().anyMatch(p -> p != null && !p.isBlank()
-                && id.startsWith(p.trim().toLowerCase(Locale.ROOT)));
+        return com.checkba.service.ai.AiRegionPolicy.isClosedWeight(modelId);
     }
 
     public List<String> only(String modelId) {

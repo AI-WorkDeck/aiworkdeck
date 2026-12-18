@@ -251,6 +251,7 @@ export default {
   "modelsLoading": "正在載入模型…",
   "modelsLoadFailed": "模型清單沒有載入，請檢查網路後重試。",
   "networkBasis": "網路判定：{basis}",
+  "modelsRegionLimited": "部分模型在你所在的地區無法使用。",
   "modelPriceUnitCny": "單位：元 / 百萬 tokens，前為輸入、後為輸出",
   "modelPriceUnitUsd": "單位：美元 / 百萬 tokens，前為輸入、後為輸出",
   "modelPriceChargedCny": "實付價：廠商美元標價 × 帳戶扣費匯率 {rate}",

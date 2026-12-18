@@ -251,6 +251,7 @@ export default {
   "modelsLoading": "モデルを読み込んでいます…",
   "modelsLoadFailed": "モデル一覧を読み込めませんでした。接続を確認して再試行してください。",
   "networkBasis": "ネットワーク確認: {basis}",
+  "modelsRegionLimited": "一部のモデルはお住まいの地域ではご利用いただけません。",
   "modelPriceUnitCny": "単位: 100 万トークンあたり CNY、入力 / 出力",
   "modelPriceUnitUsd": "単位: 100万トークンあたりの米ドル、入力 / 出力",
   "modelPriceChargedCny": "請求価格: ベンダーの米ドル表示価格 × アカウント請求レート {rate}",

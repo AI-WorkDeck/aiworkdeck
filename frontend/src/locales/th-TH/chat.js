@@ -251,6 +251,7 @@ export default {
   "modelsLoading": "กำลังโหลดโมเดล…",
   "modelsLoadFailed": "โหลดรายการโมเดลไม่ได้ ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง",
   "networkBasis": "ตรวจสอบเครือข่าย: {basis}",
+  "modelsRegionLimited": "บางโมเดลไม่พร้อมใช้งานในภูมิภาคของคุณ",
   "modelPriceUnitCny": "หน่วย: CNY ต่อ 1M โทเค็น (อินพุต / เอาต์พุต)",
   "modelPriceUnitUsd": "หน่วย: USD ต่อ 1M โทเค็น, อินพุต / เอาต์พุต",
   "modelPriceChargedCny": "ราคาที่คิด: ราคาแนะนำ USD ของผู้ให้บริการ × อัตราเรียกเก็บบัญชี {rate}",

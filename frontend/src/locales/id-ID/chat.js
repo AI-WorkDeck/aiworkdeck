@@ -251,6 +251,7 @@ export default {
   "modelsLoading": "Memuat model…",
   "modelsLoadFailed": "Daftar model tidak dapat dimuat. Periksa koneksi Anda lalu coba lagi.",
   "networkBasis": "Pemeriksaan jaringan: {basis}",
+  "modelsRegionLimited": "Beberapa model tidak tersedia di wilayah Anda.",
   "modelPriceUnitCny": "Satuan: CNY per 1M token, input / output",
   "modelPriceUnitUsd": "Satuan: USD per 1M token, input / output",
   "modelPriceChargedCny": "Harga yang dibebankan: harga daftar USD vendor × tarif penagihan akun {rate}",

@@ -314,7 +314,7 @@
              <ChatMoreMenu v-if="showMoreMenu"
                 :mode-id="currentModeId" :local-only="isLocalOnlyProvider"
                 :model-name="currentModelName" :model-groups="modelGroups" :current-model-id="currentModelId"
-                :price-display="modelPriceDisplay" :network-region-basis="networkRegionBasis" :models-state="modelsState"
+                :price-display="modelPriceDisplay" :network-region-basis="networkRegionBasis" :region-limited="modelsRegionLimited" :models-state="modelsState"
                 :suggestion-available="!!chatSuggestions.available" :suggestion-enabled="!!suggestionEnabled"
                 :decision-assist-enabled="!!decisionAssistEnabled" :decision-assist-available="decisionAssistAvailable"
                 @close="closeMoreMenuByKey" @set-mode="setModeById" @select-model="selectModel" @retry-models="refreshChangedAiState"
@@ -1030,6 +1030,7 @@
 
 <script>
 import { newConversationId } from '@/utils/conversationId.js'
+import { showRegionNotice, announceSavedModelFallback } from '@/utils/modelRegion.js'
 import { errorText } from '@/utils/errorToast.js'
 import { selectableChatSkills } from '@/utils/chatSelectableSkills.mjs'
 import { getPendingAgentRestarts, resumeAgentRestart, getCloudAccountGeneration, getTurnCost } from '@/services/api.js'
@@ -1755,6 +1756,8 @@ export default {
     // 网络区域判定依据（后端本机 JVM 信号判的，不是官网回传、也不是 navigator.language）：
     // 境内清单里不含国际档模型，这句人读的判据用来解释「国际模型为什么不见了」
     const networkRegionBasis = ref('')
+    // item 302: some closed-weight models were hidden for region reasons (one line in the model menu)
+    const modelsRegionLimited = ref(false)
     // 价格显示口径（dev-board#853）：实付价（平台通道，站点币种）还是厂商美元标价，
     // 由后端按供应商与官网扣费汇率决定，前端只负责写出来（见 ModelSelectorDropdown）
     const modelPriceDisplay = ref(null)
@@ -1889,6 +1892,7 @@ export default {
         availableModels.value = list
         defaultModelId.value = res?.defaultModel || ''
         networkRegionBasis.value = res?.networkRegionBasis || ''
+        modelsRegionLimited.value = showRegionNotice(res)
         modelPriceDisplay.value = res?.priceDisplay || null
 
         if (!list.length) {
@@ -1921,6 +1925,8 @@ export default {
 
         applyModelSelection(fallbackId)
         persistModelId(fallbackId)
+        // item 302: a saved closed-weight pick the region rule removed falls back silently
+        if (!announceSavedModelFallback(saved)) return
         if (saved) {
           // 存过的模型已不在可用集合（被移出白名单，或换了网络区域后拿不到国际档）：
           // 换了模型就必须说一声，静默改计价对象是这次要修的老毛病
@@ -5537,6 +5543,7 @@ export default {
        refreshChangedAiState,
        modelPriceDisplay,
        networkRegionBasis,
+       modelsRegionLimited,
        currentModelVision,
        // 「⋯」菜单与第一屏常用任务（dev-board#2460）
        showMoreMenu,

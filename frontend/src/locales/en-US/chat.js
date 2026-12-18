@@ -267,6 +267,7 @@ export default {
   modelsLoading: 'Loading models…',
   modelsLoadFailed: 'Couldn\'t load the model list. Check your connection and try again.',
   networkBasis: 'Network check: {basis}',
+  modelsRegionLimited: "Some models aren't available in your region.",
   // Pricing (dev-board#853): two numbers per row; unit, basis and tier meaning live in the footnote
   modelPriceUnitCny: 'Unit: CNY per 1M tokens, input / output',
   modelPriceUnitUsd: 'Unit: USD per 1M tokens, input / output',

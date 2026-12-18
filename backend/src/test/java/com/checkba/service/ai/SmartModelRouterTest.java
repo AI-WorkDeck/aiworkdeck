@@ -21,6 +21,11 @@ import static org.junit.jupiter.api.Assertions.*;
 class SmartModelRouterTest {
 
     private final SmartModelRouter router = new SmartModelRouter();
+    {
+        // these cases exercise tiering for a user whose country allows closed-weight models (item 302); the denied
+        // case is covered in AiRegionPolicyTest
+        router.setRegionPolicyForTest(AiRegionFixtures.observed("US"));
+    }
 
     private static AiAgentController.ContextItem fileItem(String id, String name, String fileType) {
         AiAgentController.ContextItem item = new AiAgentController.ContextItem();

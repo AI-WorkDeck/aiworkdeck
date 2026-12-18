@@ -63,6 +63,10 @@ public class PlatformAiKeyService {
         this.accountService = accountService;
     }
 
+    /** Closed-weight region rule (item 302): each key exchange refreshes this user's observed region. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AiRegionPolicy regionPolicy;
+
     /** 解出来的可用密钥。 */
     public record Resolved(String apiKey, String fingerprint, Double limitUsd,
                            String provider, String baseUrl, String defaultModel) {
@@ -194,6 +198,7 @@ public class PlatformAiKeyService {
         entity.setFetchedAt(now);
         entity.setLastVerifiedAt(now);
         keyRepository.save(entity);
+        if (regionPolicy != null) regionPolicy.record(userId, body.get("aiRegion"));
         log.info("已为用户 {} 取得平台 AI 通道密钥（指纹 {}）", userId, entity.getKeyFingerprint());
     }
 

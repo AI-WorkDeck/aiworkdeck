@@ -27,7 +27,7 @@
       </component>
       <ModelSelectorDropdown v-if="modelOpen" placement="down"
         :groups="modelGroups" :current-model-id="currentModelId"
-        :price-display="priceDisplay" :network-region-basis="networkRegionBasis"
+        :price-display="priceDisplay" :network-region-basis="networkRegionBasis" :region-limited="regionLimited"
         :empty-state="modelsState" @select="m => { modelOpen = false; $emit('select-model', m) }" @retry="$emit('retry-models')" />
     </view>
     <component :is="'button'" type="button" class="more-item more-rules" @click="$emit('edit-rules')">{{ $t('chat.moreEditRules') }}</component>
@@ -57,6 +57,7 @@ export default {
     currentModelId: { type: String, default: '' },
     priceDisplay: { type: Object, default: null },
     networkRegionBasis: { type: String, default: '' },
+    regionLimited: { type: Boolean, default: false },
     modelsState: { type: String, default: 'loading' },
     suggestionAvailable: { type: Boolean, default: false },
     suggestionEnabled: { type: Boolean, default: false },

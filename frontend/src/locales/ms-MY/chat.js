@@ -251,6 +251,7 @@ export default {
   "modelsLoading": "Memuatkan model…",
   "modelsLoadFailed": "Senarai model tidak dapat dimuatkan. Semak sambungan anda dan cuba lagi.",
   "networkBasis": "Semakan rangkaian: {basis}",
+  "modelsRegionLimited": "Sesetengah model tidak tersedia di rantau anda.",
   "modelPriceUnitCny": "Unit: CNY setiap 1M token, input / output",
   "modelPriceUnitUsd": "Unit: USD setiap 1M token, input / output",
   "modelPriceChargedCny": "Harga dicaj: harga senarai USD vendor × kadar bil akaun {rate}",

@@ -920,7 +920,7 @@ public class ChatModelFactory {
         // 而平台通道用的是官网 provision 的 key，两者不能混
         if (provider == AiModelProperties.Provider.AWD_CLOUD) {
             return new ResolvedTarget(AiModelProperties.Provider.AWD_CLOUD,
-                    resolvePlatformModel(targetModel, logFallback));
+                    guardPlatform(resolvePlatformModel(targetModel, logFallback)));
         }
 
         // 显式选了本地档时必须先于白名单短路判定：那是在明确表达「内容不出这台机器」，
@@ -936,7 +936,7 @@ public class ChatModelFactory {
         }
 
         if (AllowedModels.isAllowed(targetModel)) {
-            return new ResolvedTarget(AiModelProperties.Provider.OPENROUTER, targetModel);
+            return new ResolvedTarget(AiModelProperties.Provider.OPENROUTER, guardByok(targetModel));
         }
 
         // 供应商为 OPENROUTER 时，空/非白名单的 modelId 统一走 OpenRouter 默认模型，
@@ -947,11 +947,49 @@ public class ChatModelFactory {
                 log.warn("Model '{}' is not in the allowed list, falling back to OpenRouter default: {}",
                         targetModel, defaultModel);
             }
-            return new ResolvedTarget(AiModelProperties.Provider.OPENROUTER, defaultModel);
+            return new ResolvedTarget(AiModelProperties.Provider.OPENROUTER, guardByok(defaultModel));
         }
 
         // 剩下只有 OLLAMA 一档（本地/实验，只支持 ASK 模式）
         return new ResolvedTarget(AiModelProperties.Provider.OLLAMA, resolveOllamaModelName());
+    }
+
+    // ==================== closed-weight region rule (item 302) ====================
+
+    /** Region policy. Field-injected: tests build this class by hand (null = shipped lists, no observed region). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AiRegionPolicy aiRegionPolicy;
+
+    void setAiRegionPolicyForTest(AiRegionPolicy p) { this.aiRegionPolicy = p; }
+
+    public AiRegionPolicy regionPolicy() {
+        AiRegionPolicy p = aiRegionPolicy;
+        if (p == null) aiRegionPolicy = p = AiRegionPolicy.withDefaults();
+        return p;
+    }
+
+    /**
+     * Final guard on the platform channel: a closed-weight id the rule denies is never sent (intl default instead).
+     * cn (Bailian) has no closed-weight models and is left alone.
+     */
+    private String guardPlatform(String modelId) {
+        if (!AiRegionPolicy.isClosedWeight(modelId) || regionPolicy().allowsPlatform(modelId)) return modelId;
+        if (platformAiChannel != null && platformAiChannel.isBailian()) return modelId;
+        String fallback = intlDefaultModel();
+        log.info("Model {} is not available in this region, using {}", modelId, fallback);
+        return fallback;
+    }
+
+    /**
+     * Final guard for BYOK: a closed-weight id the country list denies is replaced by the BYOK default, and if that is
+     * denied too, by the shipped open-weight default.
+     */
+    public String guardByok(String modelId) {
+        if (regionPolicy().allowsByok(modelId)) return modelId;
+        String fallback = AllowedModels.canonicalModelId(getSetting("ai.defaultModel", aiModelProperties.getOpenRouter().getDefaultModel()));
+        if (!AllowedModels.isAllowed(fallback) || !regionPolicy().allowsByok(fallback)) fallback = AllowedModels.DEEPSEEK_V4_FLASH.getModelId();
+        log.info("Model {} is not available in this region, using {}", modelId, fallback);
+        return fallback;
     }
 
     /** 本轮真正生效的模型 id（不打回落警告）。能力判定一律用它，不要用请求里那个。 */
@@ -1077,8 +1115,9 @@ public class ChatModelFactory {
                     ? getSetting("ai.defaultModel", aiModelProperties.getOpenRouter().getDefaultModel()) : targetModel;
             return platformModelCatalog.resolve(requested);
         }
-        // intl account is restricted to open-weight models: never send a closed-weight id even without a catalogue
-        if (intlProps().isBlocked(targetModel) && (platformAiChannel == null || !platformAiChannel.isBailian())) {
+        // intl: never send a closed-weight id the region rule denies, even without a catalogue (item 302)
+        if (AiRegionPolicy.isClosedWeight(targetModel) && !regionPolicy().allowsPlatform(targetModel)
+                && (platformAiChannel == null || !platformAiChannel.isBailian())) {
             return AllowedModels.canonicalModelId(intlProps().getDefaultModel().trim());
         }
         if (AllowedModels.isAllowed(targetModel)) return targetModel;

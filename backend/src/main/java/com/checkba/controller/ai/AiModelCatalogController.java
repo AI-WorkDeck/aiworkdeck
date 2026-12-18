@@ -55,6 +55,12 @@ public class AiModelCatalogController {
     /** 可空：为 null 时一律按厂商美元标价显示（既有单测与不关心价格口径的调用方走这条）。 */
     private final ModelPriceDisplayService priceDisplayService;
 
+    /** Closed-weight region rule (item 302). Field-injected; hand-built controllers get the shipped lists. */
+    @Autowired(required = false)
+    private com.checkba.service.ai.AiRegionPolicy regionPolicy = com.checkba.service.ai.AiRegionPolicy.withDefaults();
+
+    void setRegionPolicyForTest(com.checkba.service.ai.AiRegionPolicy p) { this.regionPolicy = p; }
+
     public AiModelCatalogController(NetworkRegionService networkRegionService,
                                     ChatModelFactory chatModelFactory) {
         this(networkRegionService, chatModelFactory, null);
@@ -104,7 +110,14 @@ public class AiModelCatalogController {
         double factor = rate != null ? rate.factor() : 1.0;
 
         List<Map<String, Object>> models = new ArrayList<>();
+        // BYOK: closed-weight models only where the country list allows them (item 302)
+        com.checkba.service.ai.AiRegionPolicy policy = regionPolicy;
+        int regionHidden = 0;
         for (AllowedModels m : AllowedModels.availableIn(region)) {
+            if (!policy.allowsByok(m.getModelId())) {
+                regionHidden++;
+                continue;
+            }
             // 价格取首档：选择器里展示的是「起步单价」，分档模型靠 tiered 让 UI 提示
             // 「长上下文单价更高」。把整张档位表下发给前端没有消费者，也会让 UI 想去自己算钱
             // （真花的钱只以平台对账为准，见 PlatformUsageAccountant）。
@@ -138,9 +151,16 @@ public class AiModelCatalogController {
         body.put("networkRegionBasis", "");
         // 默认模型必须由工厂解析：DB 的 ai.defaultModel 优先于 yml，
         // 前端自己挑「清单第一条」会和实际发出去的模型不一致
-        body.put("defaultModel", chatModelFactory.resolveDefaultModel());
+        String defaultModel = chatModelFactory.resolveDefaultModel();
+        if (!policy.allowsByok(defaultModel)) {
+            // a denied default falls back silently to the first model still offered
+            defaultModel = models.isEmpty() ? defaultModel : String.valueOf(models.get(0).get("id"));
+        }
+        body.put("defaultModel", defaultModel);
         body.put("priceDisplay", priceDisplay(provider, rate));
         body.put("models", models);
+        // the picker shows "Some models aren't available in your region." only when this is true
+        body.put("regionLimited", regionHidden > 0);
         return ResponseEntity.ok(body);
     }
 
@@ -178,6 +198,7 @@ public class AiModelCatalogController {
         body.put("networkRegionMode", "provider"); body.put("networkRegionBasis", "");
         body.put("defaultModel", chatModelFactory.resolveDefaultModel()); body.put("priceDisplay", display);
         body.put("models", models);
+        body.put("regionLimited", catalog.regionHidden() > 0);
         return ResponseEntity.ok(body);
     }
 

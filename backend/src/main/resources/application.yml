@@ -907,15 +907,11 @@ litviz:
 # 国际站平台通道（OpenRouter + 官网下发的 key）的模型与数据保护策略（2026-12-17 GM 批准，长期设置）。
 # 国际站 OpenRouter 账户只能用开放权重模型：闭源权重（Anthropic/Google/OpenAI）一律以
 # "violation of provider Terms Of Service" 403 拒绝。默认 DeepSeek V4 Pro，高档 Kimi K3，辅助调用 DeepSeek V4 Flash。
-# 国内站（百炼）不读这一段。
+# 国内站（百炼）不读这一段。闭源权重模型族是否提供由 ai.region（下方）与官网 aiRegion 决定（item 302），不再是固定前缀表。
 # 国际站每个请求都带：provider.zdr=true、data_collection=deny、only（下表，按模型）、ignore（中国大陆主机，含模型厂商自家 API）。
 # only 名单 2026-12-17 按 OpenRouter /api/v1/endpoints/zdr 核对（每家都有 ZDR 端点）。
 platform:
   intl:
-    blocked-model-prefixes:
-      - anthropic/
-      - openai/
-      - google/
     default-model: deepseek/deepseek-v4-pro
     deep-model: moonshotai/kimi-k3
     fallback-model: x-ai/grok-4.3
@@ -926,3 +922,10 @@ platform:
       "[moonshotai/kimi-k3]": [Together, Fireworks, Amazon Bedrock, Nebius, DeepInfra, Parasail, BaseTen]
       "[x-ai/grok-4.3]": [xAI]
       "[deepseek/deepseek-v4-flash]": [DeepInfra, Azure]
+
+# 闭源权重模型（Anthropic / OpenAI / Google，含 ~ 别名）的区域规则（item 302，2026-12-17 GM 批准）。
+# 官网 lib/platform-ai/ai-region.ts 是事实来源（开关 + 国家清单 + 服务端看到的国家），这里是桌面端的离线副本，
+# 只能收窄：平台通道再核一遍国家；自带 key 用官网最近一次换 key 时看到的国家，没有就拒绝。国家清单默认值在
+# AiRegionProperties.defaultCountries()（附各厂商支持国家页地址与抓取日期），要覆盖时写 ai.region.countries.<family>。
+ai.region:
+  cache-ttl-hours: 24

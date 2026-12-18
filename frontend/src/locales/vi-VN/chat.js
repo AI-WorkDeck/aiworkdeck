@@ -251,6 +251,7 @@ export default {
   "modelsLoading": "Đang tải mô hình…",
   "modelsLoadFailed": "Không tải được danh sách mô hình. Hãy kiểm tra kết nối rồi thử lại.",
   "networkBasis": "Kiểm tra mạng: {basis}",
+  "modelsRegionLimited": "Một số mô hình không khả dụng tại khu vực của bạn.",
   "modelPriceUnitCny": "Đơn vị: CNY trên 1 triệu token, đầu vào / đầu ra",
   "modelPriceUnitUsd": "Đơn vị: USD mỗi 1M token, đầu vào / đầu ra",
   "modelPriceChargedCny": "Giá tính phí: giá niêm yết USD của nhà cung cấp × tỷ suất thanh toán tài khoản {rate}",

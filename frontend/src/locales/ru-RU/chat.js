@@ -251,6 +251,7 @@ export default {
   "modelsLoading": "Загрузка моделей…",
   "modelsLoadFailed": "Не удалось загрузить список моделей. Проверьте подключение и повторите попытку.",
   "networkBasis": "Проверка сети: {basis}",
+  "modelsRegionLimited": "Некоторые модели недоступны в вашем регионе.",
   "modelPriceUnitCny": "Единица: CNY за 1 млн токенов, ввод / вывод",
   "modelPriceUnitUsd": "Единица: USD за 1 млн токенов, ввод / вывод",
   "modelPriceChargedCny": "Начисляемая цена: базовая цена поставщика в USD × тарифный коэффициент аккаунта {rate}",

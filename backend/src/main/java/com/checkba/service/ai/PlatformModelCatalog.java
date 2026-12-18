@@ -28,14 +28,31 @@ public class PlatformModelCatalog {
     public record Model(String id, String name, String vendor, int contextLength, int maxOutputTokens,
                         boolean supportsTools, boolean supportsVision, double inputPricePerMillion,
                         double outputPricePerMillion, boolean tiered) {}
+    /** @param regionHidden closed-weight models left out for region reasons (item 302), drives the picker notice */
     public record Catalog(String provider, String currency, String defaultModel,
-                          double marginMultiplier, List<Model> models) {}
+                          double marginMultiplier, List<Model> models, int regionHidden) {
+        public Catalog(String provider, String currency, String defaultModel, double marginMultiplier, List<Model> models) {
+            this(provider, currency, defaultModel, marginMultiplier, models, 0);
+        }
+    }
 
     /** International channel policy (platform.intl). Field-injected: tests build this class by hand. */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.config.PlatformIntlProperties intlProperties;
 
     void setIntlPropertiesForTest(com.checkba.config.PlatformIntlProperties p) { this.intlProperties = p; }
+
+    /** Closed-weight region rule (item 302). Field-injected; null = the shipped lists with no observed region. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AiRegionPolicy regionPolicy;
+
+    void setRegionPolicyForTest(AiRegionPolicy p) { this.regionPolicy = p; }
+
+    private AiRegionPolicy region() {
+        AiRegionPolicy p = regionPolicy;
+        if (p == null) regionPolicy = p = AiRegionPolicy.withDefaults();
+        return p;
+    }
 
     private com.checkba.config.PlatformIntlProperties intl() {
         return intlProperties != null ? intlProperties : com.checkba.config.PlatformIntlProperties.defaults();
@@ -103,6 +120,7 @@ public class PlatformModelCatalog {
         Object raw = body.get(bailian ? "models" : "data");
         if (!(raw instanceof List<?> items)) throw new IllegalArgumentException("models");
         List<Model> models = new ArrayList<>();
+        int regionHidden = 0;
         for (Object item : items) {
             if (!(item instanceof Map<?, ?> row) || !(row.get("id") instanceof String id) || id.isBlank()) continue;
             String name = row.get("name") instanceof String value ? value : id;
@@ -113,8 +131,12 @@ public class PlatformModelCatalog {
                         Boolean.TRUE.equals(row.get("supportsTools")), Boolean.TRUE.equals(row.get("supportsVision")),
                         number(row.get("inputPricePerMillion")), number(row.get("outputPricePerMillion")), Boolean.TRUE.equals(row.get("tiered"))));
             } else {
-                // closed-weight families are refused on our OpenRouter account: not offered on intl
-                if (intl().isBlocked(id)) continue;
+                // closed-weight families: only where the region rule allows them (item 302); all switches off = none
+                AiRegionPolicy.Verdict verdict = region().platform(id);
+                if (verdict != AiRegionPolicy.Verdict.ALLOWED) {
+                    if (verdict == AiRegionPolicy.Verdict.REGION) regionHidden++;
+                    continue;
+                }
                 Map<?, ?> architecture = row.get("architecture") instanceof Map<?, ?> map ? map : Map.of();
                 if (!(architecture.get("output_modalities") instanceof List<?> outputs) || !outputs.contains("text")) continue;
                 Map<?, ?> price = row.get("pricing") instanceof Map<?, ?> map ? map : Map.of();
@@ -142,7 +164,7 @@ public class PlatformModelCatalog {
                         .map(Model::id).findFirst().orElse(models.get(0).id()));
         double margin = validPrice(body.get("marginMultiplier")) ? number(body.get("marginMultiplier")) : 1;
         String currency = body.get("currency") instanceof String c && !c.isBlank() ? c : (bailian ? "CNY" : "USD");
-        return new Catalog(bailian ? "bailian" : "openrouter", currency, defaultModel, margin, List.copyOf(models));
+        return new Catalog(bailian ? "bailian" : "openrouter", currency, defaultModel, margin, List.copyOf(models), regionHidden);
     }
 
     /** 国际站平台 AI 在官网未指定默认模型时的默认（开放权重 DeepSeek V4 Pro，配置见 platform.intl）。 */
@@ -160,8 +182,8 @@ public class PlatformModelCatalog {
         Catalog catalog = current();
         String id = AllowedModels.canonicalModelId(requested);
         if (catalog.models().stream().anyMatch(m -> m.id().equals(id))) return id;
-        // an explicit or saved pick of a closed-weight model falls back to the intl default, not an error
-        if ("openrouter".equals(catalog.provider()) && intl().isBlocked(id)) {
+        // an explicit or saved pick of a closed-weight model the region rule denies falls back to the intl default, silently
+        if ("openrouter".equals(catalog.provider()) && !region().allowsPlatform(id)) {
             log.info("Model {} is not offered on the international platform, using {}", id, catalog.defaultModel());
             return catalog.defaultModel();
         }

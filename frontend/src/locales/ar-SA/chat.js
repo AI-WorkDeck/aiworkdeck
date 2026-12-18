@@ -251,6 +251,7 @@ export default {
   "modelsLoading": "جارٍ تحميل النماذج…",
   "modelsLoadFailed": "تعذّر تحميل قائمة النماذج. تحقّق من الاتصال ثم أعد المحاولة.",
   "networkBasis": "فحص الشبكة: {basis}",
+  "modelsRegionLimited": "بعض النماذج غير متاحة في منطقتك.",
   "modelPriceUnitCny": "الوحدة: CNY لكل مليون رمز، إدخال / إخراج",
   "modelPriceUnitUsd": "الوحدة: دولار أمريكي لكل مليون رمز، إدخال / إخراج",
   "modelPriceChargedCny": "السعر المُحتسب: سعر القائمة بالدولار من المورد × معدل فوترة الحساب {rate}",
