@@ -41,6 +41,9 @@ function view() {
     hasAnyRedline: () => true, hasParagraphSpanningDeletion: () => false,
     agentViewPending: null,
     tableFail: message => ({ success: false, message }),
+    // dev-board#2305: anchor/selection writes take the intact-model route; these fixtures only read
+    AGENT_INTACT_WRITES: new Set(['replace_at_position', 'replace_selection', 'delete_selection']), layoutHidesChanges: () => false,
+    FINAL_TEXT_READ_ACTIONS: new Set(['get_document_text']), noteAgentModelRouteWrite() {},
   })
   vm.runInContext(slice('const REVISION_VIEWS = ', '// 批注插入不该被记成修订') + declaration('runRevisionResolution')
     + declaration('runAgentCommandInMarginView') + 'const AGENT_VIEW_EXEMPT = {};\n'

@@ -16,7 +16,9 @@ function setup(initial = '30日', around = { before: '', after: '' }, paragraph 
       getBookmarks: () => ({ hasByName: n => bookmarks.has(n), getByName: n => bookmarks.get(n), getElementNames: () => [...bookmarks.keys()] }),
       getText: () => story, setPropertyValue() {},
     }, selectVisibly: () => selected, contextAround: () => around,
-    paragraphTextOf: () => paragraph ?? text, applyMinimalRedline: (_, value) => { writes++; text = value; return true },
+    paragraphTextOf: () => paragraph ?? text, finalParagraphTextOf: () => paragraph ?? text,
+    shownString: range => String(range.getString()),   // dev-board#2305: no layout hiding in these fixtures
+    applyMinimalRedline: (_, value) => { writes++; text = value; return true },
     hiddenViewTracked: () => false,
   })
   vm.runInContext(source.slice(source.indexOf('function rangeCrossesHiddenDeletion'), source.indexOf('// A failed or missing read counts as a break')), realm)   // real range writer, plain path (db#2244)
