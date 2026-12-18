@@ -30,6 +30,7 @@ export function bridgeError(code, message) {
  *   ocr: false                             #2409 之前的宿主：cost / tableCost 不带 ocr（默认带 'billed_separately'，contract-changes 29）
  *   excludedRuns: n                        tableCost.excludedRuns：别的币种、没加进 cents 的运行个数（默认 0，contract-changes 30）
  *   download: 'saved' | 'cancelled' | 'failed' | 'started'   files.download 的结局（默认 'started'：网页版，立刻回复、不带 saved）
+ *   extract.estimate / ui.openSettings（film r2 宿主新增）默认有；unknown: ['extract.estimate', 'ui.openSettings'] 模拟老宿主
  *
  * 答案里可带 value.check: { note }（引文没直接写明答案，contract-changes 24）与
  * conflict: { kind: 'amended', quotes }（quotes 只放被修改的原条款，可为空，contract-changes 23），原样写进单元格。
@@ -189,6 +190,16 @@ export function createFakeHost(opts = {}) {
       case 'storage.set': o.kv[params.key] = params.value; return {}
       case 'events.subscribe': case 'events.unsubscribe': return { subscribed: [] }
       case 'ui.openFile': case 'ui.toast': return {}
+      // film r2 宿主新增（fix-host-brief #7）：打开设置的某一节；老宿主用 unknown: ['ui.openSettings'] 模拟
+      case 'ui.openSettings': if (params.section !== 'ocr') throw bridgeError('invalid_params', 'Unknown section'); return {}
+      // film r2 宿主新增（fix-host-brief #5）：运行前的预估，与 extract.start 同一算法，只读
+      case 'extract.estimate': {
+        const files = params.fileIds || params.files || []
+        const cols = params.columns || []
+        if (!files.length || !cols.length) throw bridgeError('invalid_params', 'Nothing to estimate')
+        const calls = files.length * Math.max(1, Math.ceil(cols.length / 10))
+        return { calls, cents: Math.round(calls * o.centsPerCall * 100) / 100, currency: o.currency, approximate: true }
+      }
       case 'files.download':
         // 桌面版等另存为对话框有了结果才回复：存好 saved:true（宿主自己提示存在哪里），关掉对话框报 cancelled
         if (o.download === 'cancelled') throw bridgeError('cancelled', 'Save cancelled')

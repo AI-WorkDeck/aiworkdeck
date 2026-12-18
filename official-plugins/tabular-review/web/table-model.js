@@ -461,6 +461,17 @@
     return '';
   }
 
+  /**
+   * 位置标签的文字：页码写「第 N 页」，纯数字的编号段落（英文合同的 5.1 / 10.1）写成「第 5.1 条」/「Clause 5.1」，
+   * 导出时不再是一个像数字的文本（WPS / Excel 会标“以文本形式存储的数字”，film r2 #19）；其余（第九条、Section 9.1）原样
+   */
+  function whereText(w, t) {
+    if (!w) return '';
+    if (w.page) return t('panel.src.page', { p: w.page });
+    if (w.clause && /^\d+(\.\d+)*$/.test(w.clause)) return t('panel.src.clause', { n: w.clause });
+    return w.clause || '';
+  }
+
   /** PDF 文字层的硬换行：两边都是中日文（字或标点）时直接接上，其余一律补一个空格（film r1 #15） */
   const CJK = /[\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef]/;
   function joinBreaks(text) {
@@ -549,6 +560,36 @@
       a = ends.length ? head.slice(0, ends[Math.min(1, ends.length - 1)] + 1) : head;
     }
     return { before: b, after: a, cutBefore: b.length < origB && nl < 0, cutAfter: a.length < origA && nl2 < 0 };
+  }
+
+  /**
+   * 右侧栏的原文段落：PDF 文字层每行都有硬换行，先接上再按句子截（按换行截会在引文后面只剩半句，film r2 #16）；
+   * 引文本身没到句末时，后文至少接到句末，存下的引文被截短时整句也看得见。返回 { before, match, after, cutBefore, cutAfter }。
+   */
+  function passageParts(data, soft) {
+    const d = data || {};
+    let before = String(d.before || ''); let match = String(d.match || ''); let after = String(d.after || '');
+    if (soft) {
+      const edge = (x, left, right) => {
+        let s = joinBreaks(x);
+        if (/^[ \t]*\r?\n/.test(x)) { s = s.replace(/^\s+/, ''); if (left && s && !(CJK.test(left) && CJK.test(s.charAt(0)))) s = ' ' + s; }
+        if (/\r?\n[ \t]*$/.test(x)) { s = s.replace(/\s+$/, ''); if (right && s && !(CJK.test(s.charAt(s.length - 1)) && CJK.test(right))) s += ' '; }
+        return s;
+      };
+      const b = edge(before, '', match.charAt(0) || after.charAt(0));
+      const m = edge(match, before.replace(/\s+$/, '').slice(-1), after.replace(/^\s+/, '').charAt(0));
+      const a = edge(after, match.replace(/\s+$/, '').slice(-1), '');
+      before = b; match = m; after = a;
+    }
+    const c = trimContext(before, after);
+    const END = /[。！？；.!?;]/;
+    if (!END.test(match.replace(/[\s"'”’）)]+$/, '').slice(-1)) && !END.test(c.after)) {
+      // 引文停在句子中间：后文接到第一个句末（最多 300 字）
+      const rest = soft ? after : after.split('\n')[0];
+      const k = rest.slice(0, 300).search(END);
+      if (k >= 0) { c.after = rest.slice(0, k + 1); c.cutAfter = k + 1 < rest.length; }
+    }
+    return { before: c.before, match, after: c.after, cutBefore: c.cutBefore, cutAfter: c.cutAfter };
   }
 
   // ---------------------------------------------------------------- 旧版（0.1.2，插件 KV）迁移
@@ -666,8 +707,7 @@
         const p = o.passageOf ? o.passageOf(r.fileId, q) : null;
         const w = p ? clauseLabel(p) : '';
         const loc = q.locator || {};
-        if (w && w.page) return t('panel.src.page', { p: w.page });
-        if (w && w.clause) return w.clause;
+        if (w) return whereText(w, t);
         return loc.page ? t('panel.src.page', { p: loc.page }) : '';
       };
       const quoteText = (q) => { const x = q.text || (q.locator && q.locator.quote) || ''; return pdf || (q.locator && q.locator.type === 'pdf') ? joinBreaks(x) : x; };
@@ -689,7 +729,11 @@
       });
       main.push(line);
     });
-    return { main, src };
+    // 列宽（字符数）：文件列不占半屏，答案列读得下（film r2 #19）
+    const ANSWER_W = { yesno: 14, date: 20, amount: 24, text: 36, quote: 44 };
+    const mainWidths = [32, 18, 16];
+    ctx.cols.forEach((c) => { mainWidths.push(ANSWER_W[c.type] || 36, 40, 12); });
+    return { main, src, mainWidths, srcWidths: [32, 16, 36, 12, 14, 64] };
   }
   /** 一份文件的读取情况，一句话：读完 / 只读到 p% / 读不了的原因 / 还没读 */
   function fileStatusText(fs, t) {
@@ -710,7 +754,7 @@
     extOf, isReadable, cellKey, isActiveRun, sha256Hex, columnSpec, promptHash,
     fileState, rowBad, ocrOff, hasScan, isLocked, answerHash, cellInfo, display, needsCheck, yesnoShort, isMismatch, checkNote, oldQuotes,
     counts, filterVal, sortKey, fileLabel, visibleRows, activeRows,
-    runPlan, pendingTargets, columnTargets, rowTargets, runnableRow, estimate, clauseLabel, trimContext, joinBreaks, scrollForColumn, runCents, tableCost, fileStatusText,
+    runPlan, pendingTargets, columnTargets, rowTargets, runnableRow, estimate, clauseLabel, whereText, passageParts, trimContext, joinBreaks, scrollForColumn, runCents, tableCost, fileStatusText,
     migrateLegacy, newColumnId, safeId, tableFromEntries, colEntry, exportRows, fileReason, parseChars, pctOf
   };
 });

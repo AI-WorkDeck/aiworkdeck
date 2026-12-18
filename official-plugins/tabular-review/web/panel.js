@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// 表格审阅面板（0.2.1）：表始终在屏幕上；点格子在右侧栏看短答案、理由和原文上下文；
+// 表格审阅面板（0.2.2）：表始终在屏幕上；点格子在右侧栏看短答案、理由和原文上下文；
 // 表存在宿主文档库（docs.*），逐份读取由宿主运行（extract.*），插件只渲染和记录律师的确认与修改。
 (function () {
   'use strict';
@@ -403,7 +403,7 @@
   function cssEsc(s) { return String(s).replace(/["\\]/g, '\\$&'); }
   function focusGrid() { const g = $('.grid-wrap'); if (g && document.activeElement !== g && !isTyping()) g.focus({ preventScroll: true }); }
   // 轮询会重画标题行与右侧栏：正在输入的框按 id 记下草稿，重画后放回原值、焦点和光标（review-2407 #1）
-  const DRAFT_IDS = ['ed-v', 'ed-note', 'eq-name', 'eq-q', 'rename'];
+  const DRAFT_IDS = ['ed-v', 'ed-note', 'eq-name', 'eq-q', 'rename', 'nc-name', 'nc-q'];
   const draft = (id, fallback) => (S.drafts[id] != null ? S.drafts[id] : fallback);
   function keepFocus(box) {
     const a = document.activeElement;
@@ -541,7 +541,7 @@
     const col = { id: M.newColumnId(S.T.cols), title, prompt, type, order: S.T.cols.length };
     S.T.cols.push(col);
     S.draftCol = null;
-    S.panel = null;
+    S.panel = null; S.addingCol = false;
     render();
     const wrap = $('.grid-wrap'); if (wrap) wrap.scrollLeft = document.documentElement.dir === 'rtl' ? -wrap.scrollWidth : wrap.scrollWidth;
     if (await writeEntries({ ['col:' + col.id]: M.colEntry(col) })) startRun(M.columnTargets(col.id, ctx()), col.title);
@@ -713,7 +713,7 @@
     const name = base + '-' + stamp() + '.' + fmt;
     let bytes;
     if (fmt === 'xlsx') {
-      bytes = XLSX.buildXlsx([{ name: t('panel.export.sheetMain'), rows: data.main }, { name: t('panel.export.sheetSrc'), rows: data.src }]);
+      bytes = XLSX.buildXlsx([{ name: t('panel.export.sheetMain'), rows: data.main, widths: data.mainWidths }, { name: t('panel.export.sheetSrc'), rows: data.src, widths: data.srcWidths }]);
     } else {
       const c = ctx();
       bytes = DOCX.buildDocx({
@@ -777,19 +777,57 @@
     if (grid) grid.refreshHead();
     renderSide();
   }
+  /** 有筛选、查找或排序时，表里的行由用户的操作决定，数据变化不增删、不挪动行（film r2 #13 / #15） */
+  function viewFrozen() {
+    const f = S.ui.filters || {};
+    return !!(S.ui.chip || S.ui.search || S.ui.sort || Object.keys(f).some((k) => f[k] && f[k].length));
+  }
+  const filterOn = () => { const f = S.ui.filters || {}; return !!(S.ui.chip || S.ui.search || Object.keys(f).some((k) => f[k] && f[k].length)); };
   function refreshAfterData(changedFiles) {
     if (S.phase !== 'grid' || !grid) return;
-    const before = S.rows.map((r) => r.fileId).join('|');
     const next = M.visibleRows(ctx(), S.ui, t, locale);
-    if (next.map((r) => r.fileId).join('|') !== before || S.ui.sort) { S.rows = next; grid.setRows(next); }
-    else grid.patchRows([...changedFiles]);
+    if (viewFrozen()) {
+      // 行集合与顺序保持到用户改筛选或点「刷新筛选」；只去掉已不在表里的行（取消勾选的文件夹等），变了几行写在计数行
+      const active = new Set(M.activeRows(ctx()).map((r) => r.fileId));
+      const kept = S.rows.filter((r) => active.has(r.fileId));
+      S.drift = viewDrift(kept, next);
+      if (kept.length !== S.rows.length) { S.rows = kept; fixSel(); grid.setRows(kept); }
+      else grid.patchRows([...changedFiles]);
+    } else {
+      S.drift = 0;
+      if (next.map((r) => r.fileId).join('|') !== S.rows.map((r) => r.fileId).join('|')) { S.rows = next; fixSel(); grid.setRows(next); }
+      else grid.patchRows([...changedFiles]);
+    }
     renderChrome();
     setTimeout(() => { const now = performance.now(); S.justFilled.forEach((v, k) => { if (now - v > 400) S.justFilled.delete(k); }); }, 500);
+  }
+  /** 眼前的行与按当前筛选重算的行差几行：多出的 + 少了的；集合相同只是顺序变了时数位置变了的行 */
+  function viewDrift(cur, next) {
+    const a = new Set(cur.map((r) => r.fileId)); const b = new Set(next.map((r) => r.fileId));
+    let n = 0;
+    a.forEach((id) => { if (!b.has(id)) n++; });
+    b.forEach((id) => { if (!a.has(id)) n++; });
+    if (!n) cur.forEach((r, i) => { if (next[i] && next[i].fileId !== r.fileId) n++; });
+    return n;
+  }
+  /**
+   * 选中格所在的行不在表里了（换了筛选）：右侧栏开着就移到第一行的同一列，一行都没有就关掉右侧栏；
+   * 右侧栏没开时只取消选中（film r2 #9）。返回是否改了选中。
+   */
+  function fixSel() {
+    if (!S.sel || S.rows.some((r) => r.fileId === S.sel.row)) return false;
+    S.editing = false; S.draftShort = null;
+    if (S.panel === 'cell' && S.rows.length) S.sel = { row: S.rows[0].fileId, col: S.sel.col };
+    else { S.sel = null; if (S.panel === 'cell') S.panel = null; }
+    return true;
   }
   function renderGridRows() {
     if (!grid) return;
     S.rows = M.visibleRows(ctx(), S.ui, t, locale);
+    S.drift = 0;
+    const moved = fixSel();
     grid.setRows(S.rows);
+    if (moved) { renderSide(); if (S.sel) grid.ensureRowVisible(0); }
   }
 
   // ---------------------------------------------------------------- 标题行
@@ -960,7 +998,8 @@
       const tip = k === 'c' && (key === 'todo' || key === 'check') ? t('panel.cc.' + key + 'Tip') : null;
       return h('button', { class: 'chip' + (on ? ' on' : '') + (num ? '' : ' zero') + (warn ? ' warn' : ''), data: { chip: k + ':' + key }, title: tip, attrs: { 'aria-pressed': String(on) } },
         key === 'confirmed' ? ic('check', 'mk ok') : key === 'edited' ? ic('pen', 'mk ed') : null,
-        lbl + ' ', h('b', { text: String(num) }), on ? ic('x', 'sm x') : null);
+        // 正在筛选的格子计数写上单位（43 格），与导出菜单的「39 份文件」不会混成一个数（film r2 #17）
+        lbl + ' ', h('b', { text: on && k === 'c' ? t('panel.count.cells', { n: num }) : String(num) }), on ? ic('x', 'sm x') : null);
     };
     const files = ['read', 'bad', 'partial', 'failed', 'queued'].filter((k) => k === 'read' || n.fc[k]);
     const cells = ['todo', 'confirmed', 'edited', 'none', 'check'].concat(['stale', 'pending', 'nores'].filter((k) => n.cc[k]));
@@ -970,6 +1009,8 @@
       h('span', { class: 'sep' }),
       h('span', { class: 'cg' }, h('span', { class: 'total num', text: t('panel.count.cells', { n: n.cells }) }),
         cells.map((k) => chip('c', k, n.cc[k], t('panel.cc.' + k), k === 'check'))),
+      ...(S.drift ? [h('span', { class: 'drift', attrs: { role: 'status' } }, h('span', { text: t('panel.filter.changed', { n: S.drift }) }),
+        h('button', { class: 'lnk', data: { act: 'refreshView' }, text: t(filterOn() ? 'panel.filter.refresh' : 'panel.filter.resort') }))] : []),
       h('span', { class: 'search-wrap' }, ic('search', 'sm'), h('input', { class: 'tr-search', attrs: { id: 'search', type: 'search', placeholder: t('panel.count.search'), 'aria-label': t('panel.count.search') }, value: S.ui.search })));
     if (hadFocus) { const s = $('#search'); s.focus(); try { s.setSelectionRange(pos, pos); } catch (e) { /* type=search 某些内核不支持 */ } }
   }
@@ -1066,7 +1107,11 @@
       let hint = null;
       if (fs.cat === 'failed') act = h('button', { class: 'btn xs', data: { rowact: 'retry', row: row.fileId }, disabled: !S.ai.ready, text: t('panel.btn.retry') });
       // 扫描件：OCR 没开时重读什么也不会发生，只说原因和去哪里开（film r1 #5）；开了但识别失败的才给重读
-      else if (M.ocrOff(fs)) hint = h('span', { class: 'rm-hint', text: t('panel.file.ocrHint') });
+      else if (M.ocrOff(fs)) {
+        hint = h('span', { class: 'rm-hint', text: t('panel.file.ocrHint') });
+        // 宿主能直接打开 OCR 设置时给一个按钮（film r2 #7）；老宿主只留这句话
+        if (!S.noOpenSettings) act = h('button', { class: 'btn xs', data: { act: 'openOcr' }, text: t('panel.btn.ocrSettings') });
+      }
       else if (fs.cls === 'no_text_layer') act = h('button', { class: 'btn xs', data: { rowact: 'retry', row: row.fileId }, disabled: !S.ai.ready, text: t('panel.btn.reread') });
       const selBad = selRow ? ' sel' : '';
       tr.append(h('td', { class: 'rowmsg ' + (err ? 'err' : 'warn') + selBad, data: { cell: row.fileId + '|' + (S.T.cols[0] ? S.T.cols[0].id : '') }, attrs: { colspan: String(S.T.cols.length) } },
@@ -1124,6 +1169,9 @@
     const top = keepScroll ? keepScroll.scrollTop : 0;
     const sameView = renderSide.last === sideKey();
     const restore = keepFocus(slot);
+    // 修改框打开时重画右侧栏（轮询、原文上下文取回）不换掉修改框：输入框的大小、焦点和光标都不动，
+    // 「保存」不会在按下和松开之间跳走（film r2 #12）
+    const keptEdit = sameView && S.editing && S.panel === 'cell' ? slot.querySelector('.edit-box') : null;
     slot.textContent = '';
     if (!S.panel) { renderSide.last = null; return; }
     let parts;
@@ -1136,7 +1184,8 @@
       h('div', { class: 'side-grip', data: { sidegrip: '1' } }),
       h('div', { class: 'side-head' }, parts.head),
       h('div', { class: 'side-body' }, parts.body),
-      parts.foot && parts.foot.length ? h('div', { class: 'side-foot' }, parts.foot) : null);
+      parts.foot && parts.foot.length ? h('div', { class: 'side-foot' + (parts.footCls ? ' ' + parts.footCls : '') }, parts.foot) : null);
+    if (keptEdit) { const fresh = side.querySelector('.edit-box'); if (fresh) fresh.replaceWith(keptEdit); }
     slot.appendChild(side);
     renderSide.last = sideKey();
     // 按键提示放不下时（长语种、窄栏）先收起提示，不让按钮换行或被截断
@@ -1168,6 +1217,7 @@
       else if (M.ocrOff(fs)) {
         // 用户去设置里开了 OCR 之后才有用：按钮写明前提，结果用提示条告诉他（film r1 #5）
         body.push(h('p', { class: 'row-msg-hint', text: t('panel.file.ocrHint') }));
+        if (!S.noOpenSettings) foot.push(h('button', { class: 'btn sm primary', data: { act: 'openOcr' } }, t('panel.btn.ocrSettings')));
         foot.push(h('button', { class: 'btn sm', data: { rowact: 'retry', row: r.fileId }, disabled: !S.ai.ready || busy }, ic('redo', 'sm'), t('panel.btn.rereadOcr')));
       } else if (fs.cls === 'no_text_layer') foot.push(h('button', { class: 'btn sm', data: { rowact: 'retry', row: r.fileId }, disabled: !S.ai.ready || busy }, ic('redo', 'sm'), t('panel.btn.reread')));
     } else if (info.kind === 'running' || (info.kind === 'queued' && !info.old)) {
@@ -1227,15 +1277,16 @@
     const loc = q.locator || {};
     const label = struck ? t('panel.src.old') : related ? t('panel.src.related') : '';
     const where = p.state === 'ok' ? M.clauseLabel(p.data) : (loc.page ? { page: loc.page } : '');
-    const whereText = where && where.page ? t('panel.src.page', { p: where.page }) : where && where.clause ? where.clause : '';
+    const whereText = M.whereText(where, t);
     const para = h('p', { class: 'passage' });
+    // PDF 文字层的硬换行接上再按句子截，引文后面至少接到句末（film r2 #16）
+    const pdf = loc.type === 'pdf' || M.extOf(M.fileLabel(row, ctx()).path) === 'pdf';
     if (p.state === 'ok') {
-      const d = p.data;
-      const c = M.trimContext(d.before, d.after);
+      const c = M.passageParts(p.data, pdf);
       if (c.before) para.append((c.cutBefore ? '…' : '') + c.before);
-      para.append(h('mark', { text: d.match }));
+      para.append(h('mark', { text: c.match }));
       if (c.after) para.append(c.after + (c.cutAfter ? '…' : ''));
-    } else para.append(h('mark', { text: q.text || loc.quote || '' }));
+    } else para.append(h('mark', { text: pdf ? M.joinBreaks(q.text || loc.quote || '') : q.text || loc.quote || '' }));
     return h('div', { class: 'src' + (struck ? ' old' : '') },
       h('div', { class: 'src-where' }, label ? h('b', { text: label }) : null, whereText ? (label ? h('span', { class: 'ltr', text: whereText }) : h('b', { class: 'ltr', text: whereText })) : null,
         h('button', { class: 'open', data: { open: key }, text: t('panel.side.open') })),
@@ -1312,8 +1363,11 @@
           h('button', { class: 'btn xs ghost', data: { act: 'moveCol', col: c.id, d: 1 }, disabled: k === S.T.cols.length - 1, text: t('panel.q.down') }),
           h('button', { class: 'btn xs ghost danger', data: { act: 'delCol', col: c.id }, text: t('panel.menu.delete') }))));
     });
-    body.push(addColForm('addCol', t('panel.q.addRun'), true));
-    return { head, body, label: t('panel.q.title') };
+    // 「加一列」放在栏底（不随问题清单滚动）：任何窗口高度下表单和「加入并运行这一列」都看得见、点得到（film r2 #14）
+    const foot = S.addingCol
+      ? [addColForm('addCol', t('panel.q.addRun'), true)]
+      : [h('button', { class: 'btn sm', data: { act: 'addColOpen' } }, bl(t('panel.q.add')))];
+    return { head, body, foot, footCls: S.addingCol ? 'stack' : '', label: t('panel.q.title') };
   }
   function addColForm(act, label, play) {
     const d = S.draftCol || {};
@@ -1321,10 +1375,10 @@
     q.value = d.prompt || '';
     const sel = h('select', { class: 'sel', attrs: { id: 'nc-type', 'aria-label': t('panel.q.type') } },
       M.TYPES.map((k) => { const o = h('option', { attrs: { value: k }, text: t('panel.type.' + k) }); if ((d.type || 'text') === k) o.selected = true; return o; }));
+    const go = h('button', { class: 'btn sm primary', data: { act }, disabled: play && !S.ai.ready }, play ? ic('play', 'sm') : null, label);
     return h('div', { class: 'add-col' }, h('div', { class: 'lbl', text: t('panel.q.add') }),
       h('input', { class: 'inp', attrs: { id: 'nc-name', placeholder: t('panel.q.name'), maxlength: String(M.LIMITS.title), 'aria-label': t('panel.q.name') }, value: d.title || '' }),
-      q, sel,
-      h('div', null, h('button', { class: 'btn sm primary', data: { act }, disabled: play && !S.ai.ready }, play ? ic('play', 'sm') : null, label)));
+      q, h('div', { class: 'add-row' }, sel, h('span', { class: 'grow' }), h('span', { class: 'add-btns' }, play ? h('button', { class: 'btn sm', data: { act: 'addColClose' }, text: t('panel.btn.cancel') }) : null, go)));
   }
 
   function sideFiles() {
@@ -1393,7 +1447,9 @@
     }
     if (st.adding || st.tpl === 'blank' || !st.cols.length) qSec.append(addColForm('setupAdd', t('panel.q.add'), false));
     else qSec.append(h('div', { class: 'add-more' }, h('button', { class: 'btn sm ghost', data: { act: 'setupAddOpen' }, text: t('panel.q.add') })));
-    box.append(h('div', { class: 'setup-in' }, filesSec, qSec, h('div', { class: 'setup-foot' })));
+    // 一个标题、一句话说明这页做什么（film r2 #4）
+    const intro = h('header', { class: 'setup-h' }, h('h1', { text: t('panel.menu.newTable') }), h('p', { text: t('panel.setup.lede') }));
+    box.append(h('div', { class: 'setup-in' }, intro, filesSec, qSec, h('div', { class: 'setup-foot' })));
     renderSetupFoot();
   }
   function renderSetupFoot() {
@@ -1406,12 +1462,46 @@
     else if (n > M.LIMITS.files) { msg = t('panel.err.limit.files', { n: M.LIMITS.files }); ok = false; }
     else if (n * c > M.LIMITS.cells) { msg = t('panel.err.limit.cells', { n: M.LIMITS.cells }); ok = false; }
     else {
+      // 宿主有 extract.estimate 时运行前就写钱（与运行时同一套估算，film r2 #5）；没有或还没回来时用上次记下的单价，再没有就说开始后显示
       const e = M.estimate(n, c, lastRate());
-      msg = e.cents != null ? t('panel.setup.est', { n, c, calls: e.calls, cost: money(e.cents, e.currency), min: e.minutes }) : t('panel.setup.estCostLater', { n, c, calls: e.calls, min: e.minutes });
+      const he = hostEstimate();
+      if (he) msg = t('panel.setup.est', { n, c, calls: he.calls, cost: money(he.cents, he.currency), min: Math.max(1, Math.round((he.calls * 7) / 4 / 60)) });
+      else msg = e.cents != null ? t('panel.setup.est', { n, c, calls: e.calls, cost: money(e.cents, e.currency), min: e.minutes }) : t('panel.setup.estCostLater', { n, c, calls: e.calls, min: e.minutes });
     }
     foot.append(h('span', { class: 'est', text: msg }));
     if (S.tables.length && S.setup.prev) foot.append(h('button', { class: 'btn', data: { act: 'setupCancel' }, text: t('panel.btn.cancel') }));
     foot.append(h('button', { class: 'btn primary', data: { act: 'startRun' }, disabled: !ok }, ic('play', 'sm'), t('panel.btn.run')));
+  }
+  /**
+   * 设置页的预估问宿主（extract.estimate {fileIds, columns, language} → {calls, cents, currency}，只读、不花钱）。
+   * 选择变了 300 ms 后再问；老宿主回 unknown_method 以后不再问；别的错误这次用插件自己的估算。
+   */
+  const EST = { key: null, res: null, timer: 0, off: false };
+  function setupEstKey() {
+    const st = S.setup; if (!st) return '';
+    return [...st.sel].sort().join(',') + '|' + st.cols.map((c) => M.promptHash(c)).join(',') + '|' + locale;
+  }
+  function hostEstimate() {
+    const key = setupEstKey();
+    if (EST.off || !key) return null;
+    if (EST.key === key) return EST.res;
+    clearTimeout(EST.timer);
+    EST.timer = setTimeout(() => askEstimate(key), 300);
+    return null;
+  }
+  async function askEstimate(key) {
+    const st = S.setup; if (!st || setupEstKey() !== key) return;
+    const params = { fileIds: [...st.sel], columns: st.cols.map((c) => M.columnSpec(c)), language: locale };
+    if (st.table) params.tableId = st.table.id;
+    let res = null;
+    try {
+      const r = await window.awd.call('extract.estimate', params);
+      if (r && r.calls > 0 && r.cents != null && isFinite(r.cents) && r.currency) res = { calls: +r.calls, cents: +r.cents, currency: r.currency };
+    } catch (e) {
+      if (e && e.code === 'unknown_method') { EST.off = true; return; }
+    }
+    EST.key = key; EST.res = res;
+    if (S.phase === 'setup' && setupEstKey() === key) renderSetupFoot();
   }
   /** 每次调用约多少钱：这张表最近一次运行的，没有就用上次任何一张表记下的（storage 'rate'）；都没有返回 null */
   function lastRate() {
@@ -1470,7 +1560,11 @@
     } else if (m.type === 'export') {
       const vis = S.rows.length; const all = M.activeRows(ctx()).length;
       items.push(mi({ data: { m: 'ex', f: 'xlsx' } }, t('panel.export.xlsx')), mi({ data: { m: 'ex', f: 'docx' } }, t('panel.export.docx')));
-      if (vis !== all) items.push(h('hr'), h('div', { class: 'mh', text: t('panel.export.filtered', { n: vis }) }),
+      // 单位写明：导出的是文件（行），筛选用的是格子计数时一并写出格子数（film r2 #17）
+      const ch = S.ui.chip && S.ui.chip.k === 'c' ? S.ui.chip.v : null;
+      const k = ch ? S.rows.reduce((n, r) => { const fs = M.fileState(r, ctx()); return n + S.T.cols.filter((c) => M.cellInfo(r, c, ctx(), t, fs).cat === ch).length; }, 0) : 0;
+      const head = ch ? t('panel.export.filteredCells', { n: vis, c: t('panel.cc.' + ch), k }) : t('panel.export.filteredFiles', { n: vis });
+      if (vis !== all) items.push(h('hr'), h('div', { class: 'mh', text: head }),
         mi({ data: { m: 'ex', f: 'xlsx', filtered: '1' } }, t('panel.export.xlsx')), mi({ data: { m: 'ex', f: 'docx', filtered: '1' } }, t('panel.export.docx')));
     } else if (m.type === 'tables') {
       S.tables.forEach((d) => {
@@ -1539,7 +1633,12 @@
     if (d.cell && (el.tagName === 'BUTTON' || el.classList.contains('rowmsg'))) { const [rk, cid] = d.cell.split('|'); return select(rk, cid, true); }
     if (d.rowact) { if (d.rowact === 'retry' || d.rowact === 'reread') rerunRow(d.row); return; }
     if (d.m) return menuAct(el);
-    if (d.short) { S.draftShort = d.short; return renderSide(); }
+    if (d.short) {
+      // 就地改选中态，不重画修改框（film r2 #12）
+      S.draftShort = d.short;
+      el.parentNode.querySelectorAll('[data-short]').forEach((b) => { const on = b.dataset.short === d.short; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
+      return;
+    }
     if (d.tpl) {
       const st = S.setup;
       st.tpl = d.tpl; st.cols = TPL.columnsOf(d.tpl, t); st.adding = false;
@@ -1551,7 +1650,7 @@
       case 'export': return S.menu && S.menu.type === 'export' ? closeMenu() : openMenu('export', '[data-act="export"]', { alignEnd: true });
       case 'cellMore': return S.menu && S.menu.type === 'cellMore' ? closeMenu() : openMenu('cellMore', '[data-act="cellMore"]', { alignEnd: true });
       case 'files': S.panel = S.panel === 'files' ? null : 'files'; S.addSel = null; S.editQ = null; renderTop(); return renderSide();
-      case 'questions': S.panel = S.panel === 'questions' ? null : 'questions'; S.editQ = null; renderTop(); return renderSide();
+      case 'questions': S.panel = S.panel === 'questions' ? null : 'questions'; S.editQ = null; S.addingCol = false; renderTop(); return renderSide();
       case 'closeSide': S.panel = null; S.editing = false; renderTop(); renderSide(); return focusGrid();
       case 'prevRow': return move(-1, 0);
       case 'nextRow': return move(1, 0);
@@ -1572,8 +1671,12 @@
       case 'moveCol': return moveCol(d.col, +d.d);
       case 'delCol': return delCol(d.col);
       case 'addCol': return addCol();
+      case 'addColOpen': S.addingCol = true; S.focusAfter = '#nc-name'; return renderSide();
+      case 'addColClose': S.addingCol = false; return renderSide();
       case 'addFiles': S.panel = 'add'; S.addSel = new Set(); renderTop(); return renderSide();
       case 'addRun': return addFiles([...(S.addSel || [])]);
+      case 'openOcr': return openOcrSettings();
+      case 'refreshView': renderGridRows(); renderCount(); return;
       case 'clearFilters': S.ui.chip = null; S.ui.filters = {}; S.ui.search = ''; saveView(); renderCount(); renderGridRows(); grid && grid.refreshHead(); return;
       case 'startRun': return runFromSetup();
       case 'setupCancel': { const prev = S.setup.prev; S.setup = null; return openTable(prev); }
@@ -1597,6 +1700,14 @@
     if (S.setup.tpl !== 'blank') S.setup.tpl = null;
     S.setup.adding = false; S.draftCol = null;
     renderSetup();
+  }
+  /** 打开宿主设置里的扫描件识别（OCR）一项；宿主没有 ui.openSettings 时收起按钮，只留说明（film r2 #7） */
+  async function openOcrSettings() {
+    try { await window.awd.call('ui.openSettings', { section: 'ocr' }); }
+    catch (e) {
+      if (e && e.code === 'unknown_method') { S.noOpenSettings = true; if (grid) grid.setRows(S.rows); renderSide(); toast(t('panel.file.ocrHint')); }
+      else toast(errText(e));
+    }
   }
   async function signIn() {
     try {
@@ -1652,6 +1763,7 @@
       if (S.menu) { closeMenu(); return; }
       if (S.editing) { S.editing = false; S.draftShort = null; renderSide(); return focusGrid(); }
       if (S.editQ) { S.editQ = null; return renderSide(); }
+      if (S.addingCol && S.panel === 'questions') { S.addingCol = false; return renderSide(); }
       if (S.renaming) { S.renaming = false; return renderTop(); }
       if (S.panel) { S.panel = null; renderTop(); renderSide(); return focusGrid(); }
       return;
@@ -1675,6 +1787,10 @@
   });
   document.addEventListener('focusout', (e) => {
     if (e.target.id === 'rename' && S.renaming) setTimeout(() => { if (S.renaming && e.target.isConnected && document.activeElement !== e.target) renameTable(e.target.value); }, 0);
+  });
+  // 修改框的「保存」「取消」与是 / 否三段：按下鼠标时焦点留在输入框里，输入框不失焦、版面不变，松开时还在按钮上（film r2 #12）
+  document.addEventListener('mousedown', (e) => {
+    if (e.button === 0 && e.target.closest && e.target.closest('.edit-box .edit-acts button, .edit-box .seg button')) e.preventDefault();
   });
   // 拖右侧栏左缘改宽；拖列头右缘改列宽（存 view.widths）
   document.addEventListener('pointerdown', (e) => {
