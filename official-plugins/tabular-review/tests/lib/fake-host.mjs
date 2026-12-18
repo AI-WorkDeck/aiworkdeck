@@ -19,6 +19,7 @@ export function bridgeError(code, message) {
  *   text(fileId) → 全文（extract.passage 用）
  *   answer(fileId, col) → 单元格的答案部分 { basis, verified, value, quotes, detail?, conflict?, looked? }
  *   failures: { fileId: failureClass }     读不了 / 没读成
+ *   failureDetails: { fileId: 句子 }        宿主的固定说法（默认 'fixed host sentence'；扫描件识别失败时是“扫描件识别失败”）
  *   partial: { fileId: 0..1 }              只读到一部分（too_large）
  *   hash(col) → promptHash                 与宿主同一算法
  *   ai: { ready, reason?, channel }
@@ -100,11 +101,12 @@ export function createFakeHost(opts = {}) {
   function finishFile(r, f) {
     const cls = o.failures[f.fileId]
     const frac = o.partial[f.fileId]
-    r.calls += Math.max(1, Math.ceil(f.cols.length / 10))
+    // 读不出正文的文件不调用模型（扫描件没开 OCR、空文件、损坏……），这样的运行什么也没花
+    if (!cls || !UNREADABLE.includes(cls)) r.calls += Math.max(1, Math.ceil(f.cols.length / 10))
     if (cls) {
       f.status = 'failed'; f.failureClass = cls
-      f.failureDetail = 'fixed host sentence'
-      f.cols.forEach((col) => writeCell(r.tableId, baseCell(f.fileId, col, r, { basis: 'not_read', verified: false, value: { type: col.type }, quotes: [], failure: { class: cls, detail: 'fixed host sentence', retryable: !UNREADABLE.includes(cls) } })))
+      f.failureDetail = (o.failureDetails && o.failureDetails[f.fileId]) || 'fixed host sentence'
+      f.cols.forEach((col) => writeCell(r.tableId, baseCell(f.fileId, col, r, { basis: 'not_read', verified: false, value: { type: col.type }, quotes: [], failure: { class: cls, detail: f.failureDetail, retryable: !UNREADABLE.includes(cls) } })))
       return
     }
     f.status = 'done'

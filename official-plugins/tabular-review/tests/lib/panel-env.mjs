@@ -56,8 +56,8 @@ export async function openPanel(host, { language = 'zh-CN', projectId = '5', pol
 }
 
 /** 一张已经跑完的表：files × cols，返回宿主与表 id */
-export async function seededHost({ files, cols, answer, failures, partial, ai, text, kv, unknown, confirmAbove } = {}) {
-  const host = makeHost({ files, answer, failures, partial, ai: ai || { ready: true, channel: 'platform' }, text, kv, unknown, confirmAbove })
+export async function seededHost({ files, cols, answer, failures, failureDetails, partial, ai, text, kv, unknown, confirmAbove } = {}) {
+  const host = makeHost({ files, answer, failures, failureDetails, partial, ai: ai || { ready: true, channel: 'platform' }, text, kv, unknown, confirmAbove })
   if (cols) {
     const { doc } = await host.call('docs.create', { name: '重大合同审阅', kind: M.KIND })
     const set = { meta: { schema: 1, template: 'ma' }, view: {} }

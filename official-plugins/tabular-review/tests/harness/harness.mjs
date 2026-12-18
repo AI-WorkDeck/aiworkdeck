@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // 假宿主页面：把插件放进 sandbox="allow-scripts allow-forms" 的 iframe（没有 allow-same-origin，与 PluginPane 一致），
 // 走真实的 postMessage 桥（init / call / result），由 tests/lib/fake-host.mjs 应答。
-// URL 参数：scene=firstrun|choosing|running|interrupted|budget|failed|done|signedout|partial|scan  theme=light|dark  lang=zh|en  data=ref|synthetic  bare=1
+// URL 参数：scene=firstrun|choosing|running|interrupted|budget|failed|done|signedout|partial|scan  theme=light|dark  lang=zh|en  data=ref|synthetic  bare=1  nocheck=1
 import { createFakeHost } from '/lib/fake-host.mjs'
 import { fromReference, synthetic } from '/harness/demo-data.mjs'
 
@@ -14,7 +14,7 @@ const asked = LOCALES[qs.get('lang')] ? qs.get('lang') : 'zh'
 const lang = asked === 'zh' ? 'zh' : 'en'
 if (theme === 'dark') document.body.classList.add('dark')
 if (qs.get('bare')) document.body.classList.add('bare')
-document.getElementById('tab').textContent = lang === 'zh' ? '表格化审阅' : 'Tabular Review'
+document.getElementById('tab').textContent = lang === 'zh' ? '表格审阅' : 'Tabular review'
 
 function loadScript(src) {
   return new Promise((resolve, reject) => { const s = document.createElement('script'); s.src = src; s.onload = resolve; s.onerror = reject; document.head.appendChild(s) })
@@ -27,6 +27,16 @@ if (qs.get('data') !== 'synthetic') {
   try { const r = await fetch('/demo-data.json'); if (r.ok) demo = fromReference(await r.json(), lang) } catch (e) { /* 没有参考数据 */ }
 }
 if (!demo) demo = synthetic(lang)
+// nocheck=1：AI 一格也没标需核对（看“需核对”筛出空表时的说明）
+if (qs.get('nocheck')) {
+  const raw = demo.answer
+  demo.answer = (fid, col) => {
+    const a = Object.assign({}, raw(fid, col), { verified: true })
+    if (a.conflict && a.conflict.kind !== 'amended') delete a.conflict
+    if (col.type === 'yesno' && a.basis === 'clause' && typeof (a.value || {}).bool !== 'boolean') a.value = Object.assign({}, a.value, { bool: true })
+    return a
+  }
+}
 
 const failures = Object.assign({}, demo.failures)
 if (scene === 'failed') demo.files.filter((f, i) => i % 47 === 17).slice(0, 3).forEach((f) => { failures[f.id] = 'model_error' })

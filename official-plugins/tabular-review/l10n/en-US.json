@@ -1,8 +1,8 @@
 {
-  "plugin.name": "Tabular Review",
+  "plugin.name": "Tabular review",
   "plugin.description": "Documents × questions → one review table. AI reads each document in full and answers; every cell links to its source passage, and lawyers confirm or edit each cell before exporting to Excel or Word.",
-  "view.main.name": "Tabular Review",
-  "panel.title": "Tabular Review",
+  "view.main.name": "Tabular review",
+  "panel.title": "Tabular review",
 
   "panel.btn.run": "Run",
   "panel.btn.runK": "Run {k} cells",
@@ -21,6 +21,7 @@
   "panel.btn.restore": "Restore AI answer",
   "panel.btn.rerunCell": "Rerun cell",
   "panel.btn.reread": "Re-read",
+  "panel.btn.rereadOcr": "OCR is on, re-read",
   "panel.btn.retry": "Retry",
 
   "panel.st.reading": "Reading {d} / {n} files",
@@ -34,8 +35,12 @@
   "panel.st.confirming": "Waiting for you to confirm the cost · about {calls} AI calls",
   "panel.st.confirmingOther": "Waiting for the person who started the run to confirm the cost",
   "panel.cost.soFar": "about {c} so far",
+  "panel.cost.soFarOf": "about {c} so far of about {e}",
+  "panel.cost.estimate": "estimated about {e}",
   "panel.cost.about": "cost about {c}",
   "panel.cost.settled": "cost {c}",
+  "panel.cost.thisRun": "this run about {c}",
+  "panel.cost.total": "whole table about {c}",
 
   "panel.ai.signIn": "Sign in to run. Results already in the table are kept.",
   "panel.ai.noBalance": "Not enough balance to run. Results already in the table are kept.",
@@ -50,7 +55,7 @@
   "panel.fc.failed": "Not read",
   "panel.fc.queued": "Queued",
   "panel.fc.toread": "To read",
-  "panel.cc.todo": "To check",
+  "panel.cc.todo": "Unconfirmed",
   "panel.cc.confirmed": "Confirmed",
   "panel.cc.edited": "Edited",
   "panel.cc.none": "Not stated",
@@ -58,6 +63,8 @@
   "panel.cc.stale": "To rerun",
   "panel.cc.pending": "Not run",
   "panel.cc.nores": "No result",
+  "panel.cc.todoTip": "Cells the AI has answered that you have not confirmed or edited yet.",
+  "panel.cc.checkTip": "Cells the AI itself flagged as doubtful: conflicting statements, a quote it could not verify, or no clear yes / no. Look at these first.",
 
   "panel.v.yes": "Yes",
   "panel.v.no": "No",
@@ -71,6 +78,9 @@
   "panel.grid.file": "File",
   "panel.grid.noRows": "No rows match the filter",
   "panel.grid.noRowsAll": "No files in the table yet",
+  "panel.grid.noCheck": "The AI did not flag any cell as Needs check. The other answers are under Unconfirmed.",
+  "panel.grid.noChip": "Nothing is in \"{c}\" right now.",
+  "panel.grid.noSearch": "No file name or folder contains \"{q}\".",
 
   "panel.file.partial": "Read only {p}%",
   "panel.file.stale": "The file changed; answers may be out of date",
@@ -152,7 +162,7 @@
   "panel.setup.noFiles": "The project has no readable files yet (Word, PDF, Excel, PowerPoint, TXT and similar).",
   "panel.setup.questions": "Questions",
   "panel.setup.est": "{n} files · {c} columns · about {calls} AI calls, about {cost}, about {min} min",
-  "panel.setup.estNoCost": "{n} files · {c} columns · about {calls} AI calls, about {min} min",
+  "panel.setup.estCostLater": "{n} files · {c} columns · about {calls} AI calls, about {min} min · the cost estimate appears once the run starts",
   "panel.setup.estNone": "Choose files, then questions",
 
   "panel.table.defaultName": "Review table {n}",
@@ -167,6 +177,8 @@
   "panel.export.sheetSrc": "Sources",
   "panel.export.file": "File",
   "panel.export.folder": "Folder",
+  "panel.export.reason": "Reason",
+  "panel.export.fileStatus": "Read status",
   "panel.export.status": "Status",
   "panel.export.question": "Question",
   "panel.export.answer": "Answer",
@@ -175,6 +187,7 @@
   "panel.export.docSub": "{n} files · {c} questions · exported {d}",
 
   "panel.toast.exported": "Download started: {f}",
+  "panel.toast.exporting": "Preparing the export…",
   "panel.toast.deleted": "Deleted \"{c}\"",
   "panel.toast.undo": "Undo",
   "panel.toast.conflict": "{who} just changed this cell; their version is shown",
@@ -182,8 +195,10 @@
   "panel.toast.nothing": "No cells need running",
   "panel.toast.declined": "Run cancelled; nothing was charged",
   "panel.toast.migrated": "Your old table was imported as \"Review table (migrated)\". The old save may be incomplete; unconfirmed cells need to be run again.",
+  "panel.toast.rereadOk": "Re-read \"{f}\"",
+  "panel.toast.rereadStill": "\"{f}\" still cannot be read: {why}.",
 
-  "panel.err.upgrade": "This version of AI WorkDeck is too old. Please update it to use Tabular Review.",
+  "panel.err.upgrade": "This version of AI WorkDeck is too old. Please update it to use Tabular review.",
   "panel.err.noProject": "Open a project first.",
   "panel.err.permission": "You do not have permission to do this.",
   "panel.err.quota": "A storage or usage limit was reached. Please try again later.",

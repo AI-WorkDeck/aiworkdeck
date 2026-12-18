@@ -102,6 +102,7 @@
     let classes = [];
     let anyCell = false;
     let anyAnswered = false;
+    let detail = '';
     for (const c of ctx.cols) {
       const cell = ctx.cells.get(cellKey(row.fileId, c.id));
       if (!cell) continue;
@@ -109,16 +110,21 @@
       if (cell.status === 'stale_file') staleFile = true;
       const ch = cell.looked && parseChars(cell.looked.chars);
       if (ch && ch.read < ch.total) partial = ch;
-      if (cell.basis === 'not_read' && cell.failure) classes.push(cell.failure.class);
+      if (cell.basis === 'not_read' && cell.failure) { classes.push(cell.failure.class); if (!detail && cell.failure.detail) detail = String(cell.failure.detail); }
       else if (cell.status !== 'pending' && cell.status !== 'running') anyAnswered = true;
     }
+    // 运行中：这份文件在本次运行里排队或正在读。之前读过、已有答案的文件仍按原来的类计数（只跑一列时
+    // 计数行照样说清整张表，film r1 #10）；本次运行自己的进度在标题行
+    let live = null;
     if (rf && active) {
-      if (rf.status === 'queued') return { cat: 'queued', live: 'queued' };
-      if (rf.status === 'reading' || rf.status === 'read' || rf.status === 'running') return { cat: 'queued', live: 'running' };
+      if (rf.status === 'queued') live = 'queued';
+      else if (rf.status === 'reading' || rf.status === 'read' || rf.status === 'running') live = 'running';
+      if (live && !anyAnswered) return { cat: 'queued', live };
     }
+    const withLive = (o) => (live ? Object.assign(o, { live }) : o);
     if (rf && rf.failureClass && rf.failureClass !== 'cancelled' && rf.failureClass !== 'too_large') {
       const cls = rf.failureClass;
-      if (UNREADABLE.indexOf(cls) >= 0) return { cat: 'bad', cls };
+      if (UNREADABLE.indexOf(cls) >= 0) return { cat: 'bad', cls, detail: String(rf.failureDetail || detail || '') };
       if (RETRYABLE.indexOf(cls) >= 0 && !anyAnswered) return { cat: 'failed', cls, retryable: true };
     }
     if (rf && !active && (rf.status === 'queued' || rf.status === 'reading' || rf.status === 'cancelled') && !anyAnswered) {
@@ -128,16 +134,26 @@
     if (!anyCell) return { cat: 'queued', toread: true, fresh: true };
     if (!anyAnswered && classes.length) {
       const cls = classes[0];
-      if (UNREADABLE.indexOf(cls) >= 0) return { cat: 'bad', cls };
+      if (UNREADABLE.indexOf(cls) >= 0) return { cat: 'bad', cls, detail };
       if (RETRYABLE.indexOf(cls) >= 0) return { cat: 'failed', cls, retryable: true };
     }
     if (partial || classes.indexOf('too_large') >= 0) {
       const p = partial || { read: 0, total: 0 };
-      return { cat: 'partial', pct: pctOf(p.read, p.total), staleFile, retryable: classes.indexOf('model_error') >= 0 };
+      return withLive({ cat: 'partial', pct: pctOf(p.read, p.total), staleFile, retryable: classes.indexOf('model_error') >= 0 });
     }
-    return { cat: 'read', staleFile };
+    return withLive({ cat: 'read', staleFile });
   }
   const rowBad = (fs) => fs.cat === 'bad' || fs.cat === 'failed' || fs.cat === 'missing';
+  /**
+   * 扫描件读不了，是因为 OCR 没开（重读也没用，要先去设置里开），还是开了但识别失败（可以再试）。
+   * 契约里 no_text_layer 就是“扫描件且没开 OCR”；宿主识别失败时也报 no_text_layer，固定说法里写“识别失败”。
+   */
+  function ocrOff(fs) {
+    if (!fs || fs.cat !== 'bad') return false;
+    if (fs.cls === 'ocr_not_allowed') return true;
+    if (fs.cls !== 'no_text_layer') return false;
+    return !/识别失败|識別失敗|could not be recogni[sz]ed|recogni[sz]ation failed|OCR failed/i.test(fs.detail || '');
+  }
 
   // ---------------------------------------------------------------- 格子
   /** 律师确认时看到的 AI 答案的指纹：确认后答案被别的运行改了，确认就不再算数（review-2407 #4） */
@@ -409,7 +425,63 @@
     if (zh && zh.length) return { clause: zh[zh.length - 1] };
     const en = text.match(/\b(?:Clause|Section|Article)\s+\d+(?:\.\d+)*/gi);
     if (en && en.length) return { clause: en[en.length - 1] };
+    // 英文合同常见的编号段落：“5.1 Neither Party…”、“5. ASSIGNMENT”（行首的编号）
+    const num = [...text.matchAll(/(?:^|\n)[ \t]*(\d{1,2}(?:\.\d{1,2}){0,3})[.)]?[ \t]+(?=[A-Z])/g)];
+    if (num.length) return { clause: num[num.length - 1][1] };
     return '';
+  }
+
+  /** PDF 文字层的硬换行：中日文之间直接接上，西文单词之间补一个空格（film r1 #15） */
+  function joinBreaks(text) {
+    return String(text || '').replace(/[ \t]*\r?\n[ \t]*/g, (m, off, all) => {
+      const a = all.charAt(off - 1); const b = all.charAt(off + m.length);
+      return /[A-Za-z0-9,;:]/.test(a) && /[A-Za-z0-9(]/.test(b) ? ' ' : '';
+    });
+  }
+
+  /**
+   * 选中格横向露出：整列都要在冻结的文件列之外，而且冻结列边上不留被盖住半截的列（film r1 #9：半截列的
+   * 表头字和答案都在被盖住的那一半，看上去是一条没有标题的空白列）。
+   * o: { pos 从行首量起的当前滚动距离（RTL 时是 -scrollLeft）, fileW 冻结列宽, view 可视宽,
+   *      starts/ends 每个问题列从行首量起的起止（含文件列）, index 选中列, max 表本身允许的最大滚动距离 }
+   * 返回 { pos, over }：over > 0 表示要在表尾补这么多空白才滚得到（最后几列）。
+   * 往行首方向：列首贴着冻结列；往行尾方向：在露出整列的前提下，冻结列边上落在某一列的列首，尽量多露前面的列。
+   */
+  function scrollForColumn(o) {
+    const k = o.index; const s = o.starts[k]; const e = o.ends[k];
+    if (s >= o.pos + o.fileW - 0.5 && e <= o.pos + o.view + 0.5) return { pos: o.pos, over: 0 };
+    let next = s - o.fileW;
+    if (s >= o.pos + o.fileW - 0.5) {
+      for (let j = 0; j <= k; j++) { if (o.starts[j] - o.fileW >= e - o.view - 0.5) { next = o.starts[j] - o.fileW; break; } }
+    }
+    next = Math.max(0, next);
+    return { pos: next, over: Math.max(0, next - Math.max(0, o.max)) };
+  }
+
+  // ---------------------------------------------------------------- 花费
+  /** 一次运行实际花了多少（分）：结算了用结算数；没结算按已发出的调用占估算的比例折算（什么都没做的运行是 0） */
+  function runCents(run) {
+    if (!run || !run.cost) return null;
+    const c = run.cost;
+    if (c.settled && c.settledCents != null) return +c.settledCents;
+    if (c.estimateCents == null) return null;
+    const est = run.estimate || {}; const calls = run.counts && run.counts.calls;
+    if (calls != null && est.calls > 0) return c.estimateCents * Math.min(1, calls / est.calls);
+    return +c.estimateCents;
+  }
+  /**
+   * 这张表一共花了多少：表里记下的每次运行（run:<id> 条目）加上眼前这次（同一 id 以眼前为准）。
+   * 只加同一币种；返回 { cents, currency, runs, settled }，没有可算的返回 null（film r1 #11）
+   */
+  function tableCost(ledger, run) {
+    const all = new Map();
+    (ledger || new Map()).forEach((v, id) => { if (v && v.cents != null) all.set(String(id), v); });
+    const cur = run && run.cost ? runCents(run) : null;
+    const currency = (run && run.cost && run.cost.currency) || (run && run.estimate && run.estimate.currency) || ([...all.values()][0] || {}).currency;
+    if (run && cur != null) all.set(safeId(run.id, 'run'), { cents: cur, currency, settled: !!run.cost.settled });
+    let cents = 0; let n = 0; let settled = true;
+    all.forEach((v) => { if (v.currency && currency && v.currency !== currency) return; cents += +v.cents || 0; n++; if (!v.settled) settled = false; });
+    return n ? { cents, currency, runs: n, settled } : null;
   }
 
   /**
@@ -502,7 +574,7 @@
 
   // ---------------------------------------------------------------- 文档条目 ⇄ 表
   function tableFromEntries(doc, entries) {
-    const T = { id: doc.id, name: doc.name, version: doc.version, meta: {}, cols: [], rows: [], rv: new Map(), view: {}, versions: new Map() };
+    const T = { id: doc.id, name: doc.name, version: doc.version, meta: {}, cols: [], rows: [], rv: new Map(), view: {}, versions: new Map(), runs: new Map() };
     entries.forEach((e) => {
       T.versions.set(e.key, e.version);
       const v = e.value;
@@ -512,6 +584,7 @@
       else if (e.key.startsWith('col:')) T.cols.push(Object.assign({}, v, { id: e.key.slice(4) }));
       else if (e.key.startsWith('row:')) T.rows.push(Object.assign({}, v, { fileId: e.key.slice(4) }));
       else if (e.key.startsWith('rv:')) T.rv.set(e.key.slice(3), v);
+      else if (e.key.startsWith('run:')) T.runs.set(e.key.slice(4), v);
     });
     T.cols.sort((a, b) => (a.order || 0) - (b.order || 0));
     T.rows.sort((a, b) => (a.order || 0) - (b.order || 0));
@@ -524,10 +597,15 @@
   }
 
   // ---------------------------------------------------------------- 导出
-  /** 审阅表 + 出处两张表；status 列写核对状态，出处表一行一处引文 */
-  function exportRows(ctx, rows, t) {
-    const head = [t('panel.export.file'), t('panel.export.folder')];
-    ctx.cols.forEach((c) => { head.push(c.title, c.title + ' · ' + t('panel.export.status')); });
+  /**
+   * 审阅表 + 出处两张表。审阅表每个问题三列：答案、理由、核对状态；读不了的文件只在“读取情况”列写一次原因（film r1 #15）。
+   * 出处表一行一处引文；位置用与右侧栏同一个规则（PDF 页码，Word 前文里最近的条款号）。
+   * opts.passageOf(fileId, quote) → extract.passage 的结果或 null。
+   */
+  function exportRows(ctx, rows, t, opts) {
+    const o = opts || {};
+    const head = [t('panel.export.file'), t('panel.export.folder'), t('panel.export.fileStatus')];
+    ctx.cols.forEach((c) => { head.push(c.title, c.title + ' · ' + t('panel.export.reason'), c.title + ' · ' + t('panel.export.status')); });
     const main = [head];
     const src = [[t('panel.export.file'), t('panel.export.question'), t('panel.export.answer'), t('panel.export.status'), t('panel.export.where'), t('panel.export.quote')]];
     const statusName = (ci) => {
@@ -540,29 +618,43 @@
     rows.forEach((r) => {
       const lab = fileLabel(r, ctx);
       const fs = fileState(r, ctx);
-      const line = [lab.name, lab.folder];
+      const pdf = lab.ext === 'pdf';
+      const line = [lab.name, lab.folder, fileStatusText(fs, t)];
+      const where = (q) => {
+        const p = o.passageOf ? o.passageOf(r.fileId, q) : null;
+        const w = p ? clauseLabel(p) : '';
+        const loc = q.locator || {};
+        if (w && w.page) return t('panel.src.page', { p: w.page });
+        if (w && w.clause) return w.clause;
+        return loc.page ? t('panel.src.page', { p: loc.page }) : '';
+      };
+      const quoteText = (q) => { const x = q.text || (q.locator && q.locator.quote) || ''; return pdf || (q.locator && q.locator.type === 'pdf') ? joinBreaks(x) : x; };
       ctx.cols.forEach((c) => {
         const ci = cellInfo(r, c, ctx, t, fs);
-        let text = '';
-        if (ci.kind === 'rowmsg') text = fileReason(fs, t);
-        else if (ci.kind === 'notReached') text = ci.failed ? t('panel.v.notRead') : t('panel.v.notReached');
+        let text = ''; let why = '';
+        if (ci.kind === 'rowmsg') { line.push('', '', statusName(ci)); return; }
+        if (ci.kind === 'notReached') text = ci.failed ? t('panel.v.notRead') : t('panel.v.notReached');
         else if (ci.kind === 'answer') {
           text = ci.d.mismatch && !ci.d.edited ? ci.d.why : ci.d.text;
-          if (ci.d.why && !(ci.d.mismatch && !ci.d.edited)) text += '\n' + ci.d.why;
+          why = ci.d.mismatch && !ci.d.edited ? '' : (ci.d.why || '');
         }
-        line.push(text, statusName(ci));
+        line.push(text, why, statusName(ci));
         if (ci.kind === 'answer' && ci.cell && ci.cell.quotes) {
-          ci.cell.quotes.forEach((q) => {
-            const loc = q.locator || {};
-            src.push([lab.path, c.title, ci.d.text, statusName(ci), loc.page ? t('panel.src.page', { p: loc.page }) : '', q.text || loc.quote || '']);
-          });
+          ci.cell.quotes.forEach((q) => src.push([lab.path, c.title, ci.d.text, statusName(ci), where(q), quoteText(q)]));
           const old = ci.cell.conflict && ci.cell.conflict.kind === 'amended' ? ci.cell.conflict.quotes || [] : [];
-          old.forEach((q) => src.push([lab.path, c.title, ci.d.text, statusName(ci), t('panel.src.old'), q.text || (q.locator && q.locator.quote) || '']));
+          old.forEach((q) => { const w = where(q); src.push([lab.path, c.title, ci.d.text, statusName(ci), t('panel.src.old') + (w ? ' · ' + w : ''), quoteText(q)]); });
         }
       });
       main.push(line);
     });
     return { main, src };
+  }
+  /** 一份文件的读取情况，一句话：读完 / 只读到 p% / 读不了的原因 / 还没读 */
+  function fileStatusText(fs, t) {
+    if (rowBad(fs)) return fileReason(fs, t);
+    if (fs.cat === 'partial') return t('panel.file.partial', { p: fs.pct });
+    if (fs.cat === 'queued') return fs.live ? t('panel.fc.queued') : t('panel.fc.toread');
+    return t('panel.fc.read');
   }
 
   function fileReason(fs, t) {
@@ -574,9 +666,9 @@
   return {
     KIND, LIMITS, TYPES, READABLE, UNREADABLE, RETRYABLE, FILE_CATS, CELL_CATS, NORES,
     extOf, isReadable, cellKey, isActiveRun, sha256Hex, columnSpec, promptHash,
-    fileState, rowBad, isLocked, answerHash, cellInfo, display, needsCheck, yesnoShort, isMismatch,
+    fileState, rowBad, ocrOff, isLocked, answerHash, cellInfo, display, needsCheck, yesnoShort, isMismatch,
     counts, filterVal, sortKey, fileLabel, visibleRows, activeRows,
-    runPlan, pendingTargets, columnTargets, rowTargets, runnableRow, estimate, clauseLabel, trimContext,
+    runPlan, pendingTargets, columnTargets, rowTargets, runnableRow, estimate, clauseLabel, trimContext, joinBreaks, scrollForColumn, runCents, tableCost, fileStatusText,
     migrateLegacy, newColumnId, safeId, tableFromEntries, colEntry, exportRows, fileReason, parseChars, pctOf
   };
 });
