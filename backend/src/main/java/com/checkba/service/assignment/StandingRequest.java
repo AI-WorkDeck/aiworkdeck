@@ -5,11 +5,12 @@ package com.checkba.service.assignment;
 import java.util.regex.Pattern;
 
 /**
- * 「以后每当某事发生就去做一件事」的说法（dev-board#2509 走查 W1）：要有一个<b>将来的触发</b>，三类——
- * 新文件 / 材料进来、日期临近、按时重复。只说「以后都用简体回复」这类写法偏好不算。
+ * 「以后每当某事发生就去做一件事」的说法（dev-board#2509 走查 W1）：要有一个<b>将来的触发</b>，两类——
+ * 新文件 / 材料进来（带「以后 / 每当」这类标记）、按时重复（带一个要做的动作）。按日期临近触发本期没有，不认
+ * （复审 R7-2：「提前30天通知」这类日常法律问题不能被当成交办）。只说「以后都用简体回复」这类写法偏好不算。
  * 只认中文和英文；其余 18 种界面语言只靠提示规则（跟进卡）。
  *
- * <p>编排器据此对「本轮该调交办却没调」补一轮隐藏的提醒，save_memory 据此拒绝把交办存成记忆。
+ * <p>编排器据此在第一轮给模型贴一条提示（不藏、不撤任何正文），save_memory 据此把当成偏好的交办退回。
  * 判定只是「可能是交办」：最后调不调工具、设不设交办，仍是模型和律师（确认卡）的事。
  */
 public final class StandingRequest {
@@ -20,8 +21,6 @@ public final class StandingRequest {
 
     private static final Pattern ZH_FILE = Pattern.compile(
             ZH_FUTURE + "[^。！？!?\\n]{0,24}?(?:新文件|新材料|新的?(?:文件|材料|证据|文书)|发来|发过来|发材料|发文件|收到[^。！？!?\\n]{0,6}?(?:文件|材料)|传上来|进来|来了)");
-    private static final Pattern ZH_DATE = Pattern.compile(
-            "(?:到期|开庭|截止|期限|届满|举证期)(?:日|时间)?(?:之)?前[^。！？!?\\n]{0,6}?(?:\\d+|[一二三四五六七八九十两]+)\\s*(?:天|日|周)|提前(?:\\d+|[一二三四五六七八九十两]+)\\s*(?:天|日|周)");
     /** 按时重复：「每天 / 每周一 / 每月」之后 20 个字内得有一个要做的动作，「我每天都很忙」不算。 */
     private static final Pattern ZH_REPEAT = Pattern.compile(
             "每(?:天|日|晚|早|周[一二三四五六日天]?|星期[一二三四五六日天]|个?礼拜[一二三四五六日天]?|个?月|个?工作日|季度|年)"
@@ -31,10 +30,6 @@ public final class StandingRequest {
             "\\b(?:from now on|whenever|every time|each time|any time|anytime|going forward)\\b[^.!?\\n]{0,60}?"
                     + "\\b(?:files?|documents?|materials?|filings?|submissions?)\\b[^.!?\\n]{0,30}?"
                     + "\\b(?:comes?|arrives?|is sent|are sent|gets? sent|come in|comes in|is uploaded|are uploaded|lands?|received)\\b",
-            Pattern.CASE_INSENSITIVE);
-    private static final Pattern EN_DATE = Pattern.compile(
-            "\\b(?:\\d+|one|two|three|five|seven|ten)\\s+(?:days?|weeks?)\\s+before\\s+(?:the\\s+|each\\s+|every\\s+)?"
-                    + "(?:hearing|deadline|trial|due date|expiry|limitation)",
             Pattern.CASE_INSENSITIVE);
     /** 同上：重复时间加一个要做的动作。 */
     private static final Pattern EN_REPEAT = Pattern.compile(
@@ -47,7 +42,21 @@ public final class StandingRequest {
     /** 这句话是不是「将来某事发生时去做一件事」的请求。 */
     public static boolean matches(String text) {
         if (text == null || text.isBlank()) return false;
-        return ZH_FILE.matcher(text).find() || ZH_DATE.matcher(text).find() || ZH_REPEAT.matcher(text).find()
-                || EN_FILE.matcher(text).find() || EN_DATE.matcher(text).find() || EN_REPEAT.matcher(text).find();
+        return ZH_FILE.matcher(text).find() || ZH_REPEAT.matcher(text).find()
+                || EN_FILE.matcher(text).find() || EN_REPEAT.matcher(text).find();
+    }
+
+    /** 律师自己打的一句话最长多少字（复审 R7-2）：粘贴进来的条款、文书不算。 */
+    static final int MAX_TYPED_LENGTH = 200;
+
+    /**
+     * 只认律师自己打的短消息：一段话、不超过 {@link #MAX_TYPED_LENGTH} 字。粘贴的合同条款或文书（长、分段）一概不认，
+     * 免得「each time the lessor delivers a new document」这类条款被当成交办。
+     */
+    public static boolean matchesTypedMessage(String message) {
+        if (message == null) return false;
+        String t = message.strip();
+        if (t.isEmpty() || t.length() > MAX_TYPED_LENGTH || t.contains("\n\n")) return false;
+        return matches(t);
     }
 }

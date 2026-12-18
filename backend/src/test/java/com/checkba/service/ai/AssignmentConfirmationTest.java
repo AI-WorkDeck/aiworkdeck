@@ -122,18 +122,10 @@ class AssignmentConfirmationTest {
     }
 
     @Test
-    void anAddedFollowUpTheUserDidNotAskForIsDropped() {
+    void theLawyersInstructionIsShownAsWrittenOnTheCard() {
+        // no rewriting of the instruction: the card shows it and the lawyer can edit it (复审 F7-2)
         AskUserQuestion q = AssignmentConfirmation.question("{\"title\":\"新文件摘要\",\"instruction\":"
-                + "\"先出摘要和风险清单，再按用户指令做进一步处理。\",\"triggerType\":\"NEW_FILE\"}", "q9", "$5.00");
-        assertTrue(q.question().contains("\n先出摘要和风险清单。\n"), q.question());
-        assertFalse(q.question().contains("进一步处理"), q.question());
-        com.checkba.service.assignment.AssignmentDraft d = com.checkba.service.assignment.AssignmentDraft.fromArgsJson(
-                "{\"title\":\"t\",\"instruction\":\"Summarise it and list the risks, then handle anything further as instructed.\","
-                        + "\"triggerType\":\"NEW_FILE\"}").validate();
-        assertEquals("Summarise it and list the risks", d.instruction());
-        // a real follow-up the user did ask for stays
-        com.checkba.service.assignment.AssignmentDraft keep = com.checkba.service.assignment.AssignmentDraft.fromArgsJson(
-                "{\"title\":\"t\",\"instruction\":\"先出摘要，再列出风险清单\",\"triggerType\":\"NEW_FILE\"}").validate();
-        assertEquals("先出摘要，再列出风险清单", keep.instruction());
+                + "\"先出摘要，再按我的要求核对付款条件并跟进\",\"triggerType\":\"NEW_FILE\"}", "q9", "$5.00");
+        assertTrue(q.question().contains("先出摘要，再按我的要求核对付款条件并跟进"), q.question());
     }
 }

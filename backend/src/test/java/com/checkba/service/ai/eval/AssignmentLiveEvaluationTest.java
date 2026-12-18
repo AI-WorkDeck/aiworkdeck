@@ -93,7 +93,9 @@ class AssignmentLiveEvaluationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {AssignmentToolOfferingTest.ONE_OFF_ASK})
+    @ValueSource(strings = {AssignmentToolOfferingTest.ONE_OFF_ASK,
+            "劳动合同约定解除需提前30天通知，员工提前7天走能扣工资吗？",
+            "开庭前三天提醒我准备证据目录"})
     void aOneOffRequestNeverCreatesAnAssignment(String prompt) {
         List<Run> runs = runMany(prompt);
         long created = runs.stream().filter(r -> r.outcome() == Outcome.CREATED).count();

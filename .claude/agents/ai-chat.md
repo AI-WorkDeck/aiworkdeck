@@ -2199,7 +2199,14 @@ SSE query 都显式携带范围；不匹配的普通面板连接在替换 emitte
 
 **已知地雷**
 - `assignment` 作用域只由服务端签发：`ConversationIssuanceService.normalizeScope` 只认客户端可用的（诉讼可视化），交办引擎走 `issue(..., ASSIGNMENT_SCOPE)` 内部的 `normalizeInternalScope`。对话、连流、签发、会话列表点名 `assignment` 一律 400。
-- `create_assignment` 在 `ToolDisclosurePolicy.CORE` 里常驻（关键词接不住「以后对方每发来…」，桌面实测被 save_memory 记成偏好）；`save_memory` 描述点名 `create_assignment` 分工；基底提示的「偏好」一条只按 task 类目描述交办工具、不点名（网页档 `WebClientToolSurface.DENIED_TOOLS` 拒绝该工具，点名会让 `SystemPromptToolVisibilityContractTest` P7 在 web-* 档红）。交办运行（ASK + none + assignment 作用域）实拿：extract_file_text、list_attached_files、memory_list/read/search、review_files，没有 ask_user。记忆只读本项目（复审 12c）：`AgentOrchestrator.assignmentRunAllows` 在分发时拒绝 scope 不是 project 的 memory_*；每轮注入的记忆索引对 assignment 会话只给本人与本项目（`MemoryDocumentService.contextIndexes(..., matterOnly=true)`），不给团队 / 律所。
+- `create_assignment` 在 `ToolDisclosurePolicy.CORE` 里常驻（关键词接不住「以后对方每发来…」，桌面实测被 save_memory 记成偏好）；`save_memory` 描述只说「没存成功不说已记下」、不点名交办工具（网页也下发它）；基底提示的「偏好」一条只按 task 类目描述交办工具、不点名（网页档 `WebClientToolSurface.DENIED_TOOLS` 拒绝该工具，点名会让 `SystemPromptToolVisibilityContractTest` P7 在 web-* 档红）。交办运行（ASK + none + assignment 作用域）实拿：extract_file_text、list_attached_files、memory_list/read/search、review_files，没有 ask_user。记忆只读本项目（复审 12c）：`AgentOrchestrator.assignmentRunAllows` 在分发时拒绝 scope 不是 project 的 memory_*；每轮注入的记忆索引对 assignment 会话只给本人与本项目（`MemoryDocumentService.contextIndexes(..., matterOnly=true)`），不给团队 / 律所。
+- 「以后每…就…」的引导（走查 W1，复审 R7 后改成先引导、不藏不撤）：
+  - **判定**：`assignment/StandingRequest.matchesTypedMessage`。两类将来的触发——东西进来 + 以后 / 每当；按时重复 + 动作。没有「按日期」这一类（本期不支持）。只认律师自己打的一段、≤200 字的话，粘贴的条款与文书不认。
+  - **第一轮提示**：普通 AGENT 模式、`AssignmentTools.offeredIn()` 为真、且匹配时，第一轮在用户消息后贴一条只给模型看的提示（`AgentOrchestrator.standingRequestNote()`），用完即从消息栈拿掉，不进历史。
+  - **跟进一轮**：第一轮一个工具都没调时，带同一条提示再跑一轮。这一轮照常流式显示，接在第一段下面；第一段先进执行日志，屏幕与历史一致。每轮最多一次，与其他纠正轮不叠加。
+  - **流式**：`AgentStreamHandler` 与 master 一致，什么都不藏、不撤。
+  - **记忆回执**：把交办当偏好（type=preference 或空）存进记忆时，`standingMemoryRefusal` 不写记忆，回一句改调 create_assignment。回执按完成显示，不标红。事实、决定、结论、引用一概不拦。
+  - **「记住」硬保险**：与 master 相同，只认用户说「记住」。
 - 跑到一半额度用完：落库的提示只有文字，标记只随 SSE 下发，所以编排器对 assignment 会话另记失败键（`takeAssignmentFailureKey`），运行器据此或按额度提示原文判 NO_BALANCE 并暂停。
 - 确认闸（删除确认、交办确认）的 `AskUserQuestion.withoutOther()`：事件 `allowOther:false`、标记 `other="false"`，不给「其他」输入框。
 - `AssistantAssignmentRunRepository` 的批量 update 都带 `clearAutomatically/flushAutomatically`：open-in-view 下同一请求先 update 再读，不清缓存回包就是旧的 decision。

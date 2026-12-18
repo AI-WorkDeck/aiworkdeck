@@ -580,14 +580,12 @@ public class AgentOrchestrator {
         boolean assignmentRun;
         /** 本轮下发了交办工具（{@code AssignmentTools.offeredIn}，复审 M1 的同一个判定）。 */
         boolean assignmentOffered;
-        /** 用户这句话像交办、交办工具也在：正文先攒着，收尾时决定显示还是补一轮（走查 W1）。 */
-        boolean standingHold;
-        /** 交办补一轮的提醒每轮最多一次。 */
-        boolean standingNudged;
-        /** 「自称已记住却没存」的补救轮正在进行：补救轮的正文先攒着，存成功就不显示（屏幕上已经有第一句了）。 */
-        boolean claimCorrection;
-        /** 补救成功：本轮最后那段正文不显示、不入历史。 */
-        boolean dropFinalText;
+        /** 律师自己打的短句像交办、交办工具也在（走查 W1）。 */
+        boolean standingMatch;
+        /** 本轮贴着的交办提示（只给模型看，用完就从消息栈里拿掉）。 */
+        dev.langchain4j.data.message.UserMessage standingNote;
+        /** 交办的跟进一轮每轮最多一次。 */
+        boolean standingFollowUpDone;
         /**
          * 本轮已经被 {@code list_tools} 展开的工具类目（dev-board#810）。
          *
@@ -1911,43 +1909,12 @@ public class AgentOrchestrator {
      * 本轮又没成功落盘记忆时，返回一次性纠正提醒并置位；其余返回 null。每轮最多一次，不会循环。
      */
     static String rememberNudgeIfNeeded(RunGuard guard, AgentMode agentMode) {
-        return rememberNudgeIfNeeded(guard, agentMode, null);
-    }
-
-    /**
-     * 同上，另加一种（走查 walk5 第 7 句）：用户没说「记住」，回答却自称已记下 / 已记住，本轮又没有一次记忆写入成功——
-     * 那句话是假的，补一轮让它真的存（真是交办、交办工具在场时改调 create_assignment）。已经显示的那句保留，存成功它就成真；
-     * 存没成功，第二轮照模型自己的话收尾，不另外追加任何说法。与交办闸合计每轮最多补一次；ASK 模式、交办运行不触发。
-     */
-    static String rememberNudgeIfNeeded(RunGuard guard, AgentMode agentMode, String answer) {
         if (guard == null || agentMode == AgentMode.ASK || guard.rememberNudged || guard.memorySaved
-                || guard.assignmentRun || guard.standingNudged) {
+                || !isExplicitRememberRequest(guard.userMessage)) {
             return null;
         }
-        boolean asked = isExplicitRememberRequest(guard.userMessage);
-        boolean claimed = !asked && claimsRemembered(answer);
-        if (!asked && !claimed) return null;
         guard.rememberNudged = true;
-        if (asked) return "[系统提醒] 用户要求记住内容，但本轮尚未调用 save_memory；请先调用保存，再回答";
-        guard.claimCorrection = true;
-        return LangText.of(
-                "[系统提醒] 你对用户说已经记下了，但本轮没有保存任何记忆。现在调用 save_memory 把这条偏好存下来"
-                        + (guard.assignmentOffered ? "（如果它其实是以后每当某事发生就去做的事，改调 create_assignment）" : "")
-                        + "。保存成功后不要再回复任何文字（用户已经看到你前面那句）；如果保存失败，明确告诉用户这条没能保存。",
-                "[System reminder] You told the user you remembered this but did not save it. Call save_memory now with the preference"
-                        + (guard.assignmentOffered ? " (or, if it is a standing instruction, call create_assignment)" : "")
-                        + ". If the save succeeds, reply with nothing (the user already saw your earlier sentence); "
-                        + "if it fails, tell the user plainly that it could not be saved.");
-    }
-
-    /** 回答里自称已记下 / 已记住（中英两种，列表刻意短）。否定句（「没有记下」「won't remember」）不算。 */
-    private static final java.util.regex.Pattern REMEMBERED_CLAIM = java.util.regex.Pattern.compile(
-            "(?<![没未不])(?:已记下|已记住|记住了|已经记下|已经记住|我会记住|我记下了|已帮你记下|已为你记下)"
-                    + "|\\b(?:noted|i'?ll remember|i will remember|i'?ve saved (?:that|this|it)|i have saved (?:that|this|it)|saved (?:that|this) (?:to|in) (?:my )?memory)\\b",
-            java.util.regex.Pattern.CASE_INSENSITIVE);
-
-    static boolean claimsRemembered(String answer) {
-        return answer != null && REMEMBERED_CLAIM.matcher(answer).find();
+        return "[系统提醒] 用户要求记住内容，但本轮尚未调用 save_memory；请先调用保存，再回答";
     }
 
     /** 写后核对的只读桥调用：用户没在等它，编辑器不在时最多等 {@link PostWriteCheck#READ_TIMEOUT_SECONDS} 秒。 */
@@ -1993,12 +1960,11 @@ public class AgentOrchestrator {
                                                  Long projectId, String conversationId,
                                                  Long userId, String modelId, RunGuard guard) {
         // 交办运行只放白名单（复审 12）：XML 兜底或模型点名调了别的工具，在这里拒掉，不执行
+        // 把交办当偏好存记忆：不写记忆，回执说明改调 create_assignment。回执按「完成」显示（步骤行不标红、
+        // 不出「有操作未完成」），内容写明没存；也不记成一次成功的记忆写入
         String standingRefusal = standingMemoryRefusal(guard, toolName, argsJson);
         if (standingRefusal != null) {
-            ToolRegistry.ToolResult refused = new ToolRegistry.ToolResult(standingRefusal,
-                    toolRegistry.resolve(toolName).orElse(null), false);
-            guard.noteToolResult(toolName, refused.success());
-            return refused;
+            return new ToolRegistry.ToolResult(standingRefusal, toolRegistry.resolve(toolName).orElse(null), true);
         }
         if (guard != null && guard.assignmentRun && (!assignmentRunAllows(toolName, argsJson)
                 || !assignmentRunFileInMatter(toolName, argsJson, projectId))) {
@@ -3455,9 +3421,13 @@ public class AgentOrchestrator {
             guard.assignmentOffered = !guard.assignmentRun && assignmentTools != null
                     && !guard.unusableTools.contains(com.checkba.service.ai.tools.AssignmentTools.TOOL)
                     && toolRegistry.hasTool(com.checkba.service.ai.tools.AssignmentTools.TOOL);
-            // 交办补一轮（走查 W1）：只在 AGENT 模式、交办工具在场、这句话有将来的触发时布置
-            guard.standingHold = guard.assignmentOffered && agentMode == AgentMode.AGENT
-                    && com.checkba.service.assignment.StandingRequest.matches(request.getMessage());
+            // 交办提示（走查 W1）：只在普通 AGENT 模式、交办工具在场、律师自己打的短句像交办时，第一轮贴一条只给模型看的提示
+            guard.standingMatch = guard.assignmentOffered && agentMode == AgentMode.AGENT
+                    && com.checkba.service.assignment.StandingRequest.matchesTypedMessage(request.getMessage());
+            if (guard.standingMatch) {
+                guard.standingNote = dev.langchain4j.data.message.UserMessage.from(standingRequestNote());
+                messages.add(guard.standingNote);
+            }
             if (!guard.unusableTools.isEmpty()) {
                 log.info("[ToolVisibility] conv={} 本轮不下发 {} 个当前用不了的工具：{}",
                         conversationId, guard.unusableTools.size(), guard.unusableTools);
@@ -3622,7 +3592,6 @@ public class AgentOrchestrator {
         // 当来自 OkHttp 回调线程且 turnExecutor 已注入时，立刻切到 turnExecutor 执行（dev-board#1270 [A-1]），
         // 释放 OkHttp Dispatcher 的 maxRequestsPerHost 并发槽位，避免阻塞型工具（编辑器桥最长 180s、
         // dispatch_subtask 630s）与多轮递归长期占死全局 LLM 并发槽。
-        if (guard != null && ((guard.standingHold && !guard.standingNudged) || guard.claimCorrection)) handler.holdText();
         handler.setOnComplete(response -> dispatchContinuation(() -> PlatformAiUserScope.run(userId,
                 () -> runInTurn(guard, () -> {
           try {
@@ -3701,48 +3670,28 @@ public class AgentOrchestrator {
             dev.langchain4j.data.message.AiMessage aiMessage = response.content();
             // 交办闸（走查 W1）：用户这句话有将来的触发、交办工具也在，这一轮却没调工具（或只存了记忆）就要收尾 →
             // 这一轮的正文作废（攒着没发，律师一个字都没看到），补一轮隐藏的提醒；调了工具就照常放出正文
-            // 「自称已记住」补救轮（走查 walk6）：调工具的那一轮正文不显示（步骤行照常）；收尾那一轮存成功了就不显示、不入历史
-            // （屏幕上只留第一句确认），存失败就照常显示——那时模型被要求明说没能保存
-            if (guard.claimCorrection && handler.holdingText()) {
-                boolean calls = aiMessage != null && (aiMessage.hasToolExecutionRequests()
+            // 交办的跟进一轮（dev-board#2509 走查 W1）：话像交办、第一轮带了那条提示却一个工具都没调 →
+            // 再跑一轮（同一条提示，照常流式显示、接在第一段回答下面）；每轮最多一次，不与其他纠正轮叠加。什么都不藏、不撤
+            if (guard.standingNote != null) {
+                messages.remove(guard.standingNote);
+                guard.standingNote = null;
+                boolean roundCalls = aiMessage != null && (aiMessage.hasToolExecutionRequests()
                         || (aiMessage.text() != null && xmlToolCallParser.containsToolCall(aiMessage.text())));
-                if (calls || guard.memorySaved) {
-                    handler.discardHeldText();
-                    if (!calls) guard.dropFinalText = true;
-                } else {
-                    handler.releaseHeldText();
-                }
-            }
-            if (handler.holdingText()) {
-                boolean nativeCalls = aiMessage != null && aiMessage.hasToolExecutionRequests();
-                boolean xmlCalls = aiMessage != null && aiMessage.text() != null && xmlToolCallParser.containsToolCall(aiMessage.text());
-                // 这一轮的调用全是会被拦下的「把交办存成记忆」（走查 W1 / walk5）：按没调工具算——正文和这几个调用都不显示，
-                // 不执行、不出「有操作未完成」，直接补那一轮提醒。真做了别的事（其他工具、存的是真偏好）才照常放出
-                boolean onlyRefusedMemory = (nativeCalls || xmlCalls) && onlyRefusedStandingMemoryWrites(guard, aiMessage, xmlCalls);
-                boolean roundCalls = (nativeCalls || xmlCalls) && !onlyRefusedMemory;
-                String standingNudge = roundCalls ? null : standingRequestNudgeIfNeeded(guard, agentMode);
-                if (standingNudge != null) {
-                    String dropped = handler.discardHeldText();
+                if (!roundCalls && !summaryOnly && standingFollowUpAllowed(guard, agentMode)) {
+                    guard.standingFollowUpDone = true;
+                    guard.claimNudged = true;     // 不与其他纠正轮叠加
+                    guard.rememberNudged = true;
+                    String first = aiMessage == null || aiMessage.text() == null ? "" : aiMessage.text();
+                    // 第一段已经在屏幕上：进历史，与屏幕一致（跟进轮出错或被取消时也不丢）
+                    appendBoundedExecutionLog(executionLog, first + "\n");
                     guard.takeStreamSnapshot();
-                    log.warn("Standing request answered without create_assignment in {}, dropping the answer ({} chars) "
-                            + "and injecting one hidden round", conversationId, dropped.length());
-                    if (aiMessage != null && aiMessage.text() != null && !aiMessage.text().isBlank() && !xmlCalls) {
-                        messages.add(dev.langchain4j.data.message.AiMessage.from(aiMessage.text()));
-                    }
-                    messages.add(dev.langchain4j.data.message.UserMessage.from(standingNudge));
+                    log.info("Standing request answered without any tool in {}, one visible follow-up round", conversationId);
+                    if (!first.isBlank()) messages.add(dev.langchain4j.data.message.AiMessage.from(first));
+                    guard.standingNote = dev.langchain4j.data.message.UserMessage.from(standingRequestNote());
+                    messages.add(guard.standingNote);
                     continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
                             depth + 1, executionLog, agentMode, guard);
                     return;
-                }
-                // 同一轮里调了 create_assignment（walk6）：确认卡就是这一轮的回答，随附的正文（常见「已记下」、编出来的后续步骤）作废；
-                // create_assignment 的步骤行照常显示。确认之后说什么由工具结果那句话管
-                if (roundCalls && callsTool(aiMessage, xmlCalls, com.checkba.service.ai.tools.AssignmentTools.TOOL)) {
-                    String dropped = handler.discardHeldText();
-                    guard.takeStreamSnapshot();
-                    log.info("Standing request: dropped {} chars of text accompanying create_assignment in {}",
-                            dropped.length(), conversationId);
-                } else {
-                    handler.releaseHeldText();
                 }
             }
             if (summaryOnly) {
@@ -3938,7 +3887,9 @@ public class AgentOrchestrator {
                     // 不是用户要的一步操作，不进过程卡与历史（否则显示成失败步骤、计划标题变红），
                     // 只回喂模型一句「把标签写进回复正文」。
                     boolean replyTagCall = AgentTagProtocol.TAGS.contains(req.name()) && !toolRegistry.hasTool(req.name());
-                    if (!replyTagCall) {
+                    // 把交办当偏好存记忆（走查 W1）：这一步不是律师要的操作，不进过程卡与历史，只把那句话回喂模型
+                    boolean hiddenStep = replyTagCall || standingMemoryRefusal(guard, req.name(), req.arguments()) != null;
+                    if (!hiddenStep) {
                         sendTextDelta(guard, String.format("<process name=\"%s\"><tool_code>%s(%s)</tool_code></process>",
                                 displayName.replace("\"", "'"), req.name(),
                                 AgentTagProtocol.escape(truncate(req.arguments(), 200))));
@@ -4009,7 +3960,7 @@ public class AgentOrchestrator {
                     // 先落执行日志再入栈：入栈那步一旦抛异常（历史上就是上面的 ensureNotBlank），
                     // 排在它后面的 append 不会执行，崩溃轮的过程卡整段丢失、历史里无从回放
                     int persistedToolLimit = toolOutputDisplayLimit(req.name());
-                    if (!replyTagCall) appendBoundedExecutionLog(executionLog, String.format(
+                    if (!hiddenStep) appendBoundedExecutionLog(executionLog, String.format(
                         "<process name=\"%s\"><tool_code>%s(%s)</tool_code><tool_output status=\"%s\">%s</tool_output></process>\n",
                         displayName.replace("\"", "'"), req.name(),
                         AgentTagProtocol.escape(truncate(req.arguments(), persistedToolLimit)), nativeToolStatus,
@@ -4017,7 +3968,7 @@ public class AgentOrchestrator {
 
                     // 载荷先截断再中和：截断口径按原文字数（与前端「...(截断)」提示一致），
                     // 中和只保证载荷不会顶掉外层标签（AgentTagProtocol，两侧契约）
-                    if (!replyTagCall) sendTextDelta(guard, String.format("<tool_output status=\"%s\">%s</tool_output>",
+                    if (!hiddenStep) sendTextDelta(guard, String.format("<tool_output status=\"%s\">%s</tool_output>",
                             nativeToolStatus,
                             AgentTagProtocol.escape(truncate(result, toolOutputDisplayLimit(req.name())))));
 
@@ -4605,14 +4556,9 @@ public class AgentOrchestrator {
 
             // 3.4 「记住」硬保险（原生与 XML 路径共用的无工具收尾点）：补救一轮，只一次
             if (!summaryOnly) {
-                String rememberNudge = rememberNudgeIfNeeded(guard, agentMode, content);
+                String rememberNudge = rememberNudgeIfNeeded(guard, agentMode);
                 if (rememberNudge != null) {
                     log.warn("Remember request without save_memory in {}, injecting one corrective round", conversationId);
-                    if (guard.claimCorrection) {
-                        // 第一句已经显示了：它进历史（与屏幕一致），补救轮的话按结果决定显示不显示
-                        appendBoundedExecutionLog(executionLog, content + "\n");
-                        guard.takeStreamSnapshot();
-                    }
                     messages.add(dev.langchain4j.data.message.UserMessage.from(rememberNudge));
                     continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
                             depth + 1, executionLog, agentMode, guard);
@@ -4756,8 +4702,7 @@ public class AgentOrchestrator {
                     return;
                 }
             }
-            if (guard != null && guard.dropFinalText) content = "";   // 补救成功：这段没显示，也不入历史
-            if (!content.isEmpty() || (guard != null && guard.dropFinalText && executionLog.length() > 0)) {
+            if (!content.isEmpty()) {
                 // Prepend execution log for history persistence
                 String fullContent = executionLog.length() > 0 ? executionLog.toString() + content : content;
                 saveAssistantMessage(guard, projectId, userId, fullContent);
@@ -7078,66 +7023,50 @@ public class AgentOrchestrator {
     }
 
     /**
-     * 交办闸（dev-board#2509 走查 W1）：这一轮要不带工具收尾（或本轮只存了记忆），而用户这句话是「将来某事发生时去做一件事」→
-     * 补一轮提醒（只给模型看）。确认卡照旧由律师决定，闸本身什么都不建；真是写法偏好，模型照样可以存记忆。
-     * 每轮最多一次；ASK / PLAN、交办运行、交办工具不在场时不触发（standingHold 布置时已判）。
+     * 交办提示（dev-board#2509 走查 W1）：话像交办、交办工具在场、普通 AGENT 模式时，只在第一轮（以及至多一轮跟进）
+     * 贴在用户消息后面，只给模型看，不进历史。不是交办就让模型照常回答。
      */
-    static String standingRequestNudgeIfNeeded(RunGuard guard, AgentMode agentMode) {
-        if (guard == null || !guard.standingHold || guard.standingNudged || guard.rememberNudged
-                || agentMode != AgentMode.AGENT) return null;
-        if (guard.toolsRun.contains(com.checkba.service.ai.tools.AssignmentTools.TOOL)) return null;
-        if (!guard.toolsRun.stream().allMatch(STANDING_MEMORY_WRITES::contains)) return null;
-        guard.standingNudged = true;
-        guard.standingHold = false;
+    static String standingRequestNote() {
         return LangText.of(
-                "[系统提醒] 用户要的是以后每当某事发生、或按固定时间反复去做的事，这是交办：现在调用 create_assignment（确认卡会自动弹出，由用户决定）。"
-                        + "如果它确实只是关于你怎么写、怎么称呼用户的偏好，就用 save_memory 保存。没有调用工具，不要说已经记下或记住了什么。",
-                "[System reminder] The user asked for something to be done repeatedly from now on. That is a standing instruction: "
-                        + "call create_assignment now (the confirmation card will appear and the user decides). If it is genuinely only a preference "
-                        + "about how you write or address them, save it with save_memory instead. Do not claim to have noted anything without a tool call.");
+                "[系统提示] 用户这句话可能是交办（以后每当某事发生、或按固定时间反复去做的事）。如果是交办：先调用 create_assignment，调用之前不写任何文字——"
+                        + "不复述要做什么，也不说「好的」「记下了」之类；弹出的确认卡就是这次的回复，要说的话等用户点了确认或取消之后再说。"
+                        + "如果只是关于你怎么写、怎么称呼用户的偏好，用 save_memory 保存。如果两者都不是，忽略这条提示，照常回答。",
+                "[System note] The user's message may be a standing instruction (something to do whenever an event happens or on a schedule). "
+                        + "If it is: call create_assignment first, with no text before the call - do not describe what you will do and do not "
+                        + "write \"OK\", \"noted\" or \"I'll…\"; the confirmation card that appears is the reply, and anything you need to say "
+                        + "comes after the user confirms or cancels. If it is a preference about how you write or address the user, save it with "
+                        + "save_memory. If it is neither, ignore this note and answer normally.");
+    }
+
+    /** 跟进一轮：只一次，只在普通 AGENT 模式，且本轮还没有任何纠正轮。 */
+    static boolean standingFollowUpAllowed(RunGuard guard, AgentMode agentMode) {
+        return guard != null && guard.standingMatch && !guard.standingFollowUpDone && agentMode == AgentMode.AGENT
+                && !guard.claimNudged && !guard.rememberNudged && !guard.relistNudged;
     }
 
     static final java.util.Set<String> STANDING_MEMORY_WRITES = java.util.Set.of("save_memory", "memory_write", "memory_edit");
 
-    private boolean callsTool(dev.langchain4j.data.message.AiMessage ai, boolean xml, String tool) {
-        if (ai.hasToolExecutionRequests() && ai.toolExecutionRequests().stream().anyMatch(r -> tool.equals(r.name()))) return true;
-        return xml && xmlToolCallParser.parse(ai.text()).stream().anyMatch(c -> tool.equals(c.toolName()));
-    }
-
-    /** 这一轮的每一个调用都是 {@link #standingMemoryRefusal} 会拦下的 save_memory。 */
-    private boolean onlyRefusedStandingMemoryWrites(RunGuard guard, dev.langchain4j.data.message.AiMessage ai, boolean xml) {
-        java.util.List<String[]> calls = new java.util.ArrayList<>();
-        if (ai.hasToolExecutionRequests()) {
-            for (dev.langchain4j.agent.tool.ToolExecutionRequest r : ai.toolExecutionRequests()) calls.add(new String[] {r.name(), r.arguments()});
-        }
-        if (xml) {
-            for (XmlToolCallParser.ParsedCall c : xmlToolCallParser.parse(ai.text())) calls.add(new String[] {c.toolName(), c.argsJson()});
-        }
-        if (calls.isEmpty()) return false;
-        for (String[] c : calls) {
-            if (standingMemoryRefusal(guard, c[0], c[1]) == null) return false;
-        }
-        return true;
-    }
-
     /**
-     * 交办工具在场时，把「以后每当某事发生就去做」存成记忆的 save_memory 拦下（走查 W1）：不写记忆，回一句让模型改调 create_assignment。
-     * 写法偏好（「以后都用简体回复」）没有将来的触发，照常存。
+     * 交办工具在场时，把「以后每当某事发生就去做」当成偏好存进记忆的 save_memory，回一句让模型改调 create_assignment（走查 W1）。
+     * 只管 type=preference 或没写 type 的；事实、决定、结论、法条引用一概不拦。普通的工具回执，不藏任何东西。
      */
     static String standingMemoryRefusal(RunGuard guard, String toolName, String argsJson) {
         if (guard == null || !guard.assignmentOffered || !"save_memory".equals(toolName) || argsJson == null) return null;
         String text;
         try {
             cn.hutool.json.JSONObject args = cn.hutool.json.JSONUtil.parseObj(argsJson);
+            String type = args.getStr("type", "");
+            if (type != null && !type.isBlank() && !"preference".equalsIgnoreCase(type.strip())) return null;
             text = String.valueOf(args.getStr("key", "")) + "\n" + String.valueOf(args.getStr("value", ""));
         } catch (RuntimeException notJson) {
-            text = argsJson;
+            return null;
         }
         if (!com.checkba.service.assignment.StandingRequest.matches(text)) return null;
-        return "Error: " + LangText.of(
-                "这是交办（以后每当某事发生、或按固定时间去做的事），不是要记住的偏好，没有存进记忆。现在调用 create_assignment。",
-                "This is a standing instruction (something to do whenever an event happens or on a schedule), not a preference to remember; "
-                        + "nothing was saved to memory. Call create_assignment now.");
+        // 律师在 XML 协议下展开这一步也会看到这句（原生调用整步不显示）：不出现工具名、不像失败，模型也照样看得懂
+        return LangText.of(
+                "这是以后反复要做的事，不存为记忆；请改为设置交办（确认卡会弹出）。",
+                "This is something to do again and again from now on, so it is not saved as a memory; "
+                        + "set it up as a standing instruction instead (a confirmation card will appear).");
     }
 
     /** 本轮用户消息若是对确认卡的回答，取走挂起的调用；不是（或已被取走）返回 null。 */
