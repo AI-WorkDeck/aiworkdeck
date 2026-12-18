@@ -14,11 +14,14 @@ cd frontend && npm run check:locales
   筛选排序、导出、旧宿主升级提示、旧版数据迁移、未登录就地登录、原文上下文与「在原文中打开」、键盘、删除列撤销、promptHash 与宿主一致。
 - `film-r1.test.mjs`：真机录制第 1 轮的问题（列宽不随答案撑开、整列露出不留半截列 LTR/RTL、只跑一列时的计数、全表合计花费与什么也没做的重读、
   扫描件重读、预估写钱、多行修改框、待确认 / 需核对与空筛选说明、导出的位置 / 换行 / 理由列 / 读不了的原因、20 语种一个名字）。
+- `film-r1-host.test.mjs`：宿主录屏第 1 轮的改动（contract-changes 23-28）插件跟上：`value.check` 算需核对、标题行用 `run.tableCost`（老宿主仍用插件的账）、
+  重读还是读不了写宿主的 `failureDetail`、另存为存好（`saved:true`）不再提示 / 取消静默、修改过的格子只显示真正的原条款、在原文中打开发整句引文。
 - `review-2408.test.mjs`：PR #2408 复核（大表导出取上下文不吃光每分钟文档额度、额度错误不缓存、导出提示位置查了几处、PDF 换行补空格、
   最后一列的表尾空白、取消运行的单价、花费账写失败补记、行首日期不算条款号、运行外的格子不显示排队、不全的合计不叫全表合计）。
 - `grid-virtual.test.mjs`：300 份 × 20 列挂上的格子不超过 1,500 个，滚动换行，单行更新不重建整表。
 - `model.test.mjs`：纯逻辑（SHA-256、运行范围、归类、条款位置、迁移、docx）。
-- `lib/fake-host.mjs`：内存里的假宿主（`docs.*` / `extract.*` / `ai.*` / `files.*` / `storage.*`），形状照 PLUGIN_SPEC §8.4 与 contract-changes。
+- `lib/fake-host.mjs`：内存里的假宿主（`docs.*` / `extract.*` / `ai.*` / `files.*` / `storage.*`），形状照 PLUGIN_SPEC §8.4 与 contract-changes；
+  默认是新宿主（`run.tableCost`、`files.download` 网页版回复），`tableCost: false` 模拟老宿主，`download: 'saved' | 'cancelled' | 'failed'` 模拟桌面另存为的结局。
 
 ## 无头浏览器截图（真插件 + 假宿主，走真实的 postMessage 桥）
 

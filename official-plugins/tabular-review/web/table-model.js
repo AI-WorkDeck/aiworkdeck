@@ -167,9 +167,16 @@
   }
   function isLocked(rv) { return !!rv && (rv.state === 'confirmed' || rv.state === 'edited'); }
 
+  /** 宿主标的「引文没有直接写明这个答案」（模型推断、拼合，或答案自称隐含 / 可能构成，contract-changes 24）：note 是宿主的固定说法 */
+  function checkNote(cell) {
+    const c = cell && cell.value && cell.value.check;
+    if (!c) return null;
+    return typeof c === 'object' && c.note ? String(c.note) : '';
+  }
   function yesnoShort(cell) {
     if (cell.basis === 'silent') return 'none';
     if (cell.conflict && cell.conflict.kind !== 'amended') return 'check';
+    if (checkNote(cell) != null) return 'check';
     if (cell.verified === false) return 'check';
     const v = cell.value || {};
     if (v.bool === true) return 'yes';
@@ -180,10 +187,21 @@
     if (cell.basis !== 'clause') return false;
     if (cell.conflict && cell.conflict.kind !== 'amended') return true;
     if (cell.verified === false) return true;
+    if (checkNote(cell) != null) return true;
     if (col.type === 'yesno') return yesnoShort(cell) === 'check';
     return false;
   }
   const isMismatch = (cell) => !!(cell && cell.conflict && cell.conflict.kind === 'words_vs_figures');
+  const normQuote = (x) => String(x || '').replace(/\s+/g, '');
+  /**
+   * 被补充协议修改的原条款（conflict.kind 为 amended 时的 conflict.quotes）。宿主现在只放与修改条款不同的那段原文，
+   * 原文没有这一条时为空；老宿主把答案引文抄了一份进来，这里去掉与答案引文相同的，不把修改条款再当原条款显示一遍（film #13）
+   */
+  function oldQuotes(cell) {
+    if (!cell || !cell.conflict || cell.conflict.kind !== 'amended') return [];
+    const mine = new Set((cell.quotes || []).map((q) => normQuote(q.text || (q.locator && q.locator.quote))));
+    return (cell.conflict.quotes || []).filter((q) => { const k = normQuote(q && (q.text || (q.locator && q.locator.quote))); return k && !mine.has(k); });
+  }
 
   function groupDigits(s) {
     const m = /^(-?)(\d+)(\.\d+)?$/.exec(String(s));
@@ -264,7 +282,8 @@
     const short = col.type === 'yesno' ? yesnoShort(cell) : (cell.basis === 'silent' ? 'none' : (needsCheck(cell, col) ? 'check' : null));
     let why = reasonText(cell);
     if (mismatch) why = String((cell.value && cell.value.text) || (cell.conflict && cell.conflict.note) || why);
-    return { text: answerText(cell, col, t), why, short, mismatch, silent: cell.basis === 'silent' };
+    const check = cell.basis === 'clause' ? checkNote(cell) : null;
+    return { text: answerText(cell, col, t), why, short, mismatch, silent: cell.basis === 'silent', check };
   }
 
   // ---------------------------------------------------------------- 计数与筛选
@@ -472,10 +491,15 @@
     return +c.estimateCents;
   }
   /**
-   * 这张表一共花了多少：表里记下的每次运行（run:<id> 条目）加上眼前这次（同一 id 以眼前为准）。
-   * 只加同一币种；返回 { cents, currency, runs, settled, skipped }，skipped 是币种不同没加进去的次数；没有可算的返回 null（film r1 #11）
+   * 这张表一共花了多少。宿主给了 run.tableCost（contract-changes 26）就用它，whole 为真（宿主数的是这张表的全部运行）；
+   * 老宿主没有时用表里记下的每次运行（run:<id> 条目）加上眼前这次（同一 id 以眼前为准）。
+   * 只加同一币种；返回 { cents, currency, runs, settled, skipped, whole }，skipped 是币种不同没加进去的次数；没有可算的返回 null（film r1 #11）
    */
   function tableCost(ledger, run) {
+    const hc = run && run.tableCost;
+    if (hc && hc.cents != null && hc.currency) {
+      return hc.runs > 0 ? { cents: +hc.cents, currency: hc.currency, runs: +hc.runs, settled: !!hc.settled, skipped: 0, whole: true } : null;
+    }
     const all = new Map();
     (ledger || new Map()).forEach((v, id) => { if (v && v.cents != null) all.set(String(id), v); });
     const cur = run && run.cost ? runCents(run) : null;
@@ -639,12 +663,12 @@
         else if (ci.kind === 'answer') {
           text = ci.d.mismatch && !ci.d.edited ? ci.d.why : ci.d.text;
           why = ci.d.mismatch && !ci.d.edited ? '' : (ci.d.why || '');
+          if (ci.cat === 'check' && ci.d.check) why = why ? why + '\n' + ci.d.check : ci.d.check;
         }
         line.push(text, why, statusName(ci));
         if (ci.kind === 'answer' && ci.cell && ci.cell.quotes) {
           ci.cell.quotes.forEach((q) => src.push([lab.path, c.title, ci.d.text, statusName(ci), where(q), quoteText(q)]));
-          const old = ci.cell.conflict && ci.cell.conflict.kind === 'amended' ? ci.cell.conflict.quotes || [] : [];
-          old.forEach((q) => { const w = where(q); src.push([lab.path, c.title, ci.d.text, statusName(ci), t('panel.src.old') + (w ? ' · ' + w : ''), quoteText(q)]); });
+          oldQuotes(ci.cell).forEach((q) => { const w = where(q); src.push([lab.path, c.title, ci.d.text, statusName(ci), t('panel.src.old') + (w ? ' · ' + w : ''), quoteText(q)]); });
         }
       });
       main.push(line);
@@ -668,7 +692,7 @@
   return {
     KIND, LIMITS, TYPES, READABLE, UNREADABLE, RETRYABLE, FILE_CATS, CELL_CATS, NORES,
     extOf, isReadable, cellKey, isActiveRun, sha256Hex, columnSpec, promptHash,
-    fileState, rowBad, ocrOff, isLocked, answerHash, cellInfo, display, needsCheck, yesnoShort, isMismatch,
+    fileState, rowBad, ocrOff, isLocked, answerHash, cellInfo, display, needsCheck, yesnoShort, isMismatch, checkNote, oldQuotes,
     counts, filterVal, sortKey, fileLabel, visibleRows, activeRows,
     runPlan, pendingTargets, columnTargets, rowTargets, runnableRow, estimate, clauseLabel, trimContext, joinBreaks, scrollForColumn, runCents, tableCost, fileStatusText,
     migrateLegacy, newColumnId, safeId, tableFromEntries, colEntry, exportRows, fileReason, parseChars, pctOf

@@ -468,7 +468,11 @@
     const f = S.files.get(cc.r.fileId);
     const loc = Object.assign({}, q.locator || {});
     if (!loc.type) loc.type = M.extOf(f && f.path) === 'pdf' ? 'pdf' : 'docx';
-    if (!loc.quote) loc.quote = q.text;
+    // 一段之内的引文发全文：宿主先找整句、找不到再自己按词边界截短（locator.quote 在后端截成 120 字，会停在词中间）；
+    // 跨段的引文宿主会把换行压成空格、整句找不到，仍发定位句
+    const full = String(q.text || '');
+    if (full && !/[\r\n]/.test(full)) loc.quote = full;
+    else if (!loc.quote) loc.quote = full;
     try {
       await window.awd.call('ui.openFile', { fileId: cc.r.fileId, path: f ? f.path : cc.r.pathAtAdd, locator: loc });
     } catch (e) { toast(errText(e)); }
@@ -668,7 +672,7 @@
       c.cols.forEach((col) => {
         const cell = c.cells.get(M.cellKey(r.fileId, col.id));
         if (!cell || cell.basis !== 'clause') return;
-        const qs = (cell.quotes || []).concat(cell.conflict && cell.conflict.kind === 'amended' ? cell.conflict.quotes || [] : []);
+        const qs = (cell.quotes || []).concat(M.oldQuotes(cell));
         qs.forEach((q) => { const key = passageKey(r.fileId, q); if (!keys.has(key)) keys.set(key, [r.fileId, q, key]); });
       });
     });
@@ -733,11 +737,16 @@
       });
     }
     try {
-      await window.awd.call('files.download', { name, data: bytes });
+      const res = await window.awd.call('files.download', { name, data: bytes });
+      // 宿主存好了（saved:true）会自己说存在哪里、给「打开 / 在访达中显示」，插件不再说“已开始下载”
+      const saved = !!(res && res.saved === true);
       // 没取齐的引文位置说清楚，不让出处表悄悄留空（review-2408 #1）
-      if (got.done < got.total) toast(t('panel.toast.exported', { f: name }) + (/^(zh|ja)/.test(locale) ? '。' : '. ') + t('panel.toast.whereSome', { x: got.done, y: got.total }), null, null, 10000);
-      else toast(t('panel.toast.exported', { f: name }));
-    } catch (e) { toast(errText(e)); }
+      if (got.done < got.total) toast((saved ? '' : t('panel.toast.exported', { f: name }) + (/^(zh|ja)/.test(locale) ? '。' : '. ')) + t('panel.toast.whereSome', { x: got.done, y: got.total }), null, null, 10000);
+      else if (!saved) toast(t('panel.toast.exported', { f: name }));
+    } catch (e) {
+      if (e && e.code === 'cancelled') return; // 用户自己关了另存为对话框
+      toast(errText(e));
+    }
   }
 
   // ---------------------------------------------------------------- 渲染：外壳
@@ -827,10 +836,11 @@
     const cur = (R.cost && R.cost.currency) || (R.estimate && R.estimate.currency);
     const tot = M.tableCost(S.T && S.T.runs, R);
     if (tot && tot.runs > 1 && tot.cents > 0) {
-      // 只有表里每次运行都记进了账（格子上的 runId 都在账上、没有别的币种）才叫“全表合计”，否则说清是几次的合计
+      // 宿主给的 tableCost 数的就是全表；老宿主用插件自己的账：只有表里每次运行都记进了账（格子上的 runId 都在账上、
+      // 没有别的币种）才叫“全表合计”，否则说清是几次的合计
       const known = new Set(S.T.runs.keys()); known.add(M.safeId(R.id, 'run'));
       let whole = !tot.skipped;
-      if (whole) S.cells.forEach((c) => { if (c.runId != null && !known.has(M.safeId(c.runId, 'run'))) whole = false; });
+      if (whole && !tot.whole) S.cells.forEach((c) => { if (c.runId != null && !known.has(M.safeId(c.runId, 'run'))) whole = false; });
       const all = whole ? t('panel.cost.total', { c: money(tot.cents, tot.currency) }) : t('panel.cost.recorded', { n: tot.runs, c: money(tot.cents, tot.currency) });
       return mine > 0 && cur ? t('panel.cost.thisRun', { c: money(mine, cur) }) + ' · ' + all : all;
     }
@@ -873,7 +883,12 @@
         const row = T.rows.find((r) => r.fileId === fid); if (!row) return;
         const fs = M.fileState(row, c);
         const name = M.fileLabel(row, c).name;
-        if (M.rowBad(fs)) toast(t('panel.toast.rereadStill', { f: name, why: M.fileReason(fs, t) }) + (M.ocrOff(fs) ? (/^(zh|ja)/.test(locale) ? '' : ' ') + t('panel.file.ocrHint') : ''), null, null, 8000);
+        // 宿主这次给的原因（扫描件没开识别时写明去设置里哪一项改，contract-changes 27）优先。宿主只写中文或英文，
+        // 其余语种仍用插件自己按失败类翻译的原因与提示，不在一句里混两种语言
+        const rf = S.runFiles && S.runFiles.get(String(fid));
+        const detail = /^(zh|en)/i.test(locale) ? String((rf && rf.failureDetail) || '').trim().replace(/[。．.!！\s]+$/u, '') : '';
+        if (M.rowBad(fs) && detail) toast(t('panel.toast.rereadStill', { f: name, why: detail }), null, null, 10000);
+        else if (M.rowBad(fs)) toast(t('panel.toast.rereadStill', { f: name, why: M.fileReason(fs, t) }) + (M.ocrOff(fs) ? (/^(zh|ja)/.test(locale) ? '' : ' ') + t('panel.file.ocrHint') : ''), null, null, 8000);
         else toast(t('panel.toast.rereadOk', { f: name }));
       });
     }
@@ -1088,9 +1103,9 @@
     if (info.cat === 'stale') {
       out.push(h('div', { class: 'v' }, h('span', { class: 't num', text: d.text }), h('span', { class: 'tag mute', text: t('panel.cc.stale') })));
     } else if (!d.edited && (d.mismatch || (col.type === 'yesno' && d.short === 'check'))) {
-      out.push(h('div', { class: 'v' }, mk, h('span', { class: 'tag warn', text: d.mismatch ? t('panel.tag.mismatch') : t('panel.cc.check') })));
+      out.push(h('div', { class: 'v' }, mk, h('span', { class: 'tag warn', text: d.mismatch ? t('panel.tag.mismatch') : t('panel.cc.check'), title: d.check || null })));
     } else {
-      const tag = !d.edited && info.cat === 'check' ? h('span', { class: 'tag warn', text: t('panel.cc.check') }) : null;
+      const tag = !d.edited && info.cat === 'check' ? h('span', { class: 'tag warn', text: t('panel.cc.check'), title: d.check || null }) : null;
       out.push(h('div', { class: 'v' }, mk, h('span', { class: 't num', text: d.text }), tag));
     }
     if (d.why) out.push(h('div', { class: 'why', text: d.why }));
@@ -1174,10 +1189,11 @@
       if (info.reconfirm) body.push(h('div', { class: 'ans-edit-was', text: t('panel.side.reconfirm') }));
       const why = d.mismatch && !d.edited ? '' : d.why;
       if (why) body.push(h('div', { class: 'ans-why', text: why }));
+      if (info.cat === 'check' && d.check) body.push(h('div', { class: 'ans-why ans-check', text: d.check }));
       if (d.edited && cell) body.push(h('div', { class: 'ans-edit-was', text: t('panel.side.aiWas', { v: M.display(cell, c, null, t).text || '—' }) }));
       if (S.editing) body.push(editBox(cc));
       const quotes = (cell && cell.quotes) || [];
-      const old = cell && cell.conflict && cell.conflict.kind === 'amended' ? (cell.conflict.quotes || []) : [];
+      const old = M.oldQuotes(cell);
       const n = quotes.length + old.length;
       body.push(h('div', { class: 'src-h', text: n > 1 ? t('panel.side.srcN', { n }) : t('panel.side.src') }));
       if (!n) body.push(h('p', { class: 'src-none', text: cell && cell.basis === 'silent' ? t('panel.side.noSrc') : (cell ? t('panel.side.noQuote') : t('panel.side.legacy')) }));
@@ -1563,7 +1579,7 @@
   });
   function findQuote(key) {
     const cc = curCell(); if (!cc || !cc.info.cell) return null;
-    const all = (cc.info.cell.quotes || []).concat((cc.info.cell.conflict && cc.info.cell.conflict.quotes) || []);
+    const all = (cc.info.cell.quotes || []).concat(M.oldQuotes(cc.info.cell));
     return all.find((q) => passageKey(cc.r.fileId, q) === key) || all[0];
   }
   function setupAddCol() {

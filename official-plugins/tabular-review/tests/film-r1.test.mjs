@@ -118,8 +118,8 @@ test('film r1 #10：只跑一列时计数行仍说清整张表（读过的文件
   assert.equal(chipNum(p, 'f:read'), 3)
 })
 
-test('film r1 #11 / #5：标题行写全表合计花费；什么也没做的重读不显示 $0.00 顶掉之前的花费；重读有结果提示', async (t) => {
-  const host = await seededHost(base())
+test('film r1 #11 / #5（老宿主，没有 run.tableCost，用插件自己的账）：标题行写全表合计花费；什么也没做的重读不显示 $0.00 顶掉之前的花费；重读有结果提示', async (t) => {
+  const host = await seededHost(base({ tableCost: false }))
   await runAll(host, COLS, FILES)
   const first = host.runs.get('run1').calls * host.opts.centsPerCall
   const fmt = (cents) => new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: cents / 100 < 0.1 ? 3 : 2 }).format(cents / 100)
@@ -137,7 +137,7 @@ test('film r1 #11 / #5：标题行写全表合计花费；什么也没做的重�
   btn.click()
   await p.until(() => host.calls('extract.start').length === 2)
   await p.until(() => !M.isActiveRun(p.state().run) && /还是读不了/.test((p.q('#toast') || {}).textContent || ''))
-  assert.match(p.q('#toast').textContent, /“扫描合同.pdf”还是读不了：扫描件，没有文字层。在设置里开启扫描件识别（OCR）后可以重读。/)
+  assert.match(p.q('#toast').textContent, /“扫描合同.pdf”还是读不了：fixed host sentence。/, '有宿主的原因就写宿主的原因')
   const line = p.q('.tr-run').textContent
   assert.doesNotMatch(line, /\$0\.00(?!\d)/, '什么也没做的运行不显示 $0.00')
   assert.match(line, new RegExp('全表合计约 ' + fmt(first).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))

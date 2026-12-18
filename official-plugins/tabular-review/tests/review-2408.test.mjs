@@ -200,10 +200,10 @@ test('S2：运行中只跑一列时，同一行里从没运行过的另一列不
   assert.equal(M.cellInfo(rows[0], cols[2], ctx, t).kind, 'notRun', '不在这次运行里的格子是未运行，不是排队')
 })
 
-test('S1：表里有没记进花费账的运行时，不把记下的几次叫“全表合计”', async (t) => {
+test('S1（老宿主，没有 run.tableCost）：表里有没记进花费账的运行时，不把记下的几次叫“全表合计”', async (t) => {
   const FILES = [{ id: '11', path: 'a/A.docx' }]
   const COLS = [{ id: 'a', title: 'A', prompt: 'pa', type: 'text' }, { id: 'b', title: 'B', prompt: 'pb', type: 'text' }, { id: 'c', title: 'C', prompt: 'pc', type: 'text' }]
-  const host = await seededHost({ files: FILES, cols: COLS })
+  const host = await seededHost({ files: FILES, cols: COLS, tableCost: false })
   await runAll(host, [COLS[0]], FILES)
   let p = await openPanel(host)
   await p.until(() => host.docs.get(host.tableId).entries.has('run:run1'))
