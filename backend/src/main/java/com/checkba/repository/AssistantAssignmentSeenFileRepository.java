@@ -10,11 +10,11 @@ public interface AssistantAssignmentSeenFileRepository extends JpaRepository<Ass
 
     boolean existsByAssignmentIdAndSha256(Long assignmentId, String sha256);
 
-    /** 这批 uid 里已经见过的（一次查询，走 uk_assignment_seen_file 的前缀）：新文件扫描每轮只发这一条，不逐个 exists。 */
-    @org.springframework.data.jpa.repository.Query("select distinct s.fileUid from AssistantAssignmentSeenFile s "
+    /** 这批 uid 里已经见过的，连同每条挂着的运行 id（可空）：[fileUid, runId]。一次查询，走 uk_assignment_seen_file 的前缀。引擎据此判断哪些行已了结、水位可以越过。 */
+    @org.springframework.data.jpa.repository.Query("select s.fileUid, s.runId from AssistantAssignmentSeenFile s "
             + "where s.assignmentId = :id and s.fileUid in :uids")
-    java.util.List<String> findSeenUids(@org.springframework.data.repository.query.Param("id") Long assignmentId,
-                                        @org.springframework.data.repository.query.Param("uids") java.util.Collection<String> uids);
+    java.util.List<Object[]> findSeenRuns(@org.springframework.data.repository.query.Param("id") Long assignmentId,
+                                          @org.springframework.data.repository.query.Param("uids") java.util.Collection<String> uids);
 
     /** 撤掉排队的运行之后，把它们占着的文件放回「没见过」：只删挂在已不存在的运行上的行。 */
     @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true, flushAutomatically = true)

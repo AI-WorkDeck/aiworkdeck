@@ -1970,7 +1970,9 @@
             <!-- Resize handle is still here in the outer container scope -->
             <!-- v-show 不是 v-if：AI 面板挂在 v-if 上时切走一次会丢掉整段会话状态，
                  $refs.chatInterface 也会消失（resolveChatInterface 靠它）。 -->
-            <view class="right-dock-body" v-show="rightPaneKey === 'ai'">
+            <!-- 复审 F11-4：交办列表铺满时，下面的对话整块 inert，Tab 进不去、按不到被盖住的确认按钮；关掉即恢复。
+                 写成 '' / null：Chromium 走 el.inert 属性，'' 为真、null 为假；没有该属性的环境走特性，null 即移除 -->
+            <view class="right-dock-body" v-show="rightPaneKey === 'ai'" :inert="showAssignmentsDrawer && assignmentsAvailable ? '' : null">
               <ChatInterface
                 v-if="hasProject"
                 ref="chatInterface"

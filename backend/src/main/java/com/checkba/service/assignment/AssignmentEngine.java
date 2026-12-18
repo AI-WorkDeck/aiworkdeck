@@ -55,8 +55,9 @@ import java.util.function.Supplier;
  *
  * <p>三个定时步都只把活交给自己的单线程执行器，调度线程（全局只有 4 个）立刻返回：
  * 触发（每 5 秒：定时 + 新文件扫描；新文件还要落定 15 秒，见 {@link #QUIET}）、派发与收尾（每 3 秒）。
- * 一次扫描只查库：生效中的新文件交办一条查询，每件交办权限两条、水位之后的新行一条（project_file 主键范围），
- * 有新行时再一条「见过」的 IN 查询；全都见过就到此为止。只有真没见过的新文件才查树骨架、读内容算哈希。真正的一轮对话跑在编排器自己的线程池里，
+ * 一次扫描只查库：生效中的新文件交办一条查询，每件交办权限两条、水位之后的行一条；水位越过已了结的行
+ * （见 {@link AssignmentService#scanNewFiles}），稳态下这一条取回 0 行、到此为止。有新行时再一条「见过」的 IN 查询、
+ * 一条按 id 取运行状态；只有真没见过的新文件才查树骨架、读内容算哈希。真正的一轮对话跑在编排器自己的线程池里，
  * 这里只认领、交出去、回头看结束没有。启动时先处理上次遗留的 RUNNING 行，处理完才开始派发。
  *
  * <p>引擎不写、不删、不改任何已有文件，也不往应用外发任何东西；结果只存成新文件。
@@ -110,7 +111,6 @@ public class AssignmentEngine {
     private final Map<Long, CachedHash> hashCache = new ConcurrentHashMap<>();
     private final Map<String, Instant> waitingSince = new ConcurrentHashMap<>();
     private final Map<String, Integer> hashFailures = new ConcurrentHashMap<>();
-    private final Set<String> givenUp = ConcurrentHashMap.newKeySet();
     private final Map<Long, Observation> observations = new ConcurrentHashMap<>();
 
     private record Observation(LocalDateTime updatedAt, Long size, Instant since) {}
@@ -296,9 +296,12 @@ public class AssignmentEngine {
         // 新文件按行号水位找（review 1：系统时钟回拨后进来的行，createdAt 可能早于设立时间，按时间比会永远漏掉）；
         // AI 助手文件夹整棵子树、交办自己的产出、空白新建、脱敏恢复包、空文件都不算；一个文件（uid）对一条交办
         // 最多触发一次，已经见过的 uid 一次查询去掉。只查库：没有新行时到此为止，不读文件、不算哈希、不查树骨架。
-        List<ProjectFile> candidates = service.unseenNewFiles(a).stream()
-                .filter(f -> !givenUp.contains(holdKey(a, f)))
-                .toList();
+        AssignmentService.NewFileScan scan = service.scanNewFiles(a);
+        // 水位越过已了结的那一段（拍摄走查 F1 复审）：稳态下一次扫描只取比最后一份了结的文件更新的行，通常是 0 行
+        if (a.getFileWatermark() != null && scan.settledThrough() != null && scan.settledThrough() > a.getFileWatermark()) {
+            assignments.advanceFileWatermark(a.getId(), a.getFileWatermark(), scan.settledThrough());
+        }
+        List<ProjectFile> candidates = scan.candidates();
         if (candidates.isEmpty()) return false;
         // 一起进来的几个文件合成一次运行：还在变（或内容还读不到）的那一份，先让整批等它最多 BATCH_HOLD；
         // 过了还不行就把它单独留下、别的照常触发（review 1：一份坏文件 / 一直在写的文件不能堵住别的）。
@@ -320,7 +323,7 @@ public class AssignmentEngine {
             if (sha == null) {
                 // 内容读不到：试满 MAX_HASH_ATTEMPTS 轮就放弃这一份（本进程内不再试），不让它一直占着
                 if (hashFailures.merge(holdKey(a, f), 1, Integer::sum) >= MAX_HASH_ATTEMPTS) {
-                    givenUp.add(holdKey(a, f));
+                    service.giveUp(a.getId(), f.getId());
                     log.warn("[Assignment] file {} could not be read for assignment {}; skipped", f.getId(), a.getId());
                     continue;
                 }

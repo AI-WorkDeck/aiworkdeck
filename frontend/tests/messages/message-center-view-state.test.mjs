@@ -22,10 +22,10 @@ const tick = async () => { await new Promise(resolve => setImmediate(resolve)); 
 const entry = (id, title, extra = {}) => ({ id, sourceId: 'assignment', title, body: '已出初稿', sourceName: '交办', actionState: 'pending', projectName: '测试案卷', target: { kind: 'assignment', projectId: 3, recordId: 41 }, ...extra })
 
 async function mountHost(t, notices) {
-  let identity = 'account-one'; const events = new Map(), calls = []
+  let identity = 'account-one', projects = [{ key: 'cloud:42', name: '测试案卷' }]; const events = new Map(), calls = []
   const request = async (action, params) => {
     calls.push({ action, params })
-    if (action === 'list') return { conversations: [], notifications: structuredClone(notices), counts: { pending: notices.length }, projects: [{ key: 'cloud:42', name: '测试案卷' }] }
+    if (action === 'list') return { conversations: [], notifications: structuredClone(notices), counts: { pending: notices.length }, projects: structuredClone(projects) }
     if (action === 'read') return {}
     if (params.action === 'self') return { id: 7 }
     if (params.action === 'agentScopes') return { agents: [] }
@@ -47,7 +47,7 @@ async function mountHost(t, notices) {
     if (between) await between()
     host.active = 'message-center'; await tick(); clearInterval(vm._poll); await tick()
   }
-  return { el, host, get vm() { return vm }, calls, leaveAndReturn, switchAccount() { identity = 'account-two' } }
+  return { el, host, get vm() { return vm }, calls, leaveAndReturn, switchAccount() { identity = 'account-two' }, setProjects(list) { projects = list } }
 }
 
 async function pickPendingEntry(f) {
@@ -92,4 +92,21 @@ test('F2: a closed and reopened tab, or a different account, starts fresh', asyn
   await pickPendingEntry(f)
   await f.leaveAndReturn(async () => { f.host.tab = { id: 'message-center', tabType: 'message-center', messageFocus: '', noticeFocus: '' } })
   assert.equal(f.vm.category, 'conversations'); assert.equal(f.vm.selection, ''); assert.ok(f.el.querySelector('.center-placeholder'))
+})
+
+// F11-3: the kept matter filter points at a matter that is gone by the time the lawyer comes back: back to all matters.
+test('a kept matter filter whose matter is gone is reset to all matters', async t => {
+  const f = await mountHost(t, [entry('local:assignment:43', '延期举证申请')])
+  await pickPendingEntry(f)
+  assert.equal(f.vm.projectKey, 'cloud:42')
+  await f.leaveAndReturn(async () => f.setProjects([]))
+  assert.equal(f.vm.projectKey, '', 'the filter goes back to all matters')
+  assert.equal(f.el.querySelector('.project-filter select').value, '')
+  const last = f.calls.filter(call => call.action === 'list').at(-1)
+  assert.equal(last.params.projectKey, undefined, 'the list is read again without the gone matter')
+  // a matter that is still there stays selected
+  const g = await mountHost(t, [entry('local:assignment:44', '延期举证申请')])
+  await pickPendingEntry(g)
+  await g.leaveAndReturn()
+  assert.equal(g.vm.projectKey, 'cloud:42')
 })

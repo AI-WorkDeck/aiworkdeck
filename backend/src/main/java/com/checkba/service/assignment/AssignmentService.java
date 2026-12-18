@@ -528,35 +528,101 @@ public class AssignmentService {
     /**
      * 新文件交办此刻还没见过的新文件（dev-board#2509 拍摄走查 F1）：与引擎扫描同一个候选口径——行号水位之后的、
      * 不在 AI 助手文件夹、不是交办自己产出 / 空白新建、不是脱敏恢复包、有内容、这件交办还没见过的。按进来的先后排。
-     * 只查库，不读文件、不算哈希：已见过的 uid 一次 IN 查询去掉，剩下为空就不再查整棵树的骨架。
+     * 只查库，不读文件、不算哈希。
      */
     public List<ProjectFile> unseenNewFiles(AssistantAssignment a) {
-        if (files == null || a == null || a.getProjectId() == null) return List.of();
+        return scanNewFiles(a).candidates();
+    }
+
+    /**
+     * 引擎读不到内容、已经放弃的文件（交办 id:文件 id，只在本进程内）。复审 F11-1：放弃了的不算「在等」，
+     * 否则列表一直写着「有 1 份新文件，稍后开始」、前端一直快读；也不挡新文件水位。
+     */
+    private final Set<String> unreadable = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    void giveUp(Long assignmentId, Long fileId) {
+        unreadable.add(assignmentId + ":" + fileId);
+    }
+
+    boolean givenUp(Long assignmentId, Long fileId) {
+        return unreadable.contains(assignmentId + ":" + fileId);
+    }
+
+    /**
+     * 一次新文件扫描的结果。candidates：要读的；settledThrough：从水位起连续「已了结」的最后一行 id（没有可推进的为 null），
+     * 水位可以推进到这里，之后的扫描不再取这些行。
+     */
+    record NewFileScan(List<ProjectFile> candidates, Long settledThrough) {}
+
+    /**
+     * 只越过进来超过这么久的行。行号在插入时就分配、提交时才看得见：导入整个文件夹是一个事务，提交前它的行看不见，
+     * 期间进来的另一份文件（行号更大）先跑完、先了结。水位若立刻越过它，那批行提交后就再也不会被读到。
+     * 等一小时，只有开着超过一小时的导入事务还会漏；稳态下每轮取回的只是最近一小时进来的行（通常 0 到几行）。
+     */
+    static final java.time.Duration WATERMARK_LAG = java.time.Duration.ofHours(1);
+
+    /**
+     * 水位之后的行逐行归类（拍摄走查 F1 复审：水位不前进，一年 5000 份文件后每 5 秒要重取、重查 5000 行）：
+     * <ul>
+     * <li>已了结、可越过：见过、且挂在已结束的运行上（SUCCEEDED / FAILED）或不挂运行（内容相同的副本）；
+     *     永远不算新文件的（AI 助手文件夹、交办自己的产出、空白新建、脱敏恢复包）；引擎读不到、已放弃的（{@link #giveUp}）。</li>
+     * <li>挡住：还没见过的候选（在等落定、在排队前）；见过但挂在排队中 / 在跑的运行上（暂停会撤掉它、放回「没见过」）；
+     *     还没有内容的（大小 0 或未知，之后可能写进内容）。</li>
+     * </ul>
+     * 只越过从水位起连续已了结、且进来超过 {@link #WATERMARK_LAG} 的那一段，挡住的那一行及之后都留着。
+     */
+    NewFileScan scanNewFiles(AssistantAssignment a) {
+        if (files == null || a == null || a.getProjectId() == null) return new NewFileScan(List.of(), null);
         List<ProjectFile> rows = a.getFileWatermark() != null
                 ? files.findByProjectIdAndIsFolderFalseAndIsDeletedFalseAndIdGreaterThan(a.getProjectId(), a.getFileWatermark())
                 : files.findByProjectIdAndIsFolderFalseAndIsDeletedFalseAndCreatedAtAfter(a.getProjectId(), a.getActivatedAt());
-        if (rows == null || rows.isEmpty()) return List.of();
-        List<ProjectFile> unseen = rows;
+        if (rows == null || rows.isEmpty()) return new NewFileScan(List.of(), null);
+        rows = rows.stream().filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && !Boolean.TRUE.equals(f.getIsDeleted()))
+                .sorted(java.util.Comparator.comparing(ProjectFile::getId)).toList();
+        // uid → 它挂着的运行（null = 不挂运行）；一次 IN 查询（分批），再一次按 id 取这些运行的状态
+        Map<String, List<Long>> seenRuns = new java.util.HashMap<>();
         if (seen != null) {
             List<String> keys = rows.stream().map(AssignmentService::fileKey).distinct().toList();
-            Set<String> known = new java.util.HashSet<>();
             for (int i = 0; i < keys.size(); i += SEEN_CHUNK) {
-                known.addAll(seen.findSeenUids(a.getId(), keys.subList(i, Math.min(keys.size(), i + SEEN_CHUNK))));
+                for (Object[] r : seen.findSeenRuns(a.getId(), keys.subList(i, Math.min(keys.size(), i + SEEN_CHUNK)))) {
+                    seenRuns.computeIfAbsent((String) r[0], k -> new ArrayList<>()).add((Long) r[1]);
+                }
             }
-            unseen = rows.stream().filter(f -> !known.contains(fileKey(f))).toList();
         }
-        if (unseen.isEmpty()) return List.of();
-        Set<Long> aiSubtree = com.checkba.service.AiAssistantFiles.subtreeIds(a.getProjectId(), files);
-        return unseen.stream()
-                .filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && !Boolean.TRUE.equals(f.getIsDeleted()))
-                // AI 助手文件夹整棵子树不算新文件（复审 / kill matrix row 51）：按祖先判，再按路径兜底
-                .filter(f -> !aiSubtree.contains(f.getId()) && !AssignmentEngine.underAssistantFolderByPath(f))
-                .filter(f -> !Objects.equals(f.getUserId(), AssignmentOutputs.AGENT_USER_ID))
-                .filter(f -> !AssignmentEngine.generatedOrBlank(f.getMetaJson()))
-                .filter(f -> !AssignmentEngine.sensitive(f))
-                .filter(f -> f.getFileSize() != null && f.getFileSize() > 0)
-                .sorted(java.util.Comparator.comparing(ProjectFile::getId))
-                .toList();
+        Set<Long> runIds = new java.util.HashSet<>();
+        seenRuns.values().forEach(list -> list.stream().filter(Objects::nonNull).forEach(runIds::add));
+        Map<Long, String> status = new java.util.HashMap<>();
+        if (!runIds.isEmpty()) runs.findAllById(runIds).forEach(r -> status.put(r.getId(), r.getStatus()));
+        boolean anyUnseen = rows.stream().anyMatch(f -> !seenRuns.containsKey(fileKey(f)));
+        Set<Long> aiSubtree = anyUnseen ? com.checkba.service.AiAssistantFiles.subtreeIds(a.getProjectId(), files) : Set.of();
+        List<ProjectFile> candidates = new ArrayList<>();
+        LocalDateTime passable = now().minus(WATERMARK_LAG);
+        Long settledThrough = null;
+        boolean blocked = false;
+        for (ProjectFile f : rows) {
+            boolean settled;
+            List<Long> attached = seenRuns.get(fileKey(f));
+            if (attached != null) {
+                // 见过：只有挂着的运行都已结束（或不挂运行）才算了结；排队 / 在跑的还可能被暂停撤回
+                settled = attached.stream().allMatch(id -> id == null || TERMINAL.contains(status.get(id)));
+            } else if (aiSubtree.contains(f.getId()) || AssignmentEngine.underAssistantFolderByPath(f)
+                    || Objects.equals(f.getUserId(), AssignmentOutputs.AGENT_USER_ID)
+                    || AssignmentEngine.generatedOrBlank(f.getMetaJson()) || AssignmentEngine.sensitive(f)) {
+                settled = true;   // 永远不算新文件
+            } else if (f.getFileSize() == null || f.getFileSize() <= 0) {
+                settled = false;  // 还没有内容：之后写进内容就算新文件
+            } else if (givenUp(a.getId(), f.getId())) {
+                settled = true;   // 读不到、已放弃（见 giveUp）：不再读，也不挡水位
+            } else {
+                candidates.add(f);
+                settled = false;
+            }
+            // 进来不到一小时的不越过（见 WATERMARK_LAG）；时间在未来的（时钟回拨）也不越过
+            if (settled && (f.getCreatedAt() == null || f.getCreatedAt().isAfter(passable))) settled = false;
+            if (!blocked && settled) settledThrough = f.getId();
+            else blocked = true;
+        }
+        return new NewFileScan(candidates, settledThrough);
     }
 
     /** 文件在「见过」表里的键：uid，没有 uid 的老行用 id。 */

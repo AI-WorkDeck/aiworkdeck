@@ -1555,6 +1555,200 @@ class AssignmentEngineTest {
         verify(counting, times(5)).findByProjectIdAndIsFolderFalseAndIsDeletedFalseAndIdGreaterThan(anyLong(), anyLong());
     }
 
+    // ---------------------------------------------------------------- 拍摄走查 F1 复审：新文件水位前移
+
+    /** 这件交办所有还没结束的运行记为成功（扮演跑完了的运行）。 */
+    void finishRuns(AssistantAssignment a) {
+        for (AssistantAssignmentRun r : runsOf(a)) {
+            if (AssignmentService.TERMINAL.contains(r.getStatus())) continue;
+            r.setStatus(AssistantAssignmentRun.SUCCEEDED);
+            r.setFinishedAt(clock.now());
+            runs.save(r);
+        }
+    }
+
+    AssistantAssignment watermarked() {
+        AssistantAssignment a = assignment(AssistantAssignment.NEW_FILE);
+        Long max = files.maxIdInProject(PROJECT);
+        a.setFileWatermark(max == null ? 0L : max);
+        return assignments.save(a);
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("文件都跑完之后，水位越过它们：稳态一次扫描取回 0 行，也不查「见过」")
+    void afterTheFilesHaveRunTheSweepReadsNothing() {
+        AssistantAssignment a = watermarked();
+        for (int i = 0; i < 30; i++) file("材料" + i + ".pdf", "wm-" + i, "sha-wm-" + i, clock.now().minusMinutes(5));
+        // 30 份：每次最多读 20 份，两次运行
+        for (int round = 0; round < 3; round++) {
+            engine.sweepNewFiles();
+            finishRuns(a);
+        }
+        assertEquals(2, runsOf(a).size());
+        engine.sweepNewFiles();
+        assertNotEquals(files.maxIdInProject(PROJECT), reload(a).getFileWatermark(), "not past rows younger than an hour");
+        clock.advanceSeconds(3600);
+        engine.sweepNewFiles();   // 进来超过一小时：这一轮把水位推过去
+        Long last = files.maxIdInProject(PROJECT);
+        assertEquals(last, reload(a).getFileWatermark(), "the watermark is past every settled file");
+        assertTrue(files.findByProjectIdAndIsFolderFalseAndIsDeletedFalseAndIdGreaterThan(PROJECT, last).isEmpty());
+
+        AssistantAssignmentSeenFileRepository seenSpy = mock(AssistantAssignmentSeenFileRepository.class,
+                org.mockito.AdditionalAnswers.delegatesTo(seen));
+        AssignmentService svc = new AssignmentService(assignments, runs, members, projects, files, seenSpy, cost, clock);
+        AssignmentEngine e = new AssignmentEngine(assignments, runs, seenSpy, files, svc, cost, runner, outputs,
+                new TransactionTemplate(transactions), true, clock, f -> { hashCalls[0]++; return shas.get(f.getId()); });
+        int hashed = hashCalls[0];
+        for (int i = 0; i < 5; i++) assertEquals(0, e.sweepNewFiles());
+        verify(seenSpy, never()).findSeenRuns(anyLong(), any());
+        assertEquals(hashed, hashCalls[0]);
+        assertEquals(2, runsOf(a).size(), "nothing runs twice");
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("还在等落定的、排队中的、还没内容的文件挡住水位：只越过它前面连续了结的那一段")
+    void aWaitingFileBlocksTheAdvance() {
+        AssistantAssignment a = watermarked();
+        long start = reload(a).getFileWatermark();
+        ProjectFile done = file("已读.pdf", "b-1", "sha-b1", clock.now().minusMinutes(5));
+        assertEquals(1, engine.sweepNewFiles());
+        assertEquals(start, reload(a).getFileWatermark(), "a queued run's files are not settled: pause could put them back");
+        finishRuns(a);
+        clock.advanceSeconds(3600);
+        ProjectFile waiting = file("刚进来.pdf", "b-2", "sha-b2", clock.now().minusSeconds(3));
+        ProjectFile later = file("后面一份.pdf", "b-3", "sha-b3", clock.now().minusSeconds(3));
+        assertEquals(0, engine.sweepNewFiles(), "still inside the quiet window");
+        assertEquals(done.getId(), reload(a).getFileWatermark(), "advances to the settled file, not past the waiting one");
+        // 一份还没内容的（大小 0）：写进内容后会算新文件，挡住
+        clock.advanceSeconds(20);
+        assertEquals(1, engine.sweepNewFiles());
+        finishRuns(a);
+        ProjectFile empty = file("空的.pdf", "b-4", null, clock.now().minusMinutes(5));
+        empty.setFileSize(0L);
+        files.save(empty);
+        clock.advanceSeconds(3600);
+        engine.sweepNewFiles();
+        assertEquals(later.getId(), reload(a).getFileWatermark(), "stops before the empty file");
+        // AI 助手自己产出的（永远不算新文件）不挡
+        ProjectFile own = file("交办产出.docx", "b-5", "sha-b5", clock.now().minusMinutes(5));
+        own.setMetaJson("{\"origin\":\"assignment\"}");
+        files.save(own);
+        empty.setFileSize(10L);
+        empty.setUpdatedAt(clock.now().minusMinutes(1));
+        files.save(empty);
+        shas.put(empty.getId(), "sha-b4");
+        assertEquals(1, engine.sweepNewFiles(), "the empty file got its content and counts now");
+        finishRuns(a);
+        clock.advanceSeconds(3600);
+        engine.sweepNewFiles();
+        assertEquals(own.getId(), reload(a).getFileWatermark(), "excluded-forever files are passed");
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("暂停撤回排队的运行、文件放回「没见过」：水位没越过它们，恢复后照样读一次")
+    void pauseAndResumeStillReadsTheFilesOnce() {
+        AssistantAssignment a = watermarked();
+        long start = reload(a).getFileWatermark();
+        file("暂停前进来的.pdf", "p2-1", "sha-p2-1", clock.now().minusMinutes(5));
+        assertEquals(1, engine.sweepNewFiles());
+        engine.sweepNewFiles();
+        assertEquals(start, reload(a).getFileWatermark());
+        service.update(a.getId(), USER, null, null, AssistantAssignment.PAUSED);
+        assertTrue(runsOf(a).isEmpty(), "the queued run was withdrawn");
+        assertFalse(seen.existsByAssignmentIdAndFileUid(a.getId(), "p2-1"), "its file is back to unseen");
+        assertEquals(start, reload(a).getFileWatermark(), "the watermark never moved past it");
+        service.update(a.getId(), USER, null, null, AssistantAssignment.ACTIVE);
+        assertEquals(1, engine.sweepNewFiles(), "read after resume");
+        finishRuns(a);
+        clock.advanceSeconds(3600);
+        engine.sweepNewFiles();
+        assertEquals(0, engine.sweepNewFiles(), "and only once");
+        assertEquals(1, runsOf(a).size());
+        assertTrue(reload(a).getFileWatermark() > start);
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("决定：在交办读到之前就进了回收站、水位越过之后才还原的文件，不算新文件")
+    void aFileRestoredFromTrashAfterTheWatermarkPassedIsNotNew() {
+        AssistantAssignment a = watermarked();
+        ProjectFile trashed = file("删掉的.pdf", "t-1", "sha-t1", clock.now().minusMinutes(5));
+        trashed.setIsDeleted(true);
+        files.save(trashed);
+        ProjectFile kept = file("留下的.pdf", "t-2", "sha-t2", clock.now().minusMinutes(5));
+        assertEquals(1, engine.sweepNewFiles());
+        finishRuns(a);
+        clock.advanceSeconds(3600);
+        engine.sweepNewFiles();
+        assertEquals(kept.getId(), reload(a).getFileWatermark());
+        trashed.setIsDeleted(false);
+        files.save(trashed);
+        assertEquals(0, engine.sweepNewFiles());
+        assertEquals(1, runsOf(a).size());
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("复审 F11-1：读不到、已放弃的文件不再算「在等」，也不挡水位")
+    void aFileGivenUpAsUnreadableIsNoLongerWaiting() {
+        AssistantAssignment a = watermarked();
+        ProjectFile broken = file("加密扫描件.pdf", "u-1", null, clock.now().minusMinutes(5));   // 哈希读不到
+        assertNotNull(service.assignmentView(reload(a)).get("waitingFiles"));
+        for (int i = 0; i < AssignmentEngine.MAX_HASH_ATTEMPTS; i++) {
+            assertEquals(0, engine.sweepNewFiles());
+            clock.advanceSeconds(5);
+        }
+        assertNull(service.assignmentView(reload(a)).get("waitingFiles"), "given up: not waiting any more");
+        assertTrue(runsOf(a).isEmpty());
+        clock.advanceSeconds(3600);
+        engine.sweepNewFiles();
+        assertEquals(broken.getId(), reload(a).getFileWatermark(), "and it does not hold the watermark");
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("代价：5000 份已跑完的文件之后，水位不动时每轮取回 5000 行；前移之后取回 0 行")
+    void costOfASweepOnABusyMatter() {
+        AssistantAssignment a = watermarked();
+        long original = reload(a).getFileWatermark();
+        AssistantAssignmentRun done = queued(a, "files:bulk");
+        done.setStatus(AssistantAssignmentRun.SUCCEEDED);
+        done.setFinishedAt(clock.now());
+        done = runs.save(done);
+        List<ProjectFile> rows = new java.util.ArrayList<>();
+        for (int i = 0; i < 5000; i++) {
+            ProjectFile f = new ProjectFile();
+            f.setProjectId(PROJECT); f.setIsFolder(false); f.setIsDeleted(false); f.setName("f" + i + ".pdf");
+            f.setFileType("pdf"); f.setFileSize(1234L); f.setSortOrder(0); f.setUserId(USER); f.setUid("bulk-" + i);
+            f.setCreatedAt(clock.now().minusMinutes(5)); f.setUpdatedAt(clock.now().minusMinutes(5));
+            rows.add(f);
+        }
+        files.saveAll(rows);
+        List<com.checkba.model.entity.AssistantAssignmentSeenFile> marks = new java.util.ArrayList<>();
+        for (int i = 0; i < 5000; i++) {
+            com.checkba.model.entity.AssistantAssignmentSeenFile m = new com.checkba.model.entity.AssistantAssignmentSeenFile();
+            m.setAssignmentId(a.getId()); m.setFileUid("bulk-" + i); m.setSha256("s" + i); m.setRunId(done.getId()); m.setCreatedAt(clock.now());
+            marks.add(m);
+        }
+        seen.saveAll(marks);
+        // 水位不动（修复前）：每轮都要把 5000 行取回来、分 10 批查「见过」
+        AssistantAssignment stale = reload(a);
+        for (int i = 0; i < 3; i++) service.scanNewFiles(stale);   // 预热
+        long t0 = System.nanoTime();
+        AssignmentService.NewFileScan scan = null;
+        for (int i = 0; i < 10; i++) scan = service.scanNewFiles(stale);
+        double staleMs = (System.nanoTime() - t0) / 10 / 1e6;
+        assertTrue(scan.candidates().isEmpty());
+        // 前移（进来超过一小时之后）
+        clock.advanceSeconds(3600);
+        engine.sweepNewFiles();
+        AssistantAssignment moved = reload(a);
+        assertTrue(moved.getFileWatermark() > original);
+        t0 = System.nanoTime();
+        for (int i = 0; i < 10; i++) engine.sweepNewFiles();
+        double movedMs = (System.nanoTime() - t0) / 10 / 1e6;
+        assertTrue(files.findByProjectIdAndIsFolderFalseAndIsDeletedFalseAndIdGreaterThan(PROJECT, moved.getFileWatermark()).isEmpty());
+        System.out.printf("[assignment-sweep-cost] 5000 settled rows: stale watermark %.1f ms/scan (5000 rows, 10 seen lookups + 1 run lookup); "
+                + "advanced watermark %.2f ms/sweep (0 rows)%n", staleMs, movedMs);
+    }
+
     static final class MutableClock extends Clock {
         private Instant instant;
         private final ZoneId zone;

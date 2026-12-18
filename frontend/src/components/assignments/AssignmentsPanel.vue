@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- 交办列表（dev-board#2509）：AI 面板顶部「交办」打开的下拉。纯行，不套卡片；行内动作收进「⋯」。 -->
 <template>
-  <div class="as-panel">
+  <div ref="panel" class="as-panel" tabindex="-1" :aria-label="$t('assignments.title')">
     <div class="as-head">{{ $t('assignments.title') }}</div>
     <div v-if="loading && !loaded" class="as-status" role="status">{{ $t('common.loading') }}</div>
     <div v-else-if="error && !items.length" class="as-error" role="alert">
@@ -123,6 +123,9 @@ export default {
     uni.$on('awd:files-changed', this._onChanged)
     window.addEventListener('focus', this._onFocus)
     window.addEventListener('keydown', this._onKey, true)
+    // 复审 F11-4: the chat under the list is inert while it is open, so focus moves into the list and goes back on close.
+    this._returnFocus = document.activeElement
+    if (this.$refs.panel && this.$refs.panel.focus) this.$refs.panel.focus()
     this.load()
   },
   beforeUnmount() {
@@ -134,6 +137,10 @@ export default {
     window.removeEventListener('focus', this._onFocus)
     window.removeEventListener('keydown', this._onKey, true)
     setGlobalOverlay(false, this._overlayKey)
+    // The host lifts inert in the same update that removes this list: give focus back once that has happened.
+    const back = this._returnFocus
+    this._returnFocus = null
+    if (back && back !== document.body) setTimeout(() => { if (back.isConnected && !back.closest('[inert]')) back.focus() }, 0)
   },
   methods: {
     async load(quiet = false) {
@@ -289,6 +296,7 @@ export default {
 
 <style scoped>
 .as-panel { display: flex; flex-direction: column; min-height: 0; }
+.as-panel:focus { outline: none; }
 .as-head { padding: 6px 12px; background: var(--awd-bg); color: var(--awd-text-2); font-size: 11px; font-weight: 600; border-bottom: 1px solid var(--awd-border-subtle); }
 .as-status { padding: 10px 12px; color: var(--awd-text-3); font-size: 13px; }
 .as-error { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 12px; font-size: 12px; color: var(--awd-danger-text); }

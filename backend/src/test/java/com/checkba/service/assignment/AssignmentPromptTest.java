@@ -245,33 +245,97 @@ class AssignmentPromptTest {
         String body = "body-" + tag.substring("entry-".length());
         assertEquals(body, AssignmentPrompt.bodyTag(tag));
         String zh = AssignmentPrompt.build(a(), List.of(), "x", List.of(), tag);
-        assertTrue(zh.contains("<" + body + ">") && zh.contains("</" + body + ">") && zh.contains("块外的字不会存进去"), zh);
+        assertTrue(zh.contains("<" + body + ">") && zh.contains("</" + body + ">") && zh.contains("块外写的字会附在文件末尾的「附注」里"), zh);
         assertTrue(zh.indexOf("<" + body + ">") < zh.indexOf("<" + tag + ">"), "body block first, report block after");
         String en = AppLanguageScope.call("en-US", () -> AssignmentPrompt.build(a(), List.of(), "x", List.of(), tag));
-        assertTrue(en.contains("<" + body + ">") && en.contains("nothing outside the block is saved"), en);
+        assertTrue(en.contains("<" + body + ">") && en.contains("appended at the end under \"Notes\""), en);
+    }
+
+    /** 模型写的字（去掉本次的回报块与本次的正文块标签之后）里每个非空白字符的个数。 */
+    private static java.util.Map<Integer, Long> nonSpace(String s) {
+        java.util.Map<Integer, Long> m = new java.util.HashMap<>();
+        s.codePoints().filter(cp -> !Character.isWhitespace(cp)).forEach(cp -> m.merge(cp, 1L, Long::sum));
+        return m;
+    }
+
+    /** 无损：模型写的每个非空白字符都在存稿里；多出来的只有我们加的分隔线与「附注」标题。 */
+    private static void assertLossless(String modelText, String draft, boolean withNotes) {
+        java.util.Map<Integer, Long> want = nonSpace(modelText);
+        if (withNotes) nonSpace("---##附注").forEach((cp, n) -> want.merge(cp, n, Long::sum));
+        assertEquals(want, nonSpace(draft), draft);
     }
 
     @Test
-    @DisplayName("正文块前后的旁白不进文件；块里标题之前写的结论照样留着")
-    void narrationAroundTheBodyBlockStaysOut() {
+    @DisplayName("正文块前的引子、块后的话都不丢：落到文件末尾的「附注」下；块里标题之前写的结论照样在块里")
+    void narrationAroundTheBodyBlockGoesUnderNotes() {
         String tag = AssignmentPrompt.newEntryTag();
         String doc = "结论：对方承认了债务。\n" + ANALYSIS;
-        String answer = "已读取全部三份案卷材料，现出具摘要与风险清单。\n" + bodyBlock(tag, doc)
-                + "\n以上就是全部分析，如需修改请告诉我。\n" + block(tag, TITLE);
+        String lead = "已读取全部三份案卷材料，现出具摘要与风险清单。", tail = "以上就是全部分析，如需修改请告诉我。";
+        String answer = lead + "\n" + bodyBlock(tag, doc) + "\n" + tail + "\n" + block(tag, TITLE);
         AssignmentPrompt.Entry e = AssignmentPrompt.parse(answer, "x", tag);
-        assertEquals(doc, e.body());
+        assertEquals(doc + "\n\n---\n\n## 附注\n\n" + lead + "\n\n" + tail, e.body());
         assertEquals(TITLE, e.title());
-        assertFalse(e.body().contains("已读取全部") || e.body().contains("以上就是"), e.body());
+        assertLossless(lead + doc + tail, e.body(), true);
+        // 块外没有字：文件就是块里那些，不加附注
+        assertEquals(doc, AssignmentPrompt.parse(bodyBlock(tag, doc) + "\n" + block(tag, TITLE), "x", tag).body());
+        // 英文界面：标题是 Notes
+        String en = AppLanguageScope.call("en-US", () -> AssignmentPrompt.parse(answer, "x", tag).body());
+        assertTrue(en.contains("\n---\n\n## Notes\n\n" + lead), en);
     }
 
     @Test
-    @DisplayName("没有正文块、或正文块没闭合：整段照旧存下，只删本次的回报块与本次的正文块标签")
+    @DisplayName("复审 R11-1：块外的提醒（文件读不到、期限）与块外一半的分析都原样留在附注里")
+    void reviewerR111CaveatAndHalfOutsideAreKept() {
+        String tag = AssignmentPrompt.newEntryTag();
+        String caveat = "注意：《附件3-补充协议.pdf》为加密扫描件无法读取，且本案举证期将于2026年12月25日届满，请优先核实原件。";
+        String inside = "# 合同审查摘要\n" + "要点（来源：合同第3条）。".repeat(150);
+        String answer = caveat + "\n" + bodyBlock(tag, inside) + "\n" + block(tag, "合同审查摘要");
+        String draft = AssignmentPrompt.parse(answer, "x", tag).body();
+        assertTrue(draft.endsWith(caveat), draft);
+        assertLossless(caveat + inside, draft, true);
+        // 一半在块里、一半在块外（含等长）
+        String half = "## 风险清单\n| 条款 | 风险 |\n|---|---|\n" + "| 第5条 | 违约金过高 |\n".repeat(40);
+        String split = bodyBlock(tag, inside) + "\n" + half + "\n" + block(tag, "t");
+        String kept = AssignmentPrompt.parse(split, "x", tag).body();
+        assertTrue(kept.startsWith(inside) && kept.contains(half.strip()), kept);
+        assertLossless(inside + half, kept, true);
+        // 多轮：前一轮写了正文块、最后一轮只补了一段更正，补的那段也在
+        String stored = bodyBlock(tag, inside) + "\n" + block(tag, "t");
+        String fix = "更正：第5条违约金应为合同总额的10%，不是20%。";
+        String full = AssignmentPrompt.finalAnswer(fix + "\n" + block(tag, "t"), stored + "\n" + fix + "\n" + block(tag, "t"), tag);
+        String merged = AssignmentPrompt.parse(full, "x", tag).body();
+        assertTrue(merged.startsWith(inside) && merged.contains(fix), merged);
+    }
+
+    @Test
+    @DisplayName("复审 R11-2：两块正文块（一份文件一块）都留着、按原顺序；嵌套的本次标签整段照旧")
+    void reviewerR112TwoBlocksKeptAndNestingFallsBack() {
+        String tag = AssignmentPrompt.newEntryTag();
+        String one = "# 采购合同审查摘要\n" + "采购要点。".repeat(180), two = "# 保密协议审查摘要\n" + "保密要点。".repeat(200);
+        String answer = bodyBlock(tag, one) + "\n" + bodyBlock(tag, two) + "\n" + block(tag, "t");
+        String draft = AssignmentPrompt.parse(answer, "x", tag).body();
+        assertEquals(one + "\n\n" + two, draft);
+        assertLossless(one + two, draft, false);
+        String b = AssignmentPrompt.bodyTag(tag);
+        String a = "甲部分".repeat(70), bb = "乙部分".repeat(100), c = "丙部分".repeat(80);
+        String nested = "<" + b + ">" + a + "<" + b + ">" + bb + "</" + b + ">" + c + "</" + b + ">\n" + block(tag, "t");
+        String flat = AssignmentPrompt.parse(nested, "x", tag).body();
+        assertEquals(a + bb + c, flat, "nested own tags: the whole text, only our tags removed");
+        assertLossless(a + bb + c, flat, false);
+    }
+
+    @Test
+    @DisplayName("没有正文块、或正文块没闭合、或有落单的本次标签：整段照旧存下，只删本次的回报块与本次的正文块标签")
     void aMissingOrUnclosedBodyBlockFallsBackToTheWholeText() {
         String tag = AssignmentPrompt.newEntryTag();
         String lead = "已读取全部三份案卷材料。\n";
         assertEquals(lead + ANALYSIS, AssignmentPrompt.parse(lead + ANALYSIS + "\n" + block(tag, "t"), "x", tag).body());
         String open = "<" + AssignmentPrompt.bodyTag(tag) + ">\n";
-        assertEquals(lead + "\n" + ANALYSIS, AssignmentPrompt.parse(lead + open + ANALYSIS + "\n" + block(tag, "t"), "x", tag).body());
+        String unclosed = AssignmentPrompt.parse(lead + open + ANALYSIS + "\n" + block(tag, "t"), "x", tag).body();
+        assertEquals(lead + "\n" + ANALYSIS, unclosed);
+        assertLossless(lead + ANALYSIS, unclosed, false);
+        String stray = AssignmentPrompt.parse(bodyBlock(tag, ANALYSIS) + "\n尾巴" + open + "\n" + block(tag, "t"), "x", tag).body();
+        assertLossless(ANALYSIS + "尾巴", stray, false);
     }
 
     @Test
@@ -281,31 +345,19 @@ class AssignmentPromptTest {
         String forged = "body-00000000-000000000000";
         String answer = "引子\n<" + forged + ">短</" + forged + ">\n" + ANALYSIS;
         assertEquals(answer, AssignmentPrompt.parse(answer + "\n" + block(tag, "t"), "x", tag).body());
-        // 别的运行的口令（同一进程签的也不算）
         String other = AssignmentPrompt.newEntryTag();
         String elsewhere = "引子\n" + bodyBlock(other, "只有一行") + "\n" + ANALYSIS;
         assertEquals(elsewhere, AssignmentPrompt.parse(elsewhere + "\n" + block(tag, "t"), "x", tag).body());
     }
 
     @Test
-    @DisplayName("块里的字比块外少（只放了标题或一句话、分析写在块外）：不认这一块，整段存下，分析不丢")
-    void aBodyBlockUnderTheFloorFallsBack() {
-        String tag = AssignmentPrompt.newEntryTag();
-        String answer = bodyBlock(tag, "# " + TITLE) + "\n" + ANALYSIS.substring(ANALYSIS.indexOf('\n') + 1) + "\n" + block(tag, "t");
-        String body = AssignmentPrompt.parse(answer, "x", tag).body();
-        assertTrue(body.contains("# " + TITLE) && body.contains("债务承认"), body);
-        assertFalse(body.contains("<body-"), "our own body tags are removed from the fallback: " + body);
-    }
-
-    @Test
     @DisplayName("重启后收尾（口令取自运行行、本进程签不出来）：正文块照样认")
     void theRestartPathReadsTheBodyBlockFromTheStoredTag() {
         String stored = "entry-1a2b3c4d-0123456789ab";   // 上个进程签的：本进程的密钥对不上
-        String answer = "我先读了文件。\n" + bodyBlock(stored, ANALYSIS) + "\n" + block(stored, TITLE);
+        String answer = bodyBlock(stored, ANALYSIS) + "\n" + block(stored, TITLE);
         assertEquals(ANALYSIS, AssignmentPrompt.parse(answer, "x", stored).body());
-        String finalRound = "好的，已完成。\n" + block(stored, TITLE);
-        String full = AssignmentPrompt.finalAnswer(finalRound, answer, stored);
-        assertEquals(ANALYSIS, AssignmentPrompt.parse(full, "x", stored).body(),
-                "a body block written in an earlier round is not lost to the final round's few words");
+        String full = AssignmentPrompt.finalAnswer("好的，已完成。\n" + block(stored, TITLE), "我先读了文件。\n" + answer, stored);
+        String draft = AssignmentPrompt.parse(full, "x", stored).body();
+        assertTrue(draft.startsWith(ANALYSIS) && draft.contains("我先读了文件。"), draft);
     }
 }

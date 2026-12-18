@@ -435,3 +435,33 @@ test('list: a row with new files waiting says so until the run starts, and keeps
   uni.handlers.get('awd:files-changed')({ projectId: '3' }); await tick()
   assert.ok(!meta().includes('稍后开始'), meta())
 })
+
+// 复审 F11-4: while the list covers the chat, the chat is inert (Tab cannot reach a hidden confirm button); focus moves
+// into the list and comes back to the 交办 button on close.
+test('list: the covered chat is inert while the list is open; focus moves in and comes back', async t => {
+  const page = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
+  const dock = page.match(/<view class="right-dock-body" v-show="rightPaneKey === 'ai'"([^>]*)>\s*<ChatInterface/)
+  assert.ok(dock, 'the chat dock body is found')
+  assert.match(dock[1], /:inert="showAssignmentsDrawer && assignmentsAvailable \? '' : null"/)
+  assert.match(page, /v-if="showAssignmentsDrawer && assignmentsAvailable" class="ai-dropdown-panel is-sheet"/, 'same condition as the sheet')
+  // Vue sets and lifts the attribute with the flag
+  const box = document.createElement('div'); document.body.append(box)
+  const open = Vue.ref(true)
+  const host = Vue.createApp({ render: () => Vue.h('div', { class: 'dock', inert: open.value ? '' : null }) }); host.mount(box)
+  assert.ok(box.querySelector('.dock').hasAttribute('inert'))
+  open.value = false; await tick()
+  assert.ok(!box.querySelector('.dock').hasAttribute('inert'))
+  host.unmount(); box.remove()
+
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const trigger = document.createElement('button'); document.body.append(trigger); trigger.focus()
+  const el = document.createElement('div'); document.body.append(el)
+  const app = Vue.createApp({ render: () => Vue.h(Panel(panelDeps({ listAssignments: async () => [row()], updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' }) })
+  app.config.globalProperties.$t = $t
+  app.directive('awd-modal', {})
+  app.mount(el); await tick()
+  assert.ok(document.activeElement.classList.contains('as-panel'), 'focus is in the list')
+  app.unmount(); t.mock.timers.tick(0)
+  assert.equal(document.activeElement, trigger, 'focus is back on the button that opened it')
+  el.remove(); trigger.remove()
+})

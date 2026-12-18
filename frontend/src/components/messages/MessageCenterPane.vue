@@ -176,6 +176,8 @@ export default {
         if (!this.valid(ticket) || serial !== this.listSerial) return
         this.conversations = (result.conversations || []).map(row => this.withProjectContext(row)); this.notifications = result.notifications || []; this.counts = result.counts || {}; this.hasMore = !!result.hasMore; this.unavailableSources = result.unavailableSources || []
         const known = new Map(this.projects.map(project => [project.key, project])); for (const project of result.projects || []) if (project.key) known.set(project.key, project); this.projects = [...known.values()]
+        // F11-3: a restored matter filter that points at a matter no longer listed (deleted, access gone) goes back to all.
+        if (initial && this.projectKey && !(result.projects || []).some(project => project.key === this.projectKey)) { this.projectKey = ''; this.selection = ''; this.loading = false; return this.refresh(true) }
         this.error = ''; this.accountRequired = false; this.cloudQuiet = false
         // C17：客户（凭访问码进来）没有 AI WorkDeck 账户，不该被要求「连接账号」——他的项目消息走受邀连接。
         // 只在不是客户、且没有任何受邀会话时提示连接账户。
