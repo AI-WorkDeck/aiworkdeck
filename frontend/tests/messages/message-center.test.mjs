@@ -20,7 +20,7 @@ const script = source.script.content.replace(/^import .*$/gm, '').replace('expor
 const tick = async () => { await new Promise(resolve => setImmediate(resolve)); await Vue.nextTick() }
 const deferred = () => { let resolve, reject; const promise = new Promise((yes,no) => { resolve = yes; reject = no }); return { promise, resolve, reject } }
 const conv = (extra = {}) => ({id:'c1',title:'测试项目群',type:'GROUP',role:'OWNER',unreadCount:2,...extra})
-async function mount(t, { conversations = [conv()], notices = [], override, selfId = 7, projectId = null, inviteProject = null, activeFileIds = [], openProjects = null, openTarget = null } = {}) {
+async function mount(t, { conversations = [conv()], notices = [], override, selfId = 7, projectId = null, inviteProject = null, activeFileIds = [], openProjects = null, openTarget = null, accountLinked = false } = {}) {
   let identity = 'account-one'; const calls = [], targets = [], events = new Map(), state = { messages: [], status: null, conversations, notices }
   const request = async (action, params, project) => {
     calls.push({action,params:structuredClone(params),project})
@@ -42,7 +42,7 @@ async function mount(t, { conversations = [conv()], notices = [], override, self
   const uni = { $on(name,callback){events.set(name,callback)},$off(name){events.delete(name)},$emit(){} }
   const options = new Function('MessageConversationPane','messageCenterRequest','messageCenterIdentity','normalizeMessageTarget','requireAccount','ACCOUNT_CHANGED_EVENT','uni','mentionsAssistant','AssignmentEntryDetail','isFailedAssignmentNotice','assignmentTriggerLabel',script)(Child,request,()=>identity,normalizeMessageTarget,async()=>false,'account-changed',uni,mentionsAssistant,{ props:['notice','opening','canOpenAssignments'], template:'<div class="aed-stub">{{ notice.title }}</div>' },isFailedAssignmentNotice,assignmentTriggerLabel)
   let vm; const host=document.createElement('div');document.body.append(host)
-  const app=Vue.createApp({render:()=>Vue.h({...options,template:source.template.content},{currentProjectId:projectId,activeFileIds,inviteProject,openProjects,openTarget:openTarget||(async(...args)=>targets.push(args)),ref:value=>vm=value})})
+  const app=Vue.createApp({render:()=>Vue.h({...options,template:source.template.content},{currentProjectId:projectId,activeFileIds,inviteProject,openProjects,accountLinked,openTarget:openTarget||(async(...args)=>targets.push(args)),ref:value=>vm=value})})
   app.config.globalProperties.$t=(key,args)=>{let result=zh[key.split('.').at(-1)]||key; for(const[k,v]of Object.entries(args||{}))result=result.replace(`{${k}}`,v);return result}
   app.mount(host);t.after(()=>{app.unmount();host.remove()});await tick();clearInterval(vm._poll)
   return {host,vm,calls,targets,state,accountChanged(){identity='account-two';events.get('account-changed')()},request}
@@ -284,4 +284,28 @@ test('focusing a notice opens its tab, selects it and marks it read',async t=>{
  f.vm.focusNotice('local:assignment:43');await tick()
  assert.equal(f.vm.category,'pending');assert.equal(f.vm.selection,'local:assignment:43');assert.ok(f.host.querySelector('.aed-stub'))
  assert.ok(f.calls.some(c=>c.action==='read'&&c.params.id==='local:assignment:43'))
+})
+
+// P5: three cloud states. 'none' = the site has no case server (says nothing); 'unavailable' with a linked account =
+// one quiet line and 重试; signed out / expired credential = the red error with 连接账号, as before.
+const cloudList = (cloudStatus, cloudError) => (action, params, state) => action === 'list' ? { conversations: [], notifications: structuredClone(state.notices), counts: {}, projects: [], cloudStatus, ...(cloudError ? { cloudError } : {}) } : undefined
+test('no case server at all: nothing is said, no buttons',async t=>{
+ const f=await mount(t,{conversations:[],override:cloudList('none'),accountLinked:true})
+ assert.equal(f.host.querySelector('.center-error'),null);assert.equal(f.host.querySelector('.cloud-quiet'),null)
+})
+test('case server unreachable with a linked account: one quiet line with 重试, no 连接账号',async t=>{
+ const f=await mount(t,{conversations:[],override:cloudList('unavailable','云端消息中心暂不可用'),accountLinked:true})
+ assert.equal(f.host.querySelector('.center-error'),null)
+ const line=f.host.querySelector('.cloud-quiet');assert.ok(line)
+ assert.deepEqual([...line.querySelectorAll('button')].map(b=>b.textContent.trim()),[zh.retry])
+ const before=f.calls.filter(c=>c.action==='list').length;line.querySelector('button').click();await tick()
+ assert.equal(f.calls.filter(c=>c.action==='list').length,before+1)
+})
+test('signed out, or an expired credential: the red error and 连接账号 stay',async t=>{
+ for (const [linked,error] of [[false,'云端消息中心暂不可用'],[true,'云端账户凭据已失效，请重新连接账户']]) {
+  const f=await mount(t,{conversations:[],override:cloudList('unavailable',error),accountLinked:linked})
+  const box=f.host.querySelector('.center-error');assert.ok(box,error)
+  assert.ok(box.textContent.includes(error));assert.equal(box.querySelectorAll('button').length,2)
+  assert.equal(f.host.querySelector('.cloud-quiet'),null)
+ }
 })

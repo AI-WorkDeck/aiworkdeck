@@ -167,7 +167,9 @@ public class AssignmentService {
         }
         if (capCents != null) {
             if (capCents < 100 || capCents > 1_000_000) {
-                throw new IllegalArgumentException(LangText.of("每月上限须在 1 到 10000 之间", "The monthly limit must be between 1 and 10,000"));
+                String sym = "CNY".equals(a.getCapCurrency()) ? "¥" : "$";
+                throw new IllegalArgumentException(LangText.of("每月上限须在 " + sym + "1 到 " + sym + "10,000 之间",
+                        "The monthly limit must be between " + sym + "1 and " + sym + "10,000"));
             }
             a.setCapCents(capCents);
             // 调高上限后，因上限暂停的交办自动恢复
@@ -195,6 +197,8 @@ public class AssignmentService {
                         block = cost.capBlock(a, now);
                         // 接受之后仍挡着就不恢复（复审 R4-3）：绝不设成 ACTIVE、下一次触发又停下
                         if (AssignmentTexts.CAP.equals(block)) {
+                            // 真正挡着的是上限：列表上的暂停原因跟着改成 CAP（复审 F3），不再显示「花费算不出」
+                            assignments.changePausedReason(a.getId(), AssignmentTexts.COST_UNKNOWN, AssignmentTexts.CAP, now);
                             throw new IllegalArgumentException(LangText.of("本月上限已到（含暂按估算计的运行）。调高上限后再恢复。",
                                     "This month's limit is reached (including runs counted at an estimate). Raise the limit to resume."));
                         }
@@ -398,6 +402,8 @@ public class AssignmentService {
         m.put("assignmentId", r.getAssignmentId());
         m.put("assignmentTitle", a == null ? null : a.getTitle());
         m.put("triggerLabel", triggerLabel(r, a));
+        // 这次运行后面还排着几份新文件（每次最多读 20 份，走查 W5），详情页据此写「另有 N 份新文件排在下一次运行」
+        m.put("waitingFiles", waiting(r));
         m.put("assignmentState", a == null ? null : a.getState());
         m.put("assignmentPausedReason", a == null ? null : a.getPausedReason());
         m.put("projectId", r.getProjectId());

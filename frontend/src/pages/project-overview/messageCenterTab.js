@@ -12,6 +12,11 @@ import { showActionToast } from '../../utils/toast.js'
 
 // dev-board#2509: while a run of this matter is in flight the list is re-read this often, until none is.
 const ASSIGNMENT_RUN_POLL_MS = 5000
+// Right after something that may start a run (an instruction was just confirmed, a file arrived in a matter with an
+// active new-file instruction) the list is read this often for this long, so the running dot shows within seconds.
+const ASSIGNMENT_WATCH_POLL_MS = 4000
+const ASSIGNMENT_WATCH_WINDOW_MS = 2 * 60 * 1000
+const watchesNewFiles = row => row?.state === 'ACTIVE' && row?.trigger?.type === 'NEW_FILE'
 const isRunActive = row => ['RUNNING', 'QUEUED'].includes(row?.lastRun?.status)
 
 export const messageCenterTabMethods = {
@@ -24,6 +29,16 @@ export const messageCenterTabMethods = {
     this._assignmentRunsChanged = event => {
       if (!event || event.projectId == null || String(event.projectId) === String(this.projectId)) this.refreshAssignmentRuns()
     }
+    // The AI panel names the matter when an instruction was just created: a run may start any moment.
+    this._assignmentCreated = event => {
+      if (event && event.projectId != null && String(event.projectId) === String(this.projectId)) this.watchAssignmentRuns()
+      else this._assignmentRunsChanged(event)
+    }
+    this._assignmentFilesChanged = event => {
+      if (event && event.projectId != null && String(event.projectId) !== String(this.projectId)) return
+      if (this._assignmentWatchesNewFiles) this.watchAssignmentRuns()
+      else this.refreshAssignmentRuns()
+    }
     this._messageBadgeAccount = () => {
       this._messageBadgeSeq++; this._messageBadgeBusy = false
       this.messageCenterUnread = null; this.messageCenterBadgePartial = false
@@ -32,8 +47,8 @@ export const messageCenterTabMethods = {
     uni.$on(ACCOUNT_CHANGED_EVENT, this._messageBadgeAccount)
     uni.$on('awd:message-center-changed', this._messageBadgeChanged)
     // A new file may start a run; the AI panel says when one was just created.
-    uni.$on('awd:files-changed', this._assignmentRunsChanged)
-    uni.$on('awd:assignments-changed', this._assignmentRunsChanged)
+    uni.$on('awd:files-changed', this._assignmentFilesChanged)
+    uni.$on('awd:assignments-changed', this._assignmentCreated)
     document.addEventListener('visibilitychange', this._messageBadgeChanged)
     this._messageBadgeTimer = setInterval(this._messageBadgeTick, 30000)
     this.refreshMessageCenterBadge()
@@ -45,8 +60,8 @@ export const messageCenterTabMethods = {
     clearTimeout(this._assignmentRunTimer)
     uni.$off(ACCOUNT_CHANGED_EVENT, this._messageBadgeAccount)
     uni.$off('awd:message-center-changed', this._messageBadgeChanged)
-    uni.$off('awd:files-changed', this._assignmentRunsChanged)
-    uni.$off('awd:assignments-changed', this._assignmentRunsChanged)
+    uni.$off('awd:files-changed', this._assignmentFilesChanged)
+    uni.$off('awd:assignments-changed', this._assignmentCreated)
     document.removeEventListener('visibilitychange', this._messageBadgeChanged)
   },
   async refreshMessageCenterBadge() {
@@ -62,10 +77,12 @@ export const messageCenterTabMethods = {
       if (!current() || !this.isActiveOverviewInstance()) return
       // Same sum as the message center's tabs: unread conversations plus notices that are unread or still pending.
       const count = messageBadgeCount(result)
-      this.messageCenterBadgePartial = !!result.partial
+      // A site with no case server at all (cloudStatus 'none') is not a missing source: the count is complete.
+      const noCloud = result.cloudStatus === 'none' && !(Array.isArray(result.unavailableSources) && result.unavailableSources.length)
+      this.messageCenterBadgePartial = !!result.partial && !noCloud
       // With the cloud part unavailable the local sources still count exactly; only an all-zero partial answer is
       // not trusted (it proves nothing about an empty inbox). Holding the maximum froze the badge for good.
-      this.messageCenterUnread = result.partial && count === 0 ? (this.messageCenterUnread || 0) : count
+      this.messageCenterUnread = this.messageCenterBadgePartial && count === 0 ? (this.messageCenterUnread || 0) : count
       const grew = this._messageBadgeLastCount != null && count > this._messageBadgeLastCount
       this._messageBadgeLastCount = count
       if (grew) this.refreshFilesForAssignments()
@@ -92,7 +109,9 @@ export const messageCenterTabMethods = {
       const fresh = takeNewAssignmentNotices(result?.notifications, this._assignmentNoticesSeen, this._assignmentWatchSince || 0)
       if (!fresh.length) return
       for (const notice of fresh.slice(0, 3)) this.announceAssignmentEntry(notice)
-      uni.$emit('awd:assignments-changed', {})
+      // The badge already counts the new entries; an open message center (its 待处理 tab otherwise waits for its own
+      // 15 s poll, so it read one fewer than the badge) and an open 交办 list re-read now.
+      uni.$emit('awd:message-center-changed')
       const here = this.hasNamedProject && String(projectId) === String(this.projectId)
         && fresh.some(notice => String(notice.target?.projectId ?? notice.projectId) === String(projectId))
       if (!here) return
@@ -120,10 +139,17 @@ export const messageCenterTabMethods = {
     try { rows = await listAssignments(projectId) } catch (_) { return }
     if (this._messageBadgeStopped || serial !== this._assignmentRunSerial || String(this.projectId) !== projectId) return
     const running = Array.isArray(rows) && rows.some(isRunActive)
+    this._assignmentWatchesNewFiles = Array.isArray(rows) && rows.some(watchesNewFiles)
     const ended = this.assignmentsRunning && !running
     this.assignmentsRunning = running
     if (ended) { this.refreshMessageCenterBadge(); this.refreshFilesForAssignments() }
     if (running) this._assignmentRunTimer = setTimeout(() => this.refreshAssignmentRuns(), ASSIGNMENT_RUN_POLL_MS)
+    else if (Date.now() < (this._assignmentWatchUntil || 0)) this._assignmentRunTimer = setTimeout(() => this.refreshAssignmentRuns(), ASSIGNMENT_WATCH_POLL_MS)
+  },
+  // Read the list at the fast rate for the next two minutes (the 30 s tick stays the idle rate).
+  watchAssignmentRuns() {
+    this._assignmentWatchUntil = Date.now() + ASSIGNMENT_WATCH_WINDOW_MS
+    this.refreshAssignmentRuns()
   },
   // Lead from an entry to the matter's 交办 list (raise the cap, pick another model). Another matter is opened first.
   openAssignmentsList(projectId) {

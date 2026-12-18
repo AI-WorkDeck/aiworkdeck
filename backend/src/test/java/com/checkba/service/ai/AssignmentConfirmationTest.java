@@ -58,7 +58,7 @@ class AssignmentConfirmationTest {
     void invalidArgumentsAreRejectedBeforeAnyCard() {
         assertNotNull(AssignmentDraft.problemWith("{\"title\":\"t\",\"instruction\":\"i\",\"triggerType\":\"DATE\"}"));
         assertTrue(AssignmentDraft.problemWith("{\"title\":\"t\",\"instruction\":\"i\",\"triggerType\":\"DATE\"}")
-                .contains("暂不支持"));
+                .contains("按日期临近触发还做不了"));
         assertNotNull(AssignmentDraft.problemWith("{\"title\":\"t\",\"instruction\":\"i\",\"triggerType\":\"SCHEDULE\","
                 + "\"frequency\":\"DAILY\",\"timeOfDay\":\"25:00\"}"));
         assertNotNull(AssignmentDraft.problemWith("{\"title\":\"t\",\"instruction\":\"i\",\"triggerType\":\"SCHEDULE\","
@@ -101,5 +101,23 @@ class AssignmentConfirmationTest {
         assertFalse(new AssignmentTools(null, null, null, false).isAvailable());
         assertTrue(new AssignmentTools(null, null, null, true).isAvailable());
         assertFalse(AgentOrchestrator.ASK_READ_TOOLS.contains("create_assignment"));
+    }
+
+    @Test
+    void validationErrorsArePlainSentencesWithoutParameterNames() {
+        for (String args : new String[] {
+                "{\"title\":\"x\",\"instruction\":\"y\",\"triggerType\":\"SCHEDULE\",\"frequency\":\"HOURLY\",\"timeOfDay\":\"09:00\"}",
+                "{\"title\":\"x\",\"instruction\":\"y\",\"triggerType\":\"DATE\"}",
+                "{\"title\":\"x\",\"instruction\":\"y\",\"triggerType\":\"SCHEDULE\",\"frequency\":\"DAILY\"}",
+                "{\"title\":\"x\",\"instruction\":\"y\",\"triggerType\":\"SCHEDULE\",\"frequency\":\"WEEKLY\",\"timeOfDay\":\"09:00\"}"}) {
+            String problem = com.checkba.service.assignment.AssignmentDraft.problemWith(args);
+            assertNotNull(problem, args);
+            for (String internal : new String[] {"SCHEDULE", "DAILY", "WEEKLY", "NEW_FILE", "triggerType", "frequency", "timeOfDay", "dayOfWeek"}) {
+                assertFalse(problem.contains(internal), problem);
+            }
+        }
+        assertEquals("交办目前只支持每天或每周的固定时间，或新文件到达时；每小时等更频繁的安排还做不了。",
+                com.checkba.service.assignment.AssignmentDraft.problemWith(
+                        "{\"title\":\"x\",\"instruction\":\"y\",\"triggerType\":\"SCHEDULE\",\"frequency\":\"HOURLY\",\"timeOfDay\":\"09:00\"}"));
     }
 }

@@ -370,3 +370,14 @@ test('en-US unconfirmed note picks singular and plural through vue-i18n', async 
   assert.equal(i18n.global.t('assignments.month.unconfirmed', { count: 1 }, 1), 'includes 1 unconfirmed run, counted at an estimate')
   assert.equal(i18n.global.t('assignments.month.unconfirmed', { count: 3 }, 3), 'includes 3 unconfirmed runs, counted at an estimate')
 })
+
+test('entry detail: new files that arrived during the run are said to wait for the next one', async t => {
+  const f = mount(t, Detail(entryDeps({ getAssignmentEntry: async () => baseEntry({ waitingFiles: 3 }), decideAssignmentEntry: async () => ({}), retryAssignmentEntry: async () => ({}) }, fakeUni())), { notice })
+  await tick()
+  assert.ok(f.host.textContent.includes('另有 3 份新文件排在下一次运行'))
+  for (const waitingFiles of [0, null, 'x', undefined]) {
+    const g = mount(t, Detail(entryDeps({ getAssignmentEntry: async () => baseEntry({ waitingFiles }), decideAssignmentEntry: async () => ({}), retryAssignmentEntry: async () => ({}) }, fakeUni())), { notice })
+    await tick()
+    assert.ok(!g.host.textContent.includes('排在下一次运行'), String(waitingFiles))
+  }
+})

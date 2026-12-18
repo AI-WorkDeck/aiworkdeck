@@ -90,6 +90,7 @@ export default {
     files: "{name} et {count} autres",
     scheduled: "Prévue le {time}",
     pausedNote: "Cette instruction permanente est en pause. Vous pouvez la reprendre dans « Instructions permanentes », dans le panneau IA.",
+    waitingFiles: "{count} autre nouveau fichier attend la prochaine exécution | {count} autres nouveaux fichiers attendent la prochaine exécution",
     loadFailed: "Impossible de charger le contenu.",
   },
 }

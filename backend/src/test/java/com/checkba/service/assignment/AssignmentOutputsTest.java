@@ -31,4 +31,52 @@ class AssignmentOutputsTest {
         assertFalse(AssignmentOutputs.isOutputOf("{\"origin\":\"blank\",\"runId\":77}", 77L));
         assertFalse(AssignmentOutputs.isOutputOf(null, 77L));
     }
+
+    @org.junit.jupiter.api.Test
+    void theOutputIsSavedOnceEvenIfTheRunRowWasNotUpdatedBeforeAQuit() {
+        com.checkba.service.ProjectFileService fileService = org.mockito.Mockito.mock(com.checkba.service.ProjectFileService.class);
+        com.checkba.repository.ProjectFileRepository repo = org.mockito.Mockito.mock(com.checkba.repository.ProjectFileRepository.class);
+        com.checkba.service.ai.AiDocxExportService docx = org.mockito.Mockito.mock(com.checkba.service.ai.AiDocxExportService.class);
+        com.checkba.storage.ProjectStorageResolver storage = org.mockito.Mockito.mock(com.checkba.storage.ProjectStorageResolver.class);
+        AssignmentOutputs outputs = new AssignmentOutputs(fileService, repo, docx, storage,
+                org.mockito.Mockito.mock(com.checkba.service.LocalProjectFileChangeService.class));
+        com.checkba.model.entity.ProjectFile folder = new com.checkba.model.entity.ProjectFile();
+        folder.setId(50L);
+        org.mockito.Mockito.when(fileService.ensureFolderPath(org.mockito.ArgumentMatchers.eq(7L), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any())).thenReturn(folder);
+        java.util.List<com.checkba.model.entity.ProjectFile> inFolder = new java.util.ArrayList<>();
+        org.mockito.Mockito.when(repo.findByProjectIdAndParentIdAndIsDeletedFalseOrderBySortOrderAsc(7L, 50L)).thenReturn(inFolder);
+        org.mockito.Mockito.when(repo.save(org.mockito.ArgumentMatchers.any())).thenAnswer(inv -> inv.getArgument(0));
+        org.mockito.Mockito.when(docx.exportMarkdownToDocx(org.mockito.ArgumentMatchers.eq(7L), org.mockito.ArgumentMatchers.eq(50L),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
+                .thenAnswer(inv -> {
+                    com.checkba.model.entity.ProjectFile f = new com.checkba.model.entity.ProjectFile();
+                    f.setId(900L);
+                    f.setName(inv.getArgument(3));
+                    f.setUserId(AssignmentOutputs.AGENT_USER_ID);
+                    inFolder.add(f);   // the row exists from here on, without the run id in its metadata
+                    throw new IllegalStateException("app quit before the metadata was written");
+                });
+        org.mockito.Mockito.when(repo.findById(900L)).thenAnswer(inv -> java.util.Optional.of(inFolder.get(0)));
+
+        com.checkba.model.entity.AssistantAssignment a = new com.checkba.model.entity.AssistantAssignment();
+        a.setId(4L);
+        a.setTitle("本案进展");
+        com.checkba.model.entity.AssistantAssignmentRun run = new com.checkba.model.entity.AssistantAssignmentRun();
+        run.setId(77L);
+        run.setProjectId(7L);
+        run.setStartedAt(java.time.LocalDateTime.of(2026, 12, 18, 7, 46));
+        AssignmentPrompt.Entry entry = new AssignmentPrompt.Entry("本案进展简报", "列了进展。", null, "正文");
+
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> outputs.save(a, run, entry, java.time.LocalDateTime.of(2026, 12, 18, 7, 47)));
+        // relaunch: recovery harvests the same run again, a minute later
+        com.checkba.model.entity.ProjectFile again = outputs.save(a, run, entry, java.time.LocalDateTime.of(2026, 12, 18, 7, 48));
+        assertEquals(900L, again.getId(), "the file written before the quit is reused");
+        assertTrue(AssignmentOutputs.isOutputOf(again.getMetaJson(), 77L));
+        org.mockito.Mockito.verify(docx, org.mockito.Mockito.times(1)).exportMarkdownToDocx(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString());
+        assertEquals(1, inFolder.size(), "still one file");
+    }
 }

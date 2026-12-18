@@ -147,7 +147,9 @@ public class MessageCenterGateway {
                 merge(result,remote); conversations.addAll(rows(remote.get("conversations")));
                 result.put("cloudStatus","connected");
             } catch (IllegalArgumentException unavailable) {
-                result.put("cloudStatus","unavailable"); result.put("cloudError",unavailable.getMessage());
+                // The site has no official case server at all (decided from the site, nothing was dialled): local only.
+                if (unavailable.getCause() instanceof OfficialCloudService.NotProvided) result.put("cloudStatus","none");
+                else { result.put("cloudStatus","unavailable"); result.put("cloudError",unavailable.getMessage()); }
             }
         } else {
             result=new LinkedHashMap<>(service.list(userId,limit,false));
@@ -240,7 +242,8 @@ public class MessageCenterGateway {
         try { connection=cloud.connectOfficial(userId); }
         catch (com.checkba.version.VersionException | IllegalStateException unavailable) {
             im.assertAccountScope(scope);
-            throw new IllegalArgumentException(unavailable instanceof com.checkba.version.VersionException version && version.isUserFacing()?version.getMessage():
+            throw new IllegalArgumentException(unavailable instanceof OfficialCloudService.NotProvided
+                    || unavailable instanceof com.checkba.version.VersionException version && version.isUserFacing()?unavailable.getMessage():
                     com.checkba.service.LangText.of("云端消息中心暂不可用", "Cloud Message Center is temporarily unavailable"),unavailable);
         }
         if (!scope.equals(connection.getAccountFingerprint())) throw bad(com.checkba.service.LangText.of("账户已变化，请重新打开消息中心", "Account has changed; please reopen the Message Center"));

@@ -46,34 +46,35 @@ public record AssignmentDraft(String title, String instruction, String triggerTy
     public AssignmentDraft validate() {
         String t = title == null ? "" : title.strip();
         String i = instruction == null ? "" : instruction.strip();
-        if (t.isEmpty()) throw bad("缺少 title：用一个短标题概括这件交办。", "Missing title: give the standing instruction a short title.");
-        if (t.length() > MAX_TITLE) throw bad("title 不能超过 " + MAX_TITLE + " 个字。", "title must be at most " + MAX_TITLE + " characters.");
-        if (i.isEmpty()) throw bad("缺少 instruction：写清每次要做的事。", "Missing instruction: say what to do each time.");
-        if (i.length() > MAX_INSTRUCTION) throw bad("instruction 不能超过 " + MAX_INSTRUCTION + " 个字。",
-                "instruction must be at most " + MAX_INSTRUCTION + " characters.");
+        if (t.isEmpty()) throw bad("交办还缺一个简短的名称。", "The standing instruction needs a short name.");
+        if (t.length() > MAX_TITLE) throw bad("交办的名称太长了，请缩短到 " + MAX_TITLE + " 个字以内。", "The name of the standing instruction is too long; keep it under " + MAX_TITLE + " characters.");
+        if (i.isEmpty()) throw bad("还没说清每次要做什么。", "It does not yet say what to do each time.");
+        if (i.length() > MAX_INSTRUCTION) throw bad("每次要做的事写得太长了，请缩短到 " + MAX_INSTRUCTION + " 个字以内。",
+                "What to do each time is too long; keep it under " + MAX_INSTRUCTION + " characters.");
         String type = upper(triggerType);
         if (AssistantAssignment.NEW_FILE.equals(type)) {
             return new AssignmentDraft(t, i, type, null, null, null);
         }
         if (!AssistantAssignment.SCHEDULE.equals(type)) {
-            throw bad("triggerType 只能是 NEW_FILE（新文件进入项目时）或 SCHEDULE（每天或每周定时）。"
-                            + "按日期临近触发暂不支持：如实告诉用户这个还做不了，不要改成别的触发方式。",
-                    "triggerType must be NEW_FILE (a new file enters the project) or SCHEDULE (a daily or weekly time). "
-                            + "Date-based triggers are not available yet: tell the user so, and do not substitute another trigger.");
+            // 工具错误是给模型转述的，写成律师能看懂的话（走查 W4），不出现参数名
+            throw bad("交办目前只支持两种时机：新文件进入本项目时，或每天、每周的固定时间。按日期临近触发还做不了。",
+                    "A standing instruction can run when a new file arrives in this project, or at a fixed time every day or every week. "
+                            + "Triggers tied to a date are not available yet.");
         }
         String freq = upper(frequency);
         if (!AssistantAssignment.DAILY.equals(freq) && !AssistantAssignment.WEEKLY.equals(freq)) {
-            throw bad("SCHEDULE 需要 frequency：DAILY（每天）或 WEEKLY（每周）。",
-                    "SCHEDULE needs frequency: DAILY or WEEKLY.");
+            throw bad("交办目前只支持每天或每周的固定时间，或新文件到达时；每小时等更频繁的安排还做不了。",
+                    "A standing instruction can run at a fixed time every day or every week, or when a new file arrives; "
+                            + "hourly or more frequent schedules are not available.");
         }
         String time = normalizeTime(timeOfDay);
         if (time == null) {
-            throw bad("timeOfDay 须为 24 小时制 HH:mm，例如 09:00。", "timeOfDay must be 24-hour HH:mm, for example 09:00.");
+            throw bad("还需要一个具体时刻，例如上午 9 点（09:00）。", "It needs a time of day, for example 9 am (09:00).");
         }
         Integer day = null;
         if (AssistantAssignment.WEEKLY.equals(freq)) {
             if (dayOfWeek == null || dayOfWeek < 1 || dayOfWeek > 7) {
-                throw bad("WEEKLY 需要 dayOfWeek：1–7，周一为 1。", "WEEKLY needs dayOfWeek from 1 to 7, Monday = 1.");
+                throw bad("每周的交办还需要说定星期几。", "A weekly standing instruction needs a day of the week.");
             }
             day = dayOfWeek;
         }

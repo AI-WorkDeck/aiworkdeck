@@ -998,6 +998,85 @@ class AssignmentEngineTest {
         assertTrue(runner.started.contains(again.getId()), "stays resumed through the next trigger");
     }
 
+    @Test
+    void quittingWithARunInFlightReturnsAtOnceAndTheEngineStops() throws Exception {
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        AssistantAssignmentRun r = running(a, "k1", "conv-flight");
+        java.util.concurrent.CountDownLatch never = new java.util.concurrent.CountDownLatch(1);
+        FakeRunner stuck = new FakeRunner() {
+            @Override public void cancel(AssistantAssignmentRun run) {
+                try { never.await(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }   // the turn never ends
+            }
+        };
+        stuck.polls.put(r.getId(), AssignmentRunner.Poll.finished("迟到的回答"));
+        AssignmentEngine e = new AssignmentEngine(assignments, runs, seen, files, service, cost, stuck, outputs,
+                new TransactionTemplate(transactions), true, clock, f -> shas.get(f.getId()));
+
+        long t0 = System.nanoTime();
+        e.onContextClosed();
+        assertTrue(System.nanoTime() - t0 < 1_000_000_000L, "context close does not wait on the run");
+
+        e.dispatch();          // a tick that slipped in after close does nothing
+        e.sweepNewFiles();
+        e.fireDueSchedules();
+        assertEquals(AssistantAssignmentRun.RUNNING, reload(r).getStatus(), "left for recover() at next start");
+        org.mockito.Mockito.verify(outputs, org.mockito.Mockito.never()).save(any(), any(), any(), any());
+        never.countDown();
+    }
+
+    @Test
+    void raisingTheCapAfterFiveUnconfirmedRunsResumesTheInstruction() {
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);   // $5.00 cap
+        for (int i = 0; i < 5; i++) {
+            AssistantAssignmentRun u = unconfirmedRun(a, "u" + i, clock.now().minusHours(2));
+            runs.markCostAccepted(u.getId());
+        }
+        queued(a, "next");
+        engine.dispatch();
+        assertEquals(AssignmentTexts.CAP, reload(a).getPausedReason());
+
+        service.update(a.getId(), USER, null, 1000L, null);   // raise to $10.00
+
+        assertEquals(AssistantAssignment.ACTIVE, reload(a).getState(), "stand-ins were fixed at $1.00 each, so $5.00 < $10.00");
+        assertEquals(500, cost.monthSpent(a, clock.now()).cents());
+    }
+
+    @Test
+    void aRefusedHandResumeShowsTheCapAsTheReason() {
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        for (int i = 0; i < 4; i++) {
+            AssistantAssignmentRun u = unconfirmedRun(a, "c" + i, clock.now().minusHours(2));
+            runs.markCostAccepted(u.getId());
+        }
+        unconfirmedRun(a, "c-fresh", clock.now().minusMinutes(5));   // the fifth, not yet accepted
+        queued(a, "next");
+        engine.dispatch();
+        assertEquals(AssignmentTexts.COST_UNKNOWN, reload(a).getPausedReason());
+
+        assertThrows(IllegalArgumentException.class,
+                () -> service.update(a.getId(), USER, null, null, AssistantAssignment.ACTIVE));
+        AssistantAssignment after = reload(a);
+        assertEquals(AssistantAssignment.PAUSED, after.getState());
+        assertEquals(AssignmentTexts.CAP, after.getPausedReason(), "the list shows what actually blocks it");
+    }
+
+    @Test
+    void theEntryViewCarriesTheNumberOfFilesWaitingForTheNextRun() {
+        AssistantAssignment a = assignment(AssistantAssignment.NEW_FILE);
+        for (int i = 0; i < 23; i++) file("件" + i + ".pdf", "w-" + i, "sha-w-" + i, clock.now().minusMinutes(5));
+        assertEquals(1, engine.sweepNewFiles());
+        AssistantAssignmentRun r = runsOf(a).get(0);
+        assertEquals(3, service.entryView(r).get("waitingFiles"));
+    }
+
+    @Test
+    void capErrorsNameTheCurrency() {
+        AssistantAssignment a = assignment(AssistantAssignment.NEW_FILE);
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> service.update(a.getId(), USER, null, 50L, null));
+        assertTrue(e.getMessage().contains("$1") && e.getMessage().contains("$10,000"), e.getMessage());
+    }
+
     // ---------------------------------------------------------------- dispatch
 
     @Test
@@ -1287,7 +1366,7 @@ class AssignmentEngineTest {
 
     // ---------------------------------------------------------------- fakes
 
-    static final class FakeRunner implements AssignmentRunner {
+    static class FakeRunner implements AssignmentRunner {
         final List<Long> started = new ArrayList<>();
         final List<Long> cancelled = new ArrayList<>();
         final Map<Long, Poll> polls = new HashMap<>();

@@ -10,6 +10,7 @@
       </button>
     </header>
     <div v-if="error" class="center-error" role="alert"><span>{{ error }}</span><button @click="refresh()">{{ $t('messageCenter.retry') }}</button><button v-if="accountRequired" @click="connectAccount">{{ $t('messageCenter.login') }}</button></div>
+    <p v-if="cloudQuiet && !error" class="center-hint cloud-quiet" role="status"><span>{{ $t('messageCenter.cloudNotConnected') }}</span><button class="text-button" :disabled="loading" @click="refresh()">{{ $t('messageCenter.retry') }}</button></p>
     <p v-if="unavailableSources.length" class="center-hint source-warning" role="status">{{ $t('messageCenter.sourcesUnavailable') }}</p>
     <div class="center-body" :class="{ 'has-selection': !!(selectedConversation || selectedNotice) }">
       <aside class="center-list" :aria-label="$t('messageCenter.title')">
@@ -92,12 +93,14 @@ import { normalizeMessageTarget } from '@/utils/messageTargets.js'
 import { isFailedAssignmentNotice, assignmentTriggerLabel } from '@/utils/assignmentNotice.js'
 import { requireAccount, ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js'
 
+// The backend's text when the cloud rejected the saved credential (HTTP 401): reconnecting the account does help.
+const EXPIRED_CREDENTIAL = /凭据已失效|credentials have expired/i
 const conversationKey = row => `${row.sourceId === 'dd-client' ? `dd:${row.connectionId}:` : 'im:'}${row.id}`
 const historyState = () => ({ messages: [], pending: [], draft: '', failures: {}, status: null, admitting: false, loading: false, hasMore: false, error: '', humanCount: null, selfId: null })
 export default {
   components: { MessageConversationPane, AssignmentEntryDetail },
-  props: { activeFileIds: { type: Array, default: () => [] }, currentProjectId: { type: [String, Number], default: null }, initialConversationId: { type: String, default: '' }, initialNoticeId: { type: String, default: '' }, openAssignments: { type: Function, default: null }, openTarget: { type: Function, required: true }, inviteProject: { type: Function, default: null }, openProjects: { type: Function, default: null } },
-  data: () => ({ category: 'conversations', selection: '', search: '', projectKey: '', projects: [], conversations: [], notifications: [], counts: {}, agents: [], projectReason: '', unavailableSources: [], histories: {}, selfId: null, loading: false, error: '', accountRequired: false, hasMore: false, identityLoaded: false, imUnavailable: false, form: '', formType: 'DIRECT', formValue: '', creating: false, noticeError: '', noticeNeedsProject: false, opening: false, invite: null, epoch: 0, listSerial: 0 }),
+  props: { activeFileIds: { type: Array, default: () => [] }, currentProjectId: { type: [String, Number], default: null }, initialConversationId: { type: String, default: '' }, initialNoticeId: { type: String, default: '' }, openAssignments: { type: Function, default: null }, openTarget: { type: Function, required: true }, inviteProject: { type: Function, default: null }, openProjects: { type: Function, default: null }, accountLinked: { type: Boolean, default: false } },
+  data: () => ({ category: 'conversations', selection: '', search: '', projectKey: '', projects: [], conversations: [], notifications: [], counts: {}, agents: [], projectReason: '', unavailableSources: [], histories: {}, selfId: null, loading: false, error: '', accountRequired: false, hasMore: false, identityLoaded: false, imUnavailable: false, form: '', formType: 'DIRECT', formValue: '', creating: false, noticeError: '', noticeNeedsProject: false, cloudQuiet: false, opening: false, invite: null, epoch: 0, listSerial: 0 }),
   computed: {
     // C17-4: a client (access code, no AI WorkDeck account) whose IM calls are refused gets neither the
     // connect-account hint nor the account-only actions (项目群 / 新建会话 / 邀请码加入); their matter chat still lists.
@@ -153,7 +156,7 @@ export default {
     },
     itemKey(item) { return this.category === 'conversations' ? conversationKey(item) : item.id },
     state(conversation) { const key = conversationKey(conversation); if (!this.histories[key]) this.histories[key] = historyState(); return this.histories[key] },
-    resetAccount() { this.epoch++; this.listSerial++; this.selection = ''; this.conversations = []; this.notifications = []; this.projects = []; this.counts = {}; this.agents = []; this.histories = {}; this.selfId = null; this.projectKey = ''; this.projectReason = ''; this.unavailableSources = []; this.invite = null; this.form = ''; this.formType = 'DIRECT'; this.formValue = ''; this.error = ''; this.noticeError = ''; this.identityLoaded = false; this.imUnavailable = false; this.loading = false; this.creating = false; this.opening = false; this.refresh(true) },
+    resetAccount() { this.cloudQuiet = false; this.epoch++; this.listSerial++; this.selection = ''; this.conversations = []; this.notifications = []; this.projects = []; this.counts = {}; this.agents = []; this.histories = {}; this.selfId = null; this.projectKey = ''; this.projectReason = ''; this.unavailableSources = []; this.invite = null; this.form = ''; this.formType = 'DIRECT'; this.formValue = ''; this.error = ''; this.noticeError = ''; this.identityLoaded = false; this.imUnavailable = false; this.loading = false; this.creating = false; this.opening = false; this.refresh(true) },
     async connectAccount() { if (await requireAccount()) this.resetAccount() },
     async refresh(initial = false) {
       const ticket = this.ticket(), serial = ++this.listSerial
@@ -163,11 +166,18 @@ export default {
         if (!this.valid(ticket) || serial !== this.listSerial) return
         this.conversations = (result.conversations || []).map(row => this.withProjectContext(row)); this.notifications = result.notifications || []; this.counts = result.counts || {}; this.hasMore = !!result.hasMore; this.unavailableSources = result.unavailableSources || []
         const known = new Map(this.projects.map(project => [project.key, project])); for (const project of result.projects || []) if (project.key) known.set(project.key, project); this.projects = [...known.values()]
-        this.error = ''; this.accountRequired = false
+        this.error = ''; this.accountRequired = false; this.cloudQuiet = false
         // C17：客户（凭访问码进来）没有 AI WorkDeck 账户，不该被要求「连接账号」——他的项目消息走受邀连接。
         // 只在不是客户、且没有任何受邀会话时提示连接账户。
         const clientOnly = isClientUser() || this.conversations.some(row => row.sourceId === 'dd-client')
-        if (result.cloudStatus === 'unavailable' && !clientOnly) { this.error = result.cloudError || this.$t('messageCenter.serviceFailed'); this.accountRequired = true }
+        // cloudStatus 'none': the site has no case server at all; local messages simply show, nothing is said.
+        // 'unavailable': the list itself came back (local sources are shown) and only the cloud part is missing. With an
+        // already linked account 连接账号 would do nothing, so say it quietly. Signed out / unlinked or an expired
+        // credential keep the error and its buttons.
+        if (result.cloudStatus === 'unavailable' && !clientOnly) {
+          if (this.accountLinked && !EXPIRED_CREDENTIAL.test(String(result.cloudError || ''))) this.cloudQuiet = true
+          else { this.error = result.cloudError || this.$t('messageCenter.serviceFailed'); this.accountRequired = true }
+        }
         if (!this.identityLoaded) await this.loadIdentity(ticket)
         if (this.valid(ticket) && initial && this.initialConversationId) await this.focusConversation(this.initialConversationId)
         if (this.valid(ticket) && initial && this.initialNoticeId) this.focusNotice(this.initialNoticeId)
@@ -380,6 +390,9 @@ export default {
 .center-empty { padding: 32px 12px; text-align: center; color: var(--awd-text-2); font-size: 12px; line-height: 1.7; }
 .center-empty svg { width: 28px; height: 28px; color: var(--awd-text-3); }
 .center-hint { font-size: 11px; color: var(--awd-text-2); line-height: 1.8; overflow-wrap: anywhere; margin: 0; padding: 4px 8px; }
+.cloud-quiet { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; padding: 6px 24px; color: var(--awd-text-3); }
+.cloud-quiet .text-button { min-height: 0; padding: 0; border: 0; background: transparent; color: var(--awd-accent-text); font-size: 11px; }
+.cloud-quiet .text-button:hover { background: transparent; text-decoration: underline; }
 .source-warning { padding: 10px 24px; margin: 0; background: var(--awd-warning-soft); color: var(--awd-warning-text); }
 .recent-only { border-top: 1px solid var(--awd-border-subtle); margin: 0; padding: 10px 16px; }
 .center-error { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--awd-danger-text, var(--awd-danger)); padding: 8px 12px; overflow-wrap: anywhere; margin: 12px 16px 0; border-inline-start: 3px solid var(--awd-danger-text, var(--awd-danger)); border-radius: var(--awd-radius-sm, 4px); background: var(--awd-danger-soft); }

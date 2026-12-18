@@ -3,9 +3,9 @@
 export default {
   historicalDiscussion: '历史讨论', cloudClient: '可查看项目助手的共享回复；由项目内部成员使用平台 AI 额度发起回复。',
   assistantShared: '云端助手群聊 · 群成员可见', assistantPrivate: '云端助手私聊 · 仅你可见',
-  chatType: '会话类型', unreadCount: '{count} 条未读消息',
+  chatType: '会话类型', unreadCount: '{count} 条待看或待处理',
   openAssistantProject: '请先打开助手所属的项目，再请求项目资料回复。',
-  sourcesUnavailable: '部分来源暂不可用，请稍后刷新重试。',
+  cloudNotConnected: '云端消息暂未连接，本机消息照常显示', sourcesUnavailable: '部分来源暂不可用，请稍后刷新重试。',
   projectGroup: '当前项目群', inviteClient: '邀请项目成员', projectUnavailable: '请先从案件库取回该项目，再邀请项目成员。',
   title: '消息中心', subtitle: '对话、通知与待处理事项，集中查看', conversations: '对话', notifications: '通知', pending: '待处理',
   allProjects: '全部项目', projectFilter: '筛选项目', search: '搜索当前列表', refresh: '刷新', loading: '正在加载…',

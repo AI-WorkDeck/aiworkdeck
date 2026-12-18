@@ -90,6 +90,7 @@ export default {
     files: "{name} ve {count} dosya daha",
     scheduled: "{time} için planlandı",
     pausedNote: "Bu kalıcı talimat duraklatıldı. Yapay zekâ panelindeki “Kalıcı Talimatlar” bölümünden sürdürebilirsiniz.",
+    waitingFiles: "{count} yeni dosya daha sonraki çalışmayı bekliyor",
     loadFailed: "İçerik yüklenemedi.",
   },
 }

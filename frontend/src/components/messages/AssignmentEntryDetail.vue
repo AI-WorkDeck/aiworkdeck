@@ -30,6 +30,7 @@
         </component>
         <p v-if="entry.needs" class="aed-body aed-needs">{{ entry.needs }}</p>
       </template>
+      <p v-if="waitingFiles" class="aed-note">{{ $t('assignments.entry.waitingFiles', { count: waitingFiles }, waitingFiles) }}</p>
       <p v-if="metaText" class="aed-meta">{{ metaText }}</p>
 
       <footer v-if="actions.length" class="aed-footer">
@@ -83,6 +84,11 @@ export default {
       const name = this.notice.sourceName || this.$t('assignments.title')
       const title = this.entry && typeof this.entry.assignmentTitle === 'string' ? this.entry.assignmentTitle.trim() : ''
       return title && title !== this.notice.title ? this.$t('assignments.entry.sourceWithTitle', { name, title }) : this.$t('messageCenter.source', { name })
+    },
+    // New files that arrived during this run wait for the next one (backend `waitingFiles`).
+    waitingFiles() {
+      const count = Number(this.entry && this.entry.waitingFiles)
+      return Number.isInteger(count) && count > 0 ? count : 0
     },
     failureSaysWhere() { return !!this.entry && SAYS_WHERE_TO_RESUME.includes(failureCodeOf(this.entry)) },
     metaText() {

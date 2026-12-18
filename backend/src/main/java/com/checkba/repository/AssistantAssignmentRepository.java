@@ -61,4 +61,11 @@ public interface AssistantAssignmentRepository extends JpaRepository<AssistantAs
     /** 入队前在同一事务里复核：仍是 ACTIVE 才写运行行。 */
     @Query("select a.state from AssistantAssignment a where a.id=:id")
     String stateOf(@Param("id") Long id);
+
+    /** 恢复被拒时把暂停原因改成真正挡着的那个（复审 F3）；只改仍是 PAUSED、原因还是 from 的。 */
+    @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
+    @Query("update AssistantAssignment a set a.pausedReason=:to, a.updatedAt=:now, a.version=coalesce(a.version, 0) + 1 "
+            + "where a.id=:id and a.state='PAUSED' and a.pausedReason=:from")
+    int changePausedReason(@Param("id") Long id, @Param("from") String from, @Param("to") String to,
+                           @Param("now") LocalDateTime now);
 }

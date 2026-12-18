@@ -71,6 +71,7 @@ export default {
     files: '{name} 和另外 {count} 个文件',
     scheduled: '计划于 {time}',
     pausedNote: '这条交办已暂停。可以在 AI 面板的“交办”里恢复。',
+    waitingFiles: '另有 {count} 份新文件排在下一次运行',
     loadFailed: '内容没有加载出来。',
   },
 }

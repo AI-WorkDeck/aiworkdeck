@@ -90,6 +90,7 @@ export default {
     files: "{name} 외 {count}개 파일",
     scheduled: "{time} 예정",
     pausedNote: "이 상시 지시는 일시 중지되었습니다. AI 패널의 ‘상시 지시’에서 재개할 수 있습니다.",
+    waitingFiles: "새 파일 {count}개가 다음 실행을 기다리고 있습니다",
     loadFailed: "내용을 불러오지 못했습니다.",
   },
 }

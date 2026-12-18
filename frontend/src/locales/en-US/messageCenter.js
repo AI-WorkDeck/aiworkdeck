@@ -3,9 +3,9 @@
 export default {
   historicalDiscussion: 'Historical discussion', cloudClient: 'You can read shared assistant replies. Internal project members request replies using platform AI credits.',
   assistantShared: 'Cloud assistant group · Visible to group members', assistantPrivate: 'Cloud assistant chat · Only you can see this',
-  chatType: 'Conversation type', unreadCount: '{count} unread messages',
+  chatType: 'Conversation type', unreadCount: '{count} to read or handle',
   openAssistantProject: 'Open the assistant’s project first to request a reply using its materials.',
-  sourcesUnavailable: 'Some sources are unavailable. Refresh to try again shortly.',
+  cloudNotConnected: 'Cloud messages aren\'t connected yet. Messages on this computer still show.', sourcesUnavailable: 'Some sources are unavailable. Refresh to try again shortly.',
   projectGroup: 'Current project group', inviteClient: 'Invite project members', projectUnavailable: 'Retrieve this project from the case library before inviting members.',
   title: 'Message center', subtitle: 'Your conversations, updates and items to handle', conversations: 'Chats', notifications: 'Notifications', pending: 'To handle',
   allProjects: 'All projects', projectFilter: 'Filter by project', search: 'Search this list', refresh: 'Refresh', loading: 'Loading…',

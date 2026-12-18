@@ -136,7 +136,7 @@ public class AssignmentCost {
                     // 费用不明、已接受的（1 小时没答 / 律师亲手恢复 / 48 小时窗口过了）：按上限的五分之一暂记（协调方规则 1），
                     // 实数到了就换成实数；没接受的让上限闸按「算不出」挡着
                     if (accepted(r) || AssistantAssignmentRun.COST_UNKNOWN.equals(r.getCostState())) {
-                        micros = micros.add(standIn);
+                        micros = micros.add(frozenStandIn(r, standIn, currency, rate));
                         unconfirmed++;
                     } else {
                         unknown = true;
@@ -146,6 +146,22 @@ public class AssignmentCost {
             }
         }
         return new Money(centsOf(micros), currency, pending, estimate || pending || unconfirmed > 0, unknown, unconfirmed);
+    }
+
+    /**
+     * 这次运行的暂记额：第一次计入时按当时上限的五分之一定下来并存在运行行上（复审 F1），之后不随上限变。
+     * 存的币种与上限不同（极少：改了账户币种）时按汇率折；折不了就按现在的五分之一。
+     */
+    private BigDecimal frozenStandIn(AssistantAssignmentRun r, BigDecimal current, String currency,
+                                     ModelPriceDisplayService.ChargedRate rate) {
+        if (r.getStandInMicros() == null) {
+            runs.freezeStandIn(r.getId(), current.longValue(), currency);
+            r.setStandInMicros(current.longValue());
+            r.setStandInCurrency(currency);
+            return current;
+        }
+        BigDecimal frozen = convert(BigDecimal.valueOf(r.getStandInMicros()), r.getStandInCurrency(), currency, rate);
+        return frozen == null ? current : frozen;
     }
 
     /** 一次费用不明的运行暂记多少：上限的五分之一（向上取整，上限币种）——一个月最多放过五次没确认的运行。 */

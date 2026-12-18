@@ -90,6 +90,7 @@ export default {
     files: "{name} en {count} andere",
     scheduled: "Gepland voor {time}",
     pausedNote: "Deze vaste opdracht is gepauzeerd. U kunt deze hervatten onder Vaste opdrachten in het AI-paneel.",
+    waitingFiles: "Nog {count} nieuw bestand wacht op de volgende uitvoering | Nog {count} nieuwe bestanden wachten op de volgende uitvoering",
     loadFailed: "De inhoud kon niet worden geladen.",
   },
 }

@@ -89,6 +89,7 @@ class AssignmentToolsTest {
         AssistantAssignment a = new AssistantAssignment();
         a.setId(12L);
         a.setTitle("新文件摘要");
+        a.setInstruction("先出摘要和风险清单");
         a.setTriggerType(AssistantAssignment.NEW_FILE);
         when(service.create(any(), eq(7L), eq(3L), eq("conv-1"), any(), any())).thenReturn(a);
 
@@ -96,7 +97,9 @@ class AssignmentToolsTest {
         String out = tools.create_assignment("新文件摘要", "先出摘要和风险清单", "NEW_FILE", null, null, null, 7L, "conv-1", 3L);
 
         assertFalse(out.startsWith("Error"), out);
-        assertTrue(out.contains("新文件摘要"));
+        assertTrue(out.contains("交办已设好：以后每有新文件进入本项目，我先出摘要和风险清单，存成新文件，并在消息中心提醒你。"
+                + "可在上方「交办」里暂停、修改或删除。"), out);
+        assertTrue(out.contains("一字不改") && out.contains("不要说「系统」「规则」"), out);
         verify(sse).send("conv-1", "client_action", "{\"action\":\"assignment_changed\",\"projectId\":7}");
     }
 
@@ -144,5 +147,20 @@ class AssignmentToolsTest {
         tools.setCapabilities(caps);
         assertNotNull(tools.unavailableReason(7L, 3L, "conv-office"));
         assertNull(tools.unavailableReason(7L, 3L, "conv-desktop"), "the desktop workbench (LOWA, the default) keeps it");
+    }
+
+    @Test
+    void theConfirmationSentenceForASchedule() {
+        AssistantAssignment a = new AssistantAssignment();
+        a.setTitle("本案进展");
+        a.setInstruction("出一份本案进展简报。");
+        a.setTriggerType(AssistantAssignment.SCHEDULE);
+        a.setFrequency(AssistantAssignment.DAILY);
+        a.setTimeOfDay("09:00");
+        String out = AssignmentTools.confirmationReply(a);
+        assertTrue(out.contains("交办已设好：每天 09:00，我出一份本案进展简报，存成新文件，并在消息中心提醒你。"), out);
+        assertFalse(out.replace("不要说「系统」「规则」或「机器人」", "").contains("系统"), out);
+        String en = com.checkba.service.AppLanguageScope.call("en-US", () -> AssignmentTools.confirmationReply(a));
+        assertTrue(en.contains("Standing instruction set: every day at 09:00, I will"), en);
     }
 }

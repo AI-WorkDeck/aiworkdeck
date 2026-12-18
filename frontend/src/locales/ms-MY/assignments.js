@@ -90,6 +90,7 @@ export default {
     files: "{name} dan {count} lagi",
     scheduled: "Dijadualkan pada {time}",
     pausedNote: "Arahan tetap ini dijeda. Anda boleh menyambungnya semula di bawah Arahan Tetap dalam panel AI.",
+    waitingFiles: "{count} lagi fail baharu menunggu larian seterusnya",
     loadFailed: "Butiran tidak dapat dimuatkan.",
   },
 }

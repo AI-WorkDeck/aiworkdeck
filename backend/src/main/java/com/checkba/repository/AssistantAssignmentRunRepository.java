@@ -66,4 +66,9 @@ public interface AssistantAssignmentRunRepository extends JpaRepository<Assistan
     @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
     @Query("update AssistantAssignmentRun r set r.costAccepted=true where r.id=:id")
     int markCostAccepted(@Param("id") Long runId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
+    @Query("update AssistantAssignmentRun r set r.standInMicros=:micros, r.standInCurrency=:currency "
+            + "where r.id=:id and r.standInMicros is null")
+    int freezeStandIn(@Param("id") Long runId, @Param("micros") Long micros, @Param("currency") String currency);
 }

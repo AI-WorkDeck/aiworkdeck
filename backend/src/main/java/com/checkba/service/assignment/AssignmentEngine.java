@@ -101,6 +101,7 @@ public class AssignmentEngine {
     private final AtomicBoolean fireQueued = new AtomicBoolean();
     private final AtomicBoolean dispatchQueued = new AtomicBoolean();
     private final AtomicBoolean recoverQueued = new AtomicBoolean();
+    private volatile boolean closing;
     private volatile boolean recovered;
     private volatile LocalDateTime lastCostRefresh;
     private volatile LocalDateTime lastCostKnownCheck;
@@ -151,13 +152,45 @@ public class AssignmentEngine {
 
     @EventListener(ApplicationReadyEvent.class)
     public void onApplicationReady() {
-        if (!localMode) return;
+        if (!localMode || closing) return;
         worker.execute(() -> safely("recover", this::recover));
+    }
+
+    /**
+     * 退出（走查 W2）：退出从不等交办。ContextClosedEvent 在 Web 服务器优雅停机之前发布——此刻起不再接 tick、
+     * 不再派发、不再收尾（不在关库途中写文件和运行行），工作线程立刻停。正在跑的那一轮在一条后台守护线程上取消
+     * （模型的流式请求挂在 OkHttp 的非守护线程上，不取消它进程就要等这一轮自己跑完），不等它取消完。
+     * 运行行保持 RUNNING，下次启动由 {@link #recover()} 记为中断。
+     */
+    @org.springframework.context.event.EventListener(org.springframework.context.event.ContextClosedEvent.class)
+    public void onContextClosed() {
+        if (!localMode || closing) return;
+        closing = true;
+        worker.shutdownNow();
+        Thread cancel = new Thread(() -> {
+            try {
+                for (AssistantAssignmentRun r : runs.findByStatus(AssistantAssignmentRun.RUNNING)) {
+                    try {
+                        runner.cancel(r);
+                    } catch (RuntimeException e) {
+                        log.debug("[Assignment] cancel on exit failed for run {}: {}", r.getId(), e.toString());
+                    }
+                }
+            } catch (RuntimeException e) {
+                log.debug("[Assignment] cancel on exit skipped: {}", e.toString());
+            }
+        }, "assignment-exit-cancel");
+        cancel.setDaemon(true);
+        cancel.start();
+    }
+
+    boolean closing() {
+        return closing;
     }
 
     @Scheduled(fixedDelay = 20_000, initialDelay = 20_000)
     public void triggerTick() {
-        if (!localMode) return;
+        if (!localMode || closing) return;
         if (!recovered) {
             retryRecover();
             return;
@@ -170,7 +203,7 @@ public class AssignmentEngine {
 
     @Scheduled(fixedDelay = 3_000, initialDelay = 10_000)
     public void dispatchTick() {
-        if (!localMode) return;
+        if (!localMode || closing) return;
         if (!recovered) {
             retryRecover();
             return;
@@ -206,7 +239,7 @@ public class AssignmentEngine {
 
     /** 到点的定时交办入队一次，再把 nextFireAt 推到现在之后；错过几次也只补这一次。返回新入队的条数。 */
     int fireDueSchedules() {
-        if (!localMode) return 0;
+        if (!localMode || closing) return 0;
         LocalDateTime now = now();
         service.resumeCapPausedInNewMonth(now);
         // 「花费算不出」暂停的，每分钟复查一次（结算可能要联网）
@@ -234,7 +267,7 @@ public class AssignmentEngine {
 
     /** 扫描新文件。返回新入队的运行条数。 */
     int sweepNewFiles() {
-        if (!localMode) return 0;
+        if (!localMode || closing) return 0;
         LocalDateTime now = now();
         int queued = 0;
         for (AssistantAssignment a : assignments.findByStateAndTriggerType(AssistantAssignment.ACTIVE, AssistantAssignment.NEW_FILE)) {
@@ -495,7 +528,7 @@ public class AssignmentEngine {
 
     /** 先收尾在跑的，再按全局 2 个、每件交办 1 个的上限认领排队的。 */
     void dispatch() {
-        if (!localMode) return;
+        if (!localMode || closing) return;
         LocalDateTime now = now();
         for (AssistantAssignmentRun r : runs.findByStatus(AssistantAssignmentRun.RUNNING)) {
             try {
@@ -613,6 +646,7 @@ public class AssignmentEngine {
     }
 
     private void harvest(AssistantAssignmentRun r, String answer, LocalDateTime now) {
+        if (closing) return;   // 退出中不存结果文件、不改运行行：留给下次启动的 recover
         AssistantAssignment a = assignments.findById(r.getAssignmentId()).orElse(null);
         if (a == null) {
             fail(r, AssignmentTexts.SAVE_FAILED, null, now, null);

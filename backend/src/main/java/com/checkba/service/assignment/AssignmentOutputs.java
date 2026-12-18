@@ -50,12 +50,21 @@ class AssignmentOutputs {
         Long projectId = run.getProjectId();
         ProjectFile folder = files.ensureFolderPath(projectId, AGENT_USER_ID,
                 List.of(AiAssistantFiles.FOLDER_NAME, AssignmentTexts.folderName()));
-        // 同一次运行已经存过一份（存完还没记到运行行上就退出了）：沿用，不再生成第二份（P2）
+        String title = safeName(withoutDates(entry.title() == null || entry.title().isBlank() ? assignment.getTitle() : entry.title()));
+        // 文件名的时间取这次运行开跑的时刻，不取收尾的时刻（走查 W3）：同一次运行收两次（存完文件、还没记到运行行上就退出，
+        // 重启后再收尾）算出来是同一个名字，能认出已经存过的那份
+        LocalDateTime stamp = run.getStartedAt() != null ? run.getStartedAt() : now;
+        String name = title + " " + stamp.format(STAMP) + ".docx";
+        // 同一次运行已经存过一份：沿用，不再生成第二份。认法二选一——元数据里记着这次运行；
+        // 或者同名、由 AI 助手存的、还没来得及写元数据（建文件与写元数据之间退出）
         for (ProjectFile existing : fileRepository.findByProjectIdAndParentIdAndIsDeletedFalseOrderBySortOrderAsc(projectId, folder.getId())) {
             if (isOutputOf(existing.getMetaJson(), run.getId())) return existing;
+            if (name.equals(existing.getName()) && AGENT_USER_ID.equals(existing.getUserId())
+                    && !hasRunId(existing.getMetaJson())) {
+                existing.setMetaJson(mergedMeta(existing.getMetaJson(), assignment.getId(), run.getId()));
+                return fileRepository.save(existing);
+            }
         }
-        String title = safeName(withoutDates(entry.title() == null || entry.title().isBlank() ? assignment.getTitle() : entry.title()));
-        String name = title + " " + now.format(STAMP) + ".docx";
         String markdown = AssignmentTexts.documentNote() + "\n\n" + (entry.body() == null ? "" : entry.body());
         ProjectFile created = docx.exportMarkdownToDocx(projectId, folder.getId(), AGENT_USER_ID, name, markdown);
         ProjectFile row = fileRepository.findById(created.getId()).orElse(created);
@@ -81,6 +90,15 @@ class AssignmentOutputs {
         node.put("assignmentId", assignmentId);
         node.put("runId", runId);
         return node.toString();
+    }
+
+    static boolean hasRunId(String metaJson) {
+        if (metaJson == null || metaJson.isBlank()) return false;
+        try {
+            return JSON.readTree(metaJson).hasNonNull("runId");
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     static boolean isOutputOf(String metaJson, Long runId) {

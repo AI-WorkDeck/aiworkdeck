@@ -23,6 +23,12 @@ class AssignmentToolOfferingTest {
 
     static final String NEW_FILE_ASK = "以后对方每发来新文件，先出摘要和风险清单";
     static final String WEEKLY_ASK = "每周一上午出本案进展";
+    static final String WEEKLY_NINE_ASK = "每周一上午九点出一份本案进展";
+    static final String EN_NEW_FILE_ASK = "From now on, whenever a new file comes in, give me a summary and a risk list first";
+    static final String EN_FRIDAY_ASK = "Every Friday at 5pm send me a status brief for this matter";
+    static final String VAGUE_ASK = "这个案子后面对方肯定还会陆续发材料过来，你帮我盯着，来了就先过一遍，把要点和风险列给我";
+    /** 一次性的请求：不是交办（真实模型对照里断言不调 create_assignment；离线只能断言工具在场）。 */
+    static final String ONE_OFF_ASK = "把刚收到的这份答辩状出个摘要和风险清单";
 
     private static List<String> firstCallOffered(String mode, String capability, String scope, String input) {
         EvalCase c = new EvalCase();
@@ -172,5 +178,42 @@ class AssignmentToolOfferingTest {
                 r.dispatches().toString());
         assertTrue(String.join("\n", r.promptTexts()).contains("can only read this project's files and memory"),
                 "the refusal goes back to the model");
+    }
+
+    private static String fragment(String stem, boolean english) throws Exception {
+        try (var in = AssignmentToolOfferingTest.class.getResourceAsStream("/prompts/" + stem + (english ? ".en.md" : ".md"))) {
+            return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+    }
+
+    @Test
+    @DisplayName("走查 W1：桌面普通项目对话（AGENT）既下发交办工具，又拼进点名它的那条规则；网页两样都没有")
+    void desktopChatsGetTheToolAndTheRuleTheWebGetsNeither() throws Exception {
+        for (String capability : new String[] {null, "none"}) {
+            assertTrue(firstCallOffered("AGENT", capability, null, NEW_FILE_ASK).contains("create_assignment"));
+            String stem = com.checkba.service.ai.ContextAssemblerService.toolGuidanceStem(
+                    capability == null ? com.checkba.service.ai.ClientCapabilityService.Capability.LOWA
+                            : com.checkba.service.ai.ClientCapabilityService.Capability.NONE,
+                    com.checkba.service.ai.ClientCapabilityService.OfficeHost.WORD);
+            for (boolean en : new boolean[] {false, true}) {
+                String text = fragment(stem, en);
+                assertTrue(text.contains("`create_assignment`"), stem + (en ? " en" : " zh"));
+                assertTrue(en ? text.contains("never reply \"noted\"") : text.contains("以后对方每发来新文件，先出摘要和风险清单")
+                        && text.contains("绝不回答「已记下」"), stem);
+            }
+        }
+        assertFalse(firstCallOffered("AGENT", "web", null, NEW_FILE_ASK).contains("create_assignment"));
+        String webStem = com.checkba.service.ai.ContextAssemblerService.toolGuidanceStem(
+                com.checkba.service.ai.ClientCapabilityService.Capability.WEB,
+                com.checkba.service.ai.ClientCapabilityService.OfficeHost.WORD);
+        assertFalse(fragment(webStem, false).contains("create_assignment"));
+        assertFalse(fragment(webStem, true).contains("create_assignment"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {NEW_FILE_ASK, WEEKLY_NINE_ASK, EN_NEW_FILE_ASK, EN_FRIDAY_ASK, VAGUE_ASK, ONE_OFF_ASK})
+    @DisplayName("走查 W1+：验收句与几种说法在桌面 AGENT 首轮都下发交办工具（判断交给模型与提示规则）")
+    void everyAcceptanceSentenceOffersTheTool(String input) {
+        assertTrue(firstCallOffered("AGENT", null, null, input).contains("create_assignment"), input);
     }
 }

@@ -128,6 +128,11 @@ public class OfficialCloudService {
         if (userId == null) {
             throw new VersionException("connectOfficial 缺少本机用户 id");
         }
+        if (base == null) {
+            // 本站没有官方案件库（站点判定，不发请求）。未登录照旧先回 4011，与有案件库的站点一致
+            if (snapshot.key() == null) throw notConnected();
+            throw new NotProvided();
+        }
         String fingerprint = snapshot.fingerprint();
         CloudConnection existing = connectionRepository.findFirstByUserIdAndServerUrl(userId, base).orElse(null);
         boolean sameAccount = existing != null && fingerprint != null
@@ -140,10 +145,7 @@ public class OfficialCloudService {
             // 文案不含「登录」「未授权」「请先」——那三个词会被读成掉线（licensing 地雷 1）。
             // 抛 AccountException(NOT_CONNECTED, reason=team)：全局处理器回 4011，
             // 前端就地弹登录层、登录后由调用方重试（登录后置，dev-board#1046）
-            throw com.checkba.service.account.AccountRequired.exception(
-                    com.checkba.service.account.AccountRequired.REASON_TEAM, LangText.of(
-                    "这台电脑还没连上 AI WorkDeck 账户，连好账户就能用官方团队案件库了",
-                    "This computer is not linked to an AI WorkDeck account yet — link one to use the official Team Case Library"));
+            throw notConnected();
         }
         String oldToken = existing == null ? null : existing.getDeviceToken();
         Long oldTokenId = existing == null ? null : existing.getTokenId();
@@ -159,6 +161,24 @@ public class OfficialCloudService {
             }
         }
         return conn;
+    }
+
+    private static RuntimeException notConnected() {
+        return com.checkba.service.account.AccountRequired.exception(
+                com.checkba.service.account.AccountRequired.REASON_TEAM, LangText.of(
+                "这台电脑还没连上 AI WorkDeck 账户，连好账户就能用官方团队案件库了",
+                "This computer is not linked to an AI WorkDeck account yet — link one to use the official Team Case Library"));
+    }
+
+    /**
+     * 当前站点没有官方案件库（{@link OfficialCloudEndpoint#INTL_CASE_SERVER_LIVE}），按站点判定、没发任何请求。
+     * 调用方据此区分「本站没有」与「有但连不上」（消息中心回 cloudStatus=none）。
+     */
+    public static final class NotProvided extends VersionException {
+        public NotProvided() {
+            super(LangText.of("本站暂未提供官方团队案件库",
+                    "The official Team Case Library is not available on this site yet"));
+        }
     }
 
     /**
@@ -209,6 +229,7 @@ public class OfficialCloudService {
             snapshot = accountService.connectionSnapshot();
         }
         String base = OfficialCloudEndpoint.resolve(configuredBaseUrl, snapshot.baseUrl());
+        if (base == null) return;
         CloudConnection existing = connectionRepository.findFirstByUserIdAndServerUrl(userId, base).orElse(null);
         if (existing == null || name.equals(existing.getDisplayName())) return;
         String key = snapshot.key();

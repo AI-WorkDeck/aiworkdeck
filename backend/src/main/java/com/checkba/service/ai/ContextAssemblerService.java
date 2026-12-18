@@ -100,7 +100,7 @@ public class ContextAssemblerService {
      * 能力（+ Office 宿主）→ 片段文件名主干。{@code SystemPromptToolVisibilityContractTest}
      * 用同一张表逐名校验「片段里提到的工具在这一档下真的可见」。
      */
-    static String toolGuidanceStem(ClientCapabilityService.Capability capability,
+    public static String toolGuidanceStem(ClientCapabilityService.Capability capability,
                                    ClientCapabilityService.OfficeHost officeHost) {
         return switch (capability) {
             case NONE -> "tools-none";

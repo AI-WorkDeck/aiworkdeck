@@ -90,6 +90,7 @@ export default {
     files: "{name} und {count} weitere",
     scheduled: "Geplant für {time}",
     pausedNote: "Diese Daueranweisung ist pausiert. Sie können sie im KI-Bereich unter „Daueranweisungen“ fortsetzen.",
+    waitingFiles: "{count} weitere neue Datei wartet auf den nächsten Lauf | {count} weitere neue Dateien warten auf den nächsten Lauf",
     loadFailed: "Der Inhalt konnte nicht geladen werden.",
   },
 }

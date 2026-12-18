@@ -90,6 +90,7 @@ export default {
     files: "{name} 和另外 {count} 個檔案",
     scheduled: "排定於 {time}",
     pausedNote: "這筆交辦已暫停。可以在 AI 面板的「交辦」裡恢復。",
+    waitingFiles: "另有 {count} 份新檔案排在下一次執行",
     loadFailed: "內容載入失敗。",
   },
 }

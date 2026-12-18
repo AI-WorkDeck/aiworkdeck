@@ -150,14 +150,27 @@ public class AssignmentTools implements AgentToolComponent {
             sse.send(conversationId, "client_action",
                     "{\"action\":\"assignment_changed\",\"projectId\":" + projectId + "}");
         }
-        String when = AssignmentTexts.when(created);
+        return confirmationReply(created);
+    }
+
+    /**
+     * 确认后给模型的结果（走查 W6）：一句现成的话，用 AI 助手自己的口吻、产品用词，照原样回给用户；
+     * 不让模型自由发挥成「系统会自动生成」「这条规则」之类。
+     */
+    static String confirmationReply(AssistantAssignment created) {
+        String what = created.getInstruction() == null ? "" : created.getInstruction().strip()
+                .replaceAll("[。．.！!；;，,、：:\\s]+$", "");
+        boolean newFile = AssistantAssignment.NEW_FILE.equals(created.getTriggerType());
+        String sentenceZh = "交办已设好：" + (newFile ? "以后每有新文件进入本项目，" : AssignmentTexts.when(created) + "，")
+                + "我" + what + "，存成新文件，并在消息中心提醒你。可在上方「交办」里暂停、修改或删除。";
+        String sentenceEn = "Standing instruction set: " + (newFile ? "from now on, whenever a new file arrives in this project, "
+                : lowerFirst(AssignmentTexts.when(created)) + ", ") + "I will " + what
+                + ", save the result as a new file and let you know in the message center. "
+                + "You can pause, edit or delete it under Standing instructions at the top.";
         return LangText.of(
-                "已设好交办「" + created.getTitle() + "」：" + when + "自动运行。结果会存成新文件，并出现在消息中心的待处理里。"
-                        + "用一两句话告诉用户已设好，可以在 AI 面板顶部的「交办」里暂停、修改或删除。",
-                "Standing instruction \"" + created.getTitle() + "\" is set: it runs " + lowerFirst(when) + ". "
-                        + "Results are saved as new files and appear under Pending in the message center. "
-                        + "Tell the user in a sentence or two that it is set, and that they can pause, edit or delete it "
-                        + "from Standing instructions at the top of the AI panel.");
+                "回复用户时只说下面这句话，一字不改，不要增减内容，不要说「系统」「规则」或「机器人」：\n" + sentenceZh,
+                "Reply to the user with exactly the sentence below, unchanged, adding nothing; never say \"system\", \"rule\" or \"bot\":\n"
+                        + sentenceEn);
     }
 
     private static String lowerFirst(String s) {

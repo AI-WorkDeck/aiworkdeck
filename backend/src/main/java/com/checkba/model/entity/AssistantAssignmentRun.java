@@ -61,6 +61,12 @@ public class AssistantAssignmentRun {
     private Boolean costAccepted;
     /** 开跑时这一轮走的是不是平台（AWD 账户）通道（复审 R4 / 协调方规则 5）：是的话，费用永远不会被判成「不经 AWD 计费」。 */
     private Boolean platformDispatch;
+    /**
+     * 费用不明、已接受时暂记的金额（复审 F1）：第一次计入时按当时上限的五分之一定下来，之后不随上限变——
+     * 调高上限才能让暂停的交办恢复。实数到了就不再用它。
+     */
+    private Long standInMicros;
+    @Column(length = 3) private String standInCurrency;
     @Column(length = 1000) private String did;
     @Column(length = 1000) private String needs;
     @Column(length = 80) private String title;

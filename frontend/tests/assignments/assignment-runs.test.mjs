@@ -12,7 +12,8 @@ const source = readFileSync(new URL('../../src/pages/project-overview/messageCen
 const tick = () => new Promise(resolve => setImmediate(resolve))
 
 function mount(t, { lists, notices }) {
-  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
+  // Once per test: the second mount in a test reuses the clock the first one set up.
+  try { t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.now() }) } catch (_) { /* already on */ }
   const listeners = new Map(), emitted = [], toasts = []
   const uni = { $on: (e, f) => listeners.set(e, f), $off: e => listeners.delete(e), $emit: (...a) => emitted.push(a) }
   const document = { hidden: false, addEventListener() {}, removeEventListener() {} }
@@ -29,7 +30,7 @@ function mount(t, { lists, notices }) {
   vm.openMessageCenterTab = options => vm.opened.push(options)
   vm.startMessageCenterBadge()
   t.after(() => vm.stopMessageCenterBadge())
-  return { vm, emitted, toasts, calls: () => listCalls }
+  return { vm, emitted, toasts, listeners, calls: () => listCalls }
 }
 
 test('a run in flight lights the entry and polls; when it ends the new entry is announced and opens on click', async t => {
@@ -50,8 +51,45 @@ test('a run in flight lights the entry and polls; when it ends the new entry is 
   f.toasts[0].onTap()
   assert.deepEqual(f.vm.opened, [{ noticeId: 'local:assignment:9' }])
   assert.ok(f.emitted.some(([name, payload]) => name === 'awd:files-changed' && payload.projectId === 3))
+  // walk 2: the 待处理 tab read one fewer than the badge until the open message center's own poll came round
+  assert.ok(f.emitted.some(([name]) => name === 'awd:message-center-changed'), 'open message center re-reads at once')
   t.mock.timers.tick(30000); await tick(); await tick()
   assert.equal(f.toasts.length, 1, 'announced once')
   const before = f.calls(); t.mock.timers.tick(5000); await tick()
   assert.equal(f.calls(), before, 'no fast polling once nothing runs')
+})
+
+// walk 2 (P1): the dot appeared up to 13 s after a run started, because an idle matter is read every 30 s.
+const idle = [{ id: 5, state: 'ACTIVE', trigger: { type: 'NEW_FILE' }, lastRun: null }]
+test('after an instruction is confirmed the list is read every few seconds for two minutes, then back to 30 s', async t => {
+  const f = mount(t, { lists: [idle], notices: () => [] })
+  await tick()
+  const start = f.calls()
+  t.mock.timers.tick(4000); await tick()
+  assert.equal(f.calls(), start, 'idle: nothing before the 30 s tick')
+  f.listeners.get('awd:assignments-changed')({ projectId: 3 }); await tick()
+  const watched = f.calls()
+  for (let i = 0; i < 3; i++) { t.mock.timers.tick(4000); await tick() }
+  assert.equal(f.calls(), watched + 3, 'fast while watching')
+  t.mock.timers.tick(2 * 60 * 1000); await tick()
+  const after = f.calls()
+  t.mock.timers.tick(8000); await tick()
+  assert.equal(f.calls(), after, 'back to idle after two minutes')
+})
+
+test('a file change speeds up the reads only when the matter has an active new-file instruction', async t => {
+  const scheduled = [{ id: 5, state: 'ACTIVE', trigger: { type: 'SCHEDULE' }, lastRun: null }]
+  const f = mount(t, { lists: [scheduled], notices: () => [] })
+  await tick()
+  f.listeners.get('awd:files-changed')({ projectId: 3 }); await tick()
+  const base = f.calls()
+  t.mock.timers.tick(8000); await tick()
+  assert.equal(f.calls(), base, 'no new-file instruction: no fast reads')
+  const g = mount(t, { lists: [idle], notices: () => [] })
+  await tick()
+  g.listeners.get('awd:files-changed')({ projectId: 3 }); await tick()
+  const from = g.calls()
+  t.mock.timers.tick(4000); await tick()
+  t.mock.timers.tick(4000); await tick()
+  assert.equal(g.calls(), from + 2)
 })

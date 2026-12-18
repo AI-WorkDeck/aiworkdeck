@@ -71,6 +71,7 @@ export default {
     files: '{name} and {count} more',
     scheduled: 'Scheduled for {time}',
     pausedNote: 'This standing instruction is paused. You can resume it under Standing Instructions in the AI panel.',
+    waitingFiles: '{count} more new file is waiting for the next run | {count} more new files are waiting for the next run',
     loadFailed: 'The details could not be loaded.',
   },
 }

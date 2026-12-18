@@ -116,7 +116,9 @@ class OrchestratorAssignmentRunner implements AssignmentRunner {
         if (AgentRunStateService.RunStatus.AWAITING_INPUT.name().equals(state)) {
             return Poll.needsInput(question(last));
         }
-        if (AgentRunStateService.RunStatus.INTERRUPTED.name().equals(state)) {
+        // 退出时被取消的那一轮（走查 W2）与中断同样处理：没有结果、不自动重跑
+        if (AgentRunStateService.RunStatus.INTERRUPTED.name().equals(state)
+                || AgentRunStateService.RunStatus.CANCELLED.name().equals(state)) {
             return Poll.failed(AssignmentTexts.INTERRUPTED, null);
         }
         String notice = notice(last);

@@ -90,6 +90,7 @@ export default {
     files: "{name} và {count} tệp khác",
     scheduled: "Dự kiến lúc {time}",
     pausedNote: "Chỉ thị thường trực này đang tạm dừng. Bạn có thể tiếp tục trong mục “Chỉ thị thường trực” của bảng AI.",
+    waitingFiles: "Còn {count} tệp mới đang chờ lần chạy tiếp theo",
     loadFailed: "Không tải được nội dung.",
   },
 }
