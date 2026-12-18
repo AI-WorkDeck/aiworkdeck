@@ -20,18 +20,20 @@ test('outside pointerdown, Esc and blur close the dropdowns; clicks inside the d
   assert.ok(start > 0 && end > start)
   const listeners = { doc: new Map(), win: new Map() }
   const ref = (v) => ({ value: v })
-  const state = { showModelDropdown: ref(false), showModeDropdown: ref(false), showSkillDropdown: ref(false) }
+  // 模式、模型下拉收进了右上角「⋯」菜单（dev-board#2460）：这里管的是技能下拉和「⋯」菜单
+  const state = { showSkillDropdown: ref(false) }
   let watcher = null
   const document = {
     addEventListener: (t, fn, cap) => { assert.equal(cap, true, 'capture phase, before any target handler'); listeners.doc.set(t, fn) },
     removeEventListener: (t) => listeners.doc.delete(t),
   }
   const window = { addEventListener: (t, fn) => listeners.win.set(t, fn), removeEventListener: (t) => listeners.win.delete(t) }
-  new Function('showModelDropdown', 'showModeDropdown', 'showSkillDropdown', 'watch', 'document', 'window',
-    src.slice(start, end))(state.showModelDropdown, state.showModeDropdown, state.showSkillDropdown,
+  const api = new Function('showSkillDropdown', 'ref', 'refreshAiState', 'watch', 'document', 'window',
+    src.slice(start, end) + '\nreturn { showMoreMenu }')(state.showSkillDropdown, ref, () => {},
     (getter, cb) => { watcher = { getter, cb } }, document, window)
+  state.showModelDropdown = api.showMoreMenu
   const open = () => { state.showModelDropdown.value = true; watcher.cb(watcher.getter()) }
-  const el = (inside) => ({ closest: (sel) => (inside && sel.includes('.model-dropdown') ? {} : null) })
+  const el = (inside) => ({ closest: (sel) => (inside && sel.includes('.chat-more-anchor') ? {} : null) })
 
   open()
   listeners.doc.get('pointerdown')({ target: el(true) })

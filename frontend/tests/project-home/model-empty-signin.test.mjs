@@ -59,7 +59,10 @@ test('D38: the Welcome list reloads on sign-in/out and both menus pass their sta
   assert.match(welcome, /this\.modelsState = modelsSignedOut\(error\) \? 'signin' : 'failed'/)
   assert.match(welcome, /:empty-state="modelsState"[^>]*@retry="loadModels\(false\)"/)
   const chat = read('../../src/components/ChatInterface.vue')
-  assert.equal((chat.match(/:empty-state="modelsState" @select="selectModel" @retry="refreshChangedAiState"/g) || []).length, 2)
+  // 模型列表在右上角「⋯」菜单里（dev-board#2460）：一处传入，菜单转给共享下拉
+  const menuUse = chat.slice(chat.indexOf('<ChatMoreMenu '), chat.indexOf('/>', chat.indexOf('<ChatMoreMenu ')))
+  for (const attr of [':models-state="modelsState"', '@select-model="selectModel"', '@retry-models="refreshChangedAiState"']) assert.ok(menuUse.includes(attr), attr)
+  assert.match(read('../../src/components/chat/ChatMoreMenu.vue'), /:empty-state="modelsState"[\s\S]{0,200}@retry="\$emit\('retry-models'\)"/)
   assert.match(chat, /modelsState\.value = modelsSignedOut\(e\) \? 'signin' : 'failed'/)
 })
 

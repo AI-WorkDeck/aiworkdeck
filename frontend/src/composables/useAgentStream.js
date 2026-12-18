@@ -126,6 +126,8 @@ export function useAgentStream() {
     const isConnected = ref(false)
     const isStreaming = ref(false)
     const contextProgress = ref(null)
+    // dev-board#2407: the backend is waiting for the save that holds the AI's last write before it reports
+    const saveWaiting = ref(false)
     // SSE 链路状态（dev-board#364）：'live' = 连接活着（心跳在跳，等模型是正常的）；
     // 'reconnecting' = 心跳超时/流断了，正在退避重连（attempt 是第几次）。
     // 之前断线重连只写 console.warn，用户看到的是计时器一直走、什么都不发生——
@@ -483,6 +485,7 @@ export function useAgentStream() {
     // --- SET CONVERSATION ID (with auto-reset) ---
     const setConversationIdWithReset = (id) => {
         contextProgress.value = null
+        saveWaiting.value = false
         // Only reset if actually changing conversations
         if (currentConversationId.value !== id) {
             console.log('[AgentStream] Conversation changing:', currentConversationId.value, '->', id)
@@ -1546,7 +1549,11 @@ export function useAgentStream() {
             } catch (_) { /* malformed progress must not break the stream */ }
             return
         }
-        if (evt === 'bubble_end' || evt === 'error' || evt === 'cancelled') contextProgress.value = null
+        if (evt === 'save_wait') {
+            try { saveWaiting.value = !!JSON.parse(dataStr).waiting } catch (_) { saveWaiting.value = false }
+            return
+        }
+        if (evt === 'bubble_end' || evt === 'error' || evt === 'cancelled') { contextProgress.value = null; saveWaiting.value = false }
 
         if (evt === 'context_notice') {
             try {
@@ -3182,6 +3189,7 @@ export function useAgentStream() {
     return {
         bubbles,
         contextProgress,
+        saveWaiting,
         isStreaming,
         sendMessage,
         abort,

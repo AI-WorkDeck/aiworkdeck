@@ -9,10 +9,14 @@
       <!-- 只读预览接力：文档字节一到就先用 docx-preview 本地渲出可读内容，
            引擎继续后台 boot；就绪后 overlay 整体消失、无缝换入可编辑视图。
            渲染失败/非 Word/空文档保持原进度卡片。 -->
-      <view v-show="previewReady" class="libre-preview-strip">
-        <view class="libre-strip-track"><view class="libre-strip-fill" :style="{ width: bootPct + '%' }"></view></view>
-        <text v-if="openFailed" class="libre-strip-text libre-strip-error">{{ $t('editor.openFailed.previewNotice', { code: openFailCode }) }}</text>
-        <text v-else class="libre-strip-text">{{ bootStageText }} {{ Math.round(bootPct) }}% — {{ $t('editor.previewReadableHint') }}</text>
+      <view v-show="previewReady" class="libre-preview-strip" :class="{ 'libre-strip-no-webgl': noWebGL }">
+        <!-- 没有 WebGL（dev-board#2491）：引擎不会启动，只留一行说明，没有进度条 -->
+        <text v-if="noWebGL" class="libre-strip-text" role="status">{{ $t('editor.status.noWebGLFailed') }}</text>
+        <template v-else>
+          <view class="libre-strip-track"><view class="libre-strip-fill" :style="{ width: bootPct + '%' }"></view></view>
+          <text v-if="openFailed" class="libre-strip-text libre-strip-error">{{ $t('editor.openFailed.previewNotice', { code: openFailCode }) }}</text>
+          <text v-else class="libre-strip-text">{{ bootStageText }} {{ Math.round(bootPct) }}% — {{ $t('editor.previewReadableHint') }}</text>
+        </template>
       </view>
       <view v-show="previewReady" ref="docxPreviewHost" class="libre-preview-host"></view>
       <!-- 「文档无法打开」终态（dev-board#1018）：引擎拒收损坏文件，或重启重装后仍无响应。
@@ -44,6 +48,11 @@
           <text>{{ $t('editor.openFailed.retry') }}</text>
         </view>
       </view>
+      <!-- 没有 WebGL 又没有可显示的只读预览（PPT 无缓存、表格第一屏有对象、下载失败…）：文件名 + 同一行说明 -->
+      <view v-if="noWebGLCardVisible" class="libre-loading-card libre-open-failed">
+        <text class="libre-loading-name">{{ loadingTitle }}</text>
+        <text class="libre-no-webgl-text" role="status">{{ $t('editor.status.noWebGLFailed') }}</text>
+      </view>
       <view v-if="readFailed && !openFailed" class="libre-loading-card libre-open-failed" role="alert">
         <text class="libre-loading-name">{{ loadingTitle }}</text>
         <text class="libre-loading-error">{{ $t('editor.status.' + statusKey) }}</text>
@@ -52,7 +61,7 @@
           <text>{{ $t('editor.readFailed.retry') }}</text>
         </view>
       </view>
-      <view v-if="(!previewReady || chromeInitFailed) && !openFailed && !readFailed" class="libre-loading-card">
+      <view v-if="(!previewReady || chromeInitFailed) && !openFailed && !readFailed && !noWebGLCardVisible" class="libre-loading-card">
         <view class="libre-doc-icon">
           <view class="doc-fold"></view>
           <view class="doc-line l1"></view>
@@ -249,6 +258,7 @@ import { errorText } from '@/utils/errorToast.js'
 import { beginDocumentSave, checkpointSaveBarrier, documentCheckpointGeneration, reconcileCheckpointSaveBarrier } from '@/utils/checkpointSaveBarrier.js'
 import { webviewTransport, iframeTransport } from '@/composables/useZetaOfficeWebview.js'
 import { createRelayExecutor, PROBE_ACTION, PROBE_BUDGET_MS } from '@/composables/zetaOfficeRelay.js'
+import { EDITOR_NO_WEBGL } from '@/composables/zetaOfficeWebGL.js'
 import { classifyLoadFailure, shouldSelfHealLoadFailure, loadBudgetMs, openFailureOf, STATUS_OPEN_FAILED, DIAG_DOC_REJECTED, DIAG_DOC_ENCRYPTED, isEncryptedOoxml, isReadFailure, shouldRetryReadOnRecovery } from '@/utils/editorLoadFailure.js'
 import ReviewPanel from '@/components/ReviewPanel.vue'
 import OfficeNavigation from '@/components/OfficeNavigation.vue'
@@ -479,6 +489,11 @@ export default {
       // autosave/flushSave 一律拒绝。不能复用 isError（'保存失败' 也含'失败'，
       // 会误杀保存重试）。
       docLoadFailed: false,
+      // 浏览器没有 WebGL（dev-board#2491）：客体页没启动引擎、报了 EDITOR_NO_WEBGL。终态：
+      // 只读预览 + 一行说明，docLoadFailed 保存闸同时落下。noWebGLPreviewDone = 预览已试过
+      // （成功与否），之后还没有预览才显示说明卡片，免得在字节下载期间闪一下卡片再换成预览。
+      noWebGL: false,
+      noWebGLPreviewDone: false,
       // 加载进度面板状态：bootPct 按里程碑推进（其间缓慢滴答，避免看起来卡死），
       // bootCap 是当前阶段允许滴到的上限；dl* 是文档字节下载进度。
       bootPct: 3,
@@ -620,7 +635,11 @@ export default {
       const t = String((this.file && this.file.fileType) || '').toLowerCase()
       return t === 'docx' || t === 'doc'
     },
+    noWebGLCardVisible() {
+      return this.noWebGL && !this.previewReady && (this.noWebGLPreviewDone || !this.file)
+    },
     loadingOverlayVisible() {
+      if (this.noWebGL) return true
       // Model readiness precedes native menu hiding. Keep the guest covered
       // until its own layout receipt confirms the initial chrome is hidden.
       if (this.ready && !this.chromeInitialized && !this.docLoadFailed) return true
@@ -654,6 +673,8 @@ export default {
       this._adoptedSpare = true
       this._perfOpenAt = Date.now()
       this.prefetchBytes()
+      // 备胎当初就因为没有 WebGL 没起来：过继来的文档同样只给只读预览（dev-board#2491）
+      if (this.noWebGL) { this.showNoWebGLPreview(); return }
       if (!this._endpointUp) return
       this.ready = false
       this.docLoadFailed = false
@@ -1465,6 +1486,29 @@ export default {
       this.stuck = true
       this.appendLog('boot failed: ' + reason)
     },
+    // 浏览器没有 WebGL（dev-board#2491）：客体页没有启动引擎（引擎只经 WebGL 画画，没有它
+    // Word 是空白画布、PPT 一编辑就崩）。重试没有意义（要用户去开硬件加速），所以是终态：
+    // 有只读预览就显示预览，顶上一行说明；保存闸落下，任何路径都不许写回用户的文件。
+    onNoWebGL() {
+      if (this._endpointUp || this.ready) return
+      this.noWebGL = true
+      this.docLoadFailed = true
+      this.statusKey = 'noWebGLFailed'
+      clearInterval(this._bootTimer)
+      this.stuck = false
+      this.bootFailReason = ''
+      this.appendLog('no WebGL: engine not started (' + EDITOR_NO_WEBGL + ')')
+      this.showNoWebGLPreview()
+    },
+    async showNoWebGLPreview() {
+      if (!this.file) return
+      const fileId = this.file.id
+      try {
+        const buf = this._bytesPromise ? await this._bytesPromise : null
+        if (buf && buf.byteLength && fileId === this.file?.id) await this.tryDocxPreview(buf, true)
+      } catch (e) { /* 预览渲染失败：显示说明卡片 */ }
+      if (fileId === this.file?.id) this.noWebGLPreviewDone = true
+    },
     appendLog(m) {
       // Mirror to devtools so the product variant (overlay hidden) stays diagnosable.
       console.log('[libre-editor]', m)
@@ -1676,7 +1720,8 @@ export default {
           if (this.file && this._endpointUp) this.onGuestProcessGone('engine aborted')
         } else if (msg.type === 'boot-failed') {
           this.$emit('engine-failed')
-          this.onBootFailed(String(msg.message || ''))
+          if (msg.code === EDITOR_NO_WEBGL) this.onNoWebGL()
+          else this.onBootFailed(String(msg.message || ''))
         }
       })
       // 下行通道：relay executor 只发命令，订阅开关这类「非命令」消息要自己送。
@@ -3800,6 +3845,9 @@ export default {
 .libre-strip-fill { height: 100%; background: var(--awd-mint); border-radius: 999px; transition: width 0.5s ease; }
 .libre-strip-text { font-size: 11px; color: var(--awd-text-2); }
 .libre-strip-error { color: var(--awd-danger); }
+/* 没有 WebGL：说明行占住进度条那一条的高度（预览区从 34px 起），换下进度条时预览不跳 */
+.libre-strip-no-webgl { box-sizing: border-box; height: 34px; justify-content: center; padding-block: 0; }
+.libre-no-webgl-text { font-size: 13px; color: var(--awd-text-2); text-align: center; margin-top: 6px; }
 .libre-open-failed .libre-loading-error { font-size: 13px; margin-top: 10px; }
 .libre-open-failed .libre-loading-retry + .libre-loading-retry { margin-top: 6px; }
 .libre-password { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; }
@@ -3810,6 +3858,8 @@ export default {
 .libre-password-submit.busy { opacity: 0.6; cursor: progress; }
 .libre-password + .libre-loading-retry { margin-top: 6px; }
 .libre-preview-host { position: absolute; inset: 0; top: 34px; overflow-y: auto; background: var(--awd-surface-2); }
+/* 预览的是文件本身：版面方向跟文件走，不跟界面语言（阿拉伯语界面下中文合同不能被镜像成右对齐、表格列反序） */
+.libre-preview-host { direction: ltr; }
 /* docx-preview 生成的页面居中呈现（deep：内容是运行时注入的非 scoped DOM） */
 .libre-preview-host :deep(.docx-wrapper) { background: transparent; padding: 16px 0; }
 /* 演示文稿冷启动预览：缓存的引擎渲染页做成卡片 */

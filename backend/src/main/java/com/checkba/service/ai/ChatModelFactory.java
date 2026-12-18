@@ -921,7 +921,7 @@ public class ChatModelFactory {
         // 而平台通道用的是官网 provision 的 key，两者不能混
         if (provider == AiModelProperties.Provider.AWD_CLOUD) {
             return new ResolvedTarget(AiModelProperties.Provider.AWD_CLOUD,
-                    resolvePlatformModel(targetModel, logFallback));
+                    guardPlatform(resolvePlatformModel(targetModel, logFallback)));
         }
 
         // 显式选了本地档时必须先于白名单短路判定：那是在明确表达「内容不出这台机器」，
@@ -953,6 +953,32 @@ public class ChatModelFactory {
 
         // 剩下只有 OLLAMA 一档（本地/实验，只支持 ASK 模式）
         return new ResolvedTarget(AiModelProperties.Provider.OLLAMA, resolveOllamaModelName());
+    }
+
+    // ==================== closed-weight region rule (item 302) ====================
+
+    /** Region policy. Field-injected: tests build this class by hand (null = shipped lists, no observed region). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AiRegionPolicy aiRegionPolicy;
+
+    void setAiRegionPolicyForTest(AiRegionPolicy p) { this.aiRegionPolicy = p; }
+
+    public AiRegionPolicy regionPolicy() {
+        AiRegionPolicy p = aiRegionPolicy;
+        if (p == null) aiRegionPolicy = p = AiRegionPolicy.withDefaults();
+        return p;
+    }
+
+    /**
+     * Final guard on the platform channel: a closed-weight id the rule denies is never sent (intl default instead).
+     * cn (Bailian) has no closed-weight models and is left alone.
+     */
+    private String guardPlatform(String modelId) {
+        if (!AiRegionPolicy.isClosedWeight(modelId) || regionPolicy().allowsPlatform(modelId)) return modelId;
+        if (platformAiChannel != null && platformAiChannel.isBailian()) return modelId;
+        String fallback = intlDefaultModel();
+        log.info("Model {} is not available in this region, using {}", modelId, fallback);
+        return fallback;
     }
 
     /** 本轮真正生效的模型 id（不打回落警告）。能力判定一律用它，不要用请求里那个。 */
@@ -1078,8 +1104,9 @@ public class ChatModelFactory {
                     ? getSetting("ai.defaultModel", aiModelProperties.getOpenRouter().getDefaultModel()) : targetModel;
             return platformModelCatalog.resolve(requested);
         }
-        // intl account is restricted to open-weight models: never send a closed-weight id even without a catalogue
-        if (intlProps().isBlocked(targetModel) && (platformAiChannel == null || !platformAiChannel.isBailian())) {
+        // intl: never send a closed-weight id the region rule denies, even without a catalogue (item 302)
+        if (AiRegionPolicy.isClosedWeight(targetModel) && !regionPolicy().allowsPlatform(targetModel)
+                && (platformAiChannel == null || !platformAiChannel.isBailian())) {
             return AllowedModels.canonicalModelId(intlProps().getDefaultModel().trim());
         }
         if (AllowedModels.isAllowed(targetModel)) return targetModel;

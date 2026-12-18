@@ -36,6 +36,11 @@ after(() => {
   else delete globalThis.ResizeObserver
 })
 
+// 引擎启动前先用 document.createElement('canvas') 探 WebGL（dev-board#2491）。桩 document 给这块
+// 探针画布一个 WebGL 上下文，boot 才走得到本文件要测的路径；没有 WebGL 的拒绝见
+// lowa-unit/no-webgl-boot.test.mjs。
+const webglCanvas = () => ({ getContext: (kind) => (kind === 'webgl' ? {} : null) })
+
 const delay = (ms, val) => new Promise((r) => realSetTimeout(() => r(val), ms))
 
 // 把 bootZetaOffice() 的 promise 与一个短暂超时哨兵赛跑：赢家是超时哨兵，
@@ -56,7 +61,7 @@ test('首个 await 之后（fontFetches 完成之后的同步代码）抛出的�
   // 让 document.createElement 在这段同步代码里抛异常，精确复现"过了第一个 await
   // 之后的同步抛出"这个失败模式。
   globalThis.document = {
-    createElement: () => { throw new Error('boom-create-element') },
+    createElement: (tag) => { if (tag === 'canvas') return webglCanvas(); throw new Error('boom-create-element') },
     body: { appendChild: () => {} },
   }
   try {
@@ -78,7 +83,7 @@ test('s.onload 内部同步抛出的异常（如 Module.uno_main 不存在）必
   // （真实场景里 uno_main 是 soffice.js 加载完之后才挂上去的），我们不加载真实
   // soffice.js，所以 Module.uno_main 天然是 undefined，访问它的 .then 会抛 TypeError。
   globalThis.document = {
-    createElement: () => ({}),
+    createElement: (tag) => (tag === 'canvas' ? webglCanvas() : {}),
     body: { appendChild: (el) => { if (el.onload) el.onload() } },
   }
   try {
@@ -97,7 +102,7 @@ test('s.onload 内部同步抛出的异常（如 Module.uno_main 不存在）必
 test('正常路径不受影响：onload 里 uno_main 正常 resolve 时 boot() 照常 resolve', async () => {
   let resolveUnoMain
   globalThis.document = {
-    createElement: () => ({}),
+    createElement: (tag) => (tag === 'canvas' ? webglCanvas() : {}),
     body: {
       appendChild: (el) => {
         // 先把 Module.uno_main 换成一个受控 promise，再触发 onload

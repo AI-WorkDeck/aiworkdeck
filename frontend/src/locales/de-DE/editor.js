@@ -118,6 +118,7 @@ export default {
     "loadingDoc": "Dokument wird geladen…",
     "initFailed": "Initialisierung fehlgeschlagen",
     "bootFailed": "Die Dokument-Engine konnte nicht gestartet werden",
+    "noWebGLFailed": "Aktivieren Sie die Hardwarebeschleunigung in Ihrem Browser, um zu bearbeiten.",
     "loadFailed": "Dokument konnte nicht geladen werden",
     "fileMissingFailed": "Die Datei befindet sich nicht mehr auf der Festplatte",
     "downloadFailed": "Lesen fehlgeschlagen — stellen Sie sicher, dass der lokale Dienst läuft",

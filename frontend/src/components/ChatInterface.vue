@@ -11,6 +11,9 @@
       <text v-if="contextProgress.name">{{ contextProgress.name }}</text>
       <button type="button" @click="handleAbort">{{ $t('chat.cancel') }}</button>
     </view>
+    <view v-if="saveWaiting && isStreaming" class="attachment-status" role="status" aria-live="polite">
+      <text>{{ $t('chat.saveWaiting') }}</text>
+    </view>
     <view v-if="importBatch" class="attachment-status" role="status" aria-live="polite">
       <text v-if="importBatch.running || importScanning">{{ $t('chat.attachmentBatchHint') }}</text>
       <text v-if="importScanning">{{ $t('chat.attachmentScanning', { count: importBatch.items.length }) }}</text>
@@ -303,6 +306,24 @@
                <path d="M12 5v14M5 12h14" />
              </svg>
           </view>
+          <!-- 「⋯」：工作方式、模型、编辑规则、高级设置都收在这里（dev-board#2460 方案 B） -->
+          <view class="chat-more-anchor">
+             <component :is="'button'" type="button" class="icon-btn chat-more-btn" :title="$t('chat.moreMenuTitle')" :aria-label="$t('chat.moreMenuTitle')"
+                     :aria-expanded="showMoreMenu ? 'true' : 'false'" aria-haspopup="dialog" ref="moreBtn" @click="toggleMoreMenu">
+                <svg class="btn-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" />
+                </svg>
+             </component>
+             <ChatMoreMenu v-if="showMoreMenu"
+                :mode-id="currentModeId" :local-only="isLocalOnlyProvider"
+                :model-name="currentModelName" :model-groups="modelGroups" :current-model-id="currentModelId"
+                :price-display="modelPriceDisplay" :network-region-basis="networkRegionBasis" :region-limited="modelsRegionLimited" :models-state="modelsState"
+                :suggestion-available="!!chatSuggestions.available" :suggestion-enabled="!!suggestionEnabled"
+                :decision-assist-enabled="!!decisionAssistEnabled" :decision-assist-available="decisionAssistAvailable"
+                @close="closeMoreMenuByKey" @set-mode="setModeById" @select-model="selectModel" @retry-models="refreshChangedAiState"
+                @edit-rules="showMoreMenu = false; openBuiltinWorkflowEditor(contractReviewWorkflow, contractReviewWorkflow?.activeVersionId)"
+                @toggle-suggestion="chatSuggestions.toggle" @toggle-decision-assist="toggleDecisionAssist" />
+          </view>
           <view class="icon-btn" @tap="$emit('close')" :title="$t('common.close')">
              <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                <path d="M18 6L6 18M6 6l12 12" />
@@ -324,7 +345,7 @@
         <view
           v-for="turn in chatTurns"
           :key="turn.key"
-          v-memo="[turn, isStreaming, bubbles.length,
+          v-memo="[turn, isStreaming, bubbles.length, reviewRunsVersion,
                    turn.user && turn.user.bubble.contentHtml,
                    turn.user && turn.user.bubble.content,
                    turn.user && turn.user.bubble.displayContent,
@@ -426,7 +447,7 @@
           <!-- Assistant Message (Root Bubble) -->
           <div v-else-if="msg.role === 'ASSISTANT'" class="assistant-root-wrapper">
              <RootBubble
-               :bubble="msg"
+               :bubble="reviewBubbleView(turn, msg)"
                :user-message="turn.user?.bubble.content || ''"
                :is-latest="index === bubbles.length - 1"
                :review-states="reviewStates"
@@ -444,6 +465,17 @@
                @stop-generation="handleAbort"
                @reading-interaction="followLatest = false"
              />
+             <!-- 逐份核查表（dev-board#2460 方案 B 流程二）：这一轮跑过 review_files 就挂在最后一条回答下 -->
+             <FileCheckTable v-if="fileCheckFor(turn, msg)" :table="fileCheckFor(turn, msg)" :can-open-tab="!!openFileCheckTab"
+                             @open-tab="openFileCheckTab(fileCheckFor(turn, msg))"
+                             @open-file="row => $emit('open-file', { name: row.name, fileId: row.fileId })"
+                             @copy="copyToClipboard(fileCheckText(fileCheckFor(turn, msg)))" />
+             <!-- 「审合同并修订」结果卡（dev-board#2460）：挂在这一轮最后一条回答下 -->
+             <ReviewResultCard v-if="reviewCardFor(turn, msg)" v-bind="reviewCardFor(turn, msg)"
+                               :busy="isStreaming || reviewActionBusy"
+                               @adopt="i => adoptDecision(turn, i)" @keep="i => keepDecision(turn, i)"
+                               @copy="copyDecisionsForClient(turn)" @export="openReviewExport(turn)"
+                               @open-file="f => $emit('open-file', { name: f.name, fileId: f.id })" />
              <!-- 撤销本次 AI 修改（用户控制 3/4）：只挂在最后一条、改过文档且快照仍在的气泡下 -->
              <view v-if="showRunUndo(msg, index)" class="run-undo-row">
                 <text v-if="runUndo.state === 'done'" class="run-undo-done">{{ $t('chat.undoRunDoneLabel') }}</text>
@@ -457,6 +489,9 @@
       </view>
       </div>
       <ChatTurnRail :turns="chatTurns" :active-key="activeTurnKey" @jump="handleTurnJump" />
+      <ReviewExportDialog v-if="reviewExport.open" :names="reviewExport.names" :output="reviewExport.output" :source="reviewExport.source"
+                          :pending="reviewExport.pending" :busy="reviewExport.busy" :error="reviewExport.error"
+                          @close="reviewExport.open = false" @export="runReviewExport" />
     </div>
     <!-- 定位条住在消息列表与输入区之间的留白带里（dev-board#870）：原来是贴着列表底边的
          0 高度浮层，列表一往上滚按钮就压在过程卡/正文上。留白带常驻（有消息就在），
@@ -472,13 +507,49 @@
     <!-- 3. Integrated Empty & Input Layout -->
     <view v-if="bubbles.length === 0 && !isStreaming" class="empty-flow-container">
        <!-- Top: Welcome Text (between header and input) -->
+       <!-- 第一屏问事情，不问工具（dev-board#2460 方案 B）：一句话 + 四个常用任务 + 一个输入框 -->
        <view class="empty-top-section">
-          <text class="welcome-text">{{ $t('chat.welcome') }}</text>
-          <text class="welcome-subtitle">{{ $t('chat.welcomeSubtitle') }}</text>
+          <text class="welcome-text">{{ $t('chat.homeAsk') }}</text>
+          <ReviewTaskCard v-if="reviewTask.open" :file="reviewTask.file" :files="reviewTask.files" :parties="reviewTask.parties"
+                          :parties-loading="reviewTask.partiesLoading" :hint-index="reviewTask.hintIndex" :output-name="reviewTask.outputName"
+                          :busy="reviewTask.busy" :error="reviewTask.error" :blocked="isLocalOnlyProvider ? $t('chat.reviewNeedsCloud') : ''" :choice="reviewTask.choice"
+                          @pick-file="pickReviewFile" @start="startReviewTask" @close="closeReviewTask" />
+          <BatchScopeCard v-else-if="batchTask.open" :total="batchTask.total" :folder="batchTask.folder" :loading="batchTask.loading"
+                          :busy="batchTask.busy" :error="batchTask.error" :initial-question="batchTask.question"
+                          @start="startBatchTask" @close="closeBatchTask" />
+          <view v-else class="home-tasks">
+             <component :is="'button'" v-for="task in homeTasks" :key="task.id" type="button"
+                     class="home-task" :data-home-task="task.id"
+                     :title="task.workflow ? $t('chat.builtinWorkflowRightClickHint') : null"
+                     @click="applyHomeTask(task)"
+                     @contextmenu.prevent.stop="task.workflow && openBuiltinWorkflowContextMenu($event, task.workflow)">
+                <text class="home-task-name">{{ task.title }}</text>
+                <text class="home-task-desc">{{ task.desc }}</text>
+             </component>
+          </view>
+       </view>
+
+       <!-- 近期对话 -->
+       <view v-if="recentHistory && recentHistory.length > 0" class="empty-bottom-section">
+          <view class="recent-history-header">
+             <text>{{ $t('chat.recentChats') }}</text>
+             <text class="recent-history-all" role="button" @tap="$emit('toggle-history')">{{ $t('chat.recentChatsAll') }}</text>
+          </view>
+          <view class="recent-history">
+             <view v-for="h in recentHistory" :key="h.id" class="history-item" @tap="$emit('load-history', h)">
+                <view v-if="recentDotClass(h)" class="conv-dot" :class="recentDotClass(h)"></view>
+                <text class="history-title">{{ cleanTitle(h.title) }}</text>
+                <text class="history-time">{{ formatRelativeTime(h.updatedAt) }}</text>
+             </view>
+          </view>
        </view>
 
        <!-- Center: Input -->
        <view class="empty-middle-section">
+          <view v-if="modelsUnavailable" class="models-unavailable" role="alert">
+            <text>{{ $t(modelsState === 'signin' ? 'chat.modelsUnavailableSignin' : 'chat.modelsUnavailableFailed') }}</text>
+            <component :is="'button'" type="button" class="models-unavailable-action" @click="modelsState === 'signin' ? signInForModels() : refreshChangedAiState()">{{ modelsState === 'signin' ? $t('welcome.signIn') : $t('common.retry') }}</component>
+          </view>
           <view class="input-card centered-style" :class="{ 'is-drop-target': dragActive }">
                <!-- Image Thumbnails Preview (top-left) -->
                <view v-if="pastedImages.length > 0" class="input-images-preview">
@@ -512,7 +583,7 @@
                 @paste="handlePaste"
                 @keydown="handleInputKeydown"
                 @click="handleInputClick"
-                :data-placeholder="$t('chat.inputPlaceholderEmpty') + '\n' + $t('chat.inputKeysHint')"
+                :data-placeholder="$t('chat.inputPlaceholderEmpty')"
               ></div>
               <!-- `@` 引用选择器（dev-board#794 K15）：浮在输入卡上沿 -->
               <MentionPicker v-if="mentionOpen" ref="mentionPicker" :files="mentionCandidates" :skills="mentionSkills"
@@ -533,36 +604,10 @@
                     <view class="icon-btn mini file-add-btn" @tap="triggerFileSelect" :title="$t('chat.uploadFileTitle')">
                    <svg class="plus-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                  </view>
-                    <!-- Agent Mode Selector -->
-                    <view class="mode-selector" @tap="toggleModeDropdown">
-                       <text class="mode-icon" v-if="currentModeIcon">{{ currentModeIcon }}</text>
-                       <text class="mode-name">{{ currentModeName }}</text>
-                       <svg class="dropdown-arrow" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9" /></svg>
-                       <view v-if="showModeDropdown" class="mode-dropdown down" role="listbox">
-                          <view v-for="mode in availableModes" :key="mode.id"
-                                class="mode-option"
-                                :class="{ active: currentModeId === mode.id }"
-                                role="option" tabindex="0" :aria-selected="currentModeId === mode.id ? 'true' : 'false'"
-                                @keydown.enter.stop="onOptionKey($event, () => selectMode(mode))"
-                                @keydown.space.stop="onOptionKey($event, () => selectMode(mode))"
-                                @tap.stop="selectMode(mode)">
-                            <text class="mode-option-icon" v-if="mode.icon">{{ mode.icon }}</text>
-                             <view class="mode-option-text">
-                                <text class="mode-option-name">{{ mode.name }}</text>
-                                <text class="mode-option-desc">{{ mode.desc }}</text>
-                             </view>
-                          </view>
-                          <view v-if="localModeNotice" class="mode-note">{{ localModeNotice }}</view>
-                       </view>
-                    </view>
-                    <!-- Model Selector：清单来自 GET /api/ai/models，按厂商分组、国际档在后 -->
-                    <view class="model-selector" @tap="toggleModelDropdown">
-                       <text class="model-name">{{ currentModelName }}</text>
-                       <svg class="dropdown-arrow" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9" /></svg>
-                       <ModelSelectorDropdown v-if="showModelDropdown" placement="down"
-                          :groups="modelGroups" :current-model-id="currentModelId"
-                          :price-display="modelPriceDisplay" :network-region-basis="networkRegionBasis"
-                          :empty-state="modelsState" @select="selectModel" @retry="refreshChangedAiState" />
+                    <!-- 模式和模型收进了右上角「⋯」；非默认工作方式时留一枚可摘掉的标签，免得悄悄停在「只回答」里 -->
+                    <view v-if="currentModeId !== 'AGENT'" class="mode-chip" :data-mode="currentModeId">
+                       <text data-mode-chip-label>{{ currentModeId === 'PLAN' ? $t('chat.modeChipPlan') : $t('chat.modeChipAsk') }}</text>
+                       <component :is="'button'" v-if="!isLocalOnlyProvider" type="button" class="mode-chip-remove" :title="$t('chat.modeChipReset')" :aria-label="$t('chat.modeChipReset')" @click.stop="setModeById('AGENT')">×</component>
                     </view>
                     <!-- Skill Selector：触发词自动匹配始终生效，这里是「额外主动加载」的多选入口 -->
                     <view class="skill-selector" :class="{ pinned: selectedSkillIds.length > 0, muted: skillDisabledByMode }" :title="skillDisabledByMode ? $t('chat.skillAskDisabled') : $t('chat.skillDefaultTitle')" @tap="toggleSkillDropdown">
@@ -636,55 +681,9 @@
           </view>
           <ChatSuggestionControl v-if="chatSuggestions.available && visibleSuggestion" :suggestion="visibleSuggestion" :show-settings="false"
             @edit="chatSuggestions.edit" @dismiss="chatSuggestions.dismiss" />
-          <!-- 四个内置工作流直接摆在输入框下（空会话态）：不必先展开「高级设置」才找得到。
-               点击把快捷指令填进输入框；右键或 ⋯ 切换项目版本 / 编辑规则（同原折叠区行为）。 -->
-          <view class="empty-workflows">
-             <view class="empty-workflows-head">
-                <text class="empty-workflows-title">{{ $t('chat.builtinWorkflowsFoldEntry') }}</text>
-                <text class="empty-workflows-link" @tap="openBuiltinWorkflowEditor(builtinQuickWorkflows[0], builtinQuickWorkflows[0]?.activeVersionId)">{{ $t('chat.builtinWorkflowsAdvancedBtn') }}</text>
-             </view>
-             <view class="empty-workflows-grid">
-                <view v-for="bw in builtinQuickWorkflows" :key="bw.id"
-                      class="empty-workflow-card" :data-bw-card="bw.id"
-                      :class="{ 'is-custom-version': !bw.activeIsSystemDefault }"
-                      :title="$t('chat.builtinWorkflowRightClickHint')"
-                      @tap="applyBuiltinWorkflow(bw)"
-                      @contextmenu.prevent.stop="openBuiltinWorkflowContextMenu($event, bw)">
-                   <view class="empty-workflow-top">
-                      <text class="empty-workflow-name">{{ bw.title }}</text>
-                      <text :title="$t('chat.builtinWorkflowRightClickHint')" class="empty-workflow-more" :data-bw-actions="bw.id" @tap.stop="openBuiltinWorkflowContextMenu($event, bw)" @click.stop="openBuiltinWorkflowContextMenu($event, bw)">⋯</text>
-                   </view>
-                   <text class="empty-workflow-desc">{{ bw.desc }}</text>
-                </view>
-             </view>
-          </view>
-          <details class="composer-advanced-settings">
-          <summary class="composer-advanced-summary">{{ $t('chat.composerAdvancedSettings') }}</summary>
-          <view class="composer-preferences">
-          <ChatSuggestionControl v-if="chatSuggestions.available" :enabled="suggestionEnabled" @toggle="chatSuggestions.toggle" />
-          <DecisionAssistControl :enabled="decisionAssistEnabled" :local-only="isLocalOnlyProvider" :unavailable="!decisionAssistAvailable" @toggle="toggleDecisionAssist" />
-          </view>
-          </details>
        </view>
 
-       <!-- Bottom: History (pushed to bottom with flexbox) -->
-       <view class="empty-bottom-section">
-          <view class="recent-history-header">
-             <text>{{ $t('chat.recentChats') }}</text>
-             <text v-if="recentHistory && recentHistory.length > 0" class="recent-history-all" role="button" @tap="$emit('toggle-history')">{{ $t('chat.recentChatsAll') }}</text>
-          </view>
-          <view class="recent-history" v-if="recentHistory && recentHistory.length > 0">
-             <view v-for="h in recentHistory" :key="h.id" class="history-item" @tap="$emit('load-history', h)">
-                <view v-if="recentDotClass(h)" class="conv-dot" :class="recentDotClass(h)"></view>
-                <text class="history-title">{{ cleanTitle(h.title) }}</text>
-                <text class="history-time">{{ formatRelativeTime(h.updatedAt) }}</text>
-             </view>
-          </view>
-          <view v-else class="history-empty-placeholder">
-             <text>{{ $t('chat.recentChatsEmpty') }}</text>
-          </view>
-          <view class="history-disclaimer">{{ $t('chat.aiDisclaimer') }}</view>
-       </view>
+       <view class="history-disclaimer">{{ $t('chat.aiDisclaimer') }}</view>
     </view>
 
     <!-- 4. Regular Bottom Input -->
@@ -816,7 +815,11 @@
              : $t('chat.audioNotTranscribed', { name: pendingAudioFiles[0].name }) }}</text>
           <view class="audio-transcribe-btn" @tap="handleTranscribeAudio(pendingAudioFiles[0])">{{ $t('chat.audioTranscribeAction') }}</view>
        </view>
-       <view class="input-card" :class="{ 'is-drop-target': dragActive }">
+       <view v-if="modelsUnavailable" class="models-unavailable" role="alert">
+            <text>{{ $t(modelsState === 'signin' ? 'chat.modelsUnavailableSignin' : 'chat.modelsUnavailableFailed') }}</text>
+            <component :is="'button'" type="button" class="models-unavailable-action" @click="modelsState === 'signin' ? signInForModels() : refreshChangedAiState()">{{ modelsState === 'signin' ? $t('welcome.signIn') : $t('common.retry') }}</component>
+          </view>
+          <view class="input-card" :class="{ 'is-drop-target': dragActive }">
            <!-- Image Thumbnails Preview (top-left) -->
            <view v-if="pastedImages.length > 0" class="input-images-preview">
               <view v-for="(img, index) in pastedImages" :key="index" class="preview-image-item">
@@ -870,38 +873,12 @@
                 <view class="icon-btn mini" @tap="triggerFileSelect" :title="$t('chat.uploadFileTitle')">
                    <svg class="plus-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                 </view>
-                <!-- Agent Mode Selector -->
-                <view class="mode-selector" @tap="toggleModeDropdown">
-                   <text class="mode-icon" v-if="currentModeIcon">{{ currentModeIcon }}</text>
-                   <text class="mode-name">{{ currentModeName }}</text>
-                   <text class="dropdown-arrow">▲</text>
-                   <view v-if="showModeDropdown" class="mode-dropdown up" role="listbox">
-                      <view v-for="mode in availableModes" :key="mode.id"
-                            class="mode-option"
-                            :class="{ active: currentModeId === mode.id }"
-                            role="option" tabindex="0" :aria-selected="currentModeId === mode.id ? 'true' : 'false'"
-                            @keydown.enter.stop="onOptionKey($event, () => selectMode(mode))"
-                            @keydown.space.stop="onOptionKey($event, () => selectMode(mode))"
-                            @tap.stop="selectMode(mode)">
-                         <text class="mode-option-icon" v-if="mode.icon">{{ mode.icon }}</text>
-                         <view class="mode-option-text">
-                            <text class="mode-option-name">{{ mode.name }}</text>
-                            <text class="mode-option-desc">{{ mode.desc }}</text>
-                         </view>
-                      </view>
-                      <view v-if="localModeNotice" class="mode-note">{{ localModeNotice }}</view>
-                   </view>
-                </view>
-                <!-- Model Selector：清单来自 GET /api/ai/models，按厂商分组、国际档在后 -->
-                <view class="model-selector" @tap="toggleModelDropdown">
-                   <text class="model-name">{{ currentModelName }}</text>
-                   <text class="dropdown-arrow">▲</text>
-                   <ModelSelectorDropdown v-if="showModelDropdown" placement="up"
-                      :groups="modelGroups" :current-model-id="currentModelId"
-                      :price-display="modelPriceDisplay" :network-region-basis="networkRegionBasis"
-                      :empty-state="modelsState" @select="selectModel" @retry="refreshChangedAiState" />
-                </view>
-                <!-- Skill Selector：触发词自动匹配始终生效，这里是「额外主动加载」的多选入口 -->
+                <!-- 模式和模型收进了右上角「⋯」；非默认工作方式时留一枚可摘掉的标签，免得悄悄停在「只回答」里 -->
+                    <view v-if="currentModeId !== 'AGENT'" class="mode-chip" :data-mode="currentModeId">
+                       <text data-mode-chip-label>{{ currentModeId === 'PLAN' ? $t('chat.modeChipPlan') : $t('chat.modeChipAsk') }}</text>
+                       <component :is="'button'" v-if="!isLocalOnlyProvider" type="button" class="mode-chip-remove" :title="$t('chat.modeChipReset')" :aria-label="$t('chat.modeChipReset')" @click.stop="setModeById('AGENT')">×</component>
+                    </view>
+                    <!-- Skill Selector：触发词自动匹配始终生效，这里是「额外主动加载」的多选入口 -->
                 <view class="skill-selector" :class="{ pinned: selectedSkillIds.length > 0, muted: skillDisabledByMode }" :title="skillDisabledByMode ? $t('chat.skillAskDisabled') : $t('chat.skillDefaultTitle')" @tap="toggleSkillDropdown">
                    <svg class="skill-glyph-svg" viewBox="0 0 24 24" fill="none">
                       <path v-for="(d, gi) in ICONS.skill" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
@@ -973,51 +950,6 @@
        </view>
           <ChatSuggestionControl v-if="chatSuggestions.available && visibleSuggestion" :suggestion="visibleSuggestion" :show-settings="false"
             @edit="chatSuggestions.edit" @dismiss="chatSuggestions.dismiss" />
-          <details class="composer-advanced-settings">
-          <summary class="composer-advanced-summary">{{ $t('chat.composerAdvancedSettings') }}</summary>
-          <view class="composer-preferences">
-          <details class="builtin-workflows-fold builtin-workflows-fold-bottom" :class="{ customized: builtinCustomActiveCount > 0 }">
-             <summary class="builtin-workflows-summary">
-                <span class="builtin-workflows-entry">
-                   <span class="builtin-workflows-heading">
-                      <span class="builtin-workflows-title">{{ $t('chat.builtinWorkflowsFoldEntry') }}</span>
-                      <span class="builtin-workflows-summary-state" :class="{ custom: builtinCustomActiveCount > 0 }">
-                         {{ builtinCustomActiveCount > 0 ? $t('chat.builtinWorkflowsCustomCount', { count: builtinCustomActiveCount }) : $t('chat.builtinWorkflowBadge') }}
-                      </span>
-                   </span>
-                   <span class="builtin-workflows-scope">{{ $t('chat.builtinWorkflowsScope') }}</span>
-                </span>
-                <span class="builtin-workflows-summary-right">
-                   <button type="button" class="builtin-workflows-adv-btn"
-                           @click.stop.prevent="openBuiltinWorkflowEditor(builtinQuickWorkflows[0], builtinQuickWorkflows[0]?.activeVersionId)">
-                      {{ $t('chat.builtinWorkflowsAdvancedBtn') }}
-                   </button>
-                </span>
-             </summary>
-             <view class="builtin-workflows-body">
-                <view class="builtin-workflows-grid">
-                   <view v-for="bw in builtinQuickWorkflows" :key="bw.id"
-                         class="builtin-workflow-card" :data-bw-card="bw.id"
-                         :class="{ 'is-custom-version': !bw.activeIsSystemDefault }"
-                         :title="$t('chat.builtinWorkflowRightClickHint')"
-                         @tap="applyBuiltinWorkflow(bw)"
-                         @contextmenu.prevent.stop="openBuiltinWorkflowContextMenu($event, bw)">
-                      <view class="builtin-workflow-card-top">
-                         <text class="builtin-workflow-name">{{ bw.title }}</text>
-                         <view class="builtin-workflow-card-actions" :data-bw-actions="bw.id" @tap.stop="openBuiltinWorkflowContextMenu($event, bw)" @click.stop="openBuiltinWorkflowContextMenu($event, bw)">
-                            <text class="builtin-workflow-ver-tag" :class="{ custom: !bw.activeIsSystemDefault }">{{ bw.activeVersionName }}</text>
-                            <text class="builtin-workflow-more-btn">⋯</text>
-                         </view>
-                      </view>
-                      <text class="builtin-workflow-desc">{{ bw.desc }}</text>
-                   </view>
-                </view>
-             </view>
-          </details>
-          <ChatSuggestionControl v-if="chatSuggestions.available" :enabled="suggestionEnabled" @toggle="chatSuggestions.toggle" />
-          <DecisionAssistControl :enabled="decisionAssistEnabled" :local-only="isLocalOnlyProvider" :unavailable="!decisionAssistAvailable" @toggle="toggleDecisionAssist" />
-          </view>
-          </details>
        </template>
     </view>
 
@@ -1101,6 +1033,7 @@
 
 <script>
 import { newConversationId } from '@/utils/conversationId.js'
+import { showRegionNotice, announceSavedModelFallback } from '@/utils/modelRegion.js'
 import { errorText } from '@/utils/errorToast.js'
 import { selectableChatSkills } from '@/utils/chatSelectableSkills.mjs'
 import { getPendingAgentRestarts, resumeAgentRestart, getCloudAccountGeneration, getTurnCost } from '@/services/api.js'
@@ -1120,7 +1053,7 @@ import { useAgentStream } from '@/composables/useAgentStream.js'
 import { formatUndoFiles, isEmptyFailedTurn, needsServerRollback, shouldOfferRunUndo, undoResultView } from '@/utils/agentRunControl.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
 import { useBuiltinWorkflows, notifyBuiltinWorkflowsChanged } from '@/composables/useBuiltinWorkflows.js'
-import { ref, watch, onMounted, onBeforeUnmount, nextTick, getCurrentInstance, computed, inject } from 'vue'
+import { ref, reactive, watch, onMounted, onBeforeUnmount, nextTick, getCurrentInstance, computed, inject } from 'vue'
 import { stashChatDraft, takeChatDraft } from '@/utils/chatDraftCarry.js'
 import { getCloudWriteHeaders, createFolder, createFile, importLocalFile, getProjectFiles, getApiBaseUrl, getAiHistory, rollbackConversation, performPptGeneration, getSkills, selectBuiltinWorkflowVersion, getCurrentUser as getCurrentUserApi, fetchAiModels, getAiConfig, cancelBackgroundTask, listPluginJobs, cancelPluginJob, getMeetingRecordings, resolveProjectFileByPath } from '@/services/api.js'
 import { audioNeedingTranscription, isTranscribableMedia, transcribedAudioFileIds } from '@/utils/audioAttachment.js'
@@ -1128,10 +1061,19 @@ import { getAuthHeaders, getCurrentUser, getSessionId } from '@/utils/auth.js'
 import { host } from '@/services/host.js'
 import { watchLocalServiceRecovery } from '@/utils/localServiceRecovery.js'
 import { captureDroppedFiles, importDroppedFile, isPreImportReadError } from '@/utils/fileTreeExternalDrop.js'
-import DecisionAssistControl from './DecisionAssistControl.vue'
 import ChatSuggestionControl from './ChatSuggestionControl.vue'
 import { useChatSuggestions } from '@/composables/useChatSuggestions.js'
-import ModelSelectorDropdown from './ModelSelectorDropdown.vue'
+import ChatMoreMenu from './chat/ChatMoreMenu.vue'
+import ReviewTaskCard from './chat/ReviewTaskCard.vue'
+import ReviewResultCard from './chat/ReviewResultCard.vue'
+import BatchScopeCard from './chat/BatchScopeCard.vue'
+import FileCheckTable from './chat/FileCheckTable.vue'
+import { suggestFolder, batchMessage, fileCheckFromProcesses, tableText } from '@/utils/fileCheck.js'
+import ReviewExportDialog from './chat/ReviewExportDialog.vue'
+import { parseDecisions, countEdits, formatDuration, adoptPrompt, clientText, exportNames } from '@/utils/reviewResult.js'
+import { copyToClipboard } from '@/utils/chatClipboard.js'
+import { batchCopyFiles, renameFile, getFileText, cleanCopyFile } from '@/services/api.js'
+import { extractParties, guessOurParty, reviewOutputName, isReviewableDoc, buildReviewPrompt, partyOptionLabel } from '@/utils/reviewTask.js'
 import { createDecisionAssistState, decisionAssistPreferenceKey, decisionAssistUser } from '@/utils/decisionAssistPreference.js'
 import { getAppLanguage } from '@/utils/appLanguage.js'
 import { t } from '@/i18n'
@@ -1181,8 +1123,8 @@ import {
 
 export default {
   name: 'ChatInterface',
-  components: { OcrRoutingCard, OcrConsentCard, ChatSuggestionControl, DecisionAssistControl, ModelSelectorDropdown, RootBubble, ChatTurnRail, MentionPicker, BackgroundTaskIndicator, AgentInbox, NowDoingStrip, OptionalComponentCard },
-  inject: { openSettingsTab: { default: null } },
+  components: { OcrRoutingCard, OcrConsentCard, ChatSuggestionControl, ChatMoreMenu, ReviewTaskCard, ReviewResultCard, ReviewExportDialog, BatchScopeCard, FileCheckTable, RootBubble, ChatTurnRail, MentionPicker, BackgroundTaskIndicator, AgentInbox, NowDoingStrip, OptionalComponentCard },
+  inject: { openSettingsTab: { default: null }, openFileCheckTab: { default: null } },
   methods: {
     goToMcpManagement() {
       this.showSkillDropdown = false
@@ -1258,6 +1200,7 @@ export default {
     const {
       bubbles,
       contextProgress,
+      saveWaiting,
       isStreaming,
       sendMessage: sendAgentMessage,
       abort,
@@ -1807,7 +1750,6 @@ export default {
     }
 
     // Model Selection
-    const showModelDropdown = ref(false)
     // 模型清单唯一来源是后端 GET /api/ai/models（后端 AllowedModels 白名单派生）。
     // 这里曾经硬编码过 8 条，是「三份互不同步的事实来源」之一：前端写的 id 一旦
     // 不在白名单里，工厂会静默回落成默认模型——用户以为在用贵模型，实际不是。
@@ -1818,6 +1760,8 @@ export default {
     // 网络区域判定依据（后端本机 JVM 信号判的，不是官网回传、也不是 navigator.language）：
     // 境内清单里不含国际档模型，这句人读的判据用来解释「国际模型为什么不见了」
     const networkRegionBasis = ref('')
+    // item 302: some closed-weight models were hidden for region reasons (one line in the model menu)
+    const modelsRegionLimited = ref(false)
     // 价格显示口径（dev-board#853）：实付价（平台通道，站点币种）还是厂商美元标价，
     // 由后端按供应商与官网扣费汇率决定，前端只负责写出来（见 ModelSelectorDropdown）
     const modelPriceDisplay = ref(null)
@@ -1932,7 +1876,6 @@ export default {
       console.log('Switching model to:', m.name)
       applyModelSelection(m.id)
       persistModelId(m.id)
-      showModelDropdown.value = false
       // 只提示不换模型：静默改用户的计价对象是这个面板治理过一轮的老毛病
       noticeIfNoVision(m)
     }
@@ -1953,6 +1896,7 @@ export default {
         availableModels.value = list
         defaultModelId.value = res?.defaultModel || ''
         networkRegionBasis.value = res?.networkRegionBasis || ''
+        modelsRegionLimited.value = showRegionNotice(res)
         modelPriceDisplay.value = res?.priceDisplay || null
 
         if (!list.length) {
@@ -1985,6 +1929,8 @@ export default {
 
         applyModelSelection(fallbackId)
         persistModelId(fallbackId)
+        // item 302: a saved closed-weight pick the region rule removed falls back silently
+        if (!announceSavedModelFallback(saved)) return
         if (saved) {
           // 存过的模型已不在可用集合（被移出白名单，或换了网络区域后拿不到国际档）：
           // 换了模型就必须说一声，静默改计价对象是这次要修的老毛病
@@ -2011,7 +1957,6 @@ export default {
     }
 
     // Agent Mode Selection (Ask, Plan, Agent)
-    const showModeDropdown = ref(false)
     const ALL_MODES = [
       { id: 'AGENT', name: t('chat.modeAgentName'), nameKey: 'chat.modeAgentName', icon: '', desc: t('chat.modeAgentDesc'), descKey: 'chat.modeAgentDesc' },
       { id: 'ASK', name: t('chat.modeAskName'), nameKey: 'chat.modeAskName', icon: '', desc: t('chat.modeAskDesc'), descKey: 'chat.modeAskDesc' },
@@ -2046,22 +1991,24 @@ export default {
     }
     const initialMode = readPersistedMode() || ALL_MODES[0]
     const currentModeId = ref(initialMode.id)
-    const currentModeName = computed(() => {
-      const hit = ALL_MODES.find(m => m.id === currentModeId.value) || ALL_MODES[0]
-      return hit ? t(hit.nameKey) : t('chat.modeAgentName')
-    })
-    const currentModeIcon = ref(initialMode.icon)
 
     // persist=false：系统替用户收回的（本地供应商只能 Ask）不覆盖用户自己的选择
     const selectMode = (mode, { persist = true } = {}) => {
       console.log('Switching agent mode to:', mode.name)
       currentModeId.value = mode.id
-      currentModeIcon.value = mode.icon
-      showModeDropdown.value = false
       if (persist) {
         try { uni.setStorageSync(MODE_STORAGE_KEY, mode.id) } catch (e) { /* storage 不可用：本次会话仍生效 */ }
       }
     }
+
+    // 「⋯」里的两个开关只在「先给计划」「只回答」与默认的智能体之间切换
+    const setModeById = (id) => {
+      const mode = availableModes.value.find(m => m.id === id)
+      if (mode) selectMode(mode)
+    }
+    // 没有可用模型时才在输入框上方说一句（模型选择本身已收进「⋯」）
+    const modelsUnavailable = computed(() => !availableModels.value.length && modelsState.value !== 'loading')
+    const signInForModels = () => requireAccount({ reason: 'ai' })
 
     const loadAiProvider = async (generation) => {
       try {
@@ -2114,15 +2061,6 @@ export default {
       return requireAccount({ reason: 'ai' })
     }
 
-    const toggleModeDropdown = () => {
-      showModeDropdown.value = !showModeDropdown.value
-      // 关闭其他下拉菜单
-      if (showModeDropdown.value) {
-        showModelDropdown.value = false
-        showSkillDropdown.value = false
-      }
-    }
-
     // ---- Skill：本轮生效清单 + 主动选择 ----
     // 两个来源刻意分开：
     // - 手动选的（selectedSkillIds）是本地状态，勾上立刻可见、可以 × 掉，不必等发完消息；
@@ -2134,21 +2072,38 @@ export default {
     // D9/D10：下拉原来靠一层全屏透明遮罩收起——遮罩吃掉了点击（点设置导航「没反应」），
     // Esc 也关不掉。改成捕获阶段监听：点到下拉与触发器之外就收起，点击照常落到目标上；
     // Esc 与窗口失焦（点进编辑器 webview）也收起。
-    const DROPDOWN_ZONE = '.mode-selector, .model-selector, .skill-selector, .mode-dropdown, .model-dropdown, .skill-dropdown'
-    const closeChatDropdowns = () => { showModelDropdown.value = false; showModeDropdown.value = false; showSkillDropdown.value = false }
+    const DROPDOWN_ZONE = '.mode-selector, .model-selector, .skill-selector, .mode-dropdown, .model-dropdown, .skill-dropdown, .chat-more-anchor'
+    // 右上角「⋯」菜单（dev-board#2460 方案 B）：模式、模型、编辑规则、高级设置收在这里
+    const showMoreMenu = ref(false)
+    const closeChatDropdowns = () => { showSkillDropdown.value = false; showMoreMenu.value = false }
+    const toggleMoreMenu = () => {
+      const open = !showMoreMenu.value
+      closeChatDropdowns()
+      showMoreMenu.value = open
+      if (open) refreshAiState()
+    }
     const onDropdownOutsidePointer = (e) => {
       const target = e && e.target
       if (target && typeof target.closest === 'function' && target.closest(DROPDOWN_ZONE)) return
       closeChatDropdowns()
     }
-    const onDropdownKeydown = (e) => { if (e && e.key === 'Escape') closeChatDropdowns() }
+    // Esc 关「⋯」菜单时焦点回到「⋯」按钮，不掉到页面上；点外面关时焦点跟着点击走，不抢回来
+    const moreBtn = ref(null)
+    const closeMoreMenuByKey = () => {
+      const active = typeof document !== 'undefined' ? document.activeElement : null
+      const inMenu = !!(showMoreMenu.value && active && typeof active.closest === 'function' && active.closest('.chat-more-menu'))
+      closeChatDropdowns()
+      const btn = moreBtn.value && (moreBtn.value.$el || moreBtn.value)
+      if (inMenu && btn && typeof btn.focus === 'function') btn.focus()
+    }
+    const onDropdownKeydown = (e) => { if (e && e.key === 'Escape') closeMoreMenuByKey() }
     const detachDropdownListeners = () => {
       if (typeof document === 'undefined') return
       document.removeEventListener('pointerdown', onDropdownOutsidePointer, true)
       document.removeEventListener('keydown', onDropdownKeydown, true)
       window.removeEventListener('blur', closeChatDropdowns)
     }
-    watch(() => showModelDropdown.value || showModeDropdown.value || showSkillDropdown.value, (open) => {
+    watch(() => showSkillDropdown.value || showMoreMenu.value, (open) => {
       detachDropdownListeners()
       if (!open || typeof document === 'undefined') return
       document.addEventListener('pointerdown', onDropdownOutsidePointer, true)
@@ -2210,9 +2165,6 @@ export default {
     const builtinWorkflowMenu = ref({ visible: false, x: 0, y: 0, bottom: null, workflowId: '' })
     const openWorkflowEditorTab = inject('openWorkflowEditorTab', null)
 
-    const builtinCustomActiveCount = computed(() =>
-      builtinQuickWorkflows.value.filter(w => !w.activeIsSystemDefault).length
-    )
 
     const activeMenuWorkflow = computed(() =>
       builtinQuickWorkflows.value.find(w => w.id === builtinWorkflowMenu.value.workflowId) || null
@@ -2230,9 +2182,9 @@ export default {
         event?.currentTarget?.$el,
         event?.target?.$el,
       ].find(el => el && typeof el.getBoundingClientRect === 'function')
-      let anchorEl = domTarget?.closest?.('.builtin-workflow-card-actions, .skill-builtin-pill, .builtin-workflow-card') || domTarget
+      let anchorEl = domTarget?.closest?.('.skill-builtin-pill, .home-task') || domTarget
       if (!anchorEl && typeof document !== 'undefined') {
-        const candidates = document.querySelectorAll(`[data-bw-actions="${bw.id}"], [data-bw-card="${bw.id}"], [data-bw-pill="${bw.id}"]`)
+        const candidates = document.querySelectorAll(`[data-bw-actions="${bw.id}"], [data-bw-pill="${bw.id}"]`)
         anchorEl = Array.from(candidates).find(el => {
           const r = el.getBoundingClientRect()
           return r.width > 0 && r.height > 0
@@ -2299,19 +2251,11 @@ export default {
     }
     watch(() => builtinWorkflowMenu.value.visible, open => setGlobalOverlay(open, workflowMenuHolder), { flush: 'sync' })
     watch([() => props.visible, () => props.projectId], closeBuiltinWorkflowContextMenu)
-    // 模式下拉开着时 Esc 收起（与点遮罩同效）
-    const dismissModeDropdown = (event) => {
-      if (event.key !== 'Escape' || !showModeDropdown.value) return
-      event.stopPropagation()
-      showModeDropdown.value = false
-    }
     onMounted(() => {
       window.addEventListener('keydown', dismissWorkflowMenu, true)
-      window.addEventListener('keydown', dismissModeDropdown, true)
     })
     onBeforeUnmount(() => {
       window.removeEventListener('keydown', dismissWorkflowMenu, true)
-      window.removeEventListener('keydown', dismissModeDropdown, true)
       setGlobalOverlay(false, workflowMenuHolder)
     })
 
@@ -2355,13 +2299,17 @@ export default {
       openWorkflowEditorTab({ workflowId: bw.id, versionId: targetVersionId || bw.activeVersionId || 'default' })
     }
 
+    // 工作流卡片、常用任务、审阅任务卡都要改文件：「只回答」下临时切回智能体，不写进偏好
+    const switchToAgentForTask = () => {
+      if (currentModeId.value !== 'ASK' || isLocalOnlyProvider.value) return
+      const agentMode = availableModes.value.find(m => m.id === 'AGENT')
+      if (agentMode) selectMode(agentMode, { persist: false })
+    }
+
     const applyBuiltinWorkflow = (bw) => {
       if (!bw || !bw.prompt) return
       showSkillDropdown.value = false
-      if (currentModeId.value === 'ASK' && !isLocalOnlyProvider.value) {
-        const agentMode = availableModes.value.find(m => m.id === 'AGENT')
-        if (agentMode) selectMode(agentMode, { persist: false })
-      }
+      switchToAgentForTask()
       inputPrompt.value = bw.prompt
       // 卡片点名的工作流随这条消息显式带上（skillIds），不靠后端按触发词猜：
       // 卡片措辞一改、或命中门槛漏了某个动词，技能就静默不生效（tutorial #146）
@@ -2372,6 +2320,418 @@ export default {
           .join(' ')
         richInput.value.innerHTML = (existingTags ? existingTags + ' ' : '') + escapeHtml(bw.prompt)
         richInput.value.focus()
+      }
+    }
+
+    // 第一屏的四个常用任务（dev-board#2460 方案 B）。「审合同并修订」就是内置合同审查工作流
+    // （沿用项目版本与右键菜单）；其余三项把一句起头的话填进输入框，律师补完再发。
+    const contractReviewWorkflow = computed(() => builtinQuickWorkflows.value.find(w => w.id === 'contract-review') || null)
+    const homeTasks = computed(() => {
+      return [
+        { id: 'review', title: t('chat.homeTaskReview'), desc: t('chat.homeTaskReviewDesc'), workflow: contractReviewWorkflow.value },
+        { id: 'batch-check', title: t('chat.homeTaskBatch'), desc: t('chat.homeTaskBatchDesc') },
+        { id: 'draft', title: t('chat.homeTaskDraft'), desc: t('chat.homeTaskDraftDesc'), prompt: t('chat.homeTaskDraftPrompt') },
+        { id: 'compare', title: t('chat.homeTaskCompare'), desc: t('chat.homeTaskCompareDesc'), prompt: t('chat.homeTaskComparePrompt') }
+      ]
+    })
+    // 「审合同并修订」任务卡（流程一第 1 步）：先问代表哪一方、商业条款怎么处理；
+    // 开始后复制出「…-我方修订vN.docx」、打开它，再带着立场与分界发给合同审查工作流。
+    const reviewTask = reactive({ open: false, file: null, files: [], parties: [], partiesLoading: false, hintIndex: -1, outputName: '', busy: false, error: '', copy: null, choice: null })
+    // 任务卡发出的消息：模型读完整指令，气泡只显示一句人话；不经输入框，律师正在写的草稿原样留着
+    const pendingTaskMessage = ref(null)
+    let reviewTreeCache = []
+    let reviewLoadSeq = 0
+    let reviewRunSeq = 0
+    const reviewSiblingNames = (file) => reviewTreeCache
+      .filter(f => !f.isFolder && String(f.parentId ?? '') === String(file?.parentId ?? ''))
+      .map(f => f.name)
+    const pickReviewFile = async (file) => {
+      const seq = ++reviewLoadSeq
+      const fromTree = reviewTreeCache.find(f => String(f.id) === String(file.id))
+      reviewTask.file = { ...(fromTree || {}), ...file, parentId: fromTree ? fromTree.parentId : file.parentId }
+      reviewTask.parties = []
+      reviewTask.hintIndex = -1
+      reviewTask.error = ''
+      reviewTask.outputName = reviewOutputName(file.name, reviewSiblingNames(reviewTask.file), reviewSuffixFor(file.name))
+      reviewTask.partiesLoading = true
+      try {
+        const res = await getFileText(file.id, 'read')
+        if (seq !== reviewLoadSeq) return
+        const text = res && typeof res === 'object' && 'data' in res ? res.data : res
+        reviewTask.parties = extractParties(typeof text === 'string' ? text : '')
+        reviewTask.hintIndex = guessOurParty(reviewTask.parties, { fileName: file.name, projectName: props.projectName || '' })
+      } catch (e) {
+        // 读不出首页就让律师自己写我们代表谁，不挡路
+        if (seq === reviewLoadSeq) reviewTask.parties = []
+      } finally {
+        if (seq === reviewLoadSeq) reviewTask.partiesLoading = false
+      }
+    }
+    // 中文合同在英文界面里也叫「…-我方修订v1」，文件名不中英混排
+    const reviewSuffixFor = (name) => {
+      const suffix = t('chat.reviewOutputSuffix')
+      return /[\u4e00-\u9fff]/.test(name || '') && !/[\u4e00-\u9fff]/.test(suffix) ? '我方修订' : suffix
+    }
+    const focusInChat = (selector) => nextTick(() => {
+      const el = typeof document !== 'undefined' ? document.querySelector(`.chat-interface ${selector}`) : null
+      if (el && typeof el.focus === 'function') el.focus()
+    })
+    const openReviewTask = async () => {
+      // 上次建好但没打开的副本留着，再开始时接着用（找不到了再复制）
+      const previousCopy = reviewTask.copy
+      Object.assign(reviewTask, { open: true, file: null, files: [], parties: [], partiesLoading: false, hintIndex: -1, outputName: '', busy: false, error: '', copy: null, choice: null })
+      focusInChat('.review-card')
+      const tab = props.activeTab
+      const activeDoc = isContextEligibleTab(tab) && isReviewableDoc(tab.name) ? { id: String(tab.id), name: tab.name } : null
+      if (activeDoc) reviewTask.file = activeDoc
+      try {
+        const resp = props.projectId ? await getProjectFiles(props.projectId, null, true) : []
+        reviewTreeCache = Array.isArray(resp) ? resp : (resp?.data || [])
+      } catch (e) { reviewTreeCache = [] }
+      if (!reviewTask.open) return
+      if (previousCopy && reviewTreeCache.some(f => String(f.id) === previousCopy.id)) reviewTask.copy = previousCopy
+      reviewTask.files = reviewTreeCache.filter(f => !f.isFolder && isReviewableDoc(f.name)).map(f => ({ id: String(f.id), name: f.name, parentId: f.parentId }))
+      if (activeDoc) pickReviewFile(activeDoc)
+    }
+    // 关掉卡片就是取消：正在准备的这一次在下一个等待点停下，不发消息
+    const closeReviewTask = () => {
+      reviewLoadSeq++
+      reviewRunSeq++
+      reviewTask.open = false
+      reviewTask.busy = false
+      focusInChat('[data-home-task="review"]')
+    }
+    const waitForActiveTab = (fileId, timeoutMs = 15000) => new Promise((resolve) => {
+      if (String(props.activeTab?.id) === String(fileId)) return resolve(true)
+      const timer = setTimeout(() => { stop(); resolve(false) }, timeoutMs)
+      const stop = watch(() => props.activeTab && props.activeTab.id, (id) => {
+        if (String(id) === String(fileId)) { clearTimeout(timer); stop(); resolve(true) }
+      })
+    })
+    const startReviewTask = async ({ party, commercial, choice }) => {
+      const file = reviewTask.file
+      if (!file || reviewTask.busy || !props.projectId || isLocalOnlyProvider.value) return
+      reviewTask.choice = choice || null
+      const run = ++reviewRunSeq
+      const cancelled = () => run !== reviewRunSeq || !reviewTask.open
+      reviewTask.busy = true
+      reviewTask.error = ''
+      const outputName = reviewTask.outputName
+      try {
+        if (!(await ensureAiAccount()) || cancelled()) return
+        // 树没读到（拿不到所在文件夹）就不复制：不然副本会落到项目根目录
+        if (!reviewTreeCache.some(f => String(f.id) === String(file.id))) {
+          const resp = await getProjectFiles(props.projectId, null, true)
+          reviewTreeCache = Array.isArray(resp) ? resp : (resp?.data || [])
+          if (cancelled()) return
+          const found = reviewTreeCache.find(f => String(f.id) === String(file.id))
+          if (!found) throw new Error('source file not in tree')
+          file.parentId = found.parentId
+        }
+        // 上一次已经建出副本、只是没打开：沿用它，不再多复制一份
+        let copy = reviewTask.copy && reviewTask.copy.sourceId === String(file.id) ? reviewTask.copy : null
+        if (!copy) {
+          const res = await batchCopyFiles(props.projectId, [Number(file.id)], file.parentId ?? null)
+          const created = (res?.data?.files || res?.files || [])[0]
+          if (!created || created.id == null) throw new Error('copy returned no file')
+          copy = { id: String(created.id), name: created.name || '', sourceId: String(file.id), renamed: false }
+          reviewTask.copy = copy
+          emit('files-imported', { projectId: props.projectId })
+          if (cancelled()) return
+        }
+        if (!copy.renamed) {
+          const renamed = await renameFile(props.projectId, copy.id, outputName)
+          copy.name = renamed?.data?.name || renamed?.name || outputName
+          copy.renamed = true
+          emit('files-imported', { projectId: props.projectId })
+          if (cancelled()) return
+        }
+        const finalName = copy.name
+        emit('open-file', { name: finalName, fileId: copy.id })
+        // 没切到副本就不发：否则 AI 会在对方稿上改
+        const opened = await waitForActiveTab(copy.id)
+        if (cancelled()) return
+        if (!opened) {
+          reviewTask.error = t('chat.reviewOpenFailed', { output: finalName })
+          return
+        }
+        const workflow = builtinQuickWorkflows.value.find(w => w.id === 'contract-review')
+        switchToAgentForTask()
+        pendingTaskMessage.value = {
+          prompt: buildReviewPrompt(t, { outputName: finalName, sourceName: file.name, party, commercial }),
+          display: t(commercial === 'edit' ? 'chat.reviewDisplayEdit' : 'chat.reviewDisplaySuggest', { output: finalName, party: party.label ? partyOptionLabel(party) : party.name }),
+        }
+        pendingWorkflowSkillId.value = workflow ? workflow.id : 'contract-review'
+        reviewTask.open = false
+        const accepted = await handleSubmit()
+        if (accepted) {
+          reviewRuns[accepted] = { projectId: String(props.projectId), copyId: copy.id, copyName: finalName, sourceName: file.name,
+            parentId: file.parentId ?? null, startedAt: Date.now(), decisions: {}, exported: [] }
+          saveReviewRuns()
+        }
+        if (!accepted) {
+          // 没发出去（余额不足、上传中等）：卡片回来，选择都在，副本也留着
+          reviewTask.open = true
+          reviewTask.error = t('chat.reviewSendFailed', { output: finalName })
+        }
+      } catch (e) {
+        console.warn('[review-task] start failed', e)
+        if (!cancelled()) reviewTask.error = t('chat.reviewStartFailed', { output: outputName })
+      } finally {
+        pendingTaskMessage.value = null
+        if (run === reviewRunSeq) reviewTask.busy = false
+      }
+    }
+
+    // ── 结果卡（流程一第 3–4 步）：按发出消息的 clientRequestId 记在本机，刷新后还在 ──
+    const REVIEW_RUNS_KEY = 'awd.reviewRuns.v1'
+    const reviewRuns = reactive((() => {
+      try { return JSON.parse(localStorage.getItem(REVIEW_RUNS_KEY) || '{}') || {} } catch (e) { return {} }
+    })())
+    const reviewRunsVersion = ref(0)
+    const saveReviewRuns = () => {
+      reviewRunsVersion.value++
+      try {
+        const keep = Object.entries(reviewRuns).sort((a, b) => (b[1].startedAt || 0) - (a[1].startedAt || 0)).slice(0, 50)
+        localStorage.setItem(REVIEW_RUNS_KEY, JSON.stringify(Object.fromEntries(keep)))
+      } catch (e) { /* 本机存不下只影响刷新后的状态 */ }
+    }
+    const reviewActionBusy = ref(false)
+    const reviewRunOf = (turn) => {
+      const id = turn && turn.user && turn.user.bubble && turn.user.bubble.clientRequestId
+      return id && reviewRuns[id] ? { id, run: reviewRuns[id] } : null
+    }
+    const isLastAnswerOf = (turn, msg) => {
+      const list = (turn && turn.assistants) || []
+      const last = list[list.length - 1]
+      return !!last && last.bubble === msg
+    }
+    // 跑完那一刻记下用时（刷新回来的历史不再改）
+    watch(() => isStreaming.value, (streaming) => {
+      if (streaming) return
+      let changed = false
+      for (const turn of chatTurns.value) {
+        const hit = reviewRunOf(turn)
+        if (hit && !hit.run.finishedAt && turn.assistants && turn.assistants.length) { hit.run.finishedAt = Date.now(); changed = true }
+      }
+      if (changed) saveReviewRuns()
+    })
+    const decisionsCache = new WeakMap()
+    const decisionsOf = (msg) => {
+      const content = String(msg.content || '')
+      const hit = decisionsCache.get(msg)
+      if (hit && hit.content === content) return hit.parsed
+      const parsed = parseDecisions(content)
+      decisionsCache.set(msg, { content, parsed, view: parsed.items.length ? { ...msg, content: parsed.text } : msg })
+      return parsed
+    }
+    const reviewDone = (turn, msg) => !!reviewRunOf(turn) && isLastAnswerOf(turn, msg) && !msg.isStreaming
+      && !(isStreaming.value && turn === chatTurns.value[chatTurns.value.length - 1]) && !!String(msg.content || '').trim()
+    // 结果卡已经逐项列出「需要你定」，回答里不再重复那几行
+    const reviewBubbleView = (turn, msg) => {
+      if (!reviewDone(turn, msg)) return msg
+      decisionsOf(msg)
+      return decisionsCache.get(msg).view
+    }
+    const reviewCardFor = (turn, msg) => {
+      if (!reviewDone(turn, msg)) return null
+      const { run } = reviewRunOf(turn)
+      const items = decisionsOf(msg).items
+      const edits = (turn.assistants || []).reduce((n, a) => n + countEdits(a.bubble.processes), 0)
+      const time = formatDuration(t, (run.finishedAt || Date.now()) - run.startedAt)
+      return {
+        summary: edits > 0
+          ? t('chat.reviewResultSummary', { count: edits, output: run.copyName, time })
+          : t('chat.reviewResultSummaryNone', { output: run.copyName, time }),
+        decisions: items,
+        states: items.map((_, i) => run.decisions[i]),
+        exported: run.exported || [],
+      }
+    }
+    const pendingDecisions = (turn) => {
+      const hit = reviewRunOf(turn)
+      const msg = turn.assistants[turn.assistants.length - 1].bubble
+      return hit ? decisionsOf(msg).items.filter((_, i) => !hit.run.decisions[i]) : []
+    }
+    const keepDecision = (turn, i) => {
+      const hit = reviewRunOf(turn)
+      if (!hit) return
+      hit.run.decisions[i] = 'kept'
+      saveReviewRuns()
+    }
+    const adoptDecision = async (turn, i) => {
+      const hit = reviewRunOf(turn)
+      if (!hit || reviewActionBusy.value || isStreaming.value) return
+      const item = decisionsOf(turn.assistants[turn.assistants.length - 1].bubble).items[i]
+      if (!item) return
+      reviewActionBusy.value = true
+      try {
+        // 采纳要改的是我方修订稿：先切过去，没切到不发
+        emit('open-file', { name: hit.run.copyName, fileId: hit.run.copyId })
+        if (!(await waitForActiveTab(hit.run.copyId))) {
+          uni.showToast({ title: t('chat.reviewAdoptOpenFailed', { output: hit.run.copyName }), icon: 'none' })
+          return
+        }
+        switchToAgentForTask()
+        pendingTaskMessage.value = { prompt: adoptPrompt(t, item, hit.run.copyName), display: t('chat.reviewAdoptDisplay', { clause: item.clause }) }
+        if (await handleSubmit()) {
+          hit.run.decisions[i] = 'adopted'
+          saveReviewRuns()
+        }
+      } finally {
+        pendingTaskMessage.value = null
+        reviewActionBusy.value = false
+      }
+    }
+    const copyDecisionsForClient = (turn) => {
+      const items = pendingDecisions(turn)
+      if (items.length) copyToClipboard(clientText(t, items))
+    }
+    const reviewExport = reactive({ open: false, turn: null, names: { redline: '', clean: '' }, output: '', source: '', pending: 0, busy: false, error: '' })
+    // 与「我方修订」同一条规矩：中文文件名配中文后缀
+    const reviewCleanSuffixFor = (name) => {
+      const suffix = t('chat.reviewCleanSuffix')
+      return /[\u4e00-\u9fff]/.test(name || '') && !/[\u4e00-\u9fff]/.test(suffix) ? '清洁稿' : suffix
+    }
+    const openReviewExport = (turn) => {
+      const hit = reviewRunOf(turn)
+      if (!hit) return
+      Object.assign(reviewExport, {
+        open: true, turn, names: exportNames(hit.run.copyName, reviewCleanSuffixFor(hit.run.copyName)),
+        output: hit.run.copyName, source: hit.run.sourceName, pending: pendingDecisions(turn).length, busy: false, error: '',
+      })
+    }
+    const runReviewExport = async ({ redline, clean }) => {
+      const hit = reviewRunOf(reviewExport.turn)
+      if (!hit || reviewExport.busy) return
+      const { run } = hit
+      reviewExport.busy = true
+      reviewExport.error = ''
+      try {
+        // 编辑器里还没落盘的修改先存下来，导出的是现在的样子
+        if (String(props.activeTab?.id) === String(run.copyId) && typeof props.flushActiveDocument === 'function') {
+          try { await props.flushActiveDocument(run.copyId, { timeoutMs: 3000 }) } catch (e) { /* 存不上就按磁盘上的导出 */ }
+        }
+        const folderName = t('chat.reviewExportFolder')
+        const resp = await getProjectFiles(props.projectId, null, true)
+        const tree = Array.isArray(resp) ? resp : (resp?.data || [])
+        let folder = tree.find(f => f.isFolder && f.name === folderName && String(f.parentId ?? '') === String(run.parentId ?? ''))
+        if (!folder) {
+          const made = await createFolder(props.projectId, run.parentId ?? null, folderName)
+          folder = made?.data || made
+          if (!folder || folder.id == null) throw new Error('folder not created')
+        }
+        const out = []
+        if (redline) {
+          const res = await batchCopyFiles(props.projectId, [Number(run.copyId)], folder.id)
+          const created = (res?.data?.files || res?.files || [])[0]
+          if (!created || created.id == null) throw new Error('copy returned no file')
+          let name = created.name || reviewExport.names.redline
+          if (name !== reviewExport.names.redline) {
+            const renamed = await renameFile(props.projectId, created.id, reviewExport.names.redline)
+            name = renamed?.data?.name || renamed?.name || reviewExport.names.redline
+          }
+          out.push({ id: String(created.id), name })
+        }
+        if (clean) {
+          const res = await cleanCopyFile(props.projectId, run.copyId, folder.id, reviewExport.names.clean)
+          const created = res?.data || res
+          if (!created || created.id == null) throw new Error('clean copy returned no file')
+          out.push({ id: String(created.id), name: created.name || reviewExport.names.clean })
+        }
+        run.exported = out
+        saveReviewRuns()
+        emit('files-imported', { projectId: props.projectId })
+        reviewExport.open = false
+      } catch (e) {
+        console.warn('[review-export] failed', e)
+        reviewExport.error = t('chat.reviewExportFailed')
+      } finally {
+        reviewExport.busy = false
+      }
+    }
+
+    // 「在一批文件里查条款」范围卡（流程二第 1 步）：先说有多少份、要多久，由律师选范围
+    const batchTask = reactive({ open: false, total: 0, folder: null, loading: false, busy: false, error: '', question: '' })
+    let batchSeq = 0
+    const openBatchTask = async () => {
+      const seq = ++batchSeq
+      Object.assign(batchTask, { open: true, total: 0, folder: null, loading: true, busy: false, error: '' })
+      focusInChat('.batch-card')
+      let tree = []
+      try {
+        const resp = props.projectId ? await getProjectFiles(props.projectId, null, true) : []
+        tree = Array.isArray(resp) ? resp : (resp?.data || [])
+      } catch (e) { tree = [] }
+      if (seq !== batchSeq) return
+      batchTask.total = tree.filter(f => !f.isFolder).length
+      batchTask.folder = suggestFolder(tree)
+      batchTask.loading = false
+    }
+    const closeBatchTask = () => {
+      batchSeq++
+      batchTask.open = false
+      batchTask.busy = false
+      focusInChat('[data-home-task="batch-check"]')
+    }
+    const startBatchTask = async ({ question, scope }) => {
+      if (batchTask.busy || !props.projectId) return
+      const seq = ++batchSeq
+      batchTask.busy = true
+      batchTask.error = ''
+      batchTask.question = question
+      try {
+        if (!(await ensureAiAccount()) || seq !== batchSeq) return
+        switchToAgentForTask()
+        pendingTaskMessage.value = batchMessage(t, question, scope)
+        batchTask.open = false
+        if (!(await handleSubmit())) {
+          // 没发出去：卡片带着刚写的问题回来
+          batchTask.open = true
+          batchTask.error = t('chat.batchSendFailed')
+        } else {
+          batchTask.question = ''
+        }
+      } finally {
+        if (seq === batchSeq) batchTask.busy = false
+      }
+    }
+    const fileCheckCache = new WeakMap()
+    const fileCheckFor = (turn, msg) => {
+      if (!isLastAnswerOf(turn, msg) || msg.isStreaming || (isStreaming.value && turn === chatTurns.value[chatTurns.value.length - 1])) return null
+      const list = (turn.assistants || []).map(a => a.bubble)
+      const key = list.map(b => (b.processes || []).length + ':' + String(b.content || '').length).join(',')
+      const hit = fileCheckCache.get(msg)
+      if (hit && hit.key === key) return hit.table
+      let table = null
+      for (const b of list) table = fileCheckFromProcesses(b.processes) || table
+      fileCheckCache.set(msg, { key, table })
+      return table
+    }
+    const fileCheckText = (table) => table ? tableText(t, table) : ''
+
+    const applyHomeTask = (task) => {
+      if (!task) return
+      if (task.id === 'review') return openReviewTask()
+      if (task.id === 'batch-check') return openBatchTask()
+      if (task.workflow) return applyBuiltinWorkflow(task.workflow)
+      switchToAgentForTask()
+      inputPrompt.value = task.prompt
+      if (richInput.value) {
+        const existingTags = Array.from(richInput.value.querySelectorAll('[data-file-id]'))
+          .map(el => el.outerHTML)
+          .join(' ')
+        richInput.value.innerHTML = (existingTags ? existingTags + ' ' : '') + escapeHtml(task.prompt)
+        richInput.value.focus()
+        // 光标落到末尾，律师接着写要查的内容
+        try {
+          const range = document.createRange()
+          range.selectNodeContents(richInput.value)
+          range.collapse(false)
+          const sel = window.getSelection()
+          sel.removeAllRanges()
+          sel.addRange(range)
+        } catch (e) { /* 非浏览器环境无选区 */ }
       }
     }
 
@@ -2404,8 +2764,6 @@ export default {
     const toggleSkillDropdown = () => {
       showSkillDropdown.value = !showSkillDropdown.value
       if (showSkillDropdown.value) {
-        showModelDropdown.value = false
-        showModeDropdown.value = false
         loadAvailableSkills()
       }
     }
@@ -2925,6 +3283,8 @@ export default {
     }
 
     const handleSubmit = async (requestedMode = 'steer') => {
+      const taskMessage = pendingTaskMessage.value
+      pendingTaskMessage.value = null
       dropComponentPending()
       // 插件镜像会话只读（dev-board#298）：输入区已换成说明条，这里再拦一道
       // 兜住空态输入框等旁路（后端对镜像会话追加也会拒，这是省一次报错）
@@ -2988,6 +3348,13 @@ export default {
         }
         text = plainTextOf(textClone)
         displayText = plainTextOf(displayClone)
+      }
+      // 任务卡发出的长指令：模型读全文，气泡只显示一句人话（审阅任务卡）
+      if (taskMessage) {
+        text = taskMessage.prompt
+        hasAuthoredText = true
+        displayText = taskMessage.display
+        contentHtml = escapeHtml(taskMessage.display)
       }
 
       const hasImages = pastedImages.value.length > 0
@@ -3193,6 +3560,8 @@ export default {
         // the kept draft across a reload too, so the lawyer doesn't lose the question they typed.
         // On the first message the welcome box is swapped for the bottom box, so the visible box can be empty here
         // although the draft was "kept": put the question back where the lawyer can see it.
+        // 任务卡的指令不回填输入框：卡片自己回来报错
+        if (taskMessage) return false
         const visibleText = richInput.value ? (richInput.value.innerText || '').trim() : ''
         const refusedText = visibleText || displayText || prompt
         if (!visibleText && refusedText) { await nextTick(); applyRecall(refusedText) }
@@ -3222,7 +3591,8 @@ export default {
         decisionAssistEnabled: syncDecisionAssistPreference(),
         decisionAssistOwner,
       }
-      const draftUnchanged = shouldClearChatDraft(attempt, currentDraft)
+      // 任务卡的消息不是输入框里的草稿：律师写了一半的话不跟着清掉
+      const draftUnchanged = !taskMessage && shouldClearChatDraft(attempt, currentDraft)
       if (draftUnchanged) {
         inputPrompt.value = ''
         // 草稿没了，挂在草稿上的三个瞬态也一并复位（K15/K16）
@@ -3249,6 +3619,7 @@ export default {
       await restoreCarriedTags(contextFilesToShow, { clearText: draftUnchanged })
 
       scrollToBottom()
+      return attempt.clientRequestId || true
     }
 
     // ---- 长任务可控（停止本轮 / 停止单个后台任务）----
@@ -5170,28 +5541,36 @@ export default {
        // Model
        currentModelId,
        currentModelName,
-       toggleModelDropdown: () => {
-         showModelDropdown.value = !showModelDropdown.value
-         if (showModelDropdown.value) {
-           showModeDropdown.value = false
-           refreshAiState()
-         }
-       },
        selectModel,
-       showModelDropdown,
        modelGroups,
        modelsState,
        refreshChangedAiState,
        modelPriceDisplay,
        networkRegionBasis,
+       modelsRegionLimited,
        currentModelVision,
+       // 「⋯」菜单与第一屏常用任务（dev-board#2460）
+       showMoreMenu,
+       moreBtn,
+       closeMoreMenuByKey,
+       contractReviewWorkflow,
+       toggleMoreMenu,
+       setModeById,
+       modelsUnavailable,
+       signInForModels,
+       homeTasks,
+       applyHomeTask,
+       reviewTask,
+       reviewRunsVersion, reviewActionBusy, reviewBubbleView, reviewCardFor, adoptDecision, keepDecision,
+       batchTask, closeBatchTask, startBatchTask, fileCheckFor, fileCheckText, copyToClipboard,
+       copyDecisionsForClient, openReviewExport, runReviewExport, reviewExport,
+       pickReviewFile,
+       openReviewTask,
+       closeReviewTask,
+       startReviewTask,
        // Agent Mode
        currentModeId,
-       currentModeName,
-       currentModeIcon,
-       toggleModeDropdown,
        selectMode,
-       showModeDropdown,
        availableModes,
        localModeNotice,
        // Skill 选择与本轮生效清单
@@ -5207,7 +5586,6 @@ export default {
        removeSelectedSkill,
        goToSkillManagement,
        builtinQuickWorkflows,
-       builtinCustomActiveCount,
        applyBuiltinWorkflow,
        builtinWorkflowMenu,
        activeMenuWorkflow,
@@ -5304,7 +5682,7 @@ export default {
        tempSelectedParent,
        folderTree,
        isUploading,
-       importSkipped, importFileCount, contextProgress, importBatch, importScanning, importRemaining, importFailed, cancelImport, runPendingImports,
+       importSkipped, importFileCount, contextProgress, saveWaiting, importBatch, importScanning, importRemaining, importFailed, cancelImport, runPendingImports,
        triggerFileSelect,
        selectFilesForUpload,
        triggerFolderUploadInput,
@@ -5648,53 +6026,120 @@ export default {
   flex: 1;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  padding: 0 16px 20px;
+  align-items: stretch;
+  padding: 0 16px 12px;
   overflow-y: auto;
   min-width: 0;
   box-sizing: border-box;
 }
 
+/* 第一屏（dev-board#2460 方案 B）：上面一句话 + 常用任务，输入框贴底，和对话中的位置一致 */
 .empty-top-section {
-  margin-top: clamp(28px, 16vh, 160px);
+  margin-top: 16px;
   flex-shrink: 0;
-  margin-bottom: 24px;
-  text-align: center;
+  text-align: start;
 }
 
 .empty-middle-section {
   width: 100%;
-  max-width: 600px;
   flex-shrink: 0;
+  margin-top: auto;
+  padding-top: 16px;
   box-sizing: border-box;
 }
 
 .empty-bottom-section {
   width: 100%;
-  max-width: 600px;
   flex-shrink: 0;
-  margin-top: 28px;
-  padding-top: 16px;
-  border-top: 1px solid var(--awd-border-subtle);
+  margin-top: 24px;
   box-sizing: border-box;
 }
 
 .welcome-text {
   font-family: var(--awd-font-sans); /* D16：对话问候是界面文字，不是品牌大标题 */
-  font-size: var(--awd-font-size-title);
+  font-size: var(--awd-font-size-body);
+  line-height: 1.6;
   font-weight: 500;
   color: var(--awd-text);
-  margin-bottom: 8px;
   display: block;
 }
 
-.welcome-subtitle {
-  font-size: var(--awd-font-size-body);
-  line-height: 1.6;
-  font-weight: 400;
-  color: var(--awd-text-2);
-  display: block;
+.home-tasks { display: flex; flex-direction: column; margin-top: 12px; }
+.home-task {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 40px;
+  margin: 0;
+  padding: 8px 6px;
+  font: inherit;
+  text-align: start;
+  color: var(--awd-text);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--awd-border-subtle);
+  border-radius: 0;
+  cursor: pointer;
+  transition: background var(--awd-motion-fast, 0.12s) ease;
 }
+.home-task::after { border: 0; }
+.home-task:hover { background: var(--awd-accent-wash); }
+.home-task:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text); outline-offset: -2px; border-radius: var(--awd-radius-sm); }
+.home-task-name { flex: 0 1 auto; min-width: 0; font-size: var(--awd-font-size-body); overflow-wrap: anywhere; }
+.home-task-desc { flex: 0 1 auto; min-width: 0; font-size: var(--awd-panel-fs-meta); color: var(--awd-text-2); text-align: end; overflow-wrap: anywhere; }
+/* 窄栏：说明换到任务名下面，不挤成一列竖字 */
+@container chat-panel (max-width: 380px) {
+  .home-task { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .home-task-desc { text-align: start; }
+}
+
+.chat-more-anchor { display: flex; align-items: center; } /* 菜单按 .header-actions 右缘对齐，窄栏里不会伸出面板左边 */
+.chat-more-btn { margin: 0; padding: 6px; border: 0; background: transparent; line-height: 1; font: inherit; }
+.chat-more-btn::after { border: 0; }
+.chat-more-btn[aria-expanded='true'] { color: var(--awd-accent-text); background: var(--awd-accent-wash); }
+.chat-more-btn:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text); outline-offset: 1px; }
+
+.mode-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 24px;
+  padding: 0 4px 0 8px;
+  border: 1px solid var(--awd-accent);
+  border-radius: var(--awd-radius-lg);
+  font-size: var(--awd-panel-fs-meta);
+  color: var(--awd-accent-text);
+  background: var(--awd-accent-wash);
+  white-space: nowrap;
+}
+.mode-chip-remove {
+  margin: 0; padding: 0 4px; min-width: 18px; height: 20px; line-height: 20px;
+  font: inherit; color: inherit; background: transparent; border: 0; border-radius: var(--awd-radius-lg); cursor: pointer;
+}
+.mode-chip-remove::after { border: 0; }
+.mode-chip-remove:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text); }
+
+.models-unavailable {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  font-size: var(--awd-panel-fs);
+  color: var(--awd-danger-text, var(--awd-text));
+  background: var(--awd-danger-soft);
+  border: 1px solid var(--awd-danger, var(--awd-border));
+  border-radius: var(--awd-radius-md);
+}
+.models-unavailable-action {
+  flex-shrink: 0; margin: 0; padding: 2px 10px; font: inherit;
+  color: var(--awd-accent-text); background: transparent; border: 1px solid var(--awd-accent); border-radius: var(--awd-radius-sm); cursor: pointer;
+}
+.models-unavailable-action::after { border: 0; }
+.models-unavailable-action:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text); outline-offset: 1px; }
 
 .input-card {
   background: var(--awd-surface);
@@ -5816,12 +6261,6 @@ export default {
   min-width: 60px;
 }
 
-.history-empty-placeholder {
-  font-size: var(--awd-panel-fs);
-  color: var(--awd-text-3);
-  text-align: center;
-  padding: 12px 0;
-}
 
 .history-disclaimer {
   font-size: var(--awd-panel-fs-meta);
@@ -5880,169 +6319,10 @@ export default {
 
 @container chat-panel (max-width: 340px) {
   .action-bar-left { display: grid; grid-template-columns: 28px minmax(0, 1fr) 28px; }
-  .model-selector { grid-column: 1 / -1; grid-row: 2; }
   .skill-selector { grid-column: 3; grid-row: 1; }
   .input-footer { align-items: end; }
 }
 
-.model-selector {
-  font-size: var(--awd-panel-fs);
-  color: var(--awd-text-2);
-  cursor: pointer;
-  /* 定位基准挪给 .input-card（见 .model-dropdown 注释）——AI 面板最窄 240px，
-     锚在这个只有内容宽的选择器上，下拉框固定 min-width 无论往哪边对齐都会被
-     .chat-interface 的 overflow:hidden 裁掉一截。 */
-  position: static;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  height: 28px;
-  box-sizing: border-box;
-  padding: 0 6px;
-  border: 1px solid transparent;
-  border-radius: var(--awd-radius-md);
-  transition: background 0.15s ease, border-color 0.15s ease;
-  white-space: nowrap;
-  flex: 1 1 0;
-  min-width: 0;
-  max-width: 100%;
-}
-/* uni 的 <text> 不继承父级的 nowrap 效果，窄栏下「Kimi K3」会折成两行（BUG-41） */
-.model-name {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-.model-selector:hover {
-  background: var(--awd-accent-wash);
-  border-color: var(--awd-accent-soft);
-}
-
-.dropdown-arrow {
-  flex-shrink: 0;
-  font-size: var(--awd-panel-fs-meta);
-  color: var(--awd-text-3);
-  transition: color 0.15s ease;
-}
-.model-selector:hover .dropdown-arrow {
-  color: var(--awd-text-2);
-}
-
-/* .model-dropdown 及其内部样式随组件搬到 ModelSelectorDropdown.vue（dev-board#853） */
-
-/* ============= Mode Selector (Agent/Ask/Plan) ============= */
-.mode-selector {
-  font-size: var(--awd-panel-fs);
-  flex-shrink: 0;
-  color: var(--awd-text-2);
-  cursor: pointer;
-  /* 同 .model-selector：定位基准挪给 .input-card。实测在 240px 最窄面板下，
-     min-width:160px 的下拉锚在这个只有内容宽（约 60px）的选择器上，右边缘
-     恰好顶着 .chat-interface 的裁切边界、零余量——字体渲染或文案稍长一点
-     就会被裁掉一截。 */
-  position: static;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  height: 28px;
-  box-sizing: border-box;
-  padding: 0 8px;
-  border-radius: var(--awd-radius-md);
-  background: var(--awd-accent-wash);
-  border: 1px solid var(--awd-accent-soft);
-  transition: all 0.15s ease;
-  /* 模式名不参与收缩；空间不足时工具栏按控件换行。 */
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-.mode-selector:hover {
-  background: var(--awd-accent-soft);
-  border-color: var(--awd-accent);
-}
-
-.mode-icon {
-  font-size: var(--awd-font-size-reading);
-}
-
-.mode-name {
-  font-weight: 500;
-  color: var(--awd-accent-text);
-  /* uni 的 <text> 不继承父级的 nowrap（同 BUG-41 的 .model-name） */
-  white-space: nowrap;
-}
-
-.mode-dropdown {
-  position: absolute;
-  left: 0;
-  right: 0;
-  background: var(--awd-surface);
-  border: 1px solid var(--awd-border);
-  border-radius: var(--awd-radius-dialog);
-  box-shadow: var(--awd-shadow-lg);
-  z-index: 1001;
-  min-width: 0;
-  padding: 6px 0;
-}
-
-.mode-dropdown.down {
-  top: calc(100% + 6px);
-}
-
-.mode-dropdown.up {
-  bottom: calc(100% + 6px);
-}
-
-.mode-option {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  cursor: pointer;
-  transition: background 0.1s ease;
-}
-.mode-option:hover {
-  background: var(--awd-surface-2);
-}
-.mode-option.active {
-  background: var(--awd-accent-soft);
-}
-.mode-option.active .mode-option-name {
-  color: var(--awd-accent-text);
-  font-weight: 600;
-}
-
-.mode-option-icon {
-  font-size: var(--awd-font-size-title);
-}
-
-.mode-option-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.mode-option-name {
-  font-size: var(--awd-font-size-body);
-  font-weight: 500;
-  color: var(--awd-text);
-}
-
-.mode-option-desc {
-  font-size: var(--awd-panel-fs-meta);
-  color: var(--awd-text-3);
-}
-
-/* 本地供应商（Ollama）只剩 Ask 时的说明行 */
-.mode-note {
-  border-top: 1px solid var(--awd-border-subtle);
-  margin-top: 4px;
-  padding: 6px 14px 2px;
-  font-size: var(--awd-panel-fs-meta);
-  color: var(--awd-text-3);
-  line-height: 1.5;
-  max-width: 200px;
-}
 
 .dropdown-menu {
   position: absolute;
@@ -6928,242 +7208,6 @@ export default {
   color: var(--awd-accent-text);
 }
 
-/* 辅助设置默认折叠；实际生成的下一句建议独立显示在外侧。 */
-.composer-advanced-settings { margin-top: 8px; min-width: 0; }
-.composer-advanced-summary {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  width: fit-content;
-  padding: 4px 6px;
-  border-radius: var(--awd-radius-sm);
-  color: var(--awd-text-2);
-  font-size: var(--awd-panel-fs-meta);
-  line-height: 1.5;
-  list-style: none;
-  cursor: pointer;
-}
-.composer-advanced-summary::-webkit-details-marker { display: none; }
-.composer-advanced-summary::before {
-  content: '';
-  width: 5px;
-  height: 5px;
-  border-right: 1px solid currentColor;
-  border-bottom: 1px solid currentColor;
-  transform: rotate(-45deg);
-}
-.composer-advanced-settings[open] > .composer-advanced-summary::before { transform: rotate(45deg); }
-.composer-advanced-summary:hover { color: var(--awd-accent-text); background: var(--awd-accent-wash); }
-.composer-advanced-summary:focus-visible { outline: 2px solid var(--awd-accent); outline-offset: 2px; }
-.composer-preferences {
-  margin-top: 4px;
-  padding: 0 2px;
-  min-width: 0;
-}
-.composer-preferences > :deep(:not(:first-child)) {
-  border-top: 1px solid var(--awd-border-subtle);
-}
-/* 空会话态：输入框下的内置工作流卡片（2x2，安静的描边卡片） */
-.empty-workflows { margin-top: 10px; min-width: 0; }
-.empty-workflows-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 2px 6px;
-}
-.empty-workflows-title { font-size: var(--awd-panel-fs-meta); color: var(--awd-text-3); }
-.empty-workflows-link {
-  font-size: var(--awd-panel-fs-meta);
-  color: var(--awd-text-3);
-  cursor: pointer;
-}
-.empty-workflows-link:hover { color: var(--awd-accent-text); }
-.empty-workflows-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-}
-.empty-workflow-card {
-  display: flex;
-  flex-direction: column;
-  row-gap: 2px;
-  min-width: 0;
-  padding: 7px 10px;
-  border-radius: var(--awd-radius-md);
-  background: transparent;
-  border: 1px solid var(--awd-border-subtle);
-  cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
-}
-.empty-workflow-card:hover {
-  border-color: var(--awd-accent);
-  background: var(--awd-accent-wash);
-}
-.empty-workflow-card.is-custom-version { border-color: var(--awd-accent); }
-.empty-workflow-top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  column-gap: 6px;
-  min-width: 0;
-}
-.empty-workflow-name {
-  font-size: var(--awd-panel-fs);
-  font-weight: 500;
-  line-height: 1.35;
-  color: var(--awd-text);
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-}
-.empty-workflow-more {
-  flex-shrink: 0;
-  font-size: var(--awd-panel-fs);
-  line-height: 1;
-  color: var(--awd-text-3);
-  padding: 0 2px;
-}
-.empty-workflow-more:hover { color: var(--awd-accent-text); }
-.empty-workflow-desc {
-  font-size: var(--awd-panel-fs-meta);
-  line-height: 1.35;
-  color: var(--awd-text-3);
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-}
-.builtin-workflows-fold { width: 100%; color: var(--awd-text-2); box-sizing: border-box; }
-.builtin-workflows-summary {
-  display: grid;
-  grid-template-columns: 8px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 6px;
-  border-radius: var(--awd-radius-md);
-  list-style: none;
-  font-size: var(--awd-panel-fs);
-  line-height: 1.5;
-  cursor: pointer;
-}
-.builtin-workflows-summary::-webkit-details-marker { display: none; }
-.builtin-workflows-summary::before {
-  content: '';
-  width: 5px;
-  height: 5px;
-  border-right: 1px solid currentColor;
-  border-bottom: 1px solid currentColor;
-  transform: rotate(-45deg);
-}
-.builtin-workflows-fold[open] > .builtin-workflows-summary::before { transform: rotate(45deg); }
-.builtin-workflows-summary:hover { color: var(--awd-accent-text); background: var(--awd-accent-wash); }
-.builtin-workflows-summary:focus-visible { outline: 2px solid var(--awd-accent); outline-offset: 2px; }
-.builtin-workflows-entry { min-width: 0; overflow-wrap: anywhere; }
-.builtin-workflows-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
-.builtin-workflows-title { color: var(--awd-text); font-weight: 500; }
-.builtin-workflows-scope { display: block; margin-top: 2px; font-size: var(--awd-panel-fs-meta); color: var(--awd-text-2); }
-.builtin-workflows-summary-right { display: flex; align-items: center; max-width: 100px; }
-.builtin-workflows-summary-state { font-size: var(--awd-panel-fs-meta); font-weight: 400; line-height: 1.4; color: var(--awd-accent-text); background: var(--awd-accent-wash); border-radius: var(--awd-radius-sm); padding: 1px 5px; }
-.builtin-workflows-summary-state.custom { color: var(--awd-accent-text); font-weight: 600; }
-.builtin-workflows-adv-btn {
-  font: inherit;
-  font-size: var(--awd-panel-fs-meta);
-  color: var(--awd-accent-text);
-  background: transparent;
-  border: 0;
-  border-radius: var(--awd-radius-sm);
-  padding: 4px 0 4px 6px;
-  margin: 0;
-  line-height: 1.4;
-  cursor: pointer;
-}
-.builtin-workflows-adv-btn::after { border: 0; }
-.builtin-workflows-adv-btn:hover { text-decoration: underline; }
-.builtin-workflows-adv-btn:focus-visible { outline: 2px solid var(--awd-accent); outline-offset: 2px; }
-.builtin-workflows-body { padding: 4px 6px 12px 22px; display: flex; flex-direction: column; row-gap: 6px; }
-.builtin-workflows-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
-  gap: 6px;
-}
-.builtin-workflow-card {
-  display: flex;
-  flex-direction: column;
-  row-gap: 3px;
-  padding: 7px 10px;
-  border-radius: var(--awd-radius-md);
-  background: var(--awd-surface);
-  border: 1px solid var(--awd-border-subtle);
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-.builtin-workflow-card.is-custom-version {
-  border-color: var(--awd-accent);
-}
-.builtin-workflow-card:hover {
-  border-color: var(--awd-accent);
-  background: var(--awd-accent-wash);
-}
-.builtin-workflow-card-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  column-gap: 6px;
-}
-.builtin-workflow-name {
-  font-size: var(--awd-panel-fs);
-  font-weight: 600;
-  color: var(--awd-text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.builtin-workflow-card-actions {
-  display: flex;
-  align-items: center;
-  column-gap: 4px;
-  flex-shrink: 0;
-}
-.builtin-workflow-ver-tag {
-  font-size: var(--awd-panel-fs-meta);
-  line-height: 1.3;
-  padding: 1px 6px;
-  border-radius: var(--awd-radius-sm);
-  color: var(--awd-text-3);
-  background: var(--awd-bg);
-  border: 1px solid var(--awd-border-subtle);
-  max-width: 110px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.builtin-workflow-ver-tag.custom {
-  color: var(--awd-accent-text);
-  background: var(--awd-accent-soft);
-  border-color: var(--awd-accent);
-  font-weight: 500;
-}
-.builtin-workflow-more-btn {
-  font-size: var(--awd-panel-fs);
-  line-height: 1;
-  color: var(--awd-text-2);
-  padding: 1px 4px;
-  border-radius: var(--awd-radius-sm);
-  background: var(--awd-bg);
-  border: 1px solid var(--awd-border-subtle);
-}
-.builtin-workflow-card-actions:hover .builtin-workflow-more-btn {
-  color: var(--awd-accent-text);
-  border-color: var(--awd-accent);
-}
-.builtin-workflow-desc {
-  font-size: var(--awd-panel-fs-meta);
-  color: var(--awd-text-3);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 /* 内置常驻工作流右键菜单与版本规则配置弹窗（dev-board#1438） */
 .bw-context-mask {
   position: fixed;

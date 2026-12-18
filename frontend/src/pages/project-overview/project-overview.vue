@@ -1402,6 +1402,13 @@
                       @open-url="openBrowserTab($event)"
                       @title-change="onMarketDetailTitleChange(activeFileLeft, $event)"
                     />
+                    <!-- 核查表整宽标签（dev-board#2460）：AI 面板核查表「在标签页中打开」的落点 -->
+                    <FileCheckGrid
+                      v-else-if="activeFileLeft.tabType === 'file-check'"
+                      :key="activeFileLeft.id"
+                      :table="activeFileLeft.fileCheck"
+                      @open-file="handleOpenFileFromChat({ name: $event.name, fileId: $event.fileId })"
+                    />
                     <!-- 实体详情标签（dev-board#541）：浮窗上「在新标签页打开」的落点。
                          照 market-detail 那套 tab 形制（单例 id、直接 push 进列表）。 -->
                     <LegalReferencePane
@@ -1702,6 +1709,13 @@
                       :spec="activeFileRight.marketSpec"
                       @open-url="openBrowserTab($event)"
                       @title-change="onMarketDetailTitleChange(activeFileRight, $event)"
+                    />
+                    <!-- 核查表整宽标签（dev-board#2460）：AI 面板核查表「在标签页中打开」的落点 -->
+                    <FileCheckGrid
+                      v-else-if="activeFileRight.tabType === 'file-check'"
+                      :key="activeFileRight.id"
+                      :table="activeFileRight.fileCheck"
+                      @open-file="handleOpenFileFromChat({ name: $event.name, fileId: $event.fileId })"
                     />
                     <!-- 实体详情标签（dev-board#541）：浮窗上「在新标签页打开」的落点。
                          照 market-detail 那套 tab 形制（单例 id、直接 push 进列表）。 -->
@@ -2114,6 +2128,7 @@
         :source="vaultSave.source"
         @close="vaultSave = { visible: false, name: '', source: null }"
         @saved="onVaultSaved"
+        @view="onVaultSavedView"
       />
       <view v-awd-modal="closeExportDialog" v-if="showExportDialog" class="form-dialog-mask" @tap="closeExportDialog">
         <view class="folder-modal" @tap.stop>
@@ -2643,6 +2658,7 @@ import AdminPane from '@/components/admin/AdminPane.vue'
 // 浮窗必须挂在页面根节点才叠得上编辑器 <webview>，所以宿主持有它而不是面板。
 import InsightHoverCard from '@/components/InsightHoverCard.vue'
 import LegalReferencePane from '@/components/legal/LegalReferencePane.vue'
+import FileCheckGrid from '@/components/chat/FileCheckGrid.vue'
 import InsightEntityDetailPane from '@/components/InsightEntityDetailPane.vue'
 import VersionPanel from '@/components/version/VersionPanel.vue'
 import MergeNeighborNotices from '@/components/version/MergeNeighborNotices.vue'
@@ -2740,7 +2756,7 @@ import { mergeMembers } from '@/utils/mergeMembers.js'
 import { remoteAheadText, collabAgeText, COLLAB_FRESH_MS } from '@/utils/collabWording.js'
 import { versionEntryState } from '@/utils/versionEntryState.js'
 import { createVersionExitGuard } from '@/utils/versionExitGuard.js'
-import { showSheet } from '@/utils/dialog.js'
+import { showSheet, showDialog } from '@/utils/dialog.js'
 import AvatarInitial from '@/components/account/AvatarInitial.vue'
 import { recordProjectVisit, getRecentProjectIds, syncRecentToMenuFetching } from '@/utils/recentProjects.js'
 import { markdownToPlainText } from '@/utils/markdownPlain.js'
@@ -2834,6 +2850,7 @@ import { clipboardBridgeMethods } from './clipboardBridge.js'
 import { ocrActionMethods } from './ocrActions.js'
 import { ocrCaptureMethods } from './ocrCapture.js'
 import { legalReferenceTabMethods } from './legalReferenceTab.js'
+import { fileCheckTabMethods } from './fileCheckTab.js'
 import { insightEntityTabMethods } from './insightEntityTab.js'
 import { welcomeTabMethods, WELCOME_TAB_ID, loadShowWelcomeOnStartup, saveShowWelcomeOnStartup } from './welcomeTab.js'
 import { calendarTabMethods } from './calendarTab.js'
@@ -2885,12 +2902,20 @@ export default {
   provide() {
     return {
       openLegalReferenceTab: (reference) => this.openLegalReferenceTab(reference),
+      // AI 面板核查表的「在标签页中打开」（dev-board#2460）
+      openFileCheckTab: (table) => this.openFileCheckTab(table),
       // AI 回答里的团队知识库引用 [[笔记名]]（A3，dev-board#1998）：点开就在知识库标签里打开那篇笔记
       openVaultNote: (target) => this.openVaultLinkFromChat(target, resolveVaultLink),
       // 团队知识库编辑器登记进 _plainTextRefs.vault：切项目 / 退出登录 / 退出应用的 flushDirtyEditors 一并落盘
       registerVaultEditor: (inst) => this.registerVaultEditor(inst),
       // 设置里改知识库位置前先存打开的笔记（同 dev-board#576 切身份先落盘）
       flushVaultEditor: () => this.flushVaultEditor(),
+      // 知识库笔记的「打开原文件」（dev-board#2472）：当前项目里直接开；别的项目走 leaveWorkbench 先落盘再跳过去
+      openVaultSourceFile: async (fileId, projectId) => {
+        if (fileId == null) return
+        if (projectId == null || String(projectId) === String(this.projectId)) return this.openPendingLocalFile(Number(fileId))
+        return this.leaveWorkbench(`/pages/project-overview/project-overview?id=${encodeURIComponent(projectId)}&openFileId=${encodeURIComponent(fileId)}`)
+      },
       // 团队知识库首次引导（dev-board#2007）：设置里「还没有，用 AI 整理」打开知识库标签的引导；
       // 引导完成后的下一步：问 AI 一个用得上知识库的问题、去团队页邀请同事
       openVaultOnboarding: () => {
@@ -2938,6 +2963,7 @@ export default {
     DocumentLinkPreview,
     InsightEntityDetailPane,
     LegalReferencePane,
+    FileCheckGrid,
     DdFilesPanel,
     ShareholderMeetingPanel,
     DdRequestEditor,
@@ -5428,6 +5454,7 @@ export default {
     // 「依据」实体详情标签（dev-board#541）
     ...insightEntityTabMethods,
     ...legalReferenceTabMethods,
+    ...fileCheckTabMethods,
     ...welcomeTabMethods,
     ...ddClientTabMethods,
     ...clientAgentTabMethods,
@@ -7150,13 +7177,17 @@ export default {
         activityTracker.start()
         this.isRecording = activityTracker.getRecordingState()
         if (this.isRecording) this.trackCurrentTab()
-        // 默认开启后第一次进项目：告知一次已在记录、在哪里关（dev-board#1890）
+        // 默认开启后第一次进项目：一句话告知，附一个就地关闭的勾选项（dev-board#1890；文案按 owner 定缩短，dev-board#2460）。
+        // 用勾选项而不是「取消」按钮当开关：Esc / 点遮罩都算取消，不能因此把记录关掉。
         if (this.isRecording && activityTracker.takeDefaultOnNotice()) {
-            uni.showModal({
+            showDialog({
                 title: this.$t('workbench.recordingDefaultOnTitle'),
                 content: this.$t('workbench.recordingDefaultOnBody'),
                 showCancel: false,
-                confirmText: this.$t('common.confirm')
+                optionLabel: this.$t('workbench.recordingDefaultOnTurnOff'),
+                optionChecked: false
+            }).then((r) => {
+                if (r && r.confirm && r.option === true && this.isRecording) this.toggleRecording()
             })
         }
     },
@@ -8252,9 +8283,11 @@ export default {
       if (!file || file.id == null || file.isFolder || file.type === 'folder') return
       this.openVaultSave({ fileId: file.id }, String(file.name || '').replace(/\.[^.]+$/, ''))
     },
-    onVaultSaved(entry) {
+    // 存好后留在原处（dev-board#2472）：对话框自己出「已存入 · 查看」提示条，点「查看」才打开知识库
+    onVaultSaved() {
       this.vaultSave = { visible: false, name: '', source: null }
-      uni.showToast({ title: this.$t('vault.savedToast'), icon: 'none' })
+    },
+    onVaultSavedView(entry) {
       if (entry && entry.path) this.openVaultTab({ path: entry.path })
     },
 

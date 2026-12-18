@@ -37,7 +37,7 @@ export const SINGLETON_TAB_TYPES = ['message-center', 'dd-client', 'client-agent
 /** 只在有项目时才有意义的标签（文件标签另判） */
 // 'plugin' is not project-only: global plugin views (Schedule, Venture AI) open without a project, and
 // reconcilePluginTabs drops project-scoped ones once the plugin list arrives (dev-board#2055).
-const PROJECT_ONLY_KINDS = ['file', 'dd-request', 'client-agent', 'diff', 'version-compare', 'version-text-diff', 'commit-history', 'insight-entity']
+const PROJECT_ONLY_KINDS = ['file', 'dd-request', 'client-agent', 'diff', 'version-compare', 'version-text-diff', 'commit-history', 'insight-entity', 'file-check']
 
 const NUMERIC_ID = /^[1-9][0-9]*$/
 
@@ -105,6 +105,10 @@ const SERIALIZERS = {
   'insight-entity': (t) => {
     const spec = plain(t.entitySpec)
     return spec ? { id: t.id, tabType: 'insight-entity', name: str(t.name), entitySpec: spec } : null
+  },
+  'file-check': (t) => {
+    const table = plain(t.fileCheck)
+    return table && Array.isArray(table.hits) ? { id: t.id, tabType: 'file-check', name: str(t.name), fileCheck: table } : null
   },
   'commit-history': (t) => ({ id: t.id, tabType: 'commit-history', name: str(t.name) }),
   diff: (t) => {
@@ -318,6 +322,7 @@ export const LOCALIZED_NAME_KEYS = {
   'admin-settings': 'workbench.settingsTabName',
   'commit-history': 'version.historyTabName',
   'builtin-workflow-settings': 'chat.builtinWorkflowsHeader',
+  'file-check': 'chat.fileCheckTabName',
 }
 
 export const BUILTIN_PLUGIN_LABEL_KEYS = {

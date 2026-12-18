@@ -82,6 +82,34 @@ description: 团队知识库（vault）领域。任务涉及本机 Markdown vaul
 
 地雷：源文件夹只读，测试 `originalFilesAreNeverModified` 守着（哈希 + mtime）；源文件夹不能在知识库里（`source_is_vault`），知识库在源文件夹里时跳过该子树。用户可见中文不出现 Markdown/索引 等词（`tests/vault/vault-onboarding-2007.test.mjs`）。
 
+## 搜索没命中的下一步（dev-board#2467，走查 VA6）
+- 左栏搜索只做精确匹配（「控制权」搜不到「控制权变动」）。没命中时 `VaultWorkspace` 写「没有完全匹配“…”的笔记。」并给「按意思问知识库」：经注入的 `askVaultAi`（project-overview provide，与首次引导同一入口）把 `vault.askVaultPrompt` 发给 AI，AI 用 `vault_search` / `vault_read` 检索作答。无项目态由 `resolveChatInterface` 提示需要先开项目。
+
+## 首页、已核 / 待核、存入（方案 A，dev-board#2472）
+
+| 文件 | 作用 |
+|---|---|
+| `service/vault/VaultReview.java` | front-matter 属性的纯函数：读写 `awd-*` 属性、分类（属性优先，否则顶层文件夹名）、`canCheck` |
+| `service/vault/VaultReviewService.java` | 团队信息（`fetchTeam()`，缓存 60 s）、首页清单、单篇 `meta`、`markChecked`（带期望版本写回） |
+| `service/vault/VaultAskService.java` | 首页的「问知识库」：≤40 篇且 ≤12 万字全读，否则检索前 8 篇；模型回 JSON `{answer, used[{path,where}], missing}`，不认识的路径丢掉；回包带 `total/read/readAll`（界面「查了全部 N 篇」）。也出存入时的 AI 摘要（失败 = 不加摘要照存） |
+| `service/vault/VaultClientNames.java` | 客户名称识别（公司后缀、简称「以下简称」、项目当事人）与替换为〔甲方名称〕/[Party A name]；`withShortForms` 补 4 字简称（文件名里常见） |
+| REST | `GET /home`、`GET /review?path`、`POST /review/check`、`POST /ask`、`POST /import-file/preview`；`/save`、`/import-file` 加分类与属性 |
+| 前端 | `components/vault/VaultHome.vue`（问答框 + 三栏 + 空态）、纯函数 `vaultHome.js`；`VaultWorkspace` 笔记头（标签 / 谁存谁核 / 打开原文件 / 标为已核）；`VaultSaveDialog` 重写（来源、客户名称、分类、存后提示条） |
+
+契约：
+- 属性键 `awd-review`（`checked`/`pending`，**没有即待核**）、`awd-category`、`awd-saved-by(-name)`、`awd-saved-at`、`awd-checked-by(-name)`、`awd-checked-at`、`awd-source`、`awd-source-file`、`awd-source-project`、`awd-names-replaced`。写在 Obsidian 兼容的 front-matter 里，预览时剥掉不显示。
+- 团队库：只有 OWNER/ADMIN 能标已核，且按账户 id 不能核自己存入的（后端 `self_check` → 403）；个人库本人可以核。
+- 团队库里来自客户项目、且识别到当事人名称的文件必须替换才能存（后端 `names_not_replaced`，前端「保存」禁用）。写进库的内容一律经 `VaultClientNames.scrub`：当事人 = 文中识别 + 项目登记的公司名（正文里没有也算，挡住空白模板）；正文、笔记名、来源都换全称、文中简称与 4 字简称（不取含省市区县等行政区划字的前缀，免得误伤「北京市海淀区人民法院」）；**团队库的 `awd-source` 只留替换过的文件名**，不写项目名、文件夹名（常带客户名称，项目已由 `awd-source-project` 记下）；团队库里笔记名与来源不论是否勾选都替换。AI 摘要在属性之后插入（`insertAfterProps`），源文件自带 front-matter 时不会被挤进正文。
+- `awd-source-file` / `awd-source-project` 是存入人本机数据库的 id，同步到同事机器上指向别的东西：团队库里「打开原文件」只给存入人显示。
+- AI 检索的目录行带 ` [checked]` / ` [pending]`，注入段要求优先用已核、用到待核时注明。
+- 笔记默认以预览（只读渲染）打开。
+
+地雷：
+- `<button>` 在 uni-h5 会被编译成带样式的 `uni-button`，用 `<component :is="'button'">`（`tests/design-system/no-literal-button.test.mjs` 守着），并补 `font-family: inherit`。
+- 跨项目「打开原文件」必须走 `leaveWorkbench`，不能裸 `uni.reLaunch`（`flush-dirty-editors.test.mjs` 守着）。
+- 状态写在 front-matter 里，能改文件的人（应用内编辑、Obsidian）都能改 `awd-review`；编辑已核笔记不会退回待核。目前是信任边界，后续若要收紧在 `VaultService.write` 里处理。
+- 隐藏窗口截图偶尔留下关闭弹窗的残影；`elementFromPoint` 查不到就是残影，强制重绘后再截。
+
 ## 已知地雷
 
 - 本机在含空格的 worktree 路径里跑 `mvn test` 会挂（surefire fork）；拷到无空格目录跑，见 KB `awd-ci-and-pr-hygiene`。

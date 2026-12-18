@@ -118,6 +118,7 @@ export default {
     "loadingDoc": "Memuatkan dokumen…",
     "initFailed": "Permulaan gagal",
     "bootFailed": "Enjin dokumen gagal dimulakan",
+    "noWebGLFailed": "Hidupkan pecutan perkakasan dalam pelayar anda untuk mengedit.",
     "loadFailed": "Gagal memuatkan dokumen",
     "fileMissingFailed": "Fail tiada lagi pada cakera",
     "downloadFailed": "Gagal membaca — pastikan perkhidmatan setempat sedang berjalan",

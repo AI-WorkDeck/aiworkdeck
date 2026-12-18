@@ -69,6 +69,7 @@
         <text class="model-footnote-line">{{ $t('chat.modelPriceLevelLegend') }}</text>
       </template>
       <text v-if="networkRegionBasis" class="model-footnote-line">{{ $t('chat.networkBasis', { basis: networkRegionBasis }) }}</text>
+      <text v-if="regionLimited" class="model-footnote-line model-region-note">{{ $t('chat.modelsRegionLimited') }}</text>
     </view>
   </view>
 </template>
@@ -92,6 +93,8 @@ export default {
     // GET /api/ai/models 的 priceDisplay 原样传入；旧后端没有这个字段时按美元标价
     priceDisplay: { type: Object, default: null },
     networkRegionBasis: { type: String, default: '' },
+    // GET /api/ai/models 的 regionLimited：后端因地区规则藏了闭源权重模型时为 true（item 302）
+    regionLimited: { type: Boolean, default: false },
     // 'down'：新对话页（输入框在上方）；'up'：对话中（输入框在底部）
     placement: { type: String, default: 'up' },
     // D38：清单为空时说哪种情况——'signin' 没登录 / 'loading' 加载中 / 'failed' 已登录但拿不到

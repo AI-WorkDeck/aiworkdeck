@@ -203,7 +203,9 @@ function silentPointerAnchor(range) {
 // edits may move a bookmark without invalidating its unchanged target text.
 function anchorEditError(name, range) {
   if (!String(name).startsWith(ANCHOR_PREFIX)) return null;
-  if (!anchorTexts.has(String(name)) || range.getString() !== anchorTexts.get(String(name))) {
+  // the anchor's text was recorded as final text; with the deletions hidden in the layout only (dev-board#2305's write
+  // route, the user's Final view) the range's own string still holds them
+  if (!anchorTexts.has(String(name)) || shownString(range) !== anchorTexts.get(String(name))) {
     return '锚点原文已变化或失效，未执行编辑；请重新 doc_find_text 核对上下文后再试';
   }
   return null;
@@ -332,11 +334,11 @@ function contextAround(range, radius) {
     s0 = range.getStart();
     b = t.createTextCursorByRange(s0);
     b.goLeft(n, true);
-    out.before = b.getString();
+    out.before = shownString(b);   // dev-board#2305: final text under layout hiding
     e0 = range.getEnd();
     a = t.createTextCursorByRange(e0);
     a.goRight(n, true);
-    out.after = a.getString();
+    out.after = shownString(a);
   } catch (e) { out.ctxErr = errStr(e); }
   finally { releaseUno(b, a, s0, e0, t); } // a live cursor is a mark the engine updates on every later edit (dev-board#2166)
   return out;
@@ -352,6 +354,21 @@ function paragraphTextOf(range) {
     cur.gotoStartOfParagraph(false);
     cur.gotoEndOfParagraph(true);
     return cur.getString();
+  } catch (e) { return null; }
+  finally { releaseUno(cur, s0, t); }
+}
+// dev-board#2305: the paragraph's final text for a write's read-back. With the deletions hidden in the layout only (the
+// user's Final view, or an AI write on the intact-model route) the model string still holds them, deleted words included.
+function finalParagraphTextOf(range) {
+  if (!layoutHidesChanges()) return paragraphTextOf(range);
+  let t = null, s0 = null, cur = null;
+  try {
+    t = range.getText();
+    s0 = range.getStart();
+    cur = t.createTextCursorByRange(s0);
+    cur.gotoStartOfParagraph(false);
+    cur.gotoEndOfParagraph(true);
+    return shownString(cur);
   } catch (e) { return null; }
   finally { releaseUno(cur, s0, t); }
 }
@@ -2669,7 +2686,7 @@ function verifySnapshot() {
   invalidateParaIndex(); // 写原语刚改过文档，段落索引不可信（modified 监听器之外再补一刀）
   try {
     const vc = ctrl.getViewCursor();
-    return { paragraphAfterEdit: paragraphTextOf(vc), selectedText: vc.getString() };
+    return { paragraphAfterEdit: finalParagraphTextOf(vc), selectedText: layoutHidesChanges() ? shownString(vc) : vc.getString() };
   } catch (e) { return {}; }
 }
 
@@ -8438,9 +8455,10 @@ const EXEC = {
     if (anchorError) return { success: false, error: anchorError, message: anchorError };
     // 只管 AI 锚点（与 anchorEditError 同口径）；插件自己的书签替换不受影响
     const around = String(p.anchor).startsWith(ANCHOR_PREFIX) ? contextAround(range, 200) : null;
-    const echo = around && outsideAnchorEcho(range.getString(), around.before, around.after, p.newText);
+    const shownAnchor = around ? shownString(range) : '';
+    const echo = around && outsideAnchorEcho(shownAnchor, around.before, around.after, p.newText);
     if (echo) {
-      const echoError = echoEditError(range.getString(), echo, paragraphTextOf(range));
+      const echoError = echoEditError(shownAnchor, echo, finalParagraphTextOf(range));
       return { success: false, error: echoError, message: echoError };
     }
     if (!selectVisibly(range)) return { success: false, message: 'could not select anchor: ' + p.anchor };
@@ -8450,8 +8468,8 @@ const EXEC = {
     // Keep the excerpt budget, but expose whether verification needs a full paragraph read.
     // (After a detour around a hidden deletion the anchor range can be dead: read the caret's paragraph.)
     let paragraph = '';
-    try { paragraph = paragraphTextOf(range) || ''; } catch (e) { paragraph = ''; }
-    if (!paragraph) { try { paragraph = paragraphTextOf(ctrl.getViewCursor()) || ''; } catch (e) { paragraph = ''; } }
+    try { paragraph = finalParagraphTextOf(range) || ''; } catch (e) { paragraph = ''; }
+    if (!paragraph) { try { paragraph = finalParagraphTextOf(ctrl.getViewCursor()) || ''; } catch (e) { paragraph = ''; } }
     return Object.assign({ success: true, anchor: p.anchor, newText: String(p.newText || '') },
       { paragraphAfterEdit: paragraph.slice(0, 200), paragraphAfterEditLength: paragraph.length,
         paragraphAfterEditTruncated: paragraph.length > 200 });
@@ -10058,7 +10076,8 @@ const EXEC = {
     // read the cell range again inside: the hidden-deletion detour may change the selection before calling this
     const r = acrossHiddenMark(function () {
       const c = cellTextSelection(vc);
-      try { (c || vc).setString(''); } finally { releaseUno(c); }
+      // dev-board#2305: with the deletions hidden in the layout only, delete just the text shown
+      try { if (!(layoutHidesChanges() && deleteShownOnly(c || vc))) (c || vc).setString(''); } finally { releaseUno(c); }
     }, '删除', true, true);
     if (r && r.success === false) return r;   // the selection moved: nothing was deleted, say so
     return Object.assign({ success: true, deletedText: had.slice(0, 200), deletedChars: had.length }, verifySnapshot());
@@ -12407,7 +12426,7 @@ const EXEC = {
         out.push(item);
       }
     } catch (e) { return { success: false, message: errStr(e) }; }
-    return { success: true, count: out.length, redlines: out };
+    return { success: true, count: out.length, redlines: out, agentModelRouteWrites: { total: agentModelRouteWrites.total, byAction: Object.assign({}, agentModelRouteWrites.byAction) } };
   },
   // [第 2 期 版本对比] 当前文档（新版）与 baseBytes（旧版）比较，产出修订标记。
   // 探针（lowa-e2e 组 13）已实证方向：产出「旧到新」的删/插修订，正文停在新版。
@@ -15737,6 +15756,40 @@ function wantsFinalText(action, p) {
   return !!(p && p.__agent) || FINAL_TEXT_ACTIONS.has(action) || (FINAL_VIEW_TEXT_ACTIONS.has(action) && layoutHidesChanges());
 }
 const AGENT_VIEW_EXEMPT = { set_revision_view: 1, export_document: 1, load_document: 1 };
+// dev-board#2305: AI writes addressed by an anchor or the selection. Reads add no undo step, so they keep the model route
+// below (paragraph numbers, offsets and match counts in final-text terms, dev-board#369). These writes run with every
+// deletion still in the model, the layout hiding them (Part 1's Final route): the shown-text write paths
+// (applyMinimalRedline, deleteShownOnly) then place each piece in the live text, and undo/redo replay in the same model.
+const AGENT_INTACT_WRITES = new Set(['replace_at_position', 'replace_selection', 'delete_selection']);
+// How often an AI write still took the model route (review asks to see it): by action, with the reason.
+const agentModelRouteWrites = { total: 0, byAction: {} };
+function noteAgentModelRouteWrite(action, why) {
+  agentModelRouteWrites.total++;
+  agentModelRouteWrites.byAction[action] = (agentModelRouteWrites.byAction[action] || 0) + 1;
+  log('AI write ' + action + ' takes the model route (' + why + ')');
+}
+function runAgentWriteWithModelIntact(action, fn) {
+  const model = xModel, hidden = layoutHidesChanges();
+  if (!hidden) {
+    const err = withViewOnlyChange(function () { return setLayoutShowChanges(false); });
+    if (!layoutHidesChanges()) { noteAgentModelRouteWrite(action, 'layout hiding unavailable: ' + (err || 'not applied')); return null; }
+  }
+  const restore = function () {
+    if (hidden || model !== xModel) return;
+    withViewOnlyChange(function () { setLayoutShowChanges(true); });
+    invalidateParaIndex();
+  };
+  let out;
+  try { out = fn(); } catch (e) { restore(); throw e; }
+  if (out && typeof out.then === 'function') {
+    const pending = out.then(function (r) { restore(); return r; }, function (e) { restore(); throw e; })
+      .finally(function () { if (agentViewPending === pending) agentViewPending = null; });
+    agentViewPending = pending;
+    return { value: pending };
+  }
+  restore();
+  return { value: out };
+}
 let agentViewPending = null;
 function runAgentCommandInMarginView(action, fn) {
   if (AGENT_VIEW_EXEMPT[action] || !isWriterDoc()) return fn();
@@ -15748,6 +15801,20 @@ function runAgentCommandInMarginView(action, fn) {
     return agentViewPending.then(resume, resume);
   }
   const before = revisionViewState().mode;
+  // A selection the user made in All Markup can hold another reviewer's deleted text the user sees: replacing it means
+  // replacing all of it (J-sel-repl.all wants 仲裁。第四条), which the shown-text path would trim. Today's route.
+  const intactWrite = AGENT_INTACT_WRITES.has(action) && !(action === 'replace_selection' && !layoutHidesChanges());
+  if (before === 'all' && intactWrite) {
+    const intact = runAgentWriteWithModelIntact(action, fn);
+    if (intact) return intact.value;
+  } else if (before === 'all' && AGENT_INTACT_WRITES.has(action)) {
+    noteAgentModelRouteWrite(action, 'selection replace in All Markup');
+  } else if (before !== 'all' && AGENT_INTACT_WRITES.has(action)) {
+    noteAgentModelRouteWrite(action, 'view ' + before + ' (engine part 2, dev-board#2237)');
+  } else if (!FINAL_TEXT_READ_ACTIONS.has(action) && hasAnyRedline()) {
+    // paragraph-number / offset writes (modify_paragraph, insert_paragraph_after, …) keep today's route
+    noteAgentModelRouteWrite(action, 'addressed by paragraph number or offset');
+  }
   // 只读命令遇到零修订时，最终文本就是当前文本；写命令可能在这次执行中产生
   // 第一条删除修订，不能跳过，否则验证回读仍含旧字（dev-board#1082）。这一趟
   // 往返并不便宜：两次模型属性写 + 两次 invalidateParaIndex（下一

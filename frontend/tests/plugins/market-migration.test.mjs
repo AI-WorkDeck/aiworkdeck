@@ -45,12 +45,12 @@ test('builtinWorkflow skills are hidden from installedRows in lazy mode', () => 
 
 test('ChatInterface builtin workflows fold like Jev with Advanced settings, more button, right-click menu, and workspace version manager', () => {
   const chatSource = readFileSync(new URL('../../src/components/ChatInterface.vue', import.meta.url), 'utf8')
-  // 空会话态的工作流直接摆成卡片（empty-workflow-card）；会话中的输入区仍是「高级设置」里的折叠区
-  assert.ok(chatSource.includes('empty-workflow-card'))
-  assert.ok(chatSource.includes('<details class="builtin-workflows-fold builtin-workflows-fold-bottom"'))
-  assert.ok(chatSource.includes('builtin-workflows-summary'))
-  assert.ok(chatSource.includes('builtin-workflows-adv-btn'))
-  assert.ok(chatSource.includes('builtin-workflow-more-btn'))
+  // 第一屏的「审合同并修订」就是合同审查工作流，右键照样切版本；其余版本入口在技能下拉的工作流药丸（dev-board#2460）
+  assert.ok(chatSource.includes('@contextmenu.prevent.stop="task.workflow && openBuiltinWorkflowContextMenu($event, task.workflow)"'))
+  assert.ok(chatSource.includes("builtinQuickWorkflows.value.find(w => w.id === 'contract-review')"))
+  assert.ok(chatSource.includes('skill-builtin-pill-more'))
+  // 「编辑规则」收进右上角「⋯」
+  assert.ok(chatSource.includes('@edit-rules="showMoreMenu = false; openBuiltinWorkflowEditor('))
   assert.ok(chatSource.includes('@contextmenu.prevent.stop="openBuiltinWorkflowContextMenu($event, bw)"'))
   assert.ok(chatSource.includes('bw-context-menu'))
   const editorSource = readFileSync(new URL('../../src/components/BuiltinWorkflowEditor.vue', import.meta.url), 'utf8')

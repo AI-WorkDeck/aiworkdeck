@@ -118,6 +118,7 @@ export default {
     "loadingDoc": "Memuat dokumen…",
     "initFailed": "Inisialisasi gagal",
     "bootFailed": "Mesin dokumen gagal dimulai",
+    "noWebGLFailed": "Aktifkan akselerasi perangkat keras di browser Anda untuk mengedit.",
     "loadFailed": "Gagal memuat dokumen",
     "fileMissingFailed": "Berkas tidak lagi ada di disk",
     "downloadFailed": "Pembacaan gagal — pastikan layanan lokal sedang berjalan",

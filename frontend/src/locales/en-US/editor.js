@@ -120,6 +120,7 @@ export default {
     loadingDoc: 'Loading document…',
     initFailed: 'Initialization failed',
     bootFailed: 'The document engine failed to start',
+    noWebGLFailed: 'Turn on hardware acceleration in your browser to edit.',
     loadFailed: 'Failed to load the document',
     fileMissingFailed: 'The file is no longer on disk',
     downloadFailed: 'Read failed — make sure the local service is running',

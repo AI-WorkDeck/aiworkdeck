@@ -7,7 +7,13 @@ import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.LangText;
 import com.checkba.service.ProjectFileAccessService;
+import com.checkba.model.entity.Project;
+import com.checkba.repository.ProjectRepository;
+import com.checkba.service.vault.VaultAskService;
+import com.checkba.service.vault.VaultClientNames;
 import com.checkba.service.vault.VaultDocumentConverter;
+import com.checkba.service.vault.VaultReview;
+import com.checkba.service.vault.VaultReviewService;
 import com.checkba.service.vault.VaultEventService;
 import com.checkba.service.vault.VaultOnboardingService;
 import com.checkba.service.vault.VaultPaths;
@@ -32,7 +38,9 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -50,13 +58,17 @@ public class VaultController {
     private final ProjectFileAccessService fileAccess;
     private final VaultSyncService sync;
     private final VaultOnboardingService onboarding;
+    private final VaultReviewService review;
+    private final VaultAskService asker;
+    private final ProjectRepository projects;
 
     @Value("${security.local-mode:false}")
     private boolean localMode;
 
     public VaultController(VaultService vault, VaultEventService events, VaultDocumentConverter converter,
                            ProjectFileRepository files, ProjectFileAccessService fileAccess, VaultSyncService sync,
-                           VaultOnboardingService onboarding) {
+                           VaultOnboardingService onboarding, VaultReviewService review, VaultAskService asker,
+                           ProjectRepository projects) {
         this.vault = vault;
         this.events = events;
         this.converter = converter;
@@ -64,6 +76,9 @@ public class VaultController {
         this.fileAccess = fileAccess;
         this.sync = sync;
         this.onboarding = onboarding;
+        this.review = review;
+        this.asker = asker;
+        this.projects = projects;
     }
 
     @FunctionalInterface
@@ -90,7 +105,7 @@ public class VaultController {
             HttpStatus status = switch (e.code()) {
                 case "not_found" -> HttpStatus.NOT_FOUND;
                 case "exists", "confirm_non_empty", "busy" -> HttpStatus.CONFLICT;
-                case "forbidden" -> HttpStatus.FORBIDDEN;
+                case "forbidden", "self_check" -> HttpStatus.FORBIDDEN;
                 default -> HttpStatus.BAD_REQUEST;
             };
             return error(status, e.code(), e.getMessage());
@@ -223,30 +238,165 @@ public class VaultController {
         return handle(sid, u -> vault.search(q, limit));
     }
 
-    /** 「存入 vault」：AI 回答等现成 Markdown。重名自动加序号，返回实际路径。 */
+    /** 「存入 vault」：AI 回答等现成 Markdown。重名自动加序号，返回实际路径。存入即为「待核」（dev-board#2472）。 */
     @PostMapping("/save")
     public ResponseEntity<Map<String, Object>> save(@RequestHeader(value = "X-Session-Id", required = false) String sid,
                                                     @RequestBody Map<String, Object> body) {
-        return handle(sid, u -> vault.createUnique(str(body, "folder"), str(body, "name"), str(body, "markdown")));
+        return handle(sid, u -> {
+            String category = category(body);
+            String markdown = VaultReview.withProps(str(body, "markdown"), review.savedProps(category, null, null, null, false));
+            return vault.createUnique(folderFor(body, category), str(body, "name"), markdown);
+        });
     }
 
-    /** 「存入 vault」：项目里的文档，转成 Markdown 后存入。需对该文件有读权限。 */
+    /**
+     * 存入前的预览（dev-board#2472）：来源（项目 / 文件夹 / 文件名）与文件里出现的当事人名称，
+     * 对话框据此写「来自：…」并要求存到团队时先替换客户名称。只读。
+     */
+    @PostMapping("/import-file/preview")
+    public ResponseEntity<Map<String, Object>> importPreview(@RequestHeader(value = "X-Session-Id", required = false) String sid,
+                                                             @RequestBody Map<String, Object> body) {
+        return handle(sid, u -> {
+            ProjectFile file = readableFile(body, u);
+            String markdown = converter.toMarkdown(file);
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("source", sourceLabel(file));
+            out.put("fromProject", file.getProjectId() != null);
+            List<VaultClientNames.Party> parties = VaultClientNames.detect(markdown, projectNames(file));
+            out.put("names", partyNames(parties));
+            // 替换后的建议名称：文件名里的客户简称也换掉，免得名称把客户带进团队知识库
+            String base = file.getName() == null ? "" : file.getName().replaceFirst("\\.[^.]+$", "");
+            out.put("suggestedName", VaultClientNames.replace(base, VaultClientNames.withShortForms(
+                    VaultClientNames.withProjectCompanies(parties, projectNames(file))), LangText.isEnglish()));
+            out.put("team", review.team());
+            return out;
+        });
+    }
+
+    /**
+     * 「存入 vault」：项目里的文档，转成 Markdown 后存入。需对该文件有读权限。
+     * replaceNames 时把文件里出现的当事人名称换成〔甲方名称〕等；AI 摘要放在最前面（失败就不带摘要）；
+     * 存入即为「待核」，记下存入人与来源（dev-board#2472）。
+     */
     @PostMapping("/import-file")
     public ResponseEntity<Map<String, Object>> importFile(@RequestHeader(value = "X-Session-Id", required = false) String sid,
                                                           @RequestBody Map<String, Object> body) {
         return handle(sid, u -> {
-            Long fileId = parseLong(str(body, "fileId"));
-            ProjectFile file = files.findById(fileId).orElse(null);
-            if (file == null || !fileAccess.canRead(file, u)) {
-                throw new VaultService.VaultException("forbidden", LangText.of("无权读取该文件", "No access to this file"));
-            }
-            // dev-board#2084: 知识库会被搭进客户问答助手（案件库），AI 助手文件不许存进去。
-            if (com.checkba.service.AiAssistantFiles.contains(file, files)) {
-                throw new VaultService.VaultException("forbidden", com.checkba.service.AiAssistantFiles.refusal());
-            }
+            ProjectFile file = readableFile(body, u);
             String markdown = converter.toMarkdown(file);
-            return vault.createUnique(str(body, "folder"), str(body, "name"), markdown);
+            boolean replace = Boolean.TRUE.equals(body.get("replaceNames"));
+            List<VaultClientNames.Party> parties = VaultClientNames.detect(markdown, projectNames(file));
+            boolean english = LangText.isEnglish();
+            // 团队知识库里，来自客户项目且文件里有当事人名称的，必须先替换（GM 2026-12-17：团队库没有「只给自己」）
+            if (!replace && review.team().team() && file.getProjectId() != null && !parties.isEmpty()) {
+                throw new VaultService.VaultException("names_not_replaced",
+                        LangText.of("存到团队前要先替换客户名称", "Replace client names before saving to the team"));
+            }
+            boolean team = review.team().team();
+            VaultClientNames.Scrubbed clean = VaultClientNames.scrub(markdown, str(body, "name"), file.getName(),
+                    sourceLabel(file), parties, projectNames(file), team, replace, english);
+            String summary = asker.summary(u, clean.markdown());
+            if (clean.replaced() && summary != null) summary = VaultClientNames.replace(summary, clean.bodyParties(), english);
+            String summaryLine = summary == null || summary.isBlank() ? null
+                    : "> " + LangText.of("**AI 摘要**：", "**AI summary**: ") + summary.replace("\n", " ").replace("\r", " ");
+            String category = category(body);
+            // 先加属性再把摘要插到 front-matter 之后：源文件是带 front-matter 的 .md 时，摘要不会把它挤进正文
+            String content = VaultReview.withProps(clean.markdown(),
+                    review.savedProps(category, clean.source(), file.getId(), file.getProjectId(), clean.replaced()));
+            if (summaryLine != null) content = VaultReview.insertAfterProps(content, summaryLine);
+            return vault.createUnique(folderFor(body, category), clean.name(), content);
         });
+    }
+
+    // ---------------------------------------------------------------- 首页、问知识库、已核（dev-board#2472）
+
+    @GetMapping("/home")
+    public ResponseEntity<Map<String, Object>> home(@RequestHeader(value = "X-Session-Id", required = false) String sid) {
+        return handle(sid, u -> review.home());
+    }
+
+    @GetMapping("/review")
+    public ResponseEntity<Map<String, Object>> noteReview(@RequestHeader(value = "X-Session-Id", required = false) String sid,
+                                                          @RequestParam("path") String path) {
+        return handle(sid, u -> review.meta(path));
+    }
+
+    @PostMapping("/review/check")
+    public ResponseEntity<Map<String, Object>> markChecked(@RequestHeader(value = "X-Session-Id", required = false) String sid,
+                                                           @RequestBody Map<String, Object> body) {
+        return handle(sid, u -> review.markChecked(str(body, "path")));
+    }
+
+    @PostMapping("/ask")
+    public ResponseEntity<Map<String, Object>> ask(@RequestHeader(value = "X-Session-Id", required = false) String sid,
+                                                   @RequestBody Map<String, Object> body) {
+        return handle(sid, u -> {
+            try {
+                return asker.ask(u, str(body, "question"));
+            } catch (VaultService.VaultException e) {
+                throw e;
+            } catch (Exception e) {
+                // 模型不可用（未登录、额度、网络）：原因原样给界面，问题留在框里可以再问
+                throw new VaultService.VaultException("ai_unavailable", e.getMessage() == null ? e.toString() : e.getMessage());
+            }
+        });
+    }
+
+    private ProjectFile readableFile(Map<String, Object> body, Long u) {
+        Long fileId = parseLong(str(body, "fileId"));
+        ProjectFile file = files.findById(fileId).orElse(null);
+        if (file == null || !fileAccess.canRead(file, u)) {
+            throw new VaultService.VaultException("forbidden", LangText.of("无权读取该文件", "No access to this file"));
+        }
+        // dev-board#2084: 知识库会被搭进客户问答助手（案件库），AI 助手文件不许存进去。
+        if (com.checkba.service.AiAssistantFiles.contains(file, files)) {
+            throw new VaultService.VaultException("forbidden", com.checkba.service.AiAssistantFiles.refusal());
+        }
+        return file;
+    }
+
+    private static String category(Map<String, Object> body) {
+        String c = str(body, "category");
+        return VaultReview.TEMPLATE.equals(c) || VaultReview.GUIDE.equals(c) || VaultReview.MEMO.equals(c) ? c : null;
+    }
+
+    /** 选了分类就放进对应的分类文件夹（按当前界面语言命名）；没选分类沿用旧的 folder 参数。 */
+    private static String folderFor(Map<String, Object> body, String category) {
+        String f = VaultReview.folderFor(category, LangText.isEnglish());
+        return f.isEmpty() ? str(body, "folder") : f;
+    }
+
+    /** 「项目名 / 文件夹 / 文件名」。 */
+    private String sourceLabel(ProjectFile file) {
+        List<String> parts = new ArrayList<>();
+        parts.add(file.getName());
+        Long parent = file.getParentId();
+        for (int i = 0; parent != null && i < 12; i++) {
+            ProjectFile p = files.findById(parent).orElse(null);
+            if (p == null) break;
+            parts.add(0, p.getName());
+            parent = p.getParentId();
+        }
+        if (file.getProjectId() != null) {
+            projects.findById(file.getProjectId()).map(Project::getName).ifPresent(n -> parts.add(0, n));
+        }
+        return String.join(" / ", parts);
+    }
+
+    private List<String> projectNames(ProjectFile file) {
+        List<String> out = new ArrayList<>();
+        if (file.getProjectId() == null) return out;
+        projects.findById(file.getProjectId()).ifPresent(p -> {
+            if (p.getListedCompanyName() != null) out.add(p.getListedCompanyName());
+            if (p.getTargetCompanyName() != null) out.add(p.getTargetCompanyName());
+        });
+        return out;
+    }
+
+    private static List<String> partyNames(List<VaultClientNames.Party> parties) {
+        List<String> out = new ArrayList<>();
+        for (VaultClientNames.Party p : parties) out.add(p.aliases().isEmpty() ? p.name() : p.name() + "（" + String.join("、", p.aliases()) + "）");
+        return out;
     }
 
     // ---------------------------------------------------------------- 首次引导（dev-board#2007）

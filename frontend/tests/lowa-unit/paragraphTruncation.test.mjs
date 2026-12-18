@@ -12,7 +12,7 @@ function workerMethods(paragraph) {
     xModel: { createSearchDescriptor: () => ({ setSearchString() {}, setPropertyValue() {} }),
       findFirst: () => ({ getString: () => '旧' }), findNext: () => null, setPropertyValue() {} },
     anchorBookmark: () => 'anchor', contextAround: () => ({ before: '', after: '' }),
-    paragraphTextOf: () => paragraph,
+    paragraphTextOf: () => paragraph, finalParagraphTextOf: () => paragraph,   // dev-board#2305: the write's read-back
     anchorRange: () => ({ getString: () => '旧' }), anchorEditError: () => null, outsideAnchorEcho: () => null, ANCHOR_PREFIX: '__ai_anchor_', selectVisibly: () => true, applyMinimalRedline: () => true, hiddenViewTracked: () => false,
   })
   vm.runInContext(source.slice(source.indexOf('function rangeCrossesHiddenDeletion'), source.indexOf('// A failed or missing read counts as a break')), realm)   // real range writer, plain path (db#2244)

@@ -32,50 +32,54 @@ try {
           document.documentElement.dataset.theme = theme
           if (empty) window.chat.loadMessages('synthetic-empty', [])
         }, { theme, empty })
-        await page.waitForSelector('.composer-advanced-summary')
-        const wrapper = empty ? '.empty-middle-section' : '.input-area-wrapper'
-        assert.equal(await page.$eval('.composer-advanced-settings', el => el.open), false)
-        for (const selector of ['.builtin-workflows-summary', '.suggestion-toggle', '.decision-assist-summary']) assert.equal(await visible(selector), false)
-        const before = await page.$eval('.decision-assist-switch', el => el.getAttribute('aria-checked'))
+        // dev-board#2460：工作方式、模型、编辑规则、高级设置都在右上角「⋯」里，默认收起
+        await page.waitForSelector('.chat-more-btn')
+        assert.equal(await page.$('.chat-more-menu'), null)
+        for (const selector of ['.suggestion-toggle', '.decision-assist-summary']) assert.equal(await page.$(selector), null, `${selector} 不常驻`)
         for (const key of ['Enter', 'Space']) {
-          await page.focus('.composer-advanced-summary')
+          await page.focus('.chat-more-btn')
           await page.keyboard.press(key)
-          assert.equal(await page.$eval('.composer-advanced-settings', el => el.open), true)
-          assert.equal(await page.$eval('.decision-assist-switch', el => el.getAttribute('aria-checked')), before, 'opening settings never enables Jev')
-          await page.keyboard.press(key)
-          assert.equal(await page.$eval('.composer-advanced-settings', el => el.open), false)
+          await page.waitForSelector('.chat-more-menu')
+          await page.keyboard.press('Escape')
+          await page.waitForFunction(() => !document.querySelector('.chat-more-menu'))
         }
-        await page.evaluate(() => document.activeElement?.blur())
-        await (await page.$(wrapper)).screenshot({ path: `/tmp/awd-advanced-${lang}-${theme}-${empty ? 'empty' : 'conversation'}-closed.png` })
-        await page.click('.composer-advanced-summary')
-        // 空会话态的内置工作流已是输入框下的卡片；会话中仍在高级设置里的折叠区
-        if (empty) assert.equal(await visible('.empty-workflow-card'), true)
-        for (const selector of [...(empty ? [] : ['.builtin-workflows-summary']), '.suggestion-toggle', '.decision-assist-summary']) assert.equal(await visible(selector), true)
-        if (!empty) {
-          await page.click('.builtin-workflows-summary')
-          assert.equal(await page.$eval('.builtin-workflows-fold', el => el.open), true)
-          await page.click('.builtin-workflows-summary')
+        // Esc from inside the menu puts focus back on the ⋯ button
+        await page.click('.chat-more-btn')
+        await page.waitForSelector('.chat-more-menu')
+        assert.equal(await page.$eval('.chat-more-menu', el => el.getAttribute('role')), 'dialog')
+        await page.focus('.more-rules')
+        await page.keyboard.press('Escape')
+        await page.waitForFunction(() => !document.querySelector('.chat-more-menu'))
+        assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.classList.contains('chat-more-btn')), true, 'focus returns to ⋯')
+        if (empty) assert.equal(await page.$eval('[data-home-task="review"]', el => el.getAttribute('role')), null, 'home tasks stay buttons')
+        await page.click('.chat-more-btn')
+        await page.waitForSelector('.chat-more-menu')
+        const before = await page.$eval('.decision-assist-switch', el => el.getAttribute('aria-checked'))
+        for (const selector of ['[data-more-mode="PLAN"]', '[data-more-mode="ASK"]', '.more-model-btn', '.more-rules', '.decision-assist-summary']) assert.equal(await visible(selector), true, selector)
+        if (await page.$('.suggestion-toggle')) {
+          const suggestionBefore = await page.$eval('.suggestion-toggle', el => el.getAttribute('aria-pressed'))
+          await page.click('.suggestion-toggle')
+          assert.notEqual(await page.$eval('.suggestion-toggle', el => el.getAttribute('aria-pressed')), suggestionBefore)
+          await page.click('.suggestion-toggle')
         }
-        const suggestionBefore = await page.$eval('.suggestion-toggle', el => el.getAttribute('aria-pressed'))
-        await page.click('.suggestion-toggle')
-        assert.notEqual(await page.$eval('.suggestion-toggle', el => el.getAttribute('aria-pressed')), suggestionBefore)
-        await page.click('.suggestion-toggle')
-        await page.click('.suggestion-settings summary')
-        assert.equal(await visible('.suggestion-settings p'), true)
-        await page.click('.suggestion-settings summary')
         await page.click('.decision-assist-summary')
         assert.equal(await visible('.decision-assist-switch'), true)
-        assert.equal(await page.$eval('.decision-assist-switch', el => el.getAttribute('aria-checked')), before)
+        assert.equal(await page.$eval('.decision-assist-switch', el => el.getAttribute('aria-checked')), before, 'opening settings never enables Jev')
         await page.click('.decision-assist-summary')
         for (const width of [320, 350, 420]) {
           await page.setViewport({ width, height: 900, deviceScaleFactor: 2 })
-          assert.ok(await page.$eval('.composer-advanced-settings', el => el.scrollWidth <= el.clientWidth + 1), `${lang} ${theme} ${empty} ${width}`)
+          assert.ok(await page.evaluate(() => {
+            const shell = document.querySelector('.chat-interface').getBoundingClientRect()
+            const menu = document.querySelector('.chat-more-menu').getBoundingClientRect()
+            return menu.left >= shell.left - 1 && menu.right <= shell.right + 1
+          }), `${lang} ${theme} ${empty} ${width}: menu stays inside the panel`)
+          assert.ok(await page.$eval('.chat-more-menu', el => el.scrollWidth <= el.clientWidth + 1), `${lang} ${theme} ${empty} ${width}`)
         }
-        await (await page.$('.composer-advanced-settings')).screenshot({ path: `/tmp/awd-advanced-${lang}-${theme}-${empty ? 'empty' : 'conversation'}-open.png` })
-        const advSelector = empty ? '.empty-workflows-link' : '.builtin-workflows-adv-btn'
-        assert.equal((await page.$eval(advSelector, el => el.textContent)).trim(), lang === 'zh-CN' ? '编辑规则' : 'Edit rules')
-        await page.click(advSelector)
+        await page.screenshot({ path: `/tmp/awd-more-${lang}-${theme}-${empty ? 'empty' : 'conversation'}-open.png` })
+        assert.equal((await page.$eval('.more-rules', el => el.textContent)).trim(), lang === 'zh-CN' ? '编辑审查规则…' : 'Edit review rules…')
+        await page.click('.more-rules')
         await page.waitForSelector('.bw-editor-dialog')
+        assert.equal(await page.$('.chat-more-menu'), null, 'menu closes when rules open')
         assert.ok(await page.$('.fixture-workflow-tab .bw-editor-dialog'), 'rules open in the workspace host')
         assert.equal(await page.$('.chat-interface .bw-editor-dialog'), null, 'editor is outside the narrow chat')
         for (const width of [320, 600, 1000]) {
@@ -87,5 +91,5 @@ try {
     }
   }
   assert.deepEqual(errors, [])
-  console.log('PASS: advanced settings default collapse, mouse/Enter/Space, three settings reachable, Jev consent unchanged, edit rules, empty/conversation layouts, bilingual themes, 320/350/420px')
+  console.log('PASS: more menu default closed, Enter/Space/Esc, mode/model/rules/settings reachable, Jev consent unchanged, edit rules, empty/conversation layouts, bilingual themes, 320/350/420px')
 } finally { await browser.close(); await server.close() }

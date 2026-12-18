@@ -89,7 +89,7 @@ class VaultKnowledgeServiceTest {
         assertTrue(block.contains("共 4 篇"), block);
         assertFalse(block.contains("<vault_note"), block);
         // 关键词接不住的口语问题：目录让模型按语义自己挑笔记去读
-        assertTrue(block.contains("- 经验/诉前保全.md [[诉前保全]] — 申请诉前保全时担保一律用保险公司保函，费率约千分之一。"), block);
+        assertTrue(block.contains("- 经验/诉前保全.md [[诉前保全]] [pending] — 申请诉前保全时担保一律用保险公司保函，费率约千分之一。"), block);
         assertTrue(block.contains("vault_read"), block);
     }
 

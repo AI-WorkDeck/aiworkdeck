@@ -106,7 +106,7 @@ public class ToolDisclosurePolicy {
      * {@code ToolDisclosurePolicyTest.corePerSessionIsSmallAndComplete} 打印并钉住。
      */
     static final Set<String> CORE = java.util.Collections.unmodifiableSet(new LinkedHashSet<>(java.util.Arrays.asList(
-            // ==================== 通用段：任何会话都要有（22 个）====================
+            // ==================== 通用段：任何会话都要有（23 个）====================
             // —— 目录入口与编排：少了 list_tools 整套机制就没有入口；ask_user 是「拿不准先问」
             //    的唯一入口（dev-board#868），藏进目录里等于让模型先查目录才能想起来问；
             //    use_skill 是模型自己切到专门流程的入口（dev-board#1065），与 list_tools 的 skill 目录配套 ——
@@ -117,6 +117,8 @@ public class ToolDisclosurePolicy {
             // 所以纯对话与 Office 任务窗格会话也不必为「这是什么文件」先查一次目录（#1064 实测病灶）。
             // read_document 已删除（V3，Java 方法仅供内部调用），入口统一是 extract_file_text。
             "doc_list_project_files", "search_project_files", "search_project_content", "extract_file_text",
+            // 问一批文件时逐份读完（dev-board#2467）：常驻规则点名它，首轮就得在清单里（P7 契约）
+            "review_files",
             "write_docx",
             // 跨文件硬规则要求先列后读；reference 没有关键词预放回，不能再让模型先查目录。
             "ref_list", "ref_read",

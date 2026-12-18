@@ -1749,4 +1749,28 @@ class ChatModelFactoryTest {
             });
         }
     }
+
+    // ---------------- closed-weight region rule (item 302): the final guard before any request ----------------
+
+    @Test
+    @DisplayName("item 302: BYOK is not gated — a closed-weight pick is sent as chosen, whatever the region")
+    void byokIsNotGated() {
+        setDbProvider("OPENROUTER");
+        for (AiRegionPolicy p : java.util.List.of(AiRegionFixtures.observed("HK"), AiRegionPolicy.withDefaults())) {
+            factory.setAiRegionPolicyForTest(p);
+            assertEquals("anthropic/claude-sonnet-5.5", factory.resolveTarget("anthropic/claude-sonnet-5.5", false).modelId());
+        }
+    }
+
+    @Test
+    @DisplayName("item 302: platform channel without a catalogue — switch off sends the intl default, switch on + US keeps the pick")
+    void platformFinalGuardFollowsTheSwitchAndCountry() {
+        setDbProvider("AWD_CLOUD");
+        factory.setAiRegionPolicyForTest(AiRegionFixtures.observed("US"));
+        assertEquals("deepseek/deepseek-v4-pro", factory.resolveTarget("~anthropic/claude-sonnet-latest", false).modelId());
+        factory.setAiRegionPolicyForTest(AiRegionFixtures.observed("HK", "anthropic"));
+        assertEquals("deepseek/deepseek-v4-pro", factory.resolveTarget("anthropic/claude-sonnet-5.5", false).modelId());
+        factory.setAiRegionPolicyForTest(AiRegionFixtures.observed("US", "anthropic"));
+        assertEquals("anthropic/claude-sonnet-5.5", factory.resolveTarget("anthropic/claude-sonnet-5.5", false).modelId());
+    }
 }

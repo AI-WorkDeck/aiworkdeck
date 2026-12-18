@@ -30,6 +30,8 @@
 // session.webRequest.onHeadersReceived on a dedicated partition). boot() throws
 // early with a clear message if it is not.
 
+import { hasEngineWebGL, noWebGLError } from './zetaOfficeWebGL.js'
+
 const DEFAULT_SOFFICE_BASE_URL = 'https://cdn.zetaoffice.net/zetaoffice_latest/'
 
 // fontconfig 比较族名时忽略大小写与空白（FcStrCmpIgnoreBlanksAndCase），跳过判定同口径
@@ -362,6 +364,11 @@ export function bootZetaOffice(options = {}) {
       'bootZetaOffice: page is not cross-origin isolated (SharedArrayBuffer unavailable). ' +
       'Serve with COOP:same-origin + COEP:require-corp headers ' +
       '(spike: node serve.mjs; product: Electron onHeadersReceived).'))
+  }
+  // 没有 WebGL 引擎画不出来，也会在编辑时崩掉（dev-board#2491）：不启动，带码失败。
+  if (!hasEngineWebGL(options.createProbeCanvas)) {
+    log('WebGL unavailable — engine not started')
+    return Promise.reject(noWebGLError())
   }
 
   // HIGH（审计 dev-board#74）：the executor below used to be `async (resolve, reject) => {...}`

@@ -756,9 +756,10 @@ export default {
         const got = this.compatVerification
           ? { token: `local:${this.compatChallenge.id}:${this.compatAnswer.trim()}` }
           : await acquireOrFallback(() => this.acquireCaptchaToken(),
-            { desktop: isDesktopHost(), provider: (this.captcha && this.captcha.provider) || (this.captchaFailure && this.captchaFailure.provider) })
+            { desktop: isDesktopHost(), provider: (this.captcha && this.captcha.provider) || (this.captchaFailure && this.captchaFailure.provider),
+              isReady: () => !!(this.captcha && typeof this.captcha.isReady === 'function' && this.captcha.isReady()) })
         if (got.fallback) {
-          // 桌面端 Turnstile 3 秒内没给出通过的 token：自动换成兼容验证，提示用户输入图片字符后再发
+          // 桌面端 Turnstile 3 秒内没加载出来，或加载了却没给出通过的 token：自动换成兼容验证，提示用户输入图片字符后再发
           this.sendingCode = false
           await this.loadCompatChallenge()
           if (this.compatChallenge) this.errorMsg = this.$t('onboarding.unlock.compatAuto')

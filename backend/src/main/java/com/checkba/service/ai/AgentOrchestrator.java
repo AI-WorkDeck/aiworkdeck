@@ -61,7 +61,9 @@ public class AgentOrchestrator {
     static final Set<String> ALWAYS_VAULT_TOOLS = Set.of("vault_search", "vault_read");
     static final Set<String> ASK_READ_TOOLS = Set.of("memory_list", "memory_read", "memory_search",
             "vault_search", "vault_read",
-            "version_status", "version_history", "version_changes", "extract_file_text", "list_attached_files");
+            "version_status", "version_history", "version_changes", "extract_file_text", "list_attached_files",
+            // 问一批文件时逐份读完（dev-board#2467）：只读，问答模式也要能用
+            "review_files");
     /**
      * Agent/Plan 回合里 skill 收窄时仍补回的 Markdown 记忆工具（dev-board#798 的原始语义：
      * skill 白名单不许把记忆能力藏掉）。没被 skill 收窄的回合只补只读的三个（{@link #ASK_MEMORY_TOOLS}，
@@ -418,6 +420,8 @@ public class AgentOrchestrator {
         boolean relistNudged;
         /** 活跃文档被截断时的全文结论闸（dev-board#1902）。 */
         final ReviewCoverageGate coverage = new ReviewCoverageGate();
+        /** 文件覆盖闸（dev-board#2467）：没逐份读完不许说「共 N 份」，逐份核查后第一行写覆盖情况。 */
+        final FileCoverageGate fileCoverage = new FileCoverageGate();
         /** 本轮是否已成功落盘记忆（save_memory / memory_write），供「记住」硬保险判定。 */
         volatile boolean memorySaved;
         /** 「记住」硬保险每轮最多补救一次。 */
@@ -463,6 +467,13 @@ public class AgentOrchestrator {
         int malformedToolRounds;
         // One tool-free completion round after a document stream omitted its chat summary.
         boolean documentSummaryOnly;
+        // dev-board#2413: a streamed body is in the document; rounds the model spent on tools after it (self-review cap)
+        boolean streamBodyWritten;
+        int roundsAfterStreamBody;
+        // dev-board#2435: the closing note came back in Chinese for a request without Han characters; one tool-free
+        // rewrite round in the user's language (the summary-only machinery, without its fallback text)
+        boolean languageRewrite;
+        boolean languageChecked;
         // The summary-only round answered with a tool call once already; the next one is final (dev-board#2229).
         boolean documentSummaryRetried;
         // 流式写入轮一个字正文都没落进文档的悄悄重试已用掉（dev-board#2238）：再空一次就是真错误，结束本轮
@@ -2010,6 +2021,7 @@ public class AgentOrchestrator {
         if (guard != null) {
             guard.noteToolResult(toolName, result.success());
             guard.coverage.noteToolResult(toolName, result.success(), result.output());
+            guard.fileCoverage.noteToolResult(toolName, result.success(), result.output());
             guard.writeCheck.afterTool(toolName, argsJson, result.success());
         }
         // 「新建并打开一份别的类型的文档」同样要把工具集放回全集（dev-board#729 ①）：
@@ -3357,6 +3369,15 @@ public class AgentOrchestrator {
         // 设置当前会话 ID 到 EditorBridgeService，以便文档编辑工具可以发送 SSE 事件
         editorBridgeService.setCurrentConversationId(conversationId);
 
+        // dev-board#2413: after a streamed body, a model that keeps re-reading and re-editing for many rounds narrates and
+        // burns budget (A-2255 zh-2: 15 rounds). Past the cap the next round is the tool-free summary round.
+        if (!guard.documentSummaryOnly && guard.streamBodyWritten && depth > 0
+                && ++guard.roundsAfterStreamBody > POST_STREAM_TOOL_ROUND_CAP && isCurrentRun(guard)) {
+            log.info("[PostWriteCap] conv={} {} tool rounds after the streamed body: summary round now",
+                    conversationId, guard.roundsAfterStreamBody - 1);
+            guard.documentSummaryOnly = true;
+            messages.add(dev.langchain4j.data.message.UserMessage.from(summaryReminder(true)));
+        }
         final boolean summaryOnly = guard.documentSummaryOnly;
         AgentStreamHandler handler = new AgentStreamHandler(
             sseEmitterService,
@@ -3445,7 +3466,7 @@ public class AgentOrchestrator {
             // 不发 doc_stream_end，用户面前没有失败提示）；第二次是真错误，结束本轮——
             // 不再放模型改用插入/重写类工具即兴补救（那一路写出过一份夹着 30 个空段的副本）。
             boolean emptyStream = wasStreaming && !streamWrote;
-            if (wasStreaming && streamWrote) guard.emptyStreamRetried = false;
+            if (wasStreaming && streamWrote) { guard.emptyStreamRetried = false; guard.streamBodyWritten = true; }
             boolean retryEmptyStream = emptyStream && !guard.emptyStreamRetried && !guard.isCancelled();
             // 通知前端流式写入结束：消费端冲掉缓冲后命令 worker 收尾
             //（写掉未换行的尾行/未闭合的尾表并复位 markdown 转换状态机）
@@ -3519,10 +3540,18 @@ public class AgentOrchestrator {
                             depth + 1, executionLog, agentMode, guard);
                     return;
                 }
+                if (guard.languageRewrite) {
+                    // dev-board#2435: the rewritten note, as the model wrote it; nothing at all if it gave none (the
+                    // original note is already in the answer, so no fallback text)
+                    String note = isToolCallOnlySummary(aiMessage) ? "" : userVisibleText(aiMessage.text());
+                    if (!note.isBlank()) sendTextDelta(guard, "\n\n" + note);
+                    aiMessage = dev.langchain4j.data.message.AiMessage.from("<final>" + note + "</final>");
+                } else {
                 String summary = documentSummaryReply(aiMessage, response.finishReason(), guard,
                         () -> awaitSummarySave(guard));
                 sendTextDelta(guard, summary);
                 aiMessage = dev.langchain4j.data.message.AiMessage.from(summary);
+                }
             }
 
             // 空响应当瞬时错误重试，不当正常收尾（对标 dsh EMPTY_RESPONSE 教训）：
@@ -4327,6 +4356,21 @@ public class AgentOrchestrator {
                 }
             }
 
+            // 3.39 文件覆盖闸（dev-board#2467，走查 AG1）：问一批文件时没逐份读完却说「共 N 份」，
+            // 或逐份核查后第一行没写覆盖情况 → 纠正一次；纠正后仍说「共 N 份」，3.75 之后如实告诉用户。
+            if (!summaryOnly) {
+                String fileCoverageNudge = guard.fileCoverage.nudgeIfNeeded(content);
+                if (fileCoverageNudge != null) {
+                    log.warn("Batch-file answer without full file coverage in {}, injecting one corrective round", conversationId);
+                    appendBoundedExecutionLog(executionLog, content + "\n");
+                    guard.takeStreamSnapshot();
+                    messages.add(dev.langchain4j.data.message.UserMessage.from(fileCoverageNudge));
+                    continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
+                            depth + 1, executionLog, agentMode, guard);
+                    return;
+                }
+            }
+
             // 3.4 「记住」硬保险（原生与 XML 路径共用的无工具收尾点）：补救一轮，只一次
             if (!summaryOnly) {
                 String rememberNudge = rememberNudgeIfNeeded(guard, agentMode);
@@ -4424,6 +4468,11 @@ public class AgentOrchestrator {
                     sendTextDelta(guard, coverageNotice);
                     content = content + coverageNotice;
                 }
+                String fileCoverageNotice = guard.fileCoverage.noticeIfStillClaimed(content);
+                if (fileCoverageNotice != null) {
+                    sendTextDelta(guard, fileCoverageNotice);
+                    content = content + fileCoverageNotice;
+                }
             }
 
             // 4. Default: Loop Finished
@@ -4435,19 +4484,40 @@ public class AgentOrchestrator {
                     modelId, depth, executionLog, agentMode, guard, content)) {
                 return;
             }
-            if (!summaryOnly && wasStreaming && streamWrote && isCurrentRun(guard)
-                    && !hasDocumentSummary(content)) {
+            boolean streamedWithoutReport = wasStreaming && streamWrote && !hasDocumentSummary(content);
+            // dev-board#2413: edits made with tools (not the stream) and a final answer with nothing the user can read
+            // (Word documents only: the fallback text speaks of the document body; slide/sheet turns keep today's ending)
+            boolean editedWithoutReport = !wasStreaming && guard.documentEdited() && userVisibleText(content).isBlank()
+                    && guard.toolsSucceeded.stream().anyMatch(t -> t.startsWith("doc_") && ClientCapabilityService.isDocumentWritingTool(t));
+            if (!summaryOnly && isCurrentRun(guard) && (streamedWithoutReport || editedWithoutReport)) {
                 guard.documentSummaryOnly = true;
                 appendBoundedExecutionLog(executionLog, content + "\n");
                 // The body is now in the durable execution log; do not append it again on error/steering.
                 // The separate trace still retains the complete SSE recovery events.
                 guard.takeStreamSnapshot();
-                messages.add(dev.langchain4j.data.message.UserMessage.from(LangText.of(
-                        "[系统提醒] 文档正文生成已结束，但你尚未给用户书面汇报。请仅用 <final> 向用户简要说明写了什么、关键取舍，以及需要用户补充或核对的内容（如占位待填项、待核对的法条）。不要重写正文或调用工具。不要说文档已保存或已核对（保存状态由编辑器显示），也不要提「回读」「核验」「流式写入」这类内部步骤。汇报用用户提问所用的语言写（请求是应用自动生成的就用界面语言），即使文档是另一种语言。",
-                        "[System reminder] Document text generation ended without a written report to the user. Reply only with <final>, briefly telling the user what was written, the key choices, and what the user should fill in or check (placeholders, statutes to verify). Do not repeat the document or call tools. Do not say the document was saved or checked (the editor shows its save status), and do not mention internal steps such as read-back, verification or streaming. Write the report in the language of the user's request (the app language if the request was generated by the app), even if the document is in another language.")));
+                messages.add(dev.langchain4j.data.message.UserMessage.from(summaryReminder(streamedWithoutReport)));
                 continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
                         depth + 1, executionLog, agentMode, guard);
                 return;
+            }
+            if (!summaryOnly && !guard.languageChecked && isCurrentRun(guard)) {
+                guard.languageChecked = true;
+                if (ReplyLanguageCheck.needsRewrite(guard.userMessage, LangText.localeCode(), closingNoteText(content, wasStreaming))) {
+                    log.info("[ReplyLanguage] conv={} closing note is Chinese for a request without Han characters: one rewrite round",
+                            conversationId);
+                    guard.documentSummaryOnly = true;
+                    guard.languageRewrite = true;
+                    appendBoundedExecutionLog(executionLog, content + "\n");
+                    guard.takeStreamSnapshot();
+                    messages.add(dev.langchain4j.data.message.UserMessage.from(
+                            "[System reminder] Your note to the user above is in Chinese, but the user writes in another language. "
+                            + "Write the same note again in the language of the user's request (the app language if the request was "
+                            + "generated by the app). Keep the document itself, names and quoted clauses as they are. Reply only with "
+                            + "<final>; do not call tools and do not mention this reminder."));
+                    continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
+                            depth + 1, executionLog, agentMode, guard);
+                    return;
+                }
             }
             if (!content.isEmpty()) {
                 // Prepend execution log for history persistence
@@ -4574,6 +4644,12 @@ public class AgentOrchestrator {
                     closeSse(guard);
                     endRun(guard);
                 }
+                return;
+            }
+            if (summaryOnly && guard.languageRewrite) {
+                String rewriteFailed = LangText.of("上面的回复已完整；按你的语言重写说明时出错。",
+                        "The reply above is complete; rewriting its note in your language failed.");
+                finishWithError(guard, projectId, userId, rewriteFailed, executionLog, rewriteFailed);
                 return;
             }
             if (summaryOnly) {
@@ -4832,6 +4908,43 @@ public class AgentOrchestrator {
         return Integer.toHexString(String.join(",", names).hashCode());
     }
 
+    /** dev-board#2413: rounds the model may spend on tools after a streamed body before the summary round is forced. */
+    static final int POST_STREAM_TOOL_ROUND_CAP = 6;
+
+    /** The text a user would see from a final answer: no thinking, process blocks, tool markup or tags. */
+    static String userVisibleText(String content) {
+        if (content == null) return "";
+        String t = content.replaceAll("(?s)<thinking>.*?</thinking>", "")
+                .replaceAll("(?s)<process\\b[^>]*>.*?</process>", "")
+                .replaceAll("(?s)<tool_code>.*?</tool_code>", "")
+                .replaceAll("(?s)<tool_output\\b[^>]*>.*?</tool_output>", "")
+                .replaceAll("</?[A-Za-z_][^>]*>", "");
+        return t.strip();
+    }
+
+    /** The summary-round reminder: after the document stream, or after edits made with tools (dev-board#2413). */
+    static String summaryReminder(boolean afterStream) {
+        String zhLead = afterStream ? "[系统提醒] 文档正文生成已结束，但你尚未给用户书面汇报。" : "[系统提醒] 文档修改已完成，但你尚未给用户书面汇报。";
+        String enLead = afterStream ? "[System reminder] Document text generation ended without a written report to the user. "
+                : "[System reminder] The document edits are done, but there is no written report to the user. ";
+        return LangText.of(zhLead
+                        + "请仅用 <final> 向用户简要说明写了什么、关键取舍，以及需要用户补充或核对的内容（如占位待填项、待核对的法条）。不要重写正文或调用工具。不要说文档已保存或已核对（保存状态由编辑器显示），也不要提「回读」「核验」「流式写入」这类内部步骤。汇报用用户提问所用的语言写（请求是应用自动生成的就用界面语言），即使文档是另一种语言。",
+                enLead + "Reply only with <final>, briefly telling the user what was written, the key choices, and what the user should fill in or check (placeholders, statutes to verify). Do not repeat the document or call tools. Do not say the document was saved or checked (the editor shows its save status), and do not mention internal steps such as read-back, verification or streaming. Write the report in the language of the user's request (the app language if the request was generated by the app), even if the document is in another language.");
+    }
+
+    /**
+     * The closing note the user reads (dev-board#2435): the {@code <final>} blocks when there are any; otherwise the
+     * visible text, except after a document stream, whose content still holds the body that went into the document.
+     */
+    static String closingNoteText(String content, boolean streamed) {
+        if (content == null) return "";
+        var m = java.util.regex.Pattern.compile("(?s)<final\\b[^>]*>(.*?)</final>").matcher(content);
+        StringBuilder finals = new StringBuilder();
+        while (m.find()) finals.append(m.group(1)).append('\n');
+        if (finals.length() > 0) return userVisibleText(finals.toString());
+        return streamed ? "" : userVisibleText(content);
+    }
+
     private static boolean hasDocumentSummary(String content) {
         if (content == null) return false;
         var matcher = java.util.regex.Pattern.compile("(?s)<final\\b[^>]*>(.*?)</final>").matcher(content);
@@ -4961,6 +5074,17 @@ public class AgentOrchestrator {
      * that can no longer prove anything (old editor, failed flush) ends the wait at once with what is known then.
      */
     boolean awaitSummarySave(RunGuard guard) {
+        if (summarySaveConfirmed(guard)) return true;
+        // dev-board#2407: the wait can take seconds; the page shows that the save is being confirmed meanwhile
+        sendRunEvent(guard, "save_wait", "{\"waiting\":true}");
+        try {
+            return awaitSummarySaveLoop(guard);
+        } finally {
+            sendRunEvent(guard, "save_wait", "{\"waiting\":false}");
+        }
+    }
+
+    private boolean awaitSummarySaveLoop(RunGuard guard) {
         long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(summarySaveWaitMs);
         while (true) {
             if (summarySaveConfirmed(guard)) return true;
@@ -6489,6 +6613,8 @@ public class AgentOrchestrator {
                     "doc_audit_structure",
                     // 逐段全文审查的汇总（问题清单 + 术语表 + 覆盖记录）同样是给用户核对的成果
                     "doc_review_full_text",
+                    // 逐份核查的每份结论（dev-board#2467）：律师要能点开看到每一份文件名与结论
+                    "review_files",
                     // 法源结构化结果供用户在资料卡核对；仍保留有界截断与前端截断提示。
                     "law_search", "law_search_keyword", "law_recognition", "get_law_article", "case_search");
 

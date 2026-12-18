@@ -52,6 +52,32 @@ public class PlatformAiChannel {
 
     private volatile Cached memory;
 
+    /** Closed-weight region rule (item 302): every key exchange refreshes the observed region. Field-injected. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AiRegionPolicy regionPolicy;
+    private final java.util.concurrent.atomic.AtomicLong lastRegionRefresh = new java.util.concurrent.atomic.AtomicLong();
+
+    @jakarta.annotation.PostConstruct
+    void wireRegionRefresh() {
+        if (regionPolicy != null) regionPolicy.setStaleRefresher(this::refreshRegionAsync);
+    }
+
+    /**
+     * The machine key is cached on disk and rarely re-exchanged, so a region verdict would otherwise expire after 24 h.
+     * When the policy finds no fresh verdict it asks for one: a background key exchange, at most every 10 minutes.
+     */
+    void refreshRegionAsync() {
+        if (isBailian() || !accountService.isConnected() || !usesMachineKey(PlatformAiUserScope.current())) return;
+        long now = System.currentTimeMillis(), last = lastRegionRefresh.get();
+        if (now - last < 600_000 || !lastRegionRefresh.compareAndSet(last, now)) return;
+        Thread t = new Thread(() -> {
+            try { fetch(); }
+            catch (Exception e) { log.info("AI region refresh skipped: {}", e.getClass().getSimpleName()); }
+        }, "ai-region-refresh");
+        t.setDaemon(true);
+        t.start();
+    }
+
     public PlatformAiChannel(
             AccountService accountService,
             PlatformAiKeyService perUser,
@@ -327,6 +353,7 @@ public class PlatformAiChannel {
                 log.warn("平台 AI 通道密钥缓存写入失败: {}", e.getMessage());
             }
             memory = cached;
+            if (regionPolicy != null) regionPolicy.record(null, body.get("aiRegion"));
             return cached;
         }
     }

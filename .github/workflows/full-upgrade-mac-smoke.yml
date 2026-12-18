@@ -26,13 +26,18 @@ on:
         description: Candidate version
         required: true
         default: '0.72.0'
+      feed:
+        description: test = local fixture feed signed with an ephemeral key; intl / cn = the installed baseline uses the live production feed for that site, verified with its built-in key
+        type: choice
+        options: [test, intl, cn]
+        default: test
 permissions:
   contents: read
   actions: read
 jobs:
   native-upgrade:
     runs-on: macos-15
-    timeout-minutes: 40
+    timeout-minutes: ${{ inputs.feed == 'test' && 40 || 75 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -47,12 +52,13 @@ jobs:
           BASELINE_SHA: ${{ inputs.baseline_sha }}
           CANDIDATE_RUN: ${{ inputs.candidate_run_id }}
           CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+          FEED: ${{ inputs.feed }}
         run: node desktop/scripts/test-full-upgrade-mac.mjs
       - name: Preserve provenance, signatures, screenshots and ShipIt diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: full-upgrade-mac-quit-${{ github.run_attempt }}
+          name: full-upgrade-mac-quit-${{ inputs.feed }}-${{ github.run_attempt }}
           path: evidence/mac-upgrade/
           retention-days: 7
           if-no-files-found: error

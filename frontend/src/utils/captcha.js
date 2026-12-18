@@ -130,6 +130,9 @@ function mountWebviewEmbed(el, src, expectedOrigin, preload) {
   wv.addEventListener('dom-ready', () => { attached = true })
 
   const controller = createEmbedController({
+    // 桌面壳里 reset 后出 token 实测 2.7-7.4 秒（dev-board#2492），网络慢的机器更久；8 秒太紧。
+    // 控件真打不开时不靠这个超时：没 ready / 报过 error 由 isReady 判，3 秒就改兼容验证。
+    timeoutMs: 15000,
     // guest 没起来之前 send 会抛；controller 只在收到 ready（guest 早已起来）之后才发
     post: (msg) => {
       if (!attached) return
@@ -208,6 +211,8 @@ async function setupEmbedCaptcha(holderId, gen) {
   return {
     provider: 'turnstile',
     getToken: () => embed.controller.getToken(),
+    // 托管页已报 ready：控件加载出来了，只是挑战还在跑（桌面端 3 秒兜底据此不提前切图片验证）
+    isReady: () => embed.controller.state.ready && !embed.controller.state.disabled && !embed.controller.state.errored,
     // 托管页一直没 ready（官网或 Cloudflare 挑战域名打不开）：属于「组件加载失败」
     loadError: () => (embed.controller.state.loadFailed
       ? { provider: 'turnstile', reason: REASONS.EMBED_NOT_READY }

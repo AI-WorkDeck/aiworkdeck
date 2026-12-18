@@ -85,6 +85,14 @@ final class ContinuationSeam {
     }
 
     /** 前面各行逐行相同、最后一行以断开行开头：返回重复部分之后的位置，否则 -1。 */
+    /** X39 nightly case 1: an earlier line restated with a trailing "continued" mark ("…（续）") still matches; same as continueSeam.js. */
+    private static final java.util.regex.Pattern CONTINUED_MARK =
+            java.util.regex.Pattern.compile("(?:[（(](?:续|續|接上|cont(?:inued)?\\.?)[)）])$", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    static String withoutContinued(String key) {
+        return key == null ? "" : CONTINUED_MARK.matcher(key).replaceFirst("");
+    }
+
     private static int restartEnd(java.util.List<String> lines, String lead) {
         int pos = 0;
         for (int j = 0; j < lines.size(); j++) {
@@ -99,7 +107,7 @@ final class ContinuationSeam {
                     if (seamKey(line.substring(0, i)).equals(k)) return pos + i;
                 }
             }
-            if (!last && nl >= 0 && fk.equals(k)) {
+            if (!last && nl >= 0 && (fk.equals(k) || withoutContinued(fk).equals(k))) {
                 pos = nl + 1;
                 continue;
             }

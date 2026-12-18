@@ -102,7 +102,14 @@ export function normalizeHeight(h) {
  *   放宽到 `interactiveTimeoutMs`（默认 60 秒，与托管页自己轮询 token 的上限一致）。
  * - 等待期间收到的**空串 token 不结束等待**：reset 之后控件可能先回一枚空串（重置回调），
  *   把它当「未通过」会让每次取 token 都立刻失败；真失败由 `error` 消息或超时收口。
- * - 没人在等时自动产出的 token 不留存——下一次 getToken 反正先 reset，它已作废。
+ * - **没人在等时自动产出的 token 留作备用**（dev-board#2492）：Turnstile 装上就自动跑一遍挑战，
+ *   reset 后重跑一遍要 3-6 秒（2026-12-17 Electron 45 webview 实测 2.7-6.3 秒，网络慢的 Windows
+ *   更久），点「发送」时才 reset 重取，桌面端 3 秒兜底必然先到，用户就被推去图片验证。
+ *   备用 token 没交出去过、且未满 `spareMaxAgeMs`（Turnstile token 5 分钟过期，留一分钟余量）
+ *   时 getToken 直接交出，不再 reset。交出一枚 token `prefetchDelayMs`（默认 15 秒）后发一次
+ *   `reset`，让控件在后台预取下一枚，供 60 秒冷却后的重发使用；推迟是为了不在官网核销刚交出的
+ *   那枚之前就重置控件（Cloudflare 文档没说 reset 会不会作废已发出的 token）。
+ *   交出过的 token（控件回调会再报一次同一枚）不再收下。
  * - 并发调用共用同一个在途请求。
  *
  * @param {object} opts
@@ -112,8 +119,11 @@ export function normalizeHeight(h) {
  * @param {number} [opts.timeoutMs=8000]
  * @param {number} [opts.readyTimeoutMs=15000]
  * @param {number} [opts.interactiveTimeoutMs=60000]
+ * @param {number} [opts.spareMaxAgeMs=240000]
+ * @param {number} [opts.prefetchDelayMs=15000]
  * @param {Function} [opts.setTimer=setTimeout]
  * @param {Function} [opts.clearTimer=clearTimeout]
+ * @param {() => number} [opts.now=Date.now]
  */
 export function createEmbedController(opts) {
   const {
@@ -123,18 +133,39 @@ export function createEmbedController(opts) {
     timeoutMs = 8000,
     readyTimeoutMs = 15000,
     interactiveTimeoutMs = 60000,
+    spareMaxAgeMs = 240000,
+    prefetchDelayMs = 15000,
     setTimer = (fn, ms) => setTimeout(fn, ms),
     clearTimer = (id) => clearTimeout(id),
+    now = () => Date.now(),
   } = opts || {}
 
-  const state = { ready: false, disabled: false, destroyed: false, provider: '', interactive: false, loadFailed: false }
+  // errored：托管页报过 error（如 Cloudflare 脚本被拦）且之后没再出过 token，供调用方判断控件是否真能用
+  const state = { ready: false, disabled: false, destroyed: false, provider: '', interactive: false, loadFailed: false, errored: false }
   let inflight = null // { promise, resolve, timer, requested }
+  let spare = null // { token, at }：没人在等时控件自动产出的、还没交出去过的 token
+  const issued = [] // 最近交出去的几枚 token；控件回调会把同一枚再报一次，不能再当备用
+  let prefetchTimer = null
+
+  /** 交出一枚 token：记下它，稍后让控件在后台预取下一枚。 */
+  function issue(token) {
+    spare = null
+    issued.push(token)
+    if (issued.length > 4) issued.shift()
+    if (prefetchTimer != null) clearTimer(prefetchTimer)
+    prefetchTimer = setTimer(() => {
+      prefetchTimer = null
+      // 已经有人在取（取的时候本来就先 reset）或控件已拆，就不必再预取
+      if (!state.destroyed && !state.disabled && !inflight) post({ source: MESSAGE_SOURCE, type: 'reset' })
+    }, prefetchDelayMs)
+  }
 
   function settle(token) {
     if (!inflight) return
     const cur = inflight
     inflight = null
     if (cur.timer != null) clearTimer(cur.timer)
+    if (token) issue(token)
     cur.resolve(token)
   }
 
@@ -157,11 +188,15 @@ export function createEmbedController(opts) {
         sendRequest()
         break
       case 'token':
-        if (inflight && inflight.requested && typeof data.token === 'string' && data.token) {
-          settle(data.token)
-        }
+        // 交出过的 token 已被（或将被）官网核销，无论有没有人在等都不再收
+        if (typeof data.token !== 'string' || !data.token || issued.includes(data.token)) break
+        state.errored = false
+        if (inflight && inflight.requested) settle(data.token)
+        else if (!inflight) spare = { token: data.token, at: now() }
         break
       case 'error':
+        state.errored = true
+        spare = null
         if (inflight && inflight.requested) settle('')
         break
       case 'size': {
@@ -178,6 +213,7 @@ export function createEmbedController(opts) {
       }
       case 'disabled':
         state.disabled = true
+        spare = null
         onDisabled()
         settle('')
         break
@@ -189,6 +225,12 @@ export function createEmbedController(opts) {
   function getToken() {
     if (state.destroyed || state.disabled) return Promise.resolve('')
     if (inflight) return inflight.promise
+    if (spare && now() - spare.at < spareMaxAgeMs) {
+      const token = spare.token
+      issue(token)
+      return Promise.resolve(token)
+    }
+    spare = null
     let resolve
     const promise = new Promise((r) => { resolve = r })
     inflight = { promise, resolve, timer: null, requested: false }
@@ -205,6 +247,8 @@ export function createEmbedController(opts) {
 
   function destroy() {
     state.destroyed = true
+    spare = null
+    if (prefetchTimer != null) { clearTimer(prefetchTimer); prefetchTimer = null }
     settle('')
   }
 

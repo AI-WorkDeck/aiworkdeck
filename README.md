@@ -36,14 +36,16 @@
 ## Quickstart: Claude Code → Word redlines
 
 1. Install the [desktop app](https://github.com/AI-WorkDeck/aiworkdeck/releases/latest) (macOS / Windows) and open a matter folder with your `.docx` files, or use the fictional supply dispute in [`demo/seed/en`](demo/seed/en).
-2. Turn on **Settings → MCP → Local MCP service** and copy the token (`awdm_...`).
+2. In **Settings → External Tool Connections (MCP)**, click **Turn on** under **Local MCP service** and copy the token (`awdm_...`) right away: it is shown only once, inside the ready-made config blocks.
 3. Connect Claude Code:
 
 ```bash
 claude mcp add aiworkdeck -e AWD_MCP_TOKEN=awdm_... -e AWD_MCP_URL=http://127.0.0.1:5269/mcp -- npx -y @aiworkdeck/mcp-stdio-bridge@0.1.2
 ```
 
-Timed on a Mac with v0.94.1: once the service is on, connecting and getting the first answer takes under 30 seconds. Then paste a prompt:
+On Windows, Claude Code may need `cmd /c` in front of `npx` (`-- cmd /c npx -y @aiworkdeck/mcp-stdio-bridge@0.1.2`). You can also paste the Claude Code command shown in Settings.
+
+Timed with v0.95.0 (Windows app, Claude Code on a Mac): the first answer came in about 12 seconds, including the first `npx` download. Then paste a prompt:
 
 | Prompt | What happens |
 |---|---|
@@ -55,7 +57,9 @@ Timed on a Mac with v0.94.1: once the service is on, connecting and getting the 
 | `In 01-Supply-Agreement.docx, propose a tracked change that adds one sentence to Article 7 so that confidentiality survives termination for three years.` | Drafts one clause as a tracked insertion. |
 | `Check 01-Supply-Agreement.docx for defined terms that are used inconsistently and propose tracked-change fixes, one reason per edit. If there are none, say so and change nothing.` | Proofreads defined terms; changes nothing when they are consistent. |
 
-Every prompt above was run in Claude Code against the demo matter. The agent only proposes; the file changes when you click Accept, and Word then shows a tracked change signed `Claude Code · MCP`.
+Every prompt above was run in Claude Code against the demo matter on 0.95.0. The agent only proposes. A proposal shows as a badge on the file and a bar at the top of the open document; the file changes only when you click **Accept and apply as tracked changes**. Word then shows each edit as a tracked change signed `Claude Code · MCP`.
+
+Each proposal is tied to the file version it was made against. After you accept one, an older proposal for the same file shows as **Outdated** and can only be rejected; ask again for a fresh one.
 
 ## Why an IDE
 

@@ -118,6 +118,7 @@ export default {
     "loadingDoc": "Chargement du document…",
     "initFailed": "Échec de l’initialisation",
     "bootFailed": "Échec du démarrage du moteur de document",
+    "noWebGLFailed": "Activez l’accélération matérielle dans votre navigateur pour modifier.",
     "loadFailed": "Échec du chargement du document",
     "fileMissingFailed": "Le fichier n’est plus sur le disque",
     "downloadFailed": "Échec de la lecture — vérifiez que le service local est en cours d’exécution",

@@ -117,6 +117,8 @@ final class RealToolBeans {
                 CaseFileCrossCheckTools.class,
                 DocumentAuditTools.class,
                 com.checkba.service.ai.tools.DocumentFullReviewTools.class,
+                // review_files（dev-board#2467）：问一批文件时逐份读完；CORE 工具，首轮各档都下发
+                com.checkba.service.ai.tools.FileReviewTools.class,
                 DocumentEditTools.class,
                 EnterpriseDataTools.class,
                 EvidenceTools.class,

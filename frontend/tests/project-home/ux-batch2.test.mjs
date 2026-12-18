@@ -38,14 +38,17 @@ test('1 rail 短标签在 20 个语言里都有', () => {
   }
 })
 
-test('2 AI 面板空态：四个内置工作流卡片直接在输入框下，且不再藏在空态的高级设置里', () => {
-  const empty = chat.slice(chat.indexOf('class="empty-workflows"'), chat.indexOf('<!-- 4. Regular Bottom Input -->'))
-  assert.match(empty, /v-for="bw in builtinQuickWorkflows"[\s\S]{0,200}empty-workflow-card/)
-  assert.match(empty, /@tap="applyBuiltinWorkflow\(bw\)"/)
-  assert.match(empty, /openBuiltinWorkflowEditor\(/)
-  assert.ok(!empty.includes('builtin-workflows-fold'), '空态高级设置里不再重复一份折叠的工作流')
-  // 卡片在「高级设置」之前
-  assert.ok(chat.indexOf('class="empty-workflows"') < chat.indexOf('class="composer-advanced-settings"'))
+test('2 AI 面板第一屏：一句话 + 四个常用任务 + 一个输入框；模式、模型、规则、高级设置收进「⋯」（dev-board#2460）', () => {
+  const empty = chat.slice(chat.indexOf('class="empty-flow-container"'), chat.indexOf('<!-- 4. Regular Bottom Input -->'))
+  assert.ok(empty.includes("$t('chat.homeAsk')"))
+  assert.match(empty, /v-for="task in homeTasks"[\s\S]{0,300}@click="applyHomeTask\(task\)"/)
+  for (const gone of ['mode-selector', 'model-selector', 'composer-advanced-settings', 'empty-workflow-card']) {
+    assert.ok(!empty.includes(gone), gone)
+  }
+  assert.equal((empty.match(/contenteditable="true"/g) || []).length, 1, '第一屏只有一个输入框')
+  assert.ok(chat.indexOf("$t('chat.homeAsk')") < chat.indexOf('class="input-card centered-style"'), '任务在上，输入框在下')
+  for (const id of ['review', 'batch-check', 'draft', 'compare']) assert.ok(chat.includes(`id: '${id}'`), id)
+  assert.ok(chat.includes('<ChatMoreMenu'))
 })
 
 test('2 「Jev」不再作为功能名出现在界面文案里（数据去向披露除外）', () => {
