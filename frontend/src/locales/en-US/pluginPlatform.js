@@ -28,5 +28,8 @@ export default {
   "extractSpendTitle": "Confirm AI Extraction Cost",
   "extractSpendBody": "{plugin} will call AI about {calls} times, at an estimated cost of about {amount}. The final amount is settled after the run. Start extraction?",
   "extractSpendBodyNoAmount": "{plugin} will call AI about {calls} times. The cost is settled after the run. Start extraction?",
-  "extractSpendOk": "Start Extraction"
+  "extractSpendOk": "Start Extraction",
+  "downloadSavedTo": "Saved to: {path}",
+  "downloadFailed": "The file was not saved. Please try again.",
+  "downloadActionFailed": "Could not do that. The file may have been moved or deleted."
 }

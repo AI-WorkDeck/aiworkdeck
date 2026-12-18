@@ -58,29 +58,30 @@
           <web-view v-if="pdfResourceUrl" :key="pdfViewerKey" ref="pdfViewer" :src="pdfSrc" referrerpolicy="no-referrer" @load="onPdfViewerLoad" @error="onPdfViewerError" />
           <!-- #endif -->
 
-          <!-- EvidenceLink 引文定位卡（P3）：跳页由 pdfSrc 的 #page= 完成，这张卡负责
-               「引文在本页哪儿」。有 rects 就按归一化坐标画在页位图上；只有引文没有坐标时
-               先到后端文字层里查（lookupPdfQuote，dev-board#2506），服务端真的没找到才说
-               「未找到」，请求失败另说。卡在右下角、可收起，不挡正文。 -->
+          <!-- EvidenceLink 引文定位条（P3）：跳页靠 pdfSrc 的 #page=，引文高亮靠 :~:text= 文字片段
+               （Chromium 内置阅读器按片段高亮并滚到引文，dev-board#2513）。条在阅读器上方、占自己的一行，
+               不压在页面上；默认收起成一行（第几页 + 引文/查找状态），展开看整段引文。
+               只有引文没有页码时先到后端文字层里查（lookupPdfQuote，dev-board#2506），服务端真的没找到才说「未找到」。 -->
           <view v-if="pdfLocate && pdfLocateVisible" class="evidence-locate-card" :class="{ 'is-collapsed': pdfLocateCollapsed }">
             <view class="elc-head">
               <text class="elc-title" @tap="togglePdfLocateCollapsed">{{ pdfLocate.page ? $t('files.locate.pdfPage', { page: pdfLocate.page }) : $t('files.locate.pdfNoPage') }}</text>
-              <view class="elc-toggle" :title="$t(pdfLocateCollapsed ? 'files.locate.expand' : 'files.locate.collapse')" @tap="togglePdfLocateCollapsed"><text>{{ pdfLocateCollapsed ? '︿' : '﹀' }}</text></view>
+              <text v-if="pdfLocateCollapsed && pdfLocateStatusKey" class="elc-line elc-miss" :class="{ 'is-info': pdfLocateStatus === 'searching' }" @tap="togglePdfLocateCollapsed">{{ $t(pdfLocateStatusKey) }}</text>
+              <text v-else-if="pdfLocateCollapsed && pdfLocate.quote" class="elc-line" @tap="togglePdfLocateCollapsed">{{ pdfLocate.quote }}</text>
+              <view v-if="pdfLocate.quote" class="elc-copy" @tap="copyPdfQuote"><text>{{ $t('files.locate.copyQuote') }}</text></view>
+              <view class="elc-toggle" :title="$t(pdfLocateCollapsed ? 'files.locate.expand' : 'files.locate.collapse')" @tap="togglePdfLocateCollapsed"><text>{{ pdfLocateCollapsed ? '﹀' : '︿' }}</text></view>
               <view class="elc-close" :title="$t('files.locate.close')" @tap="closePdfLocate"><text>×</text></view>
             </view>
             <template v-if="!pdfLocateCollapsed">
-              <template v-if="pdfLocate.rects.length">
+              <text v-if="pdfLocateStatus === 'searching'" class="elc-sub">{{ $t('files.locate.searching') }}</text>
+              <text v-else-if="pdfLocateStatusKey" class="elc-miss">{{ $t(pdfLocateStatusKey) }}</text>
+              <text v-if="pdfLocate.quote" class="elc-quote">{{ pdfLocate.quote }}</text>
+              <!-- 只有坐标没有引文（review-2409 #7）：阅读器没有文字可高亮，用页位图示意引文在本页的位置 -->
+              <template v-else-if="pdfLocate.rects.length">
                 <text class="elc-sub">{{ $t('files.locate.rectsTitle') }}</text>
                 <view class="elc-map">
                   <view v-for="(r, i) in pdfLocate.rects" :key="i" class="elc-map-rect" :style="pdfMapRectStyle(r)"></view>
                 </view>
               </template>
-              <text v-else-if="pdfLocate.quote && pdfLocateStatus === 'searching'" class="elc-sub">{{ $t('files.locate.searching') }}</text>
-              <text v-else-if="pdfLocate.quote && pdfLocateStatus === 'noText'" class="elc-miss">{{ $t('files.locate.noTextLayer') }}</text>
-              <text v-else-if="pdfLocate.quote && pdfLocateStatus === 'missing'" class="elc-miss">{{ $t('files.locate.quoteNotFound') }}</text>
-              <text v-else-if="pdfLocate.quote && pdfLocateStatus === 'failed'" class="elc-miss">{{ $t('files.locate.searchFailed') }}</text>
-              <text v-if="pdfLocate.quote" class="elc-quote">{{ pdfLocate.quote }}</text>
-              <view v-if="pdfLocate.quote" class="elc-copy" @tap="copyPdfQuote"><text>{{ $t('files.locate.copyQuote') }}</text></view>
             </template>
           </view>
         </view>
@@ -207,7 +208,7 @@ import { shouldGrabMediaFocus } from '@/utils/media/mediaShortcuts.js'
 import MediaPlayer from '@/components/media/MediaPlayer.vue'
 import ArchiveEntriesPane from '@/components/ArchiveEntriesPane.vue'
 import {
-  parsePdfLocator, parseImageRect, parseMediaStartSec,
+  parsePdfLocator, pdfQuoteFragment, parseImageRect, parseMediaStartSec,
   imageTransform, imageRectBox, rotatedDisplaySize, normalizeRotation,
 } from '@/utils/evidenceLocator.js'
 import { imageWheelZoomFactor, imageEventAnchor } from '@/utils/imageWheelZoom.js'
@@ -307,7 +308,9 @@ export default {
       pdfLocateStatus: '',
       // 阅读器挂载时的 #page=（与 appliedLocator.page 分开：后端查到页码时用户已经在阅读器里动过，就不再重挂跳页）
       pdfViewerPage: null,
-      pdfLocateCollapsed: false
+      // 阅读器挂载时的 :~:text= 引文片段（与 pdfViewerPage 一起定下，之后不跟着变，免得重挂阅读器）
+      pdfViewerFragment: '',
+      pdfLocateCollapsed: true
     }
   },
   computed: {
@@ -410,14 +413,30 @@ export default {
     // 定位用的是 appliedLocator（prop 的本地副本）：宿主收到 locator-consumed 会把 prop 清空，
     // 直接读 prop 的话 pdf 的 #page= 会跟着掉、iframe 重载回第 1 页。
     pdfResourceUrl() { return this.pdfStreamUrl || this.blobUrl },
+    // #page=N 跳页；:~:text= 让 Chromium 内置阅读器高亮引文（Electron 45 / Chrome 实测，dev-board#2513）。
+    // 不认文字片段的阅读器（Safari、旧 Chrome）只当 hash 里多了一段，照常跳页
     pdfSrc() {
       const page = this.pdfViewerPage
-      return this.pdfResourceUrl + (page ? '#page=' + page : '')
+      const parts = []
+      if (page) parts.push('page=' + page)
+      if (this.pdfViewerFragment) parts.push(this.pdfViewerFragment)
+      return this.pdfResourceUrl + (parts.length ? '#' + parts.join('&') : '')
     },
     // 页码在阅读器载入之后才查到时（lookupPdfQuote），换 key 重挂 iframe，让 #page= 一定生效，
     // 不赌内置阅读器会响应 hash 变化
     pdfViewerKey() {
-      return this.pdfResourceUrl + '|' + (this.pdfViewerPage || '')
+      return this.pdfResourceUrl + '|' + (this.pdfViewerPage || '') + '|' + this.pdfViewerFragment
+    },
+    // 收起时那一行、展开时的提示：查找中 / 没有文字层 / 未找到 / 暂时查不到
+    pdfLocateStatusKey() {
+      const loc = this.pdfLocate
+      if (!loc || !loc.quote) return ''
+      return {
+        searching: 'files.locate.searching',
+        noText: 'files.locate.noTextLayer',
+        missing: 'files.locate.quoteNotFound',
+        failed: 'files.locate.searchFailed'
+      }[this.pdfLocateStatus] || ''
     },
     // {page, quote, rects}；缺字段的 locator（OCR 常见）在这里就退化成 null
     pdfLocate() {
@@ -522,6 +541,7 @@ export default {
       this.pdfLocateVisible = false
       this.pdfLocateStatus = ''
       this.pdfViewerPage = null
+      this.pdfViewerFragment = ''
       this.pdfStreamUrl = ''
       // 清理旧的 blobUrl
       if (this.blobUrl) {
@@ -840,8 +860,10 @@ export default {
       this.evidenceRectVisible = false
       this.evidenceRectUndimmed = false
       this.pdfLocateVisible = !!this.pdfLocate
-      this.pdfLocateCollapsed = false
+      // 只有坐标没有引文：展开，让页位图直接可见（收起的那一行没有引文可放）
+      this.pdfLocateCollapsed = !(this.pdfLocate && !this.pdfLocate.quote && this.pdfLocate.rects.length)
       this.pdfViewerPage = this.pdfLocate ? this.pdfLocate.page : null
+      this.pdfViewerFragment = this.pdfLocate ? pdfQuoteFragment(this.pdfLocate.quote, loc && loc.occurrence) : ''
       this._pdfViewerTouched = false
       this.lookupPdfQuote(loc)
       if (this.imageLocatorRect) {
@@ -908,7 +930,8 @@ export default {
       // 卡已关、或用户已经在阅读器里动过：卡上照样写第几页，但不重挂阅读器（重挂会丢滚动位置、流式文件还要重下）
       if (this.pdfLocateVisible && !this._pdfViewerTouched) this.pdfViewerPage = Number(r.page)
     },
-    // 引文在页位图上的位置：归一化坐标直接落成百分比，不掺任何猜测
+    // 复制引文：内置 PDF 引擎没有可编程的查找接口，复制出去让用户自己在阅读器里查找
+    // 页位图上的框：归一化坐标直接落成百分比，不掺任何猜测
     pdfMapRectStyle(r) {
       return {
         left: (r.x * 100) + '%',
@@ -917,7 +940,6 @@ export default {
         height: Math.max(1.5, r.h * 100) + '%'
       }
     },
-    // 复制引文：内置 PDF 引擎没有可编程的查找接口，复制出去让用户自己在阅读器里查找
     copyPdfQuote() {
       const q = this.pdfLocate && this.pdfLocate.quote
       if (!q) return
@@ -1195,48 +1217,62 @@ export default {
 
 .preview-pdf {
   position: relative;
+  display: flex;
+  flex-direction: column;
 }
 
-/* EvidenceLink 引文定位卡（P3）：浮在原生 PDF 视图右下角（dev-board#2506：原来在右上角盖住页面顶部的正文），
-   可收起成只剩标题一行。
-   刻意不去猜内置 PDF 引擎的排版几何——它是不透明插件，页面的实际像素位置读不到，
-   照着猜画出来的高亮会偏到别的行上，那是假高亮。这里只画能算准的两样：
-   跳到了第几页（阅读器自己完成）、引文在页面上的归一化位置（页位图）。 */
+.preview-pdf .preview-iframe {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+}
+
+/* EvidenceLink 引文定位条（P3）：在阅读器上方占自己的一行（order:-1；DOM 里仍在 iframe 之后，出现、消失都不挪动 iframe 节点）。
+   原来是浮在页面上的卡，右上角、右下角都会压住正文（dev-board#2506、#2513）。
+   内置 PDF 引擎是不透明插件，页面的实际像素位置读不到，这里不在页面上画任何框——
+   高亮交给阅读器自己（pdfSrc 的 :~:text= 文字片段），条上给第几页与引文原文。 */
 .evidence-locate-card {
-  position: absolute;
-  bottom: 16rpx;
-  inset-inline-end: 16rpx;
-  z-index: 5;
-  width: 380rpx;
-  max-height: 60%;
+  order: -1;
+  flex: 0 0 auto;
+  max-height: 40%;
   overflow: auto;
   box-sizing: border-box;
-  padding: 16rpx;
+  padding: 10rpx 16rpx;
   background: var(--awd-surface);
-  border: 1rpx solid var(--awd-border);
+  border-bottom: 1rpx solid var(--awd-border);
   border-inline-start: 6rpx solid var(--awd-accent);
-  border-radius: 10rpx;
-  box-shadow: 0 6rpx 20rpx rgba(15, 23, 42, 0.16);
 }
 
 .elc-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8rpx;
+  gap: 12rpx;
+  min-width: 0;
 }
 
 .elc-title {
-  flex: 1;
+  flex: 0 0 auto;
   cursor: pointer;
   font-size: 24rpx;
   font-weight: 600;
   color: var(--awd-accent-text);
 }
 
-.evidence-locate-card.is-collapsed {
-  width: auto;
-  padding: 8rpx 12rpx;
+/* 收起时的那一行：引文或查找状态，一行放不下就省略 */
+.elc-line {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  font-size: 22rpx;
+  color: var(--awd-text-2);
+}
+
+.elc-head .elc-copy {
+  margin-inline-start: auto;
+  margin-top: 0;
 }
 
 .elc-toggle,
@@ -1260,7 +1296,7 @@ export default {
   color: var(--awd-text-2);
 }
 
-/* 页位图：A4 竖版比例的纸面示意，框按归一化坐标落百分比 */
+/* 页位图（只有坐标没有引文时）：A4 竖版比例的纸面示意，框按归一化坐标落百分比 */
 .elc-map {
   position: relative;
   width: 180rpx;
@@ -1284,12 +1320,19 @@ export default {
   color: var(--awd-danger-text);
 }
 
+.elc-line.elc-miss {
+  display: inline;
+  margin-top: 0;
+}
+
+.elc-line.elc-miss.is-info {
+  color: var(--awd-text-2);
+}
+
 .elc-quote {
   display: block;
   margin-top: 8rpx;
   padding: 8rpx 10rpx;
-  max-height: 160rpx;
-  overflow: hidden;
   background: var(--awd-bg);
   border-radius: 6rpx;
   font-size: 22rpx;

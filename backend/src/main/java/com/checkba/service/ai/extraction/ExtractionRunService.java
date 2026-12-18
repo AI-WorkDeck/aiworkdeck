@@ -568,7 +568,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         synchronized (ctx) {
             fw.row.setStatus(ExtractionFile.READING);
         }
-        DocumentReadService.RunText t = reader.readForRun(fw.file, maxFileChars);
+        DocumentReadService.RunText t = readAsPayer(ctx, fw.file);
         String stamp = reader.stamp(fw.file);
         synchronized (ctx) {
             if (ctx.cancelled) return;
@@ -576,6 +576,14 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             applyRead(ctx, fw, t);
             flush(ctx, false);
         }
+    }
+
+    /**
+     * 在发起人的作用域里读：扫描件是否云端识别按发起人自己的「扫描件识别」设置（决定 6）。运行线程上原本没有用户，
+     * 识别同意按「每次询问」处理，设置里允许了也从不识别（film #5）。
+     */
+    private DocumentReadService.RunText readAsPayer(RunCtx ctx, ProjectFile file) {
+        return PlatformAiUserScope.call(ctx.run.getUserId(), () -> reader.readForRun(file, maxFileChars, ctx.run.getLanguage()));
     }
 
     /** 在 synchronized(ctx) 里：记下读取结果与覆盖事实。 */
@@ -699,7 +707,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         if (t == null) {
             t = textCache.get(fw.row.getFileId(), fw.row.getFileStamp());
             if (t == null) {
-                t = reader.readForRun(fw.file, maxFileChars);
+                t = readAsPayer(ctx, fw.file);
                 String stamp = reader.stamp(fw.file);
                 synchronized (ctx) {
                     if (ctx.cancelled) return;
@@ -789,7 +797,8 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             AnswerReconciler.Candidate cand = finals.get(c.id());
             AnswerReconciler.Cell cell;
             if (cand != null) {
-                cell = AnswerReconciler.clauseCell(cand, locType, looked);
+                cell = AnswerReconciler.clauseCell(cand, locType, looked,
+                        text(ctx, "引文没有直接写明这个答案，请核对", "The quote does not state this answer directly; please check"));
             } else if (t.fullyRead() && !incomplete.contains(c.id())) {
                 AnswerReconciler.Quote rel = related.get(c.id());
                 if (rel != null) looked.put("related", AnswerReconciler.quoteMap(rel, locType));
@@ -912,7 +921,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                     conflict.put("kind", "inconsistent");
                     conflict.put("note", text(ctx, "文件里有多处说法不一致，请核对", "The document says different things in different places; please check"));
                     out.put(c.id(), new AnswerReconciler.Candidate(c.id(), last.window(), last.value(), quotes, last.verified(),
-                            last.reason(), last.detail(), false, conflict));
+                            last.reason(), last.detail(), false, conflict, List.of(), last.doubtful()));
                 }
             }
         }
@@ -1512,7 +1521,10 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         cost.put("settled", settled != null);
         cost.put("channel", r.getChannel());
         cost.put("currency", rate.currency());
+        // 扫描件的云端识别按页另行计费（发起人的 OCR 设置与通道），不在预估、确认门槛、调用上限和这里的金额里
+        cost.put("ocr", OCR_BILLED_SEPARATELY);
         run.put("cost", cost);
+        run.put("tableCost", tableCost(r, settled, rate.currency()));
         run.put("needsConfirmation", ExtractionRun.AWAITING_CONFIRMATION.equals(r.getStatus()));
         int remaining = 0;
         List<Map<String, Object>> files = new ArrayList<>();
@@ -1543,6 +1555,63 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         out.put("files", files);
         return out;
     }
+
+    /**
+     * 这张表所有运行合计花了多少（同一币种；每次运行按已结算金额，没结算的按预估）。只重读了一份扫描件这类
+     * 没有调用 AI 的运行花费是 0，界面用这个合计就不会把表的花费显示成 0（film #5 / #11）。
+     */
+    private Map<String, Object> tableCost(ExtractionRun current, BigDecimal currentSettled, String currency) {
+        BigDecimal sum = BigDecimal.ZERO;
+        boolean allSettled = true;
+        int counted = 0;
+        int excluded = 0;
+        ExtractionCostService.Rate now = null;
+        for (ExtractionRun r : runs.findByPluginIdAndProjectIdAndTableRefOrderByCreatedAtDesc(current.getPluginId(),
+                current.getProjectId(), current.getTableRef())) {
+            boolean isCurrent = r.getId().equals(current.getId());
+            String cur = r.getCurrency() == null ? "USD" : r.getCurrency();
+            if (!cur.equals(currency)) {
+                // 别的币种不能相加：不计入合计，但报出来，界面不能把合计说成整张表的花费
+                excluded++;
+                continue;
+            }
+            BigDecimal settled = isCurrent ? currentSettled : r.getSettledCents();
+            if (!isCurrent && settled == null && !r.isActive()) {
+                // 同 view：通道与币种没变才按现在的系数汇总已对账的调用；结束满 SETTLE_AFTER 才落库（只写这一列、只在仍是那个终态时），
+                // 落了库以后每次轮询不再重算
+                try {
+                    if (now == null) now = costService.rate();
+                    if (java.util.Objects.equals(now.currency(), r.getCurrency()) && java.util.Objects.equals(now.channel(), r.getChannel())) {
+                        settled = costService.settledCents(r.getId(), now, r.getFinishedAt());
+                    }
+                    if (settled != null && !live.containsKey(r.getId()) && r.getFinishedAt() != null
+                            && r.getFinishedAt().plus(ExtractionCostService.SETTLE_AFTER).isBefore(LocalDateTime.now())) {
+                        runs.saveSettledCents(r.getId(), settled, r.getStatus(), r.getFinishedAt());
+                    }
+                } catch (Exception ignored) {
+                    // 拿不到：用预估
+                }
+            }
+            BigDecimal est = isCurrent ? current.getEstimateCents() : r.getEstimateCents();
+            if (settled != null) sum = sum.add(settled);
+            else {
+                allSettled = false;
+                if (est != null) sum = sum.add(est);
+            }
+            counted++;
+        }
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("cents", cents(sum));
+        m.put("settled", allSettled);
+        m.put("currency", currency);
+        m.put("runs", counted);
+        m.put("excludedRuns", excluded);
+        m.put("ocr", OCR_BILLED_SEPARATELY);
+        return m;
+    }
+
+    /** run.cost.ocr / run.tableCost.ocr：云端识别另行计费，不含在金额里。 */
+    static final String OCR_BILLED_SEPARATELY = "billed_separately";
 
     private static Object cents(BigDecimal v) {
         return v == null ? null : v.setScale(2, java.math.RoundingMode.HALF_UP).doubleValue();

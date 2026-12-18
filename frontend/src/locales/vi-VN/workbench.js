@@ -222,7 +222,7 @@ export default {
   "railLabelTmeet": "Họp",
   "railLabelProjectIm": "Nhóm",
   "railLabelDesensitize": "Ẩn danh",
-  "railLabelTabular": "Bảng",
+  "railLabelTabular": "Rà soát dạng bảng",
   "railEditDoneBtn": "Xong",
   "railEditMenuItem": "Sắp xếp biểu tượng",
   "leftPaneIdle": "Khung bên trái đang trống",

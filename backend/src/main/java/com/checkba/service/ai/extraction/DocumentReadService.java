@@ -106,6 +106,14 @@ public class DocumentReadService {
      * review_files 的读取口径（原 {@code FileReviewTools.read}，原因文案逐字不变）。
      */
     public Result read(ProjectFile file) {
+        return read(file, null);
+    }
+
+    /**
+     * runLanguage 非空是抽取运行在读：扫描件因「扫描件识别」没有允许云端识别而没读时，原因写成运行语言的一句人话，
+     * 说明去哪里改设置（film #5）；review_files 的回执不变。
+     */
+    private Result read(ProjectFile file, String runLanguage) {
         String ext = ext(file.getName());
         if (IMAGES.contains(ext)) {
             return Result.fail(UNSUPPORTED, LangText.of("图片，未逐张识别（需要时请单独打开识别）", "image, not recognised in a batch review (open it to recognise)"));
@@ -120,6 +128,7 @@ public class DocumentReadService {
             }
             return Result.ok(text);
         } catch (ProjectFileTextExtractor.OcrConsentRequiredException e) {
+            if (runLanguage != null) return Result.fail(NO_TEXT_LAYER, ocrOffReason(runLanguage));
             return Result.fail(NO_TEXT_LAYER, LangText.of("扫描件，未开启云端识别", "scanned file; cloud OCR is not enabled"));
         } catch (ProjectFileTextExtractor.OcrFailedException e) {
             return Result.fail(NO_TEXT_LAYER, LangText.of("扫描件识别失败", "scanned file could not be recognised"));
@@ -137,14 +146,28 @@ public class DocumentReadService {
      * 打不开的再试一次（偶发的存储/解析失败，Phase 1 走查见过一份正常 PDF 首读失败）。
      */
     public RunText readForRun(ProjectFile file, int maxChars) {
-        RunText first = readOnce(file, maxChars);
+        return readForRun(file, maxChars, null);
+    }
+
+    /** 同上；language 是运行语言（扫描件没识别的原因按它写）。 */
+    public RunText readForRun(ProjectFile file, int maxChars, String language) {
+        RunText first = readOnce(file, maxChars, language);
         if (first.failed() && CORRUPT.equals(first.failureClass())) {
-            return readOnce(file, maxChars);
+            return readOnce(file, maxChars, language);
         }
         return first;
     }
 
-    private RunText readOnce(ProjectFile file, int maxChars) {
+    /** 扫描件、用户的「扫描件识别」不允许云端识别：一句话说清没读的原因和去哪里打开（≤200 字）。 */
+    static String ocrOffReason(String language) {
+        boolean zh = language != null && language.startsWith("zh");
+        if (zh && language.equalsIgnoreCase("zh-TW")) return com.checkba.util.ZhHantConverter.toTraditional(ocrOffReason("zh-CN"));
+        return zh ? "扫描件没有文字层；「扫描件识别」没有设为允许云端识别，所以没有读。可在 设置 → AI 功能设置 → 扫描件识别 中改为「允许云端识别并计费」后重读。"
+                : "Scanned file with no text layer. Scanned Document Recognition is not set to allow cloud recognition, so it was not read. "
+                + "Change it in Settings → AI → Scanned Document Recognition, then reread.";
+    }
+
+    private RunText readOnce(ProjectFile file, int maxChars, String language) {
         if (isPdf(file) && projectFileService != null) {
             if (file.getFileSize() != null && file.getFileSize() > MAX_PDF_BYTES) {
                 return new RunText(null, null, 0, false, TOO_LARGE,
@@ -163,7 +186,7 @@ public class DocumentReadService {
                 return clip(pages.text(), pages.starts(), maxChars);
             }
         }
-        Result r = read(file);
+        Result r = read(file, language == null ? "" : language);
         if (r.text() == null) {
             if (EMPTY.equals(r.failureClass()) && notAnOfficeZip(file)) {
                 // Tika 对坏掉的 docx 常常抽回空串：字节不是 zip 包就是损坏，不是空文件

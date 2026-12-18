@@ -389,6 +389,8 @@ function attachCopyListener(webContents, sourceLabel) {
 // （LibreOfficeEditor.vue 的 exportPdf）导出前经 fs:setNextExportSource 报一次源文件
 // 绝对路径，will-download 一次性消费掉，不影响其它下载（见 main/export-download.js）。
 let nextExportSource = null
+// 插件导出（files.download）的登记表：每次一条 { token, filename, dir }，will-download 按文件名认领，见 main/export-download.js
+const expectedDownloads = []
 
 function attachDownloadListener(session) {
   if (!session || session.__checkbaDownloadBound) return
@@ -406,15 +408,17 @@ function attachDownloadListener(session) {
     const sourceFilePath = nextExportSource
     nextExportSource = null
     const exportDownload = require('./export-download')
+    const expected = exportDownload.claimExpectedDownload(expectedDownloads, item.getFilename())
+    const downloadFolder = expected && expected.dir ? { dir: expected.dir, filename: expected.filename } : null
     // Set options for the save dialog
     item.setSaveDialogOptions({
       title: lang.t({ zh: '保存文件', en: 'Save File' }),
       // 复敏映射固定目录 > 导出源文件所在目录 > 裸文件名（系统默认目录）
-      defaultPath: exportDownload.exportDefaultPath({ filename: item.getFilename(), recoveryPath, sourceFilePath })
+      defaultPath: exportDownload.exportDefaultPath({ filename: item.getFilename(), recoveryPath, sourceFilePath, downloadFolder })
     })
     // 存盘真正完成（或取消/失败）时告诉渲染层——导出成功提示要等这一刻，不能在
     // 对话框刚弹出时就说「已导出」。
-    exportDownload.reportDownloadDone(item, webContents)
+    exportDownload.reportDownloadDone(item, webContents, expected && expected.token)
     // Note: If item.setSavePath() is NOT called, Electron implicitly shows the dialog
     // (unless global "Always ask..." is disabled, but setSaveDialogOptions helps hint it).
     // To strictly FORCE it, we would need to check existing configuration, but usually this is enough.
@@ -426,6 +430,24 @@ function attachDownloadListener(session) {
 // 当没收到，不能把 undefined/对象拼进 path 崩主进程。
 ipcMain.handle('fs:setNextExportSource', (_evt, { filePath } = {}) => {
   nextExportSource = (typeof filePath === 'string' && filePath) ? filePath : null
+})
+
+// 插件导出前报一次项目根目录与即将下载的文件名，登记这次下载并返回 token（完成回报带上它）。
+// 目录只收已存在的绝对目录，否则当没收到（对话框退回系统默认目录，登记照样有效）。
+// 目录由后端按项目 localRoot 解析，这里不信任、再核一次。ok 表示目录是否被采用。
+ipcMain.handle('fs:setNextDownloadFolder', (_evt, { dirPath, filename } = {}) => {
+  if (typeof filename !== 'string' || !filename || filename !== path.basename(filename)) return { ok: false }
+  let dir = null
+  if (typeof dirPath === 'string' && dirPath && path.isAbsolute(dirPath)) {
+    try { if (require('fs').statSync(dirPath).isDirectory()) dir = path.resolve(dirPath) } catch (e) { dir = null }
+  }
+  const token = require('./export-download').expectDownload(expectedDownloads, { filename, dir })
+  return { ok: !!dir, token }
+})
+
+// 存完之后的「打开 / 在访达中显示」：只认本进程记下的已完成存盘路径（export-download.js）。
+ipcMain.handle('fs:actOnSavedDownload', (_evt, { action, path: filePath } = {}) => {
+  return require('./export-download').actOnSavedDownload(action, filePath, { shell })
 })
 
 // 原生外观：把渲染层的主题 mode 写进 nativeTheme。

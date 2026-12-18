@@ -12,10 +12,12 @@
  * **必须在触发下载之前调用**（先订阅再 click，否则快的时候会错过回报）。
  * @param {any} fs host.fs
  * @param {string} filename a[download] 用的文件名（will-download 的 getFilename() 就是它）
- * @param {{ timeoutMs?: number }} [opts] 超时后当作没等到（resolve null）并退订
+ * @param {{ timeoutMs?: number, token?: string|null }} [opts] 超时后当作没等到（resolve null）并退订。
+ *   token：主进程登记这次下载时回的 token（插件导出），有就只认带这个 token 的回报；没有就按文件名认，
+ *   且不认带 token 的回报（那是别人登记过的下载）
  * @returns {Promise<{state: string, savePath: string, filename: string}|null>|null}
  */
-export function watchDownloadDone(fs, filename, { timeoutMs = 30 * 60 * 1000 } = {}) {
+export function watchDownloadDone(fs, filename, { timeoutMs = 30 * 60 * 1000, token = null } = {}) {
   if (!fs || typeof fs.onDownloadDone !== 'function') return null
   return new Promise((resolve) => {
     let off = null, timer = null
@@ -26,7 +28,8 @@ export function watchDownloadDone(fs, filename, { timeoutMs = 30 * 60 * 1000 } =
       resolve(v)
     }
     off = fs.onDownloadDone((d) => {
-      if (!d || d.filename !== filename) return // 别的下载，不是这一次
+      if (!d) return
+      if (token ? d.token !== token : (d.filename !== filename || d.token)) return // 别的下载，不是这一次
       finish({ state: String(d.state || ''), savePath: String(d.savePath || ''), filename: d.filename })
     })
     timer = setTimeout(() => finish(null), timeoutMs)

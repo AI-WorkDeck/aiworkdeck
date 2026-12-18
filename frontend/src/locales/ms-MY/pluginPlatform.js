@@ -40,5 +40,8 @@ export default {
   "extractSpendTitle": "Sahkan kos pengekstrakan AI",
   "extractSpendBody": "{plugin} akan memanggil AI kira-kira {calls} kali, dengan anggaran kos kira-kira {amount}. Jumlah akhir dikira selepas proses selesai. Mulakan pengekstrakan?",
   "extractSpendBodyNoAmount": "{plugin} akan memanggil AI kira-kira {calls} kali. Kos dikira selepas proses selesai. Mulakan pengekstrakan?",
-  "extractSpendOk": "Mulakan Pengekstrakan"
+  "extractSpendOk": "Mulakan Pengekstrakan",
+  "downloadSavedTo": "Disimpan ke: {path}",
+  "downloadFailed": "Fail tidak disimpan. Sila cuba lagi.",
+  "downloadActionFailed": "Tidak dapat melakukannya. Fail mungkin telah dialihkan atau dipadamkan."
 }

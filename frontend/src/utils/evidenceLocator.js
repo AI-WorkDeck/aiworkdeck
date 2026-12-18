@@ -132,6 +132,37 @@ export function parsePdfLocator(loc) {
   return { page, quote, rects }
 }
 
+// 不用空格分词的文字（中日文、泰文等）：逐字取片段
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u
+// 文字片段语法里有含义的字符要转义：「-」「,」「&」（encodeURIComponent 不转「-」）
+const encodeFragmentPart = (s) => encodeURIComponent(s).replace(/-/g, '%2D')
+
+/**
+ * pdf 引文 → URL 文字片段 `:~:text=开头,结尾`（dev-board#2513）。Chromium 内置 PDF 阅读器（Electron 45、
+ * Chrome）按它高亮引文。PDF 的换行在引文里没有（中文换行处也没有空格），整句往往对不上，
+ * 所以只取开头和结尾几个字 / 几个词，中间随它换行。
+ * 片段只能高亮第一处匹配：occurrence > 1 时返回 ''（高亮错处比不高亮更糟）。
+ * 引文末尾可能被上游按字数截在词中间（定位句 ≤120 字），这种长引文的结尾去掉最后一个词。
+ */
+export function pdfQuoteFragment(quote, occurrence) {
+  if (Number(occurrence) > 1) return ''
+  const q = String(quote || '').replace(/\s+/g, ' ').trim().replace(/^(?:…|\.\.\.)+|(?:…|\.\.\.)+$/g, '').trim()
+  if (!q) return ''
+  let start, end = ''
+  if (UNSPACED.test(q)) {
+    const cps = Array.from(q)
+    if (cps.length <= 16) start = q
+    else { start = cps.slice(0, 8).join('').trim(); end = cps.slice(-8).join('').trim() }
+  } else {
+    let words = q.split(' ')
+    if (q.length >= 100 && /[\p{L}\p{N}]$/u.test(q)) words = words.slice(0, -1)
+    if (words.length <= 8) start = words.join(' ')
+    else { start = words.slice(0, 4).join(' '); end = words.slice(-4).join(' ') }
+  }
+  if (!start) return ''
+  return ':~:text=' + encodeFragmentPart(start) + (end ? ',' + encodeFragmentPart(end) : '')
+}
+
 /** image 定位符 → 归一化矩形；缺 rect 或坐标非法 → null。 */
 export function parseImageRect(loc) {
   if (!loc || loc.type !== 'image') return null

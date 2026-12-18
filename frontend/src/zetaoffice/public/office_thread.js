@@ -1299,6 +1299,52 @@ function selectVisibly(range) {
   try { ctrl.getViewCursor().gotoRange(range, false); return true; }
   catch (e) { try { ctrl.select(range); return true; } catch (e2) { return false; } }
 }
+// 用空格分词的文字里的字母/数字（拉丁、西里尔、希腊、韩文等）。中日文、泰文等不用空格分词，
+// 逐字截断本来就是合法边界，不算「词中间」。
+function isSpacedWordChar(ch) {
+  return /^[\p{L}\p{N}]$/u.test(ch) && !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u.test(ch);
+}
+// 匹配区间截在一个词中间（末字与后一字都是词字符）时，返回补到词尾的文本光标（调用方 releaseUno）；
+// 否则 null。至多补 64 字，只往后补、不动起点。
+function extendRangeToWordEnd(range) {
+  let text = null, tc = null, probe = null, end = null;
+  try {
+    const chars = Array.from(String(range.getString() || ''));
+    if (!chars.length || !isSpacedWordChar(chars[chars.length - 1])) return null;
+    text = range.getText();
+    tc = text.createTextCursorByRange(range);
+    let n = 0;
+    for (; n < 64; n++) {
+      end = tc.getEnd();
+      probe = text.createTextCursorByRange(end);
+      releaseUno(end); end = null;
+      const moved = probe.goRight(1, true);
+      const ch = moved ? String(probe.getString() || '') : '';
+      releaseUno(probe); probe = null;
+      if (!ch || !isSpacedWordChar(ch)) break;
+      tc.goRight(1, true);
+    }
+    if (!n) { releaseUno(tc); return null; }
+    return tc;
+  } catch (e) {
+    releaseUno(tc);
+    return null;
+  } finally {
+    releaseUno(probe, end, text);
+  }
+}
+// 先把视图光标放到区间起点往上 lines 行（引擎按需滚动，让这一行进入视口），之后再选区间：
+// 区间已在视口里就不再滚，上方几行（通常是条款标题）留在视口里。
+function revealAbove(range, lines) {
+  let start = null;
+  try {
+    const vc = ctrl.getViewCursor();
+    start = range.getStart();
+    vc.gotoRange(start, false);
+    vc.goUp(lines, false);
+  } catch (e) { /* 只是视口位置，失败照常选区 */ }
+  finally { releaseUno(start); }
+}
 // 读取段落自动编号的可见标签（仅当 NumberingIsNumber !== false 且 ListLabelString 非空时返回）。
 function readParagraphLabel(el) {
   if (!el || typeof el.getPropertyValue !== 'function') return '';
@@ -8639,6 +8685,8 @@ const EXEC = {
   //   fromStart  不看当前光标，从文档开头数（已打开的标签光标停在别处也落得准）；
   //   occurrence 第 n 处（1 起），隐含 fromStart。实际不足 n 处就落第一处并回 occurrenceMissing。
   // Excel 在 fromStart 下按工作表顺序查全部可见表（引文可能不在当前表）；扫描不切活动表，没找到时用户留在原表原格。
+  // Writer 另收（dev-board#2513）：extendToWordEnd 匹配截在词中间时选到词尾；contextAbove 上方留几行；
+  // 回执带 text（实际选中的文字），宿主据此认出「这是定位造的选区」，不当成用户选区。
   find_navigate(p) {
     const kw = String((p && p.keyword) || '');
     if (!kw) return tableFail('find_navigate requires {keyword}');
@@ -8777,11 +8825,19 @@ const EXEC = {
     const target = fromStart ? startTarget(n) : dir === 'prev'
       ? (curIdx <= 0 ? n - 1 : curIdx - 1)
       : (curIdx < 0 ? 0 : (curIdx + 1) % n);
-    const selected = selectVisibly(all[target]);
+    // 打开定位（dev-board#2513）：引文可能在上游被截在词中间（「…prior written con」），
+    // extendToWordEnd 把选区补到这个词的末尾；contextAbove 先把视图移到引文上方几行，
+    // 再选引文，让条款标题留在视口里，而不是引文贴着视口上沿。
+    const extended = p && p.extendToWordEnd ? extendRangeToWordEnd(all[target]) : null;
+    const chosen = extended || all[target];
+    if (p && p.contextAbove) revealAbove(chosen, 3);
+    const selected = selectVisibly(chosen);
+    let selText = '';
+    if (selected) { try { selText = String(vc.getString() || '').slice(0, 2000); } catch (e) {} }
     releaseUno.apply(null, all); // search hits stay live marks until released (dev-board#2166)
-    releaseUno(hit);
+    releaseUno(hit, extended);
     if (!selected) return tableFail('无法选中该匹配');
-    const res = { success: true, found: true, index: target + 1, total: n, truncated: n >= 500 };
+    const res = { success: true, found: true, index: target + 1, total: n, truncated: n >= 500, text: selText };
     if (occMissing(n)) res.occurrenceMissing = true;
     return res;
   },

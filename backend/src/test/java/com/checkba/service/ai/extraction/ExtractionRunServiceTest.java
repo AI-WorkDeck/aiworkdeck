@@ -330,6 +330,49 @@ class ExtractionRunServiceTest {
         assertEquals(1, model.reconcileCalls.get());
         List<Map<String, Object>> quotes = (List<Map<String, Object>>) cell.get("quotes");
         assertTrue(quotes.stream().anyMatch(q -> amended.equals(q.get("text"))));
+        // film #13：struck「原条款」不能是答案引文本身（以前 conflict.quotes 就是 quotes 的拷贝）
+        List<Map<String, Object>> old = (List<Map<String, Object>>) ((Map<String, Object>) cell.get("conflict")).get("quotes");
+        assertTrue(old.stream().noneMatch(q -> amended.equals(q.get("text"))), "superseded quote duplicates the amendment: " + old);
+    }
+
+    @Test
+    @DisplayName("film #5：运行读文件时在发起人的作用域里（扫描件识别按发起人的设置）；没调用 AI 的重读不把表的花费合计清零")
+    @SuppressWarnings("unchecked")
+    void readsAsPayerAndKeepsTableCost() throws Exception {
+        List<Long> seen = Collections.synchronizedList(new ArrayList<>());
+        readHook = id -> seen.add(com.checkba.service.ai.PlatformAiUserScope.current());
+        file(41, "合同.docx", "本合同适用新加坡法律。\n");
+        file(42, "扫描件.pdf", null);
+        model.rule = req -> req.answer("law", true, "{\"text\":\"新加坡法律\"}", "本合同适用新加坡法律。", "第一条");
+        String table = table();
+        Map<String, Object> first = awaitFinished(start(table, List.of(41L, 42L), List.of(col("law", "text", "适用法律？"))));
+        assertFalse(seen.isEmpty());
+        assertTrue(seen.stream().allMatch(u -> u != null && u == USER), "reads must run as the payer: " + seen);
+        double firstCost = ((Number) ((Map<String, Object>) first.get("cost")).get("settledCents")).doubleValue();
+        assertTrue(firstCost > 0);
+        // 只重读那份打不开的：没有调用 AI，这次运行花费 0，表的合计仍是上一次的
+        Map<String, Object> again = awaitFinished(start(table, List.of(42L), List.of(col("law", "text", "适用法律？"))));
+        assertEquals(0, ((Number) ((Map<String, Object>) again.get("counts")).get("calls")).intValue());
+        Map<String, Object> total = (Map<String, Object>) again.get("tableCost");
+        assertNotNull(total, "extract.status must report the table total");
+        assertEquals(firstCost, ((Number) total.get("cents")).doubleValue(), 1e-6);
+        assertEquals(2, total.get("runs"));
+    }
+
+    @Test
+    @DisplayName("film #20：模型给了 found:true 和标题值，理由却说「按未约定处理」：格子是 silent，没有标题值")
+    @SuppressWarnings("unchecked")
+    void notStatedConclusionIsSilent() throws Exception {
+        String line = "本证书有效期至2027年12月31日。";
+        file(40, "质量管理体系认证证书.pdf", "质量管理体系认证证书\n" + line + "\n");
+        model.rule = req -> req.answer("term", true, "{\"text\":\"有效期至2027年12月31日\"}", line,
+                "这是认证证书的有效期，不是合同期限，故按未约定处理");
+        String table = table();
+        String runId = start(table, List.of(40L), List.of(col("term", "text", "合同期限")));
+        assertEquals("done", awaitFinished(runId).get("status"));
+        Map<String, Object> cell = cellsOf(table).get("40:term");
+        assertEquals("silent", cell.get("basis"));
+        assertNull(((Map<String, Object>) cell.get("value")).get("text"));
     }
 
     @Test
@@ -763,6 +806,48 @@ class ExtractionRunServiceTest {
         } finally {
             svc.shutdown();
         }
+    }
+
+    private ExtractionRun finishedRun(String id, String table, String currency, BigDecimal estimate, BigDecimal settled) {
+        ExtractionRun r = new ExtractionRun();
+        r.setId(id);
+        r.setPluginId(PLUGIN);
+        r.setProjectId(PROJECT);
+        r.setTableRef(table);
+        r.setUserId(USER);
+        r.setLanguage("zh-CN");
+        r.setStatus(ExtractionRun.DONE);
+        r.setFilesTotal(1);
+        r.setCellsTotal(1);
+        r.setCreatedAt(LocalDateTime.now().minusHours(2));
+        r.setFinishedAt(LocalDateTime.now().minusHours(1));
+        r.setChannel("byok");
+        r.setCurrency(currency);
+        r.setEstimateCents(estimate);
+        r.setSettledCents(settled);
+        r.setColumnsJson("law");
+        return runs.save(r);
+    }
+
+    @Test
+    @DisplayName("review-2409 #5：表的花费合计报出别的币种的运行数；旧运行的结算额满 30 分钟落库，之后轮询不再重算；OCR 另计")
+    @SuppressWarnings("unchecked")
+    void tableCostReportsOtherCurrencyAndPersistsSettled() {
+        String table = table();
+        finishedRun("01TABLECOSTOLDUSD00000000A", table, "USD", new BigDecimal("5"), null);
+        finishedRun("01TABLECOSTOLDCNY00000000B", table, "CNY", new BigDecimal("7"), null);
+        ExtractionRun current = finishedRun("01TABLECOSTCURRENT0000000C", table, "USD", new BigDecimal("3"), new BigDecimal("2"));
+        Map<String, Object> run = (Map<String, Object>) service.status(PLUGIN, PROJECT, current.getId()).get("run");
+        Map<String, Object> total = (Map<String, Object>) run.get("tableCost");
+        assertNotNull(runs.findById("01TABLECOSTOLDUSD00000000A").orElseThrow().getSettledCents(),
+                "the old run's settled amount is persisted once it is past SETTLE_AFTER");
+        assertEquals(2, total.get("runs"));
+        assertEquals(1, total.get("excludedRuns"), "the CNY run is left out of the sum and must be reported: " + total);
+        assertEquals(2.0, ((Number) total.get("cents")).doubleValue(), 1e-6, "old USD run had no AI calls: settled 0");
+        assertEquals(true, total.get("settled"));
+        assertNull(runs.findById("01TABLECOSTOLDCNY00000000B").orElseThrow().getSettledCents());
+        assertEquals("billed_separately", total.get("ocr"));
+        assertEquals("billed_separately", ((Map<String, Object>) run.get("cost")).get("ocr"));
     }
 
     @Test

@@ -222,7 +222,7 @@ export default {
   "railLabelTmeet": "Rapat",
   "railLabelProjectIm": "Obrolan",
   "railLabelDesensitize": "Samarkan",
-  "railLabelTabular": "Tabel",
+  "railLabelTabular": "Tinjauan Tabel",
   "railEditDoneBtn": "Selesai",
   "railEditMenuItem": "Atur ikon",
   "leftPaneIdle": "Panel kiri menganggur",

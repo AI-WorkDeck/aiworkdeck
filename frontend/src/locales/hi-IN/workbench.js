@@ -222,7 +222,7 @@ export default {
   "railLabelTmeet": "मीटिंग",
   "railLabelProjectIm": "चैट",
   "railLabelDesensitize": "छिपाएँ",
-  "railLabelTabular": "तालिकाएँ",
+  "railLabelTabular": "तालिका समीक्षा",
   "railEditDoneBtn": "हो गया",
   "railEditMenuItem": "आइकन व्यवस्थित करें",
   "leftPaneIdle": "बायाँ पैन निष्क्रिय",

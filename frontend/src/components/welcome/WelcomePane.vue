@@ -50,7 +50,7 @@
             <view v-if="!inProject" class="welcome-quick-tool" role="button" tabindex="0" data-quick="model"
               :aria-expanded="showModelDropdown ? 'true' : 'false'"
               @tap="toggleModels" @keydown.enter.stop.prevent="toggleModels" @keydown.space.stop.prevent="toggleModels">
-              <text>{{ selectedModel ? selectedModel.name : $t('chat.selectModel') }}</text>
+              <text>{{ selectedModelLabel }}</text>
               <svg class="welcome-quick-caret" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9" /></svg>
             </view>
             <view class="welcome-quick-tool" data-quick="new-docx" @tap="$emit('quick-create-doc', 'docx')">
@@ -266,6 +266,13 @@ export default {
   computed: {
     inProject() {
       return this.currentProjectId != null
+    },
+    // The automatic option is a host label, not a catalogue name: translate it at render time so a language
+    // switch updates the button at once (a name stored in selectedModel kept the old language until restart).
+    selectedModelLabel() {
+      const model = this.selectedModel
+      if (!model) return this.$t('chat.selectModel')
+      return model.id === 'auto' ? this.$t('chat.autoModelName') : model.name
     },
     modelGroups() {
       const groups = []

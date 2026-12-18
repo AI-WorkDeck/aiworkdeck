@@ -233,7 +233,7 @@ export default {
   railLabelTmeet: 'Meeting',
   railLabelProjectIm: 'Chat',
   railLabelDesensitize: 'Redact',
-  railLabelTabular: 'Tables',
+  railLabelTabular: 'Tabular review',
   railEditDoneBtn: 'Done',
   railEditMenuItem: 'Arrange icons',
   leftPaneIdle: 'Left pane idle',

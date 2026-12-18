@@ -40,5 +40,8 @@ export default {
   "extractSpendTitle": "KI-Extraktionskosten bestätigen",
   "extractSpendBody": "{plugin} ruft die KI etwa {calls}-mal auf. Die geschätzten Kosten betragen etwa {amount}; der endgültige Betrag wird nach dem Lauf abgerechnet. Extraktion starten?",
   "extractSpendBodyNoAmount": "{plugin} ruft die KI etwa {calls}-mal auf. Die Kosten werden nach dem Lauf abgerechnet. Extraktion starten?",
-  "extractSpendOk": "Extraktion starten"
+  "extractSpendOk": "Extraktion starten",
+  "downloadSavedTo": "Gespeichert unter: {path}",
+  "downloadFailed": "Die Datei wurde nicht gespeichert. Bitte versuchen Sie es erneut.",
+  "downloadActionFailed": "Das ist nicht möglich. Die Datei wurde möglicherweise verschoben oder gelöscht."
 }

@@ -66,7 +66,8 @@ import {
   createEvidenceLink, addEvidenceTargets, getEvidenceLink, listEvidenceLinks,
   getTeam, getProjectMembers, getCurrentUser, searchProjectContent, getProjectTags, getProjectWorklogSummary,
   getSensitiveOptions, previewSensitiveFile, desensitizeFile, restoreSensitiveFile, getSensitiveRecovery, getSensitiveMapping, saveSensitiveMapping,
-  getLitigationVisualStatus, getLitigationDiagrams, getLitigationKickoffPrompt, restyleLitigationDiagram, packStatus, packInstall
+  getLitigationVisualStatus, getLitigationDiagrams, getLitigationKickoffPrompt, restyleLitigationDiagram, packStatus, packInstall,
+  getProjectLocalPath
 } from '@/services/api.js'
 import { host } from '@/services/host.js'
 import { createPluginCollectionServices } from '@/utils/pluginCollectionServices.js'
@@ -87,6 +88,8 @@ import { preparePluginImDrag, endPluginImDrag } from '@/utils/pluginImDrag.js'
 import { ACCOUNT_CHANGED_EVENT, requireAccount, requirePluginSubscription } from '@/utils/requireAccount.js'
 import { loadImDirectory, addImFriend, removeImFriend } from '@/utils/imDirectory.js'
 import { setHostEntry } from '@/composables/useHostEntries.js'
+import { runHostDownload } from '@/utils/hostDownload.js'
+import { revealInFolderKey } from '@/utils/windowChrome.js'
 
 /** 桥协议版本 */
 const PROTOCOL = 1
@@ -555,6 +558,47 @@ export default {
       const link = document.createElement('a')
       try { link.href = url; link.download = name; document.body.appendChild(link); link.click() }
       finally { link.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000) }
+    },
+    // files.download：桌面端等「另存为」有了结果再回复插件；存完由宿主说明存到了哪里，
+    // 并给「打开 / 在访达中显示」。对话框默认开在当前项目文件夹（film round 1 #14）。
+    saveDownload(args) {
+      const fs = typeof host !== 'undefined' && host ? host.fs : null
+      const projectId = this.projectId
+      return runHostDownload({
+        fs, name: args.name, click: () => this.triggerDownload(args),
+        resolveFolder: projectId && typeof getProjectLocalPath === 'function'
+          ? async () => { const r = await getProjectLocalPath(projectId); return (r && r.data && r.data.path) || null }
+          : null,
+        onSettled: outcome => this.showDownloadOutcome(outcome, fs),
+      })
+    },
+    showDownloadOutcome(outcome, fs) {
+      if (!outcome) return
+      if (outcome.state === 'interrupted') {
+        uni.showToast({ title: this.$t('pluginPlatform.downloadFailed'), icon: 'none' })
+        return
+      }
+      // 取消：用户自己关了对话框，什么都不说
+      if (outcome.state !== 'completed' || !outcome.savePath) return
+      // 路径按从左到右隔离显示（阿拉伯语界面里不被双向算法打乱）
+      const title = this.$t('pluginPlatform.downloadSavedTo', { path: '\u2068' + outcome.savePath + '\u2069' })
+      if (!fs || typeof fs.actOnSavedDownload !== 'function') {
+        uni.showToast({ title, icon: 'none', duration: 4000 })
+        return
+      }
+      const actions = ['open', 'reveal']
+      uni.showActionSheet({
+        title,
+        itemList: [this.$t('common.open'), this.$t(revealInFolderKey())],
+        cancelText: this.$t('common.close'),
+        success: async (res) => {
+          const action = actions[res && res.tapIndex]
+          if (!action) return
+          let result = null
+          try { result = await fs.actOnSavedDownload(action, outcome.savePath) } catch (e) { result = null }
+          if (!result || !result.ok) uni.showToast({ title: this.$t('pluginPlatform.downloadActionFailed'), icon: 'none' })
+        },
+      })
     },
     platformServices() {
       if (!this._platformServices) {
@@ -1027,8 +1071,11 @@ export default {
             return { ok: false, error: { code: 'invalid_params', message: L('data 必须是 ArrayBuffer 或字节数组', 'data must be an ArrayBuffer or byte array') } }
           }
           if (data.byteLength > DOWNLOAD_LIMIT) return { ok: false, error: { code: 'quota_exceeded', message: L('文件超过 20 MiB 上限', 'File exceeds the 20 MiB limit') } }
-          this.triggerDownload({ content: data, name: target.name, type: target.type })
-          return { ok: true, result: { started: true, name: target.name } }
+          // 桌面端：等另存为对话框有了结果再回复（之前回得太早，插件在对话框还开着时就说「已开始下载」）
+          const outcome = await this.saveDownload({ content: data, name: target.name, type: target.type })
+          if (outcome && outcome.state === 'cancelled') return { ok: false, error: { code: 'cancelled', message: L('已取消保存', 'Save cancelled') } }
+          if (outcome && outcome.state === 'interrupted') return { ok: false, error: { code: 'download_failed', message: L('文件没有保存成功', 'The file was not saved') } }
+          return { ok: true, result: outcome && outcome.state === 'completed' ? { started: true, name: target.name, saved: true } : { started: true, name: target.name } }
         }
 
         // ==== 规范 v2.7 新增：doc.* / events.* / ai.request ====

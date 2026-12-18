@@ -245,6 +245,11 @@ NORMAL `#3B82F6`，`tagTypes.js` 与 TagService 两处同值）。分组展示�
 测试：`TagServiceTest` / `TagToolsTest`。
 
 **下载**：`DownloadList.vue` 是**孤儿组件**（全仓库无引用、未挂载）；文件下载实际走 FileController `GET /api/files/{fileId}/download`。
+**插件导出 `files.download`（表格化审阅 film round 1 #14）**：`PluginPane.saveDownload` → `utils/hostDownload.js` 的 `runHostDownload`：
+先 `host.fs.setNextDownloadFolder(项目根, 文件名)`（IPC `fs:setNextDownloadFolder`，主进程核实是已存在的绝对目录；每次导出登记一条 `{token, filename, dir}`，will-download 按文件名认领最早一条、两分钟过期，done 回报带 `token`，`watchDownloadDone(fs, name, {token})` 按 token 认领——不要改回单槽位/按文件名认领，并发同名导出和中间插进来的浏览器下载会串，review-2409 #8），
+再订阅 `checkba:download-done`、click，**等对话框有结果才回复插件**（取消回 `cancelled`、失败回 `download_failed`；超过 50 秒先回 pending，避开 SDK 60 秒超时）。
+存好由宿主弹选项表「已保存到：路径」+「打开 / 在访达中显示」，经 `fs:actOnSavedDownload` 执行——只认 `export-download.js` 记下的 completed 存盘路径，「打开」另限 xlsx/docx/csv/pdf。
+网页版无回报，立刻回复且不说「已保存到」。回归 `frontend/tests/plugin-sdk/download-save-flow.test.mjs`、`desktop/tests/plugin-download-folder.test.js`。
 
 **语音 TTS**：`EasyVoicePane.vue`（api：getTtsVoices/generateTtsAudio）；desktop 本地 Kokoro 由 `desktop/main/services/kokoro-service.js` 管理；后端 `controller/TtsController.java`（/api/tts/voices、/generate）+ `service/TtsService.java`。**只有本机一档**：桌面捆绑 Kokoro，OpenAI 兼容 /v1，地址 `external.tts.local-base-url`（打包态由 Electron 注入动态端口），地址为空即「组件未就绪」。云端 ElevenLabs 那一档与 `external.tts.provider` 开关已整体移除。easyvoice Docker 段已停用。
 
@@ -455,9 +460,15 @@ AwdDialog 队列非空时持有 `overlayState` 的 `'awd-dialog'`（`utils/dialo
   纯函数这时返回 null，组件就什么都不画。**绝不补默认值凑一个框出来**——补出来的是假高亮。
 - **pdf 不做「叠在原生视图上的高亮」**。PDF 由 Chromium 内置插件在 iframe 里渲染，它是
   不透明的：页面的实际像素位置、滚动量、工具栏高度都读不到，照着 `#page=` + `view=FitH`
-  猜出来的坐标会把高亮画到别的行上。所以做法是：跳页仍走 `pdfSrc` 的 `#page=`，**右下角**浮
-  可收起的 `.evidence-locate-card`（原来在右上角盖住页面顶部正文，dev-board#2506）——有 `rects`
-  就在 A4 比例的**页位图**上按归一化坐标画（那是能算准的）。
+  猜出来的坐标会把高亮画到别的行上。所以做法是：跳页走 `pdfSrc` 的 `#page=`，**高亮交给阅读器自己**：
+  `pdfSrc` 再拼 URL 文字片段 `&:~:text=开头,结尾`（`pdfQuoteFragment`，dev-board#2513）。Chromium 内置 PDF 阅读器
+  （Electron 45 / Chrome 159 实测，同源、跨源 iframe 与 blob URL 都行）按片段高亮并滚到引文，不要求词边界、
+  英文跨行能配上；中文在 PDF 换行处没有空格，整句配不上，所以只取开头/结尾各 8 字（英文各 4 词，≤16 字/≤8 词整句）；
+  截在词中间的长英文引文（≥100 字、以字母结尾）结尾去掉最后一个词；片段只高亮第一处，`occurrence>1` 不给片段。
+  片段与 `pdfViewerPage` 一起在 `applyLocator` 定下（`pdfViewerFragment`，进 iframe key）。不认片段的阅读器只当 hash 多一段。
+  `.evidence-locate-card` 是阅读器**上方**的一行（`.preview-pdf` 改 flex 列、卡 `order:-1`，不再绝对定位压在页面上；
+  右上、右下都压过正文，dev-board#2506/#2513），默认收起：第几页 + 引文（或查找状态）+ 复制；展开看整段引文。
+  有引文时不画 A4「页位图」——只有一道横线的白框看不出东西（走查 #6），高亮交给文字片段；**只有 `rects` 没有引文**时阅读器无字可高亮，条默认展开并画页位图（`pdfMapRectStyle`，review-2409 #7）。
 - **只有 `quote`、没有 `rects` 时到后端查（dev-board#2506）**：`applyLocator` → `lookupPdfQuote` →
   `services/pdfLocate.js` → `GET /api/projects/{pid}/files/{fid}/pdf-locate?quote=&page=&occurrence=`
   （`ProjectFilePdfLocateController` + `service/file/PdfQuoteLocator`，PDFBox 文字层、去空白逐字归一匹配）。
@@ -473,7 +484,8 @@ AwdDialog 队列非空时持有 `overlayState` 的 `'awd-dialog'`（`utils/dialo
   匹配前整串 NFKC（分解形重音与合成形对齐）；**阿拉伯语/希伯来语未处理**：Collector 用的是视觉序的 TextPosition，
   不是 PDFBox 方向校正后的串，RTL 多词引文大概率找不到。
   回归：`tests/evidence/pdf-locate-card.test.mjs`、后端 `PdfQuoteLocatorTest` / `ProjectFilePdfLocateControllerTest`。
-  页内真高亮仍只有两条路：引 pdf.js 自己渲染页面，或后端出「页面 PNG + 引文 rects」。
+  文字片段配不上（中文片段跨了换行、扫描件、同一句出现多处）时页内没有高亮，只有定位条上的引文原文；
+  再进一步只有两条路：引 pdf.js 自己渲染页面，或后端出「页面 PNG + 引文 rects」。
 - **PDF 的页级操作在后端，不在预览层**（dev-board#805）。合卷 / 拆分 / 提页 / 删页 / 转正 /
   编页码与贝茨号是 `PdfTools` 的六个工具（`pdf_merge` / `pdf_split` / `pdf_extract_pages` /
   `pdf_delete_pages` / `pdf_rotate_pages` / `pdf_add_page_numbers`），底层 `PdfEditService`（PDFBox）。

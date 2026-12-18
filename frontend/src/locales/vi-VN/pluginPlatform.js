@@ -40,5 +40,8 @@ export default {
   "extractSpendTitle": "Xác nhận chi phí trích xuất bằng AI",
   "extractSpendBody": "{plugin} sẽ gọi AI khoảng {calls} lần, chi phí ước tính khoảng {amount}. Số tiền cuối cùng được quyết toán sau khi chạy xong. Bắt đầu trích xuất?",
   "extractSpendBodyNoAmount": "{plugin} sẽ gọi AI khoảng {calls} lần. Chi phí được quyết toán sau khi chạy xong. Bắt đầu trích xuất?",
-  "extractSpendOk": "Bắt đầu trích xuất"
+  "extractSpendOk": "Bắt đầu trích xuất",
+  "downloadSavedTo": "Đã lưu vào: {path}",
+  "downloadFailed": "Tệp chưa được lưu. Vui lòng thử lại.",
+  "downloadActionFailed": "Không thể thực hiện. Tệp có thể đã bị di chuyển hoặc xóa."
 }

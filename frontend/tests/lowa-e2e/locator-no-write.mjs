@@ -21,7 +21,22 @@
 import fs from 'node:fs'
 import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from './_boot.mjs'
 
-const DEBUG = `debug_hide_sheet(p) {
+const DEBUG = `debug_goto_start() {
+  ctrl.getViewCursor().gotoStart(false);
+  return { success: true };
+},
+debug_goto_end() {
+  ctrl.getViewCursor().gotoEnd(false);
+  return { success: true };
+},
+debug_sel_start_view() {
+  // 选区起点所在行离视口上沿多远（twip）。会把选区收成起点——只在一组断言的最后调
+  const vc = ctrl.getViewCursor();
+  vc.collapseToStart();
+  const v = String(ctrl.getViewData()).split(';').map(Number);
+  return { success: true, caretY: v[1], visibleTop: v[4], visibleBottom: v[6] };
+},
+debug_hide_sheet(p) {
   xModel.getSheets().getByName(p.name).setPropertyValue('IsVisible', false);
   return { success: true };
 },
@@ -61,7 +76,7 @@ const server = await startServer({ patchServed(url, bytes) {
       .replace("if (!exportInFlight && xModel.isModified()) post('modified');", "if (!exportInFlight && xModel.isModified()) { MOD_POSTS++; post('modified'); }")
       .replace('const EXEC = {', 'const EXEC = {\n' + DEBUG))
   }
-  if (/^\/assets\/editor-.*\.js$/.test(url)) return Buffer.from(bytes.toString().replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"debug_locate_state","debug_hide_sheet"'))
+  if (/^\/assets\/editor-.*\.js$/.test(url)) return Buffer.from(bytes.toString().replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"debug_locate_state","debug_hide_sheet","debug_goto_start","debug_goto_end","debug_sel_start_view"'))
   return bytes
 } })
 const browser = await launchBrowser(await loadPuppeteer())
@@ -154,6 +169,63 @@ try {
   console.log('  对照：modified 上报 ' + c0.posts + ' → ' + c1.posts + '，isModified ' + c0.modified + ' → ' + c1.modified + '，锚点 ' + (first && first.anchorId))
   check('对照：旧路径插锚点书签后 worker 报了 modified / 模型已修改（走查里原件被改写的根因）',
     c1.posts > c0.posts || c1.modified === true, JSON.stringify({ before: c0, after: c1 }))
+
+  // ── Word：引文截在词中间、条款标题留在视口里（dev-board#2513，表格审阅走查 #8）──────────
+  console.log('\n[Word] 截在词中间的引文 + 上方留出标题')
+  const CLAUSE = 'Neither Party may assign or transfer any of its rights or obligations under this Agreement without the prior written consent of the other Party, such consent not to be unreasonably withheld or delayed.'
+  const CUT = CLAUSE.slice(0, 120) // 表格审阅的定位句：后端按 120 字截，落在「…prior written con」
+  if (!/ con$/.test(CUT)) throw new Error('夹具变了：' + CUT.slice(-20))
+  const { default: JSZip } = await import('jszip')
+  const para = (t, bold) => '<w:p>' + (bold ? '<w:pPr><w:keepNext/></w:pPr><w:r><w:rPr><w:b/></w:rPr>' : '<w:r>') + '<w:t xml:space="preserve">' + t + '</w:t></w:r></w:p>'
+  const body = []
+  for (let i = 1; i <= 60; i++) body.push(para('Filler paragraph ' + i + ' of the agreement keeps the assignment clause well below the first screen.'))
+  body.push(para('5. ASSIGNMENT', true), para('5.1 ' + CLAUSE), para('6. TAXES', true))
+  for (let i = 1; i <= 30; i++) body.push(para('Tail paragraph ' + i + '.'))
+  const zip = new JSZip()
+  zip.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+  zip.file('_rels/.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+  zip.file('word/document.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' + body.join('') + '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>')
+  await must('load_document', { name: 'locator-assign.docx', bytes: Array.from(await zip.generateAsync({ type: 'uint8array' })), authorName: '测试用户' })
+  const a0 = await state()
+  check('准备：刚打开未修改', a0.modified === false, JSON.stringify(a0))
+  // 对照：不带两个新参数（旧宿主发的就是这样）——选区停在 con、引文贴着视口上沿
+  await must('debug_goto_start')
+  const oldR = await exec('find_navigate', { keyword: CUT, direction: 'next', fromStart: true })
+  const oldS = await state()
+  const oldV = await must('debug_sel_start_view')
+  console.log('  对照：选中「…' + String(oldS.text).slice(-12) + '」，引文离视口上沿 ' + (oldV.caretY - oldV.visibleTop) + ' twip')
+  check('对照：旧参数下选区确实停在词中间（走查 #8 的现象）', oldR && oldR.found && /con$/.test(oldS.text), JSON.stringify(oldS.text))
+  // 宿主 consumeLocator 现在发的
+  await must('debug_goto_start')
+  const b0 = await state()
+  const r = await exec('find_navigate', { keyword: CUT, direction: 'next', fromStart: true, extendToWordEnd: true, contextAbove: true })
+  await sleep(PAST_AUTOSAVE_MS)
+  const b1 = await state()
+  check('Word 截断引文：找到', r && r.found === true, JSON.stringify(r))
+  check('Word 截断引文：选区补到词尾（…prior written consent），不停在 con', b1.text === CLAUSE.slice(0, 124) && /consent$/.test(b1.text), JSON.stringify(b1.text))
+  check('Word 截断引文：回执 text 就是实际选中的文字（宿主据此不把它当用户选区）', r && r.text === b1.text, JSON.stringify(r && r.text))
+  check('Word 截断引文：没向宿主报 modified、模型未修改', b1.posts === b0.posts && b1.modified === false, JSON.stringify({ b0, b1 }))
+  const v = await must('debug_sel_start_view')
+  const gap = v.caretY - v.visibleTop
+  console.log('  引文离视口上沿 ' + gap + ' twip（对照 ' + (oldV.caretY - oldV.visibleTop) + '）')
+  // 3 行 12 磅正文约 720 twip；标题在中间。至少留出约两行
+  check('Word：引文上方留出几行（条款标题在视口里），引文仍在视口内', gap >= 480 && v.caretY < v.visibleBottom, JSON.stringify(v))
+  // 视口停在引文下方（标签早就开着、用户往下翻过）：引擎往上滚到引文。
+  // 注：无头引擎里旧参数也留了约一英寸边距（上面打印的对照值），走查 #8 那种引文贴着上沿的画面这里没复现；
+  // 这一组只钉住「带 contextAbove 时引文上方至少留出约两行、且引文在视口内」
+  await must('debug_goto_end')
+  await exec('find_navigate', { keyword: CUT, direction: 'next', fromStart: true })
+  const upOld = await must('debug_sel_start_view')
+  console.log('  对照（视口在下方）：引文离视口上沿 ' + (upOld.caretY - upOld.visibleTop) + ' twip')
+  await must('debug_goto_end')
+  await exec('find_navigate', { keyword: CUT, direction: 'next', fromStart: true, extendToWordEnd: true, contextAbove: true })
+  const upNew = await must('debug_sel_start_view')
+  console.log('  视口在下方：引文离视口上沿 ' + (upNew.caretY - upNew.visibleTop) + ' twip')
+  check('Word：视口在下方时，引文上方同样留出几行，引文在视口内', upNew.caretY - upNew.visibleTop >= 480 && upNew.caretY < upNew.visibleBottom, JSON.stringify(upNew))
+  // 完整的引文（不需要补）：选区不多不少
+  await must('debug_goto_start')
+  await exec('find_navigate', { keyword: 'prior written consent', direction: 'next', fromStart: true, extendToWordEnd: true, contextAbove: true })
+  check('Word：引文本来就在词边界，不多选', (await state()).text === 'prior written consent', JSON.stringify((await state()).text))
 
   // ── Excel ─────────────────────────────────────────────────────────────────
   console.log('\n[Excel] xlsx（第 2 处在另一张表）')

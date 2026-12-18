@@ -222,7 +222,7 @@ export default {
   "railLabelTmeet": "Riunione",
   "railLabelProjectIm": "Chat",
   "railLabelDesensitize": "Oscurare",
-  "railLabelTabular": "Tabelle",
+  "railLabelTabular": "Tabular review",
   "railEditDoneBtn": "Fine",
   "railEditMenuItem": "Riordina icone",
   "leftPaneIdle": "Pannello sinistro inattivo",

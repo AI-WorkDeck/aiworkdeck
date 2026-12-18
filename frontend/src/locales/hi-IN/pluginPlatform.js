@@ -40,5 +40,8 @@ export default {
   "extractSpendTitle": "AI निष्कर्षण की लागत की पुष्टि करें",
   "extractSpendBody": "{plugin} AI को लगभग {calls} बार कॉल करेगा, अनुमानित लागत लगभग {amount} है। अंतिम राशि प्रक्रिया पूरी होने के बाद तय होगी। निष्कर्षण शुरू करें?",
   "extractSpendBodyNoAmount": "{plugin} AI को लगभग {calls} बार कॉल करेगा। लागत प्रक्रिया पूरी होने के बाद तय होगी। निष्कर्षण शुरू करें?",
-  "extractSpendOk": "निष्कर्षण शुरू करें"
+  "extractSpendOk": "निष्कर्षण शुरू करें",
+  "downloadSavedTo": "यहाँ सहेजा गया: {path}",
+  "downloadFailed": "फ़ाइल सहेजी नहीं गई। कृपया फिर से कोशिश करें।",
+  "downloadActionFailed": "यह कार्य पूरा नहीं हो सका। फ़ाइल शायद हटा दी गई है या कहीं और ले जाई गई है।"
 }
