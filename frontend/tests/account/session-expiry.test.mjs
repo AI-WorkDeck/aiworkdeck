@@ -6,6 +6,7 @@ import { needsCloudEpoch } from '../../../shared/cloud-epoch.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { accountRequiredError, isCreditsRequired, isAccountRequired, createAccountGate } from '../../src/utils/requireAccountCore.js'
+import { showRegionNotice, announceSavedModelFallback } from '../../src/utils/modelRegion.js'
 const api = readFileSync(new URL('../../src/services/api.js', import.meta.url), 'utf8')
 const source = api.slice(api.indexOf('async function request(options)'), api.indexOf('// 查询公司基础信息'))
   .replaceAll("import('@/utils/requireAccount.js')", 'loadAccountUi()')
@@ -39,6 +40,7 @@ test('passive chat catalogue preload cannot open login; a later catalogue refres
     currentModelId, availableModels, defaultModelId: { value: '' }, networkRegionBasis: { value: '' }, modelPriceDisplay: { value: null },
     readPersistedModelId: () => currentModelId.value, applyModelSelection: id => { currentModelId.value = id },
     console, modelsState, modelsSignedOut,
+    modelsRegionLimited: { value: false }, showRegionNotice, announceSavedModelFallback,
   }
   const load = new Function(...Object.keys(deps), loadSource + '\nreturn loadModelCatalog')(...Object.values(deps))
   const preload = load(0)

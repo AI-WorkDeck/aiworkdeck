@@ -252,6 +252,7 @@ export default {
   "modelsLoading": "Carregando modelos…",
   "modelsLoadFailed": "Não foi possível carregar a lista de modelos. Verifique a conexão e tente novamente.",
   "networkBasis": "Verificação de rede: {basis}",
+  "modelsRegionLimited": "Alguns modelos não estão disponíveis na sua região.",
   "modelPriceUnitCny": "Unidade: CNY por 1M de tokens, entrada / saída",
   "modelPriceUnitUsd": "Unidade: USD por 1M de tokens, entrada / saída",
   "modelPriceChargedCny": "Preço cobrado: preço de tabela em USD do fornecedor × taxa de cobrança da conta {rate}",

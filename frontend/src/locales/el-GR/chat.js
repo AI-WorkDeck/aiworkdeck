@@ -252,6 +252,7 @@ export default {
   "modelsLoading": "Φόρτωση μοντέλων…",
   "modelsLoadFailed": "Δεν ήταν δυνατή η φόρτωση της λίστας μοντέλων. Ελέγξτε τη σύνδεση και δοκιμάστε ξανά.",
   "networkBasis": "Έλεγχος δικτύου: {basis}",
+  "modelsRegionLimited": "Ορισμένα μοντέλα δεν είναι διαθέσιμα στην περιοχή σας.",
   "modelPriceUnitCny": "Μονάδα: CNY ανά 1 εκατ. tokens, είσοδος / έξοδος",
   "modelPriceUnitUsd": "Μονάδα: USD ανά 1 εκατ. tokens, είσοδος / έξοδος",
   "modelPriceChargedCny": "Χρεώσιμη τιμή: τιμή καταλόγου προμηθευτή σε USD × συντελεστής χρέωσης λογαριασμού {rate}",

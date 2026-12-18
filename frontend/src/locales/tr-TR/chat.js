@@ -252,6 +252,7 @@ export default {
   "modelsLoading": "Modeller yükleniyor…",
   "modelsLoadFailed": "Model listesi yüklenemedi. Bağlantınızı kontrol edip yeniden deneyin.",
   "networkBasis": "Ağ kontrolü: {basis}",
+  "modelsRegionLimited": "Bazı modeller bölgenizde kullanılamıyor.",
   "modelPriceUnitCny": "Birim: 1M token başına CNY, giriş / çıkış",
   "modelPriceUnitUsd": "Birim: 1 milyon token başına ABD doları, giriş / çıkış",
   "modelPriceChargedCny": "Ücretlenen fiyat: tedarikçinin USD liste fiyatı × hesap faturalama oranı {rate}",

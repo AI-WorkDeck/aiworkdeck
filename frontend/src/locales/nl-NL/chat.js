@@ -252,6 +252,7 @@ export default {
   "modelsLoading": "Modellen laden…",
   "modelsLoadFailed": "De modellenlijst kon niet worden geladen. Controleer je verbinding en probeer het opnieuw.",
   "networkBasis": "Netwerkcontrole: {basis}",
+  "modelsRegionLimited": "Sommige modellen zijn niet beschikbaar in uw regio.",
   "modelPriceUnitCny": "Eenheid: CNY per 1 mln. tokens, invoer / uitvoer",
   "modelPriceUnitUsd": "Eenheid: USD per 1M tokens, invoer / uitvoer",
   "modelPriceChargedCny": "Aangerekende prijs: USD-adviesprijs leverancier × tarief accountfacturering {rate}",

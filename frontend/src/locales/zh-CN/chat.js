@@ -270,6 +270,7 @@ export default {
   modelsLoading: '正在加载模型…',
   modelsLoadFailed: '模型列表没有加载出来，请检查网络后重试。',
   networkBasis: '网络判定：{basis}',
+  modelsRegionLimited: '部分模型在你所在的地区不可用。',
   // 价格（dev-board#853）：每行只有两个数，单位、口径、档位含义统一写在下拉底部脚注
   modelPriceUnitCny: '单位：元 / 百万 tokens，前为输入、后为输出',
   modelPriceUnitUsd: '单位：美元 / 百万 tokens，前为输入、后为输出',

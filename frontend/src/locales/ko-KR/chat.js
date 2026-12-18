@@ -252,6 +252,7 @@ export default {
   "modelsLoading": "모델을 불러오는 중…",
   "modelsLoadFailed": "모델 목록을 불러오지 못했습니다. 연결을 확인한 뒤 다시 시도하세요.",
   "networkBasis": "네트워크 확인: {basis}",
+  "modelsRegionLimited": "일부 모델은 사용자 지역에서 사용할 수 없습니다.",
   "modelPriceUnitCny": "단위: 100만 토큰당 CNY, 입력 / 출력",
   "modelPriceUnitUsd": "단위: 백만(1M) 토큰당 USD, 입력 / 출력",
   "modelPriceChargedCny": "청구 가격: 공급사 USD 정가 × 계정 청구 요율 {rate}",

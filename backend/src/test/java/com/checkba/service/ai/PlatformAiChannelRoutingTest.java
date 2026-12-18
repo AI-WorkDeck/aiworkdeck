@@ -173,4 +173,25 @@ class PlatformAiChannelRoutingTest {
             assertFalse(message.contains(forbidden), "文案不得含「" + forbidden + "」: " + message);
         }
     }
+
+    @Test
+    @DisplayName("item 302: every machine key exchange records aiRegion; an exchange without it clears the old verdict")
+    void keyExchangeRecordsTheObservedRegion() {
+        when(accountService.isConnected()).thenReturn(true);
+        when(accountService.accountFingerprintOrNull()).thenReturn("machine-account");
+        when(accountService.fetchAiKey()).thenReturn(Map.of("openrouterKey", "sk-or-machine", "limitUsd", 10.0,
+                "aiRegion", AiRegionFixtures.aiRegion("JP", "anthropic")));
+        AiRegionPolicy policy = AiRegionPolicy.withDefaults();
+        PlatformAiChannel channel = channel(true);
+        org.springframework.test.util.ReflectionTestUtils.setField(channel, "regionPolicy", policy);
+        channel.apiKey();
+        assertEquals("JP", policy.observedCountry());
+        assertTrue(policy.allowsPlatform("anthropic/claude-sonnet-5.5"));
+
+        when(accountService.fetchAiKey()).thenReturn(Map.of("openrouterKey", "sk-or-machine", "limitUsd", 10.0));
+        channel.clearCache();
+        channel.apiKey();
+        assertNull(policy.observedCountry());
+        assertFalse(policy.allowsPlatform("anthropic/claude-sonnet-5.5"));
+    }
 }

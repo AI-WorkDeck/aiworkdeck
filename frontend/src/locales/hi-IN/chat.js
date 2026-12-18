@@ -252,6 +252,7 @@ export default {
   "modelsLoading": "मॉडल लोड हो रहे हैं…",
   "modelsLoadFailed": "मॉडल सूची लोड नहीं हो सकी। अपना कनेक्शन जाँचें और फिर से कोशिश करें।",
   "networkBasis": "नेटवर्क जाँच: {basis}",
+  "modelsRegionLimited": "कुछ मॉडल आपके क्षेत्र में उपलब्ध नहीं हैं।",
   "modelPriceUnitCny": "इकाई: 1M टोकन प्रति CNY, इनपुट / आउटपुट",
   "modelPriceUnitUsd": "इकाई: 1 मिलियन टोकन प्रति USD, इनपुट / आउटपुट",
   "modelPriceChargedCny": "लगाई गई कीमत: विक्रेता की USD सूची कीमत × खाता बिलिंग दर {rate}",
