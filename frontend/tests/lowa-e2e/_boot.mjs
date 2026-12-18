@@ -113,7 +113,7 @@ export async function launchBrowser(puppeteer, { headed = false } = {}) {
   // --enable-unsafe-swiftshader（dev-board#2491）：引擎画布（Qt5 WASM）离不开 WebGL。Chrome 159 起
   // 没有 GPU 的机器（CI runner、无头 Linux）不再自动用 SwiftShader 软件 WebGL，引擎线程在
   // glGetString 上抛错，随后报 unaligned accesses / out of bounds / 超时。测试页只加载本机引擎，开这个开关无风险。
-  return puppeteer.launch({ executablePath: CHROME, headless: headed ? false : 'new', protocolTimeout: 600000, args: ['--no-sandbox', '--disable-dev-shm-usage', '--enable-unsafe-swiftshader'] })
+  return puppeteer.launch({ executablePath: CHROME, headless: headed ? false : 'new', protocolTimeout: 600000, args: ['--no-sandbox', '--disable-dev-shm-usage', '--enable-unsafe-swiftshader', '--use-mock-keychain', '--password-store=basic'] })
 }
 
 // 每次引擎启动的时限（PR #2363 的 CI 里有一次启动卡住 9 分钟，被当成作业超时报出）。用 Node 计时器而不是
