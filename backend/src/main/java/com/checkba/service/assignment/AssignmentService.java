@@ -367,11 +367,11 @@ public class AssignmentService {
             // 坏的触发记录：按文件不在处理
         }
         if (f == null || Boolean.TRUE.equals(f.getIsDeleted()) || !Objects.equals(f.getProjectId(), old.getProjectId())) {
-            throw new IllegalArgumentException(LangText.of("「" + name + "」已不在这个项目里。", "\"" + name + "\" is no longer in this project."));
+            throw new IllegalArgumentException(LangText.of("“" + name + "”已不在这个项目里。", "\"" + name + "\" is no longer in this project."));
         }
         java.util.function.Predicate<ProjectFile> check = readable;
         if (check == null || !check.test(f)) {
-            throw new IllegalArgumentException(LangText.of("仍然读不到「" + f.getName() + "」。请确认文件能正常打开后再试。",
+            throw new IllegalArgumentException(LangText.of("仍然读不到“" + f.getName() + "”。请确认文件能正常打开后再试。",
                     "\"" + f.getName() + "\" still cannot be read. Check that the file opens, then try again."));
         }
     }

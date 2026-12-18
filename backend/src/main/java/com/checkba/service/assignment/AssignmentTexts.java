@@ -111,7 +111,7 @@ public final class AssignmentTexts {
                     "This ran for more than 15 minutes without finishing, so it was stopped.");
             case EMPTY -> LangText.of("AI 助手这次没有给出结果。", "The AI Assistant gave no result this time.");
             case SAVE_FAILED -> LangText.of("结果没能存成文件。", "The result could not be saved as a file.");
-            case UNREADABLE -> LangText.of("没能读取「" + detail + "」，这份文件没有处理。",
+            case UNREADABLE -> LangText.of("没能读取“" + detail + "”，这份文件没有处理。",
                     "Could not read \"" + detail + "\", so this file was not processed.");
             case START_FAILED -> LangText.of("这次没能开始运行。下次触发时照常运行。",
                     "This could not start. It will run as usual next time.");

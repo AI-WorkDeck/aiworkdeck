@@ -172,7 +172,7 @@ public class AssignmentTools implements AgentToolComponent {
                 .replaceAll("[。．.！!；;，,、：:\\s]+$", "");
         boolean newFile = AssistantAssignment.NEW_FILE.equals(created.getTriggerType());
         String sentenceZh = "交办已设好：" + (newFile ? "以后每有新文件进入本项目，" : AssignmentTexts.when(created) + "，")
-                + "我" + what + "，存成新文件，并在消息中心提醒你。可在上方「交办」里暂停、修改或删除。";
+                + "我" + what + "，存成新文件，并在消息中心提醒你。可在上方“交办”里暂停、修改或删除。";
         String sentenceEn = "Standing instruction set: " + (newFile ? "from now on, whenever a new file arrives in this project, "
                 : lowerFirst(AssignmentTexts.when(created)) + ", ") + "I will " + what
                 + ", save the result as a new file and let you know in the message center. "

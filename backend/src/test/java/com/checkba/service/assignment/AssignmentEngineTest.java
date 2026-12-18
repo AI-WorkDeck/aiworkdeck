@@ -1761,7 +1761,7 @@ class AssignmentEngineTest {
         assertEquals(AssistantAssignmentRun.COST_NONE, r.getCostState());
         assertNull(r.getConversationId());
         assertTrue(runner.started.isEmpty(), "no model call");
-        assertEquals("没能读取「加密扫描件.pdf」，这份文件没有处理。", service.entryBody(r));
+        assertEquals("没能读取“加密扫描件.pdf”，这份文件没有处理。", service.entryBody(r));
         assertEquals("加密扫描件.pdf", AssignmentService.triggerLabel(r, reload(a)));
         assertTrue(service.canRetry(r, reload(a)));
         assertNull(service.assignmentView(reload(a)).get("waitingFiles"));
@@ -1781,7 +1781,7 @@ class AssignmentEngineTest {
         sweepUntilGivenUp(engine);
         AssistantAssignmentRun entry = runsOf(a).get(0);
         IllegalArgumentException still = assertThrows(IllegalArgumentException.class, () -> service.retry(entry.getId(), USER));
-        assertTrue(still.getMessage().contains("仍然读不到「扫描件.pdf」"), still.getMessage());
+        assertTrue(still.getMessage().contains("仍然读不到“扫描件.pdf”"), still.getMessage());
         assertEquals(AssistantAssignmentRun.PENDING, reload(entry).getDecision(), "the entry stays as it was");
         assertEquals(1, runsOf(a).size(), "no run queued, no duplicate");
         shas.put(broken.getId(), "sha-now-readable");
