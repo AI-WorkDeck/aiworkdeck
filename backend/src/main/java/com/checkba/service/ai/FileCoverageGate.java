@@ -23,14 +23,15 @@ import java.util.regex.Pattern;
  */
 final class FileCoverageGate {
 
-    /** review_files 回执的第一行就是覆盖句：「已逐份读完…（R / T）」或「已读 R / T 份…」。 */
-    private static final Pattern TOOL_COVERAGE = Pattern.compile("\\A((?:已逐份读完|已读 )[^\\n]+)");
+    /** review_files 回执的第一行就是覆盖句：「已逐份读完…（R / T）」或「已读 R / T 份…」；英文界面「Read all N files … (R / T).」或「Read R / T files…」。 */
+    private static final Pattern TOOL_COVERAGE = Pattern.compile("\\A((?:已逐份读完|已读 |Read )[^\\n]+)");
     /** 覆盖数只认句尾的「（R / T）」或句首的「已读 R / T 份」：文件夹名里的「2024/12」不能当成覆盖数。 */
-    private static final Pattern READ_OF_TOTAL = Pattern.compile("（(\\d+) / (\\d+)）|^已读 (\\d+) / (\\d+) 份");
+    private static final Pattern READ_OF_TOTAL = Pattern.compile(
+            "（(\\d+) / (\\d+)）|^已读 (\\d+) / (\\d+) 份|\\((\\d+) / (\\d+)\\)\\.?$|^Read (\\d+) / (\\d+) files");
     /** 回答第一行的覆盖说法。 */
     private static final Pattern ANSWER_COVERAGE = Pattern.compile(
             "已逐份读完|逐份(?:读|看|核查)了|已读\\s*\\d+\\s*/\\s*\\d+|\\d+\\s*/\\s*\\d+\\s*份"
-                    + "|read\\s+(?:all\\s+)?\\d+\\s+(?:of|/)\\s+\\d+|\\d+\\s+of\\s+\\d+\\s+files",
+                    + "|read\\s+(?:all\\s+)?\\d+\\s+(?:of|/)\\s+\\d+|read\\s+all\\s+\\d+\\s+files|\\d+\\s+of\\s+\\d+\\s+files",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern READ_VERB = Pattern.compile("读|核查|审阅|审查|查阅|看完|\\bread\\b|review|check", Pattern.CASE_INSENSITIVE);
     /** 「共 N 份」类的总数断言。 */
@@ -64,8 +65,13 @@ final class FileCoverageGate {
             // 后一次覆盖更全的核查算数（例如先查一个文件夹，再查整个项目）
             boolean found = n.find();
             if (found) {
-                reviewRead = n.group(1) != null ? n.group(1) : n.group(3);
-                reviewTotal = n.group(2) != null ? n.group(2) : n.group(4);
+                for (int g = 1; g < n.groupCount(); g += 2) {
+                    if (n.group(g) != null) {
+                        reviewRead = n.group(g);
+                        reviewTotal = n.group(g + 1);
+                        break;
+                    }
+                }
             }
             boolean complete = found && reviewRead.equals(reviewTotal);
             reviewComplete = reviewComplete || complete;

@@ -54,6 +54,32 @@ public class ChatModelFactory {
         return platformModelCatalog != null && resolveProvider() == AiModelProperties.Provider.AWD_CLOUD;
     }
 
+    /** International platform policy (platform.intl). Field-injected: tests build this class by hand. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.config.PlatformIntlProperties platformIntlProperties;
+
+    void setPlatformIntlPropertiesForTest(com.checkba.config.PlatformIntlProperties p) { this.platformIntlProperties = p; }
+
+    com.checkba.config.PlatformIntlProperties intlProps() {
+        return platformIntlProperties != null ? platformIntlProperties : com.checkba.config.PlatformIntlProperties.defaults();
+    }
+
+    /**
+     * The international platform channel: AWD_CLOUD with an OpenRouter key (not Bailian). Every request on it carries
+     * zdr, data_collection=deny, the model's allow-list and the never-use list (platform.intl).
+     */
+    public boolean intlPlatform() {
+        return resolveProvider() == AiModelProperties.Provider.AWD_CLOUD && !platformAiChannel.isBailian();
+    }
+
+    /** Model the intl ToS safety net switches to: the catalogue default (already the intl default after filtering). */
+    public String intlDefaultModel() {
+        if (platformModelCatalog != null) {
+            try { return platformModelCatalog.current().defaultModel(); } catch (RuntimeException ignored) { }
+        }
+        return intlProps().getDefaultModel();
+    }
+
     public PlatformModelCatalog.Catalog platformCatalog() { return platformModelCatalog.current(); }
     public boolean isAvailableModel(String id) {
         if (!usesProviderCatalog()) return AllowedModels.isAllowed(id);
@@ -316,6 +342,8 @@ public class ChatModelFactory {
      * 否则返回 null（照旧用辅助模型）。
      */
     public String zdrHelperFor(String keyModel) {
+        // intl: every helper call goes to the intl helper model under the intl provider policy
+        if (intlPlatform()) return AllowedModels.canonicalModelId(intlProps().getHelperModel().trim());
         if (!underZeroRetention(keyModel)) return null;
         String helper = providerRoutingProperties.getZdrHelperModel();
         return helper == null || helper.isBlank() ? null : AllowedModels.canonicalModelId(helper.trim());
@@ -452,7 +480,7 @@ public class ChatModelFactory {
         String key = platform ? connection.apiKey() : resolveOpenRouterApiKey();
         String baseUrl = platform ? platformBaseUrl(connection) : resolveOpenRouterBaseUrl();
         ChatLanguageModel routed = privacyRoutedChatModel(key, baseUrl, target.modelId(), remainingTimeout(timeout, started),
-                maxOutputTokens, platform && connection.bailian());
+                maxOutputTokens, platform && connection.bailian(), platform);
         if (routed != null) return routed;
         return DsmlSafeChatModel.of(OpenAiChatModel.builder().apiKey(key).baseUrl(baseUrl).modelName(target.modelId())
                 .timeout(remainingTimeout(timeout, started)).maxRetries(0)
@@ -478,7 +506,7 @@ public class ChatModelFactory {
         String modelId = resolvePlatformModel("default", true);
         PlatformAiKeyService.Resolved connection = platformConnection(); // Per-user credits, identity and usage baseline; failure is terminal.
         ChatLanguageModel routed = privacyRoutedChatModel(connection.apiKey(), platformBaseUrl(connection), modelId,
-                remainingTimeout(timeout, started), maxOutputTokens, connection.bailian());
+                remainingTimeout(timeout, started), maxOutputTokens, connection.bailian(), true);
         if (routed != null) {
             recordModelUse(AiModelProperties.Provider.AWD_CLOUD.name(), modelId, false);
             return new PlatformChatModel(routed, modelId);
@@ -507,10 +535,11 @@ public class ChatModelFactory {
                     com.checkba.service.account.AccountException.Kind.CONFLICT,
                     com.checkba.service.LangText.of("请连接账户后使用采集整理", "Connect your account to organize captures"));
         PlatformAiKeyService.Resolved connection = platformConnection();
-        String zdrHelper = connection.bailian() ? null : zdrHelperFor(helperKeyModel());
-        if (zdrHelper != null && requiresVision)
-            throw new com.checkba.exception.FeatureNotConfiguredException(CAPTURE_ZERO_RETENTION_VISION, captureNoVisionNotice());
-        String modelId = zdrHelper != null ? zdrHelper : AllowedModels.canonicalModelId(auxModelResolver.auxModelId()).trim();
+        // intl: open-weight helper under the intl provider policy; photos/video need a vision model, so they use the
+        // intl higher-tier model (Kimi K3, zero-retention hosts outside mainland China) instead of being refused
+        String intlHelper = connection.bailian() ? null : AllowedModels.canonicalModelId(
+                (requiresVision ? intlProps().getDeepModel() : intlProps().getHelperModel()).trim());
+        String modelId = intlHelper != null ? intlHelper : AllowedModels.canonicalModelId(auxModelResolver.auxModelId()).trim();
         // Migrate only the former low-cost default; never let catalogue.resolve upgrade to a main model.
         if (connection.bailian() && AllowedModels.QWEN_3_7_FLASH.getModelId().equals(modelId))
             modelId = "qwen3.8-flash";
@@ -522,7 +551,7 @@ public class ChatModelFactory {
             throw new com.checkba.exception.FeatureNotConfiguredException("ai-aux-model",
                     com.checkba.service.LangText.of("当前辅助模型不可用或不支持所需输入", "The auxiliary model is unavailable or does not support this input"));
         ChatLanguageModel routed = privacyRoutedChatModel(connection.apiKey(), platformBaseUrl(connection), modelId,
-                remainingTimeout(timeout, started), maxOutputTokens, connection.bailian());
+                remainingTimeout(timeout, started), maxOutputTokens, connection.bailian(), true);
         if (routed != null) {
             recordModelUse(AiModelProperties.Provider.AWD_CLOUD.name(), modelId, false);
             return new PlatformChatModel(routed, modelId);
@@ -734,8 +763,8 @@ public class ChatModelFactory {
         recordModelUse(target.channel().name(), target.modelId(), true);
         return new OpenRouterStreamingChatModel(key, baseUrl, target.modelId(), remainingTimeout(timeout, started),
                 aiModelProperties.getOpenRouter().getMaxRequestsPerHost(), reviewModel != null ? (AllowedModels.KIMI_K3.getModelId().equals(reviewModel) ? "high" : "low") : automatic ? reasoningEffortFor(target.modelId()) : null,
-                platform && connection.bailian() ? null : forEndpoint(baseUrl, automatic ? providerRoutingFor(target.modelId())
-                        : zdrRoutingFor(target.modelId())));
+                platform && connection.bailian() ? null : forEndpoint(baseUrl, automatic ? providerRoutingFor(target.modelId(), platform)
+                        : zdrRoutingFor(target.modelId(), platform)));
     }
 
     /**
@@ -789,14 +818,28 @@ public class ChatModelFactory {
 
     /** The model is on {@code ai.provider-routing.zdr-models}: every OpenRouter call carries {@code provider.zdr=true}. */
     public boolean isZdrForced(String modelId) {
+        if (modelId != null && intlPlatform()) return true; // intl: every request is zero-retention
         return providerRoutingProperties != null && modelId != null && providerRoutingProperties.zdr(modelId.trim());
     }
 
     /** 非自动写作（评审/辅助模型）不带排序偏好，但隐私路由（零留存 / 优先供应商）照样带。 */
     private OpenRouterStreamingChatModel.ProviderRouting zdrRoutingFor(String modelId) {
+        return zdrRoutingFor(modelId, intlPlatform());
+    }
+
+    /** @param intl the request goes over the international platform channel (platform key, not Bailian) */
+    OpenRouterStreamingChatModel.ProviderRouting zdrRoutingFor(String modelId, boolean intl) {
         com.checkba.config.AiProviderRoutingProperties r = providerRoutingProperties;
-        return r == null ? null
+        OpenRouterStreamingChatModel.ProviderRouting base = r == null ? null
                 : OpenRouterStreamingChatModel.ProviderRouting.privacyOnly(r.zdr(modelId), r.preferredProviders(modelId));
+        return intl ? intlRouting(modelId, base) : base;
+    }
+
+    /** zdr + data_collection=deny + only + ignore on top of {@code base} (platform.intl). */
+    OpenRouterStreamingChatModel.ProviderRouting intlRouting(String modelId,
+                                                            OpenRouterStreamingChatModel.ProviderRouting base) {
+        com.checkba.config.PlatformIntlProperties p = intlProps();
+        return OpenRouterStreamingChatModel.ProviderRouting.intl(base, p.only(modelId), p.ignore());
     }
 
     /**
@@ -805,8 +848,9 @@ public class ChatModelFactory {
      * 都不换；名单外返回 null，调用方照旧建 OpenAiChatModel（请求体逐字不变）。
      */
     private ChatLanguageModel privacyRoutedChatModel(String apiKey, String baseUrl, String modelId,
-                                                     java.time.Duration timeout, Integer maxOutputTokens, boolean bailian) {
-        return privacyRoutedChatModel(apiKey, baseUrl, modelId, timeout, maxOutputTokens, bailian, 1);
+                                                     java.time.Duration timeout, Integer maxOutputTokens, boolean bailian,
+                                                     boolean platform) {
+        return privacyRoutedChatModel(apiKey, baseUrl, modelId, timeout, maxOutputTokens, bailian, 1, platform);
     }
 
     /**
@@ -817,9 +861,9 @@ public class ChatModelFactory {
 
     private ChatLanguageModel privacyRoutedChatModel(String apiKey, String baseUrl, String modelId,
                                                      java.time.Duration timeout, Integer maxOutputTokens, boolean bailian,
-                                                     int maxAttempts) {
+                                                     int maxAttempts, boolean platform) {
         if (bailian || apiKey == null || apiKey.startsWith("awdai_")) return null;
-        OpenRouterStreamingChatModel.ProviderRouting routing = forEndpoint(baseUrl, zdrRoutingFor(modelId));
+        OpenRouterStreamingChatModel.ProviderRouting routing = forEndpoint(baseUrl, zdrRoutingFor(modelId, platform));
         if (routing == null) return null;
         return DsmlSafeChatModel.of(new StreamBackedChatModel(new OpenRouterStreamingChatModel(apiKey, baseUrl, modelId,
                 timeout, aiModelProperties.getOpenRouter().getMaxRequestsPerHost(), zdrHelperReasoningEffort(modelId), routing),
@@ -1003,7 +1047,7 @@ public class ChatModelFactory {
             String apiKey = resolveOpenRouterApiKey();
             String baseUrl = resolveOpenRouterBaseUrl();
             ChatLanguageModel routed = privacyRoutedChatModel(apiKey, baseUrl, modelId, config.getTimeout(), null, false,
-                    BYOK_BACKGROUND_ATTEMPTS);
+                    BYOK_BACKGROUND_ATTEMPTS, false);
             if (routed != null) return routed;
             
             // DeepSeek 写进正文的 DSML 工具调用不原样交给调用方（dev-board#2224）
@@ -1032,6 +1076,10 @@ public class ChatModelFactory {
             String requested = "default".equals(targetModel)
                     ? getSetting("ai.defaultModel", aiModelProperties.getOpenRouter().getDefaultModel()) : targetModel;
             return platformModelCatalog.resolve(requested);
+        }
+        // intl account is restricted to open-weight models: never send a closed-weight id even without a catalogue
+        if (intlProps().isBlocked(targetModel) && (platformAiChannel == null || !platformAiChannel.isBailian())) {
+            return AllowedModels.canonicalModelId(intlProps().getDefaultModel().trim());
         }
         if (AllowedModels.isAllowed(targetModel)) return targetModel;
         String defaultModel = resolveDefaultModel();
@@ -1150,10 +1198,10 @@ public class ChatModelFactory {
         String baseUrl = platformBaseUrl(connection);
         String cacheKey = "awd_cloud:" + baseUrl + ":" + connection.fingerprint() + ":" + modelId;
         java.util.Map<String, String> turnHeaders = turnHeaders(apiKey);
-        if (zdrRoutingFor(modelId) != null) {
+        if (zdrRoutingFor(modelId, !connection.bailian()) != null) {
             // awdai_ / 百炼返回 null：computeIfAbsent 不存，落到下面照旧
             ChatLanguageModel routed = modelCache.computeIfAbsent(cacheKey, k -> privacyRoutedChatModel(apiKey, baseUrl,
-                    modelId, aiModelProperties.getOpenRouter().getTimeout(), null, connection.bailian()));
+                    modelId, aiModelProperties.getOpenRouter().getTimeout(), null, connection.bailian(), true));
             if (routed != null) return routed;
         }
         if (!turnHeaders.isEmpty()) {
@@ -1312,6 +1360,16 @@ public class ChatModelFactory {
      * {@code provider.order}（优先、不保证）。都不适用时返回 null。
      */
     OpenRouterStreamingChatModel.ProviderRouting providerRoutingFor(String modelId) {
+        return providerRoutingFor(modelId, intlPlatform());
+    }
+
+    /** @param intl the request goes over the international platform channel (adds the intl policy) */
+    OpenRouterStreamingChatModel.ProviderRouting providerRoutingFor(String modelId, boolean intl) {
+        OpenRouterStreamingChatModel.ProviderRouting base = baseProviderRoutingFor(modelId);
+        return intl ? intlRouting(modelId, base) : base;
+    }
+
+    private OpenRouterStreamingChatModel.ProviderRouting baseProviderRoutingFor(String modelId) {
         com.checkba.config.AiProviderRoutingProperties r = providerRoutingProperties;
         com.checkba.config.AiReasoningProperties reasoning = reasoningProperties;
         if (r == null) return null;
@@ -1367,7 +1425,7 @@ public class ChatModelFactory {
             log.info("Creating new AWD Cloud StreamingChatModel for: {} (effort={})", modelId, effort);
             AiModelProperties.OpenRouter config = aiModelProperties.getOpenRouter();
             return streamingModel(apiKey, baseUrl, modelId, config.getTimeout(),
-                    config.getMaxRequestsPerHost(), effort, connection.bailian() ? null : forEndpoint(baseUrl, providerRoutingFor(modelId)));
+                    config.getMaxRequestsPerHost(), effort, connection.bailian() ? null : forEndpoint(baseUrl, providerRoutingFor(modelId, true)));
         });
     }
 
@@ -1421,7 +1479,7 @@ public class ChatModelFactory {
             requireByokKey(apiKey);
             
             return streamingModel(apiKey, baseUrl, modelId, config.getTimeout(),
-                    config.getMaxRequestsPerHost(), effort, forEndpoint(baseUrl, providerRoutingFor(modelId)));
+                    config.getMaxRequestsPerHost(), effort, forEndpoint(baseUrl, providerRoutingFor(modelId, false)));
         });
     }
 

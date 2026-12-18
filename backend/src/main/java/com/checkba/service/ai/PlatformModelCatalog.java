@@ -31,6 +31,16 @@ public class PlatformModelCatalog {
     public record Catalog(String provider, String currency, String defaultModel,
                           double marginMultiplier, List<Model> models) {}
 
+    /** International channel policy (platform.intl). Field-injected: tests build this class by hand. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.config.PlatformIntlProperties intlProperties;
+
+    void setIntlPropertiesForTest(com.checkba.config.PlatformIntlProperties p) { this.intlProperties = p; }
+
+    private com.checkba.config.PlatformIntlProperties intl() {
+        return intlProperties != null ? intlProperties : com.checkba.config.PlatformIntlProperties.defaults();
+    }
+
     public PlatformModelCatalog(PlatformAiChannel channel, AccountTransport transport,
             @Value("${ai.model.open-router.base-url:https://openrouter.ai/api/v1}") String openRouterBase) {
         this.channel = channel;
@@ -103,6 +113,8 @@ public class PlatformModelCatalog {
                         Boolean.TRUE.equals(row.get("supportsTools")), Boolean.TRUE.equals(row.get("supportsVision")),
                         number(row.get("inputPricePerMillion")), number(row.get("outputPricePerMillion")), Boolean.TRUE.equals(row.get("tiered"))));
             } else {
+                // closed-weight families are refused on our OpenRouter account: not offered on intl
+                if (intl().isBlocked(id)) continue;
                 Map<?, ?> architecture = row.get("architecture") instanceof Map<?, ?> map ? map : Map.of();
                 if (!(architecture.get("output_modalities") instanceof List<?> outputs) || !outputs.contains("text")) continue;
                 Map<?, ?> price = row.get("pricing") instanceof Map<?, ?> map ? map : Map.of();
@@ -120,9 +132,12 @@ public class PlatformModelCatalog {
         // 国际站（OpenRouter 全量目录）官网不下发默认模型：旧逻辑取「目录里第一个能调工具的」，
         // 那是 OpenRouter 的排序（2026-12-05 是一个被拒的 stealth 模型，用户先看到报错再回落）。
         // 没有指定时默认 Claude Sonnet 5.5（dev-board#1951）；目录里没有它才退回第一个能调工具的。
-        String fallback = bailian ? null : INTERNATIONAL_DEFAULT_MODEL;
+        // intl default DeepSeek V4 Pro, then Grok 4.3 if V4 Pro is absent
+        String fallback = bailian ? null : intl().getDefaultModel();
+        String secondFallback = bailian ? null : intl().getFallbackModel();
         String defaultModel = firstToolModel(models, preferred)
                 .or(() -> firstToolModel(models, fallback))
+                .or(() -> firstToolModel(models, secondFallback))
                 .orElseGet(() -> models.stream().filter(Model::supportsTools)
                         .map(Model::id).findFirst().orElse(models.get(0).id()));
         double margin = validPrice(body.get("marginMultiplier")) ? number(body.get("marginMultiplier")) : 1;
@@ -130,8 +145,8 @@ public class PlatformModelCatalog {
         return new Catalog(bailian ? "bailian" : "openrouter", currency, defaultModel, margin, List.copyOf(models));
     }
 
-    /** 国际站平台 AI 在官网未指定默认模型时的默认（dev-board#1951）。 */
-    static final String INTERNATIONAL_DEFAULT_MODEL = AllowedModels.CLAUDE_SONNET_5_5.getModelId();
+    /** 国际站平台 AI 在官网未指定默认模型时的默认（开放权重 DeepSeek V4 Pro，配置见 platform.intl）。 */
+    static final String INTERNATIONAL_DEFAULT_MODEL = AllowedModels.DEEPSEEK_V4_PRO.getModelId();
 
     private static java.util.Optional<String> firstToolModel(List<Model> models, String id) {
         if (id == null) return java.util.Optional.empty();
@@ -145,6 +160,11 @@ public class PlatformModelCatalog {
         Catalog catalog = current();
         String id = AllowedModels.canonicalModelId(requested);
         if (catalog.models().stream().anyMatch(m -> m.id().equals(id))) return id;
+        // an explicit or saved pick of a closed-weight model falls back to the intl default, not an error
+        if ("openrouter".equals(catalog.provider()) && intl().isBlocked(id)) {
+            log.info("Model {} is not offered on the international platform, using {}", id, catalog.defaultModel());
+            return catalog.defaultModel();
+        }
         // Saved pre-migration OpenRouter choices cannot be sent to Bailian unchanged.
         if (requested == null || requested.isBlank() || "default".equals(requested)
                 || SmartModelRouter.isAutoModel(requested) || "bailian".equals(catalog.provider()) && AllowedModels.isAllowed(requested)) {
@@ -164,6 +184,20 @@ public class PlatformModelCatalog {
                     .filter(m -> !needsVision || m.supportsVision())
                     .filter(m -> m.id().equals(preferred)).findFirst().orElse(exact);
         }
+        if ("openrouter".equals(catalog.provider()) && route.routed()) {
+            // Auto on intl = DeepSeek V4 Pro, higher tier / images = Kimi K3, else Grok 4.3
+            boolean deep = route.tier() == SmartModelRouter.Tier.DEEP || needsVision;
+            List<String> order = deep ? List.of(intl().getDeepModel(), intl().getFallbackModel())
+                    : List.of(intl().getDefaultModel(), intl().getFallbackModel());
+            Model preferred = null;
+            for (String id : order) {
+                preferred = catalog.models().stream().filter(Model::supportsTools)
+                        .filter(m -> !needsVision || m.supportsVision())
+                        .filter(m -> m.id().equals(id)).findFirst().orElse(null);
+                if (preferred != null) break;
+            }
+            if (preferred != null) exact = preferred;
+        }
         if (exact == null) {
             List<Model> candidates = catalog.models().stream().filter(Model::supportsTools)
                     .filter(m -> !needsVision || m.supportsVision()).toList();
@@ -179,6 +213,10 @@ public class PlatformModelCatalog {
     public String failover(List<String> candidates, String currentModel, Set<String> tried, boolean vision) {
         if (candidates == null) return null;
         Catalog catalog = current();
+        // intl: the configured failover chain has qwen (Alibaba-only hosts); use the intl chain
+        if ("openrouter".equals(catalog.provider())) {
+            candidates = List.of(catalog.defaultModel(), intl().getFallbackModel());
+        }
         for (String candidate : candidates) {
             if (candidate == null || candidate.isBlank() || candidate.equalsIgnoreCase(currentModel)
                     || tried != null && tried.contains(candidate.toLowerCase(Locale.ROOT))) continue;

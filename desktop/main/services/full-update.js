@@ -94,7 +94,7 @@ function windowsPowerShellEnv(env = process.env) {
   return Object.fromEntries(Object.entries(env).filter(([key]) => key.toUpperCase() !== 'PSMODULEPATH'))
 }
 
-function createFullUpdate({ app, autoUpdater, dataDir, platform = process.platform }, command = run) {
+function createFullUpdate({ app, autoUpdater, dataDir, platform = process.platform, relaunch }, command = run) {
   let prepared = null
   return {
     async prepare(file, version, onStage = () => {}) {
@@ -130,7 +130,8 @@ function createFullUpdate({ app, autoUpdater, dataDir, platform = process.platfo
               fs.mkdirSync(path.dirname(lockPath(dataDir)), { recursive: true })
               fs.writeFileSync(lockPath(dataDir) + '.error', String(error?.message || error))
             } finally {
-              app.relaunch()
+              if (typeof relaunch === 'function') relaunch()
+              else app.relaunch()
               app.exit(0)
             }
           }

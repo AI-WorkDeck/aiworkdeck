@@ -182,6 +182,8 @@ export default {
   "batchQuickDisplay": "Γρήγορη αναζήτηση: {question}",
   "fileCheckTitle": "Πίνακας ελέγχου · {count} αρχεία με εύρημα",
   "fileCheckCopy": "Αντιγραφή πίνακα",
+  "fileCheckOpenTab": "Άνοιγμα σε καρτέλα",
+  "fileCheckTabName": "Πίνακας ελέγχου",
   "fileCheckColFile": "Αρχείο",
   "fileCheckColResult": "Εύρημα",
   "fileCheckColClause": "Ρήτρα",

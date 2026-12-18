@@ -171,6 +171,20 @@ class FileReviewToolsTest {
     }
 
     @Test
+    @DisplayName("覆盖句跟界面语言走（dev-board#2460）：英文界面写英文，中文界面不变")
+    void coverageLineFollowsInterfaceLanguage() {
+        String full = com.checkba.service.AppLanguageScope.call("en-US", () -> FileReviewTools.coverageLine(200, 200, 0, 0, null));
+        assertEquals("Read all 200 files one by one (200 / 200).", full);
+        String folder = com.checkba.service.AppLanguageScope.call("en-US", () -> FileReviewTools.coverageLine(5, 5, 0, 0, "01-重大合同"));
+        assertEquals("Read all 5 files in \u201c01-重大合同\u201d one by one (5 / 5).", folder);
+        String partial = com.checkba.service.AppLanguageScope.call("en-US", () -> FileReviewTools.coverageLine(198, 200, 1, 1, null));
+        assertEquals("Read 198 / 200 files; 1 could not be read (see Unread below); 1 more was over the per-run limit and not read; "
+                + "the findings below exclude unread files.", partial);
+        assertEquals("已逐份读完全部 200 份文件（200 / 200）。",
+                com.checkba.service.AppLanguageScope.call("zh-CN", () -> FileReviewTools.coverageLine(200, 200, 0, 0, null)));
+    }
+
+    @Test
     @DisplayName("只查一个文件夹且读全：覆盖句写「已逐份读完」，可以说共 N 份")
     void folderScopeFullyRead() throws Exception {
         dataroom();

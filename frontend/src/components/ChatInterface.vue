@@ -463,7 +463,8 @@
                @reading-interaction="followLatest = false"
              />
              <!-- 逐份核查表（dev-board#2460 方案 B 流程二）：这一轮跑过 review_files 就挂在最后一条回答下 -->
-             <FileCheckTable v-if="fileCheckFor(turn, msg)" :table="fileCheckFor(turn, msg)"
+             <FileCheckTable v-if="fileCheckFor(turn, msg)" :table="fileCheckFor(turn, msg)" :can-open-tab="!!openFileCheckTab"
+                             @open-tab="openFileCheckTab(fileCheckFor(turn, msg))"
                              @open-file="row => $emit('open-file', { name: row.name, fileId: row.fileId })"
                              @copy="copyToClipboard(fileCheckText(fileCheckFor(turn, msg)))" />
              <!-- 「审合同并修订」结果卡（dev-board#2460）：挂在这一轮最后一条回答下 -->
@@ -1119,7 +1120,7 @@ import {
 export default {
   name: 'ChatInterface',
   components: { OcrRoutingCard, OcrConsentCard, ChatSuggestionControl, ChatMoreMenu, ReviewTaskCard, ReviewResultCard, ReviewExportDialog, BatchScopeCard, FileCheckTable, RootBubble, ChatTurnRail, MentionPicker, BackgroundTaskIndicator, AgentInbox, NowDoingStrip, OptionalComponentCard },
-  inject: { openSettingsTab: { default: null } },
+  inject: { openSettingsTab: { default: null }, openFileCheckTab: { default: null } },
   methods: {
     goToMcpManagement() {
       this.showSkillDropdown = false

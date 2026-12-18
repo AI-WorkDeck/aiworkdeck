@@ -365,7 +365,8 @@ export default {
   "resumeActivityLog": "활동 기록 다시 시작",
   "recordingActiveTip": "파일과 웹 페이지에서 보낸 시간이 이 컴퓨터에 기록되며 근무 시간 항목으로 가져올 수 있습니다. 클릭하면 기록을 볼 수 있고, 일시 중지는 상단 바의 기록 버튼으로 합니다.",
   "recordingDefaultOnTitle": "활동 로그가 기본으로 켜져 있습니다",
-  "recordingDefaultOnBody": "파일과 웹 페이지에서 보낸 시간이 이제 프로젝트별로 자동 기록되며, 월말에 근무 시간으로 바로 가져올 수 있습니다. 중지하려면 상단 바의 「활동 로그」을 클릭하세요(창이 좁으면 ⋯ 메뉴 안에 있습니다).",
+  "recordingDefaultOnBody": "파일과 웹 페이지에서 보낸 시간이 이 컴퓨터에 프로젝트별로 기록되며, 근무 시간으로 가져올 수 있습니다.",
+  "recordingDefaultOnTurnOff": "활동 로그 끄기",
   "insertedToDoc": "문서에 삽입되었습니다",
   "insertFailed": "삽입 실패",
   "imageDownloadFailed": "이미지 다운로드 실패",
@@ -449,9 +450,7 @@ export default {
   },
   "welcome": {
     "quickChatPlaceholder": "질문을 입력하고 Enter 키를 눌러 스크래치 채팅을 시작하세요…",
-    "quickChatPlaceholderInProject": "질문을 입력하고 Enter를 누르면 이 프로젝트에서 새 대화를 시작합니다…",
     "enterChatMode": "스크래치 채팅 시작",
-    "newChatInProject": "이 프로젝트에서 새 대화",
     "quickNewDocx": "새 빈 문서",
     "quickNewMd": "새 Markdown",
     "quickChatSend": "보내기"

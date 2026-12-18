@@ -365,7 +365,8 @@ export default {
   "resumeActivityLog": "繼續工作記錄",
   "recordingActiveTip": "你在檔案和網頁上花的時間會記錄在本機，可匯入為工時。點按以查看記錄；要暫停，請用頂列的記錄按鈕。",
   "recordingDefaultOnTitle": "工作記錄已預設開啟",
-  "recordingDefaultOnBody": "開啟檔案和網頁的時長會按專案自動記入工作記錄，月底可直接匯入工時。不想記錄時，點頂欄的「工作記錄」按鈕（視窗較窄時在「⋯」選單裡）即可關閉。",
+  "recordingDefaultOnBody": "開啟檔案和網頁的時長會依專案記在本機，月底可匯入工時。",
+  "recordingDefaultOnTurnOff": "關閉工作記錄",
   "insertedToDoc": "已插入文件",
   "insertFailed": "插入失敗",
   "imageDownloadFailed": "圖片下載失敗",
@@ -449,9 +450,7 @@ export default {
   },
   "welcome": {
     "quickChatPlaceholder": "輸入一個問題，按 Enter 開始隨手對話…",
-    "quickChatPlaceholderInProject": "輸入一個問題，按 Enter 在本專案新建對話…",
     "enterChatMode": "進入隨手對話",
-    "newChatInProject": "在本專案新建對話",
     "quickNewDocx": "新建空白文稿",
     "quickNewMd": "新建 Markdown",
     "quickChatSend": "傳送"

@@ -15,6 +15,10 @@
     { "name": "N20: item restarted under the next number, blank line between", "cut": "2. 设定严格的通知义务与时限\n买方发现质量问题后，应在", "cont": "\n3. 设定严格的通知义务与时限\n\n买方发现质量问题后，应在 7 日内书面通知。", "out": " 7 日内书面通知。" },
     { "name": "N20: proper continuation of an explanation line is untouched", "cut": "6. **付款方式与节点**\n明确预付款比例与尾款条件，应设计成“先验收", "cont": "后付款”的流程。\n7. **违约责任**", "out": "后付款”的流程。\n7. **违约责任**" },
     { "name": "N20: same title but a reworded explanation is not an exact restart", "cut": "6. **付款方式与节点**\n明确预付款比例与尾款条件，应设计成“先验收", "cont": "\n6. **付款方式与节点**\n约定预付款不超过 30%。", "out": "\n6. **付款方式与节点**\n约定预付款不超过 30%。" },
-    { "name": "N20: the next item after a matching earlier line is untouched", "cut": "6. **付款方式与节点**\n明确预付款比例与尾款条件，应设计成“先验收", "cont": "\n6. **付款方式与节点**\n7. **违约责任**", "out": "\n6. **付款方式与节点**\n7. **违约责任**" }
+    { "name": "N20: the next item after a matching earlier line is untouched", "cut": "6. **付款方式与节点**\n明确预付款比例与尾款条件，应设计成“先验收", "cont": "\n6. **付款方式与节点**\n7. **违约责任**", "out": "\n6. **付款方式与节点**\n7. **违约责任**" },
+    { "name": "X39 nightly case 1: the heading restated with （续） before the cut line restarts", "cut": "**三、法律后果**\n若贵司未在本函指定期限内付清欠款，委托人", "cont": "**三、法律后果（续）**\n\n若贵司未在本函指定期限内付清欠款，委托人将依法采取诉讼措施。", "out": "将依法采取诉讼措施。" },
+    { "name": "English heading restated with (continued)", "cut": "**3. Consequences**\nIf you fail to pay within the deadline, our client", "cont": "**3. Consequences (continued)**\nIf you fail to pay within the deadline, our client will sue.", "out": " will sue." },
+    { "name": "a different heading with （续） is not a restart", "cut": "**三、法律后果**\n若贵司未在本函指定期限内付清欠款，委托人", "cont": "**四、其他事项（续）**\n若贵司未在本函指定期限内付清欠款，委托人将依法采取诉讼措施。", "out": "**四、其他事项（续）**\n若贵司未在本函指定期限内付清欠款，委托人将依法采取诉讼措施。" },
+    { "name": "（续） in the middle of a line is not dropped", "cut": "**三、法律后果**\n若贵司未在本函指定期限内付清欠款，委托人", "cont": "**三、法律（续）后果**\n若贵司未在本函指定期限内付清欠款，委托人将依法采取诉讼措施。", "out": "**三、法律（续）后果**\n若贵司未在本函指定期限内付清欠款，委托人将依法采取诉讼措施。" }
   ]
 }
