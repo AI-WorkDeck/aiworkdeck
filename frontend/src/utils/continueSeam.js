@@ -48,6 +48,17 @@ export function cutTail(text) {
   return visibleLines(text).slice(-RESTART_LINES).join('\n')
 }
 
+/**
+ * X39 nightly (12-13 / 12-16, case 1): an earlier line restated with a "continued" mark ("**三、法律后果（续）**" for
+ * "**三、法律后果**") before the cut line restarts. Only a trailing mark is dropped; the rest must match exactly.
+ */
+const CONTINUED_MARK = /(?:[（(](?:续|續|接上|cont(?:inued)?\.?)[)）])$/i
+// while streaming: the rest of a line that may still become a continued mark ("（", "（续", "(cont")
+const CONTINUED_PREFIX = /^[（(](?:续|續|接|接上|c|co|con|cont|cont\.|conti|contin|continu|continue|continued)?[)）]?$/i
+export function withoutContinued(key) {
+  return String(key || '').replace(CONTINUED_MARK, '')
+}
+
 const PENDING = -2
 const NO = -1
 const MARKERS_ONLY = /^[\s\-*+>#\d.、)）(（]*$/
@@ -71,9 +82,9 @@ function restartEnd(lines, lead, final) {
         if (seamKey(line.slice(0, i)) === k) return pos + i
       }
     }
-    if (!last && nl >= 0 && fk === k) { pos = nl + 1; continue }
+    if (!last && nl >= 0 && (fk === k || withoutContinued(fk) === k)) { pos = nl + 1; continue }
     // still streaming this line: wait while it can still become the restart (incl. a half-written "4" before its ".")
-    if (!final && nl < 0 && (k.startsWith(fk) || MARKERS_ONLY.test(line))) return PENDING
+    if (!final && nl < 0 && (k.startsWith(fk) || MARKERS_ONLY.test(line) || (!last && fk.startsWith(k) && CONTINUED_PREFIX.test(fk.slice(k.length))))) return PENDING
     return NO
   }
   return NO

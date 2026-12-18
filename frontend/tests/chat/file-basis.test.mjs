@@ -33,6 +33,11 @@ test('逐份核查的工具行写出份数；覆盖数可解析', () => {
   // 文件夹名里的「2024/12」不能当成覆盖数
   assert.deepEqual(reviewCoverage('已逐份读完「2024/12 合同」里全部 5 份文件（5 / 5）。'), { read: 5, total: 5 })
   assert.equal(reviewCoverage('已逐份读完「2024/12 合同」'), null)
+  // 英文界面的回执（dev-board#2460）：工具行同样显示份数
+  assert.deepEqual(reviewCoverage('Read all 200 files one by one (200 / 200).'), { read: 200, total: 200 })
+  assert.deepEqual(reviewCoverage('Read all 5 files in “2024/12 contracts” one by one (5 / 5).'), { read: 5, total: 5 })
+  assert.deepEqual(reviewCoverage('Read 199 / 200 files; 1 could not be read (see Unread below); the findings below exclude unread files.'), { read: 199, total: 200 })
+  assert.equal(reviewCoverage('Read all 5 files in “2024/12 contracts”'), null)
 })
 
 test('依据 = 读过全文、又不在核查表里的文件，去重、只算成功的调用', () => {

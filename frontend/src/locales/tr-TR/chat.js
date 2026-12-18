@@ -183,6 +183,8 @@ export default {
   "batchQuickDisplay": "Hızlı arama: {question}",
   "fileCheckTitle": "Kontrol tablosu · {count} dosyada bulundu",
   "fileCheckCopy": "Tabloyu kopyala",
+  "fileCheckOpenTab": "Sekmede aç",
+  "fileCheckTabName": "Kontrol tablosu",
   "fileCheckColFile": "Dosya",
   "fileCheckColResult": "Sonuç",
   "fileCheckColClause": "Madde",

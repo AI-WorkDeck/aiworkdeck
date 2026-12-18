@@ -23,6 +23,9 @@ const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-addin-art-'))
 function shoot(html, w, h, scale, outPng) {
   execFileSync(chrome, [
     '--headless=new', '--disable-gpu', '--hide-scrollbars',
+    // 直接起 Chrome 不带 Puppeteer/Playwright 的默认参数：不加这两项，macOS 上每次启动都会弹
+    // 「Chrome Safe Storage」钥匙串授权框，无人应答时会把系统钥匙串服务堵死（2026-12-17 事故）
+    '--use-mock-keychain', '--password-store=basic',
     `--force-device-scale-factor=${scale}`, `--window-size=${w},${h}`,
     `--screenshot=${outPng}`, `file://${path.join(installerDir, 'art', html)}`,
   ], { stdio: 'ignore' })

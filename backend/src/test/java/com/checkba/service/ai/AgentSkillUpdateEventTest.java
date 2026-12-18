@@ -468,12 +468,12 @@ class AgentSkillUpdateEventTest {
         assertTrue(routedPayload.contains("\"tier\":\"DEEP\""), routedPayload);
     }
     @Test
-    @DisplayName("国际站平台 AI：智能模式简单问答也走 Claude Sonnet 5.5（dev-board#1951）")
-    void internationalPlatformAutoDefaultsToClaudeSonnet55() {
+    @DisplayName("国际站平台 AI：账户只能用开放权重模型，智能模式简单问答走 DeepSeek V4 Pro")
+    void internationalPlatformAutoDefaultsToDeepSeekV4Pro() {
         when(chatModelFactory.usesProviderCatalog()).thenReturn(true);
         when(chatModelFactory.isDomesticPlatform()).thenReturn(false);
         when(chatModelFactory.adaptPlatformRoute(any(), anyBoolean())).thenAnswer(inv -> inv.getArgument(0));
-        when(chatModelFactory.getStreamingChatModel("anthropic/claude-sonnet-5.5", "low"))
+        when(chatModelFactory.getStreamingChatModel(eq("deepseek/deepseek-v4-pro"), any()))
                 .thenReturn(new OneShotModel());
 
         AiAgentController.AgentChatRequest request = new AiAgentController.AgentChatRequest();
@@ -484,7 +484,7 @@ class AgentSkillUpdateEventTest {
         request.setMode(AgentMode.ASK.name());
         orchestrator.handleUserMessage(request, 7L);
 
-        verify(chatModelFactory).getStreamingChatModel("anthropic/claude-sonnet-5.5", "low");
+        verify(chatModelFactory).getStreamingChatModel(eq("deepseek/deepseek-v4-pro"), any());
     }
 
     @Test

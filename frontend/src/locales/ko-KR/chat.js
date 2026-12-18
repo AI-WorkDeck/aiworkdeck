@@ -183,6 +183,8 @@ export default {
   "batchQuickDisplay": "빠른 검색: {question}",
   "fileCheckTitle": "검토표 · 해당 {count}건",
   "fileCheckCopy": "표 복사",
+  "fileCheckOpenTab": "탭에서 열기",
+  "fileCheckTabName": "검토표",
   "fileCheckColFile": "파일",
   "fileCheckColResult": "결론",
   "fileCheckColClause": "조항",

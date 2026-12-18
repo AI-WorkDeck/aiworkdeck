@@ -183,6 +183,8 @@ export default {
   "batchQuickDisplay": "Cari cepat: {question}",
   "fileCheckTitle": "Tabel pemeriksaan · {count} file cocok",
   "fileCheckCopy": "Salin tabel",
+  "fileCheckOpenTab": "Buka di tab",
+  "fileCheckTabName": "Tabel pemeriksaan",
   "fileCheckColFile": "File",
   "fileCheckColResult": "Temuan",
   "fileCheckColClause": "Klausul",

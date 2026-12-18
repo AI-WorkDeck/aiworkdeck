@@ -183,6 +183,8 @@ export default {
   "batchQuickDisplay": "Carian pantas: {question}",
   "fileCheckTitle": "Jadual semakan · {count} fail sepadan",
   "fileCheckCopy": "Salin jadual",
+  "fileCheckOpenTab": "Buka dalam tab",
+  "fileCheckTabName": "Jadual semakan",
   "fileCheckColFile": "Fail",
   "fileCheckColResult": "Dapatan",
   "fileCheckColClause": "Klausa",

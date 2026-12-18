@@ -22,6 +22,7 @@ import java.util.Objects;
  * - 目前只包含项目级元数据和公司基础信息 JSON，后续可以在本实体上继续扩展。
  */
 @Entity
+@jakarta.persistence.EntityListeners(com.checkba.storage.ProjectStoreQuarantineListener.class)
 @Table(name = "project", uniqueConstraints = @jakarta.persistence.UniqueConstraint(name = "uk_project_create_request", columnNames = {"user_id", "create_request_id"}))
 public class Project {
 

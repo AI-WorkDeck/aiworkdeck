@@ -183,6 +183,8 @@ export default {
   "batchQuickDisplay": "Búsqueda rápida: {question}",
   "fileCheckTitle": "Tabla de revisión · {count} archivos con coincidencia",
   "fileCheckCopy": "Copiar tabla",
+  "fileCheckOpenTab": "Abrir en una pestaña",
+  "fileCheckTabName": "Tabla de revisión",
   "fileCheckColFile": "Archivo",
   "fileCheckColResult": "Resultado",
   "fileCheckColClause": "Cláusula",

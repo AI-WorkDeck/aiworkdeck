@@ -183,6 +183,8 @@ export default {
   "batchQuickDisplay": "クイック検索：{question}",
   "fileCheckTitle": "確認表 · 該当 {count} 件",
   "fileCheckCopy": "表をコピー",
+  "fileCheckOpenTab": "タブで開く",
+  "fileCheckTabName": "確認表",
   "fileCheckColFile": "ファイル",
   "fileCheckColResult": "結論",
   "fileCheckColClause": "条項",

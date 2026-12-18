@@ -90,6 +90,16 @@ public class MemorySyncService {
     private final Map<String, ReentrantLock> locks = new ConcurrentHashMap<>();
     private final Map<String, ScheduledFuture<?>> pending = new ConcurrentHashMap<>();
 
+    /** dev-board#2207: stamps project memory repositories with their owner (optional: absent in hand-built tests). */
+    private com.checkba.storage.ProjectStoreQuarantine storeQuarantine;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setStoreQuarantine(com.checkba.storage.ProjectStoreQuarantine storeQuarantine) { this.storeQuarantine = storeQuarantine; }
+
+    private void stampOwner(MemoryRealm realm) {
+        if (storeQuarantine != null && realm.kind() == MemoryRealm.Kind.PROJECT) storeQuarantine.stampMemoryOwner(realm.ownerId());
+    }
+
     public MemorySyncService(MemoryRepoService repoService,
                              MemoryEntryRepository entryRepository,
                              MemoryRemoteRepository remoteRepository,
@@ -193,6 +203,7 @@ public class MemorySyncService {
         ReentrantLock lock=repoLock(realm.repoKey());lock.lock();
         try {
             repoService.init(realm.repoKey());
+            stampOwner(realm);
             repoService.bindCloudEpoch(realm.repoKey(),remote.getUrl(),remote.getUsername(),remote.getSecret());
             remoteRepository.save(remote);
         } finally {lock.unlock();}
@@ -217,6 +228,7 @@ public class MemorySyncService {
                 return result;
             }
             repoService.init(repoKey);
+            stampOwner(realm);
             if(cfg!=null)repoService.requireCloudBinding(repoKey,cfg.getUrl(),cfg.getUsername(),cfg.getSecret());
             resetWorkTreeToHead(repoKey);
 

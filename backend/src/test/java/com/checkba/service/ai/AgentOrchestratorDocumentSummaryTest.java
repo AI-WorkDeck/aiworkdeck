@@ -182,11 +182,13 @@ class AgentOrchestratorDocumentSummaryTest {
 
     private String appLanguage;
 
+    private String requestMessage = "请改写信件，并书面说明调整内容";
+
     private void run(ScriptModel model, AiAgentController.ContextItem active) {
         when(chatModelFactory.getStreamingChatModel(MODEL)).thenReturn(model);
         AiAgentController.AgentChatRequest request = new AiAgentController.AgentChatRequest();
         request.setProjectId(1L); request.setConversationId("doc-summary");
-        request.setMessage("请改写信件，并书面说明调整内容"); request.setModel(MODEL);
+        request.setMessage(requestMessage); request.setModel(MODEL);
         if (active != null) request.setActiveContext(active);
         if (appLanguage != null) request.setAppLanguage(appLanguage);
         orchestrator.handleUserMessage(request, 7L);
@@ -321,6 +323,39 @@ class AgentOrchestratorDocumentSummaryTest {
         List<ChatMessage> capRound = model.seenMessages.get(firstToolFree);
         String reminder = ((dev.langchain4j.data.message.UserMessage) capRound.get(capRound.size() - 1)).singleText();
         assertTrue(reminder.contains("文档正文生成已结束"), "the cap uses the after-stream reminder: " + reminder);
+    }
+
+    @Test
+    void aChineseNoteForAnEnglishRequestGetsOneRewriteRound() {
+        // dev-board#2435, replayed from A-2255 en-US-1 (master a6d1cf610, run 2)
+        requestMessage = ReplyLanguageCheckTest.REQUEST_EN;
+        appLanguage = "en-US";
+        ScriptModel model = run(AiMessage.from("<final>" + ReplyLanguageCheckTest.NOTE_ZH_REPLAY + "</final>"),
+                AiMessage.from("<final>" + ReplyLanguageCheckTest.NOTE_EN_REPLAY + "</final>"));
+        assertEquals(2, model.calls.get());
+        assertTrue(model.seenTools.get(1).isEmpty(), "the rewrite round offers no tools");
+        List<ChatMessage> rewrite = model.seenMessages.get(1);
+        String reminder = ((dev.langchain4j.data.message.UserMessage) rewrite.get(rewrite.size() - 1)).singleText();
+        assertTrue(reminder.contains("language of the user's request"), reminder);
+        assertTrue(eventText("text_delta").contains("drafted into the blank document"), eventText("text_delta"));
+        assertTrue(persisted().contains(ReplyLanguageCheckTest.NOTE_ZH_REPLAY) && persisted().contains("PRC Civil Code"),
+                "both notes stay in the history: " + persisted());
+        assertFalse(persisted().contains("未能生成") || persisted().contains("did not produce a summary"), "no fallback text");
+    }
+
+    @Test
+    void anEnglishNoteQuotingChineseNamesNeedsNoRewrite() {
+        requestMessage = ReplyLanguageCheckTest.REQUEST_EN;
+        appLanguage = "en-US";
+        ScriptModel model = run(AiMessage.from("<final>The contract between 示范精密制造有限公司 and 样例智能设备有限公司 is drafted "
+                + "under the 《中华人民共和国民法典》. Fill in the price and dates before signing.</final>"));
+        assertEquals(1, model.calls.get());
+    }
+
+    @Test
+    void aChineseRequestWithAChineseNoteIsLeftAlone() {
+        ScriptModel model = run(AiMessage.from("<final>" + ReplyLanguageCheckTest.NOTE_ZH_REPLAY + "</final>"));
+        assertEquals(1, model.calls.get());
     }
 
     @Test

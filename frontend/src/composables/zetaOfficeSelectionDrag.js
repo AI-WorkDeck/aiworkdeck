@@ -105,10 +105,18 @@ export function hitSelectionRects(x, y, boxes) {
   return boxes.some((b) => x >= b.left && x <= b.right && y >= b.top && y <= b.bottom)
 }
 
+// dev-board#2196: get_cursor_rect({selectionRects:true}) moves Writer's view cursor to measure both ends of
+// the selection. If it runs while a mouse button is held, it breaks the drag: the press and release reach
+// Writer as a click (with Format Painter on, only the paragraph format is painted). A delay before sending is
+// not enough: the worker runs commands in order, so when commands are queued (a slower engine, a busy machine)
+// the read starts hundreds of ms later, inside the next drag. So the read is sent only when no command is
+// waiting for the worker (it then starts at once) and no button is down. Busy for longer than this: skip it.
+const IDLE_WAIT_MS = 2000
+
 /**
  * Attach Word-style selected-text drag-and-drop move behavior to the LOWA canvas.
  */
-export function attachSelectionDrag({ canvas, execute, onAfterDrop, onLog } = {}) {
+export function attachSelectionDrag({ canvas, execute, whenIdle, onAfterDrop, onLog, idleWaitMs = IDLE_WAIT_MS } = {}) {
   if (!canvas || typeof execute !== 'function') {
     return {
       updateFromCursorRaw() {},
@@ -172,9 +180,18 @@ export function attachSelectionDrag({ canvas, execute, onAfterDrop, onLog } = {}
     if (disposed || pointerDown || dragState) return
     clearTimeout(refreshTimer)
     const seq = ++refreshSeq
-    refreshTimer = setTimeout(() => {
+    refreshTimer = setTimeout(async () => {
       refreshTimer = 0
       if (disposed || pointerDown || dragState) return
+      if (typeof whenIdle === 'function') {
+        let timer = 0
+        const idle = await Promise.race([
+          Promise.resolve(whenIdle()).then(() => true, () => false),
+          new Promise((r) => { timer = setTimeout(() => r(false), idleWaitMs) }),
+        ])
+        clearTimeout(timer)
+        if (!idle || disposed || pointerDown || dragState || seq !== refreshSeq) return
+      }
       Promise.resolve(execute('get_cursor_rect', { selectionRects: true }))
         .then((raw) => {
           if (!disposed && seq === refreshSeq && !pointerDown && !dragState) {

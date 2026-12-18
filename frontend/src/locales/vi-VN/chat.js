@@ -183,6 +183,8 @@ export default {
   "batchQuickDisplay": "Tìm nhanh: {question}",
   "fileCheckTitle": "Bảng rà soát · {count} tệp có nội dung liên quan",
   "fileCheckCopy": "Sao chép bảng",
+  "fileCheckOpenTab": "Mở trong thẻ",
+  "fileCheckTabName": "Bảng rà soát",
   "fileCheckColFile": "Tệp",
   "fileCheckColResult": "Kết luận",
   "fileCheckColClause": "Điều khoản",

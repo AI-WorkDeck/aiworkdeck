@@ -183,6 +183,8 @@ export default {
   "batchQuickDisplay": "ค้นหาแบบเร็ว: {question}",
   "fileCheckTitle": "ตารางตรวจ · พบ {count} ไฟล์",
   "fileCheckCopy": "คัดลอกตาราง",
+  "fileCheckOpenTab": "เปิดในแท็บ",
+  "fileCheckTabName": "ตารางตรวจ",
   "fileCheckColFile": "ไฟล์",
   "fileCheckColResult": "ข้อสรุป",
   "fileCheckColClause": "ข้อ",

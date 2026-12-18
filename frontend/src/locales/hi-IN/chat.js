@@ -183,6 +183,8 @@ export default {
   "batchQuickDisplay": "त्वरित खोज: {question}",
   "fileCheckTitle": "जाँच तालिका · {count} फ़ाइलों में मिला",
   "fileCheckCopy": "तालिका कॉपी करें",
+  "fileCheckOpenTab": "टैब में खोलें",
+  "fileCheckTabName": "जाँच तालिका",
   "fileCheckColFile": "फ़ाइल",
   "fileCheckColResult": "निष्कर्ष",
   "fileCheckColClause": "खंड",

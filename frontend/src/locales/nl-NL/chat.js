@@ -183,6 +183,8 @@ export default {
   "batchQuickDisplay": "Snel zoeken: {question}",
   "fileCheckTitle": "Controletabel · {count} bestanden met treffer",
   "fileCheckCopy": "Tabel kopiëren",
+  "fileCheckOpenTab": "Openen als tabblad",
+  "fileCheckTabName": "Controletabel",
   "fileCheckColFile": "Bestand",
   "fileCheckColResult": "Bevinding",
   "fileCheckColClause": "Bepaling",

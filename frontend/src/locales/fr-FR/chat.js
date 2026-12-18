@@ -183,6 +183,8 @@ export default {
   "batchQuickDisplay": "Recherche rapide : {question}",
   "fileCheckTitle": "Tableau de vérification · {count} fichiers concernés",
   "fileCheckCopy": "Copier le tableau",
+  "fileCheckOpenTab": "Ouvrir dans un onglet",
+  "fileCheckTabName": "Tableau de vérification",
   "fileCheckColFile": "Fichier",
   "fileCheckColResult": "Conclusion",
   "fileCheckColClause": "Clause",

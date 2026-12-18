@@ -123,3 +123,17 @@ export function tableText(t, table) {
   for (const n of table.none) rows.push([n, t('chat.fileCheckNone'), '', '', ''])
   return rows.map(r => r.map(cell).join('\t')).join('\n')
 }
+
+/** 整宽标签的 id：同一张表再点一次回到已开的那个标签，不重复开。 */
+export function fileCheckTabId(table) {
+  const key = JSON.stringify([table && table.coverage, (table && table.hits || []).map(h => [h.fileId, h.result, h.clause]), (table && table.unread || []).map(u => u.fileId), table && table.noneCount])
+  let h = 0
+  for (let i = 0; i < key.length; i++) h = (Math.imul(h, 31) + key.charCodeAt(i)) | 0
+  return 'file-check-' + (h >>> 0).toString(36)
+}
+
+/** 「未发现」的文件名串：中文、日文用顿号，其余语言用逗号加空格。 */
+export function joinNames(names, locale) {
+  const sep = /^(zh|ja)/.test(String(locale || '')) ? '、' : ', '
+  return (Array.isArray(names) ? names : []).join(sep)
+}
