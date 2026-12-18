@@ -59,6 +59,8 @@ export default {
     done: 'Standing instruction done: {title}',
     waitingOne: 'New file “{name}” received. The standing instruction starts shortly.',
     waitingMany: '{count} new file received. The standing instruction starts shortly. | {count} new files received. The standing instruction starts shortly.',
+    unreadableOne: 'Could not read “{name}”, so it was not processed',
+    unreadableMany: '{count} file could not be read and was not processed | {count} files could not be read and were not processed',
     failed: 'Standing instruction did not finish: {title}',
   },
   entry: {

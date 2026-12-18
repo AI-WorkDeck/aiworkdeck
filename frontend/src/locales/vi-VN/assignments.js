@@ -78,6 +78,8 @@ export default {
     done: "Chỉ thị thường trực đã xong: {title}",
     waitingOne: "Đã nhận tệp mới “{name}”. Chỉ thị thường trực sắp bắt đầu.",
     waitingMany: "Đã nhận {count} tệp mới. Chỉ thị thường trực sắp bắt đầu.",
+    unreadableOne: "Không đọc được “{name}”, nên tệp này chưa được xử lý",
+    unreadableMany: "Không đọc được {count} tệp, nên chưa được xử lý",
     failed: "Chỉ thị thường trực chưa hoàn tất: {title}",
   },
   entry: {

@@ -78,6 +78,8 @@ export default {
     done: "Istruzione permanente completata: {title}",
     waitingOne: "Ricevuto il nuovo file «{name}». L’istruzione permanente inizia a breve.",
     waitingMany: "Ricevuto {count} nuovo file. L’istruzione permanente inizia a breve. | Ricevuti {count} nuovi file. L’istruzione permanente inizia a breve.",
+    unreadableOne: "Impossibile leggere «{name}»: il file non è stato elaborato",
+    unreadableMany: "{count} file non è stato letto e non è stato elaborato | {count} file non sono stati letti e non sono stati elaborati",
     failed: "Istruzione permanente non terminata: {title}",
   },
   entry: {

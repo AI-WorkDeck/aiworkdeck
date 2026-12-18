@@ -78,6 +78,8 @@ export default {
     done: "Instruksi tetap selesai: {title}",
     waitingOne: "File baru “{name}” diterima. Instruksi tetap segera dimulai.",
     waitingMany: "{count} file baru diterima. Instruksi tetap segera dimulai.",
+    unreadableOne: "“{name}” tidak dapat dibaca, jadi tidak diproses",
+    unreadableMany: "{count} file tidak dapat dibaca dan tidak diproses",
     failed: "Instruksi tetap tidak selesai: {title}",
   },
   entry: {

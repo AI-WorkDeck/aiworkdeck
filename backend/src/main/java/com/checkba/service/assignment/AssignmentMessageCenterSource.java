@@ -91,7 +91,7 @@ public class AssignmentMessageCenterSource implements MessageCenterSource {
         Instant created = instant(r.getFinishedAt() == null ? r.getQueuedAt() : r.getFinishedAt());
         String kind = AssistantAssignmentRun.FAILED.equals(r.getStatus()) ? KIND_FAILED : KIND_REPORT;
         return new Entry(String.valueOf(r.getId()), ID, AssignmentTexts.sourceName(), kind,
-                title, AssignmentService.entryBody(r), r.getProjectId(), "local-project:" + r.getProjectId(), projectName,
+                title, service.entryBody(r), r.getProjectId(), "local-project:" + r.getProjectId(), projectName,
                 created, instant(r.getReadAt()), actionState(r.getDecision()), target(r, a));
     }
 
@@ -113,6 +113,8 @@ public class AssignmentMessageCenterSource implements MessageCenterSource {
         Map<String, Object> t = target(r);
         String label = AssignmentService.triggerLabel(r, a);
         if (label != null && !label.isBlank()) t.put(TRIGGER_LABEL, label);
+        // 「没能读取」的回报：前端据此把同一批的提示收成一条（拍摄走查）
+        if (AssignmentTexts.UNREADABLE.equals(r.getFailureCode())) t.put(FAILURE_CODE, AssignmentTexts.UNREADABLE);
         if (a != null && a.getTitle() != null && !a.getTitle().isBlank()) {
             t.put(ASSIGNMENT_TITLE, a.getTitle().replaceAll("[\\r\\n]+", " ").strip());
         }
@@ -123,6 +125,8 @@ public class AssignmentMessageCenterSource implements MessageCenterSource {
     public static final String ASSIGNMENT_TITLE = "assignmentTitle";
     /** 触发说明（「鉴定申请书.docx 等 3 个文件」「每天 09:00」），在 target 内。 */
     public static final String TRIGGER_LABEL = "triggerLabel";
+    /** 失败代码（目前只给 UNREADABLE），在 target 内。 */
+    public static final String FAILURE_CODE = "failureCode";
     public static final String KIND_REPORT = "ASSIGNMENT_REPORT";
     public static final String KIND_FAILED = "ASSIGNMENT_FAILED";
 

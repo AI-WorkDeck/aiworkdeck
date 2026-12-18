@@ -17,6 +17,10 @@ export function isFailedAssignmentNotice(notice) {
   return notice.kind === 'ASSIGNMENT_FAILED' || status === 'FAILED'
 }
 
+/** A file the assistant gave up on as unreadable (no model call): the entry carries `target.failureCode: 'UNREADABLE'`. */
+export const isUnreadableAssignmentNotice = notice =>
+  isAssignmentNotice(notice) && String(notice.target?.failureCode || '').toUpperCase() === 'UNREADABLE'
+
 /** What started the run (「答辩状.docx」/「每天 09:00」): the notice carries it as `target.triggerLabel`. */
 export const assignmentTriggerLabel = notice => {
   const value = notice && (notice.target?.triggerLabel ?? notice.triggerLabel)

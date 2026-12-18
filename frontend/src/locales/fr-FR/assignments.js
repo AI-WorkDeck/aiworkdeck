@@ -78,6 +78,8 @@ export default {
     done: "Instruction permanente terminée : {title}",
     waitingOne: "Nouveau fichier « {name} » reçu. L’instruction permanente démarre sous peu.",
     waitingMany: "{count} nouveau fichier reçu. L’instruction permanente démarre sous peu. | {count} nouveaux fichiers reçus. L’instruction permanente démarre sous peu.",
+    unreadableOne: "Impossible de lire « {name} » : le fichier n’a pas été traité",
+    unreadableMany: "{count} fichier n’a pas pu être lu et n’a pas été traité | {count} fichiers n’ont pas pu être lus et n’ont pas été traités",
     failed: "L’instruction permanente n’a pas abouti : {title}",
   },
   entry: {

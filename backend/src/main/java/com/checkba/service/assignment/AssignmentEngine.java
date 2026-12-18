@@ -144,6 +144,8 @@ public class AssignmentEngine {
         this.localMode = localMode;
         this.clock = clock;
         this.hasher = hasher;
+        // 「没能读取」的回报点重试时，先看这份文件现在读不读得到（读不到就不排运行、不调模型）
+        if (service != null && hasher != null) service.useReadabilityCheck(f -> hasher.apply(f) != null);
     }
 
     private LocalDateTime now() {
@@ -318,16 +320,19 @@ public class AssignmentEngine {
         List<Candidate> fresh = new ArrayList<>();
         List<Candidate> duplicates = new ArrayList<>();
         Set<String> inBatch = new java.util.HashSet<>();
+        // 内容读不到、这一批不等它了的文件（uid）：记在这次运行上，回报里说「有 N 份没能读取」（拍摄走查：不许悄悄跳过）
+        List<String> held = new ArrayList<>();
         for (ProjectFile f : settled) {
             String sha = hashOf(f);
             if (sha == null) {
-                // 内容读不到：试满 MAX_HASH_ATTEMPTS 轮就放弃这一份（本进程内不再试），不让它一直占着
+                // 内容读不到：试满 MAX_HASH_ATTEMPTS 轮（约 5 分钟）就放弃这一份，并在消息中心留一条「没能读取」的回报
                 if (hashFailures.merge(holdKey(a, f), 1, Integer::sum) >= MAX_HASH_ATTEMPTS) {
-                    service.giveUp(a.getId(), f.getId());
-                    log.warn("[Assignment] file {} could not be read for assignment {}; skipped", f.getId(), a.getId());
+                    recordUnreadable(a, f, now);
+                    held.add(keyOf(f));
                     continue;
                 }
                 if (waiting(a, f, instant)) return false;
+                held.add(keyOf(f));
                 continue;
             }
             waitingSince.remove(holdKey(a, f));
@@ -352,7 +357,7 @@ public class AssignmentEngine {
                 .filter(r -> r.getIdempotencyKey() != null && r.getIdempotencyKey().startsWith("files:"))
                 .findFirst().orElse(null);
         if (queued != null) {
-            mergeInto(a, queued, fresh, duplicates);
+            mergeInto(a, queued, fresh, duplicates, held);
             return false;
         }
         List<Candidate> read = fresh.size() > MAX_FILES_PER_RUN ? fresh.subList(0, MAX_FILES_PER_RUN) : fresh;
@@ -365,10 +370,58 @@ public class AssignmentEngine {
         ArrayNode list = detail.putArray("files");
         for (Candidate c : read) list.addObject().put("id", c.file().getId()).put("name", c.file().getName()).put("uid", c.key());
         if (fresh.size() > read.size()) detail.put(WAITING, fresh.size() - read.size());
+        if (!held.isEmpty()) held.forEach(detail.putArray(HELD)::add);
         return enqueue(a, idem, detail, withCopies(read, duplicates)) != null;
     }
 
     static final String WAITING = "waiting";
+    /** 触发记录里：这一批里内容读不到、没等它的文件 uid。回报按其中已记为「没能读取」的份数补一句。 */
+    static final String HELD = "held";
+    /** 「没能读取」那条回报的幂等键前缀：一件交办、一个文件（uid）只有一条，重启、重试都不会多出第二条。 */
+    static final String UNREADABLE_KEY = "unreadable:";
+    /** 见过表里「读不到、已放弃」的内容标记（不是真的哈希，不会撞上任何文件的 sha256）。 */
+    static final String UNREADABLE_SHA = "unreadable";
+
+    /**
+     * 引擎读不到一份文件、真的放弃了（落定之后又试了约 5 分钟）：留一条「没能读取」的回报（拍摄走查：悄悄跳过一份文件
+     * 是这个功能最坏的结果）。一行 FAILED 运行（UNREADABLE、不调模型、不计费）+ 一行见过（挂在这次运行上）：
+     * 放弃的状态存进库，重启后不再试、不再多出一条；水位与「在等」都按见过表判断。
+     */
+    private void recordUnreadable(AssistantAssignment a, ProjectFile f, LocalDateTime now) {
+        String key = keyOf(f);
+        String idem = UNREADABLE_KEY + key;
+        hashFailures.remove(holdKey(a, f));
+        waitingSince.remove(holdKey(a, f));
+        log.warn("[Assignment] file {} could not be read for assignment {}; recorded as not processed", f.getId(), a.getId());
+        if (runs.findByAssignmentIdAndIdempotencyKey(a.getId(), idem).isPresent()) return;
+        Runnable write = () -> {
+            if (!AssistantAssignment.ACTIVE.equals(assignments.stateOf(a.getId()))) return;
+            AssistantAssignmentRun r = new AssistantAssignmentRun();
+            r.setAssignmentId(a.getId());
+            r.setProjectId(a.getProjectId());
+            r.setUserId(a.getUserId());
+            r.setIdempotencyKey(idem);
+            r.setTriggerType(a.getTriggerType());
+            ObjectNode detail = JSON.createObjectNode();
+            detail.putArray("files").addObject().put("id", f.getId()).put("name", f.getName()).put("uid", key);
+            detail.put("unreadable", true);
+            r.setTriggerDetail(detail.toString());
+            r.setStatus(AssistantAssignmentRun.FAILED);
+            r.setFailureCode(AssignmentTexts.UNREADABLE);
+            r.setFailureMessage(f.getName());
+            r.setCostState(AssistantAssignmentRun.COST_NONE);
+            r.setQueuedAt(now);
+            r.setFinishedAt(now);
+            r = runs.save(r);
+            saveSeen(a, key, UNREADABLE_SHA, r.getId());
+        };
+        try {
+            if (tx == null) write.run();
+            else tx.executeWithoutResult(status -> write.run());
+        } catch (DataIntegrityViolationException race) {
+            // 另一处已经记过
+        }
+    }
 
     /** 这次要读的，加上与它们内容相同的副本（副本不另读，跟着记为见过）。 */
     private static List<Candidate> withCopies(List<Candidate> read, List<Candidate> duplicates) {
@@ -380,7 +433,8 @@ public class AssignmentEngine {
     }
 
     /** 并进已在排队的那条：补到上限为止；装不下的留着不记见过，只在 waiting 里记份数。 */
-    private void mergeInto(AssistantAssignment a, AssistantAssignmentRun queued, List<Candidate> fresh, List<Candidate> duplicates) {
+    private void mergeInto(AssistantAssignment a, AssistantAssignmentRun queued, List<Candidate> fresh, List<Candidate> duplicates,
+                           List<String> held) {
         ObjectNode detail;
         try {
             detail = queued.getTriggerDetail() != null && JSON.readTree(queued.getTriggerDetail()) instanceof ObjectNode o
@@ -395,7 +449,14 @@ public class AssignmentEngine {
         int waiting = fresh.size() - added.size();
         if (waiting > 0) detail.put(WAITING, waiting);
         else detail.remove(WAITING);
-        if (added.isEmpty() && waiting == detailWaiting(queued)) return;   // 没变化
+        boolean heldAdded = false;
+        if (!held.isEmpty()) {
+            ArrayNode h = detail.has(HELD) && detail.get(HELD).isArray() ? (ArrayNode) detail.get(HELD) : detail.putArray(HELD);
+            Set<String> have = new java.util.HashSet<>();
+            h.forEach(n -> have.add(n.asText()));
+            for (String uid : held) if (have.add(uid)) { h.add(uid); heldAdded = true; }
+        }
+        if (added.isEmpty() && !heldAdded && waiting == detailWaiting(queued)) return;   // 没变化
         final ObjectNode merged = detail;
         final List<Candidate> seenNow = withCopies(added, duplicates);
         Runnable write = () -> {

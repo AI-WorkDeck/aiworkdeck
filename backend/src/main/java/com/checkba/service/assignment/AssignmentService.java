@@ -322,6 +322,8 @@ public class AssignmentService {
         String key = "retry:" + old.getId();
         var existing = runs.findByAssignmentIdAndIdempotencyKey(a.getId(), key);
         if (existing.isPresent()) return existing.get();
+        // 「没能读取」的那条：先读一遍那份文件。还读不到就不排运行、不调模型，这一条原样留着（不多出第二条）
+        if (AssignmentTexts.UNREADABLE.equals(old.getFailureCode())) requireReadableAgain(old);
         AssistantAssignmentRun fresh = new AssistantAssignmentRun();
         fresh.setAssignmentId(a.getId());
         fresh.setProjectId(old.getProjectId());
@@ -339,6 +341,25 @@ public class AssignmentService {
         runs.updateDecision(old.getId(), AssistantAssignmentRun.IGNORED);
         runs.markRead(old.getId(), now());
         return fresh;
+    }
+
+    private void requireReadableAgain(AssistantAssignmentRun old) {
+        ProjectFile f = null;
+        String name = old.getFailureMessage() == null ? "" : old.getFailureMessage();
+        try {
+            JsonNode first = old.getTriggerDetail() == null ? null : JSON.readTree(old.getTriggerDetail()).path("files").path(0);
+            if (first != null && first.hasNonNull("id") && files != null) f = files.findById(first.get("id").asLong()).orElse(null);
+        } catch (Exception ignored) {
+            // 坏的触发记录：按文件不在处理
+        }
+        if (f == null || Boolean.TRUE.equals(f.getIsDeleted()) || !Objects.equals(f.getProjectId(), old.getProjectId())) {
+            throw new IllegalArgumentException(LangText.of("「" + name + "」已不在这个项目里。", "\"" + name + "\" is no longer in this project."));
+        }
+        java.util.function.Predicate<ProjectFile> check = readable;
+        if (check == null || !check.test(f)) {
+            throw new IllegalArgumentException(LangText.of("仍然读不到「" + f.getName() + "」。请确认文件能正常打开后再试。",
+                    "\"" + f.getName() + "\" still cannot be read. Check that the file opens, then try again."));
+        }
     }
 
     public boolean canRetry(AssistantAssignmentRun r, AssistantAssignment a) {
@@ -511,15 +532,40 @@ public class AssignmentService {
     }
 
     /** 回报里的那句话：成功是「做了什么」，失败是原因。 */
-    public static String entryBody(AssistantAssignmentRun r) {
+    public String entryBody(AssistantAssignmentRun r) {
         if (AssistantAssignmentRun.FAILED.equals(r.getStatus())) {
             return AssignmentTexts.failure(r.getFailureCode(), r.getFailureMessage());
         }
         String did = r.getDid() == null ? "" : r.getDid();
-        int later = waiting(r);
-        if (later <= 0 || !AssistantAssignmentRun.SUCCEEDED.equals(r.getStatus())) return did;
-        String note = AssignmentTexts.waitingNote(later);
-        return did.isBlank() ? note : did + (did.endsWith("\n") ? "" : "\n") + note;
+        if (!AssistantAssignmentRun.SUCCEEDED.equals(r.getStatus())) return did;
+        int later = waiting(r), unread = unreadableInBatch(r);
+        StringBuilder out = new StringBuilder(did);
+        if (later > 0) appendLine(out, AssignmentTexts.waitingNote(later));
+        if (unread > 0) appendLine(out, AssignmentTexts.unreadableNote(unread));
+        return out.toString();
+    }
+
+    private static void appendLine(StringBuilder out, String line) {
+        if (out.length() > 0 && out.charAt(out.length() - 1) != '\n') out.append('\n');
+        out.append(line);
+    }
+
+    /**
+     * 这次运行那一批里读不到、没等它的文件，有几份已记为「没能读取」（各有一条单独的回报，两边的数一致）。
+     * 还在试的不算：等它真的放弃了、那条回报出来了，这里才算上。
+     */
+    int unreadableInBatch(AssistantAssignmentRun r) {
+        try {
+            JsonNode detail = r.getTriggerDetail() == null ? null : JSON.readTree(r.getTriggerDetail());
+            if (detail == null || !detail.path(AssignmentEngine.HELD).isArray()) return 0;
+            int n = 0;
+            for (JsonNode uid : detail.path(AssignmentEngine.HELD)) {
+                if (runs.findByAssignmentIdAndIdempotencyKey(r.getAssignmentId(), AssignmentEngine.UNREADABLE_KEY + uid.asText()).isPresent()) n++;
+            }
+            return n;
+        } catch (Exception e) {
+            return 0;
+        }
     }
 
     /** uid 一次最多带这么多个进 IN 查询。 */
@@ -534,18 +580,11 @@ public class AssignmentService {
         return scanNewFiles(a).candidates();
     }
 
-    /**
-     * 引擎读不到内容、已经放弃的文件（交办 id:文件 id，只在本进程内）。复审 F11-1：放弃了的不算「在等」，
-     * 否则列表一直写着「有 1 份新文件，稍后开始」、前端一直快读；也不挡新文件水位。
-     */
-    private final Set<String> unreadable = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** 一份文件现在读不读得到（引擎装上，按内容算哈希）。没装时按读不到处理。 */
+    private volatile java.util.function.Predicate<ProjectFile> readable;
 
-    void giveUp(Long assignmentId, Long fileId) {
-        unreadable.add(assignmentId + ":" + fileId);
-    }
-
-    boolean givenUp(Long assignmentId, Long fileId) {
-        return unreadable.contains(assignmentId + ":" + fileId);
+    void useReadabilityCheck(java.util.function.Predicate<ProjectFile> check) {
+        this.readable = check;
     }
 
     /**
@@ -565,7 +604,7 @@ public class AssignmentService {
      * 水位之后的行逐行归类（拍摄走查 F1 复审：水位不前进，一年 5000 份文件后每 5 秒要重取、重查 5000 行）：
      * <ul>
      * <li>已了结、可越过：见过、且挂在已结束的运行上（SUCCEEDED / FAILED）或不挂运行（内容相同的副本）；
-     *     永远不算新文件的（AI 助手文件夹、交办自己的产出、空白新建、脱敏恢复包）；引擎读不到、已放弃的（{@link #giveUp}）。</li>
+     *     永远不算新文件的（AI 助手文件夹、交办自己的产出、空白新建、脱敏恢复包）；读不到、已放弃的也在这里：它见过、挂在一条「没能读取」的 FAILED 运行上。</li>
      * <li>挡住：还没见过的候选（在等落定、在排队前）；见过但挂在排队中 / 在跑的运行上（暂停会撤掉它、放回「没见过」）；
      *     还没有内容的（大小 0 或未知，之后可能写进内容）。</li>
      * </ul>
@@ -611,8 +650,6 @@ public class AssignmentService {
                 settled = true;   // 永远不算新文件
             } else if (f.getFileSize() == null || f.getFileSize() <= 0) {
                 settled = false;  // 还没有内容：之后写进内容就算新文件
-            } else if (givenUp(a.getId(), f.getId())) {
-                settled = true;   // 读不到、已放弃（见 giveUp）：不再读，也不挡水位
             } else {
                 candidates.add(f);
                 settled = false;

@@ -78,6 +78,8 @@ export default {
     done: "Daueranweisung erledigt: {title}",
     waitingOne: "Neue Datei „{name}“ erhalten. Die Daueranweisung startet gleich.",
     waitingMany: "{count} neue Datei erhalten. Die Daueranweisung startet gleich. | {count} neue Dateien erhalten. Die Daueranweisung startet gleich.",
+    unreadableOne: "„{name}“ konnte nicht gelesen werden und wurde nicht verarbeitet",
+    unreadableMany: "{count} Datei konnte nicht gelesen werden und wurde nicht verarbeitet | {count} Dateien konnten nicht gelesen werden und wurden nicht verarbeitet",
     failed: "Daueranweisung nicht abgeschlossen: {title}",
   },
   entry: {

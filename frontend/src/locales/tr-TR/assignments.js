@@ -78,6 +78,8 @@ export default {
     done: "Kalıcı talimat tamamlandı: {title}",
     waitingOne: "Yeni dosya “{name}” alındı. Kalıcı talimat birazdan başlıyor.",
     waitingMany: "{count} yeni dosya alındı. Kalıcı talimat birazdan başlıyor.",
+    unreadableOne: "“{name}” okunamadı, bu yüzden işlenmedi",
+    unreadableMany: "{count} dosya okunamadı ve işlenmedi",
     failed: "Kalıcı talimat tamamlanmadı: {title}",
   },
   entry: {

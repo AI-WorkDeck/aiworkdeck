@@ -78,6 +78,8 @@ export default {
     done: "상시 지시 완료: {title}",
     waitingOne: "새 파일 “{name}”을(를) 받았습니다. 상시 지시가 곧 시작됩니다.",
     waitingMany: "새 파일 {count}개를 받았습니다. 상시 지시가 곧 시작됩니다.",
+    unreadableOne: "“{name}”을(를) 읽지 못해 처리하지 않았습니다",
+    unreadableMany: "파일 {count}개를 읽지 못해 처리하지 않았습니다",
     failed: "상시 지시를 끝내지 못함: {title}",
   },
   entry: {

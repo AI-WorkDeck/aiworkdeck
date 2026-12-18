@@ -439,7 +439,7 @@ class AssignmentEngineTest {
         assertEquals(20, ((List<?>) AssignmentService.triggerView(first).get("files")).size());
         assertEquals(25, AssignmentService.triggerView(first).get("waiting"));
         assertTrue(first.getTriggerDetail().contains("bulk-0\"") && first.getTriggerDetail().contains("bulk-19\""), "oldest first");
-        String body = AssignmentService.entryBody(first);
+        String body = service.entryBody(first);
         assertTrue(body.contains("另有 25 份新文件排在下一次运行"), body);
         assertFalse(seen.existsByAssignmentIdAndFileUid(a.getId(), "bulk-20"), "the overflow is not marked seen");
 
@@ -453,7 +453,7 @@ class AssignmentEngineTest {
         AssistantAssignmentRun third = runAndFinish(a);
         assertEquals(5, ((List<?>) AssignmentService.triggerView(third).get("files")).size());
         assertEquals(0, AssignmentService.triggerView(third).get("waiting"));
-        assertFalse(AssignmentService.entryBody(third).contains("排在下一次"));
+        assertFalse(service.entryBody(third).contains("排在下一次"));
 
         assertEquals(0, engine.sweepNewFiles());
         assertEquals(3, runsOf(a).size());
@@ -524,7 +524,8 @@ class AssignmentEngineTest {
         clock.advanceSeconds(70);
         assertEquals(1, engine.sweepNewFiles());
         String detail = runsOf(a).get(0).getTriggerDetail();
-        assertTrue(detail.contains("h-ok") && !detail.contains("h-broken"), detail);
+        assertTrue(detail.contains("h-ok") && !detail.contains("broken.pdf"), detail);
+        assertTrue(detail.contains("\"held\":[\"h-broken\"]"), "the unreadable one is noted for the entry: " + detail);
         // a later file is not held up by the broken one either
         engine.dispatch();
         file("later.pdf", "h-later", "sha-later", clock.now().minusMinutes(1));
@@ -826,7 +827,7 @@ class AssignmentEngineTest {
         runner.polls.put(r.getId(), AssignmentRunner.Poll.failed(AssignmentTexts.MODEL_GONE, null));
         engine.dispatch();
         assertEquals(AssignmentTexts.MODEL_GONE, reload(a).getPausedReason());
-        String body = AssignmentService.entryBody(reload(r));
+        String body = service.entryBody(reload(r));
         assertTrue(body.contains("恢复") && !body.contains("模型列表"), body);
         assertTrue(reload(r).getPausedAssignment(), "the entry says the instruction is paused");
 
@@ -1012,7 +1013,7 @@ class AssignmentEngineTest {
         assertEquals(true, spent.get("capReachedWithUnconfirmed"));
         AssistantAssignmentRun last = runsOf(a).stream().filter(r -> AssignmentTexts.CAP_UNCONFIRMED.equals(r.getFailureCode()))
                 .findFirst().orElseThrow();
-        String body = AssignmentService.entryBody(last);
+        String body = service.entryBody(last);
         assertTrue(body.contains("含 5 次未确认的运行") && body.contains("调高上限"), body);
     }
 
@@ -1328,7 +1329,7 @@ class AssignmentEngineTest {
         assertEquals(AssignmentTexts.MODEL_ERROR, failed.getFailureCode());
         assertFalse(failed.getPausedAssignment());
         assertEquals(AssistantAssignment.ACTIVE, reload(a).getState());
-        String body = AssignmentService.entryBody(failed);
+        String body = service.entryBody(failed);
         assertTrue(body.contains("模型暂时不可用"), body);
         assertFalse(body.contains("完成了"), "a failure is never worded as done");
     }
@@ -1362,7 +1363,7 @@ class AssignmentEngineTest {
         engine.dispatch();
         AssistantAssignmentRun failed = reload(r);
         assertEquals(AssignmentTexts.NEEDS_INPUT, failed.getFailureCode());
-        assertTrue(AssignmentService.entryBody(failed).endsWith("要按哪一版合同比对？"));
+        assertTrue(service.entryBody(failed).endsWith("要按哪一版合同比对？"));
         assertEquals(AssistantAssignment.ACTIVE, reload(a).getState());
     }
 
@@ -1697,10 +1698,117 @@ class AssignmentEngineTest {
             clock.advanceSeconds(5);
         }
         assertNull(service.assignmentView(reload(a)).get("waitingFiles"), "given up: not waiting any more");
-        assertTrue(runsOf(a).isEmpty());
+        assertEquals(1, runsOf(a).size(), "one 没能读取 entry instead");
         clock.advanceSeconds(3600);
         engine.sweepNewFiles();
         assertEquals(broken.getId(), reload(a).getFileWatermark(), "and it does not hold the watermark");
+    }
+
+    // ---------------------------------------------------------------- 读不到的文件不许悄悄跳过
+
+    /** 一直扫到引擎放弃（落定后约 5 分钟），每轮 5 秒，顺带派发。 */
+    void sweepUntilGivenUp(AssignmentEngine e) {
+        for (int i = 0; i < AssignmentEngine.MAX_HASH_ATTEMPTS + 2; i++) {
+            e.sweepNewFiles();
+            e.dispatch();
+            clock.advanceSeconds(5);
+        }
+    }
+
+    AssignmentEngine freshEngine() {   // 扮演重启：同一个库，内存里的计数全没了
+        return new AssignmentEngine(assignments, runs, seen, files, service, cost, runner, outputs,
+                new TransactionTemplate(transactions), true, clock, f -> { hashCalls[0]++; return shas.get(f.getId()); });
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("读不到的文件：恰好一条「没能读取」的回报（FAILED / UNREADABLE、不计费、不调模型）；重启不会多出第二条")
+    void anUnreadableFileGivesExactlyOneEntryAndNoModelCall() {
+        AssistantAssignment a = watermarked();
+        ProjectFile broken = file("加密扫描件.pdf", "ur-1", null, clock.now().minusMinutes(5));
+        sweepUntilGivenUp(engine);
+        List<AssistantAssignmentRun> all = runsOf(a);
+        assertEquals(1, all.size());
+        AssistantAssignmentRun r = all.get(0);
+        assertEquals(AssistantAssignmentRun.FAILED, r.getStatus());
+        assertEquals(AssignmentTexts.UNREADABLE, r.getFailureCode());
+        assertEquals(AssistantAssignmentRun.COST_NONE, r.getCostState());
+        assertNull(r.getConversationId());
+        assertTrue(runner.started.isEmpty(), "no model call");
+        assertEquals("没能读取「加密扫描件.pdf」，这份文件没有处理。", service.entryBody(r));
+        assertEquals("加密扫描件.pdf", AssignmentService.triggerLabel(r, reload(a)));
+        assertTrue(service.canRetry(r, reload(a)));
+        assertNull(service.assignmentView(reload(a)).get("waitingFiles"));
+        // 重启：内存里的计数与放弃状态都没了，但见过表里有它——不再读、不多出一条
+        int hashed = hashCalls[0];
+        sweepUntilGivenUp(freshEngine());
+        assertEquals(1, runsOf(a).size(), "a restart does not add a second entry");
+        assertEquals(hashed, hashCalls[0], "and does not try the file again");
+        assertTrue(reload(r).getTriggerDetail().contains("\"id\":" + broken.getId()), "the entry names the file it skipped");
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("重试「没能读取」：还读不到就原样留着、不排运行；读得到了就跑一次，旧的那条记为已忽略（已重新排队）")
+    void retryingAnUnreadableEntryRunsOnceWhenTheFileIsReadable() {
+        AssistantAssignment a = watermarked();
+        ProjectFile broken = file("扫描件.pdf", "ur-2", null, clock.now().minusMinutes(5));
+        sweepUntilGivenUp(engine);
+        AssistantAssignmentRun entry = runsOf(a).get(0);
+        IllegalArgumentException still = assertThrows(IllegalArgumentException.class, () -> service.retry(entry.getId(), USER));
+        assertTrue(still.getMessage().contains("仍然读不到「扫描件.pdf」"), still.getMessage());
+        assertEquals(AssistantAssignmentRun.PENDING, reload(entry).getDecision(), "the entry stays as it was");
+        assertEquals(1, runsOf(a).size(), "no run queued, no duplicate");
+        shas.put(broken.getId(), "sha-now-readable");
+        AssistantAssignmentRun again = service.retry(entry.getId(), USER);
+        assertEquals(AssistantAssignmentRun.QUEUED, again.getStatus());
+        assertEquals(AssistantAssignmentRun.IGNORED, reload(entry).getDecision(), "the old entry reads 已重新排队");
+        assertEquals(again.getId(), service.retry(entry.getId(), USER).getId(), "a second click is the same run");
+        engine.dispatch();
+        assertEquals(List.of(again.getId()), runner.started, "the instruction runs once on that file");
+        assertTrue(reload(again).getTriggerDetail().contains("扫描件.pdf"));
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("还在复制（大小一直在变）的文件：一条「没能读取」都没有")
+    void aFileStillBeingCopiedGivesNoEntry() {
+        AssistantAssignment a = watermarked();
+        ProjectFile copying = file("大文件.zip", "cp-1", null, clock.now());
+        for (int i = 0; i < AssignmentEngine.MAX_HASH_ATTEMPTS * 2; i++) {
+            copying.setFileSize(copying.getFileSize() + 1000);
+            copying.setUpdatedAt(clock.now());
+            copying = files.save(copying);
+            engine.sweepNewFiles();
+            clock.advanceSeconds(5);
+        }
+        assertTrue(runsOf(a).isEmpty());
+        assertEquals(0, hashCalls[0], "never read while it changes");
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("一批三份、一份读不到：那两份照常跑，回报里说有 1 份没能读取；另有一条「没能读取」")
+    void aBatchWithOneUnreadableFileSaysSoInItsEntry() {
+        AssistantAssignment a = watermarked();
+        file("起诉状.pdf", "bt-1", "sha-bt-1", clock.now().minusMinutes(5));
+        ProjectFile bad = file("证据扫描.pdf", "bt-2", null, clock.now().minusMinutes(5));
+        file("答辩状.pdf", "bt-3", "sha-bt-3", clock.now().minusMinutes(5));
+        // 一分钟内整批等它，过了就先跑那两份
+        for (int i = 0; i < 14; i++) { engine.sweepNewFiles(); clock.advanceSeconds(5); }
+        List<AssistantAssignmentRun> batch = runsOf(a);
+        assertEquals(1, batch.size());
+        AssistantAssignmentRun run = batch.get(0);
+        assertTrue(run.getTriggerDetail().contains("起诉状.pdf") && run.getTriggerDetail().contains("答辩状.pdf")
+                && !run.getTriggerDetail().contains("证据扫描.pdf"), run.getTriggerDetail());
+        run.setStatus(AssistantAssignmentRun.SUCCEEDED);
+        run.setDid("读了两份文件。");
+        run.setFinishedAt(clock.now());
+        run = runs.save(run);
+        assertEquals("读了两份文件。", service.entryBody(run), "not given up yet: nothing said");
+        sweepUntilGivenUp(engine);
+        List<AssistantAssignmentRun> unreadable = runsOf(a).stream()
+                .filter(r -> AssignmentTexts.UNREADABLE.equals(r.getFailureCode())).toList();
+        assertEquals(1, unreadable.size());
+        assertTrue(unreadable.get(0).getTriggerDetail().contains("\"id\":" + bad.getId()));
+        assertEquals("读了两份文件。\n另有 1 份文件没能读取，没有处理，各有一条单独的回报。", service.entryBody(reload(run)));
+        assertEquals(2, runsOf(a).size());
     }
 
     @Test

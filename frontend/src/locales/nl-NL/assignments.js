@@ -78,6 +78,8 @@ export default {
     done: "Vaste opdracht klaar: {title}",
     waitingOne: "Nieuw bestand ‘{name}’ ontvangen. De vaste opdracht start zo.",
     waitingMany: "{count} nieuw bestand ontvangen. De vaste opdracht start zo. | {count} nieuwe bestanden ontvangen. De vaste opdracht start zo.",
+    unreadableOne: "‘{name}’ kon niet worden gelezen en is niet verwerkt",
+    unreadableMany: "{count} bestand kon niet worden gelezen en is niet verwerkt | {count} bestanden konden niet worden gelezen en zijn niet verwerkt",
     failed: "Vaste opdracht niet afgerond: {title}",
   },
   entry: {

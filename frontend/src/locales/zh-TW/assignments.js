@@ -78,6 +78,8 @@ export default {
     done: "交辦完成：{title}",
     waitingOne: "收到新檔案「{name}」，交辦稍後開始",
     waitingMany: "收到 {count} 份新檔案，交辦稍後開始",
+    unreadableOne: "無法讀取「{name}」，這份檔案沒有處理",
+    unreadableMany: "有 {count} 份檔案無法讀取，沒有處理",
     failed: "交辦沒有完成：{title}",
   },
   entry: {

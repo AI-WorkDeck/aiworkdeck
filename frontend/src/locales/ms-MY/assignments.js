@@ -78,6 +78,8 @@ export default {
     done: "Arahan tetap selesai: {title}",
     waitingOne: "Fail baharu “{name}” diterima. Arahan tetap akan bermula sebentar lagi.",
     waitingMany: "{count} fail baharu diterima. Arahan tetap akan bermula sebentar lagi.",
+    unreadableOne: "“{name}” tidak dapat dibaca, jadi tidak diproses",
+    unreadableMany: "{count} fail tidak dapat dibaca dan tidak diproses",
     failed: "Arahan tetap tidak selesai: {title}",
   },
   entry: {

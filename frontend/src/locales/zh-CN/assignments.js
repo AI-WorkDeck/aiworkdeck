@@ -59,6 +59,8 @@ export default {
     done: '交办完成：{title}',
     waitingOne: '收到新文件“{name}”，交办稍后开始',
     waitingMany: '收到 {count} 份新文件，交办稍后开始',
+    unreadableOne: '没能读取“{name}”，这份文件没有处理',
+    unreadableMany: '有 {count} 份文件没能读取，没有处理',
     failed: '交办没有完成：{title}',
   },
   entry: {

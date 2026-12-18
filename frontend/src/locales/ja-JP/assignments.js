@@ -78,6 +78,8 @@ export default {
     done: "継続指示が完了しました：{title}",
     waitingOne: "新しいファイル「{name}」を受け取りました。継続指示はまもなく始まります。",
     waitingMany: "新しいファイル {count} 件を受け取りました。継続指示はまもなく始まります。",
+    unreadableOne: "「{name}」を読み取れなかったため、処理していません",
+    unreadableMany: "{count} 件のファイルを読み取れなかったため、処理していません",
     failed: "継続指示は完了しませんでした：{title}",
   },
   entry: {

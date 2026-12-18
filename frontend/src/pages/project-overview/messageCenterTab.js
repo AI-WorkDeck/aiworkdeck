@@ -7,7 +7,7 @@ import { isGlobalPlugin } from '../../utils/pluginViews.js'
 import { ACCOUNT_CHANGED_EVENT } from '../../utils/requireAccount.js'
 import { errorText } from '@/utils/errorToast.js'
 import { getAssignmentEntry, listAssignments } from '../../services/assignments.js'
-import { isFailedAssignmentNotice, messageBadgeCount, takeNewAssignmentNotices } from '../../utils/assignmentNotice.js'
+import { assignmentTriggerLabel, isFailedAssignmentNotice, isUnreadableAssignmentNotice, messageBadgeCount, takeNewAssignmentNotices } from '../../utils/assignmentNotice.js'
 import { showActionToast } from '../../utils/toast.js'
 
 // dev-board#2509: while a run of this matter is in flight the list is re-read this often, until none is.
@@ -124,7 +124,11 @@ export const messageCenterTabMethods = {
       if (!this._assignmentNoticesSeen) this._assignmentNoticesSeen = new Set()
       const fresh = takeNewAssignmentNotices(result?.notifications, this._assignmentNoticesSeen, this._assignmentWatchSince || 0)
       if (!fresh.length) return
-      for (const notice of fresh.slice(0, 3)) this.announceAssignmentEntry(notice)
+      // Files the assistant could not read: one notice for the lot (twenty unreadable files are one batch, not twenty
+      // toasts); every other new entry is said as before, at most three.
+      const unreadable = fresh.filter(isUnreadableAssignmentNotice)
+      if (unreadable.length) this.announceUnreadable(unreadable)
+      for (const notice of fresh.filter(notice => !isUnreadableAssignmentNotice(notice)).slice(0, 3)) this.announceAssignmentEntry(notice)
       // The badge already counts the new entries; an open message center (its 待处理 tab otherwise waits for its own
       // 15 s poll, so it read one fewer than the badge) and an open 交办 list re-read now.
       uni.$emit('awd:message-center-changed')
@@ -135,6 +139,17 @@ export const messageCenterTabMethods = {
       if (tree && typeof tree.loadFiles === 'function') tree.loadFiles().then(() => this.syncOpenTabsFromFileTree && this.syncOpenTabsFromFileTree())
       else uni.$emit('awd:files-changed', { projectId })
     } catch (_) { /* The tree still refreshes on focus; a failed peek is not worth a message. */ }
+  },
+  announceUnreadable(notices) {
+    const name = assignmentTriggerLabel(notices[0])
+    showActionToast({
+      title: notices.length === 1 && name
+        ? this.$t('assignments.notice.unreadableOne', { name })
+        : this.$t('assignments.notice.unreadableMany', { count: notices.length }, notices.length),
+      icon: 'error',
+      duration: 6000,
+      onTap: () => this.openMessageCenterTab({ noticeId: notices[0].id }),
+    })
   },
   announceAssignmentEntry(notice) {
     const failed = isFailedAssignmentNotice(notice)
