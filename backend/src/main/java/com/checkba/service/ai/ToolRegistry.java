@@ -162,6 +162,7 @@ public class ToolRegistry {
             Map.entry("update_project_info", "Update project info"),
             Map.entry("list_project_folders", "List folders"),
             Map.entry("task_create", "Create task"),
+            Map.entry("create_assignment", "Standing instruction"),
             Map.entry("task_list", "List tasks"),
             Map.entry("task_update", "Update task"),
             Map.entry("deadline_compute", "Compute deadline"),
@@ -680,7 +681,7 @@ public class ToolRegistry {
     }
 
     /**
-     * 分发前是否必须先让用户确认（C5 / P2-1）：内置工具 access=DESTRUCTIVE；声明式插件工具 destructive
+     * 分发前是否必须先让用户确认（C5 / P2-1）：内置工具 access=DESTRUCTIVE 或 {@code @ToolMeta(confirm=true)}；声明式插件工具 destructive
      * 或 {@code confirm:always}。{@code confirm:never} 对 destructive 无效。插件 JAR @Tool 与 MCP 不在此列。
      */
     public boolean requiresConfirmation(String name) {
@@ -688,7 +689,8 @@ public class ToolRegistry {
         name = dispatchName(name);
         RegisteredTool builtin = builtinTools.get(name);
         if (builtin != null) {
-            return com.checkba.service.ai.capability.CapabilityCatalog.accessOf(name, builtin.meta())
+            return (builtin.meta() != null && builtin.meta().confirm())
+                    || com.checkba.service.ai.capability.CapabilityCatalog.accessOf(name, builtin.meta())
                     == ToolMeta.Access.DESTRUCTIVE;
         }
         DeclaredToolBinding declared = declaredBinding(name);

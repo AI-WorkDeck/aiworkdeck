@@ -169,6 +169,10 @@
 | 连接中断 | Connection lost | SSE 断线标记（agentStream） |
 | 长上下文单价更高 | Higher rates for long context | 模型下拉提示 |
 | 需国际网络 | Requires international network | |
+| AI 助手 | AI Assistant | 不叫 bot / 机器人 |
+| 交办 | Standing instruction | 律师在对话里交给 AI 助手的长期任务（dev-board#2509）；列表与按钮标题 → Standing Instructions |
+| 接受 / 忽略（交办回报） | Accept / Ignore | 消息中心里一次交办运行的结果；已接受 → Accepted，已忽略 → Ignored，没有完成 → Did not finish |
+| 结算中 | Settling | 平台通道花费尚未由网站结算；不显示成 0 |
 
 ## 通用 UI 动词/状态
 

@@ -39,6 +39,8 @@ public class EvalCase {
     public boolean nativeProtocol;
     /** Agent 模式：AGENT（默认）/ PLAN / ASK */
     public String mode = "AGENT";
+    /** 可选：会话作用域（ConversationIssuanceService 的 scope，如交办运行的 "assignment"）；缺省 null = 普通对话 */
+    public String conversationScope;
     /** 用户输入 */
     public String userInput;
     /** Optional synthetic assembled history; null preserves legacy replay setup. Never loads real history. */

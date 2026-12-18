@@ -162,6 +162,8 @@ final class RealToolBeans {
                 ToolDiscoveryTools.class,
                 TagTools.class,
                 TaskTools.class,
+                // create_assignment（dev-board#2509）：只在桌面端（local mode）可用，评测按律师桌面端算，见 instantiate 的特例
+                com.checkba.service.ai.tools.AssignmentTools.class,
                 com.checkba.service.ai.tools.DeadlineTools.class,
                 com.checkba.service.ai.tools.CalculatorTools.class,
                 TencentMeetingTools.class,
@@ -176,6 +178,9 @@ final class RealToolBeans {
     }
 
     private static AgentToolComponent instantiate(Class<? extends AgentToolComponent> type) {
+        if (type == com.checkba.service.ai.tools.AssignmentTools.class) {
+            return new com.checkba.service.ai.tools.AssignmentTools(null, null, null, true);
+        }
         Constructor<?> ctor = Arrays.stream(type.getDeclaredConstructors())
                 .max(Comparator.comparingInt(Constructor::getParameterCount))
                 .orElseThrow(() -> new IllegalStateException(type.getSimpleName() + " 没有可用构造函数"));

@@ -162,7 +162,7 @@ public class TokenUsageService {
      * 只回 input/output 两个数，拿不到缓存命中的 token 数，无法把这一档建模进来。
      * 真花的钱以平台对账为准（{@link PlatformUsageAccountant}），这里的值只是本地统计。
      */
-    private BigDecimal calculateCost(String modelId, int promptTokens, int completionTokens) {
+    public BigDecimal calculateCost(String modelId, int promptTokens, int completionTokens) {
         AllowedModels model = AllowedModels.fromId(modelId);
         if (model == null) {
             return BigDecimal.ZERO; // Unknown model, 0 cost

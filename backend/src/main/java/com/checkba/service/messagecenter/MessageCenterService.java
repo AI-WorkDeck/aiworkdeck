@@ -20,7 +20,9 @@ import java.util.*;
 public class MessageCenterService {
     private static final Set<String> STATES = Set.of("none","pending","done","cancelled");
     private static final Set<String> TARGET_KEYS = Set.of("kind","pluginId","view","recordId","projectId",
-            "projectKey","conversationId","requestId","itemId","connectionId");
+            "projectKey","conversationId","requestId","itemId","connectionId",
+            // 交办条目的来源行「来自 交办 · <交办标题>」（dev-board#2509）
+            "assignmentTitle");
     private final MessageCenterNoticeRepository notices;
     private final UserRepository users;
     private final ProjectRepository projects;
@@ -254,7 +256,7 @@ public class MessageCenterService {
             if (Set.of("projectId","requestId","itemId").contains(key) && !value.matches("[1-9][0-9]{0,18}")) throw bad(com.checkba.service.LangText.of("通知目标编号无效", "Invalid notification target ID"));
             safe.put(key,e.getValue());
         }
-        if (!safe.isEmpty() && !Set.of("plugin","im","dd-client","dd","agent","calendar","client-agent").contains(safe.get("kind"))) throw bad(com.checkba.service.LangText.of("通知目标类型无效", "Invalid notification target type"));
+        if (!safe.isEmpty() && !Set.of("plugin","im","dd-client","dd","agent","calendar","client-agent","assignment").contains(safe.get("kind"))) throw bad(com.checkba.service.LangText.of("通知目标类型无效", "Invalid notification target type"));
         if (safe.containsKey("pluginId")) pluginId(String.valueOf(safe.get("pluginId")));
         if (write(safe).length()>2048) throw bad(com.checkba.service.LangText.of("通知目标过长", "Notification target is too long")); return safe;
     }

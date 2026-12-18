@@ -19,30 +19,31 @@
 # 2026-12-06 dev-board#1998/#1992：save_memory 描述加「团队规矩 → scope=team/firm」（各行约 +100 token）；同时对齐 master 已漂移的 lowa-xlsx/typical（54 个）与 ask 三行（+19，与本改动无关）
 # 2026-12-10 dev-board#2151：slide_set_shape_text / slide_add_text_box 描述加「- 」要点写法与回包 level/bullet 说明（lowa-pptx 三行约 +300 token）；其余非 ask 行各 +28（容差内，这些宿主不下发这两个工具），一并对齐实测
 # 2026-12-17 dev-board#2467：review_files 进核心集（问一批文件时逐份读完，走查 AG1），各宿主 +1 工具、约 +185 token；ask 档同（只读，问答模式也给）
-lowa-docx,neutral,34,7942
-lowa-docx,typical,43,11031
-lowa-docx,worst,36,8279
-lowa-xlsx,neutral,35,8693
-lowa-xlsx,typical,54,13776
-lowa-xlsx,worst,37,9030
-lowa-pptx,neutral,36,9231
-lowa-pptx,typical,40,11047
-lowa-pptx,worst,37,9383
-lowa-nofile,neutral,24,5603
-lowa-nofile,typical,28,7401
-lowa-nofile,worst,26,5940
-office-word,neutral,29,6568
-office-word,typical,33,8366
-office-word,worst,31,6905
-office-excel,neutral,27,6403
-office-excel,typical,31,8201
-office-excel,worst,29,6740
-office-ppt,neutral,26,6160
-office-ppt,typical,30,7958
-office-ppt,worst,28,6497
-none,neutral,20,4735
-none,typical,24,6533
-none,worst,22,5072
+# 2026-12-18 dev-board#2509：create_assignment 进核心集（桌面端普通对话常驻，「以后每…」不再被记成偏好），save_memory 描述加与交办的分工；非 ask 档各 +1 工具、约 +487 token；ask 档不下发
+lowa-docx,neutral,35,8429
+lowa-docx,typical,44,11518
+lowa-docx,worst,37,8766
+lowa-xlsx,neutral,36,9180
+lowa-xlsx,typical,56,14448
+lowa-xlsx,worst,38,9517
+lowa-pptx,neutral,37,9718
+lowa-pptx,typical,42,11719
+lowa-pptx,worst,39,10055
+lowa-nofile,neutral,25,6090
+lowa-nofile,typical,29,7888
+lowa-nofile,worst,27,6427
+office-word,neutral,30,7055
+office-word,typical,34,8853
+office-word,worst,32,7392
+office-excel,neutral,28,6890
+office-excel,typical,32,8688
+office-excel,worst,30,7227
+office-ppt,neutral,27,6647
+office-ppt,typical,31,8445
+office-ppt,worst,29,6984
+none,neutral,21,5222
+none,typical,25,7020
+none,worst,23,5559
 ask,neutral,9,1457
 ask,typical,9,1457
 ask,worst,9,1457

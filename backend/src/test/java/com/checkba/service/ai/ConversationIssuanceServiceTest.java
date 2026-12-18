@@ -114,4 +114,14 @@ class ConversationIssuanceServiceTest {
                 "local-mode（单机免登）即使开关误开也不强制");
         assertFalse(new ConversationIssuanceService(false, true).enforceIssuance());
     }
+
+    @Test
+    void assignment作用域只能由服务端签发() {
+        assertThrows(IllegalArgumentException.class,
+                () -> ConversationIssuanceService.normalizeScope(ConversationIssuanceService.ASSIGNMENT_SCOPE));
+        ConversationIssuanceService service = new ConversationIssuanceService(false, false);
+        String id = service.issue(7L, 42L, ConversationIssuanceService.ASSIGNMENT_SCOPE);
+        assertEquals(ConversationIssuanceService.ASSIGNMENT_SCOPE, service.scopeOf(id));
+        assertEquals("litigation-visual", ConversationIssuanceService.normalizeScope("litigation-visual"));
+    }
 }

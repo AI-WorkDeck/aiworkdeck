@@ -12,8 +12,8 @@ import { isGlobalPlugin } from '../../src/utils/pluginViews.js'
 const code = readFileSync(new URL('../../src/pages/project-overview/messageCenterTab.js',import.meta.url),'utf8').replace(/^import .*$/gm,'').replace('export const messageCenterTabMethods =','return')
 function fixture(overrides={}) {
  const events=[],routes=[],business=[],requests=[];let identity='one'
- const methods=new Function('normalizeMessageTarget','messageCenterRequest','messageCenterIdentity','getDdRequestDetails','isGlobalPlugin','uni','ACCOUNT_CHANGED_EVENT','ensureLawFirmPlugin',code)(normalizeMessageTarget,async(action,params)=>{requests.push({action,params});return overrides.target||{kind:'im',conversationId:'one'}},()=>identity,async()=>({request:{id:6,name:'真实尽调清单'},items:[]}),isGlobalPlugin,{$emit:(...args)=>events.push(args),showToast:(message)=>events.push(message),showModal:(opts)=>{events.push(['modal',opts.title]);opts.success({confirm:overrides.modalConfirm!==false})}},'account-changed',overrides.ensureLawFirmPlugin||(async()=>{throw new Error('not expected')}))
- const vm={leftFiles:[],rightFiles:[],focusedPane:'left',splitMode:false,projectId:null,hasProject:false,dynamicPlugins:[],isActiveOverviewInstance:()=>true,$t:k=>k,$nextTick:fn=>fn(),triggerWorkbenchResize(){},leaveWorkbench:async(url)=>{routes.push(url);return true},loadDynamicPlugins:async()=>{},handleOpenDdRequest:request=>business.push(request),openConversationInPanel:id=>business.push(id),openCalendarTab:opts=>business.push(opts),handleOpenLawFirmPlugin:async(opts)=>business.push(opts),openPluginTab:id=>business.push(id),...overrides}
+ const methods=new Function('normalizeMessageTarget','messageCenterRequest','messageCenterIdentity','getDdRequestDetails','isGlobalPlugin','uni','ACCOUNT_CHANGED_EVENT','ensureLawFirmPlugin','getAssignmentEntry',code)(normalizeMessageTarget,async(action,params)=>{requests.push({action,params});return overrides.target||{kind:'im',conversationId:'one'}},()=>identity,async()=>({request:{id:6,name:'真实尽调清单'},items:[]}),isGlobalPlugin,{$emit:(...args)=>events.push(args),showToast:(message)=>events.push(message),showModal:(opts)=>{events.push(['modal',opts.title]);opts.success({confirm:overrides.modalConfirm!==false})}},'account-changed',overrides.ensureLawFirmPlugin||(async()=>{throw new Error('not expected')}),overrides.getAssignmentEntry||(async()=>{throw new Error('not expected')}))
+ const vm={leftFiles:[],rightFiles:[],focusedPane:'left',splitMode:false,projectId:null,hasProject:false,dynamicPlugins:[],isActiveOverviewInstance:()=>true,$t:k=>k,$nextTick:fn=>fn(),triggerWorkbenchResize(){},leaveWorkbench:async(url)=>{routes.push(url);return true},loadDynamicPlugins:async()=>{},handleOpenDdRequest:request=>business.push(request),openConversationInPanel:id=>business.push(id),openCalendarTab:opts=>business.push(opts),handleOpenLawFirmPlugin:async(opts)=>business.push(opts),openPluginTab:id=>business.push(id),openFileLinkTarget:async(target,side)=>business.push({file:target,side}),...overrides}
  for(const[name,fn]of Object.entries({...methods,...ddClientTabMethods}))vm[name]=fn.bind(vm)
  return{vm,events,routes,business,requests,replaceAccount(){identity='two'}}
 }
@@ -62,4 +62,20 @@ test('late plugin lookup after account replacement cannot navigate',async()=>{
 
 test('reopening the same conversation intent retriggers the existing center watcher', () => {
  const ticks=[];const f=fixture({$nextTick:fn=>ticks.push(fn)});f.vm.leftFiles=[{id:'message-center',tabType:'message-center',messageFocus:'same'}];f.vm.openMessageCenterTab({conversationId:'same'});assert.equal(f.vm.leftFiles[0].messageFocus,'');while(ticks.length)ticks.shift()();assert.equal(f.vm.leftFiles[0].messageFocus,'same');assert.equal(f.vm.leftFiles.length,1)
+})
+
+// dev-board#2509: a standing-instruction entry opens the file that run saved; another project goes through leave-and-reopen.
+test('assignment entries open their output file in the same project and switch project otherwise',async()=>{
+ assert.deepEqual(normalizeMessageTarget({kind:'assignment',projectId:3,recordId:41}),{kind:'assignment',projectId:'3',recordId:'41'})
+ assert.equal(normalizeMessageTarget({kind:'assignment',recordId:41}),null)
+ assert.equal(normalizeMessageTarget({kind:'assignment',projectId:3,recordId:'x'}),null)
+ const asked=[]
+ const f=fixture({projectId:3,hasProject:true,focusedPane:'right',getAssignmentEntry:async id=>{asked.push(id);return{id:41,projectId:3,outputFile:{id:88,name:'摘要.docx'}}}})
+ assert.equal(await f.vm.openMessageTarget({kind:'assignment',projectId:3,recordId:41},'assignment:41'),true)
+ assert.deepEqual(asked,['41']);assert.deepEqual(f.business,[{file:{fileId:88},side:'right'}])
+ const noFile=fixture({projectId:3,hasProject:true,getAssignmentEntry:async()=>({id:42,projectId:3,outputFile:null})})
+ await assert.rejects(()=>noFile.vm.openMessageTarget({kind:'assignment',projectId:3,recordId:42},'assignment:42'),/targetUnavailable/)
+ const other=fixture({projectId:1,hasProject:true})
+ await other.vm.openMessageTarget({kind:'assignment',projectId:3,recordId:41},'local:assignment:41')
+ assert.deepEqual(other.routes,['/pages/project-overview/project-overview?id=3&messageId=local%3Aassignment%3A41']);assert.equal(other.business.length,0)
 })

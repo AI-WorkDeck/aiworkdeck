@@ -1,0 +1,125 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package com.checkba.service.assignment;
+
+import com.checkba.model.entity.AssistantAssignment;
+import com.checkba.model.entity.AssistantAssignmentRun;
+import com.checkba.repository.AssistantAssignmentRepository;
+import com.checkba.repository.AssistantAssignmentRunRepository;
+import com.checkba.repository.ProjectFileRepository;
+import com.checkba.repository.ProjectRepository;
+import com.checkba.service.LangText;
+import com.checkba.service.ProjectMemberService;
+import com.checkba.service.messagecenter.MessageCenterSource;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+class AssignmentMessageCenterSourceTest {
+
+    static final Long USER = 3L;
+    AssistantAssignmentRunRepository runs;
+    AssistantAssignmentRepository assignments;
+    ProjectRepository projects;
+    ProjectMemberService members;
+    AssignmentMessageCenterSource source;
+    Clock clock = Clock.fixed(LocalDateTime.of(2026, 12, 18, 10, 0).atZone(ZoneId.of("UTC")).toInstant(), ZoneId.of("UTC"));
+
+    @BeforeEach
+    void setUp() {
+        LangText.reset();
+        runs = mock(AssistantAssignmentRunRepository.class);
+        assignments = mock(AssistantAssignmentRepository.class);
+        projects = mock(ProjectRepository.class);
+        members = mock(ProjectMemberService.class);
+        when(members.hasReadPermission(anyLong(), anyLong())).thenReturn(true);
+        when(members.isClient(anyLong(), anyLong())).thenReturn(false);
+        when(members.hasReadPermission(9L, USER)).thenReturn(false);   // lost access to project 9
+        AssignmentService service = new AssignmentService(assignments, runs, members, projects,
+                mock(ProjectFileRepository.class), mock(AssignmentCost.class), clock);
+        source = new AssignmentMessageCenterSource(runs, assignments, projects, service, clock);
+        AssistantAssignment a = new AssistantAssignment();
+        a.setId(1L);
+        a.setTitle("新文件摘要");
+        a.setUserId(USER);
+        a.setProjectId(7L);
+        a.setState(AssistantAssignment.ACTIVE);
+        when(assignments.findById(1L)).thenReturn(Optional.of(a));
+    }
+
+    @AfterEach
+    void tearDown() {
+        LangText.reset();
+    }
+
+    AssistantAssignmentRun run(long id, long project, String status, String decision, boolean read) {
+        AssistantAssignmentRun r = new AssistantAssignmentRun();
+        r.setId(id);
+        r.setAssignmentId(1L);
+        r.setProjectId(project);
+        r.setUserId(USER);
+        r.setStatus(status);
+        r.setDecision(decision);
+        r.setDid("读了 2 份新文件，列出 3 处风险。");
+        r.setQueuedAt(LocalDateTime.of(2026, 12, 18, 9, 0));
+        r.setFinishedAt(LocalDateTime.of(2026, 12, 18, 9, (int) id));
+        r.setReadAt(read ? LocalDateTime.of(2026, 12, 18, 9, 30) : null);
+        if (AssistantAssignmentRun.FAILED.equals(status)) {
+            r.setFailureCode(AssignmentTexts.NO_BALANCE);
+        }
+        when(runs.findById(id)).thenReturn(Optional.of(r));
+        return r;
+    }
+
+    @Test
+    void listsOneEntryPerFinishedRunWithStatesAndCounts() {
+        AssistantAssignmentRun pending = run(11, 7, AssistantAssignmentRun.SUCCEEDED, AssistantAssignmentRun.PENDING, false);
+        pending.setTitle("被告答辩状摘要与风险清单");
+        AssistantAssignmentRun failed = run(12, 7, AssistantAssignmentRun.FAILED, AssistantAssignmentRun.ACCEPTED, true);
+        AssistantAssignmentRun ignored = run(13, 7, AssistantAssignmentRun.SUCCEEDED, AssistantAssignmentRun.IGNORED, true);
+        AssistantAssignmentRun noAccess = run(14, 9, AssistantAssignmentRun.SUCCEEDED, AssistantAssignmentRun.PENDING, false);
+        when(runs.findByUserIdAndStatusInOrderByFinishedAtDesc(eq(USER), any()))
+                .thenReturn(List.of(noAccess, ignored, failed, pending));
+
+        MessageCenterSource.Snapshot s = source.list(USER, 50);
+
+        assertEquals(3, s.items().size(), "the project the user lost access to is left out");
+        assertEquals(1, s.unread());
+        assertEquals(1, s.pending());
+        Map<Long, String> states = new java.util.HashMap<>();
+        for (var e : s.items()) states.put(Long.valueOf(e.id()), e.actionState());
+        assertEquals(Map.of(11L, "pending", 12L, "done", 13L, "cancelled"), states);
+        var first = s.items().stream().filter(e -> e.id().equals("11")).findFirst().orElseThrow();
+        assertEquals("被告答辩状摘要与风险清单", first.title(), "the run's own title");
+        assertEquals("读了 2 份新文件，列出 3 处风险。", first.body());
+        assertEquals(Map.of("kind", "assignment", "projectId", 7L, "recordId", "11",
+                "assignmentTitle", "新文件摘要"), first.target());
+        var untitled = s.items().stream().filter(e -> e.id().equals("13")).findFirst().orElseThrow();
+        assertEquals("新文件摘要", untitled.title(), "falls back to the assignment title");
+        var fail = s.items().stream().filter(e -> e.id().equals("12")).findFirst().orElseThrow();
+        assertTrue(fail.body().startsWith("余额不足"), fail.body());
+    }
+
+    @Test
+    void markReadAndTargetAreOwnerOnly() {
+        run(11, 7, AssistantAssignmentRun.SUCCEEDED, AssistantAssignmentRun.PENDING, false);
+        source.markRead(USER, "11");
+        verify(runs).markRead(eq(11L), any());
+        assertEquals("assignment", source.target(USER, "11").get("kind"));
+
+        assertThrows(IllegalArgumentException.class, () -> source.markRead(99L, "11"));
+        assertThrows(IllegalArgumentException.class, () -> source.target(99L, "11"));
+        assertThrows(IllegalArgumentException.class, () -> source.markRead(USER, "abc"));
+    }
+}

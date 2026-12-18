@@ -61,11 +61,23 @@ public class ConversationIssuanceService {
         return issue(userId, projectId, null);
     }
 
+    /** 交办运行（dev-board#2509）独占的隐藏会话：不进普通历史，不写记忆，不自进化。 */
+    public static final String ASSIGNMENT_SCOPE = "assignment";
+
+    /**
+     * 客户端传来的会话类型：只认诉讼可视化。{@link #ASSIGNMENT_SCOPE} 只能由服务端自己签发——
+     * 外部点名它（对话、签发、列表接口）一律当不支持，免得有人开出不写记忆、不进历史的隐藏会话。
+     */
     public static String normalizeScope(String scope) {
         if (scope == null || scope.isBlank()) return null;
         if ("litigation-visual".equals(scope)) return scope;
         throw new IllegalArgumentException(com.checkba.service.LangText.of(
                 "不支持的会话类型", "Unsupported conversation scope"));
+    }
+
+    /** 服务端内部签发 / 登记用：在客户端可用的之外，再认交办运行的 {@link #ASSIGNMENT_SCOPE}。 */
+    static String normalizeInternalScope(String scope) {
+        return ASSIGNMENT_SCOPE.equals(scope) ? scope : normalizeScope(scope);
     }
 
     public Long projectOf(String conversationId) {
@@ -74,7 +86,7 @@ public class ConversationIssuanceService {
     }
 
     public void registerScope(String conversationId, Long userId, Long projectId, String scope) {
-        registrations.put(conversationId, new Registration(userId, projectId, clock.millis(), normalizeScope(scope)));
+        registrations.put(conversationId, new Registration(userId, projectId, clock.millis(), normalizeInternalScope(scope)));
     }
 
     public String scopeOf(String conversationId) {
@@ -83,7 +95,7 @@ public class ConversationIssuanceService {
     }
 
     public String issue(Long userId, Long projectId, String scope) {
-        scope = normalizeScope(scope);
+        scope = normalizeInternalScope(scope);
         if (userId == null) {
             throw new IllegalArgumentException("签发会话必须有归属用户");
         }

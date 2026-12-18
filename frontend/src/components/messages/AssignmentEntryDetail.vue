@@ -1,0 +1,178 @@
+<!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- 交办回报（dev-board#2509）：消息中心详情区里，一次交办运行的结果。画在宿主的 notice-paper 里，自己不再套卡片。 -->
+<template>
+  <div class="aed">
+    <header class="aed-heading">
+      <div class="aed-source">
+        <span>{{ sourceText }}</span>
+        <span v-if="chip.text" class="aed-state" :class="'is-' + chip.tone">{{ chip.text }}</span>
+      </div>
+      <h3>{{ notice.title || (entry && entry.assignmentTitle) }}</h3>
+    </header>
+
+    <p v-if="loading && !entry" class="aed-status" role="status">{{ $t('common.loading') }}</p>
+    <p v-else-if="loadError && !entry" class="aed-error" role="alert">
+      <span>{{ loadError }}</span>
+      <component :is="'button'" type="button" class="aed-btn" @click="load">{{ $t('common.retry') }}</component>
+    </p>
+
+    <template v-if="entry">
+      <template v-if="entry.status === 'FAILED'">
+        <p class="aed-body">{{ (entry.failure && entry.failure.message) || notice.body }}</p>
+        <p v-if="entry.pausedAssignment" class="aed-note">{{ $t('assignments.entry.pausedNote') }}</p>
+      </template>
+      <template v-else>
+        <p v-if="entry.did" class="aed-body">{{ entry.did }}</p>
+        <component :is="'button'" v-if="entry.outputFile" type="button" class="aed-file" :disabled="opening" :title="entry.outputFile.name" @click="$emit('open-file')">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path v-for="(d, i) in docIcon" :key="i" :d="d" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          <span class="aed-file-name">{{ entry.outputFile.name }}</span>
+        </component>
+        <p v-if="entry.needs" class="aed-body aed-needs">{{ entry.needs }}</p>
+      </template>
+      <p v-if="metaText" class="aed-meta">{{ metaText }}</p>
+
+      <footer v-if="actions.length" class="aed-footer">
+        <component :is="'button'" v-for="action in actions" :key="action.key" type="button" class="aed-btn" :class="{ primary: action.primary }" :disabled="busy" @click="run(action.key)">{{ action.label }}</component>
+      </footer>
+      <p v-if="actionError" class="aed-error" role="alert"><span>{{ actionError }}</span></p>
+    </template>
+  </div>
+</template>
+
+<script>
+import { ICONS } from '@/config/icons.js'
+import { getAssignmentEntry, decideAssignmentEntry, retryAssignmentEntry } from '@/services/assignments.js'
+import { entryStateLabel, entryTriggerText, costText, shortDateTime } from '@/utils/assignmentFormat.js'
+import { errorText } from '@/utils/errorToast.js'
+import { getAppLanguage } from '@/utils/appLanguage.js'
+
+// The run id: the notice target carries it; older payloads only have it at the end of the notice id ('assignment:<runId>').
+const entryIdOf = notice => {
+  const fromTarget = notice?.target?.recordId
+  if (fromTarget != null && /^\d+$/.test(String(fromTarget))) return String(fromTarget)
+  const match = /(?:^|:)assignment:(\d+)$/.exec(String(notice?.id || ''))
+  return match ? match[1] : ''
+}
+
+export default {
+  name: 'AssignmentEntryDetail',
+  props: {
+    notice: { type: Object, required: true },
+    opening: { type: Boolean, default: false },
+  },
+  emits: ['open-file', 'decided'],
+  data: () => ({ entry: null, loading: false, loadError: '', busy: false, actionError: '', retried: false }),
+  computed: {
+    docIcon() { return ICONS.doc },
+    t() { return this.$t.bind(this) },
+    chip() {
+      if (this.retried) return { text: this.$t('assignments.entry.retried'), tone: 'muted' }
+      if (!this.entry) return { text: '', tone: 'muted' }
+      return entryStateLabel(this.entry, this.t)
+    },
+    // 「来自 交办 · <交办标题>」 once the entry carries the assignment's own title; not repeated when it is the heading.
+    sourceText() {
+      const name = this.notice.sourceName || this.$t('assignments.title')
+      const title = this.entry && typeof this.entry.assignmentTitle === 'string' ? this.entry.assignmentTitle.trim() : ''
+      return title && title !== this.notice.title ? this.$t('assignments.entry.sourceWithTitle', { name, title }) : this.$t('messageCenter.source', { name })
+    },
+    metaText() {
+      const entry = this.entry
+      if (!entry) return ''
+      const locale = getAppLanguage()
+      return [entryTriggerText(entry.trigger, this.t, locale), costText(entry.cost, this.t), shortDateTime(entry.finishedAt || entry.createdAt, this.t, locale)]
+        .filter(Boolean).join(' · ')
+    },
+    actions() {
+      const entry = this.entry
+      if (!entry || entry.decision !== 'PENDING' || this.retried) return []
+      const ignore = { key: 'ignore', label: this.$t('assignments.entry.ignore') }
+      if (entry.status === 'FAILED') return entry.canRetry ? [{ key: 'retry', label: this.$t('common.retry'), primary: true }, ignore] : [ignore]
+      return [{ key: 'accept', label: this.$t('assignments.entry.accept'), primary: true }, ignore]
+    },
+  },
+  watch: {
+    'notice.id': { immediate: true, handler() { this.entry = null; this.retried = false; this.actionError = ''; this.load() } },
+  },
+  mounted() { this._alive = true },
+  beforeUnmount() { this._alive = false; this._serial = (this._serial || 0) + 1 },
+  methods: {
+    async load() {
+      const id = entryIdOf(this.notice)
+      const serial = this._serial = (this._serial || 0) + 1
+      if (!id) { this.loadError = this.$t('assignments.entry.loadFailed'); return }
+      this.loading = true; this.loadError = ''
+      try {
+        const entry = await getAssignmentEntry(id)
+        if (serial !== this._serial) return
+        this.entry = entry && typeof entry === 'object' ? entry : null
+        if (!this.entry) this.loadError = this.$t('assignments.entry.loadFailed')
+      } catch (error) {
+        if (serial === this._serial) this.loadError = errorText(error, this.$t('assignments.entry.loadFailed'))
+      } finally {
+        if (serial === this._serial) this.loading = false
+      }
+    },
+    async run(key) {
+      const entry = this.entry
+      if (!entry || this.busy) return
+      this.busy = true; this.actionError = ''
+      const before = entry.decision
+      const decision = key === 'accept' ? 'ACCEPTED' : 'IGNORED'
+      // The new state shows at once; it is put back if the server says no.
+      if (key === 'retry') this.retried = true
+      else entry.decision = decision
+      try {
+        if (key === 'retry') await retryAssignmentEntry(entry.id)
+        else {
+          const saved = await decideAssignmentEntry(entry.id, decision)
+          // The server took this decision; a reply read before its update must not put 「待处理」 back.
+          if (saved && typeof saved === 'object' && String(saved.id) === String(entry.id)) Object.assign(entry, saved, { decision })
+        }
+        if (!this._alive) return
+        this.$emit('decided', { decision })
+        uni.$emit('awd:message-center-changed')
+      } catch (error) {
+        if (!this._alive) return
+        this.retried = false
+        entry.decision = before
+        this.actionError = errorText(error, this.$t('assignments.actionFailed'))
+      } finally {
+        if (this._alive) this.busy = false
+      }
+    },
+  },
+}
+</script>
+
+<style scoped>
+.aed-source { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; color: var(--awd-text-2); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.aed-state { font-size: 11px; padding: 3px 9px; border-radius: var(--awd-radius-sm, 4px); background: var(--awd-bg); color: var(--awd-text-2); }
+.aed-state.is-pending { color: var(--awd-accent-text); background: var(--awd-accent-wash); }
+.aed-state.is-danger { color: var(--awd-danger-text); background: var(--awd-danger-soft); }
+.aed h3 { font-size: 22px; font-weight: 600; line-height: 1.5; margin: 18px 0 12px; overflow-wrap: anywhere; }
+.aed-body { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.9; font-size: 14px; margin: 20px 0 0; }
+.aed-needs { margin-top: 16px; }
+.aed-note { margin: 12px 0 0; font-size: 13px; line-height: 1.8; color: var(--awd-text-2); }
+.aed-status { margin: 20px 0 0; font-size: 12px; color: var(--awd-text-2); }
+.aed-file { display: flex; align-items: center; gap: 8px; width: 100%; margin: 16px 0 0; padding: 8px 10px; box-sizing: border-box; border: 1px solid var(--awd-border-subtle); border-radius: var(--awd-radius-md, 6px); background: var(--awd-bg); color: var(--awd-accent-text); font: inherit; font-size: 13px; text-align: start; cursor: pointer; }
+.aed-file::after { border: 0; }
+.aed-file:hover { background: var(--awd-surface-2); }
+.aed-file:disabled { cursor: default; opacity: .6; }
+.aed-file svg { width: 16px; height: 16px; flex: none; }
+.aed-file-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.aed-meta { margin: 20px 0 0; font-size: 11px; line-height: 1.7; color: var(--awd-text-3); overflow-wrap: anywhere; }
+.aed-footer { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--awd-border-subtle); }
+.aed-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 32px; margin: 0; padding: 8px 14px; box-sizing: border-box; border: 1px solid var(--awd-border); border-radius: var(--awd-radius-md, 6px); background: var(--awd-surface); color: var(--awd-text); font: inherit; line-height: 1.5; cursor: pointer; }
+.aed-btn::after { border: 0; }
+.aed-btn:hover { background: var(--awd-surface-2); }
+.aed-btn.primary { background: var(--awd-accent); border-color: var(--awd-accent); color: var(--awd-text-on-accent); }
+.aed-btn.primary:hover { background: var(--awd-accent-hover, var(--awd-accent)); }
+.aed-btn:disabled { cursor: default; opacity: .5; }
+.aed-btn:focus-visible, .aed-file:focus-visible { outline: 2px solid var(--awd-accent); outline-offset: 2px; }
+.aed-error { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--awd-danger-text, var(--awd-danger)); padding: 8px 12px; overflow-wrap: anywhere; margin: 12px 0 0; border-inline-start: 3px solid var(--awd-danger-text, var(--awd-danger)); border-radius: var(--awd-radius-sm, 4px); background: var(--awd-danger-soft); }
+.aed-error > span { flex: 1; min-width: 120px; }
+.aed-error .aed-btn { min-height: 28px; padding: 3px 10px; font-size: 12px; }
+@container message-center (max-width: 620px) { .aed h3 { font-size: 18px; } }
+</style>

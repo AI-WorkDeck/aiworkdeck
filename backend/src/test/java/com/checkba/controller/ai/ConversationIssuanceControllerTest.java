@@ -127,4 +127,17 @@ class ConversationIssuanceControllerTest {
             verify(issuanceService, never()).issue(any(), any());
         }
     }
+
+    @Test
+    void assignmentScopeIsServerOnly() {
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("sess")).thenReturn(7L);
+            when(projectMemberService.hasReadPermission(42L, 7L)).thenReturn(true);
+            var request = request(42L); request.setConversationScope("assignment");
+            assertEquals(400, controller.issue(request, "sess").getStatusCode().value());
+            request.setConversationId("existing");
+            assertEquals(400, controller.issue(request, "sess").getStatusCode().value());
+            verifyNoInteractions(issuanceService, messageService);
+        }
+    }
 }

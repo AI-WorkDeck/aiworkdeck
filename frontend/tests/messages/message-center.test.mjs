@@ -39,7 +39,7 @@ async function mount(t, { conversations = [conv()], notices = [], override, self
     throw new Error(`unhandled ${action}:${im}`)
   }
   const uni = { $on(name,callback){events.set(name,callback)},$off(name){events.delete(name)},$emit(){} }
-  const options = new Function('MessageConversationPane','messageCenterRequest','messageCenterIdentity','normalizeMessageTarget','requireAccount','ACCOUNT_CHANGED_EVENT','uni','mentionsAssistant',script)(Child,request,()=>identity,normalizeMessageTarget,async()=>false,'account-changed',uni,mentionsAssistant)
+  const options = new Function('MessageConversationPane','messageCenterRequest','messageCenterIdentity','normalizeMessageTarget','requireAccount','ACCOUNT_CHANGED_EVENT','uni','mentionsAssistant','AssignmentEntryDetail',script)(Child,request,()=>identity,normalizeMessageTarget,async()=>false,'account-changed',uni,mentionsAssistant,{ props:['notice','opening'], template:'<div class="aed-stub">{{ notice.title }}</div>' })
   let vm; const host=document.createElement('div');document.body.append(host)
   const app=Vue.createApp({render:()=>Vue.h({...options,template:source.template.content},{currentProjectId:projectId,activeFileIds,inviteProject,openProjects,openTarget:openTarget||(async(...args)=>targets.push(args)),ref:value=>vm=value})})
   app.config.globalProperties.$t=(key,args)=>{let result=zh[key.split('.').at(-1)]||key; for(const[k,v]of Object.entries(args||{}))result=result.replace(`{${k}}`,v);return result}
@@ -254,4 +254,12 @@ test('C14: in a project group the assistant answers only when called with @; fai
  for(const text of ['@助手 总结一下','@项目助手 再说一遍']){type(f,text);await f.vm.sendMessage();await tick()}
  assert.equal(f.calls.filter(c=>c.params.action==='agentReply').length,2)
  assert.equal(Object.keys(f.vm.current.failures).length,1,'only the latest failure is shown')
+})
+
+// dev-board#2509: a standing-instruction entry takes over the detail; the generic hint and 去处理 button are not shown.
+test('assignment entries render their own detail without the generic pending hint or business button',async t=>{
+ const notice={id:'local:assignment:41',sourceId:'assignment',title:'对方来件摘要',body:'已出摘要和风险清单',sourceName:'交办',actionState:'pending',target:{kind:'assignment',projectId:3,recordId:41}}
+ const f=await mount(t,{notices:[notice]});f.host.querySelectorAll('[role=tab]')[2].click();await tick();f.host.querySelector('.inbox-row').click();await tick()
+ assert.ok(f.host.querySelector('.aed-stub'));assert.doesNotMatch(f.host.textContent,/阅读通知不会代替业务确认/);assert.equal(f.host.querySelector('.notice-actions'),null)
+ f.vm.onAssignmentDecided(f.vm.selectedNotice,{decision:'ACCEPTED'});await tick();assert.equal(f.vm.selectedNotice.actionState,'done');assert.ok(f.host.querySelector('.aed-stub'))
 })

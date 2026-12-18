@@ -6,11 +6,14 @@ import { getDdRequestDetails, ensureLawFirmPlugin } from '../../services/api.js'
 import { isGlobalPlugin } from '../../utils/pluginViews.js'
 import { ACCOUNT_CHANGED_EVENT } from '../../utils/requireAccount.js'
 import { errorText } from '@/utils/errorToast.js'
+import { getAssignmentEntry } from '../../services/assignments.js'
+import { takeNewAssignmentNotice } from '../../utils/assignmentFormat.js'
 
 export const messageCenterTabMethods = {
   startMessageCenterBadge() {
     this._messageBadgeStopped = false
     this._messageBadgeSeq = 0
+    this._assignmentWatchSince = Date.now()
     this._messageBadgeChanged = () => this.refreshMessageCenterBadge()
     this._messageBadgeAccount = () => {
       this._messageBadgeSeq++; this._messageBadgeBusy = false
@@ -41,10 +44,28 @@ export const messageCenterTabMethods = {
       const count = Math.max(0, Number(result.unreadMessages) || 0) + Math.max(0, Number(result.unreadNotifications) || 0)
       this.messageCenterBadgePartial = !!result.partial
       this.messageCenterUnread = result.partial ? Math.max(this.messageCenterUnread || 0, count) : count
+      const grew = this._messageBadgeLastCount != null && count > this._messageBadgeLastCount
+      this._messageBadgeLastCount = count
+      if (grew) this.refreshFilesForAssignments()
     } catch (_) {
       // Retain the last acknowledged count; unavailable sources are not evidence of an empty inbox.
       if (current()) this.messageCenterBadgePartial = true
     } finally { if (sequence === this._messageBadgeSeq) this._messageBadgeBusy = false }
+  },
+  // dev-board#2509: a standing instruction saved a new file in the open project. The count went up, so look once
+  // whether that was an assignment entry for this project and reload the file tree (it emits awd:files-changed).
+  async refreshFilesForAssignments() {
+    if (!this.hasNamedProject) return
+    const projectId = this.projectId, identity = messageCenterIdentity()
+    try {
+      const result = await messageCenterRequest('list', { limit: 20 })
+      if (identity !== messageCenterIdentity() || !this.isActiveOverviewInstance() || String(projectId) !== String(this.projectId)) return
+      if (!this._assignmentNoticesSeen) this._assignmentNoticesSeen = new Set()
+      if (!takeNewAssignmentNotice(result?.notifications, this._assignmentNoticesSeen, this._assignmentWatchSince || 0, projectId)) return
+      const tree = this.$refs?.fileTree
+      if (tree && typeof tree.loadFiles === 'function') tree.loadFiles().then(() => this.syncOpenTabsFromFileTree && this.syncOpenTabsFromFileTree())
+      else uni.$emit('awd:files-changed', { projectId })
+    } catch (_) { /* The tree still refreshes on focus; a failed peek is not worth a message. */ }
   },
   openMessageCenterTab(options = {}) {
     for (const pane of ['left', 'right']) {
@@ -106,6 +127,15 @@ export const messageCenterTabMethods = {
       return true
     }
     if (target.kind === 'agent') { this.openConversationInPanel(target.conversationId); return true }
+    // dev-board#2509: a standing-instruction entry opens the file that run saved, through the same path as file links
+    if (target.kind === 'assignment') {
+      const entry = await getAssignmentEntry(target.recordId)
+      if (!stillCurrent()) return false
+      const fileId = entry?.outputFile?.id
+      if (!fileId || String(entry.projectId) !== String(target.projectId)) throw new Error(this.$t('messageCenter.targetUnavailable'))
+      await this.openFileLinkTarget({ fileId }, this.focusedPane || 'left')
+      return true
+    }
     // dev-board#1896: a client question the Q&A assistant handed to the lawyer opens that case's builder and its to-dos
     if (target.kind === 'client-agent') { this.openClientAgentTab(); return true }
     if (target.kind === 'calendar' || target.kind === 'plugin') {

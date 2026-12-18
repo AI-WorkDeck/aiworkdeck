@@ -31,6 +31,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -109,6 +110,9 @@ class AgentOrchestratorFailoverFlowTest {
         when(messageService.listByConversationId(any()))
                 .thenReturn(List.of(mock(ProjectAiMessage.class), mock(ProjectAiMessage.class)));
         when(messageService.upsertAssistantMessage(any(), any(), any(), any(), any())).thenReturn(1L);
+        // 交办运行（dev-board#2509）：以 assign- 开头的会话按 assignment 作用域算
+        when(messageService.conversationScopeOf(org.mockito.ArgumentMatchers.startsWith("assign-")))
+                .thenReturn(ConversationIssuanceService.ASSIGNMENT_SCOPE);
 
         ContextAssemblerService assembler = mock(ContextAssemblerService.class);
         when(assembler.assemble(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
@@ -237,6 +241,36 @@ class AgentOrchestratorFailoverFlowTest {
         assertTrue(allText().contains("no_credits"), allText());
         assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-runtime-quota").status());
         verify(chatModelFactory, never()).getStreamingChatModel(BACKUP);
+    }
+
+    @Test
+    @DisplayName("dev-board#2509: an assignment run that hits the platform credit limit is recorded as quota; an ordinary chat records nothing")
+    void assignmentRunRecordsQuotaFailureKey() {
+        when(chatModelFactory.resolveProvider()).thenReturn(com.checkba.config.AiModelProperties.Provider.AWD_CLOUD);
+        when(chatModelFactory.getStreamingChatModel(PRIMARY)).thenReturn(
+                new FailingModel(new RuntimeException("status code: 402 - Insufficient credits")));
+
+        run("assign-quota");
+        run("conv-plain-quota");
+
+        assertEquals(AiFailureNotices.QUOTA_EXHAUSTED, orchestrator.takeAssignmentFailureKey("assign-quota"));
+        assertNull(orchestrator.takeAssignmentFailureKey("assign-quota"), "taken once");
+        assertNull(orchestrator.takeAssignmentFailureKey("conv-plain-quota"));
+    }
+
+    @Test
+    @DisplayName("dev-board#2509: an assignment run on its own key that runs out of quota records quotaExhausted; other errors record their own key")
+    void assignmentRunRecordsByokQuotaAndOtherKeys() {
+        when(chatModelFactory.getStreamingChatModel(PRIMARY)).thenReturn(
+                new FailingModel(new RuntimeException("status code: 402 - Insufficient credits")));
+        run("assign-byok-quota");
+        assertEquals(AiFailureNotices.QUOTA_EXHAUSTED, orchestrator.takeAssignmentFailureKey("assign-byok-quota"));
+
+        when(chatModelFactory.getStreamingChatModel(PRIMARY)).thenReturn(
+                new FailingModel(new IllegalStateException("boom")));
+        run("assign-other");
+        String key = orchestrator.takeAssignmentFailureKey("assign-other");
+        assertFalse(AiFailureNotices.isQuotaKey(key), String.valueOf(key));
     }
 
     private static String affordBody(int affordable, String limitSource) {

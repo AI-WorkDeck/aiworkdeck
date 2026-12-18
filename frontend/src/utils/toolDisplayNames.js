@@ -75,6 +75,7 @@ const NAMES = {
   task_list: { zh: '查询日程任务', en: 'List tasks' },
   deadline_compute: { zh: '计算法定期限', en: 'Compute deadline' },
   task_update: { zh: '修改日程任务', en: 'Update task' },
+  create_assignment: { zh: '交办', en: 'Standing instruction' },
   // 网络
   search_web: { zh: '网络搜索', en: 'Web search' },
   browse_url: { zh: '浏览网页', en: 'Browse page' },

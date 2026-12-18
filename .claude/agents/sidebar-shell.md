@@ -195,6 +195,19 @@ filelink 点击定位、多 target 弹窗、method 小条；契约见 ai-doc-bri
 
 验证：`node --test tests/messages/*.test.mjs tests/account/account-entry-account-changed.test.mjs`（`frontend/`），`npm run check:nav:full`。头像浏览器测试使用实际组件与单例方法、合成账户状态，隔离夹具把 uni `tap` 映射为 H5 点击；不代表正式 Electron 客户端、真实账户或跨设备已验。
 
+## 交办（AI 助手的长期任务，dev-board#2509，2026-12-18）
+
+规格 `docs/superpowers/specs/2026-12-18-assistant-assignments-design.md`。**v1 仅桌面端**：网页端所有入口都不渲染（不留死入口）。
+
+- 入口一：AI 面板顶栏「历史」右侧的 `listChecks` 图标（`ChatInterface.vue` prop `assignmentsAvailable` / `assignmentsOpen`，emit `toggle-assignments`）。可见条件在工作台 computed `assignmentsAvailable` = `isDesktopHost() && hasNamedProject && !isScratchWorkspace && !isClientView`。
+- 列表与历史下拉同一种浮层：`project-overview.vue` 里 `showAssignmentsDrawer` 控制的 `.ai-dropdown-panel` + `.dropdown-fixed-mask`，内容是 `components/assignments/AssignmentsPanel.vue`（行内「⋯」菜单与编辑框 Teleport 到 body；Esc 先关菜单再关面板；编辑框开着时持有 `setGlobalOverlay`）。开历史会关交办，反之亦然。刷新时机：打开、窗口回焦、`awd:assignments-changed`（ChatInterface 收到 SSE `client_action` `assignment_changed` 时按项目发出）。
+- 入口二：消息中心「待处理」。`sourceId === 'assignment'` 的通知在 `MessageCenterPane.vue` 详情区换成 `components/messages/AssignmentEntryDetail.vue`（同一张 `notice-paper`，不再套卡；不显示通用的「阅读通知不会代替业务确认」与「去处理」）。接受 / 忽略 / 重试先改界面再请求，失败复原并就地报错，成功后发 `awd:message-center-changed`。
+- 打开产出文件走目标机制：`utils/messageTargets.js` 白名单 `{kind:'assignment', projectId, recordId}`；`messageCenterTab.js` 的 `openMessageTarget` 同项目取回报后经 `openFileLinkTarget({fileId})` 打开，跨项目走现有 `leaveWorkbench(...&messageId=)`。
+- 文件树新鲜度：`refreshMessageCenterBadge` 发现未读数上涨时调一次 `refreshFilesForAssignments`（`list` 取 20 条，`takeNewAssignmentNotice` 判是否本项目新回报），命中就 `fileTree.loadFiles()`（它自己发 `awd:files-changed`），树没挂载时直接发该事件。
+- 文案与格式：`locales/<locale>/assignments.js`；句子拼装是纯函数 `utils/assignmentFormat.js`；接口 `services/assignments.js`。
+
+验证（`frontend/`）：`node --test tests/assignments/*.test.mjs tests/messages/message-center.test.mjs tests/messages/message-navigation.test.mjs tests/messages/message-badge.test.mjs`。组件测试用 jsdom 与假接口，不代表真实 Electron 窗口里看过。
+
 ## 面板切换状态机
 
 **外壳模型（dev-board#2055，2026-12-07 起，规格 `readiness/specs/S1-shell-model.md`）**：焦点窗格的活跃标签是唯一事实源。纯函数在 `pages/project-overview/shellContext.js`：

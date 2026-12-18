@@ -661,4 +661,24 @@ class AiAgentControllerTest {
         }
     }
 
+
+    @Test
+    @DisplayName("交办运行的 assignment 会话只由服务端签发：客户端点名它发消息 / 连流一律 400，不点名也接不上（409）")
+    void assignmentScopeIsRefusedFromClients() {
+        var req = new AiAgentController.AgentChatRequest();
+        req.setProjectId(42L); req.setConversationId("conv-assignment"); req.setMessage("hi");
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);
+            when(projectMemberService.hasReadPermission(42L, 7L)).thenReturn(true);
+            when(messageService.canUseConversation("conv-assignment", 7L)).thenReturn(true);
+            when(messageService.conversationScopeOf("conv-assignment")).thenReturn("assignment");
+            req.setConversationScope("assignment");
+            assertEquals(400, controller.startSession(req, "s", null).getStatusCode().value());
+            assertEquals(400, controller.connect("conv-assignment", "s", null, null,
+                    new org.springframework.mock.web.MockHttpServletResponse(), "assignment").getStatusCode().value());
+            req.setConversationScope(null);
+            assertEquals(409, controller.startSession(req, "s", null).getStatusCode().value());
+            org.mockito.Mockito.verifyNoInteractions(sse, inboxService, agentOrchestrator);
+        }
+    }
 }

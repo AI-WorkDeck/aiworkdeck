@@ -1981,6 +1981,8 @@
                 :project-name="isLooseWorkspace ? $t('workbench.looseFiles') : project.name"
                 :recent-history="chatHistoryList.slice(0, 3)"
                 :history-badge="historyBadge"
+                :assignments-available="assignmentsAvailable"
+                :assignments-open="showAssignmentsDrawer"
                 :active-tab="currentActiveTab"
                 :active-tab-pane="focusedPane"
                 :active-selection="activeSelection"
@@ -1992,6 +1994,7 @@
                 @fork-from-message="branchConversationFromMessage"
                 @close="toggleAiPanel"
                 @toggle-history="toggleHistoryDrawer"
+                @toggle-assignments="toggleAssignmentsDrawer"
                 @new-chat="startNewChat"
                 @load-history="loadHistoryChat"
                 @message-action="handleChatInterfaceAction"
@@ -2117,6 +2120,11 @@
                 </scroll-view>
             </view>
             <view v-if="showHistoryDrawer" class="dropdown-fixed-mask" @tap.stop="toggleHistoryDrawer"></view>
+            <!-- 交办列表（dev-board#2509）：与历史下拉同一种浮层，仅桌面端正式项目 -->
+            <view v-if="showAssignmentsDrawer && assignmentsAvailable" class="ai-dropdown-panel" @tap.stop style="top: 36px; border-radius: 0 0 8px 8px;">
+                <AssignmentsPanel :project-id="String(projectId)" @close="showAssignmentsDrawer = false" />
+            </view>
+            <view v-if="showAssignmentsDrawer && assignmentsAvailable" class="dropdown-fixed-mask" @tap.stop="showAssignmentsDrawer = false"></view>
           </view>
         </view>
       </view>
@@ -2802,6 +2810,7 @@ import ClientAgentBuilder from '@/components/client-agent/ClientAgentBuilder.vue
 import { clientAgentTabMethods, clientAgentBuilderAvailable } from './clientAgentTab.js'
 import VaultWorkspace from '@/components/vault/VaultWorkspace.vue'
 import VaultSaveDialog from '@/components/vault/VaultSaveDialog.vue'
+import AssignmentsPanel from '@/components/assignments/AssignmentsPanel.vue'
 import { vaultTabMethods } from './vaultTab.js'
 import { vaultNoteNameFromMarkdown } from '@/components/vault/vaultTree.js'
 import MessageCenterPane from '@/components/messages/MessageCenterPane.vue'
@@ -2971,6 +2980,7 @@ export default {
     ClientAgentBuilder,
     VaultWorkspace,
     VaultSaveDialog,
+    AssignmentsPanel,
     MessageCenterPane,
     InviteMemberDialog,
     CollabDialog,
@@ -3193,6 +3203,7 @@ export default {
 
       // AI New Features
       showHistoryDrawer: false,
+      showAssignmentsDrawer: false,
       convMenu: { visible: false, chat: null, x: 0, y: 0 },
       loadingHistory: false,
       chatHistoryList: [],
@@ -3756,6 +3767,10 @@ export default {
     },
     hasNamedProject() {
       return this.hasProject && !this.isLooseWorkspace
+    },
+    // 交办（dev-board#2509）：v1 只在桌面端、正式项目（非散文件 / 临时工作区 / 客户视角）里出现
+    assignmentsAvailable() {
+      return isDesktopHost() && this.hasNamedProject && !this.isScratchWorkspace && !this.isClientView
     },
     canWatchLocalProjectFiles() {
       return this.projectInfoLoaded && !this.isClientView
@@ -9408,10 +9423,15 @@ export default {
       else if (action === 'delete') this.confirmDeleteConversation(chat)
     },
     toggleHistoryDrawer() {
+        this.showAssignmentsDrawer = false
         this.showHistoryDrawer = !this.showHistoryDrawer
         if (this.showHistoryDrawer) {
             this.fetchChatHistory()
         }
+    },
+    toggleAssignmentsDrawer() {
+      this.showHistoryDrawer = false
+      this.showAssignmentsDrawer = !this.showAssignmentsDrawer
     },
     startNewChat() {
       this.cancelRestartRecovery()

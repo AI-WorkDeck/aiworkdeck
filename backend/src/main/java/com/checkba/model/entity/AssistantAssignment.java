@@ -1,0 +1,57 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package com.checkba.model.entity;
+
+import jakarta.persistence.*;
+import lombok.Getter;
+import lombok.Setter;
+
+import java.time.LocalDateTime;
+
+/**
+ * 交办（dev-board#2509）：律师在项目对话里交给 AI 助手的一件长期任务。
+ * 契约见 docs/superpowers/specs/2026-12-18-assistant-assignments-design.md。
+ */
+@Entity
+@Table(name = "assistant_assignment", indexes = {
+        @Index(name = "idx_assignment_project_user", columnList = "project_id, user_id"),
+        @Index(name = "idx_assignment_state_trigger", columnList = "state, trigger_type")
+})
+@Getter @Setter
+public class AssistantAssignment {
+    public static final String NEW_FILE = "NEW_FILE";
+    public static final String SCHEDULE = "SCHEDULE";
+    public static final String DAILY = "DAILY";
+    public static final String WEEKLY = "WEEKLY";
+    public static final String ACTIVE = "ACTIVE";
+    public static final String PAUSED = "PAUSED";
+    public static final String DELETED = "DELETED";
+
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+    @Column(nullable = false) private Long projectId;
+    /** 创建人：运行时用他的身份与可见范围，也只有他看得到。 */
+    @Column(nullable = false) private Long userId;
+    @Column(length = 80, nullable = false) private String title;
+    @Column(columnDefinition = "TEXT", nullable = false) private String instruction;
+    @Column(length = 16, nullable = false) private String triggerType;
+    @Column(length = 16) private String frequency;
+    /** 1–7，周一为 1。 */
+    private Integer dayOfWeek;
+    /** HH:mm，按本机时区。 */
+    @Column(length = 5) private String timeOfDay;
+    private LocalDateTime nextFireAt;
+    @Column(length = 16, nullable = false) private String state = ACTIVE;
+    /** USER / CAP / NO_BALANCE / NOT_SIGNED_IN / NO_ACCESS */
+    @Column(length = 16) private String pausedReason;
+    /** 暂停的时刻：CAP 暂停据此判断「已到下个月」自动恢复。 */
+    private LocalDateTime pausedAt;
+    @Column(nullable = false) private Long capCents;
+    @Column(length = 3, nullable = false) private String capCurrency;
+    @Column(length = 128) private String modelId;
+    @Column(length = 16) private String appLanguage;
+    @Column(length = 64) private String sourceConversationId;
+    @Column(nullable = false) private LocalDateTime activatedAt;
+    @Column(nullable = false) private LocalDateTime createdAt;
+    @Column(nullable = false) private LocalDateTime updatedAt;
+}

@@ -11,7 +11,7 @@
 - 权限范围 `awd:<领域>.<read|write>`：project 项目文件与数据、editor 桌面编辑器、office-addin 任务窗格、memory 用户记忆、external 外部服务、system 代码执行与扩展安装。
 - 宿主：NONE 纯后端可完成；LOWA 需桌面编辑器；OFFICE 需 Office/WPS 任务窗格。
 
-合计 302 个工具：read 95，write 199，destructive 8。
+合计 303 个工具：read 95，write 200，destructive 8。
 
 ## MCP 服务器工具（本机 `/mcp`，只读）
 
@@ -299,6 +299,7 @@
 | `casefile_crosscheck` | write | awd:project.write | document | NONE | 是 | — |
 | `compare_docx_summary` | read | awd:project.read | document | NONE | 是 | — |
 | `copy_files` | write | awd:project.write | file | NONE | 是 | — |
+| `create_assignment` | write | awd:project.write | task | NONE | 是 | — |
 | `create_file_from_template` | write | awd:project.write | - | NONE | 是 | — |
 | `create_folder` | write | awd:project.write | file | NONE | 是 | — |
 | `dd_export` | write | awd:project.write | document | NONE | 是 | — |

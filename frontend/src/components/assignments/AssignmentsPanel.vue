@@ -1,0 +1,291 @@
+<!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- 交办列表（dev-board#2509）：AI 面板顶部「交办」打开的下拉。纯行，不套卡片；行内动作收进「⋯」。 -->
+<template>
+  <div class="as-panel">
+    <div class="as-head">{{ $t('assignments.title') }}</div>
+    <div v-if="loading && !loaded" class="as-status" role="status">{{ $t('common.loading') }}</div>
+    <div v-else-if="error && !items.length" class="as-error" role="alert">
+      <span class="as-error-text">{{ error }}</span>
+      <component :is="'button'" type="button" class="awd-btn awd-btn-secondary as-small-btn" @click="load()">{{ $t('common.retry') }}</component>
+    </div>
+    <AwdEmptyState v-else-if="!items.length" :title="$t('assignments.emptyTitle')" :hint="$t('assignments.emptyHint')" />
+    <ul v-else class="as-list">
+      <li v-for="item in items" :key="item.id" class="as-row" :class="{ 'is-paused': item.state === 'PAUSED' }">
+        <div class="as-main">
+          <p class="as-text" :title="item.title || item.instruction">{{ item.title || item.instruction }}</p>
+          <p v-if="item.title && item.instruction && item.instruction !== item.title" class="as-instruction" :title="item.instruction">{{ item.instruction }}</p>
+          <p class="as-meta">
+            <span v-if="stateText(item)" class="as-chip">{{ stateText(item) }}</span>
+            <span>{{ triggerText(item) }}</span>
+            <span class="as-sep" aria-hidden="true">·</span>
+            <span :class="{ 'is-failed': lastRun(item).failed }">{{ lastRun(item).text }}</span>
+            <template v-if="monthText(item)">
+              <span class="as-sep" aria-hidden="true">·</span>
+              <span>{{ monthText(item) }}</span>
+            </template>
+          </p>
+        </div>
+        <component :is="'button'" type="button" class="as-more" :title="$t('assignments.more')" :aria-label="$t('assignments.more')"
+          aria-haspopup="menu" :aria-expanded="menu && menu.id === item.id ? 'true' : 'false'" @click.stop="openMenu(item, $event)">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>
+        </component>
+      </li>
+    </ul>
+
+    <Teleport to="body">
+      <div v-if="menu" class="as-menu-mask" @click="closeMenu(true)" @contextmenu.prevent="closeMenu(true)"></div>
+      <div v-if="menu" ref="menuEl" class="as-menu" role="menu" :style="{ left: menu.x + 'px', top: menu.y + 'px' }" @keydown="onMenuKey">
+        <component :is="'button'" type="button" role="menuitem" class="as-menu-item" @click="runMenu('toggle')">{{ menuItem && menuItem.state === 'PAUSED' ? $t('assignments.resume') : $t('assignments.pause') }}</component>
+        <component :is="'button'" type="button" role="menuitem" class="as-menu-item" @click="runMenu('edit')">{{ $t('assignments.edit') }}</component>
+        <component :is="'button'" type="button" role="menuitem" class="as-menu-item is-danger" @click="runMenu('delete')">{{ $t('common.delete') }}</component>
+      </div>
+
+      <div v-if="editing" v-awd-modal="closeEdit" class="as-dialog-mask" @click.self="closeEdit">
+        <div class="as-dialog" role="dialog" aria-modal="true" :aria-label="$t('assignments.editTitle')">
+          <div class="as-dialog-header">{{ $t('assignments.editTitle') }}</div>
+          <div class="as-dialog-body">
+            <label class="as-field-label" for="as-edit-instruction">{{ $t('assignments.editInstruction') }}</label>
+            <component :is="'textarea'" id="as-edit-instruction" ref="instructionInput" class="as-input as-textarea" rows="4" maxlength="2000"
+              :value="editing.instruction" @input="editing.instruction = $event.target.value" />
+            <label class="as-field-label" for="as-edit-cap">{{ $t('assignments.editCap', { currency: currencyName(editing.currency) }) }}</label>
+            <component :is="'input'" id="as-edit-cap" class="as-input as-cap" type="text" inputmode="decimal" maxlength="9"
+              :value="editing.cap" @input="editing.cap = $event.target.value" @keydown.enter.prevent="saveEdit" />
+            <p v-if="editing.error" class="as-dialog-error" role="alert">{{ editing.error }}</p>
+          </div>
+          <div class="as-dialog-footer">
+            <component :is="'button'" type="button" class="awd-btn awd-btn-secondary" @click="closeEdit">{{ $t('common.cancel') }}</component>
+            <component :is="'button'" type="button" class="awd-btn awd-btn-primary" :disabled="editing.saving" @click="saveEdit">{{ editing.saving ? $t('common.saving') : $t('common.save') }}</component>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+  </div>
+</template>
+
+<script>
+import AwdEmptyState from '@/components/AwdEmptyState.vue'
+import { listAssignments, updateAssignment, deleteAssignment } from '@/services/assignments.js'
+import { triggerSentence, lastRunText, monthSpendText, stateLabel, capFromInput, capToInput } from '@/utils/assignmentFormat.js'
+import { showDialog } from '@/utils/dialog.js'
+import { errorText } from '@/utils/errorToast.js'
+import { setGlobalOverlay } from '@/utils/overlayState.js'
+import { getAppLanguage } from '@/utils/appLanguage.js'
+
+const MENU_WIDTH = 152
+const MENU_HEIGHT = 104
+let instanceSeq = 0
+
+export default {
+  name: 'AssignmentsPanel',
+  components: { AwdEmptyState },
+  props: { projectId: { type: String, required: true } },
+  emits: ['close'],
+  data: () => ({ items: [], loading: false, loaded: false, error: '', menu: null, editing: null }),
+  computed: {
+    menuItem() { return this.menu ? this.items.find(item => item.id === this.menu.id) || null : null },
+  },
+  watch: {
+    projectId() { this.items = []; this.loaded = false; this.load() },
+    editing(value, old) { if (!!value !== !!old) setGlobalOverlay(!!value, this._overlayKey) },
+  },
+  mounted() {
+    this._alive = true
+    this._overlayKey = 'assignments-edit-' + (++instanceSeq)
+    this._serial = 0
+    this._onChanged = (event) => { if (!event || event.projectId == null || String(event.projectId) === String(this.projectId)) this.load(true) }
+    this._onFocus = () => this.load(true)
+    this._onKey = (event) => this.onKey(event)
+    uni.$on('awd:assignments-changed', this._onChanged)
+    window.addEventListener('focus', this._onFocus)
+    window.addEventListener('keydown', this._onKey, true)
+    this.load()
+  },
+  beforeUnmount() {
+    this._alive = false
+    uni.$off('awd:assignments-changed', this._onChanged)
+    window.removeEventListener('focus', this._onFocus)
+    window.removeEventListener('keydown', this._onKey, true)
+    setGlobalOverlay(false, this._overlayKey)
+  },
+  methods: {
+    async load(quiet = false) {
+      const serial = ++this._serial, projectId = this.projectId
+      if (!quiet) this.loading = true
+      try {
+        const list = await listAssignments(projectId)
+        if (!this._alive || serial !== this._serial) return
+        this.items = Array.isArray(list) ? list : []
+        this.error = ''
+        this.loaded = true
+      } catch (error) {
+        if (!this._alive || serial !== this._serial) return
+        // A quiet refresh that fails keeps the rows the lawyer is looking at.
+        if (!quiet || !this.items.length) this.error = errorText(error, this.$t('assignments.loadFailed'))
+        this.loaded = true
+      } finally {
+        if (this._alive && serial === this._serial) this.loading = false
+      }
+    },
+    triggerText(item) { return triggerSentence(item.trigger, this.$t.bind(this)) },
+    lastRun(item) { return lastRunText(item.lastRun, this.$t.bind(this), getAppLanguage()) },
+    monthText(item) { return monthSpendText(item, this.$t.bind(this)) },
+    stateText(item) { return stateLabel(item, this.$t.bind(this)) },
+    currencyName(currency) { return currency === 'USD' || currency === 'CNY' ? this.$t('assignments.currency.' + currency) : (currency || '') },
+
+    openMenu(item, event) {
+      if (this.menu && this.menu.id === item.id) { this.closeMenu(true); return }
+      const rect = event.currentTarget.getBoundingClientRect()
+      const x = Math.max(8, Math.min(rect.right - MENU_WIDTH, window.innerWidth - MENU_WIDTH - 8))
+      const below = rect.bottom + 4
+      const y = below + MENU_HEIGHT > window.innerHeight - 8 ? Math.max(8, rect.top - MENU_HEIGHT - 4) : below
+      this._menuTrigger = event.currentTarget
+      this.menu = { id: item.id, x, y }
+      this.$nextTick(() => { const first = this.$refs.menuEl && this.$refs.menuEl.querySelector('.as-menu-item'); if (first) first.focus() })
+    },
+    closeMenu(refocus = false) {
+      this.menu = null
+      const trigger = this._menuTrigger
+      this._menuTrigger = null
+      if (refocus && trigger && trigger.isConnected) trigger.focus()
+    },
+    onMenuKey(event) {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+      const items = [...this.$refs.menuEl.querySelectorAll('.as-menu-item')]
+      const at = items.indexOf(document.activeElement)
+      const next = items[(at + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]
+      if (next) { event.preventDefault(); next.focus() }
+    },
+    onKey(event) {
+      if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return
+      // The edit dialog (v-awd-modal) and the delete confirmation (AwdDialog) close themselves.
+      if (this.editing || document.querySelector('.awd-dlg-mask')) return
+      event.preventDefault(); event.stopPropagation()
+      if (this.menu) this.closeMenu(true)
+      else this.$emit('close')
+    },
+    runMenu(action) {
+      const item = this.menuItem
+      this.closeMenu()
+      if (!item) return
+      if (action === 'toggle') this.togglePause(item)
+      else if (action === 'edit') this.openEdit(item)
+      else if (action === 'delete') this.remove(item)
+    },
+    applyServerRow(item, row) {
+      if (row && typeof row === 'object' && String(row.id) === String(item.id)) Object.assign(item, row)
+    },
+
+    async togglePause(item) {
+      const before = { state: item.state, pausedReason: item.pausedReason }
+      const state = item.state === 'PAUSED' ? 'ACTIVE' : 'PAUSED'
+      Object.assign(item, { state, pausedReason: state === 'PAUSED' ? 'USER' : null })
+      try {
+        this.applyServerRow(item, await updateAssignment(item.id, { state }))
+      } catch (error) {
+        Object.assign(item, before)
+        uni.showToast({ title: errorText(error, this.$t('assignments.actionFailed')), icon: 'none' })
+      }
+    },
+    openEdit(item) {
+      this._editTrigger = document.activeElement
+      this.editing = { id: item.id, instruction: item.instruction || '', cap: capToInput(item.capCents), currency: item.capCurrency, error: '', saving: false }
+      this.$nextTick(() => { const el = this.$refs.instructionInput; const node = el && (el.$el || el); if (node && node.focus) node.focus() })
+    },
+    closeEdit() {
+      if (this.editing && this.editing.saving) return
+      this.editing = null
+    },
+    async saveEdit() {
+      const draft = this.editing
+      if (!draft || draft.saving) return
+      const instruction = draft.instruction.trim()
+      const capCents = capFromInput(draft.cap)
+      if (!instruction) { draft.error = this.$t('assignments.instructionRequired'); return }
+      if (capCents == null) { draft.error = this.$t('assignments.capInvalid'); return }
+      const item = this.items.find(row => row.id === draft.id)
+      draft.saving = true; draft.error = ''
+      try {
+        const row = await updateAssignment(draft.id, { instruction, capCents })
+        if (item) { Object.assign(item, { instruction, capCents }); this.applyServerRow(item, row) }
+        if (this.editing === draft) this.editing = null
+      } catch (error) {
+        // Keep the dialog and the typed text; say why it did not save.
+        draft.saving = false
+        draft.error = errorText(error, this.$t('assignments.actionFailed'))
+      }
+    },
+    async remove(item) {
+      const { confirm } = await showDialog({
+        title: this.$t('assignments.deleteTitle'),
+        content: this.$t('assignments.deleteBody'),
+        confirmText: this.$t('common.delete'),
+        danger: true,
+      })
+      if (!confirm || !this._alive) return
+      const index = this.items.indexOf(item)
+      if (index < 0) return
+      this.items.splice(index, 1)
+      try {
+        await deleteAssignment(item.id)
+      } catch (error) {
+        if (!this._alive) return
+        this.items.splice(Math.min(index, this.items.length), 0, item)
+        uni.showToast({ title: errorText(error, this.$t('assignments.actionFailed')), icon: 'none' })
+      }
+    },
+  },
+}
+</script>
+
+<style scoped>
+.as-panel { display: flex; flex-direction: column; min-height: 0; }
+.as-head { padding: 6px 12px; background: var(--awd-bg); color: var(--awd-text-2); font-size: 11px; font-weight: 600; border-bottom: 1px solid var(--awd-border-subtle); }
+.as-status { padding: 10px 12px; color: var(--awd-text-3); font-size: 13px; }
+.as-error { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 12px; font-size: 12px; color: var(--awd-danger-text); }
+.as-error-text { flex: 1; min-width: 120px; overflow-wrap: anywhere; }
+.as-small-btn { height: 26px; padding: 0 10px; font-size: 12px; margin: 0; font-family: var(--awd-font-sans); }
+.as-list { list-style: none; margin: 0; padding: 0; }
+.as-row { display: flex; align-items: flex-start; gap: 6px; padding-block: 9px; padding-inline: 12px 8px; border-bottom: 1px solid var(--awd-border-subtle); }
+.as-row:hover { background: var(--awd-surface-2); }
+.as-main { flex: 1; min-width: 0; }
+.as-text { margin: 0; font-size: 13px; line-height: 1.5; color: var(--awd-text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.is-paused .as-text { color: var(--awd-text-2); }
+.as-instruction { margin: 1px 0 0; font-size: 12px; line-height: 1.5; color: var(--awd-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.as-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 5px; margin: 3px 0 0; font-size: 11px; line-height: 1.6; color: var(--awd-text-3); }
+.as-meta .is-failed { color: var(--awd-danger-text); }
+.as-sep { color: var(--awd-text-3); }
+.as-chip { padding: 0 6px; border-radius: 3px; background: var(--awd-surface-2); color: var(--awd-text-2); line-height: 16px; }
+.as-row:hover .as-chip { background: var(--awd-surface-3); }
+.as-more { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin: 0; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--awd-text-3); cursor: pointer; font: inherit; }
+.as-more::after { border: 0; }
+.as-more svg { width: 14px; height: 14px; }
+.as-more:hover, .as-more[aria-expanded='true'] { color: var(--awd-accent-text); background: var(--awd-surface-3); }
+.as-more:focus-visible, .as-menu-item:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text); outline-offset: -2px; }
+
+/* 行内菜单：与历史对话行的「⋯」菜单同款（dock-menu 的尺寸与层级） */
+.as-menu-mask { position: fixed; inset: 0; z-index: 10004; }
+.as-menu { position: fixed; z-index: 10005; width: 152px; box-sizing: border-box; padding: 4px 0; background: var(--awd-surface); border: 1px solid var(--awd-border); border-radius: 6px; box-shadow: var(--awd-shadow-md); }
+.as-menu-item { display: flex; align-items: center; width: 100%; height: 28px; margin: 0; padding: 0 12px; border: 0; border-radius: 0; background: transparent; color: var(--awd-text); font: inherit; font-size: var(--awd-panel-fs, 12px); text-align: start; cursor: pointer; }
+.as-menu-item::after { border: 0; }
+.as-menu-item:hover { background: var(--awd-surface-2); }
+.as-menu-item.is-danger:hover { color: var(--awd-danger-text); }
+
+/* 编辑框：沿用 awd-dialog 的形制（遮罩 / 头 / 体 / 脚） */
+.as-dialog-mask { position: fixed; inset: 0; z-index: 10010; display: flex; align-items: center; justify-content: center; background: var(--awd-overlay); }
+.as-dialog { width: 460px; max-width: calc(100vw - 32px); box-sizing: border-box; background: var(--awd-surface); border-radius: var(--awd-radius-dialog); box-shadow: var(--awd-shadow-lg); overflow: hidden; animation: as-dialog-in 0.16s ease-out; }
+.as-dialog-header { padding: 18px 20px 12px; font-size: var(--awd-font-size-title); font-weight: 600; color: var(--awd-text); }
+.as-dialog-body { display: flex; flex-direction: column; gap: 6px; padding: 0 20px 16px; }
+.as-field-label { margin-top: 6px; font-size: 12px; color: var(--awd-text-2); }
+.as-input { box-sizing: border-box; width: 100%; padding: 7px 10px; border: 1px solid var(--awd-border); border-radius: var(--awd-radius-md); background: var(--awd-surface); color: var(--awd-text); font: inherit; font-size: 13px; line-height: 1.6; }
+.as-input:focus { outline: none; border-color: var(--awd-accent); }
+.as-textarea { resize: vertical; min-height: 84px; }
+.as-cap { width: 140px; font-variant-numeric: tabular-nums; }
+.as-dialog-error { margin: 4px 0 0; font-size: 12px; color: var(--awd-danger-text); overflow-wrap: anywhere; }
+.as-dialog-footer { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px 18px; }
+.as-dialog-footer .awd-btn { margin: 0; min-width: 72px; font-family: var(--awd-font-sans); }
+.as-dialog-footer .awd-btn:disabled { opacity: .6; cursor: default; }
+.as-dialog-footer .awd-btn:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text); outline-offset: 2px; }
+@keyframes as-dialog-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .as-dialog { animation: none; } }
+</style>

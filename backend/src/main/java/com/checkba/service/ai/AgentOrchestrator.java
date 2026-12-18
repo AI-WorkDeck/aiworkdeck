@@ -535,6 +535,8 @@ public class AgentOrchestrator {
          * 上一轮宣布要调的工具这一轮消失，通道直接 400。
          */
         java.util.Set<String> unusableTools = java.util.Set.of();
+        /** 交办的后台运行（会话范围 assignment，dev-board#2509）：不起标题、不归类、不写记忆、不自进化。 */
+        boolean assignmentRun;
         /**
          * 本轮已经被 {@code list_tools} 展开的工具类目（dev-board#810）。
          *
@@ -989,6 +991,25 @@ public class AgentOrchestrator {
             log.warn("Failed to persist terminal assistant message for run {} of conversation {}",
                     guard.runId, guard.conversationId, persistError);
         }
+    }
+
+    /**
+     * 交办运行（dev-board#2509）为什么失败：失败提示的键（{@link AiFailureNotices}），只记 assignment 作用域的会话。
+     * 落库的提示只有文字（标记只随 SSE 下发），有过程日志时甚至不落提示；后台引擎靠这里分清「额度用完」与别的故障。
+     * 引擎读走即删；进程重启丢失无妨（重启后在跑的交办一律按中断处理）。
+     */
+    private final java.util.concurrent.ConcurrentHashMap<String, String> assignmentFailureKeys =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private void noteAssignmentFailure(RunGuard guard, String noticeKey) {
+        if (guard != null && guard.assignmentRun && guard.conversationId != null && noticeKey != null) {
+            assignmentFailureKeys.put(guard.conversationId, noticeKey);
+        }
+    }
+
+    /** 取走并清掉这条交办会话最近一次失败的提示键；没有记过返回 null。 */
+    public String takeAssignmentFailureKey(String conversationId) {
+        return conversationId == null ? null : assignmentFailureKeys.remove(conversationId);
     }
 
     /** 终止路径落库一句失败提示：produced 是本轮已有的过程（可为空），notice 只给用户看。 */
@@ -2541,6 +2562,14 @@ public class AgentOrchestrator {
         }
     }
 
+    /** 交办确认卡上的月上限（账户币种）；手工装配的测试里为 null，按 $5.00。 */
+    private volatile com.checkba.service.assignment.AssignmentCost assignmentCost;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setAssignmentCost(com.checkba.service.assignment.AssignmentCost assignmentCost) {
+        this.assignmentCost = assignmentCost;
+    }
+
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setHarnessEvolutionService(
             com.checkba.service.ai.harness.HarnessEvolutionService harnessEvolutionService) {
@@ -3102,6 +3131,8 @@ public class AgentOrchestrator {
             timings.mark("saveUserMsg");
             long conversationMessageCount = messageService.countByConversationId(conversationId);
             boolean firstTurn = conversationMessageCount <= 1;
+            guard.assignmentRun = ConversationIssuanceService.ASSIGNMENT_SCOPE.equals(
+                    messageService.conversationScopeOf(conversationId));
             // 起标题挪到智能路由之后提交（dev-board#2280 复审 1）：auto 模式要按路由出的模型判零留存
             
             // 1.2 Skill 激活（Phase 3B）：手动选择 ∪ 触发词自动命中；一个都不生效时行为与现状一致。
@@ -3169,10 +3200,10 @@ public class AgentOrchestrator {
                         SmartModelRouter.hasImageInput(resolvedContextItems, request.getActiveContext()));
             }
             String effectiveModelId = routeDecision.effectiveModelId();
-            if (firstTurn) { // Only the user message we just saved
+            if (firstTurn && !guard.assignmentRun) { // Only the user message we just saved
                 submitConversationTitle(conversationId, request.getMessage(), effectiveModelId);
             }
-            if (firstTurn) {
+            if (firstTurn && !guard.assignmentRun) {
                 matterClassifierService.classifyAsync(conversationId, request.getMessage(),
                         skillRouter.activeSkill(guard.runId).isPresent(), effectiveModelId);
             }
@@ -3281,6 +3312,11 @@ public class AgentOrchestrator {
             // 运行期不可用的工具也在同一处算定（dev-board#750）：账户没连时那些工具每次都只会回
             // 一句「尚未连接 AI WorkDeck 账户」，而模型会为此白花一整轮（3~5 秒）
             guard.unusableTools = toolRegistry.unusableToolNames();
+            if (guard.assignmentRun) {
+                java.util.Set<String> hidden = new java.util.HashSet<>(guard.unusableTools);
+                hidden.addAll(com.checkba.service.ai.tools.AssignmentTools.hiddenInScope(ConversationIssuanceService.ASSIGNMENT_SCOPE));
+                guard.unusableTools = hidden;
+            }
             if (!guard.unusableTools.isEmpty()) {
                 log.info("[ToolVisibility] conv={} 本轮不下发 {} 个当前用不了的工具：{}",
                         conversationId, guard.unusableTools.size(), guard.unusableTools);
@@ -4525,8 +4561,9 @@ public class AgentOrchestrator {
                 saveAssistantMessage(guard, projectId, userId, fullContent);
             }
             // 触发记忆写入管线（异步：对话摘要 / 项目记忆 / MemCell 原子记忆提取）
+            // 交办的后台运行不写项目/用户记忆（dev-board#2509）
             String memoryTurnTag = PlatformTurnScope.current();
-            try {
+            if (guard == null || !guard.assignmentRun) try {
                 // Q24：摘要在后台跑完之前，这一轮的费用查询回 pending，页脚不先给一个偏少的数
                 PlatformTurnScope.beginWork(memoryTurnTag);
                 memoryPipelineService.onConversationTurnCompleted(
@@ -4630,6 +4667,8 @@ public class AgentOrchestrator {
                         "no_credits");
             }
             if (accountError != null) {
+                noteAssignmentFailure(guard, "no_credits".equals(accountError.getReason())
+                        ? (creditsNotice != null ? creditsNotice : AiFailureNotices.QUOTA_EXHAUSTED) : "account");
                 try {
                     markRunState(guard, AgentRunStateService.RunStatus.ERROR);
                     sendRunEvent(guard, "error", accountErrorPayload(accountError, creditsNotice));
@@ -5816,7 +5855,8 @@ public class AgentOrchestrator {
             String projectIdStr,
             Long userId) {
         com.checkba.service.ai.harness.HarnessEvolutionService evoSvc = this.harnessEvolutionService;
-        if (evoSvc == null || guard == null) {
+        // 交办的后台运行不沉淀记忆、不注册技能（dev-board#2509）
+        if (evoSvc == null || guard == null || guard.assignmentRun) {
             return;
         }
         try {
@@ -5922,6 +5962,7 @@ public class AgentOrchestrator {
         if (kind == null) kind = LlmErrorClassifier.classify(err);
         // 当场显示与落库用同一次判定（dev-board#2320）：键随载荷下发，前端照用，不再各猜一遍
         String notice = AiFailureNotices.keyFor(kind, err);
+        noteAssignmentFailure(guard, notice);
         finishWithError(guard, projectId, userId, "Stream Error: " + LlmErrorClassifier.taggedErrorMessage(kind, err)
                 + AiFailureNotices.tag(notice), executionLog, AiFailureNotices.text(notice));
     }
@@ -6796,13 +6837,19 @@ public class AgentOrchestrator {
     private AskUserQuestion confirmationGate(RunGuard guard, String toolName, String argsJson,
                                              String projectId, Long userId) {
         if (!toolRegistry.requiresConfirmation(toolName)) return null;
+        boolean assignment = com.checkba.service.assignment.AssignmentConfirmation.TOOL.equals(toolName);
+        // 交办参数不合法时不出卡：照常分发，工具用同一套校验把错误交回模型，什么都不建（dev-board#2509）
+        if (assignment && com.checkba.service.assignment.AssignmentDraft.problemWith(argsJson) != null) return null;
         String name = toolRegistry.resolve(toolName).map(ToolRegistry.RegisteredTool::displayName).orElse(toolName);
         if (name == null || name.equals("工具执行") || name.equals("Tool execution")) name = toolName;
         Long project;
         try { project = projectId == null ? null : Long.valueOf(projectId.strip()); }
         catch (NumberFormatException notNumeric) { project = null; }
         final Long confirmProject = project;
-        AskUserQuestion question = DestructiveConfirmation.question(name, argsJson, AskUserQuestion.newId(), toolName,
+        AskUserQuestion question = assignment
+                ? com.checkba.service.assignment.AssignmentConfirmation.question(argsJson, AskUserQuestion.newId(),
+                        assignmentCost == null ? "$5.00" : assignmentCost.defaultCapLabel())
+                : DestructiveConfirmation.question(name, argsJson, AskUserQuestion.newId(), toolName,
                 fileId -> projectFileService == null || confirmProject == null ? null
                         : projectFileService.findFile(fileId)
                                 .filter(f -> confirmProject.equals(f.getProjectId()) && !Boolean.TRUE.equals(f.getIsDeleted()))

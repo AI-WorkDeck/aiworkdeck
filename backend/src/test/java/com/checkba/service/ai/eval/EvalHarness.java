@@ -198,6 +198,7 @@ public final class EvalHarness {
                 ? c.persistedMessageCount.longValue() : c.contextHistory != null ? (long) c.contextHistory.size() + 1
                 : (long) messageService.listByConversationId(inv.getArgument(0)).size());
         when(messageService.generateConversationTitle(any(), any())).thenReturn("Eval conversation");
+        when(messageService.conversationScopeOf(any())).thenReturn(c.conversationScope);
         // USER 消息落库走六参重载（契约 D：末位是 displayContent，缺省 null）。
         // 编排器只调六参那一个，五参重载在这里不桩也无妨；但**两个都桩着**是刻意的——
         // 哪天有人把调用点改回五参，评测不会因为「一条 USER 消息都没记录」而给出误导性的失败。

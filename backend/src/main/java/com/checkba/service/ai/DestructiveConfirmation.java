@@ -58,7 +58,7 @@ final class DestructiveConfirmation {
                 .set("description", LangText.of("按上述参数执行一次", "Run once with the arguments above")));
         options.add(new JSONObject().set("label", LangText.of(CANCEL_ZH, CANCEL_EN))
                 .set("description", LangText.of("不执行", "Do not run")));
-        return AskUserQuestion.of(q, options.toString(), false, LangText.of(HEADER_ZH, HEADER_EN), id);
+        return AskUserQuestion.of(q, options.toString(), false, LangText.of(HEADER_ZH, HEADER_EN), id).withoutOther();
     }
 
     /**
@@ -155,7 +155,7 @@ final class DestructiveConfirmation {
         return s.length() <= max ? s : s.substring(0, max) + "…";
     }
 
-    /** 回答是不是「执行」：只认单选的执行/Run；「其他」自由输入、取消、空一律不执行。 */
+    /** 回答是不是「执行」：只认单选的执行/Run（交办卡是确认/Confirm）；「其他」自由输入、取消、空一律不执行。 */
     static boolean isApproval(String answerMessage) {
         if (answerMessage == null) return false;
         String body = answerMessage;
@@ -167,7 +167,9 @@ final class DestructiveConfirmation {
         if (!m.find()) return false;
         String first = m.group(1);
         boolean single = !m.find();
-        return single && (RUN_ZH.equals(first) || RUN_EN.equals(first));
+        // 交办确认卡（dev-board#2509）的选项是「确认 / Confirm」，同样只认单选
+        return single && (RUN_ZH.equals(first) || RUN_EN.equals(first)
+                || com.checkba.service.assignment.AssignmentConfirmation.isConfirmLabel(first));
     }
 
     static String cancelledNote(String displayName) {

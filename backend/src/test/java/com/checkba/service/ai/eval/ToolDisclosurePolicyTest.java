@@ -206,11 +206,13 @@ class ToolDisclosurePolicyTest {
         lastUsed.put("tool:doc_export_pdf", 1);
         Set<String> protectedKeys = Set.of("files", "tool:doc_export_pdf");
         Set<String> evicted = POLICY.evictToBudget(candidates, expanded, requested, false, Set.of(), lastUsed,
-                protectedKeys, 2);
+                protectedKeys, 1);
         Set<String> kept = new java.util.LinkedHashSet<>(expanded);
         kept.removeAll(evicted);
         assertFalse(evicted.isEmpty());
-        assertTrue(POLICY.narrow(candidates, kept, false, requested).size() + 2 <= ToolDisclosurePolicy.MAX_OFFERED_PER_ROUND);
+        // 预留 1（原为 2）：dev-board#2509 起 docx 核心集 33 个，受保护的 files 类目 + doc_export_pdf 收完剩 44 个，
+        // 预留 2 时没有可收的了——收回本身照旧把能收的全收走，这里只是把夹具的预留调到装得下
+        assertTrue(POLICY.narrow(candidates, kept, false, requested).size() + 1 <= ToolDisclosurePolicy.MAX_OFFERED_PER_ROUND);
         assertFalse(evicted.contains("files"), "受保护类目不收回");
         assertFalse(evicted.contains("tool:doc_export_pdf"), "受保护的按名放回不收回");
         List<String> order = new java.util.ArrayList<>(evicted);
@@ -319,7 +321,8 @@ class ToolDisclosurePolicyTest {
                             / ToolSchemaBudgetTest.wireBytes(e.getValue())) * 100,
                     core.get(e.getKey()));
             // 33（dev-board#2467）：review_files 进通用段，xlsx 会话从 32 到 33；问一批文件时逐份读完是阻断级修复，不能靠关键词碰运气
-            assertTrue(narrowed.size() <= 33, e.getKey() + " 的核心集有 " + narrowed.size() + " 个，收窄失去意义："
+            // 34（dev-board#2509）：create_assignment 进通用段——「以后对方每发来…」靠关键词接不住，桌面实测被记成了偏好
+            assertTrue(narrowed.size() <= 34, e.getKey() + " 的核心集有 " + narrowed.size() + " 个，收窄失去意义："
                     + core.get(e.getKey()));
             assertTrue(core.get(e.getKey()).containsAll(List.of(ToolDisclosurePolicy.CATALOG_TOOL,
                             "doc_list_project_files", "extract_file_text", "ask_user", "todo_write")),

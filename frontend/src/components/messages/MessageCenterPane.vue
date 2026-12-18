@@ -44,7 +44,11 @@
         <MessageConversationPane v-if="selectedConversation && current" :conversation="selectedConversation" :messages="current.messages" :pending-messages="current.pending" :draft="current.draft" :self-id="selectedConversation.sourceId === 'dd-client' ? current.selfId : selfId" :loading="current.loading" :has-more="current.hasMore" :error="current.error" :agent-status="current.status" :agent-busy="isAgentBusy(current)" :failures="Object.values(current.failures)" :can-reply="!!lastOwnMessage(current)" @back="selection = ''" @draft="current.draft = $event" @send="sendMessage" @retry-send="sendMessage($event)" @older="loadMessages(selectedConversation, true)" @reply="askAssistant" @retry-reply="requestReply(selectedConversation, $event)" @private="openPrivate" @invite="createInvite" @download="downloadAttachment" />
         <article v-else-if="selectedNotice" class="notice-detail">
           <button class="notice-back" @click="selection = ''">{{ $t('messageCenter.back') }}</button>
-          <div class="notice-paper">
+          <div v-if="selectedNotice.sourceId === 'assignment'" class="notice-paper">
+            <AssignmentEntryDetail :notice="selectedNotice" :opening="opening" @open-file="openNotice" @decided="onAssignmentDecided(selectedNotice, $event)" />
+            <p v-if="noticeError" class="center-error" role="alert"><span>{{ noticeError }}</span><button v-if="noticeNeedsProject && openProjects" @click="openProjects()">{{ $t('messageCenter.openProjects') }}</button></p>
+          </div>
+          <div v-else class="notice-paper">
             <header class="notice-heading">
               <div class="notice-source"><span>{{ $t('messageCenter.source', { name: selectedNotice.sourceName || selectedNotice.sourceId }) }}</span><span v-if="selectedNotice.actionState && selectedNotice.actionState !== 'none'" class="notice-state" :class="{ 'is-pending': selectedNotice.actionState === 'pending' }">{{ $t('messageCenter.' + ({pending:'statusPending',done:'statusDone',cancelled:'statusCancelled'}[selectedNotice.actionState] || 'notifications')) }}</span></div>
               <h3>{{ selectedNotice.title }}</h3>
@@ -82,6 +86,7 @@ import { mentionsAssistant } from '@/utils/assistantMention.js'
 import { getCurrentUser } from '@/utils/auth.js'
 const isClientUser = () => { try { const user = getCurrentUser(); return !!(user && user.role === 'CLIENT') } catch (e) { return false } }
 import MessageConversationPane from './MessageConversationPane.vue'
+import AssignmentEntryDetail from './AssignmentEntryDetail.vue'
 import { messageCenterRequest, messageCenterIdentity } from '@/services/messageCenter.js'
 import { normalizeMessageTarget } from '@/utils/messageTargets.js'
 import { requireAccount, ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js'
@@ -89,7 +94,7 @@ import { requireAccount, ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js
 const conversationKey = row => `${row.sourceId === 'dd-client' ? `dd:${row.connectionId}:` : 'im:'}${row.id}`
 const historyState = () => ({ messages: [], pending: [], draft: '', failures: {}, status: null, admitting: false, loading: false, hasMore: false, error: '', humanCount: null, selfId: null })
 export default {
-  components: { MessageConversationPane },
+  components: { MessageConversationPane, AssignmentEntryDetail },
   props: { activeFileIds: { type: Array, default: () => [] }, currentProjectId: { type: [String, Number], default: null }, initialConversationId: { type: String, default: '' }, openTarget: { type: Function, required: true }, inviteProject: { type: Function, default: null }, openProjects: { type: Function, default: null } },
   data: () => ({ category: 'conversations', selection: '', search: '', projectKey: '', projects: [], conversations: [], notifications: [], counts: {}, agents: [], projectReason: '', unavailableSources: [], histories: {}, selfId: null, loading: false, error: '', accountRequired: false, hasMore: false, identityLoaded: false, imUnavailable: false, form: '', formType: 'DIRECT', formValue: '', creating: false, noticeError: '', noticeNeedsProject: false, opening: false, invite: null, epoch: 0, listSerial: 0 }),
   computed: {
@@ -283,6 +288,8 @@ export default {
       finally { draft.busy = false }
     },
     async copyInvite() { const result = this.invite?.result; if (!result) return; try { await navigator.clipboard.writeText(result.code); result.copied = true } catch (_) { /* The code stays selectable for manual copying. */ } },
+    // dev-board#2509: accept / ignore / retry on a standing-instruction entry settles the pending item at once
+    onAssignmentDecided(notice, { decision } = {}) { if (notice.actionState === 'pending') { notice.actionState = decision === 'ACCEPTED' ? 'done' : 'cancelled'; this.counts.pending = Math.max(0, (this.counts.pending || 0) - 1) } },
     isNoticeRead(notice) { return typeof notice.read === 'boolean' ? notice.read : !!notice.readAt },
     async markNoticeRead(notice) { if (this.isNoticeRead(notice)) return; const ticket = this.ticket(); try { await messageCenterRequest('read', { id: notice.id }); if (this.valid(ticket)) { notice.read = true; this.counts.unreadNotifications = Math.max(0, (this.counts.unreadNotifications || 0) - 1); uni.$emit('awd:message-center-changed') } } catch (error) { if (this.valid(ticket)) this.noticeError = error.message } },
     async openNotice() {

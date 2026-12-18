@@ -1,0 +1,144 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package com.checkba.controller;
+
+import com.checkba.model.entity.AssistantAssignment;
+import com.checkba.model.entity.AssistantAssignmentRun;
+import com.checkba.repository.AssistantAssignmentRepository;
+import com.checkba.repository.AssistantAssignmentRunRepository;
+import com.checkba.repository.ProjectFileRepository;
+import com.checkba.repository.ProjectRepository;
+import com.checkba.service.LangText;
+import com.checkba.service.ProjectMemberService;
+import com.checkba.service.assignment.AssignmentCost;
+import com.checkba.service.assignment.AssignmentService;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+/** 交办接口（dev-board#2509）：只有创建人看得到、改得了，且须仍能读该项目、不是客户。 */
+class AssignmentControllerTest {
+
+    static final Long OWNER = 3L;
+    static final Long OTHER = 4L;
+    static final Long CLIENT = 5L;
+
+    AssistantAssignmentRepository assignments;
+    AssistantAssignmentRunRepository runs;
+    ProjectMemberService members;
+    AssignmentController controller;
+    MockedStatic<AuthController> auth;
+    AssistantAssignment a;
+    AssistantAssignmentRun r;
+
+    @BeforeEach
+    void setUp() {
+        LangText.reset();
+        assignments = mock(AssistantAssignmentRepository.class);
+        runs = mock(AssistantAssignmentRunRepository.class);
+        members = mock(ProjectMemberService.class);
+        when(members.hasReadPermission(anyLong(), anyLong())).thenReturn(true);
+        when(members.isClient(anyLong(), anyLong())).thenReturn(false);
+        when(members.isClient(7L, CLIENT)).thenReturn(true);
+        AssignmentCost cost = mock(AssignmentCost.class);
+        when(cost.monthSpent(any(), any())).thenReturn(new AssignmentCost.Money(0, "USD", false, false));
+        AssignmentService service = new AssignmentService(assignments, runs, members, mock(ProjectRepository.class),
+                mock(ProjectFileRepository.class), cost);
+        controller = new AssignmentController(service, cost);
+        auth = mockStatic(AuthController.class);
+        auth.when(() -> AuthController.getUserIdFromSession("owner")).thenReturn(OWNER);
+        auth.when(() -> AuthController.getUserIdFromSession("other")).thenReturn(OTHER);
+        auth.when(() -> AuthController.getUserIdFromSession("client")).thenReturn(CLIENT);
+        auth.when(() -> AuthController.getUserIdFromSession(null)).thenReturn(null);
+
+        a = new AssistantAssignment();
+        a.setId(1L);
+        a.setProjectId(7L);
+        a.setUserId(OWNER);
+        a.setTitle("新文件摘要");
+        a.setInstruction("先出摘要");
+        a.setTriggerType(AssistantAssignment.NEW_FILE);
+        a.setState(AssistantAssignment.ACTIVE);
+        a.setCapCents(500L);
+        a.setCapCurrency("USD");
+        a.setCreatedAt(LocalDateTime.now());
+        when(assignments.findById(1L)).thenReturn(Optional.of(a));
+        when(assignments.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(assignments.findByProjectIdAndUserIdAndStateNotOrderByCreatedAtDesc(eq(7L), eq(OWNER), any())).thenReturn(List.of(a));
+
+        r = new AssistantAssignmentRun();
+        r.setId(11L);
+        r.setAssignmentId(1L);
+        r.setProjectId(7L);
+        r.setUserId(OWNER);
+        r.setStatus(AssistantAssignmentRun.FAILED);
+        r.setFailureCode("MODEL_ERROR");
+        r.setTriggerType(AssistantAssignment.NEW_FILE);
+        r.setQueuedAt(LocalDateTime.now());
+        when(runs.findById(11L)).thenReturn(Optional.of(r));
+    }
+
+    @AfterEach
+    void tearDown() {
+        auth.close();
+        LangText.reset();
+    }
+
+    @Test
+    void ownerSeesTheListAndTheEntry() {
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) controller.list(7L, "owner").getBody().get("data");
+        assertEquals(1, rows.size());
+        assertEquals("新文件摘要", rows.get(0).get("title"));
+        assertTrue(rows.get(0).containsKey("spentMonth"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> entry = (Map<String, Object>) controller.entry(11L, "owner").getBody().get("data");
+        assertEquals(Boolean.TRUE, entry.get("canRetry"));
+        assertNotNull(entry.get("failure"));
+    }
+
+    @Test
+    void anotherUserIsRefusedEverywhere() {
+        assertThrows(IllegalArgumentException.class, () -> controller.entry(11L, "other"));
+        assertThrows(IllegalArgumentException.class, () -> controller.update(1L, Map.of("state", "PAUSED"), "other"));
+        assertThrows(IllegalArgumentException.class, () -> controller.delete(1L, "other"));
+        assertThrows(IllegalArgumentException.class, () -> controller.decide(11L, Map.of("decision", "ACCEPTED"), "other"));
+        assertThrows(IllegalArgumentException.class, () -> controller.retry(11L, "other"));
+        verify(runs, never()).updateDecision(anyLong(), any());
+        verify(runs, never()).saveAndFlush(any());
+        verify(assignments, never()).save(any());
+    }
+
+    @Test
+    void clientsAndUsersWithoutProjectAccessAreRefused() {
+        assertThrows(IllegalArgumentException.class, () -> controller.list(7L, "client"));
+        when(members.hasReadPermission(7L, OWNER)).thenReturn(false);
+        assertThrows(IllegalArgumentException.class, () -> controller.list(7L, "owner"));
+        assertThrows(IllegalArgumentException.class, () -> controller.entry(11L, "owner"));
+    }
+
+    @Test
+    void signedOutIsRefused() {
+        assertThrows(IllegalArgumentException.class, () -> controller.list(7L, null));
+    }
+
+    @Test
+    void ownerCanPauseAndDecide() {
+        controller.update(1L, Map.of("state", "PAUSED"), "owner");
+        assertEquals(AssistantAssignment.PAUSED, a.getState());
+        assertEquals("USER", a.getPausedReason());
+        controller.decide(11L, Map.of("decision", "IGNORED"), "owner");
+        verify(runs).updateDecision(11L, AssistantAssignmentRun.IGNORED);
+        assertThrows(IllegalArgumentException.class, () -> controller.decide(11L, Map.of("decision", "MAYBE"), "owner"));
+    }
+}

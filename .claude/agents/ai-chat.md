@@ -2176,3 +2176,38 @@ SSE query 都显式携带范围；不匹配的普通面板连接在替换 emitte
 - **矩阵的百炼路由（2026-11-11）**：`model-matrix.mjs --route bailian` 不改后端——实例仍是 BYOK OpenRouter 档、模型 id 仍是白名单 OpenRouter id，只用 `-Dai.model.open-router.base-url` 指向脚本内的本机转发口，由它换成百炼 id（`deepseek-v4.1-flash-1017` / `qwen3.7-flash` …）、按官网网关 `validateChat` 收敛请求体并带 `DASHSCOPE_API_KEY` 发往 `BAILIAN_BASE_URL`。直接把百炼 id 传给后端不行：白名单外的 id 会被 `resolveTarget` 回落成默认模型。
 - 「记住」硬保险（AgentOrchestrator.rememberNudgeIfNeeded）：用户消息含明确记住请求（记住/记一下/帮我记/请记下/note that/keep in mind/祈使句 remember），模型要无工具收尾而本轮未成功调 save_memory/memory_write/update_project_info 时，注入一次 `[系统提醒]` 让它先保存；每轮仅一次，ASK 模式不触发。原生与 XML 共用「4. Default」前的收尾点。回放用例在 cases-memory.json 的 remember-*；新增含「记住」措辞的用例要多留一轮脚本。
 - **「继续」续写的接缝去重（X39；QA N11，2026-12-08）**：模型有时把断开的那一行另起编号整行重写（「4. **加入买方单方」→「4. **加入买方单方解除权…」），加提示词实测无改善（列表断点 2/4 → 2/4）。改为确定性去重：续写首行去掉编号/列表符/markdown 标记/空白后若以断开行全文开头（键长 ≥4），去掉重复那一截，其余一律原样（以标签开头的续写不动）。两处同一规则：前端 `utils/continueSeam.js`（useAgentStream 的 `appendAnswerText` 在续写开头攒字直到能判定，`flushSeam` 在别的标签/收尾时定案）与后端 `ContinuationSeam`（`joinContinuation` 落库）；共用用例 `backend/src/test/resources/continue-seam-cases.json`（`ContinuationSeamTest` 与 `tests/continue-seam/*.test.mjs` 都读）。改规则两边一起改。模型侧 `scripts/eval/continue-eval.mjs` 按去重后判分，夜跑 cn 一路跑。
+
+## 交办（standing instructions，dev-board#2509，2026-12-18）
+
+律师在对话里说「以后每次……」，AI 调 `create_assignment` 设一条交办；后台引擎在新文件进入项目或每天/每周定点时无人值守地跑一轮 ASK 对话，把结果存成新文件，在消息中心出一条报告。设计契约：`docs/superpowers/specs/2026-12-18-assistant-assignments-design.md`。
+
+**文件地图**（后端包根 `com/checkba/`）
+- 实体 / 仓库：`model/entity/AssistantAssignment*.java`（交办、运行、已见文件三张表），`repository/AssistantAssignment*Repository.java`（`claim` / `updateDecision` / `markRead` 是带状态条件的 `@Modifying` 更新）。
+- `service/assignment/`：`AssignmentEngine`（单线程 worker：`triggerTick` 20s 触发、`dispatchTick` 3s 派发、启动时 `recover`）、`AssignmentService`（权限、CRUD、决定、重试、DTO 视图）、`OrchestratorAssignmentRunner`（发 `assignment` 作用域会话 → inbox → `acceptInboxSubmission`；轮询判定完成/失败/追问）、`AssignmentPrompt`（运行提示词与 `<entry>` 解析）、`AssignmentOutputs`（存到「AI Assistant Files/交办」）、`AssignmentCost`（月度花费与运行成本结算）、`AssignmentConfirmation`（确认卡文案）、`AssignmentTexts`（失败与说明文案）、`AssignmentMessageCenterSource`（消息中心 kind `assignment`，localOnly）。
+- 工具 `service/ai/tools/AssignmentTools.java`；接口 `controller/AssignmentController.java`（`GET /api/projects/{pid}/assignments`、`PUT|DELETE /api/assignments/{id}`、`GET /api/assignment-entries/{id}`、`POST …/{id}/decision`、`POST …/{id}/retry`）。
+
+**契约**
+- 会话作用域 `ConversationIssuanceService.ASSIGNMENT_SCOPE = "assignment"`：编排器据此设 `RunGuard.assignmentRun`，跳过起标题、事项分类、记忆管线、自进化，并对本轮隐藏 `create_assignment`（交办不能再设交办）。
+- `@ToolMeta(confirm = true)`：非 DESTRUCTIVE 工具也走 `confirmationGate` 确认卡；`ToolRegistry.requiresConfirmation` = `confirm || DESTRUCTIVE`，子 Agent / MCP 因此自动排除它。确认卡由 `AssignmentConfirmation.question` 生成，批准标签「确认 / 確認 / Confirm」被 `DestructiveConfirmation.isApproval` 认可；参数不合法时门不拦，让工具返回校验错误给模型。
+- 运行幂等键：`files:<sha256>`、`sched:<nextFireAt>`、`retry:<oldRunId>`。新文件规则：一个 uid 对一条交办最多触发一次（已见 uid 在静默窗口与算哈希之前就剔除，改它不触发也不拖住别的新文件）；同样的字节换 uid 也不触发（剔除时把新 uid 记为已见）。全局并发 2，每条交办同时只跑 1 个，15 分钟超时取消。
+- 运行结果在消息中心的目标是 `{kind:"assignment", projectId, recordId:"<runId>"}`（`MessageCenterService.targetMap` 白名单已加）。
+
+**已知地雷**
+- `assignment` 作用域只由服务端签发：`ConversationIssuanceService.normalizeScope` 只认客户端可用的（诉讼可视化），交办引擎走 `issue(..., ASSIGNMENT_SCOPE)` 内部的 `normalizeInternalScope`。对话、连流、签发、会话列表点名 `assignment` 一律 400。
+- `create_assignment` 在 `ToolDisclosurePolicy.CORE` 里常驻（关键词接不住「以后对方每发来…」，桌面实测被 save_memory 记成偏好）；`save_memory` 描述与基底提示的「偏好」一条互相点名分工。交办运行（ASK + none + assignment 作用域）实拿：extract_file_text、list_attached_files、memory_list/read/search、review_files，没有 ask_user。
+- 跑到一半额度用完：落库的提示只有文字，标记只随 SSE 下发，所以编排器对 assignment 会话另记失败键（`takeAssignmentFailureKey`），运行器据此或按额度提示原文判 NO_BALANCE 并暂停。
+- 确认闸（删除确认、交办确认）的 `AskUserQuestion.withoutOther()`：事件 `allowOther:false`、标记 `other="false"`，不给「其他」输入框。
+- `AssistantAssignmentRunRepository` 的批量 update 都带 `clearAutomatically/flushAutomatically`：open-in-view 下同一请求先 update 再读，不清缓存回包就是旧的 decision。
+- `AskUserQuestion.MAX_HEADER_CHARS = 16`：确认卡英文标题只能用 "Instruction"。
+- 只在 local mode（桌面）可用：引擎与工具 `isAvailable()` 都看 `security.local-mode`；`WebClientToolSurface.DENIED_TOOLS` 已列入。接口本身不分模式。
+- 加/改工具要同步：`RealToolBeans`（`EvalToolBeanParityTest`）、`docs/capability-catalog.md`（`AWD_WRITE_CAPABILITY_CATALOG=1` 跑 `CapabilityCatalogDocTest` 重生成）、`docs/plans/tool-system-v2-inventory.csv`（`ToolInventoryContractTest`，描述首句须中文动词开头 ≤80 字）、前端 `toolDisplayNames.js`。
+- ASK 模式工具集没有 `list_files` / `read_file`：定时运行的项目文件清单（≤60 个）直接写进提示词；读正文靠 `extract_file_text` / `review_files`。
+- 引擎在 `assignment-engine` 单线程里跑，ThreadLocal（语言）不会自带：一律 `AppLanguageScope.call(a.getAppLanguage(), …)`。
+- 有两个构造器的 bean（测试用 Clock 构造器）必须给生产构造器标 `@Autowired`，否则 `DesktopContextSmokeTest` 起不来。
+- 平台通道的成本要等对账：`costState=PENDING` 时不能显示 0；48 小时仍未结算才转估算。
+
+**验证**
+```
+cd backend && export JAVA_HOME=$(/usr/libexec/java_home -v 21) PATH=$(/usr/libexec/java_home -v 21)/bin:$PATH
+mvn -B -o test -Dtest='Assignment*Test,DestructiveConfirmation*Test,ToolInventoryContractTest,EvalToolBeanParityTest,CapabilityCatalogDocTest,ClientCapabilityWebSurfaceTest,DesktopContextSmokeTest,AgentOrchestratorDestructiveConfirmTest' -Dsurefire.failIfNoSpecifiedTests=false -Djavacpp.platform=macosx-arm64
+```

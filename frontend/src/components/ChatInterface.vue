@@ -301,6 +301,14 @@
              </svg>
              <view v-if="historyBadge" class="conv-dot header-dot" :class="historyBadge"></view>
           </view>
+          <!-- 交办（dev-board#2509）：仅桌面端、仅正式项目；列表浮层由宿主画，同历史下拉 -->
+          <component :is="'button'" v-if="assignmentsAvailable" type="button" class="icon-btn chat-assign-btn"
+                  :title="$t('assignments.title')" :aria-label="$t('assignments.title')"
+                  :aria-expanded="assignmentsOpen ? 'true' : 'false'" @click="$emit('toggle-assignments')">
+             <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+               <path v-for="(d, gi) in ICONS.listChecks" :key="gi" :d="d" />
+             </svg>
+          </component>
           <view class="icon-btn" @tap="startNewChat" :title="$t('chat.newConversation')">
              <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                <path d="M12 5v14M5 12h14" />
@@ -1152,6 +1160,9 @@ export default {
       type: String,
       default: ''
     },
+    // 交办入口（dev-board#2509）：宿主判定桌面端 + 正式项目才为真；网页端不渲染入口
+    assignmentsAvailable: { type: Boolean, default: false },
+    assignmentsOpen: { type: Boolean, default: false },
     // NEW: Current active tab for auto-context injection
     activeTab: {
       type: Object,
@@ -1416,6 +1427,9 @@ export default {
            loadAvailableSkills()
            uni.$emit('awd:market-changed')
            uni.$emit('awd:market-changed-from-sidebar')
+        } else if (action.action === 'assignment_changed') {
+           // 交办刚建好（dev-board#2509）：开着的交办列表按项目刷新；不是编辑器命令，不往下 emit
+           uni.$emit('awd:assignments-changed', { projectId: action.projectId })
         } else if (action.action === 'ocr_route_required') {
            ocrRouteHandler.onAction(action)
         } else if (action.action === 'ocr_consent_required') {
@@ -6097,6 +6111,10 @@ export default {
 
 .chat-more-anchor { display: flex; align-items: center; } /* 菜单按 .header-actions 右缘对齐，窄栏里不会伸出面板左边 */
 .chat-more-btn { margin: 0; padding: 6px; border: 0; background: transparent; line-height: 1; font: inherit; }
+.chat-assign-btn { margin: 0; padding: 6px; border: 0; background: transparent; line-height: 1; font: inherit; }
+.chat-assign-btn::after { border: 0; }
+.chat-assign-btn[aria-expanded='true'] { color: var(--awd-accent-text); background: var(--awd-accent-wash); }
+.chat-assign-btn:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text); outline-offset: 1px; }
 .chat-more-btn::after { border: 0; }
 .chat-more-btn[aria-expanded='true'] { color: var(--awd-accent-text); background: var(--awd-accent-wash); }
 .chat-more-btn:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text); outline-offset: 1px; }

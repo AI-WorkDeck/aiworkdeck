@@ -1,0 +1,62 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package com.checkba.service.assignment;
+
+import cn.hutool.json.JSONArray;
+import cn.hutool.json.JSONObject;
+import com.checkba.service.LangText;
+import com.checkba.service.ai.AskUserQuestion;
+
+/**
+ * create_assignment 的确认卡（dev-board#2509）。走现有确认闸：编排器在分发前拦下，出这张卡，
+ * 律师点「确认」后按原参数执行一次（{@code DestructiveConfirmation.isApproval} 认这个标签）。
+ */
+public final class AssignmentConfirmation {
+    private AssignmentConfirmation() {}
+
+    public static final String TOOL = "create_assignment";
+    public static final String CONFIRM_ZH = "确认";
+    public static final String CONFIRM_ZH_HANT = "確認";
+    public static final String CONFIRM_EN = "Confirm";
+    static final String CANCEL_ZH = "取消";
+    static final String CANCEL_EN = "Cancel";
+    static final int MAX_INSTRUCTION_SHOWN = 120;
+
+    /** 单选回答里，这几个标签算「确认」。 */
+    public static boolean isConfirmLabel(String label) {
+        return CONFIRM_ZH.equals(label) || CONFIRM_ZH_HANT.equals(label) || CONFIRM_EN.equals(label);
+    }
+
+    /** 参数必须先过 {@link AssignmentDraft#validate()}；不合法的调用不出卡。 */
+    public static AskUserQuestion question(String argsJson, String id, String capLabel) {
+        AssignmentDraft d = AssignmentDraft.fromArgsJson(argsJson).validate();
+        String when = AssignmentTexts.when(d.triggerType(), d.frequency(), d.dayOfWeek(), d.timeOfDay());
+        String what = shorten(d.instruction());
+        // 三行短句，单个换行分开：问题卡正文按 pre-line 显示（QuestionCard.vue 的 .q-body p）
+        String q = LangText.of(
+                when + "\n" + what + "。\n结果存成新文件，不改原文件。每月最多花 " + capLabel + "。",
+                "Standing instruction: " + lowerFirst(when) + "\n" + what + ".\n"
+                        + "Results are saved as new files; your files are not changed. Up to " + capLabel + " a month.");
+        JSONArray options = new JSONArray();
+        options.add(new JSONObject().set("label", LangText.of(CONFIRM_ZH, CONFIRM_EN)).set("description", ""));
+        options.add(new JSONObject().set("label", LangText.of(CANCEL_ZH, CANCEL_EN)).set("description", ""));
+        // 卡片标题上限 16 字（AskUserQuestion.MAX_HEADER_CHARS），英文放不下「Standing instruction」，正文首句补上
+        return AskUserQuestion.of(q, options.toString(), false, LangText.of("交办", "Instruction"), id).withoutOther();
+    }
+
+    /** "$5.00" / "¥30.00"。 */
+    public static String capLabel(long cents, String currency) {
+        String amount = String.format(java.util.Locale.ROOT, "%d.%02d", cents / 100, Math.abs(cents % 100));
+        return "CNY".equals(currency) ? "¥" + amount : "$" + amount;
+    }
+
+    private static String lowerFirst(String s) {
+        return s.isEmpty() ? s : Character.toLowerCase(s.charAt(0)) + s.substring(1);
+    }
+
+    private static String shorten(String instruction) {
+        String s = instruction.replaceAll("\\s+", " ").strip();
+        s = s.replaceAll("[。．.！!；;，,、：:\\s]+$", "");
+        return s.length() <= MAX_INSTRUCTION_SHOWN ? s : s.substring(0, MAX_INSTRUCTION_SHOWN) + "…";
+    }
+}

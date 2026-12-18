@@ -114,7 +114,9 @@ public final class WebClientToolSurface {
             // 本机执行与扩展：Python 沙箱、把 skill 写到本机
             "run_python", "create_skill",
             // 团队知识库（A3）：vault 是桌面本机文件夹，网页没有
-            "vault_search", "vault_read");
+            "vault_search", "vault_read",
+            // 交办（dev-board#2509）：后台引擎只在桌面端跑
+            "create_assignment");
 
     /**
      * 整族拒绝的前缀：Office 任务窗格（office_*）、参考来源（ref_*，只为任务窗格服务）、
