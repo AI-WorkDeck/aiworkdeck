@@ -12,6 +12,7 @@ export default {
   attachmentImportUncertain: "在途操作的结果尚未确认，可能仍在后台完成。请先在文件树核对，避免重复导入；已完成项保留。",
   attachmentImportPaused: "导入已暂停或部分失败。已完成项保留，可重试剩余项。",
   attachmentRetryRemaining: "重试剩余 {count} 项",
+  saveWaiting: "正在确认文档已保存…",
   contextPreparingProgress: "正在准备附件：已登记 {completed}/{total} 项（不代表已读正文）",
   contextNoticeDeferred: "另有 {count} 项已保留，将按需分批读取，可能耗时较长。",
   contextPreparationTimeout: "附件准备超时，本轮已退出。附件仍保留；请指定优先文件、缩小本轮处理范围，或稍后手动重试。",

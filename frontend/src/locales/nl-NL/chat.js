@@ -12,6 +12,7 @@ export default {
   attachmentImportUncertain: "Het lopende resultaat is onbevestigd en kan op de achtergrond nog afronden. Controleer de bestandsboom vóór opnieuw importeren. Voltooide items blijven behouden.",
   attachmentImportPaused: "Import gepauzeerd of deels mislukt. Voltooide items blijven behouden; probeer de overige opnieuw.",
   attachmentRetryRemaining: "{count} overige items opnieuw proberen",
+  saveWaiting: "Bevestigen dat het document is opgeslagen…",
   contextPreparingProgress: "Bijlagen voorbereiden: {completed}/{total} geregistreerd (niet noodzakelijk gelezen)",
   contextNoticeDeferred: "{count} extra items blijven bewaard om naar behoefte in groepen te lezen; dit kan langer duren.",
   contextPreparationTimeout: "De voorbereiding duurde te lang en deze beurt is gestopt. Bijlagen blijven behouden. Geef prioriteitsbestanden op, beperk de scope of probeer later handmatig opnieuw.",

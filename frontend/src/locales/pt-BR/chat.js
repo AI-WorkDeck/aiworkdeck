@@ -12,6 +12,7 @@ export default {
   attachmentImportUncertain: "O resultado em andamento não foi confirmado e ainda pode terminar em segundo plano. Confira a árvore de arquivos antes de importar novamente. Itens concluídos são mantidos.",
   attachmentImportPaused: "Importação pausada ou com falhas parciais. Itens concluídos são mantidos; tente os restantes novamente.",
   attachmentRetryRemaining: "Tentar novamente {count} itens restantes",
+  saveWaiting: "Confirmando que o documento foi salvo…",
   contextPreparingProgress: "Preparando anexos: {completed}/{total} registrados (não necessariamente lidos)",
   contextNoticeDeferred: "Mais {count} itens foram mantidos para leitura em lotes conforme necessário; isso pode demorar.",
   contextPreparationTimeout: "A preparação excedeu o tempo e esta rodada foi interrompida. Os anexos foram mantidos. Indique arquivos prioritários, reduza o escopo ou tente novamente manualmente mais tarde.",

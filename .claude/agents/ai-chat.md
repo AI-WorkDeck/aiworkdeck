@@ -248,6 +248,7 @@ MemoryPipelineService对OFFICE跳过自动摘要及后台同步，避免将Syste
 
 正常结束的文档正文流若确有正文、却缺少非空 `<final>`，`AgentOrchestrator` 补一次 `documentSummaryOnly` 回合：不下发工具，输出先缓冲验证，再统一发为聊天 final；原生或 XML 工具、协议产物与截断输出不执行，改发未能生成完整说明的提示。错误不重试总结；原取消、提问、审批与正文截断分支优先。标志随重启快照保存，新插话清除。服务端发出正文不代表编辑器保存/回读成功，汇报提示保留该证据边界。汇报回合仍不可用（空白、两次都是工具调用、截断、带标记）时改发事实性兜底（dev-board#2255，20 语种 `SUMMARY_FALLBACK`）：只说确定的事——正文发往了哪份文档（后端只知道已发出，不知道编辑器已写入）、AI 没有生成修改说明、请浏览全文核对，保存情况以编辑器自己的保存状态为准；也不声称已回读。只重试一次，不加第三次调用。
 **「已保存」只在能证明时说（dev-board#2262，方案 A）**：落盘时间不够（流式中途开始的导出可能在写完之后才落盘却不含最后几笔）。编辑器随每次保存上传 `editSession`+`editGen`（导出那一刻读的编辑代次；`editSession` 每次装载文档/每个 worker 新生成），随每个 AI 命令结果与 `doc_stream_end` 的冲刷回执上报同样两项。`EditorBridgeService.lastWriteMark(cid)` 记本轮最后一笔写入（`WriteMark`；命令发出/流式开始即记为未知，回执带代次才变已知，迟到回执不覆盖更新的写入，`clearForNewRun` 清掉）；`ProjectFileContentService.savedThrough(fileId, editSession, editGen)` 只认**完整**保存（失败、STALE_SAVE、分片未完都不记）。`AgentOrchestrator.summarySaveConfirmed`：活跃文件 + 同一 editSession 的已存代次 ≥ 最后写入代次才发 `SUMMARY_FALLBACK_SAVED`（20 语种），否则仍是中性文案；旧编辑器（无代次）、另一份文档、编辑器重启/重载前的会话、未到的回执一律中性。**有界等待**（`awaitSummarySave`，仅兜底路径，`summarySaveWaitMs`=20 s、每 200 ms 查一次）：轮次保持打开、不发 bubble_end，输入框照常可用（此时发送 = 对本轮插话）；保存覆盖即说「已保存」，到时仍中性。用户停止、有插话待处理、轮次被替换、页面 SSE 断开、回执已无可能证明（旧编辑器/冲刷失败，`EditorBridgeService.mayStillProveWrite`）立即结束等待。兜底文字落在本轮气泡、插话之前。内存态，后端重启后中性。local-core 内容协议（默认关）经 `X-AWD-Edit-Session`/`X-AWD-Edit-Gen` 头与 `LocalCoreContentHttp.onSavedEditGen`（`LocalCoreApplication.onReady` 接到同一个 `recordSavedEditGen`）接上。回归：`AgentOrchestratorDocumentSummaryTest`（saveCovering…/saveExportedBefore…/saveOfAnother…/saveFromAnEarlier…/noReceiptGeneration…）、`EditorBridgeServiceTest`、`FileContentCoordinationTest`、`LocalCoreContentHttpTest`、前端 `tests/project-home/save-edit-gen.test.mjs`。
+等待覆盖保存期间（dev-board#2407）：后端先发 `save_wait {"waiting":true}`、结束时发 `{"waiting":false}`，`useAgentStream.saveWaiting` 让聊天区显示「正在确认文档已保存…」（`chat.saveWaiting`，20 语种），bubble_end/error/cancelled 时也清掉；已有覆盖保存时不发。流式收尾回执最多等 `EditorBridgeService.STREAM_END_RECEIPT_TIMEOUT_MS`（12 秒，页面自己的冲缓冲上限 10 秒加余量），不回的旧页面因此不会撑满 20 秒等待。
 
 `useAgentStream` 在 `doc_stream_end` 先冲正文尾部缓冲、再解除正文抑制并删除临时占位；同轮提前来的 final 也删除占位，异步编辑器失败仍追加可见通知。`chatTimeline` 在占位删除后回退文本索引，防短总结落在旧位置。历史裸文档正文去重未在本次扩展；旧会话无 final 不会被自动补写。
 
@@ -1379,6 +1380,8 @@ ChatInterface.handleSubmit（~:927）→ useAgentStream.sendMessage（确保 SSE
 ## SSE 事件名清单
 
 **context_progress**：附件准备登记进度，`{stage:"preparing",completed,total,name,done}`。登记完成不代表正文已读，终态由既有error/cancelled/bubble_end处理（dev-board#1634）。
+
+**save_wait**：摘要兜底在等「包含 AI 最后一笔的保存」时的非终态通知，`{"waiting":true}` 开始、`{"waiting":false}` 结束（已有覆盖保存时不发）。前端据此在聊天区显示「正在确认文档已保存…」（`chat.saveWaiting`），bubble_end/error/cancelled 时也清掉（dev-board#2407）。
 
 **account_action_required**：付费工具或异步 PPT 任务需要登录/充值的非终态通知，JSON 包含 `code`、`message` 与 `reason`，并带 `kind` 或 `gatewayKind`。前端打开相应弹框，不据此结束聊天流；模型自身的账户失败仍走终态 `error`。
 

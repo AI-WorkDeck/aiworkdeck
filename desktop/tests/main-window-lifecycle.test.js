@@ -45,6 +45,7 @@ function harness(platform = 'darwin', engine = '', prepare = async () => {}) {
     hide() { this.hidden = true }
     focus() {}
     loadFile() {}
+    loadURL() {}
     isFullScreen() { return false }
     // dev-board#726：win32 建窗后应显式收起原生菜单条，见 createMainWindow。
     setMenuBarVisibility(visible) { this.menuBarCalls.push(['setMenuBarVisibility', visible]) }
@@ -85,18 +86,21 @@ function harness(platform = 'darwin', engine = '', prepare = async () => {}) {
         './services/backend-access-token': require('../main/services/backend-access-token'),
         './window-state': require('../main/window-state'),
         './navigation-guard': require('../main/navigation-guard'),
+        './renderer-recovery': require('../main/renderer-recovery'),
       }
       assert.ok(name in stubs, 'createMainWindow 里多了一个没桩的 require: ' + name)
       return stubs[name]
     },
     setInterval: fn => { intervals.push(fn); return intervals.length }, clearInterval: () => {},
+    setTimeout, clearTimeout,
+    logDesktopEvent() {},
     views: { layoutAll() {} }, restoreViewsVisibility() {}, syncOcrSelectWinBounds() {},
     attachCopyListener() {}, attachDownloadListener() {},
     // 轮询逻辑用真模块；变更序号 helper（osascript）不起，走无序号的逐 tick 读取（dev-board#869）
     createClipboardPoller: require('../main/clipboard-watch').createClipboardPoller,
     startChangeCounter: () => null,
   })
-  vm.runInContext(`let mainWindow = null; let mainWindowStartupReady = false;
+  vm.runInContext(`let mainWindow = null; let mainWindowRecovery = null; let quitHandlerSender = null; let mainWindowStartupReady = false;
     let quitInProgress = false; let updateRestartRequested = false;
     let services = { ports: { backend: 9799 } }; const IS_DEV = false;
     let clipboardWatchTimer = null; let clipboardPrimed = false; let lastClipboardFingerprint = ''; let clipboardCapturePaused = false;
@@ -324,13 +328,29 @@ test('shipping preload forwards the native request identity through confirmation
   ])
 })
 
-// 问题 7：中途「自动重启升级」查不清是谁触发的。三个置 updateRestartRequested 的入口各记一条带原因的日志。
+// 问题 7：中途「自动重启升级」查不清是谁触发的。每个置 updateRestartRequested 的入口各记一条带原因的日志。
 test('每个重启入口都在 desktop.log 记一条 restart-requested 和原因', () => {
   const setters = source.split('updateRestartRequested = true').length - 1
-  assert.equal(setters, 3, '新增重启入口时同步补日志')
-  for (const reason of ['update-restart', 'activate-during-quit', 'open-paths']) {
+  assert.equal(setters, 4, '新增重启入口时同步补日志')
+  for (const reason of ['update-restart', 'activate-during-quit', 'open-paths', 'renderer-recovery']) {
     assert.match(source, new RegExp(`logDesktopEvent\\('restart-requested', \\{ reason: '${reason}'`), reason)
   }
   const restartHandler = source.slice(source.indexOf("ipcMain.handle('checkba:update-restart'"))
   assert.ok(restartHandler.indexOf("logDesktopEvent('restart-requested'") < restartHandler.indexOf('app.quit()'))
+})
+
+test('Mac 红叉关闭崩溃/无渲染进程的窗口时不抛错并立即隐藏，Dock 激活触发重新加载', async () => {
+  const h = harness()
+  h.context.finishStartup()
+  const current = h.context.current()
+  let loads = 0
+  current.loadFile = () => { loads++ }
+  current.webContents.isCrashed = () => true
+  current.webContents.send = () => { throw new Error('must not send to crashed webContents') }
+  current.emit('close', { preventDefault() {} })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(current.hidden, true)
+  h.app.emit('activate')
+  assert.equal(current.hidden, false)
+  assert.equal(loads, 1, 'activating a crashed hidden window must trigger recovery reload')
 })

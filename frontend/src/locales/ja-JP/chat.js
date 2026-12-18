@@ -12,6 +12,7 @@ export default {
   attachmentImportUncertain: "処理結果は未確認で、バックグラウンドで完了する可能性があります。再取り込み前にファイルツリーを確認してください。完了分は保持されます。",
   attachmentImportPaused: "取り込みが一時停止または一部失敗しました。完了分を保持し、残りを再試行できます。",
   attachmentRetryRemaining: "残り {count} 件を再試行",
+  saveWaiting: "文書の保存を確認しています…",
   contextPreparingProgress: "添付を準備中：{completed}/{total} 件を登録（本文の読了ではありません）",
   contextNoticeDeferred: "残り {count} 件は必要に応じて分割して読み取ります。時間がかかる場合があります。",
   contextPreparationTimeout: "添付の準備がタイムアウトし、この処理を停止しました。添付は保持されています。優先ファイルや対象範囲を指定するか、後で手動で再試行してください。",

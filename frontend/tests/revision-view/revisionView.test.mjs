@@ -221,9 +221,9 @@ test('__agent 命令按页边语义执行：内联态下临时切页边，跑完
 
 // dev-board#1082: the first AI edit creates redlines inside the command. Its
 // verification result must already see final text, even when it started clean.
-function firstEditView({ blockedModes = [], existingRedlines = false } = {}) {
-  let mode = 'all', redlines = existingRedlines
-  const switches = []
+function firstEditView({ blockedModes = [], existingRedlines = false, layoutBlocked = false } = {}) {
+  let mode = 'all', redlines = existingRedlines, layoutHidden = false
+  const switches = [], layout = [], routed = []
   const start = WORKER_SRC.indexOf('const FINAL_TEXT_ACTIONS = ')
   const end = WORKER_SRC.indexOf('\nconst RESOLVE_REVISION_ACTIONS', start)
   const realm = vm.createContext({
@@ -235,18 +235,24 @@ function firstEditView({ blockedModes = [], existingRedlines = false } = {}) {
     applyRevisionView(next) { switches.push(next); if (!blockedModes.includes(next)) mode = next; return { mode } },
     tableFail: message => ({ success: false, error: message, message }),
     ctrl: { getViewCursor: () => ({}) }, paragraphTextOf: () => '',
+    // dev-board#2305: Part 1's layout hiding (model intact) for anchor/selection writes
+    layoutHidesChanges: () => layoutHidden,
+    setLayoutShowChanges(show) { if (layoutBlocked) return 'blocked'; layout.push(show); layoutHidden = !show; return null },
+    invalidateParaIndex() {}, log(msg) { routed.push(msg) },
   })
   vm.runInContext(WORKER_SRC.slice(start, end), realm)
   return {
-    run: vm.runInContext('runAgentCommandInMarginView', realm), switches,
-    mode: () => mode,
+    run: vm.runInContext('runAgentCommandInMarginView', realm), switches, layout, routed,
+    mode: () => mode, layoutHidden: () => layoutHidden,
+    counter: () => vm.runInContext('agentModelRouteWrites', realm),
     replace() { redlines = true; return { paragraphAfterEdit: mode === 'all' ? '旧新' : '新' } },
   }
 }
 
 test('first AI replacement returns final text and restores the inline revision view', () => {
   const view = firstEditView()
-  const result = view.run('replace_at_position', () => view.replace())
+  // a write addressed by paragraph number keeps the model route (dev-board#2305 changes only anchor/selection writes)
+  const result = view.run('modify_paragraph', () => view.replace())
   assert.equal(result.paragraphAfterEdit, '新', 'first-write verification must exclude the newly deleted text')
   assert.equal(view.mode(), 'all')
   assert.deepEqual(view.switches, ['final', 'all'])
@@ -267,7 +273,7 @@ test('an unrecognized AI action cannot bypass final-text semantics before its fi
 })
 
 test('AI reads and writes stop when both final-text view paths fail', () => {
-  for (const action of ['find_text_locations', 'replace_at_position']) {
+  for (const action of ['find_text_locations', 'modify_paragraph']) {
     const view = firstEditView({ blockedModes: ['final', 'margin'], existingRedlines: true })
     let called = false
     const result = view.run(action, () => { called = true; return { success: true } })
@@ -282,7 +288,7 @@ test('AI reads and writes stop when both final-text view paths fail', () => {
 test('the first AI write also stops if final-text view is unavailable', () => {
   const view = firstEditView({ blockedModes: ['final', 'margin'] })
   let called = false
-  assert.equal(view.run('replace_at_position', () => { called = true; return view.replace() }).success, false)
+  assert.equal(view.run('modify_paragraph', () => { called = true; return view.replace() }).success, false)
   assert.equal(called, false, 'a clean document can create deletions inside the write')
 })
 
@@ -292,4 +298,46 @@ test('the margin fallback still runs the command and restores the original view'
   assert.equal(result.mode, 'margin')
   assert.equal(view.mode(), 'all')
   assert.deepEqual(view.switches, ['final', 'margin', 'all'])
+})
+
+// dev-board#2305: AI writes addressed by an anchor or the selection run with every deletion in the model (the layout
+// hides them), so their undo/redo replays in the same model. Reads and paragraph-number writes keep the model route.
+test('an anchor write runs on the intact model under layout hiding and restores the layout', () => {
+  for (const action of ['replace_at_position', 'delete_selection']) {
+    const view = firstEditView({ existingRedlines: true })
+    let seen = null
+    view.run(action, () => { seen = { mode: view.mode(), hidden: view.layoutHidden() }; return { success: true } })
+    assert.deepEqual(seen, { mode: 'all', hidden: true }, action + ': model intact, deletions hidden in the layout')
+    assert.deepEqual(view.switches, [], action + ': no model-route switch')
+    assert.deepEqual(view.layout, [false, true], action + ': layout hiding on for the write, back off after')
+    assert.equal(view.counter().total, 0)
+  }
+})
+
+test('replace_selection in All Markup keeps the model route and is counted', () => {
+  const view = firstEditView({ existingRedlines: true })
+  view.run('replace_selection', () => ({ success: true }))
+  assert.deepEqual(view.layout, [])
+  assert.deepEqual(view.switches, ['final', 'all'])
+  assert.equal(view.counter().byAction.replace_selection, 1)
+})
+
+test('a paragraph-number write is counted when it keeps the model route', () => {
+  const view = firstEditView({ existingRedlines: true })
+  view.run('modify_paragraph', () => ({ success: true }))
+  assert.equal(view.counter().byAction.modify_paragraph, 1)
+  assert.ok(view.routed.some(m => /modify_paragraph takes the model route \(addressed by paragraph number or offset\)/.test(m)))
+  const reads = firstEditView({ existingRedlines: true })
+  reads.run('find_text_locations', () => ({ success: true }))
+  assert.equal(reads.counter().total, 0, 'reads are not counted')
+})
+
+test('an anchor write falls back to the model route when layout hiding is unavailable, and stops if that fails too', () => {
+  const view = firstEditView({ existingRedlines: true, layoutBlocked: true })
+  assert.deepEqual(view.run('replace_at_position', () => ({ mode: view.mode() })), { mode: 'final' })
+  assert.equal(view.counter().byAction.replace_at_position, 1)
+  const none = firstEditView({ existingRedlines: true, layoutBlocked: true, blockedModes: ['final', 'margin'] })
+  let called = false
+  assert.equal(none.run('replace_at_position', () => { called = true; return { success: true } }).success, false)
+  assert.equal(called, false)
 })

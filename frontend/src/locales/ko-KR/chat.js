@@ -12,6 +12,7 @@ export default {
   attachmentImportUncertain: "진행 중인 작업 결과를 확인하지 못했습니다. 백그라운드에서 완료될 수 있으니 다시 가져오기 전에 파일 트리를 확인하세요. 완료 항목은 유지됩니다.",
   attachmentImportPaused: "가져오기가 중지되었거나 일부 실패했습니다. 완료 항목은 유지되며 나머지를 다시 시도할 수 있습니다.",
   attachmentRetryRemaining: "나머지 {count}개 다시 시도",
+  saveWaiting: "문서 저장을 확인하는 중…",
   contextPreparingProgress: "첨부 준비 중: {completed}/{total}개 등록 (본문을 읽었다는 뜻은 아님)",
   contextNoticeDeferred: "{count}개 항목은 유지되며 필요에 따라 나누어 읽습니다. 시간이 더 걸릴 수 있습니다.",
   contextPreparationTimeout: "첨부 준비 시간이 초과되어 이번 처리를 중지했습니다. 첨부는 유지됩니다. 우선 파일을 지정하거나 범위를 줄이거나 나중에 수동으로 다시 시도하세요.",

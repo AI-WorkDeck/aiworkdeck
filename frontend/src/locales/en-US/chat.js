@@ -12,6 +12,7 @@ export default {
   attachmentImportUncertain: "The pending operation is unconfirmed and may still finish in the background. Check the file tree before importing it again. Completed items are kept.",
   attachmentImportPaused: "Import paused or partly failed. Completed items are kept; retry the remaining items.",
   attachmentRetryRemaining: "Retry {count} remaining items",
+  saveWaiting: "Confirming the document is saved…",
   contextPreparingProgress: "Preparing attachments: {completed}/{total} registered (not necessarily read)",
   contextNoticeDeferred: "{count} more items are retained for reading in batches as needed; this may take longer.",
   contextPreparationTimeout: "Attachment preparation timed out and this turn has stopped. Attachments are retained. Specify priority files, narrow the scope, or retry manually later.",
