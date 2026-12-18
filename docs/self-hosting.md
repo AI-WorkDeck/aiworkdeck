@@ -62,6 +62,12 @@ cd frontend && npm ci && npm run build:h5 && cd ..
 The backend reads and writes `data/`, `skills/`, and `plugins/` relative to its working directory, so start it from
 `backend/`, or point `STORAGE_LOCAL_ROOT_PATH` / `AI_PLUGINS_DIR` elsewhere.
 
+`AI_PLUGINS_BUNDLED_DIR` 指向随版本发布的内置插件目录（仓库的 `official-plugins/`），后端启动时把其中的内置插件
+（含表格化审阅）装进 `plugins/`；不设则浏览器用户看不到这些插件。升级时连同这个目录一起更新。
+`AI_PLUGINS_BUNDLED_DIR` points at the bundled plugins shipped with the release (the repo's `official-plugins/`). On start
+the backend installs them into `plugins/` (tabular review included); without it, browser users do not get them. Update
+this folder together with the backend.
+
 ## 首次登录与 AI / First sign-in and AI
 
 - 默认 profile 是服务器模式：首次启动会建一个 `admin` 账号，**随机初始口令只在启动日志里出现一次**，取走后立即改密，

@@ -151,7 +151,10 @@
           "theme-aurora-glass/manifest.json",
           "theme-aurora-glass/web/**",
           "theme-aurora-glass/themes/**",
-          "theme-aurora-glass/l10n/**"
+          "theme-aurora-glass/l10n/**",
+          "tabular-review/manifest.json",
+          "tabular-review/web/**",
+          "tabular-review/l10n/**"
         ]
       }
     ],

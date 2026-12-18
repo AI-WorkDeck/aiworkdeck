@@ -105,6 +105,8 @@ class PluginWebControllerTest {
                 assertEquals("console.log(1)", response.getContentAsString());
                 assertTrue(response.getHeader("Content-Security-Policy").contains("connect-src 'none';"));
                 assertEquals("nosniff", response.getHeader("X-Content-Type-Options"));
+                // COEP require-corp hosts (web edition) block the opaque-origin frame's scripts without CORP.
+                assertEquals(List.of("cross-origin"), List.copyOf(response.getHeaders("Cross-Origin-Resource-Policy")));
             }
         }
     }
@@ -124,6 +126,9 @@ class PluginWebControllerTest {
         assertNotNull(res.getHeaders().getFirst("Content-Security-Policy"));
         assertEquals("*", get("web-plugin", "assets/app.js").getHeaders().getFirst(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN));
         assertNull(res.getHeaders().getFirst(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS));
+        assertEquals("cross-origin", res.getHeaders().getFirst("Cross-Origin-Resource-Policy"));
+        assertNull(get("ghost-plugin", "index.html").getHeaders().getFirst("Cross-Origin-Resource-Policy"),
+                "404s carry no CORP");
 
         assertEquals(200, get("web-plugin", "assets/app.js").getStatusCode().value(), "子目录资产应可服务");
     }

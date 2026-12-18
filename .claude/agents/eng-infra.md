@@ -772,7 +772,7 @@ preload `host.backend.getHealth()` / `onHealthChanged(callback)`；主进程 IPC
 
 ## 随包业务插件构建（#1340/#1341，待发版）
 
-frontend build:h5前置build:plugins，8个独立Uni/Vite包输出official-plugins/<id>/web，desktop extraResources只带对应manifest/web。后端通过AI_PLUGINS_BUNDLED_DIR读取只读来源，安装到可写plugins目录；OAuth回调由实际分配的后端端口注入AI_PLUGINS_OAUTH_REDIRECT_URI。纯服务端开发显式指定bundled-dir并先构建。QA启动后端必须复制jar到隔离runtime后运行，不可直接运行随后会被Maven改写的target jar；同一target目录不可并行package与test。
+frontend build:h5前置build:plugins，8个独立Uni/Vite包输出official-plugins/<id>/web，desktop extraResources只带对应manifest/web。后端通过AI_PLUGINS_BUNDLED_DIR读取只读来源，安装到可写plugins目录；OAuth回调由实际分配的后端端口注入AI_PLUGINS_OAUTH_REDIRECT_URI。纯服务端开发显式指定bundled-dir并先构建。团队服务器（deploy/web、docs/self-hosting.md）同样要设 AI_PLUGINS_BUNDLED_DIR 指向随版本的 official-plugins/，否则浏览器用户没有内置插件（含表格化审阅，dev-board#2506）；Web 版 nginx/demo/serve.mjs 全站 COEP，后端 /api/plugin-web/ 自带 CORP，反代不得剥掉。QA启动后端必须复制jar到隔离runtime后运行，不可直接运行随后会被Maven改写的target jar；同一target目录不可并行package与test。
 
 业务插件包新鲜度（dev-board#2044）：`npm run build:plugins` 给每个包写 `frontend/business-plugin-stamps/<id>.json`（Vite 实际打进包的源文件与内联语言文件的 sha256、package-lock 依赖版本、产物哈希；不放在插件目录里，免得被打进插件 zip）。CI 的 `frontend/tests/plugins/business-bundle-freshness.test.mjs`（也可 `node frontend/scripts/check-business-plugin-bundles.mjs`）在源文件/语言文件/依赖变了而包没重建时失败：改了 frontend/src、plugin-app 或 locales 后要重建对应包、提交新 stamp，并提高插件版本才会推到已安装租户。构建在 node_modules 与 package-lock 不一致时直接报错（主仓 node_modules 曾停在 vue-i18n 11.4.17，打出的包与锁文件不符），请在本树 `npm ci`，不要软链别的 checkout。
 

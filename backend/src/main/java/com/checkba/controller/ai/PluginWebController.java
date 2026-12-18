@@ -119,6 +119,10 @@ public class PluginWebController {
                 .header(HttpHeaders.CONTENT_TYPE, contentTypeOf(subPath))
                 .header("Content-Security-Policy", cspFor(meta))
                 .header("X-Content-Type-Options", "nosniff")
+                // The sandboxed frame has an opaque origin, so its <script src>/<link> loads are cross-origin no-cors
+                // requests; under a COEP require-corp page (web edition) they are blocked without CORP. Only public,
+                // unauthenticated plugin assets reach this line (dev-board#2506).
+                .header("Cross-Origin-Resource-Policy", "cross-origin")
                 // Preserve the global filter's origin; a second value makes module loads fail CORS.
                 // The existing wildcard fallback applies only to these static plugin assets.
                 .headers(headers -> {
