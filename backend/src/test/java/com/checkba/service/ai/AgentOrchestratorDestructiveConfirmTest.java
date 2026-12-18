@@ -508,6 +508,21 @@ class AgentOrchestratorDestructiveConfirmTest {
         verify(toolRegistry, times(1)).execute(eq("save_memory"), eq(PREF_ARGS), any());
         assertTrue(model.lastMessages.stream().anyMatch(m -> m instanceof dev.langchain4j.data.message.UserMessage u
                 && u.singleText().contains("save_memory")), "the reminder asked for the save");
+        String shown = streamedText();
+        assertTrue(shown.contains("好的，已记住。"), "the first confirmation stays on screen: " + shown);
+        assertFalse(shown.contains("已保存"), "the corrective round adds nothing once the save succeeded: " + shown);
+    }
+
+    @Test
+    @DisplayName("补救轮存失败 → 补救轮的话照常显示（模型被要求明说没能保存）")
+    void aFailedCorrectiveSaveIsReportedToTheUser() {
+        offerAssignments(true);
+        when(toolRegistry.execute(eq("save_memory"), any(), any())).thenReturn(new ToolRegistry.ToolResult("Error: 记忆服务不可用", null, false));
+        ScriptModel model = runAs("conv-claim-fail", "AGENT", "以后回复我都用简体中文，不要用繁体",
+                AiMessage.from("好的，已记住。"), saveMemoryCall(), AiMessage.from("抱歉，这条偏好没能保存。"));
+        assertEquals(3, model.calls.get());
+        String shown = streamedText();
+        assertTrue(shown.contains("抱歉，这条偏好没能保存。"), "the correction is delivered: " + shown);
     }
 
     @Test

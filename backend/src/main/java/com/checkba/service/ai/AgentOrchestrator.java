@@ -584,6 +584,10 @@ public class AgentOrchestrator {
         boolean standingHold;
         /** 交办补一轮的提醒每轮最多一次。 */
         boolean standingNudged;
+        /** 「自称已记住却没存」的补救轮正在进行：补救轮的正文先攒着，存成功就不显示（屏幕上已经有第一句了）。 */
+        boolean claimCorrection;
+        /** 补救成功：本轮最后那段正文不显示、不入历史。 */
+        boolean dropFinalText;
         /**
          * 本轮已经被 {@code list_tools} 展开的工具类目（dev-board#810）。
          *
@@ -1925,13 +1929,15 @@ public class AgentOrchestrator {
         if (!asked && !claimed) return null;
         guard.rememberNudged = true;
         if (asked) return "[系统提醒] 用户要求记住内容，但本轮尚未调用 save_memory；请先调用保存，再回答";
+        guard.claimCorrection = true;
         return LangText.of(
                 "[系统提醒] 你对用户说已经记下了，但本轮没有保存任何记忆。现在调用 save_memory 把这条偏好存下来"
                         + (guard.assignmentOffered ? "（如果它其实是以后每当某事发生就去做的事，改调 create_assignment）" : "")
-                        + "；保存之后简短确认即可，不要重复前面的话。",
+                        + "。保存成功后不要再回复任何文字（用户已经看到你前面那句）；如果保存失败，明确告诉用户这条没能保存。",
                 "[System reminder] You told the user you remembered this but did not save it. Call save_memory now with the preference"
                         + (guard.assignmentOffered ? " (or, if it is a standing instruction, call create_assignment)" : "")
-                        + "; then confirm briefly without repeating yourself.");
+                        + ". If the save succeeds, reply with nothing (the user already saw your earlier sentence); "
+                        + "if it fails, tell the user plainly that it could not be saved.");
     }
 
     /** 回答里自称已记下 / 已记住（中英两种，列表刻意短）。否定句（「没有记下」「won't remember」）不算。 */
@@ -3616,7 +3622,7 @@ public class AgentOrchestrator {
         // 当来自 OkHttp 回调线程且 turnExecutor 已注入时，立刻切到 turnExecutor 执行（dev-board#1270 [A-1]），
         // 释放 OkHttp Dispatcher 的 maxRequestsPerHost 并发槽位，避免阻塞型工具（编辑器桥最长 180s、
         // dispatch_subtask 630s）与多轮递归长期占死全局 LLM 并发槽。
-        if (guard != null && guard.standingHold && !guard.standingNudged) handler.holdText();
+        if (guard != null && ((guard.standingHold && !guard.standingNudged) || guard.claimCorrection)) handler.holdText();
         handler.setOnComplete(response -> dispatchContinuation(() -> PlatformAiUserScope.run(userId,
                 () -> runInTurn(guard, () -> {
           try {
@@ -3695,6 +3701,18 @@ public class AgentOrchestrator {
             dev.langchain4j.data.message.AiMessage aiMessage = response.content();
             // 交办闸（走查 W1）：用户这句话有将来的触发、交办工具也在，这一轮却没调工具（或只存了记忆）就要收尾 →
             // 这一轮的正文作废（攒着没发，律师一个字都没看到），补一轮隐藏的提醒；调了工具就照常放出正文
+            // 「自称已记住」补救轮（走查 walk6）：调工具的那一轮正文不显示（步骤行照常）；收尾那一轮存成功了就不显示、不入历史
+            // （屏幕上只留第一句确认），存失败就照常显示——那时模型被要求明说没能保存
+            if (guard.claimCorrection && handler.holdingText()) {
+                boolean calls = aiMessage != null && (aiMessage.hasToolExecutionRequests()
+                        || (aiMessage.text() != null && xmlToolCallParser.containsToolCall(aiMessage.text())));
+                if (calls || guard.memorySaved) {
+                    handler.discardHeldText();
+                    if (!calls) guard.dropFinalText = true;
+                } else {
+                    handler.releaseHeldText();
+                }
+            }
             if (handler.holdingText()) {
                 boolean nativeCalls = aiMessage != null && aiMessage.hasToolExecutionRequests();
                 boolean xmlCalls = aiMessage != null && aiMessage.text() != null && xmlToolCallParser.containsToolCall(aiMessage.text());
@@ -4590,6 +4608,11 @@ public class AgentOrchestrator {
                 String rememberNudge = rememberNudgeIfNeeded(guard, agentMode, content);
                 if (rememberNudge != null) {
                     log.warn("Remember request without save_memory in {}, injecting one corrective round", conversationId);
+                    if (guard.claimCorrection) {
+                        // 第一句已经显示了：它进历史（与屏幕一致），补救轮的话按结果决定显示不显示
+                        appendBoundedExecutionLog(executionLog, content + "\n");
+                        guard.takeStreamSnapshot();
+                    }
                     messages.add(dev.langchain4j.data.message.UserMessage.from(rememberNudge));
                     continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
                             depth + 1, executionLog, agentMode, guard);
@@ -4733,7 +4756,8 @@ public class AgentOrchestrator {
                     return;
                 }
             }
-            if (!content.isEmpty()) {
+            if (guard != null && guard.dropFinalText) content = "";   // 补救成功：这段没显示，也不入历史
+            if (!content.isEmpty() || (guard != null && guard.dropFinalText && executionLog.length() > 0)) {
                 // Prepend execution log for history persistence
                 String fullContent = executionLog.length() > 0 ? executionLog.toString() + content : content;
                 saveAssistantMessage(guard, projectId, userId, fullContent);
