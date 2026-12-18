@@ -1,0 +1,678 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package com.checkba.service.ai.extraction;
+
+import com.checkba.config.AiModelProperties;
+import com.checkba.model.entity.ExtractionRun;
+import com.checkba.model.entity.ProjectFile;
+import com.checkba.model.entity.TokenUsage;
+import com.checkba.repository.ExtractionCellRepository;
+import com.checkba.repository.ExtractionFileRepository;
+import com.checkba.repository.ExtractionRunColumnRepository;
+import com.checkba.repository.ExtractionRunRepository;
+import com.checkba.repository.ExtractionRunUsageRepository;
+import com.checkba.repository.PluginDocEntryRepository;
+import com.checkba.repository.PluginDocRepository;
+import com.checkba.repository.ProjectFileRepository;
+import com.checkba.repository.TokenUsageRepository;
+import com.checkba.repository.UserRepository;
+import com.checkba.service.ai.ChatModelFactory;
+import com.checkba.service.ai.TokenUsageService;
+import com.checkba.service.file.ProjectFileTextExtractor;
+import com.checkba.service.plugin.PluginBridgeException;
+import com.checkba.service.plugin.PluginDocService;
+import com.checkba.service.plugin.PluginHostFactory;
+import dev.langchain4j.data.message.AiMessage;
+import dev.langchain4j.data.message.ChatMessage;
+import dev.langchain4j.data.message.SystemMessage;
+import dev.langchain4j.data.message.UserMessage;
+import dev.langchain4j.model.chat.ChatLanguageModel;
+import dev.langchain4j.model.output.Response;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyDouble;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
+
+/**
+ * 服务端抽取运行（dev-board#2506），真建表 + 按脚本作答的假模型：每个窗口都读（不提前停）、后面的补充协议优先、
+ * 只有读全了才算「未约定」、核验不过的答案保留并标出、停止/中断/继续、问题改了与文件改了的过期标记、
+ * 每表一个运行与每人上限、记账 id 与结算汇总、超过门槛等宿主确认。
+ */
+@DataJpaTest
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@TestPropertySource(properties = {
+        "spring.datasource.url=jdbc:h2:mem:extraction-run-test;MODE=PostgreSQL;NON_KEYWORDS=VALUE;DB_CLOSE_DELAY=-1",
+        "spring.datasource.driver-class-name=org.h2.Driver",
+        "spring.datasource.username=sa",
+        "spring.datasource.password=",
+        "spring.jpa.database-platform=org.hibernate.dialect.H2Dialect",
+        "spring.jpa.hibernate.ddl-auto=create-drop"
+})
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
+class ExtractionRunServiceTest {
+
+    static final String PLUGIN = "tabular-review";
+    static final long PROJECT = 5L;
+    static final long USER = 1L;
+
+    @Autowired ExtractionRunRepository runs;
+    @Autowired ExtractionFileRepository runFiles;
+    @Autowired ExtractionCellRepository cells;
+    @Autowired ExtractionRunUsageRepository usages;
+    @Autowired ExtractionRunColumnRepository runColumns;
+    @Autowired PluginDocRepository docs;
+    @Autowired PluginDocEntryRepository entries;
+    @Autowired UserRepository users;
+    @Autowired TokenUsageRepository tokenUsages;
+    @Autowired PlatformTransactionManager tx;
+
+    final Map<Long, ProjectFile> files = new HashMap<>();
+    final Map<Long, String> texts = new ConcurrentHashMap<>();
+    final Map<Long, String> stamps = new ConcurrentHashMap<>();
+    final AtomicLong usageIds = new AtomicLong();
+    Script model;
+    ExtractionRunService service;
+    PluginDocService docService;
+    TokenUsageService tokenUsageService;
+    ExtractionCostService cost;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        cells.deleteAll();
+        runFiles.deleteAll();
+        usages.deleteAll();
+        runColumns.deleteAll();
+        runs.deleteAll();
+        entries.deleteAll();
+        docs.deleteAll();
+        tokenUsages.deleteAll();
+        ProjectFileRepository repo = Mockito.mock(ProjectFileRepository.class);
+        when(repo.findAllById(any())).thenAnswer(inv -> {
+            List<ProjectFile> out = new ArrayList<>();
+            for (Object id : (Iterable<?>) inv.getArgument(0)) if (files.containsKey((Long) id)) out.add(files.get((Long) id));
+            return out;
+        });
+        when(repo.findById(anyLong())).thenAnswer(inv -> java.util.Optional.ofNullable(files.get((Long) inv.getArgument(0))));
+        ProjectFileTextExtractor extractor = Mockito.mock(ProjectFileTextExtractor.class);
+        when(extractor.extractText(any())).thenAnswer(inv -> {
+            ProjectFile f = inv.getArgument(0);
+            String t = texts.get(f.getId());
+            if (t == null) throw new java.io.IOException("broken zip");
+            return t;
+        });
+        DocumentReadService reader = new DocumentReadService(extractor) {
+            @Override
+            public String stamp(ProjectFile file) {
+                return stamps.get(file.getId());
+            }
+        };
+        model = new Script();
+        ChatModelFactory factory = Mockito.mock(ChatModelFactory.class);
+        when(factory.getAuxChatModel(any(Duration.class))).thenReturn(model);
+        when(factory.auxModelIdInEffect()).thenReturn("test/model");
+        when(factory.resolveProvider()).thenReturn(AiModelProperties.Provider.OPENROUTER);
+        when(factory.platformContextBudget(any(), anyInt(), anyDouble())).thenAnswer(inv -> inv.getArgument(1));
+        tokenUsageService = Mockito.mock(TokenUsageService.class);
+        when(tokenUsageService.recordUsageReturningId(any(), any(), any(), any(), any())).thenAnswer(inv -> {
+            TokenUsage u = new TokenUsage();
+            u.setProjectId(PROJECT);
+            u.setUserId(USER);
+            u.setModel("test/model");
+            u.setPromptTokens(100);
+            u.setCompletionTokens(20);
+            u.setTotalTokens(120);
+            u.setCost(new BigDecimal("0.001"));
+            u.setCostSource("estimate");
+            u.setCreatedAt(LocalDateTime.now());
+            usageIds.incrementAndGet();
+            return tokenUsages.save(u).getId();
+        });
+        PluginHostFactory hosts = Mockito.mock(PluginHostFactory.class);
+        when(hosts.tryAcquireExtractionCall(anyString(), any())).thenReturn(0L);
+        docService = new PluginDocService(docs, entries, users, tx);
+        cost = new ExtractionCostService(tokenUsageService, tokenUsages, usages);
+        service = new ExtractionRunService(runs, runFiles, cells, usages, runColumns, repo, reader, factory, tokenUsageService,
+                hosts, docService, cost, 2);
+        service.windowTokens = 2_000;
+        service.backoffMs = 1;
+        docService.setDeletionListener(service);
+    }
+
+    @AfterEach
+    void tearDown() {
+        service.shutdown();
+    }
+
+    // ------------------------------------------------------------------ fixtures
+
+    private ProjectFile file(long id, String name, String text) {
+        ProjectFile f = new ProjectFile();
+        f.setId(id);
+        f.setName(name);
+        f.setProjectId(PROJECT);
+        f.setIsFolder(false);
+        f.setIsDeleted(false);
+        f.setFileType(name.substring(name.lastIndexOf('.') + 1));
+        files.put(id, f);
+        if (text != null) texts.put(id, text);
+        stamps.put(id, "1:" + id);
+        return f;
+    }
+
+    private String table() {
+        return (String) docService.create(PLUGIN, PROJECT, USER, "审阅表", "tabular-review.table").get("id");
+    }
+
+    private static Map<String, Object> col(String id, String type, String prompt) {
+        Map<String, Object> m = new HashMap<>();
+        m.put("id", id);
+        m.put("title", prompt);
+        m.put("prompt", prompt);
+        m.put("type", type);
+        return m;
+    }
+
+    private Map<String, Object> body(String table, List<Long> fileIds, List<Map<String, Object>> cols) {
+        Map<String, Object> b = new HashMap<>();
+        b.put("tableId", table);
+        b.put("files", fileIds.stream().map(String::valueOf).toList());
+        b.put("columns", cols);
+        b.put("language", "zh-CN");
+        return b;
+    }
+
+    private String start(String table, List<Long> fileIds, List<Map<String, Object>> cols) {
+        Map<String, Object> r = service.start(PLUGIN, PROJECT, USER, body(table, fileIds, cols));
+        return (String) r.get("runId");
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> awaitFinished(String runId) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 15_000;
+        while (System.currentTimeMillis() < deadline) {
+            Map<String, Object> run = (Map<String, Object>) service.status(PLUGIN, PROJECT, runId).get("run");
+            String st = (String) run.get("status");
+            if (!ExtractionRunService.ACTIVE.contains(st) || ExtractionRun.AWAITING_CONFIRMATION.equals(st)) return run;
+            Thread.sleep(20);
+        }
+        throw new AssertionError("run did not finish: " + service.status(PLUGIN, PROJECT, runId));
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Map<String, Object>> cellsOf(String table) {
+        Map<String, Map<String, Object>> out = new HashMap<>();
+        for (Map<String, Object> c : (List<Map<String, Object>>) service.results(PLUGIN, PROJECT, table, 0L, null).get("cells")) {
+            out.put(c.get("fileId") + ":" + c.get("columnId"), c);
+        }
+        return out;
+    }
+
+    /** 中文长文：每段一句，标号递增，足够切出多个窗口。 */
+    private static String filler(int paragraphs, String tag) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 1; i <= paragraphs; i++) {
+            sb.append("第").append(i).append("条 ").append(tag).append("的一般约定，双方应当诚实守信地履行本合同第").append(i)
+                    .append("项义务，并按约定的时间和方式交付相关材料。\n");
+        }
+        return sb.toString();
+    }
+
+    // ------------------------------------------------------------------ tests
+
+    @Test
+    @DisplayName("长合同每个窗口都问到（不提前停、没有段数上限）：末尾的控制权变更条款被找到")
+    @SuppressWarnings("unchecked")
+    void everyWindowIsRead() throws Exception {
+        String clause = "若乙方的实际控制人发生变更，甲方有权书面通知解除本合同。";
+        file(1, "长合同.docx", filler(400, "供货") + clause + "\n");
+        model.rule = req -> req.answer("coc", req.text.contains(clause), "{\"bool\":true}", clause, "控制权变化时甲方可解除");
+        String table = table();
+        String runId = start(table, List.of(1L), List.of(col("coc", "yesno", "控制权变更时对方能否解除合同？")));
+        Map<String, Object> run = awaitFinished(runId);
+        assertEquals("done", run.get("status"));
+        int windows = (int) runFiles.findByRunIdOrderByIdAsc(runId).get(0).getWindowsTotal();
+        assertTrue(windows >= 5, "expected several windows, got " + windows);
+        assertEquals(windows, model.windowsSeen.stream().filter(w -> w.startsWith("长合同.docx#")).distinct().count());
+        Map<String, Object> cell = cellsOf(table).get("1:coc");
+        assertEquals("clause", cell.get("basis"));
+        assertEquals(true, cell.get("verified"));
+        Map<String, Object> value = (Map<String, Object>) cell.get("value");
+        assertEquals(true, value.get("bool"));
+        assertEquals("是", value.get("text"));
+        List<Map<String, Object>> quotes = (List<Map<String, Object>>) cell.get("quotes");
+        assertEquals(clause, quotes.get(0).get("text"));
+        Map<String, Object> loc = (Map<String, Object>) quotes.get(0).get("locator");
+        assertEquals("docx", loc.get("type"));
+        assertEquals(1, loc.get("occurrence"));
+        assertEquals(windows, quotes.get(0).get("window"));
+        // 记账：每次调用一条 token_usage，挂到运行上；BYOK 估算已结算
+        assertEquals(usageIds.get(), usages.findByRunId(runId).size());
+        Map<String, Object> cost = (Map<String, Object>) run.get("cost");
+        assertEquals(true, cost.get("settled"));
+        assertEquals(usageIds.get() * 0.1, ((Number) cost.get("settledCents")).doubleValue(), 1e-6);
+        assertEquals("byok", cost.get("channel"));
+    }
+
+    @Test
+    @DisplayName("补充协议在后面改了期限：合并时后文优先，标 amended；原条款与补充条款都可引")
+    @SuppressWarnings("unchecked")
+    void laterAmendmentWins() throws Exception {
+        String original = "本合同有效期为一年，自双方签字之日起计算。";
+        String amended = "补充协议第一条：双方同意将本合同有效期变更为三年。";
+        file(2, "租赁合同.docx", original + "\n" + filler(300, "租赁") + "补充协议\n" + amended + "\n");
+        model.rule = req -> {
+            if (req.text.contains(amended)) return req.answer("term", true, "{\"text\":\"三年\"}", amended, "补充协议改为三年");
+            return req.answer("term", req.text.contains(original), "{\"text\":\"一年\"}", original, "正文约定一年");
+        };
+        String table = table();
+        String runId = start(table, List.of(2L), List.of(col("term", "text", "合同期限是多久？")));
+        assertEquals("done", awaitFinished(runId).get("status"));
+        Map<String, Object> cell = cellsOf(table).get("2:term");
+        assertEquals("三年", ((Map<String, Object>) cell.get("value")).get("text"));
+        assertEquals("amended", ((Map<String, Object>) cell.get("conflict")).get("kind"));
+        assertEquals(1, model.reconcileCalls.get());
+        List<Map<String, Object>> quotes = (List<Map<String, Object>>) cell.get("quotes");
+        assertTrue(quotes.stream().anyMatch(q -> amended.equals(q.get("text"))));
+    }
+
+    @Test
+    @DisplayName("没有条款：读全了是 silent（不写任何默认法律）；没读全是 not_read；核验不过的答案保留但标 verified=false")
+    @SuppressWarnings("unchecked")
+    void silentOnlyWhenFullyRead() throws Exception {
+        file(3, "短合同.docx", filler(20, "采购"));
+        file(4, "超长合同.docx", filler(200, "采购"));
+        file(5, "编引文.docx", filler(10, "销售"));
+        service.maxFileChars = 3_000;
+        model.rule = req -> {
+            if (req.file.equals("编引文.docx")) {
+                return req.answer("law", true, "{\"text\":\"中华人民共和国法律\"}", "本合同适用中华人民共和国法律。", "按惯例");
+            }
+            return req.answer("law", false, "{}", null, null);
+        };
+        String table = table();
+        String runId = start(table, List.of(3L, 4L, 5L), List.of(col("law", "text", "适用法律是什么？")));
+        Map<String, Object> run = awaitFinished(runId);
+        assertEquals("partial", run.get("status"), "a partially read file makes the run partial");
+        Map<String, Map<String, Object>> c = cellsOf(table);
+        assertEquals("silent", c.get("3:law").get("basis"));
+        assertNull(((Map<String, Object>) c.get("3:law").get("value")).get("text"));
+        assertEquals("not_read", c.get("4:law").get("basis"));
+        assertEquals("too_large", ((Map<String, Object>) c.get("4:law").get("failure")).get("class"));
+        Map<String, Object> made = c.get("5:law");
+        assertEquals("clause", made.get("basis"));
+        assertEquals(false, made.get("verified"));
+        assertEquals("中华人民共和国法律", ((Map<String, Object>) made.get("value")).get("text"));
+        Map<String, Object> f4 = ((List<Map<String, Object>>) service.status(PLUGIN, PROJECT, runId).get("files")).stream()
+                .filter(f -> "4".equals(f.get("fileId"))).findFirst().orElseThrow();
+        assertEquals(false, f4.get("fullyRead"));
+        assertEquals(3_000L, ((Number) f4.get("charsRead")).longValue());
+    }
+
+    @Test
+    @DisplayName("打不开的文件：格子 not_read + 失败分类，不当作「未约定」")
+    @SuppressWarnings("unchecked")
+    void unreadableFile() throws Exception {
+        file(6, "损坏.docx", null);
+        file(7, "正常.docx", "本合同适用新加坡法律。\n");
+        model.rule = req -> req.answer("law", req.text.contains("新加坡"), "{\"text\":\"新加坡法律\"}", "本合同适用新加坡法律。", "第一条");
+        String table = table();
+        String runId = start(table, List.of(6L, 7L), List.of(col("law", "text", "适用法律？")));
+        assertEquals("partial", awaitFinished(runId).get("status"));
+        Map<String, Object> bad = cellsOf(table).get("6:law");
+        assertEquals("not_read", bad.get("basis"));
+        assertEquals("corrupt", ((Map<String, Object>) bad.get("failure")).get("class"));
+        assertEquals("clause", cellsOf(table).get("7:law").get("basis"));
+    }
+
+    @Test
+    @DisplayName("每张表同时只有一个运行（第二次拿到同一个 runId）；停止后没完成的格子记未读；继续把剩下的跑完")
+    @SuppressWarnings("unchecked")
+    void oneRunPerTableCancelResume() throws Exception {
+        for (long i = 10; i < 16; i++) file(i, "合同" + i + ".docx", "第一条 本合同适用香港法律。\n");
+        model.gate = new CountDownLatch(1);
+        model.rule = req -> req.answer("law", true, "{\"text\":\"香港法律\"}", "本合同适用香港法律。", "第一条");
+        String table = table();
+        List<Long> ids = List.of(10L, 11L, 12L, 13L, 14L, 15L);
+        List<Map<String, Object>> cols = List.of(col("law", "text", "适用法律？"));
+        String runId = start(table, ids, cols);
+        Map<String, Object> again = service.start(PLUGIN, PROJECT, USER, body(table, ids, cols));
+        assertEquals(runId, again.get("runId"));
+        assertEquals(true, again.get("inProgress"));
+        Thread.sleep(200);
+        service.cancel(PLUGIN, PROJECT, runId);
+        model.gate.countDown();
+        Map<String, Object> run = (Map<String, Object>) service.status(PLUGIN, PROJECT, runId).get("run");
+        assertEquals("cancelled", run.get("status"));
+        Map<String, Map<String, Object>> c = cellsOf(table);
+        long notRead = c.values().stream().filter(x -> "not_read".equals(x.get("basis"))).count();
+        assertTrue(notRead >= 3, "unfinished cells become not_read, got " + c);
+        assertTrue(c.values().stream().allMatch(x -> "done".equals(x.get("status"))));
+
+        Thread.sleep(300); // 在途调用收尾
+        service.resume(PLUGIN, PROJECT, USER, runId);
+        assertEquals("done", awaitFinished(runId).get("status"));
+        assertTrue(cellsOf(table).values().stream().allMatch(x -> "clause".equals(x.get("basis"))));
+    }
+
+    @Test
+    @DisplayName("后端重启：进行中的运行记 interrupted（不是 failed），不自动继续；继续后跑完")
+    void interruptedAfterRestart() throws Exception {
+        file(20, "a.docx", "本合同适用英国法律。\n");
+        String table = table();
+        ExtractionRun r = new ExtractionRun();
+        r.setId("01INTERRUPTEDRUN000000000A");
+        r.setPluginId(PLUGIN);
+        r.setProjectId(PROJECT);
+        r.setTableRef(table);
+        r.setUserId(USER);
+        r.setLanguage("zh-CN");
+        r.setStatus(ExtractionRun.RUNNING);
+        r.setFilesTotal(1);
+        r.setCellsTotal(1);
+        r.setCreatedAt(LocalDateTime.now());
+        r.setColumnsJson("law");
+        runs.save(r);
+        com.checkba.model.entity.ExtractionRunColumn rc = new com.checkba.model.entity.ExtractionRunColumn();
+        rc.setRunId(r.getId());
+        rc.setColumnId("law");
+        rc.setPosition(0);
+        rc.setSpecJson("{\"id\":\"law\",\"title\":\"适用法律\",\"prompt\":\"适用法律？\",\"type\":\"text\",\"choices\":[],\"guidance\":\"\"}");
+        runColumns.save(rc);
+        com.checkba.model.entity.ExtractionFile ef = new com.checkba.model.entity.ExtractionFile();
+        ef.setRunId(r.getId());
+        ef.setFileId(20L);
+        ef.setColumnIds("law");
+        ef.setStatus("running");
+        runFiles.save(ef);
+        service.recoverInterrupted();
+        assertEquals(ExtractionRun.INTERRUPTED, runs.findById(r.getId()).orElseThrow().getStatus());
+        model.rule = req -> req.answer("law", true, "{\"text\":\"英国法律\"}", "本合同适用英国法律。", "第一条");
+        assertEquals(0, model.calls.get(), "an interrupted run must not continue by itself");
+        service.resume(PLUGIN, PROJECT, USER, r.getId());
+        assertEquals("done", awaitFinished(r.getId()).get("status"));
+        assertEquals("clause", cellsOf(table).get("20:law").get("basis"));
+    }
+
+    @Test
+    @DisplayName("改了问题只重跑一部分：不在范围里的旧答案标 stale_prompt 但不清空；文件改了标 stale_file")
+    @SuppressWarnings("unchecked")
+    void staleMarks() throws Exception {
+        file(30, "a.docx", "本合同适用法国法律。\n");
+        file(31, "b.docx", "本合同适用德国法律。\n");
+        model.rule = req -> {
+            String q = req.text.contains("法国") ? "本合同适用法国法律。" : "本合同适用德国法律。";
+            return req.answer("law", true, "{\"text\":\"" + q.substring(5, 7) + "法律\"}", q, "第一条");
+        };
+        String table = table();
+        awaitFinished(start(table, List.of(30L, 31L), List.of(col("law", "text", "适用法律？"))));
+        String hash1 = (String) cellsOf(table).get("31:law").get("promptHash");
+        // 只对 30 号用新问法重跑
+        awaitFinished(start(table, List.of(30L), List.of(col("law", "text", "合同约定适用哪国法律？"))));
+        Map<String, Map<String, Object>> c = cellsOf(table);
+        assertEquals("stale_prompt", c.get("31:law").get("status"));
+        assertEquals("德国法律", ((Map<String, Object>) c.get("31:law").get("value")).get("text"));
+        assertEquals(hash1, c.get("31:law").get("promptHash"));
+        assertFalse(hash1.equals(c.get("30:law").get("promptHash")));
+        assertEquals("done", c.get("30:law").get("status"));
+        stamps.put(30L, "2:changed");
+        assertEquals("stale_file", cellsOf(table).get("30:law").get("status"));
+    }
+
+    @Test
+    @DisplayName("skip 里的格子不问、不收费；每人同时最多 2 个运行")
+    void skipAndPerUserLimit() throws Exception {
+        file(40, "a.docx", "本合同适用日本法律。争议提交东京地方法院。\n");
+        model.rule = req -> {
+            StringBuilder sb = new StringBuilder("{\"answers\":[");
+            boolean first = true;
+            for (String id : req.ids) {
+                if (!first) sb.append(',');
+                first = false;
+                sb.append(Script.one(id, true, "{\"text\":\"日本法律\"}", "本合同适用日本法律。", "第一条"));
+            }
+            return sb.append("]}").toString();
+        };
+        String table = table();
+        Map<String, Object> b = body(table, List.of(40L), List.of(col("law", "text", "适用法律？"), col("forum", "text", "争议解决？")));
+        b.put("skip", List.of(List.of("40", "forum")));
+        String runId = (String) service.start(PLUGIN, PROJECT, USER, b).get("runId");
+        awaitFinished(runId);
+        assertTrue(model.questionsAsked.stream().noneMatch(q -> q.contains("forum")));
+        assertNull(cellsOf(table).get("40:forum"));
+
+        model.gate = new CountDownLatch(1);
+        String t1 = table(), t2 = table(), t3 = table();
+        start(t1, List.of(40L), List.of(col("law", "text", "适用法律？")));
+        start(t2, List.of(40L), List.of(col("law", "text", "适用法律？")));
+        PluginBridgeException e = assertThrows(PluginBridgeException.class,
+                () -> start(t3, List.of(40L), List.of(col("law", "text", "适用法律？"))));
+        assertEquals("quota_exceeded", e.code());
+        model.gate.countDown();
+    }
+
+    @Test
+    @DisplayName("预估调用超过门槛：等宿主确认，确认前不调模型；确认后跑完")
+    @SuppressWarnings("unchecked")
+    void confirmationThreshold() throws Exception {
+        file(50, "a.docx", filler(300, "代工"));
+        service.confirmThreshold = 2;
+        model.rule = req -> req.answer("x", false, "{}", null, null);
+        String table = table();
+        String runId = start(table, List.of(50L), List.of(col("x", "yesno", "有没有排他条款？")));
+        Map<String, Object> run = awaitFinished(runId);
+        assertEquals("awaiting_confirmation", run.get("status"));
+        assertEquals(true, run.get("needsConfirmation"));
+        assertTrue(((Number) ((Map<String, Object>) run.get("estimate")).get("calls")).intValue() > 2);
+        assertEquals(0, model.calls.get());
+        assertEquals("permission_denied", assertThrows(PluginBridgeException.class,
+                () -> service.confirm(PLUGIN, PROJECT, 99L, runId)).code());
+        service.confirm(PLUGIN, PROJECT, USER, runId);
+        assertEquals("done", awaitFinished(runId).get("status"));
+        assertEquals("silent", cellsOf(table).get("50:x").get("basis"));
+    }
+
+    @Test
+    @DisplayName("文件 id 必须属于本项目、没删、不是文件夹；表必须属于本插件本项目")
+    void scopeChecks() {
+        file(60, "a.docx", "正文");
+        ProjectFile other = file(61, "b.docx", "正文");
+        other.setProjectId(99L);
+        ProjectFile folder = file(62, "目录", null);
+        folder.setIsFolder(true);
+        ProjectFile gone = file(63, "c.docx", "正文");
+        gone.setIsDeleted(true);
+        String table = table();
+        List<Map<String, Object>> cols = List.of(col("x", "text", "问题"));
+        for (long bad : List.of(61L, 62L, 63L, 64L)) {
+            assertEquals("invalid_params", assertThrows(PluginBridgeException.class,
+                    () -> start(table, List.of(60L, bad), cols)).code());
+        }
+        assertEquals("not_found", assertThrows(PluginBridgeException.class,
+                () -> service.start("other-plugin", PROJECT, USER, body(table, List.of(60L), cols))).code());
+        Map<String, Object> b = body(table, List.of(60L), cols);
+        b.put("language", "xx-XX");
+        assertEquals("invalid_params", assertThrows(PluginBridgeException.class, () -> service.start(PLUGIN, PROJECT, USER, b)).code());
+        assertTrue(runs.findAll().isEmpty());
+    }
+
+    @Test
+    @DisplayName("passage：从核验用的同一份正文里取引文前后文；删表连同运行与结果一起删")
+    @SuppressWarnings("unchecked")
+    void passageAndCascade() throws Exception {
+        String clause = "第九条 本合同适用新加坡法律。";
+        file(70, "a.docx", "前面的条款内容。\n" + clause + "\n后面的条款内容。");
+        model.rule = req -> req.answer("law", true, "{\"text\":\"新加坡法律\"}", "本合同适用新加坡法律。", "第九条");
+        String table = table();
+        String runId = start(table, List.of(70L), List.of(col("law", "text", "适用法律？")));
+        awaitFinished(runId);
+        Map<String, Object> p = service.passage(PLUGIN, PROJECT, Map.of("tableId", table, "fileId", "70",
+                "quote", "本合同适用新加坡法律。", "before", 8, "after", 4));
+        assertEquals("本合同适用新加坡法律。", p.get("match"));
+        assertTrue(((String) p.get("before")).endsWith("第九条 "));
+        assertEquals("\n后面的", p.get("after"));
+        docService.delete(PLUGIN, PROJECT, table);
+        assertTrue(runs.findAll().isEmpty());
+        assertEquals(0, cells.count());
+        assertEquals(0, usages.count());
+    }
+
+    @Test
+    @DisplayName("结算：平台对账只给部分行写了 cost 时显示结算中；运行结束 30 分钟后按已对上的合计")
+    void settlementWithReconcileGaps() {
+        List<Long> ids = new ArrayList<>();
+        for (BigDecimal c : new BigDecimal[]{new BigDecimal("0.002"), null, new BigDecimal("0.003")}) {
+            TokenUsage u = new TokenUsage();
+            u.setProjectId(PROJECT);
+            u.setUserId(USER);
+            u.setModel("m");
+            u.setPromptTokens(1);
+            u.setCompletionTokens(1);
+            u.setTotalTokens(2);
+            u.setCost(c);
+            u.setCostSource("platform");
+            u.setCreatedAt(LocalDateTime.now());
+            ids.add(tokenUsages.save(u).getId());
+        }
+        for (Long id : ids) {
+            com.checkba.model.entity.ExtractionRunUsage link = new com.checkba.model.entity.ExtractionRunUsage();
+            link.setRunId("RUNX");
+            link.setTokenUsageId(id);
+            usages.save(link);
+        }
+        ExtractionCostService.Rate rate = new ExtractionCostService.Rate("platform", "CNY", 7.0);
+        assertNull(cost.settledCents("RUNX", rate, LocalDateTime.now()));
+        assertNull(cost.settledCents("RUNX", rate, null));
+        assertEquals(0, new BigDecimal("3.5").compareTo(cost.settledCents("RUNX", rate, LocalDateTime.now().minusMinutes(31))));
+    }
+
+    // ------------------------------------------------------------------ scripted model
+
+    /** 按窗口正文作答的假模型；合并请求时取窗口号最大的候选（后文优先）并标 amended。 */
+    static final class Script implements ChatLanguageModel {
+        volatile Function<Req, String> rule = req -> "{\"answers\":[]}";
+        volatile CountDownLatch gate;
+        final java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.concurrent.atomic.AtomicInteger reconcileCalls = new java.util.concurrent.atomic.AtomicInteger();
+        final List<String> windowsSeen = Collections.synchronizedList(new ArrayList<>());
+        final List<String> questionsAsked = Collections.synchronizedList(new ArrayList<>());
+
+        static final Pattern DOC = Pattern.compile("Document: \"([^\"]+)\" \\(window (\\d+)/(\\d+)");
+        static final Pattern IDS = Pattern.compile("^- id: (\\S+) \\|", Pattern.MULTILINE);
+
+        @Override
+        public Response<AiMessage> generate(List<ChatMessage> messages) {
+            calls.incrementAndGet();
+            CountDownLatch g = gate;
+            if (g != null) {
+                try {
+                    g.await(10, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            String sys = ((SystemMessage) messages.get(0)).text();
+            String user = ((UserMessage) messages.get(1)).singleText();
+            String out;
+            if (sys.startsWith("Several windows")) {
+                reconcileCalls.incrementAndGet();
+                out = reconcile(user);
+            } else {
+                Matcher m = DOC.matcher(user);
+                if (!m.find()) throw new IllegalStateException("no window label");
+                Req req = new Req();
+                req.file = m.group(1);
+                windowsSeen.add(req.file + "#" + m.group(2) + "/" + m.group(3));
+                int s = user.indexOf(">>>\n", m.end()) + 4;
+                int e = user.lastIndexOf("\n<<<END ");
+                req.text = user.substring(s, e);
+                Matcher ids = IDS.matcher(user);
+                while (ids.find()) {
+                    req.ids.add(ids.group(1));
+                    questionsAsked.add(ids.group(1));
+                }
+                out = rule.apply(req);
+            }
+            return Response.from(AiMessage.from(out), new dev.langchain4j.model.output.TokenUsage(100, 20));
+        }
+
+        private static String reconcile(String user) {
+            StringBuilder sb = new StringBuilder("{\"answers\":[");
+            boolean first = true;
+            for (String block : user.split("\nQuestion ")) {
+                Matcher id = Pattern.compile("id: (\\S+) \\|").matcher(block);
+                if (!id.find()) continue;
+                int best = -1;
+                String bestQ = null;
+                Matcher cand = Pattern.compile("Candidate \\d+ from window (\\d+)/\\d+[^\\n]*value=(\\{[^\\n]*?\\})(?: |\\n)[\\s\\S]*?\\[(q\\d+)\\]").matcher(block);
+                String bestValue = "{}";
+                while (cand.find()) {
+                    int w = Integer.parseInt(cand.group(1));
+                    if (w > best) {
+                        best = w;
+                        bestQ = cand.group(3);
+                        bestValue = cand.group(2);
+                    }
+                }
+                if (!first) sb.append(',');
+                first = false;
+                sb.append("{\"id\":\"").append(id.group(1)).append("\",\"found\":true,\"value\":").append(bestValue)
+                        .append(",\"quoteIds\":[\"").append(bestQ).append("\"],\"reason\":\"后文的补充协议改了正文\",")
+                        .append("\"conflict\":{\"kind\":\"amended\",\"note\":\"补充协议改了正文\"}}");
+            }
+            return sb.append("]}").toString();
+        }
+
+        static String one(String id, boolean found, String value, String quote, String reason) {
+            return "{\"id\":\"" + id + "\",\"found\":" + found + ",\"value\":" + value + ",\"quotes\":"
+                    + (quote == null ? "[]" : "[\"" + quote + "\"]") + ",\"reason\":\"" + (reason == null ? "" : reason) + "\"}";
+        }
+    }
+
+    static final class Req {
+        String file;
+        String text;
+        final List<String> ids = new ArrayList<>();
+
+        String answer(String id, boolean found, String value, String quote, String reason) {
+            return "{\"answers\":[" + Script.one(id, found, value, found ? quote : null, reason) + "]}";
+        }
+    }
+}

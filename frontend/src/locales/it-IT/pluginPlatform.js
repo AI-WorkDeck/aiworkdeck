@@ -36,5 +36,9 @@ export default {
   "reopenCheckout": "Riapri pagina di pagamento",
   "checkPaymentStatus": "Pagamento completato — verifica",
   "confirmSubscribe": "Paga {amount} per sbloccare",
-  "signInRequiredNotice": "Collega il tuo account AI WorkDeck per acquistare il pass"
+  "signInRequiredNotice": "Collega il tuo account AI WorkDeck per acquistare il pass",
+  "extractSpendTitle": "Conferma il costo dell'estrazione IA",
+  "extractSpendBody": "{plugin} chiamerà l'IA circa {calls} volte, con un costo stimato di circa {amount}. L'importo definitivo viene addebitato al termine. Avviare l'estrazione?",
+  "extractSpendBodyNoAmount": "{plugin} chiamerà l'IA circa {calls} volte. Il costo viene addebitato al termine. Avviare l'estrazione?",
+  "extractSpendOk": "Avvia estrazione"
 }

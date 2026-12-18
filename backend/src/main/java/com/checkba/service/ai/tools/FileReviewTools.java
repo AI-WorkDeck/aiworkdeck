@@ -10,6 +10,7 @@ import com.checkba.service.ai.ChatModelFactory;
 import com.checkba.service.ai.PlatformAiUserScope;
 import com.checkba.service.ai.TokenUsageService;
 import com.checkba.service.ai.context.ProjectContextHolder;
+import com.checkba.service.ai.extraction.DocumentReadService;
 import com.checkba.service.file.ProjectFileTextExtractor;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -28,7 +29,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
@@ -76,13 +76,6 @@ public class FileReviewTools implements AgentToolComponent {
     private static final Duration CALL_TIMEOUT = Duration.ofSeconds(90);
     private static final ObjectMapper JSON = new ObjectMapper();
 
-    /** 能读出正文的类型（与 search_project_content 同一口径，外加图片/扫描件走抽取器自己的 OCR 规则）。 */
-    private static final java.util.Set<String> READABLE = java.util.Set.of(
-            "doc", "docx", "rtf", "odt", "wps", "xls", "xlsx", "csv", "ods", "et", "ppt", "pptx", "odp", "dps",
-            "pdf", "txt", "md", "markdown", "html", "htm", "json", "xml");
-    /** 图片不在批量核查里逐张云端识别（按张计费）；列为未读并写明原因。 */
-    private static final java.util.Set<String> IMAGES = java.util.Set.of("png", "jpg", "jpeg", "bmp", "tif", "tiff", "webp", "heic");
-
     /**
      * 同义说法（核查规则）：问题提到某个主题时，把律师认作同一类条款的其他写法一并交给核查员。
      * 只收真实漏过的说法；新增一条要有走查或客户反馈作依据。
@@ -97,17 +90,17 @@ public class FileReviewTools implements AgentToolComponent {
     record SynonymRule(Pattern trigger, String guidance) {}
 
     private final ProjectFileRepository projectFileRepository;
-    private final ProjectFileTextExtractor textExtractor;
     private final ChatModelFactory chatModelFactory;
     private final TokenUsageService tokenUsageService;
+    private final DocumentReadService reader;
     private com.checkba.service.ProjectMemberService projectMemberService;
 
     public FileReviewTools(ProjectFileRepository projectFileRepository, ProjectFileTextExtractor textExtractor,
                            ChatModelFactory chatModelFactory, TokenUsageService tokenUsageService) {
         this.projectFileRepository = projectFileRepository;
-        this.textExtractor = textExtractor;
         this.chatModelFactory = chatModelFactory;
         this.tokenUsageService = tokenUsageService;
+        this.reader = new DocumentReadService(textExtractor);
     }
 
     @Autowired(required = false)
@@ -218,7 +211,7 @@ public class FileReviewTools implements AgentToolComponent {
         return LangText.isEnglish() ? "Write note, result and todo in English (keep clause and quote verbatim); result is one to three words, e.g. Terminable, Consent required, Default.\n" : "";
     }
 
-    static String guidanceFor(String question) {
+    public static String guidanceFor(String question) {
         StringBuilder sb = new StringBuilder();
         for (SynonymRule r : SYNONYMS) {
             if (r.trigger().matcher(question).find()) sb.append(r.guidance()).append('\n');
@@ -377,39 +370,15 @@ public class FileReviewTools implements AgentToolComponent {
             it.closeRead(null);
             return;
         }
-        String ext = ext(it.file.getName());
-        if (IMAGES.contains(ext)) {
-            it.finishRead(null, false, LangText.of("图片，未逐张识别（需要时请单独打开识别）", "image, not recognised in a batch review (open it to recognise)"));
+        // 读取与「读不了」的原因只有一份口径（DocumentReadService，表格化审阅的抽取运行同用）
+        DocumentReadService.Result r = reader.read(it.file);
+        if (r.text() == null) {
+            it.finishRead(null, false, r.reason());
             return;
         }
-        if (!READABLE.contains(ext)) {
-            it.finishRead(null, false, LangText.of("这种格式读不出正文（." + ext + "）", "no readable text in this format (." + ext + ")"));
-            return;
-        }
-        try {
-            String text = textExtractor.extractText(it.file);
-            if (!StringUtils.hasText(text)) {
-                it.finishRead(null, false, LangText.of("没有可读的文字（可能是空文件或未识别的扫描件）", "no readable text (empty, or an unrecognised scan)"));
-                return;
-            }
-            boolean truncated = text.length() > MAX_FILE_CHARS;
-            it.finishRead(truncated ? text.substring(0, MAX_FILE_CHARS) : text, truncated, null);
-        } catch (ProjectFileTextExtractor.OcrConsentRequiredException e) {
-            it.finishRead(null, false, LangText.of("扫描件，未开启云端识别", "scanned file; cloud OCR is not enabled"));
-        } catch (ProjectFileTextExtractor.OcrFailedException e) {
-            it.finishRead(null, false, LangText.of("扫描件识别失败", "scanned file could not be recognised"));
-        } catch (ProjectFileTextExtractor.AudioNotTranscribedException e) {
-            it.finishRead(null, false, LangText.of("音视频尚未转写", "audio/video not transcribed yet"));
-        } catch (Exception e) {
-            boolean encrypted = false;
-            for (Throwable t = e; t != null; t = t.getCause()) {
-                if (t instanceof org.apache.tika.exception.EncryptedDocumentException
-                        || (t.getMessage() != null && t.getMessage().contains("EncryptedDocument"))) encrypted = true;
-            }
-            it.finishRead(null, false, encrypted
-                    ? LangText.of("文件已加密，打不开", "file is encrypted")
-                    : LangText.of("文件打不开（可能已损坏）", "file could not be opened (possibly damaged)"));
-        }
+        String text = r.text();
+        boolean truncated = text.length() > MAX_FILE_CHARS;
+        it.finishRead(truncated ? text.substring(0, MAX_FILE_CHARS) : text, truncated, null);
     }
 
     static String oneLine(String s) {
@@ -419,11 +388,6 @@ public class FileReviewTools implements AgentToolComponent {
     private static String cap(String s, int max) {
         String t = s == null ? "" : s.replace('\n', ' ').trim();
         return t.length() <= max ? t : t.substring(0, max) + "…";
-    }
-
-    private static String ext(String name) {
-        int dot = name == null ? -1 : name.lastIndexOf('.');
-        return dot < 0 ? "" : name.substring(dot + 1).toLowerCase(Locale.ROOT);
     }
 
     static List<List<Part>> pack(List<Item> items) {

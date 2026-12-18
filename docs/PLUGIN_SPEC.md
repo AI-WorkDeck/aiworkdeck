@@ -429,6 +429,37 @@ opaque origin 使然，不能靠 `event.origin` 判断。
 sandbox 不含 `allow-downloads`，插件要导出办公文件只能走 `files.download`，与 `sensitive/download`、
 `voice/download` 同一条宿主 Blob 下载路径。首个使用方：`official-plugins/tabular-review/`。
 
+**文档库与逐份提取（宿主下一版起，待发版，dev-board#2506；老宿主一律回 `unknown_method`，插件须降级；本版 SDK 没有对应封装，一律 `awd.call(方法, 参数)` 直调，SDK 糖衣见后续卡片）**：
+
+| 方法 | 参数 | 返回 | 权限 |
+|---|---|---|---|
+| `docs.list` | `{ kind? }` | `{ docs: [{ id, name, kind, version, updatedAt, updatedBy, entryCount, sizeChars }] }`，`updatedBy` 是显示名 | 无独立 permission；需项目上下文 |
+| `docs.create` | `{ name, kind }`，`name` 1-120 字符，`kind` 匹配 `[A-Za-z0-9._-]{1,32}` | `{ doc }` | 同上，项目写权限 |
+| `docs.get` | `{ id, prefix?, keys?, after?, limit? }`，`limit` 默认 500、最大 2000 | `{ doc, entries: [{ key, value, version }], next? }`；一页另限约 100 万字符的值，`next` 是下一页的 `after` | 同上，项目读权限 |
+| `docs.patch` | `{ id, set?: {key: value}, remove?: [key], ifVersions?: {key: 版本} }`，`ifVersions` 里版本 0 = 「必须还不存在」 | `{ version, entries: [{ key, version }], conflicts?: [{ key, version, value, updatedBy }] }` | 同上，项目写权限 |
+| `docs.rename` / `docs.delete` | `{ id, name }` / `{ id }` | `{}`；删除级联删掉该文档的提取运行与单元格 | 同上，项目写权限 |
+| `extract.start` | `{ tableId, files: [fileId], columns: [{ id, title, prompt, type, choices?, guidance? }], language, skip?: [[fileId, colId]] }` | `{ runId }`；该表已有进行中的运行时报 `run_in_progress` | `file_read` + `ai`；项目写权限 |
+| `extract.status` | `{ runId }` 或 `{ tableId }`（后者返回进行中的运行，没有则返回最近一次，从未运行过 `run: null`） | `{ run: { status, phase, tableId, language, counts, cost, estimate, needsConfirmation, remainingFiles, createdAt, confirmedAt, finishedAt, error }, files: [{ fileId, status, charsRead, charsTotal, windows: "done/total", windowsDone, windowsTotal, pages, fullyRead, failureClass, failureDetail, retryable }] }` | `file_read` + `ai`；项目读权限 |
+| `extract.results` | `{ tableId, sinceSeq?, limit? }`，`limit` ≤ 1000 | `{ cells: [...], maxSeq, next? }`，单元格形状见下 | 同上 |
+| `extract.confirm` | `{ runId }` | `{}`；宿主弹**费用确认框**，用户同意才继续 | `file_read` + `ai`；仅发起人 |
+| `extract.cancel` | `{ runId }` | `{}`，已完成的文件保留 | `file_read` + `ai`；项目写权限 |
+| `extract.resume` | `{ runId }` | `{}`，接受 `interrupted` / `cancelled` / `partial` / `failed`，只重排未完成的文件和 `model_error` 的文件 | `file_read` + `ai`；仅发起人 |
+| `extract.passage` | `{ tableId, fileId, quote, occurrence?, before?, after? }`，`occurrence` 默认 1，`before`/`after` 默认 200、最大 400 | `{ before, match, after, page? }`，取自运行核验引文所用的同一份文本；引文找不到报 `not_found` | 同上，项目读权限 |
+| `ai.status` | `{}` | `{ ready, reason?: 'sign_in' \| 'no_balance' \| 'unavailable', channel: 'platform' \| 'byok' }` | `ai`；不需要项目 |
+| `ai.signIn` | `{}` | `{ connected }`，宿主就地弹登录/连接账户 | `ai` |
+
+既有方法的加法：`files.list` 每项多一个 `id`（字符串，改名后不变，插件的行应以它为键）；`ui.openFile` 除 `{ path }` 外也收 `{ fileId }`（两者都给时 `fileId` 优先）；`locator` 的 `quote` 可带 `occurrence`（1 至 10000 的整数，只在有 `quote` 时保留，表示第几处匹配，从 1 数）。xlsx / pptx 的引文也用 `{ type: 'docx', quote }`，宿主按文件类型选查找路径。
+
+**文档库（`docs.*`）**：给插件存放 `storage.*` 装不下的数据（`storage` 是 64 KB 的 localStorage，且每台设备各一份），除小配置外一律用 `docs.*`。一个文档是一组 `key -> value`（value 是 JSON，每个 ≤ 16,000 字符），按条目计版本；`docs.patch` 整体一次生效（要么全写要么都不写），遇到 `ifVersions` 不符的条目不写入，而是作为**结果**（不是错误）返回 `{ version, entries: [], conflicts }`，由插件决定如何合并。不同条目互不冲突。限额（超出报 `quota_exceeded` 并点名哪一项）：每插件每项目 ≤ 50 个文档；每文档 ≤ 20,000 条、≤ 800 万字符；每插件每项目合计 ≤ 6,400 万字符；每次 patch ≤ 500 条、≤ 100 万字符；键匹配 `[A-Za-z0-9:._-]{1,160}`；每（插件，用户）每分钟 ≤ 300 次文档调用；带 `keys` 的读取过大也报 `quota_exceeded`。可见性：项目里有读权限的成员都能看到该插件在这个项目里的文档，有写权限的成员可改，**客户（CLIENT）角色一律拒绝**；这些文档不随云端同步（要共享用导出）。桌面单机模式是本机自己的一份。
+
+**逐份提取（`extract.*`）**：宿主替插件把项目文件逐份读完、按列提问、核验引文，插件只管渲染。生命周期 `queued → reading → awaiting_confirmation（仅大批量）→ running → done | partial | cancelled | interrupted | failed`；`run.phase` 为 `reading` / `confirming` / `extracting` / `finished`。后端重启后运行标为 `interrupted`，**不会自动继续**，须由发起人 `extract.resume`。每表同时只有一个进行中的运行，每用户最多 2 个，每运行同时处理 ≤ 3 份文件、≤ 4 次模型调用。限制：每次 ≤ 500 份文件、≤ 30 列、≤ 10,000 个单元格，每份最多读 2,000,000 字符（超出为「部分读取」）。列：`type` ∈ `text | yesno | date | amount | quote | choice`；`title` ≤ 200，`prompt` ≤ 500，`guidance` ≤ 1000，`choices` ≤ 30 项、每项 ≤ 100 字符。每文件每次调用只放一份文件、每次最多 10 列；每个窗口都发给模型；同一文件、同一列有多个窗口的候选答案时再做一次小的合并调用，后面的补充协议 / 修订覆盖前面，矛盾只报告、不裁决；每条引文由服务端在原文里逐字核验，核验不过的引文丢弃并把答案标 `verified:false`；文件没读全不能回答「没有该条款」。
+
+- **费用**：运行估算超过 **300 次模型调用**时进入 `awaiting_confirmation`，`extract.confirm` 由宿主渲染确认框（插件无法绕过、也看不到按钮）；用户拒绝返回 `declined`。费用记在**发起运行的用户**名下（平台通道扣其 Credits，BYOK 走其自己的 Key），其他成员只能查看；只有发起人能 `confirm` / `resume`（他人报 `permission_denied`），有写权限的成员都可 `cancel`。`run.cost = { estimateCents, settledCents, settled, currency, channel }`，单位是分（保留两位小数，小额运行不足一分），币种为钱包币种（汇率与加价同模型选择器），汇率未知时为 `USD`；`settledCents` 在关联用量全部对上账、或运行结束满 30 分钟（此时取已对上账的合计，平台按累计差分记账，单次运行的结算额是近似值）之前为 `null`、`settled:false`，界面应写「约 X」。平台通道不向用户展示 token 数。
+- **单元格**（`extract.results` / 单元格行）：`{ fileId, columnId, seq, runId, updatedAt, promptHash, status: 'done'|'stale_prompt'|'stale_file'|'pending'|'running', basis: 'clause'|'silent'|'not_read', verified, value: { type, text?, bool?, reason?, date?, amount?: { value, currency }, choice? }, detail?, quotes: [{ text, locator: { type, page?, quote, occurrence? }, window }], looked?: { windows: 'n/n', chars: 'r/t', related? }, conflict?: { kind: 'words_vs_figures'|'inconsistent'|'amended', note, quotes }, failure?: { class, detail, retryable } }`。`basis:'clause'` 才有引文；`silent` 表示读完全文没找到相关条款，`looked` 说明查了哪里；`not_read` 表示没读全或失败，**不能当作「没有该条款」**。`quotes[].window` 为 1 起的窗口序号；`yesno` 的 `value.text` 由宿主按运行语言生成（`bool` 是真值）；`words_vs_figures` 冲突时不给 `value.amount`，`value.text` 同时写出两个金额；只有一处引文且含修订的单元格也带 `conflict.kind:'amended'`。`pending` / `running` 的单元格保留上一次的答案字段（界面置灰）；取消或中断时，有旧答案的回到 `done` 并保留，没有的成为 `not_read` + `failure.class:'cancelled'`。`stale_file` 只在全量拉取（`sinceSeq` 缺省或 0）时按文件戳计算，增量轮询不返回；`stale_prompt` 只在**后续运行**发给宿主的列提示词哈希变化而该单元格不在那次范围内时标出，没有重跑的提示词修改宿主看不到，插件应自己比较 `promptHash`。
+- **`promptHash`**：对该列实际发送的值计算 `JSON.stringify([title, prompt, type, choices || [], guidance || ''])` 的 UTF-8 的 SHA-256，取前 32 个十六进制字符。
+- **失败类**（`failure.class` / `files[].failureClass`）：`no_text_layer`（扫描件且用户未开 OCR，宿主不会为此调用 OCR）、`corrupt`、`empty`、`encrypted`（以上不可重试）、`too_large`（只读了一部分，已找到的答案保留，未命中的格子为 `not_read`）、`model_error`（某窗口的模型调用重试后仍失败，`retryable:true`）、`no_permission`（文件已被删除或无权读取）、`cancelled`。`failureDetail` 是宿主给的一句人话（中文或英文），插件界面应按 `failureClass` 自己翻译。
+- **错误码**（本节新增）：`quota_exceeded`（文档库任一限额）、`not_found`（文档 / 运行 / 引文不存在）、`invalid_params`、`permission_denied`（缺 `file_read` / `ai`、CLIENT、非发起人 confirm/resume）、`invalid_state`（运行当前状态不允许该操作）、`declined`（用户拒绝费用确认）、`ai_unavailable`（没登录或没余额，启动时即拒）、`no_project`（没有打开项目）、`cancelled`（调用期间插件会话已切换）、`run_in_progress`（该表已有进行中的运行）。**SDK 注意**：SDK 1.9.0 只复制桥错误的 `code` 与 `message`，`run_in_progress` 带的 `runId` 到不了插件，收到后用 `extract.status({ tableId })` 重新取进行中的运行。
+
 ### 8.5 SDK 表面
 
 源头在 [sdk/plugin-sdk/awd-plugin-sdk.js](../sdk/plugin-sdk/awd-plugin-sdk.js)；
@@ -562,6 +593,10 @@ insertText(text)/addComment(anchorText, text)`、`awd.events.on(name, cb)`（返
   SDK 自动注入 CSS 变量与 `awd.theme.*`。SDK `1.1.0` → `1.2.0`。manifest 无新增字段。
 - **表格化审阅补齐（宿主 0.81.0 起，待发版）**：`ui.openFile` 增加可选 `locator`，新增 `files.download`（§8.4）；
   SDK 未加糖衣，插件用 `awd.call` 直调。
+- **文档库与逐份提取（宿主下一版起，待发版，dev-board#2506）**：桥新增 `docs.list/create/get/patch/rename/delete`、
+  `extract.start/status/results/confirm/cancel/resume/passage`、`ai.status`、`ai.signIn`；`files.list` 每项加 `id`，
+  `ui.openFile` 收 `fileId`，`locator` 加 `occurrence`（§8.4）。只加不改；本版 SDK 无封装（SDK 糖衣与官网宿主模拟器是后续卡片），
+  插件用 `awd.call` 直调；老宿主回 `unknown_method`。版本号未升：同「表格化审阅补齐」，随宿主发版时一并定号。
 - **v2.9（当前，宿主 0.28 起）**：生态路线 P4（dev-board#284）——声明式长尾四贡献点（§14）：
   `contributes.templates`（新建入口 + AI 工具 `list_contributed_templates`/`create_file_from_template`）、
   `contributes.styleProfiles`（可选为全局默认，插在解析链「项目画像」与「系统默认」之间）、

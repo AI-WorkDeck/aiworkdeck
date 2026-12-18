@@ -24,5 +24,9 @@ export default {
   "reopenCheckout": "Re-open payment page",
   "checkPaymentStatus": "I completed payment — check now",
   "confirmSubscribe": "Pay {amount} to unlock",
-  "signInRequiredNotice": "Connect your AI WorkDeck account to purchase and sync your pass"
+  "signInRequiredNotice": "Connect your AI WorkDeck account to purchase and sync your pass",
+  "extractSpendTitle": "Confirm AI Extraction Cost",
+  "extractSpendBody": "{plugin} will call AI about {calls} times, at an estimated cost of about {amount}. The final amount is settled after the run. Start extraction?",
+  "extractSpendBodyNoAmount": "{plugin} will call AI about {calls} times. The cost is settled after the run. Start extraction?",
+  "extractSpendOk": "Start Extraction"
 }

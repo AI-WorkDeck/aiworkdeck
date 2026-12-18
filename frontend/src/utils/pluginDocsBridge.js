@@ -1,0 +1,152 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Web 插件桥 docs.* / extract.* / ai.status / ai.signIn（dev-board#2506 PR-B）。
+// pluginId 与 projectId 只取宿主注入值，插件参数里同名字段一律丢弃；权限只做宿主侧前置检查，后端才是权威。
+// extract.confirm 的费用确认框由宿主渲染（confirmSpend），插件无法绕过。依赖全部注入，便于 node 下测试。
+
+const DOCS = new Set(['docs.list', 'docs.create', 'docs.get', 'docs.patch', 'docs.rename', 'docs.delete'])
+const EXTRACT = new Set(['extract.start', 'extract.status', 'extract.results', 'extract.confirm', 'extract.cancel',
+  'extract.resume', 'extract.passage'])
+const AI = new Set(['ai.status', 'ai.signIn'])
+
+export const PLUGIN_DOCS_METHODS = Object.freeze([...DOCS, ...EXTRACT, ...AI])
+
+const isPlainObject = v => !!v && typeof v === 'object' && !Array.isArray(v)
+const isId = v => typeof v === 'string' && v.length > 0 && v.length <= 64
+const isRef = v => (typeof v === 'string' && v.length > 0 && v.length <= 64) || (Number.isInteger(v) && v >= 0)
+const optNumber = v => v === undefined || v === null || (Number.isInteger(v) && v >= 0)
+
+/** 插件参数去掉 pluginId/projectId 后作为请求体（作用域只来自宿主构造的路径） */
+function bodyOf(params) {
+  const { pluginId: _p, projectId: _q, ...body } = params
+  return body
+}
+
+/**
+ * @param {object} deps
+ * @param {() => string} deps.pluginId
+ * @param {() => string|number} deps.projectId
+ * @param {(name: string) => boolean} deps.hasPermission
+ * @param {object} deps.api  services/pluginDocsApi.js 的导出
+ * @param {(run: object) => Promise<boolean>} deps.confirmSpend  宿主费用确认框
+ * @param {() => Promise<boolean>} deps.signIn  宿主就地登录（requireAccount）
+ * @param {(zh: string, en: string) => string} [deps.L]
+ * @param {() => boolean} [deps.isCurrent]  插件会话是否仍是发起时那一代
+ */
+export function createPluginDocsBridge({ pluginId, projectId, hasPermission, api, confirmSpend, signIn, L = (zh, en) => en, isCurrent = () => true }) {
+  const fail = (code, message, extra) => ({ ok: false, error: { code, message, ...(extra || {}) } })
+  const invalid = message => fail('invalid_params', message)
+  const denied = permission => fail('permission_denied', L('manifest.permissions 未声明 ', 'Permission not declared in manifest.permissions: ') + permission)
+  const stale = () => fail('cancelled', L('插件上下文已变化', 'Plugin context changed'))
+
+  async function run(method, params, pid, pr) {
+    switch (method) {
+      case 'docs.list':
+        if (params.kind != null && typeof params.kind !== 'string') return invalid(L('kind 必须是字符串', 'kind must be a string'))
+        return api.listPluginDocs(pid, pr, params.kind || undefined)
+      case 'docs.create':
+        if (typeof params.name !== 'string' || !params.name.trim() || typeof params.kind !== 'string' || !params.kind) {
+          return invalid(L('缺少 name 或 kind', 'Missing name or kind'))
+        }
+        return api.createPluginDoc(pid, pr, { name: params.name, kind: params.kind })
+      case 'docs.get': {
+        if (!isId(params.id)) return invalid(L('id 无效', 'Invalid id'))
+        if (params.keys != null && (!Array.isArray(params.keys) || params.keys.some(k => typeof k !== 'string'))) return invalid(L('keys 必须是字符串数组', 'keys must be an array of strings'))
+        if (!optNumber(params.limit)) return invalid(L('limit 无效', 'Invalid limit'))
+        const { prefix, keys, after, limit } = params
+        return api.getPluginDoc(pid, pr, params.id, { prefix, keys, after, limit })
+      }
+      case 'docs.patch': {
+        if (!isId(params.id)) return invalid(L('id 无效', 'Invalid id'))
+        if (params.set != null && !isPlainObject(params.set)) return invalid(L('set 必须是对象', 'set must be an object'))
+        if (params.remove != null && (!Array.isArray(params.remove) || params.remove.some(k => typeof k !== 'string'))) return invalid(L('remove 必须是字符串数组', 'remove must be an array of strings'))
+        if (params.ifVersions != null && !isPlainObject(params.ifVersions)) return invalid(L('ifVersions 必须是对象', 'ifVersions must be an object'))
+        const { set, remove, ifVersions } = params
+        return api.patchPluginDoc(pid, pr, params.id, { set, remove, ifVersions })
+      }
+      case 'docs.rename':
+        if (!isId(params.id)) return invalid(L('id 无效', 'Invalid id'))
+        if (typeof params.name !== 'string' || !params.name.trim()) return invalid(L('缺少 name', 'Missing name'))
+        return api.renamePluginDoc(pid, pr, params.id, { name: params.name })
+      case 'docs.delete':
+        if (!isId(params.id)) return invalid(L('id 无效', 'Invalid id'))
+        return api.deletePluginDoc(pid, pr, params.id)
+      case 'extract.start': {
+        if (!isId(params.tableId) || !Array.isArray(params.files) || !Array.isArray(params.columns)) {
+          return invalid(L('缺少 tableId、files 或 columns', 'Missing tableId, files or columns'))
+        }
+        if (params.skip != null && !Array.isArray(params.skip)) return invalid(L('skip 必须是数组', 'skip must be an array'))
+        const data = await api.startExtractRun(pid, pr, bodyOf(params))
+        if (data && data.inProgress) {
+          return fail('run_in_progress', L('该表已有进行中的提取', 'An extraction is already running for this table'), { runId: data.runId })
+        }
+        return data
+      }
+      case 'extract.status':
+        if (isId(params.runId)) return api.getExtractRun(pid, pr, params.runId)
+        if (isId(params.tableId)) return api.getActiveExtractRun(pid, pr, params.tableId)
+        return invalid(L('需要 runId 或 tableId', 'runId or tableId is required'))
+      case 'extract.results':
+        if (!isId(params.tableId)) return invalid(L('tableId 无效', 'Invalid tableId'))
+        if (!optNumber(params.sinceSeq) || !optNumber(params.limit)) return invalid(L('sinceSeq 或 limit 无效', 'Invalid sinceSeq or limit'))
+        return api.getExtractCells(pid, pr, params.tableId, { sinceSeq: params.sinceSeq, limit: params.limit })
+      case 'extract.confirm': {
+        if (!isId(params.runId)) return invalid(L('runId 无效', 'Invalid runId'))
+        const current = await api.getExtractRun(pid, pr, params.runId)
+        const target = current && current.run
+        if (!target || target.status !== 'awaiting_confirmation') {
+          return fail('invalid_state', L('该提取当前不需要确认', 'This extraction is not awaiting confirmation'))
+        }
+        if (!isCurrent()) return stale()
+        const accepted = await confirmSpend(target)
+        if (!isCurrent()) return stale()
+        if (!accepted) return fail('declined', L('用户未确认费用', 'The user declined the cost'))
+        await api.confirmExtractRun(pid, pr, params.runId)
+        return {}
+      }
+      case 'extract.cancel':
+      case 'extract.resume':
+        if (!isId(params.runId)) return invalid(L('runId 无效', 'Invalid runId'))
+        await (method === 'extract.cancel' ? api.cancelExtractRun : api.resumeExtractRun)(pid, pr, params.runId)
+        return {}
+      case 'extract.passage':
+        if (!isId(params.tableId) || !isRef(params.fileId) || typeof params.quote !== 'string' || !params.quote) {
+          return invalid(L('缺少 tableId、fileId 或 quote', 'Missing tableId, fileId or quote'))
+        }
+        if (!optNumber(params.occurrence) || !optNumber(params.before) || !optNumber(params.after)) {
+          return invalid(L('occurrence、before 或 after 无效', 'Invalid occurrence, before or after'))
+        }
+        return api.getExtractPassage(pid, pr, bodyOf(params))
+      case 'ai.status':
+        return api.getPluginAiStatus(pid)
+      case 'ai.signIn':
+        return { connected: !!(await signIn()) }
+    }
+    return null
+  }
+
+  return {
+    async request(method, params) {
+      const isDocs = DOCS.has(method)
+      const isExtract = EXTRACT.has(method)
+      if (!isDocs && !isExtract && !AI.has(method)) return null
+      const args = isPlainObject(params) ? params : {}
+      if (isExtract) {
+        if (!hasPermission('file_read')) return denied('file_read')
+        if (!hasPermission('ai')) return denied('ai')
+      } else if (!isDocs && !hasPermission('ai')) return denied('ai')
+      const pid = pluginId()
+      const pr = projectId()
+      if ((isDocs || isExtract) && !pr) return fail('no_project', L('当前没有打开的项目', 'No project is open'))
+      try {
+        const result = await run(method, args, pid, pr)
+        if (result && result.ok === false && result.error) return result
+        if (!isCurrent()) return stale()
+        return { ok: true, result: result || {} }
+      } catch (err) {
+        const code = (err && typeof err.reason === 'string' && err.reason) || (err && err.quotaExceeded ? 'quota_exceeded' : 'invoke_failed')
+        return fail(code, (err && err.message) || L('调用失败', 'Invocation failed'))
+      }
+    },
+  }
+}

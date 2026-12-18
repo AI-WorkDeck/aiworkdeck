@@ -1,0 +1,94 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package com.checkba.service.ai.extraction;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** 服务端逐字核验（dev-board#2506）：全半角、空白、引号、页码、第几处出现、省略号。 */
+class QuoteVerifierTest {
+
+    @Test
+    @DisplayName("全角半角标点、空白换行、引号不同也算同一句；返回原文里的那段")
+    void normalisesWidthWhitespaceAndQuotes() {
+        String doc = "第十二条　控制权变更\n若乙方的实际控制人发生变更，甲方有权解除本合同（无需承担责任）。";
+        QuoteVerifier v = new QuoteVerifier(doc);
+        QuoteVerifier.Match m = v.verify("若乙方的实际控制人发生变更, 甲方有权解除本合同(无需承担责任).");
+        assertNotNull(m);
+        assertEquals("若乙方的实际控制人发生变更，甲方有权解除本合同（无需承担责任）。", m.text());
+        assertEquals(1, m.occurrence());
+        assertNotNull(v.verify("“若乙方的实际控制人发生变更，甲方有权解除本合同”"));
+        assertNotNull(new QuoteVerifier("The Supplier shall  notify\nthe Buyer of any Change of Control.")
+                .verify("the supplier shall notify the buyer of any change of control"));
+    }
+
+    @Test
+    @DisplayName("编出来的句子核验不过；太短的不算")
+    void rejectsInventedAndTooShort() {
+        QuoteVerifier v = new QuoteVerifier("本合同适用中华人民共和国法律。");
+        assertNull(v.verify("本合同适用新加坡法律。"));
+        assertNull(v.verify("法律"));
+        assertNull(new QuoteVerifier("双方协商解决争议。").verify("本合同适用中华人民共和国法律"));
+    }
+
+    @Test
+    @DisplayName("按页读的 PDF：引文给出所在页")
+    void pageMapping() {
+        String text = "Page one text about payment.\f" + "Page two has the governing law clause: this Agreement is governed by the laws of England.\f" + "Page three.";
+        int p2 = text.indexOf("Page two");
+        int p3 = text.indexOf("Page three");
+        DocumentReadService.RunText rt = new DocumentReadService.RunText(text, new int[]{0, p2, p3}, text.length(), true, null, null);
+        QuoteVerifier.Match m = new QuoteVerifier(text, rt).verify("this Agreement is governed by the laws of England");
+        assertNotNull(m);
+        assertEquals(2, m.page());
+        assertEquals(3, new QuoteVerifier(text, rt).verify("Page three.").page());
+    }
+
+    @Test
+    @DisplayName("同一句出现多次：occurrence 数到这一处；find 能取第 n 处")
+    void occurrence() {
+        String doc = "甲方应当按期付款。\n其他约定。\n甲方应当按期付款。\n";
+        QuoteVerifier v = new QuoteVerifier(doc);
+        assertEquals(1, v.find("甲方应当按期付款", 1).occurrence());
+        QuoteVerifier.Match second = v.find("甲方应当按期付款", 2);
+        assertEquals(2, second.occurrence());
+        assertTrue(second.start() > doc.indexOf("其他约定"));
+        assertNull(v.find("甲方应当按期付款", 3));
+    }
+
+    @Test
+    @DisplayName("定位句取同一段落里最长的一截，最多 120 字")
+    void locatorIsLongestParagraphPiece() {
+        String doc = "短的一行\n" + "这是很长的一段条款正文，".repeat(20) + "\n结尾";
+        QuoteVerifier.Match m = new QuoteVerifier(doc).verify("短的一行\n" + "这是很长的一段条款正文，".repeat(20));
+        assertNotNull(m);
+        assertTrue(m.locatorQuote().startsWith("这是很长的一段条款正文"));
+        assertTrue(m.locatorQuote().length() <= 120);
+        assertTrue(m.text().length() <= 300);
+    }
+
+    @Test
+    @DisplayName("省略号略去中间：各段按顺序都找得到才算")
+    void ellipsis() {
+        String doc = "如乙方股权结构发生重大变化，包括但不限于控股股东变更、实际控制人变更，视为本合同项下权利义务的转让，须经甲方书面同意。";
+        QuoteVerifier v = new QuoteVerifier(doc);
+        assertNotNull(v.verify("如乙方股权结构发生重大变化……视为本合同项下权利义务的转让，须经甲方书面同意"));
+        assertNull(v.verify("须经甲方书面同意……如乙方股权结构发生重大变化"));
+    }
+
+    @Test
+    @DisplayName("passage：引文前后各取若干字")
+    void passage() {
+        String doc = "前文。".repeat(50) + "目标句子在这里。" + "后文。".repeat(50);
+        String[] p = new QuoteVerifier(doc).passage("目标句子在这里", 1, 9, 6);
+        assertEquals("前文。前文。前文。", p[0]);
+        assertEquals("目标句子在这里", p[1]);
+        assertEquals("。后文。后文", p[2]);
+    }
+}

@@ -149,6 +149,16 @@ public class PluginHostFactory {
         quota.acquireAi(pluginId);
     }
 
+    /** 桥 docs.* 的频控入口（dev-board#2506）：每 (插件, 用户) 300 次/分钟，超限抛 HostQuotaException */
+    public void acquireDocQuota(String pluginId, Long userId) {
+        quota.acquireDocs(pluginId, userId);
+    }
+
+    /** 抽取运行的模型调用频控（每 (插件, 发起人) 120 次/分钟）：0 = 拿到名额，否则要等的毫秒数 */
+    public long tryAcquireExtractionCall(String pluginId, Long userId) {
+        return quota.tryAcquireExtractionCall(pluginId, userId);
+    }
+
     public PluginHost forPlugin(String pluginId) {
         if (pluginId == null || pluginId.isBlank()) {
             throw new IllegalArgumentException("pluginId required");

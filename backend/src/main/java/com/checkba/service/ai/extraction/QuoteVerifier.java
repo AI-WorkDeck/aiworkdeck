@@ -1,0 +1,226 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package com.checkba.service.ai.extraction;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Pattern;
+
+/**
+ * 服务端逐字核验模型给的引文（dev-board#2506）。比对前两边同样归一：去掉空白与引号，全角 ASCII 转半角，
+ * 中文句号顿号、各式破折号与括号统一，英文字母不分大小写（同插件 review-core.js normalizeWithMap 的思路）。
+ * 找到了就给出原文里的那一段、所在页（按页读的 PDF）和一个能在编辑器里查到的定位句：
+ * 原文同一段落里最长的一截（≤120 字）加上它是第几处出现（从文首数）。
+ *
+ * <p>模型用省略号略去中间的，按省略号拆开，各段须按顺序都找得到。
+ */
+public final class QuoteVerifier {
+
+    /** 归一后少于这么多字的引文不算能核验（「是」「甲方」这类到处都有）。 */
+    static final int MIN_CHARS = 4;
+    static final int LOCATOR_MAX = 120;
+    static final int QUOTE_MAX = 300;
+    private static final Pattern ELLIPSIS = Pattern.compile("…+|\\.{3,}|⋯+");
+
+    /** 归一后的文本与每个字符在原文里的下标。 */
+    public record Normalized(String text, int[] map) {}
+
+    /**
+     * 一处核验通过的引文。text 是原文里的那段（≤300 字），locatorQuote 是定位句，occurrence 从 1 起。
+     */
+    public record Match(int start, int end, String text, String locatorQuote, int occurrence, Integer page) {}
+
+    private final String original;
+    private final Normalized norm;
+    private final DocumentReadService.RunText pages;
+
+    public QuoteVerifier(String text) {
+        this(text, null);
+    }
+
+    public QuoteVerifier(String text, DocumentReadService.RunText pages) {
+        this.original = text == null ? "" : text;
+        this.norm = normalize(this.original);
+        this.pages = pages;
+    }
+
+    public String original() {
+        return original;
+    }
+
+    /** 核验一条引文；找不到返回 null。 */
+    public Match verify(String quote) {
+        return find(quote, 1);
+    }
+
+    /** 第 occurrence 处（从 1 起）出现的位置；找不到返回 null。 */
+    public Match find(String quote, int occurrence) {
+        if (quote == null) return null;
+        List<String> pieces = new ArrayList<>();
+        for (String p : ELLIPSIS.split(quote)) {
+            String n = normalize(p).text();
+            if (!n.isEmpty()) pieces.add(n);
+        }
+        int total = pieces.stream().mapToInt(String::length).sum();
+        if (pieces.isEmpty() || total < MIN_CHARS) return null;
+        String first = pieces.get(0);
+        int from = 0;
+        int seen = 0;
+        while (true) {
+            int at = norm.text().indexOf(first, from);
+            if (at < 0) return null;
+            int end = at + first.length();
+            boolean ok = true;
+            int[][] spans = new int[pieces.size()][];
+            spans[0] = new int[]{at, end};
+            for (int i = 1; i < pieces.size(); i++) {
+                int next = norm.text().indexOf(pieces.get(i), end);
+                // 省略号略去的不该太长：两段相隔超过 2,000 字多半不是同一句
+                if (next < 0 || next - end > 2000) {
+                    ok = false;
+                    break;
+                }
+                spans[i] = new int[]{next, next + pieces.get(i).length()};
+                end = next + pieces.get(i).length();
+            }
+            if (ok && ++seen >= occurrence) return build(spans);
+            from = at + 1;
+        }
+    }
+
+    private Match build(int[][] spans) {
+        int[] map = norm.map();
+        int start = map[spans[0][0]];
+        int end = map[spans[spans.length - 1][1] - 1] + 1;
+        String text;
+        if (spans.length == 1 || end - start <= QUOTE_MAX) {
+            text = original.substring(start, end);
+        } else {
+            StringBuilder sb = new StringBuilder();
+            for (int[] s : spans) {
+                if (sb.length() > 0) sb.append('…');
+                sb.append(original, map[s[0]], map[s[1] - 1] + 1);
+            }
+            text = sb.toString();
+        }
+        text = text.replace('\f', '\n').strip();
+        if (text.length() > QUOTE_MAX) text = text.substring(0, QUOTE_MAX);
+        // 定位句：最长那段引文里、同一段落内最长的一截
+        int[] best = spans[0];
+        for (int[] s : spans) if (s[1] - s[0] > best[1] - best[0]) best = s;
+        int bs = map[best[0]];
+        int be = map[best[1] - 1] + 1;
+        String piece = original.substring(bs, be);
+        int segStart = 0;
+        int bestLen = -1;
+        int bestStart = 0;
+        int bestEnd = 0;
+        for (int i = 0; i <= piece.length(); i++) {
+            if (i == piece.length() || piece.charAt(i) == '\n' || piece.charAt(i) == '\r' || piece.charAt(i) == '\f') {
+                String seg = piece.substring(segStart, i).strip();
+                if (seg.length() > bestLen) {
+                    bestLen = seg.length();
+                    int lead = piece.substring(segStart, i).indexOf(seg);
+                    bestStart = segStart + Math.max(0, lead);
+                    bestEnd = bestStart + seg.length();
+                }
+                segStart = i + 1;
+            }
+        }
+        String locator = piece.substring(bestStart, bestEnd);
+        if (locator.length() > LOCATOR_MAX) {
+            locator = locator.substring(0, LOCATOR_MAX).strip();
+        }
+        int locatorAbs = bs + bestStart;
+        int occurrence = occurrenceOf(locator, locatorAbs);
+        Integer page = pages == null ? null : pages.pageOf(start);
+        return new Match(start, end, text, locator, occurrence, page);
+    }
+
+    /** locator 在原文里第几处出现（按归一后的文本数，数到 absStart 这一处为止）。 */
+    private int occurrenceOf(String locator, int absStart) {
+        String n = normalize(locator).text();
+        if (n.isEmpty()) return 1;
+        int target = normIndexAtOrAfter(absStart);
+        int count = 0;
+        int from = 0;
+        while (true) {
+            int at = norm.text().indexOf(n, from);
+            if (at < 0 || at > target) break;
+            count++;
+            from = at + 1;
+        }
+        return Math.max(1, count);
+    }
+
+    private int normIndexAtOrAfter(int abs) {
+        int[] map = norm.map();
+        int lo = 0;
+        int hi = map.length - 1;
+        int ans = map.length;
+        while (lo <= hi) {
+            int mid = (lo + hi) >>> 1;
+            if (map[mid] >= abs) {
+                ans = mid;
+                hi = mid - 1;
+            } else {
+                lo = mid + 1;
+            }
+        }
+        return ans;
+    }
+
+    /** 原文第 occurrence 处引文前后各取若干字（extract.passage）。 */
+    public String[] passage(String quote, int occurrence, int before, int after) {
+        Match m = find(quote, occurrence);
+        if (m == null) return null;
+        int b = Math.max(0, m.start() - before);
+        int a = Math.min(original.length(), m.end() + after);
+        return new String[]{original.substring(b, m.start()).replace('\f', '\n'),
+                original.substring(m.start(), m.end()).replace('\f', '\n'),
+                original.substring(m.end(), a).replace('\f', '\n'),
+                m.page() == null ? null : String.valueOf(m.page())};
+    }
+
+    // ------------------------------------------------------------------ normalisation
+
+    public static Normalized normalize(String s) {
+        if (s == null) return new Normalized("", new int[0]);
+        StringBuilder sb = new StringBuilder(s.length());
+        int[] map = new int[s.length()];
+        int n = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = fold(s.charAt(i));
+            if (c == 0) continue;
+            sb.append(c);
+            map[n++] = i;
+        }
+        int[] trimmed = new int[n];
+        System.arraycopy(map, 0, trimmed, 0, n);
+        return new Normalized(sb.toString(), trimmed);
+    }
+
+    /** 0 = 丢掉这个字符。 */
+    static char fold(char c) {
+        if (Character.isWhitespace(c) || Character.isSpaceChar(c) || c == '\f' || c == '\u200b' || c == '\ufeff') return 0;
+        switch (c) {
+            case '"': case '\'': case '`': case '\u00b4':
+            case '\u201c': case '\u201d': case '\u2018': case '\u2019': case '\u201e': case '\u201a':
+            case '\u300c': case '\u300d': case '\u300e': case '\u300f': case '\uff02': case '\uff07':
+            case '\u00ab': case '\u00bb':
+                return 0;
+            case '\u3002': return '.';
+            case '\u3001': return ',';
+            case '\u2010': case '\u2011': case '\u2012': case '\u2013': case '\u2014': case '\u2015': case '\u2212': case '\uff0d':
+                return '-';
+            case '\u3010': case '\u3014': return '[';
+            case '\u3011': case '\u3015': return ']';
+            default:
+                break;
+        }
+        if (c >= '\uff01' && c <= '\uff5e') c = (char) (c - 0xFEE0);
+        if (c >= 'A' && c <= 'Z') c = (char) (c + 32);
+        return c;
+    }
+}

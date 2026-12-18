@@ -36,5 +36,9 @@ export default {
   "reopenCheckout": "Επανάνοιγμα σελίδας πληρωμής",
   "checkPaymentStatus": "Ολοκλήρωσα την πληρωμή — έλεγχος",
   "confirmSubscribe": "Πληρωμή {amount} για ενεργοποίηση",
-  "signInRequiredNotice": "Συνδέστε τον λογαριασμό σας AI WorkDeck για να αποκτήσετε την κάρτα"
+  "signInRequiredNotice": "Συνδέστε τον λογαριασμό σας AI WorkDeck για να αποκτήσετε την κάρτα",
+  "extractSpendTitle": "Επιβεβαίωση κόστους εξαγωγής AI",
+  "extractSpendBody": "Το {plugin} θα καλέσει το AI περίπου {calls} φορές, με εκτιμώμενο κόστος περίπου {amount}. Το τελικό ποσό εκκαθαρίζεται μετά την ολοκλήρωση. Έναρξη εξαγωγής;",
+  "extractSpendBodyNoAmount": "Το {plugin} θα καλέσει το AI περίπου {calls} φορές. Το κόστος εκκαθαρίζεται μετά την ολοκλήρωση. Έναρξη εξαγωγής;",
+  "extractSpendOk": "Έναρξη εξαγωγής"
 }

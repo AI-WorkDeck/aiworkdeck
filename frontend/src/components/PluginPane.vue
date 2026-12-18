@@ -75,6 +75,8 @@ import { createPluginInsightServices } from '@/utils/pluginInsightServices.js'
 import { createPluginVoiceServices } from '@/utils/pluginVoiceServices.js'
 import { createPluginBusinessServices, clonePluginData } from '@/utils/pluginBusinessServices.js'
 import { createPluginPlatformServices } from '@/utils/pluginPlatformServices.js'
+import { createPluginDocsBridge } from '@/utils/pluginDocsBridge.js'
+import * as pluginDocsApi from '@/services/pluginDocsApi.js'
 import { PLUGIN_DOC_ACTIONS } from '@/config/pluginDocActions.js'
 import { APP_LANGUAGE_EVENT, getAppLanguage } from '@/utils/appLanguage.js'
 import { getResolvedTheme, collectThemeTokens, APP_THEME_EVENT } from '@/utils/appTheme.js'
@@ -82,7 +84,7 @@ import { resolveAnchor, toPluginLink, toTargetInputs } from '@/utils/pluginEvide
 import { createEvidenceLinkForSelection } from '@/pages/project-overview/evidenceLinkCore.js'
 import { WPS_INTERNAL_HTTP_LINK_BASE } from '@/config/workbenchActions.js'
 import { preparePluginImDrag, endPluginImDrag } from '@/utils/pluginImDrag.js'
-import { ACCOUNT_CHANGED_EVENT, requirePluginSubscription } from '@/utils/requireAccount.js'
+import { ACCOUNT_CHANGED_EVENT, requireAccount, requirePluginSubscription } from '@/utils/requireAccount.js'
 import { loadImDirectory, addImFriend, removeImFriend } from '@/utils/imDirectory.js'
 import { setHostEntry } from '@/composables/useHostEntries.js'
 
@@ -138,7 +140,7 @@ function extOf(name) {
   return dot < 0 ? '' : String(name).slice(dot + 1).toLowerCase()
 }
 
-/** ui.openFile 的可选定位符：只放行编辑器/预览已会消费的 docx/pdf 引文与 pdf 页码，其余字段丢弃 */
+/** ui.openFile 的可选定位符：只放行编辑器/预览已会消费的 docx/pdf 引文、pdf 页码与第几处匹配（occurrence），其余字段丢弃 */
 function sanitizePluginLocator(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const type = raw.type === 'pdf' || raw.type === 'docx' ? raw.type : ''
@@ -146,9 +148,11 @@ function sanitizePluginLocator(raw) {
   const quote = typeof raw.quote === 'string' ? raw.quote.replace(/\s+/g, ' ').trim().slice(0, 500) : ''
   const page = type === 'pdf' && Number.isInteger(raw.page) && raw.page >= 1 ? raw.page : null
   if (!quote && !page) return null
+  const occurrence = quote && Number.isInteger(raw.occurrence) && raw.occurrence >= 1 && raw.occurrence <= 10000 ? raw.occurrence : null
   const out = { type }
   if (quote) out.quote = quote
   if (page) out.page = page
+  if (occurrence) out.occurrence = occurrence
   return out
 }
 
@@ -514,6 +518,7 @@ export default {
       this._businessServices = null
       this._platformServices?.dispose()
       this._platformServices = null
+      this._docsBridge = null
     },
     businessServices() {
       if (!this._businessServices) {
@@ -561,6 +566,52 @@ export default {
         })
       }
       return this._platformServices
+    },
+    // docs.* / extract.* / ai.status / ai.signIn（dev-board#2506）。pluginId 与项目只取宿主值，插件无从指定。
+    // 依赖在调用时才取：桥源码级测试会剥掉 import 再求值组件体，此时返回 null 走老路（unknown_method）。
+    docsBridge() {
+      if (typeof createPluginDocsBridge !== 'function' || typeof pluginDocsApi === 'undefined') return null
+      if (!this._docsBridge) {
+        const generation = this.sessionGeneration
+        const en = () => typeof getAppLanguage === 'function' && !String(getAppLanguage() || 'zh-CN').startsWith('zh')
+        this._docsBridge = createPluginDocsBridge({
+          pluginId: () => this.pluginId, projectId: () => this.fileProjectId(),
+          hasPermission: name => this.hasPermission(name), api: pluginDocsApi,
+          confirmSpend: run => this.confirmPluginSpend(run),
+          signIn: () => requireAccount({ reason: 'ai' }),
+          L: (zh, enText) => (en() ? enText : zh),
+          isCurrent: () => generation === this.sessionGeneration,
+        })
+      }
+      return this._docsBridge
+    },
+    // 宿主自己渲染的费用确认框：插件只能发起 extract.confirm，看不到也绕不过这一步
+    async confirmPluginSpend(run) {
+      const language = getAppLanguage()
+      const cost = (run && run.cost) || {}
+      const estimate = (run && run.estimate) || {}
+      const cents = Number.isFinite(cost.estimateCents) ? cost.estimateCents : estimate.cents
+      const currency = cost.currency || estimate.currency
+      let amount = ''
+      if (Number.isFinite(cents) && typeof currency === 'string' && currency) {
+        try { amount = new Intl.NumberFormat(language, { style: 'currency', currency }).format(cents / 100) } catch (_) { amount = '' }
+      }
+      let plugin = this.pluginId
+      try {
+        const response = await getPlugins()
+        const rows = Array.isArray(response) ? response : response?.data
+        const row = Array.isArray(rows) ? rows.find(item => item.id === this.pluginId) : null
+        if (row && typeof row.name === 'string' && row.name.trim()) plugin = row.name.trim()
+      } catch (_) { /* 名称取不到就显示 id */ }
+      const calls = Number.isFinite(estimate.calls) ? estimate.calls : 0
+      const content = amount
+        ? this.$t('pluginPlatform.extractSpendBody', { plugin, calls, amount })
+        : this.$t('pluginPlatform.extractSpendBodyNoAmount', { plugin, calls })
+      return new Promise(resolve => uni.showModal({
+        title: this.$t('pluginPlatform.extractSpendTitle'), content,
+        confirmText: this.$t('pluginPlatform.extractSpendOk'), cancelText: this.$t('common.cancel'),
+        success: answer => resolve(!!(answer && answer.confirm)), fail: () => resolve(false)
+      }))
     },
     clearPreparedDrag() {
       endPluginImDrag(this)
@@ -669,6 +720,11 @@ export default {
           ok: false,
           error: { code: 'experimental_not_allowed', message: L('实验方法仅对本机开发安装的插件开放：', 'Experimental methods are only available to locally dev-installed plugins: ') + method }
         }
+      }
+      if (/^(docs|extract)\./.test(method) || method === 'ai.status' || method === 'ai.signIn') {
+        const bridge = this.docsBridge()
+        const handled = bridge && await bridge.request(method, params)
+        if (handled) return handled
       }
       switch (method) {
         case 'ui.openWorkspace': {
@@ -836,7 +892,7 @@ export default {
         case 'files.list':
           if (!this.hasPermission('file_read')) return this.denied('file_read')
           return { ok: true, result: { files: (await this.listProjectFiles()).map(f => ({
-            path: f.path, name: f.name, size: f.size
+            id: String(f.id), path: f.path, name: f.name, size: f.size
           })) } }
 
         case 'files.read':
@@ -948,11 +1004,14 @@ export default {
 
         case 'ui.openFile': {
           if (!this.hasPermission('file_read')) return this.denied('file_read')
+          // { fileId } 与 { path } 二选一（fileId 优先）：都按当前项目文件清单解析，清单外一律 not_found
+          const byId = params.fileId != null && params.fileId !== ''
+          const fileId = byId ? String(params.fileId) : ''
           const path = String(params.path == null ? '' : params.path)
           const generation = this.sessionGeneration
-          const hit = (await this.listProjectFiles()).find(f => f.path === path)
+          const hit = (await this.listProjectFiles()).find(f => byId ? String(f.id) === fileId : f.path === path)
           if (generation !== this.sessionGeneration) return this.staleContext()
-          if (!hit) return { ok: false, error: { code: 'not_found', message: L('文件不存在：', 'File not found: ') + path } }
+          if (!hit) return { ok: false, error: { code: 'not_found', message: L('文件不存在：', 'File not found: ') + (byId ? fileId : path) } }
           // 与 evidence.locate 打开底稿同一条路：工作台监听后走 openFileLinkTarget；
           // 可选 locator（docx/pdf 引文）由编辑器/预览按既有 pendingLocator 链路定位
           uni.$emit('awd:open-evidence-target', { fileId: hit.id, locator: sanitizePluginLocator(params.locator), linkKey: null })

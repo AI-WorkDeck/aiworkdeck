@@ -36,5 +36,9 @@ export default {
   "reopenCheckout": "Buka lagi halaman pembayaran",
   "checkPaymentStatus": "Sudah bayar — periksa sekarang",
   "confirmSubscribe": "Bayar {amount} untuk membuka",
-  "signInRequiredNotice": "Hubungkan akun AI WorkDeck Anda untuk membeli pas"
+  "signInRequiredNotice": "Hubungkan akun AI WorkDeck Anda untuk membeli pas",
+  "extractSpendTitle": "Konfirmasi biaya ekstraksi AI",
+  "extractSpendBody": "{plugin} akan memanggil AI sekitar {calls} kali, dengan perkiraan biaya sekitar {amount}. Jumlah akhir dihitung setelah proses selesai. Mulai ekstraksi?",
+  "extractSpendBodyNoAmount": "{plugin} akan memanggil AI sekitar {calls} kali. Biaya dihitung setelah proses selesai. Mulai ekstraksi?",
+  "extractSpendOk": "Mulai Ekstraksi"
 }

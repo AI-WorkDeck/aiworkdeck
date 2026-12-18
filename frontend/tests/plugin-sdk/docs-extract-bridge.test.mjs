@@ -1,0 +1,152 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// dev-board#2506 PR-B：docs.* / extract.* / ai.status / ai.signIn 宿主桥（utils/pluginDocsBridge.js）。
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createPluginDocsBridge, PLUGIN_DOCS_METHODS } from '../../src/utils/pluginDocsBridge.js'
+
+function fakeApi(overrides = {}) {
+  const calls = []
+  const rec = (name, result) => async (...args) => { calls.push([name, ...args]); return typeof result === 'function' ? result(...args) : result }
+  const api = {
+    listPluginDocs: rec('listPluginDocs', { docs: [] }),
+    createPluginDoc: rec('createPluginDoc', { doc: { id: 'd1' } }),
+    getPluginDoc: rec('getPluginDoc', { doc: { id: 'd1' }, entries: [] }),
+    patchPluginDoc: rec('patchPluginDoc', { version: 2, entries: [] }),
+    renamePluginDoc: rec('renamePluginDoc', {}),
+    deletePluginDoc: rec('deletePluginDoc', {}),
+    startExtractRun: rec('startExtractRun', { runId: 'r1' }),
+    getExtractRun: rec('getExtractRun', { run: { id: 'r1', status: 'awaiting_confirmation' }, files: [] }),
+    getActiveExtractRun: rec('getActiveExtractRun', { run: null, files: [] }),
+    getExtractCells: rec('getExtractCells', { cells: [], maxSeq: 0 }),
+    confirmExtractRun: rec('confirmExtractRun', {}),
+    cancelExtractRun: rec('cancelExtractRun', {}),
+    resumeExtractRun: rec('resumeExtractRun', {}),
+    getExtractPassage: rec('getExtractPassage', { before: 'a', match: 'b', after: 'c' }),
+    getPluginAiStatus: rec('getPluginAiStatus', { ready: true, channel: 'platform' }),
+  }
+  for (const [k, v] of Object.entries(overrides)) api[k] = rec(k, v)
+  return { api, calls }
+}
+
+function bridge({ permissions = ['file_read', 'ai'], projectId = 5, api, confirm = true, signIn = true } = {}) {
+  const dialogs = []
+  const b = createPluginDocsBridge({
+    pluginId: () => 'tabular-review', projectId: () => projectId,
+    hasPermission: name => permissions.includes(name), api,
+    confirmSpend: async run => { dialogs.push(run); return confirm },
+    signIn: async () => signIn,
+  })
+  return { b, dialogs }
+}
+
+test('非本桥方法返回 null，交回 PluginPane 原 switch', async () => {
+  const { api } = fakeApi()
+  const { b } = bridge({ api })
+  for (const m of ['ai.request', 'files.list', 'docs.unknown', 'extract']) assert.equal(await b.request(m, {}), null)
+  assert.ok(PLUGIN_DOCS_METHODS.includes('extract.passage') && PLUGIN_DOCS_METHODS.includes('ai.signIn'))
+})
+
+test('每个方法落到对应 REST，pluginId/projectId 只取宿主值', async () => {
+  const { api, calls } = fakeApi()
+  const { b } = bridge({ api })
+  const spoof = { pluginId: 'evil', projectId: 999 }
+  const cases = [
+    ['docs.list', { kind: 'tabular-review.table', ...spoof }, ['listPluginDocs', 'tabular-review', 5, 'tabular-review.table']],
+    ['docs.create', { name: '表', kind: 'k', ...spoof }, ['createPluginDoc', 'tabular-review', 5, { name: '表', kind: 'k' }]],
+    ['docs.get', { id: 'd1', prefix: 'rv:', limit: 100, ...spoof }, ['getPluginDoc', 'tabular-review', 5, 'd1', { prefix: 'rv:', keys: undefined, after: undefined, limit: 100 }]],
+    ['docs.patch', { id: 'd1', set: { a: { v: [1, null] } }, remove: ['b'], ...spoof }, ['patchPluginDoc', 'tabular-review', 5, 'd1', { set: { a: { v: [1, null] } }, remove: ['b'], ifVersions: undefined }]],
+    ['docs.rename', { id: 'd1', name: 'n', ...spoof }, ['renamePluginDoc', 'tabular-review', 5, 'd1', { name: 'n' }]],
+    ['docs.delete', { id: 'd1', ...spoof }, ['deletePluginDoc', 'tabular-review', 5, 'd1']],
+    ['extract.start', { tableId: 't1', files: ['42'], columns: [{ id: 'c1' }], language: 'zh-CN', ...spoof }, ['startExtractRun', 'tabular-review', 5, { tableId: 't1', files: ['42'], columns: [{ id: 'c1' }], language: 'zh-CN' }]],
+    ['extract.status', { runId: 'r1', ...spoof }, ['getExtractRun', 'tabular-review', 5, 'r1']],
+    ['extract.status', { tableId: 't1' }, ['getActiveExtractRun', 'tabular-review', 5, 't1']],
+    ['extract.results', { tableId: 't1', sinceSeq: 3, limit: 500, ...spoof }, ['getExtractCells', 'tabular-review', 5, 't1', { sinceSeq: 3, limit: 500 }]],
+    ['extract.cancel', { runId: 'r1' }, ['cancelExtractRun', 'tabular-review', 5, 'r1']],
+    ['extract.resume', { runId: 'r1' }, ['resumeExtractRun', 'tabular-review', 5, 'r1']],
+    ['extract.passage', { tableId: 't1', fileId: '42', quote: 'q', occurrence: 2, ...spoof }, ['getExtractPassage', 'tabular-review', 5, { tableId: 't1', fileId: '42', quote: 'q', occurrence: 2 }]],
+    ['ai.status', { ...spoof }, ['getPluginAiStatus', 'tabular-review']],
+  ]
+  for (const [method, params, expected] of cases) {
+    calls.length = 0
+    const out = await b.request(method, params)
+    assert.equal(out.ok, true, method)
+    assert.deepEqual(calls, [expected], method)
+  }
+  assert.deepEqual((await b.request('docs.list', {})).result, { docs: [] })
+  assert.deepEqual((await b.request('extract.cancel', { runId: 'r1' })).result, {})
+})
+
+test('权限：extract.* 需 file_read+ai，ai.* 需 ai，docs.* 不需要', async () => {
+  const { api, calls } = fakeApi()
+  const code = async (permissions, method, params) => (await bridge({ permissions, api }).b.request(method, params)).error?.code
+  assert.equal(await code(['ai'], 'extract.start', { tableId: 't', files: [], columns: [] }), 'permission_denied')
+  assert.equal(await code(['file_read'], 'extract.status', { runId: 'r' }), 'permission_denied')
+  assert.equal(await code(['file_read'], 'ai.status', {}), 'permission_denied')
+  assert.equal(await code(['file_read'], 'ai.signIn', {}), 'permission_denied')
+  assert.equal(calls.length, 0)
+  assert.equal((await bridge({ permissions: [], api }).b.request('docs.list', {})).ok, true)
+  assert.equal((await bridge({ permissions: ['ai'], api }).b.request('ai.status', {})).ok, true)
+})
+
+test('没有项目时 docs/extract 回 no_project；ai.status 不依赖项目', async () => {
+  const { api, calls } = fakeApi()
+  const { b } = bridge({ api, projectId: '' })
+  assert.equal((await b.request('docs.list', {})).error.code, 'no_project')
+  assert.equal((await b.request('extract.status', { runId: 'r' })).error.code, 'no_project')
+  assert.equal(calls.length, 0)
+  assert.equal((await b.request('ai.status', {})).ok, true)
+})
+
+test('错误映射：reason 原样作错误码，run_in_progress 带 runId，其余 invoke_failed', async () => {
+  const reject = err => () => { throw err }
+  let { api } = fakeApi({ patchPluginDoc: reject(Object.assign(new Error('too big'), { reason: 'quota_exceeded' })) })
+  let out = await bridge({ api }).b.request('docs.patch', { id: 'd1', set: {} })
+  assert.deepEqual(out, { ok: false, error: { code: 'quota_exceeded', message: 'too big' } })
+
+  ;({ api } = fakeApi({ listPluginDocs: reject(new Error('Network down')) }))
+  out = await bridge({ api }).b.request('docs.list', {})
+  assert.deepEqual(out, { ok: false, error: { code: 'invoke_failed', message: 'Network down' } })
+
+  ;({ api } = fakeApi({ startExtractRun: { runId: 'r9', inProgress: true } }))
+  out = await bridge({ api }).b.request('extract.start', { tableId: 't1', files: ['1'], columns: [] })
+  assert.equal(out.ok, false)
+  assert.equal(out.error.code, 'run_in_progress')
+  assert.equal(out.error.runId, 'r9')
+  assert.equal(typeof out.error.message, 'string')
+
+  const { b } = bridge({ api })
+  assert.equal((await b.request('docs.patch', { id: 'd1', set: [] })).error.code, 'invalid_params')
+  assert.equal((await b.request('docs.get', { id: '' })).error.code, 'invalid_params')
+  assert.equal((await b.request('extract.status', {})).error.code, 'invalid_params')
+})
+
+test('extract.confirm 先弹宿主费用框；拒绝或状态不对都不调 confirm', async () => {
+  let { api, calls } = fakeApi()
+  let { b, dialogs } = bridge({ api, confirm: false })
+  let out = await b.request('extract.confirm', { runId: 'r1' })
+  assert.equal(out.error.code, 'declined')
+  assert.equal(dialogs.length, 1)
+  assert.ok(!calls.some(c => c[0] === 'confirmExtractRun'))
+
+  ;({ api, calls } = fakeApi({ getExtractRun: { run: { id: 'r1', status: 'running' }, files: [] } }))
+  ;({ b, dialogs } = bridge({ api, confirm: true }))
+  out = await b.request('extract.confirm', { runId: 'r1' })
+  assert.equal(out.error.code, 'invalid_state')
+  assert.equal(dialogs.length, 0)
+  assert.ok(!calls.some(c => c[0] === 'confirmExtractRun'))
+
+  ;({ api, calls } = fakeApi())
+  ;({ b, dialogs } = bridge({ api, confirm: true }))
+  out = await b.request('extract.confirm', { runId: 'r1', pluginId: 'evil' })
+  assert.deepEqual(out, { ok: true, result: {} })
+  assert.equal(dialogs[0].id, 'r1')
+  assert.deepEqual(calls.map(c => c[0]), ['getExtractRun', 'confirmExtractRun'])
+  assert.deepEqual(calls[1], ['confirmExtractRun', 'tabular-review', 5, 'r1'])
+})
+
+test('ai.signIn 就地登录并回 {connected}', async () => {
+  const { api } = fakeApi()
+  assert.deepEqual(await bridge({ api, signIn: true }).b.request('ai.signIn', {}), { ok: true, result: { connected: true } })
+  assert.deepEqual(await bridge({ api, signIn: false }).b.request('ai.signIn', {}), { ok: true, result: { connected: false } })
+})

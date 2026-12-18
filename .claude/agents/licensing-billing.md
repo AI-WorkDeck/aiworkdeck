@@ -115,6 +115,10 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
 
 `AgentOrchestrator` 在回合开始时记录账户指纹，`TrialTurnMeter` 收尾及 `AccountService.reportTrialTurn` 发送前校验归属；发送与 connect/disconnect 使用同一锁，队列中的旧账户回合不得用新账户凭据上报。切账户时保守少计，不在本机扣次。查询复用 `MachineAccountGuard`，server 普通租户不可读机器余额；回合上报仅 `security.local-mode=true` 启用，server 未接 per-user 试用契约前不借机器管理员账户计次。官网 `app/api/account/trial/{route.ts,turns/route.ts}` 已实现 GET 与 POST；本仓旧说明中的“待实现”不是部署状态证据。验证为本地桩与单测，不代表生产账户端到端计费已验证。
 
+## 第三方插件逐份提取的记账路径（dev-board#2506 PR-B）
+
+`service/ai/extraction/ExtractionRunService` 的每次模型调用在池线程里包 `PlatformAiUserScope`，用户是**发起运行的人**（模型与记账 ID 在启动线程取好，池线程不继承），其他成员只能查看，费用全记发起人。每次调用用新增的 `TokenUsageService.recordUsageReturningId(projectId, userId, modelId, usage, null)` 记 `token_usage` 并拿回行 ID，写进 `extraction_run_usage` 关联表；`run.cost.settledCents` = 关联行对账完成后 `token_usage.cost` 之和 × 钱包汇率（含加价，与模型选择器同口径），关联行全部有 cost 或运行结束满 30 分钟（取已对上账的合计）之前为 `null`，界面写「约 X」。地雷：`PlatformUsageAccountant` 按累计差分记账，同一把 key 上并发的调用有的行永远拿不到单独的 cost，所以不能等「全部行都有 cost」，单次运行的结算额是近似值（总额精确）。平台通道不向律师展示 token 数。估算超过 300 次调用时运行停在 `awaiting_confirmation`，由宿主费用框确认（仅发起人可确认或恢复）。地雷：绕开 `PlatformAiUserScope` 会让调用落到机器级 Key 或错误用户头上；`recordUsageReturningId` 是新方法，原 `recordUsage` 行为不变。
+
 ## 关键文件地图
 
 **解锁门（PR-A）**

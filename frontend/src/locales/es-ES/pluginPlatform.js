@@ -36,5 +36,9 @@ export default {
   "reopenCheckout": "Reabrir página de pago",
   "checkPaymentStatus": "Ya pagué — comprobar ahora",
   "confirmSubscribe": "Pagar {amount} para activar",
-  "signInRequiredNotice": "Conecta tu cuenta de AI WorkDeck para adquirir tu pase"
+  "signInRequiredNotice": "Conecta tu cuenta de AI WorkDeck para adquirir tu pase",
+  "extractSpendTitle": "Confirmar el coste de la extracción con IA",
+  "extractSpendBody": "{plugin} llamará a la IA unas {calls} veces, con un coste estimado de unos {amount}. El importe final se liquida al terminar. ¿Iniciar la extracción?",
+  "extractSpendBodyNoAmount": "{plugin} llamará a la IA unas {calls} veces. El coste se liquida al terminar. ¿Iniciar la extracción?",
+  "extractSpendOk": "Iniciar extracción"
 }

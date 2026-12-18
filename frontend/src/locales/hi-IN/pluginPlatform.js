@@ -36,5 +36,9 @@ export default {
   "reopenCheckout": "भुगतान पृष्ठ फिर से खोलें",
   "checkPaymentStatus": "भुगतान पूरा हुआ — अभी जांचें",
   "confirmSubscribe": "अनलॉक करने के लिए {amount} भुगतान करें",
-  "signInRequiredNotice": "पास खरीदने और सिंक करने के लिए AI WorkDeck खाता कनेक्ट करें"
+  "signInRequiredNotice": "पास खरीदने और सिंक करने के लिए AI WorkDeck खाता कनेक्ट करें",
+  "extractSpendTitle": "AI निष्कर्षण की लागत की पुष्टि करें",
+  "extractSpendBody": "{plugin} AI को लगभग {calls} बार कॉल करेगा, अनुमानित लागत लगभग {amount} है। अंतिम राशि प्रक्रिया पूरी होने के बाद तय होगी। निष्कर्षण शुरू करें?",
+  "extractSpendBodyNoAmount": "{plugin} AI को लगभग {calls} बार कॉल करेगा। लागत प्रक्रिया पूरी होने के बाद तय होगी। निष्कर्षण शुरू करें?",
+  "extractSpendOk": "निष्कर्षण शुरू करें"
 }
