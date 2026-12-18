@@ -449,9 +449,7 @@ export default {
   },
   "welcome": {
     "quickChatPlaceholder": "พิมพ์คำถามแล้วกด Enter เพื่อเริ่มแชทชั่วคราว…",
-    "quickChatPlaceholderInProject": "พิมพ์คำถามแล้วกด Enter เพื่อเริ่มแชตใหม่ในโปรเจกต์นี้…",
     "enterChatMode": "เริ่มแชทชั่วคราว",
-    "newChatInProject": "แชตใหม่ในโปรเจกต์นี้",
     "quickNewDocx": "เอกสารเปล่าใหม่",
     "quickNewMd": "Markdown ใหม่",
     "quickChatSend": "ส่ง"

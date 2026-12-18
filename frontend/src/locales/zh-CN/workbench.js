@@ -479,9 +479,7 @@ export default {
   },
   welcome: {
     quickChatPlaceholder: '输入一个问题，按 Enter 开始随手对话…',
-    quickChatPlaceholderInProject: "输入一个问题，按 Enter 在本项目新建对话…",
     enterChatMode: '进入随手对话',
-    newChatInProject: "在本项目新建对话",
     quickNewDocx: '新建空白文稿',
     quickNewMd: '新建 Markdown',
     quickChatSend: '发送',

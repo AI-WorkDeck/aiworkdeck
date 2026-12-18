@@ -449,9 +449,7 @@ export default {
   },
   "welcome": {
     "quickChatPlaceholder": "Ajukan soalan dan tekan Enter untuk memulakan sembang kasual…",
-    "quickChatPlaceholderInProject": "Taip soalan dan tekan Enter untuk memulakan sembang baharu dalam projek ini…",
     "enterChatMode": "Mulakan sembang kasual",
-    "newChatInProject": "Sembang Baharu dalam Projek Ini",
     "quickNewDocx": "Dokumen kosong baharu",
     "quickNewMd": "Markdown baharu",
     "quickChatSend": "Hantar"

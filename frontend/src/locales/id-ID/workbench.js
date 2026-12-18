@@ -449,9 +449,7 @@ export default {
   },
   "welcome": {
     "quickChatPlaceholder": "Ajukan pertanyaan dan tekan Enter untuk memulai obrolan scratch…",
-    "quickChatPlaceholderInProject": "Ketik pertanyaan lalu tekan Enter untuk memulai obrolan baru di proyek ini…",
     "enterChatMode": "Mulai obrolan scratch",
-    "newChatInProject": "Obrolan Baru di Proyek Ini",
     "quickNewDocx": "Dokumen kosong baru",
     "quickNewMd": "Markdown baru",
     "quickChatSend": "Kirim"

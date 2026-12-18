@@ -449,9 +449,7 @@ export default {
   },
   "welcome": {
     "quickChatPlaceholder": "Faça uma pergunta e pressione Enter para iniciar um chat livre…",
-    "quickChatPlaceholderInProject": "Digite uma pergunta e pressione Enter para iniciar um novo chat neste projeto…",
     "enterChatMode": "Iniciar chat livre",
-    "newChatInProject": "Novo chat neste projeto",
     "quickNewDocx": "Novo documento em branco",
     "quickNewMd": "Novo Markdown",
     "quickChatSend": "Enviar"
