@@ -133,6 +133,10 @@ public class AgentOrchestrator {
     static final String PLAN_MODE_TOOL_REFUSAL = "Error: PLAN mode permits only read-only tools until the user approves "
             + "the plan. Nothing was changed. Output the implementation_plan artifact and stop; execution starts when "
             + "the user clicks Proceed.";
+    /** 用户本句明确说了不改文件（dev-board#2531）：写入类工具不下发、不分发，回给模型的说明。 */
+    static final String NO_EDIT_TOOL_REFUSAL = "Error: The user said not to change the file in this message, so no write "
+            + "tool runs in this turn. Nothing was changed. Answer in text only; if a change would help, describe it and "
+            + "let the user ask for it in a later message.";
     static final int STREAM_RECOVERY_LIMIT = 256 * 1024;
     static final int EXECUTION_LOG_LIMIT = 512 * 1024;
     static final String STREAM_TRUNCATED_MARKER =
@@ -1815,6 +1819,40 @@ public class AgentOrchestrator {
                     + "|\\b(?:don'?t|do not|without)\\s+(?:(?:use|using|call|calling|run|running)\\s+)?(?:any\\s+)?tools?\\b",
             java.util.regex.Pattern.CASE_INSENSITIVE);
 
+    /**
+     * 用户本句明确说不改文件（「先不要改文件」「不改文档，只列问题」「don't edit the document yet」，dev-board#2531）。
+     * 只认「不改 + 文件/文档类宾语」且这个宾语就是分句的结尾——「不要修改协议第3条以外的内容」「不要改其他条款」
+     * 是在限定改动范围，不算；同句提到修订/批注（「不要直接改原文，用修订标出来」）也不算，那是要改，只是换个方式。
+     */
+    private static final java.util.regex.Pattern FORBIDS_EDIT = java.util.regex.Pattern.compile(
+            "(?<!要)(?:不要|不用|别|勿|请勿|无需|不需要|不必|禁止|暂不|不)(?:要)?(?:直接|先|再)?"
+                    + "(?:改动|改|修改|动|编辑|改写|写入)(?:任何)?(?:这份|这个|该|本|原)?"
+                    + "(?:文件|文档|原文|原件|原稿|正文|合同|协议|稿子|底稿)(?=\\s*(?:[。！？!?，,；;、.]|$))"
+                    + "|不(?:做|作)任何(?:修改|改动)"
+                    + "|\\b(?:don'?t|do not|please don'?t|no need to)\\s+(?:edit|modify|change|touch|alter|revise|update)\\s+"
+                    + "(?:the|this|that|any|my|our)?\\s*(?:file|document|doc|draft|contract|agreement)s?\\b"
+                    + "(?=\\s*(?:[.,;!?]|$|yet\\b|for now\\b))"
+                    + "|\\b(?:don'?t|do not)\\s+make\\s+(?:any\\s+)?(?:edits|changes)\\b(?=\\s*(?:[.,;!?]|$|yet\\b|for now\\b|to\\s+(?:the|this)\\s+(?:file|document)))",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static final java.util.regex.Pattern REVISION_MODE = java.util.regex.Pattern.compile(
+            "修订|批注|红线|\\b(?:track(?:ed)?\\s+changes|redline|comments?)\\b", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /** 用户本句明确不让改文件：本轮只给只读工具，写入一律不执行（dev-board#2531）。 */
+    static boolean forbidsEdits(String userMessage) {
+        return userMessage != null && FORBIDS_EDIT.matcher(userMessage).find()
+                && !REVISION_MODE.matcher(userMessage).find();
+    }
+
+    /** 本轮只能用只读工具：PLAN 模式计划待批准（dev-board#1978），或用户本句说了不改文件（dev-board#2531）。 */
+    static boolean readOnlyTurn(AgentMode agentMode, RunGuard guard) {
+        return agentMode == AgentMode.PLAN || (guard != null && forbidsEdits(guard.userMessage));
+    }
+
+    /** 只读轮次里写入工具被拦下时回给模型的说明。 */
+    static String readOnlyTurnRefusal(AgentMode agentMode) {
+        return agentMode == AgentMode.PLAN ? PLAN_MODE_TOOL_REFUSAL : NO_EDIT_TOOL_REFUSAL;
+    }
+
     /** 用户明确不让用工具时，零工具的回答是照办，不催调工具、也不判「声称改了」（dev-board#2136）。 */
     static boolean forbidsTools(String userMessage) {
         return userMessage != null && FORBIDS_TOOLS.matcher(userMessage).find();
@@ -1837,7 +1875,7 @@ public class AgentOrchestrator {
         if (guard == null || content == null) return false;
         if (guard.toolsSucceeded.stream().anyMatch(isReadOnly.negate())) return false;
         if (guard.userMessage == null || !EDIT_REQUEST.matcher(guard.userMessage).find()
-                || forbidsTools(guard.userMessage)) return false;
+                || forbidsTools(guard.userMessage) || forbidsEdits(guard.userMessage)) return false;
         String prose = CLAIM_NOISE.matcher(content).replaceAll(" ");
         java.util.regex.Matcher claim = EDIT_CLAIM.matcher(prose);
         while (claim.find()) {
@@ -1855,12 +1893,25 @@ public class AgentOrchestrator {
      * 用户要看项目里<b>现有的</b>事项（「有哪些事项」「事项按日期列一下」）。「列一个尽调任务清单」「整理清单、拆成子任务」
      * 是让 AI 起草，不算——所以不认单字「列」和「清单」。
      */
-    private static final java.util.regex.Pattern LIST_REQUEST = java.util.regex.Pattern.compile(
-            "(?:列出|列一下|有哪些|有什么)[^。！？\\n]{0,8}?(?:事项|日程|待办|期限|截止)"
-                    + "|(?:事项|日程|待办|期限|任务)[^。！？\\n]{0,8}?(?:列出|列一下|有哪些|有什么)"
-                    + "|\\b(?:list|show)(?:\\s+(?:me|all|the|my|our|current|existing|open|project|remaining))*\\s+(?:tasks|to-?dos|deadlines|events|schedule)\\b"
-                    + "|\\bwhat\\s+(?:tasks|deadlines|events)\\b",
-            java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static final java.util.regex.Pattern LIST_REQUEST = listRequest("事项|日程|待办|期限|截止", "事项|日程|待办|期限|任务",
+            "tasks|to-?dos|deadlines|events|schedule", "tasks|deadlines|events");
+    /**
+     * 开着文档时「期限 / 截止 / 任务」多半说的是文档里的条款（「审阅许可范围、地域、期限和分许可条款，列出不一致的地方」，
+     * dev-board#2532），只认事项 / 日程 / 待办。
+     */
+    private static final java.util.regex.Pattern LIST_REQUEST_WITH_DOC = listRequest("事项|日程|待办", "事项|日程|待办",
+            "to-?dos|events|schedule", "events");
+
+    // 名词与「列出」之间不跨分句：逗号、分号、冒号、顿号隔开的是两件事（dev-board#2532）
+    private static java.util.regex.Pattern listRequest(String verbFirst, String nounFirst, String enList, String enWhat) {
+        String gap = "[^。！？，,；;：:、\\n]{0,8}?";
+        return java.util.regex.Pattern.compile(
+                "(?:列出|列一下|有哪些|有什么)" + gap + "(?:" + verbFirst + ")"
+                        + "|(?:" + nounFirst + ")" + gap + "(?:列出|列一下|有哪些|有什么)"
+                        + "|\\b(?:list|show)(?:\\s+(?:me|all|the|my|our|current|existing|open|project|remaining))*\\s+(?:" + enList + ")\\b"
+                        + "|\\bwhat\\s+(?:" + enWhat + ")\\b",
+                java.util.regex.Pattern.CASE_INSENSITIVE);
+    }
 
     /**
      * 用户要列事项，本轮却没有成功调用 task_list：返回一次性纠正（只给模型看）；其余 null。
@@ -1868,7 +1919,8 @@ public class AgentOrchestrator {
      */
     static String relistNudgeIfNeeded(RunGuard guard, AgentMode agentMode) {
         if (guard == null || agentMode == AgentMode.ASK || guard.relistNudged
-                || guard.userMessage == null || !LIST_REQUEST.matcher(guard.userMessage).find()
+                || guard.userMessage == null
+                || !(guard.activeDocKind == null ? LIST_REQUEST : LIST_REQUEST_WITH_DOC).matcher(guard.userMessage).find()
                 || guard.toolsSucceeded.contains(TASK_LIST_TOOL)) {
             return null;
         }
@@ -3453,7 +3505,9 @@ public class AgentOrchestrator {
             // Track tool executions for history persistence
             StringBuilder executionLog = new StringBuilder(guard.continuationPrefix == null ? "" : guard.continuationPrefix);
             // 记录活跃文档 ID（修改前自动检查点的目标）；每轮一个独立检查点
-            documentCheckpointService.clearForNewRun(conversationId);
+            // 回答确认卡（「恢复文档快照」等）是同一轮的继续，不是新的一轮：先清掉快照，重放的恢复就无物可恢复
+            // （dev-board#2531：点「执行」后报「文档快照恢复失败」）
+            if (pendingCall == null) documentCheckpointService.clearForNewRun(conversationId);
             // 本轮的整段插入去重闸也一并重置（dev-board#464）——闸只在一轮内有效
             editorBridgeService.clearForNewRun(conversationId);
             // dev-board#1097：本轮最初的用户指令（门控）与最初绑定的活跃文档（核验目标）
@@ -3963,8 +4017,8 @@ public class AgentOrchestrator {
                     } else if (agentMode == AgentMode.ASK && !askAllows(req.name())) {
                         result = askModeRefusal(guard != null && guard.assignmentRun);
                         success = false;
-                    } else if (agentMode == AgentMode.PLAN && !toolRegistry.isReadOnlyTool(req.name())) {
-                        result = PLAN_MODE_TOOL_REFUSAL;
+                    } else if (readOnlyTurn(agentMode, guard) && !toolRegistry.isReadOnlyTool(req.name())) {
+                        result = readOnlyTurnRefusal(agentMode);
                         success = false;
                     } else if (confirmationRefusal(req.name(), req.arguments()) != null) {
                         result = confirmationRefusal(req.name(), req.arguments());
@@ -4184,8 +4238,8 @@ public class AgentOrchestrator {
                     } else if (agentMode == AgentMode.ASK && !askAllows(call.toolName())) {
                         result = askModeRefusal(guard != null && guard.assignmentRun);
                         xmlToolSuccess = false;
-                    } else if (agentMode == AgentMode.PLAN && !toolRegistry.isReadOnlyTool(call.toolName())) {
-                        result = PLAN_MODE_TOOL_REFUSAL;
+                    } else if (readOnlyTurn(agentMode, guard) && !toolRegistry.isReadOnlyTool(call.toolName())) {
+                        result = readOnlyTurnRefusal(agentMode);
                         xmlToolSuccess = false;
                     } else if (confirmationRefusal(call.toolName(), call.argsJson()) != null) {
                         result = confirmationRefusal(call.toolName(), call.argsJson());
@@ -5092,8 +5146,8 @@ public class AgentOrchestrator {
             }
             dropIdleCatalog(visible, guard);
             // PLAN 模式在用户批准计划（「执行」按钮以 AGENT 模式另起一轮）之前只给只读工具（dev-board#1978）：
-            // 此前只靠提示词约束，模型照样调写入工具直接改了文件。
-            if (agentMode == AgentMode.PLAN) {
+            // 此前只靠提示词约束，模型照样调写入工具直接改了文件。用户本句说了「不改文件」同理（dev-board#2531）。
+            if (readOnlyTurn(agentMode, guard)) {
                 visible.removeIf(s -> !toolRegistry.isReadOnlyTool(s.name()));
             }
         }
