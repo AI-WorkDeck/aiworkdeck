@@ -64,7 +64,11 @@ function chosenSite(dataDir) {
   }
 }
 
-function manifestUrls(site) {
+// dev-board#2482：国际站在 GitHub 不可达时回落官网更新源，从这个时刻起生效（北京时间零点）。
+// 隐私说明若需提前通知（如 30 天），把它改成新条款的生效日：此前的版本仍只连 GitHub，到点自动开启，无需再发版、也不新增任何远程开关。
+const INTL_MAINLAND_FALLBACK_FROM = Date.parse('2026-12-19T00:00:00+08:00')
+
+function manifestUrls(site, now = Date.now()) {
   if (process.env.CHECKBA_UPDATE_MANIFEST_URL) return [process.env.CHECKBA_UPDATE_MANIFEST_URL]
   // 洁净版只认安装包里标记的自有更新源，绝不回落到标准版的公网源（A3 d，dev-board#1941）
   const buildProfile = require('./build-profile')
@@ -74,7 +78,11 @@ function manifestUrls(site) {
   }
   // 国际站 GitHub 优先；大陆网络下 GitHub 常被重置连接（dev-board#2482），再回落官网镜像。
   // 两处是同一份签名清单、同一把内置公钥验签，回落不改变信任边界。
-  if (site === 'intl') return [DEFAULT_MANIFEST_URLS[1], DEFAULT_MANIFEST_URLS[0]]
+  if (site === 'intl') {
+    return now >= INTL_MAINLAND_FALLBACK_FROM
+      ? [DEFAULT_MANIFEST_URLS[1], DEFAULT_MANIFEST_URLS[0]]
+      : [DEFAULT_MANIFEST_URLS[1]]
+  }
   return DEFAULT_MANIFEST_URLS
 }
 
@@ -196,7 +204,7 @@ function updatesDisabledReason(env = process.env, argv = process.argv) {
 }
 
 function createUpdateService(ctx, hooks = {}) {
-  // ctx: { packaged, dataDir, appVersion }
+  // ctx: { packaged, dataDir, appVersion, now? }（now 只给测试固定时钟用）
   // hooks: { onEvent(evt), extractTar(archive, destDir) => Promise, onLog }
   const state = {
     phase: hooks.initialError ? 'error' : 'idle', // idle | checking | downloading | preparing | ready | error
@@ -268,7 +276,7 @@ function createUpdateService(ctx, hooks = {}) {
   }
 
   async function fetchManifestOnce() {
-    const urls = manifestUrls(chosenSite(ctx.dataDir))
+    const urls = manifestUrls(chosenSite(ctx.dataDir), ctx.now ? ctx.now() : Date.now())
     let lastErr = null
     let allTransient = urls.length > 0
     for (const url of urls) {
@@ -518,4 +526,4 @@ function createUpdateService(ctx, hooks = {}) {
   return { start, stop, check, getState: snapshot, logEvent }
 }
 
-module.exports = { createUpdateService, updatesDisabledReason, fetchUrl, FALLBACK_RATE, UPDATE_PUBKEY_PEM, chosenSite, manifestUrls }
+module.exports = { createUpdateService, updatesDisabledReason, fetchUrl, FALLBACK_RATE, UPDATE_PUBKEY_PEM, chosenSite, manifestUrls, INTL_MAINLAND_FALLBACK_FROM }
