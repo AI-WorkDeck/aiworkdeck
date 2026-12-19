@@ -81,6 +81,9 @@ ENV
 # before --clear-cache so libc-mt is rebuilt from the patched source.
 python3 /root/apply-emscripten-patches.py "$FORK" || die emscripten-patches
 grep -q "emscripten#28186 backport" "$FORK/system/lib/pthread/proxying.c" || die emscripten-patch-missing
+# dev-board#2545: also backport emscripten#26582 (signal before unlocking the sync proxy ctx);
+# the fork's order lets the page main thread signal a caller stack frame that was already reused.
+grep -q "emscripten#26582 backport" "$FORK/system/lib/pthread/proxying.c" || die emscripten-patch-missing-26582
 source "$ROOT/env.sh"
 emcc --clear-cache >/dev/null 2>&1
 mkdir -p /tmp/emtest && cd /tmp/emtest

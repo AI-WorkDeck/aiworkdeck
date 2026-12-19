@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Backport an upstream Emscripten proxying deadlock fix into the allotropia fork.
+"""Backport two upstream Emscripten proxying fixes into the allotropia fork
+(emscripten#28186, r10; emscripten#26582, dev-board#2545 -- see patch_signal_before_unlock).
 
 Usage: apply-emscripten-patches.py <emscripten-fork-dir>
 
@@ -131,24 +132,83 @@ NEW_DO_PROXY = '''  em_task_queue* tasks = get_or_add_tasks_for_thread(q, target
   if (tasks == NULL) {'''
 
 
-def main():
-    if len(sys.argv) != 2:
-        sys.exit('usage: apply-emscripten-patches.py <emscripten-fork-dir>')
-    path = Path(sys.argv[1]) / 'system/lib/pthread/proxying.c'
-    src = path.read_text()
+# dev-board#2545 (2026-12-19): backport emscripten-core/emscripten#26582 ("Signal before
+# unlocking proxy context mutex in emscripten_proxy_finish", upstream 2026-04-01). Every
+# synchronously proxied call (all MEMFS syscalls, devicePixelRatio, ...) keeps its
+# em_proxying_ctx on the CALLER's stack. The fork unlocks ctx->sync.mutex and only then
+# signals ctx->sync.cond. If the caller had not yet entered pthread_cond_wait, it takes the
+# mutex in that gap, sees DONE, returns and reuses that stack; the page main thread then
+# runs pthread_cond_signal on whatever the caller wrote there. musl's __private_cond_signal
+# can then spin on a garbage _c_lock or walk a garbage waiter list and wait forever on its
+# own `ref` counter. The main thread is inside the system proxying queue at that point
+# (recursion guard set), so it serves no other proxied call: the page stops (timers never
+# fire) and every engine thread that needs a syscall queues behind it.
+MARK_FINISH = '/* awd: signal-before-unlock (emscripten#26582 backport) */'
+
+OLD_FINISH = '''    pthread_mutex_lock(&ctx->sync.mutex);
+    ctx->sync.state = DONE;
+    remove_active_ctx(ctx);
+    pthread_mutex_unlock(&ctx->sync.mutex);
+    pthread_cond_signal(&ctx->sync.cond);'''
+
+NEW_FINISH = '''    pthread_mutex_lock(&ctx->sync.mutex);
+    ctx->sync.state = DONE;
+    remove_active_ctx(ctx);
+    ''' + MARK_FINISH + '''
+    // The caller may free ctx (its stack frame) as soon as the mutex is released.
+    pthread_cond_signal(&ctx->sync.cond);
+    pthread_mutex_unlock(&ctx->sync.mutex);'''
+
+OLD_CANCEL = '''    pthread_mutex_lock(&ctx->sync.mutex);
+    ctx->sync.state = CANCELED;
+    pthread_mutex_unlock(&ctx->sync.mutex);
+    pthread_cond_signal(&ctx->sync.cond);'''
+
+NEW_CANCEL = '''    pthread_mutex_lock(&ctx->sync.mutex);
+    ctx->sync.state = CANCELED;
+    // Signal must be first, see emscripten_proxy_finish.
+    pthread_cond_signal(&ctx->sync.cond);
+    pthread_mutex_unlock(&ctx->sync.mutex);'''
+
+
+def patch_no_alloc_under_lock(src):
     if MARK in src:
         if OLD_DO_PROXY in src:
             sys.exit('proxying.c: marker present but do_proxy still locks around get_or_add')
-        print('proxying.c: already patched')
-        return
+        print('proxying.c: emscripten#28186 backport already present')
+        return src
     for name, old in (('get_or_add_tasks_for_thread', OLD_GET_OR_ADD), ('do_proxy', OLD_DO_PROXY)):
         if src.count(old) != 1:
             sys.exit(f'proxying.c: anchor for {name} found {src.count(old)} times (expected 1); fork changed?')
     src = src.replace(OLD_GET_OR_ADD, NEW_GET_OR_ADD).replace(OLD_DO_PROXY, NEW_DO_PROXY)
     if src.count('get_or_add_tasks_for_thread(q,') != 1:
         sys.exit('proxying.c: unexpected callers of get_or_add_tasks_for_thread')
-    path.write_text(src)
     print('proxying.c: patched (emscripten#28186 backport)')
+    return src
+
+
+def patch_signal_before_unlock(src):
+    if MARK_FINISH in src:
+        if OLD_FINISH in src or OLD_CANCEL in src:
+            sys.exit('proxying.c: signal-before-unlock marker present but an unlock-then-signal remains')
+        print('proxying.c: emscripten#26582 backport already present')
+        return src
+    for name, old in (('emscripten_proxy_finish', OLD_FINISH), ('cancel_ctx', OLD_CANCEL)):
+        if src.count(old) != 1:
+            sys.exit(f'proxying.c: anchor for {name} found {src.count(old)} times (expected 1); fork changed?')
+    src = src.replace(OLD_FINISH, NEW_FINISH).replace(OLD_CANCEL, NEW_CANCEL)
+    print('proxying.c: patched (emscripten#26582 backport)')
+    return src
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit('usage: apply-emscripten-patches.py <emscripten-fork-dir>')
+    path = Path(sys.argv[1]) / 'system/lib/pthread/proxying.c'
+    src = path.read_text()
+    out = patch_signal_before_unlock(patch_no_alloc_under_lock(src))
+    if out != src:
+        path.write_text(out)
 
 
 if __name__ == '__main__':
