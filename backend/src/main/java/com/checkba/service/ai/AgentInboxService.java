@@ -303,6 +303,12 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
         if (!AskUserQuestion.isAnswerMessage(answer)) return null;
         var match = java.util.regex.Pattern.compile("^\\s*<ask_user_answer\\s+id=\"([^\"]+)\"\\s*>").matcher(answer);
         if (!match.find()) return null;
+        return takePendingCallByQuestionId(conversationId, projectId, userId, match.group(1));
+    }
+
+    /** 按 questionId 原子取走并清除挂起调用（交办确定性确认接口与普通确认回复共用，防双击重复执行）。 */
+    public PendingCall takePendingCallByQuestionId(String conversationId, Long projectId, Long userId, String questionId) {
+        if (conversationId == null || conversationId.isBlank() || questionId == null || questionId.isBlank()) return null;
         synchronized (conversationLock(conversationId)) {
             var rows = repository.findByConversationIdOrderByPositionAscCreatedAtAsc(conversationId).stream()
                     .sorted(Comparator.comparing(AgentInboxItem::getUpdatedAt)).toList();
@@ -312,7 +318,7 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
                         || !Objects.equals(userId, row.getUserId())) continue;
                 try {
                     var json = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(row.getRequestJson());
-                    if (!match.group(1).equals(json.path("_pendingCallQuestionId").asText())) continue;
+                    if (!questionId.equals(json.path("_pendingCallQuestionId").asText())) continue;
                     PendingCall call = mapper.treeToValue(json.get("_pendingCall"), PendingCall.class);
                     json.remove(List.of("_pendingCallQuestionId", "_pendingCall"));
                     row.setRequestJson(mapper.writeValueAsString(json));

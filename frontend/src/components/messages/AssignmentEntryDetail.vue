@@ -204,6 +204,7 @@ export default {
 </script>
 
 <style scoped>
+.aed { padding-bottom: 8px; }
 .aed-source { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; color: var(--awd-text-2); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 .aed-state { font-size: 11px; padding: 3px 9px; border-radius: var(--awd-radius-sm, 4px); background: var(--awd-bg); color: var(--awd-text-2); }
 .aed-state.is-pending { color: var(--awd-accent-text); background: var(--awd-accent-wash); }
@@ -213,12 +214,12 @@ export default {
 .aed-needs { margin-top: 16px; }
 .aed-note { margin: 12px 0 0; font-size: 13px; line-height: 1.8; color: var(--awd-text-2); }
 .aed-status { margin: 20px 0 0; font-size: 12px; color: var(--awd-text-2); }
-.aed-file { display: flex; align-items: center; gap: 8px; width: 100%; margin: 16px 0 0; padding: 8px 10px; box-sizing: border-box; border: 1px solid var(--awd-border-subtle); border-radius: var(--awd-radius-md, 6px); background: var(--awd-bg); color: var(--awd-accent-text); font: inherit; font-size: 13px; text-align: start; cursor: pointer; }
+.aed-file { display: flex; align-items: flex-start; gap: 8px; width: 100%; margin: 16px 0 0; padding: 10px 12px; box-sizing: border-box; border: 0; border-radius: var(--awd-radius-md, 6px); background: var(--awd-bg); color: var(--awd-accent-text); font: inherit; font-size: 13px; text-align: start; cursor: pointer; }
 .aed-file::after { border: 0; }
 .aed-file:hover { background: var(--awd-surface-2); }
 .aed-file:disabled { cursor: default; opacity: .6; }
-.aed-file svg { width: 16px; height: 16px; flex: none; }
-.aed-file-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.aed-file svg { width: 16px; height: 16px; flex: none; margin-top: 2px; }
+.aed-file-name { min-width: 0; flex: 1; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .aed-remarks { margin: 16px 0 0; padding: 10px 12px; border-radius: var(--awd-radius-md, 6px); background: var(--awd-bg); }
 .aed-remarks-label { margin: 0; font-size: 12px; color: var(--awd-text-2); }
 .aed-remarks-text { margin: 4px 0 0; font-size: 13px; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }

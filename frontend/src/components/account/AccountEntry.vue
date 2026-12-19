@@ -31,9 +31,12 @@
       <view class="account-avatar is-pending"></view>
     </view>
     <template v-else>
+    <!-- Dedicated top-bar Message Center button (dev-board#2509 Round-2 P1): always visible (signed-in & signed-out),
+         separate from the user profile avatar so unread alerts never hide on the profile icon. -->
     <view
-      v-if="!signedIn && !clientView"
-      class="account-entry-btn signed-out-messages"
+      v-if="!clientView"
+      class="account-entry-btn header-messages-btn"
+      :class="{ 'signed-out-messages': !signedIn, 'has-unread': showMessageBadge }"
       role="button"
       tabindex="0"
       :title="messageHint || $t('messageCenter.title')"
@@ -43,8 +46,8 @@
       @keydown.space.stop.prevent="emitAndClose('messages')"
     >
       <svg class="account-message-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <path d="M20 11.5a8 8 0 0 1-8 8 8.4 8.4 0 0 1-3.5-.8L4 20l1.3-4.5a8.4 8.4 0 0 1-.8-3.5 8 8 0 1 1 15.5-.5Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
-        <path d="M8.5 11.5h7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+        <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="M13.73 21a2 2 0 0 1-3.46 0" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
       </svg>
       <text v-if="showMessageBadge" class="account-message-badge" :class="{ 'is-partial': messagePartial }">{{ messageBadgeText }}</text>
     </view>
@@ -76,8 +79,7 @@
           <image v-if="avatarUrl" :src="avatarUrl" class="account-avatar-img" />
           <AvatarInitial v-else :name="displayName" text-class="account-avatar-text" />
         </view>
-        <text v-if="showMessageBadge" class="account-message-badge" :class="{ 'is-partial': messagePartial }">{{ messageBadgeText }}</text>
-        <view v-if="attention" class="account-attention-dot" :class="{ 'with-message-badge': showMessageBadge }"></view>
+        <view v-if="attention" class="account-attention-dot"></view>
       </template>
       <template v-else>
         <svg class="account-entry-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -255,14 +257,16 @@ export default {
   outline-offset: 3px;
 }
 
-.signed-out-messages {
-  width: 26px;
+.header-messages-btn {
+  width: 28px;
   height: 26px;
-  margin-right: 8px;
+  margin-inline-end: 8px;
   border-radius: var(--awd-radius-sm, 4px);
   color: var(--awd-text-2);
+  transition: color 0.15s ease, background-color 0.15s ease;
 
   &:hover { color: var(--awd-accent-text); background: var(--awd-surface-2); }
+  &.has-unread { color: var(--awd-accent-text); }
 }
 
 .signed-out-settings {

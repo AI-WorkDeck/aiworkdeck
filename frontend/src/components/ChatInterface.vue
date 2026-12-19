@@ -287,56 +287,71 @@
       </view>
     </view>
 
-    <!-- 1. Header Actions -->
+    <!-- 1. Header Actions (Round-2 P1: clean two-row header so matter title is never crushed to 5 chars) -->
     <view class="chat-header">
-       <view class="header-left">
-          <text class="project-name-display" :title="projectName">{{ projectName }}</text>
-       </view>
-       <view class="header-actions">
-          <view class="memory-header-btn" @tap="$emit('open-settings', { nav: 'memory' })">{{ $t('chat.memoryButton') }}</view>
-          <view class="icon-btn" @tap="$emit('toggle-history')" :title="$t('workbench.historyConversations')">
-             <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-               <circle cx="12" cy="12" r="9" />
-               <path d="M12 7v5l3 2" />
-             </svg>
-             <view v-if="historyBadge" class="conv-dot header-dot" :class="historyBadge"></view>
+       <view class="chat-header-title-row">
+          <view class="header-left">
+             <text class="project-name-display" :title="projectName">{{ projectName }}</text>
           </view>
-          <!-- 交办（dev-board#2509）：仅桌面端、仅正式项目。拍摄第一轮：文字标签（同「记忆」），带在办条数或「已暂停」；
-               等待 / 运行的点挂在标签上。可见文字就是它的名字；等待的说明只进提示与描述 -->
-          <component :is="'button'" v-if="assignmentsAvailable" type="button" class="memory-header-btn chat-assign-btn"
-                  :title="assignmentsWaiting && !assignmentsRunning ? assignmentsWaiting : $t('assignments.title')"
-                  :aria-description="assignmentsWaiting && !assignmentsRunning ? assignmentsWaiting : (assignmentsLabel.state || null)"
-                  :aria-expanded="assignmentsOpen ? 'true' : 'false'" @click="$emit('toggle-assignments')">{{ assignmentsLabel.text }}<span v-if="assignmentsLabel.state" class="assign-state"> · {{ assignmentsLabel.state }}</span><view v-if="assignmentsRunning || assignmentsWaiting" class="conv-dot header-dot" :class="assignmentsRunning ? 'dot-running' : 'dot-waiting'" aria-hidden="true"></view></component>
-          <view class="icon-btn" @tap="startNewChat" :title="$t('chat.newConversation')">
-             <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-               <path d="M12 5v14M5 12h14" />
-             </svg>
-          </view>
-          <!-- 「⋯」：工作方式、模型、编辑规则、高级设置都收在这里（dev-board#2460 方案 B） -->
-          <view class="chat-more-anchor">
-             <component :is="'button'" type="button" class="icon-btn chat-more-btn" :title="$t('chat.moreMenuTitle')" :aria-label="$t('chat.moreMenuTitle')"
-                     :aria-expanded="showMoreMenu ? 'true' : 'false'" aria-haspopup="dialog" ref="moreBtn" @click="toggleMoreMenu">
-                <svg class="btn-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                  <circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" />
+          <view class="header-window-actions">
+             <view class="icon-btn" @tap="startNewChat" :title="$t('chat.newConversation')">
+                <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 5v14M5 12h14" />
                 </svg>
-             </component>
-             <ChatMoreMenu v-if="showMoreMenu"
-                :mode-id="currentModeId" :local-only="isLocalOnlyProvider"
-                :model-name="currentModelName" :model-groups="modelGroups" :current-model-id="currentModelId"
-                :price-display="modelPriceDisplay" :network-region-basis="networkRegionBasis" :region-limited="modelsRegionLimited" :models-state="modelsState"
-                :suggestion-available="!!chatSuggestions.available" :suggestion-enabled="!!suggestionEnabled"
-                :decision-assist-enabled="!!decisionAssistEnabled" :decision-assist-available="decisionAssistAvailable"
-                @close="closeMoreMenuByKey" @set-mode="setModeById" @select-model="selectModel" @retry-models="refreshChangedAiState"
-                @edit-rules="showMoreMenu = false; openBuiltinWorkflowEditor(contractReviewWorkflow, contractReviewWorkflow?.activeVersionId)"
-                @toggle-suggestion="chatSuggestions.toggle" @toggle-decision-assist="toggleDecisionAssist" />
+             </view>
+             <!-- 「⋯」：工作方式、模型、编辑规则、高级设置都收在这里（dev-board#2460 方案 B） -->
+             <view class="chat-more-anchor">
+                <component :is="'button'" type="button" class="icon-btn chat-more-btn" :title="$t('chat.moreMenuTitle')" :aria-label="$t('chat.moreMenuTitle')"
+                        :aria-expanded="showMoreMenu ? 'true' : 'false'" aria-haspopup="dialog" ref="moreBtn" @click="toggleMoreMenu">
+                   <svg class="btn-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                     <circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" />
+                   </svg>
+                </component>
+                <ChatMoreMenu v-if="showMoreMenu"
+                   :mode-id="currentModeId" :local-only="isLocalOnlyProvider"
+                   :model-name="currentModelName" :model-groups="modelGroups" :current-model-id="currentModelId"
+                   :price-display="modelPriceDisplay" :network-region-basis="networkRegionBasis" :region-limited="modelsRegionLimited" :models-state="modelsState"
+                   :suggestion-available="!!chatSuggestions.available" :suggestion-enabled="!!suggestionEnabled"
+                   :decision-assist-enabled="!!decisionAssistEnabled" :decision-assist-available="decisionAssistAvailable"
+                   @close="closeMoreMenuByKey" @set-mode="setModeById" @select-model="selectModel" @retry-models="refreshChangedAiState"
+                   @edit-rules="showMoreMenu = false; openBuiltinWorkflowEditor(contractReviewWorkflow, contractReviewWorkflow?.activeVersionId)"
+                   @toggle-suggestion="chatSuggestions.toggle" @toggle-decision-assist="toggleDecisionAssist" />
+             </view>
+             <view class="icon-btn" @tap="$emit('close')" :title="$t('common.close')">
+                <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M18 6L6 18M6 6l12 12" />
+                </svg>
+             </view>
           </view>
-          <view class="icon-btn" @tap="$emit('close')" :title="$t('common.close')">
-             <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-               <path d="M18 6L6 18M6 6l12 12" />
-             </svg>
+       </view>
+       <view class="chat-header-tools-row">
+          <view class="header-actions">
+             <!-- 交办（dev-board#2509）：仅桌面端、仅正式项目。带清晰悬停说明与运行状态点 -->
+             <component :is="'button'" v-if="assignmentsAvailable" type="button" class="memory-header-btn chat-assign-btn"
+                     :class="{ 'is-active-work': assignmentsRunning || !!assignmentsWaiting }"
+                     :title="assignmentsWaiting && !assignmentsRunning ? assignmentsWaiting : $t('assignments.header.tooltip')"
+                     :aria-description="assignmentsWaiting && !assignmentsRunning ? assignmentsWaiting : (assignmentsLabel.state || null)"
+                     :aria-expanded="assignmentsOpen ? 'true' : 'false'" @click="$emit('toggle-assignments')">{{ assignmentsLabel.text }}<span v-if="assignmentsLabel.state" class="assign-state"> · {{ assignmentsLabel.state }}</span><view v-if="assignmentsRunning || assignmentsWaiting" class="conv-dot header-dot" :class="assignmentsRunning ? 'dot-running' : 'dot-waiting'" aria-hidden="true"></view></component>
+             <view class="memory-header-btn" @tap="$emit('open-settings', { nav: 'memory' })">{{ $t('chat.memoryButton') }}</view>
+             <view class="icon-btn" @tap="$emit('toggle-history')" :title="$t('workbench.historyConversations')">
+                <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 7v5l3 2" />
+                </svg>
+                <view v-if="historyBadge" class="conv-dot header-dot" :class="historyBadge"></view>
+             </view>
           </view>
        </view>
     </view>
+
+    <!-- Round-2 P0: Persistent compact non-blocking running strip for active standing-assignment work (zero silent wait gap) -->
+    <component :is="'button'" v-if="assignmentsAvailable && assignmentActivityBanner" type="button"
+      class="assign-activity-strip" role="status" aria-live="polite"
+      :title="assignmentActivityBanner.text" @click="$emit('toggle-assignments')">
+      <span class="assign-activity-dot" :class="assignmentActivityBanner.phase === 'running' ? 'is-running' : 'is-waiting'" aria-hidden="true"></span>
+      <span class="assign-activity-text">{{ assignmentActivityBanner.text }}</span>
+      <span v-if="assignmentActivityBanner.elapsed" class="assign-activity-elapsed">{{ assignmentActivityBanner.elapsed }}</span>
+    </component>
 
     <!-- Thinking, tools and replies stay in chronological order in the transcript.
          .message-area 是为钢琴键导航列加的定位层（dev-board#791）：滚动容器自己
@@ -1111,6 +1126,8 @@ import {
 import { createImportBatch, runImportBatch, captureDropEntries, walkDropEntries } from '@/utils/chatImportBatch.js'
 import { attachmentRecord, attachmentsFromHistory, fileListFromBubble } from '@/utils/chatAttachments.js'
 import { formatAskUserAnswer, parseAskUserAnswer } from '@/utils/askUserAnswer.mjs'
+import { confirmAssignmentCard } from '@/services/assignments.js'
+import { errorText } from '@/utils/errorToast.js'
 import { isEnglish } from '@/utils/appLanguage.js'
 import { requireAccount, ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js'
 import { requiresAiAccount } from '@/utils/requireAccountCore.js'
@@ -1167,6 +1184,8 @@ export default {
     assignmentsRunning: { type: Boolean, default: false },
     // 新文件已到、交办稍后开始时那句话（宿主给）；空 = 没在等
     assignmentsWaiting: { type: String, default: '' },
+    // 正在等待/运行中的交办实时摘要：{ phase: 'waiting'|'running', title, target, startedAt, count }
+    assignmentsActivity: { type: Object, default: null },
     // NEW: Current active tab for auto-context injection
     activeTab: {
       type: Object,
@@ -1581,6 +1600,51 @@ export default {
       if (active > 0) return { text: t('assignments.header.active', { count: active }), state: '' }
       return { text: t('assignments.header.label'), state: total > 0 ? t('assignments.header.paused') : '' }
     })
+    // Round-2 P0: live elapsed timer for persistent standing-assignment status strip (zero silent wait gap)
+    const activityNow = ref(Date.now())
+    let activityTimer = null
+    const stopActivityTimer = () => { if (activityTimer) { clearInterval(activityTimer); activityTimer = null } }
+    watch(() => !!props.assignmentsActivity, active => {
+      stopActivityTimer()
+      if (active) {
+        activityNow.value = Date.now()
+        activityTimer = setInterval(() => { activityNow.value = Date.now() }, 1000)
+      }
+    }, { immediate: true })
+    onBeforeUnmount(stopActivityTimer)
+    const parseActivityStart = (value) => {
+      if (!value) return null
+      if (typeof value === 'number') return Number.isFinite(value) ? value : null
+      const s = String(value).trim()
+      const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec(s)
+      if (m && !/[zZ]|[+-]\d{2}:?\d{2}$/.test(s)) {
+        return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6] || 0)).getTime()
+      }
+      const ts = Date.parse(s)
+      return Number.isFinite(ts) ? ts : null
+    }
+    const assignmentActivityBanner = computed(() => {
+      const act = props.assignmentsActivity
+      if (!act) return null
+      const startMs = parseActivityStart(act.startedAt)
+      let elapsed = ''
+      if (startMs != null) {
+        const sec = Math.max(0, Math.floor((activityNow.value - startMs) / 1000))
+        elapsed = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`
+      }
+      let text = ''
+      if (act.phase === 'waiting') {
+        text = act.count === 1 && act.target
+          ? t('assignments.activity.waitingFile', { file: act.target })
+          : t('assignments.activity.waitingMany', { count: act.count || 1 }, act.count || 1)
+      } else {
+        text = act.target
+          ? t('assignments.activity.runningFile', { file: act.target })
+          : t('assignments.activity.runningGeneric', { title: act.title || t('assignments.title') })
+      }
+      if (act.title && !text.includes(act.title)) text += ` · ${act.title}`
+      return { phase: act.phase, text, elapsed }
+    })
     const composerPlaceholder = computed(() => {
       const lead = !isStreaming.value ? t('chat.inputPlaceholder')
         : followUpMode.value === 'queue' ? t('chat.inputPlaceholderQueue') : t('chat.inputPlaceholderSteer')
@@ -1676,6 +1740,7 @@ export default {
     // 刻意不加 immediate：挂载那一刻 currentConversationId 还是 null，立刻回写会把
     // 工作台正要读的那条记录当场抹掉——恢复永远不会发生，而且一点报错都没有。
     watch(currentConversationId, (id) => saveLastConversation(uniStorage, props.projectId, id))
+    watch(currentConversationId, (id) => emit('conversation-changed', id || null), { immediate: true })
 
     // Context Files (for drag-drop file context)
     const contextFiles = ref([])
@@ -3914,6 +3979,8 @@ export default {
     const markAnsweredQuestions = () => {
        let seenLaterUser = false
        let nextUser = null
+       let seenLaterAssistant = false
+       let nextAssistant = null
        for (let i = bubbles.value.length - 1; i >= 0; i--) {
           const b = bubbles.value[i]
           if (b.role === 'USER') { seenLaterUser = true; nextUser = b; continue }
@@ -3927,7 +3994,15 @@ export default {
                    b.question.answer = { selected: parsed.selected, other: parsed.other }
                 }
              }
+          } else if (b.question && b.question.confirmKind === 'assignment' && seenLaterAssistant) {
+             // Round-2 P0: deterministic confirmation card appends assistant reply directly (no noisy user bubble)
+             b.question.answered = true
+             if (!b.question.answer && Array.isArray(b.question.options) && b.question.options.length >= 2) {
+                const cancelled = /^好的，已取消设置这条交办|^Okay,\s*I(?:'ve| have)?\s+cancelled/i.test(String(nextAssistant?.content || '').trim())
+                b.question.answer = { selected: [cancelled ? b.question.options[1] : b.question.options[0]], other: '' }
+             }
           }
+          if (b.role === 'ASSISTANT') { seenLaterAssistant = true; nextAssistant = b }
        }
     }
 
@@ -5458,6 +5533,13 @@ export default {
       } finally { restartResuming = false }
     }
 
+    const focusComposer = () => {
+      nextTick(() => {
+        const el = richInput.value
+        if (el && typeof el.focus === 'function') el.focus()
+      })
+    }
+
     // Expose methods for parent ref access
     expose({
       addFile, loadMessages, loadConversationMetadata, sendExternalPrompt, resumeAfterRestart,
@@ -5465,6 +5547,7 @@ export default {
       startNewChat, menuSetMode, menuStop, menuState,
       uploadLocalFilesAndAddContext,
       handleReviewSubmit, handleReviewState,
+      focusComposer,
       // 计划审阅提交前宿主要比对「开审阅的会话」与当前会话（expose 经 proxyRefs，读到的是值）
       currentConversationId,
     })
@@ -5501,7 +5584,7 @@ export default {
        followLatest, handleMessageScroll, handleHistoryScroll, scrollToBottom, attentionNotice, jumpToAttention,
        historyHasMore, historyLoadingOlder, loadOlderMessages,
        activeTurnKey, handleTurnJump,
-       receiptLabel, inboxStreamIds, inboxRunActive, composerPlaceholder, nowDoingBubble, handleInboxLocate, assignmentsLabel,
+       receiptLabel, inboxStreamIds, inboxRunActive, composerPlaceholder, nowDoingBubble, handleInboxLocate, assignmentsLabel, assignmentActivityBanner,
        contextFiles,
        pendingAudioFiles,
        handleTranscribeAudio,
@@ -5651,15 +5734,70 @@ export default {
           // 开头的消息让模型知道答的是哪一问（后端据此把末位提醒换成「按回答继续」），
           // 用户气泡里只显示所选的那几项（契约 D：displayText）
           if (option && typeof option === 'object' && option.kind === 'ask_user') {
-             const formatted = formatAskUserAnswer(option, { english: isEnglish() })
-             if (!formatted) return
-             // 先把选择记到卡上：发出去的那一刻卡就变只读，高亮要立刻对得上
+             let targetQuestion = null
              for (let i = bubbles.value.length - 1; i >= 0; i--) {
                 const q = bubbles.value[i].question
                 if (q && q.kind === 'ask_user' && q.id === option.id) {
-                   q.answer = { selected: option.selected || [], other: option.other || '' }
+                   targetQuestion = q
                    break
                 }
+             }
+             // Round-2 P0: standing-assignment confirmation card calls deterministic backend save directly
+             // (ZERO LLM turn, $0.00 extra cost, <500 ms, double-click safe)
+             const isAssignmentConfirm = option.confirmKind === 'assignment'
+                || (targetQuestion && targetQuestion.confirmKind === 'assignment')
+             if (isAssignmentConfirm) {
+                if (targetQuestion && (targetQuestion.answered || targetQuestion.submitting)) return
+                const picked = (Array.isArray(option.selected) && option.selected[0]) || ''
+                const isConfirm = (targetQuestion && Array.isArray(targetQuestion.options) && picked === targetQuestion.options[0])
+                   || /^(?:确认|確認|Confirm)$/i.test(picked)
+                const decision = isConfirm ? 'CONFIRM' : 'CANCEL'
+                if (targetQuestion) {
+                   targetQuestion.answered = true
+                   targetQuestion.submitting = true
+                   targetQuestion.answer = { selected: option.selected || [], other: '' }
+                }
+                try {
+                   const res = await confirmAssignmentCard({
+                      conversationId: currentConversationId.value,
+                      projectId: props.projectId,
+                      questionId: option.id,
+                      decision,
+                      modelId: currentModelId.value || undefined
+                   })
+                   if (res && res.reply) {
+                      bubbles.value.push({
+                         id: 'assign-confirm-' + Date.now(),
+                         role: 'ASSISTANT',
+                         content: res.reply,
+                         isStreaming: false,
+                         isAssignmentReply: true,
+                         processes: [],
+                         artifacts: [],
+                         timestamp: Date.now()
+                      })
+                      scrollToBottom()
+                   }
+                   if (res && res.status === 'CONFIRMED') {
+                      uni.$emit('awd:assignments-changed', { projectId: props.projectId })
+                   }
+                   emit('refresh-history')
+                } catch (err) {
+                   if (targetQuestion) {
+                      targetQuestion.answered = false
+                      targetQuestion.answer = null
+                   }
+                   uni.showToast({ title: errorText(err, t('assignments.actionFailed')), icon: 'none' })
+                } finally {
+                   if (targetQuestion) targetQuestion.submitting = false
+                }
+                return
+             }
+             const formatted = formatAskUserAnswer(option, { english: isEnglish() })
+             if (!formatted) return
+             // 先把选择记到卡上：发出去的那一刻卡就变只读，高亮要立刻对得上
+             if (targetQuestion) {
+                targetQuestion.answer = { selected: option.selected || [], other: option.other || '' }
              }
              await sendMessage({
                 prompt: formatted.prompt,
@@ -5774,20 +5912,41 @@ export default {
 }
 
 .chat-header {
-  height: 36px;
   border-bottom: 1px solid var(--awd-border-subtle);
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 0 12px;
+  flex-direction: column;
+  padding: 5px 12px 4px;
+  gap: 3px;
   background: var(--awd-surface-2);
   flex-shrink: 0;
+}
+
+.chat-header-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 24px;
+}
+
+.header-window-actions {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 2px;
+  position: relative;
+}
+
+.chat-header-tools-row {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
 }
 
 .header-left {
   flex: 1;
   min-width: 0;
-  margin-right: 8px;
+  margin-inline-end: 6px;
 }
 
 .header-left .project-name-display {
@@ -5795,15 +5954,69 @@ export default {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: var(--awd-font-size-body);
   font-weight: 600;
   color: var(--awd-text);
 }
 
 .header-actions {
   display: flex;
+  align-items: center;
   flex-shrink: 0;
-  gap: 12px;
+  gap: 8px;
   position: relative;
+}
+
+.assign-activity-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 6px 12px;
+  box-sizing: border-box;
+  border: 0;
+  border-bottom: 1px solid var(--awd-border-subtle);
+  background: var(--awd-accent-wash);
+  color: var(--awd-accent-text);
+  font: inherit;
+  font-size: var(--awd-panel-fs);
+  line-height: 1.4;
+  text-align: start;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease;
+}
+.assign-activity-strip::after { border: 0; }
+.assign-activity-strip:hover { background: var(--awd-accent-soft); }
+.assign-activity-strip:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent); outline-offset: -2px; }
+.assign-activity-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--awd-accent);
+  flex-shrink: 0;
+}
+.assign-activity-dot.is-running {
+  animation: conv-dot-pulse 1.2s ease-in-out infinite;
+}
+.assign-activity-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.assign-activity-elapsed {
+  flex-shrink: 0;
+  font-size: var(--awd-panel-fs-meta);
+  color: var(--awd-text-2);
+  font-variant-numeric: tabular-nums;
+}
+.chat-assign-btn.is-active-work {
+  color: var(--awd-accent-text);
+  background: var(--awd-accent-wash);
 }
 .memory-header-btn {
   align-self: center;

@@ -4355,8 +4355,15 @@ public class AgentOrchestrator {
                     // 不是用户要的一步操作，不进过程卡与历史（否则显示成失败步骤、计划标题变红），
                     // 只回喂模型一句「把标签写进回复正文」。
                     boolean replyTagCall = AgentTagProtocol.TAGS.contains(req.name()) && !toolRegistry.hasTool(req.name());
-                    // 把交办当偏好存记忆（走查 W1）：这一步不是律师要的操作，不进过程卡与历史，只把那句话回喂模型
-                    boolean hiddenStep = replyTagCall || standingMemoryRefusal(guard, req.name(), req.arguments()) != null;
+                    // 把交办当偏好存记忆（走查 W1）：这一步不是律师要的操作，不进过程卡与历史，只把那句话回喂模型；
+                    // 交办确认卡（dev-board#2509 Round-2 P1）：提案尚未执行，不冒出「已执行 1 项操作 >」过程条
+                    boolean assignmentProposalGate = com.checkba.service.assignment.AssignmentConfirmation.TOOL.equals(req.name())
+                            && toolRegistry.requiresConfirmation(req.name())
+                            && agentMode != AgentMode.ASK
+                            && agentMode != AgentMode.PLAN
+                            && !(noEditTurn(guard) && changesExistingFile(req.name(), req.arguments()))
+                            && confirmationRefusal(req.name(), req.arguments()) == null;
+                    boolean hiddenStep = replyTagCall || assignmentProposalGate || standingMemoryRefusal(guard, req.name(), req.arguments()) != null;
                     if (!hiddenStep) {
                         sendTextDelta(guard, String.format("<process name=\"%s\"><tool_code>%s(%s)</tool_code></process>",
                                 displayName.replace("\"", "'"), req.name(),
@@ -4706,19 +4713,23 @@ public class AgentOrchestrator {
                         : (toolResult != null && toolResult.tool() != null ? toolResult.tool().displayName()
                                 : LangText.of("工具执行", "Tool execution"));
                     int persistedToolLimit = toolOutputDisplayLimit(call.toolName());
-                    appendBoundedExecutionLog(executionLog, String.format(
-                        "<process name=\"%s\"><tool_code>%s</tool_code><tool_output status=\"%s\">%s</tool_output></process>\n",
-                        processNameForLog, AgentTagProtocol.escape(truncate(code, persistedToolLimit)), statusPrefix,
-                        AgentTagProtocol.escape(truncate(result, persistedToolLimit))));
+                    boolean hideXmlAssignmentGate = xmlConfirmGate != null
+                            && com.checkba.service.assignment.AssignmentConfirmation.TOOL.equals(call.toolName());
+                    if (!hideXmlAssignmentGate) {
+                        appendBoundedExecutionLog(executionLog, String.format(
+                            "<process name=\"%s\"><tool_code>%s</tool_code><tool_output status=\"%s\">%s</tool_output></process>\n",
+                            processNameForLog, AgentTagProtocol.escape(truncate(code, persistedToolLimit)), statusPrefix,
+                            AgentTagProtocol.escape(truncate(result, persistedToolLimit))));
 
-                    // Emit explicit tool_output for frontend parser with status attribute
-                    // NOTE: Do NOT wrap in <process> - the tool_output belongs to the existing process
-                    // that contained the tool_code.
-                    String toolOutputXml = String.format("<tool_output status=\"%s\">%s</tool_output>",
-                        statusPrefix, AgentTagProtocol.escape(result));
-                    // 走 sendTextDelta 而不是自己拼 JSON：此处原来的手写转义漏了反斜杠，
-                    // 输出里带 Windows 路径或 JSON 字符串时整条 text_delta 在前端 JSON.parse 失败
-                    sendTextDelta(guard, toolOutputXml);
+                        // Emit explicit tool_output for frontend parser with status attribute
+                        // NOTE: Do NOT wrap in <process> - the tool_output belongs to the existing process
+                        // that contained the tool_code.
+                        String toolOutputXml = String.format("<tool_output status=\"%s\">%s</tool_output>",
+                            statusPrefix, AgentTagProtocol.escape(result));
+                        // 走 sendTextDelta 而不是自己拼 JSON：此处原来的手写转义漏了反斜杠，
+                        // 输出里带 Windows 路径或 JSON 字符串时整条 text_delta 在前端 JSON.parse 失败
+                        sendTextDelta(guard, toolOutputXml);
+                    }
 
                     if (xmlAskUser != null) {
                         if (xmlIndex + 1 < xmlCalls.size()) {

@@ -93,9 +93,10 @@ test('Chrome avatar and signed-out entries open the singleton with mouse and key
   const page = await browser.newPage(), errors = []
   page.on('pageerror', error => errors.push(error.message))
   await page.goto(`http://127.0.0.1:${server.address().port}`)
-  await page.waitForSelector('.account-message-badge')
-  assert.equal(await page.$eval('.account-message-badge', element => element.textContent), '7')
-  assert.ok(await page.$('.account-attention-dot.with-message-badge'))
+  await page.waitForSelector('.header-messages-btn .account-message-badge')
+  assert.equal(await page.$eval('.header-messages-btn .account-message-badge', element => element.textContent), '7')
+  assert.ok(await page.$('.avatar-btn .account-attention-dot'))
+  assert.equal(await page.$('.avatar-btn .account-message-badge'), null, 'unread badge sits on dedicated Message Center button, not user avatar')
   await page.click('.avatar-btn')
   assert.equal(await page.$eval('.avatar-menu-item', element => element.classList.contains('avatar-menu-messages')), true)
   const output=process.env.MESSAGE_SCREENSHOT_DIR || '/tmp/message-center-review'; mkdirSync(output,{recursive:true})

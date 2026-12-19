@@ -45,7 +45,7 @@
         <MessageConversationPane v-if="selectedConversation && current" :conversation="selectedConversation" :messages="current.messages" :pending-messages="current.pending" :draft="current.draft" :self-id="selectedConversation.sourceId === 'dd-client' ? current.selfId : selfId" :loading="current.loading" :has-more="current.hasMore" :error="current.error" :agent-status="current.status" :agent-busy="isAgentBusy(current)" :failures="Object.values(current.failures)" :can-reply="!!lastOwnMessage(current)" @back="selection = ''" @draft="current.draft = $event" @send="sendMessage" @retry-send="sendMessage($event)" @older="loadMessages(selectedConversation, true)" @reply="askAssistant" @retry-reply="requestReply(selectedConversation, $event)" @private="openPrivate" @invite="createInvite" @download="downloadAttachment" />
         <article v-else-if="selectedNotice" class="notice-detail">
           <button class="notice-back" @click="selection = ''">{{ $t('messageCenter.back') }}</button>
-          <div v-if="selectedNotice.sourceId === 'assignment'" class="notice-paper">
+          <div v-if="selectedNotice.sourceId === 'assignment'" class="notice-paper is-assignment">
             <AssignmentEntryDetail :notice="selectedNotice" :opening="opening" :can-open-assignments="!!openAssignments" @open-file="openNotice" @open-assignments="openAssignments && openAssignments($event)" @decided="onAssignmentDecided(selectedNotice, $event)" />
             <p v-if="noticeError" class="center-error" role="alert"><span>{{ noticeError }}</span><button v-if="noticeNeedsProject && openProjects" @click="openProjects()">{{ $t('messageCenter.openProjects') }}</button></p>
           </div>
@@ -364,7 +364,7 @@ export default {
 .refresh-button svg { width: 15px; height: 15px; }
 .spinning { animation: refresh-spin 1s linear infinite; }
 @keyframes refresh-spin { to { transform: rotate(360deg); } }
-.center-body { display: grid; grid-template-columns: clamp(270px, 32%, 340px) minmax(0, 1fr); min-height: 0; flex: 1; }
+.center-body { display: grid; grid-template-columns: clamp(270px, 32%, 340px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-height: 0; flex: 1; overflow: hidden; }
 .center-list { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--awd-border-subtle); }
 .center-tabs { display: flex; gap: 4px; padding: var(--awd-space-4, 16px) var(--awd-space-3, 12px) 0; }
 .center-tabs button { display: flex; align-items: center; justify-content: center; flex: 1; gap: 5px; padding: 7px 4px; background: transparent; border-color: transparent; white-space: nowrap; }
@@ -402,7 +402,7 @@ export default {
 .row-pending.is-failed { color: var(--awd-danger-text); }
 .unread-count { font-size: 10px; min-width: 17px; text-align: center; border-radius: 10px; padding: 0 4px; background: var(--awd-accent); color: var(--awd-text-on-accent); flex: none; }
 .unread-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--awd-accent); flex: none; }
-.center-detail { position: relative; min-width: 0; min-height: 0; background: var(--awd-bg); }
+.center-detail { position: relative; min-width: 0; min-height: 0; height: 100%; overflow: hidden; background: var(--awd-bg); }
 .center-placeholder { height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 28px; box-sizing: border-box; text-align: center; color: var(--awd-text-2); }
 .placeholder-icon { display: grid; place-items: center; width: 60px; height: 60px; background: var(--awd-surface); border: 1px solid var(--awd-border-subtle); border-radius: var(--awd-radius-lg, 10px); margin-bottom: 20px; color: var(--awd-accent-text); }
 .placeholder-icon svg { width: 28px; height: 28px; }
@@ -421,8 +421,9 @@ export default {
 .create-form { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 12px; }
 .create-form input { width: 100%; }
 .list-loading { padding: 0 16px; color: var(--awd-text-2); font-size: 12px; }
-.notice-detail { padding: var(--awd-space-7, 28px); overflow: auto; box-sizing: border-box; height: 100%; }
+.notice-detail { padding: var(--awd-space-7, 28px) var(--awd-space-7, 28px) var(--awd-space-10, 48px); overflow: auto; box-sizing: border-box; height: 100%; }
 .notice-paper { max-width: 720px; margin: 0 auto; padding: var(--awd-space-8, 32px); border: 1px solid var(--awd-border-subtle); border-radius: var(--awd-radius-lg, 10px); background: var(--awd-surface); }
+.notice-paper.is-assignment { border: 0; }
 .notice-source { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; color: var(--awd-text-2); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 .notice-detail h3 { font-size: 22px; font-weight: 600; line-height: 1.5; margin: 18px 0 12px; overflow-wrap: anywhere; }
 .notice-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 11px; color: var(--awd-text-3); line-height: 1.7; overflow-wrap: anywhere; }
@@ -452,7 +453,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 input::placeholder { color: var(--awd-text-3); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @container message-center (max-width: 620px) {
-  .center-body { grid-template-columns: minmax(0, 1fr); }
+  .center-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
   .center-list { border-right: 0; }
   .center-body:not(.has-selection) .center-detail { display: none; }
   .center-body.has-selection .center-list { display: none; }

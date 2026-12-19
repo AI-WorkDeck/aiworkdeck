@@ -63,7 +63,9 @@ public final class AssignmentConfirmation {
         options.add(new JSONObject().set("label", LangText.of(CONFIRM_ZH, CONFIRM_EN)).set("description", ""));
         options.add(new JSONObject().set("label", LangText.of(CANCEL_ZH, CANCEL_EN)).set("description", ""));
         // 卡片标题上限 16 字（AskUserQuestion.MAX_HEADER_CHARS），英文放不下「Standing instruction」，正文首句补上
-        return AskUserQuestion.of(q, options.toString(), false, LangText.of("交办", "Instruction"), id).withoutOther();
+        return AskUserQuestion.of(q, options.toString(), false, LangText.of("交办", "Instruction"), id)
+                .withoutOther()
+                .withConfirmKind("assignment");
     }
 
     /** "$5.00" / "¥30.00"。 */
