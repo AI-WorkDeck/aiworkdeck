@@ -3,7 +3,7 @@
 
 export default {
   tabName: '團隊知識庫',
-  railLabel: '團隊知識庫',
+  railLabel: "知識庫",
   teamVault: '團隊知識庫',
   newNote: '新增筆記',
   newFolder: '新增資料夾',

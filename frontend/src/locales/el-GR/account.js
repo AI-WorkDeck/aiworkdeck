@@ -288,6 +288,8 @@ export default {
   "createFolderDesc": "Επιλέξτε μια τοποθεσία και δημιουργήστε έναν νέο φάκελο για να ξεκινήσετε από την αρχή",
   "busyOpeningProject": "Άνοιγμα έργου…",
   "busyOpeningFolder": "Άνοιγμα φακέλου…",
+  "busyOpeningFolderSlow": "Προετοιμασία φακέλου και ιστορικού εκδόσεων… ({seconds} δ.)",
+  "busyEnteringWorkbench": "Άνοιγμα χώρου εργασίας…",
   "busyCreatingProject": "Δημιουργία έργου…",
   "projectNamePlaceholder": "Εισάγετε όνομα έργου",
   "creatingEllipsis": "Δημιουργία…",

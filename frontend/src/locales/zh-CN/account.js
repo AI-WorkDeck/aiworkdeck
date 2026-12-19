@@ -327,6 +327,8 @@ export default {
   createFolderDesc: '选择存放位置并新建一个文件夹，从空白开始工作',
   busyOpeningProject: '正在打开项目…',
   busyOpeningFolder: '正在打开文件夹…',
+  busyOpeningFolderSlow: "正在准备文件夹与版本记录…（{seconds} 秒）",
+  busyEnteringWorkbench: "正在进入工作台…",
   busyCreatingProject: '正在创建项目…',
   projectNamePlaceholder: '请输入项目名称',
   creatingEllipsis: '创建中...',

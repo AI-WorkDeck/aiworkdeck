@@ -288,6 +288,8 @@ export default {
   "createFolderDesc": "위치를 선택하고 새 폴더를 만들어 처음부터 시작하세요",
   "busyOpeningProject": "프로젝트를 여는 중…",
   "busyOpeningFolder": "폴더를 여는 중…",
+  "busyOpeningFolderSlow": "폴더와 버전 기록을 준비하는 중… ({seconds}초)",
+  "busyEnteringWorkbench": "작업 공간을 여는 중…",
   "busyCreatingProject": "프로젝트를 만드는 중…",
   "projectNamePlaceholder": "프로젝트 이름을 입력하세요",
   "creatingEllipsis": "만드는 중…",

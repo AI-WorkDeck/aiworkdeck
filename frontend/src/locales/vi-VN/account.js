@@ -288,6 +288,8 @@ export default {
   "createFolderDesc": "Chọn vị trí và tạo một thư mục mới để bắt đầu từ đầu",
   "busyOpeningProject": "Đang mở dự án…",
   "busyOpeningFolder": "Đang mở thư mục…",
+  "busyOpeningFolderSlow": "Đang chuẩn bị thư mục và lịch sử phiên bản… ({seconds} giây)",
+  "busyEnteringWorkbench": "Đang mở không gian làm việc…",
   "busyCreatingProject": "Đang tạo dự án…",
   "projectNamePlaceholder": "Nhập tên dự án",
   "creatingEllipsis": "Đang tạo…",

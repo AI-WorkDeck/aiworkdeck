@@ -3,7 +3,7 @@
 
 export default {
   tabName: 'Teamkennisbank',
-  railLabel: 'Teamkennisbank',
+  railLabel: "Kennis",
   teamVault: 'Teamkennisbank',
   newNote: 'Nieuwe notitie',
   newFolder: 'Nieuwe map',

@@ -288,6 +288,8 @@ export default {
   "createFolderDesc": "Выберите расположение и создайте новую папку, чтобы начать с нуля",
   "busyOpeningProject": "Открытие проекта…",
   "busyOpeningFolder": "Открытие папки…",
+  "busyOpeningFolderSlow": "Подготовка папки и истории версий… ({seconds} с)",
+  "busyEnteringWorkbench": "Открытие рабочего пространства…",
   "busyCreatingProject": "Создание проекта…",
   "projectNamePlaceholder": "Введите название проекта",
   "creatingEllipsis": "Создание…",

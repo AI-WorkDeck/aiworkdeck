@@ -52,7 +52,7 @@ export function attachInlineReview({ canvas, input, execute, transport, language
   // 的 :root 令牌继承不进来，所以令牌表由 editor.html 自带一份。深浅两套靠
   // html.theme-dark 上的令牌取值切换，这里不再写 .theme-dark 分支。
   const style = doc.createElement('style')
-  style.textContent = `.awd-inline-review{position:fixed;inset:0;z-index:9998;pointer-events:none;font:13px/1.5 system-ui,sans-serif;color:var(--awd-text)}.awd-inline-review button{font:inherit;color:inherit;border:1px solid var(--awd-border);border-radius:6px;background:var(--awd-surface);padding:5px 9px;cursor:pointer}.awd-inline-review button:focus-visible{outline:2px solid var(--awd-accent-text);outline-offset:2px}.awd-ir-ball{pointer-events:auto;position:absolute;left:18px;bottom:64px;display:flex;align-items:center;border:1px solid var(--awd-border);border-radius:999px;background:var(--awd-surface);box-shadow:var(--awd-shadow-md);cursor:pointer;user-select:none}.awd-ir-ball.busy{opacity:.7}.awd-ir-ball.off{opacity:.6}.awd-inline-review .awd-ir-ball button{border:0;background:none;border-radius:999px;padding:6px 9px}.awd-ir-open{display:flex;align-items:center;gap:5px}.awd-ir-more{padding-left:4px!important;opacity:.75}.awd-ir-ball-i{font-weight:600}.awd-ir-ball-n{min-width:17px;padding:0 5px;border-radius:999px;background:var(--awd-accent);color:var(--awd-text-on-accent);font-size:11px;text-align:center}.awd-ir-ball.off .awd-ir-ball-n{background:var(--awd-surface-3);color:var(--awd-text-2)}.awd-ir-autocomplete-state{padding:var(--awd-space-2,8px) var(--awd-space-2,8px) var(--awd-space-1,4px);color:var(--awd-text-2);font-size:var(--awd-font-size-body,13px);border-top:1px solid var(--awd-border)}.awd-ir-preference-error{max-width:20em;padding:var(--awd-space-1,4px) var(--awd-space-2,8px);color:var(--awd-danger-text);font-size:var(--awd-font-size-body,13px)}.awd-ir-menu{pointer-events:auto;position:absolute;display:flex;flex-direction:column;gap:2px;min-width:160px;padding:4px;border:1px solid var(--awd-border);border-radius:8px;background:var(--awd-surface);box-shadow:var(--awd-shadow-md)}.awd-inline-review .awd-ir-menu button{border:0;background:none;text-align:left;white-space:nowrap}.awd-inline-review .awd-ir-menu button:hover{background:var(--awd-surface-2)}.awd-ir-chip{pointer-events:auto;position:absolute;box-shadow:var(--awd-shadow-md);white-space:nowrap}.awd-inline-review .awd-ir-dock{pointer-events:auto;position:absolute;display:flex;align-items:center;justify-content:center;width:${DOCK_WIDTH}px;height:${DOCK_HEIGHT}px;padding:0;border:1px solid var(--awd-border-strong);background:var(--awd-surface);box-shadow:var(--awd-shadow-md);transition:width .12s ease,background-color .12s ease,border-color .12s ease}.awd-inline-review .awd-ir-dock.left{left:0;border-left:0;border-radius:0 12px 12px 0}.awd-inline-review .awd-ir-dock.right{border-right:0;border-radius:12px 0 0 12px}.awd-inline-review .awd-ir-dock:hover{width:${DOCK_WIDTH + 4}px;background:var(--awd-surface-2);border-color:var(--awd-accent-text)}.awd-ir-dock-g{display:block;width:3px;height:20px;border-radius:2px;background:var(--awd-accent-text);transition:height .12s ease}.awd-inline-review .awd-ir-dock:hover .awd-ir-dock-g{height:26px}.awd-ir-dock.has .awd-ir-dock-g{box-shadow:0 0 0 2px var(--awd-accent-soft)}.awd-inline-review [hidden]{display:none!important}`
+  style.textContent = `.awd-inline-review{position:fixed;inset:0;z-index:9998;pointer-events:none;font:13px/1.5 system-ui,sans-serif;color:var(--awd-text)}.awd-inline-review button{font:inherit;color:inherit;border:1px solid var(--awd-border);border-radius:6px;background:var(--awd-surface);padding:5px 9px;cursor:pointer}.awd-inline-review button:focus-visible{outline:2px solid var(--awd-accent-text);outline-offset:2px}.awd-ir-ball{pointer-events:auto;position:absolute;right:${SCROLLBAR_GUTTER + 10}px;bottom:16px;display:flex;align-items:center;border:1px solid var(--awd-border);border-radius:999px;background:var(--awd-surface);box-shadow:var(--awd-shadow-md);cursor:pointer;user-select:none}.awd-ir-ball.busy{opacity:.7}.awd-ir-ball.off{opacity:.6}.awd-inline-review .awd-ir-ball button{border:0;background:none;border-radius:999px;padding:6px 9px}.awd-ir-open{display:flex;align-items:center;gap:5px}.awd-ir-more{padding-left:4px!important;opacity:.75}.awd-ir-ball-i{font-weight:600}.awd-ir-ball-n{min-width:17px;padding:0 5px;border-radius:999px;background:var(--awd-accent);color:var(--awd-text-on-accent);font-size:11px;text-align:center}.awd-ir-ball.off .awd-ir-ball-n{background:var(--awd-surface-3);color:var(--awd-text-2)}.awd-ir-autocomplete-state{padding:var(--awd-space-2,8px) var(--awd-space-2,8px) var(--awd-space-1,4px);color:var(--awd-text-2);font-size:var(--awd-font-size-body,13px);border-top:1px solid var(--awd-border)}.awd-ir-preference-error{max-width:20em;padding:var(--awd-space-1,4px) var(--awd-space-2,8px);color:var(--awd-danger-text);font-size:var(--awd-font-size-body,13px)}.awd-ir-menu{pointer-events:auto;position:absolute;display:flex;flex-direction:column;gap:2px;min-width:160px;padding:4px;border:1px solid var(--awd-border);border-radius:8px;background:var(--awd-surface);box-shadow:var(--awd-shadow-md)}.awd-inline-review .awd-ir-menu button{border:0;background:none;text-align:left;white-space:nowrap}.awd-inline-review .awd-ir-menu button:hover{background:var(--awd-surface-2)}.awd-inline-review .awd-ir-chip{pointer-events:auto;position:absolute;padding:2px 8px;border-radius:999px;font-size:11px;line-height:1.4;box-shadow:var(--awd-shadow-sm);white-space:nowrap}.awd-inline-review .awd-ir-dock{pointer-events:auto;position:absolute;display:flex;align-items:center;justify-content:center;width:${DOCK_WIDTH}px;height:${DOCK_HEIGHT}px;padding:0;border:1px solid var(--awd-border-strong);background:var(--awd-surface);box-shadow:var(--awd-shadow-md);transition:width .12s ease,background-color .12s ease,border-color .12s ease}.awd-inline-review .awd-ir-dock.left{left:0;border-left:0;border-radius:0 12px 12px 0}.awd-inline-review .awd-ir-dock.right{border-right:0;border-radius:12px 0 0 12px}.awd-inline-review .awd-ir-dock:hover{width:${DOCK_WIDTH + 4}px;background:var(--awd-surface-2);border-color:var(--awd-accent-text)}.awd-ir-dock-g{display:block;width:3px;height:20px;border-radius:2px;background:var(--awd-accent-text);transition:height .12s ease}.awd-inline-review .awd-ir-dock:hover .awd-ir-dock-g{height:26px}.awd-ir-dock.has .awd-ir-dock-g{box-shadow:0 0 0 2px var(--awd-accent-soft)}.awd-inline-review [hidden]{display:none!important}`
   doc.head.appendChild(style); (overlayContainer || doc.body).appendChild(root)
   function button(label, action, parent) {
     const b = doc.createElement('button'); b.type = 'button'; b.textContent = label
@@ -84,7 +84,7 @@ export function attachInlineReview({ canvas, input, execute, transport, language
   for (const item of [menuAi, menuRun, menuAutocomplete, menuHide]) item.setAttribute('role', 'menuitem')
   const chip = button('', openPanel, root); chip.className = 'awd-ir-chip'; chip.hidden = true
   // 收起态的把手：一个真 <button>（Tab 走得到、Enter 按得动），点一下展开回原位。
-  const dock = button('', () => request('preferences', { hidden: false }), root); dock.className = 'awd-ir-dock left'; dock.hidden = true
+  const dock = button('', () => request('preferences', { hidden: false }), root); dock.className = 'awd-ir-dock right'; dock.hidden = true
   const dockGrip = doc.createElement('span'); dockGrip.className = 'awd-ir-dock-g'; dock.appendChild(dockGrip)
   function findings() { return visibleFindings(state.findings, null) }
   function currentFindings() { return findings().filter(f => f.paragraphIndex === context?.paragraphIndex && (!f.expectedParagraph || f.expectedParagraph === context.text)) }
@@ -170,29 +170,32 @@ export function attachInlineReview({ canvas, input, execute, transport, language
     const width = ball.offsetWidth || 64, height = ball.offsetHeight || 32, b = viewportBounds()
     return { x: Math.max(b.left + 8, Math.min(pos.x, b.right - width - 8)), y: Math.max(b.top + 8, Math.min(pos.y, b.bottom - height - 8)) }
   }
-  /** 靠边吸附：松手后回到最近的一侧，只保留纵向位置。 */
+  /** 靠边吸附：松手后回到最近的一侧，只保留纵向位置；左侧避开纵标尺、右侧让开滚动条。 */
   function snapPosition(pos) {
     const width = ball.offsetWidth || 64, b = viewportBounds()
     const left = pos.x + width / 2 < b.left + b.width / 2
-    return clampPosition({ x: left ? b.left + 12 : b.right - width - 12, y: pos.y })
+    return clampPosition({ x: left ? b.left + 28 : b.right - width - SCROLLBAR_GUTTER - 8, y: pos.y })
   }
   // 位置用 localStorage：客体页每开一份文档就是一个新 webview（sessionStorage 每次重来），
   // 而浮球摆在哪是跨文档的本机习惯，与 awd_sidebar_collapsed 同一口径。
   function savePosition() { try { if (storageKey && ballPosition) view.localStorage?.setItem(storageKey, JSON.stringify(ballPosition)) } catch {} }
   function placeBall() {
-    if (!ballPosition && bounds) { const b = viewportBounds(); ballPosition = { x: b.left + 18, y: b.bottom - 96 } }
+    if (!ballPosition && bounds) {
+      const b = viewportBounds(), width = ball.offsetWidth || 64, height = ball.offsetHeight || 32
+      ballPosition = { x: b.right - width - SCROLLBAR_GUTTER - 10, y: b.bottom - height - 16 }
+    }
     if (!ballPosition || ball.hidden) return
     ballPosition = clampPosition(ballPosition)
-    ball.style.left = ballPosition.x + 'px'; ball.style.top = ballPosition.y + 'px'; ball.style.bottom = 'auto'
+    ball.style.left = ballPosition.x + 'px'; ball.style.right = 'auto'; ball.style.top = ballPosition.y + 'px'; ball.style.bottom = 'auto'
     if (ball.offsetWidth) ballSize = { width: ball.offsetWidth, height: ball.offsetHeight }
   }
   /**
    * 把手贴在浮球所在那一侧（浮球在右就吸右边），纵向对着浮球的中线；没拖过的浮球
-   * 在默认的左下角，把手也在左下。右侧让开滚动条那一条。
+   * 在默认的右下角（避开左侧纵标尺与页边距），把手也在右下。右侧让开滚动条那一条。
    */
   function placeDock() {
     if (dock.hidden) return
-    const b = viewportBounds(), right = !!ballPosition && ballPosition.x + ballSize.width / 2 >= b.left + b.width / 2
+    const b = viewportBounds(), right = !ballPosition || ballPosition.x + ballSize.width / 2 >= b.left + b.width / 2
     dock.classList.toggle('right', right); dock.classList.toggle('left', !right)
     // 左侧靠 .left 的 left:0；右侧用 right 定位，hover 变宽时向正文一侧长，不压滚动条。
     dock.style.left = right ? '' : b.left + 'px'
@@ -201,8 +204,8 @@ export function attachInlineReview({ canvas, input, execute, transport, language
       const top = ballPosition.y + (ballSize.height - DOCK_HEIGHT) / 2
       dock.style.top = Math.max(b.top + 8, Math.min(top, b.bottom - DOCK_HEIGHT - 8)) + 'px'; dock.style.bottom = 'auto'
     } else {
-      // 与 .awd-ir-ball 的默认 bottom:64px 同一条中线。
-      dock.style.top = 'auto'; dock.style.bottom = (view.innerHeight - b.bottom + Math.max(8, 64 + (ballSize.height - DOCK_HEIGHT) / 2)) + 'px'
+      // 与 .awd-ir-ball 的默认 bottom:16px 同一条中线。
+      dock.style.top = 'auto'; dock.style.bottom = (view.innerHeight - b.bottom + Math.max(8, 16 + (ballSize.height - DOCK_HEIGHT) / 2)) + 'px'
     }
   }
   function renderChip() {
@@ -215,8 +218,18 @@ export function attachInlineReview({ canvas, input, execute, transport, language
     const b = viewportBounds()
     if (!rect || rect.top < b.top || rect.top > b.bottom - 35 || rect.left < b.left || rect.left > b.right) return
     chip.textContent = t.count(currentFindings().length); chip.hidden = false
-    chip.style.left = Math.max(b.left + 8, Math.min(rect.left + 22, b.right - chip.offsetWidth - 12)) + 'px'
-    chip.style.top = Math.max(b.top + 8, Math.min(rect.top + rect.height + 4, b.bottom - chip.offsetHeight - 12)) + 'px'
+    // dev-board#2524：固定在右侧页边空隙（避开滚动条），与当前段落齐平，绝不盖住正文文字。
+    const chipWidth = chip.offsetWidth || 68, chipHeight = chip.offsetHeight || 22
+    const left = Math.max(b.left + 8, b.right - SCROLLBAR_GUTTER - chipWidth - 8)
+    let top = Math.max(b.top + 8, Math.min(rect.top, b.bottom - chipHeight - 12))
+    if (!ball.hidden) {
+      const br = ball.getBoundingClientRect()
+      if (br.width > 0 && br.right > left - 6 && top + chipHeight + 4 > br.top && top < br.bottom + 4) {
+        top = Math.max(b.top + 8, br.top - chipHeight - 6)
+      }
+    }
+    chip.style.left = left + 'px'
+    chip.style.top = top + 'px'
   }
   async function refreshContext() {
     if (disposed || composing || !state.session || state.status === 'disabled' || (state.status !== 'ready' && !click)) return

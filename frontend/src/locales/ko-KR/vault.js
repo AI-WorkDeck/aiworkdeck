@@ -3,7 +3,7 @@
 
 export default {
   tabName: '팀 지식 베이스',
-  railLabel: '팀 지식 베이스',
+  railLabel: "지식",
   teamVault: '팀 지식 베이스',
   newNote: '새 노트',
   newFolder: '새 폴더',

@@ -3,7 +3,7 @@
 
 export default {
   tabName: 'Base de connaissances d’équipe',
-  railLabel: 'Base de connaissances d’équipe',
+  railLabel: "Base",
   teamVault: 'Base de connaissances d’équipe',
   newNote: 'Nouvelle note',
   newFolder: 'Nouveau dossier',

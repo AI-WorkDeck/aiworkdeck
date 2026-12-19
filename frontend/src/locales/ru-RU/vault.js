@@ -3,7 +3,7 @@
 
 export default {
   tabName: 'Командная база знаний',
-  railLabel: 'Командная база знаний',
+  railLabel: "База",
   teamVault: 'Командная база знаний',
   newNote: 'Новая заметка',
   newFolder: 'Новая папка',

@@ -3,7 +3,7 @@
 
 export default {
   tabName: 'Basis Pengetahuan Tim',
-  railLabel: 'Basis Pengetahuan Tim',
+  railLabel: "Pustaka",
   teamVault: 'Basis Pengetahuan Tim',
   newNote: 'Catatan Baru',
   newFolder: 'Folder Baru',

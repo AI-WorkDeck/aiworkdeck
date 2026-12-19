@@ -3883,11 +3883,11 @@ export default {
 .libre-author-prompt-error { color: var(--awd-danger); }
 .libre-save-bar {
   display: flex; align-items: center; justify-content: flex-end; gap: 6px;
-  height: 22px; flex-shrink: 0; padding: 0 10px; box-sizing: border-box;
+  height: 26px; flex-shrink: 0; padding: 2px 12px; box-sizing: border-box;
   background: var(--awd-bg); border-bottom: 1px solid var(--awd-border-subtle);
 }
-.libre-save-state { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; margin-left: auto; font-size: 11px; color: var(--awd-text-2); }
-.libre-save-label { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.libre-save-state { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; margin-left: auto; font-size: 11px; line-height: 1.2; color: var(--awd-text-2); }
+.libre-save-label { min-width: 0; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .libre-save-state .libre-save-retry { flex-shrink: 0; }
 .libre-save-state.error { color: var(--awd-danger); }
 

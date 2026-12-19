@@ -325,6 +325,8 @@ export default {
   createFolderDesc: 'Choose a location and create a new folder to start from scratch',
   busyOpeningProject: 'Opening project…',
   busyOpeningFolder: 'Opening folder…',
+  busyOpeningFolderSlow: "Preparing folder and version history… ({seconds}s)",
+  busyEnteringWorkbench: "Opening workspace…",
   busyCreatingProject: 'Creating project…',
   projectNamePlaceholder: 'Enter a project name',
   creatingEllipsis: 'Creating…',

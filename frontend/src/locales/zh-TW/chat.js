@@ -232,7 +232,7 @@ export default {
   "nowDoing": "正在進行",
   "nowDoingThinking": "思考中",
   "nowDoingProgress": "{done}/{total}",
-  "inputKeysHint": "Enter 傳送，Shift+Enter 換行，輸入 {'@'} 引用案卷檔案",
+  "inputKeysHint": "Enter 傳送，Shift+Enter 換行，{'@'} 引用檔案",
   "pluginReadOnlyNotice": "外掛會話（{source}），只讀——另起分支後可繼續",
   "forkToContinue": "另起分支繼續",
   "recentChats": "近期對話",

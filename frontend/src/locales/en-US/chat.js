@@ -247,7 +247,7 @@ export default {
   nowDoing: 'Now doing',
   nowDoingThinking: 'Thinking',
   nowDoingProgress: '{done}/{total}',
-  inputKeysHint: 'Enter to send, Shift+Enter for a new line, type {\'@\'} to reference project files',
+  inputKeysHint: "Enter to send, Shift+Enter for newline, {'@'} to cite files",
   pluginReadOnlyNotice: 'Add-in conversation ({source}) is read-only. Fork it to continue here.',
   forkToContinue: 'Fork to continue',
   recentChats: 'Recent Conversations',

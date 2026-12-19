@@ -288,6 +288,8 @@ export default {
   "createFolderDesc": "Escolha um local e crie uma nova pasta para começar do zero",
   "busyOpeningProject": "Abrindo o projeto…",
   "busyOpeningFolder": "Abrindo a pasta…",
+  "busyOpeningFolderSlow": "Preparando a pasta e o histórico de versões… ({seconds} s)",
+  "busyEnteringWorkbench": "Abrindo o espaço de trabalho…",
   "busyCreatingProject": "Criando o projeto…",
   "projectNamePlaceholder": "Digite um nome de projeto",
   "creatingEllipsis": "Criando…",
