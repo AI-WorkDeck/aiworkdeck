@@ -29,6 +29,7 @@ export default {
   "recentOnly": "Hanya menampilkan pesan terbaru. Filter menurut proyek atau buka ruang kerja asal untuk riwayat lengkap.",
   "empty": "Belum ada pesan di sini.",
   "emptyPending": "Tidak ada yang perlu ditangani saat ini.",
+  "viewAllNotices": "Lihat semua notifikasi",
   "choose": "Pilih pesan untuk melanjutkan",
   "chooseHint": "Temukan percakapan, notifikasi bisnis, dan item yang memerlukan tindakan di satu tempat.",
   "login": "Hubungkan akun",

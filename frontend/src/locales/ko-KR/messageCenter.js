@@ -29,6 +29,7 @@ export default {
   "recentOnly": "최근 메시지만 표시됩니다. 프로젝트별로 필터링하거나 원본 업무 화면에서 전체 기록을 확인하세요.",
   "empty": "아직 메시지가 없습니다.",
   "emptyPending": "현재 처리할 항목이 없습니다.",
+  "viewAllNotices": "모든 알림 보기",
   "choose": "메시지를 선택하세요",
   "chooseHint": "대화, 업무 알림 및 조치가 필요한 항목을 한곳에서 확인하세요.",
   "login": "계정 연결",

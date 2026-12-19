@@ -599,7 +599,7 @@ test('list: a paused row says how many files wait for the resume', async t => {
   assert.ok(!line.includes('稍后开始'), 'a paused row does not say it starts shortly')
 })
 
-test('list: two lines per row, no separator dots, the state sits on the state line', async t => {
+test('list: two lines per row with · separator between trigger and last-run, state leads the state line', async t => {
   const rows = [row({ waitingFiles: { count: 1, names: ['被告答辩状.pdf'] } }),
     row({ id: 6, state: 'PAUSED', pausedReason: 'CAP', lastRun: { id: 9, status: 'FAILED', finishedAt: null }, spentMonth: { cents: 12, currency: 'USD', unconfirmedRuns: 2 } })]
   const f = mount(t, Panel(panelDeps({ listAssignments: async () => rows, updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
@@ -609,12 +609,12 @@ test('list: two lines per row, no separator dots, the state sits on the state li
     assert.equal(lines.length, 2, li.innerHTML)
     assert.ok(lines[0].classList.contains('as-meta-run') && lines[1].classList.contains('as-meta-cost'))
     assert.ok(lines[1].textContent.includes('本月运行'), lines[1].textContent)
-    assert.ok(!li.textContent.includes('·'), 'no separator dot anywhere: ' + li.textContent)
+    assert.ok(lines[0].querySelector('.as-sep'), 'trigger and last-run have a · separator: ' + li.textContent)
   }
   const paused = f.host.querySelectorAll('.as-row')[1].querySelector('.as-meta-run')
   assert.equal(paused.firstElementChild.className, 'as-chip', 'the state leads the state line')
   assert.ok(paused.textContent.includes('已暂停：本月上限已到') && paused.textContent.includes('上次没有完成'))
-  assert.equal(f.host.querySelectorAll('.as-sep').length, 0)
+  assert.equal(f.host.querySelectorAll('.as-sep').length, 2)
   // 复审 17 跟进：列表宽 ≤300px 时状态行只写短状态，原因留在悬停提示里
   const chip = paused.querySelector('.as-chip')
   assert.equal(chip.getAttribute('title'), '已暂停：本月上限已到')

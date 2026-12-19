@@ -29,6 +29,7 @@ export default {
   "recentOnly": "Yalnızca son mesajlar gösteriliyor. Tam geçmiş için projeye göre filtreleyin veya kaynak çalışma alanını açın.",
   "empty": "Henüz burada mesaj yok.",
   "emptyPending": "Şu anda ilgilenilmesi gereken bir öğe yok.",
+  "viewAllNotices": "Tüm bildirimleri görüntüle",
   "choose": "Bir mesaj seçin",
   "chooseHint": "Görüşmeleri, iş bildirimlerini ve işlem gerektiren öğeleri tek bir yerde bulun.",
   "login": "Hesap bağla",

@@ -11,6 +11,7 @@ export default {
   allProjects: '全部项目', projectFilter: '筛选项目', search: '搜索当前列表', refresh: '刷新', loading: '正在加载…',
   emptySearch: '没有找到匹配的消息。', clearSearch: '清除搜索', opening: '正在打开…',
   recentOnly: '仅显示最近消息。可按项目筛选，或进入原业务查看完整记录。', empty: '这里还没有消息。', emptyPending: '暂时没有待处理事项。',
+  viewAllNotices: "查看全部通知",
   choose: '选择一条消息继续', chooseHint: '在同一个地方查看对话、业务通知和待处理事项。', login: '连接账号', retry: '重试',
   newChat: '新建会话', joinChat: '邀请码加入', titleLabel: '会话名称', inviteLabel: '邀请码', create: '创建', join: '加入', cancel: '取消',
   assistants: '助手', project: '项目', team: '团队', firm: '律所', cloudAssistant: '云端助手', ai: 'AI 助手',

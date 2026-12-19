@@ -123,6 +123,8 @@ export default {
     remarksMore: "Mostra di più",
     remarksLess: "Mostra meno",
     decisionNote: "«Accetta» adotta questa bozza e la segna come gestita; «Ignora» chiude solo il promemoria. I file originali non cambiano e la bozza resta nei File dell’assistente IA.",
+    acceptedToast: "Accettato. La bozza rimane in File dell’assistente IA / Istruzioni permanenti.",
+    acceptedCue: "Accettato · Bozza conservata in File dell’assistente IA / Istruzioni permanenti",
     stoppedReading: "Questa esecuzione ha raggiunto il limite di spesa e non ha letto tutti i file.",
     stoppedReadingRounds: "Questa esecuzione ha raggiunto il limite di passaggi e non ha letto tutti i file.",
     stoppedReadingReview: "La verifica file per file ha raggiunto il limite di spesa di questa esecuzione; alcuni file non sono stati verificati.",

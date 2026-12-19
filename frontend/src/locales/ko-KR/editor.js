@@ -155,7 +155,7 @@ export default {
   "preparingEditor": "편집기 준비 중",
   "dlProgress": "문서 내용 {loaded} / {total}",
   "dlLoadedOnly": "문서 내용 {size} 읽음",
-  "firstOpenHint": "처음 열 때는 문서 엔진을 초기화하므로 대용량 문서는 다소 시간이 걸릴 수 있습니다",
+  "firstOpenHint": "처음 여는 문서를 준비하고 있습니다. 잠시만 기다려 주세요",
   "readFailed": {
     "autoRetry": "로컬 서비스가 복구되면 자동으로 다시 시도합니다. 읽기가 끝날 때까지 문서를 편집할 수 없습니다.",
     "retry": "다시 시도"

@@ -155,7 +155,7 @@ export default {
   "preparingEditor": "正在準備編輯器",
   "dlProgress": "文件內容 {loaded} / {total}",
   "dlLoadedOnly": "已讀取文件內容 {size}",
-  "firstOpenHint": "首次開啟需初始化文件引擎，大文件會稍慢，請稍候",
+  "firstOpenHint": "首次開啟文件準備中，請稍候",
   "readFailed": {
     "autoRetry": "本機服務恢復後會自動重新讀取。讀取完成前無法編輯這份文件。",
     "retry": "重試"

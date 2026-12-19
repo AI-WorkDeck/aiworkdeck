@@ -29,6 +29,7 @@ export default {
   "recentOnly": "僅顯示最近訊息。可按專案篩選，或進入原業務檢視完整記錄。",
   "empty": "這裡還沒有訊息。",
   "emptyPending": "暫時沒有待處理事項。",
+  "viewAllNotices": "檢視全部通知",
   "choose": "選擇一則訊息繼續",
   "chooseHint": "在同一個地方檢視對話、業務通知和待處理事項。",
   "login": "連線帳號",

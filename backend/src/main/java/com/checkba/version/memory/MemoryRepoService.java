@@ -55,6 +55,10 @@ public class MemoryRepoService {
     private static final org.slf4j.Logger log =
             org.slf4j.LoggerFactory.getLogger(MemoryRepoService.class);
 
+    static {
+        com.checkba.version.JGitFastEnvironment.install();
+    }
+
     static final String MAIN_BRANCH = "master";
     private static final String ORIGIN_MASTER = "refs/remotes/origin/master";
 
@@ -123,6 +127,7 @@ public class MemoryRepoService {
             RevCommit c = git.commit()
                     .setMessage(message)
                     .setAuthor(authorName, authorEmail)
+                    .setCommitter(authorName, authorEmail)
                     .call();
             return c.getName();
         } catch (Exception e) {
@@ -273,6 +278,7 @@ public class MemoryRepoService {
             RevCommit c = git.commit()
                     .setMessage(message)
                     .setAuthor(authorName, authorEmail)
+                    .setCommitter(authorName, authorEmail)
                     .call();
             return c.getName();
         } catch (Exception e) {

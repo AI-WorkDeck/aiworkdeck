@@ -42,11 +42,17 @@
       <p v-if="unreadableFiles" class="aed-note">{{ $t('assignments.entry.unreadableFiles', { count: unreadableFiles }, unreadableFiles) }}</p>
       <p v-if="metaText" class="aed-meta">{{ metaText }}</p>
 
-      <footer v-if="actions.length" class="aed-footer">
-        <component :is="'button'" v-for="action in actions" :key="action.key" type="button" class="aed-btn" :class="{ primary: action.primary }" :disabled="busy" @click="run(action.key)">{{ action.label }}</component>
-      </footer>
-      <!-- 拍摄走查 s1 #22/#23：接受 / 忽略 各做什么 -->
-      <p v-if="actions.some(action => action.key === 'accept')" class="aed-note aed-decision-note">{{ $t('assignments.entry.decisionNote') }}</p>
+      <div v-if="actions.length" class="aed-actions-wrap">
+        <footer class="aed-footer">
+          <component :is="'button'" v-for="action in actions" :key="action.key" type="button" class="aed-btn" :class="{ primary: action.primary }" :disabled="busy" @click="run(action.key)">{{ action.label }}</component>
+        </footer>
+        <!-- 拍摄走查 s1 #22/#23：接受 / 忽略 各做什么 -->
+        <p v-if="actions.some(action => action.key === 'accept')" class="aed-note aed-decision-note">{{ $t('assignments.entry.decisionNote') }}</p>
+      </div>
+      <p v-else-if="entry.decision === 'ACCEPTED'" class="aed-settled-cue" role="status">
+        <span class="aed-settled-check" aria-hidden="true">✓</span>
+        <span>{{ $t('assignments.entry.acceptedCue') }}</span>
+      </p>
       <p v-if="actionError" class="aed-error" role="alert"><span>{{ actionError }}</span></p>
     </template>
   </div>
@@ -188,6 +194,9 @@ export default {
           if (saved && typeof saved === 'object' && String(saved.id) === String(entry.id)) Object.assign(entry, saved, { decision })
         }
         if (!this._alive) return
+        if (key === 'accept' && typeof uni !== 'undefined' && typeof uni.showToast === 'function') {
+          uni.showToast({ title: this.$t('assignments.entry.acceptedToast'), icon: 'none' })
+        }
         this.$emit('decided', { decision })
         uni.$emit('awd:message-center-changed')
       } catch (error) {
@@ -204,31 +213,36 @@ export default {
 </script>
 
 <style scoped>
-.aed { padding-bottom: 8px; }
-.aed-source { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; color: var(--awd-text-2); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
-.aed-state { font-size: 11px; padding: 3px 9px; border-radius: var(--awd-radius-sm, 4px); background: var(--awd-bg); color: var(--awd-text-2); }
+.aed { padding-bottom: 4px; }
+.aed-source { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; color: var(--awd-text-2); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.aed-state { font-size: 11px; padding: 2px 9px; border-radius: var(--awd-radius-sm, 4px); background: var(--awd-bg); color: var(--awd-text-2); }
 .aed-state.is-pending { color: var(--awd-accent-text); background: var(--awd-accent-wash); }
+.aed-state.is-done { color: var(--awd-accent-text); background: var(--awd-accent-soft); font-weight: 500; }
 .aed-state.is-danger { color: var(--awd-danger-text); background: var(--awd-danger-soft); }
-.aed h3 { font-size: 22px; font-weight: 600; line-height: 1.5; margin: 18px 0 12px; overflow-wrap: anywhere; }
-.aed-body { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.9; font-size: 14px; margin: 20px 0 0; }
-.aed-needs { margin-top: 16px; }
-.aed-note { margin: 12px 0 0; font-size: 13px; line-height: 1.8; color: var(--awd-text-2); }
-.aed-status { margin: 20px 0 0; font-size: 12px; color: var(--awd-text-2); }
-.aed-file { display: flex; align-items: flex-start; gap: 8px; width: 100%; margin: 16px 0 0; padding: 10px 12px; box-sizing: border-box; border: 0; border-radius: var(--awd-radius-md, 6px); background: var(--awd-bg); color: var(--awd-accent-text); font: inherit; font-size: 13px; text-align: start; cursor: pointer; }
+.aed h3 { font-size: 19px; font-weight: 600; line-height: 1.4; margin: 10px 0 8px; overflow-wrap: anywhere; }
+.aed-body { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; font-size: 14px; margin: 12px 0 0; }
+.aed-needs { margin-top: 10px; }
+.aed-note { margin: 8px 0 0; font-size: 12px; line-height: 1.6; color: var(--awd-text-2); }
+.aed-decision-note { color: var(--awd-text-3); }
+.aed-status { margin: 16px 0 0; font-size: 12px; color: var(--awd-text-2); }
+.aed-file { display: flex; align-items: flex-start; gap: 8px; width: 100%; margin: 12px 0 0; padding: 8px 12px; box-sizing: border-box; border: 1px solid var(--awd-border-subtle); border-radius: var(--awd-radius-md, 6px); background: var(--awd-bg); color: var(--awd-accent-text); font: inherit; font-size: 13px; text-align: start; cursor: pointer; }
 .aed-file::after { border: 0; }
-.aed-file:hover { background: var(--awd-surface-2); }
+.aed-file:hover { background: var(--awd-surface-2); border-color: var(--awd-border); }
 .aed-file:disabled { cursor: default; opacity: .6; }
 .aed-file svg { width: 16px; height: 16px; flex: none; margin-top: 2px; }
-.aed-file-name { min-width: 0; flex: 1; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.aed-remarks { margin: 16px 0 0; padding: 10px 12px; border-radius: var(--awd-radius-md, 6px); background: var(--awd-bg); }
-.aed-remarks-label { margin: 0; font-size: 12px; color: var(--awd-text-2); }
-.aed-remarks-text { margin: 4px 0 0; font-size: 13px; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }
+.aed-file-name { min-width: 0; flex: 1; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.aed-remarks { margin: 12px 0 0; padding: 2px 0 2px 12px; border-inline-start: 2px solid var(--awd-border); background: transparent; border-radius: 0; }
+.aed-remarks-label { margin: 0; font-size: 12px; font-weight: 500; color: var(--awd-text-2); }
+.aed-remarks-text { margin: 3px 0 0; font-size: 13px; line-height: 1.6; color: var(--awd-text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 .aed-remarks-text.is-clamped { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.aed-link { margin: 4px 0 0; padding: 0; border: 0; background: none; color: var(--awd-accent-text); font: inherit; font-size: 12px; cursor: pointer; }
+.aed-link { margin: 3px 0 0; padding: 0; border: 0; background: none; color: var(--awd-accent-text); font: inherit; font-size: 12px; cursor: pointer; }
 .aed-link::after { border: 0; }
 .aed-link:focus-visible { outline: 2px solid var(--awd-accent); outline-offset: 2px; }
-.aed-meta { margin: 20px 0 0; font-size: 11px; line-height: 1.7; color: var(--awd-text-3); overflow-wrap: anywhere; }
-.aed-footer { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--awd-border-subtle); }
+.aed-meta { margin: 12px 0 0; font-size: 11px; line-height: 1.6; color: var(--awd-text-3); overflow-wrap: anywhere; }
+.aed-actions-wrap { position: sticky; bottom: 0; margin-top: 14px; padding-top: 12px; padding-bottom: 4px; border-top: 1px solid var(--awd-border-subtle); background: var(--awd-surface); }
+.aed-footer { display: flex; gap: 8px; flex-wrap: wrap; margin: 0; padding: 0; }
+.aed-settled-cue { display: flex; align-items: center; gap: 6px; margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--awd-border-subtle); font-size: 12px; line-height: 1.6; color: var(--awd-accent-text); }
+.aed-settled-check { font-weight: 700; }
 .aed-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 32px; margin: 0; padding: 8px 14px; box-sizing: border-box; border: 1px solid var(--awd-border); border-radius: var(--awd-radius-md, 6px); background: var(--awd-surface); color: var(--awd-text); font: inherit; line-height: 1.5; cursor: pointer; }
 .aed-btn::after { border: 0; }
 .aed-btn:hover { background: var(--awd-surface-2); }

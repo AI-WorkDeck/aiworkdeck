@@ -157,7 +157,7 @@ export default {
   preparingEditor: 'Preparing the editor',
   dlProgress: 'Document content {loaded} / {total}',
   dlLoadedOnly: 'Read {size} of document content',
-  firstOpenHint: 'The first open initializes the document engine; large documents may take a moment',
+  firstOpenHint: "Preparing document for first view, please wait",
   // "Cannot open" terminal state (dev-board#1018).
   readFailed: {
     autoRetry: "We'll try again automatically when the local service is back. The document can't be edited until it has been read.",

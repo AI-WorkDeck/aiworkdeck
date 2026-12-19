@@ -11,6 +11,7 @@ export default {
   allProjects: 'All projects', projectFilter: 'Filter by project', search: 'Search this list', refresh: 'Refresh', loading: 'Loading…',
   emptySearch: 'No messages match your search.', clearSearch: 'Clear search', opening: 'Opening…',
   recentOnly: 'Showing recent messages only. Filter by project or open the source workspace for the complete history.', empty: 'No messages here yet.', emptyPending: 'Nothing needs handling right now.',
+  viewAllNotices: "View all notifications",
   choose: 'Select a message', chooseHint: 'Find conversations, business notifications and items requiring action in one place.', login: 'Connect account', retry: 'Retry',
   newChat: 'New chat', joinChat: 'Join with code', titleLabel: 'Chat name', inviteLabel: 'Invitation code', create: 'Create', join: 'Join', cancel: 'Cancel',
   assistants: 'Assistants', project: 'Project', team: 'Team', firm: 'Law firm', cloudAssistant: 'Cloud assistant', ai: 'AI assistant',

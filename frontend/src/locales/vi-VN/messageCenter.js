@@ -29,6 +29,7 @@ export default {
   "recentOnly": "Chỉ hiển thị tin nhắn gần đây. Hãy lọc theo dự án hoặc mở nghiệp vụ gốc để xem toàn bộ lịch sử.",
   "empty": "Chưa có tin nhắn nào tại đây.",
   "emptyPending": "Hiện không có mục nào cần xử lý.",
+  "viewAllNotices": "Xem tất cả thông báo",
   "choose": "Chọn một tin nhắn để tiếp tục",
   "chooseHint": "Xem các cuộc trò chuyện, thông báo nghiệp vụ và mục cần xử lý tại cùng một nơi.",
   "login": "Kết nối tài khoản",

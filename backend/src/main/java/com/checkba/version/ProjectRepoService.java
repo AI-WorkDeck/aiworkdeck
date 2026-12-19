@@ -94,6 +94,10 @@ public class ProjectRepoService {
     private static final org.slf4j.Logger log =
             org.slf4j.LoggerFactory.getLogger(ProjectRepoService.class);
 
+    static {
+        JGitFastEnvironment.install();
+    }
+
     /** Only comparison/parsing is memory-bounded; complete downloads and restores use streams. */
     private static final long MAX_BLOB_SIZE_BYTES = 50L * 1024 * 1024;
 
@@ -402,38 +406,56 @@ public class ProjectRepoService {
             case INCOMPLETE_EMPTY -> verifyIdentity(projectId);   // another project's empty repository: refused, untouched
             case ABSENT -> { }
         }
+        final long initStartNs = System.nanoTime();
         try {
             Files.createDirectories(workTree(projectId));
             completeEmptyLayout(projectId, true, false);
         } catch (IOException e) {
             throw new VersionException("开启版本记录失败: project=" + projectId, e);
         }
+        final long layoutMs = (System.nanoTime() - initStartNs) / 1_000_000L;
         if (state.kind() == RepoState.Kind.INCOMPLETE_EMPTY) {
             log.info("续建中断的版本库（dev-board#2536）: project={}", projectId);
         }
         Path staging = gitDir(projectId).resolve(RepoState.REPAIR_INDEX);
+        final long openStartNs = System.nanoTime();
+        long openRepoMs = 0L, stageMs = 0L, commitMs = 0L;
         try (Repository repo = new VersionObjectRepository(new FileRepositoryBuilder()
                 .setGitDir(gitDir(projectId).toFile())
                 .setIndexFile(staging.toFile())
                 .setInitialBranch(MAIN_BRANCH)
                 .setWorkTree(workTree(projectId).toFile()).setup())) {
+            openRepoMs = (System.nanoTime() - openStartNs) / 1_000_000L;
             ensureExcludes(projectId);
             VersionObjectFilters.install(repo, objectStore, projectId, maxTrackedFileSizeBytes);
             try (Git git = new Git(repo)) {
+                final long stageStartNs = System.nanoTime();
                 stageAll(git);
+                stageMs = (System.nanoTime() - stageStartNs) / 1_000_000L;
                 afterStagingForTest.run();
+                final long commitStartNs = System.nanoTime();
                 git.commit()
                    .setMessage(com.checkba.service.LangText.of("初始版本", "Initial version") + "\n\nX-AWD-Kind: session\n" + OBJECT_FORMAT_TRAILER)
                    .setAuthor(authorName, authorEmail)
+                   .setCommitter(authorName, authorEmail)
                    .setAllowEmpty(true)
                    .call();
+                commitMs = (System.nanoTime() - commitStartNs) / 1_000_000L;
             }
         } catch (Exception e) {
             discardOwnStaging(projectId);
             throw new VersionException("开启版本记录失败: project=" + projectId, e);
         }
+        final long publishStartNs = System.nanoTime();
         publishStagedIndex(projectId);
-        log.info("版本记录已开启: project={}", projectId);
+        final long publishMs = (System.nanoTime() - publishStartNs) / 1_000_000L;
+        final long totalMs = (System.nanoTime() - initStartNs) / 1_000_000L;
+        if (totalMs >= 500L) {
+            log.info("版本记录已开启: project={}, layoutMs={}, openRepoMs={}, stageMs={}, commitMs={}, publishMs={}, totalMs={}",
+                    projectId, layoutMs, openRepoMs, stageMs, commitMs, publishMs, totalMs);
+        } else {
+            log.info("版本记录已开启: project={}", projectId);
+        }
     }
 
     /** Test seam: runs between staging and the first commit in {@link #init}. */
@@ -859,7 +881,11 @@ public class ProjectRepoService {
             StringBuilder msg = new StringBuilder(message).append("\n\n")
                     .append(KIND_TRAILER).append(kind).append('\n').append(OBJECT_FORMAT_TRAILER);
             if (note != null && !note.isBlank()) msg.append('\n').append(NOTE_TRAILER).append(note);
-            return git.commit().setMessage(msg.toString()).setAuthor(authorName, authorEmail).call().getName();
+            return git.commit()
+                    .setMessage(msg.toString())
+                    .setAuthor(authorName, authorEmail)
+                    .setCommitter(authorName, authorEmail)
+                    .call().getName();
         } catch (Exception e) {
             throw new VersionException("提交失败: project=" + projectId, e);
         }
@@ -887,6 +913,7 @@ public class ProjectRepoService {
                     .setMessage(msg.toString())
                     .setAllowEmpty(true)
                     .setAuthor(authorName, authorEmail)
+                    .setCommitter(authorName, authorEmail)
                     .call();
             List<String> touched = new ArrayList<>(pre.getUntracked());
             touched.addAll(pre.getModified());
@@ -2530,6 +2557,7 @@ public class ProjectRepoService {
                     RevCommit mergeCommit = git.commit()
                             .setMessage(fullMessage)
                             .setAuthor(authorName, authorEmail)
+                            .setCommitter(authorName, authorEmail)
                             .call();
                     mergeSha = mergeCommit.getName();
                 } else {
@@ -2728,6 +2756,7 @@ public class ProjectRepoService {
             RevCommit c = git.commit()
                     .setMessage(fullMessage)
                     .setAuthor(authorName, authorEmail)
+                    .setCommitter(authorName, authorEmail)
                     .call();
             precomputeProvenance(projectId, c.getName(), touched);
             return c.getName();

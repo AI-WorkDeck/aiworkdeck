@@ -13,6 +13,7 @@
     </view>
     <text v-else-if="loadError" class="catalog-note" role="status">{{ loadError }}</text>
     <text v-else-if="!catalog.length && !loading" class="catalog-note">{{ $t('projects.catalogAllLocal') }}</text>
+    <view v-if="remoteProjects.length" class="catalog-list">
     <view v-for="project in remoteProjects" :key="project.projectUid" class="catalog-project">
       <view class="catalog-project-entry">
       <button class="catalog-project-name" :class="{ 'is-selected': selected?.projectUid === project.projectUid }" :title="project.name + ' · ' + locationHelp(project)" role="button" tabindex="0" @tap="open(project)" @keydown.enter.prevent="open(project)" @keydown.space.prevent="open(project)">
@@ -42,6 +43,7 @@
           <button class="catalog-action" :disabled="file.isFolder || importing || !targetId || (file.source === 'desktop' && !file.online)" @tap="download(file)" @keydown.enter.prevent="download(file)" @keydown.space.prevent="download(file)">{{ $t('projects.catalogImport') }}</button>
         </view>
       </view>
+    </view>
     </view>
   </view>
 </template>
@@ -207,6 +209,7 @@ export default {
 .catalog-signin { color: var(--awd-accent-text); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .catalog-project-entry { display: flex; align-items: center; }
 .catalog-other-locations { font-size: var(--awd-panel-fs-meta); color: var(--awd-panel-accent); }
+.catalog-list { max-height: 220px; overflow-y: auto; padding-bottom: 12px; box-sizing: border-box; }
 .catalog-project { min-width: 0; border-bottom: 1px solid var(--awd-panel-border); }
 .catalog-project-name,.catalog-action { margin: 0; min-height: var(--awd-panel-row-h, 28px); border: 0; border-radius: var(--awd-radius-sm); background: transparent; font-size: var(--awd-panel-fs); color: var(--awd-panel-text); text-align: left; padding: var(--awd-space-1) var(--awd-space-2); line-height: var(--awd-line-height-ui); cursor: pointer; }
 .catalog-project-name::after,.catalog-action::after { border: 0; }

@@ -14,6 +14,7 @@ public class CheckbaApplication {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(CheckbaApplication.class);
 
     public static void main(String[] args) {
+        com.checkba.version.JGitFastEnvironment.install();
         SpringApplication application = new SpringApplication(CheckbaApplication.class);
         application.addListeners(new com.checkba.localcore.DesktopDatabaseLockGuard());
         com.checkba.config.StartupTrace.configure(application);

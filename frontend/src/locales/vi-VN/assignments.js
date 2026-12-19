@@ -123,6 +123,8 @@ export default {
     remarksMore: "Xem thêm",
     remarksLess: "Thu gọn",
     decisionNote: "“Chấp nhận” xác nhận dùng bản nháp này và đánh dấu đã xử lý; “Bỏ qua” chỉ đóng nhắc nhở. Tệp gốc không bao giờ bị sửa và bản nháp luôn nằm trong Tệp trợ lý AI.",
+    acceptedToast: "Đã chấp nhận. Bản nháp được lưu trong Tệp trợ lý AI / Chỉ thị thường trực.",
+    acceptedCue: "Đã chấp nhận · Bản nháp lưu trong Tệp trợ lý AI / Chỉ thị thường trực",
     stoppedReading: "Lần chạy này đã chạm giới hạn chi phí và chưa đọc hết các tệp.",
     stoppedReadingRounds: "Lần chạy này đã chạm giới hạn số bước và chưa đọc hết các tệp.",
     stoppedReadingReview: "Việc rà soát từng tệp đã chạm giới hạn chi phí của lần chạy này; một số tệp chưa được rà soát.",

@@ -29,6 +29,7 @@ export default {
   "recentOnly": "Es werden nur aktuelle Nachrichten angezeigt. Filtern Sie nach Projekt oder öffnen Sie den jeweiligen Arbeitsbereich für den gesamten Verlauf.",
   "empty": "Hier gibt es noch keine Nachrichten.",
   "emptyPending": "Derzeit gibt es nichts zu erledigen.",
+  "viewAllNotices": "Alle Benachrichtigungen anzeigen",
   "choose": "Nachricht auswählen",
   "chooseHint": "Unterhaltungen, geschäftliche Mitteilungen und anstehende Aufgaben an einem Ort.",
   "login": "Konto verbinden",

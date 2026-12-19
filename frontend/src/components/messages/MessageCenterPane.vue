@@ -37,13 +37,13 @@
               <span class="row-meta"><span>{{ item.projectName || item.sourceName || (item.agent ? $t('messageCenter.' + item.agent.scope) : '') }}</span><span v-if="isFailedAssignmentNotice(item) && item.actionState === 'pending'" class="row-pending is-failed">{{ $t('assignments.entry.failed') }}</span><span v-else-if="item.actionState === 'pending'" class="row-pending">{{ $t('messageCenter.statusPending') }}</span></span>
             </span>
           </button>
-          <div v-if="!loading && !error && !items.length" class="center-empty"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM4 14h5l2 3h2l2-3h5" /></svg><p>{{ $t(search.trim() ? 'messageCenter.emptySearch' : category === 'pending' ? 'messageCenter.emptyPending' : 'messageCenter.empty') }}</p><button v-if="search.trim()" @click="search = ''">{{ $t('messageCenter.clearSearch') }}</button></div>
+          <div v-if="!loading && !error && !items.length" class="center-empty"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM4 14h5l2 3h2l2-3h5" /></svg><p>{{ $t(search.trim() ? 'messageCenter.emptySearch' : category === 'pending' ? 'messageCenter.emptyPending' : 'messageCenter.empty') }}</p><button v-if="search.trim()" @click="search = ''">{{ $t('messageCenter.clearSearch') }}</button><button v-else-if="category === 'pending' && notifications.length" class="empty-view-all-btn" @click="viewAllNotifications">{{ $t('messageCenter.viewAllNotices') }}</button></div>
         </div>
         <p v-if="hasMore" class="center-hint recent-only">{{ $t('messageCenter.recentOnly') }}</p>
       </aside>
       <div class="center-detail">
         <MessageConversationPane v-if="selectedConversation && current" :conversation="selectedConversation" :messages="current.messages" :pending-messages="current.pending" :draft="current.draft" :self-id="selectedConversation.sourceId === 'dd-client' ? current.selfId : selfId" :loading="current.loading" :has-more="current.hasMore" :error="current.error" :agent-status="current.status" :agent-busy="isAgentBusy(current)" :failures="Object.values(current.failures)" :can-reply="!!lastOwnMessage(current)" @back="selection = ''" @draft="current.draft = $event" @send="sendMessage" @retry-send="sendMessage($event)" @older="loadMessages(selectedConversation, true)" @reply="askAssistant" @retry-reply="requestReply(selectedConversation, $event)" @private="openPrivate" @invite="createInvite" @download="downloadAttachment" />
-        <article v-else-if="selectedNotice" class="notice-detail">
+        <article v-else-if="selectedNotice" ref="noticeDetail" class="notice-detail" @scroll="onNoticeDetailScroll">
           <button class="notice-back" @click="selection = ''">{{ $t('messageCenter.back') }}</button>
           <div v-if="selectedNotice.sourceId === 'assignment'" class="notice-paper is-assignment">
             <AssignmentEntryDetail :notice="selectedNotice" :opening="opening" :can-open-assignments="!!openAssignments" @open-file="openNotice" @open-assignments="openAssignments && openAssignments($event)" @decided="onAssignmentDecided(selectedNotice, $event)" />
@@ -101,7 +101,7 @@ const historyState = () => ({ messages: [], pending: [], draft: '', failures: {}
 export default {
   components: { MessageConversationPane, AssignmentEntryDetail },
   props: { activeFileIds: { type: Array, default: () => [] }, currentProjectId: { type: [String, Number], default: null }, initialConversationId: { type: String, default: '' }, initialNoticeId: { type: String, default: '' }, openAssignments: { type: Function, default: null }, startWhereNeeded: { type: Boolean, default: false }, openTarget: { type: Function, required: true }, inviteProject: { type: Function, default: null }, openProjects: { type: Function, default: null }, accountLinked: { type: Boolean, default: false }, viewState: { type: Object, default: null } },
-  data: () => ({ category: 'conversations', selection: '', search: '', projectKey: '', projects: [], conversations: [], notifications: [], counts: {}, agents: [], projectReason: '', unavailableSources: [], histories: {}, selfId: null, loading: false, error: '', accountRequired: false, hasMore: false, identityLoaded: false, imUnavailable: false, form: '', formType: 'DIRECT', formValue: '', creating: false, noticeError: '', noticeNeedsProject: false, cloudQuiet: false, opening: false, invite: null, epoch: 0, listSerial: 0, handledNotice: '', handledConversation: '' }),
+  data: () => ({ category: 'conversations', selection: '', search: '', projectKey: '', projects: [], conversations: [], notifications: [], counts: {}, agents: [], projectReason: '', unavailableSources: [], histories: {}, selfId: null, loading: false, error: '', accountRequired: false, hasMore: false, identityLoaded: false, imUnavailable: false, form: '', formType: 'DIRECT', formValue: '', creating: false, noticeError: '', noticeNeedsProject: false, cloudQuiet: false, opening: false, invite: null, epoch: 0, listSerial: 0, handledNotice: '', handledConversation: '', detailScrollTop: 0 }),
   computed: {
     // C17-4: a client (access code, no AI WorkDeck account) whose IM calls are refused gets neither the
     // connect-account hint nor the account-only actions (项目群 / 新建会话 / 邀请码加入); their matter chat still lists.
@@ -113,7 +113,7 @@ export default {
     selectedNotice() { return this.category !== 'conversations' ? this.notifications.find(row => row.id === this.selection) : null },
     current() { return this.selectedConversation ? this.histories[this.selection] : null },
     // F2: the workbench unmounts this pane whenever another tab of the pane is active; the host's tab object keeps the view.
-    viewSnapshot() { return { category: this.category, projectKey: this.projectKey, search: this.search, selection: this.selection, handledNotice: this.handledNotice, handledConversation: this.handledConversation } },
+    viewSnapshot() { return { category: this.category, projectKey: this.projectKey, search: this.search, selection: this.selection, handledNotice: this.handledNotice, handledConversation: this.handledConversation, detailScrollTop: this.detailScrollTop } },
   },
   watch: { initialConversationId(value) { if (value) { this.handledConversation = ''; this.focusConversation(value) } }, initialNoticeId(value) { if (value) { this.handledNotice = ''; this.focusNotice(value) } }, currentProjectId() { this.resetAccount() }, viewSnapshot(view) { if (this.viewState) this.viewState.messageCenterView = { ...view, identity: messageCenterIdentity(), projectId: String(this.currentProjectId ?? '') } } },
   mounted() {
@@ -156,7 +156,26 @@ export default {
       const saved = this.viewState?.messageCenterView
       if (!saved || saved.identity !== messageCenterIdentity() || saved.projectId !== String(this.currentProjectId ?? '')) return
       this._restored = true
-      Object.assign(this, { category: saved.category, projectKey: saved.projectKey, search: saved.search, selection: saved.selection, handledNotice: saved.handledNotice, handledConversation: saved.handledConversation })
+      Object.assign(this, { category: saved.category, projectKey: saved.projectKey, search: saved.search, selection: saved.selection, handledNotice: saved.handledNotice, handledConversation: saved.handledConversation, detailScrollTop: Number(saved.detailScrollTop) || 0 })
+      if (this.detailScrollTop > 0) this.$nextTick(() => this.restoreDetailScroll())
+    },
+    onNoticeDetailScroll(event) {
+      const el = event && event.target
+      if (el && typeof el.scrollTop === 'number') this.detailScrollTop = el.scrollTop
+    },
+    restoreDetailScroll() {
+      const top = Number(this.detailScrollTop) || 0
+      if (top <= 0) return
+      const el = this.$refs && this.$refs.noticeDetail
+      if (el) el.scrollTop = top
+    },
+    viewAllNotifications() {
+      const keep = this.selection
+      this.category = 'notifications'
+      this.selection = keep
+      this.invite = null
+      this.noticeError = ''
+      this.noticeNeedsProject = false
     },
     // Open one notice (a 「交办完成」 toast was clicked): its tab, selected and marked read.
     focusNotice(id) {
@@ -202,6 +221,7 @@ export default {
         // unread conversations, then unread notices; not on an empty 对话.
         if (this.valid(ticket) && initial && this.startWhereNeeded && !this._restored && !conversationFocus && !noticeFocus && !this.selection) this.category = startCategory(this.counts, this.category)
         if (this.valid(ticket) && initial && !conversationFocus && !noticeFocus && this.category === 'conversations' && this.selection) { const kept = this.conversations.find(row => conversationKey(row) === this.selection); if (kept) this.selectItem(kept) }
+        if (this.valid(ticket) && initial && this._restored && this.detailScrollTop > 0) this.$nextTick(() => this.restoreDetailScroll())
       } catch (error) { if (this.valid(ticket) && serial === this.listSerial) { this.error = error.message || this.$t('messageCenter.serviceFailed'); this.accountRequired = !!error.accountRequired } }
       finally { if (this.valid(ticket) && serial === this.listSerial) this.loading = false }
     },
@@ -215,9 +235,9 @@ export default {
       else this.projectReason = scopes.reason?.message || this.$t('messageCenter.serviceFailed')
     },
     changeProject() { this.selection = ''; this.invite = null; this.refresh() },
-    changeCategory(category) { this.category = category; this.selection = ''; this.invite = null; this.noticeError = ''; this.noticeNeedsProject = false },
+    changeCategory(category) { this.category = category; this.selection = ''; this.detailScrollTop = 0; this.invite = null; this.noticeError = ''; this.noticeNeedsProject = false },
     async selectItem(item) {
-      this.selection = this.itemKey(item); this.invite = null; this.noticeError = ''; this.noticeNeedsProject = false
+      this.selection = this.itemKey(item); this.detailScrollTop = 0; this.invite = null; this.noticeError = ''; this.noticeNeedsProject = false
       if (this.category !== 'conversations') { await this.markNoticeRead(item); return }
       const ticket = this.ticket(), state = this.state(item)
       this.loadMessages(item)
@@ -356,7 +376,7 @@ export default {
 <style scoped>
 .message-center { container: message-center / inline-size; display: flex; flex-direction: column; min-height: 0; height: 100%; background: var(--awd-surface); color: var(--awd-text); font-size: var(--awd-font-size-body, 13px); }
 .message-center svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-.center-heading { display: flex; align-items: center; justify-content: space-between; padding: var(--awd-space-6, 24px); border-bottom: 1px solid var(--awd-border-subtle); gap: var(--awd-space-4, 16px); }
+.center-heading { display: flex; align-items: center; justify-content: space-between; padding: 14px 20px; border-bottom: 1px solid var(--awd-border-subtle); gap: var(--awd-space-4, 16px); }
 .center-heading-copy { min-width: 0; }
 .center-heading h2 { font-size: 20px; line-height: 1.4; margin: 0; font-weight: 600; letter-spacing: .02em; }
 .center-heading p { color: var(--awd-text-2); margin: 5px 0 0; font-size: 12px; line-height: 1.6; }
@@ -421,9 +441,10 @@ export default {
 .create-form { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 12px; }
 .create-form input { width: 100%; }
 .list-loading { padding: 0 16px; color: var(--awd-text-2); font-size: 12px; }
-.notice-detail { padding: var(--awd-space-7, 28px) var(--awd-space-7, 28px) calc(var(--awd-space-6, 24px) * 2); overflow: auto; box-sizing: border-box; height: 100%; }
-.notice-paper { max-width: 720px; margin: 0 auto; padding: var(--awd-space-8, 32px); border: 1px solid var(--awd-border-subtle); border-radius: var(--awd-radius-lg, 10px); background: var(--awd-surface); }
-.notice-paper.is-assignment { border: 0; }
+.notice-detail { padding: 16px 20px 24px; overflow: auto; box-sizing: border-box; height: 100%; }
+.notice-paper { max-width: 720px; margin: 0 auto; padding: var(--awd-space-6, 24px); border: 1px solid var(--awd-border-subtle); border-radius: var(--awd-radius-lg, 10px); background: var(--awd-surface); }
+.notice-paper.is-assignment { border: 0; padding: 20px 24px 16px; }
+.empty-view-all-btn { margin-top: 8px; font-size: 12px; color: var(--awd-accent-text); border-color: var(--awd-border); }
 .notice-source { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; color: var(--awd-text-2); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 .notice-detail h3 { font-size: 22px; font-weight: 600; line-height: 1.5; margin: 18px 0 12px; overflow-wrap: anywhere; }
 .notice-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 11px; color: var(--awd-text-3); line-height: 1.7; overflow-wrap: anywhere; }

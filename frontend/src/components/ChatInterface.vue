@@ -291,7 +291,7 @@
     <view class="chat-header">
        <view class="chat-header-title-row">
           <view class="header-left">
-             <text class="project-name-display" :title="projectName">{{ projectName }}</text>
+             <text ref="projectNameEl" class="project-name-display" :title="projectNameOverflow ? projectName : null" @mouseenter="syncProjectNameOverflow">{{ projectName }}</text>
           </view>
           <view class="header-window-actions">
              <view class="icon-btn" @tap="startNewChat" :title="$t('chat.newConversation')">
@@ -541,7 +541,6 @@
           <view v-else class="home-tasks">
              <component :is="'button'" v-for="task in homeTasks" :key="task.id" type="button"
                      class="home-task" :data-home-task="task.id"
-                     :title="task.workflow ? $t('chat.builtinWorkflowRightClickHint') : null"
                      @click="applyHomeTask(task)"
                      @contextmenu.prevent.stop="task.workflow && openBuiltinWorkflowContextMenu($event, task.workflow)">
                 <text class="home-task-name">{{ task.title }}</text>
@@ -1589,6 +1588,15 @@ export default {
       }
       return null
     })
+    const projectNameEl = ref(null)
+    const projectNameOverflow = ref(false)
+    const syncProjectNameOverflow = (ev) => {
+      const target = (ev && ev.currentTarget) || projectNameEl.value
+      const node = target && (target.$el || target)
+      projectNameOverflow.value = !!(node && node.scrollWidth > node.clientWidth + 1)
+    }
+    watch(() => props.projectName, () => nextTick(() => syncProjectNameOverflow()))
+
     // 交办标签（拍摄第一轮）：「交办」/「交办 2」（在办条数）/「交办 · 已暂停」（有交办但都停着；最窄的栏里只剩「交办」，
     // 已暂停仍在描述里）
     const assignmentsLabel = computed(() => {
@@ -5540,10 +5548,27 @@ export default {
     }
 
     const focusComposer = () => {
-      nextTick(() => {
+      const tryFocus = (retriesLeft = 2) => {
         const el = richInput.value
-        if (el && typeof el.focus === 'function') el.focus()
-      })
+        const node = el && (el.$el || el)
+        if (!node || typeof node.focus !== 'function') return
+        if (typeof node.closest === 'function' && node.closest('[inert]') && retriesLeft > 0) {
+          setTimeout(() => tryFocus(retriesLeft - 1), 0)
+          return
+        }
+        node.focus()
+        try {
+          if (typeof window !== 'undefined' && typeof document !== 'undefined' && window.getSelection) {
+            const sel = window.getSelection()
+            const range = document.createRange()
+            range.selectNodeContents(node)
+            range.collapse(false)
+            sel.removeAllRanges()
+            sel.addRange(range)
+          }
+        } catch (_) { /* jsdom / non-selection fallback */ }
+      }
+      nextTick(() => tryFocus(2))
     }
 
     // Expose methods for parent ref access
@@ -5591,6 +5616,7 @@ export default {
        historyHasMore, historyLoadingOlder, loadOlderMessages,
        activeTurnKey, handleTurnJump,
        receiptLabel, inboxStreamIds, inboxRunActive, composerPlaceholder, nowDoingBubble, handleInboxLocate, assignmentsLabel, assignmentActivityBanner,
+       projectNameEl, projectNameOverflow, syncProjectNameOverflow,
        contextFiles,
        pendingAudioFiles,
        handleTranscribeAudio,
@@ -6029,20 +6055,39 @@ export default {
   color: var(--awd-text-2);
   font-variant-numeric: tabular-nums;
 }
+.chat-assign-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  font-family: inherit;
+  line-height: 1.5;
+}
+.chat-assign-btn::after { border: 0; }
 .chat-assign-btn.is-active-work {
   color: var(--awd-accent-text);
+  border-color: var(--awd-accent);
   background: var(--awd-accent-wash);
 }
 .memory-header-btn {
   align-self: center;
+  display: inline-flex;
+  align-items: center;
   white-space: nowrap;
-  padding: 4px 7px;
+  padding: 2px 8px;
+  min-height: 24px;
+  box-sizing: border-box;
+  border: 1px solid var(--awd-border);
   border-radius: var(--awd-radius-sm);
+  background: var(--awd-surface);
   color: var(--awd-text-2);
   font-size: var(--awd-panel-fs-meta);
+  line-height: 1.5;
   cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
-.memory-header-btn:hover { background: var(--awd-surface); color: var(--awd-accent-text); }
+.memory-header-btn:hover { background: var(--awd-accent-wash); border-color: var(--awd-accent); color: var(--awd-accent-text); }
+.memory-header-btn:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent); outline-offset: 1px; }
 
 /* Wrapper for icon buttons that have dropdowns - prevents layout shift */
 .icon-btn-wrapper {

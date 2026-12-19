@@ -123,6 +123,8 @@ export default {
     remarksMore: "Mostrar mais",
     remarksLess: "Mostrar menos",
     decisionNote: "\"Aceitar\" adota este rascunho e o marca como tratado; \"Ignorar\" apenas dispensa o lembrete. Os arquivos originais nunca são alterados e o rascunho permanece em Arquivos do Assistente de IA.",
+    acceptedToast: "Aceito. O rascunho permanece em Arquivos do Assistente de IA / Instruções permanentes.",
+    acceptedCue: "Aceito · Rascunho mantido em Arquivos do Assistente de IA / Instruções permanentes",
     stoppedReading: "Esta execução atingiu o limite de gasto e não leu todos os arquivos.",
     stoppedReadingRounds: "Esta execução atingiu o limite de etapas e não leu todos os arquivos.",
     stoppedReadingReview: "A revisão arquivo por arquivo atingiu o limite de gasto desta execução; alguns arquivos não foram revisados.",

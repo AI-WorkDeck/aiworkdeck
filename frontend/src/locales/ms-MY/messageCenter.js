@@ -29,6 +29,7 @@ export default {
   "recentOnly": "Memaparkan mesej terkini sahaja. Tapis mengikut projek atau buka ruang kerja asal untuk sejarah penuh.",
   "empty": "Belum ada mesej di sini.",
   "emptyPending": "Tiada perkara yang perlu diuruskan sekarang.",
+  "viewAllNotices": "Lihat semua pemberitahuan",
   "choose": "Pilih mesej untuk diteruskan",
   "chooseHint": "Lihat perbualan, pemberitahuan urusan dan perkara yang memerlukan tindakan di satu tempat.",
   "login": "Sambung akaun",

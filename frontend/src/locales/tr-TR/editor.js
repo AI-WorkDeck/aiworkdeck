@@ -155,7 +155,7 @@ export default {
   "preparingEditor": "Düzenleyici hazırlanıyor",
   "dlProgress": "Belge içeriği {loaded} / {total}",
   "dlLoadedOnly": "Belge içeriğinin {size} kadarı okundu",
-  "firstOpenHint": "İlk açılışta belge motoru başlatılır; büyük belgeler biraz zaman alabilir",
+  "firstOpenHint": "Belge ilk görüntüleme için hazırlanıyor, lütfen bekleyin",
   "readFailed": {
     "autoRetry": "Yerel hizmet geri geldiğinde otomatik olarak yeniden deneyeceğiz. Belge okunana kadar düzenlenemez.",
     "retry": "Tekrar dene"

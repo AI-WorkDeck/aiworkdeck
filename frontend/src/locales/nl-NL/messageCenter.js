@@ -29,6 +29,7 @@ export default {
   "recentOnly": "Alleen recente berichten worden getoond. Filter op project of open de bronwerkruimte voor de volledige geschiedenis.",
   "empty": "Hier zijn nog geen berichten.",
   "emptyPending": "Er hoeft momenteel niets te worden afgehandeld.",
+  "viewAllNotices": "Alle meldingen bekijken",
   "choose": "Selecteer een bericht",
   "chooseHint": "Vind gesprekken, zakelijke meldingen en actiepunten op één plek.",
   "login": "Account koppelen",

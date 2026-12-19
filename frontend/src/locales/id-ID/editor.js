@@ -155,7 +155,7 @@ export default {
   "preparingEditor": "Menyiapkan editor",
   "dlProgress": "Konten dokumen {loaded} / {total}",
   "dlLoadedOnly": "Membaca {size} dari konten dokumen",
-  "firstOpenHint": "Pembukaan pertama menginisialisasi mesin dokumen; dokumen besar mungkin memerlukan waktu sebentar",
+  "firstOpenHint": "Menyiapkan dokumen untuk tampilan pertama, harap tunggu",
   "readFailed": {
     "autoRetry": "Kami akan mencoba lagi secara otomatis saat layanan lokal kembali. Dokumen tidak dapat diedit sebelum berhasil dibaca.",
     "retry": "Coba lagi"

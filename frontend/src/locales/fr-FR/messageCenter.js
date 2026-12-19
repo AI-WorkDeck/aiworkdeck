@@ -29,6 +29,7 @@ export default {
   "recentOnly": "Seuls les messages récents sont affichés. Filtrez par projet ou ouvrez l’espace concerné pour voir tout l’historique.",
   "empty": "Aucun message pour le moment.",
   "emptyPending": "Aucun élément à traiter pour le moment.",
+  "viewAllNotices": "Voir toutes les notifications",
   "choose": "Sélectionnez un message",
   "chooseHint": "Retrouvez vos discussions, notifications métier et éléments à traiter au même endroit.",
   "login": "Connecter un compte",

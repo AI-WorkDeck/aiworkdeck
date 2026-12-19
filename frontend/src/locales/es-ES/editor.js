@@ -155,7 +155,7 @@ export default {
   "preparingEditor": "Preparando el editor",
   "dlProgress": "Contenido del documento {loaded} / {total}",
   "dlLoadedOnly": "Se leyeron {size} del contenido del documento",
-  "firstOpenHint": "La primera apertura inicializa el motor de documentos; los documentos grandes pueden tardar un momento",
+  "firstOpenHint": "Preparando el documento para la primera apertura, espere un momento",
   "readFailed": {
     "autoRetry": "Lo intentaremos de nuevo automáticamente cuando vuelva el servicio local. No se puede editar el documento hasta que se haya leído.",
     "retry": "Reintentar"
