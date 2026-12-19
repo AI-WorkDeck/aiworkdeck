@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// 真机录制第 3 轮（film round 3）的插件问题：
-// #1 后端返回的文件夹列表轮询穿插导致表内与导出 Excel 顺序打散；
-// #2 设置页运行前 extract.estimate 还在估算时先写「开始后显示预计花费」，误导用户不等估算回来就点运行；
-// #3 点击「需核对」等格子状态筛选时，右侧栏停在首行未命中的「未约定」列，未自动选到并横向滚到首个命中列。
+// 真机录制第 3 轮（film round 3）的插件问题及对抗复核边界：
+// #1 后端返回的文件夹列表轮询穿插导致表内与导出 Excel 顺序打散（含根级文件、多层嵌套、addFiles 顺序）；
+// #2 设置页运行前 extract.estimate 还在估算时先写「开始后显示预计花费」（含 A->B 竞态、取消/重进重置、unknown_method 离页不报错）；
+// #3 点击「需核对」等格子状态筛选时自动选中并横向滚到首个命中列（含 S.sel 为空、侧栏关闭、编辑中保护、rowmsg 不横滚、RTL 方向）。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { openPanel, seededHost, runAll, tick } from './lib/panel-env.mjs'
@@ -32,8 +32,7 @@ function unzip(bytes) {
 const cellsOf = (xml) => [...xml.matchAll(/<row r="(\d+)">(.*?)<\/row>/g)].map((m) => [...m[2].matchAll(/<t xml:space="preserve">(.*?)<\/t>/g)].map((x) => x[1]))
 
 // ---------------------------------------------------------------- #1
-test('film r3 #1：后端文件列表轮询穿插时，建表与导出按路径分段自然聚拢排序', async (t) => {
-  // 模拟真机第 3 轮后端返回的轮询穿插顺序：01、02、06、05/5.1、05/5.2、01(2)、05/5.1(2)...
+test('film r3 #1：后端文件列表轮询穿插（含根级与嵌套）时，建表、导出与后加文件均按路径分段聚拢排序', async (t) => {
   const SCRAMBLED = [
     { id: '1', path: '01-公司治理/B-决议2.docx' },
     { id: '2', path: '02-资质证照/许可证.docx' },
@@ -41,19 +40,21 @@ test('film r3 #1：后端文件列表轮询穿插时，建表与导出按路径�
     { id: '4', path: '05-重大合同/5.1-采购合同/CJ-CG-10.docx' },
     { id: '5', path: '05-重大合同/5.2-销售合同/CJ-XS-01.docx' },
     { id: '6', path: '01-公司治理/A-决议1.docx' },
-    { id: '7', path: '05-重大合同/5.1-采购合同/CJ-CG-2.docx' }
+    { id: '7', path: '05-重大合同/5.1-采购合同/CJ-CG-2.docx' },
+    { id: '8', path: '05-重大合同/总目录.docx' },
+    { id: '9', path: '说明.docx' }
   ]
   const host = await seededHost({ files: SCRAMBLED })
   const p = await openPanel(host)
   t.after(() => p.close())
   p.q('input[data-sall]').click(); await tick()
   p.q('[data-act="startRun"]').click()
-  await p.until(() => p.state().phase === 'grid' && p.qa('tr[data-row]').length === 7, 2000)
+  await p.until(() => p.state().phase === 'grid' && p.qa('tr[data-row]').length === 9, 2000)
 
-  const expectedOrder = ['6', '1', '2', '7', '4', '5', '3']
-  assert.deepEqual(rowIds(p), expectedOrder, '表内按文件夹分组 + 数值序排列')
+  // 根级文件(9) -> 01(6,1) -> 02(2) -> 05 直属(8) -> 05/5.1(7,4) -> 05/5.2(5) -> 06(3)
+  const expectedOrder = ['9', '6', '1', '2', '8', '7', '4', '5', '3']
+  assert.deepEqual(rowIds(p), expectedOrder, '表内按文件夹分组 + 同级优先 + 数值序排列')
 
-  // 导出 Excel 审阅表顺序一致
   let bytes = null
   const call = host.call
   host.call = async (m, prm) => { if (m === 'files.download') bytes = prm.data; return call(m, prm) }
@@ -63,11 +64,13 @@ test('film r3 #1：后端文件列表轮询穿插时，建表与导出按路径�
   const files = unzip(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes))
   const main = cellsOf(files['xl/worksheets/sheet1.xml'])
   assert.deepEqual(
-    main.slice(1).map((r) => r[1] + '/' + r[0]),
+    main.slice(1).map((r) => (r[1] ? r[1] + '/' : '') + r[0]),
     [
+      '说明.docx',
       '01-公司治理/A-决议1.docx',
       '01-公司治理/B-决议2.docx',
       '02-资质证照/许可证.docx',
+      '05-重大合同/总目录.docx',
       '05-重大合同/5.1-采购合同/CJ-CG-2.docx',
       '05-重大合同/5.1-采购合同/CJ-CG-10.docx',
       '05-重大合同/5.2-销售合同/CJ-XS-01.docx',
@@ -75,35 +78,61 @@ test('film r3 #1：后端文件列表轮询穿插时，建表与导出按路径�
     ],
     '导出 Excel 文件夹同组聚拢且数值序正确'
   )
+
+  // 后加文件（按倒序勾选 id）也按 S.fileList 路径顺序追加
+  host.opts.files.push(
+    { id: '10', path: '05-重大合同/5.3-技术许可/CJ-XK-10.docx' },
+    { id: '11', path: '05-重大合同/5.3-技术许可/CJ-XK-2.docx' }
+  )
+  host.emit('files.changed', {})
+  await p.until(() => p.state().fileList.length === 11, 1000)
+  p.q('[data-act="files"]').click(); await tick()
+  p.q('[data-act="addFiles"]').click(); await tick()
+  // 故意先勾 10 再勾 11（每次勾选会重画侧栏，分开取节点）
+  const cb10 = p.q('input[data-addfile="10"]')
+  cb10.checked = true; cb10.dispatchEvent(new p.w.Event('change', { bubbles: true }))
+  await tick()
+  const cb11 = p.q('input[data-addfile="11"]')
+  cb11.checked = true; cb11.dispatchEvent(new p.w.Event('change', { bubbles: true }))
+  await tick()
+  p.q('[data-act="addRun"]').click()
+  await p.until(() => p.qa('tr[data-row]').length === 11, 1000)
+  assert.deepEqual(rowIds(p).slice(-2), ['11', '10'], '后加文件也按数值路径顺序排列')
 })
 
 // ---------------------------------------------------------------- #2
-test('film r3 #2：设置页估算进行中显示「正在估算花费…」，回来后更新为美元；老宿主与临时失败回退不死循环', async (t) => {
+test('film r3 #2：设置页估算进行中显示「正在估算花费…」，并防 A->B 竞态、离页异常与取消后重进', async (t) => {
   const FILES = [
     { id: '1', path: '05-重大合同/合同1.docx' },
     { id: '2', path: '05-重大合同/合同2.docx' }
   ]
-  // 1) 慢响应宿主：估算中显示「正在估算花费…」，完成后显示金额
-  let releaseEstimate
+  // 1) A->B 竞态：先发出的慢请求 A 后返回时，不得覆盖已返回的新选择 B 的结果
+  const resolvers = []
   const host = await seededHost({ files: FILES })
   const orig = host.call
   host.call = (m, params) => {
     if (m === 'extract.estimate') {
       host.log.push({ method: m, params })
-      return new Promise((resolve) => {
-        releaseEstimate = () => resolve({ calls: 2, cents: 20, currency: 'USD', approximate: true })
-      })
+      return new Promise((resolve, reject) => resolvers.push({ params, resolve, reject }))
     }
     return orig(m, params)
   }
   const p = await openPanel(host)
   t.after(() => p.close())
   p.q('input[data-sall]').click(); await tick()
-  assert.match(p.q('.setup-foot .est').textContent, /正在估算花费…/, '防抖期内显示正在估算花费')
-  await p.until(() => typeof releaseEstimate === 'function', 1000)
-  assert.match(p.q('.setup-foot .est').textContent, /正在估算花费…/, '请求在途时仍显示正在估算花费')
-  releaseEstimate(); await tick(20)
-  assert.match(p.q('.setup-foot .est').textContent, /约 US\$0\.20/, '宿主返回后显示实际预估花费')
+  assert.match(p.q('.setup-foot .est').textContent, /正在估算花费…/)
+  await p.until(() => resolvers.length === 1, 1000)
+  // 切到「借款合同」模板（选择 B），不等 A 返回
+  p.q('[data-tpl="loan"]').click(); await tick()
+  assert.match(p.q('.setup-foot .est').textContent, /正在估算花费…/)
+  await p.until(() => resolvers.length === 2, 1000)
+  // B 先返回 ($0.12)，A 后返回 ($0.99)：界面保持 B 的 $0.12，不被 A 覆盖
+  resolvers[1].resolve({ calls: 2, cents: 12, currency: 'USD', approximate: true })
+  await tick(20)
+  assert.match(p.q('.setup-foot .est').textContent, /约 US\$0\.12/)
+  resolvers[0].resolve({ calls: 2, cents: 99, currency: 'USD', approximate: true })
+  await tick(20)
+  assert.match(p.q('.setup-foot .est').textContent, /约 US\$0\.12/, '过期的旧估算不能覆盖当前选择')
 
   // 2) 英文界面：estimating cost…
   const hEn = await seededHost({ files: FILES })
@@ -126,13 +155,18 @@ test('film r3 #2：设置页估算进行中显示「正在估算花费…」，�
   releaseEn(); await tick(20)
   assert.match(pEn.q('.setup-foot .est').textContent, /about \$0\.20/)
 
-  // 3) 临时错误后回退「开始后显示预计花费」，且不会自己无限重试
+  // 3) 临时错误后回退「开始后显示预计花费」、不死循环；点运行前取消 300ms 计时器；离页中 unknown_method 不抛 TypeError
   const hErr = await seededHost({ files: FILES })
+  let errMode = 'timeout'
   const origErr = hErr.call
   hErr.call = (m, params) => {
     if (m === 'extract.estimate') {
       hErr.log.push({ method: m, params })
-      return Promise.reject(Object.assign(new Error('timeout'), { code: 'timeout' }))
+      if (errMode === 'timeout') return Promise.reject(Object.assign(new Error('timeout'), { code: 'timeout' }))
+      if (errMode === 'hang-unknown') {
+        return new Promise((_, reject) => setTimeout(() => reject(Object.assign(new Error('u'), { code: 'unknown_method' })), 50))
+      }
+      return Promise.resolve({ calls: 2, cents: 15, currency: 'USD', approximate: true })
     }
     return origErr(m, params)
   }
@@ -144,14 +178,22 @@ test('film r3 #2：设置页估算进行中显示「正在估算花费…」，�
   assert.match(pErr.q('.setup-foot .est').textContent, /开始后显示预计花费/)
   await wait(450); await tick()
   assert.equal(hErr.calls('extract.estimate').length, 1, '临时失败后不陷入死循环')
+
+  // 点「运行」：300ms 内取消待发计时器且离页途中即使有延迟 unknown_method 也不抛错
+  errMode = 'hang-unknown'
+  pErr.q('[data-tpl="loan"]').click(); await tick()
+  await wait(350) // 让 hang-unknown 发出
+  pErr.q('[data-act="startRun"]').click()
+  await pErr.until(() => pErr.state().phase === 'grid', 2000)
+  await wait(100) // 等延迟的 unknown_method 返回，不抛 TypeError
 })
 
 // ---------------------------------------------------------------- #3
-test('film r3 #3：点击「需核对」筛选时自动选中该行命中列并横向滚到可见，不再停在「未约定」列', async (t) => {
+test('film r3 #3：点「需核对」自动选中并滚到命中列（含侧栏关/编辑中/rowmsg/RTL）', async (t) => {
   const FILES = [
     { id: '11', path: '05-重大合同/合同A.docx' },
     { id: '12', path: '05-重大合同/合同B.docx' },
-    { id: '13', path: '05-重大合同/合同C.docx' }
+    { id: '13', path: '05-重大合同/扫描件.pdf' }
   ]
   const COLS = [
     { id: 'coc', title: '控制权变更', prompt: '控制权变更？', type: 'text' },
@@ -160,46 +202,70 @@ test('film r3 #3：点击「需核对」筛选时自动选中该行命中列并�
     { id: 'term', title: '合同期限', prompt: '合同期限？', type: 'text' }
   ]
   const answer = (fid, col) => {
-    // 11：控制权变更正常有答案，无需核对
     if (fid === '11' && col.id === 'coc') return { basis: 'clause', verified: true, value: { type: 'text', text: '须经乙方书面同意', reason: '第六条' }, quotes: [] }
-    // 12：前 3 列都是未约定，只有第 4 列 term 是需核对（复现真机 r3 t2q.png）
     if (fid === '12' && col.id === 'term') return { basis: 'clause', verified: true, value: { type: 'text', text: '仅约定生效日，未约定期限', reason: '第十八条', check: { note: 'n' } }, quotes: [] }
     return { basis: 'silent', verified: true, value: { type: 'text', text: '未约定', reason: '全文已读' }, quotes: [] }
   }
-  const host = await seededHost({ files: FILES, cols: COLS, answer })
+  const host = await seededHost({ files: FILES, cols: COLS, answer, failures: { 13: 'no_text_layer' } })
   await runAll(host, COLS, FILES)
+
+  // 场景 A（全新面板，S.sel === null，侧栏关闭）：直接点「需核对」→ 不擅自开侧栏，自动横向滚到 term 列
+  const pFresh = await openPanel(host)
+  t.after(() => pFresh.close())
+  const wrapFresh = pFresh.q('.grid-wrap')
+  Object.defineProperty(wrapFresh, 'clientWidth', { configurable: true, value: 640 })
+  assert.equal(pFresh.state().sel, null)
+  assert.equal(pFresh.state().panel, null)
+  chip(pFresh, 'c:check').click(); await tick()
+  assert.equal(pFresh.state().panel, null, '侧栏原本关闭时不擅自打开')
+  assert.ok(wrapFresh.scrollLeft > 0, 'S.sel 为空时也横向滚到需核对列')
+
+  // 场景 B：点「无结果」（rowmsg 扫描件行）→ 不横滚，保留左侧出错说明可见
+  chip(pFresh, 'c:check').click(); await tick()
+  wrapFresh.scrollLeft = 0
+  pFresh.cell('12', 'term').querySelector('button').click(); await tick()
+  wrapFresh.scrollLeft = 0
+  chip(pFresh, 'c:nores').click(); await tick()
+  assert.deepEqual(rowIds(pFresh), ['13'])
+  assert.equal(wrapFresh.scrollLeft, 0, 'rowmsg 整行消息不触发横向滚动')
+
+  // 场景 C：侧栏开在 11 的 coc 列，点击「需核对」→ 切到 12 的 term 列并横向滚出
   const p = await openPanel(host)
   t.after(() => p.close())
-
-  // 给容器一个较窄宽度，确保第 4 列 term 初始在视口右侧外
   const wrap = p.q('.grid-wrap')
   Object.defineProperty(wrap, 'clientWidth', { configurable: true, value: 640 })
-
-  // 场景 A：侧栏开在 11 的 coc 列，点击「需核对」筛选 → 切到 12 的 term 列并横向滚出
   p.cell('11', 'coc').querySelector('button').click(); await tick()
-  assert.deepEqual({ ...p.state().sel }, { row: '11', col: 'coc' })
   chip(p, 'c:check').click(); await tick()
   assert.deepEqual(rowIds(p), ['12'])
-  assert.deepEqual({ ...p.state().sel }, { row: '12', col: 'term' }, '自动选中首行的需核对列，而非停在未约定的 coc 列')
-  assert.match(p.q('.side-body .ans').textContent, /仅约定生效日/, '右侧栏直接展示需核对格子的答案')
-  assert.ok(wrap.scrollLeft > 0, '表格自动横向滚动，使需核对列露出：scrollLeft=' + wrap.scrollLeft)
+  assert.deepEqual({ ...p.state().sel }, { row: '12', col: 'term' }, '自动选中首行的需核对列')
+  assert.match(p.q('.side-body .ans').textContent, /仅约定生效日/)
+  assert.ok(wrap.scrollLeft > 0)
 
-  // 场景 B：取消筛选后点 12 的 coc（未约定），再点「需核对」→ 同行内也自动切到 term 列
+  // 场景 D：取消筛选，在 12 的 coc 列上开启编辑框后再点「需核对」→ 保护编辑框，不切列、不横滚
   chip(p, 'c:check').click(); await tick()
   wrap.scrollLeft = 0
   p.cell('12', 'coc').querySelector('button').click(); await tick()
-  assert.match(p.q('.side-body .ans').textContent, /未约定/)
-  chip(p, 'c:check').click(); await tick()
-  assert.deepEqual({ ...p.state().sel }, { row: '12', col: 'term' }, '同行切换筛选也跳到命中列')
-  assert.match(p.q('.side-body .ans').textContent, /仅约定生效日/)
-  assert.ok(wrap.scrollLeft > 0, '同行切换后横向滚到 term 列')
-
-  // 场景 C：右侧栏关闭时点「需核对」→ 不擅自打开侧栏，仍自动横向滚到 term 列
-  chip(p, 'c:check').click(); await tick()
-  p.q('[data-act="closeSide"]').click(); await tick()
-  assert.equal(p.state().panel, null)
+  p.q('[data-act="edit"]').click(); await tick()
+  assert.equal(p.state().editing, true)
   wrap.scrollLeft = 0
   chip(p, 'c:check').click(); await tick()
-  assert.equal(p.state().panel, null, '侧栏原本关闭时不擅自打开')
-  assert.ok(wrap.scrollLeft > 0, '侧栏关闭时也横向滚到需核对列')
+  assert.deepEqual({ ...p.state().sel }, { row: '12', col: 'coc' }, '编辑中不被筛选切走选中格')
+  assert.equal(p.state().editing, true, '编辑框不被关掉')
+  assert.equal(wrap.scrollLeft, 0, '编辑中不横滚离开正在改的格子')
+
+  // 场景 E：非编辑态，用户手动切到非命中列后在搜索框输入 → 不把用户手动选的列拉回 term
+  p.q('[data-act="cancelEdit"]').click(); await tick()
+  p.cell('12', 'coc').querySelector('button').click(); await tick()
+  const s = p.q('#search'); s.value = '合同B'; s.dispatchEvent(new p.w.Event('input', { bubbles: true })); await tick()
+  assert.deepEqual({ ...p.state().sel }, { row: '12', col: 'coc' }, '搜索时不擅自把手动选中的列拉走')
+
+  // 场景 F：RTL（ar-SA）点「需核对」→ 往负方向滚出命中列
+  const pRtl = await openPanel(host, { language: 'ar-SA' })
+  t.after(() => pRtl.close())
+  const wrapRtl = pRtl.q('.grid-wrap')
+  Object.defineProperty(wrapRtl, 'clientWidth', { configurable: true, value: 640 })
+  pRtl.cell('11', 'coc').querySelector('button').click(); await tick()
+  chip(pRtl, 'c:check').click(); await tick()
+  assert.deepEqual({ ...pRtl.state().sel }, { row: '12', col: 'term' })
+  assert.ok(wrapRtl.scrollLeft < 0, 'RTL 横向滚动为负值：scrollLeft=' + wrapRtl.scrollLeft)
 })

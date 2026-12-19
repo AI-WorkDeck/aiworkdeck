@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// 表格审阅面板（0.2.2）：表始终在屏幕上；点格子在右侧栏看短答案、理由和原文上下文；
+// 表格审阅面板（0.2.3）：表始终在屏幕上；点格子在右侧栏看短答案、理由和原文上下文；
 // 表存在宿主文档库（docs.*），逐份读取由宿主运行（extract.*），插件只渲染和记录律师的确认与修改。
 (function () {
   'use strict';
@@ -125,7 +125,8 @@
   async function loadFiles() {
     try {
       const list = await window.awd.files.list();
-      const coll = typeof Intl !== 'undefined' ? new Intl.Collator(locale || undefined, { numeric: true }) : null;
+      let coll = null;
+      try { if (typeof Intl !== 'undefined') coll = new Intl.Collator(locale || undefined, { numeric: true }); } catch (e) { coll = null; }
       const cmp = (a, b) => (coll ? coll.compare(a, b) : a.localeCompare(b));
       S.fileList = (list || [])
         .filter((f) => f && f.id != null && M.isReadable(f.path))
@@ -393,10 +394,15 @@
     focusGrid();
   }
   /** 选中格所在列整列露出在冻结的文件列之外；按列宽算，不靠渲染出来的位置（film r1 #9，LTR / RTL 同一算法） */
-  function ensureColVisible(colId) {
+  function ensureColVisible(colId, rowId) {
     const wrap = $('.grid-wrap'); if (!wrap || !S.T || !grid) return;
     const k = S.T.cols.findIndex((c) => c.id === colId); if (k < 0) return;
-    if (S.sel) { const td = wrap.querySelector('td[data-cell="' + cssEsc(S.sel.row + '|' + colId) + '"]'); if (td && td.classList.contains('rowmsg')) return; }
+    const rId = rowId != null ? rowId : (S.sel && S.sel.row);
+    if (rId != null) {
+      const row = S.T.rows.find((x) => x.fileId === rId);
+      if (row && M.rowBad(M.fileState(row, ctx()))) return;
+      if (wrap.querySelector('tr[data-row="' + cssEsc(rId) + '"] td.rowmsg')) return;
+    }
     const view = wrap.clientWidth || 0;
     if (!view) return;
     const fileW = fileColW();
@@ -616,6 +622,7 @@
   function openSetup(T) {
     stopPolling();
     commitPendingDelete();
+    resetEst(true);
     const tpl = 'ma';
     S.setup = { table: T, prev: S.T && S.T !== T ? S.T.id : null, sel: new Set(T ? T.rows.map((r) => r.fileId) : []), tpl: T && T.cols.length ? null : tpl,
       cols: T && T.cols.length ? T.cols.map((c) => Object.assign({}, c)) : TPL.columnsOf(tpl, t), adding: false };
@@ -635,7 +642,8 @@
   }
   async function runFromSetup() {
     const st = S.setup;
-    if (!st.sel.size || !st.cols.length || S.busy) return;
+    if (!st || !st.sel.size || !st.cols.length || S.busy) return;
+    resetEst(false);
     S.busy = true;
     renderSetupFoot();
     try {
@@ -832,13 +840,14 @@
     if (!n) cur.forEach((r, i) => { if (next[i] && next[i].fileId !== r.fileId) n++; });
     return n;
   }
-  /** 找这一行里符合当前格子状态筛选的第一列（优先保留当前列）；没筛格子状态时保留当前列（film r3 #3） */
+  /** 找这一行里符合当前格子状态筛选的第一列（优先保留当前列）；读不了的整行消息返回 null（film r3 #3） */
   function matchingColForChip(row, preferredColId) {
     if (!S.T || !S.T.cols.length) return preferredColId;
-    const ch = S.ui.chip && S.ui.chip.k === 'c' ? S.ui.chip.v : null;
-    if (!ch) return preferredColId;
     const c = ctx();
     const fs = M.fileState(row, c);
+    if (M.rowBad(fs)) return null;
+    const ch = S.ui.chip && S.ui.chip.k === 'c' ? S.ui.chip.v : null;
+    if (!ch) return preferredColId;
     const pref = preferredColId ? S.T.cols.find((x) => x.id === preferredColId) : null;
     if (pref && M.cellInfo(row, pref, c, t, fs).cat === ch) return pref.id;
     const hit = S.T.cols.find((x) => M.cellInfo(row, x, c, t, fs).cat === ch);
@@ -846,14 +855,14 @@
   }
   /**
    * 选中格所在的行不在表里了（换了筛选）：右侧栏开着就移到第一行符合当前格子状态筛选的列（无状态筛选时保留同列），
-   * 一行都没有就关掉右侧栏；右侧栏没开时只取消选中（film r2 #9 / r3 #3）。行仍在表里但新开的格子状态筛选不命中当前列时，
-   * 非编辑态也切到这一行第一个命中列。返回是否改了选中。
+   * 一行都没有就关掉右侧栏；右侧栏没开时只取消选中（film r2 #9 / r3 #3）。
+   * 刚点击开启格子状态筛选（preferChip=true）且当前行仍在表里、非编辑态时，也切到这一行第一个命中列。返回是否改了选中。
    */
-  function fixSel() {
+  function fixSel(preferChip) {
     if (!S.sel) return false;
     const curRow = S.rows.find((r) => r.fileId === S.sel.row);
     if (curRow) {
-      if (S.panel === 'cell' && !S.editing) {
+      if (preferChip && !S.editing) {
         const nextCol = matchingColForChip(curRow, S.sel.col);
         if (nextCol && nextCol !== S.sel.col) {
           S.sel = { row: curRow.fileId, col: nextCol };
@@ -864,22 +873,23 @@
     }
     S.editing = false; S.draftShort = null;
     if (S.panel === 'cell' && S.rows.length) {
-      S.sel = { row: S.rows[0].fileId, col: matchingColForChip(S.rows[0], S.sel.col) };
+      const col = matchingColForChip(S.rows[0], S.sel.col) || S.sel.col;
+      S.sel = { row: S.rows[0].fileId, col };
     } else { S.sel = null; if (S.panel === 'cell') S.panel = null; }
     return true;
   }
-  function renderGridRows() {
+  function renderGridRows(preferChip) {
     if (!grid) return;
     S.rows = M.visibleRows(ctx(), S.ui, t, locale);
     S.drift = 0;
-    const moved = fixSel();
+    const moved = fixSel(!!preferChip);
     grid.setRows(S.rows);
     if (moved) {
-      renderSide();
+      if (!S.panel || S.panel === 'cell') renderSide();
       if (S.sel) {
         const idx = S.rows.findIndex((r) => r.fileId === S.sel.row);
         if (idx >= 0) grid.ensureRowVisible(idx);
-        ensureColVisible(S.sel.col);
+        ensureColVisible(S.sel.col, S.sel.row);
       }
     }
   }
@@ -1507,12 +1517,12 @@
     renderSetupFoot();
   }
   function renderSetupFoot() {
-    const foot = $('.setup-foot'); if (!foot) return;
+    const foot = $('.setup-foot'); const st = S.setup;
+    if (!foot || !st) return;
     foot.textContent = '';
-    const st = S.setup;
     const curKey = setupEstKey();
     if (EST.failedKey && EST.failedKey !== curKey) EST.failedKey = null;
-    if (EST.pendingKey && EST.pendingKey !== curKey) { clearTimeout(EST.timer); EST.pendingKey = null; }
+    if (EST.pendingKey && EST.pendingKey !== curKey) resetEst(false);
     const n = st.sel.size; const c = st.cols.length;
     let msg; let ok = n && c && S.ai.ready && !S.busy;
     if (!n || !c) msg = t('panel.setup.estNone');
@@ -1536,7 +1546,14 @@
    * 设置页的预估问宿主（extract.estimate {fileIds, columns, language} → {calls, cents, currency}，只读、不花钱）。
    * 选择变了 300 ms 后再问；老宿主回 unknown_method 以后不再问；临时错误这次回退到「开始后显示」，下次改选择或重进再问。
    */
-  const EST = { key: null, res: null, pendingKey: null, failedKey: null, timer: 0, off: false };
+  const EST = { key: null, res: null, pendingKey: null, failedKey: null, timer: 0, seq: 0, off: false };
+  function resetEst(clearFailed) {
+    clearTimeout(EST.timer);
+    EST.timer = 0;
+    EST.pendingKey = null;
+    EST.seq++;
+    if (clearFailed) EST.failedKey = null;
+  }
   function setupEstKey() {
     const st = S.setup; if (!st) return '';
     return [...st.sel].sort().join(',') + '|' + st.cols.map((c) => M.promptHash(c)).join(',') + '|' + locale;
@@ -1548,14 +1565,15 @@
     if (EST.key === key) return { state: 'done', res: EST.res };
     if (EST.failedKey === key) return { state: 'failed', res: null };
     if (EST.pendingKey === key) return { state: 'pending', res: null };
-    clearTimeout(EST.timer);
+    resetEst(false);
     EST.pendingKey = key;
-    EST.timer = setTimeout(() => askEstimate(key), 300);
+    const seq = EST.seq;
+    EST.timer = setTimeout(() => askEstimate(key, seq), 300);
     return { state: 'pending', res: null };
   }
-  async function askEstimate(key) {
+  async function askEstimate(key, seq) {
     const st = S.setup;
-    if (!st || setupEstKey() !== key) { if (EST.pendingKey === key) EST.pendingKey = null; return; }
+    if (seq !== EST.seq || !st || setupEstKey() !== key) return;
     const params = { fileIds: [...st.sel], columns: st.cols.map((c) => M.columnSpec(c)), language: locale };
     if (st.table) params.tableId = st.table.id;
     let res = null;
@@ -1563,23 +1581,26 @@
       const r = await window.awd.call('extract.estimate', params);
       if (r && r.calls > 0 && r.cents != null && isFinite(r.cents) && r.currency) res = { calls: +r.calls, cents: +r.cents, currency: r.currency };
     } catch (e) {
-      if (EST.pendingKey === key) EST.pendingKey = null;
       if (e && e.code === 'unknown_method') {
         EST.off = true;
-        if (S.phase === 'setup') renderSetupFoot();
+        if (seq === EST.seq) EST.pendingKey = null;
+        if (S.phase === 'setup' && S.setup) renderSetupFoot();
         return;
       }
-      // 只有参数 / 权限错才记成这组选择没有预估；超时、额度等临时错误记成当次失败避免死循环，下次改选择再问（review-2414 #4）
+      if (seq !== EST.seq || !S.setup || setupEstKey() !== key) return;
+      // 只有参数 / 权限错才记成这组选择没有预估；超时、额度等临时错误记成当次失败避免死循环，下次改选择或重进再问（review-2414 #4）
       if (!e || (e.code !== 'invalid_params' && e.code !== 'permission_denied')) {
+        EST.pendingKey = null;
         EST.failedKey = key;
-        if (S.phase === 'setup' && setupEstKey() === key) renderSetupFoot();
+        if (S.phase === 'setup' && S.setup && setupEstKey() === key) renderSetupFoot();
         return;
       }
     }
-    if (EST.pendingKey === key) EST.pendingKey = null;
+    if (seq !== EST.seq || !S.setup || setupEstKey() !== key) return;
+    EST.pendingKey = null;
     EST.failedKey = null;
     EST.key = key; EST.res = res;
-    if (S.phase === 'setup' && setupEstKey() === key) renderSetupFoot();
+    if (S.phase === 'setup' && S.setup && setupEstKey() === key) renderSetupFoot();
   }
   /** 每次调用约多少钱：这张表最近一次运行的，没有就用上次任何一张表记下的（storage 'rate'）；都没有返回 null */
   function lastRate() {
@@ -1695,13 +1716,14 @@
     if (d.toastact) { const f = S.toast && S.toast.fn; S.toast = null; renderToast(); if (f) f(); return; }
     if (d.chip) {
       const [k, v] = d.chip.split(':');
-      S.ui.chip = S.ui.chip && S.ui.chip.k === k && S.ui.chip.v === v ? null : { k, v };
+      const turningOn = !(S.ui.chip && S.ui.chip.k === k && S.ui.chip.v === v);
+      S.ui.chip = turningOn ? { k, v } : null;
       const w = $('.grid-wrap'); if (w) w.scrollTop = 0;
-      renderGridRows();
-      if (S.ui.chip && S.ui.chip.k === 'c' && S.rows.length) {
+      renderGridRows(turningOn && k === 'c');
+      if (turningOn && k === 'c' && !S.editing && S.rows.length) {
         const targetRow = (S.sel && S.rows.find((r) => r.fileId === S.sel.row)) || S.rows[0];
         const hitCol = matchingColForChip(targetRow, S.sel && S.sel.row === targetRow.fileId ? S.sel.col : null);
-        if (hitCol) ensureColVisible(hitCol);
+        if (hitCol) ensureColVisible(hitCol, targetRow.fileId);
       }
       renderCount(); return;
     }
@@ -1763,7 +1785,7 @@
       case 'refreshView': renderGridRows(); renderCount(); return;
       case 'clearFilters': S.ui.chip = null; S.ui.filters = {}; S.ui.search = ''; saveView(); renderCount(); renderGridRows(); grid && grid.refreshHead(); return;
       case 'startRun': return runFromSetup();
-      case 'setupCancel': { const prev = S.setup.prev; S.setup = null; return openTable(prev); }
+      case 'setupCancel': { const prev = S.setup && S.setup.prev; resetEst(true); S.setup = null; return openTable(prev); }
       case 'setupAddOpen': S.setup.adding = true; S.focusAfterSetup = '#nc-name'; renderSetup(); { const i = $('#nc-name'); if (i) i.focus(); } return;
       case 'setupAdd': return setupAddCol();
       case 'setupDel': S.setup.cols = S.setup.cols.filter((c) => c.id !== d.col); S.setup.tpl = S.setup.tpl === 'blank' ? 'blank' : null; return renderSetup();
