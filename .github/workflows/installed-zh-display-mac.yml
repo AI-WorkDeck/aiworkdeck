@@ -1,20 +1,15 @@
 # SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Release-gate row (dev-board#2375): installed signed Mac app shows a Chinese .docx without Word defaults
+# Per-release gate (dev-board#2375): the installed signed Mac app of a published release shows a Chinese .docx without Word defaults
 # like Chinese Windows Word, autosaves an edit and adds no defaults to the file. Disposable runner only.
 name: installed-zh-display-mac
 on:
   workflow_dispatch:
     inputs:
-      candidate_run_id:
-        description: Successful signed desktop-build run (workflow_dispatch or v* tag)
-        required: true
-      candidate_sha:
-        description: Exact source commit of that build
-        required: true
-      candidate_version:
-        description: desktop/package.json version at that commit
-        required: true
+      version:
+        description: Published release under test (for example 0.95.2). Empty = the latest published release.
+        required: false
+        default: ''
   pull_request:
     paths:
       - '.github/workflows/installed-zh-display-mac.yml'
@@ -23,15 +18,54 @@ on:
 permissions:
   contents: read
   actions: read
+env:
+  # Signed release that predates dev-board#2375; on PR runs it must FAIL the display checks.
+  CONTROL_VERSION: '0.94.4'
 jobs:
+  # Resolve each version to its release tag commit and the successful desktop-build run for that tag.
+  # Only GitHub metadata of this repository; the installer itself is verified against the signed manifest later.
+  resolve:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          latest=$(gh api "repos/$REPO/releases?per_page=50" --jq '[.[] | select(.draft == false and .prerelease == false and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$")))][0].tag_name')
+          latest=${latest#v}
+          target=${INPUT_VERSION:-$latest}
+          row() { # role version
+            local role=$1 v=$2 type sha run
+            [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid version: $v" >&2; exit 1; }
+            gh api "repos/$REPO/releases/tags/v$v" --jq '.draft == false and .prerelease == false' | grep -qx true || { echo "v$v is not a published release" >&2; exit 1; }
+            read -r type sha < <(gh api "repos/$REPO/git/ref/tags/v$v" --jq '.object.type + " " + .object.sha')
+            for _ in 1 2 3 4; do [ "$type" = tag ] || break; read -r type sha < <(gh api "repos/$REPO/git/tags/$sha" --jq '.object.type + " " + .object.sha'); done
+            [ "$type" = commit ] || { echo "v$v does not resolve to a commit" >&2; exit 1; }
+            run=$(gh api "repos/$REPO/actions/workflows/desktop-build.yml/runs?event=push&branch=v$v&status=success&per_page=20" --jq "[.workflow_runs[] | select(.head_sha == \"$sha\")][0].id // empty")
+            [ -n "$run" ] || { echo "No successful desktop-build run for v$v at $sha" >&2; exit 1; }
+            jq -cn --arg label "$role-$v" --arg role "$role" --arg run "$run" --arg sha "$sha" --arg version "$v" '{label:$label,role:$role,run:$run,sha:$sha,version:$version}'
+          }
+          rows=$(row release "$target")
+          if [ "$EVENT" = pull_request ]; then rows="$rows"$'\n'"$(row control "$CONTROL_VERSION")"; fi
+          matrix=$(printf '%s\n' "$rows" | jq -cs .)
+          echo "$matrix" | jq .
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "Release under test: $target" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$EVENT" = pull_request ]; then echo "Control (must fail the display checks): $CONTROL_VERSION" >> "$GITHUB_STEP_SUMMARY"; fi
   installed-zh-display:
+    needs: resolve
     runs-on: macos-15
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        # PR runs: the target build and the 0.94.4 control (expected to FAIL the display checks).
-        include: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('[{{"label":"dispatch","run":"{0}","sha":"{1}","version":"{2}"}}]', inputs.candidate_run_id, inputs.candidate_sha, inputs.candidate_version) || '[{"label":"rc-0.95.0","run":"50026562354","sha":"d3af0b4a9805ca2476d1e425a679b00a00283fe2","version":"0.95.0"},{"label":"control-0.94.4","run":"49404455749","sha":"42d732e130b4b3b566e0c1894dafa6897b1ab622","version":"0.94.4"}]') }}
+        include: ${{ fromJSON(needs.resolve.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -40,13 +74,24 @@ jobs:
       - name: Install poppler (pdfinfo, pdftotext, pdffonts)
         run: brew install poppler
       - name: Installed app shows the Chinese file like Chinese Windows Word, autosaves, adds no defaults
-        continue-on-error: ${{ matrix.label == 'control-0.94.4' }}
+        id: gate
+        continue-on-error: ${{ matrix.role == 'control' }}
         env:
           GH_TOKEN: ${{ github.token }}
           CANDIDATE_RUN: ${{ matrix.run }}
           CANDIDATE_SHA: ${{ matrix.sha }}
           CANDIDATE_VERSION: ${{ matrix.version }}
         run: node desktop/scripts/test-installed-zh-display-mac.mjs
+      - name: Control fails on a display check
+        if: matrix.role == 'control'
+        run: |
+          node -e '
+            const r = require("./evidence/installed-zh-display/result.json")
+            const failed = r.assertions.filter(a => !a.pass).map(a => a.label)
+            console.log("Control result:", r.result, "failed:", JSON.stringify(failed))
+            const display = /toolbar shows|paragraph pitch|glyph box|pages \(saw/
+            if (r.result !== "FAIL" || !failed.some(l => display.test(l))) { console.error("Control did not fail a display check"); process.exit(1) }
+          '
       - name: Preserve screenshots, PDFs, saved file and logs
         if: always()
         uses: actions/upload-artifact@v4
