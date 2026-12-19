@@ -11,6 +11,7 @@ import com.checkba.util.style.StyleProfile.Border;
 import com.checkba.util.style.StyleProfile.Font;
 import com.checkba.util.style.StyleProfile.Length;
 import com.checkba.util.style.StyleProfiles;
+import com.checkba.util.style.TableLayout;
 import com.checkba.util.style.Units;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.docx4j.XmlUtils;
@@ -80,6 +81,12 @@ public class DocxStyleHelper {
             // Flexmark 表格引用这两个段落样式；缺定义时 LOWA 会把单元格文字读到表外。
             findOrCreateStyle(styles, "TableHeading");
             findOrCreateStyle(styles, "TableContents");
+
+            // Markdown 的 --- 被 flexmark 渲染成 HorizontalLine 样式的空段落；没有定义时编辑器把它当成
+            // 一段不可见的空正文（带首行缩进与段后），节与节之间多出一大块空白（dev-board#2516）
+            if (!hasStyle(styles, "HorizontalLine")) {
+                styles.getStyle().add(createHorizontalLineStyle());
+            }
 
             // Add ParagraphTextBody style if not present
             if (!hasStyle(styles, "ParagraphTextBody")) {
@@ -188,6 +195,48 @@ public class DocxStyleHelper {
 
         style.setRPr(rPr);
 
+        return style;
+    }
+
+    /** 分隔线：一条浅灰细下边框，段距很小，不缩进。 */
+    private static Style createHorizontalLineStyle() {
+        ObjectFactory factory = new ObjectFactory();
+        Style style = factory.createStyle();
+        style.setType("paragraph");
+        style.setStyleId("HorizontalLine");
+        Style.Name name = factory.createStyleName();
+        name.setVal("Horizontal Line");
+        style.setName(name);
+        Style.BasedOn basedOn = factory.createStyleBasedOn();
+        basedOn.setVal("Normal");
+        style.setBasedOn(basedOn);
+
+        PPr pPr = factory.createPPr();
+        PPrBase.PBdr bdr = factory.createPPrBasePBdr();
+        CTBorder bottom = factory.createCTBorder();
+        bottom.setVal(STBorder.SINGLE);
+        bottom.setSz(java.math.BigInteger.valueOf(4));   // 0.5 磅
+        bottom.setSpace(java.math.BigInteger.ZERO);
+        bottom.setColor("A6A6A6");
+        bdr.setBottom(bottom);
+        pPr.setPBdr(bdr);
+        PPrBase.Spacing spacing = factory.createPPrBaseSpacing();
+        spacing.setBefore(java.math.BigInteger.ZERO);
+        spacing.setAfter(java.math.BigInteger.valueOf(240));  // 12 磅
+        spacing.setLine(java.math.BigInteger.valueOf(120));   // 行高固定 6 磅
+        spacing.setLineRule(STLineSpacingRule.EXACT);
+        pPr.setSpacing(spacing);
+        PPrBase.Ind ind = factory.createPPrBaseInd();
+        ind.setFirstLine(java.math.BigInteger.ZERO);
+        ind.setFirstLineChars(java.math.BigInteger.ZERO);
+        pPr.setInd(ind);
+        style.setPPr(pPr);
+
+        RPr rPr = factory.createRPr();
+        HpsMeasure sz = factory.createHpsMeasure();
+        sz.setVal(java.math.BigInteger.valueOf(8));
+        rPr.setSz(sz);
+        style.setRPr(rPr);
         return style;
     }
 
@@ -334,6 +383,13 @@ public class DocxStyleHelper {
             if (h == null) { h = body; forceBold = Boolean.TRUE; } // 画像没学到的级别：与正文同款但加粗
             Style s = findOrCreateStyle(styles, "Heading" + i);
             applyBlockToStyle(s, h, bodyPt, forceBold);
+            // 标题与下文同页（dev-board#2516）：画像没写 keepWithNext 时一律打开；只加在标题上，
+            // 正文与列表不加，免得一串段落连锁挪页、留下半页空白
+            if (h.bool("keepWithNext") == null) {
+                PPr pPr = pPrOf(s);
+                pPr.setKeepNext(F.createBooleanDefaultTrue());
+                pPr.setKeepLines(F.createBooleanDefaultTrue());
+            }
         }
     }
 
@@ -687,10 +743,12 @@ public class DocxStyleHelper {
         List<Object> content = pkg.getMainDocumentPart().getContent();
         boolean prevWasTable = false;
         double bodyPt = sizePt(body, 12);
+        long textWidth = textWidthTwips(pkg, profile);
+        long textHeight = textHeightTwips(pkg, profile);
         for (Object o : content) {
             Object u = XmlUtils.unwrap(o);
             if (u instanceof Tbl) {
-                if (table != null) styleTable((Tbl) u, table, profile);
+                if (table != null) styleTable((Tbl) u, table, profile, textWidth, textHeight);
                 prevWasTable = true;
             } else if (u instanceof P) {
                 if (prevWasTable && afterTable != null) {
@@ -711,7 +769,7 @@ public class DocxStyleHelper {
         spacing.setBeforeLines(null);
     }
 
-    private static void styleTable(Tbl tbl, Block table, StyleProfile profile) {
+    private static void styleTable(Tbl tbl, Block table, StyleProfile profile, long textWidth, long textHeight) {
         TblPr tblPr = tbl.getTblPr();
         if (tblPr == null) { tblPr = F.createTblPr(); tbl.setTblPr(tblPr); }
 
@@ -744,8 +802,17 @@ public class DocxStyleHelper {
         int colCount = 0;
         for (Tr tr : rows) colCount = Math.max(colCount, cellsOf(tr).size());
 
+        Block cell = table.sub("cell");
+        double cellPt = cell == null || cell.size() == null ? 10 : Units.toPt(cell.size(), 10);
+        long cellPadding = cellPaddingTwips(tblPr);
         List<Long> widths = columnWidths(table, colCount, profile);
-        if (widths != null) {
+        if (widths == null && colCount > 0) {
+            // 画像没有匹配列数的列宽样本：按内容算（dev-board#2516），否则编辑器把各列分得一样宽
+            long ind = tblPr.getTblInd() != null && tblPr.getTblInd().getW() != null
+                    ? Math.max(0, tblPr.getTblInd().getW().longValue()) : 0;
+            widths = TableLayout.contentWidths(cellTexts(rows), headerRowsOf(table), cellPt, textWidth - ind, cellPadding);
+        }
+        if (widths != null && !widths.isEmpty()) {
             TblGrid grid = F.createTblGrid();
             long total = 0;
             for (Long w : widths) {
@@ -765,20 +832,19 @@ public class DocxStyleHelper {
         }
 
         Block header = table.sub("header");
-        int headerRows = header == null ? 1 : (header.integer("rows") == null ? 1 : header.integer("rows"));
-        Block cell = table.sub("cell");
+        int headerRows = headerRowsOf(table);
+        // 行不跨页（cantSplit）；估算高过三分之一页的行除外——整行挪到下一页会留下大片空白
+        long lineTwips = Math.round(Math.max(cellPt * 1.3, 12) * 20);
+        long rowExtra = cellPadding + Math.round(cellPt * 0.4 * 20);
         for (int ri = 0; ri < rows.size(); ri++) {
             Tr tr = rows.get(ri);
             boolean isHeader = ri < headerRows;
+            if (widths != null && TableLayout.estimateRowHeight(cellTextsOf(tr), widths, cellPt, cellPadding,
+                    lineTwips, rowExtra) <= textHeight / 3) {
+                addRowFlag(tr, "cantSplit");
+            }
             if (isHeader && header != null && Boolean.TRUE.equals(header.bool("repeatOnEachPage"))) {
-                TrPr trPr = tr.getTrPr();
-                if (trPr == null) { trPr = F.createTrPr(); tr.setTrPr(trPr); }
-                boolean has = trPr.getCnfStyleOrDivIdOrGridBefore().stream()
-                        .anyMatch(x -> x.getName() != null && "tblHeader".equals(x.getName().getLocalPart()));
-                if (!has) {
-                    BooleanDefaultTrue hdr = F.createBooleanDefaultTrue();
-                    trPr.getCnfStyleOrDivIdOrGridBefore().add(F.createCTTrPrBaseTblHeader(hdr));
-                }
+                addRowFlag(tr, "tblHeader");
             }
             List<Tc> cells = cellsOf(tr);
             for (int ci = 0; ci < cells.size(); ci++) {
@@ -803,8 +869,93 @@ public class DocxStyleHelper {
         }
     }
 
+    private static int headerRowsOf(Block table) {
+        Block header = table.sub("header");
+        return header == null || header.integer("rows") == null ? 1 : header.integer("rows");
+    }
+
+    private static void addRowFlag(Tr tr, String name) {
+        TrPr trPr = tr.getTrPr();
+        if (trPr == null) { trPr = F.createTrPr(); tr.setTrPr(trPr); }
+        boolean has = trPr.getCnfStyleOrDivIdOrGridBefore().stream()
+                .anyMatch(x -> x.getName() != null && name.equals(x.getName().getLocalPart()));
+        if (has) return;
+        BooleanDefaultTrue v = F.createBooleanDefaultTrue();
+        trPr.getCnfStyleOrDivIdOrGridBefore().add("cantSplit".equals(name)
+                ? F.createCTTrPrBaseCantSplit(v) : F.createCTTrPrBaseTblHeader(v));
+    }
+
+    /** 单元格左右内边距之和：表格 tblCellMar，缺省按 Word 默认 0.19cm×2。 */
+    private static long cellPaddingTwips(TblPr tblPr) {
+        long left = 108, right = 108;
+        CTTblCellMar mar = tblPr.getTblCellMar();
+        if (mar != null) {
+            if (mar.getLeft() != null && mar.getLeft().getW() != null) left = mar.getLeft().getW().longValue();
+            if (mar.getRight() != null && mar.getRight().getW() != null) right = mar.getRight().getW().longValue();
+        }
+        return left + right;
+    }
+
+    private static List<List<String>> cellTexts(List<Tr> rows) {
+        List<List<String>> out = new ArrayList<>();
+        for (Tr tr : rows) out.add(cellTextsOf(tr));
+        return out;
+    }
+
+    /** 一行每格的文字，格内多段用换行连接。 */
+    private static List<String> cellTextsOf(Tr tr) {
+        List<String> out = new ArrayList<>();
+        for (Tc tc : cellsOf(tr)) {
+            StringBuilder sb = new StringBuilder();
+            for (Object po : tc.getContent()) {
+                Object pu = XmlUtils.unwrap(po);
+                if (!(pu instanceof P)) continue;
+                if (sb.length() > 0) sb.append('\n');
+                sb.append(textOf(pu));
+            }
+            out.add(sb.toString());
+        }
+        return out;
+    }
+
     /** A4 纸宽减默认 3.17cm 双边距的版心（twips），画像没写页面时的兜底。 */
     private static final long DEFAULT_TEXT_WIDTH_TWIPS = 9026;
+    /** A4 纸高减 2.54cm 上下边距。 */
+    private static final long DEFAULT_TEXT_HEIGHT_TWIPS = 13958;
+
+    /** 画像没写页面时按文档自己的 sectPr 算版心；都没有退到 A4 默认。 */
+    private static long textWidthTwips(WordprocessingMLPackage pkg, StyleProfile profile) {
+        Block page = profile.page();
+        if (page == null || page.sub("size") == null) {
+            SectPr sp = pkg.getMainDocumentPart().getJaxbElement().getBody().getSectPr();
+            if (sp != null && sp.getPgSz() != null && sp.getPgSz().getW() != null && sp.getPgMar() != null
+                    && sp.getPgMar().getLeft() != null && sp.getPgMar().getRight() != null) {
+                long w = sp.getPgSz().getW().longValue() - sp.getPgMar().getLeft().longValue() - sp.getPgMar().getRight().longValue();
+                if (w > 0) return w;
+            }
+        }
+        return textWidthTwips(profile);
+    }
+
+    private static long textHeightTwips(WordprocessingMLPackage pkg, StyleProfile profile) {
+        Block page = profile.page();
+        if (page != null && page.sub("size") != null && page.sub("size").length("height") != null) {
+            long h = Units.toTwips(page.sub("size").length("height"), 12);
+            Block margins = page.sub("margins");
+            if (margins != null) {
+                if (margins.length("top") != null) h -= Units.toTwips(margins.length("top"), 12);
+                if (margins.length("bottom") != null) h -= Units.toTwips(margins.length("bottom"), 12);
+            }
+            return h > 0 ? h : DEFAULT_TEXT_HEIGHT_TWIPS;
+        }
+        SectPr sp = pkg.getMainDocumentPart().getJaxbElement().getBody().getSectPr();
+        if (sp != null && sp.getPgSz() != null && sp.getPgSz().getH() != null && sp.getPgMar() != null
+                && sp.getPgMar().getTop() != null && sp.getPgMar().getBottom() != null) {
+            long h = sp.getPgSz().getH().longValue() - sp.getPgMar().getTop().longValue() - sp.getPgMar().getBottom().longValue();
+            if (h > 0) return h;
+        }
+        return DEFAULT_TEXT_HEIGHT_TWIPS;
+    }
 
     /** 版心宽度 = 画像纸宽 − 左右边距；画像没有页面块时退到 A4 默认。 */
     private static long textWidthTwips(StyleProfile profile) {
