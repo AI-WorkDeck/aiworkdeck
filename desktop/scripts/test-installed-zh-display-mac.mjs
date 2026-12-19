@@ -22,6 +22,10 @@ const FIXTURE = 'a-noDocDefaults-zh.docx'
 const EXPECT = { pitch: 26.5, glyph: 15.93, pages: 2, tolerance: 0.3 }
 const evidence = { result: 'FAIL', version, assertions: [], measurements: {} }
 const out = path.resolve('evidence/installed-zh-display')
+// Values pasted into code that runs in the page or the main process: JSON plus escapes for characters that
+// JSON leaves as-is but that can end a script context (CodeQL js/bad-code-sanitization).
+const JS_UNSAFE = { '<': '\\u003C', '>': '\\u003E', '/': '\\u002F', '\\': '\\\\', '\u2028': '\\u2028', '\u2029': '\\u2029' }
+const jsLiteral = v => JSON.stringify(v).replace(/[<>\/\u2028\u2029]/g, c => JS_UNSAFE[c])
 const save = (name, data) => fs.writeFileSync(path.join(out, name), typeof data === 'string' || Buffer.isBuffer(data) ? data : JSON.stringify(data, null, 2) + '\n')
 function check(value, label) { evidence.assertions.push({ label, pass: !!value }); console.log(`${value ? 'PASS' : 'FAIL'}: ${label}`); assert(value, label) }
 const sha = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex')
@@ -68,7 +72,7 @@ async function click(x, y) {
   for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
 }
 async function clickText(s) {
-  const hit = await page.evaluate(`(() => { const els = [...document.querySelectorAll('body *')].filter(e => e.getClientRects().length && [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim() === ${JSON.stringify(s)})); const e = els[0]; if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`)
+  const hit = await page.evaluate(`(() => { const els = [...document.querySelectorAll('body *')].filter(e => e.getClientRects().length && [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim() === ${jsLiteral(s)})); const e = els[0]; if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`)
   if (!hit) throw Error(`clickText: "${s}" not found`)
   await click(hit.x, hit.y)
 }
@@ -76,7 +80,7 @@ async function screenshot(name) {
   const encoded = await mainS.evaluate(`(async()=>{const w=process.mainModule.require('electron').BrowserWindow.getAllWindows().find(w=>w.isVisible());if(!w)throw Error('No visible native window');return (await w.webContents.capturePage()).toPNG().toString('base64')})()`)
   save(`${name}.png`, Buffer.from(encoded, 'base64'))
 }
-const editorExpr = `Object.values(window.__checkbaActiveOverviewVm?._libreRefs || {}).find(e => e.file?.name === ${JSON.stringify(FIXTURE)})`
+const editorExpr = `Object.values(window.__checkbaActiveOverviewVm?._libreRefs || {}).find(e => e.file?.name === ${jsLiteral(FIXTURE)})`
 
 // What the user sees: the toolbar's font and size boxes, plus the live editor's own PDF export of the screen layout.
 async function measure(label) {
@@ -119,7 +123,7 @@ async function showFixture() {
   if (!(await fixtureVisible())) { await clickText('文件'); await sleep(1500) }
   await until(fixtureVisible, 'project explorer lists the fixture', 60)
 }
-const fixtureVisible = () => page.evaluate(`[...document.querySelectorAll('body *')].some(e => e.getClientRects().length && [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim() === ${JSON.stringify(FIXTURE)}))`)
+const fixtureVisible = () => page.evaluate(`[...document.querySelectorAll('body *')].some(e => e.getClientRects().length && [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim() === ${jsLiteral(FIXTURE)}))`)
 async function openFixture() {
   await showFixture()
   await clickText(FIXTURE)
@@ -208,7 +212,7 @@ try {
   const original = sha(doc)
   launch(1); await ready(); await screenshot('01-welcome')
   // The folder picker is native; answer it with the project folder, then use the product's own button.
-  await mainS.evaluate(`(() => { const { dialog } = process.mainModule.require('electron'); dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [${JSON.stringify(project)}] }); return true })()`)
+  await mainS.evaluate(`(() => { const { dialog } = process.mainModule.require('electron'); dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [${jsLiteral(project)}] }); return true })()`)
   await clickText('打开文件夹…')
   await until(async () => (await text()).includes('测试 项目'), 'project opens', 60)
   await sleep(2000)
