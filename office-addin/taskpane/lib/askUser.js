@@ -71,6 +71,7 @@ export const normalizeAskUserEvent = (payload) => {
     multiSelect: payload.multiSelect === true && options.length > 0,
     // Confirmation gates (create a standing instruction, irreversible tools) send allowOther:false: only the options.
     allowOther: !(payload.allowOther === false && options.length > 0),
+    confirmKind: str(payload.confirmKind).trim(),
     answered: false,
     answer: null
   }

@@ -16,3 +16,6 @@ export const getAssignmentEntry = id => call(`/api/assignment-entries/${encodeUR
 /** decision: 'ACCEPTED' | 'IGNORED' */
 export const decideAssignmentEntry = (id, decision) => call(`/api/assignment-entries/${encodeURIComponent(id)}/decision`, 'POST', { decision })
 export const retryAssignmentEntry = id => call(`/api/assignment-entries/${encodeURIComponent(id)}/retry`, 'POST', {})
+/** Deterministic confirmation-card action (dev-board#2509 Round-2 P0): zero LLM call, $0.00, idempotent. */
+export const confirmAssignmentCard = ({ conversationId, projectId, questionId, decision, modelId } = {}) =>
+  call('/api/assignments/confirm-card', 'POST', { conversationId, projectId, questionId, decision, ...(modelId ? { modelId } : {}) })

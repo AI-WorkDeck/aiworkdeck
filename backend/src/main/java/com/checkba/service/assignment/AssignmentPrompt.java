@@ -118,7 +118,7 @@ public final class AssignmentPrompt {
                     + "标题与回报块里的 title 相同；不写「以下是我的分析」之类的引子，也不说读了哪些文件、接下来要做什么。")
                     .append("正文块之后写回报块，标签一字不差；正文块和回报块之外一个字都不要写：\n");
             sb.append("<").append(body).append(">\n# 标题\n……正文……\n</").append(body).append(">\n");
-            sb.append("<").append(tag).append(">\n<title>不超过 30 字的标题，按内容起名（例如进来的那份文件或事项本身），不加“新入文件摘要及风险清单——”这类通用前缀，不写日期（文件名会自动加上）</title>\n<did>一两句话，说明这次做了什么</did>\n")
+            sb.append("<").append(tag).append(">\n<title>不超过 16 字的简短标题，按内容起名、写清对象与成果（如“被告答辩状-摘要与风险清单”），不加“新入文件摘要及风险清单——”这类通用前缀，不写日期</title>\n<did>一两句话，说明这次做了什么</did>\n")
                     .append("<needs>一句话，说明律师接下来要做什么</needs>\n")
                     .append("<remarks>可选：仅当有需要额外提醒律师的简短事实（例如核查范围有什么限制）时才写，用律师读得懂的平白话，不写“系统”“报错”“工具”“模式”这类词，绝不写读完文件、准备撰写等过程自述，也不写“以下”“上文”这类指向，也不介绍文件；没有要补充的就省略整个 remarks 标签</remarks>\n</")
                     .append(tag).append(">");
@@ -176,7 +176,7 @@ public final class AssignmentPrompt {
                     .append("no lead-in such as \"Here is my analysis:\" and no words on what you read or will do next. ")
                     .append("Then the report block last, with these exact tags; write nothing outside the body block and the report block:\n");
             sb.append("<").append(body).append(">\n# <title>\n... the document ...\n</").append(body).append(">\n");
-            sb.append("<").append(tag).append(">\n<title>a title of at most 30 characters, named after what it is about (the incoming file or the subject), with no generic prefix such as \"New file summary and risk list -\", without a date (the file name adds one)</title>\n<did>one or two sentences on what you did</did>\n")
+            sb.append("<").append(tag).append(">\n<title>a concise title of at most 30 characters, named after what it is about (e.g. \"Defense Brief - Summary & Risks\"), with no generic prefix and no date</title>\n<did>one or two sentences on what you did</did>\n")
                     .append("<needs>one sentence on what the lawyer should do next</needs>\n")
                     .append("<remarks>optional: include only for brief lawyer-facing caveats (such as a limit on what was checked), in plain words, never words like \"system\", \"error\", \"tool\" or \"mode\", never process narration about reading files or starting to draft, never point to \"below\" or \"above\" and never introduce the document; omit the remarks tag completely if there is nothing to add</remarks>\n</")
                     .append(tag).append(">");

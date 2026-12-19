@@ -11,10 +11,10 @@ import { assignmentTriggerLabel, isFailedAssignmentNotice, isUnreadableAssignmen
 import { showActionToast, dismissActionToasts } from '../../utils/toast.js'
 
 // dev-board#2509: while a run of this matter is in flight the list is re-read this often, until none is.
-const ASSIGNMENT_RUN_POLL_MS = 5000
+const ASSIGNMENT_RUN_POLL_MS = 3000
 // Right after something that may start a run (an instruction was just confirmed, a file arrived in a matter with an
-// active new-file instruction) the list is read this often for this long, so the running dot shows within seconds.
-const ASSIGNMENT_WATCH_POLL_MS = 4000
+// active new-file instruction) the list is read this often for this long, so the running strip shows within 2 s.
+const ASSIGNMENT_WATCH_POLL_MS = 2000
 const ASSIGNMENT_WATCH_WINDOW_MS = 2 * 60 * 1000
 // Runs already announced, shared by every workbench instance in this window: a run is said once, whichever instance
 // or poll saw it first (after 重试 two polls 6 s apart each announced the same run).
@@ -46,6 +46,34 @@ function assignmentWaiting(rows) {
     for (const key of Array.isArray(waiting.keys) ? waiting.keys : []) if (key && !keys.includes(key)) keys.push(key)
   }
   return count > 0 ? { count, names: names.slice(0, 3), allNames: names, keys } : null
+}
+
+/** Active background work for the persistent inline AI panel status strip (zero silent wait gap). */
+function assignmentActivity(rows, waiting, waitingSince) {
+  if (Array.isArray(rows)) {
+    const runningRows = rows.filter(isRunActive)
+    if (runningRows.length) {
+      const first = runningRows[0]
+      return {
+        phase: 'running',
+        title: String(first.title || '').trim(),
+        target: String(first.lastRun?.triggerLabel || '').trim(),
+        startedAt: first.lastRun?.startedAt || first.lastRun?.queuedAt || null,
+        count: runningRows.length,
+      }
+    }
+  }
+  if (waiting && waiting.count > 0) {
+    const firstWaiting = Array.isArray(rows) ? rows.find(row => waitingOf(row)) : null
+    return {
+      phase: 'waiting',
+      title: String(firstWaiting?.title || '').trim(),
+      target: String((waiting.names && waiting.names[0]) || '').trim(),
+      startedAt: waitingSince || null,
+      count: waiting.count,
+    }
+  }
+  return null
 }
 
 export const messageCenterTabMethods = {
@@ -215,8 +243,20 @@ export const messageCenterTabMethods = {
   announceAssignmentEntry(notice) {
     const failed = isFailedAssignmentNotice(notice)
     const title = notice.title || this.$t('assignments.title')
+    const trigger = assignmentTriggerLabel(notice)
+    let toastTitle, toastSubtitle = ''
+    if (!failed && trigger && trigger !== title) {
+      toastTitle = this.$t('assignments.notice.doneFile', { file: trigger })
+      toastSubtitle = this.$t('assignments.notice.doneSummary', { title })
+    } else if (failed && trigger && trigger !== title) {
+      toastTitle = this.$t('assignments.notice.failed', { title })
+      toastSubtitle = trigger
+    } else {
+      toastTitle = this.$t(failed ? 'assignments.notice.failed' : 'assignments.notice.done', { title })
+    }
     showActionToast({
-      title: this.$t(failed ? 'assignments.notice.failed' : 'assignments.notice.done', { title }),
+      title: toastTitle,
+      subtitle: toastSubtitle,
       icon: failed ? 'error' : 'success',
       // Round 1 (s1 #12): the result the lawyer waited for stays until 查看 or 关闭.
       sticky: true,
@@ -226,10 +266,16 @@ export const messageCenterTabMethods = {
       onTap: () => this.openAssignmentNotice(notice.id),
     })
   },
-  // Is a run of the open matter in flight? Drives the dot on the AI panel's 交办 button, and notices when it ends.
+  // Is a run of the open matter in flight? Drives the persistent status strip & 交办 button, and notices when it ends.
   async refreshAssignmentRuns() {
     clearTimeout(this._assignmentRunTimer)
-    if (this._messageBadgeStopped || !this.assignmentsAvailable) { this.assignmentsRunning = false; this.assignmentsWaiting = null; this.assignmentsSummary = null; return }
+    if (this._messageBadgeStopped || !this.assignmentsAvailable) {
+      this.assignmentsRunning = false
+      this.assignmentsWaiting = null
+      this.assignmentsActivity = null
+      this.assignmentsSummary = null
+      return
+    }
     const projectId = String(this.projectId), serial = this._assignmentRunSerial = (this._assignmentRunSerial || 0) + 1
     let rows
     try { rows = await listAssignments(projectId) } catch (_) { return }
@@ -242,11 +288,14 @@ export const messageCenterTabMethods = {
     // new entries now, as when a run ends; the badge count alone (30 s tick, only when it grew) missed them.
     const waitingNow = running ? null : assignmentWaiting(rows)
     const settledWithoutRun = !!this.assignmentsWaiting && !running && !waitingNow
+    if (waitingNow && !this._assignmentWaitingSince) this._assignmentWaitingSince = new Date().toISOString()
+    else if (!waitingNow && !running) this._assignmentWaitingSince = null
     this.assignmentsRunning = running
     this.noteAssignmentWaiting(waitingNow)
+    this.assignmentsActivity = assignmentActivity(rows, waitingNow, this._assignmentWaitingSince)
     if (ended || settledWithoutRun) { this.refreshMessageCenterBadge(); this.refreshFilesForAssignments() }
     if (running) this._assignmentRunTimer = setTimeout(() => this.refreshAssignmentRuns(), ASSIGNMENT_RUN_POLL_MS)
-    // Still waiting for new files to settle: keep the fast rate so the dot turns to 「正在运行」 within seconds.
+    // Still waiting for new files to settle: keep the fast rate so the strip transitions seamlessly to 「正在运行」.
     else if (this.assignmentsWaiting || Date.now() < (this._assignmentWatchUntil || 0)) this._assignmentRunTimer = setTimeout(() => this.refreshAssignmentRuns(), ASSIGNMENT_WATCH_POLL_MS)
   },
   // 拍摄走查 F1: new files are waiting to settle. The 交办 button shows it at once; one quiet notice per batch

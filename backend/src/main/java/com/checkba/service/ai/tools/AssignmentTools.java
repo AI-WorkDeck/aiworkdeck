@@ -163,12 +163,9 @@ public class AssignmentTools implements AgentToolComponent {
         return confirmationReply(created);
     }
 
-    /**
-     * 确认后给模型的结果（走查 W6）：一句现成的话，用 AI 助手自己的口吻、产品用词，照原样回给用户；
-     * 不让模型自由发挥成「系统会自动生成」「这条规则」之类。
-     */
-    static String confirmationReply(AssistantAssignment created) {
-        // 交给模型照抄的这句话里不放任何引号（dev-board#2509 F）：模型重打一遍会把弯引号改成直引号
+    /** 确认后直出给用户的确定性回复（零模型调用路径与工具回执共用）。 */
+    public static String confirmationSentence(AssistantAssignment created) {
+        // 交给用户 / 模型照抄的这句话里不放任何引号（dev-board#2509 F）
         String what = created.getInstruction() == null ? "" : created.getInstruction().strip()
                 .replaceAll(QUOTES, "")
                 .replaceAll("[。．.！!；;，,、：:\\s]+$", "");
@@ -179,10 +176,24 @@ public class AssignmentTools implements AgentToolComponent {
                 : lowerFirst(AssignmentTexts.when(created)) + ", ") + "I will " + what
                 + ", save the result as a new file and let you know in the message center. "
                 + "You can pause, edit or delete it in the standing instructions list above.";
+        return LangText.of(sentenceZh, sentenceEn);
+    }
+
+    /** 取消确认卡后直出给用户的确定性回复（零模型调用）。 */
+    public static String cancellationSentence() {
+        return LangText.of("好的，已取消设置这条交办。", "Okay, I cancelled setting up this standing instruction.");
+    }
+
+    /**
+     * 确认后给模型的结果（走查 W6）：一句现成的话，用 AI 助手自己的口吻、产品用词，照原样回给用户；
+     * 不让模型自由发挥成「系统会自动生成」「这条规则」之类。
+     */
+    static String confirmationReply(AssistantAssignment created) {
+        String sentence = confirmationSentence(created);
         return LangText.of(
-                "回复用户时只说下面这句话，一字不改，不要增减内容，不要说「系统」「规则」或「机器人」：\n" + sentenceZh,
+                "回复用户时只说下面这句话，一字不改，不要增减内容，不要说「系统」「规则」或「机器人」：\n" + sentence,
                 "Reply to the user with exactly the sentence below, unchanged, adding nothing; never say \"system\", \"rule\" or \"bot\":\n"
-                        + sentenceEn);
+                        + sentence);
     }
 
     /** 交给模型照抄的句子里去掉的引号：中英文单双引号、直角引号、书名号不算（文件名要用）。 */

@@ -164,6 +164,8 @@
               :descriptions="bubble.question.descriptions || []"
               :multi-select="!!bubble.question.multiSelect"
               :allow-other="bubble.question.allowOther !== false"
+              :confirm-kind="bubble.question.confirmKind || ''"
+              :submitting="!!bubble.question.submitting"
               :answer="bubble.question.answer || null"
               @answer="$emit('answer-question', $event)"
             />
@@ -238,7 +240,7 @@ import { stripEmoji } from '@/utils/stripEmoji.js'
 import { t } from '@/i18n'
 import { visibleChatTimeline, isTimelineEntryActive } from './chatTimeline.mjs'
 import { APPROVAL_PLAN_TYPES } from './chatTurns.mjs'
-import { shouldShowUseInDocument } from '@/utils/useInDocumentVisibility.js'
+import { shouldShowUseInDocument, isAssignmentConfirmationReply } from '@/utils/useInDocumentVisibility.js'
 import { answerPlainText, copyToClipboard } from '@/utils/chatClipboard.js'
 import { toolDisplayName, humanizeToolNames } from '@/utils/toolDisplayNames.js'
 import { hasUnrecoveredError } from '@/utils/executionErrors.js'
@@ -349,10 +351,13 @@ onBeforeUnmount(() => {
 // 复制拿的是纯文本化之后的正文：粘进邮件里的不该是 **加粗** 与 <final>（见 utils/chatClipboard.js）。
 // 这里同时当作可见性判据——纯文本化后为空（整条只有工具执行、没有一个字的回答）就不出按钮，
 // 出一颗点下去什么都没复制走的按钮比没有按钮更糟。
+const isAssignmentReply = computed(() =>
+  typeof isAssignmentConfirmationReply === 'function' ? isAssignmentConfirmationReply(props.bubble) : false
+)
 const copyableText = computed(() => (props.bubble.isStreaming ? '' : answerPlainText(humanizeToolNames(legalReadableText(props.bubble.content, t, allowPlainJson.value)))))
 const showCopy = computed(() => !!copyableText.value)
-// vault 是本机文件夹，只在桌面端可用
-const showSaveVault = computed(() => showCopy.value && isDesktopHost())
+// vault 是本机文件夹，只在桌面端可用；交办确认回执不挂「存入知识库」「重新生成」「用到文档」
+const showSaveVault = computed(() => showCopy.value && isDesktopHost() && !isAssignmentReply.value)
 // 团队知识库引用（A3）：[[笔记名]] 渲染成链接 + 回答下方的出处条；打开由工作台提供（无工作台时不出）
 const openVaultNoteHost = inject('openVaultNote', null)
 const vaultEnabled = computed(() => isDesktopHost() && !!openVaultNoteHost)
@@ -372,7 +377,7 @@ function openVaultNote(target) {
   emit('reading-interaction')
   if (openVaultNoteHost && target) openVaultNoteHost(target)
 }
-const showRegenerate = computed(() => props.isLatest && !props.bubble.isStreaming && !!props.bubble.content)
+const showRegenerate = computed(() => props.isLatest && !props.bubble.isStreaming && !!props.bubble.content && !isAssignmentReply.value)
 function signInForAi() {
   return requireAccount({ reason: 'ai' })
 }
@@ -419,7 +424,17 @@ const runningTool = entry => {
   return null
 }
 
-const timeline = computed(() => visibleChatTimeline(props.bubble))
+const isAssignmentGateProcess = (entry) => {
+  if (!entry || entry.type !== 'execution' || !Array.isArray(entry.procs) || !entry.procs.length) return false
+  const isProposalOrReply = (props.bubble.question && props.bubble.question.confirmKind === 'assignment')
+    || (props.bubble.question && props.bubble.question.allowOther === false && (props.bubble.question.header === '交办' || props.bubble.question.header === 'Instruction'))
+    || isAssignmentReply.value
+  if (!isProposalOrReply) return false
+  const toolItems = entry.procs.flatMap(p => (p.items || []).filter(item => item.type === 'tool'))
+  return toolItems.length > 0 && toolItems.every(item => /^\s*(?:\w+\.)?create_assignment\s*\(/.test(String(item.code || '')))
+}
+
+const timeline = computed(() => visibleChatTimeline(props.bubble).filter(entry => !isAssignmentGateProcess(entry)))
 const entryToggles = ref({})
 const isActive = (entry, index) => isTimelineEntryActive(entry, index, timeline.value, props.bubble.isStreaming)
 // The plan stays open while its steps are still running and folds to「计划 · n/n」once the turn ends.

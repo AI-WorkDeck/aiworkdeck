@@ -993,6 +993,23 @@ class WorkSessionServiceTest {
     }
 
     /**
+     * dev-board#2509（缺陷 8）：保存交办规则或无文件改动轮次中，即使 .awd/tree.json
+     * 仅有元数据差异（用户可见文件树节点未变），commitAiRound 也不得开启工作段或点亮版本绿点。
+     */
+    @Test
+    void metadataOnlyAwdDiffDoesNotOpenAWorkSession() throws Exception {
+        primeManifestIntoHistory();
+        assertTrue(svc.activeSession(7L).isEmpty(), "前提：还没有任何进行中的工作");
+        // 模拟 .awd/tree.json 格式/空白变化但用户可见节点完全一致
+        Path manifestFile = root.resolve("projects/7/.awd/tree.json");
+        Files.writeString(manifestFile, Files.readString(manifestFile) + "\n");
+
+        assertNull(svc.commitAiRound(7L, 1L, false), "仅 .awd 元数据一致无用户文件改动时不应开工作段");
+        assertTrue(svc.activeSession(7L).isEmpty(), "不得出现虚假的「改动会自动保留」工作段");
+        assertEquals("master", repoSvc.currentBranch(7L));
+    }
+
+    /**
      * dev-board#822 的另一半：真写了东西的那一轮照旧开段并落版。
      * 这里走的是「服务端直接落盘」那条判据（write_file / text_* 等），
      * documentEdited 仍为 false，判据靠工作区真的脏了。
