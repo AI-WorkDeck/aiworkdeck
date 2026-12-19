@@ -169,7 +169,8 @@ cp -p "$ART"/soffice.js "$ART"/soffice.wasm "$ART"/soffice.data "$ART"/soffice.d
 cd "$OUT" && sha256sum soffice.* > sha256.txt && cat sha256.txt
 gzip -kf soffice.wasm soffice.data soffice.js
 ls -la "$OUT"
-SYM=$(find workdir instdir -name 'soffice.js.symbols' -newer "$ART/soffice.data.js.metadata" 2>/dev/null | head -1)
+# ART is relative to the core tree, and the cwd is $OUT here.
+SYM=$(cd "$ROOT/core" && find "$PWD/workdir" "$PWD/instdir" -name 'soffice.js.symbols' -newer "$ART/soffice.data.js.metadata" 2>/dev/null | head -1)
 [ -n "$SYM" ] && cp -p "$SYM" "$OUT/soffice.js.symbols" || log "symbol-map-missing (not fatal)"
 log "MEGA_ALL_DONE"
 
