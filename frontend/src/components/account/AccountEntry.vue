@@ -49,7 +49,7 @@
         <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
         <path d="M13.73 21a2 2 0 0 1-3.46 0" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
       </svg>
-      <text v-if="showMessageBadge" class="account-message-badge" :class="{ 'is-partial': messagePartial }">{{ messageBadgeText }}</text>
+      <text v-if="showMessageBadge" class="account-message-badge" :class="{ 'is-partial': messagePartial, 'is-dot': !(messageUnread > 0) }">{{ messageBadgeText }}</text>
     </view>
     <view
       v-if="!signedIn"
@@ -258,9 +258,9 @@ export default {
 }
 
 .header-messages-btn {
-  width: 28px;
+  width: 26px;
   height: 26px;
-  margin-inline-end: 8px;
+  margin-inline-end: 6px;
   border-radius: var(--awd-radius-sm, 4px);
   color: var(--awd-text-2);
   transition: color 0.15s ease, background-color 0.15s ease;
@@ -279,7 +279,7 @@ export default {
   &:hover { color: var(--awd-accent-text); background: var(--awd-surface-2); }
 }
 
-.account-message-icon { width: 18px; height: 18px; }
+.account-message-icon { width: 15px; height: 15px; }
 
 .account-message-badge,
 .menu-message-badge {
@@ -303,15 +303,26 @@ export default {
 
 .account-message-badge {
   position: absolute;
-  top: -4px;
-  /* Sit on the avatar's outer corner so the initial/photo stays readable */
-  inset-inline-end: -9px;
+  top: 0;
+  inset-inline-end: 0;
   min-width: 14px;
   height: 14px;
   line-height: 14px;
   font-size: 9px;
-  box-shadow: 0 0 0 2px var(--awd-surface);
+  box-shadow: 0 0 0 1.5px var(--awd-surface);
   pointer-events: none;
+
+  &.is-dot {
+    top: 4px;
+    inset-inline-end: 4px;
+    min-width: 6px;
+    width: 6px;
+    height: 6px;
+    padding: 0;
+    line-height: 6px;
+    font-size: 0;
+    color: transparent;
+  }
 }
 
 .avatar-menu-messages {
