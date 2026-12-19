@@ -6,6 +6,7 @@ export default {
   exitCommitUnconfirmed: "Kami tidak dapat mengesahkan versi telah disimpan. Semak semula sebelum keluar, atau batal untuk kembali ke aplikasi.",
   exitProjectsTitle: "Semak perubahan projek sebelum keluar",
   exitProjectsHint: "Pilih projek yang versinya hendak disimpan. Perubahan pada projek lain kekal tersimpan pada komputer ini.",
+  exitPluginDataSafe: "Jadual dalam pemalam (seperti Semakan Berjadual) disimpan secara automatik dan tidak terjejas oleh pilihan anda di sini.",
   exitProjectsChecking: "Menyemak perubahan…",
   exitProjectsCommit: "Simpan versi dan keluar",
   exitProjectsCommitted: "Versi disimpan",

@@ -161,7 +161,7 @@ public final class QuoteVerifier {
             text = sb.toString();
         }
         text = text.replace('\f', '\n').strip();
-        if (text.length() > QUOTE_MAX) text = cutAtWord(text, QUOTE_MAX);
+        if (text.length() > QUOTE_MAX) text = cutAtBoundary(text, QUOTE_MAX);
         // 定位句：最长那段引文里、同一段落内最长的一截
         int[] best = spans[0];
         for (int[] s : spans) if (s[1] - s[0] > best[1] - best[0]) best = s;
@@ -172,8 +172,11 @@ public final class QuoteVerifier {
         int bestLen = -1;
         int bestStart = 0;
         int bestEnd = 0;
+        boolean paged = pages != null && pages.pageStarts() != null && pages.pageStarts().length > 0;
         for (int i = 0; i <= piece.length(); i++) {
-            if (i == piece.length() || piece.charAt(i) == '\n' || piece.charAt(i) == '\r' || piece.charAt(i) == '\f') {
+            // 按页读的 PDF 每行末都有换行：句子没说完的换行是排版折行，不是分段（film round 2 #16：定位句停在「…但违约金总额不超」）
+            if (i == piece.length() || piece.charAt(i) == '\f'
+                    || ((piece.charAt(i) == '\n' || piece.charAt(i) == '\r') && !(paged && softWrap(piece, i)))) {
                 String seg = piece.substring(segStart, i).strip();
                 if (seg.length() > bestLen) {
                     bestLen = seg.length();
@@ -185,14 +188,70 @@ public final class QuoteVerifier {
             }
         }
         String locator = piece.substring(bestStart, bestEnd);
+        if (paged) locator = joinWraps(locator);
         if (locator.length() > LOCATOR_MAX) {
-            // 不截在词中间（film #8：「…prior written con|sent」），编辑器按它选中的范围就停在整词上
-            locator = cutAtWord(locator, LOCATOR_MAX);
+            // 截在句末或分句处；实在没有才退到整词（film #8：「…prior written con|sent」，round 2 #16：「…总额不超」）
+            locator = cutAtBoundary(locator, LOCATOR_MAX);
         }
         int locatorAbs = bs + bestStart;
         int occurrence = occurrenceOf(locator, locatorAbs);
         Integer page = pages == null ? null : pages.pageOf(start);
         return new Match(start, end, text, locator, occurrence, page);
+    }
+
+    private static final String SENTENCE_END = "。！？；;!?";
+    private static final String CLAUSE_END = "，,、：:";
+
+    /** 换行前一个非空白字符不是句末标点：PDF 的排版折行。 */
+    static boolean softWrap(String s, int nl) {
+        int i = nl - 1;
+        while (i >= 0 && (s.charAt(i) == ' ' || s.charAt(i) == '\t' || s.charAt(i) == '\r')) i--;
+        if (i < 0) return false;
+        char c = s.charAt(i);
+        return SENTENCE_END.indexOf(c) < 0 && c != '.' && c != ':' && c != '：';
+    }
+
+    /** 折行接回一行：中日文之间直接接上，其余补一个空格。定位时两边都去空白，接法不影响查找。 */
+    static String joinWraps(String s) {
+        StringBuilder sb = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c != '\n' && c != '\r') {
+                sb.append(c);
+                continue;
+            }
+            while (sb.length() > 0 && sb.charAt(sb.length() - 1) == ' ') sb.setLength(sb.length() - 1);
+            int j = i + 1;
+            while (j < s.length() && Character.isWhitespace(s.charAt(j))) j++;
+            if (sb.length() > 0 && j < s.length() && !(cjk(sb.charAt(sb.length() - 1)) && cjk(s.charAt(j)))) sb.append(' ');
+            i = j - 1;
+        }
+        return sb.toString();
+    }
+
+    private static boolean cjk(char c) {
+        if (Character.isWhitespace(c)) return false;
+        Character.UnicodeScript sc = Character.UnicodeScript.of(c);
+        return sc == Character.UnicodeScript.HAN || sc == Character.UnicodeScript.HIRAGANA || sc == Character.UnicodeScript.KATAKANA
+                || (c >= '\u3000' && c <= '\u303f') || (c >= '\uff00' && c <= '\uffef');
+    }
+
+    /**
+     * 截到最多 max 字，截在句末（。；!? 等）或分句（，、：）之后，不停在半句话上（film round 2 #16）。后一半里都没有标点才退到整词。
+     */
+    static String cutAtBoundary(String s, int max) {
+        if (s.length() <= max) return s;
+        for (int i = max - 1; i > max / 2; i--) if (SENTENCE_END.indexOf(s.charAt(i)) >= 0 || sentenceDot(s, i)) return s.substring(0, i + 1).strip();
+        for (int i = max - 1; i > max / 2; i--) if (CLAUSE_END.indexOf(s.charAt(i)) >= 0 && !(i + 1 < s.length() && Character.isDigit(s.charAt(i + 1)))) {
+            return s.substring(0, i + 1).strip();
+        }
+        return cutAtWord(s, max);
+    }
+
+    /** 英文句号：后面是空白或结尾（不是 5.1、e.g. 中间的点）。 */
+    private static boolean sentenceDot(String s, int i) {
+        return s.charAt(i) == '.' && (i + 1 >= s.length() || Character.isWhitespace(s.charAt(i + 1)))
+                && i > 0 && Character.isLetter(s.charAt(i - 1)) && !(i > 1 && s.charAt(i - 2) == '.');
     }
 
     /**

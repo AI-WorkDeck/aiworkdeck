@@ -121,6 +121,8 @@ class ExtractionRunServiceTest {
     /** 每次抽取正文前调用（参数是文件 id），测试用来卡住某一次读取。 */
     volatile java.util.function.Consumer<Long> readHook;
 
+    private final java.util.concurrent.atomic.AtomicInteger ocrEntryReads = new java.util.concurrent.atomic.AtomicInteger();
+
     @BeforeEach
     void setUp() throws Exception {
         cells.deleteAll();
@@ -140,7 +142,16 @@ class ExtractionRunServiceTest {
         });
         when(repo.findById(anyLong())).thenAnswer(inv -> java.util.Optional.ofNullable(files.get((Long) inv.getArgument(0))));
         ProjectFileTextExtractor extractor = Mockito.mock(ProjectFileTextExtractor.class);
+        ocrEntryReads.set(0);
+        when(extractor.extract(any())).thenAnswer(inv -> {
+            // 参考入口（不做云端识别）：extract.estimate 只该走这里
+            ProjectFile f = inv.getArgument(0);
+            String t = texts.get(f.getId());
+            if (t == null) throw new java.io.IOException("broken zip");
+            return t;
+        });
         when(extractor.extractText(any())).thenAnswer(inv -> {
+            ocrEntryReads.incrementAndGet();
             ProjectFile f = inv.getArgument(0);
             java.util.function.Consumer<Long> hook = readHook;
             if (hook != null) hook.accept(f.getId());
@@ -569,6 +580,48 @@ class ExtractionRunServiceTest {
         service.confirm(PLUGIN, PROJECT, USER, runId);
         assertEquals("done", awaitFinished(runId).get("status"));
         assertEquals("silent", cellsOf(table).get("50:x").get("basis"));
+    }
+
+    @Test
+    @DisplayName("film round 2 #5 extract.estimate：开跑前给出与开跑后相同的预估，不建运行、不调模型、不走云端识别；闸门同 start")
+    @SuppressWarnings("unchecked")
+    void estimateBeforeStart() throws Exception {
+        file(70, "a.docx", filler(300, "采购"));
+        file(71, "b.docx", "第一条 本合同有效期三年。");
+        file(72, "坏.docx", null);
+        model.rule = req -> req.answer("x", false, "{}", null, null);
+        String table = table();
+        List<Map<String, Object>> cols = List.of(col("x", "text", "合同期限"), col("y", "text", "适用法律"));
+        Map<String, Object> b = body(table, List.of(70L, 71L, 72L), cols);
+        b.remove("files");
+        b.put("fileIds", List.of(70L, 71L, 72L));
+        b.remove("tableId"); // 第一次运行前可以没有表
+        Map<String, Object> est = service.estimate(PLUGIN, PROJECT, USER, b);
+        assertTrue(runs.findAll().isEmpty(), "estimate creates no run");
+        assertEquals(0, model.calls.get());
+        assertEquals(0, ocrEntryReads.get(), "estimate never takes the OCR-capable read path");
+        assertEquals(true, est.get("approximate"));
+        assertEquals(1, est.get("unread"));
+        assertEquals("USD", est.get("currency"));
+        assertTrue(((Number) est.get("calls")).longValue() > 2, "long file needs several windows: " + est);
+        assertEquals(false, est.get("needsConfirmation"));
+
+        String runId = start(table, List.of(70L, 71L, 72L), cols);
+        Map<String, Object> run = awaitFinished(runId);
+        Map<String, Object> runEst = (Map<String, Object>) run.get("estimate");
+        assertEquals(((Number) runEst.get("calls")).longValue(), ((Number) est.get("calls")).longValue());
+        assertEquals(String.valueOf(runEst.get("cents")), String.valueOf(est.get("cents")));
+
+        service.confirmThreshold = 2;
+        assertEquals(true, service.estimate(PLUGIN, PROJECT, USER, b).get("needsConfirmation"));
+        // 闸门：文件不在本项目、表不属于本插件
+        file(73, "x.docx", "正文").setProjectId(99L);
+        Map<String, Object> bad = new HashMap<>(b);
+        bad.put("fileIds", List.of(70L, 73L));
+        assertEquals("invalid_params", assertThrows(PluginBridgeException.class, () -> service.estimate(PLUGIN, PROJECT, USER, bad)).code());
+        Map<String, Object> other = new HashMap<>(b);
+        other.put("tableId", table);
+        assertEquals("not_found", assertThrows(PluginBridgeException.class, () -> service.estimate("other-plugin", PROJECT, USER, other)).code());
     }
 
     @Test

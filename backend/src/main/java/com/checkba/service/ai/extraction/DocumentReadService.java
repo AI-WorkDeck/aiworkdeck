@@ -114,6 +114,11 @@ public class DocumentReadService {
      * 说明去哪里改设置（film #5）；review_files 的回执不变。
      */
     private Result read(ProjectFile file, String runLanguage) {
+        return read(file, runLanguage, true);
+    }
+
+    /** allowOcr=false：只取文字层，扫描件记 no_text_layer，从不上传识别（开跑前的预估用）。 */
+    private Result read(ProjectFile file, String runLanguage, boolean allowOcr) {
         String ext = ext(file.getName());
         if (IMAGES.contains(ext)) {
             return Result.fail(UNSUPPORTED, LangText.of("图片，未逐张识别（需要时请单独打开识别）", "image, not recognised in a batch review (open it to recognise)"));
@@ -122,7 +127,14 @@ public class DocumentReadService {
             return Result.fail(UNSUPPORTED, LangText.of("这种格式读不出正文（." + ext + "）", "no readable text in this format (." + ext + ")"));
         }
         try {
-            String text = textExtractor.extractText(file);
+            String text;
+            try {
+                text = allowOcr ? textExtractor.extractText(file) : textExtractor.extract(file);
+            } catch (java.io.IOException e) {
+                if (allowOcr || encryptedDocument(e) || e.getCause() != null) throw e;
+                // 参考入口对扫描件、超大文件给的是一句话的 IOException：预估里按没读处理
+                return Result.fail(NO_TEXT_LAYER, LangText.of("扫描件，预估时不识别", "scanned file; not recognised for an estimate"));
+            }
             if (!StringUtils.hasText(text)) {
                 return Result.fail(EMPTY, LangText.of("没有可读的文字（可能是空文件或未识别的扫描件）", "no readable text (empty, or an unrecognised scan)"));
             }
@@ -151,11 +163,16 @@ public class DocumentReadService {
 
     /** 同上；language 是运行语言（扫描件没识别的原因按它写）。 */
     public RunText readForRun(ProjectFile file, int maxChars, String language) {
-        RunText first = readOnce(file, maxChars, language);
+        RunText first = readOnce(file, maxChars, language, true);
         if (first.failed() && CORRUPT.equals(first.failureClass())) {
-            return readOnce(file, maxChars, language);
+            return readOnce(file, maxChars, language, true);
         }
         return first;
+    }
+
+    /** 开跑前预估（extract.estimate）的读取：同 {@link #readForRun}，但从不做云端识别（识别要计费）。 */
+    public RunText readForEstimate(ProjectFile file, int maxChars) {
+        return readOnce(file, maxChars, null, false);
     }
 
     /** 扫描件、用户的「扫描件识别」不允许云端识别：一句话说清没读的原因和去哪里打开（≤200 字）。 */
@@ -167,7 +184,7 @@ public class DocumentReadService {
                 + "Change it in Settings → AI → Scanned Document Recognition, then reread.";
     }
 
-    private RunText readOnce(ProjectFile file, int maxChars, String language) {
+    private RunText readOnce(ProjectFile file, int maxChars, String language, boolean allowOcr) {
         if (isPdf(file) && projectFileService != null) {
             if (file.getFileSize() != null && file.getFileSize() > MAX_PDF_BYTES) {
                 return new RunText(null, null, 0, false, TOO_LARGE,
@@ -186,7 +203,7 @@ public class DocumentReadService {
                 return clip(pages.text(), pages.starts(), maxChars);
             }
         }
-        Result r = read(file, language == null ? "" : language);
+        Result r = read(file, language == null ? "" : language, allowOcr);
         if (r.text() == null) {
             if (EMPTY.equals(r.failureClass()) && notAnOfficeZip(file)) {
                 // Tika 对坏掉的 docx 常常抽回空串：字节不是 zip 包就是损坏，不是空文件

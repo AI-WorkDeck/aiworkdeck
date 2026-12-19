@@ -95,7 +95,9 @@ public final class ExtractionPrompts {
                 14. "support": "stated" only when every part of your value and reason is written in the quotes; "inferred" when \
                 any part comes from your reading rather than the words of the quotes (a consequence, condition, exception or \
                 "no exceptions", a party, a characterisation such as "in substance" or "deemed", or a clause about a neighbouring \
-                topic). Be strict: a lawyer reviews every "inferred" answer, and an unmarked inference is worse than a mark.
+                topic). Be strict: a lawyer reviews every "inferred" answer, and an unmarked inference is worse than a mark. \
+                Noting that the document does not address a sub-point of the question (for example "no automatic renewal stated", \
+                "未约定乙方的转让限制") is not an inference: it stays "stated" when everything you state as a term is in the quotes.
 
                 %s
                 Output only one JSON object, no other text:
@@ -160,7 +162,8 @@ public final class ExtractionPrompts {
                 is a general assignment restriction) does not answer this one.
                 9. If you conclude that the document does not state the answer, found:false with no value.
                 10. "support": "stated" only when every part of the value and reason is written in the cited quotes; "inferred" \
-                when any part comes from interpretation, combination or a neighbouring clause. Be strict.
+                when any part comes from interpretation, combination or a neighbouring clause. Be strict. Noting that a sub-point \
+                is not addressed ("未约定自动续期") is not an inference.
 
                 %s
                 Output only one JSON object, no other text:

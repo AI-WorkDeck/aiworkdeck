@@ -167,7 +167,7 @@
           </SettingsSection>
 
           <!-- 扫描件识别（OCR）：属于 AI 功能，原先误放在「账户与余额」里 -->
-          <OcrRoutingSettings :key="'ocr-routing-' + identityCurrentId" />
+          <OcrRoutingSettings ref="ocrRouting" :key="'ocr-routing-' + identityCurrentId" />
 
           <!-- 保存按钮 -->
           <view class="fixed-footer">
@@ -1726,6 +1726,10 @@ export default {
       const target = resolveAdminNavKey(v)
       if (target && this.visibleNavItems.some((n) => n.key === target)) this.onNavTap({ key: target })
     },
+    /** 插件桥 ui.openSettings({section:'ocr'}) → nav=ai&service=ocr：滚到「扫描件识别」（film round 2 #7） */
+    initialService(v) {
+      if (v === 'ocr') this.scrollToOcr()
+    },
   },
   mounted() {
     this.loadUserInfo()
@@ -1735,6 +1739,7 @@ export default {
     if (nav && this.visibleNavItems.some((n) => n.key === nav)) {
       this.onNavTap({ key: nav })
     }
+    if (this.initialService === 'ocr') this.scrollToOcr()
     // 系统组的三条初始加载只有管理员打得动（/api/admin/* 对普通账号是 403，
     // 会弹一条「请用 admin 账号登录」的 toast）。个人中心并进来之后，非管理员
     // 也会打开这一页，不能让他一进来就吃这条提示。真值到手后在 loadUserInfo()
@@ -1828,6 +1833,13 @@ export default {
     }
   },
   methods: {
+    scrollToOcr() {
+      this.$nextTick(() => setTimeout(() => {
+        const c = this.$refs.ocrRouting
+        const el = c && (c.$el || c)
+        if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'start', behavior: 'smooth' })
+      }, 120))
+    },
     // 自己的名字：邮箱、手机号、免登占位名都不当名字显示，与顶栏同一条规则、同一个兜底（dev-board#2054）
     shownName(name) {
       return personalName(name) || this.$t('account.defaultUserName')

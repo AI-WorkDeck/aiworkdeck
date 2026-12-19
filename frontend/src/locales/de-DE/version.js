@@ -6,6 +6,7 @@ export default {
   exitCommitUnconfirmed: "Wir konnten nicht bestätigen, dass die Version gespeichert wurde. Prüfen Sie es vor dem Beenden erneut oder brechen Sie ab, um zur App zurückzukehren.",
   exitProjectsTitle: "Projektänderungen vor dem Beenden prüfen",
   exitProjectsHint: "Wählen Sie die Projekte, von denen eine Version gespeichert werden soll. Änderungen in den anderen bleiben auf diesem Computer gespeichert.",
+  exitPluginDataSafe: "Tabellen in Plugins (z. B. Tabular review) werden automatisch gespeichert und sind von Ihrer Auswahl hier nicht betroffen.",
   exitProjectsChecking: "Änderungen werden geprüft…",
   exitProjectsCommit: "Versionen speichern und beenden",
   exitProjectsCommitted: "Version gespeichert",

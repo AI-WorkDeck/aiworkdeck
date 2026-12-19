@@ -362,6 +362,7 @@ test('保存状态固定展示待保存、保存中、已保存及失败；不�
   assert.equal(state(), 'editor.status.saving')
   vm.dirty = false
   vm.saving = false
+  vm.savedThisSession = true // 保存路径确认落盘后置位（film round 2 #11：没存过不说已保存）
   assert.equal(state(), 'editor.status.saved')
   vm.statusKey = 'saveFailed'
   vm.dirty = true
@@ -377,8 +378,9 @@ test('保存状态固定展示待保存、保存中、已保存及失败；不�
   vm.statusKey = 'ready'
   vm.dirty = false
   vm.file.fileSize = 0
+  vm.savedThisSession = false
   assert.equal(state(), 'editor.status.noPendingChanges', '新建空模板尚未上传，不谎称已落盘')
-  vm._savedOnce = true
+  vm.savedThisSession = true
   assert.equal(state(), 'editor.status.saved')
   vm.docLoadFailed = true
   assert.equal(state(), '', '装载失败不显示已保存')

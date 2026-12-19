@@ -143,6 +143,9 @@ function extOf(name) {
   return dot < 0 ? '' : String(name).slice(dot + 1).toLowerCase()
 }
 
+/** ui.openSettings 可开的设置分区 → 工作台设置标签的深链（nav / service） */
+const PLUGIN_SETTINGS_SECTIONS = Object.freeze({ ocr: Object.freeze({ nav: 'ai', service: 'ocr' }) })
+
 /** ui.openFile 的可选定位符：只放行编辑器/预览已会消费的 docx/pdf 引文、pdf 页码与第几处匹配（occurrence），其余字段丢弃 */
 function sanitizePluginLocator(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
@@ -586,13 +589,17 @@ export default {
         uni.showToast({ title, icon: 'none', duration: 4000 })
         return
       }
-      const actions = ['open', 'reveal']
-      uni.showActionSheet({
-        title,
-        itemList: [this.$t('common.open'), this.$t(revealInFolderKey())],
+      // film round 2 #18：三个同级按钮（打开为主按钮），不再是「打开」像一行字的选项表；遮罩不模糊，
+      // 插件 iframe 里同时弹出的提示（如引文位置没取齐）仍看得清
+      uni.showModal({
+        title: this.$t('common.saved'),
+        content: '\u2068' + outcome.savePath + '\u2069',
+        confirmText: this.$t('common.open'),
+        secondaryText: this.$t(revealInFolderKey()),
         cancelText: this.$t('common.close'),
+        clearBackdrop: true,
         success: async (res) => {
-          const action = actions[res && res.tapIndex]
+          const action = res && res.confirm ? 'open' : res && res.secondary ? 'reveal' : null
           if (!action) return
           let result = null
           try { result = await fs.actOnSavedDownload(action, outcome.savePath) } catch (e) { result = null }
@@ -1043,6 +1050,16 @@ export default {
           if (url.protocol !== 'https:' || url.username || url.password) return { ok: false, error: { code: 'invalid_params', message: L('仅支持不含登录信息的 HTTPS 网址', 'Only HTTPS URLs without credentials are supported') } }
           if (!this.businessActions.openBrowser) return { ok: false, error: { code: 'unavailable', message: L('浏览器入口暂不可用', 'Browser entry is temporarily unavailable') } }
           await this.businessActions.openBrowser(url.href)
+          return { ok: true, result: {} }
+        }
+
+        case 'ui.openSettings': {
+          // film round 2 #7：只开宿主设置里白名单内的一节（目前只有扫描件识别），插件看不到也改不了设置本身
+          if (!this.hasPermission('ai')) return this.denied('ai')
+          const section = String(params.section || '')
+          const target = Object.prototype.hasOwnProperty.call(PLUGIN_SETTINGS_SECTIONS, section) ? PLUGIN_SETTINGS_SECTIONS[section] : null
+          if (!target) return { ok: false, error: { code: 'invalid_params', message: L('不支持的设置分区：', 'Unsupported settings section: ') + section } }
+          uni.$emit('awd:open-settings', { ...target })
           return { ok: true, result: {} }
         }
 

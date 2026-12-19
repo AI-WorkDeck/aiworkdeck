@@ -418,6 +418,9 @@ export default {
     return {
       hostId: 'libre-host-' + (++seq),
       ready: false,
+      // 本次打开后真存过一笔（导出并确认落盘）。保存栏只在这之后才说「已保存」——打开、定位、只看
+      // 不改的原件不能让人以为被写过（表格审阅 film round 2 #11）。响应式，与 _savedOnce 同时置位。
+      savedThisSession: false,
       chromeInitialized: false,
       chromeInitFailed: false,
       // EvidenceLink 拖放：armed = 项目内有文件正在被拖（uni file-drag-start/end），
@@ -590,7 +593,7 @@ export default {
       if (this.dirty) return this.$t('editor.status.pendingSave')
       // 提示「修改未生效」时，这里说的是之前的内容，不能让人读成刚才那处改动已保存（V01）
       if (this.inputError) return this.$t('editor.notApplied.earlierSaved')
-      return this.$t('editor.status.' + (this.file.fileSize > 0 || this._savedOnce ? 'saved' : 'noPendingChanges'))
+      return this.$t('editor.status.' + (this.savedThisSession ? 'saved' : 'noPendingChanges'))
     },
     displayStatus() {
       if (this.saveStateText) return ''
@@ -3452,6 +3455,7 @@ export default {
         }
         safeToOverwrite = true
         this._savedOnce = true
+        this.savedThisSession = true
         this.scheduleSlidePreviewCapture(u8)
         // 保存确认后通知项目入口刷新；过期文件/重载中的回执不参与当前状态。
         if (!this._reloading && !this._saveDiscarded && !this._pendingReload && !this._checkpointInvalidated &&

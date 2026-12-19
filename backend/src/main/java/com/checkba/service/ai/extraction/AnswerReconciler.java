@@ -105,7 +105,7 @@ public final class AnswerReconciler {
                     }
                     out.put(col.id(), new Candidate(col.id(), window, value, quotes, !quotes.isEmpty(), reason,
                             cap(a.path("detail").asText(""), MAX_DETAIL), amends, conflict(a.get("conflict")), originals,
-                            notDirect(a, value, reason, quotes)));
+                            notDirect(a, col, value, reason, quotes)));
                     continue;
                 }
             }
@@ -143,35 +143,71 @@ public final class AnswerReconciler {
         return new Quote(m.text(), m.locatorQuote(), m.occurrence(), m.page(), window, m.start(), m.end());
     }
 
-    /** 答案里说某条款「隐含」「实质上」「可能构成」「推定」如何：引文没有直接写明（film #16 的「否则可能构成违约」）。 */
+    /**
+     * 答案里说某条款「隐含」「实质上」「可能构成」「推定」如何，或者自己补了引文没有的猜测（「通常为」「应为」「根据上下文」）：
+     * 引文没有直接写明（film #16 的「否则可能构成违约」，film round 2 #10 的「仲裁地未明确，但通常为……」）。
+     */
     private static final Pattern IMPLIED = Pattern.compile("隐含|暗含|实质上|言下之意|可能(构成|视为|被视为|属于|承担|产生|被认定)|或许(?!可)|推定|推测|似乎"
+                    + "|通常(为|是|在)|一般(为|是)|(但|则|故|即)应(为|是)|根据上下文|结合上下文|按惯例|依惯例"
                     + "|\\bimpli(ed|es|citly)\\b|\\bin substance\\b|\\bmay\\s+(constitute|amount\\s+to|be\\s+(treated|deemed|considered))\\b"
-                    + "|\\blikely\\b|\\bpresumabl",
+                    + "|\\blikely\\b|\\bpresumabl|\\b(typically|usually|normally)\\b|\\bfrom (the )?context\\b",
             Pattern.CASE_INSENSITIVE);
 
     /**
-     * 引文没有直接写明这个答案：模型标了 support:"inferred"（或 direct:false），或者答案自己说是「隐含」「实质上」的。
-     * 没给就不标。那个词本来就在核验过的引文里（「未提出异议的，推定验收合格」「All implied warranties are excluded」）
-     * 是照抄条款，不算推断。
+     * 引文没有直接写明这个答案，格子标「需核对」。只在这几种情况（film round 2 #10：以前 43 处里只有 4-5 处真可疑）：
+     * <ol>
+     *   <li>模型自己标了 support:"inferred"（或 direct:false）；</li>
+     *   <li>答案或理由说「隐含」「可能构成」「通常为」之类，而这个词不在核验过的引文里（照抄条款不算推断）；</li>
+     *   <li>标题值说这一问本身「未约定」，引文里也一个这一列的字眼都没有：拿来作答的是相邻话题的条款（专利使用范围当转让限制、
+     *   只有生效日的条款当合同期限），见 {@link #offTopic}。</li>
+     * </ol>
+     * 「X；未约定 Y」本身不算：引文写明了 X，补一句没写的子项是如实交代，不是推断。
      */
-    static boolean notDirect(JsonNode a, Map<String, Object> value, String reason, List<Quote> quotes) {
+    static boolean notDirect(JsonNode a, ExtractionColumn col, Map<String, Object> value, String reason, List<Quote> quotes) {
         if ("inferred".equalsIgnoreCase(a.path("support").asText("").trim())) return true;
         Boolean b = boolOrNull(a.get("direct"));
         if (b != null && !b) return true;
         Object text = value == null ? null : value.get("text");
         String t = text == null ? "" : String.valueOf(text);
-        // 标题值一边给答案、一边说「未约定……」：答案靠的是「没写」，引文不能直接证明
-        if (ABSENCE.matcher(t).find()) return true;
         java.util.regex.Matcher m = IMPLIED.matcher(t + " " + (reason == null ? "" : reason));
         while (m.find()) {
             String word = m.group().toLowerCase(java.util.Locale.ROOT);
             if (quotes.stream().noneMatch(q -> q.text().toLowerCase(java.util.Locale.ROOT).contains(word))) return true;
         }
-        return false;
+        if (quotes.isEmpty() || t.isBlank() || col == null) return false;
+        return offTopic(col.title(), t, String.join("\n", quotes.stream().map(Quote::text).toList()));
     }
 
-    private static final Pattern ABSENCE = Pattern.compile("未约定|未规定|未明确|没有约定|未作约定|\\bnot\\s+(stated|specified|provided|addressed)\\b",
+    private static final Pattern ABSENCE = Pattern.compile("未约定|未规定|未明确|没有约定|未作约定|未提及|\\bnot\\s+(stated|specified|provided|addressed)\\b",
             Pattern.CASE_INSENSITIVE);
+    /** 标题值按分句切开，找说「未约定」的那一句。 */
+    private static final Pattern CLAUSE_SPLIT = Pattern.compile("[；;。！？!?\\n]|[，,](?=\\s*(但|且|并|另|亦|也|未|无|没有))");
+    /** 标题里不说明话题的字组：「合同期限」里的「合同」到处都有。 */
+    private static final java.util.Set<String> GENERIC = java.util.Set.of("合同", "协议", "约定", "条款", "本合", "同的");
+    /** 说的是某一方、其他部分或例外没写（「未约定乙方的转让限制」「未约定例外」）：是子项，不是这一问本身没写。 */
+    private static final Pattern SUB_POINT = Pattern.compile("[甲乙丙丁]方|一方|双方|对方|各方|买方|卖方|供方|需方|出租方|承租方|许可方|关联方|客户|"
+            + "其他|其余|例外|除外");
+
+    /**
+     * 拿相邻话题的条款作答：标题值有一句说这一问本身「未约定」（那句话里有标题的字眼，例如合同期限列说「未约定终止日期或期限长度」、
+     * 转让限制列说「未明确约定权利义务整体转让」），而引文里一个标题的字眼都没有（只引了「自签字盖章之日起生效」、只引了专利使用范围）。
+     * 标题按两个字一组切（「转让限制」→ 转让 / 让限 / 限制），「合同」「协议」这类不说明话题的不算；只在标题与引文都是中文时判断。
+     * 说某一方、其他部分或例外没写的（「未约定乙方的转让限制」「未约定例外」），是如实交代没写的子项，不算。
+     */
+    static boolean offTopic(String title, String text, String quoted) {
+        if (title == null) return false;
+        String tt = title.replaceAll("[^\\p{IsHan}]", "");
+        if (!quoted.codePoints().anyMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN)) return false;
+        List<String> terms = new ArrayList<>();
+        for (int i = 0; i + 2 <= tt.length(); i++) if (!GENERIC.contains(tt.substring(i, i + 2))) terms.add(tt.substring(i, i + 2));
+        if (terms.isEmpty()) return false;
+        for (String t : terms) if (quoted.contains(t)) return false;
+        for (String part : CLAUSE_SPLIT.split(text)) {
+            if (!ABSENCE.matcher(part).find() || SUB_POINT.matcher(part).find()) continue;
+            for (String t : terms) if (part.contains(t)) return true;
+        }
+        return false;
+    }
 
     /**
      * 被修改的原条款引文：逐条核验，且必须是另一段原文——与任何修改条款的引文区间不重叠、归一后的文字也不相同
@@ -507,7 +543,7 @@ public final class AnswerReconciler {
             }
             int window = quotes.isEmpty() ? own.get(0).window() : quotes.get(quotes.size() - 1).window();
             out.put(col.id(), new Candidate(col.id(), window, value, quotes, !quotes.isEmpty(), reason,
-                    cap(a.path("detail").asText(""), MAX_DETAIL), amended, conflict, originals, notDirect(a, value, reason, quotes)));
+                    cap(a.path("detail").asText(""), MAX_DETAIL), amended, conflict, originals, notDirect(a, col, value, reason, quotes)));
         }
         return out;
     }
