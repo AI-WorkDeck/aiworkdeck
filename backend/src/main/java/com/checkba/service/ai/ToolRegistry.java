@@ -713,6 +713,26 @@ public class ToolRegistry {
         return declaredReadToolNames().contains(name);
     }
 
+    /**
+     * 会改动或删除项目里既有文件的工具（dev-board#2531：用户说「不改文件」的轮次要拦的）：编辑器写入原语、
+     * 内置工具 fileEffect=MODIFIED 或 access=DESTRUCTIVE；插件 JAR / MCP / 非只读的声明式插件工具说不清会不会改，按会改算。
+     * 新建文件（ADDED）、记忆、事项、计划、子任务不算。
+     */
+    public boolean changesExistingFiles(String name) {
+        if (name == null) return false;
+        name = dispatchName(name);
+        RegisteredTool builtin = builtinTools.get(name);
+        // 内置工具按声明判（写入原语都带 fileEffect=MODIFIED，DocumentEditToolsToolMetaContractTest 钉着）；
+        // 按名字推断会把 doc_review_full_text / doc_view_pages 这类只读的也算进去
+        if (builtin != null) {
+            if (builtin.fromPlugin()) return true;
+            return com.checkba.service.ai.capability.CapabilityCatalog.accessOf(name, builtin.meta()) == ToolMeta.Access.DESTRUCTIVE
+                    || (builtin.meta() != null && "MODIFIED".equals(builtin.meta().fileEffect()));
+        }
+        if (ClientCapabilityService.isDocumentWritingTool(name)) return true;
+        return !declaredReadToolNames().contains(name);
+    }
+
     DeclaredToolBinding declaredBinding(String name) {
         for (PluginService.DeclaredTool declared : pluginService.getDeclaredTools()) {
             if (Objects.equals(declared.tool().getName(), name)) {

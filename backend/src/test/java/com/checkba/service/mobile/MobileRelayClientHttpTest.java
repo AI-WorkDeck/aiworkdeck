@@ -26,6 +26,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -644,6 +645,102 @@ class MobileRelayClientHttpTest {
         assertEquals(1, acked.size());
         when(accountService.accountFingerprintOrNull()).thenReturn("different-account");
         assertEquals(List.of(), svc.receiveStatus("42").get("items"));
+    }
+
+    // dev-board#2517: grey 「连接中断」 only for an account that has actually received through the phone on this
+    // device; a first-day user whose relay keeps failing must never see it.
+    private static void pollTimes(MobileRelayClientService svc, int n) { for (int i = 0; i < n; i++) svc.pollInbox(); }
+
+    @Test
+    void neverUsedAccountGetsNoConnectionLostAfterFiveFailedChecks() {
+        var svc = service();
+        svc.pollInbox(); // empty inbox: the relay works, but nothing ever came from a phone
+        dropInboxConnections.set(1000);
+        pollTimes(svc, 6);
+        assertEquals(false, svc.receiveStatus("42").get("connectionLost"));
+    }
+
+    @Test
+    void usedAccountGetsConnectionLostAfterFiveFailedChecksAndItClearsOnTheFirstSuccess() {
+        statusFixture("42");
+        var svc = service();
+        svc.pollInbox(); // something arrived from the phone
+        inboxJson = "[]";
+        dropInboxConnections.set(1000);
+        pollTimes(svc, 4);
+        assertEquals(false, svc.receiveStatus("42").get("connectionLost"), "four failed checks are not yet an outage");
+        svc.pollInbox();
+        assertEquals(true, svc.receiveStatus("42").get("connectionLost"));
+        dropInboxConnections.set(0);
+        svc.pollInbox();
+        assertEquals(false, svc.receiveStatus("42").get("connectionLost"));
+    }
+
+    @Test
+    void phoneUseSurvivesARestartAndBelongsToTheAccount() {
+        statusFixture("42");
+        service().pollInbox();
+        inboxJson = "[]";
+        dropInboxConnections.set(1000);
+        var restarted = service();
+        pollTimes(restarted, 5);
+        assertEquals(true, restarted.receiveStatus("42").get("connectionLost"), "the record of phone use is kept on disk");
+        when(accountService.accountFingerprintOrNull()).thenReturn("another-account");
+        var other = service();
+        pollTimes(other, 5);
+        assertEquals(false, other.receiveStatus("42").get("connectionLost"), "another account on this device never used it");
+    }
+
+    @Test
+    void documentMirrorsFromTheOfficeAddinDoNotCountAsPhoneUse() {
+        inboxJson = "[{\"id\":11,\"projectKey\":\"42\",\"clientMediaId\":\"" + MEDIA_ID + "\","
+                + "\"fileName\":\"合同.docx\",\"mediaType\":\"document\",\"fileSize\":10,"
+                + "\"capturedAt\":\"2026-10-10T10:00:00\"}]";
+        var svc = service();
+        svc.pollInbox();
+        inboxJson = "[]";
+        dropInboxConnections.set(1000);
+        pollTimes(svc, 5);
+        assertEquals(false, svc.receiveStatus("42").get("connectionLost"), "a Word/WPS document mirror is not a phone");
+    }
+
+    @Test
+    void signingInAgainToTheSameAccountKeepsThePhoneUseRecord() {
+        when(accountService.currentAccountIdOrNull()).thenReturn("acct-1");
+        statusFixture("42");
+        service().pollInbox();
+        inboxJson = "[]";
+        // every sign-in issues a new key, so the key fingerprint changes; the website account id does not
+        when(accountService.accountFingerprintOrNull()).thenReturn("fp-after-signing-in-again");
+        dropInboxConnections.set(1000);
+        var again = service();
+        pollTimes(again, 5);
+        assertEquals(true, again.receiveStatus("42").get("connectionLost"), "same account after a new sign-in");
+        when(accountService.currentAccountIdOrNull()).thenReturn("acct-2");
+        when(accountService.accountFingerprintOrNull()).thenReturn("fp-of-another-account");
+        var other = service();
+        pollTimes(other, 5);
+        assertEquals(false, other.receiveStatus("42").get("connectionLost"), "a different account never used it");
+    }
+
+    @Test
+    void phoneUseLinesAreSaltedPerDeviceAndStillMatchAfterARestart(@TempDir Path otherHome) throws Exception {
+        when(accountService.currentAccountIdOrNull()).thenReturn("acct-1");
+        statusFixture("42");
+        service().pollInbox();
+        track(new MobileRelayClientService(true, true, baseUrl, "https://www.aiworkdeck.com", otherHome.toString(),
+                accountService, localIdentityService, projectRepository, projectFileService, storageServiceFactory,
+                projectAiMessageService, desktopRefHandler)).pollInbox();
+        List<String> here = Files.readAllLines(stateDir.resolve("mobile-receive-used"));
+        List<String> there = Files.readAllLines(otherHome.resolve("mobile-receive-used"));
+        assertEquals(1, here.size());
+        assertEquals(1, there.size());
+        assertNotEquals(here, there, "the same account must not give the same line on two devices");
+        inboxJson = "[]";
+        dropInboxConnections.set(1000);
+        var restarted = service();
+        pollTimes(restarted, 5);
+        assertEquals(true, restarted.receiveStatus("42").get("connectionLost"), "same home after a restart still matches");
     }
 
     @Test

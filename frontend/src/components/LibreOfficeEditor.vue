@@ -699,7 +699,9 @@ export default {
         this.alignProvenanceRows(this._provSeq)
       }
     },
-    ready(v) { this.$emit('menu-state'); if (v) { this.consumeLocator(); this.pushInsightSub(); this.pushTheme(); this.loadProvenance() } },
+    ready(v) { this.$emit('menu-state'); if (v) { this.consumeLocator(); this.pushInsightSub(); this.pushTheme(); this.pushCoverRight(); this.loadProvenance() } },
+    reviewOverviewShown() { this.pushCoverRight() },
+    reviewPanelEn() { this.pushCoverRight() },
     // 「依据」窗格开合 → 客体页的光标上报订阅（dev-board#182）
     insightSubscribed() { this.pushInsightSub() },
     // 退到后台的实例停掉即时审校；切回来若正文已变就补一轮（dev-board#724）。
@@ -1175,6 +1177,25 @@ export default {
      * AppBackground。ready 时补发一次覆盖保活池过继（预热实例的 URL 参数
      * 可能是旧主题）。
      */
+    /**
+     * 审阅面板浮在画布右侧（dev-board#2533）：告诉客体页右侧被盖住多宽（面板关着为 0），
+     * 画布让出这一条，Writer 的右键菜单就不会画到面板底下。宽度取面板实际渲染宽度，
+     * 量不到时按 ReviewPanel 的 .rp（320）/ .rp-en（432）。不跟着改缩放：开合时自动适配页宽会和面板
+     * 自己的 list_revisions 抢先后（适配可能按旧宽度算），还会把用户自己定的缩放改掉。
+     */
+    pushCoverRight() {
+      if (!this._transportSend) return
+      this.$nextTick(() => {
+        let px = 0
+        if (this.reviewOverviewShown) {
+          const el = this.$refs.review && this.$refs.review.$el
+          px = (el && el.offsetWidth) || (this.reviewPanelEn ? 432 : 320)
+        }
+        if (px === this._coverRightSent) return
+        this._coverRightSent = px
+        try { this._transportSend({ __lo: 'lo-relay', type: 'cover-right', px }) } catch (e) { /* 通道没起来：ready 时还会补发 */ }
+      })
+    },
     pushTheme() {
       if (!this._transportSend) return
       try {
@@ -1486,6 +1507,7 @@ export default {
       try { if (this._eventUnsub) this._eventUnsub() } catch (e) { /* ignore */ }
       this._eventUnsub = null
       this._transportSend = null
+      this._coverRightSent = undefined
       try { if (this.executor && typeof this.executor.dispose === 'function') this.executor.dispose() } catch (e) { /* ignore */ }
       this.executor = null
       try { if (this.webviewEl && this.webviewEl.remove) this.webviewEl.remove() } catch (e) { /* ignore */ }
@@ -1779,6 +1801,7 @@ export default {
       })
       // 下行通道：relay executor 只发命令，订阅开关这类「非命令」消息要自己送。
       this._transportSend = transport.send
+      this._coverRightSent = undefined
     },
     // 命令通道：把 {send, subscribe} 传输接成 executor。两种容器共用。
     wireExecutor(transport, whence) {

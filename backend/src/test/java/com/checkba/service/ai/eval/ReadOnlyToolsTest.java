@@ -29,4 +29,19 @@ class ReadOnlyToolsTest {
             assertFalse(registry.isReadOnlyTool(write), write);
         }
     }
+
+    /** 「不改文件」轮次（dev-board#2531）只拦改动或删除既有文件的工具；新建文件、计划、记忆、事项、全文审阅照常可用。 */
+    @Test
+    void noEditTurnsBlockOnlyToolsThatChangeExistingFiles() {
+        ToolRegistry registry = new ToolRegistry(RealToolBeans.instantiateAll(), new PluginService(), new ClientCapabilityService());
+        registry.init();
+        for (String changes : List.of("doc_find_replace", "doc_start_stream", "sheet_write_cells", "doc_restore_checkpoint",
+                "move_to_trash", "no_such_tool")) {
+            assertTrue(registry.changesExistingFiles(changes), changes);
+        }
+        for (String keeps : List.of("doc_get_document_text", "write_docx", "todo_write", "save_memory", "task_create",
+                "doc_review_full_text", "dispatch_subtask", "calculate")) {
+            assertFalse(registry.changesExistingFiles(keeps), keeps);
+        }
+    }
 }

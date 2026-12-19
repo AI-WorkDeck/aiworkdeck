@@ -1,11 +1,13 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <!-- D14 / CEO 11-25：只在开通了手机收件、且确实有事（出错、正在收、刚收到）时占状态栏。
-       没开通的律师看到红色「手机收件 · 需要处理」只会困惑——中转站连不上对他不是问题。 -->
+  <!-- D14 / CEO 11-25：只在确实有事（正在收、刚收到、需要用户处理的失败）时占状态栏。
+       dev-board#2517：后台每分钟一次的例行检查、会自动重试的连接失败都不是用户的事，
+       不占状态栏也不变红——已连账户但从没用过手机的律师会看到它每分钟闪一次、无故变红。
+       灰色只说事实不催人：下载待重试的件数；本机用过手机收件的账户连续五次检查失败时的「连接中断」。 -->
   <view v-if="visible" class="mobile-receive">
     <button class="receive-trigger" :class="{ attention: hasFailure }" @click="open = !open" :aria-expanded="open">
-      <span class="receive-dot" :class="{ busy: status.checking, failed: hasFailure }"></span>
+      <span class="receive-dot" :class="{ busy, failed: hasFailure, quiet }"></span>
       {{ inactive ? $t('workbench.mobileReceive.inactiveLabel') : $t('workbench.mobileReceive.title') + ' · ' + summary }}
     </button>
     <view v-if="open" class="receive-panel" role="dialog" :aria-label="$t('workbench.mobileReceive.title')">
@@ -14,7 +16,8 @@
         <button :title="$t('workbench.mobileReceive.close')" class="receive-close" @click="open = false" :aria-label="$t('workbench.mobileReceive.close')">×</button>
       </view>
       <p v-if="!status.active">{{ $t('workbench.mobileReceive.connect') }}</p>
-      <p v-else-if="hasFailure" class="receive-error">{{ $t('workbench.mobileReceive.connectionError') }}</p>
+      <p v-else-if="hasFailure" class="receive-error">{{ $t('workbench.mobileReceive.needsActionHint') }}</p>
+      <p v-else-if="connectionTrouble">{{ $t('workbench.mobileReceive.error_connection') }}</p>
       <p v-else>{{ $t('workbench.mobileReceive.schedule') }}</p>
       <view class="receive-identity">
         <strong>{{ status.deviceName }}</strong>
@@ -33,10 +36,10 @@
       <view class="receive-list">
         <p v-if="!items.length">{{ $t('workbench.mobileReceive.empty') }}</p>
         <view v-for="item in items" :key="item.id" class="receive-item">
-          <view class="receive-item-title"><strong>{{ item.fileName }}</strong><span :class="{ 'receive-error': item.phase === 'failed' }">{{ $t('workbench.mobileReceive.' + item.phase) }}</span></view>
+          <view class="receive-item-title"><strong>{{ item.fileName }}</strong><span :class="{ 'receive-error': mustFix(item) }">{{ $t('workbench.mobileReceive.' + item.phase) }}</span></view>
           <span>{{ item.project.name || $t('workbench.mobileReceive.missingProject') }} · {{ $t('workbench.mobileReceive.project') }} {{ item.project.key }}</span>
           <span v-if="item.phase === 'saved' || item.phase === 'savedPendingAck'">{{ item.savedPath }}</span>
-          <span v-if="item.message" class="receive-error">{{ $t('workbench.mobileReceive.error_' + item.message) }}</span>
+          <span v-if="item.message" :class="{ 'receive-error': mustFix(item) }">{{ $t('workbench.mobileReceive.error_' + item.message) }}</span>
           <small>{{ $t('workbench.mobileReceive.updated') }}: {{ dateTime(item.updatedAt) }}</small>
         </view>
       </view>
@@ -55,28 +58,44 @@ export default {
     items() { return [...(this.status.items || [])].reverse() },
     // 开通过：最近一次成功读到的状态里 active 为真（读失败时保留上一次的状态）
     configured() { return !!this.status.active },
-    // 没开通时，读不到状态或中转站出错都不是用户要处理的事
-    hasFailure() { return this.configured && (this.loadError || !!this.status.error || this.items.some(i => i.phase === 'failed')) },
+    // 只有用户能处理的失败才变红：项目找不到（核对项目编号）、本机保存失败（查空间与目录）。
+    // 连接/下载失败与读不到本机状态都会下一轮自动重试，不是用户的事（dev-board#2517）。
+    hasFailure() { return this.configured && this.items.some(this.mustFix) },
+    // 只在面板里平实说明，不变红、不主动出现。连接中断期间每轮重试开始时后端会先清掉上次的错误，
+    // 但 connectionLost 要到成功一次才消失，所以把它算进来，面板不会在重试中途闪回正常说明。
+    connectionTrouble() { return this.configured && (this.loadError || !!this.status.error || !!this.status.connectionLost) },
+    // 下载失败、下一轮自动重试的件
+    retrying() { return this.items.filter(i => i.phase === 'failed' && !this.mustFix(i)).length },
+    // 后端只对本机用过手机收件的账户、且连续五次检查失败时报 connectionLost
+    connectionLost() { return this.configured && !!this.status.connectionLost },
+    receivingCount() { return this.items.filter(i => ['pending', 'receiving'].includes(i.phase)).length },
+    // 橙色只表示真的在收文件；例行检查（每 60 秒）不改颜色，否则「已保存」每分钟闪一次橙色
+    busy() { return !this.hasFailure && this.receivingCount > 0 },
+    // 灰色：有事但不用用户动手
+    quiet() { return !this.hasFailure && !this.receivingCount && (this.connectionLost || this.retrying > 0) },
     inactive() { return !this.configured },
     visible() {
       if (this.open) return true
       if (!this.configured) return false
-      return this.hasFailure || !!this.status.checking
+      // 例行后台检查（status.checking）不占状态栏，否则每 60 秒闪一次
+      return this.hasFailure || this.connectionLost || this.retrying > 0
         || this.items.some(i => ['pending', 'receiving', 'saved', 'savedPendingAck'].includes(i.phase))
     },
     summary() {
       if (this.hasFailure) return this.$t('workbench.mobileReceive.needsAttention')
-      const receiving = this.items.filter(i => ['pending', 'receiving'].includes(i.phase)).length
-      if (receiving) return this.$t('workbench.mobileReceive.receivingCount', { count: receiving })
-      if (this.status.checking) return this.$t('workbench.mobileReceive.checking')
+      if (this.receivingCount) return this.$t('workbench.mobileReceive.receivingCount', { count: this.receivingCount })
+      if (this.connectionLost) return this.$t('workbench.mobileReceive.connectionLost')
+      if (this.retrying) return this.$t('workbench.mobileReceive.retryingCount', { count: this.retrying }, this.retrying)
       const saved = this.items.filter(i => ['saved', 'savedPendingAck'].includes(i.phase)).length
-      return saved ? this.$t('workbench.mobileReceive.savedCount', { count: saved }) : this.$t('workbench.mobileReceive.automatic')
+      if (saved) return this.$t('workbench.mobileReceive.savedCount', { count: saved })
+      return this.status.checking ? this.$t('workbench.mobileReceive.checking') : this.$t('workbench.mobileReceive.automatic')
     },
   },
   watch: { projectId() { this.refresh() }, open() { this.refresh() } },
   mounted() { this.refresh() },
   beforeUnmount() { this.stopped = true; clearTimeout(this.timer) },
   methods: {
+    mustFix(item) { return item.phase === 'failed' && ['project', 'save'].includes(item.message) },
     dateTime(value) { return value ? new Date(value).toLocaleString() : '—' },
     time(value) { return value ? new Date(value).toLocaleTimeString() : this.$t('workbench.mobileReceive.notChecked') },
     async refresh() {
@@ -112,6 +131,7 @@ export default {
 .receive-dot { width: 6px; height: 6px; border-radius: 50%; background: #42a487; }
 .receive-dot.busy { background: #d29636; }
 .receive-dot.failed { background: #cf654f; }
+.receive-dot.quiet { background: var(--awd-text-3); }
 .receive-panel { position: fixed; bottom: 34px; left: 64px; width: min(480px, calc(100vw - 80px)); max-height: min(640px, calc(100vh - 80px)); overflow: auto; box-sizing: border-box; padding: 18px; z-index: 1200; border: 1px solid var(--awd-border); border-radius: 12px; background: var(--awd-surface); color: var(--awd-text); box-shadow: 0 8px 32px #0003; font-size: 12px; line-height: 1.6; white-space: normal; }
 .receive-panel button { border: 1px solid var(--awd-border); border-radius: 6px; background: transparent; color: inherit; padding: 3px 10px; margin: 0; font-size: 12px; line-height: 22px; cursor: pointer; }
 .receive-panel button:disabled { opacity: .5; cursor: default; }

@@ -43,6 +43,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Objects;
 import java.util.Map;
 import java.util.Optional;
@@ -807,6 +808,24 @@ public class MobileRelayClientService {
     private volatile String inboxAccount;
     private volatile long lastInboxCheck;
     private volatile String inboxError = "";
+    /** Inbox checks that failed in a row for the current account; the first success resets it (dev-board#2517). */
+    private int inboxFailuresInARow;
+    /** This many failed checks in a row (about five minutes) count as a broken connection, not a blip. */
+    static final int CONNECTION_LOST_AFTER = 5;
+    /**
+     * Accounts that have had a photo, video or recording from a phone in this device's inbox, kept on disk
+     * (SHA-256 of a device secret plus the website account id, one per line). Only those accounts are told about a broken connection:
+     * an account that never used the phone app must not see the item at all. Office/WPS add-in document mirrors
+     * come through the same inbox and do not count. A separate file so older builds still read mobile-relay.json.
+     */
+    private final Path phoneUseFile;
+    private Set<String> phoneUseAccounts;
+    /**
+     * Random secret created on this device the first time phone use is recorded, mixed into every line so the
+     * same account gives different lines on different devices. Kept next to the flag file; never sent anywhere.
+     */
+    private final Path phoneUseSaltFile;
+    private String phoneUseSalt;
 
     public synchronized Map<String, Object> receiveStatus(String projectKey) {
         resetReceiptsForAccount();
@@ -817,6 +836,7 @@ public class MobileRelayClientService {
         out.put("deviceName", deviceName());
         out.put("lastCheckedAt", lastInboxCheck);
         out.put("error", inboxError);
+        out.put("connectionLost", inboxFailuresInARow >= CONNECTION_LOST_AFTER && usedPhone());
         out.put("project", projectInfo(projectKey));
         out.put("items", receiptItems.values().stream().map(LinkedHashMap::new).toList());
         return out;
@@ -832,6 +852,7 @@ public class MobileRelayClientService {
             receiptItems.clear();
             lastInboxCheck = 0;
             inboxError = "";
+            inboxFailuresInARow = 0;
             receiptAccount = fingerprint;
         }
     }
@@ -839,8 +860,82 @@ public class MobileRelayClientService {
     private synchronized void updateInboxCheck(String account, Long checkedAt, String error) {
         resetReceiptsForAccount();
         if (!Objects.equals(account, receiptAccount)) return;
-        if (checkedAt != null) lastInboxCheck = checkedAt;
+        if (checkedAt != null) { lastInboxCheck = checkedAt; inboxFailuresInARow = 0; }
+        if (!error.isEmpty()) inboxFailuresInARow++;
         inboxError = error;
+    }
+
+    /**
+     * Who used the phone, stable across sign-ins: the website account id. The key fingerprint changes on every
+     * sign-in (each one issues a new awdk_ key), so it is only the fallback for a connection saved before the
+     * account id was recorded.
+     */
+    private String phoneUseKey(boolean createSalt) {
+        String salt = phoneUseSalt(createSalt);
+        if (salt == null) return null;
+        String accountId = accountService.currentAccountIdOrNull();
+        if (accountId != null) return sha256(salt + "account:" + accountId);
+        String fingerprint = accountService.accountFingerprintOrNull();
+        return fingerprint == null ? null : sha256(salt + "key:" + fingerprint);
+    }
+
+    /** The device secret; created only when recording (a lookup without one has nothing to match). */
+    private String phoneUseSalt(boolean create) {
+        if (phoneUseSalt != null) return phoneUseSalt;
+        try {
+            if (Files.exists(phoneUseSaltFile)) {
+                String stored = Files.readString(phoneUseSaltFile).trim();
+                if (!stored.isEmpty()) return phoneUseSalt = stored;
+            }
+            if (!create) return null;
+            byte[] secret = new byte[32];
+            new java.security.SecureRandom().nextBytes(secret);
+            String fresh = HexFormat.of().formatHex(secret);
+            Files.createDirectories(phoneUseSaltFile.getParent());
+            Files.writeString(phoneUseSaltFile, fresh);
+            AccountService.restrictPermissions(phoneUseSaltFile);
+            return phoneUseSalt = fresh;
+        } catch (IOException e) {
+            log.warn("手机同步：手机使用记录密钥读写失败 {}", phoneUseSaltFile, e);
+            return null;
+        }
+    }
+
+    private synchronized boolean usedPhone() {
+        String key = phoneUseKey(false);
+        return key != null && phoneUseAccounts().contains(key);
+    }
+
+    private synchronized void recordPhoneUse() {
+        String key = phoneUseKey(true);
+        if (key == null || !phoneUseAccounts().add(key)) return;
+        try {
+            Files.createDirectories(phoneUseFile.getParent());
+            Files.write(phoneUseFile, phoneUseAccounts);
+            AccountService.restrictPermissions(phoneUseFile);
+        } catch (IOException e) {
+            log.warn("手机同步：手机使用记录写入失败 {}", phoneUseFile, e);
+        }
+    }
+
+    /** Photos, videos and recordings come from the phone app; "document" is an Office/WPS add-in mirror. */
+    private static boolean cameFromAPhone(JsonNode items) {
+        for (JsonNode item : items)
+            if (Set.of("image", "video", "audio").contains(item.path("mediaType").asText())) return true;
+        return false;
+    }
+
+    private Set<String> phoneUseAccounts() {
+        if (phoneUseAccounts == null) {
+            phoneUseAccounts = new LinkedHashSet<>();
+            try {
+                if (Files.exists(phoneUseFile)) for (String line : Files.readAllLines(phoneUseFile))
+                    if (!line.isBlank()) phoneUseAccounts.add(line.trim());
+            } catch (IOException e) {
+                log.warn("手机同步：手机使用记录读取失败 {}", phoneUseFile, e);
+            }
+        }
+        return phoneUseAccounts;
     }
 
     private Map<String, Object> projectInfo(String key) {
@@ -910,6 +1005,8 @@ public class MobileRelayClientService {
         this.projectAiMessageService = projectAiMessageService;
         this.desktopRefHandler = desktopRefHandler;
         this.stateFile = Path.of(stateDir, "mobile-relay.json");
+        this.phoneUseFile = Path.of(stateDir, "mobile-receive-used");
+        this.phoneUseSaltFile = Path.of(stateDir, "mobile-receive-used.salt");
     }
 
     // ==================== 周期任务 ====================
@@ -1185,6 +1282,7 @@ public class MobileRelayClientService {
                 return;
             }
             updateInboxCheck(inboxAccount, System.currentTimeMillis(), "");
+            if (cameFromAPhone(items) && Objects.equals(inboxAccount, accountService.accountFingerprintOrNull())) recordPhoneUse();
             for (JsonNode item : items) receipt(item, "pending", "");
             for (JsonNode item : items) {
                 try {

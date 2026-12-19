@@ -63,6 +63,8 @@ export function runMacCommand(command, argv, {
     const detail = String(result.stdout || '') + String(result.stderr || '')
     if (detail) report(detail)
     if (!result.error && result.status === 0) return
+    // A detach that reported busy can still finish in the background; the retry then finds no volume. That is done.
+    if (attempt > 0 && command === 'hdiutil' && argv[0] === 'detach' && /No such file or directory/i.test(detail)) return
     const busy = command === 'hdiutil' && ['create', 'detach'].includes(argv[0]) && /Resource busy/i.test(detail)
     const network = command === 'xcrun' && argv[0] === 'stapler' && argv[1] === 'staple'
       && /NSURLErrorDomain Code=-(1001|1005)\b/.test(detail)

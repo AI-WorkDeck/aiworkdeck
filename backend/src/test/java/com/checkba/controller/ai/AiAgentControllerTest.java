@@ -227,6 +227,43 @@ class AiAgentControllerTest {
     }
 
     @Test
+    @DisplayName("dev-board#2537：空白文档的首条消息（空正文 + 空串哈希）不走缓存查找，不回 409")
+    void emptyDocumentBodyIsAcceptedWithoutCacheLookup() {
+        var cache = new com.checkba.service.ai.InlineContentCache();
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "inlineContentCache", cache);
+        // SHA-256 of the empty string: what taskpanes before the fix sent alongside an empty body
+        String emptyHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);
+            when(projectMemberService.hasReadPermission(42L, 7L)).thenReturn(true);
+            when(messageService.canUseConversation("conv-empty", 7L)).thenReturn(true);
+            var item = new com.checkba.model.entity.AgentInboxItem();
+            item.setId("empty-item");
+            when(inboxService.submit(any(), eq(7L))).thenReturn(item);
+
+            // (body, hash): explicit empty body with its hash; explicit empty body without a hash;
+            // hash of the empty string with the body omitted
+            String[][] shapes = {{"", emptyHash}, {"", null}, {null, emptyHash}};
+            for (String[] shape : shapes) {
+                var req = new AiAgentController.AgentChatRequest();
+                req.setProjectId(42L);
+                req.setConversationId("conv-empty");
+                req.setMessage("Draft a demand letter");
+                var context = new AiAgentController.ContextItem();
+                context.setId("office-current-document");
+                context.setInlineContent(shape[0]);
+                context.setInlineContentHash(shape[1]);
+                req.setActiveContext(context);
+                var response = controller.startSession(req, "s", null);
+                assertEquals(200, response.getStatusCode().value(),
+                        "empty document must be a valid turn: body=" + shape[0] + " hash=" + shape[1]);
+                // The inbox must not inherit a hash it would later try to resolve from the body store
+                assertEquals(null, req.getActiveContext().getInlineContentHash());
+            }
+        }
+    }
+
+    @Test
     void pendingInboxSnapshotMissReturnsStructuredRetryInsteadOf500() {
         var req = new AiAgentController.AgentChatRequest();
         req.setProjectId(42L);

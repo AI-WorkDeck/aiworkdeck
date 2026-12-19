@@ -15,7 +15,7 @@ const project = { id: 42, name: '同名测试项目', projectName: '同名测试
 const errors = []
 page.on('pageerror', e => errors.push(e.message))
 await page.evaluateOnNewDocument(() => {
-  if (location.protocol !== 'about:') localStorage.setItem('awd_app_language', 'zh-CN')
+  if (location.protocol !== 'about:') { localStorage.setItem('app_language', 'zh-CN'); localStorage.setItem('app_language_manual', '1'); localStorage.setItem('awd_work_log_recording', JSON.stringify({ type: 'boolean', data: true })) }
   window.checkbaDesktop = { ocr: {}, shell: { openExternal() {} } }
 })
 await page.setRequestInterception(true)

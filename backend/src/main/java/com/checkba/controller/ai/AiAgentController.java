@@ -331,6 +331,15 @@ public class AiAgentController {
         if (item == null) return;
         String body = item.getInlineContent();
         String key = active ? null : "attachment:" + java.util.Objects.toString(item.getId(), "");
+        // An empty document (new blank Word file) is a body, not a cache lookup: empty bodies are
+        // never cached, so resolving a hash for one always misses and 409s every send (dev-board#2537).
+        // Covers an explicit empty body and the SHA-256 of "" sent by taskpanes before the fix.
+        if ((body != null && body.isEmpty())
+                || com.checkba.service.ai.InlineContentCache.isEmptyContentHash(item.getInlineContentHash())) {
+            if (body == null) item.setInlineContent("");
+            item.setInlineContentHash(null);
+            return;
+        }
         if ((body == null || body.isEmpty()) && item.getInlineContentHash() != null
                 && !item.getInlineContentHash().isBlank()) {
             body = inlineContentCache.get(conversationId, key, item.getInlineContentHash());

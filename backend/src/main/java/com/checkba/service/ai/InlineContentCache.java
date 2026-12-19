@@ -123,6 +123,14 @@ public class InlineContentCache {
         }
     }
 
+    /** SHA-256 of the empty string: the hash of an empty document, which is never cached. */
+    static final String EMPTY_CONTENT_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
+    /** True when the client-sent hash names the empty body (dev-board#2537). */
+    public static boolean isEmptyContentHash(String hash) {
+        return hash != null && EMPTY_CONTENT_SHA256.equalsIgnoreCase(hash.trim());
+    }
+
     public static final class CacheMiss extends IllegalStateException {
         public CacheMiss() {
             super("INLINE_CONTENT_CACHE_MISS: document content expired; resend full inline content");
