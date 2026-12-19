@@ -421,7 +421,7 @@ export default {
 .create-form { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 12px; }
 .create-form input { width: 100%; }
 .list-loading { padding: 0 16px; color: var(--awd-text-2); font-size: 12px; }
-.notice-detail { padding: var(--awd-space-7, 28px) var(--awd-space-7, 28px) var(--awd-space-10, 48px); overflow: auto; box-sizing: border-box; height: 100%; }
+.notice-detail { padding: var(--awd-space-7, 28px) var(--awd-space-7, 28px) calc(var(--awd-space-6, 24px) * 2); overflow: auto; box-sizing: border-box; height: 100%; }
 .notice-paper { max-width: 720px; margin: 0 auto; padding: var(--awd-space-8, 32px); border: 1px solid var(--awd-border-subtle); border-radius: var(--awd-radius-lg, 10px); background: var(--awd-surface); }
 .notice-paper.is-assignment { border: 0; }
 .notice-source { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; color: var(--awd-text-2); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }

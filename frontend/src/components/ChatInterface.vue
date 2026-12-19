@@ -1127,7 +1127,6 @@ import { createImportBatch, runImportBatch, captureDropEntries, walkDropEntries 
 import { attachmentRecord, attachmentsFromHistory, fileListFromBubble } from '@/utils/chatAttachments.js'
 import { formatAskUserAnswer, parseAskUserAnswer } from '@/utils/askUserAnswer.mjs'
 import { confirmAssignmentCard } from '@/services/assignments.js'
-import { errorText } from '@/utils/errorToast.js'
 import { isEnglish } from '@/utils/appLanguage.js'
 import { requireAccount, ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js'
 import { requiresAiAccount } from '@/utils/requireAccountCore.js'
