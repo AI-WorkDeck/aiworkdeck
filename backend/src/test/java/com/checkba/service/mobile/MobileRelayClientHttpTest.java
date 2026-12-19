@@ -646,6 +646,50 @@ class MobileRelayClientHttpTest {
         assertEquals(List.of(), svc.receiveStatus("42").get("items"));
     }
 
+    // dev-board#2517: grey 「连接中断」 only for an account that has actually received through the phone on this
+    // device; a first-day user whose relay keeps failing must never see it.
+    private static void pollTimes(MobileRelayClientService svc, int n) { for (int i = 0; i < n; i++) svc.pollInbox(); }
+
+    @Test
+    void neverUsedAccountGetsNoConnectionLostAfterFiveFailedChecks() {
+        var svc = service();
+        svc.pollInbox(); // empty inbox: the relay works, but nothing ever came from a phone
+        dropInboxConnections.set(1000);
+        pollTimes(svc, 6);
+        assertEquals(false, svc.receiveStatus("42").get("connectionLost"));
+    }
+
+    @Test
+    void usedAccountGetsConnectionLostAfterFiveFailedChecksAndItClearsOnTheFirstSuccess() {
+        statusFixture("42");
+        var svc = service();
+        svc.pollInbox(); // something arrived from the phone
+        inboxJson = "[]";
+        dropInboxConnections.set(1000);
+        pollTimes(svc, 4);
+        assertEquals(false, svc.receiveStatus("42").get("connectionLost"), "four failed checks are not yet an outage");
+        svc.pollInbox();
+        assertEquals(true, svc.receiveStatus("42").get("connectionLost"));
+        dropInboxConnections.set(0);
+        svc.pollInbox();
+        assertEquals(false, svc.receiveStatus("42").get("connectionLost"));
+    }
+
+    @Test
+    void phoneUseSurvivesARestartAndBelongsToTheAccount() {
+        statusFixture("42");
+        service().pollInbox();
+        inboxJson = "[]";
+        dropInboxConnections.set(1000);
+        var restarted = service();
+        pollTimes(restarted, 5);
+        assertEquals(true, restarted.receiveStatus("42").get("connectionLost"), "the record of phone use is kept on disk");
+        when(accountService.accountFingerprintOrNull()).thenReturn("another-account");
+        var other = service();
+        pollTimes(other, 5);
+        assertEquals(false, other.receiveStatus("42").get("connectionLost"), "another account on this device never used it");
+    }
+
     @Test
     void droppedConnectionOnInboxPollIsRetriedOnceInsteadOfFlashingNeedsAttention() {
         var svc = service();

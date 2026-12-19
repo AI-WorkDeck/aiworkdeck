@@ -65,15 +65,42 @@ test('routine background checks do not make the status bar flicker in', async ()
 })
 test('connection trouble that retries by itself is never red and never shows up uninvited', async () => {
   let fail = false
-  const { vm } = create(async () => { if (fail) throw Error('offline'); return { active: true, error: 'connection', items: [] } })
+  const { vm } = create(async () => { if (fail) throw Error('offline'); return { active: true, error: 'connection', connectionLost: false, items: [] } })
   await vm.refresh()
   assert.equal(vm.hasFailure, false); assert.equal(vm.visible, false)
   fail = true; await vm.refresh()
   assert.equal(vm.hasFailure, false); assert.equal(vm.visible, false)
+})
+test('a connection broken for a while shows a quiet grey 连接中断 and clears on the first success', async () => {
+  let lost = true
+  const { vm } = create(async () => ({ active: true, error: 'connection', connectionLost: lost, items: [] }))
+  await vm.refresh()
+  assert.equal(vm.visible, true); assert.equal(vm.hasFailure, false); assert.equal(vm.quiet, true)
+  assert.equal(vm.summary, '连接中断')
+  lost = false; await vm.refresh()
+  assert.equal(vm.visible, false)
+})
+test('files waiting to retry a download show a quiet grey count, never red', async () => {
   for (const message of ['connection', 'download']) {
-    vm.loadError = false; vm.status = { active: true, error: '', items: [{ ...row('failed'), message }] }
-    assert.equal(vm.hasFailure, false, message); assert.equal(vm.visible, false, message)
+    const { vm } = create(async () => ({ active: true, error: '', items: [{ ...row('failed', 42, 1), message }, { ...row('failed', 42, 2), message }] }))
+    await vm.refresh()
+    assert.equal(vm.hasFailure, false, message); assert.equal(vm.visible, true, message); assert.equal(vm.quiet, true, message)
+    assert.equal(vm.summary, '2 件待重试', message)
   }
+})
+test('something the user must fix outranks the quiet states', async () => {
+  const { vm } = create(async () => ({ active: true, error: 'connection', connectionLost: true, items: [{ ...row('failed', 42, 1), message: 'download' }, { ...row('failed', 42, 2), message: 'save' }] }))
+  await vm.refresh()
+  assert.equal(vm.hasFailure, true); assert.equal(vm.quiet, false); assert.equal(vm.summary, '需要处理')
+})
+test('in the panel only failures the user must fix are red', () => {
+  assert.match(source, /<span :class="\{ 'receive-error': mustFix\(item\) \}">\{\{ \$t\('workbench\.mobileReceive\.' \+ item\.phase\) \}\}/)
+  assert.match(source, /<span v-if="item\.message" :class="\{ 'receive-error': mustFix\(item\) \}">/)
+})
+test('the red panel opens with a line that points at the reasons below', () => {
+  assert.match(source, /v-else-if="hasFailure" class="receive-error">\{\{ \$t\('workbench\.mobileReceive\.needsActionHint'\) \}\}/)
+  assert.equal(zh.mobileReceive.needsActionHint, '有资料没收下，请看下方原因')
+  assert.match(source, /class="receive-dot" :class="\{ busy: status\.checking && !quiet, failed: hasFailure, quiet \}"/)
 })
 test('connection trouble is stated quietly when the user opens the panel', async () => {
   const { vm } = create(async () => ({ active: true, error: 'connection', items: [] }))

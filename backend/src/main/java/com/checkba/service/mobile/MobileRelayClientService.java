@@ -43,6 +43,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Objects;
 import java.util.Map;
 import java.util.Optional;
@@ -807,6 +808,17 @@ public class MobileRelayClientService {
     private volatile String inboxAccount;
     private volatile long lastInboxCheck;
     private volatile String inboxError = "";
+    /** Inbox checks that failed in a row for the current account; the first success resets it (dev-board#2517). */
+    private int inboxFailuresInARow;
+    /** This many failed checks in a row (about five minutes) count as a broken connection, not a blip. */
+    static final int CONNECTION_LOST_AFTER = 5;
+    /**
+     * Accounts that have had something from a phone in this device's inbox, kept on disk (hashed fingerprints,
+     * one per line). Only those accounts are told about a broken connection: an account that never used the
+     * phone app must not see the item at all. A separate file so older builds still read mobile-relay.json.
+     */
+    private final Path phoneUseFile;
+    private Set<String> phoneUseAccounts;
 
     public synchronized Map<String, Object> receiveStatus(String projectKey) {
         resetReceiptsForAccount();
@@ -817,6 +829,7 @@ public class MobileRelayClientService {
         out.put("deviceName", deviceName());
         out.put("lastCheckedAt", lastInboxCheck);
         out.put("error", inboxError);
+        out.put("connectionLost", inboxFailuresInARow >= CONNECTION_LOST_AFTER && usedPhone(receiptAccount));
         out.put("project", projectInfo(projectKey));
         out.put("items", receiptItems.values().stream().map(LinkedHashMap::new).toList());
         return out;
@@ -832,6 +845,7 @@ public class MobileRelayClientService {
             receiptItems.clear();
             lastInboxCheck = 0;
             inboxError = "";
+            inboxFailuresInARow = 0;
             receiptAccount = fingerprint;
         }
     }
@@ -839,8 +853,37 @@ public class MobileRelayClientService {
     private synchronized void updateInboxCheck(String account, Long checkedAt, String error) {
         resetReceiptsForAccount();
         if (!Objects.equals(account, receiptAccount)) return;
-        if (checkedAt != null) lastInboxCheck = checkedAt;
+        if (checkedAt != null) { lastInboxCheck = checkedAt; inboxFailuresInARow = 0; }
+        if (!error.isEmpty()) inboxFailuresInARow++;
         inboxError = error;
+    }
+
+    private synchronized boolean usedPhone(String account) {
+        return account != null && phoneUseAccounts().contains(sha256(account));
+    }
+
+    private synchronized void recordPhoneUse(String account) {
+        if (account == null || !phoneUseAccounts().add(sha256(account))) return;
+        try {
+            Files.createDirectories(phoneUseFile.getParent());
+            Files.write(phoneUseFile, phoneUseAccounts);
+            AccountService.restrictPermissions(phoneUseFile);
+        } catch (IOException e) {
+            log.warn("手机同步：手机使用记录写入失败 {}", phoneUseFile, e);
+        }
+    }
+
+    private Set<String> phoneUseAccounts() {
+        if (phoneUseAccounts == null) {
+            phoneUseAccounts = new LinkedHashSet<>();
+            try {
+                if (Files.exists(phoneUseFile)) for (String line : Files.readAllLines(phoneUseFile))
+                    if (!line.isBlank()) phoneUseAccounts.add(line.trim());
+            } catch (IOException e) {
+                log.warn("手机同步：手机使用记录读取失败 {}", phoneUseFile, e);
+            }
+        }
+        return phoneUseAccounts;
     }
 
     private Map<String, Object> projectInfo(String key) {
@@ -910,6 +953,7 @@ public class MobileRelayClientService {
         this.projectAiMessageService = projectAiMessageService;
         this.desktopRefHandler = desktopRefHandler;
         this.stateFile = Path.of(stateDir, "mobile-relay.json");
+        this.phoneUseFile = Path.of(stateDir, "mobile-receive-used");
     }
 
     // ==================== 周期任务 ====================
@@ -1185,6 +1229,7 @@ public class MobileRelayClientService {
                 return;
             }
             updateInboxCheck(inboxAccount, System.currentTimeMillis(), "");
+            if (!items.isEmpty() && Objects.equals(inboxAccount, accountService.accountFingerprintOrNull())) recordPhoneUse(inboxAccount);
             for (JsonNode item : items) receipt(item, "pending", "");
             for (JsonNode item : items) {
                 try {
