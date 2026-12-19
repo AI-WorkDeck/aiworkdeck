@@ -5244,8 +5244,6 @@ export default {
     // 自动合并进行中每秒推一次时钟，让顶栏那句「正在合并…」带上已等秒数；结束即停。
     'documentMergeState.running'(running) {
       clearInterval(this._mergeElapsedTimer)
-    clearInterval(this._relativeTimeTimer)
-    this._relativeTimeTimer = null
       this._mergeElapsedTimer = null
       if (!running) return
       this.mergeElapsedTick = Date.now()

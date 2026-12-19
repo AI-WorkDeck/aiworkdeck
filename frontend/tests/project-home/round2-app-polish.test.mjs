@@ -138,5 +138,16 @@ test('#6 shell polish: solo local hides bottom-left member avatar, wider title m
   assert.ok(mediaRule, '@media (max-width: 1500px) rule exists')
   assert.doesNotMatch(mediaRule[1], /max-width:\s*9em/, 'title must not be crushed to 9em at <=1500px')
   assert.match(po, /relativeTimeTick/, 'formatTime reacts to periodic relativeTimeTick so 刚刚 refreshes')
+  const clearMatches = po.match(/clearInterval\(this\._relativeTimeTimer\)/g) || []
+  assert.equal(clearMatches.length, 1, 'clearInterval(this._relativeTimeTimer) must appear only once (in beforeUnmount)')
+  const beforeUnmountIdx = po.indexOf('beforeUnmount() {')
+  assert.ok(beforeUnmountIdx >= 0, 'beforeUnmount() exists')
+  const beforeUnmountBlock = po.slice(beforeUnmountIdx, beforeUnmountIdx + 1200)
+  assert.match(beforeUnmountBlock, /clearInterval\(this\._relativeTimeTimer\)/,
+    'beforeUnmount() tears down _relativeTimeTimer')
+  const mergeWatcher = /'documentMergeState\.running'\(running\)\s*\{[\s\S]*?\n    \},/.exec(po)
+  assert.ok(mergeWatcher, 'documentMergeState.running watcher exists')
+  assert.doesNotMatch(mergeWatcher[0], /_relativeTimeTimer/,
+    'documentMergeState.running watcher must not clear _relativeTimeTimer')
   assert.ok(zhFiles.tagEmptyHint.length <= 22, `zh-CN tagEmptyHint should fit cleanly without orphan char (got "${zhFiles.tagEmptyHint}")`)
 })
