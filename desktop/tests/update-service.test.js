@@ -561,7 +561,7 @@ test('完整更新：准备阶段随 preparing 广播 stage，ready 后清空', 
 // 0.91.0：没选站前不查更新；国际站先从 GitHub 取 manifest，取不到才回落大陆镜像（dev-board#2482）
 test('update checks wait for a site choice and intl tries GitHub before the mainland mirror', async () => {
   const os = require('os')
-  const { chosenSite, manifestUrls, createUpdateService } = require('../main/services/update-service')
+  const { chosenSite, manifestUrls, createUpdateService, INTL_MAINLAND_FALLBACK_FROM } = require('../main/services/update-service')
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-site-'))
   assert.strictEqual(chosenSite(dir), null)
   const saved = process.env.CHECKBA_UPDATE_MANIFEST_URL
@@ -573,7 +573,7 @@ test('update checks wait for a site choice and intl tries GitHub before the main
     assert.notStrictEqual(snap.phase, 'checking')
     fs.writeFileSync(path.join(dir, 'site.json'), JSON.stringify({ site: 'intl', chosenBy: 'user' }))
     assert.strictEqual(chosenSite(dir), 'intl')
-    assert.deepStrictEqual(manifestUrls('intl'), [
+    assert.deepStrictEqual(manifestUrls('intl', INTL_MAINLAND_FALLBACK_FROM), [
       'https://github.com/AI-WorkDeck/aiworkdeck/releases/latest/download/manifest.json',
       'https://www.aiworkdeck.com/update/desktop/manifest.json'
     ])
@@ -1045,11 +1045,28 @@ test('db#2482: intl falls back to the mainland manifest when GitHub resets the c
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'upd-'))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   fs.writeFileSync(path.join(root, 'site.json'), JSON.stringify({ site: 'intl', chosenBy: 'user' }))
-  const svc = createUpdateService({ packaged: true, dataDir: root, appVersion: '0.94.1' }, { extractTar, retryDelaysMs: [], fetchRetryDelaysMs: [] })
+  const svc = createUpdateService({ packaged: true, dataDir: root, appVersion: '0.94.1', now: () => require('../main/services/update-service').INTL_MAINLAND_FALLBACK_FROM }, { extractTar, retryDelaysMs: [], fetchRetryDelaysMs: [] })
   t.after(() => svc.stop())
   const r = await svc.check({ interactive: true })
   assert.strictEqual(r.error, null, String(r.error))
   assert.notStrictEqual(r.phase, 'error')
   assert.ok(r.checkedAt, 'the check completed')
   assert.deepStrictEqual(hits, ['/github/manifest.json', '/mainland/manifest.json', '/mainland/manifest.json.sig'], 'GitHub first, then the mainland copy')
+})
+
+test('db#2482: the intl mainland fallback starts at INTL_MAINLAND_FALLBACK_FROM; before it intl uses GitHub only', () => {
+  const { manifestUrls, INTL_MAINLAND_FALLBACK_FROM } = require('../main/services/update-service')
+  const saved = process.env.CHECKBA_UPDATE_MANIFEST_URL
+  delete process.env.CHECKBA_UPDATE_MANIFEST_URL
+  try {
+    const gh = 'https://github.com/AI-WorkDeck/aiworkdeck/releases/latest/download/manifest.json'
+    const cn = 'https://www.aiworkdeck.com/update/desktop/manifest.json'
+    assert.ok(Number.isFinite(INTL_MAINLAND_FALLBACK_FROM))
+    assert.deepStrictEqual(manifestUrls('intl', INTL_MAINLAND_FALLBACK_FROM - 1), [gh])
+    assert.deepStrictEqual(manifestUrls('intl', INTL_MAINLAND_FALLBACK_FROM), [gh, cn])
+    // cn never depends on the gate
+    assert.deepStrictEqual(manifestUrls('cn', INTL_MAINLAND_FALLBACK_FROM - 1), [cn, gh])
+  } finally {
+    if (saved !== undefined) process.env.CHECKBA_UPDATE_MANIFEST_URL = saved
+  }
 })
