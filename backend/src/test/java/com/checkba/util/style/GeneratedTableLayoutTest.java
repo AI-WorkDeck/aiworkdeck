@@ -253,4 +253,122 @@ class GeneratedTableLayoutTest {
         assertTrue(rowKeepsWithNext(rs.get(n - 2)), "倒数第二行带上最后一行");
         assertFalse(rowKeepsWithNext(rs.get(n - 1)));
     }
+
+    // ------------------------------------------------------------------ 独立评审（PR 2420）三处必修
+
+    static long gridSpan(Tc tc) {
+        return tc.getTcPr() == null || tc.getTcPr().getGridSpan() == null ? 1 : tc.getTcPr().getGridSpan().getVal().longValue();
+    }
+
+    static long tcW(Tc tc) { return tc.getTcPr().getTcW().getW().longValue(); }
+
+    @Test
+    @DisplayName("合并单元格：网格按 gridSpan 计列，合并格宽 = 所跨各列之和，合并格文字不撑宽第一列")
+    void mergedCellsFollowTheGrid() throws Exception {
+        String md = """
+                | 序号 | 项目 | 金额 | 备注 |
+                |---|---|---|---|
+                | 1 | 租金 | 1,280,000 | 2025 年 11 月至 2026 年 6 月共 8 个月，按月租金 160,000 元计 |
+                | 合计（含 2025 年 11 月至 2026 年 6 月全部欠付租金）||| 1,280,000 |
+                """;
+        Tbl t = firstTable(render(md));
+        List<TblGridCol> grid = t.getTblGrid().getGridCol();
+        assertEquals(4, grid.size());
+        List<Tc> total = cells(rows(t).get(2));
+        assertEquals(3, gridSpan(total.get(0)), "flexmark 应把合计跨三列");
+        long first3 = grid.get(0).getW().longValue() + grid.get(1).getW().longValue() + grid.get(2).getW().longValue();
+        assertEquals(first3, tcW(total.get(0)), "合并格宽 = 前三列之和");
+        assertEquals(grid.get(3).getW().longValue(), tcW(total.get(1)), "合并格之后那一格对齐第 4 列");
+        assertTrue(grid.get(0).getW().longValue() < 1000, "合计的长文字不该把序号列撑宽: " + grid.get(0).getW());
+    }
+
+    @Test
+    @DisplayName("每行都有合并格时网格列数仍按 gridSpan 之和，不少算")
+    void everyRowMergedStillCountsGridColumns() throws Exception {
+        String md = """
+                | 甲方与乙方 || 丙方 |
+                |---|---|---|
+                | 一 | 二与三 ||
+                """;
+        Tbl t = firstTable(render(md));
+        assertEquals(3, t.getTblGrid().getGridCol().size());
+        long sum = t.getTblGrid().getGridCol().stream().mapToLong(c -> c.getW().longValue()).sum();
+        for (Tr tr : rows(t)) {
+            long row = 0;
+            for (Tc tc : cells(tr)) row += tcW(tc);
+            assertEquals(sum, row, "每行各格宽度之和 = 表宽");
+        }
+    }
+
+    static long w(List<Long> ws, int i) { return ws.get(i); }
+
+    @Test
+    @DisplayName("网址列：不可断长串有上限，说明列不被挤窄，序号不折行")
+    void urlColumnDoesNotCrushProse() {
+        String prose = "被告提交的设备维修记录载于其官网公告页面，需下载原件核对公告日期、维修内容与往来邮件是否一致，并保存网页快照作为证据。";
+        List<List<String>> rows = List.of(
+                List.of("序号", "说明", "参考链接"),
+                List.of("1", prose, "https://www.example-court.gov.cn/announcements/2025/09/18/equipment-maintenance-record_v2.pdf?id=8841&src=list"));
+        List<Long> ws = TableLayout.contentWidths(rows, 1, 10, 8907, 160);
+        assertTrue(w(ws, 1) > w(ws, 2), "说明应宽于链接: " + ws);
+        assertTrue(w(ws, 0) >= Math.round((TableLayout.ems("序号") + 0) * 200 + 160), "序号不该被挤到折行: " + ws);
+    }
+
+    @Test
+    @DisplayName("缺口清单（引用文字 | 位置 | linkKey）：linkKey 不占走大半宽度")
+    void ddGapsLinkKeyBounded() {
+        List<List<String>> rows = List.of(
+                List.of("引用文字", "位置", "linkKey"),
+                List.of("出租方应在收到承租方书面通知后十个工作日内完成维修，逾期未修复的，承租方有权暂停支付相应期间的租金。",
+                        "第七条", "ev_7f3a9c2e-41b8-4d6a-9e0f-2b5c8d1a6e73_clause-7-maintenance"));
+        List<Long> ws = TableLayout.contentWidths(rows, 1, 10, 8907, 160);
+        assertTrue(w(ws, 0) > w(ws, 2), "引用文字应宽于 linkKey: " + ws);
+    }
+
+    @Test
+    @DisplayName("底稿目录七列：英文文件名不把引用文字挤成窄条")
+    void ddDocketFileNameBounded() {
+        List<List<String>> rows = List.of(
+                List.of("底稿文件", "编号", "类型", "引用段落", "引用文字", "查验方式", "状态"),
+                List.of("2025-09-18_Equipment_Lease_Agreement_v2.pdf", "D-017", "pdf", "三、合同履行/（一）维修义务",
+                        "出租方应在收到承租方书面通知后十个工作日内完成维修，逾期未修复的，承租方有权暂停支付相应期间的租金。",
+                        "原件核对", "active"));
+        List<Long> ws = TableLayout.contentWidths(rows, 1, 10, 8907, 160);
+        for (int i = 0; i < 7; i++) if (i != 4) assertTrue(w(ws, 4) > w(ws, i), "引用文字应最宽: " + ws);
+    }
+
+    @Test
+    @DisplayName("四个 10 字短列 + 一列长文：长文列不比短列窄")
+    void manyShortColumnsDoNotStarveProse() {
+        String prose = "被告主张原告未在合同约定的十个工作日内修复二号设备，构成先履行抗辩，并据此暂停支付租金；".repeat(5);
+        List<List<String>> rows = List.of(
+                List.of("主体名称", "合同类型", "签署日期", "管辖法院", "核心风险与履约分析说明"),
+                List.of("星河精密制造有限公司", "设备租赁合同纠纷", "2025年3月12日", "出租方所在地法院", prose));
+        List<Long> ws = TableLayout.contentWidths(rows, 1, 10, 8907, 160);
+        for (int i = 0; i < 4; i++) assertTrue(w(ws, 4) > w(ws, i), "长文列应最宽: " + ws);
+        assertTrue(w(ws, 4) >= TableLayout.PROSE_MIN_EM * 200 + 160, "长文列不低于下限: " + ws);
+    }
+
+    @Test
+    @DisplayName("格内 <br> 换行计入行高：十行七行高的表超过半页，不整张捆在一起")
+    void lineBreaksCountTowardsHeight() throws Exception {
+        String cell = String.join("<br>", "第一项", "第二项", "第三项", "第四项", "第五项", "第六项", "第七项");
+        StringBuilder md = new StringBuilder("| 序号 | 清单 |\n|---|---|\n");
+        for (int i = 1; i <= 10; i++) md.append("| ").append(i).append(" | ").append(cell).append(" |\n");
+        List<Tr> rs = rows(firstTable(render(md.toString())));
+        assertFalse(rowKeepsWithNext(rs.get(rs.size() / 2)), "表高过半页，中间行不该 keepNext");
+    }
+
+    @Test
+    @DisplayName("高过三分之一页的行不带 keepNext，也不把放不进同一页的两行连起来")
+    void tallRowsAreNotChained() throws Exception {
+        String tall = "很长的说明文字。".repeat(95);
+        StringBuilder md = new StringBuilder("| 序号 | 说明 |\n|---|---|\n| 1 | " + tall + " |\n");
+        for (int i = 2; i <= 20; i++) md.append("| ").append(i).append(" | 短说明。 |\n");
+        md.append("| 21 | ").append(tall).append(" |\n| 22 | ").append(tall).append(" |\n");
+        List<Tr> rs = rows(firstTable(render(md.toString())));
+        int n = rs.size();
+        assertFalse(rowKeepsWithNext(rs.get(1)), "第一行正文高过三分之一页，不该 keepNext");
+        assertFalse(rowKeepsWithNext(rs.get(n - 2)), "倒数第二行高过三分之一页，不该连着最后一行");
+    }
 }

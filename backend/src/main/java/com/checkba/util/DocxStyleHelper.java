@@ -799,8 +799,9 @@ public class DocxStyleHelper {
 
         List<Tr> rows = new ArrayList<>();
         for (Object ro : tbl.getContent()) { Object ru = XmlUtils.unwrap(ro); if (ru instanceof Tr tr) rows.add(tr); }
-        int colCount = 0;
-        for (Tr tr : rows) colCount = Math.max(colCount, cellsOf(tr).size());
+        // 网格列数按 gridSpan 之和算：flexmark 会把 `| 合计 ||| 1,280,000 |` 渲染成跨三列的一格
+        List<List<TableLayout.Cell>> texts = cellTexts(rows);
+        int colCount = TableLayout.gridColumns(texts);
 
         Block cell = table.sub("cell");
         double cellPt = cell == null || cell.size() == null ? 10 : Units.toPt(cell.size(), 10);
@@ -810,8 +811,9 @@ public class DocxStyleHelper {
             // 画像没有匹配列数的列宽样本：按内容算（dev-board#2516），否则编辑器把各列分得一样宽
             long ind = tblPr.getTblInd() != null && tblPr.getTblInd().getW() != null
                     ? Math.max(0, tblPr.getTblInd().getW().longValue()) : 0;
-            widths = TableLayout.contentWidths(cellTexts(rows), headerRowsOf(table), cellPt, textWidth - ind, cellPadding);
+            widths = TableLayout.contentWidthsOf(texts, headerRowsOf(table), cellPt, textWidth - ind, cellPadding);
         }
+        if (widths != null && widths.isEmpty()) widths = null;
         if (widths != null && !widths.isEmpty()) {
             TblGrid grid = F.createTblGrid();
             long total = 0;
@@ -840,35 +842,55 @@ public class DocxStyleHelper {
         long tableHeight = 0;
         if (widths != null) {
             for (int ri = 0; ri < rows.size(); ri++) {
-                heights[ri] = TableLayout.estimateRowHeight(cellTextsOf(rows.get(ri)), widths, cellPt, cellPadding, lineTwips, rowExtra);
+                heights[ri] = TableLayout.estimateRowHeight(texts.get(ri), widths, cellPt, cellPadding, lineTwips, rowExtra);
                 tableHeight += heights[ri];
             }
         }
         // 行与行连在一起（行内段落 keepNext，Word/LibreOffice 的通行做法）：不到半页的表整张不拆，放不下就整张移到下一页；
-        // 更长的表照常断开，但表头带前两行正文、最后两行在一起，不在断处留下孤零零的一行
+        // 更长的表照常断开，但表头带前两行正文、最后两行在一起，不在断处留下孤零零的一行。
+        // 连不进同一页的行不连：高过三分之一页的行不带 keepNext，连起来的一组总高不超过半页
         boolean wholeTable = widths != null && tableHeight <= textHeight / 2;
         int last = rows.size() - 1;
+        long tallRow = textHeight / 3, halfPage = textHeight / 2;
+        boolean[] keep = new boolean[rows.size()];
+        if (widths != null) {
+            if (wholeTable) {
+                for (int ri = 0; ri < last; ri++) keep[ri] = heights[ri] <= tallRow && heights[ri + 1] <= tallRow;
+            } else {
+                long group = heights.length > 0 ? heights[0] : 0;
+                for (int ri = 0; ri < last && ri <= headerRows; ri++) {
+                    group += heights[ri + 1];
+                    if (heights[ri] > tallRow || heights[ri + 1] > tallRow || group > halfPage) break;
+                    keep[ri] = true;
+                }
+                if (last >= 1 && heights[last - 1] <= tallRow && heights[last] <= tallRow
+                        && heights[last - 1] + heights[last] <= halfPage) keep[last - 1] = true;
+            }
+        }
         for (int ri = 0; ri < rows.size(); ri++) {
             Tr tr = rows.get(ri);
             boolean isHeader = ri < headerRows;
             if (widths != null && heights[ri] <= textHeight / 3) {
                 addRowFlag(tr, "cantSplit");
             }
-            boolean keepWithNextRow = ri < last && (wholeTable || ri <= headerRows || ri == last - 1);
+            boolean keepWithNextRow = keep[ri];
             if (isHeader && header != null && Boolean.TRUE.equals(header.bool("repeatOnEachPage"))) {
                 addRowFlag(tr, "tblHeader");
             }
             List<Tc> cells = cellsOf(tr);
+            int g = 0;
             for (int ci = 0; ci < cells.size(); ci++) {
                 Tc tc = cells.get(ci);
+                int span = gridSpanOf(tc);
                 styleTableCell(tc, isHeader, header, cell, profile);
-                if (widths != null && ci < widths.size()) {
+                if (widths != null && g < widths.size()) {
                     TcPr tcPr = tcPrOf(tc);
                     TblWidth w = F.createTblWidth();
                     w.setType("dxa");
-                    w.setW(BigInteger.valueOf(widths.get(ci)));
+                    w.setW(BigInteger.valueOf(TableLayout.spanWidth(widths, g, span)));
                     tcPr.setTcW(w);
                 }
+                g += span;
                 if (cellLevel && outside != null) {
                     TcPrInner.TcBorders cb = F.createTcPrInnerTcBorders();
                     cb.setTop(DocxStyleWriter.border(ri == 0 ? outside : insideH));
@@ -913,26 +935,42 @@ public class DocxStyleHelper {
         return left + right;
     }
 
-    private static List<List<String>> cellTexts(List<Tr> rows) {
-        List<List<String>> out = new ArrayList<>();
-        for (Tr tr : rows) out.add(cellTextsOf(tr));
+    private static int gridSpanOf(Tc tc) {
+        TcPr pr = tc.getTcPr();
+        if (pr == null || pr.getGridSpan() == null || pr.getGridSpan().getVal() == null) return 1;
+        return Math.max(1, pr.getGridSpan().getVal().intValue());
+    }
+
+    /** 每行每格的文字与跨列数；格内多段、{@code <w:br/>} 都记成换行，行高估算要数它们。 */
+    private static List<List<TableLayout.Cell>> cellTexts(List<Tr> rows) {
+        List<List<TableLayout.Cell>> out = new ArrayList<>();
+        for (Tr tr : rows) {
+            List<TableLayout.Cell> row = new ArrayList<>();
+            for (Tc tc : cellsOf(tr)) {
+                StringBuilder sb = new StringBuilder();
+                for (Object po : tc.getContent()) {
+                    Object pu = XmlUtils.unwrap(po);
+                    if (!(pu instanceof P)) continue;
+                    if (sb.length() > 0) sb.append('\n');
+                    collectCellText(pu, sb);
+                }
+                row.add(new TableLayout.Cell(sb.toString(), gridSpanOf(tc)));
+            }
+            out.add(row);
+        }
         return out;
     }
 
-    /** 一行每格的文字，格内多段用换行连接。 */
-    private static List<String> cellTextsOf(Tr tr) {
-        List<String> out = new ArrayList<>();
-        for (Tc tc : cellsOf(tr)) {
-            StringBuilder sb = new StringBuilder();
-            for (Object po : tc.getContent()) {
-                Object pu = XmlUtils.unwrap(po);
-                if (!(pu instanceof P)) continue;
-                if (sb.length() > 0) sb.append('\n');
-                sb.append(textOf(pu));
-            }
-            out.add(sb.toString());
+    private static void collectCellText(Object node, StringBuilder sb) {
+        if (node instanceof JAXBElement<?> je && !"t".equals(je.getName().getLocalPart()) && je.getValue() instanceof Text) return;
+        Object u = XmlUtils.unwrap(node);
+        if (u instanceof Text t) {
+            sb.append(t.getValue());
+        } else if (u instanceof Br) {
+            sb.append('\n');
+        } else if (u instanceof ContentAccessor ca) {
+            for (Object child : ca.getContent()) collectCellText(child, sb);
         }
-        return out;
     }
 
     /** A4 纸宽减默认 3.17cm 双边距的版心（twips），画像没写页面时的兜底。 */
