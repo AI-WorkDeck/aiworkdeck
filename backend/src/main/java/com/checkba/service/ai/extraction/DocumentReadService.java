@@ -129,10 +129,11 @@ public class DocumentReadService {
         try {
             String text;
             try {
-                text = allowOcr ? textExtractor.extractText(file) : textExtractor.extract(file);
+                // 预估与运行同一条路由、同样没有 50MB 闸（参考入口 extract 有，超大 docx 会被预估少算），只是不识别
+                text = allowOcr ? textExtractor.extractText(file) : textExtractor.extractTextWithoutOcr(file);
             } catch (java.io.IOException e) {
                 if (allowOcr || encryptedDocument(e) || e.getCause() != null) throw e;
-                // 参考入口对扫描件、超大文件给的是一句话的 IOException：预估里按没读处理
+                // 不识别的入口对扫描件给的是一句话的 IOException：预估里按没读处理
                 return Result.fail(NO_TEXT_LAYER, LangText.of("扫描件，预估时不识别", "scanned file; not recognised for an estimate"));
             }
             if (!StringUtils.hasText(text)) {

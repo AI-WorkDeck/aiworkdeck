@@ -45,12 +45,15 @@ const source = readFileSync(new URL('../../src/components/PluginPane.vue', impor
 const body = source.slice(source.indexOf('<script>') + 8, source.indexOf('</script>'))
   .replace(/^\s*import[\s\S]*?from\s*'[^']*'\s*$/gm, '').replace(/export\s+default/, 'return')
 
-function pane(permissions) {
+// 默认：用户刚在插件里点过（用户激活会传到宿主窗口）、插件面板看得见
+function pane(permissions, { active = true, visible = true, hidden = false } = {}) {
   const events = []
   const uni = { $on() {}, $off() {}, $emit: (...args) => events.push(args) }
-  const options = new Function('getProjectFiles', 'uni', 'window', 'getAppLanguage', body)(
-    async () => [], uni, { addEventListener() {}, removeEventListener() {} }, () => 'zh-CN')
-  const vm = { ...options.data(), projectId: 5, pluginId: 'tabular-review', permissions, $refs: {}, $emit() {} }
+  const options = new Function('getProjectFiles', 'uni', 'window', 'getAppLanguage', 'navigator', 'document', body)(
+    async () => [], uni, { addEventListener() {}, removeEventListener() {} }, () => 'zh-CN',
+    { userActivation: { isActive: active } }, { visibilityState: hidden ? 'hidden' : 'visible' })
+  const $el = { getClientRects: () => (visible ? [{ width: 300, height: 400 }] : []) }
+  const vm = { ...options.data(), projectId: 5, pluginId: 'tabular-review', permissions, $refs: {}, $el, $emit() {} }
   for (const [key, fn] of Object.entries(options.methods)) vm[key] = fn.bind(vm)
   for (const [key, fn] of Object.entries(options.computed)) Object.defineProperty(vm, key, { get: fn.bind(vm) })
   return { vm, events }
@@ -71,4 +74,42 @@ test('ui.openSettings 需 ai 权限，只认白名单分区', async () => {
     assert.equal((await h.vm.handleCall('ui.openSettings', { section })).error.code, 'invalid_params')
   }
   assert.equal(denied.events.length + h.events.filter(e => e[0] === 'awd:open-settings').length, 0)
+})
+
+test('ui.openSettings 要换当前标签：用户刚在插件里点过、插件面板看得见才开（PR #2416 复核 #5）', async () => {
+  for (const opts of [{ active: false }, { visible: false }, { hidden: true }]) {
+    const h = pane(['ai'], opts)
+    const r = await h.vm.handleCall('ui.openSettings', { section: 'ocr' })
+    assert.equal(r.ok, false, JSON.stringify(opts))
+    assert.equal(r.error.code, 'permission_denied')
+    assert.equal(h.events.filter(e => e[0] === 'awd:open-settings').length, 0)
+  }
+})
+
+const overview = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
+const openTabSrc = (() => {
+  const start = overview.indexOf('    openSettingsTab(opts) {')
+  const end = overview.indexOf('\n    },\n', start)
+  return overview.slice(start + '    '.length, end + '\n    }'.length)
+})()
+
+test('设置标签已开在「扫描件识别」时再点一次照样定位（同值先清空、下一拍写回，AdminPane 的 watcher 才会再触发）', () => {
+  const ticks = []
+  const tab = { id: 'admin-settings', tabType: 'admin-settings', adminNav: 'ai', adminService: 'ocr' }
+  const vm = {
+    isChatMode: false, splitMode: false, focusedPane: 'left', leftFiles: [tab], rightFiles: [], activeFileIdLeft: 'other',
+    triggerWorkbenchResize() {}, $nextTick: (fn) => ticks.push(fn), $t: (k) => k,
+  }
+  const openSettingsTab = new Function('return {' + openTabSrc + '}')().openSettingsTab.bind(vm)
+  const seen = []
+  Object.defineProperty(tab, 'adminService', {
+    get() { return this._s },
+    set(v) { this._s = v; seen.push(v) },
+    configurable: true,
+  })
+  tab._s = 'ocr'
+  openSettingsTab({ nav: 'ai', service: 'ocr' })
+  for (const fn of ticks.splice(0)) fn()
+  assert.deepEqual(seen, ['', 'ocr'])
+  assert.equal(vm.activeFileIdLeft, 'admin-settings')
 })

@@ -17,7 +17,7 @@
     "test:runtime-compat": "electron tests/runtime-compat.electron.cjs && electron tests/backend-access-token.electron.cjs && electron tests/doc-diff-worker-policy.electron.cjs",
     "test:clipboard-compat": "electron tests/clipboard-compat.electron.cjs",
     "test:pdf-viewer-no-ink": "electron tests/pdf-viewer-no-ink.electron.cjs",
-    "test:webrtc-no-listen": "electron tests/webrtc-no-listen.electron.cjs",
+    "test:webrtc-no-listen": "electron tests/webrtc-no-listen.electron.cjs && cross-env PROBE_CONTROL=1 electron tests/webrtc-no-listen.electron.cjs",
     "test:native": "node --test tests/native-editor-routing.test.js tests/native-editor-session.test.js tests/native-process-channel.test.js tests/native-office-surface.test.js tests/native-document-rulers.test.js tests/native-permission-input.test.js tests/native-permission-surface.test.js prototypes/workbench/tests/review-export.test.cjs prototypes/workbench/tests/review-hydration.test.cjs prototypes/workbench/tests/review-match.test.cjs prototypes/workbench/tests/review-renderer.test.cjs prototypes/workbench/tests/review-tracking.test.cjs prototypes/workbench/tests/review-undo.test.cjs prototypes/workbench/tests/document-input.test.js",
     "test:local-backend-native": "electron tests/backend-access-token.java.electron.cjs"
   },

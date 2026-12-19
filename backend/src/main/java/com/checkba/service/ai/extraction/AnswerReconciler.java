@@ -178,34 +178,86 @@ public final class AnswerReconciler {
         return offTopic(col.title(), t, String.join("\n", quotes.stream().map(Quote::text).toList()));
     }
 
-    private static final Pattern ABSENCE = Pattern.compile("未约定|未规定|未明确|没有约定|未作约定|未提及|\\bnot\\s+(stated|specified|provided|addressed)\\b",
+    private static final Pattern ABSENCE = Pattern.compile("未约定|未规定|未明确|没有约定|未作约定|未提及"
+                    + "|\\bnot\\s+(stated|specified|provided|addressed)\\b|\\bdoes\\s+not\\s+(state|specify|provide|address)\\b",
             Pattern.CASE_INSENSITIVE);
     /** 标题值按分句切开，找说「未约定」的那一句。 */
-    private static final Pattern CLAUSE_SPLIT = Pattern.compile("[；;。！？!?\\n]|[，,](?=\\s*(但|且|并|另|亦|也|未|无|没有))");
+    private static final Pattern CLAUSE_SPLIT = Pattern.compile("[；;。！？!?\\n]|[，,](?=\\s*(但|且|并|另|亦|也|未|无|没有|but\\b|however\\b))");
     /** 标题里不说明话题的字组：「合同期限」里的「合同」到处都有。 */
     private static final java.util.Set<String> GENERIC = java.util.Set.of("合同", "协议", "约定", "条款", "本合", "同的");
-    /** 说的是某一方、其他部分或例外没写（「未约定乙方的转让限制」「未约定例外」）：是子项，不是这一问本身没写。 */
-    private static final Pattern SUB_POINT = Pattern.compile("[甲乙丙丁]方|一方|双方|对方|各方|买方|卖方|供方|需方|出租方|承租方|许可方|关联方|客户|"
-            + "其他|其余|例外|除外");
+    /** 标题字组的同义说法：答案说「有效期未约定」、引文写「不得由他人承继」，说的都是这一问。 */
+    private static final Map<String, List<String>> ZH_SYNONYMS = Map.of(
+            "期限", List.of("有效期", "期间", "届满"),
+            "转让", List.of("让与", "转移", "承继", "承接"));
+    /**
+     * 说的是某一方、其他部分或例外没写：当事方/其他/例外紧跟在「未约定」后面（「未约定乙方的转让限制」「未约定其他权利义务的转让」
+     * 「未约定例外」）才算子项。「双方未约定合同期限」「自双方签字盖章之日起生效，期限未约定」说的是这一问本身没写（PR #2416 复核 #2）。
+     */
+    private static final Pattern SUB_POINT = Pattern.compile("(未约定|未规定|未明确(约定|规定|写明)?|没有约定|未作约定|未提及)[^，。；,;]{0,6}?"
+            + "([甲乙丙丁]方|对方|买方|卖方|供方|需方|出租方|承租方|许可方|被许可方|关联方|客户|其他|其余|例外|除外)"
+            + "|\\b(other|except|exceptions?|carve-?outs?|licensors?|licensees?|buyers?|sellers?|lessors?|lessees?|landlords?|tenants?|suppliers?|customers?|affiliates?)\\b",
+            Pattern.CASE_INSENSITIVE);
+    /**
+     * 英文合同没有中文字眼可比（PR #2416 复核 #3）：常见话题的标题说法（中文或英文）→ 英文条款里这一问的用词。
+     * 标题认不出话题、且不是英文标题时不判断。
+     */
+    private static final List<Map.Entry<Pattern, Pattern>> EN_TOPICS = List.of(
+            Map.entry(Pattern.compile("期限|到期|有效期|\\bterm\\b|duration|expir", Pattern.CASE_INSENSITIVE),
+                    Pattern.compile("\\bterm\\b|\\bduration\\b|expir|terminat|\\bvalid(ity)?\\b|\\bperiod\\b|\\brenew", Pattern.CASE_INSENSITIVE)),
+            Map.entry(Pattern.compile("转让|assign|transfer", Pattern.CASE_INSENSITIVE),
+                    Pattern.compile("assign|transfer|novat", Pattern.CASE_INSENSITIVE)),
+            Map.entry(Pattern.compile("违约|liquidated|penalt", Pattern.CASE_INSENSITIVE),
+                    Pattern.compile("liquidated|penalt|damages|late payment|\\binterest\\b|breach", Pattern.CASE_INSENSITIVE)),
+            Map.entry(Pattern.compile("争议|仲裁|管辖|诉讼|dispute|arbitra|jurisdiction", Pattern.CASE_INSENSITIVE),
+                    Pattern.compile("disput|arbitra|jurisdiction|\\bcourts?\\b|litigation", Pattern.CASE_INSENSITIVE)),
+            Map.entry(Pattern.compile("适用法律|准据法|法律适用|governing law|applicable law", Pattern.CASE_INSENSITIVE),
+                    Pattern.compile("governing law|governed by|\\blaws? of\\b|applicable law", Pattern.CASE_INSENSITIVE)),
+            Map.entry(Pattern.compile("控制权|change (of|in) control", Pattern.CASE_INSENSITIVE),
+                    Pattern.compile("change (of|in) control|\\bcontrol\\b|merger|acquisition", Pattern.CASE_INSENSITIVE)),
+            Map.entry(Pattern.compile("排他|独家|exclusiv", Pattern.CASE_INSENSITIVE),
+                    Pattern.compile("exclusiv|\\bsole\\b", Pattern.CASE_INSENSITIVE)),
+            Map.entry(Pattern.compile("保密|confidential", Pattern.CASE_INSENSITIVE),
+                    Pattern.compile("confidential", Pattern.CASE_INSENSITIVE)));
+    /** 英文标题里不说明话题的词。 */
+    private static final java.util.Set<String> EN_GENERIC = java.util.Set.of("and", "the", "for", "with", "from", "any", "contract",
+            "agreement", "clause", "party", "parties", "mutual", "one", "way");
 
     /**
-     * 拿相邻话题的条款作答：标题值有一句说这一问本身「未约定」（那句话里有标题的字眼，例如合同期限列说「未约定终止日期或期限长度」、
-     * 转让限制列说「未明确约定权利义务整体转让」），而引文里一个标题的字眼都没有（只引了「自签字盖章之日起生效」、只引了专利使用范围）。
-     * 标题按两个字一组切（「转让限制」→ 转让 / 让限 / 限制），「合同」「协议」这类不说明话题的不算；只在标题与引文都是中文时判断。
+     * 拿相邻话题的条款作答：标题值有一句说这一问本身「未约定」（那句话里有这一问的字眼，例如合同期限列说「未约定终止日期或期限长度」、
+     * 转让限制列说「未明确约定权利义务整体转让」），而引文里一个这一问的字眼都没有（只引了「自签字盖章之日起生效」、只引了专利使用范围）。
+     * 中文标题按两个字一组切（「转让限制」→ 转让 / 让限 / 限制），「合同」「协议」这类不说明话题的不算，另加同义说法（有效期 ↔ 期限）；
+     * 英文引文按 {@link #EN_TOPICS} 的英文用词与英文标题自己的词比。引文的语言没有可比的字眼时不判断。
      * 说某一方、其他部分或例外没写的（「未约定乙方的转让限制」「未约定例外」），是如实交代没写的子项，不算。
      */
     static boolean offTopic(String title, String text, String quoted) {
-        if (title == null) return false;
+        if (title == null || quoted == null) return false;
         String tt = title.replaceAll("[^\\p{IsHan}]", "");
-        if (!quoted.codePoints().anyMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN)) return false;
-        List<String> terms = new ArrayList<>();
-        for (int i = 0; i + 2 <= tt.length(); i++) if (!GENERIC.contains(tt.substring(i, i + 2))) terms.add(tt.substring(i, i + 2));
-        if (terms.isEmpty()) return false;
-        for (String t : terms) if (quoted.contains(t)) return false;
+        List<String> zh = new ArrayList<>();
+        for (int i = 0; i + 2 <= tt.length(); i++) {
+            String t = tt.substring(i, i + 2);
+            if (GENERIC.contains(t)) continue;
+            zh.add(t);
+            zh.addAll(ZH_SYNONYMS.getOrDefault(t, List.of()));
+        }
+        List<Pattern> en = new ArrayList<>();
+        for (Map.Entry<Pattern, Pattern> e : EN_TOPICS) if (e.getKey().matcher(title).find()) en.add(e.getValue());
+        for (String w : title.toLowerCase(java.util.Locale.ROOT).split("[^a-z]+")) {
+            if (w.length() < 3 || EN_GENERIC.contains(w)) continue;
+            en.add(Pattern.compile("\\b" + Pattern.quote(w.length() > 6 ? w.substring(0, 6) : w), Pattern.CASE_INSENSITIVE));
+        }
+        boolean hanQuote = quoted.codePoints().anyMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN);
+        if (hanQuote ? zh.isEmpty() : en.isEmpty()) return false;
+        if (mentions(quoted, zh, en)) return false;
         for (String part : CLAUSE_SPLIT.split(text)) {
             if (!ABSENCE.matcher(part).find() || SUB_POINT.matcher(part).find()) continue;
-            for (String t : terms) if (part.contains(t)) return true;
+            if (mentions(part, zh, en)) return true;
         }
+        return false;
+    }
+
+    private static boolean mentions(String s, List<String> zh, List<Pattern> en) {
+        for (String t : zh) if (s.contains(t)) return true;
+        for (Pattern p : en) if (p.matcher(s).find()) return true;
         return false;
     }
 

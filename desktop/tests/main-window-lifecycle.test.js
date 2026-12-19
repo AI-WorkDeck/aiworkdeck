@@ -216,7 +216,7 @@ function preloadBridge(argv, ipcRenderer = {}, processExtra = {}) {
     require: name => {
       assert.equal(name, 'electron')
       return {
-        contextBridge: { exposeInMainWorld: (_name, value) => { bridge = value } },
+        contextBridge: { exposeInMainWorld: (_name, value) => { bridge = value }, executeInMainWorld() {} },
         ipcRenderer,
       }
     },

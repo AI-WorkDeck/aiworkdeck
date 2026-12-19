@@ -7603,7 +7603,13 @@ export default {
           } else if (nav) {
             existing.adminNav = nav
           }
-          if (service) existing.adminService = service
+          if (service && existing.adminService === service) {
+            // 同上：已停在「扫描件识别」后用户滚走了，再点一次也要滚回去（PR #2416 复核 #5）
+            existing.adminService = ''
+            this.$nextTick(() => { existing.adminService = service })
+          } else if (service) {
+            existing.adminService = service
+          }
           this[pane === 'left' ? 'activeFileIdLeft' : 'activeFileIdRight'] = existing.id
           this.focusedPane = pane
           this.$nextTick(() => this.triggerWorkbenchResize())

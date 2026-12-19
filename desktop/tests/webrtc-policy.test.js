@@ -43,3 +43,22 @@ test('main.js 在 ready 之前装策略，浏览器面板 view 建好就改成�
   assert.ok(/new BrowserView\(/.test(body))
   assert.ok(body.includes('webrtcPolicy.applyBrowserPanelPolicy(view.webContents)'), '浏览器面板没有改用面板策略')
 })
+
+test('主窗口与人机验证 webview 的 preload 在每个框架拿掉 RTCPeerConnection，桥只给主框架（ICE 收集会绑通配 UDP）', () => {
+  const main = fs.readFileSync(path.join(__dirname, '../main/main.js'), 'utf8')
+  const win = main.slice(main.indexOf('mainWindow = new BrowserWindow('), main.indexOf("webviewTag: true", main.indexOf('mainWindow = new BrowserWindow(')))
+  assert.ok(win.includes("preload: path.join(__dirname, '../preload/preload.js')"))
+  assert.ok(/nodeIntegrationInSubFrames: true/.test(win), '主窗口要让 preload 进子框架（插件 iframe）')
+  for (const f of ['preload.js', 'captcha-webview-preload.js']) {
+    const src = fs.readFileSync(path.join(__dirname, '../preload', f), 'utf8')
+    const strip = src.indexOf('delete window.RTCPeerConnection; delete window.webkitRTCPeerConnection')
+    const guard = Math.max(src.indexOf('if (process.isMainFrame === false) return'), src.indexOf('const inMainFrame = process.isMainFrame !== false'))
+    assert.ok(strip > 0 && guard > strip, f + '：先拿掉构造器，再判断是不是主框架')
+    const firstBridge = Math.min(...['exposeInMainWorld(', 'addEventListener(', 'ipcRenderer.on(', 'sendToHost('].map((k) => { const i = src.indexOf(k); return i < 0 ? Infinity : i }))
+    assert.ok(guard < firstBridge, f + '：子框架里不许装桥')
+    // 顶层的桥都要过主框架判断
+    for (const m of src.matchAll(/^contextBridge\.exposeInMainWorld\(|^if \(inMainFrame\) contextBridge\.exposeInMainWorld\(/gm)) {
+      assert.ok(m[0].startsWith('if (inMainFrame)') || src.includes('if (process.isMainFrame === false) return'), f + '：主窗口的桥没过主框架判断')
+    }
+  }
+})

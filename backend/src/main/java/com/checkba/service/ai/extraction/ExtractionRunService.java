@@ -139,6 +139,15 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
     private final Map<String, AtomicLong> seqs = new ConcurrentHashMap<>();
     private final Object startLock = new Object();
     private final TextCache textCache = new TextCache(40_000_000L);
+    /** 预估读不了的文件（扫描件、损坏、加密），按「文件 id@指纹」记住，再估不重新解析（PR #2416 复核 #4）。 */
+    private final Map<String, Boolean> estimateUnread = java.util.Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Boolean> e) {
+            return size() > 4096;
+        }
+    });
+    /** 正在算的预估（插件|用户）：同时只算一次，重复的回 quota_exceeded，不在请求线程里叠着解析几百份文件。 */
+    private final Set<String> estimating = ConcurrentHashMap.newKeySet();
     /** 全宿主所有进行中的运行留在内存里的正文字数合计（上限 keepTextChars）。 */
     private final AtomicLong keptChars = new AtomicLong();
 
@@ -268,6 +277,18 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
      * 读到的正文进同一份缓存，随后的 extract.start 直接用。
      */
     public Map<String, Object> estimate(String pluginId, Long projectId, Long userId, Map<String, Object> body) {
+        String key = pluginId + "|" + userId;
+        if (!estimating.add(key)) {
+            throw PluginBridgeException.quota(LangText.of("上一次预估还在计算，请稍候再试", "An estimate is still being calculated; try again shortly"));
+        }
+        try {
+            return estimateOnce(pluginId, projectId, userId, body);
+        } finally {
+            estimating.remove(key);
+        }
+    }
+
+    private Map<String, Object> estimateOnce(String pluginId, Long projectId, Long userId, Map<String, Object> body) {
         Map<String, Object> b = body == null ? Map.of() : body;
         String tableRef = b.get("tableId") instanceof String s ? s : null;
         if (tableRef != null) docService.require(pluginId, projectId, tableRef);
@@ -292,12 +313,18 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             if (n == 0) continue;
             ProjectFile pf = byId.get(fid);
             String stamp = reader.stamp(pf);
+            String unreadKey = stamp == null ? null : fid + "@" + stamp;
+            if (unreadKey != null && estimateUnread.containsKey(unreadKey)) {
+                unread++;
+                continue;
+            }
             DocumentReadService.RunText t = textCache.get(fid, stamp);
             if (t == null) {
                 t = reader.readForEstimate(pf, maxFileChars);
                 if (!t.failed()) textCache.put(fid, stamp, t);
             }
             if (t.failed()) {
+                if (unreadKey != null) estimateUnread.put(unreadKey, Boolean.TRUE);
                 unread++;
                 continue;
             }

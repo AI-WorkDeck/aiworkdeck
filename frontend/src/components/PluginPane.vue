@@ -747,6 +747,15 @@ export default {
       return Array.isArray(this.effectivePermissions()) && this.effectivePermissions().indexOf(name) >= 0
     },
 
+    /** 插件面板此刻看得见，且宿主窗口有一次还没过期的用户激活（用户在插件 iframe 里点击也会传到这里）。 */
+    userJustActedHere() {
+      const ua = typeof navigator !== 'undefined' ? navigator.userActivation : null
+      if (ua && !ua.isActive) return false
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false
+      const el = this.$el
+      return !!(el && typeof el.getClientRects === 'function' && el.getClientRects().length > 0)
+    },
+
     denied(permission) {
       const en = typeof getAppLanguage === 'function' && !String(getAppLanguage() || 'zh-CN').startsWith('zh')
       return {
@@ -1059,6 +1068,10 @@ export default {
           const section = String(params.section || '')
           const target = Object.prototype.hasOwnProperty.call(PLUGIN_SETTINGS_SECTIONS, section) ? PLUGIN_SETTINGS_SECTIONS[section] : null
           if (!target) return { ok: false, error: { code: 'invalid_params', message: L('不支持的设置分区：', 'Unsupported settings section: ') + section } }
+          // 会换掉工作台当前的标签：只在用户刚在插件里点过（用户激活会传到宿主窗口）、且插件面板看得见时开（PR #2416 复核 #5）
+          if (!this.userJustActedHere()) {
+            return { ok: false, error: { code: 'permission_denied', message: L('只能在用户点击插件里的按钮时打开设置', 'Settings open only right after the user clicks in the plugin') } }
+          }
           uni.$emit('awd:open-settings', { ...target })
           return { ok: true, result: {} }
         }

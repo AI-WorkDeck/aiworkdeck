@@ -264,6 +264,72 @@ class AnswerReconcilerTest {
     }
 
     @Test
+    @DisplayName("PR #2416 复核 #2：「双方」「各方」「一方」不当子项；当事方/其他/例外只在「未约定」紧后才算子项；「有效期」与「期限」同义")
+    void offTopicChinesePartyWordsAndSynonyms() {
+        String effective = "本合同自双方签字盖章之日起生效。";
+        // 复核原句
+        assertTrue(AnswerReconciler.offTopic("合同期限", "合同自2021年2月5日生效，双方未约定合同期限。", effective));
+        assertTrue(AnswerReconciler.offTopic("合同期限", "自双方签字盖章之日起生效，期限未约定。", effective));
+        assertTrue(AnswerReconciler.offTopic("合同期限", "合同自2021年2月5日生效，有效期未约定。", effective));
+        // 复核探针里的其余说法
+        assertTrue(AnswerReconciler.offTopic("合同期限", "合同自2021年2月5日生效，未约定终止日期或期限长度。", effective));
+        assertTrue(AnswerReconciler.offTopic("合同期限", "合同自2021年2月5日生效，合同期限未约定。", effective));
+        assertTrue(AnswerReconciler.offTopic("合同期限", "自2021年2月5日起生效（未约定期限）", effective));
+        assertTrue(AnswerReconciler.offTopic("合同期限", "自2021年2月5日起生效，期限：未约定", effective));
+        assertTrue(AnswerReconciler.offTopic("合同期限", "自甲乙双方签字盖章之日起生效；未约定合同期限。", effective));
+        String xk = "未经甲方书面同意，乙方不得将许可专利用于许可产品以外的其他产品。";
+        assertTrue(AnswerReconciler.offTopic("转让限制", "乙方不得将许可专利用于其他产品，但未明确约定合同转让限制。", xk));
+        // 当事方紧跟在「未约定」后面：如实交代某一方没写，不标
+        assertFalse(AnswerReconciler.offTopic("转让限制", "乙方不得将许可专利用于其他产品；未明确约定乙方转让本合同的限制。", xk));
+        assertFalse(AnswerReconciler.offTopic("控制权变更", "未约定控制权变更，但甲方股东变更的需通知乙方。", "甲方股东变更的，应书面通知乙方。"));
+        // 引文里有同义说法（有效期 / 承继）：这一问有着落，不标
+        assertFalse(AnswerReconciler.offTopic("合同期限", "有效期三年；期限届满后的续期未约定。", "本合同自双方签字盖章之日起生效，有效期三年。"));
+        assertFalse(AnswerReconciler.offTopic("转让限制", "甲方权利义务非经乙方书面认可不得转让；未约定乙方的转让限制或例外。",
+                "甲方在本合同项下的权利义务，非经乙方书面认可，不得由他人承继或承接。"));
+    }
+
+    @Test
+    @DisplayName("film round 2 的四处真可疑（回放原答案）仍标需核对")
+    void roundTwoRealDoubtsStayFlagged() {
+        String effective = "本合同自双方法定代表人或授权代表签字并加盖公章之日起生效。";
+        assertTrue(doubtful(effective + "\n本合同由甲乙双方于2021年2月5日在江苏省常州市签订。", "合同期限",
+                "合同自2021年2月5日生效，未约定终止日期或期限长度，亦无自动续期条款。", effective,
+                "第十八条约定合同自签字盖章之日生效，合同首部载明签署日期为2021年2月5日，但未约定合同期限长度或终止日期，也无自动续期规定。"));
+        assertTrue(doubtful(effective, "合同期限", "自2021年10月6日起生效，未约定终止日期或期限长度。", effective,
+                "合同约定了生效日期（2021年10月6日签署），但未约定合同期限长度或终止日期，因此仅知道生效日。"));
+        assertTrue(doubtful(effective, "合同期限", "合同自2019年2月15日签字盖章之日起生效，未约定终止日期或期限长度，亦无自动续期条款。", effective,
+                "合同第十八条仅约定了生效条件（签字盖章之日即2019年2月15日生效），未约定合同期限长度、终止日期或自动续期。"));
+        String xk = "未经甲方书面同意，乙方不得将许可专利用于许可产品以外的其他产品。";
+        assertTrue(doubtful(xk, "转让限制", "未经甲方书面同意，乙方不得将许可专利用于许可产品以外的其他产品；但合同未明确约定权利义务整体转让的限制。", xk,
+                "合同仅限制许可专利的使用范围，未规定合同权利义务的转让。"));
+    }
+
+    @Test
+    @DisplayName("PR #2416 复核 #3：英文合同也查拿相邻话题作答（中文或英文标题都行）；引文有这一问的英文说法、或标题认不出话题时不标")
+    void offTopicEnglishSources() {
+        String effective = "This Agreement shall become effective upon signature by both parties.";
+        assertTrue(AnswerReconciler.offTopic("合同期限", "自双方签署之日起生效，未约定合同期限。", effective));
+        assertTrue(AnswerReconciler.offTopic("Contract term", "Effective upon signature; the term is not specified.", effective));
+        assertTrue(AnswerReconciler.offTopic("合同期限", "Effective upon signature; the agreement does not specify a term.", effective));
+        String fieldOfUse = "The Licensee shall not use the Licensed Patents for any product other than the Licensed Products.";
+        assertTrue(AnswerReconciler.offTopic("转让限制", "被许可方不得将专利用于许可产品以外；未明确约定合同转让限制。", fieldOfUse));
+        assertTrue(AnswerReconciler.offTopic("Assignment", "Field-of-use limit only; assignment of the agreement is not addressed.", fieldOfUse));
+        // 引文里有这一问的英文说法：不标
+        assertFalse(AnswerReconciler.offTopic("合同期限", "三年；续期未约定。", "This Agreement has a term of three years from the Effective Date."));
+        assertFalse(AnswerReconciler.offTopic("转让限制", "须经对方书面同意方可转让；向关联方转让未约定。",
+                "Neither party may assign this Agreement without the prior written consent of the other party."));
+        assertFalse(AnswerReconciler.offTopic("Governing law", "English law; choice of forum is not specified.", "This Agreement is governed by the laws of England."));
+        // 某一方、例外没写：子项，不标
+        assertFalse(AnswerReconciler.offTopic("Assignment", "Field-of-use limit; assignment by the Licensor is not addressed.", fieldOfUse));
+        // 认不出话题的标题：不判断
+        assertFalse(AnswerReconciler.offTopic("签署日期", "签署日期未约定。", effective));
+        // 原有正例：逾期利息作违约金答案，「违约金上限未约定」不标
+        assertFalse(AnswerReconciler.offTopic("违约金", "逾期付款按每月1.5%计息；未约定违约金上限", "Late payments bear interest at 1.5% per month."));
+        // 经 parseWindow 整条路径
+        assertTrue(doubtful(effective, "合同期限", "自双方签署之日起生效，未约定合同期限。", effective, "Clause 12"));
+    }
+
+    @Test
     @DisplayName("引文键名写错（实测 \"queries\"）或给成字符串：照样核验，不让一条照抄的条款变成「引文未核验」")
     void misnamedQuotesKeyStillVerifies() {
         String clause = "本合同适用中华人民共和国法律（为本合同之目的，不包括香港特别行政区、澳门特别行政区及台湾地区法律）。";

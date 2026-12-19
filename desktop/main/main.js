@@ -530,6 +530,9 @@ function createMainWindow() {
       nodeIntegration: false,
       // 显式写明：preload 只用 contextBridge/ipcRenderer/webUtils 与 process.argv，沙箱下可用（S26）
       sandbox: true,
+      // preload 也在子框架（插件 iframe 等）里跑，只为在那里拿掉 RTCPeerConnection（防火墙弹窗，
+      // dev-board#2506 复核）；preload 在子框架里做完这一步就返回，桥只给主框架。
+      nodeIntegrationInSubFrames: true,
       // Enforce frame-origin isolation; local backend access is added only by the main process.
       webSecurity: true,
       // Epic #43: allow <webview> for the embedded LibreOffice editor (isolated

@@ -2,6 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 const { contextBridge, ipcRenderer } = require('electron')
 
+// 本应用界面不用 WebRTC。页面一做 ICE 收集（setLocalDescription；阿里云验证码这类第三方脚本、
+// 第三方插件都可能做），网络服务进程（AI WorkDeck Helper）就在 0.0.0.0/:: 上绑 UDP，macOS 防火墙
+// 弹「想接受传入连接」；IP 处理策略挡不住这两个通配端口（dev-board#2506 复核）。所以在每个框架的
+// 页面脚本跑之前拿掉构造器。主窗口为此开了 nodeIntegrationInSubFrames：本文件也在插件 iframe 等
+// 子框架里跑，但只做这一步，下面的桥只给主框架。浏览器面板没有 preload，用户网页的 WebRTC 不受影响。
+contextBridge.executeInMainWorld({ func: () => { delete window.RTCPeerConnection; delete window.webkitRTCPeerConnection } })
+const inMainFrame = process.isMainFrame !== false
+
 // 主进程经 additionalArguments 注入的后端地址（端口是启动时实际分配的，
 // 打包态默认 5269，冲突自动降级）。同步可读，供渲染层 api.js 首选。
 const apiBaseArg = process.argv.find((a) => a.startsWith('--checkba-api-base='))
@@ -15,7 +23,8 @@ const systemMemoryBytes = systemMemoryArg ? Number(systemMemoryArg.slice('--chec
 const nativeDocxArg = process.argv.find((a) => a.startsWith('--checkba-native-docx-max-bytes='))
 const nativeDocxMaxBytes = nativeDocxArg ? Number(nativeDocxArg.slice('--checkba-native-docx-max-bytes='.length)) : NaN
 
-contextBridge.exposeInMainWorld('checkbaDesktop', {
+// 桥只给主框架（插件 iframe 等子框架里本文件只拿掉 RTCPeerConnection，见上）
+if (inMainFrame) contextBridge.exposeInMainWorld('checkbaDesktop', {
   apiBaseUrl,
   winEmulated,
   systemMemory: {

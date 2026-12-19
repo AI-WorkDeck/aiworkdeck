@@ -122,6 +122,8 @@ class ExtractionRunServiceTest {
     volatile java.util.function.Consumer<Long> readHook;
 
     private final java.util.concurrent.atomic.AtomicInteger ocrEntryReads = new java.util.concurrent.atomic.AtomicInteger();
+    /** extract.estimate 的读取次数，按文件 id。 */
+    private final Map<Long, Integer> noOcrReads = new ConcurrentHashMap<>();
 
     @BeforeEach
     void setUp() throws Exception {
@@ -143,9 +145,13 @@ class ExtractionRunServiceTest {
         when(repo.findById(anyLong())).thenAnswer(inv -> java.util.Optional.ofNullable(files.get((Long) inv.getArgument(0))));
         ProjectFileTextExtractor extractor = Mockito.mock(ProjectFileTextExtractor.class);
         ocrEntryReads.set(0);
-        when(extractor.extract(any())).thenAnswer(inv -> {
-            // 参考入口（不做云端识别）：extract.estimate 只该走这里
+        noOcrReads.clear();
+        when(extractor.extractTextWithoutOcr(any())).thenAnswer(inv -> {
+            // 不做云端识别的入口：extract.estimate 只该走这里
             ProjectFile f = inv.getArgument(0);
+            noOcrReads.merge(f.getId(), 1, Integer::sum);
+            java.util.function.Consumer<Long> hook = readHook;
+            if (hook != null) hook.accept(f.getId());
             String t = texts.get(f.getId());
             if (t == null) throw new java.io.IOException("broken zip");
             return t;
@@ -622,6 +628,61 @@ class ExtractionRunServiceTest {
         Map<String, Object> other = new HashMap<>(b);
         other.put("tableId", table);
         assertEquals("not_found", assertThrows(PluginBridgeException.class, () -> service.estimate("other-plugin", PROJECT, USER, other)).code());
+    }
+
+    @Test
+    @DisplayName("PR #2416 复核 #4：预估读不了的文件按文件指纹记住，再估不重读；文件变了再读")
+    void estimateRemembersUnreadableFilesByStamp() {
+        file(80, "坏.docx", null);
+        file(81, "好.docx", "第一条 本合同有效期三年。");
+        Map<String, Object> b = new HashMap<>();
+        b.put("fileIds", List.of(80L, 81L));
+        b.put("columns", List.of(col("x", "text", "合同期限")));
+        assertEquals(1, service.estimate(PLUGIN, PROJECT, USER, b).get("unread"));
+        assertEquals(1, service.estimate(PLUGIN, PROJECT, USER, b).get("unread"));
+        assertEquals(1, noOcrReads.get(80L), "an unreadable file is parsed once per stamp");
+        assertEquals(1, noOcrReads.get(81L));
+        stamps.put(80L, "2:80");
+        texts.put(80L, "修好了");
+        assertEquals(0, service.estimate(PLUGIN, PROJECT, USER, b).get("unread"));
+        assertEquals(2, noOcrReads.get(80L));
+    }
+
+    @Test
+    @DisplayName("PR #2416 复核 #4：同一插件同一用户同时只有一次预估在算，第二次回 quota_exceeded；别的用户不受影响，算完再估照常")
+    void oneEstimateInFlightPerPluginAndUser() throws Exception {
+        file(82, "a.docx", "第一条 本合同有效期三年。");
+        file(83, "b.docx", "第一条 本合同适用中国法律。");
+        CountDownLatch inRead = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        readHook = id -> {
+            if (id == 82L) {
+                inRead.countDown();
+                try { release.await(10, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            }
+        };
+        Map<String, Object> slow = new HashMap<>();
+        slow.put("fileIds", List.of(82L));
+        slow.put("columns", List.of(col("x", "text", "合同期限")));
+        Map<String, Object> fast = new HashMap<>(slow);
+        fast.put("fileIds", List.of(83L));
+        java.util.concurrent.CompletableFuture<Map<String, Object>> first =
+                java.util.concurrent.CompletableFuture.supplyAsync(() -> service.estimate(PLUGIN, PROJECT, USER, slow));
+        assertTrue(inRead.await(10, TimeUnit.SECONDS));
+        try {
+            assertEquals("quota_exceeded", assertThrows(PluginBridgeException.class, () -> service.estimate(PLUGIN, PROJECT, USER, fast)).code());
+            assertEquals(0, service.estimate(PLUGIN, PROJECT, USER + 1, fast).get("unread"), "another user is not blocked");
+        } finally {
+            release.countDown();
+        }
+        assertEquals(0, first.get(10, TimeUnit.SECONDS).get("unread"));
+        readHook = null;
+        assertEquals(0, service.estimate(PLUGIN, PROJECT, USER, fast).get("unread"), "free again once the first finished");
+        // 出错的预估也要放开
+        Map<String, Object> bad = new HashMap<>(fast);
+        bad.put("fileIds", List.of(9999L));
+        assertThrows(PluginBridgeException.class, () -> service.estimate(PLUGIN, PROJECT, USER, bad));
+        assertEquals(0, service.estimate(PLUGIN, PROJECT, USER, fast).get("unread"));
     }
 
     @Test
