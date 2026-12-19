@@ -354,8 +354,11 @@ public class ToolDisclosurePolicy {
                 "股权", "持股", "穿透", "间接持有", "控股", "实际控制人", "实控人", "受益所有人", "股比",
                 "shareholding", "equity stake", "ownership stake", "indirectly holds", "indirect holding",
                 "controlling shareholder", "ultimate controller"));
+        // 表决门槛（dev-board#2534）：核对「三分之二 / 过半数」的提问要算票数合计，实录里没有一个旧词命中
         CATEGORY_KEYWORDS.put("math", List.of("计算", "算一下", "算算", "验算", "计算器", "乘以", "除以", "估值",
-                "多少钱", "百分比", "calculate", "calculator", "compute", "multiply", "valuation", "percentage"));
+                "多少钱", "百分比", "表决权", "表决门槛", "表决比例", "三分之二", "过半数", "半数以上", "二分之一以上",
+                "calculate", "calculator", "compute", "multiply", "valuation", "percentage",
+                "voting threshold", "voting rights", "two-thirds", "two thirds", "majority of the votes", "supermajority"));
         CATEGORY_KEYWORDS.put("plugin", List.of("插件", "plugin", "plugins", "能力安装", "capability", "capabilities"));
         // 不收裸「录音」：「整理这份录音文件夹」是文件整理，不是会议（V5 矩阵实测会误放回 meeting 类目）
         CATEGORY_KEYWORDS.put("meeting", List.of("会议", "纪要", "转写", "逐字稿", "会议录音", "录音转写", "录音逐字稿", "录音记录", "开会录的",
