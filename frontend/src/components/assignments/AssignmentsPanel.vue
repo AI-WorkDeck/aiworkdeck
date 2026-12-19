@@ -22,6 +22,8 @@
             <span v-if="stateText(item)" class="as-chip" :title="stateText(item)"><span :class="{ 'as-chip-long': stateShort(item) !== stateText(item) }">{{ stateText(item) }}</span><span v-if="stateShort(item) !== stateText(item)" class="as-chip-short">{{ stateShort(item) }}</span></span>
             <span class="as-item">{{ triggerText(item) }}</span>
             <span class="as-item" :class="{ 'is-failed': lastRun(item).failed }"><component :is="'button'" v-if="entryIdOf(item)" type="button" class="as-link" @click="$emit('open-entry', entryIdOf(item))">{{ lastRun(item).text }}</component><template v-else>{{ lastRun(item).text }}</template></span>
+            <!-- 复审 19 跟进 5：暂停期间有文件等着，说有几份等恢复后再读 -->
+            <span v-if="pausedWaiting(item)" class="as-item">{{ $t('assignments.lastRun.waitingPaused', { count: pausedWaiting(item) }, pausedWaiting(item)) }}</span>
           </p>
           <p v-if="monthText(item) || unconfirmedText(item)" class="as-meta as-meta-cost">
             <span v-if="monthText(item)" class="as-item as-keep">{{ monthText(item) }}</span>
@@ -169,6 +171,7 @@ export default {
       if (this._alive && this.items.some(item => isRunActive(item) || waitingCount(item) > 0)) this._pollTimer = setTimeout(() => this.load(true), RUN_POLL_MS)
     },
     triggerText(item) { return triggerSentence(item.trigger, this.$t.bind(this)) },
+    pausedWaiting(item) { return (item && item.state === 'PAUSED' && Number(item.waitingFiles && item.waitingFiles.count)) || 0 },
     lastRun(item) {
       const waiting = waitingCount(item)
       if (waiting > 0) return { text: this.$t('assignments.lastRun.waiting', { count: waiting }, waiting), failed: false }
@@ -361,8 +364,11 @@ export default {
 .as-meta-cost { margin-top: 1px; }
 .as-item { display: inline; margin-inline-end: 8px; }
 .as-item:last-child { margin-inline-end: 0; }
+/* 复审 19 跟进 3：状态行的每一项（触发「新文件进入本项目时」、上次 …）不在词组中间断开：每项是一个整体，放不下就整项挪到
+   下一行（状态标签照旧在前）；CJK 不按字断（keep-all），有空格的文字只在词与词之间断，一项比整行还长时才在词内断 */
+.as-meta-run .as-item { display: inline-block; max-width: 100%; word-break: keep-all; overflow-wrap: anywhere; }
 .as-keep { white-space: nowrap; }
-.as-chip { display: inline; margin-inline-end: 8px; padding: 0 6px; border-radius: 3px; background: var(--awd-surface-2); color: var(--awd-text-2); line-height: 16px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.as-chip { display: inline-block; max-width: 100%; box-sizing: border-box; margin-inline-end: 8px; padding: 0 6px; border-radius: 3px; background: var(--awd-surface-2); color: var(--awd-text-2); line-height: 16px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .as-row:hover .as-chip { background: var(--awd-surface-3); }
 .as-more { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin: 0; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--awd-text-3); cursor: pointer; font: inherit; }
 .as-more::after { border: 0; }

@@ -59,6 +59,7 @@ export default {
     never: "अभी तक नहीं चला",
     running: "चल रहा है",
     waiting: "{count} नई फ़ाइल, जल्द शुरू होगा",
+    waitingPaused: "{count} फ़ाइल फिर से शुरू होने की प्रतीक्षा में",
     at: "पिछली बार {time}",
     failedAt: "पिछली बार पूरा नहीं हुआ, {time}",
     failed: "पिछली बार पूरा नहीं हुआ",

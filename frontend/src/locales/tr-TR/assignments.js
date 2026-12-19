@@ -59,6 +59,7 @@ export default {
     never: "Henüz çalışmadı",
     running: "Çalışıyor",
     waiting: "{count} yeni dosya, birazdan başlıyor",
+    waitingPaused: "{count} dosya devam ettirilmeyi bekliyor",
     at: "Son çalışma {time}",
     failedAt: "Son çalışma tamamlanmadı, {time}",
     failed: "Son çalışma tamamlanmadı",

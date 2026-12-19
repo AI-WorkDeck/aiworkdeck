@@ -59,6 +59,7 @@ export default {
     never: "Belum pernah dijalankan",
     running: "Sedang berjalan",
     waiting: "{count} file baru, segera dimulai",
+    waitingPaused: "{count} file menunggu dilanjutkan",
     at: "Terakhir {time}",
     failedAt: "Terakhir tidak selesai, {time}",
     failed: "Terakhir tidak selesai",

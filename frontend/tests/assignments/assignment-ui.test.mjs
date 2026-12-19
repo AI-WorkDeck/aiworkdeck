@@ -584,6 +584,28 @@ test('entry: the detail says how many files of the batch could not be read', asy
 
 // 实走 X1 (narrow-panel check): two lines and no separator dots at all, so no visual line can start or end with one at
 // any width; the state (with its reason) flows on the state line instead of a line of its own.
+// 复审 19 跟进 3：「新文件进入本项目时」不在词组中间断开。CJK 不按字断（keep-all），有空格的文字只在词与词之间断，
+// 太长时才在词内断；状态标签本身也是一个整体，不拆半行。
+test('list: the trigger label is never broken inside the phrase (keep-all on the state line items)', () => {
+  const vue = readFileSync(new URL('../../src/components/assignments/AssignmentsPanel.vue', import.meta.url), 'utf8')
+  const css = vue.slice(vue.indexOf('<style'))
+  assert.match(css, /\.as-meta-run \.as-item \{[^}]*display: inline-block/)
+  assert.match(css, /\.as-meta-run \.as-item \{[^}]*word-break: keep-all/)
+  assert.match(css, /\.as-meta-run \.as-item \{[^}]*overflow-wrap: anywhere/)
+  assert.match(css, /\.as-chip \{[^}]*display: inline-block/)
+  assert.doesNotMatch(css, /margin-right|margin-left|padding-right|padding-left|text-align: (left|right)/, 'logical properties only (RTL)')
+})
+
+// 复审 19 跟进 5：暂停期间等着的文件，行上说有几份等恢复后再读
+test('list: a paused row says how many files wait for the resume', async t => {
+  const rows = [row({ id: 7, state: 'PAUSED', pausedReason: 'CAP_LOW', waitingFiles: { count: 2, names: ['第1号函.docx', '第2号函.docx'], keys: ['u1', 'u2'] } })]
+  const f = mount(t, Panel(panelDeps({ listAssignments: async () => rows, updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
+  await tick()
+  const line = f.host.querySelector('.as-meta-run').textContent
+  assert.ok(line.includes('有 2 份文件等恢复后再读'), line)
+  assert.ok(!line.includes('稍后开始'), 'a paused row does not say it starts shortly')
+})
+
 test('list: two lines per row, no separator dots, the state sits on the state line', async t => {
   const rows = [row({ waitingFiles: { count: 1, names: ['被告答辩状.pdf'] } }),
     row({ id: 6, state: 'PAUSED', pausedReason: 'CAP', lastRun: { id: 9, status: 'FAILED', finishedAt: null }, spentMonth: { cents: 12, currency: 'USD', unconfirmedRuns: 2 } })]

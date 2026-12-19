@@ -30,7 +30,7 @@
         </component>
         <p v-if="entry.needs" class="aed-body aed-needs">{{ entry.needs }}</p>
       </template>
-      <!-- 助理说明（dev-board#2509）：模型写在正文块外的话，不进文件；长了先收起，原地展开 -->
+      <!-- 助理说明（dev-board#2509 / 复审 19 跟进 2）：模型在回报块 <remarks> 里写给律师看的简短提醒，不进文件；长了先收起，原地展开 -->
       <section v-if="remarks" class="aed-remarks">
         <p class="aed-remarks-label">{{ $t('assignments.entry.remarksLabel') }}</p>
         <p :id="remarksId" class="aed-remarks-text" :class="{ 'is-clamped': remarksLong && !remarksOpen }">{{ remarks }}</p>
@@ -108,7 +108,7 @@ export default {
       const count = Number(this.entry && this.entry.unreadableFiles)
       return Number.isInteger(count) && count > 0 ? count : 0
     },
-    // The assistant's notes (backend `remarks`): what the model wrote outside the document; not part of the saved file.
+    // The assistant's notes (backend `remarks`): optional caveat inside the report block; not part of the saved file.
     remarks() { const text = this.entry && typeof this.entry.remarks === 'string' ? this.entry.remarks.trim() : ''; return text },
     // Longer than a couple of lines: start collapsed.
     remarksLong() { const text = this.remarks; return text.length > 120 || text.split('\n').length > 2 },

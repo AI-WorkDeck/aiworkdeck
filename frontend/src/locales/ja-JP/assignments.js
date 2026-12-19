@@ -59,6 +59,7 @@ export default {
     never: "まだ実行されていません",
     running: "実行中",
     waiting: "新しいファイル {count} 件、まもなく開始",
+    waitingPaused: "再開待ちのファイル {count} 件",
     at: "前回 {time}",
     failedAt: "前回は完了しませんでした {time}",
     failed: "前回は完了しませんでした",

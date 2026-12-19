@@ -40,6 +40,7 @@ export default {
     never: 'Not run yet',
     running: 'Running',
     waiting: '{count} new file, starts shortly | {count} new files, starts shortly',
+    waitingPaused: '{count} file waits until it resumes | {count} files wait until it resumes',
     at: 'Last run {time}',
     failedAt: 'Last run did not finish, {time}',
     failed: 'Last run did not finish',

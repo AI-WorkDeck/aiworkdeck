@@ -59,6 +59,7 @@ export default {
     never: "還沒執行過",
     running: "執行中",
     waiting: "有 {count} 份新檔案，稍後開始",
+    waitingPaused: "有 {count} 份檔案等恢復後再讀",
     at: "上次 {time}",
     failedAt: "上次沒有完成 {time}",
     failed: "上次沒有完成",

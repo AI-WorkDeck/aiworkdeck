@@ -59,6 +59,7 @@ export default {
     never: "Belum pernah dijalankan",
     running: "Sedang dijalankan",
     waiting: "{count} fail baharu, akan bermula sebentar lagi",
+    waitingPaused: "{count} fail menunggu disambung semula",
     at: "Kali terakhir {time}",
     failedAt: "Kali terakhir tidak selesai, {time}",
     failed: "Kali terakhir tidak selesai",
