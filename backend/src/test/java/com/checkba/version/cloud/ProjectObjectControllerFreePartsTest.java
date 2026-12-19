@@ -23,7 +23,7 @@ class ProjectObjectControllerFreePartsTest {
     void laterPartsWithoutTheHeaderStillTakeTheFreePath() throws Exception {
         GitAccessService access = mock(GitAccessService.class);
         ProjectRepoService repos = mock(ProjectRepoService.class);
-        when(repos.isInitialized(7L)).thenReturn(true);
+        when(repos.repositoryExists(7L)).thenReturn(true);
         ProjectObjectTransferService transfers = mock(ProjectObjectTransferService.class);
         ProjectObjectPlanService plans = mock(ProjectObjectPlanService.class);
         var controller = new ProjectObjectController(access, repos, mock(WorkSessionService.class), transfers);

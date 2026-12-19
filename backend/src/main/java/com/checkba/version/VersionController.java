@@ -189,6 +189,9 @@ public class VersionController {
             // 才谈得上「知情之后决定要不要关」。
             data.put("repoSizeBytes", repoService.repoSizeBytes(projectId));
         } else {
+            // dev-board#2536: an interrupted first init is completed when the project is opened (asynchronously,
+            // through the auto-enable gates). Read-only here; the request never throws.
+            sessionService.requestRepairIfIncomplete(projectId, viewerId, null);
             data.put("working", false);
             data.put("changedCount", 0);
             data.put("pendingRecovery", false);

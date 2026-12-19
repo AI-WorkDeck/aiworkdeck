@@ -285,10 +285,32 @@ public class WorkSessionService {
         try {
             if (deletedProjects.contains(projectId)) return;
             if (repoService.isInitialized(projectId)) return;
+            // dev-board#2536: an interrupted first init is completed by init below. The team server's repository
+            // waiting for the first push never gets a commit of its own; a repository that already holds something
+            // is left alone (checked before the manifest is written into the user's folder).
+            RepoState.Kind kind = repoService.repoState(projectId);
+            if (kind == RepoState.Kind.AWAITING_FIRST_PUSH) return;
+            if (kind == RepoState.Kind.INCOMPLETE_UNSAFE) repoService.requireCompletable(projectId);
             manifestService.writeToWorkTree(projectId, manifestService.capture(projectId));
             repoService.init(projectId, authorName, authorEmail);
         } finally {
             lock.unlock();
+        }
+    }
+
+    /**
+     * Repair on open (dev-board#2536): a project whose first init was interrupted (an empty repository without
+     * the main branch) is completed when the project is next opened, not only on the next file change. Goes
+     * through the same auto-enable gates (switch, opt-out, size guardrail). Never throws.
+     */
+    public void requestRepairIfIncomplete(long projectId, Long userId, String userName) {
+        try {
+            if (deletedProjects.contains(projectId)) return;
+            if (repoService.repoState(projectId) != RepoState.Kind.INCOMPLETE_EMPTY) return;
+            log.info("版本库上次没建完，打开项目时补建（dev-board#2536）: project={}", projectId);
+            requestAutoEnable(projectId, userId, userName, AppLanguageScope.current());
+        } catch (Exception e) {
+            log.debug("检查未建完的版本库失败（已忽略）: project={}", projectId, e);
         }
     }
 
@@ -375,7 +397,15 @@ public class WorkSessionService {
         ReentrantLock lock = repoLock(projectId);
         lock.lock();
         try {
-            if (!repoService.isInitialized(projectId)) {
+            if (!repoService.repositoryExists(projectId)) {
+                deleteManifestDirQuietly(projectId);
+                repoService.initEmptyForReceive(projectId);
+                return true;
+            }
+            // An empty repository (an interrupted init, or an earlier prepare) becomes the receive target in place
+            // (dev-board#2536); before, it read as "initialised" and was deleted and recreated below.
+            RepoState.Kind kind = repoService.repoState(projectId);
+            if (kind == RepoState.Kind.INCOMPLETE_EMPTY || kind == RepoState.Kind.AWAITING_FIRST_PUSH) {
                 deleteManifestDirQuietly(projectId);
                 repoService.initEmptyForReceive(projectId);
                 return true;
@@ -623,7 +653,11 @@ public class WorkSessionService {
     private void applyChangeSignal(long projectId, PendingActor actor) {
         if (deletedProjects.contains(projectId)) return;
         if (!repoService.isInitialized(projectId)) {
-            requestAutoEnable(projectId, actor.userId(), actor.userName(), actor.language());
+            // Absent or half-made (dev-board#2536): auto-enable creates or completes it, so a failed first init is
+            // retried on the next change. Never for the team server's repository waiting for the first push.
+            if (repoService.repoState(projectId) != RepoState.Kind.AWAITING_FIRST_PUSH) {
+                requestAutoEnable(projectId, actor.userId(), actor.userName(), actor.language());
+            }
             return;
         }
         if (awaitingAdoptResolution(projectId)) return;

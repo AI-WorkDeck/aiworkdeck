@@ -32,7 +32,7 @@ class ProjectObjectControllerConsentTest {
 
     @BeforeEach
     void setup() {
-        when(repos.isInitialized(7L)).thenReturn(true);
+        when(repos.repositoryExists(7L)).thenReturn(true);
         when(access.authorize(any(), eq(7L), eq(true))).thenReturn(new DeviceTokenService.ResolvedToken(9L, 3L));
         when(request.getContentLengthLong()).thenReturn(size);
         controller = new ProjectObjectController(access, repos, mock(WorkSessionService.class), transfers);

@@ -150,7 +150,7 @@ class PrepareRemoteRaceTest {
 
     private void checkRound(int round, long projectId, List<String> failures) {
         String where = "第 " + round + " 轮 project=" + projectId + "：";
-        if (!repoSvc.isInitialized(projectId)) {
+        if (!repoSvc.repositoryExists(projectId)) {
             failures.add(where + "仓库根本没建出来，共享方首推会直接 404");
             return;
         }
@@ -184,7 +184,8 @@ class PrepareRemoteRaceTest {
         Files.createDirectories(repoSvc.workTree(b));
         assertTrue(sessionSvc.prepareRemoteRepository(b, 9100L, "陆知微"));
         lifecycle.autoEnableNow(b, 9100L, "陆知微");
-        assertTrue(repoSvc.isInitialized(b));
+        assertTrue(repoSvc.repositoryExists(b));
+        assertEquals(RepoState.Kind.AWAITING_FIRST_PUSH, repoSvc.repoState(b));
         assertTrue(repoSvc.log(b, "HEAD", 10).isEmpty(),
                 "prepare-remote 在前时，自动开启必须看见「已初始化」直接放手，不许再落初始版本");
         assertFalse(Files.exists(repoSvc.workTree(b).resolve(".awd")),

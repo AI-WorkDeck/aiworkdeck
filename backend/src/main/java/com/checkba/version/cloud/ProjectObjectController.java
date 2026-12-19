@@ -41,7 +41,7 @@ public class ProjectObjectController {
 
     private void authorize(HttpServletRequest request, long project, boolean write) {
         access.authorize(request, project, write);
-        if (!repos.isInitialized(project)) throw new org.springframework.web.server.ResponseStatusException(
+        if (!repos.repositoryExists(project)) throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.NOT_FOUND);
     }
 
@@ -85,7 +85,7 @@ public class ProjectObjectController {
                                   HttpServletRequest request) throws IOException {
         var who = access.authorize(request, projectId, true);
         Long uploader = who == null ? null : who.userId();
-        if (!repos.isInitialized(projectId)) throw new org.springframework.web.server.ResponseStatusException(
+        if (!repos.repositoryExists(projectId)) throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.NOT_FOUND);
         ObjectRef object = new ObjectRef(sha256, size);
         // W review: free if this request says so OR the object already has a free reservation (parts 2..n)
@@ -147,7 +147,7 @@ public class ProjectObjectController {
                                                 @RequestParam long size, @RequestBody(required = false) Map<String, Object> body,
                                                 HttpServletRequest request) {
         long userId = access.authorize(request, projectId, true).userId();
-        if (!repos.isInitialized(projectId)) throw new org.springframework.web.server.ResponseStatusException(
+        if (!repos.repositoryExists(projectId)) throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.NOT_FOUND);
         if (plans == null) throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.NOT_IMPLEMENTED);

@@ -173,6 +173,15 @@ public class VersionLifecycleService {
         try {
             sessionService.runLocked(projectId, () -> {
                 if (repoService.isInitialized(projectId)) return;
+                // dev-board#2536: "initialised" is the main branch. An empty repository left by an interrupted
+                // first init falls through and is completed in place; the team server's repository waiting for
+                // the first push is never given a commit; one that holds something is left alone (logged once).
+                RepoState.Kind kind = repoService.repoState(projectId);
+                if (kind == RepoState.Kind.AWAITING_FIRST_PUSH) return;
+                if (kind == RepoState.Kind.INCOMPLETE_UNSAFE) {
+                    try { repoService.requireCompletable(projectId); } catch (VersionException ignored) { }
+                    return;
+                }
                 // request() 的判断挡不住「被拒之前就已排队」的任务：打开文件夹时导入的变更信号先派出异步任务，
                 // 随后同步建基线才被护栏拒绝。排队的任务不能再重估——既会重复遍历大目录，结论一旦不同
                 // 还会在打开返回之后往律师的文件夹写 .awd/（CI run 49933135412 的 @TempDir 清理失败）。
@@ -188,7 +197,9 @@ public class VersionLifecycleService {
                 log.info("已自动开启版本记录: project={}", projectId);
             });
         } catch (Exception e) {
-            log.warn("自动开启版本记录失败（已忽略）: project={}", projectId, e);
+            // Not initialised stays "not initialised" (the main branch is written last), so the next change
+            // signal or the next open of the project tries again (dev-board#2536).
+            log.warn("自动开启版本记录失败，下一次改动或打开项目时重试: project={}", projectId, e);
         }
     }
 

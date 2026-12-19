@@ -86,6 +86,10 @@ public class RepoIdentityGuard {
 
         String stamped = readStamp(gitDir);
         if (stamped == null) {
+            // dev-board#2536: a repository without a HEAD commit is being created or was left half-made; it is not
+            // a legacy repository. Stamping it here wrote config.lock while create() was saving the same config,
+            // and init failed. Its creator (init / initEmptyForReceive / clone) stamps it; never cache it as verified.
+            if (!hasHeadCommit(gitDir)) return;
             if (!historyMatchesFolder(gitDir, workTree)) {
                 log.warn("版本库与项目文件夹对不上，拒绝接手（dev-board#2204）: project={}, gitDir={}", projectId, gitDir);
                 throw foreignRepository(gitDir);
@@ -206,6 +210,19 @@ public class RepoIdentityGuard {
             return true;
         } catch (IOException e) {
             throw new VersionException("核对版本库归属失败: " + gitDir, e);
+        }
+    }
+
+    /** HEAD resolves to a commit. Read-only; a repository that cannot be read counts as "no" (nothing is written). */
+    static boolean hasHeadCommit(Path gitDir) {
+        try (Repository repo = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true).build();
+             RevWalk walk = new RevWalk(repo)) {
+            ObjectId head = repo.resolve(Constants.HEAD);
+            if (head == null) return false;
+            walk.parseCommit(head);
+            return true;
+        } catch (Exception e) {
+            return false;
         }
     }
 

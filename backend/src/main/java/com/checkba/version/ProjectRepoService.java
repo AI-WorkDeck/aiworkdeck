@@ -180,8 +180,48 @@ public class ProjectRepoService {
                         "Open a project folder to use version history"));
     }
 
+    /**
+     * Version recording is on: the main branch exists (dev-board#2536). A repository directory alone is not
+     * enough — an interrupted first init leaves {@code objects/} and no branch, and treating that as "on" made
+     * every later attempt return early, so recording silently never started. See {@link RepoState}.
+     */
     public boolean isInitialized(long projectId) {
+        return RepoState.hasBranch(gitDir(projectId), MAIN_BRANCH);
+    }
+
+    /**
+     * A repository directory is there, with or without a branch. Only the git transport and the object
+     * channel use this: the team server's repository that waits for the first push has no branch yet.
+     */
+    public boolean repositoryExists(long projectId) {
         return Files.isDirectory(gitDir(projectId).resolve("objects"));
+    }
+
+    /** What is on disk, read-only (dev-board#2536). */
+    public RepoState.Kind repoState(long projectId) {
+        return RepoState.inspect(gitDir(projectId), MAIN_BRANCH).kind();
+    }
+
+    private final Set<String> reportedIncomplete = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * A repository without the main branch that holds something (refs, commits, a stash, staged files,
+     * unreadable files): left exactly as it is. Logged once per project and reason in this process.
+     */
+    VersionException incompleteRepository(long projectId, RepoState state) {
+        if (reportedIncomplete.add(projectId + ":" + state.reason())) {
+            log.warn("版本库未完成初始化且里面已有内容，不动它（dev-board#2536）: project={}, gitDir={}, found={}",
+                    projectId, gitDir(projectId), state.reason());
+        }
+        return VersionException.userFacing(com.checkba.service.LangText.of(
+                "版本记录尚未完整初始化，当前文件仍保留；请联系支持人员修复后再提交",
+                "Version history was not initialized completely. Your files are preserved; contact support before submitting"));
+    }
+
+    /** Throws (logged once) when the repository has no main branch but holds something we must not touch. */
+    void requireCompletable(long projectId) {
+        RepoState state = RepoState.inspect(gitDir(projectId), MAIN_BRANCH);
+        if (state.kind() == RepoState.Kind.INCOMPLETE_UNSAFE) throw incompleteRepository(projectId, state);
     }
 
     /**
@@ -324,29 +364,41 @@ public class ProjectRepoService {
         }
     }
 
-    /** 建仓库并落一笔「初始版本」；初始化中断留下的无引用空仓可以续建。 */
+    /**
+     * 建仓库并落一笔「初始版本」。初始化中断留下的空仓（{@link RepoState.Kind#INCOMPLETE_EMPTY}，连同
+     * 团队服务器上等待首推的空仓）在原处续建，不删不重建；里面已有任何东西的（引用、提交、stash、暂存区）
+     * 一律不动并记日志（dev-board#2536）。
+     */
     public void init(long projectId, String authorName, String authorEmail) {
         requireVersionRecordingSupported(projectId);
-        boolean initialized = isInitialized(projectId);
-        if (initialized) {
-            try (Repository repo = open(projectId)) {
-                if (repo.resolve(Constants.HEAD) != null) return;
-                if (!repo.getRefDatabase().getRefsByPrefix(Constants.R_REFS).isEmpty()) {
-                    throw VersionException.userFacing(com.checkba.service.LangText.of(
-                            "版本记录尚未完整初始化，当前文件仍保留；请联系支持人员修复后再提交",
-                            "Version history was not initialized completely. Your files are preserved; contact support before submitting"));
-                }
-            } catch (java.io.IOException e) {
-                throw new VersionException("检查版本初始化状态失败: project=" + projectId, e);
+        RepoState state = RepoState.inspect(gitDir(projectId), MAIN_BRANCH);
+        switch (state.kind()) {
+            case READY -> {
+                // Opening verifies the identity: another project's history is refused, not silently "already on".
+                try (Repository ignored = open(projectId)) { return; }
             }
+            case INCOMPLETE_UNSAFE -> throw incompleteRepository(projectId, state);
+            case INCOMPLETE_EMPTY, AWAITING_FIRST_PUSH -> {
+                verifyIdentity(projectId);   // another project's (stamped) empty repository is refused, untouched
+                try {
+                    completeEmptyLayout(projectId, true);
+                } catch (IOException e) {
+                    throw new VersionException("续建版本库失败: project=" + projectId, e);
+                }
+                stampIdentity(projectId);
+                log.info("续建中断的版本库（dev-board#2536）: project={}, was={}", projectId, state.kind());
+            }
+            case ABSENT -> { }
         }
+        boolean create = state.kind() == RepoState.Kind.ABSENT;
         try {
             Files.createDirectories(workTree(projectId));
             Files.createDirectories(gitDir(projectId).getParent());
             try (Repository repo = new VersionObjectRepository(new FileRepositoryBuilder()
                     .setGitDir(gitDir(projectId).toFile())
+                    .setInitialBranch(MAIN_BRANCH)
                     .setWorkTree(workTree(projectId).toFile()).setup())) {
-                if (!initialized) {
+                if (create) {
                     repo.create(true);
                     stampIdentity(projectId);
                 }
@@ -363,8 +415,72 @@ public class ProjectRepoService {
             }
             log.info("版本记录已开启: project={}", projectId);
         } catch (Exception e) {
+            discardOwnIndexIfUnborn(projectId);
             throw new VersionException("开启版本记录失败: project=" + projectId, e);
         }
+    }
+
+    /**
+     * init failed after staging but before the first commit. The index is the one this call just wrote into a
+     * repository that was absent or empty when it started; dropping it keeps the repository completable so the
+     * next attempt can finish it (otherwise it would read as "staged files without commits" and be left alone).
+     * Never touches a repository that has any ref.
+     */
+    private void discardOwnIndexIfUnborn(long projectId) {
+        Path git = gitDir(projectId);
+        try {
+            if (RepoState.hasBranch(git, MAIN_BRANCH)) return;
+            try (var refs = Files.exists(git.resolve("refs")) ? Files.walk(git.resolve("refs")) : java.util.stream.Stream.<Path>empty()) {
+                if (refs.anyMatch(p -> !Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS))) return;
+            }
+            if (Files.exists(git.resolve("packed-refs"), LinkOption.NOFOLLOW_LINKS)) return;
+            Files.deleteIfExists(git.resolve("index"));
+        } catch (Exception e) {
+            log.warn("初始化失败后清理暂存区失败: project={}", projectId, e);
+        }
+    }
+
+    /**
+     * Finish, in place, a repository that holds nothing but an empty layout (dev-board#2536): the directories,
+     * the core config keys create() would write (only those still unset; the identity stamp and anything else in
+     * the config stays), and HEAD pointing at the main branch when HEAD is missing. Nothing is deleted.
+     * The caller has checked {@link RepoState.Kind#INCOMPLETE_EMPTY} or {@link RepoState.Kind#AWAITING_FIRST_PUSH}
+     * under the project's repository lock.
+     */
+    private void completeEmptyLayout(long projectId, boolean bare) throws IOException {
+        Path git = gitDir(projectId);
+        for (String dir : List.of("objects/pack", "objects/info", "refs/heads", "refs/tags")) {
+            Files.createDirectories(git.resolve(dir));
+        }
+        var config = new org.eclipse.jgit.storage.file.FileBasedConfig(git.resolve("config").toFile(), org.eclipse.jgit.util.FS.DETECTED);
+        try {
+            config.load();
+        } catch (org.eclipse.jgit.errors.ConfigInvalidException e) {
+            throw new IOException("corrupted config", e);
+        }
+        boolean changed = false;
+        changed |= setIfUnset(config, "repositoryformatversion", "0");
+        changed |= setIfUnset(config, "filemode", String.valueOf(org.eclipse.jgit.util.FS.DETECTED.supportsExecute()));
+        changed |= setIfUnset(config, "bare", String.valueOf(bare));
+        changed |= setIfUnset(config, "logallrefupdates", String.valueOf(!bare));
+        if (org.eclipse.jgit.util.SystemReader.getInstance().isMacOS()) changed |= setIfUnset(config, "precomposeunicode", "true");
+        if (changed) config.save();
+        Path head = git.resolve(Constants.HEAD);
+        if (!Files.exists(head, LinkOption.NOFOLLOW_LINKS)) {
+            Path tmp = Files.createTempFile(git, "HEAD", ".tmp");
+            try {
+                Files.writeString(tmp, "ref: " + Constants.R_HEADS + MAIN_BRANCH + "\n", StandardCharsets.UTF_8);
+                Files.move(tmp, head, StandardCopyOption.ATOMIC_MOVE);
+            } finally {
+                Files.deleteIfExists(tmp);
+            }
+        }
+    }
+
+    private static boolean setIfUnset(org.eclipse.jgit.lib.Config config, String key, String value) {
+        if (config.getString("core", null, key) != null) return false;
+        config.setString("core", null, key, value);
+        return true;
     }
 
     /**
@@ -2837,22 +2953,48 @@ public class ProjectRepoService {
      */
     public void initEmptyForReceive(long projectId) {
         requireVersionRecordingSupported(projectId);
-        if (isInitialized(projectId)) return;
+        RepoState state = RepoState.inspect(gitDir(projectId), MAIN_BRANCH);
+        if (state.kind() == RepoState.Kind.READY) return;
+        if (state.kind() == RepoState.Kind.INCOMPLETE_UNSAFE) {
+            incompleteRepository(projectId, state);   // logged; left as it is (the old code was a no-op here too)
+            return;
+        }
         try {
-            Files.createDirectories(workTree(projectId));
-            Files.createDirectories(gitDir(projectId).getParent());
-            Repository repo = new FileRepositoryBuilder()
-                    .setGitDir(gitDir(projectId).toFile())
-                    .setWorkTree(workTree(projectId).toFile())
-                    .build();
-            repo.create();
-            org.eclipse.jgit.lib.RefUpdate head = repo.updateRef(Constants.HEAD);
-            head.link("refs/heads/" + MAIN_BRANCH);
-            repo.close();
+            if (state.kind() == RepoState.Kind.ABSENT) {
+                Files.createDirectories(workTree(projectId));
+                Files.createDirectories(gitDir(projectId).getParent());
+                Repository repo = new FileRepositoryBuilder()
+                        .setGitDir(gitDir(projectId).toFile())
+                        .setWorkTree(workTree(projectId).toFile())
+                        .build();
+                repo.create();
+                org.eclipse.jgit.lib.RefUpdate head = repo.updateRef(Constants.HEAD);
+                head.link("refs/heads/" + MAIN_BRANCH);
+                repo.close();
+            } else {
+                // An interrupted init (or an earlier prepare): empty, so it becomes the receive target in place.
+                verifyIdentity(projectId);
+                completeEmptyLayout(projectId, false);
+            }
+            markAwaitingFirstPush(projectId);
             stampIdentity(projectId);
+        } catch (VersionException e) {
+            throw e;
         } catch (Exception e) {
             throw new VersionException("初始化云端仓库失败: project=" + projectId, e);
         }
+    }
+
+    /**
+     * {@link RepoState.Kind#AWAITING_FIRST_PUSH}: auto-enable must never give this repository a commit of its own
+     * (the sharer's first push would have no common ancestor). Meaningless once the main branch exists.
+     */
+    private void markAwaitingFirstPush(long projectId) throws Exception {
+        var config = new org.eclipse.jgit.storage.file.FileBasedConfig(
+                gitDir(projectId).resolve("config").toFile(), org.eclipse.jgit.util.FS.DETECTED);
+        config.load();
+        config.setBoolean(RepoIdentityGuard.SECTION, null, RepoState.KEY_AWAITING_FIRST_PUSH, true);
+        config.save();
     }
 
     /** 从云端整仓克隆（gitDir/workTree 分离布局与 init 一致）。 */
