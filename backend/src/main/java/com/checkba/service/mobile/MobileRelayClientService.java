@@ -814,12 +814,18 @@ public class MobileRelayClientService {
     static final int CONNECTION_LOST_AFTER = 5;
     /**
      * Accounts that have had a photo, video or recording from a phone in this device's inbox, kept on disk
-     * (SHA-256 of the website account id, one per line). Only those accounts are told about a broken connection:
+     * (SHA-256 of a device secret plus the website account id, one per line). Only those accounts are told about a broken connection:
      * an account that never used the phone app must not see the item at all. Office/WPS add-in document mirrors
      * come through the same inbox and do not count. A separate file so older builds still read mobile-relay.json.
      */
     private final Path phoneUseFile;
     private Set<String> phoneUseAccounts;
+    /**
+     * Random secret created on this device the first time phone use is recorded, mixed into every line so the
+     * same account gives different lines on different devices. Kept next to the flag file; never sent anywhere.
+     */
+    private final Path phoneUseSaltFile;
+    private String phoneUseSalt;
 
     public synchronized Map<String, Object> receiveStatus(String projectKey) {
         resetReceiptsForAccount();
@@ -864,20 +870,44 @@ public class MobileRelayClientService {
      * sign-in (each one issues a new awdk_ key), so it is only the fallback for a connection saved before the
      * account id was recorded.
      */
-    private String phoneUseKey() {
+    private String phoneUseKey(boolean createSalt) {
+        String salt = phoneUseSalt(createSalt);
+        if (salt == null) return null;
         String accountId = accountService.currentAccountIdOrNull();
-        if (accountId != null) return sha256("account:" + accountId);
+        if (accountId != null) return sha256(salt + "account:" + accountId);
         String fingerprint = accountService.accountFingerprintOrNull();
-        return fingerprint == null ? null : sha256("key:" + fingerprint);
+        return fingerprint == null ? null : sha256(salt + "key:" + fingerprint);
+    }
+
+    /** The device secret; created only when recording (a lookup without one has nothing to match). */
+    private String phoneUseSalt(boolean create) {
+        if (phoneUseSalt != null) return phoneUseSalt;
+        try {
+            if (Files.exists(phoneUseSaltFile)) {
+                String stored = Files.readString(phoneUseSaltFile).trim();
+                if (!stored.isEmpty()) return phoneUseSalt = stored;
+            }
+            if (!create) return null;
+            byte[] secret = new byte[32];
+            new java.security.SecureRandom().nextBytes(secret);
+            String fresh = HexFormat.of().formatHex(secret);
+            Files.createDirectories(phoneUseSaltFile.getParent());
+            Files.writeString(phoneUseSaltFile, fresh);
+            AccountService.restrictPermissions(phoneUseSaltFile);
+            return phoneUseSalt = fresh;
+        } catch (IOException e) {
+            log.warn("手机同步：手机使用记录密钥读写失败 {}", phoneUseSaltFile, e);
+            return null;
+        }
     }
 
     private synchronized boolean usedPhone() {
-        String key = phoneUseKey();
+        String key = phoneUseKey(false);
         return key != null && phoneUseAccounts().contains(key);
     }
 
     private synchronized void recordPhoneUse() {
-        String key = phoneUseKey();
+        String key = phoneUseKey(true);
         if (key == null || !phoneUseAccounts().add(key)) return;
         try {
             Files.createDirectories(phoneUseFile.getParent());
@@ -976,6 +1006,7 @@ public class MobileRelayClientService {
         this.desktopRefHandler = desktopRefHandler;
         this.stateFile = Path.of(stateDir, "mobile-relay.json");
         this.phoneUseFile = Path.of(stateDir, "mobile-receive-used");
+        this.phoneUseSaltFile = Path.of(stateDir, "mobile-receive-used.salt");
     }
 
     // ==================== 周期任务 ====================

@@ -26,6 +26,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -720,6 +721,26 @@ class MobileRelayClientHttpTest {
         var other = service();
         pollTimes(other, 5);
         assertEquals(false, other.receiveStatus("42").get("connectionLost"), "a different account never used it");
+    }
+
+    @Test
+    void phoneUseLinesAreSaltedPerDeviceAndStillMatchAfterARestart(@TempDir Path otherHome) throws Exception {
+        when(accountService.currentAccountIdOrNull()).thenReturn("acct-1");
+        statusFixture("42");
+        service().pollInbox();
+        track(new MobileRelayClientService(true, true, baseUrl, "https://www.aiworkdeck.com", otherHome.toString(),
+                accountService, localIdentityService, projectRepository, projectFileService, storageServiceFactory,
+                projectAiMessageService, desktopRefHandler)).pollInbox();
+        List<String> here = Files.readAllLines(stateDir.resolve("mobile-receive-used"));
+        List<String> there = Files.readAllLines(otherHome.resolve("mobile-receive-used"));
+        assertEquals(1, here.size());
+        assertEquals(1, there.size());
+        assertNotEquals(here, there, "the same account must not give the same line on two devices");
+        inboxJson = "[]";
+        dropInboxConnections.set(1000);
+        var restarted = service();
+        pollTimes(restarted, 5);
+        assertEquals(true, restarted.receiveStatus("42").get("connectionLost"), "same home after a restart still matches");
     }
 
     @Test
