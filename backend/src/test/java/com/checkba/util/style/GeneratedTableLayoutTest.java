@@ -216,4 +216,41 @@ class GeneratedTableLayoutTest {
         assertNotNull(hr.getPPr().getPBdr().getBottom(), "应有下边框");
         assertEquals(0, hr.getPPr().getInd().getFirstLine().intValue());
     }
+
+    static boolean rowKeepsWithNext(Tr tr) {
+        for (Tc tc : cells(tr)) {
+            for (Object o : tc.getContent()) {
+                if (XmlUtils.unwrap(o) instanceof P p) {
+                    if (p.getPPr() == null || p.getPPr().getKeepNext() == null || !p.getPPr().getKeepNext().isVal()) return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    @Test
+    @DisplayName("不到半页的表整张不拆：除最后一行外每行段落 keepNext")
+    void shortTableKeptTogether() throws Exception {
+        List<Tr> rs = rows(firstTable(render(RISK_TABLE)));
+        for (int i = 0; i < rs.size() - 1; i++) assertTrue(rowKeepsWithNext(rs.get(i)), "第 " + i + " 行应 keepNext");
+        assertFalse(rowKeepsWithNext(rs.get(rs.size() - 1)), "最后一行不 keepNext，否则表连着后文");
+    }
+
+    @Test
+    @DisplayName("超过半页的表照常可拆，但表头带前两行、最后两行在一起，不留单行")
+    void longTableAvoidsLoneRows() throws Exception {
+        StringBuilder md = new StringBuilder("| 序号 | 说明 |\n|---|---|\n");
+        for (int i = 1; i <= 40; i++) {
+            md.append("| ").append(i).append(" | 被告主张原告未在约定期限内修复设备，需核实往来邮件与维修记录，确认通知是否送达及其内容。 |\n");
+        }
+        List<Tr> rs = rows(firstTable(render(md.toString())));
+        int n = rs.size();
+        assertEquals(41, n);
+        assertTrue(rowKeepsWithNext(rs.get(0)), "表头");
+        assertTrue(rowKeepsWithNext(rs.get(1)), "第一行正文与第二行一起");
+        assertFalse(rowKeepsWithNext(rs.get(2)), "中间行可以断开");
+        assertFalse(rowKeepsWithNext(rs.get(n / 2)), "中间行可以断开");
+        assertTrue(rowKeepsWithNext(rs.get(n - 2)), "倒数第二行带上最后一行");
+        assertFalse(rowKeepsWithNext(rs.get(n - 1)));
+    }
 }

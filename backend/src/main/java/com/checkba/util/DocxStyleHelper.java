@@ -836,13 +836,25 @@ public class DocxStyleHelper {
         // 行不跨页（cantSplit）；估算高过三分之一页的行除外——整行挪到下一页会留下大片空白
         long lineTwips = Math.round(Math.max(cellPt * 1.3, 12) * 20);
         long rowExtra = cellPadding + Math.round(cellPt * 0.4 * 20);
+        long[] heights = new long[rows.size()];
+        long tableHeight = 0;
+        if (widths != null) {
+            for (int ri = 0; ri < rows.size(); ri++) {
+                heights[ri] = TableLayout.estimateRowHeight(cellTextsOf(rows.get(ri)), widths, cellPt, cellPadding, lineTwips, rowExtra);
+                tableHeight += heights[ri];
+            }
+        }
+        // 行与行连在一起（行内段落 keepNext，Word/LibreOffice 的通行做法）：不到半页的表整张不拆，放不下就整张移到下一页；
+        // 更长的表照常断开，但表头带前两行正文、最后两行在一起，不在断处留下孤零零的一行
+        boolean wholeTable = widths != null && tableHeight <= textHeight / 2;
+        int last = rows.size() - 1;
         for (int ri = 0; ri < rows.size(); ri++) {
             Tr tr = rows.get(ri);
             boolean isHeader = ri < headerRows;
-            if (widths != null && TableLayout.estimateRowHeight(cellTextsOf(tr), widths, cellPt, cellPadding,
-                    lineTwips, rowExtra) <= textHeight / 3) {
+            if (widths != null && heights[ri] <= textHeight / 3) {
                 addRowFlag(tr, "cantSplit");
             }
+            boolean keepWithNextRow = ri < last && (wholeTable || ri <= headerRows || ri == last - 1);
             if (isHeader && header != null && Boolean.TRUE.equals(header.bool("repeatOnEachPage"))) {
                 addRowFlag(tr, "tblHeader");
             }
@@ -864,6 +876,11 @@ public class DocxStyleHelper {
                     cb.setLeft(DocxStyleWriter.border(ci == 0 ? outside : insideV));
                     cb.setRight(DocxStyleWriter.border(ci == cells.size() - 1 ? outside : insideV));
                     tcPrOf(tc).setTcBorders(cb);
+                }
+                if (keepWithNextRow) {
+                    for (Object po : tc.getContent()) {
+                        if (XmlUtils.unwrap(po) instanceof P p) pPrOf(p).setKeepNext(F.createBooleanDefaultTrue());
+                    }
                 }
             }
         }
