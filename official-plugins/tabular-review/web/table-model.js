@@ -562,14 +562,46 @@
     return { before: b, after: a, cutBefore: b.length < origB && nl < 0, cutAfter: a.length < origA && nl2 < 0 };
   }
 
+  /** 硬换行后开始新条款的行（与 clauseLabel 认的编号一致）；只有标题、没有正文的行（第七条 违约责任 / 10. ASSIGNMENT） */
+  const CLAUSE_START = /^[ \t\u3000]*(?:第[一二三四五六七八九十百零〇两\d]{1,6}[条章节]|(?:Clause|Section|Article|CLAUSE|SECTION|ARTICLE)[ \t]+\d|\d{1,2}(?:\.\d{1,2}){1,3}[.)]?[ \t]+(?=[A-Z])|\d{1,2}\.[ \t]+(?=[A-Z][A-Z]+\b))/;
+  const HEADING_LINE = /^[ \t\u3000]*(?:第[一二三四五六七八九十百零〇两\d]{1,6}[条章节][ \t\u3000]*[^\s，。；：,.;:]{0,15}|(?:(?:Clause|Section|Article|CLAUSE|SECTION|ARTICLE)[ \t]+)?\d{1,2}(?:\.\d{1,2}){0,3}[.):]?[ \t]+[A-Z][A-Z \t&,'-]*|[A-Z][A-Z \t&'-]{2,})[ \t\u3000]*$/;
   /**
-   * 右侧栏的原文段落：PDF 文字层每行都有硬换行，先接上再按句子截（按换行截会在引文后面只剩半句，film r2 #16）；
-   * 引文本身没到句末时，后文至少接到句末，存下的引文被截短时整句也看得见。返回 { before, match, after, cutBefore, cutAfter }。
+   * PDF 的前后文只接上引文所在的句子：前文往回接到上一个句末、空行或标题行为止（标题不接进正文），
+   * 后文只在引文没到句末时跨行，接到第一个句末为止、不跨进下一条（review-2414 #3）。返回 { before, after, cut }。
+   */
+  function softLines(before, match, after) {
+    const END = /[。！？；.!?;]/;
+    const bl = before.split(/\r?\n/);
+    let i = bl.length - 1;
+    while (i > 0) {
+      const prev = bl[i - 1].trim();
+      if (!prev || END.test(prev.slice(-1)) || HEADING_LINE.test(prev) || CLAUSE_START.test(bl[i])) break;
+      i--;
+    }
+    const al = after.split(/\r?\n/);
+    let j = 0;
+    if (!END.test(match.replace(/[\s"'”’）)]+$/, '').slice(-1))) {
+      while (j + 1 < al.length && !END.test(al.slice(0, j + 1).join('')) && al[j + 1].trim() && !CLAUSE_START.test(al[j + 1])) j++;
+    }
+    let a = al.slice(0, j + 1).join('\n');
+    const k = a.search(END);
+    let cut = false;
+    if (k >= 0) { cut = /\S/.test(a.slice(k + 1).split(/\r?\n/)[0]); a = a.slice(0, k + 1); }
+    return { before: bl.slice(i).join('\n'), after: a, cut };
+  }
+
+  /**
+   * 右侧栏的原文段落：PDF 文字层每行都有硬换行，只接上引文所在句子的那几行再按句子截（按换行截会在引文后面只剩半句，film r2 #16；
+   * 全部接上会把标题接进正文、前后文漏到别的条款，review-2414 #3）；引文本身没到句末时，后文至少接到句末。
+   * 返回 { before, match, after, cutBefore, cutAfter }。
    */
   function passageParts(data, soft) {
     const d = data || {};
     let before = String(d.before || ''); let match = String(d.match || ''); let after = String(d.after || '');
+    let softCut = false;
     if (soft) {
+      const sl = softLines(before, match, after);
+      before = sl.before; after = sl.after; softCut = sl.cut;
       const edge = (x, left, right) => {
         let s = joinBreaks(x);
         if (/^[ \t]*\r?\n/.test(x)) { s = s.replace(/^\s+/, ''); if (left && s && !(CJK.test(left) && CJK.test(s.charAt(0)))) s = ' ' + s; }
@@ -582,6 +614,7 @@
       before = b; match = m; after = a;
     }
     const c = trimContext(before, after);
+    if (softCut) c.cutAfter = true;
     const END = /[。！？；.!?;]/;
     if (!END.test(match.replace(/[\s"'”’）)]+$/, '').slice(-1)) && !END.test(c.after)) {
       // 引文停在句子中间：后文接到第一个句末（最多 300 字）

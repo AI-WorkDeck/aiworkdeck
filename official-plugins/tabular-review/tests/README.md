@@ -25,11 +25,13 @@ cd frontend && npm run check:locales
 - `film-r2.test.mjs`：真机录制第 2 轮：「加一列」在栏底（#14）、按下保存不夺焦点且重画不换掉修改框（#12）、换筛选后右侧栏跟上（#9）、
   筛选中修改 / 运行不增删行并写「有 N 行有变化」（#13 / #15）、PDF 引文接到句末（#16）、导出菜单的文件与格子单位（#17）、
   导出位置写「第 10.1 条」、表头与列名一致、列宽（#19）、设置页标题与 `extract.estimate`（#4 / #5）、`ui.openSettings`（#7）。
+- `review-2414.test.mjs`：PR #2414 复核：筛选中宿主发 `files.changed` 不增删行、不关修改框（#1）；老宿主「打开 OCR 设置」回过 `unknown_method` 记进插件 KV（按 `context.capabilities` 区分），重开面板也不再出现（#2）；
+  PDF 原文段落标题不接进正文、前后文不漏到别的条款（#3）；预估只在 `invalid_params` / `permission_denied` 时记成没有（#4）；收起「加一列」焦点回到按钮（#5）。
 - `film-r2-layout.test.mjs`：#14 的真排版检查（无头 Chrome，1440×900 与 1440×700 下整张「加一列」表单不用滚动就看得见）；没设 `CHROME_PATH` 时跳过。
 - `grid-virtual.test.mjs`：300 份 × 20 列挂上的格子不超过 1,500 个，滚动换行，单行更新不重建整表。
 - `model.test.mjs`：纯逻辑（SHA-256、运行范围、归类、条款位置、迁移、docx）。
 - `lib/fake-host.mjs`：内存里的假宿主（`docs.*` / `extract.*` / `ai.*` / `files.*` / `storage.*`），形状照 PLUGIN_SPEC §8.4 与 contract-changes；
-  默认是新宿主（`extract.estimate`、`ui.openSettings`、`run.tableCost`、`cost.ocr` / `tableCost.ocr`、`tableCost.excludedRuns`、`files.download` 网页版回复），`tableCost: false` 模拟老宿主，`ocr: false` 模拟 #2409 之前的宿主，`excludedRuns: n` 模拟别的币种的运行，`download: 'saved' | 'cancelled' | 'failed'` 模拟桌面另存为的结局。
+  `host.emit('files.changed')` 触发面板用 `events.on` 登记的处理函数；默认是新宿主（`extract.estimate`、`ui.openSettings`、`run.tableCost`、`cost.ocr` / `tableCost.ocr`、`tableCost.excludedRuns`、`files.download` 网页版回复），`tableCost: false` 模拟老宿主，`ocr: false` 模拟 #2409 之前的宿主，`excludedRuns: n` 模拟别的币种的运行，`download: 'saved' | 'cancelled' | 'failed'` 模拟桌面另存为的结局。
 
 ## 无头浏览器截图（真插件 + 假宿主，走真实的 postMessage 桥）
 

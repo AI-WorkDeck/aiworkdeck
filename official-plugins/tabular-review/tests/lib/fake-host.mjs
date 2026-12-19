@@ -335,8 +335,11 @@ export function createFakeHost(opts = {}) {
     throw bridgeError('unknown_method', 'Unknown method: ' + method)
   }
 
+  const listeners = new Map() // 事件名 → Set(handler)：sdkFor 的 events.on 登记，emit 触发（宿主的 files.changed 等）
   return {
-    call, step, log, docs, runs, tables, opts: o,
+    call, step, log, docs, runs, tables, opts: o, listeners,
+    /** 宿主推送事件（窗口回到前台、SSE refresh_files 时宿主发 files.changed） */
+    emit(name, payload) { (listeners.get(name) || new Set()).forEach((fn) => fn(payload)) },
     /** 后端重启：所有活动运行标为 interrupted（不自动继续） */
     interrupt() { for (const r of runs.values()) if (ACTIVE.includes(r.status)) stopUnfinished(r, 'interrupted') },
     /** 调用额度用完（contract-changes 17/18）：正在读的文件只答出第一列，其余格与没开始的文件都是 not_read + model_error；状态 partial，run.error 说明原因 */
@@ -382,7 +385,7 @@ export function sdkFor(host, context) {
     call,
     files: { list: async () => (await call('files.list')).files, read: (path) => call('files.read', { path }) },
     storage: { get: async (key) => (await call('storage.get', { key })).value, set: (key, value) => call('storage.set', { key, value }) },
-    events: { on() { return () => {} } },
+    events: { on(name, fn) { if (!host.listeners) return () => {}; if (!host.listeners.has(name)) host.listeners.set(name, new Set()); host.listeners.get(name).add(fn); return () => host.listeners.get(name).delete(fn) } },
     theme: { get: () => ({ mode: context.theme || 'light', tokens: {} }), onChange() { return () => {} } },
     ui: { toast: (message) => call('ui.toast', { message }), openFile: (path) => call('ui.openFile', { path }) }
   }

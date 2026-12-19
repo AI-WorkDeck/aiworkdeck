@@ -95,6 +95,8 @@
     await loadFiles();
     await refreshAi();
     try { const r = await window.awd.storage.get('rate'); if (r && r.centsPerCall > 0 && r.currency) S.rate = r; } catch (e) { /* 没记过单价 */ }
+    // 这台设备上的宿主回过 ui.openSettings unknown_method：宿主能力表没变就不再给按钮（review-2414 #2）
+    try { const n = await window.awd.storage.get('noOpenSettings'); if (n && n.caps === hostCaps()) S.noOpenSettings = true; } catch (e) { /* 没记过 */ }
     await migrateLegacy();
     if (S.tables.length) {
       let last = null;
@@ -104,7 +106,8 @@
     } else {
       openSetup(null);
     }
-    try { window.awd.events.on('files.changed', () => { loadFiles().then(() => { if (S.phase === 'grid') renderGridRows(); else if (S.phase === 'setup') render(); }); }); } catch (e) { /* 旧宿主没有事件通道 */ }
+    // 宿主在窗口回到前台、刷新文件时发 files.changed：有筛选时同数据变化一样不增删行、不关修改框（review-2414 #1）
+    try { window.awd.events.on('files.changed', () => { loadFiles().then(() => { if (S.phase === 'grid') { if (viewFrozen()) refreshAfterData(new Set(S.rows.map((r) => r.fileId))); else renderGridRows(); } else if (S.phase === 'setup') render(); }); }); } catch (e) { /* 旧宿主没有事件通道 */ }
   }
 
   async function loadFiles() {
@@ -1499,6 +1502,8 @@
       if (r && r.calls > 0 && r.cents != null && isFinite(r.cents) && r.currency) res = { calls: +r.calls, cents: +r.cents, currency: r.currency };
     } catch (e) {
       if (e && e.code === 'unknown_method') { EST.off = true; return; }
+      // 只有参数 / 权限错才记成这组选择没有预估；超时、额度等临时错误不记，下次画设置页再问（review-2414 #4）
+      if (!e || (e.code !== 'invalid_params' && e.code !== 'permission_denied')) return;
     }
     EST.key = key; EST.res = res;
     if (S.phase === 'setup' && setupEstKey() === key) renderSetupFoot();
@@ -1672,7 +1677,7 @@
       case 'delCol': return delCol(d.col);
       case 'addCol': return addCol();
       case 'addColOpen': S.addingCol = true; S.focusAfter = '#nc-name'; return renderSide();
-      case 'addColClose': S.addingCol = false; return renderSide();
+      case 'addColClose': S.addingCol = false; S.focusAfter = '[data-act="addColOpen"]'; return renderSide();
       case 'addFiles': S.panel = 'add'; S.addSel = new Set(); renderTop(); return renderSide();
       case 'addRun': return addFiles([...(S.addSel || [])]);
       case 'openOcr': return openOcrSettings();
@@ -1701,11 +1706,16 @@
     S.setup.adding = false; S.draftCol = null;
     renderSetup();
   }
+  /** 宿主握手给的能力表（宿主升级后通常会变）：记下的「没有 ui.openSettings」只对同一份能力表有效 */
+  function hostCaps() { return JSON.stringify((window.awd.context && window.awd.context.capabilities) || []); }
   /** 打开宿主设置里的扫描件识别（OCR）一项；宿主没有 ui.openSettings 时收起按钮，只留说明（film r2 #7） */
   async function openOcrSettings() {
     try { await window.awd.call('ui.openSettings', { section: 'ocr' }); }
     catch (e) {
-      if (e && e.code === 'unknown_method') { S.noOpenSettings = true; if (grid) grid.setRows(S.rows); renderSide(); toast(t('panel.file.ocrHint')); }
+      if (e && e.code === 'unknown_method') {
+        S.noOpenSettings = true; if (grid) grid.setRows(S.rows); renderSide(); toast(t('panel.file.ocrHint'));
+        try { window.awd.storage.set('noOpenSettings', { caps: hostCaps() }).then(null, () => {}); } catch (x) { /* 存不下就只管这次 */ }
+      }
       else toast(errText(e));
     }
   }
@@ -1763,7 +1773,7 @@
       if (S.menu) { closeMenu(); return; }
       if (S.editing) { S.editing = false; S.draftShort = null; renderSide(); return focusGrid(); }
       if (S.editQ) { S.editQ = null; return renderSide(); }
-      if (S.addingCol && S.panel === 'questions') { S.addingCol = false; return renderSide(); }
+      if (S.addingCol && S.panel === 'questions') { S.addingCol = false; S.focusAfter = '[data-act="addColOpen"]'; return renderSide(); }
       if (S.renaming) { S.renaming = false; return renderTop(); }
       if (S.panel) { S.panel = null; renderTop(); renderSide(); return focusGrid(); }
       return;
