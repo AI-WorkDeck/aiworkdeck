@@ -185,7 +185,7 @@ public class VersionLifecycleService {
                     Attempt recorded = attempts.get(projectId);
                     if (recorded != null && clock.getAsLong() < recorded.nextAt()) return;
                     if (inspectOnly) inspectOnly(projectId);
-                    else com.checkba.service.AppLanguageScope.run(lang, () -> autoEnableNow(projectId, userId, userName));
+                    else com.checkba.service.AppLanguageScope.run(lang, () -> autoEnableNow(projectId, userId, userName, true));
                 } finally {
                     inFlight.remove(projectId);
                 }
@@ -209,19 +209,36 @@ public class VersionLifecycleService {
      * 而且只有 e2e 才抓得到：本进程内单跑任一条路径都是绿的。
      */
     void autoEnableNow(long projectId, Long userId, String userName) {
+        autoEnableNow(projectId, userId, userName, false);
+    }
+
+    private void autoEnableNow(long projectId, Long userId, String userName, boolean respectBackoff) {
         try {
             sessionService.runLocked(projectId, () -> {
                 if (repoService.isInitialized(projectId)) {
                     attempts.remove(projectId);
                     return;
                 }
+                // request() 的判断挡不住「被拒之前就已排队」的任务：打开文件夹时导入的变更信号先派出异步任务，
+                // 随后同步建基线才被护栏拒绝。排队的任务不能再重估——既会重复遍历大目录，结论一旦不同
+                // 还会在打开返回之后往律师的文件夹写 .awd/（CI run 49933135412 的 @TempDir 清理失败）。
+                // A refusal below replaces this project's attempt: a stale one (e.g. "our young staging lock may heal")
+                // would keep the versions view saying CHECKING until restart.
+                if (refusedTooLarge.contains(projectId)) {
+                    attempts.remove(projectId);
+                    return;
+                }
+                long now = clock.getAsLong();
+                Attempt previous = attempts.get(projectId);
+                // Two attempts can pass the pre-lock check before either fails (e.g. an async AutoEnableRequest
+                // queued during openLocalFolder racing with autoEnableAfterLocalImport): re-check backoff under
+                // the repository lock so the waiting caller does not immediately run a second attempt.
+                if (respectBackoff && previous != null && now < previous.nextAt()) return;
                 // dev-board#2536: "initialised" is the main branch. An empty repository left by an interrupted
                 // first init falls through and is completed in place; the team server's repository waiting for
                 // the first push is never given a commit; one that holds something is left alone (logged once).
                 RepoState state = repoService.inspectRepository(projectId);
                 String fingerprint = fingerprint(projectId, state);
-                long now = clock.getAsLong();
-                Attempt previous = attempts.get(projectId);
                 if (previous != null && !fingerprint.equals(previous.fingerprint())) previous = null;   // it changed
                 if (previous != null && previous.failures() >= MAX_AUTOMATIC_ATTEMPTS) {
                     attempts.put(projectId, new Attempt(previous.failures(), now + RECHECK_MILLIS, fingerprint, state.kind()));
@@ -235,18 +252,17 @@ public class VersionLifecycleService {
                     recordUnsafe(projectId, state, fingerprint, now);
                     return;
                 }
-                // request() 的判断挡不住「被拒之前就已排队」的任务：打开文件夹时导入的变更信号先派出异步任务，
-                // 随后同步建基线才被护栏拒绝。排队的任务不能再重估——既会重复遍历大目录，结论一旦不同
-                // 还会在打开返回之后往律师的文件夹写 .awd/（CI run 49933135412 的 @TempDir 清理失败）。
-                if (refusedTooLarge.contains(projectId)) return;
                 Project project = projectRepository.findById(projectId).orElse(null);
                 if (project == null) return;      // 事务还没提交/项目已删：下一个信号再说
-                if (project.isLooseFileWorkspace()) return;
-                if (Boolean.TRUE.equals(project.getVersionOptOut())) {
+                // Loose files: recorded like an opt-out, so a status read does not queue a new check every time.
+                if (project.isLooseFileWorkspace() || Boolean.TRUE.equals(project.getVersionOptOut())) {
                     attempts.put(projectId, new Attempt(0, now + RECHECK_MILLIS, fingerprint, state.kind()));
                     return;
                 }
-                if (!withinGuardrail(projectId)) return;
+                if (!withinGuardrail(projectId)) {
+                    attempts.remove(projectId);
+                    return;
+                }
                 String author = authorName(userId, userName, project);
                 try {
                     sessionService.enableVersionRecording(projectId,
@@ -302,9 +318,15 @@ public class VersionLifecycleService {
                     attempts.remove(projectId);
                     return;
                 }
+                if (refusedTooLarge.contains(projectId)) {
+                    attempts.remove(projectId);
+                    return;
+                }
+                long now = clock.getAsLong();
+                Attempt previous = attempts.get(projectId);
+                if (previous != null && now < previous.nextAt()) return;
                 RepoState state = repoService.inspectRepository(projectId);
                 String fingerprint = fingerprint(projectId, state);
-                long now = clock.getAsLong();
                 if (state.kind() == RepoState.Kind.INCOMPLETE_UNSAFE) recordUnsafe(projectId, state, fingerprint, now);
                 else attempts.put(projectId, new Attempt(0, now + RECHECK_MILLIS, fingerprint, state.kind()));
             });
@@ -366,7 +388,7 @@ public class VersionLifecycleService {
         // too, so one open does not attempt twice; the next open after the wait retries (dev-board#2536).
         Attempt recorded = attempts.get(projectId);
         if (recorded != null && clock.getAsLong() < recorded.nextAt()) return;
-        autoEnableNow(projectId, userId, null);
+        autoEnableNow(projectId, userId, null, true);
     }
 
     record CoreBaselinePolicy(String skipReason, String authorName, String authorEmail) {}
@@ -407,6 +429,7 @@ public class VersionLifecycleService {
     private boolean withinGuardrail(long projectId, long additionalBytes) {
         if (additionalBytes > maxBytes) {
             refusedTooLarge.add(projectId);
+            attempts.remove(projectId);
             return false;
         }
         Path root;
@@ -420,6 +443,7 @@ public class VersionLifecycleService {
         Estimate est = estimate(root, maxBytes - additionalBytes, maxFiles);
         if (!est.exceeded()) return true;
         refusedTooLarge.add(projectId);
+        attempts.remove(projectId);
         log.info("项目文件夹过大，不自动开启版本记录（律师仍可在版本记录面板手动开启）: "
                 + "project={}, 已扫描={}字节/{}个文件, 上限={}字节/{}个文件",
                 projectId, est.bytes(), est.files(), maxBytes, maxFiles);

@@ -70,6 +70,23 @@ test('closing the panel stops the asking', async () => {
   assert.equal(timers.length, 0)
 })
 
+test('a new project starts without the previous project\'s asks', async () => {
+  let calls = 0
+  const { vm, timers, options } = setup(() => { calls += 1; return { enabled: false, notStartedReason: 'CHECKING' } })
+  await vm.refresh()
+  for (let i = 0; i < 31; i++) { timers.shift().fn(); await new Promise((r) => setImmediate(r)) }
+  assert.equal(vm.checkingPolls, 32)
+  assert.equal(timers.length, 1)
+  const seqBefore = vm.refreshSeq
+  vm.projectId = 8
+  options.watch.projectId.call(vm, 8, 7)
+  assert.equal(vm.checkingTimer, null)
+  assert.equal(vm.checkingPolls, 0)
+  assert.equal(vm.refreshSeq, seqBefore + 1, 'an in-flight refresh for the previous project is ignored')
+  timers.shift().fn(); await new Promise((r) => setImmediate(r))
+  assert.equal(calls, 32, 'the old project\'s timer does not ask again')
+})
+
 test('no turn-on prompt while checking', () => {
   assert.match(source, /v-else-if="!enabled && notStartedReason === 'CHECKING'"[^>]*>\{\{ \$t\('version\.loadingHistory'\) \}\}<\/view>/)
 })

@@ -563,16 +563,35 @@ public class ProjectRepoService {
 
     /** Write {@code text} to the exact name {@code via} and move it over {@code target}. */
     private static void replaceThrough(Path git, String via, String target, String text) throws IOException {
+        replaceThrough(git, via, target, text, (channel, bytes) -> {
+            while (bytes.hasRemaining()) channel.write(bytes);
+        }, Files::deleteIfExists);
+    }
+
+    interface RepairWrite { void write(FileChannel channel, ByteBuffer bytes) throws IOException; }
+    interface RepairDelete { void delete(Path path) throws IOException; }
+
+    /** Test seam: the write and the cleanup delete are injectable (e.g. a full disk). */
+    static void replaceThrough(Path git, String via, String target, String text,
+                               RepairWrite write, RepairDelete delete) throws IOException {
         Path tmp = git.resolve(via);
-        try (var channel = FileChannel.open(tmp, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
-            try {
-                ByteBuffer bytes = ByteBuffer.wrap(text.getBytes(StandardCharsets.UTF_8));
-                while (bytes.hasRemaining()) channel.write(bytes);
+        boolean created = false;
+        try {
+            try (var channel = FileChannel.open(tmp, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
+                created = true;
+                write.write(channel, ByteBuffer.wrap(text.getBytes(StandardCharsets.UTF_8)));
                 channel.force(true);
-            } catch (IOException e) {
-                Files.deleteIfExists(tmp);   // e.g. a full disk: do not strand a truncated file of ours
-                throw e;
             }
+        } catch (IOException e) {
+            if (!created) throw e;   // not ours (e.g. it already existed): leave it
+            // e.g. a full disk: do not strand a truncated file of ours. The channel is closed by now: Windows
+            // refuses to delete an open file, and that refusal would hide the original error.
+            try {
+                delete.delete(tmp);
+            } catch (IOException cleanup) {
+                e.addSuppressed(cleanup);
+            }
+            throw e;
         }
         Files.move(tmp, git.resolve(target), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
     }
