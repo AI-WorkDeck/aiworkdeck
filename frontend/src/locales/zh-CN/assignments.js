@@ -39,6 +39,7 @@ export default {
   lastRun: {
     never: '还没运行过',
     running: '正在运行',
+    waiting: '有 {count} 份新文件，稍后开始',
     at: '上次 {time}',
     failedAt: '上次没有完成 {time}',
     failed: '上次没有完成',
@@ -56,6 +57,10 @@ export default {
   },
   notice: {
     done: '交办完成：{title}',
+    waitingOne: '收到新文件“{name}”，交办稍后开始',
+    waitingMany: '收到 {count} 份新文件，交办稍后开始',
+    unreadableOne: '没能读取“{name}”，这份文件没有处理',
+    unreadableMany: '有 {count} 份文件没能读取，没有处理',
     failed: '交办没有完成：{title}',
   },
   entry: {
@@ -72,6 +77,7 @@ export default {
     scheduled: '计划于 {time}',
     pausedNote: '这条交办已暂停。可以在 AI 面板的“交办”里恢复。',
     waitingFiles: '另有 {count} 份新文件排在下一次运行',
+    unreadableFiles: '另有 {count} 份文件没能读取，没有处理，各有一条单独的回报',
     loadFailed: '内容没有加载出来。',
   },
 }

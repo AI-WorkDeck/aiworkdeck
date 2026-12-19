@@ -71,7 +71,24 @@ public class AgentOrchestrator {
      */
     static final Set<String> ASSIGNMENT_RUN_TOOLS = Set.of("extract_file_text", "list_attached_files", "review_files",
             "memory_list", "memory_read", "memory_search");
-    static final String ASSIGNMENT_RUN_TOOL_REFUSAL = "Error: a standing-instruction run can only read this project's files and memory.";
+    /**
+     * 交办运行里模型会收到的拒绝（拍摄走查 B）：模型会把拒绝原话写进交给律师的文件，所以只说一句白话，按这次运行的语言，
+     * 不带工具名、模式名、英文内部词（实测写出过「项目文件搜索工具在当前 Ask 模式下不可用」）。普通对话不变。
+     */
+    static String assignmentRunRefusal(boolean otherMatter) {
+        return otherMatter
+                ? LangText.of("这份文件不属于本项目，这次运行不能读取。请只用本项目的文件完成。",
+                        "This file is not in this matter, so this run cannot read it. Please finish using this matter's files.")
+                : LangText.of("这次运行不能使用这个工具，请只用已读到的文件完成。",
+                        "This tool is not available for this run; please finish using the files you have already read.");
+    }
+
+    static final String ASK_MODE_TOOL_REFUSAL = "Error: ASK mode permits only read-only attachment, memory and version inspection tools.";
+
+    /** 问答模式拒掉一个工具时回给模型的话：交办运行用白话（见 {@link #assignmentRunRefusal}），普通对话照旧。 */
+    static String askModeRefusal(boolean assignmentRun) {
+        return assignmentRun ? assignmentRunRefusal(false) : ASK_MODE_TOOL_REFUSAL;
+    }
     /** 交办运行里记忆工具只读本项目（复审 12c）：team / firm / 个人空间一律拒绝，不读这件事以外的记忆。 */
     static final Set<String> ASSIGNMENT_MEMORY_TOOLS = Set.of("memory_list", "memory_read", "memory_search");
 
@@ -2001,10 +2018,11 @@ public class AgentOrchestrator {
         if (standingRefusal != null) {
             return new ToolRegistry.ToolResult(standingRefusal, toolRegistry.resolve(toolName).orElse(null), true);
         }
-        if (guard != null && guard.assignmentRun && (!assignmentRunAllows(toolName, argsJson)
+        boolean allowedTool = guard == null || !guard.assignmentRun || assignmentRunAllows(toolName, argsJson);
+        if (guard != null && guard.assignmentRun && (!allowedTool
                 || !assignmentRunFileInMatter(toolName, argsJson, projectId))) {
             log.info("[Assignment] conv={} refused tool {} outside the standing-instruction allowlist", conversationId, toolName);
-            ToolRegistry.ToolResult refused = new ToolRegistry.ToolResult(ASSIGNMENT_RUN_TOOL_REFUSAL,
+            ToolRegistry.ToolResult refused = new ToolRegistry.ToolResult(assignmentRunRefusal(allowedTool),
                     toolRegistry.resolve(toolName).orElse(null), false);
             guard.noteToolResult(toolName, refused.success());
             return refused;
@@ -2191,7 +2209,32 @@ public class AgentOrchestrator {
                 }
             }
         }
+        // 交办运行：失败回执里点了别的工具名或模式名（如 review_files 找不到文件夹时让去调 doc_list_project_files），
+        // 换成一句白话，免得模型去找用不了的工具、或把这些词写进文件（拍摄走查 B）
+        if (guard != null && guard.assignmentRun && !result.success() && result.found()
+                && leaksInternals(result.output())) {
+            result = new ToolRegistry.ToolResult(assignmentRunToolError(), result.tool(), result.found(), result.userNotice());
+        }
         return result;
+    }
+
+    private static final java.util.regex.Pattern TOOL_NAME = java.util.regex.Pattern.compile("\\b[a-z]+(?:_[a-z]+)+\\b");
+    private static final java.util.regex.Pattern MODE_WORD = java.util.regex.Pattern.compile("(?i)\\b(?:ask|plan|agent)\\s+mode\\b|(?:Ask|ASK|Agent|Plan|PLAN)\\s*模式");
+
+    /** 失败回执里有没有交办运行用不了的工具名、或模式名。 */
+    static boolean leaksInternals(String output) {
+        if (output == null) return false;
+        if (MODE_WORD.matcher(output).find()) return true;
+        java.util.regex.Matcher m = TOOL_NAME.matcher(output);
+        while (m.find()) {
+            if (!ASSIGNMENT_RUN_TOOLS.contains(m.group())) return true;
+        }
+        return false;
+    }
+
+    static String assignmentRunToolError() {
+        return LangText.of("错误：这一步没能完成。请用已读到的文件完成，没读到的在正文里写明。",
+                "Error: this step could not be done. Please finish using the files you have already read, and say in the document which ones you could not read.");
     }
 
     /**
@@ -3918,7 +3961,7 @@ public class AgentOrchestrator {
                         result = replyTagCallCorrection(req.name());
                         success = false;
                     } else if (agentMode == AgentMode.ASK && !askAllows(req.name())) {
-                        result = "Error: ASK mode permits only read-only attachment, memory and version inspection tools.";
+                        result = askModeRefusal(guard != null && guard.assignmentRun);
                         success = false;
                     } else if (agentMode == AgentMode.PLAN && !toolRegistry.isReadOnlyTool(req.name())) {
                         result = PLAN_MODE_TOOL_REFUSAL;
@@ -4139,7 +4182,7 @@ public class AgentOrchestrator {
                         result = call.parseError();
                         xmlToolSuccess = false;
                     } else if (agentMode == AgentMode.ASK && !askAllows(call.toolName())) {
-                        result = "Error: ASK mode permits only read-only attachment, memory and version inspection tools.";
+                        result = askModeRefusal(guard != null && guard.assignmentRun);
                         xmlToolSuccess = false;
                     } else if (agentMode == AgentMode.PLAN && !toolRegistry.isReadOnlyTool(call.toolName())) {
                         result = PLAN_MODE_TOOL_REFUSAL;

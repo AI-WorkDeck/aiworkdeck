@@ -253,9 +253,23 @@ public class AssignmentService {
      * 律师亲手点的重试（retry:）不撤。撤掉的运行占着的文件放回「没见过」。返回撤掉的条数。
      */
     public int closeQueued(Long assignmentId) {
-        int closed = runs.deleteQueuedExceptRetries(assignmentId);
-        if (closed > 0 && seen != null) seen.deleteOrphaned(assignmentId);
-        return closed;
+        // 两步删除放进一个事务（复审 R14-1）：撤掉了运行、却没放回它占着的文件，就会留下挂着已不存在运行的见过行。
+        // 没有事务管理器时（单测）照旧两步；万一留下了，扫描时按没见过处理并清掉（见 AssignmentEngine.sweep）
+        java.util.function.Supplier<Integer> both = () -> {
+            int closed = runs.deleteQueuedExceptRetries(assignmentId);
+            if (closed > 0 && seen != null) seen.deleteOrphaned(assignmentId);
+            return closed;
+        };
+        org.springframework.transaction.support.TransactionTemplate t = tx;
+        Integer closed = t == null ? both.get() : t.execute(status -> both.get());
+        return closed == null ? 0 : closed;
+    }
+
+    private org.springframework.transaction.support.TransactionTemplate tx;
+
+    @Autowired(required = false)
+    void setTransactionManager(org.springframework.transaction.PlatformTransactionManager transactions) {
+        this.tx = transactions == null ? null : new org.springframework.transaction.support.TransactionTemplate(transactions);
     }
 
     static boolean costPause(String reason) {
@@ -322,6 +336,8 @@ public class AssignmentService {
         String key = "retry:" + old.getId();
         var existing = runs.findByAssignmentIdAndIdempotencyKey(a.getId(), key);
         if (existing.isPresent()) return existing.get();
+        // 「没能读取」的那条：先读一遍那份文件。还读不到就不排运行、不调模型，这一条原样留着（不多出第二条）
+        if (AssignmentTexts.UNREADABLE.equals(old.getFailureCode())) requireReadableAgain(old);
         AssistantAssignmentRun fresh = new AssistantAssignmentRun();
         fresh.setAssignmentId(a.getId());
         fresh.setProjectId(old.getProjectId());
@@ -339,6 +355,25 @@ public class AssignmentService {
         runs.updateDecision(old.getId(), AssistantAssignmentRun.IGNORED);
         runs.markRead(old.getId(), now());
         return fresh;
+    }
+
+    private void requireReadableAgain(AssistantAssignmentRun old) {
+        ProjectFile f = null;
+        String name = old.getFailureMessage() == null ? "" : old.getFailureMessage();
+        try {
+            JsonNode first = old.getTriggerDetail() == null ? null : JSON.readTree(old.getTriggerDetail()).path("files").path(0);
+            if (first != null && first.hasNonNull("id") && files != null) f = files.findById(first.get("id").asLong()).orElse(null);
+        } catch (Exception ignored) {
+            // 坏的触发记录：按文件不在处理
+        }
+        if (f == null || Boolean.TRUE.equals(f.getIsDeleted()) || !Objects.equals(f.getProjectId(), old.getProjectId())) {
+            throw new IllegalArgumentException(LangText.of("“" + name + "”已不在这个项目里。", "\"" + name + "\" is no longer in this project."));
+        }
+        java.util.function.Predicate<ProjectFile> check = readable;
+        if (check == null || !check.test(f)) {
+            throw new IllegalArgumentException(LangText.of("仍然读不到“" + f.getName() + "”。请确认文件能正常打开后再试。",
+                    "\"" + f.getName() + "\" still cannot be read. Check that the file opens, then try again."));
+        }
     }
 
     public boolean canRetry(AssistantAssignmentRun r, AssistantAssignment a) {
@@ -380,13 +415,25 @@ public class AssignmentService {
                 && (spent.unconfirmedRuns() > 0 || spent.pending() || spent.estimate()));
         m.put("spentMonth", s);
         m.put("lastRun", lastRun(a));
+        // 新文件已经进来、还在等它落定（约 15 秒不再变化）才开跑：列表与 AI 面板据此先说一句（拍摄走查 F1）
+        m.put("waitingFiles", safeWaitingFiles(a));
         m.put("nextFireAt", a.getNextFireAt());
         m.put("createdAt", a.getCreatedAt());
         return m;
     }
 
+    private Map<String, Object> safeWaitingFiles(AssistantAssignment a) {
+        try {
+            return waitingFilesView(a);
+        } catch (RuntimeException e) {
+            return null;   // 只是一句提示，读不到不影响列表
+        }
+    }
+
     private Map<String, Object> lastRun(AssistantAssignment a) {
         List<AssistantAssignmentRun> running = runs.findByAssignmentIdAndStatus(a.getId(), AssistantAssignmentRun.RUNNING);
+        // 已入队、等派发（至多 3 秒）的那条也算在跑：文件落定之后不会有一段「既不在等、也不在跑」的空档
+        if (running.isEmpty()) running = runs.findByAssignmentIdAndStatus(a.getId(), AssistantAssignmentRun.QUEUED);
         AssistantAssignmentRun r = !running.isEmpty() ? running.get(0)
                 : runs.findFirstByAssignmentIdAndStatusInOrderByFinishedAtDesc(a.getId(), TERMINAL).orElse(null);
         if (r == null) return null;
@@ -406,6 +453,8 @@ public class AssignmentService {
         m.put("triggerLabel", triggerLabel(r, a));
         // 这次运行后面还排着几份新文件（每次最多读 20 份，走查 W5），详情页据此写「另有 N 份新文件排在下一次运行」
         m.put("waitingFiles", waiting(r));
+        // 这一批里读不到、各有一条「没能读取」回报的文件份数（复审 F14-3，与列表摘要同一个数）
+        m.put("unreadableFiles", AssistantAssignmentRun.SUCCEEDED.equals(r.getStatus()) ? unreadableInBatch(r) : 0);
         m.put("assignmentState", a == null ? null : a.getState());
         m.put("assignmentPausedReason", a == null ? null : a.getPausedReason());
         m.put("projectId", r.getProjectId());
@@ -501,15 +550,157 @@ public class AssignmentService {
     }
 
     /** 回报里的那句话：成功是「做了什么」，失败是原因。 */
-    public static String entryBody(AssistantAssignmentRun r) {
+    public String entryBody(AssistantAssignmentRun r) {
         if (AssistantAssignmentRun.FAILED.equals(r.getStatus())) {
             return AssignmentTexts.failure(r.getFailureCode(), r.getFailureMessage());
         }
         String did = r.getDid() == null ? "" : r.getDid();
-        int later = waiting(r);
-        if (later <= 0 || !AssistantAssignmentRun.SUCCEEDED.equals(r.getStatus())) return did;
-        String note = AssignmentTexts.waitingNote(later);
-        return did.isBlank() ? note : did + (did.endsWith("\n") ? "" : "\n") + note;
+        if (!AssistantAssignmentRun.SUCCEEDED.equals(r.getStatus())) return did;
+        int later = waiting(r), unread = unreadableInBatch(r);
+        StringBuilder out = new StringBuilder(did);
+        if (later > 0) appendLine(out, AssignmentTexts.waitingNote(later));
+        if (unread > 0) appendLine(out, AssignmentTexts.unreadableNote(unread));
+        return out.toString();
+    }
+
+    private static void appendLine(StringBuilder out, String line) {
+        if (out.length() > 0 && out.charAt(out.length() - 1) != '\n') out.append('\n');
+        out.append(line);
+    }
+
+    /**
+     * 这次运行那一批里读不到、没等它的文件，有几份已记为「没能读取」（各有一条单独的回报，两边的数一致）。
+     * 还在试的不算：等它真的放弃了、那条回报出来了，这里才算上。
+     */
+    int unreadableInBatch(AssistantAssignmentRun r) {
+        try {
+            JsonNode detail = r.getTriggerDetail() == null ? null : JSON.readTree(r.getTriggerDetail());
+            if (detail == null || !detail.path(AssignmentEngine.HELD).isArray()) return 0;
+            int n = 0;
+            for (JsonNode uid : detail.path(AssignmentEngine.HELD)) {
+                if (runs.findByAssignmentIdAndIdempotencyKey(r.getAssignmentId(), AssignmentEngine.UNREADABLE_KEY + uid.asText()).isPresent()) n++;
+            }
+            return n;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    /** uid 一次最多带这么多个进 IN 查询。 */
+    private static final int SEEN_CHUNK = 500;
+
+    /**
+     * 新文件交办此刻还没见过的新文件（dev-board#2509 拍摄走查 F1）：与引擎扫描同一个候选口径——行号水位之后的、
+     * 不在 AI 助手文件夹、不是交办自己产出 / 空白新建、不是脱敏恢复包、有内容、这件交办还没见过的。按进来的先后排。
+     * 只查库，不读文件、不算哈希。
+     */
+    public List<ProjectFile> unseenNewFiles(AssistantAssignment a) {
+        return scanNewFiles(a).candidates();
+    }
+
+    /** 一份文件现在读不读得到（引擎装上，按内容算哈希）。没装时按读不到处理。 */
+    private volatile java.util.function.Predicate<ProjectFile> readable;
+
+    void useReadabilityCheck(java.util.function.Predicate<ProjectFile> check) {
+        this.readable = check;
+    }
+
+    /**
+     * 一次新文件扫描的结果。candidates：要读的；settledThrough：从水位起连续「已了结」的最后一行 id（没有可推进的为 null），
+     * 水位可以推进到这里，之后的扫描不再取这些行。
+     */
+    record NewFileScan(List<ProjectFile> candidates, Long settledThrough, boolean orphans) {}
+
+    /**
+     * 只越过进来超过这么久的行。行号在插入时就分配、提交时才看得见：导入整个文件夹是一个事务，提交前它的行看不见，
+     * 期间进来的另一份文件（行号更大）先跑完、先了结。水位若立刻越过它，那批行提交后就再也不会被读到。
+     * 等一小时，只有开着超过一小时的导入事务还会漏；稳态下每轮取回的只是最近一小时进来的行（通常 0 到几行）。
+     */
+    static final java.time.Duration WATERMARK_LAG = java.time.Duration.ofHours(1);
+
+    /**
+     * 水位之后的行逐行归类（拍摄走查 F1 复审：水位不前进，一年 5000 份文件后每 5 秒要重取、重查 5000 行）：
+     * <ul>
+     * <li>已了结、可越过：见过、且挂在已结束的运行上（SUCCEEDED / FAILED）或不挂运行（内容相同的副本）；
+     *     永远不算新文件的（AI 助手文件夹、交办自己的产出、空白新建、脱敏恢复包）；读不到、已放弃的也在这里：它见过、挂在一条「没能读取」的 FAILED 运行上。</li>
+     * <li>挡住：还没见过的候选（在等落定、在排队前）；见过但挂在排队中 / 在跑的运行上（暂停会撤掉它、放回「没见过」）；
+     *     还没有内容的（大小 0 或未知，之后可能写进内容）。</li>
+     * </ul>
+     * 只越过从水位起连续已了结、且进来超过 {@link #WATERMARK_LAG} 的那一段，挡住的那一行及之后都留着。
+     */
+    NewFileScan scanNewFiles(AssistantAssignment a) {
+        if (files == null || a == null || a.getProjectId() == null) return new NewFileScan(List.of(), null, false);
+        List<ProjectFile> rows = a.getFileWatermark() != null
+                ? files.findByProjectIdAndIsFolderFalseAndIsDeletedFalseAndIdGreaterThan(a.getProjectId(), a.getFileWatermark())
+                : files.findByProjectIdAndIsFolderFalseAndIsDeletedFalseAndCreatedAtAfter(a.getProjectId(), a.getActivatedAt());
+        if (rows == null || rows.isEmpty()) return new NewFileScan(List.of(), null, false);
+        rows = rows.stream().filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && !Boolean.TRUE.equals(f.getIsDeleted()))
+                .sorted(java.util.Comparator.comparing(ProjectFile::getId)).toList();
+        // uid → 它挂着的运行（null = 不挂运行）；一次 IN 查询（分批），再一次按 id 取这些运行的状态
+        Map<String, List<Long>> seenRuns = new java.util.HashMap<>();
+        if (seen != null) {
+            List<String> keys = rows.stream().map(AssignmentService::fileKey).distinct().toList();
+            for (int i = 0; i < keys.size(); i += SEEN_CHUNK) {
+                for (Object[] r : seen.findSeenRuns(a.getId(), keys.subList(i, Math.min(keys.size(), i + SEEN_CHUNK)))) {
+                    seenRuns.computeIfAbsent((String) r[0], k -> new ArrayList<>()).add((Long) r[1]);
+                }
+            }
+        }
+        Set<Long> runIds = new java.util.HashSet<>();
+        seenRuns.values().forEach(list -> list.stream().filter(Objects::nonNull).forEach(runIds::add));
+        Map<Long, String> status = new java.util.HashMap<>();
+        if (!runIds.isEmpty()) runs.findAllById(runIds).forEach(r -> status.put(r.getId(), r.getStatus()));
+        boolean anyUnseen = rows.stream().anyMatch(f -> !seenRuns.containsKey(fileKey(f)));
+        Set<Long> aiSubtree = anyUnseen ? com.checkba.service.AiAssistantFiles.subtreeIds(a.getProjectId(), files) : Set.of();
+        List<ProjectFile> candidates = new ArrayList<>();
+        LocalDateTime passable = now().minus(WATERMARK_LAG);
+        Long settledThrough = null;
+        boolean blocked = false;
+        boolean orphans = false;
+        for (ProjectFile f : rows) {
+            boolean settled;
+            List<Long> attached = seenRuns.get(fileKey(f));
+            if (attached != null) {
+                // 挂着已不存在的运行（复审 R14-1）：这一行按没见过算；全都是这种就当这份文件没见过
+                List<Long> live = attached.stream().filter(id -> id == null || status.containsKey(id)).toList();
+                if (live.size() != attached.size()) orphans = true;
+                attached = live.isEmpty() ? null : live;
+            }
+            if (attached != null) {
+                // 见过：只有挂着的运行都已结束（或不挂运行）才算了结；排队 / 在跑的还可能被暂停撤回
+                settled = attached.stream().allMatch(id -> id == null || TERMINAL.contains(status.get(id)));
+            } else if (aiSubtree.contains(f.getId()) || AssignmentEngine.underAssistantFolderByPath(f)
+                    || Objects.equals(f.getUserId(), AssignmentOutputs.AGENT_USER_ID)
+                    || AssignmentEngine.generatedOrBlank(f.getMetaJson()) || AssignmentEngine.sensitive(f)) {
+                settled = true;   // 永远不算新文件
+            } else if (f.getFileSize() == null || f.getFileSize() <= 0) {
+                settled = false;  // 还没有内容：之后写进内容就算新文件
+            } else {
+                candidates.add(f);
+                settled = false;
+            }
+            // 进来不到一小时的不越过（见 WATERMARK_LAG）；时间在未来的（时钟回拨）也不越过
+            if (settled && (f.getCreatedAt() == null || f.getCreatedAt().isAfter(passable))) settled = false;
+            if (!blocked && settled) settledThrough = f.getId();
+            else blocked = true;
+        }
+        return new NewFileScan(candidates, settledThrough, orphans);
+    }
+
+    /** 文件在「见过」表里的键：uid，没有 uid 的老行用 id。 */
+    static String fileKey(ProjectFile f) {
+        return f.getUid() == null || f.getUid().isBlank() ? "id:" + f.getId() : f.getUid();
+    }
+
+    /** 列表上的「有 N 份新文件，稍后开始」：只对生效中的新文件交办算，名字给前三个。 */
+    private Map<String, Object> waitingFilesView(AssistantAssignment a) {
+        if (!AssistantAssignment.ACTIVE.equals(a.getState()) || !AssistantAssignment.NEW_FILE.equals(a.getTriggerType())) return null;
+        List<ProjectFile> pending = unseenNewFiles(a);
+        if (pending.isEmpty()) return null;
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("count", pending.size());
+        m.put("names", pending.stream().limit(3).map(ProjectFile::getName).toList());
+        return m;
     }
 
     AssignmentCost cost() {

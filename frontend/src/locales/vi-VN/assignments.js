@@ -58,6 +58,7 @@ export default {
   lastRun: {
     never: "Chưa chạy lần nào",
     running: "Đang chạy",
+    waiting: "{count} tệp mới, sắp bắt đầu",
     at: "Lần trước {time}",
     failedAt: "Lần trước chưa hoàn tất, {time}",
     failed: "Lần trước chưa hoàn tất",
@@ -75,6 +76,10 @@ export default {
   },
   notice: {
     done: "Chỉ thị thường trực đã xong: {title}",
+    waitingOne: "Đã nhận tệp mới “{name}”. Chỉ thị thường trực sắp bắt đầu.",
+    waitingMany: "Đã nhận {count} tệp mới. Chỉ thị thường trực sắp bắt đầu.",
+    unreadableOne: "Không đọc được “{name}”, nên tệp này chưa được xử lý",
+    unreadableMany: "Không đọc được {count} tệp, nên chưa được xử lý",
     failed: "Chỉ thị thường trực chưa hoàn tất: {title}",
   },
   entry: {
@@ -91,6 +96,7 @@ export default {
     scheduled: "Dự kiến lúc {time}",
     pausedNote: "Chỉ thị thường trực này đang tạm dừng. Bạn có thể tiếp tục trong mục “Chỉ thị thường trực” của bảng AI.",
     waitingFiles: "Còn {count} tệp mới đang chờ lần chạy tiếp theo",
+    unreadableFiles: "Còn {count} tệp không đọc được và chưa được xử lý; mỗi tệp có mục riêng",
     loadFailed: "Không tải được nội dung.",
   },
 }

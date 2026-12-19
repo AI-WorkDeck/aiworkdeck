@@ -58,6 +58,7 @@ export default {
   lastRun: {
     never: "Belum pernah dijalankan",
     running: "Sedang dijalankan",
+    waiting: "{count} fail baharu, akan bermula sebentar lagi",
     at: "Kali terakhir {time}",
     failedAt: "Kali terakhir tidak selesai, {time}",
     failed: "Kali terakhir tidak selesai",
@@ -75,6 +76,10 @@ export default {
   },
   notice: {
     done: "Arahan tetap selesai: {title}",
+    waitingOne: "Fail baharu “{name}” diterima. Arahan tetap akan bermula sebentar lagi.",
+    waitingMany: "{count} fail baharu diterima. Arahan tetap akan bermula sebentar lagi.",
+    unreadableOne: "“{name}” tidak dapat dibaca, jadi tidak diproses",
+    unreadableMany: "{count} fail tidak dapat dibaca dan tidak diproses",
     failed: "Arahan tetap tidak selesai: {title}",
   },
   entry: {
@@ -91,6 +96,7 @@ export default {
     scheduled: "Dijadualkan pada {time}",
     pausedNote: "Arahan tetap ini dijeda. Anda boleh menyambungnya semula di bawah Arahan Tetap dalam panel AI.",
     waitingFiles: "{count} lagi fail baharu menunggu larian seterusnya",
+    unreadableFiles: "{count} fail lagi tidak dapat dibaca dan tidak diproses; setiap satu ada entri sendiri",
     loadFailed: "Butiran tidak dapat dimuatkan.",
   },
 }

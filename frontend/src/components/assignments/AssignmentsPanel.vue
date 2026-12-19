@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- 交办列表（dev-board#2509）：AI 面板顶部「交办」打开的下拉。纯行，不套卡片；行内动作收进「⋯」。 -->
 <template>
-  <div class="as-panel">
+  <div ref="panel" class="as-panel" tabindex="-1" :aria-label="$t('assignments.title')">
     <div class="as-head">{{ $t('assignments.title') }}</div>
     <div v-if="loading && !loaded" class="as-status" role="status">{{ $t('common.loading') }}</div>
     <div v-else-if="error && !items.length" class="as-error" role="alert">
@@ -18,16 +18,10 @@
           <p class="as-meta">
             <span v-if="stateText(item)" class="as-chip">{{ stateText(item) }}</span>
             <span>{{ triggerText(item) }}</span>
-            <span class="as-sep" aria-hidden="true">·</span>
-            <span :class="{ 'is-failed': lastRun(item).failed }">{{ lastRun(item).text }}</span>
-            <template v-if="monthText(item)">
-              <span class="as-sep" aria-hidden="true">·</span>
-              <span>{{ monthText(item) }}</span>
-            </template>
-            <template v-if="unconfirmedText(item)">
-              <span class="as-sep" aria-hidden="true">·</span>
-              <span>{{ unconfirmedText(item) }}</span>
-            </template>
+            <!-- Walk L3: each separator travels with the item after it, so a wrapped line never ends in a lone 「·」 -->
+            <span class="as-joined" :class="{ 'is-failed': lastRun(item).failed }"><span class="as-sep" aria-hidden="true">·</span>{{ lastRun(item).text }}</span>
+            <span v-if="monthText(item)" class="as-joined"><span class="as-sep" aria-hidden="true">·</span>{{ monthText(item) }}</span>
+            <span v-if="unconfirmedText(item)" class="as-joined"><span class="as-sep" aria-hidden="true">·</span>{{ unconfirmedText(item) }}</span>
           </p>
         </div>
         <component :is="'button'" type="button" class="as-more" :title="$t('assignments.more')" :aria-label="$t('assignments.more')"
@@ -82,6 +76,8 @@ const MENU_WIDTH = 152
 // While a row is running or queued the list re-reads itself this often (dev-board#2509), and stops when none is.
 const RUN_POLL_MS = 4000
 const isRunActive = item => ['RUNNING', 'QUEUED'].includes(item && item.lastRun && item.lastRun.status)
+// 拍摄走查 F1: new files arrived and wait to settle before the run starts (about 15 s).
+const waitingCount = item => (item && item.state === 'ACTIVE' && !isRunActive(item) && Number(item.waitingFiles && item.waitingFiles.count)) || 0
 // This month's spend already reached the cap: the backend pauses at the next trigger, the row says it now.
 const capReached = item => {
   const cap = Number(item && item.capCents), spent = item && item.spentMonth
@@ -117,18 +113,28 @@ export default {
     uni.$on('awd:assignments-changed', this._onChanged)
     // A background run ends by leaving an entry in the message center; nothing else tells this list.
     uni.$on('awd:message-center-changed', this._onMessages)
+    // A new file may make a row say 「有 1 份新文件，稍后开始」.
+    uni.$on('awd:files-changed', this._onChanged)
     window.addEventListener('focus', this._onFocus)
     window.addEventListener('keydown', this._onKey, true)
+    // 复审 F11-4: the chat under the list is inert while it is open, so focus moves into the list and goes back on close.
+    this._returnFocus = document.activeElement
+    if (this.$refs.panel && this.$refs.panel.focus) this.$refs.panel.focus()
     this.load()
   },
   beforeUnmount() {
     this._alive = false
     uni.$off('awd:assignments-changed', this._onChanged)
     uni.$off('awd:message-center-changed', this._onMessages)
+    uni.$off('awd:files-changed', this._onChanged)
     clearTimeout(this._pollTimer)
     window.removeEventListener('focus', this._onFocus)
     window.removeEventListener('keydown', this._onKey, true)
     setGlobalOverlay(false, this._overlayKey)
+    // The host lifts inert in the same update that removes this list: give focus back once that has happened.
+    const back = this._returnFocus
+    this._returnFocus = null
+    if (back && back !== document.body) setTimeout(() => { if (back.isConnected && !back.closest('[inert]')) back.focus() }, 0)
   },
   methods: {
     async load(quiet = false) {
@@ -153,10 +159,14 @@ export default {
     },
     schedulePoll() {
       clearTimeout(this._pollTimer)
-      if (this._alive && this.items.some(isRunActive)) this._pollTimer = setTimeout(() => this.load(true), RUN_POLL_MS)
+      if (this._alive && this.items.some(item => isRunActive(item) || waitingCount(item) > 0)) this._pollTimer = setTimeout(() => this.load(true), RUN_POLL_MS)
     },
     triggerText(item) { return triggerSentence(item.trigger, this.$t.bind(this)) },
-    lastRun(item) { return lastRunText(item.lastRun, this.$t.bind(this), getAppLanguage()) },
+    lastRun(item) {
+      const waiting = waitingCount(item)
+      if (waiting > 0) return { text: this.$t('assignments.lastRun.waiting', { count: waiting }, waiting), failed: false }
+      return lastRunText(item.lastRun, this.$t.bind(this), getAppLanguage())
+    },
     monthText(item) { return monthSpendText(item, this.$t.bind(this)) },
     // Runs counted at a stand-in estimate. Not repeated when the paused chip already says the cap rests on estimates.
     unconfirmedText(item) {
@@ -196,12 +206,29 @@ export default {
       if (next) { event.preventDefault(); next.focus() }
     },
     onKey(event) {
+      if (event.key === 'Tab') { this.onTab(event); return }
       if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return
       // The edit dialog (v-awd-modal) and the delete confirmation (AwdDialog) close themselves.
       if (this.editing || document.querySelector('.awd-dlg-mask')) return
       event.preventDefault(); event.stopPropagation()
       if (this.menu) this.closeMenu(true)
       else this.$emit('close')
+    },
+    // Walk L1: Tab stays inside the list. Without this the workbench's modal focus guard (utils/modalFocusGuard.js) sees
+    // the full-screen mask covering the editor and parks focus on the mask, so the row's ⋯ was never reachable.
+    // Handled in the window capture phase, before that guard (it yields to a prevented event).
+    onTab(event) {
+      if (event.isComposing || this.editing || document.querySelector('.awd-dlg-mask')) return
+      if (this.menu) { event.preventDefault(); this.closeMenu(true); return }
+      const root = this.$refs.panel
+      if (!root) return
+      const controls = [...root.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+        .filter(el => !el.disabled && el.getAttribute('aria-hidden') !== 'true')
+      event.preventDefault(); event.stopPropagation()
+      if (!controls.length) { root.focus(); return }
+      const at = controls.indexOf(document.activeElement)
+      const next = event.shiftKey ? controls[at <= 0 ? controls.length - 1 : at - 1] : controls[(at + 1) % controls.length]
+      next.focus()
     },
     runMenu(action) {
       const item = this.menuItem
@@ -280,6 +307,7 @@ export default {
 
 <style scoped>
 .as-panel { display: flex; flex-direction: column; min-height: 0; }
+.as-panel:focus { outline: none; }
 .as-head { padding: 6px 12px; background: var(--awd-bg); color: var(--awd-text-2); font-size: 11px; font-weight: 600; border-bottom: 1px solid var(--awd-border-subtle); }
 .as-status { padding: 10px 12px; color: var(--awd-text-3); font-size: 13px; }
 .as-error { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 12px; font-size: 12px; color: var(--awd-danger-text); }
@@ -294,7 +322,9 @@ export default {
 .as-instruction { margin: 1px 0 0; font-size: 12px; line-height: 1.5; color: var(--awd-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .as-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 5px; margin: 3px 0 0; font-size: 11px; line-height: 1.6; color: var(--awd-text-3); }
 .as-meta .is-failed { color: var(--awd-danger-text); }
-.as-sep { color: var(--awd-text-3); }
+.as-sep { color: var(--awd-text-3); margin-inline-end: 5px; }
+/* Walk L3: the separator and its item are one flex item, so they wrap together */
+.as-joined { display: inline; }
 .as-chip { padding: 0 6px; border-radius: 3px; background: var(--awd-surface-2); color: var(--awd-text-2); line-height: 16px; }
 .as-row:hover .as-chip { background: var(--awd-surface-3); }
 .as-more { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin: 0; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--awd-text-3); cursor: pointer; font: inherit; }

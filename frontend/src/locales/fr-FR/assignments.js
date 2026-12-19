@@ -58,6 +58,7 @@ export default {
   lastRun: {
     never: "Jamais exécutée",
     running: "En cours",
+    waiting: "{count} nouveau fichier, démarre sous peu | {count} nouveaux fichiers, démarre sous peu",
     at: "Dernière exécution {time}",
     failedAt: "La dernière exécution n’a pas abouti, {time}",
     failed: "La dernière exécution n’a pas abouti",
@@ -75,6 +76,10 @@ export default {
   },
   notice: {
     done: "Instruction permanente terminée : {title}",
+    waitingOne: "Nouveau fichier « {name} » reçu. L’instruction permanente démarre sous peu.",
+    waitingMany: "{count} nouveau fichier reçu. L’instruction permanente démarre sous peu. | {count} nouveaux fichiers reçus. L’instruction permanente démarre sous peu.",
+    unreadableOne: "Impossible de lire « {name} » : le fichier n’a pas été traité",
+    unreadableMany: "{count} fichier n’a pas pu être lu et n’a pas été traité | {count} fichiers n’ont pas pu être lus et n’ont pas été traités",
     failed: "L’instruction permanente n’a pas abouti : {title}",
   },
   entry: {
@@ -91,6 +96,7 @@ export default {
     scheduled: "Prévue le {time}",
     pausedNote: "Cette instruction permanente est en pause. Vous pouvez la reprendre dans « Instructions permanentes », dans le panneau IA.",
     waitingFiles: "{count} autre nouveau fichier attend la prochaine exécution | {count} autres nouveaux fichiers attendent la prochaine exécution",
+    unreadableFiles: "{count} autre fichier n’a pas pu être lu ni traité ; il a sa propre entrée | {count} autres fichiers n’ont pas pu être lus ni traités ; chacun a sa propre entrée",
     loadFailed: "Impossible de charger le contenu.",
   },
 }

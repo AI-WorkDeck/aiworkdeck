@@ -1376,7 +1376,7 @@
                       :key="activeFileLeft.id"
                       :version-spec="activeFileLeft.versionSpec"
                     />
-                    <MessageCenterPane v-else-if="activeFileLeft.tabType === 'message-center'" :current-project-id="projectId" :active-file-ids="messageActiveFileIds" :initial-conversation-id="activeFileLeft.messageFocus || ''" :initial-notice-id="activeFileLeft.noticeFocus || ''" :open-assignments="openAssignmentsList" :account-linked="accountConnected" :open-target="openMessageTarget" :invite-project="inviteMessageProject" :open-projects="openProjectsPane" />
+                    <MessageCenterPane v-else-if="activeFileLeft.tabType === 'message-center'" :current-project-id="projectId" :active-file-ids="messageActiveFileIds" :initial-conversation-id="activeFileLeft.messageFocus || ''" :initial-notice-id="activeFileLeft.noticeFocus || ''" :view-state="activeFileLeft" :open-assignments="openAssignmentsList" :account-linked="accountConnected" :open-target="openMessageTarget" :invite-project="inviteMessageProject" :open-projects="openProjectsPane" />
                     <DdClientWorkspace v-else-if="activeFileLeft.tabType === 'dd-client'" :navigation-target="activeFileLeft.ddClientTarget || null" />
                     <ClientAgentBuilder v-else-if="activeFileLeft.tabType === 'client-agent'" :project-id="projectId" />
                     <VaultWorkspace v-else-if="activeFileLeft.tabType === 'vault'" :navigation-target="activeFileLeft.vaultTarget || null" />
@@ -1684,7 +1684,7 @@
                       :key="activeFileRight.id"
                       :version-spec="activeFileRight.versionSpec"
                     />
-                    <MessageCenterPane v-else-if="activeFileRight.tabType === 'message-center'" :current-project-id="projectId" :active-file-ids="messageActiveFileIds" :initial-conversation-id="activeFileRight.messageFocus || ''" :initial-notice-id="activeFileRight.noticeFocus || ''" :open-assignments="openAssignmentsList" :account-linked="accountConnected" :open-target="openMessageTarget" :invite-project="inviteMessageProject" :open-projects="openProjectsPane" />
+                    <MessageCenterPane v-else-if="activeFileRight.tabType === 'message-center'" :current-project-id="projectId" :active-file-ids="messageActiveFileIds" :initial-conversation-id="activeFileRight.messageFocus || ''" :initial-notice-id="activeFileRight.noticeFocus || ''" :view-state="activeFileRight" :open-assignments="openAssignmentsList" :account-linked="accountConnected" :open-target="openMessageTarget" :invite-project="inviteMessageProject" :open-projects="openProjectsPane" />
                     <DdClientWorkspace v-else-if="activeFileRight.tabType === 'dd-client'" :navigation-target="activeFileRight.ddClientTarget || null" />
                     <ClientAgentBuilder v-else-if="activeFileRight.tabType === 'client-agent'" :project-id="projectId" />
                     <VaultWorkspace v-else-if="activeFileRight.tabType === 'vault'" :navigation-target="activeFileRight.vaultTarget || null" />
@@ -1970,7 +1970,9 @@
             <!-- Resize handle is still here in the outer container scope -->
             <!-- v-show 不是 v-if：AI 面板挂在 v-if 上时切走一次会丢掉整段会话状态，
                  $refs.chatInterface 也会消失（resolveChatInterface 靠它）。 -->
-            <view class="right-dock-body" v-show="rightPaneKey === 'ai'">
+            <!-- 复审 F11-4：交办列表铺满时，下面的对话整块 inert，Tab 进不去、按不到被盖住的确认按钮；关掉即恢复。
+                 写成 '' / null：Chromium 走 el.inert 属性，'' 为真、null 为假；没有该属性的环境走特性，null 即移除 -->
+            <view class="right-dock-body" v-show="rightPaneKey === 'ai'" :inert="showAssignmentsDrawer && assignmentsAvailable ? '' : null">
               <ChatInterface
                 v-if="hasProject"
                 ref="chatInterface"
@@ -1984,6 +1986,7 @@
                 :assignments-available="assignmentsAvailable"
                 :assignments-open="showAssignmentsDrawer"
                 :assignments-running="assignmentsRunning"
+                :assignments-waiting="assignmentWaitingText(assignmentsWaiting)"
                 :active-tab="currentActiveTab"
                 :active-tab-pane="focusedPane"
                 :active-selection="activeSelection"
@@ -2122,7 +2125,9 @@
             </view>
             <view v-if="showHistoryDrawer" class="dropdown-fixed-mask" @tap.stop="toggleHistoryDrawer"></view>
             <!-- 交办列表（dev-board#2509）：与历史下拉同一种浮层，仅桌面端正式项目 -->
-            <view v-if="showAssignmentsDrawer && assignmentsAvailable" class="ai-dropdown-panel" @tap.stop>
+            <!-- 拍摄走查 F3：交办是管理列表，打开时铺满 AI 面板头部以下（列表在上、下面是空白），不露出下面的对话；
+                 对话只是被盖住、没有卸载，关掉后原样回来（滚动位置不变） -->
+            <view v-if="showAssignmentsDrawer && assignmentsAvailable" class="ai-dropdown-panel is-sheet" @tap.stop>
                 <AssignmentsPanel :project-id="String(projectId)" @close="showAssignmentsDrawer = false" />
             </view>
             <view v-if="showAssignmentsDrawer && assignmentsAvailable" class="dropdown-fixed-mask" @tap.stop="showAssignmentsDrawer = false"></view>
@@ -3206,6 +3211,7 @@ export default {
       showHistoryDrawer: false,
       showAssignmentsDrawer: false,
       assignmentsRunning: false,
+      assignmentsWaiting: null,
       convMenu: { visible: false, chat: null, x: 0, y: 0 },
       loadingHistory: false,
       chatHistoryList: [],

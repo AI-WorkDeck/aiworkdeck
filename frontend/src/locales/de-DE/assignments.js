@@ -58,6 +58,7 @@ export default {
   lastRun: {
     never: "Noch nie ausgeführt",
     running: "Läuft",
+    waiting: "{count} neue Datei, startet gleich | {count} neue Dateien, startet gleich",
     at: "Zuletzt {time}",
     failedAt: "Zuletzt nicht abgeschlossen, {time}",
     failed: "Zuletzt nicht abgeschlossen",
@@ -75,6 +76,10 @@ export default {
   },
   notice: {
     done: "Daueranweisung erledigt: {title}",
+    waitingOne: "Neue Datei „{name}“ erhalten. Die Daueranweisung startet gleich.",
+    waitingMany: "{count} neue Datei erhalten. Die Daueranweisung startet gleich. | {count} neue Dateien erhalten. Die Daueranweisung startet gleich.",
+    unreadableOne: "„{name}“ konnte nicht gelesen werden und wurde nicht verarbeitet",
+    unreadableMany: "{count} Datei konnte nicht gelesen werden und wurde nicht verarbeitet | {count} Dateien konnten nicht gelesen werden und wurden nicht verarbeitet",
     failed: "Daueranweisung nicht abgeschlossen: {title}",
   },
   entry: {
@@ -91,6 +96,7 @@ export default {
     scheduled: "Geplant für {time}",
     pausedNote: "Diese Daueranweisung ist pausiert. Sie können sie im KI-Bereich unter „Daueranweisungen“ fortsetzen.",
     waitingFiles: "{count} weitere neue Datei wartet auf den nächsten Lauf | {count} weitere neue Dateien warten auf den nächsten Lauf",
+    unreadableFiles: "{count} weitere Datei konnte nicht gelesen werden und wurde nicht verarbeitet; sie hat einen eigenen Eintrag | {count} weitere Dateien konnten nicht gelesen werden und wurden nicht verarbeitet; jede hat einen eigenen Eintrag",
     loadFailed: "Der Inhalt konnte nicht geladen werden.",
   },
 }

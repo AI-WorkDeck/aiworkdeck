@@ -27,6 +27,8 @@ public final class AssignmentTexts {
     public static final String MODEL_GONE = "MODEL_GONE";
     /** 失败代码（不是暂停原因）：到了上限，其中有暂记的、还没确认费用的运行。暂停原因仍是 CAP。 */
     public static final String CAP_UNCONFIRMED = "CAP_UNCONFIRMED";
+    /** 失败代码：一份文件读不到，引擎放弃了（拍摄走查）。失败记录里存的是文件名。不调模型、不计费。 */
+    public static final String UNREADABLE = "UNREADABLE";
 
     private static final String[] DAYS_ZH = {"周一", "周二", "周三", "周四", "周五", "周六", "周日"};
     private static final String[] DAYS_EN = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
@@ -73,6 +75,13 @@ public final class AssignmentTexts {
                 count + " more new files are queued for the next run.");
     }
 
+    /** 成功的回报里补的那句：这一批里有几份文件读不到（各有一条「没能读取」的回报）。 */
+    public static String unreadableNote(int count) {
+        return LangText.of("另有 " + count + " 份文件没能读取，没有处理，各有一条单独的回报。",
+                count == 1 ? "1 more file could not be read and was not processed; it has its own entry."
+                        : count + " more files could not be read and were not processed; each has its own entry.");
+    }
+
     /** 失败回报的那句话。MODEL_ERROR / NEEDS_INPUT 带上运行时记下的原话。 */
     public static String failure(String code, String stored) {
         String detail = stored == null ? "" : stored.strip();
@@ -102,6 +111,8 @@ public final class AssignmentTexts {
                     "This ran for more than 15 minutes without finishing, so it was stopped.");
             case EMPTY -> LangText.of("AI 助手这次没有给出结果。", "The AI Assistant gave no result this time.");
             case SAVE_FAILED -> LangText.of("结果没能存成文件。", "The result could not be saved as a file.");
+            case UNREADABLE -> LangText.of("没能读取“" + detail + "”，这份文件没有处理。",
+                    "Could not read \"" + detail + "\", so this file was not processed.");
             case START_FAILED -> LangText.of("这次没能开始运行。下次触发时照常运行。",
                     "This could not start. It will run as usual next time.");
             case NEEDS_INPUT -> LangText.of("AI 助手需要你回答一个问题：", "The AI Assistant needs your answer: ")

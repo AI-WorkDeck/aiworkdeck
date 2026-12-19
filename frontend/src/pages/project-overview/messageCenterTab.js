@@ -7,7 +7,7 @@ import { isGlobalPlugin } from '../../utils/pluginViews.js'
 import { ACCOUNT_CHANGED_EVENT } from '../../utils/requireAccount.js'
 import { errorText } from '@/utils/errorToast.js'
 import { getAssignmentEntry, listAssignments } from '../../services/assignments.js'
-import { isFailedAssignmentNotice, messageBadgeCount, takeNewAssignmentNotices } from '../../utils/assignmentNotice.js'
+import { assignmentTriggerLabel, isFailedAssignmentNotice, isUnreadableAssignmentNotice, messageBadgeCount, takeNewAssignmentNotices } from '../../utils/assignmentNotice.js'
 import { showActionToast } from '../../utils/toast.js'
 
 // dev-board#2509: while a run of this matter is in flight the list is re-read this often, until none is.
@@ -18,6 +18,22 @@ const ASSIGNMENT_WATCH_POLL_MS = 4000
 const ASSIGNMENT_WATCH_WINDOW_MS = 2 * 60 * 1000
 const watchesNewFiles = row => row?.state === 'ACTIVE' && row?.trigger?.type === 'NEW_FILE'
 const isRunActive = row => ['RUNNING', 'QUEUED'].includes(row?.lastRun?.status)
+// 拍摄走查 F1: new files arrived for an active new-file instruction and wait to settle (about 15 s) before a run starts.
+const waitingOf = row => (row?.state === 'ACTIVE' && !isRunActive(row) && Number(row?.waitingFiles?.count) > 0) ? row.waitingFiles : null
+
+/** What the matter's instructions are waiting on, over its rows: { count, names } or null. */
+function assignmentWaiting(rows) {
+  if (!Array.isArray(rows)) return null
+  let count = 0
+  const names = []
+  for (const row of rows) {
+    const waiting = waitingOf(row)
+    if (!waiting) continue
+    count = Math.max(count, Number(waiting.count))
+    for (const name of Array.isArray(waiting.names) ? waiting.names : []) if (name && !names.includes(name)) names.push(name)
+  }
+  return count > 0 ? { count, names: names.slice(0, 3) } : null
+}
 
 export const messageCenterTabMethods = {
   startMessageCenterBadge() {
@@ -108,7 +124,11 @@ export const messageCenterTabMethods = {
       if (!this._assignmentNoticesSeen) this._assignmentNoticesSeen = new Set()
       const fresh = takeNewAssignmentNotices(result?.notifications, this._assignmentNoticesSeen, this._assignmentWatchSince || 0)
       if (!fresh.length) return
-      for (const notice of fresh.slice(0, 3)) this.announceAssignmentEntry(notice)
+      // Files the assistant could not read: one notice for the lot (twenty unreadable files are one batch, not twenty
+      // toasts); every other new entry is said as before, at most three.
+      const unreadable = fresh.filter(isUnreadableAssignmentNotice)
+      if (unreadable.length) this.announceUnreadable(unreadable)
+      for (const notice of fresh.filter(notice => !isUnreadableAssignmentNotice(notice)).slice(0, 3)) this.announceAssignmentEntry(notice)
       // The badge already counts the new entries; an open message center (its 待处理 tab otherwise waits for its own
       // 15 s poll, so it read one fewer than the badge) and an open 交办 list re-read now.
       uni.$emit('awd:message-center-changed')
@@ -119,6 +139,17 @@ export const messageCenterTabMethods = {
       if (tree && typeof tree.loadFiles === 'function') tree.loadFiles().then(() => this.syncOpenTabsFromFileTree && this.syncOpenTabsFromFileTree())
       else uni.$emit('awd:files-changed', { projectId })
     } catch (_) { /* The tree still refreshes on focus; a failed peek is not worth a message. */ }
+  },
+  announceUnreadable(notices) {
+    const name = assignmentTriggerLabel(notices[0])
+    showActionToast({
+      title: notices.length === 1 && name
+        ? this.$t('assignments.notice.unreadableOne', { name })
+        : this.$t('assignments.notice.unreadableMany', { count: notices.length }, notices.length),
+      icon: 'error',
+      duration: 6000,
+      onTap: () => this.openMessageCenterTab({ noticeId: notices[0].id }),
+    })
   },
   announceAssignmentEntry(notice) {
     const failed = isFailedAssignmentNotice(notice)
@@ -133,7 +164,7 @@ export const messageCenterTabMethods = {
   // Is a run of the open matter in flight? Drives the dot on the AI panel's 交办 button, and notices when it ends.
   async refreshAssignmentRuns() {
     clearTimeout(this._assignmentRunTimer)
-    if (this._messageBadgeStopped || !this.assignmentsAvailable) { this.assignmentsRunning = false; return }
+    if (this._messageBadgeStopped || !this.assignmentsAvailable) { this.assignmentsRunning = false; this.assignmentsWaiting = null; return }
     const projectId = String(this.projectId), serial = this._assignmentRunSerial = (this._assignmentRunSerial || 0) + 1
     let rows
     try { rows = await listAssignments(projectId) } catch (_) { return }
@@ -142,9 +173,32 @@ export const messageCenterTabMethods = {
     this._assignmentWatchesNewFiles = Array.isArray(rows) && rows.some(watchesNewFiles)
     const ended = this.assignmentsRunning && !running
     this.assignmentsRunning = running
+    this.noteAssignmentWaiting(running ? null : assignmentWaiting(rows))
     if (ended) { this.refreshMessageCenterBadge(); this.refreshFilesForAssignments() }
     if (running) this._assignmentRunTimer = setTimeout(() => this.refreshAssignmentRuns(), ASSIGNMENT_RUN_POLL_MS)
-    else if (Date.now() < (this._assignmentWatchUntil || 0)) this._assignmentRunTimer = setTimeout(() => this.refreshAssignmentRuns(), ASSIGNMENT_WATCH_POLL_MS)
+    // Still waiting for new files to settle: keep the fast rate so the dot turns to 「正在运行」 within seconds.
+    else if (this.assignmentsWaiting || Date.now() < (this._assignmentWatchUntil || 0)) this._assignmentRunTimer = setTimeout(() => this.refreshAssignmentRuns(), ASSIGNMENT_WATCH_POLL_MS)
+  },
+  // 拍摄走查 F1: new files are waiting to settle. The 交办 button shows it at once; one quiet notice per batch
+  // (the batch ends when its run starts or nothing waits any more), which opens the list.
+  noteAssignmentWaiting(waiting) {
+    const before = this.assignmentsWaiting
+    this.assignmentsWaiting = waiting
+    if (!waiting || before) return
+    showActionToast({
+      title: this.assignmentWaitingText(waiting),
+      icon: 'none',
+      duration: 5000,
+      onTap: () => this.openAssignmentsList(this.projectId),
+    })
+  },
+  // 「收到新文件「X」，交办稍后开始」 / 「收到 3 份新文件，交办稍后开始」: the notice and the 交办 button's tooltip.
+  assignmentWaitingText(waiting) {
+    if (!waiting) return ''
+    const name = waiting.names && waiting.names[0]
+    return waiting.count === 1 && name
+      ? this.$t('assignments.notice.waitingOne', { name })
+      : this.$t('assignments.notice.waitingMany', { count: waiting.count }, waiting.count)
   },
   // Read the list at the fast rate for the next two minutes (the 30 s tick stays the idle rate).
   watchAssignmentRuns() {

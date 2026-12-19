@@ -22,7 +22,9 @@ public class MessageCenterService {
     private static final Set<String> TARGET_KEYS = Set.of("kind","pluginId","view","recordId","projectId",
             "projectKey","conversationId","requestId","itemId","connectionId","triggerLabel",
             // 交办条目的来源行「来自 交办 · <交办标题>」（dev-board#2509）
-            "assignmentTitle");
+            "assignmentTitle",
+            // 交办「没能读取」的回报：同一批收成一条提示
+            "failureCode");
     private final MessageCenterNoticeRepository notices;
     private final UserRepository users;
     private final ProjectRepository projects;

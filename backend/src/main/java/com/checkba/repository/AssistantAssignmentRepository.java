@@ -27,6 +27,15 @@ public interface AssistantAssignmentRepository extends JpaRepository<AssistantAs
     int advanceSchedule(@Param("id") Long id, @Param("due") LocalDateTime due, @Param("next") LocalDateTime next,
                         @Param("now") LocalDateTime now);
 
+    /**
+     * 新文件水位前移（拍摄走查 F1 复审）：越过从旧水位起连续已了结的行，之后的扫描只取更新的行。
+     * 只在仍是 ACTIVE、且水位还是读到的那个值时写；不动 updatedAt（不是律师的改动）。
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
+    @Query("update AssistantAssignment a set a.fileWatermark=:to, a.version=coalesce(a.version, 0) + 1 "
+            + "where a.id=:id and a.state='ACTIVE' and a.fileWatermark=:from and :to > :from")
+    int advanceFileWatermark(@Param("id") Long id, @Param("from") Long from, @Param("to") Long to);
+
     /** 引擎暂停（上限 / 余额 / 登录 / 权限）：只暂停仍是 ACTIVE 的。 */
     @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
     @Query("update AssistantAssignment a set a.state='PAUSED', a.pausedReason=:reason, a.pausedAt=:now, a.updatedAt=:now, a.version=coalesce(a.version, 0) + 1 "

@@ -414,3 +414,96 @@ test('list: a row paused for no balance offers 充值 in its menu; others do not
   f.host.querySelectorAll('.as-more')[1].click(); await tick()
   assert.deepEqual(items(), ['恢复', '编辑', '删除'])
 })
+
+// 拍摄走查 F1: new files arrived and wait to settle; the row says so until the run starts, then 「正在运行」.
+test('list: a row with new files waiting says so until the run starts, and keeps polling', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const uni = fakeUni()
+  let rows = [row({ waitingFiles: { count: 1, names: ['被告答辩状.pdf'] } })]
+  let calls = 0
+  const f = mount(t, Panel(panelDeps({ listAssignments: async () => { calls++; return rows }, updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, uni)), { projectId: '3' })
+  await tick()
+  const meta = () => f.host.querySelector('.as-meta').textContent.replace(/\s+/g, ' ')
+  assert.ok(meta().includes('有 1 份新文件，稍后开始'), meta())
+  rows = [row({ waitingFiles: null, lastRun: { id: 9, status: 'QUEUED', finishedAt: null } })]
+  const before = calls
+  t.mock.timers.tick(4000); await tick()
+  assert.equal(calls, before + 1, 'a waiting row keeps the list polling')
+  assert.ok(meta().includes('正在运行') && !meta().includes('稍后开始'), meta())
+  // a paused instruction does not say it is waiting
+  rows = [row({ state: 'PAUSED', pausedReason: 'USER', waitingFiles: { count: 2, names: ['a.pdf', 'b.pdf'] } })]
+  uni.handlers.get('awd:files-changed')({ projectId: '3' }); await tick()
+  assert.ok(!meta().includes('稍后开始'), meta())
+})
+
+// 复审 F11-4: while the list covers the chat, the chat is inert (Tab cannot reach a hidden confirm button); focus moves
+// into the list and comes back to the 交办 button on close.
+test('list: the covered chat is inert while the list is open; focus moves in and comes back', async t => {
+  const page = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
+  const dock = page.match(/<view class="right-dock-body" v-show="rightPaneKey === 'ai'"([^>]*)>\s*<ChatInterface/)
+  assert.ok(dock, 'the chat dock body is found')
+  assert.match(dock[1], /:inert="showAssignmentsDrawer && assignmentsAvailable \? '' : null"/)
+  assert.match(page, /v-if="showAssignmentsDrawer && assignmentsAvailable" class="ai-dropdown-panel is-sheet"/, 'same condition as the sheet')
+  // Vue sets and lifts the attribute with the flag
+  const box = document.createElement('div'); document.body.append(box)
+  const open = Vue.ref(true)
+  const host = Vue.createApp({ render: () => Vue.h('div', { class: 'dock', inert: open.value ? '' : null }) }); host.mount(box)
+  assert.ok(box.querySelector('.dock').hasAttribute('inert'))
+  open.value = false; await tick()
+  assert.ok(!box.querySelector('.dock').hasAttribute('inert'))
+  host.unmount(); box.remove()
+
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const trigger = document.createElement('button'); document.body.append(trigger); trigger.focus()
+  const el = document.createElement('div'); document.body.append(el)
+  const app = Vue.createApp({ render: () => Vue.h(Panel(panelDeps({ listAssignments: async () => [row()], updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' }) })
+  app.config.globalProperties.$t = $t
+  app.directive('awd-modal', {})
+  app.mount(el); await tick()
+  assert.ok(document.activeElement.classList.contains('as-panel'), 'focus is in the list')
+  app.unmount(); t.mock.timers.tick(0)
+  assert.equal(document.activeElement, trigger, 'focus is back on the button that opened it')
+  el.remove(); trigger.remove()
+})
+
+// Walk L1: Tab from the open list lands on a control inside the list (each row's ⋯), never on the mask outside it.
+test('list: Tab and Shift+Tab cycle through the list controls', async t => {
+  const outside = document.createElement('div'); outside.className = 'dropdown-fixed-mask'; outside.tabIndex = -1; document.body.append(outside)
+  t.after(() => outside.remove())
+  const f = mount(t, Panel(panelDeps({ listAssignments: async () => [row(), row({ id: 6, title: '每周进展' })], updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
+  await tick()
+  const mores = [...f.host.querySelectorAll('.as-more')]
+  assert.equal(mores.length, 2)
+  assert.ok(document.activeElement.classList.contains('as-panel'))
+  const tab = shiftKey => { const e = new window.KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true }); window.dispatchEvent(e); return e }
+  const first = tab(false)
+  assert.ok(first.defaultPrevented, 'the browser and the modal focus guard do not move focus')
+  assert.equal(document.activeElement, mores[0], 'Tab lands on the first row ⋯')
+  tab(false); assert.equal(document.activeElement, mores[1])
+  tab(false); assert.equal(document.activeElement, mores[0], 'wraps inside the list')
+  tab(true); assert.equal(document.activeElement, mores[1], 'Shift+Tab goes backwards and wraps')
+  assert.ok(f.host.contains(document.activeElement) && document.activeElement !== outside)
+})
+
+// Review F14-3: the entry detail says how many files of the batch could not be read (same number as the list summary).
+test('entry: the detail says how many files of the batch could not be read', async t => {
+  const f = mount(t, Detail(entryDeps({ getAssignmentEntry: async () => baseEntry({ unreadableFiles: 2 }), decideAssignmentEntry: async () => ({}), retryAssignmentEntry: async () => ({}) }, fakeUni())), { notice })
+  await tick()
+  assert.ok(f.host.textContent.includes('另有 2 份文件没能读取，没有处理，各有一条单独的回报'), f.host.textContent)
+  const g = mount(t, Detail(entryDeps({ getAssignmentEntry: async () => baseEntry({ unreadableFiles: 0 }), decideAssignmentEntry: async () => ({}), retryAssignmentEntry: async () => ({}) }, fakeUni())), { notice })
+  await tick()
+  assert.ok(!g.host.textContent.includes('没能读取'))
+})
+
+// Walk L3: a separator always travels with the item after it, so a wrapped line never ends in a lone 「·」.
+test('list: every separator sits inside the item that follows it', async t => {
+  const rows = [row({ waitingFiles: { count: 1, names: ['被告答辩状.pdf'] } }), row({ id: 6, lastRun: { id: 9, status: 'FAILED', finishedAt: null }, spentMonth: { cents: 12, currency: 'USD', unconfirmedRuns: 2 } })]
+  const f = mount(t, Panel(panelDeps({ listAssignments: async () => rows, updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
+  await tick()
+  const seps = [...f.host.querySelectorAll('.as-sep')]
+  assert.ok(seps.length >= 4)
+  for (const sep of seps) {
+    assert.ok(sep.parentElement.classList.contains('as-joined'), sep.parentElement.outerHTML)
+    assert.equal(sep.parentElement.firstElementChild, sep)
+  }
+})

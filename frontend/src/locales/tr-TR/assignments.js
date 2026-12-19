@@ -58,6 +58,7 @@ export default {
   lastRun: {
     never: "Henüz çalışmadı",
     running: "Çalışıyor",
+    waiting: "{count} yeni dosya, birazdan başlıyor",
     at: "Son çalışma {time}",
     failedAt: "Son çalışma tamamlanmadı, {time}",
     failed: "Son çalışma tamamlanmadı",
@@ -75,6 +76,10 @@ export default {
   },
   notice: {
     done: "Kalıcı talimat tamamlandı: {title}",
+    waitingOne: "Yeni dosya “{name}” alındı. Kalıcı talimat birazdan başlıyor.",
+    waitingMany: "{count} yeni dosya alındı. Kalıcı talimat birazdan başlıyor.",
+    unreadableOne: "“{name}” okunamadı, bu yüzden işlenmedi",
+    unreadableMany: "{count} dosya okunamadı ve işlenmedi",
     failed: "Kalıcı talimat tamamlanmadı: {title}",
   },
   entry: {
@@ -91,6 +96,7 @@ export default {
     scheduled: "{time} için planlandı",
     pausedNote: "Bu kalıcı talimat duraklatıldı. Yapay zekâ panelindeki “Kalıcı Talimatlar” bölümünden sürdürebilirsiniz.",
     waitingFiles: "{count} yeni dosya daha sonraki çalışmayı bekliyor",
+    unreadableFiles: "{count} dosya daha okunamadı ve işlenmedi; her birinin ayrı bir kaydı var",
     loadFailed: "İçerik yüklenemedi.",
   },
 }

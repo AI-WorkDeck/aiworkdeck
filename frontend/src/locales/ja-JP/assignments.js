@@ -58,6 +58,7 @@ export default {
   lastRun: {
     never: "まだ実行されていません",
     running: "実行中",
+    waiting: "新しいファイル {count} 件、まもなく開始",
     at: "前回 {time}",
     failedAt: "前回は完了しませんでした {time}",
     failed: "前回は完了しませんでした",
@@ -75,6 +76,10 @@ export default {
   },
   notice: {
     done: "継続指示が完了しました：{title}",
+    waitingOne: "新しいファイル「{name}」を受け取りました。継続指示はまもなく始まります。",
+    waitingMany: "新しいファイル {count} 件を受け取りました。継続指示はまもなく始まります。",
+    unreadableOne: "「{name}」を読み取れなかったため、処理していません",
+    unreadableMany: "{count} 件のファイルを読み取れなかったため、処理していません",
     failed: "継続指示は完了しませんでした：{title}",
   },
   entry: {
@@ -91,6 +96,7 @@ export default {
     scheduled: "{time} に予定",
     pausedNote: "この継続指示は一時停止中です。AIパネルの「継続指示」から再開できます。",
     waitingFiles: "ほかに新しいファイル {count} 件が次回の実行を待っています",
+    unreadableFiles: "ほかに {count} 件のファイルを読み取れず、処理していません（それぞれ別の項目があります）",
     loadFailed: "内容を読み込めませんでした。",
   },
 }

@@ -58,6 +58,7 @@ export default {
   lastRun: {
     never: "Nog niet uitgevoerd",
     running: "Bezig",
+    waiting: "{count} nieuw bestand, start zo | {count} nieuwe bestanden, start zo",
     at: "Laatst {time}",
     failedAt: "Laatste keer niet afgerond, {time}",
     failed: "Laatste keer niet afgerond",
@@ -75,6 +76,10 @@ export default {
   },
   notice: {
     done: "Vaste opdracht klaar: {title}",
+    waitingOne: "Nieuw bestand ‘{name}’ ontvangen. De vaste opdracht start zo.",
+    waitingMany: "{count} nieuw bestand ontvangen. De vaste opdracht start zo. | {count} nieuwe bestanden ontvangen. De vaste opdracht start zo.",
+    unreadableOne: "‘{name}’ kon niet worden gelezen en is niet verwerkt",
+    unreadableMany: "{count} bestand kon niet worden gelezen en is niet verwerkt | {count} bestanden konden niet worden gelezen en zijn niet verwerkt",
     failed: "Vaste opdracht niet afgerond: {title}",
   },
   entry: {
@@ -91,6 +96,7 @@ export default {
     scheduled: "Gepland voor {time}",
     pausedNote: "Deze vaste opdracht is gepauzeerd. U kunt deze hervatten onder Vaste opdrachten in het AI-paneel.",
     waitingFiles: "Nog {count} nieuw bestand wacht op de volgende uitvoering | Nog {count} nieuwe bestanden wachten op de volgende uitvoering",
+    unreadableFiles: "Nog {count} bestand kon niet worden gelezen en is niet verwerkt; het heeft een eigen melding | Nog {count} bestanden konden niet worden gelezen en zijn niet verwerkt; elk heeft een eigen melding",
     loadFailed: "De inhoud kon niet worden geladen.",
   },
 }

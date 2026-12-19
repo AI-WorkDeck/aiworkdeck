@@ -58,6 +58,7 @@ export default {
   lastRun: {
     never: "Belum pernah dijalankan",
     running: "Sedang berjalan",
+    waiting: "{count} file baru, segera dimulai",
     at: "Terakhir {time}",
     failedAt: "Terakhir tidak selesai, {time}",
     failed: "Terakhir tidak selesai",
@@ -75,6 +76,10 @@ export default {
   },
   notice: {
     done: "Instruksi tetap selesai: {title}",
+    waitingOne: "File baru “{name}” diterima. Instruksi tetap segera dimulai.",
+    waitingMany: "{count} file baru diterima. Instruksi tetap segera dimulai.",
+    unreadableOne: "“{name}” tidak dapat dibaca, jadi tidak diproses",
+    unreadableMany: "{count} file tidak dapat dibaca dan tidak diproses",
     failed: "Instruksi tetap tidak selesai: {title}",
   },
   entry: {
@@ -91,6 +96,7 @@ export default {
     scheduled: "Dijadwalkan pada {time}",
     pausedNote: "Instruksi tetap ini sedang dijeda. Anda dapat melanjutkannya di Instruksi Tetap pada panel AI.",
     waitingFiles: "{count} file baru lagi menunggu jalankan berikutnya",
+    unreadableFiles: "{count} file lain tidak dapat dibaca dan tidak diproses; masing-masing punya entri sendiri",
     loadFailed: "Isi tidak dapat dimuat.",
   },
 }

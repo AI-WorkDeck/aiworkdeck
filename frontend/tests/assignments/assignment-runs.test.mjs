@@ -21,9 +21,10 @@ function mount(t, { lists, notices }) {
   const request = async action => action === 'list' ? { notifications: notices() } : { unreadMessages: 0, unreadNotifications: 0, pending: 0 }
   const listAssignments = async () => lists[Math.min(listCalls++, lists.length - 1)]
   const names = ['messageCenterRequest', 'messageCenterIdentity', 'document', 'uni', 'ACCOUNT_CHANGED_EVENT', 'messageBadgeCount',
-    'listAssignments', 'takeNewAssignmentNotices', 'isFailedAssignmentNotice', 'showActionToast']
+    'listAssignments', 'takeNewAssignmentNotices', 'isFailedAssignmentNotice', 'showActionToast', 'isUnreadableAssignmentNotice', 'assignmentTriggerLabel']
   const methods = new Function(...names, source)(request, () => 'id', document, uni, 'account-changed', notice.messageBadgeCount,
-    listAssignments, notice.takeNewAssignmentNotices, notice.isFailedAssignmentNotice, o => toasts.push(o))
+    listAssignments, notice.takeNewAssignmentNotices, notice.isFailedAssignmentNotice, o => toasts.push(o),
+    notice.isUnreadableAssignmentNotice, notice.assignmentTriggerLabel)
   const vm = { projectId: 3, hasNamedProject: true, assignmentsAvailable: true, assignmentsRunning: false, messageCenterUnread: null,
     $t: (k, p) => `${k}:${p ? p.title : ''}`, $refs: {}, isActiveOverviewInstance: () => true, opened: [] }
   for (const [key, value] of Object.entries(methods)) vm[key] = value.bind(vm)
@@ -92,4 +93,60 @@ test('a file change speeds up the reads only when the matter has an active new-f
   t.mock.timers.tick(4000); await tick()
   t.mock.timers.tick(4000); await tick()
   assert.equal(g.calls(), from + 2)
+})
+
+// 拍摄走查 F1: after a file lands, ~20 s passed with nothing on screen. Now the 交办 button shows a still dot with a
+// tooltip as soon as the list says files are waiting, one quiet notice per batch, and the dot pulses once the run starts.
+test('new files waiting to settle: one notice per batch, the dot until the run starts, then running', async t => {
+  const waitingRow = (names, count = names.length) => ({ id: 5, state: 'ACTIVE', trigger: { type: 'NEW_FILE' }, lastRun: null, waitingFiles: { count, names } })
+  const lists = [
+    [waitingRow(['被告答辩状.pdf'])],
+    [waitingRow(['被告答辩状.pdf'])],
+    [{ ...waitingRow([]), waitingFiles: null, lastRun: { id: 9, status: 'QUEUED' } }],
+    [{ ...waitingRow([]), waitingFiles: null, lastRun: { id: 9, status: 'SUCCEEDED' } }],
+    [waitingRow(['证据一.pdf', '证据二.pdf', '证据三.pdf'], 3)],
+  ]
+  const f = mount(t, { lists, notices: () => [] })
+  await tick()
+  assert.deepEqual(f.vm.assignmentsWaiting, { count: 1, names: ['被告答辩状.pdf'] })
+  assert.equal(f.vm.assignmentsRunning, false)
+  assert.equal(f.toasts.length, 1)
+  assert.match(f.toasts[0].title, /^assignments\.notice\.waitingOne/)
+  assert.match(f.vm.assignmentWaitingText(f.vm.assignmentsWaiting), /^assignments\.notice\.waitingOne/, 'the tooltip says the same')
+  t.mock.timers.tick(4000); await tick()
+  assert.equal(f.toasts.length, 1, 'the same batch is announced once')
+  assert.ok(f.vm.assignmentsWaiting)
+  t.mock.timers.tick(4000); await tick()
+  assert.equal(f.vm.assignmentsWaiting, null)
+  assert.equal(f.vm.assignmentsRunning, true, 'queued counts as running: the second indicator change')
+  assert.equal(f.toasts.length, 1, 'no second toast when the run starts')
+  t.mock.timers.tick(5000); await tick(); await tick()
+  assert.equal(f.vm.assignmentsRunning, false)
+  f.listeners.get('awd:files-changed')({ projectId: 3 }); await tick()
+  assert.equal(f.vm.assignmentsWaiting.count, 3)
+  assert.equal(f.toasts.length, 2, 'a new batch is announced again')
+  assert.match(f.toasts[1].title, /^assignments\.notice\.waitingMany/)
+  f.vm.showAiPanel = true
+  f.toasts[1].onTap()
+  assert.equal(f.vm.showAssignmentsDrawer, true, 'the notice opens the 交办 list')
+})
+
+// Files the assistant could not read: twenty of them in one batch are one notice, not twenty.
+test('unreadable-file entries are announced in one notice per batch, the others as before', async t => {
+  const now = new Date(Date.now() + 1000).toISOString()
+  let entries = []
+  const f = mount(t, { lists: [[{ id: 5, lastRun: { id: 9, status: 'RUNNING' } }], [{ id: 5, lastRun: { id: 9, status: 'SUCCEEDED' } }]], notices: () => entries })
+  await tick()
+  const unreadable = n => ({ id: 'local:assignment:' + (100 + n), sourceId: 'assignment', kind: 'ASSIGNMENT_FAILED', title: '来件摘要', createdAt: now,
+    target: { projectId: 3, failureCode: 'UNREADABLE', triggerLabel: `扫描件${n}.pdf` } })
+  entries = [...Array.from({ length: 20 }, (_, n) => unreadable(n)),
+    { id: 'local:assignment:9', sourceId: 'assignment', kind: 'ASSIGNMENT_REPORT', title: '来件摘要', createdAt: now, target: { projectId: 3 } }]
+  t.mock.timers.tick(5000); await tick(); await tick()
+  const titles = f.toasts.map(toast => toast.title)
+  assert.equal(titles.filter(title => title.startsWith('assignments.notice.unreadableMany')).length, 1, titles.join(' / '))
+  assert.equal(titles.filter(title => title.startsWith('assignments.notice.done')).length, 1)
+  assert.equal(f.toasts.length, 2)
+  f.toasts.find(toast => toast.title.startsWith('assignments.notice.unreadable')).onTap()
+  assert.deepEqual(f.vm.opened.at(-1), { noticeId: 'local:assignment:100' })
+  assert.ok(notice.isUnreadableAssignmentNotice(unreadable(1)) && !notice.isUnreadableAssignmentNotice({ sourceId: 'assignment', target: {} }))
 })

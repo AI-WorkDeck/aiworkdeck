@@ -98,7 +98,7 @@ class AssignmentToolsTest {
 
         assertFalse(out.startsWith("Error"), out);
         assertTrue(out.contains("交办已设好：以后每有新文件进入本项目，我先出摘要和风险清单，存成新文件，并在消息中心提醒你。"
-                + "可在上方「交办」里暂停、修改或删除。"), out);
+                + "可在上方“交办”里暂停、修改或删除。"), out);
         assertTrue(out.contains("一字不改") && out.contains("不要说「系统」「规则」"), out);
         verify(sse).send("conv-1", "client_action", "{\"action\":\"assignment_changed\",\"projectId\":7}");
     }

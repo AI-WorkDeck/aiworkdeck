@@ -58,6 +58,7 @@ export default {
   lastRun: {
     never: "Mai eseguita",
     running: "In esecuzione",
+    waiting: "{count} nuovo file, inizia a breve | {count} nuovi file, inizia a breve",
     at: "Ultima volta {time}",
     failedAt: "L’ultima esecuzione non è terminata, {time}",
     failed: "L’ultima esecuzione non è terminata",
@@ -75,6 +76,10 @@ export default {
   },
   notice: {
     done: "Istruzione permanente completata: {title}",
+    waitingOne: "Ricevuto il nuovo file «{name}». L’istruzione permanente inizia a breve.",
+    waitingMany: "Ricevuto {count} nuovo file. L’istruzione permanente inizia a breve. | Ricevuti {count} nuovi file. L’istruzione permanente inizia a breve.",
+    unreadableOne: "Impossibile leggere «{name}»: il file non è stato elaborato",
+    unreadableMany: "{count} file non è stato letto e non è stato elaborato | {count} file non sono stati letti e non sono stati elaborati",
     failed: "Istruzione permanente non terminata: {title}",
   },
   entry: {
@@ -91,6 +96,7 @@ export default {
     scheduled: "Prevista per {time}",
     pausedNote: "Questa istruzione permanente è in pausa. Puoi riprenderla da «Istruzioni permanenti» nel pannello IA.",
     waitingFiles: "Ancora {count} nuovo file attende la prossima esecuzione | Altri {count} nuovi file attendono la prossima esecuzione",
+    unreadableFiles: "Non è stato possibile leggere {count} altro file, che non è stato elaborato; ha una voce a sé | Non è stato possibile leggere altri {count} file, che non sono stati elaborati; ognuno ha una voce a sé",
     loadFailed: "Impossibile caricare il contenuto.",
   },
 }

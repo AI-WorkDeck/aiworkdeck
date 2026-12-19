@@ -178,8 +178,12 @@ class AssignmentToolOfferingTest {
                 "<process name=\"读台账\"><tool_code>lawfirm_management_fee_ledger()</tool_code></process>"));
         assertTrue(r.dispatches().stream().noneMatch(d -> d.resolvedName().equals("lawfirm_management_fee_ledger")),
                 r.dispatches().toString());
-        assertTrue(String.join("\n", r.promptTexts()).contains("can only read this project's files and memory"),
-                "the refusal goes back to the model");
+        String prompts = String.join("\n", r.promptTexts());
+        // 拍摄走查 B：回给模型的是一句白话（按运行语言），不带工具名、模式名
+        assertTrue(prompts.contains("这次运行不能使用这个工具，请只用已读到的文件完成。")
+                || prompts.contains("This tool is not available for this run; please finish using the files you have already read."),
+                "the plain refusal goes back to the model");
+        assertFalse(prompts.contains("standing-instruction run can only read") || prompts.contains("ASK mode permits"), prompts);
     }
 
     private static String fragment(String stem, boolean english) throws Exception {

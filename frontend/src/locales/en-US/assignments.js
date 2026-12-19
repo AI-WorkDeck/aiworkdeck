@@ -39,6 +39,7 @@ export default {
   lastRun: {
     never: 'Not run yet',
     running: 'Running',
+    waiting: '{count} new file, starts shortly | {count} new files, starts shortly',
     at: 'Last run {time}',
     failedAt: 'Last run did not finish, {time}',
     failed: 'Last run did not finish',
@@ -56,6 +57,10 @@ export default {
   },
   notice: {
     done: 'Standing instruction done: {title}',
+    waitingOne: 'New file “{name}” received. The standing instruction starts shortly.',
+    waitingMany: '{count} new file received. The standing instruction starts shortly. | {count} new files received. The standing instruction starts shortly.',
+    unreadableOne: 'Could not read “{name}”, so it was not processed',
+    unreadableMany: '{count} file could not be read and was not processed | {count} files could not be read and were not processed',
     failed: 'Standing instruction did not finish: {title}',
   },
   entry: {
@@ -72,6 +77,7 @@ export default {
     scheduled: 'Scheduled for {time}',
     pausedNote: 'This standing instruction is paused. You can resume it under Standing Instructions in the AI panel.',
     waitingFiles: '{count} more new file is waiting for the next run | {count} more new files are waiting for the next run',
+    unreadableFiles: '{count} more file could not be read and was not processed; it has its own entry | {count} more files could not be read and were not processed; each has its own entry',
     loadFailed: 'The details could not be loaded.',
   },
 }
