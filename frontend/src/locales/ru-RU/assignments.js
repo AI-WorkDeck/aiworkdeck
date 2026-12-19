@@ -89,6 +89,8 @@ export default {
     unreadableMany: "Не удалось прочитать файлов: {count}, они не обработаны",
     failed: "Постоянное поручение не завершено: {title}",
     failedMany: "Не завершено запусков постоянных поручений: {count}",
+    summaryDone: "Постоянные поручения: выполнено {done}",
+    summaryMixed: "Постоянные поручения: выполнено {done}, не завершено {failed}",
   },
   entry: {
     pending: "Ожидает",

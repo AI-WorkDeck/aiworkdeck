@@ -17,6 +17,27 @@ public interface AssignmentSpendGuard {
         STOP
     }
 
-    /** nextPromptTokens：即将发出的请求的输入 token 估计（按偏高估）；modelId：这一轮用的模型。 */
-    Verdict check(String conversationId, long nextPromptTokens, String modelId);
+    /** 主模型一轮的输出预留（token）：按输出价计进「下一次请求」，宁可估高（复审 17 R17-2 C）。 */
+    long OUTPUT_ALLOWANCE_TOKENS = 8_000;
+
+    /** nextPromptTokens：即将发出的请求的输入 token 估计（按偏高估）；modelId：这一轮用的模型。输出按 {@link #OUTPUT_ALLOWANCE_TOKENS} 计。 */
+    default Verdict check(String conversationId, long nextPromptTokens, String modelId) {
+        return check(conversationId, nextPromptTokens, OUTPUT_ALLOWANCE_TOKENS, modelId);
+    }
+
+    /** 同上，指定输出预留（逐份核查的一包用较小的预留）。 */
+    Verdict check(String conversationId, long nextPromptTokens, long nextOutputTokens, String modelId);
+
+    /**
+     * 一段文字大约多少 token，往高里估（复审 17 R17-2 C）：非 ASCII 字符每个 1.5（中文在一些分词器上到 1.3–1.7），
+     * ASCII 每 4 个算 1 个。
+     */
+    static long estimateTokens(CharSequence text) {
+        if (text == null) return 0;
+        long ascii = 0, other = 0;
+        for (int i = 0; i < text.length(); i++) {
+            if (text.charAt(i) < 128) ascii++; else other++;
+        }
+        return (other * 3 + 1) / 2 + (ascii + 3) / 4;
+    }
 }

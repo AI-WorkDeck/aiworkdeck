@@ -89,6 +89,8 @@ export default {
     unreadableMany: "{count} fail tidak dapat dibaca dan tidak diproses",
     failed: "Arahan tetap tidak selesai: {title}",
     failedMany: "{count} larian arahan tetap tidak selesai",
+    summaryDone: "Arahan tetap: {done} selesai",
+    summaryMixed: "Arahan tetap: {done} selesai, {failed} tidak selesai",
   },
   entry: {
     pending: "Menunggu tindakan",

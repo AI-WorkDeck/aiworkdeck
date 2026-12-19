@@ -360,4 +360,37 @@ class FileReviewToolsTest {
         assertEquals(java.util.Set.of(31L), reads.read());
         assertTrue(reads.failed().isEmpty(), "nothing excluded is named as unread either");
     }
+
+    @Test
+    @DisplayName("复审 17 R17-2 A：交办运行里逐份核查每一包之前过花费闸；挡住后不再发，没核查的文件不记成读过")
+    void anAssignmentRunReviewStopsAtTheSpendGuard() throws Exception {
+        List<ProjectFile> rows = new ArrayList<>();
+        for (long id = 41; id <= 52; id++) rows.add(row(id, "合同" + id + ".docx", null, false));   // 12 files → two packs of ≤ 8
+        when(repo.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(7L)).thenReturn(rows);
+        when(repo.findTreeSkeletonByProjectId(7L)).thenReturn(List.of());
+        when(extractor.extractText(any())).thenReturn("第3条 控制权变更");
+        when(models.auxModelIdInEffect()).thenReturn("aux");
+        java.util.concurrent.atomic.AtomicInteger judged = new java.util.concurrent.atomic.AtomicInteger();
+        ChatLanguageModel inner = judge(new AtomicBoolean(false), new ArrayList<>());
+        when(models.getAuxChatModel(any(Duration.class))).thenReturn(new ChatLanguageModel() {
+            @Override public Response<AiMessage> generate(List<ChatMessage> messages) { judged.incrementAndGet(); return inner.generate(messages); }
+        });
+        java.util.concurrent.atomic.AtomicInteger checks = new java.util.concurrent.atomic.AtomicInteger();
+        tools.setSpendGuard((conv, prompt, out, model) -> checks.getAndIncrement() == 0
+                ? com.checkba.service.ai.AssignmentSpendGuard.Verdict.GO : com.checkba.service.ai.AssignmentSpendGuard.Verdict.STOP);
+        ProjectContextHolder.setProjectId("7");
+        com.checkba.service.ai.FileReadLedger.arm("conv-r17a");
+        ToolContextHolder.set(new ToolContext(7L, "conv-r17a", 1L, null, List.of(), java.util.Set.of(), null, java.util.Set.of(), null, null, null));
+        String out;
+        try {
+            out = tools.review_files("控制权变更条款", null);
+        } finally {
+            ToolContextHolder.clear();
+        }
+        assertEquals(1, judged.get(), "one pack judged, no further helper call");
+        com.checkba.service.ai.FileReadLedger.Reads reads = com.checkba.service.ai.FileReadLedger.of("conv-r17a");
+        assertTrue(reads.read().size() > 0 && reads.read().size() < 12, reads.read().toString());
+        assertTrue(reads.failed().isEmpty(), "files not reviewed are not 'could not read': they count as not read this time");
+        assertTrue(out.contains("本次运行已到花费上限，未核查"), out);
+    }
 }

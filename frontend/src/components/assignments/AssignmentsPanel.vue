@@ -15,16 +15,16 @@
         <div class="as-main">
           <p class="as-text" :title="item.title || item.instruction">{{ item.title || item.instruction }}</p>
           <p v-if="item.title && item.instruction && item.instruction !== item.title" class="as-instruction" :title="item.instruction">{{ item.instruction }}</p>
-          <!-- 实走 X1：两行固定。第一行：状态、触发、上次 …；第二行：本月运行 …（和未确认的说明）。
-               分隔点跟在前一项的末尾（与它不拆开），换行后的一行永远不以「·」开头，也不会单剩一个「·」 -->
+          <!-- 实走 X1（窄面板复查）：两行，没有分隔点——各项之间只留空隙，换行时不会有「·」开头或结尾。
+               第一行是状态行：状态（含暂停原因）、触发、上次 …，像文字一样接着排，状态不单占一行；第二行：本月运行 … 与未确认的说明 -->
           <p class="as-meta as-meta-run">
             <span v-if="stateText(item)" class="as-chip">{{ stateText(item) }}</span>
-            <span class="as-joined">{{ triggerText(item) }}<span class="as-sep" aria-hidden="true">·</span></span>
-            <span class="as-joined" :class="{ 'is-failed': lastRun(item).failed }"><component :is="'button'" v-if="entryIdOf(item)" type="button" class="as-link" @click="$emit('open-entry', entryIdOf(item))">{{ lastRun(item).text }}</component><template v-else>{{ lastRun(item).text }}</template></span>
+            <span class="as-item">{{ triggerText(item) }}</span>
+            <span class="as-item" :class="{ 'is-failed': lastRun(item).failed }"><component :is="'button'" v-if="entryIdOf(item)" type="button" class="as-link" @click="$emit('open-entry', entryIdOf(item))">{{ lastRun(item).text }}</component><template v-else>{{ lastRun(item).text }}</template></span>
           </p>
           <p v-if="monthText(item) || unconfirmedText(item)" class="as-meta as-meta-cost">
-            <span v-if="monthText(item)" class="as-joined">{{ monthText(item) }}<span v-if="unconfirmedText(item)" class="as-sep" aria-hidden="true">·</span></span>
-            <span v-if="unconfirmedText(item)" class="as-joined">{{ unconfirmedText(item) }}</span>
+            <span v-if="monthText(item)" class="as-item as-keep">{{ monthText(item) }}</span>
+            <span v-if="unconfirmedText(item)" class="as-item">{{ unconfirmedText(item) }}</span>
           </p>
         </div>
         <!-- 拍摄第一轮：暂停 / 恢复放在行上，看得见；编辑与删除留在「⋯」里 -->
@@ -346,13 +346,14 @@ export default {
 .as-link::after { border: 0; }
 .as-link:hover { color: var(--awd-accent-text); text-decoration-color: currentColor; }
 .as-instruction { margin: 1px 0 0; font-size: 12px; line-height: 1.5; color: var(--awd-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.as-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 5px; margin: 3px 0 0; font-size: 11px; line-height: 1.6; color: var(--awd-text-3); }
+/* 实走 X1: lines flow like text (no flex, no separator dots); items keep a gap, the state chip wraps with the line */
+.as-meta { display: block; margin: 3px 0 0; font-size: 11px; line-height: 1.6; color: var(--awd-text-3); overflow-wrap: break-word; }
 .as-meta .is-failed { color: var(--awd-danger-text); }
-.as-sep { color: var(--awd-text-3); margin-inline-start: 5px; }
 .as-meta-cost { margin-top: 1px; }
-/* 实走 X1: the separator ends the item before it (one flex item), so no line starts with it and none is left alone */
-.as-joined { display: inline; }
-.as-chip { padding: 0 6px; border-radius: 3px; background: var(--awd-surface-2); color: var(--awd-text-2); line-height: 16px; }
+.as-item { display: inline; margin-inline-end: 8px; }
+.as-item:last-child { margin-inline-end: 0; }
+.as-keep { white-space: nowrap; }
+.as-chip { display: inline; margin-inline-end: 8px; padding: 0 6px; border-radius: 3px; background: var(--awd-surface-2); color: var(--awd-text-2); line-height: 16px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .as-row:hover .as-chip { background: var(--awd-surface-3); }
 .as-more { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin: 0; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--awd-text-3); cursor: pointer; font: inherit; }
 .as-more::after { border: 0; }

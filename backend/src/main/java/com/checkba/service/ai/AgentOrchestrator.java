@@ -634,6 +634,10 @@ public class AgentOrchestrator {
         boolean assignmentOffered;
         /** 交办运行到了单次花费上限（第一级花费闸）：不再读文件，用已读到的写完。 */
         boolean assignmentReadingClosed;
+        /** 写稿的那一轮已经发出（不带工具）：之后不再发请求，用这一轮的回答收尾（复审 17 R17-2 B）。 */
+        boolean assignmentDraftRoundSent;
+        /** 交办运行真正完成的轮数（瞬时错误的重试不算，复审 17 F17-3）。 */
+        int assignmentRoundsDone;
         /** 本轮贴着的交办提示（只给模型看，用完就从消息栈里拿掉）。 */
         dev.langchain4j.data.message.UserMessage standingNote;
         /**
@@ -1162,18 +1166,37 @@ public class AgentOrchestrator {
     public static final String ASSIGNMENT_TOO_MANY_STEPS = "assignmentTooManySteps";
 
     /**
+     * 写稿那一轮之后还要再发请求（模型调了工具、或某个纠正轮）：不发，用已有的回答照常收尾——引擎按最后一轮的回答
+     * （{@link #assignmentFinalAnswers}，写稿那一轮完成时记下）存稿。
+     */
+    private void finishAssignmentDraft(RunGuard guard, String projectId, Long userId, StringBuilder executionLog) {
+        log.info("[Assignment] conv={} drafting round done; no further request", guard.conversationId);
+        String content = executionLog == null ? "" : executionLog.toString();
+        if (!content.isBlank()) saveAssistantMessage(guard, projectId, userId, content);
+        markRunState(guard, AgentRunStateService.RunStatus.FINISHED);
+        sendRunEvent(guard, "bubble_end", bubbleEndPayload(guard, "finished"));
+        endRunAndDrain(guard);
+    }
+
+    /** 换家重发之前（复审 17 F17-1）：交办运行再过一次花费闸，只有第二级（月上限）挡重发。 */
+    private boolean assignmentResendAllowed(RunGuard guard, List<dev.langchain4j.data.message.ChatMessage> messages, String modelId) {
+        if (guard == null || !guard.assignmentRun || assignmentSpendGuard == null) return true;
+        try {
+            return assignmentSpendGuard.check(guard.conversationId, estimatePromptTokens(messages), modelId)
+                    != AssignmentSpendGuard.Verdict.STOP;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /**
      * 将要发出的请求的输入 token，往高里估：非 ASCII 字符按 1 个 token、ASCII 每 4 个算 1 个（中文法律文书实际约 0.6–0.7）。
      * 按消息的文字（含工具调用参数与结果）算，不含工具定义。
      */
     static long estimatePromptTokens(List<dev.langchain4j.data.message.ChatMessage> messages) {
-        long ascii = 0, other = 0;
-        for (dev.langchain4j.data.message.ChatMessage m : messages) {
-            String s = String.valueOf(m);
-            for (int i = 0; i < s.length(); i++) {
-                if (s.charAt(i) < 128) ascii++; else other++;
-            }
-        }
-        return other + (ascii + 3) / 4;
+        long tokens = 0;
+        for (dev.langchain4j.data.message.ChatMessage m : messages) tokens += AssignmentSpendGuard.estimateTokens(String.valueOf(m));
+        return tokens;
     }
 
     /**
@@ -1183,28 +1206,44 @@ public class AgentOrchestrator {
     private boolean assignmentRoundStopped(RunGuard guard, List<dev.langchain4j.data.message.ChatMessage> messages,
                                            String modelId, String projectId, Long userId, StringBuilder executionLog) {
         if (guard == null || !guard.assignmentRun || guard.conversationId == null) return false;
+        // 写稿的那一轮已经发出：不再发请求，用它的回答收尾（复审 17 R17-2 B）
+        if (guard.assignmentDraftRoundSent) {
+            finishAssignmentDraft(guard, projectId, userId, executionLog);
+            return true;
+        }
         String stop = null;
-        if (guard.llmRounds >= ASSIGNMENT_MAX_ROUNDS) {
-            stop = ASSIGNMENT_TOO_MANY_STEPS;
-        } else if (assignmentSpendGuard != null) {
-            AssignmentSpendGuard.Verdict verdict;
-            try {
-                verdict = assignmentSpendGuard.check(guard.conversationId, estimatePromptTokens(messages), modelId);
-            } catch (RuntimeException e) {
-                log.warn("[Assignment] spend check failed for {}: {}", guard.conversationId, e.toString());
-                verdict = AssignmentSpendGuard.Verdict.STOP;   // 判不了就不再花
+        boolean closeReading = false;
+        if (guard.assignmentRoundsDone >= ASSIGNMENT_MAX_ROUNDS) {
+            stop = ASSIGNMENT_TOO_MANY_STEPS;   // 不应走到：提前两轮已收起读取写稿
+        } else {
+            AssignmentSpendGuard.Verdict verdict = AssignmentSpendGuard.Verdict.GO;
+            if (assignmentSpendGuard != null) {
+                try {
+                    verdict = assignmentSpendGuard.check(guard.conversationId, estimatePromptTokens(messages), modelId);
+                } catch (RuntimeException e) {
+                    log.warn("[Assignment] spend check failed for {}: {}", guard.conversationId, e.toString());
+                    verdict = AssignmentSpendGuard.Verdict.STOP;   // 判不了就不再花
+                }
             }
             if (verdict == AssignmentSpendGuard.Verdict.STOP) stop = ASSIGNMENT_CAP_REACHED;
-            else if (verdict == AssignmentSpendGuard.Verdict.STOP_READING && !guard.assignmentReadingClosed) {
-                guard.assignmentReadingClosed = true;
+            else if (verdict == AssignmentSpendGuard.Verdict.STOP_READING) {
+                closeReading = true;
                 assignmentReadingStopped.add(guard.conversationId);
-                log.info("[Assignment] conv={} reached the per-run ceiling; reading closed", guard.conversationId);
-                messages.add(dev.langchain4j.data.message.UserMessage.from(
-                        com.checkba.service.assignment.AssignmentTexts.readingClosed()));
+                log.info("[Assignment] conv={} reached the per-run ceiling; this round drafts", guard.conversationId);
+            } else if (guard.assignmentRoundsDone >= ASSIGNMENT_MAX_ROUNDS - 2) {
+                // 轮数兜底提前两轮收起读取，写一份草稿（复审 17 F17-3），而不是到第 20 轮什么都不留
+                closeReading = true;
+                log.info("[Assignment] conv={} near the round limit; this round drafts", guard.conversationId);
             }
         }
+        if (closeReading) {
+            guard.assignmentReadingClosed = true;
+            guard.assignmentDraftRoundSent = true;
+            messages.add(dev.langchain4j.data.message.UserMessage.from(
+                    com.checkba.service.assignment.AssignmentTexts.readingClosed()));
+        }
         if (stop == null) return false;
-        log.info("[Assignment] conv={} stopped before round {}: {}", guard.conversationId, guard.llmRounds + 1, stop);
+        log.info("[Assignment] conv={} stopped before round {}: {}", guard.conversationId, guard.assignmentRoundsDone + 1, stop);
         noteAssignmentFailure(guard, stop);
         finishWithError(guard, projectId, userId, "Stream Error: assignment run stopped (" + stop + ")", executionLog,
                 LangText.of("交办运行已停止。", "The standing instruction run was stopped."));
@@ -3965,6 +4004,14 @@ public class AgentOrchestrator {
             // 「涨到溢出→压缩→继续跑→再涨到溢出」是合法路径）
             guard.llmRetries = 0;
             guard.overflowCompactions = 0;
+            if (guard.assignmentRun) {
+                guard.assignmentRoundsDone++;
+                // 写稿那一轮的回答就是存稿的依据：之后若还有纠正轮或工具调用，也不再发请求（见 assignmentRoundStopped）
+                if (guard.assignmentDraftRoundSent && aiMessage != null && aiMessage.text() != null && !aiMessage.text().isBlank()
+                        && guard.conversationId != null) {
+                    assignmentFinalAnswers.put(guard.conversationId, aiMessage.text());
+                }
+            }
 
             // LENGTH 截断轮的工具调用一律不执行（对标 dsh：max-tokens 时丢弃 tool-call 块）：
             // 参数被砍半后 JSON 解析失败还好（已有回喂纠正），恰好仍可解析才最危险——
@@ -5248,8 +5295,15 @@ public class AgentOrchestrator {
         }
         // 交办运行的花费闸与轮数兜底（dev-board#2509）：判在发请求之前
         if (assignmentRoundStopped(guard, messages, modelId, projectId, userId, executionLog)) return;
-        if (guard != null && guard.assignmentReadingClosed) {
-            visible = visible.stream().filter(spec -> !ASSIGNMENT_READ_TOOLS.contains(spec.name())).toList();
+        if (guard != null && guard.assignmentDraftRoundSent) {
+            visible = List.of();   // 写稿的那一轮：一个工具都不给（复审 17 R17-2 B）
+            final List<dev.langchain4j.data.message.ChatMessage> sent = messages;
+            final String sentModel = modelId;
+            handler.setResendCheck(() -> assignmentResendAllowed(guard, sent, sentModel));
+        } else if (guard != null && guard.assignmentRun) {
+            final List<dev.langchain4j.data.message.ChatMessage> sent = messages;
+            final String sentModel = modelId;
+            handler.setResendCheck(() -> assignmentResendAllowed(guard, sent, sentModel));
         }
         handler.armInactivityWatchdog(STREAM_FIRST_TOKEN_TIMEOUT_SECONDS, STREAM_INACTIVITY_TIMEOUT_SECONDS);
         // 埋点 ai.turn 的 rounds（dev-board#729 ⑥）：一条消息到底跑了几个 LLM 往返，

@@ -327,4 +327,27 @@ class OpenRouterStallRequeueTest {
         verify(usage).recordUsage(eq(1L), eq(1L), eq("deepseek/deepseek-v4-flash"), any(), eq("conv-stall"),
                 any(), any(), org.mockito.ArgumentMatchers.<java.math.BigDecimal>isNull());
     }
+
+    @Test
+    @DisplayName("复审 17 F17-1: a requeue asks the spend guard again; refused, no second request is sent")
+    void aRequeueRefusedByTheSpendGuardSendsNothing() throws Exception {
+        serve("DeepInfra", "\n\n");
+        SseEmitterService sse = mock(SseEmitterService.class);
+        AgentStreamHandler h = new AgentStreamHandler(sse, "conv-stall", mock(TokenUsageService.class), "1", 1L, "deepseek/deepseek-v4-flash", 0L);
+        h.setOnComplete(r -> { });
+        h.setOnError(e -> { });
+        h.armInactivityWatchdog(3600, 3600);
+        h.setStallRequeueAllowed(true);
+        h.setResendCheck(() -> false);
+        OpenRouterStreamingChatModel model = new OpenRouterStreamingChatModel("sk-test",
+                "http://127.0.0.1:" + server.getAddress().getPort() + "/api/v1", "deepseek/deepseek-v4-flash",
+                Duration.ofSeconds(30), 32, null, null);
+        AgentOrchestrator.startGeneration(model, List.of(UserMessage.from("建一个开庭事项")), null, h);
+        assertTrue(firstChunkSent.await(10, TimeUnit.SECONDS));
+        long deadline = System.currentTimeMillis() + 5000;
+        while (!h.hasStreamedTokens() && System.currentTimeMillis() < deadline) Thread.sleep(20);
+        Thread.sleep(200);
+        assertFalse(h.checkStallRequeue(181));
+        assertEquals(1, bodies.size());
+    }
 }

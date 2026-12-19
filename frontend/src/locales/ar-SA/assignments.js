@@ -89,6 +89,8 @@ export default {
     unreadableMany: "تعذّرت قراءة ملفات ({count})، فلم تتم معالجتها",
     failed: "لم تكتمل التعليمة الدائمة: {title}",
     failedMany: "لم تكتمل {count} من تشغيلات التعليمات الدائمة",
+    summaryDone: "التعليمات الدائمة: اكتمل {done}",
+    summaryMixed: "التعليمات الدائمة: اكتمل {done}، ولم يكتمل {failed}",
   },
   entry: {
     pending: "قيد الانتظار",

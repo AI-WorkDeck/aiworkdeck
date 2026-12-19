@@ -677,6 +677,7 @@ class AssignmentCostTest {
     private AssistantAssignmentRun running(long id, List<TokenUsage> rows) {
         AssistantAssignmentRun r = run(id, AssistantAssignmentRun.COST_PENDING, null, null);
         r.setFinishedAt(null);
+        r.setPlatformDispatch(true);   // billed through the account: the spend guard applies
         when(usage.findByConversationId("conv-" + id)).thenReturn(rows);
         return r;
     }
@@ -732,5 +733,49 @@ class AssignmentCostTest {
         BigDecimal usd = tokenUsage.calculateCost("deepseek/deepseek-v4-flash", 1_000_000, 20_000);
         assertEquals(usd.multiply(BigDecimal.valueOf(1_000_000)).multiply(new BigDecimal("1.5")).setScale(0, java.math.RoundingMode.CEILING).longValue(),
                 cost.runSpentMicros(r, "USD").longValue(), "no rate: × 1.5, higher than the 1.1 margin");
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("复审 17 R17-1：不经 AWD 账户的运行（本机、自带密钥）不判花费，模型在不在价目表里都照常跑")
+    void aRunNotDispatchedOnThePlatformSkipsTheSpendGuard() {
+        AssistantAssignment a = assignment("USD", 500);
+        AssistantAssignmentRun r = running(96, List.of());
+        r.setPlatformDispatch(false);
+        assertEquals(com.checkba.service.ai.AssignmentSpendGuard.Verdict.GO, spendGuard(a, r).check("conv-96", 5_000_000, "llama3.2:3b"));
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("复审 17 R17-2 C：下一次请求往高里估——中文每字 1.5 个 token、输入按写缓存 1.25 倍、加 8000 个输出 token")
+    void theNextRequestIsEstimatedHigh() {
+        assertEquals(150, com.checkba.service.ai.AssignmentSpendGuard.estimateTokens("合".repeat(100)));
+        assertEquals(25, com.checkba.service.ai.AssignmentSpendGuard.estimateTokens("a".repeat(100)));
+        when(prices.currentRate()).thenReturn(USD_MARGIN);
+        // deepseek-v4-flash: $0.09 in / $0.18 out per M; 1,000,000 in × 1.25 + 8,000 out, × 1.1
+        BigDecimal in = tokenUsage.calculateCost("deepseek/deepseek-v4-flash", 1_000_000, 0);
+        BigDecimal out = tokenUsage.calculateCost("deepseek/deepseek-v4-flash", 1_000_000, 8_000).subtract(in);
+        long expected = in.multiply(new BigDecimal("1.25")).add(out).multiply(BigDecimal.valueOf(1_000_000))
+                .multiply(new BigDecimal("1.1")).setScale(0, java.math.RoundingMode.CEILING).longValue();
+        assertEquals(expected, cost.nextRequestMicros(1_000_000, 8_000, "deepseek/deepseek-v4-flash", "USD").longValue());
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("复审 17 R17-2 B + F17-2：已花 + 下一次请求会到单次上限就收起读取；本月剩得少时上限是剩下的一半；第一轮不收")
+    void levelOneFiresBeforeTheCeilingAndHonoursTheMonthsHeadroom() {
+        when(prices.currentRate()).thenReturn(USD_MARGIN);
+        AssistantAssignment a = assignment("USD", 500);
+        // $0.80 spent, next ≈ $0.25 (2M tokens × 1.25 × $0.09/M + 8k output, × 1.1): $1.05 ≥ $1.00 → draft now
+        AssistantAssignmentRun near = running(97, List.of(reported(1000, 0, 100, "0.7273")));   // × 1.1 = $0.80
+        assertEquals(com.checkba.service.ai.AssignmentSpendGuard.Verdict.STOP_READING,
+                spendGuard(a, near).check("conv-97", 2_000_000, "deepseek/deepseek-v4-flash"));
+        // $4.40 already this month: headroom $0.60, ceiling $0.30; $0.25 spent + next pushes past it, the cap is not reached
+        monthRuns.clear();
+        run(98, AssistantAssignmentRun.COST_SETTLED, 4_400_000L, "USD");
+        AssistantAssignmentRun tight = running(99, List.of(reported(1000, 0, 100, "0.2273")));   // × 1.1 = $0.25
+        assertEquals(com.checkba.service.ai.AssignmentSpendGuard.Verdict.STOP_READING,
+                spendGuard(a, tight).check("conv-99", 500_000, "deepseek/deepseek-v4-flash"));
+        // round 1 (nothing spent): no drafting from nothing; only level 2 applies
+        AssistantAssignmentRun fresh = running(100, List.of());
+        assertEquals(com.checkba.service.ai.AssignmentSpendGuard.Verdict.GO,
+                spendGuard(a, fresh).check("conv-100", 400_000, "deepseek/deepseek-v4-flash"));
     }
 }

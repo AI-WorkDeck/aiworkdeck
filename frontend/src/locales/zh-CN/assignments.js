@@ -70,6 +70,8 @@ export default {
     unreadableMany: '有 {count} 份文件没能读取，没有处理',
     failed: '交办没有完成：{title}',
     failedMany: '有 {count} 次交办没有完成',
+    summaryDone: '交办：{done} 项完成',
+    summaryMixed: '交办：{done} 项完成，{failed} 项没有完成',
   },
   entry: {
     pending: '待处理',

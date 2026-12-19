@@ -74,6 +74,7 @@ class AgentOrchestratorDestructiveConfirmTest {
         final AtomicInteger calls = new AtomicInteger();
         volatile List<ChatMessage> lastMessages = List.of();
         final List<List<ChatMessage>> sent = new CopyOnWriteArrayList<>();
+        final List<Integer> toolsOffered = new CopyOnWriteArrayList<>();
 
         ScriptModel(List<AiMessage> script) {
             this.script = script;
@@ -81,6 +82,7 @@ class AgentOrchestratorDestructiveConfirmTest {
 
         @Override
         public void generate(List<ChatMessage> messages, StreamingResponseHandler<AiMessage> handler) {
+            if (toolsOffered.size() < sent.size() + 1) toolsOffered.add(0);
             lastMessages = new ArrayList<>(messages);
             sent.add(new ArrayList<>(messages));
             AiMessage msg = script.get(Math.min(calls.getAndIncrement(), script.size() - 1));
@@ -91,6 +93,7 @@ class AgentOrchestratorDestructiveConfirmTest {
         @Override
         public void generate(List<ChatMessage> messages, List<ToolSpecification> tools,
                              StreamingResponseHandler<AiMessage> handler) {
+            toolsOffered.add(tools == null ? 0 : tools.size());
             generate(messages, handler);
         }
     }
@@ -349,7 +352,7 @@ class AgentOrchestratorDestructiveConfirmTest {
     /** The guard answers by how many checks it has seen (one check before each request). */
     private java.util.concurrent.atomic.AtomicInteger guard(AssignmentSpendGuard.Verdict... byCheck) {
         java.util.concurrent.atomic.AtomicInteger checks = new java.util.concurrent.atomic.AtomicInteger();
-        orchestrator.setAssignmentSpendGuard((conv, tokens, model) -> byCheck[Math.min(checks.getAndIncrement(), byCheck.length - 1)]);
+        orchestrator.setAssignmentSpendGuard((conv, tokens, out, model) -> byCheck[Math.min(checks.getAndIncrement(), byCheck.length - 1)]);
         return checks;
     }
 
@@ -368,44 +371,55 @@ class AgentOrchestratorDestructiveConfirmTest {
     }
 
     @Test
-    @DisplayName("花费闸第一级：到了单次上限 → 读取不再给、给了也拒（白话），一轮写完，记下没读完")
-    void levelOneRefusesReadsAndLetsOneWritingRoundThrough() {
+    @DisplayName("花费闸第一级（复审 17 R17-2 B）：这一轮就是写稿的那一轮——不给任何工具、告诉它用已读的写完；它的回答就是存稿的依据，之后不再发请求")
+    void levelOneMakesThisRoundTheOneDraftingRound() {
         ownFiles(711L, 712L);
+        when(toolRegistry.getAllSpecifications(any(), any())).thenReturn(List.of(
+                ToolSpecification.builder().name("extract_file_text").description("read").build()));
         guard(AssignmentSpendGuard.Verdict.GO, AssignmentSpendGuard.Verdict.STOP_READING);
-        ScriptModel model = run("assign-run-ceiling", "交办运行", read("r1", 711L), read("r2", 712L), AiMessage.from("用已读的写完。"));
-        assertEquals(3, model.calls.get());
-        verify(toolRegistry, times(1)).execute(eq("extract_file_text"), any(), any());   // only the first read ran
+        ScriptModel model = run("assign-run-ceiling", "交办运行", read("r1", 711L), AiMessage.from("用已读的写完。"), read("r3", 712L));
+        assertEquals(2, model.calls.get());
+        assertTrue(model.toolsOffered.get(0) > 0, "the reading round is offered tools");
+        assertEquals(0, model.toolsOffered.get(1), "the drafting round is offered no tools at all");
+        verify(toolRegistry, times(1)).execute(eq("extract_file_text"), any(), any());
         String closed = com.checkba.service.assignment.AssignmentTexts.readingClosed();
         assertTrue(model.sent.get(1).stream().anyMatch(m -> m instanceof UserMessage u && closed.equals(u.singleText())),
-                "the run is told once to finish with what it has");
-        assertTrue(model.lastMessages.stream().anyMatch(m -> m instanceof dev.langchain4j.data.message.ToolExecutionResultMessage t
-                && closed.equals(t.text())), "a read after the ceiling gets the plain sentence");
+                "the drafting round is told to finish with what it has");
         assertTrue(orchestrator.assignmentStoppedReading("assign-run-ceiling"));
+        assertEquals("用已读的写完。", orchestrator.takeAssignmentFinalAnswer("assign-run-ceiling"));
         assertNull(orchestrator.takeAssignmentFailureKey("assign-run-ceiling"), "the run finishes normally");
     }
 
     @Test
-    @DisplayName("花费闸：第一级之后的那一轮仍受第二级管——月上限也到了就不发")
-    void levelOnesLastRoundIsStillStoppedByLevelTwo() {
-        ownFiles(721L);
-        guard(AssignmentSpendGuard.Verdict.GO, AssignmentSpendGuard.Verdict.STOP_READING, AssignmentSpendGuard.Verdict.STOP);
-        ScriptModel model = run("assign-run-both", "交办运行", read("r1", 721L), read("r2", 721L), AiMessage.from("不该用到"));
-        assertEquals(2, model.calls.get());
-        assertEquals(AgentOrchestrator.ASSIGNMENT_CAP_REACHED, orchestrator.takeAssignmentFailureKey("assign-run-both"));
+    @DisplayName("花费闸第一级（复审 17 R17-2 B）：写稿那一轮若还调工具，不再开下一轮——用它已有的话收尾")
+    void aToolCallInTheDraftingRoundDoesNotStartAnotherRound() {
+        ownFiles(721L, 722L);
+        guard(AssignmentSpendGuard.Verdict.GO, AssignmentSpendGuard.Verdict.STOP_READING, AssignmentSpendGuard.Verdict.GO);
+        ScriptModel model = run("assign-run-draft-tool", "交办运行", read("r1", 721L), read("r2", 722L), AiMessage.from("不该用到"));
+        assertEquals(2, model.calls.get(), "no third request after the drafting round");
+        verify(toolRegistry, times(1)).execute(eq("extract_file_text"), any(), any());   // the drafting round's read was refused
+        assertNull(orchestrator.takeAssignmentFailureKey("assign-run-draft-tool"));
     }
 
     @Test
-    @DisplayName("兜底：一次交办运行最多 20 次请求；普通对话不受这条限制")
-    void anAssignmentRunStopsAfterTwentyRounds() {
+    @DisplayName("兜底：一次交办运行最多 20 轮；提前两轮收起读取写一份草稿（复审 17 F17-3）")
+    void anAssignmentRunDraftsBeforeTheRoundLimit() {
         AiMessage[] reads = new AiMessage[30];
         for (int i = 0; i < reads.length; i++) {
             ownFiles(800L + i);
             reads[i] = read("r" + i, 800L + i);   // a different file every round: never a repeated call
         }
+        reads[AgentOrchestrator.ASSIGNMENT_MAX_ROUNDS - 2] = AiMessage.from("草稿：按已读的十八份写成。");
         guard(AssignmentSpendGuard.Verdict.GO);
         ScriptModel model = run("assign-run-loop", "交办运行", reads);
-        assertEquals(AgentOrchestrator.ASSIGNMENT_MAX_ROUNDS, model.calls.get());
-        assertEquals(AgentOrchestrator.ASSIGNMENT_TOO_MANY_STEPS, orchestrator.takeAssignmentFailureKey("assign-run-loop"));
+        assertEquals(AgentOrchestrator.ASSIGNMENT_MAX_ROUNDS - 1, model.calls.get(), "the 19th request is the drafting round");
+        String closed = com.checkba.service.assignment.AssignmentTexts.readingClosed();
+        assertTrue(model.sent.get(AgentOrchestrator.ASSIGNMENT_MAX_ROUNDS - 2).stream()
+                .anyMatch(m -> m instanceof UserMessage u && closed.equals(u.singleText())), "the 19th request is told to draft");
+        assertTrue(model.sent.get(AgentOrchestrator.ASSIGNMENT_MAX_ROUNDS - 3).stream()
+                .noneMatch(m -> m instanceof UserMessage u && closed.equals(u.singleText())), "and not earlier");
+        assertNull(orchestrator.takeAssignmentFailureKey("assign-run-loop"), "the work is kept, not failed as too many steps");
+        assertEquals("草稿：按已读的十八份写成。", orchestrator.takeAssignmentFinalAnswer("assign-run-loop"));
     }
 
     @Test

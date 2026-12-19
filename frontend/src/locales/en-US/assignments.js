@@ -70,6 +70,8 @@ export default {
     unreadableMany: '{count} file could not be read and was not processed | {count} files could not be read and were not processed',
     failed: 'Standing instruction did not finish: {title}',
     failedMany: '{count} standing instruction run did not finish | {count} standing instruction runs did not finish',
+    summaryDone: 'Standing instructions: {done} done',
+    summaryMixed: 'Standing instructions: {done} done, {failed} did not finish',
   },
   entry: {
     pending: 'Pending',

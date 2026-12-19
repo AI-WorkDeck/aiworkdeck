@@ -89,6 +89,8 @@ export default {
     unreadableMany: "Không đọc được {count} tệp, nên chưa được xử lý",
     failed: "Chỉ thị thường trực chưa hoàn tất: {title}",
     failedMany: "{count} lần chạy chỉ thị thường trực chưa hoàn tất",
+    summaryDone: "Chỉ thị thường trực: {done} đã xong",
+    summaryMixed: "Chỉ thị thường trực: {done} đã xong, {failed} chưa xong",
   },
   entry: {
     pending: "Chờ xử lý",

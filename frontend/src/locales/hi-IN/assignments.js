@@ -89,6 +89,8 @@ export default {
     unreadableMany: "{count} फ़ाइलें पढ़ी नहीं जा सकीं, इसलिए संसाधित नहीं हुईं",
     failed: "स्थायी निर्देश पूरा नहीं हुआ: {title}",
     failedMany: "स्थायी निर्देश के {count} रन पूरे नहीं हुए",
+    summaryDone: "स्थायी निर्देश: {done} पूरे हुए",
+    summaryMixed: "स्थायी निर्देश: {done} पूरे हुए, {failed} पूरे नहीं हुए",
   },
   entry: {
     pending: "लंबित",

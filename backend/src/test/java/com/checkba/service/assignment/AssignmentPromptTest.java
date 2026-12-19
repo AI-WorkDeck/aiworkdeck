@@ -420,10 +420,12 @@ class AssignmentPromptTest {
     @DisplayName("实走 W-b：读不到的文件不写成风险、缺失材料或待办；块外说明不写“系统”“报错”")
     void anUnreadableFileIsNotARiskItemAndTheNotesAreForTheLawyer() {
         String zh = AssignmentPrompt.build(a(), List.of(new AssignmentPrompt.FileRef(9L, "答辩状.docx", null)), null, List.of());
-        assertTrue(zh.contains("读不到的文件不是分析材料：不要在正文里把它写成风险、缺失的材料或待办事项"), zh);
+        assertTrue(zh.contains("读不到的文件不是风险，也不要请律师补充；最多在律师核对待办的地方平实地提一次"), zh);
+        assertTrue(zh.contains("不写“以下”“上文”这类指向，也不介绍文件"), zh);
         assertTrue(zh.contains("不写“系统”“报错”“工具”“模式”这类词"), zh);
         assertFalse(zh.contains("例如哪份文件没读到"), "the notes are no longer pointed at unread files");
         String en = AppLanguageScope.call("en-US", () -> AssignmentPrompt.build(a(), List.of(), "x", List.of()));
-        assertTrue(en.contains("do not list it in the document as a risk, a missing material or a to-do"), en);
+        assertTrue(en.contains("not a risk and not something to ask the lawyer to supply. Mention it at most once"), en);
+        assertTrue(en.contains("never point to \"below\" or \"above\""), en);
     }
 }

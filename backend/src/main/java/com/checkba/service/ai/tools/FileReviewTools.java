@@ -103,6 +103,17 @@ public class FileReviewTools implements AgentToolComponent {
         this.reader = new DocumentReadService(textExtractor);
     }
 
+    /** 交办运行的花费闸（复审 17 R17-2 A）：逐份核查里每一包、每一次补问之前都过一次。可空：非桌面、测试。 */
+    private volatile com.checkba.service.ai.AssignmentSpendGuard spendGuard;
+
+    @Autowired(required = false)
+    public void setSpendGuard(com.checkba.service.ai.AssignmentSpendGuard spendGuard) {
+        this.spendGuard = spendGuard;
+    }
+
+    /** 一包的输出预留（token）：结论是 JSON 数组，每份一条，按偏高估。 */
+    static final long PACK_OUTPUT_ALLOWANCE = 4_000;
+
     @Autowired(required = false)
     public void setProjectMemberService(com.checkba.service.ProjectMemberService projectMemberService) {
         this.projectMemberService = projectMemberService;
@@ -210,10 +221,18 @@ public class FileReviewTools implements AgentToolComponent {
         // 交办运行记下每份读到没有（dev-board#2509：引擎据此写「依据文件」）；普通对话不记
         if (ctx != null) {
             for (Item it : work) {
-                com.checkba.service.ai.FileReadLedger.record(ctx.conversationId(), it.file.getId(),
-                        it.unread != null ? com.checkba.service.ai.FileReadLedger.Outcome.FAILED
-                                : it.truncated ? com.checkba.service.ai.FileReadLedger.Outcome.PARTIAL
-                                : com.checkba.service.ai.FileReadLedger.Outcome.READ);
+                com.checkba.service.ai.FileReadLedger.Outcome outcome;
+                if (it.spendStopped) {
+                    // 花费闸在核查途中停下（复审 17 R17-2 A）：一段都没核查的不记（算「本次未读」），核查了一部分的记「部分」
+                    boolean some = it.parts.stream().anyMatch(p -> p.answered);
+                    if (!some) continue;
+                    outcome = com.checkba.service.ai.FileReadLedger.Outcome.PARTIAL;
+                } else {
+                    outcome = it.unread != null ? com.checkba.service.ai.FileReadLedger.Outcome.FAILED
+                            : it.truncated ? com.checkba.service.ai.FileReadLedger.Outcome.PARTIAL
+                            : com.checkba.service.ai.FileReadLedger.Outcome.READ;
+                }
+                com.checkba.service.ai.FileReadLedger.record(ctx.conversationId(), it.file.getId(), outcome);
             }
         }
         List<Item> skipped = items.size() > MAX_FILES ? items.subList(MAX_FILES, items.size()) : List.of();
@@ -288,6 +307,8 @@ public class FileReviewTools implements AgentToolComponent {
         volatile String text;
         volatile String unread;
         volatile boolean truncated;
+        /** 交办运行的花费闸在核查途中停下，这份有段落没核查。 */
+        volatile boolean spendStopped;
         private boolean readClosed;
         private boolean judgingClosed;
         final List<Part> parts = new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -360,7 +381,9 @@ public class FileReviewTools implements AgentToolComponent {
                 if (StringUtils.hasText(q) && !normalize(text).contains(normalize(q))) quoteUnverified = true;
                 return;
             }
-            if (!allAnswered) unread = LangText.of("核查未完成（AI 没有给出这份的结论）", "review incomplete (no verdict returned)");
+            if (!allAnswered) unread = spendStopped
+                    ? LangText.of("本次运行已到花费上限，未核查", "not reviewed: this run reached its spending limit")
+                    : LangText.of("核查未完成（AI 没有给出这份的结论）", "review incomplete (no verdict returned)");
         }
     }
 
@@ -445,12 +468,39 @@ public class FileReviewTools implements AgentToolComponent {
             this.ctx = ctx;
         }
 
+        /** 花费闸停过一次就不再发（各线程共用）。 */
+        private volatile boolean spendStopped;
+
+        /** 交办运行：这一包发出之前过花费闸（复审 17 R17-2 A）；挡住了就把这一包的文件记成「没核查」。 */
+        private boolean stoppedBySpend(List<Part> pack, String prompt) {
+            com.checkba.service.ai.AssignmentSpendGuard g = spendGuard;
+            String conv = ctx == null ? null : ctx.conversationId();
+            if (g == null || conv == null || !com.checkba.service.ai.FileReadLedger.armed(conv)) return false;
+            if (!spendStopped) {
+                com.checkba.service.ai.AssignmentSpendGuard.Verdict v;
+                try {
+                    v = g.check(conv, com.checkba.service.ai.AssignmentSpendGuard.estimateTokens(prompt), PACK_OUTPUT_ALLOWANCE, modelId);
+                } catch (RuntimeException e) {
+                    v = com.checkba.service.ai.AssignmentSpendGuard.Verdict.STOP;
+                }
+                if (v != com.checkba.service.ai.AssignmentSpendGuard.Verdict.GO) {
+                    spendStopped = true;
+                    log.info("review_files: spending limit reached in conversation {}; no further packs ({})", conv, v);
+                }
+            }
+            if (!spendStopped) return false;
+            for (Part p : pack) if (!p.answered) p.item.spendStopped = true;
+            return true;
+        }
+
         void run(List<Part> pack, boolean retryMissing) {
             // 超时或本轮取消后线程会被中断：不再发新的模型调用（否则结果已交回仍在计费）
             if (Thread.currentThread().isInterrupted() || (ctx != null && ctx.isCancelled())) return;
+            String tag = Long.toHexString(java.util.concurrent.ThreadLocalRandom.current().nextLong() | Long.MIN_VALUE);
+            String text = prompt(question, guidance, pack, tag);
+            if (stoppedBySpend(pack, text)) return;
             try {
-                String tag = Long.toHexString(java.util.concurrent.ThreadLocalRandom.current().nextLong() | Long.MIN_VALUE);
-                Response<AiMessage> r = model.generate(List.of(UserMessage.from(prompt(question, guidance, pack, tag))));
+                Response<AiMessage> r = model.generate(List.of(UserMessage.from(text)));
                 if (r != null && r.tokenUsage() != null && tokenUsageService != null) {
                     tokenUsageService.recordUsage(projectId, userId, modelId, r.tokenUsage(),
                             ctx != null ? ctx.conversationId() : null);

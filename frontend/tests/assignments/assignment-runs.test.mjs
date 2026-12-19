@@ -110,7 +110,7 @@ test('new files waiting to settle: one notice per batch, the dot until the run s
   ]
   const f = mount(t, { lists, notices: () => [] })
   await tick()
-  assert.deepEqual(f.vm.assignmentsWaiting, { count: 1, names: ['被告答辩状.pdf'], allNames: ['被告答辩状.pdf'] })
+  assert.deepEqual(f.vm.assignmentsWaiting, { count: 1, names: ['被告答辩状.pdf'], allNames: ['被告答辩状.pdf'], keys: [] })
   assert.equal(f.vm.assignmentsRunning, false)
   assert.equal(f.toasts.length, 1)
   assert.match(f.toasts[0].title, /^assignments\.notice\.waitingOne/)
@@ -133,24 +133,58 @@ test('new files waiting to settle: one notice per batch, the dot until the run s
   assert.equal(f.vm.showAssignmentsDrawer, true, 'the notice opens the 交办 list')
 })
 
-// Files the assistant could not read: twenty of them in one batch are one notice, not twenty.
-test('unreadable-file entries are announced in one notice per batch, the others as before', async t => {
+// Files the assistant could not read: twenty of them in one batch are one notice, not twenty; with a finished run in
+// the same poll the two become one summary (review 17 F17-6), so the unreadable one is never pushed out.
+test('unreadable-file entries are one notice per batch; mixed with results they become one summary', async t => {
   const now = new Date(Date.now() + 1000).toISOString()
   let entries = []
   const f = mount(t, { lists: [[{ id: 5, lastRun: { id: 9, status: 'RUNNING' } }], [{ id: 5, lastRun: { id: 9, status: 'SUCCEEDED' } }]], notices: () => entries })
   await tick()
   const unreadable = n => ({ id: 'local:assignment:' + (100 + n), sourceId: 'assignment', kind: 'ASSIGNMENT_FAILED', title: '来件摘要', createdAt: now,
     target: { projectId: 3, failureCode: 'UNREADABLE', triggerLabel: `扫描件${n}.pdf` } })
-  entries = [...Array.from({ length: 20 }, (_, n) => unreadable(n)),
-    { id: 'local:assignment:9', sourceId: 'assignment', kind: 'ASSIGNMENT_REPORT', title: '来件摘要', createdAt: now, target: { projectId: 3 } }]
+  entries = Array.from({ length: 20 }, (_, n) => unreadable(n))
   t.mock.timers.tick(5000); await tick(); await tick()
-  const titles = f.toasts.map(toast => toast.title)
-  assert.equal(titles.filter(title => title.startsWith('assignments.notice.unreadableMany')).length, 1, titles.join(' / '))
-  assert.equal(titles.filter(title => title.startsWith('assignments.notice.done')).length, 1)
-  assert.equal(f.toasts.length, 2)
-  f.toasts.find(toast => toast.title.startsWith('assignments.notice.unreadable')).onTap()
+  assert.equal(f.toasts.length, 1)
+  assert.match(f.toasts[0].title, /^assignments\.notice\.unreadableMany/)
+  f.toasts[0].onTap()
   assert.deepEqual(f.vm.opened.at(-1), { noticeId: 'local:assignment:100' })
   assert.ok(notice.isUnreadableAssignmentNotice(unreadable(1)) && !notice.isUnreadableAssignmentNotice({ sourceId: 'assignment', target: {} }))
+
+  entries = [unreadable(40), { id: 'local:assignment:9', sourceId: 'assignment', kind: 'ASSIGNMENT_REPORT', title: '来件摘要', createdAt: now, target: { projectId: 3 } }]
+  await f.vm.refreshFilesForAssignments(); await tick()
+  assert.equal(f.toasts.length, 2, f.toasts.map(x => x.title).join(' / '))
+  assert.match(f.toasts[1].title, /^assignments\.notice\.summaryMixed/)
+  assert.equal(f.toasts[1].sticky, true)
+  f.toasts[1].onTap()
+  assert.deepEqual(f.vm.opened.at(-1), { noticeId: 'local:assignment:140' }, '查看 opens the failure first')
+})
+
+// Review 17 F17-6: one poll with an unreadable file, a failure and three results is ONE notice.
+test('several entries in one poll become one summary notice', async t => {
+  const now = new Date(Date.now() + 1000).toISOString()
+  let entries = []
+  const f = mount(t, { lists: [[{ id: 5, lastRun: { id: 9, status: 'RUNNING' } }], [{ id: 5, lastRun: { id: 9, status: 'SUCCEEDED' } }]], notices: () => entries })
+  await tick()
+  const e = (id, kind, target = {}) => ({ id: 'local:assignment:' + id, sourceId: 'assignment', kind, title: 't' + id, createdAt: now, target: { projectId: 3, recordId: String(id), ...target } })
+  entries = [e(71, 'ASSIGNMENT_FAILED', { failureCode: 'UNREADABLE' }), e(72, 'ASSIGNMENT_FAILED'), e(73, 'ASSIGNMENT_REPORT'), e(74, 'ASSIGNMENT_REPORT'), e(75, 'ASSIGNMENT_REPORT')]
+  t.mock.timers.tick(5000); await tick(); await tick()
+  assert.equal(f.toasts.length, 1, f.toasts.map(x => x.title).join(' / '))
+  assert.match(f.toasts[0].title, /^assignments\.notice\.summaryMixed/)
+  assert.equal(f.toasts[0].icon, 'error')
+  entries = [e(76, 'ASSIGNMENT_REPORT'), e(77, 'ASSIGNMENT_REPORT')]
+  await f.vm.refreshFilesForAssignments(); await tick()
+  assert.match(f.toasts[1].title, /^assignments\.notice\.summaryDone/)
+})
+
+// Review 17 F17-4: seven files arrive at once; the notice counts all seven (the backend names only three).
+test('the waiting notice counts every new file, not only the three it names', async t => {
+  const keys = Array.from({ length: 7 }, (_, i) => 'u-' + i)
+  const lists = [[{ id: 5, state: 'ACTIVE', trigger: { type: 'NEW_FILE' }, lastRun: null, waitingFiles: { count: 7, names: ['a.pdf', 'b.pdf', 'c.pdf'], keys } }]]
+  const f = mount(t, { lists, notices: () => [] })
+  f.vm.$t = (k, p) => `${k}:${p && p.count}`
+  await tick()
+  assert.equal(f.toasts.length, 1)
+  assert.equal(f.toasts[0].title, 'assignments.notice.waitingMany:7')
 })
 
 // Live walk of 2412 (E-a): an unreadable-file entry appeared with no notice. The files stopped waiting without a run

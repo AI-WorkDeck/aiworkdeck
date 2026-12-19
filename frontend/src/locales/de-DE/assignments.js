@@ -89,6 +89,8 @@ export default {
     unreadableMany: "{count} Datei konnte nicht gelesen werden und wurde nicht verarbeitet | {count} Dateien konnten nicht gelesen werden und wurden nicht verarbeitet",
     failed: "Daueranweisung nicht abgeschlossen: {title}",
     failedMany: "{count} Läufe von Daueraufträgen wurden nicht abgeschlossen",
+    summaryDone: "Daueraufträge: {done} erledigt",
+    summaryMixed: "Daueraufträge: {done} erledigt, {failed} nicht abgeschlossen",
   },
   entry: {
     pending: "Offen",

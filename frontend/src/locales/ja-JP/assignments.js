@@ -89,6 +89,8 @@ export default {
     unreadableMany: "{count} 件のファイルを読み取れなかったため、処理していません",
     failed: "継続指示は完了しませんでした：{title}",
     failedMany: "常設指示の実行のうち {count} 件が完了しませんでした",
+    summaryDone: "常設指示：{done} 件完了",
+    summaryMixed: "常設指示：{done} 件完了、{failed} 件未完了",
   },
   entry: {
     pending: "未対応",

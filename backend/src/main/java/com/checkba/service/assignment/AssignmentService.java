@@ -709,6 +709,8 @@ public class AssignmentService {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("count", pending.size());
         m.put("names", pending.stream().limit(3).map(ProjectFile::getName).toList());
+        // 复审 17 F17-4：每份新文件的标识（uid，没有就用行号），前端据此只报新进来的、并按全部新进来的份数说
+        m.put("keys", pending.stream().limit(200).map(f -> f.getUid() == null || f.getUid().isBlank() ? "id:" + f.getId() : f.getUid()).toList());
         return m;
     }
 

@@ -89,6 +89,8 @@ export default {
     unreadableMany: "{count} arquivo não pôde ser lido e não foi processado | {count} arquivos não puderam ser lidos e não foram processados",
     failed: "A instrução permanente não terminou: {title}",
     failedMany: "{count} execução de instrução permanente não terminou | {count} execuções de instruções permanentes não terminaram",
+    summaryDone: "Instruções permanentes: {done} concluídas",
+    summaryMixed: "Instruções permanentes: {done} concluídas, {failed} não terminaram",
   },
   entry: {
     pending: "Pendente",

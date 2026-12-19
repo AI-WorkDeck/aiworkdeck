@@ -89,6 +89,8 @@ export default {
     unreadableMany: "{count} dosya okunamadı ve işlenmedi",
     failed: "Kalıcı talimat tamamlanmadı: {title}",
     failedMany: "{count} kalıcı talimat çalıştırması tamamlanmadı",
+    summaryDone: "Kalıcı talimatlar: {done} tamamlandı",
+    summaryMixed: "Kalıcı talimatlar: {done} tamamlandı, {failed} tamamlanmadı",
   },
   entry: {
     pending: "Bekliyor",

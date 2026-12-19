@@ -211,13 +211,25 @@ public class AssignmentCost {
 
     /** 即将发出的一次请求光输入就要花多少（上限币种的微单位，不打缓存折扣）；算不出返回 null。 */
     BigDecimal nextRequestMicros(long promptTokens, String modelId, String currency) {
-        if (promptTokens <= 0) return BigDecimal.ZERO;
-        int tokens = (int) Math.min(Integer.MAX_VALUE, promptTokens);
-        BigDecimal usd = catalogUsd(modelId, tokens, 0);
-        if (usd == null && tokenUsage != null && modelId != null && AllowedModels.fromId(modelId) != null) {
-            usd = tokenUsage.calculateCost(modelId, tokens, 0);
+        return nextRequestMicros(promptTokens, 0, modelId, currency);
+    }
+
+    /**
+     * 即将发出的一次请求最多花多少（上限币种的微单位），往高里估（复审 17 R17-2 C）：输入按写入缓存的价（输入价 ×
+     * {@link #CACHE_WRITE_SHARE}），再加 outputTokens 的输出价。算不出返回 null。
+     */
+    BigDecimal nextRequestMicros(long promptTokens, long outputTokens, String modelId, String currency) {
+        if (promptTokens <= 0 && outputTokens <= 0) return BigDecimal.ZERO;
+        int tokens = (int) Math.min(Integer.MAX_VALUE, Math.max(0, promptTokens));
+        int out = (int) Math.min(Integer.MAX_VALUE, Math.max(0, outputTokens));
+        BigDecimal input = catalogUsd(modelId, tokens, 0);
+        BigDecimal output = catalogUsd(modelId, 0, out);
+        if ((input == null || output == null) && tokenUsage != null && modelId != null && AllowedModels.fromId(modelId) != null) {
+            input = tokenUsage.calculateCost(modelId, tokens, 0);
+            output = tokenUsage.calculateCost(modelId, tokens, out).subtract(input);   // 分档按这次的输入取
         }
-        if (usd == null) return null;
+        if (input == null || output == null) return null;
+        BigDecimal usd = input.multiply(CACHE_WRITE_SHARE).add(output);
         ModelPriceDisplayService.ChargedRate rate = rate();
         BigDecimal factor = factor(rate);
         BigDecimal micros = usd.multiply(BigDecimal.valueOf(1_000_000));

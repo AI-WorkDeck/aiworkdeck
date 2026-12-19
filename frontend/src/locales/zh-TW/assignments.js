@@ -89,6 +89,8 @@ export default {
     unreadableMany: "有 {count} 份檔案無法讀取，沒有處理",
     failed: "交辦沒有完成：{title}",
     failedMany: "有 {count} 次交辦沒有完成",
+    summaryDone: "交辦：{done} 項完成",
+    summaryMixed: "交辦：{done} 項完成，{failed} 項沒有完成",
   },
   entry: {
     pending: "待處理",

@@ -89,6 +89,8 @@ export default {
     unreadableMany: "อ่านไฟล์ไม่ได้ {count} ไฟล์ จึงไม่ได้ประมวลผล",
     failed: "คำสั่งประจำทำไม่เสร็จ: {title}",
     failedMany: "การทำงานของคำสั่งประจำ {count} ครั้งไม่เสร็จ",
+    summaryDone: "คำสั่งประจำ: เสร็จ {done} รายการ",
+    summaryMixed: "คำสั่งประจำ: เสร็จ {done} รายการ ไม่เสร็จ {failed} รายการ",
   },
   entry: {
     pending: "รอดำเนินการ",

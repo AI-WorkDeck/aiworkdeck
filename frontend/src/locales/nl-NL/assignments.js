@@ -89,6 +89,8 @@ export default {
     unreadableMany: "{count} bestand kon niet worden gelezen en is niet verwerkt | {count} bestanden konden niet worden gelezen en zijn niet verwerkt",
     failed: "Vaste opdracht niet afgerond: {title}",
     failedMany: "{count} uitvoering van een vaste opdracht is niet voltooid | {count} uitvoeringen van vaste opdrachten zijn niet voltooid",
+    summaryDone: "Vaste opdrachten: {done} klaar",
+    summaryMixed: "Vaste opdrachten: {done} klaar, {failed} niet voltooid",
   },
   entry: {
     pending: "In afwachting",

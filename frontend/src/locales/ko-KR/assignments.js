@@ -89,6 +89,8 @@ export default {
     unreadableMany: "파일 {count}개를 읽지 못해 처리하지 않았습니다",
     failed: "상시 지시를 끝내지 못함: {title}",
     failedMany: "상시 지시 실행 {count}건이 끝나지 않았습니다",
+    summaryDone: "상시 지시: {done}건 완료",
+    summaryMixed: "상시 지시: {done}건 완료, {failed}건 미완료",
   },
   entry: {
     pending: "처리 대기",

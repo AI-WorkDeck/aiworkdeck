@@ -37,14 +37,15 @@ function assignmentSummary(rows) {
 function assignmentWaiting(rows) {
   if (!Array.isArray(rows)) return null
   let count = 0
-  const names = []
+  const names = [], keys = []
   for (const row of rows) {
     const waiting = waitingOf(row)
     if (!waiting) continue
     count = Math.max(count, Number(waiting.count))
     for (const name of Array.isArray(waiting.names) ? waiting.names : []) if (name && !names.includes(name)) names.push(name)
+    for (const key of Array.isArray(waiting.keys) ? waiting.keys : []) if (key && !keys.includes(key)) keys.push(key)
   }
-  return count > 0 ? { count, names: names.slice(0, 3), allNames: names } : null
+  return count > 0 ? { count, names: names.slice(0, 3), allNames: names, keys } : null
 }
 
 export const messageCenterTabMethods = {
@@ -143,12 +144,17 @@ export const messageCenterTabMethods = {
       // Files the assistant could not read: one notice for the lot (twenty unreadable files are one batch, not twenty
       // toasts); every other new entry is said as before, at most three.
       const unreadable = fresh.filter(isUnreadableAssignmentNotice)
-      if (unreadable.length) this.announceUnreadable(unreadable)
-      // 实走 X2: other failures of this batch are one sticky notice too (one failure is named, more are counted)
       const failed = fresh.filter(notice => !isUnreadableAssignmentNotice(notice) && isFailedAssignmentNotice(notice))
-      if (failed.length > 1) this.announceFailures(failed)
+      const done = fresh.filter(notice => !isFailedAssignmentNotice(notice))
+      const kinds = [unreadable, failed, done].filter(list => list.length).length
+      // 复审 17 F17-6: one poll, one notice. A single kind keeps its own wording (20 unreadable files are one 没能读取
+      // notice, one result is named); a mix, or several results, is one summary, so a failure is never pushed out of
+      // the stack by successes.
+      if (kinds > 1 || done.length > 1) this.announceSummary(done, [...unreadable, ...failed])
+      else if (unreadable.length) this.announceUnreadable(unreadable)
+      else if (failed.length > 1) this.announceFailures(failed)
       else if (failed.length === 1) this.announceAssignmentEntry(failed[0])
-      for (const notice of fresh.filter(notice => !isFailedAssignmentNotice(notice)).slice(0, 3)) this.announceAssignmentEntry(notice)
+      else if (done.length === 1) this.announceAssignmentEntry(done[0])
       // The badge already counts the new entries; an open message center (its 待处理 tab otherwise waits for its own
       // 15 s poll, so it read one fewer than the badge) and an open 交办 list re-read now.
       uni.$emit('awd:message-center-changed')
@@ -173,6 +179,21 @@ export const messageCenterTabMethods = {
       dismissText: this.$t('common.close'),
       group: ASSIGNMENT_TOASTS,
       onTap: () => this.openAssignmentNotice(notices[0].id),
+    })
+  },
+  // 「交办：2 项完成，1 项没有完成」: 查看 opens the first failure (or the first result) in 待处理.
+  announceSummary(done, notDone) {
+    const key = !notDone.length ? 'summaryDone' : !done.length ? 'failedMany' : 'summaryMixed'
+    const first = notDone[0] || done[0]
+    showActionToast({
+      title: this.$t('assignments.notice.' + key, { done: done.length, failed: notDone.length, count: notDone.length || done.length },
+        notDone.length || done.length),
+      icon: notDone.length ? 'error' : 'success',
+      sticky: true,
+      actionText: this.$t('assignments.notice.view'),
+      dismissText: this.$t('common.close'),
+      group: ASSIGNMENT_TOASTS,
+      onTap: () => this.openAssignmentNotice(first.id),
     })
   },
   announceFailures(notices) {
@@ -237,16 +258,23 @@ export const messageCenterTabMethods = {
     // 实走 W-a: announce each newly arrived file once. A file that waits (or was already announced) never makes a
     // second notice, and a new file is announced even while another one is still waiting.
     if (!this._announcedWaitingNames) this._announcedWaitingNames = new Set()
-    const names = Array.isArray(waiting.allNames) ? waiting.allNames : (waiting.names || [])
-    const fresh = names.filter(name => !this._announcedWaitingNames.has(name))
-    if (names.length) {
+    // 复审 17 F17-4: every new file counts (the backend sends one key per waiting file, its names only for the first
+    // three); keyed by file, not by name, so the same name uploaded again later is a new file
+    const keys = Array.isArray(waiting.keys) && waiting.keys.length ? waiting.keys
+      : (Array.isArray(waiting.allNames) ? waiting.allNames : (waiting.names || []))
+    const fresh = keys.filter(key => !this._announcedWaitingNames.has(key))
+    if (keys.length) {
       if (!fresh.length) return
-      fresh.forEach(name => this._announcedWaitingNames.add(name))
+      fresh.forEach(key => this._announcedWaitingNames.add(key))
       if (this._announcedWaitingNames.size > 500) this._announcedWaitingNames = new Set(fresh)
     } else if (before) {
-      return   // no names to tell batches apart: one notice per waiting spell, as before
+      return   // nothing to tell batches apart: one notice per waiting spell, as before
     }
-    const shown = names.length ? { count: fresh.length, names: fresh.slice(0, 3) } : waiting
+    const names = Array.isArray(waiting.allNames) ? waiting.allNames : (waiting.names || [])
+    const freshNames = waiting.keys && waiting.keys.length
+      ? names.filter((name, i) => fresh.includes(waiting.keys[i]))
+      : names.filter(name => fresh.includes(name))
+    const shown = keys.length ? { count: fresh.length, names: freshNames.slice(0, 3) } : waiting
     showActionToast({
       title: this.assignmentWaitingText(shown),
       icon: 'none',

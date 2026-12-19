@@ -44,25 +44,34 @@ public class AssignmentRunSpendGuard implements AssignmentSpendGuard {
     }
 
     @Override
-    public Verdict check(String conversationId, long nextPromptTokens, String modelId) {
+    public Verdict check(String conversationId, long nextPromptTokens, long nextOutputTokens, String modelId) {
         AssistantAssignmentRun r = conversationId == null ? null : runs.findFirstByConversationIdOrderByIdDesc(conversationId).orElse(null);
         if (r == null) return Verdict.GO;
+        // 不经 AWD 账户的运行（本机模型、自带密钥）不算进月上限：不判花费（复审 17 R17-1），只剩轮数兜底
+        if (!AssignmentCost.platformDispatch(r)) return Verdict.GO;
         AssistantAssignment a = assignments.findById(r.getAssignmentId()).orElse(null);
         if (a == null || a.getCapCents() == null) return Verdict.GO;
         String currency = a.getCapCurrency() == null ? "USD" : a.getCapCurrency();
         BigDecimal cap = BigDecimal.valueOf(a.getCapCents()).multiply(BigDecimal.valueOf(10_000));
         BigDecimal spent = cost.runSpentMicros(r, currency);
-        BigDecimal next = cost.nextRequestMicros(nextPromptTokens, modelId, currency);
+        BigDecimal next = cost.nextRequestMicros(nextPromptTokens, nextOutputTokens, modelId, currency);
         if (spent == null || next == null) {
             log.warn("[Assignment] run {} spend cannot be worked out; stopping before another request", r.getId());
             return Verdict.STOP;
         }
-        BigDecimal month = cost.monthOthersMicros(a, LocalDateTime.now(clock), r.getId()).add(spent);
+        BigDecimal others = cost.monthOthersMicros(a, LocalDateTime.now(clock), r.getId());
+        BigDecimal month = others.add(spent);
         if (month.compareTo(cap) >= 0 || month.add(next).compareTo(cap) > 0) {
             log.info("[Assignment] run {} stops: month {} + next {} against cap {} (micros)", r.getId(), month, next, cap);
             return Verdict.STOP;
         }
-        if (spent.compareTo(AssignmentCost.runCeilingMicros(a)) >= 0) return Verdict.STOP_READING;
+        // 单次上限：五分之一月上限（有下限），但本月剩得不多时不超过剩下的一半（复审 17 F17-2）——
+        // 宁可在一半处收起读取、写出一份草稿，也不在月上限处什么都没留下就停
+        BigDecimal ceiling = AssignmentCost.runCeilingMicros(a).min(cap.subtract(others).max(BigDecimal.ZERO)
+                .divide(BigDecimal.valueOf(2), 0, java.math.RoundingMode.FLOOR));
+        // 这次已花再加上下一次请求就会到：现在就收起读取（复审 17 R17-2 B），这一次请求就是写稿的那一轮
+        // 第一轮（还没花钱、什么都没读）不收起读取：一份什么都没读的草稿没有用，只受第二级管
+        if (spent.signum() > 0 && spent.add(next).compareTo(ceiling) >= 0) return Verdict.STOP_READING;
         return Verdict.GO;
     }
 }
