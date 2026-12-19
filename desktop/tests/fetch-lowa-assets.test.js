@@ -53,10 +53,10 @@ test('engineBaseFor: Windows maps an r12 pin to its r11 sibling; mac/linux keep 
   assert.strictEqual(engineBaseFor('https://www.workdeck.ai/lowa-engine/24.2.8-zh-r12/', 'win32'), 'https://www.workdeck.ai/lowa-engine/24.2.8-zh-r11/')
   assert.strictEqual(engineBaseFor(r12, 'darwin'), r12)
   assert.strictEqual(engineBaseFor(r12, 'linux'), r12)
-  // r14 and later run the 2 GB engine on Windows too: no "-1g" (dev-board#2210, 2026-12-19)
+  // r14 and later ship their own 1 GB relink: Windows takes "-1g" (dev-board#2210)
   const r14 = 'https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r14/'
-  assert.strictEqual(engineBaseFor(r14, 'win32'), r14)
-  assert.strictEqual(engineBaseFor('https://www.workdeck.ai/lowa-engine/24.2.8-zh-r21/', 'win32'), 'https://www.workdeck.ai/lowa-engine/24.2.8-zh-r21/')
+  assert.strictEqual(engineBaseFor(r14, 'win32'), 'https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r14-1g/')
+  assert.strictEqual(engineBaseFor('https://www.workdeck.ai/lowa-engine/24.2.8-zh-r21/', 'win32'), 'https://www.workdeck.ai/lowa-engine/24.2.8-zh-r21-1g/')
   assert.strictEqual(engineBaseFor(r14, 'darwin'), r14)
   assert.strictEqual(engineBaseFor(r14, 'linux'), r14)
   assert.strictEqual(engineBaseFor('https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r14-1g/', 'win32'), 'https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r14-1g/')
