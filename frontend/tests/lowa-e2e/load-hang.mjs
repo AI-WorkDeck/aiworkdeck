@@ -17,7 +17,7 @@
 //
 // 用法：npm run build:zetaoffice 之后
 //   LOWA_ENGINE_DIR=<引擎目录> node tests/lowa-e2e/load-hang.mjs
-//   LOAD_HANG_ONLY=P|T 只跑一段；LOAD_HANG_LONG=0 不等 5 min 那一格；LOAD_HANG_BLOCK_MS=<ms> 另跑一段
+//   LOAD_HANG_ONLY=P|T 只跑一段，LOAD_HANG_KINDS=docx,pptx 只跑这几种；LOAD_HANG_LONG=0 不等 5 min 那一格；LOAD_HANG_BLOCK_MS=<ms> 另跑一段
 //   「客体页主线程被占满」的观察（同源 iframe 与宿主同一主线程，宿主一起冻住；只记录，不断言）。
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -227,7 +227,7 @@ function snapshot(which) {
     statusKey: vm.statusKey, ready: vm.ready, stuck: vm.stuck, previewReady: vm.previewReady, dirty: vm.dirty, docLoadFailed: vm.docLoadFailed,
     overlay: vis(root.querySelector('.libre-loading')),
     strip: texts('.libre-preview-strip .libre-strip-text'),
-    card: texts('.libre-loading-card > text'),
+    card: texts('.libre-loading-card .libre-loading-stage, .libre-loading-card .libre-loading-error, .libre-loading-card .libre-loading-dl, .libre-loading-card .libre-loading-hint'),
     buttons: texts('.libre-loading-retry'),
     hung: window.__hangCount, dropped: window.__dropped,
   }
@@ -252,7 +252,8 @@ async function waitFor(page, fn, arg, timeout, what) {
 }
 async function clickButton(page, which, selector) {
   const ok = await page.evaluate((w, sel) => {
-    const el = [...window.__eds[w].$el.querySelectorAll(sel)].find((x) => x.offsetParent !== null)
+    // 打不开的卡片上「下载原文件」在前、重启在最后：点最后一个可见的
+    const el = [...window.__eds[w].$el.querySelectorAll(sel)].filter((x) => x.offsetParent !== null).pop()
     if (!el) return false
     el.click(); return true
   }, which, selector)
@@ -263,7 +264,7 @@ const browser = await launchBrowser(await loadPuppeteer())
 try {
   if (!ONLY || ONLY === 'P') {
     const kinds = [{ kind: 'docx', id: 1, long: LONG }, { kind: 'xlsx', id: 2 }, { kind: 'pptx', id: 3 }]
-    for (const k of kinds) {
+    for (const k of kinds.filter((x) => !process.env.LOAD_HANG_KINDS || process.env.LOAD_HANG_KINDS.split(',').includes(x.kind))) {
       await step(`P. ${k.kind}: load_document never answers -> a visible way out by 2 min, only this editor restarts`, async () => {
         requests.length = 0
         const { page, errors, logs, t0 } = await openHost(browser, `kind=${k.kind}&aid=${k.id}&asize=${FIXTURES[k.id].length}`)
