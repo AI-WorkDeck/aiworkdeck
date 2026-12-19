@@ -1140,6 +1140,15 @@ const STYLE_PICKS = [
   'Heading 1', 'Heading 2', 'Heading 3', 'Heading 4',
   'Quotations', 'List', 'Caption', 'First line indent',
 ]
+// 样式名本地化表（locales/*/editor.js 的 toolbar.styleNames）的键；匹配不看空格与大小写，
+// 旧导出文件里的 TableContents、Heading5 也能对上（dev-board#2519）。
+const STYLE_NAME_KEYS = [
+  'Standard', 'Default Paragraph Style', 'Text body', 'Paragraph Text Body', 'Heading',
+  'Heading 1', 'Heading 2', 'Heading 3', 'Heading 4', 'Heading 5', 'Heading 6',
+  'Title', 'Subtitle', 'Quotations', 'Quote', 'List', 'Caption', 'First line indent',
+  'Table Contents', 'Table Heading', 'Contents Heading',
+]
+const styleNameFold = (n) => String(n).replace(/\s+/g, '').toLowerCase()
 // 脚注/尾注/页眉/页脚共用一个单行文本表单：只差调哪个原语、用哪句提示。
 // 注意：**没有尾注**。本引擎构建不支持——insert_endnote 设 IsEndnote 时抛
 // IllegalArgumentException（真机实证）。做不到的不放按钮。
@@ -2054,12 +2063,20 @@ export default {
       el.click()
     },
     // 样式名显示：本地化表优先（引擎的 DisplayName 在部分构建上回英文），
-    // 表里没有就用引擎给的，再没有才退回程序名。
+    // 表里没有就用引擎给的显示名（取已读到的样式清单，不另调引擎），再没有才退回程序名。
     localStyleName(name, display) {
       if (!name) return ''
-      const key = 'editor.toolbar.styleNames.' + name
-      const hit = this.$t(key)
-      if (hit && hit !== key) return hit
+      const fold = styleNameFold(name)
+      const known = STYLE_NAME_KEYS.find((k) => styleNameFold(k) === fold)
+      if (known) {
+        const key = 'editor.toolbar.styleNames.' + known
+        const hit = this.$t(key)
+        if (hit && hit !== key) return hit
+      }
+      if (!display) {
+        const st = this.styleList.find((s) => s.name === name)
+        display = st && st.display
+      }
       return display || name
     },
     applyStyle(name) {
