@@ -104,13 +104,14 @@ test('last run: never, running, succeeded, failed', () => {
   assert.deepEqual(lastRunText(null, t, 'zh-CN', NOW), { text: '还没运行过', failed: false })
   assert.deepEqual(lastRunText({ status: 'RUNNING' }, t, 'zh-CN', NOW), { text: '正在运行', failed: false })
   assert.deepEqual(lastRunText({ status: 'QUEUED' }, t, 'zh-CN', NOW), { text: '正在运行', failed: false })
-  assert.deepEqual(lastRunText({ status: 'SUCCEEDED', finishedAt: new Date(2026, 11, 10, 9, 0).toISOString() }, t, 'zh-CN', NOW), { text: '上次 12月10日 09:00', failed: false })
-  assert.deepEqual(lastRunText({ status: 'FAILED', finishedAt: new Date(2026, 11, 18, 9, 0).toISOString() }, t, 'zh-CN', NOW), { text: '上次没有完成 今天 09:00', failed: true })
+  assert.deepEqual(lastRunText({ status: 'SUCCEEDED', finishedAt: new Date(2026, 11, 10, 9, 0).toISOString() }, t, 'zh-CN', NOW), { text: '上次 12月10日 09:00 · 已完成', failed: false })
+  assert.deepEqual(lastRunText({ status: 'SUCCEEDED', decision: 'ACCEPTED', finishedAt: new Date(2026, 11, 10, 9, 0).toISOString() }, t, 'zh-CN', NOW), { text: '上次 12月10日 09:00 · 已接受', failed: false })
+  assert.deepEqual(lastRunText({ status: 'FAILED', finishedAt: new Date(2026, 11, 18, 9, 0).toISOString() }, t, 'zh-CN', NOW), { text: '上次 今天 09:00 · 未完成', failed: true })
   assert.deepEqual(lastRunText({ status: 'FAILED', finishedAt: null }, t, 'zh-CN', NOW), { text: '上次没有完成', failed: true })
 })
 
 test('state label for each paused reason', () => {
-  assert.equal(stateLabel({ state: 'ACTIVE', pausedReason: null }, t), '')
+  assert.equal(stateLabel({ state: 'ACTIVE', pausedReason: null }, t), '启用中')
   assert.equal(stateLabel({ state: 'PAUSED', pausedReason: 'USER' }, t), '已暂停')
   assert.equal(stateLabel({ state: 'PAUSED', pausedReason: null }, t), '已暂停')
   assert.equal(stateLabel({ state: 'PAUSED', pausedReason: 'CAP' }, t), '已暂停：本月上限已到')

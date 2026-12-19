@@ -139,7 +139,7 @@ test('entry detail: decided entries show only their state', async t => {
 })
 
 const Empty = { props: ['title', 'hint'], template: '<div class="empty-stub">{{ title }}|{{ hint }}</div>' }
-const Panel = load('assignments/AssignmentsPanel.vue', ['AwdEmptyState', 'listAssignments', 'updateAssignment', 'deleteAssignment', 'triggerSentence', 'lastRunText', 'monthSpendText', 'stateLabel', 'capFromInput', 'capToInput', 'showDialog', 'errorText', 'setGlobalOverlay', 'getAppLanguage', 'uni', 'requireRecharge'])
+const Panel = load('assignments/AssignmentsPanel.vue', ['AwdEmptyState', 'listAssignments', 'updateAssignment', 'deleteAssignment', 'triggerSentence', 'lastRunText', 'monthSpendText', 'matterMonthSpendText', 'stateLabel', 'capFromInput', 'capToInput', 'showDialog', 'errorText', 'setGlobalOverlay', 'getAppLanguage', 'uni', 'requireRecharge'])
 const row = (extra = {}) => ({ id: 5, projectId: 3, title: '来件摘要', instruction: '对方每发来新文件，先出摘要和风险清单', trigger: { type: 'NEW_FILE', frequency: null, dayOfWeek: null, timeOfDay: null }, state: 'ACTIVE', pausedReason: null, capCents: 500, capCurrency: 'USD', spentMonth: { cents: 12, currency: 'USD', pending: false, estimate: false }, lastRun: null, nextFireAt: null, createdAt: '2026-12-01T00:00:00Z', ...extra })
 const panelDeps = (api, uni, extra = {}) => ({ AwdEmptyState: Empty, ...format, errorText, setGlobalOverlay: () => {}, getAppLanguage: () => 'zh-CN', showDialog: async () => ({ confirm: true }), requireRecharge: () => {}, uni, ...api, ...extra })
 
@@ -160,7 +160,7 @@ test('list: empty state, then rows with trigger, last run and month spend', asyn
   assert.equal(first.querySelector('.as-instruction').textContent.trim(), '对方每发来新文件，先出摘要和风险清单')
   assert.ok(first.querySelector('.as-text').compareDocumentPosition(first.querySelector('.as-instruction')) & 4)
   assert.ok(first.querySelector('.as-instruction').compareDocumentPosition(first.querySelector('.as-meta')) & 4)
-  assert.ok(lines[0].includes('新文件进入本项目时还没运行过本月运行 $0.12 / $5.00'), lines[0])   // 本月运行 … starts its own line (X1)
+  assert.ok(lines[0].includes('启用中') && lines[0].includes('新文件进入本项目时') && lines[0].includes('还没运行过') && lines[0].includes('本月运行 $0.12 / $5.00'), lines[0])   // 本月运行 … starts its own line (X1)
   assert.equal(f.host.querySelector('.as-row .as-meta-cost').textContent.trim(), '本月运行 $0.12 / $5.00')
   assert.ok(lines[1].includes('已暂停：本月上限已到') && lines[1].includes('每周一 09:00') && lines[1].includes('上次没有完成'), lines[1])
   assert.ok(f.host.querySelectorAll('.as-row')[1].querySelector('.is-failed'))
@@ -171,12 +171,11 @@ test('list: pause is optimistic and a refusal restores the row with the server m
   const api = { listAssignments: async () => [row()], updateAssignment: async (id, patch) => { sent.push([id, patch]); if (fail) throw new Error('余额不足，请先充值'); return row({ ...patch, pausedReason: patch.state === 'PAUSED' ? 'USER' : null }) }, deleteAssignment: async () => ({}) }
   const f = mount(t, Panel(panelDeps(api, uni)), { projectId: '3' })
   await tick()
-  // Round 1 (s2 #4): 暂停 / 恢复 is on the row; the ⋯ menu keeps 编辑 and 删除
+  // Round 2: 暂停 / 恢复, 编辑, 删除 are directly visible on each row
   const toggle = () => f.host.querySelector('.as-toggle')
   assert.equal(toggle().textContent.trim(), '暂停')
-  f.host.querySelector('.as-more').click(); await tick()
-  assert.deepEqual([...document.querySelectorAll('.as-menu-item')].map(b => b.textContent.trim()), ['编辑', '删除'])
-  document.querySelector('.as-menu-mask').click(); await tick()
+  assert.equal(f.host.querySelector('.as-edit-btn').textContent.trim(), '编辑')
+  assert.equal(f.host.querySelector('.as-delete-btn').textContent.trim(), '删除')
   toggle().click(); await Vue.nextTick()
   assert.ok(f.host.textContent.includes('已暂停'), 'paused at once')
   assert.ok(f.host.querySelector('.as-row.is-paused'), 'the row looks paused')
@@ -190,16 +189,11 @@ test('list: pause is optimistic and a refusal restores the row with the server m
   assert.deepEqual(uni.toasts, ['余额不足，请先充值'])
 })
 
-test('list: Esc closes the menu first, then the panel', async t => {
+test('list: Esc closes the panel', async t => {
   const uni = fakeUni()
   let closed = 0
   const f = mount(t, Panel(panelDeps({ listAssignments: async () => [row()], updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, uni)), { projectId: '3', onClose: () => { closed++ } })
   await tick()
-  f.host.querySelector('.as-more').click(); await tick()
-  assert.ok(document.querySelector('.as-menu'))
-  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' })); await tick()
-  assert.equal(document.querySelector('.as-menu'), null)
-  assert.equal(closed, 0)
   window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' })); await tick()
   assert.equal(closed, 1)
 })
@@ -209,8 +203,7 @@ test('list: edit validates, saves instruction and cap in cents, keeps the text o
   const api = { listAssignments: async () => [row()], updateAssignment: async (id, patch) => { sent.push(patch); if (fail) throw new Error('上限不能低于本月已花'); return row(patch) }, deleteAssignment: async () => ({}) }
   const f = mount(t, Panel(panelDeps(api, uni)), { projectId: '3' })
   await tick()
-  f.host.querySelector('.as-more').click(); await tick()
-  document.querySelectorAll('.as-menu-item')[0].click(); await tick()
+  f.host.querySelector('.as-edit-btn').click(); await tick()
   const area = document.querySelector('#as-edit-instruction'), cap = document.querySelector('#as-edit-cap')
   assert.equal(area.value, '对方每发来新文件，先出摘要和风险清单'); assert.equal(cap.value, '5')
   assert.ok(document.querySelector('.as-dialog').textContent.includes('每月最多花费（美元）'))
@@ -235,8 +228,7 @@ test('list: delete asks once (danger), removes at once, and puts the row back if
   const api = { listAssignments: async () => [row(), row({ id: 6, instruction: '每天 9 点汇总' })], updateAssignment: async () => ({}), deleteAssignment: async () => { throw new Error('删除失败') } }
   const f = mount(t, Panel(panelDeps(api, uni, { showDialog: async (o) => { asked.push(o); return { confirm: true } } })), { projectId: '3' })
   await tick()
-  f.host.querySelector('.as-more').click(); await tick()
-  document.querySelectorAll('.as-menu-item')[1].click(); await tick()
+  f.host.querySelector('.as-delete-btn').click(); await tick()
   assert.equal(asked.length, 1); assert.equal(asked[0].danger, true)
   assert.equal(asked[0].content, '删除后不再运行。已经产出的结果会保留。')
   assert.equal(f.host.querySelectorAll('.as-row').length, 2)
@@ -343,7 +335,7 @@ test('NOT_BILLED: the entry says 不经 AWD 计费 (no amount, not 结算中); a
   const list = mount(t, Panel(panelDeps({ listAssignments: async () => [row({ capCents: 500, spentMonth: { cents: 0, currency: 'USD', pending: false, estimate: false } })], updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
   await tick()
   assert.ok(list.host.textContent.includes('本月运行 $0.00 / $5.00'), list.host.textContent)
-  assert.equal(list.host.querySelector('.as-chip'), null)
+  assert.equal(list.host.querySelector('.as-chip').textContent.trim(), '启用中')
 })
 
 test('unconfirmed runs: the cost line says how many are counted at an estimate', async t => {
@@ -406,18 +398,17 @@ test('entry detail: NO_BALANCE leads with 充值 (the top-up dialog), then the �
   assert.deepEqual(opened, [3])
 })
 
-test('list: a row paused for no balance offers 充值 in its menu; others do not', async t => {
+test('list: a row paused for no balance offers 充值 inline; others do not', async t => {
   const topUps = []
   const rows = [row({ id: 1, state: 'PAUSED', pausedReason: 'NO_BALANCE' }), row({ id: 2, state: 'PAUSED', pausedReason: 'USER' })]
   const f = mount(t, Panel(panelDeps({ listAssignments: async () => rows, updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni(), { requireRecharge: () => topUps.push(1) })), { projectId: '3' })
   await tick()
-  const items = () => [...document.querySelectorAll('.as-menu-item')].map(b => b.textContent.trim())
-  f.host.querySelectorAll('.as-more')[0].click(); await tick()
-  assert.deepEqual(items(), ['充值', '编辑', '删除'])
-  ;[...document.querySelectorAll('.as-menu-item')][0].click(); await tick()
+  const rowEls = [...f.host.querySelectorAll('.as-row')]
+  const topUpBtn = rowEls[0].querySelector('.as-topup-btn')
+  assert.ok(topUpBtn, 'NO_BALANCE row shows 充值 action')
+  assert.equal(rowEls[1].querySelector('.as-topup-btn'), null, 'USER-paused row does not show 充值')
+  topUpBtn.click(); await tick()
   assert.deepEqual(topUps, [1])
-  f.host.querySelectorAll('.as-more')[1].click(); await tick()
-  assert.deepEqual(items(), ['编辑', '删除'])
 })
 
 // 复审 15 F15-2: an instruction that kept failing was paused with ERROR. The entry leads to the list (no 重试, the
@@ -468,7 +459,8 @@ test('entry detail: one quiet line under 接受 / 忽略 says neither changes th
   const f = mount(t, Detail(entryDeps({ getAssignmentEntry: async () => baseEntry(), decideAssignmentEntry: async () => ({}), retryAssignmentEntry: async () => ({}) }, fakeUni())), { notice })
   await tick()
   assert.deepEqual([...f.host.querySelectorAll('.aed-footer button')].map(b => b.textContent.trim()), ['接受', '忽略'])
-  assert.equal(f.host.querySelector('.aed-decision-note').textContent.trim(), '两种选择都不改动原文件，草稿会保留在 AI 助手文件里。')
+  const note = f.host.querySelector('.aed-decision-note').textContent.trim()
+  assert.ok(note.includes('接受') && note.includes('忽略') && note.includes('原文件不会被改动'), note)
   const failed = baseEntry({ status: 'FAILED', did: null, needs: null, outputFile: null, failure: { code: 'TIMEOUT', message: '运行超时。' }, canRetry: true })
   const g = mount(t, Detail(entryDeps({ getAssignmentEntry: async () => failed, decideAssignmentEntry: async () => ({}), retryAssignmentEntry: async () => ({}) }, fakeUni())), { notice })
   await tick()
@@ -558,17 +550,18 @@ test('list: Tab and Shift+Tab cycle through the list controls', async t => {
   t.after(() => outside.remove())
   const f = mount(t, Panel(panelDeps({ listAssignments: async () => [row(), row({ id: 6, title: '每周进展' })], updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
   await tick()
-  // each row: 暂停 then ⋯ (rows that never ran have no 「上次」 link)
-  const controls = [...f.host.querySelectorAll('.as-toggle, .as-more')]
-  assert.equal(controls.length, 4)
+  // header (返回对话, 关闭) + each row (暂停, 编辑, 删除)
+  const controls = [...f.host.querySelectorAll('button')]
+  assert.equal(controls.length, 8)
   assert.ok(document.activeElement.classList.contains('as-panel'))
   const tab = shiftKey => { const e = new window.KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true }); window.dispatchEvent(e); return e }
   const first = tab(false)
   assert.ok(first.defaultPrevented, 'the browser and the modal focus guard do not move focus')
-  assert.equal(document.activeElement, controls[0], 'Tab lands on the first row\'s 暂停')
+  assert.equal(document.activeElement, controls[0], 'Tab lands on the first header button')
   tab(false); assert.equal(document.activeElement, controls[1])
-  tab(false); tab(false); tab(false); assert.equal(document.activeElement, controls[0], 'wraps inside the list')
-  tab(true); assert.equal(document.activeElement, controls[3], 'Shift+Tab goes backwards and wraps')
+  for (let i = 0; i < controls.length - 1; i++) tab(false)
+  assert.equal(document.activeElement, controls[0], 'wraps inside the list')
+  tab(true); assert.equal(document.activeElement, controls[controls.length - 1], 'Shift+Tab goes backwards and wraps')
   assert.ok(f.host.contains(document.activeElement) && document.activeElement !== outside)
 })
 
@@ -651,16 +644,10 @@ test('list: 上次 … links to the finished run\'s entry (lastRun.entryId, else
   assert.ok(host.querySelectorAll('.as-row')[2].textContent.includes('正在运行'))
 })
 
-// Round 1 (s2 #4): the ⋯ menu opened over the row's own text (「上次 今天 08:」 was cut). It opens below the row.
-test('list: the ⋯ menu opens below the whole row, not over its text', async t => {
+// Round 2: Edit and Delete are visible directly inside each row's action bar without covering row text.
+test('list: row action bar exposes pause, edit, and delete directly without covering text', async t => {
   const f = mount(t, Panel(panelDeps({ listAssignments: async () => [row()], updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
   await tick()
-  const rowEl = f.host.querySelector('.as-row'), more = f.host.querySelector('.as-more')
-  rowEl.getBoundingClientRect = () => ({ top: 100, bottom: 170, left: 0, right: 360 })
-  more.getBoundingClientRect = () => ({ top: 106, bottom: 130, left: 330, right: 354 })
-  Object.defineProperty(window, 'innerHeight', { value: 900, configurable: true })
-  Object.defineProperty(window, 'innerWidth', { value: 1200, configurable: true })
-  more.click(); await tick()
-  const menu = document.querySelector('.as-menu')
-  assert.ok(parseFloat(menu.style.top) >= 170, menu.style.top)
+  const actions = [...f.host.querySelectorAll('.as-row-actions button')].map(b => b.textContent.trim())
+  assert.deepEqual(actions, ['暂停', '编辑', '删除'])
 })

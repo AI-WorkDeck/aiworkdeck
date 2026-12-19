@@ -234,7 +234,7 @@ test('the 交办 header control is a text label; the waiting text is only the to
   assert.doesNotMatch(button, /<svg/, 'no icon')
   assert.match(button, /\{\{ assignmentsLabel\.text \}\}<span v-if="assignmentsLabel\.state" class="assign-state"> · \{\{ assignmentsLabel\.state \}\}<\/span>/)
   assert.match(button, /:aria-description="assignmentsWaiting && !assignmentsRunning \? assignmentsWaiting : \(assignmentsLabel\.state \|\| null\)"/)
-  assert.match(button, /:title="assignmentsWaiting && !assignmentsRunning \? assignmentsWaiting : \$t\('assignments\.title'\)"/)
+  assert.match(button, /:title="assignmentsWaiting && !assignmentsRunning \? assignmentsWaiting : \$t\('assignments\.header\.tooltip'\)"/)
   assert.match(button, /class="conv-dot header-dot"/, 'the waiting / running dot sits on the label')
   // the label's words, from the same computed the component uses
   const body = vue.slice(vue.indexOf('const assignmentsLabel = computed(() => {') + 'const assignmentsLabel = computed(() => {'.length)

@@ -484,7 +484,11 @@ public class AssignmentService {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", r.getId());
         m.put("status", r.getStatus());
+        m.put("decision", r.getDecision());
+        m.put("queuedAt", r.getQueuedAt());
+        m.put("startedAt", r.getStartedAt());
         m.put("finishedAt", r.getFinishedAt());
+        m.put("triggerLabel", triggerLabel(r, a));
         // 这次运行在消息中心里的那条回报（拍摄走查 s1 #12c：行上的「上次 …」点开它）；还在排队或在跑时没有回报，为 null
         m.put("entryId", TERMINAL.contains(r.getStatus()) ? r.getId() : null);
         return m;

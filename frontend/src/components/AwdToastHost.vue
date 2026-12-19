@@ -40,7 +40,10 @@
             <circle cx="10" cy="6.4" r="1" fill="currentColor"/>
           </svg>
         </span>
-        <span class="awd-toast__text">{{ item.title }}</span>
+        <span class="awd-toast__body">
+          <span class="awd-toast__text">{{ item.title }}</span>
+          <span v-if="item.subtitle" class="awd-toast__subtitle">{{ item.subtitle }}</span>
+        </span>
         <!-- A result the user waited for (dev-board#2509 round 1): it stays, with its own action and a close button -->
         <component :is="'button'" v-if="item.actionText" type="button" class="awd-toast__btn" @click.stop="tap(item)">{{ item.actionText }}</component>
         <component :is="'button'" v-if="item.sticky" type="button" class="awd-toast__close" :aria-label="item.dismissText || undefined" :title="item.dismissText || undefined" @click.stop="dismiss(item.id)">
@@ -154,8 +157,8 @@ export default {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-width: 200px;
-  max-width: 360px;
+  min-width: 220px;
+  max-width: min(460px, calc(100vw - 32px));
   box-sizing: border-box;
   padding: 12px 16px;
   border: 1px solid var(--awd-border);
@@ -192,11 +195,27 @@ export default {
   height: 18px;
 }
 
+.awd-toast__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
 .awd-toast__text {
-  font: 400 14px/1.5 var(--awd-font-sans);
+  font: 500 14px/1.45 var(--awd-font-sans);
   color: var(--awd-text);
-  word-break: break-word;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+.awd-toast__subtitle {
+  font: 400 12px/1.45 var(--awd-font-sans);
+  color: var(--awd-text-2);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
 .awd-toast__spin {

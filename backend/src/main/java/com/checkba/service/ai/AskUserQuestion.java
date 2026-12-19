@@ -34,11 +34,15 @@ import java.util.regex.Pattern;
  * 反问停机同一套 AWAITING_INPUT 语义。
  */
 public record AskUserQuestion(String id, String question, String header,
-                              List<Option> options, boolean multiSelect, boolean allowOther) {
+                              List<Option> options, boolean multiSelect, boolean allowOther, String confirmKind) {
 
     /** 普通提问：前端照旧给「其他」自由输入。 */
     public AskUserQuestion(String id, String question, String header, List<Option> options, boolean multiSelect) {
-        this(id, question, header, options, multiSelect, true);
+        this(id, question, header, options, multiSelect, true, null);
+    }
+
+    public AskUserQuestion(String id, String question, String header, List<Option> options, boolean multiSelect, boolean allowOther) {
+        this(id, question, header, options, multiSelect, allowOther, null);
     }
 
     /**
@@ -47,7 +51,12 @@ public record AskUserQuestion(String id, String question, String header,
      * 事件载荷带 {@code allowOther:false}、标记带 {@code other="false"}；普通提问两处都不带。
      */
     public AskUserQuestion withoutOther() {
-        return new AskUserQuestion(id, question, header, options, multiSelect, false);
+        return new AskUserQuestion(id, question, header, options, multiSelect, false, confirmKind);
+    }
+
+    /** 确认卡类型（如 {@code "assignment"}）：前端据此直连确定性保存接口，不重跑第二轮模型。 */
+    public AskUserQuestion withConfirmKind(String kind) {
+        return new AskUserQuestion(id, question, header, options, multiSelect, allowOther, kind);
     }
 
     /** 工具名（{@code AskUserTools} 的方法名必须与它一致，ToolDeclarationContractTest 钉着）。 */
@@ -220,6 +229,7 @@ public record AskUserQuestion(String id, String question, String header,
         if (id != null && !id.isBlank()) sb.append(" id=\"").append(attr(id)).append('"');
         if (header != null && !header.isBlank()) sb.append(" header=\"").append(attr(header)).append('"');
         if (multiSelect) sb.append(" multi=\"true\"");
+        if (confirmKind != null && !confirmKind.isBlank()) sb.append(" confirm=\"").append(attr(confirmKind)).append('"');
         if (!allowOther) sb.append(" other=\"false\"");
         sb.append('>').append(AgentTagProtocol.escape(question));
         for (Option o : options) {
@@ -250,6 +260,7 @@ public record AskUserQuestion(String id, String question, String header,
         payload.put("options", opts);
         payload.put("multiSelect", multiSelect);
         if (!allowOther) payload.put("allowOther", false);
+        if (confirmKind != null && !confirmKind.isBlank()) payload.put("confirmKind", confirmKind);
         try {
             return MAPPER.writeValueAsString(payload);
         } catch (Exception e) {

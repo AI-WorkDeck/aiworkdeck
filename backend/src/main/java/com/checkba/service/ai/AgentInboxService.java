@@ -303,6 +303,31 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
         if (!AskUserQuestion.isAnswerMessage(answer)) return null;
         var match = java.util.regex.Pattern.compile("^\\s*<ask_user_answer\\s+id=\"([^\"]+)\"\\s*>").matcher(answer);
         if (!match.find()) return null;
+        return takePendingCallByQuestionId(conversationId, projectId, userId, match.group(1));
+    }
+
+    /** 按 questionId 原子取走并清除挂起调用（普通确认回复与交办取消共用，防双击重复执行）。 */
+    public PendingCall takePendingCallByQuestionId(String conversationId, Long projectId, Long userId, String questionId) {
+        return takePendingCallByQuestionId(conversationId, projectId, userId, questionId, null);
+    }
+
+    /** 按 questionId + 期望工具名原子取走并清除挂起调用；工具名不匹配时原地保留不消费。 */
+    public PendingCall takePendingCallByQuestionId(String conversationId, Long projectId, Long userId,
+                                                   String questionId, String expectedTool) {
+        return consumePendingCallByQuestionId(conversationId, projectId, userId, questionId, expectedTool, call -> call);
+    }
+
+    /**
+     * 在同一把会话锁内校验工具名并执行确认动作，只有动作成功返回后才清除 _pendingCall：
+     * - 跨用户 / 跨项目 / 已消费：返回 null，不动任何数据；
+     * - 工具名不匹配（例如误传 delete/move_to_trash 的 questionId）：抛 IllegalArgumentException，不破坏原挂起调用；
+     * - 确认动作抛异常（例如临时持久化失败）：不清除 _pendingCall，允许用户重试；
+     * - 并发双击：串行化执行，第二次看到已清除返回 null（ALREADY_HANDLED）。
+     */
+    public <T> T consumePendingCallByQuestionId(String conversationId, Long projectId, Long userId,
+                                                String questionId, String expectedTool,
+                                                java.util.function.Function<PendingCall, T> action) {
+        if (conversationId == null || conversationId.isBlank() || questionId == null || questionId.isBlank()) return null;
         synchronized (conversationLock(conversationId)) {
             var rows = repository.findByConversationIdOrderByPositionAscCreatedAtAsc(conversationId).stream()
                     .sorted(Comparator.comparing(AgentInboxItem::getUpdatedAt)).toList();
@@ -310,17 +335,28 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
                 AgentInboxItem row = rows.get(i);
                 if (!APPLIED.equals(row.getState()) || !Objects.equals(projectId, row.getProjectId())
                         || !Objects.equals(userId, row.getUserId())) continue;
+                com.fasterxml.jackson.databind.node.ObjectNode json;
+                PendingCall call;
                 try {
-                    var json = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(row.getRequestJson());
-                    if (!match.group(1).equals(json.path("_pendingCallQuestionId").asText())) continue;
-                    PendingCall call = mapper.treeToValue(json.get("_pendingCall"), PendingCall.class);
-                    json.remove(List.of("_pendingCallQuestionId", "_pendingCall"));
-                    row.setRequestJson(mapper.writeValueAsString(json));
-                    repository.save(row);
-                    return call;
+                    json = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(row.getRequestJson());
+                    if (!questionId.equals(json.path("_pendingCallQuestionId").asText())) continue;
+                    call = mapper.treeToValue(json.get("_pendingCall"), PendingCall.class);
                 } catch (Exception e) {
                     throw new IllegalStateException("Could not restore pending tool call", e);
                 }
+                if (expectedTool != null && (call == null || !expectedTool.equals(call.tool()))) {
+                    throw new IllegalArgumentException(com.checkba.service.LangText.of(
+                            "这条确认不是交办设置", "This confirmation is not a standing instruction"));
+                }
+                T result = action.apply(call);
+                try {
+                    json.remove(List.of("_pendingCallQuestionId", "_pendingCall"));
+                    row.setRequestJson(mapper.writeValueAsString(json));
+                    repository.save(row);
+                } catch (Exception e) {
+                    throw new IllegalStateException("Could not clear pending tool call", e);
+                }
+                return result;
             }
         }
         return null;

@@ -138,7 +138,14 @@ public class ChatSuggestionService {
     }
 
     private static boolean mentions(ProjectAiMessage m) {
-        return m != null && "ASSISTANT".equals(m.getRole()) && m.getContent() != null && m.getContent().contains(ASSIGNMENT_CALL);
+        if (m == null || !"ASSISTANT".equals(m.getRole()) || m.getContent() == null) return false;
+        String c = m.getContent();
+        return c.contains(ASSIGNMENT_CALL)
+                || c.contains("confirm=\"assignment\"")
+                || c.startsWith("交办已设好：")
+                || c.startsWith("Standing instruction set:")
+                || c.startsWith("好的，已取消设置这条交办")
+                || c.startsWith("Okay, I cancelled setting up this standing instruction");
     }
 
     public synchronized void feedback(Long userId, String id, String clientRequestId, boolean dismissed) {

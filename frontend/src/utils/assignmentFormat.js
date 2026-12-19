@@ -76,6 +76,35 @@ export function monthSpendText(assignment, t) {
   return t(spent.pending || spent.estimate ? 'assignments.month.aboutOfCap' : 'assignments.month.ofCap', { spent: money, cap })
 }
 
+/**
+ * Matter-level monthly spend summary across all standing instructions in this matter.
+ * Returns '' when there are no items or currencies are mixed; never sums unknown spend as 0.
+ */
+export function matterMonthSpendText(items, t) {
+  if (!Array.isArray(items) || !items.length) return ''
+  let totalCents = 0, currency = '', hasUnknown = false, hasEstimate = false, hasPending = false, hasAmount = false
+  for (const item of items) {
+    const spent = item && item.spentMonth
+    const cur = (spent && spent.currency) || (item && item.capCurrency) || ''
+    if (cur) {
+      if (currency && currency !== cur) return ''
+      currency = cur
+    }
+    if (spent?.unknown) { hasUnknown = true; continue }
+    if (spent?.pending) hasPending = true
+    if (spent?.estimate) hasEstimate = true
+    if (spent && spent.cents != null && spent.cents !== '' && Number.isFinite(Number(spent.cents))) {
+      totalCents += Number(spent.cents)
+      hasAmount = true
+    }
+  }
+  if (hasUnknown) return t('assignments.month.matterTotalPending')
+  if (!hasAmount || !currency) return ''
+  const money = formatMoney(totalCents, currency)
+  if (!money) return ''
+  return t(hasPending || hasEstimate ? 'assignments.month.matterTotalAbout' : 'assignments.month.matterTotal', { spent: money })
+}
+
 /** 「今天 09:00」/「昨天 09:00」/「12月18日 09:00」(year added when it is not this year). */
 export function shortDateTime(value, t, locale = 'zh-CN', now = new Date()) {
   const date = toDate(value)
@@ -96,7 +125,10 @@ export function lastRunText(lastRun, t, locale, now) {
   if (lastRun.status === 'QUEUED' || lastRun.status === 'RUNNING') return { text: t('assignments.lastRun.running'), failed: false }
   const when = shortDateTime(lastRun.finishedAt, t, locale, now)
   if (lastRun.status === 'FAILED') return { text: when ? t('assignments.lastRun.failedAt', { time: when }) : t('assignments.lastRun.failed'), failed: true }
-  return { text: when ? t('assignments.lastRun.at', { time: when }) : t('assignments.lastRun.never'), failed: false }
+  if (!when) return { text: t('assignments.lastRun.never'), failed: false }
+  if (lastRun.decision === 'ACCEPTED') return { text: t('assignments.lastRun.acceptedAt', { time: when }), failed: false }
+  if (lastRun.decision === 'IGNORED') return { text: t('assignments.lastRun.ignoredAt', { time: when }), failed: false }
+  return { text: t('assignments.lastRun.succeededAt', { time: when }), failed: false }
 }
 
 const PAUSED_KEYS = {
@@ -105,9 +137,11 @@ const PAUSED_KEYS = {
   ERROR: 'pausedError',
 }
 
-/** '' when running; 「已暂停」 or 「已暂停：本月上限已到」 etc. */
+/** 「启用中」 when active; 「已暂停」 or 「已暂停：本月上限已到」 etc. when paused. */
 export function stateLabel(assignment, t) {
-  if (!assignment || assignment.state !== 'PAUSED') return ''
+  if (!assignment) return ''
+  if (assignment.state === 'ACTIVE') return t('assignments.state.active')
+  if (assignment.state !== 'PAUSED') return ''
   // On the cap, but the total leans on estimates for runs whose cost is not confirmed yet: say so, and how it resumes.
   if (assignment.pausedReason === 'CAP' && assignment.spentMonth?.capReachedWithUnconfirmed) return t('assignments.state.pausedCapUnconfirmed')
   return t('assignments.state.' + (PAUSED_KEYS[assignment.pausedReason] || 'paused'))

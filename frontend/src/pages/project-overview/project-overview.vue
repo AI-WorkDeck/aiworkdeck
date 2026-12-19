@@ -1988,6 +1988,7 @@
                 :assignments-running="assignmentsRunning"
                 :assignments-summary="assignmentsSummary"
                 :assignments-waiting="assignmentWaitingText(assignmentsWaiting)"
+                :assignments-activity="assignmentsActivity"
                 :active-tab="currentActiveTab"
                 :active-tab-pane="focusedPane"
                 :active-selection="activeSelection"
@@ -2000,6 +2001,7 @@
                 @close="toggleAiPanel"
                 @toggle-history="toggleHistoryDrawer"
                 @toggle-assignments="toggleAssignmentsDrawer"
+                @conversation-changed="onChatConversationChanged"
                 @new-chat="startNewChat"
                 @load-history="loadHistoryChat"
                 @message-action="handleChatInterfaceAction"
@@ -2129,7 +2131,7 @@
             <!-- 拍摄走查 F3：交办是管理列表，打开时铺满 AI 面板头部以下（列表在上、下面是空白），不露出下面的对话；
                  对话只是被盖住、没有卸载，关掉后原样回来（滚动位置不变） -->
             <view v-if="showAssignmentsDrawer && assignmentsAvailable" class="ai-dropdown-panel is-sheet" @tap.stop>
-                <AssignmentsPanel :project-id="String(projectId)" @close="showAssignmentsDrawer = false" @open-entry="openAssignmentEntry" />
+                <AssignmentsPanel :project-id="String(projectId)" @close="showAssignmentsDrawer = false" @open-entry="openAssignmentEntry" @start-in-chat="startAssignmentInChat" />
             </view>
             <view v-if="showAssignmentsDrawer && assignmentsAvailable" class="dropdown-fixed-mask" @tap.stop="showAssignmentsDrawer = false"></view>
           </view>
@@ -3214,6 +3216,7 @@ export default {
       assignmentsRunning: false,
       assignmentsSummary: null,
       assignmentsWaiting: null,
+      assignmentsActivity: null,
       convMenu: { visible: false, chat: null, x: 0, y: 0 },
       loadingHistory: false,
       chatHistoryList: [],
@@ -3615,14 +3618,16 @@ export default {
           || !!this.historyContentMatches?.ids.has(chat.id)
       })
     },
-    // 历史入口的聚合状态点：等用户操作(黄) > 运行中(绿) > 跑完未读(蓝)
+    // 历史入口的聚合状态点：只反映「其他会话」的状态（不因当前正在看的对话亮起黄点或蓝点，dev-board#2509 Round-2 P1）
     historyBadge() {
       const list = this.chatHistoryList || []
+      const activeId = this.currentConversationId || (this.$refs && this.$refs.chatInterface && this.$refs.chatInterface.currentConversationId) || null
+      const others = activeId ? list.filter(c => c.conversationId !== activeId) : list
       // AWAITING_INPUT（模型反问等回答）与待审批同属「球在用户这边」，共用黄点
-      if (list.some(c => c.runStatus === 'PAUSED' || c.runStatus === 'AWAITING_APPROVAL'
+      if (others.some(c => c.runStatus === 'PAUSED' || c.runStatus === 'AWAITING_APPROVAL'
           || c.runStatus === 'AWAITING_INPUT' || c.runStatus === 'INTERRUPTED')) return 'dot-attention'
-      if (list.some(c => c.runStatus === 'RUNNING' && c.conversationId !== this.currentConversationId)) return 'dot-running'
-      if (list.some(c => c.unread)) return 'dot-unread'
+      if (others.some(c => c.runStatus === 'RUNNING')) return 'dot-running'
+      if (others.some(c => c.unread)) return 'dot-unread'
       return ''
     },
     // 桌面端：任一全屏蒙层/弹窗打开时为 true。BrowserView 是原生层，永远盖在
@@ -9458,6 +9463,16 @@ export default {
     toggleAssignmentsDrawer() {
       this.showHistoryDrawer = false
       this.showAssignmentsDrawer = !this.showAssignmentsDrawer
+    },
+    startAssignmentInChat() {
+      this.showAssignmentsDrawer = false
+      this.$nextTick(() => {
+        const chat = this.$refs && this.$refs.chatInterface
+        if (chat && typeof chat.focusComposer === 'function') chat.focusComposer()
+      })
+    },
+    onChatConversationChanged(id) {
+      this.currentConversationId = id || null
     },
     startNewChat() {
       this.cancelRestartRecovery()

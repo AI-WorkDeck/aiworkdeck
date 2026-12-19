@@ -6,7 +6,7 @@
       <span class="q-dot"></span>
       <span class="q-title">{{ $t('chat.questionTitle') }}</span>
       <span v-if="isAskUser && header" class="q-chip">{{ header }}</span>
-      <span v-if="answered" class="q-badge">{{ $t('chat.answeredBadge') }}</span>
+      <span v-if="answered && !(isConfirmCard && (isConfirmedAnswer || isCancelledAnswer))" class="q-badge">{{ $t('chat.answeredBadge') }}</span>
     </div>
 
     <!-- 正文：<question> 标签里的提问本身。
@@ -21,6 +21,26 @@
          「其他」只在用户点开时出现、而且只在问题卡里——作答后整卡变只读，不会与主输入框并存
          成两个都能打字的地方。 -->
     <div class="q-response">
+      <!-- Confirmation card (allowOther=false, 2 choices): real primary/secondary action buttons, never radio circles -->
+      <template v-if="isConfirmCard">
+        <div v-if="actionable" class="q-confirm-actions" role="group" :aria-label="text">
+          <button
+            v-for="(opt, i) in options"
+            :key="'c' + i"
+            type="button"
+            class="q-action-btn"
+            :class="i === 0 ? 'is-primary' : 'is-secondary'"
+            :disabled="sent || submitting"
+            @click.stop="choose(i)"
+          ><span class="q-choice-label">{{ opt }}</span></button>
+        </div>
+        <div v-else-if="isConfirmedAnswer || isCancelledAnswer || chosenLabel" class="q-confirm-locked" :class="{ 'is-confirmed': isConfirmedAnswer, 'is-cancelled': isCancelledAnswer }">
+          <span v-if="isConfirmedAnswer" class="q-locked-check" aria-hidden="true">✓</span>
+          <span>{{ isConfirmedAnswer ? $t('assignments.confirmCard.confirmed') : (isCancelledAnswer ? $t('assignments.confirmCard.cancelled') : chosenLabel) }}</span>
+        </div>
+      </template>
+
+      <template v-else>
       <div
         v-if="options.length || actionable"
         class="q-choices"
@@ -78,6 +98,7 @@
       <div v-if="!actionable && answer && answer.other" class="q-answer-other">
         {{ $t('chat.askUserOtherAnswer', { text: answer.other }) }}
       </div>
+      </template>
     </div>
   </div>
 </template>
@@ -110,6 +131,10 @@ const props = defineProps({
   multiSelect: { type: Boolean, default: false },
   /** false = 确认关卡（交办 / 不可撤回操作）：只有那几个选项，不给「其他」自由输入 */
   allowOther: { type: Boolean, default: true },
+  /** 确认卡类型（如 'assignment'）：用于交办确认直连确定性接口 */
+  confirmKind: { type: String, default: '' },
+  /** 正在提交确认结果时禁用按钮防双击 */
+  submitting: { type: Boolean, default: false },
   /** 已作答时当时的选择 {selected: string[], other: string}，只读态据此高亮 */
   answer: { type: Object, default: null }
 })
@@ -119,6 +144,10 @@ const emit = defineEmits(['answer'])
 const options = computed(() => (Array.isArray(props.options) ? props.options : []))
 const descriptions = computed(() => (Array.isArray(props.descriptions) ? props.descriptions : []))
 const isAskUser = computed(() => props.kind === 'ask_user')
+const isConfirmCard = computed(() => !props.allowOther && !props.multiSelect && options.value.length === 2)
+const chosenLabel = computed(() => (props.answer && Array.isArray(props.answer.selected) && props.answer.selected[0]) || '')
+const isConfirmedAnswer = computed(() => !!chosenLabel.value && chosenLabel.value === options.value[0])
+const isCancelledAnswer = computed(() => !!chosenLabel.value && chosenLabel.value === options.value[1])
 
 // ---- ask_user ----
 const chosen = ref([]) // 选中的下标
@@ -208,13 +237,15 @@ function submit() {
     emit('answer', [...selected, other].filter(Boolean).join('；'))
     return
   }
-  emit('answer', {
+  const payload = {
     kind: 'ask_user',
     id: props.questionId,
     question: props.text,
     selected,
     other
-  })
+  }
+  if (props.confirmKind) payload.confirmKind = props.confirmKind
+  emit('answer', payload)
 }
 </script>
 
@@ -306,6 +337,85 @@ function submit() {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.q-confirm-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.q-action-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  font: inherit;
+  font-size: var(--awd-font-size-body);
+  font-weight: 500;
+  min-height: 32px;
+  min-width: 76px;
+  margin: 0;
+  padding: 5px 16px;
+  border-radius: var(--awd-radius-md);
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+
+.q-action-btn::after {
+  border: 0;
+}
+
+.q-action-btn.is-primary {
+  border: 1px solid var(--awd-accent);
+  background: var(--awd-accent);
+  color: var(--awd-text-on-accent);
+}
+
+.q-action-btn.is-primary:hover:not(:disabled) {
+  background: var(--awd-accent-hover, var(--awd-accent));
+  border-color: var(--awd-accent-hover, var(--awd-accent));
+}
+
+.q-action-btn.is-secondary {
+  border: 1px solid var(--awd-border);
+  background: var(--awd-surface);
+  color: var(--awd-text);
+}
+
+.q-action-btn.is-secondary:hover:not(:disabled) {
+  background: var(--awd-surface-2);
+}
+
+.q-action-btn:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.q-action-btn:focus-visible {
+  outline: var(--awd-focus-width) solid var(--awd-accent);
+  outline-offset: var(--awd-focus-offset);
+}
+
+.q-confirm-locked {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  padding: 3px 10px;
+  border-radius: var(--awd-radius-sm);
+  background: var(--awd-surface-2);
+  color: var(--awd-text-2);
+  font-size: var(--awd-panel-fs-meta);
+  font-weight: 500;
+}
+
+.q-confirm-locked.is-confirmed {
+  background: var(--awd-accent-soft);
+  color: var(--awd-accent-text);
+}
+
+.q-locked-check {
+  font-weight: 700;
 }
 
 .q-choices {

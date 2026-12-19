@@ -25,6 +25,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -1314,6 +1315,14 @@ public class WorkSessionService {
                 log.debug("AI 轮次没有任何文件改动，不开工作段也不落版: project={}", projectId);
                 return null;
             }
+            // dev-board#2509 Round-2 P1: 仅 .awd/tree.json 元数据有波动、且用户可见文件节点与 HEAD 一致（无新增/删除/重命名/移动），
+            // 不得把非编辑轮次（如建交办/只读问答）误标为「改动会自动保留」并点亮版本绿点。
+            if (changesKnown && !documentEdited && activeSession(projectId).isEmpty()
+                    && changes.stream().allMatch(c -> c.path().startsWith(".awd/"))
+                    && sameVisibleManifestNodes(manifestService.readAtRef(projectId, "HEAD"), tree)) {
+                log.debug("AI 轮次仅 .awd 元数据一致无用户文件改动，不开工作段: project={}", projectId);
+                return null;
+            }
             if (!onDraftBranch(projectId)) {
                 ensureSession(projectId, userId, AI_AUTHOR_NAME);
             }
@@ -1325,6 +1334,29 @@ public class WorkSessionService {
         } finally {
             lock.unlock();
         }
+    }
+
+    /**
+     * 两份文件树清单在用户可见文件维度（路径、文件夹/文件、软删除态、名称、父节点）上完全一致。
+     * 只在两边都非空时比较；HEAD 尚无清单时按不同处理（保留原有兜底）。
+     */
+    static boolean sameVisibleManifestNodes(TreeManifest a, TreeManifest b) {
+        if (a == null || b == null) return false;
+        List<TreeManifest.Node> na = a.nodes() == null ? List.of() : a.nodes();
+        List<TreeManifest.Node> nb = b.nodes() == null ? List.of() : b.nodes();
+        if (na.size() != nb.size()) return false;
+        java.util.Set<String> sa = new java.util.HashSet<>(na.size());
+        for (TreeManifest.Node n : na) sa.add(manifestNodeSignature(n));
+        for (TreeManifest.Node n : nb) {
+            if (!sa.contains(manifestNodeSignature(n))) return false;
+        }
+        return true;
+    }
+
+    private static String manifestNodeSignature(TreeManifest.Node n) {
+        return Objects.toString(n.uid(), "") + "|" + Objects.toString(n.parentUid(), "")
+                + "|" + Objects.toString(n.name(), "") + "|" + n.isFolder()
+                + "|" + n.isDeleted() + "|" + Objects.toString(n.relPath(), "");
     }
 
     /**

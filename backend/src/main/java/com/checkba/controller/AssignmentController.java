@@ -7,8 +7,16 @@ import com.checkba.exception.UnauthorizedException;
 import com.checkba.model.entity.AssistantAssignment;
 import com.checkba.model.entity.AssistantAssignmentRun;
 import com.checkba.service.LangText;
+import com.checkba.service.ProjectAiMessageService;
+import com.checkba.service.ai.AgentInboxService;
+import com.checkba.service.ai.AgentRunStateService;
+import com.checkba.service.ai.SseEmitterService;
+import com.checkba.service.ai.tools.AssignmentTools;
+import com.checkba.service.assignment.AssignmentConfirmation;
 import com.checkba.service.assignment.AssignmentCost;
+import com.checkba.service.assignment.AssignmentDraft;
 import com.checkba.service.assignment.AssignmentService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -28,10 +36,25 @@ public class AssignmentController {
 
     private final AssignmentService assignments;
     private final AssignmentCost cost;
+    private AgentInboxService inboxService;
+    private ProjectAiMessageService messageService;
+    private AgentRunStateService runStateService;
+    private SseEmitterService sseEmitterService;
 
     public AssignmentController(AssignmentService assignments, AssignmentCost cost) {
         this.assignments = assignments;
         this.cost = cost;
+    }
+
+    @Autowired(required = false)
+    public void setConfirmCardDeps(AgentInboxService inboxService,
+                                   ProjectAiMessageService messageService,
+                                   AgentRunStateService runStateService,
+                                   SseEmitterService sseEmitterService) {
+        this.inboxService = inboxService;
+        this.messageService = messageService;
+        this.runStateService = runStateService;
+        this.sseEmitterService = sseEmitterService;
     }
 
     private static Long requireUser(String sessionId) {
@@ -109,6 +132,85 @@ public class AssignmentController {
         Long userId = requireUser(sessionId);
         AssistantAssignmentRun fresh = assignments.retry(id, userId);
         return ok(assignments.entryView(fresh));
+    }
+
+    /**
+     * 交办确认卡的确定性确认 / 取消（dev-board#2509 Round-2 P0）：
+     * 零 LLM 调用、$0.00 额外费用、不触发版本脏标记，双击幂等。
+     * body: {conversationId, projectId, questionId, decision: CONFIRM | CANCEL, modelId?}
+     */
+    @PostMapping("/api/assignments/confirm-card")
+    public ResponseEntity<Map<String, Object>> confirmCard(@RequestBody(required = false) Map<String, Object> body,
+                                                           @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        Long userId = requireUser(sessionId);
+        Map<String, Object> b = body == null ? Map.of() : body;
+        String conversationId = b.get("conversationId") instanceof String s ? s.strip() : "";
+        Long projectId = toLong(b.get("projectId"));
+        String questionId = b.get("questionId") instanceof String s ? s.strip() : "";
+        String decision = b.get("decision") instanceof String s ? s.strip().toUpperCase() : "";
+        String modelId = b.get("modelId") instanceof String s && !s.isBlank() ? s.strip() : null;
+        if (conversationId.isEmpty() || projectId == null || questionId.isEmpty()
+                || (!"CONFIRM".equals(decision) && !"CANCEL".equals(decision))) {
+            throw new IllegalArgumentException(LangText.of("确认参数不完整", "Confirmation parameters are incomplete"));
+        }
+        assignments.requireProject(projectId, userId);
+        if (inboxService == null) {
+            throw new IllegalStateException(LangText.of("确认服务未就绪", "Confirmation service is unavailable"));
+        }
+        if ("CANCEL".equals(decision)) {
+            AgentInboxService.PendingCall pending = inboxService.takePendingCallByQuestionId(
+                    conversationId, projectId, userId, questionId, AssignmentConfirmation.TOOL);
+            if (pending == null) {
+                Map<String, Object> already = new LinkedHashMap<>();
+                already.put("status", "ALREADY_HANDLED");
+                already.put("assignment", null);
+                already.put("reply", null);
+                return ok(already);
+            }
+            String reply = AssignmentTools.cancellationSentence();
+            if (messageService != null) {
+                messageService.saveMessage(String.valueOf(projectId), userId, conversationId, "ASSISTANT", reply);
+            }
+            if (runStateService != null) {
+                runStateService.mark(conversationId, AgentRunStateService.RunStatus.FINISHED, projectId, userId);
+            }
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("status", "CANCELLED");
+            out.put("assignment", null);
+            out.put("reply", reply);
+            out.put("decisionLabel", LangText.of("取消", "Cancel"));
+            return ok(out);
+        }
+        AssistantAssignment created = inboxService.consumePendingCallByQuestionId(
+                conversationId, projectId, userId, questionId, AssignmentConfirmation.TOOL,
+                pending -> {
+                    AssignmentDraft draft = AssignmentDraft.fromArgsJson(pending.argsJson()).validate();
+                    return assignments.create(draft, projectId, userId, conversationId, modelId, LangText.localeCode());
+                });
+        if (created == null) {
+            Map<String, Object> already = new LinkedHashMap<>();
+            already.put("status", "ALREADY_HANDLED");
+            already.put("assignment", null);
+            already.put("reply", null);
+            return ok(already);
+        }
+        String reply = AssignmentTools.confirmationSentence(created);
+        if (messageService != null) {
+            messageService.saveMessage(String.valueOf(projectId), userId, conversationId, "ASSISTANT", reply);
+        }
+        if (runStateService != null) {
+            runStateService.mark(conversationId, AgentRunStateService.RunStatus.FINISHED, projectId, userId);
+        }
+        if (sseEmitterService != null) {
+            sseEmitterService.send(conversationId, "client_action",
+                    "{\"action\":\"assignment_changed\",\"projectId\":" + projectId + "}");
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("status", "CONFIRMED");
+        out.put("assignment", assignments.assignmentView(created));
+        out.put("reply", reply);
+        out.put("decisionLabel", LangText.of("确认", "Confirm"));
+        return ok(out);
     }
 
     private static Long toLong(Object v) {

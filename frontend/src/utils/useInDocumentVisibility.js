@@ -70,11 +70,27 @@ export function hasDocumentStructure(md) {
  * 不该出却出了，只是多一个图标。所以拿不准时（历史消息没有 documentEdited 字段等）
  * 一律按「出」处理。
  */
+/**
+ * 是否是交办确认/取消后的确定性系统回执（dev-board#2509 Round-2 P1）：
+ * 这类回执只确认「交办已设好 / 已取消」，不应挂「存入知识库」「重新生成」「用到文档」。
+ */
+export function isAssignmentConfirmationReply(bubble) {
+  if (!bubble) return false
+  if (bubble.isAssignmentReply) return true
+  const raw = String(bubble.content || '').trim()
+  if (!raw) return false
+  return /^交办已设好[：:]/.test(raw)
+    || /^Standing instruction set:/i.test(raw)
+    || /^好的，已取消设置这条交办/.test(raw)
+    || /^Okay,\s*I(?:'ve| have)?\s+cancelled setting up this standing instruction/i.test(raw)
+}
+
 export function shouldShowUseInDocument(bubble) {
   if (!bubble) return false
   if (!bubble.content || bubble.isStreaming) return false
   if (bubble.documentEdited) return false
   if (bubble.question || bubble.status === AWAITING_INPUT) return false
+  if (isAssignmentConfirmationReply(bubble)) return false
   const plain = markdownToPlainText(bubble.content)
   if (!plain) return false
   return plain.length >= USE_IN_DOCUMENT_MIN_CHARS || hasDocumentStructure(bubble.content)
