@@ -77,7 +77,10 @@ public class RepoIdentityGuard {
      * 没有标记的旧仓库在历史与文件夹对得上时补记标记。
      */
     public void verify(long projectId, Path gitDir, Path workTree) {
-        if (!Files.isDirectory(gitDir.resolve("objects"))) return;
+        // dev-board#2536: a config is read even without objects/ — an empty directory stamped by another project is
+        // still that project's and must be refused, not taken over.
+        if (!Files.isDirectory(gitDir.resolve("objects"))
+                && !Files.isRegularFile(gitDir.resolve("config"), LinkOption.NOFOLLOW_LINKS)) return;
         Identity me = identity(projectId);
         if (me == null) return;
         String expected = me.uid();
@@ -207,6 +210,16 @@ public class RepoIdentityGuard {
         if (me == null) return false;
         setStamp(config, me);
         return true;
+    }
+
+    /** The config already carries this project's stamp (uid, folder, install id); only the stamp time would change. */
+    boolean stampMatches(long projectId, org.eclipse.jgit.lib.Config config) {
+        Identity me = identity(projectId);
+        if (me == null) return true;
+        if (!me.uid().equals(config.getString(SECTION, null, KEY_PROJECT_UID))) return false;
+        if (!java.util.Objects.equals(me.localRoot(), config.getString(SECTION, null, KEY_LOCAL_ROOT))) return false;
+        InstallIdentityService install = installIdentity.getIfAvailable();
+        return install == null || install.installId().equals(config.getString(SECTION, null, KEY_INSTALL_ID));
     }
 
     void markVerified(long projectId, Path gitDir) {

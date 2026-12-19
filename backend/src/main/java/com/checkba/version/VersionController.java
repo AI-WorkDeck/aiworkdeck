@@ -342,7 +342,8 @@ public class VersionController {
         lifecycleService.clearOptOut(projectId);
         sessionService.enableVersionRecording(projectId, userName(userId), email(projectId, userId));
         trackOp("enable");
-        return ok(Map.of("enabled", true));
+        // The true state (dev-board#2536): a repository waiting for its first push stays "not enabled".
+        return ok(Map.of("enabled", repoService.isInitialized(projectId)));
     }
 
     /**

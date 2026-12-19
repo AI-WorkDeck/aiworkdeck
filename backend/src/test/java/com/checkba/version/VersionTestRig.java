@@ -51,7 +51,12 @@ final class VersionTestRig {
 
     /** A lifecycle service over the given (e.g. spied) work-session service, sharing this rig's repository. */
     VersionLifecycleService lifecycleOver(WorkSessionService sessions) {
-        return new VersionLifecycleService(sessions, repo, projects, users, mock(ProjectRemoteRepository.class), Runnable::run);
+        return lifecycleOver(sessions, Runnable::run);
+    }
+
+    /** Same, with the given executor (e.g. one that queues, like production's asynchronous task executor). */
+    VersionLifecycleService lifecycleOver(WorkSessionService sessions, java.util.concurrent.Executor executor) {
+        return new VersionLifecycleService(sessions, repo, projects, users, mock(ProjectRemoteRepository.class), executor);
     }
 
     /** Managed project: work tree {@code {storage}/projects/{id}}, repository {@code {storage}/repos/project-{id}.git}. */

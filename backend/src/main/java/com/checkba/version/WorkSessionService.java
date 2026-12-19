@@ -387,6 +387,8 @@ public class WorkSessionService {
             // even .awd/); absent, an interrupted init or an earlier prepare becomes the receive target in place.
             RepoState.Kind kind = repoService.repoState(projectId);
             if (kind == RepoState.Kind.INCOMPLETE_UNSAFE) repoService.requireCompletable(projectId);
+            // Ownership first: another project's repository is refused before anything is deleted in the folder.
+            if (kind != RepoState.Kind.ABSENT) repoService.verifyOwnership(projectId);
             if (kind != RepoState.Kind.READY) {
                 deleteManifestDirQuietly(projectId);
                 repoService.initEmptyForReceive(projectId);

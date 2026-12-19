@@ -99,7 +99,7 @@ class RepoRepairBoundsTest {
         try (Repository r = raw(rig)) { r.create(true); }
         Path lock = git.resolve(RepoState.REPAIR_INDEX_LOCK);
         Files.writeString(lock, "");
-        Files.writeString(git.resolve(RepoState.REPAIR_INDEX), "partial");
+        Files.writeString(git.resolve(RepoState.REPAIR_INDEX), "");   // a crash before JGit wrote it: empty, ours
         assertEquals(RepoState.Kind.INCOMPLETE_UNSAFE, rig.repo.repoState(ID), "a repair may be running");
 
         Files.setLastModifiedTime(lock, FileTime.from(Instant.now().minusSeconds(600)));

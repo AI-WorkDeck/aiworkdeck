@@ -149,35 +149,59 @@ public record RepoState(Kind kind, String reason) {
         return objectsProblem(gitDir.resolve("objects"));
     }
 
+    /** The reason {@link #inspect} gives for our own staging lock while it is young enough to be in use. */
+    static final String REPAIR_RUNNING = "lock file " + REPAIR_INDEX_LOCK + " (a repair may be running)";
+
+    /** Our own staging lock is young: a repair may be running, or a crash a moment ago. Heals at {@link #STALE_LOCK_AGE}. */
+    boolean repairMayBeRunning() {
+        return kind == Kind.INCOMPLETE_UNSAFE && REPAIR_RUNNING.equals(reason);
+    }
+
     /**
-     * null = not one of our names; "" = our own leftover, safe for the repair to finish or remove; otherwise why
-     * it is not (wrong content, or a staging lock young enough to be in use).
+     * null = not one of our names; "" = our own leftover, safe for the repair to remove; otherwise why it is not.
+     *
+     * <p>A leftover is ours only if it is a regular file (no symlink, no directory) with the exact name and its content
+     * is empty (a crash between creating and writing it; deleting it destroys nothing) or complete and valid as what we
+     * write: HEAD exactly {@code ref: refs/heads/master}, a config that parses and has core.repositoryformatversion, a
+     * staging index that reads as an index. Anything else (an unrelated INI, arbitrary text, a short HEAD) is not ours.
+     * Our staging lock is ours once it is older than {@link #STALE_LOCK_AGE}.
      */
     private static String ourLeftoverProblem(Path entry, String name, String mainBranch) throws IOException {
         if (!name.equals(REPAIR_HEAD) && !name.equals(REPAIR_CONFIG) && !name.equals(REPAIR_INDEX) && !name.equals(REPAIR_INDEX_LOCK)) {
             return null;
         }
         if (!Files.isRegularFile(entry, LinkOption.NOFOLLOW_LINKS)) return "unexpected entry " + name;
-        switch (name) {
-            case REPAIR_HEAD -> {
-                String text = Files.readString(entry, StandardCharsets.UTF_8);
-                return text.equals("ref: refs/heads/" + mainBranch + "\n") ? "" : "unexpected content in " + name;
-            }
-            case REPAIR_CONFIG -> {
-                try {
-                    new FileBasedConfig(entry.toFile(), FS.DETECTED).load();
-                    return "";
-                } catch (Exception e) {
-                    return "unexpected content in " + name;
-                }
-            }
-            case REPAIR_INDEX_LOCK -> {
-                Instant modified = Files.getLastModifiedTime(entry, LinkOption.NOFOLLOW_LINKS).toInstant();
-                return modified.isBefore(Instant.now().minus(STALE_LOCK_AGE)) ? "" : "lock file " + name + " (a repair may be running)";
-            }
-            default -> {
-                return "";   // REPAIR_INDEX: our staging of the first commit, rebuilt from the project folder
-            }
+        if (name.equals(REPAIR_INDEX_LOCK)) {
+            Instant modified = Files.getLastModifiedTime(entry, LinkOption.NOFOLLOW_LINKS).toInstant();
+            return modified.isBefore(Instant.now().minus(STALE_LOCK_AGE)) ? "" : REPAIR_RUNNING;
+        }
+        if (Files.size(entry) == 0) return "";
+        boolean valid = switch (name) {
+            case REPAIR_HEAD -> Files.readString(entry, StandardCharsets.UTF_8).equals("ref: refs/heads/" + mainBranch + "\n");
+            case REPAIR_CONFIG -> isOurConfig(entry);
+            default -> isIndex(entry);
+        };
+        return valid ? "" : "unexpected content in " + name;
+    }
+
+    /** Parses as a git config and carries core.repositoryformatversion, as every config we write does. */
+    static boolean isOurConfig(Path file) {
+        try {
+            FileBasedConfig cfg = new FileBasedConfig(file.toFile(), FS.DETECTED);
+            cfg.load();
+            return cfg.getString("core", null, "repositoryformatversion") != null;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Reads as a git index (what JGit writes for our staging). */
+    static boolean isIndex(Path file) {
+        try {
+            DirCache.read(file.toFile(), FS.DETECTED);
+            return true;
+        } catch (Exception e) {
+            return false;
         }
     }
 

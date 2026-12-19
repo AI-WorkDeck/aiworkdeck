@@ -481,22 +481,36 @@ public class ProjectRepoService {
         Path git = gitDir(projectId);
         Path staging = git.resolve(RepoState.REPAIR_INDEX);
         if (!Files.isRegularFile(staging, LinkOption.NOFOLLOW_LINKS) || !RepoState.hasBranch(git, MAIN_BRANCH)) return;
+        // Someone else is writing the index, or our staging is still being written: not now.
+        if (Files.exists(git.resolve("index.lock"), LinkOption.NOFOLLOW_LINKS)) return;
         if (Files.exists(git.resolve(RepoState.REPAIR_INDEX_LOCK), LinkOption.NOFOLLOW_LINKS)) return;
-        Path index = git.resolve("index");
-        if (Files.exists(index, LinkOption.NOFOLLOW_LINKS)) {
-            int entries;
-            try {
-                entries = org.eclipse.jgit.dircache.DirCache.read(index.toFile(), org.eclipse.jgit.util.FS.DETECTED).getEntryCount();
-            } catch (Exception e) {
-                entries = -1;
-            }
-            if (entries != 0) {
-                log.warn("版本库已有暂存区，不覆盖（dev-board#2536）: project={}", projectId);
+        try {
+            if (Files.size(staging) == 0) {   // an empty leftover is only ever deleted, never placed
                 Files.deleteIfExists(staging);
                 return;
             }
+            if (!RepoState.isIndex(staging)) {
+                log.warn("版本库里的 {} 读不出来，不动它（dev-board#2536）: project={}", RepoState.REPAIR_INDEX, projectId);
+                return;
+            }
+            Path index = git.resolve("index");
+            if (Files.exists(index, LinkOption.NOFOLLOW_LINKS)) {
+                int entries;
+                try {
+                    entries = org.eclipse.jgit.dircache.DirCache.read(index.toFile(), org.eclipse.jgit.util.FS.DETECTED).getEntryCount();
+                } catch (Exception e) {
+                    entries = -1;
+                }
+                if (entries != 0) {
+                    log.warn("版本库已有暂存区，不覆盖（dev-board#2536）: project={}", projectId);
+                    Files.deleteIfExists(staging);
+                    return;
+                }
+            }
+            Files.move(staging, index, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (java.nio.file.NoSuchFileException alreadyPlaced) {
+            // init() and a reader's open() raced; the other one placed it.
         }
-        Files.move(staging, index, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
     }
 
     /**
@@ -512,7 +526,14 @@ public class ProjectRepoService {
         for (String dir : List.of("objects/pack", "objects/info", "refs/heads", "refs/tags")) {
             Files.createDirectories(git.resolve(dir));
         }
-        for (String leftover : RepoState.OUR_LEFTOVERS) Files.deleteIfExists(git.resolve(leftover));
+        for (String leftover : RepoState.OUR_LEFTOVERS) {
+            Path file = git.resolve(leftover);
+            // A young staging lock may belong to a repair running right now (another process): leave it.
+            if (leftover.equals(RepoState.REPAIR_INDEX_LOCK) && Files.exists(file, LinkOption.NOFOLLOW_LINKS)
+                    && Files.getLastModifiedTime(file, LinkOption.NOFOLLOW_LINKS).toInstant()
+                            .isAfter(Instant.now().minus(RepoState.STALE_LOCK_AGE))) continue;
+            Files.deleteIfExists(file);
+        }
         var config = new org.eclipse.jgit.storage.file.FileBasedConfig(git.resolve("config").toFile(), org.eclipse.jgit.util.FS.DETECTED);
         try {
             config.load();
@@ -525,9 +546,16 @@ public class ProjectRepoService {
         setIfUnset(config, "logallrefupdates", String.valueOf(!bare));
         if (org.eclipse.jgit.util.SystemReader.getInstance().isMacOS()) setIfUnset(config, "precomposeunicode", "true");
         if (awaitingFirstPush) config.setBoolean(RepoIdentityGuard.SECTION, null, RepoState.KEY_AWAITING_FIRST_PUSH, true);
-        boolean stamped = identityGuard != null && identityGuard.applyStamp(projectId, config);
-        replaceThrough(git, RepoState.REPAIR_CONFIG, "config", config.toText());
-        if (stamped) identityGuard.markVerified(projectId, git);
+        // Rewrite the config only when something other than the stamp time would change: a retry after a failure past
+        // this step must see the same repository, or the retry bound would reset every time (dev-board#2536).
+        boolean stampNeeded = identityGuard != null && !identityGuard.stampMatches(projectId, config);
+        boolean stamped = stampNeeded && identityGuard.applyStamp(projectId, config);
+        String text = config.toText();
+        boolean exists = Files.isRegularFile(git.resolve("config"), LinkOption.NOFOLLOW_LINKS);
+        if (!exists || !text.equals(Files.readString(git.resolve("config"), StandardCharsets.UTF_8))) {
+            replaceThrough(git, RepoState.REPAIR_CONFIG, "config", text);
+        }
+        if (identityGuard != null && (stamped || !stampNeeded)) identityGuard.markVerified(projectId, git);
         if (!Files.exists(git.resolve(Constants.HEAD), LinkOption.NOFOLLOW_LINKS)) {
             replaceThrough(git, RepoState.REPAIR_HEAD, Constants.HEAD, "ref: " + Constants.R_HEADS + MAIN_BRANCH + "\n");
         }
@@ -537,9 +565,14 @@ public class ProjectRepoService {
     private static void replaceThrough(Path git, String via, String target, String text) throws IOException {
         Path tmp = git.resolve(via);
         try (var channel = FileChannel.open(tmp, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
-            ByteBuffer bytes = ByteBuffer.wrap(text.getBytes(StandardCharsets.UTF_8));
-            while (bytes.hasRemaining()) channel.write(bytes);
-            channel.force(true);
+            try {
+                ByteBuffer bytes = ByteBuffer.wrap(text.getBytes(StandardCharsets.UTF_8));
+                while (bytes.hasRemaining()) channel.write(bytes);
+                channel.force(true);
+            } catch (IOException e) {
+                Files.deleteIfExists(tmp);   // e.g. a full disk: do not strand a truncated file of ours
+                throw e;
+            }
         }
         Files.move(tmp, git.resolve(target), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
     }
