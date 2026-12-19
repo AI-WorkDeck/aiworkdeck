@@ -612,4 +612,6 @@ export default {
   localOnlyNoticeMore: ' and {count} in total',
   localOnlyNoticeAction: 'Turn on cloud file backup',
   localOnlyNoticeOk: 'OK',
+  notStartedUnsafe: 'Version history hasn’t started for this project: its history folder has something we can’t fix automatically. Please contact support.',
+  notStartedRepairFailed: 'Version history hasn’t started for this project: turning it on failed several times. Try the button below or contact support.',
 }

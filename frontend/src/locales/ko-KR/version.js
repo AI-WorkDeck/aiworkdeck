@@ -561,4 +561,6 @@ export default {
   "localOnlyNoticeMore": " 외 총 {count}개",
   "localOnlyNoticeAction": "파일 클라우드 백업 켜기",
   "localOnlyNoticeOk": "확인",
+  "notStartedUnsafe": "이 프로젝트의 버전 기록이 시작되지 않았습니다: 기록 폴더에 자동으로 처리할 수 없는 내용이 있습니다. 고객 지원에 문의하세요.",
+  "notStartedRepairFailed": "이 프로젝트의 버전 기록이 시작되지 않았습니다: 자동으로 켜기가 여러 번 실패했습니다. 아래 버튼으로 다시 시도하거나 고객 지원에 문의하세요.",
 }

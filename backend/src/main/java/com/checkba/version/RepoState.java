@@ -12,6 +12,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -44,9 +46,24 @@ public record RepoState(Kind kind, String reason) {
     /** Written by {@code initEmptyForReceive}: an empty repository that is waiting for the first push. */
     static final String KEY_AWAITING_FIRST_PUSH = "awaitingFirstPush";
 
+    /**
+     * The exact names our own repair writes through (dev-board#2536 review). A crash can leave them behind; they are
+     * recognised by name and content and finished or removed by the next repair. Any other stray file stays unsafe.
+     * {@code HEAD} and {@code config} are written to these and moved into place; the first commit is staged into
+     * {@code index.awd-repair} so the real {@code index} is never written until the main branch exists.
+     */
+    static final String REPAIR_HEAD = "HEAD.awd-repair";
+    static final String REPAIR_CONFIG = "config.awd-repair";
+    static final String REPAIR_INDEX = "index.awd-repair";
+    static final String REPAIR_INDEX_LOCK = REPAIR_INDEX + ".lock";
+    /** Same threshold as the stale index.lock rule in ProjectRepoService: a younger lock may be in use. */
+    static final Duration STALE_LOCK_AGE = Duration.ofMinutes(5);
+
     /** Entries JGit's create() and our init write at the repository root. Anything else is not ours to complete. */
     private static final Set<String> KNOWN_ROOT = Set.of(
             "HEAD", "config", "description", "objects", "refs", "logs", "hooks", "info", "branches", "index", "packed-refs");
+
+    static final List<String> OUR_LEFTOVERS = List.of(REPAIR_HEAD, REPAIR_CONFIG, REPAIR_INDEX, REPAIR_INDEX_LOCK);
 
     static RepoState inspect(Path gitDir, String mainBranch) {
         if (!Files.exists(gitDir, LinkOption.NOFOLLOW_LINKS)) return new RepoState(Kind.ABSENT, null);
@@ -85,6 +102,11 @@ public record RepoState(Kind kind, String reason) {
         try (Stream<Path> entries = Files.list(gitDir)) {
             for (Path entry : entries.toList()) {
                 String name = entry.getFileName().toString();
+                String leftover = ourLeftoverProblem(entry, name, mainBranch);
+                if (leftover != null) {
+                    if (leftover.isEmpty()) continue;   // ours, finished or removed by the repair
+                    return leftover;
+                }
                 if (name.endsWith(".lock")) return "lock file " + name + " (something is writing, or a crash left it)";
                 if (!KNOWN_ROOT.contains(name)) return "unexpected entry " + name;
                 if (Files.isSymbolicLink(entry)) return "symbolic link " + name;
@@ -125,6 +147,38 @@ public record RepoState(Kind kind, String reason) {
             }
         }
         return objectsProblem(gitDir.resolve("objects"));
+    }
+
+    /**
+     * null = not one of our names; "" = our own leftover, safe for the repair to finish or remove; otherwise why
+     * it is not (wrong content, or a staging lock young enough to be in use).
+     */
+    private static String ourLeftoverProblem(Path entry, String name, String mainBranch) throws IOException {
+        if (!name.equals(REPAIR_HEAD) && !name.equals(REPAIR_CONFIG) && !name.equals(REPAIR_INDEX) && !name.equals(REPAIR_INDEX_LOCK)) {
+            return null;
+        }
+        if (!Files.isRegularFile(entry, LinkOption.NOFOLLOW_LINKS)) return "unexpected entry " + name;
+        switch (name) {
+            case REPAIR_HEAD -> {
+                String text = Files.readString(entry, StandardCharsets.UTF_8);
+                return text.equals("ref: refs/heads/" + mainBranch + "\n") ? "" : "unexpected content in " + name;
+            }
+            case REPAIR_CONFIG -> {
+                try {
+                    new FileBasedConfig(entry.toFile(), FS.DETECTED).load();
+                    return "";
+                } catch (Exception e) {
+                    return "unexpected content in " + name;
+                }
+            }
+            case REPAIR_INDEX_LOCK -> {
+                Instant modified = Files.getLastModifiedTime(entry, LinkOption.NOFOLLOW_LINKS).toInstant();
+                return modified.isBefore(Instant.now().minus(STALE_LOCK_AGE)) ? "" : "lock file " + name + " (a repair may be running)";
+            }
+            default -> {
+                return "";   // REPAIR_INDEX: our staging of the first commit, rebuilt from the project folder
+            }
+        }
     }
 
     private static String objectsProblem(Path objects) throws IOException {

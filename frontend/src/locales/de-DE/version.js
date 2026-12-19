@@ -561,4 +561,6 @@ export default {
   "localOnlyNoticeMore": " und insgesamt {count}",
   "localOnlyNoticeAction": "Cloud-Dateisicherung aktivieren",
   "localOnlyNoticeOk": "OK",
+  "notStartedUnsafe": "Der Versionsverlauf für dieses Projekt hat nicht begonnen: Im Verlaufsordner liegt etwas, das nicht automatisch bereinigt werden kann. Wenden Sie sich an den Support.",
+  "notStartedRepairFailed": "Der Versionsverlauf für dieses Projekt hat nicht begonnen: Das automatische Einschalten ist mehrmals fehlgeschlagen. Versuchen Sie es mit der Schaltfläche unten oder wenden Sie sich an den Support.",
 }

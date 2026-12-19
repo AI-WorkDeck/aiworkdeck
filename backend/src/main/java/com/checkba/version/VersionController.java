@@ -190,8 +190,8 @@ public class VersionController {
             data.put("repoSizeBytes", repoService.repoSizeBytes(projectId));
         } else {
             // dev-board#2536: an interrupted first init is completed when the project is opened (asynchronously,
-            // through the auto-enable gates). Read-only here; the request never throws.
-            sessionService.requestRepairIfIncomplete(projectId, viewerId, null);
+            // through the auto-enable gates and their backoff). notStartedReason: UNSAFE / REPAIR_FAILED / null.
+            data.put("notStartedReason", lifecycleService == null ? null : lifecycleService.requestRepair(projectId, viewerId));
             data.put("working", false);
             data.put("changedCount", 0);
             data.put("pendingRecovery", false);

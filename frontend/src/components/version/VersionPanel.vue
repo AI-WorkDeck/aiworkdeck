@@ -10,11 +10,16 @@
     </view>
 
     <view v-else-if="!enabled" class="version-intro">
-      <view class="version-intro-title">{{ $t('version.notEnabledTitle') }}</view>
-      <view class="version-intro-desc">
-        {{ $t('version.notEnabledDesc') }}
-      </view>
-      <view class="awd-btn awd-btn-primary" @tap="enable">{{ $t('version.enable') }}</view>
+      <!-- dev-board#2536: recording could not start by itself. One plain line says so and why; nothing is shown while
+           a repair may still succeed. The button stays only where pressing it can help. -->
+      <view v-if="notStartedReason" class="version-intro-desc version-not-started">{{ $t(notStartedReason === 'UNSAFE' ? 'version.notStartedUnsafe' : 'version.notStartedRepairFailed') }}</view>
+      <template v-else>
+        <view class="version-intro-title">{{ $t('version.notEnabledTitle') }}</view>
+        <view class="version-intro-desc">
+          {{ $t('version.notEnabledDesc') }}
+        </view>
+      </template>
+      <view v-if="notStartedReason !== 'UNSAFE'" class="awd-btn awd-btn-primary" @tap="enable">{{ $t('version.enable') }}</view>
     </view>
 
     <template v-else>
@@ -176,6 +181,8 @@ export default {
       // dev-board#2204: this project's history folder belongs to another project - say what to do, not "try later"
       foreignRepoPath: '',
       enabled: false,
+      // dev-board#2536: UNSAFE / REPAIR_FAILED when recording could not start by itself, else null
+      notStartedReason: null,
       working: false,
       changedCount: 0,
       onDraft: null,
@@ -269,6 +276,7 @@ export default {
         if (!shouldAcceptResponse(seq, this.refreshSeq)) return
         const d = (res && res.data) || {}
         this.enabled = !!d.enabled
+        this.notStartedReason = this.enabled ? null : (d.notStartedReason || null)
         this.working = !!d.working
         this.changedCount = d.changedCount || 0
         this.repoSizeBytes = d.repoSizeBytes || 0

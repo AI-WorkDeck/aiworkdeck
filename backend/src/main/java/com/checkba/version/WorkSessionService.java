@@ -291,26 +291,12 @@ public class WorkSessionService {
             RepoState.Kind kind = repoService.repoState(projectId);
             if (kind == RepoState.Kind.AWAITING_FIRST_PUSH) return;
             if (kind == RepoState.Kind.INCOMPLETE_UNSAFE) repoService.requireCompletable(projectId);
+            // Another project's empty repository is refused before anything is written, here or in the folder.
+            if (kind == RepoState.Kind.INCOMPLETE_EMPTY) repoService.verifyOwnership(projectId);
             manifestService.writeToWorkTree(projectId, manifestService.capture(projectId));
             repoService.init(projectId, authorName, authorEmail);
         } finally {
             lock.unlock();
-        }
-    }
-
-    /**
-     * Repair on open (dev-board#2536): a project whose first init was interrupted (an empty repository without
-     * the main branch) is completed when the project is next opened, not only on the next file change. Goes
-     * through the same auto-enable gates (switch, opt-out, size guardrail). Never throws.
-     */
-    public void requestRepairIfIncomplete(long projectId, Long userId, String userName) {
-        try {
-            if (deletedProjects.contains(projectId)) return;
-            if (repoService.repoState(projectId) != RepoState.Kind.INCOMPLETE_EMPTY) return;
-            log.info("版本库上次没建完，打开项目时补建（dev-board#2536）: project={}", projectId);
-            requestAutoEnable(projectId, userId, userName, AppLanguageScope.current());
-        } catch (Exception e) {
-            log.debug("检查未建完的版本库失败（已忽略）: project={}", projectId, e);
         }
     }
 
@@ -397,15 +383,11 @@ public class WorkSessionService {
         ReentrantLock lock = repoLock(projectId);
         lock.lock();
         try {
-            if (!repoService.repositoryExists(projectId)) {
-                deleteManifestDirQuietly(projectId);
-                repoService.initEmptyForReceive(projectId);
-                return true;
-            }
-            // An empty repository (an interrupted init, or an earlier prepare) becomes the receive target in place
-            // (dev-board#2536); before, it read as "initialised" and was deleted and recreated below.
+            // dev-board#2536: one inspection decides. A repository we must not touch is reported (nothing deleted, not
+            // even .awd/); absent, an interrupted init or an earlier prepare becomes the receive target in place.
             RepoState.Kind kind = repoService.repoState(projectId);
-            if (kind == RepoState.Kind.INCOMPLETE_EMPTY || kind == RepoState.Kind.AWAITING_FIRST_PUSH) {
+            if (kind == RepoState.Kind.INCOMPLETE_UNSAFE) repoService.requireCompletable(projectId);
+            if (kind != RepoState.Kind.READY) {
                 deleteManifestDirQuietly(projectId);
                 repoService.initEmptyForReceive(projectId);
                 return true;
@@ -654,10 +636,9 @@ public class WorkSessionService {
         if (deletedProjects.contains(projectId)) return;
         if (!repoService.isInitialized(projectId)) {
             // Absent or half-made (dev-board#2536): auto-enable creates or completes it, so a failed first init is
-            // retried on the next change. Never for the team server's repository waiting for the first push.
-            if (repoService.repoState(projectId) != RepoState.Kind.AWAITING_FIRST_PUSH) {
-                requestAutoEnable(projectId, actor.userId(), actor.userName(), actor.language());
-            }
+            // retried on a later change. It decides per state (never a commit for the repository waiting for the first
+            // push, nothing for one it must not touch) and bounds its own retries; no inspection on this thread.
+            requestAutoEnable(projectId, actor.userId(), actor.userName(), actor.language());
             return;
         }
         if (awaitingAdoptResolution(projectId)) return;

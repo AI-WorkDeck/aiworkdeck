@@ -620,4 +620,6 @@ export default {
   localOnlyNoticeMore: '等 {count} 份',
   localOnlyNoticeAction: '开启文件云端备份',
   localOnlyNoticeOk: '知道了',
+  notStartedUnsafe: '这个项目的版本记录没有开始：版本库里有无法自动处理的内容，请联系支持。',
+  notStartedRepairFailed: '这个项目的版本记录没有开始：自动开启多次没有成功，可以点下面的按钮再试，或联系支持。',
 }

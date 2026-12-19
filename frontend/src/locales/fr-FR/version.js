@@ -561,4 +561,6 @@ export default {
   "localOnlyNoticeMore": " et {count} au total",
   "localOnlyNoticeAction": "Activer la sauvegarde cloud des fichiers",
   "localOnlyNoticeOk": "OK",
+  "notStartedUnsafe": "L'historique des versions de ce projet n'a pas démarré : le dossier d'historique contient des éléments impossibles à traiter automatiquement. Contactez l'assistance.",
+  "notStartedRepairFailed": "L'historique des versions de ce projet n'a pas démarré : l'activation automatique a échoué plusieurs fois. Essayez le bouton ci-dessous ou contactez l'assistance.",
 }

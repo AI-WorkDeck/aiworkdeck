@@ -561,4 +561,6 @@ export default {
   "localOnlyNoticeMore": " và tổng cộng {count}",
   "localOnlyNoticeAction": "Bật sao lưu tệp lên đám mây",
   "localOnlyNoticeOk": "Đã hiểu",
+  "notStartedUnsafe": "Lịch sử phiên bản của dự án này chưa bắt đầu: thư mục lịch sử có nội dung không thể tự động xử lý. Vui lòng liên hệ bộ phận hỗ trợ.",
+  "notStartedRepairFailed": "Lịch sử phiên bản của dự án này chưa bắt đầu: tự động bật đã thất bại nhiều lần. Hãy thử nút bên dưới hoặc liên hệ bộ phận hỗ trợ.",
 }

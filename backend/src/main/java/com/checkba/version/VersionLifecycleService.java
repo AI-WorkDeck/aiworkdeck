@@ -84,6 +84,30 @@ public class VersionLifecycleService {
     private final Set<Long> inFlight = ConcurrentHashMap.newKeySet();
 
     /**
+     * Bounded automatic retries (dev-board#2536 review). A project whose repository could not be completed is retried
+     * after 30 s, 1, 2, 4 min, then left alone for this process until its repository changes (re-checked every
+     * 30 min) or the lawyer turns recording on by hand. A repository waiting for the first push, one we must not
+     * touch, or an opted-out project is re-checked every 30 min instead of on every change signal and status read.
+     */
+    record Attempt(int failures, long nextAt, String fingerprint, RepoState.Kind kind) {}
+
+    static final int MAX_AUTOMATIC_ATTEMPTS = 5;
+    static final long FIRST_RETRY_MILLIS = 30_000;
+    static final long RECHECK_MILLIS = 30 * 60_000;
+
+    private final Map<Long, Attempt> attempts = new ConcurrentHashMap<>();
+    private java.util.function.LongSupplier clock = System::currentTimeMillis;
+
+    void setClockForTest(java.util.function.LongSupplier clock) {
+        this.clock = clock;
+    }
+
+    /** Test view: the automatic-repair bookkeeping for a project. */
+    Attempt attemptForTest(long projectId) {
+        return attempts.get(projectId);
+    }
+
+    /**
      * 提交署名解析（spec 2026-09-14 §2.1）。字段注入：本类的构造器被
      * VersionDisableTest / PrepareRemoteRaceTest / VersionAutoEnableAuthorTest 手工 new。
      */
@@ -142,6 +166,8 @@ public class VersionLifecycleService {
         String lang = WorkSessionService.backgroundLanguage(language);
         if (!autoEnable) return;
         if (refusedTooLarge.contains(projectId)) return;
+        Attempt attempt = attempts.get(projectId);
+        if (attempt != null && clock.getAsLong() < attempt.nextAt()) return;   // backoff; cheap, no disk
         if (!inFlight.add(projectId)) return;
         try {
             executor.execute(() -> {
@@ -172,14 +198,29 @@ public class VersionLifecycleService {
     void autoEnableNow(long projectId, Long userId, String userName) {
         try {
             sessionService.runLocked(projectId, () -> {
-                if (repoService.isInitialized(projectId)) return;
+                if (repoService.isInitialized(projectId)) {
+                    attempts.remove(projectId);
+                    return;
+                }
                 // dev-board#2536: "initialised" is the main branch. An empty repository left by an interrupted
                 // first init falls through and is completed in place; the team server's repository waiting for
                 // the first push is never given a commit; one that holds something is left alone (logged once).
-                RepoState.Kind kind = repoService.repoState(projectId);
-                if (kind == RepoState.Kind.AWAITING_FIRST_PUSH) return;
-                if (kind == RepoState.Kind.INCOMPLETE_UNSAFE) {
+                RepoState state = repoService.inspectRepository(projectId);
+                String fingerprint = fingerprint(projectId, state);
+                long now = clock.getAsLong();
+                Attempt previous = attempts.get(projectId);
+                if (previous != null && !fingerprint.equals(previous.fingerprint())) previous = null;   // it changed
+                if (previous != null && previous.failures() >= MAX_AUTOMATIC_ATTEMPTS) {
+                    attempts.put(projectId, new Attempt(previous.failures(), now + RECHECK_MILLIS, fingerprint, state.kind()));
+                    return;
+                }
+                if (state.kind() == RepoState.Kind.AWAITING_FIRST_PUSH) {
+                    attempts.put(projectId, new Attempt(0, now + RECHECK_MILLIS, fingerprint, state.kind()));
+                    return;
+                }
+                if (state.kind() == RepoState.Kind.INCOMPLETE_UNSAFE) {
                     try { repoService.requireCompletable(projectId); } catch (VersionException ignored) { }
+                    attempts.put(projectId, new Attempt(0, now + RECHECK_MILLIS, fingerprint, state.kind()));
                     return;
                 }
                 // request() 的判断挡不住「被拒之前就已排队」的任务：打开文件夹时导入的变更信号先派出异步任务，
@@ -189,17 +230,64 @@ public class VersionLifecycleService {
                 Project project = projectRepository.findById(projectId).orElse(null);
                 if (project == null) return;      // 事务还没提交/项目已删：下一个信号再说
                 if (project.isLooseFileWorkspace()) return;
-                if (Boolean.TRUE.equals(project.getVersionOptOut())) return;
+                if (Boolean.TRUE.equals(project.getVersionOptOut())) {
+                    attempts.put(projectId, new Attempt(0, now + RECHECK_MILLIS, fingerprint, state.kind()));
+                    return;
+                }
                 if (!withinGuardrail(projectId)) return;
                 String author = authorName(userId, userName, project);
-                sessionService.enableVersionRecording(projectId,
-                        author, authorEmail(projectId, userId, author));
+                try {
+                    sessionService.enableVersionRecording(projectId,
+                            author, authorEmail(projectId, userId, author));
+                } catch (RuntimeException e) {
+                    int failures = previous == null ? 1 : previous.failures() + 1;
+                    long wait = failures >= MAX_AUTOMATIC_ATTEMPTS ? RECHECK_MILLIS : FIRST_RETRY_MILLIS << (failures - 1);
+                    attempts.put(projectId, new Attempt(failures, now + wait, fingerprint, state.kind()));
+                    log.warn("自动开启版本记录失败（第 {}/{} 次），{}: project={}", failures, MAX_AUTOMATIC_ATTEMPTS,
+                            failures >= MAX_AUTOMATIC_ATTEMPTS ? "本次运行不再自动重试，版本库有变化或手动开启时再试"
+                                    : "稍后在下一次改动或打开项目时重试", projectId, e);
+                    return;
+                }
+                attempts.remove(projectId);
                 log.info("已自动开启版本记录: project={}", projectId);
             });
         } catch (Exception e) {
-            // Not initialised stays "not initialised" (the main branch is written last), so the next change
-            // signal or the next open of the project tries again (dev-board#2536).
-            log.warn("自动开启版本记录失败，下一次改动或打开项目时重试: project={}", projectId, e);
+            log.warn("自动开启版本记录失败（已忽略）: project={}", projectId, e);
+        }
+    }
+
+    /** What "the repository changed" means for the retry bound: its state, and its config (e.g. a stamp fixed). */
+    private String fingerprint(long projectId, RepoState state) {
+        java.nio.file.Path config = repoService.gitDir(projectId).resolve("config");
+        long modified = -1, size = -1;
+        try {
+            modified = java.nio.file.Files.getLastModifiedTime(config, java.nio.file.LinkOption.NOFOLLOW_LINKS).toMillis();
+            size = java.nio.file.Files.size(config);
+        } catch (java.io.IOException ignored) {
+            // absent config: kind and reason say enough
+        }
+        return state.kind() + ":" + state.reason() + ":" + modified + ":" + size;
+    }
+
+    /**
+     * Repair on open (dev-board#2536): the version panel's status read asks for the completion of an interrupted
+     * first init (asynchronously, through the same gates and backoff as any auto-enable request; never throws), and
+     * learns why recording has not started when it cannot: {@code UNSAFE} (the repository holds something we must not
+     * touch) or {@code REPAIR_FAILED} (automatic attempts used up). Null while a repair may still succeed.
+     * Cheap on the calling thread: one existence check and map lookups.
+     */
+    public String requestRepair(long projectId, Long userId) {
+        try {
+            if (!java.nio.file.Files.exists(repoService.gitDir(projectId), java.nio.file.LinkOption.NOFOLLOW_LINKS)) return null;
+            request(projectId, userId, null, com.checkba.service.AppLanguageScope.current());
+            Attempt attempt = attempts.get(projectId);
+            if (attempt == null) return null;
+            if (attempt.kind() == RepoState.Kind.INCOMPLETE_UNSAFE) return "UNSAFE";
+            if (attempt.failures() >= MAX_AUTOMATIC_ATTEMPTS) return "REPAIR_FAILED";
+            return null;
+        } catch (Exception e) {
+            log.debug("检查未建完的版本库失败（已忽略）: project={}", projectId, e);
+            return null;
         }
     }
 
@@ -362,6 +450,7 @@ public class VersionLifecycleService {
     /** 手动开启时清掉 opt-out：律师自己又要了，就不能再拿旧标记拦住后续的自动开启。 */
     public void clearOptOut(long projectId) {
         repoService.requireVersionRecordingSupported(projectId);
+        attempts.remove(projectId);   // turning it on by hand starts the automatic attempts afresh
         setOptOut(projectId, false);
     }
 

@@ -561,4 +561,6 @@ export default {
   "localOnlyNoticeMore": " e {count} no total",
   "localOnlyNoticeAction": "Ativar backup de arquivos na nuvem",
   "localOnlyNoticeOk": "OK",
+  "notStartedUnsafe": "O Histórico de Versões deste projeto não começou: a pasta do histórico contém algo que não pode ser resolvido automaticamente. Entre em contato com o suporte.",
+  "notStartedRepairFailed": "O Histórico de Versões deste projeto não começou: a ativação automática falhou várias vezes. Tente o botão abaixo ou entre em contato com o suporte.",
 }

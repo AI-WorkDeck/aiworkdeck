@@ -102,19 +102,21 @@ AI 版本入口（dev-board#1498）复用本领域控制器与服务，工具/�
 |---|---|---|
 | `ABSENT` | gitDir 不存在 | 自动开启新建并落「初始版本」 |
 | `READY` | 主线存在（含旧版本建的、未记归属的仓库；含 config 损坏的） | 不动；旧仓库首次 open 时补记归属（须历史与文件夹对得上）；config 损坏的 open 报错，不改写 |
-| `INCOMPLETE_EMPTY` | 无主线，且：没有任何引用文件（含 stash、远端、标签）、packed-refs 无条目、`logs/` 无文件、HEAD 缺失或正是 `ref: refs/heads/master`、index 缺失或零条目、无 pack、松散对象只有 blob/tree、config 可解析、根目录没有锁文件和陌生条目 | **原处续建**：补目录、补 config 里未设的 core 键（归属标记等原样保留）、HEAD 缺失才写，再暂存并提交；不删不重建。若记着别的项目 uid → 拒绝（归属校验），不动 |
-| `AWAITING_FIRST_PUSH` | 同上空仓，且 config 有 `[awd] awaitingFirstPush = true`（`initEmptyForReceive` 写），或旧服务器建的无标记空仓（非 bare 布局：有 `core.worktree` 而无 `core.bare`，或 `core.bare = false`；init 的 create(true) 恒写 `bare = true` 且不写 worktree） | 自动开启、改动信号、打开项目一律不给它落提交（首推会没有共同祖先，地雷 #43/#48）；prepare-remote 再来时原处补成接收空仓 |
-| `INCOMPLETE_UNSAFE` | 无主线但有上面任何一样（引用、提交/标签对象、stash、非空 index、reflog、游离 HEAD、指向别的分支的 HEAD、锁文件、陌生条目、config 损坏、读不了） | 一个字节都不动，WARN 日志（每项目每原因每进程一次）；手动开启回 userFacing「请联系支持」，不往工作区写 `.awd/` |
+| `INCOMPLETE_EMPTY` | 无主线，且：没有任何引用文件（含 stash、远端、标签）、packed-refs 无条目、`logs/` 无文件、HEAD 缺失或正是 `ref: refs/heads/master`、`index` 缺失或零条目、无 pack、松散对象只有 blob/tree、config 可解析、根目录没有锁文件和陌生条目（我们自己的续建残留见下，按名字和内容认） | **原处续建**：先过归属校验（记着别的项目 uid → 拒绝，工作区和仓库一个字节都不写，含 `.awd/tree.json`），再补目录、补 config 未设的 core 键并记归属、HEAD 缺失才写，暂存进 `index.awd-repair` 提交，主线写下后才把它换成真 `index`；不删不重建 |
+| `AWAITING_FIRST_PUSH` | 同上空仓，且 config 有 `[awd] awaitingFirstPush = true`（`initEmptyForReceive` 写），或旧服务器建的无标记空仓（非 bare 布局：有 `core.worktree` 而无 `core.bare`，或 `core.bare = false`；init 恒写 `bare = true` 且不写 worktree） | 任何入口都不给它落提交：自动开启/改动信号/打开项目跳过，`ProjectRepoService.init`（含 `endSession → ensureSession` 这条路）回 userFacing「正在等待团队案件库的第一次上传」；prepare-remote 再来时原处补成接收空仓 |
+| `INCOMPLETE_UNSAFE` | 无主线但有上面任何一样（引用、提交/标签对象、stash、非空 index、reflog、游离 HEAD、指向别的分支的 HEAD、锁文件、陌生条目、不认得的 `*.awd-repair` 内容、5 分钟内的 `index.awd-repair.lock`、config 损坏、读不了） | 一个字节都不动，WARN 日志（每项目每原因每进程一次）；手动开启与 `initEmptyForReceive` 回 userFacing「请联系支持」，prepare-remote 同样报出来（不再静默回 true/false、不删 `.awd/`）；版本面板显示一行「版本记录没有开始」（`notStartedReason=UNSAFE`），不给开启按钮 |
 
-**重试与修复路径**：init 在主线写下之前失败，状态仍是「未开启」，所以下一个改动信号（`applyChangeSignal` → 自动开启）或下一次打开项目（`/version/status` 未开启时调 `WorkSessionService.requestRepairIfIncomplete`，同受总开关/opt-out/护栏三道闸、异步、永不抛）都会再试，`autoEnableNow` 失败日志写明会重试。本次调用自己写下的 index 在提交前失败时删掉（`discardOwnIndexIfUnborn`，仓库有任何引用就不删），免得续建被「有暂存无提交」挡住。
+**我们自己续建写的文件只用固定名字**（`RepoState.OUR_LEFTOVERS`）：`config`、`HEAD` 先写 `config.awd-repair` / `HEAD.awd-repair` 再原子换名；首笔提交暂存进 `index.awd-repair`（JGit 的锁是 `index.awd-repair.lock`）。崩溃留下它们时：`HEAD.awd-repair` 内容必须正好是 `ref: refs/heads/master\n`、`config.awd-repair` 必须能解析、`index.awd-repair.lock` 必须早于 5 分钟（与 `index.lock` 陈旧规则同阈值），才算我们的残留，下一次续建先删掉再重做（它们只装着能从文件夹重算的东西）；名字或内容不对的一律算 `INCOMPLETE_UNSAFE`。主线写下后、`index.awd-repair` 还没换成 `index` 时崩溃，下一次 `open()` 补上（真 `index` 已有条目就不覆盖）。**真 `index` 在主线出现之前从不写、也从不删**；init 失败只删自己的 `index.awd-repair`，且锁文件在时不删。
 
-**归属校验不给没有 HEAD 提交的仓库补记**（`RepoIdentityGuard.verify` → `hasHeadCommit`），也不缓存为已核对；建仓方（init / initEmptyForReceive / 克隆）自己补记。记着别的项目 uid 的空仓照旧拒绝。
+**重试有上限，且看得见**（`VersionLifecycleService`）：一次自动开启失败后按 30 秒、1、2、4 分钟退避，第 5 次失败后本次运行不再自动试，直到版本库变了（状态、原因或 config 的修改时间/大小变了，每 30 分钟复查一次）或律师手动点开启（`clearOptOut` 清掉计数）。等待首推、`INCOMPLETE_UNSAFE`、已关闭版本记录的项目也只每 30 分钟复查一次，不再每个改动信号、每次状态读取都派任务；改动信号线程上不再检查仓库，判定都在自动开启线程。`/version/status` 未开启且仓库目录在时调 `requestRepair`（只做一次存在判断和查表），回 `notStartedReason`：`UNSAFE` / `REPAIR_FAILED`（5 次用完）/ `null`（正在修或无需修）。版本面板（`VersionPanel.vue`）据此显示一行：`version.notStartedUnsafe`「这个项目的版本记录没有开始：版本库里有无法自动处理的内容，请联系支持。」、`version.notStartedRepairFailed`「这个项目的版本记录没有开始：自动开启多次没有成功，可以点下面的按钮再试，或联系支持。」（20 语种），修复进行中什么都不显示。
 
-`isInitialized` 调用方的现行语义：`VersionController` 各读端点（status/timeline/history/changes/provenance/草稿时间线）对半成品回「未开启」（status 顺带请求修复）；`exitStatus`/`commitPreview`/`recordSubmission`/`commitNow`/`commitAiRound` 跳过；`CloudSyncService` 放进案件库提示先开启；`RepoMaintenanceJob` 跳过；`InternalRefController` 跳过；`repositoryNeverUsed` 回 false；`prepareRemoteRepository` 先看 `repositoryExists`，空仓原处变接收空仓，`INCOMPLETE_UNSAFE` 不再被当「从没用过」删掉重建。
+**归属校验不给没有 HEAD 提交的仓库补记**（`RepoIdentityGuard.verify` → `hasHeadCommit`），也不缓存为已核对；续建把归属与 config 一次原子写入（`applyStamp` + `markVerified`）。记着别的项目 uid 的空仓照旧拒绝。
+
+`isInitialized` 调用方的现行语义：`VersionController` 各读端点（status/timeline/history/changes/provenance/草稿时间线）对半成品回「未开启」（status 顺带请求修复并回原因）；`exitStatus`/`commitPreview`/`recordSubmission`/`commitNow`/`commitAiRound` 跳过；`CloudSyncService` 放进案件库提示先开启；`RepoMaintenanceJob` 跳过；`InternalRefController` 跳过；`repositoryNeverUsed` 回 false；`prepareRemoteRepository` 先查一次状态：`INCOMPLETE_UNSAFE` 报错不动，`READY` 以外原处变接收空仓。
 
 仓库位置：恒在 `{globalRoot}/repos/project-{id}.git`，项目文件夹（托管 `{globalRoot}/projects/{id}` 或律师自己的文件夹）是另一条路径；律师自己放在文件夹里的 `.git`（含嵌套子文件夹的）从不是我们的仓库，判状态不看它、初始提交不收它、字节不变。
 
-护栏：`AutoEnableReaderRaceTest`（40 轮读方紧盯自动开启，master 上 8/40 轮没有初始版本，修后全绿）、`RepoStateRepairTest`（逐个状态，含旧版本仓库、用户自己的 `.git`、等待首推、别的项目的空仓、失败重试、打开项目修复）、`ProjectExitFlowIntegrationTest`（真 HTTP：中断的初始化经改动信号续建再提交）。
+护栏：`AutoEnableReaderRaceTest`（40 轮读方紧盯自动开启，88cab2ba4 之前的 master 上 8/40 轮没有初始版本）、`RepoStateRepairTest`（逐个状态）、`RepoRepairSafetyTest`（PR 2430 复核五条 + 重试上限，88cab2ba4 上 8/8 红）、`RepoRepairBoundsTest`（暂存进自己的文件、残留认名、5 次上限与复查、手动开启清零）、`ProjectExitFlowIntegrationTest`（真 HTTP：中断的初始化经改动信号续建再提交）、前端 `tests/version-history/versionPanelNotStarted.test.mjs`。
 
 ## 关键文件地图
 

@@ -181,16 +181,37 @@ public class RepoIdentityGuard {
         try {
             FileBasedConfig config = new FileBasedConfig(gitDir.resolve("config").toFile(), FS.DETECTED);
             config.load();
-            config.setString(SECTION, null, KEY_PROJECT_UID, me.uid());
-            if (me.localRoot() != null) config.setString(SECTION, null, KEY_LOCAL_ROOT, me.localRoot());
-            else config.unset(SECTION, null, KEY_LOCAL_ROOT);
-            InstallIdentityService install = installIdentity.getIfAvailable();
-            if (install != null) config.setString(SECTION, null, KEY_INSTALL_ID, install.installId());
-            config.setString(SECTION, null, KEY_STAMPED_AT, Instant.now().toString());
+            setStamp(config, me);
             config.save();
         } catch (Exception e) {
             throw new VersionException("记录版本库归属失败: " + gitDir, e);
         }
+    }
+
+    private void setStamp(org.eclipse.jgit.lib.Config config, Identity me) {
+        config.setString(SECTION, null, KEY_PROJECT_UID, me.uid());
+        if (me.localRoot() != null) config.setString(SECTION, null, KEY_LOCAL_ROOT, me.localRoot());
+        else config.unset(SECTION, null, KEY_LOCAL_ROOT);
+        InstallIdentityService install = installIdentity.getIfAvailable();
+        if (install != null) config.setString(SECTION, null, KEY_INSTALL_ID, install.installId());
+        config.setString(SECTION, null, KEY_STAMPED_AT, Instant.now().toString());
+    }
+
+    /**
+     * The repair writes the whole config itself (one atomic write through an exact name, dev-board#2536): put this
+     * project's stamp into it. Returns false when there is no identity to stamp (no database). Call
+     * {@link #markVerified} once the config is on disk.
+     */
+    boolean applyStamp(long projectId, org.eclipse.jgit.lib.Config config) {
+        Identity me = identity(projectId);
+        if (me == null) return false;
+        setStamp(config, me);
+        return true;
+    }
+
+    void markVerified(long projectId, Path gitDir) {
+        Identity me = identity(projectId);
+        if (me != null) verified.put(gitDir.toAbsolutePath().normalize().toString(), me.uid());
     }
 
     /**

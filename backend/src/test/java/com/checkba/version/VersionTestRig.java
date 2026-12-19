@@ -36,13 +36,22 @@ final class VersionTestRig {
     final WorkSessionService sessions;
     final VersionLifecycleService lifecycle;
     final Project project;
+    final ProjectRepository projects;
+    final UserRepository users;
 
-    private VersionTestRig(ProjectRepoService repo, WorkSessionService sessions,
-                           VersionLifecycleService lifecycle, Project project) {
+    private VersionTestRig(ProjectRepoService repo, WorkSessionService sessions, VersionLifecycleService lifecycle,
+                           Project project, ProjectRepository projects, UserRepository users) {
         this.repo = repo;
         this.sessions = sessions;
         this.lifecycle = lifecycle;
         this.project = project;
+        this.projects = projects;
+        this.users = users;
+    }
+
+    /** A lifecycle service over the given (e.g. spied) work-session service, sharing this rig's repository. */
+    VersionLifecycleService lifecycleOver(WorkSessionService sessions) {
+        return new VersionLifecycleService(sessions, repo, projects, users, mock(ProjectRemoteRepository.class), Runnable::run);
     }
 
     /** Managed project: work tree {@code {storage}/projects/{id}}, repository {@code {storage}/repos/project-{id}.git}. */
@@ -104,6 +113,6 @@ final class VersionTestRig {
         VersionLifecycleService lifecycle = new VersionLifecycleService(sessions, repo, projects, users,
                 mock(ProjectRemoteRepository.class), Runnable::run);
         lifecycleRef[0] = lifecycle;
-        return new VersionTestRig(repo, sessions, lifecycle, project);
+        return new VersionTestRig(repo, sessions, lifecycle, project, projects, users);
     }
 }

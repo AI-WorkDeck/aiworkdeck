@@ -133,7 +133,7 @@ class RepoStateRepairTest {
         try (Repository r = raw(rig)) { r.create(true); }
         assertEquals(RepoState.Kind.INCOMPLETE_EMPTY, rig.repo.repoState(ID));
 
-        rig.sessions.requestRepairIfIncomplete(ID, 9100L, null);
+        rig.lifecycle.requestRepair(ID, 9100L);
 
         assertInitialVersion(rig);
     }
@@ -336,7 +336,7 @@ class RepoStateRepairTest {
 
         rig.lifecycle.autoEnableNow(ID, 9100L, "陆知微");
         rig.sessions.enableVersionRecording(ID, "陆知微", "x@example.test");
-        rig.sessions.requestRepairIfIncomplete(ID, 9100L, null);
+        rig.lifecycle.requestRepair(ID, 9100L);
 
         assertEquals(before, snapshot(rig.repo.gitDir(ID)));
         assertFalse(Files.exists(rig.repo.workTree(ID).resolve(".awd")));
@@ -424,8 +424,9 @@ class RepoStateRepairTest {
                 () -> rig.sessions.enableVersionRecording(ID, "陆知微", "x@example.test"));
         assertTrue(refused.isUserFacing());
         assertThrows(VersionException.class, () -> rig.repo.init(ID, "陆知微", "x@example.test"));
-        rig.repo.initEmptyForReceive(ID);
-        rig.sessions.requestRepairIfIncomplete(ID, 9100L, null);
+        assertThrows(VersionException.class, () -> rig.repo.initEmptyForReceive(ID));
+        assertThrows(VersionException.class, () -> rig.sessions.prepareRemoteRepository(ID, 9100L, "陆知微"));
+        assertEquals("UNSAFE", rig.lifecycle.requestRepair(ID, 9100L), "the versions view says why");
 
         assertEquals(before, snapshot(git), "nothing written, nothing deleted");
         assertFalse(rig.repo.isInitialized(ID));
