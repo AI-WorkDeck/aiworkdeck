@@ -154,6 +154,7 @@
   "panel.setup.questions": "Câu hỏi",
   "panel.setup.est": "{n} tệp · {c} cột · khoảng {calls} lượt gọi AI, khoảng {cost}, khoảng {min} phút",
   "panel.setup.estCostLater": "{n} tệp · {c} cột · khoảng {calls} lượt gọi AI, khoảng {min} phút · chi phí dự kiến hiện khi bắt đầu chạy",
+  "panel.setup.estLoading": "{n} tệp · {c} cột · khoảng {calls} lượt gọi AI, khoảng {min} phút · đang ước tính chi phí…",
   "panel.setup.estNone": "Chọn tệp trước, rồi chọn câu hỏi",
   "panel.table.defaultName": "Bảng rà soát {n}",
   "panel.table.migratedName": "Bảng rà soát (đã chuyển)",

@@ -154,6 +154,7 @@
   "panel.setup.questions": "الأسئلة",
   "panel.setup.est": "{n} ملفًا · {c} عمودًا · حوالي {calls} استدعاء للذكاء الاصطناعي، وحوالي {cost}، وحوالي {min} دقيقة",
   "panel.setup.estCostLater": "{n} ملفًا · {c} عمودًا · حوالي {calls} استدعاء للذكاء الاصطناعي، وحوالي {min} دقيقة · تظهر التكلفة المتوقعة بعد بدء التشغيل",
+  "panel.setup.estLoading": "{n} ملفًا · {c} عمودًا · حوالي {calls} استدعاء للذكاء الاصطناعي، وحوالي {min} دقيقة · جارٍ تقدير التكلفة…",
   "panel.setup.estNone": "اختر الملفات أولًا ثم الأسئلة",
   "panel.table.defaultName": "جدول المراجعة {n}",
   "panel.table.migratedName": "جدول المراجعة (منقول)",

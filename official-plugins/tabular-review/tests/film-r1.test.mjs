@@ -182,7 +182,7 @@ test('film r1 #3：运行前预估写钱（用记下的单价）；没有单价�
   const p2 = await openPanel(host)
   t.after(() => p2.close())
   const all2 = p2.q('input[data-sall]'); all2.checked = true; all2.dispatchEvent(new p2.w.Event('change', { bubbles: true })); await tick()
-  assert.match(p2.q('.setup-foot .est').textContent, /开始后显示预计花费/)
+  assert.match(p2.q('.setup-foot .est').textContent, /正在估算花费/)
   host.opts.autoStep = false
   p2.q('[data-act="startRun"]').click()
   await p2.until(() => host.calls('extract.start').length === 1 && p2.q('.tr-run'))
@@ -265,5 +265,5 @@ test('film r1 #2：插件名、视图名与面板标题在 20 个语种里一致
   const man = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'))
   assert.equal(man.name, '表格审阅')
   assert.equal(man.contributes.views[0].name, '表格审阅')
-  assert.equal(man.version, '0.2.2')
+  assert.equal(man.version, '0.2.3')
 })

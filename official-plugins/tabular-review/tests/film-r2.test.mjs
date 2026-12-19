@@ -262,7 +262,7 @@ test('film r2 #4 / #5：设置页有标题和一句说明；宿主有 extract.es
   assert.equal(p.q('.setup-h h1').textContent, '新建审阅表')
   assert.match(p.q('.setup-h p').textContent, /AI 逐份读完/)
   p.q('input[data-sall]').click(); await tick()
-  assert.match(p.q('.setup-foot .est').textContent, /开始后显示预计花费/, '宿主回复前先用插件自己的估算')
+  assert.match(p.q('.setup-foot .est').textContent, /正在估算花费/, '宿主回复前显示正在估算花费')
   await p.until(() => /US\$/.test(p.q('.setup-foot .est').textContent), 2000)
   const est = host.calls('extract.estimate').pop()
   assert.equal(est.params.fileIds.length, 5)

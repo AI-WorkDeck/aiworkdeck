@@ -154,6 +154,7 @@
   "panel.setup.questions": "Vragen",
   "panel.setup.est": "{n} bestanden · {c} kolommen · ongeveer {calls} AI-aanroepen, ongeveer {cost}, ongeveer {min} min",
   "panel.setup.estCostLater": "{n} bestanden · {c} kolommen · ongeveer {calls} AI-aanroepen, ongeveer {min} min · de kostenschatting verschijnt na de start",
+  "panel.setup.estLoading": "{n} bestanden · {c} kolommen · ongeveer {calls} AI-aanroepen, ongeveer {min} min · kosten worden geschat…",
   "panel.setup.estNone": "Kies eerst bestanden, daarna vragen",
   "panel.table.defaultName": "Beoordelingstabel {n}",
   "panel.table.migratedName": "Beoordelingstabel (gemigreerd)",
