@@ -883,3 +883,9 @@ Qt/WASM 放映陷阱：UNO `activate/gotoNextSlide` 只改变状态，渲染循�
 - **拖选中途不许跑选区端点读取（dev-board#2196）**：`get_cursor_rect({selectionRects:true})` 为量选区两端要临时挪视图光标；它若在鼠标按住期间执行，这次拖选到 Writer 那里就成了一次点击（格式刷只刷上段落格式，普通拖选丢选区）。真引擎上在拖到一半时发这条读取，r11 与 r14 都必现；不带 selectionRects 的读取无害。宿主只在松手后发它，但 worker 按顺序执行命令，队列里有活时它会晚几百毫秒落进下一次拖选。所以 `zetaOfficeSelectionDrag.refreshSelection` 先等执行器 `whenIdle()`（`libreofficeExecutorClient`：没有命令在等 worker 回包），再查一次没按着键才发；2 s 内不空闲就放弃这一次。别把这条读取改回「定时器一到就发」。单测 `tests/lowa-unit/selection-read-idle.test.mjs`。
 - 测引擎时注意：`LOWA_ENGINE_DIR` 直接用构建产物目录时，`soffice.js` 没经过 `fetch-lowa-assets.js` 的 `stripEmbindLeakWarning`，每次 UNO 调用回 JS 都要造一次 Error 堆栈（实测 get_ui_state 约 35 ms，打过补丁约 2.5 ms），与产品不一致；对比引擎前先给它套上同一补丁。
 
+
+## 段落样式框的名字（dev-board#2519）
+
+- 只有 Word 有样式框（`EditorToolbar.vue` 的 `v-if="isWriter"`），PPT/Excel 没有，PDF 走预览不经工具栏。
+- 显示顺序：`toolbar.styleNames` 本地化表（`STYLE_NAME_KEYS`，匹配不看空格与大小写）→ 已读到的 `styleList` 里引擎的 DisplayName（不另调引擎）→ 程序名。表里加键要同步 `STYLE_NAME_KEYS`，`tests/toolbar/style-names.test.mjs` 守着。
+- 后端导出（`DocxStyleHelper`）的样式名**不改**：`ParagraphTextBody` 叫 "Paragraph Text Body"、表格样式叫 "TableContents"/"TableHeading"，由上面的表显示成「正文」「表格内容」「表格标题」。不要为显示去改导出名：LO 存 docx 时，没有 Word 对应的内置样式（Table Contents 等）按**引擎界面语言**写名字、id 写成 `StyleNN`（zh-CN 引擎存成「表格内容」），编辑器里自己建的表就是这样存的；导出名保持现状，存盘结果才与今天一致。
