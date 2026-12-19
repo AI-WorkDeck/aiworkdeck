@@ -6671,7 +6671,32 @@ function hostHandlesContextMenu() {
     return revisionViewState().mode !== 'all' || layoutHidesChanges() || !selectionTouchesDeletion(vc);
   } catch (e) { return false; }
 }
+// dev-board#2538: is a mouse button held on the document right now, as Writer itself sees it? readSelectionCaretRects
+// moves the view cursor; run between Writer's handling of a press and its release it turns the drag into a click
+// (Format Painter then paints only the paragraph format; a plain drag loses its selection). The guest only sends that
+// read with no button down, but the message can reach this thread after Writer has already handled the next press
+// (a slow or busy machine). The click handler runs inside Writer's own press/release handling, so it is in order.
+let mouseHeld = false;
+let mouseClickHandler = null;
+function installMouseClickTracking(controller) {
+  const previous = mouseClickHandler;
+  if (previous && previous.controller === controller) return;
+  mouseClickHandler = null;
+  mouseHeld = false;
+  if (previous) { try { previous.controller.removeMouseClickHandler(previous.handler); } catch (e) {} }
+  try {
+    const handler = zetajs.unoObject([css.awt.XMouseClickHandler], {
+      mousePressed() { mouseHeld = true; return false; },
+      mouseReleased() { mouseHeld = false; return false; },
+      disposing() {},
+    });
+    controller.addMouseClickHandler(handler);
+    mouseClickHandler = { controller: controller, handler: handler };
+  } catch (e) { log('鼠标按键跟踪安装失败 / mouse click tracking failed: ' + errStr(e)); }
+}
+
 function installContextMenuInterceptor(controller) {
+  installMouseClickTracking(controller);
   const previous = contextMenuInterceptor;
   if (previous && previous.controller === controller) return;
   contextMenuInterceptor = null;
@@ -7163,7 +7188,7 @@ function readNativeCaretRect(frame, live, charHeightPt) {
 
 let stashedDragSelection = null;
 function readSelectionCaretRects(frame, vc, charHeightPt) {
-  if (!vc) return null;
+  if (!vc || mouseHeld) return null;
   let selText = '';
   try { selText = vc.getString() || ''; } catch (e) { return null; }
   if (!selText || selText.length > 2000) return null;
