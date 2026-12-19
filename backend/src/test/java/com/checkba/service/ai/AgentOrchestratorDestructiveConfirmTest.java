@@ -69,6 +69,26 @@ class AgentOrchestratorDestructiveConfirmTest {
     private AgentOrchestrator orchestrator;
     private ProjectFileService projectFiles;
 
+    private static final AiMessage CONNECT_FAILS = AiMessage.from("<connect fails>");
+    private static final AiMessage EMPTY_REPLY = AiMessage.from("<empty reply>");
+
+    private static boolean anyMessageContains(ScriptModel model, String text) {
+        return model.sent.stream().flatMap(List::stream).anyMatch(m -> String.valueOf(m).contains(text));
+    }
+
+    /** Retries run on a timer: wait until the run has settled (no active run) after at least {@code calls} requests. */
+    private void awaitSettled(String conversationId, ScriptModel model, int calls, long timeoutMs) throws InterruptedException {
+        long until = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < until) {
+            if (model.calls.get() >= calls && orchestrator.activeRunId(conversationId) == null) {
+                Thread.sleep(200);
+                if (orchestrator.activeRunId(conversationId) == null) return;
+            }
+            Thread.sleep(100);
+        }
+        org.junit.jupiter.api.Assertions.fail("run " + conversationId + " did not settle: " + model.calls.get() + " requests");
+    }
+
     private static final class ScriptModel implements StreamingChatLanguageModel {
         private final List<AiMessage> script;
         final AtomicInteger calls = new AtomicInteger();
@@ -86,6 +106,14 @@ class AgentOrchestratorDestructiveConfirmTest {
             lastMessages = new ArrayList<>(messages);
             sent.add(new ArrayList<>(messages));
             AiMessage msg = script.get(Math.min(calls.getAndIncrement(), script.size() - 1));
+            if (msg == CONNECT_FAILS) {   // a retryable error before any token (NETWORK_UNREACHABLE: one retry after 2 s)
+                handler.onError(new java.net.ConnectException("Connection refused"));
+                return;
+            }
+            if (msg == EMPTY_REPLY) {     // an empty response: retried as a transient error
+                handler.onComplete(Response.from(AiMessage.from("")));
+                return;
+            }
             if (msg.text() != null && !msg.text().isEmpty()) handler.onNext(msg.text());
             handler.onComplete(Response.from(msg));
         }
@@ -445,14 +473,121 @@ class AgentOrchestratorDestructiveConfirmTest {
     }
 
     @Test
-    @DisplayName("花费闸第一级（复审 17 R17-2 B）：写稿那一轮若还调工具，不再开下一轮——用它已有的话收尾")
-    void aToolCallInTheDraftingRoundDoesNotStartAnotherRound() {
-        ownFiles(721L, 722L);
-        guard(AssignmentSpendGuard.Verdict.GO, AssignmentSpendGuard.Verdict.STOP_READING, AssignmentSpendGuard.Verdict.GO);
-        ScriptModel model = run("assign-run-draft-tool", "交办运行", read("r1", 721L), read("r2", 722L), AiMessage.from("不该用到"));
-        assertEquals(2, model.calls.get(), "no third request after the drafting round");
-        verify(toolRegistry, times(1)).execute(eq("extract_file_text"), any(), any());   // the drafting round's read was refused
-        assertNull(orchestrator.takeAssignmentFailureKey("assign-run-draft-tool"));
+    @DisplayName("走查 guard3（原生工具调用）：写稿那一轮只回了工具调用 → 不执行、不进消息栈，带「现在就写」重发；重发回的正文就是草稿；写稿轮不下发任何工具")
+    void aToolCallOnlyDraftIsResentAndTheResentTextIsTheDraft() {
+        ownFiles(791L, 792L);
+        when(toolRegistry.getAllSpecifications(any(), any())).thenReturn(List.of(
+                ToolSpecification.builder().name("extract_file_text").description("read").build()));
+        guard(AssignmentSpendGuard.Verdict.GO, AssignmentSpendGuard.Verdict.STOP_READING);
+        ScriptModel model = run("assign-run-draft-toolonly", "交办运行", read("r1", 791L), read("r2", 792L),
+                AiMessage.from("草稿：重发后写成。"));
+        assertEquals(3, model.calls.get(), "reading round, tool-call-only drafting answer, its resend");
+        assertEquals(0, model.toolsOffered.get(1), "the drafting round offers no tool schema");
+        assertEquals(0, model.toolsOffered.get(2), "nor does its resend");
+        verify(toolRegistry, times(1)).execute(eq("extract_file_text"), any(), any());   // only the reading round's read
+        String writeNow = com.checkba.service.assignment.AssignmentTexts.writeDraftNow();
+        assertTrue(model.sent.get(2).stream().anyMatch(m -> m instanceof UserMessage u && writeNow.equals(u.singleText())));
+        assertTrue(model.sent.get(2).stream().noneMatch(m -> m instanceof AiMessage ai && ai.hasToolExecutionRequests()
+                && ai.toolExecutionRequests().get(0).id().equals("r2")), "the tool-call-only answer is not put on the stack");
+        assertFalse(anyMessageContains(model, "Harness"), "no self-heal text");
+        assertEquals("草稿：重发后写成。", orchestrator.takeAssignmentFinalAnswer("assign-run-draft-toolonly"));
+        assertNull(orchestrator.takeAssignmentFailureKey("assign-run-draft-toolonly"));
+    }
+
+    @Test
+    @DisplayName("走查 guard3：写稿那一轮每次都只回工具调用 → 重发两次后失败（草稿没有写成），没有草稿，没读完的原因记下")
+    void aDraftThatStaysAToolCallFailsAfterTwoResends() {
+        ownFiles(795L, 796L);
+        guard(AssignmentSpendGuard.Verdict.GO, AssignmentSpendGuard.Verdict.STOP_READING);
+        ScriptModel model = run("assign-run-draft-never", "交办运行", read("r1", 795L), read("r2", 796L), read("r3", 796L), read("r4", 796L));
+        assertEquals(4, model.calls.get(), "reading round, drafting round, two resends, and no more");
+        verify(toolRegistry, times(1)).execute(eq("extract_file_text"), any(), any());
+        assertNull(orchestrator.takeAssignmentFinalAnswer("assign-run-draft-never"));
+        assertEquals(AgentOrchestrator.ASSIGNMENT_DRAFT_NOT_WRITTEN, orchestrator.takeAssignmentFailureKey("assign-run-draft-never"));
+        assertEquals(AgentOrchestrator.STOPPED_READING_SPEND, orchestrator.assignmentStoppedReadingReason("assign-run-draft-never"));
+    }
+
+    @Test
+    @DisplayName("走查 guard3（文字协议）：写稿那一轮把工具调用写在正文里 → 不解析执行、按没有正文重发；重发回的正文就是草稿")
+    void aTextualToolCallInTheDraftIsNotExecutedAndIsResent() {
+        ownFiles(801L, 802L);
+        String textual = "<tool_code>extract_file_text(fileId=802)</tool_code>";
+        when(parser.containsToolCall(textual)).thenReturn(true);
+        when(parser.parse(textual)).thenReturn(List.of(new XmlToolCallParser.ParsedCall("extract_file_text", "{\"fileId\":802}", textual)));
+        guard(AssignmentSpendGuard.Verdict.GO, AssignmentSpendGuard.Verdict.STOP_READING);
+        ScriptModel model = run("assign-run-draft-textual", "交办运行", read("r1", 801L), AiMessage.from(textual),
+                AiMessage.from("草稿：按已读的写成。"));
+        assertEquals(3, model.calls.get());
+        verify(toolRegistry, times(1)).execute(eq("extract_file_text"), any(), any());   // 802 was never read
+        verify(toolRegistry, never()).execute(eq("extract_file_text"), org.mockito.ArgumentMatchers.contains("802"), any());
+        assertFalse(anyMessageContains(model, "Unknown tool"), "the parser's unknown-tool reply never reaches the model");
+        assertFalse(anyMessageContains(model, "Harness"));
+        assertEquals("草稿：按已读的写成。", orchestrator.takeAssignmentFinalAnswer("assign-run-draft-textual"));
+    }
+
+    @Test
+    @DisplayName("走查 guard3：交办运行里任何一轮都不注入运行期自愈的话（[Harness …]）")
+    void theHarnessSelfHealNeverReachesAnAssignmentRun() {
+        ownFiles(811L);
+        com.checkba.service.ai.harness.HarnessDiagnosticService diag = mock(com.checkba.service.ai.harness.HarnessDiagnosticService.class);
+        when(diag.diagnoseAndAdapt(any(), any(), any(), any(), any(), any(), org.mockito.ArgumentMatchers.anyInt(), any(), any())).thenReturn(java.util.Optional.of(
+                new com.checkba.service.ai.harness.HarnessDiagnosticService.HarnessAdaptation("h1", "INVARIANT", "EXPAND_TOOL_CATEGORY",
+                        "extract_file_text", "t", "d", "[Harness 运行期自愈] 已为你动态展开工具类目 [task, format]。", List.of("task"), null, 0L)));
+        orchestrator.setHarnessDiagnosticService(diag);
+        when(toolRegistry.execute(eq("extract_file_text"), any(), any())).thenReturn(new ToolRegistry.ToolResult("Error: read failed", null, true));
+        guard(AssignmentSpendGuard.Verdict.GO);
+        ScriptModel model = run("assign-run-no-heal", "交办运行", read("r1", 811L), AiMessage.from("草稿。"));
+        assertEquals(2, model.calls.get());
+        assertFalse(anyMessageContains(model, "Harness"), "no self-heal line in an assignment run");
+        verify(diag, never()).diagnoseAndAdapt(any(), any(), any(), any(), any(), any(), org.mockito.ArgumentMatchers.anyInt(), any(), any());
+    }
+
+    @Test
+    @DisplayName("复审 18 R18-1 (a)：写稿那一轮出了可重试的错，重试后写出的就是草稿；重试时仍不带工具")
+    void aDraftingRoundThatFailsOnceIsRetriedAndItsAnswerIsTheDraft() throws Exception {
+        ownFiles(761L, 762L);
+        when(toolRegistry.getAllSpecifications(any(), any())).thenReturn(List.of(
+                ToolSpecification.builder().name("extract_file_text").description("read").build()));
+        guard(AssignmentSpendGuard.Verdict.GO, AssignmentSpendGuard.Verdict.STOP_READING);
+        ScriptModel model = run("assign-run-draft-retry", "交办运行",
+                AiMessage.from("我先读取第1号函。", List.of(ToolExecutionRequest.builder().id("r1").name("extract_file_text")
+                        .arguments("{\"fileId\":761}").build())),
+                CONNECT_FAILS, AiMessage.from("草稿：按已读的写成。"));
+        awaitSettled("assign-run-draft-retry", model, 3, 15_000);
+        assertEquals(3, model.calls.get(), "reading round, failed drafting request, its retry");
+        assertEquals(0, model.toolsOffered.get(2), "the retried drafting request still has no tools");
+        assertEquals("草稿：按已读的写成。", orchestrator.takeAssignmentFinalAnswer("assign-run-draft-retry"));
+        assertNull(orchestrator.takeAssignmentFailureKey("assign-run-draft-retry"));
+    }
+
+    @Test
+    @DisplayName("复审 18 R18-1 (b)：写稿那一轮回了空响应，重试后写出的就是草稿")
+    void aDraftingRoundWithAnEmptyReplyIsRetriedAndItsAnswerIsTheDraft() throws Exception {
+        ownFiles(771L, 772L);
+        guard(AssignmentSpendGuard.Verdict.GO, AssignmentSpendGuard.Verdict.STOP_READING);
+        ScriptModel model = run("assign-run-draft-empty", "交办运行",
+                AiMessage.from("我先读取第1号函。", List.of(ToolExecutionRequest.builder().id("r1").name("extract_file_text")
+                        .arguments("{\"fileId\":771}").build())),
+                EMPTY_REPLY, AiMessage.from("草稿：空响应之后写成。"));
+        awaitSettled("assign-run-draft-empty", model, 3, 20_000);
+        assertEquals(3, model.calls.get());
+        assertEquals("草稿：空响应之后写成。", orchestrator.takeAssignmentFinalAnswer("assign-run-draft-empty"));
+        assertNull(orchestrator.takeAssignmentFailureKey("assign-run-draft-empty"));
+    }
+
+    @Test
+    @DisplayName("复审 18 R18-1 (c)：写稿那一轮始终没完成 → 运行失败（草稿没有写成），读取那几轮的过程话不当草稿")
+    void aDraftingRoundThatNeverCompletesFailsTheRunAndSavesNoNarration() throws Exception {
+        ownFiles(781L, 782L);
+        guard(AssignmentSpendGuard.Verdict.GO, AssignmentSpendGuard.Verdict.STOP_READING);
+        ScriptModel model = run("assign-run-draft-dead", "交办运行",
+                AiMessage.from("我先读取第1号函和设备租赁合同。", List.of(ToolExecutionRequest.builder().id("r1").name("extract_file_text")
+                        .arguments("{\"fileId\":781}").build())),
+                CONNECT_FAILS, CONNECT_FAILS, CONNECT_FAILS);
+        awaitSettled("assign-run-draft-dead", model, 3, 15_000);
+        assertNull(orchestrator.takeAssignmentFinalAnswer("assign-run-draft-dead"), "no draft from the reading round's narration");
+        assertEquals(AgentOrchestrator.ASSIGNMENT_DRAFT_NOT_WRITTEN, orchestrator.takeAssignmentFailureKey("assign-run-draft-dead"));
+        assertEquals("ERROR", runState.statusName("assign-run-draft-dead"), "the run ends as an error, not FINISHED");
     }
 
     @Test

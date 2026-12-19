@@ -171,6 +171,8 @@ class OrchestratorAssignmentRunner implements AssignmentRunner {
         // 花费闸（dev-board#2509）：月上限在运行中途到了 / 轮数到了
         if (AgentOrchestrator.ASSIGNMENT_CAP_REACHED.equals(failureKey)) return Poll.failed(AssignmentTexts.CAP_DURING_RUN, null);
         if (AgentOrchestrator.ASSIGNMENT_TOO_MANY_STEPS.equals(failureKey)) return Poll.failed(AssignmentTexts.TOO_MANY_STEPS, null);
+        // 写稿那一轮没写出草稿（复审 18 R18-1）：失败，不存文件
+        if (AgentOrchestrator.ASSIGNMENT_DRAFT_NOT_WRITTEN.equals(failureKey)) return Poll.failed(AssignmentTexts.DRAFT_NOT_WRITTEN, null);
         return Poll.failed(AssignmentTexts.MODEL_ERROR, notice);
     }
 

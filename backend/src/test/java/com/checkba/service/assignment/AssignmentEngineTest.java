@@ -240,6 +240,44 @@ class AssignmentEngineTest {
     }
 
     @Test
+    @org.junit.jupiter.api.DisplayName("复审 18 R18-2：只改文字（上限不变）、调低上限、调高了却仍不够，都不解除上限暂停、不放回留着的文件；调高到够了才恢复，文件读一次")
+    void onlyARaisedCapThatClearsTheBlockLiftsACapPause() {
+        AssistantAssignment a = assignment(AssistantAssignment.NEW_FILE);
+        file("答辩状.docx", "uid-edit", "sha-edit", clock.now().minusMinutes(5));
+        assertEquals(1, engine.sweepNewFiles());
+        engine.dispatch();
+        AssistantAssignmentRun r = runsOf(a).get(0);
+        runner.polls.put(r.getId(), AssignmentRunner.Poll.failed(AssignmentTexts.CAP_DURING_RUN, null));
+        engine.dispatch();
+        runs.updateCost(r.getId(), AssistantAssignmentRun.COST_SETTLED, 2_900_000L, "USD");   // $2.90 of $5.00
+        assertEquals(AssignmentTexts.CAP_LOW, reload(a).getPausedReason());
+        long held = seen.count();
+
+        service.update(a.getId(), USER, "先出摘要、风险清单和下一步", 500L, null);   // the edit dialog sends the same cap
+        assertEquals(AssistantAssignment.PAUSED, reload(a).getState(), "a text-only edit leaves the pause");
+        assertEquals(AssignmentTexts.CAP_LOW, reload(a).getPausedReason());
+        assertEquals(held, seen.count(), "and the held file rows");
+
+        service.update(a.getId(), USER, null, 400L, null);   // lowered: $1.10 would be left, still not a raise
+        assertEquals(AssistantAssignment.PAUSED, reload(a).getState(), "a lowered cap leaves the pause");
+        assertEquals(held, seen.count());
+
+        runs.updateCost(r.getId(), AssistantAssignmentRun.COST_SETTLED, 3_950_000L, "USD");   // the site settles $3.95
+        service.update(a.getId(), USER, null, 410L, null);   // raised, but $0.15 left is under the $0.20 floor
+        assertEquals(AssistantAssignment.PAUSED, reload(a).getState(), "a raise that still leaves the block stays paused");
+        assertEquals(held, seen.count());
+        assertEquals(0, engine.sweepNewFiles());
+        assertEquals(1, runsOf(a).size());
+
+        service.update(a.getId(), USER, null, 1000L, null);   // raised enough: resumes
+        assertEquals(AssistantAssignment.ACTIVE, reload(a).getState());
+        assertEquals(1, engine.sweepNewFiles(), "the held file is read once");
+        engine.dispatch();
+        assertEquals(0, engine.sweepNewFiles());
+        assertEquals(2, runsOf(a).size());
+    }
+
+    @Test
     @org.junit.jupiter.api.DisplayName("复审 17 跟进 G1：同一份文件，不管上一次怎么结束（上限中途停、出错、超时、没写出结果、步骤太多、中断），没有律师的动作或新的月份，引擎不再开跑第二次")
     void aFileIsNeverStartedTwiceWithoutAHumanAction() {
         String[] endings = {AssignmentTexts.CAP_DURING_RUN, AssignmentTexts.MODEL_ERROR, AssignmentTexts.EMPTY,
@@ -1571,6 +1609,30 @@ class AssignmentEngineTest {
         String line = e.basisLine(allPartly, matter);
         assertFalse(line.contains("另有"), line);
         assertTrue(line.contains("设备运行日志汇编.docx（部分）") && line.contains("备件更换台账汇编.docx（部分）"), line);
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("复审 18 R18-1 (c)：写稿那一轮没写出草稿 → 失败回报（草稿没有写成），不存任何文件、不暂停")
+    void aDraftThatWasNotWrittenFailsAndSavesNoFile() {
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        queued(a, "k-draft");
+        engine.dispatch();
+        AssistantAssignmentRun r = runsOf(a).get(0);
+        runner.polls.put(r.getId(), AssignmentRunner.Poll.failed(AssignmentTexts.DRAFT_NOT_WRITTEN, null));
+        runner.stoppedReading = true;   // reading was closed at the spending limit before the draft failed (walk guard3)
+        engine.dispatch();
+        AssistantAssignmentRun failed = reload(r);
+        assertTrue(failed.getStoppedReadingAtLimit(), "a failed run still records that it stopped reading");
+        assertEquals(AssignmentTexts.STOPPED_SPEND, failed.getStoppedReadingReason());
+        assertEquals("SPEND", service.entryView(failed).get("stoppedReadingReason"));
+        assertEquals(AssistantAssignmentRun.FAILED, failed.getStatus());
+        assertNull(failed.getOutputFileId());
+        verify(outputs, never()).save(any(), any(), any(), any());
+        assertEquals(AssistantAssignment.ACTIVE, reload(a).getState());
+        assertEquals("草稿没有写成", AssignmentTexts.failureHeading(AssignmentTexts.DRAFT_NOT_WRITTEN, null));
+        assertEquals("AI 助手读了文件，但写稿那一步没有完成，结果没有存成文件。下次触发时照常运行。", service.entryBody(failed));
+        assertEquals("The draft was not written", com.checkba.service.AppLanguageScope.call("en-US",
+                () -> AssignmentTexts.failureHeading(AssignmentTexts.DRAFT_NOT_WRITTEN, null)));
     }
 
     @Test

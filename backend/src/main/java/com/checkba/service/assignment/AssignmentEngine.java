@@ -989,6 +989,14 @@ public class AssignmentEngine {
         current.setFailureMessage(message == null ? null : (message.length() > 2000 ? message.substring(0, 2000) : message));
         current.setFinishedAt(now);
         if (r.getConversationId() != null) current.setConversationId(r.getConversationId());
+        // 读取提前收起之后才失败的（走查 guard3）：运行行同样记下没读完、为什么，失败回报照样显示那一句
+        if (current.getConversationId() != null) {
+            String stoppedReading = stoppedReadingReason(current);
+            if (stoppedReading != null) {
+                current.setStoppedReadingAtLimit(true);
+                current.setStoppedReadingReason(stoppedReading);
+            }
+        }
         // 一次模型请求都没发出去（模型下架、没登录、开跑就被拒、提交失败）就不可能计费：直接记不计费（走查 B2）。
         // 不知道发没发（重启之后）仍按结算中，由结算查实
         current.setCostState(current.getConversationId() == null || Boolean.FALSE.equals(modelRequestsSent(current))
@@ -1007,6 +1015,14 @@ public class AssignmentEngine {
         }
         if (paused) service.closeQueued(current.getAssignmentId());   // 暂停时撤掉排队的运行（P1-2）
         release(current);
+    }
+
+    private String stoppedReadingReason(AssistantAssignmentRun r) {
+        try {
+            return runner.stoppedReadingReason(r);
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     private Boolean modelRequestsSent(AssistantAssignmentRun r) {

@@ -172,9 +172,12 @@ public class AssignmentService {
                 throw new IllegalArgumentException(LangText.of("每月上限须在 " + sym + "1 到 " + sym + "10,000 之间",
                         "The monthly limit must be between " + sym + "1 and " + sym + "10,000"));
             }
+            Long previousCap = a.getCapCents();
             a.setCapCents(capCents);
-            // 调高上限后，因上限暂停的交办自动恢复
-            if (AssistantAssignment.PAUSED.equals(a.getState()) && costPause(a.getPausedReason())
+            // 只有调高上限才恢复因上限暂停的交办（复审 18 R18-2）：编辑时上限照常一起发来，只改文字、上限不变或调低，
+            // 暂停与留着的文件都原样不动；调高了、而新上限下也不再挡，才恢复
+            boolean raised = previousCap == null || capCents > previousCap;
+            if (raised && AssistantAssignment.PAUSED.equals(a.getState()) && costPause(a.getPausedReason())
                     && state == null && cost.capBlock(a, now) == null) {
                 resume(a, now);
             }

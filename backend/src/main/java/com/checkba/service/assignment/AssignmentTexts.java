@@ -43,6 +43,8 @@ public final class AssignmentTexts {
      * 或运行中途第二级花费闸停下。不因「月花费回到上限以下」自动恢复：只有调高上限、律师亲手恢复或进入新的月份才解除。
      */
     public static final String CAP_LOW = "CAP_LOW";
+    /** 失败代码（复审 18 R18-1）：读完文件后写稿那一轮没写出草稿（出错没完成，或完成了却没有正文）。不存文件、不暂停。 */
+    public static final String DRAFT_NOT_WRITTEN = "DRAFT_NOT_WRITTEN";
     /** 没读完的原因（回报 REST 字段 stoppedReadingReason）：单次花费上限。 */
     public static final String STOPPED_SPEND = "SPEND";
     /** 没读完的原因：步数（轮数兜底）到了上限。 */
@@ -131,6 +133,8 @@ public final class AssignmentTexts {
                     "This ran for more than 15 minutes without finishing, so it was stopped.");
             case EMPTY -> LangText.of("AI 助手这次没有写出结果，没有存成文件。下次触发时照常运行。",
                     "The AI Assistant wrote no result this time, so nothing was saved. It will run as usual next time.");
+            case DRAFT_NOT_WRITTEN -> LangText.of("AI 助手读了文件，但写稿那一步没有完成，结果没有存成文件。下次触发时照常运行。",
+                    "The AI Assistant read the files but did not finish writing the draft, so nothing was saved. It will run as usual next time.");
             case CAP_LOW -> LangText.of("本月剩余额度不够再跑一次，已暂停。调高上限后恢复。",
                     "Too little of this month's limit is left for another run, so it is paused. Raise the limit to resume.");
             case SAVE_FAILED -> LangText.of("结果没能存成文件。", "The result could not be saved as a file.");
@@ -182,6 +186,12 @@ public final class AssignmentTexts {
                 "This run has reached its spending limit and cannot read more files. You have not read every file, so do not say you have; please finish with what you have already read.");
     }
 
+    /** 写稿那一轮回来的不是正文时，重发前给模型的话（走查 guard3）：读取已结束，没有工具可用，现在就写。 */
+    public static String writeDraftNow() {
+        return LangText.of("读取已经结束，这一轮没有任何工具可用，也不要写工具调用。请现在就用已读到的内容写出文件正文；没读完的文件不要说已读。",
+                "Reading is over. No tools are available in this round, so do not write any tool call. Write the document now from what you have read, and do not claim to have read the files you did not read.");
+    }
+
     /** 只读了一部分的文件名：「乙（部分）」/ "B (part)"（复审 16 R16-3）。 */
     public static String partialName(String name) {
         return LangText.of(name + "（部分）", name + " (part)");
@@ -217,6 +227,7 @@ public final class AssignmentTexts {
             case CAP, CAP_DURING_RUN -> LangText.of("本月上限已到", "Monthly limit reached");
             case TOO_MANY_STEPS -> LangText.of("步骤太多，已停止", "Too many steps; stopped");
             case EMPTY -> LangText.of("这次没有写出结果", "No result was written this time");
+            case DRAFT_NOT_WRITTEN -> LangText.of("草稿没有写成", "The draft was not written");
             case CAP_LOW -> LangText.of("本月剩余额度不够再跑一次", "Too little left this month for a run");
             case CAP_UNCONFIRMED -> LangText.of("按估算已到本月上限", "Monthly limit reached on estimates");
             case MODEL_GONE -> LangText.of("所用模型已不可用", "The model is no longer available");
