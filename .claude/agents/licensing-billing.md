@@ -200,6 +200,9 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
 **Entitlement 框架（PR-B）**
 - `backend/src/main/java/com/checkba/service/entitlement/EntitlementService.java` — **`isEnabled(feature)` 是唯一出口**。
   来源并集 = 本地票据（LicenseService 解锁 → `app.unlocked`）∪ 账户同步（缓存 `~/.aiworkdeck/entitlements.json`）。
+  地雷：启动刷新挂在 `ApplicationReadyEvent`，**不许改回 `@PostConstruct`**。容器建 bean 期间起的后台线程一旦碰到懒初始化的 bean
+  （401 文案经 `LangText` 读系统设置 → LAZY 引导的仓库），会与主线程在 Spring 6.2 单例锁上死锁，登录过期的用户启动卡死（dev-board#2535）。
+  其他启动期后台线程同理：要碰 bean 就等 ready。回归 `EntitlementStartupDeadlockTest`。
 - `service/entitlement/FeatureCatalog.java` — 中央功能目录，桌面端唯一的 feature 名字来源。
 - `backend/src/main/java/com/checkba/controller/EntitlementController.java` — `GET /api/entitlements`（`?refresh=true` 显式同步刷新），**要求登录**。
 - 前端：`frontend/src/composables/useEntitlement.js`（模块级单例 + 在途去重）、`components/UnlockHint.vue`（统一解锁引导）。
