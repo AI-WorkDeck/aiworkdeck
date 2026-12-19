@@ -58,8 +58,9 @@ test('the dropdown highlight follows the font the box shows', () => {
   assert.equal(on('Arial'), false)
 })
 
-test('no Asian font read back falls back to the Western name', () => {
+test('Chinese selection with more than one Chinese font shows the placeholder, not the Western name', () => {
   const vm = toolbar()
   vm.state.character = { font: 'Arial', script: 'asian' }
-  assert.equal(vm.fontLabel, 'Arial')
+  assert.equal(vm.fontLabel, 'editor.toolbar.fontFallback')
+  assert.equal(vm.shownFont, '')
 })

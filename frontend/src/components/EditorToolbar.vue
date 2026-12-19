@@ -1431,10 +1431,11 @@ export default {
     styleLabel() { return this.localStyleName(this.state.paragraph.styleName || '') || this.$t('editor.toolbar.paraStyle') },
     // dev-board#2519：光标处（或选区）是中文时显示中文字体，否则显示西文字体。
     // 书写系统由引擎判定（get_ui_state 的 character.script）；选区里中西文都有（mixed）
-    // 或读不出时照旧显示西文字体。
+    // 或读不出时照旧显示西文字体。中文选区里中文字体不止一种时引擎读不出 fontAsian，
+    // 框里显示占位「字体」，不拿西文字体顶替。
     shownFont() {
       const c = this.state.character
-      return (c.script === 'asian' ? (c.fontAsian || c.font) : c.font) || ''
+      return (c.script === 'asian' ? c.fontAsian : c.font) || ''
     },
     // 长名字由 .etb-field-t 的省略号截断（按宽度，不按字数：「楷体_GB2312」放得下）。
     fontLabel() { return this.shownFont || this.$t('editor.toolbar.fontFallback') },

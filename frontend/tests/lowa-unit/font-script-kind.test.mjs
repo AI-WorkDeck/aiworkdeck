@@ -41,8 +41,8 @@ test('selection: one script, or mixed', () => {
 })
 
 test('selection of weak characters only follows the text around it', () => {
-  assert.equal(kind('2025', '签订于', '年'), 'asian')
-  assert.equal(kind('2025', 'signed on ', ''), 'latin')
+  assert.equal(kind('  ', '签订于', '年'), 'asian')
+  assert.equal(kind('  ', 'signed on ', ''), 'latin')
 })
 
 test('caret: reads only what it needs, from the end of the text before', () => {

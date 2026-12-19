@@ -2816,25 +2816,32 @@ function lastStrongScript(text, typeAt, beginAt) {
   }
   return '';
 }
+// 引擎把制表符、回车、换行（还有竖制表符、换页）算成 LATIN；它们不是文字，按空格（弱字符）处理，
+// 否则制表符后的光标、跨行 / 跨段 / 跨单元格的中文选区都会被判成西文或 mixed（PR 2424 评审实测）。
+const SCRIPT_NOT_TEXT = /[\t\n\v\f\r\u0085\u2028\u2029]/g;
 // 纯函数：选区（selected 非空）或光标处的书写系统。返回 'asian' | 'latin' | 'complex' | 'mixed' | ''。
 // 选区里有两种强书写系统为 'mixed'；选区里只有弱字符、或光标处，看光标前最近的强字符，没有再看后面。
 // selected / before / after 可以是函数：用到才读（光标前就有强字符时不读后面）。
+// selected 也可以是 { text, partial }：partial 表示选区太长、只读了头尾。这时读到的部分已有两种
+// 书写系统就是 'mixed'，否则是 ''（不知道）——没读到的中间可能是另一种，不能按一部分当全体。
 function scriptKindAt(selected, before, after, typeAt, endAt, beginAt) {
-  const val = (v) => String((typeof v === 'function' ? v() : v) || '');
-  const sel = val(selected);
+  const val = (v) => String((typeof v === 'function' ? v() : v) || '').replace(SCRIPT_NOT_TEXT, ' ');
+  const partial = !!(selected && typeof selected === 'object' && selected.partial);
+  const sel = val(selected && typeof selected === 'object' ? selected.text : selected);
   if (sel) {
     const runs = strongScriptRuns(sel, typeAt, endAt, true);
     if (runs.length > 1) return 'mixed';
+    if (partial) return '';
     if (runs.length === 1) return runs[0];
-  }
+  } else if (partial) return '';
   const back = lastStrongScript(val(before), typeAt, beginAt);
   if (back) return back;
   const fwd = strongScriptRuns(val(after), typeAt, endAt, true);
   return fwd.length ? fwd[0] : '';
 }
-// get_ui_state 每次选区变化都跑：只读选区头尾和光标前后各至多 SCRIPT_READ_CHARS 个字，
-// 不对整段或整个选区 getString（全选几百页时那一下就是几百毫秒）。选区中间换了书写系统、
-// 头尾却是同一种时判成这一种，不判 mixed——为了不拖慢打字和选择接受这一点。
+// get_ui_state 每次选区变化都跑：选区至多读 2 × SCRIPT_READ_CHARS 个字（更长的只读头尾，结果按
+// 「不知道」处理，见 scriptKindAt），光标前后各至多 SCRIPT_READ_CHARS 个字；不对整段或整个选区
+// getString（全选几百页时那一下就是十几毫秒）。
 const SCRIPT_READ_CHARS = 400;
 function engineScriptKind(selected, before, after) {
   try {
@@ -2854,19 +2861,19 @@ function readNearRange(xText, range, dir) {
     return String(c.getString() || '');
   } catch (e) { return ''; } finally { releaseUno(c); }
 }
-// 文字的头尾各至多 SCRIPT_READ_CHARS 个字（短文字就是全文）。
+// 形状 / 单元格的文字：不超过 2 × SCRIPT_READ_CHARS 个字就读全文，更长的只读头尾并标 partial。
+// 这两种文字上 goRight 走不满就一步不走、回 false（引擎实测），所以「能往右走 2N+1 个字」就是「比 2N 长」。
 function textEnds(xText) {
   let c = null;
   try {
     c = xText.createTextCursor();
     c.gotoStart(false);
-    if (!c.goRight(SCRIPT_READ_CHARS, true)) { c.gotoStart(false); c.gotoEnd(true); }
+    if (!c.goRight(2 * SCRIPT_READ_CHARS + 1, false)) { c.gotoStart(false); c.gotoEnd(true); return { text: String(c.getString() || ''), partial: false }; }
+    c.gotoStart(false); c.goRight(SCRIPT_READ_CHARS, true);
     const head = String(c.getString() || '');
-    if (head.length < SCRIPT_READ_CHARS) return head;
-    c.gotoEnd(false);
-    if (!c.goLeft(SCRIPT_READ_CHARS, true)) { c.gotoEnd(false); c.gotoStart(true); }
-    return head + ' ' + String(c.getString() || '');
-  } catch (e) { return ''; } finally { releaseUno(c); }
+    c.gotoEnd(false); c.goLeft(SCRIPT_READ_CHARS, true);
+    return { text: head + ' ' + String(c.getString() || ''), partial: true };
+  } catch (e) { return { text: '', partial: true }; } finally { releaseUno(c); }
 }
 const PARA_BREAK = /[\r\n\u2029]/;
 // Writer：选区头尾 + 选区起点前 / 终点后同一段的文字（各至多 SCRIPT_READ_CHARS 字，用到才读）。
@@ -2879,37 +2886,51 @@ function writerScriptKind(vc) {
     let collapsed = true;
     try { collapsed = !!vc.isCollapsed(); } catch (err) { collapsed = false; }
     if (!collapsed) {
+      // 选区不超过 2N 个字：从起点往右走 2N 个字走不满（到了文本末尾），或走到了选区终点之后。
+      // Writer 的 goRight 走不满时停在能走到的地方并回 false。比较不了（跨文本）按太长处理。
       head = t.createTextCursorByRange(s);
-      if (!head.goRight(SCRIPT_READ_CHARS, true)) { head.gotoRange(s, false); head.gotoRange(e, true); }
-      let short = false;
-      try { short = t.compareRegionEnds(head, e) <= 0; } catch (err) {}
-      if (short) { head.gotoRange(s, false); head.gotoRange(e, true); selected = String(head.getString() || ''); }
-      else selected = String(head.getString() || '') + ' ' + readNearRange(t, e, -1);
+      let whole = !head.goRight(2 * SCRIPT_READ_CHARS, false);
+      if (!whole) { try { whole = t.compareRegionStarts(head, e) <= 0; } catch (err) {} }
+      if (whole) { head.gotoRange(s, false); head.gotoRange(e, true); selected = { text: String(head.getString() || ''), partial: false }; }
+      else {
+        head.gotoRange(s, false); head.goRight(SCRIPT_READ_CHARS, true);
+        selected = { text: String(head.getString() || '') + ' ' + readNearRange(t, e, -1), partial: true };
+      }
     }
     const before = () => { const b = readNearRange(t, s, -1); const cut = b.search(/[\r\n\u2029][^\r\n\u2029]*$/); return cut >= 0 ? b.slice(cut + 1) : b; };
     const after = () => { const a = readNearRange(t, e, 1); const end = a.search(PARA_BREAK); return end >= 0 ? a.slice(0, end) : a; };
     return engineScriptKind(selected, before, after);
   } catch (err) { return ''; } finally { releaseUno(head, s, e); }
 }
-// Calc：单元格就是一段文字。区域里最多看 200 格。
+// Calc：单元格就是一段文字。区域至多读 200 格；更多的格不读，按「不知道」处理（显示西文字体、改字体三种一起设）。
+// 数字格也算进去：数字由引擎按西文显示（BreakIterator 把 ASCII 数字算成 LATIN），中文配数字的区域是 mixed。
+const SCRIPT_MAX_CELLS = 200;
 function calcScriptKind(selInfo) {
-  let text = '';
+  let selected = { text: '', partial: true };
   try {
-    if (selInfo.cell && selInfo.rowCount * selInfo.colCount <= 1) text = textEnds(selInfo.cell);
-    else if (selInfo.selRange && selInfo.rowCount * selInfo.colCount <= 200 && typeof selInfo.selRange.getDataArray === 'function') {
-      text = Array.from(selInfo.selRange.getDataArray() || []).map(row => Array.from(row || []).map(v => (typeof v === 'string' ? v.slice(0, SCRIPT_READ_CHARS) : '')).join('\n')).join('\n');
-    } else if (selInfo.cell) text = textEnds(selInfo.cell);
-  } catch (err) {}
-  return engineScriptKind(text, '', '');
+    const cells = selInfo.rowCount * selInfo.colCount;
+    if (cells <= 1 && selInfo.cell) selected = textEnds(selInfo.cell);
+    else if (cells <= SCRIPT_MAX_CELLS && selInfo.selRange && typeof selInfo.selRange.getDataArray === 'function') {
+      const parts = [];
+      for (const row of Array.from(selInfo.selRange.getDataArray() || [])) {
+        for (const v of Array.from(row || [])) {
+          if (typeof v === 'string') parts.push(v);
+          else if (typeof v === 'number' && isFinite(v)) parts.push(String(v));
+        }
+      }
+      selected = { text: parts.join(' '), partial: false };
+    }
+  } catch (err) { selected = { text: '', partial: true }; }
+  return engineScriptKind(selected, '', '');
 }
 // Impress：工具栏的字体作用于整个形状的文字（format_selection → slide_format_text 不带 anchorText），按形状文字的头尾判定。
 function impressScriptKind(shape, textRange) {
-  let text = '';
+  let selected = '';
   try {
-    if (shape) text = textEnds(shape.getText());
-    else if (textRange) text = textEnds(textRange.getText());
-  } catch (err) {}
-  return engineScriptKind(text, '', '');
+    if (shape) selected = textEnds(shape.getText());
+    else if (textRange) selected = textEnds(textRange.getText());
+  } catch (err) { selected = { text: '', partial: true }; }
+  return engineScriptKind(selected, '', '');
 }
 // 中文字号名 → 磅值映射（兼容「小四」「小四号」「四号」「五号」「三号」「小三」等律师常用口令）
 const CN_FONT_SIZE_PT = {
