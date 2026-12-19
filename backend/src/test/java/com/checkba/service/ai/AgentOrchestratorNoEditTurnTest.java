@@ -305,8 +305,12 @@ class AgentOrchestratorNoEditTurnTest {
         doAnswer(inv -> { current.set(inv.getArgument(0)); return null; }).when(bridge).setCurrentConversationId(any());
         doAnswer(inv -> { current.remove(); return null; }).when(bridge).clearCurrentConversationId();
         when(bridge.getCurrentConversationId()).thenAnswer(inv -> current.get());
-        when(bridge.executeEditorCommand(eq("doc_checkpoint_restore"), any())).thenAnswer(inv -> current.get() == null
-                ? "{\"error\": \"No active conversation. Please ensure a document is open.\"}" : "{\"success\":true}");
+        List<String> addressed = new CopyOnWriteArrayList<>();
+        when(bridge.executeEditorCommand(eq("doc_checkpoint_restore"), any())).thenAnswer(inv -> {
+            addressed.add(String.valueOf(current.get()));
+            return current.get() == null
+                    ? "{\"error\": \"No active conversation. Please ensure a document is open.\"}" : "{\"success\":true}";
+        });
         DocumentCheckpointService real = new DocumentCheckpointService(files, factory, bridge,
                 new com.fasterxml.jackson.databind.ObjectMapper());
         orchestrator = build(real, bridge);
@@ -328,6 +332,7 @@ class AgentOrchestratorNoEditTurnTest {
         assertTrue(results.get(0).startsWith("已将《02-技术许可协议（草稿）.docx》恢复"), results.get(0));
         verify(storage).save(eq("projects/1/02.docx"), any());
         assertFalse(real.hasCheckpoint("conv-real"), "恢复成功后清快照，「撤销本次 AI 修改」不会再写回一次");
+        assertTrue(!addressed.isEmpty() && addressed.stream().allMatch("conv-real"::equals), "编辑器指令发给本会话：" + addressed);
     }
 
     @Test
