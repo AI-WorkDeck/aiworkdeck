@@ -1,6 +1,6 @@
 # AI WorkDeck 隐私说明
 
-更新日期：2026-12-18
+更新日期：2026-12-19
 
 本说明描述 AI WorkDeck 桌面应用及 Office/WPS 插件的两件事：
 
@@ -164,6 +164,15 @@
 
 升级到平台代采档框架的存量安装，凡是已经填过自备 Key 的服务都会保持「自备 Key」，不会被切走。团队自建服务器部署与 Office 插件恒为自备 Key，平台代采档不对它们开放。
 
+## 四之二、应用更新检查
+
+桌面应用在选定站点后，会定期下载一份签名的更新清单，有新版本时再下载对应的更新包或安装包，下载内容一律用应用内置的公钥验签、按清单校验哈希后才使用。请求只取文件，不上传文档、项目或账户信息；对方服务器会看到你的 IP 地址和请求时间。用到的地址：
+
+- 官网更新源 `www.aiworkdeck.com`（`/update/desktop/` 路径）；
+- GitHub Release 下载 `github.com`（GitHub 会跳转到其文件存储域名提供下载）。
+
+中国站先连官网更新源，取不到再连 GitHub；国际站先连 GitHub，**连不上 GitHub 时（例如在中国大陆网络下）回落到官网更新源**，两处是同一份签名文件。洁净版只连安装包里标记的自有更新源；隔离实例（设了 `AWD_HOME` 等）不检查更新。
+
 ---
 
 # 第二部分：使用统计
@@ -244,7 +253,7 @@
 
 # AI WorkDeck Privacy Note
 
-Last updated: 2026-12-18
+Last updated: 2026-12-19
 
 ## Part 1 — Platform services
 
@@ -343,6 +352,8 @@ Apart from the case library, explicitly enabled cloud file backups, mobile calen
 **What is kept: firm audit log (firm accounts).** When your account belongs to a law firm in the account directory, the official collaboration service (or your firm's team server) keeps an audit log for that firm: sign-ins and wrong passwords (including website password sign-in failures), device connections and revocations, account key issuance and revocation, joining or leaving the firm and firm role changes (the website forwards those to the case service over an internal channel), denied access to firm-restricted resources (one record per person and resource every 10 minutes), projects added to the Case Library and first downloaded to a device, project member changes, client access codes and client portal sign-ins, conversation invitations (including the "can see earlier messages" choice) and removals, file downloads through the server, firm cloud switches and conflict committee appointments. Each record has the time, actor, target (such as a file, project or device name), source IP and client identifier. It contains no document content, file content, conversations or prompts, passwords, codes or tokens. Only the firm's administrators can view and export it under Settings → Audit Log. Records are append-only, hash-chained per firm, and removed automatically after 3 years by default. Personal accounts without a firm and the stand-alone desktop record nothing.
 
 **How to keep it off our servers.** Under Settings → Platform Services each item can be switched to your own key (the desktop app then connects to that vendor directly), to an on-device tier where one exists (on-device meeting transcription ships in a later version), or disabled entirely. Existing installs that already have a vendor key configured stay on their own key and are not moved. Team-hosted server deployments and the Office add-in are always own-key; the platform-sourced tier is not offered to them.
+
+**App update checks.** Once a site is chosen, the desktop app periodically downloads a signed update manifest and, when a newer version exists, the matching update package or installer. Everything downloaded is verified against the public key built into the app and the hashes in the manifest before use. These requests only fetch files; no document, project or account data is uploaded, and the server sees your IP address and the time of the request. Hosts used: our update source `www.aiworkdeck.com` (the `/update/desktop/` path) and GitHub Release downloads on `github.com` (GitHub redirects to its own file-storage host to serve the file). The China site tries our update source first and GitHub second; the international site tries GitHub first and, **if GitHub cannot be reached (for example on a mainland-China network), falls back to our update source**, which serves the same signed files. Clean builds use only the update source stamped into the installer, and isolated instances (for example with `AWD_HOME` set) do not check for updates.
 
 ## Part 2 — Usage statistics
 
