@@ -5,6 +5,8 @@
     <section ref="panel" role="dialog" aria-modal="true" tabindex="-1" :aria-label="$t('version.exitProjectsTitle')">
       <h3>{{ $t('version.exitProjectsTitle') }}</h3>
       <p>{{ $t('version.exitProjectsHint') }}</p>
+      <!-- film round 2 #20：插件文档（docs.*）存在宿主数据库、修改即时写入，与这里选不选保存版本无关 -->
+      <p class="project-exit-note">{{ $t('version.exitPluginDataSafe') }}</p>
       <p v-if="loading">{{ $t('version.exitProjectsChecking') }}</p>
       <p v-if="hasUncertain" role="alert">{{ $t('version.exitCommitUnconfirmed') }}</p>
       <p v-else-if="listFailed || commitFailed" role="alert">{{ $t('version.exitCheckFailed') }}</p>
@@ -147,6 +149,7 @@ export default {
 section { box-sizing: border-box; width: min(640px, 90vw); max-height: 85vh; overflow: auto; padding: 24px; background: var(--awd-surface); color: var(--awd-text); border-radius: 12px; }
 h3 { margin-block: 0 12px; }
 p { font-size: 13px; line-height: 1.6; }
+.project-exit-note { color: var(--awd-text-2); }
 .project-exit-list { max-height: 45vh; overflow: auto; }
 .project-exit-row { display: flex; align-items: center; gap: 10px; padding-block: 10px; border-bottom: 1px solid var(--awd-border); }
 .project-exit-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }

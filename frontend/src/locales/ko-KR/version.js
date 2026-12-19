@@ -6,6 +6,7 @@ export default {
   exitCommitUnconfirmed: "버전이 저장되었는지 확인하지 못했습니다. 나가기 전에 다시 확인하거나, 취소하여 앱으로 돌아가세요.",
   exitProjectsTitle: "종료 전 프로젝트 변경 확인",
   exitProjectsHint: "버전을 저장할 프로젝트를 선택하세요. 선택하지 않은 프로젝트의 변경 사항은 이 컴퓨터에 그대로 저장됩니다.",
+  exitPluginDataSafe: "플러그인의 표(예: 표 검토)는 자동으로 저장되며 여기서의 선택과 관계없습니다.",
   exitProjectsChecking: "변경 확인 중…",
   exitProjectsCommit: "버전 저장 후 나가기",
   exitProjectsCommitted: "버전 저장됨",

@@ -81,17 +81,22 @@ function isLoopbackHttp(src) {
  * preload 与 partition 必须同时逐字匹配，src 还要过各自的校验。
  */
 function decideWebviewAttach(webPreferences, params, kinds) {
+  return !!matchWebviewKind(webPreferences, params, kinds)
+}
+
+function matchWebviewKind(webPreferences, params, kinds) {
   const preload = toPath((webPreferences && webPreferences.preload) || (params && params.preload))
   const partition = String((params && params.partition) || '')
   const src = String((params && params.src) || '')
-  return kinds.some(k => preload && preload === toPath(k.preload) && partition === k.partition && k.src(src))
+  return kinds.find(k => preload && preload === toPath(k.preload) && partition === k.partition && k.src(src)) || null
 }
 
 function webviewKinds(preloadDir) {
   return [
     { preload: path.join(preloadDir, 'zetaoffice-webview-preload.js'), partition: 'persist:zetaoffice', src: isLoopbackHttp },
     // 人机验证托管页在官网（https）；本机联调官网时是 loopback http。
-    { preload: path.join(preloadDir, 'captcha-webview-preload.js'), partition: '', src: s => (parseUrl(s) || {}).protocol === 'https:' || isLoopbackHttp(s) },
+    // subFrames：preload 也在 Turnstile 挑战帧里跑，只为拿掉 RTCPeerConnection（见该 preload）
+    { preload: path.join(preloadDir, 'captcha-webview-preload.js'), partition: '', src: s => (parseUrl(s) || {}).protocol === 'https:' || isLoopbackHttp(s), subFrames: true },
   ]
 }
 
@@ -142,13 +147,14 @@ function installMainWindowGuards(webContents, deps) {
   })
 
   webContents.on('will-attach-webview', (event, webPreferences, params) => {
-    if (!decideWebviewAttach(webPreferences, params, kinds)) {
+    const kind = matchWebviewKind(webPreferences, params, kinds)
+    if (!kind) {
       event.preventDefault()
       log('webview-denied', { partition: String((params && params.partition) || '') })
       return
     }
     webPreferences.nodeIntegration = false
-    webPreferences.nodeIntegrationInSubFrames = false
+    webPreferences.nodeIntegrationInSubFrames = kind.subFrames === true
     webPreferences.contextIsolation = true
     // Electron 45 的 guest 默认就是沙箱（实测 getLastWebPreferences），这里写死防回退。
     webPreferences.sandbox = true

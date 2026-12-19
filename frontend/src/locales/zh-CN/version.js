@@ -7,6 +7,7 @@ export default {
   exitCommitUnconfirmed: "尚未确认版本是否保存成功。请重新核对后再退出，或取消退出返回应用。",
   exitProjectsTitle: "退出前整理项目改动",
   exitProjectsHint: "勾选要保存版本的项目。未勾选项目的改动仍保留在本机。",
+  exitPluginDataSafe: "插件里的表格（如表格审阅）会自动保存，不受这里的选择影响。",
   exitProjectsChecking: "正在检查改动…",
   exitProjectsCommit: "保存所选版本并退出",
   exitProjectsCommitted: "已保存版本",

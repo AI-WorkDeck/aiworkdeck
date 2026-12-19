@@ -302,6 +302,9 @@ plugins/
 > `X-Session-Id` 并打全部 `/api/*`，等于把宿主的全部权限白送出去。没有它，iframe 是
 > opaque origin，除了 postMessage 桥没有第二条路。
 
+桌面端的插件页里没有 `RTCPeerConnection`（WebRTC 的 ICE 收集会让 macOS 防火墙弹窗），
+`src` 为 `javascript:` 的 `<iframe>`/`<frame>` 一插入就会被宿主移除；需要空白子框架请用 `about:blank` 或 `srcdoc`。
+
 协议（宿主端、SDK、官网模板与宿主模拟器共用同一份契约，任何一方单独改动都会让插件跑不起来）：
 
 ```
@@ -439,6 +442,7 @@ sandbox 不含 `allow-downloads`，插件要导出办公文件只能走 `files.d
 | `docs.patch` | `{ id, set?: {key: value}, remove?: [key], ifVersions?: {key: 版本} }`，`ifVersions` 里版本 0 = 「必须还不存在」 | `{ version, entries: [{ key, version }], conflicts?: [{ key, version, value, updatedBy }] }` | 同上，项目写权限 |
 | `docs.rename` / `docs.delete` | `{ id, name }` / `{ id }` | `{}`；删除级联删掉该文档的提取运行与单元格 | 同上，项目写权限 |
 | `extract.start` | `{ tableId, files: [fileId], columns: [{ id, title, prompt, type, choices?, guidance? }], language, skip?: [[fileId, colId]] }` | `{ runId }`；该表已有进行中的运行时报 `run_in_progress` | `file_read` + `ai`；项目写权限 |
+| `extract.estimate` | `{ fileIds: [fileId], columns, language?, tableId?, skip? }`，`columns`/`skip` 同 `extract.start`，`tableId` 可省（第一次运行前还没有表）；`fileIds` 也可写成 `files` | `{ calls, windows, cents, currency, channel, approximate: true, needsConfirmation, unread, ocr: 'billed_separately' }`：与 `extract.start` 读完文件后同一套预估算法，`cents` 单位同 `run.cost`。只读：不建运行、不调模型、**不做扫描件识别**（扫描件与读不了的文件不计入，个数在 `unread`），读到的正文进缓存供随后的 `extract.start` 复用；加密文件按文件指纹记住，文件没变时再估不重读；扫描件识别过之后，下一次预估就按可读计入。同一插件同一用户同时只算一次，前一次没算完时回 `quota_exceeded`。开跑前给用户看花费用（宿主下一版起；老宿主 `unknown_method`，插件退回「开始后显示预计花费」） | `file_read` + `ai`；项目写权限；计入 `docs.*` 的每分钟配额 |
 | `extract.status` | `{ runId }` 或 `{ tableId }`（后者返回进行中的运行，没有则返回最近一次，从未运行过 `run: null`） | `{ run: { status, phase, tableId, language, counts, cost, estimate, needsConfirmation, remainingFiles, createdAt, confirmedAt, finishedAt, error, tableCost: { cents, settled, currency, runs, excludedRuns, ocr } }, files: [{ fileId, status, charsRead, charsTotal, windows: "done/total", windowsDone, windowsTotal, pages, fullyRead, failureClass, failureDetail, retryable }] }` | `file_read` + `ai`；项目读权限 |
 | `extract.results` | `{ tableId, sinceSeq?, limit? }`，`limit` ≤ 1000 | `{ cells: [...], maxSeq, next? }`，单元格形状见下 | 同上 |
 | `extract.confirm` | `{ runId }` | `{}`；宿主弹**费用确认框**，用户同意才继续 | `file_read` + `ai`；仅发起人 |
@@ -447,6 +451,7 @@ sandbox 不含 `allow-downloads`，插件要导出办公文件只能走 `files.d
 | `extract.passage` | `{ tableId, fileId, quote, occurrence?, before?, after? }`，`occurrence` 默认 1，`before`/`after` 默认 200、最大 400 | `{ before, match, after, page? }`，取自运行核验引文所用的同一份文本；引文找不到报 `not_found` | 同上，项目读权限 |
 | `ai.status` | `{}` | `{ ready, reason?: 'sign_in' \| 'no_balance' \| 'unavailable', channel: 'platform' \| 'byok' }` | `ai`；不需要项目 |
 | `ai.signIn` | `{}` | `{ connected }`，宿主就地弹登录/连接账户 | `ai` |
+| `ui.openSettings` | `{ section }`，`section` 只认 `'ocr'`（设置 → AI 功能设置 → 扫描件识别）；其余报 `invalid_params` | `{}`，宿主在工作台打开设置并定位到该分区，插件看不到也改不了设置本身（宿主下一版起；老宿主 `unknown_method`，插件退回纯文字提示）。会换掉工作台当前的标签，所以只在用户刚在**这个插件**里点击（焦点约 1 秒内刚移进插件的 iframe，且宿主有未过期的用户激活；在宿主别处点击或打字不算）且插件面板可见时生效，一次点击只开一次，否则 `permission_denied`：从按钮的点击处理里同步调用。焦点早已在插件里时宿主看不到之后的点击，这一次回 `permission_denied` 并让出焦点，用户再点一次即可 | `ai` |
 
 既有方法的加法：`files.list` 每项多一个 `id`（字符串，改名后不变，插件的行应以它为键）；`ui.openFile` 除 `{ path }` 外也收 `{ fileId }`（两者都给时 `fileId` 优先）；`locator` 的 `quote` 可带 `occurrence`（1 至 10000 的整数，只在有 `quote` 时保留，表示第几处匹配，从 1 数）。xlsx / pptx 的引文也用 `{ type: 'docx', quote }`，宿主按文件类型选查找路径。
 

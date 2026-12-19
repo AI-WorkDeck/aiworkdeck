@@ -6,6 +6,7 @@ export default {
   exitCommitUnconfirmed: "バージョンが保存されたことを確認できませんでした。終了する前にもう一度確認するか、キャンセルしてアプリに戻ってください。",
   exitProjectsTitle: "終了前にプロジェクトの変更を確認",
   exitProjectsHint: "バージョンを保存するプロジェクトを選択してください。選択しなかったプロジェクトの変更は、このコンピューターに保存されたままです。",
+  exitPluginDataSafe: "プラグイン内の表（表審査など）は自動的に保存され、ここでの選択の影響を受けません。",
   exitProjectsChecking: "変更を確認中…",
   exitProjectsCommit: "バージョンを保存して終了",
   exitProjectsCommitted: "バージョンを保存しました",

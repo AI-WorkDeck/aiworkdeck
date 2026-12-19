@@ -30,7 +30,8 @@ function harness({ fs, replyWithinMs } = {}) {
   const uni = {
     $on() {}, $off() {}, $emit() {},
     showToast: (o) => log.push(['toast', o.title]),
-    showActionSheet: (o) => { log.push(['sheet', o.title, o.itemList]); harness.lastSheet = o },
+    showActionSheet: (o) => { log.push(['actionSheet', o.title, o.itemList]) },
+    showModal: (o) => { log.push(['sheet', o.title, o.content, [o.cancelText, o.secondaryText, o.confirmText], o.clearBackdrop]); harness.lastSheet = o },
   }
   const run = hostDownload.runHostDownload
     ? (opts) => hostDownload.runHostDownload({ ...opts, ...(replyWithinMs ? { replyWithinMs } : {}) })
@@ -72,12 +73,16 @@ test('桌面端：对话框开着时不回复插件；默认目录先报为项�
   assert.deepEqual(replied.result, { started: true, name: NAME, saved: true })
   const sheet = h.log.find(e => e[0] === 'sheet')
   assert.ok(sheet, 'after Save the host says where the file went')
-  assert.match(sheet[1], /downloadSavedTo/)
-  assert.ok(sheet[1].includes(savePath))
-  assert.deepEqual(sheet[2], ['common.open', 'fileTree.revealInFinder'])
-  // 「打开」与「在访达中显示」只转交对话框返回的那条路径
-  await harness.lastSheet.success({ tapIndex: 0 })
-  await harness.lastSheet.success({ tapIndex: 1 })
+  assert.equal(sheet[1], 'common.saved')
+  assert.ok(sheet[2].includes(savePath))
+  // film round 2 #18：三个同级按钮，「打开」是确认（主）按钮；遮罩不模糊，插件 iframe 里的提示仍看得清
+  assert.deepEqual(sheet[3], ['common.close', 'fileTree.revealInFinder', 'common.open'])
+  assert.equal(sheet[4], true)
+  assert.ok(!h.log.some(e => e[0] === 'actionSheet'), 'no option sheet with a plain-text 「打开」 row')
+  // 「打开」与「在访达中显示」只转交对话框返回的那条路径；关闭什么都不做
+  await harness.lastSheet.success({ confirm: true, cancel: false })
+  await harness.lastSheet.success({ confirm: false, cancel: false, secondary: true })
+  await harness.lastSheet.success({ confirm: false, cancel: true })
   assert.deepEqual(log.filter(e => e[0] === 'act'), [['act', 'open', savePath], ['act', 'reveal', savePath]])
   assert.equal(fs.listeners.size, 0, 'the download-done subscription is released')
 })

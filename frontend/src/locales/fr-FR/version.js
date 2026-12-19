@@ -6,6 +6,7 @@ export default {
   exitCommitUnconfirmed: "Impossible de confirmer que la version a bien été enregistrée. Vérifiez à nouveau avant de quitter, ou annulez pour revenir à l'application.",
   exitProjectsTitle: "Vérifier les modifications avant de quitter",
   exitProjectsHint: "Sélectionnez les projets dont enregistrer une version. Les modifications des autres restent enregistrées sur cet ordinateur.",
+  exitPluginDataSafe: "Les tableaux des extensions (comme Tabular review) sont enregistrés automatiquement et ne dépendent pas de votre choix ici.",
   exitProjectsChecking: "Vérification des modifications…",
   exitProjectsCommit: "Enregistrer les versions et quitter",
   exitProjectsCommitted: "Version enregistrée",

@@ -103,6 +103,14 @@ public class ExtractionController {
         });
     }
 
+    /** extract.estimate（film round 2 #5）：开跑前的预估。闸门同 extract.start（写权限、file_read + ai），读文件计 docs.* 配额。 */
+    @PostMapping(BASE + "/estimate")
+    public ResponseEntity<Map<String, Object>> estimate(@PathVariable String pluginId, @PathVariable Long projectId,
+                                                        @RequestBody(required = false) Map<String, Object> body,
+                                                        @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        return handle(sessionId, pluginId, projectId, true, true, userId -> service.estimate(pluginId, projectId, userId, body));
+    }
+
     /** extract.passage：只读，配额同 docs.*。 */
     @PostMapping(BASE + "/passage")
     public ResponseEntity<Map<String, Object>> passage(@PathVariable String pluginId, @PathVariable Long projectId,

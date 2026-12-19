@@ -139,6 +139,19 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
     private final Map<String, AtomicLong> seqs = new ConcurrentHashMap<>();
     private final Object startLock = new Object();
     private final TextCache textCache = new TextCache(40_000_000L);
+    /**
+     * 预估打不开的加密文件，按「文件 id@指纹」记住，再估不重新解析（PR #2416 复核 #4）。只记这一类：扫描件识别后识别文字进抽取器缓存、
+     * 指纹不变，下一次预估要读得到；损坏的运行会重试，预估也每次重读；格式不支持、超过 50MB、音视频的判断本来就不解析文件
+     * （音视频转写后还会变成可读）。见第二轮复核 #4。
+     */
+    private final Map<String, Boolean> estimateUnread = java.util.Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Boolean> e) {
+            return size() > 4096;
+        }
+    });
+    /** 正在算的预估（插件|用户）：同时只算一次，重复的回 quota_exceeded，不在请求线程里叠着解析几百份文件。 */
+    private final Set<String> estimating = ConcurrentHashMap.newKeySet();
     /** 全宿主所有进行中的运行留在内存里的正文字数合计（上限 keepTextChars）。 */
     private final AtomicLong keptChars = new AtomicLong();
 
@@ -242,6 +255,97 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
     }
 
     // ================================================================== start
+
+    /** 预估调用数与 token：开跑前（extract.estimate）与读完文件后（afterReading）同一套算法。 */
+    static final class Estimate {
+        long calls, windows, tokensIn, tokensOut;
+        int typicalPrompt;
+
+        void add(int columns, int windowsTotal, long charsRead, String text) {
+            int groups = (columns + COLUMNS_PER_CALL - 1) / COLUMNS_PER_CALL;
+            int w = Math.max(1, windowsTotal);
+            windows += w;
+            calls += (long) w * groups + (w > 1 ? 1 : 0);
+            double cpt = text != null ? Windowing.charsPerToken(text) : 2.0;
+            long docTokens = (long) (charsRead / cpt) + (long) w * OVERLAP_CHARS / 2;
+            int promptTokens = ExtractionCostService.PROMPT_OVERHEAD_TOKENS + ExtractionCostService.PER_COLUMN_PROMPT_TOKENS * Math.min(COLUMNS_PER_CALL, columns);
+            tokensIn += docTokens * groups + (long) w * groups * promptTokens;
+            tokensOut += (long) w * columns * ExtractionCostService.PER_COLUMN_OUTPUT_TOKENS;
+            typicalPrompt = Math.max(typicalPrompt, (int) Math.min(Integer.MAX_VALUE, docTokens / w + promptTokens));
+        }
+    }
+
+    /**
+     * extract.estimate（film round 2 #5）：开跑前的预估，参数与校验同 extract.start（tableId 可省），只读、不建运行、不调模型。
+     * 读文件只取文字层，<b>从不做云端识别</b>（识别要计费）；扫描件和读不了的文件不计入，个数在 {@code unread}。
+     * 读到的正文进同一份缓存，随后的 extract.start 直接用。
+     */
+    public Map<String, Object> estimate(String pluginId, Long projectId, Long userId, Map<String, Object> body) {
+        String key = pluginId + "|" + userId;
+        if (!estimating.add(key)) {
+            throw PluginBridgeException.quota(LangText.of("上一次预估还在计算，请稍候再试", "An estimate is still being calculated; try again shortly"));
+        }
+        try {
+            return estimateOnce(pluginId, projectId, userId, body);
+        } finally {
+            estimating.remove(key);
+        }
+    }
+
+    private Map<String, Object> estimateOnce(String pluginId, Long projectId, Long userId, Map<String, Object> body) {
+        Map<String, Object> b = body == null ? Map.of() : body;
+        String tableRef = b.get("tableId") instanceof String s ? s : null;
+        if (tableRef != null) docService.require(pluginId, projectId, tableRef);
+        List<ExtractionColumn> cols = ExtractionColumn.parseAll(b.get("columns"));
+        List<Long> fileIds = fileIds(b.get("fileIds") != null ? b.get("fileIds") : b.get("files"));
+        Map<Long, Set<String>> skip = skip(b.get("skip"));
+        int cellsTotal = 0;
+        for (Long f : fileIds) {
+            for (ExtractionColumn c : cols) if (!skip.getOrDefault(f, Set.of()).contains(c.id())) cellsTotal++;
+        }
+        if (cellsTotal > MAX_CELLS) {
+            throw PluginBridgeException.quota(LangText.of("一次最多 " + MAX_CELLS + " 格，请分批", "At most " + MAX_CELLS + " cells per run; run in batches"));
+        }
+        Map<Long, ProjectFile> byId = projectFilesInScope(projectId, userId, fileIds);
+        String modelId = chatModelFactory.auxModelIdInEffect();
+        ExtractionCostService.Rate rate = costService.rate();
+        Estimate est = new Estimate();
+        int unread = 0;
+        for (Long fid : fileIds) {
+            int n = 0;
+            for (ExtractionColumn c : cols) if (!skip.getOrDefault(fid, Set.of()).contains(c.id())) n++;
+            if (n == 0) continue;
+            ProjectFile pf = byId.get(fid);
+            String stamp = reader.stamp(pf);
+            String unreadKey = stamp == null ? null : fid + "@" + stamp;
+            if (unreadKey != null && estimateUnread.containsKey(unreadKey)) {
+                unread++;
+                continue;
+            }
+            DocumentReadService.RunText t = textCache.get(fid, stamp);
+            if (t == null) {
+                t = reader.readForEstimate(pf, maxFileChars);
+                if (!t.failed()) textCache.put(fid, stamp, t);
+            }
+            if (t.failed()) {
+                if (unreadKey != null && DocumentReadService.ENCRYPTED.equals(t.failureClass())) estimateUnread.put(unreadKey, Boolean.TRUE);
+                unread++;
+                continue;
+            }
+            est.add(n, windows(modelId, t.text()).size(), t.text().length(), t.text());
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("calls", est.calls);
+        out.put("windows", est.windows);
+        out.put("cents", cents(costService.estimateCents(modelId, est.tokensIn, est.tokensOut, est.typicalPrompt, rate)));
+        out.put("currency", rate.currency());
+        out.put("channel", rate.channel());
+        out.put("approximate", true);
+        out.put("needsConfirmation", est.calls > confirmThreshold);
+        out.put("unread", unread);
+        out.put("ocr", "billed_separately");
+        return out;
+    }
 
     /** extract.start：校验、建运行、开始读。同一张表已有进行中的运行时回 {runId, inProgress:true}。 */
     public Map<String, Object> start(String pluginId, Long projectId, Long userId, Map<String, Object> body) {
@@ -622,8 +726,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
     private void afterReading(RunCtx ctx) {
         ExtractionRun run = ctx.run;
         int filesRead = 0, filesPartial = 0, filesFailed = 0;
-        long calls = 0, windowsTotal = 0, tokensIn = 0, tokensOut = 0;
-        int typicalPrompt = 0;
+        Estimate est = new Estimate();
         for (FileWork fw : ctx.files.values()) {
             ExtractionFile row = fw.row;
             if (ExtractionFile.FAILED.equals(row.getStatus())) {
@@ -633,23 +736,15 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             if (row.getCharsRead() > 0 || ExtractionFile.READ.equals(row.getStatus()) || ExtractionFile.DONE.equals(row.getStatus())) filesRead++;
             if (!row.isFullyRead() && row.getCharsTotal() > 0) filesPartial++;
             if (!fw.todo || !needsWork(fw)) continue;
-            int groups = (fw.cols.size() + COLUMNS_PER_CALL - 1) / COLUMNS_PER_CALL;
-            int w = Math.max(1, row.getWindowsTotal());
-            windowsTotal += w;
-            calls += (long) w * groups + (w > 1 ? 1 : 0);
-            double cpt = fw.text != null && fw.text.text() != null ? Windowing.charsPerToken(fw.text.text()) : 2.0;
-            long docTokens = (long) (row.getCharsRead() / cpt) + (long) w * OVERLAP_CHARS / 2;
-            int promptTokens = ExtractionCostService.PROMPT_OVERHEAD_TOKENS + ExtractionCostService.PER_COLUMN_PROMPT_TOKENS * Math.min(COLUMNS_PER_CALL, fw.cols.size());
-            tokensIn += docTokens * groups + (long) w * groups * promptTokens;
-            tokensOut += (long) w * fw.cols.size() * ExtractionCostService.PER_COLUMN_OUTPUT_TOKENS;
-            typicalPrompt = Math.max(typicalPrompt, (int) Math.min(Integer.MAX_VALUE, docTokens / w + promptTokens));
+            est.add(fw.cols.size(), row.getWindowsTotal(), row.getCharsRead(), fw.text == null ? null : fw.text.text());
         }
+        long calls = est.calls;
         run.setFilesRead(filesRead);
         run.setFilesPartial(filesPartial);
         run.setFilesFailed(filesFailed);
         run.setEstimateCalls((int) Math.min(Integer.MAX_VALUE, calls));
-        run.setEstimateWindows((int) Math.min(Integer.MAX_VALUE, windowsTotal));
-        run.setEstimateCents(costService.estimateCents(run.getModelId(), tokensIn, tokensOut, typicalPrompt, ctx.rate));
+        run.setEstimateWindows((int) Math.min(Integer.MAX_VALUE, est.windows));
+        run.setEstimateCents(costService.estimateCents(run.getModelId(), est.tokensIn, est.tokensOut, est.typicalPrompt, ctx.rate));
         if (calls > confirmThreshold && run.getConfirmedAt() == null) {
             run.setStatus(ExtractionRun.AWAITING_CONFIRMATION);
             // 等确认可能等很久：读好的正文不占着内存（确认后从缓存取或重读）
@@ -683,9 +778,13 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
     // ================================================================== processing one file
 
     private List<ExtractionPrompts.Window> windows(RunCtx ctx, String text) {
+        return windows(ctx.run.getModelId(), text);
+    }
+
+    private List<ExtractionPrompts.Window> windows(String modelId, String text) {
         int tokens = windowTokens;
         try {
-            tokens = chatModelFactory.platformContextBudget(ctx.run.getModelId(), windowTokens, CONTEXT_SHARE);
+            tokens = chatModelFactory.platformContextBudget(modelId, windowTokens, CONTEXT_SHARE);
         } catch (Exception ignored) {
             // 目录取不到上下文容量：按默认窗口
         }

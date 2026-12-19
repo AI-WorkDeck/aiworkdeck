@@ -6,6 +6,7 @@ export default {
   exitCommitUnconfirmed: "尚未確認版本是否儲存成功。請重新核對後再結束，或取消返回應用程式。",
   exitProjectsTitle: "退出前整理專案變更",
   exitProjectsHint: "勾選要儲存版本的專案。未勾選專案的變更仍保留在這台電腦上。",
+  exitPluginDataSafe: "外掛裡的表格（如表格審閱）會自動儲存，不受這裡的選擇影響。",
   exitProjectsChecking: "正在檢查變更…",
   exitProjectsCommit: "儲存所選版本並結束",
   exitProjectsCommitted: "已儲存版本",

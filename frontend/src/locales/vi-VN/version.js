@@ -6,6 +6,7 @@ export default {
   exitCommitUnconfirmed: "Không thể xác nhận phiên bản đã được lưu. Hãy kiểm tra lại trước khi thoát, hoặc hủy để quay lại ứng dụng.",
   exitProjectsTitle: "Kiểm tra thay đổi dự án trước khi thoát",
   exitProjectsHint: "Chọn các dự án cần lưu phiên bản. Thay đổi ở các dự án còn lại vẫn được lưu trên máy tính này.",
+  exitPluginDataSafe: "Các bảng trong tiện ích mở rộng (như Rà soát dạng bảng) được lưu tự động và không phụ thuộc vào lựa chọn của bạn ở đây.",
   exitProjectsChecking: "Đang kiểm tra thay đổi…",
   exitProjectsCommit: "Lưu phiên bản và thoát",
   exitProjectsCommitted: "Đã lưu phiên bản",

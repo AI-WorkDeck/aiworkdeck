@@ -25,6 +25,8 @@ require.cache[electronId] = {
       sendToHost: (channel, payload) => sentToHost.push({ channel, payload }),
       on: (channel, fn) => { if (channel === 'awd-captcha') hostListener = fn },
     },
+    // 在页面主世界里跑：这里直接对假 window 执行
+    contextBridge: { executeInMainWorld: ({ func, args }) => func(...(args || [])) },
   },
 }
 
@@ -40,7 +42,11 @@ const fakeWindow = {
   },
 }
 global.window = fakeWindow
+Object.defineProperty(process, 'isMainFrame', { value: true, configurable: true })
+fakeWindow.RTCPeerConnection = function RTCPeerConnection() {}
+fakeWindow.webkitRTCPeerConnection = fakeWindow.RTCPeerConnection
 require('../preload/captcha-webview-preload.js')
+delete process.isMainFrame
 
 const dispatch = (ev) => { for (const fn of listeners) fn(ev) }
 const msg = (type, rest = {}) => ({ source: 'awd-captcha', type, ...rest })
@@ -81,4 +87,49 @@ test('宿主 → 页面：只放行 reset / get-token，投回自己的 window�
   assert.ok(posted.every((p) => p.targetOrigin === 'https://www.workdeck.ai' && p.data.source === 'awd-captcha'))
   // 投回去的 reset/get-token 自己的监听也会看到，但不许再转回宿主
   assert.deepStrictEqual(sentToHost, [])
+})
+
+test('顶层托管页拿掉 RTCPeerConnection（Turnstile 的 ICE 收集会绑通配 UDP，macOS 防火墙弹窗）', () => {
+  assert.strictEqual('RTCPeerConnection' in fakeWindow, false)
+  assert.strictEqual('webkitRTCPeerConnection' in fakeWindow, false)
+})
+
+test('子框架（Turnstile 挑战帧）：拿掉 RTCPeerConnection，但不装消息桥', () => {
+  const sub = { RTCPeerConnection() {}, webkitRTCPeerConnection() {}, addEventListener: () => { throw new Error('子框架不许装消息监听') } }
+  const savedWindow = global.window
+  const savedListener = hostListener
+  const id = require.resolve('../preload/captcha-webview-preload.js')
+  delete require.cache[id]
+  global.window = sub
+  Object.defineProperty(process, 'isMainFrame', { value: false, configurable: true })
+  try {
+    hostListener = null
+    require('../preload/captcha-webview-preload.js')
+    assert.strictEqual('RTCPeerConnection' in sub, false)
+    assert.strictEqual('webkitRTCPeerConnection' in sub, false)
+    assert.strictEqual(hostListener, null, '子框架不许监听宿主频道')
+  } finally {
+    delete process.isMainFrame
+    global.window = savedWindow
+    hostListener = savedListener
+  }
+})
+
+test('拿不到 isMainFrame 时按子框架处理：不装消息桥（PR #2416 复核 #2）', () => {
+  const sub = { RTCPeerConnection() {}, addEventListener: () => { throw new Error('不许装消息监听') } }
+  const savedWindow = global.window
+  const savedListener = hostListener
+  const id = require.resolve('../preload/captcha-webview-preload.js')
+  delete require.cache[id]
+  global.window = sub
+  assert.strictEqual(process.isMainFrame, undefined)
+  try {
+    hostListener = null
+    require('../preload/captcha-webview-preload.js')
+    assert.strictEqual('RTCPeerConnection' in sub, false)
+    assert.strictEqual(hostListener, null)
+  } finally {
+    global.window = savedWindow
+    hostListener = savedListener
+  }
 })

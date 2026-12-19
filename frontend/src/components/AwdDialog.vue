@@ -16,7 +16,7 @@
   截停这三个键，免得工作台自己的快捷键（document 捕获段）先把它吃掉。
 -->
 <template>
-  <div class="awd-dlg-mask" @mousedown="onMaskDown">
+  <div class="awd-dlg-mask" :class="{ 'awd-dlg-mask--clear': clearBackdrop }" @mousedown="onMaskDown">
     <div
       ref="panel"
       class="awd-dlg"
@@ -102,6 +102,14 @@
           >{{ cancelText }}</component>
           <component
             :is="'button'"
+            v-if="secondaryText && !editable"
+            ref="secondaryBtn"
+            type="button"
+            class="awd-dlg__btn awd-dlg__btn--ghost awd-dlg__secondary"
+            @click="secondary"
+          >{{ secondaryText }}</component>
+          <component
+            :is="'button'"
             ref="confirmBtn"
             type="button"
             class="awd-dlg__btn awd-dlg__confirm"
@@ -137,6 +145,10 @@ export default {
     // 非空时多一个可选勾选项，结果里带 option（不影响能否确认）
     optionLabel: { type: String, default: '' },
     optionChecked: { type: Boolean, default: false },
+    // 非空时多一个次要按钮（与取消同级的描边按钮），结果里带 secondary
+    secondaryText: { type: String, default: '' },
+    // 遮罩只压暗、不模糊背景
+    clearBackdrop: { type: Boolean, default: false },
     itemList: { type: Array, default: () => [] },
     itemColor: { type: String, default: '' },
   },
@@ -264,6 +276,9 @@ export default {
       if (this.needsCheck && !this.checked) return
       this.finish({ confirm: true, cancel: false, content: this.draft, option: this.optionOn })
     },
+    secondary() {
+      this.finish({ confirm: false, cancel: false, secondary: true })
+    },
     cancel() {
       this.finish(this.kind === 'sheet' ? { tapIndex: -1 } : { confirm: false, cancel: true })
     },
@@ -293,6 +308,11 @@ export default {
   backdrop-filter: blur(3px);
   font-family: var(--awd-font-sans);
   animation: awd-dlg-fade var(--awd-motion-fast) ease-out;
+}
+/* 底下有还要看得清的内容时（插件 iframe 里的提示，宿主没法把它提到遮罩之上）只压暗不模糊 */
+.awd-dlg-mask--clear {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 .awd-dlg {

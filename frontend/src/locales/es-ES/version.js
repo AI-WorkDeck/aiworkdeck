@@ -6,6 +6,7 @@ export default {
   exitCommitUnconfirmed: "No pudimos confirmar que la versión se guardó. Compruébelo de nuevo antes de salir o cancele para volver a la aplicación.",
   exitProjectsTitle: "Revisar cambios antes de salir",
   exitProjectsHint: "Seleccione los proyectos de los que guardar una versión. Los cambios de los demás siguen guardados en este equipo.",
+  exitPluginDataSafe: "Las tablas de los complementos (como Tabular review) se guardan automáticamente y no dependen de lo que elija aquí.",
   exitProjectsChecking: "Comprobando cambios…",
   exitProjectsCommit: "Guardar versiones y salir",
   exitProjectsCommitted: "Versión guardada",

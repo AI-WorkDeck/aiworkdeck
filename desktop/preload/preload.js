@@ -2,6 +2,54 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 const { contextBridge, ipcRenderer } = require('electron')
 
+// 本应用界面不用 WebRTC。页面一做 ICE 收集（setLocalDescription；阿里云验证码这类第三方脚本、
+// 第三方插件都可能做），网络服务进程（AI WorkDeck Helper）就在 0.0.0.0/:: 上绑 UDP，macOS 防火墙
+// 弹「想接受传入连接」；IP 处理策略挡不住这两个通配端口（dev-board#2506 复核）。所以在每个框架的
+// 页面脚本跑之前拿掉构造器。主窗口为此开了 nodeIntegrationInSubFrames：本文件也在插件 iframe 等
+// 子框架里跑，只做这一步（外加拦 javascript: 孙框架，见下），桥只给主框架。浏览器面板没有 preload，用户网页的 WebRTC 不受影响。
+contextBridge.executeInMainWorld({ args: [process.isMainFrame !== true], func: (subFrame) => {
+  delete window.RTCPeerConnection; delete window.webkitRTCPeerConnection
+  if (!subFrame) return // 主框架是本应用自己的页面，不跑第三方脚本
+  // 子框架（插件 iframe、Turnstile 挑战帧）：页面脚本用 javascript: URL 起的孙框架
+  // （<iframe src="javascript:...">）里 preload 不跑，新文档又有原生构造器（PR #2416 复核 #1）。
+  // 这种 URL 排到下一个任务才执行，观察者的微任务先到：src 是 javascript: 的 <iframe>/<frame>
+  // 直接摘下 DOM，排着的执行随之取消。尽力而为：声明式 shadow DOM（<template shadowrootmode>）里的
+  // 看不到。用到的原生方法先存下，页面脚本改原型改不到这里。见 eng-infra.md「启动不在网卡上开端口」。
+  try {
+    const apply = Reflect.apply
+    const getAttribute = Element.prototype.getAttribute
+    const remove = Element.prototype.remove
+    const nativeAttachShadow = Element.prototype.attachShadow
+    const length = Object.getOwnPropertyDescriptor(NodeList.prototype, 'length').get
+    const exec = RegExp.prototype.exec
+    const observe = MutationObserver.prototype.observe
+    const fragmentQuery = DocumentFragment.prototype.querySelectorAll
+    // URL 解析器会去掉开头的控制字符/空格、忽略中间的 Tab/换行
+    const js = new RegExp('^[\\u0000-\\u0020]*' + 'javascript:'.split('').join('[\\t\\n\\r]*'), 'i')
+    const roots = []
+    const sweep = () => {
+      for (let r = 0; r < roots.length; r++) {
+        const frames = apply(roots[r][1], roots[r][0], ['iframe[src],frame[src]'])
+        for (let i = apply(length, frames, []) - 1; i >= 0; i--) {
+          if (apply(exec, js, [apply(getAttribute, frames[i], ['src'])]) !== null) apply(remove, frames[i], [])
+        }
+      }
+    }
+    const mo = new MutationObserver(sweep)
+    const watch = (root, query) => {
+      roots[roots.length] = [root, query]
+      apply(observe, mo, [root, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] }])
+    }
+    watch(document, Document.prototype.querySelectorAll)
+    Element.prototype.attachShadow = function attachShadow(init) {
+      const root = apply(nativeAttachShadow, this, [init])
+      watch(root, fragmentQuery)
+      return root
+    }
+  } catch (_) { /* 尽力而为：构造器已经拿掉 */ }
+} })
+const inMainFrame = process.isMainFrame === true // 拿不到时按子框架处理（不给桥）
+
 // 主进程经 additionalArguments 注入的后端地址（端口是启动时实际分配的，
 // 打包态默认 5269，冲突自动降级）。同步可读，供渲染层 api.js 首选。
 const apiBaseArg = process.argv.find((a) => a.startsWith('--checkba-api-base='))
@@ -15,7 +63,8 @@ const systemMemoryBytes = systemMemoryArg ? Number(systemMemoryArg.slice('--chec
 const nativeDocxArg = process.argv.find((a) => a.startsWith('--checkba-native-docx-max-bytes='))
 const nativeDocxMaxBytes = nativeDocxArg ? Number(nativeDocxArg.slice('--checkba-native-docx-max-bytes='.length)) : NaN
 
-contextBridge.exposeInMainWorld('checkbaDesktop', {
+// 桥只给主框架（插件 iframe 等子框架里本文件只拿掉 RTCPeerConnection，见上）
+if (inMainFrame) contextBridge.exposeInMainWorld('checkbaDesktop', {
   apiBaseUrl,
   winEmulated,
   systemMemory: {

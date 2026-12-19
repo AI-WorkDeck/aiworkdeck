@@ -8,6 +8,7 @@ export default {
   exitCommitUnconfirmed: "We couldn't confirm the version was saved. Check again before exiting, or cancel to return to the app.",
   exitProjectsTitle: "Review project changes before exiting",
   exitProjectsHint: "Select the projects to save a version of. Changes in the others stay saved on this computer.",
+  exitPluginDataSafe: "Tables in plugins (such as Tabular review) are saved automatically and are not affected by your choice here.",
   exitProjectsChecking: "Checking changes…",
   exitProjectsCommit: "Save Versions and Exit",
   exitProjectsCommitted: "Version saved",

@@ -46,7 +46,7 @@ const editorWith = (stubs = {}) => optionsOf('../../src/components/LibreOfficeEd
 function saveContext(over = {}) {
   return {
     ready: true, file: { id: 5, fileSize: 100 }, projectId: 1,
-    statusKey: 'ready', dirty: false, saving: false,
+    statusKey: 'ready', dirty: false, saving: false, savedThisSession: true,
     backendSaveRetryReady: () => false, $t: k => k, ...over,
   }
 }

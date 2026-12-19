@@ -6,6 +6,7 @@ export default {
   exitCommitUnconfirmed: "Kami tidak dapat memastikan versi telah disimpan. Periksa lagi sebelum keluar, atau batalkan untuk kembali ke aplikasi.",
   exitProjectsTitle: "Tinjau perubahan proyek sebelum keluar",
   exitProjectsHint: "Pilih proyek yang versinya akan disimpan. Perubahan pada proyek lain tetap tersimpan di komputer ini.",
+  exitPluginDataSafe: "Tabel di plugin (seperti Tinjauan Tabel) tersimpan otomatis dan tidak terpengaruh oleh pilihan Anda di sini.",
   exitProjectsChecking: "Memeriksa perubahan…",
   exitProjectsCommit: "Simpan versi dan keluar",
   exitProjectsCommitted: "Versi disimpan",
