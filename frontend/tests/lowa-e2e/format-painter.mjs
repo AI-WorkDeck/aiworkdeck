@@ -116,6 +116,11 @@ try {
   const sourceCaret = async () => { await ok('select_paragraph', { index: 0 }); await ok('collapse_selection', { to: 'start' }) }
   // 从文字左侧外 4px 拖到右侧外 4px：落点在字形里会让首字落在选区外（CI 字体与本机不同时见过）。
   const drag = async ([a, b]) => { await page.mouse.move(a.x - 4, a.y); await page.mouse.down(); await page.mouse.move(b.x + 4, b.y, { steps: 8 }); await page.mouse.up(); await pause(400) }
+  // dev-board#2539: the same drag from right to left. The engine counts clicks itself (VCL: a press within 2 px of
+  // the previous press and less than 500 ms later on the engine's clock is a double click). Pressing the same point
+  // again about 0.6 s later, as the sticky section does on TARGET two, was read as a double click on Windows now and
+  // then: Writer selected the word "TARGET" and the painter painted only that word.
+  const dragBack = async ([a, b]) => { await page.mouse.move(b.x + 4, b.y); await page.mouse.down(); await page.mouse.move(a.x - 4, a.y, { steps: 8 }); await page.mouse.up(); await pause(400) }
 
   // dev-board#2196: Writer drops mouse moves while the engine is busy (a slow first-time job early in a
   // session), turning the first drag of a session into a click. Warm up with a plain drag-select first,
@@ -135,7 +140,7 @@ try {
   await drag(spans[0])
   check('word: painter exits after one paint', (await painter()) === false)
   check('word: cursor back after one paint', !(await brushCursor()))
-  await drag(spans[1])
+  await dragBack(spans[1])
   let bytes = await exportBytes('format-painter-once.docx')
   let p1 = await docxPara(bytes, 1), p2 = await docxPara(bytes, 2)
   check('word: target 1 got bold + red + centred (character and paragraph format)', p1.bold && p1.color === 'FF0000' && p1.jc === 'center', p1)
