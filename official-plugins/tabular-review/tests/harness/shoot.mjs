@@ -47,6 +47,13 @@ const SCENES = {
   // AI 一格也没标需核对时点“需核对”：空表要说清为什么（film r1 #12）
   checkempty: { scene: 'done', params: { nocheck: '1' }, act: async (f) => { await f.click('[data-chip="c:check"]') } },
   exportmenu: { scene: 'done', act: async (f) => { await f.click('[data-act="export"]') } },
+  // film r2：问题栏展开「加一列」（表单在栏底，任何窗口高度下都看得见，#14）；筛选「需核对」时的导出菜单（行与格子的单位，#17）
+  questions: { scene: 'done', act: async (f) => {
+    await f.click('[data-act="questions"]'); await sleep(200)
+    await f.click('[data-act="addColOpen"]'); await sleep(200)
+    await f.type('#nc-name', (await f.evaluate(() => document.documentElement.lang)).startsWith('zh') ? '违约金' : 'Liquidated damages')
+  } },
+  exportfiltered: { scene: 'done', act: async (f) => { await f.click('[data-chip="c:check"]'); await sleep(200); await f.click('[data-act="export"]') } },
   signedout: { scene: 'signedout' },
   partial: { scene: 'done', act: async (f) => {
     const id = await f.evaluate(() => { const m = document.querySelector('.fmeta.warn'); return m && m.closest('tr').dataset.row })
@@ -91,12 +98,16 @@ page.on('pageerror', (e) => problems.push('page: ' + e.message))
 page.on('console', (m) => { if (m.type() === 'error') problems.push('console: ' + m.text()) })
 page.on('requestfailed', (r) => problems.push('request failed: ' + r.url()))
 const names = []
+// TR_HEIGHTS=900,700 另拍矮窗口（文件名带 -700）；TR_PAIRS=light-zh,dark-en 只拍这几种主题 × 语言
+const pairs = process.env.TR_PAIRS ? new Set(process.env.TR_PAIRS.split(',')) : null
 for (const [name, spec] of Object.entries(SCENES)) {
   for (const theme of ['light', 'dark']) {
     for (const lang of (process.env.TR_LANGS || 'zh,en').split(',')) {
-      const file = name + '-' + theme + '-' + lang + '.png'
+     for (const height of (process.env.TR_HEIGHTS || '900').split(',').map(Number)) {
+      const file = name + '-' + theme + '-' + lang + (height !== 900 ? '-' + height : '') + '.png'
       if (only && !file.includes(only)) continue
-      await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 })
+      if (pairs && !pairs.has(theme + '-' + lang)) continue
+      await page.setViewport({ width: 1440, height, deviceScaleFactor: 1 })
       await page.goto(base + '?' + new URLSearchParams(Object.assign({ scene: spec.scene, theme, lang }, spec.params || {})), { waitUntil: 'load' })
       let frame = null
       for (let i = 0; i < 150 && !frame; i++) { frame = page.frames().find((f) => f.url().includes('/web/index.html')); if (!frame) await sleep(100) }
@@ -108,6 +119,7 @@ for (const [name, spec] of Object.entries(SCENES)) {
       await sleep(600)
       await page.screenshot({ path: path.join(OUT, file) })
       names.push(file)
+     }
     }
   }
 }
