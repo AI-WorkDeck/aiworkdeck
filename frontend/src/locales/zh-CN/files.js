@@ -136,7 +136,7 @@ export default {
   filterByTag: '按标签筛选',
   tagMatchAll: '同时包含所选标签',
   tagRemoveFilter: '移除标签筛选：{name}',
-  tagEmptyHint: '还没有标签。右键文件，选择“管理标签”即可添加。',
+  tagEmptyHint: "还没有标签。右键文件选“管理标签”添加。",
   tagLoading: '正在加载标签…',
   tagLoadFailed: '标签加载失败',
   tagViewFolders: '文件夹',

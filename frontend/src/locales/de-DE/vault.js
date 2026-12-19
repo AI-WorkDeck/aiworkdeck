@@ -3,7 +3,7 @@
 
 export default {
   tabName: 'Team-Wissensdatenbank',
-  railLabel: 'Team-Wissensdatenbank',
+  railLabel: "Wissen",
   teamVault: 'Team-Wissensdatenbank',
   newNote: 'Neue Notiz',
   newFolder: 'Neuer Ordner',

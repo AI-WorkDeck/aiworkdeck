@@ -288,6 +288,8 @@ export default {
   "createFolderDesc": "Pilih lokasi dan buat folder baru untuk memulai dari awal",
   "busyOpeningProject": "Membuka proyek…",
   "busyOpeningFolder": "Membuka folder…",
+  "busyOpeningFolderSlow": "Menyiapkan folder dan riwayat versi… ({seconds} dtk)",
+  "busyEnteringWorkbench": "Membuka ruang kerja…",
   "busyCreatingProject": "Membuat proyek…",
   "projectNamePlaceholder": "Masukkan nama proyek",
   "creatingEllipsis": "Membuat…",

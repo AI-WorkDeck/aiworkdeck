@@ -136,7 +136,7 @@ export default {
   filterByTag: 'Filter by Tag',
   tagMatchAll: 'Contains all selected tags',
   tagRemoveFilter: 'Remove tag filter: {name}',
-  tagEmptyHint: 'No tags yet. Right-click a file and choose “Manage Tags” to add one.',
+  tagEmptyHint: "No tags yet. Right-click a file to add one.",
   tagLoading: 'Loading tags…',
   tagLoadFailed: 'Could not load tags',
   tagViewFolders: 'Folders',

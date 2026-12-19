@@ -3,7 +3,7 @@
 
 export default {
   tabName: 'Βάση γνώσεων ομάδας',
-  railLabel: 'Βάση γνώσεων ομάδας',
+  railLabel: "Γνώση",
   teamVault: 'Βάση γνώσεων ομάδας',
   newNote: 'Νέα σημείωση',
   newFolder: 'Νέος φάκελος',

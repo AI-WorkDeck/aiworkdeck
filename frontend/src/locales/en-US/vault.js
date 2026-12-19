@@ -3,7 +3,7 @@
 
 export default {
   tabName: 'Team Vault',
-  railLabel: 'Team Vault',
+  railLabel: "Vault",
   teamVault: 'Team Vault',
   newNote: 'New Note',
   newFolder: 'New Folder',

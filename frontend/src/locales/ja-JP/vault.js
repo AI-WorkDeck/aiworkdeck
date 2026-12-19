@@ -3,7 +3,7 @@
 
 export default {
   tabName: 'チームナレッジベース',
-  railLabel: 'チームナレッジベース',
+  railLabel: "知識庫",
   teamVault: 'チームナレッジベース',
   newNote: '新規ノート',
   newFolder: '新規フォルダ',

@@ -123,8 +123,8 @@ test('收起（hidden 偏好）只把浮球贴到边缘，把手可见，点一�
   assert.equal(h.ball().hidden, true, '收起后浮球本体不占正文')
   assert.equal(h.dock().hidden, false, '收起不是消失：边缘必须留着把手')
   assert.equal(h.dock().tagName, 'BUTTON', '把手是真按钮，键盘也够得着')
-  assert.ok(h.dock().classList.contains('left'), '没拖过的浮球在左下，把手也在左边')
-  assert.equal(h.dock().style.right, '')
+  assert.ok(h.dock().classList.contains('right'), '没拖过的浮球在右下，把手也在右边')
+  assert.equal(h.dock().style.right, '18px')
   assert.ok(h.dock().title.includes('展开 AI 审校浮球'), h.dock().title)
   assert.ok(h.dock().title.includes('1 条提示'), '收起态也能看到有几条')
   assert.ok(h.dock().classList.contains('has'))
@@ -149,7 +149,7 @@ test('把手跟着浮球所在那一侧：拖到右边再收起就吸右边，�
   assert.equal(h.dock().style.right, '18px', '右侧那一条留给引擎的纵向滚动条')
   assert.equal(h.dock().style.top, '282px', '纵向对着浮球的中线（290 + (32 - 48) / 2）')
   h.state({ hidden: false })
-  assert.equal(h.ball().style.left, '948px', '展开后回到原来的位置')
+  assert.equal(h.ball().style.left, '934px', '展开后回到原来的位置')
   assert.equal(h.ball().style.top, '290px')
 })
 
@@ -158,7 +158,7 @@ test('浮球可拖、松手靠边吸附、位置按用户键落 localStorage；�
   // jsdom 里元素的 getBoundingClientRect 恒为 0，所以按下点即抓取偏移量。
   h.drag([10, 10], [520, 300])
   assert.equal(h.ball().style.top, '290px')
-  assert.equal(h.ball().style.left, '948px', '松手吸到最近的一边（1024 宽视口的右侧）')
+  assert.equal(h.ball().style.left, '934px', '松手吸到最近的一边（1024 宽视口的右侧，让开滚动条）')
   const saved = JSON.parse(h.dom.window.localStorage.getItem('awd_inline_review_layout_x'))
   assert.equal(saved.y, 290)
   h.open().click(); await Promise.resolve()
@@ -173,7 +173,7 @@ test('视口变小后浮球仍在可见范围内并留在原来那一边', async
   h.drag([10, 10], [520, 300])
   h.dom.window.innerWidth = 500; h.dom.window.innerHeight = 360
   h.dom.window.dispatchEvent(new h.dom.window.Event('resize'))
-  assert.equal(h.ball().style.left, '424px')
+  assert.equal(h.ball().style.left, '410px')
   assert.equal(h.ball().style.top, '290px')
 })
 

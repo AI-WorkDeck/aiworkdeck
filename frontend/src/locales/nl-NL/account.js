@@ -288,6 +288,8 @@ export default {
   "createFolderDesc": "Kies een locatie en maak een nieuwe map om vanaf het begin te starten",
   "busyOpeningProject": "Project wordt geopend…",
   "busyOpeningFolder": "Map wordt geopend…",
+  "busyOpeningFolderSlow": "Map en versiegeschiedenis worden voorbereid… ({seconds} s)",
+  "busyEnteringWorkbench": "Werkruimte wordt geopend…",
   "busyCreatingProject": "Project wordt gemaakt…",
   "projectNamePlaceholder": "Voer een projectnaam in",
   "creatingEllipsis": "Wordt gemaakt…",

@@ -3,7 +3,7 @@
 
 export default {
   tabName: 'Ekip Bilgi Bankası',
-  railLabel: 'Ekip Bilgi Bankası',
+  railLabel: "Bilgi",
   teamVault: 'Ekip Bilgi Bankası',
   newNote: 'Yeni Not',
   newFolder: 'Yeni Klasör',

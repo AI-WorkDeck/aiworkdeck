@@ -288,6 +288,8 @@ export default {
   "createFolderDesc": "選擇儲存位置並新增一個資料夾，從空白開始工作",
   "busyOpeningProject": "正在開啟專案…",
   "busyOpeningFolder": "正在開啟資料夾…",
+  "busyOpeningFolderSlow": "正在準備資料夾與版本記錄…（{seconds} 秒）",
+  "busyEnteringWorkbench": "正在進入工作台…",
   "busyCreatingProject": "正在建立專案…",
   "projectNamePlaceholder": "請輸入專案名稱",
   "creatingEllipsis": "建立中...",

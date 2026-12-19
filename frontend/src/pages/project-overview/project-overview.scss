@@ -137,7 +137,7 @@ $color-accent: var(--awd-mint); // Mint Green
   display: block;
   /* C43 follow-up: the case name keeps its width (capped) while the chip and the meta give way */
   flex: 0 0 auto;
-  max-width: 12em;
+  max-width: 18em;
   min-width: 0;
   @include text-ellipsis;
   /* D16：衬线只留给品牌字标与欢迎页大标题；顶栏项目名 / 全部项目用界面无衬线 */
@@ -232,7 +232,7 @@ $color-accent: var(--awd-mint); // Mint Green
   &:focus-visible { outline: var(--awd-focus-width) solid var(--awd-accent-text); outline-offset: var(--awd-focus-offset); }
 }
 .project-name-edit {
-  max-width: 320px;
+  max-width: 360px;
   height: var(--awd-panel-row-h);
   box-sizing: border-box;
   line-height: calc(var(--awd-panel-row-h) - 2px);
@@ -459,12 +459,14 @@ $color-accent: var(--awd-mint); // Mint Green
   display: none;
 }
 
-/* C43 follow-up: above 1360 px the case name holds its width so the meta (and the lead's name) give way in order;
-   on a cramped header (≤1500 px, or the Windows menu bar) it is capped shorter. In compact mode there is no meta,
-   so the name shrinks as before and a narrow window never overflows. */
+/* C43 follow-up / dev-board#2552: above 1360 px the case name holds its width so the meta (and the lead's name)
+   give way in order; at <=1500 px keep a readable cap instead of crushing to 9em, and let solo local headers
+   (no collab chip or lead) use the open space cleanly up to 24em. */
 @media (max-width: 1500px) {
-  .project-name { max-width: 9em; }
+  .project-name { max-width: 15em; }
 }
+
+.project-info.is-solo-header .project-name { max-width: 24em; }
 
 .compact-mode .project-title-row { min-width: 0; }
 .compact-mode .project-name { flex-shrink: 1; }

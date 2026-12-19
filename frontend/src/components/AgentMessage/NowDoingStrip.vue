@@ -4,7 +4,7 @@
   <!-- 「正在做什么」常驻条（用户控制 6）：轮次在跑时钉在输入框上方的一行。
        只陈述、不打断：不弹窗、不抢焦点、不进 aria-live（每秒一跳的秒数会把读屏刷爆）。
        刻意只放信息不放控件：停止/暂停集中在输入区，同一类操作只留一处入口。 -->
-  <div v-if="active" class="now-doing-strip" :aria-label="t('chat.nowDoing')">
+  <div v-if="active && !duplicateThinking" class="now-doing-strip" :aria-label="t('chat.nowDoing')">
     <span class="now-doing-dot" aria-hidden="true"></span>
     <span class="now-doing-activity">{{ activity }}</span>
     <span v-if="progress" class="now-doing-progress">{{ progress }}</span>
@@ -22,7 +22,9 @@ const props = defineProps({
   // 轮次在跑（ChatInterface.isStreaming，单一来源）
   active: { type: Boolean, default: false },
   // 当前在写的助手气泡；切回后台仍在跑的会话时可能暂时没有
-  bubble: { type: Object, default: null }
+  bubble: { type: Object, default: null },
+  // 用户是否贴在底部看当前气泡：若线程里 ThinkingCard 已在计时且无工具/待办，不重复再画一条「思考中」
+  followLatest: { type: Boolean, default: true }
 })
 
 // 秒表从本条出现时起算：插话会另起助手段，按气泡算会在用户插话那一刻归零。
@@ -55,6 +57,18 @@ const activity = computed(() => runningTool.value
   : t('chat.nowDoingThinking'))
 
 const todos = computed(() => (props.bubble && Array.isArray(props.bubble.planTodos)) ? props.bubble.planTodos : [])
+const bubbleActivelyThinking = computed(() => {
+  const b = props.bubble
+  if (!b) return false
+  if (b.thinking && b.thinking.status === 'thinking') return true
+  const procs = Array.isArray(b.processes) ? b.processes : []
+  return procs.some(proc => (proc.items || []).some(item => item.type === 'thinking' && item.status === 'thinking'))
+})
+// dev-board#2520：气泡内的 ThinkingCard 已经在显示「思考中… N 秒」且无工具/步骤进展时，
+// 不在输入框上方重复画第二条「• 思考中 0:N」。
+const duplicateThinking = computed(() =>
+  props.followLatest && !runningTool.value && !todos.value.length && bubbleActivelyThinking.value
+)
 const progress = computed(() => todos.value.length
   ? t('chat.nowDoingProgress', { done: todos.value.filter(todo => todo.status === 'completed').length, total: todos.value.length })
   : '')

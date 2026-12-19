@@ -125,7 +125,7 @@ export default {
   "filterByTag": "按標籤篩選",
   "tagMatchAll": "同時包含所選標籤",
   "tagRemoveFilter": "移除標籤篩選：{name}",
-  "tagEmptyHint": "還沒有標籤。右鍵檔案，選擇「管理標籤」即可新增。",
+  "tagEmptyHint": "還沒有標籤。右鍵檔案選「管理標籤」新增。",
   "tagLoading": "正在載入標籤…",
   "tagLoadFailed": "標籤載入失敗",
   "tagViewFolders": "資料夾",

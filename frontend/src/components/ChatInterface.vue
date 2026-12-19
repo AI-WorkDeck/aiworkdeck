@@ -671,13 +671,12 @@
                     </view>
                  </view>
                  <view class="composer-actions">
-                    <view v-if="isStreaming" class="follow-mode" @tap="toggleFollowUpMode">
+                    <view v-if="isStreaming && inputPrompt.trim()" class="follow-mode" @tap="toggleFollowUpMode">
                        {{ followUpMode === 'steer' ? $t('chat.followUpSteer') : $t('chat.followUpQueue') }}
                     </view>
-                    <view v-if="isStreaming" class="alternate-send" @tap="handleSubmit(followUpMode === 'steer' ? 'queue' : 'steer')">
+                    <view v-if="isStreaming && inputPrompt.trim()" class="alternate-send" @tap="handleSubmit(followUpMode === 'steer' ? 'queue' : 'steer')">
                        {{ followUpMode === 'steer' ? $t('chat.queueInstead') : $t('chat.steerInstead') }}
                     </view>
-                    <button :title="pausePending ? $t('chat.pausePending') : $t('chat.pauseRun')" v-if="isStreaming" type="button" class="pause-btn" :class="{ 'is-pending': pausePending }" :aria-label="$t('chat.pauseRun')" :disabled="pausePending" @click="handlePause"><text>❚❚</text></button>
                     <button :title="$t('chat.stop')" v-if="isStreaming" type="button" class="stop-btn" :aria-label="$t('chat.stop')" @click="handleAbort"><text>■</text></button>
                     <button :title="$t('chat.sendAria')" type="button" class="send-btn" :class="{ disabled: !inputPrompt.trim() || isUploadingPasted }" :aria-label="$t('chat.sendAria')" @click="handleSubmit(followUpMode)">
                        <text class="send-icon">↑</text>
@@ -734,32 +733,32 @@
              </view>
           </view>
        </view>
-       <!-- NEW: File Changes & Token Usage Bar (Always visible) -->
-       <view class="status-bar-row">
+       <!-- File Changes & Token Usage Bar (dev-board#2520: hide 0-count noise) -->
+       <view v-if="modifiedFiles.length > 0 || createdFiles.length > 0 || legacyFileChanges.length > 0 || (tokenUsage && tokenUsage.totalTokens > 0)" class="status-bar-row">
            <!-- Left: File Changes -->
            <view class="status-bar-left">
                <!-- Modified Files -->
-                <view class="status-btn-wrapper">
-                    <view class="status-btn modified" :class="{ empty: modifiedFiles.length === 0 }" @tap.stop="modifiedFiles.length > 0 ? toggleModifiedPopup() : null">
+                <view v-if="modifiedFiles.length > 0" class="status-btn-wrapper">
+                    <view class="status-btn modified" @tap.stop="toggleModifiedPopup()">
                         <svg class="status-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
                         <text class="status-btn-label">{{ $t('chat.modifiedCount', { count: modifiedFiles.length }) }}</text>
                     </view>
-                   <view v-if="showModifiedPopup && modifiedFiles.length > 0" class="status-popup up">
+                   <view v-if="showModifiedPopup" class="status-popup up">
                        <view v-for="(f, i) in modifiedFiles" :key="i" class="status-popup-item" @tap.stop="handleOpenFile(f)">
                            <image src="/static/document.png" class="file-icon-mini"/>
                            <text class="file-name-text">{{ fileChangeLabel(f) }}</text>
                        </view>
                    </view>
-                   <view v-if="showModifiedPopup && modifiedFiles.length > 0" class="popup-mask-transparent" @tap.stop="showModifiedPopup = false"></view>
+                   <view v-if="showModifiedPopup" class="popup-mask-transparent" @tap.stop="showModifiedPopup = false"></view>
                </view>
 
                <!-- New Files -->
-               <view class="status-btn-wrapper">
-                   <view class="status-btn created" :class="{ empty: createdFiles.length === 0 }" @tap.stop="createdFiles.length > 0 ? toggleNewPopup() : null">
+               <view v-if="createdFiles.length > 0" class="status-btn-wrapper">
+                   <view class="status-btn created" @tap.stop="toggleNewPopup()">
                        <svg class="status-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
                        <text class="status-btn-label">{{ $t('chat.createdCount', { count: createdFiles.length }) }}</text>
                    </view>
-                   <view v-if="showNewPopup && createdFiles.length > 0" class="status-popup up">
+                   <view v-if="showNewPopup" class="status-popup up">
                        <view v-for="(f, i) in createdFiles" :key="i" class="status-popup-item"
                              :draggable="canDragCreatedFile(f, projectId)"
                              @dragstart="handleCreatedFileDragStart($event, f)" @dragend="handleCreatedFileDragEnd"
@@ -768,7 +767,7 @@
                            <text class="file-name-text">{{ fileChangeLabel(f) }}</text>
                        </view>
                    </view>
-                   <view v-if="showNewPopup && createdFiles.length > 0" class="popup-mask-transparent"
+                   <view v-if="showNewPopup" class="popup-mask-transparent"
                          :style="{ pointerEvents: draggingCreatedFile ? 'none' : '' }" @tap.stop="showNewPopup = false"></view>
                </view>
                <view v-if="legacyFileChanges.length" class="status-btn-wrapper">
@@ -801,7 +800,7 @@
                <text v-else class="token-value">{{ $t('chat.tokenUsageLine', { n: tokenUsage.totalTokens.toLocaleString() }) }}</text>
            </view>
        </view>
-       <NowDoingStrip :active="isStreaming" :bubble="nowDoingBubble" />
+       <NowDoingStrip :active="isStreaming" :bubble="nowDoingBubble" :follow-latest="followLatest" />
        <AgentInbox
          :items="pendingInbox"
          :stream-ids="inboxStreamIds"
@@ -940,13 +939,12 @@
                 </view>
              </view>
              <view class="composer-actions">
-                <view v-if="isStreaming" class="follow-mode" @tap="toggleFollowUpMode">
+                <view v-if="isStreaming && inputPrompt.trim()" class="follow-mode" @tap="toggleFollowUpMode">
                    {{ followUpMode === 'steer' ? $t('chat.followUpSteer') : $t('chat.followUpQueue') }}
                 </view>
-                <view v-if="isStreaming" class="alternate-send" @tap="handleSubmit(followUpMode === 'steer' ? 'queue' : 'steer')">
+                <view v-if="isStreaming && inputPrompt.trim()" class="alternate-send" @tap="handleSubmit(followUpMode === 'steer' ? 'queue' : 'steer')">
                    {{ followUpMode === 'steer' ? $t('chat.queueInstead') : $t('chat.steerInstead') }}
                 </view>
-                <button :title="pausePending ? $t('chat.pausePending') : $t('chat.pauseRun')" v-if="isStreaming" type="button" class="pause-btn" :class="{ 'is-pending': pausePending }" :aria-label="$t('chat.pauseRun')" :disabled="pausePending" @click="handlePause"><text>❚❚</text></button>
                 <button :title="$t('chat.stop')" v-if="isStreaming" type="button" class="stop-btn" :aria-label="$t('chat.stop')" @click="handleAbort"><text>■</text></button>
                 <button :title="$t('chat.sendAria')" type="button" class="send-btn" :class="{ disabled: !inputPrompt.trim() || isUploadingPasted }" :aria-label="$t('chat.sendAria')" @click="handleSubmit(followUpMode)">
                    <text class="send-icon">↑</text>

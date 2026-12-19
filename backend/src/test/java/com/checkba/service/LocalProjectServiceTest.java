@@ -1017,4 +1017,25 @@ class LocalProjectServiceTest {
         assertFalse(LocalProjectService.isIgnoredWatchPath(root, root.resolve("sub/合同.docx")));
         assertFalse(LocalProjectService.isIgnoredWatchPath(root, null));
     }
+
+    @Test
+    void openLocalFolderLogsPerStageTimingBreakdown(@TempDir Path folder) throws Exception {
+        Files.writeString(folder.resolve("合同.docx"), "x");
+        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(LocalProjectService.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender = new ch.qos.logback.core.read.ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            svc.openLocalFolder(folder.toString(), false, null, null, 1L);
+            String joined = appender.list.stream()
+                    .map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage)
+                    .collect(java.util.stream.Collectors.joining("\n"));
+            assertTrue(joined.contains("resolveMs=") && joined.contains("importMs=")
+                    && joined.contains("baselineMs=") && joined.contains("watchMs=") && joined.contains("totalMs="),
+                    "openLocalFolder must log per-stage timings (dev-board#2549), got: " + joined);
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+    }
 }

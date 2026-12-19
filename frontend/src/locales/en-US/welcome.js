@@ -17,7 +17,7 @@ export default {
   recentCurrent: 'Current project',
   recentUpdated: 'Modified {date}',
   guideStart: 'Get started with AI WorkDeck',
-  guideStartDesc: 'The onboarding flow on our website: create a project, add materials, let AI draft.',
+  guideStartDesc: "Create a project, add materials, and let AI draft.",
   guideAiEdit: 'Let AI revise a document',
   guideAiEditDesc: 'See how lawyers use it to revise contracts, draft filings and check materials.',
   guidePlugin: 'Install your first plugin',

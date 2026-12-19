@@ -3,7 +3,7 @@
 
 export default {
   tabName: 'Cơ sở tri thức nhóm',
-  railLabel: 'Cơ sở tri thức nhóm',
+  railLabel: "Tri thức",
   teamVault: 'Cơ sở tri thức nhóm',
   newNote: 'Ghi chú mới',
   newFolder: 'Thư mục mới',

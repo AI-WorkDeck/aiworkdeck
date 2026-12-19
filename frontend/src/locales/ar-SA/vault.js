@@ -3,7 +3,7 @@
 
 export default {
   tabName: 'قاعدة معرفة الفريق',
-  railLabel: 'قاعدة معرفة الفريق',
+  railLabel: "المعرفة",
   teamVault: 'قاعدة معرفة الفريق',
   newNote: 'ملاحظة جديدة',
   newFolder: 'مجلد جديد',

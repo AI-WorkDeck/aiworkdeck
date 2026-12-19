@@ -288,6 +288,8 @@ export default {
   "createFolderDesc": "اختر موقعًا وأنشئ مجلدًا جديدًا للبدء من الصفر",
   "busyOpeningProject": "جارٍ فتح المشروع…",
   "busyOpeningFolder": "جارٍ فتح المجلد…",
+  "busyOpeningFolderSlow": "جارٍ تجهيز المجلد وسجل الإصدارات… ({seconds} ث)",
+  "busyEnteringWorkbench": "جارٍ فتح مساحة العمل…",
   "busyCreatingProject": "جارٍ إنشاء المشروع…",
   "projectNamePlaceholder": "أدخل اسم المشروع",
   "creatingEllipsis": "جارٍ الإنشاء…",

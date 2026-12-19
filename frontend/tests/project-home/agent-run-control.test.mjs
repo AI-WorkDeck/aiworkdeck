@@ -169,10 +169,10 @@ test('任何终态事件都清掉「正在暂停」；user_pause 走既有「继
   assert.match(hint, /t\('chat\.continueHintPausedGeneric'\)/, '原因未知（切回会话的 run_state）不猜成步数上限')
 })
 
-test('暂停键紧挨停止键（两处输入区都有），正在暂停时禁用并显示提示条', () => {
-  const pairs = CI.match(/class="pause-btn"[^\n]*\n\s*<button[^\n]*class="stop-btn"/g) || []
-  assert.equal(pairs.length, 2, '空会话与有消息两套输入区都要有暂停键')
-  assert.match(CI, /:disabled="pausePending"/)
+test('思考态输入区只保留一个清楚的停止键（两处输入区一致），暂停中仍显示提示条（dev-board#2520）', () => {
+  const stops = CI.match(/<button[^\n]*class="stop-btn"/g) || []
+  assert.equal(stops.length, 2, '空会话与有消息两套输入区各有一个停止键')
+  assert.equal((CI.match(/class="pause-btn"/g) || []).length, 0, '不再并排渲染易与停止键混淆的暂停方块键')
   assert.match(CI, /v-if="isStreaming && pausePending"[^>]*>\s*<text class="link-hint">\{\{ \$t\('chat\.pausePending'\) \}\}/)
 })
 

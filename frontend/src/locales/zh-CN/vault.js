@@ -4,7 +4,7 @@
 
 export default {
   tabName: '团队知识库',
-  railLabel: '团队知识库',
+  railLabel: "知识库",
   teamVault: '团队知识库',
   newNote: '新建笔记',
   newFolder: '新建文件夹',
