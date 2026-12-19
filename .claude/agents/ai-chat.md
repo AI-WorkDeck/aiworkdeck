@@ -73,9 +73,9 @@ enforcement 段的 Language 行对所有界面语言同一口径：默认用界�
 
 PLAN（「计划并确认」）此前只靠提示词禁止调用工具，工具表与 AGENT 相同，DeepSeek/Qwen 都实测直接改了文件。现在 `AgentOrchestrator` 在 PLAN 轮次把工具表裁成 `ToolRegistry.isReadOnlyTool`（内置 access=READ 且非插件 JAR；声明式插件生效档位 read；MCP 与 JAR `@Tool` 一律不算），原生与 XML 两条分发路径在确认闸之前再拒一次（`PLAN_MODE_TOOL_REFUSAL`，不执行）。批准走计划卡「执行」→ 以 AGENT 另起一轮；破坏性确认卡的重放不受 PLAN 限制（那张卡本身就是用户的逐项确认，且只会在 AGENT 轮次产生）。前端 `ChatInterface.vue` 的问题卡回答与「继续」按上一轮实际发出的模式（`continuationMode()`）回发，否则「执行」后的续轮会落回输入框的 PLAN、什么都写不了。回归 `AgentOrchestratorPlanModeToolGateTest`、`eval/ReadOnlyToolsTest`、`frontend/tests/project-home/plan-continuation-mode.test.mjs`。
 
-**用户本句说「不改文件」同样只读（dev-board#2531）**：`AgentOrchestrator.forbidsEdits` 认「先不要改文件 / 不改文档 / 别动合同 / 不做任何修改 / don't edit the document yet / don't make any changes」——宾语必须是文件/文档类且就是分句结尾；「不要修改第3条以外的内容」「不要改其他条款」是限定范围，同句提到修订/批注/track changes 也不算（那是要改，只是换方式）。成立时 `readOnlyTurn` 与 PLAN 同一套裁剪与分发拒绝，回模型 `NO_EDIT_TOOL_REFUSAL`；`claimsUnexecutedEdit` 也不再把这类句子当修改请求催模型「真正执行」。只看本句，下一条消息说「改吧」照常写。实录：Kimi K3 先答「未改动文档」，又写了 28 处修订。回归 `AgentOrchestratorNoEditTurnTest`。
+**用户本句说「不改文件」时不动既有文件（dev-board#2531）**：`AgentOrchestrator.forbidsEdits` 认「先不要改文件 / 不改文档 / 别动合同 / 这份文件先不要动 / 先不要修改，列出问题 / 不做任何修改 / don't edit the document yet / no edits / without editing the document」。「不改 + 文件类宾语」须是分句结尾（「不要修改第3条以外的内容」不算）；同一条消息里别处还有明确的改动动作（`POSITIVE_EDIT`：改成/替换/另存/调整/用修订/加批注…，「对方说不改合同，你把第三条改成30天」）也不算。成立时只摘掉、只拒绝**改动或删除既有文件**的工具（`ToolRegistry.changesExistingFiles`：内置 fileEffect=MODIFIED 或 DESTRUCTIVE；插件 JAR / MCP / 非只读声明式插件按会改算；另加 `text_find_replace` 与 overwrite 的 `write_file`），回模型 `NO_EDIT_TOOL_REFUSAL`；计划、记忆、事项、`doc_review_full_text`、子任务、新建文件照常可用。`claimsUnexecutedEdit` 也不把这类句子当修改请求。只看本句，下一条说「改吧」照常写。实录：Kimi K3 先答「未改动文档」，又写了 28 处修订。回归 `AgentOrchestratorNoEditTurnTest`、`eval/ReadOnlyToolsTest.noEditTurnsBlockOnlyToolsThatChangeExistingFiles`。
 
-**「列事项」纠正不跨分句（dev-board#2532）**：`LIST_REQUEST` 的名词与「列出/有哪些」之间不跨逗号、分号、冒号、顿号；开着文档时只认事项/日程/待办（「期限」「任务」多半是条款）。此前「审阅许可范围、地域、期限和分许可条款，列出不一致的地方」命中，答完又追出一段「没有查询事项的工具」。
+**「列事项」纠正不跨分句（dev-board#2532）**：`LIST_REQUEST` 的名词与「列出/有哪些」之间不跨逗号、分号、冒号、顿号；开着文档时命中片段里带「合同/协议/条款/第X条」等条款词的不算（`asksForItemList`）。此前「审阅许可范围、地域、期限和分许可条款，列出不一致的地方」命中，答完又追出一段「没有查询事项的工具」。
 
 ## 模型自写的工具结果不放行（dev-board#1975 / #1981）
 

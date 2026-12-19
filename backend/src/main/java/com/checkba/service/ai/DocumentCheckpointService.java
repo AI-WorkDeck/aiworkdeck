@@ -194,6 +194,9 @@ public class DocumentCheckpointService {
         if (outcome.restored().isEmpty()) {
             return "Error: 快照恢复失败：" + String.join("；", failures);
         }
+        // 全部恢复成功即清快照（与 restoreForUser 一致）：否则之后点「撤销本次 AI 修改」会再写回一次，
+        // 把恢复之后的手动修改也抹掉；本轮再改会在恢复后的内容上重新建快照（dev-board#2531 复审）
+        if (failures.isEmpty()) clearForNewRun(conversationId);
         String names = outcome.restored().stream()
                 .map(n -> "《" + n + "》")
                 .collect(java.util.stream.Collectors.joining("、"));

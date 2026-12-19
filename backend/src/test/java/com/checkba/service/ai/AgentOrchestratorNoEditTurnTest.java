@@ -59,6 +59,11 @@ class AgentOrchestratorNoEditTurnTest {
     private ToolRegistry toolRegistry;
     private DocumentCheckpointService checkpoints;
     private AgentOrchestrator orchestrator;
+    private XmlToolCallParser parser;
+    private ProjectAiMessageService messageService;
+    private ContextAssemblerService assembler;
+    private SkillRouter skillRouter;
+    private SseEmitterService sse;
     private List<String> sseEvents;
     private List<String> sseData;
 
@@ -91,20 +96,20 @@ class AgentOrchestratorNoEditTurnTest {
         chatModelFactory = mock(ChatModelFactory.class);
         sseEvents = new CopyOnWriteArrayList<>();
         sseData = new CopyOnWriteArrayList<>();
-        SseEmitterService sse = mock(SseEmitterService.class);
+        sse = mock(SseEmitterService.class);
         doAnswer(inv -> {
             sseEvents.add(inv.getArgument(1));
             sseData.add(String.valueOf((Object) inv.getArgument(2)));
             return null;
         }).when(sse).send(any(), any(), any());
 
-        ProjectAiMessageService messageService = mock(ProjectAiMessageService.class);
+        messageService = mock(ProjectAiMessageService.class);
         when(messageService.listByConversationId(any()))
                 .thenReturn(List.of(mock(ProjectAiMessage.class), mock(ProjectAiMessage.class)));
         when(messageService.countByConversationId(any())).thenReturn(2L);
         when(messageService.upsertAssistantMessage(any(), any(), any(), any(), any())).thenReturn(1L);
 
-        ContextAssemblerService assembler = mock(ContextAssemblerService.class);
+        assembler = mock(ContextAssemblerService.class);
         when(assembler.assemble(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenAnswer(inv -> new ArrayList<ChatMessage>(List.of(SystemMessage.from("system"), UserMessage.from("u"))));
 
@@ -114,24 +119,30 @@ class AgentOrchestratorNoEditTurnTest {
                 ToolSpecification.builder().name(WRITE).description("write").build()));
         when(toolRegistry.resolve(anyString())).thenReturn(java.util.Optional.empty());
         when(toolRegistry.isReadOnlyTool(READ)).thenReturn(true);
+        when(toolRegistry.changesExistingFiles(WRITE)).thenReturn(true);
+        when(toolRegistry.changesExistingFiles("doc_restore_checkpoint")).thenReturn(true);
         when(toolRegistry.hasTool(anyString())).thenReturn(true);
         when(toolRegistry.requiresConfirmation("doc_restore_checkpoint")).thenReturn(true);
         when(toolRegistry.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
 
-        SkillRouter skillRouter = mock(SkillRouter.class);
+        skillRouter = mock(SkillRouter.class);
         when(skillRouter.visibleTools(any(), any())).thenAnswer(inv -> inv.getArgument(1));
         when(skillRouter.activeSkill(any())).thenReturn(java.util.Optional.empty());
-        XmlToolCallParser parser = mock(XmlToolCallParser.class);
+        parser = mock(XmlToolCallParser.class);
         when(parser.containsToolCall(any())).thenReturn(false);
 
-        AiContextProperties contextProperties = new AiContextProperties();
         checkpoints = mock(DocumentCheckpointService.class);
-        orchestrator = new AgentOrchestrator(
+        orchestrator = build(checkpoints);
+    }
+
+    private AgentOrchestrator build(DocumentCheckpointService checkpointService) {
+        AiContextProperties contextProperties = new AiContextProperties();
+        return new AgentOrchestrator(
                 chatModelFactory, messageService, sse, mock(TokenUsageService.class), assembler,
                 toolRegistry, skillRouter, parser, mock(MemoryPipelineService.class),
                 mock(ProjectFileService.class), mock(EditorBridgeService.class),
                 mock(ConversationFileChangeService.class), mock(TodoListService.class),
-                checkpoints, new AgentRunStateService(
+                checkpointService, new AgentRunStateService(
                         mock(com.checkba.repository.AgentRunRecordRepository.class),
                         mock(com.checkba.service.telemetry.TelemetryTurnTracker.class)),
                 mock(com.checkba.version.WorkSessionService.class), new AiFailoverProperties(),
@@ -163,14 +174,19 @@ class AgentOrchestratorNoEditTurnTest {
     @ParameterizedTest
     @ValueSource(strings = {EP08, "先不要改文件", "不改文档，只列问题。", "先别动合同，等我确认", "请勿修改原文",
             "这次不做任何修改，只给意见", "Review it against the memo. Don't edit the document yet.",
-            "Please do not modify the file.", "Don't make any changes for now"})
+            "Please do not modify the file.", "Don't make any changes for now",
+            "不要改合同，只告诉我需要修订的地方", "先不要改文件，看看对方的修订有哪些问题", "先不要修改，列出问题",
+            "先别动，看看有什么问题", "这份文件先不要动", "这份文件不需要改动。", "Do not edit; just review",
+            "No edits please", "Without editing the document, list the issues"})
     @DisplayName("明确说不改文件的句子：认作只读轮次")
     void explicitNoEditIsRecognised(String message) {
         assertTrue(AgentOrchestrator.forbidsEdits(message), message);
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"不要修改协议第3条以外的内容", "把第3条改成五年，不要改其他条款", "不要直接改原文，用修订模式标出来",
+    @ValueSource(strings = {"对方说不改合同，你帮我把第三条改成30天", "把第3条改成30天，其他不要改动正文", "改完后不要改动原件。",
+            "帮我改一下合同，不要动正文", "只调整格式，不要改正文", "不要改原文件，另存一份修改后的版本",
+            "不要修改协议第3条以外的内容", "把第3条改成五年，不要改其他条款", "不要直接改原文，用修订模式标出来",
             "这里要不要改文件？", "不要改文件名，只改正文里的日期", "Don't change the font, just fix the typo",
             "Do not modify the contract except clause 3", "把期限改成五年", "Don't edit the document without track changes"})
     @DisplayName("限定改动范围、要用修订改、反问——都不是「不改文件」")
@@ -192,6 +208,35 @@ class AgentOrchestratorNoEditTurnTest {
         verify(checkpoints, never()).ensureCheckpoint(any(), any());
         assertTrue(model.lastMessages.stream().anyMatch(m -> m instanceof dev.langchain4j.data.message.ToolExecutionResultMessage t
                 && t.text().equals(AgentOrchestrator.NO_EDIT_TOOL_REFUSAL)), "拒绝说明交回模型");
+    }
+
+    @Test
+    @DisplayName("说了不改文件：计划、记忆、新建文件这类不碰既有文件的工具照常可用（复审 1）")
+    void noEditTurnKeepsToolsThatDoNotTouchExistingFiles() {
+        when(toolRegistry.getAllSpecifications(any(), any())).thenReturn(List.of(
+                ToolSpecification.builder().name(READ).description("read").build(),
+                ToolSpecification.builder().name(WRITE).description("write").build(),
+                ToolSpecification.builder().name("write_docx").description("new file").build(),
+                ToolSpecification.builder().name("todo_write").description("plan").build()));
+        ScriptModel model = run("conv-ne4", "先不要改合同，把意见写成一份备忘录", call("write_docx", "{\"fileName\":\"备忘.docx\"}"),
+                AiMessage.from("备忘录已生成。"));
+        assertTrue(model.offered.get(0).containsAll(List.of("write_docx", "todo_write")), model.offered.get(0).toString());
+        assertFalse(model.offered.get(0).contains(WRITE), model.offered.get(0).toString());
+        verify(toolRegistry, times(1)).execute(eq("write_docx"), any(), any());
+    }
+
+    @Test
+    @DisplayName("XML 兜底路径同口径：说了不改文件，文字调用的写入工具也不执行（复审 6）")
+    void noEditTurnBlocksXmlWritesToo() {
+        when(parser.containsToolCall(org.mockito.ArgumentMatchers.<String>any()))
+                .thenAnswer(inv -> String.valueOf((Object) inv.getArgument(0)).contains(WRITE));
+        when(parser.parse(org.mockito.ArgumentMatchers.<String>any())).thenReturn(List.of(new XmlToolCallParser.ParsedCall(
+                WRITE, "{\"find\":\"三年\"}", WRITE + "(...)", null)));
+        ScriptModel model = run("conv-ne3", EP08, AiMessage.from("<tool_code>" + WRITE + "(find='三年')</tool_code>"),
+                AiMessage.from("未改动文档。"));
+        verify(toolRegistry, never()).execute(eq(WRITE), any(), any());
+        assertTrue(model.lastMessages.stream().anyMatch(m -> m.toString().contains("The user said not to change the file")),
+                "拒绝说明交回模型");
     }
 
     @Test
@@ -233,6 +278,57 @@ class AgentOrchestratorNoEditTurnTest {
     }
 
     @Test
+    @DisplayName("真实快照服务：答「执行」后的重放恢复真的找得到本轮快照并写回")
+    void confirmedRestoreFindsTheSnapshotWithTheRealService() throws Exception {
+        ProjectFileService files = mock(ProjectFileService.class);
+        com.checkba.model.entity.ProjectFile file = new com.checkba.model.entity.ProjectFile();
+        file.setId(1L); file.setName("02-技术许可协议（草稿）.docx"); file.setFilePath("projects/1/02.docx");
+        when(files.getFile(1L)).thenReturn(file);
+        when(files.getFileBytes(1L)).thenReturn("原稿".getBytes());
+        com.checkba.storage.StorageServiceFactory factory = mock(com.checkba.storage.StorageServiceFactory.class);
+        com.checkba.storage.StorageService storage = mock(com.checkba.storage.StorageService.class);
+        when(factory.getStorageService()).thenReturn(storage);
+        when(storage.load(anyString())).thenReturn(new org.springframework.core.io.ByteArrayResource("原稿".getBytes()));
+        EditorBridgeService bridge = mock(EditorBridgeService.class);
+        when(bridge.executeEditorCommand(eq("doc_checkpoint_restore"), any())).thenReturn("{\"success\":true}");
+        DocumentCheckpointService real = new DocumentCheckpointService(files, factory, bridge,
+                new com.fasterxml.jackson.databind.ObjectMapper());
+        orchestrator = build(real);
+        List<String> results = new CopyOnWriteArrayList<>();
+        when(toolRegistry.execute(eq("doc_restore_checkpoint"), any(), any())).thenAnswer(inv -> {
+            String out = real.restore("conv-real");
+            results.add(out);
+            return new ToolRegistry.ToolResult(out, null, !out.startsWith("Error"));
+        });
+        String args = "{\"confirmation\":\"discard_current_turn_changes\",\"reason\":\"用户要求不改\"}";
+        run("conv-real", "把第3条地域补上越南", call("doc_restore_checkpoint", args));
+        real.ensureCheckpoint("conv-real", 1L); // 本轮第一次修改前建的快照
+        String card = null;
+        for (int i = 0; i < sseEvents.size(); i++) if ("ask_user".equals(sseEvents.get(i))) card = sseData.get(i);
+        String id = cn.hutool.json.JSONUtil.parseObj(card).getStr("id");
+        run("conv-real", "<ask_user_answer id=\"" + id + "\">\nQuestion: q\nSelected:\n- 执行\n</ask_user_answer>",
+                AiMessage.from("已恢复。"));
+        assertEquals(1, results.size());
+        assertTrue(results.get(0).startsWith("已将《02-技术许可协议（草稿）.docx》恢复"), results.get(0));
+        verify(storage).save(eq("projects/1/02.docx"), any());
+        assertFalse(real.hasCheckpoint("conv-real"), "恢复成功后清快照，「撤销本次 AI 修改」不会再写回一次");
+    }
+
+    @Test
+    @DisplayName("答的是别的确认卡（不是恢复快照）：照旧清上一轮快照（复审 5）")
+    void otherConfirmationAnswersStillClear() {
+        when(toolRegistry.requiresConfirmation("move_to_trash")).thenReturn(true);
+        run("conv-rs3", "把草稿删了", call("move_to_trash", "{\"targetsJson\":\"[1]\"}"));
+        String card = null;
+        for (int i = 0; i < sseEvents.size(); i++) if ("ask_user".equals(sseEvents.get(i))) card = sseData.get(i);
+        String id = cn.hutool.json.JSONUtil.parseObj(card).getStr("id");
+        clearInvocations(checkpoints);
+        run("conv-rs3", "<ask_user_answer id=\"" + id + "\">\nQuestion: q\nSelected:\n- 取消\n</ask_user_answer>",
+                AiMessage.from("好"));
+        verify(checkpoints, times(1)).clearForNewRun("conv-rs3");
+    }
+
+    @Test
     @DisplayName("普通新一轮照旧先清上一轮快照")
     void ordinaryRunStillClearsTheCheckpoint() {
         run("conv-rs2", "看一下第3条", AiMessage.from("第3条约定地域为中国大陆。"));
@@ -267,5 +363,11 @@ class AgentOrchestratorNoEditTurnTest {
         var noDoc = new AgentOrchestrator.RunGuard("conv-t", "run-t", 0L);
         noDoc.userMessage = "期限有哪些";
         assertNotNull(AgentOrchestrator.relistNudgeIfNeeded(noDoc, AgentMode.AGENT));
+        for (String msg : List.of("我还有哪些期限要处理", "项目里的任务有哪些")) {
+            var withDoc = new AgentOrchestrator.RunGuard("conv-t", "run-t", 0L);
+            withDoc.activeDocKind = "docx";
+            withDoc.userMessage = msg;
+            assertNotNull(AgentOrchestrator.relistNudgeIfNeeded(withDoc, AgentMode.AGENT), "开着文档也照样催查（复审 4）：" + msg);
+        }
     }
 }
