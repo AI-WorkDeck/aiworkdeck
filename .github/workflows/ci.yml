@@ -235,7 +235,7 @@ jobs:
     timeout-minutes: 45
     env:
       # Same engine as the installers: keep in step with LOWA_BASE_URL in desktop-build.yml.
-      LOWA_BASE_URL: https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r11/
+      LOWA_BASE_URL: https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r14/
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -339,6 +339,9 @@ jobs:
       - name: Backspace/Delete next to a comment keep the comment and its range (saved-file checks)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-comment-anchor-keys
+      - name: Comment range shading follows Final view and is not re-read on every key (dev-board#2199)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-comment-shading
       - name: AI anchor bookmarks stay out of saved files and still work in the session (saved-file checks)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-anchor-not-saved

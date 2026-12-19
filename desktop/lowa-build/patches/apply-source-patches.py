@@ -54,6 +54,38 @@ def patch(path, old, new, label, optional=False):
     return True
 
 
+# ---- A1 (dev-board#1939): 2 GB engine heap + O(1) heap probe ----------------
+# The fixed 1 GB heap is reached on long sessions (LibreOffice leaks ~22 MB per load
+# and ~0.9 KB per paragraph read); the host then has to swap in a fresh engine. 2 GB
+# halves that. Exactly 2 GB keeps every address below 2^31, so emscripten does not
+# switch on CAN_ADDRESS_2GB (only for MAXIMUM_MEMORY > 2 GB) and hand-written JS that
+# treats pointers as signed stays correct. No memory growth: shared memory + growth
+# would replace the HEAP views the worker and zetajs hold.
+# emscripten_get_sbrk_ptr lets the worker read the heap top in O(1) instead of scanning
+# down from the top of memory (the scan cost grows with the heap size).
+def patch_engine_heap_2gb(core):
+    patch(
+        f'{core}/solenv/gbuild/platform/EMSCRIPTEN_INTEL_GCC.mk',
+        'gb_EMSCRIPTEN_LDFLAGS += -s TOTAL_MEMORY=1GB\n',
+        'gb_EMSCRIPTEN_LDFLAGS += -s TOTAL_MEMORY=2GB\n',
+        'engine heap 2GB',
+    )
+    # r13: a wasm symbol map (function index -> name) next to the build, so a stack
+    # taken from a hung engine over CDP ($funcNNN frames) can be read. Not shipped.
+    patch(
+        f'{core}/solenv/gbuild/platform/EMSCRIPTEN_INTEL_GCC.mk',
+        'gb_EMSCRIPTEN_LDFLAGS += -s TOTAL_MEMORY=2GB\n',
+        'gb_EMSCRIPTEN_LDFLAGS += -s TOTAL_MEMORY=2GB\ngb_EMSCRIPTEN_LDFLAGS += --emit-symbol-map\n',
+        'wasm symbol map',
+    )
+    patch(
+        f'{core}/desktop/util/Executable_soffice_bin-emscripten-exports',
+        '_malloc\n_free\n',
+        '_malloc\n_free\n_emscripten_get_sbrk_ptr\n',
+        'export emscripten_get_sbrk_ptr',
+    )
+
+
 # ---- Helper: resolve frmpaint.cxx path (text/ vs layout/) --------------------
 def resolve_frmpaint_paths(core):
     candidates = [
@@ -1571,6 +1603,305 @@ def patch_wasm_tooltip_input(core):
     )
 
 
+def patch_review_comment_rects(core):
+    # dev-board#2199: the product hides Writer's own comment windows (the host
+    # draws review UI), and Writer only shades a comment's text range from those
+    # windows (SwAnnotationWin::SetPosAndSize). So no range is ever shaded.
+    # AwdReviewGeometry now also reports each ranged comment's line rectangles,
+    # computed like that upstream shading (a temporary SwShellCursor over the
+    # annotation mark, FillRects), without touching the editing cursor; the host
+    # draws the shading. Ranges that cross table cells (upstream needs a table
+    # cursor there) are left out.
+    cxx = f'{core}/sw/source/uibase/uno/unotxvw.cxx'
+    optional = not os.path.isfile(cxx)  # same rule as the review geometry patch it extends
+    patch(
+        cxx,
+        '''OUString lcl_ReadReviewGeometry(SwView& rView)
+{
+''',
+        '''// AWD dev-board#2199: line rectangles of a comment's text range (twip).
+void lcl_WriteReviewRangeRects(tools::JsonWriter& rJson, SwWrtShell& rShell,
+                               const SwPosition& rStart, const SwPosition& rEnd)
+{
+    auto aRects = rJson.startArray("rects");
+    if (rStart.GetNode().FindTableBoxStartNode() != rEnd.GetNode().FindTableBoxStartNode())
+        return;
+    SwShellCursor aCursor(rShell, rStart);
+    aCursor.SetMark();
+    *aCursor.GetPoint() = rEnd;
+    aCursor.FillRects();
+    const SwRects& rRects(aCursor);
+    sal_Int32 nRects = 0;
+    for (const SwRect& rRect : rRects)
+    {
+        if (++nRects > 200)
+            break;
+        auto aRect = rJson.startStruct();
+        lcl_WriteReviewRect(rJson, rRect);
+    }
+}
+
+OUString lcl_ReadReviewGeometry(SwView& rView)
+{
+''',
+        'review geometry comment rects: helper',
+        optional=optional,
+    )
+    patch(
+        cxx,
+        '''                lcl_WriteReviewAnchor(aJson, rShell, aPosition, aPosition, pMark);
+            }
+''',
+        '''                lcl_WriteReviewAnchor(aJson, rShell, aPosition, aPosition, pMark);
+                if (pMark && pMark->IsExpanded()) // AWD dev-board#2199
+                    lcl_WriteReviewRangeRects(aJson, rShell, pMark->GetMarkStart(), pMark->GetMarkEnd());
+            }
+''',
+        'review geometry comment rects: comments',
+        optional=optional,
+    )
+    patch(
+        cxx,
+        '''    aJson.put("unit", "twip");
+''',
+        '''    aJson.put("unit", "twip");
+    aJson.put("commentRects", true); // AWD dev-board#2199: hosts may shade comment ranges
+''',
+        'review geometry comment rects: capability',
+        optional=optional,
+    )
+
+
+def patch_redline_hide_keeps_marks(core):
+    # dev-board#2210 (r14): hiding a tracked deletion (Final view, margin view, and
+    # every final-text read the worker runs in All view) goes through
+    # DocumentRedlineManager::SetRedlineFlags -> SwRangeRedline::Hide/Show with
+    # nLoop 1..2: CopyToSection() copies the deleted text into a hidden section,
+    # DelCopyOfSection() deletes it from the body (DeleteAndJoin moves every mark
+    # boundary inside it to the deletion's edge), MoveFromSection() moves it back.
+    # A comment range or bookmark boundary inside the deletion comes back on the
+    # wrong side, and undo then restores the text outside the range. (r13 hooked
+    # MoveToSection, nLoop 0, which this path never calls; and a 1-char companion
+    # bookmark is not copied by sw::CopyBookmarks when it touches both range ends.)
+    # Fix: before the copy, record every annotation-mark/bookmark boundary inside
+    # [Start, End] relative to the redline start; the hidden text cannot be edited,
+    # so the offsets stay valid. When the text is back, put each boundary back by
+    # mark name. A comment wholly inside the deletion comes back as the section's
+    # renamed copy ("<name> Copy N", mark and field): give it its name back, or
+    # reply threads (ParentName) and host references break.
+    cxx = f'{core}/sw/source/core/doc/docredln.cxx'
+    patch(
+        cxx,
+        '''SwRangeRedline::~SwRangeRedline()
+{
+''',
+        '''// AWD dev-board#2210: mark boundaries kept through redline Hide/Show.
+namespace {
+struct AwdKeptBoundary
+{
+    OUString aName;
+    bool bAnnotation;          // annotation mark, else bookmark
+    char cWhich;               // 'S' start, 'E' end, 'P' collapsed point
+    SwNodeOffset nNodeDelta;   // node distance from the redline start
+    sal_Int32 nContent;        // offset from the redline start (same node) or index in its node
+};
+
+std::unordered_map<const SwRangeRedline*, std::vector<AwdKeptBoundary>>& lcl_awdKept()
+{
+    static std::unordered_map<const SwRangeRedline*, std::vector<AwdKeptBoundary>> aKept;
+    return aKept;
+}
+
+void lcl_awdRecordBoundary(std::vector<AwdKeptBoundary>& rOut, const SwPosition& rBound,
+        const SwPosition& rStt, const SwPosition& rEnd, const OUString& rName, bool bAnnotation, char cWhich)
+{
+    if (rBound < rStt || rEnd < rBound)
+        return;
+    const SwNodeOffset nDelta = rBound.GetNodeIndex() - rStt.GetNodeIndex();
+    const sal_Int32 nContent = nDelta == SwNodeOffset(0)
+        ? rBound.GetContentIndex() - rStt.GetContentIndex() : rBound.GetContentIndex();
+    rOut.push_back({ rName, bAnnotation, cWhich, nDelta, nContent });
+}
+
+void lcl_awdRecordMarks(const SwRangeRedline* pRedl, SwDoc& rDoc, const SwPosition& rStt, const SwPosition& rEnd)
+{
+    IDocumentMarkAccess& rDMA(*rDoc.getIDocumentMarkAccess());
+    std::vector<AwdKeptBoundary> aKept;
+    auto record = [&](const ::sw::mark::IMark& rMark, bool bAnnotation)
+    {
+        if (!rMark.IsExpanded())
+        {
+            lcl_awdRecordBoundary(aKept, rMark.GetMarkStart(), rStt, rEnd, rMark.GetName(), bAnnotation, 'P');
+            return;
+        }
+        lcl_awdRecordBoundary(aKept, rMark.GetMarkStart(), rStt, rEnd, rMark.GetName(), bAnnotation, 'S');
+        lcl_awdRecordBoundary(aKept, rMark.GetMarkEnd(), rStt, rEnd, rMark.GetName(), bAnnotation, 'E');
+    };
+    for (auto it = rDMA.getAnnotationMarksBegin(); it != rDMA.getAnnotationMarksEnd(); ++it)
+        record(**it, true);
+    for (auto it = rDMA.getBookmarksBegin(); it != rDMA.getBookmarksEnd(); ++it)
+        if (!(**it).GetName().startsWith("__Annotation__")) // upstream's own temporary helpers
+            record(**it, false);
+    if (aKept.empty())
+        lcl_awdKept().erase(pRedl);
+    else
+        lcl_awdKept()[pRedl] = std::move(aKept);
+}
+
+// The section copy of a comment wholly inside the deletion came back under a unique
+// name (mark and field, see AnnotationMark::InitDoc); the original went with the body text.
+void lcl_awdReclaimName(IDocumentMarkAccess& rDMA, const OUString& rName)
+{
+    if (rDMA.findAnnotationMark(rName) != rDMA.getAnnotationMarksEnd())
+        return;
+    const OUString aPrefix = SwResId(STR_MARK_COPY).replaceFirst("%1", rName);
+    for (auto it = rDMA.getAnnotationMarksBegin(); it != rDMA.getAnnotationMarksEnd(); ++it)
+    {
+        ::sw::mark::IMark* pCopy = *it;
+        const OUString& rCopyName = pCopy->GetName();
+        if (rCopyName.getLength() <= aPrefix.getLength() || !rCopyName.startsWith(aPrefix)
+                || pCopy->GetMarkStart().GetNode().IsInRedlines())
+            continue;
+        const SwFormatField* pFormatField = nullptr;
+        if (auto pAnnotation = dynamic_cast< ::sw::mark::AnnotationMark* >(pCopy))
+            pFormatField = pAnnotation->GetAnnotationFormatField();
+        if (!rDMA.renameMark(pCopy, rName))
+            return;
+        if (pFormatField)
+            if (auto pPostIt = dynamic_cast<const SwPostItField*>(pFormatField->GetField()))
+                const_cast<SwPostItField*>(pPostIt)->SetName(rName);
+        return;
+    }
+}
+
+void lcl_awdRestoreMarks(const SwRangeRedline* pRedl, SwDoc& rDoc, const SwPosition& rStt)
+{
+    auto itKept = lcl_awdKept().find(pRedl);
+    if (itKept == lcl_awdKept().end())
+        return;
+    const std::vector<AwdKeptBoundary> aKept(std::move(itKept->second));
+    lcl_awdKept().erase(itKept);
+    IDocumentMarkAccess& rDMA(*rDoc.getIDocumentMarkAccess());
+    SwNodes& rNodes = rDoc.GetNodes();
+    struct Move { ::sw::mark::IMark* pMark; std::optional<SwPosition> oStart, oEnd; };
+    std::vector<Move> aMoves; // both boundaries of one mark move together
+    for (const AwdKeptBoundary& k : aKept)
+    {
+        if (k.bAnnotation)
+            lcl_awdReclaimName(rDMA, k.aName);
+        const SwNodeOffset nNode = rStt.GetNodeIndex() + k.nNodeDelta;
+        if (nNode >= rNodes.Count())
+            continue;
+        const SwTextNode* pTextNd = rNodes[nNode]->GetTextNode();
+        if (!pTextNd)
+            continue;
+        const sal_Int32 nContent = k.nNodeDelta == SwNodeOffset(0) ? rStt.GetContentIndex() + k.nContent : k.nContent;
+        if (nContent < 0 || nContent > pTextNd->Len())
+            continue;
+        ::sw::mark::IMark* pMark = nullptr;
+        if (k.bAnnotation)
+        {
+            auto it = rDMA.findAnnotationMark(k.aName);
+            if (it != rDMA.getAnnotationMarksEnd())
+                pMark = *it;
+        }
+        else
+        {
+            auto it = rDMA.findBookmark(k.aName);
+            if (it != rDMA.getBookmarksEnd())
+                pMark = *it;
+        }
+        if (!pMark)
+            continue; // deleted while hidden
+        auto itMove = std::find_if(aMoves.begin(), aMoves.end(), [pMark](const Move& m) { return m.pMark == pMark; });
+        if (itMove == aMoves.end())
+            itMove = aMoves.insert(aMoves.end(), Move{ pMark, std::nullopt, std::nullopt });
+        const SwPosition aNew(*pTextNd, nContent);
+        if (k.cWhich != 'E')
+            itMove->oStart = aNew;
+        if (k.cWhich != 'S')
+            itMove->oEnd = aNew;
+    }
+    for (const Move& m : aMoves)
+    {
+        const SwPosition aStart(m.oStart ? *m.oStart : m.pMark->GetMarkStart());
+        const SwPosition aEnd(m.oEnd ? *m.oEnd : m.pMark->GetMarkEnd());
+        if (aEnd < aStart || (aStart == m.pMark->GetMarkStart() && aEnd == m.pMark->GetMarkEnd()))
+            continue;
+        rDMA.repositionMark(m.pMark, SwPaM(aStart, aEnd));
+    }
+}
+}
+
+SwRangeRedline::~SwRangeRedline()
+{
+    lcl_awdKept().erase(this); // AWD dev-board#2210
+''',
+        'redline hide keeps marks: helpers',
+    )
+    patch(
+        cxx,
+        '''void SwRangeRedline::CopyToSection()
+{
+    if( m_oContentSect )
+        return;
+
+    auto [pStt, pEnd] = StartEnd(); // SwPosition*
+''',
+        '''void SwRangeRedline::CopyToSection()
+{
+    if( m_oContentSect )
+        return;
+
+    auto [pStt, pEnd] = StartEnd(); // SwPosition*
+    lcl_awdRecordMarks( this, GetDoc(), *pStt, *pEnd ); // AWD dev-board#2210
+''',
+        'redline hide keeps marks: CopyToSection',
+    )
+    patch(
+        cxx,
+        '''        for( auto& pItem : aBeforeArr )
+            *pItem = *Start();
+        for( auto& pItem : aBehindArr )
+            *pItem = *End();
+    }
+    else
+        InvalidateRange(Invalidation::Add);
+}
+''',
+        '''        for( auto& pItem : aBeforeArr )
+            *pItem = *Start();
+        for( auto& pItem : aBehindArr )
+            *pItem = *End();
+
+        lcl_awdRestoreMarks( this, rDoc, *Start() ); // AWD dev-board#2210
+    }
+    else
+        InvalidateRange(Invalidation::Add);
+}
+''',
+        'redline hide keeps marks: MoveFromSection',
+    )
+    patch(
+        cxx,
+        '''#include <algorithm>
+#include <limits>
+#include <utility>
+''',
+        '''#include <algorithm>
+#include <limits>
+#include <optional>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+#include <annotationmark.hxx>
+#include <docufld.hxx>
+#include <fmtfld.hxx>
+''',
+        'redline hide keeps marks: includes',
+    )
+
+
 # ---- Bundled dictionary & Lightproof pruning helper (PERF-01) ----------------
 def _should_keep_dict_dir(name, keep_langs):
     if not name.startswith('dict-'):
@@ -1671,6 +2002,9 @@ def main(argv=None):
     patch_dark_page_text(CORE)
     patch_dark_ruler(CORE)
     patch_dark_scrollbars(CORE)
+    patch_engine_heap_2gb(CORE)
+    patch_redline_hide_keeps_marks(CORE)
+    patch_review_comment_rects(CORE)
 
     if args.slim_dictionaries or os.path.isdir(f'{CORE}/instdir/share/extensions'):
         slim_dictionaries(CORE, keep_langs=keep_langs)

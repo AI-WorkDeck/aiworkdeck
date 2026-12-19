@@ -133,9 +133,15 @@ function createMockLibreOfficeTree(rootDir, { use242Layout = false } = {}) {
     path.join(rootDir, 'solenv/gbuild/platform/EMSCRIPTEN_INTEL_GCC.mk'),
     [
       '# Mock EMSCRIPTEN_INTEL_GCC.mk',
+      'gb_EMSCRIPTEN_LDFLAGS += -s TOTAL_MEMORY=1GB',
       'gb_LinkTarget_LDFLAGS += -s EXPORTED_RUNTIME_METHODS=["ClassHandle"$(if $(ENABLE_QT6),$(COMMA)"FS"$(COMMA)"callMain"$(COMMA)"specialHTMLTargets")]',
       '',
     ].join('\n')
+  )
+
+  writeFileEnsured(
+    path.join(rootDir, 'desktop/util/Executable_soffice_bin-emscripten-exports'),
+    ['#', '_main', '_libreofficekit_hook', '_lok_preinit', '_malloc', '_free', ''].join('\n')
   )
 
   writeFileEnsured(
@@ -344,6 +350,9 @@ function createMockLibreOfficeTree(rootDir, { use242Layout = false } = {}) {
     ].join('\n')
   )
 
+  // r14 (dev-board#2210): anchors of the mark-keeping patch (record in CopyToSection, restore in MoveFromSection)
+  writeFileEnsured(path.join(rootDir, 'sw/source/core/doc/docredln.cxx'), "#include <algorithm>\n#include <limits>\n#include <utility>\n\nSwRangeRedline::~SwRangeRedline()\n{\n}\n\nvoid SwRangeRedline::CopyToSection()\n{\n    if( m_oContentSect )\n        return;\n\n    auto [pStt, pEnd] = StartEnd(); // SwPosition*\n}\n\nvoid SwRangeRedline::MoveFromSection(size_t nMyPos)\n{\n    if( m_oContentSect )\n    {\n        for( auto& pItem : aBeforeArr )\n            *pItem = *Start();\n        for( auto& pItem : aBehindArr )\n            *pItem = *End();\n    }\n    else\n        InvalidateRange(Invalidation::Add);\n}\n")
+
   // Mock instdir/share/extensions for slim_dictionaries verification
   writeFileEnsured(path.join(rootDir, 'instdir/share/extensions/dict-en/en_US.aff'), 'SET UTF-8\n')
   writeFileEnsured(path.join(rootDir, 'instdir/share/extensions/dict-en/Lightproof.py'), 'import uno\n')
@@ -442,6 +451,12 @@ test('apply-source-patches.py applies all C++ kernel & dictionary patches cleanl
     // Verify key anchors in patched files
     const gbuildMk = readLf(path.join(tmpDir, 'solenv/gbuild/platform/EMSCRIPTEN_INTEL_GCC.mk'))
     assert.match(gbuildMk, /"ClassHandle"\$\(COMMA\)"FS"\$\(COMMA\)"callMain"\$\(COMMA\)"specialHTMLTargets"\]/)
+    // A1 (dev-board#1939): fixed 2 GB heap (not more: >2 GB turns on unsigned-pointer mode) and the sbrk export
+    assert.match(gbuildMk, /^gb_EMSCRIPTEN_LDFLAGS \+= -s TOTAL_MEMORY=2GB$/m)
+    assert.equal(gbuildMk.split('--emit-symbol-map').length - 1, 1)
+    assert.doesNotMatch(gbuildMk, /TOTAL_MEMORY=1GB|ALLOW_MEMORY_GROWTH/)
+    const exportsList = readLf(path.join(tmpDir, 'desktop/util/Executable_soffice_bin-emscripten-exports'))
+    assert.equal(exportsList.split('\n').filter((l) => l === '_emscripten_get_sbrk_ptr').length, 1)
 
     const qtInstanceCxx = readLf(path.join(tmpDir, 'vcl/qt5/QtInstance.cxx'))
     assert.match(qtInstanceCxx, /AAA-CJK\.ttc/)
@@ -527,6 +542,16 @@ test('apply-source-patches.py applies all C++ kernel & dictionary patches cleanl
     )
     assert.doesNotMatch(manifestXml, /Lightproof\.components/)
     assert.match(manifestXml, /en_US\.aff/)
+
+    // r14: boundaries are recorded before the copy into the hidden section and restored after the move back
+    const redln = readLf(path.join(tmpDir, 'sw/source/core/doc/docredln.cxx'))
+    assert.equal(redln.split('lcl_awdRecordMarks( this, GetDoc(), *pStt, *pEnd ); // AWD dev-board#2210').length, 2)
+    assert.equal(redln.split('lcl_awdRestoreMarks( this, rDoc, *Start() ); // AWD dev-board#2210').length, 2)
+    assert.equal(redln.split('lcl_awdKept().erase(this); // AWD dev-board#2210').length, 2)
+    assert.ok(redln.indexOf('lcl_awdRecordMarks( this') > redln.indexOf('void SwRangeRedline::CopyToSection()'))
+    assert.doesNotMatch(redln, /MoveToSection/)
+    assert.match(redln, /#include <unordered_map>/)
+    assert.match(redln, /#include <annotationmark\.hxx>/)
 
     const afterRun1 = snapshotFiles(tmpDir)
 
@@ -778,4 +803,40 @@ test('fs-image-patch.py strips Lightproof.py and non-zh/en dicts while preservin
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true })
   }
+})
+
+// r14 (dev-board#2199): AwdReviewGeometry reports each ranged comment's line rectangles.
+test('review geometry comment rects: inserted once into the review geometry, idempotent', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-lowa-2199-'))
+  try {
+    const cxx = path.join(tmp, 'sw/source/uibase/uno/unotxvw.cxx')
+    fs.mkdirSync(path.dirname(cxx), { recursive: true })
+    fs.writeFileSync(cxx, [
+      'void lcl_WriteReviewRect(tools::JsonWriter& rJson, const SwRect& rRect)',
+      '{',
+      '}',
+      '',
+      'OUString lcl_ReadReviewGeometry(SwView& rView)',
+      '{',
+      '    aJson.put("unit", "twip");',
+      '                lcl_WriteReviewAnchor(aJson, rShell, aPosition, aPosition, pMark);',
+      '            }',
+      '}',
+      '',
+    ].join('\n'))
+    const run = () => spawnSync('python3', ['-B', '-c', // -B: no __pycache__ next to the script
+      'import importlib.util,sys; s=importlib.util.spec_from_file_location("p", sys.argv[1]); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); m.patch_review_comment_rects(sys.argv[2])',
+      APPLY_PATCHES_PY, tmp], { encoding: 'utf8' })
+    const r1 = run()
+    assert.equal(r1.status, 0, r1.stderr + r1.stdout)
+    const once = fs.readFileSync(cxx, 'utf8')
+    assert.equal(once.split('void lcl_WriteReviewRangeRects(').length, 2)
+    assert.ok(once.indexOf('void lcl_WriteReviewRangeRects(') < once.indexOf('OUString lcl_ReadReviewGeometry('))
+    assert.match(once, /if \(pMark && pMark->IsExpanded\(\)\) \/\/ AWD dev-board#2199\r?\n\s+lcl_WriteReviewRangeRects\(aJson, rShell, pMark->GetMarkStart\(\), pMark->GetMarkEnd\(\)\);/)
+    assert.match(once, /aCursor\.FillRects\(\);/)
+    assert.equal(once.split('aJson.put("commentRects", true);').length, 2)
+    const r2 = run()
+    assert.equal(r2.status, 0, r2.stderr + r2.stdout)
+    assert.equal(fs.readFileSync(cxx, 'utf8'), once, 'second run must be a no-op')
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
 })

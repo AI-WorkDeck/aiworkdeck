@@ -27,6 +27,14 @@ The desktop main application forbids workers because Chromium can attribute thei
 - worker `delete_backward` / `delete_forward` 先 `stepOverCommentEnds`：光标贴着锚点就跨过去再交给引擎。**光标不一定是折叠的**：新建批注后点回正文、点在批注文字末尾，视图光标可能是「只选中锚点」的不可见选区（getString 为空），必须先收拢再跨（RC 0.94.1 退回，Q 的真实审阅稿）。
 - 回归：`test:lowa-comment-anchor-keys`，含 Q 的审阅稿夹具 `tests/lowa-e2e/fixtures/review-tracked-comment.docx`（同段有他人修订）与鼠标点击路径。
 
+## 批注范围底色（dev-board#2199，r14 起）
+
+- 产品藏了 Writer 的批注窗口，Writer 只从那里给批注范围上底色，所以从来没有底色。r14 引擎在 `AwdReviewGeometry` 里给每条带范围批注的行矩形（`"commentRects": true`），worker `get_comment_shading` 读、页面 `zetaOfficeCommentShading.js` 画一层不截点击的框。r12/r13 或非 Writer 文档：层不画、不再问，换文档才重问。
+- **缓存键必须认「显示出来的版面」**（#2262 复核）：用户的最终稿只在版面上藏删除（dev-board#2237），模型仍是 `all`、`reviewRevision` 不动，正文却重排。键用 `userRevisionViewState().mode` + `layoutHidesChanges()`，不要用 `revisionViewState().mode`。
+- **打字不许逐键读几何**（#587/#600 同一规矩）：每一键先报 modified（300 ms）再报光标移动（40 ms），光标移动不许把还没跑的编辑刷新提前；上一次读到没有带范围的批注、且批注数没变（`annotationCount()`，释放代理）时，worker 不读几何，回执 `geometryRead:false`。缩放、切修订视图、审阅栏宽度变化后重画（`viewChanged` / `VIEW_ACTIONS`）。
+- 已知限制：未排版的远页没有矩形，滚到才有；书签整段在删除里时引擎把名字改成「… Copy N」（上游行为）；大文档上一次几何读的耗时尚未测。
+- 回归：`tests/lowa-unit/commentShading.test.mjs`；真引擎 `npm run test:lowa-comment-shading`（最终稿底色跟着重排、打字时读几何次数），`test:lowa-comment-anchor-keys` 的 2199 行。
+
 ## 新建文档的随包模板（dev-board#2022，2026-12-07）
 
 「新建 Word/Excel/PPT」由后端 `LocalFileStorageService.createFromTemplate` 复制 `backend/src/main/resources/new-document/` 的随包模板（安装包里原来没有 `docs/template.docx`，旧的裸 `XWPFDocument` 没有页面尺寸，引擎按 Letter 落盘；表格 Letter；演示 4:3 且首页空白）。纸张由 `NewDocumentTemplates.paperFor(地区, 界面语言)` 决定：桌面版取操作系统地区（JVM `Locale.Category.FORMAT`），在 `LETTER_REGIONS`（美、加、墨、菲等）里用 Letter，其他已知地区一律 A4；地区未知（云端进程）才看界面语言，en-US → Letter。页边距 2.54 cm（= 页面设置「常规」），字体未定（仍是引擎默认，E2 另议）。演示文稿 16:9、首页标题版式带空标题/副标题占位。服务器显式配置的 `storage.local.template-path` 文件存在时仍优先用于 .docx（源码目录下跑后端会用到仓库里的 `docs/template.docx`，是 A4）。
@@ -136,7 +144,7 @@ PPT 内容修改立即失效缩略图，但全篇导航清单等宿主允许后�
 
 ## Calc 标题与输入时钟候选（dev-board#1509 / #1511）
 
-当前正式基线是 **24.2.8-zh-r11**（E1，0.92 起打包；= r10 + zh-TW 界面语言包，构建分支 engine/e1-zh-tw，启动冒烟 40/40、lowa-e2e 610/0；r10 留在架上作回退）。r10 为 **24.2.8-zhcn-r10**（2026-11-13 发布，0.86 起打包；= r8 配方 + Emscripten #28186 代理死锁回移补丁 `desktop/lowa-build/patches/apply-emscripten-patches.py`，修启动偶发挂住；四个产物 SHA 与验证见 `desktop/lowa-build/RECIPE.md`；r8 留在架上作回退，切回只改 desktop-build.yml / model-matrix.yml 的 LOWA_BASE_URL）。任何重编引擎发布前必须跑启动冒烟 ≥40 次（不能只看 run.mjs）。下文历史段落的 r5/r6 描述不能当作当前未完成清单。
+当前正式基线是 **24.2.8-zh-r14**（mac/linux，2 GB）与 **24.2.8-zh-r14-1g**（Windows 与网页 demo，1 GB），分平台规则见本段后半「r14」一句。r12 为 **24.2.8-zh-r12**（A1 dev-board#1939，0.95 起打包；= r11 + 引擎堆 1 GB→2 GB（TOTAL_MEMORY=2GB，不开内存增长）+ 导出 `_emscripten_get_sbrk_ptr`，worker `get_engine_heap` 由此 O(1) 读堆顶（method sbrk；r11 回退高水位扫描 method scan）；验证见 `tests/lowa-e2e/heap-above-1g.mjs` 与 heap-edit-cycles。**Windows（AWD 与 KW）和网页 demo 仍用 r11**：V8 在 Windows 上为固定共享 wasm 内存整块提交 commit（1 GB 约 1,050 MB/渲染进程，2 GB 约 2,080 MB），由 `desktop/scripts/fetch-lowa-assets.js` 的 `engineBaseFor()`（win32 把 -zh-r12/ 换成 -zh-r11/）与 `demo/tools/lowa-pin.sh` 同一规则选取，改引擎版本时两处一起看）。**r14（dev-board#2210，GM 定 2026-12-19）分平台**：mac/linux 用 2 GB 的 **24.2.8-zh-r14**，Windows（AWD 与 KW）和网页 demo 用同一棵树 1 GB 重链接的 **24.2.8-zh-r14-1g**（winpc 实测 2 GB 每个浏览器约多 1 GB private bytes，1 GB 版与 r11 持平）。`engineBaseFor()` 与 `lowa-pin.sh` 把 r12 换成 r11、r14 及以后换成同号 `-1g`（`desktop/tests/fetch-lowa-assets.test.js` 守着）。两种都在取件时经 `desktop/scripts/lowa-js-patches.js` 的 `stripEmbindLeakWarning` 打 soffice.js 补丁；格式刷竞争（dev-board#2196）由 #2394 修掉后，r11 与打补丁的 r14 交替 20 轮均 0 失败。heap-edit-cycles 的堆上限按所测引擎 soffice.js 自己的 INITIAL_MEMORY 判（1 GB 或 2 GB），不认环境变量。r11 为 **24.2.8-zh-r11**（E1，0.92 起打包；= r10 + zh-TW 界面语言包，构建分支 engine/e1-zh-tw，启动冒烟 40/40、lowa-e2e 610/0；r10 留在架上作回退）。r10 为 **24.2.8-zhcn-r10**（2026-11-13 发布，0.86 起打包；= r8 配方 + Emscripten #28186 代理死锁回移补丁 `desktop/lowa-build/patches/apply-emscripten-patches.py`，修启动偶发挂住；四个产物 SHA 与验证见 `desktop/lowa-build/RECIPE.md`；r8 留在架上作回退，切回只改 desktop-build.yml / model-matrix.yml 的 LOWA_BASE_URL）。任何重编引擎发布前必须跑启动冒烟 ≥40 次（不能只看 run.mjs）。下文历史段落的 r5/r6 描述不能当作当前未完成清单。
 
 Calc 行列标题由原生 `ScHeaderControl` 绘制，字体在构造时缓存，CSS 与事后 UNO `ApplicationFont` 设置不能可靠替换。构建补丁将标题字体设为包内 Liberation Sans 9pt，经 VCL 设备DPI换算；在 Paint 中用独立 StyleSettings 副本映射产品深浅令牌，以现有 `AppBackground` 判主题，不修改正文格式或全局Qt调色板。高对比保留原生路径；这不等于滚动条/菜单等全部Qt chrome已深色化。`Color(sal_uInt32)` 在该基准可为 consteval，动态主题须写成 `dark ? Color(常量) : Color(常量)`。
 
