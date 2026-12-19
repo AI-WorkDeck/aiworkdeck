@@ -35,7 +35,7 @@ test('runPlan：锁定格永远进 skip，读不了的文件不进 files，超�
   assert.deepEqual(plan.skip, [['2', 'b']])
   assert.equal(plan.cells, 3)
   assert.deepEqual(plan.columns[0], { id: 'a', title: 'A', prompt: 'pa', type: 'text' }, '发给宿主的列只带原值字段')
-  const many = Array.from({ length: 501 }, (_, i) => [String(i), 'a'])
+  const many = Array.from({ length: 2501 }, (_, i) => [String(i), 'a'])
   assert.equal(M.runPlan(many, ctxOf({ rows: many.map(([f], i) => ({ fileId: f, order: i })), cols })).over, 'files')
 })
 

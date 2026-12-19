@@ -136,7 +136,21 @@ export function createFakeHost(opts = {}) {
     f.fullyRead = !frac
     if (frac) f.failureClass = 'too_large'
     f.cols.forEach((col) => {
-      const a = o.answer(f.fileId, col, { partial: !!frac })
+      // 依赖列检查：依赖列是未约定或没读成时自动跳过（dependency_skipped）
+      if (col.dependsOnColumnIds && col.dependsOnColumnIds.length) {
+        const T = table(r.tableId)
+        for (const depId of col.dependsOnColumnIds) {
+          const depCell = T.cells.get(f.fileId + ':' + depId)
+          if (!depCell || depCell.basis === 'silent' || depCell.basis === 'not_read') {
+            writeCell(r.tableId, baseCell(f.fileId, col, r, {
+              basis: 'not_read', verified: false, value: { type: col.type }, quotes: [],
+              failure: { class: 'dependency_skipped', detail: 'Skipped: dependency ' + depId + ' not stated', retryable: false, dependencyColumnId: depId }
+            }))
+            return
+          }
+        }
+      }
+      const a = o.answer(f.fileId, col, { partial: !!frac, groupFileIds: f.groupFileIds, playbookFileId: col.playbookFileId })
       const looked = { windows: f.windowsTotal + '/' + f.windowsTotal, chars: f.charsRead + '/' + f.charsTotal }
       let cell = Object.assign({ verified: true, quotes: [], value: { type: col.type } }, a, { looked: Object.assign(looked, a.looked || {}) })
       if (frac && cell.basis === 'silent') cell = Object.assign(cell, { basis: 'not_read', failure: { class: 'too_large', detail: 'fixed host sentence', retryable: false } })
@@ -255,21 +269,34 @@ export function createFakeHost(opts = {}) {
       case 'docs.rename': docGet(params.id).name = params.name; return {}
       case 'docs.delete': docs.delete(params.id); tables.delete(params.id); return {}
 
+      case 'extract.parseDrl': {
+        if (!o.ai.ready) throw bridgeError('ai_unavailable', 'Sign in first')
+        if (o.parseDrl) return await o.parseDrl(params)
+        const src = params.fileId ? ((fileOf(params.fileId) || {}).name || params.fileId) : (params.fileName || 'DRL.txt')
+        return {
+          sourceName: src,
+          columns: [
+            { title: '适用法律', prompt: '本合同适用哪一司法管辖区的法律？', type: 'text' },
+            { title: '控制权变更', prompt: '是否存在控制权变更触发条款？', type: 'yesno' }
+          ]
+        }
+      }
       case 'extract.start': {
         const tableId = params.tableId
         docGet(tableId)
         if (!o.ai.ready) throw bridgeError('ai_unavailable', 'Sign in first')
         if (activeRun(tableId)) throw bridgeError('run_in_progress', 'An extraction is already running for this table')
-        if (params.files.length > 500 || params.columns.length > 30) throw bridgeError('invalid_params', 'Too large')
+        if (params.files.length > 2500 || params.columns.length > 50) throw bridgeError('invalid_params', 'Too large')
         const skip = new Set((params.skip || []).map(([f, c]) => f + ':' + c))
+        const fg = params.fileGroups || {}
         const id = 'run' + (++nRun)
         const files = params.files.map((fid) => {
           const total = Math.max((o.text(fid) || '').length, 10000)
-          return { fileId: String(fid), status: 'queued', charsRead: 0, charsTotal: total, windowsDone: 0, windowsTotal: 1, fullyRead: false, failureClass: null, failureDetail: null,
+          return { fileId: String(fid), groupFileIds: fg[String(fid)] || null, status: 'queued', charsRead: 0, charsTotal: total, windowsDone: 0, windowsTotal: 1, fullyRead: false, failureClass: null, failureDetail: null,
             cols: params.columns.filter((c) => !skip.has(fid + ':' + c.id)) }
         })
         const cellsTotal = files.reduce((n, f) => n + f.cols.length, 0)
-        if (cellsTotal > 10000) throw bridgeError('invalid_params', 'Too many cells')
+        if (cellsTotal > 100000) throw bridgeError('invalid_params', 'Too many cells')
         const estCalls = files.reduce((n, f) => n + Math.max(1, Math.ceil(f.cols.length / 10)), 0)
         const r = { id, tableId, language: params.language, files, cellsTotal, estCalls, calls: 0, status: estCalls > o.confirmAbove ? 'awaiting_confirmation' : 'reading', createdAt: now(), columns: params.columns, skip: params.skip || [] }
         runs.set(id, r)

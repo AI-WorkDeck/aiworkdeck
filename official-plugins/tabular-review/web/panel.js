@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// 表格审阅面板（0.2.3）：表始终在屏幕上；点格子在右侧栏看短答案、理由和原文上下文；
+// 表格审阅面板（0.3.0）：表始终在屏幕上；点格子在右侧栏看短答案、理由和原文上下文；
 // 表存在宿主文档库（docs.*），逐份读取由宿主运行（extract.*），插件只渲染和记录律师的确认与修改。
 (function () {
   'use strict';
@@ -29,12 +29,14 @@
     projectId: '', phase: 'loading', tables: [], T: null,
     files: new Map(), cells: new Map(), seq: 0,
     run: null, runFiles: new Map(), runLabel: null, startedRunId: null, confirmAsked: new Set(),
+    optimisticPending: null,
     ai: { ready: true }, ui: { search: '', chip: null, filters: {}, sort: null },
     rows: [], sel: null, panel: null, panelW: 400, editing: false, draftShort: null, editQ: null, renaming: false,
+    advColOpen: false, drl: null, grpSel: new Set(), grpManualOpen: false,
     fileList: [], menu: null, toast: null, setup: null, passages: new Map(), justFilled: new Map(), pendingDelete: null, busy: false, fatal: null,
     drafts: {}, rereads: new Map(), rate: null, scanSeen: new Set()
   };
-  const ctx = () => ({ files: S.files, cells: S.cells, cols: S.T ? S.T.cols : [], rows: S.T ? S.T.rows : [], rv: S.T ? S.T.rv : new Map(), run: S.run, runFiles: S.runFiles });
+  const ctx = () => ({ files: S.files, cells: S.cells, cols: S.T ? S.T.cols : [], rows: S.T ? S.T.rows : [], rv: S.T ? S.T.rv : new Map(), run: S.run, runFiles: S.runFiles, optimisticPending: S.optimisticPending });
   const app = document.getElementById('app');
   const $ = (sel) => app.querySelector(sel);
   let grid = null;
@@ -107,7 +109,7 @@
       openSetup(null);
     }
     // 宿主在窗口回到前台、刷新文件时发 files.changed：有筛选时同数据变化一样不增删行、不关修改框（review-2414 #1）
-    try { window.awd.events.on('files.changed', () => { loadFiles().then(() => { if (S.phase === 'grid') { if (viewFrozen()) refreshAfterData(new Set(S.rows.map((r) => r.fileId))); else renderGridRows(); } else if (S.phase === 'setup') render(); }); }); } catch (e) { /* 旧宿主没有事件通道 */ }
+    try { window.awd.events.on('files.changed', () => { loadFiles().then(() => { if (S.phase === 'grid') { if (viewFrozen()) refreshAfterData(new Set(S.rows.map((r) => r.fileId))); else { renderGridRows(); renderBanner(); if (S.panel === 'files') renderSide(); } } else if (S.phase === 'setup') render(); }); }); } catch (e) { /* 旧宿主没有事件通道 */ }
   }
 
   /** 按路径分段自然排序（文件夹同组聚拢、数值序），避免后端列表顺序把同一文件夹打散成轮询穿插（film r3 #1） */
@@ -183,8 +185,8 @@
     }
     const { doc, entries } = loaded;
     S.T = M.tableFromEntries(doc, entries);
-    S.cells = new Map(); S.seq = 0; S.run = null; S.runFiles = new Map(); S.runLabel = null; S.passages = new Map();
-    S.sel = null; S.panel = null; S.editing = false; S.editQ = null; S.menu = null;
+    S.cells = new Map(); S.seq = 0; S.run = null; S.runFiles = new Map(); S.runLabel = null; S.optimisticPending = null; S.passages = new Map();
+    S.sel = null; S.panel = null; S.editing = false; S.editQ = null; S.menu = null; S.drl = null; S.grpSel = new Set();
     const v = S.T.view || {};
     S.ui = { search: '', chip: null, filters: v.filters || {}, sort: v.sort || null };
     try { await window.awd.storage.set('last:' + S.projectId, id); } catch (e) { /* KV 满了不影响 */ }
@@ -260,15 +262,35 @@
     return true;
   }
 
-  async function startRun(targets, label, rereads) {
-    if (!S.T || S.busy) return;
-    if (!S.ai.ready) { toast(t('panel.err.aiUnavailable')); return; }
-    if (M.isActiveRun(S.run)) { toast(t('panel.toast.busy')); return; }
+  /** 乐观启动态：点击「加入并运行」「同步」「添加并运行」瞬间即切换为运行中 + 停止按钮，消除 1-2s 未运行闪烁（dev-board#2556） */
+  function beginOptimistic(targets, label) {
     const plan = M.runPlan(targets, ctx());
-    if (!plan.cells) { toast(t('panel.toast.nothing')); return; }
-    if (plan.over) { toast(t('panel.err.limit.' + plan.over, { n: M.LIMITS[plan.over] })); return; }
+    if (!plan.cells || plan.over) return null;
+    const snap = { run: S.run, runFiles: S.runFiles, runLabel: S.runLabel, optimisticPending: S.optimisticPending };
+    S.runLabel = label || (plan.columns.length === 1 && plan.files.length > 1 ? plan.columns[0].title : null);
+    S.run = { id: '__starting__', status: 'queued', counts: { filesTotal: plan.files.length, filesDone: 0, cellsTotal: plan.cells, cellsDone: 0 } };
+    S.runFiles = new Map(plan.files.map((f) => [f, { fileId: f, status: 'queued' }]));
+    S.optimisticPending = new Set(targets.map(([f, c]) => M.cellKey(f, c)));
+    return snap;
+  }
+  function rollbackOptimistic(snap) {
+    if (!snap) return;
+    S.run = snap.run;
+    S.runFiles = snap.runFiles;
+    S.runLabel = snap.runLabel;
+    S.optimisticPending = snap.optimisticPending;
+  }
+  async function startRun(targets, label, rereads, optimisticSnap) {
+    if (!S.T || S.busy) { rollbackOptimistic(optimisticSnap); return; }
+    if (!S.ai.ready) { rollbackOptimistic(optimisticSnap); toast(t('panel.err.aiUnavailable')); if (optimisticSnap) renderChrome(); return; }
+    if (M.isActiveRun(S.run) && (!S.run || S.run.id !== '__starting__')) { toast(t('panel.toast.busy')); return; }
+    const plan = M.runPlan(targets, ctx());
+    if (!plan.cells) { rollbackOptimistic(optimisticSnap); toast(t('panel.toast.nothing')); if (optimisticSnap) renderChrome(); return; }
+    if (plan.over) { rollbackOptimistic(optimisticSnap); toast(t('panel.err.limit.' + plan.over, { n: M.LIMITS[plan.over] })); if (optimisticSnap) renderChrome(); return; }
     const params = { tableId: S.T.id, files: plan.files, columns: plan.columns, language: locale };
     if (plan.skip.length) params.skip = plan.skip;
+    if (plan.fileGroups) params.fileGroups = plan.fileGroups;
+    if (plan.dependencyValues) params.dependencyValues = plan.dependencyValues;
     S.busy = true;
     try {
       const res = await B.start(params);
@@ -277,8 +299,11 @@
       S.runLabel = label || (plan.columns.length === 1 && plan.files.length > 1 ? plan.columns[0].title : null);
       S.run = { id: res.runId, status: 'queued', counts: { filesTotal: plan.files.length, filesDone: 0, cellsTotal: plan.cells, cellsDone: 0 } };
       S.runFiles = new Map(plan.files.map((f) => [f, { fileId: f, status: 'queued' }]));
+      S.optimisticPending = null;
     } catch (e) {
       S.busy = false;
+      rollbackOptimistic(optimisticSnap);
+      S.optimisticPending = null;
       if (e && e.code === 'run_in_progress') {
         try { applyStatus(await B.status({ tableId: S.T.id })); } catch (e2) { /* 下次轮询再说 */ }
         toast(t('panel.toast.busy'));
@@ -287,6 +312,7 @@
         return;
       }
       if (e && e.code === 'ai_unavailable') { await refreshAi(); render(); }
+      else if (optimisticSnap) refreshAfterData(new Set(plan.files));
       toast(errText(e));
       return;
     }
@@ -312,7 +338,7 @@
     pollOnce();
   }
   async function stopRun() {
-    if (!S.run) return;
+    if (!S.run || S.run.id === '__starting__') return;
     try { await B.cancel(S.run.id); } catch (e) { if (!(e && e.code === 'invalid_state')) toast(errText(e)); }
     pollOnce();
   }
@@ -486,13 +512,21 @@
     const bad = row && M.rowBad(M.fileState(row, ctx()));
     startRun(M.rowTargets(fileId, ctx()), null, bad ? [fileId] : null);
   }
-  function rerunCol(colId) { const c = S.T.cols.find((x) => x.id === colId); startRun(M.columnTargets(colId, ctx()), c && c.title); }
+  function rerunCol(colId, dryRun) {
+    const c = S.T.cols.find((x) => x.id === colId);
+    let targets = M.columnTargets(colId, ctx());
+    if (dryRun) targets = M.dryRunTargets(targets, ctx(), 10).sampleTargets;
+    startRun(targets, c && c.title);
+  }
   function runPending() { startRun(M.pendingTargets(ctx(), t)); }
+  function runnableRowCount() { return S.T ? M.activeRows(ctx()).filter((r) => M.runnableRow(r, ctx())).length : 0; }
 
   async function openInDoc(q) {
     const cc = curCell(); if (!cc || !q) return;
-    const f = S.files.get(cc.r.fileId);
     const loc = Object.assign({}, q.locator || {});
+    // 文件组引文直接跳转到所属具体成员文件（q.locator.fileId / q.fileId）
+    const targetFid = String(loc.fileId || q.fileId || cc.r.fileId);
+    const f = S.files.get(targetFid);
     if (!loc.type) loc.type = M.extOf(f && f.path) === 'pdf' ? 'pdf' : 'docx';
     // 一段之内的引文发全文：宿主先找整句、找不到再自己按词边界截短（locator.quote 在后端截成 120 字，会停在词中间）；
     // 跨段的引文宿主会把换行压成空格、整句找不到，仍发定位句
@@ -502,18 +536,44 @@
     if (full && !/[\r\n]/.test(full) && (loc.occurrence || 1) === 1 && full.indexOf('\u2026') < 0 && (!loc.quote || flat(full).indexOf(flat(loc.quote)) >= 0)) loc.quote = full;
     else if (!loc.quote) loc.quote = full;
     try {
-      await window.awd.call('ui.openFile', { fileId: cc.r.fileId, path: f ? f.path : cc.r.pathAtAdd, locator: loc });
+      await window.awd.call('ui.openFile', { fileId: targetFid, path: f ? f.path : (targetFid === cc.r.fileId ? cc.r.pathAtAdd : ''), locator: loc });
     } catch (e) { toast(errText(e)); }
+  }
+  async function openPlaybookFile(fileId) {
+    const fid = String(fileId || '');
+    if (!fid) return;
+    const f = S.files.get(fid);
+    try { await window.awd.call('ui.openFile', { fileId: fid, path: f ? f.path : '' }); }
+    catch (e) { toast(errText(e)); }
   }
 
   // 问题（列）
+  function readAdvFields(prefix, cols, selfId) {
+    const depBoxes = [...document.querySelectorAll('input[data-dep="' + prefix + '"]:checked')];
+    const deps = depBoxes.map((b) => b.value).filter((id) => id && !M.wouldCreateCycle(cols, selfId, id)).slice(0, M.LIMITS.dependsOn);
+    const pbEl = document.getElementById(prefix + '-pb');
+    const pbId = pbEl && pbEl.value ? String(pbEl.value).trim() : '';
+    const pbFile = pbId ? S.files.get(pbId) : null;
+    return {
+      dependsOnColumnIds: deps.length ? deps : undefined,
+      playbookFileId: pbId || undefined,
+      playbookFileName: pbFile ? pbFile.name : undefined
+    };
+  }
   async function saveQ(colId) {
     const c = S.T.cols.find((x) => x.id === colId); if (!c) return;
     const title = ($('#eq-name').value || '').trim().slice(0, M.LIMITS.title);
     const prompt = ($('#eq-q').value || '').trim().slice(0, M.LIMITS.prompt);
     if (title) c.title = title;
     if (prompt) c.prompt = prompt;
+    if ($('#eq-pb') || document.querySelector('input[data-dep="eq"]')) {
+      const adv = readAdvFields('eq', S.T.cols, c.id);
+      if (adv.dependsOnColumnIds) c.dependsOnColumnIds = adv.dependsOnColumnIds; else delete c.dependsOnColumnIds;
+      if (adv.playbookFileId) { c.playbookFileId = adv.playbookFileId; c.playbookFileName = adv.playbookFileName; }
+      else { delete c.playbookFileId; delete c.playbookFileName; }
+    }
     S.editQ = null;
+    S.advColOpen = false;
     await writeEntries({ ['col:' + c.id]: M.colEntry(c) });
     render();
   }
@@ -558,19 +618,31 @@
     const set = {}; T.cols.forEach((x, i) => { x.order = i; set['col:' + x.id] = M.colEntry(x); });
     return writeEntries(set, remove, T);
   }
-  async function addCol() {
+  async function addCol(dryRun) {
     const title = ($('#nc-name').value || '').trim().slice(0, M.LIMITS.title);
     const prompt = ($('#nc-q').value || '').trim().slice(0, M.LIMITS.prompt);
     const type = $('#nc-type').value || 'text';
     if (!title || !prompt) { toast(t('panel.err.colIncomplete')); return; }
     if (S.T.cols.length >= M.LIMITS.columns) { toast(t('panel.err.limit.columns', { n: M.LIMITS.columns })); return; }
-    const col = { id: M.newColumnId(S.T.cols), title, prompt, type, order: S.T.cols.length };
+    const newId = M.newColumnId(S.T.cols);
+    const adv = readAdvFields('nc', S.T.cols, newId);
+    const col = Object.assign({ id: newId, title, prompt, type, order: S.T.cols.length }, adv);
     S.T.cols.push(col);
     S.draftCol = null;
-    S.panel = null; S.addingCol = false;
+    S.panel = null; S.addingCol = false; S.advColOpen = false;
+    let targets = M.columnTargets(col.id, ctx());
+    if (dryRun) targets = M.dryRunTargets(targets, ctx(), 10).sampleTargets;
+    const canStart = S.ai.ready && !M.isActiveRun(S.run) && targets.length > 0;
+    const optSnap = canStart ? beginOptimistic(targets, col.title) : null;
     render();
     const wrap = $('.grid-wrap'); if (wrap) wrap.scrollLeft = document.documentElement.dir === 'rtl' ? -wrap.scrollWidth : wrap.scrollWidth;
-    if (await writeEntries({ ['col:' + col.id]: M.colEntry(col) })) startRun(M.columnTargets(col.id, ctx()), col.title);
+    if (await writeEntries({ ['col:' + col.id]: M.colEntry(col) })) {
+      if (targets.length) startRun(targets, col.title, null, optSnap);
+      else if (optSnap) { rollbackOptimistic(optSnap); renderChrome(); }
+    } else if (optSnap) {
+      rollbackOptimistic(optSnap);
+      renderChrome();
+    }
   }
 
   // 文件
@@ -579,33 +651,202 @@
     S.T.rows.forEach((r) => {
       if (folderOf(r) !== folder) return;
       r.off = !on;
-      const v = { fileId: r.fileId, pathAtAdd: r.pathAtAdd, order: r.order };
-      if (r.off) v.off = true;
-      set['row:' + r.fileId] = v;
+      set['row:' + r.fileId] = M.rowEntry(r);
     });
     renderGridRows(); renderChrome();
     await writeEntries(set);
   }
   function folderOf(r) { const lab = M.fileLabel(r, ctx()); return lab.folder.split('/')[0] || ''; }
-  async function addFiles(ids) {
-    const have = new Set(S.T.rows.map((r) => r.fileId));
-    const fresh = ids.filter((id) => !have.has(id));
+  async function addFiles(ids, updateSyncStamp) {
+    const have = new Set();
+    S.T.rows.forEach((r) => M.rowFileIds(r).forEach((x) => have.add(x)));
+    const fresh = ids.filter((id) => !have.has(String(id)));
     if (!fresh.length) return;
     if (S.T.rows.length + fresh.length > M.LIMITS.files) { toast(t('panel.err.limit.files', { n: M.LIMITS.files })); return; }
     const rank = new Map((S.fileList || []).map((f, i) => [f.id, i]));
     fresh.sort((a, b) => (rank.has(a) ? rank.get(a) : 1e9) - (rank.has(b) ? rank.get(b) : 1e9));
-    let order = S.T.rows.reduce((n, r) => Math.max(n, (r.order || 0) + 1), 0);
     const set = {};
-    fresh.forEach((id) => {
-      const f = S.files.get(id);
-      const row = { fileId: id, pathAtAdd: f ? f.path : '', order: order++ };
-      S.T.rows.push(row);
-      set['row:' + id] = { fileId: id, pathAtAdd: row.pathAtAdd, order: row.order };
-    });
+    if (updateSyncStamp) {
+      // 增量同步：按项目文件自然文件夹顺序插入新行并重排 order，不触碰已有 rv:* 或单元格
+      fresh.forEach((id) => {
+        const f = S.files.get(id);
+        S.T.rows.push({ fileId: id, pathAtAdd: f ? f.path : '', order: 0 });
+      });
+      S.T.rows.sort((a, b) => {
+        const ra = rank.has(a.fileId) ? rank.get(a.fileId) : 1e9;
+        const rb = rank.has(b.fileId) ? rank.get(b.fileId) : 1e9;
+        return ra - rb || (a.order || 0) - (b.order || 0);
+      });
+      S.T.rows.forEach((r, i) => { r.order = i; set['row:' + r.fileId] = M.rowEntry(r); });
+      S.T.meta = Object.assign({}, S.T.meta || {}, { lastSyncedAt: new Date().toISOString() });
+      set.meta = S.T.meta;
+    } else {
+      let order = S.T.rows.reduce((n, r) => Math.max(n, (r.order || 0) + 1), 0);
+      fresh.forEach((id) => {
+        const f = S.files.get(id);
+        const row = { fileId: id, pathAtAdd: f ? f.path : '', order: order++ };
+        S.T.rows.push(row);
+        set['row:' + id] = M.rowEntry(row);
+      });
+    }
     S.panel = null; S.addSel = null;
+    const targets = fresh.reduce((out, id) => out.concat(M.rowTargets(id, ctx())), []);
+    const optSnap = S.ai.ready && !M.isActiveRun(S.run) && targets.length ? beginOptimistic(targets, null) : null;
     render();
-    if (grid) grid.scrollToRow(S.rows.length - 1, 0.6);
-    if (await writeEntries(set)) startRun(fresh.reduce((out, id) => out.concat(M.rowTargets(id, ctx())), []));
+    if (!updateSyncStamp && grid) grid.scrollToRow(S.rows.length - 1, 0.6);
+    if (await writeEntries(set)) {
+      if (targets.length) startRun(targets, null, null, optSnap);
+      else if (optSnap) { rollbackOptimistic(optSnap); renderChrome(); }
+    } else if (optSnap) {
+      rollbackOptimistic(optSnap);
+      renderChrome();
+    }
+  }
+  async function syncNewFiles() {
+    if (!S.T || S.busy) return;
+    await loadFiles();
+    const { newFiles } = M.detectNewFiles(S.T, S.fileList);
+    if (!newFiles.length) { toast(t('panel.sync.upToDate')); renderBanner(); return; }
+    await addFiles(newFiles.map((f) => f.id), true);
+  }
+  async function autoGroupFiles() {
+    if (!S.T || M.isActiveRun(S.run)) return;
+    const res = M.autoGroupBySubfolder(S.T.rows, S.files, locale);
+    if (!res.createdGroups.length) { toast(t('panel.grp.noneToGroup')); return; }
+    S.T.rows = res.rows;
+    const set = {};
+    S.T.rows.forEach((r) => { set['row:' + r.fileId] = M.rowEntry(r); });
+    const remove = res.removedRowIds.map((id) => 'row:' + id);
+    S.grpSel = new Set();
+    render();
+    if (await writeEntries(set, remove)) {
+      toast(t('panel.grp.grouped', { n: res.createdGroups.length }));
+      const targets = res.createdGroups.reduce((out, g) => out.concat(M.rowTargets(g.fileId, ctx())), []);
+      if (targets.length && S.ai.ready) startRun(targets, null);
+    }
+  }
+  async function mergeSelectedFiles() {
+    if (!S.T || M.isActiveRun(S.run)) return;
+    const ids = [...S.grpSel];
+    if (ids.length < 2) return;
+    const res = M.mergeRowsIntoGroup(S.T.rows, ids, S.files, null, locale);
+    if (!res) { toast(t('panel.grp.limit', { n: M.LIMITS.groupFiles })); return; }
+    S.T.rows = res.rows;
+    const set = {};
+    S.T.rows.forEach((r) => { set['row:' + r.fileId] = M.rowEntry(r); });
+    const remove = res.removedRowIds.map((id) => 'row:' + id);
+    S.grpSel = new Set();
+    render();
+    if (await writeEntries(set, remove)) {
+      toast(t('panel.grp.merged', { n: res.groupRow.groupFileIds.length }));
+      const targets = M.rowTargets(res.groupRow.fileId, ctx());
+      if (targets.length && S.ai.ready) startRun(targets, null);
+    }
+  }
+  async function ungroupFileRow(rowFileId) {
+    if (!S.T || M.isActiveRun(S.run)) return;
+    const res = M.ungroupRow(S.T.rows, rowFileId, S.files);
+    if (!res) return;
+    S.T.rows = res.rows;
+    const set = {};
+    S.T.rows.forEach((r) => { set['row:' + r.fileId] = M.rowEntry(r); });
+    render();
+    await writeEntries(set);
+  }
+
+  // DRL 导入生列
+  function openDrl(inSetup) {
+    S.drl = { loading: false, sourceName: '', items: [], error: '', inSetup: !!inSetup };
+    if (!inSetup) { S.panel = 'drl'; renderTop(); renderSide(); }
+    else renderSetup();
+  }
+  async function runDrlParse(payload) {
+    if (!S.drl) S.drl = { loading: false, sourceName: '', items: [], error: '', inSetup: S.phase === 'setup' };
+    S.drl.loading = true; S.drl.error = ''; S.drl.items = [];
+    if (S.phase === 'setup') renderSetup(); else renderSide();
+    try {
+      const res = await B.parseDrl(Object.assign({ language: locale, maxColumns: M.LIMITS.columns }, payload));
+      const cols = (res && res.columns) || [];
+      S.drl.loading = false;
+      S.drl.sourceName = (res && res.sourceName) || payload.fileName || '';
+      S.drl.items = cols.map((c, i) => ({
+        idx: i, checked: true, title: String(c.title || ''), prompt: String(c.prompt || ''),
+        type: M.TYPES.indexOf(c.type) >= 0 ? c.type : 'text', guidance: String(c.guidance || '')
+      }));
+      if (!S.drl.items.length) S.drl.error = t('panel.drl.empty');
+    } catch (e) {
+      S.drl.loading = false;
+      S.drl.error = errText(e);
+    }
+    if (S.phase === 'setup') renderSetup(); else renderSide();
+  }
+  function drlParseLocalFile(file) {
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) { toast(t('panel.drl.tooLarge')); return; }
+    const ext = M.extOf(file.name);
+    const reader = new FileReader();
+    reader.onerror = () => toast(t('panel.err.generic'));
+    if (ext === 'txt' || ext === 'md' || ext === 'csv') {
+      reader.onload = () => runDrlParse({ fileName: file.name, text: String(reader.result || '') });
+      reader.readAsText(file);
+    } else {
+      reader.onload = () => {
+        const bytes = new Uint8Array(reader.result);
+        let bin = '';
+        for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+        runDrlParse({ fileName: file.name, contentBase64: btoa(bin) });
+      };
+      reader.readAsArrayBuffer(file);
+    }
+  }
+  async function drlApply(dryRun) {
+    if (!S.drl) return;
+    const picked = S.drl.items.filter((x) => x.checked && x.title.trim() && x.prompt.trim());
+    if (!picked.length) { toast(t('panel.err.colIncomplete')); return; }
+    if (S.phase === 'setup' && S.setup) {
+      const room = Math.max(0, M.LIMITS.columns - S.setup.cols.length);
+      if (!room) { toast(t('panel.err.limit.columns', { n: M.LIMITS.columns })); return; }
+      picked.slice(0, room).forEach((item) => {
+        S.setup.cols.push({
+          id: M.newColumnId(S.setup.cols), title: item.title.trim().slice(0, M.LIMITS.title),
+          prompt: item.prompt.trim().slice(0, M.LIMITS.prompt), type: item.type || 'text',
+          guidance: item.guidance ? item.guidance.trim().slice(0, M.LIMITS.guidance) : undefined,
+          order: S.setup.cols.length
+        });
+      });
+      if (S.setup.tpl !== 'blank') S.setup.tpl = null;
+      S.drl = null;
+      renderSetup();
+      return;
+    }
+    if (!S.T) return;
+    const room = Math.max(0, M.LIMITS.columns - S.T.cols.length);
+    if (!room) { toast(t('panel.err.limit.columns', { n: M.LIMITS.columns })); return; }
+    const added = [];
+    const set = {};
+    picked.slice(0, room).forEach((item) => {
+      const col = {
+        id: M.newColumnId(S.T.cols), title: item.title.trim().slice(0, M.LIMITS.title),
+        prompt: item.prompt.trim().slice(0, M.LIMITS.prompt), type: item.type || 'text',
+        guidance: item.guidance ? item.guidance.trim().slice(0, M.LIMITS.guidance) : undefined,
+        order: S.T.cols.length
+      };
+      S.T.cols.push(col);
+      added.push(col);
+      set['col:' + col.id] = M.colEntry(col);
+    });
+    S.drl = null; S.panel = null;
+    let targets = added.reduce((out, c) => out.concat(M.columnTargets(c.id, ctx())), []);
+    if (dryRun) targets = M.dryRunTargets(targets, ctx(), 10).sampleTargets;
+    const optSnap = S.ai.ready && !M.isActiveRun(S.run) && targets.length ? beginOptimistic(targets, added.length === 1 ? added[0].title : null) : null;
+    render();
+    if (await writeEntries(set)) {
+      if (targets.length) startRun(targets, added.length === 1 ? added[0].title : null, null, optSnap);
+      else if (optSnap) { rollbackOptimistic(optSnap); renderChrome(); }
+    } else if (optSnap) {
+      rollbackOptimistic(optSnap);
+      renderChrome();
+    }
   }
 
   // 表
@@ -640,7 +881,7 @@
     });
     return [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0], locale, { numeric: true }));
   }
-  async function runFromSetup() {
+  async function runFromSetup(dryRun) {
     const st = S.setup;
     if (!st || !st.sel.size || !st.cols.length || S.busy) return;
     resetEst(false);
@@ -653,7 +894,16 @@
         const created = await B.create(tplName.slice(0, M.LIMITS.name));
         doc = { id: created.id, name: created.name, version: created.version };
       }
-      const set = { meta: { schema: 1, template: st.tpl || 'custom', createdAt: new Date().toISOString() }, view: { sort: null, filters: {}, widths: {} } };
+      const nowIso = new Date().toISOString();
+      const allSelected = st.sel.size === (S.fileList || []).length;
+      const selFolders = new Set();
+      (S.fileList || []).forEach((f) => {
+        if (!st.sel.has(f.id)) return;
+        const parts = f.path.split('/');
+        selFolders.add(parts.length > 1 ? parts[0] : '');
+      });
+      const syncScope = allSelected ? { all: true } : { all: false, folders: [...selFolders] };
+      const set = { meta: { schema: 1, template: st.tpl || 'custom', createdAt: nowIso, lastSyncedAt: nowIso, syncScope }, view: { sort: null, filters: {}, widths: {} } };
       const remove = [];
       if (st.table) {
         st.table.cols.forEach((c) => { if (!st.cols.some((x) => x.id === c.id)) remove.push('col:' + c.id); });
@@ -667,8 +917,11 @@
       S.busy = false;
       resetEst(true);
       S.setup = null;
+      S.drl = null;
       await openTable(doc.id);
-      startRun(M.pendingTargets(ctx(), t));
+      let targets = M.pendingTargets(ctx(), t);
+      if (dryRun) targets = M.dryRunTargets(targets, ctx(), 10).sampleTargets;
+      startRun(targets);
     } catch (e) {
       S.busy = false;
       toast(errText(e));
@@ -701,12 +954,17 @@
   async function loadPassagesFor(rows) {
     const c = ctx(); const keys = new Map();
     rows.forEach((r) => {
-      if (M.extOf(M.fileLabel(r, c).path) === 'pdf') return; // PDF 有页码，不用取
       c.cols.forEach((col) => {
         const cell = c.cells.get(M.cellKey(r.fileId, col.id));
         if (!cell || cell.basis !== 'clause') return;
         const qs = (cell.quotes || []).concat(M.oldQuotes(cell));
-        qs.forEach((q) => { const key = passageKey(r.fileId, q); if (!keys.has(key)) keys.set(key, [r.fileId, q, key]); });
+        qs.forEach((q) => {
+          const targetFid = String((q.locator && q.locator.fileId) || q.fileId || r.fileId);
+          const tf = S.files.get(targetFid);
+          if (M.extOf((tf && tf.path) || (targetFid === r.fileId ? M.fileLabel(r, c).path : '')) === 'pdf') return;
+          const key = passageKey(targetFid, q);
+          if (!keys.has(key)) keys.set(key, [targetFid, q, key]);
+        });
       });
     });
     const settled = (p) => p && (p.state === 'ok' || (p.state === 'err' && !p.retry));
@@ -1021,8 +1279,20 @@
     } else if (R && (R.status === 'interrupted' || R.status === 'cancelled' || R.status === 'failed' || stoppedEarly(R) || (R.status === 'awaiting_confirmation' && S.confirming !== R.id))) {
       runBtn = h('button', { class: 'btn sm primary', data: { act: 'resume' }, disabled: noAi, title: t('panel.btn.resume') }, ic('play', 'sm'), h('span', { class: 'lbl-txt', text: t('panel.btn.resume') }));
     } else if (!R || !M.isActiveRun(R)) {
-      const k = M.pendingTargets(ctx(), t).length;
-      if (k) runBtn = h('button', { class: 'btn sm primary', data: { act: 'runPending' }, disabled: noAi, title: t('panel.btn.runK', { k }) }, ic('play', 'sm'), h('span', { class: 'lbl-txt', text: t('panel.btn.runK', { k }) }));
+      const pend = M.pendingTargets(ctx(), t);
+      if (pend.length) {
+        const pendCols = new Set(pend.map((x) => x[1]));
+        const pendRows = new Set(pend.map((x) => x[0]));
+        const allNeverRan = pend.every((x) => !S.cells.has(M.cellKey(x[0], x[1])));
+        const someAlreadyRanSameCols = M.activeRows(ctx()).some((r) => !pendRows.has(r.fileId) && [...pendCols].some((cid) => {
+          const cell = S.cells.get(M.cellKey(r.fileId, cid));
+          return cell && cell.basis && cell.basis !== 'not_read';
+        }));
+        const lbl = allNeverRan && someAlreadyRanSameCols
+          ? t('panel.btn.runRemaining', { n: pendRows.size })
+          : t('panel.btn.runK', { k: pend.length });
+        runBtn = h('button', { class: 'btn sm primary', data: { act: 'runPending' }, disabled: noAi, title: lbl }, ic('play', 'sm'), h('span', { class: 'lbl-txt', text: lbl }));
+      }
     }
     const nameEl = S.renaming
       ? h('input', { class: 'inp rename', attrs: { id: 'rename', maxlength: String(M.LIMITS.name), 'aria-label': t('panel.menu.rename') }, value: draft('rename', S.T.name) })
@@ -1041,11 +1311,23 @@
   function renderBanner() {
     const b = $('.tr-banner'); if (!b) return;
     b.textContent = '';
-    if (S.ai.ready) return;
-    const reason = S.ai.reason || 'sign_in';
-    const box = h('div', { class: 'notice', attrs: { role: 'status' } }, h('span', { text: t('panel.ai.' + (reason === 'no_balance' ? 'noBalance' : reason === 'sign_in' ? 'signIn' : 'unavailable')) }));
-    if (reason === 'sign_in') box.append(h('button', { class: 'btn xs', data: { act: 'signin' }, text: t('panel.btn.signIn') }));
-    b.appendChild(box);
+    if (!S.ai.ready) {
+      const reason = S.ai.reason || 'sign_in';
+      const box = h('div', { class: 'notice', attrs: { role: 'status' } }, h('span', { text: t('panel.ai.' + (reason === 'no_balance' ? 'noBalance' : reason === 'sign_in' ? 'signIn' : 'unavailable')) }));
+      if (reason === 'sign_in') box.append(h('button', { class: 'btn xs', data: { act: 'signin' }, text: t('panel.btn.signIn') }));
+      b.appendChild(box);
+    }
+    if (S.phase === 'grid' && S.T && !M.isActiveRun(S.run)) {
+      const { newFiles } = M.detectNewFiles(S.T, S.fileList);
+      if (newFiles.length) {
+        const lastAt = S.T.meta && S.T.meta.lastSyncedAt ? when(S.T.meta.lastSyncedAt) : '';
+        b.appendChild(h('div', { class: 'notice sync', attrs: { role: 'status' } },
+          ic('sync', 'sm'),
+          h('span', { text: t('panel.sync.found', { n: newFiles.length }) }),
+          lastAt ? h('span', { class: 'sync-time', text: t('panel.sync.last', { d: lastAt }) }) : null,
+          h('button', { class: 'btn xs primary', data: { act: 'syncNew' }, disabled: S.busy, text: t('panel.sync.btn') })));
+      }
+    }
   }
 
   // ---------------------------------------------------------------- 计数行
@@ -1163,9 +1445,14 @@
         fs.retryable ? h('button', { class: 'lnk', data: { rowact: 'reread', row: row.fileId }, text: t('panel.btn.reread') }) : null);
     } else if (fs.staleFile) {
       meta = h('div', { class: 'fmeta warn' }, t('panel.file.stale'), ' · ', h('button', { class: 'lnk', data: { rowact: 'reread', row: row.fileId }, text: t('panel.btn.reread') }));
+    } else if (lab.groupCount > 1) {
+      meta = h('div', { class: 'fmeta', title: (lab.groupMembers || []).join('\n'), text: (lab.groupMembers || []).join(' · ') });
     } else meta = h('div', { class: 'fmeta', text: prettyFolder(lab.folder) });
+    const badge = lab.groupCount > 1
+      ? h('span', { class: 'ft grp', text: t('panel.grp.badge', { n: lab.groupCount }) })
+      : h('span', { class: 'ft ' + fileCls(lab.ext), text: fileTag(lab.ext) });
     tr.append(h('td', { class: 'fcol' },
-      h('div', { class: 'fname' }, h('span', { class: 'ft ' + fileCls(lab.ext), text: fileTag(lab.ext) }), h('b', { title: lab.path, text: lab.name })), meta));
+      h('div', { class: 'fname' }, badge, h('b', { title: lab.groupCount > 1 ? (lab.groupMembers || []).join('\n') : lab.path, text: lab.name })), meta));
     if (M.rowBad(fs)) {
       const err = fs.cat !== 'failed';
       let act = null;
@@ -1199,6 +1486,11 @@
     else if (info.kind === 'queued') { inner = cellBody(info.old, col, info); cls = 'c-stale'; }
     else if (info.kind === 'running') { inner = [h('span', { class: 'skel' }), h('span', { class: 'skel' })]; cls = 'c-running'; }
     else if (info.kind === 'notRun') { inner = [h('div', { class: 'v' }, h('span', { class: 't', text: '—' }))]; cls = 'c-queued'; }
+    else if (info.kind === 'depSkipped') {
+      inner = [h('div', { class: 'v' }, h('span', { class: 't', text: t('panel.v.depSkipped') }))];
+      if (info.detail) inner.push(h('div', { class: 'why', text: info.detail }));
+      cls = 'c-skipped';
+    }
     else if (info.kind === 'notReached') { inner = [h('div', { class: 'v' }, h('span', { class: 't', text: info.failed ? t('panel.v.notRead') : t('panel.v.notReached') }))]; cls = 'c-partial'; }
     else {
       inner = cellBody(info.d, col, info);
@@ -1242,6 +1534,7 @@
     let parts;
     if (S.panel === 'cell') parts = sideCell();
     else if (S.panel === 'questions') parts = sideQuestions();
+    else if (S.panel === 'drl') parts = sideDrl();
     else if (S.panel === 'files') parts = sideFiles();
     else if (S.panel === 'add') parts = sideAdd();
     if (!parts) { S.panel = null; return; }
@@ -1269,11 +1562,21 @@
     const { r, c, info } = cc;
     const lab = M.fileLabel(r, ctx());
     const idx = S.rows.findIndex((x) => x.fileId === r.fileId);
-    const head = [h('div', { class: 'tt' }, h('h3', { text: c.title }), h('p', { title: lab.path, text: lab.name })),
+    const subText = lab.groupCount > 1 ? lab.name + ' · ' + t('panel.grp.badge', { n: lab.groupCount }) : lab.name;
+    const subTitle = lab.groupCount > 1 ? (lab.groupMembers || []).join('\n') : lab.path;
+    const head = [h('div', { class: 'tt' }, h('h3', { text: c.title }), h('p', { title: subTitle, text: subText })),
       h('button', { class: 'icon-btn', data: { act: 'prevRow' }, title: t('panel.side.prev'), attrs: { 'aria-label': t('panel.side.prev') }, disabled: idx <= 0 }, ic('up')),
       h('button', { class: 'icon-btn', data: { act: 'nextRow' }, title: t('panel.side.next'), attrs: { 'aria-label': t('panel.side.next') }, disabled: idx < 0 || idx >= S.rows.length - 1 }, ic('down')),
       closeBtn()];
     const body = []; const foot = [];
+    const pbBar = () => {
+      if (!c.playbookFileId) return null;
+      const pf = S.files.get(String(c.playbookFileId));
+      const pname = (pf && pf.name) || c.playbookFileName || String(c.playbookFileId);
+      return h('div', { class: 'pb-bar' },
+        h('span', { text: t('panel.pb.attached', { f: pname }) }),
+        h('button', { class: 'lnk', data: { act: 'openPlaybook', fid: String(c.playbookFileId) }, text: t('panel.pb.open') }));
+    };
     if (info.kind === 'rowmsg') {
       const fs = info.fs;
       body.push(h('div', { class: 'row-msg-side' + (fs.cat === 'failed' ? '' : ' err'), text: M.fileReason(fs, t) }));
@@ -1287,14 +1590,22 @@
       } else if (fs.cls === 'no_text_layer') foot.push(h('button', { class: 'btn sm', data: { rowact: 'retry', row: r.fileId }, disabled: !S.ai.ready || busy }, ic('redo', 'sm'), t('panel.btn.reread')));
     } else if (info.kind === 'running' || (info.kind === 'queued' && !info.old)) {
       body.push(h('span', { class: 'skel' }), h('span', { class: 'skel' }));
+    } else if (info.kind === 'depSkipped') {
+      body.push(h('div', { class: 'ans' }, h('span', { class: 'big none', text: t('panel.v.depSkipped') })));
+      if (info.detail) body.push(h('div', { class: 'ans-why', text: info.detail }));
+      const pb = pbBar(); if (pb) body.push(pb);
+      body.push(h('div', { class: 'ans-q', text: t('panel.side.question', { q: c.prompt }) }));
+      if (info.depColId) foot.push(h('button', { class: 'btn sm', data: { act: 'jumpDep', row: r.fileId, col: info.depColId }, text: t('panel.dep.jump') }));
     } else if (info.kind === 'notRun') {
       body.push(h('div', { class: 'ans' }, h('span', { class: 'big none', text: '—' })), h('div', { class: 'ans-why', text: t('panel.side.notRun') }));
+      const pb = pbBar(); if (pb) body.push(pb);
       body.push(h('div', { class: 'ans-q', text: t('panel.side.question', { q: c.prompt }) }));
       foot.push(h('button', { class: 'btn sm primary', data: { act: 'rerunCell' }, disabled: !S.ai.ready || M.isActiveRun(S.run) }, ic('play', 'sm'), t('panel.btn.runCell')));
     } else if (info.kind === 'notReached') {
       const pct = info.fs.pct != null ? info.fs.pct : (info.cell && info.cell.looked && M.parseChars(info.cell.looked.chars) ? M.pctOf(M.parseChars(info.cell.looked.chars).read, M.parseChars(info.cell.looked.chars).total) : 0);
       body.push(h('div', { class: 'ans' }, h('span', { class: 'big warn', text: info.failed ? t('panel.v.notRead') : t('panel.v.notReached') })));
       body.push(h('div', { class: 'ans-why', text: info.failed ? t('panel.side.notReadWhy') : t('panel.side.partial', { p: pct }) }));
+      const pb = pbBar(); if (pb) body.push(pb);
       body.push(h('div', { class: 'ans-q', text: t('panel.side.question', { q: c.prompt }) }));
       if (info.failed || info.fs.retryable) foot.push(h('button', { class: 'btn sm primary', data: { rowact: 'reread', row: r.fileId }, disabled: !S.ai.ready || M.isActiveRun(S.run) }, ic('redo', 'sm'), t(info.failed ? 'panel.btn.retry' : 'panel.btn.reread')));
     } else {
@@ -1320,6 +1631,7 @@
       quotes.forEach((q) => body.push(sourceBlock(r, q, false)));
       old.forEach((q) => body.push(sourceBlock(r, q, true)));
       if (cell && cell.basis === 'silent' && cell.looked && cell.looked.related) body.push(sourceBlock(r, cell.looked.related, false, true));
+      const pb = pbBar(); if (pb) body.push(pb);
       body.push(h('div', { class: 'ans-q', text: t('panel.side.question', { q: c.prompt }) }));
       if (!S.editing && info.kind === 'answer') {
         const busy = M.isActiveRun(S.run);
@@ -1336,16 +1648,21 @@
 
   function passageKey(fileId, q) { const loc = q.locator || {}; return fileId + '|' + (loc.quote || q.text) + '|' + (loc.occurrence || 1); }
   function sourceBlock(row, q, struck, related) {
-    const key = passageKey(row.fileId, q);
-    let p = S.passages.get(key);
-    if (!p) { p = { state: 'loading' }; S.passages.set(key, p); fetchPassage(row.fileId, q, key); }
     const loc = q.locator || {};
+    const targetFid = String(loc.fileId || q.fileId || row.fileId);
+    const key = passageKey(targetFid, q);
+    let p = S.passages.get(key);
+    if (!p) { p = { state: 'loading' }; S.passages.set(key, p); fetchPassage(targetFid, q, key); }
+    const targetFile = S.files.get(targetFid);
+    const memberName = M.isGroupRow(row) ? (q.fileName || loc.fileName || (targetFile && targetFile.name) || '') : '';
     const label = struck ? t('panel.src.old') : related ? t('panel.src.related') : '';
     const where = p.state === 'ok' ? M.clauseLabel(p.data) : (loc.page ? { page: loc.page } : '');
     const whereText = M.whereText(where, t);
+    const whereFull = [memberName, whereText].filter(Boolean).join(' · ');
     const para = h('p', { class: 'passage' });
     // PDF 文字层的硬换行接上再按句子截，引文后面至少接到句末（film r2 #16）
-    const pdf = loc.type === 'pdf' || M.extOf(M.fileLabel(row, ctx()).path) === 'pdf';
+    const targetPath = (targetFile && targetFile.path) || (targetFid === row.fileId ? M.fileLabel(row, ctx()).path : '');
+    const pdf = loc.type === 'pdf' || M.extOf(targetPath) === 'pdf';
     if (p.state === 'ok') {
       const c = M.passageParts(p.data, pdf);
       if (c.before) para.append((c.cutBefore ? '…' : '') + c.before);
@@ -1353,7 +1670,7 @@
       if (c.after) para.append(c.after + (c.cutAfter ? '…' : ''));
     } else para.append(h('mark', { text: pdf ? M.joinBreaks(q.text || loc.quote || '') : q.text || loc.quote || '' }));
     return h('div', { class: 'src' + (struck ? ' old' : '') },
-      h('div', { class: 'src-where' }, label ? h('b', { text: label }) : null, whereText ? (label ? h('span', { class: 'ltr', text: whereText }) : h('b', { class: 'ltr', text: whereText })) : null,
+      h('div', { class: 'src-where' }, label ? h('b', { text: label }) : null, whereFull ? (label ? h('span', { class: 'ltr', text: whereFull }) : h('b', { class: 'ltr', text: whereFull })) : null,
         h('button', { class: 'open', data: { open: key }, text: t('panel.side.open') })),
       para);
   }
@@ -1402,24 +1719,115 @@
     el.rows = Math.max(2, Math.min(10, lines));
   }
 
+  function advColBox(prefix, cols, curCol) {
+    const selfId = curCol ? curCol.id : '__new__';
+    const curDeps = new Set((curCol && curCol.dependsOnColumnIds) || []);
+    const curPb = (curCol && curCol.playbookFileId) ? String(curCol.playbookFileId) : '';
+    const hasAdv = curDeps.size > 0 || !!curPb;
+    const open = S.advColOpen || hasAdv;
+    const depCandidates = (cols || []).filter((x) => x.id !== selfId && !M.wouldCreateCycle(cols, selfId, x.id));
+    const btn = h('button', { class: 'adv-toggle', data: { act: 'toggleAdvCol' }, attrs: { type: 'button', 'aria-expanded': String(open) } },
+      ic('chev', 'sm'), h('span', { text: t('panel.adv.title') }));
+    if (!open) return btn;
+    const parts = [];
+    if (depCandidates.length) {
+      const checks = depCandidates.map((x) => {
+        const cb = h('input', { attrs: { type: 'checkbox' }, value: x.id, data: { dep: prefix } });
+        cb.checked = curDeps.has(x.id);
+        return h('label', { class: 'adv-dep' }, cb, h('span', { text: x.title }));
+      });
+      parts.push(h('div', { class: 'adv-field' }, h('div', { class: 'adv-lbl', text: t('panel.dep.label') }), h('div', { class: 'adv-deps' }, checks)));
+    }
+    const pbSel = h('select', { class: 'sel', attrs: { id: prefix + '-pb', 'aria-label': t('panel.pb.label') } },
+      [h('option', { attrs: { value: '' }, text: t('panel.pb.none') })].concat(
+        (S.fileList || []).slice(0, 500).map((f) => {
+          const o = h('option', { attrs: { value: f.id }, text: f.name });
+          if (curPb === f.id) o.selected = true;
+          return o;
+        })
+      ));
+    parts.push(h('div', { class: 'adv-field' }, h('div', { class: 'adv-lbl', text: t('panel.pb.label') }), pbSel));
+    return h('div', null, btn, h('div', { class: 'adv-box' }, parts));
+  }
+
+  function drlContent(inSetup) {
+    const drl = S.drl || { loading: false, sourceName: '', items: [], error: '', inSetup };
+    const parts = [];
+    const fileSel = h('select', { class: 'sel', attrs: { id: 'drl-file', 'aria-label': t('panel.drl.pickFile') } },
+      [h('option', { attrs: { value: '' }, text: t('panel.drl.pickFile') })].concat(
+        (S.fileList || []).slice(0, 500).map((f) => h('option', { attrs: { value: f.id }, text: f.path }))
+      ));
+    parts.push(h('div', { class: 'drl-src' },
+      fileSel,
+      h('button', { class: 'btn sm', data: { act: 'drlParseFile' }, disabled: drl.loading || !S.ai.ready, text: t('panel.drl.parse') }),
+      h('button', { class: 'btn sm ghost', data: { act: 'drlUploadBtn' }, disabled: drl.loading || !S.ai.ready }, ic('upload', 'sm'), t('panel.drl.upload')),
+      h('input', { attrs: { type: 'file', id: 'drl-upload', accept: '.docx,.xlsx,.pdf,.txt,.md,.csv', hidden: '' } })));
+    if (drl.loading) parts.push(h('div', { class: 'drl-st' }, h('span', { class: 'skel' }), h('span', { text: t('panel.drl.parsing') })));
+    if (drl.error) parts.push(h('p', { class: 'ans-why', text: drl.error }));
+    if (drl.items.length) {
+      parts.push(h('div', { class: 'drl-list' }, drl.items.map((item, i) => {
+        const cb = h('input', { attrs: { type: 'checkbox' }, data: { drlcheck: String(i) } });
+        cb.checked = !!item.checked;
+        const typeSel = h('select', { class: 'sel', data: { drltype: String(i) }, attrs: { 'aria-label': t('panel.q.type') } },
+          M.TYPES.map((k) => { const o = h('option', { attrs: { value: k }, text: t('panel.type.' + k) }); if (item.type === k) o.selected = true; return o; }));
+        const ta = h('textarea', { class: 'inp', data: { drlprompt: String(i) }, attrs: { rows: '2', maxlength: String(M.LIMITS.prompt), 'aria-label': t('panel.q.question') } });
+        ta.value = item.prompt || '';
+        return h('div', { class: 'drl-item' },
+          h('div', { class: 'drl-item-h' },
+            cb,
+            h('input', { class: 'inp', data: { drltitle: String(i) }, attrs: { maxlength: String(M.LIMITS.title), 'aria-label': t('panel.q.name') }, value: item.title || '' }),
+            typeSel,
+            h('button', { class: 'icon-btn sm', data: { drldel: String(i) }, title: t('panel.menu.delete'), attrs: { 'aria-label': t('panel.menu.delete') } }, ic('x', 'sm'))),
+          ta);
+      })));
+    }
+    return h('div', { class: 'drl-box' }, parts);
+  }
+
+  function sideDrl() {
+    const drl = S.drl || { loading: false, items: [], error: '' };
+    const checked = drl.items.filter((x) => x.checked && x.title.trim() && x.prompt.trim()).length;
+    const head = [h('div', { class: 'tt' }, h('h3', { text: t('panel.drl.title') }),
+      h('p', { text: drl.sourceName ? t('panel.drl.subSource', { f: drl.sourceName, n: drl.items.length }) : t('panel.drl.sub') })), closeBtn()];
+    const foot = [
+      h('button', { class: 'btn sm', data: { act: 'drlClose' }, text: t('panel.btn.cancel') }),
+      ...(checked && runnableRowCount() > 10 ? [h('button', { class: 'btn sm', data: { act: 'drlApplyDryRun' }, disabled: !S.ai.ready || drl.loading, text: t('panel.btn.dryRun') })] : []),
+      h('button', { class: 'btn sm primary', data: { act: 'drlApply' }, disabled: !checked || drl.loading }, bl(t('panel.drl.apply', { n: checked })))
+    ];
+    return { head, body: [drlContent(false)], foot, label: t('panel.drl.title') };
+  }
+
   function sideQuestions() {
     const head = [h('div', { class: 'tt' }, h('h3', { text: t('panel.q.title') }), h('p', { text: t('panel.q.sub', { n: S.T.cols.length }) })), closeBtn()];
     const body = [];
     const stale = staleCols();
+    const colTitleMap = new Map(S.T.cols.map((x) => [x.id, x.title]));
     S.T.cols.forEach((c, k) => {
       if (S.editQ === c.id) {
         const ta = h('textarea', { class: 'inp', attrs: { id: 'eq-q', maxlength: String(M.LIMITS.prompt), 'aria-label': t('panel.q.question') } });
         ta.value = draft('eq-q', c.prompt);
         body.push(h('div', { class: 'q' }, h('div', { class: 'edit-box flush' },
           h('input', { class: 'inp', attrs: { id: 'eq-name', maxlength: String(M.LIMITS.title), 'aria-label': t('panel.q.name') }, value: draft('eq-name', c.title) }), ta,
+          advColBox('eq', S.T.cols, c),
           h('div', { class: 'edit-acts' }, h('button', { class: 'btn sm primary', data: { act: 'saveQ', col: c.id }, text: t('panel.btn.save') }), h('button', { class: 'btn sm', data: { act: 'cancelQ' }, text: t('panel.btn.cancel') })),
           h('p', { class: 'ans-q flush', text: t('panel.q.editHint') }))));
         return;
       }
       const busy = M.isActiveRun(S.run);
+      const metas = [];
+      if (c.dependsOnColumnIds && c.dependsOnColumnIds.length) {
+        const sep = isZh() ? '、' : ', ';
+        const names = c.dependsOnColumnIds.map((id) => colTitleMap.get(id) || id).join(sep);
+        metas.push(h('span', { class: 'tag mute', text: t('panel.dep.tag', { cols: names }) }));
+      }
+      if (c.playbookFileId) {
+        const pf = S.files.get(String(c.playbookFileId));
+        metas.push(h('span', { class: 'tag mute', text: t('panel.pb.tag', { f: (pf && pf.name) || c.playbookFileName || c.playbookFileId }) }));
+      }
       body.push(h('div', { class: 'q' },
         h('div', { class: 'q-h' }, h('b', { text: c.title }), h('span', { class: 'q-t', text: t('panel.type.' + c.type) })),
         h('p', { text: c.prompt }),
+        metas.length ? h('div', { class: 'q-meta' }, metas) : null,
         stale.has(c.id) ? h('p', { class: 'q-stale', text: t('panel.tag.stale') }) : null,
         h('div', { class: 'q-acts' },
           h('button', { class: 'btn xs ghost', data: { act: 'editQ', col: c.id }, text: t('panel.btn.edit') }),
@@ -1431,7 +1839,8 @@
     // 「加一列」放在栏底（不随问题清单滚动）：任何窗口高度下表单和「加入并运行这一列」都看得见、点得到（film r2 #14）
     const foot = S.addingCol
       ? [addColForm('addCol', t('panel.q.addRun'), true)]
-      : [h('button', { class: 'btn sm', data: { act: 'addColOpen' } }, bl(t('panel.q.add')))];
+      : [h('button', { class: 'btn sm', data: { act: 'addColOpen' } }, bl(t('panel.q.add'))),
+        h('button', { class: 'btn sm ghost', data: { act: 'openDrl' } }, ic('upload', 'sm'), bl(t('panel.drl.btn')))];
     return { head, body, foot, footCls: S.addingCol ? 'stack' : '', label: t('panel.q.title') };
   }
   function addColForm(act, label, play) {
@@ -1441,17 +1850,31 @@
     const sel = h('select', { class: 'sel', attrs: { id: 'nc-type', 'aria-label': t('panel.q.type') } },
       M.TYPES.map((k) => { const o = h('option', { attrs: { value: k }, text: t('panel.type.' + k) }); if ((d.type || 'text') === k) o.selected = true; return o; }));
     const go = h('button', { class: 'btn sm primary', data: { act }, disabled: play && !S.ai.ready }, play ? ic('play', 'sm') : null, label);
+    const dryBtn = play && runnableRowCount() > 10
+      ? h('button', { class: 'btn sm', data: { act: 'addColDryRun' }, disabled: !S.ai.ready, text: t('panel.btn.dryRun') })
+      : null;
+    const adv = play && S.T ? advColBox('nc', S.T.cols, null) : null;
     return h('div', { class: 'add-col' }, h('div', { class: 'lbl', text: t('panel.q.add') }),
       h('input', { class: 'inp', attrs: { id: 'nc-name', placeholder: t('panel.q.name'), maxlength: String(M.LIMITS.title), 'aria-label': t('panel.q.name') }, value: d.title || '' }),
-      q, h('div', { class: 'add-row' }, sel, h('span', { class: 'grow' }), h('span', { class: 'add-btns' }, play ? h('button', { class: 'btn sm', data: { act: 'addColClose' }, text: t('panel.btn.cancel') }) : null, go)));
+      q, adv, h('div', { class: 'add-row' }, sel, h('span', { class: 'grow' }), h('span', { class: 'add-btns' },
+        play ? h('button', { class: 'btn sm', data: { act: 'addColClose' }, text: t('panel.btn.cancel') }) : null, dryBtn, go)));
   }
 
   function sideFiles() {
     const groups = new Map();
     S.T.rows.forEach((r) => { const g = folderOf(r); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(r); });
     const n = M.activeRows(ctx()).length;
-    const head = [h('div', { class: 'tt' }, h('h3', { text: t('panel.f.title') }), h('p', { text: t('panel.f.sub', { n }) })), closeBtn()];
+    const lastAt = S.T.meta && S.T.meta.lastSyncedAt ? when(S.T.meta.lastSyncedAt) : '';
+    const subTxt = lastAt ? t('panel.f.sub', { n }) + ' · ' + t('panel.sync.last', { d: lastAt }) : t('panel.f.sub', { n });
+    const head = [h('div', { class: 'tt' }, h('h3', { text: t('panel.f.title') }), h('p', { text: subTxt })), closeBtn()];
     const c = ctx();
+    const body = [];
+    const { newFiles } = M.detectNewFiles(S.T, S.fileList);
+    if (newFiles.length) {
+      body.push(h('div', { class: 'grp-bar' },
+        h('span', { text: t('panel.sync.found', { n: newFiles.length }) }),
+        h('button', { class: 'btn xs primary', data: { act: 'syncNew' }, disabled: M.isActiveRun(S.run) || S.busy }, ic('sync', 'sm'), t('panel.sync.btn'))));
+    }
     const list = h('div', { class: 'list' }, [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0], locale, { numeric: true })).map(([g, rs]) => {
       const nb = { bad: 0, partial: 0, failed: 0 };
       rs.forEach((r) => { const k = M.fileState(r, c).cat; if (k in nb) nb[k]++; if (k === 'missing') nb.bad++; });
@@ -1460,7 +1883,36 @@
       const box = h('input', { attrs: { type: 'checkbox' }, data: { folder: g } }); box.checked = on;
       return h('label', { class: 'li' }, box, h('span', { class: 'grow' }, h('span', { class: 'nm', text: g ? prettyFolder(g) : t('panel.setup.root') }), probs ? h('span', { class: 'sub warn', text: probs }) : null), h('span', { class: 'sub num', text: String(rs.length) }));
     }));
-    return { head, body: [list], foot: [h('button', { class: 'btn sm', data: { act: 'addFiles' } }, ic('folder', 'sm'), t('panel.f.add'))], label: t('panel.f.title') };
+    body.push(list);
+    // 文件组管理（按子文件夹分组 / 手动合并 / 拆分）
+    const busy = M.isActiveRun(S.run);
+    const existingGroups = S.T.rows.filter((r) => M.isGroupRow(r));
+    const singleRows = S.T.rows.filter((r) => !r.off && !M.isGroupRow(r));
+    const grpBtns = [
+      h('button', { class: 'btn xs', data: { act: 'autoGroup' }, disabled: busy }, ic('layers', 'sm'), t('panel.grp.auto')),
+      ...(singleRows.length >= 2 ? [h('button', { class: 'btn xs ghost', data: { act: 'toggleGrpManual' }, text: t('panel.grp.manual') })] : []),
+      ...(S.grpSel.size >= 2 ? [h('button', { class: 'btn xs primary', data: { act: 'mergeGroup' }, disabled: busy, text: t('panel.grp.merge', { n: S.grpSel.size }) })] : [])
+    ];
+    body.push(h('div', { class: 'mh', text: t('panel.grp.title') }), h('div', { class: 'grp-bar' }, grpBtns));
+    if (existingGroups.length) {
+      body.push(h('div', { class: 'list' }, existingGroups.map((r) => {
+        const lab = M.fileLabel(r, c);
+        return h('div', { class: 'li grp-row' },
+          h('span', { class: 'grow' },
+            h('span', { class: 'nm', text: lab.name + ' · ' + t('panel.grp.badge', { n: lab.groupCount }) }),
+            h('span', { class: 'grp-members', text: (lab.groupMembers || []).join(' · ') })),
+          h('button', { class: 'btn xs ghost', data: { act: 'ungroup', row: r.fileId }, disabled: busy, text: t('panel.grp.ungroup') }));
+      })));
+    }
+    if (S.grpManualOpen && singleRows.length >= 2) {
+      body.push(h('div', { class: 'list' }, singleRows.slice(0, 100).map((r) => {
+        const lab = M.fileLabel(r, c);
+        const cb = h('input', { attrs: { type: 'checkbox' }, data: { grpsel: r.fileId } });
+        cb.checked = S.grpSel.has(r.fileId);
+        return h('label', { class: 'li' }, cb, h('span', { class: 'grow' }, h('span', { class: 'nm', title: lab.path, text: lab.name })));
+      })));
+    }
+    return { head, body, foot: [h('button', { class: 'btn sm', data: { act: 'addFiles' } }, ic('folder', 'sm'), t('panel.f.add'))], label: t('panel.f.title') };
   }
   function sideAdd() {
     const have = new Set(S.T.rows.map((r) => r.fileId));
@@ -1511,7 +1963,15 @@
         h('p', { text: c.prompt })))));
     }
     if (st.adding || st.tpl === 'blank' || !st.cols.length) qSec.append(addColForm('setupAdd', t('panel.q.add'), false));
-    else qSec.append(h('div', { class: 'add-more' }, h('button', { class: 'btn sm ghost', data: { act: 'setupAddOpen' }, text: t('panel.q.add') })));
+    else qSec.append(h('div', { class: 'add-more' },
+      h('button', { class: 'btn sm ghost', data: { act: 'setupAddOpen' }, text: t('panel.q.add') }),
+      h('button', { class: 'btn sm ghost', data: { act: 'openSetupDrl' } }, ic('upload', 'sm'), t('panel.drl.btn'))));
+    if (S.drl && S.drl.inSetup) {
+      const checked = S.drl.items.filter((x) => x.checked && x.title.trim() && x.prompt.trim()).length;
+      qSec.append(drlContent(true), h('div', { class: 'edit-acts' },
+        h('button', { class: 'btn sm primary', data: { act: 'drlApply' }, disabled: !checked || S.drl.loading, text: t('panel.drl.apply', { n: checked }) }),
+        h('button', { class: 'btn sm', data: { act: 'drlClose' }, text: t('panel.btn.cancel') })));
+    }
     // 一个标题、一句话说明这页做什么（film r2 #4）
     const intro = h('header', { class: 'setup-h' }, h('h1', { text: t('panel.menu.newTable') }), h('p', { text: t('panel.setup.lede') }));
     box.append(h('div', { class: 'setup-in' }, intro, filesSec, qSec, h('div', { class: 'setup-foot' })));
@@ -1541,6 +2001,7 @@
     }
     foot.append(h('span', { class: 'est', text: msg }));
     if (S.tables.length && S.setup.prev) foot.append(h('button', { class: 'btn', data: { act: 'setupCancel' }, text: t('panel.btn.cancel') }));
+    if (n > 10 && ok) foot.append(h('button', { class: 'btn', data: { act: 'startDryRun' }, text: t('panel.btn.dryRun') }));
     foot.append(h('button', { class: 'btn primary', data: { act: 'startRun' }, disabled: !ok }, ic('play', 'sm'), t('panel.btn.run')));
   }
   /**
@@ -1655,6 +2116,7 @@
       if (sel.size) items.push(mi({ data: { m: 'clearVf' } }, t('panel.menu.clearFilter')));
       items.push(h('hr'), mi({ data: { m: 'editQ' } }, t('panel.menu.editQ')),
         mi({ data: { m: 'rerunCol' }, disabled: !S.ai.ready || M.isActiveRun(S.run) }, t('panel.menu.rerunCol')),
+        ...(runnableRowCount() > 10 ? [mi({ data: { m: 'dryRunCol' }, disabled: !S.ai.ready || M.isActiveRun(S.run) }, t('panel.btn.dryRun'))] : []),
         mi({ data: { m: 'move', d: -1 }, disabled: k === 0 }, t('panel.menu.left')),
         mi({ data: { m: 'move', d: 1 }, disabled: k === S.T.cols.length - 1 }, t('panel.menu.right')), h('hr'),
         mi({ class: 'mi danger', data: { m: 'del' } }, t('panel.menu.delete')));
@@ -1753,13 +2215,18 @@
       return renderSetup();
     }
     if (d.open) { const p = S.passages.get(d.open); return openInDoc(p && p.q ? p.q : findQuote(d.open)); }
+    if (d.drldel != null && S.drl) {
+      const idx = +d.drldel;
+      if (idx >= 0 && idx < S.drl.items.length) S.drl.items.splice(idx, 1);
+      return S.drl.inSetup ? renderSetup() : renderSide();
+    }
     switch (d.act) {
       case 'tables': return S.menu && S.menu.type === 'tables' ? closeMenu() : openMenu('tables', '[data-act="tables"]');
       case 'export': return S.menu && S.menu.type === 'export' ? closeMenu() : openMenu('export', '[data-act="export"]', { alignEnd: true });
       case 'cellMore': return S.menu && S.menu.type === 'cellMore' ? closeMenu() : openMenu('cellMore', '[data-act="cellMore"]', { alignEnd: true });
       case 'files': S.panel = S.panel === 'files' ? null : 'files'; S.addSel = null; S.editQ = null; renderTop(); return renderSide();
-      case 'questions': S.panel = S.panel === 'questions' ? null : 'questions'; S.editQ = null; S.addingCol = false; renderTop(); return renderSide();
-      case 'closeSide': S.panel = null; S.editing = false; renderTop(); renderSide(); return focusGrid();
+      case 'questions': S.panel = S.panel === 'questions' ? null : 'questions'; S.editQ = null; S.addingCol = false; S.advColOpen = false; renderTop(); return renderSide();
+      case 'closeSide': S.panel = null; S.editing = false; S.drl = null; renderTop(); renderSide(); return focusGrid();
       case 'prevRow': return move(-1, 0);
       case 'nextRow': return move(1, 0);
       case 'confirm': return confirmCell(true);
@@ -1773,21 +2240,38 @@
       case 'runPending': return runPending();
       case 'signin': return signIn();
       case 'rerunCol': return rerunCol(d.col);
-      case 'editQ': S.editQ = d.col; S.drafts = {}; S.focusAfter = '#eq-q'; return renderSide();
-      case 'cancelQ': S.editQ = null; return renderSide();
+      case 'editQ': S.editQ = d.col; S.drafts = {}; S.advColOpen = false; S.focusAfter = '#eq-q'; return renderSide();
+      case 'cancelQ': S.editQ = null; S.advColOpen = false; return renderSide();
       case 'saveQ': return saveQ(d.col);
       case 'moveCol': return moveCol(d.col, +d.d);
       case 'delCol': return delCol(d.col);
-      case 'addCol': return addCol();
-      case 'addColOpen': S.addingCol = true; S.focusAfter = '#nc-name'; return renderSide();
-      case 'addColClose': S.addingCol = false; S.focusAfter = '[data-act="addColOpen"]'; return renderSide();
+      case 'addCol': return addCol(false);
+      case 'addColDryRun': return addCol(true);
+      case 'addColOpen': S.addingCol = true; S.advColOpen = false; S.focusAfter = '#nc-name'; return renderSide();
+      case 'addColClose': S.addingCol = false; S.advColOpen = false; S.focusAfter = '[data-act="addColOpen"]'; return renderSide();
+      case 'toggleAdvCol': S.advColOpen = !S.advColOpen; return renderSide();
+      case 'openPlaybook': return openPlaybookFile(d.fid);
+      case 'jumpDep': return select(d.row, d.col, true);
+      case 'syncNew': return syncNewFiles();
+      case 'autoGroup': return autoGroupFiles();
+      case 'toggleGrpManual': S.grpManualOpen = !S.grpManualOpen; return renderSide();
+      case 'mergeGroup': return mergeSelectedFiles();
+      case 'ungroup': return ungroupFileRow(d.row);
+      case 'openDrl': return openDrl(false);
+      case 'openSetupDrl': return openDrl(true);
+      case 'drlClose': { const wasSetup = S.drl && S.drl.inSetup; S.drl = null; if (wasSetup) return renderSetup(); S.panel = 'questions'; renderTop(); return renderSide(); }
+      case 'drlParseFile': { const sel = $('#drl-file'); const fid = sel && sel.value; if (!fid) { toast(t('panel.drl.pickFile')); return; } return runDrlParse({ fileId: fid }); }
+      case 'drlUploadBtn': { const inp = $('#drl-upload'); if (inp) inp.click(); return; }
+      case 'drlApply': return drlApply(false);
+      case 'drlApplyDryRun': return drlApply(true);
       case 'addFiles': S.panel = 'add'; S.addSel = new Set(); renderTop(); return renderSide();
       case 'addRun': return addFiles([...(S.addSel || [])]);
       case 'openOcr': return openOcrSettings();
       case 'refreshView': renderGridRows(); renderCount(); return;
       case 'clearFilters': S.ui.chip = null; S.ui.filters = {}; S.ui.search = ''; saveView(); renderCount(); renderGridRows(); grid && grid.refreshHead(); return;
-      case 'startRun': return runFromSetup();
-      case 'setupCancel': { const prev = S.setup && S.setup.prev; resetEst(true); S.setup = null; return openTable(prev); }
+      case 'startRun': return runFromSetup(false);
+      case 'startDryRun': return runFromSetup(true);
+      case 'setupCancel': { const prev = S.setup && S.setup.prev; resetEst(true); S.setup = null; S.drl = null; return openTable(prev); }
       case 'setupAddOpen': S.setup.adding = true; S.focusAfterSetup = '#nc-name'; renderSetup(); { const i = $('#nc-name'); if (i) i.focus(); } return;
       case 'setupAdd': return setupAddCol();
       case 'setupDel': S.setup.cols = S.setup.cols.filter((c) => c.id !== d.col); S.setup.tpl = S.setup.tpl === 'blank' ? 'blank' : null; return renderSetup();
@@ -1796,7 +2280,10 @@
   function findQuote(key) {
     const cc = curCell(); if (!cc || !cc.info.cell) return null;
     const all = (cc.info.cell.quotes || []).concat(M.oldQuotes(cc.info.cell));
-    return all.find((q) => passageKey(cc.r.fileId, q) === key) || all[0];
+    return all.find((q) => {
+      const targetFid = String((q.locator && q.locator.fileId) || q.fileId || cc.r.fileId);
+      return passageKey(targetFid, q) === key;
+    }) || all[0];
   }
   function setupAddCol() {
     const title = ($('#nc-name').value || '').trim().slice(0, M.LIMITS.title);
@@ -1833,7 +2320,8 @@
     if (d.m === 'sort') { S.ui.sort = { col: m.col, dir: d.dir }; closeMenu(); saveView(); return renderGridRows(); }
     if (d.m === 'clearVf') { delete S.ui.filters[m.col]; closeMenu(); saveView(); renderGridRows(); return; }
     if (d.m === 'editQ' || d.m === 'editQ2') { const col = d.m === 'editQ' ? m.col : S.sel && S.sel.col; closeMenu(); S.panel = 'questions'; S.editQ = col; S.drafts = {}; S.focusAfter = '#eq-q'; renderTop(); return renderSide(); }
-    if (d.m === 'rerunCol') { closeMenu(); return rerunCol(m.col); }
+    if (d.m === 'rerunCol') { closeMenu(); return rerunCol(m.col, false); }
+    if (d.m === 'dryRunCol') { closeMenu(); return rerunCol(m.col, true); }
     if (d.m === 'move') { closeMenu(); return moveCol(m.col, +d.d); }
     if (d.m === 'del') { closeMenu(); return delCol(m.col); }
     if (d.m === 'ex') { closeMenu(); return exportAs(d.f, !!d.filtered); }
@@ -1851,6 +2339,10 @@
       saveView(); renderGridRows(); renderMenu(); grid && grid.refreshHead(); return;
     }
     if (d.folder != null) return toggleFolder(d.folder, el.checked);
+    if (d.grpsel != null) { if (el.checked) S.grpSel.add(d.grpsel); else S.grpSel.delete(d.grpsel); return renderSide(); }
+    if (d.drlcheck != null && S.drl) { const item = S.drl.items[+d.drlcheck]; if (item) item.checked = el.checked; return S.drl.inSetup ? renderSetup() : renderSide(); }
+    if (d.drltype != null && S.drl) { const item = S.drl.items[+d.drltype]; if (item) item.type = el.value; return; }
+    if (el.id === 'drl-upload' && el.files && el.files[0]) { const f = el.files[0]; el.value = ''; return drlParseLocalFile(f); }
     if (d.addfile != null) { if (el.checked) S.addSel.add(d.addfile); else S.addSel.delete(d.addfile); return renderSide(); }
     if (d.sall != null) { S.setup.sel = el.checked ? new Set(S.fileList.map((f) => f.id)) : new Set(); return renderSetup(); }
     if (d.sgroup != null) {
@@ -1867,6 +2359,8 @@
       renderGridRows(); return;
     }
     if (DRAFT_IDS.indexOf(el.id) >= 0) S.drafts[el.id] = el.value;
+    if (el.dataset && el.dataset.drltitle != null && S.drl) { const item = S.drl.items[+el.dataset.drltitle]; if (item) item.title = el.value; }
+    if (el.dataset && el.dataset.drlprompt != null && S.drl) { const item = S.drl.items[+el.dataset.drlprompt]; if (item) item.prompt = el.value; }
     if (el.id === 'ed-v') fitRows(el);
     if (el.id === 'nc-name' || el.id === 'nc-q') S.draftCol = Object.assign(S.draftCol || {}, { title: ($('#nc-name') || {}).value, prompt: ($('#nc-q') || {}).value });
   });

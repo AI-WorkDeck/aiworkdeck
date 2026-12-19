@@ -20,7 +20,7 @@
       let after;
       let doc = null;
       const entries = [];
-      for (let guard = 0; guard < 100; guard++) {
+      for (let guard = 0; guard < 250; guard++) {
         const res = await call('docs.get', after ? { id, limit: 2000, after } : { id, limit: 2000 });
         doc = res.doc || doc;
         (res.entries || []).forEach((e) => entries.push(e));
@@ -48,7 +48,7 @@
       const cells = [];
       let cursor = sinceSeq || 0;
       let maxSeq = cursor;
-      for (let guard = 0; guard < 200; guard++) {
+      for (let guard = 0; guard < 250; guard++) {
         const res = await call('extract.results', cursor ? { tableId, sinceSeq: cursor, limit: 1000 } : { tableId, limit: 1000 });
         (res.cells || []).forEach((c) => cells.push(c));
         if (typeof res.maxSeq === 'number') maxSeq = Math.max(maxSeq, res.maxSeq);
@@ -69,6 +69,7 @@
       cancel: (runId) => call('extract.cancel', { runId }),
       resume: (runId) => call('extract.resume', { runId }),
       passage: (params) => call('extract.passage', params),
+      parseDrl: (params) => call('extract.parseDrl', params),
       aiStatus: () => call('ai.status', {}),
       signIn: () => call('ai.signIn', {})
     };

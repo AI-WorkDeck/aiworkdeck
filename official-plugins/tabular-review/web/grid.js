@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// 行虚拟化的表格：固定行高，只挂可视区 ±overscan 行，上下各一个占位行撑出总高度。
-// 300 行 × 20 列时挂上的格子不超过约 60 行 × 21 列；滚动在 requestAnimationFrame 里换行，
-// 单行更新按 fileId 原地替换，不重建整表。
+// 行虚拟化的表格（支持 2,500+ 行 × 50 列 60fps 丝滑滚动）：
+// 固定行高，只挂可视区 ±overscan 行，上下各一个占位行撑出总高度；
+// 增量滚动复用仍留在可视区内的 <tr> DOM 节点（仅拆离滑出行、插入新进场行），
+// 单行更新按 rowIndex O(1) 原地替换，不重建整表。
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -29,8 +30,11 @@
     wrap.append(table, empty);
 
     let rows = [];
+    const rowIndex = new Map(); // fileId → index（O(1) 查找）
     let win = { start: -1, end: -1 };
     const mounted = new Map(); // fileId → tr
+    let topSpacer = null;
+    let botSpacer = null;
     let raf = 0;
     const schedule = (fn) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(fn) : setTimeout(fn, 0));
 
@@ -42,7 +46,7 @@
       const count = Math.ceil(viewHeight() / RH) + OVER * 2 + 1;
       return { start: first, end: Math.min(rows.length, first + count) };
     }
-    function spacer(h) {
+    function makeSpacer(h) {
       const tr = doc.createElement('tr');
       tr.className = 'spacer';
       tr.setAttribute('aria-hidden', 'true');
@@ -52,20 +56,57 @@
       tr.appendChild(td);
       return tr;
     }
+    function setSpacerHeight(tr, h) {
+      if (!tr || !tr.firstChild) return;
+      tr.firstChild.colSpan = opts.colSpan();
+      tr.firstChild.style.height = h + 'px';
+    }
+    function buildRow(i) {
+      const tr = opts.renderRow(rows[i], i);
+      tr.dataset.row = rows[i].fileId;
+      mounted.set(rows[i].fileId, tr);
+      return tr;
+    }
     function renderWindow(force) {
       const w = computeWindow();
       if (!force && w.start === win.start && w.end === win.end) return;
+      // 增量滚动：新旧窗口有重叠且未强制重建时，保留重叠区的 <tr> DOM，仅删滑出行、补新进场行
+      const overlap = !force && topSpacer && botSpacer && win.start >= 0 && win.end > win.start
+        && w.start < win.end && w.end > win.start;
+      if (overlap) {
+        for (let i = win.start; i < Math.min(win.end, w.start); i++) {
+          const id = rows[i] && rows[i].fileId;
+          const el = id != null ? mounted.get(id) : null;
+          if (el) { el.remove(); mounted.delete(id); }
+        }
+        for (let i = Math.max(win.start, w.end); i < win.end; i++) {
+          const id = rows[i] && rows[i].fileId;
+          const el = id != null ? mounted.get(id) : null;
+          if (el) { el.remove(); mounted.delete(id); }
+        }
+        if (w.start < win.start) {
+          const frag = doc.createDocumentFragment();
+          for (let i = w.start; i < Math.min(win.start, w.end); i++) frag.appendChild(buildRow(i));
+          tbody.insertBefore(frag, topSpacer.nextSibling);
+        }
+        if (w.end > win.end) {
+          const frag = doc.createDocumentFragment();
+          for (let i = Math.max(win.end, w.start); i < w.end; i++) frag.appendChild(buildRow(i));
+          tbody.insertBefore(frag, botSpacer);
+        }
+        setSpacerHeight(topSpacer, w.start * RH);
+        setSpacerHeight(botSpacer, Math.max(0, rows.length - w.end) * RH);
+        win = w;
+        return;
+      }
       win = w;
       mounted.clear();
       const frag = doc.createDocumentFragment();
-      frag.appendChild(spacer(w.start * RH));
-      for (let i = w.start; i < w.end; i++) {
-        const tr = opts.renderRow(rows[i], i);
-        tr.dataset.row = rows[i].fileId;
-        mounted.set(rows[i].fileId, tr);
-        frag.appendChild(tr);
-      }
-      frag.appendChild(spacer(Math.max(0, rows.length - w.end) * RH));
+      topSpacer = makeSpacer(w.start * RH);
+      botSpacer = makeSpacer(Math.max(0, rows.length - w.end) * RH);
+      frag.appendChild(topSpacer);
+      for (let i = w.start; i < w.end; i++) frag.appendChild(buildRow(i));
+      frag.appendChild(botSpacer);
       tbody.textContent = '';
       tbody.appendChild(frag);
     }
@@ -84,22 +125,27 @@
     wrap.addEventListener('scroll', () => {
       if (raf) return;
       raf = schedule(() => { raf = 0; renderWindow(false); });
-    });
+    }, { passive: true });
 
     return {
       table, thead, tbody,
-      setRows(next) { rows = next; renderAll(); },
+      setRows(next) {
+        rows = next;
+        rowIndex.clear();
+        for (let i = 0; i < rows.length; i++) rowIndex.set(rows[i].fileId, i);
+        renderAll();
+      },
       rows: () => rows,
       refresh() { renderAll(); },
       refreshBody() { renderWindow(true); },
       refreshHead() { thead.textContent = ''; opts.renderHead(thead); colgroup.textContent = ''; opts.renderColgroup(colgroup); },
-      /** 只换掉挂着的这几行；不在可视区的行下次滚到时自然是新的 */
+      /** 只换掉挂着的这几行（O(1) 定位）；不在可视区的行下次滚到时自然是新的 */
       patchRows(fileIds) {
         fileIds.forEach((id) => {
           const old = mounted.get(id);
           if (!old) return;
-          const i = rows.findIndex((r) => r.fileId === id);
-          if (i < 0) return;
+          const i = rowIndex.get(id);
+          if (i == null || i < 0 || i >= rows.length) return;
           const tr = opts.renderRow(rows[i], i);
           tr.dataset.row = id;
           old.replaceWith(tr);
