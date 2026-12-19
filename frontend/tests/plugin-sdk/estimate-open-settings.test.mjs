@@ -45,19 +45,25 @@ const source = readFileSync(new URL('../../src/components/PluginPane.vue', impor
 const body = source.slice(source.indexOf('<script>') + 8, source.indexOf('</script>'))
   .replace(/^\s*import[\s\S]*?from\s*'[^']*'\s*$/gm, '').replace(/export\s+default/, 'return')
 
-// 默认：用户刚在插件里点过（用户激活会传到宿主窗口）、插件面板看得见
-function pane(permissions, { active = true, visible = true, hidden = false } = {}) {
+// 默认：用户刚点进这个插件的 iframe（焦点移进去，宿主窗口 blur）、宿主有用户激活、插件面板看得见
+function pane(permissions, { active = true, visible = true, hidden = false, focused = true, clicked = true } = {}) {
   const events = []
   const uni = { $on() {}, $off() {}, $emit: (...args) => events.push(args) }
+  const frame = { blurred: 0, blur() { this.blurred++; doc.activeElement = null } }
+  const doc = { visibilityState: hidden ? 'hidden' : 'visible', activeElement: focused ? frame : { tagName: 'TEXTAREA' } }
   const options = new Function('getProjectFiles', 'uni', 'window', 'getAppLanguage', 'navigator', 'document', body)(
     async () => [], uni, { addEventListener() {}, removeEventListener() {} }, () => 'zh-CN',
-    { userActivation: { isActive: active } }, { visibilityState: hidden ? 'hidden' : 'visible' })
+    { userActivation: { isActive: active } }, doc)
   const $el = { getClientRects: () => (visible ? [{ width: 300, height: 400 }] : []) }
-  const vm = { ...options.data(), projectId: 5, pluginId: 'tabular-review', permissions, $refs: {}, $el, $emit() {} }
+  const vm = { ...options.data(), projectId: 5, pluginId: 'tabular-review', permissions, $refs: { pluginFrame: frame }, $el, $emit() {} }
+  options.created.call(vm)
   for (const [key, fn] of Object.entries(options.methods)) vm[key] = fn.bind(vm)
   for (const [key, fn] of Object.entries(options.computed)) Object.defineProperty(vm, key, { get: fn.bind(vm) })
-  return { vm, events }
+  if (clicked && focused) vm.onHostBlur()
+  return { vm, events, frame, doc }
 }
+
+const opened = (h) => h.events.filter(e => e[0] === 'awd:open-settings').length
 
 test('ui.openSettings({section:"ocr"}) 打开设置的 AI 分区并定位到扫描件识别', async () => {
   const h = pane(['ai'])
@@ -82,8 +88,45 @@ test('ui.openSettings 要换当前标签：用户刚在插件里点过、插件�
     const r = await h.vm.handleCall('ui.openSettings', { section: 'ocr' })
     assert.equal(r.ok, false, JSON.stringify(opts))
     assert.equal(r.error.code, 'permission_denied')
-    assert.equal(h.events.filter(e => e[0] === 'awd:open-settings').length, 0)
+    assert.equal(opened(h), 0)
   }
+})
+
+test('ui.openSettings 只认这个插件 iframe 收到的输入：别处打字（焦点不在 iframe）不算（PR #2416 第二轮复核 #5）', async () => {
+  const h = pane(['ai'], { focused: false })
+  assert.equal((await h.vm.handleCall('ui.openSettings', { section: 'ocr' })).error.code, 'permission_denied')
+  assert.equal(opened(h), 0)
+})
+
+test('ui.openSettings 一次激活只开一次；点进插件超过约 1 秒不算（PR #2416 第二轮复核 #5）', async () => {
+  const h = pane(['ai'])
+  assert.equal((await h.vm.handleCall('ui.openSettings', { section: 'ocr' })).ok, true)
+  assert.equal((await h.vm.handleCall('ui.openSettings', { section: 'ocr' })).error.code, 'permission_denied', 'repeat call uses the same activation')
+  assert.equal(opened(h), 1)
+  assert.equal(h.frame.blurred, 1, 'focus leaves the iframe so the next click is seen')
+  // 再点进来（焦点重新移进 iframe）是一次新的激活
+  h.doc.activeElement = h.frame
+  h.vm.onHostBlur()
+  assert.equal((await h.vm.handleCall('ui.openSettings', { section: 'ocr' })).ok, true)
+  assert.equal(opened(h), 2)
+
+  // 点进插件 1.5 秒后才来的调用（计时器）：不开；焦点还在 iframe 里时让出焦点，用户再点一次就是新的激活
+  const late = pane(['ai'])
+  late.vm._frameInputAt -= 1500
+  assert.equal((await late.vm.handleCall('ui.openSettings', { section: 'ocr' })).error.code, 'permission_denied')
+  assert.equal(opened(late), 0)
+  assert.equal(late.frame.blurred, 1)
+  late.doc.activeElement = late.frame
+  late.vm.onHostBlur()
+  assert.equal((await late.vm.handleCall('ui.openSettings', { section: 'ocr' })).ok, true)
+})
+
+test('宿主窗口 blur 但焦点没进这个插件（切到别的应用）：不算点进插件', async () => {
+  const h = pane(['ai'], { clicked: false })
+  h.doc.activeElement = { tagName: 'BODY' }
+  h.vm.onHostBlur()
+  h.doc.activeElement = h.frame
+  assert.equal((await h.vm.handleCall('ui.openSettings', { section: 'ocr' })).error.code, 'permission_denied')
 })
 
 const overview = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')

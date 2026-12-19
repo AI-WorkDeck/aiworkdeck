@@ -212,7 +212,7 @@ test('closing the current window still permits Dock activation to reopen it', ()
 function preloadBridge(argv, ipcRenderer = {}, processExtra = {}) {
   let bridge
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../preload/preload.js'), 'utf8'), {
-    process: { argv, platform: 'win32', ...processExtra },
+    process: { argv, platform: 'win32', isMainFrame: true, ...processExtra },
     require: name => {
       assert.equal(name, 'electron')
       return {
@@ -262,6 +262,12 @@ test('live memory sample: Windows reports available memory and commit in bytes; 
   })
   const broken = preloadBridge([], {}, { getSystemMemoryInfo: () => { throw new Error('x') } })
   assert.equal(broken.systemMemory.sample(), null)
+})
+
+test('preload bridge is main-frame only and fails closed when isMainFrame is missing (PR #2416 review #2)', () => {
+  assert.equal(typeof preloadBridge([]), 'object')
+  assert.equal(preloadBridge([], {}, { isMainFrame: false }), undefined)
+  assert.equal(preloadBridge([], {}, { isMainFrame: undefined }), undefined)
 })
 
 test('Mac 红叉确认后隐藏并保留编辑器，Dock 激活恢复同一窗口供退出时保存', async () => {

@@ -139,7 +139,11 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
     private final Map<String, AtomicLong> seqs = new ConcurrentHashMap<>();
     private final Object startLock = new Object();
     private final TextCache textCache = new TextCache(40_000_000L);
-    /** 预估读不了的文件（扫描件、损坏、加密），按「文件 id@指纹」记住，再估不重新解析（PR #2416 复核 #4）。 */
+    /**
+     * 预估打不开的加密文件，按「文件 id@指纹」记住，再估不重新解析（PR #2416 复核 #4）。只记这一类：扫描件识别后识别文字进抽取器缓存、
+     * 指纹不变，下一次预估要读得到；损坏的运行会重试，预估也每次重读；格式不支持、超过 50MB、音视频的判断本来就不解析文件
+     * （音视频转写后还会变成可读）。见第二轮复核 #4。
+     */
     private final Map<String, Boolean> estimateUnread = java.util.Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<String, Boolean> e) {
@@ -324,7 +328,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                 if (!t.failed()) textCache.put(fid, stamp, t);
             }
             if (t.failed()) {
-                if (unreadKey != null) estimateUnread.put(unreadKey, Boolean.TRUE);
+                if (unreadKey != null && DocumentReadService.ENCRYPTED.equals(t.failureClass())) estimateUnread.put(unreadKey, Boolean.TRUE);
                 unread++;
                 continue;
             }

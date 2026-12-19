@@ -329,10 +329,13 @@ export default {
     this._subscribedEvents = new Set()
     this._eventTimers = {}
     this._pendingSidebarCommand = null
+    // 用户点进（或 Tab 进）这个插件 iframe 的时刻，见 userJustActedHere；0 表示没有可用的激活
+    this._frameInputAt = 0
   },
   mounted() {
     this.initializeAuthorization()
     window.addEventListener('message', this.onMessage)
+    window.addEventListener('blur', this.onHostBlur)
     this._onThemeChanged = () => this.pushTheme()
     uni.$on(APP_THEME_EVENT, this._onThemeChanged)
     uni.$on(APP_LANGUAGE_EVENT, this._onThemeChanged)
@@ -416,6 +419,7 @@ export default {
     this.sessionGeneration++
     this.clearPreparedDrag()
     window.removeEventListener('message', this.onMessage)
+    window.removeEventListener('blur', this.onHostBlur)
     if (this._onThemeChanged) { uni.$off(APP_THEME_EVENT, this._onThemeChanged); uni.$off(APP_LANGUAGE_EVENT, this._onThemeChanged); this._onThemeChanged = null }
     if (this._onFilesChanged) { uni.$off('awd:files-changed', this._onFilesChanged); this._onFilesChanged = null }
     if (this._onDiagramChanged) { uni.$off('awd:litviz-restyled', this._onDiagramChanged); this._onDiagramChanged = null }
@@ -747,13 +751,30 @@ export default {
       return Array.isArray(this.effectivePermissions()) && this.effectivePermissions().indexOf(name) >= 0
     },
 
-    /** 插件面板此刻看得见，且宿主窗口有一次还没过期的用户激活（用户在插件 iframe 里点击也会传到这里）。 */
+    /** 焦点从宿主移进了这个插件的 iframe（用户在插件里点击或 Tab 进去）：记下时刻，作为一次只属于这个插件的用户激活。 */
+    onHostBlur() {
+      if (typeof document !== 'undefined' && this.$refs.pluginFrame && document.activeElement === this.$refs.pluginFrame) this._frameInputAt = Date.now()
+    },
+
+    /**
+     * 用户刚在这个插件里点过（PR #2416 第二轮复核 #5）：焦点在这个插件的 iframe 里、宿主窗口有未过期的用户激活
+     * （iframe 里的输入会传到宿主窗口；在宿主别处点击或打字焦点会离开 iframe），且焦点是约 1 秒内才移进来的，
+     * 插件面板看得见。用一次就作废。焦点早已在 iframe 里时宿主看不到之后的点击，这时让出焦点，
+     * 用户再点一次就是新的激活。
+     */
     userJustActedHere() {
+      const frame = this.$refs.pluginFrame
+      if (typeof document === 'undefined' || !frame || document.activeElement !== frame) return false
       const ua = typeof navigator !== 'undefined' ? navigator.userActivation : null
-      if (ua && !ua.isActive) return false
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false
+      if (!ua || !ua.isActive || document.visibilityState === 'hidden') return false
       const el = this.$el
-      return !!(el && typeof el.getClientRects === 'function' && el.getClientRects().length > 0)
+      if (!(el && typeof el.getClientRects === 'function' && el.getClientRects().length > 0)) return false
+      if (!this._frameInputAt || Date.now() - this._frameInputAt > 1000) {
+        if (typeof frame.blur === 'function') frame.blur()
+        return false
+      }
+      this._frameInputAt = 0
+      return true
     },
 
     denied(permission) {
@@ -1068,9 +1089,9 @@ export default {
           const section = String(params.section || '')
           const target = Object.prototype.hasOwnProperty.call(PLUGIN_SETTINGS_SECTIONS, section) ? PLUGIN_SETTINGS_SECTIONS[section] : null
           if (!target) return { ok: false, error: { code: 'invalid_params', message: L('不支持的设置分区：', 'Unsupported settings section: ') + section } }
-          // 会换掉工作台当前的标签：只在用户刚在插件里点过（用户激活会传到宿主窗口）、且插件面板看得见时开（PR #2416 复核 #5）
+          // 会换掉工作台当前的标签：只在用户刚在这个插件里点过、且插件面板看得见时开，一次点击开一次（PR #2416 复核 #5、第二轮 #5）
           if (!this.userJustActedHere()) {
-            return { ok: false, error: { code: 'permission_denied', message: L('只能在用户点击插件里的按钮时打开设置', 'Settings open only right after the user clicks in the plugin') } }
+            return { ok: false, error: { code: 'permission_denied', message: L('只能在用户刚点击插件里的按钮时打开设置，请再点一次', 'Settings open only right after the user clicks in the plugin; click again') } }
           }
           uni.$emit('awd:open-settings', { ...target })
           return { ok: true, result: {} }

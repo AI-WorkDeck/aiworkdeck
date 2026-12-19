@@ -330,6 +330,27 @@ class AnswerReconcilerTest {
     }
 
     @Test
+    @DisplayName("PR #2416 第二轮复核 #3：英文按句号分句；子项词只认紧跟在 not stated 之后或写在没写的那一项里，「in this customer order form」不算子项")
+    void offTopicEnglishSentencesAndAnchoredSubPoints() {
+        // 前一句已答出三年，后一句说提前终止权没写：子项，不标
+        assertFalse(AnswerReconciler.offTopic("Term", "The agreement has a 3-year term. Early termination rights are not specified.",
+                "This Agreement shall remain in force for three (3) years from the Effective Date."));
+        // 期限本身没写，customer 只是出处：标
+        String orderForm = "This Order Form is effective as of the date of the last signature below.";
+        assertTrue(AnswerReconciler.offTopic("Term", "The term is not stated in this customer order form.", orderForm));
+        assertTrue(AnswerReconciler.offTopic("Term", "Effective on signature. The term is not stated in this customer order form.", orderForm));
+        // 句号切开后，前一句的期限字眼不再连到后一句的「not specified」
+        assertFalse(AnswerReconciler.offTopic("Term", "Three-year term. Renewal is not specified.", orderForm));
+        // 子项紧跟在 not stated 之后：不标
+        assertFalse(AnswerReconciler.offTopic("Assignment", "Field-of-use limit only. The agreement does not address any exceptions to assignment.",
+                "The Licensee shall not use the Licensed Patents for any product other than the Licensed Products."));
+        // 小数点不分句
+        assertFalse(AnswerReconciler.offTopic("违约金", "Interest at 1.5% per month; a cap is not specified.", "Late payments bear interest at 1.5% per month."));
+        // 标题本身问终止时，「termination is not addressed」就是这一问没写
+        assertTrue(AnswerReconciler.offTopic("Termination", "Effective on signature. Termination is not addressed.", orderForm));
+    }
+
+    @Test
     @DisplayName("引文键名写错（实测 \"queries\"）或给成字符串：照样核验，不让一条照抄的条款变成「引文未核验」")
     void misnamedQuotesKeyStillVerifies() {
         String clause = "本合同适用中华人民共和国法律（为本合同之目的，不包括香港特别行政区、澳门特别行政区及台湾地区法律）。";

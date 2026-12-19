@@ -52,13 +52,27 @@ test('主窗口与人机验证 webview 的 preload 在每个框架拿掉 RTCPeer
   for (const f of ['preload.js', 'captcha-webview-preload.js']) {
     const src = fs.readFileSync(path.join(__dirname, '../preload', f), 'utf8')
     const strip = src.indexOf('delete window.RTCPeerConnection; delete window.webkitRTCPeerConnection')
-    const guard = Math.max(src.indexOf('if (process.isMainFrame === false) return'), src.indexOf('const inMainFrame = process.isMainFrame !== false'))
+    // 拿不到 isMainFrame 时按子框架处理：只认 === true（PR #2416 复核 #2）
+    assert.ok(!/isMainFrame (!==|===) false/.test(src), f + '：isMainFrame 判断要 fail-closed')
+    const guard = Math.max(src.indexOf('if (process.isMainFrame !== true) return'), src.indexOf('const inMainFrame = process.isMainFrame === true'))
     assert.ok(strip > 0 && guard > strip, f + '：先拿掉构造器，再判断是不是主框架')
     const firstBridge = Math.min(...['exposeInMainWorld(', 'addEventListener(', 'ipcRenderer.on(', 'sendToHost('].map((k) => { const i = src.indexOf(k); return i < 0 ? Infinity : i }))
     assert.ok(guard < firstBridge, f + '：子框架里不许装桥')
     // 顶层的桥都要过主框架判断
     for (const m of src.matchAll(/^contextBridge\.exposeInMainWorld\(|^if \(inMainFrame\) contextBridge\.exposeInMainWorld\(/gm)) {
-      assert.ok(m[0].startsWith('if (inMainFrame)') || src.includes('if (process.isMainFrame === false) return'), f + '：主窗口的桥没过主框架判断')
+      assert.ok(m[0].startsWith('if (inMainFrame)') || src.includes('if (process.isMainFrame !== true) return'), f + '：主窗口的桥没过主框架判断')
     }
   }
+})
+
+test('两个 preload 在子框架里拦 javascript: 孙框架，主世界脚本一字不差（PR #2416 复核 #1）', () => {
+  const block = (f) => {
+    const src = fs.readFileSync(path.join(__dirname, '../preload', f), 'utf8')
+    const start = src.indexOf('contextBridge.executeInMainWorld({ args: [process.isMainFrame !== true]')
+    assert.ok(start > 0, f + '：主世界脚本要拿到「是不是子框架」')
+    return src.slice(start, src.indexOf('\n} })', start))
+  }
+  const a = block('preload.js')
+  assert.strictEqual(block('captcha-webview-preload.js'), a)
+  assert.ok(a.includes('new MutationObserver(sweep)') && a.includes("'iframe[src],frame[src]'") && a.includes('Element.prototype.attachShadow = function'))
 })

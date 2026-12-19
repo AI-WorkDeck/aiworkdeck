@@ -108,6 +108,8 @@ class ExtractionRunServiceTest {
     final Map<Long, ProjectFile> files = new HashMap<>();
     final Map<Long, String> texts = new ConcurrentHashMap<>();
     final Map<Long, String> stamps = new ConcurrentHashMap<>();
+    /** 不做云端识别的入口对这些文件抛的异常（加密、损坏）。 */
+    final Map<Long, java.io.IOException> noOcrFailures = new ConcurrentHashMap<>();
     final AtomicLong usageIds = new AtomicLong();
     Script model;
     ExtractionRunService service;
@@ -152,6 +154,8 @@ class ExtractionRunServiceTest {
             noOcrReads.merge(f.getId(), 1, Integer::sum);
             java.util.function.Consumer<Long> hook = readHook;
             if (hook != null) hook.accept(f.getId());
+            java.io.IOException failure = noOcrFailures.get(f.getId());
+            if (failure != null) throw failure;
             String t = texts.get(f.getId());
             if (t == null) throw new java.io.IOException("broken zip");
             return t;
@@ -631,21 +635,43 @@ class ExtractionRunServiceTest {
     }
 
     @Test
-    @DisplayName("PR #2416 复核 #4：预估读不了的文件按文件指纹记住，再估不重读；文件变了再读")
+    @DisplayName("PR #2416 复核 #4：预估打不开的加密文件按文件指纹记住，再估不重读；文件变了再读")
     void estimateRemembersUnreadableFilesByStamp() {
-        file(80, "坏.docx", null);
+        file(80, "加密.docx", null);
+        noOcrFailures.put(80L, new java.io.IOException("EncryptedDocumentException: password required"));
         file(81, "好.docx", "第一条 本合同有效期三年。");
         Map<String, Object> b = new HashMap<>();
         b.put("fileIds", List.of(80L, 81L));
         b.put("columns", List.of(col("x", "text", "合同期限")));
         assertEquals(1, service.estimate(PLUGIN, PROJECT, USER, b).get("unread"));
         assertEquals(1, service.estimate(PLUGIN, PROJECT, USER, b).get("unread"));
-        assertEquals(1, noOcrReads.get(80L), "an unreadable file is parsed once per stamp");
+        assertEquals(1, noOcrReads.get(80L), "an encrypted file is parsed once per stamp");
         assertEquals(1, noOcrReads.get(81L));
         stamps.put(80L, "2:80");
+        noOcrFailures.remove(80L);
         texts.put(80L, "修好了");
         assertEquals(0, service.estimate(PLUGIN, PROJECT, USER, b).get("unread"));
         assertEquals(2, noOcrReads.get(80L));
+    }
+
+    @Test
+    @DisplayName("PR #2416 第二轮复核 #4：只记住永久读不了的；扫描件识别过（识别文字进了抽取器缓存、指纹不变）下一次预估算可读，损坏的每次重试")
+    void estimateRetriesScansAndCorruptFiles() {
+        file(86, "扫描件.pdf", null); // 不识别的入口抛一句话的 IOException：没有文字层
+        file(87, "损坏.docx", null);
+        noOcrFailures.put(87L, new java.io.IOException("zip", new java.util.zip.ZipException("invalid END header")));
+        Map<String, Object> b = new HashMap<>();
+        b.put("fileIds", List.of(86L, 87L));
+        b.put("columns", List.of(col("x", "text", "合同期限")));
+        assertEquals(2, service.estimate(PLUGIN, PROJECT, USER, b).get("unread"));
+        // 用户打开扫描件识别了：抽取器缓存里有了识别文字，不识别的入口直接读到；文件指纹不变
+        texts.put(86L, "第一条 本合同有效期三年。");
+        assertEquals(1, service.estimate(PLUGIN, PROJECT, USER, b).get("unread"), "a scan recognised after an estimate is readable next time");
+        assertEquals(2, noOcrReads.get(86L));
+        assertEquals(2, noOcrReads.get(87L), "a corrupt file is retried, as a run retries it");
+        noOcrFailures.remove(87L);
+        texts.put(87L, "第一条 本合同适用中国法律。");
+        assertEquals(0, service.estimate(PLUGIN, PROJECT, USER, b).get("unread"));
     }
 
     @Test

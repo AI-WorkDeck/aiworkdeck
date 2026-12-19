@@ -26,7 +26,7 @@ require.cache[electronId] = {
       on: (channel, fn) => { if (channel === 'awd-captcha') hostListener = fn },
     },
     // 在页面主世界里跑：这里直接对假 window 执行
-    contextBridge: { executeInMainWorld: ({ func }) => func() },
+    contextBridge: { executeInMainWorld: ({ func, args }) => func(...(args || [])) },
   },
 }
 
@@ -42,9 +42,11 @@ const fakeWindow = {
   },
 }
 global.window = fakeWindow
+Object.defineProperty(process, 'isMainFrame', { value: true, configurable: true })
 fakeWindow.RTCPeerConnection = function RTCPeerConnection() {}
 fakeWindow.webkitRTCPeerConnection = fakeWindow.RTCPeerConnection
 require('../preload/captcha-webview-preload.js')
+delete process.isMainFrame
 
 const dispatch = (ev) => { for (const fn of listeners) fn(ev) }
 const msg = (type, rest = {}) => ({ source: 'awd-captcha', type, ...rest })
@@ -108,6 +110,25 @@ test('子框架（Turnstile 挑战帧）：拿掉 RTCPeerConnection，但不装�
     assert.strictEqual(hostListener, null, '子框架不许监听宿主频道')
   } finally {
     delete process.isMainFrame
+    global.window = savedWindow
+    hostListener = savedListener
+  }
+})
+
+test('拿不到 isMainFrame 时按子框架处理：不装消息桥（PR #2416 复核 #2）', () => {
+  const sub = { RTCPeerConnection() {}, addEventListener: () => { throw new Error('不许装消息监听') } }
+  const savedWindow = global.window
+  const savedListener = hostListener
+  const id = require.resolve('../preload/captcha-webview-preload.js')
+  delete require.cache[id]
+  global.window = sub
+  assert.strictEqual(process.isMainFrame, undefined)
+  try {
+    hostListener = null
+    require('../preload/captcha-webview-preload.js')
+    assert.strictEqual('RTCPeerConnection' in sub, false)
+    assert.strictEqual(hostListener, null)
+  } finally {
     global.window = savedWindow
     hostListener = savedListener
   }
