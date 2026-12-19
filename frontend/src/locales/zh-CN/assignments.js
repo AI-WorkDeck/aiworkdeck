@@ -47,6 +47,7 @@ export default {
   state: {
     paused: '已暂停',
     pausedCap: '已暂停：本月上限已到',
+    pausedCapLow: '已暂停：本月剩余额度不够再跑一次',
     pausedCapUnconfirmed: '已暂停：按估算已到本月上限，调高上限或等费用确认后恢复',
     pausedNoBalance: '已暂停：AI 额度已用完',
     pausedNotSignedIn: '已暂停：需要登录',

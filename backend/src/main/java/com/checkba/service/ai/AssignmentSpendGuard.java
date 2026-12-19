@@ -29,6 +29,14 @@ public interface AssignmentSpendGuard {
     Verdict check(String conversationId, long nextPromptTokens, long nextOutputTokens, String modelId);
 
     /**
+     * reserveDraft：这一轮之后还要留出一轮写稿（复审 17 跟进 G3）。为真时第一级按「已花 + 这一轮 + 同样大的一轮写稿」判，
+     * 到了就让这一轮直接写稿；第二级不变。默认（测试替身）忽略这个参数。
+     */
+    default Verdict check(String conversationId, long nextPromptTokens, long nextOutputTokens, String modelId, boolean reserveDraft) {
+        return check(conversationId, nextPromptTokens, nextOutputTokens, modelId);
+    }
+
+    /**
      * 一段文字大约多少 token，往高里估（复审 17 R17-2 C）：非 ASCII 字符每个 1.5（中文在一些分词器上到 1.3–1.7），
      * ASCII 每 4 个算 1 个。
      */

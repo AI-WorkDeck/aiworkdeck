@@ -66,6 +66,7 @@ export default {
   state: {
     paused: "일시 중지됨",
     pausedCap: "일시 중지됨: 이번 달 한도에 도달",
+    pausedCapLow: "일시 중지됨: 이번 달 한도의 남은 금액으로는 한 번 더 실행할 수 없음",
     pausedCapUnconfirmed: "일시 중지됨: 추정치로 이번 달 한도 도달. 한도를 올리거나 금액 확정을 기다리면 재개됩니다",
     pausedNoBalance: "일시 중지됨: AI 크레딧 소진",
     pausedNotSignedIn: "일시 중지됨: 로그인 필요",

@@ -66,6 +66,7 @@ export default {
   state: {
     paused: "Đã tạm dừng",
     pausedCap: "Đã tạm dừng: đã đạt hạn mức tháng",
+    pausedCapLow: "Đã tạm dừng: phần còn lại của hạn mức tháng không đủ cho một lần chạy nữa",
     pausedCapUnconfirmed: "Đã tạm dừng: đạt hạn mức tháng theo ước tính; tăng hạn mức hoặc chờ số liệu để tiếp tục",
     pausedNoBalance: "Đã tạm dừng: số dư AI đã hết",
     pausedNotSignedIn: "Đã tạm dừng: cần đăng nhập",

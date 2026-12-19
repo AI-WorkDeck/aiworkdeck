@@ -66,6 +66,7 @@ export default {
   state: {
     paused: "一時停止中",
     pausedCap: "一時停止中：今月の上限に達しました",
+    pausedCapLow: "一時停止中：今月の上限の残りでは、もう1回実行できません",
     pausedCapUnconfirmed: "一時停止中：見積もりで今月の上限に達しました。上限を上げるか、金額の確定を待つと再開します",
     pausedNoBalance: "一時停止中：AI クレジットを使い切りました",
     pausedNotSignedIn: "一時停止中：サインインが必要です",

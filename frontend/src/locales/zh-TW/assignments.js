@@ -66,6 +66,7 @@ export default {
   state: {
     paused: "已暫停",
     pausedCap: "已暫停：本月上限已到",
+    pausedCapLow: "已暫停：本月剩餘額度不夠再跑一次",
     pausedCapUnconfirmed: "已暫停：按估算已到本月上限，調高上限或等費用確認後恢復",
     pausedNoBalance: "已暫停：AI 額度已用完",
     pausedNotSignedIn: "已暫停：需要登入",

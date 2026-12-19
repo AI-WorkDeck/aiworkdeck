@@ -183,6 +183,13 @@ public class FileReviewTools implements AgentToolComponent {
             t.setDaemon(true);
             return t;
         });
+        // 交办运行逐包串行核查（复审 17 跟进）：每一包过花费闸时已看到之前各包的花费；普通对话照旧并行
+        boolean assignmentRun = ctx != null && com.checkba.service.ai.FileReadLedger.armed(ctx.conversationId());
+        ExecutorService judgePool = assignmentRun ? Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(r, "review-files-judge");
+            t.setDaemon(true);
+            return t;
+        }) : pool;
         try {
             // 1) 逐份读正文。工作线程绑上工具与项目上下文：抽取器的扫描件识别同意要按会话判断
             List<Future<?>> reads = new ArrayList<>();
@@ -211,11 +218,12 @@ public class FileReviewTools implements AgentToolComponent {
             // 3) 打包判断
             Judge judge = new Judge(model, question.trim(), guidance, projectId, userId, modelId, ctx);
             List<Future<?>> judged = new ArrayList<>();
-            for (List<Part> p : pack(work)) judged.add(pool.submit(bound(ctx, projectId, () -> judge.run(p, true))));
+            for (List<Part> p : pack(work)) judged.add(judgePool.submit(bound(ctx, projectId, () -> judge.run(p, true))));
             long judgeDeadline = System.currentTimeMillis() + judgeBudgetMs;
             for (Future<?> f : judged) awaitOrClose(f, judgeDeadline, ctx);
         } finally {
             pool.shutdownNow();
+            judgePool.shutdownNow();
         }
         for (Item it : work) it.settle();
         // 交办运行记下每份读到没有（dev-board#2509：引擎据此写「依据文件」）；普通对话不记
@@ -485,6 +493,7 @@ public class FileReviewTools implements AgentToolComponent {
                 }
                 if (v != com.checkba.service.ai.AssignmentSpendGuard.Verdict.GO) {
                     spendStopped = true;
+                    com.checkba.service.ai.FileReadLedger.markStopped(conv);   // 回报写明没有读完（G4）
                     log.info("review_files: spending limit reached in conversation {}; no further packs ({})", conv, v);
                 }
             }

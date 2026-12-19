@@ -38,6 +38,11 @@ public final class AssignmentTexts {
     public static final String CAP_DURING_RUN = "CAP_DURING_RUN";
     /** 失败代码：这次运行用的轮数到了上限（{@code AgentOrchestrator.ASSIGNMENT_MAX_ROUNDS}），已停。不暂停。 */
     public static final String TOO_MANY_STEPS = "TOO_MANY_STEPS";
+    /**
+     * 暂停原因与失败代码（复审 17 跟进 G1/G2）：本月剩下的不够再跑一次——开跑前剩余不到单次下限（不开跑、不调模型），
+     * 或运行中途第二级花费闸停下。不因「月花费回到上限以下」自动恢复：只有调高上限、律师亲手恢复或进入新的月份才解除。
+     */
+    public static final String CAP_LOW = "CAP_LOW";
 
     private static final String[] DAYS_ZH = {"周一", "周二", "周三", "周四", "周五", "周六", "周日"};
     private static final String[] DAYS_EN = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
@@ -118,7 +123,10 @@ public final class AssignmentTexts {
                             + "Resume it in Standing instructions and it will use the current default model.");
             case TIMEOUT -> LangText.of("运行超过 15 分钟没有结束，已停止。",
                     "This ran for more than 15 minutes without finishing, so it was stopped.");
-            case EMPTY -> LangText.of("AI 助手这次没有给出结果。", "The AI Assistant gave no result this time.");
+            case EMPTY -> LangText.of("AI 助手这次没有写出结果，没有存成文件。下次触发时照常运行。",
+                    "The AI Assistant wrote no result this time, so nothing was saved. It will run as usual next time.");
+            case CAP_LOW -> LangText.of("本月剩余额度不够再跑一次，已暂停。调高上限后恢复。",
+                    "Too little of this month's limit is left for another run, so it is paused. Raise the limit to resume.");
             case SAVE_FAILED -> LangText.of("结果没能存成文件。", "The result could not be saved as a file.");
             case UNREADABLE -> LangText.of("没能读取“" + detail + "”，这份文件没有处理。",
                     "Could not read \"" + detail + "\", so this file was not processed.");
@@ -164,8 +172,8 @@ public final class AssignmentTexts {
 
     /** 第一级花费闸拒绝读取时回给模型的话（这次运行的语言）。 */
     public static String readingClosed() {
-        return LangText.of("本次运行已到单次花费上限，请用已读到的内容完成。",
-                "This run has reached its spending limit; please finish with what you have already read.");
+        return LangText.of("本次运行已到单次花费上限，不能再读文件。你没有读完全部文件，不要说已经读完；请用已读到的内容完成。",
+                "This run has reached its spending limit and cannot read more files. You have not read every file, so do not say you have; please finish with what you have already read.");
     }
 
     /** 只读了一部分的文件名：「乙（部分）」/ "B (part)"（复审 16 R16-3）。 */
@@ -202,6 +210,8 @@ public final class AssignmentTexts {
             case NO_BALANCE -> LangText.of("AI 额度已用完", "AI credit has run out");
             case CAP, CAP_DURING_RUN -> LangText.of("本月上限已到", "Monthly limit reached");
             case TOO_MANY_STEPS -> LangText.of("步骤太多，已停止", "Too many steps; stopped");
+            case EMPTY -> LangText.of("这次没有写出结果", "No result was written this time");
+            case CAP_LOW -> LangText.of("本月剩余额度不够再跑一次", "Too little left this month for a run");
             case CAP_UNCONFIRMED -> LangText.of("按估算已到本月上限", "Monthly limit reached on estimates");
             case MODEL_GONE -> LangText.of("所用模型已不可用", "The model is no longer available");
             case NOT_SIGNED_IN -> LangText.of("需要登录", "Sign-in needed");

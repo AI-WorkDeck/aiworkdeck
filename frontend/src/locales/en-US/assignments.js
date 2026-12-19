@@ -47,6 +47,7 @@ export default {
   state: {
     paused: 'Paused',
     pausedCap: 'Paused: monthly limit reached',
+    pausedCapLow: 'Paused: too little of this month\'s limit is left for another run',
     pausedCapUnconfirmed: 'Paused: monthly limit reached on estimates; raise the limit or wait for the figures to resume',
     pausedNoBalance: 'Paused: AI credit has run out',
     pausedNotSignedIn: 'Paused: sign-in needed',

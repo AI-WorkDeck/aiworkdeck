@@ -45,6 +45,11 @@ public class AssignmentRunSpendGuard implements AssignmentSpendGuard {
 
     @Override
     public Verdict check(String conversationId, long nextPromptTokens, long nextOutputTokens, String modelId) {
+        return check(conversationId, nextPromptTokens, nextOutputTokens, modelId, false);
+    }
+
+    @Override
+    public Verdict check(String conversationId, long nextPromptTokens, long nextOutputTokens, String modelId, boolean reserveDraft) {
         AssistantAssignmentRun r = conversationId == null ? null : runs.findFirstByConversationIdOrderByIdDesc(conversationId).orElse(null);
         if (r == null) return Verdict.GO;
         // 不经 AWD 账户的运行（本机模型、自带密钥）不算进月上限：不判花费（复审 17 R17-1），只剩轮数兜底
@@ -71,7 +76,10 @@ public class AssignmentRunSpendGuard implements AssignmentSpendGuard {
                 .divide(BigDecimal.valueOf(2), 0, java.math.RoundingMode.FLOOR));
         // 这次已花再加上下一次请求就会到：现在就收起读取（复审 17 R17-2 B），这一次请求就是写稿的那一轮
         // 第一轮（还没花钱、什么都没读）不收起读取：一份什么都没读的草稿没有用，只受第二级管
-        if (spent.signum() > 0 && spent.add(next).compareTo(ceiling) >= 0) return Verdict.STOP_READING;
+        // 还要留一轮写稿时（G3，实测：写稿那一轮带着全部上下文，花费是读取那几轮的十倍）按两倍判：
+        // 这一轮之后的写稿轮装不下，就让这一轮直接写稿
+        BigDecimal planned = reserveDraft ? next.multiply(BigDecimal.valueOf(2)) : next;
+        if (spent.signum() > 0 && spent.add(planned).compareTo(ceiling) >= 0) return Verdict.STOP_READING;
         return Verdict.GO;
     }
 }

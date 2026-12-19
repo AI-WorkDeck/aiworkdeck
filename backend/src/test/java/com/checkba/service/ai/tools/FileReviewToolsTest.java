@@ -391,6 +391,49 @@ class FileReviewToolsTest {
         com.checkba.service.ai.FileReadLedger.Reads reads = com.checkba.service.ai.FileReadLedger.of("conv-r17a");
         assertTrue(reads.read().size() > 0 && reads.read().size() < 12, reads.read().toString());
         assertTrue(reads.failed().isEmpty(), "files not reviewed are not 'could not read': they count as not read this time");
+        assertTrue(com.checkba.service.ai.FileReadLedger.stopped("conv-r17a"), "G4: the entry says the run did not read everything");
         assertTrue(out.contains("本次运行已到花费上限，未核查"), out);
+    }
+
+    @Test
+    @DisplayName("复审 17 跟进：交办运行里核查包一包一包地发（同一时刻最多一包在途），普通对话照旧并行")
+    void anAssignmentRunJudgesOnePackAtATime() throws Exception {
+        assertEquals(1, maxPacksInFlight("conv-serial", true), "an assignment run never has two packs in flight");
+        assertTrue(maxPacksInFlight("conv-parallel", false) > 1, "ordinary chat keeps its parallel packs");
+    }
+
+    private int maxPacksInFlight(String conv, boolean assignment) throws Exception {
+        List<ProjectFile> rows = new ArrayList<>();
+        for (long id = 61; id <= 84; id++) rows.add(row(id, "合同" + id + ".docx", null, false));   // 24 files → three packs
+        when(repo.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(7L)).thenReturn(rows);
+        when(repo.findTreeSkeletonByProjectId(7L)).thenReturn(List.of());
+        when(extractor.extractText(any())).thenReturn("第3条 控制权变更");
+        when(models.auxModelIdInEffect()).thenReturn("aux");
+        java.util.concurrent.atomic.AtomicInteger inFlight = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger max = new java.util.concurrent.atomic.AtomicInteger();
+        ChatLanguageModel inner = judge(new AtomicBoolean(false), new ArrayList<>());
+        when(models.getAuxChatModel(any(Duration.class))).thenReturn(new ChatLanguageModel() {
+            @Override public Response<AiMessage> generate(List<ChatMessage> messages) {
+                max.accumulateAndGet(inFlight.incrementAndGet(), Math::max);
+                try {
+                    Thread.sleep(150);
+                    return inner.generate(messages);
+                } catch (InterruptedException e) {
+                    throw new IllegalStateException(e);
+                } finally {
+                    inFlight.decrementAndGet();
+                }
+            }
+        });
+        tools.setSpendGuard((c, prompt, out, model) -> com.checkba.service.ai.AssignmentSpendGuard.Verdict.GO);
+        ProjectContextHolder.setProjectId("7");
+        if (assignment) com.checkba.service.ai.FileReadLedger.arm(conv);
+        ToolContextHolder.set(new ToolContext(7L, conv, 1L, null, List.of(), java.util.Set.of(), null, java.util.Set.of(), null, null, null));
+        try {
+            tools.review_files("控制权变更条款", null);
+        } finally {
+            ToolContextHolder.clear();
+        }
+        return max.get();
     }
 }

@@ -66,6 +66,7 @@ export default {
   state: {
     paused: "Gepauzeerd",
     pausedCap: "Gepauzeerd: maandlimiet bereikt",
+    pausedCapLow: "Gepauzeerd: van de maandlimiet is te weinig over voor nog een run",
     pausedCapUnconfirmed: "Gepauzeerd: maandlimiet bereikt op basis van schattingen; verhoog de limiet of wacht op de cijfers",
     pausedNoBalance: "Gepauzeerd: AI-tegoed is op",
     pausedNotSignedIn: "Gepauzeerd: inloggen nodig",

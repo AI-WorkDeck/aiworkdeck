@@ -44,4 +44,23 @@ class FileReadLedgerTest {
         assertTrue(FileReadLedger.armed("conv-partial") && !FileReadLedger.armed("conv-never"));
         FileReadLedger.forget("conv-partial");
     }
+
+    @org.junit.jupiter.api.Test
+    @org.junit.jupiter.api.DisplayName("复审 17 跟进 G3：读回来却没交给模型的那份退回读取前的样子")
+    void aReadNotGivenToTheModelIsPutBack() {
+        FileReadLedger.arm("conv-restore");
+        try {
+            FileReadLedger.record("conv-restore", 1L, FileReadLedger.Outcome.PARTIAL);
+            int before1 = FileReadLedger.stateOf("conv-restore", 1L), before2 = FileReadLedger.stateOf("conv-restore", 2L);
+            FileReadLedger.record("conv-restore", 1L, FileReadLedger.Outcome.READ);
+            FileReadLedger.record("conv-restore", 2L, FileReadLedger.Outcome.READ);
+            FileReadLedger.restore("conv-restore", 1L, before1);
+            FileReadLedger.restore("conv-restore", 2L, before2);
+            FileReadLedger.Reads reads = FileReadLedger.of("conv-restore");
+            org.junit.jupiter.api.Assertions.assertEquals(java.util.Set.of(1L), reads.read());
+            org.junit.jupiter.api.Assertions.assertEquals(java.util.Set.of(1L), reads.partial(), "page one stays a partial read");
+        } finally {
+            FileReadLedger.forget("conv-restore");
+        }
+    }
 }

@@ -638,6 +638,14 @@ public class AgentOrchestrator {
         boolean assignmentDraftRoundSent;
         /** 交办运行真正完成的轮数（瞬时错误的重试不算，复审 17 F17-3）。 */
         int assignmentRoundsDone;
+        /** 这一轮发出的请求估了多少 token（复审 17 跟进 G3：读回来的正文按它加上去判能不能交给模型）。 */
+        long assignmentPromptTokens;
+        /** 这一轮已经交给模型的读取结果估了多少 token。 */
+        long assignmentRoundAddedTokens;
+        /** 这次运行已经交给模型的读取结果份数（第一份只受第二级管）。 */
+        int assignmentReadsAdmitted;
+        /** 有一份读回来的正文因花费没交给模型：下一轮直接写稿。 */
+        boolean assignmentCloseReadingNext;
         /** 本轮贴着的交办提示（只给模型看，用完就从消息栈里拿掉）。 */
         dev.langchain4j.data.message.UserMessage standingNote;
         /**
@@ -1217,9 +1225,13 @@ public class AgentOrchestrator {
             stop = ASSIGNMENT_TOO_MANY_STEPS;   // 不应走到：提前两轮已收起读取写稿
         } else {
             AssignmentSpendGuard.Verdict verdict = AssignmentSpendGuard.Verdict.GO;
+            guard.assignmentPromptTokens = estimatePromptTokens(messages);
+            guard.assignmentRoundAddedTokens = 0;
             if (assignmentSpendGuard != null) {
                 try {
-                    verdict = assignmentSpendGuard.check(guard.conversationId, estimatePromptTokens(messages), modelId);
+                    // 留出一轮写稿（G3）：这一轮之后那轮写稿装不下，这一轮就写稿
+                    verdict = assignmentSpendGuard.check(guard.conversationId, guard.assignmentPromptTokens,
+                            AssignmentSpendGuard.OUTPUT_ALLOWANCE_TOKENS, modelId, true);
                 } catch (RuntimeException e) {
                     log.warn("[Assignment] spend check failed for {}: {}", guard.conversationId, e.toString());
                     verdict = AssignmentSpendGuard.Verdict.STOP;   // 判不了就不再花
@@ -1230,9 +1242,16 @@ public class AgentOrchestrator {
                 closeReading = true;
                 assignmentReadingStopped.add(guard.conversationId);
                 log.info("[Assignment] conv={} reached the per-run ceiling; this round drafts", guard.conversationId);
-            } else if (guard.assignmentRoundsDone >= ASSIGNMENT_MAX_ROUNDS - 2) {
-                // 轮数兜底提前两轮收起读取，写一份草稿（复审 17 F17-3），而不是到第 20 轮什么都不留
+            } else if (guard.assignmentCloseReadingNext) {
+                // 上一轮有读回来的正文因花费没交给模型（G3）：这一轮写稿
                 closeReading = true;
+                assignmentReadingStopped.add(guard.conversationId);
+                log.info("[Assignment] conv={} a read did not fit the run's limit; this round drafts", guard.conversationId);
+            } else if (guard.assignmentRoundsDone >= ASSIGNMENT_MAX_ROUNDS - 2) {
+                // 轮数兜底提前两轮收起读取，写一份草稿（复审 17 F17-3），而不是到第 20 轮什么都不留；
+                // 回报照样写明没有读完（G4）
+                closeReading = true;
+                assignmentReadingStopped.add(guard.conversationId);
                 log.info("[Assignment] conv={} near the round limit; this round drafts", guard.conversationId);
             }
         }
@@ -1248,6 +1267,49 @@ public class AgentOrchestrator {
         finishWithError(guard, projectId, userId, "Stream Error: assignment run stopped (" + stop + ")", executionLog,
                 LangText.of("交办运行已停止。", "The standing instruction run was stopped."));
         return true;
+    }
+
+    /**
+     * 交办运行读回来的正文先过花费闸再交给模型（复审 17 跟进 G3）。实测（guard 走查 run 1）：一轮里同时读了五份、其中三份各 8 万字，
+     * 下一轮（写稿轮）带着约 15.6 万 token 的上下文，一次就花了 $0.37，是单次上限 $0.20 的近两倍。这里按「这一轮已发的上下文 +
+     * 这一轮已交给模型的正文 + 这一份」估下一次请求：放不进单次上限（第一级）或月上限（第二级）就不交给模型，回一句白话，
+     * 这份文件按没读记（退回读取前的样子），下一轮直接写稿。这次运行的第一份只受第二级管（一份都没读的草稿没有用）。
+     */
+    private ToolRegistry.ToolResult admitAssignmentRead(RunGuard guard, String argsJson, ToolRegistry.ToolResult result,
+                                                        String modelId, int snapshot) {
+        if (assignmentSpendGuard == null || result == null || !result.success() || result.output() == null) return result;
+        long add = AssignmentSpendGuard.estimateTokens(result.output()) + 64;
+        long tokens = guard.assignmentPromptTokens + guard.assignmentRoundAddedTokens + add;
+        AssignmentSpendGuard.Verdict v;
+        try {
+            v = assignmentSpendGuard.check(guard.conversationId, tokens, modelId);
+        } catch (RuntimeException e) {
+            log.warn("[Assignment] spend check for a read failed for {}: {}", guard.conversationId, e.toString());
+            v = AssignmentSpendGuard.Verdict.STOP;
+        }
+        boolean first = guard.assignmentReadsAdmitted == 0;
+        if (v == AssignmentSpendGuard.Verdict.GO || (first && v == AssignmentSpendGuard.Verdict.STOP_READING)) {
+            guard.assignmentReadsAdmitted++;
+            guard.assignmentRoundAddedTokens += add;
+            return result;
+        }
+        Long fileId = assignmentReadFileId(argsJson);
+        FileReadLedger.restore(guard.conversationId, fileId, snapshot);
+        guard.assignmentCloseReadingNext = true;
+        guard.assignmentReadingClosed = true;   // 这一轮余下的读取也不再执行
+        assignmentReadingStopped.add(guard.conversationId);
+        log.info("[Assignment] conv={} file {} (~{} tokens) does not fit the run's limit ({}); not given to the model",
+                guard.conversationId, fileId, add, v);
+        return new ToolRegistry.ToolResult(com.checkba.service.assignment.AssignmentTexts.readingClosed(), result.tool(), false);
+    }
+
+    private Long assignmentReadFileId(String argsJson) {
+        try {
+            String id = extractArg(argsJson, "fileId");
+            return id == null || id.isBlank() ? null : Long.parseLong(id.trim());
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     /** 取走并清掉这条交办会话最近一次失败的提示键；没有记过返回 null。 */
@@ -2262,6 +2324,9 @@ public class AgentOrchestrator {
         }
         long toolStartMs = System.currentTimeMillis();
         final com.checkba.service.ai.tools.ToolContext readContext = ctx;
+        // 交办运行读取前记下这份文件在读取账上的样子：读回来却因花费不交给模型时退回去（G3）
+        int readSnapshot = guard != null && guard.assignmentRun && "extract_file_text".equals(toolName)
+                ? FileReadLedger.stateOf(conversationId, assignmentReadFileId(argsJson)) : 0;
         ToolRegistry.ToolResult result;
         if (guard != null && ("extract_file_text".equals(toolName) || "read_document".equals(toolName)
                 || "list_attached_files".equals(toolName))) {
@@ -2272,6 +2337,9 @@ public class AgentOrchestrator {
             guard.pendingAttachmentRead = null;
         } else {
             result = toolRegistry.execute(toolName, argsJson, ctx);
+        }
+        if (guard != null && guard.assignmentRun && "extract_file_text".equals(toolName)) {
+            result = admitAssignmentRead(guard, argsJson, result, modelId, readSnapshot);
         }
         // A failed/unknown editor or external effect is not evidence of non-execution.
         // Do not manufacture a safely resumable snapshot after an ambiguous tool outcome.

@@ -18,7 +18,8 @@
           <!-- 实走 X1（窄面板复查）：两行，没有分隔点——各项之间只留空隙，换行时不会有「·」开头或结尾。
                第一行是状态行：状态（含暂停原因）、触发、上次 …，像文字一样接着排，状态不单占一行；第二行：本月运行 … 与未确认的说明 -->
           <p class="as-meta as-meta-run">
-            <span v-if="stateText(item)" class="as-chip">{{ stateText(item) }}</span>
+            <!-- 窄面板（列表宽 ≤300px）：状态行只写短状态（已暂停），原因留在悬停提示里，详情里本来就有说明 -->
+            <span v-if="stateText(item)" class="as-chip" :title="stateText(item)"><span :class="{ 'as-chip-long': stateShort(item) !== stateText(item) }">{{ stateText(item) }}</span><span v-if="stateShort(item) !== stateText(item)" class="as-chip-short">{{ stateShort(item) }}</span></span>
             <span class="as-item">{{ triggerText(item) }}</span>
             <span class="as-item" :class="{ 'is-failed': lastRun(item).failed }"><component :is="'button'" v-if="entryIdOf(item)" type="button" class="as-link" @click="$emit('open-entry', entryIdOf(item))">{{ lastRun(item).text }}</component><template v-else>{{ lastRun(item).text }}</template></span>
           </p>
@@ -185,6 +186,9 @@ export default {
       if (paused || item.state === 'PAUSED') return paused
       return capReached(item) ? this.$t('assignments.state.capReached') : ''
     },
+    stateShort(item) {
+      return item.state === 'PAUSED' ? this.$t('assignments.state.paused') : this.stateText(item)
+    },
     currencyName(currency) { return currency === 'USD' || currency === 'CNY' ? this.$t('assignments.currency.' + currency) : (currency || '') },
 
     openMenu(item, event) {
@@ -331,7 +335,12 @@ export default {
 .as-error { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 12px; font-size: 12px; color: var(--awd-danger-text); }
 .as-error-text { flex: 1; min-width: 120px; overflow-wrap: anywhere; }
 .as-small-btn { height: 26px; padding: 0 10px; font-size: 12px; margin: 0; font-family: var(--awd-font-sans); }
-.as-list { list-style: none; margin: 0; padding: 0; }
+.as-list { list-style: none; margin: 0; padding: 0; container-type: inline-size; }
+.as-chip-short { display: none; }
+@container (max-width: 300px) {
+  .as-chip-long { display: none; }
+  .as-chip-short { display: inline; }
+}
 .as-row { display: flex; align-items: flex-start; gap: 6px; padding-block: 9px; padding-inline: 12px 8px; border-bottom: 1px solid var(--awd-border-subtle); }
 .as-row:hover { background: var(--awd-surface-2); }
 .as-main { flex: 1; min-width: 0; }

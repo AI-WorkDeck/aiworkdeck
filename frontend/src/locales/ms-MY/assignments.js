@@ -66,6 +66,7 @@ export default {
   state: {
     paused: "Dijeda",
     pausedCap: "Dijeda: had bulanan dicapai",
+    pausedCapLow: "Dijeda: baki had bulan ini tidak cukup untuk satu larian lagi",
     pausedCapUnconfirmed: "Dijeda: had bulanan dicapai mengikut anggaran; naikkan had atau tunggu angka",
     pausedNoBalance: "Dijeda: kredit AI telah habis",
     pausedNotSignedIn: "Dijeda: perlu log masuk",

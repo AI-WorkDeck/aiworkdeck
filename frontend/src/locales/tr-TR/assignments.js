@@ -66,6 +66,7 @@ export default {
   state: {
     paused: "Duraklatıldı",
     pausedCap: "Duraklatıldı: aylık sınıra ulaşıldı",
+    pausedCapLow: "Duraklatıldı: bu ayın sınırından kalan, bir çalıştırma daha için yetmiyor",
     pausedCapUnconfirmed: "Duraklatıldı: aylık sınıra tahmine göre ulaşıldı; sınırı yükseltin ya da rakamları bekleyin",
     pausedNoBalance: "Duraklatıldı: AI kredisi bitti",
     pausedNotSignedIn: "Duraklatıldı: giriş yapmanız gerekiyor",

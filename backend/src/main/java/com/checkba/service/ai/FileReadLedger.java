@@ -43,6 +43,7 @@ public final class FileReadLedger {
         final Set<Long> failed = new LinkedHashSet<>();
         final Set<Long> partial = new LinkedHashSet<>();
         final Set<Long> whole = new LinkedHashSet<>();
+        volatile boolean stopped;
     }
 
     private static final Map<String, Book> BOOKS = Collections.synchronizedMap(new LinkedHashMap<>(64, 0.75f, false) {
@@ -100,6 +101,44 @@ public final class FileReadLedger {
                     Collections.unmodifiableSet(new LinkedHashSet<>(book.failed)),
                     Collections.unmodifiableSet(new LinkedHashSet<>(book.partial)));
         }
+    }
+
+    /** 一份文件此刻记成什么（复审 17 跟进 G3：读回来却因花费没交给模型时退回原样）：0 没记，1 没读到，2 读了一部分，3 读全了。 */
+    public static int stateOf(String conversationId, Long fileId) {
+        Book book = conversationId == null || fileId == null ? null : BOOKS.get(conversationId);
+        if (book == null) return 0;
+        synchronized (book) {
+            if (book.whole.contains(fileId)) return 3;
+            if (book.read.contains(fileId)) return 2;
+            return book.failed.contains(fileId) ? 1 : 0;
+        }
+    }
+
+    /** 把一份文件退回到 {@link #stateOf} 取到的样子。 */
+    public static void restore(String conversationId, Long fileId, int state) {
+        Book book = conversationId == null || fileId == null ? null : BOOKS.get(conversationId);
+        if (book == null) return;
+        synchronized (book) {
+            book.read.remove(fileId);
+            book.failed.remove(fileId);
+            book.partial.remove(fileId);
+            book.whole.remove(fileId);
+            if (state == 1) book.failed.add(fileId);
+            if (state >= 2) book.read.add(fileId);
+            if (state == 2) book.partial.add(fileId);
+            if (state == 3) book.whole.add(fileId);
+        }
+    }
+
+    /** 读取因花费停在半路（逐份核查停下，G4）：回报写明没有读完。 */
+    public static void markStopped(String conversationId) {
+        Book book = conversationId == null ? null : BOOKS.get(conversationId);
+        if (book != null) book.stopped = true;
+    }
+
+    public static boolean stopped(String conversationId) {
+        Book book = conversationId == null ? null : BOOKS.get(conversationId);
+        return book != null && book.stopped;
     }
 
     public static void forget(String conversationId) {

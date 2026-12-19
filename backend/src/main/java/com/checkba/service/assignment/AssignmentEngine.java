@@ -831,8 +831,9 @@ public class AssignmentEngine {
 
     /** 这类失败下次照样会失败，暂停这件交办（与预检同样处理）：余额、登录、权限、模型不可用。 */
     static String pauseFor(String code) {
-        // 月上限在运行中途到了：与开跑前的上限闸同一个暂停原因（CAP），调高上限即恢复
-        if (AssignmentTexts.CAP_DURING_RUN.equals(code)) return AssignmentTexts.CAP;
+        // 月上限在运行中途到了：暂停原因 CAP_LOW（剩下的不够再跑一次）——不因月花费回到上限以下自动恢复（复审 17 跟进 G1），
+        // 只有调高上限、律师亲手恢复或新的月份
+        if (AssignmentTexts.CAP_DURING_RUN.equals(code)) return AssignmentTexts.CAP_LOW;
         return code != null && PAUSING_CODES.contains(code) ? code : null;
     }
 
@@ -994,9 +995,10 @@ public class AssignmentEngine {
         if (paused) current.setPausedAssignment(true);
         runs.save(current);
         // 没开始就停下、并且暂停了交办（上限 / 余额 / 登录 / 权限）：这次的文件一份都没读，放回「没见过」，
-        // 恢复后与暂停期间进来的一起读一次（走查 l）；不暂停的失败照旧算已处理，不重复触发
-        if ((current.getConversationId() == null && pauseReason != null) || AssignmentTexts.CAP_DURING_RUN.equals(code)) {
-            // 没开始就停、或月上限在运行中途到了：这次的文件放回「没见过」，恢复后再读一次
+        // 恢复后与暂停期间进来的一起读一次（走查 l）；不暂停的失败照旧算已处理，不重复触发。
+        // 已经开跑过的（含月上限在运行中途到了）一律不放回（复审 17 跟进 G1）：同一份文件没有律师的动作或新的月份，
+        // 引擎不会再开跑第二次；上限中途停下那次的文件由 AssignmentService.releaseHeldFiles 在律师恢复时放回
+        if (current.getConversationId() == null && pauseReason != null) {
             seen.deleteByRunId(current.getId());
         }
         if (paused) service.closeQueued(current.getAssignmentId());   // 暂停时撤掉排队的运行（P1-2）

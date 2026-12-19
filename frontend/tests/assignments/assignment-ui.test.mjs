@@ -318,11 +318,11 @@ test('entry detail: UNKNOWN cost reads 费用未知, the REST triggerLabel leads
 })
 
 test('list: every paused reason the backend sends has its own words', async t => {
-  const reasons = { MODEL_GONE: '已暂停：所用模型已不可用，恢复后改用当前默认模型', NO_ACCESS: '已暂停：没有这个项目的权限', NOT_SIGNED_IN: '已暂停：需要登录', COST_UNKNOWN: '已暂停：费用暂未确认，约一小时内自动恢复，也可现在恢复', CAP: '已暂停：本月上限已到', NO_BALANCE: '已暂停：AI 额度已用完', ERROR: '已暂停：出了问题，可以恢复再试', USER: '已暂停' }
+  const reasons = { MODEL_GONE: '已暂停：所用模型已不可用，恢复后改用当前默认模型', NO_ACCESS: '已暂停：没有这个项目的权限', NOT_SIGNED_IN: '已暂停：需要登录', COST_UNKNOWN: '已暂停：费用暂未确认，约一小时内自动恢复，也可现在恢复', CAP: '已暂停：本月上限已到', CAP_LOW: '已暂停：本月剩余额度不够再跑一次', NO_BALANCE: '已暂停：AI 额度已用完', ERROR: '已暂停：出了问题，可以恢复再试', USER: '已暂停' }
   const rows = Object.keys(reasons).map((pausedReason, i) => row({ id: i + 1, state: 'PAUSED', pausedReason }))
   const f = mount(t, Panel(panelDeps({ listAssignments: async () => rows, updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
   await tick()
-  assert.deepEqual([...f.host.querySelectorAll('.as-chip')].map(c => c.textContent.trim()), Object.values(reasons))
+  assert.deepEqual([...f.host.querySelectorAll('.as-chip')].map(c => c.getAttribute('title')), Object.values(reasons))
 })
 
 test('list: a month whose spend cannot be worked out shows no figure', async t => {
@@ -356,7 +356,7 @@ test('unconfirmed runs: the cost line says how many are counted at an estimate',
 test('a cap pause that rests on unconfirmed runs says so once, with how it resumes', async t => {
   const f = mount(t, Panel(panelDeps({ listAssignments: async () => [row({ state: 'PAUSED', pausedReason: 'CAP', spentMonth: { cents: 520, currency: 'USD', pending: false, estimate: true, unconfirmedRuns: 1, capReachedWithUnconfirmed: true } })], updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
   await tick()
-  assert.equal(f.host.querySelector('.as-chip').textContent.trim(), '已暂停：按估算已到本月上限，调高上限或等费用确认后恢复')
+  assert.equal(f.host.querySelector('.as-chip').getAttribute('title'), '已暂停：按估算已到本月上限，调高上限或等费用确认后恢复')
   assert.ok(!f.host.textContent.includes('未确认的运行'), 'not stacked a second time on the cost line')
 })
 
@@ -440,7 +440,7 @@ test('ERROR: the paused row reads 出了问题 and 恢复 sends state ACTIVE', a
   const api = { listAssignments: async () => [row({ state: 'PAUSED', pausedReason: 'ERROR' })], updateAssignment: async (id, patch) => { sent.push([id, patch]); return row({ ...patch, pausedReason: null }) }, deleteAssignment: async () => ({}) }
   const f = mount(t, Panel(panelDeps(api, fakeUni())), { projectId: '3' })
   await tick()
-  assert.equal(f.host.querySelector('.as-chip').textContent.trim(), '已暂停：出了问题，可以恢复再试')
+  assert.equal(f.host.querySelector('.as-chip').getAttribute('title'), '已暂停：出了问题，可以恢复再试')
   assert.equal(f.host.querySelector('.as-toggle').textContent.trim(), '恢复')
   f.host.querySelector('.as-toggle').click(); await tick()
   assert.deepEqual(sent[0], [5, { state: 'ACTIVE' }])
@@ -593,6 +593,14 @@ test('list: two lines per row, no separator dots, the state sits on the state li
   assert.equal(paused.firstElementChild.className, 'as-chip', 'the state leads the state line')
   assert.ok(paused.textContent.includes('已暂停：本月上限已到') && paused.textContent.includes('上次没有完成'))
   assert.equal(f.host.querySelectorAll('.as-sep').length, 0)
+  // 复审 17 跟进：列表宽 ≤300px 时状态行只写短状态，原因留在悬停提示里
+  const chip = paused.querySelector('.as-chip')
+  assert.equal(chip.getAttribute('title'), '已暂停：本月上限已到')
+  assert.equal(chip.querySelector('.as-chip-long').textContent, '已暂停：本月上限已到')
+  assert.equal(chip.querySelector('.as-chip-short').textContent, '已暂停')
+  const css = readFileSync(new URL('../../src/components/assignments/AssignmentsPanel.vue', import.meta.url), 'utf8')
+  assert.match(css, /\.as-list \{[^}]*container-type: inline-size/)
+  assert.match(css, /@container \(max-width: 300px\) \{\s*\.as-chip-long \{ display: none; \}\s*\.as-chip-short \{ display: inline; \}/)
 })
 
 // Round 1 (s1 #12, #13 c): 「上次 …」 is a link to that run's entry; a run still going has no entry yet.

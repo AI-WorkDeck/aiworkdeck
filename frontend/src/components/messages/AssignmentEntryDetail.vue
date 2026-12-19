@@ -62,9 +62,9 @@ import { getAppLanguage } from '@/utils/appLanguage.js'
 
 // Failures that another try cannot fix: over the monthly cap, the chosen model is unavailable, or the instruction kept
 // failing and was paused (ERROR): lead to the list, where 恢复 is.
-const LIST_FIRST = ['CAP', 'CAP_UNCONFIRMED', 'CAP_DURING_RUN', 'COST_UNKNOWN', 'MODEL_GONE', 'ERROR']
+const LIST_FIRST = ['CAP', 'CAP_LOW', 'CAP_UNCONFIRMED', 'CAP_DURING_RUN', 'COST_UNKNOWN', 'MODEL_GONE', 'ERROR']
 // Their failure text already says to resume from the 交办 list; the generic paused note would say it twice.
-const SAYS_WHERE_TO_RESUME = ['NO_BALANCE', 'NOT_SIGNED_IN', 'COST_UNKNOWN', 'MODEL_GONE', 'ERROR', 'CAP_DURING_RUN']
+const SAYS_WHERE_TO_RESUME = ['NO_BALANCE', 'NOT_SIGNED_IN', 'COST_UNKNOWN', 'MODEL_GONE', 'ERROR', 'CAP_DURING_RUN', 'CAP_LOW']
 const failureCodeOf = entry => String(entry.failureCode || (entry.failure && entry.failure.code) || '').toUpperCase()
 
 // The run id: the notice target carries it; older payloads only have it at the end of the notice id ('assignment:<runId>').

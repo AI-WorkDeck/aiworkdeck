@@ -161,6 +161,11 @@ public class AssignmentCost {
     static final BigDecimal FALLBACK_FACTOR = new BigDecimal("1.5");
 
     /** 这次运行最多花多少（上限币种的微单位）：max(月上限的五分之一, 下限)，不超过月上限。 */
+    /** 单次下限（按上限币种的分）：本月剩下的不到它就不开跑。 */
+    static long runFloorCents(AssistantAssignment a) {
+        return "CNY".equals(a.getCapCurrency()) ? RUN_CEILING_FLOOR_CNY_CENTS : RUN_CEILING_FLOOR_USD_CENTS;
+    }
+
     static BigDecimal runCeilingMicros(AssistantAssignment a) {
         long cap = a.getCapCents() == null ? 0 : a.getCapCents();
         long floor = "CNY".equals(a.getCapCurrency()) ? RUN_CEILING_FLOOR_CNY_CENTS : RUN_CEILING_FLOOR_USD_CENTS;
@@ -319,7 +324,13 @@ public class AssignmentCost {
             m = monthSpent(a, now);
         }
         if (a.getCapCents() != null && m.cents() >= a.getCapCents()) return AssignmentTexts.CAP;
-        return m.unknown() ? AssignmentTexts.COST_UNKNOWN : null;
+        if (m.unknown()) return AssignmentTexts.COST_UNKNOWN;
+        // 本月剩下的不到单次下限（$0.20 / ¥1.50）：不开跑（复审 17 跟进 G2），不调模型、不计费
+        // 上限本身低于下限（¥1 的上限）时按上限算，否则一次都跑不了
+        if (a.getCapCents() != null && a.getCapCents() - m.cents() < Math.min(runFloorCents(a), a.getCapCents())) {
+            return AssignmentTexts.CAP_LOW;
+        }
+        return null;
     }
 
     // ---------------------------------------------------------------- per run

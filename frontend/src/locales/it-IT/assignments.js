@@ -66,6 +66,7 @@ export default {
   state: {
     paused: "In pausa",
     pausedCap: "In pausa: limite mensile raggiunto",
+    pausedCapLow: "In pausa: quel che resta del limite mensile non basta per un'altra esecuzione",
     pausedCapUnconfirmed: "In pausa: limite mensile raggiunto in base alle stime; alza il limite o attendi le cifre",
     pausedNoBalance: "In pausa: credito AI esaurito",
     pausedNotSignedIn: "In pausa: serve l’accesso",

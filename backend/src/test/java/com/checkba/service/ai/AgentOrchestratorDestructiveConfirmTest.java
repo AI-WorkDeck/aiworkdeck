@@ -349,10 +349,30 @@ class AgentOrchestratorDestructiveConfirmTest {
         return AiMessage.from(List.of(ToolExecutionRequest.builder().id(id).name("extract_file_text").arguments("{\"fileId\":" + fileId + "}").build()));
     }
 
-    /** The guard answers by how many checks it has seen (one check before each request). */
+    /** The guard answers by how many checks it has seen (one check before each request); every read it is asked about fits. */
     private java.util.concurrent.atomic.AtomicInteger guard(AssignmentSpendGuard.Verdict... byCheck) {
+        return guard(new java.util.ArrayList<>(), new AssignmentSpendGuard.Verdict[] {AssignmentSpendGuard.Verdict.GO}, byCheck);
+    }
+
+    /**
+     * Round checks (before each request, reserving a drafting round) answer from byRound; the checks for a read that came back
+     * (G3) answer from byRead and record the tokens they were asked about.
+     */
+    private java.util.concurrent.atomic.AtomicInteger guard(List<Long> readTokens, AssignmentSpendGuard.Verdict[] byRead,
+                                                            AssignmentSpendGuard.Verdict... byRound) {
         java.util.concurrent.atomic.AtomicInteger checks = new java.util.concurrent.atomic.AtomicInteger();
-        orchestrator.setAssignmentSpendGuard((conv, tokens, out, model) -> byCheck[Math.min(checks.getAndIncrement(), byCheck.length - 1)]);
+        java.util.concurrent.atomic.AtomicInteger reads = new java.util.concurrent.atomic.AtomicInteger();
+        orchestrator.setAssignmentSpendGuard(new AssignmentSpendGuard() {
+            @Override public Verdict check(String conv, long tokens, long out, String model) {
+                readTokens.add(tokens);
+                return byRead[Math.min(reads.getAndIncrement(), byRead.length - 1)];
+            }
+
+            @Override public Verdict check(String conv, long tokens, long out, String model, boolean reserveDraft) {
+                if (!reserveDraft) return check(conv, tokens, out, model);
+                return byRound[Math.min(checks.getAndIncrement(), byRound.length - 1)];
+            }
+        });
         return checks;
     }
 
@@ -388,6 +408,40 @@ class AgentOrchestratorDestructiveConfirmTest {
         assertTrue(orchestrator.assignmentStoppedReading("assign-run-ceiling"));
         assertEquals("用已读的写完。", orchestrator.takeAssignmentFinalAnswer("assign-run-ceiling"));
         assertNull(orchestrator.takeAssignmentFailureKey("assign-run-ceiling"), "the run finishes normally");
+    }
+
+    @Test
+    @DisplayName("复审 17 跟进 G3：读回来的正文放不进单次上限就不交给模型（回一句没读完的白话），下一轮直接写稿；这次运行的第一份照常交给模型")
+    void aReadThatDoesNotFitIsNotGivenToTheModelAndTheNextRoundDrafts() {
+        ownFiles(751L, 752L);
+        List<Long> asked = new ArrayList<>();
+        guard(asked, new AssignmentSpendGuard.Verdict[] {AssignmentSpendGuard.Verdict.STOP_READING}, AssignmentSpendGuard.Verdict.GO);
+        ScriptModel model = run("assign-run-read-fit", "交办运行", read("r1", 751L), read("r2", 752L), AiMessage.from("按已读的写完。"));
+        assertEquals(3, model.calls.get(), "read, read (not given), draft");
+        String closed = com.checkba.service.assignment.AssignmentTexts.readingClosed();
+        List<ChatMessage> second = model.sent.get(1), third = model.sent.get(2);
+        assertTrue(second.stream().anyMatch(m -> m instanceof dev.langchain4j.data.message.ToolExecutionResultMessage t
+                && t.text().contains("trashed: 1")), "the first file of the run is given to the model");
+        assertTrue(third.stream().anyMatch(m -> m instanceof dev.langchain4j.data.message.ToolExecutionResultMessage t
+                && t.text().equals(closed)), "the second one is not: the model is told it has not read everything");
+        assertTrue(third.stream().anyMatch(m -> m instanceof UserMessage u && closed.equals(u.singleText())), "this round drafts");
+        assertTrue(asked.size() == 2 && asked.get(1) > asked.get(0), "the second read is judged with the first one already in: " + asked);
+        assertTrue(orchestrator.assignmentStoppedReading("assign-run-read-fit"));
+        assertEquals("按已读的写完。", orchestrator.takeAssignmentFinalAnswer("assign-run-read-fit"));
+    }
+
+    @Test
+    @DisplayName("复审 17 跟进 G4：轮数兜底收起读取时也记下「没有读完」，回报写明")
+    void theRoundBackstopAlsoSaysTheRunStoppedReading() {
+        AiMessage[] reads = new AiMessage[30];
+        for (int i = 0; i < reads.length; i++) {
+            ownFiles(900L + i);
+            reads[i] = read("b" + i, 900L + i);
+        }
+        reads[AgentOrchestrator.ASSIGNMENT_MAX_ROUNDS - 2] = AiMessage.from("草稿。");
+        guard(AssignmentSpendGuard.Verdict.GO);
+        run("assign-run-backstop-note", "交办运行", reads);
+        assertTrue(orchestrator.assignmentStoppedReading("assign-run-backstop-note"));
     }
 
     @Test

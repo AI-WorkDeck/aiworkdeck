@@ -28,4 +28,15 @@ public interface AssistantAssignmentSeenFileRepository extends JpaRepository<Ass
     @org.springframework.transaction.annotation.Transactional
     @org.springframework.data.jpa.repository.Query("delete from AssistantAssignmentSeenFile s where s.runId = :runId")
     int deleteByRunId(@org.springframework.data.repository.query.Param("runId") Long runId);
+
+    /**
+     * 运行中途因上限停下（CAP_DURING_RUN）那几次留着的「见过」行（复审 17 跟进 G1）：律师恢复 / 调高上限或进入新的月份时删掉，
+     * 文件读一次。律师已忽略（含已重试）的那条不放回。
+     */
+    @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true, flushAutomatically = true)
+    @org.springframework.transaction.annotation.Transactional
+    @org.springframework.data.jpa.repository.Query("delete from AssistantAssignmentSeenFile s where s.assignmentId = :id "
+            + "and s.runId in (select r.id from AssistantAssignmentRun r where r.assignmentId = :id "
+            + "and r.status = 'FAILED' and r.failureCode = 'CAP_DURING_RUN' and (r.decision is null or r.decision <> 'IGNORED'))")
+    int deleteHeldByCapStop(@org.springframework.data.repository.query.Param("id") Long assignmentId);
 }

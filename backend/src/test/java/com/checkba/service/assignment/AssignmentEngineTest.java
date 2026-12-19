@@ -202,7 +202,7 @@ class AssignmentEngineTest {
     // ---------------------------------------------------------------- new files
 
     @Test
-    @org.junit.jupiter.api.DisplayName("花费闸第二级：月上限在运行中途到了 → 失败回报（本月上限已到）、交办以 CAP 暂停；调高上限后这份文件再读一次")
+    @org.junit.jupiter.api.DisplayName("复审 17 跟进 G1：月上限在运行中途到了 → 一条失败回报、以 CAP_LOW 暂停；月花费回到上限以下也不自动恢复、不重跑；调高上限后这份文件读一次")
     void theCapReachedDuringARunPausesAndTheFileRunsOnceAfterTheCapIsRaised() {
         AssistantAssignment a = assignment(AssistantAssignment.NEW_FILE);
         file("答辩状.docx", "uid-cap", "sha-cap", clock.now().minusMinutes(5));
@@ -216,18 +216,99 @@ class AssignmentEngineTest {
         assertEquals(AssistantAssignmentRun.FAILED, failed.getStatus());
         assertEquals(AssignmentTexts.CAP_DURING_RUN, failed.getFailureCode());
         assertTrue(failed.getPausedAssignment());
-        assertEquals(AssignmentTexts.CAP, reload(a).getPausedReason());
+        assertEquals(AssignmentTexts.CAP_LOW, reload(a).getPausedReason());
         assertEquals("本月上限已到", AssignmentTexts.failureHeading(failed.getFailureCode(), null));
         assertTrue(service.entryBody(failed).contains("本月上限在这次运行中到了"), service.entryBody(failed));
-        assertEquals(0, engine.sweepNewFiles(), "paused: nothing is swept");
+        runs.updateCost(failed.getId(), AssistantAssignmentRun.COST_SETTLED, 120_000L, "USD");   // $0.12 of $5.00: well under the cap
 
-        runs.updateCost(failed.getId(), AssistantAssignmentRun.COST_SETTLED, 600_000L, "USD");   // the site settles what it spent
-        service.update(a.getId(), USER, null, 1000L, null);   // raise the cap: resumes
+        // The walk's loop (guard walk G1): the month is under the cap, so the late-figure resume used to lift the pause
+        for (int tick = 0; tick < 5; tick++) {
+            clock.advanceSeconds(3600);
+            service.resumeWhenCostKnown(clock.now());
+            engine.sweepNewFiles();
+            engine.dispatch();
+        }
+        assertEquals(AssistantAssignment.PAUSED, reload(a).getState(), "not lifted by the month being under the cap");
+        assertEquals(1, runsOf(a).size(), "no second run, exactly one entry");
+
+        service.update(a.getId(), USER, null, 1000L, null);   // the lawyer raises the cap: resumes
         assertEquals(AssistantAssignment.ACTIVE, reload(a).getState());
         assertEquals(1, engine.sweepNewFiles(), "the file is read once more");
         engine.dispatch();
         assertEquals(0, engine.sweepNewFiles(), "and only once");
         assertEquals(2, runsOf(a).size());
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("复审 17 跟进 G1：同一份文件，不管上一次怎么结束（上限中途停、出错、超时、没写出结果、步骤太多、中断），没有律师的动作或新的月份，引擎不再开跑第二次")
+    void aFileIsNeverStartedTwiceWithoutAHumanAction() {
+        String[] endings = {AssignmentTexts.CAP_DURING_RUN, AssignmentTexts.MODEL_ERROR, AssignmentTexts.EMPTY,
+                AssignmentTexts.TOO_MANY_STEPS, AssignmentTexts.TIMEOUT, AssignmentTexts.INTERRUPTED};
+        for (String ending : endings) {
+            AssistantAssignment a = assignment(AssistantAssignment.NEW_FILE);
+            file("来函-" + ending + ".docx", "uid-" + ending, "sha-" + ending, clock.now().minusMinutes(5));
+            assertEquals(1, engine.sweepNewFiles(), ending);
+            engine.dispatch();
+            AssistantAssignmentRun r = runsOf(a).get(0);
+            switch (ending) {
+                case AssignmentTexts.TIMEOUT -> clock.advanceSeconds(16 * 60);
+                case AssignmentTexts.INTERRUPTED -> { }
+                default -> runner.polls.put(r.getId(), AssignmentRunner.Poll.failed(ending, null));
+            }
+            if (AssignmentTexts.INTERRUPTED.equals(ending)) engine.recover();
+            else engine.dispatch();
+            assertEquals(AssistantAssignmentRun.FAILED, reload(r).getStatus(), ending);
+            assertEquals(ending, reload(r).getFailureCode(), ending);
+            runs.updateCost(r.getId(), AssistantAssignmentRun.COST_SETTLED, 10_000L, "USD");
+            // Whatever lifts the pause automatically (or none was set), the file is not started again
+            assignments.resumeIfPausedFor(a.getId(), AssignmentTexts.CAP_LOW, null, clock.now());
+            for (int tick = 0; tick < 3; tick++) {
+                clock.advanceSeconds(3600);
+                service.resumeWhenCostKnown(clock.now());
+                engine.sweepNewFiles();
+                engine.dispatch();
+            }
+            assertEquals(1, runsOf(a).size(), ending + ": started once");
+            assertEquals(1, runner.started.stream().filter(id -> id.equals(r.getId())).count(), ending);
+            assignments.markDeleted(a.getId(), clock.now());
+            files.deleteAll();   // the next instruction starts on an empty matter
+        }
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("复审 17 跟进 G2：本月剩下的不到单次下限（$0.20）→ 不开跑、不调模型、不计费，一条回报，以 CAP_LOW 暂停；剩下的够了就照常跑")
+    void tooLittleLeftThisMonthDoesNotStartARun() {
+        AssistantAssignment a = assignment(AssistantAssignment.NEW_FILE);
+        a.setCapCents(100L);
+        assignments.save(a);
+        AssistantAssignmentRun spent = queued(a, "earlier");
+        spent.setStatus(AssistantAssignmentRun.FAILED);
+        spent.setFinishedAt(clock.now().minusMinutes(30));
+        spent.setFailureCode(AssignmentTexts.EMPTY);
+        runs.save(spent);
+        runs.updateCost(spent.getId(), AssistantAssignmentRun.COST_SETTLED, 810_000L, "USD");   // $0.81 of $1.00: $0.19 left
+        file("第3号函.docx", "uid-low", "sha-low", clock.now().minusMinutes(5));
+        assertEquals(1, engine.sweepNewFiles());
+        engine.dispatch();
+
+        AssistantAssignmentRun r = runsOf(a).stream().filter(x -> !x.getId().equals(spent.getId())).findFirst().orElseThrow();
+        assertEquals(AssistantAssignmentRun.FAILED, r.getStatus());
+        assertEquals(AssignmentTexts.CAP_LOW, r.getFailureCode());
+        assertEquals(AssistantAssignmentRun.COST_NONE, r.getCostState(), "no model call, no cost");
+        assertTrue(runner.started.isEmpty(), "the run was not started");
+        assertEquals(AssignmentTexts.CAP_LOW, reload(a).getPausedReason());
+        assertEquals("本月剩余额度不够再跑一次", AssignmentTexts.failureHeading(AssignmentTexts.CAP_LOW, null));
+        assertTrue(service.entryBody(r).contains("本月剩余额度不够再跑一次，已暂停。调高上限后恢复。"), service.entryBody(r));
+        service.resumeWhenCostKnown(clock.now());
+        assertEquals(AssistantAssignment.PAUSED, reload(a).getState(), "not lifted automatically");
+        assertThrows(IllegalArgumentException.class, () -> service.update(a.getId(), USER, null, null, AssistantAssignment.ACTIVE),
+                "a hand resume with too little left says so");
+
+        service.update(a.getId(), USER, null, 500L, null);   // raise the cap: $4.19 left
+        assertEquals(AssistantAssignment.ACTIVE, reload(a).getState());
+        assertEquals(1, engine.sweepNewFiles(), "the file was never started, so it is read now");
+        engine.dispatch();
+        assertEquals(1, runner.started.size());
     }
 
     @Test
@@ -1466,6 +1547,35 @@ class AssignmentEngineTest {
                 "an earlier draft and a recovery kit outside the run's set are never named");
         String en = com.checkba.service.AppLanguageScope.call("en-US", () -> e.basisLine(reads, java.util.Set.of(a, b, c)));
         assertEquals("Based on: 甲.docx, 乙.docx (part), 丙.docx.", en);
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("复审 17 跟进 G4：读取提前收起时，没读的份数（本次运行的文件减去读了全部或一部分的）照样写出；都读了一部分时靠（部分）标记")
+    void aRunThatStoppedEarlyCountsWhatItDidNotRead() {
+        AssignmentEngine e = engine;
+        Long letter = files.save(file("第1号函.docx", "u-g1", "s-g1", clock.now())).getId();
+        Long contract = files.save(file("设备租赁合同.docx", "u-g2", "s-g2", clock.now())).getId();
+        Long log = files.save(file("设备运行日志汇编.docx", "u-g3", "s-g3", clock.now())).getId();
+        Long ledger = files.save(file("备件更换台账汇编.docx", "u-g4", "s-g4", clock.now())).getId();
+        java.util.Set<Long> matter = java.util.Set.of(letter, contract, log, ledger);
+        var stopped = new com.checkba.service.ai.FileReadLedger.Reads(new java.util.LinkedHashSet<>(List.of(letter, contract, log)),
+                java.util.Set.of(), java.util.Set.of(log));
+        assertEquals("依据文件：第1号函.docx、设备租赁合同.docx、设备运行日志汇编.docx（部分）。\n本项目另有 1 份文件本次未读。",
+                e.basisLine(stopped, matter));
+        var allPartly = new com.checkba.service.ai.FileReadLedger.Reads(new java.util.LinkedHashSet<>(List.of(letter, contract, log, ledger)),
+                java.util.Set.of(), java.util.Set.of(log, ledger));
+        String line = e.basisLine(allPartly, matter);
+        assertFalse(line.contains("另有"), line);
+        assertTrue(line.contains("设备运行日志汇编.docx（部分）") && line.contains("备件更换台账汇编.docx（部分）"), line);
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("复审 17 跟进 G5：AI 助手没写出结果的回报，标题说什么没成，正文一句白话")
+    void anEmptyResultSaysWhatFailed() {
+        assertEquals("这次没有写出结果", AssignmentTexts.failureHeading(AssignmentTexts.EMPTY, null));
+        assertEquals("AI 助手这次没有写出结果，没有存成文件。下次触发时照常运行。", AssignmentTexts.failure(AssignmentTexts.EMPTY, null));
+        assertEquals("No result was written this time",
+                com.checkba.service.AppLanguageScope.call("en-US", () -> AssignmentTexts.failureHeading(AssignmentTexts.EMPTY, null)));
     }
 
     @Test

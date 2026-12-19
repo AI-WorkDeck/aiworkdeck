@@ -66,6 +66,7 @@ export default {
   state: {
     paused: "Pausiert",
     pausedCap: "Pausiert: Monatslimit erreicht",
+    pausedCapLow: "Pausiert: Vom Monatslimit ist zu wenig für einen weiteren Lauf übrig",
     pausedCapUnconfirmed: "Pausiert: Monatslimit laut Schätzung erreicht; Limit erhöhen oder auf die Zahlen warten",
     pausedNoBalance: "Pausiert: KI-Guthaben aufgebraucht",
     pausedNotSignedIn: "Pausiert: Anmeldung nötig",

@@ -778,4 +778,19 @@ class AssignmentCostTest {
         assertEquals(com.checkba.service.ai.AssignmentSpendGuard.Verdict.GO,
                 spendGuard(a, fresh).check("conv-100", 400_000, "deepseek/deepseek-v4-flash"));
     }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("复审 17 跟进 G3：每一轮之前留出一轮写稿——已花 + 这一轮 + 同样大的写稿轮到了单次上限，这一轮就写稿")
+    void theRoundCheckReservesADraftingRound() {
+        when(prices.currentRate()).thenReturn(USD_MARGIN);
+        AssistantAssignment a = assignment("USD", 500);
+        // $0.80 spent; next ≈ $0.125 (1M tokens × 1.25 × $0.09/M + 8k output, × 1.1): $0.925 alone fits the $1.00 ceiling,
+        // but this round plus a drafting round of the same size ($1.05) does not
+        AssistantAssignmentRun near = running(101, List.of(reported(1000, 0, 100, "0.7273")));
+        com.checkba.service.ai.AssignmentSpendGuard g = spendGuard(a, near);
+        assertEquals(com.checkba.service.ai.AssignmentSpendGuard.Verdict.GO,
+                g.check("conv-101", 1_000_000, com.checkba.service.ai.AssignmentSpendGuard.OUTPUT_ALLOWANCE_TOKENS, "deepseek/deepseek-v4-flash", false));
+        assertEquals(com.checkba.service.ai.AssignmentSpendGuard.Verdict.STOP_READING,
+                g.check("conv-101", 1_000_000, com.checkba.service.ai.AssignmentSpendGuard.OUTPUT_ALLOWANCE_TOKENS, "deepseek/deepseek-v4-flash", true));
+    }
 }
