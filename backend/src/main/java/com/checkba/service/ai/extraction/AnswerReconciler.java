@@ -64,6 +64,12 @@ public final class AnswerReconciler {
     /** 解析一次窗口回答；JSON 不合格返回 null（调用方重试一次）。 */
     public static WindowResult parseWindow(String raw, List<ExtractionColumn> cols, int window, QuoteVerifier verifier,
                                            String language) {
+        return parseWindow(raw, cols, window, verifier, language, 0, verifier.original().length());
+    }
+
+    /** 带窗口字符区间 [winStart, winEnd] 的解析：优先在当前窗口内核验引文，保证多文件组同句归属准确。 */
+    public static WindowResult parseWindow(String raw, List<ExtractionColumn> cols, int window, QuoteVerifier verifier,
+                                           String language, int winStart, int winEnd) {
         JsonNode root = parseObject(raw);
         if (root == null || !root.path("answers").isArray()) return null;
         Map<String, ExtractionColumn> byId = new HashMap<>();
@@ -81,7 +87,7 @@ public final class AnswerReconciler {
             if (found) {
                 for (JsonNode q : quoteList(a)) {
                     if (quotes.size() >= MAX_QUOTES) break;
-                    QuoteVerifier.Match m = verifier.verify(q.asText(""));
+                    QuoteVerifier.Match m = verifier.verifyInRange(q.asText(""), winStart, winEnd);
                     if (m != null && quotes.stream().noneMatch(x -> x.start() == m.start())) quotes.add(quote(m, window));
                 }
                 Map<String, Object> value = value(col, a.path("value"), reason, language);
@@ -116,7 +122,7 @@ public final class AnswerReconciler {
             }
             String rel = a.path("related").asText("");
             if (!rel.isBlank() && !related.containsKey(col.id())) {
-                QuoteVerifier.Match m = verifier.verify(rel);
+                QuoteVerifier.Match m = verifier.verifyInRange(rel, winStart, winEnd);
                 if (m != null) related.put(col.id(), quote(m, window));
             }
         }

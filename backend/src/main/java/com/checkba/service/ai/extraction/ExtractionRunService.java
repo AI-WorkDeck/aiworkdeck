@@ -730,7 +730,13 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                 if (val.get("reason") instanceof String r) entry.put("reason", cap(r, 400));
                 colMap.put(colId, entry);
             }
-            if (!colMap.isEmpty()) out.put(fid, colMap);
+            if (!colMap.isEmpty()) {
+                if (AnswerReconciler.write(colMap).length() > 16_000) {
+                    throw PluginBridgeException.quota(LangText.of("单行依赖覆盖值超过 16,000 字符上限",
+                            "Dependency value overrides for a single row exceed the 16,000-character limit"));
+                }
+                out.put(fid, colMap);
+            }
         }
         return out;
     }
@@ -1026,6 +1032,16 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         int n = fw.groupFiles.size();
         for (ProjectFile member : fw.groupFiles) {
             idx++;
+            if (Boolean.TRUE.equals(member.getIsDeleted())) {
+                allFullyRead = false;
+                failedCount++;
+                if (firstFailure == null) {
+                    firstFailure = new DocumentReadService.RunText(null, null, 0, false, "no_permission",
+                            text(ctx, "文件已删除", "the file was deleted"));
+                    firstFailedName = member.getName();
+                }
+                continue;
+            }
             String st = reader.stamp(member);
             if (stamps.length() > 0) stamps.append(',');
             stamps.append(member.getId()).append('@').append(st == null ? "" : st);
@@ -1272,7 +1288,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
 
         // 条件依赖列：若存在依赖列，先加载该行已有单元格（及律师修改覆盖），再按拓扑波次逐波运行
         boolean hasDeps = fw.cols.stream().anyMatch(c -> !c.dependsOn().isEmpty());
-        Map<String, Map<String, Object>> resolvedDeps = hasDeps ? loadPriorDepCells(ctx, fw.row.getFileId()) : new HashMap<>();
+        Map<String, Map<String, Object>> resolvedDeps = hasDeps ? loadPriorDepCells(ctx, fw) : new HashMap<>();
         List<List<ExtractionColumn>> layers = ExtractionColumn.topologicalLayers(fw.cols);
 
         Map<String, Map<String, Object>> cellsOut = new LinkedHashMap<>();
@@ -1423,16 +1439,24 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
     private record DepCheck(boolean satisfied, Map<String, String> context, String missingColId, String missingStatus, String detail) {}
 
     @SuppressWarnings("unchecked")
-    private Map<String, Map<String, Object>> loadPriorDepCells(RunCtx ctx, Long fileId) {
+    private Map<String, Map<String, Object>> loadPriorDepCells(RunCtx ctx, FileWork fw) {
+        Long fileId = fw.row.getFileId();
+        String curStamp = fw.row.getFileStamp();
         Map<String, Map<String, Object>> out = new HashMap<>();
         List<ExtractionCell> stored = cells.findByPluginIdAndProjectIdAndTableRefAndFileIdIn(
                 ctx.run.getPluginId(), ctx.run.getProjectId(), ctx.run.getTableRef(), List.of(fileId));
         for (ExtractionCell ec : stored) {
             if (ec.getBasis() == null) continue;
             Map<String, Object> m = new LinkedHashMap<>();
-            m.put("basis", ec.getBasis());
-            Object val = parse(ec.getValueJson());
-            if (val instanceof Map<?, ?> vm) m.put("value", vm);
+            boolean stale = ExtractionCell.STALE_PROMPT.equals(ec.getStatus())
+                    || (curStamp != null && ec.getFileStamp() != null && !curStamp.equals(ec.getFileStamp()));
+            if (stale) {
+                m.put("basis", "stale");
+            } else {
+                m.put("basis", ec.getBasis());
+                Object val = parse(ec.getValueJson());
+                if (val instanceof Map<?, ?> vm) m.put("value", vm);
+            }
             out.put(ec.getColumnId(), m);
         }
         Map<String, Map<String, String>> overrides = ctx.dependencyValues.get(fileId);
@@ -1464,6 +1488,11 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                         text(ctx, "已跳过：依赖列「" + depTitle + "」尚未运行", "Skipped: dependency column \"" + depTitle + "\" has not been run"));
             }
             String basis = String.valueOf(cell.get("basis"));
+            if ("stale".equals(basis)) {
+                return new DepCheck(false, Map.of(), depId, "stale",
+                        text(ctx, "已跳过：依赖列「" + depTitle + "」的结果已过时，请先重跑依赖列",
+                                "Skipped: dependency column \"" + depTitle + "\" is out of date; rerun it first"));
+            }
             if ("silent".equals(basis)) {
                 return new DepCheck(false, Map.of(), depId, "silent",
                         text(ctx, "已跳过：依赖列「" + depTitle + "」未约定", "Skipped: dependency column \"" + depTitle + "\" is not stated"));
@@ -1523,7 +1552,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                     UserMessage.from(ExtractionPrompts.windowUser(cols, name, w, total, tag, depContext, playbooks, groupNames)));
             String raw = callModel(ctx, msgs);
             if (raw == null) return null;
-            AnswerReconciler.WindowResult r = AnswerReconciler.parseWindow(raw, cols, w.index(), verifier, language);
+            AnswerReconciler.WindowResult r = AnswerReconciler.parseWindow(raw, cols, w.index(), verifier, language, w.start(), w.end());
             if (r != null) return r;
             log.info("extraction run {}: window {}/{} answer was not valid JSON (attempt {})", ctx.run.getId(), w.index(), w.count(), attempt + 1);
         }
@@ -2022,8 +2051,18 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                 for (String s : row.getGroupFileIds().split(",")) {
                     String trimmed = s.trim();
                     if (!trimmed.matches("\\d{1,18}")) continue;
-                    ProjectFile mf = byId.get(Long.valueOf(trimmed));
-                    if (mf != null && !Boolean.TRUE.equals(mf.getIsDeleted())) members.add(mf);
+                    Long mid = Long.valueOf(trimmed);
+                    ProjectFile mf = byId.get(mid);
+                    if (mf != null && !Boolean.TRUE.equals(mf.getIsDeleted())) {
+                        members.add(mf);
+                    } else {
+                        // 保留已删除成员占位，防止恢复时悄悄退化为单文件并误判 silent / done
+                        ProjectFile deleted = new ProjectFile();
+                        deleted.setId(mid);
+                        deleted.setName(mf != null && mf.getName() != null ? mf.getName() : ("file-" + mid));
+                        deleted.setIsDeleted(true);
+                        members.add(deleted);
+                    }
                 }
             }
             if (members.isEmpty()) members.add(pf);

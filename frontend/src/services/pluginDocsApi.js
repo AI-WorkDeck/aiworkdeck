@@ -9,8 +9,8 @@ const json = { 'Content-Type': 'application/json' }
 const enc = encodeURIComponent
 const base = (pluginId, projectId) => `/api/plugins/${enc(pluginId)}/projects/${enc(projectId)}`
 
-async function call(url, method, data) {
-  const options = { url, method, header: json, accountPrompt: false, logBody: false }
+async function call(url, method, data, extra) {
+  const options = { url, method, header: json, accountPrompt: false, logBody: false, ...(extra || {}) }
   if (data !== undefined) options.data = data
   const res = await api.request(options)
   return res && typeof res === 'object' && res.data !== undefined ? res.data : (res || {})
@@ -39,6 +39,6 @@ export const cancelExtractRun = (pluginId, projectId, runId) => call(`${base(plu
 export const resumeExtractRun = (pluginId, projectId, runId) => call(`${base(pluginId, projectId)}/extract/runs/${enc(runId)}/resume`, 'POST', {})
 export const estimateExtractRun = (pluginId, projectId, body) => call(base(pluginId, projectId) + '/extract/estimate', 'POST', body)
 export const getExtractPassage = (pluginId, projectId, body) => call(base(pluginId, projectId) + '/extract/passage', 'POST', body)
-export const parseExtractDrl = (pluginId, projectId, body) => call(base(pluginId, projectId) + '/extract/parse-drl', 'POST', body)
+export const parseExtractDrl = (pluginId, projectId, body) => call(base(pluginId, projectId) + '/extract/parse-drl', 'POST', body, { timeout: 150000 })
 
 export const getPluginAiStatus = (pluginId) => call(`/api/plugins/${enc(pluginId)}/ai/status`, 'GET')

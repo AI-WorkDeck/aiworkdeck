@@ -77,6 +77,20 @@ public final class QuoteVerifier {
         return find(quote, 1);
     }
 
+    /** 优先在指定窗口区间 [rangeStart, rangeEnd] 内核验引文（避免多文件组中同句误归属到先出现的成员文件），找不到再退回全文首次匹配。 */
+    public Match verifyInRange(String quote, int rangeStart, int rangeEnd) {
+        if (rangeStart <= 0 && rangeEnd >= original.length()) return verify(quote);
+        Match first = null;
+        for (int occ = 1; occ <= 50; occ++) {
+            Match m = find(quote, occ);
+            if (m == null) break;
+            if (first == null) first = m;
+            if (m.start() >= rangeStart && m.end() <= rangeEnd) return m;
+            if (m.start() > rangeEnd) break;
+        }
+        return first;
+    }
+
     /** 第 occurrence 处（从 1 起）出现的位置；找不到返回 null。 */
     public Match find(String quote, int occurrence) {
         if (quote == null) return null;
