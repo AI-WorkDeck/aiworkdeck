@@ -27,6 +27,7 @@ npm run test:lowa-e2e
 | `LOWA_ENGINE_DIR` | 从外部目录服务引擎（soffice.* + .encodings.json），躲开 build:zetaoffice 清空 dist 的坑 |
 | `PUPPETEER_EXECUTABLE_PATH` | Chrome 路径（默认 mac 的 Google Chrome） |
 | `LOWA_E2E_PORT` | 服务器端口（默认 8901） |
+| `LOWA_STALL_MS` | 单个 `page.evaluate` 超过这么久（默认 60000）就打出 `[watchdog]` 诊断：哪条调用、参数、页面主线程还答不答、页面最后的控制台；超过 200 s 标 STUCK。`0` 关闭。见 `_boot.mjs` 的 `watchPage` |
 
 引擎启动约 90 秒；全套跑完约 3 分钟。退出码非 0 = 有断言失败。
 
