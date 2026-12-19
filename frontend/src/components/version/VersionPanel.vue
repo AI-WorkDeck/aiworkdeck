@@ -231,6 +231,13 @@ export default {
     collabRefreshToken() {
       this.refresh()
     },
+    // The CHECKING asks belong to one project: a new project starts with none (today the page reLaunches instead).
+    projectId() {
+      this.refreshSeq += 1
+      if (this.checkingTimer) clearTimeout(this.checkingTimer)
+      this.checkingTimer = null
+      this.checkingPolls = 0
+    },
   },
   async mounted() {
     const seq = this.refreshSeq + 1
