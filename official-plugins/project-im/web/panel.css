@@ -1,7 +1,7 @@
 /* SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors */
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
-:root{color-scheme:light;--fallback-bg:#F1EFE7;--fallback-surface:#FCFBF7;--fallback-text:#2B2A26;--fallback-muted:#6B675C;--fallback-border:#DDD8CA;--fallback-wash:rgba(46,90,80,0.05);--fallback-accent:#2E5A50;--fallback-danger:#B5483C;--fallback-on-accent:#FFFFFF;font:var(--awd-font-size-body,13px)/1.5 var(--awd-font-sans,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif);color:var(--awd-text,var(--fallback-text));background:var(--awd-surface,var(--fallback-surface))}
-:root[data-theme="dark"]{color-scheme:dark;--fallback-bg:#191713;--fallback-surface:#221F1A;--fallback-text:#EDE9DF;--fallback-muted:#B0AA9C;--fallback-border:#3D372E;--fallback-wash:rgba(137,168,160,0.14);--fallback-accent:#3E6E62;--fallback-danger:#CC6154;--fallback-on-accent:#FFFFFF}
+:root{color-scheme:light;--fallback-bg:#EDF2F0;--fallback-surface:#F9FBFA;--fallback-text:#0B1F1C;--fallback-muted:#465250;--fallback-border:#D2DDD7;--fallback-wash:rgba(30,77,69,0.05);--fallback-accent:#1E4D45;--fallback-danger:#B5483C;--fallback-on-accent:#FFFFFF;font:var(--awd-font-size-body,13px)/1.5 var(--awd-font-sans,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif);color:var(--awd-text,var(--fallback-text));background:var(--awd-surface,var(--fallback-surface))}
+:root[data-theme="dark"]{color-scheme:dark;--fallback-bg:#151A19;--fallback-surface:#1C2221;--fallback-text:#E6EBE9;--fallback-muted:#B5BFBB;--fallback-border:#36403D;--fallback-wash:rgba(94,148,130,0.16);--fallback-accent:#3A7A6B;--fallback-danger:#CC6154;--fallback-on-accent:#FFFFFF}
 *{box-sizing:border-box}
 html,body{margin:0;height:100vh;max-width:100%;overflow-x:hidden}
 body{display:flex;flex-direction:column}
@@ -20,7 +20,7 @@ p{margin:8px 0}
 #notice:empty{display:none}
 #notice[data-error="true"],#dialog-error{color:var(--awd-danger-text,var(--fallback-danger))}
 /* 出错时是一条提示条而不是一行裸红字：左侧色条 + 浅底，和宿主的 awd-set-note 同一形制 */
-#notice[data-error="true"]{margin:8px 12px 0;padding:8px 12px;border-inline-start:3px solid var(--awd-danger-text,var(--fallback-danger));border-radius:var(--awd-radius-sm,4px);background:var(--awd-danger-soft,var(--fallback-danger-wash,#fbeeee));font-size:12px}
+#notice[data-error="true"]{margin:8px 12px 0;padding:8px 12px;border-inline-start:3px solid var(--awd-danger-text,var(--fallback-danger));border-radius:var(--awd-radius-sm,4px);background:var(--awd-danger-soft,var(--fallback-danger-wash,#FAF0EE));font-size:12px}
 #workspace{display:grid;grid-template-columns:250px minmax(0,1fr);min-height:0;min-width:0;flex:1;overflow:hidden}
 #sidebar{padding:12px 10px;overflow-y:auto;overflow-x:hidden;min-width:0;border-right:1px solid var(--awd-border,var(--fallback-border));background:var(--awd-surface,var(--fallback-surface))}
 .list-tools{display:flex;gap:5px;flex-wrap:wrap}
@@ -101,7 +101,7 @@ p{margin:8px 0}
 #draft:focus-visible{outline:0}
 #attachment{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:6px 0;overflow-wrap:anywhere}
 dialog{width:min(450px,calc(100% - 24px));max-height:85vh;overflow:auto;border:1px solid var(--awd-border,var(--fallback-border));border-radius:var(--awd-radius-dialog,var(--awd-radius-lg,8px));background:var(--awd-surface,var(--fallback-surface));color:inherit;padding:18px}
-dialog::backdrop{background:var(--awd-overlay,rgba(35,32,26,.45))}
+dialog::backdrop{background:var(--awd-overlay,rgba(11,31,28,.45))}
 dialog header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
 dialog label{display:block;margin:10px 0}
 dialog label input,dialog label select{margin-top:5px}

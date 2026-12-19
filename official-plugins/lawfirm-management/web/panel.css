@@ -2,21 +2,21 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 :root {
   color-scheme: light;
-  --fallback-bg: #f4f5f2;
-  --fallback-surface: #ffffff;
-  --fallback-surface-2: #eef1ec;
-  --fallback-text: #292d2c;
-  --fallback-muted: #667067;
-  --fallback-border: #dce1d9;
-  --fallback-wash: #e7f0e6;
-  --fallback-accent: #426d50;
-  --fallback-danger: #a33434;
-  --fallback-danger-wash: #fbeaea;
-  --fallback-warning: #8a5a10;
-  --fallback-warning-wash: #fdf4e3;
-  --fallback-success: #28663b;
-  --fallback-success-wash: #e6f4ea;
-  --fallback-on-accent: #ffffff;
+  --fallback-bg: #EDF2F0;
+  --fallback-surface: #F9FBFA;
+  --fallback-surface-2: #E8EFEA;
+  --fallback-text: #0B1F1C;
+  --fallback-muted: #465250;
+  --fallback-border: #D2DDD7;
+  --fallback-wash: #E3EDE9;
+  --fallback-accent: #1E4D45;
+  --fallback-danger: #9A3A30;
+  --fallback-danger-wash: #FAF0EE;
+  --fallback-warning: #8A6320;
+  --fallback-warning-wash: #F8F1E2;
+  --fallback-success: #1E4D45;
+  --fallback-success-wash: #E3EDE9;
+  --fallback-on-accent: #FFFFFF;
   font: var(--awd-font-size-body, 13px)/1.5 var(--awd-font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
   color: var(--awd-text, var(--fallback-text));
   background: var(--awd-bg, var(--fallback-bg));
@@ -24,21 +24,21 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --fallback-bg: #1d211e;
-  --fallback-surface: #242a25;
-  --fallback-surface-2: #2c332d;
-  --fallback-text: #e3e8e1;
-  --fallback-muted: #b6c1b5;
-  --fallback-border: #454d45;
-  --fallback-wash: #334838;
-  --fallback-accent: #9cbe9d;
-  --fallback-danger: #ffb0a7;
-  --fallback-danger-wash: #492624;
-  --fallback-warning: #f5cb78;
-  --fallback-warning-wash: #443518;
-  --fallback-success: #95d5a6;
-  --fallback-success-wash: #233c2b;
-  --fallback-on-accent: #172719;
+  --fallback-bg: #151A19;
+  --fallback-surface: #1C2221;
+  --fallback-surface-2: #252C2A;
+  --fallback-text: #E6EBE9;
+  --fallback-muted: #B5BFBB;
+  --fallback-border: #36403D;
+  --fallback-wash: rgba(94, 148, 130, 0.16);
+  --fallback-accent: #3A7A6B;
+  --fallback-danger: #E8938A;
+  --fallback-danger-wash: rgba(181, 72, 60, 0.16);
+  --fallback-warning: #E0B461;
+  --fallback-warning-wash: rgba(184, 132, 43, 0.15);
+  --fallback-success: #93B9AA;
+  --fallback-success-wash: rgba(94, 148, 130, 0.16);
+  --fallback-on-accent: #FFFFFF;
 }
 
 * {
@@ -215,7 +215,7 @@ p {
   color: var(--awd-accent-text, var(--fallback-accent));
   border-color: var(--awd-border-subtle, var(--fallback-border));
   background: var(--awd-surface, var(--fallback-surface));
-  box-shadow: var(--awd-shadow-btn, 0 1px 2px rgba(42, 38, 30, 0.06));
+  box-shadow: var(--awd-shadow-btn, 0 1px 2px rgba(11, 31, 28, 0.06));
   font-weight: 600;
 }
 
@@ -284,7 +284,7 @@ p {
   border: 1px solid var(--awd-border, var(--fallback-border));
   border-radius: var(--awd-radius-dialog, 8px);
   padding: 14px 16px;
-  box-shadow: var(--awd-shadow-card, 0 1px 3px rgba(42, 38, 30, 0.05));
+  box-shadow: var(--awd-shadow-card, 0 1px 3px rgba(11, 31, 28, 0.05));
 }
 
 .card-header {
