@@ -7266,6 +7266,9 @@ public class AgentOrchestrator {
                 AgentTagProtocol.escape(truncate(pending.argsJson(), 200))));
         boolean assignmentCall = com.checkba.service.assignment.AssignmentConfirmation.TOOL.equals(pending.tool());
         if (assignmentCall) com.checkba.service.assignment.AssignmentConfirmation.approve(conversationId, pending.argsJson());
+        // 重放发生在 runLoop 设当前会话之前：编辑器指令（恢复快照的 prepare/reload、doc_* 写入）按线程上的会话寻址，
+        // 不先设就是「No active conversation」（dev-board#2531 真机复测：点「执行」后恢复仍失败）
+        editorBridgeService.setCurrentConversationId(conversationId);
         ToolRegistry.ToolResult r;
         try {
             r = dispatchTool(pending.tool(), pending.argsJson(),
