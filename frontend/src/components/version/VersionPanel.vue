@@ -9,12 +9,21 @@
       <view class="awd-btn awd-btn-primary" @tap="refresh">{{ $t('common.retry') }}</view>
     </view>
 
+    <!-- dev-board#2536: the backend is still checking a repository it found half-made (queued, or our own repair may
+         be running): no turn-on prompt meanwhile; refresh() asks again about once a second, a bounded number of times. -->
+    <view v-else-if="!enabled && notStartedReason === 'CHECKING'" class="version-empty">{{ $t('version.loadingHistory') }}</view>
+
     <view v-else-if="!enabled" class="version-intro">
-      <view class="version-intro-title">{{ $t('version.notEnabledTitle') }}</view>
-      <view class="version-intro-desc">
-        {{ $t('version.notEnabledDesc') }}
-      </view>
-      <view class="awd-btn awd-btn-primary" @tap="enable">{{ $t('version.enable') }}</view>
+      <!-- dev-board#2536: recording could not start by itself. One plain line says so and why; nothing is shown while
+           a repair may still succeed. The button stays only where pressing it can help. -->
+      <view v-if="notStartedReason" class="version-intro-desc version-not-started">{{ $t(notStartedReason === 'UNSAFE' ? 'version.notStartedUnsafe' : 'version.notStartedRepairFailed') }}</view>
+      <template v-else>
+        <view class="version-intro-title">{{ $t('version.notEnabledTitle') }}</view>
+        <view class="version-intro-desc">
+          {{ $t('version.notEnabledDesc') }}
+        </view>
+      </template>
+      <view v-if="notStartedReason !== 'UNSAFE'" class="awd-btn awd-btn-primary" @tap="enable">{{ $t('version.enable') }}</view>
     </view>
 
     <template v-else>
@@ -176,6 +185,11 @@ export default {
       // dev-board#2204: this project's history folder belongs to another project - say what to do, not "try later"
       foreignRepoPath: '',
       enabled: false,
+      // dev-board#2536: UNSAFE / REPAIR_FAILED when recording could not start by itself, CHECKING while the backend
+      // is still looking, else null
+      checkingTimer: null,
+      notStartedReason: null,
+      checkingPolls: 0,
       working: false,
       changedCount: 0,
       onDraft: null,
@@ -235,9 +249,30 @@ export default {
   },
   beforeUnmount() {
     this.refreshSeq += 1
+    if (this.checkingTimer) clearTimeout(this.checkingTimer)
+    this.checkingTimer = null
     if (typeof window !== 'undefined') window.removeEventListener('awd:local-service-recovered', this.onLocalServiceRecovered)
   },
   methods: {
+    // dev-board#2536: while the backend is still checking (CHECKING), ask again about once a second for the first 30
+    // times, then every 30 s (our own young staging lock can take up to 5 minutes to heal), until the state resolves or
+    // the panel closes (beforeUnmount drops the timer; a timer that fires anyway sees it is no longer current).
+    scheduleCheckingRefresh() {
+      if (this.checkingTimer) clearTimeout(this.checkingTimer)
+      this.checkingTimer = null
+      if (this.notStartedReason !== 'CHECKING') {
+        this.checkingPolls = 0
+        return
+      }
+      const delay = this.checkingPolls < 30 ? 1000 : 30000
+      this.checkingPolls += 1
+      const handle = setTimeout(() => {
+        if (this.checkingTimer !== handle) return
+        this.checkingTimer = null
+        this.refresh()
+      }, delay)
+      this.checkingTimer = handle
+    },
     // dev-board#1869: reload by itself once the local service is back, instead of waiting for 重试
     onLocalServiceRecovered() {
       if (this.loadError) return this.refresh()
@@ -269,6 +304,8 @@ export default {
         if (!shouldAcceptResponse(seq, this.refreshSeq)) return
         const d = (res && res.data) || {}
         this.enabled = !!d.enabled
+        this.notStartedReason = this.enabled ? null : (d.notStartedReason || null)
+        this.scheduleCheckingRefresh()
         this.working = !!d.working
         this.changedCount = d.changedCount || 0
         this.repoSizeBytes = d.repoSizeBytes || 0

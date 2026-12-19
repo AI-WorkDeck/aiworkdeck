@@ -77,7 +77,10 @@ public class RepoIdentityGuard {
      * 没有标记的旧仓库在历史与文件夹对得上时补记标记。
      */
     public void verify(long projectId, Path gitDir, Path workTree) {
-        if (!Files.isDirectory(gitDir.resolve("objects"))) return;
+        // dev-board#2536: a config is read even without objects/ — an empty directory stamped by another project is
+        // still that project's and must be refused, not taken over.
+        if (!Files.isDirectory(gitDir.resolve("objects"))
+                && !Files.isRegularFile(gitDir.resolve("config"), LinkOption.NOFOLLOW_LINKS)) return;
         Identity me = identity(projectId);
         if (me == null) return;
         String expected = me.uid();
@@ -86,6 +89,10 @@ public class RepoIdentityGuard {
 
         String stamped = readStamp(gitDir);
         if (stamped == null) {
+            // dev-board#2536: a repository without a HEAD commit is being created or was left half-made; it is not
+            // a legacy repository. Stamping it here wrote config.lock while create() was saving the same config,
+            // and init failed. Its creator (init / initEmptyForReceive / clone) stamps it; never cache it as verified.
+            if (!hasHeadCommit(gitDir)) return;
             if (!historyMatchesFolder(gitDir, workTree)) {
                 log.warn("版本库与项目文件夹对不上，拒绝接手（dev-board#2204）: project={}, gitDir={}", projectId, gitDir);
                 throw foreignRepository(gitDir);
@@ -177,16 +184,47 @@ public class RepoIdentityGuard {
         try {
             FileBasedConfig config = new FileBasedConfig(gitDir.resolve("config").toFile(), FS.DETECTED);
             config.load();
-            config.setString(SECTION, null, KEY_PROJECT_UID, me.uid());
-            if (me.localRoot() != null) config.setString(SECTION, null, KEY_LOCAL_ROOT, me.localRoot());
-            else config.unset(SECTION, null, KEY_LOCAL_ROOT);
-            InstallIdentityService install = installIdentity.getIfAvailable();
-            if (install != null) config.setString(SECTION, null, KEY_INSTALL_ID, install.installId());
-            config.setString(SECTION, null, KEY_STAMPED_AT, Instant.now().toString());
+            setStamp(config, me);
             config.save();
         } catch (Exception e) {
             throw new VersionException("记录版本库归属失败: " + gitDir, e);
         }
+    }
+
+    private void setStamp(org.eclipse.jgit.lib.Config config, Identity me) {
+        config.setString(SECTION, null, KEY_PROJECT_UID, me.uid());
+        if (me.localRoot() != null) config.setString(SECTION, null, KEY_LOCAL_ROOT, me.localRoot());
+        else config.unset(SECTION, null, KEY_LOCAL_ROOT);
+        InstallIdentityService install = installIdentity.getIfAvailable();
+        if (install != null) config.setString(SECTION, null, KEY_INSTALL_ID, install.installId());
+        config.setString(SECTION, null, KEY_STAMPED_AT, Instant.now().toString());
+    }
+
+    /**
+     * The repair writes the whole config itself (one atomic write through an exact name, dev-board#2536): put this
+     * project's stamp into it. Returns false when there is no identity to stamp (no database). Call
+     * {@link #markVerified} once the config is on disk.
+     */
+    boolean applyStamp(long projectId, org.eclipse.jgit.lib.Config config) {
+        Identity me = identity(projectId);
+        if (me == null) return false;
+        setStamp(config, me);
+        return true;
+    }
+
+    /** The config already carries this project's stamp (uid, folder, install id); only the stamp time would change. */
+    boolean stampMatches(long projectId, org.eclipse.jgit.lib.Config config) {
+        Identity me = identity(projectId);
+        if (me == null) return true;
+        if (!me.uid().equals(config.getString(SECTION, null, KEY_PROJECT_UID))) return false;
+        if (!java.util.Objects.equals(me.localRoot(), config.getString(SECTION, null, KEY_LOCAL_ROOT))) return false;
+        InstallIdentityService install = installIdentity.getIfAvailable();
+        return install == null || install.installId().equals(config.getString(SECTION, null, KEY_INSTALL_ID));
+    }
+
+    void markVerified(long projectId, Path gitDir) {
+        Identity me = identity(projectId);
+        if (me != null) verified.put(gitDir.toAbsolutePath().normalize().toString(), me.uid());
     }
 
     /**
@@ -206,6 +244,19 @@ public class RepoIdentityGuard {
             return true;
         } catch (IOException e) {
             throw new VersionException("核对版本库归属失败: " + gitDir, e);
+        }
+    }
+
+    /** HEAD resolves to a commit. Read-only; a repository that cannot be read counts as "no" (nothing is written). */
+    static boolean hasHeadCommit(Path gitDir) {
+        try (Repository repo = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true).build();
+             RevWalk walk = new RevWalk(repo)) {
+            ObjectId head = repo.resolve(Constants.HEAD);
+            if (head == null) return false;
+            walk.parseCommit(head);
+            return true;
+        } catch (Exception e) {
+            return false;
         }
     }
 

@@ -124,7 +124,7 @@ class VersionAutoEnableTest {
         // 触发点 (a)：建项目事件（同一个 projectId 直接调监听器入口，省掉再建一个项目）
         lifecycleService.autoEnableNow(projectId, 9100L, "陆知微");
 
-        assertFalse(awaitInitialized(projectId),
+        assertFalse(awaitAnyRepository(projectId),
                 "律师关掉过版本记录，两个自动触发点都不许再把它开回来");
     }
 
@@ -212,7 +212,9 @@ class VersionAutoEnableTest {
         assertTrue(sessionService.resetToReceiveReadyIfNeverUsed(projectId),
                 "从没用过的仓库应能换成等待首推的空仓");
 
-        assertTrue(repoService.isInitialized(projectId), "空仓本身要在（不然 push 直接 404）");
+        assertTrue(repoService.repositoryExists(projectId), "空仓本身要在（不然 push 直接 404）");
+        assertEquals(RepoState.Kind.AWAITING_FIRST_PUSH, repoService.repoState(projectId),
+                "等待首推的空仓没有主线，自动开启不能给它落提交（dev-board#2536）");
         assertTrue(repoService.log(projectId, "HEAD", 10).isEmpty(),
                 "换过之后不该还有任何提交，否则共享方首推仍然没有共同祖先");
         assertFalse(Files.exists(storageResolver.projectRoot(projectId).resolve(".awd")),
@@ -260,6 +262,11 @@ class VersionAutoEnableTest {
      * 但初始提交还在后面几毫秒，断言时间线会偶发空。
      */
     private boolean awaitInitialized(long projectId) {
+        return await(projectId, 10_000) && enabledWithInitialVersion(projectId);
+    }
+
+    /** 反向断言（「不许被开起来」）：等满时间，只要仓库目录出现过就算被开了。 */
+    private boolean awaitAnyRepository(long projectId) {
         return await(projectId, 10_000);
     }
 
@@ -280,16 +287,19 @@ class VersionAutoEnableTest {
             }
         }
         // 反向断言要更严：只要仓库目录已经建出来了就算「被开启了」，
-        // 不能因为初始提交还没落地就当成没开。
-        return repoService.isInitialized(projectId);
+        // 不能因为初始提交还没落地就当成没开（isInitialized 自 dev-board#2536 起只认主线，这里看目录）。
+        return repoService.repositoryExists(projectId);
     }
 
+    /**
+     * The initial commit is the last thing {@code init} writes, so the loose branch ref appearing marks it.
+     * Never open the repository from here: {@code open()} stamps an unmarked repo (RepoIdentityGuard), and doing
+     * that while the executor thread is still inside {@code repo.create()} makes JGit fail on {@code config.lock}
+     * (dev-board#2536). Taking the project's repository lock afterwards guarantees {@code init} has fully returned.
+     */
     private boolean enabledWithInitialVersion(long projectId) {
-        if (!repoService.isInitialized(projectId)) return false;
-        try {
-            return !repoService.log(projectId, "HEAD", 10).isEmpty();
-        } catch (RuntimeException e) {
-            return false;
-        }
+        if (!Files.exists(repoService.gitDir(projectId).resolve("refs/heads/" + repoService.mainBranch()))) return false;
+        sessionService.runLocked(projectId, () -> { });
+        return true;
     }
 }

@@ -39,6 +39,8 @@ class VersionAutoEnableAuthorTest {
         ProjectRepoService repoService = mock(ProjectRepoService.class);
         when(repoService.isInitialized(PROJECT)).thenReturn(false);
         when(repoService.workTree(PROJECT)).thenReturn(tmp);
+        when(repoService.gitDir(PROJECT)).thenReturn(tmp.resolve("project.git"));
+        when(repoService.inspectRepository(PROJECT)).thenReturn(new RepoState(RepoState.Kind.ABSENT, null));
         ProjectRepository projects = mock(ProjectRepository.class);
         Project p = new Project();
         p.setId(PROJECT);

@@ -285,6 +285,14 @@ public class WorkSessionService {
         try {
             if (deletedProjects.contains(projectId)) return;
             if (repoService.isInitialized(projectId)) return;
+            // dev-board#2536: an interrupted first init is completed by init below. The team server's repository
+            // waiting for the first push never gets a commit of its own; a repository that already holds something
+            // is left alone (checked before the manifest is written into the user's folder).
+            RepoState.Kind kind = repoService.repoState(projectId);
+            if (kind == RepoState.Kind.AWAITING_FIRST_PUSH) return;
+            if (kind == RepoState.Kind.INCOMPLETE_UNSAFE) repoService.requireCompletable(projectId);
+            // Another project's empty repository is refused before anything is written, here or in the folder.
+            if (kind == RepoState.Kind.INCOMPLETE_EMPTY) repoService.verifyOwnership(projectId);
             manifestService.writeToWorkTree(projectId, manifestService.capture(projectId));
             repoService.init(projectId, authorName, authorEmail);
         } finally {
@@ -375,7 +383,13 @@ public class WorkSessionService {
         ReentrantLock lock = repoLock(projectId);
         lock.lock();
         try {
-            if (!repoService.isInitialized(projectId)) {
+            // dev-board#2536: one inspection decides. A repository we must not touch is reported (nothing deleted, not
+            // even .awd/); absent, an interrupted init or an earlier prepare becomes the receive target in place.
+            RepoState.Kind kind = repoService.repoState(projectId);
+            if (kind == RepoState.Kind.INCOMPLETE_UNSAFE) repoService.requireCompletable(projectId);
+            // Ownership first: another project's repository is refused before anything is deleted in the folder.
+            if (kind != RepoState.Kind.ABSENT) repoService.verifyOwnership(projectId);
+            if (kind != RepoState.Kind.READY) {
                 deleteManifestDirQuietly(projectId);
                 repoService.initEmptyForReceive(projectId);
                 return true;
@@ -623,6 +637,9 @@ public class WorkSessionService {
     private void applyChangeSignal(long projectId, PendingActor actor) {
         if (deletedProjects.contains(projectId)) return;
         if (!repoService.isInitialized(projectId)) {
+            // Absent or half-made (dev-board#2536): auto-enable creates or completes it, so a failed first init is
+            // retried on a later change. It decides per state (never a commit for the repository waiting for the first
+            // push, nothing for one it must not touch) and bounds its own retries; no inspection on this thread.
             requestAutoEnable(projectId, actor.userId(), actor.userName(), actor.language());
             return;
         }

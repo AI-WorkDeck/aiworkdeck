@@ -561,4 +561,6 @@ export default {
   "localOnlyNoticeMore": " dan total {count}",
   "localOnlyNoticeAction": "Aktifkan cadangan file cloud",
   "localOnlyNoticeOk": "Oke",
+  "notStartedUnsafe": "Riwayat Versi untuk proyek ini belum dimulai: folder riwayat berisi sesuatu yang tidak bisa ditangani otomatis. Hubungi dukungan.",
+  "notStartedRepairFailed": "Riwayat Versi untuk proyek ini belum dimulai: pengaktifan otomatis gagal beberapa kali. Coba tombol di bawah atau hubungi dukungan.",
 }

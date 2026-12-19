@@ -84,6 +84,34 @@ public class VersionLifecycleService {
     private final Set<Long> inFlight = ConcurrentHashMap.newKeySet();
 
     /**
+     * Bounded automatic retries (dev-board#2536 review). A project whose repository could not be completed is retried
+     * after 30 s, 1, 2, 4 min, then left alone for this process until its repository changes (re-checked every
+     * 30 min) or the lawyer turns recording on by hand. A repository waiting for the first push, one we must not
+     * touch, or an opted-out project is re-checked every 30 min instead of on every change signal and status read.
+     */
+    record Attempt(int failures, long nextAt, String fingerprint, RepoState.Kind kind, boolean repairRunning) {
+        Attempt(int failures, long nextAt, String fingerprint, RepoState.Kind kind) {
+            this(failures, nextAt, fingerprint, kind, false);
+        }
+    }
+
+    static final int MAX_AUTOMATIC_ATTEMPTS = 5;
+    static final long FIRST_RETRY_MILLIS = 30_000;
+    static final long RECHECK_MILLIS = 30 * 60_000;
+
+    private final Map<Long, Attempt> attempts = new ConcurrentHashMap<>();
+    private java.util.function.LongSupplier clock = System::currentTimeMillis;
+
+    void setClockForTest(java.util.function.LongSupplier clock) {
+        this.clock = clock;
+    }
+
+    /** Test view: the automatic-repair bookkeeping for a project. */
+    Attempt attemptForTest(long projectId) {
+        return attempts.get(projectId);
+    }
+
+    /**
      * 提交署名解析（spec 2026-09-14 §2.1）。字段注入：本类的构造器被
      * VersionDisableTest / PrepareRemoteRaceTest / VersionAutoEnableAuthorTest 手工 new。
      */
@@ -138,15 +166,26 @@ public class VersionLifecycleService {
      * 真正的判定与开启在 {@link #autoEnableNow} 里、跑在异步线程上。
      */
     private void request(long projectId, Long userId, String userName, String language) {
+        request(projectId, userId, userName, language, false);
+    }
+
+    /** {@code inspectOnly}: record what is on disk without enabling (status reads while auto-enable is off). */
+    private void request(long projectId, Long userId, String userName, String language, boolean inspectOnly) {
         // The 「初始版本」/"Initial version" commit is written on the executor thread: carry the asker's language (dev-board#2198).
         String lang = WorkSessionService.backgroundLanguage(language);
-        if (!autoEnable) return;
+        if (!autoEnable && !inspectOnly) return;
         if (refusedTooLarge.contains(projectId)) return;
+        Attempt attempt = attempts.get(projectId);
+        if (attempt != null && clock.getAsLong() < attempt.nextAt()) return;   // backoff; cheap, no disk
         if (!inFlight.add(projectId)) return;
         try {
             executor.execute(() -> {
                 try {
-                    com.checkba.service.AppLanguageScope.run(lang, () -> autoEnableNow(projectId, userId, userName));
+                    // Queued before an attempt failed (e.g. the folder-open baseline): the backoff it recorded holds.
+                    Attempt recorded = attempts.get(projectId);
+                    if (recorded != null && clock.getAsLong() < recorded.nextAt()) return;
+                    if (inspectOnly) inspectOnly(projectId);
+                    else com.checkba.service.AppLanguageScope.run(lang, () -> autoEnableNow(projectId, userId, userName));
                 } finally {
                     inFlight.remove(projectId);
                 }
@@ -172,7 +211,30 @@ public class VersionLifecycleService {
     void autoEnableNow(long projectId, Long userId, String userName) {
         try {
             sessionService.runLocked(projectId, () -> {
-                if (repoService.isInitialized(projectId)) return;
+                if (repoService.isInitialized(projectId)) {
+                    attempts.remove(projectId);
+                    return;
+                }
+                // dev-board#2536: "initialised" is the main branch. An empty repository left by an interrupted
+                // first init falls through and is completed in place; the team server's repository waiting for
+                // the first push is never given a commit; one that holds something is left alone (logged once).
+                RepoState state = repoService.inspectRepository(projectId);
+                String fingerprint = fingerprint(projectId, state);
+                long now = clock.getAsLong();
+                Attempt previous = attempts.get(projectId);
+                if (previous != null && !fingerprint.equals(previous.fingerprint())) previous = null;   // it changed
+                if (previous != null && previous.failures() >= MAX_AUTOMATIC_ATTEMPTS) {
+                    attempts.put(projectId, new Attempt(previous.failures(), now + RECHECK_MILLIS, fingerprint, state.kind()));
+                    return;
+                }
+                if (state.kind() == RepoState.Kind.AWAITING_FIRST_PUSH) {
+                    attempts.put(projectId, new Attempt(0, now + RECHECK_MILLIS, fingerprint, state.kind()));
+                    return;
+                }
+                if (state.kind() == RepoState.Kind.INCOMPLETE_UNSAFE) {
+                    recordUnsafe(projectId, state, fingerprint, now);
+                    return;
+                }
                 // request() 的判断挡不住「被拒之前就已排队」的任务：打开文件夹时导入的变更信号先派出异步任务，
                 // 随后同步建基线才被护栏拒绝。排队的任务不能再重估——既会重复遍历大目录，结论一旦不同
                 // 还会在打开返回之后往律师的文件夹写 .awd/（CI run 49933135412 的 @TempDir 清理失败）。
@@ -180,15 +242,113 @@ public class VersionLifecycleService {
                 Project project = projectRepository.findById(projectId).orElse(null);
                 if (project == null) return;      // 事务还没提交/项目已删：下一个信号再说
                 if (project.isLooseFileWorkspace()) return;
-                if (Boolean.TRUE.equals(project.getVersionOptOut())) return;
+                if (Boolean.TRUE.equals(project.getVersionOptOut())) {
+                    attempts.put(projectId, new Attempt(0, now + RECHECK_MILLIS, fingerprint, state.kind()));
+                    return;
+                }
                 if (!withinGuardrail(projectId)) return;
                 String author = authorName(userId, userName, project);
-                sessionService.enableVersionRecording(projectId,
-                        author, authorEmail(projectId, userId, author));
+                try {
+                    sessionService.enableVersionRecording(projectId,
+                            author, authorEmail(projectId, userId, author));
+                } catch (RuntimeException e) {
+                    int failures = previous == null ? 1 : previous.failures() + 1;
+                    long wait = failures >= MAX_AUTOMATIC_ATTEMPTS ? RECHECK_MILLIS : FIRST_RETRY_MILLIS << (failures - 1);
+                    // The repository as this attempt left it (its layout step may have written it): the next attempt
+                    // compares against this, so our own write is not taken for "the repository changed".
+                    RepoState after = repoService.inspectRepository(projectId);
+                    attempts.put(projectId, new Attempt(failures, now + wait, fingerprint(projectId, after), after.kind()));
+                    log.warn("自动开启版本记录失败（第 {}/{} 次），{}: project={}", failures, MAX_AUTOMATIC_ATTEMPTS,
+                            failures >= MAX_AUTOMATIC_ATTEMPTS ? "本次运行不再自动重试，版本库有变化或手动开启时再试"
+                                    : "稍后在下一次改动或打开项目时重试", projectId, e);
+                    return;
+                }
+                attempts.remove(projectId);
                 log.info("已自动开启版本记录: project={}", projectId);
             });
         } catch (Exception e) {
             log.warn("自动开启版本记录失败（已忽略）: project={}", projectId, e);
+        }
+    }
+
+    /**
+     * A repository we must not touch is reported (once) and re-checked in 30 min. Our own young staging lock is not:
+     * it heals when it reaches {@link RepoState#STALE_LOCK_AGE}, so it is re-checked then and never shown as unsafe.
+     */
+    private void recordUnsafe(long projectId, RepoState state, String fingerprint, long now) {
+        if (state.repairMayBeRunning()) {
+            long remaining = RepoState.STALE_LOCK_AGE.toMillis();
+            try {
+                java.nio.file.Path lock = repoService.gitDir(projectId).resolve(RepoState.REPAIR_INDEX_LOCK);
+                long age = System.currentTimeMillis()
+                        - java.nio.file.Files.getLastModifiedTime(lock, java.nio.file.LinkOption.NOFOLLOW_LINKS).toMillis();
+                remaining = Math.max(0, remaining - age);
+            } catch (java.io.IOException ignored) {
+                // gone already: re-check soon
+                remaining = 0;
+            }
+            attempts.put(projectId, new Attempt(0, now + remaining + 1_000, fingerprint, state.kind(), true));
+            return;
+        }
+        try { repoService.requireCompletable(projectId); } catch (VersionException ignored) { }
+        attempts.put(projectId, new Attempt(0, now + RECHECK_MILLIS, fingerprint, state.kind()));
+    }
+
+    /** auto-enable is off: inspect and record (so the versions view can say why), never enable. */
+    private void inspectOnly(long projectId) {
+        try {
+            sessionService.runLocked(projectId, () -> {
+                if (repoService.isInitialized(projectId)) {
+                    attempts.remove(projectId);
+                    return;
+                }
+                RepoState state = repoService.inspectRepository(projectId);
+                String fingerprint = fingerprint(projectId, state);
+                long now = clock.getAsLong();
+                if (state.kind() == RepoState.Kind.INCOMPLETE_UNSAFE) recordUnsafe(projectId, state, fingerprint, now);
+                else attempts.put(projectId, new Attempt(0, now + RECHECK_MILLIS, fingerprint, state.kind()));
+            });
+        } catch (Exception e) {
+            log.debug("检查版本库状态失败（已忽略）: project={}", projectId, e);
+        }
+    }
+
+    /** What "the repository changed" means for the retry bound: its state, and its config (e.g. a stamp fixed). */
+    private String fingerprint(long projectId, RepoState state) {
+        java.nio.file.Path config = repoService.gitDir(projectId).resolve("config");
+        long modified = -1, size = -1;
+        try {
+            modified = java.nio.file.Files.getLastModifiedTime(config, java.nio.file.LinkOption.NOFOLLOW_LINKS).toMillis();
+            size = java.nio.file.Files.size(config);
+        } catch (java.io.IOException ignored) {
+            // absent config: kind and reason say enough
+        }
+        return state.kind() + ":" + state.reason() + ":" + modified + ":" + size;
+    }
+
+    /**
+     * Repair on open (dev-board#2536): the version panel's status read asks for the completion of an interrupted
+     * first init (asynchronously, through the same gates and backoff as any auto-enable request; never throws), and
+     * learns why recording has not started when it cannot: {@code UNSAFE} (the repository holds something we must not
+     * touch) or {@code REPAIR_FAILED} (automatic attempts used up); {@code CHECKING} while the first check is still
+     * queued or our own young staging lock may heal (the panel asks again, shows no turn-on button). Null otherwise.
+     * With auto-enable off the state is still inspected and recorded, never enabled.
+     * Cheap on the calling thread: one existence check and map lookups.
+     */
+    public String requestRepair(long projectId, Long userId) {
+        try {
+            if (!java.nio.file.Files.exists(repoService.gitDir(projectId), java.nio.file.LinkOption.NOFOLLOW_LINKS)) return null;
+            request(projectId, userId, null, com.checkba.service.AppLanguageScope.current(), !autoEnable);
+            Attempt attempt = attempts.get(projectId);
+            // The check was queued (production's executor is asynchronous): say so, and the panel asks again shortly.
+            if (attempt == null) return inFlight.contains(projectId) ? "CHECKING" : null;
+            if (attempt.repairRunning()) return "CHECKING";
+            if (attempt.kind() == RepoState.Kind.INCOMPLETE_UNSAFE) return "UNSAFE";
+            if (attempt.failures() >= MAX_AUTOMATIC_ATTEMPTS) return "REPAIR_FAILED";
+            return null;
+        } catch (Exception e) {
+            log.debug("检查未建完的版本库失败（已忽略）: project={}", projectId, e);
+            return null;
         }
     }
 
@@ -202,6 +362,10 @@ public class VersionLifecycleService {
     public void autoEnableAfterLocalImport(long projectId, Long userId) {
         if (!autoEnable) return;
         if (refusedTooLarge.contains(projectId)) return;
+        // An attempt that just failed (e.g. the one queued by this import's change signals) set a backoff: it holds here
+        // too, so one open does not attempt twice; the next open after the wait retries (dev-board#2536).
+        Attempt recorded = attempts.get(projectId);
+        if (recorded != null && clock.getAsLong() < recorded.nextAt()) return;
         autoEnableNow(projectId, userId, null);
     }
 
@@ -351,6 +515,7 @@ public class VersionLifecycleService {
     /** 手动开启时清掉 opt-out：律师自己又要了，就不能再拿旧标记拦住后续的自动开启。 */
     public void clearOptOut(long projectId) {
         repoService.requireVersionRecordingSupported(projectId);
+        attempts.remove(projectId);   // turning it on by hand starts the automatic attempts afresh
         setOptOut(projectId, false);
     }
 

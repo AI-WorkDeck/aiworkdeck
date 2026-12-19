@@ -561,4 +561,6 @@ export default {
   "localOnlyNoticeMore": " ve toplam {count}",
   "localOnlyNoticeAction": "Bulut dosya yedeğini aç",
   "localOnlyNoticeOk": "Tamam",
+  "notStartedUnsafe": "Bu projenin Sürüm Geçmişi başlamadı: geçmiş klasöründe otomatik olarak çözülemeyen bir içerik var. Destek ekibiyle iletişime geçin.",
+  "notStartedRepairFailed": "Bu projenin Sürüm Geçmişi başlamadı: otomatik açma birkaç kez başarısız oldu. Aşağıdaki düğmeyi deneyin veya destek ekibiyle iletişime geçin.",
 }

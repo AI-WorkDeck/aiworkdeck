@@ -561,4 +561,6 @@ export default {
   "localOnlyNoticeMore": " ほか 計 {count} 件",
   "localOnlyNoticeAction": "ファイルのクラウドバックアップを有効にする",
   "localOnlyNoticeOk": "OK",
+  "notStartedUnsafe": "このプロジェクトのバージョン履歴は開始されていません：履歴フォルダーに自動で処理できない内容があります。サポートにお問い合わせください。",
+  "notStartedRepairFailed": "このプロジェクトのバージョン履歴は開始されていません：自動でオンにする処理が何度か失敗しました。下のボタンでもう一度試すか、サポートにお問い合わせください。",
 }

@@ -561,4 +561,6 @@ export default {
   "localOnlyNoticeMore": " dan {count} kesemuanya",
   "localOnlyNoticeAction": "Hidupkan sandaran fail awan",
   "localOnlyNoticeOk": "OK",
+  "notStartedUnsafe": "Sejarah Versi untuk projek ini belum bermula: folder sejarah mengandungi sesuatu yang tidak dapat diuruskan secara automatik. Hubungi sokongan.",
+  "notStartedRepairFailed": "Sejarah Versi untuk projek ini belum bermula: menghidupkannya secara automatik gagal beberapa kali. Cuba butang di bawah atau hubungi sokongan.",
 }
