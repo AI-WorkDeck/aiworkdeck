@@ -309,6 +309,7 @@
       "value" : 0,
       "unit" : "pt"
     },
+    "keepWithNext" : true,
     "numbering" : {
       "kind" : "literal",
       "numFmt" : "decimal",
@@ -355,6 +356,7 @@
       "value" : 0,
       "unit" : "pt"
     },
+    "keepWithNext" : true,
     "numbering" : {
       "kind" : "none"
     }
@@ -363,6 +365,15 @@
     "source" : "instance",
     "samples" : 1,
     "alignment" : "left",
+    "width" : {
+      "value" : 445.35,
+      "unit" : "pt"
+    },
+    "layout" : "fixed",
+    "columnWidths" : {
+      "mode" : "twips",
+      "samples" : [ [ 1340, 2128, 3311, 2128 ] ]
+    },
     "borders" : {
       "source" : "table",
       "outside" : {
@@ -433,7 +444,7 @@
           "alignment" : "right"
         },
         "serial" : {
-          "alignment" : "right"
+          "alignment" : "center"
         }
       }
     },
