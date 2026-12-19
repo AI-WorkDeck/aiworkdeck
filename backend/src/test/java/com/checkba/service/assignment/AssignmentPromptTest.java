@@ -258,10 +258,10 @@ class AssignmentPromptTest {
         String body = "body-" + tag.substring("entry-".length());
         assertEquals(body, AssignmentPrompt.bodyTag(tag));
         String zh = AssignmentPrompt.build(a(), List.of(), "x", List.of(), tag);
-        assertTrue(zh.contains("<" + body + ">") && zh.contains("</" + body + ">") && zh.contains("块外写的字不进文件，会作为“助理说明”显示在结果旁边给律师看") && zh.contains("不提工具、模式") && zh.contains("没有要补充的，块外就一个字都不写"), zh);
+        assertTrue(zh.contains("<" + body + ">") && zh.contains("</" + body + ">") && zh.contains("块外写的字不进文件，会作为“助理说明”显示在结果旁边给律师看") && zh.contains("不写“系统”“报错”“工具”“模式”这类词") && zh.contains("没有要补充的，块外就一个字都不写"), zh);
         assertTrue(zh.indexOf("<" + body + ">") < zh.indexOf("<" + tag + ">"), "body block first, report block after");
         String en = AppLanguageScope.call("en-US", () -> AssignmentPrompt.build(a(), List.of(), "x", List.of(), tag));
-        assertTrue(en.contains("<" + body + ">") && en.contains("shown to the lawyer beside the result as the assistant's notes") && en.contains("never naming tools, modes or how you worked"), en);
+        assertTrue(en.contains("<" + body + ">") && en.contains("shown to the lawyer beside the result as the assistant's notes") && en.contains("never words like \"system\", \"error\", \"tool\" or \"mode\""), en);
     }
 
     /** 模型写的字（去掉本次的回报块与本次的正文块标签之后）里每个非空白字符的个数。 */
@@ -414,5 +414,16 @@ class AssignmentPromptTest {
         // 定时运行的读取规则不变
         String scheduled = AssignmentPrompt.build(a(), List.of(), "2026-12-18 09:00", others);
         assertFalse(scheduled.contains("先用 extract_file_text 按文件 ID 读完这次进来的文件全文"));
+    }
+
+    @Test
+    @DisplayName("实走 W-b：读不到的文件不写成风险、缺失材料或待办；块外说明不写“系统”“报错”")
+    void anUnreadableFileIsNotARiskItemAndTheNotesAreForTheLawyer() {
+        String zh = AssignmentPrompt.build(a(), List.of(new AssignmentPrompt.FileRef(9L, "答辩状.docx", null)), null, List.of());
+        assertTrue(zh.contains("读不到的文件不是分析材料：不要在正文里把它写成风险、缺失的材料或待办事项"), zh);
+        assertTrue(zh.contains("不写“系统”“报错”“工具”“模式”这类词"), zh);
+        assertFalse(zh.contains("例如哪份文件没读到"), "the notes are no longer pointed at unread files");
+        String en = AppLanguageScope.call("en-US", () -> AssignmentPrompt.build(a(), List.of(), "x", List.of()));
+        assertTrue(en.contains("do not list it in the document as a risk, a missing material or a to-do"), en);
     }
 }

@@ -88,6 +88,7 @@ export default {
     unreadableOne: "„{name}“ konnte nicht gelesen werden und wurde nicht verarbeitet",
     unreadableMany: "{count} Datei konnte nicht gelesen werden und wurde nicht verarbeitet | {count} Dateien konnten nicht gelesen werden und wurden nicht verarbeitet",
     failed: "Daueranweisung nicht abgeschlossen: {title}",
+    failedMany: "{count} Läufe von Daueraufträgen wurden nicht abgeschlossen",
   },
   entry: {
     pending: "Offen",
@@ -108,6 +109,7 @@ export default {
     remarksMore: "Mehr anzeigen",
     remarksLess: "Weniger anzeigen",
     decisionNote: "Keine der beiden Optionen ändert die Originaldateien; der Entwurf bleibt in den Dateien des KI-Assistenten.",
+    stoppedReading: "Dieser Lauf hat sein Ausgabenlimit erreicht und nicht alle Dateien gelesen.",
     loadFailed: "Der Inhalt konnte nicht geladen werden.",
   },
 }

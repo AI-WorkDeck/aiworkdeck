@@ -71,6 +71,8 @@ public class AssistantAssignmentRun {
     @Column(length = 1000) private String needs;
     /** 模型写在正文块外的话：回报里的「助理说明」，不进文件（可空）。 */
     @Column(columnDefinition = "TEXT") private String remarks;
+    /** 这次运行到了单次花费上限，没有读完全部文件（第一级花费闸）；null = 没有。 */
+    private Boolean stoppedReadingAtLimit;
     @Column(length = 80) private String title;
     private Long outputFileId;
     @Column(length = 16, nullable = false) private String decision = PENDING;

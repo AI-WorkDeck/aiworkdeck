@@ -88,6 +88,7 @@ export default {
     unreadableOne: "Não foi possível ler “{name}”, então ele não foi processado",
     unreadableMany: "{count} arquivo não pôde ser lido e não foi processado | {count} arquivos não puderam ser lidos e não foram processados",
     failed: "A instrução permanente não terminou: {title}",
+    failedMany: "{count} execução de instrução permanente não terminou | {count} execuções de instruções permanentes não terminaram",
   },
   entry: {
     pending: "Pendente",
@@ -108,6 +109,7 @@ export default {
     remarksMore: "Mostrar mais",
     remarksLess: "Mostrar menos",
     decisionNote: "Nenhuma das opções altera os arquivos originais; o rascunho fica nos arquivos do assistente de IA.",
+    stoppedReading: "Esta execução atingiu o limite de gasto e não leu todos os arquivos.",
     loadFailed: "Não foi possível carregar o conteúdo.",
   },
 }

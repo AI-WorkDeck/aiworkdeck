@@ -88,6 +88,7 @@ export default {
     unreadableOne: "“{name}”을(를) 읽지 못해 처리하지 않았습니다",
     unreadableMany: "파일 {count}개를 읽지 못해 처리하지 않았습니다",
     failed: "상시 지시를 끝내지 못함: {title}",
+    failedMany: "상시 지시 실행 {count}건이 끝나지 않았습니다",
   },
   entry: {
     pending: "처리 대기",
@@ -108,6 +109,7 @@ export default {
     remarksMore: "더 보기",
     remarksLess: "간략히 보기",
     decisionNote: "어느 쪽을 선택해도 원본 파일은 바뀌지 않으며, 초안은 AI 어시스턴트 파일에 남습니다.",
+    stoppedReading: "이번 실행은 1회 비용 한도에 도달해 모든 파일을 읽지 못했습니다.",
     loadFailed: "내용을 불러오지 못했습니다.",
   },
 }

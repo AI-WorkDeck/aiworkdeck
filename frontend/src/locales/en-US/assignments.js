@@ -69,6 +69,7 @@ export default {
     unreadableOne: 'Could not read “{name}”, so it was not processed',
     unreadableMany: '{count} file could not be read and was not processed | {count} files could not be read and were not processed',
     failed: 'Standing instruction did not finish: {title}',
+    failedMany: '{count} standing instruction run did not finish | {count} standing instruction runs did not finish',
   },
   entry: {
     pending: 'Pending',
@@ -89,6 +90,7 @@ export default {
     remarksMore: 'Show more',
     remarksLess: 'Show less',
     decisionNote: 'Neither choice changes the original files; the draft stays in AI Assistant Files.',
+    stoppedReading: 'This run reached its spending limit and did not read every file.',
     loadFailed: 'The details could not be loaded.',
   },
 }

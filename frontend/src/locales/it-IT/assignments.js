@@ -88,6 +88,7 @@ export default {
     unreadableOne: "Impossibile leggere «{name}»: il file non è stato elaborato",
     unreadableMany: "{count} file non è stato letto e non è stato elaborato | {count} file non sono stati letti e non sono stati elaborati",
     failed: "Istruzione permanente non terminata: {title}",
+    failedMany: "{count} esecuzione di istruzione permanente non è terminata | {count} esecuzioni di istruzioni permanenti non sono terminate",
   },
   entry: {
     pending: "In sospeso",
@@ -108,6 +109,7 @@ export default {
     remarksMore: "Mostra di più",
     remarksLess: "Mostra meno",
     decisionNote: "Nessuna delle due scelte modifica i file originali; la bozza resta nei file dell’assistente IA.",
+    stoppedReading: "Questa esecuzione ha raggiunto il limite di spesa e non ha letto tutti i file.",
     loadFailed: "Impossibile caricare il contenuto.",
   },
 }

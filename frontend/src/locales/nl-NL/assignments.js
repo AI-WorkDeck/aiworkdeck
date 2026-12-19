@@ -88,6 +88,7 @@ export default {
     unreadableOne: "‘{name}’ kon niet worden gelezen en is niet verwerkt",
     unreadableMany: "{count} bestand kon niet worden gelezen en is niet verwerkt | {count} bestanden konden niet worden gelezen en zijn niet verwerkt",
     failed: "Vaste opdracht niet afgerond: {title}",
+    failedMany: "{count} uitvoering van een vaste opdracht is niet voltooid | {count} uitvoeringen van vaste opdrachten zijn niet voltooid",
   },
   entry: {
     pending: "In afwachting",
@@ -108,6 +109,7 @@ export default {
     remarksMore: "Meer tonen",
     remarksLess: "Minder tonen",
     decisionNote: "Geen van beide keuzes wijzigt de originele bestanden; het concept blijft in de bestanden van de AI-assistent.",
+    stoppedReading: "Deze run bereikte zijn uitgavenlimiet en heeft niet alle bestanden gelezen.",
     loadFailed: "De inhoud kon niet worden geladen.",
   },
 }

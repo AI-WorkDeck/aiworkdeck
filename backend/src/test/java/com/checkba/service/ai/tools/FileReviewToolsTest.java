@@ -324,4 +324,40 @@ class FileReviewToolsTest {
         assertTrue(it.quote.endsWith("…"), it.quote);
         assertTrue(!it.quoteUnverified);
     }
+
+    @Test
+    @DisplayName("复审 16 R16-2：交办运行里整个项目的核查只读这次运行给的文件——以前的 AI 草稿、恢复包、映射表一个不读、一个不记")
+    void anAssignmentRunReviewsOnlyItsOwnFileSet() throws Exception {
+        List<ProjectFile> rows = new ArrayList<>();
+        rows.add(row(1L, "AI Assistant Files", null, true));
+        rows.add(row(2L, "交办", 1L, true));
+        rows.add(row(21L, "上次的摘要 2026-12-17.docx", 2L, false));       // our own earlier draft
+        rows.add(row(31L, "起诉状.docx", null, false));
+        ProjectFile kit = row(32L, "合同.awd-recovery", null, false);       // recovery kit
+        rows.add(kit);
+        ProjectFile mapping = row(33L, "脱敏映射表.xlsx", null, false);       // mapping row
+        mapping.setSensitiveMapping(true);
+        rows.add(mapping);
+        when(repo.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(7L)).thenReturn(rows);
+        when(repo.findTreeSkeletonByProjectId(7L)).thenReturn(List.of(
+                new Object[]{1L, null, true, "AI Assistant Files"}, new Object[]{2L, 1L, true, "交办"},
+                new Object[]{21L, 2L, false, "上次的摘要 2026-12-17.docx"}, new Object[]{31L, null, false, "起诉状.docx"},
+                new Object[]{32L, null, false, "合同.awd-recovery"}, new Object[]{33L, null, false, "脱敏映射表.xlsx"}));
+        List<Long> extracted = new java.util.concurrent.CopyOnWriteArrayList<>();
+        when(extractor.extractText(any())).thenAnswer(inv -> { ProjectFile f = inv.getArgument(0); extracted.add(f.getId()); return "第3条 控制权变更"; });
+        when(models.auxModelIdInEffect()).thenReturn("aux");
+        when(models.getAuxChatModel(any(Duration.class))).thenReturn(judge(new AtomicBoolean(false), new ArrayList<>()));
+        ProjectContextHolder.setProjectId("7");
+        com.checkba.service.ai.FileReadLedger.arm("conv-r162");
+        ToolContextHolder.set(new ToolContext(7L, "conv-r162", 1L, null, List.of(), java.util.Set.of(), null, java.util.Set.of(), null, null, null));
+        try {
+            tools.review_files("控制权变更条款", null);
+        } finally {
+            ToolContextHolder.clear();
+        }
+        assertEquals(List.of(31L), extracted, "only the matter's own file is read");
+        com.checkba.service.ai.FileReadLedger.Reads reads = com.checkba.service.ai.FileReadLedger.of("conv-r162");
+        assertEquals(java.util.Set.of(31L), reads.read());
+        assertTrue(reads.failed().isEmpty(), "nothing excluded is named as unread either");
+    }
 }

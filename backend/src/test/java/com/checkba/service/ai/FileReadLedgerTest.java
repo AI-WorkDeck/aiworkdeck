@@ -31,11 +31,17 @@ class FileReadLedgerTest {
     }
 
     @Test
-    void anExtractionResultIsAReadOnlyWhenItIsText() {
-        assertTrue(com.checkba.service.ai.tools.FileTools.readSucceeded("[文件 合同.docx]\n第一条"));
-        assertFalse(com.checkba.service.ai.tools.FileTools.readSucceeded("Error: the file is encrypted"));
-        assertFalse(com.checkba.service.ai.tools.FileTools.readSucceeded("Warning: no text extracted"));
-        assertFalse(com.checkba.service.ai.tools.FileTools.readSucceeded("错误：文件已加密"));
-        assertFalse(com.checkba.service.ai.tools.FileTools.readSucceeded(null));
+    void partialReadsAreMarkedUntilAReadReachesTheEnd() {
+        FileReadLedger.arm("conv-partial");
+        FileReadLedger.record("conv-partial", 5L, FileReadLedger.Outcome.PARTIAL);
+        FileReadLedger.record("conv-partial", 6L, FileReadLedger.Outcome.READ);
+        FileReadLedger.record("conv-partial", 6L, FileReadLedger.Outcome.PARTIAL);   // a later first page does not undo a full read
+        FileReadLedger.Reads r = FileReadLedger.of("conv-partial");
+        assertEquals(List.of(5L, 6L), List.copyOf(r.read()));
+        assertEquals(java.util.Set.of(5L), r.partial());
+        FileReadLedger.record("conv-partial", 5L, FileReadLedger.Outcome.READ);   // paged to its end
+        assertTrue(FileReadLedger.of("conv-partial").partial().isEmpty());
+        assertTrue(FileReadLedger.armed("conv-partial") && !FileReadLedger.armed("conv-never"));
+        FileReadLedger.forget("conv-partial");
     }
 }

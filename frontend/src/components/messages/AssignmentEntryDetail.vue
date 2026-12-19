@@ -36,6 +36,8 @@
         <p :id="remarksId" class="aed-remarks-text" :class="{ 'is-clamped': remarksLong && !remarksOpen }">{{ remarks }}</p>
         <component :is="'button'" v-if="remarksLong" type="button" class="aed-link" :aria-expanded="remarksOpen ? 'true' : 'false'" :aria-controls="remarksId" @click="remarksOpen = !remarksOpen">{{ remarksOpen ? $t('assignments.entry.remarksLess') : $t('assignments.entry.remarksMore') }}</component>
       </section>
+      <!-- 花费闸第一级：这次运行到了单次花费上限，没读完（后端 stoppedReadingAtLimit） -->
+      <p v-if="entry.stoppedReadingAtLimit" class="aed-note aed-stopped-reading">{{ $t('assignments.entry.stoppedReading') }}</p>
       <p v-if="waitingFiles" class="aed-note">{{ $t('assignments.entry.waitingFiles', { count: waitingFiles }, waitingFiles) }}</p>
       <p v-if="unreadableFiles" class="aed-note">{{ $t('assignments.entry.unreadableFiles', { count: unreadableFiles }, unreadableFiles) }}</p>
       <p v-if="metaText" class="aed-meta">{{ metaText }}</p>
@@ -60,9 +62,9 @@ import { getAppLanguage } from '@/utils/appLanguage.js'
 
 // Failures that another try cannot fix: over the monthly cap, the chosen model is unavailable, or the instruction kept
 // failing and was paused (ERROR): lead to the list, where 恢复 is.
-const LIST_FIRST = ['CAP', 'CAP_UNCONFIRMED', 'COST_UNKNOWN', 'MODEL_GONE', 'ERROR']
+const LIST_FIRST = ['CAP', 'CAP_UNCONFIRMED', 'CAP_DURING_RUN', 'COST_UNKNOWN', 'MODEL_GONE', 'ERROR']
 // Their failure text already says to resume from the 交办 list; the generic paused note would say it twice.
-const SAYS_WHERE_TO_RESUME = ['NO_BALANCE', 'NOT_SIGNED_IN', 'COST_UNKNOWN', 'MODEL_GONE', 'ERROR']
+const SAYS_WHERE_TO_RESUME = ['NO_BALANCE', 'NOT_SIGNED_IN', 'COST_UNKNOWN', 'MODEL_GONE', 'ERROR', 'CAP_DURING_RUN']
 const failureCodeOf = entry => String(entry.failureCode || (entry.failure && entry.failure.code) || '').toUpperCase()
 
 // The run id: the notice target carries it; older payloads only have it at the end of the notice id ('assignment:<runId>').

@@ -88,6 +88,7 @@ export default {
     unreadableOne: "Impossible de lire « {name} » : le fichier n’a pas été traité",
     unreadableMany: "{count} fichier n’a pas pu être lu et n’a pas été traité | {count} fichiers n’ont pas pu être lus et n’ont pas été traités",
     failed: "L’instruction permanente n’a pas abouti : {title}",
+    failedMany: "{count} exécution d’instruction permanente n’a pas abouti | {count} exécutions d’instructions permanentes n’ont pas abouti",
   },
   entry: {
     pending: "En attente",
@@ -108,6 +109,7 @@ export default {
     remarksMore: "Afficher plus",
     remarksLess: "Afficher moins",
     decisionNote: "Aucun des deux choix ne modifie les fichiers d’origine ; le brouillon reste dans les fichiers de l’assistant IA.",
+    stoppedReading: "Cette exécution a atteint sa limite de dépense et n’a pas lu tous les fichiers.",
     loadFailed: "Impossible de charger le contenu.",
   },
 }

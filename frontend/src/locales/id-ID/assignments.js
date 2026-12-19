@@ -88,6 +88,7 @@ export default {
     unreadableOne: "“{name}” tidak dapat dibaca, jadi tidak diproses",
     unreadableMany: "{count} file tidak dapat dibaca dan tidak diproses",
     failed: "Instruksi tetap tidak selesai: {title}",
+    failedMany: "{count} eksekusi instruksi tetap tidak selesai",
   },
   entry: {
     pending: "Menunggu",
@@ -108,6 +109,7 @@ export default {
     remarksMore: "Tampilkan lebih banyak",
     remarksLess: "Tampilkan lebih sedikit",
     decisionNote: "Kedua pilihan tidak mengubah file asli; draf tetap ada di File Asisten AI.",
+    stoppedReading: "Eksekusi ini mencapai batas biayanya dan tidak membaca semua file.",
     loadFailed: "Isi tidak dapat dimuat.",
   },
 }

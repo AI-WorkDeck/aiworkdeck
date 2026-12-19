@@ -88,6 +88,7 @@ export default {
     unreadableOne: "تعذّرت قراءة «{name}»، فلم تتم معالجته",
     unreadableMany: "تعذّرت قراءة ملفات ({count})، فلم تتم معالجتها",
     failed: "لم تكتمل التعليمة الدائمة: {title}",
+    failedMany: "لم تكتمل {count} من تشغيلات التعليمات الدائمة",
   },
   entry: {
     pending: "قيد الانتظار",
@@ -108,6 +109,7 @@ export default {
     remarksMore: "عرض المزيد",
     remarksLess: "عرض أقل",
     decisionNote: "لا يغيّر أيٌّ من الخيارين الملفات الأصلية، وتبقى المسودة في ملفات المساعد الذكي.",
+    stoppedReading: "بلغ هذا التشغيل حد الإنفاق للمرة الواحدة ولم يقرأ كل الملفات.",
     loadFailed: "تعذّر تحميل المحتوى.",
   },
 }

@@ -69,10 +69,17 @@ function clearLoading() {
  * A toast the user can click (dev-board#2509: 「交办完成：…」 opens the entry). Same look and stack as uni.showToast;
  * clicking runs `onTap` and dismisses it. Never covers the page with a mask.
  */
-export function showActionToast({ title, icon = 'none', duration = 5000, onTap, actionText = '', sticky = false, dismissText = '' } = {}) {
+export function showActionToast({ title, icon = 'none', duration = 5000, onTap, actionText = '', sticky = false, dismissText = '', group = '' } = {}) {
   const base = normalizeToastOptions({ title, icon, duration })
   // sticky: stays until its action or its close button is used (a result the user waited for must not vanish).
-  pushItem({ ...base, mask: false, onTap: typeof onTap === 'function' ? onTap : null, actionText: String(actionText || ''), sticky: !!sticky, dismissText: String(dismissText || '') })
+  // group: lets the owner take its notices back (dismissActionToasts) when what they point at goes away.
+  pushItem({ ...base, mask: false, onTap: typeof onTap === 'function' ? onTap : null, actionText: String(actionText || ''), sticky: !!sticky, dismissText: String(dismissText || ''), group: String(group || '') })
+}
+
+/** Remove every action toast of a group (review 16 F16-2: a matter's notices leave with the matter). */
+export function dismissActionToasts(group) {
+  if (!group) return
+  state.items = state.items.filter(item => item.group !== group)
 }
 
 let bridgeInstalled = false

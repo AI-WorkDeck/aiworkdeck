@@ -663,4 +663,74 @@ class AssignmentCostTest {
         assertFalse(AssignmentCost.reportedCharge(zero));
         assertTrue(AssignmentCost.reportedCharge(reported(0, 0, 0, "0")), "no tokens and 0: a real zero");
     }
+
+    // ---------------------------------------------------------------- spend guard during a run (dev-board#2509)
+
+    private AssignmentRunSpendGuard spendGuard(AssistantAssignment a, AssistantAssignmentRun r) {
+        com.checkba.repository.AssistantAssignmentRepository assignments = mock(com.checkba.repository.AssistantAssignmentRepository.class);
+        when(assignments.findById(1L)).thenReturn(java.util.Optional.of(a));
+        when(runs.findFirstByConversationIdOrderByIdDesc(r.getConversationId())).thenReturn(java.util.Optional.of(r));
+        return new AssignmentRunSpendGuard(runs, assignments, cost,
+                Clock.fixed(NOW.atZone(ZoneId.systemDefault()).toInstant(), ZoneId.systemDefault()));
+    }
+
+    private AssistantAssignmentRun running(long id, List<TokenUsage> rows) {
+        AssistantAssignmentRun r = run(id, AssistantAssignmentRun.COST_PENDING, null, null);
+        r.setFinishedAt(null);
+        when(usage.findByConversationId("conv-" + id)).thenReturn(rows);
+        return r;
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("单次上限 = max(月上限的五分之一, 下限)，不超过月上限")
+    void theRunCeilingIsAFifthOfTheCapWithAFloor() {
+        assertEquals(1_000_000L, AssignmentCost.runCeilingMicros(assignment("USD", 500)).longValue(), "$5.00 → $1.00");
+        assertEquals(200_000L, AssignmentCost.runCeilingMicros(assignment("USD", 100)).longValue(), "$1.00 → $0.20 (the floor)");
+        assertEquals(1_500_000L, AssignmentCost.runCeilingMicros(assignment("CNY", 300)).longValue(), "¥3 → floor ¥1.50");
+        assertEquals(1_000_000L, AssignmentCost.runCeilingMicros(assignment("CNY", 100)).longValue(), "never above the cap itself");
+        assertEquals(6_000_000L, AssignmentCost.runCeilingMicros(assignment("CNY", 3000)).longValue(), "¥30 → ¥6");
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("第一级：这次已花（厂商实扣 × 系数）到了单次上限 → STOP_READING；远在以下 → GO")
+    void reachingTheRunCeilingStopsReading() {
+        when(prices.currentRate()).thenReturn(USD_MARGIN);
+        AssistantAssignment a = assignment("USD", 500);   // ceiling $1.00
+        AssistantAssignmentRun r = running(80, List.of(reported(1000, 0, 100, "0.95")));   // 0.95 × 1.1 = $1.045
+        assertEquals(com.checkba.service.ai.AssignmentSpendGuard.Verdict.STOP_READING, spendGuard(a, r).check("conv-80", 1000, "deepseek/deepseek-v4-flash"));
+        AssistantAssignmentRun small = running(81, List.of(reported(1000, 0, 100, "0.02")));
+        assertEquals(com.checkba.service.ai.AssignmentSpendGuard.Verdict.GO, spendGuard(a, small).check("conv-81", 1000, "deepseek/deepseek-v4-flash"));
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("第二级：本月其他运行 + 这次已花到了月上限 → STOP；这次请求光输入就会越过 → STOP")
+    void theMonthlyCapStopsTheNextRequest() {
+        when(prices.currentRate()).thenReturn(USD_MARGIN);
+        AssistantAssignment a = assignment("USD", 500);
+        run(90, AssistantAssignmentRun.COST_SETTLED, 4_800_000L, "USD");   // $4.80 already this month
+        AssistantAssignmentRun r = running(91, List.of(reported(1000, 0, 100, "0.20")));   // $0.22 → $5.02
+        assertEquals(com.checkba.service.ai.AssignmentSpendGuard.Verdict.STOP, spendGuard(a, r).check("conv-91", 1000, "deepseek/deepseek-v4-flash"));
+
+        monthRuns.clear();
+        run(92, AssistantAssignmentRun.COST_SETTLED, 4_900_000L, "USD");   // $4.90
+        AssistantAssignmentRun quiet = running(93, List.of());
+        // deepseek-v4-flash input $0.09/M × 1.1: 1,200,000 tokens ≈ $0.119 → $5.019 > $5.00
+        assertEquals(com.checkba.service.ai.AssignmentSpendGuard.Verdict.STOP, spendGuard(a, quiet).check("conv-93", 1_200_000, "deepseek/deepseek-v4-flash"),
+                "one request that alone would pass the cap is not sent");
+        assertEquals(com.checkba.service.ai.AssignmentSpendGuard.Verdict.GO, spendGuard(a, quiet).check("conv-93", 100_000, "deepseek/deepseek-v4-flash"));
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("花费闸：没有厂商实扣的行按 token 全价；本机没有汇率加价时按美元 × 1.5，绝不往低算")
+    void withoutProviderCostTheTokenEstimateIsUsedAndWithoutARateTheFallbackFactor() {
+        when(prices.currentRate()).thenReturn(USD_MARGIN);
+        TokenUsage tokens = reported(1_000_000, 900_000, 20_000, null);
+        AssistantAssignmentRun r = running(95, List.of(tokens));
+        long expected = tokenMicros(tokens, USD_MARGIN);
+        assertEquals(expected, cost.runSpentMicros(r, "USD").longValue(), "full-price token estimate × factor");
+        when(prices.currentRate()).thenReturn(null);
+        BigDecimal usd = tokenUsage.calculateCost("deepseek/deepseek-v4-flash", 1_000_000, 20_000);
+        assertEquals(usd.multiply(BigDecimal.valueOf(1_000_000)).multiply(new BigDecimal("1.5")).setScale(0, java.math.RoundingMode.CEILING).longValue(),
+                cost.runSpentMicros(r, "USD").longValue(), "no rate: × 1.5, higher than the 1.1 margin");
+    }
 }

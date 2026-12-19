@@ -831,6 +831,8 @@ public class AssignmentEngine {
 
     /** 这类失败下次照样会失败，暂停这件交办（与预检同样处理）：余额、登录、权限、模型不可用。 */
     static String pauseFor(String code) {
+        // 月上限在运行中途到了：与开跑前的上限闸同一个暂停原因（CAP），调高上限即恢复
+        if (AssignmentTexts.CAP_DURING_RUN.equals(code)) return AssignmentTexts.CAP;
         return code != null && PAUSING_CODES.contains(code) ? code : null;
     }
 
@@ -859,7 +861,16 @@ public class AssignmentEngine {
      */
     String basisLine(com.checkba.service.ai.FileReadLedger.Reads reads, Set<Long> matter) {
         if (reads == null) return null;
-        List<String> read = names(reads.read()), failed = names(reads.failed());
+        // 只说这次运行可读的那些文件（复审 16 R16-2）：给了案卷范围就按它筛，AI 助手文件、恢复包一个都不点名
+        java.util.function.Predicate<Long> inSet = id -> matter == null || matter.isEmpty() || matter.contains(id);
+        List<String> read = new ArrayList<>(), failed = names(reads.failed().stream().filter(inSet).collect(java.util.stream.Collectors.toCollection(java.util.LinkedHashSet::new)));
+        for (Long id : reads.read()) {
+            if (!inSet.test(id)) continue;
+            String name = nameOf(id);
+            if (name == null) continue;
+            // 截断、没读到文末的标「（部分）」（复审 16 R16-3）
+            read.add(reads.partial().contains(id) ? AssignmentTexts.partialName(name) : name);
+        }
         if (read.isEmpty() && failed.isEmpty()) return null;
         StringBuilder out = new StringBuilder();
         if (!read.isEmpty()) out.append(AssignmentTexts.basedOn(capped(read), read.size()));
@@ -878,7 +889,7 @@ public class AssignmentEngine {
         Set<Long> aiSubtree = AiAssistantFiles.subtreeIds(a.getProjectId(), files);
         Set<Long> out = new java.util.HashSet<>();
         for (ProjectFile f : files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(a.getProjectId())) {
-            if (Boolean.TRUE.equals(f.getIsFolder()) || aiSubtree.contains(f.getId()) || underAssistantFolderByPath(f) || sensitive(f)) continue;
+            if (AssignmentRunFiles.excluded(f, aiSubtree)) continue;
             out.add(f.getId());
         }
         return out;
@@ -897,10 +908,15 @@ public class AssignmentEngine {
     private List<String> names(java.util.Set<Long> ids) {
         List<String> out = new ArrayList<>();
         for (Long id : ids) {
-            files.findById(id).map(ProjectFile::getName).filter(n -> n != null && !n.isBlank())
-                    .ifPresent(n -> out.add(AssignmentPrompt.safeFileName(n)));
+            String n = nameOf(id);
+            if (n != null) out.add(n);
         }
         return out;
+    }
+
+    private String nameOf(Long id) {
+        return files.findById(id).map(ProjectFile::getName).filter(n -> n != null && !n.isBlank())
+                .map(AssignmentPrompt::safeFileName).orElse(null);
     }
 
     private static List<String> capped(List<String> names) {
@@ -948,6 +964,7 @@ public class AssignmentEngine {
             current.setDid(entry.did());
             current.setNeeds(entry.needs());
             current.setRemarks(entry.remarks());
+            if (runner.stoppedReadingAtLimit(latest)) current.setStoppedReadingAtLimit(true);
             current.setOutputFileId(file == null ? null : file.getId());
             current.setFinishedAt(now);
             if (!AssistantAssignmentRun.COST_PENDING.equals(current.getCostState()) && current.getConversationId() != null) {
@@ -978,7 +995,10 @@ public class AssignmentEngine {
         runs.save(current);
         // 没开始就停下、并且暂停了交办（上限 / 余额 / 登录 / 权限）：这次的文件一份都没读，放回「没见过」，
         // 恢复后与暂停期间进来的一起读一次（走查 l）；不暂停的失败照旧算已处理，不重复触发
-        if (current.getConversationId() == null && pauseReason != null) seen.deleteByRunId(current.getId());
+        if ((current.getConversationId() == null && pauseReason != null) || AssignmentTexts.CAP_DURING_RUN.equals(code)) {
+            // 没开始就停、或月上限在运行中途到了：这次的文件放回「没见过」，恢复后再读一次
+            seen.deleteByRunId(current.getId());
+        }
         if (paused) service.closeQueued(current.getAssignmentId());   // 暂停时撤掉排队的运行（P1-2）
         release(current);
     }

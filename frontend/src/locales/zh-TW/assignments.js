@@ -88,6 +88,7 @@ export default {
     unreadableOne: "無法讀取「{name}」，這份檔案沒有處理",
     unreadableMany: "有 {count} 份檔案無法讀取，沒有處理",
     failed: "交辦沒有完成：{title}",
+    failedMany: "有 {count} 次交辦沒有完成",
   },
   entry: {
     pending: "待處理",
@@ -108,6 +109,7 @@ export default {
     remarksMore: "展開",
     remarksLess: "收起",
     decisionNote: "兩種選擇都不改動原檔案，草稿會保留在 AI 助理檔案裡。",
+    stoppedReading: "這次執行到了單次花費上限，沒有讀完全部檔案。",
     loadFailed: "內容載入失敗。",
   },
 }

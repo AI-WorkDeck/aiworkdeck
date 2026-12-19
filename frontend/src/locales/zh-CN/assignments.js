@@ -69,6 +69,7 @@ export default {
     unreadableOne: '没能读取“{name}”，这份文件没有处理',
     unreadableMany: '有 {count} 份文件没能读取，没有处理',
     failed: '交办没有完成：{title}',
+    failedMany: '有 {count} 次交办没有完成',
   },
   entry: {
     pending: '待处理',
@@ -89,6 +90,7 @@ export default {
     remarksMore: '展开',
     remarksLess: '收起',
     decisionNote: '两种选择都不改动原文件，草稿会保留在 AI 助手文件里。',
+    stoppedReading: '这次运行到了单次花费上限，没有读完全部文件。',
     loadFailed: '内容没有加载出来。',
   },
 }

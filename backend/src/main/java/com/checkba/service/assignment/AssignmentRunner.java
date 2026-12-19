@@ -56,6 +56,11 @@ interface AssignmentRunner {
         return null;
     }
 
+    /** 这次运行到了单次花费上限、没读完全部文件（第一级花费闸）。 */
+    default boolean stoppedReadingAtLimit(AssistantAssignmentRun run) {
+        return false;
+    }
+
     /** 运行行已经收尾：放掉为这条会话记的东西。 */
     default void release(AssistantAssignmentRun run) {
     }

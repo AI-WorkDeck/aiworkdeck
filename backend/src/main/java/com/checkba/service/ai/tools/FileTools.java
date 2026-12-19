@@ -362,19 +362,25 @@ public class FileTools implements AgentToolComponent {
             // 还省掉一轮往返。
             return describeFolder(pf, offset, maxChars);
         }
-        String out = extractFileOrExplain(pf, fileId, offset, maxChars);
-        // 交办运行记下这份读到没有（dev-board#2509：引擎据此写「依据文件」）；普通对话不记
+        // 读的结果由抽取本身给出（复审 16 R16-1）：不看回执文字——各语言的报错开头不一样
+        com.checkba.service.ai.FileReadLedger.Outcome[] outcome = {com.checkba.service.ai.FileReadLedger.Outcome.FAILED};
+        String out = extractFileOrExplain(pf, fileId, offset, maxChars, outcome);
+        // 交办运行记下这份读到没有、读没读到文末（dev-board#2509：引擎据此写「依据文件」）；普通对话不记
         ToolContext ctx = ToolContextHolder.get();
-        if (ctx != null) com.checkba.service.ai.FileReadLedger.record(ctx.conversationId(), pf.getId(), readSucceeded(out));
+        if (ctx != null && outcome[0] != null) com.checkba.service.ai.FileReadLedger.record(ctx.conversationId(), pf.getId(), outcome[0]);
         return out;
     }
 
-    /** 抽取工具的回执是不是正文：Error / Warning 开头的都是没读到。 */
-    public static boolean readSucceeded(String out) {
-        return out != null && !out.startsWith("Error") && !out.startsWith("Warning") && !out.startsWith("错误");
+    /** 这一次从 start 读、每次最多 limit 字，读没读到文末。 */
+    static boolean reachesEnd(int total, Integer offset, Integer maxChars) {
+        int start = offset == null || offset < 0 ? 0 : offset;
+        int limit = maxChars == null || maxChars <= 0 ? ToolFileGuard.MAX_TOOL_TEXT_CHARS : Math.min(maxChars, ToolFileGuard.MAX_TOOL_TEXT_CHARS);
+        return (long) start + limit >= total;
     }
 
-    private String extractFileOrExplain(ProjectFile pf, Long fileId, Integer offset, Integer maxChars) {
+    /** outcome[0]：读到全文 READ / 只读到一部分 PARTIAL / 没读到 FAILED（默认）；null = 这次不算一次读取（偏移已过文末）。 */
+    private String extractFileOrExplain(ProjectFile pf, Long fileId, Integer offset, Integer maxChars,
+                                        com.checkba.service.ai.FileReadLedger.Outcome[] outcome) {
         try {
             String name = pf.getName();
             boolean ocrSupported = textExtractor.isOcrSupported(name);
@@ -404,6 +410,10 @@ public class FileTools implements AgentToolComponent {
             // 分页与截断同一条口径（ToolFileGuard.pageToolText）：从头读且一次读得完时原样返回，
             // 保留原有的「[文件 X]」抬头（模型据此知道正文属于哪个文件）
             String paged = ToolFileGuard.pageToolText(pf.getName(), pf.getId(), text, offset, maxChars);
+            int start = offset == null || offset < 0 ? 0 : offset;
+            if (start >= text.length()) outcome[0] = null;   // 已经读到过文末，这次什么都没读
+            else outcome[0] = reachesEnd(text.length(), offset, maxChars)
+                    ? com.checkba.service.ai.FileReadLedger.Outcome.READ : com.checkba.service.ai.FileReadLedger.Outcome.PARTIAL;
             return paged == text ? "[文件 " + pf.getName() + "]\n" + text : paged;
         } catch (Exception e) {
             log.warn("extract_file_text failed for fileId={}", fileId, e);

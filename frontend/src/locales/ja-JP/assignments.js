@@ -88,6 +88,7 @@ export default {
     unreadableOne: "「{name}」を読み取れなかったため、処理していません",
     unreadableMany: "{count} 件のファイルを読み取れなかったため、処理していません",
     failed: "継続指示は完了しませんでした：{title}",
+    failedMany: "常設指示の実行のうち {count} 件が完了しませんでした",
   },
   entry: {
     pending: "未対応",
@@ -108,6 +109,7 @@ export default {
     remarksMore: "さらに表示",
     remarksLess: "表示を減らす",
     decisionNote: "どちらを選んでも元のファイルは変更されません。下書きは AI アシスタントのファイルに残ります。",
+    stoppedReading: "この実行は 1 回あたりの費用上限に達したため、すべてのファイルは読んでいません。",
     loadFailed: "内容を読み込めませんでした。",
   },
 }

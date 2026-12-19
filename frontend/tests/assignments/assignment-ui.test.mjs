@@ -160,7 +160,8 @@ test('list: empty state, then rows with trigger, last run and month spend', asyn
   assert.equal(first.querySelector('.as-instruction').textContent.trim(), '对方每发来新文件，先出摘要和风险清单')
   assert.ok(first.querySelector('.as-text').compareDocumentPosition(first.querySelector('.as-instruction')) & 4)
   assert.ok(first.querySelector('.as-instruction').compareDocumentPosition(first.querySelector('.as-meta')) & 4)
-  assert.ok(lines[0].includes('新文件进入本项目时·还没运行过·本月运行 $0.12 / $5.00'), lines[0])
+  assert.ok(lines[0].includes('新文件进入本项目时·还没运行过本月运行 $0.12 / $5.00'), lines[0])   // 本月运行 … starts its own line (X1)
+  assert.equal(f.host.querySelector('.as-row .as-meta-cost').textContent.trim(), '本月运行 $0.12 / $5.00')
   assert.ok(lines[1].includes('已暂停：本月上限已到') && lines[1].includes('每周一 09:00') && lines[1].includes('上次没有完成'), lines[1])
   assert.ok(f.host.querySelectorAll('.as-row')[1].querySelector('.is-failed'))
 })
@@ -283,7 +284,7 @@ test('list: spend at or over the cap says so before the backend pauses it (F6)',
 })
 
 // F5: a run stopped by the monthly cap (or a model that is gone) must not lead with 重试 — it would fail the same way.
-for (const code of ['CAP', 'COST_UNKNOWN', 'MODEL_GONE', 'ERROR']) {
+for (const code of ['CAP', 'COST_UNKNOWN', 'MODEL_GONE', 'ERROR', 'CAP_DURING_RUN']) {
   test(`entry detail: a ${code} failure leads to the 交办 list, 忽略 second`, async t => {
     const failed = baseEntry({ status: 'FAILED', did: null, needs: null, outputFile: null, failure: { code, message: '没有完成。' }, canRetry: true, cost: { state: 'NONE', cents: 0, currency: 'USD' } })
     const opened = []
@@ -348,7 +349,7 @@ test('NOT_BILLED: the entry says 不经 AWD 计费 (no amount, not 结算中); a
 test('unconfirmed runs: the cost line says how many are counted at an estimate', async t => {
   const f = mount(t, Panel(panelDeps({ listAssignments: async () => [row({ spentMonth: { cents: 120, currency: 'USD', pending: false, estimate: true, unconfirmedRuns: 2 } })], updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
   await tick()
-  const meta = f.host.querySelector('.as-meta').textContent.replace(/\s+/g, '')
+  const meta = f.host.querySelector('.as-meta-cost').textContent.replace(/\s+/g, '')
   assert.ok(meta.includes('本月运行约$1.20/$5.00·含2次未确认的运行，暂按估算计'), meta)
 })
 
@@ -443,6 +444,16 @@ test('ERROR: the paused row reads 出了问题 and 恢复 sends state ACTIVE', a
   assert.equal(f.host.querySelector('.as-toggle').textContent.trim(), '恢复')
   f.host.querySelector('.as-toggle').click(); await tick()
   assert.deepEqual(sent[0], [5, { state: 'ACTIVE' }])
+})
+
+// Spend guard level 1: the run stopped reading at its per-run limit; the entry says so in one quiet line.
+test('entry detail: a run that stopped reading at its spending limit says so in one quiet line', async t => {
+  const f = mount(t, Detail(entryDeps({ getAssignmentEntry: async () => baseEntry({ stoppedReadingAtLimit: true }), decideAssignmentEntry: async () => ({}), retryAssignmentEntry: async () => ({}) }, fakeUni())), { notice })
+  await tick()
+  assert.equal(f.host.querySelector('.aed-stopped-reading').textContent.trim(), '这次运行到了单次花费上限，没有读完全部文件。')
+  const g = mount(t, Detail(entryDeps({ getAssignmentEntry: async () => baseEntry(), decideAssignmentEntry: async () => ({}), retryAssignmentEntry: async () => ({}) }, fakeUni())), { notice })
+  await tick()
+  assert.equal(g.host.querySelector('.aed-stopped-reading'), null)
 })
 
 // 拍摄走查 s1 #22/#23: what 接受 and 忽略 do, in one quiet line under the two buttons; not on a failed entry.
@@ -564,16 +575,25 @@ test('entry: the detail says how many files of the batch could not be read', asy
   assert.ok(!g.host.textContent.includes('没能读取'))
 })
 
-// Walk L3: a separator always travels with the item after it, so a wrapped line never ends in a lone 「·」.
-test('list: every separator sits inside the item that follows it', async t => {
+// Walk L3 / 实走 X1: two fixed lines (trigger and 上次 …; then 本月运行 … and the unconfirmed note). A separator ends the
+// item before it, inside the same flex item, so no line ever starts with 「·」 and none is left alone.
+test('list: two fixed lines per row and no line can start with a separator', async t => {
   const rows = [row({ waitingFiles: { count: 1, names: ['被告答辩状.pdf'] } }), row({ id: 6, lastRun: { id: 9, status: 'FAILED', finishedAt: null }, spentMonth: { cents: 12, currency: 'USD', unconfirmedRuns: 2 } })]
   const f = mount(t, Panel(panelDeps({ listAssignments: async () => rows, updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
   await tick()
+  for (const li of f.host.querySelectorAll('.as-row')) {
+    const lines = [...li.querySelectorAll('.as-meta')]
+    assert.equal(lines.length, 2, li.innerHTML)
+    assert.ok(lines[0].classList.contains('as-meta-run') && lines[1].classList.contains('as-meta-cost'))
+    assert.ok(lines[1].textContent.includes('本月运行'), lines[1].textContent)
+    assert.ok(!lines[1].textContent.trim().startsWith('·') && !lines[0].textContent.trim().startsWith('·'))
+  }
   const seps = [...f.host.querySelectorAll('.as-sep')]
-  assert.ok(seps.length >= 4)
+  assert.ok(seps.length >= 3)
   for (const sep of seps) {
     assert.ok(sep.parentElement.classList.contains('as-joined'), sep.parentElement.outerHTML)
-    assert.equal(sep.parentElement.firstElementChild, sep)
+    assert.equal(sep.parentElement.lastElementChild, sep, 'the dot closes the item before it')
+    assert.notEqual(sep.parentElement.firstChild, sep, 'never the first thing in its item')
   }
 })
 

@@ -470,6 +470,8 @@ public class AssignmentService {
         m.put("did", r.getDid());
         m.put("needs", r.getNeeds());
         m.put("remarks", r.getRemarks());
+        // 这次运行到了单次花费上限，没读完（第一级花费闸）：详情里一行
+        m.put("stoppedReadingAtLimit", Boolean.TRUE.equals(r.getStoppedReadingAtLimit()));
         m.put("outputFile", outputFile(r));
         if (AssistantAssignmentRun.FAILED.equals(r.getStatus())) {
             Map<String, Object> f = new LinkedHashMap<>();

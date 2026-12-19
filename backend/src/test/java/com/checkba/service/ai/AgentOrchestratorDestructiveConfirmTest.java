@@ -340,6 +340,109 @@ class AgentOrchestratorDestructiveConfirmTest {
         verify(toolRegistry, times(1)).execute(eq("memory_read"), eq(args), any());
     }
 
+    // ---------------------------------------------------------------- 交办运行的花费闸（dev-board#2509）
+
+    private static AiMessage read(String id, long fileId) {
+        return AiMessage.from(List.of(ToolExecutionRequest.builder().id(id).name("extract_file_text").arguments("{\"fileId\":" + fileId + "}").build()));
+    }
+
+    /** The guard answers by how many checks it has seen (one check before each request). */
+    private java.util.concurrent.atomic.AtomicInteger guard(AssignmentSpendGuard.Verdict... byCheck) {
+        java.util.concurrent.atomic.AtomicInteger checks = new java.util.concurrent.atomic.AtomicInteger();
+        orchestrator.setAssignmentSpendGuard((conv, tokens, model) -> byCheck[Math.min(checks.getAndIncrement(), byCheck.length - 1)]);
+        return checks;
+    }
+
+    private void ownFiles(long... ids) {
+        for (long id : ids) when(projectFiles.findFile(id)).thenReturn(java.util.Optional.of(fileIn(id, 1L, false)));
+    }
+
+    @Test
+    @DisplayName("花费闸第二级：月上限到了 → 不再发下一次请求，记下停的原因")
+    void levelTwoSendsNoFurtherRequest() {
+        ownFiles(701L, 702L);
+        guard(AssignmentSpendGuard.Verdict.GO, AssignmentSpendGuard.Verdict.STOP);
+        ScriptModel model = run("assign-run-cap", "交办运行", read("r1", 701L), read("r2", 702L), AiMessage.from("不该用到"));
+        assertEquals(1, model.calls.get(), "no second request once the month is exhausted");
+        assertEquals(AgentOrchestrator.ASSIGNMENT_CAP_REACHED, orchestrator.takeAssignmentFailureKey("assign-run-cap"));
+    }
+
+    @Test
+    @DisplayName("花费闸第一级：到了单次上限 → 读取不再给、给了也拒（白话），一轮写完，记下没读完")
+    void levelOneRefusesReadsAndLetsOneWritingRoundThrough() {
+        ownFiles(711L, 712L);
+        guard(AssignmentSpendGuard.Verdict.GO, AssignmentSpendGuard.Verdict.STOP_READING);
+        ScriptModel model = run("assign-run-ceiling", "交办运行", read("r1", 711L), read("r2", 712L), AiMessage.from("用已读的写完。"));
+        assertEquals(3, model.calls.get());
+        verify(toolRegistry, times(1)).execute(eq("extract_file_text"), any(), any());   // only the first read ran
+        String closed = com.checkba.service.assignment.AssignmentTexts.readingClosed();
+        assertTrue(model.sent.get(1).stream().anyMatch(m -> m instanceof UserMessage u && closed.equals(u.singleText())),
+                "the run is told once to finish with what it has");
+        assertTrue(model.lastMessages.stream().anyMatch(m -> m instanceof dev.langchain4j.data.message.ToolExecutionResultMessage t
+                && closed.equals(t.text())), "a read after the ceiling gets the plain sentence");
+        assertTrue(orchestrator.assignmentStoppedReading("assign-run-ceiling"));
+        assertNull(orchestrator.takeAssignmentFailureKey("assign-run-ceiling"), "the run finishes normally");
+    }
+
+    @Test
+    @DisplayName("花费闸：第一级之后的那一轮仍受第二级管——月上限也到了就不发")
+    void levelOnesLastRoundIsStillStoppedByLevelTwo() {
+        ownFiles(721L);
+        guard(AssignmentSpendGuard.Verdict.GO, AssignmentSpendGuard.Verdict.STOP_READING, AssignmentSpendGuard.Verdict.STOP);
+        ScriptModel model = run("assign-run-both", "交办运行", read("r1", 721L), read("r2", 721L), AiMessage.from("不该用到"));
+        assertEquals(2, model.calls.get());
+        assertEquals(AgentOrchestrator.ASSIGNMENT_CAP_REACHED, orchestrator.takeAssignmentFailureKey("assign-run-both"));
+    }
+
+    @Test
+    @DisplayName("兜底：一次交办运行最多 20 次请求；普通对话不受这条限制")
+    void anAssignmentRunStopsAfterTwentyRounds() {
+        AiMessage[] reads = new AiMessage[30];
+        for (int i = 0; i < reads.length; i++) {
+            ownFiles(800L + i);
+            reads[i] = read("r" + i, 800L + i);   // a different file every round: never a repeated call
+        }
+        guard(AssignmentSpendGuard.Verdict.GO);
+        ScriptModel model = run("assign-run-loop", "交办运行", reads);
+        assertEquals(AgentOrchestrator.ASSIGNMENT_MAX_ROUNDS, model.calls.get());
+        assertEquals(AgentOrchestrator.ASSIGNMENT_TOO_MANY_STEPS, orchestrator.takeAssignmentFailureKey("assign-run-loop"));
+    }
+
+    @Test
+    @DisplayName("花费闸：远在上限以下的运行照常，不停、不收读取")
+    void aRunWellUnderTheCapIsUntouched() {
+        ownFiles(741L);
+        java.util.concurrent.atomic.AtomicInteger checks = guard(AssignmentSpendGuard.Verdict.GO);
+        ScriptModel model = run("assign-run-normal", "交办运行", read("r1", 741L), AiMessage.from("摘要。"));
+        assertEquals(2, model.calls.get());
+        assertEquals(2, checks.get(), "checked before each request");
+        assertFalse(orchestrator.assignmentStoppedReading("assign-run-normal"));
+        assertNull(orchestrator.takeAssignmentFailureKey("assign-run-normal"));
+        // 普通对话不问花费闸
+        run("conv-plain-normal", "读一下", read("p1", 741L), AiMessage.from("好的"));
+        assertEquals(2, checks.get());
+    }
+
+    @Test
+    @DisplayName("复审 16 R16-2：交办运行读本案里不在范围内的文件（以前的 AI 草稿、恢复包、映射表）→ 白话拒绝，不执行")
+    void anAssignmentRunCannotReadFilesOutsideItsSet() {
+        com.checkba.model.entity.ProjectFile draft = fileIn(951L, 1L, false);
+        draft.setFilePath("AI Assistant Files/交办/上次的摘要.docx");
+        com.checkba.model.entity.ProjectFile mapping = fileIn(952L, 1L, false);
+        mapping.setSensitiveMapping(true);
+        com.checkba.model.entity.ProjectFile kit = fileIn(953L, 1L, false);
+        kit.setName("合同.awd-recovery");
+        for (var f : List.of(draft, mapping, kit)) when(projectFiles.findFile(f.getId())).thenReturn(java.util.Optional.of(f));
+        String refusal = AgentOrchestrator.assignmentRunOutOfSetRefusal();
+        for (long id : new long[]{951L, 952L, 953L}) {
+            ScriptModel model = run("assign-run-outside-" + id, "交办运行", read("o" + id, id), AiMessage.from("好的"));
+            assertTrue(model.lastMessages.stream().anyMatch(m -> m instanceof dev.langchain4j.data.message.ToolExecutionResultMessage t
+                    && refusal.equals(t.text())), "file " + id + " refused with the plain sentence");
+        }
+        verify(toolRegistry, never()).execute(eq("extract_file_text"), any(), any());
+        assertFalse(refusal.matches(".*\\d.*"), "no ids in the refusal");
+    }
+
     private static boolean plainRefusal(String text, boolean otherMatter) {
         String zh = com.checkba.service.AppLanguageScope.call("zh-CN", () -> AgentOrchestrator.assignmentRunRefusal(otherMatter));
         String en = com.checkba.service.AppLanguageScope.call("en-US", () -> AgentOrchestrator.assignmentRunRefusal(otherMatter));

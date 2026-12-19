@@ -8,7 +8,7 @@ import { ACCOUNT_CHANGED_EVENT } from '../../utils/requireAccount.js'
 import { errorText } from '@/utils/errorToast.js'
 import { getAssignmentEntry, listAssignments } from '../../services/assignments.js'
 import { assignmentTriggerLabel, isFailedAssignmentNotice, isUnreadableAssignmentNotice, messageBadgeCount, takeNewAssignmentNotices } from '../../utils/assignmentNotice.js'
-import { showActionToast } from '../../utils/toast.js'
+import { showActionToast, dismissActionToasts } from '../../utils/toast.js'
 
 // dev-board#2509: while a run of this matter is in flight the list is re-read this often, until none is.
 const ASSIGNMENT_RUN_POLL_MS = 5000
@@ -19,6 +19,8 @@ const ASSIGNMENT_WATCH_WINDOW_MS = 2 * 60 * 1000
 // Runs already announced, shared by every workbench instance in this window: a run is said once, whichever instance
 // or poll saw it first (after 重试 two polls 6 s apart each announced the same run).
 const ANNOUNCED_RUNS = new Set()
+// The group of this feature's action toasts (dismissed when the workbench that showed them stops).
+const ASSIGNMENT_TOASTS = 'assignment'
 const watchesNewFiles = row => row?.state === 'ACTIVE' && row?.trigger?.type === 'NEW_FILE'
 const isRunActive = row => ['RUNNING', 'QUEUED'].includes(row?.lastRun?.status)
 // 拍摄走查 F1: new files arrived for an active new-file instruction and wait to settle (about 15 s) before a run starts.
@@ -42,7 +44,7 @@ function assignmentWaiting(rows) {
     count = Math.max(count, Number(waiting.count))
     for (const name of Array.isArray(waiting.names) ? waiting.names : []) if (name && !names.includes(name)) names.push(name)
   }
-  return count > 0 ? { count, names: names.slice(0, 3) } : null
+  return count > 0 ? { count, names: names.slice(0, 3), allNames: names } : null
 }
 
 export const messageCenterTabMethods = {
@@ -84,6 +86,8 @@ export const messageCenterTabMethods = {
   },
   stopMessageCenterBadge() {
     this._messageBadgeStopped = true; this._messageBadgeSeq++
+    // Review 16 F16-2: this matter's 交办 notices leave with it (a sticky one clicked later would reach a closed matter)
+    if (typeof dismissActionToasts === 'function') dismissActionToasts(ASSIGNMENT_TOASTS)
     clearInterval(this._messageBadgeTimer)
     clearTimeout(this._assignmentRunTimer)
     uni.$off(ACCOUNT_CHANGED_EVENT, this._messageBadgeAccount)
@@ -140,7 +144,11 @@ export const messageCenterTabMethods = {
       // toasts); every other new entry is said as before, at most three.
       const unreadable = fresh.filter(isUnreadableAssignmentNotice)
       if (unreadable.length) this.announceUnreadable(unreadable)
-      for (const notice of fresh.filter(notice => !isUnreadableAssignmentNotice(notice)).slice(0, 3)) this.announceAssignmentEntry(notice)
+      // 实走 X2: other failures of this batch are one sticky notice too (one failure is named, more are counted)
+      const failed = fresh.filter(notice => !isUnreadableAssignmentNotice(notice) && isFailedAssignmentNotice(notice))
+      if (failed.length > 1) this.announceFailures(failed)
+      else if (failed.length === 1) this.announceAssignmentEntry(failed[0])
+      for (const notice of fresh.filter(notice => !isFailedAssignmentNotice(notice)).slice(0, 3)) this.announceAssignmentEntry(notice)
       // The badge already counts the new entries; an open message center (its 待处理 tab otherwise waits for its own
       // 15 s poll, so it read one fewer than the badge) and an open 交办 list re-read now.
       uni.$emit('awd:message-center-changed')
@@ -154,14 +162,34 @@ export const messageCenterTabMethods = {
   },
   announceUnreadable(notices) {
     const name = assignmentTriggerLabel(notices[0])
+    // 实走 X2: a failure the lawyer has to know about stays until 查看 or 关闭, like a finished result
     showActionToast({
       title: notices.length === 1 && name
         ? this.$t('assignments.notice.unreadableOne', { name })
         : this.$t('assignments.notice.unreadableMany', { count: notices.length }, notices.length),
       icon: 'error',
-      duration: 6000,
-      onTap: () => this.openMessageCenterTab({ noticeId: notices[0].id }),
+      sticky: true,
+      actionText: this.$t('assignments.notice.view'),
+      dismissText: this.$t('common.close'),
+      group: ASSIGNMENT_TOASTS,
+      onTap: () => this.openAssignmentNotice(notices[0].id),
     })
+  },
+  announceFailures(notices) {
+    showActionToast({
+      title: this.$t('assignments.notice.failedMany', { count: notices.length }, notices.length),
+      icon: 'error',
+      sticky: true,
+      actionText: this.$t('assignments.notice.view'),
+      dismissText: this.$t('common.close'),
+      group: ASSIGNMENT_TOASTS,
+      onTap: () => this.openAssignmentNotice(notices[0].id),
+    })
+  },
+  // Review 16 F16-2: 查看 on a notice whose matter has since closed does nothing rather than reach a stopped workbench.
+  openAssignmentNotice(noticeId) {
+    if (this._messageBadgeStopped || typeof this.openMessageCenterTab !== 'function') return
+    try { this.openMessageCenterTab({ noticeId }) } catch (_) { /* the target is gone; the entry is still in 待处理 */ }
   },
   announceAssignmentEntry(notice) {
     const failed = isFailedAssignmentNotice(notice)
@@ -173,7 +201,8 @@ export const messageCenterTabMethods = {
       sticky: true,
       actionText: this.$t('assignments.notice.view'),
       dismissText: this.$t('common.close'),
-      onTap: () => this.openMessageCenterTab({ noticeId: notice.id }),
+      group: ASSIGNMENT_TOASTS,
+      onTap: () => this.openAssignmentNotice(notice.id),
     })
   },
   // Is a run of the open matter in flight? Drives the dot on the AI panel's 交办 button, and notices when it ends.
@@ -204,11 +233,25 @@ export const messageCenterTabMethods = {
   noteAssignmentWaiting(waiting) {
     const before = this.assignmentsWaiting
     this.assignmentsWaiting = waiting
-    if (!waiting || before) return
+    if (!waiting) return
+    // 实走 W-a: announce each newly arrived file once. A file that waits (or was already announced) never makes a
+    // second notice, and a new file is announced even while another one is still waiting.
+    if (!this._announcedWaitingNames) this._announcedWaitingNames = new Set()
+    const names = Array.isArray(waiting.allNames) ? waiting.allNames : (waiting.names || [])
+    const fresh = names.filter(name => !this._announcedWaitingNames.has(name))
+    if (names.length) {
+      if (!fresh.length) return
+      fresh.forEach(name => this._announcedWaitingNames.add(name))
+      if (this._announcedWaitingNames.size > 500) this._announcedWaitingNames = new Set(fresh)
+    } else if (before) {
+      return   // no names to tell batches apart: one notice per waiting spell, as before
+    }
+    const shown = names.length ? { count: fresh.length, names: fresh.slice(0, 3) } : waiting
     showActionToast({
-      title: this.assignmentWaitingText(waiting),
+      title: this.assignmentWaitingText(shown),
       icon: 'none',
       duration: 5000,
+      group: ASSIGNMENT_TOASTS,
       onTap: () => this.openAssignmentsList(this.projectId),
     })
   },

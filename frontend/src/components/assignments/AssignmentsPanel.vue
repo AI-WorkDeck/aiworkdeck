@@ -15,13 +15,16 @@
         <div class="as-main">
           <p class="as-text" :title="item.title || item.instruction">{{ item.title || item.instruction }}</p>
           <p v-if="item.title && item.instruction && item.instruction !== item.title" class="as-instruction" :title="item.instruction">{{ item.instruction }}</p>
-          <p class="as-meta">
+          <!-- 实走 X1：两行固定。第一行：状态、触发、上次 …；第二行：本月运行 …（和未确认的说明）。
+               分隔点跟在前一项的末尾（与它不拆开），换行后的一行永远不以「·」开头，也不会单剩一个「·」 -->
+          <p class="as-meta as-meta-run">
             <span v-if="stateText(item)" class="as-chip">{{ stateText(item) }}</span>
-            <span>{{ triggerText(item) }}</span>
-            <!-- Walk L3: each separator travels with the item after it, so a wrapped line never ends in a lone 「·」 -->
-            <span class="as-joined" :class="{ 'is-failed': lastRun(item).failed }"><span class="as-sep" aria-hidden="true">·</span><component :is="'button'" v-if="entryIdOf(item)" type="button" class="as-link" @click="$emit('open-entry', entryIdOf(item))">{{ lastRun(item).text }}</component><template v-else>{{ lastRun(item).text }}</template></span>
-            <span v-if="monthText(item)" class="as-joined"><span class="as-sep" aria-hidden="true">·</span>{{ monthText(item) }}</span>
-            <span v-if="unconfirmedText(item)" class="as-joined"><span class="as-sep" aria-hidden="true">·</span>{{ unconfirmedText(item) }}</span>
+            <span class="as-joined">{{ triggerText(item) }}<span class="as-sep" aria-hidden="true">·</span></span>
+            <span class="as-joined" :class="{ 'is-failed': lastRun(item).failed }"><component :is="'button'" v-if="entryIdOf(item)" type="button" class="as-link" @click="$emit('open-entry', entryIdOf(item))">{{ lastRun(item).text }}</component><template v-else>{{ lastRun(item).text }}</template></span>
+          </p>
+          <p v-if="monthText(item) || unconfirmedText(item)" class="as-meta as-meta-cost">
+            <span v-if="monthText(item)" class="as-joined">{{ monthText(item) }}<span v-if="unconfirmedText(item)" class="as-sep" aria-hidden="true">·</span></span>
+            <span v-if="unconfirmedText(item)" class="as-joined">{{ unconfirmedText(item) }}</span>
           </p>
         </div>
         <!-- 拍摄第一轮：暂停 / 恢复放在行上，看得见；编辑与删除留在「⋯」里 -->
@@ -345,8 +348,9 @@ export default {
 .as-instruction { margin: 1px 0 0; font-size: 12px; line-height: 1.5; color: var(--awd-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .as-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 5px; margin: 3px 0 0; font-size: 11px; line-height: 1.6; color: var(--awd-text-3); }
 .as-meta .is-failed { color: var(--awd-danger-text); }
-.as-sep { color: var(--awd-text-3); margin-inline-end: 5px; }
-/* Walk L3: the separator and its item are one flex item, so they wrap together */
+.as-sep { color: var(--awd-text-3); margin-inline-start: 5px; }
+.as-meta-cost { margin-top: 1px; }
+/* 实走 X1: the separator ends the item before it (one flex item), so no line starts with it and none is left alone */
 .as-joined { display: inline; }
 .as-chip { padding: 0 6px; border-radius: 3px; background: var(--awd-surface-2); color: var(--awd-text-2); line-height: 16px; }
 .as-row:hover .as-chip { background: var(--awd-surface-3); }

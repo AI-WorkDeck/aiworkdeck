@@ -88,6 +88,7 @@ export default {
     unreadableOne: "“{name}” tidak dapat dibaca, jadi tidak diproses",
     unreadableMany: "{count} fail tidak dapat dibaca dan tidak diproses",
     failed: "Arahan tetap tidak selesai: {title}",
+    failedMany: "{count} larian arahan tetap tidak selesai",
   },
   entry: {
     pending: "Menunggu tindakan",
@@ -108,6 +109,7 @@ export default {
     remarksMore: "Tunjuk lagi",
     remarksLess: "Tunjuk kurang",
     decisionNote: "Kedua-dua pilihan tidak mengubah fail asal; draf kekal dalam Fail Pembantu AI.",
+    stoppedReading: "Larian ini mencapai had perbelanjaannya dan tidak membaca semua fail.",
     loadFailed: "Butiran tidak dapat dimuatkan.",
   },
 }

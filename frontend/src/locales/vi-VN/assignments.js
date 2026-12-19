@@ -88,6 +88,7 @@ export default {
     unreadableOne: "Không đọc được “{name}”, nên tệp này chưa được xử lý",
     unreadableMany: "Không đọc được {count} tệp, nên chưa được xử lý",
     failed: "Chỉ thị thường trực chưa hoàn tất: {title}",
+    failedMany: "{count} lần chạy chỉ thị thường trực chưa hoàn tất",
   },
   entry: {
     pending: "Chờ xử lý",
@@ -108,6 +109,7 @@ export default {
     remarksMore: "Xem thêm",
     remarksLess: "Thu gọn",
     decisionNote: "Cả hai lựa chọn đều không thay đổi tệp gốc; bản nháp vẫn nằm trong Tệp của Trợ lý AI.",
+    stoppedReading: "Lần chạy này đã chạm giới hạn chi phí và chưa đọc hết các tệp.",
     loadFailed: "Không tải được nội dung.",
   },
 }

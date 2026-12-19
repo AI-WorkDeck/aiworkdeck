@@ -111,6 +111,41 @@ public class AgentOrchestrator {
         return projectFileService.findFile(fileId).map(f -> projectId.equals(f.getProjectId())).orElse(false);
     }
 
+    /**
+     * 交办运行里本案的文件，但不在这次运行可读的范围里（复审 16 R16-2）：AI 助手文件（含以前的交办草稿）、脱敏恢复包与映射表。
+     * 只看 extract_file_text 的 fileId；文件夹照常（回的是子项清单，不是正文）。
+     */
+    private boolean assignmentRunFileExcluded(String toolName, String argsJson) {
+        if (!"extract_file_text".equals(toolName) || projectFileService == null) return false;
+        Long fileId;
+        try {
+            Object raw = argsJson == null || argsJson.isBlank() ? null : cn.hutool.json.JSONUtil.parseObj(argsJson).get("fileId");
+            fileId = raw instanceof Number n ? Long.valueOf(n.longValue())
+                    : raw != null && String.valueOf(raw).strip().matches("\\d{1,18}") ? Long.valueOf(String.valueOf(raw).strip()) : null;
+        } catch (RuntimeException notJson) {
+            return false;
+        }
+        if (fileId == null) return false;
+        return projectFileService.findFile(fileId)
+                .filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && !"folder".equalsIgnoreCase(f.getFileType()))
+                .map(f -> !com.checkba.service.assignment.AssignmentRunFiles.inRunSet(f, assignmentFileRows))
+                .orElse(false);
+    }
+
+    /** 判断 AI 助手文件夹子树用（可空：测试）。 */
+    private volatile com.checkba.repository.ProjectFileRepository assignmentFileRows;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setAssignmentFileRows(com.checkba.repository.ProjectFileRepository rows) {
+        this.assignmentFileRows = rows;
+    }
+
+    /** 交办运行里要读的文件不在这次运行的范围内时回给模型的话（白话，按运行语言，不带编号）。 */
+    static String assignmentRunOutOfSetRefusal() {
+        return LangText.of("这份文件不在这次运行要读的范围里，请只用消息里列出的文件完成。",
+                "This file is not among the files for this run; please finish using the files listed in the message.");
+    }
+
     static boolean assignmentRunAllows(String toolName, String argsJson) {
         if (!ASSIGNMENT_RUN_TOOLS.contains(toolName)) return false;
         if (!ASSIGNMENT_MEMORY_TOOLS.contains(toolName)) return true;
@@ -597,6 +632,8 @@ public class AgentOrchestrator {
         boolean assignmentRun;
         /** 本轮下发了交办工具（{@code AssignmentTools.offeredIn}，复审 M1 的同一个判定）。 */
         boolean assignmentOffered;
+        /** 交办运行到了单次花费上限（第一级花费闸）：不再读文件，用已读到的写完。 */
+        boolean assignmentReadingClosed;
         /** 本轮贴着的交办提示（只给模型看，用完就从消息栈里拿掉）。 */
         dev.langchain4j.data.message.UserMessage standingNote;
         /**
@@ -1106,6 +1143,72 @@ public class AgentOrchestrator {
         if (conversationId == null) return;
         assignmentModelRequests.remove(conversationId);
         assignmentFinalAnswers.remove(conversationId);
+        assignmentReadingStopped.remove(conversationId);
+    }
+
+    /** 到了单次花费上限、没读完的交办会话（第一级花费闸）；引擎收尾时读，回报上记一行。 */
+    private final java.util.Set<String> assignmentReadingStopped = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    public boolean assignmentStoppedReading(String conversationId) {
+        return conversationId != null && assignmentReadingStopped.contains(conversationId);
+    }
+
+    /** 交办运行里的读取工具：到了单次花费上限就不再给、不再执行。 */
+    static final Set<String> ASSIGNMENT_READ_TOOLS = Set.of("extract_file_text", "review_files");
+    /** 一次交办运行最多几轮（兜底）：到了就停，不存结果（{@code TOO_MANY_STEPS}）。普通对话没有这条。 */
+    static final int ASSIGNMENT_MAX_ROUNDS = 20;
+    /** 交办运行中途被花费闸停下的失败键：本月上限到了 / 轮数到了。 */
+    public static final String ASSIGNMENT_CAP_REACHED = "assignmentCapReached";
+    public static final String ASSIGNMENT_TOO_MANY_STEPS = "assignmentTooManySteps";
+
+    /**
+     * 将要发出的请求的输入 token，往高里估：非 ASCII 字符按 1 个 token、ASCII 每 4 个算 1 个（中文法律文书实际约 0.6–0.7）。
+     * 按消息的文字（含工具调用参数与结果）算，不含工具定义。
+     */
+    static long estimatePromptTokens(List<dev.langchain4j.data.message.ChatMessage> messages) {
+        long ascii = 0, other = 0;
+        for (dev.langchain4j.data.message.ChatMessage m : messages) {
+            String s = String.valueOf(m);
+            for (int i = 0; i < s.length(); i++) {
+                if (s.charAt(i) < 128) ascii++; else other++;
+            }
+        }
+        return other + (ascii + 3) / 4;
+    }
+
+    /**
+     * 交办运行每一轮发请求之前（dev-board#2509）：轮数兜底、第二级（月上限）停下、第一级（单次上限）收起读取工具。
+     * 返回 true 表示这一轮不发请求、已按失败收尾。
+     */
+    private boolean assignmentRoundStopped(RunGuard guard, List<dev.langchain4j.data.message.ChatMessage> messages,
+                                           String modelId, String projectId, Long userId, StringBuilder executionLog) {
+        if (guard == null || !guard.assignmentRun || guard.conversationId == null) return false;
+        String stop = null;
+        if (guard.llmRounds >= ASSIGNMENT_MAX_ROUNDS) {
+            stop = ASSIGNMENT_TOO_MANY_STEPS;
+        } else if (assignmentSpendGuard != null) {
+            AssignmentSpendGuard.Verdict verdict;
+            try {
+                verdict = assignmentSpendGuard.check(guard.conversationId, estimatePromptTokens(messages), modelId);
+            } catch (RuntimeException e) {
+                log.warn("[Assignment] spend check failed for {}: {}", guard.conversationId, e.toString());
+                verdict = AssignmentSpendGuard.Verdict.STOP;   // 判不了就不再花
+            }
+            if (verdict == AssignmentSpendGuard.Verdict.STOP) stop = ASSIGNMENT_CAP_REACHED;
+            else if (verdict == AssignmentSpendGuard.Verdict.STOP_READING && !guard.assignmentReadingClosed) {
+                guard.assignmentReadingClosed = true;
+                assignmentReadingStopped.add(guard.conversationId);
+                log.info("[Assignment] conv={} reached the per-run ceiling; reading closed", guard.conversationId);
+                messages.add(dev.langchain4j.data.message.UserMessage.from(
+                        com.checkba.service.assignment.AssignmentTexts.readingClosed()));
+            }
+        }
+        if (stop == null) return false;
+        log.info("[Assignment] conv={} stopped before round {}: {}", guard.conversationId, guard.llmRounds + 1, stop);
+        noteAssignmentFailure(guard, stop);
+        finishWithError(guard, projectId, userId, "Stream Error: assignment run stopped (" + stop + ")", executionLog,
+                LangText.of("交办运行已停止。", "The standing instruction run was stopped."));
+        return true;
     }
 
     /** 取走并清掉这条交办会话最近一次失败的提示键；没有记过返回 null。 */
@@ -2018,6 +2121,20 @@ public class AgentOrchestrator {
         if (standingRefusal != null) {
             return new ToolRegistry.ToolResult(standingRefusal, toolRegistry.resolve(toolName).orElse(null), true);
         }
+        // 第一级花费闸：到了单次上限，读取一律回一句白话（模型照常写完）
+        if (guard != null && guard.assignmentRun && guard.assignmentReadingClosed && ASSIGNMENT_READ_TOOLS.contains(toolName)) {
+            ToolRegistry.ToolResult closed = new ToolRegistry.ToolResult(com.checkba.service.assignment.AssignmentTexts.readingClosed(),
+                    toolRegistry.resolve(toolName).orElse(null), false);
+            guard.noteToolResult(toolName, closed.success());
+            return closed;
+        }
+        if (guard != null && guard.assignmentRun && assignmentRunFileExcluded(toolName, argsJson)) {
+            log.info("[Assignment] conv={} refused reading a file outside this run's file set", conversationId);
+            ToolRegistry.ToolResult outside = new ToolRegistry.ToolResult(assignmentRunOutOfSetRefusal(),
+                    toolRegistry.resolve(toolName).orElse(null), false);
+            guard.noteToolResult(toolName, outside.success());
+            return outside;
+        }
         boolean allowedTool = guard == null || !guard.assignmentRun || assignmentRunAllows(toolName, argsJson);
         if (guard != null && guard.assignmentRun && (!allowedTool
                 || !assignmentRunFileInMatter(toolName, argsJson, projectId))) {
@@ -2736,6 +2853,14 @@ public class AgentOrchestrator {
 
     /** 交办工具：本轮能不能设交办（项目类型、客户视角、客户端）；手工装配的测试里为 null，照常下发。 */
     private volatile com.checkba.service.ai.tools.AssignmentTools assignmentTools;
+
+    /** 交办运行中途的花费闸（dev-board#2509）；不在时（测试、服务器部署）不判。 */
+    private volatile AssignmentSpendGuard assignmentSpendGuard;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setAssignmentSpendGuard(AssignmentSpendGuard guard) {
+        this.assignmentSpendGuard = guard;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setAssignmentTools(com.checkba.service.ai.tools.AssignmentTools assignmentTools) {
@@ -5120,6 +5245,11 @@ public class AgentOrchestrator {
         if (guard.isCancelled()) {
             handleCancellation(guard, projectId, userId, executionLog);
             return;
+        }
+        // 交办运行的花费闸与轮数兜底（dev-board#2509）：判在发请求之前
+        if (assignmentRoundStopped(guard, messages, modelId, projectId, userId, executionLog)) return;
+        if (guard != null && guard.assignmentReadingClosed) {
+            visible = visible.stream().filter(spec -> !ASSIGNMENT_READ_TOOLS.contains(spec.name())).toList();
         }
         handler.armInactivityWatchdog(STREAM_FIRST_TOKEN_TIMEOUT_SECONDS, STREAM_INACTIVITY_TIMEOUT_SECONDS);
         // 埋点 ai.turn 的 rounds（dev-board#729 ⑥）：一条消息到底跑了几个 LLM 往返，

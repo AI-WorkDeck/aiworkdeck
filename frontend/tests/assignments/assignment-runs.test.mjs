@@ -14,24 +14,26 @@ const tick = () => new Promise(resolve => setImmediate(resolve))
 function mount(t, { lists, notices }) {
   // Once per test: the second mount in a test reuses the clock the first one set up.
   try { t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.now() }) } catch (_) { /* already on */ }
-  const listeners = new Map(), emitted = [], toasts = []
+  const listeners = new Map(), emitted = [], toasts = [], dismissedGroups = []
   const uni = { $on: (e, f) => listeners.set(e, f), $off: e => listeners.delete(e), $emit: (...a) => emitted.push(a) }
   const document = { hidden: false, addEventListener() {}, removeEventListener() {} }
   let listCalls = 0
   const request = async action => action === 'list' ? { notifications: notices() } : { unreadMessages: 0, unreadNotifications: 0, pending: 0 }
   const listAssignments = async () => lists[Math.min(listCalls++, lists.length - 1)]
   const names = ['messageCenterRequest', 'messageCenterIdentity', 'document', 'uni', 'ACCOUNT_CHANGED_EVENT', 'messageBadgeCount',
-    'listAssignments', 'takeNewAssignmentNotices', 'isFailedAssignmentNotice', 'showActionToast', 'isUnreadableAssignmentNotice', 'assignmentTriggerLabel']
+    'listAssignments', 'takeNewAssignmentNotices', 'isFailedAssignmentNotice', 'showActionToast', 'isUnreadableAssignmentNotice', 'assignmentTriggerLabel',
+    'dismissActionToasts']
   const methods = new Function(...names, source)(request, () => 'id', document, uni, 'account-changed', notice.messageBadgeCount,
     listAssignments, notice.takeNewAssignmentNotices, notice.isFailedAssignmentNotice, o => toasts.push(o),
-    notice.isUnreadableAssignmentNotice, notice.assignmentTriggerLabel)
+    notice.isUnreadableAssignmentNotice, notice.assignmentTriggerLabel,
+    group => { for (let i = toasts.length - 1; i >= 0; i--) if (toasts[i].group === group) { toasts[i].dismissed = true; dismissedGroups.push(group) } })
   const vm = { projectId: 3, hasNamedProject: true, assignmentsAvailable: true, assignmentsRunning: false, messageCenterUnread: null,
     $t: (k, p) => `${k}:${p ? p.title : ''}`, $refs: {}, isActiveOverviewInstance: () => true, opened: [] }
   for (const [key, value] of Object.entries(methods)) vm[key] = value.bind(vm)
   vm.openMessageCenterTab = options => vm.opened.push(options)
   vm.startMessageCenterBadge()
   t.after(() => vm.stopMessageCenterBadge())
-  return { vm, emitted, toasts, listeners, calls: () => listCalls }
+  return { vm, emitted, toasts, listeners, dismissedGroups, calls: () => listCalls }
 }
 
 test('a run in flight lights the entry and polls; when it ends the new entry is announced and opens on click', async t => {
@@ -108,7 +110,7 @@ test('new files waiting to settle: one notice per batch, the dot until the run s
   ]
   const f = mount(t, { lists, notices: () => [] })
   await tick()
-  assert.deepEqual(f.vm.assignmentsWaiting, { count: 1, names: ['被告答辩状.pdf'] })
+  assert.deepEqual(f.vm.assignmentsWaiting, { count: 1, names: ['被告答辩状.pdf'], allNames: ['被告答辩状.pdf'] })
   assert.equal(f.vm.assignmentsRunning, false)
   assert.equal(f.toasts.length, 1)
   assert.match(f.toasts[0].title, /^assignments\.notice\.waitingOne/)
@@ -248,4 +250,40 @@ test('opening a run from the list closes the list and opens its entry in the mes
   f.vm.openAssignmentEntry('41')
   assert.equal(f.vm.showAssignmentsDrawer, false)
   assert.deepEqual(f.vm.opened.at(-1), { noticeId: 'local:assignment:41' })
+})
+
+// 实走 W-a: a new file is announced even while another one is still waiting, and a waiting file is never announced twice.
+test('waiting files: each newly arrived file is announced once; a run finishing does not re-announce the one still waiting', async t => {
+  const waiting = (...names) => ({ id: 5, state: 'ACTIVE', trigger: { type: 'NEW_FILE' }, lastRun: null, waitingFiles: { count: names.length, names } })
+  const f = mount(t, { lists: [[waiting('质证意见.pdf')], [waiting('质证意见.pdf', '被告答辩状.pdf')],
+    [{ ...waiting('质证意见.pdf'), lastRun: { id: 9, status: 'QUEUED' } }], [waiting('质证意见.pdf')]], notices: () => [] })
+  await tick()
+  assert.equal(f.toasts.length, 1)
+  assert.match(f.toasts[0].title, /^assignments\.notice\.waitingOne/)
+  t.mock.timers.tick(4000); await tick()
+  assert.equal(f.toasts.length, 2, 'B arrived while A waits: announced')
+  assert.match(f.toasts[1].title, /^assignments\.notice\.waitingOne/)
+  t.mock.timers.tick(4000); await tick()   // a run starts for B
+  t.mock.timers.tick(5000); await tick(); await tick()   // the run ends; A is still waiting
+  assert.equal(f.toasts.length, 2, 'A is not announced again')
+})
+
+// 实走 X2 + review 16 F16-2: failures stay (sticky, one per batch); this feature's notices leave with the matter and
+// 查看 on a leftover one does nothing.
+test('failed entries: one sticky notice per batch; the notices go when the workbench stops and 查看 is then harmless', async t => {
+  const now = new Date(Date.now() + 1000).toISOString()
+  let entries = []
+  const f = mount(t, { lists: [[{ id: 5, lastRun: { id: 9, status: 'RUNNING' } }], [{ id: 5, lastRun: { id: 9, status: 'FAILED' } }]], notices: () => entries })
+  await tick()
+  const failed = n => ({ id: 'local:assignment:' + n, sourceId: 'assignment', kind: 'ASSIGNMENT_FAILED', title: '本月上限已到', createdAt: now, target: { projectId: 3, recordId: String(n) } })
+  entries = [failed(61), failed(62), failed(63)]
+  t.mock.timers.tick(5000); await tick(); await tick()
+  assert.equal(f.toasts.length, 1, f.toasts.map(x => x.title).join(' / '))
+  assert.match(f.toasts[0].title, /^assignments\.notice\.failedMany/)
+  assert.equal(f.toasts[0].sticky, true)
+  assert.equal(f.toasts[0].group, 'assignment')
+  f.vm.stopMessageCenterBadge()
+  assert.ok(f.toasts[0].dismissed, 'dismissed with the matter')
+  f.toasts[0].onTap()
+  assert.deepEqual(f.vm.opened, [], 'a leftover 查看 reaches nothing')
 })

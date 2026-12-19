@@ -137,9 +137,14 @@ public class FileReviewTools implements AgentToolComponent {
                     + "or omit folderPath to review the whole project.";
         }
         List<Item> items = new ArrayList<>();
+        // 交办运行只读这次运行给的那些文件（复审 16 R16-2）：不读 AI 助手文件（含以前的交办草稿）、脱敏恢复包与映射表
+        ToolContext runCtx = ToolContextHolder.get();
+        java.util.Set<Long> excludedSubtree = runCtx != null && com.checkba.service.ai.FileReadLedger.armed(runCtx.conversationId())
+                ? com.checkba.service.AiAssistantFiles.subtreeIds(projectId, projectFileRepository) : null;
         for (Map.Entry<String, ProjectFile> e : index) {
             ProjectFile f = e.getValue();
             if (Boolean.TRUE.equals(f.getIsFolder()) || "folder".equalsIgnoreCase(f.getFileType())) continue;
+            if (excludedSubtree != null && com.checkba.service.assignment.AssignmentRunFiles.excluded(f, excludedSubtree)) continue;
             if (scope != null && !e.getKey().startsWith(scope + "/")) continue;
             Item it = new Item(f, e.getKey());
             // 权限在调用线程上查（项目上下文是线程变量，工作线程上没有）
@@ -204,7 +209,12 @@ public class FileReviewTools implements AgentToolComponent {
         for (Item it : work) it.settle();
         // 交办运行记下每份读到没有（dev-board#2509：引擎据此写「依据文件」）；普通对话不记
         if (ctx != null) {
-            for (Item it : work) com.checkba.service.ai.FileReadLedger.record(ctx.conversationId(), it.file.getId(), it.unread == null);
+            for (Item it : work) {
+                com.checkba.service.ai.FileReadLedger.record(ctx.conversationId(), it.file.getId(),
+                        it.unread != null ? com.checkba.service.ai.FileReadLedger.Outcome.FAILED
+                                : it.truncated ? com.checkba.service.ai.FileReadLedger.Outcome.PARTIAL
+                                : com.checkba.service.ai.FileReadLedger.Outcome.READ);
+            }
         }
         List<Item> skipped = items.size() > MAX_FILES ? items.subList(MAX_FILES, items.size()) : List.of();
         return render(question.trim(), scope, total, work, skipped);

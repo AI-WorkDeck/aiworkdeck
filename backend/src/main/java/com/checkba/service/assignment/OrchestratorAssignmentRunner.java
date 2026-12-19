@@ -82,6 +82,11 @@ class OrchestratorAssignmentRunner implements AssignmentRunner {
     }
 
     @Override
+    public boolean stoppedReadingAtLimit(AssistantAssignmentRun run) {
+        return orchestrator.assignmentStoppedReading(run.getConversationId());
+    }
+
+    @Override
     public com.checkba.service.ai.FileReadLedger.Reads fileReads(AssistantAssignmentRun run) {
         return com.checkba.service.ai.FileReadLedger.of(run.getConversationId());
     }
@@ -153,6 +158,9 @@ class OrchestratorAssignmentRunner implements AssignmentRunner {
         if (AgentOrchestrator.ASSIGNMENT_MODEL_GONE.equals(failureKey)) {
             return Poll.failed(AssignmentTexts.MODEL_GONE, null);
         }
+        // 花费闸（dev-board#2509）：月上限在运行中途到了 / 轮数到了
+        if (AgentOrchestrator.ASSIGNMENT_CAP_REACHED.equals(failureKey)) return Poll.failed(AssignmentTexts.CAP_DURING_RUN, null);
+        if (AgentOrchestrator.ASSIGNMENT_TOO_MANY_STEPS.equals(failureKey)) return Poll.failed(AssignmentTexts.TOO_MANY_STEPS, null);
         return Poll.failed(AssignmentTexts.MODEL_ERROR, notice);
     }
 

@@ -88,6 +88,7 @@ export default {
     unreadableOne: "“{name}” okunamadı, bu yüzden işlenmedi",
     unreadableMany: "{count} dosya okunamadı ve işlenmedi",
     failed: "Kalıcı talimat tamamlanmadı: {title}",
+    failedMany: "{count} kalıcı talimat çalıştırması tamamlanmadı",
   },
   entry: {
     pending: "Bekliyor",
@@ -108,6 +109,7 @@ export default {
     remarksMore: "Daha fazla göster",
     remarksLess: "Daha az göster",
     decisionNote: "İki seçenek de özgün dosyaları değiştirmez; taslak AI Asistanı dosyalarında kalır.",
+    stoppedReading: "Bu çalıştırma harcama sınırına ulaştı ve tüm dosyaları okumadı.",
     loadFailed: "İçerik yüklenemedi.",
   },
 }
