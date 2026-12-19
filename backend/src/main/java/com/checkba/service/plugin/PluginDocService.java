@@ -42,9 +42,9 @@ import java.util.regex.Pattern;
 public class PluginDocService {
 
     public static final int MAX_DOCS_PER_PROJECT = 50;
-    public static final int MAX_ENTRIES_PER_DOC = 20_000;
-    public static final long MAX_CHARS_PER_DOC = 8_000_000L;
-    public static final long MAX_CHARS_PER_PROJECT = 64_000_000L;
+    public static final int MAX_ENTRIES_PER_DOC = 120_000;
+    public static final long MAX_CHARS_PER_DOC = 32_000_000L;
+    public static final long MAX_CHARS_PER_PROJECT = 128_000_000L;
     public static final int MAX_PATCH_ENTRIES = 500;
     public static final long MAX_PATCH_CHARS = 1_000_000L;
     /** 单值上限：MySQL TEXT 64 KB ÷ 中文 3 字节，留余量。 */

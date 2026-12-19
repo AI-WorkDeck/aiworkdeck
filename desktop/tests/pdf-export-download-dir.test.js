@@ -74,7 +74,7 @@ test('接线：will-download 用 exportDefaultPath 算默认路径并挂 done �
   assert.ok(handler, '截不到 will-download 监听器')
   assert.match(handler[0], /const sourceFilePath = nextExportSource\s*\n\s*nextExportSource = null/,
     '读取之后必须马上清空——否则下一次跟导出无关的下载会被上一次的目录带偏')
-  assert.match(handler[0], /exportDefaultPath\(\{ filename: item\.getFilename\(\), recoveryPath, sourceFilePath, downloadFolder \}\)/)
+  assert.match(handler[0], /exportDefaultPath\(\{ filename: item\.getFilename\(\), recoveryPath, sourceFilePath, downloadFolder, fallbackDir \}\)/)
   assert.match(handler[0], /reportDownloadDone\(item, webContents[,)]/)
   assert.match(CODE, /ipcMain\.handle\('fs:setNextExportSource'/)
   assert.doesNotMatch(CODE, /nextDownloadDir/, '旧的「渲染层截目录」接口要拆干净')
@@ -90,5 +90,16 @@ test('非 PDF 下载不沿用导出源目录（残留的源路径不能漏到别
   assert.strictEqual(
     exportDefaultPath({ filename: '合同.PDF', sourceFilePath: '/Users/a/案件/合同.docx' }),
     path.join('/Users/a/案件', '合同.PDF'),
+  )
+})
+
+test('插件导出未指定目录时，默认落在下载目录（避开项目数据室，不触发版本 1 脏标）', () => {
+  assert.strictEqual(
+    exportDefaultPath({ filename: '并购尽调.xlsx', fallbackDir: '/Users/lawyer/Downloads' }, path.posix),
+    '/Users/lawyer/Downloads/并购尽调.xlsx',
+  )
+  assert.strictEqual(
+    exportDefaultPath({ filename: '并购尽调.xlsx', downloadFolder: { dir: '/Users/lawyer/Custom', filename: '并购尽调.xlsx' }, fallbackDir: '/Users/lawyer/Downloads' }, path.posix),
+    '/Users/lawyer/Custom/并购尽调.xlsx',
   )
 })

@@ -12,6 +12,8 @@ import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import lombok.Getter;
 import lombok.Setter;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
 
@@ -49,9 +51,15 @@ public class ExtractionFile {
     @Column(length = 16, nullable = false)
     private String status = QUEUED;
 
-    /** 这份文件要答的列 id（逗号分隔；锁定跳过的列不在内）。30 列 × 64 字以内。 */
-    @Column(name = "column_ids", length = 2048)
+    /** 这份文件要答的列 id（逗号分隔；锁定跳过的列不在内）。最多 50 列 × 64 字。 */
+    @JdbcTypeCode(SqlTypes.LONGVARCHAR)
+    @Column(name = "column_ids", columnDefinition = "TEXT")
     private String columnIds;
+
+    /** 文件组成员 id 清单（逗号分隔，按主合同→补充协议顺序；单文件行为 null）。 */
+    @JdbcTypeCode(SqlTypes.LONGVARCHAR)
+    @Column(name = "group_file_ids", columnDefinition = "TEXT")
+    private String groupFileIds;
 
     @Column(name = "chars_total", nullable = false)
     private long charsTotal;

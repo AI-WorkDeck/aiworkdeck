@@ -23,6 +23,7 @@ function fakeApi(overrides = {}) {
     cancelExtractRun: rec('cancelExtractRun', {}),
     resumeExtractRun: rec('resumeExtractRun', {}),
     getExtractPassage: rec('getExtractPassage', { before: 'a', match: 'b', after: 'c' }),
+    parseExtractDrl: rec('parseExtractDrl', { columns: [{ title: 'C1', prompt: 'Q1', type: 'text' }], sourceName: 'drl.docx', truncated: false }),
     getPluginAiStatus: rec('getPluginAiStatus', { ready: true, channel: 'platform' }),
   }
   for (const [k, v] of Object.entries(overrides)) api[k] = rec(k, v)
@@ -149,4 +150,19 @@ test('ai.signIn 就地登录并回 {connected}', async () => {
   const { api } = fakeApi()
   assert.deepEqual(await bridge({ api, signIn: true }).b.request('ai.signIn', {}), { ok: true, result: { connected: true } })
   assert.deepEqual(await bridge({ api, signIn: false }).b.request('ai.signIn', {}), { ok: true, result: { connected: false } })
+})
+
+test('extract.parseDrl 与 fileGroups/dependencyValues 参数校验及转发', async () => {
+  const { api, calls } = fakeApi()
+  const { b } = bridge({ api })
+  assert.equal((await b.request('extract.parseDrl', {})).error.code, 'invalid_params')
+  const okDrl = await b.request('extract.parseDrl', { fileId: '7', language: 'zh-CN', maxColumns: 20, pluginId: 'evil', projectId: 999 })
+  assert.equal(okDrl.ok, true)
+  assert.deepEqual(calls[0], ['parseExtractDrl', 'tabular-review', 5, { fileId: '7', language: 'zh-CN', maxColumns: 20 }])
+
+  calls.length = 0
+  assert.equal((await b.request('extract.start', { tableId: 't1', files: ['1'], columns: [{ id: 'c1' }], fileGroups: [] })).error.code, 'invalid_params')
+  const okStart = await b.request('extract.start', { tableId: 't1', files: ['1'], columns: [{ id: 'c1' }], language: 'zh-CN', fileGroups: { '1': ['1', '2'] }, dependencyValues: { '1': { c0: { basis: 'clause', text: 'PRC' } } } })
+  assert.equal(okStart.ok, true)
+  assert.deepEqual(calls[0][3].fileGroups, { '1': ['1', '2'] })
 })

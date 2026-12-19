@@ -119,6 +119,14 @@ public class ExtractionController {
         return handle(sessionId, pluginId, projectId, false, true, userId -> service.passage(pluginId, projectId, body));
     }
 
+    /** extract.parseDrl（dev-board#2556）：从尽调清单解析建议列。闸门同 extract.start（写权限、file_read + ai），计入 docs.* 配额。 */
+    @PostMapping(BASE + "/parse-drl")
+    public ResponseEntity<Map<String, Object>> parseDrl(@PathVariable String pluginId, @PathVariable Long projectId,
+                                                        @RequestBody(required = false) Map<String, Object> body,
+                                                        @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        return handle(sessionId, pluginId, projectId, true, true, userId -> service.parseDrl(pluginId, projectId, userId, body));
+    }
+
     /** ai.status：不需要项目；只查插件启用与 ai 权限。 */
     @GetMapping("/api/plugins/{pluginId}/ai/status")
     public ResponseEntity<Map<String, Object>> aiStatus(@PathVariable String pluginId,

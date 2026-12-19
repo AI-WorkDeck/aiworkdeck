@@ -40,8 +40,13 @@ public final class AnswerReconciler {
     private AnswerReconciler() {
     }
 
-    /** 一条核验过的引文。start/end 是原文里的区间。 */
-    public record Quote(String text, String locatorQuote, int occurrence, Integer page, int window, int start, int end) {}
+    /** 一条核验过的引文。start/end 是原文里的区间；多文件组时另带所属成员文件信息。 */
+    public record Quote(String text, String locatorQuote, int occurrence, Integer page, int window, int start, int end,
+                        Long fileId, String fileName, String locatorType) {
+        public Quote(String text, String locatorQuote, int occurrence, Integer page, int window, int start, int end) {
+            this(text, locatorQuote, occurrence, page, window, start, end, null, null, null);
+        }
+    }
 
     /**
      * 一个窗口对一列的候选答案。originals 是被修改的原条款引文（只在 amends/amended 时有，且已核验为与修改条款不同的另一段原文）；
@@ -140,7 +145,8 @@ public final class AnswerReconciler {
     }
 
     static Quote quote(QuoteVerifier.Match m, int window) {
-        return new Quote(m.text(), m.locatorQuote(), m.occurrence(), m.page(), window, m.start(), m.end());
+        return new Quote(m.text(), m.locatorQuote(), m.occurrence(), m.page(), window, m.start(), m.end(),
+                m.fileId(), m.fileName(), m.locatorType());
     }
 
     /**
@@ -549,12 +555,16 @@ public final class AnswerReconciler {
                 for (Quote qt : cand.quotes()) {
                     String id = "q" + (quoteIds.size() + 1);
                     quoteIds.put(id, qt);
-                    sb.append("    [").append(id).append("] \"").append(qt.text().replace('\n', ' ')).append("\"\n");
+                    sb.append("    [").append(id).append("]");
+                    if (qt.fileName() != null) sb.append(" (file: ").append(ExtractionPrompts.oneLine(qt.fileName(), 120)).append(')');
+                    sb.append(" \"").append(qt.text().replace('\n', ' ')).append("\"\n");
                 }
                 for (Quote qt : cand.originals()) {
                     String id = "q" + (quoteIds.size() + 1);
                     quoteIds.put(id, qt);
-                    sb.append("    [").append(id).append("] (wording before the change) \"").append(qt.text().replace('\n', ' ')).append("\"\n");
+                    sb.append("    [").append(id).append("] (wording before the change");
+                    if (qt.fileName() != null) sb.append(", file: ").append(ExtractionPrompts.oneLine(qt.fileName(), 120));
+                    sb.append(") \"").append(qt.text().replace('\n', ' ')).append("\"\n");
                 }
                 if (cand.quotes().isEmpty()) sb.append("    (no verified quote)\n");
             }
@@ -676,12 +686,16 @@ public final class AnswerReconciler {
 
     public static Map<String, Object> quoteMap(Quote q, String locatorType) {
         Map<String, Object> loc = new LinkedHashMap<>();
-        loc.put("type", locatorType);
+        loc.put("type", q.locatorType() != null ? q.locatorType() : locatorType);
         if (q.page() != null) loc.put("page", q.page());
+        if (q.fileId() != null) loc.put("fileId", String.valueOf(q.fileId()));
+        if (q.fileName() != null) loc.put("fileName", q.fileName());
         loc.put("quote", q.locatorQuote());
         loc.put("occurrence", q.occurrence());
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("text", q.text());
+        if (q.fileId() != null) m.put("fileId", String.valueOf(q.fileId()));
+        if (q.fileName() != null) m.put("fileName", q.fileName());
         m.put("locator", loc);
         m.put("window", q.window());
         return m;
