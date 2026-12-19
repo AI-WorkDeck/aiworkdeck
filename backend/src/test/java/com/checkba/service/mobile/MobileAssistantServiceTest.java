@@ -582,7 +582,8 @@ class MobileAssistantServiceTest {
     // dev-board#2529: "今天有啥事" must be answered from the account's own calendar mirror, in the calendar's zone.
     Map<String,Object> task(String id,LocalDate date,String time,String status,String title) {
         var row=new HashMap<String,Object>(Map.of("projectKey",key,"taskId",id,"title",title,"dueDate",date.toString(),"status",status));
-        if(time!=null) row.put("dueTime",time);return row;
+        if(time!=null) row.put("dueTime",time);
+        return row;
     }
     void syncCalendar(Long owner,String deviceId,String zone,List<Map<String,Object>> tasks) {
         desktopTx(()->calendar.settings(owner,true,MobileCalendarService.CONSENT_VERSION));
