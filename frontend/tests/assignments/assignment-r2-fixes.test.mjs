@@ -17,7 +17,7 @@ import errors from '../../src/locales/zh-CN/errors.js'
 
 const require = createRequire(import.meta.url)
 const { JSDOM } = require('jsdom')
-const { parse } = require('@vue/compiler-sfc')
+const { parse, compileScript } = require('@vue/compiler-sfc')
 const dom = new JSDOM('<!doctype html><body></body>', { url: 'http://localhost' })
 for (const key of ['window', 'document', 'Document', 'Element', 'Node', 'HTMLElement', 'SVGElement']) globalThis[key] = dom.window[key]
 const Vue = require('vue/dist/vue.cjs.js')
@@ -218,4 +218,108 @@ test('Defect 9: ChatInterface header separates title row from utility bar so tit
   assert.match(chatSrc, /chat-header-title-row/, 'ChatInterface header has a dedicated title row')
   assert.match(chatSrc, /chat-header-tools-row/, 'ChatInterface header has a dedicated utility row')
   assert.match(chatSrc, /assignments\.header\.tooltip/, '交办 button uses a descriptive tooltip')
+})
+
+test('SF-1 (frontend): ALREADY_HANDLED clears speculative answer instead of stamping confirmed/cancelled', () => {
+  const chatSrc = read('components/ChatInterface.vue')
+  const start = chatSrc.indexOf('const res = await confirmAssignmentCard(')
+  assert.ok(start > 0)
+  const block = chatSrc.slice(start, start + 1400)
+  assert.match(block, /res\s*&&\s*res\.status\s*===\s*['"]ALREADY_HANDLED['"]/, 'must branch explicitly on ALREADY_HANDLED')
+  assert.match(block, /ALREADY_HANDLED[\s\S]{0,220}targetQuestion\.answer\s*=\s*null/, 'ALREADY_HANDLED must clear speculative answer instead of leaving confirmed/cancelled stamped')
+})
+
+test('SF-2: markAnsweredQuestions preserves confirmed/cancelled on reload even with later USER messages and does not default unrelated assistant text to confirmed', () => {
+  const chatSrc = read('components/ChatInterface.vue')
+  const start = chatSrc.indexOf('const markAnsweredQuestions = () => {')
+  assert.ok(start > 0, 'cannot find markAnsweredQuestions in ChatInterface.vue')
+  const end = chatSrc.indexOf('\n    // 历史分页', start)
+  assert.ok(end > start)
+  const fnSource = chatSrc.slice(start, end)
+  const makeRunner = (bubblesArr) => {
+    const bubbles = { value: bubblesArr }
+    const fn = new Function('bubbles', 'parseAskUserAnswer', `${fnSource}\nreturn markAnsweredQuestions`)(
+      bubbles,
+      () => null
+    )
+    fn()
+    return bubbles.value
+  }
+
+  // Case A: confirmed card followed by deterministic reply AND a subsequent USER + ASSISTANT turn
+  const confirmedThread = makeRunner([
+    { role: 'USER', content: '以后有新文件就先出摘要' },
+    { role: 'ASSISTANT', content: '', question: { kind: 'ask_user', id: 'ask-1', confirmKind: 'assignment', options: ['确认', '取消'], answered: false, answer: null } },
+    { role: 'ASSISTANT', content: '交办已设好：以后每有新文件进入本项目，我先出摘要。' },
+    { role: 'USER', content: '好的，顺便帮我看下起诉状' },
+    { role: 'ASSISTANT', content: '起诉状的主要诉请如下……' },
+  ])
+  assert.equal(confirmedThread[1].question.answered, true)
+  assert.deepEqual(confirmedThread[1].question.answer, { selected: ['确认'], other: '' })
+
+  // Case B: cancelled card followed by deterministic cancel reply AND a subsequent USER turn
+  const cancelledThread = makeRunner([
+    { role: 'ASSISTANT', content: '', question: { kind: 'ask_user', id: 'ask-2', confirmKind: 'assignment', options: ['确认', '取消'], answered: false, answer: null } },
+    { role: 'ASSISTANT', content: '好的，已取消设置这条交办。' },
+    { role: 'USER', content: '换个话题' },
+  ])
+  assert.equal(cancelledThread[0].question.answered, true)
+  assert.deepEqual(cancelledThread[0].question.answer, { selected: ['取消'], other: '' })
+
+  // Case C: unrelated assistant bubble right after card (neither confirmed nor cancelled prefix) must NOT default to confirmed
+  const unrelatedThread = makeRunner([
+    { role: 'ASSISTANT', content: '', question: { kind: 'ask_user', id: 'ask-3', confirmKind: 'assignment', options: ['确认', '取消'], answered: false, answer: null } },
+    { role: 'ASSISTANT', content: '网络波动，请稍后再试。' },
+  ])
+  assert.equal(unrelatedThread[0].question.answer, null, 'unrelated assistant text must not default to options[0] (confirmed)')
+})
+
+test('SF-3: QuestionCard suppresses redundant 已回答 badge on confirmed/cancelled cards while keeping it when bypassed', t => {
+  const sfc = parse(read('components/AgentMessage/QuestionCard.vue')).descriptor
+  const compiled = compileScript(sfc, { id: 'sf3-qcard-test', inlineTemplate: true }).content
+    .replace(/^import \{([^}]*)\} from ['"]vue['"]$/gm, (_, names) => `const {${names.replace(/ as /g, ': ')}} = Vue`)
+    .replace(/^import .*$/gm, '')
+    .replace('export default', 'return')
+  const Card = new Function('Vue', 'MarkdownPreview', 'humanizeToolNames', compiled)(
+    Vue, { props: ['content'], template: '<div class="md">{{ content }}</div>' }, s => s
+  )
+  const mountCard = (props) => {
+    const host = document.createElement('div'); document.body.append(host)
+    const app = Vue.createApp({ render: () => Vue.h(Card, props) })
+    app.config.globalProperties.$t = key => ({
+      'chat.questionTitle': '待你确认',
+      'chat.answeredBadge': '已回答',
+      'assignments.confirmCard.confirmed': '已确认',
+      'assignments.confirmCard.cancelled': '已取消',
+    }[key] || key)
+    app.mount(host)
+    t.after(() => { app.unmount(); host.remove() })
+    return host
+  }
+
+  // Confirmed card: single clean ✓ 已确认 pill, NO redundant .q-badge (已回答)
+  const confirmed = mountCard({
+    kind: 'ask_user', header: '交办', text: '新文件进入时出摘要', options: ['确认', '取消'],
+    allowOther: false, confirmKind: 'assignment', actionable: false, answered: true,
+    answer: { selected: ['确认'], other: '' },
+  })
+  assert.equal(confirmed.querySelector('.q-badge'), null, 'confirmed card must not render redundant 已回答 badge')
+  assert.match(confirmed.querySelector('.q-confirm-locked')?.textContent || '', /已确认/)
+
+  // Cancelled card: single clean 已取消 pill, NO redundant .q-badge
+  const cancelled = mountCard({
+    kind: 'ask_user', header: '交办', text: '新文件进入时出摘要', options: ['确认', '取消'],
+    allowOther: false, confirmKind: 'assignment', actionable: false, answered: true,
+    answer: { selected: ['取消'], other: '' },
+  })
+  assert.equal(cancelled.querySelector('.q-badge'), null, 'cancelled card must not render redundant 已回答 badge')
+  assert.match(cancelled.querySelector('.q-confirm-locked')?.textContent || '', /已取消/)
+
+  // Bypassed card (answered without clicking either button): retains 已回答 badge cleanly
+  const bypassed = mountCard({
+    kind: 'ask_user', header: '交办', text: '新文件进入时出摘要', options: ['确认', '取消'],
+    allowOther: false, confirmKind: 'assignment', actionable: false, answered: true,
+    answer: null,
+  })
+  assert.ok(bypassed.querySelector('.q-badge'), 'bypassed confirmation card retains 已回答 badge')
 })

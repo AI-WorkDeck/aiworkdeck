@@ -4,9 +4,11 @@ package com.checkba.service.assignment;
 
 import com.checkba.controller.AssignmentController;
 import com.checkba.controller.AuthController;
+import com.checkba.model.entity.AgentInboxItem;
 import com.checkba.model.entity.AssistantAssignment;
 import com.checkba.model.entity.AssistantAssignmentRun;
 import com.checkba.model.entity.ProjectFile;
+import com.checkba.repository.AgentInboxItemRepository;
 import com.checkba.repository.AssistantAssignmentRepository;
 import com.checkba.repository.AssistantAssignmentRunRepository;
 import com.checkba.repository.AssistantAssignmentSeenFileRepository;
@@ -29,9 +31,12 @@ import org.mockito.MockedStatic;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -114,6 +119,39 @@ class AssignmentR2FixesTest {
         assertTrue(q.toMarkup().contains("confirm=\"assignment\""), q.toMarkup());
     }
 
+    private AgentInboxService realInboxService(Map<String, AgentInboxItem> table) {
+        AgentInboxItemRepository repo = mock(AgentInboxItemRepository.class);
+        when(repo.save(any())).thenAnswer(inv -> {
+            AgentInboxItem item = inv.getArgument(0);
+            table.put(item.getId(), item);
+            return item;
+        });
+        when(repo.findByRunIdAndState(anyString(), anyString())).thenAnswer(inv -> table.values().stream()
+                .filter(i -> Objects.equals(i.getRunId(), inv.getArgument(0))
+                        && Objects.equals(i.getState(), inv.getArgument(1)))
+                .toList());
+        when(repo.findByConversationIdOrderByPositionAscCreatedAtAsc(anyString())).thenAnswer(inv -> table.values().stream()
+                .filter(i -> Objects.equals(i.getConversationId(), inv.getArgument(0)))
+                .toList());
+        AgentRunStateService states = mock(AgentRunStateService.class);
+        return new AgentInboxService(repo, mock(SseEmitterService.class), states);
+    }
+
+    private static AgentInboxItem appliedRow(String id, String convId, String runId, Long projectId, Long userId) {
+        AgentInboxItem row = new AgentInboxItem();
+        row.setId(id);
+        row.setConversationId(convId);
+        row.setRunId(runId);
+        row.setProjectId(projectId);
+        row.setUserId(userId);
+        row.setState(AgentInboxService.APPLIED);
+        row.setAppliedSequence(1L);
+        row.setRequestJson("{}");
+        row.setCreatedAt(LocalDateTime.of(2026, 12, 19, 21, 55, 0));
+        row.setUpdatedAt(LocalDateTime.of(2026, 12, 19, 21, 55, 0));
+        return row;
+    }
+
     @Test
     void defect3_confirmCardEndpointSavesOrCancelsDeterministicallyAndIdempotently() {
         AssistantAssignmentRepository assignments = mock(AssistantAssignmentRepository.class);
@@ -134,15 +172,17 @@ class AssignmentR2FixesTest {
         AssignmentService service = new AssignmentService(assignments, runs, members,
                 mock(ProjectRepository.class), mock(ProjectFileRepository.class),
                 mock(AssistantAssignmentSeenFileRepository.class), cost);
-        AgentInboxService inbox = mock(AgentInboxService.class);
+        Map<String, AgentInboxItem> inboxTable = new LinkedHashMap<>();
+        inboxTable.put("row-1", appliedRow("row-1", "conv-1", "run-1", 7L, 3L));
+        inboxTable.put("row-2", appliedRow("row-2", "conv-2", "run-2", 7L, 3L));
+        AgentInboxService inbox = realInboxService(inboxTable);
         ProjectAiMessageService messages = mock(ProjectAiMessageService.class);
         AgentRunStateService runState = mock(AgentRunStateService.class);
         SseEmitterService sse = mock(SseEmitterService.class);
 
         String args = "{\"title\":\"新文件摘要与风险清单\",\"instruction\":\"先出摘要和风险清单\",\"triggerType\":\"NEW_FILE\"}";
-        when(inbox.takePendingCallByQuestionId("conv-1", 7L, 3L, "ask-1"))
-                .thenReturn(new AgentInboxService.PendingCall("create_assignment", args))
-                .thenReturn(null); // second click must be idempotent / no-op
+        inbox.rememberPendingCall("run-1", "ask-1", new AgentInboxService.PendingCall(AssignmentConfirmation.TOOL, args));
+        inbox.rememberPendingCall("run-2", "ask-2", new AgentInboxService.PendingCall(AssignmentConfirmation.TOOL, args));
 
         AssignmentController controller = new AssignmentController(service, cost);
         controller.setConfirmCardDeps(inbox, messages, runState, sse);
@@ -176,9 +216,7 @@ class AssignmentR2FixesTest {
             assertEquals("ALREADY_HANDLED", dupData.get("status"));
             verify(assignments, times(1)).save(any());
 
-            // Cancel path creates nothing
-            when(inbox.takePendingCallByQuestionId("conv-2", 7L, 3L, "ask-2"))
-                    .thenReturn(new AgentInboxService.PendingCall("create_assignment", args));
+            // Cancel path creates nothing and clears pending call
             var cancelResp = controller.confirmCard(Map.of(
                     "conversationId", "conv-2",
                     "projectId", 7L,
@@ -190,6 +228,106 @@ class AssignmentR2FixesTest {
             assertEquals("CANCELLED", cancelData.get("status"));
             assertNull(cancelData.get("assignment"));
             verify(assignments, times(1)).save(any());
+        }
+    }
+
+    @Test
+    void sf1_realAgentInboxServiceRejectsCrossUserCrossProjectAndWrongToolWithoutConsuming() {
+        Map<String, AgentInboxItem> inboxTable = new LinkedHashMap<>();
+        inboxTable.put("row-assign", appliedRow("row-assign", "conv-a", "run-a", 7L, 3L));
+        inboxTable.put("row-trash", appliedRow("row-trash", "conv-t", "run-t", 7L, 3L));
+        AgentInboxService inbox = realInboxService(inboxTable);
+
+        String assignArgs = "{\"title\":\"新文件摘要\",\"instruction\":\"出摘要\",\"triggerType\":\"NEW_FILE\"}";
+        inbox.rememberPendingCall("run-a", "ask-a", new AgentInboxService.PendingCall(AssignmentConfirmation.TOOL, assignArgs));
+        inbox.rememberPendingCall("run-t", "ask-t", new AgentInboxService.PendingCall("move_to_trash", "{\"fileIds\":[9]}"));
+
+        // Cross-user and cross-project attempts return null and preserve the pending call
+        assertNull(inbox.takePendingCallByQuestionId("conv-a", 7L, 999L, "ask-a", AssignmentConfirmation.TOOL));
+        assertNull(inbox.takePendingCallByQuestionId("conv-a", 888L, 3L, "ask-a", AssignmentConfirmation.TOOL));
+
+        // Wrong tool throws BEFORE consuming _pendingCall, so the real tool can still claim it
+        assertThrows(IllegalArgumentException.class, () ->
+                inbox.takePendingCallByQuestionId("conv-t", 7L, 3L, "ask-t", AssignmentConfirmation.TOOL));
+        AgentInboxService.PendingCall trashCall = inbox.takePendingCallByQuestionId("conv-t", 7L, 3L, "ask-t", "move_to_trash");
+        assertNotNull(trashCall, "wrong-tool check must not destroy another tool's pending confirmation");
+        assertEquals("move_to_trash", trashCall.tool());
+
+        // Real owner/project/tool still claims the assignment pending call cleanly
+        AgentInboxService.PendingCall assignCall = inbox.takePendingCallByQuestionId("conv-a", 7L, 3L, "ask-a", AssignmentConfirmation.TOOL);
+        assertNotNull(assignCall);
+        assertEquals(AssignmentConfirmation.TOOL, assignCall.tool());
+        assertNull(inbox.takePendingCallByQuestionId("conv-a", 7L, 3L, "ask-a", AssignmentConfirmation.TOOL));
+    }
+
+    @Test
+    void sf1_confirmCardPreservesPendingCallWhenCreateFailsSoRetrySucceeds() {
+        AssistantAssignmentRepository assignments = mock(AssistantAssignmentRepository.class);
+        AssistantAssignmentRunRepository runs = mock(AssistantAssignmentRunRepository.class);
+        ProjectMemberService members = mock(ProjectMemberService.class);
+        when(members.hasReadPermission(7L, 3L)).thenReturn(true);
+        when(members.isClient(7L, 3L)).thenReturn(false);
+        AssignmentCost cost = mock(AssignmentCost.class);
+        when(cost.accountCurrency()).thenReturn("USD");
+        when(cost.defaultCapCents("USD")).thenReturn(500L);
+        when(cost.monthSpent(any(), any())).thenReturn(new AssignmentCost.Money(0, "USD", false, false));
+        AtomicInteger attempts = new AtomicInteger();
+        when(assignments.save(any())).thenAnswer(inv -> {
+            if (attempts.incrementAndGet() == 1) {
+                throw new RuntimeException("transient database busy");
+            }
+            AssistantAssignment a = inv.getArgument(0);
+            a.setId(55L);
+            return a;
+        });
+
+        AssignmentService service = new AssignmentService(assignments, runs, members,
+                mock(ProjectRepository.class), mock(ProjectFileRepository.class),
+                mock(AssistantAssignmentSeenFileRepository.class), cost);
+        Map<String, AgentInboxItem> inboxTable = new LinkedHashMap<>();
+        inboxTable.put("row-retry", appliedRow("row-retry", "conv-r", "run-r", 7L, 3L));
+        AgentInboxService inbox = realInboxService(inboxTable);
+        String args = "{\"title\":\"新文件摘要\",\"instruction\":\"出摘要\",\"triggerType\":\"NEW_FILE\"}";
+        inbox.rememberPendingCall("run-r", "ask-r", new AgentInboxService.PendingCall(AssignmentConfirmation.TOOL, args));
+
+        AssignmentController controller = new AssignmentController(service, cost);
+        controller.setConfirmCardDeps(inbox, mock(ProjectAiMessageService.class),
+                mock(AgentRunStateService.class), mock(SseEmitterService.class));
+
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("s1")).thenReturn(3L);
+
+            // First click fails transiently inside assignments.create(...)
+            assertThrows(RuntimeException.class, () -> controller.confirmCard(Map.of(
+                    "conversationId", "conv-r",
+                    "projectId", 7L,
+                    "questionId", "ask-r",
+                    "decision", "CONFIRM"
+            ), "s1"));
+
+            // Retry MUST still find _pendingCall intact and persist the assignment (not ALREADY_HANDLED)
+            var retryResp = controller.confirmCard(Map.of(
+                    "conversationId", "conv-r",
+                    "projectId", 7L,
+                    "questionId", "ask-r",
+                    "decision", "CONFIRM"
+            ), "s1");
+            @SuppressWarnings("unchecked")
+            Map<String, Object> retryData = (Map<String, Object>) retryResp.getBody().get("data");
+            assertEquals("CONFIRMED", retryData.get("status"));
+            assertNotNull(retryData.get("assignment"));
+            verify(assignments, times(2)).save(any());
+
+            // Subsequent click after true persistence returns ALREADY_HANDLED
+            var afterResp = controller.confirmCard(Map.of(
+                    "conversationId", "conv-r",
+                    "projectId", 7L,
+                    "questionId", "ask-r",
+                    "decision", "CONFIRM"
+            ), "s1");
+            @SuppressWarnings("unchecked")
+            Map<String, Object> afterData = (Map<String, Object>) afterResp.getBody().get("data");
+            assertEquals("ALREADY_HANDLED", afterData.get("status"));
         }
     }
 

@@ -157,18 +157,16 @@ public class AssignmentController {
         if (inboxService == null) {
             throw new IllegalStateException(LangText.of("确认服务未就绪", "Confirmation service is unavailable"));
         }
-        AgentInboxService.PendingCall pending = inboxService.takePendingCallByQuestionId(conversationId, projectId, userId, questionId);
-        if (pending == null) {
-            Map<String, Object> already = new LinkedHashMap<>();
-            already.put("status", "ALREADY_HANDLED");
-            already.put("assignment", null);
-            already.put("reply", null);
-            return ok(already);
-        }
-        if (!AssignmentConfirmation.TOOL.equals(pending.tool())) {
-            throw new IllegalArgumentException(LangText.of("这条确认不是交办设置", "This confirmation is not a standing instruction"));
-        }
         if ("CANCEL".equals(decision)) {
+            AgentInboxService.PendingCall pending = inboxService.takePendingCallByQuestionId(
+                    conversationId, projectId, userId, questionId, AssignmentConfirmation.TOOL);
+            if (pending == null) {
+                Map<String, Object> already = new LinkedHashMap<>();
+                already.put("status", "ALREADY_HANDLED");
+                already.put("assignment", null);
+                already.put("reply", null);
+                return ok(already);
+            }
             String reply = AssignmentTools.cancellationSentence();
             if (messageService != null) {
                 messageService.saveMessage(String.valueOf(projectId), userId, conversationId, "ASSISTANT", reply);
@@ -183,8 +181,19 @@ public class AssignmentController {
             out.put("decisionLabel", LangText.of("取消", "Cancel"));
             return ok(out);
         }
-        AssignmentDraft draft = AssignmentDraft.fromArgsJson(pending.argsJson()).validate();
-        AssistantAssignment created = assignments.create(draft, projectId, userId, conversationId, modelId, LangText.localeCode());
+        AssistantAssignment created = inboxService.consumePendingCallByQuestionId(
+                conversationId, projectId, userId, questionId, AssignmentConfirmation.TOOL,
+                pending -> {
+                    AssignmentDraft draft = AssignmentDraft.fromArgsJson(pending.argsJson()).validate();
+                    return assignments.create(draft, projectId, userId, conversationId, modelId, LangText.localeCode());
+                });
+        if (created == null) {
+            Map<String, Object> already = new LinkedHashMap<>();
+            already.put("status", "ALREADY_HANDLED");
+            already.put("assignment", null);
+            already.put("reply", null);
+            return ok(already);
+        }
         String reply = AssignmentTools.confirmationSentence(created);
         if (messageService != null) {
             messageService.saveMessage(String.valueOf(projectId), userId, conversationId, "ASSISTANT", reply);

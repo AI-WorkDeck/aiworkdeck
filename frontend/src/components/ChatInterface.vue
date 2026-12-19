@@ -3976,13 +3976,30 @@ export default {
     // 只写 answered（历史态徽标），不靠它控制可操作性——那条链仍是 RootBubble 的
     // isLatest（仅最新一条助手消息可操作）。两者一致：真正未答的那一问必然是末条。
     const markAnsweredQuestions = () => {
+       const ASSIGN_CONFIRMED_RE = /^交办已设好[：:]|^Standing instruction set:/i
+       const ASSIGN_CANCELLED_RE = /^好的，已取消设置这条交办|^Okay,\s*I(?:'ve| have)?\s+cancelled/i
        let seenLaterUser = false
        let nextUser = null
-       let seenLaterAssistant = false
-       let nextAssistant = null
        for (let i = bubbles.value.length - 1; i >= 0; i--) {
           const b = bubbles.value[i]
           if (b.role === 'USER') { seenLaterUser = true; nextUser = b; continue }
+          if (b.question && b.question.confirmKind === 'assignment') {
+             // Round-2 P0 (SF-2): inspect the immediately following bubble FIRST for explicit
+             // confirmed/cancelled reply prefix regardless of later USER messages in the thread.
+             const immediateNext = bubbles.value[i + 1]
+             if (immediateNext && immediateNext.role === 'ASSISTANT') {
+                const nextText = String(immediateNext.content || '').trim()
+                const matchedConfirmed = ASSIGN_CONFIRMED_RE.test(nextText)
+                const matchedCancelled = ASSIGN_CANCELLED_RE.test(nextText)
+                if (matchedConfirmed || matchedCancelled) {
+                   b.question.answered = true
+                   if (!b.question.answer && Array.isArray(b.question.options) && b.question.options.length >= 2) {
+                      b.question.answer = { selected: [matchedCancelled ? b.question.options[1] : b.question.options[0]], other: '' }
+                   }
+                   continue
+                }
+             }
+          }
           if (b.question && seenLaterUser) {
              b.question.answered = true
              // ask_user（dev-board#868）：紧跟着的那条用户消息就是回答，读回「当时选了什么」
@@ -3993,15 +4010,7 @@ export default {
                    b.question.answer = { selected: parsed.selected, other: parsed.other }
                 }
              }
-          } else if (b.question && b.question.confirmKind === 'assignment' && seenLaterAssistant) {
-             // Round-2 P0: deterministic confirmation card appends assistant reply directly (no noisy user bubble)
-             b.question.answered = true
-             if (!b.question.answer && Array.isArray(b.question.options) && b.question.options.length >= 2) {
-                const cancelled = /^好的，已取消设置这条交办|^Okay,\s*I(?:'ve| have)?\s+cancelled/i.test(String(nextAssistant?.content || '').trim())
-                b.question.answer = { selected: [cancelled ? b.question.options[1] : b.question.options[0]], other: '' }
-             }
           }
-          if (b.role === 'ASSISTANT') { seenLaterAssistant = true; nextAssistant = b }
        }
     }
 
@@ -5764,6 +5773,15 @@ export default {
                       decision,
                       modelId: currentModelId.value || undefined
                    })
+                   if (res && res.status === 'ALREADY_HANDLED') {
+                      if (targetQuestion) {
+                         targetQuestion.answered = true
+                         targetQuestion.answer = null
+                      }
+                      uni.$emit('awd:assignments-changed', { projectId: props.projectId })
+                      emit('refresh-history')
+                      return
+                   }
                    if (res && res.reply) {
                       bubbles.value.push({
                          id: 'assign-confirm-' + Date.now(),

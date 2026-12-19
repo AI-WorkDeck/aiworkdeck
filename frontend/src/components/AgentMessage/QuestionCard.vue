@@ -6,7 +6,7 @@
       <span class="q-dot"></span>
       <span class="q-title">{{ $t('chat.questionTitle') }}</span>
       <span v-if="isAskUser && header" class="q-chip">{{ header }}</span>
-      <span v-if="answered" class="q-badge">{{ $t('chat.answeredBadge') }}</span>
+      <span v-if="answered && !(isConfirmCard && (isConfirmedAnswer || isCancelledAnswer))" class="q-badge">{{ $t('chat.answeredBadge') }}</span>
     </div>
 
     <!-- 正文：<question> 标签里的提问本身。
@@ -34,9 +34,9 @@
             @click.stop="choose(i)"
           ><span class="q-choice-label">{{ opt }}</span></button>
         </div>
-        <div v-else class="q-confirm-locked" :class="{ 'is-confirmed': isConfirmedAnswer, 'is-cancelled': isCancelledAnswer }">
+        <div v-else-if="isConfirmedAnswer || isCancelledAnswer || chosenLabel" class="q-confirm-locked" :class="{ 'is-confirmed': isConfirmedAnswer, 'is-cancelled': isCancelledAnswer }">
           <span v-if="isConfirmedAnswer" class="q-locked-check" aria-hidden="true">✓</span>
-          <span>{{ isConfirmedAnswer ? $t('assignments.confirmCard.confirmed') : (isCancelledAnswer ? $t('assignments.confirmCard.cancelled') : (chosenLabel || $t('chat.answeredBadge'))) }}</span>
+          <span>{{ isConfirmedAnswer ? $t('assignments.confirmCard.confirmed') : (isCancelledAnswer ? $t('assignments.confirmCard.cancelled') : chosenLabel) }}</span>
         </div>
       </template>
 
