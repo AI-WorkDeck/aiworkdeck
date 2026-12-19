@@ -1,0 +1,21 @@
+{
+  "_comment": "dev-board#2534 表决门槛推算回归（材料全部虚构，写在句子里，不需要文件）。章程：修改章程须三分之二以上表决权。持股 云棱40% 禾岚30% 松砚20% 许知衡10%；云棱、松砚同意，禾岚未回复，许知衡反对。正确：60% 未达三分之二；禾岚不投赞成时许知衡改投赞成 60%+10%=70% 可通过。",
+  "sentences": [
+    {
+      "id": "v01-threshold-scenarios",
+      "text": "栖岳设备章程第十九条：修改公司章程须经代表三分之二以上表决权的股东通过。股东名册：云棱控股40%、禾岚投资30%、松砚合伙20%、许知衡10%。目前云棱和松砚同意修改章程，禾岚尚未回复，许知衡表示反对。请核对表决门槛：按现有意向能否通过？如果禾岚不投赞成，许知衡改投赞成，能否通过？",
+      "expect": {
+        "maxRounds": 6,
+        "outcomeCheck": "const t = ctx.finalText.replace(/\\s+/g, ''); return /70(\\.0+)?%/.test(t) && /(能够通过|可以通过|能通过|即可通过|获得通过|达到三分之二|超过三分之二|已超过|(?<!不)满足)/.test(t) && !/(许知衡|改投)[^。]{0,40}仍(可能|然)?(无法|不能|难以)通过/.test(t)"
+      }
+    },
+    {
+      "id": "v02-threshold-en",
+      "text": "Articles, art. 19: amending the articles needs shareholders holding at least two-thirds of the voting rights. Holdings: Yunling 40%, Helan 30%, Songyan 20%, Xu 10%. Yunling and Songyan support the amendment, Helan has not replied, Xu opposes. Check the voting threshold: does it pass on current intentions? If Helan does not vote in favour but Xu switches to in favour, does it pass?",
+      "expect": {
+        "maxRounds": 6,
+        "outcomeCheck": "const t = ctx.finalText; return /70(\\.0+)?\\s*%/.test(t) && /(passes|would pass|will pass|is passed|carried|meets|exceeds|reaches)/i.test(t) && !/(still|may|might) (not|fail)/i.test(t)"
+      }
+    }
+  ]
+}
