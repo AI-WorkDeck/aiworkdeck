@@ -198,6 +198,8 @@ export default {
     "copySavedPlain": "Enregistré sous {name}",
   },
   "retryLoad": "Bloqué ? Touchez pour réessayer",
+  "loadStalled": "L’ouverture prend plus de temps que d’habitude. Vous pouvez recharger l’éditeur ; le fichier ne sera pas modifié.",
+  "reloadEditor": "Recharger",
   "bootFailedHint": "Le moteur de document n’a pas pu démarrer : {reason}. Le réseau ou un pare-feu d’entreprise bloque peut-être les fichiers du moteur ; vérifiez la connexion et réessayez.",
   "review": {
     "revTab": "Révisions",

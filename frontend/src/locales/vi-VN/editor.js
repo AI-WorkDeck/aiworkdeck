@@ -198,6 +198,8 @@ export default {
     "copySavedPlain": "Đã lưu thành {name}",
   },
   "retryLoad": "Bị treo? Nhấn vào đây để thử lại",
+  "loadStalled": "Việc mở đang lâu hơn bình thường. Bạn có thể tải lại trình soạn thảo; tệp sẽ không bị thay đổi.",
+  "reloadEditor": "Tải lại",
   "bootFailedHint": "Bộ máy tài liệu khởi động thất bại: {reason}. Có thể mạng hoặc tường lửa công ty đã chặn tài nguyên bộ máy; vui lòng kiểm tra kết nối mạng và thử lại.",
   "review": {
     "revTab": "Sửa đổi",
