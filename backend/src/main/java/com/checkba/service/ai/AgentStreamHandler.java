@@ -488,6 +488,19 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         this.providerCost = costUsd;
     }
 
+    /** 交办运行的花费闸（编排器设）：换家重发之前再判一次。 */
+    private volatile java.util.function.BooleanSupplier resendCheck;
+
+    public void setResendCheck(java.util.function.BooleanSupplier check) {
+        this.resendCheck = check;
+    }
+
+    @Override
+    public boolean mayResend() {
+        java.util.function.BooleanSupplier check = resendCheck;
+        return check == null || check.getAsBoolean();
+    }
+
     /**
      * 上游供应商：同一个模型在 OpenRouter 上可能有十几家供应商，首字慢/断流常常只是某一家在排队。
      * 只进诊断日志，不进埋点、不落库。

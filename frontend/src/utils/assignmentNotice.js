@@ -21,6 +21,16 @@ export function isFailedAssignmentNotice(notice) {
 export const isUnreadableAssignmentNotice = notice =>
   isAssignmentNotice(notice) && String(notice.target?.failureCode || '').toUpperCase() === 'UNREADABLE'
 
+/**
+ * One run, one notice: keyed by the run id the entry carries (`target.recordId`), so the same run listed under another
+ * notice id (with or without the `local:` prefix, by another list call) is never announced twice. Falls back to the id.
+ */
+export function assignmentNoticeKey(notice) {
+  const run = notice && notice.target && notice.target.recordId
+  if (run != null && String(run) !== '') return 'run:' + String(run)
+  return notice && notice.id ? 'id:' + String(notice.id) : ''
+}
+
 /** What started the run (「答辩状.docx」/「每天 09:00」): the notice carries it as `target.triggerLabel`. */
 export const assignmentTriggerLabel = notice => {
   const value = notice && (notice.target?.triggerLabel ?? notice.triggerLabel)
@@ -35,8 +45,9 @@ export function takeNewAssignmentNotices(notices, seen, sinceMs) {
   const fresh = []
   if (!Array.isArray(notices)) return fresh
   for (const notice of notices) {
-    if (!isAssignmentNotice(notice) || !notice.id || seen.has(notice.id)) continue
-    seen.add(notice.id)
+    const key = assignmentNoticeKey(notice)
+    if (!isAssignmentNotice(notice) || !key || seen.has(key)) continue
+    seen.add(key)
     const created = Date.parse(notice.createdAt)
     if (Number.isFinite(created) && created >= sinceMs) fresh.push(notice)
   }

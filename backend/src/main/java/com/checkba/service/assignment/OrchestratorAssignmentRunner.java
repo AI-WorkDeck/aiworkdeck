@@ -82,7 +82,28 @@ class OrchestratorAssignmentRunner implements AssignmentRunner {
     }
 
     @Override
+    public boolean stoppedReadingAtLimit(AssistantAssignmentRun run) {
+        return stoppedReadingReason(run) != null;
+    }
+
+    @Override
+    public String stoppedReadingReason(AssistantAssignmentRun run) {
+        // 编排器收起了读取（单次花费上限 / 步数上限），或逐份核查因花费停在半路（G4）。逐份核查停下的说核查，
+        // 步数上限的说步数（各说各的，不都推给花费）
+        String orchestrated = orchestrator.assignmentStoppedReadingReason(run.getConversationId());
+        if (com.checkba.service.ai.AgentOrchestrator.STOPPED_READING_ROUNDS.equals(orchestrated)) return AssignmentTexts.STOPPED_ROUNDS;
+        if (com.checkba.service.ai.FileReadLedger.stopped(run.getConversationId())) return AssignmentTexts.STOPPED_REVIEW;
+        return orchestrated == null ? null : AssignmentTexts.STOPPED_SPEND;
+    }
+
+    @Override
+    public com.checkba.service.ai.FileReadLedger.Reads fileReads(AssistantAssignmentRun run) {
+        return com.checkba.service.ai.FileReadLedger.of(run.getConversationId());
+    }
+
+    @Override
     public void release(AssistantAssignmentRun run) {
+        com.checkba.service.ai.FileReadLedger.forget(run.getConversationId());
         orchestrator.forgetAssignmentConversation(run.getConversationId());
     }
 
@@ -147,6 +168,11 @@ class OrchestratorAssignmentRunner implements AssignmentRunner {
         if (AgentOrchestrator.ASSIGNMENT_MODEL_GONE.equals(failureKey)) {
             return Poll.failed(AssignmentTexts.MODEL_GONE, null);
         }
+        // 花费闸（dev-board#2509）：月上限在运行中途到了 / 轮数到了
+        if (AgentOrchestrator.ASSIGNMENT_CAP_REACHED.equals(failureKey)) return Poll.failed(AssignmentTexts.CAP_DURING_RUN, null);
+        if (AgentOrchestrator.ASSIGNMENT_TOO_MANY_STEPS.equals(failureKey)) return Poll.failed(AssignmentTexts.TOO_MANY_STEPS, null);
+        // 写稿那一轮没写出草稿（复审 18 R18-1）：失败，不存文件
+        if (AgentOrchestrator.ASSIGNMENT_DRAFT_NOT_WRITTEN.equals(failureKey)) return Poll.failed(AssignmentTexts.DRAFT_NOT_WRITTEN, null);
         return Poll.failed(AssignmentTexts.MODEL_ERROR, notice);
     }
 

@@ -98,7 +98,10 @@ class AssignmentToolsTest {
 
         assertFalse(out.startsWith("Error"), out);
         assertTrue(out.contains("交办已设好：以后每有新文件进入本项目，我先出摘要和风险清单，存成新文件，并在消息中心提醒你。"
-                + "可在上方“交办”里暂停、修改或删除。"), out);
+                + "可在上方的交办列表里暂停、修改或删除。"), out);
+        // dev-board#2509 F：交给模型照抄的那句话里没有任何引号，没有可被改成直引号的地方
+        String sentence = out.substring(out.indexOf("交办已设好"));
+        assertFalse(sentence.matches("(?s).*[\"'“”‘’「」『』].*"), sentence);
         assertTrue(out.contains("一字不改") && out.contains("不要说「系统」「规则」"), out);
         verify(sse).send("conv-1", "client_action", "{\"action\":\"assignment_changed\",\"projectId\":7}");
     }
@@ -183,5 +186,20 @@ class AssignmentToolsTest {
         assertFalse(server.offeredIn(7L, 3L, "conv-desktop"), "team server / cloud (not local mode)");
         when(messages.conversationScopeOf("conv-run")).thenReturn("assignment");
         assertFalse(tools.offeredIn(7L, 3L, "conv-run"), "an assignment's own run");
+    }
+
+    @Test
+    void theHandedSentenceHasNoQuoteMarksInAnyLanguageEvenWhenTheInstructionHasSome() {
+        com.checkba.model.entity.AssistantAssignment a = new com.checkba.model.entity.AssistantAssignment();
+        a.setTriggerType(com.checkba.model.entity.AssistantAssignment.NEW_FILE);
+        a.setInstruction("先出“摘要”和「风险清单」，标明'来源'");
+        String zh = AssignmentTools.confirmationReply(a);
+        String zhSentence = zh.substring(zh.indexOf("交办已设好"));
+        assertEquals("交办已设好：以后每有新文件进入本项目，我先出摘要和风险清单，标明来源，存成新文件，并在消息中心提醒你。"
+                + "可在上方的交办列表里暂停、修改或删除。", zhSentence);
+        String en = com.checkba.service.AppLanguageScope.call("en-US", () -> AssignmentTools.confirmationReply(a));
+        String enSentence = en.substring(en.indexOf("Standing instruction set"));
+        assertTrue(enSentence.endsWith("You can pause, edit or delete it in the standing instructions list above."), enSentence);
+        assertFalse(enSentence.matches("(?s).*[\"'“”‘’「」『』].*"), enSentence);
     }
 }

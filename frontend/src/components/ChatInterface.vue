@@ -301,17 +301,12 @@
              </svg>
              <view v-if="historyBadge" class="conv-dot header-dot" :class="historyBadge"></view>
           </view>
-          <!-- 交办（dev-board#2509）：仅桌面端、仅正式项目；列表浮层由宿主画，同历史下拉 -->
-          <component :is="'button'" v-if="assignmentsAvailable" type="button" class="icon-btn chat-assign-btn"
+          <!-- 交办（dev-board#2509）：仅桌面端、仅正式项目。拍摄第一轮：文字标签（同「记忆」），带在办条数或「已暂停」；
+               等待 / 运行的点挂在标签上。可见文字就是它的名字；等待的说明只进提示与描述 -->
+          <component :is="'button'" v-if="assignmentsAvailable" type="button" class="memory-header-btn chat-assign-btn"
                   :title="assignmentsWaiting && !assignmentsRunning ? assignmentsWaiting : $t('assignments.title')"
-                  :aria-label="assignmentsWaiting && !assignmentsRunning ? assignmentsWaiting : $t('assignments.title')"
-                  :aria-expanded="assignmentsOpen ? 'true' : 'false'" @click="$emit('toggle-assignments')">
-             <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-               <path v-for="(d, gi) in ICONS.listChecks" :key="gi" :d="d" />
-             </svg>
-             <!-- 拍摄走查 F1：新文件在等落定时是静止的点，开跑后换成跳动的点 -->
-             <view v-if="assignmentsRunning || assignmentsWaiting" class="conv-dot header-dot" :class="assignmentsRunning ? 'dot-running' : 'dot-waiting'" :title="assignmentsRunning ? $t('assignments.lastRun.running') : assignmentsWaiting"></view>
-          </component>
+                  :aria-description="assignmentsWaiting && !assignmentsRunning ? assignmentsWaiting : (assignmentsLabel.state || null)"
+                  :aria-expanded="assignmentsOpen ? 'true' : 'false'" @click="$emit('toggle-assignments')">{{ assignmentsLabel.text }}<span v-if="assignmentsLabel.state" class="assign-state"> · {{ assignmentsLabel.state }}</span><view v-if="assignmentsRunning || assignmentsWaiting" class="conv-dot header-dot" :class="assignmentsRunning ? 'dot-running' : 'dot-waiting'" aria-hidden="true"></view></component>
           <view class="icon-btn" @tap="startNewChat" :title="$t('chat.newConversation')">
              <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                <path d="M12 5v14M5 12h14" />
@@ -1166,6 +1161,8 @@ export default {
     // 交办入口（dev-board#2509）：宿主判定桌面端 + 正式项目才为真；网页端不渲染入口
     assignmentsAvailable: { type: Boolean, default: false },
     assignmentsOpen: { type: Boolean, default: false },
+    // 本项目的交办条数：{ active, total }（宿主轮询时数好）；全部暂停时标签写「交办 · 已暂停」
+    assignmentsSummary: { type: Object, default: null },
     // 本项目有一次交办正在运行：入口上挂与历史入口同款的运行点
     assignmentsRunning: { type: Boolean, default: false },
     // 新文件已到、交办稍后开始时那句话（宿主给）；空 = 没在等
@@ -1575,6 +1572,14 @@ export default {
         if (bubbles.value[i].role === 'ASSISTANT') return bubbles.value[i]
       }
       return null
+    })
+    // 交办标签（拍摄第一轮）：「交办」/「交办 2」（在办条数）/「交办 · 已暂停」（有交办但都停着；最窄的栏里只剩「交办」，
+    // 已暂停仍在描述里）
+    const assignmentsLabel = computed(() => {
+      const summary = props.assignmentsSummary || {}
+      const active = Number(summary.active) || 0, total = Number(summary.total) || 0
+      if (active > 0) return { text: t('assignments.header.active', { count: active }), state: '' }
+      return { text: t('assignments.header.label'), state: total > 0 ? t('assignments.header.paused') : '' }
     })
     const composerPlaceholder = computed(() => {
       const lead = !isStreaming.value ? t('chat.inputPlaceholder')
@@ -5496,7 +5501,7 @@ export default {
        followLatest, handleMessageScroll, handleHistoryScroll, scrollToBottom, attentionNotice, jumpToAttention,
        historyHasMore, historyLoadingOlder, loadOlderMessages,
        activeTurnKey, handleTurnJump,
-       receiptLabel, inboxStreamIds, inboxRunActive, composerPlaceholder, nowDoingBubble, handleInboxLocate,
+       receiptLabel, inboxStreamIds, inboxRunActive, composerPlaceholder, nowDoingBubble, handleInboxLocate, assignmentsLabel,
        contextFiles,
        pendingAudioFiles,
        handleTranscribeAudio,
@@ -6118,8 +6123,24 @@ export default {
 
 .chat-more-anchor { display: flex; align-items: center; } /* 菜单按 .header-actions 右缘对齐，窄栏里不会伸出面板左边 */
 .chat-more-btn { margin: 0; padding: 6px; border: 0; background: transparent; line-height: 1; font: inherit; }
-.chat-assign-btn { margin: 0; padding: 6px; border: 0; background: transparent; line-height: 1; font: inherit; }
+.chat-assign-btn { position: relative; margin: 0; border: 0; background: transparent; line-height: 1.4; font-family: inherit; }
 .chat-assign-btn::after { border: 0; }
+.chat-assign-btn .conv-dot.header-dot { top: -2px; right: auto; inset-inline-end: -4px; }
+/* 窄栏（拍摄第一轮）：交办成了文字标签，头部控件收紧间距与内边距，最窄 240px 时仍排得下 */
+.chat-assign-btn .assign-state { color: var(--awd-text-3); }
+@container chat-panel (max-width: 380px) {
+  .header-actions { gap: 2px; }
+  .header-actions .icon-btn { padding: 4px; }
+  .header-actions .memory-header-btn { padding-inline: 4px; }
+}
+@container chat-panel (max-width: 300px) {
+  .chat-assign-btn .assign-state { display: none; }
+}
+@container chat-panel (max-width: 260px) {
+  .chat-header { padding-inline: 6px; }
+  .header-actions { gap: 0; }
+  .header-actions .icon-btn { padding: 3px; }
+}
 .chat-assign-btn[aria-expanded='true'] { color: var(--awd-accent-text); background: var(--awd-accent-wash); }
 .chat-assign-btn:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text); outline-offset: 1px; }
 .chat-more-btn::after { border: 0; }

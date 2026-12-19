@@ -8,7 +8,7 @@ import { ACCOUNT_CHANGED_EVENT } from '../../utils/requireAccount.js'
 import { errorText } from '@/utils/errorToast.js'
 import { getAssignmentEntry, listAssignments } from '../../services/assignments.js'
 import { assignmentTriggerLabel, isFailedAssignmentNotice, isUnreadableAssignmentNotice, messageBadgeCount, takeNewAssignmentNotices } from '../../utils/assignmentNotice.js'
-import { showActionToast } from '../../utils/toast.js'
+import { showActionToast, dismissActionToasts } from '../../utils/toast.js'
 
 // dev-board#2509: while a run of this matter is in flight the list is re-read this often, until none is.
 const ASSIGNMENT_RUN_POLL_MS = 5000
@@ -16,23 +16,36 @@ const ASSIGNMENT_RUN_POLL_MS = 5000
 // active new-file instruction) the list is read this often for this long, so the running dot shows within seconds.
 const ASSIGNMENT_WATCH_POLL_MS = 4000
 const ASSIGNMENT_WATCH_WINDOW_MS = 2 * 60 * 1000
+// Runs already announced, shared by every workbench instance in this window: a run is said once, whichever instance
+// or poll saw it first (after 重试 two polls 6 s apart each announced the same run).
+const ANNOUNCED_RUNS = new Set()
+// The group of this feature's action toasts (dismissed when the workbench that showed them stops).
+const ASSIGNMENT_TOASTS = 'assignment'
 const watchesNewFiles = row => row?.state === 'ACTIVE' && row?.trigger?.type === 'NEW_FILE'
 const isRunActive = row => ['RUNNING', 'QUEUED'].includes(row?.lastRun?.status)
 // 拍摄走查 F1: new files arrived for an active new-file instruction and wait to settle (about 15 s) before a run starts.
 const waitingOf = row => (row?.state === 'ACTIVE' && !isRunActive(row) && Number(row?.waitingFiles?.count) > 0) ? row.waitingFiles : null
 
+/** The 交办 header label's numbers: instructions that run (ACTIVE) and all the matter has (deleted ones are not listed). */
+function assignmentSummary(rows) {
+  if (!Array.isArray(rows)) return null
+  const live = rows.filter(row => row && row.state !== 'DELETED')
+  return { active: live.filter(row => row.state === 'ACTIVE').length, total: live.length }
+}
+
 /** What the matter's instructions are waiting on, over its rows: { count, names } or null. */
 function assignmentWaiting(rows) {
   if (!Array.isArray(rows)) return null
   let count = 0
-  const names = []
+  const names = [], keys = []
   for (const row of rows) {
     const waiting = waitingOf(row)
     if (!waiting) continue
     count = Math.max(count, Number(waiting.count))
     for (const name of Array.isArray(waiting.names) ? waiting.names : []) if (name && !names.includes(name)) names.push(name)
+    for (const key of Array.isArray(waiting.keys) ? waiting.keys : []) if (key && !keys.includes(key)) keys.push(key)
   }
-  return count > 0 ? { count, names: names.slice(0, 3) } : null
+  return count > 0 ? { count, names: names.slice(0, 3), allNames: names, keys } : null
 }
 
 export const messageCenterTabMethods = {
@@ -47,7 +60,9 @@ export const messageCenterTabMethods = {
     }
     // The AI panel names the matter when an instruction was just created: a run may start any moment.
     this._assignmentCreated = event => {
-      if (event && event.projectId != null && String(event.projectId) === String(this.projectId)) this.watchAssignmentRuns()
+      // The open 交办 list paused / resumed / deleted a row: re-count for the header label, no fast window.
+      if (event && event.source === 'list') this._assignmentRunsChanged(event)
+      else if (event && event.projectId != null && String(event.projectId) === String(this.projectId)) this.watchAssignmentRuns()
       else this._assignmentRunsChanged(event)
     }
     this._assignmentFilesChanged = event => {
@@ -72,6 +87,8 @@ export const messageCenterTabMethods = {
   },
   stopMessageCenterBadge() {
     this._messageBadgeStopped = true; this._messageBadgeSeq++
+    // Review 16 F16-2: this matter's 交办 notices leave with it (a sticky one clicked later would reach a closed matter)
+    if (typeof dismissActionToasts === 'function') dismissActionToasts(ASSIGNMENT_TOASTS)
     clearInterval(this._messageBadgeTimer)
     clearTimeout(this._assignmentRunTimer)
     uni.$off(ACCOUNT_CHANGED_EVENT, this._messageBadgeAccount)
@@ -121,14 +138,23 @@ export const messageCenterTabMethods = {
     try {
       const result = await messageCenterRequest('list', { limit: 20 })
       if (identity !== messageCenterIdentity() || !this.isActiveOverviewInstance()) return
-      if (!this._assignmentNoticesSeen) this._assignmentNoticesSeen = new Set()
+      if (!this._assignmentNoticesSeen) this._assignmentNoticesSeen = ANNOUNCED_RUNS
       const fresh = takeNewAssignmentNotices(result?.notifications, this._assignmentNoticesSeen, this._assignmentWatchSince || 0)
       if (!fresh.length) return
       // Files the assistant could not read: one notice for the lot (twenty unreadable files are one batch, not twenty
       // toasts); every other new entry is said as before, at most three.
       const unreadable = fresh.filter(isUnreadableAssignmentNotice)
-      if (unreadable.length) this.announceUnreadable(unreadable)
-      for (const notice of fresh.filter(notice => !isUnreadableAssignmentNotice(notice)).slice(0, 3)) this.announceAssignmentEntry(notice)
+      const failed = fresh.filter(notice => !isUnreadableAssignmentNotice(notice) && isFailedAssignmentNotice(notice))
+      const done = fresh.filter(notice => !isFailedAssignmentNotice(notice))
+      const kinds = [unreadable, failed, done].filter(list => list.length).length
+      // 复审 17 F17-6: one poll, one notice. A single kind keeps its own wording (20 unreadable files are one 没能读取
+      // notice, one result is named); a mix, or several results, is one summary, so a failure is never pushed out of
+      // the stack by successes.
+      if (kinds > 1 || done.length > 1) this.announceSummary(done, [...unreadable, ...failed])
+      else if (unreadable.length) this.announceUnreadable(unreadable)
+      else if (failed.length > 1) this.announceFailures(failed)
+      else if (failed.length === 1) this.announceAssignmentEntry(failed[0])
+      else if (done.length === 1) this.announceAssignmentEntry(done[0])
       // The badge already counts the new entries; an open message center (its 待处理 tab otherwise waits for its own
       // 15 s poll, so it read one fewer than the badge) and an open 交办 list re-read now.
       uni.$emit('awd:message-center-changed')
@@ -142,14 +168,49 @@ export const messageCenterTabMethods = {
   },
   announceUnreadable(notices) {
     const name = assignmentTriggerLabel(notices[0])
+    // 实走 X2: a failure the lawyer has to know about stays until 查看 or 关闭, like a finished result
     showActionToast({
       title: notices.length === 1 && name
         ? this.$t('assignments.notice.unreadableOne', { name })
         : this.$t('assignments.notice.unreadableMany', { count: notices.length }, notices.length),
       icon: 'error',
-      duration: 6000,
-      onTap: () => this.openMessageCenterTab({ noticeId: notices[0].id }),
+      sticky: true,
+      actionText: this.$t('assignments.notice.view'),
+      dismissText: this.$t('common.close'),
+      group: ASSIGNMENT_TOASTS,
+      onTap: () => this.openAssignmentNotice(notices[0].id),
     })
+  },
+  // 「交办：2 项完成，1 项没有完成」: 查看 opens the first failure (or the first result) in 待处理.
+  announceSummary(done, notDone) {
+    const key = !notDone.length ? 'summaryDone' : !done.length ? 'failedMany' : 'summaryMixed'
+    const first = notDone[0] || done[0]
+    showActionToast({
+      title: this.$t('assignments.notice.' + key, { done: done.length, failed: notDone.length, count: notDone.length || done.length },
+        notDone.length || done.length),
+      icon: notDone.length ? 'error' : 'success',
+      sticky: true,
+      actionText: this.$t('assignments.notice.view'),
+      dismissText: this.$t('common.close'),
+      group: ASSIGNMENT_TOASTS,
+      onTap: () => this.openAssignmentNotice(first.id),
+    })
+  },
+  announceFailures(notices) {
+    showActionToast({
+      title: this.$t('assignments.notice.failedMany', { count: notices.length }, notices.length),
+      icon: 'error',
+      sticky: true,
+      actionText: this.$t('assignments.notice.view'),
+      dismissText: this.$t('common.close'),
+      group: ASSIGNMENT_TOASTS,
+      onTap: () => this.openAssignmentNotice(notices[0].id),
+    })
+  },
+  // Review 16 F16-2: 查看 on a notice whose matter has since closed does nothing rather than reach a stopped workbench.
+  openAssignmentNotice(noticeId) {
+    if (this._messageBadgeStopped || typeof this.openMessageCenterTab !== 'function') return
+    try { this.openMessageCenterTab({ noticeId }) } catch (_) { /* the target is gone; the entry is still in 待处理 */ }
   },
   announceAssignmentEntry(notice) {
     const failed = isFailedAssignmentNotice(notice)
@@ -157,24 +218,33 @@ export const messageCenterTabMethods = {
     showActionToast({
       title: this.$t(failed ? 'assignments.notice.failed' : 'assignments.notice.done', { title }),
       icon: failed ? 'error' : 'success',
-      duration: 6000,
-      onTap: () => this.openMessageCenterTab({ noticeId: notice.id }),
+      // Round 1 (s1 #12): the result the lawyer waited for stays until 查看 or 关闭.
+      sticky: true,
+      actionText: this.$t('assignments.notice.view'),
+      dismissText: this.$t('common.close'),
+      group: ASSIGNMENT_TOASTS,
+      onTap: () => this.openAssignmentNotice(notice.id),
     })
   },
   // Is a run of the open matter in flight? Drives the dot on the AI panel's 交办 button, and notices when it ends.
   async refreshAssignmentRuns() {
     clearTimeout(this._assignmentRunTimer)
-    if (this._messageBadgeStopped || !this.assignmentsAvailable) { this.assignmentsRunning = false; this.assignmentsWaiting = null; return }
+    if (this._messageBadgeStopped || !this.assignmentsAvailable) { this.assignmentsRunning = false; this.assignmentsWaiting = null; this.assignmentsSummary = null; return }
     const projectId = String(this.projectId), serial = this._assignmentRunSerial = (this._assignmentRunSerial || 0) + 1
     let rows
     try { rows = await listAssignments(projectId) } catch (_) { return }
     if (this._messageBadgeStopped || serial !== this._assignmentRunSerial || String(this.projectId) !== projectId) return
     const running = Array.isArray(rows) && rows.some(isRunActive)
+    this.assignmentsSummary = assignmentSummary(rows)
     this._assignmentWatchesNewFiles = Array.isArray(rows) && rows.some(watchesNewFiles)
     const ended = this.assignmentsRunning && !running
+    // Files stopped waiting without a run starting: the engine gave up on them and wrote 没能读取 entries. Look for the
+    // new entries now, as when a run ends; the badge count alone (30 s tick, only when it grew) missed them.
+    const waitingNow = running ? null : assignmentWaiting(rows)
+    const settledWithoutRun = !!this.assignmentsWaiting && !running && !waitingNow
     this.assignmentsRunning = running
-    this.noteAssignmentWaiting(running ? null : assignmentWaiting(rows))
-    if (ended) { this.refreshMessageCenterBadge(); this.refreshFilesForAssignments() }
+    this.noteAssignmentWaiting(waitingNow)
+    if (ended || settledWithoutRun) { this.refreshMessageCenterBadge(); this.refreshFilesForAssignments() }
     if (running) this._assignmentRunTimer = setTimeout(() => this.refreshAssignmentRuns(), ASSIGNMENT_RUN_POLL_MS)
     // Still waiting for new files to settle: keep the fast rate so the dot turns to 「正在运行」 within seconds.
     else if (this.assignmentsWaiting || Date.now() < (this._assignmentWatchUntil || 0)) this._assignmentRunTimer = setTimeout(() => this.refreshAssignmentRuns(), ASSIGNMENT_WATCH_POLL_MS)
@@ -184,11 +254,32 @@ export const messageCenterTabMethods = {
   noteAssignmentWaiting(waiting) {
     const before = this.assignmentsWaiting
     this.assignmentsWaiting = waiting
-    if (!waiting || before) return
+    if (!waiting) return
+    // 实走 W-a: announce each newly arrived file once. A file that waits (or was already announced) never makes a
+    // second notice, and a new file is announced even while another one is still waiting.
+    if (!this._announcedWaitingNames) this._announcedWaitingNames = new Set()
+    // 复审 17 F17-4: every new file counts (the backend sends one key per waiting file, its names only for the first
+    // three); keyed by file, not by name, so the same name uploaded again later is a new file
+    const keys = Array.isArray(waiting.keys) && waiting.keys.length ? waiting.keys
+      : (Array.isArray(waiting.allNames) ? waiting.allNames : (waiting.names || []))
+    const fresh = keys.filter(key => !this._announcedWaitingNames.has(key))
+    if (keys.length) {
+      if (!fresh.length) return
+      fresh.forEach(key => this._announcedWaitingNames.add(key))
+      if (this._announcedWaitingNames.size > 500) this._announcedWaitingNames = new Set(fresh)
+    } else if (before) {
+      return   // nothing to tell batches apart: one notice per waiting spell, as before
+    }
+    const names = Array.isArray(waiting.allNames) ? waiting.allNames : (waiting.names || [])
+    const freshNames = waiting.keys && waiting.keys.length
+      ? names.filter((name, i) => fresh.includes(waiting.keys[i]))
+      : names.filter(name => fresh.includes(name))
+    const shown = keys.length ? { count: fresh.length, names: freshNames.slice(0, 3) } : waiting
     showActionToast({
-      title: this.assignmentWaitingText(waiting),
+      title: this.assignmentWaitingText(shown),
       icon: 'none',
       duration: 5000,
+      group: ASSIGNMENT_TOASTS,
       onTap: () => this.openAssignmentsList(this.projectId),
     })
   },
@@ -217,6 +308,14 @@ export const messageCenterTabMethods = {
     this.showAssignmentsDrawer = true
     return true
   },
+  // A 交办 row's 「上次 …」: open that run's entry in the message center (the list closes; the entry is the result).
+  openAssignmentEntry(runId) {
+    if (runId == null || runId === '') return
+    this.showAssignmentsDrawer = false
+    this.openMessageCenterTab({ noticeId: 'local:assignment:' + runId })
+  },
+  // options.startWhereNeeded (the avatar badge): a newly opened center starts on the tab that has something in it.
+  // An already open one keeps the tab the lawyer is on.
   openMessageCenterTab(options = {}) {
     for (const pane of ['left', 'right']) {
       const existing = this[pane === 'left' ? 'leftFiles' : 'rightFiles'].find(tab => tab.tabType === 'message-center')
@@ -236,7 +335,7 @@ export const messageCenterTabMethods = {
       return
     }
     const pane = this.splitMode && this.focusedPane === 'right' ? 'right' : 'left'
-    this[pane === 'left' ? 'leftFiles' : 'rightFiles'].push({ id: 'message-center', tabType: 'message-center', name: this.$t('messageCenter.title'), messageFocus: options.conversationId || '', noticeFocus: options.noticeId || '' })
+    this[pane === 'left' ? 'leftFiles' : 'rightFiles'].push({ id: 'message-center', tabType: 'message-center', name: this.$t('messageCenter.title'), messageFocus: options.conversationId || '', noticeFocus: options.noticeId || '', messageStartWhereNeeded: !!options.startWhereNeeded })
     this[pane === 'left' ? 'activeFileIdLeft' : 'activeFileIdRight'] = 'message-center'
     this.focusedPane = pane
     this.$nextTick(() => this.triggerWorkbenchResize())

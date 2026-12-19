@@ -67,6 +67,13 @@ public interface ReasoningStreamingHandler extends StreamingResponseHandler<AiMe
     }
 
     /**
+     * 通道要换家重发同一次请求之前问一声（复审 17 F17-1）：交办运行里重发也要先过花费闸。false = 不重发（照原流程报错或等待）。
+     */
+    default boolean mayResend() {
+        return true;
+    }
+
+    /**
      * 本轮实际承接请求的上游供应商（OpenRouter 在每个流式分片顶层带 {@code "provider"}，
      * 如 {@code "Moonshot AI"}）。每轮至多回调一次，且在该分片的内容回调之前。
      *

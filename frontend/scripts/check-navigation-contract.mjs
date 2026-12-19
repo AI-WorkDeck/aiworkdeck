@@ -543,7 +543,8 @@ check('账户入口在顶栏右上角（AccountEntry），rail 没有账户或�
   const tag = header.slice(tagAt, header.indexOf('/>', tagAt))
   if (/\bv-if=/.test(tag)) return '账户入口有无项目两态都渲染、不按 isClientView 收（客户也有自己的个人组）'
   for (const [ev, handler] of [['@messages', 'openMessageCenterTab'], ['@schedule', 'onAvatarMenuSchedule'], ['@settings', 'onAvatarMenuSettings'], ['@sign-out', 'onAvatarMenuSignOut'], ['@login', 'onAccountLogin']]) {
-    if (!tag.includes(`${ev}="${handler}"`)) return `账户入口没有把 ${ev} 接到 ${handler}`
+    // 带参数调用同一个处理函数也算接上（消息中心从待处理开始，dev-board#2509）
+    if (!tag.includes(`${ev}="${handler}"`) && !tag.includes(`${ev}="${handler}(`)) return `账户入口没有把 ${ev} 接到 ${handler}`
   }
   // 顶栏整条是 drag 区：账户入口的按钮与下拉要在 App.vue 的 no-drag 名单里
   const app = readVue('src/App.vue')

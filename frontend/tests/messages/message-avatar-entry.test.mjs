@@ -63,7 +63,7 @@ test('message center leaves the rail and stale preferences leave no empty panel 
   const start = host.indexOf('<AccountEntry'), tag = host.slice(start, host.indexOf('/>', start))
   assert.match(tag, /:message-unread="messageCenterUnread"/)
   assert.match(tag, /:message-partial="messageCenterBadgePartial"/)
-  assert.match(tag, /@messages="openMessageCenterTab"/)
+  assert.match(tag, /@messages="openMessageCenterTab\(\{ startWhereNeeded: true \}\)"/)
   assert.doesNotMatch(read('pages/project-overview/panelSwitching.js'), /key === 'messages'/)
 })
 

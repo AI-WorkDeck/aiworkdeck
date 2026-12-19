@@ -333,7 +333,7 @@
           @login="onAccountLogin"
           @account="onAvatarMenuAccount"
           @grace-info="showTrialInfo = true"
-          @messages="openMessageCenterTab"
+          @messages="openMessageCenterTab({ startWhereNeeded: true })"
           @schedule="onAvatarMenuSchedule"
           @settings="onAvatarMenuSettings"
           @sign-out="onAvatarMenuSignOut"
@@ -1376,7 +1376,7 @@
                       :key="activeFileLeft.id"
                       :version-spec="activeFileLeft.versionSpec"
                     />
-                    <MessageCenterPane v-else-if="activeFileLeft.tabType === 'message-center'" :current-project-id="projectId" :active-file-ids="messageActiveFileIds" :initial-conversation-id="activeFileLeft.messageFocus || ''" :initial-notice-id="activeFileLeft.noticeFocus || ''" :view-state="activeFileLeft" :open-assignments="openAssignmentsList" :account-linked="accountConnected" :open-target="openMessageTarget" :invite-project="inviteMessageProject" :open-projects="openProjectsPane" />
+                    <MessageCenterPane v-else-if="activeFileLeft.tabType === 'message-center'" :current-project-id="projectId" :active-file-ids="messageActiveFileIds" :initial-conversation-id="activeFileLeft.messageFocus || ''" :initial-notice-id="activeFileLeft.noticeFocus || ''" :view-state="activeFileLeft" :start-where-needed="!!activeFileLeft.messageStartWhereNeeded" :open-assignments="openAssignmentsList" :account-linked="accountConnected" :open-target="openMessageTarget" :invite-project="inviteMessageProject" :open-projects="openProjectsPane" />
                     <DdClientWorkspace v-else-if="activeFileLeft.tabType === 'dd-client'" :navigation-target="activeFileLeft.ddClientTarget || null" />
                     <ClientAgentBuilder v-else-if="activeFileLeft.tabType === 'client-agent'" :project-id="projectId" />
                     <VaultWorkspace v-else-if="activeFileLeft.tabType === 'vault'" :navigation-target="activeFileLeft.vaultTarget || null" />
@@ -1684,7 +1684,7 @@
                       :key="activeFileRight.id"
                       :version-spec="activeFileRight.versionSpec"
                     />
-                    <MessageCenterPane v-else-if="activeFileRight.tabType === 'message-center'" :current-project-id="projectId" :active-file-ids="messageActiveFileIds" :initial-conversation-id="activeFileRight.messageFocus || ''" :initial-notice-id="activeFileRight.noticeFocus || ''" :view-state="activeFileRight" :open-assignments="openAssignmentsList" :account-linked="accountConnected" :open-target="openMessageTarget" :invite-project="inviteMessageProject" :open-projects="openProjectsPane" />
+                    <MessageCenterPane v-else-if="activeFileRight.tabType === 'message-center'" :current-project-id="projectId" :active-file-ids="messageActiveFileIds" :initial-conversation-id="activeFileRight.messageFocus || ''" :initial-notice-id="activeFileRight.noticeFocus || ''" :view-state="activeFileRight" :start-where-needed="!!activeFileRight.messageStartWhereNeeded" :open-assignments="openAssignmentsList" :account-linked="accountConnected" :open-target="openMessageTarget" :invite-project="inviteMessageProject" :open-projects="openProjectsPane" />
                     <DdClientWorkspace v-else-if="activeFileRight.tabType === 'dd-client'" :navigation-target="activeFileRight.ddClientTarget || null" />
                     <ClientAgentBuilder v-else-if="activeFileRight.tabType === 'client-agent'" :project-id="projectId" />
                     <VaultWorkspace v-else-if="activeFileRight.tabType === 'vault'" :navigation-target="activeFileRight.vaultTarget || null" />
@@ -1986,6 +1986,7 @@
                 :assignments-available="assignmentsAvailable"
                 :assignments-open="showAssignmentsDrawer"
                 :assignments-running="assignmentsRunning"
+                :assignments-summary="assignmentsSummary"
                 :assignments-waiting="assignmentWaitingText(assignmentsWaiting)"
                 :active-tab="currentActiveTab"
                 :active-tab-pane="focusedPane"
@@ -2128,7 +2129,7 @@
             <!-- 拍摄走查 F3：交办是管理列表，打开时铺满 AI 面板头部以下（列表在上、下面是空白），不露出下面的对话；
                  对话只是被盖住、没有卸载，关掉后原样回来（滚动位置不变） -->
             <view v-if="showAssignmentsDrawer && assignmentsAvailable" class="ai-dropdown-panel is-sheet" @tap.stop>
-                <AssignmentsPanel :project-id="String(projectId)" @close="showAssignmentsDrawer = false" />
+                <AssignmentsPanel :project-id="String(projectId)" @close="showAssignmentsDrawer = false" @open-entry="openAssignmentEntry" />
             </view>
             <view v-if="showAssignmentsDrawer && assignmentsAvailable" class="dropdown-fixed-mask" @tap.stop="showAssignmentsDrawer = false"></view>
           </view>
@@ -3211,6 +3212,7 @@ export default {
       showHistoryDrawer: false,
       showAssignmentsDrawer: false,
       assignmentsRunning: false,
+      assignmentsSummary: null,
       assignmentsWaiting: null,
       convMenu: { visible: false, chat: null, x: 0, y: 0 },
       loadingHistory: false,

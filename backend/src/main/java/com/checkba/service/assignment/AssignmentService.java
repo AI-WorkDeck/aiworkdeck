@@ -35,6 +35,7 @@ import java.util.Set;
  */
 @Service
 public class AssignmentService {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AssignmentService.class);
 
     static final Set<String> TERMINAL = Set.of(AssistantAssignmentRun.SUCCEEDED, AssistantAssignmentRun.FAILED);
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -171,9 +172,12 @@ public class AssignmentService {
                 throw new IllegalArgumentException(LangText.of("每月上限须在 " + sym + "1 到 " + sym + "10,000 之间",
                         "The monthly limit must be between " + sym + "1 and " + sym + "10,000"));
             }
+            Long previousCap = a.getCapCents();
             a.setCapCents(capCents);
-            // 调高上限后，因上限暂停的交办自动恢复
-            if (AssistantAssignment.PAUSED.equals(a.getState()) && costPause(a.getPausedReason())
+            // 只有调高上限才恢复因上限暂停的交办（复审 18 R18-2）：编辑时上限照常一起发来，只改文字、上限不变或调低，
+            // 暂停与留着的文件都原样不动；调高了、而新上限下也不再挡，才恢复
+            boolean raised = previousCap == null || capCents > previousCap;
+            if (raised && AssistantAssignment.PAUSED.equals(a.getState()) && costPause(a.getPausedReason())
                     && state == null && cost.capBlock(a, now) == null) {
                 resume(a, now);
             }
@@ -190,6 +194,10 @@ public class AssignmentService {
                     if (AssignmentTexts.CAP.equals(block)) {
                         throw new IllegalArgumentException(LangText.of("本月上限已到。调高上限后再恢复。",
                                 "This month's limit is reached. Raise the limit to resume."));
+                    }
+                    if (AssignmentTexts.CAP_LOW.equals(block)) {
+                        throw new IllegalArgumentException(LangText.of("本月剩余额度不够再跑一次。调高上限后再恢复。",
+                                "Too little of this month's limit is left for another run. Raise the limit to resume."));
                     }
                     if (AssignmentTexts.COST_UNKNOWN.equals(block)) {
                         // 律师亲手恢复 = 接受这几次费用未知（协调方规则 c）：记在运行行上，立刻不再挡，也不会因同一次再停
@@ -244,8 +252,26 @@ public class AssignmentService {
         a.setState(AssistantAssignment.ACTIVE);
         a.setPausedReason(null);
         a.setPausedAt(null);
+        // 恢复就从头算连续出错（复审 15 F15-2）
+        a.setFailureCount(null);
+        a.setFailureRetryAt(null);
         a.setNextFireAt(AssignmentSchedule.nextAfter(a, now));
         a.setUpdatedAt(now);
+        // 律师亲手恢复 / 调高上限（只有这两处调 resume）：运行中途因上限停下的那次的文件放回「没见过」，读一次（G1）
+        releaseHeldFiles(a.getId());
+    }
+
+    /**
+     * 运行中途因上限停下（CAP_DURING_RUN）的那次，文件留着「见过」、不自动重读（复审 17 跟进 G1）：
+     * 只有律师的动作（恢复、调高上限）或进入新的月份才把它们放回「没见过」。律师已忽略 / 已重试的那条不放回。
+     */
+    void releaseHeldFiles(Long assignmentId) {
+        if (seen == null || assignmentId == null) return;
+        try {
+            seen.deleteHeldByCapStop(assignmentId);
+        } catch (RuntimeException e) {
+            log.warn("[Assignment] could not release the files held by a cap stop for {}: {}", assignmentId, e.toString());
+        }
     }
 
     /**
@@ -273,7 +299,8 @@ public class AssignmentService {
     }
 
     static boolean costPause(String reason) {
-        return AssignmentTexts.CAP.equals(reason) || AssignmentTexts.COST_UNKNOWN.equals(reason);
+        return AssignmentTexts.CAP.equals(reason) || AssignmentTexts.COST_UNKNOWN.equals(reason)
+                || AssignmentTexts.CAP_LOW.equals(reason);
     }
 
     /** 因「花费算不出」暂停的交办：上限闸放行了（花费已结清且没到上限）就自动恢复。返回恢复的条数。 */
@@ -295,15 +322,18 @@ public class AssignmentService {
         return resumed;
     }
 
-    /** 因上限暂停、且已经进了新的月份的交办，自动恢复。返回恢复的条数。 */
+    /** 因上限（含剩余不够一次，CAP_LOW）暂停、且已经进了新的月份的交办，自动恢复。返回恢复的条数。 */
     public int resumeCapPausedInNewMonth(LocalDateTime now) {
         int resumed = 0;
-        for (AssistantAssignment a : assignments.findByStateAndPausedReason(AssistantAssignment.PAUSED, AssignmentTexts.CAP)) {
-            LocalDateTime pausedAt = a.getPausedAt() == null ? a.getUpdatedAt() : a.getPausedAt();
-            if (pausedAt != null && YearMonth.from(pausedAt).isBefore(YearMonth.from(now))) {
-                // 定点更新：律师此刻删除 / 改成手动暂停的不被写回 ACTIVE
-                resumed += assignments.resumeIfPausedFor(a.getId(), AssignmentTexts.CAP,
-                        AssignmentSchedule.nextAfter(a, now), now);
+        for (String reason : List.of(AssignmentTexts.CAP, AssignmentTexts.CAP_LOW)) {
+            for (AssistantAssignment a : assignments.findByStateAndPausedReason(AssistantAssignment.PAUSED, reason)) {
+                LocalDateTime pausedAt = a.getPausedAt() == null ? a.getUpdatedAt() : a.getPausedAt();
+                if (pausedAt != null && YearMonth.from(pausedAt).isBefore(YearMonth.from(now))) {
+                    // 定点更新：律师此刻删除 / 改成手动暂停的不被写回 ACTIVE
+                    int one = assignments.resumeIfPausedFor(a.getId(), reason, AssignmentSchedule.nextAfter(a, now), now);
+                    if (one == 1) releaseHeldFiles(a.getId());   // 新的月份：上限中途停下那次的文件读一次（G1）
+                    resumed += one;
+                }
             }
         }
         return resumed;
@@ -378,6 +408,7 @@ public class AssignmentService {
 
     public boolean canRetry(AssistantAssignmentRun r, AssistantAssignment a) {
         return AssistantAssignmentRun.FAILED.equals(r.getStatus())
+                && !AssignmentTexts.ERROR.equals(r.getFailureCode())   // 出错暂停那条：去列表里恢复，不在回报上重试
                 && !AssistantAssignmentRun.IGNORED.equals(r.getDecision())
                 && a != null && !AssistantAssignment.DELETED.equals(a.getState());
     }
@@ -441,6 +472,8 @@ public class AssignmentService {
         m.put("id", r.getId());
         m.put("status", r.getStatus());
         m.put("finishedAt", r.getFinishedAt());
+        // 这次运行在消息中心里的那条回报（拍摄走查 s1 #12c：行上的「上次 …」点开它）；还在排队或在跑时没有回报，为 null
+        m.put("entryId", TERMINAL.contains(r.getStatus()) ? r.getId() : null);
         return m;
     }
 
@@ -463,6 +496,12 @@ public class AssignmentService {
         m.put("decision", r.getDecision());
         m.put("did", r.getDid());
         m.put("needs", r.getNeeds());
+        m.put("remarks", r.getRemarks());
+        // 这次运行到了单次花费上限，没读完（第一级花费闸）：详情里一行
+        m.put("stoppedReadingAtLimit", Boolean.TRUE.equals(r.getStoppedReadingAtLimit()));
+        // 为什么没读完（SPEND / ROUNDS / REVIEW），详情按它说一句真话；旧行没有原因按 SPEND
+        m.put("stoppedReadingReason", Boolean.TRUE.equals(r.getStoppedReadingAtLimit())
+                ? (r.getStoppedReadingReason() == null ? AssignmentTexts.STOPPED_SPEND : r.getStoppedReadingReason()) : null);
         m.put("outputFile", outputFile(r));
         if (AssistantAssignmentRun.FAILED.equals(r.getStatus())) {
             Map<String, Object> f = new LinkedHashMap<>();
@@ -628,6 +667,12 @@ public class AssignmentService {
      * </ul>
      * 只越过从水位起连续已了结、且进来超过 {@link #WATERMARK_LAG} 的那一段，挡住的那一行及之后都留着。
      */
+    /** 与 {@code AssistantAssignmentSeenFileRepository.deleteHeldByCapStop} 同一口径。 */
+    static boolean heldByCapStop(AssistantAssignmentRun r) {
+        return AssistantAssignmentRun.FAILED.equals(r.getStatus()) && AssignmentTexts.CAP_DURING_RUN.equals(r.getFailureCode())
+                && !AssistantAssignmentRun.IGNORED.equals(r.getDecision());
+    }
+
     NewFileScan scanNewFiles(AssistantAssignment a) {
         if (files == null || a == null || a.getProjectId() == null) return new NewFileScan(List.of(), null, false);
         List<ProjectFile> rows = a.getFileWatermark() != null
@@ -649,7 +694,11 @@ public class AssignmentService {
         Set<Long> runIds = new java.util.HashSet<>();
         seenRuns.values().forEach(list -> list.stream().filter(Objects::nonNull).forEach(runIds::add));
         Map<Long, String> status = new java.util.HashMap<>();
-        if (!runIds.isEmpty()) runs.findAllById(runIds).forEach(r -> status.put(r.getId(), r.getStatus()));
+        Set<Long> held = new java.util.HashSet<>();
+        if (!runIds.isEmpty()) runs.findAllById(runIds).forEach(r -> {
+            status.put(r.getId(), r.getStatus());
+            if (heldByCapStop(r)) held.add(r.getId());
+        });
         boolean anyUnseen = rows.stream().anyMatch(f -> !seenRuns.containsKey(fileKey(f)));
         Set<Long> aiSubtree = anyUnseen ? com.checkba.service.AiAssistantFiles.subtreeIds(a.getProjectId(), files) : Set.of();
         List<ProjectFile> candidates = new ArrayList<>();
@@ -668,7 +717,8 @@ public class AssignmentService {
             }
             if (attached != null) {
                 // 见过：只有挂着的运行都已结束（或不挂运行）才算了结；排队 / 在跑的还可能被暂停撤回
-                settled = attached.stream().allMatch(id -> id == null || TERMINAL.contains(status.get(id)));
+                // 运行中途因上限停下的那次留着的行（G1）也不越过：律师恢复后要把文件放回「没见过」再读一次
+                settled = attached.stream().allMatch(id -> id == null || (TERMINAL.contains(status.get(id)) && !held.contains(id)));
             } else if (aiSubtree.contains(f.getId()) || AssignmentEngine.underAssistantFolderByPath(f)
                     || Objects.equals(f.getUserId(), AssignmentOutputs.AGENT_USER_ID)
                     || AssignmentEngine.generatedOrBlank(f.getMetaJson()) || AssignmentEngine.sensitive(f)) {
@@ -700,6 +750,8 @@ public class AssignmentService {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("count", pending.size());
         m.put("names", pending.stream().limit(3).map(ProjectFile::getName).toList());
+        // 复审 17 F17-4：每份新文件的标识（uid，没有就用行号），前端据此只报新进来的、并按全部新进来的份数说
+        m.put("keys", pending.stream().limit(200).map(f -> f.getUid() == null || f.getUid().isBlank() ? "id:" + f.getId() : f.getUid()).toList());
         return m;
     }
 

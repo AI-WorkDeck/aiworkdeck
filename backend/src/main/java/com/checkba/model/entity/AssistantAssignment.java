@@ -57,6 +57,13 @@ public class AssistantAssignment {
      * 按行号不按时间，系统时钟回拨后进来的文件照样触发。旧行为 null 时退回按 activatedAt 比较。
      */
     private Long fileWatermark;
+    /**
+     * 引擎这一步（定时入队 / 扫描新文件）连续出错的次数（复审 15 F15-2）；成功一次清空，律师恢复时清空。
+     * 存在行上：重启不会悄悄归零。到 {@code AssignmentEngine.STEP_FAILURE_LIMIT} 次就以 ERROR 暂停。
+     */
+    private Integer failureCount;
+    /** 出错后下一次再试的时间（退避）；null = 照常每轮都试。 */
+    private LocalDateTime failureRetryAt;
     @Column(nullable = false) private LocalDateTime createdAt;
     @Column(nullable = false) private LocalDateTime updatedAt;
     /** 乐观锁版本号（复审 N3）：每次写加一；ddl-auto 补列时旧行默认 0，查询里也按 coalesce(null, 0)。 */

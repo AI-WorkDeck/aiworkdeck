@@ -111,6 +111,41 @@ public class AgentOrchestrator {
         return projectFileService.findFile(fileId).map(f -> projectId.equals(f.getProjectId())).orElse(false);
     }
 
+    /**
+     * 交办运行里本案的文件，但不在这次运行可读的范围里（复审 16 R16-2）：AI 助手文件（含以前的交办草稿）、脱敏恢复包与映射表。
+     * 只看 extract_file_text 的 fileId；文件夹照常（回的是子项清单，不是正文）。
+     */
+    private boolean assignmentRunFileExcluded(String toolName, String argsJson) {
+        if (!"extract_file_text".equals(toolName) || projectFileService == null) return false;
+        Long fileId;
+        try {
+            Object raw = argsJson == null || argsJson.isBlank() ? null : cn.hutool.json.JSONUtil.parseObj(argsJson).get("fileId");
+            fileId = raw instanceof Number n ? Long.valueOf(n.longValue())
+                    : raw != null && String.valueOf(raw).strip().matches("\\d{1,18}") ? Long.valueOf(String.valueOf(raw).strip()) : null;
+        } catch (RuntimeException notJson) {
+            return false;
+        }
+        if (fileId == null) return false;
+        return projectFileService.findFile(fileId)
+                .filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && !"folder".equalsIgnoreCase(f.getFileType()))
+                .map(f -> !com.checkba.service.assignment.AssignmentRunFiles.inRunSet(f, assignmentFileRows))
+                .orElse(false);
+    }
+
+    /** 判断 AI 助手文件夹子树用（可空：测试）。 */
+    private volatile com.checkba.repository.ProjectFileRepository assignmentFileRows;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setAssignmentFileRows(com.checkba.repository.ProjectFileRepository rows) {
+        this.assignmentFileRows = rows;
+    }
+
+    /** 交办运行里要读的文件不在这次运行的范围内时回给模型的话（白话，按运行语言，不带编号）。 */
+    static String assignmentRunOutOfSetRefusal() {
+        return LangText.of("这份文件不在这次运行要读的范围里，请只用消息里列出的文件完成。",
+                "This file is not among the files for this run; please finish using the files listed in the message.");
+    }
+
     static boolean assignmentRunAllows(String toolName, String argsJson) {
         if (!ASSIGNMENT_RUN_TOOLS.contains(toolName)) return false;
         if (!ASSIGNMENT_MEMORY_TOOLS.contains(toolName)) return true;
@@ -608,6 +643,27 @@ public class AgentOrchestrator {
         boolean assignmentRun;
         /** 本轮下发了交办工具（{@code AssignmentTools.offeredIn}，复审 M1 的同一个判定）。 */
         boolean assignmentOffered;
+        /** 交办运行到了单次花费上限（第一级花费闸）：不再读文件，用已读到的写完。 */
+        boolean assignmentReadingClosed;
+        /**
+         * 正处在写稿那一轮（不带工具，复审 17 R17-2 B）：重试、换模型、溢出压缩后重发都还是这一轮，工具照旧不给，
+         * 第二级（月上限）照旧每次重发前判（复审 18 R18-1）。
+         */
+        boolean assignmentDrafting;
+        /** 写稿那一轮已经完成、有了回应（在空响应判定之后才记）：之后不再发请求，收尾。 */
+        boolean assignmentDraftDone;
+        /** 写稿那一轮回来的不是正文（只有工具调用或空）后重发了几次（最多 {@link #ASSIGNMENT_DRAFT_RESENDS}）。 */
+        int assignmentDraftResends;
+        /** 交办运行真正完成的轮数（瞬时错误的重试不算，复审 17 F17-3）。 */
+        int assignmentRoundsDone;
+        /** 这一轮发出的请求估了多少 token（复审 17 跟进 G3：读回来的正文按它加上去判能不能交给模型）。 */
+        long assignmentPromptTokens;
+        /** 这一轮已经交给模型的读取结果估了多少 token。 */
+        long assignmentRoundAddedTokens;
+        /** 这次运行已经交给模型的读取结果份数（第一份只受第二级管）。 */
+        int assignmentReadsAdmitted;
+        /** 有一份读回来的正文因花费没交给模型：下一轮直接写稿。 */
+        boolean assignmentCloseReadingNext;
         /** 本轮贴着的交办提示（只给模型看，用完就从消息栈里拿掉）。 */
         dev.langchain4j.data.message.UserMessage standingNote;
         /**
@@ -1117,12 +1173,206 @@ public class AgentOrchestrator {
         if (conversationId == null) return;
         assignmentModelRequests.remove(conversationId);
         assignmentFinalAnswers.remove(conversationId);
+        assignmentReadingStopped.remove(conversationId);
+    }
+
+    /** 读取提前收起的原因：到了单次花费上限（含读回来的正文放不下）。 */
+    public static final String STOPPED_READING_SPEND = "SPEND";
+    /** 读取提前收起的原因：步数（轮数兜底）到了上限。 */
+    public static final String STOPPED_READING_ROUNDS = "ROUNDS";
+
+    /**
+     * 没读完的交办会话 → 为什么提前收起读取（{@link #STOPPED_READING_SPEND} / {@link #STOPPED_READING_ROUNDS}，先记的为准）；
+     * 引擎收尾时读，回报上记一行。
+     */
+    private final Map<String, String> assignmentReadingStopped = new java.util.concurrent.ConcurrentHashMap<>();
+
+    public boolean assignmentStoppedReading(String conversationId) {
+        return assignmentStoppedReadingReason(conversationId) != null;
+    }
+
+    public String assignmentStoppedReadingReason(String conversationId) {
+        return conversationId == null ? null : assignmentReadingStopped.get(conversationId);
+    }
+
+    /** 交办运行里的读取工具：到了单次花费上限就不再给、不再执行。 */
+    static final Set<String> ASSIGNMENT_READ_TOOLS = Set.of("extract_file_text", "review_files");
+    /** 一次交办运行最多几轮（兜底）：到了就停，不存结果（{@code TOO_MANY_STEPS}）。普通对话没有这条。 */
+    static final int ASSIGNMENT_MAX_ROUNDS = 20;
+    /** 交办运行中途被花费闸停下的失败键：本月上限到了 / 轮数到了。 */
+    public static final String ASSIGNMENT_CAP_REACHED = "assignmentCapReached";
+    public static final String ASSIGNMENT_TOO_MANY_STEPS = "assignmentTooManySteps";
+
+    /**
+     * 写稿那一轮之后还要再发请求（模型调了工具、或某个纠正轮）：不发，用已有的回答照常收尾——引擎按最后一轮的回答
+     * （{@link #assignmentFinalAnswers}，写稿那一轮完成时记下）存稿。
+     */
+    private void finishAssignmentDraft(RunGuard guard, String projectId, Long userId, StringBuilder executionLog) {
+        // 写稿那一轮完成了却没写出正文（比如又去调工具）：按失败收尾，不把读取那几轮的过程话当草稿存（复审 18 R18-1）
+        if (guard.conversationId == null || !assignmentFinalAnswers.containsKey(guard.conversationId)) {
+            log.info("[Assignment] conv={} drafting round gave no draft; failing the run", guard.conversationId);
+            noteAssignmentFailure(guard, ASSIGNMENT_DRAFT_NOT_WRITTEN);
+            finishWithError(guard, projectId, userId, "Stream Error: assignment draft not written", executionLog,
+                    LangText.of("交办运行已停止。", "The standing instruction run was stopped."));
+            return;
+        }
+        log.info("[Assignment] conv={} drafting round done; no further request", guard.conversationId);
+        String content = executionLog == null ? "" : executionLog.toString();
+        if (!content.isBlank()) saveAssistantMessage(guard, projectId, userId, content);
+        markRunState(guard, AgentRunStateService.RunStatus.FINISHED);
+        sendRunEvent(guard, "bubble_end", bubbleEndPayload(guard, "finished"));
+        endRunAndDrain(guard);
+    }
+
+    /** 换家重发之前（复审 17 F17-1）：交办运行再过一次花费闸，只有第二级（月上限）挡重发。 */
+    private boolean assignmentResendAllowed(RunGuard guard, List<dev.langchain4j.data.message.ChatMessage> messages, String modelId) {
+        if (guard == null || !guard.assignmentRun || assignmentSpendGuard == null) return true;
+        try {
+            return assignmentSpendGuard.check(guard.conversationId, estimatePromptTokens(messages), modelId)
+                    != AssignmentSpendGuard.Verdict.STOP;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /**
+     * 将要发出的请求的输入 token，往高里估：非 ASCII 字符按 1 个 token、ASCII 每 4 个算 1 个（中文法律文书实际约 0.6–0.7）。
+     * 按消息的文字（含工具调用参数与结果）算，不含工具定义。
+     */
+    static long estimatePromptTokens(List<dev.langchain4j.data.message.ChatMessage> messages) {
+        long tokens = 0;
+        for (dev.langchain4j.data.message.ChatMessage m : messages) tokens += AssignmentSpendGuard.estimateTokens(String.valueOf(m));
+        return tokens;
+    }
+
+    /**
+     * 交办运行每一轮发请求之前（dev-board#2509）：轮数兜底、第二级（月上限）停下、第一级（单次上限）收起读取工具。
+     * 返回 true 表示这一轮不发请求、已按失败收尾。
+     */
+    private boolean assignmentRoundStopped(RunGuard guard, List<dev.langchain4j.data.message.ChatMessage> messages,
+                                           String modelId, String projectId, Long userId, StringBuilder executionLog) {
+        if (guard == null || !guard.assignmentRun || guard.conversationId == null) return false;
+        // 写稿的那一轮已经完成：不再发请求，用它的回答收尾（复审 17 R17-2 B）
+        if (guard.assignmentDraftDone) {
+            finishAssignmentDraft(guard, projectId, userId, executionLog);
+            return true;
+        }
+        String stop = null;
+        boolean closeReading = false;
+        if (guard.assignmentDrafting) {
+            // 写稿那一轮的重发（瞬时错误重试、空响应重试、换模型、溢出压缩，复审 18 R18-1）：还是这一轮，
+            // 不再判第一级、不再加「收起读取」那句；只判第二级，月上限到了就停
+            AssignmentSpendGuard.Verdict verdict = AssignmentSpendGuard.Verdict.GO;
+            if (assignmentSpendGuard != null) {
+                try {
+                    verdict = assignmentSpendGuard.check(guard.conversationId, estimatePromptTokens(messages), modelId);
+                } catch (RuntimeException e) {
+                    log.warn("[Assignment] spend check failed for {}: {}", guard.conversationId, e.toString());
+                    verdict = AssignmentSpendGuard.Verdict.STOP;
+                }
+            }
+            if (verdict == AssignmentSpendGuard.Verdict.STOP) stop = ASSIGNMENT_CAP_REACHED;
+        } else if (guard.assignmentRoundsDone >= ASSIGNMENT_MAX_ROUNDS) {
+            stop = ASSIGNMENT_TOO_MANY_STEPS;   // 不应走到：提前两轮已收起读取写稿
+        } else {
+            AssignmentSpendGuard.Verdict verdict = AssignmentSpendGuard.Verdict.GO;
+            guard.assignmentPromptTokens = estimatePromptTokens(messages);
+            guard.assignmentRoundAddedTokens = 0;
+            if (assignmentSpendGuard != null) {
+                try {
+                    // 留出一轮写稿（G3）：这一轮之后那轮写稿装不下，这一轮就写稿
+                    verdict = assignmentSpendGuard.check(guard.conversationId, guard.assignmentPromptTokens,
+                            AssignmentSpendGuard.OUTPUT_ALLOWANCE_TOKENS, modelId, true);
+                } catch (RuntimeException e) {
+                    log.warn("[Assignment] spend check failed for {}: {}", guard.conversationId, e.toString());
+                    verdict = AssignmentSpendGuard.Verdict.STOP;   // 判不了就不再花
+                }
+            }
+            if (verdict == AssignmentSpendGuard.Verdict.STOP) stop = ASSIGNMENT_CAP_REACHED;
+            else if (verdict == AssignmentSpendGuard.Verdict.STOP_READING) {
+                closeReading = true;
+                assignmentReadingStopped.putIfAbsent(guard.conversationId, STOPPED_READING_SPEND);
+                log.info("[Assignment] conv={} reached the per-run ceiling; this round drafts", guard.conversationId);
+            } else if (guard.assignmentCloseReadingNext) {
+                // 上一轮有读回来的正文因花费没交给模型（G3）：这一轮写稿
+                closeReading = true;
+                assignmentReadingStopped.putIfAbsent(guard.conversationId, STOPPED_READING_SPEND);
+                log.info("[Assignment] conv={} a read did not fit the run's limit; this round drafts", guard.conversationId);
+            } else if (guard.assignmentRoundsDone >= ASSIGNMENT_MAX_ROUNDS - 2) {
+                // 轮数兜底提前两轮收起读取，写一份草稿（复审 17 F17-3），而不是到第 20 轮什么都不留；
+                // 回报照样写明没有读完（G4）
+                closeReading = true;
+                assignmentReadingStopped.putIfAbsent(guard.conversationId, STOPPED_READING_ROUNDS);
+                log.info("[Assignment] conv={} near the round limit; this round drafts", guard.conversationId);
+            }
+        }
+        if (closeReading) {
+            guard.assignmentReadingClosed = true;
+            guard.assignmentDrafting = true;
+            messages.add(dev.langchain4j.data.message.UserMessage.from(
+                    com.checkba.service.assignment.AssignmentTexts.readingClosed()));
+        }
+        if (stop == null) return false;
+        log.info("[Assignment] conv={} stopped before round {}: {}", guard.conversationId, guard.assignmentRoundsDone + 1, stop);
+        noteAssignmentFailure(guard, stop);
+        finishWithError(guard, projectId, userId, "Stream Error: assignment run stopped (" + stop + ")", executionLog,
+                LangText.of("交办运行已停止。", "The standing instruction run was stopped."));
+        return true;
+    }
+
+    /**
+     * 交办运行读回来的正文先过花费闸再交给模型（复审 17 跟进 G3）。实测（guard 走查 run 1）：一轮里同时读了五份、其中三份各 8 万字，
+     * 下一轮（写稿轮）带着约 15.6 万 token 的上下文，一次就花了 $0.37，是单次上限 $0.20 的近两倍。这里按「这一轮已发的上下文 +
+     * 这一轮已交给模型的正文 + 这一份」估下一次请求：放不进单次上限（第一级）或月上限（第二级）就不交给模型，回一句白话，
+     * 这份文件按没读记（退回读取前的样子），下一轮直接写稿。这次运行的第一份只受第二级管（一份都没读的草稿没有用）。
+     */
+    private ToolRegistry.ToolResult admitAssignmentRead(RunGuard guard, String argsJson, ToolRegistry.ToolResult result,
+                                                        String modelId, int snapshot) {
+        if (assignmentSpendGuard == null || result == null || !result.success() || result.output() == null) return result;
+        long add = AssignmentSpendGuard.estimateTokens(result.output()) + 64;
+        long tokens = guard.assignmentPromptTokens + guard.assignmentRoundAddedTokens + add;
+        AssignmentSpendGuard.Verdict v;
+        try {
+            v = assignmentSpendGuard.check(guard.conversationId, tokens, modelId);
+        } catch (RuntimeException e) {
+            log.warn("[Assignment] spend check for a read failed for {}: {}", guard.conversationId, e.toString());
+            v = AssignmentSpendGuard.Verdict.STOP;
+        }
+        boolean first = guard.assignmentReadsAdmitted == 0;
+        if (v == AssignmentSpendGuard.Verdict.GO || (first && v == AssignmentSpendGuard.Verdict.STOP_READING)) {
+            guard.assignmentReadsAdmitted++;
+            guard.assignmentRoundAddedTokens += add;
+            return result;
+        }
+        Long fileId = assignmentReadFileId(argsJson);
+        FileReadLedger.restore(guard.conversationId, fileId, snapshot);
+        guard.assignmentCloseReadingNext = true;
+        guard.assignmentReadingClosed = true;   // 这一轮余下的读取也不再执行
+        assignmentReadingStopped.putIfAbsent(guard.conversationId, STOPPED_READING_SPEND);
+        log.info("[Assignment] conv={} file {} (~{} tokens) does not fit the run's limit ({}); not given to the model",
+                guard.conversationId, fileId, add, v);
+        return new ToolRegistry.ToolResult(com.checkba.service.assignment.AssignmentTexts.readingClosed(), result.tool(), true);
+    }
+
+    private Long assignmentReadFileId(String argsJson) {
+        try {
+            String id = extractArg(argsJson, "fileId");
+            return id == null || id.isBlank() ? null : Long.parseLong(id.trim());
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     /** 取走并清掉这条交办会话最近一次失败的提示键；没有记过返回 null。 */
     public String takeAssignmentFailureKey(String conversationId) {
         return conversationId == null ? null : assignmentFailureKeys.remove(conversationId);
     }
+
+    /** 写稿那一轮回来的不是正文时最多再发几次（走查 guard3）：每次都过第二级。 */
+    static final int ASSIGNMENT_DRAFT_RESENDS = 2;
+
+    /** 交办运行的写稿那一轮没有写出草稿（没完成、或完成了却没有正文）：失败，不存文件（复审 18 R18-1）。 */
+    public static final String ASSIGNMENT_DRAFT_NOT_WRITTEN = "assignmentDraftNotWritten";
 
     /** 交办运行里记下的「需要登录」失败键：未连接账户或登录过期。 */
     public static final String ASSIGNMENT_SIGNED_OUT = "accountSignedOut";
@@ -2111,6 +2361,21 @@ public class AgentOrchestrator {
         if (standingRefusal != null) {
             return new ToolRegistry.ToolResult(standingRefusal, toolRegistry.resolve(toolName).orElse(null), true);
         }
+        // 第一级花费闸：到了单次上限，读取一律回一句白话（模型照常写完）
+        if (guard != null && guard.assignmentRun && guard.assignmentReadingClosed && ASSIGNMENT_READ_TOOLS.contains(toolName)) {
+            // found=true：工具在，只是不再读（不能让文字协议的分支前缀「Unknown tool」、也不能招来自愈展开，走查 guard3）
+            ToolRegistry.ToolResult closed = new ToolRegistry.ToolResult(com.checkba.service.assignment.AssignmentTexts.readingClosed(),
+                    toolRegistry.resolve(toolName).orElse(null), true);
+            guard.noteToolResult(toolName, closed.success());
+            return closed;
+        }
+        if (guard != null && guard.assignmentRun && assignmentRunFileExcluded(toolName, argsJson)) {
+            log.info("[Assignment] conv={} refused reading a file outside this run's file set", conversationId);
+            ToolRegistry.ToolResult outside = new ToolRegistry.ToolResult(assignmentRunOutOfSetRefusal(),
+                    toolRegistry.resolve(toolName).orElse(null), false);
+            guard.noteToolResult(toolName, outside.success());
+            return outside;
+        }
         boolean allowedTool = guard == null || !guard.assignmentRun || assignmentRunAllows(toolName, argsJson);
         if (guard != null && guard.assignmentRun && (!allowedTool
                 || !assignmentRunFileInMatter(toolName, argsJson, projectId))) {
@@ -2199,6 +2464,9 @@ public class AgentOrchestrator {
         }
         long toolStartMs = System.currentTimeMillis();
         final com.checkba.service.ai.tools.ToolContext readContext = ctx;
+        // 交办运行读取前记下这份文件在读取账上的样子：读回来却因花费不交给模型时退回去（G3）
+        int readSnapshot = guard != null && guard.assignmentRun && "extract_file_text".equals(toolName)
+                ? FileReadLedger.stateOf(conversationId, assignmentReadFileId(argsJson)) : 0;
         ToolRegistry.ToolResult result;
         if (guard != null && ("extract_file_text".equals(toolName) || "read_document".equals(toolName)
                 || "list_attached_files".equals(toolName))) {
@@ -2209,6 +2477,9 @@ public class AgentOrchestrator {
             guard.pendingAttachmentRead = null;
         } else {
             result = toolRegistry.execute(toolName, argsJson, ctx);
+        }
+        if (guard != null && guard.assignmentRun && "extract_file_text".equals(toolName)) {
+            result = admitAssignmentRead(guard, argsJson, result, modelId, readSnapshot);
         }
         // A failed/unknown editor or external effect is not evidence of non-execution.
         // Do not manufacture a safely resumable snapshot after an ambiguous tool outcome.
@@ -2830,6 +3101,14 @@ public class AgentOrchestrator {
     /** 交办工具：本轮能不能设交办（项目类型、客户视角、客户端）；手工装配的测试里为 null，照常下发。 */
     private volatile com.checkba.service.ai.tools.AssignmentTools assignmentTools;
 
+    /** 交办运行中途的花费闸（dev-board#2509）；不在时（测试、服务器部署）不判。 */
+    private volatile AssignmentSpendGuard assignmentSpendGuard;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setAssignmentSpendGuard(AssignmentSpendGuard guard) {
+        this.assignmentSpendGuard = guard;
+    }
+
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setAssignmentTools(com.checkba.service.ai.tools.AssignmentTools assignmentTools) {
         this.assignmentTools = assignmentTools;
@@ -3351,7 +3630,10 @@ public class AgentOrchestrator {
             guard.assignmentRun = ConversationIssuanceService.ASSIGNMENT_SCOPE.equals(
                     messageService.conversationScopeOf(conversationId));
             // 交办运行的正文直接存成 Word：不要求第一行写覆盖句（重写一轮只会让正文出现两遍，走查 B1）；「共 N 份」的核对照旧
-            if (guard.assignmentRun) guard.fileCoverage.exemptFirstLine();
+            if (guard.assignmentRun) {
+                guard.fileCoverage.exemptFirstLine();
+                FileReadLedger.arm(conversationId);   // 记下这次运行读了哪些文件（引擎写「依据文件」那一行）
+            }
             if (request.getActiveContext() != null && request.getActiveContext().getId() != null) {
                 try {
                     guard.activeFileId = Long.parseLong(request.getActiveContext().getId().trim());
@@ -3934,6 +4216,35 @@ public class AgentOrchestrator {
             // 「涨到溢出→压缩→继续跑→再涨到溢出」是合法路径）
             guard.llmRetries = 0;
             guard.overflowCompactions = 0;
+            if (guard.assignmentRun) {
+                guard.assignmentRoundsDone++;
+                if (guard.assignmentDrafting) {
+                    // 写稿那一轮（走查 guard3 / 复审 18 R18-1）：回来的只有工具调用（原生的，或写在正文里给文字协议解析的）、
+                    // 或没有正文，都不是草稿：不执行任何工具、不进消息栈，带一句「读取已结束、现在就写」重发，最多两次，
+                    // 每次重发前过第二级（见 assignmentRoundStopped）。用完了仍没有正文，按「草稿没有写成」失败
+                    String draft = aiMessage == null || aiMessage.text() == null ? "" : aiMessage.text();
+                    boolean toolCall = aiMessage != null && aiMessage.hasToolExecutionRequests()
+                            || xmlToolCallParser.containsToolCall(XmlToolCallParser.normalizeLeakedClosers(draft));
+                    if (toolCall || draft.isBlank()) {
+                        if (guard.assignmentDraftResends < ASSIGNMENT_DRAFT_RESENDS) {
+                            guard.assignmentDraftResends++;
+                            log.info("[Assignment] conv={} drafting round gave no draft text (tool call: {}); resend {}/{}",
+                                    conversationId, toolCall, guard.assignmentDraftResends, ASSIGNMENT_DRAFT_RESENDS);
+                            messages.add(dev.langchain4j.data.message.UserMessage.from(
+                                    com.checkba.service.assignment.AssignmentTexts.writeDraftNow()));
+                            continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
+                                    depth + 1, executionLog, agentMode, guard);
+                            return;
+                        }
+                        guard.assignmentDraftDone = true;
+                        finishAssignmentDraft(guard, projectId, userId, executionLog);   // 没有正文：失败，不存文件
+                        return;
+                    }
+                    // 写稿那一轮在这里才算完成（空响应已在上面重试过，复审 18 R18-1）；这一轮的正文就是存稿的依据
+                    guard.assignmentDraftDone = true;
+                    if (guard.conversationId != null) assignmentFinalAnswers.put(guard.conversationId, draft);
+                }
+            }
 
             // LENGTH 截断轮的工具调用一律不执行（对标 dsh：max-tokens 时丢弃 tool-call 块）：
             // 参数被砍半后 JSON 解析失败还好（已有回喂纠正），恰好仍可解析才最危险——
@@ -5226,6 +5537,18 @@ public class AgentOrchestrator {
             handleCancellation(guard, projectId, userId, executionLog);
             return;
         }
+        // 交办运行的花费闸与轮数兜底（dev-board#2509）：判在发请求之前
+        if (assignmentRoundStopped(guard, messages, modelId, projectId, userId, executionLog)) return;
+        if (guard != null && guard.assignmentDrafting) {
+            visible = List.of();   // 写稿的那一轮：一个工具都不给（复审 17 R17-2 B）
+            final List<dev.langchain4j.data.message.ChatMessage> sent = messages;
+            final String sentModel = modelId;
+            handler.setResendCheck(() -> assignmentResendAllowed(guard, sent, sentModel));
+        } else if (guard != null && guard.assignmentRun) {
+            final List<dev.langchain4j.data.message.ChatMessage> sent = messages;
+            final String sentModel = modelId;
+            handler.setResendCheck(() -> assignmentResendAllowed(guard, sent, sentModel));
+        }
         handler.armInactivityWatchdog(STREAM_FIRST_TOKEN_TIMEOUT_SECONDS, STREAM_INACTIVITY_TIMEOUT_SECONDS);
         // 埋点 ai.turn 的 rounds（dev-board#729 ⑥）：一条消息到底跑了几个 LLM 往返，
         // 是「慢在哪」的第一判据（91% 的墙钟在推理上，轮数直接决定总时长）。
@@ -6078,7 +6401,9 @@ public class AgentOrchestrator {
             String argsJson,
             String resultText) {
         com.checkba.service.ai.harness.HarnessDiagnosticService diag = this.harnessDiagnosticService;
-        if (diag == null || guard == null) {
+        // 交办运行一律不做运行期自愈（走查 guard3）：不展开类目、不往回执里加「[Harness …]」那几句——
+        // 交办只给白名单工具，展开出来的也调不了，那几句只会把模型引向不存在的工具
+        if (diag == null || guard == null || guard.assignmentRun) {
             return resultText;
         }
         // 法宝上游整体不可用：本轮余下的法宝工具不再下发，免得模型逐个试（roundCandidates 每轮按此集合重算）
@@ -6318,6 +6643,15 @@ public class AgentOrchestrator {
     private void finishWithError(RunGuard guard, String projectId, Long userId,
                                  String ssePayload, StringBuilder executionLog, String emptyTurnNotice) {
         String conversationId = guard.conversationId;
+        // 写稿那一轮没完成就出错收尾（重试用完等）：回报说写稿没完成（复审 18 R18-1）。引擎另有去处的原因
+        //（月上限、额度、登录、模型不可用、步数）不覆盖；一般的出错提示（断网、服务出错）换成「草稿没有写成」
+        if (guard.assignmentRun && guard.assignmentDrafting && !guard.assignmentDraftDone && conversationId != null) {
+            String noted = assignmentFailureKeys.get(conversationId);
+            boolean specific = noted != null && (AiFailureNotices.isQuotaKey(noted) || ASSIGNMENT_SIGNED_OUT.equals(noted)
+                    || ASSIGNMENT_MODEL_GONE.equals(noted) || ASSIGNMENT_CAP_REACHED.equals(noted)
+                    || ASSIGNMENT_TOO_MANY_STEPS.equals(noted));
+            if (!specific) assignmentFailureKeys.put(conversationId, ASSIGNMENT_DRAFT_NOT_WRITTEN);
+        }
         try {
             sendRunEvent(guard, "error", ssePayload);
             markRunState(guard, AgentRunStateService.RunStatus.ERROR);

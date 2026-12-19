@@ -86,7 +86,10 @@ public class AssignmentMessageCenterSource implements MessageCenterSource {
         String projectName = projects.findById(r.getProjectId()).map(Project::getName).orElse("");
         // 条目标题用这次运行自己的标题（如「被告答辩状摘要与风险清单」），没有才退回交办的标题；
         // 交办的标题另放在 target.assignmentTitle，前端拼「来自 交办 · …」
-        String title = r.getTitle() != null && !r.getTitle().isBlank() ? r.getTitle()
+        // 失败的回报标题说什么没成（dev-board#2509 G），交办名字只在「来自」行（target.assignmentTitle）
+        String title = AssistantAssignmentRun.FAILED.equals(r.getStatus())
+                ? AssignmentTexts.failureHeading(r.getFailureCode(), r.getFailureMessage())
+                : r.getTitle() != null && !r.getTitle().isBlank() ? r.getTitle()
                 : a == null ? AssignmentTexts.sourceName() : a.getTitle();
         Instant created = instant(r.getFinishedAt() == null ? r.getQueuedAt() : r.getFinishedAt());
         String kind = AssistantAssignmentRun.FAILED.equals(r.getStatus()) ? KIND_FAILED : KIND_REPORT;

@@ -148,6 +148,102 @@ public class AssignmentCost {
         return new Money(centsOf(micros), currency, pending, estimate || pending || unconfirmed > 0, unknown, unconfirmed);
     }
 
+    // ---------------------------------------------------------------- during a run (spend guard)
+
+    /**
+     * 单次运行的花费上限的下限（dev-board#2509 花费闸第一级）：上限的五分之一太小时（月上限可以低到 1.00），用这个数。
+     * 一次读三份文件的正常运行实测含加价约 $0.04–0.08；USD 取 $0.20（月上限 $1.00 时恰好等于五分之一），
+     * 人民币取 ¥1.50（月上限可低到 ¥1，五分之一 ¥0.20 连一次正常运行都不够）。
+     */
+    static final long RUN_CEILING_FLOOR_USD_CENTS = 20;
+    static final long RUN_CEILING_FLOOR_CNY_CENTS = 150;
+    /** 本机此刻没有汇率与加价时的保守系数（按美元算，往高里估）。 */
+    static final BigDecimal FALLBACK_FACTOR = new BigDecimal("1.5");
+
+    /** 这次运行最多花多少（上限币种的微单位）：max(月上限的五分之一, 下限)，不超过月上限。 */
+    /** 单次下限（按上限币种的分）：本月剩下的不到它就不开跑。 */
+    static long runFloorCents(AssistantAssignment a) {
+        return "CNY".equals(a.getCapCurrency()) ? RUN_CEILING_FLOOR_CNY_CENTS : RUN_CEILING_FLOOR_USD_CENTS;
+    }
+
+    static BigDecimal runCeilingMicros(AssistantAssignment a) {
+        long cap = a.getCapCents() == null ? 0 : a.getCapCents();
+        long floor = "CNY".equals(a.getCapCurrency()) ? RUN_CEILING_FLOOR_CNY_CENTS : RUN_CEILING_FLOOR_USD_CENTS;
+        long cents = Math.min(cap, Math.max((cap + 4) / 5, floor));
+        return BigDecimal.valueOf(cents).multiply(BigDecimal.valueOf(10_000));
+    }
+
+    /**
+     * 本月除这次运行以外已花（上限币种的微单位），与 {@link #monthSpent} 同一口径；算不出、还没接受的那几次按 0
+     * （它们若在开跑前就在，上限闸已经按「算不出」挡住了这次运行）。
+     */
+    BigDecimal monthOthersMicros(AssistantAssignment a, LocalDateTime now, Long excludeRunId) {
+        LocalDateTime since = now.toLocalDate().withDayOfMonth(1).atStartOfDay();
+        String currency = a.getCapCurrency() == null ? "USD" : a.getCapCurrency();
+        ModelPriceDisplayService.ChargedRate rate = rate();
+        BigDecimal micros = BigDecimal.ZERO;
+        BigDecimal standIn = standInMicros(a);
+        for (AssistantAssignmentRun r : runs.findByAssignmentIdAndQueuedAtGreaterThanEqual(a.getId(), since)) {
+            if (r.getId() != null && r.getId().equals(excludeRunId)) continue;
+            Part part = classify(r, currency, rate);
+            if (part.kind() == PartKind.KNOWN) micros = micros.add(part.micros());
+            else if (part.kind() == PartKind.UNKNOWN && (accepted(r) || AssistantAssignmentRun.COST_UNKNOWN.equals(r.getCostState()))) {
+                micros = micros.add(frozenStandIn(r, standIn, currency, rate));
+            }
+        }
+        return micros;
+    }
+
+    /**
+     * 这次运行到现在花了多少（上限币种的微单位，往高里估）：平台用量行有厂商实扣就按实扣 × 汇率 × 加价，没有的按 token 全价；
+     * 本机没有汇率与加价时按美元 × {@link #FALLBACK_FACTOR}。算不出（模型哪个价目表里都没有，或折不成上限币种）返回 null。
+     */
+    BigDecimal runSpentMicros(AssistantAssignmentRun r, String currency) {
+        List<TokenUsage> billed = platformRows(rows(r));
+        if (billed.isEmpty()) return BigDecimal.ZERO;
+        ModelPriceDisplayService.ChargedRate rate = rate();
+        Estimated e = estimate(billed, rate);
+        if (e != null) return convert(e.micros(), e.currency(), currency, rate);
+        BigDecimal usd = BigDecimal.ZERO;
+        for (TokenUsage t : billed) {
+            BigDecimal one = reportedCharge(t) ? t.getProviderCost() : rowUsd(t);
+            if (one == null) return null;
+            usd = usd.add(one);
+        }
+        return convert(usd.multiply(BigDecimal.valueOf(1_000_000)).multiply(FALLBACK_FACTOR).setScale(0, RoundingMode.CEILING),
+                "USD", currency, rate);
+    }
+
+    /** 即将发出的一次请求光输入就要花多少（上限币种的微单位，不打缓存折扣）；算不出返回 null。 */
+    BigDecimal nextRequestMicros(long promptTokens, String modelId, String currency) {
+        return nextRequestMicros(promptTokens, 0, modelId, currency);
+    }
+
+    /**
+     * 即将发出的一次请求最多花多少（上限币种的微单位），往高里估（复审 17 R17-2 C）：输入按写入缓存的价（输入价 ×
+     * {@link #CACHE_WRITE_SHARE}），再加 outputTokens 的输出价。算不出返回 null。
+     */
+    BigDecimal nextRequestMicros(long promptTokens, long outputTokens, String modelId, String currency) {
+        if (promptTokens <= 0 && outputTokens <= 0) return BigDecimal.ZERO;
+        int tokens = (int) Math.min(Integer.MAX_VALUE, Math.max(0, promptTokens));
+        int out = (int) Math.min(Integer.MAX_VALUE, Math.max(0, outputTokens));
+        BigDecimal input = catalogUsd(modelId, tokens, 0);
+        BigDecimal output = catalogUsd(modelId, 0, out);
+        if ((input == null || output == null) && tokenUsage != null && modelId != null && AllowedModels.fromId(modelId) != null) {
+            input = tokenUsage.calculateCost(modelId, tokens, 0);
+            output = tokenUsage.calculateCost(modelId, tokens, out).subtract(input);   // 分档按这次的输入取
+        }
+        if (input == null || output == null) return null;
+        BigDecimal usd = input.multiply(CACHE_WRITE_SHARE).add(output);
+        ModelPriceDisplayService.ChargedRate rate = rate();
+        BigDecimal factor = factor(rate);
+        BigDecimal micros = usd.multiply(BigDecimal.valueOf(1_000_000));
+        if (factor != null) {
+            return convert(micros.multiply(factor).setScale(0, RoundingMode.CEILING), "CNY".equals(rate.currency()) ? "CNY" : "USD", currency, rate);
+        }
+        return convert(micros.multiply(FALLBACK_FACTOR).setScale(0, RoundingMode.CEILING), "USD", currency, rate);
+    }
+
     /**
      * 这次运行的暂记额：第一次计入时按当时上限的五分之一定下来并存在运行行上（复审 F1），之后不随上限变。
      * 存的币种与上限不同（极少：改了账户币种）时按汇率折；折不了就按现在的五分之一。
@@ -228,7 +324,13 @@ public class AssignmentCost {
             m = monthSpent(a, now);
         }
         if (a.getCapCents() != null && m.cents() >= a.getCapCents()) return AssignmentTexts.CAP;
-        return m.unknown() ? AssignmentTexts.COST_UNKNOWN : null;
+        if (m.unknown()) return AssignmentTexts.COST_UNKNOWN;
+        // 本月剩下的不到单次下限（$0.20 / ¥1.50）：不开跑（复审 17 跟进 G2），不调模型、不计费
+        // 上限本身低于下限（¥1 的上限）时按上限算，否则一次都跑不了
+        if (a.getCapCents() != null && a.getCapCents() - m.cents() < Math.min(runFloorCents(a), a.getCapCents())) {
+            return AssignmentTexts.CAP_LOW;
+        }
+        return null;
     }
 
     // ---------------------------------------------------------------- per run

@@ -29,6 +29,28 @@ public final class AssignmentTexts {
     public static final String CAP_UNCONFIRMED = "CAP_UNCONFIRMED";
     /** 失败代码：一份文件读不到，引擎放弃了（拍摄走查）。失败记录里存的是文件名。不调模型、不计费。 */
     public static final String UNREADABLE = "UNREADABLE";
+    /**
+     * 暂停原因与失败代码：引擎处理这条交办时连续出错（复审 15 F15-2），已暂停。不调模型、不计费；
+     * 给律师的话不带技术细节（细节在日志里）。
+     */
+    public static final String ERROR = "ERROR";
+    /** 失败代码：本月上限在这次运行中途到了，运行已停（第二级花费闸）；暂停原因是 CAP。 */
+    public static final String CAP_DURING_RUN = "CAP_DURING_RUN";
+    /** 失败代码：这次运行用的轮数到了上限（{@code AgentOrchestrator.ASSIGNMENT_MAX_ROUNDS}），已停。不暂停。 */
+    public static final String TOO_MANY_STEPS = "TOO_MANY_STEPS";
+    /**
+     * 暂停原因与失败代码（复审 17 跟进 G1/G2）：本月剩下的不够再跑一次——开跑前剩余不到单次下限（不开跑、不调模型），
+     * 或运行中途第二级花费闸停下。不因「月花费回到上限以下」自动恢复：只有调高上限、律师亲手恢复或进入新的月份才解除。
+     */
+    public static final String CAP_LOW = "CAP_LOW";
+    /** 失败代码（复审 18 R18-1）：读完文件后写稿那一轮没写出草稿（出错没完成，或完成了却没有正文）。不存文件、不暂停。 */
+    public static final String DRAFT_NOT_WRITTEN = "DRAFT_NOT_WRITTEN";
+    /** 没读完的原因（回报 REST 字段 stoppedReadingReason）：单次花费上限。 */
+    public static final String STOPPED_SPEND = "SPEND";
+    /** 没读完的原因：步数（轮数兜底）到了上限。 */
+    public static final String STOPPED_ROUNDS = "ROUNDS";
+    /** 没读完的原因：逐份核查到了单次花费上限，有文件没核查。 */
+    public static final String STOPPED_REVIEW = "REVIEW";
 
     private static final String[] DAYS_ZH = {"周一", "周二", "周三", "周四", "周五", "周六", "周日"};
     private static final String[] DAYS_EN = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
@@ -109,10 +131,23 @@ public final class AssignmentTexts {
                             + "Resume it in Standing instructions and it will use the current default model.");
             case TIMEOUT -> LangText.of("运行超过 15 分钟没有结束，已停止。",
                     "This ran for more than 15 minutes without finishing, so it was stopped.");
-            case EMPTY -> LangText.of("AI 助手这次没有给出结果。", "The AI Assistant gave no result this time.");
+            case EMPTY -> LangText.of("AI 助手这次没有写出结果，没有存成文件。下次触发时照常运行。",
+                    "The AI Assistant wrote no result this time, so nothing was saved. It will run as usual next time.");
+            case DRAFT_NOT_WRITTEN -> LangText.of("AI 助手读了文件，但写稿那一步没有完成，结果没有存成文件。下次触发时照常运行。",
+                    "The AI Assistant read the files but did not finish writing the draft, so nothing was saved. It will run as usual next time.");
+            case CAP_LOW -> LangText.of("本月剩余额度不够再跑一次，已暂停。调高上限后恢复。",
+                    "Too little of this month's limit is left for another run, so it is paused. Raise the limit to resume.");
             case SAVE_FAILED -> LangText.of("结果没能存成文件。", "The result could not be saved as a file.");
             case UNREADABLE -> LangText.of("没能读取“" + detail + "”，这份文件没有处理。",
                     "Could not read \"" + detail + "\", so this file was not processed.");
+            case CAP_DURING_RUN -> LangText.of("本月上限在这次运行中到了，运行已停止，结果没有存成文件。调高上限后，这次的文件会再读一次。",
+                    "The monthly limit was reached during this run, so it was stopped and no result was saved. "
+                            + "Raise the limit and this run's files will be read again.");
+            case TOO_MANY_STEPS -> LangText.of("这次运行用的步骤太多，已停止，结果没有存成文件。下次触发时照常运行。",
+                    "This run took too many steps, so it was stopped and no result was saved. It will run as usual next time.");
+            case ERROR -> LangText.of("这条交办出了问题，已经暂停。可以在“交办”列表里恢复；如果再次暂停，请把这条回报反馈给我们。",
+                    "Something went wrong with this standing instruction, so it has been paused. You can resume it from the list; "
+                            + "if it pauses again, please send us this report.");
             case START_FAILED -> LangText.of("这次没能开始运行。下次触发时照常运行。",
                     "This could not start. It will run as usual next time.");
             case NEEDS_INPUT -> LangText.of("AI 助手需要你回答一个问题：", "The AI Assistant needs your answer: ")
@@ -120,6 +155,91 @@ public final class AssignmentTexts {
             default -> detail.isEmpty()
                     ? LangText.of("AI 助手这次没能完成。", "The AI Assistant could not finish this time.")
                     : LangText.of("AI 助手这次没能完成：", "The AI Assistant could not finish this time: ") + detail;
+        };
+    }
+
+    /**
+     * 「依据文件：甲、乙、丙。」——引擎写在存稿标记行下面（dev-board#2509）。names 已截到前几个，total 是总数；
+     * 多出来的说「等 N 份」。
+     */
+    public static String basedOn(java.util.List<String> names, int total) {
+        return LangText.of("依据文件：" + String.join("、", names) + moreZh(names.size(), total) + "。",
+                "Based on: " + String.join(", ", names) + moreEn(names.size(), total) + ".");
+    }
+
+    /** 「未能读取：丁，本稿未包含其内容。」 */
+    public static String couldNotRead(java.util.List<String> names, int total) {
+        return LangText.of("未能读取：" + String.join("、", names) + moreZh(names.size(), total) + "，本稿未包含其内容。",
+                "Could not read: " + String.join(", ", names) + moreEn(names.size(), total)
+                        + (total == 1 ? "; this draft does not include it." : "; this draft does not include them."));
+    }
+
+    /** 回报里的一行：这次运行到了单次花费上限，没读完（第一级花费闸）。 */
+    public static String stoppedReadingNote() {
+        return LangText.of("这次运行到了单次花费上限，没有读完全部文件。",
+                "This run reached its spending limit and did not read every file.");
+    }
+
+    /** 第一级花费闸拒绝读取时回给模型的话（这次运行的语言）。 */
+    public static String readingClosed() {
+        return LangText.of("本次运行已到单次花费上限，不能再读文件。你没有读完全部文件，不要说已经读完；请用已读到的内容完成。",
+                "This run has reached its spending limit and cannot read more files. You have not read every file, so do not say you have; please finish with what you have already read.");
+    }
+
+    /** 写稿那一轮回来的不是正文时，重发前给模型的话（走查 guard3）：读取已结束，没有工具可用，现在就写。 */
+    public static String writeDraftNow() {
+        return LangText.of("读取已经结束，这一轮没有任何工具可用，也不要写工具调用。请现在就用已读到的内容写出文件正文；没读完的文件不要说已读。",
+                "Reading is over. No tools are available in this round, so do not write any tool call. Write the document now from what you have read, and do not claim to have read the files you did not read.");
+    }
+
+    /** 只读了一部分的文件名：「乙（部分）」/ "B (part)"（复审 16 R16-3）。 */
+    public static String partialName(String name) {
+        return LangText.of(name + "（部分）", name + " (part)");
+    }
+
+    /** 「本项目另有 N 份文件本次未读。」 */
+    public static String notReadThisTime(int count) {
+        return LangText.of("本项目另有 " + count + " 份文件本次未读。",
+                count == 1 ? "1 other file in this matter was not read this time."
+                        : count + " other files in this matter were not read this time.");
+    }
+
+    private static String moreZh(int shown, int total) {
+        return total > shown ? "等 " + total + " 份" : "";
+    }
+
+    private static String moreEn(int shown, int total) {
+        return total > shown ? " and " + (total - shown) + " more" : "";
+    }
+
+    /**
+     * 失败回报的标题（dev-board#2509 G）：说什么没成，不用交办的名字（那样读起来像做完了）；交办名字仍在「来自」那一行。
+     * 消息中心列表行、回报详情的标题和那条提示都用它。detail：UNREADABLE 时是文件名。
+     */
+    public static String failureHeading(String code, String detail) {
+        String c = code == null ? "" : code;
+        String d = detail == null ? "" : detail.replaceAll("[\\r\\n]+", " ").strip();
+        return switch (c) {
+            case UNREADABLE -> d.isEmpty() ? LangText.of("没能读取文件", "Could not read a file")
+                    : LangText.of("没能读取：" + d, "Could not read: " + d);
+            case INTERRUPTED -> LangText.of("运行被中断", "Run interrupted");
+            case NO_BALANCE -> LangText.of("AI 额度已用完", "AI credit has run out");
+            case CAP, CAP_DURING_RUN -> LangText.of("本月上限已到", "Monthly limit reached");
+            case TOO_MANY_STEPS -> LangText.of("步骤太多，已停止", "Too many steps; stopped");
+            case EMPTY -> LangText.of("这次没有写出结果", "No result was written this time");
+            case DRAFT_NOT_WRITTEN -> LangText.of("草稿没有写成", "The draft was not written");
+            case CAP_LOW -> LangText.of("本月剩余额度不够再跑一次", "Too little left this month for a run");
+            case CAP_UNCONFIRMED -> LangText.of("按估算已到本月上限", "Monthly limit reached on estimates");
+            case MODEL_GONE -> LangText.of("所用模型已不可用", "The model is no longer available");
+            case NOT_SIGNED_IN -> LangText.of("需要登录", "Sign-in needed");
+            case NO_ACCESS -> LangText.of("没有这个项目的权限", "No access to this matter");
+            case COST_UNKNOWN -> LangText.of("本月花费暂时算不出", "This month's spending is not known yet");
+            case TIMEOUT -> LangText.of("运行超时，已停止", "Timed out and stopped");
+            case SAVE_FAILED -> LangText.of("结果没能存成文件", "The result could not be saved");
+            case START_FAILED -> LangText.of("这次没能开始", "This could not start");
+            case NEEDS_INPUT -> LangText.of("AI 助手需要你回答一个问题", "The AI Assistant needs your answer");
+            case ERROR -> LangText.of("这条交办出了问题，已暂停", "Something went wrong; paused");
+            default -> LangText.of("这次没有完成", "This did not finish");
         };
     }
 

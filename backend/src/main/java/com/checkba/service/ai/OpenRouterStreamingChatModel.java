@@ -608,7 +608,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 && handler instanceof ReasoningStreamingHandler rh) {
             java.util.concurrent.atomic.AtomicBoolean used = new java.util.concurrent.atomic.AtomicBoolean(false);
             rh.bindProviderRequeue(providerRouting.requeueAfterSeconds(), () -> {
-                if (inflight.cancelled || !used.compareAndSet(false, true)) return false;
+                if (inflight.cancelled || !rh.mayResend() || !used.compareAndSet(false, true)) return false;
                 StreamSession old = inflight.session;
                 // 判定与动作之间首字节恰好到了：不掐一条已经开始出字的流
                 if (old.sawContent || !old.supersede()) return false;   // 已经到终态（或已出首字节后收尾），不再重发
@@ -635,7 +635,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
             srh.bindStallRequeue(() -> {
                 StreamSession old = inflight.session;
                 String from = old.provider;
-                if (inflight.cancelled || from == null || from.isBlank() || !stallUsed.compareAndSet(false, true)) return false;
+                if (inflight.cancelled || from == null || from.isBlank() || !srh.mayResend() || !stallUsed.compareAndSet(false, true)) return false;
                 if (!old.supersede()) return false;   // 已到终态，不再重发
                 inflight.call.cancel();
                 StreamSession next = new StreamSession(handler, false);

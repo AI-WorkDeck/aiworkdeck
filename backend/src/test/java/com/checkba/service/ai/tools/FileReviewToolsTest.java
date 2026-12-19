@@ -324,4 +324,116 @@ class FileReviewToolsTest {
         assertTrue(it.quote.endsWith("…"), it.quote);
         assertTrue(!it.quoteUnverified);
     }
+
+    @Test
+    @DisplayName("复审 16 R16-2：交办运行里整个项目的核查只读这次运行给的文件——以前的 AI 草稿、恢复包、映射表一个不读、一个不记")
+    void anAssignmentRunReviewsOnlyItsOwnFileSet() throws Exception {
+        List<ProjectFile> rows = new ArrayList<>();
+        rows.add(row(1L, "AI Assistant Files", null, true));
+        rows.add(row(2L, "交办", 1L, true));
+        rows.add(row(21L, "上次的摘要 2026-12-17.docx", 2L, false));       // our own earlier draft
+        rows.add(row(31L, "起诉状.docx", null, false));
+        ProjectFile kit = row(32L, "合同.awd-recovery", null, false);       // recovery kit
+        rows.add(kit);
+        ProjectFile mapping = row(33L, "脱敏映射表.xlsx", null, false);       // mapping row
+        mapping.setSensitiveMapping(true);
+        rows.add(mapping);
+        when(repo.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(7L)).thenReturn(rows);
+        when(repo.findTreeSkeletonByProjectId(7L)).thenReturn(List.of(
+                new Object[]{1L, null, true, "AI Assistant Files"}, new Object[]{2L, 1L, true, "交办"},
+                new Object[]{21L, 2L, false, "上次的摘要 2026-12-17.docx"}, new Object[]{31L, null, false, "起诉状.docx"},
+                new Object[]{32L, null, false, "合同.awd-recovery"}, new Object[]{33L, null, false, "脱敏映射表.xlsx"}));
+        List<Long> extracted = new java.util.concurrent.CopyOnWriteArrayList<>();
+        when(extractor.extractText(any())).thenAnswer(inv -> { ProjectFile f = inv.getArgument(0); extracted.add(f.getId()); return "第3条 控制权变更"; });
+        when(models.auxModelIdInEffect()).thenReturn("aux");
+        when(models.getAuxChatModel(any(Duration.class))).thenReturn(judge(new AtomicBoolean(false), new ArrayList<>()));
+        ProjectContextHolder.setProjectId("7");
+        com.checkba.service.ai.FileReadLedger.arm("conv-r162");
+        ToolContextHolder.set(new ToolContext(7L, "conv-r162", 1L, null, List.of(), java.util.Set.of(), null, java.util.Set.of(), null, null, null));
+        try {
+            tools.review_files("控制权变更条款", null);
+        } finally {
+            ToolContextHolder.clear();
+        }
+        assertEquals(List.of(31L), extracted, "only the matter's own file is read");
+        com.checkba.service.ai.FileReadLedger.Reads reads = com.checkba.service.ai.FileReadLedger.of("conv-r162");
+        assertEquals(java.util.Set.of(31L), reads.read());
+        assertTrue(reads.failed().isEmpty(), "nothing excluded is named as unread either");
+    }
+
+    @Test
+    @DisplayName("复审 17 R17-2 A：交办运行里逐份核查每一包之前过花费闸；挡住后不再发，没核查的文件不记成读过")
+    void anAssignmentRunReviewStopsAtTheSpendGuard() throws Exception {
+        List<ProjectFile> rows = new ArrayList<>();
+        for (long id = 41; id <= 52; id++) rows.add(row(id, "合同" + id + ".docx", null, false));   // 12 files → two packs of ≤ 8
+        when(repo.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(7L)).thenReturn(rows);
+        when(repo.findTreeSkeletonByProjectId(7L)).thenReturn(List.of());
+        when(extractor.extractText(any())).thenReturn("第3条 控制权变更");
+        when(models.auxModelIdInEffect()).thenReturn("aux");
+        java.util.concurrent.atomic.AtomicInteger judged = new java.util.concurrent.atomic.AtomicInteger();
+        ChatLanguageModel inner = judge(new AtomicBoolean(false), new ArrayList<>());
+        when(models.getAuxChatModel(any(Duration.class))).thenReturn(new ChatLanguageModel() {
+            @Override public Response<AiMessage> generate(List<ChatMessage> messages) { judged.incrementAndGet(); return inner.generate(messages); }
+        });
+        java.util.concurrent.atomic.AtomicInteger checks = new java.util.concurrent.atomic.AtomicInteger();
+        tools.setSpendGuard((conv, prompt, out, model) -> checks.getAndIncrement() == 0
+                ? com.checkba.service.ai.AssignmentSpendGuard.Verdict.GO : com.checkba.service.ai.AssignmentSpendGuard.Verdict.STOP);
+        ProjectContextHolder.setProjectId("7");
+        com.checkba.service.ai.FileReadLedger.arm("conv-r17a");
+        ToolContextHolder.set(new ToolContext(7L, "conv-r17a", 1L, null, List.of(), java.util.Set.of(), null, java.util.Set.of(), null, null, null));
+        String out;
+        try {
+            out = tools.review_files("控制权变更条款", null);
+        } finally {
+            ToolContextHolder.clear();
+        }
+        assertEquals(1, judged.get(), "one pack judged, no further helper call");
+        com.checkba.service.ai.FileReadLedger.Reads reads = com.checkba.service.ai.FileReadLedger.of("conv-r17a");
+        assertTrue(reads.read().size() > 0 && reads.read().size() < 12, reads.read().toString());
+        assertTrue(reads.failed().isEmpty(), "files not reviewed are not 'could not read': they count as not read this time");
+        assertTrue(com.checkba.service.ai.FileReadLedger.stopped("conv-r17a"), "G4: the entry says the run did not read everything");
+        assertTrue(out.contains("本次运行已到花费上限，未核查"), out);
+    }
+
+    @Test
+    @DisplayName("复审 17 跟进：交办运行里核查包一包一包地发（同一时刻最多一包在途），普通对话照旧并行")
+    void anAssignmentRunJudgesOnePackAtATime() throws Exception {
+        assertEquals(1, maxPacksInFlight("conv-serial", true), "an assignment run never has two packs in flight");
+        assertTrue(maxPacksInFlight("conv-parallel", false) > 1, "ordinary chat keeps its parallel packs");
+    }
+
+    private int maxPacksInFlight(String conv, boolean assignment) throws Exception {
+        List<ProjectFile> rows = new ArrayList<>();
+        for (long id = 61; id <= 84; id++) rows.add(row(id, "合同" + id + ".docx", null, false));   // 24 files → three packs
+        when(repo.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(7L)).thenReturn(rows);
+        when(repo.findTreeSkeletonByProjectId(7L)).thenReturn(List.of());
+        when(extractor.extractText(any())).thenReturn("第3条 控制权变更");
+        when(models.auxModelIdInEffect()).thenReturn("aux");
+        java.util.concurrent.atomic.AtomicInteger inFlight = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger max = new java.util.concurrent.atomic.AtomicInteger();
+        ChatLanguageModel inner = judge(new AtomicBoolean(false), new ArrayList<>());
+        when(models.getAuxChatModel(any(Duration.class))).thenReturn(new ChatLanguageModel() {
+            @Override public Response<AiMessage> generate(List<ChatMessage> messages) {
+                max.accumulateAndGet(inFlight.incrementAndGet(), Math::max);
+                try {
+                    Thread.sleep(150);
+                    return inner.generate(messages);
+                } catch (InterruptedException e) {
+                    throw new IllegalStateException(e);
+                } finally {
+                    inFlight.decrementAndGet();
+                }
+            }
+        });
+        tools.setSpendGuard((c, prompt, out, model) -> com.checkba.service.ai.AssignmentSpendGuard.Verdict.GO);
+        ProjectContextHolder.setProjectId("7");
+        if (assignment) com.checkba.service.ai.FileReadLedger.arm(conv);
+        ToolContextHolder.set(new ToolContext(7L, conv, 1L, null, List.of(), java.util.Set.of(), null, java.util.Set.of(), null, null, null));
+        try {
+            tools.review_files("控制权变更条款", null);
+        } finally {
+            ToolContextHolder.clear();
+        }
+        return max.get();
+    }
 }
