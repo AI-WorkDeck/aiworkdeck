@@ -1,6 +1,6 @@
 /* SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors */
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
-/* 表格审阅 0.2.2。颜色、圆角、控件高度、动效时长全部是宿主 --awd-* 令牌（Obsidian Pine 浅/深）；
+/* 表格审阅 0.2.3。颜色、圆角、控件高度、动效时长全部是宿主 --awd-* 令牌（Obsidian Pine 浅/深）；
    宿主经 SDK 注入真实值，这里的值只是给老宿主的兜底。横向定位一律用逻辑属性，ar-SA 从右往左也成立。 */
 :root {
   --awd-font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
@@ -18,6 +18,7 @@
   --awd-radius-sm: 4px; --awd-radius-md: 6px; --awd-radius-dialog: 8px;
   --awd-control-xs: 24px; --awd-control-sm: 28px; --awd-control-md: 32px;
   --awd-motion-fast: 140ms; --awd-motion-base: 220ms;
+  --scroll-fade: rgba(11, 31, 28, 0.10);
   color-scheme: light;
 }
 :root[data-theme='dark'] {
@@ -31,6 +32,7 @@
   --awd-file-word: #6FA8FF; --awd-file-pdf: #FF8A80; --awd-file-excel: #4CC38A; --awd-file-ppt: #FF9A76;
   --awd-shadow-md: 0 4px 16px rgba(0, 0, 0, 0.45);
   --awd-shadow-btn: 0 1px 2px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --scroll-fade: rgba(0, 0, 0, 0.36);
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -200,7 +202,7 @@ td.rowmsg .rm > span.rm-hint, td.rowmsg.err .rm > span.rm-hint { color: var(--aw
 .icon-btn.sm { width: 22px; height: 22px; }
 .icon-btn:hover:not(:disabled) { background: var(--awd-surface-2, #E8EFEA); color: var(--awd-text, #0B1F1C); }
 .icon-btn:disabled { opacity: .35; cursor: default; }
-.side-body { flex: 1; min-height: 0; overflow: auto; padding: 14px 16px 16px; }
+.side-body { flex: 1; min-height: 0; overflow: auto; padding: 14px 16px 20px; background: linear-gradient(var(--awd-surface, #F9FBFA) 30%, transparent) center top / 100% 24px no-repeat local, linear-gradient(transparent, var(--awd-surface, #F9FBFA) 70%) center bottom / 100% 24px no-repeat local, linear-gradient(var(--scroll-fade), transparent) center top / 100% 10px no-repeat scroll, linear-gradient(transparent, var(--scroll-fade)) center bottom / 100% 10px no-repeat scroll; }
 .ans { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ans .big { font-size: 17px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .ans .big.none { color: var(--awd-text-2, #465250); font-weight: 500; }
@@ -289,19 +291,20 @@ textarea.inp.ans-inp { min-height: 0; font-weight: 500; }
 .toast span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* G. 首次设置页 */
-.setup { flex: 1; min-height: 0; overflow: auto; padding: 28px 24px 0; }
-.setup-in { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+.setup { flex: 1; min-height: 0; overflow: auto; padding: 20px 24px 0; }
+.setup-in { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
 .setup-h h1 { font-size: 16px; font-weight: 600; line-height: 1.35; }
 .setup-h p { margin-top: 4px; font-size: 12.5px; color: var(--awd-text-2, #465250); }
 .setup h2 { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .setup h2 .n { color: var(--awd-text-3, #5C6763); font-weight: 500; font-size: 12px; }
 .drop { border: 1px dashed var(--awd-border-strong, #B3C3BB); border-radius: var(--awd-radius-dialog, 8px); padding: 22px; text-align: center; color: var(--awd-text-2, #465250); font-size: 12.5px; }
-.tree { border: 1px solid var(--awd-border, #D2DDD7); border-radius: var(--awd-radius-dialog, 8px); max-height: 300px; overflow: auto; padding: 4px 12px; }
+.tree { border: 1px solid var(--awd-border, #D2DDD7); border-radius: var(--awd-radius-dialog, 8px); max-height: 240px; overflow: auto; padding: 4px 12px; }
 .tree .li { padding: 6px 0; }
 .tree .li:last-child { border-bottom: 0; }
 .tree .li.sub-li { padding-inline-start: 22px; }
 .tpls { display: flex; flex-wrap: wrap; gap: 6px; }
-.qlist { margin-top: 10px; border: 1px solid var(--awd-border, #D2DDD7); border-radius: var(--awd-radius-dialog, 8px); padding: 0 12px; }
+.qlist { margin-top: 8px; border: 1px solid var(--awd-border, #D2DDD7); border-radius: var(--awd-radius-dialog, 8px); padding: 0 12px; }
+.qlist .q { padding: 8px 0; }
 .qlist .q:last-child { border-bottom: 0; }
 .add-more { margin-top: 6px; }
 .setup .add-col { margin-top: 12px; }
