@@ -8,9 +8,10 @@ import com.checkba.service.account.AccountException;
 import com.checkba.service.account.AccountService;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 
 import java.nio.file.Files;
@@ -173,8 +174,16 @@ public class EntitlementService {
 
     // ==================== 刷新 ====================
 
-    /** 启动时刷新一次：后台线程，失败静默，绝不阻塞启动。 */
-    @PostConstruct
+    /**
+     * 启动完成后刷新一次：后台线程，失败静默，绝不阻塞启动。
+     *
+     * <p>必须等 ApplicationReadyEvent，不能用 @PostConstruct：刷新线程若在容器还在建 bean 时跑起来，
+     * 官网 401 的文案经 LangText 读系统设置，会在后台线程懒初始化 Spring Data 仓库（桌面端仓库 LAZY 引导，
+     * dev-board#2075）；Spring 6.2 让它在单例锁外创建，主线程的 StartupDataInitializer 同时要同一个 bean，
+     * 持单例锁等它，后台线程又要单例锁才能建完——账户登录过期的用户启动卡死。
+     * 护栏 {@code EntitlementStartupDeadlockTest}（dev-board#2535）。
+     */
+    @EventListener(ApplicationReadyEvent.class)
     void refreshOnStartup() {
         refreshAsync();
     }
