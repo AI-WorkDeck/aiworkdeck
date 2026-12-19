@@ -101,3 +101,36 @@ test('a failed read clears the shading instead of leaving stale boxes', async t 
   ok = false; h.shading.documentChanged(); await h.tick(300)
   assert.equal(h.layer().children.length, 0)
 })
+
+// #2262 review: a keystroke reports modified (300 ms) and then a caret move (40 ms). The caret move must not
+// pull the edit's refresh forward, or the worker re-reads the geometry ~40 ms after every key.
+test('a caret move does not shorten a pending edit refresh; typing reads once after the pause', async t => {
+  const h = harness(t, async () => ({ success: true, available: true, supported: true, comments: [comment], view }))
+  await h.tick()
+  for (let i = 0; i < 10; i++) { h.shading.documentChanged(); h.shading.cursorMoved(); await h.tick(80) }
+  assert.equal(h.calls.length, 1) // nothing during the burst
+  await h.tick(220)
+  assert.equal(h.calls.length, 2) // one read after the pause
+  h.shading.cursorMoved(); await h.tick(40) // a plain caret move still refreshes quickly
+  assert.equal(h.calls.length, 3)
+})
+
+test('view commands (zoom, revision view, balloons) clear the layer and redraw after they run', async t => {
+  const h = harness(t, async () => ({ success: true, available: true, supported: true, comments: [comment], view }))
+  await h.tick()
+  for (const action of ['set_zoom', 'set_revision_view', 'set_view_options']) {
+    const before = h.calls.length
+    h.shading.suspend(action)
+    assert.equal(h.layer().children.length, 0, action)
+    h.shading.resume(); await h.tick()
+    assert.equal(h.calls.length, before + 1, action)
+    assert.equal(h.layer().children.length, 2, action)
+  }
+  const before = h.calls.length
+  h.shading.viewChanged() // set_review_balloons does not suspend the layer
+  assert.equal(h.layer().children.length, 0)
+  await h.tick(40)
+  assert.equal(h.calls.length, before + 1)
+  h.shading.suspend('insert_at_cursor'); h.shading.resume(); await h.tick(1000) // an edit command alone asks nothing
+  assert.equal(h.calls.length, before + 1)
+})

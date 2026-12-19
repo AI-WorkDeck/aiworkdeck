@@ -7205,23 +7205,48 @@ function supportsReviewGeometry() {
 // only after an edit or a view-mode change; the view itself is the cheap per-call part. A plain UI
 // read: it runs in the user's own view, never through the final-text guard.
 let commentShadingCache = null;
+// Comment fields only (UNO proxies released): the cheap check before a geometry read on a document
+// whose last read had no ranged comment (dev-board#2199 review: typing must not re-read the geometry).
+function annotationCount() {
+  let n = 0, en = null;
+  try {
+    en = xModel.getTextFields().createEnumeration();
+    while (en.hasMoreElements()) {
+      const f = en.nextElement();
+      if (f.supportsService && f.supportsService('com.sun.star.text.textfield.Annotation')) n++;
+      releaseUno(f);
+    }
+  } catch (e) { n = -1; } finally { releaseUno(en); }
+  return n;
+}
 function commentShading() {
   if (!isWriterDoc() || !supportsReviewGeometry()) { commentShadingCache = null; return { success: true, available: false, comments: [] }; }
-  const mode = revisionViewState().mode, revision = currentReviewRevision();
-  let cache = commentShadingCache;
-  if (!cache || cache.docSeq !== docSeq || cache.mode !== mode || cache.revision !== revision) {
+  // The displayed layout, not the model mode: the user's Final view only hides deletions in the layout
+  // (dev-board#2237), so the model stays 'all' and the review revision does not move, yet the text reflows.
+  const mode = userRevisionViewState().mode, hidden = layoutHidesChanges(), revision = currentReviewRevision();
+  let cache = commentShadingCache, geometryRead = false;
+  const stale = !cache || cache.docSeq !== docSeq || cache.mode !== mode || cache.hidden !== hidden || cache.revision !== revision;
+  if (stale && cache && cache.docSeq === docSeq && cache.mode === mode && cache.hidden === hidden && cache.supported &&
+      !cache.comments.length && cache.commentCount >= 0) {
+    // No ranged comment last time: an edit that added none cannot add a rectangle.
+    const count = annotationCount();
+    if (count === cache.commentCount) cache.revision = revision;
+  }
+  if (!cache || cache.docSeq !== docSeq || cache.mode !== mode || cache.hidden !== hidden || cache.revision !== revision) {
+    const commentCount = annotationCount();
     const geometry = JSON.parse(ctrl.getPropertyValue('AwdReviewGeometry'));
+    geometryRead = true;
     if (geometry.version !== 1 || geometry.unit !== 'twip') return tableFail('Unsupported review geometry');
     const supported = geometry.commentRects === true;
     const comments = !supported ? [] : geometry.comments
       .filter(c => c.available !== false && Array.isArray(c.rects) && c.rects.length)
       .map(c => ({ id: String(c.name || ('postit:' + c.id)), rects: c.rects.map(r => [r.x, r.y, r.width, r.height]) }));
-    cache = commentShadingCache = { docSeq: docSeq, mode: mode, revision: revision, supported: supported, comments: comments };
+    cache = commentShadingCache = { docSeq: docSeq, mode: mode, hidden: hidden, revision: revision, supported: supported, comments: comments, commentCount: commentCount };
   }
   const live = ctrl.getViewData(), v = String(live).split(';').map(Number);
   const rect = readNativeCaretRect(ctrl.getFrame(), live, 12);
   if (!rect) return { success: false, message: 'Document viewport unavailable' };
-  return { success: true, available: true, supported: cache.supported, comments: cache.comments,
+  return { success: true, available: true, supported: cache.supported, comments: cache.comments, geometryRead: geometryRead,
     view: { left: v[3], top: v[4], right: v[5], bottom: v[6], ...rect } };
 }
 function reviewLayout(p) {

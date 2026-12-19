@@ -32,9 +32,12 @@ export function commentShadingBoxes(comments, metrics, view) {
   return boxes
 }
 
+// Commands that move the page under the layer without editing: redraw after them.
+const VIEW_ACTIONS = new Set(['set_zoom', 'set_revision_view', 'set_review_balloons', 'set_view_options'])
+
 export function attachCommentShading({ canvas, execute }) {
   const doc = canvas.ownerDocument, win = doc.defaultView
-  let disposed = false, unsupported = false, suspended = 0, timer = 0, inFlight = false, again = false, wanted = false
+  let disposed = false, unsupported = false, suspended = 0, timer = 0, inFlight = false, again = false, wanted = false, editPending = false
   const layer = doc.createElement('div'); layer.className = 'awd-comment-shading'
   const style = doc.createElement('style'); style.textContent = `
     .awd-comment-shading { position:fixed;z-index:1;pointer-events:none;overflow:hidden;mix-blend-mode:multiply; }
@@ -78,7 +81,7 @@ export function attachCommentShading({ canvas, execute }) {
   function schedule(ms) {
     if (disposed || unsupported) return
     clearTimeout(timer)
-    timer = setTimeout(() => { timer = 0; refresh() }, ms)
+    timer = setTimeout(() => { timer = 0; editPending = false; refresh() }, ms)
   }
   // Scrolling and zoom move the page under the layer: hide until it settles.
   function onMove() { clear(); schedule(40) }
@@ -94,14 +97,18 @@ export function attachCommentShading({ canvas, execute }) {
   }
   schedule(0)
   return {
-    documentChanged() { schedule(300) },
-    cursorMoved() { schedule(40) },
+    // An edit waits for the typing pause: the caret move each key also reports must not shorten it
+    // (the edit is what makes the worker read the geometry again).
+    documentChanged() { editPending = true; schedule(300) },
+    cursorMoved() { if (!(editPending && timer)) schedule(40) },
+    // Zoom, revision view or balloon changes move the text without an edit.
+    viewChanged() { clear(); schedule(40) },
     // Same document-change set as the balloons: a new document may support shading.
     suspend(action) {
       suspended++
       if (['load_document', 'compare_document', 'build_comparison_document', 'build_merge_draft'].includes(action)) {
         unsupported = false; wanted = true; clear()
-      }
+      } else if (VIEW_ACTIONS.has(action)) { wanted = true; clear() }
     },
     resume() {
       suspended = Math.max(0, suspended - 1)

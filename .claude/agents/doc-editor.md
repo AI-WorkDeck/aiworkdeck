@@ -27,6 +27,14 @@ The desktop main application forbids workers because Chromium can attribute thei
 - worker `delete_backward` / `delete_forward` 先 `stepOverCommentEnds`：光标贴着锚点就跨过去再交给引擎。**光标不一定是折叠的**：新建批注后点回正文、点在批注文字末尾，视图光标可能是「只选中锚点」的不可见选区（getString 为空），必须先收拢再跨（RC 0.94.1 退回，Q 的真实审阅稿）。
 - 回归：`test:lowa-comment-anchor-keys`，含 Q 的审阅稿夹具 `tests/lowa-e2e/fixtures/review-tracked-comment.docx`（同段有他人修订）与鼠标点击路径。
 
+## 批注范围底色（dev-board#2199，r14 起）
+
+- 产品藏了 Writer 的批注窗口，Writer 只从那里给批注范围上底色，所以从来没有底色。r14 引擎在 `AwdReviewGeometry` 里给每条带范围批注的行矩形（`"commentRects": true`），worker `get_comment_shading` 读、页面 `zetaOfficeCommentShading.js` 画一层不截点击的框。r12/r13 或非 Writer 文档：层不画、不再问，换文档才重问。
+- **缓存键必须认「显示出来的版面」**（#2262 复核）：用户的最终稿只在版面上藏删除（dev-board#2237），模型仍是 `all`、`reviewRevision` 不动，正文却重排。键用 `userRevisionViewState().mode` + `layoutHidesChanges()`，不要用 `revisionViewState().mode`。
+- **打字不许逐键读几何**（#587/#600 同一规矩）：每一键先报 modified（300 ms）再报光标移动（40 ms），光标移动不许把还没跑的编辑刷新提前；上一次读到没有带范围的批注、且批注数没变（`annotationCount()`，释放代理）时，worker 不读几何，回执 `geometryRead:false`。缩放、切修订视图、审阅栏宽度变化后重画（`viewChanged` / `VIEW_ACTIONS`）。
+- 已知限制：未排版的远页没有矩形，滚到才有；书签整段在删除里时引擎把名字改成「… Copy N」（上游行为）；大文档上一次几何读的耗时尚未测。
+- 回归：`tests/lowa-unit/commentShading.test.mjs`；真引擎 `npm run test:lowa-comment-shading`（最终稿底色跟着重排、打字时读几何次数），`test:lowa-comment-anchor-keys` 的 2199 行。
+
 ## 新建文档的随包模板（dev-board#2022，2026-12-07）
 
 「新建 Word/Excel/PPT」由后端 `LocalFileStorageService.createFromTemplate` 复制 `backend/src/main/resources/new-document/` 的随包模板（安装包里原来没有 `docs/template.docx`，旧的裸 `XWPFDocument` 没有页面尺寸，引擎按 Letter 落盘；表格 Letter；演示 4:3 且首页空白）。纸张由 `NewDocumentTemplates.paperFor(地区, 界面语言)` 决定：桌面版取操作系统地区（JVM `Locale.Category.FORMAT`），在 `LETTER_REGIONS`（美、加、墨、菲等）里用 Letter，其他已知地区一律 A4；地区未知（云端进程）才看界面语言，en-US → Letter。页边距 2.54 cm（= 页面设置「常规」），字体未定（仍是引擎默认，E2 另议）。演示文稿 16:9、首页标题版式带空标题/副标题占位。服务器显式配置的 `storage.local.template-path` 文件存在时仍优先用于 .docx（源码目录下跑后端会用到仓库里的 `docs/template.docx`，是 A4）。

@@ -471,7 +471,12 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
       if (params?.selectionRects === true || r?.collapsed) selectionDrag?.updateFromCursorRaw(r)
       return r
     }
-    if (/^(get_|list_)/.test(action) || action === 'stash_selection_for_drag' || action === 'capture_writing_context' || action === 'set_review_balloons' || (action === 'set_revision_view' && !params?.mode)) return syncFormatPainterCursor(await executeWithReview(action, params, callOpts))
+    if (action === 'set_review_balloons') {
+      const r = await executeWithReview(action, params, callOpts)
+      commentShading?.viewChanged()
+      return syncFormatPainterCursor(r)
+    }
+    if (/^(get_|list_)/.test(action) || action === 'stash_selection_for_drag' || action === 'capture_writing_context' || (action === 'set_revision_view' && !params?.mode)) return syncFormatPainterCursor(await executeWithReview(action, params, callOpts))
     reviewBalloons.suspend(action)
     reviewHover.suspend()
     commentShading.suspend(action)
