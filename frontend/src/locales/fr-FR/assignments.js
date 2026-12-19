@@ -59,6 +59,7 @@ export default {
     never: "Jamais exécutée",
     running: "En cours",
     waiting: "{count} nouveau fichier, démarre sous peu | {count} nouveaux fichiers, démarre sous peu",
+    waitingPaused: "{count} fichier attend la reprise | {count} fichiers attendent la reprise",
     at: "Dernière exécution {time}",
     failedAt: "La dernière exécution n’a pas abouti, {time}",
     failed: "La dernière exécution n’a pas abouti",

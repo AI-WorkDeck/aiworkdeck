@@ -69,7 +69,7 @@ public class AssistantAssignmentRun {
     @Column(length = 3) private String standInCurrency;
     @Column(length = 1000) private String did;
     @Column(length = 1000) private String needs;
-    /** 模型写在正文块外的话：回报里的「助理说明」，不进文件（可空）。 */
+    /** 模型在回报块 {@code <remarks>} 里写给律师看的简短提醒：回报里的「助理说明」，不进文件（可空）。 */
     @Column(columnDefinition = "TEXT") private String remarks;
     /** 这次运行到了单次花费上限，没有读完全部文件（第一级花费闸）；null = 没有。 */
     private Boolean stoppedReadingAtLimit;

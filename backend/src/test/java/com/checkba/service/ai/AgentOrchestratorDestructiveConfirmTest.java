@@ -494,6 +494,52 @@ class AgentOrchestratorDestructiveConfirmTest {
         assertNull(orchestrator.takeAssignmentFailureKey("assign-run-draft-toolonly"));
     }
 
+    /** F19-1: a drafting answer whose visible document would be empty is not a draft: resent, and the resent text is the draft. */
+    private void assertResentWhenTheDocumentWouldBeEmpty(String conversationId, String emptyShape) {
+        ownFiles(841L, 842L);
+        guard(AssignmentSpendGuard.Verdict.GO, AssignmentSpendGuard.Verdict.STOP_READING);
+        ScriptModel model = run(conversationId, "交办运行", read("r1", 841L), AiMessage.from(emptyShape), AiMessage.from("草稿：这一次写出了正文。"));
+        assertEquals(3, model.calls.get(), "the empty-looking answer is resent: " + emptyShape);
+        assertEquals("草稿：这一次写出了正文。", orchestrator.takeAssignmentFinalAnswer(conversationId));
+        assertNull(orchestrator.takeAssignmentFailureKey(conversationId));
+    }
+
+    private static String newBodyTag() {
+        String entry = com.checkba.service.assignment.AssignmentPrompt.newEntryTag();
+        return "body-" + entry.substring("entry-".length());
+    }
+
+    @Test
+    @DisplayName("复审 19 F19-1：写稿那一轮只回了空的正文块标签 → 不算写出，重发")
+    void anEmptyBodyBlockIsNotADraft() {
+        String body = newBodyTag();
+        assertResentWhenTheDocumentWouldBeEmpty("assign-run-empty-body", "<" + body + ">\n   \n</" + body + ">");
+    }
+
+    @Test
+    @DisplayName("复审 19 F19-1：正文块外有过程话、块里是空的或只有思考块/空代码块 → 仍不算写出，不把块外的话当正文")
+    void anEmptyBodyBlockWithOutsideTextIsNotADraft() {
+        String body = newBodyTag();
+        assertResentWhenTheDocumentWouldBeEmpty("assign-run-empty-body-outside",
+                "全部三份文件已读完，现在撰写正文。\n<" + body + ">\n   \n</" + body + ">");
+        assertResentWhenTheDocumentWouldBeEmpty("assign-run-empty-fence-inside-body",
+                "全部三份文件已读完，现在撰写正文。\n<" + body + ">\n```markdown\n```\n</" + body + ">");
+        assertResentWhenTheDocumentWouldBeEmpty("assign-run-thinking-inside-body",
+                "全部三份文件已读完，现在撰写正文。\n<" + body + ">\n<thinking>再想想</thinking>\n</" + body + ">");
+    }
+
+    @Test
+    @DisplayName("复审 19 F19-1：写稿那一轮只回了一段思考块 → 不算写出，重发")
+    void aThinkingBlockAloneIsNotADraft() {
+        assertResentWhenTheDocumentWouldBeEmpty("assign-run-thinking-only", "<thinking>\n先想想怎么写。\n</thinking>");
+    }
+
+    @Test
+    @DisplayName("复审 19 F19-1：写稿那一轮只回了一个空的代码块围栏 → 不算写出，重发")
+    void anEmptyCodeFenceIsNotADraft() {
+        assertResentWhenTheDocumentWouldBeEmpty("assign-run-empty-fence", "```markdown\n```");
+    }
+
     @Test
     @DisplayName("走查 guard3：写稿那一轮每次都只回工具调用 → 重发两次后失败（草稿没有写成），没有草稿，没读完的原因记下")
     void aDraftThatStaysAToolCallFailsAfterTwoResends() {

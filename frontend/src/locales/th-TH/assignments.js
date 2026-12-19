@@ -59,6 +59,7 @@ export default {
     never: "ยังไม่เคยทำงาน",
     running: "กำลังทำงาน",
     waiting: "ไฟล์ใหม่ {count} ไฟล์ จะเริ่มในไม่ช้า",
+    waitingPaused: "ไฟล์ {count} ไฟล์รอการทำงานต่อ",
     at: "ครั้งล่าสุด {time}",
     failedAt: "ครั้งล่าสุดทำไม่เสร็จ {time}",
     failed: "ครั้งล่าสุดทำไม่เสร็จ",

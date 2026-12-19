@@ -363,6 +363,10 @@ public class AssignmentService {
         if (a == null || AssistantAssignment.DELETED.equals(a.getState())) {
             throw new IllegalArgumentException(LangText.of("这件交办已删除", "This standing instruction was deleted"));
         }
+        if (old.getFailureCode() != null && NOT_RETRYABLE.contains(old.getFailureCode())) {
+            throw new IllegalArgumentException(LangText.of("这一条不能重试，请在交办列表里处理。",
+                    "This one can't be retried. Sort it out in the standing instructions list."));
+        }
         String key = "retry:" + old.getId();
         var existing = runs.findByAssignmentIdAndIdempotencyKey(a.getId(), key);
         if (existing.isPresent()) return existing.get();
@@ -406,9 +410,18 @@ public class AssignmentService {
         }
     }
 
+    /**
+     * 再试一次也是同一个结果的失败（复审 19 跟进 4）：上限 / 剩余不够、费用未定、额度用完、模型不可用、出错暂停——回报上不给重试
+     * （界面 AssignmentEntryDetail 的 LIST_FIRST 与 NO_BALANCE 同一份清单），接口也不收：引擎在暂停时照样跑律师点的重试，
+     * 收了就等于绕过了上限暂停。
+     */
+    static final Set<String> NOT_RETRYABLE = Set.of(AssignmentTexts.CAP, AssignmentTexts.CAP_LOW, AssignmentTexts.CAP_UNCONFIRMED,
+            AssignmentTexts.CAP_DURING_RUN, AssignmentTexts.COST_UNKNOWN, AssignmentTexts.NO_BALANCE, AssignmentTexts.MODEL_GONE,
+            AssignmentTexts.ERROR);
+
     public boolean canRetry(AssistantAssignmentRun r, AssistantAssignment a) {
         return AssistantAssignmentRun.FAILED.equals(r.getStatus())
-                && !AssignmentTexts.ERROR.equals(r.getFailureCode())   // 出错暂停那条：去列表里恢复，不在回报上重试
+                && (r.getFailureCode() == null || !NOT_RETRYABLE.contains(r.getFailureCode()))
                 && !AssistantAssignmentRun.IGNORED.equals(r.getDecision())
                 && a != null && !AssistantAssignment.DELETED.equals(a.getState());
     }
@@ -742,10 +755,23 @@ public class AssignmentService {
         return f.getUid() == null || f.getUid().isBlank() ? "id:" + f.getId() : f.getUid();
     }
 
-    /** 列表上的「有 N 份新文件，稍后开始」：只对生效中的新文件交办算，名字给前三个。 */
+    /** 列表上的等待文件：生效中与暂停中的新文件交办都报（暂停期间含停在半路留着的文件），名字给前三个。 */
     private Map<String, Object> waitingFilesView(AssistantAssignment a) {
-        if (!AssistantAssignment.ACTIVE.equals(a.getState()) || !AssistantAssignment.NEW_FILE.equals(a.getTriggerType())) return null;
-        List<ProjectFile> pending = unseenNewFiles(a);
+        if (!AssistantAssignment.NEW_FILE.equals(a.getTriggerType())) return null;
+        boolean paused = AssistantAssignment.PAUSED.equals(a.getState());
+        if (!AssistantAssignment.ACTIVE.equals(a.getState()) && !paused) return null;
+        List<ProjectFile> pending = new ArrayList<>(unseenNewFiles(a));
+        // 暂停期间（复审 19 跟进 5）：暂停后进来的（没见过）之外，运行中途因上限停下那次留着的文件也在等恢复
+        if (paused && seen != null && files != null) {
+            Set<String> held = new java.util.HashSet<>(seen.findHeldByCapStop(a.getId()));
+            if (!held.isEmpty()) {
+                Set<Long> listed = new java.util.HashSet<>();
+                pending.forEach(f -> listed.add(f.getId()));
+                for (ProjectFile f : files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(a.getProjectId())) {
+                    if (!Boolean.TRUE.equals(f.getIsFolder()) && held.contains(fileKey(f)) && listed.add(f.getId())) pending.add(f);
+                }
+            }
+        }
         if (pending.isEmpty()) return null;
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("count", pending.size());

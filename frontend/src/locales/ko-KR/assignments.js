@@ -59,6 +59,7 @@ export default {
     never: "아직 실행된 적 없음",
     running: "실행 중",
     waiting: "새 파일 {count}개, 곧 시작",
+    waitingPaused: "재개를 기다리는 파일 {count}개",
     at: "마지막 {time}",
     failedAt: "지난번에 끝내지 못함 {time}",
     failed: "지난번에 끝내지 못함",

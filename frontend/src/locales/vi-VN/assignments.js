@@ -59,6 +59,7 @@ export default {
     never: "Chưa chạy lần nào",
     running: "Đang chạy",
     waiting: "{count} tệp mới, sắp bắt đầu",
+    waitingPaused: "{count} tệp đang chờ tiếp tục",
     at: "Lần trước {time}",
     failedAt: "Lần trước chưa hoàn tất, {time}",
     failed: "Lần trước chưa hoàn tất",

@@ -40,6 +40,7 @@ export default {
     never: '还没运行过',
     running: '正在运行',
     waiting: '有 {count} 份新文件，稍后开始',
+    waitingPaused: '有 {count} 份文件等恢复后再读',
     at: '上次 {time}',
     failedAt: '上次没有完成 {time}',
     failed: '上次没有完成',

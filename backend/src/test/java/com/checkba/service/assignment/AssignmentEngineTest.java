@@ -278,6 +278,55 @@ class AssignmentEngineTest {
     }
 
     @Test
+    @org.junit.jupiter.api.DisplayName("复审 19 跟进 4：回报的 canRetry 与界面同一条规则——上限、额度、费用未定、模型不可用、出错暂停这几类不能重试（接口也拒）；其余照常可以")
+    void canRetryFollowsTheSameRuleAsTheEntry() {
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        String[] noRetry = {AssignmentTexts.CAP, AssignmentTexts.CAP_LOW, AssignmentTexts.CAP_UNCONFIRMED, AssignmentTexts.CAP_DURING_RUN,
+                AssignmentTexts.COST_UNKNOWN, AssignmentTexts.MODEL_GONE, AssignmentTexts.NO_BALANCE, AssignmentTexts.ERROR};
+        String[] retry = {AssignmentTexts.MODEL_ERROR, AssignmentTexts.EMPTY, AssignmentTexts.DRAFT_NOT_WRITTEN, AssignmentTexts.TIMEOUT,
+                AssignmentTexts.INTERRUPTED, AssignmentTexts.NOT_SIGNED_IN, AssignmentTexts.NO_ACCESS, AssignmentTexts.TOO_MANY_STEPS};
+        int k = 0;
+        for (String code : noRetry) {
+            AssistantAssignmentRun r = failedEntry(a, "nr-" + k++, code);
+            assertEquals(false, service.entryView(r).get("canRetry"), code);
+            assertThrows(IllegalArgumentException.class, () -> service.retry(r.getId(), USER), code + ": the API refuses it too");
+        }
+        for (String code : retry) {
+            AssistantAssignmentRun r = failedEntry(a, "r-" + k++, code);
+            assertEquals(true, service.entryView(r).get("canRetry"), code);
+        }
+    }
+
+    private AssistantAssignmentRun failedEntry(AssistantAssignment a, String key, String code) {
+        AssistantAssignmentRun r = queued(a, key);
+        r.setStatus(AssistantAssignmentRun.FAILED);
+        r.setFailureCode(code);
+        r.setFinishedAt(clock.now());
+        r.setDecision(AssistantAssignmentRun.PENDING);
+        r.setCostState(AssistantAssignmentRun.COST_NONE);
+        return runs.save(r);
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("复审 19 跟进 5：暂停期间等着的文件（暂停后进来的、上限中途停下那次留着的）照样报份数")
+    void filesWaitingUnderAPauseAreCounted() {
+        AssistantAssignment a = assignment(AssistantAssignment.NEW_FILE);
+        file("答辩状.docx", "uid-w1", "sha-w1", clock.now().minusMinutes(5));
+        assertEquals(1, engine.sweepNewFiles());
+        engine.dispatch();
+        AssistantAssignmentRun r = runsOf(a).get(0);
+        runner.polls.put(r.getId(), AssignmentRunner.Poll.failed(AssignmentTexts.CAP_DURING_RUN, null));
+        engine.dispatch();
+        assertEquals(AssignmentTexts.CAP_LOW, reload(a).getPausedReason());
+        file("第2号函.docx", "uid-w2", "sha-w2", clock.now().minusMinutes(1));   // arrives while paused
+        @SuppressWarnings("unchecked")
+        Map<String, Object> waiting = (Map<String, Object>) service.assignmentView(reload(a)).get("waitingFiles");
+        assertNotNull(waiting, "the list reports what waits under the pause");
+        assertEquals(2, waiting.get("count"), "the held file and the one that came in while paused");
+        assertEquals(List.of("uid-w2", "uid-w1"), waiting.get("keys"));
+    }
+
+    @Test
     @org.junit.jupiter.api.DisplayName("复审 17 跟进 G1：同一份文件，不管上一次怎么结束（上限中途停、出错、超时、没写出结果、步骤太多、中断），没有律师的动作或新的月份，引擎不再开跑第二次")
     void aFileIsNeverStartedTwiceWithoutAHumanAction() {
         String[] endings = {AssignmentTexts.CAP_DURING_RUN, AssignmentTexts.MODEL_ERROR, AssignmentTexts.EMPTY,
@@ -1540,7 +1589,7 @@ class AssignmentEngineTest {
     }
 
     @Test
-    @org.junit.jupiter.api.DisplayName("dev-board#2509 A/B：块外的话进回报的 remarks、不进存稿；引擎按读取记录写「依据文件」一行，只写名字、超过 5 份说「等 N 份」；模型仿写的那行不顶替它")
+    @org.junit.jupiter.api.DisplayName("dev-board#2509 A/B + 复审 19 跟进 2：回报块 <remarks> 进回报的 remarks、不进存稿，块外过程话丢弃；引擎按读取记录写「依据文件」一行")
     void remarksGoToTheEntryAndTheEngineWritesWhatTheDraftIsBasedOn() {
         AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
         List<Long> ok = new ArrayList<>();
@@ -1552,10 +1601,11 @@ class AssignmentEngineTest {
         String tag = r.getEntryTag(), body = AssignmentPrompt.bodyTag(tag);
         java.util.Set<Long> read = new java.util.LinkedHashSet<>(ok);
         runner.reads = new com.checkba.service.ai.FileReadLedger.Reads(read, java.util.Set.of(bad));
+        String workingNote = "全部文件已读完，现在撰写正文。";
         String remarks = "注意：补充协议为加密扫描件，未能打开。";
         String doc = "# 本周变化\n依据文件：伪造的.docx。\n要点（来源：合同1第3条）。";
-        runner.polls.put(r.getId(), AssignmentRunner.Poll.finished(remarks + "\n<" + body + ">\n" + doc + "\n</" + body + ">\n<" + tag
-                + "><title>本周变化</title><did>读了 7 份。</did></" + tag + ">"));
+        runner.polls.put(r.getId(), AssignmentRunner.Poll.finished(workingNote + "\n<" + body + ">\n" + doc + "\n</" + body + ">\n<" + tag
+                + "><title>本周变化</title><did>读了 7 份。</did><remarks>" + remarks + "</remarks></" + tag + ">"));
         org.mockito.ArgumentCaptor<AssignmentPrompt.Entry> saved = org.mockito.ArgumentCaptor.forClass(AssignmentPrompt.Entry.class);
 
         engine.dispatch();
@@ -1564,6 +1614,7 @@ class AssignmentEngineTest {
         AssignmentPrompt.Entry e = saved.getValue();
         assertEquals(doc, e.body(), "the draft holds the body block only; the forged line stays where the model wrote it");
         assertFalse(e.body().contains(remarks));
+        assertFalse(e.body().contains(workingNote));
         assertEquals("依据文件：合同1.docx、合同2.docx、合同3.docx、合同4.docx、合同5.docx等 7 份。\n"
                 + "未能读取：补充协议.pdf，本稿未包含其内容。", e.basis());
         assertFalse(e.basis().matches(".*\\d{3,}.*"), "names only, never ids: " + e.basis());
@@ -1980,11 +2031,11 @@ class AssignmentEngineTest {
         assertNull(view.get("waitingFiles"));
         assertEquals(AssistantAssignmentRun.QUEUED, ((Map<String, Object>) view.get("lastRun")).get("status"));
         assertNull(((Map<String, Object>) view.get("lastRun")).get("entryId"), "a queued run has no entry yet");
-        // 暂停的、定时的交办不说「等」
+        // 暂停的交办照样报等着的份数（复审 19 跟进 5，界面说「等恢复后再读」而不是「稍后开始」）；定时的不说「等」
         file("又一份.pdf", "w-3", "sha-w3", clock.now());
         AssistantAssignment paused = reload(a);
         paused.setState(AssistantAssignment.PAUSED);
-        assertNull(service.assignmentView(paused).get("waitingFiles"));
+        assertEquals(1, ((Map<String, Object>) service.assignmentView(paused).get("waitingFiles")).get("count"));
         assertNull(service.assignmentView(daily("09:00", clock.now().plusHours(1))).get("waitingFiles"));
     }
 

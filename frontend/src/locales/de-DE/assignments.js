@@ -59,6 +59,7 @@ export default {
     never: "Noch nie ausgeführt",
     running: "Läuft",
     waiting: "{count} neue Datei, startet gleich | {count} neue Dateien, startet gleich",
+    waitingPaused: "{count} Datei wartet auf die Fortsetzung | {count} Dateien warten auf die Fortsetzung",
     at: "Zuletzt {time}",
     failedAt: "Zuletzt nicht abgeschlossen, {time}",
     failed: "Zuletzt nicht abgeschlossen",

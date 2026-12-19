@@ -39,4 +39,10 @@ public interface AssistantAssignmentSeenFileRepository extends JpaRepository<Ass
             + "and s.runId in (select r.id from AssistantAssignmentRun r where r.assignmentId = :id "
             + "and r.status = 'FAILED' and r.failureCode = 'CAP_DURING_RUN' and (r.decision is null or r.decision <> 'IGNORED'))")
     int deleteHeldByCapStop(@org.springframework.data.repository.query.Param("id") Long assignmentId);
+
+    /** 运行中途因上限停下那几次留着的文件（uid），与 {@link #deleteHeldByCapStop} 同一口径：暂停期间算作「等着的文件」。 */
+    @org.springframework.data.jpa.repository.Query("select s.fileUid from AssistantAssignmentSeenFile s where s.assignmentId = :id "
+            + "and s.runId in (select r.id from AssistantAssignmentRun r where r.assignmentId = :id "
+            + "and r.status = 'FAILED' and r.failureCode = 'CAP_DURING_RUN' and (r.decision is null or r.decision <> 'IGNORED'))")
+    java.util.List<String> findHeldByCapStop(@org.springframework.data.repository.query.Param("id") Long assignmentId);
 }

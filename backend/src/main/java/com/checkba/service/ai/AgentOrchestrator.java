@@ -4225,7 +4225,8 @@ public class AgentOrchestrator {
                     String draft = aiMessage == null || aiMessage.text() == null ? "" : aiMessage.text();
                     boolean toolCall = aiMessage != null && aiMessage.hasToolExecutionRequests()
                             || xmlToolCallParser.containsToolCall(XmlToolCallParser.normalizeLeakedClosers(draft));
-                    if (toolCall || draft.isBlank()) {
+                    // 按会存成文件的正文判（复审 19 F19-1）：空的正文块、只有思考块、空代码块都不算写出
+                    if (toolCall || !com.checkba.service.assignment.AssignmentPrompt.hasDocumentText(draft)) {
                         if (guard.assignmentDraftResends < ASSIGNMENT_DRAFT_RESENDS) {
                             guard.assignmentDraftResends++;
                             log.info("[Assignment] conv={} drafting round gave no draft text (tool call: {}); resend {}/{}",

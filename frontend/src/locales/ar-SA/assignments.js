@@ -59,6 +59,7 @@ export default {
     never: "لم تُشغَّل بعد",
     running: "قيد التشغيل",
     waiting: "ملفات جديدة ({count})، يبدأ قريبًا",
+    waitingPaused: "ملفات تنتظر الاستئناف ({count})",
     at: "آخر مرة {time}",
     failedAt: "لم تكتمل المرة الأخيرة، {time}",
     failed: "لم تكتمل المرة الأخيرة",

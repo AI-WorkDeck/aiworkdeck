@@ -59,6 +59,7 @@ export default {
     never: "Nog niet uitgevoerd",
     running: "Bezig",
     waiting: "{count} nieuw bestand, start zo | {count} nieuwe bestanden, start zo",
+    waitingPaused: "{count} bestand wacht op hervatten | {count} bestanden wachten op hervatten",
     at: "Laatst {time}",
     failedAt: "Laatste keer niet afgerond, {time}",
     failed: "Laatste keer niet afgerond",

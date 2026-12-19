@@ -59,6 +59,7 @@ export default {
     never: "Ainda não executada",
     running: "Em execução",
     waiting: "{count} arquivo novo, começa em instantes | {count} arquivos novos, começa em instantes",
+    waitingPaused: "{count} arquivo aguarda a retomada | {count} arquivos aguardam a retomada",
     at: "Última vez {time}",
     failedAt: "A última execução não terminou, {time}",
     failed: "A última execução não terminou",
