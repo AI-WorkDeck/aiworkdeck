@@ -36,27 +36,46 @@ test('content shrinking at the bottom keeps following; scrolling up by hand stop
   assert.equal(followLatest.value, false)
 })
 
-test('an upward scrollTop jump with no reader input (scroll anchoring) is re-pinned, not read as scrolling up', async () => {
+// dev-board#2518：一轮结束时输入区收起（停止、排队等按钮消失），列表变高；卡片落下、回答下的按钮出现，内容也变高。
+// 能滚到的最大位置变小，浏览器把 scrollTop 往下压到新的底部，内容却没有变短。
+// 下面的数字取自真实 ChatInterface（无头 Chromium，360 宽）里量到的两次：确认卡落下时，和打开文件时。
+test('the viewport growing at the bottom keeps following, even when the content also got taller', async () => {
   const list = fakeList()
-  const handlers = {}
-  list.addEventListener = (name, fn) => { handlers[name] = fn }
-  list.removeEventListener = () => {}
-  globalThis.ResizeObserver = class { observe() {} disconnect() {} }
-  const listRef = ref(null); const contentRef = ref(null)
-  const { followLatest, handleMessageScroll, scrollToBottom } = useChatReadingPosition(listRef, contentRef)
-  listRef.value = list; contentRef.value = {}
-  await nextTick(); await nextTick()
+  list.scrollHeight = 398; list.clientHeight = 301
+  const { followLatest, handleMessageScroll, scrollToBottom } = useChatReadingPosition(ref(list), ref(null))
+  scrollToBottom(); await nextTick()
+  assert.equal(list.scrollTop, 97)
+
+  // Turn ends: the composer shrinks (+61) and the content grows (+24); the bottom moves up from 97 to 60.
+  list.scrollHeight = 422; list.clientHeight = 362; list.scrollTop = list.scrollTop
+  assert.equal(list.scrollTop, 60)
+  handleMessageScroll()
+  assert.equal(followLatest.value, true, 'a clamp to the new bottom is not the reader scrolling up')
+
+  // A file opens: the suggestion row goes and the 当前文档 chip comes; same content, taller list.
+  list.scrollHeight = 727; list.clientHeight = 294
   scrollToBottom(); await nextTick()
   handleMessageScroll()
-  // Steps fold above the viewport and a card lands in the same frame: the browser shifts scrollTop up.
-  list.scrollTop = 300
-  handleMessageScroll(); await nextTick()
+  assert.equal(list.scrollTop, 433)
+  list.clientHeight = 328; list.scrollTop = list.scrollTop
+  assert.equal(list.scrollTop, 399)
+  handleMessageScroll()
   assert.equal(followLatest.value, true)
-  assert.equal(list.scrollTop, 600, 'newest content is put back in view')
-  // The same jump right after a wheel gesture is the reader scrolling up.
-  handlers.wheel()
-  list.scrollTop = 200
+
+  // The reader really scrolls up afterwards.
+  list.scrollTop = 120
   handleMessageScroll()
   assert.equal(followLatest.value, false)
-  delete globalThis.ResizeObserver
+})
+
+test('scrolling up while the viewport grows still stops following', async () => {
+  const list = fakeList()
+  const { followLatest, handleMessageScroll, scrollToBottom } = useChatReadingPosition(ref(list), ref(null))
+  scrollToBottom(); await nextTick()
+  handleMessageScroll()
+  assert.equal(list.scrollTop, 600)
+  // The list gets 60 px taller in the same frame as a PageUp: the reader is not at the bottom.
+  list.clientHeight = 460; list.scrollTop = 200
+  handleMessageScroll()
+  assert.equal(followLatest.value, false)
 })
