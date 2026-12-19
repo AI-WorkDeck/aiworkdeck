@@ -135,6 +135,8 @@ function makeVersionPanelVm(api) {
     projectId: 1,
     $t: (k) => k,
     $emit: () => {},
+    // dev-board#2536: refresh() re-arms the CHECKING poll; the real method is covered in versionPanelChecking.test.mjs
+    scheduleCheckingRefresh() {},
   }
   const uni = { showToast() {} }
   for (const name of ['refresh', 'fetchDrafts', 'fetchCloudState']) {
