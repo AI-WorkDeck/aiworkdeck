@@ -36,7 +36,7 @@ const DEFAULT_MANIFEST_URLS = [
 
 const CHECK_DELAY_MS = 10 * 1000            // 启动后 10s 自动首查，尽早后台拉取更新包
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000 // 周期检查
-// D40：清单网络失败（国际站只有 GitHub 一个地址，慢链路首查常超时）后几分钟内再查，最多两次，
+// D40：清单网络失败（慢链路首查常超时，两个地址都可能失败）后几分钟内再查，最多两次，
 // 否则要等 6 小时下一轮；验签/格式错误不重试（换个时间也不会变成真的）。
 const MANIFEST_RETRY_DELAYS_MS = [3 * 60 * 1000, 10 * 60 * 1000]
 // dev-board#2389: inside one check, a manifest that could not be fetched (connection reset, timeout, 5xx; not a
@@ -53,7 +53,7 @@ const FETCH_TIMEOUT_MS = 30000
 const FALLBACK_RATE = { minBytesPerSec: 64 * 1024, rateWindowMs: 30000 }
 
 // 0.91.0：没选站（全新安装还没出现 site.json）之前不查更新——新装的本来就是最新版，
-// 也不该让海外用户第一次启动就先连大陆域名；选了国际站的从 GitHub Release 取 manifest。
+// 也不该让海外用户第一次启动就先连大陆域名；选了国际站的先从 GitHub Release 取 manifest，取不到再回落官网镜像。
 function chosenSite(dataDir) {
   try {
     const file = require('path').join(dataDir || require('../awd-home').dataDir(), 'site.json')
@@ -72,7 +72,9 @@ function manifestUrls(site) {
     const feed = buildProfile.cleanUpdateFeed()
     return feed ? [feed.manifestUrl] : []
   }
-  if (site === 'intl') return [DEFAULT_MANIFEST_URLS[1]]
+  // 国际站 GitHub 优先；大陆网络下 GitHub 常被重置连接（dev-board#2482），再回落官网镜像。
+  // 两处是同一份签名清单、同一把内置公钥验签，回落不改变信任边界。
+  if (site === 'intl') return [DEFAULT_MANIFEST_URLS[1], DEFAULT_MANIFEST_URLS[0]]
   return DEFAULT_MANIFEST_URLS
 }
 

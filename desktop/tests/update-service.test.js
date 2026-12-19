@@ -558,8 +558,8 @@ test('完整更新：准备阶段随 preparing 广播 stage，ready 后清空', 
   assert.match(main, /prepareInstaller: \(file, version, onStage\) => fullUpdate\.prepare\(file, version, onStage\)/)
 })
 
-// 0.91.0：没选站前不查更新；国际站从 GitHub 取 manifest，不连大陆域名
-test('update checks wait for a site choice and intl skips the mainland mirror', async () => {
+// 0.91.0：没选站前不查更新；国际站先从 GitHub 取 manifest，取不到才回落大陆镜像（dev-board#2482）
+test('update checks wait for a site choice and intl tries GitHub before the mainland mirror', async () => {
   const os = require('os')
   const { chosenSite, manifestUrls, createUpdateService } = require('../main/services/update-service')
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-site-'))
@@ -573,8 +573,15 @@ test('update checks wait for a site choice and intl skips the mainland mirror', 
     assert.notStrictEqual(snap.phase, 'checking')
     fs.writeFileSync(path.join(dir, 'site.json'), JSON.stringify({ site: 'intl', chosenBy: 'user' }))
     assert.strictEqual(chosenSite(dir), 'intl')
-    assert.deepStrictEqual(manifestUrls('intl'), ['https://github.com/AI-WorkDeck/aiworkdeck/releases/latest/download/manifest.json'])
-    assert.ok(manifestUrls('cn')[0].startsWith('https://www.aiworkdeck.com/'))
+    assert.deepStrictEqual(manifestUrls('intl'), [
+      'https://github.com/AI-WorkDeck/aiworkdeck/releases/latest/download/manifest.json',
+      'https://www.aiworkdeck.com/update/desktop/manifest.json'
+    ])
+    // cn 顺序不变：官网镜像优先，GitHub 兜底
+    assert.deepStrictEqual(manifestUrls('cn'), [
+      'https://www.aiworkdeck.com/update/desktop/manifest.json',
+      'https://github.com/AI-WorkDeck/aiworkdeck/releases/latest/download/manifest.json'
+    ])
   } finally {
     if (saved !== undefined) process.env.CHECKBA_UPDATE_MANIFEST_URL = saved
   }
@@ -998,4 +1005,51 @@ test('db#2389: a rejected signature or a 404 is not retried inside the check', a
   r = await quietService(t).svc.check({ interactive: true })
   assert.strictEqual(r.phase, 'error')
   assert.strictEqual(missing.manifest, 1, '404: no retry')
+})
+
+// dev-board#2482: an intl install on a mainland-China network: GitHub resets the connection, so the check must fall
+// through to the mainland copy of the same signed manifest (same built-in key) instead of never updating.
+test('db#2482: intl falls back to the mainland manifest when GitHub resets the connection', async (t) => {
+  const https = require('https')
+  withStamp(t, {})   // standard build
+  const good = signedManifestRoutes({ schema: 1, latestMajor: '0.94', channels: { '0.94': { latest: '0.94.1', components: [] } } })
+  const hits = []
+  const s = http.createServer((req, res) => {
+    hits.push(req.url)
+    if (req.url.startsWith('/github/')) { req.socket.destroy(); return }   // ECONNRESET on the client side
+    const body = good[req.url.replace(/^\/mainland/, '')]
+    if (!body) { res.writeHead(404).end(); return }
+    res.writeHead(200); res.end(body)
+  })
+  await new Promise(r => s.listen(0, '127.0.0.1', r))
+  t.after(() => s.close())
+  const origin = `http://127.0.0.1:${s.address().port}`
+  // Route the real default hosts to the local server; nothing leaves the machine.
+  t.mock.method(https, 'get', (u, opts, cb) => {
+    const url = new URL(u)
+    const tail = url.pathname.split('/').pop()
+    const prefix = url.host === 'github.com' ? '/github/' : url.host === 'www.aiworkdeck.com' ? '/mainland/' : null
+    if (!prefix) throw new Error(`unexpected host in test: ${url.host}`)
+    return http.get(new URL(origin + prefix + tail), opts, cb)
+  })
+  const saved = process.env.CHECKBA_UPDATE_MANIFEST_URL
+  delete process.env.CHECKBA_UPDATE_MANIFEST_URL
+  const keyFile = path.join(os.tmpdir(), `upd-pub-${process.pid}-${Math.random().toString(36).slice(2)}.pem`)
+  fs.writeFileSync(keyFile, pubPem)
+  process.env.CHECKBA_UPDATE_PUBKEY_FILE = keyFile
+  t.after(() => {
+    if (saved !== undefined) process.env.CHECKBA_UPDATE_MANIFEST_URL = saved
+    delete process.env.CHECKBA_UPDATE_PUBKEY_FILE
+    fs.rmSync(keyFile, { force: true })
+  })
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'upd-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  fs.writeFileSync(path.join(root, 'site.json'), JSON.stringify({ site: 'intl', chosenBy: 'user' }))
+  const svc = createUpdateService({ packaged: true, dataDir: root, appVersion: '0.94.1' }, { extractTar, retryDelaysMs: [], fetchRetryDelaysMs: [] })
+  t.after(() => svc.stop())
+  const r = await svc.check({ interactive: true })
+  assert.strictEqual(r.error, null, String(r.error))
+  assert.notStrictEqual(r.phase, 'error')
+  assert.ok(r.checkedAt, 'the check completed')
+  assert.deepStrictEqual(hits, ['/github/manifest.json', '/mainland/manifest.json', '/mainland/manifest.json.sig'], 'GitHub first, then the mainland copy')
 })
