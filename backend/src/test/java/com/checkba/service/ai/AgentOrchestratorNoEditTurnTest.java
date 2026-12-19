@@ -177,14 +177,18 @@ class AgentOrchestratorNoEditTurnTest {
             "Please do not modify the file.", "Don't make any changes for now",
             "不要改合同，只告诉我需要修订的地方", "先不要改文件，看看对方的修订有哪些问题", "先不要修改，列出问题",
             "先别动，看看有什么问题", "这份文件先不要动", "这份文件不需要改动。", "Do not edit; just review",
-            "No edits please", "Without editing the document, list the issues"})
+            "No edits please", "Without editing the document, list the issues",
+            // 复审 2 轮：说不改、再问该怎么改——仍是只审不改
+            "先不要改文件，列出需要删除的条款", "先不要改文件，告诉我第三条应该改成什么", "合同先不要改，告诉我哪些地方需要调整",
+            "先不要改文件，标出风险点在聊天里告诉我", "先不要改，你觉得哪里要加上违约金？",
+            "Don't edit the file, tell me what to change", "Don't modify the contract. Which clauses should we delete?"})
     @DisplayName("明确说不改文件的句子：认作只读轮次")
     void explicitNoEditIsRecognised(String message) {
         assertTrue(AgentOrchestrator.forbidsEdits(message), message);
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"对方说不改合同，你帮我把第三条改成30天", "把第3条改成30天，其他不要改动正文", "改完后不要改动原件。",
+    @ValueSource(strings = {"客户说不改合同，帮我写回复", "如果对方不改合同，我们怎么办？", "对方说不改合同，你帮我把第三条改成30天", "把第3条改成30天，其他不要改动正文", "改完后不要改动原件。",
             "帮我改一下合同，不要动正文", "只调整格式，不要改正文", "不要改原文件，另存一份修改后的版本",
             "不要修改协议第3条以外的内容", "把第3条改成五年，不要改其他条款", "不要直接改原文，用修订模式标出来",
             "这里要不要改文件？", "不要改文件名，只改正文里的日期", "Don't change the font, just fix the typo",
@@ -217,10 +221,14 @@ class AgentOrchestratorNoEditTurnTest {
                 ToolSpecification.builder().name(READ).description("read").build(),
                 ToolSpecification.builder().name(WRITE).description("write").build(),
                 ToolSpecification.builder().name("write_docx").description("new file").build(),
-                ToolSpecification.builder().name("todo_write").description("plan").build()));
+                ToolSpecification.builder().name("todo_write").description("plan").build(),
+                ToolSpecification.builder().name("dispatch_subtask").description("sub").build(),
+                ToolSpecification.builder().name("ref_edit").description("edit other doc").build()));
         ScriptModel model = run("conv-ne4", "先不要改合同，把意见写成一份备忘录", call("write_docx", "{\"fileName\":\"备忘.docx\"}"),
                 AiMessage.from("备忘录已生成。"));
         assertTrue(model.offered.get(0).containsAll(List.of("write_docx", "todo_write")), model.offered.get(0).toString());
+        assertFalse(model.offered.get(0).contains("dispatch_subtask"), "子任务不受本轮限制，不给：" + model.offered.get(0));
+        assertFalse(model.offered.get(0).contains("ref_edit"), "改另一份打开的文档同样算改文件：" + model.offered.get(0));
         assertFalse(model.offered.get(0).contains(WRITE), model.offered.get(0).toString());
         verify(toolRegistry, times(1)).execute(eq("write_docx"), any(), any());
     }

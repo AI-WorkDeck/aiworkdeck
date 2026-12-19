@@ -135,6 +135,12 @@ public class AgentOrchestrator {
             + "the user clicks Proceed.";
     /** 用户本句明确说了不改文件（dev-board#2531）：写入类工具不下发、不分发，回给模型的说明。 */
     static final String RESTORE_CHECKPOINT_TOOL = "doc_restore_checkpoint";
+    /**
+     * 「不改文件」轮次另外要拦的：没有 MODIFIED / DESTRUCTIVE 声明、却会改既有文件的工具。子任务的工具范围
+     * 不受本轮限制（SubAgentService 不知道本轮说了不改），一并不给（复审 2 轮）。
+     */
+    static final Set<String> NO_EDIT_ALSO_BLOCKED = Set.of("text_find_replace", "ref_edit", "move_files",
+            "rename_project_file", "version_pull", "dispatch_subtask");
     static final String NO_EDIT_TOOL_REFUSAL = "Error: The user said not to change the file in this message, so no write "
             + "tool runs in this turn. Nothing was changed. Answer in text only; if a change would help, describe it and "
             + "let the user ask for it in a later message.";
@@ -1825,7 +1831,8 @@ public class AgentOrchestrator {
      * 「不改 + 文件/文档类宾语」须是分句结尾——「不要修改协议第3条以外的内容」是在限定范围，不算。
      */
     private static final java.util.regex.Pattern FORBIDS_EDIT = java.util.regex.Pattern.compile(
-            "(?<!要)(?:不要|不用|别|勿|请勿|无需|不需要|不必|禁止|暂不|不)(?:要)?(?:直接|先|再)?"
+            // 转述或假设（「客户说不改合同」「如果对方不改合同」）不是用户自己的指令
+            "(?<!要|说|如果|若|假如|要是|对方|客户|他们|他|她)(?:不要|不用|别|勿|请勿|无需|不需要|不必|禁止|暂不|不)(?:要)?(?:直接|先|再)?"
                     + "(?:改动|改|修改|动|编辑|改写|写入)(?:任何)?(?:这份|这个|该|本|原)?"
                     + "(?:文件|文档|原文|原件|原稿|正文|合同|协议|稿子|底稿)(?=\\s*(?:[。！？!?，,；;、.]|$))"
                     + "|(?:文件|文档|原文|原件|合同|协议)[^。！？!?，,；;\\n]{0,4}?(?:不要|不需要|不用|别|无需|不必)(?:改动|修改|改|动)"
@@ -1845,6 +1852,11 @@ public class AgentOrchestrator {
      * 「不要直接改原文，用修订标出来」「只调整格式，不要改正文」）：那是要改，只是限定了方式或范围，不算不改文件。
      * 只认明确的改动动作；「修订」「批注」作名词（「看看对方的修订」）不算。
      */
+    /** 问句、要求告知或列出的分句：里面的「删除 / 改成 / 调整」是在问该怎么改，不是叫你动手（复审 2 轮）。 */
+    private static final java.util.regex.Pattern ASKS_ABOUT_EDIT = java.util.regex.Pattern.compile(
+            "告诉我|列出|列一下|哪些|哪里|哪儿|什么|应该|应当|需要|是否|要不要|吗|建议|觉得|如何|怎么|聊天里|回答里"
+                    + "|\\b(?:tell me|list|which|what|whether|should|would|suggest|how)\\b|[？?]",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
     private static final java.util.regex.Pattern POSITIVE_EDIT = java.util.regex.Pattern.compile(
             "改成|改为|改作|修改为|改一下|改改|改完|改好|改掉|替换|删除|删掉|删去|插入|加上|补上|补进|写进|落到|落成|另存|调整|排版"
                     + "|用修订|以修订|修订模式|修订方式|修订痕迹|标出|标注|加批注|添加批注|插入批注|批注标|做修订|作修订"
@@ -1856,13 +1868,17 @@ public class AgentOrchestrator {
         if (userMessage == null) return false;
         java.util.regex.Matcher m = FORBIDS_EDIT.matcher(userMessage);
         if (!m.find()) return false;
-        String rest = m.replaceAll(" ");
-        return !POSITIVE_EDIT.matcher(rest).find();
+        // 句末的问号会被分句吃掉，先按原文切分句、再逐句看
+        for (String clause : userMessage.split("(?<=[，,。；;！!？?\\n])")) {
+            String rest = FORBIDS_EDIT.matcher(clause).replaceAll(" ");
+            if (POSITIVE_EDIT.matcher(rest).find() && !ASKS_ABOUT_EDIT.matcher(rest).find()) return false;
+        }
+        return true;
     }
 
     /** 「不改文件」轮次要拦的工具：改动或删除既有文件的（新建文件、记忆、事项、计划不算）。args 未知时只按工具名判。 */
     boolean changesExistingFile(String toolName, String argsJson) {
-        return toolRegistry.changesExistingFiles(toolName) || "text_find_replace".equals(toolName)
+        return toolRegistry.changesExistingFiles(toolName) || NO_EDIT_ALSO_BLOCKED.contains(toolName)
                 || (argsJson != null && isTextOverwrite(toolName, argsJson));
     }
 
