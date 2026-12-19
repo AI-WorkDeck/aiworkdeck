@@ -178,6 +178,27 @@ try {
   const u3 = await docxPara(bytes, 3), u4 = await docxPara(bytes, 4)
   check('word: one Undo reverts only the last paint', !u4.painted && u4.jc !== 'center' && u3.bold && u3.jc === 'center', { u3, u4 })
 
+  // dev-board#2538: the guest's selection-rect read (get_cursor_rect selectionRects) moves Writer's view cursor. Sent
+  // with no button down, it can still reach the engine after Writer has handled the next press (slow CI runners); then
+  // the drag became a click: the painter painted only the paragraph format, a plain drag lost its selection. Here the
+  // read is sent in the middle of a held drag, which is that late arrival made certain.
+  const heldDrag = async ([a, b]) => {
+    await page.mouse.move(a.x - 4, a.y); await page.mouse.down()
+    await page.mouse.move((a.x + b.x) / 2, b.y, { steps: 4 })
+    await exec('get_cursor_rect', { selectionRects: true })
+    await page.mouse.move(b.x + 4, b.y, { steps: 4 }); await page.mouse.up(); await pause(400)
+  }
+  const held5 = await paraSpan(5), held6 = await paraSpan(6)
+  await sourceCaret()
+  await ok('ui_command', { name: 'format_painter_sticky' })
+  await heldDrag(held5)
+  await ok('ui_command', { name: 'format_painter_off' })
+  await heldDrag(held6)
+  const heldSel = await ok('get_selection')
+  const h5 = await docxPara(await exportBytes('format-painter-held-read.docx'), 5)
+  check('word: a selection read during a held drag does not stop the paint', h5.bold && h5.color === 'FF0000' && h5.jc === 'center', h5)
+  check('word: a plain drag keeps its selection across a held read', (heldSel.text || heldSel.selectedText || '').includes('TARGET six plain words.'), heldSel.text || heldSel.selectedText)
+
   // reopen: formatting kept, painter off
   await ok('load_document', { name: 'format-painter-reopen.docx', bytes })
   await pause(800)
