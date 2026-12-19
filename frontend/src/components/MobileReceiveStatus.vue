@@ -1,8 +1,9 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <!-- D14 / CEO 11-25：只在开通了手机收件、且确实有事（出错、正在收、刚收到）时占状态栏。
-       没开通的律师看到红色「手机收件 · 需要处理」只会困惑——中转站连不上对他不是问题。 -->
+  <!-- D14 / CEO 11-25：只在确实有事（正在收、刚收到、需要用户处理的失败）时占状态栏。
+       dev-board#2517：后台每分钟一次的例行检查、会自动重试的连接失败都不是用户的事，
+       不占状态栏也不变红——已连账户但从没用过手机的律师会看到它每分钟闪一次、无故变红。 -->
   <view v-if="visible" class="mobile-receive">
     <button class="receive-trigger" :class="{ attention: hasFailure }" @click="open = !open" :aria-expanded="open">
       <span class="receive-dot" :class="{ busy: status.checking, failed: hasFailure }"></span>
@@ -15,6 +16,7 @@
       </view>
       <p v-if="!status.active">{{ $t('workbench.mobileReceive.connect') }}</p>
       <p v-else-if="hasFailure" class="receive-error">{{ $t('workbench.mobileReceive.connectionError') }}</p>
+      <p v-else-if="connectionTrouble">{{ $t('workbench.mobileReceive.error_connection') }}</p>
       <p v-else>{{ $t('workbench.mobileReceive.schedule') }}</p>
       <view class="receive-identity">
         <strong>{{ status.deviceName }}</strong>
@@ -55,13 +57,17 @@ export default {
     items() { return [...(this.status.items || [])].reverse() },
     // 开通过：最近一次成功读到的状态里 active 为真（读失败时保留上一次的状态）
     configured() { return !!this.status.active },
-    // 没开通时，读不到状态或中转站出错都不是用户要处理的事
-    hasFailure() { return this.configured && (this.loadError || !!this.status.error || this.items.some(i => i.phase === 'failed')) },
+    // 只有用户能处理的失败才变红：项目找不到（核对项目编号）、本机保存失败（查空间与目录）。
+    // 连接/下载失败与读不到本机状态都会下一轮自动重试，不是用户的事（dev-board#2517）。
+    hasFailure() { return this.configured && this.items.some(i => i.phase === 'failed' && ['project', 'save'].includes(i.message)) },
+    // 只在面板里平实说明，不变红、不主动出现
+    connectionTrouble() { return this.configured && (this.loadError || !!this.status.error) },
     inactive() { return !this.configured },
     visible() {
       if (this.open) return true
       if (!this.configured) return false
-      return this.hasFailure || !!this.status.checking
+      // 例行后台检查（status.checking）不占状态栏，否则每 60 秒闪一次
+      return this.hasFailure
         || this.items.some(i => ['pending', 'receiving', 'saved', 'savedPendingAck'].includes(i.phase))
     },
     summary() {

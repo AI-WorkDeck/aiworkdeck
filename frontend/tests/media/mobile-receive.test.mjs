@@ -49,13 +49,37 @@ test('only actual saved receipts refresh the matching project, once', async () =
   phase = 'saved'
   await vm.refresh(); assert.equal(events.length, 1)
 })
-test('failed status and endpoint failures stay visible once mobile receive is set up', async () => {
+test('a failed receipt the user can fix turns red and opens a panel that says what', async () => {
+  for (const message of ['project', 'save']) {
+    const { vm } = create(async () => ({ active: true, error: '', items: [{ ...row('failed'), message }] }))
+    await vm.refresh()
+    assert.equal(vm.hasFailure, true); assert.equal(vm.visible, true); assert.equal(vm.summary, '需要处理')
+  }
+})
+// dev-board#2517: a signed-in account that never used the phone app saw 「检查中」 every minute,
+// then red 「需要处理」 whenever the relay could not be reached. Nothing there was for the user to do.
+test('routine background checks do not make the status bar flicker in', async () => {
+  const { vm } = create(async () => ({ active: true, checking: true, error: '', items: [] }))
+  await vm.refresh()
+  assert.equal(vm.visible, false)
+})
+test('connection trouble that retries by itself is never red and never shows up uninvited', async () => {
   let fail = false
-  const { vm } = create(async () => { if (fail) throw Error('offline'); return { active: true, items: [] } })
-  await vm.refresh(); fail = true
-  await vm.refresh(); assert.equal(vm.summary, '需要处理'); assert.equal(vm.visible, true)
-  vm.loadError = false; vm.status = { active: true, items: [row('failed')] }
-  assert.equal(vm.summary, '需要处理'); assert.equal(vm.visible, true)
+  const { vm } = create(async () => { if (fail) throw Error('offline'); return { active: true, error: 'connection', items: [] } })
+  await vm.refresh()
+  assert.equal(vm.hasFailure, false); assert.equal(vm.visible, false)
+  fail = true; await vm.refresh()
+  assert.equal(vm.hasFailure, false); assert.equal(vm.visible, false)
+  for (const message of ['connection', 'download']) {
+    vm.loadError = false; vm.status = { active: true, error: '', items: [{ ...row('failed'), message }] }
+    assert.equal(vm.hasFailure, false, message); assert.equal(vm.visible, false, message)
+  }
+})
+test('connection trouble is stated quietly when the user opens the panel', async () => {
+  const { vm } = create(async () => ({ active: true, error: 'connection', items: [] }))
+  await vm.refresh(); vm.open = true
+  assert.equal(vm.connectionTrouble, true); assert.equal(vm.hasFailure, false)
+  assert.match(source, /v-else-if="connectionTrouble"[^>]*>\{\{ \$t\('workbench\.mobileReceive\.error_connection'\) \}\}/)
 })
 test('never set up: hidden even when the relay is unreachable (no red 需要处理 for a first-day user)', async () => {
   const offline = create(async () => { throw Error('offline') })
