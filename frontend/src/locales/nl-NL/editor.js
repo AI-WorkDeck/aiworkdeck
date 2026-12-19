@@ -198,6 +198,8 @@ export default {
     "copySavedPlain": "Opgeslagen als {name}",
   },
   "retryLoad": "Loopt het vast? Tik om opnieuw te proberen",
+  "loadStalled": "Het openen duurt langer dan normaal. U kunt de editor opnieuw laden; het bestand wordt niet gewijzigd.",
+  "reloadEditor": "Opnieuw laden",
   "bootFailedHint": "De document-engine kon niet worden gestart: {reason}. Mogelijk blokkeert het netwerk of een bedrijfsfirewall de enginebestanden; controleer de verbinding en probeer het opnieuw.",
   "review": {
     "revTab": "Wijzigingen",

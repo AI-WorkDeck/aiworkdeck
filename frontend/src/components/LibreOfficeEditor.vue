@@ -15,7 +15,12 @@
         <template v-else>
           <view class="libre-strip-track"><view class="libre-strip-fill" :style="{ width: bootPct + '%' }"></view></view>
           <text v-if="openFailed" class="libre-strip-text libre-strip-error">{{ $t('editor.openFailed.previewNotice', { code: openFailCode }) }}</text>
+          <text v-else-if="stuck" class="libre-strip-text" role="status">{{ $t('editor.loadStalled') }}</text>
           <text v-else class="libre-strip-text">{{ bootStageText }} {{ Math.round(bootPct) }}% — {{ $t('editor.previewReadableHint') }}</text>
+          <!-- 预览显示时加载卡片是藏着的：装载卡住或判定打不开时，出路放在这一行上（dev-board#2545） -->
+          <view v-if="stripReloadVisible" class="libre-loading-retry libre-strip-reload" @click="retryLoad">
+            <text>{{ openFailed ? $t('editor.openFailed.retry') : $t('editor.reloadEditor') }}</text>
+          </view>
         </template>
       </view>
       <view v-show="previewReady" ref="docxPreviewHost" class="libre-preview-host"></view>
@@ -80,6 +85,7 @@
         </view>
         <text v-if="dlText" class="libre-loading-dl">{{ dlText }}</text>
         <text v-if="!stuck" class="libre-loading-hint">{{ $t('editor.firstOpenHint') }}</text>
+        <text v-else class="libre-loading-hint" role="status">{{ $t('editor.loadStalled') }}</text>
         <!-- 引擎 boot 失败：说清楚原因，否则用户只看得到一根不动的进度条。 -->
         <text v-if="bootFailReason" class="libre-loading-error">{{ $t('editor.bootFailedHint', { reason: bootFailReason }) }}</text>
         <text v-if="chromeInitFailed" class="libre-loading-error">{{ $t('editor.toolbar.viewPrefsFailed') }}</text>
@@ -616,6 +622,11 @@ export default {
     },
     openFailed() {
       return this.statusKey === STATUS_OPEN_FAILED
+    },
+    // 只读预览在上、加载卡片藏着时，卡住（同一阶段 30s 无进展）或判定打不开都要在预览条上给出路
+    stripReloadVisible() {
+      if (!this.previewReady || this.noWebGL || this.chromeInitFailed) return false
+      return this.openFailed ? this.openFailCode !== 'DOC_ENCRYPTED' : this.stuck
     },
     // 读取失败（D2）：盖住空白原型画布，说清原因并给重试；本机服务恢复后自动重读。
     readFailed() {
@@ -1432,7 +1443,10 @@ export default {
         // 同一阶段停了太久（典型是文档下载挂起）：亮出重试按钮，别让用户对着
         // 一根不动的进度条干等——超时/下载失败已有 fetchArrayBuffer 的 reject
         // 路径兜底，这里是给"没有报错、就是卡住"的情形一个出路。
-        if (!this.stuck && Date.now() - this._stageChangedAt > 30000) this.stuck = true
+        if (!this.stuck && Date.now() - this._stageChangedAt > 30000) {
+          this.stuck = true
+          this.logLoadEvent('doc-load-stalled')
+        }
       }, 400)
     },
     bootMilestone(base, cap, stageKey) {
@@ -1467,6 +1481,7 @@ export default {
         return
       }
       if (this._loadInFlight || this.statusKey === STATUS_OPEN_FAILED) {
+        this.logLoadEvent('doc-load-reload')
         this.appendLog('用户点击重试：装载在途/已判定无法打开 → 重建引擎 / retry: load in flight or open failed, remounting engine')
         this._loadSelfHealed = true
         this.openFailCode = ''
@@ -2181,6 +2196,20 @@ export default {
     // 通道（~/.aiworkdeck/logs 只有主进程自己在写，checkba:reveal-logs 只负责
     // 揭示目录），所以这里只往 devtools 打一行结构化记录，不新增任何出站请求。
     // 有了日志 IPC 之后把这一行改成经它落盘即可，字段已经齐了。
+    // 装载卡住 / 用户点「重新加载」各打一行（同 logLoadFailure，只进 devtools，不新增出站请求）
+    logLoadEvent(event) {
+      const f = this.file || {}
+      try {
+        console.log('[libre-editor] ' + event, JSON.stringify({
+          fileId: f.id != null ? f.id : null,
+          fileType: f.fileType || null,
+          fileSize: f.fileSize != null ? f.fileSize : null,
+          stage: this.bootStageKey || null,
+          loadInFlight: !!this._loadInFlight,
+          elapsedMs: this._loadStartedAt ? Date.now() - this._loadStartedAt : null,
+        }))
+      } catch (e) { /* 诊断不许拖垮装载路径 */ }
+    },
     logLoadFailure(msg, seq) {
       const f = this.file || {}
       try {
@@ -3922,6 +3951,7 @@ export default {
 .libre-strip-fill { height: 100%; background: var(--awd-mint); border-radius: 999px; transition: width 0.5s ease; }
 .libre-strip-text { font-size: 11px; color: var(--awd-text-2); }
 .libre-strip-error { color: var(--awd-danger); }
+.libre-strip-reload { align-self: flex-start; margin-top: 2px; padding: 3px 12px; font-size: 11px; }
 /* 没有 WebGL：说明行占住进度条那一条的高度（预览区从 34px 起），换下进度条时预览不跳 */
 .libre-strip-no-webgl { box-sizing: border-box; height: 34px; justify-content: center; padding-block: 0; }
 .libre-no-webgl-text { font-size: 13px; color: var(--awd-text-2); text-align: center; margin-top: 6px; }

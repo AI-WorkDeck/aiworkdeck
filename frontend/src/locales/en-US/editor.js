@@ -201,6 +201,8 @@ export default {
     copySavedPlain: 'Saved as {name}',
   },
   retryLoad: 'Stuck? Tap to retry',
+  loadStalled: "Opening is taking longer than usual. You can reload the editor; the file will not be changed.",
+  reloadEditor: "Reload",
   bootFailedHint: 'The document engine failed to start: {reason}. The network or a corporate firewall may be blocking the engine files; check the connection and retry.',
   review: {
     revTab: 'Changes',

@@ -198,6 +198,8 @@ export default {
     "copySavedPlain": "Disimpan sebagai {name}",
   },
   "retryLoad": "Tersangkut? Ketik untuk cuba semula",
+  "loadStalled": "Pembukaan mengambil masa lebih lama daripada biasa. Anda boleh memuat semula editor; fail tidak akan diubah.",
+  "reloadEditor": "Muat semula",
   "bootFailedHint": "Enjin dokumen gagal dimulakan: {reason}. Rangkaian atau tembok api korporat mungkin menyekat fail enjin; semak sambungan dan cuba lagi.",
   "review": {
     "revTab": "Perubahan",

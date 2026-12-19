@@ -198,6 +198,8 @@ export default {
     "copySavedPlain": "Disimpan sebagai {name}",
   },
   "retryLoad": "Mengalami kendala? Ketuk untuk mencoba lagi",
+  "loadStalled": "Pembukaan berlangsung lebih lama dari biasanya. Anda dapat memuat ulang editor; file tidak akan diubah.",
+  "reloadEditor": "Muat ulang",
   "bootFailedHint": "Mesin dokumen gagal dimulai: {reason}. Jaringan atau firewall perusahaan mungkin memblokir berkas mesin; periksa koneksi dan coba lagi.",
   "review": {
     "revTab": "Perubahan",

@@ -198,6 +198,8 @@ export default {
     "copySavedPlain": "{name} olarak kaydedildi",
   },
   "retryLoad": "Takıldı mı? Tekrar denemek için dokunun",
+  "loadStalled": "Açılış her zamankinden uzun sürüyor. Düzenleyiciyi yeniden yükleyebilirsiniz; dosya değiştirilmez.",
+  "reloadEditor": "Yeniden yükle",
   "bootFailedHint": "Belge motoru başlatılamadı: {reason}. Ağ veya kurumsal güvenlik duvarı motor dosyalarını engelliyor olabilir; bağlantıyı kontrol edip tekrar deneyin.",
   "review": {
     "revTab": "Değişiklikler",

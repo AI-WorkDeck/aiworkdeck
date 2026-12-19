@@ -198,6 +198,8 @@ export default {
     "copySavedPlain": "Gespeichert als {name}",
   },
   "retryLoad": "Hängt es? Zum Wiederholen tippen",
+  "loadStalled": "Das Öffnen dauert länger als üblich. Sie können den Editor neu laden; die Datei wird nicht verändert.",
+  "reloadEditor": "Neu laden",
   "bootFailedHint": "Die Dokument-Engine konnte nicht gestartet werden: {reason}. Möglicherweise blockieren das Netzwerk oder eine Unternehmens-Firewall die Engine-Dateien; prüfen Sie die Verbindung und versuchen Sie es erneut.",
   "review": {
     "revTab": "Änderungen",
