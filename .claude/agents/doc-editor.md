@@ -872,6 +872,14 @@ Qt/WASM 放映陷阱：UNO `activate/gotoNextSlide` 只改变状态，渲染循�
 - 地雷：worker `ui_command` 里转调 `EXEC.sheet_format_cells` / `EXEC.slide_format_text` 必须把内层 `{success:false}` 原样返回（`done(...)`），以前一律回 `{success:true}`，受保护工作表上点加粗无任何反应。新增转调同理。PDF 不在范围（文字只读，批注走自己的保存）。
 - 回归：`tests/lowa-unit/edit-not-applied.test.mjs`、`tests/editor-toolbar-sheet-errors.test.mjs`、`tests/project-home/libre-save-recovery.test.mjs`。
 
+## 字体框跟着书写系统走（dev-board#2519）
+
+- `get_ui_state.character.script`：`asian` / `latin` / `complex` / `mixed` / `''`，Word、Excel、PPT 都有。判定用引擎的 `css.i18n.BreakIterator`（`getScriptType` + `endOfScript`，排版挑字体用的就是它），不在前端写正则。选区：只有一种强书写系统就是它，两种以上是 `mixed`；只有弱字符（数字、空格、标点）或光标处：看前面最近的强字符，段首看后面。get_ui_state 每次选区变化都跑，所以**只读有界的文字**（`SCRIPT_READ_CHARS` = 400）：Writer 读选区头尾各 400 字、光标前后各至多 400 字（截到本段），用到才读（`writerScriptKind`，游标用完 `releaseUno`），不许对整段或整个选区 `getString`（全选 300 页的稿子，无界读法单这一项约 16 ms，有界约 5 ms）；光标前的文字从尾部往前按段跳（`lastStrongScript`，`beginOfScript`），一般一两次引擎调用。代价：选区中间换了书写系统、头尾是同一种时判成这一种。Excel 读单元格文字（区域至多 200 格，每格前 400 字）；PPT 读形状文字头尾，因为工具栏改字体作用于整个形状。纯函数 `scriptKindAt` 在 `tests/lowa-unit/font-script-kind.test.mjs` 里测；实测数字见 dev-board#2519 落实记录。
+- 工具栏 `shownFont`：`asian` 显示 `fontAsian`，其余显示 `font`（`mixed`/读不出时与原来一样显示西文）；下拉高亮跟它。`applyFont`：`asian` 发 `fontNameAsian`，`latin` 发 `fontNameWestern`（同时设复杂文种），其余照旧 `fontName`（三种一起设）。
+- `format_selection` 在 Excel/PPT 分支不再把 `fontNameAsian`/`fontNameWestern` 折成 `fontName`；`sheet_format_cells`、`slide_format_text` 认这两个参数。
+- 字体名按宽度省略（`.etb-field-t`），不再按 8 个字截。PDF 没有字体框。
+- 回归：`tests/toolbar/font-box-script.test.mjs`；动 `get_ui_state` 的 Impress 分支时，`ppt-interaction-read` / `ui-state-enumeration` 的桩要有 `impressScriptKind`。
+
 ## 格式刷（dev-board#2165；PPT 缺口 dev-board#2168）
 
 - 入口：`EditorToolbar.vue` 撤销/重做之后的 `.etb-painter`（Word、Excel；`isImpress` 不渲染）。单击 → `ui_command format_painter_once`，450 ms 内再点 → `format_painter_sticky`，开着时再点 → `format_painter_off`。

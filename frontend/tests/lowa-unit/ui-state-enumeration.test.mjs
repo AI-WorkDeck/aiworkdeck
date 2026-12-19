@@ -286,7 +286,7 @@ function formattingReader(selectedShape) {
   const env = {
     docSeq: 4, docKindOf: () => 'impress', isCalcDoc: () => false, isImpressDoc: () => true,
     activeImpressContext: () => ({ selectedShape, selectedShapeIndex: 2, selectedShapeName: '目标形状', slideNumber: 3, slideCount: 5 }),
-    impressShapeDetail: () => ({ name: '目标形状', isTable: false }),
+    impressShapeDetail: () => ({ name: '目标形状', isTable: false }), impressScriptKind: () => '',
     xModel: { getUndoManager: () => ({ isUndoPossible: () => false, isRedoPossible: () => false }) },
     ctrl: { getPropertyValue: () => 90 }, errStr: String, enumEq: (a, b) => a === b,
     css: { awt: { FontSlant: { NONE: 0 }, FontUnderline: { NONE: 0 }, FontStrikeout: { NONE: 0 } }, style: { ParagraphAdjust: {} } },

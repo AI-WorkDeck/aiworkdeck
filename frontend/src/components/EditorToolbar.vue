@@ -117,7 +117,7 @@
               <text class="etb-item-t">{{ $t('editor.systemFonts.manageEntry') }}</text>
             </view>
             <view v-for="f in fontOptions" :key="f" class="etb-item"
-                  :class="{ on: f === state.character.font }" @tap.stop="applyFont(f)">
+                  :class="{ on: f === shownFont }" @tap.stop="applyFont(f)">
               <text class="etb-item-t">{{ f }}</text>
             </view>
           </scroll-view>
@@ -1429,10 +1429,15 @@ export default {
     undoDisabled() { return this.state.undo ? this.state.undo.canUndo === false : false },
     redoDisabled() { return this.state.undo ? this.state.undo.canRedo === false : false },
     styleLabel() { return this.localStyleName(this.state.paragraph.styleName || '') || this.$t('editor.toolbar.paraStyle') },
-    fontLabel() {
-      const f = this.state.character.font || ''
-      return f.length > 8 ? f.slice(0, 8) + '…' : (f || this.$t('editor.toolbar.fontFallback'))
+    // dev-board#2519：光标处（或选区）是中文时显示中文字体，否则显示西文字体。
+    // 书写系统由引擎判定（get_ui_state 的 character.script）；选区里中西文都有（mixed）
+    // 或读不出时照旧显示西文字体。
+    shownFont() {
+      const c = this.state.character
+      return (c.script === 'asian' ? (c.fontAsian || c.font) : c.font) || ''
     },
+    // 长名字由 .etb-field-t 的省略号截断（按宽度，不按字数：「楷体_GB2312」放得下）。
+    fontLabel() { return this.shownFont || this.$t('editor.toolbar.fontFallback') },
     sizeLabel() {
       const s = this.state.character.sizePt
       return s ? (Math.round(s * 10) / 10) : '—'
@@ -2097,9 +2102,13 @@ export default {
         return r
       })
     },
+    // 跟字体框显示的那一种走：中文处只改中文字体，西文处只改西文字体；
+    // 中西文混排的选区或读不出书写系统时照旧三种文字一起设。
     applyFont(family) {
       this.closeMenus()
-      return this.charFormat({ fontName: family })
+      const script = this.state.character.script
+      const key = script === 'asian' ? 'fontNameAsian' : script === 'latin' ? 'fontNameWestern' : 'fontName'
+      return this.charFormat({ [key]: family })
     },
     applyColor(kind, value) {
       this.closeMenus()
