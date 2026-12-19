@@ -165,12 +165,16 @@ export async function readPptSlides() {
  *
  * crypto.subtle 只在 secure context 可用——任务窗格是 https，常态都有；
  * 取不到或算失败时返回空串，调用方据此降级为恒传全文（永远不会因此丢正文）。
+ *
+ * 空正文（新建的空白文档）也返回空串（dev-board#2537）：后端从不缓存空正文，
+ * 带上 SHA-256('') 等于请后端按哈希取一份不存在的缓存，首条消息就 409 失败。
  */
 export async function hashContent(text) {
+  if (!text) return ''
   try {
     const subtle = globalThis.crypto && globalThis.crypto.subtle
     if (!subtle) return ''
-    const bytes = new TextEncoder().encode(text || '')
+    const bytes = new TextEncoder().encode(text)
     const digest = await subtle.digest('SHA-256', bytes)
     return Array.from(new Uint8Array(digest))
       .map((b) => b.toString(16).padStart(2, '0'))
