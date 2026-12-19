@@ -80,6 +80,20 @@ test('a connection broken for a while shows a quiet grey 连接中断 and clears
   lost = false; await vm.refresh()
   assert.equal(vm.visible, false)
 })
+test('while the connection is lost, a retry in progress does not read as healthy in the open panel', async () => {
+  // the backend clears its last error when a retry starts; connectionLost stays true until a check succeeds
+  const { vm } = create(async () => ({ active: true, checking: true, error: '', connectionLost: true, items: [] }))
+  await vm.refresh(); vm.open = true
+  assert.equal(vm.connectionTrouble, true); assert.equal(vm.summary, '连接中断'); assert.equal(vm.hasFailure, false)
+})
+test('the saved count does not blink to an orange 检查中 on each routine check', async () => {
+  const { vm } = create(async () => ({ active: true, checking: true, error: '', items: [row('saved')] }))
+  await vm.refresh()
+  assert.equal(vm.summary, '已保存 1 件'); assert.equal(vm.busy, false)
+  vm.status = { active: true, checking: true, error: '', items: [row('receiving')] }
+  assert.equal(vm.busy, true, 'orange only while a file is actually being received')
+  assert.match(source, /class="receive-dot" :class="\{ busy, failed: hasFailure, quiet \}"/)
+})
 test('files waiting to retry a download show a quiet grey count, never red', async () => {
   for (const message of ['connection', 'download']) {
     const { vm } = create(async () => ({ active: true, error: '', items: [{ ...row('failed', 42, 1), message }, { ...row('failed', 42, 2), message }] }))
@@ -100,7 +114,6 @@ test('in the panel only failures the user must fix are red', () => {
 test('the red panel opens with a line that points at the reasons below', () => {
   assert.match(source, /v-else-if="hasFailure" class="receive-error">\{\{ \$t\('workbench\.mobileReceive\.needsActionHint'\) \}\}/)
   assert.equal(zh.mobileReceive.needsActionHint, '有资料没收下，请看下方原因')
-  assert.match(source, /class="receive-dot" :class="\{ busy: status\.checking && !quiet, failed: hasFailure, quiet \}"/)
 })
 test('connection trouble is stated quietly when the user opens the panel', async () => {
   const { vm } = create(async () => ({ active: true, error: 'connection', items: [] }))
@@ -139,4 +152,22 @@ test('late responses after component removal do not update state or notify', asy
   const run = vm.refresh(); vm.stopped = true
   finish({ active: true, items: [row('saved')] }); await run
   assert.deepEqual(events, []); assert.equal(vm.status.active, false)
+})
+test('retry count reads right for one file and for several (real vue-i18n plural selection)', async () => {
+  const { createI18n } = await import('vue-i18n')
+  const expected = {
+    'de-DE': ['1 wartet auf neuen Versuch', '3 warten auf neuen Versuch'],
+    'nl-NL': ['1 wacht op nieuwe poging', '3 wachten op nieuwe poging'],
+    'tr-TR': ['1 dosya yeniden deneme bekliyor', '3 dosya yeniden deneme bekliyor'],
+    'zh-CN': ['1 件待重试', '3 件待重试'],
+  }
+  for (const [locale, [one, many]] of Object.entries(expected)) {
+    const workbench = (await import(`../../src/locales/${locale}/workbench.js`)).default
+    const i18n = createI18n({ legacy: false, locale, messages: { [locale]: { workbench } } })
+    const t = (n) => i18n.global.t('workbench.mobileReceive.retryingCount', { count: n }, n)
+    assert.deepEqual([t(1), t(3)], [one, many], locale)
+  }
+  assert.match(source, /\$t\('workbench\.mobileReceive\.retryingCount', \{ count: this\.retrying \}, this\.retrying\)/)
+  const es = (await import('../../src/locales/es-ES/workbench.js')).default
+  assert.match(es.mobileReceive.needsActionHint, /Consulte /, 'formal usted, like the rest of this section')
 })

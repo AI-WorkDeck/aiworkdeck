@@ -813,9 +813,10 @@ public class MobileRelayClientService {
     /** This many failed checks in a row (about five minutes) count as a broken connection, not a blip. */
     static final int CONNECTION_LOST_AFTER = 5;
     /**
-     * Accounts that have had something from a phone in this device's inbox, kept on disk (hashed fingerprints,
-     * one per line). Only those accounts are told about a broken connection: an account that never used the
-     * phone app must not see the item at all. A separate file so older builds still read mobile-relay.json.
+     * Accounts that have had a photo, video or recording from a phone in this device's inbox, kept on disk
+     * (SHA-256 of the website account id, one per line). Only those accounts are told about a broken connection:
+     * an account that never used the phone app must not see the item at all. Office/WPS add-in document mirrors
+     * come through the same inbox and do not count. A separate file so older builds still read mobile-relay.json.
      */
     private final Path phoneUseFile;
     private Set<String> phoneUseAccounts;
@@ -829,7 +830,7 @@ public class MobileRelayClientService {
         out.put("deviceName", deviceName());
         out.put("lastCheckedAt", lastInboxCheck);
         out.put("error", inboxError);
-        out.put("connectionLost", inboxFailuresInARow >= CONNECTION_LOST_AFTER && usedPhone(receiptAccount));
+        out.put("connectionLost", inboxFailuresInARow >= CONNECTION_LOST_AFTER && usedPhone());
         out.put("project", projectInfo(projectKey));
         out.put("items", receiptItems.values().stream().map(LinkedHashMap::new).toList());
         return out;
@@ -858,12 +859,26 @@ public class MobileRelayClientService {
         inboxError = error;
     }
 
-    private synchronized boolean usedPhone(String account) {
-        return account != null && phoneUseAccounts().contains(sha256(account));
+    /**
+     * Who used the phone, stable across sign-ins: the website account id. The key fingerprint changes on every
+     * sign-in (each one issues a new awdk_ key), so it is only the fallback for a connection saved before the
+     * account id was recorded.
+     */
+    private String phoneUseKey() {
+        String accountId = accountService.currentAccountIdOrNull();
+        if (accountId != null) return sha256("account:" + accountId);
+        String fingerprint = accountService.accountFingerprintOrNull();
+        return fingerprint == null ? null : sha256("key:" + fingerprint);
     }
 
-    private synchronized void recordPhoneUse(String account) {
-        if (account == null || !phoneUseAccounts().add(sha256(account))) return;
+    private synchronized boolean usedPhone() {
+        String key = phoneUseKey();
+        return key != null && phoneUseAccounts().contains(key);
+    }
+
+    private synchronized void recordPhoneUse() {
+        String key = phoneUseKey();
+        if (key == null || !phoneUseAccounts().add(key)) return;
         try {
             Files.createDirectories(phoneUseFile.getParent());
             Files.write(phoneUseFile, phoneUseAccounts);
@@ -871,6 +886,13 @@ public class MobileRelayClientService {
         } catch (IOException e) {
             log.warn("手机同步：手机使用记录写入失败 {}", phoneUseFile, e);
         }
+    }
+
+    /** Photos, videos and recordings come from the phone app; "document" is an Office/WPS add-in mirror. */
+    private static boolean cameFromAPhone(JsonNode items) {
+        for (JsonNode item : items)
+            if (Set.of("image", "video", "audio").contains(item.path("mediaType").asText())) return true;
+        return false;
     }
 
     private Set<String> phoneUseAccounts() {
@@ -1229,7 +1251,7 @@ public class MobileRelayClientService {
                 return;
             }
             updateInboxCheck(inboxAccount, System.currentTimeMillis(), "");
-            if (!items.isEmpty() && Objects.equals(inboxAccount, accountService.accountFingerprintOrNull())) recordPhoneUse(inboxAccount);
+            if (cameFromAPhone(items) && Objects.equals(inboxAccount, accountService.accountFingerprintOrNull())) recordPhoneUse();
             for (JsonNode item : items) receipt(item, "pending", "");
             for (JsonNode item : items) {
                 try {

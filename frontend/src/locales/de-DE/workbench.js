@@ -112,7 +112,7 @@ export default {
     "needsAttention": "Erfordert Aufmerksamkeit",
     "needsActionHint": "Einige Dateien wurden nicht empfangen. Gründe siehe unten.",
     "connectionLost": "Verbindung unterbrochen",
-    "retryingCount": "{count} warten auf neuen Versuch",
+    "retryingCount": "{count} wartet auf neuen Versuch | {count} warten auf neuen Versuch",
     "inactiveLabel": "Mobiler Posteingang: nicht aktiviert",
     "receivingCount": "{count} zu empfangen",
     "checking": "Wird geprüft",

@@ -691,6 +691,38 @@ class MobileRelayClientHttpTest {
     }
 
     @Test
+    void documentMirrorsFromTheOfficeAddinDoNotCountAsPhoneUse() {
+        inboxJson = "[{\"id\":11,\"projectKey\":\"42\",\"clientMediaId\":\"" + MEDIA_ID + "\","
+                + "\"fileName\":\"合同.docx\",\"mediaType\":\"document\",\"fileSize\":10,"
+                + "\"capturedAt\":\"2026-10-10T10:00:00\"}]";
+        var svc = service();
+        svc.pollInbox();
+        inboxJson = "[]";
+        dropInboxConnections.set(1000);
+        pollTimes(svc, 5);
+        assertEquals(false, svc.receiveStatus("42").get("connectionLost"), "a Word/WPS document mirror is not a phone");
+    }
+
+    @Test
+    void signingInAgainToTheSameAccountKeepsThePhoneUseRecord() {
+        when(accountService.currentAccountIdOrNull()).thenReturn("acct-1");
+        statusFixture("42");
+        service().pollInbox();
+        inboxJson = "[]";
+        // every sign-in issues a new key, so the key fingerprint changes; the website account id does not
+        when(accountService.accountFingerprintOrNull()).thenReturn("fp-after-signing-in-again");
+        dropInboxConnections.set(1000);
+        var again = service();
+        pollTimes(again, 5);
+        assertEquals(true, again.receiveStatus("42").get("connectionLost"), "same account after a new sign-in");
+        when(accountService.currentAccountIdOrNull()).thenReturn("acct-2");
+        when(accountService.accountFingerprintOrNull()).thenReturn("fp-of-another-account");
+        var other = service();
+        pollTimes(other, 5);
+        assertEquals(false, other.receiveStatus("42").get("connectionLost"), "a different account never used it");
+    }
+
+    @Test
     void droppedConnectionOnInboxPollIsRetriedOnceInsteadOfFlashingNeedsAttention() {
         var svc = service();
         dropInboxConnections.set(1);

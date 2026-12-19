@@ -110,7 +110,7 @@ export default {
     "error_download": "Error al descargar. El original permanece en el almacenamiento en la nube. Se reintentará.",
     "error_save": "No se pudo guardar. Compruebe el espacio en disco local y el directorio del proyecto, y vuelva a intentarlo.",
     "needsAttention": "Requiere atención",
-    "needsActionHint": "Algunos archivos no se recibieron. Consulta el motivo abajo.",
+    "needsActionHint": "Algunos archivos no se recibieron. Consulte el motivo abajo.",
     "connectionLost": "Conexión interrumpida",
     "retryingCount": "{count} pendientes de reintento",
     "inactiveLabel": "Bandeja de entrada móvil: no activada",

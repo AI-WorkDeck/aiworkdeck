@@ -112,7 +112,7 @@ export default {
     "needsAttention": "Dikkat gerektiriyor",
     "needsActionHint": "Bazı dosyalar alınamadı. Nedenini aşağıda görün.",
     "connectionLost": "Bağlantı kesildi",
-    "retryingCount": "{count} yeniden deneme bekliyor",
+    "retryingCount": "{count} dosya yeniden deneme bekliyor",
     "inactiveLabel": "Mobil gelen kutusu: etkin değil",
     "receivingCount": "Alınacak {count} dosya",
     "checking": "Kontrol ediliyor",

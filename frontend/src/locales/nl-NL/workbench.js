@@ -112,7 +112,7 @@ export default {
     "needsAttention": "Vereist aandacht",
     "needsActionHint": "Sommige bestanden zijn niet ontvangen. Zie hieronder waarom.",
     "connectionLost": "Verbinding verbroken",
-    "retryingCount": "{count} wachten op nieuwe poging",
+    "retryingCount": "{count} wacht op nieuwe poging | {count} wachten op nieuwe poging",
     "inactiveLabel": "Mobiele inbox: niet ingeschakeld",
     "receivingCount": "{count} te ontvangen",
     "checking": "Controleren",

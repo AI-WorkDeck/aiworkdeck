@@ -7,7 +7,7 @@
        灰色只说事实不催人：下载待重试的件数；本机用过手机收件的账户连续五次检查失败时的「连接中断」。 -->
   <view v-if="visible" class="mobile-receive">
     <button class="receive-trigger" :class="{ attention: hasFailure }" @click="open = !open" :aria-expanded="open">
-      <span class="receive-dot" :class="{ busy: status.checking && !quiet, failed: hasFailure, quiet }"></span>
+      <span class="receive-dot" :class="{ busy, failed: hasFailure, quiet }"></span>
       {{ inactive ? $t('workbench.mobileReceive.inactiveLabel') : $t('workbench.mobileReceive.title') + ' · ' + summary }}
     </button>
     <view v-if="open" class="receive-panel" role="dialog" :aria-label="$t('workbench.mobileReceive.title')">
@@ -61,13 +61,16 @@ export default {
     // 只有用户能处理的失败才变红：项目找不到（核对项目编号）、本机保存失败（查空间与目录）。
     // 连接/下载失败与读不到本机状态都会下一轮自动重试，不是用户的事（dev-board#2517）。
     hasFailure() { return this.configured && this.items.some(this.mustFix) },
-    // 只在面板里平实说明，不变红、不主动出现
-    connectionTrouble() { return this.configured && (this.loadError || !!this.status.error) },
+    // 只在面板里平实说明，不变红、不主动出现。连接中断期间每轮重试开始时后端会先清掉上次的错误，
+    // 但 connectionLost 要到成功一次才消失，所以把它算进来，面板不会在重试中途闪回正常说明。
+    connectionTrouble() { return this.configured && (this.loadError || !!this.status.error || !!this.status.connectionLost) },
     // 下载失败、下一轮自动重试的件
     retrying() { return this.items.filter(i => i.phase === 'failed' && !this.mustFix(i)).length },
     // 后端只对本机用过手机收件的账户、且连续五次检查失败时报 connectionLost
     connectionLost() { return this.configured && !!this.status.connectionLost },
     receivingCount() { return this.items.filter(i => ['pending', 'receiving'].includes(i.phase)).length },
+    // 橙色只表示真的在收文件；例行检查（每 60 秒）不改颜色，否则「已保存」每分钟闪一次橙色
+    busy() { return !this.hasFailure && this.receivingCount > 0 },
     // 灰色：有事但不用用户动手
     quiet() { return !this.hasFailure && !this.receivingCount && (this.connectionLost || this.retrying > 0) },
     inactive() { return !this.configured },
@@ -82,10 +85,10 @@ export default {
       if (this.hasFailure) return this.$t('workbench.mobileReceive.needsAttention')
       if (this.receivingCount) return this.$t('workbench.mobileReceive.receivingCount', { count: this.receivingCount })
       if (this.connectionLost) return this.$t('workbench.mobileReceive.connectionLost')
-      if (this.retrying) return this.$t('workbench.mobileReceive.retryingCount', { count: this.retrying })
-      if (this.status.checking) return this.$t('workbench.mobileReceive.checking')
+      if (this.retrying) return this.$t('workbench.mobileReceive.retryingCount', { count: this.retrying }, this.retrying)
       const saved = this.items.filter(i => ['saved', 'savedPendingAck'].includes(i.phase)).length
-      return saved ? this.$t('workbench.mobileReceive.savedCount', { count: saved }) : this.$t('workbench.mobileReceive.automatic')
+      if (saved) return this.$t('workbench.mobileReceive.savedCount', { count: saved })
+      return this.status.checking ? this.$t('workbench.mobileReceive.checking') : this.$t('workbench.mobileReceive.automatic')
     },
   },
   watch: { projectId() { this.refresh() }, open() { this.refresh() } },
