@@ -179,13 +179,27 @@ test('film r3 #2：设置页估算进行中显示「正在估算花费…」，�
   await wait(450); await tick()
   assert.equal(hErr.calls('extract.estimate').length, 1, '临时失败后不陷入死循环')
 
-  // 点「运行」：300ms 内取消待发计时器且离页途中即使有延迟 unknown_method 也不抛错
+  // 点「运行」：离页途中即使有延迟 unknown_method 也不抛错；且 300ms 内点运行不再重挂估算计时器
   errMode = 'hang-unknown'
   pErr.q('[data-tpl="loan"]').click(); await tick()
   await wait(350) // 让 hang-unknown 发出
   pErr.q('[data-act="startRun"]').click()
   await pErr.until(() => pErr.state().phase === 'grid', 2000)
   await wait(100) // 等延迟的 unknown_method 返回，不抛 TypeError
+
+  // 4) 300ms 防抖内点运行且 docs.create 耗时 >350ms：不发出多余的 extract.estimate
+  const hRun = await seededHost({ files: FILES })
+  const origRun = hRun.call
+  hRun.call = async (m, params) => {
+    if (m === 'docs.create') await wait(380)
+    return origRun(m, params)
+  }
+  const pRun = await openPanel(hRun)
+  t.after(() => pRun.close())
+  pRun.q('input[data-sall]').click(); await tick()
+  pRun.q('[data-act="startRun"]').click()
+  await pRun.until(() => pRun.state().phase === 'grid', 2000)
+  assert.equal(hRun.calls('extract.estimate').length, 0, '点运行后即使建表超过 300ms 也不再触发预估')
 })
 
 // ---------------------------------------------------------------- #3

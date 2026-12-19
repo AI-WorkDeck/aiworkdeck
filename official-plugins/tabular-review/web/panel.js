@@ -665,6 +665,7 @@
       await B.patch(doc.id, set, remove);
       S.tables = await B.listTables();
       S.busy = false;
+      resetEst(true);
       S.setup = null;
       await openTable(doc.id);
       startRun(M.pendingTargets(ctx(), t));
@@ -1563,6 +1564,7 @@
     if (EST.failedKey && EST.failedKey !== key) EST.failedKey = null;
     if (EST.off || !key) return { state: 'off', res: null };
     if (EST.key === key) return { state: 'done', res: EST.res };
+    if (S.busy) return { state: 'off', res: null };
     if (EST.failedKey === key) return { state: 'failed', res: null };
     if (EST.pendingKey === key) return { state: 'pending', res: null };
     resetEst(false);
@@ -1573,7 +1575,7 @@
   }
   async function askEstimate(key, seq) {
     const st = S.setup;
-    if (seq !== EST.seq || !st || setupEstKey() !== key) return;
+    if (EST.off || seq !== EST.seq || !st || setupEstKey() !== key) return;
     const params = { fileIds: [...st.sel], columns: st.cols.map((c) => M.columnSpec(c)), language: locale };
     if (st.table) params.tableId = st.table.id;
     let res = null;
@@ -1583,7 +1585,7 @@
     } catch (e) {
       if (e && e.code === 'unknown_method') {
         EST.off = true;
-        if (seq === EST.seq) EST.pendingKey = null;
+        resetEst(false);
         if (S.phase === 'setup' && S.setup) renderSetupFoot();
         return;
       }
