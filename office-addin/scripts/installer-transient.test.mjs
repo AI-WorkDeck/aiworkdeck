@@ -70,3 +70,15 @@ test('command launch errors and process timeouts remain errors', () => {
   assert.equal(h.calls.length, 1)
   assert.deepEqual(h.waits, [])
 })
+
+test('hdiutil detach: busy, then the volume is already gone, counts as detached', () => {
+  const h = harness([{ status: 16, stderr: 'hdiutil: couldn\'t eject "disk5" - Resource busy\n' }, { status: 1, stderr: 'hdiutil: detach failed - No such file or directory\n' }])
+  runMacCommand('hdiutil', ['detach', '/Volumes/own'], h.options)
+  assert.equal(h.calls.length, 2)
+  assert.deepEqual(h.waits, [2000])
+})
+
+test('hdiutil detach: a missing volume on the first attempt is still an error', () => {
+  const h = harness([{ status: 1, stderr: 'hdiutil: detach failed - No such file or directory\n' }])
+  assert.throws(() => runMacCommand('hdiutil', ['detach', '/Volumes/own'], h.options), /detach failed/)
+})
