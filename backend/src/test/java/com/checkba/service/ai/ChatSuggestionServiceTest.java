@@ -144,4 +144,30 @@ class ChatSuggestionServiceTest {
         assertEquals(identity.turnTag("c", "0b6c2f1e-1111-4222-8333-944455556666"), seen[0]);
         assertNull(PlatformTurnScope.current());
     }
+
+    private static com.checkba.model.entity.ProjectAiMessage msg(String role, String content) {
+        com.checkba.model.entity.ProjectAiMessage m = new com.checkba.model.entity.ProjectAiMessage();
+        m.setRole(role);
+        m.setContent(content);
+        return m;
+    }
+
+    @org.junit.jupiter.api.Test
+    @org.junit.jupiter.api.DisplayName("拍摄走查 s1 #9：设好（或取消）交办的这一轮不给下一句建议；别的轮照常")
+    void noSuggestionForATurnThatEndsWithAStandingInstruction() {
+        String card = "<process name=\"设置交办\"><tool_code>create_assignment({\"title\":\"t\"})</tool_code></process>请确认";
+        String answer = "<" + AskUserQuestion.ANSWER_TAG + " id=\"q1\">确认</" + AskUserQuestion.ANSWER_TAG + ">";
+        assertTrue(ChatSuggestionService.endsWithAssignment(java.util.List.of(
+                msg("USER", "以后新文件来了先出摘要"), msg("ASSISTANT", card), msg("USER", answer), msg("ASSISTANT", "交办已设好：……"))),
+                "confirmed through the card");
+        assertTrue(ChatSuggestionService.endsWithAssignment(java.util.List.of(
+                msg("USER", "x"), msg("ASSISTANT", card), msg("USER", answer.replace("确认", "取消")), msg("ASSISTANT", "好的，没有设置。"))),
+                "cancelled on the card");
+        assertTrue(ChatSuggestionService.endsWithAssignment(java.util.List.of(msg("USER", "x"),
+                msg("ASSISTANT", "<process name=\"设置交办\"><tool_code>create_assignment({})</tool_code></process>交办已设好"))));
+        assertFalse(ChatSuggestionService.endsWithAssignment(java.util.List.of(
+                msg("USER", "以后新文件来了先出摘要"), msg("ASSISTANT", card), msg("USER", "这份合同有什么风险？"), msg("ASSISTANT", "风险如下……"))),
+                "a later ordinary turn gets its suggestion again");
+        assertFalse(ChatSuggestionService.endsWithAssignment(java.util.List.of(msg("USER", "x"), msg("ASSISTANT", "回答"))));
+    }
 }

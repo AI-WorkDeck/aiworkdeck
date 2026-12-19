@@ -17,11 +17,11 @@
         v-for="item in state.items"
         :key="item.id"
         class="awd-toast"
-        :class="['awd-toast--' + semantic(item.icon), { 'awd-toast--action': item.onTap }]"
-        :role="item.onTap ? 'button' : undefined"
-        :tabindex="item.onTap ? 0 : undefined"
-        @click="tap(item)"
-        @keydown.enter.prevent="tap(item)"
+        :class="['awd-toast--' + semantic(item.icon), { 'awd-toast--action': item.onTap && !item.actionText }]"
+        :role="item.onTap && !item.actionText ? 'button' : undefined"
+        :tabindex="item.onTap && !item.actionText ? 0 : undefined"
+        @click="!item.actionText && tap(item)"
+        @keydown.enter.prevent="!item.actionText && tap(item)"
       >
         <span class="awd-toast__icon" aria-hidden="true">
           <svg v-if="item.icon === 'success'" viewBox="0 0 20 20" width="16" height="16" fill="none">
@@ -41,6 +41,11 @@
           </svg>
         </span>
         <span class="awd-toast__text">{{ item.title }}</span>
+        <!-- A result the user waited for (dev-board#2509 round 1): it stays, with its own action and a close button -->
+        <button v-if="item.actionText" type="button" class="awd-toast__btn" @click.stop="tap(item)">{{ item.actionText }}</button>
+        <button v-if="item.sticky" type="button" class="awd-toast__close" :aria-label="item.dismissText || undefined" :title="item.dismissText || undefined" @click.stop="dismiss(item.id)">
+          <svg viewBox="0 0 20 20" width="14" height="14" fill="none" aria-hidden="true"><path d="M5 5 15 15M15 5 5 15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
       </div>
       <div v-if="state.loading" key="__loading__" class="awd-toast awd-toast--info awd-toast--loading">
         <span class="awd-toast__icon" aria-hidden="true">
@@ -82,7 +87,7 @@ export default {
     'state.items'(items) {
       // 新条目各自挂一个到时自动收起的定时器
       items.forEach((it) => {
-        if (this.timers[it.id]) return
+        if (this.timers[it.id] || it.sticky) return
         this.timers[it.id] = setTimeout(() => this.dismiss(it.id), it.duration)
       })
       // 条目被整体清空（hideToast）时，清掉孤儿定时器
@@ -163,6 +168,11 @@ export default {
 }
 
 .awd-toast--action { cursor: pointer; }
+.awd-toast__btn { flex: none; margin: 0; padding: 3px 10px; border: 1px solid var(--awd-border); border-radius: 6px; background: var(--awd-surface); color: var(--awd-accent-text); font: 500 13px/1.5 var(--awd-font-sans); cursor: pointer; }
+.awd-toast__btn:hover { background: var(--awd-surface-2); }
+.awd-toast__close { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin: 0; margin-inline-start: -4px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--awd-text-3); cursor: pointer; }
+.awd-toast__close:hover { color: var(--awd-text); background: var(--awd-surface-2); }
+.awd-toast__btn:focus-visible, .awd-toast__close:focus-visible { outline: 2px solid var(--awd-accent); outline-offset: 2px; }
 .awd-toast--action:hover { background: var(--awd-surface-2); }
 .awd-toast--action:focus-visible { outline: 2px solid var(--awd-accent); outline-offset: 2px; }
 

@@ -19,11 +19,13 @@
             <span v-if="stateText(item)" class="as-chip">{{ stateText(item) }}</span>
             <span>{{ triggerText(item) }}</span>
             <!-- Walk L3: each separator travels with the item after it, so a wrapped line never ends in a lone 「·」 -->
-            <span class="as-joined" :class="{ 'is-failed': lastRun(item).failed }"><span class="as-sep" aria-hidden="true">·</span>{{ lastRun(item).text }}</span>
+            <span class="as-joined" :class="{ 'is-failed': lastRun(item).failed }"><span class="as-sep" aria-hidden="true">·</span><component :is="'button'" v-if="entryIdOf(item)" type="button" class="as-link" @click="$emit('open-entry', entryIdOf(item))">{{ lastRun(item).text }}</component><template v-else>{{ lastRun(item).text }}</template></span>
             <span v-if="monthText(item)" class="as-joined"><span class="as-sep" aria-hidden="true">·</span>{{ monthText(item) }}</span>
             <span v-if="unconfirmedText(item)" class="as-joined"><span class="as-sep" aria-hidden="true">·</span>{{ unconfirmedText(item) }}</span>
           </p>
         </div>
+        <!-- 拍摄第一轮：暂停 / 恢复放在行上，看得见；编辑与删除留在「⋯」里 -->
+        <component :is="'button'" type="button" class="as-toggle" :aria-pressed="item.state === 'PAUSED' ? 'true' : 'false'" @click="togglePause(item)">{{ item.state === 'PAUSED' ? $t('assignments.resume') : $t('assignments.pause') }}</component>
         <component :is="'button'" type="button" class="as-more" :title="$t('assignments.more')" :aria-label="$t('assignments.more')"
           aria-haspopup="menu" :aria-expanded="menu && menu.id === item.id ? 'true' : 'false'" @click.stop="openMenu(item, $event)">
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>
@@ -34,7 +36,6 @@
     <Teleport to="body">
       <div v-if="menu" class="as-menu-mask" @click="closeMenu(true)" @contextmenu.prevent="closeMenu(true)"></div>
       <div v-if="menu" ref="menuEl" class="as-menu" role="menu" :style="{ left: menu.x + 'px', top: menu.y + 'px' }" @keydown="onMenuKey">
-        <component :is="'button'" type="button" role="menuitem" class="as-menu-item" @click="runMenu('toggle')">{{ menuItem && menuItem.state === 'PAUSED' ? $t('assignments.resume') : $t('assignments.pause') }}</component>
         <component :is="'button'" v-if="menuItem && menuItem.state === 'PAUSED' && menuItem.pausedReason === 'NO_BALANCE'" type="button" role="menuitem" class="as-menu-item" @click="runMenu('topUp')">{{ $t('errors.actions.topUp') }}</component>
         <component :is="'button'" type="button" role="menuitem" class="as-menu-item" @click="runMenu('edit')">{{ $t('assignments.edit') }}</component>
         <component :is="'button'" type="button" role="menuitem" class="as-menu-item is-danger" @click="runMenu('delete')">{{ $t('common.delete') }}</component>
@@ -86,14 +87,16 @@ const capReached = item => {
   return Number(spent.cents) >= cap
 }
 const MENU_ITEM_HEIGHT = 32
-const menuHeight = item => 8 + MENU_ITEM_HEIGHT * (item && item.state === 'PAUSED' && item.pausedReason === 'NO_BALANCE' ? 4 : 3)
+const menuHeight = item => 8 + MENU_ITEM_HEIGHT * (item && item.state === 'PAUSED' && item.pausedReason === 'NO_BALANCE' ? 3 : 2)
+// The run the row's 「上次 …」 links to: a finished run only (backend `lastRun.entryId`, else the run id).
+const FINISHED = ['SUCCEEDED', 'FAILED']
 let instanceSeq = 0
 
 export default {
   name: 'AssignmentsPanel',
   components: { AwdEmptyState },
   props: { projectId: { type: String, required: true } },
-  emits: ['close'],
+  emits: ['close', 'open-entry'],
   data: () => ({ items: [], loading: false, loaded: false, error: '', menu: null, editing: null }),
   computed: {
     menuItem() { return this.menu ? this.items.find(item => item.id === this.menu.id) || null : null },
@@ -183,7 +186,10 @@ export default {
 
     openMenu(item, event) {
       if (this.menu && this.menu.id === item.id) { this.closeMenu(true); return }
-      const rect = event.currentTarget.getBoundingClientRect()
+      // Below the whole row (above it when there is no room), so the menu never covers the row's own text.
+      const trigger = event.currentTarget.getBoundingClientRect()
+      const row = (event.currentTarget.closest && event.currentTarget.closest('.as-row')) || event.currentTarget
+      const rect = { right: trigger.right, top: row.getBoundingClientRect().top, bottom: row.getBoundingClientRect().bottom }
       const x = Math.max(8, Math.min(rect.right - MENU_WIDTH, window.innerWidth - MENU_WIDTH - 8))
       const below = rect.bottom + 4
       const height = menuHeight(item)
@@ -234,11 +240,18 @@ export default {
       const item = this.menuItem
       this.closeMenu()
       if (!item) return
-      if (action === 'toggle') this.togglePause(item)
-      else if (action === 'topUp') requireRecharge()
+      if (action === 'topUp') requireRecharge()
       else if (action === 'edit') this.openEdit(item)
       else if (action === 'delete') this.remove(item)
     },
+    entryIdOf(item) {
+      const run = item && item.lastRun
+      if (!run || !FINISHED.includes(run.status)) return ''
+      const id = run.entryId ?? run.id
+      return id != null && /^\d+$/.test(String(id)) ? String(id) : ''
+    },
+    // The 交办 label in the AI panel header counts active rows: tell the workbench a row changed state.
+    notifyChanged() { uni.$emit('awd:assignments-changed', { projectId: this.projectId, source: 'list' }) },
     applyServerRow(item, row) {
       if (row && typeof row === 'object' && String(row.id) === String(item.id)) Object.assign(item, row)
     },
@@ -249,6 +262,7 @@ export default {
       Object.assign(item, { state, pausedReason: state === 'PAUSED' ? 'USER' : null })
       try {
         this.applyServerRow(item, await updateAssignment(item.id, { state }))
+        this.notifyChanged()
       } catch (error) {
         Object.assign(item, before)
         uni.showToast({ title: errorText(error, this.$t('assignments.actionFailed')), icon: 'none' })
@@ -295,6 +309,7 @@ export default {
       this.items.splice(index, 1)
       try {
         await deleteAssignment(item.id)
+        this.notifyChanged()
       } catch (error) {
         if (!this._alive) return
         this.items.splice(Math.min(index, this.items.length), 0, item)
@@ -318,7 +333,15 @@ export default {
 .as-row:hover { background: var(--awd-surface-2); }
 .as-main { flex: 1; min-width: 0; }
 .as-text { margin: 0; font-size: 13px; line-height: 1.5; color: var(--awd-text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.is-paused .as-text { color: var(--awd-text-2); }
+.is-paused .as-text, .is-paused .as-instruction, .is-paused .as-meta { color: var(--awd-text-3); }
+.is-paused .as-chip { color: var(--awd-text-2); font-weight: 600; }
+.as-toggle { flex-shrink: 0; align-self: flex-start; margin: 0; padding: 2px 8px; min-height: 24px; border: 1px solid var(--awd-border); border-radius: 4px; background: var(--awd-surface); color: var(--awd-text-2); font: inherit; font-size: 11px; line-height: 1.6; cursor: pointer; white-space: nowrap; }
+.as-toggle::after { border: 0; }
+.as-toggle:hover { color: var(--awd-accent-text); background: var(--awd-surface-2); }
+.as-toggle:focus-visible, .as-link:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text); outline-offset: 1px; }
+.as-link { display: inline; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; line-height: inherit; text-decoration: underline; text-decoration-color: var(--awd-border); text-underline-offset: 2px; cursor: pointer; }
+.as-link::after { border: 0; }
+.as-link:hover { color: var(--awd-accent-text); text-decoration-color: currentColor; }
 .as-instruction { margin: 1px 0 0; font-size: 12px; line-height: 1.5; color: var(--awd-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .as-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 5px; margin: 3px 0 0; font-size: 11px; line-height: 1.6; color: var(--awd-text-3); }
 .as-meta .is-failed { color: var(--awd-danger-text); }

@@ -62,6 +62,8 @@ public class ChatSuggestionService {
             if (history.isEmpty()) return null;
             var source = history.get(history.size() - 1);
             if (!"ASSISTANT".equals(source.getRole()) || source.getId() == null) return null;
+            // 刚设好（或取消了）交办的这一轮不给下一句建议（拍摄走查 s1 #9）：建议会让律师把同一句再发一遍，多建一条交办
+            if (endsWithAssignment(history)) return null;
             // 零留存按服务端记下的本轮模型判，不信浏览器传来的 modelId；拿不到零留存通道就不发
             String chosen = models.suggestionModelId(modelId, runs.turnModel(conversationId));
             if (chosen == null) return null;
@@ -112,6 +114,33 @@ public class ChatSuggestionService {
     }
 
     /** Feedback is derived from a durable inbox receipt, never from a client-supplied acceptance flag/text. */
+    private static final String ASSIGNMENT_CALL = "<tool_code>create_assignment";
+
+    /**
+     * 这一轮落在交办上：最后一条回答里调过 create_assignment；或最后一条用户消息是对确认卡的回答（确认或取消），
+     * 而出卡的那条回答里调过它。
+     */
+    static boolean endsWithAssignment(java.util.List<ProjectAiMessage> history) {
+        if (history == null || history.isEmpty()) return false;
+        ProjectAiMessage last = history.get(history.size() - 1);
+        if (mentions(last)) return true;
+        for (int i = history.size() - 2; i >= 0; i--) {
+            ProjectAiMessage m = history.get(i);
+            if ("USER".equals(m.getRole())) {
+                if (m.getContent() == null || !AskUserQuestion.isAnswerMessage(m.getContent())) return false;
+                for (int j = i - 1; j >= 0; j--) {
+                    if ("ASSISTANT".equals(history.get(j).getRole())) return mentions(history.get(j));
+                }
+                return false;
+            }
+        }
+        return false;
+    }
+
+    private static boolean mentions(ProjectAiMessage m) {
+        return m != null && "ASSISTANT".equals(m.getRole()) && m.getContent() != null && m.getContent().contains(ASSIGNMENT_CALL);
+    }
+
     public synchronized void feedback(Long userId, String id, String clientRequestId, boolean dismissed) {
         if (userId == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         var item = suggestions.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));

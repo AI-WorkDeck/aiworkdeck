@@ -55,9 +55,10 @@ public final class AssignmentConfirmation {
         String what = shorten(d.instruction());
         // 三行短句，单个换行分开：问题卡正文按 pre-line 显示（QuestionCard.vue 的 .q-body p）
         String q = LangText.of(
-                when + "\n" + what + "。\n结果存成新文件，不改原文件。每月最多花 " + capLabel + "。",
+                when + "\n" + what + "。\n结果存成新文件，不改原文件。每月最多花 " + capLabel + "，可在交办里修改。",
                 "Standing instruction: " + lowerFirst(when) + "\n" + what + ".\n"
-                        + "Results are saved as new files; your files are not changed. Up to " + capLabel + " a month.");
+                        + "Results are saved as new files; your files are not changed. Up to " + capLabel
+                        + " a month, which you can change in Standing instructions.");
         JSONArray options = new JSONArray();
         options.add(new JSONObject().set("label", LangText.of(CONFIRM_ZH, CONFIRM_EN)).set("description", ""));
         options.add(new JSONObject().set("label", LangText.of(CANCEL_ZH, CANCEL_EN)).set("description", ""));

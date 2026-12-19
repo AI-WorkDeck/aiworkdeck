@@ -30,6 +30,12 @@
         </component>
         <p v-if="entry.needs" class="aed-body aed-needs">{{ entry.needs }}</p>
       </template>
+      <!-- 助理说明（dev-board#2509）：模型写在正文块外的话，不进文件；长了先收起，原地展开 -->
+      <section v-if="remarks" class="aed-remarks">
+        <p class="aed-remarks-label">{{ $t('assignments.entry.remarksLabel') }}</p>
+        <p :id="remarksId" class="aed-remarks-text" :class="{ 'is-clamped': remarksLong && !remarksOpen }">{{ remarks }}</p>
+        <component :is="'button'" v-if="remarksLong" type="button" class="aed-link" :aria-expanded="remarksOpen ? 'true' : 'false'" :aria-controls="remarksId" @click="remarksOpen = !remarksOpen">{{ remarksOpen ? $t('assignments.entry.remarksLess') : $t('assignments.entry.remarksMore') }}</component>
+      </section>
       <p v-if="waitingFiles" class="aed-note">{{ $t('assignments.entry.waitingFiles', { count: waitingFiles }, waitingFiles) }}</p>
       <p v-if="unreadableFiles" class="aed-note">{{ $t('assignments.entry.unreadableFiles', { count: unreadableFiles }, unreadableFiles) }}</p>
       <p v-if="metaText" class="aed-meta">{{ metaText }}</p>
@@ -37,6 +43,8 @@
       <footer v-if="actions.length" class="aed-footer">
         <component :is="'button'" v-for="action in actions" :key="action.key" type="button" class="aed-btn" :class="{ primary: action.primary }" :disabled="busy" @click="run(action.key)">{{ action.label }}</component>
       </footer>
+      <!-- 拍摄走查 s1 #22/#23：接受 / 忽略 各做什么 -->
+      <p v-if="actions.some(action => action.key === 'accept')" class="aed-note aed-decision-note">{{ $t('assignments.entry.decisionNote') }}</p>
       <p v-if="actionError" class="aed-error" role="alert"><span>{{ actionError }}</span></p>
     </template>
   </div>
@@ -50,10 +58,11 @@ import { errorText } from '@/utils/errorToast.js'
 import { requireRecharge } from '@/utils/requireAccount.js'
 import { getAppLanguage } from '@/utils/appLanguage.js'
 
-// Failures that another try cannot fix: over the monthly cap, or the chosen model is unavailable.
-const LIST_FIRST = ['CAP', 'CAP_UNCONFIRMED', 'COST_UNKNOWN', 'MODEL_GONE']
+// Failures that another try cannot fix: over the monthly cap, the chosen model is unavailable, or the instruction kept
+// failing and was paused (ERROR): lead to the list, where 恢复 is.
+const LIST_FIRST = ['CAP', 'CAP_UNCONFIRMED', 'COST_UNKNOWN', 'MODEL_GONE', 'ERROR']
 // Their failure text already says to resume from the 交办 list; the generic paused note would say it twice.
-const SAYS_WHERE_TO_RESUME = ['NO_BALANCE', 'NOT_SIGNED_IN', 'COST_UNKNOWN', 'MODEL_GONE']
+const SAYS_WHERE_TO_RESUME = ['NO_BALANCE', 'NOT_SIGNED_IN', 'COST_UNKNOWN', 'MODEL_GONE', 'ERROR']
 const failureCodeOf = entry => String(entry.failureCode || (entry.failure && entry.failure.code) || '').toUpperCase()
 
 // The run id: the notice target carries it; older payloads only have it at the end of the notice id ('assignment:<runId>').
@@ -72,7 +81,7 @@ export default {
     canOpenAssignments: { type: Boolean, default: false },
   },
   emits: ['open-file', 'open-assignments', 'decided'],
-  data: () => ({ entry: null, loading: false, loadError: '', busy: false, actionError: '', retried: false }),
+  data: () => ({ entry: null, loading: false, loadError: '', busy: false, actionError: '', retried: false, remarksOpen: false }),
   computed: {
     docIcon() { return ICONS.doc },
     t() { return this.$t.bind(this) },
@@ -97,6 +106,11 @@ export default {
       const count = Number(this.entry && this.entry.unreadableFiles)
       return Number.isInteger(count) && count > 0 ? count : 0
     },
+    // The assistant's notes (backend `remarks`): what the model wrote outside the document; not part of the saved file.
+    remarks() { const text = this.entry && typeof this.entry.remarks === 'string' ? this.entry.remarks.trim() : ''; return text },
+    // Longer than a couple of lines: start collapsed.
+    remarksLong() { const text = this.remarks; return text.length > 120 || text.split('\n').length > 2 },
+    remarksId() { return 'aed-remarks-' + (this.entry && this.entry.id != null ? this.entry.id : 'x') },
     failureSaysWhere() { return !!this.entry && SAYS_WHERE_TO_RESUME.includes(failureCodeOf(this.entry)) },
     metaText() {
       const entry = this.entry
@@ -198,6 +212,13 @@ export default {
 .aed-file:disabled { cursor: default; opacity: .6; }
 .aed-file svg { width: 16px; height: 16px; flex: none; }
 .aed-file-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.aed-remarks { margin: 16px 0 0; padding: 10px 12px; border-radius: var(--awd-radius-md, 6px); background: var(--awd-bg); }
+.aed-remarks-label { margin: 0; font-size: 12px; color: var(--awd-text-2); }
+.aed-remarks-text { margin: 4px 0 0; font-size: 13px; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }
+.aed-remarks-text.is-clamped { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.aed-link { margin: 4px 0 0; padding: 0; border: 0; background: none; color: var(--awd-accent-text); font: inherit; font-size: 12px; cursor: pointer; }
+.aed-link::after { border: 0; }
+.aed-link:focus-visible { outline: 2px solid var(--awd-accent); outline-offset: 2px; }
 .aed-meta { margin: 20px 0 0; font-size: 11px; line-height: 1.7; color: var(--awd-text-3); overflow-wrap: anywhere; }
 .aed-footer { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--awd-border-subtle); }
 .aed-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 32px; margin: 0; padding: 8px 14px; box-sizing: border-box; border: 1px solid var(--awd-border); border-radius: var(--awd-radius-md, 6px); background: var(--awd-surface); color: var(--awd-text); font: inherit; line-height: 1.5; cursor: pointer; }

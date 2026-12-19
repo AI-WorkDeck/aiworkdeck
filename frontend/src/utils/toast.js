@@ -69,9 +69,10 @@ function clearLoading() {
  * A toast the user can click (dev-board#2509: 「交办完成：…」 opens the entry). Same look and stack as uni.showToast;
  * clicking runs `onTap` and dismisses it. Never covers the page with a mask.
  */
-export function showActionToast({ title, icon = 'none', duration = 5000, onTap } = {}) {
+export function showActionToast({ title, icon = 'none', duration = 5000, onTap, actionText = '', sticky = false, dismissText = '' } = {}) {
   const base = normalizeToastOptions({ title, icon, duration })
-  pushItem({ ...base, mask: false, onTap: typeof onTap === 'function' ? onTap : null })
+  // sticky: stays until its action or its close button is used (a result the user waited for must not vanish).
+  pushItem({ ...base, mask: false, onTap: typeof onTap === 'function' ? onTap : null, actionText: String(actionText || ''), sticky: !!sticky, dismissText: String(dismissText || '') })
 }
 
 let bridgeInstalled = false

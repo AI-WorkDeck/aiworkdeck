@@ -162,7 +162,7 @@ public class ToolRegistry {
             Map.entry("update_project_info", "Update project info"),
             Map.entry("list_project_folders", "List folders"),
             Map.entry("task_create", "Create task"),
-            Map.entry("create_assignment", "Standing instruction"),
+            Map.entry("create_assignment", "Set up standing instruction"),
             Map.entry("task_list", "List tasks"),
             Map.entry("task_update", "Update task"),
             Map.entry("deadline_compute", "Compute deadline"),

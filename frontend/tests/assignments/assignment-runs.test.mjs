@@ -150,3 +150,102 @@ test('unreadable-file entries are announced in one notice per batch, the others 
   assert.deepEqual(f.vm.opened.at(-1), { noticeId: 'local:assignment:100' })
   assert.ok(notice.isUnreadableAssignmentNotice(unreadable(1)) && !notice.isUnreadableAssignmentNotice({ sourceId: 'assignment', target: {} }))
 })
+
+// Live walk of 2412 (E-a): an unreadable-file entry appeared with no notice. The files stopped waiting without a run
+// starting, and the only other trigger was the badge count growing on the 30 s tick. Now the end of waiting itself
+// looks for the new entries, as the end of a run does.
+test('files that stop waiting without a run: the 没能读取 entries are announced at once, without the count growing', async t => {
+  const now = new Date(Date.now() + 1000).toISOString()
+  let entries = []
+  const waiting = { id: 5, state: 'ACTIVE', trigger: { type: 'NEW_FILE' }, lastRun: null, waitingFiles: { count: 1, names: ['扫描件.pdf'] } }
+  const settled = { ...waiting, waitingFiles: null }
+  const f = mount(t, { lists: [[waiting], [settled]], notices: () => entries })
+  await tick()
+  assert.match(f.toasts[0].title, /^assignments\.notice\.waitingOne/)
+  entries = [{ id: 'local:assignment:41', sourceId: 'assignment', kind: 'ASSIGNMENT_FAILED', title: '来件摘要', createdAt: now,
+    target: { projectId: 3, recordId: '41', failureCode: 'UNREADABLE', triggerLabel: '扫描件.pdf' } }]
+  t.mock.timers.tick(4000); await tick(); await tick(); await tick()
+  const unreadable = f.toasts.filter(toast => toast.title.startsWith('assignments.notice.unreadable'))
+  assert.equal(unreadable.length, 1, f.toasts.map(x => x.title).join(' / '))
+})
+
+// Live walk of 2412 (E-b): after 重试 the 交办完成 notice showed twice, 6 s apart. One run is announced once, whatever
+// notice id it is listed under and however many polls see it.
+test('one completion notice per run, even when the run is listed again under another notice id', async t => {
+  const now = new Date(Date.now() + 1000).toISOString()
+  let entries = []
+  const f = mount(t, { lists: [[{ id: 5, lastRun: { id: 12, status: 'RUNNING' } }], [{ id: 5, lastRun: { id: 12, status: 'SUCCEEDED' } }]], notices: () => entries })
+  await tick()
+  const done = id => ({ id, sourceId: 'assignment', kind: 'ASSIGNMENT_REPORT', title: '重试后的摘要', createdAt: now, target: { projectId: 3, recordId: '12' } })
+  entries = [done('local:assignment:12')]
+  t.mock.timers.tick(5000); await tick(); await tick()
+  entries = [done('assignment:12')]
+  f.listeners.get('awd:message-center-changed')?.(); await f.vm.refreshFilesForAssignments(); await tick()
+  t.mock.timers.tick(6000); await f.vm.refreshFilesForAssignments(); await tick()
+  assert.equal(f.toasts.filter(toast => toast.title.startsWith('assignments.notice.done')).length, 1, f.toasts.map(x => x.title).join(' / '))
+  assert.equal(notice.assignmentNoticeKey(done('x')), 'run:12')
+  assert.equal(notice.assignmentNoticeKey({ id: 'local:assignment:7' }), 'id:local:assignment:7')
+})
+
+// Live walk of 2412 (E-c) and round 1 (s1 #3, #8, s2 #1, #2, #6): 交办 is a text label like 记忆, not an unlabelled
+// icon. Its name is its visible text (交办 / 交办 2 / 交办 · 已暂停); the waiting text is only tooltip and description.
+test('the 交办 header control is a text label; the waiting text is only the tooltip and description', () => {
+  const vue = readFileSync(new URL('../../src/components/ChatInterface.vue', import.meta.url), 'utf8')
+  const start = vue.indexOf('class="memory-header-btn chat-assign-btn"')
+  assert.ok(start > 0, 'styled as the 记忆 text control')
+  const button = vue.slice(start, vue.indexOf('</component>', start))
+  assert.doesNotMatch(button, /aria-label/, 'the visible label is the name')
+  assert.doesNotMatch(button, /<svg/, 'no icon')
+  assert.match(button, /\{\{ assignmentsLabel\.text \}\}<span v-if="assignmentsLabel\.state" class="assign-state"> · \{\{ assignmentsLabel\.state \}\}<\/span>/)
+  assert.match(button, /:aria-description="assignmentsWaiting && !assignmentsRunning \? assignmentsWaiting : \(assignmentsLabel\.state \|\| null\)"/)
+  assert.match(button, /:title="assignmentsWaiting && !assignmentsRunning \? assignmentsWaiting : \$t\('assignments\.title'\)"/)
+  assert.match(button, /class="conv-dot header-dot"/, 'the waiting / running dot sits on the label')
+  // the label's words, from the same computed the component uses
+  const body = vue.slice(vue.indexOf('const assignmentsLabel = computed(() => {') + 'const assignmentsLabel = computed(() => {'.length)
+  const fn = new Function('props', 't', body.slice(0, body.indexOf('\n    })')))
+  const t = (k, p) => k + (p ? ':' + p.count : '')
+  assert.deepEqual(fn({ assignmentsSummary: null }, t), { text: 'assignments.header.label', state: '' })
+  assert.deepEqual(fn({ assignmentsSummary: { active: 2, total: 3 } }, t), { text: 'assignments.header.active:2', state: '' })
+  assert.deepEqual(fn({ assignmentsSummary: { active: 0, total: 2 } }, t), { text: 'assignments.header.label', state: 'assignments.header.paused' })
+})
+
+test('the workbench counts active and all instructions for the label, and re-counts when the list changes a row', async t => {
+  const f = mount(t, { lists: [[{ id: 1, state: 'ACTIVE', lastRun: null }, { id: 2, state: 'PAUSED', lastRun: null }, { id: 3, state: 'DELETED', lastRun: null }], [{ id: 1, state: 'PAUSED', lastRun: null }, { id: 2, state: 'PAUSED', lastRun: null }]], notices: () => [] })
+  await tick()
+  assert.deepEqual(f.vm.assignmentsSummary, { active: 1, total: 2 })
+  const before = f.calls()
+  f.listeners.get('awd:assignments-changed')({ projectId: 3, source: 'list' }); await tick()
+  assert.equal(f.calls(), before + 1)
+  assert.deepEqual(f.vm.assignmentsSummary, { active: 0, total: 2 })
+  t.mock.timers.tick(8000); await tick()
+  assert.equal(f.calls(), before + 1, 'a pause from the list does not start the fast window')
+})
+
+// Round 1 (s1 #12): the result the lawyer waited for must not vanish in five seconds; it stays with 查看 and 关闭.
+test('the completion notice stays (sticky) with 查看 that opens the entry; the waiting notice keeps its short life', async t => {
+  const now = new Date(Date.now() + 1000).toISOString()
+  let entries = []
+  const f = mount(t, { lists: [[{ id: 5, state: 'ACTIVE', trigger: { type: 'NEW_FILE' }, lastRun: null, waitingFiles: { count: 1, names: ['a.docx'] } }], [{ id: 5, lastRun: { id: 12, status: 'RUNNING' } }], [{ id: 5, lastRun: { id: 12, status: 'SUCCEEDED' } }]], notices: () => entries })
+  await tick()
+  const waiting = f.toasts[0]
+  assert.ok(!waiting.sticky && waiting.duration > 0, 'the received-file notice is short')
+  t.mock.timers.tick(4000); await tick(); await tick()
+  entries = [{ id: 'local:assignment:12', sourceId: 'assignment', kind: 'ASSIGNMENT_REPORT', title: '答辩状摘要', createdAt: now, target: { projectId: 3, recordId: '12' } }]
+  t.mock.timers.tick(5000); await tick(); await tick(); await tick()
+  const done = f.toasts.find(x => x.title.startsWith('assignments.notice.done'))
+  assert.ok(done, f.toasts.map(x => x.title).join(' / '))
+  assert.equal(done.sticky, true)
+  assert.equal(done.actionText, 'assignments.notice.view:')
+  done.onTap()
+  assert.deepEqual(f.vm.opened.at(-1), { noticeId: 'local:assignment:12' })
+})
+
+// Round 1 (s1 #12, #13 c): the row's 「上次 …」 opens that run's entry.
+test('opening a run from the list closes the list and opens its entry in the message center', async t => {
+  const f = mount(t, { lists: [[]], notices: () => [] })
+  await tick()
+  f.vm.showAssignmentsDrawer = true
+  f.vm.openAssignmentEntry('41')
+  assert.equal(f.vm.showAssignmentsDrawer, false)
+  assert.deepEqual(f.vm.opened.at(-1), { noticeId: 'local:assignment:41' })
+})

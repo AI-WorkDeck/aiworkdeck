@@ -82,7 +82,13 @@ class OrchestratorAssignmentRunner implements AssignmentRunner {
     }
 
     @Override
+    public com.checkba.service.ai.FileReadLedger.Reads fileReads(AssistantAssignmentRun run) {
+        return com.checkba.service.ai.FileReadLedger.of(run.getConversationId());
+    }
+
+    @Override
     public void release(AssistantAssignmentRun run) {
+        com.checkba.service.ai.FileReadLedger.forget(run.getConversationId());
         orchestrator.forgetAssignmentConversation(run.getConversationId());
     }
 

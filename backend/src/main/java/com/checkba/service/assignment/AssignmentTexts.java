@@ -29,6 +29,11 @@ public final class AssignmentTexts {
     public static final String CAP_UNCONFIRMED = "CAP_UNCONFIRMED";
     /** 失败代码：一份文件读不到，引擎放弃了（拍摄走查）。失败记录里存的是文件名。不调模型、不计费。 */
     public static final String UNREADABLE = "UNREADABLE";
+    /**
+     * 暂停原因与失败代码：引擎处理这条交办时连续出错（复审 15 F15-2），已暂停。不调模型、不计费；
+     * 给律师的话不带技术细节（细节在日志里）。
+     */
+    public static final String ERROR = "ERROR";
 
     private static final String[] DAYS_ZH = {"周一", "周二", "周三", "周四", "周五", "周六", "周日"};
     private static final String[] DAYS_EN = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
@@ -113,6 +118,9 @@ public final class AssignmentTexts {
             case SAVE_FAILED -> LangText.of("结果没能存成文件。", "The result could not be saved as a file.");
             case UNREADABLE -> LangText.of("没能读取“" + detail + "”，这份文件没有处理。",
                     "Could not read \"" + detail + "\", so this file was not processed.");
+            case ERROR -> LangText.of("这条交办出了问题，已经暂停。可以在“交办”列表里恢复；如果再次暂停，请把这条回报反馈给我们。",
+                    "Something went wrong with this standing instruction, so it has been paused. You can resume it from the list; "
+                            + "if it pauses again, please send us this report.");
             case START_FAILED -> LangText.of("这次没能开始运行。下次触发时照常运行。",
                     "This could not start. It will run as usual next time.");
             case NEEDS_INPUT -> LangText.of("AI 助手需要你回答一个问题：", "The AI Assistant needs your answer: ")
@@ -120,6 +128,64 @@ public final class AssignmentTexts {
             default -> detail.isEmpty()
                     ? LangText.of("AI 助手这次没能完成。", "The AI Assistant could not finish this time.")
                     : LangText.of("AI 助手这次没能完成：", "The AI Assistant could not finish this time: ") + detail;
+        };
+    }
+
+    /**
+     * 「依据文件：甲、乙、丙。」——引擎写在存稿标记行下面（dev-board#2509）。names 已截到前几个，total 是总数；
+     * 多出来的说「等 N 份」。
+     */
+    public static String basedOn(java.util.List<String> names, int total) {
+        return LangText.of("依据文件：" + String.join("、", names) + moreZh(names.size(), total) + "。",
+                "Based on: " + String.join(", ", names) + moreEn(names.size(), total) + ".");
+    }
+
+    /** 「未能读取：丁，本稿未包含其内容。」 */
+    public static String couldNotRead(java.util.List<String> names, int total) {
+        return LangText.of("未能读取：" + String.join("、", names) + moreZh(names.size(), total) + "，本稿未包含其内容。",
+                "Could not read: " + String.join(", ", names) + moreEn(names.size(), total)
+                        + (total == 1 ? "; this draft does not include it." : "; this draft does not include them."));
+    }
+
+    /** 「本项目另有 N 份文件本次未读。」 */
+    public static String notReadThisTime(int count) {
+        return LangText.of("本项目另有 " + count + " 份文件本次未读。",
+                count == 1 ? "1 other file in this matter was not read this time."
+                        : count + " other files in this matter were not read this time.");
+    }
+
+    private static String moreZh(int shown, int total) {
+        return total > shown ? "等 " + total + " 份" : "";
+    }
+
+    private static String moreEn(int shown, int total) {
+        return total > shown ? " and " + (total - shown) + " more" : "";
+    }
+
+    /**
+     * 失败回报的标题（dev-board#2509 G）：说什么没成，不用交办的名字（那样读起来像做完了）；交办名字仍在「来自」那一行。
+     * 消息中心列表行、回报详情的标题和那条提示都用它。detail：UNREADABLE 时是文件名。
+     */
+    public static String failureHeading(String code, String detail) {
+        String c = code == null ? "" : code;
+        String d = detail == null ? "" : detail.replaceAll("[\\r\\n]+", " ").strip();
+        return switch (c) {
+            case UNREADABLE -> d.isEmpty() ? LangText.of("没能读取文件", "Could not read a file")
+                    : LangText.of("没能读取：" + d, "Could not read: " + d);
+            case INTERRUPTED -> LangText.of("运行被中断", "Run interrupted");
+            case NO_BALANCE -> LangText.of("AI 额度已用完", "AI credit has run out");
+            case CAP -> LangText.of("本月上限已到", "Monthly limit reached");
+            case CAP_UNCONFIRMED -> LangText.of("按估算已到本月上限", "Monthly limit reached on estimates");
+            case MODEL_GONE -> LangText.of("所用模型已不可用", "The model is no longer available");
+            case NOT_SIGNED_IN -> LangText.of("需要登录", "Sign-in needed");
+            case NO_ACCESS -> LangText.of("没有这个项目的权限", "No access to this matter");
+            case COST_UNKNOWN -> LangText.of("本月花费暂时算不出", "This month's spending is not known yet");
+            case TIMEOUT -> LangText.of("运行超时，已停止", "Timed out and stopped");
+            case SAVE_FAILED -> LangText.of("结果没能存成文件", "The result could not be saved");
+            case START_FAILED -> LangText.of("这次没能开始", "This could not start");
+            case NEEDS_INPUT -> LangText.of("AI 助手需要你回答一个问题", "The AI Assistant needs your answer");
+            case ERROR -> LangText.of("这条交办出了问题，已暂停", "Something went wrong; paused");
+            default -> LangText.of("这次没有完成", "This did not finish");
         };
     }
 

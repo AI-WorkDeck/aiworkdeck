@@ -244,6 +244,9 @@ public class AssignmentService {
         a.setState(AssistantAssignment.ACTIVE);
         a.setPausedReason(null);
         a.setPausedAt(null);
+        // 恢复就从头算连续出错（复审 15 F15-2）
+        a.setFailureCount(null);
+        a.setFailureRetryAt(null);
         a.setNextFireAt(AssignmentSchedule.nextAfter(a, now));
         a.setUpdatedAt(now);
     }
@@ -378,6 +381,7 @@ public class AssignmentService {
 
     public boolean canRetry(AssistantAssignmentRun r, AssistantAssignment a) {
         return AssistantAssignmentRun.FAILED.equals(r.getStatus())
+                && !AssignmentTexts.ERROR.equals(r.getFailureCode())   // 出错暂停那条：去列表里恢复，不在回报上重试
                 && !AssistantAssignmentRun.IGNORED.equals(r.getDecision())
                 && a != null && !AssistantAssignment.DELETED.equals(a.getState());
     }
@@ -441,6 +445,8 @@ public class AssignmentService {
         m.put("id", r.getId());
         m.put("status", r.getStatus());
         m.put("finishedAt", r.getFinishedAt());
+        // 这次运行在消息中心里的那条回报（拍摄走查 s1 #12c：行上的「上次 …」点开它）；还在排队或在跑时没有回报，为 null
+        m.put("entryId", TERMINAL.contains(r.getStatus()) ? r.getId() : null);
         return m;
     }
 
@@ -463,6 +469,7 @@ public class AssignmentService {
         m.put("decision", r.getDecision());
         m.put("did", r.getDid());
         m.put("needs", r.getNeeds());
+        m.put("remarks", r.getRemarks());
         m.put("outputFile", outputFile(r));
         if (AssistantAssignmentRun.FAILED.equals(r.getStatus())) {
             Map<String, Object> f = new LinkedHashMap<>();

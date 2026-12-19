@@ -260,11 +260,13 @@ public class AssignmentEngine {
         int queued = 0;
         for (AssistantAssignment a : assignments.findByStateAndTriggerTypeAndNextFireAtLessThanEqual(
                 AssistantAssignment.ACTIVE, AssistantAssignment.SCHEDULE, now)) {
+            if (!stepDue(a, now)) continue;
             try {
                 if (fireDue(a, now)) queued++;
+                stepSucceeded(a);
             } catch (RuntimeException e) {
-                // 一件交办出错不拦别的（复审 R14-1）
-                log.warn("[Assignment] schedule failed for assignment {}: {}", a.getId(), e.toString());
+                // 一件交办出错不拦别的（复审 R14-1）；连续出错的退避、到次数暂停（复审 15 F15-2）
+                stepFailed(a, "schedule", e, now);
             }
         }
         return queued;
@@ -292,13 +294,87 @@ public class AssignmentEngine {
         LocalDateTime now = now();
         int queued = 0;
         for (AssistantAssignment a : assignments.findByStateAndTriggerType(AssistantAssignment.ACTIVE, AssistantAssignment.NEW_FILE)) {
+            if (!stepDue(a, now)) continue;
             try {
                 if (sweep(a, now)) queued++;
+                stepSucceeded(a);
             } catch (RuntimeException e) {
-                log.warn("[Assignment] sweep failed for assignment {}: {}", a.getId(), e.toString());
+                stepFailed(a, "sweep", e, now);
             }
         }
         return queued;
+    }
+
+    // ================================================================ one instruction failing again and again
+
+    /** 连续出错几次就暂停（复审 15 F15-2）。 */
+    static final int STEP_FAILURE_LIMIT = 5;
+    /** 第 n 次出错后隔多久再试（前 4 次用到；第 5 次就暂停）。 */
+    static final Duration[] STEP_BACKOFF = {Duration.ofSeconds(5), Duration.ofSeconds(15), Duration.ofSeconds(45),
+            Duration.ofMinutes(2), Duration.ofMinutes(5)};
+    /** 出错暂停那条回报的幂等键前缀（每次暂停一条，键里带暂停的时刻）。 */
+    static final String ERROR_KEY = "error:";
+
+    /** 这一轮该不该试这件交办：出错退避期间跳过。 */
+    private static boolean stepDue(AssistantAssignment a, LocalDateTime now) {
+        return a.getFailureRetryAt() == null || !now.isBefore(a.getFailureRetryAt());
+    }
+
+    private void stepSucceeded(AssistantAssignment a) {
+        if (a.getFailureCount() == null && a.getFailureRetryAt() == null) return;
+        try {
+            assignments.clearStepFailures(a.getId());
+        } catch (RuntimeException e) {
+            log.warn("[Assignment] could not clear failures for assignment {}: {}", a.getId(), e.toString());
+        }
+    }
+
+    /**
+     * 这件交办的这一步又出错了：日志记一次（每次尝试一行，技术细节只在日志），次数加一、退避；连续第
+     * {@value #STEP_FAILURE_LIMIT} 次就以 ERROR 暂停，并在待处理里留一条回报（不调模型、不计费）。
+     * 次数存在交办行上，重启不归零。自己出错也不拦别的交办。
+     */
+    private void stepFailed(AssistantAssignment a, String step, RuntimeException cause, LocalDateTime now) {
+        int failures = (a.getFailureCount() == null ? 0 : a.getFailureCount()) + 1;
+        log.warn("[Assignment] {} failed for assignment {} ({} of {} in a row): {}", step, a.getId(), failures,
+                STEP_FAILURE_LIMIT, cause.toString(), cause);
+        try {
+            if (failures >= STEP_FAILURE_LIMIT) {
+                pauseForError(a, now);
+            } else {
+                assignments.noteStepFailure(a.getId(), now.plus(STEP_BACKOFF[Math.min(failures, STEP_BACKOFF.length) - 1]));
+            }
+        } catch (RuntimeException e) {
+            log.warn("[Assignment] could not record the failure of assignment {}: {}", a.getId(), e.toString());
+        }
+    }
+
+    /**
+     * 以 ERROR 暂停，与回报同一个事务：暂停只在仍是 ACTIVE 时生效（与别的引擎暂停同一个条件更新），生效了才写那一条
+     * FAILED 回报——每次暂停恰好一条，重启、重复的轮次都不会多出第二条。排队的运行照常撤掉。
+     */
+    private void pauseForError(AssistantAssignment a, LocalDateTime now) {
+        Runnable write = () -> {
+            if (assignments.pauseIfActive(a.getId(), AssignmentTexts.ERROR, now) != 1) return;
+            assignments.clearStepFailures(a.getId());
+            AssistantAssignmentRun r = new AssistantAssignmentRun();
+            r.setAssignmentId(a.getId());
+            r.setProjectId(a.getProjectId());
+            r.setUserId(a.getUserId());
+            r.setIdempotencyKey(ERROR_KEY + now.format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME));
+            r.setTriggerType(a.getTriggerType());
+            r.setTriggerDetail(JSON.createObjectNode().put("error", true).toString());
+            r.setStatus(AssistantAssignmentRun.FAILED);
+            r.setFailureCode(AssignmentTexts.ERROR);
+            r.setCostState(AssistantAssignmentRun.COST_NONE);
+            r.setPausedAssignment(true);
+            r.setQueuedAt(now);
+            r.setFinishedAt(now);
+            runs.save(r);
+        };
+        if (tx == null) write.run();
+        else tx.executeWithoutResult(status -> write.run());
+        service.closeQueued(a.getId());
     }
 
     private record Candidate(ProjectFile file, String key, String sha) {}
@@ -765,6 +841,72 @@ public class AssignmentEngine {
         return Duration.between(local.atZone(clock.getZone()).toInstant(), clock.instant());
     }
 
+    /** 「依据文件」一行最多列几个名字，多出来的说「等 N 份」。 */
+    static final int BASIS_NAMES = 5;
+
+    /**
+     * 引擎自己写在标记行下面的那一行（dev-board#2509）：这次运行读到了哪些文件、哪些没读到。依据是读取工具执行时记下的
+     * 结果（{@link com.checkba.service.ai.FileReadLedger}），不看模型怎么写；只写文件名，不写编号。没有记录（应用重启过）
+     * 或一份都没读过就不写（返回 null）。
+     */
+    String basisLine(com.checkba.service.ai.FileReadLedger.Reads reads) {
+        return basisLine(reads, Set.of());
+    }
+
+    /**
+     * matter：本项目里的文件（与提示词里列的同一口径，不限份数）。既没读到也没读失败的，另起一句说有几份这次没读
+     * （拍摄走查 s1 #19：文件太多读不完时，文件里如实写明，不让模型说「尚未提供」）。
+     */
+    String basisLine(com.checkba.service.ai.FileReadLedger.Reads reads, Set<Long> matter) {
+        if (reads == null) return null;
+        List<String> read = names(reads.read()), failed = names(reads.failed());
+        if (read.isEmpty() && failed.isEmpty()) return null;
+        StringBuilder out = new StringBuilder();
+        if (!read.isEmpty()) out.append(AssignmentTexts.basedOn(capped(read), read.size()));
+        if (!failed.isEmpty()) {
+            if (out.length() > 0) out.append("\n");
+            out.append(AssignmentTexts.couldNotRead(capped(failed), failed.size()));
+        }
+        long unread = matter == null ? 0 : matter.stream()
+                .filter(id -> !reads.read().contains(id) && !reads.failed().contains(id)).count();
+        if (unread > 0) out.append("\n").append(AssignmentTexts.notReadThisTime((int) unread));
+        return out.toString();
+    }
+
+    /** 本项目里算作「案卷文件」的：与提示词清单同一口径（不含文件夹、AI 助手文件、脱敏恢复包），不限份数。 */
+    private Set<Long> matterFileIds(AssistantAssignment a) {
+        Set<Long> aiSubtree = AiAssistantFiles.subtreeIds(a.getProjectId(), files);
+        Set<Long> out = new java.util.HashSet<>();
+        for (ProjectFile f : files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(a.getProjectId())) {
+            if (Boolean.TRUE.equals(f.getIsFolder()) || aiSubtree.contains(f.getId()) || underAssistantFolderByPath(f) || sensitive(f)) continue;
+            out.add(f.getId());
+        }
+        return out;
+    }
+
+    private String basisLineFor(AssistantAssignment a, com.checkba.service.ai.FileReadLedger.Reads reads) {
+        if (reads == null) return null;
+        try {
+            return basisLine(reads, matterFileIds(a));
+        } catch (RuntimeException e) {
+            log.warn("[Assignment] could not list the matter's files for the basis line: {}", e.toString());
+            return basisLine(reads, Set.of());
+        }
+    }
+
+    private List<String> names(java.util.Set<Long> ids) {
+        List<String> out = new ArrayList<>();
+        for (Long id : ids) {
+            files.findById(id).map(ProjectFile::getName).filter(n -> n != null && !n.isBlank())
+                    .ifPresent(n -> out.add(AssignmentPrompt.safeFileName(n)));
+        }
+        return out;
+    }
+
+    private static List<String> capped(List<String> names) {
+        return names.size() > BASIS_NAMES ? names.subList(0, BASIS_NAMES) : names;
+    }
+
     private void harvest(AssistantAssignmentRun r, String answer, LocalDateTime now) {
         if (closing) return;   // 退出中不存结果文件、不改运行行：留给下次启动的 recover
         AssistantAssignment a = assignments.findById(r.getAssignmentId()).orElse(null);
@@ -776,7 +918,8 @@ public class AssignmentEngine {
             AssistantAssignmentRun latest = runs.findById(r.getId()).orElse(r);
             if (!AssistantAssignmentRun.RUNNING.equals(latest.getStatus())) return;
             // 按开跑前存下的标签认回报块：重启后进程密钥换了也认得
-            AssignmentPrompt.Entry entry = AssignmentPrompt.parse(answer, a.getTitle(), latest.getEntryTag());
+            AssignmentPrompt.Entry entry = AssignmentPrompt.parse(answer, a.getTitle(), latest.getEntryTag())
+                    .withBasis(basisLineFor(a, runner.fileReads(latest)));
             ProjectFile file;
             try {
                 // 收尾可以重来（P2）：这次运行已经存过结果文件就沿用，重启后再收尾不会多出第二份
@@ -804,6 +947,7 @@ public class AssignmentEngine {
             current.setTitle(entry.title());
             current.setDid(entry.did());
             current.setNeeds(entry.needs());
+            current.setRemarks(entry.remarks());
             current.setOutputFileId(file == null ? null : file.getId());
             current.setFinishedAt(now);
             if (!AssistantAssignmentRun.COST_PENDING.equals(current.getCostState()) && current.getConversationId() != null) {

@@ -102,6 +102,7 @@ export function lastRunText(lastRun, t, locale, now) {
 const PAUSED_KEYS = {
   USER: 'paused', CAP: 'pausedCap', NO_BALANCE: 'pausedNoBalance', NOT_SIGNED_IN: 'pausedNotSignedIn',
   COST_UNKNOWN: 'pausedCostUnknown', MODEL_GONE: 'pausedModelGone', NO_ACCESS: 'pausedNoAccess',
+  ERROR: 'pausedError',
 }
 
 /** '' when running; 「已暂停」 or 「已暂停：本月上限已到」 etc. */

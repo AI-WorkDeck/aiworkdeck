@@ -55,7 +55,9 @@ class AssignmentOutputs {
         // 重启后再收尾）算出来是同一个名字，能认出已经存过的那份
         LocalDateTime stamp = run.getStartedAt() != null ? run.getStartedAt() : now;
         String name = title + " " + stamp.format(STAMP) + ".docx";
-        String markdown = AssignmentTexts.documentNote() + "\n\n" + (entry.body() == null ? "" : entry.body());
+        // 标记行，下面是引擎自己写的「依据文件」一行（固定位置，不看模型写了什么），再是正文
+        String basis = entry.basis() == null || entry.basis().isBlank() ? "" : entry.basis() + "\n\n";
+        String markdown = AssignmentTexts.documentNote() + "\n\n" + basis + (entry.body() == null ? "" : entry.body());
         // 同一次运行已经存过一份（kill matrix row 51 / 走查 W3）：
         //   元数据里记着这次运行 → 新流程一次建成、内容完整，直接沿用；
         //   同名（这次运行开跑时刻定下的名字）、在交办文件夹里、没有任何运行号 → 是这次运行自己没写完的那份

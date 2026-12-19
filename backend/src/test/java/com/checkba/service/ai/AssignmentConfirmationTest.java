@@ -31,7 +31,7 @@ class AssignmentConfirmationTest {
     void newFileQuestionIsPlainAndStatesWhenWhatAndCap() {
         AskUserQuestion q = AssignmentConfirmation.question(
                 "{\"title\":\"新文件摘要\",\"instruction\":\"先出摘要和风险清单。\",\"triggerType\":\"NEW_FILE\"}", "q1", "$5.00");
-        assertEquals("新文件进入本项目时\n先出摘要和风险清单。\n结果存成新文件，不改原文件。每月最多花 $5.00。", q.question());
+        assertEquals("新文件进入本项目时\n先出摘要和风险清单。\n结果存成新文件，不改原文件。每月最多花 $5.00，可在交办里修改。", q.question());
         assertEquals("交办", q.header());
         assertEquals(List.of("确认", "取消"), q.options().stream().map(AskUserQuestion.Option::label).toList());
         assertFalse(q.question().contains("机器人"));
@@ -43,7 +43,7 @@ class AssignmentConfirmationTest {
                 "{\"title\":\"Weekly digest\",\"instruction\":\"List what changed\",\"triggerType\":\"SCHEDULE\","
                         + "\"frequency\":\"WEEKLY\",\"dayOfWeek\":1,\"timeOfDay\":\"9:00\"}", "q2", "¥30.00"));
         assertEquals("Standing instruction: every Monday at 09:00\nList what changed.\n"
-                + "Results are saved as new files; your files are not changed. Up to ¥30.00 a month.", q.question());
+                + "Results are saved as new files; your files are not changed. Up to ¥30.00 a month, which you can change in Standing instructions.", q.question());
         assertEquals("Instruction", q.header());
         assertEquals(List.of("Confirm", "Cancel"), q.options().stream().map(AskUserQuestion.Option::label).toList());
     }

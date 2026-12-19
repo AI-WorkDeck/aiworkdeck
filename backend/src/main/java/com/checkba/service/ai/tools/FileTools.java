@@ -362,6 +362,19 @@ public class FileTools implements AgentToolComponent {
             // 还省掉一轮往返。
             return describeFolder(pf, offset, maxChars);
         }
+        String out = extractFileOrExplain(pf, fileId, offset, maxChars);
+        // 交办运行记下这份读到没有（dev-board#2509：引擎据此写「依据文件」）；普通对话不记
+        ToolContext ctx = ToolContextHolder.get();
+        if (ctx != null) com.checkba.service.ai.FileReadLedger.record(ctx.conversationId(), pf.getId(), readSucceeded(out));
+        return out;
+    }
+
+    /** 抽取工具的回执是不是正文：Error / Warning 开头的都是没读到。 */
+    public static boolean readSucceeded(String out) {
+        return out != null && !out.startsWith("Error") && !out.startsWith("Warning") && !out.startsWith("错误");
+    }
+
+    private String extractFileOrExplain(ProjectFile pf, Long fileId, Integer offset, Integer maxChars) {
         try {
             String name = pf.getName();
             boolean ocrSupported = textExtractor.isOcrSupported(name);

@@ -2213,6 +2213,10 @@ SSE query 都显式携带范围；不匹配的普通面板连接在替换 emitte
   - **第一轮提示**：普通 AGENT 模式、`AssignmentTools.offeredIn()` 为真、且匹配时，第一轮在用户消息后贴一条只给模型看的提示（`AgentOrchestrator.standingRequestNote()`），用完即从消息栈拿掉，不进历史。
   - **没有跟进轮**（复审 8 R8-1 删除）：第一轮没理会提示，律师得到的就是普通回答，可以再说一次。提示在第一轮有了回应后拿掉；第一轮空回应走原有重试，重试仍带着这条提示。匹配与不匹配的回合只差这一条提示（以及存记忆时的那句回执）。
   - **交办运行的草稿**（走查 B1）：编排器记下交办会话最后一轮的回答（`takeAssignmentFinalAnswer`），草稿只用这一轮；`AssignmentPrompt.body` 只删本次运行自己的回报块（按本次标签；截断在末尾的也删），别的一个字不动（复审 9：宁可多一句，不丢一句）。交办运行不因第一行缺覆盖句再重写一轮（`FileCoverageGate.exemptFirstLine`）。
+  - **助理说明与依据文件**（dev-board#2509 A/B）：正文块外的话不进文件，存在运行行 `remarks`、回报 REST 字段 `remarks`，详情里显示为「助理说明」；没有有效正文块时整段就是存稿、没有单独的说明。引擎在标记行下自己写「依据文件：…。」/「未能读取：…，本稿未包含其内容。」/「本项目另有 N 份文件本次未读。」：依据是读取工具执行时记下的结果（`FileReadLedger`，编排器对交办会话 `arm`，`FileTools.extract_file_text` 与 `FileReviewTools` 逐份 `record`），只在内存、重启后没有就不写这一行；只写文件名，最多 5 个名字再说「等 N 份」。
+  - **新文件运行看整个案子**（拍摄走查 s1 #19）：提示词要求先读新文件全文、再读本项目有关文件（不超过 `AssignmentPrompt.READ_ALL_LIMIT`=12 份时全读），不许说列出的文件缺了或没读；清单最多列 60 份（`MAX_LISTED_PROJECT_FILES`），单次读取 8 万字（`ToolFileGuard.MAX_TOOL_TEXT_CHARS`），review_files 一次 600 份 / 200 万字。
+  - **连续出错的交办**（复审 15 F15-2）：定时入队 / 扫描一步出错按交办行 `failureCount` / `failureRetryAt` 计数退避（5s/15s/45s/2min），第 5 次以 `ERROR` 暂停并写一条 FAILED 回报（不调模型、不计费，与暂停同一事务）；恢复清零。
+  - **失败回报的标题**（G）：`AssignmentTexts.failureHeading` 说什么没成，消息中心列表、详情标题、提示一致；交办名字只在 `target.assignmentTitle`。
   - **交办会话的模型请求计数**（走查 B2）：拿到模型、发请求前计一次（`assignmentModelRequestsSent`）；失败时 0 次 → 成本直接记 NONE，不知道（重启后）→ 仍 PENDING。
   - **流式**：`AgentStreamHandler` 与 master 一致，什么都不藏、不撤。
   - **记忆回执**：把交办当偏好（type=preference 或空）存进记忆时，`standingMemoryRefusal` 不写记忆，回一句改调 create_assignment。回执按完成显示，不标红。事实、决定、结论、引用一概不拦。

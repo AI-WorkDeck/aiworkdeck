@@ -95,11 +95,12 @@ import { requireAccount, ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js
 
 // The backend's text when the cloud rejected the saved credential (HTTP 401): reconnecting the account does help.
 const EXPIRED_CREDENTIAL = /凭据已失效|credentials have expired/i
+const startCategory = (counts, fallback) => (Number(counts?.pending) > 0 ? 'pending' : Number(counts?.unreadMessages) > 0 ? 'conversations' : Number(counts?.unreadNotifications) > 0 ? 'notifications' : fallback)
 const conversationKey = row => `${row.sourceId === 'dd-client' ? `dd:${row.connectionId}:` : 'im:'}${row.id}`
 const historyState = () => ({ messages: [], pending: [], draft: '', failures: {}, status: null, admitting: false, loading: false, hasMore: false, error: '', humanCount: null, selfId: null })
 export default {
   components: { MessageConversationPane, AssignmentEntryDetail },
-  props: { activeFileIds: { type: Array, default: () => [] }, currentProjectId: { type: [String, Number], default: null }, initialConversationId: { type: String, default: '' }, initialNoticeId: { type: String, default: '' }, openAssignments: { type: Function, default: null }, openTarget: { type: Function, required: true }, inviteProject: { type: Function, default: null }, openProjects: { type: Function, default: null }, accountLinked: { type: Boolean, default: false }, viewState: { type: Object, default: null } },
+  props: { activeFileIds: { type: Array, default: () => [] }, currentProjectId: { type: [String, Number], default: null }, initialConversationId: { type: String, default: '' }, initialNoticeId: { type: String, default: '' }, openAssignments: { type: Function, default: null }, startWhereNeeded: { type: Boolean, default: false }, openTarget: { type: Function, required: true }, inviteProject: { type: Function, default: null }, openProjects: { type: Function, default: null }, accountLinked: { type: Boolean, default: false }, viewState: { type: Object, default: null } },
   data: () => ({ category: 'conversations', selection: '', search: '', projectKey: '', projects: [], conversations: [], notifications: [], counts: {}, agents: [], projectReason: '', unavailableSources: [], histories: {}, selfId: null, loading: false, error: '', accountRequired: false, hasMore: false, identityLoaded: false, imUnavailable: false, form: '', formType: 'DIRECT', formValue: '', creating: false, noticeError: '', noticeNeedsProject: false, cloudQuiet: false, opening: false, invite: null, epoch: 0, listSerial: 0, handledNotice: '', handledConversation: '' }),
   computed: {
     // C17-4: a client (access code, no AI WorkDeck account) whose IM calls are refused gets neither the
@@ -154,6 +155,7 @@ export default {
     restoreView() {
       const saved = this.viewState?.messageCenterView
       if (!saved || saved.identity !== messageCenterIdentity() || saved.projectId !== String(this.currentProjectId ?? '')) return
+      this._restored = true
       Object.assign(this, { category: saved.category, projectKey: saved.projectKey, search: saved.search, selection: saved.selection, handledNotice: saved.handledNotice, handledConversation: saved.handledConversation })
     },
     // Open one notice (a 「交办完成」 toast was clicked): its tab, selected and marked read.
@@ -196,6 +198,9 @@ export default {
         const noticeFocus = initial && this.initialNoticeId && this.initialNoticeId !== this.handledNotice
         if (this.valid(ticket) && conversationFocus) await this.focusConversation(this.initialConversationId)
         if (this.valid(ticket) && noticeFocus) this.focusNotice(this.initialNoticeId)
+        // Round 1 (s1 #13): opened from the avatar badge, a fresh center starts where something is: 待处理 first, then
+        // unread conversations, then unread notices; not on an empty 对话.
+        if (this.valid(ticket) && initial && this.startWhereNeeded && !this._restored && !conversationFocus && !noticeFocus && !this.selection) this.category = startCategory(this.counts, this.category)
         if (this.valid(ticket) && initial && !conversationFocus && !noticeFocus && this.category === 'conversations' && this.selection) { const kept = this.conversations.find(row => conversationKey(row) === this.selection); if (kept) this.selectItem(kept) }
       } catch (error) { if (this.valid(ticket) && serial === this.listSerial) { this.error = error.message || this.$t('messageCenter.serviceFailed'); this.accountRequired = !!error.accountRequired } }
       finally { if (this.valid(ticket) && serial === this.listSerial) this.loading = false }

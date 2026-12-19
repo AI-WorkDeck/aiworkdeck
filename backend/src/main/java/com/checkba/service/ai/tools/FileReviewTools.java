@@ -202,6 +202,10 @@ public class FileReviewTools implements AgentToolComponent {
             pool.shutdownNow();
         }
         for (Item it : work) it.settle();
+        // 交办运行记下每份读到没有（dev-board#2509：引擎据此写「依据文件」）；普通对话不记
+        if (ctx != null) {
+            for (Item it : work) com.checkba.service.ai.FileReadLedger.record(ctx.conversationId(), it.file.getId(), it.unread == null);
+        }
         List<Item> skipped = items.size() > MAX_FILES ? items.subList(MAX_FILES, items.size()) : List.of();
         return render(question.trim(), scope, total, work, skipped);
     }

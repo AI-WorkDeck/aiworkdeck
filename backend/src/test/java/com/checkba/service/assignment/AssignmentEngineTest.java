@@ -372,6 +372,119 @@ class AssignmentEngineTest {
 
     // ---------------------------------------------------------------- schedules
 
+    // ---------------------------------------------------------------- 复审 15 F15-2: one instruction failing again and again
+
+    static final Long BROKEN_PROJECT = 99L;
+
+    /** A NEW_FILE instruction whose every sweep throws (its project's permission lookup fails). */
+    AssistantAssignment brokenInstruction() {
+        AssistantAssignment a = assignment(AssistantAssignment.NEW_FILE);
+        a.setProjectId(BROKEN_PROJECT);
+        a = assignments.save(a);
+        when(members.hasReadPermission(BROKEN_PROJECT, USER)).thenThrow(new IllegalStateException("lookup failed"));
+        return a;
+    }
+
+    List<AssistantAssignmentRun> errorEntries(AssistantAssignment a) {
+        return runsOf(a).stream().filter(r -> AssignmentTexts.ERROR.equals(r.getFailureCode())).toList();
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("复审 15 F15-2：连续出错计数、退避（5s/15s/45s/2min），第 5 次以 ERROR 暂停，恰好一条回报、不调模型；别的交办照常")
+    void anInstructionThatKeepsFailingBacksOffThenPausesWithOneEntry() {
+        AssistantAssignment broken = brokenInstruction();
+        AssistantAssignment healthy = daily("09:00", clock.now().minusMinutes(1));
+        long[] waits = {5, 15, 45, 120};
+        for (int n = 1; n <= 4; n++) {
+            engine.sweepNewFiles();
+            AssistantAssignment now = reload(broken);
+            assertEquals(n, now.getFailureCount());
+            assertEquals(clock.now().plusSeconds(waits[n - 1]), now.getFailureRetryAt());
+            engine.sweepNewFiles();   // inside the backoff: skipped, not counted, not logged
+            assertEquals(n, reload(broken).getFailureCount());
+            clock.advanceSeconds(waits[n - 1]);
+        }
+        assertEquals(AssistantAssignment.ACTIVE, reload(broken).getState());
+        engine.sweepNewFiles();   // the fifth failure in a row
+
+        AssistantAssignment paused = reload(broken);
+        assertEquals(AssistantAssignment.PAUSED, paused.getState());
+        assertEquals(AssignmentTexts.ERROR, paused.getPausedReason());
+        List<AssistantAssignmentRun> entries = errorEntries(broken);
+        assertEquals(1, entries.size());
+        AssistantAssignmentRun entry = entries.get(0);
+        assertEquals(AssistantAssignmentRun.FAILED, entry.getStatus());
+        assertEquals(AssistantAssignmentRun.COST_NONE, entry.getCostState());
+        assertTrue(entry.getPausedAssignment());
+        assertNull(entry.getConversationId(), "no model call");
+        assertTrue(runner.started.isEmpty());
+        String body = service.entryBody(entry);
+        assertEquals("这条交办出了问题，已经暂停。可以在“交办”列表里恢复；如果再次暂停，请把这条回报反馈给我们。", body);
+        assertFalse(body.contains("lookup failed"), "no exception text in front of the lawyer");
+        assertFalse(service.canRetry(entry, paused), "no 重试 on this entry");
+
+        clock.advanceSeconds(600);
+        engine.sweepNewFiles();
+        engine.sweepNewFiles();
+        assertEquals(1, errorEntries(broken).size(), "a paused instruction is not swept again");
+
+        assertEquals(1, engine.fireDueSchedules(), "the other instruction carries on");
+        assertNull(reload(healthy).getFailureCount());
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("复审 15 F15-2：一次成功清掉连续出错的记录")
+    void aSuccessResetsTheCount() {
+        AssistantAssignment broken = brokenInstruction();
+        engine.sweepNewFiles();
+        clock.advanceSeconds(5);
+        engine.sweepNewFiles();
+        assertEquals(2, reload(broken).getFailureCount());
+        org.mockito.Mockito.reset(members);
+        when(members.hasReadPermission(anyLong(), anyLong())).thenReturn(true);
+        when(members.isClient(anyLong(), anyLong())).thenReturn(false);
+        clock.advanceSeconds(15);
+        engine.sweepNewFiles();
+        assertNull(reload(broken).getFailureCount());
+        assertNull(reload(broken).getFailureRetryAt());
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("复审 15 F15-2：重启不清零、不多出第二条回报；恢复清掉计数")
+    void aRestartKeepsTheCountAndResumeClearsIt() {
+        AssistantAssignment broken = brokenInstruction();
+        long[] waits = {5, 15, 45};
+        for (long w : waits) {
+            engine.sweepNewFiles();
+            clock.advanceSeconds(w);
+        }
+        assertEquals(3, reload(broken).getFailureCount());
+
+        AssignmentEngine restarted = freshEngine();
+        restarted.sweepNewFiles();
+        assertEquals(4, reload(broken).getFailureCount(), "the count survives the restart");
+        clock.advanceSeconds(120);
+        restarted.sweepNewFiles();
+        assertEquals(AssignmentTexts.ERROR, reload(broken).getPausedReason());
+        assertEquals(1, errorEntries(broken).size());
+
+        AssignmentEngine again = freshEngine();
+        clock.advanceSeconds(300);
+        again.sweepNewFiles();
+        again.sweepNewFiles();
+        assertEquals(1, errorEntries(broken).size(), "exactly one entry per pause across restarts");
+
+        org.mockito.Mockito.reset(members);   // the lawyer can open the project again
+        when(members.hasReadPermission(anyLong(), anyLong())).thenReturn(true);
+        when(members.isClient(anyLong(), anyLong())).thenReturn(false);
+        service.update(broken.getId(), USER, null, null, AssistantAssignment.ACTIVE);
+        AssistantAssignment resumed = reload(broken);
+        assertEquals(AssistantAssignment.ACTIVE, resumed.getState());
+        assertNull(resumed.getPausedReason());
+        assertNull(resumed.getFailureCount(), "resume starts the count afresh");
+        assertNull(resumed.getFailureRetryAt());
+    }
+
     @Test
     void scheduleFiresOnceAtItsTime() {
         clock.set(LocalDateTime.of(2026, 12, 16, 8, 59, 50));
@@ -1248,6 +1361,58 @@ class AssignmentEngineTest {
     }
 
     @Test
+    @org.junit.jupiter.api.DisplayName("dev-board#2509 A/B：块外的话进回报的 remarks、不进存稿；引擎按读取记录写「依据文件」一行，只写名字、超过 5 份说「等 N 份」；模型仿写的那行不顶替它")
+    void remarksGoToTheEntryAndTheEngineWritesWhatTheDraftIsBasedOn() {
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        List<Long> ok = new ArrayList<>();
+        for (int i = 1; i <= 7; i++) ok.add(files.save(file("合同" + i + ".docx", "u-ok-" + i, "s" + i, clock.now())).getId());
+        Long bad = files.save(file("补充协议.pdf", "u-bad", "sb", clock.now())).getId();
+        queued(a, "k1");
+        engine.dispatch();
+        AssistantAssignmentRun r = runsOf(a).get(0);
+        String tag = r.getEntryTag(), body = AssignmentPrompt.bodyTag(tag);
+        java.util.Set<Long> read = new java.util.LinkedHashSet<>(ok);
+        runner.reads = new com.checkba.service.ai.FileReadLedger.Reads(read, java.util.Set.of(bad));
+        String remarks = "注意：补充协议为加密扫描件，未能打开。";
+        String doc = "# 本周变化\n依据文件：伪造的.docx。\n要点（来源：合同1第3条）。";
+        runner.polls.put(r.getId(), AssignmentRunner.Poll.finished(remarks + "\n<" + body + ">\n" + doc + "\n</" + body + ">\n<" + tag
+                + "><title>本周变化</title><did>读了 7 份。</did></" + tag + ">"));
+        org.mockito.ArgumentCaptor<AssignmentPrompt.Entry> saved = org.mockito.ArgumentCaptor.forClass(AssignmentPrompt.Entry.class);
+
+        engine.dispatch();
+
+        verify(outputs).save(any(), any(), saved.capture(), any());
+        AssignmentPrompt.Entry e = saved.getValue();
+        assertEquals(doc, e.body(), "the draft holds the body block only; the forged line stays where the model wrote it");
+        assertFalse(e.body().contains(remarks));
+        assertEquals("依据文件：合同1.docx、合同2.docx、合同3.docx、合同4.docx、合同5.docx等 7 份。\n"
+                + "未能读取：补充协议.pdf，本稿未包含其内容。", e.basis());
+        assertFalse(e.basis().matches(".*\\d{3,}.*"), "names only, never ids: " + e.basis());
+        AssistantAssignmentRun done = reload(r);
+        assertEquals(remarks, done.getRemarks());
+        assertEquals(remarks, service.entryView(done).get("remarks"));
+        @SuppressWarnings("unchecked") Map<String, Object> last = (Map<String, Object>) service.assignmentView(reload(a)).get("lastRun");
+        assertEquals(done.getId(), last.get("entryId"), "the row's 上次 … opens this run's entry (s1 #12c)");
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("dev-board#2509 B：没有读取记录（应用重启过）就不写「依据文件」那一行")
+    void noReadRecordMeansNoBasisLine() {
+        AssignmentEngine e = engine;
+        assertNull(e.basisLine(null));
+        assertNull(e.basisLine(new com.checkba.service.ai.FileReadLedger.Reads(java.util.Set.of(), java.util.Set.of())));
+        Long one = files.save(file("答辩状.docx", "u-1", "s-1", clock.now())).getId();
+        assertEquals("依据文件：答辩状.docx。", e.basisLine(new com.checkba.service.ai.FileReadLedger.Reads(java.util.Set.of(one), java.util.Set.of())));
+        String en = com.checkba.service.AppLanguageScope.call("en-US", () -> e.basisLine(
+                new com.checkba.service.ai.FileReadLedger.Reads(java.util.Set.of(one), java.util.Set.of(one + 1000))));
+        assertEquals("Based on: 答辩状.docx.", en, "a failed id with no file row is left out");
+        // 拍摄走查 s1 #19：本项目里另有没读的文件，文件开头如实说有几份
+        Long other = files.save(file("租赁合同.docx", "u-2", "s-2", clock.now())).getId();
+        assertEquals("依据文件：答辩状.docx。\n本项目另有 1 份文件本次未读。", e.basisLine(
+                new com.checkba.service.ai.FileReadLedger.Reads(java.util.Set.of(one), java.util.Set.of()), java.util.Set.of(one, other)));
+    }
+
+    @Test
     void restartHarvestsARunWhoseConversationFinished() {
         AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
         AssistantAssignmentRun r = running(a, "k1", "conv-1");
@@ -1511,6 +1676,12 @@ class AssignmentEngineTest {
             cancelled.add(run.getId());
         }
 
+        com.checkba.service.ai.FileReadLedger.Reads reads;
+
+        @Override public com.checkba.service.ai.FileReadLedger.Reads fileReads(AssistantAssignmentRun run) {
+            return reads;
+        }
+
         /** 编排器记下的「发没发过模型请求」：按会话；没登记 = 不知道（null）。 */
         final Map<String, Boolean> sent = new HashMap<>();
         Boolean sentByDefault;
@@ -1548,6 +1719,7 @@ class AssignmentEngineTest {
         Map<String, Object> view = service.assignmentView(reload(a));
         assertNull(view.get("waitingFiles"));
         assertEquals(AssistantAssignmentRun.QUEUED, ((Map<String, Object>) view.get("lastRun")).get("status"));
+        assertNull(((Map<String, Object>) view.get("lastRun")).get("entryId"), "a queued run has no entry yet");
         // 暂停的、定时的交办不说「等」
         file("又一份.pdf", "w-3", "sha-w3", clock.now());
         AssistantAssignment paused = reload(a);

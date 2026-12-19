@@ -160,7 +160,7 @@ test('list: empty state, then rows with trigger, last run and month spend', asyn
   assert.equal(first.querySelector('.as-instruction').textContent.trim(), '对方每发来新文件，先出摘要和风险清单')
   assert.ok(first.querySelector('.as-text').compareDocumentPosition(first.querySelector('.as-instruction')) & 4)
   assert.ok(first.querySelector('.as-instruction').compareDocumentPosition(first.querySelector('.as-meta')) & 4)
-  assert.ok(lines[0].includes('新文件进入本项目时·还没运行过·本月 $0.12 / $5.00'), lines[0])
+  assert.ok(lines[0].includes('新文件进入本项目时·还没运行过·本月运行 $0.12 / $5.00'), lines[0])
   assert.ok(lines[1].includes('已暂停：本月上限已到') && lines[1].includes('每周一 09:00') && lines[1].includes('上次没有完成'), lines[1])
   assert.ok(f.host.querySelectorAll('.as-row')[1].querySelector('.is-failed'))
 })
@@ -170,17 +170,21 @@ test('list: pause is optimistic and a refusal restores the row with the server m
   const api = { listAssignments: async () => [row()], updateAssignment: async (id, patch) => { sent.push([id, patch]); if (fail) throw new Error('余额不足，请先充值'); return row({ ...patch, pausedReason: patch.state === 'PAUSED' ? 'USER' : null }) }, deleteAssignment: async () => ({}) }
   const f = mount(t, Panel(panelDeps(api, uni)), { projectId: '3' })
   await tick()
+  // Round 1 (s2 #4): 暂停 / 恢复 is on the row; the ⋯ menu keeps 编辑 and 删除
+  const toggle = () => f.host.querySelector('.as-toggle')
+  assert.equal(toggle().textContent.trim(), '暂停')
   f.host.querySelector('.as-more').click(); await tick()
-  const items = [...document.querySelectorAll('.as-menu-item')].map(b => b.textContent.trim())
-  assert.deepEqual(items, ['暂停', '编辑', '删除'])
-  document.querySelector('.as-menu-item').click(); await Vue.nextTick()
+  assert.deepEqual([...document.querySelectorAll('.as-menu-item')].map(b => b.textContent.trim()), ['编辑', '删除'])
+  document.querySelector('.as-menu-mask').click(); await tick()
+  toggle().click(); await Vue.nextTick()
   assert.ok(f.host.textContent.includes('已暂停'), 'paused at once')
+  assert.ok(f.host.querySelector('.as-row.is-paused'), 'the row looks paused')
   await tick()
   assert.deepEqual(sent[0], [5, { state: 'PAUSED' }])
+  assert.deepEqual(uni.events.at(-1), ['awd:assignments-changed', { projectId: '3', source: 'list' }], 'the header label re-counts')
   fail = true
-  f.host.querySelector('.as-more').click(); await tick()
-  assert.equal(document.querySelector('.as-menu-item').textContent.trim(), '恢复')
-  document.querySelector('.as-menu-item').click(); await tick()
+  assert.equal(toggle().textContent.trim(), '恢复')
+  toggle().click(); await tick()
   assert.ok(f.host.textContent.includes('已暂停'), 'restored after refusal')
   assert.deepEqual(uni.toasts, ['余额不足，请先充值'])
 })
@@ -205,7 +209,7 @@ test('list: edit validates, saves instruction and cap in cents, keeps the text o
   const f = mount(t, Panel(panelDeps(api, uni)), { projectId: '3' })
   await tick()
   f.host.querySelector('.as-more').click(); await tick()
-  document.querySelectorAll('.as-menu-item')[1].click(); await tick()
+  document.querySelectorAll('.as-menu-item')[0].click(); await tick()
   const area = document.querySelector('#as-edit-instruction'), cap = document.querySelector('#as-edit-cap')
   assert.equal(area.value, '对方每发来新文件，先出摘要和风险清单'); assert.equal(cap.value, '5')
   assert.ok(document.querySelector('.as-dialog').textContent.includes('每月最多花费（美元）'))
@@ -231,7 +235,7 @@ test('list: delete asks once (danger), removes at once, and puts the row back if
   const f = mount(t, Panel(panelDeps(api, uni, { showDialog: async (o) => { asked.push(o); return { confirm: true } } })), { projectId: '3' })
   await tick()
   f.host.querySelector('.as-more').click(); await tick()
-  document.querySelectorAll('.as-menu-item')[2].click(); await tick()
+  document.querySelectorAll('.as-menu-item')[1].click(); await tick()
   assert.equal(asked.length, 1); assert.equal(asked[0].danger, true)
   assert.equal(asked[0].content, '删除后不再运行。已经产出的结果会保留。')
   assert.equal(f.host.querySelectorAll('.as-row').length, 2)
@@ -279,7 +283,7 @@ test('list: spend at or over the cap says so before the backend pauses it (F6)',
 })
 
 // F5: a run stopped by the monthly cap (or a model that is gone) must not lead with 重试 — it would fail the same way.
-for (const code of ['CAP', 'COST_UNKNOWN', 'MODEL_GONE']) {
+for (const code of ['CAP', 'COST_UNKNOWN', 'MODEL_GONE', 'ERROR']) {
   test(`entry detail: a ${code} failure leads to the 交办 list, 忽略 second`, async t => {
     const failed = baseEntry({ status: 'FAILED', did: null, needs: null, outputFile: null, failure: { code, message: '没有完成。' }, canRetry: true, cost: { state: 'NONE', cents: 0, currency: 'USD' } })
     const opened = []
@@ -313,7 +317,7 @@ test('entry detail: UNKNOWN cost reads 费用未知, the REST triggerLabel leads
 })
 
 test('list: every paused reason the backend sends has its own words', async t => {
-  const reasons = { MODEL_GONE: '已暂停：所用模型已不可用，恢复后改用当前默认模型', NO_ACCESS: '已暂停：没有这个项目的权限', NOT_SIGNED_IN: '已暂停：需要登录', COST_UNKNOWN: '已暂停：费用暂未确认，约一小时内自动恢复，也可现在恢复', CAP: '已暂停：本月上限已到', NO_BALANCE: '已暂停：AI 额度已用完', USER: '已暂停' }
+  const reasons = { MODEL_GONE: '已暂停：所用模型已不可用，恢复后改用当前默认模型', NO_ACCESS: '已暂停：没有这个项目的权限', NOT_SIGNED_IN: '已暂停：需要登录', COST_UNKNOWN: '已暂停：费用暂未确认，约一小时内自动恢复，也可现在恢复', CAP: '已暂停：本月上限已到', NO_BALANCE: '已暂停：AI 额度已用完', ERROR: '已暂停：出了问题，可以恢复再试', USER: '已暂停' }
   const rows = Object.keys(reasons).map((pausedReason, i) => row({ id: i + 1, state: 'PAUSED', pausedReason }))
   const f = mount(t, Panel(panelDeps({ listAssignments: async () => rows, updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
   await tick()
@@ -323,7 +327,7 @@ test('list: every paused reason the backend sends has its own words', async t =>
 test('list: a month whose spend cannot be worked out shows no figure', async t => {
   const f = mount(t, Panel(panelDeps({ listAssignments: async () => [row({ spentMonth: { cents: null, currency: 'USD', unknown: true } })], updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
   await tick()
-  assert.ok(f.host.textContent.includes('本月花费结算中 / 上限 $5.00'), f.host.textContent)
+  assert.ok(f.host.textContent.includes('本月运行费用结算中 / 上限 $5.00'), f.host.textContent)
 })
 
 test('NOT_BILLED: the entry says 不经 AWD 计费 (no amount, not 结算中); a month of only such runs reads $0.00 / cap with no cap chip', async t => {
@@ -337,7 +341,7 @@ test('NOT_BILLED: the entry says 不经 AWD 计费 (no amount, not 结算中); a
 
   const list = mount(t, Panel(panelDeps({ listAssignments: async () => [row({ capCents: 500, spentMonth: { cents: 0, currency: 'USD', pending: false, estimate: false } })], updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
   await tick()
-  assert.ok(list.host.textContent.includes('本月 $0.00 / $5.00'), list.host.textContent)
+  assert.ok(list.host.textContent.includes('本月运行 $0.00 / $5.00'), list.host.textContent)
   assert.equal(list.host.querySelector('.as-chip'), null)
 })
 
@@ -345,7 +349,7 @@ test('unconfirmed runs: the cost line says how many are counted at an estimate',
   const f = mount(t, Panel(panelDeps({ listAssignments: async () => [row({ spentMonth: { cents: 120, currency: 'USD', pending: false, estimate: true, unconfirmedRuns: 2 } })], updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
   await tick()
   const meta = f.host.querySelector('.as-meta').textContent.replace(/\s+/g, '')
-  assert.ok(meta.includes('本月约$1.20/$5.00·含2次未确认的运行，暂按估算计'), meta)
+  assert.ok(meta.includes('本月运行约$1.20/$5.00·含2次未确认的运行，暂按估算计'), meta)
 })
 
 test('a cap pause that rests on unconfirmed runs says so once, with how it resumes', async t => {
@@ -408,11 +412,75 @@ test('list: a row paused for no balance offers 充值 in its menu; others do not
   await tick()
   const items = () => [...document.querySelectorAll('.as-menu-item')].map(b => b.textContent.trim())
   f.host.querySelectorAll('.as-more')[0].click(); await tick()
-  assert.deepEqual(items(), ['恢复', '充值', '编辑', '删除'])
-  ;[...document.querySelectorAll('.as-menu-item')][1].click(); await tick()
+  assert.deepEqual(items(), ['充值', '编辑', '删除'])
+  ;[...document.querySelectorAll('.as-menu-item')][0].click(); await tick()
   assert.deepEqual(topUps, [1])
   f.host.querySelectorAll('.as-more')[1].click(); await tick()
-  assert.deepEqual(items(), ['恢复', '编辑', '删除'])
+  assert.deepEqual(items(), ['编辑', '删除'])
+})
+
+// 复审 15 F15-2: an instruction that kept failing was paused with ERROR. The entry leads to the list (no 重试, the
+// backend sends canRetry false), says in plain words what happened without a second paused note; the row reads
+// 「已暂停：出了问题，可以恢复再试」 and 恢复 sends state ACTIVE like any other pause.
+test('ERROR: the entry offers 打开交办列表 then 忽略, no 重试 and no repeated paused note', async t => {
+  const failed = baseEntry({ status: 'FAILED', did: null, needs: null, outputFile: null, failure: { code: 'ERROR', message: '这条交办出了问题，已经暂停。可以在“交办”列表里恢复；如果再次暂停，请把这条回报反馈给我们。' }, pausedAssignment: true, canRetry: false, cost: { state: 'NONE', cents: 0, currency: 'USD' } })
+  const f = mount(t, Detail(entryDeps({ getAssignmentEntry: async () => failed, decideAssignmentEntry: async () => ({}), retryAssignmentEntry: async () => { throw new Error('should not retry') } }, fakeUni())), { notice, canOpenAssignments: true })
+  await tick()
+  assert.deepEqual([...f.host.querySelectorAll('.aed-footer button')].map(b => b.textContent.trim()), ['打开交办列表', '忽略'])
+  assert.equal(f.host.querySelector('.aed-note'), null)
+  assert.ok(f.host.textContent.includes('这条交办出了问题，已经暂停。'), f.host.textContent)
+  const none = mount(t, Detail(entryDeps({ getAssignmentEntry: async () => failed, decideAssignmentEntry: async () => ({}), retryAssignmentEntry: async () => ({}) }, fakeUni())), { notice, canOpenAssignments: false })
+  await tick()
+  assert.deepEqual([...none.host.querySelectorAll('.aed-footer button')].map(b => b.textContent.trim()), ['忽略'], 'no list to open: only 忽略, still no 重试')
+})
+
+test('ERROR: the paused row reads 出了问题 and 恢复 sends state ACTIVE', async t => {
+  const sent = []
+  const api = { listAssignments: async () => [row({ state: 'PAUSED', pausedReason: 'ERROR' })], updateAssignment: async (id, patch) => { sent.push([id, patch]); return row({ ...patch, pausedReason: null }) }, deleteAssignment: async () => ({}) }
+  const f = mount(t, Panel(panelDeps(api, fakeUni())), { projectId: '3' })
+  await tick()
+  assert.equal(f.host.querySelector('.as-chip').textContent.trim(), '已暂停：出了问题，可以恢复再试')
+  assert.equal(f.host.querySelector('.as-toggle').textContent.trim(), '恢复')
+  f.host.querySelector('.as-toggle').click(); await tick()
+  assert.deepEqual(sent[0], [5, { state: 'ACTIVE' }])
+})
+
+// 拍摄走查 s1 #22/#23: what 接受 and 忽略 do, in one quiet line under the two buttons; not on a failed entry.
+test('entry detail: one quiet line under 接受 / 忽略 says neither changes the original files', async t => {
+  const f = mount(t, Detail(entryDeps({ getAssignmentEntry: async () => baseEntry(), decideAssignmentEntry: async () => ({}), retryAssignmentEntry: async () => ({}) }, fakeUni())), { notice })
+  await tick()
+  assert.deepEqual([...f.host.querySelectorAll('.aed-footer button')].map(b => b.textContent.trim()), ['接受', '忽略'])
+  assert.equal(f.host.querySelector('.aed-decision-note').textContent.trim(), '两种选择都不改动原文件，草稿会保留在 AI 助手文件里。')
+  const failed = baseEntry({ status: 'FAILED', did: null, needs: null, outputFile: null, failure: { code: 'TIMEOUT', message: '运行超时。' }, canRetry: true })
+  const g = mount(t, Detail(entryDeps({ getAssignmentEntry: async () => failed, decideAssignmentEntry: async () => ({}), retryAssignmentEntry: async () => ({}) }, fakeUni())), { notice })
+  await tick()
+  assert.equal(g.host.querySelector('.aed-decision-note'), null)
+})
+
+// dev-board#2509 A: what the model wrote outside the document is the assistant's notes, shown in the entry under
+// 助理说明 (never in the saved file); a long note starts collapsed and opens in place.
+test('entry detail: the assistant\'s notes show under 助理说明, collapsed when long, expanding in place', async t => {
+  const long = '注意：补充协议为加密扫描件，未能打开。\n第二行说明。\n第三行说明，核查范围不含附件三。'
+  const f = mount(t, Detail(entryDeps({ getAssignmentEntry: async () => baseEntry({ remarks: long }), decideAssignmentEntry: async () => ({}), retryAssignmentEntry: async () => ({}) }, fakeUni())), { notice })
+  await tick()
+  const section = f.host.querySelector('.aed-remarks')
+  assert.ok(section, 'the notes are shown')
+  assert.equal(section.querySelector('.aed-remarks-label').textContent.trim(), '助理说明')
+  const text = section.querySelector('.aed-remarks-text')
+  assert.equal(text.textContent, long)
+  assert.ok(text.classList.contains('is-clamped'))
+  const toggle = section.querySelector('.aed-link')
+  assert.equal(toggle.textContent.trim(), '展开')
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false')
+  toggle.click(); await tick()
+  assert.ok(!text.classList.contains('is-clamped'))
+  assert.equal(toggle.textContent.trim(), '收起')
+  const short = mount(t, Detail(entryDeps({ getAssignmentEntry: async () => baseEntry({ remarks: '一句短说明。' }), decideAssignmentEntry: async () => ({}), retryAssignmentEntry: async () => ({}) }, fakeUni())), { notice })
+  await tick()
+  assert.equal(short.host.querySelector('.aed-remarks .aed-link'), null, 'a short note needs no toggle')
+  const none = mount(t, Detail(entryDeps({ getAssignmentEntry: async () => baseEntry({ remarks: null }), decideAssignmentEntry: async () => ({}), retryAssignmentEntry: async () => ({}) }, fakeUni())), { notice })
+  await tick()
+  assert.equal(none.host.querySelector('.aed-remarks'), null)
 })
 
 // 拍摄走查 F1: new files arrived and wait to settle; the row says so until the run starts, then 「正在运行」.
@@ -472,16 +540,17 @@ test('list: Tab and Shift+Tab cycle through the list controls', async t => {
   t.after(() => outside.remove())
   const f = mount(t, Panel(panelDeps({ listAssignments: async () => [row(), row({ id: 6, title: '每周进展' })], updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
   await tick()
-  const mores = [...f.host.querySelectorAll('.as-more')]
-  assert.equal(mores.length, 2)
+  // each row: 暂停 then ⋯ (rows that never ran have no 「上次」 link)
+  const controls = [...f.host.querySelectorAll('.as-toggle, .as-more')]
+  assert.equal(controls.length, 4)
   assert.ok(document.activeElement.classList.contains('as-panel'))
   const tab = shiftKey => { const e = new window.KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true }); window.dispatchEvent(e); return e }
   const first = tab(false)
   assert.ok(first.defaultPrevented, 'the browser and the modal focus guard do not move focus')
-  assert.equal(document.activeElement, mores[0], 'Tab lands on the first row ⋯')
-  tab(false); assert.equal(document.activeElement, mores[1])
-  tab(false); assert.equal(document.activeElement, mores[0], 'wraps inside the list')
-  tab(true); assert.equal(document.activeElement, mores[1], 'Shift+Tab goes backwards and wraps')
+  assert.equal(document.activeElement, controls[0], 'Tab lands on the first row\'s 暂停')
+  tab(false); assert.equal(document.activeElement, controls[1])
+  tab(false); tab(false); tab(false); assert.equal(document.activeElement, controls[0], 'wraps inside the list')
+  tab(true); assert.equal(document.activeElement, controls[3], 'Shift+Tab goes backwards and wraps')
   assert.ok(f.host.contains(document.activeElement) && document.activeElement !== outside)
 })
 
@@ -506,4 +575,37 @@ test('list: every separator sits inside the item that follows it', async t => {
     assert.ok(sep.parentElement.classList.contains('as-joined'), sep.parentElement.outerHTML)
     assert.equal(sep.parentElement.firstElementChild, sep)
   }
+})
+
+// Round 1 (s1 #12, #13 c): 「上次 …」 is a link to that run's entry; a run still going has no entry yet.
+test('list: 上次 … links to the finished run\'s entry (lastRun.entryId, else lastRun.id); a running run is plain text', async t => {
+  const rows = [row({ id: 1, lastRun: { id: 12, status: 'SUCCEEDED', finishedAt: '2026-12-18T10:00:00Z' } }),
+    row({ id: 2, lastRun: { id: 13, entryId: 99, status: 'FAILED', finishedAt: '2026-12-18T10:00:00Z' } }),
+    row({ id: 3, lastRun: { id: 14, status: 'RUNNING' } })]
+  const opened = []
+  const host = document.createElement('div'); document.body.append(host)
+  const app = Vue.createApp({ render: () => Vue.h(Panel(panelDeps({ listAssignments: async () => rows, updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3', onOpenEntry: id => opened.push(id) }) })
+  app.config.globalProperties.$t = $t
+  app.mount(host); t.after(() => { app.unmount(); host.remove() })
+  await tick()
+  const links = [...host.querySelectorAll('.as-link')]
+  assert.equal(links.length, 2)
+  assert.ok(links[0].textContent.includes('上次'))
+  links[0].click(); links[1].click()
+  assert.deepEqual(opened, ['12', '99'])
+  assert.ok(host.querySelectorAll('.as-row')[2].textContent.includes('正在运行'))
+})
+
+// Round 1 (s2 #4): the ⋯ menu opened over the row's own text (「上次 今天 08:」 was cut). It opens below the row.
+test('list: the ⋯ menu opens below the whole row, not over its text', async t => {
+  const f = mount(t, Panel(panelDeps({ listAssignments: async () => [row()], updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
+  await tick()
+  const rowEl = f.host.querySelector('.as-row'), more = f.host.querySelector('.as-more')
+  rowEl.getBoundingClientRect = () => ({ top: 100, bottom: 170, left: 0, right: 360 })
+  more.getBoundingClientRect = () => ({ top: 106, bottom: 130, left: 330, right: 354 })
+  Object.defineProperty(window, 'innerHeight', { value: 900, configurable: true })
+  Object.defineProperty(window, 'innerWidth', { value: 1200, configurable: true })
+  more.click(); await tick()
+  const menu = document.querySelector('.as-menu')
+  assert.ok(parseFloat(menu.style.top) >= 170, menu.style.top)
 })

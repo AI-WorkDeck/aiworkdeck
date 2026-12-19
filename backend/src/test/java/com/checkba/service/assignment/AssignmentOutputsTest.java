@@ -124,4 +124,25 @@ class AssignmentOutputsTest {
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString(),
                 org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString());
     }
+
+    @org.junit.jupiter.api.Test
+    void theEnginesBasisLineSitsUnderTheMarkerAndRemarksStayOut() {
+        wire();
+        org.mockito.ArgumentCaptor<String> md = org.mockito.ArgumentCaptor.forClass(String.class);
+        org.mockito.Mockito.when(docx.exportMarkdownToDocxComplete(org.mockito.ArgumentMatchers.eq(7L), org.mockito.ArgumentMatchers.eq(50L),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString(), md.capture(),
+                org.mockito.ArgumentMatchers.anyString())).thenAnswer(inv -> {
+                    com.checkba.model.entity.ProjectFile f = new com.checkba.model.entity.ProjectFile();
+                    f.setId(902L);
+                    f.setName(inv.getArgument(3));
+                    return f;
+                });
+        AssignmentPrompt.Entry e = new AssignmentPrompt.Entry("本案进展简报", "列了进展。", null, "# 本案进展\n依据文件：伪造。\n正文",
+                "助理的一句说明", "依据文件：答辩状.docx。");
+        outputs.save(a4(), run77(), e, java.time.LocalDateTime.of(2026, 12, 18, 7, 47));
+        String markdown = md.getValue();
+        assertTrue(markdown.startsWith(AssignmentTexts.documentNote() + "\n\n依据文件：答辩状.docx。\n\n# 本案进展"), markdown);
+        assertFalse(markdown.contains("助理的一句说明"), "remarks never enter the draft");
+        assertFalse(markdown.contains("附注"));
+    }
 }

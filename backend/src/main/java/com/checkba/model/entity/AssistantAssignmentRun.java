@@ -69,6 +69,8 @@ public class AssistantAssignmentRun {
     @Column(length = 3) private String standInCurrency;
     @Column(length = 1000) private String did;
     @Column(length = 1000) private String needs;
+    /** 模型写在正文块外的话：回报里的「助理说明」，不进文件（可空）。 */
+    @Column(columnDefinition = "TEXT") private String remarks;
     @Column(length = 80) private String title;
     private Long outputFileId;
     @Column(length = 16, nullable = false) private String decision = PENDING;

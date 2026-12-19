@@ -143,4 +143,38 @@ class AssignmentMessageCenterSourceTest {
         assertEquals("鉴定申请书.docx", badEntry.target().get("triggerLabel"));
         assertEquals(2, s.attention(), "unread or pending, each counted once");
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource(delimiter = '|', value = {
+            "UNREADABLE|质证意见（虚构）.docx|没能读取：质证意见（虚构）.docx|Could not read: 质证意见（虚构）.docx",
+            "INTERRUPTED||运行被中断|Run interrupted",
+            "NO_BALANCE||AI 额度已用完|AI credit has run out",
+            "CAP||本月上限已到|Monthly limit reached",
+            "CAP_UNCONFIRMED|2|按估算已到本月上限|Monthly limit reached on estimates",
+            "MODEL_GONE||所用模型已不可用|The model is no longer available",
+            "NOT_SIGNED_IN||需要登录|Sign-in needed",
+            "NO_ACCESS||没有这个项目的权限|No access to this matter",
+            "COST_UNKNOWN||本月花费暂时算不出|This month's spending is not known yet",
+            "TIMEOUT||运行超时，已停止|Timed out and stopped",
+            "MODEL_ERROR|上游 502|这次没有完成|This did not finish",
+            "EMPTY||这次没有完成|This did not finish",
+            "SAVE_FAILED||结果没能存成文件|The result could not be saved",
+            "START_FAILED||这次没能开始|This could not start",
+            "NEEDS_INPUT|要不要也看附件？|AI 助手需要你回答一个问题|The AI Assistant needs your answer",
+            "ERROR||这条交办出了问题，已暂停|Something went wrong; paused"})
+    @org.junit.jupiter.api.DisplayName("dev-board#2509 G：失败回报的标题说什么没成，交办名字仍在 target.assignmentTitle（来自那一行）")
+    void aFailedEntryIsHeadedWithWhatFailed(String code, String detail, String zh, String en) {
+        AssistantAssignmentRun bad = run(31, 7, AssistantAssignmentRun.FAILED, AssistantAssignmentRun.PENDING, false);
+        bad.setFailureCode(code);
+        bad.setFailureMessage(detail);
+        bad.setTitle("新文件摘要与风险清单");   // a run title must never head a failed entry
+        when(runs.findByUserIdAndStatusInOrderByFinishedAtDesc(eq(USER), any())).thenReturn(List.of(bad));
+
+        var entry = source.list(USER, 50).items().get(0);
+        assertEquals(zh, entry.title());
+        assertEquals("新文件摘要", entry.target().get("assignmentTitle"));
+        assertFalse(entry.title().contains("新文件摘要"), entry.title());
+        var english = com.checkba.service.AppLanguageScope.call("en-US", () -> source.list(USER, 50).items().get(0));
+        assertEquals(en, english.title());
+    }
 }

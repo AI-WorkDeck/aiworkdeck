@@ -16,10 +16,20 @@ const ASSIGNMENT_RUN_POLL_MS = 5000
 // active new-file instruction) the list is read this often for this long, so the running dot shows within seconds.
 const ASSIGNMENT_WATCH_POLL_MS = 4000
 const ASSIGNMENT_WATCH_WINDOW_MS = 2 * 60 * 1000
+// Runs already announced, shared by every workbench instance in this window: a run is said once, whichever instance
+// or poll saw it first (after 重试 two polls 6 s apart each announced the same run).
+const ANNOUNCED_RUNS = new Set()
 const watchesNewFiles = row => row?.state === 'ACTIVE' && row?.trigger?.type === 'NEW_FILE'
 const isRunActive = row => ['RUNNING', 'QUEUED'].includes(row?.lastRun?.status)
 // 拍摄走查 F1: new files arrived for an active new-file instruction and wait to settle (about 15 s) before a run starts.
 const waitingOf = row => (row?.state === 'ACTIVE' && !isRunActive(row) && Number(row?.waitingFiles?.count) > 0) ? row.waitingFiles : null
+
+/** The 交办 header label's numbers: instructions that run (ACTIVE) and all the matter has (deleted ones are not listed). */
+function assignmentSummary(rows) {
+  if (!Array.isArray(rows)) return null
+  const live = rows.filter(row => row && row.state !== 'DELETED')
+  return { active: live.filter(row => row.state === 'ACTIVE').length, total: live.length }
+}
 
 /** What the matter's instructions are waiting on, over its rows: { count, names } or null. */
 function assignmentWaiting(rows) {
@@ -47,7 +57,9 @@ export const messageCenterTabMethods = {
     }
     // The AI panel names the matter when an instruction was just created: a run may start any moment.
     this._assignmentCreated = event => {
-      if (event && event.projectId != null && String(event.projectId) === String(this.projectId)) this.watchAssignmentRuns()
+      // The open 交办 list paused / resumed / deleted a row: re-count for the header label, no fast window.
+      if (event && event.source === 'list') this._assignmentRunsChanged(event)
+      else if (event && event.projectId != null && String(event.projectId) === String(this.projectId)) this.watchAssignmentRuns()
       else this._assignmentRunsChanged(event)
     }
     this._assignmentFilesChanged = event => {
@@ -121,7 +133,7 @@ export const messageCenterTabMethods = {
     try {
       const result = await messageCenterRequest('list', { limit: 20 })
       if (identity !== messageCenterIdentity() || !this.isActiveOverviewInstance()) return
-      if (!this._assignmentNoticesSeen) this._assignmentNoticesSeen = new Set()
+      if (!this._assignmentNoticesSeen) this._assignmentNoticesSeen = ANNOUNCED_RUNS
       const fresh = takeNewAssignmentNotices(result?.notifications, this._assignmentNoticesSeen, this._assignmentWatchSince || 0)
       if (!fresh.length) return
       // Files the assistant could not read: one notice for the lot (twenty unreadable files are one batch, not twenty
@@ -157,24 +169,32 @@ export const messageCenterTabMethods = {
     showActionToast({
       title: this.$t(failed ? 'assignments.notice.failed' : 'assignments.notice.done', { title }),
       icon: failed ? 'error' : 'success',
-      duration: 6000,
+      // Round 1 (s1 #12): the result the lawyer waited for stays until 查看 or 关闭.
+      sticky: true,
+      actionText: this.$t('assignments.notice.view'),
+      dismissText: this.$t('common.close'),
       onTap: () => this.openMessageCenterTab({ noticeId: notice.id }),
     })
   },
   // Is a run of the open matter in flight? Drives the dot on the AI panel's 交办 button, and notices when it ends.
   async refreshAssignmentRuns() {
     clearTimeout(this._assignmentRunTimer)
-    if (this._messageBadgeStopped || !this.assignmentsAvailable) { this.assignmentsRunning = false; this.assignmentsWaiting = null; return }
+    if (this._messageBadgeStopped || !this.assignmentsAvailable) { this.assignmentsRunning = false; this.assignmentsWaiting = null; this.assignmentsSummary = null; return }
     const projectId = String(this.projectId), serial = this._assignmentRunSerial = (this._assignmentRunSerial || 0) + 1
     let rows
     try { rows = await listAssignments(projectId) } catch (_) { return }
     if (this._messageBadgeStopped || serial !== this._assignmentRunSerial || String(this.projectId) !== projectId) return
     const running = Array.isArray(rows) && rows.some(isRunActive)
+    this.assignmentsSummary = assignmentSummary(rows)
     this._assignmentWatchesNewFiles = Array.isArray(rows) && rows.some(watchesNewFiles)
     const ended = this.assignmentsRunning && !running
+    // Files stopped waiting without a run starting: the engine gave up on them and wrote 没能读取 entries. Look for the
+    // new entries now, as when a run ends; the badge count alone (30 s tick, only when it grew) missed them.
+    const waitingNow = running ? null : assignmentWaiting(rows)
+    const settledWithoutRun = !!this.assignmentsWaiting && !running && !waitingNow
     this.assignmentsRunning = running
-    this.noteAssignmentWaiting(running ? null : assignmentWaiting(rows))
-    if (ended) { this.refreshMessageCenterBadge(); this.refreshFilesForAssignments() }
+    this.noteAssignmentWaiting(waitingNow)
+    if (ended || settledWithoutRun) { this.refreshMessageCenterBadge(); this.refreshFilesForAssignments() }
     if (running) this._assignmentRunTimer = setTimeout(() => this.refreshAssignmentRuns(), ASSIGNMENT_RUN_POLL_MS)
     // Still waiting for new files to settle: keep the fast rate so the dot turns to 「正在运行」 within seconds.
     else if (this.assignmentsWaiting || Date.now() < (this._assignmentWatchUntil || 0)) this._assignmentRunTimer = setTimeout(() => this.refreshAssignmentRuns(), ASSIGNMENT_WATCH_POLL_MS)
@@ -217,6 +237,14 @@ export const messageCenterTabMethods = {
     this.showAssignmentsDrawer = true
     return true
   },
+  // A 交办 row's 「上次 …」: open that run's entry in the message center (the list closes; the entry is the result).
+  openAssignmentEntry(runId) {
+    if (runId == null || runId === '') return
+    this.showAssignmentsDrawer = false
+    this.openMessageCenterTab({ noticeId: 'local:assignment:' + runId })
+  },
+  // options.startWhereNeeded (the avatar badge): a newly opened center starts on the tab that has something in it.
+  // An already open one keeps the tab the lawyer is on.
   openMessageCenterTab(options = {}) {
     for (const pane of ['left', 'right']) {
       const existing = this[pane === 'left' ? 'leftFiles' : 'rightFiles'].find(tab => tab.tabType === 'message-center')
@@ -236,7 +264,7 @@ export const messageCenterTabMethods = {
       return
     }
     const pane = this.splitMode && this.focusedPane === 'right' ? 'right' : 'left'
-    this[pane === 'left' ? 'leftFiles' : 'rightFiles'].push({ id: 'message-center', tabType: 'message-center', name: this.$t('messageCenter.title'), messageFocus: options.conversationId || '', noticeFocus: options.noticeId || '' })
+    this[pane === 'left' ? 'leftFiles' : 'rightFiles'].push({ id: 'message-center', tabType: 'message-center', name: this.$t('messageCenter.title'), messageFocus: options.conversationId || '', noticeFocus: options.noticeId || '', messageStartWhereNeeded: !!options.startWhereNeeded })
     this[pane === 'left' ? 'activeFileIdLeft' : 'activeFileIdRight'] = 'message-center'
     this.focusedPane = pane
     this.$nextTick(() => this.triggerWorkbenchResize())
