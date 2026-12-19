@@ -3,7 +3,6 @@
   "plugin.description": "Documents × questions → one review table. AI reads each document in full and answers; every cell links to its source passage, and lawyers confirm or edit each cell before exporting to Excel or Word.",
   "view.main.name": "Tabular review",
   "panel.title": "Tabular review",
-
   "panel.btn.run": "Run",
   "panel.btn.runK": "Run {k} cells",
   "panel.btn.runCell": "Run this cell",
@@ -23,7 +22,6 @@
   "panel.btn.reread": "Re-read",
   "panel.btn.rereadOcr": "OCR is on, re-read",
   "panel.btn.retry": "Retry",
-
   "panel.st.reading": "Reading {d} / {n} files",
   "panel.st.runningCol": "Running \"{col}\" {d} / {n} cells",
   "panel.st.done": "Done",
@@ -43,11 +41,9 @@
   "panel.cost.total": "whole table about {c}",
   "panel.cost.recorded": "{n} recorded runs about {c}",
   "panel.cost.ocrApart": "excludes scan recognition (billed separately)",
-
   "panel.ai.signIn": "Sign in to run. Results already in the table are kept.",
   "panel.ai.noBalance": "Not enough balance to run. Results already in the table are kept.",
   "panel.ai.unavailable": "AI is not available right now. Results already in the table are kept.",
-
   "panel.count.files": "{n} files",
   "panel.count.cells": "{n} cells",
   "panel.count.search": "Find file",
@@ -67,7 +63,6 @@
   "panel.cc.nores": "No result",
   "panel.cc.todoTip": "Cells the AI has answered that you have not confirmed or edited yet.",
   "panel.cc.checkTip": "Cells the AI itself flagged as doubtful: conflicting statements, a quote it could not verify, or no clear yes / no. Look at these first.",
-
   "panel.v.yes": "Yes",
   "panel.v.no": "No",
   "panel.v.none": "Not stated",
@@ -76,14 +71,12 @@
   "panel.v.notRead": "Not read",
   "panel.tag.mismatch": "Words and figures differ",
   "panel.tag.stale": "Question changed, to rerun",
-
   "panel.grid.file": "File",
   "panel.grid.noRows": "No rows match the filter",
   "panel.grid.noRowsAll": "No files in the table yet",
   "panel.grid.noCheck": "The AI did not flag any cell as Needs check. The other answers are under Unconfirmed.",
   "panel.grid.noChip": "Nothing is in \"{c}\" right now.",
   "panel.grid.noSearch": "No file name or folder contains \"{q}\".",
-
   "panel.file.partial": "Read only {p}%",
   "panel.file.stale": "The file changed; answers may be out of date",
   "panel.file.no_text_layer": "Scanned image, no text layer",
@@ -97,7 +90,6 @@
   "panel.file.no_permission": "You do not have access to this file",
   "panel.file.missing": "This file is no longer in the project",
   "panel.file.failed": "Not read this time (connection lost)",
-
   "panel.side.close": "Close",
   "panel.side.prev": "Previous file",
   "panel.side.next": "Next file",
@@ -120,7 +112,6 @@
   "panel.src.page": "Page {p}",
   "panel.src.old": "Original clause · changed by amendment",
   "panel.src.related": "Related text",
-
   "panel.menu.asc": "Ascending",
   "panel.menu.desc": "Descending",
   "panel.menu.filterBy": "Filter by answer",
@@ -135,7 +126,6 @@
   "panel.menu.newTable": "New review table",
   "panel.menu.rename": "Rename",
   "panel.menu.tableSub": "{n} files · {c} columns · {d}",
-
   "panel.q.title": "Questions",
   "panel.q.sub": "{n} columns",
   "panel.q.add": "Add a column",
@@ -151,13 +141,11 @@
   "panel.type.amount": "Amount",
   "panel.type.text": "Text",
   "panel.type.quote": "Verbatim quote",
-
   "panel.f.title": "Files",
   "panel.f.sub": "{n} files in the table",
   "panel.f.add": "Add files from project",
   "panel.f.addRun": "Add and run {n} files",
   "panel.f.none": "Every readable file in the project is already in the table.",
-
   "panel.setup.files": "Files",
   "panel.setup.selected": "{n} selected",
   "panel.setup.all": "Select all",
@@ -166,12 +154,11 @@
   "panel.setup.questions": "Questions",
   "panel.setup.est": "{n} files · {c} columns · about {calls} AI calls, about {cost}, about {min} min",
   "panel.setup.estCostLater": "{n} files · {c} columns · about {calls} AI calls, about {min} min · the cost estimate appears once the run starts",
+  "panel.setup.estLoading": "{n} files · {c} columns · about {calls} AI calls, about {min} min · estimating cost…",
   "panel.setup.estNone": "Choose files, then questions",
-
   "panel.table.defaultName": "Review table {n}",
   "panel.table.migratedName": "Review table (migrated)",
   "panel.table.colN": "Question {n}",
-
   "panel.export.xlsx": "Excel (with sources and status)",
   "panel.export.docx": "Word table",
   "panel.export.filteredSuffix": " (filtered)",
@@ -195,7 +182,6 @@
   "panel.export.where": "Location",
   "panel.export.quote": "Quote",
   "panel.export.docSub": "{n} files · {c} questions · exported {d}",
-
   "panel.toast.exported": "Download started: {f}",
   "panel.toast.whereSome": "Clause locations looked up for {x} of {y} quotes; calls per minute are limited, so export again in a minute to fill in the rest",
   "panel.toast.exporting": "Preparing the export…",
@@ -208,7 +194,6 @@
   "panel.toast.migrated": "Your old table was imported as \"Review table (migrated)\". The old save may be incomplete; unconfirmed cells need to be run again.",
   "panel.toast.rereadOk": "Re-read \"{f}\"",
   "panel.toast.rereadStill": "\"{f}\" still cannot be read: {why}.",
-
   "panel.err.upgrade": "This version of AI WorkDeck is too old. Please update it to use Tabular review.",
   "panel.err.noProject": "Open a project first.",
   "panel.err.permission": "You do not have permission to do this.",
@@ -221,14 +206,12 @@
   "panel.err.limit.files": "At most {n} files per run. Please choose fewer.",
   "panel.err.limit.columns": "A table can have at most {n} columns.",
   "panel.err.limit.cells": "At most {n} cells per run. Please choose fewer.",
-
   "panel.tpl.ma.name": "M&A · material contracts",
   "panel.tpl.loan.name": "Loan agreements",
   "panel.tpl.sha.name": "Shareholder / investment agreements",
   "panel.tpl.nda.name": "NDAs",
   "panel.tpl.lease.name": "Leases",
   "panel.tpl.blank.name": "Blank",
-
   "panel.tpl.ma.change_of_control.title": "Change of control",
   "panel.tpl.ma.change_of_control.prompt": "What does the contract provide if control of a party (especially the target) changes? State the type and the consequence: the other party may terminate / deemed assignment needing consent / event of default or acceleration / notice only / expressly no effect.",
   "panel.tpl.ma.change_of_control.guidance": "Judge by substance, not headings: a change in the shareholding or shareholder structure deemed an assignment needing consent; a change of the major or controlling shareholder or of the actual controller; a covenant that the actual controller will not change; \"change of control\", \"acquires control\", \"more than 50% of the voting rights\" all count. If a supplementary agreement, amendment or annex changes the main text, answer as amended and say what changed. A mere mention of a share transfer that does not set the consequences of a party's change of control (board minutes, a judgment quoting another contract) does not count. State only the consequences the clause states; do not add \"otherwise it is a breach\" or \"the other party may terminate\" when the clause does not say so.",
@@ -247,7 +230,6 @@
   "panel.tpl.ma.dispute_forum.title": "Dispute resolution",
   "panel.tpl.ma.dispute_forum.prompt": "Dispute resolution: courts or arbitration? Which court or institution, and the seat?",
   "panel.tpl.ma.dispute_forum.guidance": "Only this contract's own dispute clause. If the document is not itself a contract (a judgment, ruling, certificate, letter, minutes), another contract's forum or arbitration clause that it mentions or quotes is not its own term: answer found:false.",
-
   "panel.tpl.loan.signing_date.title": "Signing date",
   "panel.tpl.loan.signing_date.prompt": "Date the agreement was signed.",
   "panel.tpl.loan.maturity_date.title": "Maturity date",
@@ -267,7 +249,6 @@
   "panel.tpl.loan.cross_default.prompt": "The amount threshold (and currency) of the cross-default clause.",
   "panel.tpl.loan.prepayment.title": "Prepayment",
   "panel.tpl.loan.prepayment.prompt": "May the borrower prepay? Conditions, notice period, prepayment fee or premium.",
-
   "panel.tpl.sha.rofr.title": "Right of first refusal",
   "panel.tpl.sha.rofr.prompt": "Right of first refusal: when a shareholder transfers its existing shares, who may buy them first on the same terms? What exceptions apply? Name the holder and the exceptions.",
   "panel.tpl.sha.rofr.guidance": "These all count, judged by substance not headings: when a shareholder transfers shares, a party may buy them first \"on the same terms\" or \"on terms no less favourable than the proposed buyer\"; the seller must first offer the shares to a party at the same price and terms and may not sell to others on better terms (in substance a priority purchase on equal terms); a priority purchase written into the same clause as a founder lock-up. These are NOT a right of first refusal and must not be used as the answer: pre-emption on a new issue of shares or new registered capital; tag-along / co-sale; drag-along. Tie each exception to the right (transfers to affiliates excluded, transfers to the employee incentive platform excluded).",
@@ -281,7 +262,6 @@
   "panel.tpl.sha.drag_along.prompt": "Drag-along: which shareholders and what percentage must approve? What minimum valuation or price applies?",
   "panel.tpl.sha.tag_along.title": "Tag-along",
   "panel.tpl.sha.tag_along.prompt": "Tag-along (co-sale): who holds it and when may they sell alongside, pro rata?",
-
   "panel.tpl.nda.mutuality.title": "Mutual or one-way",
   "panel.tpl.nda.mutuality.prompt": "Is the NDA mutual or one-way? Which party discloses?",
   "panel.tpl.nda.confidentiality_term.title": "Confidentiality term",
@@ -297,7 +277,6 @@
   "panel.tpl.nda.residuals.prompt": "Is there a residuals clause (information retained in unaided memory may be used)?",
   "panel.tpl.nda.return_destruction.title": "Return or destruction",
   "panel.tpl.nda.return_destruction.prompt": "Duty to return or destroy confidential information: trigger, deadline in days, written certification?",
-
   "panel.tpl.lease.parties.title": "Landlord and tenant",
   "panel.tpl.lease.parties.prompt": "What are the full legal names of the landlord and the tenant?",
   "panel.tpl.lease.premises.title": "Premises",

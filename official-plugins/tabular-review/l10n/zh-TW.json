@@ -154,6 +154,7 @@
   "panel.setup.questions": "問題",
   "panel.setup.est": "{n} 份 · {c} 欄 · 約 {calls} 次 AI 呼叫，約 {cost}，約 {min} 分鐘",
   "panel.setup.estCostLater": "{n} 份 · {c} 欄 · 約 {calls} 次 AI 呼叫，約 {min} 分鐘 · 開始後顯示預計費用",
+  "panel.setup.estLoading": "{n} 份 · {c} 欄 · 約 {calls} 次 AI 呼叫，約 {min} 分鐘 · 正在估算費用…",
   "panel.setup.estNone": "請先選檔案，再選問題",
   "panel.table.defaultName": "審閱表 {n}",
   "panel.table.migratedName": "審閱表（舊版遷移）",

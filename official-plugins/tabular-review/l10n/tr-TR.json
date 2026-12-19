@@ -154,6 +154,7 @@
   "panel.setup.questions": "Sorular",
   "panel.setup.est": "{n} dosya · {c} sütun · yaklaşık {calls} yapay zekâ çağrısı, yaklaşık {cost}, yaklaşık {min} dk",
   "panel.setup.estCostLater": "{n} dosya · {c} sütun · yaklaşık {calls} yapay zekâ çağrısı, yaklaşık {min} dk · maliyet tahmini çalıştırma başlayınca görünür",
+  "panel.setup.estLoading": "{n} dosya · {c} sütun · yaklaşık {calls} yapay zekâ çağrısı, yaklaşık {min} dk · maliyet hesaplanıyor…",
   "panel.setup.estNone": "Önce dosyaları, sonra soruları seçin",
   "panel.table.defaultName": "İnceleme tablosu {n}",
   "panel.table.migratedName": "İnceleme tablosu (taşındı)",

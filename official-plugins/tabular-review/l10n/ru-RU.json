@@ -154,6 +154,7 @@
   "panel.setup.questions": "Вопросы",
   "panel.setup.est": "Файлов: {n} · столбцов: {c} · около {calls} вызовов ИИ, около {cost}, около {min} мин",
   "panel.setup.estCostLater": "Файлов: {n} · столбцов: {c} · около {calls} вызовов ИИ, около {min} мин · оценка стоимости появится после запуска",
+  "panel.setup.estLoading": "Файлов: {n} · столбцов: {c} · около {calls} вызовов ИИ, около {min} мин · расчёт стоимости…",
   "panel.setup.estNone": "Сначала выберите файлы, затем вопросы",
   "panel.table.defaultName": "Таблица проверки {n}",
   "panel.table.migratedName": "Таблица проверки (перенесена)",

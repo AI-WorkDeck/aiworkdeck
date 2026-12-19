@@ -3,7 +3,6 @@
   "plugin.description": "一组文件 × 一组问题 → 一张审阅表：AI 逐份读完全文作答，每个格子带原文出处，律师逐格确认或修改后导出 Excel 或 Word。",
   "view.main.name": "表格审阅",
   "panel.title": "表格审阅",
-
   "panel.btn.run": "运行",
   "panel.btn.runK": "运行 {k} 格",
   "panel.btn.runCell": "运行此格",
@@ -23,7 +22,6 @@
   "panel.btn.reread": "重读",
   "panel.btn.rereadOcr": "已开启 OCR，重读",
   "panel.btn.retry": "重试",
-
   "panel.st.reading": "正在读 {d} / {n} 份",
   "panel.st.runningCol": "正在运行“{col}” {d} / {n} 格",
   "panel.st.done": "已完成",
@@ -43,11 +41,9 @@
   "panel.cost.total": "全表合计约 {c}",
   "panel.cost.recorded": "已记下的 {n} 次运行合计约 {c}",
   "panel.cost.ocrApart": "不含扫描件识别（另行计费）",
-
   "panel.ai.signIn": "登录后才能运行。表里已有的结果都在。",
   "panel.ai.noBalance": "余额不足，充值后才能运行。表里已有的结果都在。",
   "panel.ai.unavailable": "AI 暂时用不了，稍后再运行。表里已有的结果都在。",
-
   "panel.count.files": "{n} 份",
   "panel.count.cells": "{n} 格",
   "panel.count.search": "查找文件",
@@ -67,7 +63,6 @@
   "panel.cc.nores": "无结果",
   "panel.cc.todoTip": "AI 已经作答、你还没有确认或修改的格子。",
   "panel.cc.checkTip": "AI 自己标出没把握的格子：前后说法不一、引文没核上，或答不出是 / 否。建议先看这些。",
-
   "panel.v.yes": "是",
   "panel.v.no": "否",
   "panel.v.none": "未约定",
@@ -76,14 +71,12 @@
   "panel.v.notRead": "没读成",
   "panel.tag.mismatch": "大小写不一致",
   "panel.tag.stale": "问题已改，待重跑",
-
   "panel.grid.file": "文件",
   "panel.grid.noRows": "没有符合筛选的行",
   "panel.grid.noRowsAll": "表里还没有文件",
   "panel.grid.noCheck": "AI 没有标出需核对的格子。其余答案在“待确认”里。",
   "panel.grid.noChip": "现在没有“{c}”的内容。",
   "panel.grid.noSearch": "没有文件名或文件夹包含“{q}”。",
-
   "panel.file.partial": "只读到 {p}%",
   "panel.file.stale": "文件改过，答案可能过时",
   "panel.file.no_text_layer": "扫描件，没有文字层",
@@ -97,7 +90,6 @@
   "panel.file.no_permission": "你没有这份文件的读取权限",
   "panel.file.missing": "这份文件已不在项目里",
   "panel.file.failed": "这次没读成（连接中断）",
-
   "panel.side.close": "关闭",
   "panel.side.prev": "上一份",
   "panel.side.next": "下一份",
@@ -120,7 +112,6 @@
   "panel.src.page": "第 {p} 页",
   "panel.src.old": "原条款 · 已被补充协议修改",
   "panel.src.related": "相关内容",
-
   "panel.menu.asc": "升序",
   "panel.menu.desc": "降序",
   "panel.menu.filterBy": "按答案筛选",
@@ -135,7 +126,6 @@
   "panel.menu.newTable": "新建审阅表",
   "panel.menu.rename": "重命名",
   "panel.menu.tableSub": "{n} 份 · {c} 列 · {d}",
-
   "panel.q.title": "问题",
   "panel.q.sub": "{n} 列",
   "panel.q.add": "加一列",
@@ -151,13 +141,11 @@
   "panel.type.amount": "金额",
   "panel.type.text": "文字",
   "panel.type.quote": "原文摘录",
-
   "panel.f.title": "文件",
   "panel.f.sub": "{n} 份在表中",
   "panel.f.add": "从项目添加文件",
   "panel.f.addRun": "加入并运行 {n} 份",
   "panel.f.none": "项目里能读的文件都已在表中。",
-
   "panel.setup.files": "文件",
   "panel.setup.selected": "已选 {n} 份",
   "panel.setup.all": "全选",
@@ -166,12 +154,11 @@
   "panel.setup.questions": "问题",
   "panel.setup.est": "{n} 份 · {c} 列 · 约 {calls} 次 AI 调用，约 {cost}，约 {min} 分钟",
   "panel.setup.estCostLater": "{n} 份 · {c} 列 · 约 {calls} 次 AI 调用，约 {min} 分钟 · 开始后显示预计花费",
+  "panel.setup.estLoading": "{n} 份 · {c} 列 · 约 {calls} 次 AI 调用，约 {min} 分钟 · 正在估算花费…",
   "panel.setup.estNone": "先选文件，再选问题",
-
   "panel.table.defaultName": "审阅表 {n}",
   "panel.table.migratedName": "审阅表（旧版迁移）",
   "panel.table.colN": "问题 {n}",
-
   "panel.export.xlsx": "Excel（含出处和核对状态）",
   "panel.export.docx": "Word 表格",
   "panel.export.filteredSuffix": "（筛选）",
@@ -195,7 +182,6 @@
   "panel.export.where": "位置",
   "panel.export.quote": "原文",
   "panel.export.docSub": "{n} 份文件 · {c} 个问题 · 导出于 {d}",
-
   "panel.toast.exported": "已开始下载：{f}",
   "panel.toast.whereSome": "已查 {x} / {y} 处引文的条款位置；每分钟的调用次数有上限，过一分钟再导出可补齐其余的",
   "panel.toast.exporting": "正在准备导出……",
@@ -208,7 +194,6 @@
   "panel.toast.migrated": "已把旧版的表导入“审阅表（旧版迁移）”。旧版保存可能不全，没确认的格子要重新运行。",
   "panel.toast.rereadOk": "已重读“{f}”",
   "panel.toast.rereadStill": "“{f}”还是读不了：{why}。",
-
   "panel.err.upgrade": "这个版本的 AI WorkDeck 太旧，请升级后再用表格审阅。",
   "panel.err.noProject": "先打开一个项目。",
   "panel.err.permission": "没有权限做这件事。",
@@ -221,14 +206,12 @@
   "panel.err.limit.files": "一次最多 {n} 份文件，请少选一些。",
   "panel.err.limit.columns": "一张表最多 {n} 列。",
   "panel.err.limit.cells": "一次最多运行 {n} 格，请少选一些。",
-
   "panel.tpl.ma.name": "并购尽调 · 重大合同",
   "panel.tpl.loan.name": "借款合同",
   "panel.tpl.sha.name": "股东协议 / 投资协议",
   "panel.tpl.nda.name": "保密协议",
   "panel.tpl.lease.name": "租赁合同",
   "panel.tpl.blank.name": "空白",
-
   "panel.tpl.ma.change_of_control.title": "控制权变更",
   "panel.tpl.ma.change_of_control.prompt": "一方（尤其是目标公司）控制权变更时，合同有什么约定？写明类型与后果：对方可解除合同／视为转让须经对方同意／视为违约或可宣布提前到期／只需通知对方／明确约定不受影响。",
   "panel.tpl.ma.change_of_control.guidance": "按实质判断，不看标题：股权结构或股东结构发生（重大）变化视为转让、须经对方同意；主要股东、控股股东、实际控制人变更；一方承诺实际控制人保持不变、变化即违约；英文 Change of Control、acquires control、more than 50% of the voting rights，都算。补充协议、修订或附件改了正文的，以改后的为准并说明改了什么。只是提到股权转让、但不是约定合同一方控制权变化后果的（董事会决议、判决书引用别的合同）不算。只写条款明说的后果，不要自行补上“否则构成违约”“对方可解除”等条款没写的后果。",
@@ -247,7 +230,6 @@
   "panel.tpl.ma.dispute_forum.title": "争议解决",
   "panel.tpl.ma.dispute_forum.prompt": "争议解决方式：诉讼还是仲裁？哪个法院或仲裁机构、仲裁地？",
   "panel.tpl.ma.dispute_forum.guidance": "只写本合同自己的争议解决条款。文件本身不是合同的（判决书、裁定书、证书、函件、会议纪要），它提到或引用的别的合同的管辖或仲裁约定不是它自己的条款，答 found:false。",
-
   "panel.tpl.loan.signing_date.title": "签署日期",
   "panel.tpl.loan.signing_date.prompt": "合同签署日期。",
   "panel.tpl.loan.maturity_date.title": "到期日",
@@ -267,7 +249,6 @@
   "panel.tpl.loan.cross_default.prompt": "交叉违约条款的金额门槛与币种。",
   "panel.tpl.loan.prepayment.title": "提前还款",
   "panel.tpl.loan.prepayment.prompt": "能否提前还款？条件、通知期、提前还款费或违约金。",
-
   "panel.tpl.sha.rofr.title": "优先购买权",
   "panel.tpl.sha.rofr.prompt": "优先购买权：股东对外转让其持有的股权（老股）时，谁有权在同等条件下优先购买？有哪些例外？写明权利人和例外。",
   "panel.tpl.sha.rofr.guidance": "以下都算优先购买权，按实质认，不看标题：股东对外转让股权时，某方“在同等条件下优先购买”“以不劣于拟受让方的条件优先受让”；转让方须先以相同价格和条件向某方发出要约、对外出售条件不得优于该要约（实质是按同等条件优先买）；与创始股东股权锁定写在同一条里的优先受让。以下不是优先购买权，不要拿来回答：优先认购权（公司增发新股、新增注册资本时按比例认购）；随售权、共同出售权；领售权。例外要和权利对应写清（如“向关联方转让不适用”“为员工股权激励向持股平台转让除外”）。",
@@ -281,7 +262,6 @@
   "panel.tpl.sha.drag_along.prompt": "领售权（拖售权）：发动需要哪些股东、多大比例同意？最低估值或价格门槛是多少？",
   "panel.tpl.sha.tag_along.title": "随售权",
   "panel.tpl.sha.tag_along.prompt": "随售权（共同出售权）：谁享有，在什么情况下可以按比例一同出售？",
-
   "panel.tpl.nda.mutuality.title": "单向 / 双向",
   "panel.tpl.nda.mutuality.prompt": "保密协议是双向还是单向？哪一方披露信息？",
   "panel.tpl.nda.confidentiality_term.title": "保密期限",
@@ -297,7 +277,6 @@
   "panel.tpl.nda.residuals.prompt": "是否有剩余信息条款（接收方可使用凭记忆保留的信息）？",
   "panel.tpl.nda.return_destruction.title": "返还 / 销毁",
   "panel.tpl.nda.return_destruction.prompt": "返还或销毁保密信息的义务：何时触发、期限多少天、是否须书面证明？",
-
   "panel.tpl.lease.parties.title": "出租人与承租人",
   "panel.tpl.lease.parties.prompt": "出租人和承租人的全称各是什么？",
   "panel.tpl.lease.premises.title": "租赁物",

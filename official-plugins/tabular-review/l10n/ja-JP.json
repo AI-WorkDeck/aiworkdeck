@@ -154,6 +154,7 @@
   "panel.setup.questions": "質問",
   "panel.setup.est": "{n} 件 · {c} 列 · AI 呼び出し 約 {calls} 回、約 {cost}、約 {min} 分",
   "panel.setup.estCostLater": "{n} 件 · {c} 列 · AI 呼び出し 約 {calls} 回、約 {min} 分 · 費用の見込みは開始後に表示されます",
+  "panel.setup.estLoading": "{n} 件 · {c} 列 · AI 呼び出し 約 {calls} 回、約 {min} 分 · 費用を見積もり中…",
   "panel.setup.estNone": "ファイルを選んでから、質問を選んでください",
   "panel.table.defaultName": "レビュー表 {n}",
   "panel.table.migratedName": "レビュー表（移行）",

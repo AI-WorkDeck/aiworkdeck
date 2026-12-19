@@ -110,10 +110,27 @@
     try { window.awd.events.on('files.changed', () => { loadFiles().then(() => { if (S.phase === 'grid') { if (viewFrozen()) refreshAfterData(new Set(S.rows.map((r) => r.fileId))); else renderGridRows(); } else if (S.phase === 'setup') render(); }); }); } catch (e) { /* 旧宿主没有事件通道 */ }
   }
 
+  /** 按路径分段自然排序（文件夹同组聚拢、数值序），避免后端列表顺序把同一文件夹打散成轮询穿插（film r3 #1） */
+  function comparePaths(a, b, cmp) {
+    const ap = String(a || '').split('/');
+    const bp = String(b || '').split('/');
+    const n = Math.min(ap.length - 1, bp.length - 1);
+    for (let i = 0; i < n; i++) {
+      const d = cmp(ap[i], bp[i]);
+      if (d) return d;
+    }
+    if (ap.length !== bp.length) return ap.length - bp.length;
+    return cmp(ap[ap.length - 1], bp[bp.length - 1]);
+  }
   async function loadFiles() {
     try {
       const list = await window.awd.files.list();
-      S.fileList = (list || []).filter((f) => f && f.id != null && M.isReadable(f.path)).map((f) => ({ id: String(f.id), path: f.path, name: f.name || String(f.path).split('/').pop(), size: f.size }));
+      const coll = typeof Intl !== 'undefined' ? new Intl.Collator(locale || undefined, { numeric: true }) : null;
+      const cmp = (a, b) => (coll ? coll.compare(a, b) : a.localeCompare(b));
+      S.fileList = (list || [])
+        .filter((f) => f && f.id != null && M.isReadable(f.path))
+        .map((f) => ({ id: String(f.id), path: f.path, name: f.name || String(f.path).split('/').pop(), size: f.size }))
+        .sort((a, b) => comparePaths(a.path, b.path, cmp) || cmp(a.id, b.id));
       S.files = new Map(S.fileList.map((f) => [f.id, f]));
     } catch (e) {
       S.fileList = S.fileList || [];
@@ -569,6 +586,8 @@
     const fresh = ids.filter((id) => !have.has(id));
     if (!fresh.length) return;
     if (S.T.rows.length + fresh.length > M.LIMITS.files) { toast(t('panel.err.limit.files', { n: M.LIMITS.files })); return; }
+    const rank = new Map((S.fileList || []).map((f, i) => [f.id, i]));
+    fresh.sort((a, b) => (rank.has(a) ? rank.get(a) : 1e9) - (rank.has(b) ? rank.get(b) : 1e9));
     let order = S.T.rows.reduce((n, r) => Math.max(n, (r.order || 0) + 1), 0);
     const set = {};
     fresh.forEach((id) => {
@@ -813,15 +832,40 @@
     if (!n) cur.forEach((r, i) => { if (next[i] && next[i].fileId !== r.fileId) n++; });
     return n;
   }
+  /** 找这一行里符合当前格子状态筛选的第一列（优先保留当前列）；没筛格子状态时保留当前列（film r3 #3） */
+  function matchingColForChip(row, preferredColId) {
+    if (!S.T || !S.T.cols.length) return preferredColId;
+    const ch = S.ui.chip && S.ui.chip.k === 'c' ? S.ui.chip.v : null;
+    if (!ch) return preferredColId;
+    const c = ctx();
+    const fs = M.fileState(row, c);
+    const pref = preferredColId ? S.T.cols.find((x) => x.id === preferredColId) : null;
+    if (pref && M.cellInfo(row, pref, c, t, fs).cat === ch) return pref.id;
+    const hit = S.T.cols.find((x) => M.cellInfo(row, x, c, t, fs).cat === ch);
+    return hit ? hit.id : preferredColId;
+  }
   /**
-   * 选中格所在的行不在表里了（换了筛选）：右侧栏开着就移到第一行的同一列，一行都没有就关掉右侧栏；
-   * 右侧栏没开时只取消选中（film r2 #9）。返回是否改了选中。
+   * 选中格所在的行不在表里了（换了筛选）：右侧栏开着就移到第一行符合当前格子状态筛选的列（无状态筛选时保留同列），
+   * 一行都没有就关掉右侧栏；右侧栏没开时只取消选中（film r2 #9 / r3 #3）。行仍在表里但新开的格子状态筛选不命中当前列时，
+   * 非编辑态也切到这一行第一个命中列。返回是否改了选中。
    */
   function fixSel() {
-    if (!S.sel || S.rows.some((r) => r.fileId === S.sel.row)) return false;
+    if (!S.sel) return false;
+    const curRow = S.rows.find((r) => r.fileId === S.sel.row);
+    if (curRow) {
+      if (S.panel === 'cell' && !S.editing) {
+        const nextCol = matchingColForChip(curRow, S.sel.col);
+        if (nextCol && nextCol !== S.sel.col) {
+          S.sel = { row: curRow.fileId, col: nextCol };
+          return true;
+        }
+      }
+      return false;
+    }
     S.editing = false; S.draftShort = null;
-    if (S.panel === 'cell' && S.rows.length) S.sel = { row: S.rows[0].fileId, col: S.sel.col };
-    else { S.sel = null; if (S.panel === 'cell') S.panel = null; }
+    if (S.panel === 'cell' && S.rows.length) {
+      S.sel = { row: S.rows[0].fileId, col: matchingColForChip(S.rows[0], S.sel.col) };
+    } else { S.sel = null; if (S.panel === 'cell') S.panel = null; }
     return true;
   }
   function renderGridRows() {
@@ -830,7 +874,14 @@
     S.drift = 0;
     const moved = fixSel();
     grid.setRows(S.rows);
-    if (moved) { renderSide(); if (S.sel) grid.ensureRowVisible(0); }
+    if (moved) {
+      renderSide();
+      if (S.sel) {
+        const idx = S.rows.findIndex((r) => r.fileId === S.sel.row);
+        if (idx >= 0) grid.ensureRowVisible(idx);
+        ensureColVisible(S.sel.col);
+      }
+    }
   }
 
   // ---------------------------------------------------------------- 标题行
@@ -1459,17 +1510,23 @@
     const foot = $('.setup-foot'); if (!foot) return;
     foot.textContent = '';
     const st = S.setup;
+    const curKey = setupEstKey();
+    if (EST.failedKey && EST.failedKey !== curKey) EST.failedKey = null;
+    if (EST.pendingKey && EST.pendingKey !== curKey) { clearTimeout(EST.timer); EST.pendingKey = null; }
     const n = st.sel.size; const c = st.cols.length;
     let msg; let ok = n && c && S.ai.ready && !S.busy;
     if (!n || !c) msg = t('panel.setup.estNone');
     else if (n > M.LIMITS.files) { msg = t('panel.err.limit.files', { n: M.LIMITS.files }); ok = false; }
     else if (n * c > M.LIMITS.cells) { msg = t('panel.err.limit.cells', { n: M.LIMITS.cells }); ok = false; }
     else {
-      // 宿主有 extract.estimate 时运行前就写钱（与运行时同一套估算，film r2 #5）；没有或还没回来时用上次记下的单价，再没有就说开始后显示
+      // 宿主有 extract.estimate 时运行前就写钱（与运行时同一套估算，film r2 #5）；估算中明确说「正在估算花费…」（film r3 #2）；
+      // 没拿到时用上次记下的单价，再没有就说开始后显示
       const e = M.estimate(n, c, lastRate());
       const he = hostEstimate();
-      if (he) msg = t('panel.setup.est', { n, c, calls: he.calls, cost: money(he.cents, he.currency), min: Math.max(1, Math.round((he.calls * 7) / 4 / 60)) });
-      else msg = e.cents != null ? t('panel.setup.est', { n, c, calls: e.calls, cost: money(e.cents, e.currency), min: e.minutes }) : t('panel.setup.estCostLater', { n, c, calls: e.calls, min: e.minutes });
+      if (he.state === 'done' && he.res) msg = t('panel.setup.est', { n, c, calls: he.res.calls, cost: money(he.res.cents, he.res.currency), min: Math.max(1, Math.round((he.res.calls * 7) / 4 / 60)) });
+      else if (e.cents != null) msg = t('panel.setup.est', { n, c, calls: e.calls, cost: money(e.cents, e.currency), min: e.minutes });
+      else if (he.state === 'pending') msg = t('panel.setup.estLoading', { n, c, calls: e.calls, min: e.minutes });
+      else msg = t('panel.setup.estCostLater', { n, c, calls: e.calls, min: e.minutes });
     }
     foot.append(h('span', { class: 'est', text: msg }));
     if (S.tables.length && S.setup.prev) foot.append(h('button', { class: 'btn', data: { act: 'setupCancel' }, text: t('panel.btn.cancel') }));
@@ -1477,23 +1534,28 @@
   }
   /**
    * 设置页的预估问宿主（extract.estimate {fileIds, columns, language} → {calls, cents, currency}，只读、不花钱）。
-   * 选择变了 300 ms 后再问；老宿主回 unknown_method 以后不再问；别的错误这次用插件自己的估算。
+   * 选择变了 300 ms 后再问；老宿主回 unknown_method 以后不再问；临时错误这次回退到「开始后显示」，下次改选择或重进再问。
    */
-  const EST = { key: null, res: null, timer: 0, off: false };
+  const EST = { key: null, res: null, pendingKey: null, failedKey: null, timer: 0, off: false };
   function setupEstKey() {
     const st = S.setup; if (!st) return '';
     return [...st.sel].sort().join(',') + '|' + st.cols.map((c) => M.promptHash(c)).join(',') + '|' + locale;
   }
   function hostEstimate() {
     const key = setupEstKey();
-    if (EST.off || !key) return null;
-    if (EST.key === key) return EST.res;
+    if (EST.failedKey && EST.failedKey !== key) EST.failedKey = null;
+    if (EST.off || !key) return { state: 'off', res: null };
+    if (EST.key === key) return { state: 'done', res: EST.res };
+    if (EST.failedKey === key) return { state: 'failed', res: null };
+    if (EST.pendingKey === key) return { state: 'pending', res: null };
     clearTimeout(EST.timer);
+    EST.pendingKey = key;
     EST.timer = setTimeout(() => askEstimate(key), 300);
-    return null;
+    return { state: 'pending', res: null };
   }
   async function askEstimate(key) {
-    const st = S.setup; if (!st || setupEstKey() !== key) return;
+    const st = S.setup;
+    if (!st || setupEstKey() !== key) { if (EST.pendingKey === key) EST.pendingKey = null; return; }
     const params = { fileIds: [...st.sel], columns: st.cols.map((c) => M.columnSpec(c)), language: locale };
     if (st.table) params.tableId = st.table.id;
     let res = null;
@@ -1501,10 +1563,21 @@
       const r = await window.awd.call('extract.estimate', params);
       if (r && r.calls > 0 && r.cents != null && isFinite(r.cents) && r.currency) res = { calls: +r.calls, cents: +r.cents, currency: r.currency };
     } catch (e) {
-      if (e && e.code === 'unknown_method') { EST.off = true; return; }
-      // 只有参数 / 权限错才记成这组选择没有预估；超时、额度等临时错误不记，下次画设置页再问（review-2414 #4）
-      if (!e || (e.code !== 'invalid_params' && e.code !== 'permission_denied')) return;
+      if (EST.pendingKey === key) EST.pendingKey = null;
+      if (e && e.code === 'unknown_method') {
+        EST.off = true;
+        if (S.phase === 'setup') renderSetupFoot();
+        return;
+      }
+      // 只有参数 / 权限错才记成这组选择没有预估；超时、额度等临时错误记成当次失败避免死循环，下次改选择再问（review-2414 #4）
+      if (!e || (e.code !== 'invalid_params' && e.code !== 'permission_denied')) {
+        EST.failedKey = key;
+        if (S.phase === 'setup' && setupEstKey() === key) renderSetupFoot();
+        return;
+      }
     }
+    if (EST.pendingKey === key) EST.pendingKey = null;
+    EST.failedKey = null;
     EST.key = key; EST.res = res;
     if (S.phase === 'setup' && setupEstKey() === key) renderSetupFoot();
   }
@@ -1624,7 +1697,13 @@
       const [k, v] = d.chip.split(':');
       S.ui.chip = S.ui.chip && S.ui.chip.k === k && S.ui.chip.v === v ? null : { k, v };
       const w = $('.grid-wrap'); if (w) w.scrollTop = 0;
-      renderGridRows(); renderCount(); return;
+      renderGridRows();
+      if (S.ui.chip && S.ui.chip.k === 'c' && S.rows.length) {
+        const targetRow = (S.sel && S.rows.find((r) => r.fileId === S.sel.row)) || S.rows[0];
+        const hitCol = matchingColForChip(targetRow, S.sel && S.sel.row === targetRow.fileId ? S.sel.col : null);
+        if (hitCol) ensureColVisible(hitCol);
+      }
+      renderCount(); return;
     }
     if (d.sort) {
       const s = S.ui.sort && S.ui.sort.col === d.sort ? S.ui.sort : null;

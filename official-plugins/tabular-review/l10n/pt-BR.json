@@ -154,6 +154,7 @@
   "panel.setup.questions": "Perguntas",
   "panel.setup.est": "{n} arquivos · {c} colunas · cerca de {calls} chamadas à IA, cerca de {cost}, cerca de {min} min",
   "panel.setup.estCostLater": "{n} arquivos · {c} colunas · cerca de {calls} chamadas à IA, cerca de {min} min · o custo previsto aparece quando a execução começa",
+  "panel.setup.estLoading": "{n} arquivos · {c} colunas · cerca de {calls} chamadas à IA, cerca de {min} min · estimando custo…",
   "panel.setup.estNone": "Escolha primeiro os arquivos e depois as perguntas",
   "panel.table.defaultName": "Tabela de revisão {n}",
   "panel.table.migratedName": "Tabela de revisão (migrada)",

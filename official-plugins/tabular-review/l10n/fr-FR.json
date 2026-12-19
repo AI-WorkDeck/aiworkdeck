@@ -154,6 +154,7 @@
   "panel.setup.questions": "Questions",
   "panel.setup.est": "{n} fichiers · {c} colonnes · environ {calls} appels IA, environ {cost}, environ {min} min",
   "panel.setup.estCostLater": "{n} fichiers · {c} colonnes · environ {calls} appels IA, environ {min} min · le coût prévu s'affiche au démarrage",
+  "panel.setup.estLoading": "{n} fichiers · {c} colonnes · environ {calls} appels IA, environ {min} min · estimation du coût…",
   "panel.setup.estNone": "Choisissez d'abord des fichiers, puis des questions",
   "panel.table.defaultName": "Tableau de revue {n}",
   "panel.table.migratedName": "Tableau de revue (migré)",

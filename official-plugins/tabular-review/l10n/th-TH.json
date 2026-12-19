@@ -154,6 +154,7 @@
   "panel.setup.questions": "คำถาม",
   "panel.setup.est": "{n} ไฟล์ · {c} คอลัมน์ · เรียก AI ประมาณ {calls} ครั้ง ประมาณ {cost} ประมาณ {min} นาที",
   "panel.setup.estCostLater": "{n} ไฟล์ · {c} คอลัมน์ · เรียก AI ประมาณ {calls} ครั้ง ประมาณ {min} นาที · ค่าใช้จ่ายโดยประมาณจะแสดงเมื่อเริ่มทำงาน",
+  "panel.setup.estLoading": "{n} ไฟล์ · {c} คอลัมน์ · เรียก AI ประมาณ {calls} ครั้ง ประมาณ {min} นาที · กำลังประมาณค่าใช้จ่าย…",
   "panel.setup.estNone": "เลือกไฟล์ก่อน แล้วจึงเลือกคำถาม",
   "panel.table.defaultName": "ตารางตรวจทาน {n}",
   "panel.table.migratedName": "ตารางตรวจทาน (ย้ายมา)",
