@@ -48,7 +48,7 @@ import static org.mockito.Mockito.*;
  */
 class EntitlementStartupDeadlockTest {
 
-    private static final long ALIGN_MILLIS = 1500;
+    private static final long ALIGN_MILLIS = 2500;
 
     /** Static hooks for the test configuration; one test, so no cross-test sharing. */
     static volatile ConfigurableListableBeanFactory beanFactory;
@@ -77,8 +77,7 @@ class EntitlementStartupDeadlockTest {
             try {
                 started.set(new SpringApplicationBuilder(Config.class)
                         .web(WebApplicationType.NONE)
-                        .properties("security.license.dir=" + tempDir, "spring.main.banner-mode=off",
-                                "logging.level.root=WARN")
+                        .properties("security.license.dir=" + tempDir, "spring.main.banner-mode=off")
                         .run());
             } catch (Throwable t) {
                 failure.set(t);
