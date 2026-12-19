@@ -700,8 +700,8 @@ export default {
       }
     },
     ready(v) { this.$emit('menu-state'); if (v) { this.consumeLocator(); this.pushInsightSub(); this.pushTheme(); this.pushCoverRight(); this.loadProvenance() } },
-    reviewOverviewShown() { this.pushCoverRight(true) },
-    reviewPanelEn() { this.pushCoverRight(true) },
+    reviewOverviewShown() { this.pushCoverRight() },
+    reviewPanelEn() { this.pushCoverRight() },
     // 「依据」窗格开合 → 客体页的光标上报订阅（dev-board#182）
     insightSubscribed() { this.pushInsightSub() },
     // 退到后台的实例停掉即时审校；切回来若正文已变就补一轮（dev-board#724）。
@@ -1180,9 +1180,10 @@ export default {
     /**
      * 审阅面板浮在画布右侧（dev-board#2533）：告诉客体页右侧被盖住多宽（面板关着为 0），
      * 画布让出这一条，Writer 的右键菜单就不会画到面板底下。宽度取面板实际渲染宽度，
-     * 量不到时按 ReviewPanel 的 .rp（320）/ .rp-en（432）。开合之后把页面按新宽度收进来。
+     * 量不到时按 ReviewPanel 的 .rp（320）/ .rp-en（432）。不跟着改缩放：开合时自动适配页宽会和面板
+     * 自己的 list_revisions 抢先后（适配可能按旧宽度算），还会把用户自己定的缩放改掉。
      */
-    pushCoverRight(refit = false) {
+    pushCoverRight() {
       if (!this._transportSend) return
       this.$nextTick(() => {
         let px = 0
@@ -1192,8 +1193,7 @@ export default {
         }
         if (px === this._coverRightSent) return
         this._coverRightSent = px
-        try { this._transportSend({ __lo: 'lo-relay', type: 'cover-right', px }) } catch (e) { return }
-        if (refit && typeof this.fitPaneWidth === 'function') this.fitPaneWidth(400)
+        try { this._transportSend({ __lo: 'lo-relay', type: 'cover-right', px }) } catch (e) { /* 通道没起来：ready 时还会补发 */ }
       })
     },
     pushTheme() {

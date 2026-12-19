@@ -82,12 +82,12 @@ test('面板开合时把被盖住的宽度告诉客体页：开=面板实际宽�
     reviewOverviewShown: true, reviewPanelEn: false, $refs: { review: { $el: { offsetWidth: 320 } } },
     _transportSend: (m) => sent.push(m), $nextTick: (fn) => fn(), fitPaneWidth: () => { vm.refits = (vm.refits || 0) + 1 },
   }
-  methods.pushCoverRight.call(vm, true)
-  methods.pushCoverRight.call(vm, true)
+  methods.pushCoverRight.call(vm)
+  methods.pushCoverRight.call(vm)
   vm.reviewOverviewShown = false
-  methods.pushCoverRight.call(vm, true)
+  methods.pushCoverRight.call(vm)
   assert.deepEqual(sent, [{ __lo: 'lo-relay', type: 'cover-right', px: 320 }, { __lo: 'lo-relay', type: 'cover-right', px: 0 }])
-  assert.equal(vm.refits, 2, '开合各收一次页宽')
+  assert.equal(vm.refits, undefined, '开合不改缩放（复审：适配会和面板读修订抢先后，还会改掉用户的缩放）')
   vm.reviewOverviewShown = true; vm.reviewPanelEn = true; vm.$refs = {}
   methods.pushCoverRight.call(vm)
   assert.deepEqual(sent.at(-1), { __lo: 'lo-relay', type: 'cover-right', px: 432 }, '量不到面板时按英文面板宽度')
