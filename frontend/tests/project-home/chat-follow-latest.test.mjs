@@ -35,3 +35,28 @@ test('content shrinking at the bottom keeps following; scrolling up by hand stop
   handleMessageScroll()
   assert.equal(followLatest.value, false)
 })
+
+test('an upward scrollTop jump with no reader input (scroll anchoring) is re-pinned, not read as scrolling up', async () => {
+  const list = fakeList()
+  const handlers = {}
+  list.addEventListener = (name, fn) => { handlers[name] = fn }
+  list.removeEventListener = () => {}
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} }
+  const listRef = ref(null); const contentRef = ref(null)
+  const { followLatest, handleMessageScroll, scrollToBottom } = useChatReadingPosition(listRef, contentRef)
+  listRef.value = list; contentRef.value = {}
+  await nextTick(); await nextTick()
+  scrollToBottom(); await nextTick()
+  handleMessageScroll()
+  // Steps fold above the viewport and a card lands in the same frame: the browser shifts scrollTop up.
+  list.scrollTop = 300
+  handleMessageScroll(); await nextTick()
+  assert.equal(followLatest.value, true)
+  assert.equal(list.scrollTop, 600, 'newest content is put back in view')
+  // The same jump right after a wheel gesture is the reader scrolling up.
+  handlers.wheel()
+  list.scrollTop = 200
+  handleMessageScroll()
+  assert.equal(followLatest.value, false)
+  delete globalThis.ResizeObserver
+})

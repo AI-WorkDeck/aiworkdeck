@@ -9,6 +9,27 @@ export function useChatReadingPosition(listRef, contentRef, onViewportChange = (
   let disposed = false
   let lastTop = 0
   let lastHeight = 0
+  // Scroll anchoring can move scrollTop up by itself (steps fold above the viewport while a card
+  // lands in the same frame), which looks like the reader scrolling up. Only a scroll that follows real input (wheel, touch, keys, scrollbar press) counts.
+  let lastInputAt = -Infinity
+  let inputTracked = false
+  let trackedList = null
+  const INPUT_WINDOW_MS = 800
+  const noteInput = () => { lastInputAt = Date.now() }
+  const INPUT_EVENTS = ['wheel', 'touchstart', 'touchmove', 'pointerdown', 'keydown']
+  const trackInput = list => {
+    if (trackedList === list) return
+    untrackInput()
+    if (!list?.addEventListener) return
+    INPUT_EVENTS.forEach(name => list.addEventListener(name, noteInput, { passive: true }))
+    trackedList = list
+    inputTracked = true
+  }
+  const untrackInput = () => {
+    if (trackedList) INPUT_EVENTS.forEach(name => trackedList.removeEventListener(name, noteInput))
+    trackedList = null
+    inputTracked = false
+  }
   const element = ref => ref.value?.$el || ref.value
   const scrollToBottom = () => {
     followLatest.value = true
@@ -30,8 +51,12 @@ export function useChatReadingPosition(listRef, contentRef, onViewportChange = (
     // while the reader stays at the bottom. That is not the reader scrolling up; if it were read as
     // one, the confirmation card arriving next would land below the fold behind 「回到最新」.
     const clamped = list.scrollHeight < lastHeight && distance <= 1
-    if (list.scrollTop < lastTop - 1 && !clamped) followLatest.value = false
+    const byReader = !inputTracked || Date.now() - lastInputAt < INPUT_WINDOW_MS
+    if (list.scrollTop < lastTop - 1 && !clamped && byReader) followLatest.value = false
     else if (distance <= 48) followLatest.value = true
+    // The browser moved scrollTop up by itself (scroll anchoring when steps fold above the viewport,
+    // a clamp) while the reader was following: put the newest content back in view.
+    else if (followLatest.value && !byReader && list.scrollTop < lastTop - 1) scrollToBottom()
     lastTop = list.scrollTop
     lastHeight = list.scrollHeight
     onViewportChange()
@@ -69,6 +94,7 @@ export function useChatReadingPosition(listRef, contentRef, onViewportChange = (
     const list = element(listRef)
     const content = element(contentRef)
     if (!list || !content) return
+    trackInput(list)
     if (typeof ResizeObserver !== 'undefined') {
       observer = new ResizeObserver(() => { if (followLatest.value) scrollToBottom(); onViewportChange() })
       observer.observe(list)
@@ -76,6 +102,6 @@ export function useChatReadingPosition(listRef, contentRef, onViewportChange = (
     }
     if (followLatest.value) scrollToBottom()
   }, { flush: 'post' })
-  onBeforeUnmount(() => { disposed = true; observer?.disconnect() })
+  onBeforeUnmount(() => { disposed = true; observer?.disconnect(); untrackInput() })
   return { followLatest, handleMessageScroll, scrollToBottom, navigateToMessage, isMessageOffscreen }
 }
