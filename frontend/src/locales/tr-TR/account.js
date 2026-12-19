@@ -288,6 +288,8 @@ export default {
   "createFolderDesc": "Sıfırdan başlamak için bir konum seçin ve yeni bir klasör oluşturun",
   "busyOpeningProject": "Proje açılıyor…",
   "busyOpeningFolder": "Klasör açılıyor…",
+  "busyOpeningFolderSlow": "Klasör ve sürüm geçmişi hazırlanıyor… ({seconds} sn)",
+  "busyEnteringWorkbench": "Çalışma alanı açılıyor…",
   "busyCreatingProject": "Proje oluşturuluyor…",
   "projectNamePlaceholder": "Proje adı girin",
   "creatingEllipsis": "Oluşturuluyor…",

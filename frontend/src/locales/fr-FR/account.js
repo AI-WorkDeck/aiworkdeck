@@ -288,6 +288,8 @@ export default {
   "createFolderDesc": "Choisissez un emplacement et créez un nouveau dossier pour partir de zéro",
   "busyOpeningProject": "Ouverture du projet…",
   "busyOpeningFolder": "Ouverture du dossier…",
+  "busyOpeningFolderSlow": "Préparation du dossier et de l’historique des versions… ({seconds} s)",
+  "busyEnteringWorkbench": "Ouverture de l’espace de travail…",
   "busyCreatingProject": "Création du projet…",
   "projectNamePlaceholder": "Saisissez un nom de projet",
   "creatingEllipsis": "Création…",

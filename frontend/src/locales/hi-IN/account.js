@@ -288,6 +288,8 @@ export default {
   "createFolderDesc": "स्क्रैच से शुरू करने के लिए एक स्थान चुनें और नया फ़ोल्डर बनाएं",
   "busyOpeningProject": "प्रोजेक्ट खोला जा रहा है…",
   "busyOpeningFolder": "फ़ोल्डर खोला जा रहा है…",
+  "busyOpeningFolderSlow": "फ़ोल्डर और संस्करण इतिहास तैयार किया जा रहा है… ({seconds} से.)",
+  "busyEnteringWorkbench": "वर्कस्पेस खोला जा रहा है…",
   "busyCreatingProject": "प्रोजेक्ट बनाया जा रहा है…",
   "projectNamePlaceholder": "प्रोजेक्ट का नाम दर्ज करें",
   "creatingEllipsis": "बनाया जा रहा है…",

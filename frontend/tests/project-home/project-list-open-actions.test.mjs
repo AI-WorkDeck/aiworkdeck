@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { parse } from '@vue/compiler-dom'
 import { createLocalOpenCoordinator } from '../../src/utils/localOpenCoordinator.js'
+import { createOpeningFeedback } from '../../src/utils/openingFeedback.js'
 import zh from '../../src/locales/zh-CN/projects.js'
 import en from '../../src/locales/en-US/projects.js'
 import { errorText } from '../_lib/error-text.mjs'
@@ -26,11 +27,11 @@ function fixture({ files = ['/synthetic/one.txt'], canceled = false, fail = fals
   const host = { fs: { showOpenDialog: async options => { dialogs.push(options); return { filePaths: files, canceled } } } }
   let flows
   const createCoordinator = options => createLocalOpenCoordinator({ ...options, ready() {} })
-  flows = new Function('openLocalProject', 'openLocalFile', 'host', 'uni', 't', 'createLocalOpenCoordinator',
+  flows = new Function('openLocalProject', 'openLocalFile', 'host', 'uni', 't', 'createLocalOpenCoordinator', 'createOpeningFeedback',
     `${flowSource}\nreturn { openFolderFlow, openFileFlow, registerOpenWorkbench }`)(
     async payload => { requests.push(payload); return { data: { projectId: 2 } } },
     async payload => { requests.push(payload); if (fail) throw new Error('Cannot read file'); return { data: { projectId: 2, file: { id: payload.path } } } },
-    host, uni, key => key, createCoordinator,
+    host, uni, key => key, createCoordinator, createOpeningFeedback,
   )
   const destination = { projectId: 2, openFile: file => events.push(['file', file.id]) }
   flows.registerOpenWorkbench({ projectId: 1, async leaveWorkbench(url) {

@@ -7,6 +7,7 @@ import { openLocalProject, openLocalFile } from '@/services/api.js'
 import { host } from '@/services/host.js'
 import { t } from '@/i18n'
 import { createLocalOpenCoordinator } from './localOpenCoordinator.js'
+import { createOpeningFeedback } from './openingFeedback.js'
 
 const coordinator = createLocalOpenCoordinator({
   openFile: openLocalFile,
@@ -37,20 +38,27 @@ function shouldWarnTruncatedOnce(projectId) {
 
 // 打开/新建本地文件夹要等后端导入并建初始版本：大文件夹或大文件冷启动时要几秒（D-P2 实测
 // 36 MB 单文件约 1.5–5 s）。所有入口（应用菜单、欢迎页、拖放、Finder 打开方式、项目列表）都走这里，
-// 所以在这里统一给一个遮罩式进度提示；弹确认框前先收起，免得遮罩挡住按钮。
-function showOpening() {
-  try { if (typeof uni.showLoading === 'function') uni.showLoading({ title: t('account.busyOpeningFolder'), mask: true }) } catch (e) { /* 提示失败不影响打开 */ }
-}
-function hideOpening() {
-  try { if (typeof uni.hideLoading === 'function') uni.hideLoading() } catch (e) { /* ignore */ }
+// 所以在这里统一给阶段进度提示（dev-board#2549）：超过 2 秒后显示具体阶段与已耗时；
+// 弹确认框前先收起，免得遮罩挡住按钮。
+function createFolderOpeningFeedback() {
+  return createOpeningFeedback({
+    showLoading: (title) => {
+      if (typeof uni.showLoading === 'function') uni.showLoading({ title, mask: true })
+    },
+    hideLoading: () => {
+      if (typeof uni.hideLoading === 'function') uni.hideLoading()
+    },
+    t,
+  })
 }
 
 async function launchProject(payload) {
-  showOpening()
+  const feedback = createFolderOpeningFeedback()
+  feedback.start()
   try {
     let r = await openLocalProject(payload)
     if (r?.data?.requiresNestedConfirmation) {
-      hideOpening()
+      feedback.pause()
       const confirmed = await new Promise((resolve) => uni.showModal({
         title: t('common.nestedFolderTitle'),
         content: t('common.nestedFolderContent', {
@@ -62,7 +70,7 @@ async function launchProject(payload) {
         fail: () => resolve(false),
       }))
       if (!confirmed) return false
-      showOpening()
+      feedback.start()
       r = await openLocalProject({ ...payload, allowNested: true })
     }
     const d = (r && r.data) || {}
@@ -70,17 +78,19 @@ async function launchProject(payload) {
       throw new Error(t('common.openProjectFailed'))
     }
     if (d.truncated && shouldWarnTruncatedOnce(d.projectId)) {
-      hideOpening()
+      feedback.pause()
       uni.showModal({
         title: t('common.folderImportTruncatedTitle'),
         content: t(d.truncatedCountCapped ? 'common.folderImportTruncatedCapped' : 'common.folderImportTruncated',
           { count: d.truncatedCount || 0 }),
         showCancel: false,
       })
+    } else {
+      feedback.setPhase('enter')
     }
     return !!(await coordinator.enter(d.projectId, false))
   } finally {
-    hideOpening()
+    feedback.stop()
   }
 }
 

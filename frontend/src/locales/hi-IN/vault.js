@@ -3,7 +3,7 @@
 
 export default {
   tabName: 'टीम ज्ञान भंडार',
-  railLabel: 'टीम ज्ञान भंडार',
+  railLabel: "ज्ञान",
   teamVault: 'टीम ज्ञान भंडार',
   newNote: 'नया नोट',
   newFolder: 'नया फ़ोल्डर',

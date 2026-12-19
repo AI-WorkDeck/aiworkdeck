@@ -10,7 +10,7 @@
              mac 上组件内部 visible=false，不渲染。 -->
         <AppMenuBar :refresh-key="menuBarRefreshKey" />
 
-        <view class="project-info" :class="{ 'no-project-info': !hasNamedProject }">
+        <view class="project-info" :class="{ 'no-project-info': !hasNamedProject, 'is-solo-header': soloLocalProject && !collabLinked }">
           <!-- Logo moved to center -->
           <view class="project-title-row">
             <view v-if="hasNamedProject && isRenamingProject" class="rename-container">
@@ -502,8 +502,8 @@
           <text v-if="versionEntry.badge" class="rail-badge" :class="{ 'is-overdue': versionEntry.attention }" aria-hidden="true">{{ versionEntry.badge }}</text>
         </view>
 
-        <!-- Project Members Stack -->
-        <view class="rail-members-container" v-if="hasNamedProject && projectMembers && projectMembers.length > 0">
+        <!-- Project Members Stack (dev-board#2552: hide solo local 1-member avatar to avoid duplicating top-right AccountEntry) -->
+        <view class="rail-members-container" v-if="hasNamedProject && !soloLocalProject && projectMembers && projectMembers.length > 0">
            <view class="members-stack-icon">
               <!-- Stacked avatars -->
               <view class="stack-preview">
@@ -3272,6 +3272,7 @@ export default {
 
       // Invite Modal (Refactored)
       showInviteModal: false,
+      relativeTimeTick: 0,
       inviteInitialTab: 'MEMBER', // C45: 'CLIENT' when opened from 「邀请客户」
       messageCenterUnread: null,
       messageCenterBadgePartial: false,
@@ -4337,6 +4338,8 @@ export default {
     this.unbindTabsWheel()
     this._comparisonDisposed = true
     clearInterval(this._mergeElapsedTimer)
+    clearInterval(this._relativeTimeTimer)
+    this._relativeTimeTimer = null
     this.stopVersionStatusUpdates()
     this.stopMessageCenterBadge()
     this._stopPluginUpdateChecks?.()
@@ -5189,6 +5192,10 @@ export default {
     }
     this._openWorkbenchMounted = true
     this.maybeRegisterOpenWorkbench()
+    // dev-board#2552：每分钟推动相对时间重算，避免顶栏「创建时间：刚刚」长期冻结
+    if (!this._relativeTimeTimer) {
+      this._relativeTimeTimer = setInterval(() => { this.relativeTimeTick += 1 }, 60000)
+    }
   },
   watch: {
     activeDynamicPlugin(p) {
@@ -7819,6 +7826,7 @@ export default {
       this.$nextTick(() => this.triggerWorkbenchResize())
     },
     formatTime(timeStr) {
+  void this.relativeTimeTick
   if (!timeStr) return '-'
 
   // Parse the timestamp

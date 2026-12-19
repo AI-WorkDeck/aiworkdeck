@@ -15,7 +15,7 @@
 -->
 <template>
   <nav
-    v-if="turns.length > 1"
+    v-if="turns.length >= 4"
     ref="railRef"
     class="chat-turn-rail"
     :class="{ 'is-open': open }"
@@ -180,13 +180,15 @@ watch(open, (isOpen) => {
 }
 .rail-tick > i {
   display: block;
-  width: 8px;
-  height: 3px;
+  width: 6px;
+  height: 2px;
   max-height: 70%;
   border-radius: var(--awd-radius-sm);
   background: var(--awd-text-3);
-  transition: background .15s ease, width .15s ease, height .15s ease;
+  opacity: 0.45;
+  transition: background .15s ease, width .15s ease, height .15s ease, opacity .15s ease;
 }
+.chat-turn-rail:hover .rail-tick > i { opacity: 0.85; }
 /* 这三格不参与压缩：200 轮时其余格被压到 2.7px，「我在哪儿」和「哪一格在等我」就糊成
    一条灰线（实测当前格跟着压时，强调色被反锯齿冲淡近一半）。 */
 .rail-tick.is-active,
@@ -194,10 +196,10 @@ watch(open, (isOpen) => {
 .rail-tick.is-awaiting { flex: 0 0 auto; height: 6px; min-height: 6px; }
 /* 颜色按 turn.status；顺序即优先级：当前轮换成强调色，但「待你回答 / 待审批」压在
    最后——那一格必须一直显眼，哪怕它正好就是当前轮。 */
-.rail-tick.is-queued > i { background: var(--awd-gold-line); }
-.rail-tick.is-running > i { background: var(--awd-gold); }
-.rail-tick.is-active > i { width: 12px; height: 4px; max-height: 100%; background: var(--awd-accent); }
-.rail-tick.is-awaiting > i { background: var(--awd-danger); }
+.rail-tick.is-queued > i { background: var(--awd-gold-line); opacity: 0.85; }
+.rail-tick.is-running > i { background: var(--awd-gold); opacity: 1; }
+.rail-tick.is-active > i { width: 10px; height: 3px; max-height: 100%; background: var(--awd-accent); opacity: 1; }
+.rail-tick.is-awaiting > i { background: var(--awd-danger); opacity: 1; }
 
 .rail-panel {
   position: absolute;

@@ -12,7 +12,7 @@
       <text v-if="slideshowError" role="alert" class="etb-err">{{ slideshowError }}</text>
     </view>
   </view>
-  <view v-show="!slideshowRunning && !slideshowBusy" class="etb" @tap="closeMenus">
+  <view v-show="!slideshowRunning && !slideshowBusy" class="etb" :class="{ 'is-compact': compactReview }" @tap="closeMenus">
     <!-- 主命令区：窄了就横向滚动，不换行（换行会把画布挤下去）。
          原生横向滚动条有 15px 高，会把这一段撑到 41px、在 38px 的行里被
          align-items:center 顶得比右侧常驻区高半格（dev-board#502），但整条藏掉
@@ -2882,16 +2882,18 @@ export default {
 /* 两端渐隐：宽度 16px，指向内侧（真实内容那一边）淡出，pointer-events:none 不
    挡点击。z 高于 .etb-menu/.etb-palette 的 40，避免自己的渐隐把弹层的边角盖花，
    但依然低于 popStyle 用的 fixed 弹层（900）——两者本来就不在同一层叠上下文里。 */
-.etb-fade { position: absolute; top: 0; bottom: 4px; width: 16px; pointer-events: none; z-index: 41; }
-.etb-fade-l { left: 0; background: linear-gradient(to right, var(--awd-bg), transparent); }
-.etb-fade-r { right: 0; background: linear-gradient(to left, var(--awd-bg), transparent); }
-/* dev-board#1973：两端翻页按钮，压在渐隐之上（z 42 > 41），仍低于 fixed 弹层 */
-.etb-page { position: absolute; top: 0; bottom: 4px; width: 18px; display: flex; align-items: center; justify-content: center;
-  z-index: 42; background: var(--awd-bg); color: var(--awd-text-2); cursor: pointer; }
+.etb-fade { position: absolute; top: 0; bottom: 4px; width: 20px; pointer-events: none; z-index: 41; }
+.etb-fade-l { left: 22px; background: linear-gradient(to right, var(--awd-bg), transparent); }
+.etb-fade-r { right: 22px; background: linear-gradient(to left, var(--awd-bg), transparent); }
+/* dev-board#1973 / #2550：两端翻页按钮，压在渐隐之上（z 42 > 41），仍低于 fixed 弹层；
+   右侧不再叠画第二条竖线，避免与 .etb-right 左边框挤成「| › |」细条。 */
+.etb-page { position: absolute; top: 50%; transform: translateY(-50%); width: 22px; height: 26px; display: flex; align-items: center; justify-content: center;
+  z-index: 42; background: var(--awd-bg); color: var(--awd-text-2); border-radius: var(--awd-radius-sm); cursor: pointer; }
 .etb-page:hover { background: var(--awd-surface-2); color: var(--awd-text); }
-.etb-page-l { left: 0; border-right: 1px solid var(--awd-border); }
-.etb-page-r { right: 0; border-left: 1px solid var(--awd-border); }
+.etb-page-l { left: 0; }
+.etb-page-r { right: 0; }
 .etb-page-t { font-size: var(--awd-panel-fs); line-height: 1; }
+.etb.is-compact .etb-field.w110 { width: 84px; }
 .etb-right { display: flex; align-items: center; gap: 4px; flex-shrink: 0; padding-left: 6px;
   border-left: 1px solid var(--awd-border); }
 .etb-group-t { flex-shrink: 0; padding: 0 4px; font-size: var(--awd-panel-fs-sec); color: var(--awd-text-3); }

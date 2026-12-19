@@ -237,6 +237,7 @@ public class LocalProjectService {
         if (userId == null) {
             throw new IllegalArgumentException("请先登录");
         }
+        final long startedNs = System.nanoTime();
         // Check before creating a directory or registering rows: Cancel must leave no project behind.
         Path candidate = normalizeLocalRoot(localRootRaw);
         checkNestedOpen(candidate, userId, allowNested);
@@ -247,9 +248,11 @@ public class LocalProjectService {
         synchronized (resolveProjectLock) {
             resolution = transactionTemplate.execute(status -> resolveProject(canonical, root, name, userId));
         }
+        final long resolveMs = (System.nanoTime() - startedNs) / 1_000_000L;
         Project project = resolution.project();
         boolean reused = resolution.reused();
 
+        final long importStartNs = System.nanoTime();
         ImportStats stats;
         Long openFileId = null;
         java.util.concurrent.locks.ReentrantLock projectLock = lockForProject(project.getId());
@@ -265,16 +268,29 @@ public class LocalProjectService {
         } finally {
             projectLock.unlock();
         }
+        final long importMs = (System.nanoTime() - importStartNs) / 1_000_000L;
         // 导入完成后同步建基线（初始版本 = 导入后的全量），否则首次退出时全部文件都算待提交。
         // iCloud 占位文件会由版本层暂缓，不能因云端下载卡住项目打开。
         // 放在导入锁外：自动开启自己在仓库锁内完成判定与初始化，避免两把锁反向嵌套。
+        final long baselineStartNs = System.nanoTime();
         var lifecycle = versionLifecycle();
         if (lifecycle != null) {
             lifecycle.autoEnableAfterLocalImport(project.getId(), userId);
         }
-        log.info("打开本地文件夹项目: project={}, root={}, reused={}, imported={}, truncated={}, truncatedCount={}",
-                project.getId(), canonical, reused, stats.imported, stats.truncated, stats.truncatedCount);
+        final long baselineMs = (System.nanoTime() - baselineStartNs) / 1_000_000L;
+        final long watchStartNs = System.nanoTime();
         eventPublisher.publishEvent(new LocalProjectOpened(project.getId(), canonical));
+        final long watchMs = (System.nanoTime() - watchStartNs) / 1_000_000L;
+        final long totalMs = (System.nanoTime() - startedNs) / 1_000_000L;
+        if (totalMs >= 2000L) {
+            log.warn("打开本地文件夹项目耗时较长: project={}, root={}, reused={}, imported={}, truncated={}, truncatedCount={}, resolveMs={}, importMs={}, baselineMs={}, watchMs={}, totalMs={}",
+                    project.getId(), canonical, reused, stats.imported, stats.truncated, stats.truncatedCount,
+                    resolveMs, importMs, baselineMs, watchMs, totalMs);
+        } else {
+            log.info("打开本地文件夹项目: project={}, root={}, reused={}, imported={}, truncated={}, truncatedCount={}, resolveMs={}, importMs={}, baselineMs={}, watchMs={}, totalMs={}",
+                    project.getId(), canonical, reused, stats.imported, stats.truncated, stats.truncatedCount,
+                    resolveMs, importMs, baselineMs, watchMs, totalMs);
+        }
         telemetryService.record("project.created", java.util.Map.of(
                 "kind", "local", "reused", reused, "importedCount", stats.imported));
         return new OpenLocalResult(project, reused, openFileId, stats.imported, stats.truncated,

@@ -22,8 +22,6 @@
     <view class="welcome-inner">
       <view class="welcome-hero">
         <text class="welcome-brand">{{ $t('onboarding.unlock.brand.brand') }}</text>
-        <text class="welcome-tagline">{{ $t('onboarding.unlock.brand.tagline') }}</text>
-        <text class="welcome-lead">{{ $t('onboarding.unlock.brand.lead') }}</text>
       </view>
 
       <!-- C1: shown only while something waits for the lawyer (zero state would be noise; the rail button stays) -->
@@ -499,8 +497,8 @@ export default {
 .welcome-hero {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-bottom: 36px;
+  gap: 4px;
+  margin-bottom: 20px;
 }
 
 /* C1: one line, not a card wall; opens the plugin's review view */
@@ -509,7 +507,7 @@ export default {
   flex-direction: row;
   align-items: baseline;
   gap: 10px;
-  margin: -20px 0 28px;
+  margin: -8px 0 24px;
   padding: 8px 12px;
   border: 1px solid var(--awd-border-subtle);
   border-radius: var(--awd-radius-sm);
@@ -538,18 +536,6 @@ export default {
   font-weight: 600;
   letter-spacing: 0.2px;
   color: var(--awd-text);
-}
-
-.welcome-tagline {
-  font-size: var(--awd-font-size-title);
-  color: var(--awd-accent-text);
-}
-
-.welcome-lead {
-  font-size: var(--awd-font-size-body);
-  color: var(--awd-text-2);
-  line-height: 1.6;
-  max-width: 560px;
 }
 
 .welcome-model-dropdown {

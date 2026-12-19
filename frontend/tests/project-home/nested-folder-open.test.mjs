@@ -3,6 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { createOpeningFeedback } from '../../src/utils/openingFeedback.js'
 
 // Exercise the actual shared flow used by the welcome page, project list and native menu.
 const source = readFileSync(new URL('../../src/utils/ideOpen.js', import.meta.url), 'utf8')
@@ -34,9 +35,9 @@ function fixture({ confirm = true, modalFails = false, nested = true, failRetry 
   const coordinator = () => ({
     enqueue: action => action(), enter: async id => { navigations.push(id); events.push('navigate:' + (loading ? 'loading' : 'idle')); return true },
   })
-  const flows = new Function('openLocalProject', 'openLocalFile', 'host', 'uni', 't', 'createLocalOpenCoordinator',
+  const flows = new Function('openLocalProject', 'openLocalFile', 'host', 'uni', 't', 'createLocalOpenCoordinator', 'createOpeningFeedback',
     `${source}\nreturn { openFolderFlow, openLocalRootPath, createFolderFlow }`)(
-    openLocalProject, () => {}, host, uni, (key, params) => ({ key, params }), coordinator)
+    openLocalProject, () => {}, host, uni, (key, params) => ({ key, params }), coordinator, createOpeningFeedback)
   return { ...flows, requests, navigations, modals, events, isLoading: () => loading }
 }
 
@@ -86,6 +87,7 @@ test('打开文件夹全程有遮罩进度提示，嵌套确认框前收起、�
     'show:account.busyOpeningFolder:true', 'request:loading',
     'hide', 'modal:idle',
     'show:account.busyOpeningFolder:true', 'request:loading',
+    'show:account.busyEnteringWorkbench:true',
     'navigate:loading', 'hide',
   ])
   assert.equal(f.isLoading(), false)

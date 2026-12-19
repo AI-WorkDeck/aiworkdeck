@@ -288,6 +288,8 @@ export default {
   "createFolderDesc": "เลือกตำแหน่งและสร้างโฟลเดอร์ใหม่เพื่อเริ่มต้นใหม่ตั้งแต่ต้น",
   "busyOpeningProject": "กำลังเปิดโปรเจกต์…",
   "busyOpeningFolder": "กำลังเปิดโฟลเดอร์…",
+  "busyOpeningFolderSlow": "กำลังเตรียมโฟลเดอร์และประวัติเวอร์ชัน… ({seconds} วิ)",
+  "busyEnteringWorkbench": "กำลังเปิดพื้นที่ทำงาน…",
   "busyCreatingProject": "กำลังสร้างโปรเจกต์…",
   "projectNamePlaceholder": "ป้อนชื่อโปรเจกต์",
   "creatingEllipsis": "กำลังสร้าง…",

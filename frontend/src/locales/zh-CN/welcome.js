@@ -17,7 +17,7 @@ export default {
   recentCurrent: '当前项目',
   recentUpdated: '最近修改 {date}',
   guideStart: '开始使用 AI WorkDeck',
-  guideStartDesc: '从建项目、放材料到让 AI 起草，官网的上手流程。',
+  guideStartDesc: "建项目、放材料到 AI 起草，快速上手。",
   guideAiEdit: '让 AI 修改一份文档',
   guideAiEditDesc: '看看律师怎样用它改合同、写文书、核对材料。',
   guidePlugin: '安装第一个插件',
