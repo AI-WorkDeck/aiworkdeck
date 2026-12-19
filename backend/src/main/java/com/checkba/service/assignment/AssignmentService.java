@@ -496,6 +496,9 @@ public class AssignmentService {
         m.put("remarks", r.getRemarks());
         // 这次运行到了单次花费上限，没读完（第一级花费闸）：详情里一行
         m.put("stoppedReadingAtLimit", Boolean.TRUE.equals(r.getStoppedReadingAtLimit()));
+        // 为什么没读完（SPEND / ROUNDS / REVIEW），详情按它说一句真话；旧行没有原因按 SPEND
+        m.put("stoppedReadingReason", Boolean.TRUE.equals(r.getStoppedReadingAtLimit())
+                ? (r.getStoppedReadingReason() == null ? AssignmentTexts.STOPPED_SPEND : r.getStoppedReadingReason()) : null);
         m.put("outputFile", outputFile(r));
         if (AssistantAssignmentRun.FAILED.equals(r.getStatus())) {
             Map<String, Object> f = new LinkedHashMap<>();

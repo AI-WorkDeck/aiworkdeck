@@ -113,6 +113,8 @@ export default {
     remarksLess: "Tunjuk kurang",
     decisionNote: "Kedua-dua pilihan tidak mengubah fail asal; draf kekal dalam Fail Pembantu AI.",
     stoppedReading: "Larian ini mencapai had perbelanjaannya dan tidak membaca semua fail.",
+    stoppedReadingRounds: "Larian ini mencapai had langkahnya dan tidak membaca semua fail.",
+    stoppedReadingReview: "Semakan fail demi fail mencapai had perbelanjaan larian ini; beberapa fail tidak disemak.",
     loadFailed: "Butiran tidak dapat dimuatkan.",
   },
 }

@@ -113,6 +113,8 @@ export default {
     remarksLess: "收起",
     decisionNote: "兩種選擇都不改動原檔案，草稿會保留在 AI 助理檔案裡。",
     stoppedReading: "這次執行到了單次花費上限，沒有讀完全部檔案。",
+    stoppedReadingRounds: "這次執行步數已到上限，沒有讀完全部檔案。",
+    stoppedReadingReview: "這次逐份核查到了單次花費上限，有些檔案沒有核查。",
     loadFailed: "內容載入失敗。",
   },
 }

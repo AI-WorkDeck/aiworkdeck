@@ -113,6 +113,8 @@ export default {
     remarksLess: "Minder tonen",
     decisionNote: "Geen van beide keuzes wijzigt de originele bestanden; het concept blijft in de bestanden van de AI-assistent.",
     stoppedReading: "Deze run bereikte zijn uitgavenlimiet en heeft niet alle bestanden gelezen.",
+    stoppedReadingRounds: "Deze run bereikte zijn maximum aantal stappen en heeft niet alle bestanden gelezen.",
+    stoppedReadingReview: "De controle per bestand bereikte de uitgavenlimiet van deze run; sommige bestanden zijn niet gecontroleerd.",
     loadFailed: "De inhoud kon niet worden geladen.",
   },
 }

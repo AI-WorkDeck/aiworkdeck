@@ -965,7 +965,11 @@ public class AssignmentEngine {
             current.setDid(entry.did());
             current.setNeeds(entry.needs());
             current.setRemarks(entry.remarks());
-            if (runner.stoppedReadingAtLimit(latest)) current.setStoppedReadingAtLimit(true);
+            String stoppedReading = runner.stoppedReadingReason(latest);
+            if (stoppedReading != null) {
+                current.setStoppedReadingAtLimit(true);
+                current.setStoppedReadingReason(stoppedReading);
+            }
             current.setOutputFileId(file == null ? null : file.getId());
             current.setFinishedAt(now);
             if (!AssistantAssignmentRun.COST_PENDING.equals(current.getCostState()) && current.getConversationId() != null) {

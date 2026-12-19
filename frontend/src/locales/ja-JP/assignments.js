@@ -113,6 +113,8 @@ export default {
     remarksLess: "表示を減らす",
     decisionNote: "どちらを選んでも元のファイルは変更されません。下書きは AI アシスタントのファイルに残ります。",
     stoppedReading: "この実行は 1 回あたりの費用上限に達したため、すべてのファイルは読んでいません。",
+    stoppedReadingRounds: "この実行はステップ数の上限に達したため、すべてのファイルは読んでいません。",
+    stoppedReadingReview: "ファイルごとの確認がこの実行の費用上限に達したため、確認していないファイルがあります。",
     loadFailed: "内容を読み込めませんでした。",
   },
 }

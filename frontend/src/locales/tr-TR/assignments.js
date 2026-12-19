@@ -113,6 +113,8 @@ export default {
     remarksLess: "Daha az göster",
     decisionNote: "İki seçenek de özgün dosyaları değiştirmez; taslak AI Asistanı dosyalarında kalır.",
     stoppedReading: "Bu çalıştırma harcama sınırına ulaştı ve tüm dosyaları okumadı.",
+    stoppedReadingRounds: "Bu çalıştırma adım sınırına ulaştı ve tüm dosyaları okumadı.",
+    stoppedReadingReview: "Dosya dosya inceleme bu çalıştırmanın harcama sınırına ulaştı; bazı dosyalar incelenmedi.",
     loadFailed: "İçerik yüklenemedi.",
   },
 }

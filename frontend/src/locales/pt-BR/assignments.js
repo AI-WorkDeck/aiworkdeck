@@ -113,6 +113,8 @@ export default {
     remarksLess: "Mostrar menos",
     decisionNote: "Nenhuma das opções altera os arquivos originais; o rascunho fica nos arquivos do assistente de IA.",
     stoppedReading: "Esta execução atingiu o limite de gasto e não leu todos os arquivos.",
+    stoppedReadingRounds: "Esta execução atingiu o limite de etapas e não leu todos os arquivos.",
+    stoppedReadingReview: "A revisão arquivo por arquivo atingiu o limite de gasto desta execução; alguns arquivos não foram revisados.",
     loadFailed: "Não foi possível carregar o conteúdo.",
   },
 }

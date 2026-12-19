@@ -113,6 +113,8 @@ export default {
     remarksLess: "Mostrar menos",
     decisionNote: "Ninguna de las dos opciones cambia los archivos originales; el borrador se queda en Archivos del asistente de IA.",
     stoppedReading: "Esta ejecución alcanzó su límite de gasto y no leyó todos los archivos.",
+    stoppedReadingRounds: "Esta ejecución alcanzó su límite de pasos y no leyó todos los archivos.",
+    stoppedReadingReview: "La revisión archivo por archivo alcanzó el límite de gasto de esta ejecución; algunos archivos no se revisaron.",
     loadFailed: "No se pudo cargar el contenido.",
   },
 }

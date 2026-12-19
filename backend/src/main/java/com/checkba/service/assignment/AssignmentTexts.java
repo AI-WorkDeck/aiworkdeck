@@ -43,6 +43,12 @@ public final class AssignmentTexts {
      * 或运行中途第二级花费闸停下。不因「月花费回到上限以下」自动恢复：只有调高上限、律师亲手恢复或进入新的月份才解除。
      */
     public static final String CAP_LOW = "CAP_LOW";
+    /** 没读完的原因（回报 REST 字段 stoppedReadingReason）：单次花费上限。 */
+    public static final String STOPPED_SPEND = "SPEND";
+    /** 没读完的原因：步数（轮数兜底）到了上限。 */
+    public static final String STOPPED_ROUNDS = "ROUNDS";
+    /** 没读完的原因：逐份核查到了单次花费上限，有文件没核查。 */
+    public static final String STOPPED_REVIEW = "REVIEW";
 
     private static final String[] DAYS_ZH = {"周一", "周二", "周三", "周四", "周五", "周六", "周日"};
     private static final String[] DAYS_EN = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};

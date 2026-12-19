@@ -61,6 +61,11 @@ interface AssignmentRunner {
         return false;
     }
 
+    /** 没读完的原因（{@code AssignmentTexts.STOPPED_*}）；读完了返回 null。 */
+    default String stoppedReadingReason(AssistantAssignmentRun run) {
+        return stoppedReadingAtLimit(run) ? AssignmentTexts.STOPPED_SPEND : null;
+    }
+
     /** 运行行已经收尾：放掉为这条会话记的东西。 */
     default void release(AssistantAssignmentRun run) {
     }

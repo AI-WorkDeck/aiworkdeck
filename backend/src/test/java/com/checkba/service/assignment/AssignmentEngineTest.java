@@ -322,6 +322,7 @@ class AssignmentEngineTest {
         engine.dispatch();
         AssistantAssignmentRun r = runsOf(a).get(0);
         runner.stoppedReading = true;
+        runner.stoppedReason = AssignmentTexts.STOPPED_ROUNDS;
         runner.reads = new com.checkba.service.ai.FileReadLedger.Reads(java.util.Set.of(readOne), java.util.Set.of());
         String tag = r.getEntryTag(), body = AssignmentPrompt.bodyTag(tag);
         runner.polls.put(r.getId(), AssignmentRunner.Poll.finished("<" + body + ">\n# 摘要\n要点。\n</" + body + ">\n<" + tag
@@ -335,6 +336,9 @@ class AssignmentEngineTest {
         assertEquals(AssistantAssignmentRun.SUCCEEDED, done.getStatus());
         assertTrue(done.getStoppedReadingAtLimit());
         assertEquals(true, service.entryView(done).get("stoppedReadingAtLimit"));
+        assertEquals("ROUNDS", service.entryView(done).get("stoppedReadingReason"), "the round limit says so, not the spending limit");
+        done.setStoppedReadingReason(null);   // a row from before the reason existed reads as the spending limit
+        assertEquals("SPEND", service.entryView(done).get("stoppedReadingReason"));
         assertEquals(AssistantAssignment.ACTIVE, reload(a).getState(), "level 1 does not pause");
     }
 
@@ -1864,6 +1868,12 @@ class AssignmentEngineTest {
 
         @Override public boolean stoppedReadingAtLimit(AssistantAssignmentRun run) {
             return stoppedReading;
+        }
+
+        String stoppedReason;
+
+        @Override public String stoppedReadingReason(AssistantAssignmentRun run) {
+            return !stoppedReading ? null : stoppedReason != null ? stoppedReason : AssignmentTexts.STOPPED_SPEND;
         }
 
         @Override public com.checkba.service.ai.FileReadLedger.Reads fileReads(AssistantAssignmentRun run) {

@@ -235,4 +235,24 @@ class OrchestratorAssignmentRunnerTest {
         verify(inbox, never()).delete(eq("conv-a"), eq("i-0"), anyLong());
         verify(orchestrator).setCancelled("conv-a");
     }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("复审 17 跟进：没读完的原因各说各的——步数上限、逐份核查停下、单次花费上限")
+    void theStoppedReadingReasonIsTheRealOne() {
+        AssistantAssignmentRun run = new AssistantAssignmentRun();
+        run.setConversationId("conv-why");
+        assertNull(runner.stoppedReadingReason(run));
+        when(orchestrator.assignmentStoppedReadingReason("conv-why")).thenReturn(AgentOrchestrator.STOPPED_READING_SPEND);
+        assertEquals(AssignmentTexts.STOPPED_SPEND, runner.stoppedReadingReason(run));
+        com.checkba.service.ai.FileReadLedger.arm("conv-why");
+        try {
+            com.checkba.service.ai.FileReadLedger.markStopped("conv-why");
+            assertEquals(AssignmentTexts.STOPPED_REVIEW, runner.stoppedReadingReason(run), "the review stopped first");
+            when(orchestrator.assignmentStoppedReadingReason("conv-why")).thenReturn(AgentOrchestrator.STOPPED_READING_ROUNDS);
+            assertEquals(AssignmentTexts.STOPPED_ROUNDS, runner.stoppedReadingReason(run));
+            assertTrue(runner.stoppedReadingAtLimit(run));
+        } finally {
+            com.checkba.service.ai.FileReadLedger.forget("conv-why");
+        }
+    }
 }

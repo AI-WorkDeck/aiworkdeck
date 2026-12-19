@@ -1158,11 +1158,23 @@ public class AgentOrchestrator {
         assignmentReadingStopped.remove(conversationId);
     }
 
-    /** 到了单次花费上限、没读完的交办会话（第一级花费闸）；引擎收尾时读，回报上记一行。 */
-    private final java.util.Set<String> assignmentReadingStopped = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** 读取提前收起的原因：到了单次花费上限（含读回来的正文放不下）。 */
+    public static final String STOPPED_READING_SPEND = "SPEND";
+    /** 读取提前收起的原因：步数（轮数兜底）到了上限。 */
+    public static final String STOPPED_READING_ROUNDS = "ROUNDS";
+
+    /**
+     * 没读完的交办会话 → 为什么提前收起读取（{@link #STOPPED_READING_SPEND} / {@link #STOPPED_READING_ROUNDS}，先记的为准）；
+     * 引擎收尾时读，回报上记一行。
+     */
+    private final Map<String, String> assignmentReadingStopped = new java.util.concurrent.ConcurrentHashMap<>();
 
     public boolean assignmentStoppedReading(String conversationId) {
-        return conversationId != null && assignmentReadingStopped.contains(conversationId);
+        return assignmentStoppedReadingReason(conversationId) != null;
+    }
+
+    public String assignmentStoppedReadingReason(String conversationId) {
+        return conversationId == null ? null : assignmentReadingStopped.get(conversationId);
     }
 
     /** 交办运行里的读取工具：到了单次花费上限就不再给、不再执行。 */
@@ -1240,18 +1252,18 @@ public class AgentOrchestrator {
             if (verdict == AssignmentSpendGuard.Verdict.STOP) stop = ASSIGNMENT_CAP_REACHED;
             else if (verdict == AssignmentSpendGuard.Verdict.STOP_READING) {
                 closeReading = true;
-                assignmentReadingStopped.add(guard.conversationId);
+                assignmentReadingStopped.putIfAbsent(guard.conversationId, STOPPED_READING_SPEND);
                 log.info("[Assignment] conv={} reached the per-run ceiling; this round drafts", guard.conversationId);
             } else if (guard.assignmentCloseReadingNext) {
                 // 上一轮有读回来的正文因花费没交给模型（G3）：这一轮写稿
                 closeReading = true;
-                assignmentReadingStopped.add(guard.conversationId);
+                assignmentReadingStopped.putIfAbsent(guard.conversationId, STOPPED_READING_SPEND);
                 log.info("[Assignment] conv={} a read did not fit the run's limit; this round drafts", guard.conversationId);
             } else if (guard.assignmentRoundsDone >= ASSIGNMENT_MAX_ROUNDS - 2) {
                 // 轮数兜底提前两轮收起读取，写一份草稿（复审 17 F17-3），而不是到第 20 轮什么都不留；
                 // 回报照样写明没有读完（G4）
                 closeReading = true;
-                assignmentReadingStopped.add(guard.conversationId);
+                assignmentReadingStopped.putIfAbsent(guard.conversationId, STOPPED_READING_ROUNDS);
                 log.info("[Assignment] conv={} near the round limit; this round drafts", guard.conversationId);
             }
         }
@@ -1297,7 +1309,7 @@ public class AgentOrchestrator {
         FileReadLedger.restore(guard.conversationId, fileId, snapshot);
         guard.assignmentCloseReadingNext = true;
         guard.assignmentReadingClosed = true;   // 这一轮余下的读取也不再执行
-        assignmentReadingStopped.add(guard.conversationId);
+        assignmentReadingStopped.putIfAbsent(guard.conversationId, STOPPED_READING_SPEND);
         log.info("[Assignment] conv={} file {} (~{} tokens) does not fit the run's limit ({}); not given to the model",
                 guard.conversationId, fileId, add, v);
         return new ToolRegistry.ToolResult(com.checkba.service.assignment.AssignmentTexts.readingClosed(), result.tool(), false);

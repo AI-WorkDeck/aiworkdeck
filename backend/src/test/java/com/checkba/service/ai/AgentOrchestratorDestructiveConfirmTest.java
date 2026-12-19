@@ -405,7 +405,7 @@ class AgentOrchestratorDestructiveConfirmTest {
         String closed = com.checkba.service.assignment.AssignmentTexts.readingClosed();
         assertTrue(model.sent.get(1).stream().anyMatch(m -> m instanceof UserMessage u && closed.equals(u.singleText())),
                 "the drafting round is told to finish with what it has");
-        assertTrue(orchestrator.assignmentStoppedReading("assign-run-ceiling"));
+        assertEquals(AgentOrchestrator.STOPPED_READING_SPEND, orchestrator.assignmentStoppedReadingReason("assign-run-ceiling"));
         assertEquals("用已读的写完。", orchestrator.takeAssignmentFinalAnswer("assign-run-ceiling"));
         assertNull(orchestrator.takeAssignmentFailureKey("assign-run-ceiling"), "the run finishes normally");
     }
@@ -441,7 +441,7 @@ class AgentOrchestratorDestructiveConfirmTest {
         reads[AgentOrchestrator.ASSIGNMENT_MAX_ROUNDS - 2] = AiMessage.from("草稿。");
         guard(AssignmentSpendGuard.Verdict.GO);
         run("assign-run-backstop-note", "交办运行", reads);
-        assertTrue(orchestrator.assignmentStoppedReading("assign-run-backstop-note"));
+        assertEquals(AgentOrchestrator.STOPPED_READING_ROUNDS, orchestrator.assignmentStoppedReadingReason("assign-run-backstop-note"));
     }
 
     @Test

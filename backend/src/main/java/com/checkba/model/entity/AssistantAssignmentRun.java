@@ -73,6 +73,8 @@ public class AssistantAssignmentRun {
     @Column(columnDefinition = "TEXT") private String remarks;
     /** 这次运行到了单次花费上限，没有读完全部文件（第一级花费闸）；null = 没有。 */
     private Boolean stoppedReadingAtLimit;
+    /** 为什么没读完：SPEND（单次花费上限）、ROUNDS（步数上限）、REVIEW（逐份核查到了花费上限）；旧行 null 按 SPEND。 */
+    @Column(length = 16) private String stoppedReadingReason;
     @Column(length = 80) private String title;
     private Long outputFileId;
     @Column(length = 16, nullable = false) private String decision = PENDING;

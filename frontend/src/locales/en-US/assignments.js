@@ -94,6 +94,8 @@ export default {
     remarksLess: 'Show less',
     decisionNote: 'Neither choice changes the original files; the draft stays in AI Assistant Files.',
     stoppedReading: 'This run reached its spending limit and did not read every file.',
+    stoppedReadingRounds: 'This run reached its step limit and did not read every file.',
+    stoppedReadingReview: 'The file-by-file review reached this run\'s spending limit; some files were not reviewed.',
     loadFailed: 'The details could not be loaded.',
   },
 }

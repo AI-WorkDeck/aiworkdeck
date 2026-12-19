@@ -454,6 +454,13 @@ test('entry detail: a run that stopped reading at its spending limit says so in 
   const g = mount(t, Detail(entryDeps({ getAssignmentEntry: async () => baseEntry(), decideAssignmentEntry: async () => ({}), retryAssignmentEntry: async () => ({}) }, fakeUni())), { notice })
   await tick()
   assert.equal(g.host.querySelector('.aed-stopped-reading'), null)
+  // The round limit and a stopped file-by-file review each say what really happened, not the spending limit
+  for (const [reason, line] of [['ROUNDS', '这次运行步数已到上限，没有读完全部文件。'], ['REVIEW', '这次逐份核查到了单次花费上限，有些文件没有核查。'],
+    ['SPEND', '这次运行到了单次花费上限，没有读完全部文件。']]) {
+    const h = mount(t, Detail(entryDeps({ getAssignmentEntry: async () => baseEntry({ stoppedReadingAtLimit: true, stoppedReadingReason: reason }), decideAssignmentEntry: async () => ({}), retryAssignmentEntry: async () => ({}) }, fakeUni())), { notice })
+    await tick()
+    assert.equal(h.host.querySelector('.aed-stopped-reading').textContent.trim(), line, reason)
+  }
 })
 
 // 拍摄走查 s1 #22/#23: what 接受 and 忽略 do, in one quiet line under the two buttons; not on a failed entry.

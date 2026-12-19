@@ -83,9 +83,17 @@ class OrchestratorAssignmentRunner implements AssignmentRunner {
 
     @Override
     public boolean stoppedReadingAtLimit(AssistantAssignmentRun run) {
-        // 编排器收起了读取（第一级、轮数兜底、读回来的正文放不下），或逐份核查因花费停在半路（G4）
-        return orchestrator.assignmentStoppedReading(run.getConversationId())
-                || com.checkba.service.ai.FileReadLedger.stopped(run.getConversationId());
+        return stoppedReadingReason(run) != null;
+    }
+
+    @Override
+    public String stoppedReadingReason(AssistantAssignmentRun run) {
+        // 编排器收起了读取（单次花费上限 / 步数上限），或逐份核查因花费停在半路（G4）。逐份核查停下的说核查，
+        // 步数上限的说步数（各说各的，不都推给花费）
+        String orchestrated = orchestrator.assignmentStoppedReadingReason(run.getConversationId());
+        if (com.checkba.service.ai.AgentOrchestrator.STOPPED_READING_ROUNDS.equals(orchestrated)) return AssignmentTexts.STOPPED_ROUNDS;
+        if (com.checkba.service.ai.FileReadLedger.stopped(run.getConversationId())) return AssignmentTexts.STOPPED_REVIEW;
+        return orchestrated == null ? null : AssignmentTexts.STOPPED_SPEND;
     }
 
     @Override

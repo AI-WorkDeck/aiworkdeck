@@ -36,8 +36,8 @@
         <p :id="remarksId" class="aed-remarks-text" :class="{ 'is-clamped': remarksLong && !remarksOpen }">{{ remarks }}</p>
         <component :is="'button'" v-if="remarksLong" type="button" class="aed-link" :aria-expanded="remarksOpen ? 'true' : 'false'" :aria-controls="remarksId" @click="remarksOpen = !remarksOpen">{{ remarksOpen ? $t('assignments.entry.remarksLess') : $t('assignments.entry.remarksMore') }}</component>
       </section>
-      <!-- 花费闸第一级：这次运行到了单次花费上限，没读完（后端 stoppedReadingAtLimit） -->
-      <p v-if="entry.stoppedReadingAtLimit" class="aed-note aed-stopped-reading">{{ $t('assignments.entry.stoppedReading') }}</p>
+      <!-- 读取提前收起，没读完（后端 stoppedReadingAtLimit + stoppedReadingReason）：花费上限、步数上限、逐份核查各说各的 -->
+      <p v-if="entry.stoppedReadingAtLimit" class="aed-note aed-stopped-reading">{{ $t(stoppedReadingKey(entry)) }}</p>
       <p v-if="waitingFiles" class="aed-note">{{ $t('assignments.entry.waitingFiles', { count: waitingFiles }, waitingFiles) }}</p>
       <p v-if="unreadableFiles" class="aed-note">{{ $t('assignments.entry.unreadableFiles', { count: unreadableFiles }, unreadableFiles) }}</p>
       <p v-if="metaText" class="aed-meta">{{ metaText }}</p>
@@ -148,6 +148,11 @@ export default {
   mounted() { this._alive = true },
   beforeUnmount() { this._alive = false; this._serial = (this._serial || 0) + 1 },
   methods: {
+    stoppedReadingKey(entry) {
+      const reason = String(entry.stoppedReadingReason || '').toUpperCase()
+      return reason === 'ROUNDS' ? 'assignments.entry.stoppedReadingRounds'
+        : reason === 'REVIEW' ? 'assignments.entry.stoppedReadingReview' : 'assignments.entry.stoppedReading'
+    },
     async load() {
       const id = entryIdOf(this.notice)
       const serial = this._serial = (this._serial || 0) + 1

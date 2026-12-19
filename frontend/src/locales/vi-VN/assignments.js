@@ -113,6 +113,8 @@ export default {
     remarksLess: "Thu gọn",
     decisionNote: "Cả hai lựa chọn đều không thay đổi tệp gốc; bản nháp vẫn nằm trong Tệp của Trợ lý AI.",
     stoppedReading: "Lần chạy này đã chạm giới hạn chi phí và chưa đọc hết các tệp.",
+    stoppedReadingRounds: "Lần chạy này đã chạm giới hạn số bước và chưa đọc hết các tệp.",
+    stoppedReadingReview: "Việc rà soát từng tệp đã chạm giới hạn chi phí của lần chạy này; một số tệp chưa được rà soát.",
     loadFailed: "Không tải được nội dung.",
   },
 }

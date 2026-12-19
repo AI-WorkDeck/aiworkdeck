@@ -113,6 +113,8 @@ export default {
     remarksLess: "Afficher moins",
     decisionNote: "Aucun des deux choix ne modifie les fichiers d’origine ; le brouillon reste dans les fichiers de l’assistant IA.",
     stoppedReading: "Cette exécution a atteint sa limite de dépense et n’a pas lu tous les fichiers.",
+    stoppedReadingRounds: "Cette exécution a atteint son nombre maximal d’étapes et n’a pas lu tous les fichiers.",
+    stoppedReadingReview: "La vérification fichier par fichier a atteint la limite de dépense de cette exécution ; certains fichiers n’ont pas été vérifiés.",
     loadFailed: "Impossible de charger le contenu.",
   },
 }

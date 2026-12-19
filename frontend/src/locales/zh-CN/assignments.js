@@ -94,6 +94,8 @@ export default {
     remarksLess: '收起',
     decisionNote: '两种选择都不改动原文件，草稿会保留在 AI 助手文件里。',
     stoppedReading: '这次运行到了单次花费上限，没有读完全部文件。',
+    stoppedReadingRounds: '这次运行步数已到上限，没有读完全部文件。',
+    stoppedReadingReview: '这次逐份核查到了单次花费上限，有些文件没有核查。',
     loadFailed: '内容没有加载出来。',
   },
 }

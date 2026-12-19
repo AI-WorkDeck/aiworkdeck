@@ -113,6 +113,8 @@ export default {
     remarksLess: "Tampilkan lebih sedikit",
     decisionNote: "Kedua pilihan tidak mengubah file asli; draf tetap ada di File Asisten AI.",
     stoppedReading: "Eksekusi ini mencapai batas biayanya dan tidak membaca semua file.",
+    stoppedReadingRounds: "Eksekusi ini mencapai batas langkahnya dan tidak membaca semua file.",
+    stoppedReadingReview: "Pemeriksaan per file mencapai batas biaya eksekusi ini; beberapa file tidak diperiksa.",
     loadFailed: "Isi tidak dapat dimuat.",
   },
 }

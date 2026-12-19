@@ -113,6 +113,8 @@ export default {
     remarksLess: "Mostra meno",
     decisionNote: "Nessuna delle due scelte modifica i file originali; la bozza resta nei file dell’assistente IA.",
     stoppedReading: "Questa esecuzione ha raggiunto il limite di spesa e non ha letto tutti i file.",
+    stoppedReadingRounds: "Questa esecuzione ha raggiunto il limite di passaggi e non ha letto tutti i file.",
+    stoppedReadingReview: "La verifica file per file ha raggiunto il limite di spesa di questa esecuzione; alcuni file non sono stati verificati.",
     loadFailed: "Impossibile caricare il contenuto.",
   },
 }

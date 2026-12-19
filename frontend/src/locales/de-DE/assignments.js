@@ -113,6 +113,8 @@ export default {
     remarksLess: "Weniger anzeigen",
     decisionNote: "Keine der beiden Optionen ändert die Originaldateien; der Entwurf bleibt in den Dateien des KI-Assistenten.",
     stoppedReading: "Dieser Lauf hat sein Ausgabenlimit erreicht und nicht alle Dateien gelesen.",
+    stoppedReadingRounds: "Dieser Lauf hat seine Höchstzahl an Schritten erreicht und nicht alle Dateien gelesen.",
+    stoppedReadingReview: "Die Prüfung Datei für Datei hat das Ausgabenlimit dieses Laufs erreicht; einige Dateien wurden nicht geprüft.",
     loadFailed: "Der Inhalt konnte nicht geladen werden.",
   },
 }
