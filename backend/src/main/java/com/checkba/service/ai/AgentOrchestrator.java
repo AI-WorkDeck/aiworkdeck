@@ -1854,12 +1854,12 @@ public class AgentOrchestrator {
      */
     /** 问句、要求告知或列出的分句：里面的「删除 / 改成 / 调整」是在问该怎么改，不是叫你动手（复审 2 轮）。 */
     private static final java.util.regex.Pattern ASKS_ABOUT_EDIT = java.util.regex.Pattern.compile(
-            "告诉我|列出|列一下|哪些|哪里|哪儿|什么|应该|应当|需要|是否|要不要|吗|建议|觉得|如何|怎么|聊天里|回答里"
+            "告诉我|列出|列一下|哪些|哪里|哪儿|什么|应该|应当|是否|要不要|觉得|如何|怎么|聊天里|回答里"
                     + "|\\b(?:tell me|list|which|what|whether|should|would|suggest|how)\\b|[？?]",
             java.util.regex.Pattern.CASE_INSENSITIVE);
     private static final java.util.regex.Pattern POSITIVE_EDIT = java.util.regex.Pattern.compile(
             "改成|改为|改作|修改为|改一下|改改|改完|改好|改掉|替换|删除|删掉|删去|插入|加上|补上|补进|写进|落到|落成|另存|调整|排版"
-                    + "|用修订|以修订|修订模式|修订方式|修订痕迹|标出|标注|加批注|添加批注|插入批注|批注标|做修订|作修订"
+                    + "|用修订|以修订|修订模式|修订方式|修订痕迹|标出|标注|加批注|添加批注|插入批注|批注标|写成批注|写进批注|写入批注|做修订|作修订"
                     + "|\\b(?:change|replace|delete|remove|insert|add|rewrite|reformat|fix|save as|redline|track changes)\\b",
             java.util.regex.Pattern.CASE_INSENSITIVE);
 
