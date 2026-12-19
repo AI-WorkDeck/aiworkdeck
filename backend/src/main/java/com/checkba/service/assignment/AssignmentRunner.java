@@ -51,6 +51,21 @@ interface AssignmentRunner {
         return null;
     }
 
+    /** 这次运行真正读到 / 没读到的文件（读取工具执行时记下的）；不知道（没记、应用重启过）返回 null。 */
+    default com.checkba.service.ai.FileReadLedger.Reads fileReads(AssistantAssignmentRun run) {
+        return null;
+    }
+
+    /** 这次运行到了单次花费上限、没读完全部文件（第一级花费闸）。 */
+    default boolean stoppedReadingAtLimit(AssistantAssignmentRun run) {
+        return false;
+    }
+
+    /** 没读完的原因（{@code AssignmentTexts.STOPPED_*}）；读完了返回 null。 */
+    default String stoppedReadingReason(AssistantAssignmentRun run) {
+        return stoppedReadingAtLimit(run) ? AssignmentTexts.STOPPED_SPEND : null;
+    }
+
     /** 运行行已经收尾：放掉为这条会话记的东西。 */
     default void release(AssistantAssignmentRun run) {
     }

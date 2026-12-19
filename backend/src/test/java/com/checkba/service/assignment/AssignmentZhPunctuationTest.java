@@ -26,8 +26,8 @@ class AssignmentZhPunctuationTest {
 
     /** 只发给模型的文字（运行提示、工具说明）：按「文件 + 字面量里的一段」认，新加的字面量不会被顺带放过。 */
     private static final List<String[]> MODEL_ONLY = List.of(
-            // 运行提示（AssignmentPrompt.build）：告诉模型块外的字放在「附注」下、不写「以下是我的分析」之类的引子
-            new String[]{"service/assignment/AssignmentPrompt.java", "块外写的任何字都会放在文件末尾的「附注」下给律师看"},
+            // 运行提示（AssignmentPrompt.build）：告诉模型正文块第一行写标题行、不写「以下是我的分析」之类的引子
+            new String[]{"service/assignment/AssignmentPrompt.java", "第一行是标题行「# 标题」"},
             new String[]{"service/assignment/AssignmentPrompt.java", "不写「以下是我的分析」之类的引子"},
             // create_assignment 的工具说明与参数说明：举例用户的原话
             new String[]{"service/ai/tools/AssignmentTools.java", "（「以后对方每发来新文件，先出摘要和风险清单」「每周一上午出本案进展」"},
@@ -35,6 +35,8 @@ class AssignmentZhPunctuationTest {
             new String[]{"service/ai/tools/AssignmentTools.java", "如「新文件摘要与风险清单」"},
             new String[]{"service/ai/tools/AssignmentTools.java", "如用户说「以后对方每发来新文件，先出摘要和风险清单」"},
             new String[]{"service/ai/tools/AssignmentTools.java", "用户只说「上午」等没给时刻时填 09:00"},
+            // 从律师原话里去掉各种引号用的字符集（不是文案）
+            new String[]{"service/ai/tools/AssignmentTools.java", "‘’「」『』"},
             // 确认后交给模型的指示：不许说的词
             new String[]{"service/ai/tools/AssignmentTools.java", "不要说「系统」「规则」或「机器人」"});
 

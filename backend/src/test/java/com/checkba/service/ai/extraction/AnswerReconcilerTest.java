@@ -475,4 +475,56 @@ class AnswerReconcilerTest {
         assertTrue(AnswerReconciler.parseWindow(raw.formatted("warranties are implied", zh), List.of(c), 1, v, "zh-CN")
                 .candidates().get("acc").doubtful());
     }
+
+    @Test
+    @DisplayName("film round 3 #4：判决书「引述」别的合同的争议解决条款、且理由说明不是本文件（判决书）的条款，按未约定处理")
+    void judgmentQuotingContractForumIsNotStated() {
+        String doc = "江苏省常州市武进区人民法院民事判决书（模拟）\n"
+                + "原告与被告签订的《产品购销合同》第十五条约定，因合同产生的争议由原告住所地人民法院管辖，本院依法对本案享有管辖权。\n";
+        ExtractionColumn c = col("forum", "争议解决");
+        String reason = "判决书引述了《产品购销合同》的争议解决条款，但该条款属于合同而非判决书本身的条款，因此根据规则10，该条款不是本文件（判决书）的条款。";
+        String raw = "{\"answers\":[{\"id\":\"forum\",\"found\":true,\"value\":{\"text\":\"诉讼，由原告住所地人民法院管辖。\"},"
+                + "\"quotes\":[\"原告与被告签订的《产品购销合同》第十五条约定，因合同产生的争议由原告住所地人民法院管辖\"],"
+                + "\"reason\":\"" + reason + "\",\"support\":\"stated\"}]}";
+        AnswerReconciler.WindowResult r = AnswerReconciler.parseWindow(raw, List.of(c), 1, new QuoteVerifier(doc), "zh-CN");
+        assertNull(r.candidates().get("forum"), "court judgment quoting another contract's forum must not produce a clause answer");
+        assertNotNull(r.related().get("forum"));
+        // 单独测试 Branch 1（非本文件/判决书/律师函/调解书本身的条款，及英文同义表述）
+        assertTrue(AnswerReconciler.concludesNotStated(Map.of("text", "诉讼"), "该条款并非本文件（判决书）的条款。"));
+        assertTrue(AnswerReconciler.concludesNotStated(Map.of("text", "诉讼"), "该管辖约定属于合同而非律师函本身的条款，故无管辖约定"));
+        assertTrue(AnswerReconciler.concludesNotStated(Map.of("text", "诉讼"), "并非调解书本身的条款。"));
+        assertTrue(AnswerReconciler.concludesNotStated(Map.of("text", "court"), "This is not the judgment's own clause."));
+        // 单独测试 Branch 2（仅出现「判决书引述/述及…合同…约定」，不含 Branch 1 句式）
+        assertTrue(AnswerReconciler.concludesNotStated(Map.of("text", "诉讼"), "判决书引述了原告、被告签订的《产品购销合同》第十五条关于争议解决的约定。"));
+        assertTrue(AnswerReconciler.concludesNotStated(Map.of("text", "诉讼"), "函件述及了采购合同第十条的管辖条款。"));
+        // 负例：补充协议援引主合同，以及跨逗号的正面合同理由（裁决/通知书未提及某项，适用本合同约定）不得误杀
+        assertFalse(AnswerReconciler.concludesNotStated(Map.of("text", "仲裁"), "补充协议引述了主合同第十五条的争议解决条款并适用仲裁。"));
+        assertFalse(AnswerReconciler.concludesNotStated(Map.of("text", "仲裁"), "第十八条约定提交北京仲裁委员会仲裁，仲裁裁决未提及费用分担的，适用本合同第二十条的费用分担约定。"));
+        assertFalse(AnswerReconciler.concludesNotStated(Map.of("text", "三年"), "本合同约定，如变更通知书未提及生效日期，按原合同第三条关于履行期限的约定执行。"));
+    }
+
+    @Test
+    @DisplayName("film round 3 #6：多条违约金条款准确汇总「双方均可能承担违约金」不误标需核对；臆测后果「否则，甲方可能承担违约责任」仍标")
+    void multiClausePenaltySummaryNotSpuriouslyFlagged() {
+        String q1 = "甲方逾期付款的，每逾期一日，应按逾期金额的万分之三向乙方支付违约金，但违约金总额不超过逾期金额的百分之十。";
+        String q2 = "一方未按本合同约定履行义务的，另一方有权书面通知其在十五日内纠正；逾期未纠正的，违约方应按本合同总价款的百分之五支付违约金。";
+        String q3 = "货物在乙方责任期间发生毁损、灭失的，乙方按货物发票价值赔偿，单票赔偿不超过人民币1,000,000元。";
+        String doc = "第六条 " + q1 + "\n第十二条 " + q2 + "\n第三条 " + q3 + "\n";
+        ExtractionColumn c = col("penalty", "违约金");
+        String ok = "{\"answers\":[{\"id\":\"penalty\",\"found\":true,"
+                + "\"value\":{\"text\":\"甲方逾期付款:每日万分之三,上限逾期金额10%;一般违约:合同总价款5%;货损赔偿:发票价值,单票上限1,000,000元\"},"
+                + "\"quotes\":[\"" + q1 + "\",\"" + q2 + "\",\"" + q3 + "\"],"
+                + "\"reason\":\"合同第六条约定甲方逾期付款违约金为每日万分之三、上限逾期金额10%；第十二条约定一般违约按合同总价款5%支付违约金；第三条约定乙方货损赔偿按发票价值、单票上限1,000,000元；双方均可能承担违约金。\","
+                + "\"support\":\"stated\"}]}";
+        AnswerReconciler.Candidate cand = AnswerReconciler.parseWindow(ok, List.of(c), 1, new QuoteVerifier(doc), "zh-CN")
+                .candidates().get("penalty");
+        assertNotNull(cand);
+        assertFalse(cand.doubtful(), "accurate multi-clause penalty summary should not be flagged needs-check");
+        // 引文没写的臆测后果（无逗号、带逗号、带主语）仍须标需核对
+        for (String spec : List.of("逾期不改否则可能承担违约责任。", "须经书面同意，否则，可能承担违约责任。", "须经书面同意，否则，甲方可能承担违约责任。")) {
+            String speculative = ok.replace("双方均可能承担违约金。", spec);
+            assertTrue(AnswerReconciler.parseWindow(speculative, List.of(c), 1, new QuoteVerifier(doc), "zh-CN")
+                    .candidates().get("penalty").doubtful(), spec);
+        }
+    }
 }

@@ -561,4 +561,6 @@ export default {
   "localOnlyNoticeMore": " e {count} in tutto",
   "localOnlyNoticeAction": "Attiva il backup cloud dei file",
   "localOnlyNoticeOk": "OK",
+  "notStartedUnsafe": "La Cronologia versioni di questo progetto non è partita: la cartella della cronologia contiene qualcosa che non può essere gestito automaticamente. Contatta l'assistenza.",
+  "notStartedRepairFailed": "La Cronologia versioni di questo progetto non è partita: l'attivazione automatica non è riuscita più volte. Prova il pulsante qui sotto o contatta l'assistenza.",
 }

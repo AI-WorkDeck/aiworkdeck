@@ -235,7 +235,12 @@ class WorkSessionServiceTest {
     @Test
     void endSessionRepairsUnbornRepositoryBeforeCreatingWorkSession() throws Exception {
         repoSvc.deleteRepository(7L);
-        repoSvc.initEmptyForReceive(7L);
+        // An interrupted first init (dev-board#2536): layout, no branch. (The repository waiting for a first push is
+        // never given a commit; RepoRepairSafetyTest covers that.)
+        try (var half = new org.eclipse.jgit.storage.file.FileRepositoryBuilder()
+                .setGitDir(repoSvc.gitDir(7L).toFile()).setWorkTree(repoSvc.workTree(7L).toFile()).build()) {
+            half.create(true);
+        }
         assertNull(repoSvc.resolveRef(7L, "HEAD"));
         Files.writeString(root.resolve("projects/7/合同.txt"), "首次提交保留当前文件");
 

@@ -154,6 +154,7 @@
   "panel.setup.questions": "Fragen",
   "panel.setup.est": "{n} Dateien · {c} Spalten · ca. {calls} KI-Aufrufe, ca. {cost}, ca. {min} Min.",
   "panel.setup.estCostLater": "{n} Dateien · {c} Spalten · ca. {calls} KI-Aufrufe, ca. {min} Min. · die Kostenschätzung erscheint nach dem Start",
+  "panel.setup.estLoading": "{n} Dateien · {c} Spalten · ca. {calls} KI-Aufrufe, ca. {min} Min. · Kosten werden geschätzt…",
   "panel.setup.estNone": "Wählen Sie zuerst Dateien, dann Fragen",
   "panel.table.defaultName": "Prüftabelle {n}",
   "panel.table.migratedName": "Prüftabelle (übernommen)",

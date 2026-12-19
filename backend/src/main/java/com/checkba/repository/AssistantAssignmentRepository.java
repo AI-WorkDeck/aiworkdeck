@@ -42,6 +42,21 @@ public interface AssistantAssignmentRepository extends JpaRepository<AssistantAs
             + "where a.id=:id and a.state='ACTIVE'")
     int pauseIfActive(@Param("id") Long id, @Param("reason") String reason, @Param("now") LocalDateTime now);
 
+    /**
+     * 引擎一步出错（复审 15 F15-2）：连续出错次数加一，记下次再试的时间。只改仍是 ACTIVE 的；不动版本号（不是律师改的内容，
+     * 不该让律师手里的修改落空）。
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
+    @Query("update AssistantAssignment a set a.failureCount=coalesce(a.failureCount, 0) + 1, a.failureRetryAt=:retry "
+            + "where a.id=:id and a.state='ACTIVE'")
+    int noteStepFailure(@Param("id") Long id, @Param("retry") LocalDateTime retry);
+
+    /** 引擎这一步成功了：清掉连续出错的记录。 */
+    @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
+    @Query("update AssistantAssignment a set a.failureCount=null, a.failureRetryAt=null "
+            + "where a.id=:id and (a.failureCount is not null or a.failureRetryAt is not null)")
+    int clearStepFailures(@Param("id") Long id);
+
     /** 新的月份自动恢复：只恢复仍因上限暂停的。 */
     @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
     @Query("update AssistantAssignment a set a.state='ACTIVE', a.pausedReason=null, a.pausedAt=null, "
@@ -62,7 +77,8 @@ public interface AssistantAssignmentRepository extends JpaRepository<AssistantAs
     @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
     @Query("update AssistantAssignment a set a.instruction=:#{#x.instruction}, a.capCents=:#{#x.capCents}, "
             + "a.state=:#{#x.state}, a.pausedReason=:#{#x.pausedReason}, a.pausedAt=:#{#x.pausedAt}, "
-            + "a.nextFireAt=:#{#x.nextFireAt}, a.activatedAt=:#{#x.activatedAt}, a.modelId=:#{#x.modelId}, a.updatedAt=:now, a.version=coalesce(a.version, 0) + 1 "
+            + "a.nextFireAt=:#{#x.nextFireAt}, a.activatedAt=:#{#x.activatedAt}, a.modelId=:#{#x.modelId}, "
+            + "a.failureCount=:#{#x.failureCount}, a.failureRetryAt=:#{#x.failureRetryAt}, a.updatedAt=:now, a.version=coalesce(a.version, 0) + 1 "
             + "where a.id=:#{#x.id} and a.state<>'DELETED' and coalesce(a.version, 0)=:expected")
     int saveIfUnchanged(@Param("x") AssistantAssignment changed, @Param("expected") long expectedVersion,
                         @Param("now") LocalDateTime now);

@@ -71,4 +71,7 @@ public interface AssistantAssignmentRunRepository extends JpaRepository<Assistan
     @Query("update AssistantAssignmentRun r set r.standInMicros=:micros, r.standInCurrency=:currency "
             + "where r.id=:id and r.standInMicros is null")
     int freezeStandIn(@Param("id") Long runId, @Param("micros") Long micros, @Param("currency") String currency);
+
+    /** 这条会话对应的运行（一次运行一个会话）。 */
+    java.util.Optional<AssistantAssignmentRun> findFirstByConversationIdOrderByIdDesc(String conversationId);
 }

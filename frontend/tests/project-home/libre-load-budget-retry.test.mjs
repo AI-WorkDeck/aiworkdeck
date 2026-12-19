@@ -66,7 +66,7 @@ function makeVm(exec, fileSize = 4096) {
     _endpointUp: true,
     emitted: [], calls: [], remounts: 0,
     $emit(ev, arg) { this.emitted.push([ev, arg]) },
-    appendLog() {}, startBootTrickle() {}, logLoadFailure() {}, initEvidence() {},
+    appendLog() {}, startBootTrickle() {}, logLoadFailure() {}, logLoadEvent() {}, initEvidence() {},
     fetchDocumentBytes: async () => new ArrayBuffer(fileSize),
     executor: { executeCommand: (action, params, opts) => {
       vm.calls.push({ action, params, opts })
@@ -334,4 +334,64 @@ test('带密码的旧格式（O14b）：输对密码后引擎拿到解开的 .xl
   assert.ok(takeHandedOffSession(99), '副本的编辑器拿到会话，不再问密码')
   assert.equal(takeHandedOffSession(99), null, '会话只交一次')
   assert.deepEqual(globalThis.__emits.at(-1), ['awd:open-evidence-target', { fileId: 99 }])
+})
+
+// ---- dev-board#2545：只读预览显示时，卡住/打不开也要有出路 ----
+// 预览一出来，加载卡片（「一直卡着？点此重试」所在处）整块藏起；以前预览条上只有进度和文字，
+// 装载永远不回时用户只能干等或关标签。现在预览条在「卡住」与「打不开」两态都给「重新加载」。
+test('预览条上的「重新加载」：卡住或判定打不开时出现，其余情况不出现', () => {
+  const visible = (s) => OPTIONS.computed.stripReloadVisible.call({
+    previewReady: true, noWebGL: false, chromeInitFailed: false, stuck: false, openFailed: false, openFailCode: '', ...s })
+  assert.equal(visible({}), false, '正常加载中不出按钮')
+  assert.equal(visible({ stuck: true }), true, '同一阶段 30s 无进展：给出路')
+  assert.equal(visible({ openFailed: true, openFailCode: 'EDITOR_LOAD_TIMEOUT' }), true, '重启重装后仍无响应：给出路')
+  assert.equal(visible({ openFailed: true, openFailCode: 'DOC_ENCRYPTED', stuck: true }), false, '等密码的文件不给重启')
+  assert.equal(visible({ previewReady: false, stuck: true }), false, '没有预览时出路在加载卡片上，不重复')
+  assert.equal(visible({ noWebGL: true, stuck: true }), false, '没有 WebGL：重启没有意义')
+  // 模板接线：按钮真的绑在这个判据和 retryLoad 上
+  assert.match(SRC, /<view v-if="stripReloadVisible" class="libre-loading-retry libre-strip-reload" @click="retryLoad">/)
+})
+
+test('卡住满 30s：亮出出路并打一行带文件类型/大小/耗时的日志（只打一次）', (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 1_000_000 })
+  const logs = []
+  t.mock.method(console, 'log', (...a) => { logs.push(a) })
+  const vm = makeVm(() => new Promise(() => {}), 2 * 1024 * 1024)
+  vm.isError = false
+  vm.startBootTrickle = METHODS.startBootTrickle.bind(vm)
+  vm.logLoadEvent = METHODS.logLoadEvent.bind(vm)
+  vm._loadStartedAt = 1_000_000
+  vm._loadInFlight = {}
+  vm._stageChangedAt = 1_000_000
+  vm.startBootTrickle()
+  t.mock.timers.tick(29_600)
+  assert.equal(vm.stuck, false, '30s 之内不打扰')
+  t.mock.timers.tick(800)
+  assert.equal(vm.stuck, true)
+  t.mock.timers.tick(4_000)
+  const stalled = logs.filter((a) => a[0] === '[libre-editor] doc-load-stalled')
+  assert.equal(stalled.length, 1)
+  const rec = JSON.parse(stalled[0][1])
+  assert.equal(rec.fileType, 'docx')
+  assert.equal(rec.fileSize, 2 * 1024 * 1024)
+  assert.equal(rec.loadInFlight, true)
+  assert.ok(rec.elapsedMs >= 30_000, 'elapsedMs=' + rec.elapsedMs)
+  clearInterval(vm._bootTimer)
+})
+
+test('装载在途时点「重新加载」：只重建本实例的引擎、记一行日志，不导出不保存', async (t) => {
+  const logs = []
+  t.mock.method(console, 'log', (...a) => { logs.push(a) })
+  const hang = deferred()
+  const vm = makeVm(() => hang.promise)
+  vm.logLoadEvent = METHODS.logLoadEvent.bind(vm)
+  vm.finishDocLoad()
+  await tick(); await tick()
+  vm.stuck = true
+  vm.retryLoad()
+  await tick()
+  assert.equal(vm.remounts, 1)
+  assert.equal(logs.filter((a) => a[0] === '[libre-editor] doc-load-reload').length, 1)
+  assert.equal(vm.calls.filter((c) => c.action === 'export_document').length, 0, '卡住的文档一个字节都不导出')
+  assert.equal(vm.stuck, false)
 })

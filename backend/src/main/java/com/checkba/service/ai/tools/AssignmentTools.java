@@ -119,7 +119,7 @@ public class AssignmentTools implements AgentToolComponent {
             + "每次运行只读文件、把结果存成新文件，不改原文件。"
             + "不要在文字里请用户确认：设立前会自动弹出确认卡。"
             + "title 与 instruction 用用户的语言写；instruction 尽量照用户原话只写每次做什么，一句话，不重复触发条件，不加括号补充，不加用户没要求的步骤。")
-    @ToolMeta(displayName = "交办", category = "task", access = ToolMeta.Access.WRITE, confirm = true)
+    @ToolMeta(displayName = "设置交办", category = "task", access = ToolMeta.Access.WRITE, confirm = true)
     public String create_assignment(
             @P("简短标题，一个完整的短语，16 个汉字以内（英文约 40 个字符以内），如「新文件摘要与风险清单」；宁可换个说法也不要从词中间截断，不要写成「新文件摘要与风险」这样说了一半的标题") String title,
             @P("每次做什么，尽量照用户原话，一句话、40 字以内，如用户说「以后对方每发来新文件，先出摘要和风险清单」就写「先出摘要和风险清单」。不写何时触发（「每发来新文件时」「每周一」由 triggerType 表达），不加括号补充说明，不添加用户没说的步骤（例如不要加「再按用户指令做进一步处理」）") String instruction,
@@ -168,20 +168,25 @@ public class AssignmentTools implements AgentToolComponent {
      * 不让模型自由发挥成「系统会自动生成」「这条规则」之类。
      */
     static String confirmationReply(AssistantAssignment created) {
+        // 交给模型照抄的这句话里不放任何引号（dev-board#2509 F）：模型重打一遍会把弯引号改成直引号
         String what = created.getInstruction() == null ? "" : created.getInstruction().strip()
+                .replaceAll(QUOTES, "")
                 .replaceAll("[。．.！!；;，,、：:\\s]+$", "");
         boolean newFile = AssistantAssignment.NEW_FILE.equals(created.getTriggerType());
         String sentenceZh = "交办已设好：" + (newFile ? "以后每有新文件进入本项目，" : AssignmentTexts.when(created) + "，")
-                + "我" + what + "，存成新文件，并在消息中心提醒你。可在上方“交办”里暂停、修改或删除。";
+                + "我" + what + "，存成新文件，并在消息中心提醒你。可在上方的交办列表里暂停、修改或删除。";
         String sentenceEn = "Standing instruction set: " + (newFile ? "from now on, whenever a new file arrives in this project, "
                 : lowerFirst(AssignmentTexts.when(created)) + ", ") + "I will " + what
                 + ", save the result as a new file and let you know in the message center. "
-                + "You can pause, edit or delete it under Standing instructions at the top.";
+                + "You can pause, edit or delete it in the standing instructions list above.";
         return LangText.of(
                 "回复用户时只说下面这句话，一字不改，不要增减内容，不要说「系统」「规则」或「机器人」：\n" + sentenceZh,
                 "Reply to the user with exactly the sentence below, unchanged, adding nothing; never say \"system\", \"rule\" or \"bot\":\n"
                         + sentenceEn);
     }
+
+    /** 交给模型照抄的句子里去掉的引号：中英文单双引号、直角引号、书名号不算（文件名要用）。 */
+    static final String QUOTES = "[\"'“”‘’「」『』]";
 
     private static String lowerFirst(String s) {
         return s == null || s.isEmpty() ? "" : Character.toLowerCase(s.charAt(0)) + s.substring(1);

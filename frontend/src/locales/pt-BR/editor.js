@@ -198,6 +198,8 @@ export default {
     "copySavedPlain": "Salvo como {name}",
   },
   "retryLoad": "Travou? Toque para tentar novamente",
+  "loadStalled": "A abertura está demorando mais que o normal. Você pode recarregar o editor; o arquivo não será alterado.",
+  "reloadEditor": "Recarregar",
   "bootFailedHint": "Falha ao iniciar o motor de documentos: {reason}. A rede ou um firewall corporativo pode estar bloqueando os arquivos do motor; verifique a conexão e tente novamente.",
   "review": {
     "revTab": "Revisões",

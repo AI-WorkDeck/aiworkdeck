@@ -561,4 +561,6 @@ export default {
   "localOnlyNoticeMore": "等 {count} 份",
   "localOnlyNoticeAction": "開啟檔案雲端備份",
   "localOnlyNoticeOk": "知道了",
+  "notStartedUnsafe": "這個專案的版本記錄沒有開始：版本庫裡有無法自動處理的內容，請聯絡支援。",
+  "notStartedRepairFailed": "這個專案的版本記錄沒有開始：自動開啟多次沒有成功，可以點下面的按鈕再試，或聯絡支援。",
 }

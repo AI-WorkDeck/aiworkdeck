@@ -4,6 +4,7 @@ package com.checkba;
 
 import com.checkba.service.ai.tools.WebTools;
 import com.checkba.version.ProjectRepoService;
+import com.checkba.version.RepoState;
 import com.checkba.version.WorkSessionService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -92,11 +93,23 @@ class ProjectExitFlowIntegrationTest {
         untouchedProject.setUpdatedAt(java.time.LocalDateTime.now().minusDays(1));
         projectRepository.save(untouchedProject);
 
+        // An interrupted first init (dev-board#2536): the repository layout exists, the main branch does not.
         sessions.runLocked(changedId, () -> {
             repos.deleteRepository(changedId);
-            repos.initEmptyForReceive(changedId);
+            try (var half = new org.eclipse.jgit.storage.file.FileRepositoryBuilder()
+                    .setGitDir(repos.gitDir(changedId).toFile()).setWorkTree(changedRoot.toFile()).build()) {
+                half.create(true);
+            } catch (java.io.IOException e) {
+                throw new IllegalStateException(e);
+            }
         });
+        assertEquals(RepoState.Kind.INCOMPLETE_EMPTY, repos.repoState(changedId));
+        // The next change signal completes it in place (auto-enable runs on the executor).
         sessions.onChangeSignal(changedId, userId, "QA");
+        long deadline = System.currentTimeMillis() + 30_000;
+        while (!repos.isInitialized(changedId) && System.currentTimeMillis() < deadline) Thread.sleep(50);
+        assertTrue(repos.isInitialized(changedId), "the interrupted init must be completed");
+        sessions.runLocked(changedId, () -> { });   // init has fully returned
         Files.writeString(changedRoot.resolve("note.txt"), "current content");
 
         JsonNode scope = request("GET", "/api/projects/exit-projects", null);

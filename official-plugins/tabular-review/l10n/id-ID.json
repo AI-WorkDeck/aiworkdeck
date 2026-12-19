@@ -154,6 +154,7 @@
   "panel.setup.questions": "Pertanyaan",
   "panel.setup.est": "{n} file · {c} kolom · sekitar {calls} panggilan AI, sekitar {cost}, sekitar {min} menit",
   "panel.setup.estCostLater": "{n} file · {c} kolom · sekitar {calls} panggilan AI, sekitar {min} menit · perkiraan biaya muncul setelah proses dimulai",
+  "panel.setup.estLoading": "{n} file · {c} kolom · sekitar {calls} panggilan AI, sekitar {min} menit · memperkirakan biaya…",
   "panel.setup.estNone": "Pilih file terlebih dahulu, lalu pertanyaan",
   "panel.table.defaultName": "Tabel tinjauan {n}",
   "panel.table.migratedName": "Tabel tinjauan (dimigrasikan)",

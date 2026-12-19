@@ -198,6 +198,8 @@ export default {
     "copySavedPlain": "{name}(으)로 저장됨",
   },
   "retryLoad": "멈춰 있나요? 탭하여 다시 시도",
+  "loadStalled": "평소보다 여는 데 시간이 오래 걸리고 있습니다. 편집기를 다시 불러올 수 있으며 파일은 변경되지 않습니다.",
+  "reloadEditor": "다시 불러오기",
   "bootFailedHint": "문서 엔진 시작 실패: {reason}. 네트워크나 사내 방화벽이 엔진 파일을 차단했을 수 있으니 연결을 확인한 후 다시 시도해 주세요.",
   "review": {
     "revTab": "변경 내용",

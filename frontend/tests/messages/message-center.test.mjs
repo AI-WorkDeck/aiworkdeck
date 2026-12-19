@@ -20,7 +20,7 @@ const script = source.script.content.replace(/^import .*$/gm, '').replace('expor
 const tick = async () => { await new Promise(resolve => setImmediate(resolve)); await Vue.nextTick() }
 const deferred = () => { let resolve, reject; const promise = new Promise((yes,no) => { resolve = yes; reject = no }); return { promise, resolve, reject } }
 const conv = (extra = {}) => ({id:'c1',title:'测试项目群',type:'GROUP',role:'OWNER',unreadCount:2,...extra})
-async function mount(t, { conversations = [conv()], notices = [], override, selfId = 7, projectId = null, inviteProject = null, activeFileIds = [], openProjects = null, openTarget = null, accountLinked = false } = {}) {
+async function mount(t, { conversations = [conv()], notices = [], override, selfId = 7, projectId = null, inviteProject = null, activeFileIds = [], openProjects = null, openTarget = null, accountLinked = false, startWhereNeeded = false, viewState = null } = {}) {
   let identity = 'account-one'; const calls = [], targets = [], events = new Map(), state = { messages: [], status: null, conversations, notices }
   const request = async (action, params, project) => {
     calls.push({action,params:structuredClone(params),project})
@@ -42,7 +42,7 @@ async function mount(t, { conversations = [conv()], notices = [], override, self
   const uni = { $on(name,callback){events.set(name,callback)},$off(name){events.delete(name)},$emit(){} }
   const options = new Function('MessageConversationPane','messageCenterRequest','messageCenterIdentity','normalizeMessageTarget','requireAccount','ACCOUNT_CHANGED_EVENT','uni','mentionsAssistant','AssignmentEntryDetail','isFailedAssignmentNotice','assignmentTriggerLabel',script)(Child,request,()=>identity,normalizeMessageTarget,async()=>false,'account-changed',uni,mentionsAssistant,{ props:['notice','opening','canOpenAssignments'], template:'<div class="aed-stub">{{ notice.title }}</div>' },isFailedAssignmentNotice,assignmentTriggerLabel)
   let vm; const host=document.createElement('div');document.body.append(host)
-  const app=Vue.createApp({render:()=>Vue.h({...options,template:source.template.content},{currentProjectId:projectId,activeFileIds,inviteProject,openProjects,accountLinked,openTarget:openTarget||(async(...args)=>targets.push(args)),ref:value=>vm=value})})
+  const app=Vue.createApp({render:()=>Vue.h({...options,template:source.template.content},{currentProjectId:projectId,activeFileIds,inviteProject,openProjects,accountLinked,startWhereNeeded,viewState,openTarget:openTarget||(async(...args)=>targets.push(args)),ref:value=>vm=value})})
   app.config.globalProperties.$t=(key,args)=>{let result=zh[key.split('.').at(-1)]||key; for(const[k,v]of Object.entries(args||{}))result=result.replace(`{${k}}`,v);return result}
   app.mount(host);t.after(()=>{app.unmount();host.remove()});await tick();clearInterval(vm._poll)
   return {host,vm,calls,targets,state,accountChanged(){identity='account-two';events.get('account-changed')()},request}
@@ -308,4 +308,15 @@ test('signed out, or an expired credential: the red error and 连接账号 stay'
   assert.ok(box.textContent.includes(error));assert.equal(box.querySelectorAll('button').length,2)
   assert.equal(f.host.querySelector('.cloud-quiet'),null)
  }
+})
+
+// Round 1 (s1 #13): opened from the avatar badge, the center landed on an empty 对话 while the entry sat under 待处理.
+test('opened from the badge, a fresh center starts on 待处理 when it has items; otherwise it stays where it was',async t=>{
+ const entry={id:'local:assignment:9',sourceId:'assignment',title:'答辩状摘要',body:'已出摘要',sourceName:'交办',actionState:'pending',target:{kind:'assignment',projectId:3,recordId:9}}
+ const f=await mount(t,{conversations:[conv({unreadCount:0})],notices:[entry],startWhereNeeded:true,override:(action,params,state)=>action==='list'?{conversations:structuredClone(state.conversations),notifications:structuredClone(state.notices),counts:{unreadMessages:0,unreadNotifications:1,pending:1},projects:[]}:undefined})
+ assert.equal(f.vm.category,'pending')
+ const plain=await mount(t,{conversations:[conv({unreadCount:0})],notices:[entry],override:(action,params,state)=>action==='list'?{conversations:structuredClone(state.conversations),notifications:structuredClone(state.notices),counts:{unreadMessages:0,unreadNotifications:1,pending:1},projects:[]}:undefined})
+ assert.equal(plain.vm.category,'conversations','opened another way it starts as before')
+ const kept=await mount(t,{conversations:[conv({unreadCount:0})],notices:[entry],startWhereNeeded:true,viewState:{messageCenterView:{category:'notifications',projectKey:'',search:'',selection:'',identity:'account-one',projectId:''}},override:(action,params,state)=>action==='list'?{conversations:structuredClone(state.conversations),notifications:structuredClone(state.notices),counts:{unreadMessages:0,unreadNotifications:1,pending:1},projects:[]}:undefined})
+ assert.equal(kept.vm.category,'notifications','a tab the lawyer chose is kept')
 })

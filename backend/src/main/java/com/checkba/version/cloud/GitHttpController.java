@@ -275,7 +275,7 @@ public class GitHttpController {
      */
     private boolean ensureRepoAvailable(RepoTarget target) {
         if (target.projectId() != null) {
-            return repoService.isInitialized(target.projectId());
+            return repoService.repositoryExists(target.projectId()); // the empty receive target has no branch yet
         }
         String repoKey = target.memoryRealm().repoKey();
         if (!memoryRepoService.isInitialized(repoKey)) {

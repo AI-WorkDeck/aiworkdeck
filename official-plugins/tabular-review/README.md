@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 
-# 表格审阅（tabular-review）0.2.2
+# 表格审阅（tabular-review）0.2.3
 
 一组文件 × 一组问题 → 一张审阅表。宿主把每份文件全文读完、按列作答并逐字核验引文；插件只负责表格、核对与导出。
 

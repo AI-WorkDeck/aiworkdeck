@@ -154,6 +154,7 @@
   "panel.setup.questions": "Ερωτήσεις",
   "panel.setup.est": "{n} αρχεία · {c} στήλες · περίπου {calls} κλήσεις ΤΝ, περίπου {cost}, περίπου {min} λεπτά",
   "panel.setup.estCostLater": "{n} αρχεία · {c} στήλες · περίπου {calls} κλήσεις ΤΝ, περίπου {min} λεπτά · η εκτίμηση κόστους εμφανίζεται μόλις ξεκινήσει η εκτέλεση",
+  "panel.setup.estLoading": "{n} αρχεία · {c} στήλες · περίπου {calls} κλήσεις ΤΝ, περίπου {min} λεπτά · εκτίμηση κόστους…",
   "panel.setup.estNone": "Επιλέξτε πρώτα αρχεία και μετά ερωτήσεις",
   "panel.table.defaultName": "Πίνακας ελέγχου {n}",
   "panel.table.migratedName": "Πίνακας ελέγχου (μεταφέρθηκε)",

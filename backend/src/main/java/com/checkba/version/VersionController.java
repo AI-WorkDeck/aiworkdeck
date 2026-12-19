@@ -189,6 +189,9 @@ public class VersionController {
             // 才谈得上「知情之后决定要不要关」。
             data.put("repoSizeBytes", repoService.repoSizeBytes(projectId));
         } else {
+            // dev-board#2536: an interrupted first init is completed when the project is opened (asynchronously,
+            // through the auto-enable gates and their backoff). notStartedReason: UNSAFE / REPAIR_FAILED / null.
+            data.put("notStartedReason", lifecycleService == null ? null : lifecycleService.requestRepair(projectId, viewerId));
             data.put("working", false);
             data.put("changedCount", 0);
             data.put("pendingRecovery", false);
@@ -339,7 +342,8 @@ public class VersionController {
         lifecycleService.clearOptOut(projectId);
         sessionService.enableVersionRecording(projectId, userName(userId), email(projectId, userId));
         trackOp("enable");
-        return ok(Map.of("enabled", true));
+        // The true state (dev-board#2536): a repository waiting for its first push stays "not enabled".
+        return ok(Map.of("enabled", repoService.isInitialized(projectId)));
     }
 
     /**

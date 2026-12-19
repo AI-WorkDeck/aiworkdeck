@@ -147,7 +147,7 @@ public final class AnswerReconciler {
      * 答案里说某条款「隐含」「实质上」「可能构成」「推定」如何，或者自己补了引文没有的猜测（「通常为」「应为」「根据上下文」）：
      * 引文没有直接写明（film #16 的「否则可能构成违约」，film round 2 #10 的「仲裁地未明确，但通常为……」）。
      */
-    private static final Pattern IMPLIED = Pattern.compile("隐含|暗含|实质上|言下之意|可能(构成|视为|被视为|属于|承担|产生|被认定)|或许(?!可)|推定|推测|似乎"
+    private static final Pattern IMPLIED = Pattern.compile("隐含|暗含|实质上|言下之意|可能(构成|视为|被视为|属于|产生|被认定)|(否则|不然)[，,]?[^，。；,;]{0,4}可能承担|或许(?!可)|推定|推测|似乎"
                     + "|通常(为|是|在)|一般(为|是)|(但|则|故|即)应(为|是)|根据上下文|结合上下文|按惯例|依惯例"
                     + "|\\bimpli(ed|es|citly)\\b|\\bin substance\\b|\\bmay\\s+(constitute|amount\\s+to|be\\s+(treated|deemed|considered))\\b"
                     + "|\\blikely\\b|\\bpresumabl|\\b(typically|usually|normally)\\b|\\bfrom (the )?context\\b",
@@ -344,16 +344,16 @@ public final class AnswerReconciler {
     private static final Pattern NOT_STATED_REASON = Pattern.compile(
             "(按|视为|视作|当作|作为)(本(合同|协议|文件))?(未约定|未提及|没有约定|未作约定)(处理)?|作(未约定|未提及)处理"
                     + "|(故|因此|所以|应)(答|按|视为)?(本(合同|协议|文件))?(未约定|未提及|没有约定|未作约定)(处理)?[。.]?\\s*$"
-                    // 「不是合同期限」「非合同条款」：只认句末的结论，「非本协议约定的用途」「不属于本合同约定的服务范围」是正面答案
-                    + "|(不|并非|(?<!除)非)(视为|属于|是|构成|作为)?(本)?(合同|协议)(的)?(期限|条款)(?=[，。；,;.\\s]|$)"
-                    // 文件只是引用、转述了别的合同的条款（判决书、函件，film #17）：不是它自己的约定。
+                    // 「不是合同期限」「非合同条款」「不是本文件（判决书）的条款」：只认句末结论，「非本协议约定的用途」「不属于本合同约定的服务范围」是正面答案
+                    + "|(不|并非|(?<!除)非)(视为|属于|是|构成|作为)?(本)?(合同|协议|文件|判决书?|裁定书?|裁决书?|调解书|决定书|起诉状|答辩状|律师函|函件|信函|通知书|证书|会议纪要|邮件)(?:（[^）]{1,16}）|\\([^)]{1,16}\\))?(本身)?(的)?(期限|条款)(?=[，。；,;.\\s]|$)"
+                    // 文件只是引用、引述、转述了别的合同的条款（判决书、函件，film #17 / film r3 #4）：不是它自己的约定。
                     // 主语须是判决书、函件这类非合同文件——补充协议、工作说明书援引主合同条款是它自己的约定
                     + "|(判决书?|裁定书?|裁决书?|调解书|决定书|起诉状|答辩状|律师函|函件|信函|通知书|证书|会议纪要|邮件)[^。；;，,]{0,8}"
-                    + "(引用|援引|转述|提及|复述)(了)?[^。；;]{0,16}(合同|协议)[^。；;]{0,8}(条款|约定)"
+                    + "(引用|引述|援引|转述|提及|复述|述及)(了)?[^。；;，,]{0,24}(合同|协议)[^。；;，,]{0,16}(条款|约定)"
                     + "|\\b(letter|judge?ment|ruling|award|notice|certificate|e-?mail|memo(randum)?|complaint|pleading|minutes)\\b[^.;]{0,20}"
                     + "\\b(quotes?|quoting|cites?|citing|refers?\\s+to|mentions?)\\s+(the|a|another|an)\\s+[^.;]{0,30}(contract|agreement)('s)?\\s+[^.;]{0,20}(clause|provision)"
                     + "|found\\s*[:=：]\\s*false"
-                    + "|\\bnot\\s+(a|the)\\s+(contract|agreement)('s)?\\s+(term|provision|clause)"
+                    + "|\\bnot\\s+(a|the|this)\\s+(contract|agreement|document|judge?ment|ruling|award|letter|notice|certificate|minutes)('s)?\\s+(own\\s+)?(term|provision|clause)"
                     + "|(treat(ed)?|count(ed)?|regard(ed)?|answer(ed)?)\\s+(it\\s+)?as\\s+(not\\s+(stated|specified|provided|addressed)|absent|silent|none)"
                     + "|\\b(so|therefore|hence|thus)\\b[^.;。；]{0,40}\\b(not\\s+(stated|specified|provided|addressed)|no\\s+such\\s+(clause|provision|term))",
             Pattern.CASE_INSENSITIVE);

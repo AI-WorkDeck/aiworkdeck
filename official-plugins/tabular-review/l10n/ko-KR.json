@@ -154,6 +154,7 @@
   "panel.setup.questions": "질문",
   "panel.setup.est": "파일 {n}개 · 열 {c}개 · AI 호출 약 {calls}회, 약 {cost}, 약 {min}분",
   "panel.setup.estCostLater": "파일 {n}개 · 열 {c}개 · AI 호출 약 {calls}회, 약 {min}분 · 예상 비용은 실행을 시작하면 표시됩니다",
+  "panel.setup.estLoading": "파일 {n}개 · 열 {c}개 · AI 호출 약 {calls}회, 약 {min}분 · 예상 비용 계산 중…",
   "panel.setup.estNone": "파일을 먼저 고른 다음 질문을 고르세요",
   "panel.table.defaultName": "검토 표 {n}",
   "panel.table.migratedName": "검토 표(이전됨)",

@@ -132,15 +132,15 @@ class AgentOrchestratorNoEditTurnTest {
         when(parser.containsToolCall(any())).thenReturn(false);
 
         checkpoints = mock(DocumentCheckpointService.class);
-        orchestrator = build(checkpoints);
+        orchestrator = build(checkpoints, mock(EditorBridgeService.class));
     }
 
-    private AgentOrchestrator build(DocumentCheckpointService checkpointService) {
+    private AgentOrchestrator build(DocumentCheckpointService checkpointService, EditorBridgeService bridge) {
         AiContextProperties contextProperties = new AiContextProperties();
         return new AgentOrchestrator(
                 chatModelFactory, messageService, sse, mock(TokenUsageService.class), assembler,
                 toolRegistry, skillRouter, parser, mock(MemoryPipelineService.class),
-                mock(ProjectFileService.class), mock(EditorBridgeService.class),
+                mock(ProjectFileService.class), bridge,
                 mock(ConversationFileChangeService.class), mock(TodoListService.class),
                 checkpointService, new AgentRunStateService(
                         mock(com.checkba.repository.AgentRunRecordRepository.class),
@@ -298,11 +298,22 @@ class AgentOrchestratorNoEditTurnTest {
         com.checkba.storage.StorageService storage = mock(com.checkba.storage.StorageService.class);
         when(factory.getStorageService()).thenReturn(storage);
         when(storage.load(anyString())).thenReturn(new org.springframework.core.io.ByteArrayResource("原稿".getBytes()));
+        // 编辑器指令按线程上的当前会话寻址（EditorBridgeService 的 ThreadLocal）：没设就回「No active conversation」，
+        // 与真机一致（dev-board#2531 真机复测：确认后的重放跑在 runLoop 设会话之前，prepare 阶段就失败）
+        ThreadLocal<String> current = new ThreadLocal<>();
         EditorBridgeService bridge = mock(EditorBridgeService.class);
-        when(bridge.executeEditorCommand(eq("doc_checkpoint_restore"), any())).thenReturn("{\"success\":true}");
+        doAnswer(inv -> { current.set(inv.getArgument(0)); return null; }).when(bridge).setCurrentConversationId(any());
+        doAnswer(inv -> { current.remove(); return null; }).when(bridge).clearCurrentConversationId();
+        when(bridge.getCurrentConversationId()).thenAnswer(inv -> current.get());
+        List<String> addressed = new CopyOnWriteArrayList<>();
+        when(bridge.executeEditorCommand(eq("doc_checkpoint_restore"), any())).thenAnswer(inv -> {
+            addressed.add(String.valueOf(current.get()));
+            return current.get() == null
+                    ? "{\"error\": \"No active conversation. Please ensure a document is open.\"}" : "{\"success\":true}";
+        });
         DocumentCheckpointService real = new DocumentCheckpointService(files, factory, bridge,
                 new com.fasterxml.jackson.databind.ObjectMapper());
-        orchestrator = build(real);
+        orchestrator = build(real, bridge);
         List<String> results = new CopyOnWriteArrayList<>();
         when(toolRegistry.execute(eq("doc_restore_checkpoint"), any(), any())).thenAnswer(inv -> {
             String out = real.restore("conv-real");
@@ -321,6 +332,7 @@ class AgentOrchestratorNoEditTurnTest {
         assertTrue(results.get(0).startsWith("已将《02-技术许可协议（草稿）.docx》恢复"), results.get(0));
         verify(storage).save(eq("projects/1/02.docx"), any());
         assertFalse(real.hasCheckpoint("conv-real"), "恢复成功后清快照，「撤销本次 AI 修改」不会再写回一次");
+        assertTrue(!addressed.isEmpty() && addressed.stream().allMatch("conv-real"::equals), "编辑器指令发给本会话：" + addressed);
     }
 
     @Test

@@ -198,6 +198,8 @@ export default {
     "copySavedPlain": "已另存為 {name}",
   },
   "retryLoad": "一直卡著？點此重試",
+  "loadStalled": "開啟時間比平常長。可以重新載入編輯器，檔案不會被變更。",
+  "reloadEditor": "重新載入",
   "bootFailedHint": "文件引擎啟動失敗：{reason}。可能是網路或公司防火牆攔截了引擎資源，請檢查網路後重試。",
   "review": {
     "revTab": "修訂",

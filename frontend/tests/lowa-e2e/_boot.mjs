@@ -148,5 +148,85 @@ export async function openEditor(browser, { clipboard = true, viewport, query = 
     throw e
   } finally { clearTimeout(timer) }
   console.log('engine ready in ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s')
+  await watchPage(page, consoleTail)
   return page
+}
+
+// ---------- stall watchdog (dev-board#2538) ----------
+// A page.evaluate that never returns used to surface only as puppeteer's
+// "Runtime.callFunctionOn timed out" after protocolTimeout (600 s), with no word on which call hung or why.
+// Every executor action has its own budget of at most 180 s (libreofficeExecutorClient ACTION_BUDGET_MS),
+// so an evaluate still open well past that means the page itself stopped: its main thread is blocked, or the
+// renderer died. The watchdog logs, once per call that runs longer than LOWA_STALL_MS (default 60 s): the call
+// (action name and parameters, or function source), how long it has run, whether the page main thread still
+// answers, a renderer crash if there is one, and the page's last console lines. It never touches the engine's worker
+// targets (a CDP call to em-pthread_2 kills the renderer, see doc-editor.md). It only reports; the call keeps
+// running and fails as before. LOWA_STALL_MS=0 turns it off.
+export const STALL_MS = Number(process.env.LOWA_STALL_MS || 60000)
+const stamp = () => new Date().toISOString().slice(11, 23)
+function describeCall(args) {
+  const [fn, ...rest] = args
+  const src = typeof fn === 'function' ? fn.toString() : String(fn)
+  const action = typeof rest[0] === 'string' ? rest[0] : ''
+  const body = src.replace(/\s+/g, ' ').slice(0, 120)
+  const params = rest.slice(action ? 1 : 0).map((a) => { try { return JSON.stringify(a) } catch { return String(a) } })
+    .map((t) => (t && t.length > 80 ? t.slice(0, 80) + '…(' + t.length + ' chars)' : t)).join(', ')
+  return (action ? 'action=' + action + ' ' : '') + (params ? 'params=' + params + ' ' : '') + 'fn=' + body
+}
+const within = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('no answer in ' + ms + ' ms')), ms).unref())])
+
+// Past this the call has outlived every executor budget: a page still blocked then is stuck, not slow.
+const STUCK_MS = Math.max(STALL_MS, 200000)
+async function mainThreadAnswers(session) {
+  try { await within(session.send('Runtime.evaluate', { expression: '1', returnByValue: true }), 5000); return 'yes' }
+  catch (e) { return 'no (' + e.message + ')' }
+}
+
+/** Track this page's evaluate calls and report the ones that stall (see above). openEditor calls it. */
+export async function watchPage(page, consoleTail = []) {
+  if (!(STALL_MS > 0) || page.__lowaWatched) return
+  page.__lowaWatched = true
+  const inflight = new Map()
+  let seq = 0
+  let session = null
+  // No Debugger here: enabling it makes the engine's wasm about 1.6x slower (measured), and it cannot be enabled
+  // later on a blocked page, so the stack of a blocked main thread is not available from CDP.
+  try { session = await page.createCDPSession() } catch (e) { console.log('[watchdog] no CDP session: ' + e.message) }
+  page.on('error', (e) => console.log('[watchdog ' + stamp() + '] renderer crashed: ' + (e && e.message)))
+  page.on('close', () => clearInterval(timer))
+  const evaluate = page.evaluate.bind(page)
+  page.evaluate = (...args) => {
+    const id = ++seq
+    const c = { args, t0: Date.now(), level: 0 }   // described only if it stalls (params can be whole documents)
+    inflight.set(id, c)
+    const p = evaluate(...args)
+    p.then(() => {}, () => {}).finally(() => {
+      inflight.delete(id)
+      if (c.level) console.log('[watchdog ' + stamp() + '] stalled call ended after ' + ((Date.now() - c.t0) / 1000).toFixed(1) + ' s: ' + describeCall(c.args).slice(0, 160))
+    })
+    return p
+  }
+  let probing = false
+  const timer = setInterval(async () => {
+    if (probing) return
+    const now = Date.now()
+    const due = [...inflight.values()].filter((c) => (c.level < 1 && now - c.t0 > STALL_MS) || (c.level < 2 && now - c.t0 > STUCK_MS))
+    if (!due.length) return
+    probing = true
+    try {
+      const answers = session ? await mainThreadAnswers(session) : 'unknown (no CDP session)'
+      for (const c of due) {
+        const secs = ((now - c.t0) / 1000).toFixed(0)
+        const stuck = now - c.t0 > STUCK_MS
+        c.level = stuck ? 2 : 1
+        console.log('[watchdog ' + stamp() + '] page.evaluate ' + (stuck ? 'STUCK' : 'slow') + ', running for ' + secs + ' s (' + inflight.size + ' in flight): ' + describeCall(c.args))
+        console.log('[watchdog]   page main thread answers: ' + answers + (answers === 'yes'
+          ? ' (the call waits on the engine worker; the executor gives up within its budget)'
+          : stuck ? ' (blocked past every executor budget of at most 180 s: the page is stuck, not slow)'
+            : ' (a long engine operation can block it for a while)'))
+      }
+      console.log('[watchdog]   last page console:\n    ' + (consoleTail.slice(-15).join('\n    ') || '(none)'))
+    } finally { probing = false }
+  }, 5000)
+  timer.unref()
 }

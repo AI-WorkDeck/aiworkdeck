@@ -154,6 +154,7 @@
   "panel.setup.questions": "Soalan",
   "panel.setup.est": "{n} fail · {c} lajur · kira-kira {calls} panggilan AI, kira-kira {cost}, kira-kira {min} minit",
   "panel.setup.estCostLater": "{n} fail · {c} lajur · kira-kira {calls} panggilan AI, kira-kira {min} minit · anggaran kos dipaparkan selepas larian bermula",
+  "panel.setup.estLoading": "{n} fail · {c} lajur · kira-kira {calls} panggilan AI, kira-kira {min} minit · menganggar kos…",
   "panel.setup.estNone": "Pilih fail dahulu, kemudian soalan",
   "panel.table.defaultName": "Jadual semakan {n}",
   "panel.table.migratedName": "Jadual semakan (dimigrasikan)",

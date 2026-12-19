@@ -15,15 +15,23 @@
         <div class="as-main">
           <p class="as-text" :title="item.title || item.instruction">{{ item.title || item.instruction }}</p>
           <p v-if="item.title && item.instruction && item.instruction !== item.title" class="as-instruction" :title="item.instruction">{{ item.instruction }}</p>
-          <p class="as-meta">
-            <span v-if="stateText(item)" class="as-chip">{{ stateText(item) }}</span>
-            <span>{{ triggerText(item) }}</span>
-            <!-- Walk L3: each separator travels with the item after it, so a wrapped line never ends in a lone 「·」 -->
-            <span class="as-joined" :class="{ 'is-failed': lastRun(item).failed }"><span class="as-sep" aria-hidden="true">·</span>{{ lastRun(item).text }}</span>
-            <span v-if="monthText(item)" class="as-joined"><span class="as-sep" aria-hidden="true">·</span>{{ monthText(item) }}</span>
-            <span v-if="unconfirmedText(item)" class="as-joined"><span class="as-sep" aria-hidden="true">·</span>{{ unconfirmedText(item) }}</span>
+          <!-- 实走 X1（窄面板复查）：两行，没有分隔点——各项之间只留空隙，换行时不会有「·」开头或结尾。
+               第一行是状态行：状态（含暂停原因）、触发、上次 …，像文字一样接着排，状态不单占一行；第二行：本月运行 … 与未确认的说明 -->
+          <p class="as-meta as-meta-run">
+            <!-- 窄面板（列表宽 ≤300px）：状态行只写短状态（已暂停），原因留在悬停提示里，详情里本来就有说明 -->
+            <span v-if="stateText(item)" class="as-chip" :title="stateText(item)"><span :class="{ 'as-chip-long': stateShort(item) !== stateText(item) }">{{ stateText(item) }}</span><span v-if="stateShort(item) !== stateText(item)" class="as-chip-short">{{ stateShort(item) }}</span></span>
+            <span class="as-item">{{ triggerText(item) }}</span>
+            <span class="as-item" :class="{ 'is-failed': lastRun(item).failed }"><component :is="'button'" v-if="entryIdOf(item)" type="button" class="as-link" @click="$emit('open-entry', entryIdOf(item))">{{ lastRun(item).text }}</component><template v-else>{{ lastRun(item).text }}</template></span>
+            <!-- 复审 19 跟进 5：暂停期间有文件等着，说有几份等恢复后再读 -->
+            <span v-if="pausedWaiting(item)" class="as-item">{{ $t('assignments.lastRun.waitingPaused', { count: pausedWaiting(item) }, pausedWaiting(item)) }}</span>
+          </p>
+          <p v-if="monthText(item) || unconfirmedText(item)" class="as-meta as-meta-cost">
+            <span v-if="monthText(item)" class="as-item as-keep">{{ monthText(item) }}</span>
+            <span v-if="unconfirmedText(item)" class="as-item">{{ unconfirmedText(item) }}</span>
           </p>
         </div>
+        <!-- 拍摄第一轮：暂停 / 恢复放在行上，看得见；编辑与删除留在「⋯」里 -->
+        <component :is="'button'" type="button" class="as-toggle" :aria-pressed="item.state === 'PAUSED' ? 'true' : 'false'" @click="togglePause(item)">{{ item.state === 'PAUSED' ? $t('assignments.resume') : $t('assignments.pause') }}</component>
         <component :is="'button'" type="button" class="as-more" :title="$t('assignments.more')" :aria-label="$t('assignments.more')"
           aria-haspopup="menu" :aria-expanded="menu && menu.id === item.id ? 'true' : 'false'" @click.stop="openMenu(item, $event)">
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>
@@ -34,7 +42,6 @@
     <Teleport to="body">
       <div v-if="menu" class="as-menu-mask" @click="closeMenu(true)" @contextmenu.prevent="closeMenu(true)"></div>
       <div v-if="menu" ref="menuEl" class="as-menu" role="menu" :style="{ left: menu.x + 'px', top: menu.y + 'px' }" @keydown="onMenuKey">
-        <component :is="'button'" type="button" role="menuitem" class="as-menu-item" @click="runMenu('toggle')">{{ menuItem && menuItem.state === 'PAUSED' ? $t('assignments.resume') : $t('assignments.pause') }}</component>
         <component :is="'button'" v-if="menuItem && menuItem.state === 'PAUSED' && menuItem.pausedReason === 'NO_BALANCE'" type="button" role="menuitem" class="as-menu-item" @click="runMenu('topUp')">{{ $t('errors.actions.topUp') }}</component>
         <component :is="'button'" type="button" role="menuitem" class="as-menu-item" @click="runMenu('edit')">{{ $t('assignments.edit') }}</component>
         <component :is="'button'" type="button" role="menuitem" class="as-menu-item is-danger" @click="runMenu('delete')">{{ $t('common.delete') }}</component>
@@ -86,14 +93,16 @@ const capReached = item => {
   return Number(spent.cents) >= cap
 }
 const MENU_ITEM_HEIGHT = 32
-const menuHeight = item => 8 + MENU_ITEM_HEIGHT * (item && item.state === 'PAUSED' && item.pausedReason === 'NO_BALANCE' ? 4 : 3)
+const menuHeight = item => 8 + MENU_ITEM_HEIGHT * (item && item.state === 'PAUSED' && item.pausedReason === 'NO_BALANCE' ? 3 : 2)
+// The run the row's 「上次 …」 links to: a finished run only (backend `lastRun.entryId`, else the run id).
+const FINISHED = ['SUCCEEDED', 'FAILED']
 let instanceSeq = 0
 
 export default {
   name: 'AssignmentsPanel',
   components: { AwdEmptyState },
   props: { projectId: { type: String, required: true } },
-  emits: ['close'],
+  emits: ['close', 'open-entry'],
   data: () => ({ items: [], loading: false, loaded: false, error: '', menu: null, editing: null }),
   computed: {
     menuItem() { return this.menu ? this.items.find(item => item.id === this.menu.id) || null : null },
@@ -162,6 +171,7 @@ export default {
       if (this._alive && this.items.some(item => isRunActive(item) || waitingCount(item) > 0)) this._pollTimer = setTimeout(() => this.load(true), RUN_POLL_MS)
     },
     triggerText(item) { return triggerSentence(item.trigger, this.$t.bind(this)) },
+    pausedWaiting(item) { return (item && item.state === 'PAUSED' && Number(item.waitingFiles && item.waitingFiles.count)) || 0 },
     lastRun(item) {
       const waiting = waitingCount(item)
       if (waiting > 0) return { text: this.$t('assignments.lastRun.waiting', { count: waiting }, waiting), failed: false }
@@ -179,11 +189,17 @@ export default {
       if (paused || item.state === 'PAUSED') return paused
       return capReached(item) ? this.$t('assignments.state.capReached') : ''
     },
+    stateShort(item) {
+      return item.state === 'PAUSED' ? this.$t('assignments.state.paused') : this.stateText(item)
+    },
     currencyName(currency) { return currency === 'USD' || currency === 'CNY' ? this.$t('assignments.currency.' + currency) : (currency || '') },
 
     openMenu(item, event) {
       if (this.menu && this.menu.id === item.id) { this.closeMenu(true); return }
-      const rect = event.currentTarget.getBoundingClientRect()
+      // Below the whole row (above it when there is no room), so the menu never covers the row's own text.
+      const trigger = event.currentTarget.getBoundingClientRect()
+      const row = (event.currentTarget.closest && event.currentTarget.closest('.as-row')) || event.currentTarget
+      const rect = { right: trigger.right, top: row.getBoundingClientRect().top, bottom: row.getBoundingClientRect().bottom }
       const x = Math.max(8, Math.min(rect.right - MENU_WIDTH, window.innerWidth - MENU_WIDTH - 8))
       const below = rect.bottom + 4
       const height = menuHeight(item)
@@ -234,11 +250,18 @@ export default {
       const item = this.menuItem
       this.closeMenu()
       if (!item) return
-      if (action === 'toggle') this.togglePause(item)
-      else if (action === 'topUp') requireRecharge()
+      if (action === 'topUp') requireRecharge()
       else if (action === 'edit') this.openEdit(item)
       else if (action === 'delete') this.remove(item)
     },
+    entryIdOf(item) {
+      const run = item && item.lastRun
+      if (!run || !FINISHED.includes(run.status)) return ''
+      const id = run.entryId ?? run.id
+      return id != null && /^\d+$/.test(String(id)) ? String(id) : ''
+    },
+    // The 交办 label in the AI panel header counts active rows: tell the workbench a row changed state.
+    notifyChanged() { uni.$emit('awd:assignments-changed', { projectId: this.projectId, source: 'list' }) },
     applyServerRow(item, row) {
       if (row && typeof row === 'object' && String(row.id) === String(item.id)) Object.assign(item, row)
     },
@@ -249,6 +272,7 @@ export default {
       Object.assign(item, { state, pausedReason: state === 'PAUSED' ? 'USER' : null })
       try {
         this.applyServerRow(item, await updateAssignment(item.id, { state }))
+        this.notifyChanged()
       } catch (error) {
         Object.assign(item, before)
         uni.showToast({ title: errorText(error, this.$t('assignments.actionFailed')), icon: 'none' })
@@ -295,6 +319,7 @@ export default {
       this.items.splice(index, 1)
       try {
         await deleteAssignment(item.id)
+        this.notifyChanged()
       } catch (error) {
         if (!this._alive) return
         this.items.splice(Math.min(index, this.items.length), 0, item)
@@ -313,19 +338,37 @@ export default {
 .as-error { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 12px; font-size: 12px; color: var(--awd-danger-text); }
 .as-error-text { flex: 1; min-width: 120px; overflow-wrap: anywhere; }
 .as-small-btn { height: 26px; padding: 0 10px; font-size: 12px; margin: 0; font-family: var(--awd-font-sans); }
-.as-list { list-style: none; margin: 0; padding: 0; }
+.as-list { list-style: none; margin: 0; padding: 0; container-type: inline-size; }
+.as-chip-short { display: none; }
+@container (max-width: 300px) {
+  .as-chip-long { display: none; }
+  .as-chip-short { display: inline; }
+}
 .as-row { display: flex; align-items: flex-start; gap: 6px; padding-block: 9px; padding-inline: 12px 8px; border-bottom: 1px solid var(--awd-border-subtle); }
 .as-row:hover { background: var(--awd-surface-2); }
 .as-main { flex: 1; min-width: 0; }
 .as-text { margin: 0; font-size: 13px; line-height: 1.5; color: var(--awd-text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.is-paused .as-text { color: var(--awd-text-2); }
+.is-paused .as-text, .is-paused .as-instruction, .is-paused .as-meta { color: var(--awd-text-3); }
+.is-paused .as-chip { color: var(--awd-text-2); font-weight: 600; }
+.as-toggle { flex-shrink: 0; align-self: flex-start; margin: 0; padding: 2px 8px; min-height: 24px; border: 1px solid var(--awd-border); border-radius: 4px; background: var(--awd-surface); color: var(--awd-text-2); font: inherit; font-size: 11px; line-height: 1.6; cursor: pointer; white-space: nowrap; }
+.as-toggle::after { border: 0; }
+.as-toggle:hover { color: var(--awd-accent-text); background: var(--awd-surface-2); }
+.as-toggle:focus-visible, .as-link:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text); outline-offset: 1px; }
+.as-link { display: inline; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; line-height: inherit; text-decoration: underline; text-decoration-color: var(--awd-border); text-underline-offset: 2px; cursor: pointer; }
+.as-link::after { border: 0; }
+.as-link:hover { color: var(--awd-accent-text); text-decoration-color: currentColor; }
 .as-instruction { margin: 1px 0 0; font-size: 12px; line-height: 1.5; color: var(--awd-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.as-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 5px; margin: 3px 0 0; font-size: 11px; line-height: 1.6; color: var(--awd-text-3); }
+/* 实走 X1: lines flow like text (no flex, no separator dots); items keep a gap, the state chip wraps with the line */
+.as-meta { display: block; margin: 3px 0 0; font-size: 11px; line-height: 1.6; color: var(--awd-text-3); overflow-wrap: break-word; }
 .as-meta .is-failed { color: var(--awd-danger-text); }
-.as-sep { color: var(--awd-text-3); margin-inline-end: 5px; }
-/* Walk L3: the separator and its item are one flex item, so they wrap together */
-.as-joined { display: inline; }
-.as-chip { padding: 0 6px; border-radius: 3px; background: var(--awd-surface-2); color: var(--awd-text-2); line-height: 16px; }
+.as-meta-cost { margin-top: 1px; }
+.as-item { display: inline; margin-inline-end: 8px; }
+.as-item:last-child { margin-inline-end: 0; }
+/* 复审 19 跟进 3：状态行的每一项（触发「新文件进入本项目时」、上次 …）不在词组中间断开：每项是一个整体，放不下就整项挪到
+   下一行（状态标签照旧在前）；CJK 不按字断（keep-all），有空格的文字只在词与词之间断，一项比整行还长时才在词内断 */
+.as-meta-run .as-item { display: inline-block; max-width: 100%; word-break: keep-all; overflow-wrap: anywhere; }
+.as-keep { white-space: nowrap; }
+.as-chip { display: inline-block; max-width: 100%; box-sizing: border-box; margin-inline-end: 8px; padding: 0 6px; border-radius: 3px; background: var(--awd-surface-2); color: var(--awd-text-2); line-height: 16px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .as-row:hover .as-chip { background: var(--awd-surface-3); }
 .as-more { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin: 0; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--awd-text-3); cursor: pointer; font: inherit; }
 .as-more::after { border: 0; }

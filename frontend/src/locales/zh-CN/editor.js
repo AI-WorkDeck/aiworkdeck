@@ -205,6 +205,8 @@ export default {
     copySavedPlain: '已另存为 {name}',
   },
   retryLoad: '一直卡着？点此重试',
+  loadStalled: "打开时间比平常长。可以重新加载编辑器，文件不会被改动。",
+  reloadEditor: "重新加载",
   bootFailedHint: '文档引擎启动失败：{reason}。可能是网络或公司防火墙拦截了引擎资源，请检查网络后重试。',
   review: {
     revTab: '修订',

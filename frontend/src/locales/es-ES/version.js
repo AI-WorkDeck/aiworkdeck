@@ -561,4 +561,6 @@ export default {
   "localOnlyNoticeMore": " y {count} en total",
   "localOnlyNoticeAction": "Activar copia de seguridad en la nube",
   "localOnlyNoticeOk": "Entendido",
+  "notStartedUnsafe": "El historial de versiones de este proyecto no ha comenzado: la carpeta del historial contiene algo que no se puede resolver automáticamente. Contacte con soporte.",
+  "notStartedRepairFailed": "El historial de versiones de este proyecto no ha comenzado: la activación automática ha fallado varias veces. Pruebe con el botón de abajo o contacte con soporte.",
 }

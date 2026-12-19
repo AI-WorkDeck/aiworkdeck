@@ -144,6 +144,16 @@ public class ProjectRepoService {
         this.identityGuard = guard;
     }
 
+    /** Refuses (user-facing, nothing written) a repository that belongs to another project. */
+    void verifyOwnership(long projectId) {
+        verifyIdentity(projectId);
+    }
+
+    /** What is on disk, read-only, with the reason for {@link RepoState.Kind#INCOMPLETE_UNSAFE}. */
+    RepoState inspectRepository(long projectId) {
+        return RepoState.inspect(gitDir(projectId), MAIN_BRANCH);
+    }
+
     private void verifyIdentity(long projectId) {
         if (identityGuard != null) identityGuard.verify(projectId, gitDir(projectId), workTree(projectId));
     }
@@ -180,8 +190,48 @@ public class ProjectRepoService {
                         "Open a project folder to use version history"));
     }
 
+    /**
+     * Version recording is on: the main branch exists (dev-board#2536). A repository directory alone is not
+     * enough — an interrupted first init leaves {@code objects/} and no branch, and treating that as "on" made
+     * every later attempt return early, so recording silently never started. See {@link RepoState}.
+     */
     public boolean isInitialized(long projectId) {
+        return RepoState.hasBranch(gitDir(projectId), MAIN_BRANCH);
+    }
+
+    /**
+     * A repository directory is there, with or without a branch. Only the git transport and the object
+     * channel use this: the team server's repository that waits for the first push has no branch yet.
+     */
+    public boolean repositoryExists(long projectId) {
         return Files.isDirectory(gitDir(projectId).resolve("objects"));
+    }
+
+    /** What is on disk, read-only (dev-board#2536). */
+    public RepoState.Kind repoState(long projectId) {
+        return RepoState.inspect(gitDir(projectId), MAIN_BRANCH).kind();
+    }
+
+    private final Set<String> reportedIncomplete = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * A repository without the main branch that holds something (refs, commits, a stash, staged files,
+     * unreadable files): left exactly as it is. Logged once per project and reason in this process.
+     */
+    VersionException incompleteRepository(long projectId, RepoState state) {
+        if (reportedIncomplete.add(projectId + ":" + state.reason())) {
+            log.warn("版本库未完成初始化且里面已有内容，不动它（dev-board#2536）: project={}, gitDir={}, found={}",
+                    projectId, gitDir(projectId), state.reason());
+        }
+        return VersionException.userFacing(com.checkba.service.LangText.of(
+                "版本记录尚未完整初始化，当前文件仍保留；请联系支持人员修复后再提交",
+                "Version history was not initialized completely. Your files are preserved; contact support before submitting"));
+    }
+
+    /** Throws (logged once) when the repository has no main branch but holds something we must not touch. */
+    void requireCompletable(long projectId) {
+        RepoState state = RepoState.inspect(gitDir(projectId), MAIN_BRANCH);
+        if (state.kind() == RepoState.Kind.INCOMPLETE_UNSAFE) throw incompleteRepository(projectId, state);
     }
 
     /**
@@ -246,6 +296,11 @@ public class ProjectRepoService {
     public Repository open(long projectId) {
         verifyIdentity(projectId);
         ensureExcludes(projectId);
+        try {
+            finishStagedIndex(projectId);   // a crash between the first commit and placing its index (dev-board#2536)
+        } catch (Exception e) {
+            log.warn("补上初始版本的暂存区失败: project={}", projectId, e);
+        }
         try {
             Repository repo = new VersionObjectRepository(new FileRepositoryBuilder()
                     .setGitDir(gitDir(projectId).toFile())
@@ -324,47 +379,227 @@ public class ProjectRepoService {
         }
     }
 
-    /** 建仓库并落一笔「初始版本」；初始化中断留下的无引用空仓可以续建。 */
+    /**
+     * 建仓库并落一笔「初始版本」。初始化中断留下的空仓（{@link RepoState.Kind#INCOMPLETE_EMPTY}）在原处续建，不删不重建；
+     * 里面已有任何东西的（引用、提交、stash、暂存区）一律不动并记日志；团队服务器上等待首推的空仓
+     * （{@link RepoState.Kind#AWAITING_FIRST_PUSH}）绝不给它落提交（dev-board#2536）。
+     *
+     * <p>Every write before the first commit goes through an exact name we own ({@link RepoState#OUR_LEFTOVERS}):
+     * config and HEAD are written to {@code *.awd-repair} and moved into place, and the first commit is staged into
+     * {@code index.awd-repair}. The real {@code index} is only written once the main branch exists, so a failure never
+     * leaves an index someone else could mistake for staged work, and nothing that is not ours is ever deleted.
+     */
     public void init(long projectId, String authorName, String authorEmail) {
         requireVersionRecordingSupported(projectId);
-        boolean initialized = isInitialized(projectId);
-        if (initialized) {
-            try (Repository repo = open(projectId)) {
-                if (repo.resolve(Constants.HEAD) != null) return;
-                if (!repo.getRefDatabase().getRefsByPrefix(Constants.R_REFS).isEmpty()) {
-                    throw VersionException.userFacing(com.checkba.service.LangText.of(
-                            "版本记录尚未完整初始化，当前文件仍保留；请联系支持人员修复后再提交",
-                            "Version history was not initialized completely. Your files are preserved; contact support before submitting"));
-                }
-            } catch (java.io.IOException e) {
-                throw new VersionException("检查版本初始化状态失败: project=" + projectId, e);
+        RepoState state = RepoState.inspect(gitDir(projectId), MAIN_BRANCH);
+        switch (state.kind()) {
+            case READY -> {
+                // Opening verifies the identity: another project's history is refused, not silently "already on".
+                try (Repository ignored = open(projectId)) { return; }
             }
+            case INCOMPLETE_UNSAFE -> throw incompleteRepository(projectId, state);
+            case AWAITING_FIRST_PUSH -> throw awaitingFirstPush(projectId);
+            case INCOMPLETE_EMPTY -> verifyIdentity(projectId);   // another project's empty repository: refused, untouched
+            case ABSENT -> { }
         }
         try {
             Files.createDirectories(workTree(projectId));
-            Files.createDirectories(gitDir(projectId).getParent());
-            try (Repository repo = new VersionObjectRepository(new FileRepositoryBuilder()
-                    .setGitDir(gitDir(projectId).toFile())
-                    .setWorkTree(workTree(projectId).toFile()).setup())) {
-                if (!initialized) {
-                    repo.create(true);
-                    stampIdentity(projectId);
-                }
-                ensureExcludes(projectId);
-                VersionObjectFilters.install(repo, objectStore, projectId, maxTrackedFileSizeBytes);
-                try (Git git = new Git(repo)) {
-                    stageAll(git);
-                    git.commit()
-                       .setMessage(com.checkba.service.LangText.of("初始版本", "Initial version") + "\n\nX-AWD-Kind: session\n" + OBJECT_FORMAT_TRAILER)
-                       .setAuthor(authorName, authorEmail)
-                       .setAllowEmpty(true)
-                       .call();
-                }
-            }
-            log.info("版本记录已开启: project={}", projectId);
-        } catch (Exception e) {
+            completeEmptyLayout(projectId, true, false);
+        } catch (IOException e) {
             throw new VersionException("开启版本记录失败: project=" + projectId, e);
         }
+        if (state.kind() == RepoState.Kind.INCOMPLETE_EMPTY) {
+            log.info("续建中断的版本库（dev-board#2536）: project={}", projectId);
+        }
+        Path staging = gitDir(projectId).resolve(RepoState.REPAIR_INDEX);
+        try (Repository repo = new VersionObjectRepository(new FileRepositoryBuilder()
+                .setGitDir(gitDir(projectId).toFile())
+                .setIndexFile(staging.toFile())
+                .setInitialBranch(MAIN_BRANCH)
+                .setWorkTree(workTree(projectId).toFile()).setup())) {
+            ensureExcludes(projectId);
+            VersionObjectFilters.install(repo, objectStore, projectId, maxTrackedFileSizeBytes);
+            try (Git git = new Git(repo)) {
+                stageAll(git);
+                afterStagingForTest.run();
+                git.commit()
+                   .setMessage(com.checkba.service.LangText.of("初始版本", "Initial version") + "\n\nX-AWD-Kind: session\n" + OBJECT_FORMAT_TRAILER)
+                   .setAuthor(authorName, authorEmail)
+                   .setAllowEmpty(true)
+                   .call();
+            }
+        } catch (Exception e) {
+            discardOwnStaging(projectId);
+            throw new VersionException("开启版本记录失败: project=" + projectId, e);
+        }
+        publishStagedIndex(projectId);
+        log.info("版本记录已开启: project={}", projectId);
+    }
+
+    /** Test seam: runs between staging and the first commit in {@link #init}. */
+    private Runnable afterStagingForTest = () -> { };
+
+    void setAfterStagingForTest(Runnable hook) {
+        this.afterStagingForTest = hook == null ? () -> { } : hook;
+    }
+
+    private VersionException awaitingFirstPush(long projectId) {
+        log.info("等待首推的空仓不落提交（dev-board#2536）: project={}", projectId);
+        return VersionException.userFacing(com.checkba.service.LangText.of(
+                "这个项目正在等待团队案件库的第一次上传，暂时不能保存版本",
+                "This project is waiting for its first upload to the Team Case Library; versions cannot be saved yet"));
+    }
+
+    /**
+     * init failed before the main branch was written. Only our own staging file is removed, and only when no
+     * staging lock is held (another init may be staging into it). The real index is never touched.
+     */
+    private void discardOwnStaging(long projectId) {
+        Path git = gitDir(projectId);
+        try {
+            if (Files.exists(git.resolve(RepoState.REPAIR_INDEX_LOCK), LinkOption.NOFOLLOW_LINKS)) return;
+            Files.deleteIfExists(git.resolve(RepoState.REPAIR_INDEX));
+        } catch (Exception e) {
+            log.warn("初始化失败后清理暂存失败: project={}", projectId, e);
+        }
+    }
+
+    /**
+     * After the first commit: the staging index becomes the real index. A real index that already holds entries is
+     * not ours and is kept (our staging is dropped; the next save re-stages). A crash between the commit and this
+     * move is finished by {@link #finishStagedIndex} on the next open.
+     */
+    private void publishStagedIndex(long projectId) {
+        try {
+            finishStagedIndex(projectId);
+        } catch (Exception e) {
+            log.warn("初始版本的暂存区没能就位，下次打开时补上: project={}", projectId, e);
+        }
+    }
+
+    private void finishStagedIndex(long projectId) throws IOException {
+        Path git = gitDir(projectId);
+        Path staging = git.resolve(RepoState.REPAIR_INDEX);
+        if (!Files.isRegularFile(staging, LinkOption.NOFOLLOW_LINKS) || !RepoState.hasBranch(git, MAIN_BRANCH)) return;
+        // Someone else is writing the index, or our staging is still being written: not now.
+        if (Files.exists(git.resolve("index.lock"), LinkOption.NOFOLLOW_LINKS)) return;
+        if (Files.exists(git.resolve(RepoState.REPAIR_INDEX_LOCK), LinkOption.NOFOLLOW_LINKS)) return;
+        try {
+            if (Files.size(staging) == 0) {   // an empty leftover is only ever deleted, never placed
+                Files.deleteIfExists(staging);
+                return;
+            }
+            if (!RepoState.isIndex(staging)) {
+                log.warn("版本库里的 {} 读不出来，不动它（dev-board#2536）: project={}", RepoState.REPAIR_INDEX, projectId);
+                return;
+            }
+            Path index = git.resolve("index");
+            if (Files.exists(index, LinkOption.NOFOLLOW_LINKS)) {
+                int entries;
+                try {
+                    entries = org.eclipse.jgit.dircache.DirCache.read(index.toFile(), org.eclipse.jgit.util.FS.DETECTED).getEntryCount();
+                } catch (Exception e) {
+                    entries = -1;
+                }
+                if (entries != 0) {
+                    log.warn("版本库已有暂存区，不覆盖（dev-board#2536）: project={}", projectId);
+                    Files.deleteIfExists(staging);
+                    return;
+                }
+            }
+            Files.move(staging, index, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (java.nio.file.NoSuchFileException alreadyPlaced) {
+            // init() and a reader's open() raced; the other one placed it.
+        }
+    }
+
+    /**
+     * Lay out, in place, a repository that holds nothing but an empty layout (dev-board#2536): the directories, the
+     * core config keys create() would write (only those still unset; anything else in the config stays), this
+     * project's identity stamp, and HEAD pointing at the main branch when HEAD is missing. Config and HEAD are written
+     * to {@link RepoState#REPAIR_CONFIG} / {@link RepoState#REPAIR_HEAD} and moved into place, so a crash leaves only
+     * names the next repair recognises. The caller has checked the state under the project's repository lock; our own
+     * leftovers it saw are removed first (they hold nothing the project folder does not).
+     */
+    private void completeEmptyLayout(long projectId, boolean bare, boolean awaitingFirstPush) throws IOException {
+        Path git = gitDir(projectId);
+        for (String dir : List.of("objects/pack", "objects/info", "refs/heads", "refs/tags")) {
+            Files.createDirectories(git.resolve(dir));
+        }
+        for (String leftover : RepoState.OUR_LEFTOVERS) {
+            Path file = git.resolve(leftover);
+            // A young staging lock may belong to a repair running right now (another process): leave it.
+            if (leftover.equals(RepoState.REPAIR_INDEX_LOCK) && Files.exists(file, LinkOption.NOFOLLOW_LINKS)
+                    && Files.getLastModifiedTime(file, LinkOption.NOFOLLOW_LINKS).toInstant()
+                            .isAfter(Instant.now().minus(RepoState.STALE_LOCK_AGE))) continue;
+            Files.deleteIfExists(file);
+        }
+        var config = new org.eclipse.jgit.storage.file.FileBasedConfig(git.resolve("config").toFile(), org.eclipse.jgit.util.FS.DETECTED);
+        try {
+            config.load();
+        } catch (org.eclipse.jgit.errors.ConfigInvalidException e) {
+            throw new IOException("corrupted config", e);
+        }
+        setIfUnset(config, "repositoryformatversion", "0");
+        setIfUnset(config, "filemode", String.valueOf(org.eclipse.jgit.util.FS.DETECTED.supportsExecute()));
+        setIfUnset(config, "bare", String.valueOf(bare));
+        setIfUnset(config, "logallrefupdates", String.valueOf(!bare));
+        if (org.eclipse.jgit.util.SystemReader.getInstance().isMacOS()) setIfUnset(config, "precomposeunicode", "true");
+        if (awaitingFirstPush) config.setBoolean(RepoIdentityGuard.SECTION, null, RepoState.KEY_AWAITING_FIRST_PUSH, true);
+        // Rewrite the config only when something other than the stamp time would change: a retry after a failure past
+        // this step must see the same repository, or the retry bound would reset every time (dev-board#2536).
+        boolean stampNeeded = identityGuard != null && !identityGuard.stampMatches(projectId, config);
+        boolean stamped = stampNeeded && identityGuard.applyStamp(projectId, config);
+        String text = config.toText();
+        boolean exists = Files.isRegularFile(git.resolve("config"), LinkOption.NOFOLLOW_LINKS);
+        if (!exists || !text.equals(Files.readString(git.resolve("config"), StandardCharsets.UTF_8))) {
+            replaceThrough(git, RepoState.REPAIR_CONFIG, "config", text);
+        }
+        if (identityGuard != null && (stamped || !stampNeeded)) identityGuard.markVerified(projectId, git);
+        if (!Files.exists(git.resolve(Constants.HEAD), LinkOption.NOFOLLOW_LINKS)) {
+            replaceThrough(git, RepoState.REPAIR_HEAD, Constants.HEAD, "ref: " + Constants.R_HEADS + MAIN_BRANCH + "\n");
+        }
+    }
+
+    /** Write {@code text} to the exact name {@code via} and move it over {@code target}. */
+    private static void replaceThrough(Path git, String via, String target, String text) throws IOException {
+        replaceThrough(git, via, target, text, (channel, bytes) -> {
+            while (bytes.hasRemaining()) channel.write(bytes);
+        }, Files::deleteIfExists);
+    }
+
+    interface RepairWrite { void write(FileChannel channel, ByteBuffer bytes) throws IOException; }
+    interface RepairDelete { void delete(Path path) throws IOException; }
+
+    /** Test seam: the write and the cleanup delete are injectable (e.g. a full disk). */
+    static void replaceThrough(Path git, String via, String target, String text,
+                               RepairWrite write, RepairDelete delete) throws IOException {
+        Path tmp = git.resolve(via);
+        boolean created = false;
+        try {
+            try (var channel = FileChannel.open(tmp, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
+                created = true;
+                write.write(channel, ByteBuffer.wrap(text.getBytes(StandardCharsets.UTF_8)));
+                channel.force(true);
+            }
+        } catch (IOException e) {
+            if (!created) throw e;   // not ours (e.g. it already existed): leave it
+            // e.g. a full disk: do not strand a truncated file of ours. The channel is closed by now: Windows
+            // refuses to delete an open file, and that refusal would hide the original error.
+            try {
+                delete.delete(tmp);
+            } catch (IOException cleanup) {
+                e.addSuppressed(cleanup);
+            }
+            throw e;
+        }
+        Files.move(tmp, git.resolve(target), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    private static boolean setIfUnset(org.eclipse.jgit.lib.Config config, String key, String value) {
+        if (config.getString("core", null, key) != null) return false;
+        config.setString("core", null, key, value);
+        return true;
     }
 
     /**
@@ -2837,19 +3072,14 @@ public class ProjectRepoService {
      */
     public void initEmptyForReceive(long projectId) {
         requireVersionRecordingSupported(projectId);
-        if (isInitialized(projectId)) return;
+        RepoState state = RepoState.inspect(gitDir(projectId), MAIN_BRANCH);
+        if (state.kind() == RepoState.Kind.READY) return;
+        if (state.kind() == RepoState.Kind.INCOMPLETE_UNSAFE) throw incompleteRepository(projectId, state);
+        // Absent, an interrupted init, or an earlier prepare: becomes the receive target in place (dev-board#2536).
+        if (state.kind() != RepoState.Kind.ABSENT) verifyIdentity(projectId);
         try {
             Files.createDirectories(workTree(projectId));
-            Files.createDirectories(gitDir(projectId).getParent());
-            Repository repo = new FileRepositoryBuilder()
-                    .setGitDir(gitDir(projectId).toFile())
-                    .setWorkTree(workTree(projectId).toFile())
-                    .build();
-            repo.create();
-            org.eclipse.jgit.lib.RefUpdate head = repo.updateRef(Constants.HEAD);
-            head.link("refs/heads/" + MAIN_BRANCH);
-            repo.close();
-            stampIdentity(projectId);
+            completeEmptyLayout(projectId, false, true);
         } catch (Exception e) {
             throw new VersionException("初始化云端仓库失败: project=" + projectId, e);
         }

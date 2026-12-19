@@ -198,6 +198,8 @@ export default {
     "copySavedPlain": "Guardado como {name}",
   },
   "retryLoad": "¿Se quedó bloqueado? Pulsa para reintentar",
+  "loadStalled": "La apertura está tardando más de lo habitual. Puede recargar el editor; el archivo no se modificará.",
+  "reloadEditor": "Recargar",
   "bootFailedHint": "El motor de documentos no pudo iniciarse: {reason}. Es posible que la red o un cortafuegos corporativo esté bloqueando los archivos del motor; comprueba la conexión e inténtalo de nuevo.",
   "review": {
     "revTab": "Cambios",

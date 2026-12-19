@@ -561,4 +561,6 @@ export default {
   "localOnlyNoticeMore": " و{count} إجمالًا",
   "localOnlyNoticeAction": "تفعيل النسخ الاحتياطي السحابي",
   "localOnlyNoticeOk": "حسنًا",
+  "notStartedUnsafe": "لم يبدأ سجل الإصدارات لهذا المشروع: يحتوي مجلد السجل على محتوى لا يمكن معالجته تلقائيًا. تواصل مع الدعم.",
+  "notStartedRepairFailed": "لم يبدأ سجل الإصدارات لهذا المشروع: فشل تشغيله تلقائيًا عدة مرات. جرّب الزر أدناه أو تواصل مع الدعم.",
 }

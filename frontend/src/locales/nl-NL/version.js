@@ -561,4 +561,6 @@ export default {
   "localOnlyNoticeMore": " en {count} in totaal",
   "localOnlyNoticeAction": "Cloudback-up van bestanden aanzetten",
   "localOnlyNoticeOk": "OK",
+  "notStartedUnsafe": "De versiegeschiedenis van dit project is niet gestart: de geschiedenismap bevat iets dat niet automatisch kan worden opgelost. Neem contact op met de ondersteuning.",
+  "notStartedRepairFailed": "De versiegeschiedenis van dit project is niet gestart: automatisch inschakelen is meerdere keren mislukt. Probeer de knop hieronder of neem contact op met de ondersteuning.",
 }
