@@ -113,6 +113,12 @@ public final class QuoteVerifier {
                 spans[i] = new int[]{next, next + pieces.get(i).length()};
                 end = next + pieces.get(i).length();
             }
+            if (ok && fileSpans != null) {
+                int[] map = norm.map();
+                int matchStart = map[spans[0][0]];
+                int matchEnd = map[spans[spans.length - 1][1] - 1] + 1;
+                if (spanContaining(matchStart, matchEnd) == null) ok = false;
+            }
             if (ok && ++seen >= occurrence) return build(spans);
             from = at + 1;
         }
@@ -217,7 +223,7 @@ public final class QuoteVerifier {
             locator = cutAtBoundary(locator, LOCATOR_MAX);
         }
         int locatorAbs = bs + bestStart;
-        FileSpan span = spanAt(start, end);
+        FileSpan span = spanContaining(start, end);
         if (span != null) {
             int localStart = Math.max(0, start - span.start());
             int localLocatorAbs = Math.max(0, locatorAbs - span.start());
@@ -231,13 +237,11 @@ public final class QuoteVerifier {
         return new Match(start, end, text, locator, occurrence, page);
     }
 
-    private FileSpan spanAt(int start, int end) {
+    /** 仅当整个引文区间 [start, end) 严格落在同一份成员文件正文内时才返回该成员（拒绝跨文件拼接与合成标题）。 */
+    private FileSpan spanContaining(int start, int end) {
         if (fileSpans == null) return null;
         for (FileSpan s : fileSpans) {
-            if (start >= s.start() && start < s.end()) return s;
-        }
-        for (FileSpan s : fileSpans) {
-            if (start < s.end() && end > s.start()) return s;
+            if (start >= s.start() && end <= s.end()) return s;
         }
         return null;
     }

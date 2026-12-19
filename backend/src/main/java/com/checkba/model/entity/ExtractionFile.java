@@ -61,6 +61,11 @@ public class ExtractionFile {
     @Column(name = "group_file_ids", columnDefinition = "TEXT")
     private String groupFileIds;
 
+    /** 本行启动时携带的律师修订依赖值覆盖 JSON（供暂停/重启后 resume 恢复）。 */
+    @JdbcTypeCode(SqlTypes.LONGVARCHAR)
+    @Column(name = "dependency_values_json", columnDefinition = "TEXT")
+    private String dependencyValuesJson;
+
     @Column(name = "chars_total", nullable = false)
     private long charsTotal;
 

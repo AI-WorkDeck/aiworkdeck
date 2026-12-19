@@ -130,16 +130,29 @@ public final class ExtractionPrompts {
             sb.append("<<<END PRIOR_ANSWERS ").append(tag).append(">>>\n");
         }
         if (playbooks != null && !playbooks.isEmpty()) {
-            sb.append("\nReference standards / playbooks attached to specific questions (for each question with a playbook, ");
-            sb.append("compare the reviewed document against its playbook, state whether it complies or deviates and list specific ");
-            sb.append("deviations in value/reason/detail, while keeping \"quotes\" strictly verbatim from the reviewed document <<<DOC>>>):\n");
+            // 按 playbook fileId 去重，避免多列挂同一份参考标准时重复灌入大段正文撑爆上下文
+            java.util.LinkedHashMap<Long, PlaybookRef> unique = new java.util.LinkedHashMap<>();
+            java.util.LinkedHashMap<Long, java.util.List<String>> colsByPb = new java.util.LinkedHashMap<>();
             for (ExtractionColumn c : cols) {
                 PlaybookRef pb = playbooks.get(c.id());
                 if (pb == null || pb.text() == null || pb.text().isBlank()) continue;
-                sb.append("<<<PLAYBOOK ").append(c.id()).append(' ').append(tag).append(">>>\n");
-                sb.append("Standard file: ").append(oneLine(pb.fileName(), 200)).append('\n');
-                sb.append(pb.text()).append('\n');
-                sb.append("<<<END PLAYBOOK ").append(c.id()).append(' ').append(tag).append(">>>\n");
+                unique.putIfAbsent(pb.fileId(), pb);
+                colsByPb.computeIfAbsent(pb.fileId(), k -> new java.util.ArrayList<>()).add(c.id());
+            }
+            if (!unique.isEmpty()) {
+                sb.append("\nReference standards / playbooks attached to specific questions (for each question with a playbook, ");
+                sb.append("compare the reviewed document against its playbook, state whether it complies or deviates and list specific ");
+                sb.append("deviations in value/reason/detail, while keeping \"quotes\" strictly verbatim from the reviewed document <<<DOC>>>):\n");
+                for (Map.Entry<Long, PlaybookRef> entry : unique.entrySet()) {
+                    PlaybookRef pb = entry.getValue();
+                    List<String> colIds = colsByPb.get(entry.getKey());
+                    String pbTag = String.join(",", colIds);
+                    sb.append("<<<PLAYBOOK ").append(pbTag).append(' ').append(tag).append(">>>\n");
+                    sb.append("Applies to question ids: ").append(String.join(", ", colIds)).append('\n');
+                    sb.append("Standard file: ").append(oneLine(pb.fileName(), 200)).append('\n');
+                    sb.append(pb.text()).append('\n');
+                    sb.append("<<<END PLAYBOOK ").append(pbTag).append(' ').append(tag).append(">>>\n");
+                }
             }
         }
         if (groupFileNames != null && groupFileNames.size() > 1) {

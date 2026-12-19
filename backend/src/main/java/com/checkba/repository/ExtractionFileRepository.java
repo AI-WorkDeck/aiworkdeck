@@ -18,6 +18,8 @@ import java.util.Optional;
 public interface ExtractionFileRepository extends JpaRepository<ExtractionFile, Long> {
     List<ExtractionFile> findByRunIdOrderByIdAsc(String runId);
 
+    List<ExtractionFile> findByRunIdIn(Collection<String> runIds);
+
     Optional<ExtractionFile> findByRunIdAndFileId(String runId, Long fileId);
 
     @Modifying

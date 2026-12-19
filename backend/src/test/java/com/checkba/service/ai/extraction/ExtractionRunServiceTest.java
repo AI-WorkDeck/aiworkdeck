@@ -1277,6 +1277,119 @@ class ExtractionRunServiceTest {
         assertEquals(2, ((List<?>) textRes.get("columns")).size());
     }
 
+    @Test
+    @DisplayName("PR #2447 复核回归：文件组成员损坏不标 silent、跨文件省略号引文拒绝、组指纹不误标 stale_file、Playbook 不污染全文缓存、抽样仅抽待处理行、resume 保留依赖覆盖")
+    @SuppressWarnings("unchecked")
+    void reviewRound1Regressions() throws Exception {
+        // 1) 文件组成员损坏：未命中列不得标 silent，运行不得标 done；完好成员变更才标 stale_file，不变更时为 done
+        file(601L, "main.docx", "第一条 双方建立合作关系。");
+        ProjectFile badMember = new ProjectFile();
+        badMember.setId(602L);
+        badMember.setProjectId(PROJECT);
+        badMember.setName("broken.docx");
+        badMember.setFileType("docx");
+        badMember.setIsFolder(false);
+        badMember.setIsDeleted(false);
+        files.put(602L, badMember);
+        stamps.put(601L, "s601");
+        stamps.put(602L, "s602");
+
+        model.rule = req -> req.answer("law", false, "{}", null, "未约定");
+        String table = table();
+        String runId = (String) service.start(PLUGIN, PROJECT, USER, Map.of(
+                "tableId", table,
+                "files", List.of(601L),
+                "fileGroups", Map.of("601", List.of(601L, 602L)),
+                "columns", List.of(col("law", "text", "适用法律？")),
+                "language", "zh-CN")).get("runId");
+        assertEquals("partial", awaitFinished(runId).get("status"));
+        Map<String, Object> cell = cellsOf(table).get("601:law");
+        assertEquals("not_read", cell.get("basis"), "broken group member must never yield silent");
+        assertEquals("done", cell.get("status"), "unchanged file group must not immediately show stale_file");
+
+        // 改动成员 602 的指纹 -> 立即触发 stale_file
+        stamps.put(602L, "s602-v2");
+        assertEquals("stale_file", cellsOf(table).get("601:law").get("status"));
+
+        // 2) 跨文件省略号拼接引文：QuoteVerifier 必须拒绝跨成员匹配
+        DocumentReadService.RunText t1 = new DocumentReadService.RunText("甲方承担主要履约义务。", null, 11, true, null, null);
+        DocumentReadService.RunText t2 = new DocumentReadService.RunText("乙方按月支付服务费用。", null, 11, true, null, null);
+        String composite = "[FILE 1/2: a.docx]\n" + t1.text() + "\n\n[FILE 2/2: b.docx]\n" + t2.text();
+        int s1 = composite.indexOf(t1.text());
+        int s2 = composite.indexOf(t2.text());
+        QuoteVerifier groupVerifier = new QuoteVerifier(composite, List.of(
+                new QuoteVerifier.FileSpan(1L, "a.docx", "docx", s1, s1 + t1.text().length(), t1),
+                new QuoteVerifier.FileSpan(2L, "b.docx", "docx", s2, s2 + t2.text().length(), t2)));
+        assertNull(groupVerifier.verify("甲方承担主要履约义务…乙方按月支付服务费用"), "cross-member ellipsis quote must be rejected");
+        assertNotNull(groupVerifier.verify("乙方按月支付服务费用"));
+        assertEquals(2L, groupVerifier.verify("乙方按月支付服务费用").fileId());
+
+        // 3) 超过 MAX_PLAYBOOK_CHARS 的文件作为 Playbook 后不污染通用全文缓存，尾部条款照常可读
+        String longDoc = "标准头。" + "甲".repeat(ExtractionRunService.MAX_PLAYBOOK_CHARS + 500) + "尾部约定：适用新加坡法律。";
+        file(603L, "long-pb.docx", longDoc);
+        file(604L, "target.docx", "本合同付款期 30 天。");
+        model.rule = req -> {
+            if (req.ids.contains("pb_col")) return req.answer("pb_col", true, "{\"text\":\"合规\"}", "本合同付款期 30 天", "符合标准");
+            if (req.text.contains("适用新加坡法律")) return req.answer("tail_law", true, "{\"text\":\"新加坡法\"}", "适用新加坡法律", "尾部条款");
+            return req.answer("tail_law", false, "{}", null, "未找到");
+        };
+        Map<String, Object> pbCol = new HashMap<>(col("pb_col", "text", "是否符合标准？"));
+        pbCol.put("playbookFileId", 603L);
+        String tPb = table();
+        String rPb = start(tPb, List.of(604L), List.of(pbCol));
+        assertEquals("done", awaitFinished(rPb).get("status"));
+        // 随后以同一文件 603 作为待审文件：必须读到尾部条款
+        String tTail = table();
+        String rTail = start(tTail, List.of(603L), List.of(col("tail_law", "text", "适用法律？")));
+        assertEquals("done", awaitFinished(rTail).get("status"));
+        assertEquals("clause", cellsOf(tTail).get("603:tail_law").get("basis"));
+
+        // 4) 抽样预估只从非 skip 的待处理行抽样
+        List<Long> all350 = new ArrayList<>();
+        List<List<Object>> skipFirst60 = new ArrayList<>();
+        for (long i = 700; i < 1050; i++) {
+            file(i, "s-" + i + ".docx", "有效合同正文。");
+            all350.add(i);
+        }
+        // 把均匀步长可能抽到的前 200 份全部 skip，仍必须对剩余 150 份准确估算（非 0）
+        for (int idx = 0; idx < 200; idx++) skipFirst60.add(List.of(all350.get(idx), "c_est"));
+        Map<String, Object> est = service.estimate(PLUGIN, PROJECT, USER, Map.of(
+                "fileIds", all350,
+                "columns", List.of(col("c_est", "text", "问题")),
+                "skip", skipFirst60,
+                "language", "zh-CN"));
+        assertEquals(150L, ((Number) est.get("calls")).longValue());
+        assertNull(est.get("sampled"), "150 active rows should be estimated exactly without sampling");
+
+        // 5) 依赖值覆盖在 cancel + resume 后保留
+        file(605L, "resume-dep.docx", "第十条 争议由香港国际仲裁中心仲裁。");
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch gate = new CountDownLatch(1);
+        model.gate = gate;
+        model.rule = req -> {
+            assertTrue(req.rawUser.contains("香港法"), "resumed run must keep persisted lawyer dependency override");
+            return req.answer("arb_dep", true, "{\"text\":\"HKIAC\"}", "争议由香港国际仲裁中心仲裁", "香港仲裁");
+        };
+        readHook = id -> { if (id == 605L) started.countDown(); };
+        Map<String, Object> depCol = new HashMap<>(col("arb_dep", "text", "按准据法看仲裁"));
+        depCol.put("dependsOnColumnIds", List.of("law_ext"));
+        String tRes = table();
+        String rRes = (String) service.start(PLUGIN, PROJECT, USER, Map.of(
+                "tableId", tRes,
+                "files", List.of(605L),
+                "columns", List.of(depCol),
+                "dependencyValues", Map.of("605", Map.of("law_ext", Map.of("basis", "clause", "text", "香港法"))),
+                "language", "zh-CN")).get("runId");
+        assertTrue(started.await(5, TimeUnit.SECONDS));
+        service.cancel(PLUGIN, PROJECT, rRes);
+        model.gate = null;
+        gate.countDown();
+        readHook = null;
+        service.resume(PLUGIN, PROJECT, USER, rRes);
+        assertEquals("done", awaitFinished(rRes).get("status"));
+        assertEquals("clause", cellsOf(tRes).get("605:arb_dep").get("basis"));
+    }
+
     // ------------------------------------------------------------------ scripted model
 
     /** 按窗口正文作答的假模型；合并请求时取窗口号最大的候选（后文优先）并标 amended。 */
