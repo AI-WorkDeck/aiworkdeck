@@ -872,6 +872,14 @@ Qt/WASM 放映陷阱：UNO `activate/gotoNextSlide` 只改变状态，渲染循�
 - 地雷：worker `ui_command` 里转调 `EXEC.sheet_format_cells` / `EXEC.slide_format_text` 必须把内层 `{success:false}` 原样返回（`done(...)`），以前一律回 `{success:true}`，受保护工作表上点加粗无任何反应。新增转调同理。PDF 不在范围（文字只读，批注走自己的保存）。
 - 回归：`tests/lowa-unit/edit-not-applied.test.mjs`、`tests/editor-toolbar-sheet-errors.test.mjs`、`tests/project-home/libre-save-recovery.test.mjs`。
 
+## 字体框跟着书写系统走（dev-board#2519）
+
+- `get_ui_state.character.script`：`asian` / `latin` / `complex` / `mixed` / `''`，Word、Excel、PPT 都有。判定用引擎的 `css.i18n.BreakIterator`（`getScriptType` + `endOfScript` / `beginOfScript`，排版挑字体用的就是它），不在前端写正则。**引擎把 `\t` `\r` `\n`（还有竖制表符）判成 LATIN**，ASCII 数字和半角标点也是 LATIN、空格是 WEAK（r11 实测）：判定前把制表符和换行换成空格（`SCRIPT_NOT_TEXT`），否则制表符后的光标、跨行 / 跨段 / 跨格的中文选区都成了西文或 mixed（PR 2424 评审）。选区：只有一种强书写系统就是它，两种以上是 `mixed`；光标处（或选区全是弱字符）看前面最近的强字符，段首看后面。get_ui_state 每次选区变化都跑，所以**只读有界的文字**（`SCRIPT_READ_CHARS` = 400）：选区不超过 800 字整段读，更长的只读头尾各 400 字，读到两种就是 `mixed`，否则是 `''`（不知道：显示西文、改字体三种一起设）——**不许拿头尾当全体**；Excel 区域至多读 200 格（数字格也读，数字按西文显示，中文配数字是 `mixed`），更多的格不读、直接 `''`；PPT 形状文字同 800 字规则（`textEnds`；形状和单元格上 `goRight` 走不满就一步不走、回 false，Writer 上走到哪停到哪）。光标前后各至多 400 字（截到本段），用到才读，从尾部往前按段跳。不许对整段或整个选区 `getString`（全选 300 页，无界读法单这一项约 16 ms，有界约 5 ms）。纯函数 `scriptKindAt` 在 `tests/lowa-unit/font-script-kind.test.mjs`、`font-script-review.test.mjs` 里测（后者的假 BreakIterator 照引擎实测分类）。
+- 工具栏 `shownFont`：`asian` 显示 `fontAsian`（中文选区里中文字体不止一种、读不出时显示占位「字体」，不拿西文顶替），其余显示 `font`（`mixed`/读不出时与原来一样显示西文）；下拉高亮跟它。`applyFont`：`asian` 发 `fontNameAsian`，`latin` 发 `fontNameWestern`（同时设复杂文种），其余照旧 `fontName`（三种一起设）。
+- `format_selection` 在 Excel/PPT 分支不再把 `fontNameAsian`/`fontNameWestern` 折成 `fontName`；`sheet_format_cells`、`slide_format_text` 认这两个参数。
+- 字体名按宽度省略（`.etb-field-t`），不再按 8 个字截。PDF 没有字体框。
+- 回归：`tests/toolbar/font-box-script.test.mjs`；动 `get_ui_state` 的 Impress 分支时，`ppt-interaction-read` / `ui-state-enumeration` 的桩要有 `impressScriptKind`。
+
 ## 格式刷（dev-board#2165；PPT 缺口 dev-board#2168）
 
 - 入口：`EditorToolbar.vue` 撤销/重做之后的 `.etb-painter`（Word、Excel；`isImpress` 不渲染）。单击 → `ui_command format_painter_once`，450 ms 内再点 → `format_painter_sticky`，开着时再点 → `format_painter_off`。

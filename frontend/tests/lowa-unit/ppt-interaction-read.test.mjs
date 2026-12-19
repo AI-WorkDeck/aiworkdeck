@@ -16,7 +16,7 @@ function fixture(selection, count = 1000) {
     xModel: { getDrawPages: () => ({ getCount: () => 5, getByIndex: forbidden }), getMasterPages: forbidden,
       getUndoManager: () => ({ isUndoPossible: () => true, isRedoPossible: () => false }) },
     docSeq: 9, docKindOf: () => 'impress', isCalcDoc: () => false, isImpressDoc: () => true,
-    unoSameDrawPage: (a, b) => a === b,
+    unoSameDrawPage: (a, b) => a === b, impressScriptKind: () => '',
     shapeCharFormat: shape => { assert.equal(shape, selection?.getByIndex?.(0) || selection); return { fontName: 'TestFont', fontSize: 21, bold: true } },
     impressShapeDetail: shape => ({ name: shape.getName(), index: 1, shapeIndex: 0, text: 'selected text', left: 12, top: 15 }),
     activeImpressContext: () => { fullReads++; return { selectedShape: null, slideNumber: 3, currentSlideIndex: 2, slideCount: 5,
