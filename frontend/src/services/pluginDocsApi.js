@@ -37,6 +37,7 @@ export const getExtractCells = (pluginId, projectId, tableId, { sinceSeq, limit 
 export const confirmExtractRun = (pluginId, projectId, runId) => call(`${base(pluginId, projectId)}/extract/runs/${enc(runId)}/confirm`, 'POST', {})
 export const cancelExtractRun = (pluginId, projectId, runId) => call(`${base(pluginId, projectId)}/extract/runs/${enc(runId)}/cancel`, 'POST', {})
 export const resumeExtractRun = (pluginId, projectId, runId) => call(`${base(pluginId, projectId)}/extract/runs/${enc(runId)}/resume`, 'POST', {})
+export const estimateExtractRun = (pluginId, projectId, body) => call(base(pluginId, projectId) + '/extract/estimate', 'POST', body)
 export const getExtractPassage = (pluginId, projectId, body) => call(base(pluginId, projectId) + '/extract/passage', 'POST', body)
 
 export const getPluginAiStatus = (pluginId) => call(`/api/plugins/${enc(pluginId)}/ai/status`, 'GET')

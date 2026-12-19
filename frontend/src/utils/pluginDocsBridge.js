@@ -6,7 +6,7 @@
 
 const DOCS = new Set(['docs.list', 'docs.create', 'docs.get', 'docs.patch', 'docs.rename', 'docs.delete'])
 const EXTRACT = new Set(['extract.start', 'extract.status', 'extract.results', 'extract.confirm', 'extract.cancel',
-  'extract.resume', 'extract.passage'])
+  'extract.resume', 'extract.passage', 'extract.estimate'])
 const AI = new Set(['ai.status', 'ai.signIn'])
 
 export const PLUGIN_DOCS_METHODS = Object.freeze([...DOCS, ...EXTRACT, ...AI])
@@ -81,6 +81,17 @@ export function createPluginDocsBridge({ pluginId, projectId, hasPermission, api
           return fail('run_in_progress', L('该表已有进行中的提取', 'An extraction is already running for this table'), { runId: data.runId })
         }
         return data
+      }
+      case 'extract.estimate': {
+        // 开跑前的预估（film round 2 #5）：只读，不建运行、不调模型、不做扫描件识别
+        const files = params.fileIds != null ? params.fileIds : params.files
+        if (!Array.isArray(files) || !files.length || !Array.isArray(params.columns)) {
+          return invalid(L('缺少 fileIds 或 columns', 'Missing fileIds or columns'))
+        }
+        if (params.tableId != null && !isId(params.tableId)) return invalid(L('tableId 无效', 'Invalid tableId'))
+        if (params.skip != null && !Array.isArray(params.skip)) return invalid(L('skip 必须是数组', 'skip must be an array'))
+        const { tableId, columns, skip, language } = bodyOf(params)
+        return api.estimateExtractRun(pid, pr, { tableId, fileIds: files, columns, skip, language })
       }
       case 'extract.status':
         if (isId(params.runId)) return api.getExtractRun(pid, pr, params.runId)

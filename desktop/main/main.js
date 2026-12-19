@@ -68,6 +68,9 @@ require('./services/build-profile').guardSpellcheckDictionaryDownloads(app)
 }
 // PDF 查看器的墨迹批注不落盘，启动期关掉（dev-board#1969，见 chromium-features.js）
 require('./chromium-features').applyChromiumSwitches(app)
+// WebRTC 不在网卡上开端口，免得 macOS 防火墙弹「AI WorkDeck Helper 想接受传入连接」（见 webrtc-policy.js）
+const webrtcPolicy = require('./webrtc-policy')
+webrtcPolicy.installWebRtcPolicy(app)
 
 const DEV_SERVER_URL = process.env.CHECKBA_DEV_SERVER_URL || 'http://localhost:5173'
 const IS_DEV = process.env.AIWORKDECK_DESKTOP_DEV === '1'
@@ -527,6 +530,9 @@ function createMainWindow() {
       nodeIntegration: false,
       // 显式写明：preload 只用 contextBridge/ipcRenderer/webUtils 与 process.argv，沙箱下可用（S26）
       sandbox: true,
+      // preload 也在子框架（插件 iframe 等）里跑，只为在那里拿掉 RTCPeerConnection（防火墙弹窗，
+      // dev-board#2506 复核）；preload 在子框架里做完这一步就返回，桥只给主框架。
+      nodeIntegrationInSubFrames: true,
       // Enforce frame-origin isolation; local backend access is added only by the main process.
       webSecurity: true,
       // Epic #43: allow <webview> for the embedded LibreOffice editor (isolated
@@ -1025,6 +1031,8 @@ function makeBrowserView(id) {
       sandbox: true
     }
   })
+  // 用户浏览的网页保留 WebRTC（视频会议、在线庭审），只是不暴露局域网地址
+  webrtcPolicy.applyBrowserPanelPolicy(view.webContents)
 
   // 许多站点会针对 Electron UA 直接断开连接（表现为 SSL handshake failed / ERR_CONNECTION_CLOSED 等）
   // 这里统一使用一个更“正常”的 Chrome UA

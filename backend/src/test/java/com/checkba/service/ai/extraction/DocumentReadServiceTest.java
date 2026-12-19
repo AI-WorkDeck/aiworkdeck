@@ -47,6 +47,30 @@ class DocumentReadServiceTest {
     }
 
     @Test
+    @DisplayName("PR #2416 复核 #4：超过 50MB 的非 PDF 文件，开跑前的预估与运行同样去读（运行对它们没有 50MB 闸），预估不再少算")
+    void estimateReadsLargeNonPdfLikeTheRun(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tmp) throws Exception {
+        java.nio.file.Path onDisk = java.nio.file.Files.writeString(tmp.resolve("big.html"),
+                "<html><body><p>第一条 本合同有效期三年。</p></body></html>", java.nio.charset.StandardCharsets.UTF_8);
+        var storageFactory = Mockito.mock(com.checkba.storage.StorageServiceFactory.class);
+        var storage = Mockito.mock(com.checkba.storage.StorageService.class);
+        when(storageFactory.getStorageService()).thenReturn(storage);
+        when(storage.load("projects/7/big.html")).thenReturn(new org.springframework.core.io.FileSystemResource(onDisk));
+        var real = new ProjectFileTextExtractor(new com.checkba.service.DocumentTextService(storageFactory),
+                Mockito.mock(com.checkba.service.ai.context.FileContentExtractorService.class), files, null,
+                Mockito.mock(com.checkba.service.meeting.MeetingRecordingService.class));
+        DocumentReadService s = new DocumentReadService(real);
+        ProjectFile big = file(30, "big.html");
+        big.setFilePath("projects/7/big.html");
+        big.setFileSize(60L * 1024 * 1024);
+        big.setIsFolder(false);
+        DocumentReadService.RunText run = s.readForRun(big, 100_000);
+        DocumentReadService.RunText est = s.readForEstimate(big, 100_000);
+        assertNull(run.failureClass());
+        assertNull(est.failureClass(), "estimate reads what the run reads: " + est.reason());
+        assertEquals(run.text(), est.text());
+    }
+
+    @Test
     @DisplayName("失败分类：图片、不认识的格式、空文件、扫描件未开识别、识别失败、加密、损坏")
     void failureClasses() throws IOException {
         DocumentReadService s = service();

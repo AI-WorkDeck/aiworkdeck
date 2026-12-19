@@ -283,6 +283,11 @@ jobs:
         working-directory: desktop
         timeout-minutes: 2
         run: npm run test:pdf-viewer-no-ink
+      - name: WebRTC opens no non-loopback ports (macOS firewall prompt)
+        if: runner.os == 'macOS'
+        working-directory: desktop
+        timeout-minutes: 2
+        run: npm run test:webrtc-no-listen
       - name: Upload runtime compatibility evidence
         if: always()
         uses: actions/upload-artifact@v4

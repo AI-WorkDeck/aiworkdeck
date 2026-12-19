@@ -1,7 +1,7 @@
 {
   "id": "tabular-review",
   "name": "表格审阅",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "minHostVersion": "0.81.0",
   "description": "一组文件 × 一组问题 → 一张审阅表：AI 逐份读完全文作答，每个格子带原文出处，律师逐格确认或修改后导出 Excel 或 Word。",
   "author": "AI WorkDeck",

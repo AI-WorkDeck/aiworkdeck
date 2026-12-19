@@ -169,4 +169,14 @@ test('installed handlers: will-attach-webview rejects unknown shapes and hardens
   assert.equal(prefs.contextIsolation, true)
   assert.equal(prefs.sandbox, true)
   assert.equal('allowpopups' in params, false)
+
+  // 人机验证 webview：preload 也进 Turnstile 挑战子框架，只为拿掉 RTCPeerConnection（防火墙弹窗）
+  const cap = ev()
+  const capPrefs = { preload: captchaPreload, nodeIntegration: true, contextIsolation: false }
+  wc.emit('will-attach-webview', cap, capPrefs, { partition: '', src: 'https://www.workdeck.ai/captcha-embed' })
+  assert.equal(cap.prevented, false)
+  assert.equal(capPrefs.nodeIntegration, false)
+  assert.equal(capPrefs.nodeIntegrationInSubFrames, true)
+  assert.equal(capPrefs.contextIsolation, true)
+  assert.equal(capPrefs.sandbox, true)
 })

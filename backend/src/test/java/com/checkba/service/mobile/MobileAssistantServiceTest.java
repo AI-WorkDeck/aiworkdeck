@@ -42,6 +42,8 @@ import static org.mockito.Mockito.*;
 class MobileAssistantServiceTest {
     @Autowired MobileAssistantDesktopCopyRepository desktopCopies;
     @Autowired MobileAssistantConsentRepository consents;
+    @Autowired MobileCalendarConsentRepository calendarConsents;
+    @Autowired MobileCalendarSnapshotRepository calendarSnapshots;
     @Autowired MobileProjectSummaryRepository summaries;
     @Autowired MobileAssistantTurnRepository turns;
     @Autowired MobileProjectDirRepository directories;
@@ -61,6 +63,7 @@ class MobileAssistantServiceTest {
     ToolRegistry tools;
     ChatLanguageModel model;
     MobileAssistantService service;
+    MobileCalendarService calendar;
     Long user,other;
     String device;
     final String key="17";
@@ -82,7 +85,8 @@ class MobileAssistantServiceTest {
         when(model.generate(anyList(),anyList())).thenReturn(Response.from(AiMessage.from("基于已核对的资料回答。")));
         when(model.generate(anyList())).thenReturn(Response.from(AiMessage.from("基于已核对的资料回答。")));
         var safety=new MobileAssistantContentSafetyService(new com.checkba.service.UserActivityLogService(activityLogs,projects),feedback);
-        service=new MobileAssistantService(consents,summaries,turns,directories,backup,quota,extractor,models,tools,usage,users,transactions,desktopCopies,safety);
+        calendar=new MobileCalendarService(calendarConsents,calendarSnapshots,directories,users,quota,new ObjectMapper());
+        service=new MobileAssistantService(consents,summaries,turns,directories,backup,quota,extractor,models,tools,usage,users,transactions,desktopCopies,safety,calendar);
         var dir=new MobileProjectDir();dir.setUserId(user);dir.setDeviceId(device);dir.setProjectKey(key);dir.setName("合成案卷");dir.setUpdatedAt(LocalDateTime.now());directories.saveAndFlush(dir);
     }
     Long newUser() {
@@ -432,7 +436,7 @@ class MobileAssistantServiceTest {
         });
         AtomicInteger calls=new AtomicInteger();
         when(model.generate(anyList(),anyList())).thenAnswer(call -> {
-            List<ToolSpecification> specs=call.getArgument(1);assertEquals(9,specs.size());
+            List<ToolSpecification> specs=call.getArgument(1);assertEquals(10,specs.size());
             assertTrue(specs.stream().noneMatch(spec -> "delete_file".equals(spec.name())));
             if(calls.getAndIncrement()==0) return Response.from(AiMessage.from(names.stream().map(name -> ToolExecutionRequest.builder().id(name).name(name).arguments("{}").build()).toList()));
             assertTrue(call.getArgument(0).toString().contains("Synthetic authorized external result"));return Response.from(AiMessage.from("外部查询完成"));
@@ -573,5 +577,91 @@ class MobileAssistantServiceTest {
         assertTrue(prompt<=80_000,"prompt chars "+prompt);
         // Desktop sync waits 3 minutes per PUT (MobileRelayClientService.workspaceJson); leave headroom for DB work.
         assertTrue(budget.getValue().compareTo(Duration.ofSeconds(90))>=0 && budget.getValue().compareTo(Duration.ofSeconds(150))<=0,budget.getValue().toString());
+    }
+
+    // dev-board#2529: "今天有啥事" must be answered from the account's own calendar mirror, in the calendar's zone.
+    Map<String,Object> task(String id,LocalDate date,String time,String status,String title) {
+        var row=new HashMap<String,Object>(Map.of("projectKey",key,"taskId",id,"title",title,"dueDate",date.toString(),"status",status));
+        if(time!=null) row.put("dueTime",time);
+        return row;
+    }
+    void syncCalendar(Long owner,String deviceId,String zone,List<Map<String,Object>> tasks) {
+        desktopTx(()->calendar.settings(owner,true,MobileCalendarService.CONSENT_VERSION));
+        desktopTx(()->calendar.replace(owner,deviceId,zone,Instant.now().minusSeconds(5).toString(),tasks));
+    }
+    @Test void todayQuestionReadsOwnCalendarInItsZoneAndNeverAnotherAccount() {
+        enable();ZoneId zone=ZoneId.of("America/New_York");LocalDate today=LocalDate.now(zone);
+        syncCalendar(user,device,zone.getId(),List.of(task("1",today,"10:30","OPEN","合成开庭准备"),task("2",today,null,"DONE","Synthetic filing"),
+                task("3",today.minusDays(2),null,"OPEN","逾期补充证据"),task("4",today.plusDays(3),"09:00","OPEN","下周交换证据")));
+        String otherDevice=UUID.randomUUID().toString();
+        var dir=new MobileProjectDir();dir.setUserId(other);dir.setDeviceId(otherDevice);dir.setProjectKey(key);dir.setName("他人案卷");dir.setUpdatedAt(LocalDateTime.now());directories.saveAndFlush(dir);
+        syncCalendar(other,otherDevice,"Asia/Shanghai",List.of(task("9",LocalDate.now(ZoneId.of("Asia/Shanghai")),null,"OPEN","OTHER_ACCOUNT_SECRET")));
+        AtomicInteger calls=new AtomicInteger();
+        when(model.generate(anyList(),anyList())).thenAnswer(call -> {
+            String sent=call.getArgument(0).toString();List<ToolSpecification> specs=call.getArgument(1);
+            assertFalse(sent.contains("OTHER_ACCOUNT_SECRET"));
+            if(calls.getAndIncrement()==0) {
+                assertTrue(sent.contains("现在是"+today) && sent.contains(zone.getId()),"prompt carries today's date in the calendar zone");
+                assertTrue(specs.stream().anyMatch(spec -> "read_calendar".equals(spec.name())));
+                assertFalse(sent.contains("合成开庭准备"),"calendar data is only sent after the tool call");
+                return Response.from(AiMessage.from(List.of(ToolExecutionRequest.builder().id("cal").name("read_calendar").arguments("{}").build())));
+            }
+            var result=new ObjectMapper().readTree(((ToolExecutionResultMessage)((List<?>)call.getArgument(0)).get(((List<?>)call.getArgument(0)).size()-1)).text());
+            assertTrue(result.path("available").asBoolean());assertEquals(today.toString(),result.path("today").asText());
+            assertEquals(2,result.path("itemsTotal").asInt());
+            assertEquals("Synthetic filing",result.path("items").get(0).path("title").asText());assertEquals("DONE",result.path("items").get(0).path("status").asText());
+            assertEquals("合成开庭准备",result.path("items").get(1).path("title").asText());assertEquals("10:30",result.path("items").get(1).path("time").asText());
+            assertEquals("合成案卷",result.path("items").get(0).path("project").asText());
+            assertEquals("逾期补充证据",result.path("overdueOpen").get(0).path("title").asText());
+            assertEquals("下周交换证据",result.path("nextOpen").get(0).path("title").asText());
+            assertTrue(result.path("lastSynced").asText().startsWith(LocalDate.now(zone).toString()) || result.path("lastSynced").asText().startsWith(today.minusDays(1).toString()));
+            assertEquals("America/New_York",result.path("timeZone").asText());
+            return Response.from(AiMessage.from("今天有两项：合成开庭准备 10:30；Synthetic filing 已完成。"));
+        });
+        var answer=service.chat(user,chat("今天有啥事"));
+        assertEquals("completed",answer.get("status"));assertEquals(2,calls.get());
+        assertEquals(List.of(),answer.get("sources"),"calendar reads do not change the response's sources shape");
+    }
+    @Test void emptyDayStillListsNearestOpenItems() {
+        enable();ZoneId zone=ZoneId.of("Asia/Shanghai");LocalDate today=LocalDate.now(zone);
+        syncCalendar(user,device,zone.getId(),List.of(task("1",today.plusDays(2),null,"OPEN","最近的未完成事项"),task("2",today.plusDays(1),null,"DONE","已完成事项")));
+        AtomicInteger calls=new AtomicInteger();
+        when(model.generate(anyList(),anyList())).thenAnswer(call -> {
+            if(calls.getAndIncrement()==0) return Response.from(AiMessage.from(List.of(ToolExecutionRequest.builder().id("cal").name("read_calendar").arguments("{}").build())));
+            List<?> sent=call.getArgument(0);var result=new ObjectMapper().readTree(((ToolExecutionResultMessage)sent.get(sent.size()-1)).text());
+            assertEquals(0,result.path("itemsTotal").asInt());assertEquals(1,result.path("nextOpenTotal").asInt());
+            assertEquals("最近的未完成事项",result.path("nextOpen").get(0).path("title").asText());
+            return Response.from(AiMessage.from("今天没有安排。最近一项：最近的未完成事项。"));
+        });
+        assertEquals("completed",service.chat(user,chat("今天有什么安排")).get("status"));assertEquals(2,calls.get());
+    }
+    @Test void calendarSyncOffSaysWhereToTurnItOnAndSendsNoCalendarData() {
+        enable();ZoneId zone=ZoneId.of("America/New_York");
+        syncCalendar(user,device,zone.getId(),List.of(task("1",LocalDate.now(zone),null,"OPEN","CALENDAR_SECRET_TITLE")));
+        // Consent withdrawn but the mirror row still present: the gate, not the cleanup, must keep the data out.
+        var consent=calendarConsents.findById(user).orElseThrow();consent.setEnabled(false);calendarConsents.saveAndFlush(consent);
+        assertFalse(calendarSnapshots.findByUserId(user).isEmpty());
+        AtomicInteger calls=new AtomicInteger();
+        when(model.generate(anyList(),anyList())).thenAnswer(call -> {
+            String sent=call.getArgument(0).toString();
+            assertFalse(sent.contains("CALENDAR_SECRET_TITLE"));assertFalse(sent.contains(zone.getId()),"the calendar's zone is calendar data too");
+            assertTrue(sent.contains("Asia/Shanghai"),"site default zone");
+            if(calls.getAndIncrement()==0) return Response.from(AiMessage.from(List.of(ToolExecutionRequest.builder().id("cal").name("read_calendar").arguments("{}").build())));
+            assertTrue(sent.contains("calendar_sync_off") && sent.contains("Calendar tab"));
+            return Response.from(AiMessage.from("Calendar sync is off. Turn it on in the Calendar tab."));
+        });
+        assertEquals("completed",service.chat(user,chat("what's on today")).get("status"));assertEquals(2,calls.get());
+    }
+    @Test void keywordMissTellsTheModelToListAllProjects() {
+        enable();service.snapshot(user,snapshot("项目资料"));
+        AtomicInteger calls=new AtomicInteger();
+        when(model.generate(anyList(),anyList())).thenAnswer(call -> {
+            if(calls.getAndIncrement()==0) return Response.from(AiMessage.from(List.of(ToolExecutionRequest.builder().id("s").name("search_project_summaries").arguments("{\"query\":\"今天\",\"offset\":\"0\"}").build())));
+            List<?> sent=call.getArgument(0);String result=((ToolExecutionResultMessage)sent.get(sent.size()-1)).text();
+            assertTrue(result.contains("\"total\":0") && result.contains("query=\\\"\\\""),result);
+            return Response.from(AiMessage.from("没有匹配。"));
+        });
+        assertEquals("completed",service.chat(user,chat("今天")).get("status"));
+        assertFalse(service.search(user,"").isEmpty());
     }
 }

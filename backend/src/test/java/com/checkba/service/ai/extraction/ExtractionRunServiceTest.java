@@ -108,6 +108,8 @@ class ExtractionRunServiceTest {
     final Map<Long, ProjectFile> files = new HashMap<>();
     final Map<Long, String> texts = new ConcurrentHashMap<>();
     final Map<Long, String> stamps = new ConcurrentHashMap<>();
+    /** 不做云端识别的入口对这些文件抛的异常（加密、损坏）。 */
+    final Map<Long, java.io.IOException> noOcrFailures = new ConcurrentHashMap<>();
     final AtomicLong usageIds = new AtomicLong();
     Script model;
     ExtractionRunService service;
@@ -120,6 +122,10 @@ class ExtractionRunServiceTest {
     PluginHostFactory hosts;
     /** 每次抽取正文前调用（参数是文件 id），测试用来卡住某一次读取。 */
     volatile java.util.function.Consumer<Long> readHook;
+
+    private final java.util.concurrent.atomic.AtomicInteger ocrEntryReads = new java.util.concurrent.atomic.AtomicInteger();
+    /** extract.estimate 的读取次数，按文件 id。 */
+    private final Map<Long, Integer> noOcrReads = new ConcurrentHashMap<>();
 
     @BeforeEach
     void setUp() throws Exception {
@@ -140,7 +146,22 @@ class ExtractionRunServiceTest {
         });
         when(repo.findById(anyLong())).thenAnswer(inv -> java.util.Optional.ofNullable(files.get((Long) inv.getArgument(0))));
         ProjectFileTextExtractor extractor = Mockito.mock(ProjectFileTextExtractor.class);
+        ocrEntryReads.set(0);
+        noOcrReads.clear();
+        when(extractor.extractTextWithoutOcr(any())).thenAnswer(inv -> {
+            // 不做云端识别的入口：extract.estimate 只该走这里
+            ProjectFile f = inv.getArgument(0);
+            noOcrReads.merge(f.getId(), 1, Integer::sum);
+            java.util.function.Consumer<Long> hook = readHook;
+            if (hook != null) hook.accept(f.getId());
+            java.io.IOException failure = noOcrFailures.get(f.getId());
+            if (failure != null) throw failure;
+            String t = texts.get(f.getId());
+            if (t == null) throw new java.io.IOException("broken zip");
+            return t;
+        });
         when(extractor.extractText(any())).thenAnswer(inv -> {
+            ocrEntryReads.incrementAndGet();
             ProjectFile f = inv.getArgument(0);
             java.util.function.Consumer<Long> hook = readHook;
             if (hook != null) hook.accept(f.getId());
@@ -569,6 +590,125 @@ class ExtractionRunServiceTest {
         service.confirm(PLUGIN, PROJECT, USER, runId);
         assertEquals("done", awaitFinished(runId).get("status"));
         assertEquals("silent", cellsOf(table).get("50:x").get("basis"));
+    }
+
+    @Test
+    @DisplayName("film round 2 #5 extract.estimate：开跑前给出与开跑后相同的预估，不建运行、不调模型、不走云端识别；闸门同 start")
+    @SuppressWarnings("unchecked")
+    void estimateBeforeStart() throws Exception {
+        file(70, "a.docx", filler(300, "采购"));
+        file(71, "b.docx", "第一条 本合同有效期三年。");
+        file(72, "坏.docx", null);
+        model.rule = req -> req.answer("x", false, "{}", null, null);
+        String table = table();
+        List<Map<String, Object>> cols = List.of(col("x", "text", "合同期限"), col("y", "text", "适用法律"));
+        Map<String, Object> b = body(table, List.of(70L, 71L, 72L), cols);
+        b.remove("files");
+        b.put("fileIds", List.of(70L, 71L, 72L));
+        b.remove("tableId"); // 第一次运行前可以没有表
+        Map<String, Object> est = service.estimate(PLUGIN, PROJECT, USER, b);
+        assertTrue(runs.findAll().isEmpty(), "estimate creates no run");
+        assertEquals(0, model.calls.get());
+        assertEquals(0, ocrEntryReads.get(), "estimate never takes the OCR-capable read path");
+        assertEquals(true, est.get("approximate"));
+        assertEquals(1, est.get("unread"));
+        assertEquals("USD", est.get("currency"));
+        assertTrue(((Number) est.get("calls")).longValue() > 2, "long file needs several windows: " + est);
+        assertEquals(false, est.get("needsConfirmation"));
+
+        String runId = start(table, List.of(70L, 71L, 72L), cols);
+        Map<String, Object> run = awaitFinished(runId);
+        Map<String, Object> runEst = (Map<String, Object>) run.get("estimate");
+        assertEquals(((Number) runEst.get("calls")).longValue(), ((Number) est.get("calls")).longValue());
+        assertEquals(String.valueOf(runEst.get("cents")), String.valueOf(est.get("cents")));
+
+        service.confirmThreshold = 2;
+        assertEquals(true, service.estimate(PLUGIN, PROJECT, USER, b).get("needsConfirmation"));
+        // 闸门：文件不在本项目、表不属于本插件
+        file(73, "x.docx", "正文").setProjectId(99L);
+        Map<String, Object> bad = new HashMap<>(b);
+        bad.put("fileIds", List.of(70L, 73L));
+        assertEquals("invalid_params", assertThrows(PluginBridgeException.class, () -> service.estimate(PLUGIN, PROJECT, USER, bad)).code());
+        Map<String, Object> other = new HashMap<>(b);
+        other.put("tableId", table);
+        assertEquals("not_found", assertThrows(PluginBridgeException.class, () -> service.estimate("other-plugin", PROJECT, USER, other)).code());
+    }
+
+    @Test
+    @DisplayName("PR #2416 复核 #4：预估打不开的加密文件按文件指纹记住，再估不重读；文件变了再读")
+    void estimateRemembersUnreadableFilesByStamp() {
+        file(80, "加密.docx", null);
+        noOcrFailures.put(80L, new java.io.IOException("EncryptedDocumentException: password required"));
+        file(81, "好.docx", "第一条 本合同有效期三年。");
+        Map<String, Object> b = new HashMap<>();
+        b.put("fileIds", List.of(80L, 81L));
+        b.put("columns", List.of(col("x", "text", "合同期限")));
+        assertEquals(1, service.estimate(PLUGIN, PROJECT, USER, b).get("unread"));
+        assertEquals(1, service.estimate(PLUGIN, PROJECT, USER, b).get("unread"));
+        assertEquals(1, noOcrReads.get(80L), "an encrypted file is parsed once per stamp");
+        assertEquals(1, noOcrReads.get(81L));
+        stamps.put(80L, "2:80");
+        noOcrFailures.remove(80L);
+        texts.put(80L, "修好了");
+        assertEquals(0, service.estimate(PLUGIN, PROJECT, USER, b).get("unread"));
+        assertEquals(2, noOcrReads.get(80L));
+    }
+
+    @Test
+    @DisplayName("PR #2416 第二轮复核 #4：只记住永久读不了的；扫描件识别过（识别文字进了抽取器缓存、指纹不变）下一次预估算可读，损坏的每次重试")
+    void estimateRetriesScansAndCorruptFiles() {
+        file(86, "扫描件.pdf", null); // 不识别的入口抛一句话的 IOException：没有文字层
+        file(87, "损坏.docx", null);
+        noOcrFailures.put(87L, new java.io.IOException("zip", new java.util.zip.ZipException("invalid END header")));
+        Map<String, Object> b = new HashMap<>();
+        b.put("fileIds", List.of(86L, 87L));
+        b.put("columns", List.of(col("x", "text", "合同期限")));
+        assertEquals(2, service.estimate(PLUGIN, PROJECT, USER, b).get("unread"));
+        // 用户打开扫描件识别了：抽取器缓存里有了识别文字，不识别的入口直接读到；文件指纹不变
+        texts.put(86L, "第一条 本合同有效期三年。");
+        assertEquals(1, service.estimate(PLUGIN, PROJECT, USER, b).get("unread"), "a scan recognised after an estimate is readable next time");
+        assertEquals(2, noOcrReads.get(86L));
+        assertEquals(2, noOcrReads.get(87L), "a corrupt file is retried, as a run retries it");
+        noOcrFailures.remove(87L);
+        texts.put(87L, "第一条 本合同适用中国法律。");
+        assertEquals(0, service.estimate(PLUGIN, PROJECT, USER, b).get("unread"));
+    }
+
+    @Test
+    @DisplayName("PR #2416 复核 #4：同一插件同一用户同时只有一次预估在算，第二次回 quota_exceeded；别的用户不受影响，算完再估照常")
+    void oneEstimateInFlightPerPluginAndUser() throws Exception {
+        file(82, "a.docx", "第一条 本合同有效期三年。");
+        file(83, "b.docx", "第一条 本合同适用中国法律。");
+        CountDownLatch inRead = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        readHook = id -> {
+            if (id == 82L) {
+                inRead.countDown();
+                try { release.await(10, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            }
+        };
+        Map<String, Object> slow = new HashMap<>();
+        slow.put("fileIds", List.of(82L));
+        slow.put("columns", List.of(col("x", "text", "合同期限")));
+        Map<String, Object> fast = new HashMap<>(slow);
+        fast.put("fileIds", List.of(83L));
+        java.util.concurrent.CompletableFuture<Map<String, Object>> first =
+                java.util.concurrent.CompletableFuture.supplyAsync(() -> service.estimate(PLUGIN, PROJECT, USER, slow));
+        assertTrue(inRead.await(10, TimeUnit.SECONDS));
+        try {
+            assertEquals("quota_exceeded", assertThrows(PluginBridgeException.class, () -> service.estimate(PLUGIN, PROJECT, USER, fast)).code());
+            assertEquals(0, service.estimate(PLUGIN, PROJECT, USER + 1, fast).get("unread"), "another user is not blocked");
+        } finally {
+            release.countDown();
+        }
+        assertEquals(0, first.get(10, TimeUnit.SECONDS).get("unread"));
+        readHook = null;
+        assertEquals(0, service.estimate(PLUGIN, PROJECT, USER, fast).get("unread"), "free again once the first finished");
+        // 出错的预估也要放开
+        Map<String, Object> bad = new HashMap<>(fast);
+        bad.put("fileIds", List.of(9999L));
+        assertThrows(PluginBridgeException.class, () -> service.estimate(PLUGIN, PROJECT, USER, bad));
+        assertEquals(0, service.estimate(PLUGIN, PROJECT, USER, fast).get("unread"));
     }
 
     @Test

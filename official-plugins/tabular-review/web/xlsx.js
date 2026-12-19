@@ -100,11 +100,13 @@
     return candidate;
   }
 
-  function sheetXml(rows) {
+  // widths（可选）：每列宽度（字符数），给了的列按它，没给的按最长内容估
+  function sheetXml(rows, widths) {
     const width = rows.reduce((n, r) => Math.max(n, r.length), 0);
     const cols = Array.from({ length: width }, (_, i) => {
       const longest = rows.reduce((n, r) => Math.max(n, String(r[i] == null ? '' : r[i]).length), 0);
-      const w = Math.min(60, Math.max(12, longest * 1.2));
+      const fixed = widths && +widths[i] > 0 ? Math.min(255, +widths[i]) : 0;
+      const w = fixed || Math.min(60, Math.max(12, longest * 1.2));
       return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w.toFixed(1) + '" customWidth="1"/>';
     }).join('');
     const body = rows.map((row, r) => '<row r="' + (r + 1) + '">' + row.map((v, c) =>
@@ -143,7 +145,7 @@
         names.map((_, i) => '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>').join('') +
         '<Relationship Id="rId' + (names.length + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'],
       ['xl/styles.xml', STYLES]
-    ].concat(sheets.map((s, i) => ['xl/worksheets/sheet' + (i + 1) + '.xml', sheetXml(s.rows)]));
+    ].concat(sheets.map((s, i) => ['xl/worksheets/sheet' + (i + 1) + '.xml', sheetXml(s.rows, s.widths)]));
     return zip(files.map(([name, xml]) => ({ name, data: utf8(xml) })));
   }
 

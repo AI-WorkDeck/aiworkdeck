@@ -134,6 +134,14 @@ public class ProjectFileTextExtractor {
     }
 
     /**
+     * 抽取运行开跑前的预估（extract.estimate）：与 {@link #extractText} 同一条路由、同样没有 50MB 闸（预估要与运行读到同样的文件），
+     * 但<b>不走 OCR</b>：只能靠识别才有文字的文件抛 {@link #NEEDS_OCR}。
+     */
+    public String extractTextWithoutOcr(ProjectFile pf) throws IOException {
+        return extractText(pf, false);
+    }
+
+    /**
      * 抽取路由 + 缓存（dev-board#800）。
      *
      * <p>缓存对两个入口都生效，包括不走 OCR 的参考入口——<b>命中一条早先由 OCR 得到的正文

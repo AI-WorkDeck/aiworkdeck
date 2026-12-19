@@ -6,6 +6,7 @@ export default {
   exitCommitUnconfirmed: "We konden niet bevestigen dat de versie is opgeslagen. Controleer het opnieuw voordat u afsluit, of annuleer om terug te keren naar de app.",
   exitProjectsTitle: "Projectwijzigingen controleren voor afsluiten",
   exitProjectsHint: "Selecteer de projecten waarvan u een versie wilt opslaan. Wijzigingen in de andere blijven op deze computer opgeslagen.",
+  exitPluginDataSafe: "Tabellen in plug-ins (zoals Tabular review) worden automatisch opgeslagen en hangen niet af van uw keuze hier.",
   exitProjectsChecking: "Wijzigingen controleren…",
   exitProjectsCommit: "Versies opslaan en afsluiten",
   exitProjectsCommitted: "Versie opgeslagen",

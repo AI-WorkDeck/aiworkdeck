@@ -103,6 +103,7 @@ test('film r1 #10：只跑一列时计数行仍说清整张表（读过的文件
   assert.equal(chipNum(p, 'f:read'), 3)
   host.opts.autoStep = false
   p.q('[data-act="questions"]').click(); await tick()
+  p.q('[data-act="addColOpen"]').click(); await tick()
   p.q('#nc-name').value = '违约金'
   p.q('#nc-q').value = '违约金怎么约定？'
   p.q('[data-act="addCol"]').click()
@@ -130,7 +131,7 @@ test('film r1 #11 / #5（老宿主，没有 run.tableCost，用插件自己的�
   const row = p.q('tr[data-row="14"] td.rowmsg')
   assert.match(row.textContent, /扫描件，没有文字层/)
   assert.match(row.textContent, /在设置里开启扫描件识别（OCR）后可以重读/)
-  assert.equal(row.querySelector('button'), null)
+  assert.equal(row.querySelector('[data-rowact]'), null, '不给重读（film r2 #7 起另有「打开 OCR 设置」）')
   row.click(); await tick()
   const btn = p.q('.side-foot [data-rowact="retry"]')
   assert.match(btn.textContent, /已开启 OCR，重读/)
@@ -244,7 +245,7 @@ test('film r1 #15：导出的位置写条款号、PDF 引文接上硬换行、�
   assert.equal(r14.filter((x) => x === '扫描件，没有文字层').length, 1, '不在每个问题列里重复')
   const src = (file, q) => data.src.find((r) => r[0].endsWith(file) && r[1] === q)
   assert.equal(src('采购合同A.docx', '控制权变更')[4], '第九条', 'Word 引文的位置是前文里最近的条款号')
-  assert.equal(src('销售合同C.docx', '转让限制')[4], '5.1', '英文编号段落')
+  assert.equal(src('销售合同C.docx', '转让限制')[4], '第 5.1 条', '英文编号段落写成条款标签，不是像数字的文本（film r2 #19）')
   const pdf = src('采购合同B.pdf', '转让限制')
   assert.equal(pdf[4], '第 2 页')
   assert.equal(pdf[5], '未经乙方书面同意，甲方不得转让。', 'PDF 的硬换行接上')
@@ -264,5 +265,5 @@ test('film r1 #2：插件名、视图名与面板标题在 20 个语种里一致
   const man = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'))
   assert.equal(man.name, '表格审阅')
   assert.equal(man.contributes.views[0].name, '表格审阅')
-  assert.equal(man.version, '0.2.1')
+  assert.equal(man.version, '0.2.2')
 })

@@ -129,10 +129,42 @@ class QuoteVerifierTest {
         assertTrue(clause.startsWith(loc));
         char next = clause.charAt(loc.length());
         assertTrue(!Character.isLetterOrDigit(next), "locator stops mid-word: \"" + loc + "|" + clause.substring(loc.length(), loc.length() + 6) + "\"");
-        // 中文照字截满
+        // 中文截在 120 字内最后一个句末或分句处（film round 2 #16，以前照字截满、停在半句话上）
         String zh = "任何一方未经对方事先书面同意，不得将本合同项下的全部或部分权利义务转让给任何第三方；但向其关联方转让的，只需提前十日书面通知对方，"
                 + "且转让方应对受让方的履约承担连带责任。双方另有书面约定的除外，本条在合同终止后继续有效，对双方的承继者同样具有约束力。";
         QuoteVerifier.Match z = new QuoteVerifier(zh).verify(zh);
-        assertEquals(QuoteVerifier.LOCATOR_MAX, z.locatorQuote().length());
+        assertTrue(z.locatorQuote().length() <= QuoteVerifier.LOCATOR_MAX);
+        assertTrue(z.locatorQuote().endsWith("。"), z.locatorQuote());
+    }
+
+    @Test
+    @DisplayName("film round 2 #16：PDF 折行不把定位句截在半句话上（「…但违约金总额不超」）；超长引文截在句末或分句处")
+    void quotesEndAtASentenceOrClauseBoundary() {
+        String p1 = "第一页\n";
+        String clause = "甲方逾期付款的，每逾期一日，应按逾期金额的万分之三向乙方支付违约金，但违约金总额不超\n过逾期金额的百分之十。\n第八条 其他。";
+        String text = p1 + "\f" + "第七条 违约责任\n" + clause;
+        DocumentReadService.RunText rt = new DocumentReadService.RunText(text, new int[]{0, p1.length() + 1}, text.length(), true, null, null);
+        QuoteVerifier.Match m = new QuoteVerifier(text, rt).verify("甲方逾期付款的，每逾期一日，应按逾期金额的万分之三向乙方支付违约金，但违约金总额不超过逾期金额的百分之十。");
+        assertNotNull(m);
+        assertEquals("甲方逾期付款的，每逾期一日，应按逾期金额的万分之三向乙方支付违约金，但违约金总额不超过逾期金额的百分之十。", m.locatorQuote());
+        assertEquals(2, m.page());
+        // 定位句仍能在原文里找回同一处
+        assertNotNull(new QuoteVerifier(text, rt).find(m.locatorQuote(), m.occurrence()));
+        // 英文折行接成一个空格
+        String en = "8.1 The Customer shall pay interest on late payments at 1.5% per\nmonth, capped at ten per cent.\n8.2 Other.";
+        DocumentReadService.RunText ert = new DocumentReadService.RunText(en, new int[]{0}, en.length(), true, null, null);
+        assertEquals("The Customer shall pay interest on late payments at 1.5% per month, capped at ten per cent.",
+                new QuoteVerifier(en, ert).verify("The Customer shall pay interest on late payments at 1.5% per month, capped at ten per cent.").locatorQuote());
+        // Word 的换行是真分段：照旧按段取
+        assertEquals("第七条 违约责任", new QuoteVerifier("第七条 违约责任\n第八条 争议").verify("第七条 违约责任 第八条 争议").locatorQuote().substring(0, 8));
+
+        // 超长：截在最后一个句末/分句处，不停在半个词组上
+        String sentence = "乙方应按照甲方要求的规格、数量和交付时间提供货物，并对货物质量承担保证责任。";
+        String longText = sentence.repeat(8) + "但违约金总额不超过逾期金额的百分之十";
+        String q = new QuoteVerifier(longText).verify(longText).text();
+        assertTrue(q.length() <= QuoteVerifier.QUOTE_MAX, "capped: " + q.length());
+        assertTrue(q.endsWith("。") || q.endsWith("，"), "ends at a boundary: " + q.substring(q.length() - 10));
+        String loc = QuoteVerifier.cutAtBoundary("x".repeat(70) + "，" + "甲方逾期付款的违约金总额不超过逾期金额的百分之十但不包括另行约定的赔偿金额以及其他费用" + "y".repeat(30), 120);
+        assertTrue(loc.endsWith("，"), loc);
     }
 }

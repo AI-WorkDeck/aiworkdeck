@@ -6,6 +6,7 @@ export default {
   exitCommitUnconfirmed: "Sürümün kaydedildiği doğrulanamadı. Çıkmadan önce tekrar kontrol edin veya uygulamaya dönmek için iptal edin.",
   exitProjectsTitle: "Çıkmadan önce proje değişikliklerini inceleyin",
   exitProjectsHint: "Sürümü kaydedilecek projeleri seçin. Diğerlerindeki değişiklikler bu bilgisayarda kayıtlı kalır.",
+  exitPluginDataSafe: "Eklentilerdeki tablolar (örneğin Tablolu İnceleme) otomatik olarak kaydedilir; buradaki seçiminizden etkilenmez.",
   exitProjectsChecking: "Değişiklikler denetleniyor…",
   exitProjectsCommit: "Sürümleri kaydet ve çık",
   exitProjectsCommitted: "Sürüm kaydedildi",

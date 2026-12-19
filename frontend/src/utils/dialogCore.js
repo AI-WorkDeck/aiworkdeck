@@ -60,6 +60,10 @@ export function normalizeModalOptions(opts, translate) {
     // 可选的附带动作勾选项（不挡确认）；optionChecked 是初值
     optionLabel: text(o.optionLabel),
     optionChecked: o.optionChecked === true,
+    // 第三个按钮（如存完文件的「在访达中显示」）：与取消同为次要按钮，结果带 secondary；空串 = 没有
+    secondaryText: text(o.secondaryText),
+    // 遮罩不做背景模糊：底下还有要看的内容（如插件 iframe 里刚弹出的提示，宿主没法把它提到遮罩之上）
+    clearBackdrop: o.clearBackdrop === true,
   }
 }
 
@@ -82,7 +86,9 @@ export function normalizeSheetOptions(opts, translate) {
 /** 对话框关闭结果 → uni showModal 的 success 回包。 */
 export function toUniModalResult(result, editable) {
   const confirm = !!(result && result.confirm)
-  const res = { errMsg: 'showModal:ok', confirm, cancel: !confirm }
+  const secondary = !confirm && !!(result && result.secondary)
+  const res = { errMsg: 'showModal:ok', confirm, cancel: !confirm && !secondary }
+  if (secondary) res.secondary = true
   if (confirm && editable) res.content = text(result && result.content)
   return res
 }

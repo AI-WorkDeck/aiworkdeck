@@ -1,6 +1,6 @@
 /* SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors */
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
-/* 表格审阅 0.2.1。颜色、圆角、控件高度、动效时长全部是宿主 --awd-* 令牌（Obsidian Pine 浅/深）；
+/* 表格审阅 0.2.2。颜色、圆角、控件高度、动效时长全部是宿主 --awd-* 令牌（Obsidian Pine 浅/深）；
    宿主经 SDK 注入真实值，这里的值只是给老宿主的兜底。横向定位一律用逻辑属性，ar-SA 从右往左也成立。 */
 :root {
   --awd-font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
@@ -103,6 +103,9 @@ kbd { font-family: var(--awd-font-mono, 'JetBrains Mono', 'SF Mono', SFMono-Regu
 .chip.warn b { color: var(--awd-warning-text, #8A6320); }
 .search-wrap { position: relative; margin-inline-start: auto; }
 .search-wrap svg { position: absolute; inset-inline-start: 8px; top: 7px; color: var(--awd-text-3, #5C6763); }
+/* 筛选期间数据变了：行不动，这里写变了几行，点「刷新筛选」才重排（film r2 #13 / #15） */
+.tr-count .drift { display: inline-flex; align-items: center; gap: 6px; margin-inline-start: 8px; color: var(--awd-warning-text, #8A6320); white-space: nowrap; }
+.tr-count .drift .lnk { font-size: 12px; }
 .tr-search { width: 180px; height: var(--awd-control-sm, 28px); border: 1px solid var(--awd-border, #D2DDD7); border-radius: var(--awd-radius-md, 6px); background: var(--awd-surface, #F9FBFA); color: var(--awd-text, #0B1F1C); padding-inline: 28px 8px; font: inherit; font-size: 12px; }
 .tr-search:focus { outline: none; border-color: var(--awd-accent, #1E4D45); box-shadow: 0 0 0 2px var(--awd-accent-soft, #E3EDE9); }
 
@@ -255,6 +258,14 @@ textarea.inp.ans-inp { min-height: 0; font-weight: 500; }
 .q:hover .q-acts, .q:focus-within .q-acts { opacity: 1; }
 @media (hover: none) { .q-acts { opacity: 1; } }
 .add-col { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+/* 「加一列」在问题栏底部（film r2 #14）：栏底不随清单滚动；表单比栏还高时栏底自己滚 */
+.side-foot.stack { display: block; max-height: 70%; overflow: auto; }
+.side-foot.stack .add-col { margin-top: 0; }
+.add-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.add-row .sel { flex: 0 1 140px; min-width: 96px; }
+.add-row .grow { flex: 1; }
+.add-row .add-btns { display: flex; gap: 6px; margin-inline-start: auto; }
+.add-row .btn { flex-shrink: 0; }
 .sel { appearance: none; height: var(--awd-control-md, 32px); padding-inline: 10px 10px; border-radius: var(--awd-radius-md, 6px); border: 1px solid var(--awd-border, #D2DDD7); background: var(--awd-surface, #F9FBFA); color: var(--awd-text, #0B1F1C); font: inherit; font-size: 12.5px; align-self: flex-start; min-width: 140px; }
 
 /* H. 浮层 */
@@ -280,6 +291,8 @@ textarea.inp.ans-inp { min-height: 0; font-weight: 500; }
 /* G. 首次设置页 */
 .setup { flex: 1; min-height: 0; overflow: auto; padding: 28px 24px 0; }
 .setup-in { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+.setup-h h1 { font-size: 16px; font-weight: 600; line-height: 1.35; }
+.setup-h p { margin-top: 4px; font-size: 12.5px; color: var(--awd-text-2, #465250); }
 .setup h2 { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .setup h2 .n { color: var(--awd-text-3, #5C6763); font-weight: 500; font-size: 12px; }
 .drop { border: 1px dashed var(--awd-border-strong, #B3C3BB); border-radius: var(--awd-radius-dialog, 8px); padding: 22px; text-align: center; color: var(--awd-text-2, #465250); font-size: 12.5px; }

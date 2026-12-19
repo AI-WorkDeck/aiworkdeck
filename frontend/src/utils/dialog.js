@@ -90,13 +90,16 @@ function enqueue(kind, opts, fallback) {
  * 确认框。opts：{ title, content, showCancel, confirmText, cancelText, danger,
  * editable, placeholderText, checkLabel, optionLabel, optionChecked }（checkLabel 非空时多一个勾选项，勾上才能确认；
  * optionLabel 非空时多一个可选勾选项，初值 optionChecked，确认时结果带 option）（也接受 uni 的 confirmColor，红色映射成 danger）。
- * 返回 Promise<{ confirm, cancel, content? }>，content 只在 editable 且确认时有。
+ * secondaryText 非空时多一个次要按钮，按下返回 { confirm:false, cancel:false, secondary:true }；clearBackdrop 时遮罩不模糊。
+ * 返回 Promise<{ confirm, cancel, content?, secondary? }>，content 只在 editable 且确认时有。
  */
 export function showDialog(opts = {}) {
   const o = normalizeModalOptions(opts, t)
   return enqueue('modal', o, { confirm: false, cancel: true }).then((r) => {
     const confirm = !!(r && r.confirm)
-    const res = { confirm, cancel: !confirm }
+    const secondary = !confirm && !!(o.secondaryText && r && r.secondary)
+    const res = { confirm, cancel: !confirm && !secondary }
+    if (secondary) res.secondary = true
     if (confirm && o.editable) res.content = String((r && r.content) || '')
     if (confirm && o.optionLabel) res.option = !!(r && r.option)
     return res
