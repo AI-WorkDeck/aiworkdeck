@@ -223,7 +223,7 @@ verify_one() {
         echo "  $label 远端缺命令 $name —— 本次探测结果不可信"; ok=1;;
       HTTP)
         if [ "$val" = "200" ]; then echo "  $label $name HTTP 200"
-        else echo "  $label $name HTTP $val（应为 200）"; ok=1; fi;;
+        else echo "  $label $name HTTP ${val}（应为 200）"; ok=1; fi;;
       FORM)
         if [ "$val" = "brotli" ]; then echo "  $label $name 磁盘为完整 brotli 流"
         else echo "  $label $name **不是 brotli 字节**，而 nginx 声明了 Content-Encoding: br —— 形态错误"; ok=1; fi;;
