@@ -102,6 +102,7 @@
     "test:lowa-reply": "node tests/lowa-e2e/reply-insertion.mjs",
     "test:lowa-table-retype": "node tests/lowa-e2e/table-retype.mjs",
     "test:lowa-context-menu": "node tests/lowa-e2e/context-menu.mjs",
+    "test:lowa-review-panel-menu": "node tests/lowa-e2e/review-panel-context-menu.mjs",
     "test:lowa-escape-chrome": "node tests/lowa-e2e/escape-chrome.mjs",
     "test:lowa-ime-underline": "node tests/lowa-e2e/ime-underline.mjs",
     "test:lowa-redline-author": "node tests/lowa-e2e/redline-author.mjs",

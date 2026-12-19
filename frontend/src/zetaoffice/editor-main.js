@@ -342,10 +342,27 @@ let insightExecutor = null
 let lastCursorRelay = 0
 let cursorInFlight = false
 
+// 宿主的审阅面板浮在画布右侧（dev-board#2533）：Writer 的右键菜单画在画布里，画布铺满时
+// 靠近面板右键，菜单就画到面板底下去了。宿主告诉本页右侧被盖住多宽，画布让出这一条，
+// 引擎按可见宽度摆菜单。改画布尺寸要等引擎空闲（导入导出或编辑途中不改，见下方 executeWithReview）。
+let coverRight = 0
+function setCoverRight(px) {
+  const width = Math.max(0, Math.min(Math.round(Number(px) || 0), Math.max(0, window.innerWidth - 240)))
+  coverRight = width
+  const apply = () => {
+    if (coverRight !== width) return
+    document.documentElement.style.setProperty('--awd-cover-right', width + 'px')
+  }
+  const idle = insightExecutor && typeof insightExecutor.whenIdle === 'function' ? insightExecutor.whenIdle() : null
+  if (idle && typeof idle.then === 'function') idle.then(apply, apply)
+  else apply()
+}
+
 try {
   hostTransport.subscribe((msg) => {
     if (!msg || msg.__lo !== 'lo-relay') return
     if (msg.type === 'set-theme') { applyTheme(msg.theme); applySkinTokens(msg.tokens); return }
+    if (msg.type === 'cover-right') { setCoverRight(msg.px); return }
     if (msg.type !== 'insight-sub') return
     insightSub = !!msg.enabled
   })

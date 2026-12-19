@@ -72,3 +72,27 @@ test('英文面板更宽（dev-board#874），让位宽度跟着 ReviewPanel .rp
   assert.match(rule('.libre-evidence-drop'), new RegExp('right: ' + enWidth + 'px'))
   assert.match(PANEL, /<view class="rp" :class="\{ 'rp-en': isEn \}">/)
 })
+
+// dev-board#2533：Writer 的右键菜单画在画布里，面板盖住的那一条画布要让出来——宿主把
+// 被盖住的宽度告诉客体页（客体侧的真引擎验证见 tests/lowa-e2e/review-panel-context-menu.mjs）。
+test('面板开合时把被盖住的宽度告诉客体页：开=面板实际宽度、关=0，同值不重发，换通道后重发', async () => {
+  const methods = editorComponent().methods
+  const sent = []
+  const vm = {
+    reviewOverviewShown: true, reviewPanelEn: false, $refs: { review: { $el: { offsetWidth: 320 } } },
+    _transportSend: (m) => sent.push(m), $nextTick: (fn) => fn(), fitPaneWidth: () => { vm.refits = (vm.refits || 0) + 1 },
+  }
+  methods.pushCoverRight.call(vm, true)
+  methods.pushCoverRight.call(vm, true)
+  vm.reviewOverviewShown = false
+  methods.pushCoverRight.call(vm, true)
+  assert.deepEqual(sent, [{ __lo: 'lo-relay', type: 'cover-right', px: 320 }, { __lo: 'lo-relay', type: 'cover-right', px: 0 }])
+  assert.equal(vm.refits, 2, '开合各收一次页宽')
+  vm.reviewOverviewShown = true; vm.reviewPanelEn = true; vm.$refs = {}
+  methods.pushCoverRight.call(vm)
+  assert.deepEqual(sent.at(-1), { __lo: 'lo-relay', type: 'cover-right', px: 432 }, '量不到面板时按英文面板宽度')
+  const watch = editorComponent().watch
+  assert.equal(typeof watch.reviewOverviewShown, 'function')
+  assert.equal(typeof watch.reviewPanelEn, 'function')
+  assert.match(EDITOR, /this\._transportSend = transport\.send\n\s*this\._coverRightSent = undefined/)
+})
