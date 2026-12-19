@@ -570,6 +570,7 @@ Writer 切换修订显示会发出大量 `Modify` 通知，不能一律算真实
 - **组合中的文字要用独立预览条显示**：覆盖层的 `<input>` 压在画布上，必须全透明（显字会与正文叠印），所以「输入过程」看不见。预览条不依赖光标映射，未点过画布 / 映射失败时照样可见。
 - **输入框必须 `opacity: 0`，只靠 `color: transparent` 不算透明**（`zetaOfficeImeOverlay.js`，dev-board#606 复测未过那一条）：`color`/`caretColor` 只管字与插入符，浏览器给**组合中的文字**画的输入法标记（ImeTextSpan，真机搜狗是蓝色下划线，无头 Chrome 是一条高亮底）用的不是 `color`——于是中文组合期间正文光标后面凭空多出一根线，宽度约等于拼音串。`opacity: 0` 不动布局：输入框照旧持有焦点、`getBoundingClientRect` 照旧贴着光标（系统候选窗按它定位），`compositionupdate` 照常触发预览条。**不许改用 `visibility: hidden` / `display: none` 藏**——那会连焦点和 IME 一起掐掉。回归 `npm run test:lowa-ime-underline`（`tests/lowa-e2e/ime-underline.mjs`）（真引擎无头，组合期间对光标右侧那一条做像素恒等比较；基线里先用一次合成 `compositionupdate` 把预览条摆出来，否则它的投影会漫进取样区）。
 - **触控板捏合必须在 canvas 上 `preventDefault`**：Chromium 把捏合报成 `ctrl+wheel`，不拦就是浏览器缩放整个 webview 页面（工具栏跟着放大、画布发糊、IME 像素映射基准作废）。拦下来改派 `set_zoom`（`ViewSettings.ZoomValue`，先切 `ZoomType=BY_VALUE` 否则自动模式会把值算回去；两个属性都是 sal_Int16，必须 `shortAny()`）。
+- **审阅面板盖住的那一条画布要让出来（dev-board#2533）**：审阅概览是浮在 webview 右侧的宿主 DOM，Writer 的右键菜单、下拉这类弹层画在 Qt 画布里、永远在面板底下。画布铺满时靠近面板右键，菜单被面板切掉（只剩「Ctrl+」）。现在宿主 `pushCoverRight` 在面板开合与换语言时发 `lo-relay cover-right {px}`（面板实际宽度，关着为 0，换通道后重发），客体页 `setCoverRight` 等引擎空闲后设 `--awd-cover-right`，`#qtcanvas` 宽度 = `100% - 它`，ResizeObserver 让 Qt 按可见宽度重排、菜单往左翻。**开合不调 `fitPaneWidth`**：面板一挂载就发 list_revisions，适配会排在画布变窄之前按旧宽度算，且会把用户定的缩放改掉。已知未覆盖：IME 预览条、修订悬停提示、AI 审校把手仍按整窗宽度翻边（`zetaOfficeImeOverlay` / `zetaOfficeReviewHover` / `zetaOfficeInlineReview`），靠近面板时可能压在面板下。**不改 `<webview>` 元素尺寸**（那会黑一帧，见上条），只改客体页里的画布。真引擎回归 `tests/lowa-e2e/review-panel-context-menu.mjs`，宿主 `tests/revision-view/review-overview-inset.test.mjs`。Calc/Impress 不显示审阅面板，宽度恒为 0。
 - **保存状态胶囊只在「慢」和「失败」时出声**：成功保存不报「已保存」（维护者反馈：经常闪变、打扰）。浮层要钉在**画布**上而不是编辑器外层——审阅面板是并排挤宽的，钉外层会压住面板标题行。
 - `npm run build:zetaoffice` 会清空 dist 并删掉已 fetch 的引擎——本地反复跑 e2e 用 `LOWA_ENGINE_DIR` 规避，或从兄弟 worktree 复制引擎（CDN 挂时的配方）。
 - 修订作者：params 带 `__agent:true` → 署名 "AI WorkDeck"（worker `execCommand` 每条命令前按标记切 `/org.openoffice.UserProfile/Data` 的 givenname，`setRedlineAuthor`；引擎 `SwModule` 收到配置变更通知即重取作者，真机实证双向切换即时生效）。**宿主每一条 AI 发起的写命令都要带标记**：`handleEditorCommand` 与 PluginPane 一直带，流式落字 `flushDocStreamBuffer`/`handleDocStreamEnd`（`stream_insert`/`stream_flush`）曾漏掉，AI 起草的整篇内容全记在用户名下（dev-board#367）；单测 `tests/project-home/doc-stream-agent-author.test.mjs` 锁住。用户自己的 IME 输入 / 快捷键 / 工具栏不带标记，署当前登录用户名（`load_document` 的 `authorName`）。
@@ -880,6 +881,14 @@ Qt/WASM 放映陷阱：UNO `activate/gotoNextSlide` 只改变状态，渲染循�
 - 地雷：worker `ui_command` 里转调 `EXEC.sheet_format_cells` / `EXEC.slide_format_text` 必须把内层 `{success:false}` 原样返回（`done(...)`），以前一律回 `{success:true}`，受保护工作表上点加粗无任何反应。新增转调同理。PDF 不在范围（文字只读，批注走自己的保存）。
 - 回归：`tests/lowa-unit/edit-not-applied.test.mjs`、`tests/editor-toolbar-sheet-errors.test.mjs`、`tests/project-home/libre-save-recovery.test.mjs`。
 
+## 字体框跟着书写系统走（dev-board#2519）
+
+- `get_ui_state.character.script`：`asian` / `latin` / `complex` / `mixed` / `''`，Word、Excel、PPT 都有。判定用引擎的 `css.i18n.BreakIterator`（`getScriptType` + `endOfScript` / `beginOfScript`，排版挑字体用的就是它），不在前端写正则。**引擎把 `\t` `\r` `\n`（还有竖制表符）判成 LATIN**，ASCII 数字和半角标点也是 LATIN、空格是 WEAK（r11 实测）：判定前把制表符和换行换成空格（`SCRIPT_NOT_TEXT`），否则制表符后的光标、跨行 / 跨段 / 跨格的中文选区都成了西文或 mixed（PR 2424 评审）。选区：只有一种强书写系统就是它，两种以上是 `mixed`；光标处（或选区全是弱字符）看前面最近的强字符，段首看后面。get_ui_state 每次选区变化都跑，所以**只读有界的文字**（`SCRIPT_READ_CHARS` = 400）：选区不超过 800 字整段读，更长的只读头尾各 400 字，读到两种就是 `mixed`，否则是 `''`（不知道：显示西文、改字体三种一起设）——**不许拿头尾当全体**；Excel 区域至多读 200 格（数字格也读，数字按西文显示，中文配数字是 `mixed`），更多的格不读、直接 `''`；PPT 形状文字同 800 字规则（`textEnds`；形状和单元格上 `goRight` 走不满就一步不走、回 false，Writer 上走到哪停到哪）。光标前后各至多 400 字（截到本段），用到才读，从尾部往前按段跳。不许对整段或整个选区 `getString`（全选 300 页，无界读法单这一项约 16 ms，有界约 5 ms）。纯函数 `scriptKindAt` 在 `tests/lowa-unit/font-script-kind.test.mjs`、`font-script-review.test.mjs` 里测（后者的假 BreakIterator 照引擎实测分类）。
+- 工具栏 `shownFont`：`asian` 显示 `fontAsian`（中文选区里中文字体不止一种、读不出时显示占位「字体」，不拿西文顶替），其余显示 `font`（`mixed`/读不出时与原来一样显示西文）；下拉高亮跟它。`applyFont`：`asian` 发 `fontNameAsian`，`latin` 发 `fontNameWestern`（同时设复杂文种），其余照旧 `fontName`（三种一起设）。
+- `format_selection` 在 Excel/PPT 分支不再把 `fontNameAsian`/`fontNameWestern` 折成 `fontName`；`sheet_format_cells`、`slide_format_text` 认这两个参数。
+- 字体名按宽度省略（`.etb-field-t`），不再按 8 个字截。PDF 没有字体框。
+- 回归：`tests/toolbar/font-box-script.test.mjs`；动 `get_ui_state` 的 Impress 分支时，`ppt-interaction-read` / `ui-state-enumeration` 的桩要有 `impressScriptKind`。
+
 ## 格式刷（dev-board#2165；PPT 缺口 dev-board#2168）
 
 - 入口：`EditorToolbar.vue` 撤销/重做之后的 `.etb-painter`（Word、Excel；`isImpress` 不渲染）。单击 → `ui_command format_painter_once`，450 ms 内再点 → `format_painter_sticky`，开着时再点 → `format_painter_off`。
@@ -889,6 +898,8 @@ Qt/WASM 放映陷阱：UNO `activate/gotoNextSlide` 只改变状态，渲染循�
 - **已知缺口（跨格式联查）**：Impress 上引擎能上膛（State=true）但刷不上（选中形状点目标、文字编辑态拖选目标都无效，2026-12-09 真引擎探针），所以 PPT 不显示按钮、`ui_command` 报不支持；PDF 无格式概念，不适用。跟进见 dev-board#2168。
 - 回归：`npm run test:lowa-format-painter`（真引擎、真鼠标，结果读导出的 docx `w:rPr/w:jc` 与 xlsx `styles.xml`）；`tests/lowa-unit/nativeKeyDocs.test.mjs` 的 Esc 用例。
 - **拖选中途不许跑选区端点读取（dev-board#2196）**：`get_cursor_rect({selectionRects:true})` 为量选区两端要临时挪视图光标；它若在鼠标按住期间执行，这次拖选到 Writer 那里就成了一次点击（格式刷只刷上段落格式，普通拖选丢选区）。真引擎上在拖到一半时发这条读取，r11 与 r14 都必现；不带 selectionRects 的读取无害。宿主只在松手后发它，但 worker 按顺序执行命令，队列里有活时它会晚几百毫秒落进下一次拖选。所以 `zetaOfficeSelectionDrag.refreshSelection` 先等执行器 `whenIdle()`（`libreofficeExecutorClient`：没有命令在等 worker 回包），再查一次没按着键才发；2 s 内不空闲就放弃这一次。别把这条读取改回「定时器一到就发」。单测 `tests/lowa-unit/selection-read-idle.test.mjs`。
+- **宿主闸门之外还要引擎侧的按键状态（dev-board#2538）**：页面在「没按键、队列空闲」时发出的那条读取，送到 office 线程时 Writer 可能已经处理了下一次按下（CI 的 Linux 机器上必现于第一次拖选：格式刷只刷段落格式，`runs:1, painted:false, jc:center`）。`office_thread.js` 的 `installMouseClickTracking` 随右键拦截一起在每个控制器上装 `XMouseClickHandler`（在 Writer 自己的按下/松开处理里同步回调），按着时 `readSelectionCaretRects` 直接返回 null，不挪视图光标。回归：`format-painter.mjs` 的「selection read during a held drag」两项（拖到一半发这条读取，去掉守卫即红）。
+- **同一点再按一次会被引擎算成双击（dev-board#2539）**：点击次数由引擎自己数（VCL `ImplHandleMouseEvent`：与上一次按下相距 2 px 内、按引擎的时钟不到 500 ms 就是双击），不看浏览器的 `detail`。格式刷开着时双击＝选中一个词再刷，结果只刷上那个词、段落格式不刷（Word 部分加粗、对齐不变）。Mac 上把两次按下压到 450 ms 即必现、520 ms 不现；Windows 上实际间隔约 0.6 s 也偶发（引擎时钟与真实时间的偏差来源未查明）。`format-painter.mjs` 曾在 TARGET two 同一点按两次（单次刷之后的「不刷」拖选与常驻的第一次拖选），现在前一次改成从右往左拖。写新的鼠标 e2e：同一点的两次按下要隔开 1 s 以上或换起点。
 - 测引擎时注意：`LOWA_ENGINE_DIR` 直接用构建产物目录时，`soffice.js` 没经过 `fetch-lowa-assets.js` 的 `stripEmbindLeakWarning`，每次 UNO 调用回 JS 都要造一次 Error 堆栈（实测 get_ui_state 约 35 ms，打过补丁约 2.5 ms），与产品不一致；对比引擎前先给它套上同一补丁。
 
 

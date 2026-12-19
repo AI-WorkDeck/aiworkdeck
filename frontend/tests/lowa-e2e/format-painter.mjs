@@ -116,6 +116,11 @@ try {
   const sourceCaret = async () => { await ok('select_paragraph', { index: 0 }); await ok('collapse_selection', { to: 'start' }) }
   // 从文字左侧外 4px 拖到右侧外 4px：落点在字形里会让首字落在选区外（CI 字体与本机不同时见过）。
   const drag = async ([a, b]) => { await page.mouse.move(a.x - 4, a.y); await page.mouse.down(); await page.mouse.move(b.x + 4, b.y, { steps: 8 }); await page.mouse.up(); await pause(400) }
+  // dev-board#2539: the same drag from right to left. The engine counts clicks itself (VCL: a press within 2 px of
+  // the previous press and less than 500 ms later on the engine's clock is a double click). Pressing the same point
+  // again about 0.6 s later, as the sticky section does on TARGET two, was read as a double click on Windows now and
+  // then: Writer selected the word "TARGET" and the painter painted only that word.
+  const dragBack = async ([a, b]) => { await page.mouse.move(b.x + 4, b.y); await page.mouse.down(); await page.mouse.move(a.x - 4, a.y, { steps: 8 }); await page.mouse.up(); await pause(400) }
 
   // dev-board#2196: Writer drops mouse moves while the engine is busy (a slow first-time job early in a
   // session), turning the first drag of a session into a click. Warm up with a plain drag-select first,
@@ -135,7 +140,7 @@ try {
   await drag(spans[0])
   check('word: painter exits after one paint', (await painter()) === false)
   check('word: cursor back after one paint', !(await brushCursor()))
-  await drag(spans[1])
+  await dragBack(spans[1])
   let bytes = await exportBytes('format-painter-once.docx')
   let p1 = await docxPara(bytes, 1), p2 = await docxPara(bytes, 2)
   check('word: target 1 got bold + red + centred (character and paragraph format)', p1.bold && p1.color === 'FF0000' && p1.jc === 'center', p1)
@@ -172,6 +177,27 @@ try {
   bytes = await exportBytes('format-painter-undo.docx')
   const u3 = await docxPara(bytes, 3), u4 = await docxPara(bytes, 4)
   check('word: one Undo reverts only the last paint', !u4.painted && u4.jc !== 'center' && u3.bold && u3.jc === 'center', { u3, u4 })
+
+  // dev-board#2538: the guest's selection-rect read (get_cursor_rect selectionRects) moves Writer's view cursor. Sent
+  // with no button down, it can still reach the engine after Writer has handled the next press (slow CI runners); then
+  // the drag became a click: the painter painted only the paragraph format, a plain drag lost its selection. Here the
+  // read is sent in the middle of a held drag, which is that late arrival made certain.
+  const heldDrag = async ([a, b]) => {
+    await page.mouse.move(a.x - 4, a.y); await page.mouse.down()
+    await page.mouse.move((a.x + b.x) / 2, b.y, { steps: 4 })
+    await exec('get_cursor_rect', { selectionRects: true })
+    await page.mouse.move(b.x + 4, b.y, { steps: 4 }); await page.mouse.up(); await pause(400)
+  }
+  const held5 = await paraSpan(5), held6 = await paraSpan(6)
+  await sourceCaret()
+  await ok('ui_command', { name: 'format_painter_sticky' })
+  await heldDrag(held5)
+  await ok('ui_command', { name: 'format_painter_off' })
+  await heldDrag(held6)
+  const heldSel = await ok('get_selection')
+  const h5 = await docxPara(await exportBytes('format-painter-held-read.docx'), 5)
+  check('word: a selection read during a held drag does not stop the paint', h5.bold && h5.color === 'FF0000' && h5.jc === 'center', h5)
+  check('word: a plain drag keeps its selection across a held read', (heldSel.text || heldSel.selectedText || '').includes('TARGET six plain words.'), heldSel.text || heldSel.selectedText)
 
   // reopen: formatting kept, painter off
   await ok('load_document', { name: 'format-painter-reopen.docx', bytes })

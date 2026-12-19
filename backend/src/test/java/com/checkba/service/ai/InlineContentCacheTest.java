@@ -7,7 +7,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 内联正文缓存（Office 插件「正文省传」的后端半边）。
@@ -25,6 +27,17 @@ class InlineContentCacheTest {
         cache.evict("conv-a");
         assertNull(cache.get("conv-a", "doc-1", InlineContentCache.sha256Hex("附件一")));
         assertNull(cache.contentOf("conv-a"));
+    }
+
+    @Test
+    @DisplayName("dev-board#2537：空正文的哈希被认出来，且与 sha256Hex(\"\") 同一口径")
+    void emptyContentHashIsRecognised() {
+        assertEquals(InlineContentCache.sha256Hex(""), InlineContentCache.EMPTY_CONTENT_SHA256);
+        assertTrue(InlineContentCache.isEmptyContentHash(InlineContentCache.sha256Hex("")));
+        assertTrue(InlineContentCache.isEmptyContentHash(InlineContentCache.EMPTY_CONTENT_SHA256.toUpperCase()));
+        assertFalse(InlineContentCache.isEmptyContentHash(InlineContentCache.sha256Hex("甲")));
+        assertFalse(InlineContentCache.isEmptyContentHash(null));
+        assertFalse(InlineContentCache.isEmptyContentHash(""));
     }
 
     @Test
