@@ -78,7 +78,7 @@ export function showActionToast({ title, subtitle = '', icon = 'none', duration 
 
 /** Remove every action toast of a group (review 16 F16-2: a matter's notices leave with the matter). */
 export function dismissActionToasts(group) {
-  if (!group) return
+  if (!group || !state.items.some(item => item.group === group)) return
   state.items = state.items.filter(item => item.group !== group)
 }
 

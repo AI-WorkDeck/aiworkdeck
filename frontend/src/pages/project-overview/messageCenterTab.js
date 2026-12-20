@@ -403,6 +403,9 @@ export const messageCenterTabMethods = {
   // options.startWhereNeeded (the avatar badge): a newly opened center starts on the tab that has something in it.
   // An already open one keeps the tab the lawyer is on.
   openMessageCenterTab(options = {}) {
+    // Slice 2 live-walk P2 (dev-board#2509): opening 消息中心 via bell icon / menu / jump clears active 交办完成 toasts
+    // just like clicking 查看 does, so they never float over the 消息中心 header.
+    if (typeof dismissActionToasts === 'function') dismissActionToasts(ASSIGNMENT_TOASTS)
     for (const pane of ['left', 'right']) {
       const existing = this[pane === 'left' ? 'leftFiles' : 'rightFiles'].find(tab => tab.tabType === 'message-center')
       if (!existing) continue
