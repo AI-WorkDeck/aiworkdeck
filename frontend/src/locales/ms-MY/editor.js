@@ -155,7 +155,7 @@ export default {
   "preparingEditor": "Menyediakan penyunting",
   "dlProgress": "Kandungan dokumen {loaded} / {total}",
   "dlLoadedOnly": "Membaca {size} kandungan dokumen",
-  "firstOpenHint": "Pembukaan pertama memulakan enjin dokumen; dokumen besar mungkin mengambil sedikit masa",
+  "firstOpenHint": "Menyediakan dokumen untuk paparan pertama, sila tunggu",
   "readFailed": {
     "autoRetry": "Kami akan cuba semula secara automatik apabila perkhidmatan setempat kembali. Dokumen tidak boleh disunting sehingga ia dibaca.",
     "retry": "Cuba lagi"

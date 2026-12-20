@@ -123,6 +123,8 @@ export default {
     remarksMore: "Daha fazla göster",
     remarksLess: "Daha az göster",
     decisionNote: "\"Kabul et\" bu taslağı benimser ve işlendi olarak işaretler; \"Yok say\" yalnızca hatırlatıcıyı kapatır. Orijinal dosyalar asla değişmez ve taslak AI Asistan Dosyaları içinde kalır.",
+    acceptedToast: "Kabul edildi. Taslak Yapay Zekâ Asistan Dosyaları / Kalıcı talimatlar klasöründe saklanır.",
+    acceptedCue: "Kabul edildi · Taslak Yapay Zekâ Asistan Dosyaları / Kalıcı talimatlar içinde",
     stoppedReading: "Bu çalıştırma harcama sınırına ulaştı ve tüm dosyaları okumadı.",
     stoppedReadingRounds: "Bu çalıştırma adım sınırına ulaştı ve tüm dosyaları okumadı.",
     stoppedReadingReview: "Dosya dosya inceleme bu çalıştırmanın harcama sınırına ulaştı; bazı dosyalar incelenmedi.",

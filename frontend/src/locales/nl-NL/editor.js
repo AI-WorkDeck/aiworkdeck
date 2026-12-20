@@ -155,7 +155,7 @@ export default {
   "preparingEditor": "Editor voorbereiden",
   "dlProgress": "Documentinhoud {loaded} / {total}",
   "dlLoadedOnly": "{size} aan documentinhoud gelezen",
-  "firstOpenHint": "Bij het eerste openen wordt de document-engine geïnitialiseerd; grote documenten kunnen even duren",
+  "firstOpenHint": "Document wordt voorbereid voor de eerste weergave, een moment geduld",
   "readFailed": {
     "autoRetry": "Zodra de lokale service terug is, proberen we het automatisch opnieuw. Tot die tijd kan het document niet worden bewerkt.",
     "retry": "Opnieuw proberen"

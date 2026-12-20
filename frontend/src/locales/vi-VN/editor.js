@@ -155,7 +155,7 @@ export default {
   "preparingEditor": "Đang chuẩn bị trình soạn thảo",
   "dlProgress": "Nội dung tài liệu {loaded} / {total}",
   "dlLoadedOnly": "Đã đọc {size} nội dung tài liệu",
-  "firstOpenHint": "Lần mở đầu tiên cần khởi tạo bộ máy tài liệu; tài liệu lớn có thể mất thêm chút thời gian",
+  "firstOpenHint": "Đang chuẩn bị tài liệu cho lần mở đầu tiên, vui lòng đợi",
   "readFailed": {
     "autoRetry": "Chúng tôi sẽ tự động thử lại khi dịch vụ cục bộ hoạt động trở lại. Chưa thể chỉnh sửa tài liệu cho đến khi đọc xong.",
     "retry": "Thử lại"

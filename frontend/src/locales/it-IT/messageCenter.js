@@ -29,6 +29,7 @@ export default {
   "recentOnly": "Vengono mostrati solo i messaggi recenti. Filtra per progetto o apri l’area di origine per la cronologia completa.",
   "empty": "Non ci sono ancora messaggi.",
   "emptyPending": "Nessun elemento richiede attenzione al momento.",
+  "viewAllNotices": "Visualizza tutte le notifiche",
   "choose": "Seleziona un messaggio",
   "chooseHint": "Trova conversazioni, notifiche operative ed elementi che richiedono azione in un unico posto.",
   "login": "Collega account",

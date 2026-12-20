@@ -155,7 +155,7 @@ export default {
   "preparingEditor": "エディタを準備しています",
   "dlProgress": "文書データ {loaded} / {total}",
   "dlLoadedOnly": "文書データを {size} 読み込みました",
-  "firstOpenHint": "初回起動時は文書エンジンを初期化するため、大きな文書では少し時間がかかる場合があります",
+  "firstOpenHint": "初回表示のため文書を準備しています。しばらくお待ちください",
   "readFailed": {
     "autoRetry": "ローカルサービスが復旧すると自動で再試行します。読み込みが終わるまで文書は編集できません。",
     "retry": "再試行"

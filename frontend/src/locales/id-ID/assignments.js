@@ -123,6 +123,8 @@ export default {
     remarksMore: "Tampilkan lebih banyak",
     remarksLess: "Tampilkan lebih sedikit",
     decisionNote: "\"Terima\" menandai draf ini diadopsi dan ditangani; \"Abaikan\" hanya menutup pengingat. Berkas asli tidak pernah diubah dan draf tetap tersimpan di Berkas Asisten AI.",
+    acceptedToast: "Diterima. Draf tetap disimpan di File Asisten AI / Instruksi tetap.",
+    acceptedCue: "Diterima · Draf disimpan di File Asisten AI / Instruksi tetap",
     stoppedReading: "Eksekusi ini mencapai batas biayanya dan tidak membaca semua file.",
     stoppedReadingRounds: "Eksekusi ini mencapai batas langkahnya dan tidak membaca semua file.",
     stoppedReadingReview: "Pemeriksaan per file mencapai batas biaya eksekusi ini; beberapa file tidak diperiksa.",

@@ -48,17 +48,36 @@ function assignmentWaiting(rows) {
   return count > 0 ? { count, names: names.slice(0, 3), allNames: names, keys } : null
 }
 
+function parseActivityTimeMs(value) {
+  if (!value) return null
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null
+  const s = String(value).trim()
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec(s)
+  if (m && !/[zZ]|[+-]\d{2}:?\d{2}$/.test(s)) {
+    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6] || 0)).getTime()
+  }
+  const ts = Date.parse(s)
+  return Number.isFinite(ts) ? ts : null
+}
+
+function earliestActivityStart(a, b) {
+  const aMs = parseActivityTimeMs(a), bMs = parseActivityTimeMs(b)
+  if (aMs != null && bMs != null) return aMs <= bMs ? a : b
+  return aMs != null ? a : (bMs != null ? b : null)
+}
+
 /** Active background work for the persistent inline AI panel status strip (zero silent wait gap). */
-function assignmentActivity(rows, waiting, waitingSince) {
+function assignmentActivity(rows, waiting, waitingSince, waitingTarget = '') {
   if (Array.isArray(rows)) {
     const runningRows = rows.filter(isRunActive)
     if (runningRows.length) {
       const first = runningRows[0]
+      const runStart = first.lastRun?.startedAt || first.lastRun?.queuedAt || null
       return {
         phase: 'running',
         title: String(first.title || '').trim(),
-        target: String(first.lastRun?.triggerLabel || '').trim(),
-        startedAt: first.lastRun?.startedAt || first.lastRun?.queuedAt || null,
+        target: String(first.lastRun?.triggerLabel || waitingTarget || '').trim(),
+        startedAt: earliestActivityStart(waitingSince, runStart),
         count: runningRows.length,
       }
     }
@@ -288,11 +307,22 @@ export const messageCenterTabMethods = {
     // new entries now, as when a run ends; the badge count alone (30 s tick, only when it grew) missed them.
     const waitingNow = running ? null : assignmentWaiting(rows)
     const settledWithoutRun = !!this.assignmentsWaiting && !running && !waitingNow
-    if (waitingNow && !this._assignmentWaitingSince) this._assignmentWaitingSince = new Date().toISOString()
-    else if (!waitingNow && !running) this._assignmentWaitingSince = null
+    const activeRunId = running ? (rows.find(isRunActive)?.lastRun?.id ?? null) : null
+    if (running && this._assignmentActiveRunId != null && activeRunId != null && String(activeRunId) !== String(this._assignmentActiveRunId)) {
+      this._assignmentWaitingSince = null
+      this._assignmentWaitingTarget = ''
+    }
+    this._assignmentActiveRunId = activeRunId
+    if (waitingNow) {
+      if (!this._assignmentWaitingSince) this._assignmentWaitingSince = new Date().toISOString()
+      if (!this._assignmentWaitingTarget && waitingNow.names && waitingNow.names[0]) this._assignmentWaitingTarget = String(waitingNow.names[0]).trim()
+    } else if (!running) {
+      this._assignmentWaitingSince = null
+      this._assignmentWaitingTarget = ''
+    }
     this.assignmentsRunning = running
     this.noteAssignmentWaiting(waitingNow)
-    this.assignmentsActivity = assignmentActivity(rows, waitingNow, this._assignmentWaitingSince)
+    this.assignmentsActivity = assignmentActivity(rows, waitingNow, this._assignmentWaitingSince, this._assignmentWaitingTarget)
     if (ended || settledWithoutRun) { this.refreshMessageCenterBadge(); this.refreshFilesForAssignments() }
     if (running) this._assignmentRunTimer = setTimeout(() => this.refreshAssignmentRuns(), ASSIGNMENT_RUN_POLL_MS)
     // Still waiting for new files to settle: keep the fast rate so the strip transitions seamlessly to 「正在运行」.

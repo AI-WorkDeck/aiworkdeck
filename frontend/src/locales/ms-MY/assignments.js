@@ -123,6 +123,8 @@ export default {
     remarksMore: "Tunjuk lagi",
     remarksLess: "Tunjuk kurang",
     decisionNote: "\"Terima\" mengguna pakai draf ini dan menandakannya selesai; \"Abaikan\" hanya menutup peringatan. Fail asal tidak berubah dan draf kekal dalam Fail Pembantu AI.",
+    acceptedToast: "Diterima. Draf disimpan dalam Fail Pembantu AI / Arahan tetap.",
+    acceptedCue: "Diterima · Draf disimpan dalam Fail Pembantu AI / Arahan tetap",
     stoppedReading: "Larian ini mencapai had perbelanjaannya dan tidak membaca semua fail.",
     stoppedReadingRounds: "Larian ini mencapai had langkahnya dan tidak membaca semua fail.",
     stoppedReadingReview: "Semakan fail demi fail mencapai had perbelanjaan larian ini; beberapa fail tidak disemak.",

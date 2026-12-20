@@ -123,6 +123,8 @@ export default {
     remarksMore: "Meer tonen",
     remarksLess: "Minder tonen",
     decisionNote: "\"Accepteren\" neemt dit concept over en markeert het als afgehandeld; \"Negeren\" sluit alleen de melding. Originele bestanden blijven ongewijzigd en het concept blijft in AI-assistentbestanden.",
+    acceptedToast: "Geaccepteerd. Het concept blijft bewaard in AI-assistentbestanden / Vaste instructies.",
+    acceptedCue: "Geaccepteerd · Concept bewaard in AI-assistentbestanden / Vaste instructies",
     stoppedReading: "Deze run bereikte zijn uitgavenlimiet en heeft niet alle bestanden gelezen.",
     stoppedReadingRounds: "Deze run bereikte zijn maximum aantal stappen en heeft niet alle bestanden gelezen.",
     stoppedReadingReview: "De controle per bestand bereikte de uitgavenlimiet van deze run; sommige bestanden zijn niet gecontroleerd.",

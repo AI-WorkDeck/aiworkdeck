@@ -29,6 +29,7 @@ export default {
   "recentOnly": "Exibindo apenas mensagens recentes. Filtre por projeto ou abra a área de origem para ver o histórico completo.",
   "empty": "Ainda não há mensagens aqui.",
   "emptyPending": "Nada precisa de atenção no momento.",
+  "viewAllNotices": "Ver todas as notificações",
   "choose": "Selecione uma mensagem",
   "chooseHint": "Encontre conversas, notificações de trabalho e itens pendentes em um só lugar.",
   "login": "Conectar conta",

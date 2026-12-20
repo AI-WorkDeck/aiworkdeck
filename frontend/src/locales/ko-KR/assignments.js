@@ -123,6 +123,8 @@ export default {
     remarksMore: "더 보기",
     remarksLess: "간략히 보기",
     decisionNote: "\"수락\"은 이 초안을 채택하고 처리 완료로 표시하며, \"무시\"는 알림만 닫습니다. 원본 파일은 변경되지 않으며 초안은 AI 어시스턴트 파일에 유지됩니다.",
+    acceptedToast: "수락했습니다. 초안은 AI 어시스턴트 파일 / 상시 지시에 보관됩니다.",
+    acceptedCue: "수락됨 · 초안은 AI 어시스턴트 파일 / 상시 지시에 보관됨",
     stoppedReading: "이번 실행은 1회 비용 한도에 도달해 모든 파일을 읽지 못했습니다.",
     stoppedReadingRounds: "이번 실행은 단계 수 한도에 도달해 모든 파일을 읽지 못했습니다.",
     stoppedReadingReview: "파일별 검토가 이번 실행의 비용 한도에 도달해 검토하지 못한 파일이 있습니다.",

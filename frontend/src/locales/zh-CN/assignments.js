@@ -124,6 +124,8 @@ export default {
     remarksMore: "展开",
     remarksLess: "收起",
     decisionNote: "“接受”表示采纳这份草稿并标记已处理，“忽略”仅收起本次提醒；原文件不会被改动，草稿始终保存在“AI 助手文件/交办”中。",
+    acceptedToast: "已接受，草稿保留在“AI 助手文件/交办”",
+    acceptedCue: "已接受 · 草稿保留在“AI 助手文件/交办”",
     stoppedReading: "这次运行到了单次花费上限，没有读完全部文件。",
     stoppedReadingRounds: "这次运行步数已到上限，没有读完全部文件。",
     stoppedReadingReview: "这次逐份核查到了单次花费上限，有些文件没有核查。",
@@ -132,9 +134,9 @@ export default {
   backToChat: "返回对话",
   emptyCta: "去对话里设置交办",
   activity: {
-    waitingFile: "交办即将开始：正在准备处理《{file}》…",
+    waitingFile: "交办准备中：《{file}》…",
     waitingMany: "交办即将开始：正在准备处理 {count} 份新文件…",
-    runningFile: "交办运行中：正在处理《{file}》…",
+    runningFile: "交办运行中：《{file}》…",
     runningGeneric: "交办运行中：{title}…",
   },
   confirmCard: {

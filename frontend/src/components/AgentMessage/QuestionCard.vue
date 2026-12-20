@@ -3,10 +3,13 @@
 <template>
   <div class="question-card" :class="{ 'is-history': !actionable, 'is-ask-user': isAskUser }">
     <div class="q-head">
-      <span class="q-dot"></span>
-      <span class="q-title">{{ $t('chat.questionTitle') }}</span>
+      <span v-if="isSettledConfirm && isConfirmedAnswer" class="q-head-check" aria-hidden="true">✓</span>
+      <span v-else class="q-dot"></span>
+      <span class="q-title" :class="{ 'is-confirmed': isSettledConfirm && isConfirmedAnswer, 'is-cancelled': isSettledConfirm && isCancelledAnswer }">
+        {{ isSettledConfirm ? (isConfirmedAnswer ? $t('assignments.confirmCard.confirmed') : $t('assignments.confirmCard.cancelled')) : $t('chat.questionTitle') }}
+      </span>
       <span v-if="isAskUser && header" class="q-chip">{{ header }}</span>
-      <span v-if="answered && !(isConfirmCard && (isConfirmedAnswer || isCancelledAnswer))" class="q-badge">{{ $t('chat.answeredBadge') }}</span>
+      <span v-if="answered && !isSettledConfirm" class="q-badge">{{ $t('chat.answeredBadge') }}</span>
     </div>
 
     <!-- 正文：<question> 标签里的提问本身。
@@ -34,7 +37,7 @@
             @click.stop="choose(i)"
           ><span class="q-choice-label">{{ opt }}</span></button>
         </div>
-        <div v-else-if="isConfirmedAnswer || isCancelledAnswer || chosenLabel" class="q-confirm-locked" :class="{ 'is-confirmed': isConfirmedAnswer, 'is-cancelled': isCancelledAnswer }">
+        <div v-else-if="!isSettledConfirm && (isConfirmedAnswer || isCancelledAnswer || chosenLabel)" class="q-confirm-locked" :class="{ 'is-confirmed': isConfirmedAnswer, 'is-cancelled': isCancelledAnswer }">
           <span v-if="isConfirmedAnswer" class="q-locked-check" aria-hidden="true">✓</span>
           <span>{{ isConfirmedAnswer ? $t('assignments.confirmCard.confirmed') : (isCancelledAnswer ? $t('assignments.confirmCard.cancelled') : chosenLabel) }}</span>
         </div>
@@ -148,6 +151,7 @@ const isConfirmCard = computed(() => !props.allowOther && !props.multiSelect && 
 const chosenLabel = computed(() => (props.answer && Array.isArray(props.answer.selected) && props.answer.selected[0]) || '')
 const isConfirmedAnswer = computed(() => !!chosenLabel.value && chosenLabel.value === options.value[0])
 const isCancelledAnswer = computed(() => !!chosenLabel.value && chosenLabel.value === options.value[1])
+const isSettledConfirm = computed(() => props.answered && isConfirmCard.value && (isConfirmedAnswer.value || isCancelledAnswer.value))
 
 // ---- ask_user ----
 const chosen = ref([]) // 选中的下标
@@ -284,6 +288,18 @@ function submit() {
   font-size: var(--awd-font-size-body);
   font-weight: 600;
   color: var(--awd-accent-text);
+}
+
+.q-title.is-cancelled {
+  color: var(--awd-text-2);
+}
+
+.q-head-check {
+  font-size: var(--awd-font-size-body);
+  font-weight: 700;
+  line-height: 1;
+  color: var(--awd-accent-text);
+  flex-shrink: 0;
 }
 
 .q-badge {

@@ -124,6 +124,8 @@ export default {
     remarksMore: "Show more",
     remarksLess: "Show less",
     decisionNote: "\"Accept\" marks this draft as adopted and handled; \"Ignore\" dismisses the reminder. Original files are never changed, and the draft stays in AI Assistant Files / Standing instructions.",
+    acceptedToast: "Accepted. Draft kept in AI Assistant Files / Standing instructions.",
+    acceptedCue: "Accepted · Draft kept in AI Assistant Files / Standing instructions",
     stoppedReading: "This run reached its spending limit and did not read every file.",
     stoppedReadingRounds: "This run reached its step limit and did not read every file.",
     stoppedReadingReview: "The file-by-file review reached this run's spending limit; some files were not reviewed.",
@@ -132,9 +134,9 @@ export default {
   backToChat: "Back to chat",
   emptyCta: "Set up in chat",
   activity: {
-    waitingFile: "Standing instruction starting: preparing \"{file}\"…",
+    waitingFile: "Preparing “{file}”…",
     waitingMany: "Standing instruction starting: preparing {count} new file… | Standing instruction starting: preparing {count} new files…",
-    runningFile: "Running standing instruction: working on \"{file}\"…",
+    runningFile: "Working on “{file}”…",
     runningGeneric: "Running standing instruction: {title}…",
   },
   confirmCard: {

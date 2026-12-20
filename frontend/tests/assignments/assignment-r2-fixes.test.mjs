@@ -297,23 +297,25 @@ test('SF-3: QuestionCard suppresses redundant 已回答 badge on confirmed/cance
     return host
   }
 
-  // Confirmed card: single clean ✓ 已确认 pill, NO redundant .q-badge (已回答)
+  // Confirmed card: header updates cleanly to ✓ 已确认, NO redundant .q-badge (已回答) or duplicate bottom pill
   const confirmed = mountCard({
     kind: 'ask_user', header: '交办', text: '新文件进入时出摘要', options: ['确认', '取消'],
     allowOther: false, confirmKind: 'assignment', actionable: false, answered: true,
     answer: { selected: ['确认'], other: '' },
   })
   assert.equal(confirmed.querySelector('.q-badge'), null, 'confirmed card must not render redundant 已回答 badge')
-  assert.match(confirmed.querySelector('.q-confirm-locked')?.textContent || '', /已确认/)
+  assert.equal(confirmed.querySelector('.q-confirm-locked'), null, 'confirmed card must not duplicate status pill below header')
+  assert.match(confirmed.querySelector('.q-title')?.textContent || '', /已确认/)
 
-  // Cancelled card: single clean 已取消 pill, NO redundant .q-badge
+  // Cancelled card: header updates cleanly to 已取消, NO redundant .q-badge or duplicate bottom pill
   const cancelled = mountCard({
     kind: 'ask_user', header: '交办', text: '新文件进入时出摘要', options: ['确认', '取消'],
     allowOther: false, confirmKind: 'assignment', actionable: false, answered: true,
     answer: { selected: ['取消'], other: '' },
   })
   assert.equal(cancelled.querySelector('.q-badge'), null, 'cancelled card must not render redundant 已回答 badge')
-  assert.match(cancelled.querySelector('.q-confirm-locked')?.textContent || '', /已取消/)
+  assert.equal(cancelled.querySelector('.q-confirm-locked'), null, 'cancelled card must not duplicate status pill below header')
+  assert.match(cancelled.querySelector('.q-title')?.textContent || '', /已取消/)
 
   // Bypassed card (answered without clicking either button): retains 已回答 badge cleanly
   const bypassed = mountCard({

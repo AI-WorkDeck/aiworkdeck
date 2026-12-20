@@ -123,6 +123,8 @@ export default {
     remarksMore: "Mehr anzeigen",
     remarksLess: "Weniger anzeigen",
     decisionNote: "„Annehmen“ übernimmt diesen Entwurf als erledigt; „Ignorieren“ schließt nur die Erinnerung. Originaldateien bleiben unverändert und der Entwurf bleibt in den KI-Assistent-Dateien.",
+    acceptedToast: "Akzeptiert. Der Entwurf bleibt unter AI Assistant Files / Daueraufträge gespeichert.",
+    acceptedCue: "Akzeptiert · Entwurf bleibt unter AI Assistant Files / Daueraufträge",
     stoppedReading: "Dieser Lauf hat sein Ausgabenlimit erreicht und nicht alle Dateien gelesen.",
     stoppedReadingRounds: "Dieser Lauf hat seine Höchstzahl an Schritten erreicht und nicht alle Dateien gelesen.",
     stoppedReadingReview: "Die Prüfung Datei für Datei hat das Ausgabenlimit dieses Laufs erreicht; einige Dateien wurden nicht geprüft.",

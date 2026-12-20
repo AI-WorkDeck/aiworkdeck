@@ -18,6 +18,7 @@
   客户视图（CLIENT）只看得到 Recent，建项目 / 取案卷 / 连服务器三项对他收起。
 -->
 <template>
+  <view class="welcome-pane-wrap">
   <scroll-view scroll-y class="welcome-pane">
     <view class="welcome-inner">
       <view class="welcome-hero">
@@ -194,6 +195,7 @@
       @accepted="onCloudAccepted"
     />
   </scroll-view>
+  </view>
 </template>
 
 <script>
@@ -479,6 +481,23 @@ export default {
 
 <style lang="scss" scoped>
 .welcome-components-notice { gap: 8px; }
+.welcome-pane-wrap {
+  position: relative;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--awd-surface);
+}
+.welcome-pane-wrap::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 28px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--awd-surface));
+}
 .welcome-pane {
   height: 100%;
   background: var(--awd-surface);
@@ -490,7 +509,7 @@ export default {
 .welcome-inner {
   max-width: 960px;
   margin: 0 auto;
-  padding: 48px 48px 32px;
+  padding: 36px 48px 48px;
   box-sizing: border-box;
 }
 

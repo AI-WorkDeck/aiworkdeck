@@ -123,6 +123,8 @@ export default {
     remarksMore: "展開",
     remarksLess: "收起",
     decisionNote: "「接受」表示採用這份草稿並標記為已處理，「忽略」僅收起本次提醒；原檔案不會被改動，草稿始終保存在「AI 助手檔案/交辦」中。",
+    acceptedToast: "已接受，草稿保留在「AI 助手檔案/交辦」",
+    acceptedCue: "已接受 · 草稿保留在「AI 助手檔案/交辦」",
     stoppedReading: "這次執行到了單次花費上限，沒有讀完全部檔案。",
     stoppedReadingRounds: "這次執行步數已到上限，沒有讀完全部檔案。",
     stoppedReadingReview: "這次逐份核查到了單次花費上限，有些檔案沒有核查。",
@@ -131,9 +133,9 @@ export default {
   backToChat: "返回對話",
   emptyCta: "前往對話設定交辦",
   activity: {
-    waitingFile: "交辦即將開始：正在準備處理《{file}》…",
+    waitingFile: "交辦準備中：《{file}》…",
     waitingMany: "交辦即將開始：正在準備處理 {count} 份新檔案…",
-    runningFile: "交辦執行中：正在處理《{file}》…",
+    runningFile: "交辦執行中：《{file}》…",
     runningGeneric: "交辦執行中：{title}…",
   },
   confirmCard: {

@@ -161,7 +161,7 @@ export default {
   preparingEditor: '正在准备编辑器',
   dlProgress: '文档内容 {loaded} / {total}',
   dlLoadedOnly: '已读取文档内容 {size}',
-  firstOpenHint: '首次打开需初始化文档引擎，大文档会稍慢，请稍候',
+  firstOpenHint: "首次打开文档准备中，请稍候",
   // 「文档无法打开」终态（dev-board#1018）：引擎拒收损坏文件，或重启重装后仍无响应。
   readFailed: {
     autoRetry: "本机服务恢复后会自动重新读取。读取完成前不能编辑这份文档。",

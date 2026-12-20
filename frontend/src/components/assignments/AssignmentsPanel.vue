@@ -21,7 +21,7 @@
     </div>
     <div v-else-if="!items.length" class="as-empty">
       <AwdEmptyState :title="$t('assignments.emptyTitle')" :hint="$t('assignments.emptyHint')" />
-      <component :is="'button'" type="button" class="awd-btn awd-btn-primary as-empty-cta" @click="$emit('start-in-chat')">{{ $t('assignments.emptyCta') }}</component>
+      <component :is="'button'" type="button" class="awd-btn awd-btn-primary as-empty-cta" @click="startInChat">{{ $t('assignments.emptyCta') }}</component>
     </div>
     <ul v-else class="as-list">
       <li v-for="item in items" :key="item.id" class="as-row" :class="{ 'is-paused': item.state === 'PAUSED' }">
@@ -34,9 +34,13 @@
             <!-- 窄面板（列表宽 ≤300px）：状态行只写短状态（已暂停），原因留在悬停提示里，详情里本来就有说明 -->
             <span v-if="stateText(item)" class="as-chip" :class="{ 'is-active': item.state === 'ACTIVE' && !isCapReached(item), 'is-warn': item.state === 'ACTIVE' && isCapReached(item) }" :title="stateText(item)"><span :class="{ 'as-chip-long': stateShort(item) !== stateText(item) }">{{ stateText(item) }}</span><span v-if="stateShort(item) !== stateText(item)" class="as-chip-short">{{ stateShort(item) }}</span></span>
             <span class="as-item">{{ triggerText(item) }}</span>
+            <span class="as-sep" aria-hidden="true">·</span>
             <span class="as-item" :class="{ 'is-failed': lastRun(item).failed }"><component :is="'button'" v-if="entryIdOf(item)" type="button" class="as-link" @click="$emit('open-entry', entryIdOf(item))">{{ lastRun(item).text }}</component><template v-else>{{ lastRun(item).text }}</template></span>
             <!-- 复审 19 跟进 5：暂停期间有文件等着，说有几份等恢复后再读 -->
-            <span v-if="pausedWaiting(item)" class="as-item">{{ $t('assignments.lastRun.waitingPaused', { count: pausedWaiting(item) }, pausedWaiting(item)) }}</span>
+            <template v-if="pausedWaiting(item)">
+              <span class="as-sep" aria-hidden="true">·</span>
+              <span class="as-item">{{ $t('assignments.lastRun.waitingPaused', { count: pausedWaiting(item) }, pausedWaiting(item)) }}</span>
+            </template>
           </p>
           <p v-if="monthText(item) || unconfirmedText(item)" class="as-meta as-meta-cost">
             <span v-if="monthText(item)" class="as-item as-keep">{{ monthText(item) }}</span>
@@ -147,12 +151,18 @@ export default {
     window.removeEventListener('focus', this._onFocus)
     window.removeEventListener('keydown', this._onKey, true)
     setGlobalOverlay(false, this._overlayKey)
-    // The host lifts inert in the same update that removes this list: give focus back once that has happened.
-    const back = this._returnFocus
+    // The host lifts inert in the same update that removes this list: give focus back once that has happened,
+    // unless the user explicitly clicked 「去对话里设置交办」 (which focuses the chat composer instead).
+    const back = this._suppressReturnFocus ? null : this._returnFocus
     this._returnFocus = null
+    this._suppressReturnFocus = false
     if (back && back !== document.body) setTimeout(() => { if (back.isConnected && !back.closest('[inert]')) back.focus() }, 0)
   },
   methods: {
+    startInChat() {
+      this._suppressReturnFocus = true
+      this.$emit('start-in-chat')
+    },
     async load(quiet = false) {
       const serial = ++this._serial, projectId = this.projectId
       if (!quiet) this.loading = true
@@ -313,7 +323,7 @@ export default {
 .as-close-btn::after { border: 0; }
 .as-close-btn svg { width: 14px; height: 14px; }
 .as-close-btn:hover { color: var(--awd-text); background: var(--awd-surface-2); }
-.as-matter-spend { padding: 6px 12px; background: var(--awd-surface-2); border-bottom: 1px solid var(--awd-border-subtle); font-size: 11px; color: var(--awd-text-2); font-variant-numeric: tabular-nums; }
+.as-matter-spend { padding: 7px 12px; background: var(--awd-bg); border-bottom: 1px solid var(--awd-border); font-size: 11px; color: var(--awd-text-2); font-variant-numeric: tabular-nums; }
 .as-empty { display: flex; flex-direction: column; align-items: center; padding-bottom: 20px; }
 .as-empty-cta { margin: 4px 0 0; min-height: 30px; padding: 5px 14px; font-size: 12px; font-family: var(--awd-font-sans); }
 .as-status { padding: 10px 12px; color: var(--awd-text-3); font-size: 13px; }
@@ -326,20 +336,22 @@ export default {
   .as-chip-long { display: none; }
   .as-chip-short { display: inline; }
 }
-.as-row { display: flex; align-items: flex-start; gap: 6px; padding-block: 10px; padding-inline: 12px; border-bottom: 1px solid var(--awd-border-subtle); }
-.as-row:hover { background: var(--awd-surface-2); }
+.as-row { display: flex; align-items: flex-start; gap: 6px; padding-block: 12px; padding-inline: 12px; background: var(--awd-surface); border-bottom: 1px solid var(--awd-border-subtle); transition: background-color 0.15s ease; }
+.as-row:hover { background: var(--awd-accent-wash); }
+.as-row.is-paused { background: var(--awd-surface); }
+.as-row.is-paused:hover { background: var(--awd-surface); }
 .as-main { flex: 1; min-width: 0; }
 .as-text { margin: 0; font-size: 13px; font-weight: 500; line-height: 1.5; color: var(--awd-text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .is-paused .as-text, .is-paused .as-instruction, .is-paused .as-meta { color: var(--awd-text-3); }
 .is-paused .as-chip { color: var(--awd-text-2); font-weight: 600; }
 .as-row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.as-toggle { flex-shrink: 0; margin: 0; padding: 2px 9px; min-height: 24px; border: 1px solid var(--awd-border); border-radius: 4px; background: var(--awd-surface); color: var(--awd-text-2); font: inherit; font-size: 11px; line-height: 1.6; cursor: pointer; white-space: nowrap; }
+.as-toggle { flex-shrink: 0; margin: 0; padding: 2px 10px; min-height: 24px; border: 1px solid var(--awd-border); border-radius: 4px; background: var(--awd-surface); color: var(--awd-text); font: inherit; font-size: 11px; line-height: 1.6; cursor: pointer; white-space: nowrap; transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease; }
 .as-toggle::after { border: 0; }
-.as-toggle:hover { color: var(--awd-accent-text); border-color: var(--awd-accent); background: var(--awd-surface-2); }
-.as-action-btn { flex-shrink: 0; margin: 0; padding: 2px 8px; min-height: 24px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--awd-text-2); font: inherit; font-size: 11px; line-height: 1.6; cursor: pointer; white-space: nowrap; }
+.as-toggle:hover { color: var(--awd-accent-text); border-color: var(--awd-accent); background: var(--awd-accent-wash); }
+.as-action-btn { flex-shrink: 0; margin: 0; padding: 2px 10px; min-height: 24px; border: 1px solid var(--awd-border-subtle); border-radius: 4px; background: var(--awd-surface); color: var(--awd-text-2); font: inherit; font-size: 11px; line-height: 1.6; cursor: pointer; white-space: nowrap; transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease; }
 .as-action-btn::after { border: 0; }
-.as-action-btn:hover { color: var(--awd-accent-text); background: var(--awd-surface-3); }
-.as-action-btn.is-danger:hover { color: var(--awd-danger-text); background: var(--awd-danger-soft); }
+.as-action-btn:hover { color: var(--awd-accent-text); border-color: var(--awd-border); background: var(--awd-bg); }
+.as-action-btn.is-danger:hover { color: var(--awd-danger-text); border-color: var(--awd-danger); background: var(--awd-danger-soft); }
 .as-toggle:focus-visible, .as-link:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text); outline-offset: 1px; }
 .as-link { display: inline; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; line-height: inherit; text-decoration: underline; text-decoration-color: var(--awd-border); text-underline-offset: 2px; cursor: pointer; }
 .as-link::after { border: 0; }
@@ -349,8 +361,9 @@ export default {
 .as-meta { display: block; margin: 4px 0 0; font-size: 11px; line-height: 1.6; color: var(--awd-text-3); overflow-wrap: break-word; }
 .as-meta .is-failed { color: var(--awd-danger-text); }
 .as-meta-cost { margin-top: 2px; }
-.as-item { display: inline; margin-inline-end: 8px; }
+.as-item { display: inline; margin-inline-end: 6px; }
 .as-item:last-child { margin-inline-end: 0; }
+.as-sep { display: inline; margin-inline-end: 6px; color: var(--awd-text-3); }
 /* 复审 19 跟进 3：状态行的每一项（触发「新文件进入本项目时」、上次 …）不在词组中间断开：每项是一个整体，放不下就整项挪到
    下一行（状态标签照旧在前）；CJK 不按字断（keep-all），有空格的文字只在词与词之间断，一项比整行还长时才在词内断 */
 .as-meta-run .as-item { display: inline-block; max-width: 100%; word-break: keep-all; overflow-wrap: anywhere; }

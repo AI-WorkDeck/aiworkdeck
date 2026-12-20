@@ -123,6 +123,8 @@ export default {
     remarksMore: "Mostrar más",
     remarksLess: "Mostrar menos",
     decisionNote: "«Aceptar» adopta este borrador y lo marca como atendido; «Ignorar» solo descarta el aviso. Los archivos originales no cambian y el borrador permanece en Archivos del asistente de IA.",
+    acceptedToast: "Aceptado. El borrador se conserva en Archivos del asistente IA / Instrucciones permanentes.",
+    acceptedCue: "Aceptado · Borrador conservado en Archivos del asistente IA / Instrucciones permanentes",
     stoppedReading: "Esta ejecución alcanzó su límite de gasto y no leyó todos los archivos.",
     stoppedReadingRounds: "Esta ejecución alcanzó su límite de pasos y no leyó todos los archivos.",
     stoppedReadingReview: "La revisión archivo por archivo alcanzó el límite de gasto de esta ejecución; algunos archivos no se revisaron.",
