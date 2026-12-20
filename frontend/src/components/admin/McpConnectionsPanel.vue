@@ -8,6 +8,7 @@
       <p class="mcp-note">{{ $t('mcp.billing') }}</p>
       <p class="mcp-note">{{ $t('mcp.transport') }}</p>
     </header>
+    <CourtListenerConnectorCard />
     <LocalMcpServerToggle />
     <div class="mcp-actions">
       <button :disabled="!!busy || !scopeToken" @click="edit(null)">{{ $t('mcp.add') }}</button>
@@ -122,11 +123,12 @@
 <script>
 import { getApiBaseUrl, getCloudAccountGeneration, getMcpConnections, saveMcpConnection, testMcpConnection, setMcpConnectionEnabled, deleteMcpConnection, previewMcpImport, importMcpConnections, authorizeMcpConnection, disconnectMcpOAuth } from '@/services/api.js'
 import { getCurrentUser } from '@/utils/auth.js'
+import CourtListenerConnectorCard from '@/components/admin/CourtListenerConnectorCard.vue'
 import LocalMcpServerToggle from '@/components/admin/LocalMcpServerToggle.vue'
 import { openExternalUrl, openExternalUrlChecked } from '@/utils/externalLink.js'
 export default {
   name: 'McpConnectionsPanel',
-  components: { LocalMcpServerToggle },
+  components: { LocalMcpServerToggle, CourtListenerConnectorCard },
   // 市场里点某个连接器的「配置」：滚到它的卡片并短暂点亮（patrol 1205-1710）
   props: { focusId: { type: String, default: '' } },
   watch: { focusId() { this.focusConnection() } },

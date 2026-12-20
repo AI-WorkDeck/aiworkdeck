@@ -13,9 +13,10 @@
       <div v-for="(item, index) in metadata" :key="index"><dt>{{ $t(item.labelKey) }}</dt><dd>{{ item.value }}</dd></div>
     </dl>
     <p v-if="excerpt" class="reference-excerpt">{{ excerpt }}</p>
+    <p v-if="reference.truncated" class="reference-excerpt">{{ $t('courtlistener.truncated') }}</p>
     <footer class="reference-card-footer">
       <span class="reference-source">{{ sourceLabel || $t('legalReference.unknownSource') }}</span>
-      <span class="reference-status" :class="'status-' + status">{{ $t('legalReference.status.' + status) }}</span>
+      <span class="reference-status" :class="'status-' + status">{{ $t(statusKey) }}</span>
     </footer>
   </article>
 </template>
@@ -31,7 +32,8 @@ export default {
     // 来源内部名（pkulaw）显示成用户名称（教程反馈 47）
     sourceLabel() { return retrievalSourceLabel(this.reference.source, (key) => this.$t(key)) },
     kind() { return ['LAW', 'CASE', 'PENALTY'].includes(this.reference.kind) ? this.reference.kind : 'LAW' },
-    status() { return ['retrieved', 'metadata', 'unavailable'].includes(this.reference.status) ? this.reference.status : 'unverified' },
+    status() { return ['retrieved', 'metadata', 'unavailable', 'verified', 'ambiguous', 'not_found'].includes(this.reference.status) ? this.reference.status : 'unverified' },
+    statusKey() { return ['verified', 'ambiguous', 'not_found'].includes(this.status) ? 'courtlistener.' + this.status : 'legalReference.status.' + this.status },
     metadata() { return (this.reference.metadata || []).filter((item) => item.value).slice(0, 3) },
     excerpt() { return (this.reference.sections || []).find((item) => item.text)?.text || '' },
   },
@@ -57,5 +59,5 @@ export default {
 .reference-card-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--awd-space-2); margin-block-start: var(--awd-space-3); padding-block-start: var(--awd-space-2); border-block-start: 1px solid var(--awd-border); color: var(--awd-text-3); font-size: var(--awd-panel-fs-meta); line-height: 1.5; }
 .reference-source { overflow-wrap: anywhere; min-width: 0; }
 .reference-status { color: var(--awd-text-2); }
-.status-unavailable, .status-unverified { color: var(--awd-danger-text); }
+.status-not_found, .status-ambiguous, .status-unavailable, .status-unverified { color: var(--awd-danger-text); }
 </style>

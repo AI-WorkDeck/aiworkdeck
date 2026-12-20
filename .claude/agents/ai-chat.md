@@ -2246,3 +2246,10 @@ SSE query 都显式携带范围；不匹配的普通面板连接在替换 emitte
 cd backend && export JAVA_HOME=$(/usr/libexec/java_home -v 21) PATH=$(/usr/libexec/java_home -v 21)/bin:$PATH
 mvn -B -o test -Dtest='Assignment*Test,OrchestratorAssignmentRunnerTest,DestructiveConfirmation*Test,ToolInventoryContractTest,EvalToolBeanParityTest,CapabilityCatalogDocTest,ClientCapabilityWebSurfaceTest,DesktopContextSmokeTest,AgentOrchestratorDestructiveConfirmTest' -Dsurefire.failIfNoSpecifiedTests=false -Djavacpp.platform=macosx-arm64
 ```
+
+
+## CourtListener 美国判例连接器（dev-board#2564）
+- `service/legal/courtlistener/` 负责固定官方域名、禁重定向、有界响应/摘录与超时；`CourtListenerTools` 三项工具归 legal，READ，Ask 可用。组件可用性及每次执行均检查当前用户/账户的 enabled + encrypted token；未启用/未配置不下发也不外联。Settings 的测试连接亦要求先保存并启用，关闭操作不发网络请求。
+- `CourtListenerController` `/api/connectors/courtlistener` GET/PUT 与 POST `/test`；写和测试必须回传读取的 `X-MCP-Scope`，令牌只写不读，复用 `PluginCredentialStore`。
+- `CourtListenerConnectorCard.vue` 挂在设置的外部工具连接；`legalReferences.js` 解析真实工具回执复用法律卡片/依据页，历史回放和模型自写 JSON 不提升为已核验。verified 只表示引文匹配，ambiguous 展示候选；检索和摘录只是 retrieved，不推断判例仍有效。前端文案独立 `courtlistener` 命名空间（20 语言）。
+- 回归：`CourtListenerConnectorTest`（随机本机 HTTP、合成判例、加密凭据、关闭零请求）；`tests/legal-references/courtlistener.test.mjs` 与 `tests/courtlistener-ui/run.mjs`（真实组件、mock API；不能称真实 CourtListener 账户联调）。
