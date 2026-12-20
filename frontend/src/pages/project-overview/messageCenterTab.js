@@ -107,8 +107,8 @@ export const messageCenterTabMethods = {
     }
     // The AI panel names the matter when an instruction was just created: a run may start any moment.
     this._assignmentCreated = event => {
-      // The open 交办 list paused / resumed / deleted a row: re-count for the header label, no fast window.
-      if (event && event.source === 'list') this._assignmentRunsChanged(event)
+      // The open 交办 list or in-doc draft bar settled/toggled a row: re-count without starting a 2m fast window.
+      if (event && (event.source === 'list' || event.source === 'draft-bar')) this._assignmentRunsChanged(event)
       else if (event && event.projectId != null && String(event.projectId) === String(this.projectId)) this.watchAssignmentRuns()
       else this._assignmentRunsChanged(event)
     }

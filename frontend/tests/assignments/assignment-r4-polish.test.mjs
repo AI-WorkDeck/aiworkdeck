@@ -309,7 +309,7 @@ test('PR #2460 SF-2: retrying FAILED entry emits retried:true and suppresses 已
   assert.equal(supersededHost.querySelector('.aed-undo-btn'), null, 'superseded FAILED entry must not expose 撤销')
 
   // MessageCenterPane: settledNotice for retried entry uses RETRIED (not IGNORED) and hides undo button
-  assert.match(paneSrc, /onAssignmentDecided\(notice,\s*\{\s*decision,\s*retried\s*=\s*false\s*\}\s*=\s*\{\}\)/, 'onAssignmentDecided accepts retried flag')
+  assert.match(paneSrc, /onAssignmentDecided\(notice,\s*\{\s*decision,\s*retried\s*=\s*false\b/, 'onAssignmentDecided accepts retried flag')
   assert.match(paneSrc, /settledNotice\.decision\s*===\s*'RETRIED'/, 'settledNotice renders retried copy instead of 已忽略')
 })
 

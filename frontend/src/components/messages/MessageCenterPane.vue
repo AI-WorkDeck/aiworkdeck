@@ -46,7 +46,7 @@
         <article v-else-if="selectedNotice" ref="noticeDetail" class="notice-detail" @scroll="onNoticeDetailScroll">
           <button class="notice-back" @click="selection = ''">{{ $t('messageCenter.back') }}</button>
           <div v-if="selectedNotice.sourceId === 'assignment'" class="notice-paper is-assignment">
-            <AssignmentEntryDetail :notice="selectedNotice" :opening="opening" :can-open-assignments="!!openAssignments" @open-file="openNotice" @open-assignments="openAssignments && openAssignments($event)" @decided="onAssignmentDecided(selectedNotice, $event)" @loaded="onAssignmentEntryLoaded" />
+            <AssignmentEntryDetail :notice="selectedNotice" :opening="opening" :can-open-assignments="!!openAssignments" :suppress-accept-toast="category === 'pending' && items.length <= 1" @open-file="openNotice" @open-assignments="openAssignments && openAssignments($event)" @decided="onAssignmentDecided(selectedNotice, $event)" @loaded="onAssignmentEntryLoaded" />
             <p v-if="noticeError" class="center-error" role="alert"><span>{{ noticeError }}</span><button v-if="noticeNeedsProject && openProjects" @click="openProjects()">{{ $t('messageCenter.openProjects') }}</button></p>
           </div>
           <div v-else class="notice-paper">
@@ -69,11 +69,12 @@
             <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 6l8 6 8-6" /></svg>
           </div>
           <h3>{{ $t(settledNotice.decision === 'ACCEPTED' ? 'assignments.entry.accepted' : settledNotice.decision === 'RETRIED' ? 'assignments.entry.retried' : 'assignments.entry.ignored') }}</h3>
-          <p v-if="settledNotice.decision === 'ACCEPTED'">{{ $t('assignments.entry.acceptedCue') }}</p>
+          <p v-if="settledNotice.decision === 'ACCEPTED'">{{ $t('assignments.entry.acceptedSub') }}</p>
           <p v-else-if="settledNotice.title">{{ settledNotice.title }}</p>
-          <div class="settled-actions">
+          <div v-if="(settledNotice.decision === 'ACCEPTED' && settledNotice.hasOutputFile) || (settledNotice.decision === 'IGNORED' && settledNotice.canUndo !== false) || !leftShowsViewAll" class="settled-actions">
+            <button v-if="settledNotice.decision === 'ACCEPTED' && settledNotice.hasOutputFile" type="button" class="primary" :disabled="settledNotice.opening" @click="openSettledFile">{{ $t(settledNotice.opening ? 'messageCenter.opening' : 'assignments.entry.openFile') }}</button>
             <button v-if="settledNotice.decision === 'IGNORED' && settledNotice.canUndo !== false" type="button" :disabled="settledNotice.undoing" @click="undoSettledNotice">{{ $t('assignments.entry.undoIgnore') }}</button>
-            <button type="button" @click="viewAllNotifications(settledNotice.id)">{{ $t('messageCenter.viewAllNotices') }}</button>
+            <button v-if="!leftShowsViewAll" type="button" @click="viewAllNotifications(settledNotice.id)">{{ $t('messageCenter.viewAllNotices') }}</button>
           </div>
           <p v-if="settledNotice.error" class="center-error" role="alert"><span>{{ settledNotice.error }}</span></p>
         </div>
@@ -125,6 +126,7 @@ export default {
     items() { const list = this.category === 'conversations' ? this.conversations : this.notifications.filter(row => this.category !== 'pending' || row.actionState === 'pending'); const query = this.search.trim().toLowerCase(); return query ? list.filter(row => `${row.title || ''} ${row.body || ''} ${row.projectName || ''}`.toLowerCase().includes(query)) : list },
     selectedConversation() { return this.category === 'conversations' ? this.conversations.find(row => conversationKey(row) === this.selection) : null },
     selectedNotice() { return this.category !== 'conversations' ? this.notifications.find(row => row.id === this.selection) : null },
+    leftShowsViewAll() { return !this.loading && !this.error && this.category === 'pending' && !this.search.trim() && !this.items.length && this.notifications.length > 0 },
     current() { return this.selectedConversation ? this.histories[this.selection] : null },
     // F2: the workbench unmounts this pane whenever another tab of the pane is active; the host's tab object keeps the view.
     viewSnapshot() { return { category: this.category, projectKey: this.projectKey, search: this.search, selection: this.selection, handledNotice: this.handledNotice, handledConversation: this.handledConversation, detailScrollTop: this.detailScrollTop } },
@@ -377,7 +379,7 @@ export default {
     },
     async copyInvite() { const result = this.invite?.result; if (!result) return; try { await navigator.clipboard.writeText(result.code); result.copied = true } catch (_) { /* The code stays selectable for manual copying. */ } },
     // dev-board#2509 / Round-4 Bug #7 / PR #2460 SF-2: accept / ignore / retry / undo settles or reopens immediately
-    onAssignmentDecided(notice, { decision, retried = false } = {}) {
+    onAssignmentDecided(notice, { decision, retried = false, hasOutputFile } = {}) {
       if (decision === 'PENDING') {
         if (notice.actionState !== 'pending') {
           notice.actionState = 'pending'
@@ -396,17 +398,41 @@ export default {
           this.selection = ''
           this.detailScrollTop = 0
           const failedNotice = isFailedAssignmentNotice(notice)
+          const resolvedHasOutputFile = typeof hasOutputFile === 'boolean' ? hasOutputFile : !!notice?.target?.kind
           this.settledNotice = {
             id: notice.id,
             title: notice.title || '',
             decision: retried ? 'RETRIED' : decision === 'ACCEPTED' ? 'ACCEPTED' : 'IGNORED',
             canUndo: !retried && !failedNotice && decision === 'IGNORED',
+            hasOutputFile: !retried && !failedNotice && decision === 'ACCEPTED' && resolvedHasOutputFile,
             recordId: notice?.target?.recordId || (/(?:^|:)assignment:(\d+)$/.exec(String(notice.id || ''))?.[1] || ''),
             notice,
+            opening: false,
             undoing: false,
             error: '',
           }
         }
+      }
+    },
+    async openSettledFile() {
+      const settled = this.settledNotice
+      if (!settled || settled.opening || !settled.id) return
+      const ticket = this.ticket()
+      settled.opening = true
+      settled.error = ''
+      try {
+        const resolved = await messageCenterRequest('target', { id: settled.id })
+        if (!this.valid(ticket) || this.settledNotice !== settled) return
+        const target = normalizeMessageTarget(resolved.target || resolved)
+        if (!target) throw new Error(this.$t('messageCenter.targetUnavailable'))
+        const opened = await this.openTarget(target, settled.id)
+        if (opened === false) throw new Error(this.$t('messageCenter.openFailed'))
+      } catch (error) {
+        if (this.valid(ticket) && this.settledNotice === settled) {
+          settled.error = error.message || this.$t('messageCenter.openFailed')
+        }
+      } finally {
+        if (this.valid(ticket) && this.settledNotice === settled) settled.opening = false
       }
     },
     async undoSettledNotice() {
