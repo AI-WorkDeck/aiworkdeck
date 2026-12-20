@@ -468,14 +468,14 @@ test('entry detail: one quiet line under 接受 / 忽略 says neither changes th
 })
 
 // dev-board#2509 A: what the model wrote outside the document is the assistant's notes, shown in the entry under
-// 助理说明 (never in the saved file); a long note starts collapsed and opens in place.
-test('entry detail: the assistant\'s notes show under 助理说明, collapsed when long, expanding in place', async t => {
+// AI 助手说明 (never in the saved file); a long note starts collapsed and opens in place.
+test('entry detail: the assistant\'s notes show under AI 助手说明, collapsed when long, expanding in place', async t => {
   const long = '注意：补充协议为加密扫描件，未能打开。\n第二行说明。\n第三行说明，核查范围不含附件三。'
   const f = mount(t, Detail(entryDeps({ getAssignmentEntry: async () => baseEntry({ remarks: long }), decideAssignmentEntry: async () => ({}), retryAssignmentEntry: async () => ({}) }, fakeUni())), { notice })
   await tick()
   const section = f.host.querySelector('.aed-remarks')
   assert.ok(section, 'the notes are shown')
-  assert.equal(section.querySelector('.aed-remarks-label').textContent.trim(), '助理说明')
+  assert.equal(section.querySelector('.aed-remarks-label').textContent.trim(), 'AI 助手说明')
   const text = section.querySelector('.aed-remarks-text')
   assert.equal(text.textContent, long)
   assert.ok(text.classList.contains('is-clamped'))

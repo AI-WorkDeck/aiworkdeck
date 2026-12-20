@@ -104,6 +104,16 @@ public class AssignmentService {
         return r;
     }
 
+    /** 查找当前项目中与指定文件对应的待处理交办回报（普通文件返回 empty；Round-5 P1 #4c）。 */
+    public java.util.Optional<Map<String, Object>> pendingEntryForFile(Long projectId, Long userId, Long fileId) {
+        if (projectId == null || userId == null || fileId == null || !canUse(projectId, userId)) {
+            return java.util.Optional.empty();
+        }
+        return runs.findFirstByProjectIdAndUserIdAndOutputFileIdAndStatusAndDecisionOrderByIdDesc(
+                        projectId, userId, fileId, AssistantAssignmentRun.SUCCEEDED, AssistantAssignmentRun.PENDING)
+                .map(this::entryView);
+    }
+
     // ---------------------------------------------------------------- create / edit
 
     /** 工具确认后建交办。appLanguage 是此刻的界面语言，之后每次运行都按它出提示与文件。 */

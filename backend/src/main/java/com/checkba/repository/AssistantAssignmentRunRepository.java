@@ -74,4 +74,8 @@ public interface AssistantAssignmentRunRepository extends JpaRepository<Assistan
 
     /** 这条会话对应的运行（一次运行一个会话）。 */
     java.util.Optional<AssistantAssignmentRun> findFirstByConversationIdOrderByIdDesc(String conversationId);
+
+    /** 查找指定产出文件对应的待处理（PENDING）成功交办运行，供编辑器顶部决定条使用（Round-5 P1 #4c）。 */
+    java.util.Optional<AssistantAssignmentRun> findFirstByProjectIdAndUserIdAndOutputFileIdAndStatusAndDecisionOrderByIdDesc(
+            Long projectId, Long userId, Long outputFileId, String status, String decision);
 }

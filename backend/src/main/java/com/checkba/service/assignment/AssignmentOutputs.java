@@ -60,9 +60,8 @@ class AssignmentOutputs {
         LocalDateTime stamp = run.getStartedAt() != null ? run.getStartedAt() : now;
         String defaultName = baseTitle + ".docx";
         String legacyName = rawTitle + " " + stamp.format(STAMP) + ".docx";
-        // 标记行，下面是引擎自己写的「依据文件」一行（固定位置，不看模型写了什么），再是正文
-        String basis = entry.basis() == null || entry.basis().isBlank() ? "" : entry.basis() + "\n\n";
-        String markdown = AssignmentTexts.documentNote() + "\n\n" + basis + (entry.body() == null ? "" : entry.body());
+        // Round-5 P1 #4(a): 居中粗体 H1 标题居首，紧随其后为柔和灰字浅底的 AI 未经审核与依据文件元数据块，再接正文
+        String markdown = buildDraftMarkdown(rawTitle, entry);
         // 同一次运行已经存过一份（kill matrix row 51 / 走查 W3）：
         //   元数据里记着这次运行 → 新流程一次建成、内容完整，直接沿用；
         //   同名（默认名或旧流程的带时间戳名）、在交办文件夹里、没有任何运行号 → 是这次运行自己没写完的那份
@@ -98,6 +97,42 @@ class AssignmentOutputs {
             // 刷新文件树只是提示，失败不影响已经存好的文件
         }
         return row;
+    }
+
+    private static final java.util.regex.Pattern LEADING_H1 =
+            java.util.regex.Pattern.compile("(?s)^\\s*(#\\s+[^\\r\\n]+)(?:\\r?\\n(.*))?$");
+
+    /**
+     * 拼出交办草稿的 Markdown：居中粗体一级标题置顶，紧接柔和样式的 AI 未审提示与依据文件元数据块，
+     * 首页无需滚动即可看到未审声明，同时版面达到律所合伙人阅读标准（Round-5 P1 #4a）。
+     */
+    static String buildDraftMarkdown(String fallbackTitle, AssignmentPrompt.Entry entry) {
+        String body = entry == null || entry.body() == null ? "" : entry.body().stripLeading();
+        String headingLine;
+        String restBody;
+        java.util.regex.Matcher m = LEADING_H1.matcher(body);
+        if (m.matches()) {
+            headingLine = m.group(1).strip();
+            restBody = m.group(2) == null ? "" : m.group(2).stripLeading();
+        } else {
+            String title = fallbackTitle == null || fallbackTitle.isBlank() ? AssignmentTexts.sourceName() : fallbackTitle.strip();
+            headingLine = "# " + title;
+            restBody = body;
+        }
+        StringBuilder notice = new StringBuilder(AssignmentTexts.documentNote());
+        if (entry != null && entry.basis() != null && !entry.basis().isBlank()) {
+            notice.append("\n\n").append(entry.basis().strip());
+        }
+        StringBuilder out = new StringBuilder();
+        out.append(headingLine)
+                .append("\n\n")
+                .append(AiDocxExportService.NOTICE_BLOCK_START).append('\n')
+                .append(notice).append('\n')
+                .append(AiDocxExportService.NOTICE_BLOCK_END);
+        if (!restBody.isEmpty()) {
+            out.append("\n\n").append(restBody);
+        }
+        return out.toString();
     }
 
     static String mergedMeta(String existing, Long assignmentId, Long runId) {

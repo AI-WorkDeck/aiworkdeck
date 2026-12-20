@@ -55,9 +55,140 @@ public class AiDocxExportService {
      *（generate_documents_batch 合并模式靠它把每条记录各放一页，dev-board#1889）。
      */
     public static final String PAGE_BREAK_MARKER = "<!-- pagebreak -->";
+    public static final String NOTICE_BLOCK_START = "<!-- awd-notice:start -->";
+    public static final String NOTICE_BLOCK_END = "<!-- awd-notice:end -->";
     private static final java.util.regex.Pattern PAGE_BREAK_LINE =
             java.util.regex.Pattern.compile("(?im)^[ \\t]*<!--\\s*pagebreak\\s*-->[ \\t]*$");
+    private static final java.util.regex.Pattern NOTICE_BLOCK_PATTERN =
+            java.util.regex.Pattern.compile("(?s)<!--\\s*awd-notice:start\\s*-->(.*?)<!--\\s*awd-notice:end\\s*-->");
     private static final String PAGE_BREAK_SENTINEL = "\uE000AWDPAGEBREAK\uE000";
+    private static final String NOTICE_SENTINEL = "\uE001AWDNOTICE\uE001";
+
+    /** 渲染前：元数据提示块标记 → 逐段哨兵前缀（渲染后转为柔和浅底/左色条小字块）。 */
+    public static String markNoticeBlocks(String markdown) {
+        if (markdown == null || !markdown.contains("awd-notice:start")) return markdown;
+        java.util.regex.Matcher m = NOTICE_BLOCK_PATTERN.matcher(markdown);
+        StringBuffer sb = new StringBuffer();
+        while (m.find()) {
+            String inner = m.group(1) == null ? "" : m.group(1).strip();
+            StringBuilder marked = new StringBuilder();
+            for (String para : inner.split("\\r?\\n\\s*\\r?\\n")) {
+                String line = para.strip();
+                if (line.isEmpty()) continue;
+                if (marked.length() > 0) marked.append("\n\n");
+                marked.append(NOTICE_SENTINEL).append(line);
+            }
+            m.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(marked.toString()));
+        }
+        m.appendTail(sb);
+        return sb.toString();
+    }
+
+    /**
+     * 渲染后：把带哨兵前缀的提示段落排版为柔和的浅底元数据块（9.5pt 灰字 #6B7280、
+     * 浅灰绿底 #F4F7F5、左侧色条 #8FA89B、取消首行缩进），相邻提示段合并为一个整体块。
+     */
+    public static int applyNoticeBlocks(WordprocessingMLPackage pkg) {
+        java.util.List<Object> body = pkg.getMainDocumentPart().getContent();
+        org.docx4j.wml.ObjectFactory f = new org.docx4j.wml.ObjectFactory();
+        java.util.List<Integer> noticeIndices = new java.util.ArrayList<>();
+        for (int i = 0; i < body.size(); i++) {
+            if (org.docx4j.XmlUtils.unwrap(body.get(i)) instanceof org.docx4j.wml.P p
+                    && plainText(p).startsWith(NOTICE_SENTINEL)) {
+                noticeIndices.add(i);
+            }
+        }
+        if (noticeIndices.isEmpty()) return 0;
+        java.util.Set<Integer> noticeSet = new java.util.HashSet<>(noticeIndices);
+        for (int idx : noticeIndices) {
+            org.docx4j.wml.P p = (org.docx4j.wml.P) org.docx4j.XmlUtils.unwrap(body.get(idx));
+            stripLeadingSentinel(p, NOTICE_SENTINEL);
+            boolean firstInGroup = !noticeSet.contains(idx - 1);
+            boolean lastInGroup = !noticeSet.contains(idx + 1);
+
+            org.docx4j.wml.PPr pPr = p.getPPr() != null ? p.getPPr() : f.createPPr();
+            p.setPPr(pPr);
+
+            // 清除正文默认首行缩进，留柔和左右内边距
+            org.docx4j.wml.PPrBase.Ind ind = f.createPPrBaseInd();
+            ind.setLeft(java.math.BigInteger.valueOf(180));
+            ind.setRight(java.math.BigInteger.valueOf(180));
+            ind.setFirstLine(java.math.BigInteger.ZERO);
+            pPr.setInd(ind);
+
+            // 紧凑段距与 1.2 倍行距；块前 6pt、块后 10pt、块内 2pt
+            org.docx4j.wml.PPrBase.Spacing spacing = f.createPPrBaseSpacing();
+            spacing.setBefore(java.math.BigInteger.valueOf(firstInGroup ? 100 : 40));
+            spacing.setAfter(java.math.BigInteger.valueOf(lastInGroup ? 200 : 40));
+            spacing.setLine(java.math.BigInteger.valueOf(288));
+            spacing.setLineRule(org.docx4j.wml.STLineSpacingRule.AUTO);
+            pPr.setSpacing(spacing);
+
+            // 浅灰绿底色（匹配 AWD 静谧底色）
+            org.docx4j.wml.CTShd shd = f.createCTShd();
+            shd.setVal(org.docx4j.wml.STShd.CLEAR);
+            shd.setColor("auto");
+            shd.setFill("F4F7F5");
+            pPr.setShd(shd);
+
+            // 左侧柔和色条 + 上下极浅内距（相邻同边框段在 Word/LibreOffice 自动合并为连续卡片）
+            org.docx4j.wml.PPrBase.PBdr bdr = f.createPPrBasePBdr();
+            org.docx4j.wml.CTBorder left = f.createCTBorder();
+            left.setVal(org.docx4j.wml.STBorder.SINGLE);
+            left.setSz(java.math.BigInteger.valueOf(18));
+            left.setSpace(java.math.BigInteger.valueOf(8));
+            left.setColor("8FA89B");
+            bdr.setLeft(left);
+            org.docx4j.wml.CTBorder pad = f.createCTBorder();
+            pad.setVal(org.docx4j.wml.STBorder.SINGLE);
+            pad.setSz(java.math.BigInteger.valueOf(4));
+            pad.setSpace(java.math.BigInteger.valueOf(4));
+            pad.setColor("F4F7F5");
+            bdr.setTop(pad);
+            bdr.setBottom(pad);
+            pPr.setPBdr(bdr);
+
+            // 小字号 9.5pt（19 half-points）+ 柔和灰字 #6B7280
+            for (Object o : p.getContent()) {
+                if (org.docx4j.XmlUtils.unwrap(o) instanceof org.docx4j.wml.R r) {
+                    org.docx4j.wml.RPr rPr = r.getRPr() != null ? r.getRPr() : f.createRPr();
+                    r.setRPr(rPr);
+                    org.docx4j.wml.HpsMeasure sz = f.createHpsMeasure();
+                    sz.setVal(java.math.BigInteger.valueOf(19));
+                    rPr.setSz(sz);
+                    org.docx4j.wml.HpsMeasure szCs = f.createHpsMeasure();
+                    szCs.setVal(java.math.BigInteger.valueOf(19));
+                    rPr.setSzCs(szCs);
+                    org.docx4j.wml.Color color = f.createColor();
+                    color.setVal("6B7280");
+                    rPr.setColor(color);
+                }
+            }
+        }
+        return noticeIndices.size();
+    }
+
+    private static void stripLeadingSentinel(org.docx4j.wml.P p, String sentinel) {
+        int remaining = sentinel.length();
+        for (Object o : p.getContent()) {
+            if (remaining <= 0) break;
+            if (org.docx4j.XmlUtils.unwrap(o) instanceof org.docx4j.wml.R r) {
+                for (Object c : r.getContent()) {
+                    if (remaining <= 0) break;
+                    if (org.docx4j.XmlUtils.unwrap(c) instanceof org.docx4j.wml.Text t && t.getValue() != null) {
+                        String val = t.getValue();
+                        if (val.length() <= remaining) {
+                            remaining -= val.length();
+                            t.setValue("");
+                        } else {
+                            t.setValue(val.substring(remaining));
+                            remaining = 0;
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     /** 渲染前：分页标记行 → 独立成段的哨兵。没有标记时原样返回。 */
     public static String markPageBreaks(String markdown) {
@@ -277,7 +408,8 @@ public class AiDocxExportService {
         return file;
     }
 
-    private ByteArrayOutputStream renderDocx(Long projectId, String markdownContent, StyleProfile profile)
+    /** 供单测与导出路径共用：把 Markdown 渲染为应用过样式画像、分页符与元数据提示块的 OOXML 字节。 */
+    public static ByteArrayOutputStream renderMarkdownWithProfile(String markdownContent, StyleProfile profile)
             throws Exception {
         // flexmark 配置：表格扩展必须开，否则 markdown 表格会退化成竖线文本，
         // 画像里的表格格式（边框/列宽/表头）根本没有落点
@@ -285,7 +417,8 @@ public class AiDocxExportService {
         Parser parser = Parser.builder(options).build();
         DocxRenderer renderer = DocxRenderer.builder(options).build();
 
-        Document mdDocument = parser.parse(markPageBreaks(markdownContent));
+        String prepared = markNoticeBlocks(markPageBreaks(markdownContent));
+        Document mdDocument = parser.parse(prepared);
 
         // 渲染为 docx 到内存中的 WordprocessingMLPackage
         WordprocessingMLPackage wordMLPackage = WordprocessingMLPackage.createPackage();
@@ -293,12 +426,18 @@ public class AiDocxExportService {
         com.checkba.util.DocxStyleHelper.addMissingStyles(wordMLPackage);
         renderer.render(mdDocument, wordMLPackage);
         // 样式画像：缺省 = 项目画像 / 系统默认 / house-default（律所标准格式）
-        StyleProfile effective = profile != null ? profile : styleProfileResolver.resolve(projectId, null);
-        com.checkba.util.DocxStyleHelper.applyProfile(wordMLPackage, effective);
+        com.checkba.util.DocxStyleHelper.applyProfile(wordMLPackage, profile);
         applyPageBreaks(wordMLPackage);
+        applyNoticeBlocks(wordMLPackage);
 
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         wordMLPackage.save(bos);
         return bos;
+    }
+
+    private ByteArrayOutputStream renderDocx(Long projectId, String markdownContent, StyleProfile profile)
+            throws Exception {
+        StyleProfile effective = profile != null ? profile : styleProfileResolver.resolve(projectId, null);
+        return renderMarkdownWithProfile(markdownContent, effective);
     }
 }

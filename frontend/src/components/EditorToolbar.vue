@@ -1273,6 +1273,8 @@ export default {
     docKind: { type: String, default: 'writer' },
     // LibreOffice executor（executeCommand(action, params)）。null 时整条静默。
     executor: { type: Object, default: null },
+    // 宿主在揭开加载遮罩前预取的首帧状态（Round-5 P1 #2）：直接填满样式/字体/字号/缩放，避免占位闪屏。
+    initialState: { type: Object, default: null },
     // 宿主在「选区/光标动了」「文档改了」时自增，驱动激活态刷新。
     refreshKey: { type: Number, default: 0 },
     reviewOpen: { type: Boolean, default: false },
@@ -1284,8 +1286,18 @@ export default {
     writingAssistanceAvailable: { type: Boolean, default: false },
   },
   data() {
+    const base = EMPTY()
+    const init = this.initialState && this.initialState.success ? this.initialState : null
+    const state = init ? {
+      ...base,
+      ...init,
+      character: { ...base.character, ...(init.character || {}) },
+      paragraph: { ...base.paragraph, ...(init.paragraph || {}) },
+      selection: { ...base.selection, ...(init.selection || {}) },
+      view: { ...base.view, ...(init.view || {}) },
+    } : base
     return {
-      state: EMPTY(), styleList: [], fontList: [], menu: '', popPos: null,
+      state, styleList: [], fontList: [], menu: '', popPos: null,
       // 视图偏好（格式标记 / 标尺），见 VIEW_PREFS_KEY。按钮高亮以引擎读回为准（get_ui_state
       // 的 view.formattingMarks / view.ruler），这里只是用户想要的目标值。
       viewPrefs: readViewPrefs(), viewPrefsBusy: false, viewPrefsReady: false,
@@ -1615,7 +1627,9 @@ export default {
       this._uiRefreshOwner = null
       const owner = this.uiRefreshOwner()
       this.viewPrefsReady = false
-      this.state = EMPTY()
+      const hasSeed = !this._bootstrappedOnce && this.initialState && this.initialState.success
+      this._bootstrappedOnce = true
+      if (!hasSeed) this.state = EMPTY()
       if (!this.executor) return
       // 首先完成可编辑布局；样式/字体清单只供下拉菜单使用，不能挡住原生外壳隐藏。
       // applyViewPrefs 会回读真实工具栏状态，无需在视图设置前再读一次。
