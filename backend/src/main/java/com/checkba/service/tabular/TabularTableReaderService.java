@@ -61,6 +61,10 @@ public class TabularTableReaderService {
     private final ExtractionRunRepository extractionRuns;
     private final ExtractionFileRepository extractionFiles;
     private final ProjectFileRepository projectFiles;
+    private com.checkba.service.ai.extraction.DocumentReadService documentReader;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setDocumentReader(com.checkba.service.ai.extraction.DocumentReadService reader) { documentReader = reader; }
 
     public TabularTableReaderService(PluginDocRepository pluginDocs,
                                      PluginDocEntryRepository pluginDocEntries,
@@ -184,6 +188,7 @@ public class TabularTableReaderService {
         for (ExtractionCell ec : extractionCells.findByPluginIdAndProjectIdAndTableRef(pid, projectId, tableId)) {
             cellMap.put(TabularTableSnapshot.cellKey(ec.getFileId(), ec.getColumnId()), ec);
         }
+        var playbookVersions = com.checkba.service.ai.extraction.PlaybookVersions.load(cellMap.values(), projectFiles, documentReader);
 
         Map<Long, ExtractionFile> latestRunFiles = new HashMap<>();
         List<ExtractionRun> tableRuns = extractionRuns.findByPluginIdAndProjectIdAndTableRefOrderByCreatedAtDesc(pid, projectId, tableId);
@@ -264,7 +269,8 @@ public class TabularTableReaderService {
                 String key = TabularTableSnapshot.cellKey(rr.fileId(), col.id());
                 ExtractionCell ec = cellMap.get(key);
                 Map<String, Object> rv = rawRvByKey.get(key);
-                TabularTableSnapshot.EffectiveCell eff = buildEffectiveCell(rr.fileId(), col, ec, rv, row);
+                TabularTableSnapshot.EffectiveCell eff = buildEffectiveCell(rr.fileId(), col, ec, rv, row,
+                        com.checkba.service.ai.extraction.PlaybookVersions.stale(ec, playbookVersions));
                 effectiveCells.put(key, eff);
 
                 if (eff.lawyerConfirmed()) confirmedCells++;
@@ -316,9 +322,9 @@ public class TabularTableReaderService {
                                                                   TabularTableSnapshot.ColumnDef col,
                                                                   ExtractionCell ec,
                                                                   Map<String, Object> rv,
-                                                                  TabularTableSnapshot.RowEntry row) {
+                                                                  TabularTableSnapshot.RowEntry row, boolean stalePlaybook) {
         String rvState = rv == null ? "" : str(rv.get("state"), "");
-        boolean lawyerConfirmed = "confirmed".equals(rvState);
+        boolean lawyerConfirmed = "confirmed".equals(rvState) && !stalePlaybook;
         boolean lawyerEdited = "edited".equals(rvState);
         boolean locked = lawyerConfirmed || lawyerEdited;
 
@@ -369,6 +375,7 @@ public class TabularTableReaderService {
 
         boolean needsCheck = computeNeedsCheck(ec, col, valueMap, conflictMap);
         String reviewCat = computeReviewCategory(row, ec, locked, lawyerEdited, lawyerConfirmed, needsCheck, basis);
+        if (stalePlaybook && !lawyerEdited) reviewCat = "stale";
 
         List<TabularTableSnapshot.QuoteRef> quotes = parseQuotes(ec == null ? null : ec.getQuotesJson());
         List<TabularTableSnapshot.QuoteRef> oldQuotes = parseAmendedOldQuotes(conflictMap);
@@ -407,7 +414,7 @@ public class TabularTableReaderService {
             return "pending";
         }
         if ("not_read".equals(basis)) return "nores";
-        if (ExtractionCell.STALE_PROMPT.equals(ec.getStatus())) return "stale";
+        if (ExtractionCell.STALE_PROMPT.equals(ec.getStatus()) || "stale_playbook".equals(ec.getStatus())) return "stale";
         if (needsCheck) return "check";
         if ("silent".equals(basis)) return "none";
         return "todo";
@@ -574,7 +581,8 @@ public class TabularTableReaderService {
                 Integer page = loc.has("page") && loc.get("page").isInt() ? loc.get("page").asInt() : null;
                 Integer occ = loc.has("occurrence") && loc.get("occurrence").isInt() ? loc.get("occurrence").asInt() : null;
                 String clause = extractClauseHint(text);
-                out.add(new TabularTableSnapshot.QuoteRef(text, locType, page, clause, occ));
+                out.add(new TabularTableSnapshot.QuoteRef(text, locType, page, clause, occ,
+                        loc.path("cellAddress").asText(null), loc.path("formula").asText(null)));
             }
             return List.copyOf(out);
         } catch (Exception e) {

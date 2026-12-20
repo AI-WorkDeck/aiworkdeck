@@ -5,6 +5,14 @@ description: 文档「解析」与「依据」窗格领域。任务涉及实体�
 
 # 文档解析 / 依据窗格 领域地图
 
+## 表格审阅摄入与标准版本（dev-board#2575）
+
+`service/ai/extraction/DocumentReadService` 的运行/预估/上传入口支持 EML（Jakarta Mail）、MSG（POI HSMF）和结构化 XLS/XLSX；新增解析器分别为 `EmailDocumentParser`、`StructuredExcelReader`。附件只列名称与解码后大小，不落盘、不递归解包；HTML 用 jsoup 提取纯文字。邮件 10 MiB、MIME 256 部件/12 层、正文 200 万字符；工作簿 8 MiB（BIFF 2 MiB）、OOXML 展开 16 MiB/2048 条目/10 万输入单元格，最多输出 2 万单元格并列出未读 sheet/range。`ProjectFileService.getFileBytes(id,maxBytes)` 对实际流计限，不能只信 fileSize。
+
+Excel 输出保留 sheet/cell 与公式，公式值明确为工作簿保存的缓存，不执行不可信公式或外部链接。`RunText.cells` 记录真实字符区间；`QuoteVerifier` → `AnswerReconciler` → `QuoteRef` 保留 `cellAddress`/`formula`。图片走既有 OCR 同意检查，预估不识别；TIFF 已加入默认 OCR 扩展名。
+
+Playbook 最多完整读取 200 万字符，超限拒绝，不将截断正文当完整标准。`PlaybookChunkService` 生成全段目录，按问题与禁止规则优先选入 3 万字符提示预算，并记录精确已读字符/段号；它是确定性检索，不保证未选段落被模型应用。文件字节 SHA-256 记入运行列规格与单元格 `playbookContentHash`，与兼容保留的 `promptHash` 组合成 `promptFingerprint`。结果读取核验当前内容版本，变化返回 `stale_playbook`；插件文件变化事件重新检查标准，失效确认进入待重跑。验证：`IngestionParsersTest`、`PlaybookChunkServiceTest`、`ExtractionRunServiceTest` 与插件 `model.test.mjs`。真实付费 OCR、真实模型应用与 GUI 跳转需另行验收，不以替身测试冒充。
+
 职责边界：用户在编辑器点「解析」之后的<b>后端全链路</b>——通读文档 → 抽四类实体 → 逐个打外部库（DOC 那类打的是本项目文件树）→ 同时做文档内部一致性校验 → 落库供前端「依据」窗格轮询。
 不含：编辑器侧的定位与一键替换（属 ai-doc-bridge），AI 对话里的 `qichacha_query` / `law_*` 工具（属 ai-chat，与本领域<b>共用下游、不共用代码</b>）。
 

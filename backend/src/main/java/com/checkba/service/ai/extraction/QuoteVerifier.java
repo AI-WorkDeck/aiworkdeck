@@ -35,7 +35,11 @@ public final class QuoteVerifier {
      * 多文件组时另带 fileId / fileName / locatorType 指向该引文所属的具体成员文件。
      */
     public record Match(int start, int end, String text, String locatorQuote, int occurrence, Integer page,
-                        Long fileId, String fileName, String locatorType) {
+                        Long fileId, String fileName, String locatorType, String cellAddress, String formula) {
+        public Match(int start, int end, String text, String locatorQuote, int occurrence, Integer page,
+                     Long fileId, String fileName, String locatorType) {
+            this(start, end, text, locatorQuote, occurrence, page, fileId, fileName, locatorType, null, null);
+        }
         public Match(int start, int end, String text, String locatorQuote, int occurrence, Integer page) {
             this(start, end, text, locatorQuote, occurrence, page, null, null, null);
         }
@@ -244,11 +248,15 @@ public final class QuoteVerifier {
             Integer page = span.runText() == null ? null : span.runText().pageOf(localStart);
             QuoteVerifier localVerifier = verifierForSpan(span);
             int occurrence = localVerifier != null ? localVerifier.occurrenceOf(locator, localLocatorAbs) : 1;
-            return new Match(start, end, text, locator, occurrence, page, span.fileId(), span.fileName(), span.locatorType());
+            var cell = span.runText() == null ? null : span.runText().cellAt(localStart, end - span.start());
+            return new Match(start, end, text, locator, occurrence, page, span.fileId(), span.fileName(), span.locatorType(),
+                    cell == null ? null : cell.address(), cell == null ? null : cell.formula());
         }
         int occurrence = occurrenceOf(locator, locatorAbs);
         Integer page = pages == null ? null : pages.pageOf(start);
-        return new Match(start, end, text, locator, occurrence, page);
+        var cell = pages == null ? null : pages.cellAt(start, end);
+        return new Match(start, end, text, locator, occurrence, page, null, null, null,
+                cell == null ? null : cell.address(), cell == null ? null : cell.formula());
     }
 
     /** 仅当整个引文区间 [start, end) 严格落在同一份成员文件正文内时才返回该成员（拒绝跨文件拼接与合成标题）。 */

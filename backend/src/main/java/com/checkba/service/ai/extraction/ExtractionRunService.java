@@ -604,7 +604,13 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                     rc.setRunId(run.getId());
                     rc.setColumnId(cols.get(i).id());
                     rc.setPosition(i);
-                    rc.setSpecJson(AnswerReconciler.write(cols.get(i).toMap()));
+                    Map<String, Object> spec = cols.get(i).toMap();
+                    ExtractionPrompts.PlaybookRef pb = playbooksByCol.get(cols.get(i).id());
+                    if (pb != null) {
+                        spec.put("playbookContentHash", pb.playbookContentHash());
+                        spec.put("promptFingerprint", PlaybookChunkService.hash(cols.get(i).promptHash() + ":" + pb.playbookContentHash()));
+                    }
+                    rc.setSpecJson(AnswerReconciler.write(spec));
                     colRows.add(rc);
                 }
                 runColumns.saveAll(colRows);
@@ -770,19 +776,14 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         Map<Long, ExtractionPrompts.PlaybookRef> byFileId = new HashMap<>();
         for (Long pid : pbIds) {
             ProjectFile pf = pbFiles.get(pid);
-            String stamp = reader.stamp(pf);
-            DocumentReadService.RunText t = textCache.get(pid, stamp);
-            if (t == null) {
-                t = PlatformAiUserScope.call(userId, () -> reader.readForRun(pf, MAX_PLAYBOOK_CHARS, language));
-                // 仅当整份文件确实完整读完（<= MAX_PLAYBOOK_CHARS）才写进通用缓存，避免截断正文污染后续全文抽取或 passage
-                if (!t.failed() && t.fullyRead()) textCache.put(pid, stamp, t);
+            String beforeHash = reader.contentHash(pf);
+            DocumentReadService.RunText t = PlatformAiUserScope.call(userId, () -> reader.readPlaybook(pf, true, language));
+            if (t.failed() || !t.fullyRead()) {
+                throw PluginBridgeException.invalid(IngestionText.get("playbookIncomplete") + ": " + cap(pf.getName(), 80));
             }
-            if (t.failed()) {
-                throw PluginBridgeException.invalid(LangText.of("参考标准文件无法读取：", "Reference playbook file could not be read: ")
-                        + cap(pf.getName(), 80));
-            }
-            String pbText = t.text().length() <= MAX_PLAYBOOK_CHARS ? t.text() : t.text().substring(0, MAX_PLAYBOOK_CHARS);
-            byFileId.put(pid, new ExtractionPrompts.PlaybookRef(pid, pf.getName(), pbText));
+            String hash = reader.contentHash(pf);
+            if (hash == null || !hash.equals(beforeHash)) throw PluginBridgeException.invalid(IngestionText.get("playbookUnverified"));
+            byFileId.put(pid, selectPlaybook(pf, t.text(), hash, cols));
         }
         Map<String, ExtractionPrompts.PlaybookRef> out = new HashMap<>();
         for (ExtractionColumn c : cols) {
@@ -801,15 +802,10 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         Map<Long, ExtractionPrompts.PlaybookRef> byFileId = new HashMap<>();
         for (Long pid : pbIds) {
             ProjectFile pf = pbFiles.get(pid);
-            String stamp = reader.stamp(pf);
-            DocumentReadService.RunText t = textCache.get(pid, stamp);
-            if (t == null) {
-                t = reader.readForEstimate(pf, MAX_PLAYBOOK_CHARS);
-                if (!t.failed() && t.fullyRead()) textCache.put(pid, stamp, t);
-            }
-            if (t != null && !t.failed()) {
-                String pbText = t.text().length() <= MAX_PLAYBOOK_CHARS ? t.text() : t.text().substring(0, MAX_PLAYBOOK_CHARS);
-                byFileId.put(pid, new ExtractionPrompts.PlaybookRef(pid, pf.getName(), pbText));
+            DocumentReadService.RunText t = reader.readPlaybook(pf, false, null);
+            if (t != null && !t.failed() && t.fullyRead()) {
+                String hash = reader.contentHash(pf);
+                if (hash != null) byFileId.put(pid, selectPlaybook(pf, t.text(), hash, cols));
             }
         }
         Map<String, ExtractionPrompts.PlaybookRef> out = new HashMap<>();
@@ -819,6 +815,13 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             }
         }
         return out;
+    }
+
+    private static ExtractionPrompts.PlaybookRef selectPlaybook(ProjectFile file, String text, String hash, List<ExtractionColumn> cols) {
+        String query = cols.stream().filter(c -> file.getId().equals(c.playbookFileId()))
+                .map(c -> c.title() + " " + c.prompt() + " " + c.guidance()).collect(java.util.stream.Collectors.joining(" "));
+        PlaybookChunkService.Selection selected = PlaybookChunkService.select(text, query, MAX_PLAYBOOK_CHARS);
+        return new ExtractionPrompts.PlaybookRef(file.getId(), file.getName(), selected.text(), hash, selected);
     }
 
     private static long maxPlaybookCharsAcrossCols(List<ExtractionColumn> cols,
@@ -937,6 +940,15 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         for (ExtractionCell cell : all) {
             ExtractionColumn c = colById.get(cell.getColumnId());
             if (c == null || inScope.contains(cell.getFileId() + "|" + cell.getColumnId())) continue;
+            ExtractionPrompts.PlaybookRef pb = ctx.playbooksByCol.get(c.id());
+            if (pb != null && !java.util.Objects.equals(pb.playbookContentHash(), cell.getPlaybookContentHash())
+                    && ExtractionCell.DONE.equals(cell.getStatus())) {
+                cell.setStatus("stale_playbook");
+                cell.setSeq(nextSeq(ctx.key()));
+                cell.setUpdatedAt(now);
+                save.add(cell);
+                continue;
+            }
             if (cell.getPromptHash() != null && !cell.getPromptHash().equals(c.promptHash())
                     && ExtractionCell.DONE.equals(cell.getStatus())) {
                 cell.setStatus(ExtractionCell.STALE_PROMPT);
@@ -1397,6 +1409,13 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                 Map<String, Object> looked = new LinkedHashMap<>();
                 looked.put("windows", (incomplete.contains(c.id()) ? countAnswered(c.id(), futures, futureCols) : wins.size()) + "/" + wins.size());
                 looked.put("chars", text.length() + "/" + total);
+                ExtractionPrompts.PlaybookRef pb = ctx.playbooksByCol.get(c.id());
+                if (pb != null && pb.coverage() != null) {
+                    var coverage = pb.coverage();
+                    looked.put("playbook", Map.of("fileId", pb.fileId(), "playbookContentHash", pb.playbookContentHash(),
+                            "charsRead", coverage.charsRead(), "charsTotal", coverage.charsTotal(),
+                            "sectionsRead", coverage.sectionsRead(), "sectionsTotal", coverage.sectionsTotal()));
+                }
                 AnswerReconciler.Candidate cand = finals.get(c.id());
                 AnswerReconciler.Cell cell;
                 if (cand != null) {
@@ -1467,8 +1486,13 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         for (ExtractionCell ec : stored) {
             if (ec.getBasis() == null) continue;
             Map<String, Object> m = new LinkedHashMap<>();
-            boolean stale = ExtractionCell.STALE_PROMPT.equals(ec.getStatus())
+            boolean stale = ExtractionCell.STALE_PROMPT.equals(ec.getStatus()) || "stale_playbook".equals(ec.getStatus())
                     || (curStamp != null && ec.getFileStamp() != null && !curStamp.equals(ec.getFileStamp()));
+            if (!stale && ec.getPlaybookFileId() != null) {
+                ProjectFile pb = projectFiles.findById(ec.getPlaybookFileId()).orElse(null);
+                stale = pb == null || Boolean.TRUE.equals(pb.getIsDeleted()) || !ctx.run.getProjectId().equals(pb.getProjectId())
+                        || !java.util.Objects.equals(ec.getPlaybookContentHash(), reader.contentHash(pb));
+            }
             if (stale) {
                 m.put("basis", "stale");
             } else {
@@ -1801,6 +1825,9 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             cell.setFailureJson(m.get("failure") == null ? null : capJson(m.get("failure"), 600));
             ExtractionColumn col = colById.get(e.getKey());
             cell.setPromptHash(col == null ? null : col.promptHash());
+            ExtractionPrompts.PlaybookRef pb = ctx.playbooksByCol.get(e.getKey());
+            cell.setPlaybookFileId(pb == null ? null : pb.fileId());
+            cell.setPlaybookContentHash(pb == null ? null : pb.playbookContentHash());
             cell.setFileStamp(fw.row.getFileStamp());
             cell.setSeq(nextSeq(ctx.key()));
             cell.setUpdatedAt(now);
@@ -2088,12 +2115,14 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
 
     private RunCtx rebuild(ExtractionRun r, Long userId) {
         List<ExtractionColumn> cols = new ArrayList<>();
+        Map<String, String> savedPlaybookHashes = new HashMap<>();
         for (ExtractionRunColumn rc : runColumns.findByRunIdOrderByPositionAsc(r.getId())) {
             try {
                 Map<String, Object> spec = JSON.readValue(rc.getSpecJson(), new TypeReference<Map<String, Object>>() {});
                 ExtractionColumn c = ExtractionColumn.parse(spec);
                 // 规格是归一后的值：用发起时按插件原值算的 promptHash
                 if (spec.get("promptHash") instanceof String h && h.matches("[0-9a-f]{32}")) c = c.withPromptHash(h);
+                if (spec.get("playbookContentHash") instanceof String hash) savedPlaybookHashes.put(c.id(), hash);
                 cols.add(c);
             } catch (Exception e) {
                 throw invalidState();
@@ -2103,6 +2132,11 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         ctx.rate = costService.rate();
         ctx.model = modelFor(userId);
         ctx.playbooksByCol.putAll(loadPlaybooks(r.getProjectId(), userId, cols, r.getLanguage()));
+        for (var entry : savedPlaybookHashes.entrySet()) {
+            var current = ctx.playbooksByCol.get(entry.getKey());
+            if (current == null || !entry.getValue().equals(current.playbookContentHash()))
+                throw PluginBridgeException.invalid(IngestionText.get("playbookUnverified"));
+        }
         List<ExtractionFile> rows = runFiles.findByRunIdOrderByIdAsc(r.getId());
         LinkedHashSet<Long> neededIds = new LinkedHashSet<>();
         for (ExtractionFile row : rows) {
@@ -2488,6 +2522,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             String s = reader.stamp(f);
             if (s != null) stamps.put(f.getId(), s);
         }
+        Map<Long, String> playbookHashes = PlaybookVersions.load(page, projectFiles, reader);
         List<Map<String, Object>> out = new ArrayList<>();
         for (ExtractionCell c : page) {
             String curStamp;
@@ -2503,7 +2538,11 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             } else {
                 curStamp = stamps.get(c.getFileId());
             }
-            out.add(cellView(c, curStamp));
+            Map<String, Object> view = cellView(c, curStamp);
+            if (ExtractionCell.DONE.equals(c.getStatus()) && PlaybookVersions.stale(c, playbookHashes)) {
+                view.put("status", "stale_playbook");
+            }
+            out.add(view);
         }
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("cells", out);
@@ -2532,6 +2571,10 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         if (c.getConflictJson() != null) m.put("conflict", parse(c.getConflictJson()));
         if (c.getFailureJson() != null) m.put("failure", parse(c.getFailureJson()));
         m.put("promptHash", c.getPromptHash());
+        if (c.getPlaybookContentHash() != null) {
+            m.put("playbookContentHash", c.getPlaybookContentHash());
+            m.put("promptFingerprint", PlaybookChunkService.hash(c.getPromptHash() + ":" + c.getPlaybookContentHash()));
+        }
         m.put("runId", c.getRunId());
         m.put("updatedAt", PluginDocServiceIso.iso(c.getUpdatedAt()));
         return m;

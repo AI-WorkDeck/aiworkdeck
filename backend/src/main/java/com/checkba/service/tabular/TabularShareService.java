@@ -81,6 +81,10 @@ public class TabularShareService implements PluginDocService.TableDeletionListen
 
     private boolean localMode = false;
     private String publicBaseUrl = "";
+    private com.checkba.service.ai.extraction.DocumentReadService documentReader;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setDocumentReader(com.checkba.service.ai.extraction.DocumentReadService reader) { documentReader = reader; }
 
     public TabularShareService(TabularTableShareRepository shares,
                                PluginDocService docService,
@@ -371,6 +375,7 @@ public class TabularShareService implements PluginDocService.TableDeletionListen
      */
     private Map<String, Object> buildProjectedPayload(TableData data, List<String> selectedCols,
                                                       boolean includeQuotes, boolean approvedOnly) {
+        var playbookVersions = com.checkba.service.ai.extraction.PlaybookVersions.load(data.cellByKey.values(), projectFiles, documentReader);
         Set<String> allowed = new LinkedHashSet<>(selectedCols);
         List<ColInfo> cols = new ArrayList<>();
         List<Map<String, Object>> colViews = new ArrayList<>();
@@ -396,7 +401,9 @@ public class TabularShareService implements PluginDocService.TableDeletionListen
                 JsonNode rv = data.rvByKey.get(k);
                 ExtractionCell cell = data.cellByKey.get(k);
                 String rvState = rv == null ? null : rv.path("state").asText(null);
-                boolean confirmedValid = "confirmed".equals(rvState) && isConfirmationStillValid(rv, cell);
+                boolean confirmedValid = "confirmed".equals(rvState)
+                        && !com.checkba.service.ai.extraction.PlaybookVersions.stale(cell, playbookVersions)
+                        && isConfirmationStillValid(rv, cell);
                 boolean isApproved = "edited".equals(rvState) || confirmedValid;
 
                 if (approvedOnly && !isApproved) {
@@ -558,6 +565,7 @@ public class TabularShareService implements PluginDocService.TableDeletionListen
         tuple.add(valueNode);
         tuple.add(quoteTexts);
         tuple.add(conflictKind);
+        if (cell.getPlaybookContentHash() != null) tuple.add(cell.getPlaybookContentHash());
         return sha256Hex(writeJson(tuple)).substring(0, 16);
     }
 

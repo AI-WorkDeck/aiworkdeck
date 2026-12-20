@@ -86,6 +86,10 @@ public class ExtractionCell {
 
     @Column(name = "prompt_hash", length = 32)
     private String promptHash;
+    @Column(name = "playbook_content_hash", length = 64)
+    private String playbookContentHash;
+    @Column(name = "playbook_file_id")
+    private Long playbookFileId;
     @Column(name = "file_stamp", length = 64)
     private String fileStamp;
     @Column(name = "updated_at")

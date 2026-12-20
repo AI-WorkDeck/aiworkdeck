@@ -26,6 +26,18 @@ function ctxOf({ rows, cols, cells, rv, files, runFiles, run }) {
 const cols = [{ id: 'a', title: 'A', prompt: 'pa', type: 'text' }, { id: 'b', title: 'B', prompt: 'pb', type: 'yesno' }, { id: 'c', title: 'C', prompt: 'pc', type: 'date' }]
 const done = (f, c, extra) => Object.assign({ fileId: f, columnId: c, status: 'done', basis: 'clause', verified: true, value: { type: 'text', text: 'v' }, quotes: [], promptHash: cols.find((x) => x.id === c) ? M.promptHash(cols.find((x) => x.id === c)) : null }, extra || {})
 
+test('邮件和图片进入读取范围，标准变更使确认失效并进入待重跑', () => {
+  for (const ext of ['eml', 'msg', 'png', 'jpg', 'jpeg', 'tif', 'tiff', 'webp']) assert.equal(M.isReadable('test.' + ext), true)
+  const rows = [{ fileId: '1', order: 0 }]
+  const cell = done('1', 'a', { status: 'stale_playbook', playbookContentHash: 'old' })
+  const ctx = ctxOf({ rows, cols: [cols[0]], cells: { '1:a': cell }, rv: { '1:a': { state: 'confirmed', aiHash: M.answerHash(cell) } } })
+  const info = M.cellInfo(rows[0], cols[0], ctx, t)
+  assert.equal(info.reconfirm, true)
+  assert.equal(info.cat, 'stale')
+  assert.deepEqual(M.runPlan(M.pendingTargets(ctx, t), ctx).files, ['1'])
+  assert.notEqual(M.answerHash(cell), M.answerHash({ ...cell, playbookContentHash: 'new' }))
+})
+
 test('runPlan：锁定格永远进 skip，读不了的文件不进 files，超限点名', () => {
   const rows = [{ fileId: '1', order: 0 }, { fileId: '2', order: 1 }]
   const ctx = ctxOf({ rows, cols, rv: { '2:b': { state: 'confirmed' } } })

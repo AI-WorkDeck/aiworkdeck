@@ -73,8 +73,14 @@ public record TabularTableSnapshot(
             String locatorType,
             Integer page,
             String clauseLabel,
-            Integer occurrence
-    ) {}
+            Integer occurrence,
+            String cellAddress,
+            String formula
+    ) {
+        public QuoteRef(String text, String locatorType, Integer page, String clauseLabel, Integer occurrence) {
+            this(text, locatorType, page, clauseLabel, occurrence, null, null);
+        }
+    }
 
     public record EffectiveCell(
             long fileId,

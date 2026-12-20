@@ -554,6 +554,22 @@ class TabularShareSecurityTest {
         List<Map<String, Object>> validRows = (List<Map<String, Object>>) ((Map<String, Object>) validResp.getBody().get("data")).get("rows");
         assertEquals(1, validRows.size(), "Matching aiHash confirmation must be published");
 
+        // A changed playbook invalidates approval even when the extracted answer itself is unchanged.
+        var reader = mock(com.checkba.service.ai.extraction.DocumentReadService.class);
+        shareService.setDocumentReader(reader);
+        currentCoc.setPlaybookFileId(unsharedSecretFile.getId());
+        currentCoc.setPlaybookContentHash("version-one");
+        extractionCells.saveAndFlush(currentCoc);
+        when(reader.contentHash(org.mockito.ArgumentMatchers.any())).thenReturn("version-one");
+        docService.patch("tabular-review", project.getId(), owner.getId(), tableId,
+                Map.of("rv:" + contractFile.getId() + ":coc", Map.of("state", "confirmed",
+                        "aiHash", TabularShareService.answerHash(currentCoc))), List.of(), Map.of());
+        var versionValid = publicController.access(liveToken, Map.of(), reqFrom("198.51.100.9"));
+        assertEquals(1, ((List<?>) ((Map<?, ?>) versionValid.getBody().get("data")).get("rows")).size());
+        when(reader.contentHash(org.mockito.ArgumentMatchers.any())).thenReturn("version-two");
+        var versionStale = publicController.access(liveToken, Map.of(), reqFrom("198.51.100.9"));
+        assertTrue(((List<?>) ((Map<?, ?>) versionStale.getBody().get("data")).get("rows")).isEmpty());
+
         // 3. Atomic incrementAccessIfActive refuses to update a revoked row
         String shareId = (String) ((Map<String, Object>) liveCreated.get("share")).get("id");
         shareService.revokeShare("tabular-review", project.getId(), tableId, shareId, owner.getId());

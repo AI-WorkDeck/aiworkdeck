@@ -126,7 +126,7 @@
       openSetup(null);
     }
     // 宿主在窗口回到前台、刷新文件时发 files.changed：有筛选时同数据变化一样不增删行、不关修改框（review-2414 #1）
-    try { window.awd.events.on('files.changed', () => { loadFiles().then(() => { if (S.phase === 'grid') { if (viewFrozen()) refreshAfterData(new Set(S.rows.map((r) => r.fileId))); else { renderGridRows(); renderBanner(); if (S.panel === 'files') renderSide(); } } else if (S.phase === 'setup') render(); }); }); } catch (e) { /* 旧宿主没有事件通道 */ }
+    try { window.awd.events.on('files.changed', () => { loadFiles().then(async () => { await refreshPlaybookVersions(); if (S.phase === 'grid') { if (viewFrozen()) refreshAfterData(new Set(S.rows.map((r) => r.fileId))); else { renderGridRows(); renderBanner(); if (S.panel === 'files') renderSide(); } } else if (S.phase === 'setup') render(); }); }); } catch (e) { /* 旧宿主没有事件通道 */ }
     // 右侧 AI 助手点击格级引用 [[cell:tableId:fileId:colId|...]] 时跳回精确行列并打开出处栏（dev-board#2557）
     try {
       window.awd.events.on('sidebar.command', (cmd) => {
@@ -163,6 +163,18 @@
       S.fileList = S.fileList || [];
     }
   }
+  async function refreshPlaybookVersions() {
+    if (!S.T || !S.T.cols.some((c) => c.playbookFileId)) return;
+    const tableId = S.T.id;
+    try {
+      const res = await B.results(tableId, 0);
+      if (!S.T || S.T.id !== tableId) return;
+      const changed = mergeCells(res.cells);
+      S.seq = Math.max(S.seq, res.maxSeq);
+      refreshAfterData(changed);
+    } catch (e) { /* Preserve the previous result until the host is available again. */ }
+  }
+
   async function refreshAi() {
     try { S.ai = await B.aiStatus(); } catch (e) { S.ai = { ready: true }; }
   }
@@ -2077,7 +2089,7 @@
       for (const r of c.rows) {
         if (r.off) continue;
         const cell = c.cells.get(M.cellKey(r.fileId, col.id));
-        if (cell && cell.basis !== 'not_read' && (cell.status === 'stale_prompt' || (cell.promptHash && cell.promptHash !== h0)) && !M.isLocked(c.rv.get(M.cellKey(r.fileId, col.id)))) { out.add(col.id); break; }
+        if (cell && cell.basis !== 'not_read' && (cell.status === 'stale_prompt' || cell.status === 'stale_playbook' || (cell.promptHash && cell.promptHash !== h0)) && !M.cellInfo(r, col, c, t).locked) { out.add(col.id); break; }
       }
     });
     return out;
@@ -2277,8 +2289,11 @@
       if (!c.playbookFileId) return null;
       const pf = S.files.get(String(c.playbookFileId));
       const pname = (pf && pf.name) || c.playbookFileName || String(c.playbookFileId);
+      const coverage = info.cell && info.cell.looked && info.cell.looked.playbook;
       return h('div', { class: 'pb-bar' },
         h('span', { text: t('panel.pb.attached', { f: pname }) }),
+        coverage && coverage.charsRead < coverage.charsTotal
+          ? h('span', { text: t('panel.file.partial', { p: M.pctOf(coverage.charsRead, coverage.charsTotal) }) }) : null,
         h('button', { class: 'lnk', data: { act: 'openPlaybook', fid: String(c.playbookFileId) }, text: t('panel.pb.open') }));
     };
     const k = M.cellKey(r.fileId, c.id);
@@ -2567,7 +2582,7 @@
     const memberName = M.isGroupRow(row) ? (q.fileName || loc.fileName || (targetFile && targetFile.name) || '') : '';
     const label = struck ? t('panel.src.old') : related ? t('panel.src.related') : '';
     const where = p.state === 'ok' ? M.clauseLabel(p.data) : (loc.page ? { page: loc.page } : '');
-    const whereText = M.whereText(where, t);
+    const whereText = loc.cellAddress ? [loc.cellAddress, loc.formula].filter(Boolean).join(' · ') : M.whereText(where, t);
     const whereFull = [memberName, whereText].filter(Boolean).join(' · ');
     const para = h('p', { class: 'passage' });
     // PDF 文字层的硬换行接上再按句子截，引文后面至少接到句末（film r2 #16）
