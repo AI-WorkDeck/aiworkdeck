@@ -19,6 +19,7 @@ export default {
   leadDaysInvalid: "Vui lòng nhập số nguyên từ 0 đến 365.",
   mode: {
     proposeRevision: "Đề xuất chỉnh sửa theo dõi",
+    newDraftCue: "Lưu thành tệp mới, giữ nguyên tệp gốc",
   },
   currency: {
     USD: "USD",
@@ -135,9 +136,9 @@ export default {
     remarksMore: "Xem thêm",
     remarksLess: "Thu gọn",
     decisionNote: "Tệp gốc không thay đổi. Bản nháp được lưu trong AI Assistant Files.",
-    acceptedToast: "Đã chấp nhận. Bản nháp được lưu trong Tệp trợ lý AI / Chỉ thị thường trực.",
-    acceptedCue: "Đã chấp nhận · Bản nháp lưu trong Tệp trợ lý AI / Chỉ thị thường trực",
-    acceptedSub: "Bản nháp được lưu trong Tệp trợ lý AI / Chỉ thị thường trực và sẽ không nhắc lại.",
+    acceptedToast: "Đã chấp nhận. Tệp đã được lưu trong Tệp trợ lý AI / Chỉ thị thường trực.",
+    acceptedCue: "Đã chấp nhận · Tệp được lưu trong Tệp trợ lý AI / Chỉ thị thường trực",
+    acceptedSub: "Tệp đã lưu trong Tệp trợ lý AI / Chỉ thị thường trực. Không nhắc lại nữa.",
     stoppedReading: "Lần chạy này đã chạm giới hạn chi phí và chưa đọc hết các tệp.",
     stoppedReadingRounds: "Lần chạy này đã chạm giới hạn số bước và chưa đọc hết các tệp.",
     stoppedReadingReview: "Việc rà soát từng tệp đã chạm giới hạn chi phí của lần chạy này; một số tệp chưa được rà soát.",
@@ -169,5 +170,7 @@ export default {
   },
   draftBar: {
     label: "Bản nháp chờ xử lý từ chỉ thị thường trực",
+    accepted: "Đã chấp nhận · Tệp được lưu trong Tệp trợ lý AI / Chỉ thị thường trực",
+    ignored: "Đã bỏ qua · Tệp gốc không thay đổi",
   },
 }

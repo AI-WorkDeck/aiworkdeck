@@ -19,6 +19,7 @@ export default {
   leadDaysInvalid: "Saisissez un nombre entier entre 0 et 365.",
   mode: {
     proposeRevision: "Proposition en suivi des modifications",
+    newDraftCue: "Enregistré dans un nouveau fichier, originaux intacts",
   },
   currency: {
     USD: "USD",
@@ -135,9 +136,9 @@ export default {
     remarksMore: "Afficher plus",
     remarksLess: "Afficher moins",
     decisionNote: "Les fichiers d’origine restent intacts. Le brouillon est enregistré dans AI Assistant Files.",
-    acceptedToast: "Accepté. Le brouillon est conservé dans Fichiers de l’assistant IA / Instructions permanentes.",
-    acceptedCue: "Accepté · Brouillon conservé dans Fichiers de l’assistant IA / Instructions permanentes",
-    acceptedSub: "Le brouillon est conservé dans Fichiers de l’assistant IA / Instructions permanentes ; plus aucun rappel.",
+    acceptedToast: "Accepté. Fichier enregistré dans Fichiers de l’assistant IA / Instructions permanentes.",
+    acceptedCue: "Accepté · Fichier enregistré dans Fichiers de l’assistant IA / Instructions permanentes",
+    acceptedSub: "Fichier enregistré dans Fichiers de l’assistant IA / Instructions permanentes. Plus de rappels.",
     stoppedReading: "Cette exécution a atteint sa limite de dépense et n’a pas lu tous les fichiers.",
     stoppedReadingRounds: "Cette exécution a atteint son nombre maximal d’étapes et n’a pas lu tous les fichiers.",
     stoppedReadingReview: "La vérification fichier par fichier a atteint la limite de dépense de cette exécution ; certains fichiers n’ont pas été vérifiés.",
@@ -169,5 +170,7 @@ export default {
   },
   draftBar: {
     label: "Brouillon en attente issu d’une instruction permanente",
+    accepted: "Accepté · Fichier enregistré dans Fichiers de l’assistant IA / Instructions permanentes",
+    ignored: "Ignoré · Fichiers originaux intacts",
   },
 }

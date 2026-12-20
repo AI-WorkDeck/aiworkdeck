@@ -54,7 +54,7 @@ export default {
   "open": "Öffnen",
   "cannotResolveParentFolder": "Der Ordner, der diese Datei enthält, kann nicht ermittelt werden",
   "dateTimeMdHm": "{day}.{month}.{year} {time}",
-  "registeredItems": "{count} Elemente registriert",
+  "registeredItems": "{count} Dateien",
   "filesCount": "{count} Dateien",
   "statusRunning": "Wird ausgeführt",
   "statusPaused": "Angehalten",

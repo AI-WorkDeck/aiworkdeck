@@ -54,7 +54,7 @@ export default {
   "open": "Открыть",
   "cannotResolveParentFolder": "Не удалось определить папку, содержащую этот файл",
   "dateTimeMdHm": "{day}.{month}.{year} {time}",
-  "registeredItems": "Зарегистрировано элементов: {count}",
+  "registeredItems": "Файлов: {count}",
   "filesCount": "{count} файлов",
   "statusRunning": "Выполняется",
   "statusPaused": "Приостановлено",

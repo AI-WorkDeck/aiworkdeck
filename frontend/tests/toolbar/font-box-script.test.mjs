@@ -21,8 +21,10 @@ function toolbar(docKind = 'writer') {
 const at = (vm, script) => { vm.state.character = { font: 'Arial', fontAsian: '楷体_GB2312', script }; return vm }
 
 for (const kind of ['writer', 'calc', 'impress']) {
-  test(`${kind}: Chinese text shows the East Asian font, Latin text the Western font`, () => {
-    assert.equal(at(toolbar(kind), 'asian').fontLabel, '楷体_GB2312')
+  test(`${kind}: Chinese text shows the East Asian font (friendly display label), Latin text the Western font`, () => {
+    const vm = at(toolbar(kind), 'asian')
+    assert.equal(vm.shownFont, '楷体_GB2312')
+    assert.equal(vm.fontLabel, '楷体')
     assert.equal(at(toolbar(kind), 'latin').fontLabel, 'Arial')
   })
 

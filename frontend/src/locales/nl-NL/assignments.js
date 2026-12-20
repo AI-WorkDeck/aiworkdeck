@@ -19,6 +19,7 @@ export default {
   leadDaysInvalid: "Vul een geheel getal tussen 0 en 365 in.",
   mode: {
     proposeRevision: "Wijzigingsvoorstel",
+    newDraftCue: "Opgeslagen als nieuw bestand, originelen ongewijzigd",
   },
   currency: {
     USD: "USD",
@@ -135,9 +136,9 @@ export default {
     remarksMore: "Meer tonen",
     remarksLess: "Minder tonen",
     decisionNote: "Originele bestanden blijven ongewijzigd. Concept staat in AI Assistant Files.",
-    acceptedToast: "Geaccepteerd. Het concept blijft bewaard in AI-assistentbestanden / Vaste instructies.",
-    acceptedCue: "Geaccepteerd · Concept bewaard in AI-assistentbestanden / Vaste instructies",
-    acceptedSub: "Concept blijft bewaard in AI-assistentbestanden / Vaste instructies; geen verdere herinneringen.",
+    acceptedToast: "Geaccepteerd. Bestand opgeslagen in AI-assistentbestanden / Vaste instructies.",
+    acceptedCue: "Geaccepteerd · Bestand opgeslagen in AI-assistentbestanden / Vaste instructies",
+    acceptedSub: "Bestand opgeslagen in AI-assistentbestanden / Vaste instructies. Geen verdere herinneringen.",
     stoppedReading: "Deze run bereikte zijn uitgavenlimiet en heeft niet alle bestanden gelezen.",
     stoppedReadingRounds: "Deze run bereikte zijn maximum aantal stappen en heeft niet alle bestanden gelezen.",
     stoppedReadingReview: "De controle per bestand bereikte de uitgavenlimiet van deze run; sommige bestanden zijn niet gecontroleerd.",
@@ -169,5 +170,7 @@ export default {
   },
   draftBar: {
     label: "Openstaand concept uit een vaste instructie",
+    accepted: "Geaccepteerd · Bestand opgeslagen in AI-assistentbestanden / Vaste instructies",
+    ignored: "Genegeerd · Originele bestanden ongewijzigd",
   },
 }

@@ -4,9 +4,13 @@
 package com.checkba.service;
 
 import com.checkba.model.entity.AgentRunRecord;
+import com.checkba.model.entity.AssistantAssignment;
+import com.checkba.model.entity.AssistantAssignmentRun;
 import com.checkba.model.entity.Project;
 import com.checkba.model.entity.ProjectMember;
 import com.checkba.repository.AgentRunRecordRepository;
+import com.checkba.repository.AssistantAssignmentRepository;
+import com.checkba.repository.AssistantAssignmentRunRepository;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.ProjectMemberRepository;
 import com.checkba.repository.ProjectRepository;
@@ -40,6 +44,8 @@ class ProjectOverviewServiceTest {
     @Mock private ProjectRepository projectRepository;
     @Mock private AgentRunRecordRepository agentRunRecordRepository;
     @Mock private ProjectStorageResolver storageResolver;
+    @Mock private AssistantAssignmentRunRepository assignmentRunRepository;
+    @Mock private AssistantAssignmentRepository assignmentRepository;
 
     @InjectMocks private ProjectOverviewService service;
 
@@ -150,5 +156,31 @@ class ProjectOverviewServiceTest {
         assertEquals(1, out.size());
         assertTrue(out.get(0).containsKey("updatedAt"));
         assertEquals(null, out.get(0).get("updatedAt"));
+    }
+
+    @Test
+    void standingAssignmentRunIncludesKindAndTitle() {
+        LocalDateTime at = LocalDateTime.of(2026, 12, 20, 22, 31, 0);
+        stub(List.of(), true, List.of(), 1L, List.of(run("asg-conv-1", "FINISHED", at)));
+
+        AssistantAssignmentRun ar = new AssistantAssignmentRun();
+        ar.setId(41L);
+        ar.setAssignmentId(5L);
+        ar.setConversationId("asg-conv-1");
+        when(assignmentRunRepository.findFirstByConversationIdOrderByIdDesc("asg-conv-1"))
+                .thenReturn(Optional.of(ar));
+
+        AssistantAssignment a = new AssistantAssignment();
+        a.setId(5L);
+        a.setTitle("新文件摘要与风险清单");
+        when(assignmentRepository.findById(5L)).thenReturn(Optional.of(a));
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> out =
+                (List<Map<String, Object>>) service.stats(PROJECT).get("backgroundRuns");
+
+        assertEquals(1, out.size());
+        assertEquals("assignment", out.get(0).get("kind"));
+        assertEquals("新文件摘要与风险清单", out.get(0).get("title"));
     }
 }

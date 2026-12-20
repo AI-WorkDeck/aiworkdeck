@@ -54,7 +54,7 @@ export default {
   "open": "Buka",
   "cannotResolveParentFolder": "Tidak dapat menentukan folder yang memuat berkas ini",
   "dateTimeMdHm": "{day}/{month}/{year} {time}",
-  "registeredItems": "{count} item terdaftar",
+  "registeredItems": "{count} file",
   "filesCount": "{count} berkas",
   "statusRunning": "Sedang Berjalan",
   "statusPaused": "Dijeda",

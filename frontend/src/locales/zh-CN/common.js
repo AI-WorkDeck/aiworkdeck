@@ -57,7 +57,7 @@ export default {
   cannotResolveParentFolder: '无法识别该文件的所在文件夹',
   // ---- utils/projectHomeFormat.js ----
   dateTimeMdHm: '{year}-{month}-{day} {time}',
-  registeredItems: '已登记 {count} 项',
+  registeredItems: "共 {count} 份文件",
   filesCount: '{count} 个文件',
   statusRunning: '运行中',
   statusPaused: '待继续',

@@ -519,9 +519,9 @@ export default {
 .row-title-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .inbox-row.unread .row-title { font-weight: 600; }
 .row-preview { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--awd-text-2); font-size: 12px; line-height: 1.5; }
-.row-meta { display: flex; align-items: center; gap: 6px; color: var(--awd-text-3); font-size: 11px; line-height: 1.5; }
-.row-meta > span:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.row-pending { color: var(--awd-accent-text); flex: none; margin-left: auto; }
+.row-meta { display: flex; align-items: center; gap: 8px; color: var(--awd-text-3); font-size: 11px; line-height: 1.5; }
+.row-meta > span:first-child { min-width: 0; flex: 1 1 auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.row-pending { color: var(--awd-accent-text); flex-shrink: 0; margin-inline-start: auto; }
 .row-pending.is-failed { color: var(--awd-danger-text); }
 .unread-count { font-size: 10px; min-width: 17px; text-align: center; border-radius: 10px; padding: 0 4px; background: var(--awd-accent); color: var(--awd-text-on-accent); flex: none; }
 .unread-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--awd-accent); flex: none; }

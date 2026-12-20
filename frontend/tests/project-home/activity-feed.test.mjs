@@ -60,7 +60,7 @@ test('不标注 AI/人', () => {
 
 test('标题与时间走公共纯函数，不在组件里再实现一遍', () => {
   assert.match(SRC, /import\s*\{[^}]*versionTitle[^}]*\}\s*from\s*'@\/utils\/projectHomeFormat\.js'/)
-  assert.ok(SRC.includes('formatDateTime'))
+  assert.ok(SRC.includes('formatActivityTime'))
   assert.ok(!/月.*日.*getHours/s.test(SRC), '不许自己格式化时间')
 })
 
@@ -74,24 +74,36 @@ test('禁 emoji + 浅色', () => {
   assert.ok(!SRC.includes('#212629'))
 })
 
-// 巡检 1203-0510：五行一模一样、点不开的「AI 任务 已完成」
+// 巡检 1203-0510：五行一模一样、点不开的「AI 任务 已完成」；Round-6 P1 #2：交办运行显示交办名而非匿名 AI 任务
 function feedRows(props) {
   const script = SRC.slice(SRC.indexOf('<script>') + 8, SRC.indexOf('</script>'))
     .replace(/^import\s[\s\S]*?from\s+'[^']+'\s*;?\s*$/gm, '')
-  const component = new Function('versionTitle', 'formatDateTime', 'runStatusLabel', 'runStatusDotClass',
-    script.replace('export default', 'return'))(v => v.message, t => t, s => s, () => '')
-  const vm = { backgroundRuns: [], versions: [], conversations: [], ...props, $t: (k, p) => `${k}(${p.status})` }
+  const component = new Function('versionTitle', 'formatActivityTime', 'runStatusLabel', 'runStatusDotClass',
+    script.replace('export default', 'return'))(v => v.message, t => t, s => (s === 'FINISHED' ? '' : s), () => '')
+  const vm = {
+    backgroundRuns: [],
+    versions: [],
+    conversations: [],
+    ...props,
+    $t: (k, p = {}) => (p.title ? `${k}(${p.status || ''}:${p.title})` : `${k}(${p.status || ''})`),
+  }
   return component.computed.rows.call(vm)
 }
 
-test('AI task rows name their conversation and can be opened; unmatched runs stay generic and inert', () => {
+test('AI task rows name their conversation and can be opened; standing assignments show their title', () => {
   const rows = feedRows({
-    backgroundRuns: [{ conversationId: 'c1', status: '已完成' }, { conversationId: 'chart-9', status: '已完成' }],
+    backgroundRuns: [
+      { conversationId: 'c1', status: '已完成' },
+      { conversationId: 'chart-9', status: '已完成' },
+      { conversationId: 'asg-1', status: 'FINISHED', kind: 'assignment', title: '新文件摘要与风险清单' },
+    ],
     conversations: [{ conversationId: 'c1', title: '合同审查' }],
   })
   assert.equal(rows[0].title, 'projects.aiTaskLabel(已完成) · 合同审查')
   assert.equal(rows[0].conversationId, 'c1')
   assert.equal(rows[1].title, 'projects.aiTaskLabel(已完成)')
   assert.equal(rows[1].conversationId, null)
+  assert.equal(rows[2].title, 'projects.assignmentTaskDoneTitle(:新文件摘要与风险清单)')
+  assert.equal(rows[2].conversationId, null)
   assert.match(SRC, /@tap="row\.conversationId && \$emit\('open-conversation', row\.conversationId\)"/)
 })

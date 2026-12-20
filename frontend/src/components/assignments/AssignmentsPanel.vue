@@ -25,7 +25,7 @@
       <li v-for="item in items" :key="item.id" class="as-row" :class="{ 'is-paused': item.state === 'PAUSED', 'is-completed': item.state === 'COMPLETED' }">
         <div class="as-main">
           <p class="as-text" :title="item.title || item.instruction">{{ item.title || item.instruction }}</p>
-          <p v-if="showInstructionSubtitle(item)" class="as-instruction" :title="item.instruction">{{ item.instruction }}</p>
+          <p v-if="instructionSubtitleText(item)" class="as-instruction" :title="instructionSubtitleText(item)">{{ instructionSubtitleText(item) }}</p>
           <!-- 实走 X1（窄面板复查）：两行，没有分隔点——各项之间只留空隙，换行时不会有「·」开头或结尾。
                第一行是状态行：状态（启用中/已完成/已暂停含原因）、触发、产出方式、上次 … · 结果；第二行：本月运行 … 与未确认的说明 -->
           <p class="as-meta as-meta-run">
@@ -97,7 +97,7 @@
 <script>
 import AwdEmptyState from '@/components/AwdEmptyState.vue'
 import { listAssignments, updateAssignment, deleteAssignment } from '@/services/assignments.js'
-import { triggerSentence, lastRunText, monthSpendText, matterMonthSpendText, stateLabel, capFromInput, capToInput, shouldShowInstructionSubtitle } from '@/utils/assignmentFormat.js'
+import { triggerSentence, lastRunText, monthSpendText, matterMonthSpendText, stateLabel, capFromInput, capToInput, shouldShowInstructionSubtitle, instructionSubtitle } from '@/utils/assignmentFormat.js'
 import { showDialog } from '@/utils/dialog.js'
 import { errorText } from '@/utils/errorToast.js'
 import { requireRecharge } from '@/utils/requireAccount.js'
@@ -207,6 +207,13 @@ export default {
       return typeof shouldShowInstructionSubtitle === 'function'
         ? shouldShowInstructionSubtitle(item.title, item.instruction)
         : item.instruction !== item.title
+    },
+    instructionSubtitleText(item) {
+      if (!item) return ''
+      if (typeof instructionSubtitle === 'function') {
+        return instructionSubtitle(item, this.$t.bind(this))
+      }
+      return this.showInstructionSubtitle(item) ? item.instruction : ''
     },
     pausedWaiting(item) { return (item && item.state === 'PAUSED' && Number(item.waitingFiles && item.waitingFiles.count)) || 0 },
     lastRun(item) {
@@ -398,7 +405,10 @@ export default {
 .as-action-btn { flex-shrink: 0; margin: 0; padding: 2px 10px; min-height: 24px; border: 1px solid var(--awd-border-subtle); border-radius: 4px; background: var(--awd-surface); color: var(--awd-text-2); font: inherit; font-size: 11px; line-height: 1.6; cursor: pointer; white-space: nowrap; transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease; }
 .as-action-btn::after { border: 0; }
 .as-action-btn:hover { color: var(--awd-accent-text); border-color: var(--awd-border); background: var(--awd-bg); }
-.as-action-btn.is-danger:hover { color: var(--awd-danger-text); border-color: var(--awd-danger); background: var(--awd-danger-soft); }
+.as-action-btn.is-danger { color: var(--awd-text-3); }
+.as-action-btn.is-danger:hover,
+.as-action-btn.is-danger:focus-visible { color: var(--awd-danger-text); border-color: var(--awd-danger); background: var(--awd-danger-soft); }
+.as-action-btn.is-danger:focus-visible { outline-color: var(--awd-danger); }
 .as-toggle:focus-visible, .as-link:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text); outline-offset: 1px; }
 .as-link { display: inline; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; line-height: inherit; text-decoration: underline; text-decoration-color: var(--awd-border); text-underline-offset: 2px; cursor: pointer; }
 .as-link::after { border: 0; }

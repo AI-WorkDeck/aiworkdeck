@@ -19,6 +19,7 @@ export default {
   leadDaysInvalid: "0 ile 365 arasında bir tam sayı girin.",
   mode: {
     proposeRevision: "Değişiklik izleme önerisi",
+    newDraftCue: "Yeni dosya olarak kaydedilir, orijinallere dokunulmaz",
   },
   currency: {
     USD: "USD",
@@ -135,9 +136,9 @@ export default {
     remarksMore: "Daha fazla göster",
     remarksLess: "Daha az göster",
     decisionNote: "Özgün dosyalar değiştirilmedi. Taslak AI Assistant Files klasöründe saklanır.",
-    acceptedToast: "Kabul edildi. Taslak Yapay Zekâ Asistan Dosyaları / Kalıcı talimatlar klasöründe saklanır.",
-    acceptedCue: "Kabul edildi · Taslak Yapay Zekâ Asistan Dosyaları / Kalıcı talimatlar içinde",
-    acceptedSub: "Taslak Yapay Zekâ Asistan Dosyaları / Kalıcı talimatlar klasöründe saklanır; artık hatırlatılmaz.",
+    acceptedToast: "Kabul edildi. Dosya Yapay Zekâ Asistan Dosyaları / Kalıcı talimatlar içine kaydedildi.",
+    acceptedCue: "Kabul edildi · Dosya Yapay Zekâ Asistan Dosyaları / Kalıcı talimatlar içinde",
+    acceptedSub: "Dosya Yapay Zekâ Asistan Dosyaları / Kalıcı talimatlar içine kaydedildi. Yeni bildirim yok.",
     stoppedReading: "Bu çalıştırma harcama sınırına ulaştı ve tüm dosyaları okumadı.",
     stoppedReadingRounds: "Bu çalıştırma adım sınırına ulaştı ve tüm dosyaları okumadı.",
     stoppedReadingReview: "Dosya dosya inceleme bu çalıştırmanın harcama sınırına ulaştı; bazı dosyalar incelenmedi.",
@@ -169,5 +170,7 @@ export default {
   },
   draftBar: {
     label: "Kalıcı talimattan bekleyen taslak",
+    accepted: "Kabul edildi · Dosya Yapay Zekâ Asistan Dosyaları / Kalıcı talimatlar içinde",
+    ignored: "Yoksayıldı · Orijinal dosyalar değiştirilmedi",
   },
 }

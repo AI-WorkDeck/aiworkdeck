@@ -41,7 +41,7 @@
 //    也会走这里。两种情况都必须是中性引导态而不是报错。
 //
 // 标题原样渲染，能容纳时间线的 6 种文案形状（含带空格的「8 月 8 日下午的工作」）。
-import { versionTitle, formatDateTime, runStatusLabel, runStatusDotClass } from '@/utils/projectHomeFormat.js'
+import { versionTitle, formatActivityTime, runStatusLabel, runStatusDotClass } from '@/utils/projectHomeFormat.js'
 
 export default {
   name: 'ActivityFeed',
@@ -59,20 +59,40 @@ export default {
     rows() {
       const titles = new Map((this.conversations || []).map((c) => [String(c.conversationId), c.title]))
       const runs = (this.backgroundRuns || []).map((r) => {
+        if (r.kind === 'assignment') {
+          const status = runStatusLabel(r.status)
+          const name = typeof r.title === 'string' ? r.title.trim() : ''
+          const title = name
+            ? (status
+              ? this.$t('projects.assignmentTaskStatusTitle', { status, title: name })
+              : this.$t('projects.assignmentTaskDoneTitle', { title: name }))
+            : (status
+              ? this.$t('projects.assignmentTaskStatus', { status })
+              : this.$t('projects.assignmentTaskDone'))
+          return {
+            key: 'run-' + r.conversationId,
+            title,
+            time: formatActivityTime(r.updatedAt),
+            dotClass: runStatusDotClass(r.status),
+            conversationId: null,
+          }
+        }
         const label = this.$t('projects.aiTaskLabel', { status: runStatusLabel(r.status) || this.$t('projects.runFinished') })
-        const name = titles.get(String(r.conversationId))
+        const convName = titles.get(String(r.conversationId))
+        const fallbackName = typeof r.title === 'string' ? r.title.trim() : ''
+        const name = convName || fallbackName
         return {
           key: 'run-' + r.conversationId,
           title: name ? label + ' · ' + name : label,
-          time: formatDateTime(r.updatedAt),
+          time: formatActivityTime(r.updatedAt),
           dotClass: runStatusDotClass(r.status),
-          conversationId: name ? r.conversationId : null,
+          conversationId: convName ? r.conversationId : null,
         }
       })
       const vers = (this.versions || []).map((v) => ({
         key: 'ver-' + v.sha,
         title: versionTitle(v),
-        time: formatDateTime(v.when),
+        time: formatActivityTime(v.when),
         dotClass: '',
       }))
       return runs.concat(vers)

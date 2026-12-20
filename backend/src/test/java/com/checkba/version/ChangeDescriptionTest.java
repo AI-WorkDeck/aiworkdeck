@@ -76,4 +76,24 @@ class ChangeDescriptionTest {
         assertNull(WorkSessionService.describeTreeChange(a, a));
         assertNull(WorkSessionService.describeTreeChange(null, a));
     }
+
+    @Test
+    void newlyAddedAiAssistantDraftSaysGeneratedNotEdited() {
+        String s = WorkSessionService.describeChanges(List.of(
+                new FileChange("AI Assistant Files/交办/被告答辩状-摘要与风险清单（草稿）.docx", FileChange.Type.ADD)));
+        assertEquals("AI 助手生成了《被告答辩状-摘要与风险清单（草稿）》", s);
+        String en = com.checkba.service.AppLanguageScope.call("en-US", () -> WorkSessionService.describeChanges(List.of(
+                new FileChange("AI Assistant Files/Assignments/Defense Summary (Draft).docx", FileChange.Type.ADD))));
+        assertEquals("AI Assistant generated \"Defense Summary (Draft)\"", en);
+    }
+
+    @Test
+    void newlyAddedUserFileSaysAddedNotEdited() {
+        String s = WorkSessionService.describeChanges(List.of(
+                new FileChange("被告答辩状（虚构）.docx", FileChange.Type.ADD)));
+        assertEquals("新增了《被告答辩状（虚构）》", s);
+        String en = com.checkba.service.AppLanguageScope.call("en-US", () -> WorkSessionService.describeChanges(List.of(
+                new FileChange("Defense Brief.docx", FileChange.Type.ADD))));
+        assertEquals("Added \"Defense Brief\"", en);
+    }
 }

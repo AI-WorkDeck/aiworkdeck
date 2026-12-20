@@ -20,6 +20,7 @@ export default {
   leadDaysInvalid: "请填写 0 到 365 之间的整数。",
   mode: {
     proposeRevision: "修订建议",
+    newDraftCue: "存成新文件，不改原文件",
   },
   currency: {
     USD: "美元",
@@ -136,9 +137,9 @@ export default {
     remarksMore: "展开",
     remarksLess: "收起",
     decisionNote: "原文件未改动，草稿存于“AI 助手文件/交办”",
-    acceptedToast: "已接受，草稿保留在“AI 助手文件/交办”",
-    acceptedCue: "已接受 · 草稿保留在“AI 助手文件/交办”",
-    acceptedSub: "草稿已留存至“AI 助手文件/交办”，不再提醒",
+    acceptedToast: "已接受，文件保存在“AI 助手文件/交办”",
+    acceptedCue: "已接受 · 文件保存在“AI 助手文件/交办”",
+    acceptedSub: "文件已保存在“AI 助手文件/交办”，不再提醒",
     stoppedReading: "这次运行到了单次花费上限，没有读完全部文件。",
     stoppedReadingRounds: "这次运行步数已到上限，没有读完全部文件。",
     stoppedReadingReview: "这次逐份核查到了单次花费上限，有些文件没有核查。",
@@ -170,5 +171,7 @@ export default {
   },
   draftBar: {
     label: "来自交办的待处理草稿",
+    accepted: "已接受 · 文件保存在“AI 助手文件/交办”",
+    ignored: "已忽略 · 原文件未改动",
   },
 }

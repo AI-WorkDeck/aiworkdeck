@@ -39,7 +39,7 @@
           class="profile-field-value"
           :class="{ 'profile-field-empty': !f.fieldValue, 'profile-field-weak': isWeak(f) }"
           @tap="startEdit(f.fieldKey)"
-        >{{ (f.fieldKey === 'matterType' && f.fieldValue ? matterTypeLabel(f.fieldValue) : f.fieldValue) || $t('projects.notFilled') }}</text>
+        >{{ displayValue(f) }}</text>
 
         <text v-if="hintOf(f)" class="profile-field-hint">{{ hintOf(f) }}</text>
       </view>
@@ -61,7 +61,7 @@
 // Plan 2 上线 AI 抽取后，把空态引导改回 AI 文案，并把按钮随抽取链路一起放出来。
 import { MATTER_TYPES } from '@/config/matterTypes.js'
 import { matterTypeLabel as formatMatterTypeLabel } from '@/config/matterTypes.js'
-import { isProfileEmpty, profileFieldHint } from '@/utils/projectHomeFormat.js'
+import { isProfileEmpty, profileFieldHint, formatProfileDate } from '@/utils/projectHomeFormat.js'
 import { t } from '@/i18n'
 import AwdSelect from '@/components/AwdSelect.vue'
 
@@ -110,6 +110,12 @@ export default {
     fieldLabel(f) {
       const key = 'projects.profileField.' + f.fieldKey
       return this.$te(key) ? this.$t(key) : f.label
+    },
+    displayValue(f) {
+      if (!f || !f.fieldValue) return this.$t('projects.notFilled')
+      if (f.fieldKey === 'matterType') return this.matterTypeLabel(f.fieldValue)
+      if (f.fieldKey === 'openedAt') return formatProfileDate(f.fieldValue)
+      return f.fieldValue
     },
     matterTypeLabel(val) {
       return formatMatterTypeLabel(val, (key) => (this.$t ? this.$t(key) : t(key)))

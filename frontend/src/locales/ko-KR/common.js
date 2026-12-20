@@ -54,7 +54,7 @@ export default {
   "open": "열기",
   "cannotResolveParentFolder": "이 파일이 포함된 폴더를 확인할 수 없습니다",
   "dateTimeMdHm": "{year}. {month}. {day}. {time}",
-  "registeredItems": "{count}개 항목 등록됨",
+  "registeredItems": "파일 {count}개",
   "filesCount": "{count}개 파일",
   "statusRunning": "실행 중",
   "statusPaused": "일시 중지됨",

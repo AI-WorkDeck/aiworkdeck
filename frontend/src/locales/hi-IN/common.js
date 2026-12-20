@@ -54,7 +54,7 @@ export default {
   "open": "खोलें",
   "cannotResolveParentFolder": "इस फ़ाइल वाला फ़ोल्डर निर्धारित नहीं किया जा सका",
   "dateTimeMdHm": "{day}-{month}-{year} {time}",
-  "registeredItems": "{count} आइटम पंजीकृत",
+  "registeredItems": "{count} फ़ाइलें",
   "filesCount": "{count} फ़ाइलें",
   "statusRunning": "चल रहा है",
   "statusPaused": "रुका हुआ",

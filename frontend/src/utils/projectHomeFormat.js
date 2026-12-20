@@ -33,13 +33,36 @@ function pad2(n) {
   return String(n).padStart(2, '0')
 }
 
+function currentUiLocale(override) {
+  if (override) return String(override)
+  try {
+    const l = (typeof localStorage !== 'undefined' && localStorage.getItem('checkba_app_language'))
+      || (typeof document !== 'undefined' && document.documentElement?.lang)
+      || ''
+    if (l) return l
+  } catch (_) { /* ignore */ }
+  return 'zh-CN'
+}
+
+const LOCAL_DATE_TIME_RE = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?$/
+const ISO_DATE_ONLY_RE = /^(\d{4})-(\d{2})-(\d{2})$/
+
+function parseLocalOrIsoDate(value) {
+  if (!value) return null
+  if (typeof value === 'string') {
+    const m = LOCAL_DATE_TIME_RE.exec(value.trim())
+    if (m) {
+      const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] || 0), Number(m[5] || 0), Number(m[6] || 0))
+      return Number.isNaN(d.getTime()) ? null : d
+    }
+  }
+  const d = new Date(value)
+  return Number.isNaN(d.getTime()) ? null : d
+}
+
 /**
  * ISO 串（Instant 带 Z 或 LocalDateTime 不带 Z）→「2026-08-08 10:11」；坏值返回空串。
- *
- * BUG-64：同一个项目概览面板里，头部字段是 ISO「2026-09-25」、这里此前是中文自然语言
- * 「8 月 8 日 10:11」、日程输入还是原生 mm/dd/yyyy，三种格式混用。统一改成与头部
- * 同一种 yyyy-MM-dd 数字格式，只是多一段 HH:mm——全仓通过这一个函数下发，
- * ActivityFeed/ConversationList/MergeReviewTab 三处引用点无需各自改。
+ * 保留供版本时间线与合并比对（VersionTimeline / MergeReviewTab）继续使用。
  */
 export function formatDateTime(value) {
   if (!value) return ''
@@ -50,6 +73,62 @@ export function formatDateTime(value) {
   const day = pad2(d.getDate())
   const time = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
   return tr('common.dateTimeMdHm', { year, month, day, time }, `${year}-${month}-${day} ${time}`)
+}
+
+/**
+ * 项目概览「立项时间」等纯日期字段：YYYY-MM-DD → 本机自然日期（如「2026年12月20日」/「Dec 20, 2026」），
+ * 非 ISO 自由文本（律师手填的「2026年12月」）原样返回（Round-6 P1 #2）。
+ */
+export function formatProfileDate(value, localeOverride) {
+  if (!value) return ''
+  const raw = String(value).trim()
+  const m = ISO_DATE_ONLY_RE.exec(raw)
+  if (!m) return raw
+  const year = Number(m[1]), month = Number(m[2]), day = Number(m[3])
+  const d = new Date(year, month - 1, day)
+  if (Number.isNaN(d.getTime())) return raw
+  const locale = currentUiLocale(localeOverride)
+  if (locale.toLowerCase().startsWith('zh')) {
+    return `${year}年${month}月${day}日`
+  }
+  try {
+    return new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric' }).format(d)
+  } catch (_) {
+    return raw
+  }
+}
+
+/**
+ * 项目概览「动态」与「AI 对话」时间：本机自然格式（「今天 22:31」「昨天 09:05」「12月20日 22:31」），
+ * 与「消息中心」「交办」一致，不露原始 ISO 时间戳（Round-6 P1 #2）。
+ */
+export function formatActivityTime(value, now = new Date(), localeOverride) {
+  const d = parseLocalOrIsoDate(value)
+  if (!d) return ''
+  const time = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
+  const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
+  if (sameDay(d, now)) {
+    return tr('assignments.time.today', { time }, `今天 ${time}`)
+  }
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
+  if (sameDay(d, yesterday)) {
+    return tr('assignments.time.yesterday', { time }, `昨天 ${time}`)
+  }
+  const locale = currentUiLocale(localeOverride)
+  let day
+  if (locale.toLowerCase().startsWith('zh')) {
+    day = d.getFullYear() === now.getFullYear()
+      ? `${d.getMonth() + 1}月${d.getDate()}日`
+      : `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`
+  } else {
+    try {
+      const options = { month: 'short', day: 'numeric', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) }
+      day = new Intl.DateTimeFormat(locale, options).format(d)
+    } catch (_) {
+      day = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
+    }
+  }
+  return tr('assignments.time.dateTime', { date: day, time }, `${day} ${time}`)
 }
 
 /**
@@ -70,7 +149,7 @@ export function versionTitle(entry) {
 export function fileCountLabel(stats) {
   const n = Number((stats && stats.fileCount) || 0)
   return stats && stats.isLocalRoot
-    ? tr('common.registeredItems', { count: n }, `已登记 ${n} 项`, n)
+    ? tr('common.registeredItems', { count: n }, `共 ${n} 份文件`, n)
     : tr('common.filesCount', { count: n }, `${n} 个文件`, n)
 }
 

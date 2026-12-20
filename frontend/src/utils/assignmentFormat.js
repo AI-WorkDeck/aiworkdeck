@@ -241,34 +241,34 @@ export function splitFilenameSuffix(name) {
   return { stem: raw, tail: '' }
 }
 
-const CJK_RE = /[\u4E00-\u9FFF]/
-const ZH_FILLER = /新文件|每次|每来|先出|先做|先|生成|整理|输出|出具|制作|写一份|出一份|一份|并且|以及|与|和|及|并|的|了|把|给|我/g
-const EN_STOP = new Set(['a', 'an', 'the', 'and', 'or', 'for', 'of', 'to', 'on', 'in', 'with', 'first', 'write', 'create', 'make', 'draft', 'give', 'me', 'new', 'file', 'files', 'each', 'time', 'every', 'whenever'])
-
 /**
- * Returns false when `instruction` duplicates or nearly duplicates `title`
- * (e.g. "新文件摘要与风险清单" vs "先出摘要和风险清单"), avoiding clumsy stacked repetition on cards.
- * Uses Unicode-aware tokenization (`\p{L}\p{N}`) so all 20 locales (incl. ar-SA, ru-RU, ko-KR, th-TH, hi-IN, el-GR, accented EU) work accurately.
+ * Returns false only when `instruction` is blank or verbatim-identical (case-folded) to `title`.
+ * Meaningful standing-instruction wording (e.g. "先出摘要和风险清单" under "新文件摘要与风险清单")
+ * is always shown so the lawyer can audit confirmed scope at a glance (Round-6 P1 #3).
  */
 export function shouldShowInstructionSubtitle(title, instruction) {
   const t = String(title || '').trim()
   const ins = String(instruction || '').trim()
-  if (!t || !ins || t === ins) return false
-  if (CJK_RE.test(t) || CJK_RE.test(ins)) {
-    const norm = s => s.replace(/[\s\p{P}\p{S}]+/gu, '').replace(ZH_FILLER, '')
-    const nt = norm(t), ni = norm(ins)
-    if (!ni) return false
-    if (nt.includes(ni) || ni.includes(nt)) return Math.abs(ni.length - nt.length) > 6
-    const setT = new Set([...nt])
-    let hit = 0
-    for (const ch of ni) if (setT.has(ch)) hit++
-    return (hit / ni.length) < 0.72
+  if (!t || !ins) return false
+  return t.toLowerCase() !== ins.toLowerCase()
+}
+
+/**
+ * Concise 1-line confirmed-scope subtitle rendered under the title in AssignmentsPanel (Round-6 P1 #3):
+ * e.g. "先出摘要和风险清单 · 存成新文件，不改原文件" for NEW_DRAFT standing instructions.
+ */
+export function instructionSubtitle(item, t) {
+  if (!item) return ''
+  const title = String(item.title || '').trim()
+  const ins = String(item.instruction || '').trim()
+  const isRevision = item.outputMode === 'PROPOSE_REVISION'
+  const modeCue = !isRevision && typeof t === 'function' ? String(t('assignments.mode.newDraftCue') || '').trim() : ''
+  const showIns = title && ins && shouldShowInstructionSubtitle(title, ins)
+  if (showIns) {
+    if (modeCue && !ins.includes(modeCue) && !ins.includes('不改原文件') && !ins.toLowerCase().includes('originals untouched')) {
+      return `${ins} · ${modeCue}`
+    }
+    return ins
   }
-  const tokens = s => s.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, ' ').split(/\s+/).filter(w => w && !EN_STOP.has(w))
-  const tt = tokens(t), ti = tokens(ins)
-  if (!ti.length) return t.toLowerCase() !== ins.toLowerCase()
-  const setT = new Set(tt)
-  let hit = 0
-  for (const w of ti) if (setT.has(w)) hit++
-  return (hit / ti.length) < 0.72
+  return modeCue
 }

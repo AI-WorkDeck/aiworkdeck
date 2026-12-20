@@ -54,7 +54,7 @@ export default {
   "open": "Άνοιγμα",
   "cannotResolveParentFolder": "Αδύνατος ο προσδιορισμός του φακέλου που περιέχει αυτό το αρχείο",
   "dateTimeMdHm": "{day}/{month}/{year} {time}",
-  "registeredItems": "{count} στοιχεία καταχωρήθηκαν",
+  "registeredItems": "{count} αρχεία",
   "filesCount": "{count} αρχεία",
   "statusRunning": "Εκτελείται",
   "statusPaused": "Σε παύση",

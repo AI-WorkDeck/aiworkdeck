@@ -108,7 +108,7 @@
 
         <!-- 字体 -->
         <view class="etb-drop" :class="{ open: menu === 'font' }">
-          <view ref="trig_font" class="etb-field w110" :title="$t('editor.toolbar.font')" @tap.stop="toggleMenu('font')">
+          <view ref="trig_font" class="etb-field w110" :title="shownFont || $t('editor.toolbar.font')" @tap.stop="toggleMenu('font')">
             <text class="etb-field-t">{{ fontLabel }}</text>
             <text class="etb-caret">⌄</text>
           </view>
@@ -118,7 +118,7 @@
             </view>
             <view v-for="f in fontOptions" :key="f" class="etb-item"
                   :class="{ on: f === shownFont }" @tap.stop="applyFont(f)">
-              <text class="etb-item-t">{{ f }}</text>
+              <text class="etb-item-t">{{ fontOptionLabel(f) }}</text>
             </view>
           </scroll-view>
         </view>
@@ -1449,8 +1449,8 @@ export default {
       const c = this.state.character
       return (c.script === 'asian' ? c.fontAsian : c.font) || ''
     },
-    // 长名字由 .etb-field-t 的省略号截断（按宽度，不按字数：「楷体_GB2312」放得下）。
-    fontLabel() { return this.shownFont || this.$t('editor.toolbar.fontFallback') },
+    // 展示名去掉 _GB2312 / _GBK 技术后缀（如 楷体_GB2312 → 楷体），发给 LOWA 仍保留原始字体名。
+    fontLabel() { return this.fontDisplayName(this.shownFont) || this.$t('editor.toolbar.fontFallback') },
     sizeLabel() {
       const s = this.state.character.sizePt
       return s ? (Math.round(s * 10) / 10) : '—'
@@ -2116,6 +2116,15 @@ export default {
         this.$emit('focus-editor')
         return r
       })
+    },
+    fontDisplayName(name) {
+      if (!name) return ''
+      return String(name).replace(/_(?:GB2312|GBK|GB18030)$/i, '')
+    },
+    fontOptionLabel(name) {
+      const clean = this.fontDisplayName(name)
+      if (!clean || clean === name) return name
+      return Array.isArray(this.fontList) && this.fontList.includes(clean) ? name : clean
     },
     // 跟字体框显示的那一种走：中文处只改中文字体，西文处只改西文字体；
     // 中西文混排的选区或读不出书写系统时照旧三种文字一起设。

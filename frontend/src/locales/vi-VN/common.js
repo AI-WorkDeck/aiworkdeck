@@ -54,7 +54,7 @@ export default {
   "open": "Mở",
   "cannotResolveParentFolder": "Không thể xác định thư mục chứa tệp này",
   "dateTimeMdHm": "{day}/{month}/{year} {time}",
-  "registeredItems": "Đã đăng ký {count} mục",
+  "registeredItems": "{count} tệp",
   "filesCount": "{count} tệp",
   "statusRunning": "Đang chạy",
   "statusPaused": "Tạm dừng",

@@ -20,6 +20,7 @@ export default {
   leadDaysInvalid: "Enter a whole number between 0 and 365.",
   mode: {
     proposeRevision: "Tracked-change proposal",
+    newDraftCue: "Saved as a new file, originals untouched",
   },
   currency: {
     USD: "USD",
@@ -136,9 +137,9 @@ export default {
     remarksMore: "Show more",
     remarksLess: "Show less",
     decisionNote: "Original files are untouched. Draft saved in AI Assistant Files / Standing instructions.",
-    acceptedToast: "Accepted. Draft kept in AI Assistant Files / Standing instructions.",
-    acceptedCue: "Accepted · Draft kept in AI Assistant Files / Standing instructions",
-    acceptedSub: "Draft kept in AI Assistant Files / Standing instructions; no further reminders.",
+    acceptedToast: "Accepted. File saved in AI Assistant Files / Standing instructions.",
+    acceptedCue: "Accepted · File saved in AI Assistant Files / Standing instructions",
+    acceptedSub: "File saved in AI Assistant Files / Standing instructions. No further reminders.",
     stoppedReading: "This run reached its spending limit and did not read every file.",
     stoppedReadingRounds: "This run reached its step limit and did not read every file.",
     stoppedReadingReview: "The file-by-file review reached this run's spending limit; some files were not reviewed.",
@@ -170,5 +171,7 @@ export default {
   },
   draftBar: {
     label: "Pending draft from a standing instruction",
+    accepted: "Accepted · File saved in AI Assistant Files / Standing instructions",
+    ignored: "Ignored · Original files untouched",
   },
 }

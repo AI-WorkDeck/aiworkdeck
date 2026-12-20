@@ -266,7 +266,11 @@ test('P1 #4(c): AssignmentDraftBar shows compact 接受/忽略 strip for pending
   assert.deepEqual(decided, [[99, 'ACCEPTED']])
   assert.ok(emitted.some(([ev]) => ev === 'awd:message-center-changed'), 'refreshes 消息中心 counts/list')
   assert.ok(emitted.some(([ev]) => ev === 'awd:assignments-changed'), 'refreshes 交办 list')
-  assert.equal(draftHost.querySelector('.adb'), null, 'bar dismisses cleanly after decision')
+  const settledBar = draftHost.querySelector('.adb')
+  assert.ok(settledBar && settledBar.classList.contains('is-settled'), 'bar stays mounted in-place after decision (Round-6 P1 #1)')
+  settledBar.querySelector('.adb-dismiss').click()
+  await tick()
+  assert.equal(draftHost.querySelector('.adb'), null, 'bar dismisses cleanly on × click')
 })
 
 test('P2 #5: ChatInterface header displays conversation title (or 新对话) instead of repeating truncated matter name', () => {
@@ -280,11 +284,12 @@ test('P2 #5: ChatInterface header displays conversation title (or 新对话) ins
   assert.match(overviewSrc, /:conversation-title="currentConversationTitle"/, 'project-overview passes currentConversationTitle to ChatInterface')
 })
 
-test('P2 #7 & P2 #8: AssignmentsPanel deduplicates near-identical title/subtitle, adds breathing room, and softens hover border on 恢复', () => {
+test('P2 #7 & P2 #8: AssignmentsPanel shows confirmed scope subtitle, suppresses verbatim duplicates, and softens hover border on 恢复', () => {
   assert.equal(typeof format.shouldShowInstructionSubtitle, 'function', 'shouldShowInstructionSubtitle exported')
-  assert.equal(format.shouldShowInstructionSubtitle('新文件摘要与风险清单', '先出摘要和风险清单'), false, 'near-duplicate Chinese instruction is hidden')
+  assert.equal(format.shouldShowInstructionSubtitle('新文件摘要与风险清单', '新文件摘要与风险清单'), false, 'verbatim duplicate instruction is hidden')
+  assert.equal(format.shouldShowInstructionSubtitle('新文件摘要与风险清单', '先出摘要和风险清单'), true, 'meaningful instruction wording is shown (Round-6 P1 #3)')
   assert.equal(format.shouldShowInstructionSubtitle('新文件摘要与风险清单', '重点排查付款条件、违约金上限、管辖条款与解除权'), true, 'distinct instruction with extra detail is shown')
-  assert.equal(format.shouldShowInstructionSubtitle('Weekly Case Update', 'Write a weekly case update'), false, 'near-duplicate English instruction is hidden')
+  assert.equal(format.shouldShowInstructionSubtitle('Weekly Case Update', 'weekly case update'), false, 'case-folded verbatim duplicate English instruction is hidden')
 
   const panelSrc = read('components/assignments/AssignmentsPanel.vue')
   assert.match(panelSrc, /shouldShowInstructionSubtitle/, 'AssignmentsPanel uses shouldShowInstructionSubtitle')
