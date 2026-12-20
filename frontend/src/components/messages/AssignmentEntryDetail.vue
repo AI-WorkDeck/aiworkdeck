@@ -26,7 +26,7 @@
         <p v-if="entry.did" class="aed-body">{{ entry.did }}</p>
         <component :is="'button'" v-if="entry.outputFile" type="button" class="aed-file" :disabled="opening" :title="entry.outputFile.name" @click="$emit('open-file')">
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path v-for="(d, i) in docIcon" :key="i" :d="d" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
-          <span class="aed-file-name">{{ draftNameParts.stem }}<span v-if="draftNameParts.tail" class="aed-file-tail">{{ draftNameParts.tail }}</span></span>
+          <span class="aed-file-name" dir="auto">{{ draftNameParts.stem }}<span v-if="draftNameParts.tail" class="aed-file-tail">{{ draftNameParts.tail }}</span></span>
           <span class="aed-file-open">{{ $t('assignments.entry.openDraft') }}<span class="aed-file-chevron rtl-flip" aria-hidden="true">›</span></span>
         </component>
         <p v-if="entry.needs" class="aed-body aed-needs">{{ entry.needs }}</p>
@@ -210,7 +210,7 @@ export default {
         }
         const payload = key === 'retry'
           ? { decision, retried: true }
-          : (key === 'accept' && entry && entry.outputFile ? { decision, hasOutputFile: true } : { decision })
+          : (key === 'accept' ? { decision, hasOutputFile: !!(entry && entry.outputFile) } : { decision })
         this.$emit('decided', payload)
         uni.$emit('awd:message-center-changed')
       } catch (error) {
@@ -244,7 +244,7 @@ export default {
 .aed-file:hover { background: var(--awd-accent-wash); border-color: var(--awd-accent); }
 .aed-file:disabled { cursor: default; opacity: .6; }
 .aed-file svg { width: 16px; height: 16px; flex: none; }
-.aed-file-name { min-width: 0; flex: 1; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.aed-file-name { min-width: 0; flex: 1; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; unicode-bidi: isolate; }
 .aed-file-tail { white-space: nowrap; overflow-wrap: normal; }
 .aed-file-open { flex: none; display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-weight: 500; color: var(--awd-accent-text); white-space: nowrap; }
 .aed-file-chevron { display: inline-block; font-size: 14px; line-height: 1; }

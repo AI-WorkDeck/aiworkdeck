@@ -184,18 +184,28 @@ export function capToInput(cents) {
   return String(Number((value / 100).toFixed(2)))
 }
 
-const FILENAME_SUFFIX = /^([\s\S]*?)(\s*)([（(][^）()\r\n]{1,24}[）)](?:\.[A-Za-z0-9]{1,8})?|\.[A-Za-z0-9]{1,8})$/
+const FILE_EXT_RE = /\.[A-Za-z0-9]{1,8}$/
+const TRAILING_PAREN_RE = /[（(][^）()\r\n]{1,24}[）)]$/
 
 /**
  * Splits a draft filename into `{ stem, tail }` so trailing parenthesized markers + extension
  * (e.g. `（草稿）.docx` or `(Draft).docx`) stay inside one non-breaking span and never split mid-parentheses.
+ * Scans strictly from the right (linear O(n) worst-case, zero regex backtracking).
  */
 export function splitFilenameSuffix(name) {
   const raw = String(name == null ? '' : name)
   if (!raw) return { stem: '', tail: '' }
-  const m = FILENAME_SUFFIX.exec(raw)
-  if (!m || !m[1]) return { stem: raw, tail: '' }
-  return { stem: m[1] + (m[2] || ''), tail: m[3] || '' }
+  const extMatch = FILE_EXT_RE.exec(raw)
+  const ext = extMatch ? extMatch[0] : ''
+  const beforeExt = ext ? raw.slice(0, raw.length - ext.length) : raw
+  const parenMatch = TRAILING_PAREN_RE.exec(beforeExt)
+  if (parenMatch && parenMatch.index > 0) {
+    return { stem: beforeExt.slice(0, parenMatch.index), tail: parenMatch[0] + ext }
+  }
+  if (ext && beforeExt.length > 0) {
+    return { stem: beforeExt, tail: ext }
+  }
+  return { stem: raw, tail: '' }
 }
 
 const CJK_RE = /[\u4E00-\u9FFF]/
@@ -205,6 +215,7 @@ const EN_STOP = new Set(['a', 'an', 'the', 'and', 'or', 'for', 'of', 'to', 'on',
 /**
  * Returns false when `instruction` duplicates or nearly duplicates `title`
  * (e.g. "新文件摘要与风险清单" vs "先出摘要和风险清单"), avoiding clumsy stacked repetition on cards.
+ * Uses Unicode-aware tokenization (`\p{L}\p{N}`) so all 20 locales (incl. ar-SA, ru-RU, ko-KR, th-TH, hi-IN, el-GR, accented EU) work accurately.
  */
 export function shouldShowInstructionSubtitle(title, instruction) {
   const t = String(title || '').trim()
@@ -220,9 +231,9 @@ export function shouldShowInstructionSubtitle(title, instruction) {
     for (const ch of ni) if (setT.has(ch)) hit++
     return (hit / ni.length) < 0.72
   }
-  const tokens = s => s.toLowerCase().replace(/[^a-z0-9\s]+/g, ' ').split(/\s+/).filter(w => w && !EN_STOP.has(w))
+  const tokens = s => s.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, ' ').split(/\s+/).filter(w => w && !EN_STOP.has(w))
   const tt = tokens(t), ti = tokens(ins)
-  if (!ti.length) return false
+  if (!ti.length) return t.toLowerCase() !== ins.toLowerCase()
   const setT = new Set(tt)
   let hit = 0
   for (const w of ti) if (setT.has(w)) hit++

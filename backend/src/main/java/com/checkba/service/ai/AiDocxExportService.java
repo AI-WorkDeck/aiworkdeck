@@ -131,12 +131,18 @@ public class AiDocxExportService {
             org.docx4j.wml.PPr pPr = p.getPPr() != null ? p.getPPr() : f.createPPr();
             p.setPPr(pPr);
 
-            // 清除正文默认首行缩进，留柔和左右内边距
+            // 清除正文默认首行缩进（须同时清 firstLine 与 firstLineChars，否则 house-default 的 w:firstLineChars="200" 仍会缩进两字），
+            // 并显式左对齐，避免多文件名「依据文件：…」在 justify 模式下被拉散
             org.docx4j.wml.PPrBase.Ind ind = f.createPPrBaseInd();
             ind.setLeft(java.math.BigInteger.valueOf(180));
             ind.setRight(java.math.BigInteger.valueOf(180));
             ind.setFirstLine(java.math.BigInteger.ZERO);
+            ind.setFirstLineChars(java.math.BigInteger.ZERO);
             pPr.setInd(ind);
+
+            org.docx4j.wml.Jc jc = f.createJc();
+            jc.setVal(org.docx4j.wml.JcEnumeration.LEFT);
+            pPr.setJc(jc);
 
             // 紧凑段距与 1.2 倍行距；块前 6pt、块后 10pt、块内 2pt
             org.docx4j.wml.PPrBase.Spacing spacing = f.createPPrBaseSpacing();

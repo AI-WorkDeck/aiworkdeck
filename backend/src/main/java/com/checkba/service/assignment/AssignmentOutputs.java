@@ -100,7 +100,7 @@ class AssignmentOutputs {
     }
 
     private static final java.util.regex.Pattern LEADING_H1 =
-            java.util.regex.Pattern.compile("(?s)^\\s*(#\\s+[^\\r\\n]+)(?:\\r?\\n(.*))?$");
+            java.util.regex.Pattern.compile("(?s)^\\s*(#\\s+\\S[^\\r\\n]*)(?:\\r?\\n(.*))?$");
 
     /**
      * 拼出交办草稿的 Markdown：居中粗体一级标题置顶，紧接柔和样式的 AI 未审提示与依据文件元数据块，

@@ -189,6 +189,10 @@ class AssignmentOutputsTest {
             assertEquals("F4F7F5", metaP.getPPr().getShd().getFill());
             assertEquals("8FA89B", metaP.getPPr().getPBdr().getLeft().getColor());
             assertEquals(java.math.BigInteger.ZERO, metaP.getPPr().getInd().getFirstLine());
+            assertEquals(java.math.BigInteger.ZERO, metaP.getPPr().getInd().getFirstLineChars(),
+                    "must clear w:firstLineChars=200 inherited from house-default Normal/BodyText");
+            assertEquals(org.docx4j.wml.JcEnumeration.LEFT, metaP.getPPr().getJc().getVal(),
+                    "notice paragraphs align left so wrapped basis lines do not stretch under justify");
             org.docx4j.wml.R firstRun = metaP.getContent().stream()
                     .map(org.docx4j.XmlUtils::unwrap)
                     .filter(org.docx4j.wml.R.class::isInstance)
@@ -203,10 +207,14 @@ class AssignmentOutputsTest {
         assertEquals("一、案件概况", extractText(bodyP).trim());
         assertTrue(bodyP.getPPr() == null || bodyP.getPPr().getShd() == null);
 
-        // Fallback when model body omits leading H1: synthesizes H1 from title above notice block
+        // Fallback when model body omits leading H1 (or has blank "#   "): synthesizes H1 from title above notice block
         AssignmentPrompt.Entry noH1 = new AssignmentPrompt.Entry("补遗清单", "已整理。", null, "第一项风险。", null, null);
         String synthesized = AssignmentOutputs.buildDraftMarkdown("补遗清单", noH1);
         assertTrue(synthesized.startsWith("# 补遗清单\n\n" + com.checkba.service.ai.AiDocxExportService.NOTICE_BLOCK_START), synthesized);
+
+        AssignmentPrompt.Entry blankH1 = new AssignmentPrompt.Entry("补遗清单", "已整理。", null, "#   \n第一项风险。", null, null);
+        String fromBlankH1 = AssignmentOutputs.buildDraftMarkdown("补遗清单", blankH1);
+        assertTrue(fromBlankH1.startsWith("# 补遗清单\n\n" + com.checkba.service.ai.AiDocxExportService.NOTICE_BLOCK_START), fromBlankH1);
     }
 
     private static String extractText(org.docx4j.wml.P p) {

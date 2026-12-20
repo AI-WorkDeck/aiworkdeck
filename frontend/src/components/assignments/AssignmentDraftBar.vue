@@ -34,7 +34,8 @@ export default {
   mounted() {
     this._alive = true
     this._serial = 0
-    this._onChanged = () => this.refresh()
+    this._suppressSelfRefresh = false
+    this._onChanged = () => { if (!this._suppressSelfRefresh) this.refresh() }
     uni.$on('awd:message-center-changed', this._onChanged)
     uni.$on('awd:assignments-changed', this._onChanged)
     this.refresh()
@@ -76,8 +77,13 @@ export default {
         if (decision === 'ACCEPTED' && typeof uni !== 'undefined' && typeof uni.showToast === 'function') {
           uni.showToast({ title: this.$t('assignments.entry.acceptedToast'), icon: 'none' })
         }
-        uni.$emit('awd:message-center-changed')
-        uni.$emit('awd:assignments-changed', { projectId: this.projectId, source: 'draft-bar' })
+        this._suppressSelfRefresh = true
+        try {
+          uni.$emit('awd:message-center-changed')
+          uni.$emit('awd:assignments-changed', { projectId: this.projectId, source: 'draft-bar' })
+        } finally {
+          this._suppressSelfRefresh = false
+        }
       } catch (error) {
         if (!this._alive) return
         this.actionError = errorText(error, this.$t('assignments.actionFailed'))

@@ -305,3 +305,131 @@ test('P2 #9: remarksLabel uses consistent AI 助手说明 across all 20 locales'
     assert.ok(/(?:AI|IA|KI|ИИ|الذكاء|Yapay Zekâ)/.test(mod.entry.remarksLabel), `${loc} remarksLabel includes AI prefix: ${mod.entry.remarksLabel}`)
   }
 })
+
+test('PR #2469 SF-2: shouldShowInstructionSubtitle works across non-Latin & accented locales (ar-SA, ru-RU, ko-KR, th-TH, hi-IN, el-GR, fr-FR)', () => {
+  const distinctPairs = [
+    ['ar-SA', 'ملخص العقود', 'مراجعة شروط الدفع والغرامات والاختصاص القضائي بالتفصيل'],
+    ['ru-RU', 'Сводка договора', 'Проверить условия оплаты, неустойку, подсудность и сроки расторжения'],
+    ['ko-KR', '계약서 요약', '지급 조건, 위약금 상한, 관할 조항 및 해지권을 중점 검토'],
+    ['th-TH', 'สรุปสัญญาใหม่', 'ตรวจสอบเงื่อนไขการชำระเงิน ค่าปรับ และเขตอำนาจศาลอย่างละเอียด'],
+    ['hi-IN', 'अनुबंध सारांश', 'भुगतान शर्तें, जुर्माना सीमा और क्षेत्राधिकार की विस्तृत जांच करें'],
+    ['el-GR', 'Σύνοψη σύμβασης', 'Έλεγχος όρων πληρωμής, ρητρών ποινής και δικαιοδοσίας'],
+    ['fr-FR', 'Résumé du contrat', 'Vérifier les délais de paiement et les pénalités de retard'],
+  ]
+  for (const [loc, title, instruction] of distinctPairs) {
+    assert.equal(format.shouldShowInstructionSubtitle(title, instruction), true,
+      `${loc}: distinct instruction subtitle must not be hidden`)
+  }
+  assert.equal(format.shouldShowInstructionSubtitle('Résumé des risques', 'résumé des risques'), false,
+    'fr-FR: identical/case-folded subtitle is still deduplicated')
+  assert.equal(format.shouldShowInstructionSubtitle('Сводка договора', 'сводка договора'), false,
+    'ru-RU: identical/case-folded subtitle is still deduplicated')
+})
+
+test('PR #2469 SF-3: MessageCenterPane hides 打开文件 when accepted entry has no outputFile even if notice.target.kind is assignment', async t => {
+  const paneSrc = read('components/messages/MessageCenterPane.vue')
+  const detailSrc = read('components/messages/AssignmentEntryDetail.vue')
+
+  // 1) AssignmentEntryDetail explicitly emits hasOutputFile: false when entry.outputFile is null
+  const dSfc = parse(detailSrc).descriptor
+  const dScript = dSfc.script.content.replace(/^import .*$/gm, '').replace('export default', 'return')
+  const dNames = ['ICONS', 'getAssignmentEntry', 'decideAssignmentEntry', 'retryAssignmentEntry', 'entryStateLabel', 'entryTriggerText', 'costText', 'shortDateTime', 'splitFilenameSuffix', 'errorText', 'getAppLanguage', 'uni', 'requireRecharge']
+  const noFileEntry = { id: 61, assignmentId: 5, assignmentTitle: '新文件摘要', projectId: 3, status: 'SUCCEEDED', decision: 'PENDING', did: '已完成处理。', needs: '', outputFile: null, cost: { state: 'SETTLED', cents: 5, currency: 'USD' }, trigger: { type: 'NEW_FILE', files: [{ id: 7, name: 'a.docx' }] }, createdAt: '2026-12-20T04:34:00Z', finishedAt: '2026-12-20T04:34:00Z' }
+  const decidedPayloads = []
+  const dDeps = { ICONS, ...format, errorText: (_, f) => f, getAppLanguage: () => 'zh-CN', uni: { $emit() {}, showToast() {} }, requireRecharge: () => {}, getAssignmentEntry: async () => ({ ...noFileEntry }), decideAssignmentEntry: async (id, decision) => ({ ...noFileEntry, decision }), retryAssignmentEntry: async () => {} }
+  const DetailComp = { ...new Function(...dNames, dScript)(...dNames.map(n => dDeps[n])), template: dSfc.template.content }
+  const dHost = document.createElement('div'); document.body.append(dHost)
+  const dApp = Vue.createApp({ render: () => Vue.h(DetailComp, { notice: { id: 'local:assignment:61', sourceId: 'assignment', title: '无文件回报', sourceName: '交办', actionState: 'pending', target: { kind: 'assignment', projectId: 3, recordId: 61 } }, onDecided: e => decidedPayloads.push(e) }) })
+  dApp.config.globalProperties.$t = $t
+  dApp.mount(dHost)
+  t.after(() => { dApp.unmount(); dHost.remove() })
+  await tick()
+  dHost.querySelector('.aed-footer .primary').click()
+  await tick()
+  assert.deepEqual(decidedPayloads, [{ decision: 'ACCEPTED', hasOutputFile: false }], 'accept without outputFile emits hasOutputFile: false')
+
+  // 2) MessageCenterPane respects hasOutputFile: false even though notice.target.kind === 'assignment'
+  const pSfc = parse(paneSrc).descriptor
+  const pScript = pSfc.script.content.replace(/^import .*$/gm, '').replace('export default', 'return')
+  const pNames = ['mentionsAssistant', 'getCurrentUser', 'MessageConversationPane', 'AssignmentEntryDetail',
+    'messageCenterRequest', 'messageCenterIdentity', 'normalizeMessageTarget', 'isFailedAssignmentNotice',
+    'assignmentTriggerLabel', 'requireAccount', 'ACCOUNT_CHANGED_EVENT', 'uni']
+  const notice = { id: 'local:assignment:61', sourceId: 'assignment', title: '无文件回报', body: '已完成', sourceName: '交办', actionState: 'pending', target: { kind: 'assignment', projectId: 3, recordId: 61 } }
+  const pDeps = {
+    mentionsAssistant: () => false,
+    getCurrentUser: () => ({ id: 1, role: 'LAWYER' }),
+    MessageConversationPane: { template: '<div />' },
+    AssignmentEntryDetail: { props: ['notice', 'suppressAcceptToast'], template: '<div />' },
+    messageCenterRequest: async op => (op === 'list' ? { conversations: [], notifications: [notice], counts: { pending: 1, unreadNotifications: 1, unreadMessages: 0 }, projects: [] } : {}),
+    messageCenterIdentity: () => 'u1',
+    normalizeMessageTarget: x => x,
+    isFailedAssignmentNotice: () => false,
+    assignmentTriggerLabel: () => '',
+    requireAccount: async () => false,
+    ACCOUNT_CHANGED_EVENT: 'account-changed',
+    uni: { $on() {}, $off() {}, $emit() {} },
+  }
+  const PaneComp = { ...new Function(...pNames, pScript)(...pNames.map(n => pDeps[n])), template: pSfc.template.content }
+  const pHost = document.createElement('div'); document.body.append(pHost)
+  const pApp = Vue.createApp({ render: () => Vue.h(PaneComp, { currentProjectId: '3', startWhereNeeded: true, openTarget: async () => true }) })
+  pApp.config.globalProperties.$t = $t
+  const pVm = pApp.mount(pHost)
+  t.after(() => { pApp.unmount(); pHost.remove() })
+  await tick()
+  const pane = pVm.$.subTree.component.proxy
+  pane.category = 'pending'
+  pane.selection = notice.id
+  await tick()
+  pane.onAssignmentDecided(notice, { decision: 'ACCEPTED', hasOutputFile: false })
+  await tick()
+  const settled = pHost.querySelector('.center-settled')
+  assert.ok(settled, 'settled card renders')
+  const openBtn = [...settled.querySelectorAll('button')].find(b => b.textContent.includes('打开文件'))
+  assert.equal(openBtn, undefined, 'must NOT show broken 打开文件 button when hasOutputFile is false')
+})
+
+test('PR #2469 N-1 & N-2: draft-bar skips 2m fast-poll and avoids self-refresh GETs; splitFilenameSuffix is linear-time and .aed-file-name isolates bidi', async t => {
+  const tabSrc = read('pages/project-overview/messageCenterTab.js')
+  assert.match(tabSrc, /source === 'draft-bar'/, 'messageCenterTab treats source === draft-bar like source === list (no 2m fast-poll)')
+
+  // AssignmentDraftBar must not trigger redundant /pending-entry GETs from its own decide() emits
+  const barSrc = read('components/assignments/AssignmentDraftBar.vue')
+  const sfc = parse(barSrc).descriptor
+  const script = sfc.script.content.replace(/^import .*$/gm, '').replace('export default', 'return')
+  const names = ['getPendingAssignmentEntryForFile', 'decideAssignmentEntry', 'isDesktopHost', 'errorText', 'uni']
+  let fetchCount = 0
+  const listeners = new Map()
+  const fakeUni = {
+    $on(ev, fn) { if (!listeners.has(ev)) listeners.set(ev, new Set()); listeners.get(ev).add(fn) },
+    $off(ev, fn) { listeners.get(ev)?.delete(fn) },
+    $emit(ev, payload) { for (const fn of listeners.get(ev) || []) fn(payload) },
+    showToast() {},
+  }
+  let pendingEntry = { id: 99, projectId: 3, status: 'SUCCEEDED', decision: 'PENDING' }
+  const deps = {
+    getPendingAssignmentEntryForFile: async () => { fetchCount++; return pendingEntry },
+    decideAssignmentEntry: async (id, decision) => { pendingEntry = null; return { id, decision } },
+    isDesktopHost: () => true,
+    errorText: (_, f) => f,
+    uni: fakeUni,
+  }
+  const Comp = { ...new Function(...names, script)(...names.map(n => deps[n])), template: sfc.template.content }
+  const host = document.createElement('div'); document.body.append(host)
+  const app = Vue.createApp({ render: () => Vue.h(Comp, { projectId: '3', fileId: '88' }) })
+  app.config.globalProperties.$t = $t
+  app.mount(host)
+  t.after(() => { app.unmount(); host.remove() })
+  await tick()
+  assert.equal(fetchCount, 1, 'initial mount fetches once')
+  host.querySelector('.adb-btn.primary').click()
+  await tick()
+  assert.equal(fetchCount, 1, 'own decide() must not trigger redundant double /pending-entry GETs')
+
+  // N-2: linear-time splitFilenameSuffix on 30k spaces + RTL bidi isolation on .aed-file-name
+  const t0 = Date.now()
+  assert.deepEqual(format.splitFilenameSuffix(' '.repeat(30000)), { stem: ' '.repeat(30000), tail: '' })
+  assert.ok(Date.now() - t0 < 50, 'splitFilenameSuffix must be linear-time on long whitespace input')
+  const detailSrc = read('components/messages/AssignmentEntryDetail.vue')
+  assert.match(detailSrc, /class="aed-file-name"\s+dir="auto"/, '.aed-file-name sets dir="auto"')
+  assert.match(detailSrc, /\.aed-file-name\s*\{[^}]*unicode-bidi:\s*isolate/, '.aed-file-name sets unicode-bidi: isolate for RTL')
+})

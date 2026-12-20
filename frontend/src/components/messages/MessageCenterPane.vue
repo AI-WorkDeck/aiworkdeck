@@ -379,7 +379,7 @@ export default {
     },
     async copyInvite() { const result = this.invite?.result; if (!result) return; try { await navigator.clipboard.writeText(result.code); result.copied = true } catch (_) { /* The code stays selectable for manual copying. */ } },
     // dev-board#2509 / Round-4 Bug #7 / PR #2460 SF-2: accept / ignore / retry / undo settles or reopens immediately
-    onAssignmentDecided(notice, { decision, retried = false, hasOutputFile = false } = {}) {
+    onAssignmentDecided(notice, { decision, retried = false, hasOutputFile } = {}) {
       if (decision === 'PENDING') {
         if (notice.actionState !== 'pending') {
           notice.actionState = 'pending'
@@ -398,12 +398,13 @@ export default {
           this.selection = ''
           this.detailScrollTop = 0
           const failedNotice = isFailedAssignmentNotice(notice)
+          const resolvedHasOutputFile = typeof hasOutputFile === 'boolean' ? hasOutputFile : !!notice?.target?.kind
           this.settledNotice = {
             id: notice.id,
             title: notice.title || '',
             decision: retried ? 'RETRIED' : decision === 'ACCEPTED' ? 'ACCEPTED' : 'IGNORED',
             canUndo: !retried && !failedNotice && decision === 'IGNORED',
-            hasOutputFile: !retried && !failedNotice && decision === 'ACCEPTED' && !!(hasOutputFile || notice?.target?.kind),
+            hasOutputFile: !retried && !failedNotice && decision === 'ACCEPTED' && resolvedHasOutputFile,
             recordId: notice?.target?.recordId || (/(?:^|:)assignment:(\d+)$/.exec(String(notice.id || ''))?.[1] || ''),
             notice,
             opening: false,
