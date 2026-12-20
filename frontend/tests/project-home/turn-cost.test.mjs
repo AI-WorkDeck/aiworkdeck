@@ -37,11 +37,12 @@ test('Q24: still pending after the last check, unavailable, failing or supersede
   assert.equal(calls, 0)
 })
 
-test('Q24: the stream keeps the platform runId and the footer shows amount / settling / 查看用量', () => {
+test('Q24: the stream keeps the platform runId and the footer stays quiet while settling, then shows amount or 查看用量', () => {
   const stream = readFileSync(new URL('../../src/composables/useAgentStream.js', import.meta.url), 'utf8')
   assert.match(stream, /d\.platform === true && typeof d\.runId === 'string'/)
   const chat = readFileSync(new URL('../../src/components/ChatInterface.vue', import.meta.url), 'utf8')
-  assert.match(chat, /chat\.turnCostSettling/)
+  assert.doesNotMatch(chat, /chat\.turnCostSettling/, 'async billing settlement must stay invisible above the composer')
+  assert.match(chat, /showTurnUsage/)
   assert.match(chat, /getTurnCost\(conversationId, runId\)/)
   assert.match(chat, /chat\.viewUsage/)
 })

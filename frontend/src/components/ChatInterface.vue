@@ -752,7 +752,7 @@
           </view>
        </view>
        <!-- File Changes & Token Usage Bar (dev-board#2520: hide 0-count noise) -->
-       <view v-if="modifiedFiles.length > 0 || createdFiles.length > 0 || legacyFileChanges.length > 0 || (tokenUsage && tokenUsage.totalTokens > 0)" class="status-bar-row">
+       <view v-if="modifiedFiles.length > 0 || createdFiles.length > 0 || legacyFileChanges.length > 0 || (tokenUsage && tokenUsage.totalTokens > 0)" class="status-bar-row" :class="{ 'status-bar-quiet': modifiedFiles.length === 0 && createdFiles.length === 0 && legacyFileChanges.length === 0 && !showTurnUsage }">
            <!-- Left: File Changes -->
            <view class="status-bar-left">
                <!-- Modified Files -->
@@ -801,17 +801,14 @@
                 于是「这一轮花了多少」用户完全看不见——而 Credits 是站内唯一计价单位。
                 低调一行、只在有数时出现：为 0 说明后端还没回 token_usage（Ollama 档不回），
                 挂一个 0 会像是「这一轮不要钱」。 -->
-           <view v-if="tokenUsage && tokenUsage.totalTokens > 0" class="status-bar-right">
-               <!-- Q24：平台通道的律师按余额（¥）付费，token 数读不懂也没意义；在本轮准确的 ¥
-                    能从官网账单按轮取回之前（0.92，与 lane W 合做），给「查看用量」进账户用量页，
-                    token 数只留在悬停提示里。自带密钥（BYOK）的用户照旧看 token。 -->
+           <view v-if="showTurnUsage" class="status-bar-right">
+               <!-- Q24 / Round-7 P1-2：平台通道的律师按实扣金额计费；后台结算期间保持安静留白（「后台处理尽量无感」），
+                    实扣金额到达后安静显示，超时或不可查时回落「查看用量」，token 数留在悬停提示里。自带密钥（BYOK）的用户照旧看 token。 -->
                <text v-if="tokenUsage.platform && turnCost && turnCost.amount && turnCost.partial" class="token-value token-usage-link" role="link" tabindex="0"
                      :title="$t('chat.tokenUsageLine', { n: tokenUsage.totalTokens.toLocaleString() })"
                      @tap="openUsageSettings" @keydown.enter.prevent="openUsageSettings">{{ $t('chat.turnCostPartial', { amount: turnCost.amount }) }}</text>
                <text v-else-if="tokenUsage.platform && turnCost && turnCost.amount" class="token-value"
                      :title="$t('chat.tokenUsageLine', { n: tokenUsage.totalTokens.toLocaleString() })">{{ $t(turnCost.source === 'subscription' ? 'chat.turnCostSubscription' : turnCost.source === 'bqt' ? 'chat.turnCostBqt' : 'chat.turnCost', { amount: turnCost.amount }) }}</text>
-               <text v-else-if="tokenUsage.platform && turnCost && turnCost.settling" class="token-value" role="status"
-                     :title="$t('chat.tokenUsageLine', { n: tokenUsage.totalTokens.toLocaleString() })">{{ $t('chat.turnCostSettling') }}</text>
                <text v-else-if="tokenUsage.platform" class="token-value token-usage-link" role="link" tabindex="0"
                      :title="$t('chat.tokenUsageLine', { n: tokenUsage.totalTokens.toLocaleString() })"
                      @tap="openUsageSettings" @keydown.enter.prevent="openUsageSettings">{{ $t('chat.viewUsage') }}</text>
@@ -4346,8 +4343,13 @@ export default {
     })
     const suggestionEnabled = chatSuggestions.enabled
     const visibleSuggestion = computed(() => chatSuggestions.show.value ? chatSuggestions.suggestion.value : null)
-    // Q24：平台通道的轮次结束后去官网账上取这一轮的实扣金额；取不到确定值就仍显示「查看用量」
+    // Q24 / Round-7 P1-2：平台通道的轮次结束后去官网账上取这一轮的实扣金额；结算期间保持安静留白，取不到确定值再回落「查看用量」
     const turnCost = ref(null)
+    const showTurnUsage = computed(() => {
+      if (!tokenUsage.value || !(tokenUsage.value.totalTokens > 0)) return false
+      if (tokenUsage.value.platform && (isStreaming.value || (turnCost.value && turnCost.value.settling))) return false
+      return true
+    })
     let turnCostSeq = 0
     // 轮次结束后的「下一句建议」也记在这一轮上，等它跑完再去查，否则显示出来的数会比实扣少一笔
     watch(() => [isStreaming.value, tokenUsage.value && tokenUsage.value.runId, currentConversationId.value, chatSuggestions.loading.value],
@@ -5624,6 +5626,7 @@ export default {
     return {
        continueAnswer,
       turnCost,
+      showTurnUsage,
        ocrRouteState, chooseOcrRoute, cancelOcrRoute,
        ocrConsentState, chooseOcrConsentChoice, dismissOcrConsent,
        bubbles,
@@ -8290,6 +8293,10 @@ export default {
   z-index: 10;
   width: 100%;
   box-sizing: border-box;
+}
+
+.status-bar-row.status-bar-quiet {
+  display: none;
 }
 
 .status-bar-left {
