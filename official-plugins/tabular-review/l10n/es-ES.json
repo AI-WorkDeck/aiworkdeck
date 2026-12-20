@@ -607,5 +607,19 @@
   "panel.tpl.applyInstOpt": "Aplicar también las instrucciones de la plantilla",
   "panel.tpl.applied": "Plantilla aplicada; se añadieron {n} columnas.",
   "panel.tpl.confirmDel": "Confirmar eliminación",
-  "panel.tpl.deleted": "Plantilla eliminada."
+  "panel.tpl.deleted": "Plantilla eliminada.",
+  "panel.notify.ROW_ASSIGNED": "Se te ha asignado una fila de archivo",
+  "panel.notify.TABLE_RUN_COMPLETED": "La extracción de la tabla ha terminado",
+  "panel.notify.empty": "Sin notificaciones",
+  "panel.notify.read": "Marcar como leído",
+  "panel.notify.more": "Más notificaciones",
+  "panel.audit.csv": "Registro de auditoría completo (CSV)",
+  "panel.notify.title": "Notificaciones",
+  "panel.notify.COMMENT_REPLY": "Tu comentario tiene una respuesta",
+  "panel.notify.loading": "Cargando notificaciones…",
+  "panel.audit.include": "Incluir el registro completo en Excel",
+  "panel.audit.json": "Registro de auditoría completo (JSON)",
+  "panel.audit.sheet": "Registro de auditoría",
+  "panel.notify.COMMENT_MENTION": "Te han mencionado en un comentario",
+  "panel.notify.mention": "Mencionar a un miembro del proyecto"
 }

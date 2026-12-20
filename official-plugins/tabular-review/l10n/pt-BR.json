@@ -607,5 +607,19 @@
   "panel.tpl.applyInstOpt": "Aplicar também as instruções do modelo",
   "panel.tpl.applied": "Modelo aplicado; {n} colunas adicionadas.",
   "panel.tpl.confirmDel": "Confirmar exclusão",
-  "panel.tpl.deleted": "Modelo excluído."
+  "panel.tpl.deleted": "Modelo excluído.",
+  "panel.notify.ROW_ASSIGNED": "Uma linha de arquivo foi atribuída a você",
+  "panel.notify.TABLE_RUN_COMPLETED": "Extração da tabela encerrada",
+  "panel.notify.empty": "Nenhuma notificação",
+  "panel.notify.read": "Marcar como lida",
+  "panel.notify.more": "Mais notificações",
+  "panel.audit.csv": "Registro de auditoria completo (CSV)",
+  "panel.notify.title": "Notificações",
+  "panel.notify.COMMENT_REPLY": "Seu comentário recebeu uma resposta",
+  "panel.notify.loading": "Carregando notificações…",
+  "panel.audit.include": "Incluir registro completo no Excel",
+  "panel.audit.json": "Registro de auditoria completo (JSON)",
+  "panel.audit.sheet": "Registro de auditoria",
+  "panel.notify.COMMENT_MENTION": "Você foi mencionado em um comentário",
+  "panel.notify.mention": "Mencionar um membro do projeto"
 }

@@ -86,8 +86,12 @@ export const resolveTabularComment = (pluginId, projectId, tableId, commentId, b
   call(`${base(pluginId, projectId)}/tabular/tables/${enc(tableId)}/comments/${enc(commentId)}/resolve`, 'POST', body)
 export const recordTabularAudit = (pluginId, projectId, tableId, body) =>
   call(`${base(pluginId, projectId)}/tabular/tables/${enc(tableId)}/audit`, 'POST', body)
-export const listTabularAudit = (pluginId, projectId, tableId, { fileId, columnId, limit } = {}) =>
-  call(`${base(pluginId, projectId)}/tabular/tables/${enc(tableId)}/audit` + query({ fileId, columnId, limit }), 'GET')
+export const listTabularAudit = (pluginId, projectId, tableId, { fileId, columnId, limit, after } = {}) =>
+  call(`${base(pluginId, projectId)}/tabular/tables/${enc(tableId)}/audit/page` + query({ fileId, columnId, limit, after }), 'GET')
+export const listTabularNotifications = (pluginId, projectId, page) =>
+  call(`${base(pluginId, projectId)}/tabular/notifications` + query({ page }), 'GET')
+export const readTabularNotification = (pluginId, projectId, id) =>
+  call(`${base(pluginId, projectId)}/tabular/notifications/${enc(id)}/read`, 'POST', {})
 export const listTabularShares = (pluginId, projectId, tableId) =>
   call(`${base(pluginId, projectId)}/tabular/tables/${enc(tableId)}/shares`, 'GET')
 export const createTabularShare = async (pluginId, projectId, tableId, body) => {

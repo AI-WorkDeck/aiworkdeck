@@ -607,5 +607,19 @@
   "panel.tpl.applyInstOpt": "Applica anche le istruzioni del modello",
   "panel.tpl.applied": "Modello applicato; aggiunte {n} colonne.",
   "panel.tpl.confirmDel": "Conferma eliminazione",
-  "panel.tpl.deleted": "Modello eliminato."
+  "panel.tpl.deleted": "Modello eliminato.",
+  "panel.notify.ROW_ASSIGNED": "Ti è stata assegnata una riga di file",
+  "panel.notify.TABLE_RUN_COMPLETED": "Estrazione della tabella terminata",
+  "panel.notify.empty": "Nessuna notifica",
+  "panel.notify.read": "Segna come letto",
+  "panel.notify.more": "Altre notifiche",
+  "panel.audit.csv": "Registro di controllo completo (CSV)",
+  "panel.notify.title": "Notifiche",
+  "panel.notify.COMMENT_REPLY": "Il tuo commento ha una risposta",
+  "panel.notify.loading": "Caricamento delle notifiche…",
+  "panel.audit.include": "Includi il registro completo in Excel",
+  "panel.audit.json": "Registro di controllo completo (JSON)",
+  "panel.audit.sheet": "Registro di controllo",
+  "panel.notify.COMMENT_MENTION": "Sei stato menzionato in un commento",
+  "panel.notify.mention": "Menziona un membro del progetto"
 }

@@ -37,13 +37,16 @@ public class TabularCollabController {
     private final TabularCollabService service;
     private final PluginProjectGate gate;
     private final PluginHostFactory hostFactory;
+    private final com.checkba.service.tabular.TabularAuditExportService auditExport;
 
     public TabularCollabController(TabularCollabService service,
                                    PluginProjectGate gate,
-                                   PluginHostFactory hostFactory) {
+                                   PluginHostFactory hostFactory,
+                                   com.checkba.service.tabular.TabularAuditExportService auditExport) {
         this.service = service;
         this.gate = gate;
         this.hostFactory = hostFactory;
+        this.auditExport = auditExport;
     }
 
     @GetMapping("/members")
@@ -164,9 +167,10 @@ public class TabularCollabController {
             @RequestParam(value = "fileId", required = false) Long fileId,
             @RequestParam(value = "columnId", required = false) String columnId,
             @RequestParam(value = "limit", required = false) Integer limit,
+            @RequestParam(value = "after", required = false) String after,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         return handle(sessionId, pluginId, projectId, false,
-                userId -> service.listAudit(pluginId, projectId, tableId, fileId, columnId, limit));
+                userId -> auditExport.page(pluginId, projectId, userId, tableId, fileId, columnId, limit, after));
     }
 
     private interface Body {
@@ -199,7 +203,7 @@ public class TabularCollabController {
         m.put("code", 1);
         m.put("reason", reason);
         m.put("message", message == null ? "" : message);
-        return ResponseEntity.ok(m);
+        return ResponseEntity.status("permission_denied".equals(reason) ? 403 : 200).body(m);
     }
 
     private static List<Long> parseFileIds(Map<String, Object> b) {

@@ -497,7 +497,8 @@ export const messageCenterTabMethods = {
       else if (pluginId === 'lawfirm-management') await this.handleOpenLawFirmPlugin({ tab: target.view, recordId: target.recordId })
       else {
         this.openPluginTab(pluginId)
-        this.$nextTick(() => { if (stillCurrent()) uni.$emit('awd:plugin-sidebar-command', { pluginId, command: 'message-open', view: target.view, recordId: target.recordId, projectId: this.projectId }) })
+        this.$nextTick(() => { if (stillCurrent()) uni.$emit('awd:plugin-sidebar-command', { pluginId, command: 'message-open', view: target.view, recordId: target.recordId, projectId: this.projectId,
+          ...(pluginId === 'tabular-review' ? { tableId: target.tableId, fileId: target.fileId, columnId: target.columnId } : {}) }) })
       }
       return true
     }

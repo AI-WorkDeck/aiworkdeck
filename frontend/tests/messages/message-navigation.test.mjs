@@ -79,3 +79,12 @@ test('assignment entries open their output file in the same project and switch p
  await other.vm.openMessageTarget({kind:'assignment',projectId:3,recordId:41},'local:assignment:41')
  assert.deepEqual(other.routes,['/pages/project-overview/project-overview?id=3&messageId=local%3Aassignment%3A41']);assert.equal(other.business.length,0)
 })
+
+test('tabular notifications retain exact table, row and column through the app center', async () => {
+ const raw = {kind:'plugin',pluginId:'tabular-review',view:'table',recordId:'table-one',tableId:'table-one',projectId:1,fileId:8,columnId:'law'}
+ const f=fixture({projectId:1,hasProject:true,dynamicPlugins:[{pluginId:'tabular-review'}]})
+ await f.vm.openMessageTarget(raw)
+ assert.deepEqual(f.events[0],['awd:plugin-sidebar-command',{pluginId:'tabular-review',command:'message-open',view:'table',recordId:'table-one',tableId:'table-one',fileId:'8',columnId:'law',projectId:1}])
+ assert.equal(normalizeMessageTarget({...raw,tableId:'other'}),null)
+ assert.equal(normalizeMessageTarget({...raw,fileId:'../private'}),null)
+})

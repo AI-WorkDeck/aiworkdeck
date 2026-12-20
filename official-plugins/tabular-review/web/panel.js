@@ -45,13 +45,14 @@
     collabOk: false, members: [], currentUserId: null, canWrite: true, canShare: false,
     assignments: new Map(), selRows: new Set(), commentCounts: new Map(),
     cellTab: 'details', cellComments: new Map(), cellAudit: new Map(), replyTo: null,
-    exportIncludeComments: false, shares: [], sharesLoading: false, lastCreatedShare: null, shareDraft: null,
+    exportIncludeComments: false, exportIncludeAudit: false, shares: [], sharesLoading: false, lastCreatedShare: null, shareDraft: null,
     // P1-6: Column View & Show Verification heat-view
     viewMode: 'grid', colViewColId: null, colViewFilter: 'all', showVerification: false,
     // Item 410: guided column builder, improve prompt, custom enums/formats/manual, table instructions, team templates
     tableInstOpen: false, colTypeDraft: { nc: {}, eq: {} }, improveState: { nc: {}, eq: {} }, improveSeq: 0,
     guided: null, guidedSeq: 0,
-    teamTemplates: [], tplLoading: false, tplBusy: false, tplPanelMode: 'browse', tplDraft: null, tplDelId: null, tplApplyInst: true
+    teamTemplates: [], tplLoading: false, tplBusy: false, tplPanelMode: 'browse', tplDraft: null, tplDelId: null, tplApplyInst: true,
+    notifications: [], unread: 0, notificationPage: 0, notificationMore: false, notificationBusy: false, notificationError: null
   };
   const ctx = () => ({
     files: S.files, cells: S.cells, cols: S.T ? S.T.cols : [], rows: S.T ? S.T.rows : [],
@@ -136,10 +137,14 @@
     // 右侧 AI 助手点击格级引用 [[cell:tableId:fileId:colId|...]] 时跳回精确行列并打开出处栏（dev-board#2557）
     try {
       window.awd.events.on('sidebar.command', (cmd) => {
-        if (!cmd || cmd.command !== 'focus-cell') return;
-        focusCellFromCitation(cmd.tableId, cmd.fileId, cmd.colId);
+        if (!cmd) return;
+        if (cmd.command === 'focus-cell') focusCellFromCitation(cmd.tableId, cmd.fileId, cmd.colId);
+        if (cmd.command === 'message-open' && cmd.view === 'table') jumpNotification(cmd).catch(e => toast(errText(e)));
       });
     } catch (e) { /* 旧宿主没有事件通道 */ }
+    const notificationTimer = setInterval(() => { if (!document.hidden && S.collabOk) loadNotifications(); }, 60000);
+    window.addEventListener('pagehide', () => clearInterval(notificationTimer), { once: true });
+    window.addEventListener('focus', () => { if (S.collabOk) loadNotifications(); });
   }
 
   /** 按路径分段自然排序（文件夹同组聚拢、数值序），避免后端列表顺序把同一文件夹打散成轮询穿插（film r3 #1） */
@@ -273,9 +278,57 @@
       S.commentCounts = new Map();
       const cmap = (cRes && cRes.counts) || {};
       Object.keys(cmap).forEach((k) => { if (cmap[k]) S.commentCounts.set(k, cmap[k]); });
+      await loadNotifications();
     } catch (e) {
       if (e && e.code === 'unknown_method') S.collabOk = false;
     }
+  }
+
+  async function loadNotifications(more) {
+    if (S.notificationBusy) return;
+    S.notificationBusy = true; S.notificationError = null;
+    if (S.menu && S.menu.type === 'notifications') renderMenu();
+    try {
+      const page = more ? S.notificationPage + 1 : 0;
+      const res = await B.notifications(page);
+      S.notifications = more ? S.notifications.concat(res.notifications || []) : (res.notifications || []);
+      S.unread = res.unread || 0; S.notificationPage = page; S.notificationMore = !!res.hasMore;
+    } catch (e) {
+      S.notificationError = errText(e);
+      if (e && e.code === 'permission_denied') { S.notifications = []; S.unread = 0; }
+    } finally {
+      S.notificationBusy = false;
+      if (S.phase === 'grid') renderTop();
+      if (S.menu && S.menu.type === 'notifications') renderMenu();
+    }
+  }
+
+  async function jumpNotification(target) {
+    if (!target || !target.tableId) return;
+    if (!S.T || S.T.id !== String(target.tableId)) await openTable(String(target.tableId), true);
+    if (target.fileId && S.T) await focusCellFromCitation(target.tableId, target.fileId,
+      target.columnId || (S.T.cols[0] && S.T.cols[0].id));
+    if (target.columnId) { S.cellTab = 'comments'; const cc = curCell(); if (cc) loadCellComments(cc.r.fileId, cc.c.id); renderSide(); }
+  }
+
+  async function openNotification(id, jump) {
+    const item = S.notifications.find(n => n.id === id); if (!item) return;
+    try {
+      if (jump) { closeMenu(); await jumpNotification(item.target); }
+      await B.readNotification(id);
+      if (!item.read) { item.read = true; S.unread = Math.max(0, S.unread - 1); }
+      renderTop(); renderMenu();
+    } catch (e) { toast(errText(e)); }
+  }
+
+  async function exportAudit(format) {
+    const tableId = S.T && S.T.id; if (!tableId) return;
+    toast(t('panel.toast.exporting'));
+    try {
+      const events = await window.AWD_TR_AUDIT.load(B, tableId);
+      const content = format === 'csv' ? window.AWD_TR_AUDIT.csv(events) : JSON.stringify(events, null, 2);
+      await window.awd.call('files.download', { name: 'audit-' + stamp() + '.' + format, data: new TextEncoder().encode(content) });
+    } catch (e) { if (!e || e.code !== 'cancelled') toast(errText(e)); }
   }
 
   async function assignRowsAction(fileIds, assigneeUserId) {
@@ -1695,6 +1748,12 @@
     if (fmt === 'xlsx') {
       const sheets = [{ name: t('panel.export.sheetMain'), rows: data.main, widths: data.mainWidths, fills: data.mainFills }, { name: t('panel.export.sheetSrc'), rows: data.src, widths: data.srcWidths }];
       if (data.comments && data.comments.length > 1) sheets.push({ name: t('panel.export.sheetComments'), rows: data.comments, widths: data.commentsWidths });
+      if (S.exportIncludeAudit && S.collabOk) {
+        try {
+          const events = await window.AWD_TR_AUDIT.load(B, S.T.id);
+          sheets.push({ name: t('panel.audit.sheet'), rows: window.AWD_TR_AUDIT.rows(events) });
+        } catch (e) { toast(errText(e)); return; }
+      }
       bytes = XLSX.buildXlsx(sheets);
     } else {
       const c = ctx();
@@ -2016,6 +2075,9 @@
     if (st) top.append(h('span', { class: 'tr-run ' + st.cls, title: st.title, attrs: { 'aria-live': 'polite' } }, h('i', { class: 'dot' }), h('span', { text: st.text })));
     top.append(h('span', { class: 'tr-actions' },
       runBtn,
+      S.collabOk ? h('button', { class: 'btn sm', data: { act: 'notifications' }, title: t('panel.notify.title'), attrs: { 'aria-haspopup': 'menu', 'aria-label': t('panel.notify.title') } },
+        ic('bell', 'sm'), h('span', { class: 'lbl-txt', text: t('panel.notify.title') }),
+        S.unread ? h('span', { class: 'notification-badge', text: String(S.unread > 99 ? '99+' : S.unread), attrs: { 'aria-live': 'polite' } }) : null) : null,
       h('button', { class: 'btn sm' + (S.panel === 'ask' ? ' on' : ''), data: { act: 'ask' }, title: t('panel.btn.ask'), attrs: { 'aria-pressed': String(S.panel === 'ask') } }, ic('ask', 'sm'), h('span', { class: 'lbl-txt', text: t('panel.btn.ask') })),
       h('button', { class: 'btn sm' + (S.panel === 'files' || S.panel === 'add' ? ' on' : ''), data: { act: 'files' }, title: t('panel.btn.files'), attrs: { 'aria-pressed': String(S.panel === 'files') } }, ic('file', 'sm'), h('span', { class: 'lbl-txt', text: t('panel.btn.files') })),
       h('button', { class: 'btn sm' + (S.panel === 'questions' ? ' on' : ''), data: { act: 'questions' }, title: t('panel.btn.questions'), attrs: { 'aria-pressed': String(S.panel === 'questions') } }, ic('list', 'sm'), h('span', { class: 'lbl-txt', text: t('panel.btn.questions') })),
@@ -2558,6 +2620,9 @@
         h('span', { text: t('panel.comments.replyingTo', { who: replyTarget.authorName || '' }) }),
         h('button', { class: 'lnk', data: { act: 'cancelReply' }, text: t('panel.btn.cancel') })) : null,
       ta,
+      h('select', { class: 'inp', data: { mention: '1' }, attrs: { 'aria-label': t('panel.notify.mention') } },
+        h('option', { value: '', text: t('panel.notify.mention') }),
+        S.members.filter(m => m.userId !== S.currentUserId).map(m => h('option', { value: String(m.userId), text: m.displayName }))),
       h('div', { class: 'cm-compose-row' }, h('button', { class: 'btn sm primary', data: { act: 'postComment' }, text: t('panel.comments.post') })));
     return { head, tabs, body, foot: [composer], footCls: 'stack', label: c.title };
   }
@@ -3478,6 +3543,15 @@
         mi({ data: { m: 'move', d: -1 }, disabled: k === 0 }, t('panel.menu.left')),
         mi({ data: { m: 'move', d: 1 }, disabled: k === S.T.cols.length - 1 }, t('panel.menu.right')), h('hr'),
         mi({ class: 'mi danger', data: { m: 'del' } }, t('panel.menu.delete')));
+    } else if (m.type === 'notifications') {
+      items.push(h('div', { class: 'mh', text: t('panel.notify.title') }));
+      if (S.notificationBusy) items.push(h('p', { class: 'mh', text: t('panel.notify.loading'), attrs: { role: 'status' } }));
+      if (S.notificationError) items.push(h('p', { class: 'mh', text: S.notificationError, attrs: { role: 'alert' } }), mi({ data: { m: 'notifyRefresh' } }, t('panel.btn.retry')));
+      if (!S.notificationBusy && !S.notificationError && !S.notifications.length) items.push(h('p', { class: 'mh', text: t('panel.notify.empty') }));
+      S.notifications.forEach(n => items.push(h('div', { class: 'notification-row' + (n.read ? ' read' : '') },
+        mi({ data: { m: 'notifyOpen', id: n.id } }, t('panel.notify.' + n.kind)),
+        n.read ? null : mi({ data: { m: 'notifyRead', id: n.id }, attrs: { 'aria-label': t('panel.notify.read') } }, ic('check', 'sm')))));
+      if (S.notificationMore) items.push(mi({ disabled: S.notificationBusy, data: { m: 'notifyMore' } }, t('panel.notify.more')));
     } else if (m.type === 'export') {
       const vis = S.rows.length; const all = M.activeRows(ctx()).length;
       items.push(mi({ data: { m: 'ddReport' } }, t('panel.dd.menuItem')), h('hr'));
@@ -3485,6 +3559,9 @@
         const cb = h('input', { attrs: { type: 'checkbox' }, data: { excomments: '1' } });
         cb.checked = !!S.exportIncludeComments;
         items.push(h('label', { class: 'mi chk-mi' }, cb, h('span', { text: t('panel.export.includeComments') })), h('hr'));
+        const audit = h('input', { attrs: { type: 'checkbox' }, data: { exaudit: '1' } }); audit.checked = !!S.exportIncludeAudit;
+        items.push(h('label', { class: 'mi chk-mi' }, audit, h('span', { text: t('panel.audit.include') })),
+          mi({ data: { m: 'auditExport', f: 'csv' } }, t('panel.audit.csv')), mi({ data: { m: 'auditExport', f: 'json' } }, t('panel.audit.json')), h('hr'));
       }
       items.push(mi({ data: { m: 'ex', f: 'xlsx' } }, t('panel.export.xlsx')), mi({ data: { m: 'ex', f: 'docx' } }, t('panel.export.docx')));
       // 单位写明：导出的是文件（行），筛选用的是格子计数时一并写出格子数（film r2 #17）
@@ -3817,6 +3894,7 @@
       case 'tplDelConfirm': return deleteTemplateAction(d.tplid);
       case 'toggleAdvCol': S.advColOpen = !S.advColOpen; return S.phase === 'setup' ? renderSetup() : renderSide();
       case 'openPlaybook': return openPlaybookFile(d.fid);
+      case 'notifications': openMenu('notifications', '[data-act="notifications"]', { alignEnd: true }); return loadNotifications();
       case 'jumpDep': return select(d.row, d.col, true);
       case 'syncNew': return syncNewFiles();
       case 'autoGroup': return autoGroupFiles();
@@ -4218,6 +4296,9 @@
     if (d.m === 'move') { closeMenu(); return moveCol(m.col, +d.d); }
     if (d.m === 'del') { closeMenu(); return delCol(m.col); }
     if (d.m === 'ddReport') { closeMenu(); S.panel = 'ddReport'; S.ddResult = null; S.ddLang = S.ddLang || (isZh() ? 'zh-CN' : 'en-US'); renderTop(); return renderSide(); }
+    if (d.m === 'notifyOpen' || d.m === 'notifyRead') return openNotification(d.id, d.m === 'notifyOpen');
+    if (d.m === 'notifyRefresh' || d.m === 'notifyMore') return loadNotifications(d.m === 'notifyMore');
+    if (d.m === 'auditExport') { closeMenu(); return exportAudit(d.f); }
     if (d.m === 'ex') { closeMenu(); return exportAs(d.f, !!d.filtered); }
     if (d.m === 'table') { closeMenu(); if (!S.T || d.id !== S.T.id) openTable(d.id).catch((e) => toast(errText(e))); return; }
     if (d.m === 'newTable') { closeMenu(); return openSetup(null); }
@@ -4236,6 +4317,12 @@
     }
     if (d.cellrisk != null) return setCellRisk(el.value);
     if (d.excomments != null) { S.exportIncludeComments = !!el.checked; return; }
+    if (d.exaudit != null) { S.exportIncludeAudit = !!el.checked; return; }
+    if (d.mention != null) {
+      const member = S.members.find(m => String(m.userId) === el.value); const input = $('#cm-body');
+      if (member && input) { input.value += '@[' + member.displayName + '](' + member.userId + ') '; S.drafts['cm-body'] = input.value; input.focus(); }
+      el.value = ''; return;
+    }
     if (d.shcol != null) {
       if (!S.shareDraft) S.shareDraft = defaultShareDraft();
       if (el.checked) S.shareDraft.cols.add(d.shcol); else S.shareDraft.cols.delete(d.shcol);

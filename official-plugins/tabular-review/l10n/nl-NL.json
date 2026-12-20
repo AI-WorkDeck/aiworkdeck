@@ -607,5 +607,19 @@
   "panel.tpl.applyInstOpt": "Tabelinstructies van sjabloon ook toepassen",
   "panel.tpl.applied": "Sjabloon toegepast; {n} kolommen toegevoegd.",
   "panel.tpl.confirmDel": "Verwijderen bevestigen",
-  "panel.tpl.deleted": "Sjabloon verwijderd."
+  "panel.tpl.deleted": "Sjabloon verwijderd.",
+  "panel.notify.ROW_ASSIGNED": "Er is een bestandsrij aan u toegewezen",
+  "panel.notify.TABLE_RUN_COMPLETED": "Tabelextractie beëindigd",
+  "panel.notify.empty": "Geen meldingen",
+  "panel.notify.read": "Markeren als gelezen",
+  "panel.notify.more": "Meer meldingen",
+  "panel.audit.csv": "Volledig auditlogboek (CSV)",
+  "panel.notify.title": "Meldingen",
+  "panel.notify.COMMENT_REPLY": "Uw opmerking heeft een antwoord",
+  "panel.notify.loading": "Meldingen laden…",
+  "panel.audit.include": "Volledig auditlogboek opnemen in Excel",
+  "panel.audit.json": "Volledig auditlogboek (JSON)",
+  "panel.audit.sheet": "Auditlogboek",
+  "panel.notify.COMMENT_MENTION": "U bent vermeld in een opmerking",
+  "panel.notify.mention": "Een projectlid vermelden"
 }

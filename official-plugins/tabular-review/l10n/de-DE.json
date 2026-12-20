@@ -607,5 +607,19 @@
   "panel.tpl.applyInstOpt": "Tabellenanweisungen der Vorlage ebenfalls anwenden",
   "panel.tpl.applied": "Vorlage angewendet; {n} Spalten hinzugefügt.",
   "panel.tpl.confirmDel": "Löschen bestätigen",
-  "panel.tpl.deleted": "Vorlage gelöscht."
+  "panel.tpl.deleted": "Vorlage gelöscht.",
+  "panel.notify.ROW_ASSIGNED": "Ihnen wurde eine Dateizeile zugewiesen",
+  "panel.notify.TABLE_RUN_COMPLETED": "Tabellenextraktion beendet",
+  "panel.notify.empty": "Keine Benachrichtigungen",
+  "panel.notify.read": "Als gelesen markieren",
+  "panel.notify.more": "Weitere Benachrichtigungen",
+  "panel.audit.csv": "Vollständiges Auditprotokoll (CSV)",
+  "panel.notify.title": "Benachrichtigungen",
+  "panel.notify.COMMENT_REPLY": "Ihr Kommentar hat eine Antwort",
+  "panel.notify.loading": "Benachrichtigungen werden geladen…",
+  "panel.audit.include": "Vollständiges Auditprotokoll in Excel aufnehmen",
+  "panel.audit.json": "Vollständiges Auditprotokoll (JSON)",
+  "panel.audit.sheet": "Auditprotokoll",
+  "panel.notify.COMMENT_MENTION": "Sie wurden in einem Kommentar erwähnt",
+  "panel.notify.mention": "Projektmitglied erwähnen"
 }

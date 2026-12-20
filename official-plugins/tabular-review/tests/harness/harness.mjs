@@ -41,11 +41,24 @@ if (qs.get('nocheck')) {
 const failures = Object.assign({}, demo.failures)
 if (scene === 'failed') demo.files.filter((f, i) => i % 47 === 17).slice(0, 3).forEach((f) => { failures[f.id] = 'model_error' })
 const host = createFakeHost({
+  collab: qs.has('collab'),
   files: demo.files, answer: demo.answer, text: demo.text, failures, partial: demo.partial, hash: (c) => M.promptHash(c),
   ai: { ready: true, channel: 'platform' },
   confirmAbove: 100000, filesPerStep: 6, centsPerCall: 0.07, onSignIn: async () => true
 })
 window.__host = host
+if (qs.has('collab')) {
+  const original = host.call.bind(host)
+  let tableId, read = false
+  host.call = async (method, params) => {
+    if (method === 'tabular.notifications.list') return { notifications: [{ id: 'fixture-notification', kind: 'COMMENT_MENTION', read,
+      target: { tableId, fileId: demo.files[1].id, columnId: demo.cols[0].id } }], unread: read ? 0 : 1 }
+    if (method === 'tabular.notifications.read') { read = true; return { read: true } }
+    const result = await original(method, params)
+    if (method === 'docs.create') tableId = result.doc.id
+    return result
+  }
+}
 
 if (scene !== 'firstrun' && scene !== 'choosing') {
   const { doc } = await host.call('docs.create', { name: demo.tableName, kind: M.KIND })

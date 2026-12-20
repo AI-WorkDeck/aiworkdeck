@@ -105,6 +105,11 @@ public class ExtractionRun {
     @Column(name = "tokens_out", nullable = false)
     private long tokensOut;
 
+    @Column(name = "model_retries")
+    private Integer modelRetries = 0;
+    @Column(name = "rate_limit_errors")
+    private Integer rateLimitErrors = 0;
+
     @Column(name = "estimate_calls", nullable = false)
     private int estimateCalls;
     @Column(name = "estimate_windows", nullable = false)

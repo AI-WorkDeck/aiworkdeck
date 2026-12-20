@@ -607,5 +607,19 @@
   "panel.tpl.applyInstOpt": "Также применить инструкции шаблона",
   "panel.tpl.applied": "Шаблон применён; добавлено столбцов: {n}.",
   "panel.tpl.confirmDel": "Подтвердить удаление",
-  "panel.tpl.deleted": "Шаблон удалён."
+  "panel.tpl.deleted": "Шаблон удалён.",
+  "panel.notify.ROW_ASSIGNED": "Вам назначена строка файла",
+  "panel.notify.TABLE_RUN_COMPLETED": "Извлечение таблицы завершено",
+  "panel.notify.empty": "Нет уведомлений",
+  "panel.notify.read": "Отметить как прочитанное",
+  "panel.notify.more": "Ещё уведомления",
+  "panel.audit.csv": "Полный журнал аудита (CSV)",
+  "panel.notify.title": "Уведомления",
+  "panel.notify.COMMENT_REPLY": "На ваш комментарий ответили",
+  "panel.notify.loading": "Загрузка уведомлений…",
+  "panel.audit.include": "Включить полный журнал аудита в Excel",
+  "panel.audit.json": "Полный журнал аудита (JSON)",
+  "panel.audit.sheet": "Журнал аудита",
+  "panel.notify.COMMENT_MENTION": "Вас упомянули в комментарии",
+  "panel.notify.mention": "Упомянуть участника проекта"
 }

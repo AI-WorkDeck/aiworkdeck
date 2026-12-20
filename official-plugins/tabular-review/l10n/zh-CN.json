@@ -607,5 +607,19 @@
   "panel.tpl.applyInstOpt": "同时套用模板的全表审阅指令",
   "panel.tpl.applied": "已套用模板，新增 {n} 列。",
   "panel.tpl.confirmDel": "确认删除",
-  "panel.tpl.deleted": "已删除模板。"
+  "panel.tpl.deleted": "已删除模板。",
+  "panel.notify.ROW_ASSIGNED": "有一行文件指派给你",
+  "panel.notify.TABLE_RUN_COMPLETED": "表格抽取已结束",
+  "panel.notify.empty": "暂无通知",
+  "panel.notify.read": "标为已读",
+  "panel.notify.more": "更多通知",
+  "panel.audit.csv": "完整审计日志（CSV）",
+  "panel.notify.title": "通知",
+  "panel.notify.COMMENT_REPLY": "你的评论有了回复",
+  "panel.notify.loading": "正在加载通知…",
+  "panel.audit.include": "Excel 附完整审计日志",
+  "panel.audit.json": "完整审计日志（JSON）",
+  "panel.audit.sheet": "审计日志",
+  "panel.notify.COMMENT_MENTION": "有人在评论中提及你",
+  "panel.notify.mention": "提及项目成员"
 }

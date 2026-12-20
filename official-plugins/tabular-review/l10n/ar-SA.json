@@ -607,5 +607,19 @@
   "panel.tpl.applyInstOpt": "تطبيق تعليمات القالب أيضًا",
   "panel.tpl.applied": "تم تطبيق القالب وإضافة {n} أعمدة.",
   "panel.tpl.confirmDel": "تأكيد الحذف",
-  "panel.tpl.deleted": "تم حذف القالب."
+  "panel.tpl.deleted": "تم حذف القالب.",
+  "panel.notify.ROW_ASSIGNED": "تم إسناد صف ملف إليك",
+  "panel.notify.TABLE_RUN_COMPLETED": "انتهى استخراج الجدول",
+  "panel.notify.empty": "لا توجد إشعارات",
+  "panel.notify.read": "وضع علامة كمقروء",
+  "panel.notify.more": "المزيد من الإشعارات",
+  "panel.audit.csv": "سجل التدقيق الكامل (CSV)",
+  "panel.notify.title": "الإشعارات",
+  "panel.notify.COMMENT_REPLY": "تلقى تعليقك ردًا",
+  "panel.notify.loading": "جارٍ تحميل الإشعارات…",
+  "panel.audit.include": "تضمين سجل التدقيق الكامل في Excel",
+  "panel.audit.json": "سجل التدقيق الكامل (JSON)",
+  "panel.audit.sheet": "سجل التدقيق",
+  "panel.notify.COMMENT_MENTION": "تمت الإشارة إليك في تعليق",
+  "panel.notify.mention": "الإشارة إلى عضو في المشروع"
 }

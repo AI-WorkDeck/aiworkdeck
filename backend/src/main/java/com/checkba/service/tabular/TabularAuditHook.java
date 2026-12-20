@@ -16,11 +16,17 @@ import java.util.Set;
  */
 public interface TabularAuditHook {
 
-    record ExtractedCellEvent(String columnId, boolean rerun, String oldValue, String newValue, String basis) {}
+    record ExtractedCellEvent(String columnId, boolean rerun, String oldValue, String newValue, String basis, String sourceVersion) {
+        public ExtractedCellEvent(String columnId, boolean rerun, String oldValue, String newValue, String basis) {
+            this(columnId, rerun, oldValue, newValue, basis, null);
+        }
+    }
 
     /** Returns {@code "fileId:columnId"} keys explicitly locked by a lawyer on this table. */
     Set<String> lockedCellKeys(String pluginId, Long projectId, String tableRef, Collection<Long> fileIds);
 
     /** Records append-only AI extraction / rerun audit entries after cells finish saving. */
     void onCellsExtracted(ExtractionRun run, Long fileId, List<ExtractedCellEvent> events);
+
+    default void onRunCompleted(ExtractionRun run) {}
 }

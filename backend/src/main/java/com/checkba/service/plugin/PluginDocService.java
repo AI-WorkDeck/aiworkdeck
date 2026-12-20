@@ -72,6 +72,9 @@ public class PluginDocService {
 
     public interface TableDeletionListener {
         void onTableDeleted(String pluginId, Long projectId, String tableRef);
+        default void onTableDeleted(String pluginId, Long projectId, String tableRef, Long actorUserId) {
+            onTableDeleted(pluginId, projectId, tableRef);
+        }
     }
 
     public PluginDocService(PluginDocRepository docs, PluginDocEntryRepository entries, UserRepository users,
@@ -354,19 +357,23 @@ public class PluginDocService {
 
     /** 删文档，连同以它为表的抽取运行与结果、协作及分享数据。 */
     public void delete(String pluginId, Long projectId, String docId) {
+        delete(pluginId, projectId, docId, null);
+    }
+
+    public void delete(String pluginId, Long projectId, String docId, Long actorUserId) {
         synchronized (lock(docId)) {
             PluginDoc d = require(pluginId, projectId, docId);
-            for (TableDeletionListener listener : deletionListeners) {
-                if (listener != null) listener.onTableDeleted(pluginId, projectId, docId);
-            }
-            if (deletionListenerProvider != null) {
-                for (TableDeletionListener listener : deletionListenerProvider) {
-                    if (listener != null && !deletionListeners.contains(listener)) {
-                        listener.onTableDeleted(pluginId, projectId, docId);
+            tx.executeWithoutResult(status -> {
+                for (TableDeletionListener listener : deletionListeners) {
+                    if (listener != null) listener.onTableDeleted(pluginId, projectId, docId, actorUserId);
+                }
+                if (deletionListenerProvider != null) {
+                    for (TableDeletionListener listener : deletionListenerProvider) {
+                        if (listener != null && !deletionListeners.contains(listener)) {
+                            listener.onTableDeleted(pluginId, projectId, docId, actorUserId);
+                        }
                     }
                 }
-            }
-            tx.executeWithoutResult(status -> {
                 entries.deleteByDocId(docId);
                 docs.deleteById(d.getId());
             });
