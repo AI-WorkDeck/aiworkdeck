@@ -179,6 +179,7 @@ AI WorkDeck 支持导入与导出开放标准 Agent Skills `SKILL.md`（兼容 `
 - **解析与落盘**：`SkillMarkdownPackageService` 经 SnakeYAML `SafeConstructor` 解析 YAML frontmatter 与 Markdown 正文；支持通过 `/api/skills/import/skill-md/preview`、`/api/skills/import/skill-md`、`/api/skills/import/skill-md/zip`、`GET /api/skills/export/skill-md?id=<id>` 导入/导出，也支持将含 `SKILL.md` 的目录直接放入 `skills/` 供 `SkillRegistry` 扫描加载。
 - **零脚本执行红线**：所有导入的 `SKILL.md` 均为纯声明式文本指令与只读参考文档；任何可执行脚本（`*.sh`/`*.py`/`*.js`/`*.ps1`/`scripts/*` 等二进制与代码文件）绝不执行、绝不落盘，并在预览和导入回执的 `skippedScripts` 中明示；路径严格拦截 `..` 穿越、绝对路径、驱动器前缀、空字节与符号链接逃逸；导入技能默认 `tool_policy: passthrough`，保留显式 `provenance`、`author` 与 `license`。
 - **表格审阅 Playbook 互操作**：`POST /api/skills/import/tabular-skill` 与 `official-plugins/tabular-review/web/skill-md-playbook.js` 零 AI 成本将 `table-columns.yaml` / `SKILL.md` 映射为表格审阅列定义。
+- **独立开放技能库（MIT）**：双语法律 `SKILL.md` 与表格审阅 Playbook 统一维护于公开仓库 [AI-WorkDeck/aiworkdeck-skills](https://github.com/AI-WorkDeck/aiworkdeck-skills)（含前导字段与列定义 schema 及自动化校验脚本 `workflow-schema/validate_skills.py`）。
 
 ## 10. 与架构不变式的关系（docs/AI_ARCHITECTURE.md §2）
 
