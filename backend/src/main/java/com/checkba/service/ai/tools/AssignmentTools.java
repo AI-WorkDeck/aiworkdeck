@@ -110,29 +110,28 @@ public class AssignmentTools implements AgentToolComponent {
         return ConversationIssuanceService.ASSIGNMENT_SCOPE.equals(conversationScope) ? Set.of(TOOL) : Set.of();
     }
 
-    @Tool("为当前项目设一条交办：以后 AI 助手会自动重复做同一件事，或在指定日期临近前自动执行。"
-            + "何时用：用户要你以后每当某事发生、按固定时间、或在开庭/截止等日期前若干天去做一件事"
+    @Tool("为当前项目设一条交办：以后 AI 助手会自动重复做同一件事，或在指定日期前自动执行。"
+            + "何时用：用户要你以后每当某事发生、按固定时间、或在开庭/截止等日期前若干天做事"
             + "（「以后对方每发来新文件，先出摘要和风险清单」「每周一上午出本案进展」"
             + "「每次…都…」「from now on whenever…」「every Monday…」“开庭前 7 天备好材料清单”），这是交办，调用本工具；"
             + "不要存成记忆或偏好——记忆只记事实和回答方式上的偏好。"
-            + "触发方式有三种：NEW_FILE（新文件进入本项目）、SCHEDULE（每天或每周固定时间）、"
-            + "DATE_APPROACHING（目标日期前 N 天；引用本项目已有开庭/截止日程时先用 task_list 查出日期和事项 ID）。"
-            + "产出方式：默认 NEW_DRAFT（结果存成新文件，不改原文件）；用户要求对合同/文档用修订模式提出修改建议时填 PROPOSE_REVISION（仅生成待审修订建议，经用户接受前不改原文件）。"
+            + "触发：NEW_FILE（新文件）、SCHEDULE（每天/每周）、DATE_APPROACHING（目标日期前 N 天；已有日程先用 task_list 查日期与事项 ID）。"
+            + "产出：默认 NEW_DRAFT（新文件，不改原文件）；要求用修订模式提修改建议时用 PROPOSE_REVISION（仅生成待审修订，接受前不改原文件）。"
             + "不要在文字里请用户确认：设立前会自动弹出确认卡。"
-            + "title 与 instruction 用用户的语言写；instruction 尽量照用户原话只写每次做什么，一句话，不重复触发条件，不加括号补充，不加用户没要求的步骤，也不要替用户编造未说明的代理立场（如原告/被告）。")
+            + "title 与 instruction 用用户的语言写；instruction 尽量照用户原话只写每次做什么，一句话，不重复触发条件，不加括号补充，不加未要求步骤，不编造未说明的代理立场。")
     @ToolMeta(displayName = "设置交办", category = "task", access = ToolMeta.Access.WRITE, confirm = true)
     public String create_assignment(
             @P("简短标题，一个完整的短语，16 个汉字以内（英文约 40 个字符以内），如「新文件摘要与风险清单」；宁可换个说法也不要从词中间截断，不要写成「新文件摘要与风险」这样说了一半的标题") String title,
-            @P("每次做什么，尽量照用户原话，一句话、40 字以内，如用户说「以后对方每发来新文件，先出摘要和风险清单」就写「先出摘要和风险清单」。不写何时触发（「每发来新文件时」「每周一」由 triggerType 表达），不加括号补充说明，不添加用户没说的步骤（例如不要加「再按用户指令做进一步处理」），也不编造用户未说明的代理立场") String instruction,
+            @P("每次做什么，尽量照用户原话，一句话、40 字以内，如用户说「以后对方每发来新文件，先出摘要和风险清单」就写「先出摘要和风险清单」。不写何时触发（「每发来新文件时」「每周一」由 triggerType 表达），不加括号补充说明，不添加用户没说的步骤（例如不要加「再按用户指令做进一步处理」），也不编造未说明的代理立场") String instruction,
             @P("NEW_FILE、SCHEDULE 或 DATE_APPROACHING") String triggerType,
             @P(value = "SCHEDULE 时填 DAILY 或 WEEKLY", required = false) String frequency,
             @P(value = "WEEKLY 时填星期几，1=周一 … 7=周日", required = false) Integer dayOfWeek,
-            @P(value = "SCHEDULE 或 DATE_APPROACHING 时填 24 小时制本地时间 HH:mm；用户只说「上午」等没给时刻时填 09:00", required = false) String timeOfDay,
-            @P(value = "DATE_APPROACHING 时填目标日期 yyyy-MM-dd（显式日期或 task_list 查到的已有日程日期）", required = false) String targetDate,
-            @P(value = "DATE_APPROACHING 时填提前几天触发（0–365）", required = false) Integer leadDays,
-            @P(value = "DATE_APPROACHING 时可选填目标日期的简短名称（如“开庭”“举证期限”）", required = false) String targetLabel,
-            @P(value = "DATE_APPROACHING 时若对应本项目已有日程，填 task_list 返回的事项 ID", required = false) Long sourceTaskId,
-            @P(value = "产出方式（可选）：NEW_DRAFT（默认，存成新草稿）或 PROPOSE_REVISION（用修订模式提出待审修改建议）", required = false) String outputMode,
+            @P(value = "SCHEDULE 或 DATE_APPROACHING 时填本地时间 HH:mm；用户只说「上午」等没给时刻时填 09:00", required = false) String timeOfDay,
+            @P(value = "DATE_APPROACHING 目标日期 yyyy-MM-dd", required = false) String targetDate,
+            @P(value = "DATE_APPROACHING 提前天数（0–365）", required = false) Integer leadDays,
+            @P(value = "DATE_APPROACHING 目标名称（如“开庭”）", required = false) String targetLabel,
+            @P(value = "DATE_APPROACHING 关联已有日程的 task_list ID", required = false) Long sourceTaskId,
+            @P(value = "NEW_DRAFT（默认）或 PROPOSE_REVISION（待审修订建议）", required = false) String outputMode,
             Long projectId,
             String conversationId,
             Long userId) {

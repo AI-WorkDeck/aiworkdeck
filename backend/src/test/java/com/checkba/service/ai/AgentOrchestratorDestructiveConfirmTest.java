@@ -803,14 +803,27 @@ class AgentOrchestratorDestructiveConfirmTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"劳动合同约定解除需提前30天通知，员工提前7天走能扣工资吗？", "开庭前三天提醒我准备证据目录"})
-    @DisplayName("复审 R7-2 (a)(b)：日常法律问题、按日期的提醒都不算交办，照常一轮回答")
-    void ordinaryLegalQuestionsAndDateRemindersAreNotStandingRequests(String sentence) {
+    @ValueSource(strings = {"劳动合同约定解除需提前30天通知，员工提前7天走能扣工资吗？", "民事案件举证期限一般是多少天？"})
+    @DisplayName("复审 R7-2 (a)：日常法律问题（含提前通知期/举证期限问句）不算交办，照常一轮回答")
+    void ordinaryLegalQuestionsAreNotStandingRequests(String sentence) {
         offerAssignments(true);
         ScriptModel model = runAs("conv-r72-" + Math.abs(sentence.hashCode()), "AGENT", sentence, AiMessage.from("回答。"));
         assertEquals(1, model.calls.get());
         assertEquals(0, notes(model.sent.get(0)));
         assertTrue(streamedText().contains("回答。"));
+    }
+
+    @Test
+    @DisplayName("Slice 2（dev-board#2509）：日期临近型提醒（开庭前三天提醒我准备证据目录）识别为交办并附第一轮提示")
+    void dateApproachingReminderTriggersStandingNoteInSlice2() {
+        offerAssignments(true);
+        String dateArgs = "{\"title\":\"准备证据目录\",\"instruction\":\"准备证据目录\",\"triggerType\":\"DATE_APPROACHING\","
+                + "\"targetDate\":\"2027-03-20\",\"leadDays\":3,\"targetLabel\":\"开庭\"}";
+        ScriptModel model = runAs("conv-slice2-date", "AGENT", "开庭前三天提醒我准备证据目录",
+                assignmentCall(dateArgs), AiMessage.from("不该用到"));
+        assertEquals(1, model.calls.get());
+        assertEquals(1, notes(model.sent.get(0)));
+        assertNotNull(askUserEvent());
     }
 
     @Test

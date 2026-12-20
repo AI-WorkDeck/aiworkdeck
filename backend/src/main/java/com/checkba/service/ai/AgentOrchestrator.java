@@ -7563,13 +7563,13 @@ public class AgentOrchestrator {
         return LangText.of(
                 "[系统提示] 用户这句话可能是交办。凡是要你以后每当某事发生、按固定时间、或在开庭/截止等日期前若干天去做一件事的（例如每来新文件就出摘要或提修订建议、每周出一份进展、开庭前 7 天备好材料清单），就是交办，不是偏好；"
                         + "不要反问用户是交办还是偏好，弹出的确认卡就是给用户确认或取消的地方。若是按项目已有日期（如开庭、举证期限）提前触发，先用 task_list 查出日期与事项 ID 再调用 create_assignment；若要求用修订模式提修改建议，设 outputMode=\"PROPOSE_REVISION\"。"
-                        + "是交办：直接调用 create_assignment，调用之前不写任何文字——"
+                        + "是交办：先调用 create_assignment，调用之前不写任何文字——"
                         + "不复述要做什么，也不说「好的」「记下了」之类；弹出的确认卡就是这次的回复，要说的话等用户点了确认或取消之后再说。"
                         + "只有关于你怎么写、怎么称呼用户的习惯才是偏好，用 save_memory 保存。如果两者都不是，忽略这条提示，照常回答。",
                 "[System note] The user's message may be a standing instruction. Anything you are asked to do from now on whenever an event happens, on a repeating schedule, or a set number of days before a date/deadline "
                         + "(for example summarise or propose tracked-change revisions for every new file, report every week, or prepare a checklist 7 days before a hearing) is a standing instruction, not a preference; do not ask the user which it is, "
                         + "because the confirmation card is where they confirm or cancel. If it references an existing matter date/deadline, check task_list first to get its date and task ID; if it asks for tracked-change revision suggestions, set outputMode=\"PROPOSE_REVISION\". "
-                        + "If it is a standing instruction: call create_assignment directly, with no text before the call - do not describe what you will do and do not "
+                        + "If it is a standing instruction: call create_assignment first, with no text before the call - do not describe what you will do and do not "
                         + "write \"OK\", \"noted\" or \"I'll…\"; the confirmation card that appears is the reply, and anything you need to say "
                         + "comes after the user confirms or cancels. Only a habit about how you write or address the user is a preference: save that with "
                         + "save_memory. If it is neither, ignore this note and answer normally.");

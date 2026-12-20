@@ -115,6 +115,7 @@ class AssignmentSlice2Test {
         cost = spy(new AssignmentCost(runs, usage, null, null, null, clock));
         doNothing().when(cost).refreshRecentAsync();
         doReturn("USD").when(cost).accountCurrency();
+        doReturn(null).when(cost).capBlock(any(), any());
 
         service = new AssignmentService(assignments, runs, members, projects, files, seen, cost, clock);
         service.setProjectTasks(tasks);
@@ -163,14 +164,14 @@ class AssignmentSlice2Test {
 
         // 触发日前不触发
         clock.set(LocalDateTime.of(2027, 1, 12, 8, 59));
-        assertEquals(0, engine.fireDueSchedules());
+        assertEquals(0, engine.fireDueDateApproaching());
         assertEquals(0, runs.count());
 
         // 到达 targetDate - leadDays (09:00) → 入队一次
         clock.set(LocalDateTime.of(2027, 1, 12, 9, 0));
-        assertEquals(1, engine.fireDueSchedules());
+        assertEquals(1, engine.fireDueDateApproaching());
         assertEquals(1, runs.count());
-        assertEquals(0, engine.fireDueSchedules(), "repeated tick never queues a second run");
+        assertEquals(0, engine.fireDueDateApproaching(), "repeated tick never queues a second run");
 
         // 派发运行并模拟运行中重启（recover → INTERRUPTED），重启后再次触发也不重复入队
         engine.dispatch();
@@ -195,7 +196,7 @@ class AssignmentSlice2Test {
 
         // 再次 tick 仍不触发
         clock.set(LocalDateTime.of(2027, 1, 13, 9, 0));
-        assertEquals(0, engine.fireDueSchedules());
+        assertEquals(0, engine.fireDueDateApproaching());
         assertEquals(1, runs.count());
     }
 

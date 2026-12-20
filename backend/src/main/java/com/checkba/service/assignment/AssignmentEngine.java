@@ -223,6 +223,7 @@ public class AssignmentEngine {
         }
         submit(fireQueued, () -> {
             safely("schedule", this::fireDueSchedules);
+            safely("date", this::fireDueDateApproaching);
             safely("sweep", this::sweepNewFiles);
         });
     }
@@ -285,7 +286,6 @@ public class AssignmentEngine {
                 stepFailed(a, "schedule", e, now);
             }
         }
-        queued += fireDueDateApproaching(now);
         return queued;
     }
 
