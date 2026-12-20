@@ -106,6 +106,13 @@
 				"navigationBarTitleText": "AI WorkDeck",
 				"navigationStyle": "custom"
 			}
+		},
+		{
+			"path": "pages/mobile-inbox/mobile-inbox",
+			"style": {
+				"navigationBarTitleText": "AI WorkDeck",
+				"navigationStyle": "custom"
+			}
 		}
 		// #endif
 	],

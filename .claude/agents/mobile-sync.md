@@ -5,6 +5,14 @@ description: 手机端同步领域。任务涉及手机端项目目录镜像、�
 
 # 手机端同步（项目目录镜像 + 现场影像/录音云中转）
 
+## 手机端「待你决定」交办回报只读与接受/忽略（dev-board#2509 Slice 3 / Item 419，2026-12-20）
+
+- `MobileAssignmentInboxController`（`/api/mobile/assignments/inbox`、`/{id}`、`/{id}/decision`、`relay/requests`、`relay/{id}/result`）+ `MobileAssignmentInboxService` + `MobileAssignmentRelayStore` + `DesktopAssignmentRelayHandler`；OpenAPI 真源在 `backend/src/main/resources/openapi/mobile-v1.yaml`（`MobileAssignmentInboxOpenApiContractTest` 守白名单）。
+- 桌面本地模式直接读写 `AssignmentService` / `AssistantAssignmentRunRepository`；云中转模式复用 `DesktopStreamService` SSE 门铃（`nudge` 类型 `assignment`）+ 纯内存 `MobileAssignmentRelayStore`（30 秒 TTL，不写库、不落盘、不写正文日志）。桌面端默认开启 `mobile.relay.assignments-enabled=true`（隐私说明已落 `legal/PRIVACY.md`），显式设 `false` 时零出站请求。
+- 严格执行 `X-Session-Id` 鉴权（未登录 4010）、属主校验、项目可读校验、`!isClient`、以及 Java + SQL 双层终态 `ACCEPTED` 不可逆；桌面端离线/未连接/超时时返回 `desktopOnline=false`、`desktopStatus=OFFLINE|NO_DESKTOP|TIMEOUT`、`pendingCount=null`（绝不伪报 `0`）。
+- 手机 H5 界面：`frontend/src/pages/mobile-inbox/mobile-inbox.vue` + `frontend/src/components/mobile/MobileAssignmentInbox.vue` + `frontend/src/services/mobileAssignmentInbox.js` + 20 语种 `mobileInbox.js` 命名空间，Obsidian Pine 令牌、标准手机与 iPhone Duo（`>= 720px`）双栏自适应。本期不新建远程推送通道（`MobileCalendarPushService` 仅服务日程提醒）。
+- 回归：`MobileAssignmentInboxControllerTest`、`MobileAssignmentInboxOpenApiContractTest`、`MobileRelayClientAssignmentTest`、`frontend/tests/assignments/mobile-inbox.test.mjs`。
+
 ## 云端真实报错修复（dev-board#1898，2026-12-01）
 
 - `replaceDirectory` 先取 `UserRepository.lockStorageOwner` 用户行锁再读/删/插目录行：桌面 `pushDirectory` 与 `syncMobileAssistant` 内的目录推送会重叠，旧实现「删后重插」交错时撞 `mobile_project_dir` 唯一键或抛 `ObjectOptimisticLockingFailureException`。回归 `MobileRelayDirectoryConcurrencyTest`（真线程、真事务）。
