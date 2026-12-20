@@ -2660,6 +2660,7 @@
       const ch = s[i];
       if (ch === '[' && s[i + 1] === '[') { inBracket++; cur += '[['; i++; continue; }
       if (ch === ']' && s[i + 1] === ']' && inBracket > 0) { inBracket--; cur += ']]'; i++; continue; }
+      if (ch === '\\' && s[i + 1] === '|' && inBracket === 0) { cur += '|'; i++; continue; }
       if (ch === '|' && inBracket === 0) { cells.push(cur.trim()); cur = ''; continue; }
       cur += ch;
     }
