@@ -118,6 +118,8 @@ class TabularDdReportServiceTest {
         assertTrue(docXml.contains("w:sz=\"12\""), "Table borders must be 1.5pt solid grid");
         assertFalse(docXml.contains("**"), "Zero raw bold markdown symbols allowed");
         assertFalse(docXml.contains("## "), "Zero raw heading markdown symbols allowed");
+        assertTrue(docXml.contains("</w:tbl><w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"20\" w:lineRule=\"exact\"/>"),
+                "Final table must be followed by compact 1pt paragraph before sectPr to prevent trailing blank page");
 
         String footer = entries.get("word/footer1.xml");
         assertTrue(footer.contains("PAGE"), "Footer must include standard PAGE number field");

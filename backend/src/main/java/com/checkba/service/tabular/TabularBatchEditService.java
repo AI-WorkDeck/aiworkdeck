@@ -377,6 +377,7 @@ public class TabularBatchEditService {
 
                 Map<String, Object> next = existing == null ? new LinkedHashMap<>() : deepCopyMap(existing);
                 if ("flag".equals(cached.operation())) {
+                    next.remove("risk");
                     if ("none".equals(c.afterFlag())) {
                         next.remove("flag");
                         next.remove("flagReason");
