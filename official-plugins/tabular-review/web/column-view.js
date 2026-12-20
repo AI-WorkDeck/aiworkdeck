@@ -19,9 +19,11 @@
     return '';
   }
 
-  /** 是否为当前列可核验但尚未核验的格（律师确认或修改或显式锁定后即退出待核验） */
+  /** 是否为当前列可核验但尚未核验的格（律师确认或修改或显式锁定后即退出待核验；人工列空白格也视为待处理） */
   function isUnverified(info) {
-    return !!(info && info.kind === 'answer' && !info.locked && info.cat !== 'confirmed' && info.cat !== 'edited');
+    if (!info || info.locked) return false;
+    if (info.kind === 'manualEmpty') return true;
+    return info.kind === 'answer' && info.cat !== 'confirmed' && info.cat !== 'edited';
   }
 
   function isVerified(info) {
@@ -32,6 +34,7 @@
   function statusBadge(info) {
     if (!info) return { key: 'panel.cc.pending', cls: 'mute' };
     if (info.kind === 'rowmsg') return { key: 'panel.fc.bad', cls: 'warn' };
+    if (info.kind === 'manualEmpty') return { key: 'panel.type.manual', cls: 'mute' };
     if (info.kind === 'running' || info.kind === 'queued' || info.kind === 'notRun') return { key: 'panel.cc.pending', cls: 'mute' };
     if (info.kind === 'depSkipped') return { key: 'panel.v.depSkipped', cls: 'mute' };
     if (info.kind === 'notReached') return { key: info.failed ? 'panel.v.notRead' : 'panel.v.notReached', cls: 'warn' };
@@ -288,9 +291,15 @@
         api.toast(api.t('panel.lock.lockedHint'));
         return;
       }
+      if (M.isManualCol(col) && info.kind === 'manualEmpty') {
+        const el = api.slotEl() && api.slotEl().querySelector('#ed-v');
+        if (el) el.focus();
+        return;
+      }
       const confirmable = info.kind === 'answer' && (!!info.cell || info.batchEdited) && !info.locked;
       if (confirmable) {
         const prev = info.rv || {};
+        const hasBatch = prev.batchValue != null || prev.batchShort != null;
         const next = Object.assign({}, prev, {
           state: 'confirmed',
           at: new Date().toISOString(),
@@ -298,13 +307,20 @@
           aiHash: info.cell ? M.answerHash(info.cell) : (prev.aiHash || ''),
           scopeSeq: row.scopeSeq || 0
         });
+        if (hasBatch) {
+          // 冻结当前展示的批量归类结果及其来源，绝不清空 batchValue 回退到旧 AI 原抽取（与 panel.js:confirmCell 严格对齐）
+          if (col.type === 'yesno' && prev.batchShort != null) next.confirmedShort = prev.batchShort;
+          if (prev.batchValue != null) next.confirmedValue = prev.batchValue;
+          next.confirmedFrom = 'batch';
+          if (prev.batch && prev.batch.batchId) next.confirmedBatchId = prev.batch.batchId;
+        }
         // 严禁删除 prev.batchValue / prev.batchShort / prev.batchNote：确认的是律师眼前看到的有效值
         const tid = S.T && S.T.id;
         const fileId = row.fileId;
         const colId = col.id;
-        const valText = info.d ? info.d.text : '';
+        const persistedText = M.display(info.cell, col, next, api.t).text;
         api.writeRv(M.cellKey(fileId, colId), next).then((ok) => {
-          if (ok) api.recordAuditSafe(fileId, colId, 'LAWYER_CONFIRMED', null, valText, null, tid);
+          if (ok) api.recordAuditSafe(fileId, colId, 'LAWYER_CONFIRMED', null, persistedText, null, tid);
         });
       }
     }
@@ -314,10 +330,12 @@
       S.sel = { row: nextInAll, col: col.id };
       S.editing = false;
       S.draftShort = null;
+      S.drafts = {};
       render(api, { scrollActive: true });
     } else {
       S.editing = false;
       S.draftShort = null;
+      S.drafts = {};
       render(api);
       api.toast(api.t('panel.colView.allDone'));
     }
@@ -377,8 +395,11 @@
     const listScroll = prevList ? prevList.scrollTop : 0;
     const detailScroll = prevDetail ? prevDetail.scrollTop : 0;
     const prevRowKey = render._lastKey;
+    const prevManualKey = render._lastManualKey;
     const restore = api.keepFocus(slot);
     const keptEdit = S.editing ? slot.querySelector('.edit-box') : null;
+    const prevManual = slot.querySelector('.manual-editor');
+    const manualActive = !!(prevManual && (prevManual.contains(document.activeElement) || S.drafts['ed-v'] != null || S.drafts['ed-note'] != null));
 
     const all = columnEntries(api, col);
     const filter = S.colViewFilter || 'all';
@@ -386,11 +407,11 @@
     const unverifiedCount = all.filter((e) => isUnverified(e.info)).length;
     const checkCount = all.filter((e) => e.info.kind === 'answer' && e.info.cat === 'check').length;
     const verifiedCount = all.filter((e) => isVerified(e.info)).length;
-    const reviewableCount = all.filter((e) => e.info.kind === 'answer').length;
+    const reviewableCount = all.filter((e) => e.info.kind === 'answer' || e.info.kind === 'manualEmpty').length;
     const progPct = reviewableCount > 0 ? Math.round((verifiedCount / reviewableCount) * 100) : 0;
 
     // 保证始终有一条有效选中行，且 S.sel.col 始终与当前单列视图所展示的 col.id 严格一致；
-    // 若当前筛选下为空，清理编辑态以避免隐式操作不可见行
+    // 若当前筛选下为空，清理编辑态与草稿以避免隐式操作不可见行
     let activeEntry = visible.find((e) => S.sel && e.row.fileId === S.sel.row) || null;
     if (!activeEntry && visible.length) {
       activeEntry = visible[0];
@@ -403,13 +424,16 @@
         S.draftShort = null;
         S.drafts = {};
       }
-    } else if (S.editing) {
+    } else if (S.editing || S.drafts['ed-v'] != null || S.drafts['ed-note'] != null) {
       S.editing = false;
       S.draftShort = null;
       S.drafts = {};
     }
     const activeIdx = activeEntry ? visible.indexOf(activeEntry) : -1;
     const curRowKey = col.id + '|' + (activeEntry ? activeEntry.row.fileId : '');
+    const curManualKey = (activeEntry && M.isManualCol(col))
+      ? curRowKey + '|' + (M.isExplicitLocked(activeEntry.info.rv) ? '1' : '0') + '|' + (activeEntry.info.kind === 'answer' ? '1' : '0')
+      : '';
     const sameRow = prevRowKey === curRowKey;
     const hasOtherUnverified = !!findNextUnverified(all, activeEntry ? activeEntry.row.fileId : null, true);
 
@@ -474,6 +498,7 @@
       let shortText = '—';
       let muted = false;
       if (info.kind === 'rowmsg') { shortText = M.fileReason(fs, t); muted = true; }
+      else if (info.kind === 'manualEmpty') { shortText = t('panel.manual.clickToEnter'); muted = true; }
       else if (info.kind === 'answer' && info.d) {
         shortText = info.d.mismatch && !info.d.edited ? info.d.why : (col.type === 'yesno' && info.d.short === 'check' && !info.d.edited ? t('panel.cc.check') : (info.d.text || '—'));
         muted = !!(info.d.silent && !info.d.edited);
@@ -553,6 +578,10 @@
       const fresh = slot.querySelector('.edit-box');
       if (fresh) fresh.replaceWith(keptEdit);
     }
+    if (prevManual && manualActive && curManualKey && prevManualKey === curManualKey) {
+      const freshManual = slot.querySelector('.manual-editor');
+      if (freshManual) freshManual.replaceWith(prevManual);
+    }
 
     const nextList = slot.querySelector('.cv-list');
     const nextDetail = slot.querySelector('.cv-detail-body');
@@ -562,6 +591,7 @@
     if (nextDetail && sameRow) nextDetail.scrollTop = detailScroll;
 
     render._lastKey = curRowKey;
+    render._lastManualKey = curManualKey;
     restore();
     if (S.focusAfter) {
       const el = slot.querySelector(S.focusAfter);
@@ -639,76 +669,104 @@
       inner.push(h('div', { class: 'ans-why', text: info.failed ? t('panel.side.notReadWhy') : t('panel.side.partial', { p: pct }) }));
       const pb = pbBar(); if (pb) inner.push(pb);
       if (info.failed || info.fs.retryable) foot.push(h('button', { class: 'btn sm primary', data: { rowact: 'reread', row: row.fileId }, disabled: !S.ai.ready || M.isActiveRun(S.run) }, ic('redo', 'sm'), t(info.failed ? 'panel.btn.retry' : 'panel.btn.reread')));
-    } else {
-      const d = info.kind === 'queued' ? info.old : info.d;
-      const cell = info.cell;
-      const sb = statusBadge(info);
-      const big = d.mismatch && !d.edited ? d.why : (col.type === 'yesno' && d.short === 'check' && !d.edited ? t('panel.cc.check') : d.text);
+    } else if (M.isManualCol(col) || info.kind === 'manualEmpty') {
       const expLocked = M.isExplicitLocked(info.rv);
-      const sbText = t(sb.key);
-      const showStatusTag = !(info.cat === 'none' && big === sbText);
+      const hasVal = info.kind === 'answer' && info.d && String(info.d.text || '').trim() !== '';
+      const sb = statusBadge(info);
       inner.push(h('div', { class: 'ans' },
-        h('span', { class: 'big' + (d.silent && !d.edited ? ' none' : ''), text: big || '—' }),
-        showStatusTag ? h('span', { class: 'tag ' + sb.cls, text: sbText }) : null,
-        d.batchEdited ? h('span', { class: 'tag mute', text: t('panel.tag.reclassified') }) : null,
+        h('span', { class: 'big' + (hasVal ? '' : ' none'), text: hasVal ? info.d.text : '—' }),
+        h('span', { class: 'tag ' + sb.cls, text: t(sb.key) }),
         expLocked ? h('span', { class: 'tag mute' }, ic('lock', 'sm'), ' ', t('panel.lock.locked')) : null));
       if (expLocked) inner.push(h('div', { class: 'lock-bar' }, ic('lock', 'sm'), h('span', { text: t('panel.lock.lockedHint') })));
-      if (info.reconfirm) inner.push(h('div', { class: 'ans-edit-was', text: t('panel.side.reconfirm') }));
-      const why = d.mismatch && !d.edited ? '' : d.why;
-      if (why) inner.push(h('div', { class: 'ans-why', text: why }));
-      if (info.cat === 'check' && d.check) inner.push(h('div', { class: 'ans-why ans-check', text: d.check }));
-      if ((d.edited || d.batchEdited) && cell) {
-        inner.push(h('div', { class: 'ans-edit-was', text: t('panel.side.aiWas', { v: M.display(cell, col, null, t).text || '—' }) }));
-      }
-      // 风险旗标（锁定按钮统一放在底部操作栏，避免重复控件）
       inner.push(h('div', { class: 'flag-row' },
         M.FLAGS.map((fk) => h('button', { class: 'flag-btn ' + fk + (info.flag === fk ? ' on' : ''), data: { setflag: fk }, attrs: { 'aria-pressed': String(info.flag === fk) } },
           h('i', { class: 'fdot ' + fk }), t('panel.flag.' + fk))),
         info.flag ? h('button', { class: 'btn xs ghost', data: { setflag: 'none' }, text: t('panel.flag.clear') }) : null));
       if (info.flagReason) inner.push(h('div', { class: 'flag-note', text: info.flagReason }));
-      if (S.editing && !expLocked) inner.push(api.editBox({ r: row, c: col, info }));
-
-      const quotes = (cell && cell.quotes) || [];
-      const old = M.oldQuotes(cell);
-      const n = quotes.length + old.length;
-      inner.push(h('div', { class: 'src-h', text: n > 1 ? t('panel.side.srcN', { n }) : t('panel.side.src') }));
-      if (!n) inner.push(h('p', { class: 'src-none', text: cell && cell.basis === 'silent' ? t('panel.side.noSrc') : (cell ? t('panel.side.noQuote') : t('panel.side.legacy')) }));
-      quotes.forEach((q) => inner.push(renderSourceBlock(api, row, q, false, false)));
-      old.forEach((q) => inner.push(renderSourceBlock(api, row, q, true, false)));
-      if (cell && cell.basis === 'silent' && cell.looked && cell.looked.related) {
-        inner.push(renderSourceBlock(api, row, cell.looked.related, false, true));
+      if (api.renderManualCellBody) inner.push(api.renderManualCellBody({ r: row, c: col, info }));
+      if (expLocked) {
+        foot.push(h('button', { class: 'btn sm', data: { act: 'toggleLock' } }, ic('unlock', 'sm'), t('panel.lock.unlock')));
+      } else if (S.canWrite) {
+        foot.push(h('button', { class: 'btn sm ghost', data: { act: 'toggleLock' } }, ic('lock', 'sm'), t('panel.lock.lock')));
       }
-      const pb = pbBar(); if (pb) inner.push(pb);
-
-      if (!S.editing && info.kind === 'answer') {
-        const busy = M.isActiveRun(S.run);
-        if (expLocked) {
-          foot.push(h('button', { class: 'btn sm', data: { act: 'toggleLock' } }, ic('unlock', 'sm'), t('panel.lock.unlock')));
-        } else {
-          if ((cell || info.batchEdited) && info.rv && info.rv.state === 'confirmed') {
-            foot.push(h('button', { class: 'btn sm', data: { act: 'unconfirm' } }, t('panel.btn.unconfirm')));
-          } else if ((cell || info.batchEdited) && !(info.rv && info.rv.state === 'edited')) {
-            foot.push(h('button', { class: 'btn sm primary', data: { act: 'cvConfirmNext' } }, ic('check', 'sm'), t('panel.colView.confirmNext'), ' ', h('kbd', { text: 'Enter' })));
-          }
-          foot.push(h('button', { class: 'btn sm', data: { act: 'edit' } }, t('panel.btn.edit'), ' ', h('kbd', { text: 'E' })));
-          if (S.canWrite) {
-            foot.push(h('button', { class: 'btn sm ghost', data: { act: 'toggleLock' } }, ic('lock', 'sm'), t('panel.lock.lock')));
-          }
-          if (info.rv && (info.rv.state === 'edited' || info.batchEdited) && cell) {
-            foot.push(h('button', { class: 'btn sm ghost', data: { act: 'restore' } }, t('panel.btn.restore')));
-          }
-          if (!info.locked) {
-            foot.push(h('button', { class: 'btn sm ghost', data: { act: 'rerunCell' }, disabled: !S.ai.ready || busy }, ic('redo', 'sm'), t('panel.btn.rerunCell')));
-          }
+      if (unverifiedCount > 0 && (hasVal || expLocked)) {
+        foot.push(h('span', { class: 'grow' }),
+          h('button', { class: 'btn sm', data: { act: 'cvNextUnverified' } }, t('panel.colView.nextUnverified')));
+      }
+    } else {
+      const d = info.kind === 'queued' ? info.old : info.d;
+      if (!d) {
+        inner.push(h('div', { class: 'ans' }, h('span', { class: 'big none', text: '—' })));
+      } else {
+        const cell = info.cell;
+        const sb = statusBadge(info);
+        const big = d.mismatch && !d.edited ? d.why : (col.type === 'yesno' && d.short === 'check' && !d.edited ? t('panel.cc.check') : d.text);
+        const expLocked = M.isExplicitLocked(info.rv);
+        const sbText = t(sb.key);
+        const showStatusTag = !(info.cat === 'none' && big === sbText);
+        inner.push(h('div', { class: 'ans' },
+          h('span', { class: 'big' + (d.silent && !d.edited ? ' none' : ''), text: big || '—' }),
+          showStatusTag ? h('span', { class: 'tag ' + sb.cls, text: sbText }) : null,
+          d.batchEdited ? h('span', { class: 'tag mute', text: t('panel.tag.reclassified') }) : null,
+          expLocked ? h('span', { class: 'tag mute' }, ic('lock', 'sm'), ' ', t('panel.lock.locked')) : null));
+        if (expLocked) inner.push(h('div', { class: 'lock-bar' }, ic('lock', 'sm'), h('span', { text: t('panel.lock.lockedHint') })));
+        if (info.reconfirm) inner.push(h('div', { class: 'ans-edit-was', text: t('panel.side.reconfirm') }));
+        const why = d.mismatch && !d.edited ? '' : d.why;
+        if (why) inner.push(h('div', { class: 'ans-why', text: why }));
+        if (info.cat === 'check' && d.check) inner.push(h('div', { class: 'ans-why ans-check', text: d.check }));
+        if ((d.edited || d.batchEdited) && cell) {
+          inner.push(h('div', { class: 'ans-edit-was', text: t('panel.side.aiWas', { v: M.display(cell, col, null, t).text || '—' }) }));
         }
-        if (quotes.length) {
-          const q0 = quotes[0];
-          const fid0 = String((q0.locator && q0.locator.fileId) || q0.fileId || row.fileId);
-          foot.push(h('span', { class: 'grow' }),
-            h('button', { class: 'btn sm ghost', data: { open: api.passageKey(fid0, q0) } }, t('panel.side.open')));
-        } else if (unverifiedCount > 0 && info.locked) {
-          foot.push(h('span', { class: 'grow' }),
-            h('button', { class: 'btn sm', data: { act: 'cvNextUnverified' } }, t('panel.colView.nextUnverified')));
+        // 风险旗标（锁定按钮统一放在底部操作栏，避免重复控件）
+        inner.push(h('div', { class: 'flag-row' },
+          M.FLAGS.map((fk) => h('button', { class: 'flag-btn ' + fk + (info.flag === fk ? ' on' : ''), data: { setflag: fk }, attrs: { 'aria-pressed': String(info.flag === fk) } },
+            h('i', { class: 'fdot ' + fk }), t('panel.flag.' + fk))),
+          info.flag ? h('button', { class: 'btn xs ghost', data: { setflag: 'none' }, text: t('panel.flag.clear') }) : null));
+        if (info.flagReason) inner.push(h('div', { class: 'flag-note', text: info.flagReason }));
+        if (S.editing && !expLocked) inner.push(api.editBox({ r: row, c: col, info }));
+
+        const quotes = (cell && cell.quotes) || [];
+        const old = M.oldQuotes(cell);
+        const n = quotes.length + old.length;
+        inner.push(h('div', { class: 'src-h', text: n > 1 ? t('panel.side.srcN', { n }) : t('panel.side.src') }));
+        if (!n) inner.push(h('p', { class: 'src-none', text: cell && cell.basis === 'silent' ? t('panel.side.noSrc') : (cell ? t('panel.side.noQuote') : t('panel.side.legacy')) }));
+        quotes.forEach((q) => inner.push(renderSourceBlock(api, row, q, false, false)));
+        old.forEach((q) => inner.push(renderSourceBlock(api, row, q, true, false)));
+        if (cell && cell.basis === 'silent' && cell.looked && cell.looked.related) {
+          inner.push(renderSourceBlock(api, row, cell.looked.related, false, true));
+        }
+        const pb = pbBar(); if (pb) inner.push(pb);
+
+        if (!S.editing && info.kind === 'answer') {
+          const busy = M.isActiveRun(S.run);
+          if (expLocked) {
+            foot.push(h('button', { class: 'btn sm', data: { act: 'toggleLock' } }, ic('unlock', 'sm'), t('panel.lock.unlock')));
+          } else {
+            if ((cell || info.batchEdited) && info.rv && info.rv.state === 'confirmed') {
+              foot.push(h('button', { class: 'btn sm', data: { act: 'unconfirm' } }, t('panel.btn.unconfirm')));
+            } else if ((cell || info.batchEdited) && !(info.rv && info.rv.state === 'edited')) {
+              foot.push(h('button', { class: 'btn sm primary', data: { act: 'cvConfirmNext' } }, ic('check', 'sm'), t('panel.colView.confirmNext'), ' ', h('kbd', { text: 'Enter' })));
+            }
+            foot.push(h('button', { class: 'btn sm', data: { act: 'edit' } }, t('panel.btn.edit'), ' ', h('kbd', { text: 'E' })));
+            if (S.canWrite) {
+              foot.push(h('button', { class: 'btn sm ghost', data: { act: 'toggleLock' } }, ic('lock', 'sm'), t('panel.lock.lock')));
+            }
+            if (info.rv && (info.rv.state === 'edited' || info.batchEdited) && cell) {
+              foot.push(h('button', { class: 'btn sm ghost', data: { act: 'restore' } }, t('panel.btn.restore')));
+            }
+            if (!info.locked) {
+              foot.push(h('button', { class: 'btn sm ghost', data: { act: 'rerunCell' }, disabled: !S.ai.ready || busy }, ic('redo', 'sm'), t('panel.btn.rerunCell')));
+            }
+          }
+          if (quotes.length) {
+            const q0 = quotes[0];
+            const fid0 = String((q0.locator && q0.locator.fileId) || q0.fileId || row.fileId);
+            foot.push(h('span', { class: 'grow' }),
+              h('button', { class: 'btn sm ghost', data: { open: api.passageKey(fid0, q0) } }, t('panel.side.open')));
+          } else if (unverifiedCount > 0 && info.locked) {
+            foot.push(h('span', { class: 'grow' }),
+              h('button', { class: 'btn sm', data: { act: 'cvNextUnverified' } }, t('panel.colView.nextUnverified')));
+          }
         }
       }
     }
@@ -773,6 +831,12 @@
     const k = e.key;
     if (k === 'Escape') {
       if (S.menu || S.editing || S.editQ || S.addingCol || S.renaming || S.panel) return false;
+      if (api.isTyping() && e.target && e.target.closest && e.target.closest('.manual-editor')) {
+        e.preventDefault();
+        if (e.target.blur) e.target.blur();
+        focusColumnView(api);
+        return true;
+      }
       e.preventDefault();
       exit(api);
       return true;
@@ -794,6 +858,11 @@
       e.preventDefault();
       const cc = api.curCell();
       if (cc && api.M.isExplicitLocked(cc.info.rv)) { api.toast(api.t('panel.lock.lockedHint')); return true; }
+      if (cc && api.M.isManualCol(cc.c)) {
+        const el = api.slotEl() && api.slotEl().querySelector('#ed-v');
+        if (el) el.focus();
+        return true;
+      }
       if (cc && cc.info.kind === 'answer') {
         S.editing = true;
         S.drafts = {};

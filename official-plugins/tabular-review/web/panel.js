@@ -4276,6 +4276,7 @@
       if (ok) recordAuditSafe(cc.r.fileId, cc.c.id, 'LAWYER_EDITED', oldVal, '', null, tid);
     });
     renderSide();
+    if (S.viewMode === 'column' && cvApi.slotEl()) cvApi.slotEl().focus({ preventScroll: true });
   }
   function openGuided(inSetup) {
     S.guided = { goal: '', useSampleFiles: true, loading: false, error: '', items: [], tableInstructions: '', applyInst: true, inSetup: !!inSetup };
@@ -4638,7 +4639,7 @@
     }
     if (e.target.id === 'guided-goal' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); return runGuidedSuggest(); }
     if (e.target.id === 'rename' && e.key === 'Enter') { e.preventDefault(); return renameTable(e.target.value); }
-    if (S.editing && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); return saveEdit(); }
+    if ((S.editing || (e.target && (e.target.id === 'ed-v' || e.target.id === 'ed-note'))) && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); return saveEdit(); }
     if (e.target.id === 'ask-q' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); return submitAsk(); }
     if (e.target.id === 'batch-q' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); return submitBatchPreview(); }
     if (CV && CV.handleKeydown(cvApi, e)) return;
@@ -4653,7 +4654,7 @@
     if (e.target.tagName === 'BUTTON' && !e.target.classList.contains('cell') && (k === 'Enter' || k === ' ')) return;
     if (k === 'Enter') { e.preventDefault(); if (S.panel !== 'cell') { S.panel = 'cell'; renderTop(); renderSide(); return ensureColVisible(S.sel.col); } return confirmCell(true); }
     if (k === ' ') { e.preventDefault(); S.panel = S.panel === 'cell' ? null : 'cell'; renderTop(); renderSide(); return ensureColVisible(S.sel.col); }
-    if (k === 'e' || k === 'E') { e.preventDefault(); const cc = curCell(); if (cc && M.isExplicitLocked(cc.info.rv)) { toast(t('panel.lock.lockedHint')); return; } if (canReview(cc) || (cc && cc.info.kind === 'answer')) { S.panel = 'cell'; S.cellTab = 'details'; S.editing = true; S.drafts = {}; S.focusAfter = cc.c.type === 'yesno' ? '#ed-note' : '#ed-v'; renderSide(); } return; }
+    if (k === 'e' || k === 'E') { e.preventDefault(); const cc = curCell(); if (cc && M.isExplicitLocked(cc.info.rv)) { toast(t('panel.lock.lockedHint')); return; } if (canReview(cc) || (cc && (cc.info.kind === 'answer' || cc.info.kind === 'manualEmpty'))) { S.panel = 'cell'; S.cellTab = 'details'; S.editing = !M.isManualCol(cc.c); S.drafts = {}; S.focusAfter = cc.c.type === 'yesno' ? '#ed-note' : '#ed-v'; renderSide(); } return; }
     if (k === 'r' || k === 'R') { e.preventDefault(); return rerunCell(); }
     if (k === 'o' || k === 'O') { const cc = curCell(); const q = cc && cc.info.cell && cc.info.cell.quotes && cc.info.cell.quotes[0]; if (q) openInDoc(q); }
   });
@@ -4662,7 +4663,7 @@
   });
   // 修改框的「保存」「取消」与是 / 否三段：按下鼠标时焦点留在输入框里，输入框不失焦、版面不变，松开时还在按钮上（film r2 #12）
   document.addEventListener('mousedown', (e) => {
-    if (e.button === 0 && e.target.closest && e.target.closest('.edit-box .edit-acts button, .edit-box .seg button')) e.preventDefault();
+    if (e.button === 0 && e.target.closest && e.target.closest('.edit-box .edit-acts button, .edit-box .seg button, .manual-editor .edit-acts button')) e.preventDefault();
   });
   // 拖右侧栏左缘改宽；拖列头右缘改列宽（存 view.widths）
   document.addEventListener('pointerdown', (e) => {
@@ -4713,6 +4714,7 @@
     storageSet: (k, v) => window.awd.storage.set(k, v),
     renderCount, renderSide, focusGrid, ensureColVisible, keepFocus, isTyping, toast, curCell,
     writeRv, recordAuditSafe, editBox, openInDoc, passageKey, prettyFolder, fileTag, fileCls,
+    renderManualCellBody: (cc) => AUTH.renderManualCellBody(cc, draft, { h, t, M }),
     ensurePassage(fileId, q, key) {
       let p = S.passages.get(key);
       if (!p) { p = { state: 'loading' }; S.passages.set(key, p); fetchPassage(fileId, q, key); }
