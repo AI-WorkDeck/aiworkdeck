@@ -291,7 +291,7 @@
     <view class="chat-header">
        <view class="chat-header-title-row">
           <view class="header-left">
-             <text ref="projectNameEl" class="project-name-display" :title="projectNameOverflow ? projectName : null" @mouseenter="syncProjectNameOverflow">{{ projectName }}</text>
+             <text ref="projectNameEl" class="project-name-display" :title="projectNameOverflow ? chatHeaderTitle : null" @mouseenter="syncProjectNameOverflow">{{ chatHeaderTitle }}</text>
           </view>
           <view class="header-window-actions">
              <view class="icon-btn" @tap="startNewChat" :title="$t('chat.newConversation')">
@@ -1166,6 +1166,10 @@ export default {
     carryDraftOnLeave: { type: Boolean, default: false },
     projectId: String,
     projectName: String,
+    conversationTitle: {
+      type: String,
+      default: ''
+    },
     recentHistory: {
       type: Array,
       default: () => []
@@ -1592,6 +1596,17 @@ export default {
       }
       return null
     })
+    // Round-5 P2 #5: 顶栏已完整展示项目名，右栏副标题展示当前对话标题（无标题时为「新对话」），不再重复截断项目名
+    const chatHeaderTitle = computed(() => {
+      const explicit = (props.conversationTitle || '').trim()
+      if (explicit) return explicit
+      const cid = currentConversationId.value
+      if (cid && Array.isArray(props.recentHistory)) {
+        const hit = props.recentHistory.find(c => c && String(c.conversationId || c.id) === String(cid))
+        if (hit && hit.title && String(hit.title).trim()) return String(hit.title).trim()
+      }
+      return t('chat.newConversation')
+    })
     const projectNameEl = ref(null)
     const projectNameOverflow = ref(false)
     let projectNameObserver = null
@@ -1611,7 +1626,7 @@ export default {
         projectNameObserver.observe(node)
       }
     }
-    watch(() => props.projectName, () => nextTick(() => syncProjectNameOverflow()))
+    watch([() => props.projectName, chatHeaderTitle], () => nextTick(() => syncProjectNameOverflow()))
     onMounted(() => nextTick(() => attachProjectNameObserver()))
     onBeforeUnmount(() => { projectNameObserver?.disconnect(); projectNameObserver = null })
 
@@ -5639,7 +5654,7 @@ export default {
        historyHasMore, historyLoadingOlder, loadOlderMessages,
        activeTurnKey, handleTurnJump,
        receiptLabel, inboxStreamIds, inboxRunActive, composerPlaceholder, nowDoingBubble, handleInboxLocate, assignmentsLabel, assignmentActivityBanner,
-       projectNameEl, projectNameOverflow, syncProjectNameOverflow,
+       chatHeaderTitle, projectNameEl, projectNameOverflow, syncProjectNameOverflow,
        contextFiles,
        pendingAudioFiles,
        handleTranscribeAudio,

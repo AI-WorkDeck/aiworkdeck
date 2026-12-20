@@ -39,13 +39,13 @@ function harness(stored = '', { failStorage = false, failEngine = false } = {}) 
   return { make, calls, notices, emitted, saved: () => saved }
 }
 
-test('旧开关迁移保留，损坏存储使用默认值（默认隐藏格式标记、显示标尺）', () => {
-  for (const stored of ['', '{broken', JSON.stringify({ formattingMarks: true, ruler: false }), { formattingMarks: true, ruler: false }]) {
+test('旧开关迁移保留，损坏存储使用默认值（默认隐藏格式标记与标尺）', () => {
+  for (const stored of ['', '{broken', JSON.stringify({ formattingMarks: true, ruler: true }), { formattingMarks: true, ruler: true }]) {
     const h = harness(stored), host = h.make()
     const old = typeof stored === 'object' || String(stored).includes('formattingMarks')
     assert.equal(host.viewPrefs.formattingMarks, old)
     assert.equal(host.formattingMarks, old)
-    assert.equal(host.viewPrefs.ruler, !old)
+    assert.equal(host.viewPrefs.ruler, old)
     for (const key of keys) assert.equal(host.viewPrefs[key], true)
   }
 })
@@ -53,14 +53,14 @@ test('默认隐藏时单独勾选一类，只打开这一类', async () => {
   const h = harness(), a = h.make()
   assert.equal(a.markVisible('paragraphMarks'), false)
   await a.setMark('paragraphMarks', true)
-  assert.deepEqual(a.viewPrefs, { ruler: true, formattingMarks: true, paragraphMarks: true, lineBreaks: false, spaces: false, tabs: false })
+  assert.deepEqual(a.viewPrefs, { ruler: false, formattingMarks: true, paragraphMarks: true, lineBreaks: false, spaces: false, tabs: false })
 })
 test('全部隐藏后只勾选换行；其它活动文档与重建实例均同步，重载不标脏', async () => {
   const h = harness(), a = h.make(), b = h.make()
   await a.setAllMarks(false)
   assert.equal(a.formattingMarks, false)
   await a.setMark('lineBreaks', true)
-  const expected = { ruler: true, formattingMarks: true, paragraphMarks: false, lineBreaks: true, spaces: false, tabs: false }
+  const expected = { ruler: false, formattingMarks: true, paragraphMarks: false, lineBreaks: true, spaces: false, tabs: false }
   assert.deepEqual(a.viewPrefs, expected)
   assert.deepEqual(b.viewPrefs, expected)
   const reopened = h.make()

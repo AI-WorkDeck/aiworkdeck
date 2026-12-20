@@ -97,7 +97,7 @@ class AssignmentToolsTest {
         String out = tools.create_assignment("新文件摘要", "先出摘要和风险清单", "NEW_FILE", null, null, null, 7L, "conv-1", 3L);
 
         assertFalse(out.startsWith("Error"), out);
-        assertTrue(out.contains("交办已设好：以后每有新文件进入本项目，我先出摘要和风险清单，存成新文件，并在消息中心提醒你。"
+        assertTrue(out.contains("交办已设好：以后每有新文件进入本项目，我先出摘要和风险清单，存成新文件，并在右上角消息中心提醒你。"
                 + "可在上方的交办列表里暂停、修改或删除。"), out);
         // dev-board#2509 F：交给模型照抄的那句话里没有任何引号，没有可被改成直引号的地方
         String sentence = out.substring(out.indexOf("交办已设好"));
@@ -161,7 +161,7 @@ class AssignmentToolsTest {
         a.setFrequency(AssistantAssignment.DAILY);
         a.setTimeOfDay("09:00");
         String out = AssignmentTools.confirmationReply(a);
-        assertTrue(out.contains("交办已设好：每天 09:00，我出一份本案进展简报，存成新文件，并在消息中心提醒你。"), out);
+        assertTrue(out.contains("交办已设好：每天 09:00，我出一份本案进展简报，存成新文件，并在右上角消息中心提醒你。"), out);
         assertFalse(out.replace("不要说「系统」「规则」或「机器人」", "").contains("系统"), out);
         String en = com.checkba.service.AppLanguageScope.call("en-US", () -> AssignmentTools.confirmationReply(a));
         assertTrue(en.contains("Standing instruction set: every day at 09:00, I will"), en);
@@ -195,10 +195,11 @@ class AssignmentToolsTest {
         a.setInstruction("先出“摘要”和「风险清单」，标明'来源'");
         String zh = AssignmentTools.confirmationReply(a);
         String zhSentence = zh.substring(zh.indexOf("交办已设好"));
-        assertEquals("交办已设好：以后每有新文件进入本项目，我先出摘要和风险清单，标明来源，存成新文件，并在消息中心提醒你。"
+        assertEquals("交办已设好：以后每有新文件进入本项目，我先出摘要和风险清单，标明来源，存成新文件，并在右上角消息中心提醒你。"
                 + "可在上方的交办列表里暂停、修改或删除。", zhSentence);
         String en = com.checkba.service.AppLanguageScope.call("en-US", () -> AssignmentTools.confirmationReply(a));
         String enSentence = en.substring(en.indexOf("Standing instruction set"));
+        assertTrue(enSentence.contains("in the message center at the top right."), enSentence);
         assertTrue(enSentence.endsWith("You can pause, edit or delete it in the standing instructions list above."), enSentence);
         assertFalse(enSentence.matches("(?s).*[\"'“”‘’「」『』].*"), enSentence);
     }

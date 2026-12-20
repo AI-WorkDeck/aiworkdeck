@@ -25,7 +25,7 @@
       <li v-for="item in items" :key="item.id" class="as-row" :class="{ 'is-paused': item.state === 'PAUSED' }">
         <div class="as-main">
           <p class="as-text" :title="item.title || item.instruction">{{ item.title || item.instruction }}</p>
-          <p v-if="item.title && item.instruction && item.instruction !== item.title" class="as-instruction" :title="item.instruction">{{ item.instruction }}</p>
+          <p v-if="showInstructionSubtitle(item)" class="as-instruction" :title="item.instruction">{{ item.instruction }}</p>
           <!-- 实走 X1（窄面板复查）：两行，没有分隔点——各项之间只留空隙，换行时不会有「·」开头或结尾。
                第一行是状态行：状态（启用中/已暂停含原因）、触发、上次 … · 结果；第二行：本月运行 … 与未确认的说明 -->
           <p class="as-meta as-meta-run">
@@ -81,7 +81,7 @@
 <script>
 import AwdEmptyState from '@/components/AwdEmptyState.vue'
 import { listAssignments, updateAssignment, deleteAssignment } from '@/services/assignments.js'
-import { triggerSentence, lastRunText, monthSpendText, matterMonthSpendText, stateLabel, capFromInput, capToInput } from '@/utils/assignmentFormat.js'
+import { triggerSentence, lastRunText, monthSpendText, matterMonthSpendText, stateLabel, capFromInput, capToInput, shouldShowInstructionSubtitle } from '@/utils/assignmentFormat.js'
 import { showDialog } from '@/utils/dialog.js'
 import { errorText } from '@/utils/errorToast.js'
 import { requireRecharge } from '@/utils/requireAccount.js'
@@ -186,6 +186,12 @@ export default {
       if (this._alive && this.items.some(item => isRunActive(item) || waitingCount(item) > 0)) this._pollTimer = setTimeout(() => this.load(true), RUN_POLL_MS)
     },
     triggerText(item) { return triggerSentence(item.trigger, this.$t.bind(this)) },
+    showInstructionSubtitle(item) {
+      if (!item || !item.title || !item.instruction) return false
+      return typeof shouldShowInstructionSubtitle === 'function'
+        ? shouldShowInstructionSubtitle(item.title, item.instruction)
+        : item.instruction !== item.title
+    },
     pausedWaiting(item) { return (item && item.state === 'PAUSED' && Number(item.waitingFiles && item.waitingFiles.count)) || 0 },
     lastRun(item) {
       const waiting = waitingCount(item)
@@ -350,7 +356,7 @@ export default {
 .as-row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .as-toggle { flex-shrink: 0; margin: 0; padding: 2px 10px; min-height: 24px; border: 1px solid var(--awd-border); border-radius: 4px; background: var(--awd-surface); color: var(--awd-text); font: inherit; font-size: 11px; line-height: 1.6; cursor: pointer; white-space: nowrap; transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease; }
 .as-toggle::after { border: 0; }
-.as-toggle:hover { color: var(--awd-accent-text); border-color: var(--awd-accent); background: var(--awd-accent-wash); }
+.as-toggle:hover { color: var(--awd-accent-text); border-color: var(--awd-border-strong); background: var(--awd-accent-wash); }
 .as-action-btn { flex-shrink: 0; margin: 0; padding: 2px 10px; min-height: 24px; border: 1px solid var(--awd-border-subtle); border-radius: 4px; background: var(--awd-surface); color: var(--awd-text-2); font: inherit; font-size: 11px; line-height: 1.6; cursor: pointer; white-space: nowrap; transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease; }
 .as-action-btn::after { border: 0; }
 .as-action-btn:hover { color: var(--awd-accent-text); border-color: var(--awd-border); background: var(--awd-bg); }
@@ -361,9 +367,9 @@ export default {
 .as-link:hover { color: var(--awd-accent-text); text-decoration-color: currentColor; }
 .as-instruction { margin: 1px 0 0; font-size: 12px; line-height: 1.5; color: var(--awd-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* 实走 X1: lines flow like text (no flex, no separator dots); items keep a gap, the state chip wraps with the line */
-.as-meta { display: block; margin: 4px 0 0; font-size: 11px; line-height: 1.6; color: var(--awd-text-3); overflow-wrap: break-word; }
+.as-meta { display: block; margin: 6px 0 0; font-size: 11px; line-height: 1.6; color: var(--awd-text-3); overflow-wrap: break-word; }
 .as-meta .is-failed { color: var(--awd-danger-text); }
-.as-meta-cost { margin-top: 2px; }
+.as-meta-cost { margin-top: 4px; }
 .as-item { display: inline; margin-inline-end: 6px; }
 .as-item:last-child { margin-inline-end: 0; }
 .as-sep { display: inline; margin-inline-end: 6px; color: var(--awd-text-3); }
@@ -371,7 +377,7 @@ export default {
    下一行（状态标签照旧在前）；CJK 不按字断（keep-all），有空格的文字只在词与词之间断，一项比整行还长时才在词内断 */
 .as-meta-run .as-item { display: inline-block; max-width: 100%; word-break: keep-all; overflow-wrap: anywhere; }
 .as-keep { white-space: nowrap; }
-.as-chip { display: inline-block; max-width: 100%; box-sizing: border-box; margin-inline-end: 8px; padding: 0 6px; border-radius: 3px; background: var(--awd-surface-2); color: var(--awd-text-2); line-height: 16px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.as-chip { display: inline-block; max-width: 100%; box-sizing: border-box; margin-inline-end: 10px; padding: 1px 7px; border-radius: 3px; background: var(--awd-surface-2); color: var(--awd-text-2); line-height: 16px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .as-chip.is-active { background: var(--awd-accent-wash); color: var(--awd-accent-text); font-weight: 500; }
 .as-chip.is-warn { background: var(--awd-warning-soft, var(--awd-surface-2)); color: var(--awd-warning-text); font-weight: 500; }
 .as-row:hover .as-chip { background: var(--awd-surface-3); }

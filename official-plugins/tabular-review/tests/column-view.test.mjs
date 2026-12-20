@@ -62,9 +62,13 @@ test('P1-6 model：verifyClass 与 isUnverified 语义正确', () => {
   assert.equal(CV.verifyClass({ kind: 'answer', cat: 'none' }), 'vh-unverified')
   assert.equal(CV.verifyClass({ kind: 'answer', cat: 'stale' }), 'vh-unverified')
   assert.equal(CV.verifyClass({ kind: 'rowmsg', cat: 'nores' }), '')
+  assert.equal(CV.verifyClass({ kind: 'manualEmpty', cat: 'pending' }), '')
   assert.equal(CV.isUnverified({ kind: 'answer', cat: 'todo', locked: false }), true)
   assert.equal(CV.isUnverified({ kind: 'answer', cat: 'confirmed', locked: true }), false)
   assert.equal(CV.isUnverified({ kind: 'answer', cat: 'todo', locked: true }), false)
+  assert.equal(CV.isUnverified({ kind: 'manualEmpty', cat: 'pending', locked: false }), true)
+  assert.equal(CV.isUnverified({ kind: 'manualEmpty', cat: 'pending', locked: true }), false)
+  assert.deepEqual(CV.statusBadge({ kind: 'manualEmpty', cat: 'pending' }), { key: 'panel.type.manual', cls: 'mute' })
 })
 
 test('P1-6 Column View：键盘确认保留 batchValue、跳过已核验行、跳转下一条待核验、Esc 回表格、文件组成员徽章', async () => {
@@ -415,6 +419,230 @@ test('P1-6 scale：2,500 份文件下单列列表虚拟化只挂载可视窗口�
     assert.ok(dt < 250, `2,500 行下连续方向键切换应保持流畅（实际 ${Math.round(dt)}ms）`)
   } finally {
     p.close()
+  }
+})
+
+test('X1 跨 PR 集成回归（#2463 × #2466）：空/已填人工输入列在 Column View 内联录入、重载保留与下游依赖、视图切换及 Enter 确认溯源一致性', async () => {
+  const files = [
+    { id: '101', name: 'Synthetic-A.docx', path: '01/Synthetic-A.docx' },
+    { id: '102', name: 'Synthetic-B.docx', path: '01/Synthetic-B.docx' }
+  ]
+  const cols = [
+    { id: 'manual', title: 'Materiality', prompt: '', type: 'manual', order: 0 },
+    { id: 'ai', title: 'Consent', prompt: 'Consent required?', type: 'text', order: 1 },
+    { id: 'yn', title: 'Material Flag', prompt: 'Is material?', type: 'yesno', order: 2 }
+  ]
+  const host = await seededHost({
+    files,
+    cols,
+    answer: (_fid, col) => col.type === 'yesno'
+      ? { basis: 'clause', verified: true, value: { type: 'yesno', bool: false, reason: 'Original AI no' }, quotes: [] }
+      : { basis: 'clause', verified: true, value: { type: 'text', text: 'Consent required', reason: 'Clause 3' }, quotes: [] },
+    collab: {
+      currentUserId: 1,
+      canWrite: true,
+      members: [{ userId: 1, displayName: '张律师' }]
+    }
+  })
+  await runAll(host, cols, files)
+  await host.call('docs.patch', {
+    id: host.tableId,
+    set: {
+      'rv:101:ai': { batchValue: 'Reclassified value', batchNote: 'Batch rule', batch: { batchId: 'batch-42' } },
+      'rv:102:ai': { batchValue: 'Reclassified value', batchNote: 'Batch rule', batch: { batchId: 'batch-42' } },
+      'rv:101:yn': { batchShort: 'yes', batchNote: 'Batch yes', batch: { batchId: 'batch-yn' } }
+    }
+  })
+
+  // Phase 1: 精确复现 manual-column-integration-probe.mjs 场景（空人工列直接切入 Column View）
+  const p = await openPanel(host, { language: 'zh-CN' })
+  const errors = []
+  p.w.addEventListener('error', (e) => { errors.push(String(e.error?.stack || e.message)); e.preventDefault() })
+  try {
+    p.q('[data-viewmode="column"]').click()
+    await tick(30)
+    assert.deepEqual(errors, [], '打开空人工列的 Column View 不应抛出任何异常')
+    assert.equal(p.state().viewMode, 'column')
+    assert.equal(p.state().colViewColId, 'manual')
+    assert.ok(p.q('.cv-detail-pane'), '右侧详情面板应正常渲染')
+    assert.ok(p.q('.cv-detail-pane #ed-v'), '空人工列应直接显示行内输入框 #ed-v')
+    assert.ok(p.q('.cv-detail-pane #ed-note'), '空人工列应显示说明框 #ed-note')
+    assert.equal(p.q('.cv-detail-pane [data-act="clearManual"]'), null, '空人工列不应显示清空按钮')
+    assert.equal(p.q('.cv-detail-pane .src-none'), null, '人工列不应显示旧版无出处提示')
+    assert.match(p.q('.cv-progress').textContent, /0\s*\/\s*2/)
+
+    // 空人工列上按 Enter 聚焦输入框，绝不写入 confirmed 或误报全部完成
+    p.key('Enter')
+    await tick(15)
+    assert.equal(p.state().T.rv.get('101:manual'), undefined, '空人工列按 Enter 不应写入确认状态')
+    assert.equal(p.q('#toast'), null, '空人工列按 Enter 不应误报已完成')
+
+    // 在 Column View 内联录入第 1 行的值与说明，并验证后台 files.changed 重绘不替换 .manual-editor 节点（保存按钮保持挂载可点击）
+    const edV = p.q('.cv-detail-pane #ed-v')
+    const edNote = p.q('.cv-detail-pane #ed-note')
+    const saveBtn = p.q('.cv-detail-pane [data-act="saveEdit"]')
+    edV.focus()
+    edV.value = '核心合同（重大）'
+    edV.dispatchEvent(new p.w.Event('input', { bubbles: true }))
+    edNote.value = '买方重点关注'
+    edNote.dispatchEvent(new p.w.Event('input', { bubbles: true }))
+    const downEv = new p.w.MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true })
+    saveBtn.dispatchEvent(downEv)
+    assert.equal(downEv.defaultPrevented, true, '按下人工列保存按钮不应夺走输入框焦点')
+    host.emit('files.changed', {})
+    await tick(30)
+    assert.equal(p.q('.cv-detail-pane #ed-v'), edV, '后台刷新时同一格的人工编辑器节点应原地复用')
+    assert.equal(saveBtn.isConnected, true, '后台刷新不应断开正在点击的保存按钮')
+    saveBtn.click()
+    await tick(30)
+
+    const saved101 = p.state().T.rv.get('101:manual')
+    assert.equal(saved101?.state, 'edited')
+    assert.equal(saved101?.value, '核心合同（重大）')
+    assert.equal(saved101?.note, '买方重点关注')
+    assert.match(p.q('.cv-detail-pane .ans .big').textContent, /核心合同（重大）/)
+    assert.ok(p.q('.cv-detail-pane [data-act="clearManual"]'), '已填人工列应显示清空按钮')
+    assert.match(p.q('.cv-progress').textContent, /1\s*\/\s*2/)
+
+    // 在已填行 101 修改草稿不保存 -> 按 Escape 失焦 -> 再按 Enter 推进到空行 102 -> 102 绝不能带上 101 的未保存草稿
+    const ed101Draft = p.q('.cv-detail-pane #ed-v')
+    ed101Draft.focus()
+    ed101Draft.value = '101未保存草稿'
+    ed101Draft.dispatchEvent(new p.w.Event('input', { bubbles: true }))
+    ed101Draft.dispatchEvent(new p.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await tick(15)
+    assert.equal(p.state().viewMode, 'column', '人工列输入框内按 Escape 应留在 Column View')
+    p.key('Enter')
+    await tick(20)
+    assert.equal(p.state().sel.row, '102', '已填行按 Enter 应推进到下一条空人工行 102')
+    assert.equal(p.q('.cv-detail-pane #ed-v').value, '', '推进到空行 102 时必须清空前一行未保存草稿，绝不串写')
+    assert.equal(p.state().drafts['ed-v'], undefined)
+
+    // 往 102 输入未保存草稿并按 Escape 失焦，再切回 Grid View 后无残留 DOM 且值完好
+    const ed102 = p.q('.cv-detail-pane #ed-v')
+    ed102.focus()
+    ed102.value = '未保存草稿'
+    ed102.dispatchEvent(new p.w.Event('input', { bubbles: true }))
+    ed102.dispatchEvent(new p.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await tick(15)
+    assert.equal(p.state().viewMode, 'column', '人工列输入框内按 Escape 应留在 Column View')
+
+    p.q('[data-viewmode="grid"]').click()
+    await tick(20)
+    assert.equal(p.state().viewMode, 'grid')
+    assert.equal(p.q('.cv-slot #ed-v'), null, '切回表格视图应清空 .cv-slot 内输入框')
+    assert.ok(p.cell('101', 'manual').textContent.includes('核心合同（重大）'))
+    assert.ok(p.cell('102', 'manual').classList.contains('c-manual-empty'))
+    assert.deepEqual(errors, [], '全流程视图切换不应产生任何异常')
+  } finally {
+    p.close()
+  }
+
+  // Phase 2: 完全重载面板，验证持久化、下游依赖列输入、已填人工列锁/清/快捷保存、以及 Column View 与 Grid 确认溯源严格一致
+  const p2 = await openPanel(host, { language: 'zh-CN' })
+  const errors2 = []
+  p2.w.addEventListener('error', (e) => { errors2.push(String(e.error?.stack || e.message)); e.preventDefault() })
+  try {
+    assert.ok(p2.cell('101', 'manual').textContent.includes('核心合同（重大）'), '重载后应保留人工列已保存值')
+
+    // 新增一个依赖 manual 列的下游 AI 列，验证 extract.start 正确收到 Column View 录入并重载保留的值
+    const startsBefore = host.calls('extract.start').length
+    p2.q('[data-act="questions"]').click(); await tick()
+    p2.q('[data-act="addColOpen"]').click(); await tick()
+    p2.q('#nc-name').value = 'Downstream Risk'
+    p2.q('#nc-name').dispatchEvent(new p2.w.Event('input', { bubbles: true }))
+    p2.q('#nc-q').value = 'Assess risk based on materiality.'
+    p2.q('#nc-q').dispatchEvent(new p2.w.Event('input', { bubbles: true }))
+    p2.q('[data-act="toggleAdvCol"]').click(); await tick()
+    const depCb = p2.q('input[data-dep="nc"][value="manual"]')
+    assert.ok(depCb, '人工列应可作为下游依赖列')
+    depCb.checked = true
+    depCb.dispatchEvent(new p2.w.Event('change', { bubbles: true }))
+    p2.q('[data-act="addCol"]').click()
+    await p2.until(() => host.calls('extract.start').length === startsBefore + 1)
+    const depReq = host.calls('extract.start')[startsBefore].params
+    assert.equal(depReq.dependencyValues['101'].manual.text, '核心合同（重大）', '下游依赖列应读取到 Column View 保存并重载的人工列值')
+    assert.equal(depReq.dependencyValues['101'].manual.title, 'Materiality')
+    host.finishAll()
+    await tick(30)
+
+    // 再次进入 Column View，检验已填人工列的锁定、解锁、清空与 Ctrl+Enter 快捷保存
+    p2.q('[data-viewmode="column"]').click(); await tick(25)
+    p2.q('[data-cvcol="1"]').value = 'manual'
+    p2.q('[data-cvcol="1"]').dispatchEvent(new p2.w.Event('change', { bubbles: true }))
+    await tick(25)
+    p2.q('.cv-item[data-cvrow="101"]').click(); await tick(20)
+    assert.match(p2.q('.cv-detail-pane .ans .big').textContent, /核心合同（重大）/)
+    assert.equal(p2.q('.cv-detail-pane .src-none'), null, '已填人工列不应显示旧版无出处提示')
+
+    p2.q('.cv-detail-foot [data-act="toggleLock"]').click(); await tick(25)
+    assert.equal(p2.q('.cv-detail-pane #ed-v').disabled, true, '锁定后人工列输入框应禁用')
+    p2.q('.cv-detail-foot [data-act="toggleLock"]').click(); await tick(25)
+    assert.equal(p2.q('.cv-detail-pane #ed-v').disabled, false, '解锁后人工列输入框应恢复可编辑')
+
+    p2.q('.cv-detail-pane [data-act="clearManual"]').click(); await tick(25)
+    assert.equal(p2.state().T.rv.get('101:manual')?.state, 'cleared')
+    assert.equal(p2.q('.cv-detail-pane .ans .big').textContent, '—')
+
+    const edRe = p2.q('.cv-detail-pane #ed-v')
+    edRe.value = '快捷键保存值'
+    edRe.dispatchEvent(new p2.w.Event('input', { bubbles: true }))
+    edRe.dispatchEvent(new p2.w.KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }))
+    await tick(30)
+    assert.equal(p2.state().T.rv.get('101:manual')?.value, '快捷键保存值', '人工列应支持 Ctrl/Cmd+Enter 保存')
+
+    // 验证 Column View Enter 确认与 Grid confirmCell 对批量归类格的溯源元字段完全一致
+    // 1) 在 Column View 对 101:ai 按 Enter 确认
+    p2.q('[data-cvcol="1"]').value = 'ai'
+    p2.q('[data-cvcol="1"]').dispatchEvent(new p2.w.Event('change', { bubbles: true }))
+    await tick(20)
+    p2.q('.cv-item[data-cvrow="101"]').click(); await tick(15)
+    p2.key('Enter')
+    await tick(35)
+
+    // 2) 在 Column View 对 yesno 批量归类格 101:yn 按 Enter 确认
+    p2.q('[data-cvcol="1"]').value = 'yn'
+    p2.q('[data-cvcol="1"]').dispatchEvent(new p2.w.Event('change', { bubbles: true }))
+    await tick(20)
+    p2.q('.cv-item[data-cvrow="101"]').click(); await tick(15)
+    p2.key('Enter')
+    await tick(35)
+
+    // 3) 切回 Grid View，用 panel.js confirmCell 确认 102:ai 以便逐字段比对
+    p2.q('[data-viewmode="grid"]').click(); await tick(20)
+    p2.cell('102', 'ai').querySelector('button.cell').click(); await tick(20)
+    p2.q('[data-act="confirm"]').click(); await tick(35)
+
+    const cvRv = p2.state().T.rv.get('101:ai')
+    const gridRv = p2.state().T.rv.get('102:ai')
+    const cvYnRv = p2.state().T.rv.get('101:yn')
+    assert.equal(cvRv.state, 'confirmed')
+    assert.equal(cvRv.batchValue, 'Reclassified value')
+    assert.equal(cvRv.confirmedValue, 'Reclassified value', 'Column View 确认应写入 confirmedValue')
+    assert.equal(cvRv.confirmedFrom, 'batch', 'Column View 确认应写入 confirmedFrom=batch')
+    assert.equal(cvRv.confirmedBatchId, 'batch-42', 'Column View 确认应写入 confirmedBatchId')
+    assert.deepEqual(
+      { state: cvRv.state, batchValue: cvRv.batchValue, confirmedValue: cvRv.confirmedValue, confirmedFrom: cvRv.confirmedFrom, confirmedBatchId: cvRv.confirmedBatchId },
+      { state: gridRv.state, batchValue: gridRv.batchValue, confirmedValue: gridRv.confirmedValue, confirmedFrom: gridRv.confirmedFrom, confirmedBatchId: gridRv.confirmedBatchId },
+      'Column View 与 Grid 确认批量归类格的持久化溯源字段必须完全一致'
+    )
+    assert.equal(cvYnRv.state, 'confirmed')
+    assert.equal(cvYnRv.batchShort, 'yes')
+    assert.equal(cvYnRv.confirmedShort, 'yes', 'yesno 批量归类格确认应写入 confirmedShort')
+    assert.equal(cvYnRv.confirmedFrom, 'batch')
+    assert.equal(cvYnRv.confirmedBatchId, 'batch-yn')
+
+    // 确认审计日志也记录了精确的展示值，且与表格视图确认保持一致
+    const auditCalls = host.calls('tabular.audit.record').filter((x) => x.params.eventType === 'LAWYER_CONFIRMED')
+    const cvAiAudit = auditCalls.find((x) => x.params.fileId === '101' && x.params.columnId === 'ai')
+    const gridAiAudit = auditCalls.find((x) => x.params.fileId === '102' && x.params.columnId === 'ai')
+    const cvYnAudit = auditCalls.find((x) => x.params.fileId === '101' && x.params.columnId === 'yn')
+    assert.equal(cvAiAudit?.params.newValue, 'Reclassified value')
+    assert.equal(cvAiAudit?.params.newValue, gridAiAudit?.params.newValue, 'Column View 与 Grid 确认写入的审计 newValue 应完全一致')
+    assert.equal(cvYnAudit?.params.newValue, '是')
+    assert.deepEqual(errors2, [], '重载后所有操作均不应产生未捕获异常')
+  } finally {
+    p2.close()
   }
 })
 

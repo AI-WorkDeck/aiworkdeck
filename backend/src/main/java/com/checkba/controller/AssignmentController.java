@@ -79,6 +79,17 @@ public class AssignmentController {
         return ok(rows);
     }
 
+    /** 查找指定文件对应的待处理交办回报（无匹配时返回 data:null；Round-5 P1 #4c）。 */
+    @GetMapping("/api/projects/{projectId}/assignments/pending-entry")
+    public ResponseEntity<Map<String, Object>> pendingEntryForFile(
+            @PathVariable Long projectId,
+            @RequestParam Long fileId,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        Long userId = requireUser(sessionId);
+        assignments.requireProject(projectId, userId);
+        return ok(assignments.pendingEntryForFile(projectId, userId, fileId).orElse(null));
+    }
+
     /** body: {instruction?, capCents?, state?: ACTIVE | PAUSED} */
     @PutMapping("/api/assignments/{id}")
     public ResponseEntity<Map<String, Object>> update(@PathVariable Long id, @RequestBody(required = false) Map<String, Object> body,

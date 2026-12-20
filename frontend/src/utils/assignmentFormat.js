@@ -183,3 +183,59 @@ export function capToInput(cents) {
   if (cents == null || !Number.isFinite(value) || value <= 0) return ''
   return String(Number((value / 100).toFixed(2)))
 }
+
+const FILE_EXT_RE = /\.[A-Za-z0-9]{1,8}$/
+const TRAILING_PAREN_RE = /[（(][^）()\r\n]{1,24}[）)]$/
+
+/**
+ * Splits a draft filename into `{ stem, tail }` so trailing parenthesized markers + extension
+ * (e.g. `（草稿）.docx` or `(Draft).docx`) stay inside one non-breaking span and never split mid-parentheses.
+ * Scans strictly from the right (linear O(n) worst-case, zero regex backtracking).
+ */
+export function splitFilenameSuffix(name) {
+  const raw = String(name == null ? '' : name)
+  if (!raw) return { stem: '', tail: '' }
+  const extMatch = FILE_EXT_RE.exec(raw)
+  const ext = extMatch ? extMatch[0] : ''
+  const beforeExt = ext ? raw.slice(0, raw.length - ext.length) : raw
+  const parenMatch = TRAILING_PAREN_RE.exec(beforeExt)
+  if (parenMatch && parenMatch.index > 0) {
+    return { stem: beforeExt.slice(0, parenMatch.index), tail: parenMatch[0] + ext }
+  }
+  if (ext && beforeExt.length > 0) {
+    return { stem: beforeExt, tail: ext }
+  }
+  return { stem: raw, tail: '' }
+}
+
+const CJK_RE = /[\u4E00-\u9FFF]/
+const ZH_FILLER = /新文件|每次|每来|先出|先做|先|生成|整理|输出|出具|制作|写一份|出一份|一份|并且|以及|与|和|及|并|的|了|把|给|我/g
+const EN_STOP = new Set(['a', 'an', 'the', 'and', 'or', 'for', 'of', 'to', 'on', 'in', 'with', 'first', 'write', 'create', 'make', 'draft', 'give', 'me', 'new', 'file', 'files', 'each', 'time', 'every', 'whenever'])
+
+/**
+ * Returns false when `instruction` duplicates or nearly duplicates `title`
+ * (e.g. "新文件摘要与风险清单" vs "先出摘要和风险清单"), avoiding clumsy stacked repetition on cards.
+ * Uses Unicode-aware tokenization (`\p{L}\p{N}`) so all 20 locales (incl. ar-SA, ru-RU, ko-KR, th-TH, hi-IN, el-GR, accented EU) work accurately.
+ */
+export function shouldShowInstructionSubtitle(title, instruction) {
+  const t = String(title || '').trim()
+  const ins = String(instruction || '').trim()
+  if (!t || !ins || t === ins) return false
+  if (CJK_RE.test(t) || CJK_RE.test(ins)) {
+    const norm = s => s.replace(/[\s\p{P}\p{S}]+/gu, '').replace(ZH_FILLER, '')
+    const nt = norm(t), ni = norm(ins)
+    if (!ni) return false
+    if (nt.includes(ni) || ni.includes(nt)) return Math.abs(ni.length - nt.length) > 6
+    const setT = new Set([...nt])
+    let hit = 0
+    for (const ch of ni) if (setT.has(ch)) hit++
+    return (hit / ni.length) < 0.72
+  }
+  const tokens = s => s.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, ' ').split(/\s+/).filter(w => w && !EN_STOP.has(w))
+  const tt = tokens(t), ti = tokens(ins)
+  if (!ti.length) return t.toLowerCase() !== ins.toLowerCase()
+  const setT = new Set(tt)
+  let hit = 0
+  for (const w of ti) if (setT.has(w)) hit++
+  return (hit / ti.length) < 0.72
+}

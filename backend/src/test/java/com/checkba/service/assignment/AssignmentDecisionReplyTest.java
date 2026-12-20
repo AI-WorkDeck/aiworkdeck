@@ -156,4 +156,21 @@ class AssignmentDecisionReplyTest {
         assertEquals(AssistantAssignmentRun.PENDING,
                 runs.findById(ignored.getId()).orElseThrow().getDecision());
     }
+
+    @Test
+    void pendingEntryForFileReturnsOnlyPendingSucceededEntryForOwnFile() {
+        AssistantAssignmentRun run = finished(AssistantAssignmentRun.SUCCEEDED, "k-pending-file");
+        run.setOutputFileId(88L);
+        run = runs.save(run);
+
+        var found = service.pendingEntryForFile(7L, USER, 88L);
+        assertEquals(true, found.isPresent());
+        assertEquals(run.getId(), found.orElseThrow().get("id"));
+        assertEquals(true, service.pendingEntryForFile(7L, USER, 999L).isEmpty(), "ordinary file has no pending entry");
+        assertEquals(true, service.pendingEntryForFile(7L, 999L, 88L).isEmpty(), "other user cannot see entry");
+
+        // Once accepted, in-document banner lookup returns empty
+        service.decide(run.getId(), USER, AssistantAssignmentRun.ACCEPTED);
+        assertEquals(true, service.pendingEntryForFile(7L, USER, 88L).isEmpty());
+    }
 }
