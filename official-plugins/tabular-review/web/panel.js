@@ -132,7 +132,53 @@
       openSetup(null);
     }
     // 宿主在窗口回到前台、刷新文件时发 files.changed：有筛选时同数据变化一样不增删行、不关修改框（review-2414 #1）
-    try { window.awd.events.on('files.changed', () => { loadFiles().then(async () => { await refreshPlaybookVersions(); if (S.phase === 'grid') { if (viewFrozen()) refreshAfterData(new Set(S.rows.map((r) => r.fileId))); else { renderGridRows(); renderBanner(); if (S.panel === 'files') renderSide(); } } else if (S.phase === 'setup') render(); }); }); } catch (e) { /* 旧宿主没有事件通道 */ }
+    const onFilesRefresh = () => {
+      loadFiles().then(async () => {
+        await refreshPlaybookVersions();
+        if (S.phase === 'grid') {
+          if (viewFrozen()) refreshAfterData(new Set(S.rows.map((r) => r.fileId)));
+          else { renderGridRows(); renderBanner(); if (S.panel === 'files') renderSide(); }
+        } else if (S.phase === 'setup') render();
+      });
+    };
+    try { window.awd.events.on('files.changed', onFilesRefresh); } catch (e) { /* 旧宿主没有事件通道 */ }
+    // 左侧文件树默认折叠时，磁盘新增迟到合同不会触发宿主 FileTree 刷新；在切回前台/可见时与空闲低频检查自动刷新 Sync 横幅（dev-board#2569）
+    let lastAutoFileCheck = 0;
+    let fileCheckInFlight = false;
+    const maybeRefreshFiles = (force) => {
+      if (fileCheckInFlight || S.phase !== 'grid' || !S.T || S.busy || M.isActiveRun(S.run)) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (!force && now - lastAutoFileCheck < 4000) return;
+      lastAutoFileCheck = now;
+      fileCheckInFlight = true;
+      const prevSig = (S.fileList || []).map((f) => f.id + ':' + f.path).join('|');
+      loadFiles().then(async () => {
+        if (S.phase !== 'grid' || !S.T) return;
+        const nextSig = (S.fileList || []).map((f) => f.id + ':' + f.path).join('|');
+        if (nextSig !== prevSig) {
+          await refreshPlaybookVersions();
+          if (viewFrozen()) refreshAfterData(new Set(S.rows.map((r) => r.fileId)));
+          else { renderGridRows(); renderBanner(); if (S.panel === 'files') renderSide(); }
+        } else if (force) {
+          renderBanner();
+          if (S.panel === 'files') renderSide();
+        }
+      }).finally(() => { fileCheckInFlight = false; });
+    };
+    S.refreshFilesForSync = maybeRefreshFiles;
+    if (typeof window !== 'undefined' && window.addEventListener) {
+      window.addEventListener('focus', () => maybeRefreshFiles(false));
+    }
+    if (typeof document !== 'undefined' && document.addEventListener) {
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') maybeRefreshFiles(false);
+      });
+    }
+    if (typeof setInterval === 'function') {
+      const syncTimer = setInterval(() => maybeRefreshFiles(false), 8000);
+      if (syncTimer && typeof syncTimer.unref === 'function') syncTimer.unref();
+    }
     // 右侧 AI 助手点击格级引用 [[cell:tableId:fileId:colId|...]] 时跳回精确行列并打开出处栏（dev-board#2557）
     try {
       window.awd.events.on('sidebar.command', (cmd) => {
@@ -1355,19 +1401,28 @@
   }
 
   // DRL 导入生列
+  function scrollDrlIntoView() {
+    const go = () => {
+      const b = $('.drl-box');
+      if (b && typeof b.scrollIntoView === 'function') b.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(go);
+    else setTimeout(go, 0);
+  }
   function openDrl(inSetup) {
     S.drlSeq++;
-    S.drl = { loading: false, sourceName: '', items: [], error: '', inSetup: !!inSetup };
+    S.drl = { loading: false, sourceName: '', selectedFileId: '', items: [], error: '', inSetup: !!inSetup };
     if (!inSetup) { S.panel = 'drl'; renderTop(); renderSide(); }
-    else renderSetup();
+    else { renderSetup(); scrollDrlIntoView(); }
   }
   async function runDrlParse(payload) {
-    if (!S.drl) S.drl = { loading: false, sourceName: '', items: [], error: '', inSetup: S.phase === 'setup' };
+    if (!S.drl) S.drl = { loading: false, sourceName: '', selectedFileId: '', items: [], error: '', inSetup: S.phase === 'setup' };
     const drlRef = S.drl;
+    if (payload && payload.fileId) drlRef.selectedFileId = String(payload.fileId);
     const reqSeq = ++S.drlSeq;
     const tableId = S.T ? S.T.id : null;
     drlRef.loading = true; drlRef.error = ''; drlRef.items = [];
-    if (S.phase === 'setup') renderSetup(); else renderSide();
+    if (S.phase === 'setup') { renderSetup(); scrollDrlIntoView(); } else renderSide();
     const staleReq = () => S.drl !== drlRef || reqSeq !== S.drlSeq || (tableId !== null && (!S.T || S.T.id !== tableId));
     try {
       const res = await B.parseDrl(Object.assign({ language: locale, maxColumns: M.LIMITS.columns }, payload));
@@ -1385,7 +1440,7 @@
       drlRef.loading = false;
       drlRef.error = errText(e);
     }
-    if (S.phase === 'setup') renderSetup(); else renderSide();
+    if (S.phase === 'setup') { renderSetup(); scrollDrlIntoView(); } else renderSide();
   }
   function readFileAsText(file) {
     return new Promise((resolve, reject) => {
@@ -1577,12 +1632,15 @@
       const nowIso = new Date().toISOString();
       const allSelected = st.sel.size === (S.fileList || []).length;
       const selFolders = new Set();
+      const allFolders = new Set();
       (S.fileList || []).forEach((f) => {
-        if (!st.sel.has(f.id)) return;
         const parts = f.path.split('/');
-        selFolders.add(parts.length > 1 ? parts[0] : '');
+        const top = parts.length > 1 ? parts[0] : '';
+        allFolders.add(top);
+        if (st.sel.has(f.id)) selFolders.add(top);
       });
-      const syncScope = allSelected ? { all: true } : { all: false, folders: [...selFolders] };
+      const excludedFolders = [...allFolders].filter((dir) => !selFolders.has(dir));
+      const syncScope = allSelected ? { all: true } : { all: false, folders: [...selFolders], excludedFolders };
       const tableInstructions = M.normTableInstructions(st.tableInstructions);
       const meta = { schema: 1, template: st.teamTplId ? ('team:' + st.teamTplId) : (st.tpl || 'custom'), createdAt: nowIso, lastSyncedAt: nowIso, syncScope };
       if (tableInstructions) meta.tableInstructions = tableInstructions;
@@ -2199,7 +2257,11 @@
     } else if (fs.staleFile) {
       meta = h('div', { class: 'fmeta warn' }, t('panel.file.stale'), ' · ', h('button', { class: 'lnk', data: { rowact: 'reread', row: row.fileId }, text: t('panel.btn.reread') }));
     } else if (lab.groupCount > 1) {
-      meta = h('div', { class: 'fmeta', title: (lab.memberNames || []).join('\n'), text: (lab.memberNames || []).join(' · ') });
+      const members = lab.memberNames || [];
+      const groupMetaText = (members.length > 1 && lab.name === members[0])
+        ? '+ ' + members.slice(1).join(' · ')
+        : members.join(' · ');
+      meta = h('div', { class: 'fmeta', title: members.join('\n'), text: groupMetaText });
     } else meta = h('div', { class: 'fmeta', text: prettyFolder(lab.folder) });
     const badge = lab.groupCount > 1
       ? h('span', { class: 'ft grp', text: t('panel.grp.badge', { n: lab.groupCount }) })
@@ -2810,17 +2872,25 @@
   }
 
   function drlContent(inSetup) {
-    const drl = S.drl || { loading: false, sourceName: '', items: [], error: '', inSetup };
+    const drl = S.drl || { loading: false, sourceName: '', selectedFileId: '', items: [], error: '', inSetup };
     const parts = [];
     const fileSel = h('select', { class: 'sel', attrs: { id: 'drl-file', 'aria-label': t('panel.drl.pickFile') } },
       [h('option', { attrs: { value: '' }, text: t('panel.drl.pickFile') })].concat(
-        (S.fileList || []).map((f) => h('option', { attrs: { value: f.id }, text: f.path }))
+        (S.fileList || []).map((f) => {
+          const opt = h('option', { attrs: { value: f.id }, text: f.path });
+          if (drl.selectedFileId && String(f.id) === String(drl.selectedFileId)) opt.selected = true;
+          return opt;
+        })
       ));
+    if (drl.selectedFileId) fileSel.value = String(drl.selectedFileId);
     parts.push(h('div', { class: 'drl-src' },
       fileSel,
       h('button', { class: 'btn sm', data: { act: 'drlParseFile' }, disabled: drl.loading || !S.ai.ready, text: t('panel.drl.parse') }),
       h('button', { class: 'btn sm ghost', data: { act: 'drlUploadBtn' }, disabled: drl.loading }, ic('upload', 'sm'), t('panel.drl.upload')),
       h('input', { attrs: { type: 'file', id: 'drl-upload', accept: '.docx,.xlsx,.pdf,.txt,.md,.csv,.yaml,.yml', multiple: '', hidden: '' } })));
+    if (inSetup && drl.sourceName && drl.items.length) {
+      parts.push(h('p', { class: 'ans-why', text: t('panel.drl.subSource', { f: drl.sourceName, n: drl.items.length }) }));
+    }
     if (drl.loading) parts.push(h('div', { class: 'drl-st' }, h('span', { class: 'skel' }), h('span', { text: t('panel.drl.parsing') })));
     if (drl.error) parts.push(h('p', { class: 'ans-why', text: drl.error }));
     if (drl.items.length) {
@@ -3297,8 +3367,13 @@
           metas.length ? h('div', { class: 'q-meta' }, metas) : null);
       })));
     }
-    if (st.adding || (st.tpl === 'blank' && !st.cols.length) || !st.cols.length) qSec.append(addColForm('setupAdd', t('panel.q.add'), false));
-    else qSec.append(h('div', { class: 'add-more' },
+    if (st.adding || (st.tpl === 'blank' && !st.cols.length) || !st.cols.length) {
+      qSec.append(addColForm('setupAdd', t('panel.q.add'), false));
+      const extras = [];
+      if (!(S.guided && S.guided.inSetup)) extras.push(h('button', { class: 'btn sm ghost', data: { act: 'openSetupGuided' } }, ic('spark', 'sm'), t('panel.guided.btn')));
+      if (!(S.drl && S.drl.inSetup)) extras.push(h('button', { class: 'btn sm ghost', data: { act: 'openSetupDrl' } }, ic('upload', 'sm'), t('panel.drl.btn')));
+      if (extras.length) qSec.append(h('div', { class: 'add-more' }, extras));
+    } else qSec.append(h('div', { class: 'add-more' },
       h('button', { class: 'btn sm ghost', data: { act: 'setupAddOpen' }, text: t('panel.q.add') }),
       h('button', { class: 'btn sm ghost', data: { act: 'openSetupGuided' } }, ic('spark', 'sm'), t('panel.guided.btn')),
       h('button', { class: 'btn sm ghost', data: { act: 'openSetupDrl' } }, ic('upload', 'sm'), t('panel.drl.btn'))));
@@ -3312,7 +3387,7 @@
     if (S.drl && S.drl.inSetup) {
       const checked = S.drl.items.filter((x) => x.checked && x.title.trim() && x.prompt.trim()).length;
       qSec.append(drlContent(true), h('div', { class: 'edit-acts' },
-        h('button', { class: 'btn sm primary', data: { act: 'drlApply' }, disabled: !checked || S.drl.loading, text: t('panel.drl.apply', { n: checked }) }),
+        S.drl.items.length ? h('button', { class: 'btn sm primary', data: { act: 'drlApply' }, disabled: !checked || S.drl.loading, text: t('panel.drl.apply', { n: checked }) }) : null,
         h('button', { class: 'btn sm', data: { act: 'drlClose' }, text: t('panel.btn.cancel') })));
     }
     // 一个标题、一句话说明这页做什么（film r2 #4）
@@ -3737,7 +3812,7 @@
       case 'toggleLock': return toggleCellLock();
       case 'postComment': return submitComment();
       case 'cancelReply': S.replyTo = null; return renderSide();
-      case 'files': S.panel = S.panel === 'files' ? null : 'files'; S.addSel = null; S.editQ = null; renderTop(); return renderSide();
+      case 'files': S.panel = S.panel === 'files' ? null : 'files'; S.addSel = null; S.editQ = null; renderTop(); renderSide(); if (S.panel === 'files' && S.refreshFilesForSync) S.refreshFilesForSync(true); return;
       case 'questions': S.panel = S.panel === 'questions' ? null : 'questions'; S.editQ = null; S.addingCol = false; S.advColOpen = false; renderTop(); return renderSide();
       case 'closeSide': S.panel = null; S.editing = false; S.drl = null; renderTop(); renderSide(); return focusGrid();
       case 'prevRow': return move(-1, 0);
@@ -4272,6 +4347,7 @@
     if (d.guidedtype != null && S.guided) { const item = S.guided.items[+d.guidedtype]; if (item) { item.type = el.value; if (S.guided.inSetup) renderSetup(); else renderSide(); } return; }
     if (d.tplapplyinst != null) { S.tplApplyInst = !!el.checked; return; }
     if (d.grpsel != null) { if (el.checked) S.grpSel.add(d.grpsel); else S.grpSel.delete(d.grpsel); return renderSide(); }
+    if (el.id === 'drl-file' && S.drl) { S.drl.selectedFileId = String(el.value || ''); return; }
     if (d.drlcheck != null && S.drl) { const item = S.drl.items[+d.drlcheck]; if (item) item.checked = el.checked; return S.drl.inSetup ? renderSetup() : renderSide(); }
     if (d.drltype != null && S.drl) { const item = S.drl.items[+d.drltype]; if (item) item.type = el.value; return; }
     if (el.id === 'drl-upload' && el.files && el.files.length) { const fs = Array.from(el.files); el.value = ''; return drlParseLocalFiles(fs); }

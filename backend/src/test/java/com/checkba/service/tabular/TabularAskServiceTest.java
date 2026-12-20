@@ -162,4 +162,19 @@ class TabularAskServiceTest {
         List<Map<String, Object>> cells = (List<Map<String, Object>>) rows.get(0).get("cells");
         assertEquals("[[cell:tbl1:101:q1|CJ-CG-2019-001.docx · 控制权变更]]", cells.get(0).get("citation"));
     }
+
+    @Test
+    void sanitizesLeakedInternalIdsAndEnumsOutsideCellCitations() {
+        TabularTableSnapshot snap = sampleSnapshot(2, false);
+        String raw = "2.1 控制权变更条款（q1）\n"
+                + "- CJ-CG-2019-001.docx（fileId=101）：LAWYER_EDITED 风险极高（NEEDS_CHECK）"
+                + " [[cell:tbl1:101:q1|CJ-CG-2019-001.docx · 控制权变更]]。";
+        TabularAskService.ValidationOutput out = TabularAskService.validateAndCanonicalizeCitations(raw, snap);
+        assertFalse(out.text().contains("fileId=101"), "Must strip leaked fileId= in prose");
+        assertFalse(out.text().contains("（q1）"), "Must strip leaked column id in prose");
+        assertFalse(out.text().contains("LAWYER_EDITED"), "Must localize leaked LAWYER_EDITED enum");
+        assertFalse(out.text().contains("NEEDS_CHECK"), "Must localize leaked NEEDS_CHECK enum");
+        assertTrue(out.text().contains("律师已修改"));
+        assertTrue(out.text().contains("[[cell:tbl1:101:q1|CJ-CG-2019-001.docx · 控制权变更]]"), "Must preserve valid citation token intact");
+    }
 }

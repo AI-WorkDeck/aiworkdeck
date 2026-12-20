@@ -824,13 +824,22 @@
     const allNew = (fileList || []).filter((f) => f && f.id != null && !have.has(String(f.id)));
     const scope = table.meta && table.meta.syncScope;
     let scoped = allNew;
-    if (scope && !scope.all && Array.isArray(scope.folders) && scope.folders.length) {
-      const allowed = new Set(scope.folders);
-      scoped = allNew.filter((f) => {
-        const parts = String(f.path || '').split('/');
-        const top = parts.length > 1 ? parts[0] : '';
-        return allowed.has(top);
-      });
+    if (scope && !scope.all) {
+      if (Array.isArray(scope.excludedFolders)) {
+        const excluded = new Set(scope.excludedFolders);
+        scoped = allNew.filter((f) => {
+          const parts = String(f.path || '').split('/');
+          const top = parts.length > 1 ? parts[0] : '';
+          return !excluded.has(top);
+        });
+      } else if (Array.isArray(scope.folders) && scope.folders.length) {
+        const allowed = new Set(scope.folders);
+        scoped = allNew.filter((f) => {
+          const parts = String(f.path || '').split('/');
+          const top = parts.length > 1 ? parts[0] : '';
+          return allowed.has(top);
+        });
+      }
     }
     return {
       newFiles: scoped,

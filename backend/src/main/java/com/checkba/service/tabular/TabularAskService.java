@@ -370,7 +370,52 @@ public class TabularAskService {
             }
         }
         m.appendTail(sb);
-        return new ValidationOutput(sb.toString(), List.copyOf(unique.values()), stripped);
+        String sanitized = sanitizeLeakedInternalTokens(sb.toString());
+        return new ValidationOutput(sanitized, List.copyOf(unique.values()), stripped);
+    }
+
+    private static final Pattern LEAKED_FILE_ID_PAREN = Pattern.compile("[（(]\\s*fileId\\s*=\\s*\\d+\\s*[）)]", Pattern.CASE_INSENSITIVE);
+    private static final Pattern LEAKED_COL_ID_PAREN = Pattern.compile("[（(]\\s*q\\d{1,3}\\s*[）)]");
+
+    /**
+     * 清理模型偶发泄漏到正文的内部工程字段（如 (fileId=527)、(q7)、LAWYER_EDITED、NEEDS_CHECK），
+     * 仅作用于 [[cell:...]] 格级引用之外的正文片段，绝不破坏合法引用标记（dev-board#2569）。
+     */
+    static String sanitizeLeakedInternalTokens(String text) {
+        if (text == null || text.isEmpty()) return "";
+        boolean hasCjk = text.codePoints().anyMatch(cp -> cp >= 0x4E00 && cp <= 0x9FFF);
+        Matcher m = CELL_CITATION_PATTERN.matcher(text);
+        StringBuilder out = new StringBuilder(text.length());
+        int last = 0;
+        while (m.find()) {
+            if (m.start() > last) {
+                out.append(sanitizeProseChunk(text.substring(last, m.start()), hasCjk));
+            }
+            out.append(m.group(0));
+            last = m.end();
+        }
+        if (last < text.length()) {
+            out.append(sanitizeProseChunk(text.substring(last), hasCjk));
+        }
+        return out.toString();
+    }
+
+    private static String sanitizeProseChunk(String chunk, boolean hasCjk) {
+        String s = LEAKED_FILE_ID_PAREN.matcher(chunk).replaceAll("");
+        s = LEAKED_COL_ID_PAREN.matcher(s).replaceAll("");
+        String editedLbl = hasCjk ? "律师已修改" : "lawyer edited";
+        String checkLbl = hasCjk ? "需核对" : "needs review";
+        s = s.replace("（LAWYER_EDITED）", hasCjk ? "（" + editedLbl + "）" : "(" + editedLbl + ")")
+             .replace("(LAWYER_EDITED)", hasCjk ? "（" + editedLbl + "）" : "(" + editedLbl + ")")
+             .replace("LAWYER_EDITED", editedLbl)
+             .replace("（NEEDS_CHECK）", hasCjk ? "（" + checkLbl + "）" : "(" + checkLbl + ")")
+             .replace("(NEEDS_CHECK)", hasCjk ? "（" + checkLbl + "）" : "(" + checkLbl + ")")
+             .replace("NEEDS_CHECK", checkLbl)
+             .replace("（RED FLAG）", "")
+             .replace("(RED FLAG)", "")
+             .replace("（RED_FLAG）", "")
+             .replace("(RED_FLAG)", "");
+        return s;
     }
 
     static String appendCoverageDisclosureIfNeeded(String answer, TabularTableSnapshot.CoverageAudit cov, boolean english) {
@@ -501,7 +546,7 @@ public class TabularAskService {
                        [[cell:%s:<fileId>:<colId>|<FileName> · <ColumnTitle>]]
                        Use ONLY exact fileId and colId values from the table.
                     4. State coverage honestly in your opening line (e.g., total files, readable count, and any unreadable/partial/pending files so none are silently omitted).
-                    5. Be concise, well-structured (bullet points or compact Markdown table), and lawyer-ready.
+                    5. Be concise, well-structured (bullet points or compact Markdown table), and lawyer-ready. NEVER expose raw internal IDs or status enums in visible prose (no "fileId=123", no "(q7)", no "LAWYER_EDITED" / "NEEDS_CHECK" / "RED_FLAG"); keep IDs strictly inside [[cell:...]] citation tags.
                     """.formatted(tableId);
         }
         return """
@@ -513,7 +558,7 @@ public class TabularAskService {
                    [[cell:%s:<fileId>:<colId>|<文件名> · <列名>]]
                    其中的 fileId 与 colId 必须与数据中的精确一致。
                 4. 回答开头必须如实交代覆盖范围（活跃文件总数、已完整读取数，以及任何不可读/部分读取/尚未读取的文件数，绝不静默漏掉未读文件）。
-                5. 结构清晰、说人话、直接给律师可用结论（要点或简洁表格），不要输出技术实现说明。
+                5. 结构清晰、说人话、直接给律师可用结论（要点或简洁表格），严禁在正文或表格单元格中输出任何内部编号或英文枚举（不得出现 fileId=xxx、(q7)、LAWYER_EDITED、NEEDS_CHECK、RED_FLAG 等字样，请改用「律师已修改」「需核对」「高风险红旗」等自然法律中文；ID 仅放在 [[cell:...]] 引用标记内）。
                 """.formatted(tableId);
     }
 
