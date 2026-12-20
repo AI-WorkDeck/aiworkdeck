@@ -1883,7 +1883,7 @@ $gray-light: var(--awd-surface-3);
     font-size: var(--awd-font-size-body);
     font-weight: 600;
     padding: 4px 12px;
-    border-radius: 8px;
+    border-radius: var(--awd-radius-md);
     cursor: pointer;
 
     &:hover {

@@ -327,7 +327,7 @@ export default {
   position: fixed;
   inset: 0;
   z-index: 950;
-  background: rgba(15, 23, 20, 0.42);
+  background: var(--awd-scrim, rgba(15, 23, 20, 0.42));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -340,8 +340,8 @@ export default {
   max-height: 86vh;
   background: var(--awd-surface);
   border: 1px solid var(--awd-border);
-  border-radius: 12px;
-  box-shadow: var(--awd-shadow-lg, 0 18px 40px rgba(0, 0, 0, 0.18));
+  border-radius: var(--awd-radius-lg);
+  box-shadow: var(--awd-shadow-lg);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -357,7 +357,7 @@ export default {
 }
 
 .sm-title {
-  font-size: 15px;
+  font-size: var(--awd-font-size-subtitle);
   font-weight: 600;
   color: var(--awd-text);
 }
@@ -365,16 +365,16 @@ export default {
 .sm-close {
   background: transparent;
   border: none;
-  color: var(--awd-text-muted);
-  font-size: 20px;
+  color: var(--awd-text-3);
+  font-size: var(--awd-font-size-title);
   line-height: 1;
   cursor: pointer;
   padding: 2px 6px;
-  border-radius: 6px;
+  border-radius: var(--awd-radius-sm);
 
   &:hover {
     color: var(--awd-text);
-    background: var(--awd-surface-subtle);
+    background: var(--awd-surface-2);
   }
 }
 
@@ -387,10 +387,10 @@ export default {
 .sm-mode-btn {
   background: transparent;
   border: 1px solid var(--awd-border);
-  color: var(--awd-text-secondary);
-  font-size: 12px;
+  color: var(--awd-text-2);
+  font-size: var(--awd-font-size-meta);
   padding: 5px 12px;
-  border-radius: 7px;
+  border-radius: var(--awd-radius-sm);
   cursor: pointer;
 
   &.active {
@@ -411,15 +411,15 @@ export default {
 
 .sm-drop {
   border: 1.5px dashed var(--awd-border);
-  border-radius: 10px;
+  border-radius: var(--awd-radius-md);
   padding: 24px 16px;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 6px;
   cursor: pointer;
-  background: var(--awd-surface-subtle);
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  background: var(--awd-surface-2);
+  transition: border-color var(--awd-dur-fast, 150ms) ease, background-color var(--awd-dur-fast, 150ms) ease;
 
   &:hover,
   &.dragging {
@@ -439,15 +439,15 @@ export default {
 }
 
 .sm-drop-primary {
-  font-size: 13px;
+  font-size: var(--awd-font-size-body);
   font-weight: 500;
   color: var(--awd-text);
   text-align: center;
 }
 
 .sm-drop-hint {
-  font-size: 12px;
-  color: var(--awd-text-muted);
+  font-size: var(--awd-font-size-meta);
+  color: var(--awd-text-3);
   text-align: center;
 }
 
@@ -463,11 +463,11 @@ export default {
   padding: 10px 12px;
   box-sizing: border-box;
   border: 1px solid var(--awd-border);
-  border-radius: 8px;
-  background: var(--awd-surface-subtle);
+  border-radius: var(--awd-radius-md);
+  background: var(--awd-surface-2);
   color: var(--awd-text);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px;
+  font-family: var(--awd-font-mono);
+  font-size: var(--awd-font-size-meta);
   line-height: 1.5;
   direction: ltr;
   unicode-bidi: isolate;
@@ -479,24 +479,24 @@ export default {
 }
 
 .sm-status {
-  font-size: 12px;
-  color: var(--awd-text-secondary);
+  font-size: var(--awd-font-size-meta);
+  color: var(--awd-text-2);
 }
 
 .sm-error {
-  font-size: 12px;
-  color: var(--awd-danger, #b42318);
+  font-size: var(--awd-font-size-meta);
+  color: var(--awd-danger);
   padding: 8px 10px;
-  border-radius: 8px;
-  background: rgba(180, 35, 24, 0.08);
+  border-radius: var(--awd-radius-md);
+  background: var(--awd-danger-soft);
 }
 
 .sm-warn {
-  font-size: 12px;
-  color: var(--awd-warning-text, #92400e);
+  font-size: var(--awd-font-size-meta);
+  color: var(--awd-gold-text);
   padding: 8px 10px;
-  border-radius: 8px;
-  background: rgba(217, 119, 6, 0.1);
+  border-radius: var(--awd-radius-md);
+  background: var(--awd-gold-soft);
 }
 
 .sm-preview {
@@ -515,28 +515,28 @@ export default {
 }
 
 .sm-preview-name {
-  font-size: 14px;
+  font-size: var(--awd-font-size-body);
   font-weight: 600;
   color: var(--awd-text);
 }
 
 .sm-preview-ver {
-  font-size: 12px;
-  color: var(--awd-text-muted);
+  font-size: var(--awd-font-size-meta);
+  color: var(--awd-text-3);
 }
 
 .sm-preview-badge {
-  font-size: 11px;
+  font-size: var(--awd-font-size-micro);
   padding: 1px 7px;
-  border-radius: 999px;
+  border-radius: var(--awd-radius-pill);
   background: var(--awd-accent-soft);
   color: var(--awd-accent-text);
 }
 
 .sm-preview-desc {
-  font-size: 12px;
+  font-size: var(--awd-font-size-meta);
   line-height: 1.5;
-  color: var(--awd-text-secondary);
+  color: var(--awd-text-2);
 }
 
 .sm-meta-grid {
@@ -548,11 +548,11 @@ export default {
 .sm-meta-row {
   display: flex;
   gap: 10px;
-  font-size: 12px;
+  font-size: var(--awd-font-size-meta);
 }
 
 .sm-meta-k {
-  color: var(--awd-text-muted);
+  color: var(--awd-text-3);
   min-width: 72px;
   flex-shrink: 0;
 }
@@ -562,7 +562,7 @@ export default {
   word-break: break-word;
 
   &.mono {
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: var(--awd-font-mono);
     direction: ltr;
     unicode-bidi: isolate;
   }
@@ -579,12 +579,12 @@ export default {
 .sm-check {
   width: 16px;
   height: 16px;
-  border-radius: 4px;
+  border-radius: var(--awd-radius-xs);
   border: 1.5px solid var(--awd-border);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
+  font-size: var(--awd-font-size-micro);
   color: var(--awd-text-on-accent);
 
   &.on {
@@ -594,7 +594,7 @@ export default {
 }
 
 .sm-overwrite-text {
-  font-size: 12px;
+  font-size: var(--awd-font-size-meta);
   color: var(--awd-text);
 }
 
@@ -605,12 +605,12 @@ export default {
   gap: 12px;
   padding: 12px 20px;
   border-top: 1px solid var(--awd-border);
-  background: var(--awd-surface-subtle);
+  background: var(--awd-surface-2);
 }
 
 .sm-safety-note {
-  font-size: 11px;
-  color: var(--awd-text-muted);
+  font-size: var(--awd-font-size-micro);
+  color: var(--awd-text-3);
   flex: 1;
 }
 
@@ -622,8 +622,8 @@ export default {
 
 .sm-btn {
   padding: 6px 14px;
-  border-radius: 8px;
-  font-size: 12px;
+  border-radius: var(--awd-radius-md);
+  font-size: var(--awd-font-size-meta);
   font-weight: 500;
   border: 1px solid var(--awd-border);
   background: var(--awd-surface);

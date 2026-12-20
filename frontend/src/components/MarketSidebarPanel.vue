@@ -1278,7 +1278,7 @@ export default {
     font-size: var(--awd-panel-fs-meta);
     font-weight: 600;
     padding: 2px 8px;
-    border-radius: 6px;
+    border-radius: var(--awd-radius-sm);
     cursor: pointer;
     line-height: 1.5;
 
