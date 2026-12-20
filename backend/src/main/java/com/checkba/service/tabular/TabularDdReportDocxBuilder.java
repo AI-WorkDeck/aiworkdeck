@@ -132,6 +132,12 @@ public final class TabularDdReportDocxBuilder {
             }
         }
 
+        if (afterTable) {
+            // OOXML 要求节尾表格后存在一个段落；显式给 1pt 零间距空段，避免 Word/LibreOffice 合成默认段落并溢出空白尾页
+            sb.append("<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"20\" w:lineRule=\"exact\"/>")
+                    .append("<w:rPr><w:sz w:val=\"2\"/><w:szCs w:val=\"2\"/></w:rPr></w:pPr></w:p>");
+        }
+
         sb.append("<w:sectPr>")
                 .append("<w:footerReference w:type=\"default\" r:id=\"rId2\"/>")
                 .append("<w:pgSz w:w=\"11906\" w:h=\"16838\"/>")

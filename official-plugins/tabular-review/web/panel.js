@@ -782,16 +782,26 @@
     const cc = curCell(); if (!cc) return;
     const k = M.cellKey(cc.r.fileId, cc.c.id);
     const prev = S.T.rv.get(k);
+    const oldFlag = M.cellFlag ? M.cellFlag(prev) : (prev && prev.flag) || null;
     const next = Object.assign({}, prev || {});
-    if (!flag || flag === 'none' || next.flag === flag) {
+    delete next.risk;
+    if (!flag || flag === 'none' || oldFlag === flag) {
       delete next.flag;
       delete next.flagReason;
     } else {
       next.flag = flag;
       delete next.flagReason;
     }
-    const meaningful = next.state || next.flag || next.locked || next.risk || next.batchValue != null || next.batchShort != null;
-    writeRv(k, meaningful ? next : null);
+    const newFlag = next.flag || null;
+    const tid = S.T && S.T.id;
+    const fileId = cc.r.fileId; const colId = cc.c.id;
+    const meaningful = next.state || next.flag || next.locked || next.batchValue != null || next.batchShort != null;
+    const p = writeRv(k, meaningful ? next : null);
+    if ((oldFlag || 'none') !== (newFlag || 'none')) {
+      p.then((ok) => {
+        if (ok) recordAuditSafe(fileId, colId, 'RISK_FLAG_CHANGED', oldFlag || 'none', newFlag || 'none', null, tid);
+      });
+    }
     renderSide();
   }
   function toggleCellLock() {
@@ -2098,13 +2108,12 @@
     const age = filled ? performance.now() - filled : 1e9;
     const box = h('div', { class: age < 140 ? 'fill-in' : '', style: age < 140 ? { 'animation-delay': '-' + Math.round(age) + 'ms' } : null }, inner);
     const cm = S.collabOk ? S.commentCounts.get(k) : null;
-    const risk = M.riskOf(info.rv);
-    const metaIcons = (cm && cm.total > 0) || risk
+    const hasCm = !!(cm && cm.total > 0);
+    const metaIcons = hasCm
       ? h('span', { class: 'cell-meta', attrs: { 'aria-hidden': 'true' } },
-        risk ? h('span', { class: 'risk-dot ' + risk, title: t('panel.risk.' + risk) }) : null,
-        cm && cm.total > 0 ? h('span', { class: 'cm-badge', title: t('panel.comments.countTip', { n: cm.total }) }, ic('comment', 'sm'), String(cm.open || cm.total)) : null)
+        h('span', { class: 'cm-badge', title: t('panel.comments.countTip', { n: cm.total }) }, ic('comment', 'sm'), String(cm.open || cm.total)))
       : null;
-    return h('td', { class: [cls, flagCls, dim ? 'c-dim' : '', sel ? 'sel' : ''].filter(Boolean).join(' '), data: { cell: row.fileId + '|' + col.id } },
+    return h('td', { class: [cls, flagCls, hasCm ? 'has-cm' : '', dim ? 'c-dim' : '', sel ? 'sel' : ''].filter(Boolean).join(' '), data: { cell: row.fileId + '|' + col.id } },
       h('button', { class: 'cell', data: { cell: row.fileId + '|' + col.id }, attrs: { tabindex: '-1', 'aria-label': col.title } }, box, metaIcons));
   }
   function cellBody(d, col, info) {
@@ -2245,10 +2254,8 @@
             : info.cat === 'check' && !(c.type === 'yesno' && d.short === 'check' && !d.mismatch) ? h('span', { class: 'tag warn', text: d.mismatch ? t('panel.tag.mismatch') : t('panel.cc.check') }) : null;
       const big = d.mismatch && !d.edited ? d.why : (c.type === 'yesno' && d.short === 'check' && !d.edited ? t('panel.cc.check') : d.text);
       const expLocked = M.isExplicitLocked(info.rv);
-      const risk = M.riskOf(info.rv);
       body.push(h('div', { class: 'ans' }, h('span', { class: 'big' + (d.silent && !d.edited ? ' none' : ''), text: big || '—' }), tag,
-        expLocked ? h('span', { class: 'tag mute' }, ic('lock', 'sm'), ' ', t('panel.lock.locked')) : null,
-        risk ? h('span', { class: 'tag risk-' + risk, text: t('panel.risk.' + risk) }) : null));
+        expLocked ? h('span', { class: 'tag mute' }, ic('lock', 'sm'), ' ', t('panel.lock.locked')) : null));
       if (expLocked) body.push(h('div', { class: 'lock-bar' }, ic('lock', 'sm'), h('span', { text: t('panel.lock.lockedHint') })));
       if (info.reconfirm) body.push(h('div', { class: 'ans-edit-was', text: t('panel.side.reconfirm') }));
       const why = d.mismatch && !d.edited ? '' : d.why;
@@ -2256,24 +2263,16 @@
       if (info.cat === 'check' && d.check) body.push(h('div', { class: 'ans-why ans-check', text: d.check }));
       if (d.edited && cell) body.push(h('div', { class: 'ans-edit-was', text: t('panel.side.aiWas', { v: M.display(cell, c, null, t).text || '—' }) }));
       if (d.batchEdited && cell) body.push(h('div', { class: 'ans-edit-was', text: t('panel.side.aiWas', { v: M.display(cell, c, null, t).text || '—' }) }));
-      // 风险旗标快捷行（红/黄/绿/清除）
+      // 统一风险旗标与锁定控制行（避免重复的旗标+风险下拉控件）
+      const lockBtn = (S.collabOk && S.canWrite && !S.editing)
+        ? h('button', { class: 'btn xs lock-push' + (expLocked ? ' on' : ''), data: { act: 'toggleLock' } }, ic(expLocked ? 'unlock' : 'lock', 'sm'), t(expLocked ? 'panel.lock.unlock' : 'panel.lock.lock'))
+        : null;
       body.push(h('div', { class: 'flag-row' },
         M.FLAGS.map((fk) => h('button', { class: 'flag-btn ' + fk + (info.flag === fk ? ' on' : ''), data: { setflag: fk }, attrs: { 'aria-pressed': String(info.flag === fk) } },
           h('i', { class: 'fdot ' + fk }), t('panel.flag.' + fk))),
-        info.flag ? h('button', { class: 'btn xs ghost', data: { setflag: 'none' }, text: t('panel.flag.clear') }) : null));
+        info.flag ? h('button', { class: 'btn xs ghost', data: { setflag: 'none' }, text: t('panel.flag.clear') }) : null,
+        lockBtn));
       if (info.flagReason) body.push(h('div', { class: 'flag-note', text: info.flagReason }));
-      if (S.collabOk && S.canWrite && !S.editing) {
-        const riskSel = h('select', { class: 'sel xs', attrs: { id: 'cell-risk', 'aria-label': t('panel.risk.label') }, data: { cellrisk: '1' } },
-          ['none', 'low', 'medium', 'high'].map((rk) => {
-            const opt = h('option', { attrs: { value: rk }, text: t('panel.risk.' + rk) });
-            if ((risk || 'none') === rk) opt.selected = true;
-            return opt;
-          }));
-        body.push(h('div', { class: 'cell-ctl' },
-          h('button', { class: 'btn xs' + (expLocked ? ' on' : ''), data: { act: 'toggleLock' } }, ic(expLocked ? 'unlock' : 'lock', 'sm'), t(expLocked ? 'panel.lock.unlock' : 'panel.lock.lock')),
-          h('span', { class: 'lbl', text: t('panel.risk.label') }),
-          riskSel));
-      }
       if (S.editing && !expLocked) body.push(editBox(cc));
       const quotes = (cell && cell.quotes) || [];
       const old = M.oldQuotes(cell);
@@ -2358,13 +2357,29 @@
       body.push(h('p', { class: 'src-none', text: t('panel.audit.empty') }));
     } else {
       const list = h('div', { class: 'au-list' });
+      const formatAuditVal = (evType, v) => {
+        if (v == null || v === '') return '';
+        const s = String(v).trim();
+        if (evType === 'RISK_FLAG_CHANGED') {
+          if (s === 'red' || s === 'high') return t('panel.flag.red');
+          if (s === 'amber' || s === 'medium') return t('panel.flag.amber');
+          if (s === 'green' || s === 'low') return t('panel.flag.green');
+          if (s === 'none') return t('panel.risk.none');
+        }
+        return s;
+      };
       entry.list.forEach((ev) => {
         const isAi = ev.actorType === 'AI';
-        const diff = (ev.oldValue || ev.newValue)
+        const hideLockTokens = (ev.eventType === 'CELL_LOCKED' || ev.eventType === 'CELL_UNLOCKED')
+          && (ev.oldValue === 'locked' || ev.oldValue === 'unlocked')
+          && (ev.newValue === 'locked' || ev.newValue === 'unlocked');
+        const oldTxt = hideLockTokens ? '' : formatAuditVal(ev.eventType, ev.oldValue);
+        const newTxt = hideLockTokens ? '' : formatAuditVal(ev.eventType, ev.newValue);
+        const diff = (oldTxt || newTxt)
           ? h('div', { class: 'au-diff' },
-            ev.oldValue ? h('span', { class: 'au-old', text: ev.oldValue }) : null,
-            ev.oldValue && ev.newValue ? h('span', { text: '→ ' }) : null,
-            ev.newValue ? h('span', { class: 'au-new', text: ev.newValue }) : null)
+            oldTxt ? h('span', { class: 'au-old', text: oldTxt }) : null,
+            oldTxt && newTxt ? h('span', { text: ' → ' }) : null,
+            newTxt ? h('span', { class: 'au-new', text: newTxt }) : null)
           : null;
         list.appendChild(h('div', { class: 'au-item' },
           h('span', { class: 'au-dot' + (isAi ? ' ai' : '') }),
@@ -2483,7 +2498,8 @@
       if (c.after) para.append(c.after + (c.cutAfter ? '…' : ''));
     } else para.append(h('mark', { text: pdf ? M.joinBreaks(q.text || loc.quote || '') : q.text || loc.quote || '' }));
     return h('div', { class: 'src' + (struck ? ' old' : '') },
-      h('div', { class: 'src-where' }, label ? h('b', { text: label }) : null, whereFull ? (label ? h('span', { class: 'ltr', text: whereFull }) : h('b', { class: 'ltr', text: whereFull })) : null,
+      label ? h('div', { class: 'src-label', text: label }) : null,
+      h('div', { class: 'src-where' }, whereFull ? h('b', { class: 'ltr', text: whereFull }) : null,
         h('button', { class: 'open', data: { open: key }, text: t('panel.side.open') })),
       para);
   }
@@ -2633,20 +2649,87 @@
     if (last < str.length) parent.append(str.slice(last));
   }
 
+  function splitPipeRow(line) {
+    let s = String(line || '').trim();
+    if (s.startsWith('|')) s = s.slice(1);
+    if (s.endsWith('|')) s = s.slice(0, -1);
+    const cells = [];
+    let cur = '';
+    let inBracket = 0;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (ch === '[' && s[i + 1] === '[') { inBracket++; cur += '[['; i++; continue; }
+      if (ch === ']' && s[i + 1] === ']' && inBracket > 0) { inBracket--; cur += ']]'; i++; continue; }
+      if (ch === '|' && inBracket === 0) { cells.push(cur.trim()); cur = ''; continue; }
+      cur += ch;
+    }
+    cells.push(cur.trim());
+    return cells;
+  }
+
+  function isPipeSep(line) {
+    const s = String(line || '').trim();
+    return /^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?$/.test(s);
+  }
+
   function renderCitedAnswer(text) {
     const out = [];
-    String(text || '').split(/\n{2,}/).forEach((para) => {
-      const trimmed = para.trim();
-      if (!trimmed) return;
-      const isQuote = trimmed.startsWith('>');
-      const clean = trimmed
-        .split('\n')
-        .map((ln) => ln.replace(/^#{1,4}\s+/, '').replace(/^>\s?/, ''))
-        .join('\n');
+    const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+    let i = 0;
+    let buf = [];
+    const flushBuf = () => {
+      if (!buf.length) return;
+      const joined = buf.join('\n').trim();
+      buf = [];
+      if (!joined) return;
+      const isQuote = joined.startsWith('>');
+      const clean = joined.split('\n').map((ln) => ln.replace(/^>\s?/, '')).join('\n');
       const p = h('p', { class: isQuote ? 'ask-para ask-note' : 'ask-para' });
       appendInlineWithCites(p, clean);
       out.push(p);
-    });
+    };
+    while (i < lines.length) {
+      const raw = lines[i];
+      const tr = raw.trim();
+      if (!tr) { flushBuf(); i++; continue; }
+      if (/^(?:[-*_]){3,}$/.test(tr)) {
+        flushBuf();
+        out.push(h('hr', { class: 'ask-hr' }));
+        i++; continue;
+      }
+      if (/^#{1,4}\s+/.test(tr)) {
+        flushBuf();
+        const hd = h('div', { class: 'ask-h' });
+        appendInlineWithCites(hd, tr.replace(/^#{1,4}\s+/, ''));
+        out.push(hd);
+        i++; continue;
+      }
+      if (tr.includes('|') && i + 1 < lines.length && isPipeSep(lines[i + 1])) {
+        flushBuf();
+        const headers = splitPipeRow(raw);
+        i += 2;
+        const bodyRows = [];
+        while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
+          bodyRows.push(splitPipeRow(lines[i]));
+          i++;
+        }
+        const thead = h('thead', null, h('tr', null, headers.map((hc) => {
+          const th = h('th');
+          appendInlineWithCites(th, hc);
+          return th;
+        })));
+        const tbody = h('tbody', null, bodyRows.map((row) => h('tr', null, headers.map((_, ci) => {
+          const td = h('td');
+          appendInlineWithCites(td, row[ci] || '');
+          return td;
+        }))));
+        out.push(h('div', { class: 'ask-tbl-wrap' }, h('table', { class: 'ask-tbl' }, thead, tbody)));
+        continue;
+      }
+      buf.push(raw);
+      i++;
+    }
+    flushBuf();
     return out;
   }
 

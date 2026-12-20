@@ -106,11 +106,12 @@ test('Track C 2: 格子评论（发表/回复/解决）、显式锁定防编辑�
   )
   assert.ok(withComments.comments && withComments.comments.length === 3, 'Header + 2 comments in exported comments sheet')
 
-  // Switch back to Details, set Risk flag = high, edit answer, and Lock cell
+  // Switch back to Details, set unified Risk Flag = red, and Lock cell (no redundant #cell-risk dropdown)
   p.q('[data-celltab="details"]').click(); await tick()
-  const riskSel = p.q('#cell-risk')
-  riskSel.value = 'high'; riskSel.dispatchEvent(new p.w.Event('change', { bubbles: true })); await tick(30)
-  assert.ok(p.q('td[data-cell="11|coc"] .risk-dot.high'))
+  assert.equal(p.q('#cell-risk'), null, 'Duplicate #cell-risk dropdown must not coexist with unified flag buttons')
+  assert.ok(p.q('td[data-cell="11|coc"]').classList.contains('has-cm'), 'Commented cell must reserve padding via has-cm class')
+  p.q('[data-setflag="red"]').click(); await tick(30)
+  assert.ok(p.q('td[data-cell="11|coc"]').classList.contains('f-red'))
 
   p.q('[data-act="toggleLock"]').click(); await tick(30)
   assert.equal(M.isExplicitLocked(p.state().T.rv.get('11:coc')), true)
@@ -134,12 +135,14 @@ test('Track C 2: 格子评论（发表/回复/解决）、显式锁定防编辑�
   const multiPlan = M.runPlan(M.columnTargets('coc', runCtx).concat(M.columnTargets('term', runCtx)), runCtx)
   assert.ok(multiPlan.skip.some(([f, c]) => f === '11' && c === 'coc'), 'Multi-column run must put explicitly locked cell in skip')
 
-  // Switch to Activity Log tab and verify recorded timeline events
+  // Switch to Activity Log tab and verify recorded timeline events (localized, no raw unlocked/locked tokens)
   p.q('[data-celltab="audit"]').click(); await tick(30)
   const auditText = p.q('.au-list').textContent
   assert.match(auditText, /锁定格子/)
   assert.match(auditText, /风险标记变更/)
+  assert.match(auditText, /红旗/)
   assert.match(auditText, /新增评论/)
+  assert.ok(!auditText.includes('unlocked'), 'Audit timeline must not leak raw English unlocked token in Chinese UI')
 
   // Unlock restores Edit button
   p.q('[data-celltab="details"]').click(); await tick()

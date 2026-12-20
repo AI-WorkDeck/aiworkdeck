@@ -96,7 +96,7 @@ test('panel: Ask Over the Table click-to-cell citation, Batch Preview/Apply/Undo
       return {
         tableId,
         tableName: '重大合同审阅',
-        answer: '找到 1 份需同意合同：[[cell:' + tableId + ':101:q1|A.docx · 控制权变更]]。',
+        answer: '### 核查结论\n\n---\n\n| 序号 | 合同 | 结论 |\n| :--- | :--- | :--- |\n| 1 | A.docx | 需书面同意 [[cell:' + tableId + ':101:q1|A.docx · 控制权变更]] |',
         citations: [{ tableId, fileId: '101', colId: 'q1', fileName: 'A.docx', colTitle: '控制权变更' }],
         coverage: { totalFiles: 2, readableFiles: 2, unreadableFiles: 0, failedFiles: 0, missingFiles: 0, queuedFiles: 0 }
       }
@@ -143,6 +143,9 @@ test('panel: Ask Over the Table click-to-cell citation, Batch Preview/Apply/Undo
     const citeBtn = p.q('.cite-pill')
     assert.ok(citeBtn, 'Clickable cell citation pill should render')
     assert.equal(citeBtn.textContent, 'A.docx · 控制权变更')
+    assert.ok(p.q('table.ask-tbl'), 'Markdown pipe table in Ask answer must render as structured HTML table')
+    assert.ok(p.q('hr.ask-hr'), 'Markdown horizontal rule in Ask answer must render as <hr>')
+    assert.ok(!p.q('.ask-res').textContent.includes(':---'), 'Ask answer must never expose raw markdown separator pipes')
     citeBtn.click()
     await tick()
 
