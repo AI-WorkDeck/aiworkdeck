@@ -304,6 +304,7 @@
   "panel.drl.apply": "Tambahkan {n} kolom terpilih",
   "panel.drl.btn": "Impor daftar DRL",
   "panel.drl.empty": "Tidak ada pertanyaan peninjauan yang dapat diekstrak. Coba berkas lain atau tambahkan secara manual.",
+  "panel.drl.needTableColumnsYaml": "“{name}” mendefinisikan kolomnya di file pendamping table-columns.yaml. Unggah table-columns.yaml atau pilih SKILL.md dan table-columns.yaml bersamaan.",
   "panel.drl.parse": "Ekstrak kolom",
   "panel.drl.parsing": "Mengekstrak kolom peninjauan…",
   "panel.drl.pickFile": "Pilih daftar periksa di proyek",

@@ -503,13 +503,19 @@ public class SkillRegistry {
     }
 
     /**
-     * 解析一个 skill 目录（skill.yml + prompt 模板）。
-     * @return 解析后的定义；skill.yml 缺失或必填字段缺失返回 null（记录日志）
+     * 解析一个 skill 目录（skill.yml + prompt 模板；若无 skill.yml 但存在 SKILL.md，按开放标准安全解析）。
+     * @return 解析后的定义；skill.yml 与 SKILL.md 均缺失或必填字段缺失返回 null（记录日志）
      */
     SkillDefinition parseSkillDir(File skillDir) throws Exception {
         File yml = new File(skillDir, "skill.yml");
         if (!yml.isFile()) {
-            log.warn("No skill.yml in {}, skip", skillDir);
+            File skillMd = new File(skillDir, "SKILL.md");
+            if (skillMd.isFile()) {
+                SkillMarkdownPackageService mdService = new SkillMarkdownPackageService(properties, this);
+                var parsed = mdService.parseDirectory(skillDir.toPath());
+                return mdService.toSkillDefinition(parsed);
+            }
+            log.warn("No skill.yml or SKILL.md in {}, skip", skillDir);
             return null;
         }
         Map<String, Object> raw;
@@ -558,6 +564,11 @@ public class SkillRegistry {
             skill.setAuthoredLocally(authoredLocally);
         }
         skill.setCreatedAt(asString(raw.get("created_at")));
+        skill.setImportedFormat(asString(raw.get("imported_format")));
+        skill.setProvenance(asString(raw.get("provenance")));
+        if (raw.get("tabular_column_count") instanceof Number n) {
+            skill.setTabularColumnCount(Math.max(0, n.intValue()));
+        }
         Boolean builtinWorkflow = asBoolean(raw.get("builtin_workflow"));
         if (builtinWorkflow != null) {
             skill.setBuiltinWorkflow(builtinWorkflow);

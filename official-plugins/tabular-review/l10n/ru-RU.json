@@ -304,6 +304,7 @@
   "panel.drl.apply": "Добавить выбранные ({n})",
   "panel.drl.btn": "Импорт списка DRL",
   "panel.drl.empty": "Не удалось извлечь вопросы из списка. Выберите другой файл или добавьте вручную.",
+  "panel.drl.needTableColumnsYaml": "«{name}» определяет столбцы в сопутствующем файле table-columns.yaml. Загрузите table-columns.yaml или выберите SKILL.md и table-columns.yaml вместе.",
   "panel.drl.parse": "Извлечь столбцы",
   "panel.drl.parsing": "Извлечение столбцов проверки…",
   "panel.drl.pickFile": "Выберите чек-лист из проекта",

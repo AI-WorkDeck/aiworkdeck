@@ -95,7 +95,10 @@
 
           <view class="builtin-workflow-banner">
             <text>{{ $t('market.builtinWorkflowsMarketNotice') }}</text>
-            <text class="builtin-workflow-banner-link" @tap="openBuiltinWorkflowSettings">{{ $t('chat.builtinWorkflowsAdvancedBtn') }}</text>
+            <view class="builtin-workflow-banner-actions">
+              <text class="builtin-workflow-banner-link" @tap="openBuiltinWorkflowSettings">{{ $t('chat.builtinWorkflowsAdvancedBtn') }}</text>
+              <component :is="'button'" type="button" class="import-skillmd-btn" @click="showSkillMdImport = true">{{ $t('market.importSkillMdBtn') }}</component>
+            </view>
           </view>
 
           <view v-if="marketError" class="empty">
@@ -315,7 +318,10 @@
           </view>
           <view class="builtin-workflow-banner">
             <text>{{ $t('market.builtinWorkflowsMarketNotice') }}</text>
-            <text class="builtin-workflow-banner-link" @tap="openBuiltinWorkflowSettings">{{ $t('chat.builtinWorkflowsAdvancedBtn') }}</text>
+            <view class="builtin-workflow-banner-actions">
+              <text class="builtin-workflow-banner-link" @tap="openBuiltinWorkflowSettings">{{ $t('chat.builtinWorkflowsAdvancedBtn') }}</text>
+              <component :is="'button'" type="button" class="import-skillmd-btn" @click="showSkillMdImport = true">{{ $t('market.importSkillMdBtn') }}</component>
+            </view>
           </view>
           <view v-if="conversationSkills.length === 0" class="empty">
             <svg class="empty-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -361,6 +367,11 @@
 
       </view>
     </scroll-view>
+    <SkillMdImportModal
+      :visible="showSkillMdImport"
+      @close="showSkillMdImport = false"
+      @imported="onSkillMdImported"
+    />
   </view>
 </template>
 
@@ -368,6 +379,7 @@
 import { errorText } from '@/utils/errorToast.js'
 import { pendingToolChanges, promptToolApproval } from '@/utils/pluginToolApproval.js'
 import AwdInlineError from './AwdInlineError.vue'
+import SkillMdImportModal from './SkillMdImportModal.vue'
 import { getPlugins, setPluginEnabled, rescanPlugins, getSkills, setSkillActivation, rescanSkills, getSkillMarket, installMarketSkill, uninstallMarketSkill, getPluginMarket, installMarketPlugin, uninstallMarketPlugin, getBundledPlugins, installBundledPlugin } from '@/services/api.js'
 import { canInstall, paidState, priceLabel, purchaseUrl } from '@/utils/marketPricing.js'
 import { isChineseOnly, marketSearchMatches } from '@/utils/marketContent.js'
@@ -438,7 +450,7 @@ const TRIGGER_PREVIEW = 3
 
 export default {
   name: 'MarketPane',
-  components: { AwdSelect, AwdSwitch, McpConnectionsPanel, AwdInlineError },
+  components: { AwdSelect, AwdSwitch, McpConnectionsPanel, AwdInlineError, SkillMdImportModal },
   inject: { openWorkflowEditorTab: { default: null }, openSettingsTab: { default: null } },
   props: {
     /** true=独立页面（渲染返回按钮，返回走 uni.navigateBack）；false=嵌入 workbench 窗格 */
@@ -471,6 +483,7 @@ export default {
       loading: false,
       switching: false,
       rescanning: false,
+      showSkillMdImport: false,
     }
   },
   computed: {
@@ -544,6 +557,11 @@ export default {
         return
       }
       uni.navigateTo({ url: '/pages/admin/admin?nav=workflows' })
+    },
+    async onSkillMdImported() {
+      this.activeTab = 'installed'
+      await this.reloadAll()
+      uni.$emit('awd:market-changed')
     },
     reloadAll() {
       return Promise.all([this.loadPlugins(), this.loadSkills(), this.loadMarket(), this.loadPluginMarket()]).then((r) => {
@@ -1840,6 +1858,13 @@ $gray-light: var(--awd-surface-3);
     line-height: 1.5;
   }
 
+  .builtin-workflow-banner-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
   .builtin-workflow-banner-link {
     color: var(--awd-accent-text);
     font-weight: 600;
@@ -1848,6 +1873,21 @@ $gray-light: var(--awd-surface-3);
 
     &:hover {
       text-decoration: underline;
+    }
+  }
+
+  .import-skillmd-btn {
+    border: 1px solid var(--awd-accent);
+    background: var(--awd-surface);
+    color: var(--awd-accent-text);
+    font-size: var(--awd-font-size-body);
+    font-weight: 600;
+    padding: 4px 12px;
+    border-radius: var(--awd-radius-md);
+    cursor: pointer;
+
+    &:hover {
+      background: var(--awd-accent-soft);
     }
   }
 }

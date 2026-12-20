@@ -1,0 +1,94 @@
+# SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# 引文与事实核验（dev-board#2565）：逐项核验法律文书中的法条、判例、合同交叉引用、日期、金额与主体名称，
+# 产出结构化三态核验表（已核实 / 存在出入 / 未核实）与原文锚点；绝不编造引文或伪造核验结论。
+id: citation-hallucination-audit
+name: 引文与事实核验
+name_en: Citation & Hallucination Audit
+description: 逐项核验法律文书草稿中的法条引用、司法案例、合同内部交叉引用、日期、金额、计算结果与主体名称，对照项目底稿及已启用的法规案例检索工具，输出带精确出处的三态核验清单（已核实 / 存在出入 / 未核实），并可按需在文档中标注批注。
+description_en: Audit every statute citation, judicial case, contract cross-reference, date, monetary figure, calculation, and party name in a legal draft against local matter files and connected legal research tools, producing a three-state verification schedule (Verified / Mismatch / Unverified) with exact source anchors and optional Word comments.
+
+author: AI WorkDeck
+author_url: https://www.aiworkdeck.com
+version: 1.0.0
+license: AGPL-3.0-or-later
+category: 合规监管
+languages:
+  - zh-CN
+  - en-US
+enabled_by_default: true
+
+triggers:
+  - 引文核验
+  - 幻觉核验
+  - 核验引文
+  - 核对法条
+  - 核验案例
+  - 引文审计
+  - 事实与引文核验
+  - 检查幻觉
+  - 查证引文
+  - 核查法条引用
+  - 引文真實性
+  - 引文核查
+
+triggers_en:
+  - citation audit
+  - hallucination audit
+  - verify citations
+  - audit citations
+  - check citations
+  - citation verification
+  - verify legal citations
+  - fact and citation check
+  - check for hallucinations
+
+prompt: prompt.md
+tool_policy: passthrough
+
+allowed_tools:
+  - doc_get_document_text
+  - doc_get_outline
+  - doc_audit_structure
+  - doc_find_text
+  - doc_add_comment
+  - doc_get_comments
+  - doc_table_read
+  - doc_insert_table
+  - doc_open_file
+  - doc_list_project_files
+  - doc_link_evidence
+  - office_get_text
+  - office_get_outline
+  - office_audit_structure
+  - office_search
+  - office_add_comment
+  - office_get_comments
+  - office_table_read
+  - office_insert_table
+  - office_file
+  - extract_file_text
+  - search_project_files
+  - search_project_content
+  - review_files
+  - write_docx
+  - law_search
+  - get_law_article
+  - law_recognition
+  - case_search
+  - search_web
+  - browse_url
+  - ref_list
+  - ref_read
+
+output: |
+  1. 交付一份结构化《引文与事实核验表》（默认生成独立 .docx 核验报告落盘到项目目录，并在回答中给摘要；如用户要求在原稿标注，仅以批注提示「存在出入 / 未核实」项，不擅自改写原稿实质表述）。
+  2. 核验表固定列：序号 | 核验类别（法条/案例/交叉引用/日期与金额/主体与定义） | 文书位置与原文摘录 | 核验状态（已核实 / 存在出入 / 未核实） | 核验依据与精确出处 | 核查说明与建议动作。
+  3. 严禁编造任何法条号、案号、裁判要旨或底稿页码；工具不可用或未查到原文时一律标为「未核实」并说明核查边界。
+  4. 结尾注明：本核验清单仅供执业律师复核参考，不构成法律意见。
+
+output_en: |
+  1. Deliver a structured Citation & Fact Verification Schedule (by default save a standalone .docx report in the matter folder and provide an executive summary in chat; if the user asks to annotate the draft, add Word comments only on Mismatch/Unverified items without silently rewriting substantive text).
+  2. Fixed table columns: # | Category (Statute / Case / Cross-Reference / Date & Figure / Party & Defined Term) | Draft Location & Excerpt | Status (Verified / Mismatch / Unverified) | Exact Source Anchor | Audit Note & Suggested Action.
+  3. Never fabricate any statute article, case citation, holding, or workpaper reference; if a source cannot be retrieved or a research tool is unavailable, mark the item "Unverified" and state what remains unchecked.
+  4. End with the notice: This verification schedule is a working draft for review by a qualified lawyer and does not constitute legal advice.

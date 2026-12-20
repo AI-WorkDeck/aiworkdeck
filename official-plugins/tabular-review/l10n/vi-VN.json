@@ -304,6 +304,7 @@
   "panel.drl.apply": "Thêm {n} cột đã chọn",
   "panel.drl.btn": "Nhập danh mục DRL tạo cột",
   "panel.drl.empty": "Không trích xuất được câu hỏi rà soát từ danh mục này. Hãy chọn tệp khác hoặc thêm thủ công.",
+  "panel.drl.needTableColumnsYaml": "“{name}” định nghĩa các cột trong tệp đi kèm table-columns.yaml. Hãy tải lên table-columns.yaml hoặc chọn đồng thời cả SKILL.md và table-columns.yaml.",
   "panel.drl.parse": "Trích xuất cột",
   "panel.drl.parsing": "Đang trích xuất các cột rà soát…",
   "panel.drl.pickFile": "Chọn tệp danh mục trong dự án",

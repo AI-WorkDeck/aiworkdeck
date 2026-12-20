@@ -304,6 +304,7 @@
   "panel.drl.apply": "Προσθήκη {n} επιλεγμένων στηλών",
   "panel.drl.btn": "Εισαγωγή λίστας DRL",
   "panel.drl.empty": "Δεν εξήχθησαν ερωτήσεις ελέγχου από αυτή τη λίστα. Δοκιμάστε άλλο αρχείο ή προσθέστε χειροκίνητα.",
+  "panel.drl.needTableColumnsYaml": "Το «{name}» ορίζει τις στήλες του στο συνοδευτικό αρχείο table-columns.yaml. Μεταφορτώστε το table-columns.yaml ή επιλέξτε μαζί το SKILL.md και το table-columns.yaml.",
   "panel.drl.parse": "Εξαγωγή στηλών",
   "panel.drl.parsing": "Εξαγωγή στηλών ελέγχου…",
   "panel.drl.pickFile": "Επιλέξτε αρχείο λίστας από το έργο",

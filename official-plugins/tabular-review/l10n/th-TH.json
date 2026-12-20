@@ -304,6 +304,7 @@
   "panel.drl.apply": "เพิ่ม {n} คอลัมน์ที่เลือก",
   "panel.drl.btn": "นำเข้ารายการ DRL สร้างคอลัมน์",
   "panel.drl.empty": "ไม่สามารถดึงคำถามตรวจสอบจากรายการนี้ได้ ลองเลือกไฟล์อื่นหรือเพิ่มด้วยตนเอง",
+  "panel.drl.needTableColumnsYaml": "“{name}” กำหนดคอลัมน์ไว้ในไฟล์คู่กัน table-columns.yaml โปรดอัปโหลด table-columns.yaml หรือเลือกทั้ง SKILL.md และ table-columns.yaml พร้อมกัน",
   "panel.drl.parse": "ดึงคอลัมน์",
   "panel.drl.parsing": "กำลังดึงคอลัมน์ตรวจสอบจากรายการ…",
   "panel.drl.pickFile": "เลือกไฟล์รายการในโปรเจกต์",
