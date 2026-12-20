@@ -5281,6 +5281,11 @@ export const importVaultStarterTemplates = (ids, targetFolder = '') =>
   vaultCall('/starter-templates/import', 'POST', { ids, targetFolder }, 60000);
 export const getVaultDiskPath = (path) => vaultCall(`/disk-path?${vq(path)}`);
 
+// Built-in CourtListener connector: status/save never contact the provider.
+export const getCourtListener = () => request({ url: '/api/connectors/courtlistener', logBody: false, accountPrompt: false })
+export const saveCourtListener = (data, scopeToken) => request({ url: '/api/connectors/courtlistener', method: 'PUT', data, header: { 'X-MCP-Scope': scopeToken }, logBody: false, accountPrompt: false })
+export const testCourtListener = (scopeToken) => request({ url: '/api/connectors/courtlistener/test', method: 'POST', header: { 'X-MCP-Scope': scopeToken }, logBody: false, accountPrompt: false, timeout: 60000 })
+
 // ---- Tamper-Evident Matter Archive Export & Verification (dev-board#2566) ----
 
 export function getMatterArchiveSigningStatus(projectId) {
