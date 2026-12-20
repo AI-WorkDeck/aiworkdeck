@@ -233,12 +233,12 @@
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "c0b580855e6608fa866c329f531f872c0cb9ee6aef49e01da7f5bae0ea68d527  official-plugins/voice/web/assets/index-B8T8HOgZ.js",
-    "3ee37294786dcd23ff4777020eafc47444065323056f865362104af01c0325a5  official-plugins/voice/web/assets/index-C9prn0MZ.css",
-    "2fd9082c53a2bde839833294a9ddc0b720b9585b275b3538feaaa50748d30acf  official-plugins/voice/web/assets/pages-panel.CzoBbIvt.js",
-    "19b23a88f184edb5705665d0e6c36e6c68f0b8816057c9628fa097053641a75b  official-plugins/voice/web/assets/panel-BvM-80NK.css",
+    "695ba5ef7e18a7b37d0162ed9072624bbcb71fe68bfa4aff079836e341f751e6  official-plugins/voice/web/assets/index-ChZga2UZ.js",
+    "fa950011df6023971b238c4f91dd8b88df92471f212ed95836a9218e78fb3e32  official-plugins/voice/web/assets/index-IQemZhxs.css",
+    "e4b36b6a958479cf12679264cb568e9f3a648984dc2ba00acf0dcfcfdf009bb4  official-plugins/voice/web/assets/pages-panel.D0gqx3Br.js",
+    "53c4ac0c8f96ecd74bbc1454928bc8f943b4765f7bdde166aa5ec9e9c6bfd1df  official-plugins/voice/web/assets/panel-BCz3ZQTZ.css",
     "f018971312b7d872b368202f6fa190567df9aaf1bc2906317fb6e834037a46bd  official-plugins/voice/web/assets/uni.96623763.css",
-    "0a8aeddd7606fd4697c306d183b3f91d26a39c71f8da1c69333cbde0db6f4d0b  official-plugins/voice/web/index.html",
+    "c468def6b35fb53e9cfeb945982addf97fa9c5899845398cc4589a25f878baf1  official-plugins/voice/web/index.html",
     "be6ff3648d4af257c95c5255738f697ef30e6c91169e8fe80c288dc6d6d69b44  official-plugins/voice/web/static/iconmark_v2.png"
   ]
 }

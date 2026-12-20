@@ -110,23 +110,29 @@ public class AssignmentTools implements AgentToolComponent {
         return ConversationIssuanceService.ASSIGNMENT_SCOPE.equals(conversationScope) ? Set.of(TOOL) : Set.of();
     }
 
-    @Tool("为当前项目设一条交办：以后 AI 助手会自动重复做同一件事。"
-            + "何时用：用户要你以后每当某事发生、或按固定时间去做一件事（「以后对方每发来新文件，先出摘要和风险清单」「每周一上午出本案进展」"
-            + "「每次…都…」「from now on whenever…」「every Monday…」），这是交办，调用本工具；"
+    @Tool("为当前项目设一条交办：以后 AI 助手会自动重复做同一件事，或在指定日期临近前自动执行。"
+            + "何时用：用户要你以后每当某事发生、按固定时间、或在开庭/截止等日期前若干天去做一件事"
+            + "（「以后对方每发来新文件，先出摘要和风险清单」「每周一上午出本案进展」"
+            + "「每次…都…」「from now on whenever…」「every Monday…」“开庭前 7 天备好材料清单”），这是交办，调用本工具；"
             + "不要存成记忆或偏好——记忆只记事实和回答方式上的偏好。"
-            + "触发方式只有两种：NEW_FILE（有新文件进入本项目）和 SCHEDULE（每天或每周的固定时间）。"
-            + "用户要按日期触发（如期限前一周）时，告诉用户暂不支持，不要调用本工具。"
-            + "每次运行只读文件、把结果存成新文件，不改原文件。"
+            + "触发方式有三种：NEW_FILE（新文件进入本项目）、SCHEDULE（每天或每周固定时间）、"
+            + "DATE_APPROACHING（目标日期前 N 天；引用本项目已有开庭/截止日程时先用 task_list 查出日期和事项 ID）。"
+            + "产出方式：默认 NEW_DRAFT（结果存成新文件，不改原文件）；用户要求对合同/文档用修订模式提出修改建议时填 PROPOSE_REVISION（仅生成待审修订建议，经用户接受前不改原文件）。"
             + "不要在文字里请用户确认：设立前会自动弹出确认卡。"
             + "title 与 instruction 用用户的语言写；instruction 尽量照用户原话只写每次做什么，一句话，不重复触发条件，不加括号补充，不加用户没要求的步骤，也不要替用户编造未说明的代理立场（如原告/被告）。")
     @ToolMeta(displayName = "设置交办", category = "task", access = ToolMeta.Access.WRITE, confirm = true)
     public String create_assignment(
             @P("简短标题，一个完整的短语，16 个汉字以内（英文约 40 个字符以内），如「新文件摘要与风险清单」；宁可换个说法也不要从词中间截断，不要写成「新文件摘要与风险」这样说了一半的标题") String title,
             @P("每次做什么，尽量照用户原话，一句话、40 字以内，如用户说「以后对方每发来新文件，先出摘要和风险清单」就写「先出摘要和风险清单」。不写何时触发（「每发来新文件时」「每周一」由 triggerType 表达），不加括号补充说明，不添加用户没说的步骤（例如不要加「再按用户指令做进一步处理」），也不编造用户未说明的代理立场") String instruction,
-            @P("NEW_FILE 或 SCHEDULE") String triggerType,
+            @P("NEW_FILE、SCHEDULE 或 DATE_APPROACHING") String triggerType,
             @P(value = "SCHEDULE 时填 DAILY 或 WEEKLY", required = false) String frequency,
             @P(value = "WEEKLY 时填星期几，1=周一 … 7=周日", required = false) Integer dayOfWeek,
-            @P(value = "SCHEDULE 时填 24 小时制本地时间 HH:mm；用户只说「上午」等没给时刻时填 09:00", required = false) String timeOfDay,
+            @P(value = "SCHEDULE 或 DATE_APPROACHING 时填 24 小时制本地时间 HH:mm；用户只说「上午」等没给时刻时填 09:00", required = false) String timeOfDay,
+            @P(value = "DATE_APPROACHING 时填目标日期 yyyy-MM-dd（显式日期或 task_list 查到的已有日程日期）", required = false) String targetDate,
+            @P(value = "DATE_APPROACHING 时填提前几天触发（0–365）", required = false) Integer leadDays,
+            @P(value = "DATE_APPROACHING 时可选填目标日期的简短名称（如“开庭”“举证期限”）", required = false) String targetLabel,
+            @P(value = "DATE_APPROACHING 时若对应本项目已有日程，填 task_list 返回的事项 ID", required = false) Long sourceTaskId,
+            @P(value = "产出方式（可选）：NEW_DRAFT（默认，存成新草稿）或 PROPOSE_REVISION（用修订模式提出待审修改建议）", required = false) String outputMode,
             Long projectId,
             String conversationId,
             Long userId) {
@@ -170,11 +176,17 @@ public class AssignmentTools implements AgentToolComponent {
                 .replaceAll(QUOTES, "")
                 .replaceAll("[。．.！!；;，,、：:\\s]+$", "");
         boolean newFile = AssistantAssignment.NEW_FILE.equals(created.getTriggerType());
-        String sentenceZh = "交办已设好：" + (newFile ? "以后每有新文件进入本项目，" : AssignmentTexts.when(created) + "，")
-                + "我" + what + "，存成新文件，并在消息中心提醒你。可在上方的交办列表里暂停、修改或删除。";
-        String sentenceEn = "Standing instruction set: " + (newFile ? "from now on, whenever a new file arrives in this project, "
-                : lowerFirst(AssignmentTexts.when(created)) + ", ") + "I will " + what
-                + ", save the result as a new file and let you know in the message center. "
+        boolean propose = created.isProposeRevision();
+        String whenZh = newFile ? "以后每有新文件进入本项目，" : AssignmentTexts.when(created) + "，";
+        String whenEn = newFile ? "from now on, whenever a new file arrives in this project, "
+                : lowerFirst(AssignmentTexts.when(created)) + ", ";
+        String outZh = propose ? "，以待审修订建议呈现且在经你接受前不改原文件，" : "，存成新文件，";
+        String outEn = propose ? ", propose tracked-change revisions without modifying original files until you accept, "
+                : ", save the result as a new file ";
+        String sentenceZh = "交办已设好：" + whenZh + "我" + what + outZh
+                + "并在消息中心提醒你。可在上方的交办列表里暂停、修改或删除。";
+        String sentenceEn = "Standing instruction set: " + whenEn + "I will " + what + outEn
+                + "and let you know in the message center. "
                 + "You can pause, edit or delete it in the standing instructions list above.";
         return LangText.of(sentenceZh, sentenceEn);
     }

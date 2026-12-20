@@ -80,12 +80,12 @@
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "3ee37294786dcd23ff4777020eafc47444065323056f865362104af01c0325a5  official-plugins/favorites/web/assets/index-C9prn0MZ.css",
-    "78d187a4771c4ab57ead5388a33b58eb6906a4f64a3d4f5744ff41b64294a33c  official-plugins/favorites/web/assets/index-THHxu5iS.js",
-    "58e936c6fd1eaeb609e2c2f6ae216cf20867b59b01be69a2c63a9fd5a4b4f1e4  official-plugins/favorites/web/assets/pages-panel.DKBXA-1y.js",
-    "15f1feab552f628e76a8f791b78139af9612c6feadab5f039356ff217fc4970a  official-plugins/favorites/web/assets/panel-DxzHY7RU.css",
+    "706f2b7c5350ea5f5e99f753f65d508e4c0c4e1bea7db2c6eeb0dd7e5e6bd4e9  official-plugins/favorites/web/assets/index-B0DvV495.js",
+    "fa950011df6023971b238c4f91dd8b88df92471f212ed95836a9218e78fb3e32  official-plugins/favorites/web/assets/index-IQemZhxs.css",
+    "ba684c62bcd7c0afc26885d51143e8d7bd486755b6d059912114fa5f38a5c29b  official-plugins/favorites/web/assets/pages-panel.DvtdgTwb.js",
+    "22976a1881339a9c4bbbcee1116d93a32c9355c3b8313bd8dafb47c84a10cbf6  official-plugins/favorites/web/assets/panel-CxBwlk_e.css",
     "895a6f44e043e76786f2a8e32535351059915fa839a0148fa534956b72b1cf6f  official-plugins/favorites/web/assets/uni.01746ec0.css",
-    "4b8ab19c0df763fde4decff78339a3a0c4e1d8ebdb79ed2c40ab89293fe1d310  official-plugins/favorites/web/index.html",
+    "066c4c7f4df0ec6cf7839bf7bf726b19d98b470b2bd3a51a842e5b146bd360e6  official-plugins/favorites/web/index.html",
     "be6ff3648d4af257c95c5255738f697ef30e6c91169e8fe80c288dc6d6d69b44  official-plugins/favorites/web/static/iconmark_v2.png"
   ]
 }

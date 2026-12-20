@@ -74,4 +74,9 @@ public interface AssistantAssignmentRunRepository extends JpaRepository<Assistan
 
     /** 这条会话对应的运行（一次运行一个会话）。 */
     java.util.Optional<AssistantAssignmentRun> findFirstByConversationIdOrderByIdDesc(String conversationId);
+
+    /** Slice 2：按待审修订 ID 反查所属的交办运行（在编辑器内接受或拒绝修订时同步更新回报状态）。 */
+    java.util.Optional<AssistantAssignmentRun> findFirstByPendingRevisionIdOrderByIdDesc(Long pendingRevisionId);
+
+    boolean existsByAssignmentIdAndIdempotencyKeyAndStatus(Long assignmentId, String idempotencyKey, String status);
 }

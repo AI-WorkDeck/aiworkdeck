@@ -6,13 +6,16 @@ import com.checkba.model.entity.AssistantAssignment;
 import com.checkba.model.entity.AssistantAssignmentRun;
 import com.checkba.model.entity.Project;
 import com.checkba.model.entity.ProjectFile;
+import com.checkba.model.entity.ProjectTask;
 import com.checkba.repository.AssistantAssignmentRepository;
 import com.checkba.repository.AssistantAssignmentRunRepository;
 import com.checkba.repository.AssistantAssignmentSeenFileRepository;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.ProjectRepository;
+import com.checkba.repository.ProjectTaskRepository;
 import com.checkba.service.LangText;
 import com.checkba.service.ProjectMemberService;
+import com.checkba.service.revision.PendingRevisionService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,6 +23,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.ArrayList;
@@ -48,6 +52,18 @@ public class AssignmentService {
     private final AssistantAssignmentSeenFileRepository seen;
     private final AssignmentCost cost;
     private final Clock clock;
+    private ProjectTaskRepository projectTasks;
+    private PendingRevisionService pendingRevisions;
+
+    @Autowired(required = false)
+    public void setProjectTasks(ProjectTaskRepository projectTasks) {
+        this.projectTasks = projectTasks;
+    }
+
+    @Autowired(required = false)
+    public void setPendingRevisions(PendingRevisionService pendingRevisions) {
+        this.pendingRevisions = pendingRevisions;
+    }
 
     @Autowired
     public AssignmentService(AssistantAssignmentRepository assignments, AssistantAssignmentRunRepository runs,
@@ -112,6 +128,33 @@ public class AssignmentService {
         requireProject(projectId, userId);
         AssignmentDraft d = draft.validate();
         LocalDateTime now = now();
+        LocalDate targetDate = d.targetDate();
+        String targetLabel = d.targetLabel();
+        Long sourceTaskId = d.sourceTaskId();
+        if (AssistantAssignment.DATE_APPROACHING.equals(d.triggerType())) {
+            if (sourceTaskId != null && projectTasks != null) {
+                ProjectTask task = projectTasks.findById(sourceTaskId).orElse(null);
+                if (task == null || !Objects.equals(projectId, task.getProjectId())) {
+                    throw new IllegalArgumentException(LangText.of("对应的项目日程不存在，无法按它设置交办。",
+                            "The referenced matter date was not found in this project."));
+                }
+                if (task.getDueDate() != null) targetDate = task.getDueDate();
+                if ((targetLabel == null || targetLabel.isBlank()) && task.getTitle() != null && !task.getTitle().isBlank()) {
+                    targetLabel = task.getTitle().strip();
+                    if (targetLabel.length() > AssignmentDraft.MAX_TARGET_LABEL) {
+                        targetLabel = targetLabel.substring(0, AssignmentDraft.MAX_TARGET_LABEL).strip();
+                    }
+                }
+            }
+            if (targetDate == null) {
+                throw new IllegalArgumentException(LangText.of("按日期临近的交办需要说定目标日期。",
+                        "A date-approaching standing instruction needs a target date."));
+            }
+            if (targetDate.isBefore(now.toLocalDate())) {
+                throw new IllegalArgumentException(LangText.of("这个日期已经过了，请确认目标日期后再设置。",
+                        "That target date has already passed. Please check the date and try again."));
+            }
+        }
         AssistantAssignment a = new AssistantAssignment();
         a.setProjectId(projectId);
         a.setUserId(userId);
@@ -121,6 +164,11 @@ public class AssignmentService {
         a.setFrequency(d.frequency());
         a.setDayOfWeek(d.dayOfWeek());
         a.setTimeOfDay(d.timeOfDay());
+        a.setTargetDate(targetDate);
+        a.setLeadDays(d.leadDays());
+        a.setTargetLabel(targetLabel);
+        a.setSourceTaskId(sourceTaskId);
+        a.setOutputMode(d.outputMode());
         a.setState(AssistantAssignment.ACTIVE);
         String currency = cost.accountCurrency();
         a.setCapCurrency(currency);
@@ -144,16 +192,23 @@ public class AssignmentService {
 
     /** 改说明、上限、状态（ACTIVE / PAUSED）。 */
     public AssistantAssignment update(Long id, Long userId, String instruction, Long capCents, String state) {
+        return update(id, userId, instruction, capCents, state, null, null, null);
+    }
+
+    /** 改说明、上限、状态，以及日期临近交办的目标日期 / 提前天数 / 名称。 */
+    public AssistantAssignment update(Long id, Long userId, String instruction, Long capCents, String state,
+                                      LocalDate targetDate, Integer leadDays, String targetLabel) {
         // 乐观锁重试（review 3）：读到之后后台暂停 / 推进了定时，就重读再改一次，不把后台的变化覆盖掉
         for (int attempt = 0; attempt < 3; attempt++) {
-            AssistantAssignment fresh = applyUpdate(id, userId, instruction, capCents, state);
+            AssistantAssignment fresh = applyUpdate(id, userId, instruction, capCents, state, targetDate, leadDays, targetLabel);
             if (fresh != null) return fresh;
         }
         throw new IllegalArgumentException(LangText.of("这件交办刚被更新过，请再试一次", "This standing instruction just changed. Please try again."));
     }
 
     /** 改一次；读到之后被别处改过返回 null。 */
-    private AssistantAssignment applyUpdate(Long id, Long userId, String instruction, Long capCents, String state) {
+    private AssistantAssignment applyUpdate(Long id, Long userId, String instruction, Long capCents, String state,
+                                            LocalDate targetDate, Integer leadDays, String targetLabel) {
         AssistantAssignment a = requireOwn(id, userId);
         long expected = a.getVersion() == null ? 0L : a.getVersion();
         boolean pausedNow = false;
@@ -165,6 +220,44 @@ public class AssignmentService {
                         "The instruction can't be empty or longer than 2,000 characters"));
             }
             a.setInstruction(i);
+        }
+        if (targetDate != null || leadDays != null || targetLabel != null) {
+            if (!AssistantAssignment.DATE_APPROACHING.equals(a.getTriggerType())) {
+                throw new IllegalArgumentException(LangText.of("只有日期临近交办可以修改目标日期和提前天数",
+                        "Only date-approaching standing instructions can update target date or lead days"));
+            }
+            boolean dateChanged = targetDate != null && !targetDate.equals(a.getTargetDate());
+            if (targetDate != null) {
+                if (targetDate.isBefore(now.toLocalDate())) {
+                    throw new IllegalArgumentException(LangText.of("目标日期不能早于今天",
+                            "The target date cannot be in the past"));
+                }
+                a.setTargetDate(targetDate);
+                // 律师手动改了目标日期：解除与原项目日程的被动绑定，避免后台被旧日程覆盖回来
+                if (dateChanged) a.setSourceTaskId(null);
+            }
+            if (leadDays != null) {
+                if (leadDays < 0 || leadDays > AssignmentDraft.MAX_LEAD_DAYS) {
+                    throw new IllegalArgumentException(LangText.of("提前天数须在 0 到 365 天之间",
+                            "Lead days must be between 0 and 365"));
+                }
+                a.setLeadDays(leadDays);
+            }
+            if (targetLabel != null) {
+                String clean = targetLabel.replaceAll("\\s+", " ").strip();
+                if (clean.length() > AssignmentDraft.MAX_TARGET_LABEL) {
+                    clean = clean.substring(0, AssignmentDraft.MAX_TARGET_LABEL).strip();
+                }
+                a.setTargetLabel(clean.isEmpty() ? null : clean);
+            }
+            if (dateChanged && AssistantAssignment.COMPLETED.equals(a.getState()) && state == null) {
+                a.setState(AssistantAssignment.ACTIVE);
+                a.setPausedReason(null);
+                a.setPausedAt(null);
+                a.setNextFireAt(AssignmentSchedule.fireAtForDateApproaching(a.getTargetDate(), a.getLeadDays(), a.getTimeOfDay()));
+            } else if (AssistantAssignment.ACTIVE.equals(a.getState()) && (dateChanged || a.getNextFireAt() != null)) {
+                a.setNextFireAt(AssignmentSchedule.fireAtForDateApproaching(a.getTargetDate(), a.getLeadDays(), a.getTimeOfDay()));
+            }
         }
         if (capCents != null) {
             if (capCents < 100 || capCents > 1_000_000) {
@@ -247,6 +340,11 @@ public class AssignmentService {
      * （含暂停期间进来的、以及暂停时撤掉的排队运行放回的），一次运行最多读 20 份，多出来的在回报里写明。
      */
     void resume(AssistantAssignment a, LocalDateTime now) {
+        if (AssistantAssignment.DATE_APPROACHING.equals(a.getTriggerType())
+                && a.getTargetDate() != null && now.toLocalDate().isAfter(a.getTargetDate())) {
+            throw new IllegalArgumentException(LangText.of("目标日期已过，请先修改日期后再恢复。",
+                    "The target date has already passed. Edit the date before resuming."));
+        }
         // 因模型不可用暂停的：恢复后改用当前默认模型（空 = 编排器按当前账户的默认选）
         if (AssignmentTexts.MODEL_GONE.equals(a.getPausedReason())) a.setModelId(null);
         a.setState(AssistantAssignment.ACTIVE);
@@ -255,7 +353,13 @@ public class AssignmentService {
         // 恢复就从头算连续出错（复审 15 F15-2）
         a.setFailureCount(null);
         a.setFailureRetryAt(null);
-        a.setNextFireAt(AssignmentSchedule.nextAfter(a, now));
+        if (AssistantAssignment.DATE_APPROACHING.equals(a.getTriggerType()) && a.getTargetDate() != null
+                && runs.existsByAssignmentIdAndIdempotencyKeyAndStatus(a.getId(), "date:" + a.getTargetDate(), AssistantAssignmentRun.SUCCEEDED)) {
+            a.setState(AssistantAssignment.COMPLETED);
+            a.setNextFireAt(null);
+        } else {
+            a.setNextFireAt(AssignmentSchedule.nextAfter(a, now));
+        }
         a.setUpdatedAt(now);
         // 律师亲手恢复 / 调高上限（只有这两处调 resume）：运行中途因上限停下的那次的文件放回「没见过」，读一次（G1）
         releaseHeldFiles(a.getId());
@@ -360,6 +464,14 @@ public class AssignmentService {
             }
             throw new IllegalArgumentException(LangText.of("已接受的条目不能再修改状态", "Accepted entries cannot be changed"));
         }
+        // Slice 2：已废弃待审修订的条目不能恢复为待处理（待审提案已删除）
+        if (AssistantAssignmentRun.PENDING.equals(decision) && r.getPendingRevisionId() != null) {
+            boolean stillPresent = pendingRevisions != null && pendingRevisions.viewOne(userId, r.getPendingRevisionId()) != null;
+            if (!stillPresent) {
+                throw new IllegalArgumentException(LangText.of("这条修订建议已放弃，无法恢复为待处理",
+                        "This revision proposal was discarded and cannot be reopened"));
+            }
+        }
         int updated = runs.updateDecision(r.getId(), decision);
         if (updated == 0) {
             AssistantAssignmentRun latest = runs.findById(r.getId()).orElse(null);
@@ -371,6 +483,9 @@ public class AssignmentService {
                 throw new IllegalArgumentException(LangText.of("已接受的条目不能再修改状态", "Accepted entries cannot be changed"));
             }
             throw new IllegalArgumentException(LangText.of("这次运行还没结束", "This run hasn't finished yet"));
+        }
+        if (AssistantAssignmentRun.IGNORED.equals(decision) && r.getPendingRevisionId() != null && pendingRevisions != null) {
+            pendingRevisions.rejectIfPresent(userId, r.getPendingRevisionId());
         }
         if (!AssistantAssignmentRun.PENDING.equals(decision)) {
             runs.markRead(r.getId(), now());
@@ -463,7 +578,12 @@ public class AssignmentService {
         trigger.put("frequency", a.getFrequency());
         trigger.put("dayOfWeek", a.getDayOfWeek());
         trigger.put("timeOfDay", a.getTimeOfDay());
+        trigger.put("targetDate", a.getTargetDate() == null ? null : a.getTargetDate().toString());
+        trigger.put("leadDays", a.getLeadDays());
+        trigger.put("targetLabel", a.getTargetLabel());
+        trigger.put("sourceTaskId", a.getSourceTaskId());
         m.put("trigger", trigger);
+        m.put("outputMode", a.isProposeRevision() ? AssistantAssignment.OUTPUT_PROPOSE_REVISION : AssistantAssignment.OUTPUT_NEW_DRAFT);
         m.put("state", a.getState());
         m.put("pausedReason", a.getPausedReason());
         m.put("capCents", a.getCapCents());
@@ -543,7 +663,10 @@ public class AssignmentService {
         // 为什么没读完（SPEND / ROUNDS / REVIEW），详情按它说一句真话；旧行没有原因按 SPEND
         m.put("stoppedReadingReason", Boolean.TRUE.equals(r.getStoppedReadingAtLimit())
                 ? (r.getStoppedReadingReason() == null ? AssignmentTexts.STOPPED_SPEND : r.getStoppedReadingReason()) : null);
+        m.put("outputMode", a != null && a.isProposeRevision()
+                ? AssistantAssignment.OUTPUT_PROPOSE_REVISION : AssistantAssignment.OUTPUT_NEW_DRAFT);
         m.put("outputFile", outputFile(r));
+        m.put("revisionProposal", revisionProposalView(r));
         if (AssistantAssignmentRun.FAILED.equals(r.getStatus())) {
             Map<String, Object> f = new LinkedHashMap<>();
             f.put("code", r.getFailureCode());
@@ -571,11 +694,69 @@ public class AssignmentService {
         return m;
     }
 
+    private Map<String, Object> revisionProposalView(AssistantAssignmentRun r) {
+        if (r.getPendingRevisionId() == null && r.getTargetFileId() == null) return null;
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", r.getPendingRevisionId());
+        Long fileId = r.getTargetFileId();
+        String fileName = null;
+        if (fileId != null && files != null) {
+            ProjectFile f = files.findById(fileId).orElse(null);
+            if (f != null && !Boolean.TRUE.equals(f.getIsDeleted())) fileName = f.getName();
+        }
+        Map<String, Object> live = null;
+        if (r.getPendingRevisionId() != null && pendingRevisions != null) {
+            try {
+                live = pendingRevisions.viewOne(r.getUserId(), r.getPendingRevisionId());
+            } catch (RuntimeException ignored) {
+                live = null;
+            }
+        }
+        if (live != null) {
+            if (fileId == null && live.get("fileId") instanceof Number n) fileId = n.longValue();
+            if (fileName == null && fileId != null && files != null) {
+                ProjectFile f = files.findById(fileId).orElse(null);
+                if (f != null && !Boolean.TRUE.equals(f.getIsDeleted())) fileName = f.getName();
+            }
+            @SuppressWarnings("unchecked")
+            List<PendingRevisionService.Edit> edits = live.get("edits") instanceof List<?> list
+                    ? (List<PendingRevisionService.Edit>) list : List.of();
+            m.put("fileId", fileId);
+            m.put("fileName", fileName);
+            m.put("status", live.get("status"));
+            m.put("appliedCount", live.get("appliedCount"));
+            m.put("editCount", edits.size());
+            m.put("edits", edits);
+        } else {
+            int count = r.getProposedEditCount() == null ? 0 : r.getProposedEditCount();
+            String status;
+            if (r.getPendingRevisionId() == null) {
+                status = "NONE";
+            } else if (AssistantAssignmentRun.ACCEPTED.equals(r.getDecision())) {
+                status = "APPLIED";
+            } else if (AssistantAssignmentRun.IGNORED.equals(r.getDecision())) {
+                status = "REJECTED";
+            } else {
+                status = "RESOLVED";
+            }
+            m.put("fileId", fileId);
+            m.put("fileName", fileName);
+            m.put("status", status);
+            m.put("appliedCount", "APPLIED".equals(status) ? count : 0);
+            m.put("editCount", count);
+            m.put("edits", List.of());
+        }
+        return m;
+    }
+
     static Map<String, Object> triggerView(AssistantAssignmentRun r) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("type", r.getTriggerType());
         List<Map<String, Object>> list = new ArrayList<>();
         String scheduledFor = null;
+        String targetDate = null;
+        Integer leadDays = null;
+        String targetLabel = null;
         try {
             JsonNode detail = r.getTriggerDetail() == null ? null : JSON.readTree(r.getTriggerDetail());
             if (detail != null) {
@@ -586,27 +767,41 @@ public class AssignmentService {
                     list.add(file);
                 }
                 if (detail.hasNonNull("scheduledFor")) scheduledFor = detail.get("scheduledFor").asText();
+                if (detail.hasNonNull("targetDate")) targetDate = detail.get("targetDate").asText();
+                if (detail.hasNonNull("leadDays")) leadDays = detail.get("leadDays").asInt();
+                if (detail.hasNonNull("targetLabel")) targetLabel = detail.get("targetLabel").asText();
             }
         } catch (Exception ignored) {
             // 坏的触发记录只影响展示
         }
         m.put("files", list);
         m.put("scheduledFor", scheduledFor);
+        m.put("targetDate", targetDate);
+        m.put("leadDays", leadDays);
+        m.put("targetLabel", targetLabel);
         m.put("waiting", waiting(r));
         return m;
     }
 
     /**
-     * 一句话说清这次因为什么运行（dev-board#2509）：触发的文件名（多于一个写「等 N 个文件」）或定时说明；
+     * 一句话说清这次因为什么运行（dev-board#2509）：触发的文件名（多于一个写「等 N 个文件」）、定时或日期临近说明；
      * 按这件交办的界面语言写。
      */
     static String triggerLabel(AssistantAssignmentRun r, AssistantAssignment a) {
         String lang = a == null ? null : a.getAppLanguage();
         return com.checkba.service.AppLanguageScope.call(lang, () -> {
             List<String> names = new ArrayList<>();
+            LocalDate detailTargetDate = null;
+            Integer detailLeadDays = null;
+            String detailTargetLabel = null;
             try {
                 JsonNode detail = r.getTriggerDetail() == null ? null : JSON.readTree(r.getTriggerDetail());
-                if (detail != null) for (JsonNode f : detail.path("files")) names.add(f.path("name").asText(""));
+                if (detail != null) {
+                    for (JsonNode f : detail.path("files")) names.add(f.path("name").asText(""));
+                    if (detail.hasNonNull("targetDate")) detailTargetDate = AssignmentDraft.parseDate(detail.get("targetDate").asText());
+                    if (detail.hasNonNull("leadDays")) detailLeadDays = detail.get("leadDays").asInt();
+                    if (detail.hasNonNull("targetLabel")) detailTargetLabel = detail.get("targetLabel").asText();
+                }
             } catch (Exception ignored) {
                 // 坏的触发记录：按定时说
             }
@@ -614,6 +809,13 @@ public class AssignmentService {
             if (!names.isEmpty()) {
                 String first = names.get(0).replaceAll("[\\r\\n]+", " ").strip();
                 return total <= 1 ? first : LangText.of(first + " 等 " + total + " 个文件", first + " and " + (total - 1) + " more files");
+            }
+            if (AssistantAssignment.DATE_APPROACHING.equals(r.getTriggerType())) {
+                if (detailTargetDate != null) {
+                    return AssignmentTexts.when(AssistantAssignment.DATE_APPROACHING, null, null, null,
+                            detailTargetDate, detailLeadDays, detailTargetLabel);
+                }
+                return a != null ? AssignmentTexts.when(a) : null;
             }
             return a != null && AssistantAssignment.SCHEDULE.equals(a.getTriggerType()) ? AssignmentTexts.when(a) : null;
         });

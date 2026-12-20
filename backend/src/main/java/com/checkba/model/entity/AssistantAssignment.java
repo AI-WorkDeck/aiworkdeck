@@ -6,6 +6,7 @@ import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
@@ -21,11 +22,18 @@ import java.time.LocalDateTime;
 public class AssistantAssignment {
     public static final String NEW_FILE = "NEW_FILE";
     public static final String SCHEDULE = "SCHEDULE";
+    /** Slice 2（dev-board#2509）：按目标日期提前 N 天触发（显式日期或已有项目日程）。 */
+    public static final String DATE_APPROACHING = "DATE_APPROACHING";
     public static final String DAILY = "DAILY";
     public static final String WEEKLY = "WEEKLY";
     public static final String ACTIVE = "ACTIVE";
     public static final String PAUSED = "PAUSED";
+    /** 一次性日期临近交办在触发完成（或过期）后的终态，不再重复触发。 */
+    public static final String COMPLETED = "COMPLETED";
     public static final String DELETED = "DELETED";
+    /** 产出方式：NEW_DRAFT 存为新草稿文件（默认，null 等同）；PROPOSE_REVISION 以待审修订建议呈现。 */
+    public static final String OUTPUT_NEW_DRAFT = "NEW_DRAFT";
+    public static final String OUTPUT_PROPOSE_REVISION = "PROPOSE_REVISION";
 
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -34,13 +42,27 @@ public class AssistantAssignment {
     @Column(nullable = false) private Long userId;
     @Column(length = 80, nullable = false) private String title;
     @Column(columnDefinition = "TEXT", nullable = false) private String instruction;
-    @Column(length = 16, nullable = false) private String triggerType;
+    @Column(length = 24, nullable = false) private String triggerType;
     @Column(length = 16) private String frequency;
     /** 1–7，周一为 1。 */
     private Integer dayOfWeek;
     /** HH:mm，按本机时区。 */
     @Column(length = 5) private String timeOfDay;
+    /** DATE_APPROACHING：目标日期（本地墙钟日期）；旧行可空。 */
+    @Column(name = "target_date") private LocalDate targetDate;
+    /** DATE_APPROACHING：提前几天触发（0–365）；旧行可空。 */
+    @Column(name = "lead_days") private Integer leadDays;
+    /** DATE_APPROACHING：目标日期简短名称（如“开庭”“举证期限”）；可空。 */
+    @Column(name = "target_label", length = 80) private String targetLabel;
+    /** DATE_APPROACHING：关联的已有项目日程 ProjectTask.id（可空；有值时同步日期变更）。 */
+    @Column(name = "source_task_id") private Long sourceTaskId;
+    /** 产出方式：NEW_DRAFT（null 等同）或 PROPOSE_REVISION。 */
+    @Column(name = "output_mode", length = 24) private String outputMode;
     private LocalDateTime nextFireAt;
+
+    public boolean isProposeRevision() {
+        return OUTPUT_PROPOSE_REVISION.equals(outputMode);
+    }
     @Column(length = 16, nullable = false) private String state = ACTIVE;
     /** USER / CAP / COST_UNKNOWN / NO_BALANCE / NOT_SIGNED_IN / NO_ACCESS / MODEL_GONE */
     @Column(length = 16) private String pausedReason;

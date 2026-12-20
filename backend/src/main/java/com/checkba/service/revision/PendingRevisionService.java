@@ -3,8 +3,10 @@
 
 package com.checkba.service.revision;
 
+import com.checkba.model.entity.AssistantAssignmentRun;
 import com.checkba.model.entity.PendingRevision;
 import com.checkba.model.entity.ProjectFile;
+import com.checkba.repository.AssistantAssignmentRunRepository;
 import com.checkba.repository.PendingRevisionRepository;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.LangText;
@@ -15,6 +17,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -57,6 +60,7 @@ public class PendingRevisionService {
     private final ProjectMemberService members;
     private final ObjectMapper objectMapper;
     private final ProjectFileTextExtractor textExtractor;
+    private AssistantAssignmentRunRepository assignmentRuns;
 
     public PendingRevisionService(PendingRevisionRepository repository, ProjectFileRepository fileRepository,
                                   ProjectMemberService members,
@@ -66,6 +70,11 @@ public class PendingRevisionService {
         this.members = members;
         this.objectMapper = objectMapper;
         this.textExtractor = textExtractor;
+    }
+
+    @Autowired(required = false)
+    public void setAssignmentRuns(AssistantAssignmentRunRepository assignmentRuns) {
+        this.assignmentRuns = assignmentRuns;
     }
 
     /** 文件版本令牌：最近更新时间（毫秒）+ 字节数；任何一次保存都会改变它。 */
@@ -207,10 +216,39 @@ public class PendingRevisionService {
         return view(repository.findByFileIdOrderByCreatedAtAsc(fileId));
     }
 
-    /** 拒绝即删除。 */
+    /** 拒绝即删除；若关联交办运行且仍待处理，同步标为已忽略。 */
     public void reject(Long userId, Long id) {
         PendingRevision r = load(id, userId);
         repository.delete(r);
+        syncAssignmentDecision(userId, id, AssistantAssignmentRun.IGNORED);
+    }
+
+    /** 交办回报点「忽略」时一并清除对应待审修订（已不存在则静默跳过，不碰原文件）。 */
+    public void rejectIfPresent(Long userId, Long id) {
+        if (id == null || userId == null) return;
+        PendingRevision r = repository.findById(id).orElse(null);
+        if (r == null) return;
+        requireWrite(r.getProjectId(), userId);
+        repository.delete(r);
+    }
+
+    /** 查询单条待审修订视图（含过期检测与 edits 预览），供交办回报详情展示；不存在返回 null。 */
+    public Map<String, Object> viewOne(Long userId, Long id) {
+        if (id == null || userId == null) return null;
+        PendingRevision r = repository.findById(id).orElse(null);
+        if (r == null) return null;
+        requireWrite(r.getProjectId(), userId);
+        refreshStale(r);
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", r.getId());
+        m.put("fileId", r.getFileId());
+        m.put("projectId", r.getProjectId());
+        m.put("source", r.getSource());
+        m.put("status", r.getStatus());
+        m.put("createdAt", r.getCreatedAt() == null ? null : r.getCreatedAt().toString());
+        m.put("edits", readEdits(r));
+        m.put("appliedCount", r.getAppliedCount());
+        return m;
     }
 
     /**
@@ -256,9 +294,24 @@ public class PendingRevisionService {
         }
     }
 
-    /** 接受第二步：前端全部 edits 套用成功后调用，删除记录。 */
+    /** 接受第二步：前端全部 edits 套用成功后调用，删除记录；若关联交办运行则同步标为已接受。 */
     public void markApplied(Long userId, Long id) {
         repository.delete(load(id, userId));
+        syncAssignmentDecision(userId, id, AssistantAssignmentRun.ACCEPTED);
+    }
+
+    private void syncAssignmentDecision(Long userId, Long revisionId, String decision) {
+        if (assignmentRuns == null || revisionId == null || userId == null) return;
+        try {
+            assignmentRuns.findFirstByPendingRevisionIdOrderByIdDesc(revisionId)
+                    .filter(run -> userId.equals(run.getUserId()) && AssistantAssignmentRun.PENDING.equals(run.getDecision()))
+                    .ifPresent(run -> {
+                        assignmentRuns.updateDecision(run.getId(), decision);
+                        assignmentRuns.markRead(run.getId(), LocalDateTime.now());
+                    });
+        } catch (RuntimeException e) {
+            log.warn("syncAssignmentDecision failed for revision {}: {}", revisionId, e.toString());
+        }
     }
 
     private PendingRevision load(Long id, Long userId) {

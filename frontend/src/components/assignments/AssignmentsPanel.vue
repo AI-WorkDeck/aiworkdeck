@@ -22,16 +22,20 @@
       <component :is="'button'" type="button" class="awd-btn awd-btn-primary as-empty-cta" @click="startInChat">{{ $t('assignments.emptyCta') }}</component>
     </div>
     <ul v-else class="as-list">
-      <li v-for="item in items" :key="item.id" class="as-row" :class="{ 'is-paused': item.state === 'PAUSED' }">
+      <li v-for="item in items" :key="item.id" class="as-row" :class="{ 'is-paused': item.state === 'PAUSED', 'is-completed': item.state === 'COMPLETED' }">
         <div class="as-main">
           <p class="as-text" :title="item.title || item.instruction">{{ item.title || item.instruction }}</p>
           <p v-if="item.title && item.instruction && item.instruction !== item.title" class="as-instruction" :title="item.instruction">{{ item.instruction }}</p>
           <!-- 实走 X1（窄面板复查）：两行，没有分隔点——各项之间只留空隙，换行时不会有「·」开头或结尾。
-               第一行是状态行：状态（启用中/已暂停含原因）、触发、上次 … · 结果；第二行：本月运行 … 与未确认的说明 -->
+               第一行是状态行：状态（启用中/已完成/已暂停含原因）、触发、产出方式、上次 … · 结果；第二行：本月运行 … 与未确认的说明 -->
           <p class="as-meta as-meta-run">
             <!-- 窄面板（列表宽 ≤300px）：状态行只写短状态（已暂停），原因留在悬停提示里，详情里本来就有说明 -->
-            <span v-if="stateText(item)" class="as-chip" :class="{ 'is-active': item.state === 'ACTIVE' && !isCapReached(item), 'is-warn': item.state === 'ACTIVE' && isCapReached(item) }" :title="stateText(item)"><span :class="{ 'as-chip-long': stateShort(item) !== stateText(item) }">{{ stateText(item) }}</span><span v-if="stateShort(item) !== stateText(item)" class="as-chip-short">{{ stateShort(item) }}</span></span>
+            <span v-if="stateText(item)" class="as-chip" :class="{ 'is-active': item.state === 'ACTIVE' && !isCapReached(item), 'is-warn': item.state === 'ACTIVE' && isCapReached(item), 'is-done': item.state === 'COMPLETED' }" :title="stateText(item)"><span :class="{ 'as-chip-long': stateShort(item) !== stateText(item) }">{{ stateText(item) }}</span><span v-if="stateShort(item) !== stateText(item)" class="as-chip-short">{{ stateShort(item) }}</span></span>
             <span class="as-item">{{ triggerText(item) }}</span>
+            <template v-if="item.outputMode === 'PROPOSE_REVISION'">
+              <span class="as-sep" aria-hidden="true">·</span>
+              <span class="as-item">{{ $t('assignments.mode.proposeRevision') }}</span>
+            </template>
             <span class="as-sep" aria-hidden="true">·</span>
             <span class="as-item" :class="{ 'is-failed': lastRun(item).failed }"><component :is="'button'" v-if="entryIdOf(item)" type="button" class="as-link" @click="$emit('open-entry', entryIdOf(item))">{{ lastRun(item).text }}</component><template v-else>{{ lastRun(item).text }}</template></span>
             <!-- 复审 19 跟进 5：暂停期间有文件等着，说有几份等恢复后再读 -->
@@ -46,7 +50,7 @@
           </p>
           <!-- Round-2 P1: 暂停/恢复、编辑、删除直接可见可点，不藏在无标签的「⋯」里 -->
           <div class="as-row-actions">
-            <component :is="'button'" type="button" class="as-toggle" :aria-pressed="item.state === 'PAUSED' ? 'true' : 'false'" @click="togglePause(item, $event)">{{ item.state === 'PAUSED' ? $t('assignments.resume') : $t('assignments.pause') }}</component>
+            <component :is="'button'" v-if="item.state !== 'COMPLETED'" type="button" class="as-toggle" :aria-pressed="item.state === 'PAUSED' ? 'true' : 'false'" @click="togglePause(item, $event)">{{ item.state === 'PAUSED' ? $t('assignments.resume') : $t('assignments.pause') }}</component>
             <component :is="'button'" v-if="item.state === 'PAUSED' && item.pausedReason === 'NO_BALANCE'" type="button" class="as-action-btn as-topup-btn" @click="topUp($event)">{{ $t('errors.actions.topUp') }}</component>
             <component :is="'button'" type="button" class="as-action-btn as-edit-btn" :title="$t('assignments.edit')" @click="openEdit(item, $event)">{{ $t('assignments.edit') }}</component>
             <component :is="'button'" type="button" class="as-action-btn as-delete-btn is-danger" :title="$t('common.delete')" @click="remove(item, $event)">{{ $t('common.delete') }}</component>
@@ -63,6 +67,18 @@
             <label class="as-field-label" for="as-edit-instruction">{{ $t('assignments.editInstruction') }}</label>
             <component :is="'textarea'" id="as-edit-instruction" ref="instructionInput" class="as-input as-textarea" rows="4" maxlength="2000"
               :value="editing.instruction" @input="editing.instruction = $event.target.value" />
+            <div v-if="editing.isDateApproaching" class="as-date-row">
+              <div class="as-date-field">
+                <label class="as-field-label" for="as-edit-target-date">{{ $t('assignments.editTargetDate') }}</label>
+                <component :is="'input'" id="as-edit-target-date" class="as-input as-date-input" type="date"
+                  :value="editing.targetDate" @input="editing.targetDate = $event.target.value" />
+              </div>
+              <div class="as-lead-field">
+                <label class="as-field-label" for="as-edit-lead-days">{{ $t('assignments.editLeadDays') }}</label>
+                <component :is="'input'" id="as-edit-lead-days" class="as-input as-lead-input" type="number" min="0" max="365" inputmode="numeric"
+                  :value="editing.leadDays" @input="editing.leadDays = $event.target.value" @keydown.enter.prevent="saveEdit" />
+              </div>
+            </div>
             <label class="as-field-label" for="as-edit-cap">{{ $t('assignments.editCap', { currency: currencyName(editing.currency) }) }}</label>
             <component :is="'input'" id="as-edit-cap" class="as-input as-cap" type="text" inputmode="decimal" maxlength="9"
               :value="editing.cap" @input="editing.cap = $event.target.value" @keydown.enter.prevent="saveEdit" />
@@ -185,7 +201,7 @@ export default {
       clearTimeout(this._pollTimer)
       if (this._alive && this.items.some(item => isRunActive(item) || waitingCount(item) > 0)) this._pollTimer = setTimeout(() => this.load(true), RUN_POLL_MS)
     },
-    triggerText(item) { return triggerSentence(item.trigger, this.$t.bind(this)) },
+    triggerText(item) { return triggerSentence(item.trigger, this.$t.bind(this), getAppLanguage()) },
     pausedWaiting(item) { return (item && item.state === 'PAUSED' && Number(item.waitingFiles && item.waitingFiles.count)) || 0 },
     lastRun(item) {
       const waiting = waitingCount(item)
@@ -263,7 +279,18 @@ export default {
     openEdit(item, event) {
       if (event && event.detail > 0 && event.currentTarget && typeof event.currentTarget.blur === 'function') event.currentTarget.blur()
       this._editTrigger = document.activeElement
-      this.editing = { id: item.id, instruction: item.instruction || '', cap: capToInput(item.capCents), currency: item.capCurrency, error: '', saving: false }
+      const isDateApproaching = !!(item && item.trigger && item.trigger.type === 'DATE_APPROACHING')
+      this.editing = {
+        id: item.id,
+        instruction: item.instruction || '',
+        cap: capToInput(item.capCents),
+        currency: item.capCurrency,
+        isDateApproaching,
+        targetDate: isDateApproaching ? (item.trigger.targetDate || '') : '',
+        leadDays: isDateApproaching && item.trigger.leadDays != null ? String(item.trigger.leadDays) : '0',
+        error: '',
+        saving: false,
+      }
       this.$nextTick(() => { const el = this.$refs.instructionInput; const node = el && (el.$el || el); if (node && node.focus) node.focus() })
     },
     closeEdit() {
@@ -277,11 +304,22 @@ export default {
       const capCents = capFromInput(draft.cap)
       if (!instruction) { draft.error = this.$t('assignments.instructionRequired'); return }
       if (capCents == null) { draft.error = this.$t('assignments.capInvalid'); return }
+      const patch = { instruction, capCents }
+      if (draft.isDateApproaching) {
+        const targetDate = String(draft.targetDate || '').trim()
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDate)) { draft.error = this.$t('assignments.targetDateInvalid'); return }
+        const leadRaw = String(draft.leadDays ?? '').trim()
+        const leadDays = /^\d{1,3}$/.test(leadRaw) ? Number(leadRaw) : -1
+        if (leadDays < 0 || leadDays > 365) { draft.error = this.$t('assignments.leadDaysInvalid'); return }
+        patch.targetDate = targetDate
+        patch.leadDays = leadDays
+      }
       const item = this.items.find(row => row.id === draft.id)
       draft.saving = true; draft.error = ''
       try {
-        const row = await updateAssignment(draft.id, { instruction, capCents })
+        const row = await updateAssignment(draft.id, patch)
         if (item) { Object.assign(item, { instruction, capCents }); this.applyServerRow(item, row) }
+        this.notifyChanged()
         if (this.editing === draft) this.editing = null
       } catch (error) {
         // Keep the dialog and the typed text; say why it did not save.
@@ -373,7 +411,13 @@ export default {
 .as-keep { white-space: nowrap; }
 .as-chip { display: inline-block; max-width: 100%; box-sizing: border-box; margin-inline-end: 8px; padding: 0 6px; border-radius: 3px; background: var(--awd-surface-2); color: var(--awd-text-2); line-height: 16px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .as-chip.is-active { background: var(--awd-accent-wash); color: var(--awd-accent-text); font-weight: 500; }
+.as-chip.is-done { background: var(--awd-surface-2); color: var(--awd-text-2); font-weight: 500; }
 .as-chip.is-warn { background: var(--awd-warning-soft, var(--awd-surface-2)); color: var(--awd-warning-text); font-weight: 500; }
+.as-row.is-completed .as-text { color: var(--awd-text-2); }
+.as-date-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.as-date-field { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 160px; }
+.as-lead-field { display: flex; flex-direction: column; gap: 6px; width: 120px; }
+.as-date-input, .as-lead-input { font-variant-numeric: tabular-nums; }
 .as-row:hover .as-chip { background: var(--awd-surface-3); }
 .as-row:hover .as-chip.is-active { background: var(--awd-accent-soft); }
 

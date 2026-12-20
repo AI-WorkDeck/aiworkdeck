@@ -10,7 +10,7 @@
     <view v-if="expanded" class="prb-list">
       <view v-for="r in items" :key="r.id" class="prb-item">
         <view class="prb-head">
-          <text class="prb-source">{{ $t('revision.source', { source: r.source }) }}</text>
+          <text class="prb-source">{{ $t('revision.source', { source: sourceLabel(r.source) }) }}</text>
           <text v-if="isStale(r)" class="prb-stale">{{ $t('revision.stale') }}</text>
         </view>
         <text v-if="isStale(r)" class="prb-hint">{{ $t('revision.staleHint') }}</text>
@@ -33,7 +33,7 @@
 <script>
 // PendingRevisionBar.vue — 编辑器顶栏的「N 条外部修订待审」提示条与审阅列表。
 // 只展示 + 触发接受/拒绝；接受后修订痕迹由编辑器侧逐条落入文档，用户在文档里照常接受/拒绝。
-import { pendingRevisionsOf, startRevisionRefresh, acceptRevision, rejectRevision } from '@/utils/pendingRevisionStore.js'
+import { pendingRevisionStore, pendingRevisionsOf, startRevisionRefresh, acceptRevision, rejectRevision, clearRevisionFocus } from '@/utils/pendingRevisionStore.js'
 import { forFile, previewText, isStale } from '@/utils/pendingRevision.js'
 
 export default {
@@ -51,9 +51,18 @@ export default {
     items() {
       return forFile(pendingRevisionsOf(this.projectId), this.fileId)
     },
+    focusRequest() {
+      return pendingRevisionStore.focusRequest
+    },
+  },
+  watch: {
+    focusRequest: { immediate: true, handler() { this.consumeFocusRequest() } },
+    items() { this.consumeFocusRequest() },
+    executor() { this.consumeFocusRequest() },
   },
   mounted() {
     this.stopRefresh = startRevisionRefresh(this.projectId)
+    this.consumeFocusRequest()
   },
   beforeUnmount() {
     if (this.stopRefresh) this.stopRefresh()
@@ -61,6 +70,25 @@ export default {
   methods: {
     isStale,
     preview: previewText,
+    sourceLabel(source) {
+      if (typeof source === 'string' && source.startsWith('assignment:')) {
+        return this.$t('assignments.title')
+      }
+      return source
+    },
+    consumeFocusRequest() {
+      const req = this.focusRequest
+      if (!req || this.fileId == null || String(req.fileId) !== String(this.fileId)) return
+      if (Date.now() - Number(req.at || 0) > 60000) { clearRevisionFocus(); return }
+      this.expanded = true
+      if (!req.autoApply) { clearRevisionFocus(); return }
+      const target = req.revisionId
+        ? this.items.find(r => String(r.id) === String(req.revisionId))
+        : this.items[0]
+      if (!target || !this.executor || this.busy) return
+      clearRevisionFocus()
+      if (!isStale(target)) this.onAccept(target)
+    },
     toast(title) { uni.showToast({ title, icon: 'none', duration: 3500 }) },
     async onAccept(r) {
       if (this.busy) return

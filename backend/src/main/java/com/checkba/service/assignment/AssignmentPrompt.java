@@ -4,11 +4,15 @@ package com.checkba.service.assignment;
 
 import com.checkba.model.entity.AssistantAssignment;
 import com.checkba.service.LangText;
+import com.checkba.service.revision.PendingRevisionService;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.regex.Matcher;
@@ -36,6 +40,12 @@ public final class AssignmentPrompt {
             return new Entry(title, did, needs, body, remarks, line);
         }
     }
+
+    /** Slice 2：从 PROPOSE_REVISION 运行回答里解析出的待审修订提案（受 HMAC 口令保护）。 */
+    public record RevisionProposal(Long targetFileId, List<PendingRevisionService.Edit> edits,
+                                   boolean present, boolean malformed) {}
+
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     static final int MAX_TITLE = 30;
     /** 新文件运行：项目文件不超过这么多份时全部读完（拍摄走查 s1 #19）。 */
@@ -69,6 +79,8 @@ public final class AssignmentPrompt {
     public static String build(AssistantAssignment a, List<FileRef> triggered, String scheduledFor, List<FileRef> projectFiles,
                                String entryTag) {
         boolean zh = !LangText.isEnglish();
+        boolean proposeRevision = a.isProposeRevision();
+        boolean dateApproaching = AssistantAssignment.DATE_APPROACHING.equals(a.getTriggerType());
         String tag = entryTag == null || entryTag.isBlank() ? newEntryTag() : entryTag;
         StringBuilder sb = new StringBuilder();
         if (zh) {
@@ -83,8 +95,13 @@ public final class AssignmentPrompt {
                             .append("，修改于 ").append(f.updated()).append("）\n");
                 }
             } else {
-                sb.append("这次运行的原因：按计划运行（").append(AssignmentTexts.when(a)).append("），本次计划时间 ")
-                        .append(scheduledFor).append("。\n");
+                if (dateApproaching) {
+                    sb.append("这次运行的原因：日期临近（").append(AssignmentTexts.when(a)).append("），本次触发时间 ")
+                            .append(scheduledFor).append("。\n");
+                } else {
+                    sb.append("这次运行的原因：按计划运行（").append(AssignmentTexts.when(a)).append("），本次计划时间 ")
+                            .append(scheduledFor).append("。\n");
+                }
                 if (projectFiles != null && !projectFiles.isEmpty()) {
                     sb.append("项目里的文件（按最近修改排序）：\n");
                     for (FileRef f : projectFiles) sb.append("- 《").append(safeFileName(f.name())).append("》（文件 ID：").append(f.id())
@@ -93,7 +110,11 @@ public final class AssignmentPrompt {
             }
             sb.append("\n要求：\n");
             sb.append("1. 不要提问，也不要等确认。信息不够时用现有材料尽量完成，并写明缺了什么。\n");
-            sb.append("2. 只读取，不修改、不移动、不删除任何文件。结果会自动存成新文件。\n");
+            if (proposeRevision) {
+                sb.append("2. 只读取，不直接修改、不移动、不删除任何文件。你提出的每处修改建议会经待审修订机制排队，经律师接受后才会以修订痕迹写入原文档。\n");
+            } else {
+                sb.append("2. 只读取，不修改、不移动、不删除任何文件。结果会自动存成新文件。\n");
+            }
             if (triggered != null && !triggered.isEmpty()) {
                 // 拍摄走查 s1 #19：新文件要放在整个案子里看，不能只看它自己
                 sb.append("3. 先用 extract_file_text 按文件 ID 读完这次进来的文件全文，再读本项目里与它有关的其他文件，然后再写；")
@@ -119,12 +140,22 @@ public final class AssignmentPrompt {
                     .append("也不替单方建议进攻性诉讼动作（如建议“我方”提起反诉）；并在回报块的助理说明（remarks）里用一句平白的话说明未写明代理立场、")
                     .append("本次按中立视角梳理，在项目记忆中注明委托方后即可按该方立场分析。")
                     .append("若交办内容或项目记忆已明确代理哪一方，则严格按该方立场分析。\n\n");
-            String body = bodyTag(tag);
-            sb.append("回答的格式：先写文件正文，整份放进正文块 <").append(body).append("> … </").append(body)
-                    .append(">（标签一字不差；块里的内容会原样存成 Word 文件）。块里用 Markdown，第一行是标题行「# 标题」，"
-                    + "标题与回报块里的 title 相同；不写「以下是我的分析」之类的引子，也不说读了哪些文件、接下来要做什么。")
-                    .append("正文块之后写回报块，标签一字不差；正文块和回报块之外一个字都不要写：\n");
-            sb.append("<").append(body).append(">\n# 标题\n……正文……\n</").append(body).append(">\n");
+            if (proposeRevision) {
+                String rev = revisionsTag(tag);
+                sb.append("回答的格式：先写待审修订建议块 <").append(rev).append("> … </").append(rev)
+                        .append(">（标签一字不差，块内直接写合法 JSON，不要加代码块围栏）。JSON 含 targetFileId（要修订的 Word 文档 .docx/.doc 的文件 ID）和 edits 数组，")
+                        .append("每项包含 find、replace、reason：find 必须从 extract_file_text 读到的正文原样逐字复制（去掉 ⟦...⟧ 标记）、不跨段落、且在文档中只出现一次（可带上前后文确保唯一）；")
+                        .append("replace 为建议改后的文字（删除填空串）；reason 用简短平白的话说明修改理由（同样遵守第 7 条代理立场中立规则）。")
+                        .append("若经审阅没有需要修改的条款，edits 输出空数组 []。修订块之后写回报块，标签一字不差；修订块和回报块之外一个字都不要写：\n");
+                sb.append("<").append(rev).append(">\n{\"targetFileId\": 123, \"edits\": [{\"find\": \"原文档中的连续原文\", \"replace\": \"建议修改后的文字\", \"reason\": \"简短理由\"}]}\n</").append(rev).append(">\n");
+            } else {
+                String body = bodyTag(tag);
+                sb.append("回答的格式：先写文件正文，整份放进正文块 <").append(body).append("> … </").append(body)
+                        .append(">（标签一字不差；块里的内容会原样存成 Word 文件）。块里用 Markdown，第一行是标题行「# 标题」，"
+                        + "标题与回报块里的 title 相同；不写「以下是我的分析」之类的引子，也不说读了哪些文件、接下来要做什么。")
+                        .append("正文块之后写回报块，标签一字不差；正文块和回报块之外一个字都不要写：\n");
+                sb.append("<").append(body).append(">\n# 标题\n……正文……\n</").append(body).append(">\n");
+            }
             sb.append("<").append(tag).append(">\n<title>不超过 16 字的简短标题，按内容起名、写清对象与成果（如“被告答辩状-摘要与风险清单”），不加“新入文件摘要及风险清单——”这类通用前缀，不写日期</title>\n<did>一两句话，说明这次做了什么</did>\n")
                     .append("<needs>一句话，说明律师接下来要做什么</needs>\n")
                     .append("<remarks>可选：仅当有需要额外提醒律师的简短事实（例如核查范围有什么限制）时才写，用律师读得懂的平白话，不写“系统”“报错”“工具”“模式”这类词，绝不写读完文件、准备撰写等过程自述，也不写“以下”“上文”这类指向，也不介绍文件；没有要补充的就省略整个 remarks 标签</remarks>\n</")
@@ -142,8 +173,13 @@ public final class AssignmentPrompt {
                             .append(", changed ").append(f.updated()).append(")\n");
                 }
             } else {
-                sb.append("Why this run started: it is scheduled (").append(AssignmentTexts.when(a))
-                        .append("). This run was due at ").append(scheduledFor).append(".\n");
+                if (dateApproaching) {
+                    sb.append("Why this run started: a matter date is approaching (").append(AssignmentTexts.when(a))
+                            .append("). This run was due at ").append(scheduledFor).append(".\n");
+                } else {
+                    sb.append("Why this run started: it is scheduled (").append(AssignmentTexts.when(a))
+                            .append("). This run was due at ").append(scheduledFor).append(".\n");
+                }
                 if (projectFiles != null && !projectFiles.isEmpty()) {
                     sb.append("Files in the project (most recently changed first):\n");
                     for (FileRef f : projectFiles) sb.append("- \"").append(safeFileName(f.name())).append("\" (file ID: ").append(f.id())
@@ -153,7 +189,12 @@ public final class AssignmentPrompt {
             sb.append("\nRules:\n");
             sb.append("1. Do not ask questions or wait for confirmation. If information is missing, do what you can with ")
                     .append("the material and say what is missing.\n");
-            sb.append("2. Only read. Do not change, move or delete any file. The result is saved as a new file automatically.\n");
+            if (proposeRevision) {
+                sb.append("2. Only read. Do not modify, move or delete any file directly. Every revision you propose will be queued as a pending ")
+                        .append("tracked-change proposal and applied only after the lawyer accepts it.\n");
+            } else {
+                sb.append("2. Only read. Do not change, move or delete any file. The result is saved as a new file automatically.\n");
+            }
             if (triggered != null && !triggered.isEmpty()) {
                 sb.append("3. First read the new file(s) in full with extract_file_text by file ID, then read the other files of this matter ")
                         .append("that bear on it, and only then write. If the matter has at most ").append(READ_ALL_LIMIT)
@@ -185,13 +226,24 @@ public final class AssignmentPrompt {
                     .append("and never advising \"our side\" to take one party's offensive step (such as filing a counterclaim); add one brief plain sentence in the report block's remarks ")
                     .append("noting that client representation was not specified, so this draft is written neutrally and can be tailored once the lawyer records their client side in project memory. ")
                     .append("When the standing instruction or project memory explicitly states the client side, follow that stated party posture strictly.\n\n");
-            String body = bodyTag(tag);
-            sb.append("Answer shape: first the document, all of it inside the body block <").append(body).append("> ... </").append(body)
-                    .append("> with these exact tags (what is inside is saved as a Word file as it is). ")
-                    .append("Inside, write Markdown whose first line is the heading line \"# <title>\" with the same title as in the report block; ")
-                    .append("no lead-in such as \"Here is my analysis:\" and no words on what you read or will do next. ")
-                    .append("Then the report block last, with these exact tags; write nothing outside the body block and the report block:\n");
-            sb.append("<").append(body).append(">\n# <title>\n... the document ...\n</").append(body).append(">\n");
+            if (proposeRevision) {
+                String rev = revisionsTag(tag);
+                sb.append("Answer shape: first write the pending revisions block <").append(rev).append("> ... </").append(rev)
+                        .append("> with these exact tags containing raw JSON (no code fences): targetFileId (the file ID of the Word .docx/.doc file to revise) ")
+                        .append("and edits (array of {find, replace, reason}). Copy each find verbatim from extract_file_text (without ⟦...⟧ markers), within one paragraph, ")
+                        .append("matching exactly once in the document (include surrounding words if needed); replace is the proposed replacement (\"\" to delete); ")
+                        .append("reason explains why in plain words while respecting Rule 7 (party-posture neutrality). If no revisions are needed, output \"edits\": []. ")
+                        .append("Then the report block last, with these exact tags; write nothing outside these two blocks:\n");
+                sb.append("<").append(rev).append(">\n{\"targetFileId\": 123, \"edits\": [{\"find\": \"exact text from document\", \"replace\": \"proposed text\", \"reason\": \"brief reason\"}]}\n</").append(rev).append(">\n");
+            } else {
+                String body = bodyTag(tag);
+                sb.append("Answer shape: first the document, all of it inside the body block <").append(body).append("> ... </").append(body)
+                        .append("> with these exact tags (what is inside is saved as a Word file as it is). ")
+                        .append("Inside, write Markdown whose first line is the heading line \"# <title>\" with the same title as in the report block; ")
+                        .append("no lead-in such as \"Here is my analysis:\" and no words on what you read or will do next. ")
+                        .append("Then the report block last, with these exact tags; write nothing outside the body block and the report block:\n");
+                sb.append("<").append(body).append(">\n# <title>\n... the document ...\n</").append(body).append(">\n");
+            }
             sb.append("<").append(tag).append(">\n<title>a concise title of at most 30 characters, named after what it is about (e.g. \"Defense Brief - Summary & Risks\"), with no generic prefix and no date</title>\n<did>one or two sentences on what you did</did>\n")
                     .append("<needs>one sentence on what the lawyer should do next</needs>\n")
                     .append("<remarks>optional: include only for brief lawyer-facing caveats (such as a limit on what was checked), in plain words, never words like \"system\", \"error\", \"tool\" or \"mode\", never process narration about reading files or starting to draft, never point to \"below\" or \"above\" and never introduce the document; omit the remarks tag completely if there is nothing to add</remarks>\n</")
@@ -208,9 +260,10 @@ public final class AssignmentPrompt {
         String full = visibleAnswer(stored);
         if (finalRound == null) return full;
         String last = visibleAnswer(finalRound);
-        if (body(last, expectedTag).isBlank()) return full;
+        if (body(last, expectedTag).isBlank() && !hasOwnRevisions(last, expectedTag)) return full;
         // 正文块写在前面某一轮、最后一轮只剩几句话：用整段，免得正文块丢了（拍摄走查 F6）
         if (!hasOwnBody(last, expectedTag) && hasOwnBody(full, expectedTag)) return full;
+        if (!hasOwnRevisions(last, expectedTag) && hasOwnRevisions(full, expectedTag)) return full;
         if (lastOwnBlock(last, expectedTag) == null) {
             String block = lastOwnBlock(full, expectedTag);
             if (block != null) last = last + "\n" + block;
@@ -340,9 +393,11 @@ public final class AssignmentPrompt {
         return hasDocumentText(answer, null);
     }
 
-    /** 同 {@link #hasDocumentText(String)}，但允许按运行行存下的标签核对（重启收尾时也能认得本次正文块）。 */
+    /** 同 {@link #hasDocumentText(String)}，但允许按运行行存下的标签核对（重启收尾时也能认得本次正文块或修订块）。 */
     public static boolean hasDocumentText(String answer, String expectedTag) {
-        String doc = body(visibleAnswer(answer), expectedTag);
+        String visible = visibleAnswer(answer);
+        if (hasOwnRevisionsContent(visible, expectedTag)) return true;
+        String doc = body(visible, expectedTag);
         return weight(FENCE_LINE.matcher(doc).replaceAll("")) > 0;
     }
 
@@ -351,12 +406,104 @@ public final class AssignmentPrompt {
         return entryTag != null && entryTag.startsWith("entry-") ? "body-" + entryTag.substring("entry-".length()) : null;
     }
 
+    /** 本次运行的待审修订块标签名：与回报块同一个口令，前缀换成 revisions（Slice 2）。 */
+    public static String revisionsTag(String entryTag) {
+        return entryTag != null && entryTag.startsWith("entry-") ? "revisions-" + entryTag.substring("entry-".length()) : null;
+    }
+
     private static final Pattern BODY = Pattern.compile("(?is)<body-([0-9a-f]{8})-([0-9a-f]{12})>(.*?)</body-\\1-\\2>");
     private static final Pattern OWN_BODY_TAG = Pattern.compile("(?i)</?body-([0-9a-f]{8})-([0-9a-f]{12})>");
+    private static final Pattern REVISIONS = Pattern.compile("(?is)<revisions-([0-9a-f]{8})-([0-9a-f]{12})>(.*?)</revisions-\\1-\\2>");
+    private static final Pattern OWN_REVISIONS_TAG = Pattern.compile("(?i)</?revisions-([0-9a-f]{8})-([0-9a-f]{12})>");
 
     private static boolean validBody(String nonce, String mac, String expectedTag) {
         if (expectedTag != null) return ("body-" + nonce + "-" + mac).equalsIgnoreCase(bodyTag(expectedTag));
         return sign(nonce.toLowerCase()).equals(mac.toLowerCase());
+    }
+
+    private static boolean validRevisions(String nonce, String mac, String expectedTag) {
+        if (expectedTag != null) return ("revisions-" + nonce + "-" + mac).equalsIgnoreCase(revisionsTag(expectedTag));
+        return sign(nonce.toLowerCase()).equals(mac.toLowerCase());
+    }
+
+    private static boolean hasOwnRevisions(String text, String expectedTag) {
+        if (text == null) return false;
+        Matcher m = REVISIONS.matcher(text);
+        while (m.find()) {
+            if (validRevisions(m.group(1), m.group(2), expectedTag)) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasOwnRevisionsContent(String text, String expectedTag) {
+        String raw = lastOwnRevisionsBody(text, expectedTag);
+        if (raw == null) return false;
+        return weight(FENCE_LINE.matcher(raw).replaceAll("")) > 0;
+    }
+
+    private static String lastOwnRevisionsBody(String text, String expectedTag) {
+        if (text == null) return null;
+        Matcher m = REVISIONS.matcher(text);
+        String payload = null;
+        while (m.find()) {
+            if (validRevisions(m.group(1), m.group(2), expectedTag)) payload = m.group(3);
+        }
+        return payload;
+    }
+
+    /**
+     * 解析本次运行输出里的待审修订提案（受 HMAC 口令保护，伪造块不认）。
+     * 只认最后一块口令对得上的 {@code <revisions-R-M>}；内容须为含 {@code edits} 数组的 JSON 对象。
+     */
+    public static RevisionProposal parseRevisions(String answer, String expectedTag) {
+        String raw = lastOwnRevisionsBody(answer == null ? "" : visibleAnswer(answer), expectedTag);
+        if (raw == null) {
+            return new RevisionProposal(null, List.of(), false, false);
+        }
+        String cleaned = FENCE_LINE.matcher(raw).replaceAll("").strip();
+        if (cleaned.isEmpty()) {
+            return new RevisionProposal(null, List.of(), true, true);
+        }
+        try {
+            JsonNode root = JSON.readTree(cleaned);
+            if (root == null || !root.isObject()) {
+                return new RevisionProposal(null, List.of(), true, true);
+            }
+            Long targetFileId = null;
+            JsonNode fileNode = root.get("targetFileId");
+            if (fileNode != null && !fileNode.isNull()) {
+                if (fileNode.isIntegralNumber()) targetFileId = fileNode.asLong();
+                else if (fileNode.isTextual() && fileNode.asText().strip().matches("[1-9]\\d{0,17}")) {
+                    targetFileId = Long.valueOf(fileNode.asText().strip());
+                } else {
+                    return new RevisionProposal(null, List.of(), true, true);
+                }
+            }
+            JsonNode editsNode = root.get("edits");
+            if (editsNode == null || !editsNode.isArray()) {
+                return new RevisionProposal(targetFileId, List.of(), true, true);
+            }
+            List<PendingRevisionService.Edit> edits = new ArrayList<>();
+            for (JsonNode item : editsNode) {
+                if (item == null || !item.isObject()) {
+                    return new RevisionProposal(targetFileId, List.of(), true, true);
+                }
+                String find = item.hasNonNull("find") && item.get("find").isTextual() ? item.get("find").asText() : null;
+                String replace = item.has("replace") && !item.get("replace").isNull() && item.get("replace").isTextual()
+                        ? item.get("replace").asText() : null;
+                String reason = item.hasNonNull("reason") && item.get("reason").isTextual() ? item.get("reason").asText() : null;
+                edits.add(new PendingRevisionService.Edit(find, replace, reason));
+            }
+            return new RevisionProposal(targetFileId, List.copyOf(edits), true, false);
+        } catch (Exception e) {
+            return new RevisionProposal(null, List.of(), true, true);
+        }
+    }
+
+    /** 构造一块口令有效的待审修订块（供单测与假运行器使用）。 */
+    static String revisionsBlock(String entryTag, String json) {
+        String rTag = revisionsTag(entryTag);
+        return "<" + rTag + ">\n" + json + "\n</" + rTag + ">";
     }
 
     /** 有没有一块闭合的本次正文块。 */
@@ -409,6 +556,17 @@ public final class AssignmentPrompt {
         }
         kept.append(rest.substring(at));
         String result = kept.toString();
+        // 也剔除本次运行自己的 <revisions-R-M> 块，不让它混进草稿正文
+        StringBuilder noRev = new StringBuilder();
+        Matcher rm = REVISIONS.matcher(result);
+        int rFrom = 0;
+        while (rm.find()) {
+            if (!validRevisions(rm.group(1), rm.group(2), expectedTag)) continue;
+            noRev.append(result, rFrom, rm.start());
+            rFrom = rm.end();
+        }
+        noRev.append(result.substring(rFrom));
+        result = noRev.toString();
         if (expectedTag != null) {
             String opening = "<" + expectedTag + ">";
             for (int n = Math.min(opening.length() - 1, result.length()); n >= "<entry-".length(); n--) {

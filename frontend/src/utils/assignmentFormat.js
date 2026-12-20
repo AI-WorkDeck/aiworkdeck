@@ -22,10 +22,39 @@ const toDate = value => {
 const hhmm = date => `${pad(date.getHours())}:${pad(date.getMinutes())}`
 const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
 
-/** 「新文件进入本项目时」/「每天 09:00」/「每周一 09:00」. Mon = 1 … Sun = 7. */
-export function triggerSentence(trigger, t) {
+/** Format a YYYY-MM-DD local date into human-readable form (never raw ISO/UTC). */
+export function formatHumanDate(isoDate, locale = 'zh-CN') {
+  const date = toDate(isoDate)
+  if (!date) return ''
+  const norm = String(locale || 'zh-CN').toLowerCase()
+  if (norm.startsWith('zh')) {
+    return `${date.getFullYear()} 年 ${date.getMonth() + 1} 月 ${date.getDate()} 日`
+  }
+  try {
+    return new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric' }).format(date)
+  } catch (_) {
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+  }
+}
+
+/** 「新文件进入本项目时」/「每天 09:00」/「每周一 09:00」/「2027 年 1 月 15 日前 3 天」. Mon = 1 … Sun = 7. */
+export function triggerSentence(trigger, t, locale = 'zh-CN') {
   if (!trigger) return ''
   if (trigger.type === 'NEW_FILE') return t('assignments.trigger.newFile')
+  if (trigger.type === 'DATE_APPROACHING') {
+    const date = formatHumanDate(trigger.targetDate, locale)
+    if (!date) return ''
+    const days = Math.max(0, Math.floor(Number(trigger.leadDays) || 0))
+    const label = typeof trigger.targetLabel === 'string' ? trigger.targetLabel.trim() : ''
+    if (days === 0) {
+      return label
+        ? t('assignments.trigger.dateApproachingOnDayLabeled', { date, label })
+        : t('assignments.trigger.dateApproachingOnDay', { date })
+    }
+    return label
+      ? t('assignments.trigger.dateApproachingLabeled', { date, label, days }, days)
+      : t('assignments.trigger.dateApproaching', { date, days }, days)
+  }
   if (trigger.type !== 'SCHEDULE') return ''
   const time = trigger.timeOfDay || ''
   if (trigger.frequency === 'WEEKLY') {
@@ -137,10 +166,11 @@ const PAUSED_KEYS = {
   ERROR: 'pausedError',
 }
 
-/** 「启用中」 when active; 「已暂停」 or 「已暂停：本月上限已到」 etc. when paused. */
+/** 「启用中」 when active; 「已完成」 when completed; 「已暂停」 or 「已暂停：本月上限已到」 etc. when paused. */
 export function stateLabel(assignment, t) {
   if (!assignment) return ''
   if (assignment.state === 'ACTIVE') return t('assignments.state.active')
+  if (assignment.state === 'COMPLETED') return t('assignments.state.completed')
   if (assignment.state !== 'PAUSED') return ''
   // On the cap, but the total leans on estimates for runs whose cost is not confirmed yet: say so, and how it resumes.
   if (assignment.pausedReason === 'CAP' && assignment.spentMonth?.capReachedWithUnconfirmed) return t('assignments.state.pausedCapUnconfirmed')
@@ -156,12 +186,15 @@ export function entryStateLabel(entry, t) {
   return { text: t('assignments.entry.pending'), tone: 'pending' }
 }
 
-/** What started the run: 「合同.docx」/「合同.docx 和另外 2 个文件」/「计划于 12月18日 09:00」. */
+/** What started the run: 「合同.docx」/「合同.docx 和另外 2 个文件」/「计划于 12月18日 09:00」/「2027 年 1 月 15 日前 3 天」. */
 export function entryTriggerText(trigger, t, locale, now) {
   if (!trigger) return ''
   const files = Array.isArray(trigger.files) ? trigger.files.filter(f => f && f.name) : []
   if (files.length === 1) return files[0].name
   if (files.length > 1) return t('assignments.entry.files', { name: files[0].name, count: files.length - 1 })
+  if (trigger.type === 'DATE_APPROACHING' && trigger.targetDate) {
+    return triggerSentence(trigger, t, locale)
+  }
   if (trigger.type === 'SCHEDULE' && trigger.scheduledFor) {
     const when = shortDateTime(trigger.scheduledFor, t, locale, now)
     if (when) return t('assignments.entry.scheduled', { time: when })

@@ -44,7 +44,7 @@ public class AssistantAssignmentRun {
     @Column(nullable = false) private Long projectId;
     @Column(nullable = false) private Long userId;
     @Column(length = 100, nullable = false) private String idempotencyKey;
-    @Column(length = 16, nullable = false) private String triggerType;
+    @Column(length = 24, nullable = false) private String triggerType;
     /** JSON：{"files":[{"id":1,"name":"…","uid":"…"}]} 或 {"scheduledFor":"2026-12-18T09:00"} */
     @Column(columnDefinition = "TEXT") private String triggerDetail;
     @Column(length = 16, nullable = false) private String status = QUEUED;
@@ -77,6 +77,12 @@ public class AssistantAssignmentRun {
     @Column(length = 16) private String stoppedReadingReason;
     @Column(length = 80) private String title;
     private Long outputFileId;
+    /** Slice 2（dev-board#2509）：PROPOSE_REVISION 运行落库的 PendingRevision.id（可空；应用或拒绝后行虽删除仍保留关联）。 */
+    @Column(name = "pending_revision_id") private Long pendingRevisionId;
+    /** Slice 2：PROPOSE_REVISION 运行所针对的现有 Word 文档 ProjectFile.id（可空）。 */
+    @Column(name = "target_file_id") private Long targetFileId;
+    /** Slice 2：本次运行提出的修订条数（可空；PendingRevision 被接受/拒绝后仍可展示）。 */
+    @Column(name = "proposed_edit_count") private Integer proposedEditCount;
     @Column(length = 16, nullable = false) private String decision = PENDING;
     @Column(length = 16, nullable = false) private String costState = COST_NONE;
     /** 花费，单位为 costCurrency 的百万分之一。 */

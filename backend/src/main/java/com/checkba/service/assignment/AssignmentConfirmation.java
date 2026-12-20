@@ -4,8 +4,13 @@ package com.checkba.service.assignment;
 
 import cn.hutool.json.JSONArray;
 import cn.hutool.json.JSONObject;
+import com.checkba.model.entity.AssistantAssignment;
+import com.checkba.model.entity.ProjectTask;
 import com.checkba.service.LangText;
 import com.checkba.service.ai.AskUserQuestion;
+
+import java.time.LocalDate;
+import java.util.function.Function;
 
 /**
  * create_assignment 的确认卡（dev-board#2509）。走现有确认闸：编排器在分发前拦下，出这张卡，
@@ -50,14 +55,38 @@ public final class AssignmentConfirmation {
 
     /** 参数必须先过 {@link AssignmentDraft#validate()}；不合法的调用不出卡。 */
     public static AskUserQuestion question(String argsJson, String id, String capLabel) {
+        return question(argsJson, id, capLabel, null);
+    }
+
+    /** 同 {@link #question(String, String, String)}；关联项目日程时可传入查找函数以在确认卡上展示准确日期与名称。 */
+    public static AskUserQuestion question(String argsJson, String id, String capLabel,
+                                           Function<Long, ProjectTask> taskLookup) {
         AssignmentDraft d = AssignmentDraft.fromArgsJson(argsJson).validate();
-        String when = AssignmentTexts.when(d.triggerType(), d.frequency(), d.dayOfWeek(), d.timeOfDay());
+        LocalDate targetDate = d.targetDate();
+        String targetLabel = d.targetLabel();
+        if (AssistantAssignment.DATE_APPROACHING.equals(d.triggerType()) && d.sourceTaskId() != null && taskLookup != null) {
+            ProjectTask task = taskLookup.apply(d.sourceTaskId());
+            if (task != null) {
+                if (task.getDueDate() != null) targetDate = task.getDueDate();
+                if ((targetLabel == null || targetLabel.isBlank()) && task.getTitle() != null && !task.getTitle().isBlank()) {
+                    targetLabel = task.getTitle().strip();
+                }
+            }
+        }
+        String when = AssignmentTexts.when(d.triggerType(), d.frequency(), d.dayOfWeek(), d.timeOfDay(),
+                targetDate, d.leadDays(), targetLabel);
         String what = shorten(d.instruction());
+        String safetyZh = d.isProposeRevision()
+                ? "以待审修订建议呈现，经你接受前不改原文件。"
+                : "结果存成新文件，不改原文件。";
+        String safetyEn = d.isProposeRevision()
+                ? "Proposed as pending tracked changes; your files are not changed until you accept."
+                : "Results are saved as new files; your files are not changed.";
         // 三行短句，统一标点并以不换行空格紧锁金额，避免在 $5.00 前孤立断行（dev-board#2509 Round-4 Bug #8）
         String q = LangText.of(
-                when + "：" + what + "。\n结果存成新文件，不改原文件。\n每月上限\u00A0" + capLabel + "，可在交办里修改。",
+                when + "：" + what + "。\n" + safetyZh + "\n每月上限\u00A0" + capLabel + "，可在交办里修改。",
                 "Standing instruction (" + lowerFirst(when) + "): " + what + ".\n"
-                        + "Results are saved as new files; your files are not changed.\n"
+                        + safetyEn + "\n"
                         + "Monthly cap\u00A0" + capLabel + ", editable in Standing Instructions.");
         JSONArray options = new JSONArray();
         options.add(new JSONObject().set("label", LangText.of(CONFIRM_ZH, CONFIRM_EN)).set("description", ""));

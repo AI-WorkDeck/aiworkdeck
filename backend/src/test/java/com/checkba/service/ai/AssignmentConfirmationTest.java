@@ -59,7 +59,16 @@ class AssignmentConfirmationTest {
     void invalidArgumentsAreRejectedBeforeAnyCard() {
         assertNotNull(AssignmentDraft.problemWith("{\"title\":\"t\",\"instruction\":\"i\",\"triggerType\":\"DATE\"}"));
         assertTrue(AssignmentDraft.problemWith("{\"title\":\"t\",\"instruction\":\"i\",\"triggerType\":\"DATE\"}")
-                .contains("按日期临近触发还做不了"));
+                .contains("交办支持三种时机"));
+        assertNotNull(AssignmentDraft.problemWith("{\"title\":\"t\",\"instruction\":\"i\",\"triggerType\":\"DATE_APPROACHING\",\"leadDays\":3}"),
+                "date approaching without targetDate or sourceTaskId");
+        assertNotNull(AssignmentDraft.problemWith("{\"title\":\"t\",\"instruction\":\"i\",\"triggerType\":\"DATE_APPROACHING\",\"targetDate\":\"2027-01-15\",\"leadDays\":-1}"),
+                "negative leadDays");
+        assertNotNull(AssignmentDraft.problemWith("{\"title\":\"t\",\"instruction\":\"i\",\"triggerType\":\"DATE_APPROACHING\",\"targetDate\":\"2027/01/15\",\"leadDays\":3}"),
+                "invalid date format");
+        assertNull(AssignmentDraft.problemWith("{\"title\":\"t\",\"instruction\":\"i\",\"triggerType\":\"DATE_APPROACHING\",\"targetDate\":\"2027-01-15\",\"leadDays\":3}"));
+        assertNull(AssignmentDraft.problemWith("{\"title\":\"t\",\"instruction\":\"i\",\"triggerType\":\"NEW_FILE\",\"outputMode\":\"PROPOSE_REVISION\"}"));
+        assertNotNull(AssignmentDraft.problemWith("{\"title\":\"t\",\"instruction\":\"i\",\"triggerType\":\"NEW_FILE\",\"outputMode\":\"OVERWRITE\"}"));
         assertNotNull(AssignmentDraft.problemWith("{\"title\":\"t\",\"instruction\":\"i\",\"triggerType\":\"SCHEDULE\","
                 + "\"frequency\":\"DAILY\",\"timeOfDay\":\"25:00\"}"));
         assertNotNull(AssignmentDraft.problemWith("{\"title\":\"t\",\"instruction\":\"i\",\"triggerType\":\"SCHEDULE\","
@@ -68,6 +77,25 @@ class AssignmentConfirmationTest {
         assertNull(AssignmentDraft.problemWith("{\"title\":\"t\",\"instruction\":\"i\",\"triggerType\":\"new_file\"}"));
         assertThrows(IllegalArgumentException.class, () -> AssignmentConfirmation.question(
                 "{\"title\":\"t\",\"instruction\":\"i\",\"triggerType\":\"DATE\"}", "q", "$5.00"));
+    }
+
+    @Test
+    void dateApproachingAndProposeRevisionCardsArePlainAndNonDestructive() {
+        AskUserQuestion qDate = AssignmentConfirmation.question(
+                "{\"title\":\"举证核查\",\"instruction\":\"核查证据并准备清单\",\"triggerType\":\"DATE_APPROACHING\","
+                        + "\"targetDate\":\"2027-01-15\",\"leadDays\":3,\"targetLabel\":\"举证期限\"}", "q-date", "$5.00");
+        assertEquals("2027 年 1 月 15 日举证期限前 3 天：核查证据并准备清单。\n结果存成新文件，不改原文件。\n每月上限\u00A0$5.00，可在交办里修改。", qDate.question());
+        assertFalse(qDate.question().contains("2027-01-15"), "never show raw ISO date");
+
+        AskUserQuestion qRev = AssignmentConfirmation.question(
+                "{\"title\":\"合同修订建议\",\"instruction\":\"用修订模式标出违约金和管辖风险条款的修改建议\","
+                        + "\"triggerType\":\"NEW_FILE\",\"outputMode\":\"PROPOSE_REVISION\"}", "q-rev", "$5.00");
+        assertEquals("新文件进入本项目时：用修订模式标出违约金和管辖风险条款的修改建议。\n以待审修订建议呈现，经你接受前不改原文件。\n每月上限\u00A0$5.00，可在交办里修改。", qRev.question());
+
+        AskUserQuestion qRevEn = AppLanguageScope.call("en-US", () -> AssignmentConfirmation.question(
+                "{\"title\":\"Contract redline\",\"instruction\":\"Propose tracked changes for penalty and jurisdiction clauses\","
+                        + "\"triggerType\":\"NEW_FILE\",\"outputMode\":\"PROPOSE_REVISION\"}", "q-rev-en", "$5.00"));
+        assertTrue(qRevEn.question().contains("Proposed as pending tracked changes; your files are not changed until you accept."), qRevEn.question());
     }
 
     @Test

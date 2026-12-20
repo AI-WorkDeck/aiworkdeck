@@ -7,7 +7,23 @@ import { STALE_CODE, applyPendingRevision, proposalAuthor } from '@/utils/pendin
 
 export const pendingRevisionStore = reactive({
   byProject: {}, // projectId -> [revision]
+  focusRequest: null, // { fileId, revisionId, autoApply, at }
 })
+
+/** 从消息中心打开待审修订文档时登记聚焦（可选在律师显式点击“接受”后于编辑器就绪时自动套用）。 */
+export function requestRevisionFocus({ fileId, revisionId = null, autoApply = false } = {}) {
+  if (fileId == null) return
+  pendingRevisionStore.focusRequest = {
+    fileId: String(fileId),
+    revisionId: revisionId != null ? String(revisionId) : null,
+    autoApply: !!autoApply,
+    at: Date.now(),
+  }
+}
+
+export function clearRevisionFocus() {
+  pendingRevisionStore.focusRequest = null
+}
 
 const POLL_MS = 60000
 let mcpEnabledCache = { at: 0, value: false }
@@ -34,10 +50,23 @@ export function startRevisionRefresh(projectId) {
   const tick = async () => { if (await isMcpServerEnabled()) loadPendingRevisions(projectId) }
   const timer = setInterval(tick, POLL_MS)
   const onFocus = () => { tick() }
+  const onAssignmentEvent = (event) => {
+    if (!event || event.projectId == null || String(event.projectId) === String(projectId)) {
+      loadPendingRevisions(projectId)
+    }
+  }
   if (typeof window !== 'undefined') window.addEventListener('focus', onFocus)
+  if (typeof uni !== 'undefined' && typeof uni.$on === 'function') {
+    uni.$on('awd:message-center-changed', onAssignmentEvent)
+    uni.$on('awd:pending-revisions-changed', onAssignmentEvent)
+  }
   return () => {
     clearInterval(timer)
     if (typeof window !== 'undefined') window.removeEventListener('focus', onFocus)
+    if (typeof uni !== 'undefined' && typeof uni.$off === 'function') {
+      uni.$off('awd:message-center-changed', onAssignmentEvent)
+      uni.$off('awd:pending-revisions-changed', onAssignmentEvent)
+    }
   }
 }
 
@@ -90,6 +119,9 @@ export async function acceptRevision(rev, executor) {
     markApplied: async (id) => {
       await markPendingRevisionApplied(id)
       drop(rev.projectId, rev.id)
+      if (typeof uni !== 'undefined' && typeof uni.$emit === 'function') {
+        uni.$emit('awd:message-center-changed')
+      }
     },
   })
   rev.mismatchIndex = result.mismatch ? result.mismatchIndex : null
@@ -99,6 +131,12 @@ export async function acceptRevision(rev, executor) {
 
 export async function rejectRevision(rev) {
   const res = await rejectPendingRevision(rev.id)
-  if (res && res.code === 0) { drop(rev.projectId, rev.id); return { ok: true } }
+  if (res && res.code === 0) {
+    drop(rev.projectId, rev.id)
+    if (typeof uni !== 'undefined' && typeof uni.$emit === 'function') {
+      uni.$emit('awd:message-center-changed')
+    }
+    return { ok: true }
+  }
   return { ok: false, message: res && res.message }
 }
