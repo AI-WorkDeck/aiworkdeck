@@ -76,6 +76,41 @@ class PlatformModelCatalogTest {
         assertSame(first, catalog.current());
         assertEquals(3, calls.size());
     }
+    @Test
+    void failedRefreshHasCooldownAcrossTheRemainingBatchThenRecovers() {
+        PlatformModelCatalog.Catalog first = catalog.current();
+        now += 60_001;
+        replies.add(new AccountTransport.Reply(503, "unavailable"));
+        replies.add(new AccountTransport.Reply(503, "unavailable"));
+        for (int file = 0; file < 500; file++) assertSame(first, catalog.current());
+        assertEquals(3, calls.size());
+        now += 30_001;
+        assertNotSame(first, catalog.current());
+        assertEquals(4, calls.size());
+    }
+
+    @Test
+    void malformedRefreshAlsoUsesCooldown() {
+        PlatformModelCatalog.Catalog first = catalog.current();
+        now += 60_001;
+        replies.add(new AccountTransport.Reply(200, "{}"));
+        assertSame(first, catalog.current());
+        assertSame(first, catalog.current());
+        assertEquals(2, calls.size());
+    }
+
+    @Test
+    void refreshedCredentialDoesNotReuseThePreviousCredentialsSnapshot() {
+        catalog.current(); now += 60_001;
+        when(channel.connection()).thenReturn(
+                new PlatformAiKeyService.Resolved("sk-or-a", "fp-a", null),
+                new PlatformAiKeyService.Resolved("sk-or-b", "fp-b", null));
+        replies.add(new AccountTransport.Reply(401, "rejected"));
+        replies.add(new AccountTransport.Reply(503, "unavailable"));
+        replies.add(new AccountTransport.Reply(503, "unavailable"));
+        assertThrows(AccountException.class, catalog::current);
+    }
+
     /** dev-board#1951：国际站官网不下发默认模型时，不能落到 OpenRouter 排在最前的随便哪个模型。 */
     @Test
     void internationalCatalogueWithoutServerDefaultPrefersDeepSeekV4Pro() {
@@ -98,4 +133,37 @@ class PlatformModelCatalogTest {
                 + String.format(row, "deepseek/deepseek-v4-flash") + "]}"));
         assertEquals("deepseek/deepseek-v4-flash", catalog.current().defaultModel());
     }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void failedConcurrentRefreshCannotReplaceANewerSuccessfulSnapshot(boolean malformed) throws Exception {
+        var entered = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        AccountTransport transport = (method, url, key, body) -> {
+            int n = calls.incrementAndGet();
+            if (n == 1) return new AccountTransport.Reply(200, OK);
+            if (Thread.currentThread().getName().equals("catalog-old-refresh")) {
+                entered.countDown();
+                try { assertTrue(release.await(5, java.util.concurrent.TimeUnit.SECONDS)); }
+                catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new AssertionError(e); }
+                return new AccountTransport.Reply(malformed ? 200 : 503, malformed ? "{}" : "unavailable");
+            }
+            return new AccountTransport.Reply(200, OK.replace("deepseek-v4-pro", "deepseek-v4-flash"));
+        };
+        var concurrent = new PlatformModelCatalog(channel, transport, BASE);
+        concurrent.clock = () -> now; concurrent.retryDelayMs = 0;
+        var old = concurrent.current(); now += 60_001;
+        var worker = java.util.concurrent.Executors.newSingleThreadExecutor(r -> new Thread(r, "catalog-old-refresh"));
+        try {
+            var failure = worker.submit(concurrent::current);
+            assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            var fresh = concurrent.current();
+            assertNotSame(old, fresh);
+            release.countDown();
+            assertSame(old, failure.get(5, java.util.concurrent.TimeUnit.SECONDS));
+            assertSame(fresh, concurrent.current());
+            assertEquals(malformed ? 3 : 4, calls.get());
+        } finally { release.countDown(); worker.shutdownNow(); }
+    }
+
 }

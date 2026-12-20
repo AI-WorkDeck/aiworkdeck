@@ -24,7 +24,8 @@ import java.time.LocalDateTime;
         @Index(name = "idx_tabular_audit_cell",
                 columnList = "plugin_id,project_id,table_ref,file_id,column_id,created_at"),
         @Index(name = "idx_tabular_audit_table",
-                columnList = "plugin_id,project_id,table_ref,created_at")
+                columnList = "plugin_id,project_id,table_ref,created_at"),
+        @Index(name = "idx_tabular_audit_cursor", columnList = "plugin_id,project_id,table_ref,id")
 })
 @Getter
 @Setter
@@ -97,4 +98,16 @@ public class TabularAuditEvent {
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
+
+    @Column(name = "source_version", length = 128, updatable = false)
+    private String sourceVersion;
+
+    @Column(name = "batch_id", length = 64, updatable = false)
+    private String batchId;
+
+    @Column(name = "archived_at")
+    private LocalDateTime archivedAt;
+
+    @Column(name = "archived_by")
+    private Long archivedBy;
 }

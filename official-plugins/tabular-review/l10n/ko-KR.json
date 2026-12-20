@@ -607,5 +607,19 @@
   "panel.tpl.applyInstOpt": "템플릿의 전체 표 지침도 함께 적용",
   "panel.tpl.applied": "템플릿을 적용하여 {n}개 열을 추가했습니다.",
   "panel.tpl.confirmDel": "삭제 확인",
-  "panel.tpl.deleted": "템플릿을 삭제했습니다."
+  "panel.tpl.deleted": "템플릿을 삭제했습니다.",
+  "panel.notify.ROW_ASSIGNED": "나에게 할당된 파일: {count}개",
+  "panel.notify.TABLE_RUN_COMPLETED": "표 추출이 끝났습니다",
+  "panel.notify.empty": "알림 없음",
+  "panel.notify.read": "읽음으로 표시",
+  "panel.notify.more": "알림 더 보기",
+  "panel.audit.csv": "전체 감사 로그(CSV)",
+  "panel.notify.title": "알림",
+  "panel.notify.COMMENT_REPLY": "댓글에 답글이 달렸습니다",
+  "panel.notify.loading": "알림 불러오는 중…",
+  "panel.audit.include": "Excel에 전체 감사 로그 포함",
+  "panel.audit.json": "전체 감사 로그(JSON)",
+  "panel.audit.sheet": "감사 로그",
+  "panel.notify.COMMENT_MENTION": "댓글에서 언급되었습니다",
+  "panel.notify.mention": "프로젝트 구성원 언급"
 }

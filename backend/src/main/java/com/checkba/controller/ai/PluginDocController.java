@@ -99,7 +99,7 @@ public class PluginDocController {
                                                       @PathVariable String docId,
                                                       @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         return handle(sessionId, pluginId, projectId, true, userId -> {
-            service.delete(pluginId, projectId, docId);
+            service.delete(pluginId, projectId, docId, userId);
             return Map.of();
         });
     }

@@ -607,5 +607,19 @@
   "panel.tpl.applyInstOpt": "同時套用範本的全表審閱指令",
   "panel.tpl.applied": "已套用範本，新增 {n} 欄。",
   "panel.tpl.confirmDel": "確認刪除",
-  "panel.tpl.deleted": "已刪除範本。"
+  "panel.tpl.deleted": "已刪除範本。",
+  "panel.notify.ROW_ASSIGNED": "指派給你的檔案：{count} 份",
+  "panel.notify.TABLE_RUN_COMPLETED": "表格擷取已結束",
+  "panel.notify.empty": "暫無通知",
+  "panel.notify.read": "標為已讀",
+  "panel.notify.more": "更多通知",
+  "panel.audit.csv": "完整稽核記錄（CSV）",
+  "panel.notify.title": "通知",
+  "panel.notify.COMMENT_REPLY": "你的留言有了回覆",
+  "panel.notify.loading": "正在載入通知…",
+  "panel.audit.include": "Excel 附完整稽核記錄",
+  "panel.audit.json": "完整稽核記錄（JSON）",
+  "panel.audit.sheet": "稽核記錄",
+  "panel.notify.COMMENT_MENTION": "有人在留言中提及你",
+  "panel.notify.mention": "提及專案成員"
 }

@@ -607,5 +607,19 @@
   "panel.tpl.applyInstOpt": "Εφαρμογή και των οδηγιών του προτύπου",
   "panel.tpl.applied": "Εφαρμόστηκε το πρότυπο· προστέθηκαν {n} στήλες.",
   "panel.tpl.confirmDel": "Επιβεβαίωση διαγραφής",
-  "panel.tpl.deleted": "Το πρότυπο διαγράφηκε."
+  "panel.tpl.deleted": "Το πρότυπο διαγράφηκε.",
+  "panel.notify.ROW_ASSIGNED": "Αρχεία που σας ανατέθηκαν: {count}",
+  "panel.notify.TABLE_RUN_COMPLETED": "Η εξαγωγή του πίνακα ολοκληρώθηκε",
+  "panel.notify.empty": "Δεν υπάρχουν ειδοποιήσεις",
+  "panel.notify.read": "Σήμανση ως αναγνωσμένο",
+  "panel.notify.more": "Περισσότερες ειδοποιήσεις",
+  "panel.audit.csv": "Πλήρες αρχείο ελέγχου (CSV)",
+  "panel.notify.title": "Ειδοποιήσεις",
+  "panel.notify.COMMENT_REPLY": "Το σχόλιό σας έχει απάντηση",
+  "panel.notify.loading": "Φόρτωση ειδοποιήσεων…",
+  "panel.audit.include": "Συμπερίληψη πλήρους αρχείου ελέγχου στο Excel",
+  "panel.audit.json": "Πλήρες αρχείο ελέγχου (JSON)",
+  "panel.audit.sheet": "Αρχείο ελέγχου",
+  "panel.notify.COMMENT_MENTION": "Σας ανέφεραν σε σχόλιο",
+  "panel.notify.mention": "Αναφορά μέλους έργου"
 }

@@ -13,6 +13,11 @@ export function normalizeMessageTarget(raw) {
   const common = project ? { projectId: project } : {}
   if (raw.kind === 'plugin' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(raw.pluginId || '') && key(raw.view) && key(raw.recordId)) {
     if (raw.pluginId === 'lawfirm-management' && (raw.view !== 'conflicts' || !uuid(raw.recordId))) return null
+    if (raw.pluginId === 'tabular-review') {
+      if (raw.view !== 'table' || !key(raw.tableId) || raw.tableId !== raw.recordId || (raw.fileId != null && !id(raw.fileId)) || (raw.columnId != null && !key(raw.columnId))) return null
+      return { kind: 'plugin', pluginId: raw.pluginId, view: 'table', recordId: key(raw.recordId), tableId: key(raw.tableId),
+        ...(raw.fileId != null ? { fileId: id(raw.fileId) } : {}), ...(raw.columnId != null ? { columnId: key(raw.columnId) } : {}), ...common }
+    }
     return { kind: 'plugin', pluginId: raw.pluginId, view: key(raw.view), recordId: key(raw.recordId), ...common }
   }
   if (raw.kind === 'im' && key(raw.conversationId)) return { kind: 'im', conversationId: key(raw.conversationId) }

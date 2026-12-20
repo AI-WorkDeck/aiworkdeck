@@ -607,5 +607,19 @@
   "panel.tpl.applyInstOpt": "Guna juga arahan jadual templat",
   "panel.tpl.applied": "Templat digunakan; {n} lajur ditambah.",
   "panel.tpl.confirmDel": "Sahkan padam",
-  "panel.tpl.deleted": "Templat dipadam."
+  "panel.tpl.deleted": "Templat dipadam.",
+  "panel.notify.ROW_ASSIGNED": "Fail yang ditugaskan kepada anda: {count}",
+  "panel.notify.TABLE_RUN_COMPLETED": "Pengekstrakan jadual selesai",
+  "panel.notify.empty": "Tiada pemberitahuan",
+  "panel.notify.read": "Tandakan dibaca",
+  "panel.notify.more": "Lagi pemberitahuan",
+  "panel.audit.csv": "Log audit penuh (CSV)",
+  "panel.notify.title": "Pemberitahuan",
+  "panel.notify.COMMENT_REPLY": "Komen anda menerima balasan",
+  "panel.notify.loading": "Memuatkan pemberitahuan…",
+  "panel.audit.include": "Sertakan log audit penuh dalam Excel",
+  "panel.audit.json": "Log audit penuh (JSON)",
+  "panel.audit.sheet": "Log audit",
+  "panel.notify.COMMENT_MENTION": "Anda disebut dalam komen",
+  "panel.notify.mention": "Sebut ahli projek"
 }

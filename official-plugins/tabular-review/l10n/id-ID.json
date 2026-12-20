@@ -607,5 +607,19 @@
   "panel.tpl.applyInstOpt": "Terapkan juga instruksi tabel templat",
   "panel.tpl.applied": "Templat diterapkan; {n} kolom ditambahkan.",
   "panel.tpl.confirmDel": "Konfirmasi hapus",
-  "panel.tpl.deleted": "Templat dihapus."
+  "panel.tpl.deleted": "Templat dihapus.",
+  "panel.notify.ROW_ASSIGNED": "File yang ditugaskan kepada Anda: {count}",
+  "panel.notify.TABLE_RUN_COMPLETED": "Ekstraksi tabel selesai",
+  "panel.notify.empty": "Tidak ada notifikasi",
+  "panel.notify.read": "Tandai dibaca",
+  "panel.notify.more": "Notifikasi lainnya",
+  "panel.audit.csv": "Log audit lengkap (CSV)",
+  "panel.notify.title": "Notifikasi",
+  "panel.notify.COMMENT_REPLY": "Komentar Anda mendapat balasan",
+  "panel.notify.loading": "Memuat notifikasi…",
+  "panel.audit.include": "Sertakan log audit lengkap di Excel",
+  "panel.audit.json": "Log audit lengkap (JSON)",
+  "panel.audit.sheet": "Log audit",
+  "panel.notify.COMMENT_MENTION": "Anda disebut dalam komentar",
+  "panel.notify.mention": "Sebut anggota proyek"
 }

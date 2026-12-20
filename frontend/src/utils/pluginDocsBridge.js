@@ -14,6 +14,7 @@ const TABULAR_COLLAB = new Set([
   'tabular.assignments.list', 'tabular.assignments.set',
   'tabular.comments.counts', 'tabular.comments.list', 'tabular.comments.add', 'tabular.comments.resolve',
   'tabular.audit.list', 'tabular.audit.record',
+  'tabular.notifications.list', 'tabular.notifications.read',
   'tabular.shares.list', 'tabular.shares.create', 'tabular.shares.revoke',
   'tabular.templates.list', 'tabular.templates.save', 'tabular.templates.delete',
 ])
@@ -245,12 +246,19 @@ export function createPluginDocsBridge({ pluginId, projectId, hasPermission, api
       case 'tabular.comments.resolve':
         if (!isId(params.tableId) || !isId(params.commentId)) return invalid(L('缺少 tableId 或 commentId', 'Missing tableId or commentId'))
         return api.resolveTabularComment(pid, pr, params.tableId, params.commentId, { resolved: params.resolved !== false })
+      case 'tabular.notifications.list':
+        if (params.page != null && (!Number.isInteger(params.page) || params.page < 0)) return invalid()
+        return api.listTabularNotifications(pid, pr, params.page)
+      case 'tabular.notifications.read':
+        if (typeof params.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(params.id)) return invalid()
+        return api.readTabularNotification(pid, pr, params.id)
       case 'tabular.audit.list':
         if (!isId(params.tableId)) return invalid(L('tableId 无效', 'Invalid tableId'))
         if (params.fileId != null && !isRef(params.fileId)) return invalid(L('fileId 无效', 'Invalid fileId'))
         if (params.columnId != null && !isId(params.columnId)) return invalid(L('columnId 无效', 'Invalid columnId'))
         if (!optNumber(params.limit)) return invalid(L('limit 无效', 'Invalid limit'))
-        return api.listTabularAudit(pid, pr, params.tableId, { fileId: params.fileId, columnId: params.columnId, limit: params.limit })
+        if (params.after != null && !/^[0-9A-Z]{26}$/.test(params.after)) return invalid()
+        return api.listTabularAudit(pid, pr, params.tableId, { fileId: params.fileId, columnId: params.columnId, limit: params.limit, after: params.after })
       case 'tabular.audit.record':
         if (!isId(params.tableId) || !isRef(params.fileId) || !isId(params.columnId) || typeof params.eventType !== 'string' || !params.eventType) {
           return invalid(L('缺少审计事件参数', 'Missing audit event parameters'))

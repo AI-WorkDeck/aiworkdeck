@@ -19,7 +19,7 @@ import java.util.*;
 @Service
 public class MessageCenterService {
     private static final Set<String> STATES = Set.of("none","pending","done","cancelled");
-    private static final Set<String> TARGET_KEYS = Set.of("kind","pluginId","view","recordId","projectId",
+    private static final Set<String> TARGET_KEYS = Set.of("kind","pluginId","view","recordId","projectId", "tableId", "fileId", "columnId", "rowCount",
             "projectKey","conversationId","requestId","itemId","connectionId","triggerLabel",
             // 交办条目的来源行「来自 交办 · <交办标题>」（dev-board#2509）
             "assignmentTitle",

@@ -607,5 +607,19 @@
   "panel.tpl.applyInstOpt": "Also apply template table instructions",
   "panel.tpl.applied": "Template applied; added {n} columns.",
   "panel.tpl.confirmDel": "Confirm delete",
-  "panel.tpl.deleted": "Template deleted."
+  "panel.tpl.deleted": "Template deleted.",
+  "panel.notify.ROW_ASSIGNED": "Files assigned to you: {count}",
+  "panel.notify.TABLE_RUN_COMPLETED": "Table extraction finished",
+  "panel.notify.empty": "No notifications",
+  "panel.notify.read": "Mark as read",
+  "panel.notify.more": "More notifications",
+  "panel.audit.csv": "Full audit log (CSV)",
+  "panel.notify.title": "Notifications",
+  "panel.notify.COMMENT_REPLY": "Your comment has a reply",
+  "panel.notify.loading": "Loading notifications…",
+  "panel.audit.include": "Include full audit log in Excel",
+  "panel.audit.json": "Full audit log (JSON)",
+  "panel.audit.sheet": "Audit log",
+  "panel.notify.COMMENT_MENTION": "You were mentioned in a comment",
+  "panel.notify.mention": "Mention a project member"
 }

@@ -69,6 +69,7 @@ class TabularCollabServiceTest {
     @Autowired TabularRowAssignmentRepository assignments;
     @Autowired TabularCellCommentRepository comments;
     @Autowired TabularAuditEventRepository auditEvents;
+    @Autowired com.checkba.repository.MessageCenterNoticeRepository notices;
     @Autowired PlatformTransactionManager tx;
 
     PluginDocService docService;
@@ -86,6 +87,7 @@ class TabularCollabServiceTest {
     @BeforeEach
     void setUp() {
         auditEvents.deleteAll();
+        notices.deleteAll();
         comments.deleteAll();
         assignments.deleteAll();
         docEntries.deleteAll();
@@ -302,9 +304,154 @@ class TabularCollabServiceTest {
         assertEquals(Set.of("301:coc"), locked);
 
         // Table deletion cascades cleanly
-        docService.delete("tabular-review", project.getId(), tableId);
-        assertTrue(auditEvents.findAll().isEmpty());
+        docService.delete("tabular-review", project.getId(), tableId, owner.getId());
+        assertEquals(5, auditEvents.count());
+        assertTrue(auditEvents.findAll().stream().allMatch(e -> e.getArchivedAt() != null && owner.getId().equals(e.getArchivedBy())));
         assertTrue(assignments.findAll().isEmpty());
         assertTrue(comments.findAll().isEmpty());
     }
+
+    private com.checkba.service.plugin.PluginProjectGate notificationGate() {
+        var plugins = org.mockito.Mockito.mock(com.checkba.service.ai.PluginService.class);
+        var metadata = new com.checkba.service.ai.PluginService.PluginMetadata();
+        org.mockito.Mockito.when(plugins.getPlugin("tabular-review")).thenReturn(metadata);
+        org.mockito.Mockito.when(plugins.isEnabled("tabular-review")).thenReturn(true);
+        return new com.checkba.service.plugin.PluginProjectGate(plugins, memberService);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void notificationsPersistForRecipientAndDenyNonmembersClientsAndRemovedMembers() {
+        var factory = new org.springframework.beans.factory.support.DefaultListableBeanFactory();
+        var center = new com.checkba.service.messagecenter.MessageCenterService(notices, users, projects, memberRepo, memberService,
+                factory.getBeanProvider(com.checkba.service.messagecenter.MessageCenterSource.class),
+                factory.getBeanProvider(com.checkba.service.messagecenter.MessageCenterAccessPolicy.class), new com.fasterxml.jackson.databind.ObjectMapper());
+        var notification = new TabularNotificationService(center, notices, memberService, memberRepo, projects, users,
+                notificationGate(), new com.fasterxml.jackson.databind.ObjectMapper());
+        collabService.setNotifications(notification);
+        var transaction = new org.springframework.transaction.support.TransactionTemplate(tx);
+        transaction.executeWithoutResult(status -> {
+            collabService.assignRows("tabular-review", project.getId(), tableId, owner.getId(), List.of(301L), lawyerA.getId());
+            collabService.addComment("tabular-review", project.getId(), tableId, 301L, "coc", null, owner.getId(),
+                    "Please review @Lawyer Li and @[Client Zhao](" + clientUser.getId() + ") @Stranger");
+            var root = (Map<String, Object>) collabService.addComment("tabular-review", project.getId(), tableId, 301L, "coc",
+                    null, lawyerA.getId(), "Question").get("comment");
+            collabService.addComment("tabular-review", project.getId(), tableId, 301L, "coc", (String) root.get("id"), owner.getId(), "Reply");
+        });
+        var result = notification.list("tabular-review", project.getId(), lawyerA.getId(), 0);
+        assertEquals(3L, result.get("unread"));
+        var items = (List<Map<String, Object>>) result.get("notifications");
+        assertEquals(Set.of("ROW_ASSIGNED", "COMMENT_MENTION", "COMMENT_REPLY"), items.stream().map(i -> i.get("kind")).collect(java.util.stream.Collectors.toSet()));
+        assertTrue(items.stream().allMatch(i -> tableId.equals(((Map<?, ?>) i.get("target")).get("tableId"))));
+        assertEquals(3, notices.count());
+        String noticeId = (String) items.get(0).get("id");
+        notification.read("tabular-review", project.getId(), lawyerA.getId(), noticeId);
+        assertEquals(2L, notification.list("tabular-review", project.getId(), lawyerA.getId(), 0).get("unread"));
+        var controller = new com.checkba.controller.tabular.TabularNotificationController(notification);
+        try (var auth = org.mockito.Mockito.mockStatic(com.checkba.controller.AuthController.class)) {
+            for (User denied : List.of(outsider, clientUser)) {
+                auth.when(() -> com.checkba.controller.AuthController.getUserIdFromSession("test")).thenReturn(denied.getId());
+                assertEquals(403, controller.list("tabular-review", project.getId(), 0, "test").getStatusCode().value());
+                assertEquals(403, controller.read("tabular-review", project.getId(), noticeId, "test").getStatusCode().value());
+            }
+            auth.when(() -> com.checkba.controller.AuthController.getUserIdFromSession("test")).thenReturn(owner.getId());
+            assertEquals(403, controller.read("tabular-review", project.getId(), noticeId, "test").getStatusCode().value());
+        }
+        var localSource = new TabularMessageCenterSource(notices, center, memberService, new com.fasterxml.jackson.databind.ObjectMapper());
+        assertEquals(2L, localSource.list(lawyerA.getId(), 50).unread());
+        assertEquals(tableId, localSource.target(lawyerA.getId(), noticeId).get("tableId"));
+        ExtractionRun largeRun = new ExtractionRun();
+        largeRun.setId("completed-run"); largeRun.setPluginId("tabular-review"); largeRun.setProjectId(project.getId());
+        largeRun.setTableRef(tableId); largeRun.setUserId(owner.getId()); largeRun.setFilesTotal(10);
+        transaction.executeWithoutResult(status -> { notification.completed(largeRun); notification.completed(largeRun); });
+        assertEquals(1L, notification.list("tabular-review", project.getId(), owner.getId(), 0).get("unread"));
+        memberRepo.delete(memberRepo.findByProjectIdAndUserId(project.getId(), lawyerA.getId()).orElseThrow());
+        assertEquals("permission_denied", assertThrows(PluginBridgeException.class,
+                () -> notification.list("tabular-review", project.getId(), lawyerA.getId(), 0)).code());
+        assertEquals(0L, localSource.list(lawyerA.getId(), 50).unread());
+        assertThrows(IllegalArgumentException.class, () -> center.target(lawyerA.getId(), "notice:" + noticeId, false));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void auditExportBeyond500RetainsFullValuesAndArchiveActor() throws Exception {
+        String text = "完整合同值,\"\n".repeat(7000);
+        String longValueEventId = null;
+        for (int i = 0; i < 1001; i++) {
+            var result = collabService.recordCellAudit("tabular-review", project.getId(), tableId, owner.getId(),
+                    301L, "coc", TabularAuditEvent.LAWYER_EDITED, i == 0 ? text : "old", "=SUM(1,2)",
+                    Map.of("sourceVersion", "source-sha256", "batchId", "batch-1"));
+            if (i == 0) longValueEventId = (String) ((Map<String, Object>) result.get("event")).get("id");
+        }
+        var exports = new TabularAuditExportService(auditEvents, notificationGate(), new com.fasterxml.jackson.databind.ObjectMapper());
+        Set<String> ids = new java.util.HashSet<>(); String after = null;
+        do {
+            var page = exports.page("tabular-review", project.getId(), owner.getId(), tableId, null, null, 500, after);
+            for (var row : (List<Map<String, Object>>) page.get("events")) assertTrue(ids.add((String) row.get("id")));
+            after = (String) page.get("next");
+        } while (after != null);
+        assertEquals(1001, ids.size());
+        var output = new java.io.ByteArrayOutputStream();
+        exports.write("tabular-review", project.getId(), owner.getId(), tableId, "json", output);
+        var parsed = new com.fasterxml.jackson.databind.ObjectMapper().readTree(output.toByteArray());
+        assertEquals(1001, parsed.size());
+        com.fasterxml.jackson.databind.JsonNode longValueEvent = null;
+        for (var event : parsed) if (event.get("id").asText().equals(longValueEventId)) longValueEvent = event;
+        assertNotNull(longValueEvent);
+        assertEquals(text, longValueEvent.get("oldValue").asText());
+        assertEquals("source-sha256", longValueEvent.get("sourceVersion").asText());
+        assertEquals("batch-1", longValueEvent.get("batchId").asText());
+        output.reset(); exports.write("tabular-review", project.getId(), owner.getId(), tableId, "csv", output);
+        assertTrue(output.toString(java.nio.charset.StandardCharsets.UTF_8).contains("\"'=SUM(1,2)\""));
+        docService.delete("tabular-review", project.getId(), tableId, owner.getId());
+        var archived = (List<Map<String, Object>>) exports.page("tabular-review", project.getId(), owner.getId(), tableId,
+                null, null, 500, null).get("events");
+        assertEquals(500, archived.size());
+        assertTrue(archived.stream().allMatch(e -> e.get("archivedAt") != null && owner.getId().equals(e.get("archivedBy"))));
+        assertThrows(PluginBridgeException.class, () -> exports.page("tabular-review", project.getId() + 100, owner.getId(), tableId, null, null, 500, null));
+    }
+    @Test
+    @SuppressWarnings("unchecked")
+    void batchAssignmentCreatesOneCountedNotificationAndNoOpCreatesNone() {
+        var factory = new org.springframework.beans.factory.support.DefaultListableBeanFactory();
+        var center = new com.checkba.service.messagecenter.MessageCenterService(notices, users, projects, memberRepo, memberService,
+                factory.getBeanProvider(com.checkba.service.messagecenter.MessageCenterSource.class),
+                factory.getBeanProvider(com.checkba.service.messagecenter.MessageCenterAccessPolicy.class), new com.fasterxml.jackson.databind.ObjectMapper());
+        var notification = new TabularNotificationService(center, notices, memberService, memberRepo, projects, users,
+                notificationGate(), new com.fasterxml.jackson.databind.ObjectMapper());
+        collabService.setNotifications(notification);
+        var files = java.util.stream.LongStream.rangeClosed(1001, 1500).boxed().toList();
+        var transaction = new org.springframework.transaction.support.TransactionTemplate(tx);
+        transaction.executeWithoutResult(status -> collabService.assignRows("tabular-review", project.getId(), tableId,
+                owner.getId(), files, lawyerA.getId()));
+        assertEquals(500, assignments.count());
+        assertEquals(500, auditEvents.count());
+        assertEquals(1, notices.count());
+        var items = (List<Map<String, Object>>) notification.list("tabular-review", project.getId(), lawyerA.getId(), 0).get("notifications");
+        var target = (Map<String, Object>) items.get(0).get("target");
+        assertEquals(500, target.get("rowCount"));
+        assertEquals(1001, target.get("fileId"));
+        assertTrue(notices.findAll().get(0).getTitle().contains("500"));
+        transaction.executeWithoutResult(status -> collabService.assignRows("tabular-review", project.getId(), tableId,
+                owner.getId(), files, lawyerA.getId()));
+        assertEquals(1, notices.count());
+        transaction.executeWithoutResult(status -> collabService.assignRows("tabular-review", project.getId(), tableId,
+                owner.getId(), List.of(1001L, 1501L), lawyerA.getId()));
+        assertEquals(2, notices.count());
+        var last = (List<Map<String, Object>>) notification.list("tabular-review", project.getId(), lawyerA.getId(), 0).get("notifications");
+        assertEquals(1, ((Map<?, ?>) last.get(0).get("target")).get("rowCount"));
+        assertEquals(1501, ((Map<?, ?>) last.get(0).get("target")).get("fileId"));
+    }
+
+    @Test
+    void clientAuditMetadataIsBoundedBeforePersistenceWithoutTruncatingValues() {
+        String source = "s".repeat(1024), batch = "b".repeat(1024);
+        collabService.recordCellAudit("tabular-review", project.getId(), tableId, owner.getId(), 301L, "coc",
+                TabularAuditEvent.LAWYER_EDITED, "old", "full value", Map.of("sourceVersion", source, "batchId", batch));
+        var event = auditEvents.findAll().get(0);
+        assertEquals(source.substring(0, 128), event.getSourceVersion());
+        assertEquals(batch.substring(0, 64), event.getBatchId());
+        assertEquals("full value", event.getNewValue());
+    }
+
 }

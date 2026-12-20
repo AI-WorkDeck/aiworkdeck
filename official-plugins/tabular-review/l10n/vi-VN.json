@@ -607,5 +607,19 @@
   "panel.tpl.applyInstOpt": "Áp dụng luôn chỉ dẫn toàn bảng của mẫu",
   "panel.tpl.applied": "Đã áp dụng mẫu; thêm {n} cột.",
   "panel.tpl.confirmDel": "Xác nhận xóa",
-  "panel.tpl.deleted": "Đã xóa mẫu."
+  "panel.tpl.deleted": "Đã xóa mẫu.",
+  "panel.notify.ROW_ASSIGNED": "Tệp được giao cho bạn: {count}",
+  "panel.notify.TABLE_RUN_COMPLETED": "Trích xuất bảng đã kết thúc",
+  "panel.notify.empty": "Không có thông báo",
+  "panel.notify.read": "Đánh dấu đã đọc",
+  "panel.notify.more": "Thông báo khác",
+  "panel.audit.csv": "Toàn bộ nhật ký kiểm toán (CSV)",
+  "panel.notify.title": "Thông báo",
+  "panel.notify.COMMENT_REPLY": "Bình luận của bạn có phản hồi",
+  "panel.notify.loading": "Đang tải thông báo…",
+  "panel.audit.include": "Đưa toàn bộ nhật ký vào Excel",
+  "panel.audit.json": "Toàn bộ nhật ký kiểm toán (JSON)",
+  "panel.audit.sheet": "Nhật ký kiểm toán",
+  "panel.notify.COMMENT_MENTION": "Bạn được nhắc đến trong bình luận",
+  "panel.notify.mention": "Nhắc đến thành viên dự án"
 }

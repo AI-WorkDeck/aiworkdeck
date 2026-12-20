@@ -607,5 +607,19 @@
   "panel.tpl.applyInstOpt": "ใช้คำสั่งทั้งตารางของเทมเพลตด้วย",
   "panel.tpl.applied": "ใช้เทมเพลตแล้ว เพิ่ม {n} คอลัมน์",
   "panel.tpl.confirmDel": "ยืนยันการลบ",
-  "panel.tpl.deleted": "ลบเทมเพลตแล้ว"
+  "panel.tpl.deleted": "ลบเทมเพลตแล้ว",
+  "panel.notify.ROW_ASSIGNED": "ไฟล์ที่มอบหมายให้คุณ: {count}",
+  "panel.notify.TABLE_RUN_COMPLETED": "การสกัดข้อมูลตารางสิ้นสุดแล้ว",
+  "panel.notify.empty": "ไม่มีการแจ้งเตือน",
+  "panel.notify.read": "ทำเครื่องหมายว่าอ่านแล้ว",
+  "panel.notify.more": "การแจ้งเตือนเพิ่มเติม",
+  "panel.audit.csv": "บันทึกการตรวจสอบทั้งหมด (CSV)",
+  "panel.notify.title": "การแจ้งเตือน",
+  "panel.notify.COMMENT_REPLY": "ความคิดเห็นของคุณได้รับการตอบกลับ",
+  "panel.notify.loading": "กำลังโหลดการแจ้งเตือน…",
+  "panel.audit.include": "รวมบันทึกการตรวจสอบทั้งหมดใน Excel",
+  "panel.audit.json": "บันทึกการตรวจสอบทั้งหมด (JSON)",
+  "panel.audit.sheet": "บันทึกการตรวจสอบ",
+  "panel.notify.COMMENT_MENTION": "คุณถูกกล่าวถึงในความคิดเห็น",
+  "panel.notify.mention": "กล่าวถึงสมาชิกโครงการ"
 }

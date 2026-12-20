@@ -37,6 +37,16 @@ public interface TabularAuditEventRepository extends JpaRepository<TabularAuditE
 
     @Modifying
     @Transactional
-    @Query("delete from TabularAuditEvent e where e.pluginId = :pluginId and e.projectId = :projectId and e.tableRef = :tableRef")
-    int deleteTable(@Param("pluginId") String pluginId, @Param("projectId") Long projectId, @Param("tableRef") String tableRef);
+    @Query("update TabularAuditEvent e set e.archivedAt = :at, e.archivedBy = :actor "
+            + "where e.pluginId = :pluginId and e.projectId = :projectId and e.tableRef = :tableRef and e.archivedAt is null")
+    int archiveTable(@Param("pluginId") String pluginId, @Param("projectId") Long projectId,
+            @Param("tableRef") String tableRef, @Param("at") java.time.LocalDateTime at, @Param("actor") Long actor);
+
+    @Query("select e from TabularAuditEvent e where e.pluginId = :pluginId and e.projectId = :projectId "
+            + "and e.tableRef = :tableRef and (:after is null or e.id < :after) "
+            + "and (:fileId is null or e.fileId = :fileId) "
+            + "and (:columnId is null or e.columnId = :columnId or e.columnId is null) order by e.id desc")
+    List<TabularAuditEvent> pageTimeline(@Param("pluginId") String pluginId, @Param("projectId") Long projectId,
+            @Param("tableRef") String tableRef, @Param("fileId") Long fileId, @Param("columnId") String columnId,
+            @Param("after") String after, Pageable page);
 }

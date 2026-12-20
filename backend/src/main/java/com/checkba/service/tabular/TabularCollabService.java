@@ -60,7 +60,6 @@ public class TabularCollabService implements TabularAuditHook, PluginDocService.
 
     public static final int MAX_COMMENT_LENGTH = 4_000;
     public static final int MAX_BATCH_ASSIGN = 500;
-    public static final int MAX_AUDIT_VALUE_LENGTH = 2_000;
     public static final int DEFAULT_AUDIT_LIMIT = 100;
     public static final int MAX_AUDIT_LIMIT = 500;
 
@@ -84,6 +83,10 @@ public class TabularCollabService implements TabularAuditHook, PluginDocService.
     private final TabularRowAssignmentRepository assignments;
     private final TabularCellCommentRepository comments;
     private final TabularAuditEventRepository auditEvents;
+    private TabularNotificationService notifications;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setNotifications(TabularNotificationService notifications) { this.notifications = notifications; }
 
     private boolean localMode = false;
     private String publicBaseUrl = "";
@@ -291,6 +294,11 @@ public class TabularCollabService implements TabularAuditHook, PluginDocService.
         if (!toDelete.isEmpty()) assignments.deleteAll(toDelete);
         if (!toSave.isEmpty()) assignments.saveAll(toSave);
         if (!auditBatch.isEmpty()) auditEvents.saveAll(auditBatch);
+        if (notifications != null && assigneeUserId != null && !auditBatch.isEmpty()) {
+            TabularAuditEvent first = auditBatch.get(0);
+            notifications.assigned(pluginId, projectId, tableRef, first.getFileId(), actorUserId,
+                    assigneeUserId, first.getId(), auditBatch.size());
+        }
         return Map.of("assignments", updated);
     }
 
@@ -353,6 +361,7 @@ public class TabularCollabService implements TabularAuditHook, PluginDocService.
                     "Comment must be 1-" + MAX_COMMENT_LENGTH + " characters"));
         }
         String cleanParent = parentId == null || parentId.isBlank() ? null : parentId.trim();
+        Long replyAuthor = null;
         if (cleanParent != null) {
             TabularCellComment parent = comments.findById(cleanParent).orElse(null);
             if (parent == null
@@ -364,6 +373,7 @@ public class TabularCollabService implements TabularAuditHook, PluginDocService.
                 throw PluginBridgeException.notFound(LangText.of("原评论不存在", "Parent comment not found"));
             }
             // Flatten replies under the root comment so threads stay clean and readable
+            replyAuthor = parent.getAuthorUserId();
             if (parent.getParentId() != null) cleanParent = parent.getParentId();
         }
 
@@ -387,9 +397,10 @@ public class TabularCollabService implements TabularAuditHook, PluginDocService.
 
         auditEvents.save(newAudit(pluginId, projectId, tableRef, fileId, columnId,
                 TabularAuditEvent.COMMENT_ADDED, TabularAuditEvent.ACTOR_USER,
-                actorUserId, actorName, null, null, cap(body, 240),
+                actorUserId, actorName, null, null, body,
                 jsonOrNull(Map.of("commentId", c.getId(), "reply", cleanParent != null)), now));
 
+        if (notifications != null) notifications.commented(c, replyAuthor);
         return Map.of("comment", commentView(c));
     }
 
@@ -426,7 +437,7 @@ public class TabularCollabService implements TabularAuditHook, PluginDocService.
         if (changed) {
             auditEvents.save(newAudit(pluginId, projectId, tableRef, c.getFileId(), c.getColumnId(),
                     resolved ? TabularAuditEvent.COMMENT_RESOLVED : TabularAuditEvent.COMMENT_REOPENED,
-                    TabularAuditEvent.ACTOR_USER, actorUserId, actorName, null, null, cap(c.getBody(), 240),
+                    TabularAuditEvent.ACTOR_USER, actorUserId, actorName, null, null, c.getBody(),
                     jsonOrNull(Map.of("commentId", c.getId())), now));
         }
         return Map.of("comment", commentView(c));
@@ -451,7 +462,7 @@ public class TabularCollabService implements TabularAuditHook, PluginDocService.
         LocalDateTime now = LocalDateTime.now();
         TabularAuditEvent ev = newAudit(pluginId, projectId, tableRef, fileId, columnId,
                 eventType, TabularAuditEvent.ACTOR_USER, actorUserId, actorName, null,
-                cap(oldValue, MAX_AUDIT_VALUE_LENGTH), cap(newValue, MAX_AUDIT_VALUE_LENGTH),
+                oldValue, newValue,
                 jsonOrNull(detail), now);
         auditEvents.save(ev);
         return Map.of("event", auditView(ev));
@@ -464,7 +475,7 @@ public class TabularCollabService implements TabularAuditHook, PluginDocService.
             String actorName = resolveDisplayName(actorUserId);
             auditEvents.save(newAudit(pluginId, projectId, tableRef, null, null,
                     eventType, TabularAuditEvent.ACTOR_USER, actorUserId, actorName, null,
-                    null, cap(title, 200), jsonOrNull(Map.of("shareId", shareId)), LocalDateTime.now()));
+                    null, title, jsonOrNull(Map.of("shareId", shareId)), LocalDateTime.now()));
         } catch (Exception e) {
             log.warn("Failed to record tabular share audit event: type={}, shareId={}", eventType, shareId, e);
         }
@@ -528,9 +539,10 @@ public class TabularCollabService implements TabularAuditHook, PluginDocService.
                 batch.add(newAudit(run.getPluginId(), run.getProjectId(), run.getTableRef(),
                         fileId, ev.columnId(), type, TabularAuditEvent.ACTOR_AI,
                         null, model, model,
-                        cap(ev.oldValue(), MAX_AUDIT_VALUE_LENGTH),
-                        cap(ev.newValue(), MAX_AUDIT_VALUE_LENGTH),
-                        jsonOrNull(Map.of("runId", run.getId(), "basis", ev.basis() == null ? "" : ev.basis())),
+                        ev.oldValue(), ev.newValue(),
+                        jsonOrNull(Map.of("runId", run.getId(), "batchId", run.getId(),
+                                "sourceVersion", ev.sourceVersion() == null ? "" : ev.sourceVersion(),
+                                "basis", ev.basis() == null ? "" : ev.basis())),
                         now));
             }
             if (!batch.isEmpty()) auditEvents.saveAll(batch);
@@ -541,9 +553,19 @@ public class TabularCollabService implements TabularAuditHook, PluginDocService.
 
     @Override
     public void onTableDeleted(String pluginId, Long projectId, String tableRef) {
+        onTableDeleted(pluginId, projectId, tableRef, null);
+    }
+
+    @Override
+    public void onTableDeleted(String pluginId, Long projectId, String tableRef, Long actorUserId) {
+        auditEvents.archiveTable(pluginId, projectId, tableRef, LocalDateTime.now(), actorUserId);
         assignments.deleteTable(pluginId, projectId, tableRef);
         comments.deleteTable(pluginId, projectId, tableRef);
-        auditEvents.deleteTable(pluginId, projectId, tableRef);
+    }
+
+    @Override
+    public void onRunCompleted(ExtractionRun run) {
+        if (notifications != null) notifications.completed(run);
     }
 
     // ------------------------------------------------------------------ helpers
@@ -608,9 +630,15 @@ public class TabularCollabService implements TabularAuditHook, PluginDocService.
         return m;
     }
 
-    private static Map<String, Object> auditView(TabularAuditEvent e) {
+    static Map<String, Object> auditView(TabularAuditEvent e) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", e.getId());
+        m.put("projectId", e.getProjectId());
+        m.put("tableId", e.getTableRef());
+        m.put("sourceVersion", e.getSourceVersion());
+        m.put("batchId", e.getBatchId());
+        m.put("archivedAt", iso(e.getArchivedAt()));
+        m.put("archivedBy", e.getArchivedBy());
         m.put("fileId", e.getFileId() == null ? null : String.valueOf(e.getFileId()));
         m.put("columnId", e.getColumnId());
         m.put("eventType", e.getEventType());
@@ -651,6 +679,13 @@ public class TabularCollabService implements TabularAuditHook, PluginDocService.
         e.setOldValue(oldValue);
         e.setNewValue(newValue);
         e.setDetailJson(detailJson);
+        if (detailJson != null) {
+            try {
+                JsonNode detail = JSON.readTree(detailJson);
+                e.setSourceVersion(detail.hasNonNull("sourceVersion") ? cap(detail.get("sourceVersion").asText(), 128) : null);
+                e.setBatchId(detail.hasNonNull("batchId") ? cap(detail.get("batchId").asText(), 64) : null);
+            } catch (Exception ignored) { /* Legacy detail can be absent. */ }
+        }
         e.setCreatedAt(now);
         return e;
     }

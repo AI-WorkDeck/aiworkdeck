@@ -607,5 +607,19 @@
   "panel.tpl.applyInstOpt": "テンプレートの全体指示も適用する",
   "panel.tpl.applied": "テンプレートを適用し、{n} 列を追加しました。",
   "panel.tpl.confirmDel": "削除を確定",
-  "panel.tpl.deleted": "テンプレートを削除しました。"
+  "panel.tpl.deleted": "テンプレートを削除しました。",
+  "panel.notify.ROW_ASSIGNED": "あなたに割り当てられたファイル：{count} 件",
+  "panel.notify.TABLE_RUN_COMPLETED": "テーブルの抽出が終了しました",
+  "panel.notify.empty": "通知はありません",
+  "panel.notify.read": "既読にする",
+  "panel.notify.more": "その他の通知",
+  "panel.audit.csv": "完全な監査ログ（CSV）",
+  "panel.notify.title": "通知",
+  "panel.notify.COMMENT_REPLY": "コメントに返信があります",
+  "panel.notify.loading": "通知を読み込み中…",
+  "panel.audit.include": "Excelに完全な監査ログを含める",
+  "panel.audit.json": "完全な監査ログ（JSON）",
+  "panel.audit.sheet": "監査ログ",
+  "panel.notify.COMMENT_MENTION": "コメントでメンションされました",
+  "panel.notify.mention": "プロジェクトメンバーにメンション"
 }

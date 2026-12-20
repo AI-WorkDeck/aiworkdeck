@@ -607,5 +607,19 @@
   "panel.tpl.applyInstOpt": "Şablon tablo talimatlarını da uygula",
   "panel.tpl.applied": "Şablon uygulandı; {n} sütun eklendi.",
   "panel.tpl.confirmDel": "Silmeyi onayla",
-  "panel.tpl.deleted": "Şablon silindi."
+  "panel.tpl.deleted": "Şablon silindi.",
+  "panel.notify.ROW_ASSIGNED": "Size atanan dosyalar: {count}",
+  "panel.notify.TABLE_RUN_COMPLETED": "Tablo çıkarımı sona erdi",
+  "panel.notify.empty": "Bildirim yok",
+  "panel.notify.read": "Okundu olarak işaretle",
+  "panel.notify.more": "Diğer bildirimler",
+  "panel.audit.csv": "Tam denetim günlüğü (CSV)",
+  "panel.notify.title": "Bildirimler",
+  "panel.notify.COMMENT_REPLY": "Yorumunuza yanıt geldi",
+  "panel.notify.loading": "Bildirimler yükleniyor…",
+  "panel.audit.include": "Tam denetim günlüğünü Excel’e ekle",
+  "panel.audit.json": "Tam denetim günlüğü (JSON)",
+  "panel.audit.sheet": "Denetim günlüğü",
+  "panel.notify.COMMENT_MENTION": "Bir yorumda sizden bahsedildi",
+  "panel.notify.mention": "Proje üyesinden bahset"
 }

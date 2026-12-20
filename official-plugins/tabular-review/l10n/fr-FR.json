@@ -607,5 +607,19 @@
   "panel.tpl.applyInstOpt": "Appliquer aussi les instructions du modèle",
   "panel.tpl.applied": "Modèle appliqué ; {n} colonnes ajoutées.",
   "panel.tpl.confirmDel": "Confirmer la suppression",
-  "panel.tpl.deleted": "Modèle supprimé."
+  "panel.tpl.deleted": "Modèle supprimé.",
+  "panel.notify.ROW_ASSIGNED": "Fichiers qui vous sont attribués : {count}",
+  "panel.notify.TABLE_RUN_COMPLETED": "Extraction du tableau terminée",
+  "panel.notify.empty": "Aucune notification",
+  "panel.notify.read": "Marquer comme lu",
+  "panel.notify.more": "Plus de notifications",
+  "panel.audit.csv": "Journal d’audit complet (CSV)",
+  "panel.notify.title": "Notifications",
+  "panel.notify.COMMENT_REPLY": "Votre commentaire a reçu une réponse",
+  "panel.notify.loading": "Chargement des notifications…",
+  "panel.audit.include": "Inclure le journal d’audit complet dans Excel",
+  "panel.audit.json": "Journal d’audit complet (JSON)",
+  "panel.audit.sheet": "Journal d’audit",
+  "panel.notify.COMMENT_MENTION": "Vous avez été mentionné dans un commentaire",
+  "panel.notify.mention": "Mentionner un membre du projet"
 }

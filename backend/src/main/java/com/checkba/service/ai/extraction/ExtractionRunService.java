@@ -1725,6 +1725,12 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                 // 没有得到回答的调用不算进上限
                 if (reserved) ctx.callsReserved.decrementAndGet();
                 String msg = String.valueOf(e.getMessage());
+                synchronized (ctx) {
+                    if (msg.contains("429") || msg.toLowerCase(java.util.Locale.ROOT).contains("rate limit"))
+                        run.setRateLimitErrors((run.getRateLimitErrors() == null ? 0 : run.getRateLimitErrors()) + 1);
+                    if (!fatal(msg) && attempt < 2)
+                        run.setModelRetries((run.getModelRetries() == null ? 0 : run.getModelRetries()) + 1);
+                }
                 if (fatal(msg)) {
                     // 服务商原话可能带账户、路径等细节：插件只看到固定的一句，原文记日志
                     ctx.fatal = text(ctx, "AI 账户不可用（未登录、余额不足或密钥被拒），抽取已停下",
@@ -1864,9 +1870,9 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             cell.setUpdatedAt(now);
             save.add(cell);
             if (auditEvents != null && cell.getBasis() != null && !"not_read".equals(cell.getBasis())) {
-                String newSummary = summarizeCellValue(cell.getBasis(), cell.getValueJson(), cell.getDetail());
+                String newSummary = summarizeCellValue(cell.getBasis(), capJson(m.get("value"), Integer.MAX_VALUE), (String) m.get("detail"));
                 auditEvents.add(new com.checkba.service.tabular.TabularAuditHook.ExtractedCellEvent(
-                        e.getKey(), hadAnswer, oldSummary, newSummary, cell.getBasis()));
+                        e.getKey(), hadAnswer, oldSummary, newSummary, cell.getBasis(), fw.row.getFileStamp()));
             }
         }
         cells.saveAll(save);
@@ -1967,6 +1973,10 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         releaseTexts(ctx);
         flush(ctx, true);
         live.remove(run.getId());
+        if (tabularAuditHook != null) {
+            try { tabularAuditHook.onRunCompleted(run); }
+            catch (RuntimeException e) { log.warn("Run {} finished but its notification could not be saved", run.getId(), e); }
+        }
     }
 
     /** 在 synchronized(ctx) 里：归还 fw 计入全宿主留存额度的正文（含文件组成员引用）。 */
@@ -2358,6 +2368,10 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         counts.put("cellsTotal", r.getCellsTotal());
         counts.put("cellsDone", r.getCellsDone());
         counts.put("calls", r.getCalls());
+        counts.put("tokensIn", r.getTokensIn());
+        counts.put("tokensOut", r.getTokensOut());
+        counts.put("modelRetries", r.getModelRetries() == null ? 0 : r.getModelRetries());
+        counts.put("rateLimitErrors", r.getRateLimitErrors() == null ? 0 : r.getRateLimitErrors());
         run.put("counts", counts);
         ExtractionCostService.Rate rate = new ExtractionCostService.Rate(r.getChannel(), r.getCurrency() == null ? "USD" : r.getCurrency(), 1.0);
         Map<String, Object> estimate = new LinkedHashMap<>();

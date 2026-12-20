@@ -607,5 +607,19 @@
   "panel.tpl.applyInstOpt": "टेम्पलेट के तालिका निर्देश भी लागू करें",
   "panel.tpl.applied": "टेम्पलेट लागू हुआ; {n} कॉलम जोड़े गए।",
   "panel.tpl.confirmDel": "हटाने की पुष्टि करें",
-  "panel.tpl.deleted": "टेम्पलेट हटाया गया।"
+  "panel.tpl.deleted": "टेम्पलेट हटाया गया।",
+  "panel.notify.ROW_ASSIGNED": "आपको सौंपी गई फ़ाइलें: {count}",
+  "panel.notify.TABLE_RUN_COMPLETED": "तालिका निष्कर्षण समाप्त हुआ",
+  "panel.notify.empty": "कोई सूचना नहीं",
+  "panel.notify.read": "पढ़ा हुआ चिह्नित करें",
+  "panel.notify.more": "और सूचनाएँ",
+  "panel.audit.csv": "पूरा ऑडिट लॉग (CSV)",
+  "panel.notify.title": "सूचनाएँ",
+  "panel.notify.COMMENT_REPLY": "आपकी टिप्पणी का उत्तर आया है",
+  "panel.notify.loading": "सूचनाएँ लोड हो रही हैं…",
+  "panel.audit.include": "Excel में पूरा ऑडिट लॉग शामिल करें",
+  "panel.audit.json": "पूरा ऑडिट लॉग (JSON)",
+  "panel.audit.sheet": "ऑडिट लॉग",
+  "panel.notify.COMMENT_MENTION": "टिप्पणी में आपका उल्लेख किया गया है",
+  "panel.notify.mention": "परियोजना सदस्य का उल्लेख करें"
 }
