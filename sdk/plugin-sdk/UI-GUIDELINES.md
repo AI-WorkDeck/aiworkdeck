@@ -33,7 +33,7 @@ SDK 会自动注入 `awd-plugin-ui.css` 的核心规则，可直接用：
 ## 2. 只用 `--awd-*` 令牌，名字要写对，并且带兜底值
 
 ```css
-color: var(--awd-text-2, #6B675C);          /* ✓ */
+color: var(--awd-text-2, #465250);          /* ✓ */
 background: var(--awd-danger-wash);          /* ✗ 宿主没有这个令牌，整条声明静默失效 */
 ```
 
