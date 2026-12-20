@@ -342,26 +342,36 @@ public class AssignmentEngine {
             return false;
         }
         String baseKey = "date:" + a.getTargetDate();
-        var existing = runs.findByAssignmentIdAndIdempotencyKey(a.getId(), baseKey);
+        List<AssistantAssignmentRun> attempts = runs.findDateTriggerAttempts(a.getId(), baseKey);
         String key = baseKey;
-        if (existing.isPresent()) {
-            AssistantAssignmentRun prev = existing.get();
-            // 已经成功过：直接转入 COMPLETED，绝不重跑
-            if (AssistantAssignmentRun.SUCCEEDED.equals(prev.getStatus())) {
+        if (!attempts.isEmpty()) {
+            // 任意一次尝试（含 :rN 恢复运行）已经成功：直接转入 COMPLETED，绝不重跑
+            if (attempts.stream().anyMatch(r -> AssistantAssignmentRun.SUCCEEDED.equals(r.getStatus()))) {
                 assignments.completeExpiredDateTrigger(a.getId(), due, now);
                 return false;
             }
-            // 正在排队或运行，或已发过模型请求 / 非暂停型失败（律师可在回报里点重试）：不再自动触发
-            boolean preCheckPaused = AssistantAssignmentRun.FAILED.equals(prev.getStatus())
-                    && prev.getConversationId() == null && Boolean.TRUE.equals(prev.getPausedAssignment());
+            // 只看最近一次尝试：正在排队/运行，或已发过模型请求/非预检暂停型失败（律师可在回报里点重试），绝不再自动触发
+            AssistantAssignmentRun latest = attempts.get(0);
+            boolean preCheckPaused = AssistantAssignmentRun.FAILED.equals(latest.getStatus())
+                    && latest.getConversationId() == null && Boolean.TRUE.equals(latest.getPausedAssignment());
             if (!preCheckPaused) {
                 assignments.claimDateTrigger(a.getId(), due, now);
                 return false;
             }
-            // 仅当此前是未调模型的预检暂停（如上限/余额不足），且律师已亲手恢复重新启用时，分配新的恢复键补跑一次
-            for (int n = 2; runs.findByAssignmentIdAndIdempotencyKey(a.getId(), key).isPresent(); n++) {
-                key = baseKey + ":r" + n;
+            // 仅当最近一次尝试是未调模型的预检暂停（如上限/余额不足），分配下一个恢复键 :r(max+1) 补跑一次
+            int maxN = 1;
+            String prefix = baseKey + ":r";
+            for (AssistantAssignmentRun attempt : attempts) {
+                String k = attempt.getIdempotencyKey();
+                if (k != null && k.startsWith(prefix)) {
+                    try {
+                        maxN = Math.max(maxN, Integer.parseInt(k.substring(prefix.length())));
+                    } catch (NumberFormatException ignored) {
+                        // 非数字后缀忽略
+                    }
+                }
             }
+            key = prefix + (maxN + 1);
         }
         boolean pending = runs.countByAssignmentIdAndStatusInAndIdempotencyKeyStartingWith(a.getId(),
                 List.of(AssistantAssignmentRun.QUEUED, AssistantAssignmentRun.RUNNING), "date:") > 0;
@@ -1138,7 +1148,7 @@ public class AssignmentEngine {
                     latest = runs.save(latest);
                 } catch (PendingRevisionService.RevisionException e) {
                     log.warn("[Assignment] run {} revision proposal rejected: {}", latest.getId(), e.getMessage());
-                    fail(latest, AssignmentTexts.REVISION_PROPOSAL_FAILED, e.getMessage(), now, null);
+                    fail(latest, AssignmentTexts.REVISION_PROPOSAL_FAILED, safeRevisionFailureDetail(e), now, null);
                     return;
                 }
             }
@@ -1183,6 +1193,23 @@ public class AssignmentEngine {
                 log.warn("[Assignment] could not mark date-approaching assignment {} completed: {}", a.getId(), e.toString());
             }
         }
+    }
+
+    /**
+     * Slice 2 SF-2：只把安全、面向律师的纯语言原因放进回报，绝不把 PendingRevisionService 面向 MCP 的
+     * 工程报错（edits[0] / read_file / baseVersion 等）原样透出到消息中心。返回 null 时走默认文案。
+     */
+    private static String safeRevisionFailureDetail(PendingRevisionService.RevisionException e) {
+        String msg = e == null || e.getMessage() == null ? "" : e.getMessage();
+        if (msg.contains("待审提案已达上限") || msg.contains("Too many pending proposals")) {
+            return com.checkba.service.LangText.of("该文档待处理的修订建议已达上限，请先在文档中处理后再试。",
+                    "This document already has the maximum number of pending revision suggestions. Review them in the document first.");
+        }
+        if (msg.contains("无写权限") || msg.contains("no write access") || msg.contains("无权操作")) {
+            return com.checkba.service.LangText.of("当前没有该文档的编辑权限，无法生成修订建议。",
+                    "You do not have edit access to this document, so no revision suggestions were created.");
+        }
+        return null;
     }
 
     private static Long soleTriggeredFileId(AssistantAssignmentRun r) {

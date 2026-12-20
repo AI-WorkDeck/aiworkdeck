@@ -4367,12 +4367,13 @@ public class AgentOrchestrator {
                     boolean replyTagCall = AgentTagProtocol.TAGS.contains(req.name()) && !toolRegistry.hasTool(req.name());
                     // 把交办当偏好存记忆（走查 W1）：这一步不是律师要的操作，不进过程卡与历史，只把那句话回喂模型；
                     // 交办确认卡（dev-board#2509 Round-2 P1）：提案尚未执行，不冒出「已执行 1 项操作 >」过程条
+                    String confirmRefusal = confirmationRefusal(req.name(), req.arguments(), projectId);
                     boolean assignmentProposalGate = com.checkba.service.assignment.AssignmentConfirmation.TOOL.equals(req.name())
                             && toolRegistry.requiresConfirmation(req.name())
                             && agentMode != AgentMode.ASK
                             && agentMode != AgentMode.PLAN
                             && !(noEditTurn(guard) && changesExistingFile(req.name(), req.arguments()))
-                            && confirmationRefusal(req.name(), req.arguments()) == null;
+                            && confirmRefusal == null;
                     boolean hiddenStep = replyTagCall || assignmentProposalGate || standingMemoryRefusal(guard, req.name(), req.arguments()) != null;
                     if (!hiddenStep) {
                         sendTextDelta(guard, String.format("<process name=\"%s\"><tool_code>%s(%s)</tool_code></process>",
@@ -4395,8 +4396,8 @@ public class AgentOrchestrator {
                     } else if (noEditTurn(guard) && changesExistingFile(req.name(), req.arguments())) {
                         result = NO_EDIT_TOOL_REFUSAL;
                         success = false;
-                    } else if (confirmationRefusal(req.name(), req.arguments()) != null) {
-                        result = confirmationRefusal(req.name(), req.arguments());
+                    } else if (confirmRefusal != null) {
+                        result = confirmRefusal;
                         success = false;
                     } else if ((confirmGate = confirmationGate(guard, req.name(), req.arguments(), projectId, userId)) != null) {
                         // 破坏性工具：不分发，先问用户（P2-1），答「执行」后下一轮按原参数重放
@@ -4619,8 +4620,8 @@ public class AgentOrchestrator {
                     } else if (noEditTurn(guard) && changesExistingFile(call.toolName(), call.argsJson())) {
                         result = NO_EDIT_TOOL_REFUSAL;
                         xmlToolSuccess = false;
-                    } else if (confirmationRefusal(call.toolName(), call.argsJson()) != null) {
-                        result = confirmationRefusal(call.toolName(), call.argsJson());
+                    } else if (confirmationRefusal(call.toolName(), call.argsJson(), projectId) != null) {
+                        result = confirmationRefusal(call.toolName(), call.argsJson(), projectId);
                         xmlToolSuccess = false;
                     } else if ((xmlConfirmGate = confirmationGate(guard, call.toolName(), call.argsJson(), projectId, userId)) != null) {
                         result = askUserProcessNote();
@@ -7546,12 +7547,29 @@ public class AgentOrchestrator {
     }
 
     /**
-     * 需要确认的工具，参数不合法时在闸前就拒（dev-board#2509 P1-1，失败即关）：不出卡、不分发，
+     * 需要确认的工具，参数不合法时在闸前就拒（dev-board#2509 P1-1 / Slice 2 SF-5，失败即关）：不出卡、不分发，
      * 把校验说明作为失败结果交回模型改参数重发。返回 null = 照常过闸。
      */
     static String confirmationRefusal(String toolName, String argsJson) {
         if (!com.checkba.service.assignment.AssignmentConfirmation.TOOL.equals(toolName)) return null;
-        String problem = com.checkba.service.assignment.AssignmentDraft.problemWith(argsJson);
+        String problem = com.checkba.service.assignment.AssignmentConfirmation.refusalProblem(
+                argsJson, null, java.time.LocalDate.now());
+        return problem == null ? null : "Error: " + problem + LangText.of(" 交办没有建立。", " Nothing was set up.");
+    }
+
+    /** 带项目上下文的闸前校验：解析同项目 sourceTaskId 并核对目标日期不为空且不早于今天，杜绝残缺或必败确认卡。 */
+    private String confirmationRefusal(String toolName, String argsJson, String projectId) {
+        if (!com.checkba.service.assignment.AssignmentConfirmation.TOOL.equals(toolName)) return null;
+        Long project;
+        try { project = projectId == null ? null : Long.valueOf(projectId.strip()); }
+        catch (NumberFormatException notNumeric) { project = null; }
+        final Long confirmProject = project;
+        java.util.function.Function<Long, com.checkba.model.entity.ProjectTask> lookup =
+                taskId -> assignmentProjectTasks == null || confirmProject == null ? null
+                        : assignmentProjectTasks.findById(taskId)
+                                .filter(t -> confirmProject.equals(t.getProjectId())).orElse(null);
+        String problem = com.checkba.service.assignment.AssignmentConfirmation.refusalProblem(
+                argsJson, lookup, java.time.LocalDate.now());
         return problem == null ? null : "Error: " + problem + LangText.of(" 交办没有建立。", " Nothing was set up.");
     }
 

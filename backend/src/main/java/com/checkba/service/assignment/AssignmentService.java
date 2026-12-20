@@ -363,8 +363,7 @@ public class AssignmentService {
         // 恢复就从头算连续出错（复审 15 F15-2）
         a.setFailureCount(null);
         a.setFailureRetryAt(null);
-        if (AssistantAssignment.DATE_APPROACHING.equals(a.getTriggerType()) && a.getTargetDate() != null
-                && runs.existsByAssignmentIdAndIdempotencyKeyAndStatus(a.getId(), "date:" + a.getTargetDate(), AssistantAssignmentRun.SUCCEEDED)) {
+        if (hasSucceededDateTrigger(a)) {
             a.setState(AssistantAssignment.COMPLETED);
             a.setNextFireAt(null);
         } else {
@@ -417,10 +416,29 @@ public class AssignmentService {
                 || AssignmentTexts.CAP_LOW.equals(reason);
     }
 
+    private boolean hasSucceededDateTrigger(AssistantAssignment a) {
+        if (a == null || !AssistantAssignment.DATE_APPROACHING.equals(a.getTriggerType()) || a.getTargetDate() == null) {
+            return false;
+        }
+        return runs.findDateTriggerAttempts(a.getId(), "date:" + a.getTargetDate()).stream()
+                .anyMatch(r -> AssistantAssignmentRun.SUCCEEDED.equals(r.getStatus()));
+    }
+
+    private boolean isDateTriggerDoneOrExpired(AssistantAssignment a, LocalDateTime now) {
+        if (a == null || !AssistantAssignment.DATE_APPROACHING.equals(a.getTriggerType()) || a.getTargetDate() == null) {
+            return false;
+        }
+        return now.toLocalDate().isAfter(a.getTargetDate()) || hasSucceededDateTrigger(a);
+    }
+
     /** 因「花费算不出」暂停的交办：上限闸放行了（花费已结清且没到上限）就自动恢复。返回恢复的条数。 */
     public int resumeWhenCostKnown(LocalDateTime now) {
         int resumed = 0;
         for (AssistantAssignment a : assignments.findByStateAndPausedReason(AssistantAssignment.PAUSED, AssignmentTexts.COST_UNKNOWN)) {
+            if (isDateTriggerDoneOrExpired(a, now)) {
+                assignments.completePausedDateTriggerIfFor(a.getId(), AssignmentTexts.COST_UNKNOWN, now);
+                continue;
+            }
             if (cost.capBlock(a, now) == null) {
                 resumed += assignments.resumeIfPausedFor(a.getId(), AssignmentTexts.COST_UNKNOWN,
                         AssignmentSchedule.nextAfter(a, now), now);
@@ -428,6 +446,10 @@ public class AssignmentService {
         }
         // 因上限暂停、而上限里含暂记的：实数到了、低于暂记，又回到上限之内就自动恢复（协调方规则 4「等费用确认后会自动恢复」）
         for (AssistantAssignment a : assignments.findByStateAndPausedReason(AssistantAssignment.PAUSED, AssignmentTexts.CAP)) {
+            if (isDateTriggerDoneOrExpired(a, now)) {
+                assignments.completePausedDateTriggerIfFor(a.getId(), AssignmentTexts.CAP, now);
+                continue;
+            }
             if (cost.capBlock(a, now) == null) {
                 resumed += assignments.resumeIfPausedFor(a.getId(), AssignmentTexts.CAP,
                         AssignmentSchedule.nextAfter(a, now), now);
@@ -443,6 +465,10 @@ public class AssignmentService {
             for (AssistantAssignment a : assignments.findByStateAndPausedReason(AssistantAssignment.PAUSED, reason)) {
                 LocalDateTime pausedAt = a.getPausedAt() == null ? a.getUpdatedAt() : a.getPausedAt();
                 if (pausedAt != null && YearMonth.from(pausedAt).isBefore(YearMonth.from(now))) {
+                    if (isDateTriggerDoneOrExpired(a, now)) {
+                        assignments.completePausedDateTriggerIfFor(a.getId(), reason, now);
+                        continue;
+                    }
                     // 定点更新：律师此刻删除 / 改成手动暂停的不被写回 ACTIVE
                     int one = assignments.resumeIfPausedFor(a.getId(), reason, AssignmentSchedule.nextAfter(a, now), now);
                     if (one == 1) releaseHeldFiles(a.getId());   // 新的月份：上限中途停下那次的文件读一次（G1）
@@ -474,6 +500,15 @@ public class AssignmentService {
             }
             throw new IllegalArgumentException(LangText.of("已接受的条目不能再修改状态", "Accepted entries cannot be changed"));
         }
+        // Slice 2 SF-3：待审修订尚未在编辑器套用前，不允许直调接口锁死 ACCEPTED，免得状态与原文件脱节
+        if (AssistantAssignmentRun.ACCEPTED.equals(decision) && r.getPendingRevisionId() != null) {
+            boolean stillPending = pendingRevisions != null && pendingRevisions.viewOne(userId, r.getPendingRevisionId()) != null;
+            if (stillPending) {
+                throw new IllegalArgumentException(LangText.of(
+                        "请先打开文档并在编辑器中套用修订建议，完成后这里会自动标为已接受。",
+                        "Open the document and apply the tracked-change suggestions in the editor first; this entry will be marked accepted automatically."));
+            }
+        }
         // Slice 2：已废弃待审修订的条目不能恢复为待处理（待审提案已删除）
         if (AssistantAssignmentRun.PENDING.equals(decision) && r.getPendingRevisionId() != null) {
             boolean stillPresent = pendingRevisions != null && pendingRevisions.viewOne(userId, r.getPendingRevisionId()) != null;
@@ -482,24 +517,33 @@ public class AssignmentService {
                         "This revision proposal was discarded and cannot be reopened"));
             }
         }
-        int updated = runs.updateDecision(r.getId(), decision);
-        if (updated == 0) {
-            AssistantAssignmentRun latest = runs.findById(r.getId()).orElse(null);
-            if (latest != null && AssistantAssignmentRun.ACCEPTED.equals(latest.getDecision())) {
-                if (AssistantAssignmentRun.ACCEPTED.equals(decision)) {
-                    runs.markRead(r.getId(), now());
-                    return;
-                }
-                throw new IllegalArgumentException(LangText.of("已接受的条目不能再修改状态", "Accepted entries cannot be changed"));
-            }
-            throw new IllegalArgumentException(LangText.of("这次运行还没结束", "This run hasn't finished yet"));
-        }
+        // Nit #4：忽略带待审修订的条目时，先校验写权限并同事务提交状态与删除待审修订，避免权限降级后翻脏 DB 状态
         if (AssistantAssignmentRun.IGNORED.equals(decision) && r.getPendingRevisionId() != null && pendingRevisions != null) {
-            pendingRevisions.rejectIfPresent(userId, r.getPendingRevisionId());
+            pendingRevisions.viewOne(userId, r.getPendingRevisionId());
         }
-        if (!AssistantAssignmentRun.PENDING.equals(decision)) {
-            runs.markRead(r.getId(), now());
-        }
+        Runnable applyDecision = () -> {
+            int updated = runs.updateDecision(r.getId(), decision);
+            if (updated == 0) {
+                AssistantAssignmentRun latest = runs.findById(r.getId()).orElse(null);
+                if (latest != null && AssistantAssignmentRun.ACCEPTED.equals(latest.getDecision())) {
+                    if (AssistantAssignmentRun.ACCEPTED.equals(decision)) {
+                        runs.markRead(r.getId(), now());
+                        return;
+                    }
+                    throw new IllegalArgumentException(LangText.of("已接受的条目不能再修改状态", "Accepted entries cannot be changed"));
+                }
+                throw new IllegalArgumentException(LangText.of("这次运行还没结束", "This run hasn't finished yet"));
+            }
+            if (AssistantAssignmentRun.IGNORED.equals(decision) && r.getPendingRevisionId() != null && pendingRevisions != null) {
+                pendingRevisions.rejectIfPresent(userId, r.getPendingRevisionId());
+            }
+            if (!AssistantAssignmentRun.PENDING.equals(decision)) {
+                runs.markRead(r.getId(), now());
+            }
+        };
+        org.springframework.transaction.support.TransactionTemplate t = tx;
+        if (t != null) t.executeWithoutResult(status -> applyDecision.run());
+        else applyDecision.run();
     }
 
     /** 重试失败的那次：旧回报标为已忽略，按同样的触发内容排一次新的。重复点只会有一次新的。 */

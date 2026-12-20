@@ -80,6 +80,12 @@ public interface AssistantAssignmentRunRepository extends JpaRepository<Assistan
 
     boolean existsByAssignmentIdAndIdempotencyKeyAndStatus(Long assignmentId, String idempotencyKey, String status);
 
+    /** Slice 2 SF-1：查询同一交办、同一目标日期的全部尝试记录（含 baseKey 与 :rN 恢复尝试），按 id 倒序。 */
+    @Query("select r from AssistantAssignmentRun r where r.assignmentId=:assignmentId "
+            + "and (r.idempotencyKey=:baseKey or r.idempotencyKey like concat(:baseKey, ':r%')) order by r.id desc")
+    List<AssistantAssignmentRun> findDateTriggerAttempts(@Param("assignmentId") Long assignmentId,
+                                                         @Param("baseKey") String baseKey);
+
     /** 查找指定产出文件对应的待处理（PENDING）成功交办运行，供编辑器顶部决定条使用（Round-5 P1 #4c）。 */
     java.util.Optional<AssistantAssignmentRun> findFirstByProjectIdAndUserIdAndOutputFileIdAndStatusAndDecisionOrderByIdDesc(
             Long projectId, Long userId, Long outputFileId, String status, String decision);

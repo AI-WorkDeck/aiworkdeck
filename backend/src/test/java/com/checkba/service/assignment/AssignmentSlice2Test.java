@@ -476,6 +476,14 @@ class AssignmentSlice2Test {
         assertEquals(AssistantAssignmentRun.FAILED, f2.getStatus());
         assertEquals(AssignmentTexts.REVISION_PROPOSAL_FAILED, f2.getFailureCode());
         assertEquals(0, pendingRevisionRepo.count());
+        // SF-2: 律师看到的失败说明严禁泄露 MCP/开发者文案（read_file / baseVersion / edits[）
+        @SuppressWarnings("unchecked")
+        Map<String, Object> f2View = (Map<String, Object>) service.entryView(f2).get("failure");
+        String f2Msg = String.valueOf(f2View.get("message"));
+        assertFalse(f2Msg.contains("read_file"), "must not leak MCP read_file jargon: " + f2Msg);
+        assertFalse(f2Msg.contains("baseVersion"), "must not leak baseVersion jargon: " + f2Msg);
+        assertFalse(f2Msg.contains("edits["), "must not leak edits[0] jargon: " + f2Msg);
+        assertTrue(f2Msg.contains("原文件未改动"), f2Msg);
 
         // 3. 伪造的 <revisions-00000000-000000000000> 不被信任 → FAILED
         ProjectFile docx2 = saveWordFile("协议2.docx", 512, "本协议自签署之日起生效。", "sha-docx-forged");
@@ -494,6 +502,179 @@ class AssignmentSlice2Test {
         assertEquals(AssistantAssignmentRun.FAILED, f3.getStatus());
         assertEquals(AssignmentTexts.REVISION_PROPOSAL_FAILED, f3.getFailureCode());
         assertEquals(0, pendingRevisionRepo.count());
+    }
+
+    @Test
+    @DisplayName("SF-1：:r2 恢复运行成功后（即使中途被暂停）恢复直接转 COMPLETED；:r2 调模型失败后恢复不再自动分配 :r3")
+    void recoveryRunIdempotencyNeverDoubleFiresAfterSuccessOrModelFailure() {
+        // Case A: 首次预检上限暂停 → 恢复跑 :r2 → :r2 运行中途律师手动暂停 → :r2 成功 → 再次恢复直接转 COMPLETED，绝不再跑 :r3
+        AssignmentDraft draftA = AssignmentDraft.fromArgsJson(
+                "{\"title\":\"开庭前核查A\",\"instruction\":\"核查材料\",\"triggerType\":\"DATE_APPROACHING\","
+                        + "\"targetDate\":\"2027-01-15\",\"leadDays\":3}");
+        AssistantAssignment a = service.create(draftA, PROJECT, USER, "conv-sf1a", "deepseek/v4", "zh-CN");
+        doReturn(AssignmentTexts.CAP).when(cost).capBlock(any(), any());
+        doReturn(new AssignmentCost.Money(500L, "USD", false, false, false, 0)).when(cost).monthSpent(any(), any());
+        clock.set(LocalDateTime.of(2027, 1, 12, 9, 0));
+        assertEquals(1, engine.fireDueDateApproaching());
+        engine.dispatch();
+        assertEquals(AssistantAssignment.PAUSED, assignments.findById(a.getId()).orElseThrow().getState());
+
+        // 调高上限恢复，触发 :r2 并进入 RUNNING
+        doReturn(null).when(cost).capBlock(any(), any());
+        service.update(a.getId(), USER, null, 1000L, null);
+        assertEquals(1, engine.fireDueDateApproaching());
+        engine.dispatch();
+        AssistantAssignmentRun r2 = runs.findAll().stream()
+                .filter(r -> a.getId().equals(r.getAssignmentId()) && "date:2027-01-15:r2".equals(r.getIdempotencyKey()))
+                .findFirst().orElseThrow();
+        // :r2 正在跑时律师手动暂停，随后 :r2 成功（因状态是 PAUSED，completeDateTriggerIfActive 不更新状态）
+        service.update(a.getId(), USER, null, null, AssistantAssignment.PAUSED);
+        String tag = r2.getEntryTag();
+        String bodyTag = AssignmentPrompt.bodyTag(tag);
+        runner.finish(r2.getConversationId(),
+                "<" + bodyTag + "># 清单\n完成。</" + bodyTag + ">\n"
+                        + "<" + tag + "><title>清单</title><did>完成。</did></" + tag + ">");
+        engine.dispatch();
+        assertEquals(AssistantAssignmentRun.SUCCEEDED, runs.findById(r2.getId()).orElseThrow().getStatus());
+
+        // 律师再次恢复：必须直接转入 COMPLETED，且后续 tick 绝不分配 :r3
+        AssistantAssignment resumedA = service.update(a.getId(), USER, null, null, AssistantAssignment.ACTIVE);
+        assertEquals(AssistantAssignment.COMPLETED, resumedA.getState());
+        assertNull(resumedA.getNextFireAt());
+        assertEquals(0, engine.fireDueDateApproaching());
+        assertEquals(2, runs.findAll().stream().filter(r -> a.getId().equals(r.getAssignmentId())).count());
+
+        // Case B: 首次预检暂停 → 恢复跑 :r2 并已调用模型 → :r2 因 MODEL_ERROR 失败 → 暂停再恢复 → 绝不自动分配 :r3 重烧额度
+        AssignmentDraft draftB = AssignmentDraft.fromArgsJson(
+                "{\"title\":\"开庭前核查B\",\"instruction\":\"核查材料\",\"triggerType\":\"DATE_APPROACHING\","
+                        + "\"targetDate\":\"2027-01-16\",\"leadDays\":3}");
+        AssistantAssignment b = service.create(draftB, PROJECT, USER, "conv-sf1b", "deepseek/v4", "zh-CN");
+        doReturn(AssignmentTexts.CAP).when(cost).capBlock(any(), any());
+        clock.set(LocalDateTime.of(2027, 1, 13, 9, 0));
+        assertEquals(1, engine.fireDueDateApproaching());
+        engine.dispatch();
+
+        doReturn(null).when(cost).capBlock(any(), any());
+        service.update(b.getId(), USER, null, 1000L, null);
+        assertEquals(1, engine.fireDueDateApproaching());
+        engine.dispatch();
+        AssistantAssignmentRun b2 = runs.findAll().stream()
+                .filter(r -> b.getId().equals(r.getAssignmentId()) && "date:2027-01-16:r2".equals(r.getIdempotencyKey()))
+                .findFirst().orElseThrow();
+        assertNotNull(b2.getConversationId());
+        runner.fail(b2.getConversationId(), AssignmentTexts.MODEL_ERROR, "upstream timeout");
+        engine.dispatch();
+        assertEquals(AssistantAssignmentRun.FAILED, runs.findById(b2.getId()).orElseThrow().getStatus());
+
+        service.update(b.getId(), USER, null, null, AssistantAssignment.PAUSED);
+        service.update(b.getId(), USER, null, null, AssistantAssignment.ACTIVE);
+        assertEquals(0, engine.fireDueDateApproaching(), "must not allocate :r3 after :r2 already called the model");
+        assertEquals(2, runs.findAll().stream().filter(r -> b.getId().equals(r.getAssignmentId())).count());
+    }
+
+    @Test
+    @DisplayName("SF-3 & Nit #4：待审修订未套用前禁止直调 decide(ACCEPTED)；无写权限时 decide(IGNORED) 不翻脏数据库状态")
+    void directAcceptBlockedWhilePendingRevisionAliveAndIgnoreAtomicOnRevokedWrite() {
+        ProjectFile contract = saveWordFile("合同SF3.docx", 256, "违约金为50%。", "sha-sf3");
+        AssistantAssignment a = service.create(AssignmentDraft.fromArgsJson(
+                "{\"title\":\"审合同\",\"instruction\":\"提修订建议\",\"triggerType\":\"NEW_FILE\",\"outputMode\":\"PROPOSE_REVISION\"}"),
+                PROJECT, USER, "conv-sf3", "deepseek/v4", "zh-CN");
+        a.setFileWatermark(contract.getId() - 1);
+        assignments.save(a);
+
+        clock.set(contract.getCreatedAt().plusSeconds(30));
+        engine.sweepNewFiles();
+        engine.dispatch();
+        AssistantAssignmentRun r = runs.findAll().get(0);
+        String tag = r.getEntryTag();
+        runner.finish(r.getConversationId(),
+                AssignmentPrompt.revisionsBlock(tag, "{\"targetFileId\":" + contract.getId()
+                        + ",\"edits\":[{\"find\":\"违约金为50%。\",\"replace\":\"违约金为20%。\",\"reason\":\"偏高\"}]}")
+                        + "\n<" + tag + "><title>审合同</title><did>提出 1 处修订建议。</did></" + tag + ">");
+        engine.dispatch();
+
+        AssistantAssignmentRun done = runs.findById(r.getId()).orElseThrow();
+        assertNotNull(done.getPendingRevisionId());
+
+        // SF-3: 直接调 decide(ACCEPTED) 必须拒绝，不锁死 ACCEPTED，PendingRevision 仍保持待审
+        assertThrows(IllegalArgumentException.class,
+                () -> service.decide(done.getId(), USER, AssistantAssignmentRun.ACCEPTED));
+        assertEquals(AssistantAssignmentRun.PENDING, runs.findById(done.getId()).orElseThrow().getDecision());
+        assertTrue(pendingRevisionRepo.existsById(done.getPendingRevisionId()));
+
+        // Nit #4: 写权限被降级为只读后点忽略 → 拒绝且绝不能先把 DB decision 翻成 IGNORED
+        when(members.hasWritePermission(PROJECT, USER)).thenReturn(false);
+        assertThrows(PendingRevisionService.RevisionException.class,
+                () -> service.decide(done.getId(), USER, AssistantAssignmentRun.IGNORED));
+        assertEquals(AssistantAssignmentRun.PENDING, runs.findById(done.getId()).orElseThrow().getDecision());
+        assertTrue(pendingRevisionRepo.existsById(done.getPendingRevisionId()));
+    }
+
+    @Test
+    @DisplayName("Nit #1：因上限/费用未知暂停的日期临近交办在过目标日后自动恢复时直接转 COMPLETED，不留僵尸 ACTIVE")
+    void expiredPausedDateTriggerCompletesOnAutoResume() {
+        AssignmentDraft draft1 = AssignmentDraft.fromArgsJson(
+                "{\"title\":\"跨月过期\",\"instruction\":\"核查\",\"triggerType\":\"DATE_APPROACHING\","
+                        + "\"targetDate\":\"2027-01-25\",\"leadDays\":3}");
+        AssistantAssignment a1 = service.create(draft1, PROJECT, USER, "conv-n1a", "deepseek/v4", "zh-CN");
+        a1.setState(AssistantAssignment.PAUSED);
+        a1.setPausedReason(AssignmentTexts.CAP);
+        a1.setPausedAt(LocalDateTime.of(2027, 1, 22, 9, 0));
+        assignments.save(a1);
+
+        // 进入 2 月（已过 1 月 25 日）：resumeCapPausedInNewMonth 应直接转 COMPLETED
+        LocalDateTime feb = LocalDateTime.of(2027, 2, 1, 9, 0);
+        clock.set(feb);
+        service.resumeCapPausedInNewMonth(feb);
+        AssistantAssignment after1 = assignments.findById(a1.getId()).orElseThrow();
+        assertEquals(AssistantAssignment.COMPLETED, after1.getState());
+        assertNull(after1.getNextFireAt());
+
+        AssignmentDraft draft2 = AssignmentDraft.fromArgsJson(
+                "{\"title\":\"结算后过期\",\"instruction\":\"核查\",\"triggerType\":\"DATE_APPROACHING\","
+                        + "\"targetDate\":\"2027-02-05\",\"leadDays\":2}");
+        AssistantAssignment a2 = service.create(draft2, PROJECT, USER, "conv-n1b", "deepseek/v4", "zh-CN");
+        a2.setState(AssistantAssignment.PAUSED);
+        a2.setPausedReason(AssignmentTexts.COST_UNKNOWN);
+        a2.setPausedAt(LocalDateTime.of(2027, 2, 3, 9, 0));
+        assignments.save(a2);
+
+        // 2 月 6 日费用结清：resumeWhenCostKnown 应直接转 COMPLETED
+        LocalDateTime feb6 = LocalDateTime.of(2027, 2, 6, 10, 0);
+        clock.set(feb6);
+        service.resumeWhenCostKnown(feb6);
+        AssistantAssignment after2 = assignments.findById(a2.getId()).orElseThrow();
+        assertEquals(AssistantAssignment.COMPLETED, after2.getState());
+        assertNull(after2.getNextFireAt());
+    }
+
+    @Test
+    @DisplayName("SF-5 & Nit #5：跨项目 sourceTaskId IDOR 在确认卡校验和 create() 均被拒绝")
+    void crossProjectSourceTaskIdRejectedAtConfirmationAndCreate() {
+        ProjectTask otherTask = new ProjectTask();
+        otherTask.setUid(UUID.randomUUID().toString());
+        otherTask.setProjectId(PROJECT + 99L);
+        otherTask.setTitle("别案开庭");
+        otherTask.setDueDate(LocalDate.of(2027, 1, 25));
+        otherTask.setStatus("OPEN");
+        otherTask.setSource("user");
+        otherTask.setUserId(USER);
+        otherTask.setType("HEARING");
+        otherTask = tasks.save(otherTask);
+
+        String args = "{\"title\":\"跨项目日程\",\"instruction\":\"准备材料\",\"triggerType\":\"DATE_APPROACHING\","
+                + "\"leadDays\":5,\"sourceTaskId\":" + otherTask.getId() + "}";
+        // 同项目过滤 lookup（与 AgentOrchestrator 一致）：跨项目 task 被滤掉，确认卡前校验必须拒绝，绝不出残缺卡
+        java.util.function.Function<Long, ProjectTask> scopedLookup =
+                id -> tasks.findById(id).filter(t -> PROJECT.equals(t.getProjectId())).orElse(null);
+        assertNotNull(AssignmentConfirmation.refusalProblem(args, scopedLookup, clock.now().toLocalDate()));
+        assertThrows(IllegalArgumentException.class,
+                () -> AssignmentConfirmation.question(args, "q-idor", "$5.00", scopedLookup, clock.now().toLocalDate()));
+
+        // service.create() 同样拒绝跨项目 sourceTaskId
+        AssignmentDraft draft = AssignmentDraft.fromArgsJson(args);
+        assertThrows(IllegalArgumentException.class,
+                () -> service.create(draft, PROJECT, USER, "conv-idor", "deepseek/v4", "zh-CN"));
     }
 
     // ================================================================ helpers
@@ -558,6 +739,9 @@ class AssignmentSlice2Test {
         }
         void finish(String conversationId, String answer) {
             states.put(conversationId, Poll.finished(answer));
+        }
+        void fail(String conversationId, String code, String message) {
+            states.put(conversationId, Poll.failed(code, message));
         }
     }
 }

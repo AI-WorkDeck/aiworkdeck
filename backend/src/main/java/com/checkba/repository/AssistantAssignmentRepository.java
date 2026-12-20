@@ -92,6 +92,13 @@ public interface AssistantAssignmentRepository extends JpaRepository<AssistantAs
     int resumeIfPausedFor(@Param("id") Long id, @Param("reason") String reason, @Param("next") LocalDateTime next,
                           @Param("now") LocalDateTime now);
 
+    /** 暂停中的日期临近交办在自动恢复时已过目标日期或已成功：直接转 COMPLETED，不留 nextFireAt=null 的僵尸 ACTIVE。 */
+    @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
+    @Query("update AssistantAssignment a set a.state='COMPLETED', a.pausedReason=null, a.pausedAt=null, "
+            + "a.nextFireAt=null, a.updatedAt=:now, a.version=coalesce(a.version, 0) + 1 "
+            + "where a.id=:id and a.state='PAUSED' and a.pausedReason=:reason and a.triggerType='DATE_APPROACHING'")
+    int completePausedDateTriggerIfFor(@Param("id") Long id, @Param("reason") String reason, @Param("now") LocalDateTime now);
+
     /** 律师删除：只改状态，不整行写回别的字段。 */
     @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
     @Query("update AssistantAssignment a set a.state='DELETED', a.nextFireAt=null, a.updatedAt=:now, a.version=coalesce(a.version, 0) + 1 where a.id=:id")

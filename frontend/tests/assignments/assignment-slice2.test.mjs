@@ -243,4 +243,45 @@ test('AssignmentEntryDetail: STALE revision proposal hides Accept and shows stal
   assert.ok(f.host.textContent.includes('文档在生成建议后已被修改'))
   const labels = [...f.host.querySelectorAll('.aed-footer button')].map(b => b.textContent.trim())
   assert.deepEqual(labels, ['打开查看修订', '忽略'])
+  assert.equal(f.host.querySelector('.aed-revision-file .aed-file-name')?.getAttribute('dir'), 'auto', 'RTL bidi isolation on revision filename')
+})
+
+test('AssignmentEntryDetail (SF-4): 0-edit PROPOSE_REVISION run (status NONE, id null) uses neutral copy and openFile', async t => {
+  const uni = fakeUni()
+  const decisions = []
+  const zeroEditEntry = {
+    id: 73, assignmentId: 9, assignmentTitle: '合同修订建议', projectId: 3,
+    status: 'SUCCEEDED', decision: 'PENDING', outputMode: 'PROPOSE_REVISION',
+    did: '已审阅《采购合同.docx》，未发现需要修订的条款，原文件未改动。',
+    needs: null, outputFile: null,
+    revisionProposal: { id: null, fileId: 44, fileName: '采购合同.docx', status: 'NONE', editCount: 0, appliedCount: 0, edits: [] },
+    failure: null, pausedAssignment: false, cost: { state: 'SETTLED', cents: 2, currency: 'USD' },
+    trigger: { type: 'NEW_FILE', files: [{ id: 44, name: '采购合同.docx' }] },
+    canRetry: false, createdAt: '2027-01-12T09:00:00', finishedAt: '2027-01-12T09:01:00',
+  }
+  const notice = { id: 'local:assignment:73', sourceId: 'assignment', title: '采购合同审阅', sourceName: '交办', actionState: 'pending', target: { kind: 'assignment', projectId: 3, recordId: 73 } }
+  const api = {
+    getAssignmentEntry: async () => ({ ...zeroEditEntry }),
+    decideAssignmentEntry: async (id, d) => { decisions.push([id, d]); return { ...zeroEditEntry, decision: d } },
+    retryAssignmentEntry: async () => {},
+  }
+  const f = mount(t, Detail({ ICONS, ...format, errorText, getAppLanguage: () => 'zh-CN', uni, requireRecharge: () => {}, ...api }), { notice })
+  await tick()
+
+  const textBefore = f.host.textContent
+  assert.ok(textBefore.includes('打开文件'), '0-edit bar says openFile rather than openRevisions')
+  assert.ok(!textBefore.includes('打开查看修订'), '0-edit bar must not promise revisions to review')
+  assert.ok(!textBefore.includes('将以修订模式写入建议'), '0-edit entry must not show revisionDecisionNote')
+  assert.ok(!textBefore.includes('草稿存于'), '0-edit entry must not claim a draft file exists')
+  assert.equal(f.host.querySelector('.aed-revision-file .aed-file-name')?.getAttribute('dir'), 'auto')
+
+  const acceptBtn = [...f.host.querySelectorAll('.aed-footer button')].find(b => b.textContent.trim() === '接受')
+  assert.ok(acceptBtn)
+  acceptBtn.click()
+  await tick()
+  assert.deepEqual(decisions, [[73, 'ACCEPTED']])
+  const settledText = f.host.querySelector('.aed-settled-cue')?.textContent || ''
+  assert.ok(settledText.includes('已接受'))
+  assert.ok(!settledText.includes('建议已以修订模式写入原文档'), '0-edit settled cue must not falsely claim revisions were written')
+  assert.ok(!settledText.includes('草稿保留在'), '0-edit settled cue must not falsely claim a draft was kept')
 })

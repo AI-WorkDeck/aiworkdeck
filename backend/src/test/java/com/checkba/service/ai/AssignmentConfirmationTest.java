@@ -157,4 +157,33 @@ class AssignmentConfirmationTest {
                 + "\"先出摘要，再按我的要求核对付款条件并跟进\",\"triggerType\":\"NEW_FILE\"}", "q9", "$5.00");
         assertTrue(q.question().contains("先出摘要，再按我的要求核对付款条件并跟进"), q.question());
     }
+
+    @Test
+    void unresolvedSourceTaskOrPastTargetDateRefusedBeforeConfirmationCard() {
+        java.time.LocalDate today = java.time.LocalDate.of(2026, 12, 20);
+        // 找不到对应项目日程（或该日程无日期）：闸前拒绝，绝不出「前 7 天：…」残缺确认卡
+        String missingTaskArgs = "{\"title\":\"开庭清单\",\"instruction\":\"备好材料清单\","
+                + "\"triggerType\":\"DATE_APPROACHING\",\"leadDays\":7,\"sourceTaskId\":99999}";
+        String problemMissing = AssignmentConfirmation.refusalProblem(missingTaskArgs, id -> null, today);
+        assertNotNull(problemMissing);
+        assertThrows(IllegalArgumentException.class,
+                () -> AssignmentConfirmation.question(missingTaskArgs, "q-missing", "$5.00", id -> null, today));
+
+        com.checkba.model.entity.ProjectTask noDueDate = new com.checkba.model.entity.ProjectTask();
+        noDueDate.setId(88L);
+        noDueDate.setTitle("待定开庭");
+        noDueDate.setDueDate(null);
+        assertNotNull(AssignmentConfirmation.refusalProblem(missingTaskArgs, id -> noDueDate, today));
+        assertThrows(IllegalArgumentException.class,
+                () -> AssignmentConfirmation.question(missingTaskArgs, "q-nodate", "$5.00", id -> noDueDate, today));
+
+        // 目标日期早于今天：闸前拒绝，绝不弹必败确认卡
+        String pastArgs = "{\"title\":\"举证核查\",\"instruction\":\"核查证据\","
+                + "\"triggerType\":\"DATE_APPROACHING\",\"targetDate\":\"2026-12-01\",\"leadDays\":3}";
+        String problemPast = AssignmentConfirmation.refusalProblem(pastArgs, null, today);
+        assertNotNull(problemPast);
+        assertThrows(IllegalArgumentException.class,
+                () -> AssignmentConfirmation.question(pastArgs, "q-past", "$5.00", null, today));
+        assertNotNull(AgentOrchestrator.confirmationRefusal("create_assignment", pastArgs));
+    }
 }

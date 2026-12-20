@@ -31,11 +31,11 @@
         </component>
         <component :is="'button'" v-else-if="revisionProposal && revisionProposal.fileId" type="button" class="aed-file aed-revision-file" :disabled="opening" :title="revisionProposal.fileName || ''" @click="openRevisions(false)">
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path v-for="(d, i) in docIcon" :key="i" :d="d" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
-          <span class="aed-file-name">
+          <span class="aed-file-name" dir="auto">
             {{ revisionProposal.fileName || $t('assignments.entry.revisionDocument') }}
             <span v-if="revisionEditCount > 0" class="aed-rev-count">{{ $t('assignments.entry.revisionCount', { count: revisionEditCount }, revisionEditCount) }}</span>
           </span>
-          <span class="aed-file-open">{{ $t('assignments.entry.openRevisions') }}<span class="aed-file-chevron rtl-flip" aria-hidden="true">›</span></span>
+          <span class="aed-file-open">{{ $t(hasRevisionProposal ? 'assignments.entry.openRevisions' : 'assignments.entry.openFile') }}<span class="aed-file-chevron rtl-flip" aria-hidden="true">›</span></span>
         </component>
         <section v-if="previewEdits.length" class="aed-revisions">
           <p class="aed-remarks-label">{{ $t('assignments.entry.revisionPreviewLabel') }}</p>
@@ -72,12 +72,12 @@
         <footer class="aed-footer">
           <component :is="'button'" v-for="action in actions" :key="action.key" type="button" class="aed-btn" :class="{ primary: action.primary }" :disabled="busy" @click="run(action.key)">{{ action.label }}</component>
         </footer>
-        <!-- 拍摄走查 s1 #22/#23：接受 / 忽略 各做什么 -->
-        <p v-if="actions.some(action => action.key === 'accept' || action.key === 'acceptRevision')" class="aed-note aed-decision-note">{{ $t(revisionProposal ? 'assignments.entry.revisionDecisionNote' : 'assignments.entry.decisionNote') }}</p>
+        <!-- 拍摄走查 s1 #22/#23 & Slice 2 SF-4：仅在有待审修订或草稿文件时说明流向；0 修订运行不误导 -->
+        <p v-if="actions.some(action => action.key === 'accept' || action.key === 'acceptRevision') && (hasPendingRevision || entry.outputFile)" class="aed-note aed-decision-note">{{ $t(hasPendingRevision ? 'assignments.entry.revisionDecisionNote' : 'assignments.entry.decisionNote') }}</p>
       </div>
       <p v-else-if="entry.decision === 'ACCEPTED'" class="aed-settled-cue" role="status">
         <span class="aed-settled-check" aria-hidden="true">✓</span>
-        <span>{{ $t(revisionProposal ? 'assignments.entry.revisionAcceptedCue' : 'assignments.entry.acceptedCue') }}</span>
+        <span>{{ $t(hasRevisionProposal ? 'assignments.entry.revisionAcceptedCue' : (entry.outputFile ? 'assignments.entry.acceptedCue' : 'assignments.entry.accepted')) }}</span>
       </p>
       <div v-else-if="entry.decision === 'IGNORED' && entry.status !== 'FAILED' && !retried" class="aed-settled-cue is-ignored" role="status">
         <span>{{ $t('assignments.entry.ignored') }}</span>
@@ -145,9 +145,11 @@ export default {
     previewEdits() {
       return this.editsExpanded ? this.allEdits : this.allEdits.slice(0, 5)
     },
+    hasRevisionProposal() {
+      return !!(this.revisionProposal && this.revisionProposal.id != null)
+    },
     hasPendingRevision() {
-      return !!(this.revisionProposal && this.revisionProposal.id != null
-        && this.revisionProposal.status === 'PENDING' && this.revisionEditCount > 0)
+      return !!(this.hasRevisionProposal && this.revisionProposal.status === 'PENDING' && this.revisionEditCount > 0)
     },
     isStaleRevision() {
       return !!(this.revisionProposal && this.revisionProposal.status === 'STALE')
@@ -272,7 +274,7 @@ export default {
         }
         if (!this._alive) return
         if (key === 'accept' && !this.suppressAcceptToast && typeof uni !== 'undefined' && typeof uni.showToast === 'function') {
-          uni.showToast({ title: this.$t('assignments.entry.acceptedToast'), icon: 'none' })
+          uni.showToast({ title: this.$t(entry && entry.outputFile ? 'assignments.entry.acceptedToast' : 'assignments.entry.accepted'), icon: 'none' })
         }
         const payload = key === 'retry'
           ? { decision, retried: true }
