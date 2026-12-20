@@ -76,6 +76,41 @@ class PlatformModelCatalogTest {
         assertSame(first, catalog.current());
         assertEquals(3, calls.size());
     }
+    @Test
+    void failedRefreshHasCooldownAcrossTheRemainingBatchThenRecovers() {
+        PlatformModelCatalog.Catalog first = catalog.current();
+        now += 60_001;
+        replies.add(new AccountTransport.Reply(503, "unavailable"));
+        replies.add(new AccountTransport.Reply(503, "unavailable"));
+        for (int file = 0; file < 500; file++) assertSame(first, catalog.current());
+        assertEquals(3, calls.size());
+        now += 30_001;
+        assertNotSame(first, catalog.current());
+        assertEquals(4, calls.size());
+    }
+
+    @Test
+    void malformedRefreshAlsoUsesCooldown() {
+        PlatformModelCatalog.Catalog first = catalog.current();
+        now += 60_001;
+        replies.add(new AccountTransport.Reply(200, "{}"));
+        assertSame(first, catalog.current());
+        assertSame(first, catalog.current());
+        assertEquals(2, calls.size());
+    }
+
+    @Test
+    void refreshedCredentialDoesNotReuseThePreviousCredentialsSnapshot() {
+        catalog.current(); now += 60_001;
+        when(channel.connection()).thenReturn(
+                new PlatformAiKeyService.Resolved("sk-or-a", "fp-a", null),
+                new PlatformAiKeyService.Resolved("sk-or-b", "fp-b", null));
+        replies.add(new AccountTransport.Reply(401, "rejected"));
+        replies.add(new AccountTransport.Reply(503, "unavailable"));
+        replies.add(new AccountTransport.Reply(503, "unavailable"));
+        assertThrows(AccountException.class, catalog::current);
+    }
+
     /** dev-board#1951：国际站官网不下发默认模型时，不能落到 OpenRouter 排在最前的随便哪个模型。 */
     @Test
     void internationalCatalogueWithoutServerDefaultPrefersDeepSeekV4Pro() {

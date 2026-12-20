@@ -81,11 +81,14 @@ public class PlatformModelCatalog {
             connection = channel.connection();
             base = connection.bailian() ? connection.baseUrl() : openRouterBase;
             key = base + ":" + connection.fingerprint();
+            previous = cache.get(key);
             reply = fetch(base, connection);
         }
         if (reply.networkFailure() || reply.status() != 200) {
             if (previous != null) {
                 log.warn("Model catalogue refresh failed (status={}), serving stale snapshot", reply.status());
+                // A failed refresh must not make every subsequent file repeat the same network wait.
+                cache.put(key, new Snapshot(clock.getAsLong() + 30_000, previous.catalog()));
                 return previous.catalog();
             }
             throw new AccountException(AccountException.Kind.NETWORK,
@@ -96,6 +99,8 @@ public class PlatformModelCatalog {
         catch (Exception e) {
             if (previous != null) {
                 log.warn("Model catalogue response unparseable, serving stale snapshot");
+                // A failed refresh must not make every subsequent file repeat the same network wait.
+                cache.put(key, new Snapshot(clock.getAsLong() + 30_000, previous.catalog()));
                 return previous.catalog();
             }
             throw new AccountException(AccountException.Kind.MALFORMED,
