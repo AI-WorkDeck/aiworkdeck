@@ -82,11 +82,14 @@ GET /api/plugins/{id}/settings
 GET /api/plugins/{pluginId}/ai/status
 GET /api/projects/{id}
 GET /api/projects/{id}/local-path
+GET /api/public/tabular-share/{token}/meta
 GET /api/shareholder-meeting/{checkId}
 GET /api/tmeet/meetings/{id}
 GET /api/users/avatar/{filename:.+}
 GET /git/{repo}.git/awd-cloud-state
 GET /git/{repo}.git/info/refs
+GET /share/tabular/{token}
+GET /share/tabular/{token}/
 PATCH /api/agent/inbox/{conversationId}/{messageId}
 PATCH /api/meetings/{meetingId}
 POST /api/account/team/invites/{id}/accept
@@ -171,6 +174,7 @@ POST /api/plugins/{id}/settings
 POST /api/plugins/{id}/tool-approval
 POST /api/plugins/{id}/tools/{tool}
 POST /api/projects/{id}/promote
+POST /api/public/tabular-share/{token}/access
 POST /api/revisions/pending/{id}/accept
 POST /api/revisions/pending/{id}/applied
 POST /api/revisions/pending/{id}/progress

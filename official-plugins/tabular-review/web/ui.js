@@ -52,7 +52,14 @@
     layers: [P('M8 2.5L2 5.5 8 8.5 14 5.5z'), P('M2 8.5L8 11.5 14 8.5'), P('M2 11.5L8 14.5 14 11.5')],
     ask: [P('M3 3.5h10v7H7.2L4.2 13v-2.5H3z')],
     flag: [P('M3.5 2.5v11'), P('M3.5 3.5h8.5l-1.8 2.8 1.8 2.7H3.5')],
-    undo: [P('M3.5 6.5h6a3.5 3.5 0 1 1 0 7H7'), P('M6 4L3.5 6.5 6 9')]
+    undo: [P('M3.5 6.5h6a3.5 3.5 0 1 1 0 7H7'), P('M6 4L3.5 6.5 6 9')],
+    lock: [['rect', { x: 3.5, y: 7, width: 9, height: 6.5, rx: 1.2 }], P('M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7')],
+    unlock: [['rect', { x: 3.5, y: 7, width: 9, height: 6.5, rx: 1.2 }], P('M5.5 7V5.2a2.5 2.5 0 0 1 4.7-1.1')],
+    comment: [P('M3 3.5h10a1 1 0 0 1 1 1v6.2a1 1 0 0 1-1 1H6.8L3.5 14v-2.3H3a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1z')],
+    history: [['circle', { cx: 8, cy: 8, r: 5.5 }], P('M8 5v3.2l2.2 1.4')],
+    share: [P('M9.5 3.5h3v3M12.5 3.5L7.5 8.5M12 9v3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3')],
+    user: [['circle', { cx: 8, cy: 5.2, r: 2.3 }], P('M3.2 13.2a4.8 4.8 0 0 1 9.6 0')],
+    copy: [['rect', { x: 5.5, y: 5.5, width: 7.5, height: 8, rx: 1 }], P('M3.5 10.5V3.5a1 1 0 0 1 1-1h5.5')]
   };
   function ic(name, cls) {
     const svg = document.createElementNS(SVG, 'svg');

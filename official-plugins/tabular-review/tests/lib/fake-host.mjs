@@ -46,6 +46,11 @@ export function createFakeHost(opts = {}) {
   const docs = new Map()
   const runs = new Map()
   const tables = new Map() // tableId → { seq, cells: Map(fileId:colId → cell) }
+  const collabAssignments = new Map() // tableId → Map(fileId → obj)
+  const collabComments = new Map() // tableId → []
+  const collabAudit = new Map() // tableId → []
+  const collabShares = new Map() // tableId → []
+  let nComment = 0; let nAudit = 0; let nShare = 0
   const stamps = new Map(o.files.map((f) => [String(f.id), 's1']))
   const log = []
   let nDoc = 0; let nRun = 0
@@ -357,6 +362,135 @@ export function createFakeHost(opts = {}) {
         const out = { before: text.slice(Math.max(0, at - b), at), match: text.slice(at, at + params.quote.length), after: text.slice(at + params.quote.length, at + params.quote.length + a) }
         if (o.pageOf) { const p = o.pageOf(params.fileId, at); if (p) out.page = p }
         return out
+      }
+      // Track C: tabular.* collaboration & external share (enabled when opts.collab is truthy)
+      case 'tabular.members': {
+        if (!o.collab) throw bridgeError('unknown_method', 'Unknown method: ' + method)
+        const cfg = typeof o.collab === 'object' ? o.collab : {}
+        const members = cfg.members || [
+          { userId: 1, displayName: '张律师', role: 'OWNER', owner: true, isCurrentUser: true },
+          { userId: 2, displayName: '李律师', role: 'PARTICIPANT', owner: false, isCurrentUser: false }
+        ]
+        return {
+          currentUserId: cfg.currentUserId != null ? cfg.currentUserId : 1,
+          canWrite: cfg.canWrite !== false,
+          canShare: cfg.canShare !== false,
+          members
+        }
+      }
+      case 'tabular.assignments.list': {
+        if (!o.collab) throw bridgeError('unknown_method', 'Unknown method: ' + method)
+        const m = collabAssignments.get(params.tableId) || new Map()
+        return { assignments: Object.fromEntries(m.entries()) }
+      }
+      case 'tabular.assignments.set': {
+        if (!o.collab) throw bridgeError('unknown_method', 'Unknown method: ' + method)
+        const cfg = typeof o.collab === 'object' ? o.collab : {}
+        const members = cfg.members || [
+          { userId: 1, displayName: '张律师', role: 'OWNER' },
+          { userId: 2, displayName: '李律师', role: 'PARTICIPANT' }
+        ]
+        if (!collabAssignments.has(params.tableId)) collabAssignments.set(params.tableId, new Map())
+        const m = collabAssignments.get(params.tableId)
+        if (!collabAudit.has(params.tableId)) collabAudit.set(params.tableId, [])
+        const au = collabAudit.get(params.tableId)
+        const updated = {}
+        const target = params.assigneeUserId == null ? null : members.find((x) => String(x.userId) === String(params.assigneeUserId))
+        if (params.assigneeUserId != null && !target) throw bridgeError('invalid_params', 'Not a project member')
+        ;(params.fileIds || []).forEach((fid) => {
+          const k = String(fid)
+          const old = m.get(k)
+          if (target) {
+            const rec = { fileId: k, assigneeUserId: target.userId, assigneeName: target.displayName, assignedBy: 1, assignedByName: '张律师', assignedAt: now() }
+            m.set(k, rec)
+            updated[k] = rec
+          } else {
+            m.delete(k)
+            updated[k] = null
+          }
+          au.unshift({ id: 'au' + (++nAudit), fileId: k, columnId: null, eventType: 'ASSIGNEE_CHANGED', actorType: 'USER', actorUserId: 1, actorName: '张律师', oldValue: old ? old.assigneeName : null, newValue: target ? target.displayName : null, createdAt: now() })
+        })
+        return { assignments: updated }
+      }
+      case 'tabular.comments.counts': {
+        if (!o.collab) throw bridgeError('unknown_method', 'Unknown method: ' + method)
+        const list = collabComments.get(params.tableId) || []
+        const counts = {}
+        list.forEach((c) => {
+          const k = c.fileId + ':' + c.columnId
+          if (!counts[k]) counts[k] = { open: 0, total: 0 }
+          counts[k].total++
+          if (!c.resolved && !c.parentId) counts[k].open++
+        })
+        return { counts }
+      }
+      case 'tabular.comments.list': {
+        if (!o.collab) throw bridgeError('unknown_method', 'Unknown method: ' + method)
+        let list = collabComments.get(params.tableId) || []
+        if (params.fileId != null && params.columnId) {
+          list = list.filter((c) => String(c.fileId) === String(params.fileId) && c.columnId === params.columnId)
+        }
+        return { comments: JSON.parse(JSON.stringify(list)) }
+      }
+      case 'tabular.comments.add': {
+        if (!o.collab) throw bridgeError('unknown_method', 'Unknown method: ' + method)
+        if (!collabComments.has(params.tableId)) collabComments.set(params.tableId, [])
+        if (!collabAudit.has(params.tableId)) collabAudit.set(params.tableId, [])
+        const cm = { id: 'cm' + (++nComment), fileId: String(params.fileId), columnId: params.columnId, parentId: params.parentId || null, authorUserId: 1, authorName: '张律师', body: params.body, resolved: false, createdAt: now() }
+        collabComments.get(params.tableId).push(cm)
+        collabAudit.get(params.tableId).unshift({ id: 'au' + (++nAudit), fileId: cm.fileId, columnId: cm.columnId, eventType: 'COMMENT_ADDED', actorType: 'USER', actorUserId: 1, actorName: '张律师', newValue: cm.body, createdAt: now() })
+        return { comment: cm }
+      }
+      case 'tabular.comments.resolve': {
+        if (!o.collab) throw bridgeError('unknown_method', 'Unknown method: ' + method)
+        const list = collabComments.get(params.tableId) || []
+        const cm = list.find((x) => x.id === params.commentId)
+        if (!cm) throw bridgeError('not_found', 'Comment not found')
+        cm.resolved = params.resolved !== false
+        return { comment: Object.assign({}, cm) }
+      }
+      case 'tabular.audit.record': {
+        if (!o.collab) throw bridgeError('unknown_method', 'Unknown method: ' + method)
+        if (!collabAudit.has(params.tableId)) collabAudit.set(params.tableId, [])
+        const ev = { id: 'au' + (++nAudit), fileId: String(params.fileId), columnId: params.columnId, eventType: params.eventType, actorType: 'USER', actorUserId: 1, actorName: '张律师', oldValue: params.oldValue || null, newValue: params.newValue || null, createdAt: now() }
+        collabAudit.get(params.tableId).unshift(ev)
+        return { event: ev }
+      }
+      case 'tabular.audit.list': {
+        if (!o.collab) throw bridgeError('unknown_method', 'Unknown method: ' + method)
+        let list = collabAudit.get(params.tableId) || []
+        if (params.fileId != null && params.columnId) {
+          list = list.filter((e) => String(e.fileId) === String(params.fileId) && (e.columnId === params.columnId || e.columnId == null))
+        }
+        return { events: JSON.parse(JSON.stringify(list)) }
+      }
+      case 'tabular.shares.list': {
+        if (!o.collab) throw bridgeError('unknown_method', 'Unknown method: ' + method)
+        return { shares: JSON.parse(JSON.stringify(collabShares.get(params.tableId) || [])) }
+      }
+      case 'tabular.shares.create': {
+        if (!o.collab) throw bridgeError('unknown_method', 'Unknown method: ' + method)
+        if (!collabShares.has(params.tableId)) collabShares.set(params.tableId, [])
+        const id = 'sh' + (++nShare)
+        const tok = 'tok_' + id + '_random256bit'
+        const sh = {
+          id, title: params.title || 'Share', tokenPrefix: tok.slice(0, 8), status: 'ACTIVE',
+          selectedColumns: params.selectedColumns || [], includeQuotes: !!params.includeQuotes, allowExport: !!params.allowExport,
+          viewMode: params.viewMode || 'SNAPSHOT', hasPasscode: !!params.passcode,
+          expiresAt: new Date(Date.now() + (params.expiresInDays || 7) * 86400000).toISOString(),
+          accessCount: 0, createdAt: now()
+        }
+        collabShares.get(params.tableId).unshift(sh)
+        return { share: sh, token: tok, sharePath: '/share/tabular/' + tok, shareUrl: 'https://example.test/share/tabular/' + tok }
+      }
+      case 'tabular.shares.revoke': {
+        if (!o.collab) throw bridgeError('unknown_method', 'Unknown method: ' + method)
+        const list = collabShares.get(params.tableId) || []
+        const sh = list.find((x) => x.id === params.shareId)
+        if (!sh) throw bridgeError('not_found', 'Share not found')
+        sh.status = 'REVOKED'
+        sh.revokedAt = now()
+        return { share: Object.assign({}, sh) }
       }
     }
     throw bridgeError('unknown_method', 'Unknown method: ' + method)

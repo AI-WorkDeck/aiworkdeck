@@ -3,7 +3,7 @@
 // Web 插件桥 docs.* / extract.* / ai.status 的 REST 落点（dev-board#2506 PR-B）。
 // 成功回 {code:0, data}，这里只返回 data；业务失败由 api.request reject，err.reason 即桥错误码。
 // 一律 accountPrompt:false（插件调用不弹登录层，登录走 ai.signIn）与 logBody:false（文档内容不进控制台）。
-import api from '@/services/api.js'
+import api, { getApiBaseUrl } from '@/services/api.js'
 
 const json = { 'Content-Type': 'application/json' }
 const enc = encodeURIComponent
@@ -12,8 +12,23 @@ const base = (pluginId, projectId) => `/api/plugins/${enc(pluginId)}/projects/${
 async function call(url, method, data, extra) {
   const options = { url, method, header: json, accountPrompt: false, logBody: false, ...(extra || {}) }
   if (data !== undefined) options.data = data
-  const res = await api.request(options)
-  return res && typeof res === 'object' && res.data !== undefined ? res.data : (res || {})
+  try {
+    const res = await api.request(options)
+    return res && typeof res === 'object' && res.data !== undefined ? res.data : (res || {})
+  } catch (err) {
+    if (err && typeof err === 'object' && !err.reason) {
+      if (err.data && typeof err.data.reason === 'string' && err.data.reason) {
+        err.reason = err.data.reason
+      } else if (err.status === 403) {
+        err.reason = 'permission_denied'
+      } else if (err.status === 404) {
+        err.reason = 'not_found'
+      } else if (err.status === 429) {
+        err.reason = 'quota_exceeded'
+      }
+    }
+    throw err
+  }
 }
 
 function query(params) {
@@ -53,3 +68,40 @@ export const generateTabularDdReport = (pluginId, projectId, tableId, body) =>
   call(`${base(pluginId, projectId)}/tabular/${enc(tableId)}/dd-report`, 'POST', body, { timeout: 180000 })
 
 export const getPluginAiStatus = (pluginId) => call(`/api/plugins/${enc(pluginId)}/ai/status`, 'GET')
+
+export const listTabularMembers = (pluginId, projectId) => call(base(pluginId, projectId) + '/tabular/members', 'GET')
+export const listTabularAssignments = (pluginId, projectId, tableId) =>
+  call(`${base(pluginId, projectId)}/tabular/tables/${enc(tableId)}/assignments`, 'GET')
+export const assignTabularRows = (pluginId, projectId, tableId, body) =>
+  call(`${base(pluginId, projectId)}/tabular/tables/${enc(tableId)}/assignments`, 'POST', body)
+export const getTabularCommentCounts = (pluginId, projectId, tableId) =>
+  call(`${base(pluginId, projectId)}/tabular/tables/${enc(tableId)}/comments/counts`, 'GET')
+export const listTabularComments = (pluginId, projectId, tableId, { fileId, columnId } = {}) =>
+  call(`${base(pluginId, projectId)}/tabular/tables/${enc(tableId)}/comments` + query({ fileId, columnId }), 'GET')
+export const addTabularComment = (pluginId, projectId, tableId, body) =>
+  call(`${base(pluginId, projectId)}/tabular/tables/${enc(tableId)}/comments`, 'POST', body)
+export const resolveTabularComment = (pluginId, projectId, tableId, commentId, body) =>
+  call(`${base(pluginId, projectId)}/tabular/tables/${enc(tableId)}/comments/${enc(commentId)}/resolve`, 'POST', body)
+export const recordTabularAudit = (pluginId, projectId, tableId, body) =>
+  call(`${base(pluginId, projectId)}/tabular/tables/${enc(tableId)}/audit`, 'POST', body)
+export const listTabularAudit = (pluginId, projectId, tableId, { fileId, columnId, limit } = {}) =>
+  call(`${base(pluginId, projectId)}/tabular/tables/${enc(tableId)}/audit` + query({ fileId, columnId, limit }), 'GET')
+export const listTabularShares = (pluginId, projectId, tableId) =>
+  call(`${base(pluginId, projectId)}/tabular/tables/${enc(tableId)}/shares`, 'GET')
+export const createTabularShare = async (pluginId, projectId, tableId, body) => {
+  const data = await call(`${base(pluginId, projectId)}/tabular/tables/${enc(tableId)}/shares`, 'POST', body)
+  if (data && typeof data === 'object' && typeof data.sharePath === 'string' && !data.shareUrl) {
+    try {
+      const origin = String(getApiBaseUrl() || '').replace(/\/+$/, '')
+      if (origin) {
+        const host = new URL(origin).hostname
+        if (host && host !== 'localhost' && host !== '127.0.0.1' && host !== '[::1]' && host !== '::1') {
+          return { ...data, shareUrl: origin + data.sharePath }
+        }
+      }
+    } catch (_) { /* ignore */ }
+  }
+  return data
+}
+export const revokeTabularShare = (pluginId, projectId, tableId, shareId) =>
+  call(`${base(pluginId, projectId)}/tabular/tables/${enc(tableId)}/shares/${enc(shareId)}/revoke`, 'POST', {})
