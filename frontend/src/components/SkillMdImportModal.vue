@@ -281,7 +281,10 @@ export default {
         for (const f of files) {
           if (f === mainFile) continue
           const rel = (f.webkitRelativePath || f.name || '').replace(/^[^/]+\//, '')
-          const content = /\.(md|txt|yaml|yml)$/i.test(f.name || '') ? await f.text() : ''
+          const baseName = String(f.name || '').replace(/\\/g, '/').split('/').pop()
+          const isReadableText = /\.(md|markdown|txt|yaml|yml)$/i.test(baseName)
+            || /^(license|notice)$/i.test(baseName)
+          const content = isReadableText ? await f.text() : ''
           if (seq !== this.previewSeq) return
           companions.push({ path: rel || f.name, content })
         }

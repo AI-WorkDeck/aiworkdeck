@@ -505,8 +505,8 @@ class SkillMarkdownPackageServiceTest {
     }
 
     @Test
-    @DisplayName("Attribution [Fix 5]: does not invent AGPL/AI WorkDeck on third-party export, preserves credits, accepts LICENSE/NOTICE")
-    void preservesThirdPartyAttributionAndCreditsFaithfully() {
+    @DisplayName("Attribution [Fix 5]: does not invent AGPL/AI WorkDeck on third-party export, preserves credits and LICENSE/NOTICE through export -> re-import")
+    void preservesThirdPartyAttributionAndCreditsFaithfully() throws Exception {
         String thirdPartyNoLicenseOrAuthor = """
                 ---
                 name: "firm-internal-review"
@@ -538,11 +538,76 @@ class SkillMarkdownPackageServiceTest {
         assertTrue(md.contains("credits:"), "Must preserve credits on export");
         assertTrue(md.contains("M&A Practice Group"));
         assertTrue(md.contains("Adapted from Firm Playbook 2026"));
+        assertTrue(md.contains("Proprietary internal use only."), "Exported SKILL.md must retain saved LICENSE.md text");
+        assertTrue(md.contains("Keep internal attribution intact."), "Exported SKILL.md must retain saved NOTICE text");
+
+        // Re-import ONLY the single exported SKILL.md into a fresh skills directory and verify LICENSE.md & NOTICE round-trip
+        Path freshDir = Files.createTempDirectory("awd-reimport-notices-");
+        try {
+            SkillProperties freshProps = new SkillProperties();
+            freshProps.setDir(freshDir.toString());
+            SkillRegistry freshReg = new SkillRegistry(freshProps, null, new PluginService(), null);
+            freshReg.init();
+            SkillMarkdownPackageService freshSvc = new SkillMarkdownPackageService(freshProps, freshReg);
+
+            var reparsed = freshSvc.parse(md, exported.fileName(), List.of());
+            assertNull(reparsed.license());
+            assertNull(reparsed.author());
+            assertTrue(reparsed.credits().contains("M&A Practice Group"));
+            assertEquals("Proprietary internal use only.", reparsed.noticeFiles().get("LICENSE.md"));
+            assertEquals("Keep internal attribution intact.", reparsed.noticeFiles().get("NOTICE"));
+
+            freshSvc.importPackage(reparsed, false);
+            assertEquals("Proprietary internal use only.",
+                    Files.readString(freshDir.resolve("firm-internal-review/LICENSE.md"), StandardCharsets.UTF_8));
+            assertEquals("Keep internal attribution intact.",
+                    Files.readString(freshDir.resolve("firm-internal-review/NOTICE"), StandardCharsets.UTF_8));
+        } finally {
+            try (var s = Files.walk(freshDir)) {
+                s.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
+                    try { Files.deleteIfExists(p); } catch (Exception ignored) {}
+                });
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("Attribution [Fix 5]: legacy marketplace third-party skill.yml without imported_format never gets AI WorkDeck/AGPL defaults on export")
+    void legacyThirdPartySkillYmlWithoutImportedFormatDoesNotGetFirstPartyDefaults() throws Exception {
+        Path legacyDir = tempSkillsDir.resolve("legacy-vendor-skill");
+        Files.createDirectories(legacyDir);
+        Files.writeString(legacyDir.resolve("skill.yml"), """
+                id: legacy-vendor-skill
+                name: Legacy Vendor Skill
+                description: Installed from an external marketplace bundle without imported_format or license/author.
+                triggers:
+                  - legacy vendor
+                prompt: prompt.md
+                languages:
+                  - en-US
+                """, StandardCharsets.UTF_8);
+        Files.writeString(legacyDir.resolve("prompt.md"), "# Legacy Vendor Skill\n\nInspect contract renewal dates.\n",
+                StandardCharsets.UTF_8);
+        Files.writeString(legacyDir.resolve("NOTICE"), "Legacy vendor copyright notice.", StandardCharsets.UTF_8);
+
+        registry.rescan();
+        SkillDefinition loaded = registry.getSkill("legacy-vendor-skill").orElse(null);
+        assertNotNull(loaded);
+        assertNull(loaded.getImportedFormat());
+        assertFalse(loaded.isAuthoredLocally());
+        assertNull(loaded.getSourcePluginId());
+
+        var exported = service.exportSkillMarkdown("legacy-vendor-skill", "en-US");
+        String md = exported.content();
+        assertFalse(md.contains("AGPL-3.0-or-later"), "Legacy third-party skill must never acquire invented AGPL license");
+        assertFalse(md.contains("author: AI WorkDeck"), "Legacy third-party skill must never acquire invented AI WorkDeck author");
+        assertFalse(md.contains("Exported from AI WorkDeck"), "Legacy third-party skill must never acquire invented AI WorkDeck provenance");
+        assertTrue(md.contains("Legacy vendor copyright notice."), "Legacy third-party NOTICE file must be preserved on export");
 
         var reparsed = service.parse(md, exported.fileName(), List.of());
         assertNull(reparsed.license());
         assertNull(reparsed.author());
-        assertTrue(reparsed.credits().contains("M&A Practice Group"));
+        assertEquals("Legacy vendor copyright notice.", reparsed.noticeFiles().get("NOTICE"));
     }
 
     @Test

@@ -192,3 +192,73 @@ test('SkillMdImportModal [Fix 6]: discards out-of-order stale preview responses 
   assert.equal(vm2.preview, null);
   assert.equal(vm2.canSubmit, false);
 });
+
+test('SkillMdImportModal [Fix 5]: reads extensionless LICENSE and NOTICE companion files as text on ordinary multi-file import', async () => {
+  const previewPayloads = [];
+  const importPayloads = [];
+  let licenseRead = false;
+  let noticeRead = false;
+  let scriptRead = false;
+
+  const options = loadModalComponentOptions({
+    previewSkillMdImport: async (payload) => {
+      previewPayloads.push(payload);
+      return { preview: { id: 'licensed-skill', name: 'Licensed Skill', alreadyExists: false } };
+    },
+    importSkillMd: async (payload) => {
+      importPayloads.push(payload);
+      return { skill: { id: 'licensed-skill', name: 'Licensed Skill' } };
+    },
+    importSkillMdZip: async () => ({ preview: null }),
+  });
+
+  const vm = mountModalInstance(options);
+  const files = [
+    {
+      name: 'SKILL.md',
+      webkitRelativePath: 'vendor-skill/SKILL.md',
+      text: async () => '---\nname: licensed-skill\n---\n# Licensed Skill',
+    },
+    {
+      name: 'LICENSE',
+      webkitRelativePath: 'vendor-skill/LICENSE',
+      text: async () => {
+        licenseRead = true;
+        return 'MIT License\nCopyright (c) 2026 Third Party Author';
+      },
+    },
+    {
+      name: 'NOTICE',
+      webkitRelativePath: 'vendor-skill/NOTICE',
+      text: async () => {
+        noticeRead = true;
+        return 'Retain this attribution notice on redistribution.';
+      },
+    },
+    {
+      name: 'install.sh',
+      webkitRelativePath: 'vendor-skill/scripts/install.sh',
+      text: async () => {
+        scriptRead = true;
+        return '#!/bin/sh\necho bad';
+      },
+    },
+  ];
+
+  await vm.handleFiles(files);
+  assert.equal(licenseRead, true, 'Extensionless LICENSE must be read as text');
+  assert.equal(noticeRead, true, 'Extensionless NOTICE must be read as text');
+  assert.equal(scriptRead, false, 'Executable scripts must not be read');
+  assert.equal(previewPayloads.length, 1);
+
+  const byPath = Object.fromEntries(previewPayloads[0].files.map((f) => [f.path, f.content]));
+  assert.equal(byPath['LICENSE'], 'MIT License\nCopyright (c) 2026 Third Party Author');
+  assert.equal(byPath['NOTICE'], 'Retain this attribution notice on redistribution.');
+  assert.equal(byPath['scripts/install.sh'], '');
+
+  await vm.submitImport();
+  assert.equal(importPayloads.length, 1);
+  const importedByPath = Object.fromEntries(importPayloads[0].files.map((f) => [f.path, f.content]));
+  assert.equal(importedByPath['LICENSE'], 'MIT License\nCopyright (c) 2026 Third Party Author');
+  assert.equal(importedByPath['NOTICE'], 'Retain this attribution notice on redistribution.');
+});

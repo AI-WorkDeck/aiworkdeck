@@ -94,6 +94,32 @@ public class SkillMarkdownPackageService {
             "NOTICE", "NOTICE.md", "NOTICE.txt"
     );
 
+    /**
+     * Explicit allowlist of first-party skills bundled by AI WorkDeck itself.
+     * Export defaults (AI WorkDeck / AGPL-3.0-or-later) are granted ONLY to skills
+     * with positive first-party provenance — never to legacy or unknown third-party skills.
+     */
+    private static final Set<String> FIRST_PARTY_BUILTIN_SKILL_IDS = Set.of(
+            "citation-hallucination-audit",
+            "closing-cp-checklist",
+            "contract-review",
+            "cross-border-nda-safe-review",
+            "deal-issues-list",
+            "desensitize",
+            "evidence-linked-report",
+            "file-organization",
+            "legal-news-review",
+            "legal-opinion-review",
+            "listing-pathway",
+            "litigation-visual",
+            "meeting-recorder",
+            "plugin-dev",
+            "presentation-design",
+            "shareholder-meeting-verification",
+            "tencent-meeting",
+            "text-to-speech"
+    );
+
     private final SkillProperties properties;
     private final SkillRegistry skillRegistry;
 
@@ -261,6 +287,30 @@ public class SkillMarkdownPackageService {
                             "已忽略非文本/不支持的附带文件：" + relPath,
                             "Ignored unsupported companion file: " + relPath));
                 }
+            }
+        }
+
+        // Also restore embedded notices from exported SKILL.md frontmatter (companion files take precedence)
+        if (fm.get("notices") instanceof Map<?, ?> embeddedNotices) {
+            for (Map.Entry<?, ?> ne : embeddedNotices.entrySet()) {
+                if (ne.getKey() == null || ne.getValue() == null) continue;
+                String noticeName = canonicalNoticeFileName(String.valueOf(ne.getKey()).trim());
+                if (noticeName == null || safeNoticeFiles.containsKey(noticeName)) continue;
+                String noticeText = stripBomAndNormalizeNewlines(String.valueOf(ne.getValue()));
+                if (noticeText.isBlank()) continue;
+                int bytes = noticeText.getBytes(StandardCharsets.UTF_8).length;
+                if (bytes > MAX_REFERENCE_BYTES) {
+                    throw new IllegalArgumentException(LangText.of(
+                            "内嵌声明文件过大：" + noticeName + "（单文件上限 " + (MAX_REFERENCE_BYTES / 1024) + " KB）",
+                            "Embedded notice too large: " + noticeName + " (limit " + (MAX_REFERENCE_BYTES / 1024) + " KB)"));
+                }
+                totalBytes += bytes;
+                if (totalBytes > MAX_TOTAL_BYTES) {
+                    throw new IllegalArgumentException(LangText.of(
+                            "Skill 包总大小超过上限（" + (MAX_TOTAL_BYTES / 1024) + " KB）",
+                            "Total skill package size exceeds limit (" + (MAX_TOTAL_BYTES / 1024) + " KB)"));
+                }
+                safeNoticeFiles.put(noticeName, noticeText);
             }
         }
 
@@ -768,9 +818,7 @@ public class SkillMarkdownPackageService {
                 .orElseThrow(() -> new IllegalArgumentException(LangText.of("Skill 不存在：", "Skill not found: ") + skillId));
 
         boolean preferEn = preferredLang != null && preferredLang.toLowerCase(Locale.ROOT).startsWith("en");
-        boolean isFirstPartyBuiltin = !IMPORTED_FORMAT_SKILL_MD.equals(skill.getImportedFormat())
-                && !skill.isAuthoredLocally()
-                && skill.getSourcePluginId() == null;
+        boolean isFirstPartyBuiltin = isPositiveFirstPartyBuiltin(skill);
 
         String displayName = preferEn && notBlank(skill.getNameEn()) ? skill.getNameEn() : firstNonBlank(skill.getName(), skill.getId());
         String description = preferEn && notBlank(skill.getDescriptionEn()) ? skill.getDescriptionEn()
@@ -779,12 +827,26 @@ public class SkillMarkdownPackageService {
         String output = preferEn && notBlank(skill.getOutputEn()) ? skill.getOutputEn() : skill.getOutput();
 
         String tableColumnsYaml = null;
+        Map<String, String> exportedNotices = new LinkedHashMap<>();
         try {
             Path realRoot = resolveSafeRootDir(false);
             if (realRoot != null && VALID_SKILL_ID.matcher(skill.getId()).matches()) {
                 Path realSkillDir = resolveSafeSkillDir(realRoot, skill.getId(), false);
                 if (realSkillDir != null) {
                     tableColumnsYaml = readBoundedRegularFile(realSkillDir, "table-columns.yaml", MAX_REFERENCE_BYTES);
+                    int noticeBytes = 0;
+                    for (String noticeName : PACKAGE_NOTICE_FILES) {
+                        String text = readBoundedRegularFile(realSkillDir, noticeName, MAX_REFERENCE_BYTES);
+                        if (text != null && !text.isBlank()) {
+                            noticeBytes += text.getBytes(StandardCharsets.UTF_8).length;
+                            if (noticeBytes > MAX_REFERENCE_BYTES) {
+                                throw new IllegalArgumentException(LangText.of(
+                                        "许可证/声明附带文件总大小超过导出上限",
+                                        "Total LICENSE/NOTICE companion size exceeds export limit"));
+                            }
+                            exportedNotices.put(noticeName, text);
+                        }
+                    }
                 }
             }
         } catch (IllegalArgumentException e) {
@@ -866,6 +928,10 @@ public class SkillMarkdownPackageService {
 
         if (!exportedColumns.isEmpty()) {
             frontmatter.put("tabular_columns", toFrontmatterTabularColumns(exportedColumns));
+        }
+
+        if (!exportedNotices.isEmpty()) {
+            frontmatter.put("notices", exportedNotices);
         }
 
         StringBuilder md = new StringBuilder();
@@ -1189,6 +1255,16 @@ public class SkillMarkdownPackageService {
             }
         }
         return baos.toString(StandardCharsets.UTF_8);
+    }
+
+    private static boolean isPositiveFirstPartyBuiltin(SkillDefinition skill) {
+        if (skill == null
+                || IMPORTED_FORMAT_SKILL_MD.equals(skill.getImportedFormat())
+                || skill.isAuthoredLocally()
+                || skill.getSourcePluginId() != null) {
+            return false;
+        }
+        return FIRST_PARTY_BUILTIN_SKILL_IDS.contains(skill.getId());
     }
 
     private static String canonicalNoticeFileName(String relPath) {
