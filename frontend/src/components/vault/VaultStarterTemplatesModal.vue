@@ -403,8 +403,9 @@ export default {
         const succeeded = results.filter((r) => r.status !== 'failed')
         if (succeeded.length) {
           this.$emit('imported', results)
-          if (typeof uni !== 'undefined') {
-            const copied = results.filter((r) => r.status === 'copied').length
+          // 单份导入行内已有「✓ 已导入」与保存路径回显；仅在批量/整组导入或另存副本时弹 toast，保持克制
+          const copied = results.filter((r) => r.status === 'copied').length
+          if (typeof uni !== 'undefined' && (targetIds.length > 1 || copied > 0)) {
             const msg = copied > 0
               ? this.$t('vault.starterImportedCopyToast', { count: succeeded.length })
               : this.$t('vault.starterImportedToast', { count: succeeded.length })
@@ -503,6 +504,7 @@ export default {
   color: var(--awd-text-2);
   font-size: 18px;
   cursor: pointer;
+  outline: none;
 }
 .vst-close::after { border: none; }
 .vst-close:hover { background: var(--awd-accent-wash); color: var(--awd-text); }
@@ -720,6 +722,7 @@ export default {
 .vst-link::after { border: none; }
 .vst-link:hover { text-decoration: underline; }
 .vst-link[disabled] { opacity: 0.5; cursor: default; text-decoration: none; }
+.vst-pack-btn { margin-inline-start: auto; }
 
 .vst-done-mark {
   font-size: 12px;

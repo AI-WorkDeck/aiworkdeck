@@ -30,7 +30,7 @@ These files are starter templates for reference only and do not constitute legal
 
 | ID | Publisher | License | Size (bytes) | SHA-256 |
 |---|---|---|---:|---|
-| `intl/common-paper/mutual-nda` | Common Paper | CC-BY-4.0 | 6463 | `8ccf9dba056b1527…` |
+| `intl/common-paper/mutual-nda` | Common Paper | CC-BY-4.0 | 6459 | `d38f288093d16855…` |
 | `intl/common-paper/csa` | Common Paper | CC-BY-4.0 | 13419 | `14b3a1dd95218329…` |
 | `intl/common-paper/dpa` | Common Paper | CC-BY-4.0 | 8942 | `27ff77660d273f23…` |
 | `intl/common-paper/sla` | Common Paper | CC-BY-4.0 | 4246 | `cbd23c08ede5f81b…` |

@@ -288,7 +288,7 @@ def parse_markdown_to_blocks(md_text: str, title: str, source_url: str) -> list:
                 blocks.append(("h1", heading))
         elif re.match(r"^[-*]\s+\[[ xX]\]\s+", stripped):
             checked = stripped[3] in ("x", "X")
-            box = "☑ " if checked else "☐ "
+            box = "[x] " if checked else "[ ] "
             blocks.append(("bullet", box + re.sub(r"^[-*]\s+\[[ xX]\]\s+", "", stripped)))
         elif re.match(r"^[-*]\s+", stripped):
             blocks.append(("bullet", re.sub(r"^[-*]\s+", "", stripped)))
