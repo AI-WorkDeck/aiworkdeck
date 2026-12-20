@@ -5354,3 +5354,85 @@ export const getVaultDiskPath = (path) => vaultCall(`/disk-path?${vq(path)}`);
 export const getCourtListener = () => request({ url: '/api/connectors/courtlistener', logBody: false, accountPrompt: false })
 export const saveCourtListener = (data, scopeToken) => request({ url: '/api/connectors/courtlistener', method: 'PUT', data, header: { 'X-MCP-Scope': scopeToken }, logBody: false, accountPrompt: false })
 export const testCourtListener = (scopeToken) => request({ url: '/api/connectors/courtlistener/test', method: 'POST', header: { 'X-MCP-Scope': scopeToken }, logBody: false, accountPrompt: false, timeout: 60000 })
+
+// ---- Tamper-Evident Matter Archive Export & Verification (dev-board#2566) ----
+
+export function getMatterArchiveSigningStatus(projectId) {
+  return request({
+    url: `/api/projects/${projectId}/archive/signing-status`,
+    method: 'GET',
+  });
+}
+
+export function generateMatterArchiveSigningKey(projectId, overwrite = false) {
+  return request({
+    url: `/api/projects/${projectId}/archive/signing-key/generate?overwrite=${overwrite ? 'true' : 'false'}`,
+    method: 'POST',
+  });
+}
+
+export async function exportMatterArchive(projectId, { sign } = {}) {
+  const baseUrl = getApiBaseUrl().replace(/\/$/, '');
+  const query = typeof sign === 'boolean' ? `?sign=${sign ? 'true' : 'false'}` : '';
+  const url = `${baseUrl}/api/projects/${projectId}/archive/export${query}`;
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: getAuthHeaders() || {},
+  });
+  const contentType = resp.headers.get('content-type') || '';
+  if (!resp.ok || contentType.includes('application/json')) {
+    let msg = t('version.archiveExportFailed');
+    try {
+      const json = await resp.json();
+      if (json && json.message) msg = json.message;
+    } catch {
+      // ignore non-JSON error
+    }
+    throw new Error(msg);
+  }
+  const blob = await resp.blob();
+  const suggested = resp.headers.get('x-suggested-filename') || '';
+  const disposition = resp.headers.get('content-disposition') || '';
+  let fileName = suggested;
+  if (!fileName) {
+    const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
+    const plainMatch = /filename="([^"]+)"/i.exec(disposition);
+    if (utf8Match) fileName = decodeURIComponent(utf8Match[1]);
+    else if (plainMatch) fileName = plainMatch[1];
+  }
+  return {
+    blob,
+    fileName: fileName || `matter-${projectId}-archive.zip`,
+    manifestDigest: resp.headers.get('x-awd-manifest-digest') || '',
+    signed: resp.headers.get('x-awd-archive-signed') === 'true',
+    keyId: resp.headers.get('x-awd-archive-key-id') || '',
+    fileCount: Number(resp.headers.get('x-awd-archive-file-count') || 0),
+  };
+}
+
+export async function verifyMatterArchive(file, { projectId = null, publicKeyPem = '' } = {}) {
+  const baseUrl = getApiBaseUrl().replace(/\/$/, '');
+  const endpoint = projectId != null
+    ? `${baseUrl}/api/projects/${projectId}/archive/verify`
+    : `${baseUrl}/api/archive/verify`;
+  const form = new FormData();
+  form.append('file', file, file.name || 'archive.zip');
+  if (publicKeyPem && publicKeyPem.trim()) {
+    form.append('publicKeyPem', publicKeyPem.trim());
+  }
+  const resp = await fetch(endpoint, {
+    method: 'POST',
+    headers: getAuthHeaders() || {},
+    body: form,
+  });
+  let payload = null;
+  try {
+    payload = await resp.json();
+  } catch {
+    throw new Error(t('common.parseResponseFailed'));
+  }
+  if (!resp.ok || !payload || payload.code !== 0) {
+    throw new Error((payload && payload.message) || t('version.archiveVerifyFailed'));
+  }
+  return payload.data;
+}

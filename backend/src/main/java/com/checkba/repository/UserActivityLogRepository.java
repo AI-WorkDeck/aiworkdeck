@@ -4,6 +4,7 @@
 package com.checkba.repository;
 
 import com.checkba.model.entity.UserActivityLog;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -31,4 +32,13 @@ public interface UserActivityLogRepository extends JpaRepository<UserActivityLog
 
     /** 本人在某项目上的工作记录（工作记录汇总 worklog.summary 用；保留期 180 天，上限 20000 条）。 */
     List<UserActivityLog> findTop20000ByUserIdAndProjectIdOrderByTimestampAsc(Long userId, Long projectId);
+
+    /** 项目级防篡改归档导出用：按时间升序分页读取完整活动轨迹（由导出服务脱敏）。 */
+    Page<UserActivityLog> findByProjectIdOrderByTimestampAsc(Long projectId, Pageable pageable);
+
+    /** 项目级防篡改归档导出用：统计该项目全部活动记录条数（用于标注完整性/截断边界）。 */
+    long countByProjectId(Long projectId);
+
+    /** 兼容保留：按时间升序取该项目最多 500 条活动轨迹。 */
+    List<UserActivityLog> findTop500ByProjectIdOrderByTimestampAsc(Long projectId);
 }

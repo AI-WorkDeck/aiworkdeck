@@ -1048,6 +1048,25 @@ public class ProjectRepoService {
         }
     }
 
+    /** Counts total reachable commits on {@code ref} without retaining commit bodies in memory. */
+    public long countCommits(long projectId, String ref) {
+        try (Repository repo = open(projectId)) {
+            ObjectId start = repo.resolve(ref);
+            if (start == null) return 0L;
+            long count = 0L;
+            try (RevWalk walk = new RevWalk(repo)) {
+                walk.setRetainBody(false);
+                walk.markStart(walk.parseCommit(start));
+                for (RevCommit ignored : walk) {
+                    count++;
+                }
+            }
+            return count;
+        } catch (Exception e) {
+            throw new VersionException("统计历史版本数失败: project=" + projectId, e);
+        }
+    }
+
     /**
      * {@code fromRef..toRef} 之间的提交（可达 to、不可达 from），最多 {@code cap} 条，
      * 新的在前。任一 ref 解析不出就回空列表——「算不出来」不是错误（口径同

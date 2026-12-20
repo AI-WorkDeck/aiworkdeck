@@ -209,6 +209,17 @@ public interface ProjectAiMessageRepository extends JpaRepository<ProjectAiMessa
     /** 同会话当前最大 createdAt（镜像导入保序：新导入行的时间戳必须严格递增）。 */
     @org.springframework.data.jpa.repository.Query("SELECT MAX(m.createdAt) FROM ProjectAiMessage m WHERE m.conversationId = :conversationId")
     java.time.LocalDateTime maxCreatedAtByConversationId(@org.springframework.data.repository.query.Param("conversationId") String conversationId);
+
+    /**
+     * 防篡改案卷归档导出用的 AI 会话元数据摘要（不含消息正文与提示词，只返回会话级审计指标）。
+     * Returns: [conversationId, firstAt, lastAt, messageCount, title, sourceChannel]
+     */
+    @org.springframework.data.jpa.repository.Query(
+        "SELECT m.conversationId, MIN(m.createdAt), MAX(m.createdAt), COUNT(m.id), " +
+        "MIN(m.conversationTitle), MIN(m.sourceChannel) " +
+        "FROM ProjectAiMessage m WHERE m.projectId = :projectId AND m.conversationId IS NOT NULL " +
+        "GROUP BY m.conversationId ORDER BY MIN(m.createdAt) ASC, m.conversationId ASC")
+    List<Object[]> findArchiveAuditSummariesByProjectId(@org.springframework.data.repository.query.Param("projectId") Long projectId);
 }
 
 
