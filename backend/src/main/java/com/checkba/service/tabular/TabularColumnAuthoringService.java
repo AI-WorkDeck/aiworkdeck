@@ -460,7 +460,7 @@ public class TabularColumnAuthoringService {
     }
 
     private static int intParam(Object raw, int def, int min, int max) {
-        if (raw == null || "".equals(raw)) return def;
+        if (raw == null || (raw instanceof String s && s.isEmpty())) return def;
         if (raw instanceof Number n) return Math.max(min, Math.min(max, n.intValue()));
         if (raw instanceof String s) {
             try {
@@ -474,7 +474,16 @@ public class TabularColumnAuthoringService {
 
     private static Long parseNullableLong(Object raw) {
         if (raw instanceof Number n && n.doubleValue() == n.longValue()) return n.longValue();
-        if (raw instanceof String s && s.trim().matches("\\d{1,18}")) return Long.valueOf(s.trim());
+        if (raw instanceof String s) {
+            String trimmed = s.trim();
+            if (trimmed.matches("\\d{1,18}")) {
+                try {
+                    return Long.valueOf(trimmed);
+                } catch (NumberFormatException ignored) {
+                    return null;
+                }
+            }
+        }
         return null;
     }
 

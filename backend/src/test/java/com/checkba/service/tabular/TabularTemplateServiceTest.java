@@ -146,11 +146,11 @@ class TabularTemplateServiceTest {
 
         // Teammate (non-creator, non-admin of projectA) cannot delete owner's template
         PluginBridgeException denied = assertThrows(PluginBridgeException.class,
-                () -> service.deleteTemplate("tabular-review", projectB.getId(), teammate.getId(), teamTplId));
+                () -> service.deleteTemplate("tabular-review", teammate.getId(), teamTplId));
         assertEquals("permission_denied", denied.code());
 
         // Owner deletes template cleanly
-        Map<String, Object> del = service.deleteTemplate("tabular-review", projectA.getId(), owner.getId(), teamTplId);
+        Map<String, Object> del = service.deleteTemplate("tabular-review", owner.getId(), teamTplId);
         assertEquals(true, del.get("deleted"));
         assertFalse(templateRepo.existsById(teamTplId));
     }
@@ -186,7 +186,7 @@ class TabularTemplateServiceTest {
                         "columns", List.of(Map.of("id", "c1", "title", "违约责任", "prompt", "改", "type", "text"))
                 ))).code());
         assertEquals("permission_denied", assertThrows(PluginBridgeException.class,
-                () -> service.deleteTemplate("tabular-review", projectB.getId(), teammate.getId(), tplId)).code());
+                () -> service.deleteTemplate("tabular-review", teammate.getId(), tplId)).code());
 
         // Remove teammate completely from projectA -> still denied
         memberRepo.delete(pm);
@@ -194,7 +194,7 @@ class TabularTemplateServiceTest {
                 .listTemplates("tabular-review", projectB.getId(), teammate.getId()).get("templates");
         assertTrue(afterRemoveList.isEmpty(), "Removed creator must not list originating project templates");
         assertEquals("permission_denied", assertThrows(PluginBridgeException.class,
-                () -> service.deleteTemplate("tabular-review", projectB.getId(), teammate.getId(), tplId)).code());
+                () -> service.deleteTemplate("tabular-review", teammate.getId(), tplId)).code());
     }
 
     private User saveUser(String username, String displayName) {

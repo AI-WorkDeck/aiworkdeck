@@ -98,7 +98,7 @@ public class TabularAuthoringController {
             @PathVariable String templateId,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         return handleTemplate(sessionId, pluginId, projectId, true,
-                userId -> templateService.deleteTemplate(pluginId, projectId, userId, templateId));
+                userId -> templateService.deleteTemplate(pluginId, userId, templateId));
     }
 
     private interface Body {

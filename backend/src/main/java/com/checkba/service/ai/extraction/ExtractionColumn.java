@@ -223,7 +223,7 @@ public record ExtractionColumn(String id, String title, String prompt, String ty
     }
 
     private static String parseFormat(Object raw, Set<String> allowed, String fieldName) {
-        if (raw == null || "".equals(raw)) return null;
+        if (raw == null || (raw instanceof String s && s.isEmpty())) return null;
         if (!(raw instanceof String s)) {
             throw PluginBridgeException.invalid(LangText.of(fieldName + " 无效", "Invalid " + fieldName));
         }

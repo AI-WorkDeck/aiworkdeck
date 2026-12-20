@@ -312,7 +312,7 @@
 
   /** 引导式建列侧栏 */
   function renderGuidedSide(S, helpers) {
-    const { h, t, bl, closeBtn, runnableRowCount, M } = helpers;
+    const { h, t, bl, closeBtn, runnableRowCount } = helpers;
     const g = S.guided || { items: [], loading: false };
     const picked = (g.items || []).filter((x) => x.checked && x.title.trim() && (x.type === 'manual' || x.prompt.trim()));
     const hasAiPicked = picked.some((x) => x.type !== 'manual');

@@ -164,7 +164,7 @@ public class TabularTemplateService {
 
     /** Deletes a saved template (creator or originating project OWNER/ADMIN only). */
     @Transactional
-    public Map<String, Object> deleteTemplate(String pluginId, Long projectId, Long userId, String templateId) {
+    public Map<String, Object> deleteTemplate(String pluginId, Long userId, String templateId) {
         if (templateId == null || templateId.isBlank()) {
             throw PluginBridgeException.invalid(LangText.of("缺少模板 ID", "Missing template id"));
         }

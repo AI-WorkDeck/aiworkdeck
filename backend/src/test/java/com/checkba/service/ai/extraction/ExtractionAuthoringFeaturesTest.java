@@ -46,6 +46,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -300,6 +301,7 @@ class ExtractionAuthoringFeaturesTest {
             if (!finished.isActive()) break;
             Thread.sleep(25);
         }
+        assertNotNull(finished, "Extraction run should complete before timeout");
         assertEquals(ExtractionRun.DONE, finished.getStatus());
         assertEquals(1, finished.getCellsTotal(), "Only the AI column should count toward cellsTotal (manual skipped)");
         assertEquals("买方视角；重要性阈值 500 万元；截至 2026-12-31", finished.getTableInstructions());
