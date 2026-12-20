@@ -5,6 +5,7 @@ package com.checkba.service.legal.courtlistener;
 
 import com.checkba.service.LangText;
 import com.checkba.service.ai.mcp.PluginMcpEndpointPolicy;
+import com.checkba.util.ProductIdentity;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
@@ -674,7 +675,7 @@ public class CourtListenerClient {
         Request request = builder
                 .header("Authorization", "Token " + token)
                 .header("Accept", "application/json")
-                .header("User-Agent", "AIWorkDeck-CourtListener-Connector/1.0")
+                .header("User-Agent", ProductIdentity.userAgent("courtlistener-connector"))
                 .build();
 
         for (int attempt = 0; attempt < 2; attempt++) {
