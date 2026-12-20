@@ -285,6 +285,9 @@ class BuiltinSkillsTest {
         expected.put("presentation-design", SkillDefinition.ToolPolicy.PASSTHROUGH);
         expected.put("legal-news-review", SkillDefinition.ToolPolicy.PASSTHROUGH);
         expected.put("cross-border-nda-safe-review", SkillDefinition.ToolPolicy.RESTRICT);
+        expected.put("citation-hallucination-audit", SkillDefinition.ToolPolicy.PASSTHROUGH);
+        expected.put("closing-cp-checklist", SkillDefinition.ToolPolicy.PASSTHROUGH);
+        expected.put("deal-issues-list", SkillDefinition.ToolPolicy.PASSTHROUGH);
         Map<String, SkillDefinition.ToolPolicy> actual = new TreeMap<>();
         for (SkillDefinition skill : registry.getSkills()) {
             actual.put(skill.getId(), skill.getToolPolicy());
@@ -563,5 +566,57 @@ class BuiltinSkillsTest {
             assertFalse(registry.isManual(id), id + " 作为内置高频工作流不可退化为仅手动");
             assertEquals(SkillRegistry.ActivationMode.AUTO, registry.activationMode(id));
         }
+    }
+
+    @Test
+    @DisplayName("#2565 新增三个双语高频法律技能：引文核验、交割清单、争议清单，均双语可用、不劫持合同审查且符合非律所合规声明")
+    void threeNewBilingualLegalSkillsAreWiredAndCompliant() {
+        List<String> newIds = List.of("citation-hallucination-audit", "closing-cp-checklist", "deal-issues-list");
+        for (String id : newIds) {
+            SkillDefinition s = registry.getSkill(id).orElseThrow(() -> new AssertionError(id + " 未注册"));
+            assertTrue(s.isEnabledByDefault(), id + " should be enabled by default");
+            assertFalse(s.isBuiltinWorkflow(), id + " should appear in Installed Skills & selector");
+            assertEquals(SkillDefinition.ToolPolicy.PASSTHROUGH, s.getToolPolicy());
+            assertTrue(s.getLanguages().containsAll(List.of("zh-CN", "en-US")), id + " must be bilingual");
+            assertFalse(s.getNameEn() == null || s.getNameEn().isBlank(), id + " missing name_en");
+            assertFalse(s.getDescriptionEn() == null || s.getDescriptionEn().isBlank(), id + " missing description_en");
+            assertFalse(s.getTriggers().isEmpty(), id + " missing zh triggers");
+            assertFalse(s.getTriggersEn().isEmpty(), id + " missing en triggers");
+            assertFalse(s.getPromptTemplate() == null || s.getPromptTemplate().isBlank(), id + " missing prompt.md");
+            assertFalse(s.getPromptTemplateEn() == null || s.getPromptTemplateEn().isBlank(), id + " missing prompt.en.md");
+            assertTrue(s.getPromptTemplate().contains("不构成法律意见"), id + " zh prompt must carry non-legal-advice notice");
+            assertTrue(s.getPromptTemplateEn().toLowerCase().contains("does not constitute legal advice"),
+                    id + " en prompt must carry non-legal-advice notice");
+        }
+
+        // Chinese routing
+        SkillRouter zhRouter = new SkillRouter(registry, new SkillProperties(), null, null);
+        assertEquals("citation-hallucination-audit",
+                zhRouter.match("请对这份起诉状做一次引文核验，检查有没有幻觉").orElseThrow().getId());
+        assertEquals("closing-cp-checklist",
+                zhRouter.match("根据项目里的 SPA 生成交割先决条件清单").orElseThrow().getId());
+        assertEquals("deal-issues-list",
+                zhRouter.match("整理对方返稿的修改，生成交易争议清单").orElseThrow().getId());
+        // Must NOT hijack contract-review
+        assertEquals("contract-review",
+                zhRouter.match("请帮我审查这份买卖合同").orElseThrow().getId());
+
+        // English routing
+        com.checkba.service.AppLanguageService en =
+                org.mockito.Mockito.mock(com.checkba.service.AppLanguageService.class);
+        org.mockito.Mockito.when(en.language()).thenReturn(com.checkba.service.AppLanguageService.EN_US);
+        org.mockito.Mockito.when(en.isEnglish()).thenReturn(true);
+        SkillProperties props = new SkillProperties();
+        props.setDir(SKILLS_DIR.toString());
+        SkillRegistry enRegistry = new SkillRegistry(props, null, new PluginService(), en);
+        enRegistry.init();
+        SkillRouter enRouter = new SkillRouter(enRegistry, props, null, en);
+
+        assertEquals("citation-hallucination-audit",
+                enRouter.match("Please run a citation audit on this brief before filing").orElseThrow().getId());
+        assertEquals("closing-cp-checklist",
+                enRouter.match("Generate a CP checklist from the credit agreement in this folder").orElseThrow().getId());
+        assertEquals("deal-issues-list",
+                enRouter.match("Draft an issues list from the buyer's markup").orElseThrow().getId());
     }
 }

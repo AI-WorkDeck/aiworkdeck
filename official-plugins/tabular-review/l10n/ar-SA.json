@@ -304,6 +304,7 @@
   "panel.drl.apply": "إضافة {n} أعمدة محددة",
   "panel.drl.btn": "استيراد قائمة الفحص النافي للجهالة",
   "panel.drl.empty": "تعذر استخراج أسئلة من هذه القائمة. جرّب ملفاً آخر أو أضف الأعمدة يدوياً.",
+  "panel.drl.needTableColumnsYaml": "يعرّف «{name}» أعمدته في الملف المرافق table-columns.yaml. ارفع table-columns.yaml أو حدّد SKILL.md وtable-columns.yaml معًا لتحميل الأعمدة مباشرة.",
   "panel.drl.parse": "استخراج الأعمدة",
   "panel.drl.parsing": "جارٍ استخراج أعمدة المراجعة…",
   "panel.drl.pickFile": "اختر ملف قائمة من المشروع",

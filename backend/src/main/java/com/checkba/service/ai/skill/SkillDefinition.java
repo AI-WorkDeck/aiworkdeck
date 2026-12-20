@@ -235,18 +235,29 @@ public class SkillDefinition {
     public void setLicense(String license) { this.license = license; }
     public List<String> getCredits() { return credits; }
     public void setCredits(List<String> credits) { this.credits = credits; }
-    /**
-     * 是否由用户在本机经 AI「一句话创建」（skill.yml: authored_locally）。
+    /** 是否由用户在本机经 AI「一句话创建」（skill.yml: authored_locally）。
      * 只有这类 skill 可以从客户端「发布到 Marketplace」——装来的别人的 skill 不许转投。
      */
     private boolean authoredLocally = false;
     /** 本机创建时间（skill.yml: created_at，ISO-8601），前端据此显示「新建」角标。 */
     private String createdAt;
+    /** 外部开放标准导入格式标记（如 "skill-md"），非导入 skill 为 null。 */
+    private String importedFormat;
+    /** 溯源摘要（来源、作者、许可等），保留显式 provenance 供详情页展示与导出回传。 */
+    private String provenance;
+    /** 关联的表格审阅 Playbook 列数（如从 mike-skills tabular-review 导入 table-columns.yaml）。 */
+    private int tabularColumnCount = 0;
 
     public boolean isAuthoredLocally() { return authoredLocally; }
     public void setAuthoredLocally(boolean authoredLocally) { this.authoredLocally = authoredLocally; }
     public String getCreatedAt() { return createdAt; }
     public void setCreatedAt(String createdAt) { this.createdAt = createdAt; }
+    public String getImportedFormat() { return importedFormat; }
+    public void setImportedFormat(String importedFormat) { this.importedFormat = importedFormat; }
+    public String getProvenance() { return provenance; }
+    public void setProvenance(String provenance) { this.provenance = provenance; }
+    public int getTabularColumnCount() { return tabularColumnCount; }
+    public void setTabularColumnCount(int tabularColumnCount) { this.tabularColumnCount = tabularColumnCount; }
     public List<String> getLanguages() { return languages; }
     public void setLanguages(List<String> languages) { this.languages = languages; }
     public String getNameEn() { return nameEn; }

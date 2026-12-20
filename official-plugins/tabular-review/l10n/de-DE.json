@@ -304,6 +304,7 @@
   "panel.drl.apply": "{n} ausgewählte Spalten hinzufügen",
   "panel.drl.btn": "DD-Checkliste importieren",
   "panel.drl.empty": "Aus dieser Liste konnten keine Prüffragen extrahiert werden. Bitte andere Datei wählen oder manuell anlegen.",
+  "panel.drl.needTableColumnsYaml": "„{name}“ definiert seine Spalten in einer zugehörigen Datei table-columns.yaml. Laden Sie table-columns.yaml hoch oder wählen Sie SKILL.md und table-columns.yaml gemeinsam aus.",
   "panel.drl.parse": "Spalten extrahieren",
   "panel.drl.parsing": "Prüfspalten werden aus der Checkliste extrahiert…",
   "panel.drl.pickFile": "Checkliste aus dem Projekt wählen",

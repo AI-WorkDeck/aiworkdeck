@@ -304,6 +304,7 @@
   "panel.drl.apply": "Añadir {n} columnas seleccionadas",
   "panel.drl.btn": "Importar lista DRL",
   "panel.drl.empty": "No se pudieron extraer preguntas de esta lista. Prueba otro archivo o añádelas manualmente.",
+  "panel.drl.needTableColumnsYaml": "«{name}» define sus columnas en un archivo complementario table-columns.yaml. Suba table-columns.yaml o seleccione SKILL.md y table-columns.yaml juntos.",
   "panel.drl.parse": "Extraer columnas",
   "panel.drl.parsing": "Extrayendo columnas de revisión…",
   "panel.drl.pickFile": "Elegir una lista del proyecto",

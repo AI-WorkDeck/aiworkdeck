@@ -304,6 +304,7 @@
   "panel.drl.apply": "Add {n} selected columns",
   "panel.drl.btn": "Import DRL columns",
   "panel.drl.empty": "No review questions could be extracted from this list. Try another file or add columns manually.",
+  "panel.drl.needTableColumnsYaml": "“{name}” defines its columns in a companion table-columns.yaml file. Upload table-columns.yaml (or select both SKILL.md and table-columns.yaml together) to load columns directly.",
   "panel.drl.parse": "Extract columns",
   "panel.drl.parsing": "Extracting review columns from checklist…",
   "panel.drl.pickFile": "Choose a checklist file in this project",
