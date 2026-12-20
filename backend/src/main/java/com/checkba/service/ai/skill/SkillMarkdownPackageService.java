@@ -846,10 +846,10 @@ public class SkillMarkdownPackageService {
             String awdType = mapTabularType(sourceFormat);
             List<String> tags = parseStringList(m.get("tags"));
             if (tags.isEmpty()) tags = parseStringList(m.get("choices"));
-            String guidance = firstNonBlank(asString(m.get("guidance")), "");
+            String guidance = asString(m.get("guidance"));
 
             String cleanPrompt = prompt.trim();
-            StringBuilder guidanceBuf = new StringBuilder(guidance.trim());
+            StringBuilder guidanceBuf = new StringBuilder(guidance == null ? "" : guidance.trim());
             if (cleanPrompt.length() > 500) {
                 if (!guidanceBuf.isEmpty()) guidanceBuf.append("\n");
                 guidanceBuf.append(cleanPrompt.substring(500).trim());
