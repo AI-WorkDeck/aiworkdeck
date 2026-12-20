@@ -31,6 +31,7 @@
            `git log --graph --all` 的等价物（各稿 + 案件库最新稿 + 事件 + 筛选 + 任选两版对比）。
            没连案件库的案卷同样有用（本机历史本来就在），所以不收进协作状态行。 -->
       <view class="version-history-row">
+        <text class="version-history-link" @tap="$emit('open-archive', 'export')">{{ $t('version.archiveMenuExport') }}</text>
         <text class="version-history-link" @tap="$emit('open-history')">{{ $t('version.openFullHistory') }}</text>
       </view>
       <WorkSessionBar
@@ -172,7 +173,7 @@ export default {
   // refresh()/onReload() 每次拉完 /status 都发一次，页面据此重新拉一次自己的状态点。
   // open-merge-review / retry-merge：裁决总览里那两个按钮（「打开合并比对稿」「重试
   // 自动合并」）的出口。标签页与隐藏引擎实例都归页面管，本面板只负责往上传。
-  emits: ['compare-file', 'clear-file-filter', 'reload-files', 'adopt-conflict', 'open-collab', 'open-history', 'status-changed', 'open-merge-review', 'retry-merge', 'version-landed'],
+  emits: ['compare-file', 'clear-file-filter', 'reload-files', 'adopt-conflict', 'open-collab', 'open-history', 'open-archive', 'status-changed', 'open-merge-review', 'retry-merge', 'version-landed'],
   provide() {
     return { projectId: this.projectId }
   },
@@ -465,7 +466,7 @@ export default {
 }
 .version-file-filter-clear { color: var(--awd-text); text-decoration: underline; }
 .version-history-row {
-  display: flex; justify-content: flex-end;
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
   padding: 4px var(--awd-panel-pad-x); border-bottom: 1px solid var(--awd-border);
 }
 .version-history-link { font-size: var(--awd-panel-fs-meta); color: var(--awd-text); text-decoration: underline; }

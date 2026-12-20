@@ -66,6 +66,12 @@
               <view v-if="hasNamedProject" class="switcher-item switcher-home" @tap="goProjectHome">
                 <text>{{ $t('workbench.projectHome') }}</text>
               </view>
+              <view v-if="hasNamedProject && !isClientView" class="switcher-item" @tap="openMatterArchive('export')">
+                <text>{{ $t('version.archiveMenuExport') }}</text>
+              </view>
+              <view v-if="!isClientView" class="switcher-item" @tap="openMatterArchive('verify')">
+                <text>{{ $t('version.archiveMenuVerify') }}</text>
+              </view>
               <view class="switcher-item switcher-all" @tap="goAllProjects">
                 <text>{{ $t('workbench.allProjects') }}</text>
               </view>
@@ -886,6 +892,7 @@
             @version-landed="refreshLibreProvenance"
             @open-collab="openCollab"
             @open-history="openCommitHistoryTab({})"
+            @open-archive="openMatterArchive($event)"
             @open-merge-review="onOpenMergeReview"
             @retry-merge="onRetryMerge"
           />
@@ -2603,6 +2610,7 @@
       </view>
     </view>
     <ScratchTransferDialog v-if="showScratchTransfer && isScratchWorkspace" :key="projectId" :source-project-id="projectId" :before-copy="prepareScratchCopy" :files="chatWorkspaceFiles.filter(f => !f.isDirectory)" :conversations="chatHistoryList" @close="showScratchTransfer = false" @copied="handleScratchCopied" />
+    <MatterArchiveDialog v-if="matterArchiveDialog.visible" :project-id="hasNamedProject ? projectId : null" :matter-name="hasNamedProject ? (project.name || '') : ''" :initial-mode="matterArchiveDialog.mode" :before-export="prepareMatterArchiveExport" @close="matterArchiveDialog.visible = false" />
     <!-- 资源管理器「识别文字」批量进度（tutorial-series#155）：非模态，可取消；贴左下，不压编辑区里的原生网页 -->
     <view v-if="explorerOcr.running" class="explorer-ocr-progress" role="status" aria-live="polite">
       <text class="explorer-ocr-progress-title">{{ $t('workbenchOps.ocrProgress', { index: explorerOcr.index + 1, total: explorerOcr.total }) }}</text>
@@ -2678,6 +2686,7 @@ import LegalReferencePane from '@/components/legal/LegalReferencePane.vue'
 import FileCheckGrid from '@/components/chat/FileCheckGrid.vue'
 import InsightEntityDetailPane from '@/components/InsightEntityDetailPane.vue'
 import VersionPanel from '@/components/version/VersionPanel.vue'
+import MatterArchiveDialog from '@/components/version/MatterArchiveDialog.vue'
 import MergeNeighborNotices from '@/components/version/MergeNeighborNotices.vue'
 import CommitHistoryTab from '@/components/version/CommitHistoryTab.vue'
 // 异步组件：历史上是为了不把 FullCalendar 拖进工作台主 chunk；dev-board#899 重做后面板
@@ -3028,6 +3037,7 @@ export default {
     MergeReviewTab,
     FilePickerDialog,
     VersionPanel,
+    MatterArchiveDialog,
     CommitHistoryTab,
     TaskDialog,
     WelcomePane,
@@ -3047,6 +3057,7 @@ export default {
       projectId: null,
       pendingPluginWorkspace: null,
       project: {},
+      matterArchiveDialog: { visible: false, mode: 'export' },
       looseWorkspaceHint: false,
       projectInfoLoaded: false,
       // 欢迎标签（dev-board#1047）：「启动时显示欢迎页」本机记忆，默认开
@@ -5666,6 +5677,15 @@ export default {
       if (!this.hasNamedProject) return
       this.projectSwitcherOpen = false
       this.toggleLeftPane('home')
+    },
+    openMatterArchive(mode = 'export') {
+      if (this.isClientView) return
+      this.projectSwitcherOpen = false
+      const effectiveMode = mode === 'verify' || !this.hasNamedProject ? 'verify' : 'export'
+      this.matterArchiveDialog = { visible: true, mode: effectiveMode }
+    },
+    async prepareMatterArchiveExport() {
+      await flushDirtyEditors(this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs])
     },
     /** 概览标签里点某条历史对话：已经在工作台里了，就地切会话，不跳页 */
     openConversationInPanel(conversationId) {

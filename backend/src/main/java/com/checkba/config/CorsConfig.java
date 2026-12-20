@@ -129,7 +129,7 @@ public class CorsConfig {
             // 而后端日志里干干净净（请求根本没到）。实测就是这么撞上的。
             response.setHeader("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization, X-Session-Id, X-Cloud-Epoch, X-MCP-Scope, X-App-Language, X-Client-Instance, Last-Event-ID, Cache-Control, Pragma, X-File-Offset, X-File-Total-Size, X-AWD-Content-Protocol, X-AWD-Operation-Id, X-AWD-File-Uid, X-AWD-Actor-Id, X-AWD-Expected-SHA256, X-AWD-Content-Length, X-AWD-Edit-Session, X-AWD-Edit-Gen");
             response.setHeader("Access-Control-Max-Age", "3600");
-            response.setHeader("Access-Control-Expose-Headers", "Content-Disposition, X-Suggested-Filename");
+            response.setHeader("Access-Control-Expose-Headers", "Content-Disposition, X-Suggested-Filename, X-AWD-Manifest-Digest, X-AWD-Archive-Signed, X-AWD-Archive-Key-Id, X-AWD-Archive-File-Count");
 
             // 对于 OPTIONS 预检请求，直接返回 200，不继续处理
             if ("OPTIONS".equalsIgnoreCase(request.getMethod())) {

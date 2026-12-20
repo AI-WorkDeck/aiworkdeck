@@ -141,7 +141,7 @@ The command creates an isolated demo account and automatically opens four fictio
 - **Use it:** [macOS / Windows releases](https://github.com/AI-WorkDeck/aiworkdeck/releases/latest) · [try it in the browser](https://workdeck.ai/web?lang=en) · [website](https://workdeck.ai/en).
 - **Run from source:** [Getting started](docs/getting-started.md) · [Architecture](docs/architecture.md). The contributor stack uses JDK 21, Maven, Node/npm and PostgreSQL; optional sidecars have additional requirements.
 - **Read the engineering notes:** [Running LibreOffice WASM in Electron & Precise LLM Redlines](docs/engineering/libreoffice-wasm-and-reviewable-redlines.md).
-- **Know the data paths:** desktop editing uses local storage by default; cloud models, platform services, hosted add-ins and sync have different data paths. Self-hosting requires configuration and deployment-specific verification. See [Privacy and service data flows](legal/PRIVACY.md).
+- **Know the data paths:** desktop editing uses local storage by default; cloud models, platform services, hosted add-ins and sync have different data paths. Self-hosting requires configuration and deployment-specific verification. See [Privacy and service data flows](legal/PRIVACY.md) and the [Security, network egress & tamper-evident archive audit](docs/security-and-network-audit.md).
 
 <a id="what-you-can-inspect-today"></a>
 
@@ -154,7 +154,7 @@ The repository contains the desktop app, workbench, agent backend, document-edit
 | Document-native agent edits, precise tracked changes and checkpoints in embedded LibreOffice WASM | [Engineering deep dive](docs/engineering/libreoffice-wasm-and-reviewable-redlines.md) · [Editor primitives](docs/AI_EDITOR_PRIMITIVES.md) · [Editor bridge](frontend/src/zetaoffice/) |
 | Local MCP document execution (`propose_revision`) and zero-dependency stdio bridge | [MCP server quickstart](docs/mcp-server.md) · [stdio bridge](tools/mcp-stdio-bridge/) |
 | Source links with anchor-change detection; a pluggable evidence-provider interface | [Evidence contract](docs/EVIDENCE_CONTRACT.md) · [Provider example](examples/hello-evidence-plugin/) |
-| Git-backed history, three-way document merge, paragraph-level provenance | [Version engine](backend/src/main/java/com/checkba/version/) |
+| Git-backed history, three-way document merge, paragraph-level provenance, tamper-evident matter archives | [Version engine](backend/src/main/java/com/checkba/version/) · [CLI verifier](scripts/verify-matter-export.mjs) · [Security & network audit](docs/security-and-network-audit.md) |
 | Web panes, Java tools, declarative templates and reusable Skills | [Plugin guide](docs/plugin-guide.md) · [SDK](sdk/plugin-sdk/) · [Skill spec](docs/SKILL_SPEC.md) · [Examples](examples/) |
 | Built-in workflows and entry points | [Skills](backend/skills/) · [Litigation visualization](litviz/) · [Desktop](desktop/) · [Office/WPS add-in](office-addin/) |
 

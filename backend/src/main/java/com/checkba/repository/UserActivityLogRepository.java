@@ -31,4 +31,7 @@ public interface UserActivityLogRepository extends JpaRepository<UserActivityLog
 
     /** 本人在某项目上的工作记录（工作记录汇总 worklog.summary 用；保留期 180 天，上限 20000 条）。 */
     List<UserActivityLog> findTop20000ByUserIdAndProjectIdOrderByTimestampAsc(Long userId, Long projectId);
+
+    /** 项目级防篡改归档导出用：按时间升序取该项目最多 500 条活动轨迹（由导出服务脱敏）。 */
+    List<UserActivityLog> findTop500ByProjectIdOrderByTimestampAsc(Long projectId);
 }
