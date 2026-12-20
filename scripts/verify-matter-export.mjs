@@ -301,7 +301,9 @@ function inspectZipStream(buffer, limits, onEntry) {
     cursor = extraEnd + commentLen;
 
     if (rawName.endsWith('/')) {
-      const trimmedDir = rawName.replace(/\/+$/, '');
+      let end = rawName.length;
+      while (end > 0 && rawName.charCodeAt(end - 1) === 0x2f) end--;
+      const trimmedDir = rawName.slice(0, end);
       if (trimmedDir && !normalizeSafeRelativePath(trimmedDir)) {
         throw { code: 'UNSAFE_ARCHIVE_PATH', path: rawName, message: `Archive contains unsafe path entry: ${rawName}`, legacy: false };
       }

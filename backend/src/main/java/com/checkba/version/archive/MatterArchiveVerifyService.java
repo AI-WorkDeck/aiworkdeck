@@ -152,7 +152,7 @@ public class MatterArchiveVerifyService {
                 String rawName = entry.getName();
                 if (entry.isDirectory()) {
                     // Reject unsafe traversal directory names too.
-                    String dirNoSlash = rawName == null ? "" : rawName.replaceAll("/+$", "");
+                    String dirNoSlash = stripTrailingSlashes(rawName);
                     if (!dirNoSlash.isEmpty() && SecretPathFilter.normalizeSafeRelativePath(dirNoSlash) == null) {
                         issues.add(new VerificationIssue("UNSAFE_ARCHIVE_PATH", rawName,
                                 "Archive contains an unsafe or path-traversal entry: " + rawName));
@@ -504,6 +504,15 @@ public class MatterArchiveVerifyService {
 
     private static String asString(Object o) {
         return o instanceof String s ? s : null;
+    }
+
+    private static String stripTrailingSlashes(String s) {
+        if (s == null || s.isEmpty()) return "";
+        int end = s.length();
+        while (end > 0 && s.charAt(end - 1) == '/') {
+            end--;
+        }
+        return s.substring(0, end);
     }
 
     private static Long asLong(Object o) {
