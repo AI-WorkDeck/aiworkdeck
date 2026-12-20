@@ -608,7 +608,7 @@
   "panel.tpl.applied": "ใช้เทมเพลตแล้ว เพิ่ม {n} คอลัมน์",
   "panel.tpl.confirmDel": "ยืนยันการลบ",
   "panel.tpl.deleted": "ลบเทมเพลตแล้ว",
-  "panel.notify.ROW_ASSIGNED": "คุณได้รับมอบหมายแถวไฟล์",
+  "panel.notify.ROW_ASSIGNED": "ไฟล์ที่มอบหมายให้คุณ: {count}",
   "panel.notify.TABLE_RUN_COMPLETED": "การสกัดข้อมูลตารางสิ้นสุดแล้ว",
   "panel.notify.empty": "ไม่มีการแจ้งเตือน",
   "panel.notify.read": "ทำเครื่องหมายว่าอ่านแล้ว",

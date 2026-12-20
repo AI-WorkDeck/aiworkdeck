@@ -95,3 +95,29 @@ test('notification loading and denied/read-error states preserve an honest unrea
     assert.equal(panel.q('.notification-badge'), null)
   } finally { panel.close() }
 })
+
+test('deleted-table and missing-cell notifications do not change the current cell or mark read', async () => {
+  for (const missingTable of [true, false]) {
+    const host = await seededHost({ files: [{ id: '11', path: 'A.docx' }], cols: [{ id: 'law', title: 'Law', prompt: 'Law?', type: 'text' }], collab: true })
+    const original = host.call.bind(host)
+    let reads = 0, missingLoads = 0
+    host.call = async (method, params) => {
+      if (method === 'tabular.notifications.list') return { notifications: [{ id: 'n1', kind: 'COMMENT_MENTION', read: false,
+        target: { tableId: missingTable ? 'deleted-table' : host.tableId, fileId: missingTable ? '11' : '999', columnId: 'law' } }], unread: 1 }
+      if (method === 'tabular.notifications.read') { reads++; return { read: true } }
+      if (method === 'docs.get' && params.id === 'deleted-table') { missingLoads++; throw Object.assign(new Error(), { code: 'not_found' }) }
+      return original(method, params)
+    }
+    const panel = await openPanel(host, { language: 'en-US' })
+    try {
+      panel.q('[data-act="notifications"]').click(); await tick()
+      panel.q('[data-m="notifyOpen"]').click(); await tick(100)
+      assert.equal(panel.state().T.id, host.tableId)
+      assert.equal(panel.state().cellTab, 'details')
+      assert.equal(reads, 0)
+      assert.equal(missingLoads, missingTable ? 1 : 0)
+      assert.equal(panel.q('.notification-badge').textContent, '1')
+      assert.match(panel.q('.toast').textContent, missingTable ? /not found|deleted/i : /no longer|not.*table/i)
+    } finally { panel.close() }
+  }
+})

@@ -608,7 +608,7 @@
   "panel.tpl.applied": "Plantilla aplicada; se añadieron {n} columnas.",
   "panel.tpl.confirmDel": "Confirmar eliminación",
   "panel.tpl.deleted": "Plantilla eliminada.",
-  "panel.notify.ROW_ASSIGNED": "Se te ha asignado una fila de archivo",
+  "panel.notify.ROW_ASSIGNED": "Archivos asignados a ti: {count}",
   "panel.notify.TABLE_RUN_COMPLETED": "La extracción de la tabla ha terminado",
   "panel.notify.empty": "Sin notificaciones",
   "panel.notify.read": "Marcar como leído",

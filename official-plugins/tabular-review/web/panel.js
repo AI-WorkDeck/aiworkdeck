@@ -304,17 +304,19 @@
   }
 
   async function jumpNotification(target) {
-    if (!target || !target.tableId) return;
-    if (!S.T || S.T.id !== String(target.tableId)) await openTable(String(target.tableId), true);
-    if (target.fileId && S.T) await focusCellFromCitation(target.tableId, target.fileId,
-      target.columnId || (S.T.cols[0] && S.T.cols[0].id));
-    if (target.columnId) { S.cellTab = 'comments'; const cc = curCell(); if (cc) loadCellComments(cc.r.fileId, cc.c.id); renderSide(); }
+    if (!target || !target.tableId) return false;
+    if (!S.T || String(S.T.id) !== String(target.tableId)) await openTable(String(target.tableId), true);
+    if (!S.T || String(S.T.id) !== String(target.tableId)) return false;
+    if (target.fileId && !await focusCellFromCitation(target.tableId, target.fileId,
+      target.columnId || (S.T.cols[0] && S.T.cols[0].id))) return false;
+    if (target.columnId && target.fileId) { S.cellTab = 'comments'; const cc = curCell(); if (cc) loadCellComments(cc.r.fileId, cc.c.id); renderSide(); }
+    return true;
   }
 
   async function openNotification(id, jump) {
     const item = S.notifications.find(n => n.id === id); if (!item) return;
     try {
-      if (jump) { closeMenu(); await jumpNotification(item.target); }
+      if (jump) { closeMenu(); if (!await jumpNotification(item.target)) return; }
       await B.readNotification(id);
       if (!item.read) { item.read = true; S.unread = Math.max(0, S.unread - 1); }
       renderTop(); renderMenu();
@@ -923,19 +925,19 @@
   async function focusCellFromCitation(tableId, fileId, colId) {
     const fid = String(fileId || '');
     const cid = String(colId || '');
-    if (!fid || !cid) return;
+    if (!fid || !cid) return false;
     if (tableId && (!S.T || S.T.id !== String(tableId))) {
       await openTable(String(tableId), true);
     } else if (S.T && S.phase === 'grid') {
       // 同表已打开时刷新条目层，确保右侧 AI 助手刚刚应用的批量标色/修改立即可见
       try { await reloadEntriesOnly(); } catch (e) { /* 网络瞬断时沿用内存态 */ }
     }
-    if (!S.T || S.phase !== 'grid') return;
+    if (!S.T || S.phase !== 'grid' || (tableId && String(S.T.id) !== String(tableId))) return false;
     const rowExists = S.T.rows.some((r) => !r.off && String(r.fileId) === fid);
     const colExists = S.T.cols.some((c) => c.id === cid);
     if (!rowExists || !colExists) {
       toast(t('panel.ask.citeMissing'));
-      return;
+      return false;
     }
     if (!S.rows.some((r) => String(r.fileId) === fid)) {
       S.ui.chip = null; S.ui.assignee = 'all'; S.ui.filters = {}; S.ui.search = ''; S.ui.nlFilter = null;
@@ -947,6 +949,7 @@
     }
     if (S.viewMode === 'column' && CV) CV.exit(cvApi);
     select(fid, cid, true);
+    return true;
   }
   async function reloadEntriesOnly() {
     if (!S.T) return;
@@ -3549,7 +3552,7 @@
       if (S.notificationError) items.push(h('p', { class: 'mh', text: S.notificationError, attrs: { role: 'alert' } }), mi({ data: { m: 'notifyRefresh' } }, t('panel.btn.retry')));
       if (!S.notificationBusy && !S.notificationError && !S.notifications.length) items.push(h('p', { class: 'mh', text: t('panel.notify.empty') }));
       S.notifications.forEach(n => items.push(h('div', { class: 'notification-row' + (n.read ? ' read' : '') },
-        mi({ data: { m: 'notifyOpen', id: n.id } }, t('panel.notify.' + n.kind)),
+        mi({ data: { m: 'notifyOpen', id: n.id } }, t('panel.notify.' + n.kind, { count: n.target && n.target.rowCount || 1 })),
         n.read ? null : mi({ data: { m: 'notifyRead', id: n.id }, attrs: { 'aria-label': t('panel.notify.read') } }, ic('check', 'sm')))));
       if (S.notificationMore) items.push(mi({ disabled: S.notificationBusy, data: { m: 'notifyMore' } }, t('panel.notify.more')));
     } else if (m.type === 'export') {

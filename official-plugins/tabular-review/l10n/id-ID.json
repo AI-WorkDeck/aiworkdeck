@@ -608,7 +608,7 @@
   "panel.tpl.applied": "Templat diterapkan; {n} kolom ditambahkan.",
   "panel.tpl.confirmDel": "Konfirmasi hapus",
   "panel.tpl.deleted": "Templat dihapus.",
-  "panel.notify.ROW_ASSIGNED": "Satu baris berkas ditugaskan kepada Anda",
+  "panel.notify.ROW_ASSIGNED": "File yang ditugaskan kepada Anda: {count}",
   "panel.notify.TABLE_RUN_COMPLETED": "Ekstraksi tabel selesai",
   "panel.notify.empty": "Tidak ada notifikasi",
   "panel.notify.read": "Tandai dibaca",

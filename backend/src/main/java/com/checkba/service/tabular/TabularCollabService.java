@@ -289,13 +289,16 @@ public class TabularCollabService implements TabularAuditHook, PluginDocService.
                             "newAssigneeUserId", assigneeUserId == null ? "" : String.valueOf(assigneeUserId)
                     )), now);
             auditBatch.add(ev);
-            if (notifications != null && assigneeUserId != null)
-                notifications.assigned(pluginId, projectId, tableRef, fid, actorUserId, assigneeUserId, ev.getId());
         }
 
         if (!toDelete.isEmpty()) assignments.deleteAll(toDelete);
         if (!toSave.isEmpty()) assignments.saveAll(toSave);
         if (!auditBatch.isEmpty()) auditEvents.saveAll(auditBatch);
+        if (notifications != null && assigneeUserId != null && !auditBatch.isEmpty()) {
+            TabularAuditEvent first = auditBatch.get(0);
+            notifications.assigned(pluginId, projectId, tableRef, first.getFileId(), actorUserId,
+                    assigneeUserId, first.getId(), auditBatch.size());
+        }
         return Map.of("assignments", updated);
     }
 
@@ -679,8 +682,8 @@ public class TabularCollabService implements TabularAuditHook, PluginDocService.
         if (detailJson != null) {
             try {
                 JsonNode detail = JSON.readTree(detailJson);
-                e.setSourceVersion(detail.hasNonNull("sourceVersion") ? detail.get("sourceVersion").asText() : null);
-                e.setBatchId(detail.hasNonNull("batchId") ? detail.get("batchId").asText() : null);
+                e.setSourceVersion(detail.hasNonNull("sourceVersion") ? cap(detail.get("sourceVersion").asText(), 128) : null);
+                e.setBatchId(detail.hasNonNull("batchId") ? cap(detail.get("batchId").asText(), 64) : null);
             } catch (Exception ignored) { /* Legacy detail can be absent. */ }
         }
         e.setCreatedAt(now);

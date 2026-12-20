@@ -608,7 +608,7 @@
   "panel.tpl.applied": "Template applied; added {n} columns.",
   "panel.tpl.confirmDel": "Confirm delete",
   "panel.tpl.deleted": "Template deleted.",
-  "panel.notify.ROW_ASSIGNED": "A file row was assigned to you",
+  "panel.notify.ROW_ASSIGNED": "Files assigned to you: {count}",
   "panel.notify.TABLE_RUN_COMPLETED": "Table extraction finished",
   "panel.notify.empty": "No notifications",
   "panel.notify.read": "Mark as read",

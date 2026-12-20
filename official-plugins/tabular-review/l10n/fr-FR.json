@@ -608,7 +608,7 @@
   "panel.tpl.applied": "Modèle appliqué ; {n} colonnes ajoutées.",
   "panel.tpl.confirmDel": "Confirmer la suppression",
   "panel.tpl.deleted": "Modèle supprimé.",
-  "panel.notify.ROW_ASSIGNED": "Une ligne de fichier vous a été attribuée",
+  "panel.notify.ROW_ASSIGNED": "Fichiers qui vous sont attribués : {count}",
   "panel.notify.TABLE_RUN_COMPLETED": "Extraction du tableau terminée",
   "panel.notify.empty": "Aucune notification",
   "panel.notify.read": "Marquer comme lu",

@@ -608,7 +608,7 @@
   "panel.tpl.applied": "Şablon uygulandı; {n} sütun eklendi.",
   "panel.tpl.confirmDel": "Silmeyi onayla",
   "panel.tpl.deleted": "Şablon silindi.",
-  "panel.notify.ROW_ASSIGNED": "Size bir dosya satırı atandı",
+  "panel.notify.ROW_ASSIGNED": "Size atanan dosyalar: {count}",
   "panel.notify.TABLE_RUN_COMPLETED": "Tablo çıkarımı sona erdi",
   "panel.notify.empty": "Bildirim yok",
   "panel.notify.read": "Okundu olarak işaretle",

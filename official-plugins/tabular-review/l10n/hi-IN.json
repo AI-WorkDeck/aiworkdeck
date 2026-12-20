@@ -608,7 +608,7 @@
   "panel.tpl.applied": "टेम्पलेट लागू हुआ; {n} कॉलम जोड़े गए।",
   "panel.tpl.confirmDel": "हटाने की पुष्टि करें",
   "panel.tpl.deleted": "टेम्पलेट हटाया गया।",
-  "panel.notify.ROW_ASSIGNED": "आपको एक फ़ाइल पंक्ति सौंपी गई है",
+  "panel.notify.ROW_ASSIGNED": "आपको सौंपी गई फ़ाइलें: {count}",
   "panel.notify.TABLE_RUN_COMPLETED": "तालिका निष्कर्षण समाप्त हुआ",
   "panel.notify.empty": "कोई सूचना नहीं",
   "panel.notify.read": "पढ़ा हुआ चिह्नित करें",

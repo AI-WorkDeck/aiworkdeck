@@ -608,7 +608,7 @@
   "panel.tpl.applied": "已套用模板，新增 {n} 列。",
   "panel.tpl.confirmDel": "确认删除",
   "panel.tpl.deleted": "已删除模板。",
-  "panel.notify.ROW_ASSIGNED": "有一行文件指派给你",
+  "panel.notify.ROW_ASSIGNED": "指派给你的文件：{count} 份",
   "panel.notify.TABLE_RUN_COMPLETED": "表格抽取已结束",
   "panel.notify.empty": "暂无通知",
   "panel.notify.read": "标为已读",

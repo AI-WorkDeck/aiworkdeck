@@ -470,7 +470,7 @@ tr.r:hover .assign-pill.empty, tr.r.sel-row .assign-pill.empty, .assign-pill.emp
 td.has-cm .cell .v { padding-inline-end: 36px; }
 .cm-badge { display: inline-flex; align-items: center; gap: 2px; height: 16px; padding: 0 4px; border-radius: 3px; background: var(--awd-surface-2, #E8EFEA); color: var(--awd-text-2, #465250); font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .cm-badge svg.i { width: 10px; height: 10px; }
-.notification-badge { min-inline-size: 18px; padding-inline: 4px; border-radius: 9px; background: var(--awd-accent, #346854); color: var(--awd-on-accent, #fff); font-variant-numeric: tabular-nums; }
+.notification-badge { min-inline-size: 18px; padding-inline: 4px; border-radius: 9px; background: var(--awd-accent, #346854); color: var(--awd-text-on-accent, #FFFFFF); font-variant-numeric: tabular-nums; }
 .notification-row { display: flex; align-items: center; border-inline-start: 2px solid var(--awd-accent, #346854); }
 .notification-row.read { border-inline-start-color: transparent; }
 .notification-row .mi:first-child { flex: 1 1 auto; min-inline-size: 0; white-space: normal; text-align: start; }

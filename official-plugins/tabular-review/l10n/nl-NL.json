@@ -608,7 +608,7 @@
   "panel.tpl.applied": "Sjabloon toegepast; {n} kolommen toegevoegd.",
   "panel.tpl.confirmDel": "Verwijderen bevestigen",
   "panel.tpl.deleted": "Sjabloon verwijderd.",
-  "panel.notify.ROW_ASSIGNED": "Er is een bestandsrij aan u toegewezen",
+  "panel.notify.ROW_ASSIGNED": "Aan u toegewezen bestanden: {count}",
   "panel.notify.TABLE_RUN_COMPLETED": "Tabelextractie beëindigd",
   "panel.notify.empty": "Geen meldingen",
   "panel.notify.read": "Markeren als gelezen",

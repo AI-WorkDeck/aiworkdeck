@@ -608,7 +608,7 @@
   "panel.tpl.applied": "Vorlage angewendet; {n} Spalten hinzugefügt.",
   "panel.tpl.confirmDel": "Löschen bestätigen",
   "panel.tpl.deleted": "Vorlage gelöscht.",
-  "panel.notify.ROW_ASSIGNED": "Ihnen wurde eine Dateizeile zugewiesen",
+  "panel.notify.ROW_ASSIGNED": "Ihnen zugewiesene Dateien: {count}",
   "panel.notify.TABLE_RUN_COMPLETED": "Tabellenextraktion beendet",
   "panel.notify.empty": "Keine Benachrichtigungen",
   "panel.notify.read": "Als gelesen markieren",

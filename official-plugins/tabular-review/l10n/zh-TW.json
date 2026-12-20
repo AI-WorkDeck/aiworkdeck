@@ -608,7 +608,7 @@
   "panel.tpl.applied": "已套用範本，新增 {n} 欄。",
   "panel.tpl.confirmDel": "確認刪除",
   "panel.tpl.deleted": "已刪除範本。",
-  "panel.notify.ROW_ASSIGNED": "有一列文件指派給你",
+  "panel.notify.ROW_ASSIGNED": "指派給你的檔案：{count} 份",
   "panel.notify.TABLE_RUN_COMPLETED": "表格擷取已結束",
   "panel.notify.empty": "暫無通知",
   "panel.notify.read": "標為已讀",

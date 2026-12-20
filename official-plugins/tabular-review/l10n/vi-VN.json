@@ -608,7 +608,7 @@
   "panel.tpl.applied": "Đã áp dụng mẫu; thêm {n} cột.",
   "panel.tpl.confirmDel": "Xác nhận xóa",
   "panel.tpl.deleted": "Đã xóa mẫu.",
-  "panel.notify.ROW_ASSIGNED": "Bạn được giao một hàng tệp",
+  "panel.notify.ROW_ASSIGNED": "Tệp được giao cho bạn: {count}",
   "panel.notify.TABLE_RUN_COMPLETED": "Trích xuất bảng đã kết thúc",
   "panel.notify.empty": "Không có thông báo",
   "panel.notify.read": "Đánh dấu đã đọc",

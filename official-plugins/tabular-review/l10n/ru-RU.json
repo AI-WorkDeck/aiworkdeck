@@ -608,7 +608,7 @@
   "panel.tpl.applied": "Шаблон применён; добавлено столбцов: {n}.",
   "panel.tpl.confirmDel": "Подтвердить удаление",
   "panel.tpl.deleted": "Шаблон удалён.",
-  "panel.notify.ROW_ASSIGNED": "Вам назначена строка файла",
+  "panel.notify.ROW_ASSIGNED": "Назначенные вам файлы: {count}",
   "panel.notify.TABLE_RUN_COMPLETED": "Извлечение таблицы завершено",
   "panel.notify.empty": "Нет уведомлений",
   "panel.notify.read": "Отметить как прочитанное",

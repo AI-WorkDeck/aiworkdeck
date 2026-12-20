@@ -608,7 +608,7 @@
   "panel.tpl.applied": "템플릿을 적용하여 {n}개 열을 추가했습니다.",
   "panel.tpl.confirmDel": "삭제 확인",
   "panel.tpl.deleted": "템플릿을 삭제했습니다.",
-  "panel.notify.ROW_ASSIGNED": "파일 행이 배정되었습니다",
+  "panel.notify.ROW_ASSIGNED": "나에게 할당된 파일: {count}개",
   "panel.notify.TABLE_RUN_COMPLETED": "표 추출이 끝났습니다",
   "panel.notify.empty": "알림 없음",
   "panel.notify.read": "읽음으로 표시",

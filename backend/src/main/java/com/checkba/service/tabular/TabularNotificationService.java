@@ -48,20 +48,28 @@ public class TabularNotificationService {
     }
 
     @Transactional
-    public void assigned(String pluginId, Long projectId, String tableId, Long fileId, Long actor, Long recipient, String eventId) {
-        if (Objects.equals(actor, recipient)) return;
-        emit(pluginId, projectId, tableId, fileId, null, actor, recipient, "ROW_ASSIGNED", eventId);
+    public void assigned(String pluginId, Long projectId, String tableId, Long fileId, Long actor, Long recipient, String eventId, int rowCount) {
+        if (rowCount < 1 || Objects.equals(actor, recipient) || !eligible(projectId, actor) || !eligible(projectId, recipient)) return;
+        emit(pluginId, projectId, tableId, fileId, null, actor, List.of(recipient), "ROW_ASSIGNED", eventId, rowCount);
     }
 
     @Transactional
     public void commented(TabularCellComment comment, Long replyAuthor) {
         Long projectId = comment.getProjectId();
+        var project = projects.findById(projectId).orElse(null);
+        if (project == null) return;
         Set<Long> candidates = new LinkedHashSet<>();
-        projects.findById(projectId).ifPresent(p -> candidates.add(p.getUserId()));
-        members.findByProjectId(projectId).forEach(m -> candidates.add(m.getUserId()));
+        candidates.add(project.getUserId());
+        for (var member : members.findByProjectId(projectId)) {
+            if (!Set.of("CLIENT", "CLIENT_NAMED", "CLIENT_GENERIC").contains(member.getRole())) candidates.add(member.getUserId());
+        }
+        var eligibleUsers = users.findAllById(candidates).stream()
+                .filter(user -> !"CLIENT".equalsIgnoreCase(user.getRole())).toList();
+        Set<Long> eligibleIds = new HashSet<>();
+        eligibleUsers.forEach(user -> eligibleIds.add(user.getId()));
+        if (!eligibleIds.contains(comment.getAuthorUserId())) return;
         Map<String, List<Long>> names = new HashMap<>();
-        for (var user : users.findAllById(candidates)) {
-            if (!eligible(projectId, user.getId())) continue;
+        for (var user : eligibleUsers) {
             names.computeIfAbsent(TabularCollabService.displayNameOf(user, user.getId()), k -> new ArrayList<>()).add(user.getId());
         }
         Set<Long> mentioned = new LinkedHashSet<>();
@@ -74,33 +82,39 @@ public class TabularNotificationService {
                 if (comment.getBody().contains("@[" + entry.getKey() + "](" + id + ")")) mentioned.add(id);
             }
         }
-        Set<Long> recipients = new LinkedHashSet<>(mentioned);
-        if (replyAuthor != null && eligible(projectId, replyAuthor)) recipients.add(replyAuthor);
-        for (Long recipient : recipients) {
-            if (Objects.equals(recipient, comment.getAuthorUserId())) continue;
+        mentioned.remove(comment.getAuthorUserId());
+        emit(comment.getPluginId(), projectId, comment.getTableRef(), comment.getFileId(), comment.getColumnId(),
+                comment.getAuthorUserId(), new ArrayList<>(mentioned), "COMMENT_MENTION", comment.getId(), null);
+        if (replyAuthor != null && eligibleIds.contains(replyAuthor) && !mentioned.contains(replyAuthor)
+                && !Objects.equals(replyAuthor, comment.getAuthorUserId())) {
             emit(comment.getPluginId(), projectId, comment.getTableRef(), comment.getFileId(), comment.getColumnId(),
-                    comment.getAuthorUserId(), recipient, mentioned.contains(recipient) ? "COMMENT_MENTION" : "COMMENT_REPLY", comment.getId());
+                    comment.getAuthorUserId(), List.of(replyAuthor), "COMMENT_REPLY", comment.getId(), null);
         }
     }
 
     @Transactional
     public void completed(ExtractionRun run) {
-        if (run.getFilesTotal() < 10) return;
-        emit(run.getPluginId(), run.getProjectId(), run.getTableRef(), null, null, run.getUserId(), run.getUserId(),
-                "TABLE_RUN_COMPLETED", run.getId());
+        if (run.getFilesTotal() < 10 || !eligible(run.getProjectId(), run.getUserId())) return;
+        emit(run.getPluginId(), run.getProjectId(), run.getTableRef(), null, null, run.getUserId(), List.of(run.getUserId()),
+                "TABLE_RUN_COMPLETED", run.getId(), null);
     }
 
     private void emit(String pluginId, Long projectId, String tableId, Long fileId, String columnId,
-            Long actor, Long recipient, String kind, String eventId) {
-        if (!eligible(projectId, actor) || !eligible(projectId, recipient)) return;
+            Long actor, List<Long> recipients, String kind, String eventId, Integer rowCount) {
+        if (recipients.isEmpty()) return;
         Map<String, Object> target = new LinkedHashMap<>(Map.of("kind", "plugin", "pluginId", pluginId,
                 "view", "table", "recordId", tableId, "projectId", projectId, "tableId", tableId));
         if (fileId != null) target.put("fileId", fileId);
         if (columnId != null) target.put("columnId", columnId);
-        String title = TabularText.get(kind);
+        if (rowCount != null) target.put("rowCount", rowCount);
+        String title = TabularText.get(kind).replace("{count}", String.valueOf(rowCount));
         // Trusted domain call: read-only staff may reply, and completion is a system event.
-        center.publishAuthorizedBusiness(source(pluginId), TabularText.get("source"), actor,
-                List.of(recipient), projectId, kind + ":" + eventId, kind, title, "", "none", target);
+        // The message center accepts at most 100 recipients per publication.
+        for (int start = 0; start < recipients.size(); start += 100) {
+            center.publishAuthorizedBusiness(source(pluginId), TabularText.get("source"), actor,
+                    recipients.subList(start, Math.min(start + 100, recipients.size())), projectId,
+                    kind + ":" + eventId, kind, title, "", "none", target);
+        }
     }
 
     public Map<String, Object> list(String pluginId, Long projectId, Long userId, int page) {

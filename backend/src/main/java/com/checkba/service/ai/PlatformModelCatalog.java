@@ -88,7 +88,7 @@ public class PlatformModelCatalog {
             if (previous != null) {
                 log.warn("Model catalogue refresh failed (status={}), serving stale snapshot", reply.status());
                 // A failed refresh must not make every subsequent file repeat the same network wait.
-                cache.put(key, new Snapshot(clock.getAsLong() + 30_000, previous.catalog()));
+                cache.replace(key, previous, new Snapshot(clock.getAsLong() + 30_000, previous.catalog()));
                 return previous.catalog();
             }
             throw new AccountException(AccountException.Kind.NETWORK,
@@ -100,7 +100,7 @@ public class PlatformModelCatalog {
             if (previous != null) {
                 log.warn("Model catalogue response unparseable, serving stale snapshot");
                 // A failed refresh must not make every subsequent file repeat the same network wait.
-                cache.put(key, new Snapshot(clock.getAsLong() + 30_000, previous.catalog()));
+                cache.replace(key, previous, new Snapshot(clock.getAsLong() + 30_000, previous.catalog()));
                 return previous.catalog();
             }
             throw new AccountException(AccountException.Kind.MALFORMED,

@@ -608,7 +608,7 @@
   "panel.tpl.applied": "テンプレートを適用し、{n} 列を追加しました。",
   "panel.tpl.confirmDel": "削除を確定",
   "panel.tpl.deleted": "テンプレートを削除しました。",
-  "panel.notify.ROW_ASSIGNED": "ファイル行が割り当てられました",
+  "panel.notify.ROW_ASSIGNED": "あなたに割り当てられたファイル：{count} 件",
   "panel.notify.TABLE_RUN_COMPLETED": "テーブルの抽出が終了しました",
   "panel.notify.empty": "通知はありません",
   "panel.notify.read": "既読にする",

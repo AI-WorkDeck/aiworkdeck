@@ -608,7 +608,7 @@
   "panel.tpl.applied": "Templat digunakan; {n} lajur ditambah.",
   "panel.tpl.confirmDel": "Sahkan padam",
   "panel.tpl.deleted": "Templat dipadam.",
-  "panel.notify.ROW_ASSIGNED": "Satu baris fail ditugaskan kepada anda",
+  "panel.notify.ROW_ASSIGNED": "Fail yang ditugaskan kepada anda: {count}",
   "panel.notify.TABLE_RUN_COMPLETED": "Pengekstrakan jadual selesai",
   "panel.notify.empty": "Tiada pemberitahuan",
   "panel.notify.read": "Tandakan dibaca",

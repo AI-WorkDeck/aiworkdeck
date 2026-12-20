@@ -608,7 +608,7 @@
   "panel.tpl.applied": "Modelo aplicado; {n} colunas adicionadas.",
   "panel.tpl.confirmDel": "Confirmar exclusão",
   "panel.tpl.deleted": "Modelo excluído.",
-  "panel.notify.ROW_ASSIGNED": "Uma linha de arquivo foi atribuída a você",
+  "panel.notify.ROW_ASSIGNED": "Arquivos atribuídos a você: {count}",
   "panel.notify.TABLE_RUN_COMPLETED": "Extração da tabela encerrada",
   "panel.notify.empty": "Nenhuma notificação",
   "panel.notify.read": "Marcar como lida",

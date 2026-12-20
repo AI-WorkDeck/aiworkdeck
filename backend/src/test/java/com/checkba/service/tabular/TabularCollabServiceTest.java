@@ -357,7 +357,7 @@ class TabularCollabServiceTest {
             auth.when(() -> com.checkba.controller.AuthController.getUserIdFromSession("test")).thenReturn(owner.getId());
             assertEquals(403, controller.read("tabular-review", project.getId(), noticeId, "test").getStatusCode().value());
         }
-        var localSource = new TabularMessageCenterSource(notices, center, memberService);
+        var localSource = new TabularMessageCenterSource(notices, center, memberService, new com.fasterxml.jackson.databind.ObjectMapper());
         assertEquals(2L, localSource.list(lawyerA.getId(), 50).unread());
         assertEquals(tableId, localSource.target(lawyerA.getId(), noticeId).get("tableId"));
         ExtractionRun largeRun = new ExtractionRun();
@@ -403,4 +403,48 @@ class TabularCollabServiceTest {
         assertTrue(archived.stream().allMatch(e -> e.get("archivedAt") != null && owner.getId().equals(e.get("archivedBy"))));
         assertThrows(PluginBridgeException.class, () -> exports.page("tabular-review", project.getId() + 100, owner.getId(), tableId, null, null, 500, null));
     }
+    @Test
+    @SuppressWarnings("unchecked")
+    void batchAssignmentCreatesOneCountedNotificationAndNoOpCreatesNone() {
+        var factory = new org.springframework.beans.factory.support.DefaultListableBeanFactory();
+        var center = new com.checkba.service.messagecenter.MessageCenterService(notices, users, projects, memberRepo, memberService,
+                factory.getBeanProvider(com.checkba.service.messagecenter.MessageCenterSource.class),
+                factory.getBeanProvider(com.checkba.service.messagecenter.MessageCenterAccessPolicy.class), new com.fasterxml.jackson.databind.ObjectMapper());
+        var notification = new TabularNotificationService(center, notices, memberService, memberRepo, projects, users,
+                notificationGate(), new com.fasterxml.jackson.databind.ObjectMapper());
+        collabService.setNotifications(notification);
+        var files = java.util.stream.LongStream.rangeClosed(1001, 1500).boxed().toList();
+        var transaction = new org.springframework.transaction.support.TransactionTemplate(tx);
+        transaction.executeWithoutResult(status -> collabService.assignRows("tabular-review", project.getId(), tableId,
+                owner.getId(), files, lawyerA.getId()));
+        assertEquals(500, assignments.count());
+        assertEquals(500, auditEvents.count());
+        assertEquals(1, notices.count());
+        var items = (List<Map<String, Object>>) notification.list("tabular-review", project.getId(), lawyerA.getId(), 0).get("notifications");
+        var target = (Map<String, Object>) items.get(0).get("target");
+        assertEquals(500, target.get("rowCount"));
+        assertEquals(1001, target.get("fileId"));
+        assertTrue(notices.findAll().get(0).getTitle().contains("500"));
+        transaction.executeWithoutResult(status -> collabService.assignRows("tabular-review", project.getId(), tableId,
+                owner.getId(), files, lawyerA.getId()));
+        assertEquals(1, notices.count());
+        transaction.executeWithoutResult(status -> collabService.assignRows("tabular-review", project.getId(), tableId,
+                owner.getId(), List.of(1001L, 1501L), lawyerA.getId()));
+        assertEquals(2, notices.count());
+        var last = (List<Map<String, Object>>) notification.list("tabular-review", project.getId(), lawyerA.getId(), 0).get("notifications");
+        assertEquals(1, ((Map<?, ?>) last.get(0).get("target")).get("rowCount"));
+        assertEquals(1501, ((Map<?, ?>) last.get(0).get("target")).get("fileId"));
+    }
+
+    @Test
+    void clientAuditMetadataIsBoundedBeforePersistenceWithoutTruncatingValues() {
+        String source = "s".repeat(1024), batch = "b".repeat(1024);
+        collabService.recordCellAudit("tabular-review", project.getId(), tableId, owner.getId(), 301L, "coc",
+                TabularAuditEvent.LAWYER_EDITED, "old", "full value", Map.of("sourceVersion", source, "batchId", batch));
+        var event = auditEvents.findAll().get(0);
+        assertEquals(source.substring(0, 128), event.getSourceVersion());
+        assertEquals(batch.substring(0, 64), event.getBatchId());
+        assertEquals("full value", event.getNewValue());
+    }
+
 }

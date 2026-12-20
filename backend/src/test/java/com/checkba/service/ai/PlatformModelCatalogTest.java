@@ -133,4 +133,37 @@ class PlatformModelCatalogTest {
                 + String.format(row, "deepseek/deepseek-v4-flash") + "]}"));
         assertEquals("deepseek/deepseek-v4-flash", catalog.current().defaultModel());
     }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void failedConcurrentRefreshCannotReplaceANewerSuccessfulSnapshot(boolean malformed) throws Exception {
+        var entered = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        AccountTransport transport = (method, url, key, body) -> {
+            int n = calls.incrementAndGet();
+            if (n == 1) return new AccountTransport.Reply(200, OK);
+            if (Thread.currentThread().getName().equals("catalog-old-refresh")) {
+                entered.countDown();
+                try { assertTrue(release.await(5, java.util.concurrent.TimeUnit.SECONDS)); }
+                catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new AssertionError(e); }
+                return new AccountTransport.Reply(malformed ? 200 : 503, malformed ? "{}" : "unavailable");
+            }
+            return new AccountTransport.Reply(200, OK.replace("deepseek-v4-pro", "deepseek-v4-flash"));
+        };
+        var concurrent = new PlatformModelCatalog(channel, transport, BASE);
+        concurrent.clock = () -> now; concurrent.retryDelayMs = 0;
+        var old = concurrent.current(); now += 60_001;
+        var worker = java.util.concurrent.Executors.newSingleThreadExecutor(r -> new Thread(r, "catalog-old-refresh"));
+        try {
+            var failure = worker.submit(concurrent::current);
+            assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            var fresh = concurrent.current();
+            assertNotSame(old, fresh);
+            release.countDown();
+            assertSame(old, failure.get(5, java.util.concurrent.TimeUnit.SECONDS));
+            assertSame(fresh, concurrent.current());
+            assertEquals(malformed ? 3 : 4, calls.get());
+        } finally { release.countDown(); worker.shutdownNow(); }
+    }
+
 }

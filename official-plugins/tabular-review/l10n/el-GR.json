@@ -608,7 +608,7 @@
   "panel.tpl.applied": "Εφαρμόστηκε το πρότυπο· προστέθηκαν {n} στήλες.",
   "panel.tpl.confirmDel": "Επιβεβαίωση διαγραφής",
   "panel.tpl.deleted": "Το πρότυπο διαγράφηκε.",
-  "panel.notify.ROW_ASSIGNED": "Σας ανατέθηκε μια γραμμή αρχείου",
+  "panel.notify.ROW_ASSIGNED": "Αρχεία που σας ανατέθηκαν: {count}",
   "panel.notify.TABLE_RUN_COMPLETED": "Η εξαγωγή του πίνακα ολοκληρώθηκε",
   "panel.notify.empty": "Δεν υπάρχουν ειδοποιήσεις",
   "panel.notify.read": "Σήμανση ως αναγνωσμένο",
