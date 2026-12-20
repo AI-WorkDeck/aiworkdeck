@@ -32,8 +32,9 @@ import org.eclipse.jgit.util.SystemReader;
  * <p>AI WorkDeck's internal version repositories are fully self-contained and never rely on
  * machine-wide {@code /etc/gitconfig}, {@code ~/.config/jgit/config}, or a user's personal
  * {@code ~/.gitconfig} (which could otherwise inject GPG signing, hooks, autocrlf, or global
- * excludes). Installing this reader once per JVM keeps local folder open baselines fast and
- * deterministic.
+ * excludes). Note: isolating {@code ~/.gitconfig} also excludes {@code [http]} proxy/TLS keys
+ * from personal git config; JVM/OS proxy and truststore settings still apply normally.
+ * Installing this reader once per JVM keeps local folder open baselines fast and deterministic.
  */
 public final class JGitFastEnvironment {
 
@@ -61,6 +62,7 @@ public final class JGitFastEnvironment {
     private static FileBasedConfig emptyConfig(Config parent, FS fs) {
         return new FileBasedConfig(parent, null, fs) {
             @Override public void load() { }
+            @Override public void save() { }
             @Override public boolean isOutdated() { return false; }
         };
     }
@@ -68,6 +70,7 @@ public final class JGitFastEnvironment {
     private static FileBasedConfig userConfigWithFilesystemDefaults(Config parent, FS fs) {
         return new FileBasedConfig(parent, null, fs) {
             @Override public void load() { }
+            @Override public void save() { }
             @Override public boolean isOutdated() { return false; }
 
             @Override

@@ -24,6 +24,7 @@ import java.time.ZoneId;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -122,5 +123,37 @@ class AssignmentDecisionReplyTest {
         assertEquals(AssistantAssignmentRun.QUEUED, fresh.getStatus());
         assertEquals(AssistantAssignmentRun.IGNORED,
                 service.entryView(service.requireOwnEntry(failed.getId(), USER)).get("decision"));
+    }
+
+    @Test
+    void acceptedIsTerminalAtJavaAndSqlLayersWhileIgnoredCanReopen() {
+        AssistantAssignmentRun accepted = finished(AssistantAssignmentRun.SUCCEEDED, "k-terminal-accept");
+        service.decide(accepted.getId(), USER, AssistantAssignmentRun.ACCEPTED);
+        assertEquals(AssistantAssignmentRun.ACCEPTED,
+                runs.findById(accepted.getId()).orElseThrow().getDecision());
+
+        // Repeat ACCEPTED is idempotent
+        service.decide(accepted.getId(), USER, AssistantAssignmentRun.ACCEPTED);
+        assertEquals(AssistantAssignmentRun.ACCEPTED,
+                runs.findById(accepted.getId()).orElseThrow().getDecision());
+
+        // Neither IGNORED (two-step bypass) nor PENDING may overwrite ACCEPTED at service layer
+        assertThrows(IllegalArgumentException.class,
+                () -> service.decide(accepted.getId(), USER, AssistantAssignmentRun.IGNORED));
+        assertThrows(IllegalArgumentException.class,
+                () -> service.decide(accepted.getId(), USER, AssistantAssignmentRun.PENDING));
+
+        // Atomic SQL predicate also rejects overwriting ACCEPTED directly
+        assertEquals(0, runs.updateDecision(accepted.getId(), AssistantAssignmentRun.IGNORED));
+        assertEquals(0, runs.updateDecision(accepted.getId(), AssistantAssignmentRun.PENDING));
+        assertEquals(AssistantAssignmentRun.ACCEPTED,
+                runs.findById(accepted.getId()).orElseThrow().getDecision());
+
+        // IGNORED entries can still reopen cleanly to PENDING
+        AssistantAssignmentRun ignored = finished(AssistantAssignmentRun.SUCCEEDED, "k-reopen-ignored");
+        service.decide(ignored.getId(), USER, AssistantAssignmentRun.IGNORED);
+        service.decide(ignored.getId(), USER, AssistantAssignmentRun.PENDING);
+        assertEquals(AssistantAssignmentRun.PENDING,
+                runs.findById(ignored.getId()).orElseThrow().getDecision());
     }
 }

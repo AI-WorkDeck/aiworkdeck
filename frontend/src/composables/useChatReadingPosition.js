@@ -15,7 +15,8 @@ export function useChatReadingPosition(listRef, contentRef, onViewportChange = (
       if (disposed || !followLatest.value) return
       const list = element(listRef)
       if (list) {
-        list.scrollTop = list.scrollHeight
+        const maxScroll = Math.max(0, list.scrollHeight - list.clientHeight)
+        list.scrollTop = maxScroll
         lastTop = list.scrollTop
       }
     })

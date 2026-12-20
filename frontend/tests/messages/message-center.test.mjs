@@ -262,7 +262,7 @@ test('assignment entries render their own detail without the generic pending hin
  const notice={id:'local:assignment:41',sourceId:'assignment',title:'对方来件摘要',body:'已出摘要和风险清单',sourceName:'交办',actionState:'pending',target:{kind:'assignment',projectId:3,recordId:41}}
  const f=await mount(t,{notices:[notice]});f.host.querySelectorAll('[role=tab]')[2].click();await tick();f.host.querySelector('.inbox-row').click();await tick()
  assert.ok(f.host.querySelector('.aed-stub'));assert.doesNotMatch(f.host.textContent,/阅读通知不会代替业务确认/);assert.equal(f.host.querySelector('.notice-actions'),null)
- f.vm.onAssignmentDecided(f.vm.selectedNotice,{decision:'ACCEPTED'});await tick();assert.equal(f.vm.selectedNotice.actionState,'done');assert.ok(f.host.querySelector('.aed-stub'))
+ f.vm.onAssignmentDecided(notice,{decision:'ACCEPTED'});await tick();assert.equal(notice.actionState,'done');assert.ok(f.host.querySelector('.center-settled'))
 })
 // dev-board#2509 walk (F4): two interrupted runs looked exactly like finished ones (same icon, 「待处理」, no file name).
 test('a failed assignment entry is marked as not finished and names what started it',async t=>{

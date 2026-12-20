@@ -76,7 +76,7 @@ test('Defect 1: messageCenterTab exposes persistent assignmentsActivity across w
   assert.match(chatSrc, /assign-activity-strip/, 'ChatInterface renders a persistent inline running strip')
 })
 
-test('Defect 2: AssignmentsPanel has back-to-chat button, close button, and empty-state CTA', async t => {
+test('Defect 2: AssignmentsPanel has single back-to-chat button and empty-state CTA', async t => {
   const sfc = parse(read('components/assignments/AssignmentsPanel.vue')).descriptor
   const script = sfc.script.content.replace(/^import .*$/gm, '').replace('export default', 'return')
   const Empty = { props: ['title', 'hint', 'actionLabel'], emits: ['action'], template: '<div class="empty-stub">{{ title }}</div>' }
@@ -93,14 +93,12 @@ test('Defect 2: AssignmentsPanel has back-to-chat button, close button, and empt
   await tick()
 
   const backBtn = host.querySelector('.as-back-btn')
-  const closeBtn = host.querySelector('.as-close-btn')
   const emptyCta = host.querySelector('.as-empty-cta')
   assert.ok(backBtn, 'must render unmistakable back-to-chat button')
-  assert.ok(closeBtn, 'must render close button in header')
+  assert.equal(host.querySelector('.as-close-btn'), null, 'Round-4 Bug #10: single exit control in sub-view header')
   assert.ok(emptyCta, 'must render primary CTA in empty state')
   backBtn.click(); await tick()
-  closeBtn.click(); await tick()
-  assert.equal(closed, 2)
+  assert.equal(closed, 1)
   emptyCta.click(); await tick()
   assert.equal(started, 1)
 })
@@ -120,13 +118,13 @@ test('Defect 3: confirmation card uses real action buttons (not radios), locks o
   assert.match(chatSrc, /confirmAssignmentCard/, 'ChatInterface invokes confirmAssignmentCard directly instead of second LLM turn')
 })
 
-test('Defect 4: MessageCenterPane prevents clipping, AssignmentEntryDetail wraps filename, and decisionNote clarifies accept vs ignore', () => {
+test('Defect 4: MessageCenterPane prevents clipping, AssignmentEntryDetail wraps filename, and decisionNote reassures originals stay untouched', () => {
   const paneSrc = read('components/messages/MessageCenterPane.vue')
   assert.match(paneSrc, /grid-template-rows:\s*minmax\(0,\s*1fr\)/, '.center-body constrains grid row height so .notice-detail scrolls instead of clipping')
   const detailSrc = read('components/messages/AssignmentEntryDetail.vue')
   assert.doesNotMatch(detailSrc, /\.aed-file-name\s*\{[^}]*white-space:\s*nowrap/, '.aed-file-name must wrap onto 2 lines instead of truncating on 1 line')
-  assert.match(zh.entry.decisionNote, /接受.*忽略|忽略.*接受/, 'decisionNote clearly explains Accept vs Ignore')
-  assert.match(en.entry.decisionNote, /Accept.*Ignore/i, 'EN decisionNote clearly explains Accept vs Ignore')
+  assert.match(zh.entry.decisionNote, /原文件未改动.*AI 助手文件\/交办/, 'decisionNote concisely reassures original files are untouched')
+  assert.match(en.entry.decisionNote, /Original files are untouched/i, 'EN decisionNote concisely reassures original files are untouched')
 })
 
 test('Defect 5: AccountEntry renders dedicated visible Message Center button even when signed in', () => {
@@ -187,7 +185,7 @@ test('Defect 7: active badge, last-run outcome, visible edit/delete actions, and
     format.matterMonthSpendText([
       { capCurrency: 'USD', spentMonth: { cents: 4, currency: 'USD', pending: false, estimate: false } },
     ], tZh),
-    '本案本月交办运行 $0.04'
+    '本月交办花费 $0.04'
   )
   const panelSrc = read('components/assignments/AssignmentsPanel.vue')
   assert.match(panelSrc, /as-matter-spend/, 'AssignmentsPanel renders matter-level monthly spend summary header')

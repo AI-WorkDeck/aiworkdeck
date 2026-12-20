@@ -225,9 +225,10 @@ test('Fix 5: running timer is strictly monotonic across waiting -> running and f
   const runningStartMs = Date.parse(vm.assignmentsActivity.startedAt)
   assert.ok(runningStartMs <= waitingStartMs, `running startedAt (${runningStartMs}) must not jump forward past waitingSince (${waitingStartMs}), which would reset elapsed timer backwards`)
 
-  // Consistent prefix & filename framing across waitingFile and runningFile
-  assert.equal(zh.activity.waitingFile.indexOf('《{file}》'), zh.activity.runningFile.indexOf('《{file}》'),
-    'waitingFile and runningFile should align 《{file}》 at the same prefix offset with zero text jump')
+  // Consistent prefix & filename framing across waitingFile and runningFile (Round-4 Bug #3 removes 《》 and …)
+  assert.ok(zh.activity.waitingFile.includes('{file}') && zh.activity.runningFile.includes('{file}'))
+  assert.equal(zh.activity.waitingFile.indexOf('{file}'), zh.activity.runningFile.indexOf('{file}'),
+    'waitingFile and runningFile should align {file} at the same prefix offset with zero text jump')
 })
 
 test('Fix 7: paused card keeps crisp surface + separator dot + cohesive buttons; 交办 has button affordance; doc loader copy is plain Chinese', () => {

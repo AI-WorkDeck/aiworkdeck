@@ -37,7 +37,7 @@ public interface AssistantAssignmentRunRepository extends JpaRepository<Assistan
                    @Param("currency") String currency);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
-    @Query("update AssistantAssignmentRun r set r.decision=:decision where r.id=:id and r.status in ('SUCCEEDED','FAILED')")
+    @Query("update AssistantAssignmentRun r set r.decision=:decision where r.id=:id and r.status in ('SUCCEEDED','FAILED') and (r.decision is null or r.decision <> 'ACCEPTED')")
     int updateDecision(@Param("id") Long id, @Param("decision") String decision);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional

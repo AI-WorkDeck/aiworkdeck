@@ -53,12 +53,12 @@ public final class AssignmentConfirmation {
         AssignmentDraft d = AssignmentDraft.fromArgsJson(argsJson).validate();
         String when = AssignmentTexts.when(d.triggerType(), d.frequency(), d.dayOfWeek(), d.timeOfDay());
         String what = shorten(d.instruction());
-        // 三行短句，单个换行分开：问题卡正文按 pre-line 显示（QuestionCard.vue 的 .q-body p）
+        // 三行短句，统一标点并以不换行空格紧锁金额，避免在 $5.00 前孤立断行（dev-board#2509 Round-4 Bug #8）
         String q = LangText.of(
-                when + "\n" + what + "。\n结果存成新文件，不改原文件。每月最多花 " + capLabel + "，可在交办里修改。",
-                "Standing instruction: " + lowerFirst(when) + "\n" + what + ".\n"
-                        + "Results are saved as new files; your files are not changed. Up to " + capLabel
-                        + " a month, which you can change in Standing instructions.");
+                when + "：" + what + "。\n结果存成新文件，不改原文件。\n每月上限\u00A0" + capLabel + "，可在交办里修改。",
+                "Standing instruction (" + lowerFirst(when) + "): " + what + ".\n"
+                        + "Results are saved as new files; your files are not changed.\n"
+                        + "Monthly cap\u00A0" + capLabel + ", editable in Standing Instructions.");
         JSONArray options = new JSONArray();
         options.add(new JSONObject().set("label", LangText.of(CONFIRM_ZH, CONFIRM_EN)).set("description", ""));
         options.add(new JSONObject().set("label", LangText.of(CANCEL_ZH, CANCEL_EN)).set("description", ""));

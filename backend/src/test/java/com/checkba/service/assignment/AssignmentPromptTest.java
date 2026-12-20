@@ -472,4 +472,29 @@ class AssignmentPromptTest {
         assertFalse(AssignmentPrompt.hasDocumentText("过程话\n<" + storedBody + ">   </" + storedBody + ">", stored));
         assertTrue(AssignmentPrompt.hasDocumentText("<" + storedBody + ">正文</" + storedBody + ">", stored));
     }
+
+    @Test
+    @DisplayName("Round-4 P0 Bug #1：未写明代理立场时严禁臆测我方/被告立场，保持中立并在 remarks 简短说明")
+    void promptForbidsFabricatingClientPostureWhenUnspecified() {
+        List<AssignmentPrompt.FileRef> others = List.of(
+                new AssignmentPrompt.FileRef(3L, "起诉状（虚构）.docx", "2026-12-17"),
+                new AssignmentPrompt.FileRef(4L, "设备租赁合同（虚构）.docx", "2026-12-17"));
+        String zh = AssignmentPrompt.build(a(), List.of(new AssignmentPrompt.FileRef(9L, "被告答辩状（虚构）.docx", null)), null, others);
+        assertTrue(zh.contains("代理立场严禁臆测"), zh);
+        assertTrue(zh.contains("绝不擅自假定或编造“我方”"), zh);
+        assertTrue(zh.contains("也不要因新进来的是某一方文书（如被告答辩状）就默认代理该方"), zh);
+        assertTrue(zh.contains("风险清单与核查要点"), zh);
+        assertTrue(zh.contains("我方（被告方）") && zh.contains("站在被告立场"), zh);
+        assertTrue(zh.contains("项目记忆中注明委托方"), zh);
+        assertTrue(zh.contains("严格按该方立场分析"), zh);
+
+        String en = AppLanguageScope.call("en-US", () -> AssignmentPrompt.build(a(),
+                List.of(new AssignmentPrompt.FileRef(9L, "Defendant Answer.docx", null)), null, others));
+        assertTrue(en.contains("Never invent client posture"), en);
+        assertTrue(en.contains("never assume or fabricate which party the lawyer represents"), en);
+        assertTrue(en.contains("Defendant's Answer"), en);
+        assertTrue(en.contains("Risk Checklist & Key Points to Verify"), en);
+        assertTrue(en.contains("project memory"), en);
+        assertTrue(en.contains("follow that stated party posture strictly"), en);
+    }
 }

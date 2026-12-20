@@ -134,6 +134,9 @@ export const messageCenterTabMethods = {
   },
   stopMessageCenterBadge() {
     this._messageBadgeStopped = true; this._messageBadgeSeq++
+    this._assignmentWaitingSince = null
+    this._assignmentWaitingTarget = ''
+    this._assignmentActiveRunId = null
     // Review 16 F16-2: this matter's 交办 notices leave with it (a sticky one clicked later would reach a closed matter)
     if (typeof dismissActionToasts === 'function') dismissActionToasts(ASSIGNMENT_TOASTS)
     clearInterval(this._messageBadgeTimer)
@@ -293,6 +296,9 @@ export const messageCenterTabMethods = {
       this.assignmentsWaiting = null
       this.assignmentsActivity = null
       this.assignmentsSummary = null
+      this._assignmentWaitingSince = null
+      this._assignmentWaitingTarget = ''
+      this._assignmentActiveRunId = null
       return
     }
     const projectId = String(this.projectId), serial = this._assignmentRunSerial = (this._assignmentRunSerial || 0) + 1

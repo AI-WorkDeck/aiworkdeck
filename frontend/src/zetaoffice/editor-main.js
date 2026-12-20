@@ -361,6 +361,20 @@ function setCoverRight(px) {
   if (idle && typeof idle.then === 'function') idle.then(apply, apply)
   else apply()
 }
+// Round-4 Bug #13: idle-gated bottom clearance so the floating 审 N pill sits below the canvas rather than over .docx text.
+let coverBottom = 0
+function setCoverBottom(px) {
+  const height = Math.max(0, Math.min(Math.round(Number(px) || 0), 64))
+  if (coverBottom === height) return
+  coverBottom = height
+  const apply = () => {
+    if (coverBottom !== height) return
+    document.documentElement.style.setProperty('--awd-cover-bottom', height + 'px')
+  }
+  const idle = insightExecutor && typeof insightExecutor.whenIdle === 'function' ? insightExecutor.whenIdle() : null
+  if (idle && typeof idle.then === 'function') idle.then(apply, apply)
+  else apply()
+}
 
 try {
   hostTransport.subscribe((msg) => {
@@ -575,7 +589,7 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
     semanticWriting = attachSemanticWritingPanel({ canvas: document.getElementById('qtcanvas'), input: overlay.element,
       transport: hostTransport, focus: overlay.focus, language: q.get('uilang') || 'zh-CN', dictionary: guestEditorDictionary?.semanticWriting })
     inlineReview = attachInlineReview({ canvas: document.getElementById('qtcanvas'), input: overlay.element,
-      execute: (action, params) => endpoint.executor.executeCommand(action, params), transport: hostTransport, language: q.get('uilang') || 'zh-CN', dictionary: guestEditorDictionary?.reviewBall })
+      execute: (action, params) => endpoint.executor.executeCommand(action, params), transport: hostTransport, language: q.get('uilang') || 'zh-CN', dictionary: guestEditorDictionary?.reviewBall, onReserveBottom: setCoverBottom })
     window.addEventListener('pagehide', () => { selectionDrag?.destroy(); writingAssistance.destroy(); semanticWriting.destroy(); inlineReview.destroy(); reviewBalloons?.destroy(); reviewHover?.destroy(); commentShading?.destroy() }, { once: true })
   } catch (e) { console.error('[zeta-editor] IME overlay failed:', e); if (VERIFY) vlog('IME overlay failed: ' + (e && e.message || e)) }
   // 触控板捏合缩放。Chromium 把捏合报成 ctrlKey + wheel；**不拦下来**浏览器就去

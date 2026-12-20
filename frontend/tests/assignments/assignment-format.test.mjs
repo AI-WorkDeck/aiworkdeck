@@ -58,18 +58,18 @@ test('cost of one run for each cost state', () => {
 })
 
 test('month spend against the cap', () => {
-  // Round 1 (s2 #3): the cap is on runs, so the row says 本月运行 (the set-up chat is ordinary chat spend)
+  // Round-4 Bug #6: plain lawyer-facing spend phrasing (本月已花 / 上限)
   const a = { capCents: 500, capCurrency: 'USD', spentMonth: { cents: 12, currency: 'USD', pending: false, estimate: false } }
-  assert.equal(monthSpendText(a, t), '本月运行 $0.12 / $5.00')
-  assert.equal(monthSpendText({ ...a, spentMonth: { ...a.spentMonth, pending: true } }, t), '本月运行约 $0.12 / $5.00')
-  assert.equal(monthSpendText({ ...a, spentMonth: { ...a.spentMonth, estimate: true } }, t), '本月运行约 $0.12 / $5.00')
-  assert.equal(monthSpendText({ capCents: 3000, capCurrency: 'CNY', spentMonth: { cents: 0, currency: 'CNY' } }, t), '本月运行 ¥0.00 / ¥30.00')
-  assert.equal(monthSpendText({ capCents: 3000, capCurrency: 'CNY', spentMonth: { cents: null, currency: 'CNY' } }, t), '本月运行上限 ¥30.00')
-  assert.equal(monthSpendText(a, tEn), 'Runs this month $0.12 / $5.00')
+  assert.equal(monthSpendText(a, t), '本月已花 $0.12 / 上限 $5.00')
+  assert.equal(monthSpendText({ ...a, spentMonth: { ...a.spentMonth, pending: true } }, t), '本月约已花 $0.12 / 上限 $5.00')
+  assert.equal(monthSpendText({ ...a, spentMonth: { ...a.spentMonth, estimate: true } }, t), '本月约已花 $0.12 / 上限 $5.00')
+  assert.equal(monthSpendText({ capCents: 3000, capCurrency: 'CNY', spentMonth: { cents: 0, currency: 'CNY' } }, t), '本月已花 ¥0.00 / 上限 ¥30.00')
+  assert.equal(monthSpendText({ capCents: 3000, capCurrency: 'CNY', spentMonth: { cents: null, currency: 'CNY' } }, t), '每月上限 ¥30.00')
+  assert.equal(monthSpendText(a, tEn), 'Spent $0.12 / $5.00 cap this month')
   // Part of the month cannot be priced: no figure at all, never a partial sum that looks like the total
   const unknown = { ...a, spentMonth: { cents: 0, currency: 'USD', pending: true, estimate: true, unknown: true } }
-  assert.equal(monthSpendText(unknown, t), '本月运行费用结算中 / 上限 $5.00')
-  assert.equal(monthSpendText(unknown, tEn), 'Runs this month: cost still settling / limit $5.00')
+  assert.equal(monthSpendText(unknown, t), '本月花费结算中 / 上限 $5.00')
+  assert.equal(monthSpendText(unknown, tEn), 'Settling spend / $5.00 cap this month')
 })
 
 test('local date times from the backend parse without relying on Date string parsing (WebKit)', () => {
