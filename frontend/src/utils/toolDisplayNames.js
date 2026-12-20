@@ -12,6 +12,9 @@ import { t } from '@/i18n'
 import { isEnglish } from '@/utils/appLanguage.js'
 
 const LOCALIZED_NAMES = {
+  "courtlistener_verify_citation": "courtlistener.verifyTool",
+  "courtlistener_search_cases": "courtlistener.searchTool",
+  "courtlistener_get_opinion": "courtlistener.opinionTool",
   "deadline_compute": "editor.officeToolNames.deadline_compute",
   "list_attached_files": "editor.officeToolNames.listAttachedFiles",
   "case_search": "legalReference.caseSearch",

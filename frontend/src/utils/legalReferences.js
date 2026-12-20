@@ -163,6 +163,11 @@ export function referencesFromTools(processes = []) {
   const found = new Map()
   for (const process of processes) for (const item of process.items || []) {
     if (item.type !== 'tool' || item.status !== 'success') continue
+    const courtListenerTool = /\b(courtlistener_verify_citation|courtlistener_search_cases|courtlistener_get_opinion)\s*\(/.exec(item.code || '')?.[1]
+    if (courtListenerTool) {
+      for (const reference of courtListenerReferences(parse(item.output), courtListenerTool, item.live === true)) found.set(reference.id, reference)
+      continue
+    }
     const tool = LAW_TOOL_RE.exec(item.code || '')?.[1]
     const result = parse(item.output)
     if (!tool || !result || result.error || result.isError) continue
@@ -219,4 +224,31 @@ export function legalReadableText(content, translate = key => key, allowPlainJso
       ...r.sections.map(item => `${translate(item.labelKey)}\n${item.text}`),
       r.source, r.url].filter(Boolean).join('\n\n') + '\n'
   }).join('')
+}
+
+// Only structured tool receipts can assert a match; model blocks and restored history cannot.
+export function courtListenerReferences(result, tool, live) {
+  if (!result || result.error || result.isError || result.source !== 'courtlistener' || result.tool !== tool) return []
+  const verify = tool === 'courtlistener_verify_citation'
+  const rows = tool === 'courtlistener_get_opinion' ? [result] : result.results
+  if (!Array.isArray(rows)) return []
+  return rows.slice(0, 10).flatMap(row => {
+    if (!row || typeof row !== 'object') return []
+    const status = !live ? 'unverified' : verify && ['verified', 'ambiguous', 'not_found'].includes(row.status) ? row.status : 'retrieved'
+    if (verify && !['verified', 'ambiguous', 'not_found'].includes(row.status)) return []
+    const candidates = row.status === 'ambiguous' && Array.isArray(row.candidates) && row.candidates.length ? row.candidates.slice(0, 10) : [row]
+    return candidates.filter(candidate => candidate && typeof candidate === 'object').map(candidate => {
+      let url = ''
+      try {
+        const parsed = new URL(candidate.url)
+        if (parsed.origin === 'https://www.courtlistener.com' && !parsed.username && !parsed.password && parsed.pathname.startsWith('/opinion/')) url = parsed.href
+      } catch { /* Missing source links stay non-clickable. */ }
+      return finish({ kind: 'CASE', title: scalar(candidate.caseName || row.citation), source: 'CourtListener', url, status,
+        retrievedAt: '', note: '',
+        metadata: [{ labelKey: 'courtlistener.citation', value: scalar(candidate.canonicalCitation || candidate.citation || row.citation) }, field('court', scalar(candidate.court)), field('judgmentDate', scalar(candidate.dateFiled))],
+        sections: [section('excerpt', scalar(candidate.text || candidate.snippet))],
+        truncated: candidate.truncated === true,
+      })
+    })
+  })
 }

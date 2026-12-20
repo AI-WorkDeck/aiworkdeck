@@ -316,6 +316,12 @@ const SHOTS = [
     id: 'ui-settings-mcp', dir: 'ui', viewport: UI_WIDE,
     async prepare(page, { base, projectId }) {
       await openSettings(page, base, projectId, '外部工具连接（MCP）')
+      // Dynamic native buttons must keep their styling after the uni-app H5 transform.
+      const control = await page.$eval('.courtlistener-connector .connector-button', el => {
+        const style = getComputedStyle(el)
+        return [style.fontSize, style.borderRadius, style.padding]
+      })
+      if (control.join('|') !== '12px|6px|4px 12px') throw new Error('CourtListener controls lost compact MCP styling: ' + control.join('|'))
       await waitText(page, '添加连接')
       await waitText(page, '北大法宝')
     },

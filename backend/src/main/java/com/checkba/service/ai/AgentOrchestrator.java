@@ -60,6 +60,7 @@ public class AgentOrchestrator {
      */
     static final Set<String> ALWAYS_VAULT_TOOLS = Set.of("vault_search", "vault_read");
     static final Set<String> ASK_READ_TOOLS = Set.of("memory_list", "memory_read", "memory_search",
+            "courtlistener_verify_citation", "courtlistener_search_cases", "courtlistener_get_opinion",
             "vault_search", "vault_read",
             "version_status", "version_history", "version_changes", "extract_file_text", "list_attached_files",
             // 问一批文件时逐份读完（dev-board#2467）：只读，问答模式也要能用

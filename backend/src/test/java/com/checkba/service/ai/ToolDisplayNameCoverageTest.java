@@ -127,13 +127,18 @@ class ToolDisplayNameCoverageTest {
                 assertTrue(exported.find(), "找不到法律资料语言表：" + locale);
                 legalTranslations = new ObjectMapper().readTree(exported.group(1));
             }
+            Map<String, String> courtListenerTranslations = stringObject(
+                    Files.readString(locale.resolve("courtlistener.js"), StandardCharsets.UTF_8),
+                    "export\\s+default", locale.toString());
             for (var token : tokens.entrySet()) {
+                boolean courtListener = token.getValue().startsWith("courtlistener.");
                 boolean legal = token.getValue().startsWith("legalReference.");
-                assertTrue(legal || token.getValue().startsWith("editor.officeToolNames."),
+                assertTrue(legal || courtListener || token.getValue().startsWith("editor.officeToolNames."),
                         "未知令牌路径，需要显式增加解析支持：" + token);
-                String prefix = legal ? "legalReference." : "editor.officeToolNames.";
+                String prefix = legal ? "legalReference." : courtListener ? "courtlistener." : "editor.officeToolNames.";
                 String key = token.getValue().substring(prefix.length());
-                String value = legal ? legalTranslations.path(key).asText(null) : translations.get(key);
+                String value = legal ? legalTranslations.path(key).asText(null)
+                        : courtListener ? courtListenerTranslations.get(key) : translations.get(key);
                 assertTrue(value != null && !value.isBlank()
                                 && !value.equals(token.getValue()) && !value.equals(token.getKey()),
                         locale.getFileName() + " 缺少真实译文：" + token);
