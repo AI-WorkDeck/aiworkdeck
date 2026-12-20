@@ -5,14 +5,18 @@ package com.checkba.service.assignment;
 import com.checkba.model.entity.AssistantAssignment;
 import com.checkba.model.entity.AssistantAssignmentRun;
 import com.checkba.model.entity.AssistantAssignmentSeenFile;
+import com.checkba.model.entity.PendingRevision;
 import com.checkba.model.entity.ProjectFile;
+import com.checkba.model.entity.ProjectTask;
 import com.checkba.repository.AssistantAssignmentRepository;
 import com.checkba.repository.AssistantAssignmentRunRepository;
 import com.checkba.repository.AssistantAssignmentSeenFileRepository;
 import com.checkba.repository.ProjectFileRepository;
+import com.checkba.repository.ProjectTaskRepository;
 import com.checkba.service.AiAssistantFiles;
 import com.checkba.service.AppLanguageScope;
 import com.checkba.service.account.AccountException;
+import com.checkba.service.revision.PendingRevisionService;
 import com.checkba.storage.StorageServiceFactory;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -95,6 +99,18 @@ public class AssignmentEngine {
     private final boolean localMode;
     private final Clock clock;
     private final Function<ProjectFile, String> hasher;
+    private ProjectTaskRepository projectTasks;
+    private PendingRevisionService pendingRevisions;
+
+    @Autowired(required = false)
+    void setProjectTasks(ProjectTaskRepository projectTasks) {
+        this.projectTasks = projectTasks;
+    }
+
+    @Autowired(required = false)
+    void setPendingRevisions(PendingRevisionService pendingRevisions) {
+        this.pendingRevisions = pendingRevisions;
+    }
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "assignment-engine");
@@ -207,6 +223,7 @@ public class AssignmentEngine {
         }
         submit(fireQueued, () -> {
             safely("schedule", this::fireDueSchedules);
+            safely("date", this::fireDueDateApproaching);
             safely("sweep", this::sweepNewFiles);
         });
     }
@@ -270,6 +287,104 @@ public class AssignmentEngine {
             }
         }
         return queued;
+    }
+
+    /** 日期临近交办：先同步关联项目日程的日期变更，再到点单次触发（幂等、关机单次补跑、过目标日自动结束）。 */
+    int fireDueDateApproaching() {
+        if (!localMode || closing) return 0;
+        return fireDueDateApproaching(now());
+    }
+
+    private int fireDueDateApproaching(LocalDateTime now) {
+        if (projectTasks != null) {
+            for (AssistantAssignment a : assignments.findByStateAndTriggerType(
+                    AssistantAssignment.ACTIVE, AssistantAssignment.DATE_APPROACHING)) {
+                if (a.getSourceTaskId() == null) continue;
+                try {
+                    ProjectTask task = projectTasks.findById(a.getSourceTaskId()).orElse(null);
+                    if (task != null && Objects.equals(a.getProjectId(), task.getProjectId())
+                            && task.getDueDate() != null && !task.getDueDate().equals(a.getTargetDate())) {
+                        String newLabel = (a.getTargetLabel() == null || a.getTargetLabel().isBlank())
+                                ? task.getTitle() : a.getTargetLabel();
+                        if (newLabel != null && newLabel.length() > AssignmentDraft.MAX_TARGET_LABEL) {
+                            newLabel = newLabel.substring(0, AssignmentDraft.MAX_TARGET_LABEL).strip();
+                        }
+                        LocalDateTime newFire = AssignmentSchedule.fireAtForDateApproaching(
+                                task.getDueDate(), a.getLeadDays(), a.getTimeOfDay());
+                        assignments.syncDateTriggerFromTask(a.getId(), a.getTargetDate(), task.getDueDate(), newLabel, newFire, now);
+                    }
+                } catch (RuntimeException e) {
+                    log.warn("[Assignment] sync linked task {} failed for assignment {}: {}",
+                            a.getSourceTaskId(), a.getId(), e.toString());
+                }
+            }
+        }
+        int queued = 0;
+        for (AssistantAssignment a : assignments.findByStateAndTriggerTypeAndNextFireAtLessThanEqual(
+                AssistantAssignment.ACTIVE, AssistantAssignment.DATE_APPROACHING, now)) {
+            if (!stepDue(a, now)) continue;
+            try {
+                if (fireDueDate(a, now)) queued++;
+                stepSucceeded(a);
+            } catch (RuntimeException e) {
+                stepFailed(a, "date", e, now);
+            }
+        }
+        return queued;
+    }
+
+    private boolean fireDueDate(AssistantAssignment a, LocalDateTime now) {
+        LocalDateTime due = a.getNextFireAt();
+        if (due == null || a.getTargetDate() == null) return false;
+        // 关机期间已过目标日期：不再有意义，直接转入 COMPLETED，不烧模型费用
+        if (now.toLocalDate().isAfter(a.getTargetDate())) {
+            assignments.completeExpiredDateTrigger(a.getId(), due, now);
+            return false;
+        }
+        String baseKey = "date:" + a.getTargetDate();
+        List<AssistantAssignmentRun> attempts = runs.findDateTriggerAttempts(a.getId(), baseKey);
+        String key = baseKey;
+        if (!attempts.isEmpty()) {
+            // 任意一次尝试（含 :rN 恢复运行）已经成功：直接转入 COMPLETED，绝不重跑
+            if (attempts.stream().anyMatch(r -> AssistantAssignmentRun.SUCCEEDED.equals(r.getStatus()))) {
+                assignments.completeExpiredDateTrigger(a.getId(), due, now);
+                return false;
+            }
+            // 只看最近一次尝试：正在排队/运行，或已发过模型请求/非预检暂停型失败（律师可在回报里点重试），绝不再自动触发
+            AssistantAssignmentRun latest = attempts.get(0);
+            boolean preCheckPaused = AssistantAssignmentRun.FAILED.equals(latest.getStatus())
+                    && latest.getConversationId() == null && Boolean.TRUE.equals(latest.getPausedAssignment());
+            if (!preCheckPaused) {
+                assignments.claimDateTrigger(a.getId(), due, now);
+                return false;
+            }
+            // 仅当最近一次尝试是未调模型的预检暂停（如上限/余额不足），分配下一个恢复键 :r(max+1) 补跑一次
+            int maxN = 1;
+            String prefix = baseKey + ":r";
+            for (AssistantAssignmentRun attempt : attempts) {
+                String k = attempt.getIdempotencyKey();
+                if (k != null && k.startsWith(prefix)) {
+                    try {
+                        maxN = Math.max(maxN, Integer.parseInt(k.substring(prefix.length())));
+                    } catch (NumberFormatException ignored) {
+                        // 非数字后缀忽略
+                    }
+                }
+            }
+            key = prefix + (maxN + 1);
+        }
+        boolean pending = runs.countByAssignmentIdAndStatusInAndIdempotencyKeyStartingWith(a.getId(),
+                List.of(AssistantAssignmentRun.QUEUED, AssistantAssignmentRun.RUNNING), "date:") > 0;
+        if (assignments.claimDateTrigger(a.getId(), due, now) != 1) return false;
+        if (pending) return false;
+        ObjectNode detail = JSON.createObjectNode()
+                .put("targetDate", a.getTargetDate().toString())
+                .put("leadDays", a.getLeadDays() == null ? 0 : a.getLeadDays())
+                .put("scheduledFor", due.format(MINUTE));
+        if (a.getTargetLabel() != null && !a.getTargetLabel().isBlank()) {
+            detail.put("targetLabel", a.getTargetLabel());
+        }
+        return enqueue(a, key, detail, List.of()) != null;
     }
 
     private boolean fireDue(AssistantAssignment a, LocalDateTime now) {
@@ -937,6 +1052,10 @@ public class AssignmentEngine {
             // 按开跑前存下的标签认回报块：重启后进程密钥换了也认得
             AssignmentPrompt.Entry entry = AssignmentPrompt.parse(answer, a.getTitle(), latest.getEntryTag())
                     .withBasis(basisLineFor(a, runner.fileReads(latest)));
+            if (a.isProposeRevision()) {
+                harvestRevisionProposal(a, latest, answer, entry, now);
+                return;
+            }
             ProjectFile file;
             try {
                 // 收尾可以重来（P2）：这次运行已经存过结果文件就沿用，重启后再收尾不会多出第二份
@@ -976,8 +1095,133 @@ public class AssignmentEngine {
                 current.setCostState(AssistantAssignmentRun.COST_PENDING);
             }
             runs.save(current);
+            completeDateTriggerIfApplicable(a, now);
             release(current);
         });
+    }
+
+    /** Slice 2：PROPOSE_REVISION 运行收尾，经 PendingRevisionService 落待审修订，绝不修改原文件。 */
+    private void harvestRevisionProposal(AssistantAssignment a, AssistantAssignmentRun latest,
+                                         String answer, AssignmentPrompt.Entry entry, LocalDateTime now) {
+        if (pendingRevisions == null) {
+            fail(latest, AssignmentTexts.REVISION_PROPOSAL_FAILED, null, now, null);
+            return;
+        }
+        AssignmentPrompt.RevisionProposal proposal = AssignmentPrompt.parseRevisions(answer, latest.getEntryTag());
+        if (!proposal.present() || proposal.malformed()) {
+            fail(latest, AssignmentTexts.REVISION_PROPOSAL_FAILED, null, now, null);
+            return;
+        }
+        Long targetFileId = proposal.targetFileId();
+        if (targetFileId == null) {
+            targetFileId = soleTriggeredFileId(latest);
+        }
+        ProjectFile targetFile = targetFileId == null ? null : files.findById(targetFileId)
+                .filter(f -> !Boolean.TRUE.equals(f.getIsDeleted()) && !Boolean.TRUE.equals(f.getIsFolder())
+                        && Objects.equals(a.getProjectId(), f.getProjectId()))
+                .orElse(null);
+        if (targetFile == null || !AssignmentRunFiles.inRunSet(targetFile, files)) {
+            fail(latest, AssignmentTexts.REVISION_PROPOSAL_FAILED, null, now, null);
+            return;
+        }
+        if (!PendingRevisionService.isWordDocument(targetFile)) {
+            fail(latest, AssignmentTexts.REVISION_UNSUPPORTED_FILE, targetFile.getName(), now, null);
+            return;
+        }
+        Long pendingId = latest.getPendingRevisionId();
+        int editCount = proposal.edits().size();
+        if (editCount > 0) {
+            boolean alreadyQueued = pendingId != null && pendingRevisions.viewOne(a.getUserId(), pendingId) != null;
+            if (!alreadyQueued) {
+                if (closing) return;
+                try {
+                    PendingRevision created = pendingRevisions.propose(
+                            a.getUserId(),
+                            targetFile.getId(),
+                            PendingRevisionService.fileVersion(targetFile),
+                            proposal.edits(),
+                            "assignment:" + a.getId());
+                    pendingId = created.getId();
+                    latest.setPendingRevisionId(pendingId);
+                    latest.setTargetFileId(targetFile.getId());
+                    latest.setProposedEditCount(editCount);
+                    latest = runs.save(latest);
+                } catch (PendingRevisionService.RevisionException e) {
+                    log.warn("[Assignment] run {} revision proposal rejected: {}", latest.getId(), e.getMessage());
+                    fail(latest, AssignmentTexts.REVISION_PROPOSAL_FAILED, safeRevisionFailureDetail(e), now, null);
+                    return;
+                }
+            }
+        } else {
+            pendingId = null;
+        }
+        if (closing) return;
+        AssistantAssignmentRun current = runs.findById(latest.getId()).orElse(null);
+        if (current == null || !AssistantAssignmentRun.RUNNING.equals(current.getStatus())) return;
+        current.setStatus(AssistantAssignmentRun.SUCCEEDED);
+        current.setTitle(entry.title());
+        String did = entry.did();
+        if (did == null || did.isBlank() || AssignmentTexts.didFallback().equals(did)) {
+            did = AssignmentTexts.didRevisionFallback(editCount);
+        }
+        current.setDid(did);
+        current.setNeeds(entry.needs());
+        current.setRemarks(entry.remarks());
+        String stoppedReading = runner.stoppedReadingReason(latest);
+        if (stoppedReading != null) {
+            current.setStoppedReadingAtLimit(true);
+            current.setStoppedReadingReason(stoppedReading);
+        }
+        current.setOutputFileId(null);
+        current.setPendingRevisionId(pendingId);
+        current.setTargetFileId(targetFile.getId());
+        current.setProposedEditCount(editCount);
+        current.setFinishedAt(now);
+        if (!AssistantAssignmentRun.COST_PENDING.equals(current.getCostState()) && current.getConversationId() != null) {
+            current.setCostState(AssistantAssignmentRun.COST_PENDING);
+        }
+        runs.save(current);
+        completeDateTriggerIfApplicable(a, now);
+        release(current);
+    }
+
+    private void completeDateTriggerIfApplicable(AssistantAssignment a, LocalDateTime now) {
+        if (a != null && AssistantAssignment.DATE_APPROACHING.equals(a.getTriggerType())) {
+            try {
+                assignments.completeDateTriggerIfActive(a.getId(), now);
+            } catch (RuntimeException e) {
+                log.warn("[Assignment] could not mark date-approaching assignment {} completed: {}", a.getId(), e.toString());
+            }
+        }
+    }
+
+    /**
+     * Slice 2 SF-2：只把安全、面向律师的纯语言原因放进回报，绝不把 PendingRevisionService 面向 MCP 的
+     * 工程报错（edits[0] / read_file / baseVersion 等）原样透出到消息中心。返回 null 时走默认文案。
+     */
+    private static String safeRevisionFailureDetail(PendingRevisionService.RevisionException e) {
+        String msg = e == null || e.getMessage() == null ? "" : e.getMessage();
+        if (msg.contains("待审提案已达上限") || msg.contains("Too many pending proposals")) {
+            return com.checkba.service.LangText.of("该文档待处理的修订建议已达上限，请先在文档中处理后再试。",
+                    "This document already has the maximum number of pending revision suggestions. Review them in the document first.");
+        }
+        if (msg.contains("无写权限") || msg.contains("no write access") || msg.contains("无权操作")) {
+            return com.checkba.service.LangText.of("当前没有该文档的编辑权限，无法生成修订建议。",
+                    "You do not have edit access to this document, so no revision suggestions were created.");
+        }
+        return null;
+    }
+
+    private static Long soleTriggeredFileId(AssistantAssignmentRun r) {
+        try {
+            JsonNode filesNode = r.getTriggerDetail() == null ? null : JSON.readTree(r.getTriggerDetail()).path("files");
+            if (filesNode != null && filesNode.isArray() && filesNode.size() == 1 && filesNode.get(0).hasNonNull("id")) {
+                return filesNode.get(0).get("id").asLong();
+            }
+        } catch (Exception ignored) {
+            // 坏的触发记录
+        }
+        return null;
     }
 
     /** 记为失败；只改仍在 RUNNING 的行。pauseReason 非空时一并暂停交办。 */

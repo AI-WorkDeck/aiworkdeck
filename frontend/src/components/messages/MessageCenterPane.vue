@@ -46,7 +46,7 @@
         <article v-else-if="selectedNotice" ref="noticeDetail" class="notice-detail" @scroll="onNoticeDetailScroll">
           <button class="notice-back" @click="selection = ''">{{ $t('messageCenter.back') }}</button>
           <div v-if="selectedNotice.sourceId === 'assignment'" class="notice-paper is-assignment">
-            <AssignmentEntryDetail :notice="selectedNotice" :opening="opening" :can-open-assignments="!!openAssignments" :suppress-accept-toast="category === 'pending' && items.length <= 1" @open-file="openNotice" @open-assignments="openAssignments && openAssignments($event)" @decided="onAssignmentDecided(selectedNotice, $event)" @loaded="onAssignmentEntryLoaded" />
+            <AssignmentEntryDetail :notice="selectedNotice" :opening="opening" :can-open-assignments="!!openAssignments" :suppress-accept-toast="category === 'pending' && items.length <= 1" @open-file="openNotice($event)" @open-assignments="openAssignments && openAssignments($event)" @decided="onAssignmentDecided(selectedNotice, $event)" @loaded="onAssignmentEntryLoaded" />
             <p v-if="noticeError" class="center-error" role="alert"><span>{{ noticeError }}</span><button v-if="noticeNeedsProject && openProjects" @click="openProjects()">{{ $t('messageCenter.openProjects') }}</button></p>
           </div>
           <div v-else class="notice-paper">
@@ -461,9 +461,9 @@ export default {
     },
     isNoticeRead(notice) { return typeof notice.read === 'boolean' ? notice.read : !!notice.readAt },
     async markNoticeRead(notice) { if (this.isNoticeRead(notice)) return; const ticket = this.ticket(); try { await messageCenterRequest('read', { id: notice.id }); if (this.valid(ticket)) { notice.read = true; this.counts.unreadNotifications = Math.max(0, (this.counts.unreadNotifications || 0) - 1); uni.$emit('awd:message-center-changed') } } catch (error) { if (this.valid(ticket)) this.noticeError = error.message } },
-    async openNotice() {
+    async openNotice(payload = null) {
       const notice = this.selectedNotice, ticket = this.ticket(); if (!notice || this.opening) return; this.opening = true; this.noticeError = ''; this.noticeNeedsProject = false
-      try { const resolved = await messageCenterRequest('target', { id: notice.id }); if (!this.valid(ticket) || this.selection !== notice.id) return; const target = normalizeMessageTarget(resolved.target || resolved); if (!target) throw new Error(this.$t('messageCenter.targetUnavailable')); const opened = await this.openTarget(target, notice.id); if (opened === false) throw new Error(this.$t('messageCenter.openFailed')) }
+      try { const resolved = await messageCenterRequest('target', { id: notice.id }); if (!this.valid(ticket) || this.selection !== notice.id) return; const target = normalizeMessageTarget(resolved.target || resolved); if (!target) throw new Error(this.$t('messageCenter.targetUnavailable')); const opened = await this.openTarget(target, notice.id, payload); if (opened === false) throw new Error(this.$t('messageCenter.openFailed')) }
       catch (error) { if (this.valid(ticket)) { this.noticeError = error.message || this.$t('messageCenter.openFailed'); this.noticeNeedsProject = !!error.projectRequired } }
       finally { if (this.valid(ticket)) this.opening = false }
     },

@@ -23,18 +23,19 @@
 # 2026-12-18 dev-board#2509 复审 17：Office / WPS 任务窗格不再下发 create_assignment（三个宿主各 -1 个、-418 token）
 # 2026-12-18 dev-board#2509 走查 W1：create_assignment 描述加「照用户原话、不加后续步骤」等说明（下发交办工具的桌面宿主 +112），save_memory 描述去掉交办工具名、改成「没存成功不说已记下」（各宿主 -2）；工具数不变
 # 2026-12-19 dev-board#2557（Track B）：新增 tabular 类目（按关键词/list_tools 披露，不进核心集），只读的 tabular_list_tables / tabular_query_table 加入 ASK_READ_TOOLS（ask 档 +2 工具、+408 token）
-lowa-docx,neutral,35,8539
-lowa-docx,typical,44,11628
-lowa-docx,worst,37,8876
-lowa-xlsx,neutral,36,9290
-lowa-xlsx,typical,56,14558
-lowa-xlsx,worst,38,9627
-lowa-pptx,neutral,37,9828
-lowa-pptx,typical,42,11829
-lowa-pptx,worst,39,10165
-lowa-nofile,neutral,25,6200
-lowa-nofile,typical,29,7998
-lowa-nofile,worst,27,6537
+# 2026-12-20 dev-board#2509（Slice 2）：create_assignment 新增 DATE_APPROACHING 参数（targetDate/leadDays/targetLabel/sourceTaskId）与 outputMode（NEW_DRAFT/PROPOSE_REVISION）；下发交办工具的桌面宿主与 none 档各 +256 token，工具数不变，Office 与 ask 档不变
+lowa-docx,neutral,35,8795
+lowa-docx,typical,44,11884
+lowa-docx,worst,37,9132
+lowa-xlsx,neutral,36,9546
+lowa-xlsx,typical,56,14814
+lowa-xlsx,worst,38,9883
+lowa-pptx,neutral,37,10084
+lowa-pptx,typical,42,12085
+lowa-pptx,worst,39,10421
+lowa-nofile,neutral,25,6456
+lowa-nofile,typical,29,8254
+lowa-nofile,worst,27,6793
 office-word,neutral,29,6635
 office-word,typical,33,8433
 office-word,worst,31,6972
@@ -44,9 +45,9 @@ office-excel,worst,29,6807
 office-ppt,neutral,26,6227
 office-ppt,typical,30,8025
 office-ppt,worst,28,6564
-none,neutral,21,5332
-none,typical,25,7130
-none,worst,23,5669
+none,neutral,21,5588
+none,typical,25,7386
+none,worst,23,5925
 ask,neutral,11,1865
 ask,typical,11,1865
 ask,worst,11,1865

@@ -4,8 +4,13 @@ package com.checkba.service.assignment;
 
 import cn.hutool.json.JSONArray;
 import cn.hutool.json.JSONObject;
+import com.checkba.model.entity.AssistantAssignment;
+import com.checkba.model.entity.ProjectTask;
 import com.checkba.service.LangText;
 import com.checkba.service.ai.AskUserQuestion;
+
+import java.time.LocalDate;
+import java.util.function.Function;
 
 /**
  * create_assignment 的确认卡（dev-board#2509）。走现有确认闸：编排器在分发前拦下，出这张卡，
@@ -48,16 +53,92 @@ public final class AssignmentConfirmation {
         return CONFIRM_ZH.equals(label) || CONFIRM_ZH_HANT.equals(label) || CONFIRM_EN.equals(label);
     }
 
+    /**
+     * 确认卡弹出前的完整参数与日期校验（Slice 2 SF-5）：校验草稿合法性，并对 DATE_APPROACHING 校验
+     * 关联日程是否解析出有效目标日期且目标日期不早于今天。通过返回 null，不通过返回给模型看的纯语言说明。
+     */
+    public static String refusalProblem(String argsJson, Function<Long, ProjectTask> taskLookup, LocalDate today) {
+        String base = AssignmentDraft.problemWith(argsJson);
+        if (base != null) return base;
+        AssignmentDraft d = AssignmentDraft.fromArgsJson(argsJson);
+        if (!AssistantAssignment.DATE_APPROACHING.equals(d.triggerType())) return null;
+        LocalDate resolved = resolveTargetDate(d, taskLookup);
+        if (resolved == null) {
+            return LangText.of(
+                    "没有找到对应的项目日程，或该日程尚未设置日期，请先用 task_list 核实日期或直接指定目标日期。",
+                    "Could not find that project task or it has no due date. Check task_list or specify a target date.");
+        }
+        LocalDate refToday = today == null ? LocalDate.now() : today;
+        if (resolved.isBefore(refToday)) {
+            return LangText.of(
+                    "目标日期不能早于今天。",
+                    "The target date cannot be in the past.");
+        }
+        return null;
+    }
+
+    private static LocalDate resolveTargetDate(AssignmentDraft d, Function<Long, ProjectTask> taskLookup) {
+        LocalDate targetDate = d.targetDate();
+        if (AssistantAssignment.DATE_APPROACHING.equals(d.triggerType()) && d.sourceTaskId() != null && taskLookup != null) {
+            ProjectTask task = taskLookup.apply(d.sourceTaskId());
+            if (task != null && task.getDueDate() != null) targetDate = task.getDueDate();
+        }
+        return targetDate;
+    }
+
     /** 参数必须先过 {@link AssignmentDraft#validate()}；不合法的调用不出卡。 */
     public static AskUserQuestion question(String argsJson, String id, String capLabel) {
+        return question(argsJson, id, capLabel, null, LocalDate.now());
+    }
+
+    /** 同 {@link #question(String, String, String)}；关联项目日程时可传入查找函数以在确认卡上展示准确日期与名称。 */
+    public static AskUserQuestion question(String argsJson, String id, String capLabel,
+                                           Function<Long, ProjectTask> taskLookup) {
+        return question(argsJson, id, capLabel, taskLookup, LocalDate.now());
+    }
+
+    /** 同 {@link #question(String, String, String, Function)}，可注入参考日期以稳定校验与测试。 */
+    public static AskUserQuestion question(String argsJson, String id, String capLabel,
+                                           Function<Long, ProjectTask> taskLookup, LocalDate today) {
         AssignmentDraft d = AssignmentDraft.fromArgsJson(argsJson).validate();
-        String when = AssignmentTexts.when(d.triggerType(), d.frequency(), d.dayOfWeek(), d.timeOfDay());
+        LocalDate targetDate = d.targetDate();
+        String targetLabel = d.targetLabel();
+        if (AssistantAssignment.DATE_APPROACHING.equals(d.triggerType()) && d.sourceTaskId() != null && taskLookup != null) {
+            ProjectTask task = taskLookup.apply(d.sourceTaskId());
+            if (task != null) {
+                if (task.getDueDate() != null) targetDate = task.getDueDate();
+                if ((targetLabel == null || targetLabel.isBlank()) && task.getTitle() != null && !task.getTitle().isBlank()) {
+                    targetLabel = task.getTitle().strip();
+                }
+            }
+        }
+        if (AssistantAssignment.DATE_APPROACHING.equals(d.triggerType())) {
+            if (targetDate == null) {
+                throw new IllegalArgumentException(LangText.of(
+                        "没有找到对应的项目日程，或该日程尚未设置日期，请先用 task_list 核实日期或直接指定目标日期。",
+                        "Could not find that project task or it has no due date. Check task_list or specify a target date."));
+            }
+            LocalDate refToday = today == null ? LocalDate.now() : today;
+            if (targetDate.isBefore(refToday)) {
+                throw new IllegalArgumentException(LangText.of(
+                        "目标日期不能早于今天。",
+                        "The target date cannot be in the past."));
+            }
+        }
+        String when = AssignmentTexts.when(d.triggerType(), d.frequency(), d.dayOfWeek(), d.timeOfDay(),
+                targetDate, d.leadDays(), targetLabel);
         String what = shorten(d.instruction());
+        String safetyZh = d.isProposeRevision()
+                ? "以待审修订建议呈现，经你接受前不改原文件。"
+                : "结果存成新文件，不改原文件。";
+        String safetyEn = d.isProposeRevision()
+                ? "Proposed as pending tracked changes; your files are not changed until you accept."
+                : "Results are saved as new files; your files are not changed.";
         // 三行短句，统一标点并以不换行空格紧锁金额，避免在 $5.00 前孤立断行（dev-board#2509 Round-4 Bug #8）
         String q = LangText.of(
-                when + "：" + what + "。\n结果存成新文件，不改原文件。\n每月上限\u00A0" + capLabel + "，可在交办里修改。",
+                when + "：" + what + "。\n" + safetyZh + "\n每月上限\u00A0" + capLabel + "，可在交办里修改。",
                 "Standing instruction (" + lowerFirst(when) + "): " + what + ".\n"
-                        + "Results are saved as new files; your files are not changed.\n"
+                        + safetyEn + "\n"
                         + "Monthly cap\u00A0" + capLabel + ", editable in Standing Instructions.");
         JSONArray options = new JSONArray();
         options.add(new JSONObject().set("label", LangText.of(CONFIRM_ZH, CONFIRM_EN)).set("description", ""));

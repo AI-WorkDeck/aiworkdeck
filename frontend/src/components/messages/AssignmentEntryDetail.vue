@@ -29,6 +29,31 @@
           <span class="aed-file-name" dir="auto">{{ draftNameParts.stem }}<span v-if="draftNameParts.tail" class="aed-file-tail">{{ draftNameParts.tail }}</span></span>
           <span class="aed-file-open">{{ $t('assignments.entry.openDraft') }}<span class="aed-file-chevron rtl-flip" aria-hidden="true">›</span></span>
         </component>
+        <component :is="'button'" v-else-if="revisionProposal && revisionProposal.fileId" type="button" class="aed-file aed-revision-file" :disabled="opening" :title="revisionProposal.fileName || ''" @click="openRevisions(false)">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path v-for="(d, i) in docIcon" :key="i" :d="d" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          <span class="aed-file-name" dir="auto">
+            {{ revisionProposal.fileName || $t('assignments.entry.revisionDocument') }}
+            <span v-if="revisionEditCount > 0" class="aed-rev-count">{{ $t('assignments.entry.revisionCount', { count: revisionEditCount }, revisionEditCount) }}</span>
+          </span>
+          <span class="aed-file-open">{{ $t(hasRevisionProposal ? 'assignments.entry.openRevisions' : 'assignments.entry.openFile') }}<span class="aed-file-chevron rtl-flip" aria-hidden="true">›</span></span>
+        </component>
+        <section v-if="previewEdits.length" class="aed-revisions">
+          <p class="aed-remarks-label">{{ $t('assignments.entry.revisionPreviewLabel') }}</p>
+          <ul class="aed-rev-list">
+            <li v-for="(ed, idx) in previewEdits" :key="idx" class="aed-rev-item">
+              <div class="aed-rev-diff">
+                <span class="aed-rev-find">{{ trimEditText(ed.find) }}</span>
+                <span class="aed-rev-arrow rtl-flip" aria-hidden="true">→</span>
+                <span class="aed-rev-replace">{{ ed.replace ? trimEditText(ed.replace) : $t('assignments.entry.revisionDelete') }}</span>
+              </div>
+              <p v-if="ed.reason" class="aed-rev-reason">{{ trimEditText(ed.reason, 120) }}</p>
+            </li>
+          </ul>
+          <component :is="'button'" v-if="allEdits.length > 5" type="button" class="aed-link" @click="editsExpanded = !editsExpanded">
+            {{ editsExpanded ? $t('assignments.entry.remarksLess') : $t('assignments.entry.revisionShowAll', { count: allEdits.length }) }}
+          </component>
+        </section>
+        <p v-if="isStaleRevision" class="aed-note aed-stale-note">{{ $t('assignments.entry.revisionStaleNote') }}</p>
         <p v-if="entry.needs" class="aed-body aed-needs">{{ entry.needs }}</p>
       </template>
       <!-- 助理说明（dev-board#2509 / 复审 19 跟进 2）：模型在回报块 <remarks> 里写给律师看的简短提醒，不进文件；长了先收起，原地展开 -->
@@ -47,16 +72,16 @@
         <footer class="aed-footer">
           <component :is="'button'" v-for="action in actions" :key="action.key" type="button" class="aed-btn" :class="{ primary: action.primary }" :disabled="busy" @click="run(action.key)">{{ action.label }}</component>
         </footer>
-        <!-- 拍摄走查 s1 #22/#23：接受 / 忽略 各做什么 -->
-        <p v-if="actions.some(action => action.key === 'accept')" class="aed-note aed-decision-note">{{ $t('assignments.entry.decisionNote') }}</p>
+        <!-- 拍摄走查 s1 #22/#23 & Slice 2 SF-4：仅在有待审修订或草稿文件时说明流向；0 修订运行不误导 -->
+        <p v-if="actions.some(action => action.key === 'accept' || action.key === 'acceptRevision') && (hasPendingRevision || entry.outputFile)" class="aed-note aed-decision-note">{{ $t(hasPendingRevision ? 'assignments.entry.revisionDecisionNote' : 'assignments.entry.decisionNote') }}</p>
       </div>
       <p v-else-if="entry.decision === 'ACCEPTED'" class="aed-settled-cue" role="status">
         <span class="aed-settled-check" aria-hidden="true">✓</span>
-        <span>{{ $t('assignments.entry.acceptedCue') }}</span>
+        <span>{{ $t(hasRevisionProposal ? 'assignments.entry.revisionAcceptedCue' : (entry.outputFile ? 'assignments.entry.acceptedCue' : 'assignments.entry.accepted')) }}</span>
       </p>
       <div v-else-if="entry.decision === 'IGNORED' && entry.status !== 'FAILED' && !retried" class="aed-settled-cue is-ignored" role="status">
         <span>{{ $t('assignments.entry.ignored') }}</span>
-        <component :is="'button'" type="button" class="aed-undo-btn" :disabled="busy" @click="run('undo')">{{ $t('assignments.entry.undoIgnore') }}</component>
+        <component :is="'button'" v-if="!revisionProposal || !revisionProposal.id" type="button" class="aed-undo-btn" :disabled="busy" @click="run('undo')">{{ $t('assignments.entry.undoIgnore') }}</component>
       </div>
       <p v-if="actionError" class="aed-error" role="alert"><span>{{ actionError }}</span></p>
     </template>
@@ -95,7 +120,7 @@ export default {
     suppressAcceptToast: { type: Boolean, default: false },
   },
   emits: ['open-file', 'open-assignments', 'decided', 'loaded'],
-  data: () => ({ entry: null, loading: false, loadError: '', busy: false, actionError: '', retried: false, remarksOpen: false }),
+  data: () => ({ entry: null, loading: false, loadError: '', busy: false, actionError: '', retried: false, remarksOpen: false, editsExpanded: false }),
   computed: {
     docIcon() { return ICONS.doc },
     draftNameParts() {
@@ -103,6 +128,32 @@ export default {
       return typeof splitFilenameSuffix === 'function' ? splitFilenameSuffix(name) : { stem: String(name || ''), tail: '' }
     },
     t() { return this.$t.bind(this) },
+    revisionProposal() {
+      const rp = this.entry && this.entry.revisionProposal
+      return rp && typeof rp === 'object' ? rp : null
+    },
+    revisionEditCount() {
+      const rp = this.revisionProposal
+      if (!rp) return 0
+      const count = Number(rp.editCount)
+      return Number.isFinite(count) && count > 0 ? count : (Array.isArray(rp.edits) ? rp.edits.length : 0)
+    },
+    allEdits() {
+      const rp = this.revisionProposal
+      return rp && Array.isArray(rp.edits) ? rp.edits : []
+    },
+    previewEdits() {
+      return this.editsExpanded ? this.allEdits : this.allEdits.slice(0, 5)
+    },
+    hasRevisionProposal() {
+      return !!(this.revisionProposal && this.revisionProposal.id != null)
+    },
+    hasPendingRevision() {
+      return !!(this.hasRevisionProposal && this.revisionProposal.status === 'PENDING' && this.revisionEditCount > 0)
+    },
+    isStaleRevision() {
+      return !!(this.revisionProposal && this.revisionProposal.status === 'STALE')
+    },
     chip() {
       if (this.retried) return { text: this.$t('assignments.entry.retried'), tone: 'muted' }
       if (!this.entry) return { text: '', tone: 'muted' }
@@ -155,15 +206,30 @@ export default {
         if (LIST_FIRST.includes(code) && this.canOpenAssignments) return [{ key: 'list', label: this.$t('assignments.entry.openList'), primary: true }, ignore]
         return entry.canRetry ? [{ key: 'retry', label: this.$t('common.retry'), primary: true }, ignore] : [ignore]
       }
+      if (this.isStaleRevision) {
+        return [{ key: 'openRevisions', label: this.$t('assignments.entry.openRevisions') }, ignore]
+      }
+      if (this.hasPendingRevision) {
+        return [{ key: 'acceptRevision', label: this.$t('assignments.entry.accept'), primary: true }, ignore]
+      }
       return [{ key: 'accept', label: this.$t('assignments.entry.accept'), primary: true }, ignore]
     },
   },
   watch: {
-    'notice.id': { immediate: true, handler() { this.entry = null; this.retried = false; this.actionError = ''; this.load() } },
+    'notice.id': { immediate: true, handler() { this.entry = null; this.retried = false; this.editsExpanded = false; this.actionError = ''; this.load() } },
   },
   mounted() { this._alive = true },
   beforeUnmount() { this._alive = false; this._serial = (this._serial || 0) + 1 },
   methods: {
+    trimEditText(text, max = 72) {
+      const s = String(text == null ? '' : text).replace(/\s+/g, ' ').trim()
+      return s.length > max ? s.slice(0, max) + '…' : s
+    },
+    openRevisions(autoApply = false) {
+      const rp = this.revisionProposal
+      if (!rp || !rp.fileId) return
+      this.$emit('open-file', { fileId: rp.fileId, revisionId: rp.id, autoApply: !!autoApply })
+    },
     stoppedReadingKey(entry) {
       const reason = String(entry.stoppedReadingReason || '').toUpperCase()
       return reason === 'ROUNDS' ? 'assignments.entry.stoppedReadingRounds'
@@ -191,6 +257,8 @@ export default {
       if (!entry || this.busy) return
       if (key === 'topUp') { requireRecharge(); return }
       if (key === 'list') { this.$emit('open-assignments', entry.projectId ?? (this.notice.target && this.notice.target.projectId)); return }
+      if (key === 'openRevisions') { this.openRevisions(false); return }
+      if (key === 'acceptRevision') { this.openRevisions(true); return }
       this.busy = true; this.actionError = ''
       const before = entry.decision
       const decision = key === 'accept' ? 'ACCEPTED' : key === 'undo' ? 'PENDING' : 'IGNORED'
@@ -206,13 +274,16 @@ export default {
         }
         if (!this._alive) return
         if (key === 'accept' && !this.suppressAcceptToast && typeof uni !== 'undefined' && typeof uni.showToast === 'function') {
-          uni.showToast({ title: this.$t('assignments.entry.acceptedToast'), icon: 'none' })
+          uni.showToast({ title: this.$t(entry && entry.outputFile ? 'assignments.entry.acceptedToast' : 'assignments.entry.accepted'), icon: 'none' })
         }
         const payload = key === 'retry'
           ? { decision, retried: true }
           : (key === 'accept' ? { decision, hasOutputFile: !!(entry && entry.outputFile) } : { decision })
         this.$emit('decided', payload)
         uni.$emit('awd:message-center-changed')
+        if (key === 'ignore' && this.revisionProposal && this.revisionProposal.id != null) {
+          uni.$emit('awd:pending-revisions-changed', { projectId: entry.projectId })
+        }
       } catch (error) {
         if (!this._alive) return
         this.retried = false
@@ -249,6 +320,16 @@ export default {
 .aed-file-open { flex: none; display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-weight: 500; color: var(--awd-accent-text); white-space: nowrap; }
 .aed-file-chevron { display: inline-block; font-size: 14px; line-height: 1; }
 :global([dir="rtl"]) .aed-file-chevron { transform: scaleX(-1); }
+.aed-rev-count { display: inline-block; margin-inline-start: 6px; font-size: 11px; font-weight: 500; color: var(--awd-text-2); }
+.aed-revisions { margin: 12px 0 0; padding-block: 2px; padding-inline-start: 12px; padding-inline-end: 0; border-inline-start: 2px solid var(--awd-accent); }
+.aed-rev-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.aed-rev-item { font-size: 12px; line-height: 1.55; }
+.aed-rev-diff { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; overflow-wrap: anywhere; }
+.aed-rev-find { text-decoration: line-through; color: var(--awd-danger-text); }
+.aed-rev-arrow { color: var(--awd-text-3); }
+.aed-rev-replace { color: var(--awd-accent-text); font-weight: 500; }
+.aed-rev-reason { margin: 2px 0 0; font-size: 12px; color: var(--awd-text-2); overflow-wrap: anywhere; }
+.aed-stale-note { color: var(--awd-warning-text); }
 .aed-remarks { margin: 12px 0 0; padding-block: 2px; padding-inline-start: 12px; padding-inline-end: 0; border-inline-start: 2px solid var(--awd-border); background: transparent; border-radius: 0; }
 .aed-remarks-label { margin: 0; font-size: 12px; font-weight: 500; color: var(--awd-text-2); }
 .aed-remarks-text { margin: 3px 0 0; font-size: 13px; line-height: 1.6; color: var(--awd-text-2); white-space: pre-wrap; overflow-wrap: anywhere; }

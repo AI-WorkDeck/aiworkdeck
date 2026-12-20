@@ -21,7 +21,12 @@ class StandingRequestTest {
             "Every Friday at 5pm send me a status brief for this matter",
             "这个案子后面对方肯定还会陆续发材料过来，你帮我盯着，来了就先过一遍，把要点和风险列给我",
             "每天下午五点给我整理当天收到的材料",
-            "每周一上午出本案进展"})
+            "每周一上午出本案进展",
+            "开庭前 7 天备好材料清单",
+            "2027 年 1 月 15 日举证期限前 3 天核查证据",
+            "开庭前三天提醒我准备证据目录",
+            "新合同进来时，用修订模式标出违约金和管辖风险条款的修改建议",
+            "Remind me 7 days before the hearing to file the bundle"})
     void theStandingSentencesMatchAsTypedMessages(String text) {
         assertTrue(text.length() <= StandingRequest.MAX_TYPED_LENGTH, text);
         assertTrue(StandingRequest.matchesTypedMessage(text), text);
@@ -36,9 +41,8 @@ class StandingRequestTest {
             "我每天出门前都会看一眼邮件",
             "这份合同有什么风险？",
             "劳动合同约定解除需提前30天通知，员工提前7天走能扣工资吗？",
-            "开庭前三天提醒我准备证据目录",
-            "Remind me 7 days before the hearing to file the bundle"})
-    void ordinaryQuestionsPreferencesAndDateRemindersDoNotMatch(String text) {
+            "Does the lease require 30 days' notice before termination?"})
+    void ordinaryQuestionsAndPreferencesDoNotMatch(String text) {
         assertFalse(StandingRequest.matchesTypedMessage(text), text);
     }
 

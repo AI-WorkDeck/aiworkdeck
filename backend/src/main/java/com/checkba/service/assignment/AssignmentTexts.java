@@ -5,6 +5,10 @@ package com.checkba.service.assignment;
 import com.checkba.model.entity.AssistantAssignment;
 import com.checkba.service.LangText;
 
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
+
 /** 交办给律师看的文案（按当前界面语言）。一句一个意思，不讲内部机制。 */
 public final class AssignmentTexts {
     private AssignmentTexts() {}
@@ -45,6 +49,10 @@ public final class AssignmentTexts {
     public static final String CAP_LOW = "CAP_LOW";
     /** 失败代码（复审 18 R18-1）：读完文件后写稿那一轮没写出草稿（出错没完成，或完成了却没有正文）。不存文件、不暂停。 */
     public static final String DRAFT_NOT_WRITTEN = "DRAFT_NOT_WRITTEN";
+    /** Slice 2 失败代码：修订建议生成失败或原文匹配校验未通过，未生成待审修订、未改原文件。 */
+    public static final String REVISION_PROPOSAL_FAILED = "REVISION_PROPOSAL_FAILED";
+    /** Slice 2 失败代码：目标文件不是 Word 文档（.docx / .doc），不支持生成待审修订建议。 */
+    public static final String REVISION_UNSUPPORTED_FILE = "REVISION_UNSUPPORTED_FILE";
     /** 没读完的原因（回报 REST 字段 stoppedReadingReason）：单次花费上限。 */
     public static final String STOPPED_SPEND = "SPEND";
     /** 没读完的原因：步数（轮数兜底）到了上限。 */
@@ -54,6 +62,7 @@ public final class AssignmentTexts {
 
     private static final String[] DAYS_ZH = {"周一", "周二", "周三", "周四", "周五", "周六", "周日"};
     private static final String[] DAYS_EN = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
+    private static final DateTimeFormatter EN_DATE = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.ENGLISH);
 
     public static String sourceName() {
         return LangText.of("交办", "Standing instructions");
@@ -75,10 +84,50 @@ public final class AssignmentTexts {
         return LangText.of("已按交办处理，结果存成了新文件。", "Done as instructed. The result is saved as a new file.");
     }
 
+    /** 修订建议运行没有 entry 块时的「做了什么」。 */
+    public static String didRevisionFallback(int editCount) {
+        if (editCount <= 0) {
+            return LangText.of("已按交办审阅文档，未发现需要修改的条款，原文件未改动。",
+                    "Reviewed the document as instructed. No revisions were needed and the original file was not changed.");
+        }
+        return LangText.of("已生成 " + editCount + " 处待审修订建议，经你接受前原文件未改动。",
+                editCount == 1
+                        ? "Proposed 1 tracked-change revision. The original file is untouched until you accept."
+                        : "Proposed " + editCount + " tracked-change revisions. The original file is untouched until you accept.");
+    }
+
+    /** 本地人类可读日期（不用 ISO yyyy-MM-dd）：2027 年 1 月 15 日 / Jan 15, 2027。 */
+    public static String humanDate(LocalDate date) {
+        if (date == null) return "";
+        return LangText.of(
+                date.getYear() + " 年 " + date.getMonthValue() + " 月 " + date.getDayOfMonth() + " 日",
+                date.format(EN_DATE));
+    }
+
     /** 什么时候运行：「新文件进入本项目时」「每天 09:00」「每周三 09:00」。 */
     public static String when(String triggerType, String frequency, Integer dayOfWeek, String timeOfDay) {
+        return when(triggerType, frequency, dayOfWeek, timeOfDay, null, null, null);
+    }
+
+    /** 什么时候运行（支持 DATE_APPROACHING）：「2027 年 1 月 15 日举证期限前 3 天」「2027 年 1 月 15 日前 3 天」。 */
+    public static String when(String triggerType, String frequency, Integer dayOfWeek, String timeOfDay,
+                              LocalDate targetDate, Integer leadDays, String targetLabel) {
         if (AssistantAssignment.NEW_FILE.equals(triggerType)) {
             return LangText.of("新文件进入本项目时", "When a new file enters this project");
+        }
+        if (AssistantAssignment.DATE_APPROACHING.equals(triggerType)) {
+            String dateStr = humanDate(targetDate);
+            String label = targetLabel == null ? "" : targetLabel.strip();
+            int days = leadDays == null ? 0 : Math.max(0, leadDays);
+            if (days == 0) {
+                String zh = label.isEmpty() ? dateStr + "当天" : dateStr + label + "当天";
+                String en = label.isEmpty() ? "On " + dateStr : "On " + dateStr + " (" + label + ")";
+                return LangText.of(zh, en);
+            }
+            String zh = label.isEmpty() ? dateStr + "前 " + days + " 天" : dateStr + label + "前 " + days + " 天";
+            String enDays = days == 1 ? "1 day before " : days + " days before ";
+            String en = label.isEmpty() ? enDays + dateStr : enDays + dateStr + " (" + label + ")";
+            return LangText.of(zh, en);
         }
         if (AssistantAssignment.WEEKLY.equals(frequency) && dayOfWeek != null && dayOfWeek >= 1 && dayOfWeek <= 7) {
             return LangText.of("每" + DAYS_ZH[dayOfWeek - 1] + " " + timeOfDay,
@@ -88,7 +137,8 @@ public final class AssignmentTexts {
     }
 
     public static String when(AssistantAssignment a) {
-        return when(a.getTriggerType(), a.getFrequency(), a.getDayOfWeek(), a.getTimeOfDay());
+        return when(a.getTriggerType(), a.getFrequency(), a.getDayOfWeek(), a.getTimeOfDay(),
+                a.getTargetDate(), a.getLeadDays(), a.getTargetLabel());
     }
 
     /** 一次进来的新文件超过每次上限时，回报里补的那句（dev-board#2509 P1-2）：多出来的排在下一次运行。 */
@@ -138,6 +188,16 @@ public final class AssignmentTexts {
             case CAP_LOW -> LangText.of("本月剩余额度不够再跑一次，已暂停。调高上限后恢复。",
                     "Too little of this month's limit is left for another run, so it is paused. Raise the limit to resume.");
             case SAVE_FAILED -> LangText.of("结果没能存成文件。", "The result could not be saved as a file.");
+            case REVISION_UNSUPPORTED_FILE -> detail.isEmpty()
+                    ? LangText.of("修订建议仅支持 Word 文档（.docx / .doc），本次文件未生成修订建议，原文件未改动。",
+                            "Tracked-change proposals are only supported for Word documents (.docx / .doc). No proposal was created and the original file was not changed.")
+                    : LangText.of("“" + detail + "”不是 Word 文档，暂不支持生成修订建议，原文件未改动。",
+                            "\"" + detail + "\" is not a Word document, so no tracked-change proposal was created and the original file was not changed.");
+            case REVISION_PROPOSAL_FAILED -> detail.isEmpty()
+                    ? LangText.of("没能生成可精确匹配的修订建议，原文件未改动。",
+                            "Could not build an exact tracked-change proposal this time. The original file was not changed.")
+                    : LangText.of("没能生成修订建议（原文件未改动）：" + detail,
+                            "Could not create a tracked-change proposal (original file untouched): " + detail);
             case UNREADABLE -> LangText.of("没能读取“" + detail + "”，这份文件没有处理。",
                     "Could not read \"" + detail + "\", so this file was not processed.");
             case CAP_DURING_RUN -> LangText.of("本月上限在这次运行中到了，运行已停止，结果没有存成文件。调高上限后，这次的文件会再读一次。",
@@ -236,6 +296,8 @@ public final class AssignmentTexts {
             case COST_UNKNOWN -> LangText.of("本月花费暂时算不出", "This month's spending is not known yet");
             case TIMEOUT -> LangText.of("运行超时，已停止", "Timed out and stopped");
             case SAVE_FAILED -> LangText.of("结果没能存成文件", "The result could not be saved");
+            case REVISION_UNSUPPORTED_FILE -> LangText.of("文件格式不支持修订建议", "File format does not support revision proposals");
+            case REVISION_PROPOSAL_FAILED -> LangText.of("没能生成修订建议", "Could not create revision proposal");
             case START_FAILED -> LangText.of("这次没能开始", "This could not start");
             case NEEDS_INPUT -> LangText.of("AI 助手需要你回答一个问题", "The AI Assistant needs your answer");
             case ERROR -> LangText.of("这条交办出了问题，已暂停", "Something went wrong; paused");

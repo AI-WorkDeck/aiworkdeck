@@ -1130,6 +1130,9 @@ components:
         type: { type: string, nullable: true }
         files: { type: array, items: { $ref: '#/components/schemas/MobileAssignmentTriggerFile' } }
         scheduledFor: { type: string, nullable: true }
+        targetDate: { type: string, nullable: true }
+        leadDays: { type: integer, nullable: true }
+        targetLabel: { type: string, nullable: true }
         waiting: { type: integer }
     MobileAssignmentEntry:
       type: object

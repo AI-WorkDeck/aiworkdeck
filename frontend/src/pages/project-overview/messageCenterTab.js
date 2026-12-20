@@ -7,6 +7,7 @@ import { isGlobalPlugin } from '../../utils/pluginViews.js'
 import { ACCOUNT_CHANGED_EVENT } from '../../utils/requireAccount.js'
 import { errorText } from '@/utils/errorToast.js'
 import { getAssignmentEntry, listAssignments } from '../../services/assignments.js'
+import { requestRevisionFocus, loadPendingRevisions } from '../../utils/pendingRevisionStore.js'
 import { assignmentTriggerLabel, isFailedAssignmentNotice, isUnreadableAssignmentNotice, messageBadgeCount, takeNewAssignmentNotices } from '../../utils/assignmentNotice.js'
 import { showActionToast, dismissActionToasts } from '../../utils/toast.js'
 
@@ -443,7 +444,7 @@ export const messageCenterTabMethods = {
       if (identity === messageCenterIdentity()) uni.showToast({ title: errorText(error, this.$t('messageCenter.openFailed')), icon: 'none' })
     }
   },
-  async openMessageTarget(value, notificationId) {
+  async openMessageTarget(value, notificationId, options = null) {
     const target = normalizeMessageTarget(value)
     if (!target || !this.isActiveOverviewInstance()) throw new Error(this.$t('messageCenter.targetUnavailable'))
     const identity = messageCenterIdentity()
@@ -465,12 +466,20 @@ export const messageCenterTabMethods = {
       return true
     }
     if (target.kind === 'agent') { this.openConversationInPanel(target.conversationId); return true }
-    // dev-board#2509: a standing-instruction entry opens the file that run saved, through the same path as file links
+    // dev-board#2509: a standing-instruction entry opens either the saved draft or the document carrying pending revisions
     if (target.kind === 'assignment') {
       const entry = await getAssignmentEntry(target.recordId)
       if (!stillCurrent()) return false
-      const fileId = entry?.outputFile?.id
+      const fileId = (options && options.fileId) || entry?.outputFile?.id || entry?.revisionProposal?.fileId
       if (!fileId || String(entry.projectId) !== String(target.projectId)) throw new Error(this.$t('messageCenter.targetUnavailable'))
+      if (entry?.revisionProposal?.id || (options && options.revisionId)) {
+        requestRevisionFocus({
+          fileId,
+          revisionId: (options && options.revisionId) || entry.revisionProposal.id,
+          autoApply: !!(options && options.autoApply),
+        })
+        loadPendingRevisions(entry.projectId)
+      }
       await this.openFileLinkTarget({ fileId }, this.focusedPane || 'left')
       return true
     }

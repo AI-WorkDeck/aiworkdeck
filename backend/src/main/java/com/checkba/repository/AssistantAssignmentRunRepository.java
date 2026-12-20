@@ -75,6 +75,17 @@ public interface AssistantAssignmentRunRepository extends JpaRepository<Assistan
     /** 这条会话对应的运行（一次运行一个会话）。 */
     java.util.Optional<AssistantAssignmentRun> findFirstByConversationIdOrderByIdDesc(String conversationId);
 
+    /** Slice 2：按待审修订 ID 反查所属的交办运行（在编辑器内接受或拒绝修订时同步更新回报状态）。 */
+    java.util.Optional<AssistantAssignmentRun> findFirstByPendingRevisionIdOrderByIdDesc(Long pendingRevisionId);
+
+    boolean existsByAssignmentIdAndIdempotencyKeyAndStatus(Long assignmentId, String idempotencyKey, String status);
+
+    /** Slice 2 SF-1：查询同一交办、同一目标日期的全部尝试记录（含 baseKey 与 :rN 恢复尝试），按 id 倒序。 */
+    @Query("select r from AssistantAssignmentRun r where r.assignmentId=:assignmentId "
+            + "and (r.idempotencyKey=:baseKey or r.idempotencyKey like concat(:baseKey, ':r%')) order by r.id desc")
+    List<AssistantAssignmentRun> findDateTriggerAttempts(@Param("assignmentId") Long assignmentId,
+                                                         @Param("baseKey") String baseKey);
+
     /** 查找指定产出文件对应的待处理（PENDING）成功交办运行，供编辑器顶部决定条使用（Round-5 P1 #4c）。 */
     java.util.Optional<AssistantAssignmentRun> findFirstByProjectIdAndUserIdAndOutputFileIdAndStatusAndDecisionOrderByIdDesc(
             Long projectId, Long userId, Long outputFileId, String status, String decision);

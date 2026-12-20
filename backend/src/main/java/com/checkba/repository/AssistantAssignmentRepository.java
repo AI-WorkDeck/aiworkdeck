@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -26,6 +27,33 @@ public interface AssistantAssignmentRepository extends JpaRepository<AssistantAs
             + "where a.id=:id and a.state='ACTIVE' and a.nextFireAt=:due")
     int advanceSchedule(@Param("id") Long id, @Param("due") LocalDateTime due, @Param("next") LocalDateTime next,
                         @Param("now") LocalDateTime now);
+
+    /** 日期临近交办到点认领：清空 nextFireAt 防止再次触发，状态保持 ACTIVE 等运行收尾后再转 COMPLETED。 */
+    @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
+    @Query("update AssistantAssignment a set a.nextFireAt=null, a.updatedAt=:now, a.version=coalesce(a.version, 0) + 1 "
+            + "where a.id=:id and a.state='ACTIVE' and a.triggerType='DATE_APPROACHING' and a.nextFireAt=:due")
+    int claimDateTrigger(@Param("id") Long id, @Param("due") LocalDateTime due, @Param("now") LocalDateTime now);
+
+    /** 日期临近交办运行成功后转入 COMPLETED，不再重复触发。 */
+    @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
+    @Query("update AssistantAssignment a set a.state='COMPLETED', a.nextFireAt=null, a.updatedAt=:now, a.version=coalesce(a.version, 0) + 1 "
+            + "where a.id=:id and a.state='ACTIVE' and a.triggerType='DATE_APPROACHING' and a.nextFireAt is null")
+    int completeDateTriggerIfActive(@Param("id") Long id, @Param("now") LocalDateTime now);
+
+    /** 日期临近交办在关机期间已过目标日期（不再有意义）：直接转 COMPLETED，不入队运行。 */
+    @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
+    @Query("update AssistantAssignment a set a.state='COMPLETED', a.nextFireAt=null, a.updatedAt=:now, a.version=coalesce(a.version, 0) + 1 "
+            + "where a.id=:id and a.state='ACTIVE' and a.triggerType='DATE_APPROACHING' and a.nextFireAt=:due")
+    int completeExpiredDateTrigger(@Param("id") Long id, @Param("due") LocalDateTime due, @Param("now") LocalDateTime now);
+
+    /** 关联项目日程改期后同步目标日期与下次触发时间。 */
+    @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
+    @Query("update AssistantAssignment a set a.targetDate=:newTargetDate, a.targetLabel=:newTargetLabel, "
+            + "a.nextFireAt=:newNextFireAt, a.updatedAt=:now, a.version=coalesce(a.version, 0) + 1 "
+            + "where a.id=:id and a.state='ACTIVE' and a.triggerType='DATE_APPROACHING' and a.targetDate=:oldTargetDate")
+    int syncDateTriggerFromTask(@Param("id") Long id, @Param("oldTargetDate") LocalDate oldTargetDate,
+                                @Param("newTargetDate") LocalDate newTargetDate, @Param("newTargetLabel") String newTargetLabel,
+                                @Param("newNextFireAt") LocalDateTime newNextFireAt, @Param("now") LocalDateTime now);
 
     /**
      * 新文件水位前移（拍摄走查 F1 复审）：越过从旧水位起连续已了结的行，之后的扫描只取更新的行。
@@ -64,6 +92,13 @@ public interface AssistantAssignmentRepository extends JpaRepository<AssistantAs
     int resumeIfPausedFor(@Param("id") Long id, @Param("reason") String reason, @Param("next") LocalDateTime next,
                           @Param("now") LocalDateTime now);
 
+    /** 暂停中的日期临近交办在自动恢复时已过目标日期或已成功：直接转 COMPLETED，不留 nextFireAt=null 的僵尸 ACTIVE。 */
+    @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
+    @Query("update AssistantAssignment a set a.state='COMPLETED', a.pausedReason=null, a.pausedAt=null, "
+            + "a.nextFireAt=null, a.updatedAt=:now, a.version=coalesce(a.version, 0) + 1 "
+            + "where a.id=:id and a.state='PAUSED' and a.pausedReason=:reason and a.triggerType='DATE_APPROACHING'")
+    int completePausedDateTriggerIfFor(@Param("id") Long id, @Param("reason") String reason, @Param("now") LocalDateTime now);
+
     /** 律师删除：只改状态，不整行写回别的字段。 */
     @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
     @Query("update AssistantAssignment a set a.state='DELETED', a.nextFireAt=null, a.updatedAt=:now, a.version=coalesce(a.version, 0) + 1 where a.id=:id")
@@ -78,6 +113,8 @@ public interface AssistantAssignmentRepository extends JpaRepository<AssistantAs
     @Query("update AssistantAssignment a set a.instruction=:#{#x.instruction}, a.capCents=:#{#x.capCents}, "
             + "a.state=:#{#x.state}, a.pausedReason=:#{#x.pausedReason}, a.pausedAt=:#{#x.pausedAt}, "
             + "a.nextFireAt=:#{#x.nextFireAt}, a.activatedAt=:#{#x.activatedAt}, a.modelId=:#{#x.modelId}, "
+            + "a.targetDate=:#{#x.targetDate}, a.leadDays=:#{#x.leadDays}, a.targetLabel=:#{#x.targetLabel}, "
+            + "a.sourceTaskId=:#{#x.sourceTaskId}, a.outputMode=:#{#x.outputMode}, "
             + "a.failureCount=:#{#x.failureCount}, a.failureRetryAt=:#{#x.failureRetryAt}, a.updatedAt=:now, a.version=coalesce(a.version, 0) + 1 "
             + "where a.id=:#{#x.id} and a.state<>'DELETED' and coalesce(a.version, 0)=:expected")
     int saveIfUnchanged(@Param("x") AssistantAssignment changed, @Param("expected") long expectedVersion,

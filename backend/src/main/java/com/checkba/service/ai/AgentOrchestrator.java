@@ -137,10 +137,17 @@ public class AgentOrchestrator {
 
     /** 判断 AI 助手文件夹子树用（可空：测试）。 */
     private volatile com.checkba.repository.ProjectFileRepository assignmentFileRows;
+    /** 交办确认卡按日程 ID 查目标日期与名称用（可空：测试）。 */
+    private volatile com.checkba.repository.ProjectTaskRepository assignmentProjectTasks;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setAssignmentFileRows(com.checkba.repository.ProjectFileRepository rows) {
         this.assignmentFileRows = rows;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setAssignmentProjectTasks(com.checkba.repository.ProjectTaskRepository tasks) {
+        this.assignmentProjectTasks = tasks;
     }
 
     /** 交办运行里要读的文件不在这次运行的范围内时回给模型的话（白话，按运行语言，不带编号）。 */
@@ -4360,12 +4367,13 @@ public class AgentOrchestrator {
                     boolean replyTagCall = AgentTagProtocol.TAGS.contains(req.name()) && !toolRegistry.hasTool(req.name());
                     // 把交办当偏好存记忆（走查 W1）：这一步不是律师要的操作，不进过程卡与历史，只把那句话回喂模型；
                     // 交办确认卡（dev-board#2509 Round-2 P1）：提案尚未执行，不冒出「已执行 1 项操作 >」过程条
+                    String confirmRefusal = confirmationRefusal(req.name(), req.arguments(), projectId);
                     boolean assignmentProposalGate = com.checkba.service.assignment.AssignmentConfirmation.TOOL.equals(req.name())
                             && toolRegistry.requiresConfirmation(req.name())
                             && agentMode != AgentMode.ASK
                             && agentMode != AgentMode.PLAN
                             && !(noEditTurn(guard) && changesExistingFile(req.name(), req.arguments()))
-                            && confirmationRefusal(req.name(), req.arguments()) == null;
+                            && confirmRefusal == null;
                     boolean hiddenStep = replyTagCall || assignmentProposalGate || standingMemoryRefusal(guard, req.name(), req.arguments()) != null;
                     if (!hiddenStep) {
                         sendTextDelta(guard, String.format("<process name=\"%s\"><tool_code>%s(%s)</tool_code></process>",
@@ -4388,8 +4396,8 @@ public class AgentOrchestrator {
                     } else if (noEditTurn(guard) && changesExistingFile(req.name(), req.arguments())) {
                         result = NO_EDIT_TOOL_REFUSAL;
                         success = false;
-                    } else if (confirmationRefusal(req.name(), req.arguments()) != null) {
-                        result = confirmationRefusal(req.name(), req.arguments());
+                    } else if (confirmRefusal != null) {
+                        result = confirmRefusal;
                         success = false;
                     } else if ((confirmGate = confirmationGate(guard, req.name(), req.arguments(), projectId, userId)) != null) {
                         // 破坏性工具：不分发，先问用户（P2-1），答「执行」后下一轮按原参数重放
@@ -4612,8 +4620,8 @@ public class AgentOrchestrator {
                     } else if (noEditTurn(guard) && changesExistingFile(call.toolName(), call.argsJson())) {
                         result = NO_EDIT_TOOL_REFUSAL;
                         xmlToolSuccess = false;
-                    } else if (confirmationRefusal(call.toolName(), call.argsJson()) != null) {
-                        result = confirmationRefusal(call.toolName(), call.argsJson());
+                    } else if (confirmationRefusal(call.toolName(), call.argsJson(), projectId) != null) {
+                        result = confirmationRefusal(call.toolName(), call.argsJson(), projectId);
                         xmlToolSuccess = false;
                     } else if ((xmlConfirmGate = confirmationGate(guard, call.toolName(), call.argsJson(), projectId, userId)) != null) {
                         result = askUserProcessNote();
@@ -7519,7 +7527,10 @@ public class AgentOrchestrator {
         final Long confirmProject = project;
         AskUserQuestion question = assignment
                 ? com.checkba.service.assignment.AssignmentConfirmation.question(argsJson, AskUserQuestion.newId(),
-                        assignmentCost == null ? "$5.00" : assignmentCost.defaultCapLabel())
+                        assignmentCost == null ? "$5.00" : assignmentCost.defaultCapLabel(),
+                        taskId -> assignmentProjectTasks == null || confirmProject == null ? null
+                                : assignmentProjectTasks.findById(taskId)
+                                        .filter(t -> confirmProject.equals(t.getProjectId())).orElse(null))
                 : DestructiveConfirmation.question(name, argsJson, AskUserQuestion.newId(), toolName,
                 fileId -> projectFileService == null || confirmProject == null ? null
                         : projectFileService.findFile(fileId)
@@ -7536,12 +7547,29 @@ public class AgentOrchestrator {
     }
 
     /**
-     * 需要确认的工具，参数不合法时在闸前就拒（dev-board#2509 P1-1，失败即关）：不出卡、不分发，
+     * 需要确认的工具，参数不合法时在闸前就拒（dev-board#2509 P1-1 / Slice 2 SF-5，失败即关）：不出卡、不分发，
      * 把校验说明作为失败结果交回模型改参数重发。返回 null = 照常过闸。
      */
     static String confirmationRefusal(String toolName, String argsJson) {
         if (!com.checkba.service.assignment.AssignmentConfirmation.TOOL.equals(toolName)) return null;
-        String problem = com.checkba.service.assignment.AssignmentDraft.problemWith(argsJson);
+        String problem = com.checkba.service.assignment.AssignmentConfirmation.refusalProblem(
+                argsJson, null, java.time.LocalDate.now());
+        return problem == null ? null : "Error: " + problem + LangText.of(" 交办没有建立。", " Nothing was set up.");
+    }
+
+    /** 带项目上下文的闸前校验：解析同项目 sourceTaskId 并核对目标日期不为空且不早于今天，杜绝残缺或必败确认卡。 */
+    private String confirmationRefusal(String toolName, String argsJson, String projectId) {
+        if (!com.checkba.service.assignment.AssignmentConfirmation.TOOL.equals(toolName)) return null;
+        Long project;
+        try { project = projectId == null ? null : Long.valueOf(projectId.strip()); }
+        catch (NumberFormatException notNumeric) { project = null; }
+        final Long confirmProject = project;
+        java.util.function.Function<Long, com.checkba.model.entity.ProjectTask> lookup =
+                taskId -> assignmentProjectTasks == null || confirmProject == null ? null
+                        : assignmentProjectTasks.findById(taskId)
+                                .filter(t -> confirmProject.equals(t.getProjectId())).orElse(null);
+        String problem = com.checkba.service.assignment.AssignmentConfirmation.refusalProblem(
+                argsJson, lookup, java.time.LocalDate.now());
         return problem == null ? null : "Error: " + problem + LangText.of(" 交办没有建立。", " Nothing was set up.");
     }
 
@@ -7551,14 +7579,15 @@ public class AgentOrchestrator {
      */
     static String standingRequestNote() {
         return LangText.of(
-                "[系统提示] 用户这句话可能是交办。凡是要你以后每当某事发生、或按固定时间去做一件事的（例如每来新文件就出摘要、每周出一份进展），就是交办，不是偏好；"
-                        + "不要反问用户是交办还是偏好，弹出的确认卡就是给用户确认或取消的地方。是交办：先调用 create_assignment，调用之前不写任何文字——"
+                "[系统提示] 用户这句话可能是交办。凡是要你以后每当某事发生、按固定时间、或在开庭/截止等日期前若干天去做一件事的（例如每来新文件就出摘要或提修订建议、每周出一份进展、开庭前 7 天备好材料清单），就是交办，不是偏好；"
+                        + "不要反问用户是交办还是偏好，弹出的确认卡就是给用户确认或取消的地方。若是按项目已有日期（如开庭、举证期限）提前触发，先用 task_list 查出日期与事项 ID 再调用 create_assignment；若要求用修订模式提修改建议，设 outputMode=\"PROPOSE_REVISION\"。"
+                        + "是交办：先调用 create_assignment，调用之前不写任何文字——"
                         + "不复述要做什么，也不说「好的」「记下了」之类；弹出的确认卡就是这次的回复，要说的话等用户点了确认或取消之后再说。"
                         + "只有关于你怎么写、怎么称呼用户的习惯才是偏好，用 save_memory 保存。如果两者都不是，忽略这条提示，照常回答。",
-                "[System note] The user's message may be a standing instruction. Anything you are asked to do from now on whenever an event happens or at a repeating time "
-                        + "(for example summarise every new file, or report every week) is a standing instruction, not a preference; do not ask the user which it is, "
-                        + "because the confirmation card is where they confirm or cancel. "
-                        + "If it is: call create_assignment first, with no text before the call - do not describe what you will do and do not "
+                "[System note] The user's message may be a standing instruction. Anything you are asked to do from now on whenever an event happens, on a repeating schedule, or a set number of days before a date/deadline "
+                        + "(for example summarise or propose tracked-change revisions for every new file, report every week, or prepare a checklist 7 days before a hearing) is a standing instruction, not a preference; do not ask the user which it is, "
+                        + "because the confirmation card is where they confirm or cancel. If it references an existing matter date/deadline, check task_list first to get its date and task ID; if it asks for tracked-change revision suggestions, set outputMode=\"PROPOSE_REVISION\". "
+                        + "If it is a standing instruction: call create_assignment first, with no text before the call - do not describe what you will do and do not "
                         + "write \"OK\", \"noted\" or \"I'll…\"; the confirmation card that appears is the reply, and anything you need to say "
                         + "comes after the user confirms or cancels. Only a habit about how you write or address the user is a preference: save that with "
                         + "save_memory. If it is neither, ignore this note and answer normally.");

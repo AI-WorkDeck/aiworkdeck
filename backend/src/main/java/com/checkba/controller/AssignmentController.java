@@ -21,6 +21,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -90,7 +91,7 @@ public class AssignmentController {
         return ok(assignments.pendingEntryForFile(projectId, userId, fileId).orElse(null));
     }
 
-    /** body: {instruction?, capCents?, state?: ACTIVE | PAUSED} */
+    /** body: {instruction?, capCents?, state?: ACTIVE | PAUSED, targetDate?: yyyy-MM-dd, leadDays?: int, targetLabel?: string} */
     @PutMapping("/api/assignments/{id}")
     public ResponseEntity<Map<String, Object>> update(@PathVariable Long id, @RequestBody(required = false) Map<String, Object> body,
                                                       @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
@@ -99,7 +100,19 @@ public class AssignmentController {
         String instruction = b.get("instruction") instanceof String s ? s : null;
         Long capCents = toLong(b.get("capCents"));
         String state = b.get("state") instanceof String s ? s : null;
-        AssistantAssignment a = assignments.update(id, userId, instruction, capCents, state);
+        LocalDate targetDate = null;
+        if (b.containsKey("targetDate") && b.get("targetDate") != null) {
+            String raw = String.valueOf(b.get("targetDate")).strip();
+            if (!raw.isEmpty()) {
+                targetDate = AssignmentDraft.parseDate(raw);
+                if (targetDate == null) {
+                    throw new IllegalArgumentException(LangText.of("目标日期格式无效", "Invalid target date"));
+                }
+            }
+        }
+        Integer leadDays = toInteger(b.get("leadDays"));
+        String targetLabel = b.get("targetLabel") instanceof String s ? s : null;
+        AssistantAssignment a = assignments.update(id, userId, instruction, capCents, state, targetDate, leadDays, targetLabel);
         return ok(assignments.assignmentView(a));
     }
 
@@ -231,6 +244,22 @@ public class AssignmentController {
             return Long.parseLong(String.valueOf(v).strip());
         } catch (NumberFormatException e) {
             throw new IllegalArgumentException(LangText.of("每月上限无效", "Invalid monthly limit"));
+        }
+    }
+
+    private static Integer toInteger(Object v) {
+        if (v == null) return null;
+        if (v instanceof Number n) {
+            double d = n.doubleValue();
+            if (d != Math.rint(d)) throw new IllegalArgumentException(LangText.of("提前天数无效", "Invalid lead days"));
+            return n.intValue();
+        }
+        String s = String.valueOf(v).strip();
+        if (s.isEmpty()) return null;
+        try {
+            return Integer.valueOf(s);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(LangText.of("提前天数无效", "Invalid lead days"));
         }
     }
 }

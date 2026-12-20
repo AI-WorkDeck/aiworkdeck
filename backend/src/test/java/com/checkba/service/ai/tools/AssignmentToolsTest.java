@@ -41,7 +41,7 @@ class AssignmentToolsTest {
     @Test
     void refusedInsideAnAssignmentRun() {
         when(messages.conversationScopeOf("conv-a")).thenReturn("assignment");
-        String out = tools.create_assignment("t", "i", "NEW_FILE", null, null, null, 7L, "conv-a", 3L);
+        String out = tools.create_assignment("t", "i", "NEW_FILE", null, null, null, null, null, null, null, null, 7L, "conv-a", 3L);
         assertTrue(out.startsWith("Error:"), out);
         verify(service, never()).create(any(), any(), any(), any(), any(), any());
         verifyNoInteractions(sse);
@@ -49,7 +49,7 @@ class AssignmentToolsTest {
 
     @Test
     void aCallThatDidNotPassTheConfirmationCardCreatesNothing() {
-        String out = tools.create_assignment("新文件摘要", "先出摘要和风险清单", "NEW_FILE", null, null, null, 7L, "conv-1", 3L);
+        String out = tools.create_assignment("新文件摘要", "先出摘要和风险清单", "NEW_FILE", null, null, null, null, null, null, null, null, 7L, "conv-1", 3L);
         assertTrue(out.startsWith("Error:") && out.contains("确认卡"), out);
         verify(service, never()).create(any(), any(), any(), any(), any(), any());
         verifyNoInteractions(sse);
@@ -67,7 +67,7 @@ class AssignmentToolsTest {
         AssignmentConfirmation.approve("conv-2", "{\"title\":\"周报\",\"instruction\":\"出本案进展\","
                 + "\"triggerType\":\"SCHEDULE\",\"frequency\":\"WEEKLY\",\"dayOfWeek\":1,\"timeOfDay\":\"09:00\"}");
         // the bound parameters disagree (as Integer.parseInt("+3") would); the approved JSON wins
-        tools.create_assignment("别的", "别的", "SCHEDULE", "WEEKLY", 3, "10:00", 7L, "conv-2", 3L);
+        tools.create_assignment("别的", "别的", "SCHEDULE", "WEEKLY", 3, "10:00", null, null, null, null, null, 7L, "conv-2", 3L);
         org.mockito.ArgumentCaptor<com.checkba.service.assignment.AssignmentDraft> d =
                 org.mockito.ArgumentCaptor.forClass(com.checkba.service.assignment.AssignmentDraft.class);
         verify(service).create(d.capture(), eq(7L), eq(3L), eq("conv-2"), any(), any());
@@ -78,7 +78,7 @@ class AssignmentToolsTest {
     @Test
     void invalidArgumentsCreateNothing() {
         AssignmentConfirmation.approve("conv-1", "{\"title\":\"t\",\"instruction\":\"i\",\"triggerType\":\"DATE\"}");
-        String out = tools.create_assignment("t", "i", "DATE", null, null, null, 7L, "conv-1", 3L);
+        String out = tools.create_assignment("t", "i", "DATE", null, null, null, null, null, null, null, null, 7L, "conv-1", 3L);
         assertTrue(out.startsWith("Error:") && out.contains("没有建立"), out);
         verify(service, never()).create(any(), any(), any(), any(), any(), any());
         verifyNoInteractions(sse);
@@ -94,7 +94,7 @@ class AssignmentToolsTest {
         when(service.create(any(), eq(7L), eq(3L), eq("conv-1"), any(), any())).thenReturn(a);
 
         AssignmentConfirmation.approve("conv-1", "{\"title\":\"新文件摘要\",\"instruction\":\"先出摘要和风险清单\",\"triggerType\":\"NEW_FILE\"}");
-        String out = tools.create_assignment("新文件摘要", "先出摘要和风险清单", "NEW_FILE", null, null, null, 7L, "conv-1", 3L);
+        String out = tools.create_assignment("新文件摘要", "先出摘要和风险清单", "NEW_FILE", null, null, null, null, null, null, null, null, 7L, "conv-1", 3L);
 
         assertFalse(out.startsWith("Error"), out);
         assertTrue(out.contains("交办已设好：以后每有新文件进入本项目，我先出摘要和风险清单，存成新文件，并在右上角消息中心提醒你。"
@@ -125,7 +125,7 @@ class AssignmentToolsTest {
             when(projects.findById(7L)).thenReturn(java.util.Optional.of(project(type)));
             assertNotNull(tools.unavailableReason(7L, 3L, "conv-1"), type);
             AssignmentConfirmation.approve("conv-1", APPROVED);
-            String out = tools.create_assignment("新文件摘要", "先出摘要", "NEW_FILE", null, null, null, 7L, "conv-1", 3L);
+            String out = tools.create_assignment("新文件摘要", "先出摘要", "NEW_FILE", null, null, null, null, null, null, null, null, 7L, "conv-1", 3L);
             assertTrue(out.startsWith("Error:") && out.contains("项目"), type + " → " + out);
             assertNull(AssignmentConfirmation.takeApproved("conv-1"), "the approved card is used up");
         }
@@ -138,7 +138,7 @@ class AssignmentToolsTest {
     void refusedForAClientViewer() {
         when(service.canUse(7L, 5L)).thenReturn(false);
         AssignmentConfirmation.approve("conv-c", APPROVED);
-        String out = tools.create_assignment("新文件摘要", "先出摘要", "NEW_FILE", null, null, null, 7L, "conv-c", 5L);
+        String out = tools.create_assignment("新文件摘要", "先出摘要", "NEW_FILE", null, null, null, null, null, null, null, null, 7L, "conv-c", 5L);
         assertTrue(out.startsWith("Error:"), out);
         verify(service, never()).create(any(), any(), any(), any(), any(), any());
     }
@@ -208,10 +208,34 @@ class AssignmentToolsTest {
     void toolDescriptionForbidsInventingClientSide() throws Exception {
         var method = AssignmentTools.class.getMethod("create_assignment",
                 String.class, String.class, String.class, String.class, Integer.class, String.class,
+                String.class, Integer.class, String.class, Long.class, String.class,
                 Long.class, String.class, Long.class);
         dev.langchain4j.agent.tool.Tool toolAnn = method.getAnnotation(dev.langchain4j.agent.tool.Tool.class);
         assertNotNull(toolAnn);
         String desc = String.join(" ", toolAnn.value());
         assertTrue(desc.contains("不要替用户编造未说明的代理立场"), desc);
+        assertTrue(desc.contains("DATE_APPROACHING") && desc.contains("PROPOSE_REVISION"), desc);
+    }
+
+    @Test
+    void confirmationSentenceCoversDateApproachingAndProposeRevision() {
+        AssistantAssignment dateA = new AssistantAssignment();
+        dateA.setTriggerType(AssistantAssignment.DATE_APPROACHING);
+        dateA.setTargetDate(java.time.LocalDate.of(2027, 1, 15));
+        dateA.setLeadDays(3);
+        dateA.setTargetLabel("举证期限");
+        dateA.setInstruction("核查证据并准备清单");
+        String zhDate = AssignmentTools.confirmationSentence(dateA);
+        assertTrue(zhDate.contains("2027 年 1 月 15 日举证期限前 3 天"), zhDate);
+        assertFalse(zhDate.contains("2027-01-15"), zhDate);
+
+        AssistantAssignment revA = new AssistantAssignment();
+        revA.setTriggerType(AssistantAssignment.NEW_FILE);
+        revA.setOutputMode(AssistantAssignment.OUTPUT_PROPOSE_REVISION);
+        revA.setInstruction("用修订模式标出违约金和管辖风险条款的修改建议");
+        String zhRev = AssignmentTools.confirmationSentence(revA);
+        assertTrue(zhRev.contains("以待审修订建议呈现且在经你接受前不改原文件"), zhRev);
+        String enRev = com.checkba.service.AppLanguageScope.call("en-US", () -> AssignmentTools.confirmationSentence(revA));
+        assertTrue(enRev.contains("propose tracked-change revisions without modifying original files until you accept"), enRev);
     }
 }
