@@ -91,6 +91,7 @@
 
   function statusLabel(status) {
     if (status === 'verified') return t('panel.share.view.verified');
+    if (status === 'stale') return t('panel.share.view.stale');
     if (status === 'not_stated') return t('panel.v.none');
     return t('panel.share.view.draft');
   }
@@ -202,7 +203,10 @@
         line.push(val);
         if (state.data.share.includeQuotes && cell && Array.isArray(cell.quotes)) {
           cell.quotes.forEach((q) => {
-            src.push([r.documentName || '', c.title, val, q.page ? t('panel.src.page', { p: q.page }) : '', q.text || '']);
+            const whereParts = [];
+            if (q.sourceFile) whereParts.push(q.sourceFile);
+            if (q.page) whereParts.push(t('panel.src.page', { p: q.page }));
+            src.push([r.documentName || '', c.title, val, whereParts.join(' · '), q.text || '']);
           });
         }
       });
@@ -335,7 +339,8 @@
         },
         h('div', { class: 'sv-val' + (!cell || cell.status === 'not_stated' ? ' muted' : '') },
           h('span', { text: valText }),
-          cell && cell.status === 'verified' ? h('span', { class: 'sv-pill verified', text: statusLabel(cell.status) }) : null),
+          cell && cell.status === 'verified' ? h('span', { class: 'sv-pill verified', text: statusLabel(cell.status) }) : null,
+          cell && cell.status === 'stale' ? h('span', { class: 'sv-pill stale', text: statusLabel(cell.status) }) : null),
         cell && cell.reason ? h('div', { class: 'sv-reason', text: cell.reason }) : null);
         tr.appendChild(h('td', { class: isSel ? 'sel' : '' }, btn));
       });
@@ -353,7 +358,9 @@
       if (r && c) {
         const cell = (r.cells || {})[c.id];
         const dBody = [
-          h('div', { class: 'sv-drawer-val', text: displayValue(cell, c) }),
+          h('div', { class: 'sv-drawer-val' },
+            h('span', { text: displayValue(cell, c) }),
+            cell && cell.status === 'stale' ? h('span', { class: 'sv-pill stale', text: statusLabel(cell.status) }) : null),
           cell && cell.reason ? h('div', { class: 'sv-drawer-reason', text: cell.reason }) : null
         ];
         if (share.includeQuotes) {
@@ -361,8 +368,12 @@
           dBody.push(h('div', { class: 'sv-quote-h', text: quotes.length > 1 ? t('panel.side.srcN', { n: quotes.length }) : t('panel.side.src') }));
           if (!quotes.length) dBody.push(h('p', { class: 'sv-drawer-reason', text: t('panel.side.noQuote') }));
           quotes.forEach((q) => {
+            const whereParts = [];
+            if (q.sourceFile) whereParts.push(q.sourceFile);
+            if (q.page) whereParts.push(t('panel.src.page', { p: q.page }));
+            const whereText = whereParts.join(' · ');
             dBody.push(h('div', { class: 'sv-quote' },
-              q.page ? h('div', { class: 'sv-quote-where', text: t('panel.src.page', { p: q.page }) }) : null,
+              whereText ? h('div', { class: 'sv-quote-where', text: whereText }) : null,
               h('div', { text: q.text || '' })));
           });
         }

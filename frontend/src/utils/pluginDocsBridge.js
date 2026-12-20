@@ -187,8 +187,14 @@ export function createPluginDocsBridge({ pluginId, projectId, hasPermission, api
         if (!isId(params.tableId) || typeof params.instruction !== 'string' || !params.instruction.trim()) {
           return invalid(L('缺少 tableId 或 instruction', 'Missing tableId or instruction'))
         }
-        const { tableId, instruction, operation, colId, overrideLocked, language } = bodyOf(params)
-        return api.previewTabularBatch(pid, pr, tableId, { instruction, operation, colId, overrideLocked: !!overrideLocked, language })
+        if (!optNumber(params.startOffset) || !optNumber(params.maxRowsToInspect)) {
+          return invalid(L('startOffset 或 maxRowsToInspect 无效', 'Invalid startOffset or maxRowsToInspect'))
+        }
+        const { tableId, instruction, operation, colId, overrideLocked, language, startOffset, maxRowsToInspect } = bodyOf(params)
+        const payload = { instruction, operation, colId, overrideLocked: !!overrideLocked, language }
+        if (startOffset != null) payload.startOffset = startOffset
+        if (maxRowsToInspect != null) payload.maxRowsToInspect = maxRowsToInspect
+        return api.previewTabularBatch(pid, pr, tableId, payload)
       }
       case 'tabular.batchApply': {
         if (!isId(params.tableId) || !isId(params.previewId)) {
@@ -208,8 +214,16 @@ export function createPluginDocsBridge({ pluginId, projectId, hasPermission, api
         if (!isId(params.tableId)) {
           return invalid(L('缺少 tableId', 'Missing tableId'))
         }
-        const { tableId, scope, language, fileIds, folderPath, fileName, includeAiSummary } = bodyOf(params)
-        return api.generateTabularDdReport(pid, pr, tableId, { scope, language, fileIds, folderPath, fileName, includeAiSummary })
+        const {
+          tableId, scope, language, fileIds, folderPath, fileName, includeAiSummary,
+          clientPosture, transactionContext, materiality, cutoffDate
+        } = bodyOf(params)
+        const payload = { scope, language, fileIds, folderPath, fileName, includeAiSummary }
+        if (clientPosture != null) payload.clientPosture = clientPosture
+        if (transactionContext != null) payload.transactionContext = transactionContext
+        if (materiality != null) payload.materiality = materiality
+        if (cutoffDate != null) payload.cutoffDate = cutoffDate
+        return api.generateTabularDdReport(pid, pr, tableId, payload)
       }
       case 'ai.status':
         return api.getPluginAiStatus(pid)

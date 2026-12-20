@@ -12,7 +12,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 /**
- * 纯 Java OOXML 尽调报告 Word 生成器（dev-board#2557）。
+ * 纯 Java OOXML 尽调报告 Word 生成器（dev-board#2557, #2572）。
  *
  * <p>严格遵循中文法律文书排版规范（{@code rules/writing.md} &amp; {@code chinese-word-format-gate.md}）：
  * <ul>
@@ -20,7 +20,8 @@ import java.util.zip.ZipOutputStream;
  *   <li>主标题：16 磅粗体居中、无装饰横线、首行不缩进、与下段同页；</li>
  *   <li>小标题：12 磅粗体、与正文同字体、首行缩进 2 字符、与下段同页；</li>
  *   <li>表格：全网格 1.5 磅实线（{@code sz=12}）、10 磅字、段前段后 0.2 行、最小值 12 磅、无首行缩进、
- *       行不拆页（{@code cantSplit}）、首行重复表头（{@code tblHeader}）并配浅松绿底纹、垂直居中、数字右对齐；</li>
+ *       行不拆页（{@code cantSplit}）、首行重复表头（{@code tblHeader}）且表头段落强制 {@code keepNext} 与首行数据同页（杜绝页底孤立表头）、
+ *       浅松绿底纹、垂直居中、数字右对齐；</li>
  *   <li>表后紧接段落段前 18 磅，不插空段；页脚居中标准 {@code PAGE} 页码；</li>
  *   <li>彻底剥离 Markdown 残留标记（{@code **}、{@code ##}、{@code `}）与 XML 1.0 非法控制字符。</li>
  * </ul>
@@ -41,7 +42,11 @@ public final class TabularDdReportDocxBuilder {
 
     public record HeadingBlock(String text) implements Block {}
 
-    public record ParagraphBlock(String text) implements Block {}
+    public record ParagraphBlock(String text, boolean keepNext) implements Block {
+        public ParagraphBlock(String text) {
+            this(text, false);
+        }
+    }
 
     public record TableBlock(List<String> headers, List<List<String>> rows, List<Integer> relativeWidths, List<String> rowShades) implements Block {
         public TableBlock(List<String> headers, List<List<String>> rows, List<Integer> relativeWidths) {
@@ -114,11 +119,18 @@ public final class TabularDdReportDocxBuilder {
             } else if (block instanceof ParagraphBlock pb) {
                 String text = cleanPlainText(pb.text());
                 if (text.isEmpty()) continue;
-                // 多行拆成独立非空段落，绝不产生空段
-                for (String line : text.split("\n")) {
+                String[] lines = text.split("\n");
+                List<String> nonEmpty = new java.util.ArrayList<>();
+                for (String line : lines) {
                     String trimmed = line.trim();
-                    if (trimmed.isEmpty()) continue;
+                    if (!trimmed.isEmpty()) nonEmpty.add(trimmed);
+                }
+                for (int li = 0; li < nonEmpty.size(); li++) {
+                    String trimmed = nonEmpty.get(li);
                     sb.append("<w:p><w:pPr><w:pStyle w:val=\"Normal\"/>");
+                    if (pb.keepNext() && li == nonEmpty.size() - 1) {
+                        sb.append("<w:keepNext/>");
+                    }
                     if (afterTable) {
                         sb.append("<w:spacing w:before=\"360\" w:after=\"360\" w:line=\"320\" w:lineRule=\"atLeast\"/>");
                     }
@@ -150,6 +162,9 @@ public final class TabularDdReportDocxBuilder {
     private static String buildTableXml(TableBlock tb) {
         int colCount = tb.headers().size();
         int[] widths = computeColumnWidths(colCount, tb.relativeWidths());
+        List<List<String>> rows = tb.rows() == null ? List.of() : tb.rows();
+        boolean hasDataRows = !rows.isEmpty();
+
         StringBuilder sb = new StringBuilder(2048);
         sb.append("<w:tbl><w:tblPr>")
                 .append("<w:tblW w:w=\"").append(CONTENT_WIDTH_TWIPS).append("\" w:type=\"dxa\"/>")
@@ -174,17 +189,16 @@ public final class TabularDdReportDocxBuilder {
         }
         sb.append("</w:tblGrid>");
 
-        // Header row: tblHeader + cantSplit + Obsidian Pine subtle tint #E8EFEA
+        // Header row: tblHeader + cantSplit + keepNext on header cell paragraphs so header NEVER orphans at page bottom
         sb.append("<w:tr><w:trPr><w:tblHeader/><w:cantSplit/></w:trPr>");
         for (int i = 0; i < colCount; i++) {
             String h = cleanPlainText(tb.headers().get(i));
             if (h.isEmpty()) h = "-";
-            sb.append(cellXml(h, widths[i], true, "E8EFEA"));
+            sb.append(cellXml(h, widths[i], true, "E8EFEA", hasDataRows));
         }
         sb.append("</w:tr>");
 
         // Body rows
-        List<List<String>> rows = tb.rows() == null ? List.of() : tb.rows();
         for (int r = 0; r < rows.size(); r++) {
             List<String> row = rows.get(r);
             String shade = (tb.rowShades() != null && r < tb.rowShades().size()) ? tb.rowShades().get(r) : null;
@@ -195,7 +209,7 @@ public final class TabularDdReportDocxBuilder {
             for (int c = 0; c < colCount; c++) {
                 String val = (row != null && c < row.size()) ? cleanPlainText(row.get(c)) : "";
                 if (val.isEmpty()) val = "—";
-                sb.append(cellXml(val, widths[c], false, shade));
+                sb.append(cellXml(val, widths[c], false, shade, false));
             }
             sb.append("</w:tr>");
         }
@@ -203,7 +217,7 @@ public final class TabularDdReportDocxBuilder {
         return sb.toString();
     }
 
-    private static String cellXml(String text, int widthTwips, boolean header, String fillHex) {
+    private static String cellXml(String text, int widthTwips, boolean header, String fillHex, boolean keepNext) {
         String singleLine = text.replace('\n', ' ').trim();
         if (singleLine.isEmpty()) singleLine = "—";
         String align = header ? "center" : (PURE_NUMERIC.matcher(singleLine).matches() ? "right" : "left");
@@ -216,8 +230,11 @@ public final class TabularDdReportDocxBuilder {
         sb.append("<w:vAlign w:val=\"center\"/>")
                 .append("</w:tcPr>")
                 .append("<w:p><w:pPr>")
-                .append("<w:pStyle w:val=\"Normal\"/>")
-                .append("<w:spacing w:before=\"0\" w:after=\"0\" w:beforeLines=\"20\" w:afterLines=\"20\" w:line=\"240\" w:lineRule=\"atLeast\"/>")
+                .append("<w:pStyle w:val=\"Normal\"/>");
+        if (keepNext) {
+            sb.append("<w:keepNext/>");
+        }
+        sb.append("<w:spacing w:before=\"0\" w:after=\"0\" w:beforeLines=\"20\" w:afterLines=\"20\" w:line=\"240\" w:lineRule=\"atLeast\"/>")
                 .append("<w:ind w:firstLineChars=\"0\" w:firstLine=\"0\"/>")
                 .append("<w:jc w:val=\"").append(align).append("\"/>")
                 .append("</w:pPr>")

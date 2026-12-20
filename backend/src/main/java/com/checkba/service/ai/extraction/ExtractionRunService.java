@@ -1149,7 +1149,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                 groupStamp, spans, failedCls, failedDet);
     }
 
-    private static String compactStamp(String raw) {
+    public static String compactStamp(String raw) {
         if (raw == null || raw.isEmpty()) return null;
         if (raw.length() <= 64) return raw;
         try {

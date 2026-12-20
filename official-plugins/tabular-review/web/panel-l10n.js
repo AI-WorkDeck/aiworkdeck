@@ -622,7 +622,17 @@ window.AWD_TR_L10N = {
     "panel.audit.json": "سجل التدقيق الكامل (JSON)",
     "panel.audit.sheet": "سجل التدقيق",
     "panel.notify.COMMENT_MENTION": "تمت الإشارة إليك في تعليق",
-    "panel.notify.mention": "الإشارة إلى عضو في المشروع"
+    "panel.notify.mention": "الإشارة إلى عضو في المشروع",
+    "panel.ask.expand": "توسيع العرض",
+    "panel.ask.collapse": "العرض القياسي",
+    "panel.ask.partialCoverage": "تم فحص {s} / {n} صفاً؛ {u} صفاً غير مفحوص ({f} دفعات فاشلة)",
+    "panel.batch.scanSummary": "تم فحص {i} / {n} صفاً مرشحاً",
+    "panel.batch.scanWarning": "تنبيه: {f} صفاً فشل/غير معروف، و{u} غير مفحوص من أصل {n} مرشحاً",
+    "panel.batch.filterUnknown": "تعذّر تحليل {f} صفوف إضافية (الحالة غير معروفة؛ لم تُصنَّف مطابقة أو مستبعدة)",
+    "panel.ask.truncatedCells": "ملاحظة اقتطاع الخلايا: تم اختصار النصوص أو الأسباب أو الاقتباسات الطويلة في {c} خلية لملاءمة حدود السياق. انقر على المراجع لمراجعة النص الكامل.",
+    "panel.batch.nlActiveUnknown": "تصفية بالذكاء الاصطناعي: {n} مطابق ({u} فشل/غير معروف)",
+    "panel.batch.filterAppliedUnknown": "تم تطبيق التصفية: {n} مطابق ({u} فشل/غير معروف ولم تُعد غير مطابقة)",
+    "panel.share.view.stale": "تحتاج إعادة تشغيل"
   },
   "de-DE": {
     "panel.title": "Tabular review",
@@ -1244,7 +1254,17 @@ window.AWD_TR_L10N = {
     "panel.audit.json": "Vollständiges Auditprotokoll (JSON)",
     "panel.audit.sheet": "Auditprotokoll",
     "panel.notify.COMMENT_MENTION": "Sie wurden in einem Kommentar erwähnt",
-    "panel.notify.mention": "Projektmitglied erwähnen"
+    "panel.notify.mention": "Projektmitglied erwähnen",
+    "panel.ask.expand": "Breit aufklappen",
+    "panel.ask.collapse": "Standardbreite",
+    "panel.ask.partialCoverage": "{s} / {n} Zeilen geprüft; {u} Zeilen ungeprüft ({f} fehlgeschlagene Batches)",
+    "panel.batch.scanSummary": "{i} / {n} Kandidatenzeilen geprüft",
+    "panel.batch.scanWarning": "Hinweis: {f} Zeilen fehlgeschlagen/unbekannt, {u} ungeprüft von {n} Kandidaten",
+    "panel.batch.filterUnknown": "{f} weitere Zeilen konnten nicht geparst werden (Status unbekannt; weder Treffer noch ausgeschlossen)",
+    "panel.ask.truncatedCells": "Hinweis zur Zellenkürzung: In {c} Zelle(n) wurden lange Antworten, Begründungen oder Zitate gekürzt. Klicken Sie auf die Quellen für den Volltext.",
+    "panel.batch.nlActiveUnknown": "KI-Filter: {n} Treffer ({u} fehlgeschlagen/unbekannt)",
+    "panel.batch.filterAppliedUnknown": "Filter angewendet: {n} Treffer ({u} fehlgeschlagen/unbekannt, nicht als Ausschluss gewertet)",
+    "panel.share.view.stale": "Veraltet"
   },
   "el-GR": {
     "panel.title": "Πινακοποιημένος έλεγχος",
@@ -1866,7 +1886,17 @@ window.AWD_TR_L10N = {
     "panel.audit.json": "Πλήρες αρχείο ελέγχου (JSON)",
     "panel.audit.sheet": "Αρχείο ελέγχου",
     "panel.notify.COMMENT_MENTION": "Σας ανέφεραν σε σχόλιο",
-    "panel.notify.mention": "Αναφορά μέλους έργου"
+    "panel.notify.mention": "Αναφορά μέλους έργου",
+    "panel.ask.expand": "Ευρεία προβολή",
+    "panel.ask.collapse": "Τυπικό πλάτος",
+    "panel.ask.partialCoverage": "Ελέγχθηκαν {s} / {n} γραμμές· {u} γραμμές δεν ελέγχθηκαν ({f} αποτυχημένες δέσμες)",
+    "panel.batch.scanSummary": "Εξετάστηκαν {i} / {n} υποψήφιες γραμμές",
+    "panel.batch.scanWarning": "Προσοχή: {f} γραμμές απέτυχαν/άγνωστες, {u} μη ελεγμένες από {n} υποψήφιες",
+    "panel.batch.filterUnknown": "{f} επιπλέον γραμμές απέτυχαν στην ανάλυση (άγνωστη κατάσταση· ούτε αντιστοιχήθηκαν ούτε αποκλείστηκαν)",
+    "panel.ask.truncatedCells": "Σημείωση περικοπής κελιών: Σε {c} κελί(ά) περικόπηκαν μεγάλα κείμενα ή παραθέσεις λόγω ορίου πλαισίου. Πατήστε τις παραπομπές για το πλήρες κείμενο.",
+    "panel.batch.nlActiveUnknown": "Φίλτρο AI: {n} αντιστοιχίες ({u} αποτυχίες/άγνωστα)",
+    "panel.batch.filterAppliedUnknown": "Εφαρμόστηκε φίλτρο: {n} αντιστοιχίες ({u} αποτυχίες/άγνωστα, δεν θεωρούνται μη αντιστοιχίες)",
+    "panel.share.view.stale": "Παλαιωμένο"
   },
   "en-US": {
     "panel.title": "Tabular review",
@@ -2488,7 +2518,17 @@ window.AWD_TR_L10N = {
     "panel.audit.json": "Full audit log (JSON)",
     "panel.audit.sheet": "Audit log",
     "panel.notify.COMMENT_MENTION": "You were mentioned in a comment",
-    "panel.notify.mention": "Mention a project member"
+    "panel.notify.mention": "Mention a project member",
+    "panel.ask.expand": "Expand wide",
+    "panel.ask.collapse": "Standard width",
+    "panel.ask.partialCoverage": "Covered {s} / {n} rows; {u} rows uninspected ({f} failed batches)",
+    "panel.batch.scanSummary": "Inspected {i} / {n} candidate rows",
+    "panel.batch.scanWarning": "Warning: {f} rows failed/unknown, {u} uninspected out of {n} candidates",
+    "panel.batch.filterUnknown": "{f} additional rows failed to parse (status unknown; neither matched nor excluded)",
+    "panel.ask.truncatedCells": "Cell truncation note: {c} cell(s) had long answers, reasons, or quotes clipped to fit context limits. Click citations to inspect full text.",
+    "panel.batch.nlActiveUnknown": "AI filter: {n} matched ({u} failed/unknown)",
+    "panel.batch.filterAppliedUnknown": "Applied filter: {n} matched ({u} failed/unknown, not treated as non-matches)",
+    "panel.share.view.stale": "Stale"
   },
   "es-ES": {
     "panel.title": "Tabular review",
@@ -3110,7 +3150,17 @@ window.AWD_TR_L10N = {
     "panel.audit.json": "Registro de auditoría completo (JSON)",
     "panel.audit.sheet": "Registro de auditoría",
     "panel.notify.COMMENT_MENTION": "Te han mencionado en un comentario",
-    "panel.notify.mention": "Mencionar a un miembro del proyecto"
+    "panel.notify.mention": "Mencionar a un miembro del proyecto",
+    "panel.ask.expand": "Ampliar vista",
+    "panel.ask.collapse": "Ancho estándar",
+    "panel.ask.partialCoverage": "{s} / {n} filas revisadas; {u} filas sin revisar ({f} lotes fallidos)",
+    "panel.batch.scanSummary": "{i} / {n} filas candidatas revisadas",
+    "panel.batch.scanWarning": "Aviso: {f} filas fallidas/desconocidas, {u} sin revisar de {n} candidatas",
+    "panel.batch.filterUnknown": "{f} filas adicionales fallaron al analizarse (estado desconocido; ni incluidas ni excluidas)",
+    "panel.ask.truncatedCells": "Aviso de recorte de celdas: Se acortaron respuestas, motivos o citas largas en {c} celda(s) por límite de contexto. Haz clic en las citas para ver el texto completo.",
+    "panel.batch.nlActiveUnknown": "Filtro IA: {n} coincidencias ({u} fallidas/desconocidas)",
+    "panel.batch.filterAppliedUnknown": "Filtro aplicado: {n} coincidencias ({u} fallidas/desconocidas, no excluidas como no coincidentes)",
+    "panel.share.view.stale": "Desactualizado"
   },
   "fr-FR": {
     "panel.title": "Tabular review",
@@ -3732,7 +3782,17 @@ window.AWD_TR_L10N = {
     "panel.audit.json": "Journal d’audit complet (JSON)",
     "panel.audit.sheet": "Journal d’audit",
     "panel.notify.COMMENT_MENTION": "Vous avez été mentionné dans un commentaire",
-    "panel.notify.mention": "Mentionner un membre du projet"
+    "panel.notify.mention": "Mentionner un membre du projet",
+    "panel.ask.expand": "Agrandir",
+    "panel.ask.collapse": "Largeur standard",
+    "panel.ask.partialCoverage": "{s} / {n} lignes analysées ; {u} lignes non analysées ({f} lots en échec)",
+    "panel.batch.scanSummary": "{i} / {n} lignes candidates examinées",
+    "panel.batch.scanWarning": "Attention : {f} lignes en échec/inconnues, {u} non examinées sur {n} candidates",
+    "panel.batch.filterUnknown": "{f} autres lignes n'ont pas pu être analysées (statut inconnu ; ni incluses ni exclues)",
+    "panel.ask.truncatedCells": "Note de troncature : Les réponses, motifs ou citations longs de {c} cellule(s) ont été abrégés. Cliquez sur les références pour vérifier le texte intégral.",
+    "panel.batch.nlActiveUnknown": "Filtre IA : {n} correspondance(s) ({u} échec/inconnu)",
+    "panel.batch.filterAppliedUnknown": "Filtre appliqué : {n} correspondance(s) ({u} échec/inconnu, non classées comme non correspondantes)",
+    "panel.share.view.stale": "Obsolète"
   },
   "hi-IN": {
     "panel.title": "तालिका समीक्षा",
@@ -4354,7 +4414,17 @@ window.AWD_TR_L10N = {
     "panel.audit.json": "पूरा ऑडिट लॉग (JSON)",
     "panel.audit.sheet": "ऑडिट लॉग",
     "panel.notify.COMMENT_MENTION": "टिप्पणी में आपका उल्लेख किया गया है",
-    "panel.notify.mention": "परियोजना सदस्य का उल्लेख करें"
+    "panel.notify.mention": "परियोजना सदस्य का उल्लेख करें",
+    "panel.ask.expand": "चौड़ा विस्तार करें",
+    "panel.ask.collapse": "मानक चौड़ाई",
+    "panel.ask.partialCoverage": "{s} / {n} पंक्तियाँ जाँची गईं; {u} पंक्तियाँ अनजाँची ({f} विफल बैच)",
+    "panel.batch.scanSummary": "{i} / {n} संभावित पंक्तियाँ जाँची गईं",
+    "panel.batch.scanWarning": "चेतावनी: {n} में से {f} पंक्तियाँ विफल/अज्ञात, {u} अनजाँची",
+    "panel.batch.filterUnknown": "अतिरिक्त {f} पंक्तियाँ पार्स नहीं हो सकीं (स्थिति अज्ञात; न शामिल न बाहर)",
+    "panel.ask.truncatedCells": "सेल संक्षिप्तीकरण सूचना: संदर्भ सीमा के कारण {c} सेल के लंबे उत्तर, कारण या उद्धरण संक्षिप्त किए गए हैं। पूरा पाठ देखने के लिए उद्धरण पर क्लिक करें।",
+    "panel.batch.nlActiveUnknown": "AI फ़िल्टर: {n} मेल ({u} विफल/अज्ञात)",
+    "panel.batch.filterAppliedUnknown": "फ़िल्टर लागू: {n} मेल ({u} विफल/अज्ञात, इन्हें गैर-मेल नहीं माना गया)",
+    "panel.share.view.stale": "पुराना"
   },
   "id-ID": {
     "panel.title": "Tinjauan Tabel",
@@ -4976,7 +5046,17 @@ window.AWD_TR_L10N = {
     "panel.audit.json": "Log audit lengkap (JSON)",
     "panel.audit.sheet": "Log audit",
     "panel.notify.COMMENT_MENTION": "Anda disebut dalam komentar",
-    "panel.notify.mention": "Sebut anggota proyek"
+    "panel.notify.mention": "Sebut anggota proyek",
+    "panel.ask.expand": "Perlebar panel",
+    "panel.ask.collapse": "Lebar standar",
+    "panel.ask.partialCoverage": "Memeriksa {s} / {n} baris; {u} baris belum diperiksa ({f} batch gagal)",
+    "panel.batch.scanSummary": "Memeriksa {i} / {n} baris kandidat",
+    "panel.batch.scanWarning": "Peringatan: {f} baris gagal/tidak diketahui, {u} belum diperiksa dari {n} kandidat",
+    "panel.batch.filterUnknown": "{f} baris tambahan gagal diurai (status tidak diketahui; tidak dianggap cocok maupun tidak cocok)",
+    "panel.ask.truncatedCells": "Catatan pemotongan sel: Jawaban, alasan, atau kutipan panjang pada {c} sel dipersingkat agar sesuai batas konteks. Klik sitasi untuk memeriksa teks lengkap.",
+    "panel.batch.nlActiveUnknown": "Filter AI: {n} cocok ({u} gagal/tidak diketahui)",
+    "panel.batch.filterAppliedUnknown": "Filter diterapkan: {n} cocok ({u} gagal/tidak diketahui, tidak dianggap tidak cocok)",
+    "panel.share.view.stale": "Usang"
   },
   "it-IT": {
     "panel.title": "Tabular review",
@@ -5598,7 +5678,17 @@ window.AWD_TR_L10N = {
     "panel.audit.json": "Registro di controllo completo (JSON)",
     "panel.audit.sheet": "Registro di controllo",
     "panel.notify.COMMENT_MENTION": "Sei stato menzionato in un commento",
-    "panel.notify.mention": "Menziona un membro del progetto"
+    "panel.notify.mention": "Menziona un membro del progetto",
+    "panel.ask.expand": "Espandi larghezza",
+    "panel.ask.collapse": "Larghezza standard",
+    "panel.ask.partialCoverage": "{s} / {n} righe analizzate; {u} righe non analizzate ({f} lotti non riusciti)",
+    "panel.batch.scanSummary": "{i} / {n} righe candidate esaminate",
+    "panel.batch.scanWarning": "Avviso: {f} righe non riuscite/sconosciute, {u} non esaminate su {n} candidate",
+    "panel.batch.filterUnknown": "{f} ulteriori righe non sono state analizzate correttamente (stato sconosciuto; né incluse né escluse)",
+    "panel.ask.truncatedCells": "Nota sul troncamento delle celle: Risposte, motivazioni o citazioni lunghe in {c} cella/e sono state abbreviate. Clicca sulle citazioni per il testo completo.",
+    "panel.batch.nlActiveUnknown": "Filtro IA: {n} corrispondenze ({u} non riuscite/sconosciute)",
+    "panel.batch.filterAppliedUnknown": "Filtro applicato: {n} corrispondenze ({u} non riuscite/sconosciute, non trattate come escluse)",
+    "panel.share.view.stale": "Obsoleto"
   },
   "ja-JP": {
     "panel.title": "表審査",
@@ -6220,7 +6310,17 @@ window.AWD_TR_L10N = {
     "panel.audit.json": "完全な監査ログ（JSON）",
     "panel.audit.sheet": "監査ログ",
     "panel.notify.COMMENT_MENTION": "コメントでメンションされました",
-    "panel.notify.mention": "プロジェクトメンバーにメンション"
+    "panel.notify.mention": "プロジェクトメンバーにメンション",
+    "panel.ask.expand": "広く展開",
+    "panel.ask.collapse": "標準幅に戻す",
+    "panel.ask.partialCoverage": "{s} / {n} 行を走査済み、{u} 行が未走査（失敗バッチ {f} 件）",
+    "panel.batch.scanSummary": "{i} / {n} 候補行を検査済み",
+    "panel.batch.scanWarning": "注意：{f} 行が解析失敗／不明、{u} 行が未検査（全 {n} 候補行）",
+    "panel.batch.filterUnknown": "ほかに {f} 行が解析失敗のため状態不明です（一致・不一致のいずれにも含まれません）",
+    "panel.ask.truncatedCells": "長文省略の注記：{c} 件のセルで長い回答・理由・引用がコンテキスト上限により省略されました。全文は各引用をクリックしてご確認ください。",
+    "panel.batch.nlActiveUnknown": "AI 絞り込み：{n} 件一致（他 {u} 件は評価失敗/不明）",
+    "panel.batch.filterAppliedUnknown": "絞り込みを適用しました：{n} 件一致（他 {u} 件は評価失敗/不明のため不一致扱いにしていません）",
+    "panel.share.view.stale": "要再実行"
   },
   "ko-KR": {
     "panel.title": "표 검토",
@@ -6842,7 +6942,17 @@ window.AWD_TR_L10N = {
     "panel.audit.json": "전체 감사 로그(JSON)",
     "panel.audit.sheet": "감사 로그",
     "panel.notify.COMMENT_MENTION": "댓글에서 언급되었습니다",
-    "panel.notify.mention": "프로젝트 구성원 언급"
+    "panel.notify.mention": "프로젝트 구성원 언급",
+    "panel.ask.expand": "넓게 펼치기",
+    "panel.ask.collapse": "기본 너비",
+    "panel.ask.partialCoverage": "{s} / {n}행 검토 완료, {u}행 미검토(실패 배치 {f}건)",
+    "panel.batch.scanSummary": "후보 {i} / {n}행 검사 완료",
+    "panel.batch.scanWarning": "주의: {f}행 파싱 실패/알 수 없음, {u}행 미검사(총 {n}행 후보)",
+    "panel.batch.filterUnknown": "추가 {f}행은 파싱 실패로 상태를 알 수 없습니다(일치 또는 제외로 분류되지 않음)",
+    "panel.ask.truncatedCells": "셀 축약 안내: 컨텍스트 제한으로 인해 {c}개 셀의 긴 답변, 근거 또는 인용문이 축약되었습니다. 전체 내용은 각 인용을 클릭해 확인하세요.",
+    "panel.batch.nlActiveUnknown": "AI 필터: {n}건 일치 (평가 실패/미확인 {u}건)",
+    "panel.batch.filterAppliedUnknown": "필터 적용됨: {n}건 일치 (평가 실패/미확인 {u}건은 불일치로 간주하지 않음)",
+    "panel.share.view.stale": "재실행 필요"
   },
   "ms-MY": {
     "panel.title": "Semakan Berjadual",
@@ -7464,7 +7574,17 @@ window.AWD_TR_L10N = {
     "panel.audit.json": "Log audit penuh (JSON)",
     "panel.audit.sheet": "Log audit",
     "panel.notify.COMMENT_MENTION": "Anda disebut dalam komen",
-    "panel.notify.mention": "Sebut ahli projek"
+    "panel.notify.mention": "Sebut ahli projek",
+    "panel.ask.expand": "Luaskan panel",
+    "panel.ask.collapse": "Lebar standard",
+    "panel.ask.partialCoverage": "Menyemak {s} / {n} baris; {u} baris belum disemak ({f} kelompok gagal)",
+    "panel.batch.scanSummary": "Menyemak {i} / {n} baris calon",
+    "panel.batch.scanWarning": "Amaran: {f} baris gagal/tidak diketahui, {u} belum disemak daripada {n} calon",
+    "panel.batch.filterUnknown": "{f} baris tambahan gagal dihuraikan (status tidak diketahui; tidak dianggap sepadan atau dikecualikan)",
+    "panel.ask.truncatedCells": "Nota pemotongan sel: Jawapan, sebab atau petikan panjang bagi {c} sel dipendekkan mengikut had konteks. Klik petikan untuk menyemak teks penuh.",
+    "panel.batch.nlActiveUnknown": "Penapis AI: {n} sepadan ({u} gagal/tidak diketahui)",
+    "panel.batch.filterAppliedUnknown": "Penapis digunakan: {n} sepadan ({u} gagal/tidak diketahui, tidak dianggap tidak sepadan)",
+    "panel.share.view.stale": "Lapuk"
   },
   "nl-NL": {
     "panel.title": "Tabular review",
@@ -8086,7 +8206,17 @@ window.AWD_TR_L10N = {
     "panel.audit.json": "Volledig auditlogboek (JSON)",
     "panel.audit.sheet": "Auditlogboek",
     "panel.notify.COMMENT_MENTION": "U bent vermeld in een opmerking",
-    "panel.notify.mention": "Een projectlid vermelden"
+    "panel.notify.mention": "Een projectlid vermelden",
+    "panel.ask.expand": "Breed uitvouwen",
+    "panel.ask.collapse": "Standaardbreedte",
+    "panel.ask.partialCoverage": "{s} / {n} rijen gecontroleerd; {u} rijen niet gecontroleerd ({f} mislukte batches)",
+    "panel.batch.scanSummary": "{i} / {n} kandidaatrijen gecontroleerd",
+    "panel.batch.scanWarning": "Let op: {f} rijen mislukt/onbekend, {u} niet gecontroleerd van {n} kandidaten",
+    "panel.batch.filterUnknown": "{f} extra rijen konden niet worden geparseerd (status onbekend; noch geselecteerd noch uitgesloten)",
+    "panel.ask.truncatedCells": "Opmerking over celinkorting: Lange antwoorden, redenen of citaten in {c} cel(len) zijn ingekort. Klik op de verwijzingen om de volledige tekst te bekijken.",
+    "panel.batch.nlActiveUnknown": "AI-filter: {n} overeenkomsten ({u} mislukt/onbekend)",
+    "panel.batch.filterAppliedUnknown": "Filter toegepast: {n} overeenkomsten ({u} mislukt/onbekend, niet als uitgesloten gerekend)",
+    "panel.share.view.stale": "Verouderd"
   },
   "pt-BR": {
     "panel.title": "Tabular review",
@@ -8708,7 +8838,17 @@ window.AWD_TR_L10N = {
     "panel.audit.json": "Registro de auditoria completo (JSON)",
     "panel.audit.sheet": "Registro de auditoria",
     "panel.notify.COMMENT_MENTION": "Você foi mencionado em um comentário",
-    "panel.notify.mention": "Mencionar um membro do projeto"
+    "panel.notify.mention": "Mencionar um membro do projeto",
+    "panel.ask.expand": "Expandir largura",
+    "panel.ask.collapse": "Largura padrão",
+    "panel.ask.partialCoverage": "{s} / {n} linhas analisadas; {u} linhas não analisadas ({f} lotes com falha)",
+    "panel.batch.scanSummary": "{i} / {n} linhas candidatas inspecionadas",
+    "panel.batch.scanWarning": "Aviso: {f} linhas falharam/desconhecidas, {u} não inspecionadas de {n} candidatas",
+    "panel.batch.filterUnknown": "{f} linhas adicionais falharam na análise (status desconhecido; nem incluídas nem excluídas)",
+    "panel.ask.truncatedCells": "Aviso de corte de células: Respostas, justificativas ou citações longas em {c} célula(s) foram abreviadas pelo limite de contexto. Clique nas citações para ver o texto completo.",
+    "panel.batch.nlActiveUnknown": "Filtro IA: {n} correspondências ({u} com falha/desconhecidas)",
+    "panel.batch.filterAppliedUnknown": "Filtro aplicado: {n} correspondências ({u} com falha/desconhecidas, não tratadas como excluídas)",
+    "panel.share.view.stale": "Desatualizado"
   },
   "ru-RU": {
     "panel.title": "Табличная проверка",
@@ -9330,7 +9470,17 @@ window.AWD_TR_L10N = {
     "panel.audit.json": "Полный журнал аудита (JSON)",
     "panel.audit.sheet": "Журнал аудита",
     "panel.notify.COMMENT_MENTION": "Вас упомянули в комментарии",
-    "panel.notify.mention": "Упомянуть участника проекта"
+    "panel.notify.mention": "Упомянуть участника проекта",
+    "panel.ask.expand": "Расширить панель",
+    "panel.ask.collapse": "Обычная ширина",
+    "panel.ask.partialCoverage": "Проверено {s} / {n} строк; {u} строк не проверено (ошибок пакетов: {f})",
+    "panel.batch.scanSummary": "Проверено {i} / {n} строк-кандидатов",
+    "panel.batch.scanWarning": "Внимание: {f} строк не разобрано/неизвестно, {u} не проверено из {n} кандидатов",
+    "panel.batch.filterUnknown": "Ещё для {f} строк статус неизвестен из-за ошибки разбора (не отнесены ни к совпадениям, ни к исключениям)",
+    "panel.ask.truncatedCells": "Примечание о сокращении ячеек: Длинные ответы, обоснования или цитаты в {c} ячейке(ах) сокращены из-за лимита контекста. Нажмите на ссылки, чтобы просмотреть полный текст.",
+    "panel.batch.nlActiveUnknown": "ИИ-фильтр: {n} совпадений ({u} ошибок/неизвестно)",
+    "panel.batch.filterAppliedUnknown": "Фильтр применён: {n} совпадений ({u} ошибок/неизвестно, не считаются несовпавшими)",
+    "panel.share.view.stale": "Устарело"
   },
   "th-TH": {
     "panel.title": "การตรวจทานแบบตาราง",
@@ -9952,7 +10102,17 @@ window.AWD_TR_L10N = {
     "panel.audit.json": "บันทึกการตรวจสอบทั้งหมด (JSON)",
     "panel.audit.sheet": "บันทึกการตรวจสอบ",
     "panel.notify.COMMENT_MENTION": "คุณถูกกล่าวถึงในความคิดเห็น",
-    "panel.notify.mention": "กล่าวถึงสมาชิกโครงการ"
+    "panel.notify.mention": "กล่าวถึงสมาชิกโครงการ",
+    "panel.ask.expand": "ขยายกว้าง",
+    "panel.ask.collapse": "ความกว้างปกติ",
+    "panel.ask.partialCoverage": "ตรวจสอบแล้ว {s} / {n} แถว; ยังไม่ตรวจ {u} แถว (ชุดที่ล้มเหลว {f} ชุด)",
+    "panel.batch.scanSummary": "ตรวจสอบแล้ว {i} / {n} แถวเป้าหมาย",
+    "panel.batch.scanWarning": "คำเตือน: {f} แถวล้มเหลว/ไม่ทราบสถานะ และ {u} แถวยังไม่ตรวจ จากทั้งหมด {n} แถว",
+    "panel.batch.filterUnknown": "อีก {f} แถวไม่สามารถแยกวิเคราะห์ได้ (ไม่ทราบสถานะ ไม่จัดว่าตรงหรือไม่ตรงเงื่อนไข)",
+    "panel.ask.truncatedCells": "หมายเหตุการตัดทอนเซลล์: คำตอบ เหตุผล หรือข้อความอ้างอิงที่ยาวใน {c} เซลล์ถูกย่อตามขีดจำกัดบริบท คลิกที่การอ้างอิงเพื่อดูข้อความฉบับเต็ม",
+    "panel.batch.nlActiveUnknown": "ตัวกรอง AI: ตรงกัน {n} รายการ (ล้มเหลว/ไม่ทราบ {u} รายการ)",
+    "panel.batch.filterAppliedUnknown": "ใช้ตัวกรองแล้ว: ตรงกัน {n} รายการ (ล้มเหลว/ไม่ทราบ {u} รายการ โดยไม่ถือว่าไม่ตรงกัน)",
+    "panel.share.view.stale": "ล้าสมัย"
   },
   "tr-TR": {
     "panel.title": "Tablolu İnceleme",
@@ -10574,7 +10734,17 @@ window.AWD_TR_L10N = {
     "panel.audit.json": "Tam denetim günlüğü (JSON)",
     "panel.audit.sheet": "Denetim günlüğü",
     "panel.notify.COMMENT_MENTION": "Bir yorumda sizden bahsedildi",
-    "panel.notify.mention": "Proje üyesinden bahset"
+    "panel.notify.mention": "Proje üyesinden bahset",
+    "panel.ask.expand": "Genişlet",
+    "panel.ask.collapse": "Standart genişlik",
+    "panel.ask.partialCoverage": "{s} / {n} satır incelendi; {u} satır incelenmedi ({f} başarısız toplu işlem)",
+    "panel.batch.scanSummary": "{i} / {n} aday satır incelendi",
+    "panel.batch.scanWarning": "Uyarı: {n} adaydan {f} satır başarısız/bilinmiyor, {u} satır incelenmedi",
+    "panel.batch.filterUnknown": "Ek {f} satır ayrıştırılamadı (durum bilinmiyor; eşleşen veya hariç tutulan olarak işaretlenmedi)",
+    "panel.ask.truncatedCells": "Hücre kısaltma notu: Bağlam sınırı nedeniyle {c} hücredeki uzun yanıt, gerekçe veya alıntılar kısaltıldı. Tam metin için alıntılara tıklayın.",
+    "panel.batch.nlActiveUnknown": "Yapay zeka filtresi: {n} eşleşme ({u} başarısız/bilinmiyor)",
+    "panel.batch.filterAppliedUnknown": "Filtre uygulandı: {n} eşleşme ({u} başarısız/bilinmiyor, eşleşmiyor sayılmadı)",
+    "panel.share.view.stale": "Güncel değil"
   },
   "vi-VN": {
     "panel.title": "Rà soát dạng bảng",
@@ -11196,7 +11366,17 @@ window.AWD_TR_L10N = {
     "panel.audit.json": "Toàn bộ nhật ký kiểm toán (JSON)",
     "panel.audit.sheet": "Nhật ký kiểm toán",
     "panel.notify.COMMENT_MENTION": "Bạn được nhắc đến trong bình luận",
-    "panel.notify.mention": "Nhắc đến thành viên dự án"
+    "panel.notify.mention": "Nhắc đến thành viên dự án",
+    "panel.ask.expand": "Mở rộng khung",
+    "panel.ask.collapse": "Chiều rộng chuẩn",
+    "panel.ask.partialCoverage": "Đã quét {s} / {n} dòng; {u} dòng chưa quét ({f} lô lỗi)",
+    "panel.batch.scanSummary": "Đã kiểm tra {i} / {n} dòng ứng viên",
+    "panel.batch.scanWarning": "Cảnh báo: {f} dòng lỗi/không rõ, {u} dòng chưa kiểm tra trong tổng số {n} dòng",
+    "panel.batch.filterUnknown": "Còn {f} dòng lỗi phân tích nên chưa rõ trạng thái (không tính là khớp hay loại trừ)",
+    "panel.ask.truncatedCells": "Lưu ý rút gọn ô: Nội dung trả lời, lý do hoặc trích dẫn dài ở {c} ô đã được rút gọn do giới hạn ngữ cảnh. Nhấp vào trích dẫn để xem đầy đủ.",
+    "panel.batch.nlActiveUnknown": "Bộ lọc AI: {n} phù hợp ({u} lỗi/chưa xác định)",
+    "panel.batch.filterAppliedUnknown": "Đã áp dụng bộ lọc: {n} phù hợp ({u} lỗi/chưa xác định, không bị xem là không khớp)",
+    "panel.share.view.stale": "Cần chạy lại"
   },
   "zh-CN": {
     "panel.title": "表格审阅",
@@ -11818,7 +11998,17 @@ window.AWD_TR_L10N = {
     "panel.audit.json": "完整审计日志（JSON）",
     "panel.audit.sheet": "审计日志",
     "panel.notify.COMMENT_MENTION": "有人在评论中提及你",
-    "panel.notify.mention": "提及项目成员"
+    "panel.notify.mention": "提及项目成员",
+    "panel.ask.expand": "宽屏展开",
+    "panel.ask.collapse": "恢复侧栏宽度",
+    "panel.ask.partialCoverage": "已覆盖 {s} / {n} 行，未覆盖 {u} 行（失败批次 {f} 个）",
+    "panel.batch.scanSummary": "已检查 {i} / {n} 行候选",
+    "panel.batch.scanWarning": "注意：{f} 行解析失败/状态未知，{u} 行未检查（共 {n} 行候选）",
+    "panel.batch.filterUnknown": "另有 {f} 行因解析失败状态未知（未归入匹配或不匹配）",
+    "panel.ask.truncatedCells": "长文本截断提示：有 {c} 个单元格内容较长，问答上下文中已做摘要截断，如需核验完整原文请点击对应引用。",
+    "panel.batch.nlActiveUnknown": "AI 筛选：{n} 份匹配（另有 {u} 份评估失败/未知）",
+    "panel.batch.filterAppliedUnknown": "已应用筛选，当前显示 {n} 份匹配文件（另有 {u} 份评估失败/未知，未计入匹配）",
+    "panel.share.view.stale": "待重跑"
   },
   "zh-TW": {
     "panel.title": "表格審閱",
@@ -12440,6 +12630,16 @@ window.AWD_TR_L10N = {
     "panel.audit.json": "完整稽核記錄（JSON）",
     "panel.audit.sheet": "稽核記錄",
     "panel.notify.COMMENT_MENTION": "有人在留言中提及你",
-    "panel.notify.mention": "提及專案成員"
+    "panel.notify.mention": "提及專案成員",
+    "panel.ask.expand": "寬螢幕展開",
+    "panel.ask.collapse": "恢復側欄寬度",
+    "panel.ask.partialCoverage": "已涵蓋 {s} / {n} 列，未涵蓋 {u} 列（失敗批次 {f} 個）",
+    "panel.batch.scanSummary": "已檢查 {i} / {n} 列候選",
+    "panel.batch.scanWarning": "注意：{f} 列解析失敗／狀態未知，{u} 列未檢查（共 {n} 列候選）",
+    "panel.batch.filterUnknown": "另有 {f} 列因解析失敗而狀態未知（未歸入符合或不符合）",
+    "panel.ask.truncatedCells": "長文本截斷提示：有 {c} 個儲存格內容較長，問答上下文已做摘要截斷，如需核驗完整原文請點擊對應引用。",
+    "panel.batch.nlActiveUnknown": "AI 篩選：{n} 份符合（另有 {u} 份評估失敗/未知）",
+    "panel.batch.filterAppliedUnknown": "已套用篩選，目前顯示 {n} 份符合檔案（另有 {u} 份評估失敗/未知，未計入符合）",
+    "panel.share.view.stale": "待重跑"
   }
 };

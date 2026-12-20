@@ -621,5 +621,15 @@
   "panel.audit.json": "Tam denetim günlüğü (JSON)",
   "panel.audit.sheet": "Denetim günlüğü",
   "panel.notify.COMMENT_MENTION": "Bir yorumda sizden bahsedildi",
-  "panel.notify.mention": "Proje üyesinden bahset"
+  "panel.notify.mention": "Proje üyesinden bahset",
+  "panel.ask.expand": "Genişlet",
+  "panel.ask.collapse": "Standart genişlik",
+  "panel.ask.partialCoverage": "{s} / {n} satır incelendi; {u} satır incelenmedi ({f} başarısız toplu işlem)",
+  "panel.batch.scanSummary": "{i} / {n} aday satır incelendi",
+  "panel.batch.scanWarning": "Uyarı: {n} adaydan {f} satır başarısız/bilinmiyor, {u} satır incelenmedi",
+  "panel.batch.filterUnknown": "Ek {f} satır ayrıştırılamadı (durum bilinmiyor; eşleşen veya hariç tutulan olarak işaretlenmedi)",
+  "panel.ask.truncatedCells": "Hücre kısaltma notu: Bağlam sınırı nedeniyle {c} hücredeki uzun yanıt, gerekçe veya alıntılar kısaltıldı. Tam metin için alıntılara tıklayın.",
+  "panel.batch.nlActiveUnknown": "Yapay zeka filtresi: {n} eşleşme ({u} başarısız/bilinmiyor)",
+  "panel.batch.filterAppliedUnknown": "Filtre uygulandı: {n} eşleşme ({u} başarısız/bilinmiyor, eşleşmiyor sayılmadı)",
+  "panel.share.view.stale": "Güncel değil"
 }

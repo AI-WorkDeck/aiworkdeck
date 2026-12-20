@@ -870,12 +870,26 @@
     if (cc && M.isExplicitLocked(cc.info.rv)) { toast(t('panel.lock.lockedHint')); return; }
     if (canReview(cc) && !cc.info.locked) {
       const prev = cc.info.rv || {};
-      const next = Object.assign({}, prev, { state: 'confirmed', at: new Date().toISOString(), aiSeq: cc.info.cell.seq || 0, aiHash: M.answerHash(cc.info.cell), scopeSeq: cc.r.scopeSeq || 0 });
-      delete next.batchValue; delete next.batchShort; delete next.batchNote;
+      const hasBatch = prev.batchValue != null || prev.batchShort != null;
+      const next = Object.assign({}, prev, {
+        state: 'confirmed',
+        at: new Date().toISOString(),
+        aiSeq: cc.info.cell.seq || 0,
+        aiHash: M.answerHash(cc.info.cell),
+        scopeSeq: cc.r.scopeSeq || 0
+      });
+      if (hasBatch) {
+        // 冻结当前展示的批量归类结果及其来源，绝不清空 batchValue 回退到旧 AI 原抽取
+        if (cc.c.type === 'yesno' && prev.batchShort != null) next.confirmedShort = prev.batchShort;
+        if (prev.batchValue != null) next.confirmedValue = prev.batchValue;
+        next.confirmedFrom = 'batch';
+        if (prev.batch && prev.batch.batchId) next.confirmedBatchId = prev.batch.batchId;
+      }
       const tid = S.T && S.T.id;
-      const fileId = cc.r.fileId; const colId = cc.c.id; const valText = cc.info.d ? cc.info.d.text : '';
+      const fileId = cc.r.fileId; const colId = cc.c.id;
+      const persistedText = M.display(cc.info.cell, cc.c, next, t).text;
       writeRv(M.cellKey(fileId, colId), next).then((ok) => {
-        if (ok) recordAuditSafe(fileId, colId, 'LAWYER_CONFIRMED', null, valText, null, tid);
+        if (ok) recordAuditSafe(fileId, colId, 'LAWYER_CONFIRMED', null, persistedText, null, tid);
       });
     }
     if (advance) move(1, 0); else renderSide();
@@ -1055,10 +1069,24 @@
     const pv = S.batchPreview;
     if (!S.T || !pv || S.batchBusy) return;
     if (pv.operation === 'filter' && pv.filter) {
-      S.ui.nlFilter = { fileIds: pv.filter.matchingFileIds || [], summary: pv.filter.summary || pv.summary || '' };
+      const f = pv.filter;
+      const failedCount = f.failedCount || pv.failedCount || 0;
+      const uninspectedCount = f.uninspectedCount || pv.uninspectedCount || 0;
+      const failedRowIds = f.failedRowIds || pv.failedRowIds || [];
+      S.ui.nlFilter = {
+        fileIds: f.matchingFileIds || [],
+        summary: f.summary || pv.summary || '',
+        failedCount,
+        uninspectedCount,
+        failedRowIds,
+        totalCandidates: f.totalCandidates || pv.totalCandidates || 0
+      };
       S.batchPreview = null;
-      renderCount(); renderGridRows(); renderSide();
-      toast(t('panel.batch.filterApplied', { n: S.rows.length }));
+      renderGridRows(); renderCount(); renderSide();
+      const unknownCnt = failedCount + uninspectedCount;
+      toast(unknownCnt > 0
+        ? t('panel.batch.filterAppliedUnknown', { n: S.rows.length, u: unknownCnt })
+        : t('panel.batch.filterApplied', { n: S.rows.length }));
       return;
     }
     if (!pv.previewId) return;
@@ -2199,9 +2227,22 @@
           h('i', { class: 'fdot ' + k }), t('panel.flag.' + k) + ' ', h('b', { text: String(n.rf[k]) }), on ? ic('x', 'sm x') : null);
       }))
     ] : [];
+    const nlUnknown = S.ui.nlFilter ? ((S.ui.nlFilter.failedCount || 0) + (S.ui.nlFilter.uninspectedCount || 0)) : 0;
+    const nlLabel = nlUnknown > 0
+      ? t('panel.batch.nlActiveUnknown', { n: S.rows.length, u: nlUnknown })
+      : t('panel.batch.nlActive', { n: S.rows.length });
+    const nlTitle = S.ui.nlFilter
+      ? (nlUnknown > 0
+          ? (S.ui.nlFilter.summary ? S.ui.nlFilter.summary + ' · ' : '') + t('panel.batch.scanWarning', {
+              f: S.ui.nlFilter.failedCount || 0,
+              u: S.ui.nlFilter.uninspectedCount || 0,
+              n: S.ui.nlFilter.totalCandidates || 0
+            })
+          : (S.ui.nlFilter.summary || ''))
+      : '';
     const nlPill = S.ui.nlFilter ? [
-      h('span', { class: 'nl-pill', title: S.ui.nlFilter.summary || '' },
-        h('span', { text: t('panel.batch.nlActive', { n: S.rows.length }) }),
+      h('span', { class: 'nl-pill' + (nlUnknown > 0 ? ' warn' : ''), title: nlTitle, attrs: nlUnknown > 0 ? { 'data-unknown': String(nlUnknown) } : null },
+        h('span', { text: nlLabel }),
         h('button', { data: { act: 'clearNlFilter' }, title: t('panel.menu.clearFilter'), attrs: { 'aria-label': t('panel.menu.clearFilter') } }, ic('x', 'sm')))
     ] : [];
     box.append(
@@ -2482,7 +2523,8 @@
     else if (S.panel === 'add') parts = sideAdd();
     else if (S.panel === 'share') parts = sideShare();
     if (!parts) { S.panel = null; return; }
-    const side = h('aside', { class: 'side' + (sameView ? ' still' : ''), style: { '--side-w': S.panelW + 'px' }, attrs: { 'aria-label': parts.label || '' } },
+    const wideCls = (S.panel === 'ask' && S.askWide) ? ' side-wide' : '';
+    const side = h('aside', { class: 'side' + (sameView ? ' still' : '') + wideCls, style: { '--side-w': S.panelW + 'px' }, attrs: { 'aria-label': parts.label || '' } },
       h('div', { class: 'side-grip', data: { sidegrip: '1' } }),
       h('div', { class: 'side-head' }, parts.head),
       parts.tabs || null,
@@ -2994,14 +3036,42 @@
     return { head, body: [drlContent(false)], foot, label: t('panel.drl.title') };
   }
 
+  function compactCiteLabel(rawLabel) {
+    const full = String(rawLabel || '').trim();
+    const sepIdx = full.indexOf(' · ');
+    if (sepIdx < 0) {
+      return full.length > 28 ? full.slice(0, 26).trim() + '…' : full;
+    }
+    let fPart = full.slice(0, sepIdx).trim();
+    let cPart = full.slice(sepIdx + 3).trim();
+    const slash = Math.max(fPart.lastIndexOf('/'), fPart.lastIndexOf('\\'));
+    if (slash >= 0) fPart = fPart.slice(slash + 1).trim();
+    if (fPart.length > 22) {
+      const base = fPart.replace(/\.(docx?|pdf|xlsx?|pptx?|txt|md)$/i, '');
+      fPart = (base.length > 18 ? base.slice(0, 17).trim() + '…' : base);
+    }
+    if (cPart.length > 14) cPart = cPart.slice(0, 12).trim() + '…';
+    return fPart + ' · ' + cPart;
+  }
+
   function appendInlineWithCites(parent, str) {
     const RE = /\[\[cell:([A-Za-z0-9._-]{1,64}):(\d{1,20}):([A-Za-z0-9._-]{1,64})(?:\\?\|([^\]\r\n]{1,240}))?\]\]|\*\*([^*\r\n]{1,200})\*\*|`([^`\r\n]{1,120})`/g;
     let last = 0; let m;
     while ((m = RE.exec(str)) !== null) {
       if (m.index > last) parent.append(str.slice(last, m.index));
       if (m[1]) {
-        const label = (m[4] || (m[2] + ' · ' + m[3])).trim();
-        parent.append(h('button', { class: 'cite-pill', data: { cite: m[1] + '|' + m[2] + '|' + m[3] }, title: t('panel.ask.citeJump'), text: label }));
+        const fullLabel = (m[4] || (m[2] + ' · ' + m[3])).trim();
+        const shortLabel = compactCiteLabel(fullLabel);
+        const pf = S.files && S.files.get(String(m[2]));
+        const fullPath = pf && pf.path ? pf.path : '';
+        const tip = (fullPath && !fullLabel.includes(fullPath) ? fullPath + ' — ' : '')
+          + fullLabel + ' · ' + t('panel.ask.citeJump');
+        parent.append(h('button', {
+          class: 'cite-pill',
+          data: { cite: m[1] + '|' + m[2] + '|' + m[3] },
+          title: tip,
+          text: shortLabel
+        }));
       } else if (m[5]) {
         parent.append(h('strong', { text: m[5] }));
       } else if (m[6]) {
@@ -3099,7 +3169,18 @@
 
   function sideAsk() {
     const tab = S.askTab === 'batch' ? 'batch' : 'ask';
-    const head = [h('div', { class: 'tt' }, h('h3', { text: t('panel.ask.title') }), h('p', { text: S.T.name })), closeBtn()];
+    const wideLbl = S.askWide ? t('panel.ask.collapse') : t('panel.ask.expand');
+    const head = [
+      h('div', { class: 'tt' }, h('h3', { text: t('panel.ask.title') }), h('p', { text: S.T.name })),
+      h('button', {
+        class: 'btn xs ghost ask-wide-btn' + (S.askWide ? ' on' : ''),
+        data: { act: 'toggleAskWide' },
+        title: wideLbl,
+        attrs: { 'aria-pressed': String(!!S.askWide), 'aria-label': wideLbl },
+        text: wideLbl
+      }),
+      closeBtn()
+    ];
     const body = [];
     const foot = [];
     body.push(h('div', { class: 'ask-tabs', attrs: { role: 'tablist' } },
@@ -3122,8 +3203,27 @@
         const res = S.askResult;
         const cov = res.coverage || {};
         const unread = (cov.unreadableFiles || 0) + (cov.failedFiles || 0) + (cov.missingFiles || 0) + (cov.queuedFiles || 0);
+        const partialWarn = (res.truncatedRows > 0 || res.failedChunks > 0)
+          ? h('div', {
+              class: 'row-msg-side ask-warn',
+              text: t('panel.ask.partialCoverage', {
+                s: res.scannedRows != null ? res.scannedRows : (cov.totalFiles || 0),
+                n: res.totalRows != null ? res.totalRows : (cov.totalFiles || 0),
+                u: res.truncatedRows || 0,
+                f: res.failedChunks || 0
+              })
+            })
+          : null;
+        const cellTruncWarn = (res.truncatedCells > 0)
+          ? h('div', {
+              class: 'row-msg-side ask-warn',
+              text: t('panel.ask.truncatedCells', { c: res.truncatedCells })
+            })
+          : null;
         body.push(h('div', { class: 'ask-res' },
           h('div', { class: 'ask-cov', text: t('panel.ask.coverage', { r: cov.readableFiles || 0, n: cov.totalFiles || 0, u: unread }) }),
+          partialWarn,
+          cellTruncWarn,
           renderCitedAnswer(res.answer || '')));
       }
     } else {
@@ -3143,9 +3243,21 @@
       if (S.batchBusy && !S.batchPreview) body.push(h('div', { class: 'batch-box' }, h('span', { class: 'skel' }), h('span', { class: 'skel' })));
       if (S.batchPreview) {
         const pv = S.batchPreview;
+        const failedCnt = pv.failedCount || (pv.filter && pv.filter.failedCount) || 0;
+        const uninspectedCnt = pv.uninspectedCount || (pv.filter && pv.filter.uninspectedCount) || 0;
+        const totalCand = pv.totalCandidates || (pv.filter && pv.filter.totalCandidates) || 0;
+        const inspectedCnt = pv.inspectedCount || (pv.filter && pv.filter.inspectedCount) || 0;
+        const scanCov = totalCand > 0
+          ? h('div', { class: 'ask-cov', text: t('panel.batch.scanSummary', { i: inspectedCnt, n: totalCand }) })
+          : null;
+        const scanWarn = (failedCnt > 0 || uninspectedCnt > 0)
+          ? h('div', { class: 'row-msg-side batch-warn', text: t('panel.batch.scanWarning', { f: failedCnt, u: uninspectedCnt, n: totalCand }) })
+          : null;
         if (pv.operation === 'filter' && pv.filter) {
           body.push(h('div', { class: 'batch-box' },
             h('div', { class: 'batch-stat', text: t('panel.batch.filterPreview', { n: (pv.filter.matchingFileIds || []).length }) }),
+            scanCov,
+            failedCnt > 0 ? h('div', { class: 'row-msg-side batch-warn', text: t('panel.batch.filterUnknown', { f: failedCnt }) }) : scanWarn,
             pv.summary ? h('div', { class: 'ans-why', text: pv.summary }) : null,
             h('div', { class: 'ask-act-row' },
               h('button', { class: 'btn sm primary', data: { act: 'batchApply' }, text: t('panel.batch.applyFilter') }),
@@ -3159,6 +3271,8 @@
           const lockedSamples = (pv.skippedLockedSamples || []).slice(0, 6);
           body.push(h('div', { class: 'batch-box' },
             h('div', { class: 'batch-stat', text: t('panel.batch.willUpdate', { n: willUpdate, r: pv.affectedRows || 0 }) }),
+            scanCov,
+            scanWarn,
             pv.summary ? h('div', { class: 'ans-why', text: pv.summary }) : null,
             pv.skippedLockedCount > 0 ? h('div', { class: 'batch-skip', text: t('panel.batch.skippedLocked', { n: pv.skippedLockedCount }) }) : null,
             pv.skippedLockedCount > 0 ? h('label', { class: 'batch-chk' }, chk, h('span', { text: t('panel.batch.overrideOptIn') })) : null,
@@ -3846,13 +3960,14 @@
     if (d.revokeshare) { return revokeShareAction(d.revokeshare); }
     switch (d.act) {
       case 'ask': S.panel = S.panel === 'ask' ? null : 'ask'; renderTop(); return renderSide();
+      case 'toggleAskWide': S.askWide = !S.askWide; S.focusAfter = '[data-act="toggleAskWide"]'; return renderSide();
       case 'askRun': return submitAsk();
       case 'askHandoff': return sendAskToAssistant();
       case 'batchPreview': return submitBatchPreview();
       case 'batchApply': return applyBatchEdit();
       case 'batchUndo': return undoBatchEdit();
       case 'batchClear': S.batchPreview = null; S.batchOverride = false; return renderSide();
-      case 'clearNlFilter': S.ui.nlFilter = null; renderCount(); renderGridRows(); return;
+      case 'clearNlFilter': S.ui.nlFilter = null; renderGridRows(); renderCount(); return;
       case 'ddGenerate': return submitDdReport();
       case 'ddOpen': return openGeneratedReport(S.ddResult);
       case 'tables': return S.menu && S.menu.type === 'tables' ? closeMenu() : openMenu('tables', '[data-act="tables"]');
@@ -3898,15 +4013,39 @@
       case 'prevRow': return move(-1, 0);
       case 'nextRow': return move(1, 0);
       case 'confirm': return confirmCell(true);
-      case 'unconfirm': case 'restore': {
+      case 'unconfirm': {
         const cc = curCell();
         if (cc && M.isExplicitLocked(cc.info.rv)) { toast(t('panel.lock.lockedHint')); return; }
         if (cc) {
           const oldVal = cc.info.d ? cc.info.d.text : '';
           const prev = cc.info.rv || {};
           const next = Object.assign({}, prev);
-          delete next.state; delete next.short; delete next.value; delete next.note; delete next.aiHash;
-          delete next.batchValue; delete next.batchShort; delete next.batchNote;
+          // 取消确认仅解除确认状态，保留 AI 批量归类结果（batchValue/batchShort/batchNote/batch）与正交风险旗标
+          delete next.state; delete next.at; delete next.aiSeq; delete next.aiHash; delete next.scopeSeq;
+          delete next.confirmedValue; delete next.confirmedShort; delete next.confirmedFrom; delete next.confirmedBatchId;
+          const meaningful = next.flag || next.risk || next.locked
+            || next.batchValue != null || next.batchShort != null || next.batchNote != null || next.batch != null;
+          const preservedVal = next.batchValue != null ? String(next.batchValue)
+            : (next.batchShort != null ? t('panel.v.' + next.batchShort) : null);
+          const tid = S.T && S.T.id;
+          const fileId = cc.r.fileId; const colId = cc.c.id;
+          writeRv(M.cellKey(fileId, colId), meaningful ? next : null).then((ok) => {
+            if (ok) recordAuditSafe(fileId, colId, 'LAWYER_UNCONFIRMED', oldVal, preservedVal, null, tid);
+          });
+        }
+        return renderSide();
+      }
+      case 'restore': {
+        const cc = curCell();
+        if (cc && M.isExplicitLocked(cc.info.rv)) { toast(t('panel.lock.lockedHint')); return; }
+        if (cc) {
+          const oldVal = cc.info.d ? cc.info.d.text : '';
+          const prev = cc.info.rv || {};
+          const next = Object.assign({}, prev);
+          delete next.state; delete next.short; delete next.value; delete next.note; delete next.at;
+          delete next.aiSeq; delete next.aiHash; delete next.scopeSeq;
+          delete next.confirmedValue; delete next.confirmedShort; delete next.confirmedFrom; delete next.confirmedBatchId;
+          delete next.batchValue; delete next.batchShort; delete next.batchNote; delete next.batch;
           const meaningful = next.flag || next.risk || next.locked;
           const tid = S.T && S.T.id;
           const fileId = cc.r.fileId; const colId = cc.c.id;

@@ -14,6 +14,7 @@ import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.model.chat.ChatLanguageModel;
 import dev.langchain4j.model.output.Response;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -23,17 +24,19 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 对整张审阅表提问（Ask Over the Table，dev-board#2557）。
+ * 对整张审阅表提问（Ask Over the Table，dev-board#2557, #2572）。
  *
  * <p>核心契约：
  * <ol>
- *   <li>律师已修改/已确认的单元格始终作为最高权威，绝不退回旧 AI 答案；</li>
- *   <li>永远诚实带出可读 / 部分读取 / 未读 / 失败文件计数，绝不静默遗漏未读文件；</li>
- *   <li>大表（数百至数千行）先在 Java 侧做结构化统计与分块归约，不爆 token 上限；</li>
+ *   <li>律师已修改/有效确认的单元格始终作为最高权威，过期或失效确认绝不冒充当前已确认结论；</li>
+ *   <li>永远诚实带出可读 / 部分读取 / 未读 / 失败文件计数，以及实际扫描行数、未覆盖行数、失败批次数与截断格数；</li>
+ *   <li>大表（500–2,500 行）先在 Java 侧做确定性全表分布统计，再全量分块扫描并通过多层分级归并（hierarchical reduce）汇总，
+ *       绝不在 40,000 字符处静默 {@code break} 丢弃尾部行；</li>
  *   <li>所有格级引用 {@code [[cell:tableId:fileId:colId|Label]]} 在服务端逐一校验真实存在，
  *       过滤/剥离任何模型编造的行或列 ID。</li>
  * </ol>
@@ -42,12 +45,20 @@ import java.util.regex.Pattern;
 @Slf4j
 public class TabularAskService {
 
-    /** 单次上下文可容纳的紧凑表文本字符上限；超出则走分块归约。 */
+    /** 单次上下文可容纳的紧凑表文本字符上限；超出则走全量分块 + 分级归并。 */
     static final int SINGLE_PASS_MAX_CHARS = 36_000;
     /** 分块归约时每块字符上限。 */
     static final int CHUNK_MAX_CHARS = 28_000;
-    /** 分块归约最大块数，防止极端超大表无限耗尽额度。 */
-    static final int MAX_CHUNKS = 24;
+    /** 单轮归并输入字符上限；超出则自动多层分级归并，绝不静默丢弃后续块。 */
+    static final int REDUCE_MAX_CHARS = 40_000;
+    /** 最大分级归并层级，防极端输入无限循环。 */
+    static final int MAX_REDUCE_LEVELS = 4;
+    /** 默认支持全量扫描 2,500 行大表（安全上限 200 块；若仍超出必须如实披露精确未覆盖行数）。 */
+    static final int MAX_CHUNKS = 200;
+
+    static final int CELL_VALUE_MAX_CHARS = 360;
+    static final int CELL_REASON_MAX_CHARS = 220;
+    static final int CELL_QUOTE_MAX_CHARS = 180;
 
     /** 格级引用语法：[[cell:tableId:fileId:colId|显示名]] */
     public static final Pattern CELL_CITATION_PATTERN = Pattern.compile(
@@ -57,12 +68,34 @@ public class TabularAskService {
     private final ChatModelFactory chatModelFactory;
     private final TokenUsageService tokenUsageService;
 
+    private final int singlePassMaxChars;
+    private final int chunkMaxChars;
+    private final int reduceMaxChars;
+    private final int maxChunks;
+
+    @Autowired
     public TabularAskService(TabularTableReaderService reader,
                              ChatModelFactory chatModelFactory,
                              TokenUsageService tokenUsageService) {
+        this(reader, chatModelFactory, tokenUsageService,
+                SINGLE_PASS_MAX_CHARS, CHUNK_MAX_CHARS, REDUCE_MAX_CHARS, MAX_CHUNKS);
+    }
+
+    /** 供单元测试精确覆盖分块阈值、分层归并阈值与批处理上限的包内构造器。 */
+    TabularAskService(TabularTableReaderService reader,
+                      ChatModelFactory chatModelFactory,
+                      TokenUsageService tokenUsageService,
+                      int singlePassMaxChars,
+                      int chunkMaxChars,
+                      int reduceMaxChars,
+                      int maxChunks) {
         this.reader = reader;
         this.chatModelFactory = chatModelFactory;
         this.tokenUsageService = tokenUsageService;
+        this.singlePassMaxChars = Math.max(200, singlePassMaxChars);
+        this.chunkMaxChars = Math.max(200, chunkMaxChars);
+        this.reduceMaxChars = Math.max(400, reduceMaxChars);
+        this.maxChunks = Math.max(1, maxChunks);
     }
 
     public record ValidatedCitation(
@@ -96,8 +129,22 @@ public class TabularAskService {
             List<ValidatedCitation> citations,
             int strippedInvalidCitations,
             TabularTableSnapshot.CoverageAudit coverage,
-            int chunksUsed
+            int chunksUsed,
+            int totalRows,
+            int scannedRows,
+            int truncatedRows,
+            int failedChunks,
+            int truncatedCells,
+            int reduceRounds
     ) {
+        public AskResult(String tableId, String tableName, String answer, List<ValidatedCitation> citations,
+                         int strippedInvalidCitations, TabularTableSnapshot.CoverageAudit coverage, int chunksUsed) {
+            this(tableId, tableName, answer, citations, strippedInvalidCitations, coverage, chunksUsed,
+                    coverage == null ? 0 : coverage.totalActiveFiles(),
+                    coverage == null ? 0 : coverage.totalActiveFiles(),
+                    0, 0, 0, 0);
+        }
+
         public Map<String, Object> toMap() {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("tableId", tableId);
@@ -107,6 +154,12 @@ public class TabularAskService {
             m.put("strippedInvalidCitations", strippedInvalidCitations);
             m.put("coverage", coverage.toMap());
             m.put("chunksUsed", chunksUsed);
+            m.put("totalRows", totalRows);
+            m.put("scannedRows", scannedRows);
+            m.put("truncatedRows", truncatedRows);
+            m.put("failedChunks", failedChunks);
+            m.put("truncatedCells", truncatedCells);
+            m.put("reduceRounds", reduceRounds);
             return m;
         }
     }
@@ -125,7 +178,7 @@ public class TabularAskService {
     ) {}
 
     /**
-     * 对整张表进行自然语言问答（支持单次直答或大表分块归约），并对回答中的格级引用做服务端校验。
+     * 对整张表进行自然语言问答（支持单次直答或大表全量分块 + 多层分级归并），并对回答中的格级引用做服务端校验。
      */
     public AskResult ask(String pluginId, Long projectId, Long userId, String tableId,
                          String question, List<Long> scopedFileIds, String language) {
@@ -144,7 +197,8 @@ public class TabularAskService {
             String emptyMsg = english
                     ? "No matching rows were found in the selected scope for this table."
                     : "当前筛选范围内未找到匹配的活跃文件行，请调整筛选范围后再提问。";
-            return new AskResult(snap.tableId(), snap.tableName(), emptyMsg, List.of(), 0, snap.coverage(), 0);
+            return new AskResult(snap.tableId(), snap.tableName(), emptyMsg, List.of(), 0, snap.coverage(), 0,
+                    0, 0, 0, 0, 0, 0);
         }
 
         ChatLanguageModel model = resolveModel(userId);
@@ -154,61 +208,207 @@ public class TabularAskService {
         }
 
         String header = buildTableSummaryHeader(snap, rows, english);
-        List<String> rowBlocks = rows.stream().map(r -> serializeRowCompact(snap, r)).toList();
+        AtomicInteger truncatedCellsCounter = new AtomicInteger(0);
+        List<String> rowBlocks = rows.stream()
+                .map(r -> serializeRowCompact(snap, r, truncatedCellsCounter))
+                .toList();
+        int totalRows = rows.size();
         int totalChars = rowBlocks.stream().mapToInt(String::length).sum();
 
         String rawAnswer;
-        int chunksUsed;
-        int truncatedRows = 0;
-        if (totalChars <= SINGLE_PASS_MAX_CHARS) {
-            chunksUsed = 1;
+        int chunksActuallyProcessed = 0;
+        int scannedRows = 0;
+        int failedChunks = 0;
+        int reduceRounds = 0;
+
+        boolean reduceOverflowed = false;
+        if (totalChars <= singlePassMaxChars) {
+            chunksActuallyProcessed = 1;
+            scannedRows = totalRows;
             String prompt = header + "\n\n" + String.join("\n", rowBlocks) + "\n\n"
                     + (english ? "User question: " : "用户问题：") + trimmedQ;
             rawAnswer = callModel(model, userId, projectId, buildAskSystemPrompt(snap.tableId(), english), prompt);
         } else {
-            List<List<String>> chunks = partitionByChars(rowBlocks, CHUNK_MAX_CHARS, MAX_CHUNKS);
-            int coveredRows = chunks.stream().mapToInt(List::size).sum();
-            truncatedRows = Math.max(0, rowBlocks.size() - coveredRows);
-            chunksUsed = chunks.size();
+            List<List<String>> chunks = partitionByChars(rowBlocks, chunkMaxChars, maxChunks);
             List<String> chunkNotes = new ArrayList<>();
-            int notesChars = 0;
-            final int maxReduceNotesChars = 40_000;
             String mapSystem = buildChunkMapSystemPrompt(snap.tableId(), english);
+
             for (int i = 0; i < chunks.size(); i++) {
+                List<String> chunk = chunks.get(i);
                 String chunkPrompt = header
                         + "\n[Batch " + (i + 1) + "/" + chunks.size() + "]\n"
-                        + String.join("\n", chunks.get(i))
+                        + String.join("\n", chunk)
                         + "\n\nQuestion: " + trimmedQ;
-                String note = callModel(model, userId, projectId, mapSystem, chunkPrompt);
-                if (note != null && !note.isBlank() && !note.trim().equalsIgnoreCase("NONE")) {
-                    String piece = "[Batch " + (i + 1) + "/" + chunks.size() + "]\n" + note.trim();
-                    if (notesChars + piece.length() > maxReduceNotesChars) {
-                        int remain = maxReduceNotesChars - notesChars;
-                        if (remain > 200) chunkNotes.add(piece.substring(0, remain) + "…");
-                        break;
+                try {
+                    String note = callModel(model, userId, projectId, mapSystem, chunkPrompt);
+                    if (note == null || note.isBlank()) {
+                        failedChunks++;
+                        log.warn("Tabular ask chunk {}/{} returned empty response for table {}", i + 1, chunks.size(), tableId);
+                        continue;
                     }
-                    chunkNotes.add(piece);
-                    notesChars += piece.length() + 2;
+                    chunksActuallyProcessed++;
+                    scannedRows += chunk.size();
+                    if (!note.trim().equalsIgnoreCase("NONE")) {
+                        chunkNotes.add("[Batch " + (i + 1) + "/" + chunks.size() + "]\n" + note.trim());
+                    }
+                } catch (RuntimeException e) {
+                    failedChunks++;
+                    log.warn("Tabular ask chunk {}/{} failed for table {}: {}", i + 1, chunks.size(), tableId, e.getMessage());
                 }
             }
+
+            if (chunksActuallyProcessed == 0 && failedChunks > 0) {
+                throw new PluginBridgeException("ai_unavailable", LangText.of(
+                        "整表问答全部分批调用均失败，请稍后重试",
+                        "All batches failed during table ask; please retry shortly."));
+            }
+
+            ReduceOutcome reduced = hierarchicalReduce(model, userId, projectId, snap.tableId(),
+                    header, trimmedQ, chunkNotes, english);
+            reduceRounds = reduced.rounds();
+            failedChunks += reduced.failedReduceCalls();
+            reduceOverflowed = reduced.overflowed();
             String reducePrompt = header + "\n\n"
-                    + (chunkNotes.isEmpty()
-                        ? (english ? "No matching rows were found across any batch." : "各分批中均未发现符合条件的记录。")
-                        : String.join("\n\n", chunkNotes))
+                    + (reduced.notes().isEmpty()
+                        ? (english ? "No matching rows were found across any inspected batch." : "已扫描的各分批中均未发现符合条件的记录。")
+                        : String.join("\n\n", reduced.notes()))
                     + "\n\n" + (english ? "User question: " : "用户问题：") + trimmedQ;
             rawAnswer = callModel(model, userId, projectId, buildAskSystemPrompt(snap.tableId(), english), reducePrompt);
         }
 
+        int truncatedRows = Math.max(0, totalRows - scannedRows);
+        int truncatedCells = truncatedCellsCounter.get();
+
         ValidationOutput validated = validateAndCanonicalizeCitations(rawAnswer, snap);
         String finalAnswer = appendCoverageDisclosureIfNeeded(validated.text(), snap.coverage(), english);
-        if (truncatedRows > 0) {
+        if (truncatedRows > 0 || failedChunks > 0 || reduceOverflowed) {
             String truncNote = english
-                    ? String.format(Locale.ROOT, "\n\n> Scope limit note: %d additional rows exceeded the single-query batch ceiling and were not inspected; narrow filters or query by folder/column for full coverage.", truncatedRows)
-                    : String.format(Locale.ROOT, "\n\n> 规模提示：另有 %d 行超出单次整表问答批处理上限而未纳入本次扫描，建议按文件夹或筛选条件缩小范围后继续提问。", truncatedRows);
+                    ? String.format(Locale.ROOT,
+                            "\n\n> Partial coverage warning: Inspected %d / %d rows; %d rows were NOT inspected (%d failed batch/reduce call(s)%s). Results above may be incomplete; narrow filters or query remaining rows for complete coverage.",
+                            scannedRows, totalRows, truncatedRows, failedChunks,
+                            reduceOverflowed ? ", intermediate summary exceeded reduce ceiling" : "")
+                    : String.format(Locale.ROOT,
+                            "\n\n> 部分覆盖提示：本次整表问答实际已覆盖 %d / %d 行，未覆盖 %d 行（失败批次/归并调用 %d 次%s）。上述结论可能不完整，建议按目录或筛选条件分批复核。",
+                            scannedRows, totalRows, truncatedRows, failedChunks,
+                            reduceOverflowed ? "，中间归并超出上限" : "");
             finalAnswer = finalAnswer + truncNote;
         }
+        if (truncatedCells > 0) {
+            String cellTruncNote = english
+                    ? String.format(Locale.ROOT,
+                            "\n\n> Cell truncation note: %d cell(s) had long answers, reasons, or quotes clipped to fit context limits. Inspect those cells directly via citations for complete text.",
+                            truncatedCells)
+                    : String.format(Locale.ROOT,
+                            "\n\n> 长文本截断提示：本表有 %d 个单元格的答案、理由或引文较长，问答上下文中已做摘要截断；如需核验完整长文细节，请点击对应引用查看原文。",
+                            truncatedCells);
+            finalAnswer = finalAnswer + cellTruncNote;
+        }
         return new AskResult(snap.tableId(), snap.tableName(), finalAnswer,
-                validated.citations(), validated.strippedInvalidCount(), snap.coverage(), chunksUsed);
+                validated.citations(), validated.strippedInvalidCount(), snap.coverage(),
+                chunksActuallyProcessed, totalRows, scannedRows, truncatedRows, failedChunks,
+                truncatedCells, reduceRounds);
+    }
+
+    private record ReduceOutcome(List<String> notes, int rounds, int failedReduceCalls, boolean overflowed) {}
+
+    /**
+     * 多层分级归并：当 map 阶段产出的所有分批笔记总长度超过 {@link #reduceMaxChars} 时，
+     * 绝不直接 {@code break} 丢弃后续批次，也不静默截断单条超长笔记；超长笔记按字符边界无损切分为多段，
+     * 逐层分组归并直到全部命中信息都装入最终汇总窗口。若达到最大层级仍超长，则显式上报 {@code overflowed=true}。
+     */
+    private ReduceOutcome hierarchicalReduce(ChatLanguageModel model, Long userId, Long projectId,
+                                             String tableId, String header, String question,
+                                             List<String> notes, boolean english) {
+        if (notes.isEmpty()) return new ReduceOutcome(notes, 0, 0, false);
+        int targetGroupLimit = Math.max(300, reduceMaxChars - 100);
+        List<String> current = splitAllOversizedNotes(notes, targetGroupLimit);
+        int rounds = 0;
+        int failedCalls = 0;
+        String reduceSystem = buildIntermediateReduceSystemPrompt(tableId, english);
+
+        while (totalLength(current) > reduceMaxChars && rounds < MAX_REDUCE_LEVELS) {
+            rounds++;
+            List<List<String>> groups = groupNotesForReduce(current, targetGroupLimit);
+            List<String> next = new ArrayList<>(groups.size());
+            for (int g = 0; g < groups.size(); g++) {
+                List<String> grp = groups.get(g);
+                if (grp.size() == 1 && grp.get(0).length() <= targetGroupLimit / 2) {
+                    next.add(grp.get(0));
+                    continue;
+                }
+                String groupPrompt = header
+                        + "\n[Reduce Level " + rounds + " · Group " + (g + 1) + "/" + groups.size() + "]\n"
+                        + String.join("\n\n", grp)
+                        + "\n\nQuestion: " + question;
+                try {
+                    String merged = callModel(model, userId, projectId, reduceSystem, groupPrompt);
+                    if (merged == null || merged.isBlank()) {
+                        failedCalls++;
+                        next.addAll(grp);
+                    } else if (!merged.trim().equalsIgnoreCase("NONE")) {
+                        next.addAll(splitOversizedNote("[Merged L" + rounds + "-" + (g + 1) + "]\n" + merged.trim(), targetGroupLimit));
+                    }
+                } catch (RuntimeException e) {
+                    failedCalls++;
+                    log.warn("Tabular ask reduce L{} group {}/{} failed for table {}: {}",
+                            rounds, g + 1, groups.size(), tableId, e.getMessage());
+                    next.addAll(grp);
+                }
+            }
+            current = next;
+            if (current.isEmpty()) break;
+        }
+        boolean overflowed = totalLength(current) > reduceMaxChars;
+        return new ReduceOutcome(current, rounds, failedCalls, overflowed);
+    }
+
+    private static int totalLength(List<String> items) {
+        int sum = 0;
+        for (String s : items) sum += (s == null ? 0 : s.length()) + 2;
+        return sum;
+    }
+
+    private static List<String> splitAllOversizedNotes(List<String> notes, int maxPartChars) {
+        List<String> out = new ArrayList<>(notes.size());
+        for (String n : notes) {
+            if (n != null && !n.isBlank()) {
+                out.addAll(splitOversizedNote(n, maxPartChars));
+            }
+        }
+        return out;
+    }
+
+    static List<String> splitOversizedNote(String note, int maxPartChars) {
+        if (note == null || note.isEmpty()) return List.of();
+        int cap = Math.max(120, maxPartChars);
+        if (note.length() <= cap) return List.of(note);
+        List<String> parts = new ArrayList<>();
+        int step = Math.max(80, cap - 24);
+        int totalParts = (note.length() + step - 1) / step;
+        for (int idx = 0, start = 0; start < note.length(); idx++, start += step) {
+            int end = Math.min(note.length(), start + step);
+            parts.add("[Part " + (idx + 1) + "/" + totalParts + "]\n" + note.substring(start, end));
+        }
+        return parts;
+    }
+
+    private static List<List<String>> groupNotesForReduce(List<String> notes, int targetGroupLimit) {
+        List<List<String>> groups = new ArrayList<>();
+        List<String> cur = new ArrayList<>();
+        int len = 0;
+        for (String note : notes) {
+            for (String part : splitOversizedNote(note, targetGroupLimit)) {
+                if (!cur.isEmpty() && len + part.length() + 2 > targetGroupLimit) {
+                    groups.add(cur);
+                    cur = new ArrayList<>();
+                    len = 0;
+                }
+                cur.add(part);
+                len += part.length() + 2;
+            }
+        }
+        if (!cur.isEmpty()) groups.add(cur);
+        return groups;
     }
 
     /**
@@ -282,10 +482,20 @@ public class TabularAskService {
                 cm.put("value", ec.effectiveValue());
                 cm.put("reviewCategory", ec.reviewCategory());
                 cm.put("locked", ec.locked());
+                if (ec.stale()) cm.put("stale", true);
                 if (ec.hasRiskFlag()) cm.put("flag", ec.flag());
                 if (!ec.flagReason().isEmpty()) cm.put("flagReason", ec.flagReason());
                 if (!ec.reason().isEmpty()) cm.put("reason", truncate(ec.reason(), 200));
-                if (!ec.quotes().isEmpty()) cm.put("quote", truncate(ec.quotes().get(0).text(), 180));
+                if (!ec.quotes().isEmpty()) {
+                    TabularTableSnapshot.QuoteRef q0 = ec.quotes().get(0);
+                    cm.put("quote", truncate(q0.text(), 180));
+                    if (q0.fileName() != null && !q0.fileName().isBlank()) {
+                        cm.put("quoteSourceFile", q0.fileName());
+                    }
+                    if (q0.fileId() != null) {
+                        cm.put("quoteSourceFileId", String.valueOf(q0.fileId()));
+                    }
+                }
                 cm.put("citation", snap.citationToken(row.fileId(), col.id()));
                 cellMaps.add(cm);
             }
@@ -457,7 +667,7 @@ public class TabularAskService {
             current.add(item);
             len += item.length() + 1;
         }
-        if (!current.isEmpty()) chunks.add(current);
+        if (!current.isEmpty() && chunks.size() < maxChunks) chunks.add(current);
         return chunks;
     }
 
@@ -492,21 +702,49 @@ public class TabularAskService {
         StringBuilder sb = new StringBuilder();
         sb.append("Table: ").append(snap.tableName()).append(" (tableId=").append(snap.tableId()).append(")\n");
         sb.append(String.format(Locale.ROOT,
-                "Coverage: activeFiles=%d (showing=%d), readable=%d, partial=%d, unreadable=%d, failed=%d, queued=%d, missing=%d; "
+                "Coverage: activeFiles=%d (inScope=%d), readable=%d, partial=%d, unreadable=%d, failed=%d, queued=%d, missing=%d; "
                         + "confirmedCells=%d, editedCells=%d, needsCheck=%d, redFlags=%d, amberFlags=%d, greenFlags=%d\n",
                 cov.totalActiveFiles(), rows.size(), cov.readableFiles(), cov.partialFiles(),
                 cov.unreadableFilesCount(), cov.failedFiles(), cov.queuedFiles(), cov.missingFiles(),
                 cov.confirmedCells(), cov.editedCells(), cov.needsCheckCells(),
                 cov.redFlagCells(), cov.amberFlagCells(), cov.greenFlagCells()));
-        sb.append("Columns:\n");
+        sb.append("Columns (with exact deterministic counts over all in-scope rows):\n");
         for (TabularTableSnapshot.ColumnDef c : snap.columns()) {
+            int red = 0, amber = 0, stale = 0;
+            Map<String, Integer> dist = new LinkedHashMap<>();
+            for (TabularTableSnapshot.RowEntry r : rows) {
+                TabularTableSnapshot.EffectiveCell ec = snap.cell(r.fileId(), c.id());
+                if (ec == null) continue;
+                if ("red".equals(ec.flag())) red++;
+                else if ("amber".equals(ec.flag())) amber++;
+                if (ec.stale()) stale++;
+                String v = ec.effectiveValue();
+                if (!v.isBlank() && v.length() <= 40 && dist.size() < 8) {
+                    dist.merge(v, 1, Integer::sum);
+                }
+            }
             sb.append("  - ").append(c.id()).append(": ").append(c.title())
-                    .append(" (type=").append(c.type()).append(")\n");
+                    .append(" (type=").append(c.type());
+            if (c.playbookFileName() != null && !c.playbookFileName().isBlank()) {
+                sb.append(", playbook=").append(c.playbookFileName());
+                if (c.playbookStamp() != null && !c.playbookStamp().isBlank()) {
+                    sb.append("@").append(c.playbookStamp());
+                }
+            }
+            if (red > 0) sb.append(", red=").append(red);
+            if (amber > 0) sb.append(", amber=").append(amber);
+            if (stale > 0) sb.append(", stale=").append(stale);
+            sb.append(")");
+            if (!dist.isEmpty() && dist.size() <= 6) {
+                sb.append(" dist=").append(dist);
+            }
+            sb.append("\n");
         }
         return sb.toString();
     }
 
-    private static String serializeRowCompact(TabularTableSnapshot snap, TabularTableSnapshot.RowEntry row) {
+    static String serializeRowCompact(TabularTableSnapshot snap, TabularTableSnapshot.RowEntry row,
+                                      AtomicInteger truncatedCellsCounter) {
         StringBuilder sb = new StringBuilder();
         sb.append("ROW[fileId=").append(row.fileId())
                 .append(" | file=").append(row.fileName());
@@ -518,18 +756,49 @@ public class TabularAskService {
         for (TabularTableSnapshot.ColumnDef col : snap.columns()) {
             TabularTableSnapshot.EffectiveCell ec = snap.cell(row.fileId(), col.id());
             if (ec == null) continue;
-            sb.append("\n  ").append(col.id()).append("=").append(truncate(ec.effectiveValue(), 180));
+            boolean cellTruncated = false;
+            String valClean = normalizeInline(ec.effectiveValue());
+            if (valClean.length() > CELL_VALUE_MAX_CHARS) {
+                cellTruncated = true;
+                valClean = valClean.substring(0, CELL_VALUE_MAX_CHARS) + "…";
+            }
+            sb.append("\n  ").append(col.id()).append("=").append(valClean);
             List<String> meta = new ArrayList<>();
             if (ec.lawyerEdited()) meta.add("LAWYER_EDITED");
             else if (ec.lawyerConfirmed()) meta.add("CONFIRMED");
             else if (ec.batchEdited()) meta.add("AI_RECLASSIFIED");
+            if (ec.stale()) meta.add("STALE_NEEDS_RERUN");
+            if (ec.reconfirm()) meta.add("CONFIRMATION_INVALIDATED");
             if (ec.needsCheck()) meta.add("NEEDS_CHECK");
             if (ec.hasRiskFlag()) meta.add("FLAG:" + ec.flag().toUpperCase(Locale.ROOT));
             if (!meta.isEmpty()) sb.append(" {").append(String.join(",", meta)).append("}");
-            if (!ec.reason().isEmpty()) sb.append(" // ").append(truncate(ec.reason(), 140));
+            if (!ec.reason().isEmpty()) {
+                String rClean = normalizeInline(ec.reason());
+                if (rClean.length() > CELL_REASON_MAX_CHARS) {
+                    cellTruncated = true;
+                    rClean = rClean.substring(0, CELL_REASON_MAX_CHARS) + "…";
+                }
+                sb.append(" // ").append(rClean);
+            }
             if (!ec.quotes().isEmpty()) {
                 TabularTableSnapshot.QuoteRef q = ec.quotes().get(0);
-                sb.append(" «").append(truncate(q.text(), 120)).append("»");
+                String qClean = normalizeInline(q.text());
+                if (qClean.length() > CELL_QUOTE_MAX_CHARS) {
+                    cellTruncated = true;
+                    qClean = qClean.substring(0, CELL_QUOTE_MAX_CHARS) + "…";
+                }
+                sb.append(" «");
+                if (q.fileName() != null && !q.fileName().isBlank()) {
+                    sb.append("[src=").append(q.fileName());
+                    if (q.sourceVersion() != null && !q.sourceVersion().isBlank()) {
+                        sb.append("@").append(q.sourceVersion());
+                    }
+                    sb.append("] ");
+                }
+                sb.append(qClean).append("»");
+            }
+            if (cellTruncated && truncatedCellsCounter != null) {
+                truncatedCellsCounter.incrementAndGet();
             }
         }
         return sb.toString();
@@ -540,11 +809,11 @@ public class TabularAskService {
             return """
                     You are a legal due diligence analyst answering a lawyer's question strictly from the structured review table provided.
                     Rules (MANDATORY):
-                    1. Respect LAWYER_EDITED and CONFIRMED cells as highest authority.
+                    1. Respect LAWYER_EDITED and CONFIRMED cells as highest authority. NEVER treat STALE_NEEDS_RERUN or CONFIRMATION_INVALIDATED cells as current confirmed truth—disclose that they are stale.
                     2. NEVER fabricate rows, files, clauses, or cell IDs that are not present in the provided table data.
                     3. Whenever referencing a specific contract finding or cell, ALWAYS include an inline clickable citation in this exact format:
                        [[cell:%s:<fileId>:<colId>|<FileName> · <ColumnTitle>]]
-                       Use ONLY exact fileId and colId values from the table.
+                       Use ONLY exact fileId and colId values from the table. When a quote indicates a file-group member [src=...], mention that source file clearly.
                     4. State coverage honestly in your opening line (e.g., total files, readable count, and any unreadable/partial/pending files so none are silently omitted).
                     5. Be concise, well-structured (bullet points or compact Markdown table), and lawyer-ready. NEVER expose raw internal IDs or status enums in visible prose (no "fileId=123", no "(q7)", no "LAWYER_EDITED" / "NEEDS_CHECK" / "RED_FLAG"); keep IDs strictly inside [[cell:...]] citation tags.
                     """.formatted(tableId);
@@ -552,11 +821,11 @@ public class TabularAskService {
         return """
                 你是一名法律尽职调查分析助手，必须严格依据提供的「表格审阅」结构化数据回答律师问题。
                 硬性规则：
-                1. 标有 LAWYER_EDITED（律师修改）或 CONFIRMED（律师确认）的单元格具有最高权威，必须以其为准。
+                1. 标有 LAWYER_EDITED（律师修改）或 CONFIRMED（有效确认）的单元格具有最高权威；标有 STALE_NEEDS_RERUN 或 CONFIRMATION_INVALIDATED 的格子已过期或确认失效，严禁将其表述为当前已确认结论，必须如实提示待重跑/待重新确认。
                 2. 严禁编造表中不存在的文件、行号、条款或单元格 ID。
                 3. 每当提及具体合同的某项审查结论或条款时，必须在句中附带标准可点击格级引用，格式严格为：
                    [[cell:%s:<fileId>:<colId>|<文件名> · <列名>]]
-                   其中的 fileId 与 colId 必须与数据中的精确一致。
+                   其中的 fileId 与 colId 必须与数据中的精确一致；若引文带有文件组成员来源 [src=...]，请明确指出该出处文件（如主合同或补充协议）。
                 4. 回答开头必须如实交代覆盖范围（活跃文件总数、已完整读取数，以及任何不可读/部分读取/尚未读取的文件数，绝不静默漏掉未读文件）。
                 5. 结构清晰、说人话、直接给律师可用结论（要点或简洁表格），严禁在正文或表格单元格中输出任何内部编号或英文枚举（不得出现 fileId=xxx、(q7)、LAWYER_EDITED、NEEDS_CHECK、RED_FLAG 等字样，请改用「律师已修改」「需核对」「高风险红旗」等自然法律中文；ID 仅放在 [[cell:...]] 引用标记内）。
                 """.formatted(tableId);
@@ -565,9 +834,17 @@ public class TabularAskService {
     private static String buildChunkMapSystemPrompt(String tableId, boolean english) {
         return english
                 ? "Extract ONLY rows in this batch that are relevant to the user's question. For each relevant item, preserve exact [[cell:"
-                + tableId + ":<fileId>:<colId>|<FileName> · <ColumnTitle>]] citations, values, flags, and brief reasons. Reply NONE if nothing in this batch matches."
+                + tableId + ":<fileId>:<colId>|<FileName> · <ColumnTitle>]] citations, values, stale/flags, member source [src=...], and brief reasons. Reply NONE if nothing in this batch matches."
                 : "仅从本批数据中提取与用户问题相关的行与结论。每条必须保留精确的 [[cell:"
-                + tableId + ":<fileId>:<colId>|<文件名> · <列名>]] 引用、结论值、风险旗标及简要理由。如本批无相关项，直接回复 NONE。";
+                + tableId + ":<fileId>:<colId>|<文件名> · <列名>]] 引用、结论值、过期/风险旗标、组成员出处 [src=...] 及简要理由。如本批无相关项，直接回复 NONE。";
+    }
+
+    private static String buildIntermediateReduceSystemPrompt(String tableId, boolean english) {
+        return english
+                ? "Merge and deduplicate these partial batch findings for the user's question into a compact intermediate summary. You MUST preserve EVERY distinct matching contract and its exact [[cell:"
+                + tableId + ":<fileId>:<colId>|<FileName> · <ColumnTitle>]] citation, risk flag, stale status, and member source file. Reply NONE only if there are zero matches."
+                : "将以下多批提取笔记合并去重为紧凑的中间汇总。必须保留每一份命中的合同及其精确的 [[cell:"
+                + tableId + ":<fileId>:<colId>|<文件名> · <列名>]] 引用、风险旗标、过期状态与组成员出处，严禁丢弃任何尾部或罕见命中项。";
     }
 
     private ChatLanguageModel resolveModel(Long userId) {
@@ -605,9 +882,13 @@ public class TabularAskService {
         }
     }
 
-    private static String truncate(String s, int max) {
+    private static String normalizeInline(String s) {
         if (s == null) return "";
-        String clean = s.replaceAll("[\\r\\n]+", " ").trim();
+        return s.replaceAll("[\\r\\n]+", " ").trim();
+    }
+
+    private static String truncate(String s, int max) {
+        String clean = normalizeInline(s);
         return clean.length() <= max ? clean : clean.substring(0, max) + "…";
     }
 }

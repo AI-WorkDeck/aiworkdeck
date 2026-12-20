@@ -14,12 +14,13 @@ import com.checkba.repository.PluginDocEntryRepository;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.TabularTableShareRepository;
 import com.checkba.service.LangText;
+import com.checkba.service.ai.extraction.DocumentReadService;
 import com.checkba.service.evidence.Ulid;
 import com.checkba.service.plugin.PluginDocService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.springframework.data.domain.PageRequest;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,7 +34,6 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Base64;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -44,14 +44,17 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * External Scoped Read-Only Share service for Tabular Review tables (dev-board#2558).
+ * External Scoped Read-Only Share service for Tabular Review tables (dev-board#2558, #2572).
  *
- * <p>Security guarantees:
+ * <p>Security &amp; consistency guarantees:
  * <ul>
  *   <li>Only project administrators (OWNER / ADMIN; never PARTICIPANT, READ_ONLY, CLIENT, or cross-project users)
  *       may create, list, or revoke shares.</li>
  *   <li>Share tokens are 256-bit cryptographically random URL-safe strings stored ONLY as SHA-256 hex digests.</li>
  *   <li>Optional passcodes are hashed with BCrypt (strength 10) and protected by per-(IP, token) brute-force lockout.</li>
+ *   <li>Complete multi-page loading (never truncated at 20,000 entries) using the unified {@link TabularTableReaderService}
+ *       {@code EffectiveCell} model (respecting lawyer edits, batch reclassifications, frozen confirmed-batch values,
+ *       and live file/group/prompt staleness &amp; confirmation invalidation).</li>
  *   <li>Strict column allowlist &amp; field projection: NEVER exposes unselected columns, local/project paths,
  *       other tables or project files, internal lawyer comments, audit logs, internal notes, or user IDs/emails.</li>
  * </ul>
@@ -79,12 +82,11 @@ public class TabularShareService implements PluginDocService.TableDeletionListen
     private final TabularCollabService collabService;
     private final TabularShareRateLimiter rateLimiter;
 
+    private TabularTableReaderService tableReader;
+    private DocumentReadService documentReadService;
+
     private boolean localMode = false;
     private String publicBaseUrl = "";
-    private com.checkba.service.ai.extraction.DocumentReadService documentReader;
-
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    public void setDocumentReader(com.checkba.service.ai.extraction.DocumentReadService reader) { documentReader = reader; }
 
     public TabularShareService(TabularTableShareRepository shares,
                                PluginDocService docService,
@@ -102,7 +104,21 @@ public class TabularShareService implements PluginDocService.TableDeletionListen
         this.rateLimiter = rateLimiter;
     }
 
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @Autowired(required = false)
+    public void setTableReader(TabularTableReaderService tableReader) {
+        this.tableReader = tableReader;
+    }
+
+    @Autowired(required = false)
+    public void setDocumentReadService(DocumentReadService documentReadService) {
+        this.documentReadService = documentReadService;
+    }
+
+    public void setDocumentReader(DocumentReadService reader) {
+        this.documentReadService = reader;
+    }
+
+    @Autowired(required = false)
     public void setDeploymentMode(
             @org.springframework.beans.factory.annotation.Value("${security.local-mode:false}") boolean localMode,
             @org.springframework.beans.factory.annotation.Value("${app.public-base-url:}") String publicBaseUrl) {
@@ -136,14 +152,14 @@ public class TabularShareService implements PluginDocService.TableDeletionListen
                             "At most " + MAX_SHARES_PER_TABLE + " share links per table"));
         }
 
-        // Load table structure to validate selected columns strictly
-        TableData tableData = loadTableData(pluginId, projectId, tableRef);
-        if (tableData.columns.isEmpty()) {
+        // Load unified authoritative snapshot (complete multi-page load) to validate columns & project snapshot
+        LoadedShareTable loaded = loadShareTable(pluginId, projectId, doc);
+        if (loaded.snapshot().columns().isEmpty()) {
             throw TabularShareException.badRequest("EMPTY_TABLE",
                     LangText.of("该表还没有列，无法分享", "This table has no columns to share"));
         }
 
-        List<String> selectedCols = parseSelectedColumns(req.get("selectedColumns"), tableData.columns);
+        List<String> selectedCols = parseSelectedColumns(req.get("selectedColumns"), loaded.snapshot().columns());
         String viewMode = parseViewMode(req.get("viewMode"));
         boolean includeQuotes = Boolean.TRUE.equals(req.get("includeQuotes"));
         boolean allowExport = Boolean.TRUE.equals(req.get("allowExport"));
@@ -167,7 +183,7 @@ public class TabularShareService implements PluginDocService.TableDeletionListen
 
         String snapshotJson = null;
         if (TabularTableShare.MODE_SNAPSHOT.equals(viewMode)) {
-            Map<String, Object> projected = buildProjectedPayload(tableData, selectedCols, includeQuotes, false);
+            Map<String, Object> projected = buildProjectedPayload(loaded, selectedCols, includeQuotes, false);
             snapshotJson = writeJson(projected);
         }
 
@@ -302,7 +318,8 @@ public class TabularShareService implements PluginDocService.TableDeletionListen
             tablePayload = readMapJson(share.getSnapshotJson());
         } else {
             List<String> selectedCols = readStringListJson(share.getSelectedColumnsJson());
-            TableData liveData = loadTableData(share.getPluginId(), share.getProjectId(), share.getTableRef());
+            PluginDoc doc = docService.require(share.getPluginId(), share.getProjectId(), share.getTableRef());
+            LoadedShareTable liveData = loadShareTable(share.getPluginId(), share.getProjectId(), doc);
             boolean approvedOnly = TabularTableShare.MODE_LIVE_APPROVED_ONLY.equals(share.getViewMode());
             tablePayload = buildProjectedPayload(liveData, selectedCols, share.isIncludeQuotes(), approvedOnly);
         }
@@ -321,99 +338,80 @@ public class TabularShareService implements PluginDocService.TableDeletionListen
 
     // ------------------------------------------------------------------ strict projection (zero leakage)
 
-    private TableData loadTableData(String pluginId, Long projectId, String tableRef) {
-        List<PluginDocEntry> entries = docEntries.page(tableRef, "", "%", PageRequest.of(0, 20_000));
-        List<ColInfo> cols = new ArrayList<>();
-        List<RowInfo> rows = new ArrayList<>();
-        Map<String, JsonNode> rvByKey = new HashMap<>();
+    private record LoadedShareTable(TabularTableSnapshot snapshot, Map<String, ExtractionCell> cellByKey) {}
 
-        for (PluginDocEntry e : entries) {
-            String key = e.getEntryKey();
-            if (key == null) continue;
-            JsonNode val = readTreeSafe(e.getEntryValue());
-            if (val == null || !val.isObject()) continue;
-            if (key.startsWith("col:")) {
-                String id = key.substring(4);
-                cols.add(new ColInfo(id, val.path("title").asText(id), val.path("type").asText("text"), val.path("order").asInt(0)));
-            } else if (key.startsWith("row:")) {
-                if (val.path("off").asBoolean(false)) continue;
-                String fidStr = key.substring(4);
-                Long fid = parseLongOrNull(fidStr);
-                if (fid != null) {
-                    rows.add(new RowInfo(fid, val.path("pathAtAdd").asText(""), val.path("order").asInt(0)));
-                }
-            } else if (key.startsWith("rv:")) {
-                rvByKey.put(key.substring(3), val);
-            }
-        }
-        cols.sort(Comparator.comparingInt(ColInfo::order));
-        rows.sort(Comparator.comparingInt(RowInfo::order));
-
-        Set<Long> fileIds = new LinkedHashSet<>();
-        for (RowInfo r : rows) fileIds.add(r.fileId);
-        Map<Long, String> safeNames = new HashMap<>();
-        if (!fileIds.isEmpty()) {
-            for (ProjectFile pf : projectFiles.findAllById(fileIds)) {
-                if (projectId.equals(pf.getProjectId())) {
-                    safeNames.put(pf.getId(), sanitizeDocumentName(pf.getName()));
-                }
-            }
-        }
-
+    private LoadedShareTable loadShareTable(String pluginId, Long projectId, PluginDoc doc) {
+        List<ExtractionCell> allCells = extractionCells.findByPluginIdAndProjectIdAndTableRef(
+                pluginId, projectId, doc.getId());
         Map<String, ExtractionCell> cellByKey = new HashMap<>();
-        for (ExtractionCell c : extractionCells.findByPluginIdAndProjectIdAndTableRef(pluginId, projectId, tableRef)) {
-            cellByKey.put(c.getFileId() + ":" + c.getColumnId(), c);
+        for (ExtractionCell c : allCells) {
+            cellByKey.put(TabularTableSnapshot.cellKey(c.getFileId(), c.getColumnId()), c);
         }
 
-        return new TableData(cols, rows, safeNames, rvByKey, cellByKey);
+        if (tableReader != null) {
+            TabularTableSnapshot snap = tableReader.loadSnapshot(pluginId, projectId, doc.getId(), documentReadService);
+            return new LoadedShareTable(snap, cellByKey);
+        }
+
+        // Fallback when instantiated directly in tests without TabularTableReaderService:
+        // still uses the exact same consistent multi-page entry loader & unified EffectiveCell engine!
+        TabularTableReaderService.ConsistentEntryLoad loaded =
+                TabularTableReaderService.loadConsistentEntries(
+                        () -> docService.require(pluginId, projectId, doc.getId()), docEntries, doc, "%");
+        List<ProjectFile> files = projectFiles.findByProjectId(projectId);
+        Map<Long, String> playbookVersions = com.checkba.service.ai.extraction.PlaybookVersions.load(
+                allCells, projectFiles, documentReadService);
+        TabularTableSnapshot snap = TabularTableReaderService.assembleSnapshot(
+                pluginId, projectId, loaded.doc(), loaded.entries(), files, allCells,
+                Map.of(), Map.of(), documentReadService, playbookVersions);
+        return new LoadedShareTable(snap, cellByKey);
     }
 
     /**
      * Strictly projects ONLY allowed columns, sanitized document basenames (never paths),
-     * public cell answers (never internal lawyer notes, comments, audit logs, assignees, or user info),
-     * and optional verbatim quotes (without internal locators or file IDs).
+     * unified {@code EffectiveCell} answers (respecting lawyer edits, batch reclassifications,
+     * frozen confirmed-batch values, and live staleness/confirmation validity — while NEVER leaking
+     * internal lawyer notes, comments, audit logs, assignees, or user info),
+     * and optional verbatim quotes (with sanitized member basename only, never internal fileIds or paths).
      */
-    private Map<String, Object> buildProjectedPayload(TableData data, List<String> selectedCols,
+    private Map<String, Object> buildProjectedPayload(LoadedShareTable data, List<String> selectedCols,
                                                       boolean includeQuotes, boolean approvedOnly) {
-        var playbookVersions = com.checkba.service.ai.extraction.PlaybookVersions.load(data.cellByKey.values(), projectFiles, documentReader);
+        TabularTableSnapshot snap = data.snapshot();
         Set<String> allowed = new LinkedHashSet<>(selectedCols);
-        List<ColInfo> cols = new ArrayList<>();
+        List<TabularTableSnapshot.ColumnDef> cols = new ArrayList<>();
         List<Map<String, Object>> colViews = new ArrayList<>();
-        for (ColInfo c : data.columns) {
-            if (!allowed.contains(c.id)) continue;
+        for (TabularTableSnapshot.ColumnDef c : snap.columns()) {
+            if (!allowed.contains(c.id())) continue;
             cols.add(c);
             Map<String, Object> cm = new LinkedHashMap<>();
-            cm.put("id", c.id);
-            cm.put("title", c.title);
-            cm.put("type", c.type);
+            cm.put("id", c.id());
+            cm.put("title", c.title());
+            cm.put("type", c.type());
             colViews.add(cm);
         }
 
         List<Map<String, Object>> rowViews = new ArrayList<>();
         int rowIndex = 0;
-        for (RowInfo r : data.rows) {
-            String docName = data.safeNames.getOrDefault(r.fileId, sanitizeDocumentName(r.pathAtAdd));
+        for (TabularTableSnapshot.RowEntry r : snap.activeRows()) {
+            String docName = sanitizeDocumentName(r.fileName());
             Map<String, Object> projectedCells = new LinkedHashMap<>();
             boolean hasApprovedCell = false;
 
-            for (ColInfo c : cols) {
-                String k = r.fileId + ":" + c.id;
-                JsonNode rv = data.rvByKey.get(k);
-                ExtractionCell cell = data.cellByKey.get(k);
-                String rvState = rv == null ? null : rv.path("state").asText(null);
-                boolean confirmedValid = "confirmed".equals(rvState)
-                        && !com.checkba.service.ai.extraction.PlaybookVersions.stale(cell, playbookVersions)
-                        && isConfirmationStillValid(rv, cell);
-                boolean isApproved = "edited".equals(rvState) || confirmedValid;
+            for (TabularTableSnapshot.ColumnDef c : cols) {
+                String k = TabularTableSnapshot.cellKey(r.fileId(), c.id());
+                TabularTableSnapshot.EffectiveCell eff = snap.cell(r.fileId(), c.id());
+                Map<String, Object> rawRv = snap.rawRvByKey().get(k);
+                ExtractionCell rawCell = data.cellByKey().get(k);
 
+                boolean isApproved = eff != null && (eff.lawyerEdited() || eff.lawyerConfirmed());
                 if (approvedOnly && !isApproved) {
                     continue;
                 }
                 if (isApproved) hasApprovedCell = true;
 
-                Map<String, Object> cellView = projectCell(c, cell, rv, confirmedValid, includeQuotes);
+                Map<String, Object> cellView = projectCell(c, eff, rawCell, rawRv, includeQuotes);
                 if (cellView != null) {
-                    projectedCells.put(c.id, cellView);
+                    projectedCells.put(c.id(), cellView);
                 }
             }
 
@@ -434,62 +432,98 @@ public class TabularShareService implements PluginDocService.TableDeletionListen
         return out;
     }
 
-    private Map<String, Object> projectCell(ColInfo col, ExtractionCell cell, JsonNode rv,
-                                            boolean confirmed, boolean includeQuotes) {
-        String rvState = rv == null ? null : rv.path("state").asText(null);
-        boolean edited = "edited".equals(rvState);
+    private Map<String, Object> projectCell(TabularTableSnapshot.ColumnDef col,
+                                            TabularTableSnapshot.EffectiveCell eff,
+                                            ExtractionCell cell,
+                                            Map<String, Object> rv,
+                                            boolean includeQuotes) {
+        if (eff == null) return null;
 
         String value = null;
         String shortCode = null;
         String status = "pending";
         String reason = null;
 
-        if (edited) {
+        JsonNode valNode = cell == null ? null : readTreeSafe(cell.getValueJson());
+        if (valNode != null && valNode.hasNonNull("reason")) {
+            reason = valNode.get("reason").asText();
+        }
+
+        if (eff.lawyerEdited()) {
             status = "verified";
-            if ("yesno".equals(col.type)) {
-                shortCode = rv.path("short").asText("none");
+            if ("yesno".equals(col.type()) && rv != null && rv.get("short") != null) {
+                shortCode = String.valueOf(rv.get("short")).trim();
                 value = shortCode;
             } else {
-                value = rv.path("value").asText("");
+                value = eff.effectiveValue();
             }
             // Deliberately do NOT copy rv.note (internal lawyer notes stay private)
+            reason = null;
+        } else if (eff.batchEdited()) {
+            // Respect batch reclassification AND confirmed-after-batch value (P0-6 + P0-7)
+            status = eff.lawyerConfirmed() ? "verified" : (eff.stale() ? "stale" : "ai_draft");
+            if ("yesno".equals(col.type()) && rv != null && rv.get("batchShort") != null) {
+                shortCode = String.valueOf(rv.get("batchShort")).trim();
+                value = shortCode;
+            } else {
+                value = eff.effectiveValue();
+            }
+            // Deliberately do NOT copy rv.note or internal batchNote comments; keep AI extraction reason only
+        } else if (eff.lawyerConfirmed() && rv != null
+                && (rv.get("confirmedValue") != null || rv.get("confirmedShort") != null)) {
+            status = "verified";
+            if ("yesno".equals(col.type()) && rv.get("confirmedShort") != null) {
+                shortCode = String.valueOf(rv.get("confirmedShort")).trim();
+                value = shortCode;
+            } else {
+                value = eff.effectiveValue();
+            }
         } else if (cell != null && cell.getBasis() != null && !"not_read".equals(cell.getBasis())) {
-            status = confirmed ? "verified" : ("silent".equals(cell.getBasis()) ? "not_stated" : "ai_draft");
-            JsonNode valNode = readTreeSafe(cell.getValueJson());
+            status = eff.lawyerConfirmed() ? "verified"
+                    : (eff.stale() ? "stale" : ("silent".equals(cell.getBasis()) ? "not_stated" : "ai_draft"));
             if ("silent".equals(cell.getBasis())) {
                 shortCode = "none";
                 value = "";
-            } else if ("yesno".equals(col.type)) {
-                if (valNode != null && valNode.has("bool") && !valNode.get("bool").isNull()) {
-                    shortCode = valNode.get("bool").asBoolean() ? "yes" : "no";
-                    value = shortCode;
-                } else {
+            } else if ("yesno".equals(col.type())) {
+                JsonNode conflictNode = readTreeSafe(cell.getConflictJson());
+                String conflictKind = (conflictNode != null && conflictNode.isObject())
+                        ? conflictNode.path("kind").asText("") : "";
+                boolean nonAmendedConflict = !conflictKind.isEmpty() && !"amended".equals(conflictKind);
+                if (nonAmendedConflict || !cell.isVerified()
+                        || valNode == null || !valNode.has("bool") || valNode.get("bool").isNull()) {
                     shortCode = "check";
                     value = "check";
+                } else {
+                    shortCode = valNode.get("bool").asBoolean() ? "yes" : "no";
+                    value = shortCode;
                 }
-            } else if ("date".equals(col.type) && valNode != null && valNode.hasNonNull("date")) {
+            } else if ("date".equals(col.type()) && valNode != null && valNode.hasNonNull("date")) {
                 value = valNode.get("date").asText();
-            } else if ("amount".equals(col.type) && valNode != null && valNode.has("amount") && valNode.get("amount").isObject()) {
+            } else if ("amount".equals(col.type()) && valNode != null && valNode.has("amount") && valNode.get("amount").isObject()) {
                 JsonNode amt = valNode.get("amount");
                 String cur = amt.path("currency").asText("");
                 String num = amt.path("value").asText("");
                 value = valNode.path("text").asText(cur.isEmpty() ? num : cur + " " + num);
             } else if (valNode != null && valNode.hasNonNull("text")) {
                 value = valNode.get("text").asText();
+            } else if (valNode != null && valNode.hasNonNull("choice")) {
+                value = valNode.get("choice").asText();
+            } else if (valNode != null && valNode.hasNonNull("date")) {
+                value = valNode.get("date").asText();
+            } else if (!eff.effectiveValue().isBlank()) {
+                value = eff.effectiveValue();
             } else if (cell.getDetail() != null) {
                 value = cell.getDetail();
             }
-            if (valNode != null && valNode.hasNonNull("reason")) {
-                reason = valNode.get("reason").asText();
-            }
-        } else if (confirmed) {
+        } else if (eff.lawyerConfirmed()) {
             status = "verified";
-            if ("yesno".equals(col.type)) {
-                shortCode = rv.path("short").asText("none");
+            if ("yesno".equals(col.type()) && rv != null && rv.get("short") != null) {
+                shortCode = String.valueOf(rv.get("short")).trim();
                 value = shortCode;
             } else {
-                value = rv.path("value").asText("");
+                value = eff.effectiveValue();
             }
+            reason = null;
         } else {
             return null;
         }
@@ -499,74 +533,40 @@ public class TabularShareService implements PluginDocService.TableDeletionListen
         if (shortCode != null) m.put("short", shortCode);
         if (reason != null && !reason.isBlank()) m.put("reason", reason);
         m.put("status", status);
+        if (eff.stale()) m.put("stale", true);
 
-        if (includeQuotes && cell != null && cell.getQuotesJson() != null) {
-            List<Map<String, Object>> safeQuotes = projectQuotes(cell.getQuotesJson());
+        if (includeQuotes && !eff.quotes().isEmpty()) {
+            List<Map<String, Object>> safeQuotes = projectQuotes(eff.quotes());
             if (!safeQuotes.isEmpty()) m.put("quotes", safeQuotes);
         }
         return m;
     }
 
-    private List<Map<String, Object>> projectQuotes(String quotesJson) {
-        JsonNode arr = readTreeSafe(quotesJson);
-        if (arr == null || !arr.isArray()) return List.of();
+    /**
+     * Projects verbatim quotes with strict field whitelist: text, optional page, and optional sanitized
+     * sourceFile basename (for File Group member attribution, P1-1) — NEVER internal fileId or paths.
+     */
+    private List<Map<String, Object>> projectQuotes(List<TabularTableSnapshot.QuoteRef> quotes) {
+        if (quotes == null || quotes.isEmpty()) return List.of();
         List<Map<String, Object>> out = new ArrayList<>();
-        for (JsonNode q : arr) {
-            String text = q.path("text").asText("");
-            if (text.isBlank()) text = q.path("locator").path("quote").asText("");
-            if (text.isBlank()) continue;
+        for (TabularTableSnapshot.QuoteRef q : quotes) {
+            if (q == null || q.text() == null || q.text().isBlank()) continue;
             Map<String, Object> qm = new LinkedHashMap<>();
-            qm.put("text", text);
-            int page = q.path("locator").path("page").asInt(0);
-            if (page > 0) qm.put("page", page);
+            qm.put("text", q.text());
+            if (q.page() != null && q.page() > 0) qm.put("page", q.page());
+            if (q.fileName() != null && !q.fileName().isBlank()) {
+                qm.put("sourceFile", sanitizeDocumentName(q.fileName()));
+            }
+            if (q.sourceVersion() != null && !q.sourceVersion().isBlank()) {
+                qm.put("sourceVersion", q.sourceVersion());
+            }
             out.add(qm);
         }
         return out;
     }
 
-    /**
-     * Matches panel's {@code answerHash(cell)} check in {@code table-model.js}:
-     * if the AI answer changed after confirmation, {@code confirmed} is stale and must NOT be treated as verified.
-     */
-    private boolean isConfirmationStillValid(JsonNode rv, ExtractionCell cell) {
-        if (rv == null || !"confirmed".equals(rv.path("state").asText(null))) return false;
-        if (cell == null || cell.getBasis() == null || "not_read".equals(cell.getBasis())) {
-            // Legacy confirmed cell without extraction row
-            return true;
-        }
-        String expectedHash = rv.path("aiHash").asText("");
-        if (!expectedHash.isEmpty()) {
-            return expectedHash.equals(answerHash(cell));
-        }
-        long expectedSeq = rv.path("aiSeq").asLong(0L);
-        if (expectedSeq > 0L && cell.getSeq() > 0L) {
-            return expectedSeq == cell.getSeq();
-        }
-        return true;
-    }
-
     static String answerHash(ExtractionCell cell) {
-        if (cell == null) return "";
-        Object basis = cell.getBasis();
-        JsonNode valueNode = readTreeSafe(cell.getValueJson());
-        List<String> quoteTexts = new ArrayList<>();
-        JsonNode quotesArr = readTreeSafe(cell.getQuotesJson());
-        if (quotesArr != null && quotesArr.isArray()) {
-            for (JsonNode q : quotesArr) {
-                quoteTexts.add(q.path("text").asText(""));
-            }
-        }
-        JsonNode conflictNode = readTreeSafe(cell.getConflictJson());
-        String conflictKind = (conflictNode != null && conflictNode.isObject() && conflictNode.hasNonNull("kind"))
-                ? conflictNode.get("kind").asText()
-                : null;
-        List<Object> tuple = new ArrayList<>(4);
-        tuple.add(basis);
-        tuple.add(valueNode);
-        tuple.add(quoteTexts);
-        tuple.add(conflictKind);
-        if (cell.getPlaybookContentHash() != null) tuple.add(cell.getPlaybookContentHash());
-        return sha256Hex(writeJson(tuple)).substring(0, 16);
+        return TabularTableReaderService.answerHash(cell);
     }
 
     /** Strips any directory prefix or Windows/POSIX path separators so local/project paths never leak. */
@@ -614,9 +614,9 @@ public class TabularShareService implements PluginDocService.TableDeletionListen
         }
     }
 
-    private static List<String> parseSelectedColumns(Object raw, List<ColInfo> tableCols) {
+    private static List<String> parseSelectedColumns(Object raw, List<TabularTableSnapshot.ColumnDef> tableCols) {
         Set<String> validIds = new LinkedHashSet<>();
-        for (ColInfo c : tableCols) validIds.add(c.id);
+        for (TabularTableSnapshot.ColumnDef c : tableCols) validIds.add(c.id());
         if (!(raw instanceof List<?> list) || list.isEmpty()) {
             throw TabularShareException.badRequest("COLUMNS_REQUIRED",
                     LangText.of("请至少选择一列进行分享", "Select at least one column to share"));
@@ -768,17 +768,4 @@ public class TabularShareService implements PluginDocService.TableDeletionListen
             return null;
         }
     }
-
-    private static Long parseLongOrNull(String s) {
-        try {
-            return Long.parseLong(s);
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    private record ColInfo(String id, String title, String type, int order) {}
-    private record RowInfo(Long fileId, String pathAtAdd, int order) {}
-    private record TableData(List<ColInfo> columns, List<RowInfo> rows, Map<Long, String> safeNames,
-                             Map<String, JsonNode> rvByKey, Map<String, ExtractionCell> cellByKey) {}
 }

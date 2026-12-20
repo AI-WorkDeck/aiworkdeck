@@ -621,5 +621,15 @@
   "panel.audit.json": "Log audit penuh (JSON)",
   "panel.audit.sheet": "Log audit",
   "panel.notify.COMMENT_MENTION": "Anda disebut dalam komen",
-  "panel.notify.mention": "Sebut ahli projek"
+  "panel.notify.mention": "Sebut ahli projek",
+  "panel.ask.expand": "Luaskan panel",
+  "panel.ask.collapse": "Lebar standard",
+  "panel.ask.partialCoverage": "Menyemak {s} / {n} baris; {u} baris belum disemak ({f} kelompok gagal)",
+  "panel.batch.scanSummary": "Menyemak {i} / {n} baris calon",
+  "panel.batch.scanWarning": "Amaran: {f} baris gagal/tidak diketahui, {u} belum disemak daripada {n} calon",
+  "panel.batch.filterUnknown": "{f} baris tambahan gagal dihuraikan (status tidak diketahui; tidak dianggap sepadan atau dikecualikan)",
+  "panel.ask.truncatedCells": "Nota pemotongan sel: Jawapan, sebab atau petikan panjang bagi {c} sel dipendekkan mengikut had konteks. Klik petikan untuk menyemak teks penuh.",
+  "panel.batch.nlActiveUnknown": "Penapis AI: {n} sepadan ({u} gagal/tidak diketahui)",
+  "panel.batch.filterAppliedUnknown": "Penapis digunakan: {n} sepadan ({u} gagal/tidak diketahui, tidak dianggap tidak sepadan)",
+  "panel.share.view.stale": "Lapuk"
 }

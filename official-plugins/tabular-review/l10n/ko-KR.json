@@ -621,5 +621,15 @@
   "panel.audit.json": "전체 감사 로그(JSON)",
   "panel.audit.sheet": "감사 로그",
   "panel.notify.COMMENT_MENTION": "댓글에서 언급되었습니다",
-  "panel.notify.mention": "프로젝트 구성원 언급"
+  "panel.notify.mention": "프로젝트 구성원 언급",
+  "panel.ask.expand": "넓게 펼치기",
+  "panel.ask.collapse": "기본 너비",
+  "panel.ask.partialCoverage": "{s} / {n}행 검토 완료, {u}행 미검토(실패 배치 {f}건)",
+  "panel.batch.scanSummary": "후보 {i} / {n}행 검사 완료",
+  "panel.batch.scanWarning": "주의: {f}행 파싱 실패/알 수 없음, {u}행 미검사(총 {n}행 후보)",
+  "panel.batch.filterUnknown": "추가 {f}행은 파싱 실패로 상태를 알 수 없습니다(일치 또는 제외로 분류되지 않음)",
+  "panel.ask.truncatedCells": "셀 축약 안내: 컨텍스트 제한으로 인해 {c}개 셀의 긴 답변, 근거 또는 인용문이 축약되었습니다. 전체 내용은 각 인용을 클릭해 확인하세요.",
+  "panel.batch.nlActiveUnknown": "AI 필터: {n}건 일치 (평가 실패/미확인 {u}건)",
+  "panel.batch.filterAppliedUnknown": "필터 적용됨: {n}건 일치 (평가 실패/미확인 {u}건은 불일치로 간주하지 않음)",
+  "panel.share.view.stale": "재실행 필요"
 }

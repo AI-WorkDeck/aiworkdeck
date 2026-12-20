@@ -621,5 +621,15 @@
   "panel.audit.json": "Registro de auditoria completo (JSON)",
   "panel.audit.sheet": "Registro de auditoria",
   "panel.notify.COMMENT_MENTION": "Você foi mencionado em um comentário",
-  "panel.notify.mention": "Mencionar um membro do projeto"
+  "panel.notify.mention": "Mencionar um membro do projeto",
+  "panel.ask.expand": "Expandir largura",
+  "panel.ask.collapse": "Largura padrão",
+  "panel.ask.partialCoverage": "{s} / {n} linhas analisadas; {u} linhas não analisadas ({f} lotes com falha)",
+  "panel.batch.scanSummary": "{i} / {n} linhas candidatas inspecionadas",
+  "panel.batch.scanWarning": "Aviso: {f} linhas falharam/desconhecidas, {u} não inspecionadas de {n} candidatas",
+  "panel.batch.filterUnknown": "{f} linhas adicionais falharam na análise (status desconhecido; nem incluídas nem excluídas)",
+  "panel.ask.truncatedCells": "Aviso de corte de células: Respostas, justificativas ou citações longas em {c} célula(s) foram abreviadas pelo limite de contexto. Clique nas citações para ver o texto completo.",
+  "panel.batch.nlActiveUnknown": "Filtro IA: {n} correspondências ({u} com falha/desconhecidas)",
+  "panel.batch.filterAppliedUnknown": "Filtro aplicado: {n} correspondências ({u} com falha/desconhecidas, não tratadas como excluídas)",
+  "panel.share.view.stale": "Desatualizado"
 }

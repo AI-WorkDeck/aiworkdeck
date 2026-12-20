@@ -337,13 +337,13 @@ public record ExtractionColumn(String id, String title, String prompt, String ty
     }
 
     /** 兼容既有 5 参签名。 */
-    static String hash(Object title, Object prompt, Object type, Object choices, Object guidance) {
+    public static String hash(Object title, Object prompt, Object type, Object choices, Object guidance) {
         return hash(title, prompt, type, choices, guidance, List.of(), null, null, null);
     }
 
     /** 兼容 7 参签名。 */
-    static String hash(Object title, Object prompt, Object type, Object choices, Object guidance,
-                       List<String> dependsOn, Long playbookFileId) {
+    public static String hash(Object title, Object prompt, Object type, Object choices, Object guidance,
+                              List<String> dependsOn, Long playbookFileId) {
         return hash(title, prompt, type, choices, guidance, dependsOn, playbookFileId, null, null);
     }
 

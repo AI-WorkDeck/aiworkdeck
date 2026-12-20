@@ -196,11 +196,14 @@ public class FileReviewTools implements AgentToolComponent {
             for (Item it : work) reads.add(pool.submit(bound(ctx, projectId, () -> read(it))));
             long readDeadline = System.currentTimeMillis() + readBudgetMs;
             for (int i = 0; i < work.size(); i++) {
-                awaitOrClose(reads.get(i), readDeadline, ctx);
-                // 没读完的（超时、取消）：关上这份，迟到的结果不再写入，记为未读
-                boolean cancelled = (ctx != null && ctx.isCancelled()) || Thread.currentThread().isInterrupted();
-                work.get(i).closeRead(cancelled ? LangText.of("本轮已停止，未读", "stopped before it was read")
-                        : LangText.of("读取超时，未读", "timed out before it was read"));
+                final Item item = work.get(i);
+                // 必须在 cancel(true) 之前先 closeRead：否则中断读线程后 DocumentReadService 捕获
+                // InterruptedException 可能抢先写入「文件打不开（可能已损坏）」，覆盖「读取超时，未读」。
+                awaitOrClose(reads.get(i), readDeadline, ctx, () -> {
+                    boolean cancelled = (ctx != null && ctx.isCancelled()) || Thread.currentThread().isInterrupted();
+                    item.closeRead(cancelled ? LangText.of("本轮已停止，未读", "stopped before it was read")
+                            : LangText.of("读取超时，未读", "timed out before it was read"));
+                });
             }
             // 2) 正文切段（调用线程上做，读线程已全部结束或被关上），超出总量上限的记为未读
             long budget = MAX_TOTAL_CHARS;
@@ -260,8 +263,12 @@ public class FileReviewTools implements AgentToolComponent {
         return sb.toString();
     }
 
-    /** 等到总时限；超时或本轮被取消就中断它（结果由调用方按「未读」处理）。 */
+    /** 等到总时限；超时或本轮被取消就先执行 beforeCancel（如关上条目）再中断它。 */
     private static void awaitOrClose(Future<?> f, long deadline, ToolContext ctx) {
+        awaitOrClose(f, deadline, ctx, null);
+    }
+
+    private static void awaitOrClose(Future<?> f, long deadline, ToolContext ctx, Runnable beforeCancel) {
         try {
             while (!f.isDone()) {
                 if (Thread.currentThread().isInterrupted() || (ctx != null && ctx.isCancelled())) break;
@@ -279,6 +286,7 @@ public class FileReviewTools implements AgentToolComponent {
         } catch (Exception ignored) {
             // 任务自身的异常已记在条目里
         }
+        if (beforeCancel != null) beforeCancel.run();
         if (!f.isDone()) f.cancel(true);
     }
 

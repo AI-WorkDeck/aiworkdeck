@@ -36,20 +36,21 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 自然语言批量操表与风险标色（dev-board#2557）。
+ * 自然语言批量操表与风险标色（dev-board#2557, #2572）。
  *
  * <p>支持三类操作：
  * <ol>
  *   <li>{@code flag}：批量风险标色（{@code red} / {@code amber} / {@code green} / {@code none}）；</li>
  *   <li>{@code reclassify}：整列统一归类/规范化（写入 {@code rv.batchValue}，保留原 AI 值并记入 {@code rv.batch}）；</li>
- *   <li>{@code filter}：自然语言筛选视图（返回结构化筛选条件，不改表数据）。</li>
+ *   <li>{@code filter}：自然语言筛选视图（返回结构化筛选条件，不改表数据，明确区分「不匹配」与「解析失败/未知」）。</li>
  * </ol>
  *
- * <p>安全护栏（不可妥协）：
+ * <p>安全与完整性护栏（不可妥协）：
  * <ul>
- *   <li>写入前提供预览（影响行数/格数、跳过锁定格数、样本）；</li>
- *   <li>默认绝不覆盖律师已手动修改（{@code edited}）或已确认锁定（{@code confirmed}）的格子，
- *       仅在 {@code overrideLocked=true} 显式勾选时覆盖；</li>
+ *   <li>全量分页扫描所有候选行（取消 40×20=800 行隐式截断），绝不静默吞掉单批 JSON 解析失败或调用异常；</li>
+ *   <li>预览与应用均返回精确的 {@code totalCandidates / inspectedCount / failedCount / uninspectedCount / failedRowIds / plannedEditCount}；</li>
+ *   <li>默认绝不覆盖显式锁定（{@code rv.locked=true}）、律师已手动修改（{@code edited}）或有效确认（{@code confirmed}）的格子，
+ *       且在写入事务内重新校验最新锁定态与乐观并发版本 {@code ifVersions}；</li>
  *   <li>每次写入落盘 {@link TabularBatchSnapshot}，支持一键无损撤销。</li>
  * </ul>
  */
@@ -60,8 +61,7 @@ public class TabularBatchEditService {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
     private static final int PATCH_CHUNK = 400;
-    private static final int LLM_ROW_BATCH = 40;
-    private static final int MAX_BATCH_CHUNKS = 20;
+    static final int LLM_ROW_BATCH = 40;
     private static final int MAX_PREVIEW_CACHE = 500;
     private static final long PREVIEW_TTL_MS = 30 * 60_000L;
 
@@ -126,8 +126,30 @@ public class TabularBatchEditService {
             String chip,
             Map<String, List<String>> columnFilters,
             List<String> matchingFileIds,
-            String summary
+            String summary,
+            int totalCandidates,
+            int inspectedCount,
+            int failedCount,
+            int uninspectedCount,
+            List<String> failedRowIds,
+            Integer nextOffset
     ) {
+        public FilterSpec(String search, List<String> riskFlags, String chip,
+                          Map<String, List<String>> columnFilters, List<String> matchingFileIds, String summary) {
+            this(search, riskFlags, chip, columnFilters, matchingFileIds, summary,
+                    matchingFileIds == null ? 0 : matchingFileIds.size(),
+                    matchingFileIds == null ? 0 : matchingFileIds.size(),
+                    0, 0, List.of(), null);
+        }
+
+        public FilterSpec(String search, List<String> riskFlags, String chip,
+                          Map<String, List<String>> columnFilters, List<String> matchingFileIds, String summary,
+                          int totalCandidates, int inspectedCount, int failedCount, int uninspectedCount,
+                          List<String> failedRowIds) {
+            this(search, riskFlags, chip, columnFilters, matchingFileIds, summary,
+                    totalCandidates, inspectedCount, failedCount, uninspectedCount, failedRowIds, null);
+        }
+
         public Map<String, Object> toMap() {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("search", search == null ? "" : search);
@@ -136,6 +158,12 @@ public class TabularBatchEditService {
             m.put("columnFilters", columnFilters == null ? Map.of() : columnFilters);
             m.put("matchingFileIds", matchingFileIds == null ? List.of() : matchingFileIds);
             m.put("summary", summary == null ? "" : summary);
+            m.put("totalCandidates", totalCandidates);
+            m.put("inspectedCount", inspectedCount);
+            m.put("failedCount", failedCount);
+            m.put("uninspectedCount", uninspectedCount);
+            m.put("failedRowIds", failedRowIds == null ? List.of() : failedRowIds);
+            if (nextOffset != null) m.put("nextOffset", nextOffset);
             return m;
         }
     }
@@ -151,8 +179,35 @@ public class TabularBatchEditService {
             int skippedLockedCount,
             List<ProposedChange> changes,
             List<ProposedChange> skippedLockedSamples,
-            FilterSpec filterSpec
+            FilterSpec filterSpec,
+            int totalCandidates,
+            int inspectedCount,
+            int failedCount,
+            int uninspectedCount,
+            List<String> failedRowIds,
+            int plannedEditCount,
+            Integer nextOffset
     ) {
+        public PreviewResult(String previewId, String tableId, String operation, String summary,
+                             boolean overrideLocked, int affectedCells, int affectedRows, int skippedLockedCount,
+                             List<ProposedChange> changes, List<ProposedChange> skippedLockedSamples,
+                             FilterSpec filterSpec) {
+            this(previewId, tableId, operation, summary, overrideLocked, affectedCells, affectedRows, skippedLockedCount,
+                    changes, skippedLockedSamples, filterSpec,
+                    0, 0, 0, 0, List.of(),
+                    affectedCells + skippedLockedCount, null);
+        }
+
+        public PreviewResult(String previewId, String tableId, String operation, String summary,
+                             boolean overrideLocked, int affectedCells, int affectedRows, int skippedLockedCount,
+                             List<ProposedChange> changes, List<ProposedChange> skippedLockedSamples,
+                             FilterSpec filterSpec, int totalCandidates, int inspectedCount, int failedCount,
+                             int uninspectedCount, List<String> failedRowIds, int plannedEditCount) {
+            this(previewId, tableId, operation, summary, overrideLocked, affectedCells, affectedRows, skippedLockedCount,
+                    changes, skippedLockedSamples, filterSpec, totalCandidates, inspectedCount, failedCount,
+                    uninspectedCount, failedRowIds, plannedEditCount, null);
+        }
+
         public Map<String, Object> toMap() {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("previewId", previewId);
@@ -163,6 +218,13 @@ public class TabularBatchEditService {
             m.put("affectedCells", affectedCells);
             m.put("affectedRows", affectedRows);
             m.put("skippedLockedCount", skippedLockedCount);
+            m.put("plannedEditCount", plannedEditCount);
+            m.put("totalCandidates", totalCandidates);
+            m.put("inspectedCount", inspectedCount);
+            m.put("failedCount", failedCount);
+            m.put("uninspectedCount", uninspectedCount);
+            m.put("failedRowIds", failedRowIds == null ? List.of() : failedRowIds);
+            if (nextOffset != null) m.put("nextOffset", nextOffset);
             m.put("changes", changes.stream().limit(80).map(ProposedChange::toMap).toList());
             m.put("totalChangesCount", changes.size());
             m.put("skippedLockedSamples", skippedLockedSamples.stream().limit(20).map(ProposedChange::toMap).toList());
@@ -179,8 +241,20 @@ public class TabularBatchEditService {
             int appliedRows,
             int skippedLockedCount,
             boolean overrideLocked,
-            String summary
+            String summary,
+            int totalCandidates,
+            int inspectedCount,
+            int failedCount,
+            int uninspectedCount,
+            List<String> failedRowIds,
+            int plannedEditCount
     ) {
+        public ApplyResult(String batchId, String tableId, String operation, int appliedCells, int appliedRows,
+                           int skippedLockedCount, boolean overrideLocked, String summary) {
+            this(batchId, tableId, operation, appliedCells, appliedRows, skippedLockedCount, overrideLocked, summary,
+                    0, 0, 0, 0, List.of(), appliedCells + skippedLockedCount);
+        }
+
         public Map<String, Object> toMap() {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("batchId", batchId);
@@ -191,6 +265,12 @@ public class TabularBatchEditService {
             m.put("skippedLockedCount", skippedLockedCount);
             m.put("overrideLocked", overrideLocked);
             m.put("summary", summary);
+            m.put("totalCandidates", totalCandidates);
+            m.put("inspectedCount", inspectedCount);
+            m.put("failedCount", failedCount);
+            m.put("uninspectedCount", uninspectedCount);
+            m.put("failedRowIds", failedRowIds == null ? List.of() : failedRowIds);
+            m.put("plannedEditCount", plannedEditCount);
             return m;
         }
     }
@@ -217,6 +297,21 @@ public class TabularBatchEditService {
         }
     }
 
+    private record ScanStats(
+            int totalCandidates,
+            int inspectedCount,
+            int failedCount,
+            int uninspectedCount,
+            List<String> failedRowIds,
+            Integer nextOffset
+    ) {
+        static ScanStats complete(int count) {
+            return new ScanStats(count, count, 0, 0, List.of(), null);
+        }
+    }
+
+    private record WriteScanOutcome(List<ProposedChange> changes, ScanStats stats) {}
+
     private record CachedPreview(
             String previewId,
             String pluginId,
@@ -227,16 +322,28 @@ public class TabularBatchEditService {
             String instruction,
             String summary,
             List<ProposedChange> allCandidates,
+            ScanStats stats,
             long expiresAtMs
     ) {}
 
     /**
      * 预览自然语言批量操作（或确定性规格），绝不写表。
-     * 返回影响行数、格数、跳过的已手动修改/锁定格数以及预览 ID（供 {@link #apply} 使用）。
+     * 全量分页扫描所有候选行，返回影响行数/格数、跳过锁定格数、失败/未查明细以及预览 ID（供 {@link #apply} 使用）。
      */
     public PreviewResult previewNaturalLanguage(String pluginId, Long projectId, Long userId, String tableId,
                                                 String instruction, String explicitOperation, String targetColId,
                                                 boolean overrideLocked, String language) {
+        return previewNaturalLanguage(pluginId, projectId, userId, tableId,
+                instruction, explicitOperation, targetColId, overrideLocked, language, 0, 0);
+    }
+
+    /**
+     * 支持显式分页续跑（{@code startOffset} / {@code maxRowsToInspect}，均为 0 表示全表完整扫描）的自然语言批量预览。
+     */
+    public PreviewResult previewNaturalLanguage(String pluginId, Long projectId, Long userId, String tableId,
+                                                String instruction, String explicitOperation, String targetColId,
+                                                boolean overrideLocked, String language,
+                                                int startOffset, int maxRowsToInspect) {
         if (instruction == null || instruction.isBlank()) {
             throw PluginBridgeException.invalid(LangText.of("请输入批量操作指令", "Please enter a batch edit instruction"));
         }
@@ -255,14 +362,17 @@ public class TabularBatchEditService {
         ParsedPlan plan = parseInstructionPlan(model, userId, projectId, snap, trimmed, explicitOperation, targetColId, language);
 
         if ("filter".equals(plan.operation())) {
-            FilterSpec filterSpec = evaluateFilterPlan(model, userId, projectId, snap, trimmed, plan);
+            FilterSpec filterSpec = evaluateFilterPlan(model, userId, projectId, snap, trimmed, plan, startOffset, maxRowsToInspect);
             return new PreviewResult(
                     "", snap.tableId(), "filter", filterSpec.summary(), overrideLocked,
-                    0, filterSpec.matchingFileIds().size(), 0, List.of(), List.of(), filterSpec);
+                    0, filterSpec.matchingFileIds().size(), 0, List.of(), List.of(), filterSpec,
+                    filterSpec.totalCandidates(), filterSpec.inspectedCount(), filterSpec.failedCount(),
+                    filterSpec.uninspectedCount(), filterSpec.failedRowIds(), 0, filterSpec.nextOffset());
         }
 
-        List<ProposedChange> candidates = evaluateWritePlan(model, userId, projectId, snap, trimmed, plan);
-        return buildAndCachePreview(pluginId, projectId, userId, snap, plan.operation(), trimmed, plan.summary(), candidates, overrideLocked);
+        WriteScanOutcome outcome = evaluateWritePlan(model, userId, projectId, snap, trimmed, plan, startOffset, maxRowsToInspect);
+        return buildAndCachePreview(pluginId, projectId, userId, snap, plan.operation(), trimmed,
+                plan.summary(), outcome.changes(), outcome.stats(), overrideLocked);
     }
 
     /**
@@ -308,13 +418,15 @@ public class TabularBatchEditService {
 
         String summary = instruction != null && !instruction.isBlank() ? instruction.trim()
                 : ("flag".equals(op) ? LangText.of("批量风险标色", "Batch risk flagging") : LangText.of("批量归类整理", "Batch reclassification"));
-        return buildAndCachePreview(pluginId, projectId, userId, snap, op, summary, summary, candidates, overrideLocked);
+        return buildAndCachePreview(pluginId, projectId, userId, snap, op, summary, summary,
+                candidates, ScanStats.complete(snap.activeRows().size()), overrideLocked);
     }
 
     public record ExplicitCellChange(long fileId, String colId, String flag, String newValue, String reason) {}
 
     /**
-     * 应用预览的批量操作（按 previewId 或显式 changes），使用乐观并发版本校验防律师编辑竞争，并写入撤销快照。
+     * 应用预览的批量操作（按 previewId），在写入互斥锁内重新核对最新锁定态（含显式锁/确认锁/编辑锁）
+     * 与乐观并发版本 {@code ifVersions}，防预览后锁定或并发编辑竞争，并写入撤销快照。
      */
     public ApplyResult apply(String pluginId, Long projectId, Long userId, String tableId,
                              String previewId, boolean overrideLocked) {
@@ -338,13 +450,15 @@ public class TabularBatchEditService {
             }
 
             TabularTableSnapshot snap = reader.loadSnapshot(pluginId, projectId, tableId);
-            // 重新核对当下每格的最新锁定状态（防止预览后律师刚锁定了某格！）
+            // 重新核对当下每格的最新锁定状态（涵盖显式 rv.locked=true、confirmed、edited 以及预览后才加的锁！）
             List<ProposedChange> toApply = new ArrayList<>();
             int skippedLocked = 0;
             for (ProposedChange c : cached.allCandidates()) {
                 if (!snap.hasValidCell(c.fileId(), c.colId())) continue;
                 TabularTableSnapshot.EffectiveCell live = snap.cell(c.fileId(), c.colId());
-                boolean liveLocked = live != null && live.locked();
+                Map<String, Object> liveRawRv = snap.rawRvByKey().get(TabularTableSnapshot.cellKey(c.fileId(), c.colId()));
+                boolean liveExplicitLocked = liveRawRv != null && Boolean.TRUE.equals(liveRawRv.get("locked"));
+                boolean liveLocked = (live != null && live.locked()) || liveExplicitLocked;
                 if (liveLocked && !overrideLocked) {
                     skippedLocked++;
                     continue;
@@ -352,8 +466,13 @@ public class TabularBatchEditService {
                 toApply.add(c);
             }
 
+            ScanStats st = cached.stats() != null ? cached.stats() : ScanStats.complete(0);
+            int plannedEditCount = cached.allCandidates().size();
+
             if (toApply.isEmpty()) {
-                return new ApplyResult("", tableId, cached.operation(), 0, 0, skippedLocked, overrideLocked, cached.summary());
+                return new ApplyResult("", tableId, cached.operation(), 0, 0, skippedLocked, overrideLocked,
+                        cached.summary(), st.totalCandidates(), st.inspectedCount(), st.failedCount(),
+                        st.uninspectedCount(), st.failedRowIds(), plannedEditCount);
             }
 
             String batchId = Ulid.next();
@@ -369,7 +488,7 @@ public class TabularBatchEditService {
                 String entryKey = "rv:" + ck;
                 Map<String, Object> existing = snap.rawRvByKey().get(ck);
                 beforeMap.put(entryKey, existing == null ? null : deepCopyMap(existing));
-                // 乐观并发版本锁：原先不存在的 key 传 0L，防止并发期间被律师新建/编辑后覆盖
+                // 乐观并发版本锁：原先不存在的 key 传 0L，防止并发期间被律师新建/编辑/加锁后覆盖
                 ifVersions.put(entryKey, snap.entryVersions().getOrDefault(entryKey, 0L));
 
                 TabularTableSnapshot.EffectiveCell live = snap.cell(c.fileId(), c.colId());
@@ -387,7 +506,6 @@ public class TabularBatchEditService {
                     }
                 } else if ("reclassify".equals(cached.operation())) {
                     if (live != null && live.lawyerEdited() && overrideLocked) {
-                        // 显式覆盖律师手动修改格时，仅当可识别为合法 yesno 短答才写 short，否则清除旧 short 并写入 value
                         if (col != null && "yesno".equals(col.type())) {
                             String ys = inferYesNoShort(c.afterValue());
                             if (ys != null) {
@@ -425,6 +543,7 @@ public class TabularBatchEditService {
                 next.put("batch", batchMeta);
 
                 boolean meaningful = next.containsKey("state") || next.containsKey("flag")
+                        || Boolean.TRUE.equals(next.get("locked"))
                         || next.containsKey("batchValue") || next.containsKey("batchShort");
                 if (!meaningful) {
                     if (existing != null) patchRemove.add(entryKey);
@@ -469,12 +588,14 @@ public class TabularBatchEditService {
             }
 
             return new ApplyResult(batchId, tableId, cached.operation(),
-                    appliedKeys.size(), affectedRowIds.size(), skippedLocked, overrideLocked, cached.summary());
+                    appliedKeys.size(), affectedRowIds.size(), skippedLocked, overrideLocked, cached.summary(),
+                    st.totalCandidates(), st.inspectedCount(), st.failedCount(), st.uninspectedCount(),
+                    st.failedRowIds(), plannedEditCount);
         }
     }
 
     /**
-     * 一键撤销本次批量操作：在表级锁与乐观版本校验下还原条目，绝不覆盖此后律师手动编辑/确认或新批次写入的单元格。
+     * 一键撤销本次批量操作：在表级锁与乐观版本校验下还原条目，绝不覆盖此后律师手动编辑、确认、显式加锁或新批次写入的单元格。
      */
     public UndoResult undo(String pluginId, Long projectId, Long userId, String tableId, String batchId) {
         synchronized (tableLock(pluginId, projectId, tableId)) {
@@ -496,7 +617,6 @@ public class TabularBatchEditService {
                 String entryKey = e.getKey();
                 String ck = entryKey.startsWith("rv:") ? entryKey.substring(3) : entryKey;
                 Map<String, Object> liveRv = liveSnap.rawRvByKey().get(ck);
-                // 仅当该格仍属于本批次写入（或清理后确实已不存在），且未被律师后续手动改写/确认，才执行还原
                 if (!canSafelyUndoEntry(liveRv, e.getValue(), batchId)) {
                     skippedModified++;
                     continue;
@@ -520,7 +640,6 @@ public class TabularBatchEditService {
     @SuppressWarnings("unchecked")
     private static boolean canSafelyUndoEntry(Map<String, Object> liveRv, Object beforeVal, String batchId) {
         if (liveRv == null) {
-            // 如果此前操作是清除整条 rv（如清除 flag 后移除条目），liveRv 仍为空则可安全恢复原值
             return true;
         }
         Object batchObj = liveRv.get("batch");
@@ -530,16 +649,20 @@ public class TabularBatchEditService {
             liveBatchId = bid == null ? null : String.valueOf(bid);
         }
         if (!batchId.equals(liveBatchId)) {
-            // 已被后续批次覆盖，或者被律师重写为不带本 batchId 的条目
             return false;
         }
-        // 检查律师是否在本批次之后又手动把该格改成了 edited / confirmed
         String beforeState = "";
-        if (beforeVal instanceof Map<?, ?> bm && bm.get("state") != null) {
-            beforeState = String.valueOf(bm.get("state"));
+        boolean beforeLocked = false;
+        if (beforeVal instanceof Map<?, ?> bm) {
+            if (bm.get("state") != null) beforeState = String.valueOf(bm.get("state"));
+            beforeLocked = Boolean.TRUE.equals(bm.get("locked"));
         }
         String liveState = liveRv.get("state") == null ? "" : String.valueOf(liveRv.get("state"));
         if (!liveState.equals(beforeState) && ("edited".equals(liveState) || "confirmed".equals(liveState))) {
+            return false;
+        }
+        // 批次执行后若律师对单元格显式加锁，同样不得由撤销回滚破坏
+        if (Boolean.TRUE.equals(liveRv.get("locked")) && !beforeLocked) {
             return false;
         }
         return true;
@@ -548,7 +671,7 @@ public class TabularBatchEditService {
     private PreviewResult buildAndCachePreview(String pluginId, Long projectId, Long userId,
                                                TabularTableSnapshot snap, String operation, String instruction,
                                                String summary, List<ProposedChange> allCandidates,
-                                               boolean overrideLocked) {
+                                               ScanStats stats, boolean overrideLocked) {
         purgeExpiredPreviews();
         evictOldestPreviewsIfFull();
         List<ProposedChange> activeChanges = new ArrayList<>();
@@ -564,16 +687,20 @@ public class TabularBatchEditService {
             }
         }
 
+        ScanStats safeStats = stats != null ? stats : ScanStats.complete(0);
         String previewId = Ulid.next();
         previewCache.put(previewId, new CachedPreview(
                 previewId, pluginId, projectId, snap.tableId(), userId,
-                operation, instruction, summary, List.copyOf(allCandidates),
+                operation, instruction, summary, List.copyOf(allCandidates), safeStats,
                 System.currentTimeMillis() + PREVIEW_TTL_MS));
 
         return new PreviewResult(
                 previewId, snap.tableId(), operation, summary, overrideLocked,
                 activeChanges.size(), affectedRows.size(), skippedLocked.size(),
-                activeChanges, skippedLocked, null
+                activeChanges, skippedLocked, null,
+                safeStats.totalCandidates(), safeStats.inspectedCount(), safeStats.failedCount(),
+                safeStats.uninspectedCount(), safeStats.failedRowIds(), allCandidates.size(),
+                safeStats.nextOffset()
         );
     }
 
@@ -618,8 +745,8 @@ public class TabularBatchEditService {
     private static void assertNoPatchConflicts(Map<String, Object> res) {
         if (res != null && res.get("conflicts") instanceof List<?> conflicts && !conflicts.isEmpty()) {
             throw new PluginBridgeException("conflict", LangText.of(
-                    "部分单元格刚被修改或确认，为避免覆盖最新编辑已中止本次写入，请重新预览后再应用",
-                    "Some cells were modified concurrently; aborted to avoid overwriting recent edits. Please preview again."));
+                    "部分单元格刚被修改、确认或锁定，为避免覆盖最新编辑已中止本次写入，请重新预览后再应用",
+                    "Some cells were modified or locked concurrently; aborted to avoid overwriting recent edits. Please preview again."));
         }
     }
 
@@ -723,13 +850,21 @@ public class TabularBatchEditService {
         return new ParsedPlan(op, targetCols, flag, categories, criteria, summary);
     }
 
-    private List<ProposedChange> evaluateWritePlan(ChatLanguageModel model, Long userId, Long projectId,
-                                                   TabularTableSnapshot snap, String instruction, ParsedPlan plan) {
+    private WriteScanOutcome evaluateWritePlan(ChatLanguageModel model, Long userId, Long projectId,
+                                               TabularTableSnapshot snap, String instruction, ParsedPlan plan,
+                                               int startOffset, int maxRowsToInspect) {
         List<TabularTableSnapshot.RowEntry> activeRows = snap.activeRows().stream()
                 .filter(r -> !r.isUnreadableOrFailed())
                 .toList();
+        int totalCandidates = activeRows.size();
+        int from = Math.max(0, Math.min(startOffset, totalCandidates));
+        int end = (maxRowsToInspect > 0) ? Math.min(totalCandidates, from + maxRowsToInspect) : totalCandidates;
+
         List<ProposedChange> out = new ArrayList<>();
         Set<String> seen = new LinkedHashSet<>();
+        List<String> failedRowIds = new ArrayList<>();
+        int inspectedCount = 0;
+        int failedCount = 0;
 
         String sys = "flag".equals(plan.operation())
                 ? """
@@ -746,12 +881,10 @@ public class TabularBatchEditService {
                   """;
 
         int batchesRun = 0;
-        int parseFailures = 0;
-        int maxRows = LLM_ROW_BATCH * MAX_BATCH_CHUNKS;
-        int rowLimit = Math.min(activeRows.size(), maxRows);
-        for (int i = 0; i < rowLimit; i += LLM_ROW_BATCH) {
+        int failedBatches = 0;
+        for (int i = from; i < end; i += LLM_ROW_BATCH) {
             batchesRun++;
-            List<TabularTableSnapshot.RowEntry> slice = activeRows.subList(i, Math.min(rowLimit, i + LLM_ROW_BATCH));
+            List<TabularTableSnapshot.RowEntry> slice = activeRows.subList(i, Math.min(end, i + LLM_ROW_BATCH));
             StringBuilder prompt = new StringBuilder();
             prompt.append("Instruction: ").append(instruction).append("\n");
             prompt.append("Operation: ").append(plan.operation()).append("\n");
@@ -777,12 +910,23 @@ public class TabularBatchEditService {
                 }
             }
 
-            String raw = callModel(model, userId, projectId, sys, prompt.toString());
-            JsonNode arr = parseJsonArray(raw);
-            if (arr == null) {
-                parseFailures++;
+            JsonNode arr;
+            try {
+                String raw = callModel(model, userId, projectId, sys, prompt.toString());
+                arr = parseJsonArray(raw);
+            } catch (RuntimeException e) {
+                log.warn("Batch write evaluation failed on slice offset {}: {}", i, e.getMessage());
+                arr = null;
+            }
+            if (arr == null || !isValidWriteResultSchema(arr, snap, plan)) {
+                failedBatches++;
+                failedCount += slice.size();
+                for (TabularTableSnapshot.RowEntry row : slice) {
+                    failedRowIds.add(String.valueOf(row.fileId()));
+                }
                 continue;
             }
+            inspectedCount += slice.size();
             for (JsonNode item : arr) {
                 if (!item.isObject()) continue;
                 long fid = item.path("fileId").asLong(-1L);
@@ -816,21 +960,94 @@ public class TabularBatchEditService {
                 }
             }
         }
-        if (batchesRun > 0 && parseFailures == batchesRun) {
+        if (batchesRun > 0 && failedBatches == batchesRun) {
             throw new PluginBridgeException("ai_unavailable", LangText.of(
                     "模型返回结果格式异常，未能生成批量预览，请重试",
                     "Model returned malformed batch results; please retry."));
         }
-        return out;
+        int uninspectedCount = Math.max(0, totalCandidates - inspectedCount - failedCount);
+        Integer nextOffset = end < totalCandidates ? end : null;
+        return new WriteScanOutcome(out, new ScanStats(
+                totalCandidates, inspectedCount, failedCount, uninspectedCount, List.copyOf(failedRowIds), nextOffset));
+    }
+
+    private static final Set<String> RECOGNIZED_FLAG_TOKENS = Set.of(
+            "red", "high", "红", "红旗", "高风险",
+            "amber", "yellow", "medium", "warn", "黄", "黄旗", "中风险",
+            "green", "low", "ok", "绿", "绿旗", "低风险",
+            "none", "clear", "无", "清除"
+    );
+
+    /**
+     * 校验批量写回结果数组结构：空数组 [] 合法（表示本批无命中），但凡包含非法对象、不存在的 (fileId, colId)、
+     * reclassify 缺失非空文本 newValue、或 flag 给出无法识别的非空旗标值（防止被静默归一为 none 误清风险旗标），
+     * 均判定为本批格式异常并记入 failedCount / failedRowIds。
+     */
+    private static boolean isValidWriteResultSchema(JsonNode arr, TabularTableSnapshot snap, ParsedPlan plan) {
+        if (arr == null || !arr.isArray()) return false;
+        for (JsonNode item : arr) {
+            if (!item.isObject()) return false;
+            long fid = extractPositiveLong(item.get("fileId"));
+            if (fid <= 0) return false;
+            String cid = item.path("colId").asText("").trim();
+            if (cid.isEmpty() && !plan.targetColIds().isEmpty()) cid = plan.targetColIds().get(0);
+            if (cid.isEmpty() || !snap.hasValidCell(fid, cid)) return false;
+            if ("reclassify".equals(plan.operation())) {
+                if (!item.has("newValue") || !item.get("newValue").isTextual()
+                        || item.get("newValue").asText("").trim().isEmpty()) {
+                    return false;
+                }
+            } else if ("flag".equals(plan.operation())) {
+                if (item.has("flag") && !item.get("flag").isNull()) {
+                    String rawFlag = item.get("flag").asText("").trim().toLowerCase(Locale.ROOT);
+                    if (!rawFlag.isEmpty() && !RECOGNIZED_FLAG_TOKENS.contains(rawFlag)) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    /** 校验自然语言筛选结果对象结构：必须包含 matchingFileIds 数组且元素均为合法数字或数字字符串。 */
+    private static boolean isValidFilterResultSchema(JsonNode obj) {
+        if (obj == null || !obj.isObject()) return false;
+        JsonNode ids = obj.get("matchingFileIds");
+        if (ids == null || !ids.isArray()) return false;
+        for (JsonNode n : ids) {
+            if (extractPositiveLong(n) <= 0) return false;
+        }
+        return true;
+    }
+
+    private static long extractPositiveLong(JsonNode n) {
+        if (n == null || n.isNull() || n.isMissingNode()) return -1L;
+        if (n.isIntegralNumber()) return n.asLong(-1L);
+        if (n.isTextual()) {
+            try {
+                return Long.parseLong(n.asText().trim());
+            } catch (Exception ignored) {
+                return -1L;
+            }
+        }
+        return -1L;
     }
 
     private FilterSpec evaluateFilterPlan(ChatLanguageModel model, Long userId, Long projectId,
-                                          TabularTableSnapshot snap, String instruction, ParsedPlan plan) {
+                                          TabularTableSnapshot snap, String instruction, ParsedPlan plan,
+                                          int startOffset, int maxRowsToInspect) {
         List<TabularTableSnapshot.RowEntry> activeRows = snap.activeRows();
+        int totalCandidates = activeRows.size();
+        int from = Math.max(0, Math.min(startOffset, totalCandidates));
+        int end = (maxRowsToInspect > 0) ? Math.min(totalCandidates, from + maxRowsToInspect) : totalCandidates;
+
         List<String> matchingIds = new ArrayList<>();
+        List<String> failedRowIds = new ArrayList<>();
         List<String> riskFlags = new ArrayList<>();
         String chip = "";
         String search = "";
+        int inspectedCount = 0;
+        int failedCount = 0;
 
         String sys = """
                 You evaluate which rows of a legal review table match a lawyer's natural-language filter query.
@@ -846,12 +1063,11 @@ public class TabularBatchEditService {
                 """;
 
         int batchesRun = 0;
-        int parseFailures = 0;
-        int maxRows = LLM_ROW_BATCH * MAX_BATCH_CHUNKS;
-        int rowLimit = Math.min(activeRows.size(), maxRows);
-        for (int i = 0; i < rowLimit; i += LLM_ROW_BATCH) {
+        int failedBatches = 0;
+        boolean metaCaptured = false;
+        for (int i = from; i < end; i += LLM_ROW_BATCH) {
             batchesRun++;
-            List<TabularTableSnapshot.RowEntry> slice = activeRows.subList(i, Math.min(rowLimit, i + LLM_ROW_BATCH));
+            List<TabularTableSnapshot.RowEntry> slice = activeRows.subList(i, Math.min(end, i + LLM_ROW_BATCH));
             StringBuilder prompt = new StringBuilder();
             prompt.append("Filter request: ").append(instruction).append("\nRows:\n");
             for (TabularTableSnapshot.RowEntry row : slice) {
@@ -866,12 +1082,23 @@ public class TabularBatchEditService {
                             .append(",flag=").append(ec.flag()).append("]\n");
                 }
             }
-            String raw = callModel(model, userId, projectId, sys, prompt.toString());
-            JsonNode obj = parseJsonObject(raw);
-            if (obj == null) {
-                parseFailures++;
+            JsonNode obj;
+            try {
+                String raw = callModel(model, userId, projectId, sys, prompt.toString());
+                obj = parseJsonObject(raw);
+            } catch (RuntimeException e) {
+                log.warn("Batch filter evaluation failed on slice offset {}: {}", i, e.getMessage());
+                obj = null;
+            }
+            if (obj == null || !isValidFilterResultSchema(obj)) {
+                failedBatches++;
+                failedCount += slice.size();
+                for (TabularTableSnapshot.RowEntry row : slice) {
+                    failedRowIds.add(String.valueOf(row.fileId()));
+                }
                 continue;
             }
+            inspectedCount += slice.size();
             if (obj.path("matchingFileIds").isArray()) {
                 for (JsonNode n : obj.path("matchingFileIds")) {
                     long fid = n.asLong(-1L);
@@ -884,7 +1111,8 @@ public class TabularBatchEditService {
                     }
                 }
             }
-            if (i == 0) {
+            if (!metaCaptured) {
+                metaCaptured = true;
                 if (obj.path("riskFlags").isArray()) {
                     for (JsonNode n : obj.path("riskFlags")) {
                         String nf = TabularTableReaderService.normalizeFlag(n.asText(""));
@@ -895,12 +1123,15 @@ public class TabularBatchEditService {
                 search = obj.path("search").asText("").trim();
             }
         }
-        if (batchesRun > 0 && parseFailures == batchesRun) {
+        if (batchesRun > 0 && failedBatches == batchesRun) {
             throw new PluginBridgeException("ai_unavailable", LangText.of(
                     "模型返回结果格式异常，未能生成筛选方案，请重试",
                     "Model returned malformed filter results; please retry."));
         }
-        return new FilterSpec(search, riskFlags, chip, Map.of(), matchingIds, plan.summary());
+        int uninspectedCount = Math.max(0, totalCandidates - inspectedCount - failedCount);
+        Integer nextOffset = end < totalCandidates ? end : null;
+        return new FilterSpec(search, riskFlags, chip, Map.of(), matchingIds, plan.summary(),
+                totalCandidates, inspectedCount, failedCount, uninspectedCount, List.copyOf(failedRowIds), nextOffset);
     }
 
     // ------------------------------------------------------------------ Helpers

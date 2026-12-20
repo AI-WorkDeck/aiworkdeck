@@ -621,5 +621,15 @@
   "panel.audit.json": "Volledig auditlogboek (JSON)",
   "panel.audit.sheet": "Auditlogboek",
   "panel.notify.COMMENT_MENTION": "U bent vermeld in een opmerking",
-  "panel.notify.mention": "Een projectlid vermelden"
+  "panel.notify.mention": "Een projectlid vermelden",
+  "panel.ask.expand": "Breed uitvouwen",
+  "panel.ask.collapse": "Standaardbreedte",
+  "panel.ask.partialCoverage": "{s} / {n} rijen gecontroleerd; {u} rijen niet gecontroleerd ({f} mislukte batches)",
+  "panel.batch.scanSummary": "{i} / {n} kandidaatrijen gecontroleerd",
+  "panel.batch.scanWarning": "Let op: {f} rijen mislukt/onbekend, {u} niet gecontroleerd van {n} kandidaten",
+  "panel.batch.filterUnknown": "{f} extra rijen konden niet worden geparseerd (status onbekend; noch geselecteerd noch uitgesloten)",
+  "panel.ask.truncatedCells": "Opmerking over celinkorting: Lange antwoorden, redenen of citaten in {c} cel(len) zijn ingekort. Klik op de verwijzingen om de volledige tekst te bekijken.",
+  "panel.batch.nlActiveUnknown": "AI-filter: {n} overeenkomsten ({u} mislukt/onbekend)",
+  "panel.batch.filterAppliedUnknown": "Filter toegepast: {n} overeenkomsten ({u} mislukt/onbekend, niet als uitgesloten gerekend)",
+  "panel.share.view.stale": "Verouderd"
 }

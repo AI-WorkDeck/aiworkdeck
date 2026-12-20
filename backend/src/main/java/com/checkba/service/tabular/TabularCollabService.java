@@ -504,7 +504,7 @@ public class TabularCollabService implements TabularAuditHook, PluginDocService.
         if (tableRef == null || fileIds == null || fileIds.isEmpty()) return Set.of();
         Set<String> fileIdStrings = new HashSet<>();
         for (Long fid : fileIds) if (fid != null) fileIdStrings.add(String.valueOf(fid));
-        List<PluginDocEntry> rvEntries = docEntries.page(tableRef, "", "rv:%", PageRequest.of(0, 10_000));
+        List<PluginDocEntry> rvEntries = TabularTableReaderService.loadAllEntries(docEntries, tableRef, "rv:%");
         Set<String> locked = new HashSet<>();
         for (PluginDocEntry e : rvEntries) {
             String key = e.getEntryKey();

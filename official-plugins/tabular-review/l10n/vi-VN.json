@@ -621,5 +621,15 @@
   "panel.audit.json": "Toàn bộ nhật ký kiểm toán (JSON)",
   "panel.audit.sheet": "Nhật ký kiểm toán",
   "panel.notify.COMMENT_MENTION": "Bạn được nhắc đến trong bình luận",
-  "panel.notify.mention": "Nhắc đến thành viên dự án"
+  "panel.notify.mention": "Nhắc đến thành viên dự án",
+  "panel.ask.expand": "Mở rộng khung",
+  "panel.ask.collapse": "Chiều rộng chuẩn",
+  "panel.ask.partialCoverage": "Đã quét {s} / {n} dòng; {u} dòng chưa quét ({f} lô lỗi)",
+  "panel.batch.scanSummary": "Đã kiểm tra {i} / {n} dòng ứng viên",
+  "panel.batch.scanWarning": "Cảnh báo: {f} dòng lỗi/không rõ, {u} dòng chưa kiểm tra trong tổng số {n} dòng",
+  "panel.batch.filterUnknown": "Còn {f} dòng lỗi phân tích nên chưa rõ trạng thái (không tính là khớp hay loại trừ)",
+  "panel.ask.truncatedCells": "Lưu ý rút gọn ô: Nội dung trả lời, lý do hoặc trích dẫn dài ở {c} ô đã được rút gọn do giới hạn ngữ cảnh. Nhấp vào trích dẫn để xem đầy đủ.",
+  "panel.batch.nlActiveUnknown": "Bộ lọc AI: {n} phù hợp ({u} lỗi/chưa xác định)",
+  "panel.batch.filterAppliedUnknown": "Đã áp dụng bộ lọc: {n} phù hợp ({u} lỗi/chưa xác định, không bị xem là không khớp)",
+  "panel.share.view.stale": "Cần chạy lại"
 }

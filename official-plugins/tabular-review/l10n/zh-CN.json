@@ -621,5 +621,15 @@
   "panel.audit.json": "完整审计日志（JSON）",
   "panel.audit.sheet": "审计日志",
   "panel.notify.COMMENT_MENTION": "有人在评论中提及你",
-  "panel.notify.mention": "提及项目成员"
+  "panel.notify.mention": "提及项目成员",
+  "panel.ask.expand": "宽屏展开",
+  "panel.ask.collapse": "恢复侧栏宽度",
+  "panel.ask.partialCoverage": "已覆盖 {s} / {n} 行，未覆盖 {u} 行（失败批次 {f} 个）",
+  "panel.batch.scanSummary": "已检查 {i} / {n} 行候选",
+  "panel.batch.scanWarning": "注意：{f} 行解析失败/状态未知，{u} 行未检查（共 {n} 行候选）",
+  "panel.batch.filterUnknown": "另有 {f} 行因解析失败状态未知（未归入匹配或不匹配）",
+  "panel.ask.truncatedCells": "长文本截断提示：有 {c} 个单元格内容较长，问答上下文中已做摘要截断，如需核验完整原文请点击对应引用。",
+  "panel.batch.nlActiveUnknown": "AI 筛选：{n} 份匹配（另有 {u} 份评估失败/未知）",
+  "panel.batch.filterAppliedUnknown": "已应用筛选，当前显示 {n} 份匹配文件（另有 {u} 份评估失败/未知，未计入匹配）",
+  "panel.share.view.stale": "待重跑"
 }

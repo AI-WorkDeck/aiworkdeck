@@ -287,4 +287,301 @@ class TabularBatchEditServiceTest {
         assertNull(rv102.get("batchShort"), "Stale batchShort must be cleared when writing custom category on yesno column");
         assertEquals("仅需通知", rv102.get("batchValue"));
     }
+
+    @Test
+    void p0_2_uncaps800RowCeilingReachesRow1999AndDisclosesMiddleBatchParseFailures() {
+        List<TabularTableSnapshot.ColumnDef> cols = List.of(
+                new TabularTableSnapshot.ColumnDef("q1", "控制权变更", "是否需同意", "text", 0, "")
+        );
+        List<TabularTableSnapshot.RowEntry> rows = new java.util.ArrayList<>(2000);
+        Map<String, TabularTableSnapshot.EffectiveCell> cells = new LinkedHashMap<>(2000);
+        for (int i = 1; i <= 2000; i++) {
+            long fid = 100L + i;
+            String fname = String.format("DOC-%04d.docx", i);
+            rows.add(new TabularTableSnapshot.RowEntry(fid, fname, fname, "", i - 1, false, "read", 100, "", ""));
+            boolean soleTarget = (i == 1999);
+            cells.put(TabularTableSnapshot.cellKey(fid, "q1"), new TabularTableSnapshot.EffectiveCell(
+                    fid, "q1", soleTarget ? "需事先书面同意" : "无限制", "原抽取", "",
+                    "clause", "todo", false, false, false, false, false,
+                    "none", "", List.of(), List.of(), "", ""));
+        }
+        TabularTableSnapshot.CoverageAudit cov = new TabularTableSnapshot.CoverageAudit(
+                2000, 2000, 0, 0, 0, 0, 0, 2000, 0, 0, 0, 0, 0, 0, 0, 0, List.of());
+        TabularTableSnapshot snap = new TabularTableSnapshot("tabular-review", 1L, "tbl1", "2000行表", 1L, "2026-12-20T00:00:00Z",
+                cols, rows, cells, Map.of(), Map.of(), cov);
+
+        TabularTableReaderService reader = Mockito.mock(TabularTableReaderService.class);
+        PluginDocService docs = Mockito.mock(PluginDocService.class);
+        TabularBatchSnapshotRepository repo = Mockito.mock(TabularBatchSnapshotRepository.class);
+        com.checkba.service.ai.ChatModelFactory factory = Mockito.mock(com.checkba.service.ai.ChatModelFactory.class);
+        when(reader.loadSnapshot("tabular-review", 1L, "tbl1")).thenReturn(snap);
+
+        java.util.concurrent.atomic.AtomicInteger writeBatchSeq = new java.util.concurrent.atomic.AtomicInteger();
+        dev.langchain4j.model.chat.ChatLanguageModel writeModel = messages -> {
+            String p = messages.get(messages.size() - 1).toString();
+            if (p.contains("Columns:\n")) {
+                return dev.langchain4j.model.output.Response.from(dev.langchain4j.data.message.AiMessage.from(
+                        "{\"operation\":\"reclassify\",\"targetColIds\":[\"q1\"],\"categories\":[\"需同意\",\"无限制\"],\"criteria\":\"normalize\",\"summary\":\"归类\"}"));
+            }
+            int b = writeBatchSeq.incrementAndGet();
+            if (b == 10) {
+                // Inject malformed JSON on middle batch #10 (rows 361..400 -> 40 rows)
+                return dev.langchain4j.model.output.Response.from(dev.langchain4j.data.message.AiMessage.from("{BROKEN_JSON_BATCH_10"));
+            }
+            if (p.contains("fileId=2099")) {
+                return dev.langchain4j.model.output.Response.from(dev.langchain4j.data.message.AiMessage.from(
+                        "[{\"fileId\":2099,\"colId\":\"q1\",\"newValue\":\"需同意\",\"reason\":\"控制权变更需同意\"}]"));
+            }
+            return dev.langchain4j.model.output.Response.from(dev.langchain4j.data.message.AiMessage.from("[]"));
+        };
+        when(factory.getAuxChatModel()).thenReturn(writeModel);
+
+        TabularBatchEditService service = new TabularBatchEditService(reader, docs, repo, factory, null);
+        TabularBatchEditService.PreviewResult pv = service.previewNaturalLanguage(
+                "tabular-review", 1L, 7L, "tbl1", "归类控制权变更列", "reclassify", "q1", false, "zh-CN");
+
+        assertEquals(2000, pv.totalCandidates());
+        assertEquals(1960, pv.inspectedCount());
+        assertEquals(40, pv.failedCount(), "Malformed middle batch must be disclosed as failedCount=40");
+        assertEquals(0, pv.uninspectedCount());
+        assertEquals(40, pv.failedRowIds().size(), "failedRowIds must list every row in the failed batch");
+        assertEquals(1, pv.plannedEditCount());
+        assertEquals(1, pv.changes().size());
+        assertEquals(2099L, pv.changes().get(0).fileId(), "Must reach row #1,999 past the old 800-row ceiling");
+
+        // Also verify NL filter on 2,000 rows reaches row #1,999 and distinguishes unknown/failed from non-matched
+        java.util.concurrent.atomic.AtomicInteger filterBatchSeq = new java.util.concurrent.atomic.AtomicInteger();
+        dev.langchain4j.model.chat.ChatLanguageModel filterModel = messages -> {
+            String p = messages.get(messages.size() - 1).toString();
+            if (p.contains("Columns:\n")) {
+                return dev.langchain4j.model.output.Response.from(dev.langchain4j.data.message.AiMessage.from(
+                        "{\"operation\":\"filter\",\"targetColIds\":[\"q1\"],\"criteria\":\"need consent\",\"summary\":\"筛选需同意\"}"));
+            }
+            int b = filterBatchSeq.incrementAndGet();
+            if (b == 12) {
+                return dev.langchain4j.model.output.Response.from(dev.langchain4j.data.message.AiMessage.from("NOT_JSON"));
+            }
+            if (p.contains("fileId=2099")) {
+                return dev.langchain4j.model.output.Response.from(dev.langchain4j.data.message.AiMessage.from(
+                        "{\"matchingFileIds\":[2099],\"riskFlags\":[],\"chip\":\"\",\"search\":\"\"}"));
+            }
+            return dev.langchain4j.model.output.Response.from(dev.langchain4j.data.message.AiMessage.from(
+                    "{\"matchingFileIds\":[],\"riskFlags\":[],\"chip\":\"\",\"search\":\"\"}"));
+        };
+        when(factory.getAuxChatModel()).thenReturn(filterModel);
+        TabularBatchEditService.PreviewResult filterPv = service.previewNaturalLanguage(
+                "tabular-review", 1L, 7L, "tbl1", "只看需书面同意的合同", "filter", "q1", false, "zh-CN");
+
+        assertNotNull(filterPv.filterSpec());
+        assertEquals(List.of("2099"), filterPv.filterSpec().matchingFileIds());
+        assertEquals(2000, filterPv.filterSpec().totalCandidates());
+        assertEquals(1960, filterPv.filterSpec().inspectedCount());
+        assertEquals(40, filterPv.filterSpec().failedCount());
+        assertEquals(40, filterPv.filterSpec().failedRowIds().size(), "NL filter must keep failed/unknown rows separate from non-matching");
+    }
+
+    @Test
+    void p0_3_protectsAllFourLockStatesIncludingExplicitLockAndLockedAfterPreview() {
+        List<TabularTableSnapshot.ColumnDef> cols = List.of(
+                new TabularTableSnapshot.ColumnDef("q1", "控制权变更", "是否需同意", "text", 0, "")
+        );
+        List<TabularTableSnapshot.RowEntry> rows = List.of(
+                new TabularTableSnapshot.RowEntry(101L, "显式锁.docx", "显式锁.docx", "", 0, false, "read", 100, "", ""),
+                new TabularTableSnapshot.RowEntry(102L, "已确认.docx", "已确认.docx", "", 1, false, "read", 100, "", ""),
+                new TabularTableSnapshot.RowEntry(103L, "已修改.docx", "已修改.docx", "", 2, false, "read", 100, "", ""),
+                new TabularTableSnapshot.RowEntry(104L, "预览后加锁.docx", "预览后加锁.docx", "", 3, false, "read", 100, "", ""),
+                new TabularTableSnapshot.RowEntry(105L, "未锁定.docx", "未锁定.docx", "", 4, false, "read", 100, "", "")
+        );
+
+        Map<String, TabularTableSnapshot.EffectiveCell> previewCells = new LinkedHashMap<>();
+        previewCells.put("101:q1", new TabularTableSnapshot.EffectiveCell(101L, "q1", "原值", "原值", "", "clause", "todo", true, true, false, false, false, false, false, false, "none", "", List.of(), List.of(), "", ""));
+        previewCells.put("102:q1", new TabularTableSnapshot.EffectiveCell(102L, "q1", "原值", "原值", "", "clause", "confirmed", true, false, false, true, false, false, false, false, "none", "", List.of(), List.of(), "", ""));
+        previewCells.put("103:q1", new TabularTableSnapshot.EffectiveCell(103L, "q1", "律师改值", "原值", "", "clause", "edited", true, false, true, false, false, false, false, false, "none", "", List.of(), List.of(), "", ""));
+        previewCells.put("104:q1", new TabularTableSnapshot.EffectiveCell(104L, "q1", "原值", "原值", "", "clause", "todo", false, false, false, false, false, false, false, false, "none", "", List.of(), List.of(), "", ""));
+        previewCells.put("105:q1", new TabularTableSnapshot.EffectiveCell(105L, "q1", "原值", "原值", "", "clause", "todo", false, false, false, false, false, false, false, false, "none", "", List.of(), List.of(), "", ""));
+
+        Map<String, Map<String, Object>> previewRv = new LinkedHashMap<>();
+        previewRv.put("101:q1", new LinkedHashMap<>(Map.of("locked", true)));
+        previewRv.put("102:q1", new LinkedHashMap<>(Map.of("state", "confirmed")));
+        previewRv.put("103:q1", new LinkedHashMap<>(Map.of("state", "edited", "value", "律师改值")));
+
+        TabularTableSnapshot.CoverageAudit cov = new TabularTableSnapshot.CoverageAudit(5, 5, 0, 0, 0, 0, 0, 5, 1, 1, 0, 0, 0, 0, 0, 0, List.of());
+        TabularTableSnapshot previewSnap = new TabularTableSnapshot("tabular-review", 1L, "tbl1", "锁测试表", 1L, "2026-12-20T00:00:00Z",
+                cols, rows, previewCells, previewRv, Map.of("rv:101:q1", 1L, "rv:102:q1", 1L, "rv:103:q1", 1L), cov);
+
+        // Between preview and apply, lawyer explicitly locks cell 104:q1!
+        Map<String, TabularTableSnapshot.EffectiveCell> applyCells = new LinkedHashMap<>(previewCells);
+        applyCells.put("104:q1", new TabularTableSnapshot.EffectiveCell(104L, "q1", "原值", "原值", "", "clause", "todo", true, true, false, false, false, false, false, false, "none", "", List.of(), List.of(), "", ""));
+        Map<String, Map<String, Object>> applyRv = new LinkedHashMap<>(previewRv);
+        applyRv.put("104:q1", new LinkedHashMap<>(Map.of("locked", true)));
+        TabularTableSnapshot applySnap = new TabularTableSnapshot("tabular-review", 1L, "tbl1", "锁测试表", 2L, "2026-12-20T00:00:01Z",
+                cols, rows, applyCells, applyRv, Map.of("rv:101:q1", 1L, "rv:102:q1", 1L, "rv:103:q1", 1L, "rv:104:q1", 2L), cov);
+
+        TabularTableReaderService reader = Mockito.mock(TabularTableReaderService.class);
+        PluginDocService docs = Mockito.mock(PluginDocService.class);
+        TabularBatchSnapshotRepository repo = Mockito.mock(TabularBatchSnapshotRepository.class);
+        when(reader.loadSnapshot("tabular-review", 1L, "tbl1")).thenReturn(previewSnap, applySnap);
+
+        TabularBatchEditService service = new TabularBatchEditService(reader, docs, repo, null, null);
+        TabularBatchEditService.PreviewResult pv = service.previewExplicitChanges(
+                "tabular-review", 1L, 7L, "tbl1", "reclassify", "归类测试",
+                List.of(
+                        new TabularBatchEditService.ExplicitCellChange(101L, "q1", null, "新归类", "r"),
+                        new TabularBatchEditService.ExplicitCellChange(102L, "q1", null, "新归类", "r"),
+                        new TabularBatchEditService.ExplicitCellChange(103L, "q1", null, "新归类", "r"),
+                        new TabularBatchEditService.ExplicitCellChange(104L, "q1", null, "新归类", "r"),
+                        new TabularBatchEditService.ExplicitCellChange(105L, "q1", null, "新归类", "r")
+                ), false);
+
+        assertEquals(3, pv.skippedLockedCount(), "Preview must skip (a) explicit lock, (b) confirmed, (c) edited");
+        assertEquals(2, pv.affectedCells());
+
+        TabularBatchEditService.ApplyResult applied = service.apply("tabular-review", 1L, 7L, "tbl1", pv.previewId(), false);
+        assertEquals(1, applied.appliedCells(), "Apply must ONLY write unlocked cell 105");
+        assertEquals(4, applied.skippedLockedCount(), "Apply must skip all 4 locked states including (d) locked after preview");
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> setCaptor = ArgumentCaptor.forClass(Map.class);
+        verify(docs).patch(eq("tabular-review"), eq(1L), eq(7L), eq("tbl1"), setCaptor.capture(), isNull(), anyMap());
+        assertEquals(java.util.Set.of("rv:105:q1"), setCaptor.getValue().keySet());
+    }
+
+    @Test
+    void p0_6_undoSkipsBatchCellConfirmedByLawyerAfterBatchApply() {
+        TabularTableReaderService reader = Mockito.mock(TabularTableReaderService.class);
+        PluginDocService docs = Mockito.mock(PluginDocService.class);
+        TabularBatchSnapshotRepository repo = Mockito.mock(TabularBatchSnapshotRepository.class);
+
+        TabularBatchSnapshot snapEntity = new TabularBatchSnapshot();
+        snapEntity.setId("b_reclass");
+        snapEntity.setPluginId("tabular-review");
+        snapEntity.setProjectId(1L);
+        snapEntity.setTableId("tbl1");
+        snapEntity.setBeforeJson("{\"rv:103:q1\":null}");
+        snapEntity.setUndone(false);
+        when(repo.findByIdAndPluginIdAndProjectIdAndTableId("b_reclass", "tabular-review", 1L, "tbl1"))
+                .thenReturn(Optional.of(snapEntity));
+
+        TabularTableSnapshot base = buildSnapshot(false, false);
+        Map<String, Map<String, Object>> liveAfterConfirm = new LinkedHashMap<>();
+        liveAfterConfirm.put("103:q1", new LinkedHashMap<>(Map.of(
+                "state", "confirmed",
+                "batchValue", "统一归类值",
+                "confirmedValue", "统一归类值",
+                "confirmedFrom", "batch",
+                "batch", Map.of("batchId", "b_reclass", "op", "reclassify")
+        )));
+        TabularTableSnapshot liveSnap = new TabularTableSnapshot(
+                base.pluginId(), base.projectId(), base.tableId(), base.tableName(), 4L, base.updatedAt(),
+                base.columns(), base.rows(), base.cellsByKey(), liveAfterConfirm, Map.of("rv:103:q1", 4L), base.coverage());
+        when(reader.loadSnapshot("tabular-review", 1L, "tbl1")).thenReturn(liveSnap);
+
+        TabularBatchEditService service = new TabularBatchEditService(reader, docs, repo, null, null);
+        TabularBatchEditService.UndoResult undoRes = service.undo("tabular-review", 1L, 7L, "tbl1", "b_reclass");
+        assertEquals(0, undoRes.restoredEntries());
+        assertEquals(0, undoRes.removedEntries());
+        assertEquals(1, undoRes.skippedModifiedEntries(), "Lawyer-confirmed batch value must NOT be undone");
+    }
+
+    @Test
+    void p0_2_round2_rejectsMalformedJsonSchemasAndSupportsResumableOffsets() {
+        List<TabularTableSnapshot.ColumnDef> cols = List.of(
+                new TabularTableSnapshot.ColumnDef("q1", "控制权变更", "是否需同意", "text", 0, "")
+        );
+        List<TabularTableSnapshot.RowEntry> rows = new java.util.ArrayList<>(100);
+        Map<String, TabularTableSnapshot.EffectiveCell> cells = new LinkedHashMap<>(100);
+        for (int i = 1; i <= 100; i++) {
+            long fid = 500L + i;
+            String fname = String.format("SCHEMA-%03d.docx", i);
+            rows.add(new TabularTableSnapshot.RowEntry(fid, fname, fname, "", i - 1, false, "read", 100, "", ""));
+            cells.put(TabularTableSnapshot.cellKey(fid, "q1"), new TabularTableSnapshot.EffectiveCell(
+                    fid, "q1", i == 90 ? "需书面同意" : "无限制", "原值", "", "clause", "todo",
+                    false, false, false, false, false, "none", "", List.of(), List.of(), "", ""));
+        }
+        TabularTableSnapshot.CoverageAudit cov = new TabularTableSnapshot.CoverageAudit(
+                100, 100, 0, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 0, List.of());
+        TabularTableSnapshot snap = new TabularTableSnapshot("tabular-review", 1L, "tbl1", "Schema表", 1L, "2026-12-20T00:00:00Z",
+                cols, rows, cells, Map.of(), Map.of(), cov);
+
+        TabularTableReaderService reader = Mockito.mock(TabularTableReaderService.class);
+        PluginDocService docs = Mockito.mock(PluginDocService.class);
+        TabularBatchSnapshotRepository repo = Mockito.mock(TabularBatchSnapshotRepository.class);
+        com.checkba.service.ai.ChatModelFactory factory = Mockito.mock(com.checkba.service.ai.ChatModelFactory.class);
+        when(reader.loadSnapshot("tabular-review", 1L, "tbl1")).thenReturn(snap);
+
+        // 1. Filter: batch 1 returns `{}` (missing matchingFileIds array!) -> MUST fail (40 rows), NOT count as inspected
+        java.util.concurrent.atomic.AtomicInteger filterBatch = new java.util.concurrent.atomic.AtomicInteger();
+        dev.langchain4j.model.chat.ChatLanguageModel filterModel = messages -> {
+            String p = messages.get(messages.size() - 1).toString();
+            if (p.contains("Columns:\n")) {
+                return dev.langchain4j.model.output.Response.from(dev.langchain4j.data.message.AiMessage.from(
+                        "{\"operation\":\"filter\",\"targetColIds\":[\"q1\"],\"criteria\":\"c\",\"summary\":\"s\"}"));
+            }
+            int b = filterBatch.incrementAndGet();
+            if (b == 1) return dev.langchain4j.model.output.Response.from(dev.langchain4j.data.message.AiMessage.from("{}"));
+            if (p.contains("fileId=590")) {
+                return dev.langchain4j.model.output.Response.from(dev.langchain4j.data.message.AiMessage.from("{\"matchingFileIds\":[590]}"));
+            }
+            return dev.langchain4j.model.output.Response.from(dev.langchain4j.data.message.AiMessage.from("{\"matchingFileIds\":[]}"));
+        };
+        when(factory.getAuxChatModel()).thenReturn(filterModel);
+        TabularBatchEditService service = new TabularBatchEditService(reader, docs, repo, factory, null);
+
+        TabularBatchEditService.PreviewResult filterPv = service.previewNaturalLanguage(
+                "tabular-review", 1L, 7L, "tbl1", "筛选需同意", "filter", "q1", false, "zh-CN");
+        assertEquals(100, filterPv.totalCandidates());
+        assertEquals(60, filterPv.inspectedCount(), "Empty {} response missing matchingFileIds must NOT increment inspectedCount");
+        assertEquals(40, filterPv.failedCount(), "Empty {} response must mark all 40 rows failed/unknown");
+        assertEquals(40, filterPv.failedRowIds().size());
+        assertEquals(List.of("590"), filterPv.filterSpec().matchingFileIds());
+
+        // 2. Write: batch 1 returns `[{}]` (missing fileId/newValue!) -> MUST fail (40 rows); also test startOffset/maxRowsToInspect + nextOffset
+        java.util.concurrent.atomic.AtomicInteger writeBatch = new java.util.concurrent.atomic.AtomicInteger();
+        dev.langchain4j.model.chat.ChatLanguageModel writeModel = messages -> {
+            String p = messages.get(messages.size() - 1).toString();
+            if (p.contains("Columns:\n")) {
+                return dev.langchain4j.model.output.Response.from(dev.langchain4j.data.message.AiMessage.from(
+                        "{\"operation\":\"reclassify\",\"targetColIds\":[\"q1\"],\"categories\":[\"需同意\"],\"criteria\":\"c\",\"summary\":\"s\"}"));
+            }
+            int b = writeBatch.incrementAndGet();
+            if (b == 1) return dev.langchain4j.model.output.Response.from(dev.langchain4j.data.message.AiMessage.from("[{}]"));
+            return dev.langchain4j.model.output.Response.from(dev.langchain4j.data.message.AiMessage.from("[]"));
+        };
+        when(factory.getAuxChatModel()).thenReturn(writeModel);
+
+        TabularBatchEditService.PreviewResult slicedPv = service.previewNaturalLanguage(
+                "tabular-review", 1L, 7L, "tbl1", "归类", "reclassify", "q1", false, "zh-CN", 0, 80);
+        assertEquals(100, slicedPv.totalCandidates());
+        assertEquals(40, slicedPv.inspectedCount(), "[{}] malformed batch must NOT count as inspected");
+        assertEquals(40, slicedPv.failedCount(), "[{}] malformed batch must mark 40 rows failed");
+        assertEquals(20, slicedPv.uninspectedCount(), "Bounded slice 0..80 of 100 must report 20 uninspected rows");
+        assertEquals(80, slicedPv.nextOffset(), "Bounded slice must return resumable nextOffset=80");
+        assertEquals(80, slicedPv.toMap().get("nextOffset"));
+
+        // 3. Flag operation: invalid colId OR invalid nonempty flag ("bogus_flag") must fail batch instead of clearing risk flags
+        java.util.concurrent.atomic.AtomicInteger flagBatch = new java.util.concurrent.atomic.AtomicInteger();
+        dev.langchain4j.model.chat.ChatLanguageModel flagModel = messages -> {
+            String p = messages.get(messages.size() - 1).toString();
+            if (p.contains("Columns:\n")) {
+                return dev.langchain4j.model.output.Response.from(dev.langchain4j.data.message.AiMessage.from(
+                        "{\"operation\":\"flag\",\"targetColIds\":[\"q1\"],\"targetFlag\":\"red\",\"criteria\":\"c\",\"summary\":\"s\"}"));
+            }
+            int b = flagBatch.incrementAndGet();
+            if (b == 1) {
+                return dev.langchain4j.model.output.Response.from(dev.langchain4j.data.message.AiMessage.from(
+                        "[{\"fileId\":501,\"colId\":\"q1\",\"flag\":\"bogus_flag\",\"reason\":\"bad\"}]"));
+            }
+            if (b == 2) {
+                return dev.langchain4j.model.output.Response.from(dev.langchain4j.data.message.AiMessage.from(
+                        "[{\"fileId\":541,\"colId\":\"nonexistent_col\",\"flag\":\"red\",\"reason\":\"bad\"}]"));
+            }
+            return dev.langchain4j.model.output.Response.from(dev.langchain4j.data.message.AiMessage.from("[]"));
+        };
+        when(factory.getAuxChatModel()).thenReturn(flagModel);
+        TabularBatchEditService.PreviewResult flagPv = service.previewNaturalLanguage(
+                "tabular-review", 1L, 7L, "tbl1", "标红", "flag", "q1", false, "zh-CN");
+        assertEquals(20, flagPv.inspectedCount(), "Batches with invalid flag token or invalid colId must NOT count as inspected");
+        assertEquals(80, flagPv.failedCount(), "Both invalid batches (40+40=80 rows) must be disclosed as failedCount");
+        assertEquals(0, flagPv.changes().size(), "Invalid flag token must NEVER silently normalize to none and emit a clear edit");
+    }
 }

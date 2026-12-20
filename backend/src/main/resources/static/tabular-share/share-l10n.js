@@ -64,7 +64,8 @@ window.AWD_TR_SHARE_L10N = {
     "panel.share.view.toggleTheme": "المظهر",
     "panel.share.view.expires": "ينتهي في {d}",
     "panel.share.view.verified": "مؤكد",
-    "panel.share.view.draft": "مسودة"
+    "panel.share.view.draft": "مسودة",
+    "panel.share.view.stale": "تحتاج إعادة تشغيل"
   },
   "de-DE": {
     "panel.title": "Tabular review",
@@ -128,7 +129,8 @@ window.AWD_TR_SHARE_L10N = {
     "panel.share.view.toggleTheme": "Design",
     "panel.share.view.expires": "Gültig bis {d}",
     "panel.share.view.verified": "Geprüft",
-    "panel.share.view.draft": "Entwurf"
+    "panel.share.view.draft": "Entwurf",
+    "panel.share.view.stale": "Veraltet"
   },
   "el-GR": {
     "panel.title": "Πινακοποιημένος έλεγχος",
@@ -192,7 +194,8 @@ window.AWD_TR_SHARE_L10N = {
     "panel.share.view.toggleTheme": "Θέμα",
     "panel.share.view.expires": "Λήγει {d}",
     "panel.share.view.verified": "Επιβεβαιωμένο",
-    "panel.share.view.draft": "Πρόχειρο"
+    "panel.share.view.draft": "Πρόχειρο",
+    "panel.share.view.stale": "Παλαιωμένο"
   },
   "en-US": {
     "panel.title": "Tabular review",
@@ -256,7 +259,8 @@ window.AWD_TR_SHARE_L10N = {
     "panel.share.view.toggleTheme": "Theme",
     "panel.share.view.expires": "Expires {d}",
     "panel.share.view.verified": "Verified",
-    "panel.share.view.draft": "Draft"
+    "panel.share.view.draft": "Draft",
+    "panel.share.view.stale": "Stale"
   },
   "es-ES": {
     "panel.title": "Tabular review",
@@ -320,7 +324,8 @@ window.AWD_TR_SHARE_L10N = {
     "panel.share.view.toggleTheme": "Tema",
     "panel.share.view.expires": "Caduca: {d}",
     "panel.share.view.verified": "Verificado",
-    "panel.share.view.draft": "Borrador"
+    "panel.share.view.draft": "Borrador",
+    "panel.share.view.stale": "Desactualizado"
   },
   "fr-FR": {
     "panel.title": "Tabular review",
@@ -384,7 +389,8 @@ window.AWD_TR_SHARE_L10N = {
     "panel.share.view.toggleTheme": "Thème",
     "panel.share.view.expires": "Expire le {d}",
     "panel.share.view.verified": "Vérifié",
-    "panel.share.view.draft": "Brouillon"
+    "panel.share.view.draft": "Brouillon",
+    "panel.share.view.stale": "Obsolète"
   },
   "hi-IN": {
     "panel.title": "तालिका समीक्षा",
@@ -448,7 +454,8 @@ window.AWD_TR_SHARE_L10N = {
     "panel.share.view.toggleTheme": "थीम",
     "panel.share.view.expires": "समाप्ति: {d}",
     "panel.share.view.verified": "सत्यापित",
-    "panel.share.view.draft": "ड्राफ्ट"
+    "panel.share.view.draft": "ड्राफ्ट",
+    "panel.share.view.stale": "पुराना"
   },
   "id-ID": {
     "panel.title": "Tinjauan Tabel",
@@ -512,7 +519,8 @@ window.AWD_TR_SHARE_L10N = {
     "panel.share.view.toggleTheme": "Tema",
     "panel.share.view.expires": "Berlaku hingga {d}",
     "panel.share.view.verified": "Terverifikasi",
-    "panel.share.view.draft": "Draf"
+    "panel.share.view.draft": "Draf",
+    "panel.share.view.stale": "Usang"
   },
   "it-IT": {
     "panel.title": "Tabular review",
@@ -576,7 +584,8 @@ window.AWD_TR_SHARE_L10N = {
     "panel.share.view.toggleTheme": "Tema",
     "panel.share.view.expires": "Scade il {d}",
     "panel.share.view.verified": "Verificato",
-    "panel.share.view.draft": "Bozza"
+    "panel.share.view.draft": "Bozza",
+    "panel.share.view.stale": "Obsoleto"
   },
   "ja-JP": {
     "panel.title": "表審査",
@@ -640,7 +649,8 @@ window.AWD_TR_SHARE_L10N = {
     "panel.share.view.toggleTheme": "テーマ切替",
     "panel.share.view.expires": "有効期限：{d}",
     "panel.share.view.verified": "確認済み",
-    "panel.share.view.draft": "下書き"
+    "panel.share.view.draft": "下書き",
+    "panel.share.view.stale": "要再実行"
   },
   "ko-KR": {
     "panel.title": "표 검토",
@@ -704,7 +714,8 @@ window.AWD_TR_SHARE_L10N = {
     "panel.share.view.toggleTheme": "테마",
     "panel.share.view.expires": "만료: {d}",
     "panel.share.view.verified": "확인됨",
-    "panel.share.view.draft": "초안"
+    "panel.share.view.draft": "초안",
+    "panel.share.view.stale": "재실행 필요"
   },
   "ms-MY": {
     "panel.title": "Semakan Berjadual",
@@ -768,7 +779,8 @@ window.AWD_TR_SHARE_L10N = {
     "panel.share.view.toggleTheme": "Tema",
     "panel.share.view.expires": "Tamat {d}",
     "panel.share.view.verified": "Disahkan",
-    "panel.share.view.draft": "Draf"
+    "panel.share.view.draft": "Draf",
+    "panel.share.view.stale": "Lapuk"
   },
   "nl-NL": {
     "panel.title": "Tabular review",
@@ -832,7 +844,8 @@ window.AWD_TR_SHARE_L10N = {
     "panel.share.view.toggleTheme": "Thema",
     "panel.share.view.expires": "Verloopt {d}",
     "panel.share.view.verified": "Gecontroleerd",
-    "panel.share.view.draft": "Concept"
+    "panel.share.view.draft": "Concept",
+    "panel.share.view.stale": "Verouderd"
   },
   "pt-BR": {
     "panel.title": "Tabular review",
@@ -896,7 +909,8 @@ window.AWD_TR_SHARE_L10N = {
     "panel.share.view.toggleTheme": "Tema",
     "panel.share.view.expires": "Expira em {d}",
     "panel.share.view.verified": "Verificado",
-    "panel.share.view.draft": "Rascunho"
+    "panel.share.view.draft": "Rascunho",
+    "panel.share.view.stale": "Desatualizado"
   },
   "ru-RU": {
     "panel.title": "Табличная проверка",
@@ -960,7 +974,8 @@ window.AWD_TR_SHARE_L10N = {
     "panel.share.view.toggleTheme": "Тема",
     "panel.share.view.expires": "Действует до {d}",
     "panel.share.view.verified": "Проверено",
-    "panel.share.view.draft": "Черновик"
+    "panel.share.view.draft": "Черновик",
+    "panel.share.view.stale": "Устарело"
   },
   "th-TH": {
     "panel.title": "การตรวจทานแบบตาราง",
@@ -1024,7 +1039,8 @@ window.AWD_TR_SHARE_L10N = {
     "panel.share.view.toggleTheme": "ธีม",
     "panel.share.view.expires": "หมดอายุ {d}",
     "panel.share.view.verified": "ตรวจสอบแล้ว",
-    "panel.share.view.draft": "ร่าง"
+    "panel.share.view.draft": "ร่าง",
+    "panel.share.view.stale": "ล้าสมัย"
   },
   "tr-TR": {
     "panel.title": "Tablolu İnceleme",
@@ -1088,7 +1104,8 @@ window.AWD_TR_SHARE_L10N = {
     "panel.share.view.toggleTheme": "Tema",
     "panel.share.view.expires": "Bitiş: {d}",
     "panel.share.view.verified": "Onaylandı",
-    "panel.share.view.draft": "Taslak"
+    "panel.share.view.draft": "Taslak",
+    "panel.share.view.stale": "Güncel değil"
   },
   "vi-VN": {
     "panel.title": "Rà soát dạng bảng",
@@ -1152,7 +1169,8 @@ window.AWD_TR_SHARE_L10N = {
     "panel.share.view.toggleTheme": "Giao diện",
     "panel.share.view.expires": "Hết hạn {d}",
     "panel.share.view.verified": "Đã xác nhận",
-    "panel.share.view.draft": "Bản nháp"
+    "panel.share.view.draft": "Bản nháp",
+    "panel.share.view.stale": "Cần chạy lại"
   },
   "zh-CN": {
     "panel.title": "表格审阅",
@@ -1216,7 +1234,8 @@ window.AWD_TR_SHARE_L10N = {
     "panel.share.view.toggleTheme": "切换主题",
     "panel.share.view.expires": "有效期至 {d}",
     "panel.share.view.verified": "已核对",
-    "panel.share.view.draft": "草稿"
+    "panel.share.view.draft": "草稿",
+    "panel.share.view.stale": "待重跑"
   },
   "zh-TW": {
     "panel.title": "表格審閱",
@@ -1280,6 +1299,7 @@ window.AWD_TR_SHARE_L10N = {
     "panel.share.view.toggleTheme": "切換主題",
     "panel.share.view.expires": "有效至 {d}",
     "panel.share.view.verified": "已核對",
-    "panel.share.view.draft": "草稿"
+    "panel.share.view.draft": "草稿",
+    "panel.share.view.stale": "待重跑"
   }
 };
