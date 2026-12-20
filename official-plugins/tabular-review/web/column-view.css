@@ -469,6 +469,9 @@
 .cv-detail-inner {
   max-width: 780px;
 }
+.cv-detail-inner .manual-editor {
+  margin-block-start: 10px;
+}
 .cv-member-badge {
   display: inline-flex;
   align-items: center;
