@@ -238,6 +238,8 @@ test('Fix 7: paused card keeps crisp surface + separator dot + cohesive buttons;
   const chatSrc = read('components/ChatInterface.vue')
   const memBtnCss = chatSrc.match(/\.memory-header-btn\s*\{[^}]*\}/)?.[0] || ''
   assert.match(memBtnCss, /border:/, '交办 / 记忆 header buttons must have subtle pill/button border affordance')
+  assert.doesNotMatch(chatSrc, /\.chat-assign-btn\s*\{[^}]*border:\s*0/, 'later .chat-assign-btn rule must not strip the pill border from 交办')
+  assert.doesNotMatch(chatSrc, /\.chat-assign-btn\s*\{[^}]*background:\s*transparent/, 'later .chat-assign-btn rule must not strip the pill background from 交办')
 
   assert.doesNotMatch(zhEditor.firstOpenHint, /初始化文档引擎/, 'doc loader copy must not leak internal engine jargon')
   assert.equal(zhEditor.firstOpenHint, '首次打开文档准备中，请稍候')

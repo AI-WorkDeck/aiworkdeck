@@ -6396,25 +6396,26 @@ export default {
 
 .chat-more-anchor { display: flex; align-items: center; } /* 菜单按 .header-actions 右缘对齐，窄栏里不会伸出面板左边 */
 .chat-more-btn { margin: 0; padding: 6px; border: 0; background: transparent; line-height: 1; font: inherit; }
-.chat-assign-btn { position: relative; margin: 0; border: 0; background: transparent; line-height: 1.4; font-family: inherit; }
+.chat-assign-btn { position: relative; margin: 0; line-height: 1.5; font-family: inherit; }
 .chat-assign-btn::after { border: 0; }
 .chat-assign-btn .conv-dot.header-dot { top: -2px; right: auto; inset-inline-end: -4px; }
 /* 窄栏（拍摄第一轮）：交办成了文字标签，头部控件收紧间距与内边距，最窄 240px 时仍排得下 */
 .chat-assign-btn .assign-state { color: var(--awd-text-3); }
 @container chat-panel (max-width: 380px) {
-  .header-actions { gap: 2px; }
+  .header-actions { gap: 6px; }
   .header-actions .icon-btn { padding: 4px; }
-  .header-actions .memory-header-btn { padding-inline: 4px; }
+  .header-actions .memory-header-btn { padding-inline: 7px; }
 }
 @container chat-panel (max-width: 300px) {
   .chat-assign-btn .assign-state { display: none; }
 }
 @container chat-panel (max-width: 260px) {
   .chat-header { padding-inline: 6px; }
-  .header-actions { gap: 0; }
+  .header-actions { gap: 4px; }
   .header-actions .icon-btn { padding: 3px; }
+  .header-actions .memory-header-btn { padding-inline: 5px; }
 }
-.chat-assign-btn[aria-expanded='true'] { color: var(--awd-accent-text); background: var(--awd-accent-wash); }
+.chat-assign-btn[aria-expanded='true'] { color: var(--awd-accent-text); border-color: var(--awd-accent); background: var(--awd-accent-wash); }
 .chat-assign-btn:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text); outline-offset: 1px; }
 .chat-more-btn::after { border: 0; }
 .chat-more-btn[aria-expanded='true'] { color: var(--awd-accent-text); background: var(--awd-accent-wash); }
