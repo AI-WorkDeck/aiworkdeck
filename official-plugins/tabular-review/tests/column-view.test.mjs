@@ -349,6 +349,70 @@ test('P1-6 review regressions：退出清理编辑DOM、顶部芯片筛选不偏
     gridEd.dispatchEvent(new p.w.Event('input', { bubbles: true }))
     p.q('.side [data-act="saveEdit"]').click(); await tick(30)
     assert.equal(p.state().T.rv.get('1:b').value, '表格正常修改值', '表格侧栏保存绝不能被隐藏单列草稿覆盖')
+
+    // 5. 单列视图按空格不打开旧单元格侧栏；在空筛选结果下按 Enter 绝不确认不可见的旧单元格
+    p.q('[data-viewmode="column"]').click(); await tick(20)
+    p.q('[data-cvcol="1"]').value = 'a'
+    p.q('[data-cvcol="1"]').dispatchEvent(new p.w.Event('change', { bubbles: true }))
+    await tick(20)
+    p.key(' ')
+    await tick(10)
+    assert.equal(p.state().panel, null, '单列视图按空格不应打开重复的单元格侧栏')
+    // 确认行 2 后，需核对筛选为空；切到需核对筛选再按 Enter 不应改动任何格
+    p.q('.cv-item[data-cvrow="2"]').click(); await tick(10)
+    p.q('[data-cvfilter="check"]').click(); await tick(10)
+    p.q('[data-act="cvConfirmNext"]').click(); await tick(25)
+    assert.equal(p.qa('.cv-item').length, 0, '确认唯一需核对项后，需核对筛选应为空')
+    const rvBeforeEmptyEnter = JSON.stringify([...p.state().T.rv.entries()])
+    p.key('Enter')
+    await tick(20)
+    assert.equal(JSON.stringify([...p.state().T.rv.entries()]), rvBeforeEmptyEnter, '空筛选态按 Enter 绝不能修改任何不可见单元格')
+  } finally {
+    p.close()
+  }
+})
+
+test('P1-6 scale：2,500 份文件下单列列表虚拟化只挂载可视窗口且方向键切换毫秒级', async () => {
+  const N = 2500
+  const files = Array.from({ length: N }, (_, i) => ({ id: String(i + 1), path: '01/Doc-' + String(i + 1).padStart(4, '0') + '.docx', name: 'Doc-' + String(i + 1).padStart(4, '0') + '.docx' }))
+  const cols = [{ id: 'coc', title: '控制权变更', prompt: '是否触发？', type: 'yesno' }]
+  const host = await seededHost({
+    files,
+    answer: () => ({ basis: 'clause', verified: true, value: { type: 'yesno', bool: true, reason: '条款约定' }, quotes: [] })
+  })
+  const { doc } = await host.call('docs.create', { name: '2500 规模单列测试', kind: M.KIND })
+  host.tableId = doc.id
+  await host.call('docs.patch', { id: doc.id, set: { meta: { schema: 1 }, view: {}, 'col:coc': M.colEntry(Object.assign({ order: 0 }, cols[0])) } })
+  for (let i = 0; i < N; i += 400) {
+    const set = {}
+    for (let j = i; j < Math.min(N, i + 400); j++) {
+      set['row:' + files[j].id] = { fileId: files[j].id, pathAtAdd: files[j].path, order: j }
+    }
+    await host.call('docs.patch', { id: doc.id, set })
+  }
+  await host.call('extract.start', { tableId: doc.id, files: [files[0].id], columns: [M.columnSpec(cols[0])], language: 'zh-CN' })
+  host.finishAll()
+  const tbl = host.tables.get(host.tableId)
+  const h0 = M.promptHash(cols[0])
+  for (let i = 0; i < N; i++) {
+    tbl.cells.set((i + 1) + ':coc', {
+      fileId: String(i + 1), columnId: 'coc', status: 'done', seq: i + 1, promptHash: h0,
+      basis: 'clause', verified: true, value: { type: 'yesno', bool: true, reason: '条款约定' }, quotes: []
+    })
+  }
+  const p = await openPanel(host, { language: 'zh-CN' })
+  try {
+    p.q('[data-viewmode="column"]').click()
+    await tick(20)
+    const mounted = p.qa('.cv-item').length
+    assert.ok(mounted > 0 && mounted < 60, `2,500 行应虚拟化只挂载可视窗口（实际挂载 ${mounted} 项）`)
+    const t0 = performance.now()
+    p.key('ArrowDown')
+    p.key('ArrowDown')
+    p.key('ArrowDown')
+    const dt = performance.now() - t0
+    assert.equal(p.state().sel.row, '4')
+    assert.ok(dt < 250, `2,500 行下连续方向键切换应保持流畅（实际 ${Math.round(dt)}ms）`)
   } finally {
     p.close()
   }

@@ -209,6 +209,10 @@
       api.S.draftShort = null;
       api.S.drafts = {};
     }
+    if (api.S.panel === 'cell') {
+      api.S.panel = null;
+      api.renderSide();
+    }
     render(api, { scrollActive: !!scrollList });
   }
 
@@ -269,7 +273,9 @@
     const all = columnEntries(api, col);
     const visible = filterEntries(all, S.colViewFilter || 'all');
     const curId = S.sel && S.sel.row;
-    const curEntry = all.find((e) => e.row.fileId === curId);
+    const curEntry = visible.find((e) => e.row.fileId === curId);
+    // 空态或当前选中行不在可见列表中时，绝不确认不可见的旧单元格
+    if (!curEntry) return;
 
     // 预先算好下一条待核验文档（在状态改变前基于当前位置寻找，避免过滤列表变化导致漏跳）
     const nextInVisible = findNextUnverified(visible, curId, true);
@@ -383,7 +389,8 @@
     const reviewableCount = all.filter((e) => e.info.kind === 'answer').length;
     const progPct = reviewableCount > 0 ? Math.round((verifiedCount / reviewableCount) * 100) : 0;
 
-    // 保证始终有一条有效选中行，且 S.sel.col 始终与当前单列视图所展示的 col.id 严格一致
+    // 保证始终有一条有效选中行，且 S.sel.col 始终与当前单列视图所展示的 col.id 严格一致；
+    // 若当前筛选下为空，清理编辑态以避免隐式操作不可见行
     let activeEntry = visible.find((e) => S.sel && e.row.fileId === S.sel.row) || null;
     if (!activeEntry && visible.length) {
       activeEntry = visible[0];
@@ -396,6 +403,10 @@
         S.draftShort = null;
         S.drafts = {};
       }
+    } else if (S.editing) {
+      S.editing = false;
+      S.draftShort = null;
+      S.drafts = {};
     }
     const activeIdx = activeEntry ? visible.indexOf(activeEntry) : -1;
     const curRowKey = col.id + '|' + (activeEntry ? activeEntry.row.fileId : '');
@@ -442,52 +453,90 @@
       attrs: { type: 'button', role: 'tab', 'aria-selected': String(filter === k) }
     }, lbl, ' ', h('b', { text: String(cnt) }))));
 
+    const ITEM_H = 60;
+    const OVERSCAN = 10;
+    const viewH = (prevList && prevList.clientHeight) || 640;
+    let targetScroll = listScroll;
+    if (opts && opts.scrollActive && activeIdx >= 0) {
+      const top = activeIdx * ITEM_H;
+      if (top < targetScroll) targetScroll = top;
+      else if (top + ITEM_H > targetScroll + viewH) targetScroll = top + ITEM_H - viewH;
+    }
+    const maxScroll = Math.max(0, visible.length * ITEM_H - viewH);
+    if (targetScroll > maxScroll) targetScroll = maxScroll;
+
+    const buildItem = ({ row, fs, info }) => {
+      const lab = M.fileLabel(row, c);
+      const active = !!(activeEntry && activeEntry.row.fileId === row.fileId);
+      const sb = statusBadge(info);
+      const vCls = verifyClass(info);
+      const assign = S.collabOk ? S.assignments.get(String(row.fileId)) : null;
+      let shortText = '—';
+      let muted = false;
+      if (info.kind === 'rowmsg') { shortText = M.fileReason(fs, t); muted = true; }
+      else if (info.kind === 'answer' && info.d) {
+        shortText = info.d.mismatch && !info.d.edited ? info.d.why : (col.type === 'yesno' && info.d.short === 'check' && !info.d.edited ? t('panel.cc.check') : (info.d.text || '—'));
+        muted = !!(info.d.silent && !info.d.edited);
+      } else if (info.kind === 'depSkipped') { shortText = t('panel.v.depSkipped'); muted = true; }
+      else if (info.kind === 'notReached') { shortText = info.failed ? t('panel.v.notRead') : t('panel.v.notReached'); muted = true; }
+      else { muted = true; }
+
+      const badge = lab.groupCount > 1
+        ? h('span', { class: 'ft grp', text: t('panel.grp.badge', { n: lab.groupCount }) })
+        : h('span', { class: 'ft ' + api.fileCls(lab.ext), text: api.fileTag(lab.ext) });
+      const fdot = info.flag ? h('i', { class: 'fdot ' + info.flag, title: info.flagReason || t('panel.flag.' + info.flag) }) : null;
+      const expLock = M.isExplicitLocked(info.rv);
+      const mk = expLock
+        ? ic('lock', 'mk lk')
+        : (info.cat === 'confirmed' ? ic('check', 'mk ok') : info.cat === 'edited' ? ic('pen', 'mk ed') : null);
+
+      return h('button', {
+        class: ['cv-item', active ? 'active' : '', vCls, info.cat === 'check' ? 'is-check' : ''].filter(Boolean).join(' '),
+        data: { cvrow: row.fileId },
+        attrs: { type: 'button', role: 'option', 'aria-selected': String(active) }
+      },
+        h('div', { class: 'cv-item-top' },
+          badge,
+          h('span', { class: 'cv-item-name', title: lab.path || lab.name, text: lab.name }),
+          fdot,
+          assign ? h('span', { class: 'cv-item-assign', title: t('panel.assign.assignedTo', { who: assign.assigneeName }), text: assign.assigneeName }) : null),
+        h('div', { class: 'cv-item-bot' },
+          mk,
+          h('span', { class: 'cv-item-ans num' + (muted ? ' muted' : ''), text: shortText }),
+          h('span', { class: 'tag ' + sb.cls, text: t(sb.key) })));
+    };
+
     const listEl = h('div', { class: 'cv-list', attrs: { role: 'listbox', 'aria-label': col.title } });
+    let lastWinStart = -1;
+    let lastWinEnd = -1;
+    const renderVirtualWindow = (el, scrollTopVal) => {
+      if (!visible.length) return;
+      const vh = el.clientHeight || viewH;
+      const first = Math.max(0, Math.floor(scrollTopVal / ITEM_H) - OVERSCAN);
+      const end = Math.min(visible.length, Math.ceil((scrollTopVal + vh) / ITEM_H) + OVERSCAN + 1);
+      if (first === lastWinStart && end === lastWinEnd) return;
+      lastWinStart = first;
+      lastWinEnd = end;
+      const frag = document.createDocumentFragment();
+      if (first > 0) frag.appendChild(h('div', { class: 'cv-spacer', style: { height: (first * ITEM_H) + 'px' }, attrs: { 'aria-hidden': 'true' } }));
+      for (let i = first; i < end; i++) frag.appendChild(buildItem(visible[i]));
+      if (end < visible.length) frag.appendChild(h('div', { class: 'cv-spacer', style: { height: ((visible.length - end) * ITEM_H) + 'px' }, attrs: { 'aria-hidden': 'true' } }));
+      el.textContent = '';
+      el.appendChild(frag);
+    };
+
     if (!visible.length) {
       listEl.appendChild(h('div', { class: 'cv-empty' },
         h('span', { text: filter === 'unverified' && all.length ? t('panel.colView.allDone') : t('panel.colView.emptyFilter') }),
         filter !== 'all' ? h('button', { class: 'btn xs', data: { cvfilter: 'all' }, text: t('panel.colView.showAll') }) : null));
     } else {
-      visible.forEach(({ row, fs, info }) => {
-        const lab = M.fileLabel(row, c);
-        const active = !!(activeEntry && activeEntry.row.fileId === row.fileId);
-        const sb = statusBadge(info);
-        const vCls = verifyClass(info);
-        const assign = S.collabOk ? S.assignments.get(String(row.fileId)) : null;
-        let shortText = '—';
-        let muted = false;
-        if (info.kind === 'rowmsg') { shortText = M.fileReason(fs, t); muted = true; }
-        else if (info.kind === 'answer' && info.d) {
-          shortText = info.d.mismatch && !info.d.edited ? info.d.why : (col.type === 'yesno' && info.d.short === 'check' && !info.d.edited ? t('panel.cc.check') : (info.d.text || '—'));
-          muted = !!(info.d.silent && !info.d.edited);
-        } else if (info.kind === 'depSkipped') { shortText = t('panel.v.depSkipped'); muted = true; }
-        else if (info.kind === 'notReached') { shortText = info.failed ? t('panel.v.notRead') : t('panel.v.notReached'); muted = true; }
-        else { muted = true; }
-
-        const badge = lab.groupCount > 1
-          ? h('span', { class: 'ft grp', text: t('panel.grp.badge', { n: lab.groupCount }) })
-          : h('span', { class: 'ft ' + api.fileCls(lab.ext), text: api.fileTag(lab.ext) });
-        const fdot = info.flag ? h('i', { class: 'fdot ' + info.flag, title: info.flagReason || t('panel.flag.' + info.flag) }) : null;
-        const expLock = M.isExplicitLocked(info.rv);
-        const mk = expLock
-          ? ic('lock', 'mk lk')
-          : (info.cat === 'confirmed' ? ic('check', 'mk ok') : info.cat === 'edited' ? ic('pen', 'mk ed') : null);
-
-        listEl.appendChild(h('button', {
-          class: ['cv-item', active ? 'active' : '', vCls, info.cat === 'check' ? 'is-check' : ''].filter(Boolean).join(' '),
-          data: { cvrow: row.fileId },
-          attrs: { type: 'button', role: 'option', 'aria-selected': String(active) }
-        },
-          h('div', { class: 'cv-item-top' },
-            badge,
-            h('span', { class: 'cv-item-name', title: lab.path || lab.name, text: lab.name }),
-            fdot,
-            assign ? h('span', { class: 'cv-item-assign', title: t('panel.assign.assignedTo', { who: assign.assigneeName }), text: assign.assigneeName }) : null),
-          h('div', { class: 'cv-item-bot' },
-            mk,
-            h('span', { class: 'cv-item-ans num' + (muted ? ' muted' : ''), text: shortText }),
-            h('span', { class: 'tag ' + sb.cls, text: t(sb.key) }))));
-      });
+      renderVirtualWindow(listEl, targetScroll);
+      let scrollRaf = 0;
+      const sched = (fn) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(fn) : setTimeout(fn, 0));
+      listEl.addEventListener('scroll', () => {
+        if (scrollRaf) return;
+        scrollRaf = sched(() => { scrollRaf = 0; renderVirtualWindow(listEl, listEl.scrollTop || 0); });
+      }, { passive: true });
     }
 
     const leftPane = h('div', { class: 'cv-list-pane' },
@@ -508,11 +557,7 @@
     const nextList = slot.querySelector('.cv-list');
     const nextDetail = slot.querySelector('.cv-detail-body');
     if (nextList) {
-      nextList.scrollTop = listScroll;
-      if (opts && opts.scrollActive) {
-        const actEl = nextList.querySelector('.cv-item.active');
-        if (actEl && typeof actEl.scrollIntoView === 'function') actEl.scrollIntoView({ block: 'nearest' });
-      }
+      nextList.scrollTop = targetScroll;
     }
     if (nextDetail && sameRow) nextDetail.scrollTop = detailScroll;
 
@@ -738,6 +783,8 @@
     if (k === 'ArrowUp') { e.preventDefault(); moveRow(api, -1); return true; }
     if (k === 'ArrowLeft' || k === 'ArrowRight') return true;
     if (e.target && e.target.tagName === 'BUTTON' && !e.target.classList.contains('cv-item') && (k === 'Enter' || k === ' ')) return false;
+    // 单列视图右栏已是聚焦详情，拦截 Space 避免误打开旧单元格侧栏导致错行写入
+    if (k === ' ') { e.preventDefault(); return true; }
     if (k === 'Enter') {
       e.preventDefault();
       confirmAndAdvance(api);

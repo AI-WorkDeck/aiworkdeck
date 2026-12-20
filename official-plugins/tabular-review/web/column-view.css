@@ -306,9 +306,11 @@
 .cv-item {
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: 4px;
   width: 100%;
-  padding-block: 9px;
+  height: 60px;
+  padding-block: 8px;
   padding-inline: 10px 12px;
   border: 0;
   border-bottom: 1px solid var(--awd-border-subtle, #E3EAE6);
@@ -318,6 +320,10 @@
   cursor: pointer;
   color: var(--awd-text, #0B1F1C);
   transition: background var(--awd-motion-fast, 140ms) ease;
+}
+.cv-spacer {
+  flex: none;
+  pointer-events: none;
 }
 .cv-item:hover {
   background: var(--awd-accent-wash, rgba(30, 77, 69, 0.05));
