@@ -63,3 +63,35 @@ test('mention picker inserts a scoped identity token', async () => {
     assert.equal(panel.q('#cm-body').value, '@[' + option.textContent + '](' + option.value + ') ')
   } finally { panel.close() }
 })
+
+test('notification loading and denied/read-error states preserve an honest unread badge', async () => {
+  const host = await seededHost({ files: [{ id: '11', path: 'A.docx' }], cols: [{ id: 'law', title: 'Law', prompt: 'Law?', type: 'text' }], collab: true })
+  const original = host.call.bind(host)
+  let deniedLists = 2, release, readFails = true
+  host.call = async (method, params) => {
+    if (method === 'tabular.notifications.list') {
+      if (deniedLists-- > 0) throw Object.assign(new Error(), { code: 'permission_denied' })
+      return new Promise(resolve => { release = resolve })
+    }
+    if (method === 'tabular.notifications.read') {
+      if (readFails) throw Object.assign(new Error(), { code: 'invoke_failed' })
+      return { read: true }
+    }
+    return original(method, params)
+  }
+  const panel = await openPanel(host, { language: 'en-US' })
+  try {
+    assert.equal(panel.q('.notification-badge'), null)
+    panel.q('[data-act="notifications"]').click(); await tick()
+    assert.ok(panel.q('#menu [role="alert"]'))
+    panel.q('[data-m="notifyRefresh"]').click(); await tick()
+    assert.match(panel.q('#menu [role="status"]').textContent, /Loading/)
+    release({ notifications: [{ id: 'n1', kind: 'ROW_ASSIGNED', read: false, target: { tableId: host.tableId, fileId: '11' } }], unread: 1 })
+    await tick()
+    panel.q('[data-m="notifyRead"]').click(); await tick()
+    assert.equal(panel.q('.notification-badge').textContent, '1')
+    readFails = false
+    panel.q('[data-m="notifyRead"]').click(); await tick()
+    assert.equal(panel.q('.notification-badge'), null)
+  } finally { panel.close() }
+})
