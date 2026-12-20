@@ -567,15 +567,12 @@ export default {
       finally { link.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000) }
     },
     // files.download：桌面端等「另存为」有了结果再回复插件；存完由宿主说明存到了哪里，
-    // 并给「打开 / 在访达中显示」。对话框默认开在当前项目文件夹（film round 1 #14）。
+    // 并给「打开 / 在访达中显示」。不传项目目录，由主进程默认落在系统下载/桌面目录，避免把导出件落进原始数据室触发版本 1 脏标（dev-board#2556）。
     saveDownload(args) {
       const fs = typeof host !== 'undefined' && host ? host.fs : null
-      const projectId = this.projectId
       return runHostDownload({
         fs, name: args.name, click: () => this.triggerDownload(args),
-        resolveFolder: projectId && typeof getProjectLocalPath === 'function'
-          ? async () => { const r = await getProjectLocalPath(projectId); return (r && r.data && r.data.path) || null }
-          : null,
+        resolveFolder: null,
         onSettled: outcome => this.showDownloadOutcome(outcome, fs),
       })
     },

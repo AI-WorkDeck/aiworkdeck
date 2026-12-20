@@ -176,6 +176,31 @@ public class DocumentReadService {
         return readOnce(file, maxChars, null, false);
     }
 
+    /**
+     * 从上传的内存字节抽取正文（如 DRL 导入，不写项目磁盘、不做云端识别）。
+     */
+    public RunText readUploadedBytes(String fileName, byte[] bytes, int maxChars) {
+        String ext = ext(fileName);
+        if (!READABLE.contains(ext)) {
+            return new RunText(null, null, 0, false, UNSUPPORTED,
+                    LangText.of("这种格式读不出正文（." + ext + "）", "no readable text in this format (." + ext + ")"));
+        }
+        try {
+            String text = textExtractor.extractBytes(fileName, bytes);
+            if (!StringUtils.hasText(text)) {
+                return new RunText(null, null, 0, false, EMPTY,
+                        LangText.of("没有可读的文字（可能是空文件或扫描件）", "no readable text (empty, or a scan)"));
+            }
+            return clip(text, null, maxChars);
+        } catch (Exception e) {
+            if (encryptedDocument(e) || encrypted(e)) {
+                return new RunText(null, null, 0, false, ENCRYPTED, LangText.of("文件已加密，打不开", "file is encrypted"));
+            }
+            return new RunText(null, null, 0, false, CORRUPT,
+                    LangText.of("文件打不开（可能已损坏或为扫描件）", "file could not be opened (possibly damaged or a scan)"));
+        }
+    }
+
     /** 扫描件、用户的「扫描件识别」不允许云端识别：一句话说清没读的原因和去哪里打开（≤200 字）。 */
     static String ocrOffReason(String language) {
         boolean zh = language != null && language.startsWith("zh");

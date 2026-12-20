@@ -52,7 +52,7 @@ function harness({ fs, replyWithinMs } = {}) {
 const tick = () => new Promise(resolve => setTimeout(resolve, 0))
 const NAME = '并购尽调 · 重大合同-20261218-1037.xlsx'
 
-test('桌面端：对话框开着时不回复插件；默认目录先报为项目文件夹；存完给出位置与打开/显示', async () => {
+test('桌面端：对话框开着时不回复插件；不传项目目录（主进程默认落在下载目录避开项目数据室）；存完给出位置与打开/显示', async () => {
   const log = []
   const fs = desktopFs(log)
   const h = harness({ fs })
@@ -63,10 +63,11 @@ test('桌面端：对话框开着时不回复插件；默认目录先报为项�
   assert.ok(order.includes('click'), 'download is triggered')
   assert.equal(replied, null, 'the plugin must not get a reply while the Save dialog is open')
   assert.ok(!h.log.some(e => e[0] === 'toast' || e[0] === 'sheet'), 'no host notice before the dialog completes')
-  // 项目目录在 click 之前报给主进程
-  assert.deepEqual(log.find(e => e[0] === 'folder'), ['folder', PROJECT_ROOT, NAME])
+  // 不把项目目录传给主进程（传空串由主进程落到下载/桌面目录，避免导出件落进原始数据室触发版本 1 脏标）
+  assert.deepEqual(log.find(e => e[0] === 'folder'), ['folder', '', NAME])
+  assert.ok(!h.log.some(e => e[0] === 'localPath'), 'must not resolve project local folder for plugin export')
 
-  const savePath = PROJECT_ROOT + '/' + NAME
+  const savePath = '/Users/lawyer/Downloads/' + NAME
   fs.finish({ filename: NAME, savePath, state: 'completed' })
   await call
   assert.equal(replied.ok, true)

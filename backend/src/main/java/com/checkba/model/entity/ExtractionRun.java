@@ -10,6 +10,8 @@ import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.Setter;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -69,7 +71,8 @@ public class ExtractionRun {
     private String modelId;
 
     /** 列 id 清单（逗号分隔）；每列的问题全文在 extraction_run_column，每份文件要答哪些列在 extraction_file.column_ids。 */
-    @Column(name = "columns_json", length = 2048)
+    @JdbcTypeCode(SqlTypes.LONGVARCHAR)
+    @Column(name = "columns_json", columnDefinition = "TEXT")
     private String columnsJson;
 
     /** 范围摘要 {files, columns, skipped}（明细在 extraction_file，免得超过 MySQL TEXT 上限）。 */

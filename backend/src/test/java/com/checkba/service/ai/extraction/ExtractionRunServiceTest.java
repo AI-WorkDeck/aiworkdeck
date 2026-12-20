@@ -1087,11 +1087,315 @@ class ExtractionRunServiceTest {
         assertEquals("clause", cell.get("basis"));
     }
 
+    @Test
+    @DisplayName("dev-board#2556 扩容上限与大批量抽样估算：支持 50 列与 >300 份抽样预估")
+    void scaleLimitsAndSampledEstimate() {
+        assertTrue(ExtractionRunService.MAX_FILES >= 2_500);
+        assertTrue(ExtractionColumn.MAX_COLUMNS >= 50);
+        assertTrue(ExtractionRunService.MAX_CELLS >= 100_000);
+        assertTrue(PluginDocService.MAX_ENTRIES_PER_DOC >= 100_000);
+
+        List<Map<String, Object>> fiftyCols = new ArrayList<>();
+        for (int i = 1; i <= 50; i++) fiftyCols.add(col("c" + i, "text", "问题 " + i));
+        assertEquals(50, ExtractionColumn.parseAll(fiftyCols).size());
+
+        List<Long> ids = new ArrayList<>();
+        for (long i = 1; i <= 350; i++) {
+            file(i, "doc-" + i + ".docx", "本合同适用中华人民共和国法律，有效期三年。");
+            ids.add(i);
+        }
+        Map<String, Object> est = service.estimate(PLUGIN, PROJECT, USER, Map.of(
+                "fileIds", ids,
+                "columns", List.of(col("law", "text", "适用法律？")),
+                "language", "zh-CN"));
+        assertEquals(Boolean.TRUE, est.get("sampled"));
+        assertEquals(ExtractionRunService.ESTIMATE_SAMPLE_SIZE, est.get("sampleSize"));
+        assertEquals(350L, ((Number) est.get("calls")).longValue());
+        assertTrue(noOcrReads.size() <= ExtractionRunService.ESTIMATE_SAMPLE_SIZE,
+                "sampled estimate must not read all 350 files synchronously");
+    }
+
+    @Test
+    @DisplayName("dev-board#2556 条件依赖列：循环依赖被拒、拓扑波次执行传上下文、依赖为未约定自动跳过")
+    void conditionalDependentColumns() throws Exception {
+        // 循环依赖拒绝
+        Map<String, Object> cycA = new HashMap<>(col("a", "text", "问A"));
+        cycA.put("dependsOnColumnIds", List.of("b"));
+        Map<String, Object> cycB = new HashMap<>(col("b", "text", "问B"));
+        cycB.put("dependsOnColumnIds", List.of("a"));
+        PluginBridgeException cycEx = assertThrows(PluginBridgeException.class,
+                () -> ExtractionColumn.parseAll(List.of(cycA, cycB)));
+        assertEquals("invalid_params", cycEx.code());
+
+        // 正常文件：适用中国法 -> 下游列拿到上游上下文并作答；无适用法律文件：下游自动跳过且不花模型调用
+        file(201L, "cn.docx", "第九条 本合同适用中华人民共和国法律。第十条 任何争议提交上海国际经济贸易仲裁委员会仲裁。");
+        file(202L, "silent.docx", "第一条 买卖双方就设备交付事宜达成如下协议，货款于验收后支付。");
+
+        List<String> promptsSeen = Collections.synchronizedList(new ArrayList<>());
+        model.rule = req -> {
+            promptsSeen.add(req.rawUser);
+            if (req.ids.contains("law")) {
+                if (req.text.contains("适用中华人民共和国法律")) {
+                    return req.answer("law", true, "{\"text\":\"中国法律\"}", "本合同适用中华人民共和国法律", "第九条明确适用中国法");
+                }
+                return req.answer("law", false, "{}", null, "未约定");
+            }
+            if (req.ids.contains("cn_arb")) {
+                assertTrue(req.rawUser.contains("<<<PRIOR_ANSWERS"), "dependent wave must receive prior answers block");
+                assertTrue(req.rawUser.contains("中国法律"), "dependent wave must include governing law value");
+                return req.answer("cn_arb", true, "{\"text\":\"上海贸仲\"}", "任何争议提交上海国际经济贸易仲裁委员会仲裁", "符合中国法仲裁条款");
+            }
+            return "{\"answers\":[]}";
+        };
+
+        Map<String, Object> cLaw = col("law", "text", "适用法律？");
+        Map<String, Object> cArb = new HashMap<>(col("cn_arb", "text", "按准据法核查争议解决机制"));
+        cArb.put("dependsOnColumnIds", List.of("law"));
+        String table = table();
+        String runId = start(table, List.of(201L, 202L), List.of(cLaw, cArb));
+        assertEquals("done", awaitFinished(runId).get("status"));
+
+        Map<String, Map<String, Object>> all = cellsOf(table);
+        assertEquals("clause", all.get("201:law").get("basis"));
+        assertEquals("clause", all.get("201:cn_arb").get("basis"));
+        assertEquals("silent", all.get("202:law").get("basis"));
+        assertEquals("not_read", all.get("202:cn_arb").get("basis"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> skipFail = (Map<String, Object>) all.get("202:cn_arb").get("failure");
+        assertNotNull(skipFail);
+        assertEquals("dependency_skipped", skipFail.get("class"));
+        assertEquals("law", skipFail.get("dependencyColumnId"));
+        assertEquals("silent", skipFail.get("dependencyStatus"));
+        // 201 跑两波（2 次调用），202 只跑第 1 波（1 次调用，第 2 波被跳过）= 共 3 次
+        assertEquals(3, model.calls.get());
+    }
+
+    @Test
+    @DisplayName("dev-board#2556 单列挂参考标准（Playbook）：正文注入 <<<PLAYBOOK>>> 块，不可读标准立即拒绝")
+    void perColumnPlaybookReference() throws Exception {
+        file(301L, "playbook.docx", "公司标准审核指引：付款期限不得超过 30 日，逾期违约金不得低于日万分之五。");
+        file(302L, "vendor.docx", "第四条 买方应在收到发票后 60 日内支付货款，逾期按日万分之二支付违约金。");
+
+        List<String> promptsSeen = Collections.synchronizedList(new ArrayList<>());
+        model.rule = req -> {
+            promptsSeen.add(req.rawUser);
+            return req.answer("pay", true, "{\"text\":\"偏离标准：60日付款、日万分之二违约金\"}",
+                    "买方应在收到发票后 60 日内支付货款，逾期按日万分之二支付违约金", "超过标准30日上限且违约金低于日万分之五");
+        };
+
+        Map<String, Object> cPay = new HashMap<>(col("pay", "text", "付款期限与违约金是否符合公司标准？"));
+        cPay.put("playbookFileId", 301L);
+        String table = table();
+        String runId = start(table, List.of(302L), List.of(cPay));
+        assertEquals("done", awaitFinished(runId).get("status"));
+        assertEquals(1, promptsSeen.size());
+        assertTrue(promptsSeen.get(0).contains("<<<PLAYBOOK pay "));
+        assertTrue(promptsSeen.get(0).contains("付款期限不得超过 30 日"));
+        Map<String, Object> cell = cellsOf(table).get("302:pay");
+        assertEquals("clause", cell.get("basis"));
+        assertEquals(Boolean.TRUE, cell.get("verified"));
+
+        // 不可读或不存在的 playbook 立即失败，不建运行
+        Map<String, Object> badCol = new HashMap<>(col("pay2", "text", "检查"));
+        badCol.put("playbookFileId", 99999L);
+        PluginBridgeException ex = assertThrows(PluginBridgeException.class, () -> service.start(PLUGIN, PROJECT, USER,
+                Map.of("tableId", table, "files", List.of(302L), "columns", List.of(badCol), "language", "zh-CN")));
+        assertEquals("invalid_params", ex.code());
+    }
+
+    @Test
+    @DisplayName("dev-board#2556 文件组（多文件行）：按时间顺序联合审阅，引文精确归属到具体成员文件")
+    @SuppressWarnings("unchecked")
+    void fileGroupMultiFileRowAttribution() throws Exception {
+        file(401L, "01-主合同.docx", "第三条 合同期限为两年，自 2024 年 1 月 1 日起至 2025 年 12 月 31 日止。");
+        file(402L, "02-补充协议一.docx", "第一条 双方同意将主合同第三条约定的合同期限延长至 2027 年 12 月 31 日。");
+
+        List<String> promptsSeen = Collections.synchronizedList(new ArrayList<>());
+        model.rule = req -> {
+            promptsSeen.add(req.rawUser);
+            return "{\"answers\":[{\"id\":\"term\",\"found\":true,\"value\":{\"text\":\"延长至 2027-12-31（原为两年）\"},"
+                    + "\"quotes\":[\"双方同意将主合同第三条约定的合同期限延长至 2027 年 12 月 31 日\"],"
+                    + "\"amends\":true,\"original\":[\"合同期限为两年，自 2024 年 1 月 1 日起至 2025 年 12 月 31 日止\"],"
+                    + "\"reason\":\"补充协议一延长了主合同期限\"}]}";
+        };
+
+        String table = table();
+        Map<String, Object> startRes = service.start(PLUGIN, PROJECT, USER, Map.of(
+                "tableId", table,
+                "files", List.of(401L),
+                "fileGroups", Map.of("401", List.of(401L, 402L)),
+                "columns", List.of(col("term", "text", "合同期限？")),
+                "language", "zh-CN"));
+        String runId = (String) startRes.get("runId");
+        assertEquals("done", awaitFinished(runId).get("status"));
+        assertTrue(promptsSeen.get(0).contains("[FILE 1/2: 01-主合同.docx]"));
+        assertTrue(promptsSeen.get(0).contains("[FILE 2/2: 02-补充协议一.docx]"));
+
+        Map<String, Object> cell = cellsOf(table).get("401:term");
+        assertEquals("clause", cell.get("basis"));
+        List<Map<String, Object>> quotes = (List<Map<String, Object>>) cell.get("quotes");
+        assertEquals(1, quotes.size());
+        assertEquals("402", quotes.get(0).get("fileId"));
+        assertEquals("02-补充协议一.docx", quotes.get(0).get("fileName"));
+        Map<String, Object> loc = (Map<String, Object>) quotes.get(0).get("locator");
+        assertEquals("402", loc.get("fileId"));
+        assertEquals("02-补充协议一.docx", loc.get("fileName"));
+
+        Map<String, Object> conflict = (Map<String, Object>) cell.get("conflict");
+        assertNotNull(conflict);
+        assertEquals("amended", conflict.get("kind"));
+        List<Map<String, Object>> origQuotes = (List<Map<String, Object>>) conflict.get("quotes");
+        assertEquals(1, origQuotes.size());
+        assertEquals("401", origQuotes.get(0).get("fileId"));
+        assertEquals("01-主合同.docx", origQuotes.get(0).get("fileName"));
+    }
+
+    @Test
+    @DisplayName("dev-board#2556 DRL 导入生列（extract.parseDrl）：支持项目文件与文本上传，去重清洗类型")
+    @SuppressWarnings("unchecked")
+    void parseDrlFromFileAndText() {
+        file(501L, "并购尽调清单.docx", "1. 提供所有重大合同的控制权变更条款；2. 核查知识产权排他许可及违约金上限。");
+        model.drlReply = "{\"columns\":["
+                + "{\"title\":\"控制权变更\",\"prompt\":\"合同是否包含控制权变更终止或同意条款？\",\"type\":\"yesno\",\"guidance\":\"含股权结构变化视为转让\"},"
+                + "{\"title\":\"控制权变更\",\"prompt\":\"重复项应去重\",\"type\":\"text\"},"
+                + "{\"title\":\"违约金上限\",\"prompt\":\"合同约定的违约金或赔偿上限金额是多少？\",\"type\":\"amount\"}"
+                + "]}";
+
+        Map<String, Object> res = service.parseDrl(PLUGIN, PROJECT, USER, Map.of(
+                "fileId", 501L, "language", "zh-CN", "maxColumns", 20));
+        assertEquals("并购尽调清单.docx", res.get("sourceName"));
+        List<Map<String, Object>> cols = (List<Map<String, Object>>) res.get("columns");
+        assertEquals(2, cols.size());
+        assertEquals("控制权变更", cols.get(0).get("title"));
+        assertEquals("yesno", cols.get(0).get("type"));
+        assertEquals("违约金上限", cols.get(1).get("title"));
+        assertEquals("amount", cols.get(1).get("type"));
+
+        Map<String, Object> textRes = service.parseDrl(PLUGIN, PROJECT, USER, Map.of(
+                "fileName", "checklist.txt", "text", "Check governing law and term.", "language", "en-US"));
+        assertEquals("checklist.txt", textRes.get("sourceName"));
+        assertEquals(2, ((List<?>) textRes.get("columns")).size());
+    }
+
+    @Test
+    @DisplayName("PR #2447 复核回归：文件组成员损坏不标 silent、跨文件省略号引文拒绝、组指纹不误标 stale_file、Playbook 不污染全文缓存、抽样仅抽待处理行、resume 保留依赖覆盖")
+    @SuppressWarnings("unchecked")
+    void reviewRound1Regressions() throws Exception {
+        // 1) 文件组成员损坏：未命中列不得标 silent，运行不得标 done；完好成员变更才标 stale_file，不变更时为 done
+        file(601L, "main.docx", "第一条 双方建立合作关系。");
+        ProjectFile badMember = new ProjectFile();
+        badMember.setId(602L);
+        badMember.setProjectId(PROJECT);
+        badMember.setName("broken.docx");
+        badMember.setFileType("docx");
+        badMember.setIsFolder(false);
+        badMember.setIsDeleted(false);
+        files.put(602L, badMember);
+        stamps.put(601L, "s601");
+        stamps.put(602L, "s602");
+
+        model.rule = req -> req.answer("law", false, "{}", null, "未约定");
+        String table = table();
+        String runId = (String) service.start(PLUGIN, PROJECT, USER, Map.of(
+                "tableId", table,
+                "files", List.of(601L),
+                "fileGroups", Map.of("601", List.of(601L, 602L)),
+                "columns", List.of(col("law", "text", "适用法律？")),
+                "language", "zh-CN")).get("runId");
+        assertEquals("partial", awaitFinished(runId).get("status"));
+        Map<String, Object> cell = cellsOf(table).get("601:law");
+        assertEquals("not_read", cell.get("basis"), "broken group member must never yield silent");
+        assertEquals("done", cell.get("status"), "unchanged file group must not immediately show stale_file");
+
+        // 改动成员 602 的指纹 -> 立即触发 stale_file
+        stamps.put(602L, "s602-v2");
+        assertEquals("stale_file", cellsOf(table).get("601:law").get("status"));
+
+        // 2) 跨文件省略号拼接引文：QuoteVerifier 必须拒绝跨成员匹配
+        DocumentReadService.RunText t1 = new DocumentReadService.RunText("甲方承担主要履约义务。", null, 11, true, null, null);
+        DocumentReadService.RunText t2 = new DocumentReadService.RunText("乙方按月支付服务费用。", null, 11, true, null, null);
+        String composite = "[FILE 1/2: a.docx]\n" + t1.text() + "\n\n[FILE 2/2: b.docx]\n" + t2.text();
+        int s1 = composite.indexOf(t1.text());
+        int s2 = composite.indexOf(t2.text());
+        QuoteVerifier groupVerifier = new QuoteVerifier(composite, List.of(
+                new QuoteVerifier.FileSpan(1L, "a.docx", "docx", s1, s1 + t1.text().length(), t1),
+                new QuoteVerifier.FileSpan(2L, "b.docx", "docx", s2, s2 + t2.text().length(), t2)));
+        assertNull(groupVerifier.verify("甲方承担主要履约义务…乙方按月支付服务费用"), "cross-member ellipsis quote must be rejected");
+        assertNotNull(groupVerifier.verify("乙方按月支付服务费用"));
+        assertEquals(2L, groupVerifier.verify("乙方按月支付服务费用").fileId());
+
+        // 3) 超过 MAX_PLAYBOOK_CHARS 的文件作为 Playbook 后不污染通用全文缓存，尾部条款照常可读
+        String longDoc = "标准头。" + "甲".repeat(ExtractionRunService.MAX_PLAYBOOK_CHARS + 500) + "尾部约定：适用新加坡法律。";
+        file(603L, "long-pb.docx", longDoc);
+        file(604L, "target.docx", "本合同付款期 30 天。");
+        model.rule = req -> {
+            if (req.ids.contains("pb_col")) return req.answer("pb_col", true, "{\"text\":\"合规\"}", "本合同付款期 30 天", "符合标准");
+            if (req.text.contains("适用新加坡法律")) return req.answer("tail_law", true, "{\"text\":\"新加坡法\"}", "适用新加坡法律", "尾部条款");
+            return req.answer("tail_law", false, "{}", null, "未找到");
+        };
+        Map<String, Object> pbCol = new HashMap<>(col("pb_col", "text", "是否符合标准？"));
+        pbCol.put("playbookFileId", 603L);
+        String tPb = table();
+        String rPb = start(tPb, List.of(604L), List.of(pbCol));
+        assertEquals("done", awaitFinished(rPb).get("status"));
+        // 随后以同一文件 603 作为待审文件：必须读到尾部条款
+        String tTail = table();
+        String rTail = start(tTail, List.of(603L), List.of(col("tail_law", "text", "适用法律？")));
+        assertEquals("done", awaitFinished(rTail).get("status"));
+        assertEquals("clause", cellsOf(tTail).get("603:tail_law").get("basis"));
+
+        // 4) 抽样预估只从非 skip 的待处理行抽样
+        List<Long> all350 = new ArrayList<>();
+        List<List<Object>> skipFirst60 = new ArrayList<>();
+        for (long i = 700; i < 1050; i++) {
+            file(i, "s-" + i + ".docx", "有效合同正文。");
+            all350.add(i);
+        }
+        // 把均匀步长可能抽到的前 200 份全部 skip，仍必须对剩余 150 份准确估算（非 0）
+        for (int idx = 0; idx < 200; idx++) skipFirst60.add(List.of(all350.get(idx), "c_est"));
+        Map<String, Object> est = service.estimate(PLUGIN, PROJECT, USER, Map.of(
+                "fileIds", all350,
+                "columns", List.of(col("c_est", "text", "问题")),
+                "skip", skipFirst60,
+                "language", "zh-CN"));
+        assertEquals(150L, ((Number) est.get("calls")).longValue());
+        assertNull(est.get("sampled"), "150 active rows should be estimated exactly without sampling");
+
+        // 5) 依赖值覆盖在 cancel + resume 后保留
+        file(605L, "resume-dep.docx", "第十条 争议由香港国际仲裁中心仲裁。");
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch gate = new CountDownLatch(1);
+        model.gate = gate;
+        model.rule = req -> {
+            assertTrue(req.rawUser.contains("香港法"), "resumed run must keep persisted lawyer dependency override");
+            return req.answer("arb_dep", true, "{\"text\":\"HKIAC\"}", "争议由香港国际仲裁中心仲裁", "香港仲裁");
+        };
+        readHook = id -> { if (id == 605L) started.countDown(); };
+        Map<String, Object> depCol = new HashMap<>(col("arb_dep", "text", "按准据法看仲裁"));
+        depCol.put("dependsOnColumnIds", List.of("law_ext"));
+        String tRes = table();
+        String rRes = (String) service.start(PLUGIN, PROJECT, USER, Map.of(
+                "tableId", tRes,
+                "files", List.of(605L),
+                "columns", List.of(depCol),
+                "dependencyValues", Map.of("605", Map.of("law_ext", Map.of("basis", "clause", "text", "香港法"))),
+                "language", "zh-CN")).get("runId");
+        assertTrue(started.await(5, TimeUnit.SECONDS));
+        service.cancel(PLUGIN, PROJECT, rRes);
+        model.gate = null;
+        gate.countDown();
+        readHook = null;
+        service.resume(PLUGIN, PROJECT, USER, rRes);
+        assertEquals("done", awaitFinished(rRes).get("status"));
+        assertEquals("clause", cellsOf(tRes).get("605:arb_dep").get("basis"));
+    }
+
     // ------------------------------------------------------------------ scripted model
 
     /** 按窗口正文作答的假模型；合并请求时取窗口号最大的候选（后文优先）并标 amended。 */
     static final class Script implements ChatLanguageModel {
         volatile Function<Req, String> rule = req -> "{\"answers\":[]}";
+        volatile String drlReply = "{\"columns\":[]}";
         volatile CountDownLatch gate;
         final java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
         final java.util.concurrent.atomic.AtomicInteger reconcileCalls = new java.util.concurrent.atomic.AtomicInteger();
@@ -1115,7 +1419,9 @@ class ExtractionRunServiceTest {
             String sys = ((SystemMessage) messages.get(0)).text();
             String user = ((UserMessage) messages.get(1)).singleText();
             String out;
-            if (sys.startsWith("Several windows")) {
+            if (sys.startsWith("You convert a legal Due Diligence Request List")) {
+                out = drlReply;
+            } else if (sys.startsWith("Several windows")) {
                 reconcileCalls.incrementAndGet();
                 out = reconcile(user);
             } else {
@@ -1123,8 +1429,10 @@ class ExtractionRunServiceTest {
                 if (!m.find()) throw new IllegalStateException("no window label");
                 Req req = new Req();
                 req.file = m.group(1);
+                req.rawUser = user;
                 windowsSeen.add(req.file + "#" + m.group(2) + "/" + m.group(3));
-                int s = user.indexOf(">>>\n", m.end()) + 4;
+                int s = user.indexOf("<<<DOC ", m.end());
+                s = user.indexOf(">>>\n", s >= 0 ? s : m.end()) + 4;
                 int e = user.lastIndexOf("\n<<<END ");
                 req.text = user.substring(s, e);
                 Matcher ids = IDS.matcher(user);
@@ -1173,6 +1481,7 @@ class ExtractionRunServiceTest {
     static final class Req {
         String file;
         String text;
+        String rawUser;
         final List<String> ids = new ArrayList<>();
 
         String answer(String id, boolean found, String value, String quote, String reason) {

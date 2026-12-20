@@ -413,11 +413,23 @@ function attachDownloadListener(session) {
     const exportDownload = require('./export-download')
     const expected = exportDownload.claimExpectedDownload(expectedDownloads, item.getFilename())
     const downloadFolder = expected && expected.dir ? { dir: expected.dir, filename: expected.filename } : null
+    let fallbackDir = null
+    if (expected && !downloadFolder) {
+      for (const kind of ['downloads', 'desktop']) {
+        try {
+          const candidate = app.getPath(kind)
+          if (candidate && path.isAbsolute(candidate) && require('fs').statSync(candidate).isDirectory()) {
+            fallbackDir = candidate
+            break
+          }
+        } catch (e) { /* try next */ }
+      }
+    }
     // Set options for the save dialog
     item.setSaveDialogOptions({
       title: lang.t({ zh: '保存文件', en: 'Save File' }),
-      // 复敏映射固定目录 > 导出源文件所在目录 > 裸文件名（系统默认目录）
-      defaultPath: exportDownload.exportDefaultPath({ filename: item.getFilename(), recoveryPath, sourceFilePath, downloadFolder })
+      // 复敏映射固定目录 > 导出源文件所在目录 > 插件导出指定目录 > 插件导出下载/桌面目录（避开项目数据室） > 裸文件名
+      defaultPath: exportDownload.exportDefaultPath({ filename: item.getFilename(), recoveryPath, sourceFilePath, downloadFolder, fallbackDir })
     })
     // 存盘真正完成（或取消/失败）时告诉渲染层——导出成功提示要等这一刻，不能在
     // 对话框刚弹出时就说「已导出」。

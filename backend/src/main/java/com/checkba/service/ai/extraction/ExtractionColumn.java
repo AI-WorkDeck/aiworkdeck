@@ -10,7 +10,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -19,22 +22,34 @@ import java.util.regex.Pattern;
 /**
  * 表的一列（一个要问每份文件的问题）。插件传来，宿主校验上限（第三方插件同样适用）。
  *
- * <p>promptHash：SHA-256( UTF-8( JSON.stringify([title, prompt, type, choices || [], guidance || '']) ) ) 的前 32 个十六进制字符，
- * 按插件<b>传来的原值</b>算（不去首尾空白、不补默认类型；没给的 title/prompt/type 是 null），转义同 JavaScript 的 JSON.stringify。
- * 插件可以用同一配方对自己发出的列算，与格子上的 promptHash 比较判断「问题改过、答案过期」。
+ * <p>promptHash：
+ * <ul>
+ *   <li>未声明 {@code dependsOn} 且未挂 {@code playbookFileId} 时：保持既有公式
+ *       {@code SHA-256(JSON.stringify([title, prompt, type, choices || [], guidance || '']))} 的前 32 个十六进制字符，
+ *       与历史单元格及第三方插件逐字节兼容。</li>
+ *   <li>声明了 {@code dependsOn} 或挂了 {@code playbookFileId} 时：追加 {@code [dependsOn, playbookFileId || null]}
+ *       参与哈希，改依赖或换参考标准时能准确标出「待重跑」。</li>
+ * </ul>
  */
 public record ExtractionColumn(String id, String title, String prompt, String type, List<String> choices,
-                               String guidance, String promptHash) {
+                               String guidance, String promptHash, List<String> dependsOn, Long playbookFileId) {
 
-    public static final int MAX_COLUMNS = 30;
+    public static final int MAX_COLUMNS = 50;
     public static final int MAX_TITLE = 200;
     public static final int MAX_PROMPT = 500;
     public static final int MAX_GUIDANCE = 1000;
     public static final int MAX_CHOICES = 30;
     public static final int MAX_CHOICE = 100;
+    public static final int MAX_DEPENDS_ON = 5;
     public static final Set<String> TYPES = Set.of("text", "yesno", "date", "amount", "quote", "choice");
     static final Pattern ID = Pattern.compile("[A-Za-z0-9:._-]{1,64}");
     private static final ObjectMapper JSON = new ObjectMapper();
+
+    /** 兼容既有 7 参构造（无依赖、无参考标准）。 */
+    public ExtractionColumn(String id, String title, String prompt, String type, List<String> choices,
+                            String guidance, String promptHash) {
+        this(id, title, prompt, type, choices, guidance, promptHash, List.of(), null);
+    }
 
     public static List<ExtractionColumn> parseAll(Object raw) {
         if (!(raw instanceof List<?> list) || list.isEmpty()) {
@@ -50,6 +65,7 @@ public record ExtractionColumn(String id, String title, String prompt, String ty
             if (!ids.add(c.id())) throw PluginBridgeException.invalid(LangText.of("列 id 重复：", "Duplicate column id: ") + c.id());
             out.add(c);
         }
+        validateAcyclic(out);
         return out;
     }
 
@@ -92,17 +108,121 @@ public record ExtractionColumn(String id, String title, String prompt, String ty
         if (guidance.length() > MAX_GUIDANCE) {
             throw PluginBridgeException.quota(LangText.of("guidance 超过 " + MAX_GUIDANCE + " 字", "guidance exceeds " + MAX_GUIDANCE + " characters"));
         }
-        return new ExtractionColumn(id, title, prompt, type, List.copyOf(choices), guidance,
-                hash(m.get("title"), m.get("prompt"), m.get("type"), ch, m.get("guidance")));
+        Object rawDeps = m.get("dependsOnColumnIds") != null ? m.get("dependsOnColumnIds") : m.get("dependsOn");
+        List<String> dependsOn = parseDependsOn(id, rawDeps);
+        Long playbookFileId = parsePlaybookFileId(m.get("playbookFileId"));
+        String computedHash = hash(m.get("title"), m.get("prompt"), m.get("type"), ch, m.get("guidance"), dependsOn, playbookFileId);
+        return new ExtractionColumn(id, title, prompt, type, List.copyOf(choices), guidance, computedHash, dependsOn, playbookFileId);
+    }
+
+    private static List<String> parseDependsOn(String selfId, Object raw) {
+        if (raw == null) return List.of();
+        if (!(raw instanceof List<?> list)) {
+            throw PluginBridgeException.invalid(LangText.of("dependsOnColumnIds 必须是列 id 数组", "dependsOnColumnIds must be an array of column ids"));
+        }
+        if (list.size() > MAX_DEPENDS_ON) {
+            throw PluginBridgeException.invalid(LangText.of("单列最多依赖 " + MAX_DEPENDS_ON + " 列", "A column may depend on at most " + MAX_DEPENDS_ON + " columns"));
+        }
+        Set<String> seen = new LinkedHashSet<>();
+        for (Object item : list) {
+            String dep = str(item);
+            if (dep == null || !ID.matcher(dep).matches()) {
+                throw PluginBridgeException.invalid(LangText.of("依赖列 id 无效", "Invalid dependency column id"));
+            }
+            if (dep.equals(selfId)) {
+                throw PluginBridgeException.invalid(LangText.of("列不能依赖自己：", "A column cannot depend on itself: ") + selfId);
+            }
+            seen.add(dep);
+        }
+        return List.copyOf(seen);
+    }
+
+    private static Long parsePlaybookFileId(Object raw) {
+        if (raw == null || "".equals(raw)) return null;
+        if (raw instanceof Number n && n.longValue() > 0 && n.doubleValue() == n.longValue()) return n.longValue();
+        if (raw instanceof String s && s.trim().matches("\\d{1,18}")) return Long.valueOf(s.trim());
+        throw PluginBridgeException.invalid(LangText.of("playbookFileId 无效", "Invalid playbookFileId"));
+    }
+
+    /** 校验本次运行内的列依赖无环（依赖不在本次运行列表中的列允许：运行时从表里已有格子取）。 */
+    static void validateAcyclic(List<ExtractionColumn> cols) {
+        Map<String, ExtractionColumn> byId = new HashMap<>();
+        for (ExtractionColumn c : cols) byId.put(c.id(), c);
+        Map<String, Integer> state = new HashMap<>(); // 0=unvisited, 1=visiting, 2=done
+        for (ExtractionColumn c : cols) {
+            if (state.getOrDefault(c.id(), 0) == 0) dfsCycle(c.id(), byId, state);
+        }
+    }
+
+    private static void dfsCycle(String id, Map<String, ExtractionColumn> byId, Map<String, Integer> state) {
+        state.put(id, 1);
+        ExtractionColumn c = byId.get(id);
+        if (c != null) {
+            for (String dep : c.dependsOn()) {
+                if (!byId.containsKey(dep)) continue;
+                int st = state.getOrDefault(dep, 0);
+                if (st == 1) {
+                    throw PluginBridgeException.invalid(LangText.of("列依赖存在循环：", "Circular column dependency involving: ") + id);
+                }
+                if (st == 0) dfsCycle(dep, byId, state);
+            }
+        }
+        state.put(id, 2);
+    }
+
+    /**
+     * 按依赖关系拆成拓扑波次：第 0 波为无本轮前置依赖的列，第 k 波只依赖第 &lt;k 波的列；
+     * 同波次内保持原有顺序。无任何本轮依赖时只返回单一波次，与既有批处理行为完全一致。
+     */
+    public static List<List<ExtractionColumn>> topologicalLayers(List<ExtractionColumn> cols) {
+        if (cols.isEmpty()) return List.of();
+        Map<String, ExtractionColumn> byId = new LinkedHashMap<>();
+        for (ExtractionColumn c : cols) byId.put(c.id(), c);
+        Map<String, Integer> depth = new HashMap<>();
+        int maxDepth = 0;
+        for (ExtractionColumn c : cols) {
+            int d = computeDepth(c.id(), byId, depth, new HashSet<>());
+            maxDepth = Math.max(maxDepth, d);
+        }
+        List<List<ExtractionColumn>> layers = new ArrayList<>();
+        for (int i = 0; i <= maxDepth; i++) layers.add(new ArrayList<>());
+        for (ExtractionColumn c : cols) layers.get(depth.get(c.id())).add(c);
+        return layers;
+    }
+
+    private static int computeDepth(String id, Map<String, ExtractionColumn> byId, Map<String, Integer> memo, Set<String> visiting) {
+        Integer cached = memo.get(id);
+        if (cached != null) return cached;
+        if (!visiting.add(id)) {
+            throw PluginBridgeException.invalid(LangText.of("列依赖存在循环：", "Circular column dependency involving: ") + id);
+        }
+        int d = 0;
+        ExtractionColumn c = byId.get(id);
+        if (c != null) {
+            for (String dep : c.dependsOn()) {
+                if (byId.containsKey(dep)) {
+                    d = Math.max(d, computeDepth(dep, byId, memo, visiting) + 1);
+                }
+            }
+        }
+        visiting.remove(id);
+        memo.put(id, d);
+        return d;
     }
 
     /** 运行落库的列规格里带着发起时算的 promptHash（规格本身是归一后的值，重算会不一样）。 */
     ExtractionColumn withPromptHash(String hash) {
-        return new ExtractionColumn(id, title, prompt, type, choices, guidance, hash);
+        return new ExtractionColumn(id, title, prompt, type, choices, guidance, hash, dependsOn, playbookFileId);
     }
 
-    /** 对插件传来的原值算，与插件端 JSON.stringify([title, prompt, type, choices || [], guidance || '']) 逐字节一致。 */
+    /** 兼容既有 5 参签名。 */
     static String hash(Object title, Object prompt, Object type, Object choices, Object guidance) {
+        return hash(title, prompt, type, choices, guidance, List.of(), null);
+    }
+
+    /** 对插件传来的原值算，与插件端 table-model.js promptHash 逐字节一致。 */
+    static String hash(Object title, Object prompt, Object type, Object choices, Object guidance,
+                       List<String> dependsOn, Long playbookFileId) {
         try {
             StringBuilder json = new StringBuilder("[");
             jsValue(json, title);
@@ -119,6 +239,18 @@ public record ExtractionColumn(String id, String title, String prompt, String ty
             }
             json.append("],");
             jsValue(json, guidance == null || "".equals(guidance) ? "" : guidance);
+            boolean hasExtras = (dependsOn != null && !dependsOn.isEmpty()) || playbookFileId != null;
+            if (hasExtras) {
+                json.append(",[");
+                if (dependsOn != null) {
+                    for (int i = 0; i < dependsOn.size(); i++) {
+                        if (i > 0) json.append(',');
+                        jsValue(json, dependsOn.get(i));
+                    }
+                }
+                json.append("],");
+                jsValue(json, playbookFileId == null ? null : String.valueOf(playbookFileId));
+            }
             json.append(']');
             byte[] d = MessageDigest.getInstance("SHA-256").digest(json.toString().getBytes(StandardCharsets.UTF_8));
             StringBuilder sb = new StringBuilder();
@@ -131,8 +263,17 @@ public record ExtractionColumn(String id, String title, String prompt, String ty
 
     /** 存进 extraction_run_column.spec_json 的形状（与插件传入的一致，另带 promptHash）。 */
     public Map<String, Object> toMap() {
-        return Map.of("id", id, "title", title, "prompt", prompt, "type", type, "choices", choices, "guidance", guidance,
-                "promptHash", promptHash);
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", id);
+        m.put("title", title);
+        m.put("prompt", prompt);
+        m.put("type", type);
+        m.put("choices", choices);
+        m.put("guidance", guidance);
+        m.put("promptHash", promptHash);
+        if (!dependsOn.isEmpty()) m.put("dependsOnColumnIds", dependsOn);
+        if (playbookFileId != null) m.put("playbookFileId", playbookFileId);
+        return m;
     }
 
     /** JSON.stringify 对一个值的写法：字符串按 JavaScript 的转义（控制字符与落单的代理项写成小写十六进制的转义）。 */

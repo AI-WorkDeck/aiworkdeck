@@ -26,23 +26,46 @@ public final class QuoteVerifier {
     /** 归一后的文本与每个字符在原文里的下标。 */
     public record Normalized(String text, int[] map) {}
 
+    /** 多文件组里单份成员文件在拼接正文中的区间与原始分页信息。 */
+    public record FileSpan(Long fileId, String fileName, String locatorType, int start, int end,
+                           DocumentReadService.RunText runText) {}
+
     /**
      * 一处核验通过的引文。text 是原文里的那段（≤300 字），locatorQuote 是定位句，occurrence 从 1 起。
+     * 多文件组时另带 fileId / fileName / locatorType 指向该引文所属的具体成员文件。
      */
-    public record Match(int start, int end, String text, String locatorQuote, int occurrence, Integer page) {}
+    public record Match(int start, int end, String text, String locatorQuote, int occurrence, Integer page,
+                        Long fileId, String fileName, String locatorType) {
+        public Match(int start, int end, String text, String locatorQuote, int occurrence, Integer page) {
+            this(start, end, text, locatorQuote, occurrence, page, null, null, null);
+        }
+    }
 
     private final String original;
     private final Normalized norm;
     private final DocumentReadService.RunText pages;
+    private final List<FileSpan> fileSpans;
+    private final QuoteVerifier[] spanVerifiers;
 
     public QuoteVerifier(String text) {
-        this(text, null);
+        this(text, (DocumentReadService.RunText) null);
     }
 
     public QuoteVerifier(String text, DocumentReadService.RunText pages) {
         this.original = text == null ? "" : text;
         this.norm = normalize(this.original);
         this.pages = pages;
+        this.fileSpans = null;
+        this.spanVerifiers = null;
+    }
+
+    /** 多文件组核验器：在拼接全文中核验引文，再精确归属到所属成员文件及其页码与出现次序。 */
+    public QuoteVerifier(String compositeText, List<FileSpan> fileSpans) {
+        this.original = compositeText == null ? "" : compositeText;
+        this.norm = normalize(this.original);
+        this.pages = null;
+        this.fileSpans = fileSpans == null || fileSpans.isEmpty() ? null : List.copyOf(fileSpans);
+        this.spanVerifiers = this.fileSpans == null ? null : new QuoteVerifier[this.fileSpans.size()];
     }
 
     public String original() {
@@ -52,6 +75,20 @@ public final class QuoteVerifier {
     /** 核验一条引文；找不到返回 null。 */
     public Match verify(String quote) {
         return find(quote, 1);
+    }
+
+    /** 优先在指定窗口区间 [rangeStart, rangeEnd] 内核验引文（避免多文件组中同句误归属到先出现的成员文件），找不到再退回全文首次匹配。 */
+    public Match verifyInRange(String quote, int rangeStart, int rangeEnd) {
+        if (rangeStart <= 0 && rangeEnd >= original.length()) return verify(quote);
+        Match first = null;
+        for (int occ = 1; occ <= 50; occ++) {
+            Match m = find(quote, occ);
+            if (m == null) break;
+            if (first == null) first = m;
+            if (m.start() >= rangeStart && m.end() <= rangeEnd) return m;
+            if (m.start() > rangeEnd) break;
+        }
+        return first;
     }
 
     /** 第 occurrence 处（从 1 起）出现的位置；找不到返回 null。 */
@@ -89,6 +126,12 @@ public final class QuoteVerifier {
                 }
                 spans[i] = new int[]{next, next + pieces.get(i).length()};
                 end = next + pieces.get(i).length();
+            }
+            if (ok && fileSpans != null) {
+                int[] map = norm.map();
+                int matchStart = map[spans[0][0]];
+                int matchEnd = map[spans[spans.length - 1][1] - 1] + 1;
+                if (spanContaining(matchStart, matchEnd) == null) ok = false;
             }
             if (ok && ++seen >= occurrence) return build(spans);
             from = at + 1;
@@ -194,9 +237,39 @@ public final class QuoteVerifier {
             locator = cutAtBoundary(locator, LOCATOR_MAX);
         }
         int locatorAbs = bs + bestStart;
+        FileSpan span = spanContaining(start, end);
+        if (span != null) {
+            int localStart = Math.max(0, start - span.start());
+            int localLocatorAbs = Math.max(0, locatorAbs - span.start());
+            Integer page = span.runText() == null ? null : span.runText().pageOf(localStart);
+            QuoteVerifier localVerifier = verifierForSpan(span);
+            int occurrence = localVerifier != null ? localVerifier.occurrenceOf(locator, localLocatorAbs) : 1;
+            return new Match(start, end, text, locator, occurrence, page, span.fileId(), span.fileName(), span.locatorType());
+        }
         int occurrence = occurrenceOf(locator, locatorAbs);
         Integer page = pages == null ? null : pages.pageOf(start);
         return new Match(start, end, text, locator, occurrence, page);
+    }
+
+    /** 仅当整个引文区间 [start, end) 严格落在同一份成员文件正文内时才返回该成员（拒绝跨文件拼接与合成标题）。 */
+    private FileSpan spanContaining(int start, int end) {
+        if (fileSpans == null) return null;
+        for (FileSpan s : fileSpans) {
+            if (start >= s.start() && end <= s.end()) return s;
+        }
+        return null;
+    }
+
+    private QuoteVerifier verifierForSpan(FileSpan span) {
+        if (fileSpans == null || spanVerifiers == null || span.runText() == null || span.runText().text() == null) return null;
+        int idx = fileSpans.indexOf(span);
+        if (idx < 0) return null;
+        QuoteVerifier v = spanVerifiers[idx];
+        if (v == null) {
+            v = new QuoteVerifier(span.runText().text(), span.runText());
+            spanVerifiers[idx] = v;
+        }
+        return v;
     }
 
     private static final String SENTENCE_END = "。！？；;!?";

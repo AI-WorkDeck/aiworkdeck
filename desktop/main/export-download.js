@@ -18,12 +18,12 @@
 const path = require('path')
 
 /**
- * 另存为的默认路径。优先级：复敏映射固定目录 > 导出源文件所在目录 > 插件导出的项目目录 > 裸文件名（系统默认目录）。
+ * 另存为的默认路径。优先级：复敏映射固定目录 > 导出源文件所在目录 > 插件导出指定目录 > 插件导出默认目录（下载/桌面，避开项目数据室） > 裸文件名（系统默认目录）。
  * @param {{ filename: string, recoveryPath?: string|null, sourceFilePath?: string|null,
- *           downloadFolder?: { dir: string, filename: string }|null }} opts
+ *           downloadFolder?: { dir: string, filename: string }|null, fallbackDir?: string|null }} opts
  * @param {typeof path} [p] 路径实现（测试里传 path.win32 验 Windows 路径）
  */
-function exportDefaultPath({ filename, recoveryPath, sourceFilePath, downloadFolder } = {}, p = path) {
+function exportDefaultPath({ filename, recoveryPath, sourceFilePath, downloadFolder, fallbackDir } = {}, p = path) {
   if (recoveryPath) return recoveryPath
   const name = String(filename || '')
   // 源目录只属于导出 PDF 的那次下载；失败残留的槽位不能让别的下载（zip/图片）跟着落到这里
@@ -31,10 +31,14 @@ function exportDefaultPath({ filename, recoveryPath, sourceFilePath, downloadFol
     const dir = p.dirname(sourceFilePath)
     if (dir && dir !== sourceFilePath) return p.join(dir, p.basename(name))
   }
-  // 项目目录只给报它的那一次下载（文件名逐字相同），别的下载照旧开在系统默认目录
+  // 显式指定的导出目录（文件名逐字相同）
   const folder = downloadFolder && typeof downloadFolder === 'object' ? downloadFolder : null
   if (folder && typeof folder.dir === 'string' && folder.dir && p.isAbsolute(folder.dir) && name && folder.filename === name) {
     return p.join(folder.dir, p.basename(name))
+  }
+  // 插件导出未指定目录时，显式落在下载/桌面目录（dev-board#2556：避免 macOS NSSavePanel 沿用上次的项目数据室目录，误触版本 1 脏标记）
+  if (typeof fallbackDir === 'string' && fallbackDir && p.isAbsolute(fallbackDir) && name) {
+    return p.join(fallbackDir, p.basename(name))
   }
   return name
 }

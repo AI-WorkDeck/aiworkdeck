@@ -6,7 +6,7 @@
 
 const DOCS = new Set(['docs.list', 'docs.create', 'docs.get', 'docs.patch', 'docs.rename', 'docs.delete'])
 const EXTRACT = new Set(['extract.start', 'extract.status', 'extract.results', 'extract.confirm', 'extract.cancel',
-  'extract.resume', 'extract.passage', 'extract.estimate'])
+  'extract.resume', 'extract.passage', 'extract.estimate', 'extract.parseDrl'])
 const AI = new Set(['ai.status', 'ai.signIn'])
 
 export const PLUGIN_DOCS_METHODS = Object.freeze([...DOCS, ...EXTRACT, ...AI])
@@ -76,6 +76,8 @@ export function createPluginDocsBridge({ pluginId, projectId, hasPermission, api
           return invalid(L('缺少 tableId、files 或 columns', 'Missing tableId, files or columns'))
         }
         if (params.skip != null && !Array.isArray(params.skip)) return invalid(L('skip 必须是数组', 'skip must be an array'))
+        if (params.fileGroups != null && !isPlainObject(params.fileGroups)) return invalid(L('fileGroups 必须是对象', 'fileGroups must be an object'))
+        if (params.dependencyValues != null && !isPlainObject(params.dependencyValues)) return invalid(L('dependencyValues 必须是对象', 'dependencyValues must be an object'))
         const data = await api.startExtractRun(pid, pr, bodyOf(params))
         if (data && data.inProgress) {
           return fail('run_in_progress', L('该表已有进行中的提取', 'An extraction is already running for this table'), { runId: data.runId })
@@ -90,8 +92,20 @@ export function createPluginDocsBridge({ pluginId, projectId, hasPermission, api
         }
         if (params.tableId != null && !isId(params.tableId)) return invalid(L('tableId 无效', 'Invalid tableId'))
         if (params.skip != null && !Array.isArray(params.skip)) return invalid(L('skip 必须是数组', 'skip must be an array'))
-        const { tableId, columns, skip, language } = bodyOf(params)
-        return api.estimateExtractRun(pid, pr, { tableId, fileIds: files, columns, skip, language })
+        if (params.fileGroups != null && !isPlainObject(params.fileGroups)) return invalid(L('fileGroups 必须是对象', 'fileGroups must be an object'))
+        const { tableId, columns, skip, language, fileGroups } = bodyOf(params)
+        return api.estimateExtractRun(pid, pr, { tableId, fileIds: files, columns, skip, language, ...(fileGroups ? { fileGroups } : {}) })
+      }
+      case 'extract.parseDrl': {
+        const hasFile = params.fileId != null && params.fileId !== ''
+        const hasUpload = typeof params.contentBase64 === 'string' && params.contentBase64.trim().length > 0
+        const hasText = typeof params.text === 'string' && params.text.trim().length > 0
+        if (!hasFile && !hasUpload && !hasText) {
+          return invalid(L('缺少尽调清单文件或正文', 'Missing DRL fileId, uploaded content, or text'))
+        }
+        if (hasFile && !isRef(params.fileId)) return invalid(L('fileId 无效', 'Invalid fileId'))
+        if (!optNumber(params.maxColumns)) return invalid(L('maxColumns 无效', 'Invalid maxColumns'))
+        return api.parseExtractDrl(pid, pr, bodyOf(params))
       }
       case 'extract.status':
         if (isId(params.runId)) return api.getExtractRun(pid, pr, params.runId)
