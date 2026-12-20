@@ -270,7 +270,7 @@ public class ToolDisclosurePolicy {
         CATEGORIES.put("enterprise-data", List.of("qichacha_", "name:tushare_query"));
         // law_search / get_law_article 在核心集，这里收的是剩下的 law_recognition：
         // 归进 legal 比落 misc 好找——模型要的是「法规这一族还有什么」，不是「杂项里翻翻看」。
-        CATEGORIES.put("legal", List.of("law_", "name:get_law_article", "name:case_search"));
+        CATEGORIES.put("legal", List.of("law_", "courtlistener_", "name:get_law_article", "name:case_search"));
         CATEGORIES.put("meeting", List.of("meeting_", "tmeet_"));
         // 交办（dev-board#2509）是「以后每次都这样做」的长期任务，与日程事项同属律师要跟踪的事
         CATEGORIES.put("task", List.of("task_", "name:deadline_compute", "name:create_assignment"));
@@ -426,7 +426,7 @@ public class ToolDisclosurePolicy {
                 "案例", "判例", "查询案号", "检索案号", "判决书", "case law", "judgment",
                 "law", "laws", "statute", "statutes", "statutory", "regulation", "regulations", "legislation",
                 "civil code", "caselaw", "precedent", "precedents", "judgement", "ruling", "court decision",
-                "case number", "similar cases", "find cases"));
+                "case number", "similar cases", "find cases", "courtlistener", "citation", "引文"));
         // memory 类目里是 memory_write / memory_edit / memory_delete 三个写入工具（只读三个编排器每轮都补，
         // dev-board#1073）；「记下」「忘掉」是要改记忆文件的说法。不收「别忘」「forget」：
         // 「别忘了加页码」是叮嘱不是记忆。

@@ -86,6 +86,7 @@ public final class WebClientToolSurface {
             "pdf_add_page_numbers",
             // 法规、检索与外部数据
             "law_search", "law_recognition", "get_law_article", "case_search", "search_web", "browse_url",
+            "courtlistener_verify_citation", "courtlistener_search_cases", "courtlistener_get_opinion",
             "qichacha_query", "qichacha_ipr", "qichacha_equity_penetration", "tushare_query", "calculate",
             // 记忆与证据
             "memory_list", "memory_read", "memory_search", "memory_write", "memory_edit", "memory_delete",

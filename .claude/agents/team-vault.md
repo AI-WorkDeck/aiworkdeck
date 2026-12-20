@@ -110,6 +110,17 @@ description: 团队知识库（vault）领域。任务涉及本机 Markdown vaul
 - 状态写在 front-matter 里，能改文件的人（应用内编辑、Obsidian）都能改 `awd-review`；编辑已核笔记不会退回待核。目前是信任边界，后续若要收紧在 `VaultService.write` 里处理。
 - 隐藏窗口截图偶尔留下关闭弹窗的残影；`elementFromPoint` 查不到就是残影，强制重绘后再截。
 
+## 内置公开合同模板库（dev-board#2563）
+
+| 文件 | 作用 |
+|---|---|
+| `backend/src/main/resources/vault-starter-templates/` | 24 份离线内置 `.docx` 模板（~1.61 MB）：国际公开模板（Common Paper CC BY 4.0 保留多级条款编号与 v1.0 一致性、Bonterms CC BY 4.0 原版封面/设置页、General Legal CC0 1.0 官方 `docx-originals/` 原件含加州豁免雇员限定）与市场监管总局国家合同示范文本库官方原版 `.docx`（`htsfwb.samr.gov.cn` 6 份 GF 编号示范文本，`LicenseRef-PRC-Official-Model`），配 `manifest.json`（20 语种 i18n 键/SHA-256/尺寸/固定 commit 或官方 ID）与 `THIRD-PARTY-NOTICES.md` |
+| `service/vault/VaultStarterTemplatesService.java` | 加载与缓存 `manifest.json`、只读预览（复用 `VaultDocumentConverter.docxToMarkdown` 并在读取前校验 SHA-256）、批量/单份幂等导入 |
+| `service/vault/VaultService.java` (`importFileIdempotent`) | 幂等、绝不覆盖写入本地 Vault：先校验主文件与已有编号副本的 SHA-256（完全一致则跳过 `skipped`，避免重复生成 `(2)`/`(3)` 副本），内容有差异时自动另存副本 `名称 (1).docx`（`copied`）、走 `VaultPaths` 与 `checkLock` |
+| REST | `GET /api/vault/starter-templates`、`GET /api/vault/starter-templates/preview?id=`、`POST /api/vault/starter-templates/import`、`GET /api/vault/disk-path?path=` |
+| 前端 | `components/vault/VaultStarterTemplatesModal.vue`、`vaultStarterTemplates.js`；入口在 `VaultWorkspace.vue` 侧栏 `⋯` 菜单及 `VaultHome.vue` 按钮；点击 `.docx` 经 `getVaultDiskPath` + `openLocalFilePath` 直接在内置 Word 编辑器（LOWA）打开 |
+| 校验脚本与测试 | `scripts/verify-vault-starter-templates.mjs`、`VaultStarterTemplatesServiceTest.java`、`frontend/tests/vault/vault-starter-templates-2563.test.mjs` |
+
 ## 已知地雷
 
 - 本机在含空格的 worktree 路径里跑 `mvn test` 会挂（surefire fork）；拷到无空格目录跑，见 KB `awd-ci-and-pr-hygiene`。
