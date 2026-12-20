@@ -327,7 +327,7 @@ export default {
   position: fixed;
   inset: 0;
   z-index: 950;
-  background: var(--awd-scrim, rgba(15, 23, 20, 0.42));
+  background: var(--awd-overlay);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -357,7 +357,7 @@ export default {
 }
 
 .sm-title {
-  font-size: var(--awd-font-size-subtitle);
+  font-size: var(--awd-font-size-reading);
   font-weight: 600;
   color: var(--awd-text);
 }
@@ -388,7 +388,7 @@ export default {
   background: transparent;
   border: 1px solid var(--awd-border);
   color: var(--awd-text-2);
-  font-size: var(--awd-font-size-meta);
+  font-size: var(--awd-panel-fs-meta);
   padding: 5px 12px;
   border-radius: var(--awd-radius-sm);
   cursor: pointer;
@@ -411,7 +411,7 @@ export default {
 
 .sm-drop {
   border: 1.5px dashed var(--awd-border);
-  border-radius: var(--awd-radius-md);
+  border-radius: var(--awd-radius-dialog);
   padding: 24px 16px;
   display: flex;
   flex-direction: column;
@@ -419,7 +419,7 @@ export default {
   gap: 6px;
   cursor: pointer;
   background: var(--awd-surface-2);
-  transition: border-color var(--awd-dur-fast, 150ms) ease, background-color var(--awd-dur-fast, 150ms) ease;
+  transition: border-color 150ms ease, background-color 150ms ease;
 
   &:hover,
   &.dragging {
@@ -446,7 +446,7 @@ export default {
 }
 
 .sm-drop-hint {
-  font-size: var(--awd-font-size-meta);
+  font-size: var(--awd-panel-fs-meta);
   color: var(--awd-text-3);
   text-align: center;
 }
@@ -467,7 +467,7 @@ export default {
   background: var(--awd-surface-2);
   color: var(--awd-text);
   font-family: var(--awd-font-mono);
-  font-size: var(--awd-font-size-meta);
+  font-size: var(--awd-panel-fs-meta);
   line-height: 1.5;
   direction: ltr;
   unicode-bidi: isolate;
@@ -479,12 +479,12 @@ export default {
 }
 
 .sm-status {
-  font-size: var(--awd-font-size-meta);
+  font-size: var(--awd-panel-fs-meta);
   color: var(--awd-text-2);
 }
 
 .sm-error {
-  font-size: var(--awd-font-size-meta);
+  font-size: var(--awd-panel-fs-meta);
   color: var(--awd-danger);
   padding: 8px 10px;
   border-radius: var(--awd-radius-md);
@@ -492,7 +492,7 @@ export default {
 }
 
 .sm-warn {
-  font-size: var(--awd-font-size-meta);
+  font-size: var(--awd-panel-fs-meta);
   color: var(--awd-gold-text);
   padding: 8px 10px;
   border-radius: var(--awd-radius-md);
@@ -521,20 +521,20 @@ export default {
 }
 
 .sm-preview-ver {
-  font-size: var(--awd-font-size-meta);
+  font-size: var(--awd-panel-fs-meta);
   color: var(--awd-text-3);
 }
 
 .sm-preview-badge {
-  font-size: var(--awd-font-size-micro);
+  font-size: var(--awd-panel-fs-meta);
   padding: 1px 7px;
-  border-radius: var(--awd-radius-pill);
+  border-radius: var(--awd-radius-sm);
   background: var(--awd-accent-soft);
   color: var(--awd-accent-text);
 }
 
 .sm-preview-desc {
-  font-size: var(--awd-font-size-meta);
+  font-size: var(--awd-panel-fs-meta);
   line-height: 1.5;
   color: var(--awd-text-2);
 }
@@ -548,7 +548,7 @@ export default {
 .sm-meta-row {
   display: flex;
   gap: 10px;
-  font-size: var(--awd-font-size-meta);
+  font-size: var(--awd-panel-fs-meta);
 }
 
 .sm-meta-k {
@@ -579,12 +579,12 @@ export default {
 .sm-check {
   width: 16px;
   height: 16px;
-  border-radius: var(--awd-radius-xs);
+  border-radius: var(--awd-radius-sm);
   border: 1.5px solid var(--awd-border);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: var(--awd-font-size-micro);
+  font-size: var(--awd-panel-fs-meta);
   color: var(--awd-text-on-accent);
 
   &.on {
@@ -594,7 +594,7 @@ export default {
 }
 
 .sm-overwrite-text {
-  font-size: var(--awd-font-size-meta);
+  font-size: var(--awd-panel-fs-meta);
   color: var(--awd-text);
 }
 
@@ -609,7 +609,7 @@ export default {
 }
 
 .sm-safety-note {
-  font-size: var(--awd-font-size-micro);
+  font-size: var(--awd-panel-fs-meta);
   color: var(--awd-text-3);
   flex: 1;
 }
@@ -623,7 +623,7 @@ export default {
 .sm-btn {
   padding: 6px 14px;
   border-radius: var(--awd-radius-md);
-  font-size: var(--awd-font-size-meta);
+  font-size: var(--awd-panel-fs-meta);
   font-weight: 500;
   border: 1px solid var(--awd-border);
   background: var(--awd-surface);

@@ -1057,11 +1057,23 @@ public class SkillMarkdownPackageService {
     static String slugify(String raw) {
         String s = raw.toLowerCase(Locale.ROOT).trim();
         s = NON_SLUG.matcher(s).replaceAll("-");
-        s = s.replaceAll("^-+|-+$", "");
+        s = trimHyphens(s);
         if (s.length() > 50) {
-            s = s.substring(0, 50).replaceAll("-+$", "");
+            s = trimHyphens(s.substring(0, 50));
         }
         return s;
+    }
+
+    private static String trimHyphens(String s) {
+        int start = 0;
+        int end = s.length();
+        while (start < end && s.charAt(start) == '-') {
+            start++;
+        }
+        while (end > start && s.charAt(end - 1) == '-') {
+            end--;
+        }
+        return s.substring(start, end);
     }
 
     private static List<String> resolveLanguages(Object rawLanguages, Object metaLanguage) {

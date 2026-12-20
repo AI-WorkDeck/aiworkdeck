@@ -17,8 +17,11 @@ test('SkillMdImportModal uses native button via uni-h5 dynamic component, zero h
   assert.match(src, /skillMdOverwritePrompt/);
   assert.doesNotMatch(src, /<button[\s>]/, 'uni-h5 components must use <component :is="\'button\'">');
   const template = src.match(/<template>([\s\S]*?)<\/template>/)?.[1] || '';
-  const stripped = template.replace(/<!--[\s\S]*?-->/g, '');
-  assert.doesNotMatch(stripped, /[\u4e00-\u9fff]/, 'Template must not contain hardcoded Chinese text');
+  const nonCommentLines = template
+    .split('\n')
+    .filter((line) => !line.trim().startsWith('<!--') && !line.trim().endsWith('-->'))
+    .join('\n');
+  assert.doesNotMatch(nonCommentLines, /[\u4e00-\u9fff]/, 'Template must not contain hardcoded Chinese text');
 });
 
 test('MarketSidebarPanel, MarketDetailPane, and MarketPane expose Import/Export SKILL.md entry points and provenance', () => {
