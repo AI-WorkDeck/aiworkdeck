@@ -1,6 +1,6 @@
 # AI WorkDeck 隐私说明
 
-更新日期：2026-12-19
+更新日期：2026-12-20
 
 本说明描述 AI WorkDeck 桌面应用及 Office/WPS 插件的两件事：
 
@@ -173,6 +173,14 @@
 
 中国站先连官网更新源，取不到再连 GitHub；国际站先连 GitHub，**连不上 GitHub 时（例如在中国大陆网络下）回落到官网更新源**，两处是同一份签名文件。洁净版只连安装包里标记的自有更新源；隔离实例（设了 `AWD_HOME` 等）不检查更新。
 
+## 四之三、CourtListener 连接器（可选，默认关闭）
+
+CourtListener 连接器用于核验美国判例引文、检索判例及查看判例正文，**默认关闭**；未开启或未配置个人 API Token 时，应用不暴露相关工具，也不向 CourtListener 发起任何网络请求。
+
+你主动开启并填写自己在 Free Law Project / CourtListener 申请的 API Token 后，本机（或当前运行后端）会使用该 Token 直接连接 `https://www.courtlistener.com`，仅发送当次操作所需的引文文本、检索关键词或判例/簇编号（不经 AI WorkDeck 计费网关，不扣平台 Credits）。无关案卷文件、本机知识库笔记及 AI WorkDeck 账户凭据不会被发送。你的 API Token 按账户与工作区加密保存在本地凭据库中，不回显、不提供给模型。
+
+CourtListener（Free Law Project）在收到请求时会获知来源 IP 地址、请求时间、客户端标识（`User-Agent`）、你的 API Token 及本次查询参数，适用 Free Law Project 的服务条款与隐私政策。在设置中关闭连接器或清除 Token 后立即停止后续请求，已发出的查询无法撤回。
+
 ---
 
 # 第二部分：使用统计
@@ -253,7 +261,7 @@
 
 # AI WorkDeck Privacy Note
 
-Last updated: 2026-12-19
+Last updated: 2026-12-20
 
 ## Part 1 — Platform services
 
@@ -354,6 +362,8 @@ Apart from the case library, explicitly enabled cloud file backups, mobile calen
 **How to keep it off our servers.** Under Settings → Platform Services each item can be switched to your own key (the desktop app then connects to that vendor directly), to an on-device tier where one exists (on-device meeting transcription ships in a later version), or disabled entirely. Existing installs that already have a vendor key configured stay on their own key and are not moved. Team-hosted server deployments and the Office add-in are always own-key; the platform-sourced tier is not offered to them.
 
 **App update checks.** Once a site is chosen, the desktop app periodically downloads a signed update manifest and, when a newer version exists, the matching update package or installer. Everything downloaded is verified against the public key built into the app and the hashes in the manifest before use. These requests only fetch files; no document, project or account data is uploaded, and the server sees your IP address and the time of the request. Hosts used: our update source `www.aiworkdeck.com` (the `/update/desktop/` path) and GitHub Release downloads on `github.com` (GitHub redirects to its own file-storage host to serve the file). The China site tries our update source first and GitHub second; the international site tries GitHub first and, **if GitHub cannot be reached (for example on a mainland-China network), falls back to our update source**, which serves the same signed files. Clean builds use only the update source stamped into the installer, and isolated instances (for example with `AWD_HOME` set) do not check for updates.
+
+**CourtListener connector (optional, off by default).** The CourtListener connector verifies U.S. case citations, searches case law, and fetches opinion text. It is **off by default**: while disabled or unconfigured, the app exposes no CourtListener tools and makes zero requests to CourtListener. When you enable it with your own Free Law Project / CourtListener API token, your local or running backend connects directly to `https://www.courtlistener.com` using that token and sends only the citation text, search queries, or opinion/cluster lookup IDs needed for the call (bypassing AI WorkDeck's billing gateway and using no platform Credits). Unrelated matter files, local vault notes, and AI WorkDeck account credentials are not sent. Your API token is stored encrypted per account and workspace, never echoed back, and never exposed to AI models. CourtListener (Free Law Project) receives the request IP address, timestamp, `User-Agent`, your API token, and query parameters under Free Law Project's terms and privacy policy. Turning off the connector or clearing the token immediately stops further requests; queries already sent cannot be recalled.
 
 ## Part 2 — Usage statistics
 
