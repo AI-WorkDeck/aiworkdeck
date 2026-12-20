@@ -209,9 +209,12 @@ td.sel .cell { box-shadow: inset 0 0 0 2px var(--awd-accent, #1E4D45); backgroun
 .ask-hr { border: 0; border-top: 1px solid var(--awd-border-subtle, #E3EAE6); margin: 4px 0; }
 .ask-tbl-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--awd-border-subtle, #E3EAE6); border-radius: var(--awd-radius-md, 6px); background: var(--awd-surface, #F9FBFA); }
 .ask-tbl { width: 100%; border-collapse: collapse; font-size: 12px; line-height: 1.5; }
-.ask-tbl th, .ask-tbl td { padding: 6px 8px; text-align: start; vertical-align: top; border-bottom: 1px solid var(--awd-border-subtle, #E3EAE6); }
+.ask-tbl th, .ask-tbl td { padding: 6px 8px; text-align: start; vertical-align: top; border-bottom: 1px solid var(--awd-border-subtle, #E3EAE6); overflow-wrap: anywhere; word-break: break-word; }
+.ask-tbl td { min-width: 72px; }
 .ask-tbl th { font-weight: 600; color: var(--awd-text-2, #465250); background: var(--awd-surface-2, #E8EFEA); white-space: nowrap; }
 .ask-tbl tbody tr:last-child td { border-bottom: 0; }
+.ask-tbl .cite-pill { max-width: 100%; white-space: normal; text-align: start; margin-top: 2px; }
+.ask-code { font-family: var(--awd-font-mono, ui-monospace, SFMono-Regular, monospace); font-size: 11.5px; padding: 0 4px; border-radius: 3px; background: var(--awd-surface-2, #E8EFEA); color: var(--awd-text, #0B1F1C); }
 .ask-cov { font-size: 11.5px; color: var(--awd-text-3, #5C6763); }
 .cite-pill { display: inline-flex; align-items: center; padding: 0 6px; margin-inline: 2px; border-radius: var(--awd-radius-sm, 4px); border: 1px solid var(--awd-border, #D2DDD7); background: var(--awd-accent-soft, #E3EDE9); color: var(--awd-accent-text, #1E4D45); font-size: 11.5px; line-height: 1.55; cursor: pointer; vertical-align: baseline; }
 .cite-pill:hover { border-color: var(--awd-accent, #1E4D45); background: var(--awd-surface-2, #E8EFEA); }

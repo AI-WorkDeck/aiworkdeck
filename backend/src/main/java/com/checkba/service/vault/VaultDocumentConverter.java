@@ -97,10 +97,12 @@ public class VaultDocumentConverter {
     /**
      * docx → Markdown。待处理修订先经 {@link DocxPendingRevisionText#render} 改写成标记、再按「接受修订后」取文
      * （否则「7 → 15」会被读成「715」），与 AI 读文档同一口径。
+     * 抽取正文不需要内嵌字体（word/fonts/*.odttf），先在内存副本中置空，避免官方 Word 文档的稀疏 CJK 字体子集
+     * 触发 POI 流式解压比阈值误报，同时保持全局 ZipSecureFile 炸弹防护不被放宽。
      */
     static String docxToMarkdown(byte[] docx) throws IOException {
         StringBuilder md = new StringBuilder();
-        byte[] rendered = DocxPendingRevisionText.render(docx);
+        byte[] rendered = stripEmbeddedFontsForTextRead(DocxPendingRevisionText.render(docx));
         try (XWPFDocument doc = new XWPFDocument(new java.io.ByteArrayInputStream(rendered))) {
             for (IBodyElement el : doc.getBodyElements()) {
                 if (el instanceof XWPFParagraph p) {
@@ -111,6 +113,42 @@ public class VaultDocumentConverter {
             }
         }
         return DocxPendingRevisionText.stripMarkers(md.toString()).replaceAll("\n{3,}", "\n\n").trim() + "\n";
+    }
+
+    private static final int MAX_ZIP_ENTRY_BYTES = 64 * 1024 * 1024;
+    private static final long MAX_ZIP_TOTAL_BYTES = 128L * 1024 * 1024;
+
+    private static byte[] stripEmbeddedFontsForTextRead(byte[] bytes) {
+        if (bytes == null || bytes.length < 4 || bytes[0] != 'P' || bytes[1] != 'K') return bytes;
+        try {
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(bytes.length);
+            boolean stripped = false;
+            long totalBytes = 0;
+            try (java.util.zip.ZipInputStream zin = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(bytes));
+                 java.util.zip.ZipOutputStream zout = new java.util.zip.ZipOutputStream(out)) {
+                java.util.zip.ZipEntry entry;
+                while ((entry = zin.getNextEntry()) != null) {
+                    String name = entry.getName();
+                    boolean isEmbeddedFont = !entry.isDirectory() && name != null
+                            && name.toLowerCase(Locale.ROOT).startsWith("word/fonts/");
+                    if (isEmbeddedFont) {
+                        zout.putNextEntry(new java.util.zip.ZipEntry(name));
+                        zout.closeEntry();
+                        stripped = true;
+                        continue;
+                    }
+                    byte[] data = zin.readNBytes(MAX_ZIP_ENTRY_BYTES + 1);
+                    totalBytes += data.length;
+                    if (data.length > MAX_ZIP_ENTRY_BYTES || totalBytes > MAX_ZIP_TOTAL_BYTES) return bytes;
+                    zout.putNextEntry(new java.util.zip.ZipEntry(name));
+                    zout.write(data);
+                    zout.closeEntry();
+                }
+            }
+            return stripped ? out.toByteArray() : bytes;
+        } catch (Exception ignored) {
+            return bytes;
+        }
     }
 
     private static void appendParagraph(StringBuilder md, XWPFParagraph p) {

@@ -2634,7 +2634,7 @@
   }
 
   function appendInlineWithCites(parent, str) {
-    const RE = /\[\[cell:([A-Za-z0-9._-]{1,64}):(\d{1,20}):([A-Za-z0-9._-]{1,64})(?:\|([^\]\r\n]{1,240}))?\]\]|\*\*([^*\r\n]{1,200})\*\*/g;
+    const RE = /\[\[cell:([A-Za-z0-9._-]{1,64}):(\d{1,20}):([A-Za-z0-9._-]{1,64})(?:\\?\|([^\]\r\n]{1,240}))?\]\]|\*\*([^*\r\n]{1,200})\*\*|`([^`\r\n]{1,120})`/g;
     let last = 0; let m;
     while ((m = RE.exec(str)) !== null) {
       if (m.index > last) parent.append(str.slice(last, m.index));
@@ -2643,6 +2643,8 @@
         parent.append(h('button', { class: 'cite-pill', data: { cite: m[1] + '|' + m[2] + '|' + m[3] }, title: t('panel.ask.citeJump'), text: label }));
       } else if (m[5]) {
         parent.append(h('strong', { text: m[5] }));
+      } else if (m[6]) {
+        parent.append(h('code', { class: 'ask-code', text: m[6] }));
       }
       last = m.index + m[0].length;
     }
@@ -2660,7 +2662,7 @@
       const ch = s[i];
       if (ch === '[' && s[i + 1] === '[') { inBracket++; cur += '[['; i++; continue; }
       if (ch === ']' && s[i + 1] === ']' && inBracket > 0) { inBracket--; cur += ']]'; i++; continue; }
-      if (ch === '\\' && s[i + 1] === '|' && inBracket === 0) { cur += '|'; i++; continue; }
+      if (ch === '\\' && s[i + 1] === '|') { cur += '|'; i++; continue; }
       if (ch === '|' && inBracket === 0) { cells.push(cur.trim()); cur = ''; continue; }
       cur += ch;
     }

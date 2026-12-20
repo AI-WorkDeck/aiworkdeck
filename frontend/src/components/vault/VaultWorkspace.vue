@@ -8,6 +8,21 @@
         <view class="vault-icon-btn" role="button" :title="$t('vault.newNote')" @tap="newNote('')">＋</view>
         <view class="vault-icon-btn" role="button" :title="$t('vault.newFolder')" @tap="newFolder('')">⊞</view>
         <view class="vault-icon-btn" role="button" :title="$t('vault.refresh')" @tap="reloadAll">↻</view>
+        <view class="vault-more-wrap">
+          <view
+            class="vault-icon-btn"
+            role="button"
+            tabindex="0"
+            :aria-expanded="moreMenuOpen ? 'true' : 'false'"
+            :title="$t('vault.moreActions')"
+            @tap.stop="moreMenuOpen = !moreMenuOpen"
+            @keydown.enter.stop="moreMenuOpen = !moreMenuOpen"
+          >⋯</view>
+          <view v-if="moreMenuOpen" class="vault-more-menu" role="menu" @tap.stop>
+            <component :is="'button'" type="button" role="menuitem" class="vault-more-item" @click="openStarterTemplates">{{ $t('vault.addStarterTemplates') }}</component>
+            <component :is="'button'" type="button" role="menuitem" class="vault-more-item" @click="openImportFolderFromMenu">{{ $t('vault.importFolder') }}</component>
+          </view>
+        </view>
       </view>
       <view v-if="syncShown" class="vault-sync">
         <view class="vault-sync-dot" :class="'s-' + (syncStatus.state || 'off')"></view>
@@ -117,11 +132,20 @@
         v-else
         :refresh-key="homeKey"
         @open-note="openNote"
+        @open-file="openVaultDocument"
         @import-folder="openImportFolder"
+        @open-starter-templates="openStarterTemplates"
         @new-note="newNote('')"
       />
       </template>
     </view>
+
+    <VaultStarterTemplatesModal
+      v-if="starterOpen"
+      @close="starterOpen = false"
+      @imported="onStarterImported"
+      @open-file="onStarterOpenFile"
+    />
 
     <view v-if="asideShown" class="vault-aside">
       <view v-if="syncOn" class="vault-aside-tabs">
@@ -162,24 +186,27 @@ import MarkdownIt from 'markdown-it'
 import PlainTextEditor from '@/components/PlainTextEditor.vue'
 import VaultOnboarding from './VaultOnboarding.vue'
 import VaultHome from './VaultHome.vue'
+import VaultStarterTemplatesModal from './VaultStarterTemplatesModal.vue'
 import { withExternalLinkAttrs } from '@/utils/markdownRenderer.js'
 import { taskListPlugin } from '@/utils/markdownTaskList.js'
 import { showDialog } from '@/utils/dialog.js'
+import { openLocalFilePath } from '@/utils/ideOpen.js'
 import { wikiLinkPlugin, vaultEditorExtensions } from '@/utils/vaultLinks.js'
 import {
   getVaultInfo, getVaultTree, readVaultNote, writeVaultNote, createVaultEntry, renameVaultEntry,
   deleteVaultEntry, getVaultBacklinks, resolveVaultLink, suggestVaultLinks, searchVault, vaultRawUrl,
   subscribeVaultEvents, getVaultSyncStatus, syncVaultNow, setVaultSyncPaused, getVaultHistory, revertVaultFile,
-  setVaultFolderLock, getVaultOnboarding, getVaultNoteReview, markVaultNoteChecked,
+  setVaultFolderLock, getVaultOnboarding, getVaultNoteReview, markVaultNoteChecked, getVaultDiskPath,
 } from '@/services/api.js'
 import { vaultErrorText, buildVaultRows, noteFileName } from './vaultTree.js'
 import { createVaultNoteAdapter } from './vaultNoteAdapter.js'
 import { syncStateKey, syncActive, lockedFolderOf, isFolderLocked, historyRows } from './vaultSync.js'
 import { shortDate, stripFrontMatter } from './vaultHome.js'
+import { isOpenableVaultDocument } from './vaultStarterTemplates.js'
 
 export default {
   name: 'VaultWorkspace',
-  components: { PlainTextEditor, VaultOnboarding, VaultHome },
+  components: { PlainTextEditor, VaultOnboarding, VaultHome, VaultStarterTemplatesModal },
   // 宿主（工作台）把本编辑器登记进 flushDirtyEditors：切项目、退出登录、退出应用时一并落盘
   inject: { registerVaultEditor: { default: null }, askVaultAi: { default: null }, openVaultSourceFile: { default: null } },
   props: {
@@ -212,6 +239,8 @@ export default {
       homeKey: 0,
       noteReview: null,
       checking: false,
+      moreMenuOpen: false,
+      starterOpen: false,
     }
   },
   computed: {
@@ -288,6 +317,8 @@ export default {
     }
   },
   async mounted() {
+    this._closeMoreMenu = () => { this.moreMenuOpen = false }
+    if (typeof window !== 'undefined') window.addEventListener('click', this._closeMoreMenu)
     await this.reloadAll(true)
     this.loadSyncStatus()
     this.checkOnboarding()
@@ -296,6 +327,7 @@ export default {
     else if (this.navigationTarget && this.navigationTarget.path) this.openNote(this.navigationTarget.path)
   },
   beforeUnmount() {
+    if (typeof window !== 'undefined' && this._closeMoreMenu) window.removeEventListener('click', this._closeMoreMenu)
     if (this.registerVaultEditor) this.registerVaultEditor(null)
     if (this._unsubscribe) this._unsubscribe()
     clearTimeout(this._searchTimer)
@@ -332,6 +364,38 @@ export default {
     openImportFolder() {
       this.onboardingStart = 'prepare'
       this.onboarding = true
+    },
+    openImportFolderFromMenu() {
+      this.moreMenuOpen = false
+      this.openImportFolder()
+    },
+    openStarterTemplates() {
+      this.moreMenuOpen = false
+      this.starterOpen = true
+    },
+    async onStarterImported() {
+      await this.refreshTree()
+      this.homeKey++
+    },
+    async onStarterOpenFile(payload) {
+      this.starterOpen = false
+      if (!payload || !payload.path) return
+      await this.openVaultDocument(payload.path, payload.absPath || '')
+    },
+    async openVaultDocument(relPath, knownAbsPath = '') {
+      if (!relPath) return
+      if (!(await this.flushOpenNote())) return
+      try {
+        let absPath = knownAbsPath
+        if (!absPath) {
+          const r = await getVaultDiskPath(relPath)
+          absPath = r && r.absPath
+        }
+        if (!absPath) return
+        await openLocalFilePath(absPath)
+      } catch (e) {
+        this.toast(e)
+      }
     },
     async goHome() {
       if (!this.openPath && !this.onboarding) return
@@ -403,6 +467,8 @@ export default {
         this.collapsed = { ...this.collapsed, [row.path]: !this.collapsed[row.path] }
       } else if (this.isNote(row.path)) {
         this.openNote(row.path)
+      } else if (isOpenableVaultDocument(row.path)) {
+        this.openVaultDocument(row.path)
       }
     },
 
@@ -744,6 +810,11 @@ export default {
 .vault-title { flex: 1; font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vault-icon-btn { width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; border-radius: 4px; cursor: pointer; color: var(--awd-text-2); font-size: 13px; }
 .vault-icon-btn:hover, .vault-row-act:hover { background: var(--awd-accent-wash); color: var(--awd-accent-text); }
+.vault-more-wrap { position: relative; }
+.vault-more-menu { position: absolute; inset-inline-end: 0; top: 26px; min-width: 168px; padding: 4px; border-radius: 6px; border: 1px solid var(--awd-border); background: var(--awd-surface); box-shadow: var(--awd-shadow-md, 0 8px 24px rgba(0, 0, 0, 0.16)); z-index: 40; display: flex; flex-direction: column; gap: 2px; }
+.vault-more-item { font-family: inherit; width: 100%; text-align: start; padding: 6px 10px; margin: 0; border: none; border-radius: 4px; background: transparent; color: var(--awd-text); font-size: 12.5px; line-height: 1.4; cursor: pointer; white-space: nowrap; }
+.vault-more-item::after { border: none; }
+.vault-more-item:hover { background: var(--awd-accent-wash); color: var(--awd-accent-text); }
 .vault-search { margin: 0 8px 6px; padding: 4px 8px; height: 26px; font-size: 12px; border: 1px solid var(--awd-border-subtle); border-radius: 4px; background: var(--awd-surface); color: var(--awd-text); }
 .vault-tree { flex: 1; min-height: 0; }
 .vault-row { display: flex; align-items: center; gap: 4px; height: 26px; padding-inline-end: 6px; cursor: pointer; font-size: 13px; }

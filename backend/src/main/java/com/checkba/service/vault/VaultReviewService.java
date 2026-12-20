@@ -33,7 +33,7 @@ public class VaultReviewService {
     public record NoteMeta(String path, String title, String category, boolean checked, String savedBy,
                            String savedByName, String savedAt, String checkedByName, String checkedAt,
                            String source, Long sourceFileId, Long sourceProjectId, boolean namesReplaced,
-                           boolean canCheck, boolean savedByMe) {}
+                           boolean canCheck, boolean savedByMe, String format) {}
 
     public record Home(Team team, int total, List<NoteMeta> notes) {}
 
@@ -80,21 +80,39 @@ public class VaultReviewService {
         return t;
     }
 
-    /** 首页：全部笔记的分类与核稿状态（按修改时间新到旧）。 */
+    /** 首页：全部笔记及可编辑 Word 范本的分类与状态（按修改时间新到旧）。 */
     public Home home() throws IOException {
         Team team = team();
         List<NoteMeta> out = new ArrayList<>();
         List<VaultService.Entry> entries = new ArrayList<>(vault.tree());
         entries.sort((a, b) -> Long.compare(b.modified(), a.modified()));
         for (VaultService.Entry e : entries) {
-            if (e.dir() || !VaultLinkIndex.isNote(e.path())) continue;
-            try {
-                out.add(meta(e.path(), vault.read(e.path()).content(), team));
-            } catch (IOException | RuntimeException ignored) {
-                // 刚被删掉或读不了：这篇不上首页（左栏目录照样有）
+            if (e.dir()) continue;
+            if (VaultLinkIndex.isNote(e.path())) {
+                try {
+                    out.add(meta(e.path(), vault.read(e.path()).content(), team));
+                } catch (IOException | RuntimeException ignored) {
+                    // 刚被删掉或读不了：这篇不上首页（左栏目录照样有）
+                }
+            } else if (isWordDocument(e.path())) {
+                out.add(wordDocMeta(e.path()));
             }
         }
         return new Home(team, out.size(), out);
+    }
+
+    private static boolean isWordDocument(String path) {
+        if (path == null) return false;
+        String lower = path.toLowerCase(java.util.Locale.ROOT);
+        return lower.endsWith(".docx") || lower.endsWith(".doc");
+    }
+
+    private static NoteMeta wordDocMeta(String path) {
+        String base = VaultLinkIndex.baseName(path);
+        String title = base.replaceFirst("(?i)\\.docx?$", "");
+        String format = base.toLowerCase(java.util.Locale.ROOT).endsWith(".docx") ? "docx" : "doc";
+        return new NoteMeta(path, title, VaultReview.category(path, Map.of()), false,
+                null, null, null, null, null, null, null, null, false, false, false, format);
     }
 
     public NoteMeta meta(String path) throws IOException {
@@ -112,7 +130,7 @@ public class VaultReviewService {
                 p.get(VaultReview.CHECKED_AT), p.get(VaultReview.SOURCE), fileId, projectId,
                 "true".equals(p.get(VaultReview.NAMES_REPLACED)),
                 VaultReview.canCheck(team.team(), team.myRole(), team.me(), p),
-                savedBy != null && savedBy.equals(team.me()));
+                savedBy != null && savedBy.equals(team.me()), "md");
     }
 
     /** 标为已核。不允许时抛 forbidden（存入人自己、非管理员、已核过）。 */
