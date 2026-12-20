@@ -4,14 +4,20 @@
 package com.checkba.service;
 
 import com.checkba.model.entity.AgentRunRecord;
+import com.checkba.model.entity.AssistantAssignment;
+import com.checkba.model.entity.AssistantAssignmentRun;
 import com.checkba.model.entity.Project;
 import com.checkba.model.entity.ProjectMember;
 import com.checkba.repository.AgentRunRecordRepository;
+import com.checkba.repository.AssistantAssignmentRepository;
+import com.checkba.repository.AssistantAssignmentRunRepository;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.ProjectMemberRepository;
 import com.checkba.repository.ProjectRepository;
 import com.checkba.service.quota.StageQuotaService;
 import com.checkba.storage.ProjectStorageResolver;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayDeque;
@@ -41,17 +47,33 @@ public class ProjectOverviewService {
     private final ProjectRepository projectRepository;
     private final AgentRunRecordRepository agentRunRecordRepository;
     private final ProjectStorageResolver storageResolver;
+    private final AssistantAssignmentRunRepository assignmentRunRepository;
+    private final AssistantAssignmentRepository assignmentRepository;
 
     public ProjectOverviewService(ProjectFileRepository projectFileRepository,
                                   ProjectMemberRepository projectMemberRepository,
                                   ProjectRepository projectRepository,
                                   AgentRunRecordRepository agentRunRecordRepository,
                                   ProjectStorageResolver storageResolver) {
+        this(projectFileRepository, projectMemberRepository, projectRepository,
+                agentRunRecordRepository, storageResolver, null, null);
+    }
+
+    @Autowired
+    public ProjectOverviewService(ProjectFileRepository projectFileRepository,
+                                  ProjectMemberRepository projectMemberRepository,
+                                  ProjectRepository projectRepository,
+                                  AgentRunRecordRepository agentRunRecordRepository,
+                                  ProjectStorageResolver storageResolver,
+                                  @Nullable AssistantAssignmentRunRepository assignmentRunRepository,
+                                  @Nullable AssistantAssignmentRepository assignmentRepository) {
         this.projectFileRepository = projectFileRepository;
         this.projectMemberRepository = projectMemberRepository;
         this.projectRepository = projectRepository;
         this.agentRunRecordRepository = agentRunRecordRepository;
         this.storageResolver = storageResolver;
+        this.assignmentRunRepository = assignmentRunRepository;
+        this.assignmentRepository = assignmentRepository;
     }
 
     public Map<String, Object> stats(Long projectId) {
@@ -132,8 +154,35 @@ public class ProjectOverviewService {
             m.put("conversationId", r.getConversationId());
             m.put("status", r.getStatus());
             m.put("updatedAt", r.getUpdatedAt() == null ? null : r.getUpdatedAt().toString());
+            enrichAssignmentRun(r.getConversationId(), m);
             out.add(m);
         }
         return out;
+    }
+
+    /**
+     * 交办运行使用隐藏对话（conversationScope=assignment），不会出现在项目可见对话列表里。
+     * 在概览动态中补出交办类型与交办标题，避免展示成匿名的「AI 任务 已结束」（Round-6 P1 #2）。
+     */
+    private void enrichAssignmentRun(String conversationId, Map<String, Object> out) {
+        if (assignmentRunRepository == null || conversationId == null || conversationId.isBlank()) return;
+        AssistantAssignmentRun run = assignmentRunRepository
+                .findFirstByConversationIdOrderByIdDesc(conversationId)
+                .orElse(null);
+        if (run == null) return;
+        out.put("kind", "assignment");
+        String title = null;
+        if (assignmentRepository != null && run.getAssignmentId() != null) {
+            title = assignmentRepository.findById(run.getAssignmentId())
+                    .map(AssistantAssignment::getTitle)
+                    .filter(t -> t != null && !t.isBlank())
+                    .orElse(null);
+        }
+        if (title == null && run.getTitle() != null && !run.getTitle().isBlank()) {
+            title = run.getTitle();
+        }
+        if (title != null) {
+            out.put("title", title.strip());
+        }
     }
 }

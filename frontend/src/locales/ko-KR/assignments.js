@@ -19,6 +19,7 @@ export default {
   leadDaysInvalid: "0에서 365 사이의 정수를 입력하세요.",
   mode: {
     proposeRevision: "변경 내용 추적 제안",
+    newDraftCue: "새 파일로 저장, 원본 파일 유지",
   },
   currency: {
     USD: "미국 달러",
@@ -135,9 +136,9 @@ export default {
     remarksMore: "더 보기",
     remarksLess: "간략히 보기",
     decisionNote: "원본 파일은 변경되지 않습니다. 초안은 AI Assistant Files에 저장됩니다.",
-    acceptedToast: "수락했습니다. 초안은 AI 어시스턴트 파일 / 상시 지시에 보관됩니다.",
-    acceptedCue: "수락됨 · 초안은 AI 어시스턴트 파일 / 상시 지시에 보관됨",
-    acceptedSub: "초안은 AI 어시스턴트 파일 / 상시 지시에 보관되며 더 이상 알리지 않습니다.",
+    acceptedToast: "수락되었습니다. 파일이 AI 어시스턴트 파일 / 상시 지시에 저장되었습니다.",
+    acceptedCue: "수락됨 · 파일이 AI 어시스턴트 파일 / 상시 지시에 저장됨",
+    acceptedSub: "파일이 AI 어시스턴트 파일 / 상시 지시에 저장되었으며 더 이상 알리지 않습니다.",
     stoppedReading: "이번 실행은 1회 비용 한도에 도달해 모든 파일을 읽지 못했습니다.",
     stoppedReadingRounds: "이번 실행은 단계 수 한도에 도달해 모든 파일을 읽지 못했습니다.",
     stoppedReadingReview: "파일별 검토가 이번 실행의 비용 한도에 도달해 검토하지 못한 파일이 있습니다.",
@@ -169,5 +170,7 @@ export default {
   },
   draftBar: {
     label: "상시 지시에서 생성된 대기 중 초안",
+    accepted: "수락됨 · 파일이 AI 어시스턴트 파일 / 상시 지시에 저장됨",
+    ignored: "무시됨 · 원본 파일은 변경되지 않았습니다",
   },
 }

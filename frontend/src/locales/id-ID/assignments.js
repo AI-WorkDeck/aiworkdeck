@@ -19,6 +19,7 @@ export default {
   leadDaysInvalid: "Masukkan bilangan bulat antara 0 dan 365.",
   mode: {
     proposeRevision: "Usulan revisi terlacak",
+    newDraftCue: "Disimpan sebagai file baru, file asli tidak diubah",
   },
   currency: {
     USD: "USD",
@@ -135,9 +136,9 @@ export default {
     remarksMore: "Tampilkan lebih banyak",
     remarksLess: "Tampilkan lebih sedikit",
     decisionNote: "File asli tidak diubah. Draf disimpan di AI Assistant Files.",
-    acceptedToast: "Diterima. Draf tetap disimpan di File Asisten AI / Instruksi tetap.",
-    acceptedCue: "Diterima · Draf disimpan di File Asisten AI / Instruksi tetap",
-    acceptedSub: "Draf disimpan di File Asisten AI / Instruksi tetap; tidak ada pengingat lagi.",
+    acceptedToast: "Diterima. File disimpan di File Asisten AI / Instruksi tetap.",
+    acceptedCue: "Diterima · File disimpan di File Asisten AI / Instruksi tetap",
+    acceptedSub: "File disimpan di File Asisten AI / Instruksi tetap. Tidak ada pengingat lagi.",
     stoppedReading: "Eksekusi ini mencapai batas biayanya dan tidak membaca semua file.",
     stoppedReadingRounds: "Eksekusi ini mencapai batas langkahnya dan tidak membaca semua file.",
     stoppedReadingReview: "Pemeriksaan per file mencapai batas biaya eksekusi ini; beberapa file tidak diperiksa.",
@@ -169,5 +170,7 @@ export default {
   },
   draftBar: {
     label: "Draf tertunda dari instruksi tetap",
+    accepted: "Diterima · File disimpan di File Asisten AI / Instruksi tetap",
+    ignored: "Diabaikan · File asli tidak diubah",
   },
 }

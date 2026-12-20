@@ -19,6 +19,7 @@ export default {
   leadDaysInvalid: "Informe um número inteiro entre 0 e 365.",
   mode: {
     proposeRevision: "Proposta com controle de alterações",
+    newDraftCue: "Salvo como novo arquivo, originais intactos",
   },
   currency: {
     USD: "USD",
@@ -135,9 +136,9 @@ export default {
     remarksMore: "Mostrar mais",
     remarksLess: "Mostrar menos",
     decisionNote: "Os arquivos originais não foram alterados. O rascunho está em AI Assistant Files.",
-    acceptedToast: "Aceito. O rascunho permanece em Arquivos do Assistente de IA / Instruções permanentes.",
-    acceptedCue: "Aceito · Rascunho mantido em Arquivos do Assistente de IA / Instruções permanentes",
-    acceptedSub: "O rascunho permanece em Arquivos do Assistente de IA / Instruções permanentes; sem novos lembretes.",
+    acceptedToast: "Aceito. Arquivo salvo em Arquivos do Assistente de IA / Instruções permanentes.",
+    acceptedCue: "Aceito · Arquivo salvo em Arquivos do Assistente de IA / Instruções permanentes",
+    acceptedSub: "Arquivo salvo em Arquivos do Assistente de IA / Instruções permanentes. Sem novos lembretes.",
     stoppedReading: "Esta execução atingiu o limite de gasto e não leu todos os arquivos.",
     stoppedReadingRounds: "Esta execução atingiu o limite de etapas e não leu todos os arquivos.",
     stoppedReadingReview: "A revisão arquivo por arquivo atingiu o limite de gasto desta execução; alguns arquivos não foram revisados.",
@@ -169,5 +170,7 @@ export default {
   },
   draftBar: {
     label: "Rascunho pendente de uma instrução permanente",
+    accepted: "Aceito · Arquivo salvo em Arquivos do Assistente de IA / Instruções permanentes",
+    ignored: "Ignorado · Arquivos originais intactos",
   },
 }

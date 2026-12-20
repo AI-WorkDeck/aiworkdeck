@@ -54,7 +54,7 @@ export default {
   "open": "فتح",
   "cannotResolveParentFolder": "تعذّر تحديد المجلد الذي يحتوي على هذا الملف",
   "dateTimeMdHm": "{year}/{month}/{day} {time}",
-  "registeredItems": "تم تسجيل {count} عنصر",
+  "registeredItems": "{count} ملف",
   "filesCount": "{count} ملف",
   "statusRunning": "قيد التشغيل",
   "statusPaused": "متوقف مؤقتًا",

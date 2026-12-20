@@ -19,6 +19,7 @@ export default {
   leadDaysInvalid: "Masukkan nombor bulat antara 0 hingga 365.",
   mode: {
     proposeRevision: "Cadangan semakan dijejak",
+    newDraftCue: "Disimpan sebagai fail baharu, fail asal tidak diubah",
   },
   currency: {
     USD: "USD",
@@ -135,9 +136,9 @@ export default {
     remarksMore: "Tunjuk lagi",
     remarksLess: "Tunjuk kurang",
     decisionNote: "Fail asal tidak diubah. Draf disimpan dalam AI Assistant Files.",
-    acceptedToast: "Diterima. Draf disimpan dalam Fail Pembantu AI / Arahan tetap.",
-    acceptedCue: "Diterima · Draf disimpan dalam Fail Pembantu AI / Arahan tetap",
-    acceptedSub: "Draf disimpan dalam Fail Pembantu AI / Arahan tetap; tiada peringatan lagi.",
+    acceptedToast: "Diterima. Fail disimpan dalam Fail Pembantu AI / Arahan tetap.",
+    acceptedCue: "Diterima · Fail disimpan dalam Fail Pembantu AI / Arahan tetap",
+    acceptedSub: "Fail disimpan dalam Fail Pembantu AI / Arahan tetap. Tiada peringatan lanjut.",
     stoppedReading: "Larian ini mencapai had perbelanjaannya dan tidak membaca semua fail.",
     stoppedReadingRounds: "Larian ini mencapai had langkahnya dan tidak membaca semua fail.",
     stoppedReadingReview: "Semakan fail demi fail mencapai had perbelanjaan larian ini; beberapa fail tidak disemak.",
@@ -169,5 +170,7 @@ export default {
   },
   draftBar: {
     label: "Draf tertunda daripada arahan tetap",
+    accepted: "Diterima · Fail disimpan dalam Fail Pembantu AI / Arahan tetap",
+    ignored: "Diabaikan · Fail asal tidak diubah",
   },
 }

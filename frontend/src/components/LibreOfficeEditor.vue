@@ -134,7 +134,7 @@
       <view class="libre-author-prompt-btn" role="button" @tap="dismissAuthorPrompt"><text>{{ $t('editor.authorPrompt.later') }}</text></view>
       <text v-if="authorPromptError" class="libre-author-prompt-error">{{ authorPromptError }}</text>
     </view>
-    <view v-if="saveStateText" class="libre-save-bar">
+    <view v-if="saveStateText" class="libre-save-bar" :class="{ 'is-quiet': saveBarQuiet }">
       <view v-if="saveStateText" class="libre-save-state" :class="{ error: isError && !saving }" role="status">
         <text class="libre-save-label" :title="saveStateText">{{ saveStateText }}</text>
         <text v-if="(statusKey === 'saveFailed' || statusKey === 'movedSaveFailed') && !saving" class="libre-save-retry" @tap="retrySave">{{ $t('editor.retrySave') }}</text>
@@ -606,6 +606,12 @@ export default {
       // 提示「修改未生效」时，这里说的是之前的内容，不能让人读成刚才那处改动已保存（V01）
       if (this.inputError) return this.$t('editor.notApplied.earlierSaved')
       return this.$t('editor.status.' + (this.savedThisSession ? 'saved' : 'noPendingChanges'))
+    },
+    // 未编辑过的新开文档保持安静，隐藏冗余的「无待保存更改」条；一旦发生编辑/保存/异常或受保护只读则立刻显示
+    saveBarQuiet() {
+      return this.ready && !!this.file && !this.loadingOverlayVisible && !this.docLoadFailed
+        && !this.legacyProtected && !this.saving && !this.localContentSaveText
+        && this.statusKey === 'ready' && !this.dirty && !this.inputError && !this.savedThisSession
     },
     displayStatus() {
       if (this.saveStateText) return ''
@@ -3952,6 +3958,7 @@ export default {
   height: 26px; flex-shrink: 0; padding: 2px 12px; box-sizing: border-box;
   background: var(--awd-bg); border-bottom: 1px solid var(--awd-border-subtle);
 }
+.libre-save-bar.is-quiet { display: none; }
 .libre-save-state { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; margin-left: auto; font-size: 11px; line-height: 1.2; color: var(--awd-text-2); }
 .libre-save-label { min-width: 0; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .libre-save-state .libre-save-retry { flex-shrink: 0; }

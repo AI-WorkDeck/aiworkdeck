@@ -54,7 +54,7 @@ export default {
   "open": "เปิด",
   "cannotResolveParentFolder": "ไม่สามารถระบุโฟลเดอร์ที่มีไฟล์นี้ได้",
   "dateTimeMdHm": "{day}/{month}/{year} {time}",
-  "registeredItems": "ลงทะเบียนแล้ว {count} รายการ",
+  "registeredItems": "{count} ไฟล์",
   "filesCount": "{count} ไฟล์",
   "statusRunning": "กำลังทำงาน",
   "statusPaused": "หยุดชั่วคราว",

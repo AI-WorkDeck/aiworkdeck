@@ -54,7 +54,7 @@ export default {
   "open": "Openen",
   "cannotResolveParentFolder": "Kan de map met dit bestand niet bepalen",
   "dateTimeMdHm": "{day}-{month}-{year} {time}",
-  "registeredItems": "{count} items geregistreerd",
+  "registeredItems": "{count} bestanden",
   "filesCount": "{count} bestanden",
   "statusRunning": "Wordt uitgevoerd",
   "statusPaused": "Gepauzeerd",

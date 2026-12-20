@@ -54,7 +54,7 @@ export default {
   "open": "Aç",
   "cannotResolveParentFolder": "Bu dosyayı içeren klasör belirlenemiyor",
   "dateTimeMdHm": "{day}.{month}.{year} {time}",
-  "registeredItems": "{count} öğe kayıtlı",
+  "registeredItems": "{count} dosya",
   "filesCount": "{count} dosya",
   "statusRunning": "Çalışıyor",
   "statusPaused": "Duraklatıldı",

@@ -54,7 +54,7 @@ export default {
   "open": "Abrir",
   "cannotResolveParentFolder": "No se puede determinar la carpeta que contiene este archivo",
   "dateTimeMdHm": "{day}/{month}/{year} {time}",
-  "registeredItems": "{count} elementos registrados",
+  "registeredItems": "{count} archivos",
   "filesCount": "{count} archivos",
   "statusRunning": "En ejecución",
   "statusPaused": "En pausa",

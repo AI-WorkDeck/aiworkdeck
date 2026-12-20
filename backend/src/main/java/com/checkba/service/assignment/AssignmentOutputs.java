@@ -11,8 +11,11 @@ import com.checkba.service.LocalProjectFileChangeService;
 import com.checkba.service.ProjectFileService;
 import com.checkba.service.ai.AiDocxExportService;
 import com.checkba.storage.ProjectStorageResolver;
+import com.checkba.version.WorkSessionService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
@@ -39,14 +42,23 @@ class AssignmentOutputs {
     private final AiDocxExportService docx;
     private final ProjectStorageResolver storage;
     private final LocalProjectFileChangeService localChanges;
+    private final WorkSessionService workSessionService;
 
     AssignmentOutputs(ProjectFileService files, ProjectFileRepository fileRepository, AiDocxExportService docx,
                       ProjectStorageResolver storage, LocalProjectFileChangeService localChanges) {
+        this(files, fileRepository, docx, storage, localChanges, null);
+    }
+
+    @Autowired
+    AssignmentOutputs(ProjectFileService files, ProjectFileRepository fileRepository, AiDocxExportService docx,
+                      ProjectStorageResolver storage, LocalProjectFileChangeService localChanges,
+                      @Nullable WorkSessionService workSessionService) {
         this.files = files;
         this.fileRepository = fileRepository;
         this.docx = docx;
         this.storage = storage;
         this.localChanges = localChanges;
+        this.workSessionService = workSessionService;
     }
 
     ProjectFile save(AssistantAssignment assignment, AssistantAssignmentRun run, AssignmentPrompt.Entry entry, LocalDateTime now) {
@@ -95,6 +107,15 @@ class AssignmentOutputs {
             if (storage.hasLocalRoot(projectId)) localChanges.filesChanged(projectId);
         } catch (RuntimeException ignored) {
             // 刷新文件树只是提示，失败不影响已经存好的文件
+        }
+        // Round-6 P1 #2: 交办草稿落盘后立刻以 AI 身份留存版本，避免两分钟后的防抖自动存档在律师只读打开/接受时
+        // 错记成律师「修改了《…》」。
+        if (workSessionService != null) {
+            try {
+                workSessionService.commitAiRound(projectId, run.getUserId(), false);
+            } catch (RuntimeException ignored) {
+                // 版本记录异常绝不阻断交办产出交付
+            }
         }
         return row;
     }

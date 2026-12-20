@@ -53,9 +53,9 @@ test('versionTitle 容纳 6 种文案形状且不动空白', () => {
   assert.equal(versionTitle(null), '')
 })
 
-test('fileCountLabel 对 localRoot 项目改口径', () => {
+test('fileCountLabel 对 localRoot 项目使用自然文案', () => {
   assert.equal(fileCountLabel({ fileCount: 12, isLocalRoot: false }), '12 个文件')
-  assert.equal(fileCountLabel({ fileCount: 12, isLocalRoot: true }), '已登记 12 项')
+  assert.equal(fileCountLabel({ fileCount: 12, isLocalRoot: true }), '共 12 份文件')
   assert.equal(fileCountLabel({}), '0 个文件')
   assert.equal(fileCountLabel(null), '0 个文件')
 })

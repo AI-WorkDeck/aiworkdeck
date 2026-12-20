@@ -19,6 +19,7 @@ export default {
   leadDaysInvalid: "Bitte eine ganze Zahl zwischen 0 und 365 eingeben.",
   mode: {
     proposeRevision: "Änderungsvorschlag",
+    newDraftCue: "Als neue Datei gespeichert, Originale unverändert",
   },
   currency: {
     USD: "USD",
@@ -135,9 +136,9 @@ export default {
     remarksMore: "Mehr anzeigen",
     remarksLess: "Weniger anzeigen",
     decisionNote: "Originaldateien bleiben unverändert. Entwurf liegt unter „KI-Assistent-Dateien / Daueraufträge“.",
-    acceptedToast: "Akzeptiert. Der Entwurf bleibt unter KI-Assistent-Dateien / Daueraufträge gespeichert.",
-    acceptedCue: "Akzeptiert · Entwurf bleibt unter KI-Assistent-Dateien / Daueraufträge",
-    acceptedSub: "Entwurf bleibt unter KI-Assistent-Dateien / Daueraufträge gespeichert; keine weiteren Erinnerungen.",
+    acceptedToast: "Akzeptiert. Datei gespeichert unter KI-Assistent-Dateien / Daueraufträge.",
+    acceptedCue: "Akzeptiert · Datei gespeichert unter KI-Assistent-Dateien / Daueraufträge",
+    acceptedSub: "Datei gespeichert unter KI-Assistent-Dateien / Daueraufträge. Keine weiteren Erinnerungen.",
     stoppedReading: "Dieser Lauf hat sein Ausgabenlimit erreicht und nicht alle Dateien gelesen.",
     stoppedReadingRounds: "Dieser Lauf hat seine Höchstzahl an Schritten erreicht und nicht alle Dateien gelesen.",
     stoppedReadingReview: "Die Prüfung Datei für Datei hat das Ausgabenlimit dieses Laufs erreicht; einige Dateien wurden nicht geprüft.",
@@ -169,5 +170,7 @@ export default {
   },
   draftBar: {
     label: "Offener Entwurf aus einem Dauerauftrag",
+    accepted: "Akzeptiert · Datei gespeichert unter KI-Assistent-Dateien / Daueraufträge",
+    ignored: "Ignoriert · Originaldateien unverändert",
   },
 }

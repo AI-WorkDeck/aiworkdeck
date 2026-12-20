@@ -19,6 +19,7 @@ export default {
   leadDaysInvalid: "請填寫 0 到 365 之間的整數。",
   mode: {
     proposeRevision: "修訂建議",
+    newDraftCue: "存成新檔案，不改原檔案",
   },
   currency: {
     USD: "美元",
@@ -135,9 +136,9 @@ export default {
     remarksMore: "展開",
     remarksLess: "收起",
     decisionNote: "原檔案未改動，草稿存於「AI 助手檔案/交辦」",
-    acceptedToast: "已接受，草稿保留在「AI 助手檔案/交辦」",
-    acceptedCue: "已接受 · 草稿保留在「AI 助手檔案/交辦」",
-    acceptedSub: "草稿已留存至「AI 助手檔案/交辦」，不再提醒",
+    acceptedToast: "已接受，檔案儲存在「AI 助手檔案/交辦」",
+    acceptedCue: "已接受 · 檔案儲存在「AI 助手檔案/交辦」",
+    acceptedSub: "檔案已儲存在「AI 助手檔案/交辦」，不再提醒",
     stoppedReading: "這次執行到了單次花費上限，沒有讀完全部檔案。",
     stoppedReadingRounds: "這次執行步數已到上限，沒有讀完全部檔案。",
     stoppedReadingReview: "這次逐份核查到了單次花費上限，有些檔案沒有核查。",
@@ -169,5 +170,7 @@ export default {
   },
   draftBar: {
     label: "來自交辦的待處理草稿",
+    accepted: "已接受 · 檔案儲存在「AI 助手檔案/交辦」",
+    ignored: "已忽略 · 原檔案未更動",
   },
 }

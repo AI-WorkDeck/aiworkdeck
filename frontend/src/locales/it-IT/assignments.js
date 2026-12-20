@@ -19,6 +19,7 @@ export default {
   leadDaysInvalid: "Inserisci un numero intero tra 0 e 365.",
   mode: {
     proposeRevision: "Proposta di revisione",
+    newDraftCue: "Salvato come nuovo file, originali invariati",
   },
   currency: {
     USD: "USD",
@@ -135,9 +136,9 @@ export default {
     remarksMore: "Mostra di più",
     remarksLess: "Mostra meno",
     decisionNote: "I file originali non sono stati modificati. La bozza è salvata in AI Assistant Files.",
-    acceptedToast: "Accettato. La bozza rimane in File dell’assistente IA / Istruzioni permanenti.",
-    acceptedCue: "Accettato · Bozza conservata in File dell’assistente IA / Istruzioni permanenti",
-    acceptedSub: "La bozza rimane in File dell’assistente IA / Istruzioni permanenti; nessun altro promemoria.",
+    acceptedToast: "Accettato. File salvato in File dell’assistente IA / Istruzioni permanenti.",
+    acceptedCue: "Accettato · File salvato in File dell’assistente IA / Istruzioni permanenti",
+    acceptedSub: "File salvato in File dell’assistente IA / Istruzioni permanenti. Nessun altro promemoria.",
     stoppedReading: "Questa esecuzione ha raggiunto il limite di spesa e non ha letto tutti i file.",
     stoppedReadingRounds: "Questa esecuzione ha raggiunto il limite di passaggi e non ha letto tutti i file.",
     stoppedReadingReview: "La verifica file per file ha raggiunto il limite di spesa di questa esecuzione; alcuni file non sono stati verificati.",
@@ -169,5 +170,7 @@ export default {
   },
   draftBar: {
     label: "Bozza in sospeso da un’istruzione permanente",
+    accepted: "Accettato · File salvato in File dell’assistente IA / Istruzioni permanenti",
+    ignored: "Ignorato · File originali invariati",
   },
 }

@@ -54,7 +54,7 @@ export default {
   "open": "Buka",
   "cannotResolveParentFolder": "Tidak dapat menentukan folder yang mengandungi fail ini",
   "dateTimeMdHm": "{day}/{month}/{year} {time}",
-  "registeredItems": "{count} item didaftarkan",
+  "registeredItems": "{count} fail",
   "filesCount": "{count} fail",
   "statusRunning": "Sedang berjalan",
   "statusPaused": "Dijeda",

@@ -54,7 +54,7 @@ export default {
   "open": "Ouvrir",
   "cannotResolveParentFolder": "Impossible de déterminer le dossier contenant ce fichier",
   "dateTimeMdHm": "{day}/{month}/{year} {time}",
-  "registeredItems": "{count} éléments enregistrés",
+  "registeredItems": "{count} fichiers",
   "filesCount": "{count} fichiers",
   "statusRunning": "En cours",
   "statusPaused": "En pause",

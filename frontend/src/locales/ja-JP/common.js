@@ -54,7 +54,7 @@ export default {
   "open": "開く",
   "cannotResolveParentFolder": "このファイルを含むフォルダを特定できません",
   "dateTimeMdHm": "{year}/{month}/{day} {time}",
-  "registeredItems": "{count} 件が登録されました",
+  "registeredItems": "{count} 件のファイル",
   "filesCount": "{count} ファイル",
   "statusRunning": "実行中",
   "statusPaused": "一時停止中",

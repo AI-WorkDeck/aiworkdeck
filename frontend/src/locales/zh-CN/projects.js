@@ -135,15 +135,15 @@ export default {
   // OverviewStatsBar.vue
   statsLoadingHint: '正在读取项目情况…',
   folderCountLabel: '{count} 个文件夹',
-  folderCaption: '不含系统目录',
+  folderCaption: "案卷子目录",
   memberCountLabel: '{count} 位参与人',
   memberCaption: '含负责人',
   runCountLabel: '{count} 个后台任务',
   noRunningTasks: '当前没有在跑的任务',
   recentRunPrefix: '最近一个：{status}',
   runFinished: '已结束',
-  localRootCaption: '本机文件夹，取自最近一次对账',
-  defaultFileCaption: '不含缓存区与 AI 生成目录',
+  localRootCaption: "本地案卷目录",
+  defaultFileCaption: "案卷文件",
 
   // ActivityFeed.vue
   activityLoadingHint: '正在读取动态…',
@@ -152,6 +152,10 @@ export default {
   noActivityTitle: '还没有动态',
   noActivityDesc: '在工作台里改过文件、或者让 AI 跑过一次任务之后，这里就会有记录。',
   aiTaskLabel: 'AI 任务 {status}',
+  assignmentTaskDone: "交办已完成",
+  assignmentTaskDoneTitle: "交办已完成：{title}",
+  assignmentTaskStatus: "交办 {status}",
+  assignmentTaskStatusTitle: "交办 {status}：{title}",
 
   // TaskSchedule.vue
   tasksLoadingHint: '正在读取任务…',

@@ -19,6 +19,7 @@ export default {
   leadDaysInvalid: "0 から 365 の整数を入力してください。",
   mode: {
     proposeRevision: "修正履歴の提案",
+    newDraftCue: "新規ファイルとして保存（元ファイルは変更しません）",
   },
   currency: {
     USD: "米ドル",
@@ -135,9 +136,9 @@ export default {
     remarksMore: "さらに表示",
     remarksLess: "表示を減らす",
     decisionNote: "元のファイルは変更されません。下書きは「AI Assistant Files」に保存されます。",
-    acceptedToast: "受け入れました。下書きは「AI アシスタントファイル / 継続指示」に保存されています。",
-    acceptedCue: "受け入れ済み · 下書きは「AI アシスタントファイル / 継続指示」に保存",
-    acceptedSub: "下書きは「AI アシスタントファイル / 継続指示」に保存され、今後は通知されません。",
+    acceptedToast: "受け入れました。ファイルは「AI アシスタントファイル / 継続指示」に保存されています。",
+    acceptedCue: "受け入れ済み · ファイルは「AI アシスタントファイル / 継続指示」に保存",
+    acceptedSub: "ファイルは「AI アシスタントファイル / 継続指示」に保存済みです。今後通知されません。",
     stoppedReading: "この実行は 1 回あたりの費用上限に達したため、すべてのファイルは読んでいません。",
     stoppedReadingRounds: "この実行はステップ数の上限に達したため、すべてのファイルは読んでいません。",
     stoppedReadingReview: "ファイルごとの確認がこの実行の費用上限に達したため、確認していないファイルがあります。",
@@ -169,5 +170,7 @@ export default {
   },
   draftBar: {
     label: "継続指示による確認待ちの下書き",
+    accepted: "受け入れ済み · ファイルは「AI アシスタントファイル / 継続指示」に保存",
+    ignored: "無視しました · 元ファイルは変更されていません",
   },
 }

@@ -2549,23 +2549,55 @@ public class WorkSessionService {
 
     /**
      * 生成律师在时间线上看到的那句话。清单文件是内部机制，不出现在描述里。
+     * 纯新增文件（尤其是 AI 助手目录产出的草稿）不再误报为「修改了《…》」（Round-6 P1 #2）。
      */
     static String describeChanges(List<FileChange> changes) {
-        List<String> names = changes.stream()
+        List<FileChange> visible = changes.stream()
+                .filter(c -> c != null && c.path() != null && !c.path().startsWith(".awd/"))
+                .toList();
+        if (visible.isEmpty()) return LangText.of("整理了文件结构", "Reorganized the file structure");
+        List<String> names = visible.stream()
                 .map(FileChange::path)
-                .filter(p -> !p.startsWith(".awd/"))
                 .map(WorkSessionService::displayName)
                 .toList();
-        if (names.isEmpty()) return LangText.of("整理了文件结构", "Reorganized the file structure");
-        // 英文里书名号换成直双引号（后端全域用直引号，不跟前端 locale 的弯引号排版）。
-        if (names.size() == 1) {
-            return LangText.of("修改了《" + names.get(0) + "》", "Edited \"" + names.get(0) + "\"");
-        }
+        boolean allAdded = visible.stream().allMatch(c -> c.type() == FileChange.Type.ADD);
+        boolean allAiAssistant = allAdded && visible.stream()
+                .allMatch(c -> isAiAssistantFilePath(c.path()));
+        String first = names.get(0);
         int others = names.size() - 1;
+        // 英文里书名号换成直双引号（后端全域用直引号，不跟前端 locale 的弯引号排版）。
+        if (allAiAssistant) {
+            if (names.size() == 1) {
+                return LangText.of("AI 助手生成了《" + first + "》", "AI Assistant generated \"" + first + "\"");
+            }
+            return LangText.of(
+                    "AI 助手生成了《" + first + "》等 " + names.size() + " 份文件",
+                    "AI Assistant generated \"" + first + "\" and " + others
+                            + (others == 1 ? " more file" : " more files"));
+        }
+        if (allAdded) {
+            if (names.size() == 1) {
+                return LangText.of("新增了《" + first + "》", "Added \"" + first + "\"");
+            }
+            return LangText.of(
+                    "新增了《" + first + "》等 " + names.size() + " 份文件",
+                    "Added \"" + first + "\" and " + others
+                            + (others == 1 ? " more file" : " more files"));
+        }
+        if (names.size() == 1) {
+            return LangText.of("修改了《" + first + "》", "Edited \"" + first + "\"");
+        }
         return LangText.of(
-                "修改了《" + names.get(0) + "》等 " + names.size() + " 份文件",
-                "Edited \"" + names.get(0) + "\" and " + others
+                "修改了《" + first + "》等 " + names.size() + " 份文件",
+                "Edited \"" + first + "\" and " + others
                         + (others == 1 ? " more file" : " more files"));
+    }
+
+    private static boolean isAiAssistantFilePath(String path) {
+        if (path == null) return false;
+        String normalized = path.replace('\\', '/');
+        String prefix = com.checkba.service.AiAssistantFiles.FOLDER_NAME + "/";
+        return normalized.startsWith(prefix);
     }
 
     /**

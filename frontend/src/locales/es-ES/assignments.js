@@ -19,6 +19,7 @@ export default {
   leadDaysInvalid: "Introduce un número entero entre 0 y 365.",
   mode: {
     proposeRevision: "Propuesta con control de cambios",
+    newDraftCue: "Guardado como archivo nuevo, sin modificar los originales",
   },
   currency: {
     USD: "USD",
@@ -135,9 +136,9 @@ export default {
     remarksMore: "Mostrar más",
     remarksLess: "Mostrar menos",
     decisionNote: "Los archivos originales no se modifican. El borrador se guarda en AI Assistant Files.",
-    acceptedToast: "Aceptado. El borrador se conserva en Archivos del asistente IA / Instrucciones permanentes.",
-    acceptedCue: "Aceptado · Borrador conservado en Archivos del asistente IA / Instrucciones permanentes",
-    acceptedSub: "El borrador queda guardado en Archivos del asistente IA / Instrucciones permanentes; no volverá a recordarse.",
+    acceptedToast: "Aceptado. Archivo guardado en Archivos del asistente IA / Instrucciones permanentes.",
+    acceptedCue: "Aceptado · Archivo guardado en Archivos del asistente IA / Instrucciones permanentes",
+    acceptedSub: "Archivo guardado en Archivos del asistente IA / Instrucciones permanentes. Sin más recordatorios.",
     stoppedReading: "Esta ejecución alcanzó su límite de gasto y no leyó todos los archivos.",
     stoppedReadingRounds: "Esta ejecución alcanzó su límite de pasos y no leyó todos los archivos.",
     stoppedReadingReview: "La revisión archivo por archivo alcanzó el límite de gasto de esta ejecución; algunos archivos no se revisaron.",
@@ -169,5 +170,7 @@ export default {
   },
   draftBar: {
     label: "Borrador pendiente de una instrucción permanente",
+    accepted: "Aceptado · Archivo guardado en Archivos del asistente IA / Instrucciones permanentes",
+    ignored: "Ignorado · Archivos originales sin cambios",
   },
 }

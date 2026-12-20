@@ -134,15 +134,15 @@ export default {
   // OverviewStatsBar.vue
   statsLoadingHint: 'Loading project status…',
   folderCountLabel: '{count} folder | {count} folders',
-  folderCaption: 'Excludes system directories',
+  folderCaption: "Matter subfolders",
   memberCountLabel: '{count} member | {count} members',
   memberCaption: 'Includes the lead',
   runCountLabel: '{count} background task | {count} background tasks',
   noRunningTasks: 'No tasks running right now',
   recentRunPrefix: 'Latest: {status}',
   runFinished: 'Finished',
-  localRootCaption: 'Local folder, as of the last reconciliation',
-  defaultFileCaption: 'Excludes the staging area and AI-generated directories',
+  localRootCaption: "Local matter folder",
+  defaultFileCaption: "Matter files",
 
   // ActivityFeed.vue
   activityLoadingHint: 'Loading activity…',
@@ -151,6 +151,10 @@ export default {
   noActivityTitle: 'No activity yet',
   noActivityDesc: 'Once you edit files or run an AI task in the workbench, records will show up here.',
   aiTaskLabel: 'AI Task {status}',
+  assignmentTaskDone: "Standing instruction completed",
+  assignmentTaskDoneTitle: "Standing instruction completed: {title}",
+  assignmentTaskStatus: "Standing instruction: {status}",
+  assignmentTaskStatusTitle: "Standing instruction ({status}): {title}",
 
   // TaskSchedule.vue
   tasksLoadingHint: 'Loading tasks…',

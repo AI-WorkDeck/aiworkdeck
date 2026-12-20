@@ -54,7 +54,7 @@ export default {
   "open": "開啟",
   "cannotResolveParentFolder": "無法識別該檔案的所在資料夾",
   "dateTimeMdHm": "{year}-{month}-{day} {time}",
-  "registeredItems": "已登記 {count} 項",
+  "registeredItems": "共 {count} 份檔案",
   "filesCount": "{count} 個檔案",
   "statusRunning": "執行中",
   "statusPaused": "待繼續",

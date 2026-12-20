@@ -57,7 +57,7 @@ export default {
   cannotResolveParentFolder: 'Cannot determine the folder containing this file',
   // ---- utils/projectHomeFormat.js ----
   dateTimeMdHm: '{year}-{month}-{day} {time}',
-  registeredItems: '{count} item registered | {count} items registered',
+  registeredItems: "{count} file | {count} files",
   filesCount: '{count} file | {count} files',
   statusRunning: 'Running',
   statusPaused: 'Paused',

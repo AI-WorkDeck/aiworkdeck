@@ -217,6 +217,32 @@ class AssignmentOutputsTest {
         assertTrue(fromBlankH1.startsWith("# 补遗清单\n\n" + com.checkba.service.ai.AiDocxExportService.NOTICE_BLOCK_START), fromBlankH1);
     }
 
+    @org.junit.jupiter.api.Test
+    void saveCommitsAiRoundImmediatelySoDebounceDoesNotLogFalseUserEdit() {
+        wire();
+        com.checkba.version.WorkSessionService workSessionService =
+                org.mockito.Mockito.mock(com.checkba.version.WorkSessionService.class);
+        AssignmentOutputs withVersion = new AssignmentOutputs(
+                fileService, repo, docx,
+                org.mockito.Mockito.mock(com.checkba.storage.ProjectStorageResolver.class),
+                org.mockito.Mockito.mock(com.checkba.service.LocalProjectFileChangeService.class),
+                workSessionService);
+        org.mockito.Mockito.when(docx.exportMarkdownToDocxComplete(org.mockito.ArgumentMatchers.eq(7L), org.mockito.ArgumentMatchers.eq(50L),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString())).thenAnswer(inv -> {
+                    com.checkba.model.entity.ProjectFile f = new com.checkba.model.entity.ProjectFile();
+                    f.setId(902L);
+                    f.setName(inv.getArgument(3));
+                    f.setMetaJson(inv.getArgument(5));
+                    return f;
+                });
+        com.checkba.model.entity.AssistantAssignmentRun run = run77();
+        run.setUserId(42L);
+        withVersion.save(a4(), run, new AssignmentPrompt.Entry("本案进展简报", "列了进展。", null, "正文"),
+                java.time.LocalDateTime.of(2026, 12, 18, 7, 47));
+        org.mockito.Mockito.verify(workSessionService).commitAiRound(7L, 42L, false);
+    }
+
     private static String extractText(org.docx4j.wml.P p) {
         StringBuilder sb = new StringBuilder();
         for (Object o : p.getContent()) {
