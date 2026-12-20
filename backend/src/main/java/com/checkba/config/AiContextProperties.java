@@ -90,7 +90,7 @@ public class AiContextProperties {
     private Files files = new Files();
 
     /** 支持 OCR 的文件扩展名列表 */
-    private List<String> ocrExtensions = Arrays.asList("jpg", "jpeg", "png", "gif", "bmp", "webp", "pdf");
+    private List<String> ocrExtensions = Arrays.asList("jpg", "jpeg", "png", "gif", "bmp", "webp", "tif", "tiff", "pdf");
 
     /**
      * 扫描件 PDF 走 OCR 时最多识别几页。

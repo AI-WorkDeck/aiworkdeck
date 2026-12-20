@@ -62,6 +62,7 @@ import java.util.regex.Pattern;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -1168,6 +1169,44 @@ class ExtractionRunServiceTest {
         assertEquals("silent", skipFail.get("dependencyStatus"));
         // 201 跑两波（2 次调用），202 只跑第 1 波（1 次调用，第 2 波被跳过）= 共 3 次
         assertEquals(3, model.calls.get());
+    }
+
+    @Test
+    void latePlaybookRuleIsAppliedAndEditingContentInvalidatesExistingCells() throws Exception {
+        String critical = "第42条 禁止向竞争对手转让合同。";
+        String playbook = "第一条 审查指引\n" + "一般背景说明。\n".repeat(4500) + critical;
+        assertTrue(playbook.indexOf(critical) > 35000);
+        file(330L, "long-playbook.docx", playbook);
+        file(331L, "contract.docx", "经书面通知，乙方可以向竞争对手转让合同。");
+        List<String> prompts = Collections.synchronizedList(new ArrayList<>());
+        model.rule = req -> {
+            prompts.add(req.rawUser);
+            return req.answer("assignment", true, "{\"text\":\"偏离标准：允许向竞争对手转让\"}",
+                    "乙方可以向竞争对手转让合同", "违反第42条禁止转让标准");
+        };
+        Map<String, Object> column = new HashMap<>(col("assignment", "text", "转让是否符合标准？"));
+        column.put("playbookFileId", 330L);
+        String table = table();
+        String run = start(table, List.of(331L), List.of(column));
+        assertEquals("done", awaitFinished(run).get("status"));
+        assertFalse(prompts.isEmpty());
+        assertTrue(prompts.stream().allMatch(p -> p.contains(critical)));
+        Map<String, Object> cell = cellsOf(table).get("331:assignment");
+        assertEquals("done", cell.get("status"));
+        assertNotNull(cell.get("playbookContentHash"));
+        assertNotNull(cell.get("promptFingerprint"));
+        assertTrue(String.valueOf(cell.get("value")).contains("偏离标准"));
+        assertTrue(String.valueOf(cell.get("looked")).contains("sectionsRead"));
+        String originalHash = (String) cell.get("playbookContentHash");
+        texts.put(330L, playbook.replace("禁止", "允许"));
+        assertNotEquals(originalHash, reader.contentHash(files.get(330L)));
+        assertEquals("stale_playbook", cellsOf(table).get("331:assignment").get("status"));
+        assertTrue(runColumns.findByRunIdOrderByPositionAsc(run).get(0).getSpecJson().contains(originalHash));
+        ExtractionRun interrupted = runs.findById(run).orElseThrow();
+        interrupted.setStatus(ExtractionRun.INTERRUPTED);
+        runs.save(interrupted);
+        assertThrows(PluginBridgeException.class, () -> service.resume(PLUGIN, PROJECT, USER, run),
+                "Resuming must not mix answers from different versions of a reference standard");
     }
 
     @Test

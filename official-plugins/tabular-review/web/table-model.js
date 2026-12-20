@@ -30,7 +30,7 @@
     return best;
   }
   // 与宿主 files.read 的可抽取文本白名单一致（review-core.js READABLE_EXTS）
-  const READABLE = ['doc', 'docx', 'rtf', 'pdf', 'txt', 'md', 'xls', 'xlsx', 'ppt', 'pptx', 'csv', 'html', 'htm'];
+  const READABLE = ['doc', 'docx', 'rtf', 'pdf', 'txt', 'md', 'xls', 'xlsx', 'ppt', 'pptx', 'csv', 'html', 'htm', 'eml', 'msg', 'png', 'jpg', 'jpeg', 'tif', 'tiff', 'webp'];
   // 读不了：换个时间重跑也没用（扫描件要先开 OCR）
   const UNREADABLE = ['no_text_layer', 'ocr_not_allowed', 'empty', 'corrupt', 'encrypted', 'unsupported', 'no_permission'];
   const RETRYABLE = ['model_error', 'timeout'];
@@ -236,7 +236,9 @@
   function answerHash(cell) {
     if (!cell) return '';
     if (hashCache && hashCache.has(cell)) return hashCache.get(cell);
-    const v = sha256Hex(JSON.stringify([cell.basis || null, cell.value || null, (cell.quotes || []).map((q) => q.text || ''), cell.conflict ? cell.conflict.kind : null])).slice(0, 16);
+    const tuple = [cell.basis || null, cell.value || null, (cell.quotes || []).map((q) => q.text || ''), cell.conflict ? cell.conflict.kind : null];
+    if (cell.playbookContentHash) tuple.push(cell.playbookContentHash);
+    const v = sha256Hex(JSON.stringify(tuple)).slice(0, 16);
     if (hashCache) hashCache.set(cell, v);
     return v;
   }
@@ -357,7 +359,7 @@
     if (rowBad(fs)) return { kind: 'rowmsg', cat: 'nores', fs };
     const scopeStale = cellScopeStale(row, cell);
     const rvStaleScope = rvScopeStale(row, rv);
-    const reconfirm = !!(rv && rv.state === 'confirmed' && (rvStaleScope || (rv.aiHash && cell && cell.basis && cell.basis !== 'not_read' && answerHash(cell) !== rv.aiHash)));
+    const reconfirm = !!(rv && rv.state === 'confirmed' && (rvStaleScope || (cell && cell.status === 'stale_playbook') || (rv.aiHash && cell && cell.basis && cell.basis !== 'not_read' && answerHash(cell) !== rv.aiHash)));
     if (reconfirm) {
       // Retain orthogonal explicit lock/risk/flag/batch metadata even when confirmation is invalidated
       const kept = {};
@@ -403,7 +405,7 @@
     }
     const d = display(cell, col, rv, t);
     let cat;
-    const stale = !locked && (scopeStale || depInputsStale(row, col, cell, ctx) || cell.status === 'stale_prompt' || cell.status === 'stale_file' || (!!cell.promptHash && cell.promptHash !== promptHash(col)));
+    const stale = !locked && (scopeStale || depInputsStale(row, col, cell, ctx) || cell.status === 'stale_prompt' || cell.status === 'stale_file' || cell.status === 'stale_playbook' || (!!cell.promptHash && cell.promptHash !== promptHash(col)));
     if (hasReviewState) cat = rv.state;
     else if (stale) cat = 'stale';
     else if (reconfirm || needsCheck(cell, col)) cat = 'check';
@@ -571,7 +573,10 @@
     const rowById = new Map(ctx.rows.map((r) => [r.fileId, r]));
     const want = new Set();
     targets.forEach(([f, c]) => {
-      if (isLockedForRow(rowById.get(f), ctx.rv.get(cellKey(f, c)))) return;
+      const rv = ctx.rv.get(cellKey(f, c));
+      const cell = ctx.cells.get(cellKey(f, c));
+      const staleConfirmation = rv && rv.state === 'confirmed' && !rv.locked && cell && cell.status === 'stale_playbook';
+      if (!staleConfirmation && isLockedForRow(rowById.get(f), rv)) return;
       want.add(cellKey(f, c));
     });
     const rowOrder = ctx.rows.map((r) => r.fileId);
@@ -1150,7 +1155,7 @@
         const p = o.passageOf ? o.passageOf(targetFid, q) : null;
         const w = p ? clauseLabel(p) : '';
         const loc = q.locator || {};
-        const baseWhere = w ? whereText(w, t) : (loc.page ? t('panel.src.page', { p: loc.page }) : '');
+        const baseWhere = loc.cellAddress ? [loc.cellAddress, loc.formula].filter(Boolean).join(' · ') : (w ? whereText(w, t) : (loc.page ? t('panel.src.page', { p: loc.page }) : ''));
         const memberName = q.fileName || (loc && loc.fileName) || '';
         if (memberName && isGroupRow(r)) return baseWhere ? memberName + ' · ' + baseWhere : memberName;
         return baseWhere;

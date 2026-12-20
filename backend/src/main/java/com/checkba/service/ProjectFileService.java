@@ -1826,6 +1826,20 @@ public class ProjectFileService {
         }
     }
 
+    /** Bounded ingestion read; the limit applies to actual bytes, not mutable file metadata. */
+    public byte[] getFileBytes(Long fileId, int maxBytes) throws java.io.IOException {
+        ProjectFile file = getFile(fileId);
+        if (file == null || !StringUtils.hasText(file.getFilePath())) return null;
+        var resource = storageServiceFactory.getStorageService().load(file.getFilePath());
+        try (var input = resource.getInputStream()) {
+            byte[] bytes = input.readNBytes(maxBytes + 1);
+            if (bytes.length > maxBytes) throw new FileReadLimitException();
+            return bytes;
+        }
+    }
+
+    public static class FileReadLimitException extends java.io.IOException {}
+
     /**
      * 用一段 UTF-8 文本整篇覆盖文件字节（计划审阅「放弃修改」写回基线，dev-board#1022）。
      *

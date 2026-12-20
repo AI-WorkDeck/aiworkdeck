@@ -42,7 +42,11 @@ public final class AnswerReconciler {
 
     /** 一条核验过的引文。start/end 是原文里的区间；多文件组时另带所属成员文件信息。 */
     public record Quote(String text, String locatorQuote, int occurrence, Integer page, int window, int start, int end,
-                        Long fileId, String fileName, String locatorType) {
+                        Long fileId, String fileName, String locatorType, String cellAddress, String formula) {
+        public Quote(String text, String locatorQuote, int occurrence, Integer page, int window, int start, int end,
+                     Long fileId, String fileName, String locatorType) {
+            this(text, locatorQuote, occurrence, page, window, start, end, fileId, fileName, locatorType, null, null);
+        }
         public Quote(String text, String locatorQuote, int occurrence, Integer page, int window, int start, int end) {
             this(text, locatorQuote, occurrence, page, window, start, end, null, null, null);
         }
@@ -152,7 +156,7 @@ public final class AnswerReconciler {
 
     static Quote quote(QuoteVerifier.Match m, int window) {
         return new Quote(m.text(), m.locatorQuote(), m.occurrence(), m.page(), window, m.start(), m.end(),
-                m.fileId(), m.fileName(), m.locatorType());
+                m.fileId(), m.fileName(), m.locatorType(), m.cellAddress(), m.formula());
     }
 
     /**
@@ -698,6 +702,8 @@ public final class AnswerReconciler {
         if (q.fileName() != null) loc.put("fileName", q.fileName());
         loc.put("quote", q.locatorQuote());
         loc.put("occurrence", q.occurrence());
+        if (q.cellAddress() != null) loc.put("cellAddress", q.cellAddress());
+        if (q.formula() != null) loc.put("formula", q.formula());
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("text", q.text());
         if (q.fileId() != null) m.put("fileId", String.valueOf(q.fileId()));

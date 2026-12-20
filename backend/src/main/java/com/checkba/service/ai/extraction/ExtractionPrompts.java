@@ -100,6 +100,10 @@ public final class ExtractionPrompts {
                 Noting that the document does not address a sub-point of the question (for example "no automatic renewal stated", \
                 "未约定乙方的转让限制") is not an inference: it stays "stated" when everything you state as a term is in the quotes.
 
+                Spreadsheet lines carry exact sheet/cell addresses. Include the cell address in spreadsheet quotes and retain \
+                the underlying formula when relevant. Formula display values marked [cached] are the workbook saved results, \
+                not a fresh recalculation; first-row and first-column cells retain the original table headers.
+
                 %s
                 Output only one JSON object, no other text:
                 {"answers":[{"id":"<question id>","where":"clause number or heading","found":true,"value":{},"quotes":["..."],\
@@ -171,7 +175,12 @@ public final class ExtractionPrompts {
     }
 
     /** 单列绑定的参考标准 / Playbook 正文。 */
-    public record PlaybookRef(Long fileId, String fileName, String text) {}
+    public record PlaybookRef(Long fileId, String fileName, String text, String playbookContentHash,
+                              PlaybookChunkService.Selection coverage) {
+        public PlaybookRef(Long fileId, String fileName, String text) {
+            this(fileId, fileName, text, PlaybookChunkService.hash(text), null);
+        }
+    }
 
     /** 尽调清单（DRL）解析为审阅表建议列的系统提示词。 */
     public static String drlSystem(String language, int maxColumns) {

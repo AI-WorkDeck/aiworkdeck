@@ -10,7 +10,7 @@
   'use strict';
 
   // 与宿主 files.read 的可抽取文本白名单保持一致（PluginPane READABLE_EXTS 的文档子集）
-  const READABLE_EXTS = ['doc', 'docx', 'rtf', 'pdf', 'txt', 'md', 'xls', 'xlsx', 'ppt', 'pptx', 'csv', 'html', 'htm'];
+  const READABLE_EXTS = ['doc', 'docx', 'rtf', 'pdf', 'txt', 'md', 'xls', 'xlsx', 'ppt', 'pptx', 'csv', 'html', 'htm', 'eml', 'msg', 'png', 'jpg', 'jpeg', 'tif', 'tiff', 'webp'];
   const COLUMN_TYPES = ['text', 'yesno', 'date', 'number'];
   const LOCKED = ['confirmed', 'edited'];
   const LIMITS = { files: 50, columns: 20, prompt: 500, maxChunks: 8, requestChars: 16000, perMinute: 10 };

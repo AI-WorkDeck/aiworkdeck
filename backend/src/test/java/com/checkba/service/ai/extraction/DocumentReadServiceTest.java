@@ -74,7 +74,7 @@ class DocumentReadServiceTest {
     @DisplayName("失败分类：图片、不认识的格式、空文件、扫描件未开识别、识别失败、加密、损坏")
     void failureClasses() throws IOException {
         DocumentReadService s = service();
-        assertEquals("unsupported", s.read(file(1, "a.png")).failureClass());
+        assertEquals("no_text_layer", s.read(file(1, "a.png")).failureClass());
         assertEquals("unsupported", s.read(file(2, "a.zip")).failureClass());
         when(extractor.extractText(Mockito.argThat(f -> f != null && f.getId() == 3))).thenReturn("  ");
         assertEquals("empty", s.read(file(3, "empty.docx")).failureClass());

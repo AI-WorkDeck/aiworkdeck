@@ -33,8 +33,8 @@ public class DocumentReadService {
     /** 能读出正文的类型（与 search_project_content 同一口径，外加图片/扫描件走抽取器自己的 OCR 规则）。 */
     public static final Set<String> READABLE = Set.of(
             "doc", "docx", "rtf", "odt", "wps", "xls", "xlsx", "csv", "ods", "et", "ppt", "pptx", "odp", "dps",
-            "pdf", "txt", "md", "markdown", "html", "htm", "json", "xml");
-    /** 图片不在批量核查里逐张云端识别（按张计费）；列为未读并写明原因。 */
+            "pdf", "txt", "md", "markdown", "html", "htm", "json", "xml", "eml", "msg");
+    /** 图片复用抽取器的用户 OCR 授权检查；预估绝不触发付费识别。 */
     public static final Set<String> IMAGES = Set.of("png", "jpg", "jpeg", "bmp", "tif", "tiff", "webp", "heic");
 
     /** 读不了的原因分类（抽取运行的 failure_class）。 */
@@ -66,7 +66,14 @@ public class DocumentReadService {
      * charsTotal 是全文长度，text 最多 maxChars 字（超出的不读，fullyRead=false）。
      */
     public record RunText(String text, int[] pageStarts, long charsTotal, boolean fullyRead,
-                          String failureClass, String reason) {
+                          String failureClass, String reason, java.util.List<StructuredExcelReader.CellSpan> cells) {
+        public RunText(String text, int[] pageStarts, long charsTotal, boolean fullyRead, String failureClass, String reason) {
+            this(text, pageStarts, charsTotal, fullyRead, failureClass, reason, java.util.List.of());
+        }
+        public StructuredExcelReader.CellSpan cellAt(int start, int end) {
+            for (var cell : cells) if (start >= cell.start() && end <= cell.end()) return cell;
+            return null;
+        }
         public boolean failed() {
             return text == null;
         }
@@ -120,26 +127,31 @@ public class DocumentReadService {
     /** allowOcr=false：只取文字层，扫描件记 no_text_layer，从不上传识别（开跑前的预估用）。 */
     private Result read(ProjectFile file, String runLanguage, boolean allowOcr) {
         String ext = ext(file.getName());
-        if (IMAGES.contains(ext)) {
-            return Result.fail(UNSUPPORTED, LangText.of("图片，未逐张识别（需要时请单独打开识别）", "image, not recognised in a batch review (open it to recognise)"));
-        }
-        if (!READABLE.contains(ext)) {
+        if (!READABLE.contains(ext) && !IMAGES.contains(ext)) {
             return Result.fail(UNSUPPORTED, LangText.of("这种格式读不出正文（." + ext + "）", "no readable text in this format (." + ext + ")"));
         }
         try {
             String text;
             try {
                 // 预估与运行同一条路由、同样没有 50MB 闸（参考入口 extract 有，超大 docx 会被预估少算），只是不识别
-                text = allowOcr ? textExtractor.extractText(file) : textExtractor.extractTextWithoutOcr(file);
+                if (projectFileService != null && ("eml".equals(ext) || "msg".equals(ext))) {
+                    if (file.getFileSize() != null && file.getFileSize() > EmailDocumentParser.MAX_BYTES)
+                        throw new EmailDocumentParser.LimitException();
+                    text = EmailDocumentParser.read(ext, projectFileService.getFileBytes(file.getId(), EmailDocumentParser.MAX_BYTES));
+                } else if (projectFileService != null && ("xls".equals(ext) || "xlsx".equals(ext))) {
+                    text = excel(file).text();
+                } else text = allowOcr ? textExtractor.extractText(file) : textExtractor.extractTextWithoutOcr(file);
             } catch (java.io.IOException e) {
-                if (allowOcr || encryptedDocument(e) || e.getCause() != null) throw e;
+                if (allowOcr || e instanceof EmailDocumentParser.LimitException || e instanceof ProjectFileService.FileReadLimitException || encryptedDocument(e) || e.getCause() != null) throw e;
                 // 不识别的入口对扫描件给的是一句话的 IOException：预估里按没读处理
                 return Result.fail(NO_TEXT_LAYER, LangText.of("扫描件，预估时不识别", "scanned file; not recognised for an estimate"));
             }
             if (!StringUtils.hasText(text)) {
-                return Result.fail(EMPTY, LangText.of("没有可读的文字（可能是空文件或未识别的扫描件）", "no readable text (empty, or an unrecognised scan)"));
+                return Result.fail(IMAGES.contains(ext) ? NO_TEXT_LAYER : EMPTY, LangText.of("没有可读的文字（可能是空文件或未识别的扫描件）", "no readable text (empty, or an unrecognised scan)"));
             }
             return Result.ok(text);
+        } catch (EmailDocumentParser.LimitException | ProjectFileService.FileReadLimitException e) {
+            return Result.fail(TOO_LARGE, IngestionText.get("tooLarge"));
         } catch (ProjectFileTextExtractor.OcrConsentRequiredException e) {
             if (runLanguage != null) return Result.fail(NO_TEXT_LAYER, ocrOffReason(runLanguage));
             return Result.fail(NO_TEXT_LAYER, LangText.of("扫描件，未开启云端识别", "scanned file; cloud OCR is not enabled"));
@@ -186,12 +198,16 @@ public class DocumentReadService {
                     LangText.of("这种格式读不出正文（." + ext + "）", "no readable text in this format (." + ext + ")"));
         }
         try {
-            String text = textExtractor.extractBytes(fileName, bytes);
+            if ("xls".equals(ext) || "xlsx".equals(ext)) return workbookText(StructuredExcelReader.read(bytes), maxChars);
+            String text = "eml".equals(ext) || "msg".equals(ext) ? EmailDocumentParser.read(ext, bytes) : textExtractor.extractBytes(fileName, bytes);
             if (!StringUtils.hasText(text)) {
                 return new RunText(null, null, 0, false, EMPTY,
                         LangText.of("没有可读的文字（可能是空文件或扫描件）", "no readable text (empty, or a scan)"));
             }
             return clip(text, null, maxChars);
+        } catch (EmailDocumentParser.LimitException | ProjectFileService.FileReadLimitException e) {
+            return new RunText(null, null, 0, false, TOO_LARGE,
+                    IngestionText.get("tooLarge"));
         } catch (Exception e) {
             if (encryptedDocument(e) || encrypted(e)) {
                 return new RunText(null, null, 0, false, ENCRYPTED, LangText.of("文件已加密，打不开", "file is encrypted"));
@@ -211,6 +227,18 @@ public class DocumentReadService {
     }
 
     private RunText readOnce(ProjectFile file, int maxChars, String language, boolean allowOcr) {
+        String ext = ext(file.getName());
+        if (projectFileService != null && ("xls".equals(ext) || "xlsx".equals(ext))) {
+            try {
+                return workbookText(excel(file), maxChars);
+            } catch (EmailDocumentParser.LimitException | ProjectFileService.FileReadLimitException e) {
+                return new RunText(null, null, 0, false, TOO_LARGE,
+                        IngestionText.get("tooLarge"));
+            } catch (Exception e) {
+                return new RunText(null, null, 0, false, encrypted(e) ? ENCRYPTED : CORRUPT,
+                        IngestionText.get("workbookUnreadable"));
+            }
+        }
         if (isPdf(file) && projectFileService != null) {
             if (file.getFileSize() != null && file.getFileSize() > MAX_PDF_BYTES) {
                 return new RunText(null, null, 0, false, TOO_LARGE,
@@ -253,6 +281,18 @@ public class DocumentReadService {
         return new RunText(cut, s, total, false, null, null);
     }
 
+    private StructuredExcelReader.Result excel(ProjectFile file) throws Exception {
+        if (file.getFileSize() != null && file.getFileSize() > StructuredExcelReader.MAX_BYTES)
+            throw new EmailDocumentParser.LimitException();
+        return StructuredExcelReader.read(projectFileService.getFileBytes(file.getId(), StructuredExcelReader.MAX_BYTES));
+    }
+
+    private static RunText workbookText(StructuredExcelReader.Result workbook, int maxChars) {
+        RunText clipped = clip(workbook.text(), null, maxChars);
+        return new RunText(clipped.text(), null, clipped.charsTotal(), clipped.fullyRead() && workbook.fullyRead(),
+                null, null, workbook.cells().stream().filter(c -> c.end() <= clipped.text().length()).toList());
+    }
+
     static final Set<String> OFFICE_ZIP = Set.of("docx", "xlsx", "pptx");
 
     /** docx/xlsx/pptx 本应是 zip 包：有字节却打不开 zip 的算损坏。读不到字节时不下结论。 */
@@ -290,6 +330,35 @@ public class DocumentReadService {
             }
             return new PdfPages(sb.toString(), starts);
         }
+    }
+
+    /** Content version of current stored bytes; unavailable or over-limit files return null. */
+    public String contentHash(ProjectFile file) {
+        try {
+            if (file.getFileSize() != null && file.getFileSize() > ProjectFileTextExtractor.MAX_BYTES) return null;
+            if (projectFileService != null) {
+                byte[] bytes = projectFileService.getFileBytes(file.getId(), (int) ProjectFileTextExtractor.MAX_BYTES);
+                return bytes == null || bytes.length > ProjectFileTextExtractor.MAX_BYTES ? null : PlaybookChunkService.hash(bytes);
+            }
+            RunText text = readForEstimate(file, PlaybookChunkService.MAX_DOCUMENT_CHARS);
+            return text.failed() || !text.fullyRead() ? null : PlaybookChunkService.hash(text.text());
+        } catch (Exception e) { return null; }
+    }
+
+    /** Read current bytes, avoiding an mtime/size cache for a versioned reference standard. */
+    public RunText readPlaybook(ProjectFile file, boolean allowOcr, String language) {
+        if (projectFileService != null) {
+            try {
+                if (file.getFileSize() != null && file.getFileSize() > ProjectFileTextExtractor.MAX_BYTES)
+                    return new RunText(null, null, 0, false, TOO_LARGE, null);
+                RunText text = readUploadedBytes(file.getName(), projectFileService.getFileBytes(file.getId(), (int) ProjectFileTextExtractor.MAX_BYTES), PlaybookChunkService.MAX_DOCUMENT_CHARS);
+                if (!text.failed() || !allowOcr) return text;
+            } catch (Exception e) {
+                return new RunText(null, null, 0, false, CORRUPT, null);
+            }
+        }
+        return allowOcr ? readForRun(file, PlaybookChunkService.MAX_DOCUMENT_CHARS, language)
+                : readForEstimate(file, PlaybookChunkService.MAX_DOCUMENT_CHARS);
     }
 
     /** 文件指纹（mtime:size），判断结果是否过期；取不到返回 null。 */
