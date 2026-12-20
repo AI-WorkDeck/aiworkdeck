@@ -5,7 +5,8 @@
   <section class="mbi-root" :class="{ 'has-detail': !!activeEntry, 'is-offline': isOffline }" :aria-label="$t('mobileInbox.title')">
     <header class="mbi-topbar">
       <div class="mbi-topbar-title">
-        <button
+        <component
+          :is="'button'"
           v-if="activeEntry"
           type="button"
           class="mbi-back-btn"
@@ -13,7 +14,7 @@
           @click="closeDetail"
         >
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18 9 12l6-6" /></svg>
-        </button>
+        </component>
         <h1 class="mbi-heading">{{ $t('mobileInbox.title') }}</h1>
         <span
           v-if="desktopOnline && pendingBadgeText"
@@ -26,7 +27,8 @@
           <span class="mbi-offline-dot" aria-hidden="true"></span>
           <span>{{ $t('mobileInbox.offlinePill') }}</span>
         </span>
-        <button
+        <component
+          :is="'button'"
           type="button"
           class="mbi-icon-btn"
           :disabled="loading"
@@ -36,7 +38,7 @@
           <svg :class="{ 'is-spinning': loading }" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M20 7v5h-5M4 17v-5h5M6.1 7a7 7 0 0 1 11.5-1L20 9M4 15l2.4 3A7 7 0 0 0 17.9 17" />
           </svg>
-        </button>
+        </component>
       </div>
     </header>
 
@@ -44,7 +46,8 @@
       <aside class="mbi-list-pane" :aria-label="$t('mobileInbox.listLabel')">
         <div class="mbi-filters">
           <div class="mbi-segments" role="tablist" :aria-label="$t('mobileInbox.statusFilterLabel')">
-            <button
+            <component
+              :is="'button'"
               v-for="tab in statusTabs"
               :key="tab.key"
               type="button"
@@ -56,7 +59,7 @@
             >
               <span>{{ $t('mobileInbox.filter.' + tab.key) }}</span>
               <span v-if="tab.key === 'pending' && desktopOnline && pendingBadgeText" class="mbi-segment-count">{{ pendingBadgeText }}</span>
-            </button>
+            </component>
           </div>
           <label v-if="projects.length > 1 || selectedProjectId" class="mbi-matter-filter">
             <span class="mbi-sr-only">{{ $t('mobileInbox.matterFilterLabel') }}</span>
@@ -80,17 +83,17 @@
           <h2 class="mbi-state-title">{{ offlineHeading }}</h2>
           <p class="mbi-state-body">{{ offlineBody }}</p>
           <p v-if="offlineLastSeenText" class="mbi-state-meta">{{ offlineLastSeenText }}</p>
-          <button type="button" class="mbi-btn mbi-btn-secondary" :disabled="loading" @click="loadInbox">
+          <component :is="'button'" type="button" class="mbi-btn mbi-btn-secondary" :disabled="loading" @click="loadInbox">
             {{ $t('mobileInbox.recheck') }}
-          </button>
+          </component>
         </div>
 
         <div v-else-if="loadError" class="mbi-state" role="alert">
           <h2 class="mbi-state-title">{{ $t('mobileInbox.loadFailedTitle') }}</h2>
           <p class="mbi-state-body">{{ loadError }}</p>
-          <button type="button" class="mbi-btn mbi-btn-secondary" :disabled="loading" @click="loadInbox">
+          <component :is="'button'" type="button" class="mbi-btn mbi-btn-secondary" :disabled="loading" @click="loadInbox">
             {{ $t('common.retry') }}
-          </button>
+          </component>
         </div>
 
         <div v-else-if="!entries.length" class="mbi-state" role="status">
@@ -99,16 +102,18 @@
           </div>
           <h2 class="mbi-state-title">{{ emptyHeading }}</h2>
           <p class="mbi-state-body">{{ emptyBody }}</p>
-          <button
+          <component
+            :is="'button'"
             v-if="statusFilter === 'pending'"
             type="button"
             class="mbi-btn mbi-btn-ghost"
             @click="changeStatus('all')"
-          >{{ $t('mobileInbox.viewAll') }}</button>
+          >{{ $t('mobileInbox.viewAll') }}</component>
         </div>
 
         <div v-else class="mbi-list-scroll">
-          <button
+          <component
+            :is="'button'"
             v-for="item in entries"
             :key="item.id"
             type="button"
@@ -133,7 +138,7 @@
               <span class="mbi-chip" :class="'is-' + chipOf(item).tone">{{ chipOf(item).text }}</span>
               <span v-if="formatCost(item.cost)" class="mbi-row-cost">{{ formatCost(item.cost) }}</span>
             </div>
-          </button>
+          </component>
         </div>
       </aside>
 
@@ -184,7 +189,8 @@
               <p class="mbi-remarks-text" :class="{ 'is-clamped': remarksIsLong(activeEntry) && !remarksExpanded }">
                 {{ trimmedRemarks(activeEntry) }}
               </p>
-              <button
+              <component
+                :is="'button'"
                 v-if="remarksIsLong(activeEntry)"
                 type="button"
                 class="mbi-link-btn"
@@ -192,7 +198,7 @@
                 @click="remarksExpanded = !remarksExpanded"
               >
                 {{ remarksExpanded ? $t('assignments.entry.remarksLess') : $t('assignments.entry.remarksMore') }}
-              </button>
+              </component>
             </section>
 
             <p v-if="activeEntry.stoppedReadingAtLimit" class="mbi-note">{{ $t(stoppedReadingKey(activeEntry)) }}</p>
@@ -212,28 +218,31 @@
               <template v-if="activeEntry.status === 'FAILED'">
                 <p class="mbi-action-hint">{{ $t('mobileInbox.failedDesktopHint') }}</p>
                 <div class="mbi-action-buttons">
-                  <button
+                  <component
+                    :is="'button'"
                     type="button"
                     class="mbi-btn mbi-btn-secondary"
                     :disabled="busy"
                     @click="submitDecision(activeEntry, 'IGNORED')"
-                  >{{ $t('assignments.entry.ignore') }}</button>
+                  >{{ $t('assignments.entry.ignore') }}</component>
                 </div>
               </template>
               <template v-else>
                 <div class="mbi-action-buttons">
-                  <button
+                  <component
+                    :is="'button'"
                     type="button"
                     class="mbi-btn mbi-btn-primary"
                     :disabled="busy"
                     @click="submitDecision(activeEntry, 'ACCEPTED')"
-                  >{{ $t('assignments.entry.accept') }}</button>
-                  <button
+                  >{{ $t('assignments.entry.accept') }}</component>
+                  <component
+                    :is="'button'"
                     type="button"
                     class="mbi-btn mbi-btn-secondary"
                     :disabled="busy"
                     @click="submitDecision(activeEntry, 'IGNORED')"
-                  >{{ $t('assignments.entry.ignore') }}</button>
+                  >{{ $t('assignments.entry.ignore') }}</component>
                 </div>
               </template>
             </template>
@@ -245,13 +254,14 @@
 
             <div v-else-if="activeEntry.decision === 'IGNORED'" class="mbi-settled is-ignored" role="status">
               <span class="mbi-settled-text">{{ $t('assignments.entry.ignored') }}</span>
-              <button
+              <component
+                :is="'button'"
                 v-if="activeEntry.status !== 'FAILED'"
                 type="button"
                 class="mbi-btn mbi-btn-ghost mbi-btn-compact"
                 :disabled="busy"
                 @click="submitDecision(activeEntry, 'PENDING')"
-              >{{ $t('assignments.entry.undoIgnore') }}</button>
+              >{{ $t('assignments.entry.undoIgnore') }}</component>
             </div>
           </footer>
         </article>
