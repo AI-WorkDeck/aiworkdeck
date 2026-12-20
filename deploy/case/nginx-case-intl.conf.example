@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 # case.workdeck.ai —— 官方案件库（dev-board#441）
-# 部署在新加坡轻量（8.219.94.204），与官网、插件云后端共机。只新增本 server 块，
+# 部署在新加坡轻量（8.222.164.103），与官网、插件云后端共机。只新增本 server 块，
 # 不改任何既有配置。宝塔机上落 /www/server/panel/vhost/nginx/case.workdeck.ai.conf。
 #
 # 与 nginx-addin.conf.example 的根本差异：**这台几乎不服务浏览器**。
