@@ -281,6 +281,8 @@ public class ToolDisclosurePolicy {
         CATEGORIES.put("python", List.of("name:run_python"));
         // 计算器（dev-board#1922）：比例、金额的乘除交给代码，不靠心算
         CATEGORIES.put("math", List.of("name:calculate"));
+        // 表格审阅（dev-board#2557）：整表追问、批量标色/归类、一键 Word 尽调报告
+        CATEGORIES.put("tabular", List.of("tabular_"));
     }
 
     /** 认不出归属的工具落这里——目录里绝不允许出现黑洞。 */
@@ -430,6 +432,11 @@ public class ToolDisclosurePolicy {
         // 「别忘了加页码」是叮嘱不是记忆。
         CATEGORY_KEYWORDS.put("memory", List.of("记住", "记忆", "偏好", "记下", "忘掉", "remember", "memory", "memories", "memorize", "memorise",
                 "preference", "preferences", "note down", "jot down"));
+        // 表格审阅（dev-board#2557）：整表提问、批量风险标色/归类、一键生成尽调报告
+        CATEGORY_KEYWORDS.put("tabular", List.of("审阅表", "表格审阅", "整表", "这张审阅表", "标红", "标黄", "标绿",
+                "红旗", "风险旗标", "批量标色", "尽调报告", "红旗报告",
+                "review table", "tabular review", "red flag", "red flags", "red-flag", "amber flag",
+                "dd report", "due diligence report", "flag red", "flag amber", "batch reclassify"));
         // edit 刻意不收关键词：「删除 / 改成 / 替换 / 插入」几乎每句改文档的话都有，而真正常用的
         // 删改原语（锚点替换、查找替换、光标处插入）本来就在核心集里。
     }
@@ -709,7 +716,7 @@ public class ToolDisclosurePolicy {
 
     /** 同分时的固定先后：越靠前越先放回（律师日常最高频、规格最小的优先）。 */
     private static final List<String> PUTBACK_PRIORITY = List.of(
-            "task", "legal", "revision", "memory", "spreadsheet", "slides", "format", "table", "files",
+            "task", "legal", "revision", "memory", "tabular", "spreadsheet", "slides", "format", "table", "files",
             "template", "evidence", "pdf", "meeting", "plugin-tools", "version", "enterprise-data", "math",
             "litigation", "python", "plugin", "mcp");
 

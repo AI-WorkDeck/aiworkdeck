@@ -11,7 +11,7 @@
 - 权限范围 `awd:<领域>.<read|write>`：project 项目文件与数据、editor 桌面编辑器、office-addin 任务窗格、memory 用户记忆、external 外部服务、system 代码执行与扩展安装。
 - 宿主：NONE 纯后端可完成；LOWA 需桌面编辑器；OFFICE 需 Office/WPS 任务窗格。
 
-合计 303 个工具：read 95，write 200，destructive 8。
+合计 309 个工具：read 98，write 203，destructive 8。
 
 ## MCP 服务器工具（本机 `/mcp`，只读）
 
@@ -329,6 +329,12 @@
 | `review_files` | read | awd:project.read | file | NONE | 是 | — |
 | `search_project_content` | read | awd:project.read | file | NONE | 是 | `search_project` |
 | `search_project_files` | read | awd:project.read | file | NONE | 是 | `list_project_files` |
+| `tabular_batch_apply` | write | awd:project.write | tabular | NONE | 是 | — |
+| `tabular_batch_preview` | read | awd:project.read | tabular | NONE | 是 | — |
+| `tabular_batch_undo` | write | awd:project.write | tabular | NONE | 是 | — |
+| `tabular_generate_dd_report` | write | awd:project.write | tabular | NONE | 是 | — |
+| `tabular_list_tables` | read | awd:project.read | tabular | NONE | 是 | — |
+| `tabular_query_table` | read | awd:project.read | tabular | NONE | 是 | — |
 | `tag_file` | write | awd:project.write | file | NONE | 是 | — |
 | `tag_list` | read | awd:project.read | file | NONE | 是 | — |
 | `tag_remove_from_file` | write | awd:project.write | file | NONE | 是 | — |

@@ -101,7 +101,8 @@
   }
 
   // widths（可选）：每列宽度（字符数），给了的列按它，没给的按最长内容估
-  function sheetXml(rows, widths) {
+  // fills（可选）：与 rows 同维度的风险底色标记（'red' | 'amber' | 'green' | null）
+  function sheetXml(rows, widths, fills) {
     const width = rows.reduce((n, r) => Math.max(n, r.length), 0);
     const cols = Array.from({ length: width }, (_, i) => {
       const longest = rows.reduce((n, r) => Math.max(n, String(r[i] == null ? '' : r[i]).length), 0);
@@ -109,8 +110,16 @@
       const w = fixed || Math.min(60, Math.max(12, longest * 1.2));
       return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w.toFixed(1) + '" customWidth="1"/>';
     }).join('');
+    const styleOf = (r, c) => {
+      if (r === 0) return 1;
+      const f = fills && fills[r] && fills[r][c];
+      if (f === 'red') return 3;
+      if (f === 'amber') return 4;
+      if (f === 'green') return 5;
+      return 2;
+    };
     const body = rows.map((row, r) => '<row r="' + (r + 1) + '">' + row.map((v, c) =>
-      '<c r="' + colName(c) + (r + 1) + '" t="inlineStr" s="' + (r === 0 ? 1 : 2) + '"><is><t xml:space="preserve">' + xmlText(v) + '</t></is></c>').join('') + '</row>').join('');
+      '<c r="' + colName(c) + (r + 1) + '" t="inlineStr" s="' + styleOf(r, c) + '"><is><t xml:space="preserve">' + xmlText(v) + '</t></is></c>').join('') + '</row>').join('');
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
       '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
       '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
@@ -120,12 +129,18 @@
   const STYLES = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
     '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
     '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>' +
-    '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>' +
+    '<fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFFADBD8"/><bgColor indexed="64"/></patternFill></fill>' +
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFFCF3CF"/><bgColor indexed="64"/></patternFill></fill>' +
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFD5F5E3"/><bgColor indexed="64"/></patternFill></fill></fills>' +
     '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-    '<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+    '<cellXfs count="6"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
     '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>' +
-    '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs>' +
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>' +
+    '<xf numFmtId="0" fontId="0" fillId="2" borderId="0" xfId="0" applyFill="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>' +
+    '<xf numFmtId="0" fontId="0" fillId="3" borderId="0" xfId="0" applyFill="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>' +
+    '<xf numFmtId="0" fontId="0" fillId="4" borderId="0" xfId="0" applyFill="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs>' +
     '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
 
   function buildXlsx(sheets) {
@@ -145,7 +160,7 @@
         names.map((_, i) => '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>').join('') +
         '<Relationship Id="rId' + (names.length + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'],
       ['xl/styles.xml', STYLES]
-    ].concat(sheets.map((s, i) => ['xl/worksheets/sheet' + (i + 1) + '.xml', sheetXml(s.rows, s.widths)]));
+    ].concat(sheets.map((s, i) => ['xl/worksheets/sheet' + (i + 1) + '.xml', sheetXml(s.rows, s.widths, s.fills)]));
     return zip(files.map(([name, xml]) => ({ name, data: utf8(xml) })));
   }
 

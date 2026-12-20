@@ -23,7 +23,13 @@ export default {
     "office_ppt_table_set_style": "設定投影片表格格式",
     "office_ppt_read_notes": "讀取演講者備註",
     "office_ppt_write_notes": "寫入演講者備註",
-    "office_audit_structure": "審核文件結構"
+    "office_audit_structure": "審核文件結構",
+    "tabular_list_tables": "檢視審閱表清單",
+    "tabular_query_table": "查詢審閱表資料",
+    "tabular_batch_preview": "預覽批次改表",
+    "tabular_batch_apply": "執行批次改表",
+    "tabular_batch_undo": "復原批次改表",
+    "tabular_generate_dd_report": "產生 Word 盡調報告"
 },
   notApplied: {
     title: "這次修改未生效",

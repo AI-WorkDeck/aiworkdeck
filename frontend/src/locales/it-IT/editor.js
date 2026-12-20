@@ -23,7 +23,13 @@ export default {
     "office_ppt_table_set_style": "Formatta tabella della diapositiva",
     "office_ppt_read_notes": "Leggi note del relatore",
     "office_ppt_write_notes": "Scrivi note del relatore",
-    "office_audit_structure": "Verifica struttura del documento"
+    "office_audit_structure": "Verifica struttura del documento",
+    "tabular_list_tables": "Elenca tabelle di revisione",
+    "tabular_query_table": "Interroga tabella di revisione",
+    "tabular_batch_preview": "Anteprima modifica in blocco",
+    "tabular_batch_apply": "Applica modifica in blocco",
+    "tabular_batch_undo": "Annulla modifica in blocco",
+    "tabular_generate_dd_report": "Genera report DD Word"
 },
   notApplied: {
     title: "Questa modifica non è stata applicata",

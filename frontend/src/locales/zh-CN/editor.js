@@ -24,7 +24,13 @@ export default {
     "office_ppt_table_set_style": "设置幻灯片表格格式",
     "office_ppt_read_notes": "读取演讲者备注",
     "office_ppt_write_notes": "写入演讲者备注",
-    "office_audit_structure": "审计文档结构"
+    "office_audit_structure": "审计文档结构",
+    "tabular_list_tables": "查看审阅表清单",
+    "tabular_query_table": "查询审阅表数据",
+    "tabular_batch_preview": "预览批量操表",
+    "tabular_batch_apply": "执行批量操表",
+    "tabular_batch_undo": "撤销批量操表",
+    "tabular_generate_dd_report": "生成 Word 尽调报告"
 },
   notApplied: {
     title: "这次修改未生效",

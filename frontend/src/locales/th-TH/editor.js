@@ -23,7 +23,13 @@ export default {
     "office_ppt_table_set_style": "จัดรูปแบบตารางสไลด์",
     "office_ppt_read_notes": "อ่านบันทึกย่อของผู้บรรยาย",
     "office_ppt_write_notes": "เขียนบันทึกย่อของผู้บรรยาย",
-    "office_audit_structure": "ตรวจสอบโครงสร้างเอกสาร"
+    "office_audit_structure": "ตรวจสอบโครงสร้างเอกสาร",
+    "tabular_list_tables": "แสดงรายการตารางตรวจสอบ",
+    "tabular_query_table": "ค้นหาข้อมูลในตารางตรวจสอบ",
+    "tabular_batch_preview": "ดูตัวอย่างการแก้ไขแบบกลุ่ม",
+    "tabular_batch_apply": "ใช้การแก้ไขแบบกลุ่ม",
+    "tabular_batch_undo": "เลิกทำการแก้ไขแบบกลุ่ม",
+    "tabular_generate_dd_report": "สร้างรายงาน DD ไฟล์ Word"
 },
   notApplied: {
     title: "การแก้ไขนี้ไม่มีผล",

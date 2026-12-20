@@ -162,6 +162,7 @@ final class RealToolBeans {
                 ToolDiscoveryTools.class,
                 TagTools.class,
                 TaskTools.class,
+                com.checkba.service.ai.tools.TabularReviewTools.class,
                 // create_assignment（dev-board#2509）：只在桌面端（local mode）可用，评测按律师桌面端算，见 instantiate 的特例
                 com.checkba.service.ai.tools.AssignmentTools.class,
                 com.checkba.service.ai.tools.DeadlineTools.class,

@@ -23,7 +23,13 @@ export default {
     "office_ppt_table_set_style": "スライドの表の書式設定",
     "office_ppt_read_notes": "発表者ノートを読む",
     "office_ppt_write_notes": "発表者ノートを書き込む",
-    "office_audit_structure": "文書構造を検証"
+    "office_audit_structure": "文書構造を検証",
+    "tabular_list_tables": "レビュー表一覧を取得",
+    "tabular_query_table": "レビュー表を検索",
+    "tabular_batch_preview": "一括編集をプレビュー",
+    "tabular_batch_apply": "一括編集を適用",
+    "tabular_batch_undo": "一括編集を取り消し",
+    "tabular_generate_dd_report": "Word DD報告書を生成"
 },
   notApplied: {
     title: "この変更は反映されませんでした",

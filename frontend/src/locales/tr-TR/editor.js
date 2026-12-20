@@ -23,7 +23,13 @@ export default {
     "office_ppt_table_set_style": "Slayt tablosunu biçimlendir",
     "office_ppt_read_notes": "Konuşmacı notlarını oku",
     "office_ppt_write_notes": "Konuşmacı notlarını yaz",
-    "office_audit_structure": "Belge yapısını denetle"
+    "office_audit_structure": "Belge yapısını denetle",
+    "tabular_list_tables": "İnceleme tablolarını listele",
+    "tabular_query_table": "İnceleme tablosunu sorgula",
+    "tabular_batch_preview": "Toplu düzenlemeyi önizle",
+    "tabular_batch_apply": "Toplu düzenlemeyi uygula",
+    "tabular_batch_undo": "Toplu düzenlemeyi geri al",
+    "tabular_generate_dd_report": "Word DD raporu oluştur"
 },
   notApplied: {
     title: "Bu değişiklik uygulanmadı",

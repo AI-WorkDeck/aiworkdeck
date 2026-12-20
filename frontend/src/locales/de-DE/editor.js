@@ -23,7 +23,13 @@ export default {
     "office_ppt_table_set_style": "Folientabelle formatieren",
     "office_ppt_read_notes": "Sprechernotizen lesen",
     "office_ppt_write_notes": "Sprechernotizen schreiben",
-    "office_audit_structure": "Dokumentstruktur prüfen"
+    "office_audit_structure": "Dokumentstruktur prüfen",
+    "tabular_list_tables": "Prüftabellen auflisten",
+    "tabular_query_table": "Prüftabelle abfragen",
+    "tabular_batch_preview": "Stapeländerung vorschauen",
+    "tabular_batch_apply": "Stapeländerung anwenden",
+    "tabular_batch_undo": "Stapeländerung rückgängig machen",
+    "tabular_generate_dd_report": "Word-DD-Bericht erstellen"
 },
   notApplied: {
     title: "Diese Änderung wurde nicht übernommen",

@@ -61,7 +61,7 @@
             <div v-else-if="entry.type === 'text'" class="main-content" data-chat-answer>
               <template v-for="(part, pi) in legalMessageParts(bubble.content.slice(entry.start, entry.end), bubble.isStreaming, allowPlainJson)" :key="pi">
                 <LegalReferenceCard v-if="part.type === 'reference'" :reference="corroborateReference(part.reference, liveLawOutputs)" @open="openReference" />
-                <MarkdownPreview v-else :content="humanizeToolNames(stripEmoji(part.text))" :vault-links="vaultEnabled" @vault-link="openVaultNote" />
+                <MarkdownPreview v-else :content="humanizeToolNames(stripEmoji(part.text))" :vault-links="vaultEnabled" @vault-link="openVaultNote" @tabular-cell-link="openTabularCell" />
               </template>
             </div>
           </template>
@@ -360,6 +360,7 @@ const showCopy = computed(() => !!copyableText.value)
 const showSaveVault = computed(() => showCopy.value && isDesktopHost() && !isAssignmentReply.value)
 // 团队知识库引用（A3）：[[笔记名]] 渲染成链接 + 回答下方的出处条；打开由工作台提供（无工作台时不出）
 const openVaultNoteHost = inject('openVaultNote', null)
+const openTabularCellHost = inject('openTabularCell', null)
 const vaultEnabled = computed(() => isDesktopHost() && !!openVaultNoteHost)
 // 只看回答正文（时间线里的 text 段），思考过程里提到的不算出处
 // 依据文件（dev-board#2467）：只在这一轮答完后显示；多于 8 份先收起
@@ -376,6 +377,12 @@ const vaultSources = computed(() => {
 function openVaultNote(target) {
   emit('reading-interaction')
   if (openVaultNoteHost && target) openVaultNoteHost(target)
+}
+function openTabularCell(payload) {
+  emit('reading-interaction')
+  if (openTabularCellHost && payload && payload.tableId && payload.fileId && payload.colId) {
+    openTabularCellHost(payload)
+  }
 }
 const showRegenerate = computed(() => props.isLatest && !props.bubble.isStreaming && !!props.bubble.content && !isAssignmentReply.value)
 function signInForAi() {

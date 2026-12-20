@@ -23,7 +23,13 @@ export default {
     "office_ppt_table_set_style": "Format jadual slaid",
     "office_ppt_read_notes": "Baca nota pembentang",
     "office_ppt_write_notes": "Tulis nota pembentang",
-    "office_audit_structure": "Semak struktur dokumen"
+    "office_audit_structure": "Semak struktur dokumen",
+    "tabular_list_tables": "Senaraikan jadual semakan",
+    "tabular_query_table": "Semak jadual semakan",
+    "tabular_batch_preview": "Pratonton suntingan pukal",
+    "tabular_batch_apply": "Gunakan suntingan pukal",
+    "tabular_batch_undo": "Buat asal suntingan pukal",
+    "tabular_generate_dd_report": "Jana laporan DD Word"
 },
   notApplied: {
     title: "Perubahan ini tidak digunakan",

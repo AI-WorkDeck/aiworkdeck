@@ -58,7 +58,7 @@ export default {
       default: false
     }
   },
-  emits: ['vault-link'],
+  emits: ['vault-link', 'tabular-cell-link'],
   data() {
     // md 实例刻意不放在这里：放进 data() 会被 Vue 做成响应式代理，解析慢 3.7 倍以上
     // （详见 utils/markdownRenderer.js 的注释）
@@ -114,6 +114,17 @@ export default {
      */
     handleBodyClick(event) {
       if (handleRenderedLinkClick(event)) return
+      const cellLink = event.target && event.target.closest && event.target.closest('a.tabular-cell-link')
+      if (cellLink) {
+        event.preventDefault()
+        event.stopPropagation()
+        this.$emit('tabular-cell-link', {
+          tableId: cellLink.getAttribute('data-table-id') || '',
+          fileId: cellLink.getAttribute('data-file-id') || '',
+          colId: cellLink.getAttribute('data-col-id') || ''
+        })
+        return
+      }
       const vaultLink = event.target && event.target.closest && event.target.closest('a.vault-link')
       if (vaultLink) {
         event.preventDefault()
@@ -383,6 +394,27 @@ export default {
 .markdown-body :deep(th) {
   background: var(--awd-surface-2);
   font-weight: 600;
+}
+
+.markdown-body :deep(a.tabular-cell-link) {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  margin: 0 2px;
+  border-radius: var(--awd-radius-sm, 4px);
+  border: 1px solid var(--awd-border);
+  background: var(--awd-accent-soft);
+  color: var(--awd-accent-text);
+  font-size: 0.9em;
+  line-height: 1.5;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.markdown-body :deep(a.tabular-cell-link:hover) {
+  border-color: var(--awd-accent);
+  background: var(--awd-surface-2);
 }
 
 

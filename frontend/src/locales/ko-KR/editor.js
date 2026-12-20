@@ -23,7 +23,13 @@ export default {
     "office_ppt_table_set_style": "슬라이드 표 서식 지정",
     "office_ppt_read_notes": "발표자 노트 읽기",
     "office_ppt_write_notes": "발표자 노트 쓰기",
-    "office_audit_structure": "문서 구조 검토"
+    "office_audit_structure": "문서 구조 검토",
+    "tabular_list_tables": "검토표 목록 조회",
+    "tabular_query_table": "검토표 데이터 조회",
+    "tabular_batch_preview": "일괄 편집 미리보기",
+    "tabular_batch_apply": "일괄 편집 적용",
+    "tabular_batch_undo": "일괄 편집 실행 취소",
+    "tabular_generate_dd_report": "Word 실사 보고서 생성"
   },
   notApplied: {
     title: "이 변경 내용이 적용되지 않았습니다",

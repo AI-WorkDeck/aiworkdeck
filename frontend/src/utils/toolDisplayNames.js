@@ -33,7 +33,13 @@ const LOCALIZED_NAMES = {
   "office_ppt_table_set_style": "editor.officeToolNames.office_ppt_table_set_style",
   "office_ppt_read_notes": "editor.officeToolNames.office_ppt_read_notes",
   "office_ppt_write_notes": "editor.officeToolNames.office_ppt_write_notes",
-  "office_audit_structure": "editor.officeToolNames.office_audit_structure"
+  "office_audit_structure": "editor.officeToolNames.office_audit_structure",
+  "tabular_list_tables": "editor.officeToolNames.tabular_list_tables",
+  "tabular_query_table": "editor.officeToolNames.tabular_query_table",
+  "tabular_batch_preview": "editor.officeToolNames.tabular_batch_preview",
+  "tabular_batch_apply": "editor.officeToolNames.tabular_batch_apply",
+  "tabular_batch_undo": "editor.officeToolNames.tabular_batch_undo",
+  "tabular_generate_dd_report": "editor.officeToolNames.tabular_generate_dd_report"
 }
 
 const NAMES = {

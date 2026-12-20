@@ -30,12 +30,15 @@
     files: new Map(), cells: new Map(), seq: 0,
     run: null, runFiles: new Map(), runLabel: null, startedRunId: null, confirmAsked: new Set(),
     optimisticPending: null,
-    ai: { ready: true }, ui: { search: '', chip: null, filters: {}, sort: null },
+    ai: { ready: true }, ui: { search: '', chip: null, filters: {}, sort: null, nlFilter: null },
     rows: [], sel: null, panel: null, panelW: 400, editing: false, draftShort: null, editQ: null, renaming: false,
     advColOpen: false, drl: null, drlSeq: 0, grpSel: new Set(), grpManualOpen: false, grpSearch: '', grpLimit: 100,
     draftAdv: {}, optimisticToken: null,
     fileList: [], menu: null, toast: null, setup: null, passages: new Map(), justFilled: new Map(), pendingDelete: null, busy: false, fatal: null,
-    drafts: {}, rereads: new Map(), rate: null, scanSeen: new Set()
+    drafts: {}, rereads: new Map(), rate: null, scanSeen: new Set(),
+    askTab: 'ask', askBusy: false, askResult: null, askError: '',
+    batchBusy: false, batchPreview: null, batchOverride: false, lastBatch: null,
+    ddBusy: false, ddScope: 'all', ddLang: '', ddResult: null
   };
   const ctx = () => ({ files: S.files, cells: S.cells, cols: S.T ? S.T.cols : [], rows: S.T ? S.T.rows : [], rv: S.T ? S.T.rv : new Map(), run: S.run, runFiles: S.runFiles, optimisticPending: S.optimisticPending });
   const app = document.getElementById('app');
@@ -111,6 +114,13 @@
     }
     // 宿主在窗口回到前台、刷新文件时发 files.changed：有筛选时同数据变化一样不增删行、不关修改框（review-2414 #1）
     try { window.awd.events.on('files.changed', () => { loadFiles().then(() => { if (S.phase === 'grid') { if (viewFrozen()) refreshAfterData(new Set(S.rows.map((r) => r.fileId))); else { renderGridRows(); renderBanner(); if (S.panel === 'files') renderSide(); } } else if (S.phase === 'setup') render(); }); }); } catch (e) { /* 旧宿主没有事件通道 */ }
+    // 右侧 AI 助手点击格级引用 [[cell:tableId:fileId:colId|...]] 时跳回精确行列并打开出处栏（dev-board#2557）
+    try {
+      window.awd.events.on('sidebar.command', (cmd) => {
+        if (!cmd || cmd.command !== 'focus-cell') return;
+        focusCellFromCitation(cmd.tableId, cmd.fileId, cmd.colId);
+      });
+    } catch (e) { /* 旧宿主没有事件通道 */ }
   }
 
   /** 按路径分段自然排序（文件夹同组聚拢、数值序），避免后端列表顺序把同一文件夹打散成轮询穿插（film r3 #1） */
@@ -189,7 +199,8 @@
     S.cells = new Map(); S.seq = 0; S.run = null; S.runFiles = new Map(); S.runLabel = null; S.optimisticPending = null; S.passages = new Map();
     S.sel = null; S.panel = null; S.editing = false; S.editQ = null; S.menu = null; S.drl = null; S.grpSel = new Set();
     const v = S.T.view || {};
-    S.ui = { search: '', chip: null, filters: v.filters || {}, sort: v.sort || null };
+    S.ui = { search: '', chip: null, filters: v.filters || {}, sort: v.sort || null, nlFilter: null };
+    S.askResult = null; S.askError = ''; S.batchPreview = null; S.batchOverride = false; S.lastBatch = null; S.ddResult = null;
     try { await window.awd.storage.set('last:' + S.projectId, id); } catch (e) { /* KV 满了不影响 */ }
     if (!S.T.cols.length || !S.T.rows.length) { S.busy = false; return openSetup(S.T); }
     try {
@@ -474,7 +485,7 @@
   function cssEsc(s) { return String(s).replace(/["\\]/g, '\\$&'); }
   function focusGrid() { const g = $('.grid-wrap'); if (g && document.activeElement !== g && !isTyping()) g.focus({ preventScroll: true }); }
   // 轮询会重画标题行与右侧栏：正在输入的框按 id 记下草稿，重画后放回原值、焦点和光标（review-2407 #1）
-  const DRAFT_IDS = ['ed-v', 'ed-note', 'eq-name', 'eq-q', 'rename', 'nc-name', 'nc-q', 'grp-search'];
+  const DRAFT_IDS = ['ed-v', 'ed-note', 'eq-name', 'eq-q', 'rename', 'nc-name', 'nc-q', 'grp-search', 'ask-q', 'batch-q', 'dd-folder'];
   const draft = (id, fallback) => (S.drafts[id] != null ? S.drafts[id] : fallback);
   function keepFocus(box) {
     const a = document.activeElement;
@@ -504,20 +515,200 @@
   function confirmCell(advance) {
     const cc = curCell();
     if (canReview(cc) && !cc.info.locked) {
-      writeRv(M.cellKey(cc.r.fileId, cc.c.id), { state: 'confirmed', at: new Date().toISOString(), aiSeq: cc.info.cell.seq || 0, aiHash: M.answerHash(cc.info.cell), scopeSeq: cc.r.scopeSeq || 0 });
+      const prev = cc.info.rv || {};
+      const next = Object.assign({}, prev, { state: 'confirmed', at: new Date().toISOString(), aiSeq: cc.info.cell.seq || 0, aiHash: M.answerHash(cc.info.cell), scopeSeq: cc.r.scopeSeq || 0 });
+      delete next.batchValue; delete next.batchShort; delete next.batchNote;
+      writeRv(M.cellKey(cc.r.fileId, cc.c.id), next);
     }
     if (advance) move(1, 0); else renderSide();
   }
   function saveEdit() {
     const cc = curCell(); if (!cc) return;
     const note = ($('#ed-note') || {}).value || '';
+    const prev = cc.info.rv || {};
     const rv = { state: 'edited', note: note.slice(0, 2000), at: new Date().toISOString(), aiSeq: (cc.info.cell && cc.info.cell.seq) || 0, editSeq: S.seq || 0 };
+    if (prev.flag) rv.flag = prev.flag;
+    if (prev.flagReason) rv.flagReason = prev.flagReason;
     if (cc.c.type === 'yesno') rv.short = S.draftShort || (cc.info.rv && cc.info.rv.short) || defaultShort(cc);
     else rv.value = (($('#ed-v') || {}).value || '').slice(0, 2000);
     S.editing = false; S.draftShort = null;
     writeRv(M.cellKey(cc.r.fileId, cc.c.id), rv);
     renderSide();
     focusGrid();
+  }
+  /** 单独设置或清除单元格风险旗标（不改变律师确认/修改状态） */
+  function setCellFlag(flag) {
+    const cc = curCell(); if (!cc) return;
+    const k = M.cellKey(cc.r.fileId, cc.c.id);
+    const prev = S.T.rv.get(k);
+    const next = Object.assign({}, prev || {});
+    if (!flag || flag === 'none' || next.flag === flag) {
+      delete next.flag;
+      delete next.flagReason;
+    } else {
+      next.flag = flag;
+      delete next.flagReason;
+    }
+    const meaningful = next.state || next.flag || next.batchValue != null || next.batchShort != null;
+    writeRv(k, meaningful ? next : null);
+    renderSide();
+  }
+  /** 跳回并选中指定格，同时打开出处栏（供表内问答引用与右侧 AI 助手双向点击定位） */
+  async function focusCellFromCitation(tableId, fileId, colId) {
+    const fid = String(fileId || '');
+    const cid = String(colId || '');
+    if (!fid || !cid) return;
+    if (tableId && (!S.T || S.T.id !== String(tableId))) {
+      await openTable(String(tableId), true);
+    } else if (S.T && S.phase === 'grid') {
+      // 同表已打开时刷新条目层，确保右侧 AI 助手刚刚应用的批量标色/修改立即可见
+      try { await reloadEntriesOnly(); } catch (e) { /* 网络瞬断时沿用内存态 */ }
+    }
+    if (!S.T || S.phase !== 'grid') return;
+    const rowExists = S.T.rows.some((r) => !r.off && String(r.fileId) === fid);
+    const colExists = S.T.cols.some((c) => c.id === cid);
+    if (!rowExists || !colExists) {
+      toast(t('panel.ask.citeMissing'));
+      return;
+    }
+    if (!S.rows.some((r) => String(r.fileId) === fid)) {
+      S.ui.chip = null; S.ui.filters = {}; S.ui.search = ''; S.ui.nlFilter = null;
+      const si = $('#search'); if (si) si.value = '';
+      renderCount();
+      renderGridRows();
+      if (grid) grid.refreshHead();
+      toast(t('panel.ask.filterCleared'));
+    }
+    select(fid, cid, true);
+  }
+  async function reloadEntriesOnly() {
+    if (!S.T) return;
+    const loaded = await B.loadEntries(S.T.id);
+    const prevView = S.T.view;
+    S.T = M.tableFromEntries(loaded.doc, loaded.entries);
+    if (!S.T.view || !Object.keys(S.T.view).length) S.T.view = prevView || {};
+    renderGridRows();
+    renderChrome();
+  }
+  async function submitAsk() {
+    if (!S.T || S.askBusy) return;
+    const q = String((($('#ask-q') || {}).value ?? S.drafts['ask-q']) || '').trim();
+    if (!q) return;
+    if (!S.ai.ready) { toast(t('panel.err.aiUnavailable')); return; }
+    S.askBusy = true; S.askError = ''; S.drafts['ask-q'] = q;
+    renderSide();
+    try {
+      const params = { tableId: S.T.id, question: q, language: locale };
+      if (filterOn() && S.rows.length < M.activeRows(ctx()).length) params.fileIds = S.rows.map((r) => r.fileId);
+      S.askResult = await B.ask(params);
+    } catch (e) {
+      S.askError = errText(e);
+    } finally {
+      S.askBusy = false;
+      renderSide();
+    }
+  }
+  async function sendAskToAssistant() {
+    if (!S.T) return;
+    const q = String((($('#ask-q') || {}).value ?? S.drafts['ask-q']) || '').trim();
+    const prompt = q
+      ? t('panel.ask.handoffPrompt', { name: S.T.name, q })
+      : t('panel.ask.handoffDefault', { name: S.T.name });
+    try {
+      await window.awd.call('chat.send', { prompt });
+      toast(t('panel.ask.sentToChat'));
+    } catch (e) { toast(errText(e)); }
+  }
+  async function submitBatchPreview() {
+    if (!S.T || S.batchBusy) return;
+    const ins = String((($('#batch-q') || {}).value ?? S.drafts['batch-q']) || '').trim();
+    if (!ins) return;
+    if (!S.ai.ready) { toast(t('panel.err.aiUnavailable')); return; }
+    S.batchBusy = true; S.batchPreview = null; S.batchOverride = false; S.drafts['batch-q'] = ins;
+    renderSide();
+    try {
+      S.batchPreview = await B.batchPreview({ tableId: S.T.id, instruction: ins, overrideLocked: false, language: locale });
+    } catch (e) {
+      toast(errText(e));
+    } finally {
+      S.batchBusy = false;
+      renderSide();
+    }
+  }
+  async function applyBatchEdit() {
+    const pv = S.batchPreview;
+    if (!S.T || !pv || S.batchBusy) return;
+    if (pv.operation === 'filter' && pv.filter) {
+      S.ui.nlFilter = { fileIds: pv.filter.matchingFileIds || [], summary: pv.filter.summary || pv.summary || '' };
+      S.batchPreview = null;
+      renderCount(); renderGridRows(); renderSide();
+      toast(t('panel.batch.filterApplied', { n: S.rows.length }));
+      return;
+    }
+    if (!pv.previewId) return;
+    S.batchBusy = true;
+    renderSide();
+    try {
+      const res = await B.batchApply({ tableId: S.T.id, previewId: pv.previewId, overrideLocked: !!S.batchOverride });
+      S.batchPreview = null; S.batchOverride = false;
+      if (res && res.batchId) {
+        S.lastBatch = res;
+        await reloadEntriesOnly();
+        const msg = res.skippedLockedCount > 0
+          ? t('panel.batch.appliedSkipped', { n: res.appliedCells, r: res.appliedRows, s: res.skippedLockedCount })
+          : t('panel.batch.applied', { n: res.appliedCells, r: res.appliedRows });
+        toast(msg, t('panel.batch.undo'), () => undoBatchEdit(res.batchId), 10000);
+      } else {
+        toast(t('panel.batch.noneApplied'));
+      }
+    } catch (e) {
+      toast(errText(e));
+    } finally {
+      S.batchBusy = false;
+      renderSide();
+    }
+  }
+  async function undoBatchEdit(batchId) {
+    const id = batchId || (S.lastBatch && S.lastBatch.batchId);
+    if (!S.T || !id || S.batchBusy) return;
+    S.batchBusy = true;
+    renderSide();
+    try {
+      const res = await B.batchUndo({ tableId: S.T.id, batchId: id });
+      if (S.lastBatch && S.lastBatch.batchId === id) S.lastBatch = null;
+      await reloadEntriesOnly();
+      toast(t('panel.batch.undone', { n: (res.restoredEntries || 0) + (res.removedEntries || 0) }));
+    } catch (e) {
+      toast(errText(e));
+    } finally {
+      S.batchBusy = false;
+      renderSide();
+    }
+  }
+  async function submitDdReport() {
+    if (!S.T || S.ddBusy) return;
+    const scope = S.ddScope || 'all';
+    const lang = S.ddLang || (isZh() ? 'zh-CN' : 'en-US');
+    const folder = String((($('#dd-folder') || {}).value ?? S.drafts['dd-folder']) || '').trim();
+    S.ddBusy = true; S.ddResult = null;
+    renderSide();
+    try {
+      const params = { tableId: S.T.id, scope, language: lang, folderPath: folder, includeAiSummary: true };
+      if (scope === 'filtered') params.fileIds = S.rows.map((r) => r.fileId);
+      S.ddResult = await B.ddReport(params);
+      toast(t('panel.dd.saved', { f: S.ddResult.fileName }), t('panel.dd.open'), () => openGeneratedReport(S.ddResult), 9000);
+    } catch (e) {
+      toast(errText(e));
+    } finally {
+      S.ddBusy = false;
+      renderSide();
+    }
+  }
+  async function openGeneratedReport(rep) {
+    if (!rep || !rep.fileId) return;
+    try {
+      await window.awd.call('ui.openFile', { fileId: String(rep.fileId), path: rep.filePath });
+    } catch (e) { toast(errText(e)); }
   }
   function defaultShort(cc) { const s = cc.info.d && cc.info.d.short; return s === 'yes' || s === 'no' || s === 'none' ? s : 'yes'; }
 
@@ -1051,7 +1242,7 @@
     const name = base + '-' + stamp() + '.' + fmt;
     let bytes;
     if (fmt === 'xlsx') {
-      bytes = XLSX.buildXlsx([{ name: t('panel.export.sheetMain'), rows: data.main, widths: data.mainWidths }, { name: t('panel.export.sheetSrc'), rows: data.src, widths: data.srcWidths }]);
+      bytes = XLSX.buildXlsx([{ name: t('panel.export.sheetMain'), rows: data.main, widths: data.mainWidths, fills: data.mainFills }, { name: t('panel.export.sheetSrc'), rows: data.src, widths: data.srcWidths }]);
     } else {
       const c = ctx();
       bytes = DOCX.buildDocx({
@@ -1118,9 +1309,9 @@
   /** 有筛选、查找或排序时，表里的行由用户的操作决定，数据变化不增删、不挪动行（film r2 #13 / #15） */
   function viewFrozen() {
     const f = S.ui.filters || {};
-    return !!(S.ui.chip || S.ui.search || S.ui.sort || Object.keys(f).some((k) => f[k] && f[k].length));
+    return !!(S.ui.chip || S.ui.search || S.ui.sort || S.ui.nlFilter || Object.keys(f).some((k) => f[k] && f[k].length));
   }
-  const filterOn = () => { const f = S.ui.filters || {}; return !!(S.ui.chip || S.ui.search || Object.keys(f).some((k) => f[k] && f[k].length)); };
+  const filterOn = () => { const f = S.ui.filters || {}; return !!(S.ui.chip || S.ui.search || S.ui.nlFilter || Object.keys(f).some((k) => f[k] && f[k].length)); };
   function refreshAfterData(changedFiles) {
     if (S.phase !== 'grid' || !grid) return;
     const next = M.visibleRows(ctx(), S.ui, t, locale);
@@ -1350,6 +1541,7 @@
     if (st) top.append(h('span', { class: 'tr-run ' + st.cls, title: st.title, attrs: { 'aria-live': 'polite' } }, h('i', { class: 'dot' }), h('span', { text: st.text })));
     top.append(h('span', { class: 'tr-actions' },
       runBtn,
+      h('button', { class: 'btn sm' + (S.panel === 'ask' ? ' on' : ''), data: { act: 'ask' }, title: t('panel.btn.ask'), attrs: { 'aria-pressed': String(S.panel === 'ask') } }, ic('ask', 'sm'), h('span', { class: 'lbl-txt', text: t('panel.btn.ask') })),
       h('button', { class: 'btn sm' + (S.panel === 'files' || S.panel === 'add' ? ' on' : ''), data: { act: 'files' }, title: t('panel.btn.files'), attrs: { 'aria-pressed': String(S.panel === 'files') } }, ic('file', 'sm'), h('span', { class: 'lbl-txt', text: t('panel.btn.files') })),
       h('button', { class: 'btn sm' + (S.panel === 'questions' ? ' on' : ''), data: { act: 'questions' }, title: t('panel.btn.questions'), attrs: { 'aria-pressed': String(S.panel === 'questions') } }, ic('list', 'sm'), h('span', { class: 'lbl-txt', text: t('panel.btn.questions') })),
       h('button', { class: 'btn sm', data: { act: 'export' }, title: t('panel.btn.export'), attrs: { 'aria-haspopup': 'menu' } }, ic('dl', 'sm'), h('span', { class: 'lbl-txt', text: t('panel.btn.export') }))));
@@ -1399,12 +1591,28 @@
     };
     const files = ['read', 'bad', 'partial', 'failed', 'queued'].filter((k) => k === 'read' || n.fc[k]);
     const cells = ['todo', 'confirmed', 'edited', 'none', 'check'].concat(['stale', 'pending', 'nores'].filter((k) => n.cc[k]));
+    const rfKeys = M.FLAGS.filter((k) => n.rf && n.rf[k]);
+    const flagChips = rfKeys.length ? [
+      h('span', { class: 'sep' }),
+      h('span', { class: 'cg' }, rfKeys.map((k) => {
+        const on = !!(S.ui.chip && S.ui.chip.k === 'r' && S.ui.chip.v === k);
+        return h('button', { class: 'chip rf-' + k + (on ? ' on' : ''), data: { chip: 'r:' + k }, attrs: { 'aria-pressed': String(on) } },
+          h('i', { class: 'fdot ' + k }), t('panel.flag.' + k) + ' ', h('b', { text: String(n.rf[k]) }), on ? ic('x', 'sm x') : null);
+      }))
+    ] : [];
+    const nlPill = S.ui.nlFilter ? [
+      h('span', { class: 'nl-pill', title: S.ui.nlFilter.summary || '' },
+        h('span', { text: t('panel.batch.nlActive', { n: S.rows.length }) }),
+        h('button', { data: { act: 'clearNlFilter' }, title: t('panel.menu.clearFilter'), attrs: { 'aria-label': t('panel.menu.clearFilter') } }, ic('x', 'sm')))
+    ] : [];
     box.append(
       h('span', { class: 'cg' }, h('span', { class: 'total num', text: t('panel.count.files', { n: n.files }) }),
         files.map((k) => chip('f', k, n.fc[k], k === 'queued' ? queuedLbl : t('panel.fc.' + k), k === 'bad' || k === 'partial' || k === 'failed'))),
       h('span', { class: 'sep' }),
       h('span', { class: 'cg' }, h('span', { class: 'total num', text: t('panel.count.cells', { n: n.cells }) }),
         cells.map((k) => chip('c', k, n.cc[k], t('panel.cc.' + k), k === 'check'))),
+      ...flagChips,
+      ...nlPill,
       ...(S.drift ? [h('span', { class: 'drift', attrs: { role: 'status' } }, h('span', { text: t('panel.filter.changed', { n: S.drift }) }),
         h('button', { class: 'lnk', data: { act: 'refreshView' }, text: t(filterOn() ? 'panel.filter.refresh' : 'panel.filter.resort') }))] : []),
       h('span', { class: 'search-wrap' }, ic('search', 'sm'), h('input', { class: 'tr-search', attrs: { id: 'search', type: 'search', placeholder: t('panel.count.search'), 'aria-label': t('panel.count.search') }, value: S.ui.search })));
@@ -1464,7 +1672,7 @@
   function emptyWhy() {
     const ch = S.ui.chip;
     if (ch && ch.k === 'c' && ch.v === 'check') return t('panel.grid.noCheck');
-    if (ch) return t('panel.grid.noChip', { c: ch.k === 'f' ? (ch.v === 'queued' ? t(M.isActiveRun(S.run) ? 'panel.fc.queued' : 'panel.fc.toread') : t('panel.fc.' + ch.v)) : t('panel.cc.' + ch.v) });
+    if (ch) return t('panel.grid.noChip', { c: ch.k === 'f' ? (ch.v === 'queued' ? t(M.isActiveRun(S.run) ? 'panel.fc.queued' : 'panel.fc.toread') : t('panel.fc.' + ch.v)) : (ch.k === 'r' ? t('panel.flag.' + ch.v) : t('panel.cc.' + ch.v)) });
     if (S.ui.search) return t('panel.grid.noSearch', { q: S.ui.search });
     return '';
   }
@@ -1528,7 +1736,7 @@
     const info = M.cellInfo(row, col, c, t, fs);
     const k = M.cellKey(row.fileId, col.id);
     const sel = S.sel && S.sel.row === row.fileId && S.sel.col === col.id;
-    const dim = S.ui.chip && S.ui.chip.k === 'c' && S.ui.chip.v !== info.cat;
+    const dim = (S.ui.chip && S.ui.chip.k === 'c' && S.ui.chip.v !== info.cat) || (S.ui.chip && S.ui.chip.k === 'r' && S.ui.chip.v !== info.flag);
     let cls = '';
     let inner;
     if (info.kind === 'queued' && !info.old) { inner = [h('div', { class: 'v' }, h('span', { class: 't', text: '—' }))]; cls = 'c-queued'; }
@@ -1547,22 +1755,26 @@
       else if (info.cat === 'check') cls = 'c-check';
       else if (info.cat === 'none') cls = 'c-none';
     }
+    const flagCls = info.flag ? 'f-' + info.flag : '';
     const filled = S.justFilled.get(k);
     const age = filled ? performance.now() - filled : 1e9;
     const box = h('div', { class: age < 140 ? 'fill-in' : '', style: age < 140 ? { 'animation-delay': '-' + Math.round(age) + 'ms' } : null }, inner);
-    return h('td', { class: [cls, dim ? 'c-dim' : '', sel ? 'sel' : ''].filter(Boolean).join(' '), data: { cell: row.fileId + '|' + col.id } },
+    return h('td', { class: [cls, flagCls, dim ? 'c-dim' : '', sel ? 'sel' : ''].filter(Boolean).join(' '), data: { cell: row.fileId + '|' + col.id } },
       h('button', { class: 'cell', data: { cell: row.fileId + '|' + col.id }, attrs: { tabindex: '-1', 'aria-label': col.title } }, box));
   }
   function cellBody(d, col, info) {
     const mk = info.locked ? ic(info.rv.state === 'confirmed' ? 'check' : 'pen', 'mk ' + (info.rv.state === 'confirmed' ? 'ok' : 'ed')) : null;
+    const fdot = info.flag ? h('i', { class: 'fdot ' + info.flag, title: info.flagReason || t('panel.flag.' + info.flag) }) : null;
     const out = [];
     if (info.cat === 'stale') {
-      out.push(h('div', { class: 'v' }, h('span', { class: 't num', text: d.text }), h('span', { class: 'tag mute', text: t('panel.cc.stale') })));
+      out.push(h('div', { class: 'v' }, fdot, h('span', { class: 't num', text: d.text }), h('span', { class: 'tag mute', text: t('panel.cc.stale') })));
     } else if (!d.edited && (d.mismatch || (col.type === 'yesno' && d.short === 'check'))) {
-      out.push(h('div', { class: 'v' }, mk, h('span', { class: 'tag warn', text: d.mismatch ? t('panel.tag.mismatch') : t('panel.cc.check'), title: d.check || null })));
+      out.push(h('div', { class: 'v' }, fdot, mk, h('span', { class: 'tag warn', text: d.mismatch ? t('panel.tag.mismatch') : t('panel.cc.check'), title: d.check || null })));
     } else {
-      const tag = !d.edited && info.cat === 'check' ? h('span', { class: 'tag warn', text: t('panel.cc.check'), title: d.check || null }) : null;
-      out.push(h('div', { class: 'v' }, mk, h('span', { class: 't num', text: d.text }), tag));
+      const tag = !d.edited && info.cat === 'check'
+        ? h('span', { class: 'tag warn', text: t('panel.cc.check'), title: d.check || null })
+        : (d.batchEdited ? h('span', { class: 'tag mute', text: t('panel.tag.reclassified') }) : null);
+      out.push(h('div', { class: 'v' }, fdot, mk, h('span', { class: 't num', text: d.text }), tag));
     }
     if (d.why) out.push(h('div', { class: 'why', text: d.why }));
     return out;
@@ -1582,6 +1794,8 @@
     if (!S.panel) { renderSide.last = null; return; }
     let parts;
     if (S.panel === 'cell') parts = sideCell();
+    else if (S.panel === 'ask') parts = sideAsk();
+    else if (S.panel === 'ddReport') parts = sideDdReport();
     else if (S.panel === 'questions') parts = sideQuestions();
     else if (S.panel === 'drl') parts = sideDrl();
     else if (S.panel === 'files') parts = sideFiles();
@@ -1671,6 +1885,13 @@
       if (why) body.push(h('div', { class: 'ans-why', text: why }));
       if (info.cat === 'check' && d.check) body.push(h('div', { class: 'ans-why ans-check', text: d.check }));
       if (d.edited && cell) body.push(h('div', { class: 'ans-edit-was', text: t('panel.side.aiWas', { v: M.display(cell, c, null, t).text || '—' }) }));
+      if (d.batchEdited && cell) body.push(h('div', { class: 'ans-edit-was', text: t('panel.side.aiWas', { v: M.display(cell, c, null, t).text || '—' }) }));
+      // 风险旗标快捷行（红/黄/绿/清除）
+      body.push(h('div', { class: 'flag-row' },
+        M.FLAGS.map((fk) => h('button', { class: 'flag-btn ' + fk + (info.flag === fk ? ' on' : ''), data: { setflag: fk }, attrs: { 'aria-pressed': String(info.flag === fk) } },
+          h('i', { class: 'fdot ' + fk }), t('panel.flag.' + fk))),
+        info.flag ? h('button', { class: 'btn xs ghost', data: { setflag: 'none' }, text: t('panel.flag.clear') }) : null));
+      if (info.flagReason) body.push(h('div', { class: 'flag-note', text: info.flagReason }));
       if (S.editing) body.push(editBox(cc));
       const quotes = (cell && cell.quotes) || [];
       const old = M.oldQuotes(cell);
@@ -1687,7 +1908,7 @@
         if (cell && info.rv && info.rv.state === 'confirmed') foot.push(h('button', { class: 'btn sm', data: { act: 'unconfirm' } }, bl(t('panel.btn.unconfirm'))));
         else if (cell && !(info.rv && info.rv.state === 'edited')) foot.push(h('button', { class: 'btn sm primary', data: { act: 'confirm' } }, ic('check', 'sm'), bl(t('panel.btn.confirm')), h('kbd', { text: 'Enter' })));
         foot.push(h('button', { class: 'btn sm', data: { act: 'edit' } }, bl(t('panel.btn.edit')), h('kbd', { text: 'E' })));
-        if (info.rv && info.rv.state === 'edited' && cell) foot.push(h('button', { class: 'btn sm ghost', data: { act: 'restore' } }, bl(t('panel.btn.restore'))));
+        if (info.rv && (info.rv.state === 'edited' || info.batchEdited) && cell) foot.push(h('button', { class: 'btn sm ghost', data: { act: 'restore' } }, bl(t('panel.btn.restore'))));
         if (!info.locked) foot.push(h('button', { class: 'btn sm ghost', data: { act: 'rerunCell' }, title: 'R', disabled: !S.ai.ready || busy }, ic('redo', 'sm'), bl(t('panel.btn.rerunCell'))));
         foot.push(h('span', { class: 'grow' }), h('button', { class: 'icon-btn', data: { act: 'cellMore' }, title: t('panel.side.more'), attrs: { 'aria-label': t('panel.side.more'), 'aria-haspopup': 'menu' } }, ic('dots')));
       }
@@ -1851,6 +2072,161 @@
       h('button', { class: 'btn sm primary', data: { act: 'drlApply' }, disabled: !checked || drl.loading }, bl(t('panel.drl.apply', { n: checked })))
     ];
     return { head, body: [drlContent(false)], foot, label: t('panel.drl.title') };
+  }
+
+  function appendInlineWithCites(parent, str) {
+    const RE = /\[\[cell:([A-Za-z0-9._-]{1,64}):(\d{1,20}):([A-Za-z0-9._-]{1,64})(?:\|([^\]\r\n]{1,240}))?\]\]|\*\*([^*\r\n]{1,200})\*\*/g;
+    let last = 0; let m;
+    while ((m = RE.exec(str)) !== null) {
+      if (m.index > last) parent.append(str.slice(last, m.index));
+      if (m[1]) {
+        const label = (m[4] || (m[2] + ' · ' + m[3])).trim();
+        parent.append(h('button', { class: 'cite-pill', data: { cite: m[1] + '|' + m[2] + '|' + m[3] }, title: t('panel.ask.citeJump'), text: label }));
+      } else if (m[5]) {
+        parent.append(h('strong', { text: m[5] }));
+      }
+      last = m.index + m[0].length;
+    }
+    if (last < str.length) parent.append(str.slice(last));
+  }
+
+  function renderCitedAnswer(text) {
+    const out = [];
+    String(text || '').split(/\n{2,}/).forEach((para) => {
+      const trimmed = para.trim();
+      if (!trimmed) return;
+      const isQuote = trimmed.startsWith('>');
+      const clean = trimmed
+        .split('\n')
+        .map((ln) => ln.replace(/^#{1,4}\s+/, '').replace(/^>\s?/, ''))
+        .join('\n');
+      const p = h('p', { class: isQuote ? 'ask-para ask-note' : 'ask-para' });
+      appendInlineWithCites(p, clean);
+      out.push(p);
+    });
+    return out;
+  }
+
+  function sideAsk() {
+    const tab = S.askTab === 'batch' ? 'batch' : 'ask';
+    const head = [h('div', { class: 'tt' }, h('h3', { text: t('panel.ask.title') }), h('p', { text: S.T.name })), closeBtn()];
+    const body = [];
+    const foot = [];
+    body.push(h('div', { class: 'ask-tabs', attrs: { role: 'tablist' } },
+      h('button', { class: tab === 'ask' ? 'on' : '', data: { asktab: 'ask' }, attrs: { role: 'tab', 'aria-selected': String(tab === 'ask') }, text: t('panel.ask.tabAsk') }),
+      h('button', { class: tab === 'batch' ? 'on' : '', data: { asktab: 'batch' }, attrs: { role: 'tab', 'aria-selected': String(tab === 'batch') }, text: t('panel.ask.tabBatch') })));
+
+    if (tab === 'ask') {
+      const ta = h('textarea', { class: 'inp', attrs: { id: 'ask-q', rows: '3', maxlength: '4000', placeholder: t('panel.ask.placeholder'), 'aria-label': t('panel.ask.tabAsk') } });
+      ta.value = draft('ask-q', '');
+      const starters = [t('panel.ask.ex1'), t('panel.ask.ex2')];
+      body.push(h('div', { class: 'ask-form' },
+        ta,
+        h('div', { class: 'ask-starters' }, starters.map((s) => h('button', { class: 'starter', data: { fillask: s }, text: s }))),
+        h('div', { class: 'ask-act-row' },
+          h('button', { class: 'btn sm primary', data: { act: 'askRun' }, disabled: S.askBusy || !S.ai.ready }, ic('ask', 'sm'), S.askBusy ? t('panel.ask.thinking') : t('panel.ask.send')),
+          h('button', { class: 'btn sm ghost', data: { act: 'askHandoff' }, disabled: S.askBusy, text: t('panel.ask.toAssistant') }))));
+      if (S.askBusy) body.push(h('div', { class: 'ask-res' }, h('span', { class: 'skel' }), h('span', { class: 'skel' })));
+      else if (S.askError) body.push(h('div', { class: 'ask-res' }, h('div', { class: 'row-msg-side err', text: S.askError })));
+      else if (S.askResult) {
+        const res = S.askResult;
+        const cov = res.coverage || {};
+        const unread = (cov.unreadableFiles || 0) + (cov.failedFiles || 0) + (cov.missingFiles || 0) + (cov.queuedFiles || 0);
+        body.push(h('div', { class: 'ask-res' },
+          h('div', { class: 'ask-cov', text: t('panel.ask.coverage', { r: cov.readableFiles || 0, n: cov.totalFiles || 0, u: unread }) }),
+          renderCitedAnswer(res.answer || '')));
+      }
+    } else {
+      if (S.lastBatch && S.lastBatch.batchId) {
+        body.push(h('div', { class: 'batch-undo-bar' },
+          h('span', { text: t('panel.batch.lastDone', { n: S.lastBatch.appliedCells }) }),
+          h('button', { class: 'btn xs', data: { act: 'batchUndo' }, disabled: S.batchBusy }, ic('undo', 'sm'), t('panel.batch.undo'))));
+      }
+      const ta = h('textarea', { class: 'inp', attrs: { id: 'batch-q', rows: '3', maxlength: '2000', placeholder: t('panel.batch.placeholder'), 'aria-label': t('panel.ask.tabBatch') } });
+      ta.value = draft('batch-q', '');
+      const exs = [t('panel.batch.ex1'), t('panel.batch.ex2'), t('panel.batch.ex3')];
+      body.push(h('div', { class: 'ask-form' },
+        ta,
+        h('div', { class: 'ask-starters' }, exs.map((s) => h('button', { class: 'starter', data: { fillbatch: s }, text: s }))),
+        h('div', { class: 'ask-act-row' },
+          h('button', { class: 'btn sm primary', data: { act: 'batchPreview' }, disabled: S.batchBusy || !S.ai.ready }, ic('flag', 'sm'), S.batchBusy ? t('panel.batch.previewing') : t('panel.batch.preview')))));
+      if (S.batchBusy && !S.batchPreview) body.push(h('div', { class: 'batch-box' }, h('span', { class: 'skel' }), h('span', { class: 'skel' })));
+      if (S.batchPreview) {
+        const pv = S.batchPreview;
+        if (pv.operation === 'filter' && pv.filter) {
+          body.push(h('div', { class: 'batch-box' },
+            h('div', { class: 'batch-stat', text: t('panel.batch.filterPreview', { n: (pv.filter.matchingFileIds || []).length }) }),
+            pv.summary ? h('div', { class: 'ans-why', text: pv.summary }) : null,
+            h('div', { class: 'ask-act-row' },
+              h('button', { class: 'btn sm primary', data: { act: 'batchApply' }, text: t('panel.batch.applyFilter') }),
+              h('button', { class: 'btn sm', data: { act: 'batchClear' }, text: t('panel.btn.cancel') }))));
+        } else {
+          const totalIfOverride = (pv.affectedCells || 0) + (pv.skippedLockedCount || 0);
+          const willUpdate = S.batchOverride ? totalIfOverride : (pv.affectedCells || 0);
+          const chk = h('input', { attrs: { type: 'checkbox' }, data: { batchoverride: '1' } });
+          chk.checked = !!S.batchOverride;
+          const samples = (pv.changes || []).slice(0, 12);
+          const lockedSamples = (pv.skippedLockedSamples || []).slice(0, 6);
+          body.push(h('div', { class: 'batch-box' },
+            h('div', { class: 'batch-stat', text: t('panel.batch.willUpdate', { n: willUpdate, r: pv.affectedRows || 0 }) }),
+            pv.summary ? h('div', { class: 'ans-why', text: pv.summary }) : null,
+            pv.skippedLockedCount > 0 ? h('div', { class: 'batch-skip', text: t('panel.batch.skippedLocked', { n: pv.skippedLockedCount }) }) : null,
+            pv.skippedLockedCount > 0 ? h('label', { class: 'batch-chk' }, chk, h('span', { text: t('panel.batch.overrideOptIn') })) : null,
+            pv.skippedLockedCount > 0 && lockedSamples.length ? h('div', { class: 'batch-list' }, lockedSamples.map((ch) =>
+              h('div', { class: 'batch-item' },
+                h('b', { text: ch.fileName + ' · ' + ch.colTitle }), ' ',
+                h('span', { text: pv.operation === 'flag' ? t('panel.flag.' + (ch.afterFlag || 'none')) : (ch.beforeValue || '—') + ' → ' + ch.afterValue })))) : null,
+            samples.length ? h('div', { class: 'batch-list' }, samples.map((ch) =>
+              h('div', { class: 'batch-item' },
+                h('b', { text: ch.fileName + ' · ' + ch.colTitle }), ' ',
+                h('span', { text: pv.operation === 'flag' ? t('panel.flag.' + (ch.afterFlag || 'none')) + (ch.reason ? ' — ' + ch.reason : '') : (ch.beforeValue || '—') + ' → ' + ch.afterValue })))) : null,
+            h('div', { class: 'ask-act-row' },
+              h('button', { class: 'btn sm primary', data: { act: 'batchApply' }, disabled: S.batchBusy || willUpdate <= 0, text: S.batchBusy ? t('panel.batch.applying') : t('panel.batch.apply') }),
+              h('button', { class: 'btn sm', data: { act: 'batchClear' }, disabled: S.batchBusy, text: t('panel.btn.cancel') }))));
+        }
+      }
+    }
+    return { head, body, foot, label: t('panel.ask.title') };
+  }
+
+  function sideDdReport() {
+    const head = [h('div', { class: 'tt' }, h('h3', { text: t('panel.dd.title') }), h('p', { text: S.T.name })), closeBtn()];
+    const hasFilter = S.rows.length !== M.activeRows(ctx()).length;
+    const scope = S.ddScope || 'all';
+    const lang = S.ddLang || (isZh() ? 'zh-CN' : 'en-US');
+    const folderInp = h('input', { class: 'inp', attrs: { id: 'dd-folder', maxlength: '60', placeholder: t('panel.dd.folder'), 'aria-label': t('panel.dd.folder') }, value: draft('dd-folder', '') });
+    const scopes = [
+      ['all', t('panel.dd.scopeAll')],
+      ['red_flags', t('panel.dd.scopeFlags')]
+    ];
+    if (hasFilter) scopes.push(['filtered', t('panel.dd.scopeFiltered', { n: S.rows.length })]);
+    const body = [
+      h('div', { class: 'dd-form' },
+        h('div', { class: 'dd-field' },
+          h('span', { class: 'lbl', text: t('panel.dd.scope') }),
+          h('div', { class: 'seg', attrs: { role: 'radiogroup' } }, scopes.map(([k, lbl]) =>
+            h('button', { class: scope === k ? 'on' : '', data: { ddscope: k }, attrs: { role: 'radio', 'aria-checked': String(scope === k) }, text: lbl })))),
+        h('div', { class: 'dd-field' },
+          h('span', { class: 'lbl', text: t('panel.dd.language') }),
+          h('div', { class: 'seg', attrs: { role: 'radiogroup' } }, [
+            ['zh-CN', t('panel.dd.langZh')],
+            ['en-US', t('panel.dd.langEn')]
+          ].map(([k, lbl]) =>
+            h('button', { class: lang === k ? 'on' : '', data: { ddlang: k }, attrs: { role: 'radio', 'aria-checked': String(lang === k) }, text: lbl })))),
+        h('div', { class: 'dd-field' },
+          h('span', { class: 'lbl', text: t('panel.dd.folder') }),
+          folderInp),
+        S.ddBusy ? h('div', null, h('span', { class: 'skel' }), h('span', { class: 'skel' })) : null,
+        S.ddResult ? h('div', { class: 'dd-done' },
+          h('div', { text: t('panel.dd.doneSummary', { path: S.ddResult.filePath, n: S.ddResult.includedFiles, r: S.ddResult.redFlagCount, u: S.ddResult.unreadableCount }) }),
+          h('div', { class: 'ask-act-row' },
+            h('button', { class: 'btn sm primary', data: { act: 'ddOpen' }, text: t('panel.dd.open') }))) : null)
+    ];
+    const foot = [
+      h('button', { class: 'btn sm primary', data: { act: 'ddGenerate' }, disabled: S.ddBusy }, ic('dl', 'sm'), S.ddBusy ? t('panel.dd.generating') : t('panel.dd.generate')),
+      h('button', { class: 'btn sm', data: { act: 'closeSide' }, text: t('panel.btn.cancel') })
+    ];
+    return { head, body, foot, label: t('panel.dd.title') };
   }
 
   function sideQuestions() {
@@ -2188,6 +2564,7 @@
         mi({ class: 'mi danger', data: { m: 'del' } }, t('panel.menu.delete')));
     } else if (m.type === 'export') {
       const vis = S.rows.length; const all = M.activeRows(ctx()).length;
+      items.push(mi({ data: { m: 'ddReport' } }, t('panel.dd.menuItem')), h('hr'));
       items.push(mi({ data: { m: 'ex', f: 'xlsx' } }, t('panel.export.xlsx')), mi({ data: { m: 'ex', f: 'docx' } }, t('panel.export.docx')));
       // 单位写明：导出的是文件（行），筛选用的是格子计数时一并写出格子数（film r2 #17）
       const ch = S.ui.chip && S.ui.chip.k === 'c' ? S.ui.chip.v : null;
@@ -2286,7 +2663,24 @@
       if (idx >= 0 && idx < S.drl.items.length) S.drl.items.splice(idx, 1);
       return S.drl.inSetup ? renderSetup() : renderSide();
     }
+    if (d.setflag) return setCellFlag(d.setflag);
+    if (d.cite) { const [tid, fid, cid] = d.cite.split('|'); return focusCellFromCitation(tid, fid, cid); }
+    if (d.asktab) { S.askTab = d.asktab; return renderSide(); }
+    if (d.fillask) { S.drafts['ask-q'] = d.fillask; const ta = $('#ask-q'); if (ta) ta.value = d.fillask; return submitAsk(); }
+    if (d.fillbatch) { S.drafts['batch-q'] = d.fillbatch; const ta = $('#batch-q'); if (ta) ta.value = d.fillbatch; return renderSide(); }
+    if (d.ddscope) { S.ddScope = d.ddscope; return renderSide(); }
+    if (d.ddlang) { S.ddLang = d.ddlang; return renderSide(); }
     switch (d.act) {
+      case 'ask': S.panel = S.panel === 'ask' ? null : 'ask'; renderTop(); return renderSide();
+      case 'askRun': return submitAsk();
+      case 'askHandoff': return sendAskToAssistant();
+      case 'batchPreview': return submitBatchPreview();
+      case 'batchApply': return applyBatchEdit();
+      case 'batchUndo': return undoBatchEdit();
+      case 'batchClear': S.batchPreview = null; S.batchOverride = false; return renderSide();
+      case 'clearNlFilter': S.ui.nlFilter = null; renderCount(); renderGridRows(); return;
+      case 'ddGenerate': return submitDdReport();
+      case 'ddOpen': return openGeneratedReport(S.ddResult);
       case 'tables': return S.menu && S.menu.type === 'tables' ? closeMenu() : openMenu('tables', '[data-act="tables"]');
       case 'export': return S.menu && S.menu.type === 'export' ? closeMenu() : openMenu('export', '[data-act="export"]', { alignEnd: true });
       case 'cellMore': return S.menu && S.menu.type === 'cellMore' ? closeMenu() : openMenu('cellMore', '[data-act="cellMore"]', { alignEnd: true });
@@ -2296,7 +2690,17 @@
       case 'prevRow': return move(-1, 0);
       case 'nextRow': return move(1, 0);
       case 'confirm': return confirmCell(true);
-      case 'unconfirm': case 'restore': { const cc = curCell(); if (cc) writeRv(M.cellKey(cc.r.fileId, cc.c.id), null); return renderSide(); }
+      case 'unconfirm': case 'restore': {
+        const cc = curCell();
+        if (cc) {
+          const prev = cc.info.rv || {};
+          const next = Object.assign({}, prev);
+          delete next.state; delete next.short; delete next.value; delete next.note; delete next.aiHash;
+          delete next.batchValue; delete next.batchShort; delete next.batchNote;
+          writeRv(M.cellKey(cc.r.fileId, cc.c.id), next.flag ? next : null);
+        }
+        return renderSide();
+      }
       case 'edit': S.editing = true; S.drafts = {}; S.focusAfter = '#ed-v, #ed-note'; return renderSide();
       case 'cancelEdit': S.editing = false; S.draftShort = null; renderSide(); return focusGrid();
       case 'saveEdit': return saveEdit();
@@ -2335,7 +2739,7 @@
       case 'addRun': return addFiles([...(S.addSel || [])]);
       case 'openOcr': return openOcrSettings();
       case 'refreshView': renderGridRows(); renderCount(); return;
-      case 'clearFilters': S.ui.chip = null; S.ui.filters = {}; S.ui.search = ''; saveView(); renderCount(); renderGridRows(); grid && grid.refreshHead(); return;
+      case 'clearFilters': S.ui.chip = null; S.ui.filters = {}; S.ui.search = ''; S.ui.nlFilter = null; saveView(); renderCount(); renderGridRows(); grid && grid.refreshHead(); return;
       case 'startRun': return runFromSetup(false);
       case 'startDryRun': return runFromSetup(true);
       case 'setupCancel': { const prev = S.setup && S.setup.prev; resetEst(true); S.setup = null; S.drl = null; return openTable(prev); }
@@ -2391,6 +2795,7 @@
     if (d.m === 'dryRunCol') { closeMenu(); return rerunCol(m.col, true); }
     if (d.m === 'move') { closeMenu(); return moveCol(m.col, +d.d); }
     if (d.m === 'del') { closeMenu(); return delCol(m.col); }
+    if (d.m === 'ddReport') { closeMenu(); S.panel = 'ddReport'; S.ddResult = null; S.ddLang = S.ddLang || (isZh() ? 'zh-CN' : 'en-US'); renderTop(); return renderSide(); }
     if (d.m === 'ex') { closeMenu(); return exportAs(d.f, !!d.filtered); }
     if (d.m === 'table') { closeMenu(); if (!S.T || d.id !== S.T.id) openTable(d.id).catch((e) => toast(errText(e))); return; }
     if (d.m === 'newTable') { closeMenu(); return openSetup(null); }
@@ -2422,6 +2827,7 @@
     if (d.drltype != null && S.drl) { const item = S.drl.items[+d.drltype]; if (item) item.type = el.value; return; }
     if (el.id === 'drl-upload' && el.files && el.files[0]) { const f = el.files[0]; el.value = ''; return drlParseLocalFile(f); }
     if (d.addfile != null) { if (el.checked) S.addSel.add(d.addfile); else S.addSel.delete(d.addfile); return renderSide(); }
+    if (d.batchoverride != null) { S.batchOverride = !!el.checked; return renderSide(); }
     if (d.sall != null) { S.setup.sel = el.checked ? new Set(S.fileList.map((f) => f.id)) : new Set(); return renderSetup(); }
     if (d.sgroup != null) {
       setupGroups().forEach(([g, ids]) => { if (g === d.sgroup) ids.forEach((id) => { if (el.checked) S.setup.sel.add(id); else S.setup.sel.delete(id); }); });
@@ -2456,6 +2862,8 @@
     }
     if (e.target.id === 'rename' && e.key === 'Enter') { e.preventDefault(); return renameTable(e.target.value); }
     if (S.editing && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); return saveEdit(); }
+    if (e.target.id === 'ask-q' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); return submitAsk(); }
+    if (e.target.id === 'batch-q' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); return submitBatchPreview(); }
     if (typing || S.phase !== 'grid' || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.target.closest && e.target.closest('#menu')) return;
     const k = e.key;
