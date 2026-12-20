@@ -414,7 +414,7 @@ public class TabularTableReaderService {
             return "pending";
         }
         if ("not_read".equals(basis)) return "nores";
-        if (ExtractionCell.STALE_PROMPT.equals(ec.getStatus())) return "stale";
+        if (ExtractionCell.STALE_PROMPT.equals(ec.getStatus()) || "stale_playbook".equals(ec.getStatus())) return "stale";
         if (needsCheck) return "check";
         if ("silent".equals(basis)) return "none";
         return "todo";

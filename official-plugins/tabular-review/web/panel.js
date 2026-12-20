@@ -2072,7 +2072,7 @@
       for (const r of c.rows) {
         if (r.off) continue;
         const cell = c.cells.get(M.cellKey(r.fileId, col.id));
-        if (cell && cell.basis !== 'not_read' && (cell.status === 'stale_prompt' || cell.status === 'stale_playbook' || (cell.promptHash && cell.promptHash !== h0)) && !M.isLocked(c.rv.get(M.cellKey(r.fileId, col.id)))) { out.add(col.id); break; }
+        if (cell && cell.basis !== 'not_read' && (cell.status === 'stale_prompt' || cell.status === 'stale_playbook' || (cell.promptHash && cell.promptHash !== h0)) && !M.cellInfo(r, col, c, t).locked) { out.add(col.id); break; }
       }
     });
     return out;

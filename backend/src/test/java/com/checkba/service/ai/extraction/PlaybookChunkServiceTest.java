@@ -6,6 +6,18 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PlaybookChunkServiceTest {
+    @Test void lateChineseRuleMatchesQueryBigramsWithoutProhibitionKeywords() {
+        String critical = "第42条 通知安排\n解除合同的通知期限为六十个工作日，自书面通知送达当日起计算。\n";
+        String filler = "一般背景资料供参考。\n".repeat(4000);
+        String text = filler + critical + filler;
+        assertTrue(text.indexOf(critical) > 35000);
+        var selected = PlaybookChunkService.select(text, "合同解除通知期限是什么", 30000);
+        assertTrue(selected.text().contains(critical));
+        var section = PlaybookChunkService.sections(text).stream()
+                .filter(s -> s.text().contains(critical)).findFirst().orElseThrow();
+        assertTrue(selected.sectionsRead().contains(section.index()));
+        assertTrue(selected.charsRead() < selected.charsTotal());
+    }
     @Test void maximumDocumentStillFitsPromptBudgetAndReadsAtLeastOneSection() {
         String text = ("General rule outline with a deliberately long heading.\n".repeat(40000))
                 .substring(0, PlaybookChunkService.MAX_DOCUMENT_CHARS);

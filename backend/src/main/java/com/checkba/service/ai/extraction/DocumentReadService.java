@@ -127,6 +127,9 @@ public class DocumentReadService {
     /** allowOcr=false：只取文字层，扫描件记 no_text_layer，从不上传识别（开跑前的预估用）。 */
     private Result read(ProjectFile file, String runLanguage, boolean allowOcr) {
         String ext = ext(file.getName());
+        if (runLanguage == null && IMAGES.contains(ext)) {
+            return Result.fail(UNSUPPORTED, LangText.of("图片，未逐张识别（需要时请单独打开识别）", "image, not recognised in a batch review (open it to recognise)"));
+        }
         if (!READABLE.contains(ext) && !IMAGES.contains(ext)) {
             return Result.fail(UNSUPPORTED, LangText.of("这种格式读不出正文（." + ext + "）", "no readable text in this format (." + ext + ")"));
         }
@@ -142,7 +145,8 @@ public class DocumentReadService {
                     text = excel(file).text();
                 } else text = allowOcr ? textExtractor.extractText(file) : textExtractor.extractTextWithoutOcr(file);
             } catch (java.io.IOException e) {
-                if (allowOcr || e instanceof EmailDocumentParser.LimitException || e instanceof ProjectFileService.FileReadLimitException || encryptedDocument(e) || e.getCause() != null) throw e;
+                if (allowOcr || "eml".equals(ext) || "msg".equals(ext) || e instanceof EmailDocumentParser.LimitException
+                        || e instanceof ProjectFileService.FileReadLimitException || encryptedDocument(e) || e.getCause() != null) throw e;
                 // 不识别的入口对扫描件给的是一句话的 IOException：预估里按没读处理
                 return Result.fail(NO_TEXT_LAYER, LangText.of("扫描件，预估时不识别", "scanned file; not recognised for an estimate"));
             }
@@ -376,6 +380,7 @@ public class DocumentReadService {
     static boolean encryptedDocument(Throwable e) {
         for (Throwable t = e; t != null; t = t.getCause()) {
             if (t instanceof org.apache.tika.exception.EncryptedDocumentException
+                    || t instanceof org.apache.poi.EncryptedDocumentException
                     || (t.getMessage() != null && t.getMessage().contains("EncryptedDocument"))) return true;
         }
         return false;
@@ -385,6 +390,7 @@ public class DocumentReadService {
     static boolean encrypted(Throwable e) {
         for (Throwable t = e; t != null; t = t.getCause()) {
             if (t instanceof org.apache.tika.exception.EncryptedDocumentException
+                    || t instanceof org.apache.poi.EncryptedDocumentException
                     || t instanceof org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException
                     || (t.getMessage() != null && t.getMessage().contains("EncryptedDocument"))) return true;
         }

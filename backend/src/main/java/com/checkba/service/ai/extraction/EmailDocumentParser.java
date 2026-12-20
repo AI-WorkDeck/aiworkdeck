@@ -7,6 +7,7 @@ import jakarta.mail.Part;
 import jakarta.mail.Session;
 import jakarta.mail.internet.ContentType;
 import jakarta.mail.internet.MimeMessage;
+import jakarta.mail.internet.MimeUtility;
 import org.apache.poi.hsmf.MAPIMessage;
 import org.jsoup.Jsoup;
 
@@ -49,6 +50,7 @@ public final class EmailDocumentParser {
     private static String part(Part part, int depth, Budget budget) throws Exception {
         if (depth > MAX_DEPTH || ++budget.parts > MAX_PARTS) throw new LimitException();
         String filename = part.getFileName();
+        if (filename != null) filename = MimeUtility.decodeText(filename);
         if (filename != null || Part.ATTACHMENT.equalsIgnoreCase(part.getDisposition())
                 || part.isMimeType("message/*")
                 || (!part.isMimeType("multipart/*") && !part.isMimeType("text/plain") && !part.isMimeType("text/html"))) {
@@ -88,11 +90,22 @@ public final class EmailDocumentParser {
         if (content.length > MAX_TEXT) throw new LimitException();
         budget.consume(content.length);
         String charset = new ContentType(part.getContentType()).getParameter("charset");
-        String text = new String(content, charset == null ? StandardCharsets.US_ASCII : Charset.forName(charset));
+        String text = new String(content, bodyCharset(charset));
         String body = part.isMimeType("text/html") ? htmlText(text) : text;
         budget.textChars += body.length();
         if (budget.textChars > MAX_TEXT) throw new LimitException();
         return body;
+    }
+
+    private static Charset bodyCharset(String name) {
+        if (name == null || name.isBlank()) return StandardCharsets.UTF_8;
+        String javaName = MimeUtility.javaCharset(name.trim());
+        if ("gb2312".equalsIgnoreCase(javaName) || "gbk".equalsIgnoreCase(javaName)) javaName = "GB18030";
+        try {
+            return Charset.forName(javaName);
+        } catch (java.nio.charset.IllegalCharsetNameException | java.nio.charset.UnsupportedCharsetException e) {
+            return StandardCharsets.UTF_8;
+        }
     }
 
     private static String msg(byte[] bytes) throws Exception {

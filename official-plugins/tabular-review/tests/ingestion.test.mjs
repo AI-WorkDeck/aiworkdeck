@@ -13,6 +13,7 @@ test('工作簿出处显示精确地址与公式，标准文件变化事件刷�
     looked: { playbook: { charsRead: 20000, charsTotal: 40000 } }
   }) })
   await runAll(host, cols, [files[0]])
+  await host.call('docs.patch', { id: host.tableId, set: { 'rv:21:amount': { state: 'confirmed' } } })
   const p = await openPanel(host)
   t.after(() => p.close())
   p.cell('21', 'amount').querySelector('button').click()
@@ -27,4 +28,5 @@ test('工作簿出处显示精确地址与公式，标准文件变化事件刷�
   await tick(50)
   assert.ok(host.calls('extract.results').length > before)
   assert.equal(p.state().cells.get('21:amount').status, 'stale_playbook')
+  assert.ok(p.q('.th-stale'), 'A stale playbook must expose rerun even for a previously confirmed cell')
 })

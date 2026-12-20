@@ -12,6 +12,7 @@ public final class PlaybookChunkService {
     public static final int MAX_DOCUMENT_CHARS = 2_000_000;
     private static final int CHUNK = 4000;
     private static final Pattern PROHIBITION = Pattern.compile("不得|禁止|严禁|不可|must not|shall not|prohibit|never", Pattern.CASE_INSENSITIVE);
+    private static final Pattern CJK = Pattern.compile("[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}\\p{IsHangul}]+");
     private static final Pattern HEADING = Pattern.compile("(?m)^(?:#{1,6}\\s+|第[^\\r\\n]{1,20}条|(?:Article|Section|Clause)\\s+\\d+|\\d+(?:\\.\\d+)*[.)、]\\s*).{0,80}", Pattern.CASE_INSENSITIVE);
     public record Section(int index, int start, int end, String heading, String text) {}
     public record Selection(String text, int charsRead, int charsTotal, List<Integer> sectionsRead, int sectionsTotal) {}
@@ -49,10 +50,18 @@ public final class PlaybookChunkService {
         StringBuilder outline = new StringBuilder("Full section/chunk index (heading or opening text; character ranges are zero-based):\n");
         for (Section s : all) outline.append(s.index()).append(" [").append(s.start()).append('-').append(s.end())
                 .append("] ").append(s.heading()).append('\n');
-        List<String> terms = Arrays.stream(query.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}]+"))
-                .filter(s -> s.length() >= 2).distinct().toList();
+        Set<String> terms = new LinkedHashSet<>();
+        Arrays.stream(query.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}]+"))
+                .filter(s -> s.length() >= 2).forEach(terms::add);
+        var cjk = CJK.matcher(query);
+        while (cjk.find()) {
+            int[] points = cjk.group().codePoints().toArray();
+            for (int i = 0; i + 1 < points.length; i++) terms.add(new String(points, i, 2));
+        }
         List<Section> ranked = new ArrayList<>(all);
-        ranked.sort(Comparator.<Section>comparingInt(s -> score(s.text(), terms)).reversed().thenComparingInt(Section::index));
+        Map<Integer, Integer> scores = new HashMap<>();
+        for (Section section : all) scores.put(section.index(), score(section.text(), terms));
+        ranked.sort(Comparator.<Section>comparingInt(s -> scores.get(s.index())).reversed().thenComparingInt(Section::index));
         int remaining = budget - outline.length() - 512;
         List<Section> chosen = new ArrayList<>();
         for (Section s : ranked) if (s.text().length() + 80 <= remaining) {
@@ -70,7 +79,7 @@ public final class PlaybookChunkService {
         return new Selection(out.toString(), read, text.length(), chosen.stream().map(Section::index).toList(), all.size());
     }
 
-    private static int score(String text, List<String> terms) {
+    private static int score(String text, Set<String> terms) {
         int score = PROHIBITION.matcher(text).find() ? 100 : 0;
         String lower = text.toLowerCase(Locale.ROOT);
         for (String term : terms) if (lower.contains(term)) score += 10;

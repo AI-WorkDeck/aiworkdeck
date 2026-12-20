@@ -76,6 +76,64 @@ class IngestionParsersTest {
         assertFalse(extracted.contains("Payment is due"));
     }
 
+    @Test void emailCharsetAliasesFallbacksAndEncodedAttachmentNames() throws Exception {
+        for (String charset : List.of("utf8", "", "bad charset", "unknown-charset", "gb2312", "gbk")) {
+            String body = "付款条款及扩展汉字𠀀。";
+            var encoding = java.nio.charset.Charset.forName(charset.startsWith("gb") ? "GB18030" : "UTF-8");
+            String mail = "From: sender@example.test\r\nContent-Type: text/plain; charset=\"" + charset
+                    + "\"\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+                    + java.util.Base64.getEncoder().encodeToString(body.getBytes(encoding));
+            assertTrue(EmailDocumentParser.read("eml", mail.getBytes(StandardCharsets.US_ASCII)).contains(body), charset);
+        }
+        String mail = "From: sender@example.test\r\nContent-Type: application/octet-stream\r\n"
+                + "Content-Disposition: attachment; filename=\"=?UTF-8?B?6ZmE5Lu2LnR4dA==?=\"\r\n\r\nabc";
+        assertTrue(EmailDocumentParser.read("eml", mail.getBytes(StandardCharsets.US_ASCII)).contains("附件.txt [bytes=3]"));
+    }
+
+    @Test void malformedEmailRemainsCorruptDuringEstimation() throws Exception {
+        var service = new DocumentReadService(mock(ProjectFileTextExtractor.class));
+        var files = mock(ProjectFileService.class);
+        service.setProjectFileService(files);
+        var file = new ProjectFile(); file.setId(1L); file.setName("broken.eml");
+        for (byte[] bytes : List.of(new byte[0], "not an email".getBytes(StandardCharsets.UTF_8))) {
+            when(files.getFileBytes(eq(1L), anyInt())).thenReturn(bytes);
+            assertEquals("corrupt", service.readForEstimate(file, 1000).failureClass());
+            assertEquals("corrupt", service.readForRun(file, 1000).failureClass());
+        }
+    }
+
+    @Test void passwordProtectedWorkbooksAreEncryptedInUploadRunAndEstimate() throws Exception {
+        var service = new DocumentReadService(mock(ProjectFileTextExtractor.class));
+        var files = mock(ProjectFileService.class);
+        service.setProjectFileService(files);
+        for (String extension : List.of("xls", "xlsx")) {
+            byte[] bytes;
+            if ("xlsx".equals(extension)) {
+                try (var workbook = new XSSFWorkbook(); var fs = new POIFSFileSystem()) {
+                    workbook.createSheet("Data").createRow(0).createCell(0).setCellValue("Private value");
+                    var info = new org.apache.poi.poifs.crypt.EncryptionInfo(org.apache.poi.poifs.crypt.EncryptionMode.agile);
+                    var encryptor = info.getEncryptor();
+                    encryptor.confirmPassword("fixture-password");
+                    try (var out = encryptor.getDataStream(fs)) { workbook.write(out); }
+                    var out = new ByteArrayOutputStream(); fs.writeFilesystem(out); bytes = out.toByteArray();
+                }
+            } else {
+                try (var workbook = new HSSFWorkbook()) {
+                    workbook.createSheet("Data").createRow(0).createCell(0).setCellValue("Private value");
+                    org.apache.poi.hssf.record.crypto.Biff8EncryptionKey.setCurrentUserPassword("fixture-password");
+                    bytes = workbookBytes(workbook);
+                } finally {
+                    org.apache.poi.hssf.record.crypto.Biff8EncryptionKey.setCurrentUserPassword(null);
+                }
+            }
+            var file = new ProjectFile(); file.setId(1L); file.setName("protected." + extension);
+            when(files.getFileBytes(eq(1L), anyInt())).thenReturn(bytes);
+            assertEquals("encrypted", service.readUploadedBytes(file.getName(), bytes, 1000).failureClass(), extension);
+            assertEquals("encrypted", service.readForRun(file, 1000).failureClass(), extension);
+            assertEquals("encrypted", service.readForEstimate(file, 1000).failureClass(), extension);
+        }
+    }
+
     @Test void bilingualOutlookOleFixturesAndCorruptGuards() throws Exception {
         for (String body : List.of("The agreement prohibits assignment.", "本协议禁止未经同意转让。")) {
             try (var fs = new POIFSFileSystem()) {
@@ -150,6 +208,8 @@ class IngestionParsersTest {
             var service = new DocumentReadService(extractor);
             var file = new ProjectFile();
             file.setId(1L); file.setName("scan." + extension);
+            assertEquals("unsupported", service.read(file).failureClass());
+            verifyNoInteractions(extractor);
             when(extractor.extractText(file)).thenThrow(new ProjectFileTextExtractor.OcrConsentRequiredException("disabled"));
             assertEquals("no_text_layer", service.readForRun(file, 1000).failureClass());
             doReturn("识别到的合同正文。Recognised agreement text.").when(extractor).extractText(file);
