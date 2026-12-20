@@ -18,7 +18,10 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class MatterArchiveControllerTest {
@@ -66,14 +69,36 @@ class MatterArchiveControllerTest {
     }
 
     @Test
-    void readOnlyMemberCannotGenerateSigningKey() {
+    void nonAdminWriterCannotGenerateOrRotateSigningKey() {
         when(memberService.hasReadPermission(PROJECT_ID, USER_ID)).thenReturn(true);
         when(memberService.isClient(PROJECT_ID, USER_ID)).thenReturn(false);
-        when(memberService.hasWritePermission(PROJECT_ID, USER_ID)).thenReturn(false);
+        doThrow(new IllegalArgumentException("only project administrators"))
+                .when(memberService).checkAdminPermission(PROJECT_ID, USER_ID);
 
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession(SESSION_ID)).thenReturn(USER_ID);
             assertThrows(IllegalArgumentException.class, () -> controller.generateSigningKey(PROJECT_ID, false, SESSION_ID));
+            assertThrows(IllegalArgumentException.class, () -> controller.generateSigningKey(PROJECT_ID, true, SESSION_ID));
+            verify(signingKeyService, never()).generateProjectKey(eq(PROJECT_ID), any(Boolean.class));
+        }
+    }
+
+    @Test
+    void projectAdminGeneratesProjectScopedSigningKeyOnly() {
+        when(memberService.hasReadPermission(PROJECT_ID, USER_ID)).thenReturn(true);
+        when(memberService.isClient(PROJECT_ID, USER_ID)).thenReturn(false);
+        ArchiveSigningKeyService.SigningKeyStatus stubStatus = new ArchiveSigningKeyService.SigningKeyStatus(
+                true, "Ed25519", "project-local", "project", "abcd1234abcd1234", "a".repeat(64),
+                "-----BEGIN PUBLIC KEY-----\nTEST\n-----END PUBLIC KEY-----\n"
+        );
+        when(signingKeyService.generateProjectKey(PROJECT_ID, true)).thenReturn(stubStatus);
+
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession(SESSION_ID)).thenReturn(USER_ID);
+            var resp = controller.generateSigningKey(PROJECT_ID, true, SESSION_ID);
+            assertEquals(200, resp.getStatusCode().value());
+            verify(memberService).checkAdminPermission(PROJECT_ID, USER_ID);
+            verify(signingKeyService).generateProjectKey(PROJECT_ID, true);
         }
     }
 
@@ -81,9 +106,9 @@ class MatterArchiveControllerTest {
     void authenticatedUserCanVerifyUploadedArchive() throws Exception {
         MatterArchiveVerifyService.VerificationReport stub = new MatterArchiveVerifyService.VerificationReport(
                 MatterArchiveVerifyService.STATUS_VERIFIED,
-                true, true, true, "abcd1234abcd1234", "a".repeat(64),
+                true, true, true, false, "abcd1234abcd1234", "a".repeat(64),
                 true, "b".repeat(64), "awd-matter-manifest-v1", "Matter A", PROJECT_ID,
-                "2026-12-20T00:00:00Z", "0.95.2", 3, 1, 0, 5, 2, List.of()
+                "2026-12-20T00:00:00Z", "0.95.2", 3, 1, 0, 5, 2, false, false, List.of()
         );
         when(verifyService.verify(any(), eq(null))).thenReturn(stub);
 

@@ -27,13 +27,73 @@ export const CANONICALIZATION_ID = 'awd-canonical-json-v1';
 export const DOMAIN_SEPARATOR_DISPLAY = 'awd-matter-manifest-v1\\0';
 export const DOMAIN_SEPARATOR_BYTES = Buffer.from('awd-matter-manifest-v1\0', 'utf8');
 
-const MAX_ENTRIES = 10_000;
-const MAX_TOTAL_UNCOMPRESSED_BYTES = 2 * 1024 * 1024 * 1024; // 2 GiB
-const MAX_MANIFEST_BYTES = 32 * 1024 * 1024; // 32 MiB
+export const MAX_ENTRIES = 10_000;
+export const MAX_TOTAL_UNCOMPRESSED_BYTES = 2 * 1024 * 1024 * 1024; // 2 GiB
+export const MAX_MANIFEST_BYTES = 32 * 1024 * 1024; // 32 MiB
+
+const MAX_SAFE_INT_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
+const MIN_SAFE_INT_BIGINT = BigInt(Number.MIN_SAFE_INTEGER);
+
+/**
+ * Validates raw JSON text before JSON.parse so numeric literals outside the shared
+ * awd-canonical-json-v1 integer domain (floats, exponents, or integers outside
+ * [-(2^53-1), +(2^53-1)]) cannot be silently rounded by IEEE-754 parsing.
+ */
+export function assertCanonicalJsonNumbers(rawText) {
+  let i = 0;
+  const len = rawText.length;
+  while (i < len) {
+    const ch = rawText.charCodeAt(i);
+    if (ch === 0x22) {
+      // Skip JSON string literal
+      i++;
+      while (i < len) {
+        const c = rawText.charCodeAt(i);
+        if (c === 0x5c) {
+          i += 2;
+        } else if (c === 0x22) {
+          i++;
+          break;
+        } else {
+          i++;
+        }
+      }
+      continue;
+    }
+    if ((ch >= 0x30 && ch <= 0x39) || ch === 0x2d) {
+      const start = i;
+      i++;
+      while (i < len) {
+        const c = rawText.charCodeAt(i);
+        if ((c >= 0x30 && c <= 0x39) || c === 0x2e || c === 0x65 || c === 0x45 || c === 0x2b || c === 0x2d) {
+          i++;
+        } else {
+          break;
+        }
+      }
+      const token = rawText.slice(start, i);
+      if (token.includes('.') || token.includes('e') || token.includes('E')) {
+        throw new Error(`Non-integer floating-point number not allowed in canonical JSON: ${token}`);
+      }
+      let big;
+      try {
+        big = BigInt(token);
+      } catch {
+        throw new Error(`Invalid numeric literal in JSON: ${token}`);
+      }
+      if (big < MIN_SAFE_INT_BIGINT || big > MAX_SAFE_INT_BIGINT) {
+        throw new Error(`Integer outside safe cross-language JSON range: ${token}`);
+      }
+      continue;
+    }
+    i++;
+  }
+}
 
 /**
  * Deterministic canonical JSON serializer matching Java CanonicalJson (awd-canonical-json-v1).
  * Object keys sorted by UTF-16 code unit order (standard JS String comparison / Java String.compareTo).
+ * Numbers must be exact safe integers; lone UTF-16 surrogates are normalized to U+FFFD.
  */
 export function canonicalJsonStringify(value) {
   if (value === null) return 'null';
@@ -41,8 +101,8 @@ export function canonicalJsonStringify(value) {
   if (t === 'boolean') return value ? 'true' : 'false';
   if (t === 'string') return escapeJsonString(value);
   if (t === 'number') {
-    if (!Number.isFinite(value)) {
-      throw new Error(`Non-finite number not allowed in canonical JSON: ${value}`);
+    if (!Number.isSafeInteger(value)) {
+      throw new Error(`Number outside safe integer canonical JSON domain: ${value}`);
     }
     if (Object.is(value, -0) || value === 0) return '0';
     return String(value);
@@ -67,6 +127,22 @@ function escapeJsonString(str) {
   let out = '"';
   for (let i = 0; i < str.length; i++) {
     const code = str.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      if (i + 1 < str.length) {
+        const next = str.charCodeAt(i + 1);
+        if (next >= 0xdc00 && next <= 0xdfff) {
+          out += str[i] + str[i + 1];
+          i++;
+          continue;
+        }
+      }
+      out += '\uFFFD';
+      continue;
+    }
+    if (code >= 0xdc00 && code <= 0xdfff) {
+      out += '\uFFFD';
+      continue;
+    }
     switch (code) {
       case 0x22: out += '\\"'; break;
       case 0x5c: out += '\\\\'; break;
@@ -120,11 +196,17 @@ export function normalizeSafeRelativePath(raw) {
 
 /**
  * Minimal, strict ZIP reader using Central Directory records (supports STORE=0 and DEFLATE=8,
- * streaming data descriptors, and ZIP64 sizes/offsets). Rejects malformed/truncated ZIPs.
+ * streaming data descriptors, and ZIP64 sizes/offsets). Enforces aggregate decompressed byte
+ * budgets, per-entry declared-vs-actual size parity, manifest size caps, and entry count limits
+ * (including directory entries) before inflating or retaining payloads.
  */
-export function parseZipEntries(buffer) {
+function inspectZipStream(buffer, limits, onEntry) {
+  const maxEntries = limits.maxEntries ?? MAX_ENTRIES;
+  const maxTotalBytes = limits.maxTotalUncompressedBytes ?? MAX_TOTAL_UNCOMPRESSED_BYTES;
+  const maxManifestBytes = limits.maxManifestBytes ?? MAX_MANIFEST_BYTES;
+
   if (!Buffer.isBuffer(buffer) || buffer.length < 22) {
-    throw new Error('INVALID_ZIP: Buffer too small to be a ZIP archive');
+    throw { code: 'INVALID_ZIP', path: null, message: 'Buffer too small to be a ZIP archive', legacy: true };
   }
 
   // Locate End of Central Directory record (signature 0x06054b50) within last 65557 bytes.
@@ -140,7 +222,7 @@ export function parseZipEntries(buffer) {
     }
   }
   if (eocdOffset < 0) {
-    throw new Error('INVALID_ZIP: End of Central Directory not found');
+    throw { code: 'INVALID_ZIP', path: null, message: 'End of Central Directory not found', legacy: true };
   }
 
   let totalEntries = buffer.readUInt16LE(eocdOffset + 10);
@@ -158,20 +240,20 @@ export function parseZipEntries(buffer) {
     }
   }
 
-  if (totalEntries > MAX_ENTRIES) {
-    throw new Error('ARCHIVE_TOO_MANY_ENTRIES');
+  if (totalEntries > maxEntries) {
+    throw { code: 'ARCHIVE_TOO_MANY_ENTRIES', path: null, message: 'Archive exceeds maximum allowed entry count', legacy: false };
   }
   if (cdOffset < 0 || cdSize < 0 || cdOffset + cdSize > buffer.length) {
-    throw new Error('INVALID_ZIP: Central directory bounds invalid');
+    throw { code: 'INVALID_ZIP', path: null, message: 'Central directory bounds invalid', legacy: true };
   }
 
-  const entries = [];
+  const seen = new Set();
   let cursor = cdOffset;
-  let totalUncompressed = 0;
+  let actualTotalUncompressed = 0;
 
   for (let i = 0; i < totalEntries; i++) {
     if (cursor + 46 > buffer.length || buffer.readUInt32LE(cursor) !== 0x02014b50) {
-      throw new Error('INVALID_ZIP: Corrupt central directory header');
+      throw { code: 'INVALID_ZIP', path: null, message: 'Corrupt central directory header', legacy: true };
     }
     const method = buffer.readUInt16LE(cursor + 10);
     let compSize = buffer.readUInt32LE(cursor + 20);
@@ -185,7 +267,7 @@ export function parseZipEntries(buffer) {
     const nameEnd = nameStart + nameLen;
     const extraEnd = nameEnd + extraLen;
     if (extraEnd + commentLen > buffer.length) {
-      throw new Error('INVALID_ZIP: Central directory entry truncated');
+      throw { code: 'INVALID_ZIP', path: null, message: 'Central directory entry truncated', legacy: true };
     }
 
     const rawName = buffer.subarray(nameStart, nameEnd).toString('utf8');
@@ -219,60 +301,128 @@ export function parseZipEntries(buffer) {
     cursor = extraEnd + commentLen;
 
     if (rawName.endsWith('/')) {
-      continue; // directory entry
+      const trimmedDir = rawName.replace(/\/+$/, '');
+      if (trimmedDir && !normalizeSafeRelativePath(trimmedDir)) {
+        throw { code: 'UNSAFE_ARCHIVE_PATH', path: rawName, message: `Archive contains unsafe path entry: ${rawName}`, legacy: false };
+      }
+      continue;
     }
 
+    const norm = normalizeSafeRelativePath(rawName);
+    if (!norm) {
+      throw { code: 'UNSAFE_ARCHIVE_PATH', path: rawName, message: `Archive contains unsafe path entry: ${rawName}`, legacy: false };
+    }
+    if (seen.has(norm)) {
+      throw { code: 'DUPLICATE_ARCHIVE_ENTRY', path: norm, message: `Archive contains duplicate entry: ${norm}`, legacy: false };
+    }
+    seen.add(norm);
+
     if (localHeaderOffset + 30 > buffer.length || buffer.readUInt32LE(localHeaderOffset) !== 0x04034b50) {
-      throw new Error('INVALID_ZIP: Corrupt local file header');
+      throw { code: 'INVALID_ZIP', path: norm, message: 'Corrupt local file header', legacy: true };
     }
     const localNameLen = buffer.readUInt16LE(localHeaderOffset + 26);
     const localExtraLen = buffer.readUInt16LE(localHeaderOffset + 28);
     const dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen;
     const dataEnd = dataStart + compSize;
     if (dataEnd > buffer.length) {
-      throw new Error('INVALID_ZIP: Compressed entry data out of bounds');
+      throw { code: 'INVALID_ZIP', path: norm, message: 'Compressed entry data out of bounds', legacy: true };
     }
 
-    totalUncompressed += uncompSize;
-    if (totalUncompressed > MAX_TOTAL_UNCOMPRESSED_BYTES) {
-      throw new Error('ARCHIVE_SIZE_LIMIT_EXCEEDED');
+    const remainingGlobal = maxTotalBytes - actualTotalUncompressed;
+    const isManifest = norm === 'manifest.json';
+    const entryBudget = isManifest ? Math.min(maxManifestBytes, remainingGlobal) : remainingGlobal;
+
+    if (uncompSize > entryBudget) {
+      if (isManifest && uncompSize > maxManifestBytes) {
+        throw { code: 'MANIFEST_TOO_LARGE', path: norm, message: 'manifest.json exceeds safe size limit', legacy: false };
+      }
+      throw { code: 'ARCHIVE_SIZE_LIMIT_EXCEEDED', path: norm, message: 'Archive exceeds safe uncompressed size limit', legacy: false };
     }
 
     const compressed = buffer.subarray(dataStart, dataEnd);
     let data;
     if (method === 0) {
+      if (compressed.length > entryBudget) {
+        if (isManifest && compressed.length > maxManifestBytes) {
+          throw { code: 'MANIFEST_TOO_LARGE', path: norm, message: 'manifest.json exceeds safe size limit', legacy: false };
+        }
+        throw { code: 'ARCHIVE_SIZE_LIMIT_EXCEEDED', path: norm, message: 'Archive exceeds safe uncompressed size limit', legacy: false };
+      }
       data = Buffer.from(compressed);
     } else if (method === 8) {
-      data = zlib.inflateRawSync(compressed, { maxOutputLength: MAX_TOTAL_UNCOMPRESSED_BYTES });
+      try {
+        data = zlib.inflateRawSync(compressed, { maxOutputLength: entryBudget });
+      } catch (err) {
+        if (err && err.code === 'ERR_BUFFER_TOO_LARGE') {
+          if (isManifest && entryBudget === maxManifestBytes) {
+            throw { code: 'MANIFEST_TOO_LARGE', path: norm, message: 'manifest.json exceeds safe size limit', legacy: false };
+          }
+          throw { code: 'ARCHIVE_SIZE_LIMIT_EXCEEDED', path: norm, message: 'Archive exceeds safe uncompressed size limit', legacy: false };
+        }
+        throw { code: 'INVALID_ZIP', path: norm, message: `Failed to inflate entry ${norm}`, legacy: true };
+      }
     } else {
-      throw new Error(`INVALID_ZIP: Unsupported compression method ${method}`);
+      throw { code: 'INVALID_ZIP', path: norm, message: `Unsupported compression method ${method}`, legacy: true };
     }
 
-    entries.push({ rawName, data });
+    if (data.length !== uncompSize) {
+      throw {
+        code: 'ZIP_ENTRY_SIZE_MISMATCH',
+        path: norm,
+        message: `ZIP entry declared size (${uncompSize}) does not match actual decompressed size (${data.length}): ${norm}`,
+        legacy: false,
+      };
+    }
+
+    actualTotalUncompressed += data.length;
+    if (actualTotalUncompressed > maxTotalBytes) {
+      throw { code: 'ARCHIVE_SIZE_LIMIT_EXCEEDED', path: norm, message: 'Archive exceeds safe uncompressed size limit', legacy: false };
+    }
+
+    onEntry({ rawName, norm, data });
   }
 
+  return totalEntries;
+}
+
+export function parseZipEntries(buffer, limits = {}) {
+  const entries = [];
+  inspectZipStream(buffer, limits, ({ rawName, data }) => {
+    entries.push({ rawName, data });
+  });
   return entries;
 }
 
 function verifySignatureBlock(digestHex, sig, expectedPublicKeyPem) {
+  const pinnedKeyChecked = Boolean(expectedPublicKeyPem && expectedPublicKeyPem.trim());
   if (!sig) {
-    if (expectedPublicKeyPem && expectedPublicKeyPem.trim()) {
+    if (pinnedKeyChecked) {
       return {
         signed: false,
         valid: false,
+        pinnedKeyChecked: true,
         keyId: null,
         publicKeySha256: null,
         errorCode: 'SIGNATURE_MISSING',
         errorMessage: 'Archive is unsigned, but verification required a signature matching the provided public key',
       };
     }
-    return { signed: false, valid: null, keyId: null, publicKeySha256: null, errorCode: null, errorMessage: null };
+    return {
+      signed: false,
+      valid: null,
+      pinnedKeyChecked: false,
+      keyId: null,
+      publicKeySha256: null,
+      errorCode: null,
+      errorMessage: null,
+    };
   }
 
   if (sig.algorithm !== 'Ed25519') {
     return {
       signed: true,
       valid: false,
+      pinnedKeyChecked,
       keyId: null,
       publicKeySha256: null,
       errorCode: 'UNSUPPORTED_SIGNATURE_ALGORITHM',
@@ -284,6 +434,7 @@ function verifySignatureBlock(digestHex, sig, expectedPublicKeyPem) {
     return {
       signed: true,
       valid: false,
+      pinnedKeyChecked,
       keyId: null,
       publicKeySha256: null,
       errorCode: 'INVALID_DOMAIN_SEPARATOR',
@@ -295,6 +446,7 @@ function verifySignatureBlock(digestHex, sig, expectedPublicKeyPem) {
     return {
       signed: true,
       valid: false,
+      pinnedKeyChecked,
       keyId: null,
       publicKeySha256: null,
       errorCode: 'SIGNATURE_MALFORMED',
@@ -308,7 +460,7 @@ function verifySignatureBlock(digestHex, sig, expectedPublicKeyPem) {
       ? crypto.createPublicKey(sig.publicKeyPem)
       : null;
 
-    if (expectedPublicKeyPem && expectedPublicKeyPem.trim()) {
+    if (pinnedKeyChecked) {
       const expectedKey = crypto.createPublicKey(expectedPublicKeyPem);
       if (embeddedKey) {
         const embDer = embeddedKey.export({ type: 'spki', format: 'der' });
@@ -317,6 +469,7 @@ function verifySignatureBlock(digestHex, sig, expectedPublicKeyPem) {
           return {
             signed: true,
             valid: false,
+            pinnedKeyChecked: true,
             keyId: null,
             publicKeySha256: null,
             errorCode: 'SIGNATURE_KEY_MISMATCH',
@@ -330,6 +483,7 @@ function verifySignatureBlock(digestHex, sig, expectedPublicKeyPem) {
         return {
           signed: true,
           valid: false,
+          pinnedKeyChecked: false,
           keyId: null,
           publicKeySha256: null,
           errorCode: 'SIGNATURE_KEY_MISSING',
@@ -342,6 +496,7 @@ function verifySignatureBlock(digestHex, sig, expectedPublicKeyPem) {
     return {
       signed: true,
       valid: false,
+      pinnedKeyChecked,
       keyId: null,
       publicKeySha256: null,
       errorCode: 'PUBLIC_KEY_INVALID',
@@ -357,6 +512,7 @@ function verifySignatureBlock(digestHex, sig, expectedPublicKeyPem) {
     return {
       signed: true,
       valid: false,
+      pinnedKeyChecked,
       keyId: null,
       publicKeySha256: null,
       errorCode: 'SIGNATURE_KEY_FINGERPRINT_MISMATCH',
@@ -367,6 +523,7 @@ function verifySignatureBlock(digestHex, sig, expectedPublicKeyPem) {
     return {
       signed: true,
       valid: false,
+      pinnedKeyChecked,
       keyId: null,
       publicKeySha256: null,
       errorCode: 'SIGNATURE_KEY_ID_MISMATCH',
@@ -381,6 +538,7 @@ function verifySignatureBlock(digestHex, sig, expectedPublicKeyPem) {
     return {
       signed: true,
       valid: false,
+      pinnedKeyChecked,
       keyId: actualKeyId,
       publicKeySha256: actualPubSha,
       errorCode: 'SIGNATURE_INVALID',
@@ -390,6 +548,7 @@ function verifySignatureBlock(digestHex, sig, expectedPublicKeyPem) {
   return {
     signed: true,
     valid: true,
+    pinnedKeyChecked,
     keyId: actualKeyId,
     publicKeySha256: actualPubSha,
     errorCode: null,
@@ -401,71 +560,44 @@ function verifySignatureBlock(digestHex, sig, expectedPublicKeyPem) {
  * Verifies a matter archive ZIP buffer.
  *
  * @param {Buffer} zipBuffer
- * @param {{ expectedPublicKeyPem?: string }} [options]
+ * @param {{ expectedPublicKeyPem?: string, limits?: { maxEntries?: number, maxTotalUncompressedBytes?: number, maxManifestBytes?: number } }} [options]
  */
 export function verifyArchiveBuffer(zipBuffer, options = {}) {
   const expectedPublicKeyPem = options.expectedPublicKeyPem || null;
+  const limits = options.limits || {};
   const issues = [];
-
-  let entries;
-  try {
-    entries = parseZipEntries(zipBuffer);
-  } catch (err) {
-    const msg = String(err && err.message ? err.message : err);
-    if (msg.includes('ARCHIVE_TOO_MANY_ENTRIES') || msg.includes('ARCHIVE_SIZE_LIMIT_EXCEEDED')) {
-      issues.push({ code: msg.split(':')[0], path: null, message: msg });
-      return makeFailedReport('tampered', issues);
-    }
-    issues.push({ code: 'INVALID_ZIP', path: null, message: msg });
-    return makeFailedReport('unverifiable-legacy', issues);
-  }
-
-  if (entries.length === 0) {
-    issues.push({ code: 'EMPTY_OR_INVALID_ZIP', path: null, message: 'Archive contains no files' });
-    return makeFailedReport('unverifiable-legacy', issues);
-  }
-
-  const seen = new Set();
   const fileDigests = new Map();
   let manifestBuf = null;
+  let totalEntries = 0;
 
-  for (const { rawName, data } of entries) {
-    const norm = normalizeSafeRelativePath(rawName);
-    if (!norm) {
-      issues.push({
-        code: 'UNSAFE_ARCHIVE_PATH',
-        path: rawName,
-        message: `Archive contains unsafe path entry: ${rawName}`,
-      });
-      return makeFailedReport('tampered', issues);
-    }
-    if (seen.has(norm)) {
-      issues.push({
-        code: 'DUPLICATE_ARCHIVE_ENTRY',
-        path: norm,
-        message: `Archive contains duplicate entry: ${norm}`,
-      });
-      continue;
-    }
-    seen.add(norm);
-
-    if (norm === 'manifest.json') {
-      if (data.length > MAX_MANIFEST_BYTES) {
-        issues.push({ code: 'MANIFEST_TOO_LARGE', path: norm, message: 'manifest.json exceeds 32 MiB limit' });
-        return makeFailedReport('tampered', issues);
+  try {
+    totalEntries = inspectZipStream(zipBuffer, limits, ({ norm, data }) => {
+      if (norm === 'manifest.json') {
+        manifestBuf = data;
+      } else if (norm === 'VERIFY.txt') {
+        // allowed informational file; discard buffer immediately
+      } else if (norm.startsWith('files/')) {
+        fileDigests.set(norm, { sha256: sha256Hex(data), sizeBytes: data.length });
+      } else {
+        issues.push({
+          code: 'UNEXPECTED_FILE',
+          path: norm,
+          message: `Archive contains unexpected top-level file outside files/: ${norm}`,
+        });
       }
-      manifestBuf = data;
-    } else if (norm === 'VERIFY.txt') {
-      // allowed informational file
-    } else if (norm.startsWith('files/')) {
-      fileDigests.set(norm, { sha256: sha256Hex(data), sizeBytes: data.length });
-    } else {
-      issues.push({
-        code: 'UNEXPECTED_FILE',
-        path: norm,
-        message: `Archive contains unexpected top-level file outside files/: ${norm}`,
-      });
+    });
+  } catch (err) {
+    if (err && typeof err === 'object' && err.code) {
+      issues.push({ code: err.code, path: err.path || null, message: err.message || err.code });
+      return makeFailedReport(err.legacy ? 'unverifiable-legacy' : 'tampered', issues);
     }
+    issues.push({ code: 'INVALID_ZIP', path: null, message: String(err && err.message ? err.message : err) });
+    return makeFailedReport('unverifiable-legacy', issues);
+  }
+
+  if (totalEntries === 0) {
+    issues.push({ code: 'EMPTY_OR_INVALID_ZIP', path: null, message: 'Archive contains no files' });
+    return makeFailedReport('unverifiable-legacy', issues);
   }
 
   if (!manifestBuf) {
@@ -477,14 +609,26 @@ export function verifyArchiveBuffer(zipBuffer, options = {}) {
     return makeFailedReport('unverifiable-legacy', issues);
   }
 
+  const manifestText = manifestBuf.toString('utf8');
   let manifest;
   try {
-    manifest = JSON.parse(manifestBuf.toString('utf8'));
+    manifest = JSON.parse(manifestText);
   } catch {
     issues.push({
       code: 'MANIFEST_INVALID_JSON',
       path: 'manifest.json',
       message: 'manifest.json is not valid JSON',
+    });
+    return makeFailedReport('tampered', issues);
+  }
+
+  try {
+    assertCanonicalJsonNumbers(manifestText);
+  } catch (err) {
+    issues.push({
+      code: 'MANIFEST_CANONICALIZATION_FAILED',
+      path: 'manifest.json',
+      message: String(err && err.message ? err.message : err),
     });
     return makeFailedReport('tampered', issues);
   }
@@ -612,9 +756,14 @@ export function verifyArchiveBuffer(zipBuffer, options = {}) {
   const versionCommitCount = manifest.versionHistory && Array.isArray(manifest.versionHistory.commits)
     ? manifest.versionHistory.commits.length
     : 0;
+  const historyTruncated = Boolean(manifest.versionHistory && manifest.versionHistory.truncated === true);
   const activityEventCount = manifest.activityTrail && Array.isArray(manifest.activityTrail.events)
     ? manifest.activityTrail.events.length
     : 0;
+  const activityTruncated = Boolean(
+    manifest.activityTrail
+    && (manifest.activityTrail.eventsTruncated === true || manifest.activityTrail.aiConversationsTruncated === true),
+  );
 
   const allClean = issues.length === 0 && manifestDigestValid;
   let status;
@@ -631,6 +780,7 @@ export function verifyArchiveBuffer(zipBuffer, options = {}) {
     valid: status === 'verified' || status === 'unsigned-hashes-ok',
     signed: sigResult.signed,
     signatureValid: sigResult.valid,
+    pinnedKeyChecked: sigResult.pinnedKeyChecked,
     keyId: sigResult.keyId,
     publicKeySha256: sigResult.publicKeySha256,
     manifestDigestValid,
@@ -645,6 +795,8 @@ export function verifyArchiveBuffer(zipBuffer, options = {}) {
     historyDeletedFileCount,
     versionCommitCount,
     activityEventCount,
+    historyTruncated,
+    activityTruncated,
     issues,
   };
 }
@@ -660,6 +812,7 @@ function makeFailedReport(status, issues) {
     valid: false,
     signed: false,
     signatureValid: null,
+    pinnedKeyChecked: false,
     keyId: null,
     publicKeySha256: null,
     manifestDigestValid: false,
@@ -674,13 +827,18 @@ function makeFailedReport(status, issues) {
     historyDeletedFileCount: 0,
     versionCommitCount: 0,
     activityEventCount: 0,
+    historyTruncated: false,
+    activityTruncated: false,
     issues,
   };
 }
 
 function printHumanReport(report, archivePath) {
+  const verifiedBanner = report.pinnedKeyChecked
+    ? 'PASS [verified] — All file hashes, manifest digest, and Ed25519 signature verified against pinned public key.'
+    : 'PASS [verified] — All file hashes, manifest digest, and Ed25519 signature verified (embedded key only; pass --pubkey to pin signer).';
   const banner = {
-    verified: 'PASS [verified] — All file hashes, manifest digest, and Ed25519 signature verified.',
+    verified: verifiedBanner,
     'unsigned-hashes-ok': 'PASS [unsigned-hashes-ok] — All file hashes and manifest digest match (no Ed25519 signature).',
     tampered: 'FAIL [tampered] — Integrity check failed.',
     'unverifiable-legacy': 'FAIL [unverifiable-legacy] — Archive does not contain a supported AI WorkDeck manifest.',
@@ -693,9 +851,13 @@ function printHumanReport(report, archivePath) {
   if (report.appVersion) console.log(`App Version:    ${report.appVersion}`);
   console.log(`Files Checked:  ${report.checkedFileCount} active, ${report.softDeletedFileCount} soft-deleted, ${report.historyDeletedFileCount} history-deleted`);
   console.log(`Audit Trail:    ${report.versionCommitCount} version commits, ${report.activityEventCount} activity events`);
+  if (report.historyTruncated || report.activityTruncated) {
+    console.log(`Trail Notice:   Truncated by safety cap (historyTruncated=${report.historyTruncated}, activityTruncated=${report.activityTruncated})`);
+  }
   if (report.manifestDigest) console.log(`Manifest SHA256:${' '}${report.manifestDigest}`);
   if (report.signed) {
-    console.log(`Ed25519 Key ID: ${report.keyId || 'unknown'} (valid=${report.signatureValid})`);
+    const trustScope = report.pinnedKeyChecked ? 'pinned --pubkey' : 'embedded key only';
+    console.log(`Ed25519 Key ID: ${report.keyId || 'unknown'} (valid=${report.signatureValid}, scope=${trustScope})`);
   }
   if (report.issues.length > 0) {
     console.log('\nIssues:');

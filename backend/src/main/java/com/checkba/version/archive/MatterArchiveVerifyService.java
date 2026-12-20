@@ -42,16 +42,27 @@ public class MatterArchiveVerifyService {
     public static final String STATUS_TAMPERED = "tampered";
     public static final String STATUS_UNVERIFIABLE_LEGACY = "unverifiable-legacy";
 
-    private static final int MAX_ENTRIES = 10_000;
-    private static final long MAX_TOTAL_UNCOMPRESSED_BYTES = 2L * 1024 * 1024 * 1024; // 2 GiB
-    private static final int MAX_MANIFEST_BYTES = 32 * 1024 * 1024; // 32 MiB
+    public static final int MAX_ENTRIES = MatterArchiveExportService.MAX_ARCHIVE_ENTRIES;
+    public static final long MAX_TOTAL_UNCOMPRESSED_BYTES = MatterArchiveExportService.MAX_TOTAL_UNCOMPRESSED_BYTES;
+    public static final int MAX_MANIFEST_BYTES = MatterArchiveExportService.MAX_MANIFEST_BYTES;
     private static final int IO_BUFFER_SIZE = 64 * 1024;
 
     private final ArchiveSigningKeyService signingKeyService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
+    private int maxEntries = MAX_ENTRIES;
+    private long maxTotalUncompressedBytes = MAX_TOTAL_UNCOMPRESSED_BYTES;
+    private int maxManifestBytes = MAX_MANIFEST_BYTES;
+
     public MatterArchiveVerifyService(ArchiveSigningKeyService signingKeyService) {
         this.signingKeyService = signingKeyService;
+    }
+
+    /** Test-only hook to verify exact ZIP budget enforcement without multi-gigabyte fixtures. */
+    void setLimitsForTest(int maxEntries, long maxTotalBytes, int maxManifestBytes) {
+        this.maxEntries = maxEntries;
+        this.maxTotalUncompressedBytes = maxTotalBytes;
+        this.maxManifestBytes = maxManifestBytes;
     }
 
     public record VerificationIssue(String code, String path, String message) {
@@ -69,6 +80,7 @@ public class MatterArchiveVerifyService {
             boolean valid,
             boolean signed,
             Boolean signatureValid,
+            boolean pinnedKeyChecked,
             String keyId,
             String publicKeySha256,
             boolean manifestDigestValid,
@@ -83,6 +95,8 @@ public class MatterArchiveVerifyService {
             int historyDeletedFileCount,
             int versionCommitCount,
             int activityEventCount,
+            boolean historyTruncated,
+            boolean activityTruncated,
             List<VerificationIssue> issues
     ) {
         public Map<String, Object> toMap() {
@@ -91,6 +105,7 @@ public class MatterArchiveVerifyService {
             m.put("valid", valid);
             m.put("signed", signed);
             m.put("signatureValid", signatureValid);
+            m.put("pinnedKeyChecked", pinnedKeyChecked);
             m.put("keyId", keyId);
             m.put("publicKeySha256", publicKeySha256);
             m.put("manifestDigestValid", manifestDigestValid);
@@ -105,6 +120,8 @@ public class MatterArchiveVerifyService {
             m.put("historyDeletedFileCount", historyDeletedFileCount);
             m.put("versionCommitCount", versionCommitCount);
             m.put("activityEventCount", activityEventCount);
+            m.put("historyTruncated", historyTruncated);
+            m.put("activityTruncated", activityTruncated);
             m.put("issues", issues.stream().map(VerificationIssue::toMap).toList());
             return m;
         }
@@ -124,18 +141,27 @@ public class MatterArchiveVerifyService {
             ZipEntry entry;
             byte[] buf = new byte[IO_BUFFER_SIZE];
             while ((entry = zis.getNextEntry()) != null) {
-                if (entry.isDirectory()) {
-                    zis.closeEntry();
-                    continue;
-                }
+                // Count EVERY entry (including directories) against the archive entry budget.
                 entryCount++;
-                if (entryCount > MAX_ENTRIES) {
+                if (entryCount > maxEntries) {
                     issues.add(new VerificationIssue("ARCHIVE_TOO_MANY_ENTRIES", null,
                             "Archive exceeds maximum allowed entry count"));
                     return failedReport(STATUS_TAMPERED, issues);
                 }
 
                 String rawName = entry.getName();
+                if (entry.isDirectory()) {
+                    // Reject unsafe traversal directory names too.
+                    String dirNoSlash = rawName == null ? "" : rawName.replaceAll("/+$", "");
+                    if (!dirNoSlash.isEmpty() && SecretPathFilter.normalizeSafeRelativePath(dirNoSlash) == null) {
+                        issues.add(new VerificationIssue("UNSAFE_ARCHIVE_PATH", rawName,
+                                "Archive contains an unsafe or path-traversal entry: " + rawName));
+                        return failedReport(STATUS_TAMPERED, issues);
+                    }
+                    zis.closeEntry();
+                    continue;
+                }
+
                 String normalized = SecretPathFilter.normalizeSafeRelativePath(rawName);
                 if (normalized == null) {
                     issues.add(new VerificationIssue("UNSAFE_ARCHIVE_PATH", rawName,
@@ -145,32 +171,58 @@ public class MatterArchiveVerifyService {
                 if (!seenEntries.add(normalized)) {
                     issues.add(new VerificationIssue("DUPLICATE_ARCHIVE_ENTRY", normalized,
                             "Archive contains duplicate entry: " + normalized));
-                    continue;
+                    return failedReport(STATUS_TAMPERED, issues);
+                }
+
+                long declaredSize = entry.getSize();
+                if (declaredSize > maxTotalUncompressedBytes - totalBytes) {
+                    issues.add(new VerificationIssue("ARCHIVE_SIZE_LIMIT_EXCEEDED", normalized,
+                            "Archive exceeds safe uncompressed size limit"));
+                    return failedReport(STATUS_TAMPERED, issues);
                 }
 
                 if ("manifest.json".equals(normalized)) {
+                    if (declaredSize > maxManifestBytes) {
+                        issues.add(new VerificationIssue("MANIFEST_TOO_LARGE", normalized,
+                                "manifest.json exceeds safe size limit"));
+                        return failedReport(STATUS_TAMPERED, issues);
+                    }
                     ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                    long entryBytes = 0L;
                     int read;
                     while ((read = zis.read(buf)) != -1) {
+                        entryBytes += read;
                         totalBytes += read;
-                        if (baos.size() + read > MAX_MANIFEST_BYTES || totalBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+                        if (entryBytes > maxManifestBytes || totalBytes > maxTotalUncompressedBytes) {
                             issues.add(new VerificationIssue("MANIFEST_TOO_LARGE", normalized,
                                     "manifest.json exceeds safe size limit"));
                             return failedReport(STATUS_TAMPERED, issues);
                         }
                         baos.write(buf, 0, read);
                     }
+                    if (declaredSize >= 0 && declaredSize != entryBytes) {
+                        issues.add(new VerificationIssue("ZIP_ENTRY_SIZE_MISMATCH", normalized,
+                                "ZIP entry declared size does not match decompressed size: " + normalized));
+                        return failedReport(STATUS_TAMPERED, issues);
+                    }
                     manifestBytes = baos.toByteArray();
                 } else if ("VERIFY.txt".equals(normalized)) {
                     // Drain VERIFY.txt within global size guard.
+                    long entryBytes = 0L;
                     int read;
                     while ((read = zis.read(buf)) != -1) {
+                        entryBytes += read;
                         totalBytes += read;
-                        if (totalBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+                        if (totalBytes > maxTotalUncompressedBytes) {
                             issues.add(new VerificationIssue("ARCHIVE_SIZE_LIMIT_EXCEEDED", normalized,
                                     "Archive exceeds safe uncompressed size limit"));
                             return failedReport(STATUS_TAMPERED, issues);
                         }
+                    }
+                    if (declaredSize >= 0 && declaredSize != entryBytes) {
+                        issues.add(new VerificationIssue("ZIP_ENTRY_SIZE_MISMATCH", normalized,
+                                "ZIP entry declared size does not match decompressed size: " + normalized));
+                        return failedReport(STATUS_TAMPERED, issues);
                     }
                 } else if (normalized.startsWith("files/")) {
                     MessageDigest sha = CanonicalJson.newSha256();
@@ -180,25 +232,37 @@ public class MatterArchiveVerifyService {
                         sha.update(buf, 0, read);
                         entryBytes += read;
                         totalBytes += read;
-                        if (totalBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+                        if (totalBytes > maxTotalUncompressedBytes) {
                             issues.add(new VerificationIssue("ARCHIVE_SIZE_LIMIT_EXCEEDED", normalized,
                                     "Archive exceeds safe uncompressed size limit"));
                             return failedReport(STATUS_TAMPERED, issues);
                         }
+                    }
+                    if (declaredSize >= 0 && declaredSize != entryBytes) {
+                        issues.add(new VerificationIssue("ZIP_ENTRY_SIZE_MISMATCH", normalized,
+                                "ZIP entry declared size does not match decompressed size: " + normalized));
+                        return failedReport(STATUS_TAMPERED, issues);
                     }
                     fileDigests.put(normalized, new EntryDigest(CanonicalJson.hex(sha.digest()), entryBytes));
                 } else {
                     issues.add(new VerificationIssue("UNEXPECTED_FILE", normalized,
                             "Archive contains unexpected top-level file outside files/: " + normalized));
                     // Drain stream safely
+                    long entryBytes = 0L;
                     int read;
                     while ((read = zis.read(buf)) != -1) {
+                        entryBytes += read;
                         totalBytes += read;
-                        if (totalBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+                        if (totalBytes > maxTotalUncompressedBytes) {
                             issues.add(new VerificationIssue("ARCHIVE_SIZE_LIMIT_EXCEEDED", normalized,
                                     "Archive exceeds safe uncompressed size limit"));
                             return failedReport(STATUS_TAMPERED, issues);
                         }
+                    }
+                    if (declaredSize >= 0 && declaredSize != entryBytes) {
+                        issues.add(new VerificationIssue("ZIP_ENTRY_SIZE_MISMATCH", normalized,
+                                "ZIP entry declared size does not match decompressed size: " + normalized));
+                        return failedReport(STATUS_TAMPERED, issues);
                     }
                 }
                 zis.closeEntry();
@@ -349,6 +413,7 @@ public class MatterArchiveVerifyService {
                 : (computedDigest != null ? computedDigest : "");
 
         ArchiveSigningKeyService.SignatureCheckResult sigResult;
+        boolean hasExpectedPin = expectedPublicKeyPem != null && !expectedPublicKeyPem.isBlank();
         if (!digestToVerify.isEmpty()) {
             sigResult = signingKeyService.verifySignature(digestToVerify, sigMap, expectedPublicKeyPem);
             if (sigResult.errorCode() != null) {
@@ -356,7 +421,8 @@ public class MatterArchiveVerifyService {
             }
         } else {
             sigResult = new ArchiveSigningKeyService.SignatureCheckResult(sigMap != null, Boolean.FALSE,
-                    null, null, "SIGNATURE_UNVERIFIABLE", "Cannot verify signature without valid manifest digest");
+                    hasExpectedPin, null, null, "SIGNATURE_UNVERIFIABLE",
+                    "Cannot verify signature without valid manifest digest");
             if (sigMap != null) {
                 issues.add(new VerificationIssue("SIGNATURE_UNVERIFIABLE", "manifest.json",
                         "Cannot verify signature without valid manifest digest"));
@@ -364,17 +430,22 @@ public class MatterArchiveVerifyService {
         }
 
         int versionCommitCount = 0;
+        boolean historyTruncated = false;
         Map<String, Object> vh = asMap(manifest.get("versionHistory"));
         if (vh != null) {
             List<Object> commits = asList(vh.get("commits"));
             if (commits != null) versionCommitCount = commits.size();
+            historyTruncated = Boolean.TRUE.equals(vh.get("truncated"));
         }
 
         int activityEventCount = 0;
+        boolean activityTruncated = false;
         Map<String, Object> at = asMap(manifest.get("activityTrail"));
         if (at != null) {
             List<Object> evs = asList(at.get("events"));
             if (evs != null) activityEventCount = evs.size();
+            activityTruncated = Boolean.TRUE.equals(at.get("eventsTruncated"))
+                    || Boolean.TRUE.equals(at.get("aiConversationsTruncated"));
         }
 
         boolean allClean = issues.isEmpty() && manifestDigestValid;
@@ -392,6 +463,7 @@ public class MatterArchiveVerifyService {
                 STATUS_VERIFIED.equals(finalStatus) || STATUS_UNSIGNED_HASHES_OK.equals(finalStatus),
                 sigResult.signed(),
                 sigResult.valid(),
+                sigResult.pinnedKeyChecked(),
                 sigResult.keyId(),
                 sigResult.publicKeySha256(),
                 manifestDigestValid,
@@ -406,15 +478,17 @@ public class MatterArchiveVerifyService {
                 historyDeletedCount,
                 versionCommitCount,
                 activityEventCount,
+                historyTruncated,
+                activityTruncated,
                 issues
         );
     }
 
     private static VerificationReport failedReport(String status, List<VerificationIssue> issues) {
         return new VerificationReport(
-                status, false, false, null, null, null,
+                status, false, false, null, false, null, null,
                 false, null, null, null, null, null, null,
-                0, 0, 0, 0, 0, issues
+                0, 0, 0, 0, 0, false, false, issues
         );
     }
 

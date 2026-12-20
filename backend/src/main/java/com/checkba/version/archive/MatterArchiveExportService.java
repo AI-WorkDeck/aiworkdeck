@@ -22,6 +22,8 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
@@ -37,8 +39,10 @@ import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -72,9 +76,19 @@ public class MatterArchiveExportService {
     private static final Logger log = LoggerFactory.getLogger(MatterArchiveExportService.class);
 
     public static final String SCHEMA_VERSION = "awd-matter-manifest-v1";
-    private static final int MAX_HISTORY_COMMITS = 500;
-    private static final int MAX_ACTIVITY_EVENTS = 500;
-    private static final int MAX_AI_CONVERSATIONS = 500;
+    /**
+     * Archive budget constants shared verbatim with {@link MatterArchiveVerifyService} and
+     * {@code scripts/verify-matter-export.mjs} so no successful export can fail verification due
+     * to size or entry-count limits.
+     */
+    public static final int MAX_ARCHIVE_ENTRIES = 10_000;
+    public static final long MAX_TOTAL_UNCOMPRESSED_BYTES = 2L * 1024 * 1024 * 1024; // 2 GiB
+    public static final int MAX_MANIFEST_BYTES = 32 * 1024 * 1024; // 32 MiB
+
+    private static final int DEFAULT_MAX_HISTORY_COMMITS = 10_000;
+    private static final int DEFAULT_MAX_ACTIVITY_EVENTS = 50_000;
+    private static final int DEFAULT_MAX_AI_CONVERSATIONS = 10_000;
+    private static final int ACTIVITY_PAGE_SIZE = 500;
     private static final int IO_BUFFER_SIZE = 64 * 1024;
 
     private final ProjectRepository projectRepository;
@@ -83,6 +97,14 @@ public class MatterArchiveExportService {
     private final ProjectRepoService repoService;
     private final ArchiveSigningKeyService signingKeyService;
     private final ObjectMapper prettyMapper;
+
+    private int maxArchiveEntries = MAX_ARCHIVE_ENTRIES;
+    private long maxTotalUncompressedBytes = MAX_TOTAL_UNCOMPRESSED_BYTES;
+    private int maxManifestBytes = MAX_MANIFEST_BYTES;
+    private int maxHistoryCommits = DEFAULT_MAX_HISTORY_COMMITS;
+    private int maxActivityEvents = DEFAULT_MAX_ACTIVITY_EVENTS;
+    private int maxAiConversations = DEFAULT_MAX_AI_CONVERSATIONS;
+    private ZoneId persistenceZone = ZoneId.systemDefault();
 
     @Autowired(required = false)
     private UserActivityLogRepository activityLogRepository;
@@ -104,13 +126,29 @@ public class MatterArchiveExportService {
         this.prettyMapper = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
     }
 
-    /** Test wiring hooks for optional repositories. */
+    /** Test wiring hooks for optional repositories and deterministic bounds/timezone. */
     void setActivityLogRepositoryForTest(UserActivityLogRepository repo) {
         this.activityLogRepository = repo;
     }
 
     void setAiMessageRepositoryForTest(ProjectAiMessageRepository repo) {
         this.aiMessageRepository = repo;
+    }
+
+    void setLimitsForTest(int maxEntries, long maxTotalBytes, int maxManifestBytes) {
+        this.maxArchiveEntries = maxEntries;
+        this.maxTotalUncompressedBytes = maxTotalBytes;
+        this.maxManifestBytes = maxManifestBytes;
+    }
+
+    void setTrailCapsForTest(int maxCommits, int maxEvents, int maxConversations) {
+        this.maxHistoryCommits = maxCommits;
+        this.maxActivityEvents = maxEvents;
+        this.maxAiConversations = maxConversations;
+    }
+
+    void setPersistenceZoneForTest(ZoneId zone) {
+        this.persistenceZone = zone == null ? ZoneId.systemDefault() : zone;
     }
 
     public record ExportResult(
@@ -127,6 +165,14 @@ public class MatterArchiveExportService {
     ) {}
 
     private record HashAndSize(String sha256, long sizeBytes) {}
+
+    private record ResolvedDeletedDigest(String sha256, Long sizeBytes, String provenance) {}
+
+    private record PaginatedTrail(
+            List<Map<String, Object>> items,
+            long totalAvailable,
+            boolean truncated
+    ) {}
 
     private record ActiveFileCandidate(
             String relPath,
@@ -179,16 +225,16 @@ public class MatterArchiveExportService {
 
         boolean shouldSign;
         if (Boolean.TRUE.equals(sign)) {
-            if (!signingKeyService.getStatus().configured()) {
+            if (!signingKeyService.getStatus(projectId).configured()) {
                 throw VersionException.userFacing(LangText.of(
-                        "尚未配置本机 Ed25519 签名密钥，请先生成签名密钥或以仅 SHA-256 模式导出",
-                        "No local Ed25519 signing key is configured. Generate a local key or export without signature."));
+                        "当前项目尚未配置 Ed25519 签名密钥，请先生成签名密钥或以仅 SHA-256 模式导出",
+                        "No Ed25519 signing key is configured for this matter. Generate a signing key or export without signature."));
             }
             shouldSign = true;
         } else if (Boolean.FALSE.equals(sign)) {
             shouldSign = false;
         } else {
-            shouldSign = signingKeyService.getStatus().configured();
+            shouldSign = signingKeyService.getStatus(projectId).configured();
         }
 
         Instant exportedAt = Instant.now();
@@ -256,16 +302,35 @@ public class MatterArchiveExportService {
             excludedInternalCount += extraExcluded[1];
         }
 
+        // Fail fast if entry count (active files + manifest.json + VERIFY.txt) exceeds verifier limit.
+        if (activeCandidates.size() + 2 > maxArchiveEntries) {
+            throw VersionException.userFacing(LangText.of(
+                    "项目文件数量超过防篡改归档上限（最多 " + (maxArchiveEntries - 2) + " 个文件），请分批归档",
+                    "This matter exceeds the tamper-evident archive limit (" + (maxArchiveEntries - 2) + " files maximum). Split the matter before exporting."));
+        }
+
         // 2. Inspect JGit version history (read-only) for per-file historical versions & deleted-in-history files.
         boolean versionEnabled = repoService != null && repoService.isInitialized(projectId);
         String headCommitSha = null;
+        boolean historyTruncated = false;
+        long totalCommitCount = 0L;
         List<Map<String, Object>> commitSummaries = new ArrayList<>();
         Map<String, List<VersionSnapshot>> fileVersionMap = new HashMap<>();
         Set<String> allHistoryPaths = new HashSet<>();
 
         if (versionEnabled) {
             headCommitSha = repoService.resolveRef(projectId, repoService.mainBranch());
-            List<VersionEntry> commits = repoService.log(projectId, repoService.mainBranch(), MAX_HISTORY_COMMITS);
+            int fetchLimit = maxHistoryCommits == Integer.MAX_VALUE ? Integer.MAX_VALUE : maxHistoryCommits + 1;
+            List<VersionEntry> fetched = repoService.log(projectId, repoService.mainBranch(), fetchLimit);
+            List<VersionEntry> commits;
+            if (fetched.size() > maxHistoryCommits) {
+                historyTruncated = true;
+                commits = fetched.subList(0, maxHistoryCommits);
+                totalCommitCount = Math.max(fetched.size(), repoService.countCommits(projectId, repoService.mainBranch()));
+            } else {
+                commits = fetched;
+                totalCommitCount = fetched.size();
+            }
             // Reverse to chronological order (oldest -> newest) for intuitive audit trail.
             List<VersionEntry> chrono = new ArrayList<>(commits);
             Collections.reverse(chrono);
@@ -335,11 +400,14 @@ public class MatterArchiveExportService {
             }
         }
 
-        // 3. Collect redacted Activity Log & AI/Redline conversation audit trail.
-        List<Map<String, Object>> activityEvents = collectRedactedActivityEvents(projectId);
-        List<Map<String, Object>> aiConversations = collectRedactedAiConversations(projectId);
+        // 3. Collect redacted Activity Log & AI/Redline conversation audit trail (paginated, no silent truncation).
+        PaginatedTrail activityEventsTrail = collectRedactedActivityEvents(projectId);
+        PaginatedTrail aiConversationsTrail = collectRedactedAiConversations(projectId);
+        List<Map<String, Object>> activityEvents = activityEventsTrail.items();
+        List<Map<String, Object>> aiConversations = aiConversationsTrail.items();
 
-        // 4. Stream active files directly into a temporary ZIP while hashing every exported byte.
+        // 4. Stream active files directly into a temporary ZIP while hashing every exported byte
+        //    and enforcing the exact verifier byte/entry budgets.
         Path tempZip;
         try {
             tempZip = Files.createTempFile("awd-matter-archive-", ".zip");
@@ -348,6 +416,7 @@ public class MatterArchiveExportService {
         }
 
         long totalActiveBytes = 0L;
+        long totalArchiveBytes = 0L;
         int softDeletedCount = 0;
         int historyDeletedCount = 0;
         List<Map<String, Object>> manifestFiles = new ArrayList<>();
@@ -359,9 +428,11 @@ public class MatterArchiveExportService {
             Map<String, HashAndSize> exportedHashes = new TreeMap<>();
             for (ActiveFileCandidate candidate : activeCandidates.values()) {
                 String zipEntryName = "files/" + candidate.relPath();
-                HashAndSize hs = writeFileEntryToZip(zos, zipEntryName, candidate.physicalPath());
+                long remainingBudget = maxTotalUncompressedBytes - totalArchiveBytes;
+                HashAndSize hs = writeFileEntryToZip(zos, zipEntryName, candidate.physicalPath(), remainingBudget);
                 exportedHashes.put(candidate.relPath(), hs);
                 totalActiveBytes += hs.sizeBytes();
+                totalArchiveBytes += hs.sizeBytes();
             }
 
             // Build unified sorted file entries (active + soft-deleted + deleted-in-history).
@@ -375,7 +446,10 @@ public class MatterArchiveExportService {
 
             for (String path : sortedPaths) {
                 ActiveFileCandidate active = activeCandidates.get(path);
-                List<ProjectFile> deletedRows = softDeletedByPath.getOrDefault(path, List.of());
+                List<ProjectFile> deletedRows = new ArrayList<>(softDeletedByPath.getOrDefault(path, List.of()));
+                deletedRows.sort(Comparator
+                        .comparing(ProjectFile::getDeletedAt, Comparator.nullsLast(Comparator.naturalOrder()))
+                        .thenComparing(ProjectFile::getId, Comparator.nullsLast(Comparator.naturalOrder())));
                 List<VersionSnapshot> versions = fileVersionMap.getOrDefault(path, List.of());
 
                 List<Map<String, Object>> versionMaps = new ArrayList<>(versions.size());
@@ -396,6 +470,7 @@ public class MatterArchiveExportService {
                     entry.put("fileType", pf != null ? pf.getFileType() : extensionOf(path));
                     entry.put("sha256", hs.sha256());
                     entry.put("sizeBytes", hs.sizeBytes());
+                    entry.put("digestProvenance", "exported_bytes");
                     entry.put("createdAt", pf != null ? formatLocalDateTime(pf.getCreatedAt()) : null);
                     entry.put("updatedAt", pf != null ? formatLocalDateTime(pf.getUpdatedAt()) : null);
                     entry.put("deletedAt", null);
@@ -404,11 +479,15 @@ public class MatterArchiveExportService {
                 }
 
                 // Always preserve every soft-deleted record even if a new active file replaced the same path.
-                for (ProjectFile deletedRow : deletedRows) {
+                // Never attribute a replacement file's active digest to an older deleted record.
+                Set<Integer> claimedDeleteBoundaries = new HashSet<>();
+                for (int idx = 0; idx < deletedRows.size(); idx++) {
+                    ProjectFile deletedRow = deletedRows.get(idx);
                     softDeletedCount++;
-                    HashAndSize trashHash = active == null
-                            ? computeSoftDeletedHash(deletedRow, projectRoot, projectRootReal, path, versions)
-                            : computeSoftDeletedHistoryFallback(versions);
+                    boolean pathReused = active != null || deletedRows.size() > 1;
+                    ResolvedDeletedDigest resolved = resolveSoftDeletedDigest(
+                            deletedRow, active, pathReused, projectRoot, projectRootReal, path,
+                            versions, claimedDeleteBoundaries);
                     Map<String, Object> entry = new LinkedHashMap<>();
                     entry.put("path", path);
                     entry.put("archiveEntry", null);
@@ -417,16 +496,17 @@ public class MatterArchiveExportService {
                     entry.put("fileUid", deletedRow.getUid());
                     entry.put("name", deletedRow.getName());
                     entry.put("fileType", deletedRow.getFileType());
-                    entry.put("sha256", trashHash == null ? null : trashHash.sha256());
-                    entry.put("sizeBytes", trashHash != null ? trashHash.sizeBytes() : deletedRow.getFileSize());
+                    entry.put("sha256", resolved.sha256());
+                    entry.put("sizeBytes", resolved.sizeBytes());
+                    entry.put("digestProvenance", resolved.provenance());
                     entry.put("createdAt", formatLocalDateTime(deletedRow.getCreatedAt()));
                     entry.put("updatedAt", formatLocalDateTime(deletedRow.getUpdatedAt()));
                     String deletedAtIso = formatLocalDateTime(deletedRow.getDeletedAt());
-                    if (deletedAtIso == null) {
+                    if (deletedAtIso == null && !pathReused) {
                         deletedAtIso = lastDeletedAtFromVersions(versions);
                     }
                     entry.put("deletedAt", deletedAtIso != null ? deletedAtIso : formatInstant(exportedAt));
-                    entry.put("versions", active == null ? versionMaps : List.of());
+                    entry.put("versions", active == null && deletedRows.size() == 1 ? versionMaps : List.of());
                     manifestFiles.add(entry);
                 }
 
@@ -444,6 +524,7 @@ public class MatterArchiveExportService {
                     entry.put("fileType", extensionOf(path));
                     entry.put("sha256", lastKnownBlob == null ? null : lastKnownBlob.sha256());
                     entry.put("sizeBytes", lastKnownBlob == null ? null : lastKnownBlob.sizeBytes());
+                    entry.put("digestProvenance", lastKnownBlob == null ? "unavailable" : "git_history_blob");
                     entry.put("createdAt", versions.isEmpty() ? null : versions.get(0).createdAt());
                     entry.put("updatedAt", versions.isEmpty() ? null : versions.get(versions.size() - 1).createdAt());
                     entry.put("deletedAt", deletedAtIso);
@@ -471,8 +552,13 @@ public class MatterArchiveExportService {
             summary.put("historyDeletedFileCount", historyDeletedCount);
             summary.put("totalActiveBytes", totalActiveBytes);
             summary.put("versionCommitCount", commitSummaries.size());
+            summary.put("totalVersionCommitCount", totalCommitCount);
+            summary.put("historyTruncated", historyTruncated);
             summary.put("activityEventCount", activityEvents.size());
+            summary.put("totalActivityEventCount", activityEventsTrail.totalAvailable());
             summary.put("aiConversationCount", aiConversations.size());
+            summary.put("totalAiConversationCount", aiConversationsTrail.totalAvailable());
+            summary.put("activityTruncated", activityEventsTrail.truncated() || aiConversationsTrail.truncated());
             summary.put("excludedSecretFileCount", excludedSecretCount);
             summary.put("excludedInternalFileCount", excludedInternalCount);
             manifest.put("summary", summary);
@@ -482,12 +568,23 @@ public class MatterArchiveExportService {
             Map<String, Object> versionHistory = new LinkedHashMap<>();
             versionHistory.put("enabled", versionEnabled);
             versionHistory.put("headCommitSha", headCommitSha);
-            versionHistory.put("totalCommits", commitSummaries.size());
+            versionHistory.put("complete", !historyTruncated);
+            versionHistory.put("truncated", historyTruncated);
+            versionHistory.put("exportedCommitCount", commitSummaries.size());
+            versionHistory.put("totalCommits", totalCommitCount);
             versionHistory.put("commits", commitSummaries);
             manifest.put("versionHistory", versionHistory);
 
             Map<String, Object> activityTrail = new LinkedHashMap<>();
             activityTrail.put("redacted", true);
+            activityTrail.put("eventsComplete", !activityEventsTrail.truncated());
+            activityTrail.put("eventsTruncated", activityEventsTrail.truncated());
+            activityTrail.put("exportedEventCount", activityEvents.size());
+            activityTrail.put("totalEventCount", activityEventsTrail.totalAvailable());
+            activityTrail.put("aiConversationsComplete", !aiConversationsTrail.truncated());
+            activityTrail.put("aiConversationsTruncated", aiConversationsTrail.truncated());
+            activityTrail.put("exportedAiConversationCount", aiConversations.size());
+            activityTrail.put("totalAiConversationCount", aiConversationsTrail.totalAvailable());
             activityTrail.put("events", activityEvents);
             activityTrail.put("aiConversations", aiConversations);
             manifest.put("activityTrail", activityTrail);
@@ -501,17 +598,30 @@ public class MatterArchiveExportService {
 
             ArchiveSigningKeyService.SignatureBlock sigBlock = null;
             if (shouldSign) {
-                sigBlock = signingKeyService.signManifestDigest(manifestDigestHex).orElse(null);
+                sigBlock = signingKeyService.signManifestDigest(projectId, manifestDigestHex).orElse(null);
             }
             manifest.put("signature", sigBlock == null ? null : sigBlock.toMap());
 
             byte[] manifestJsonBytes = (prettyMapper.writeValueAsString(manifest) + "\n")
                     .getBytes(StandardCharsets.UTF_8);
-            writeBytesEntryToZip(zos, "manifest.json", manifestJsonBytes);
+            if (manifestJsonBytes.length > maxManifestBytes) {
+                throw VersionException.userFacing(LangText.of(
+                        "归档清单体积超过安全上限（32 MiB），无法导出可核验归档",
+                        "Archive manifest exceeds the 32 MiB verification safety limit and cannot be exported."));
+            }
 
             byte[] verifyTxtBytes = buildVerifyTxt(project, exportedAt, manifestDigestHex,
-                    sigBlock, activeCandidates.size(), softDeletedCount, historyDeletedCount)
+                    sigBlock, activeCandidates.size(), softDeletedCount, historyDeletedCount,
+                    historyTruncated, activityEventsTrail.truncated() || aiConversationsTrail.truncated())
                     .getBytes(StandardCharsets.UTF_8);
+
+            if (totalArchiveBytes + manifestJsonBytes.length + verifyTxtBytes.length > maxTotalUncompressedBytes) {
+                throw VersionException.userFacing(LangText.of(
+                        "归档解压后总大小超过 2 GiB 安全上限，请拆分后导出",
+                        "Archive uncompressed size exceeds the 2 GiB verification limit. Split the matter before exporting."));
+            }
+
+            writeBytesEntryToZip(zos, "manifest.json", manifestJsonBytes);
             writeBytesEntryToZip(zos, "VERIFY.txt", verifyTxtBytes);
 
             zos.finish();
@@ -541,7 +651,8 @@ public class MatterArchiveExportService {
         }
     }
 
-    private HashAndSize writeFileEntryToZip(ZipOutputStream zos, String zipEntryName, Path physicalFile)
+    private HashAndSize writeFileEntryToZip(
+            ZipOutputStream zos, String zipEntryName, Path physicalFile, long remainingBudget)
             throws IOException {
         ZipEntry ze = new ZipEntry(zipEntryName);
         ze.setLastModifiedTime(Files.getLastModifiedTime(physicalFile));
@@ -554,8 +665,13 @@ public class MatterArchiveExportService {
              DigestInputStream din = new DigestInputStream(in, sha)) {
             int read;
             while ((read = din.read(buf)) != -1) {
-                zos.write(buf, 0, read);
                 size += read;
+                if (size > remainingBudget) {
+                    throw VersionException.userFacing(LangText.of(
+                            "归档解压后总大小超过 2 GiB 安全上限，请拆分后导出",
+                            "Archive uncompressed size exceeds the 2 GiB verification limit. Split the matter before exporting."));
+                }
+                zos.write(buf, 0, read);
             }
         }
         zos.closeEntry();
@@ -580,29 +696,97 @@ public class MatterArchiveExportService {
         }
     }
 
-    private HashAndSize computeSoftDeletedHash(
+    private ResolvedDeletedDigest resolveSoftDeletedDigest(
             ProjectFile row,
+            ActiveFileCandidate active,
+            boolean pathReused,
             Path projectRoot,
             Path projectRootReal,
             String relPath,
-            List<VersionSnapshot> versions) {
+            List<VersionSnapshot> versions,
+            Set<Integer> claimedDeleteBoundaries) {
+        // 1. Only hash disk bytes if the path was NOT reused (or the deleted row points to a distinct physical path).
         Path phys = resolvePhysicalPath(row, projectRoot, relPath);
-        if (projectRootReal != null && SecretPathFilter.isSafeFileInsideRoot(projectRootReal, phys)) {
+        boolean distinctFromActive = active == null || !isSameRealPath(phys, active.physicalPath());
+        if (!pathReused && distinctFromActive && projectRootReal != null
+                && SecretPathFilter.isSafeFileInsideRoot(projectRootReal, phys)) {
             try (InputStream in = Files.newInputStream(phys)) {
-                return hashStream(in);
+                HashAndSize hs = hashStream(in);
+                return new ResolvedDeletedDigest(hs.sha256(), hs.sizeBytes(), "trash_disk_bytes");
             } catch (IOException ignored) {
-                // fall back to last git blob digest
+                // fall through to history lookup
             }
         }
-        return computeSoftDeletedHistoryFallback(versions);
+
+        // 2. When path was NOT reused, the last known git blob for this path unambiguously belongs to this file.
+        if (!pathReused) {
+            VersionSnapshot last = lastNonNullShaVersion(versions);
+            if (last != null && last.sha256() != null) {
+                return new ResolvedDeletedDigest(last.sha256(),
+                        last.sizeBytes() != null ? last.sizeBytes() : row.getFileSize(),
+                        "git_history_blob");
+            }
+            return new ResolvedDeletedDigest(null, row.getFileSize(), "unavailable");
+        }
+
+        // 3. When the path WAS reused (replaced by a newer active file or multiple deletions at same path),
+        //    only attribute a git blob if there is an explicit, unclaimed DELETE commit boundary whose
+        //    predecessor blob unambiguously preceded the replacement.
+        Instant createdInstant = toInstant(row.getCreatedAt());
+        Instant createdSec = createdInstant == null ? null : createdInstant.truncatedTo(ChronoUnit.SECONDS);
+        Instant deletedInstant = toInstant(row.getDeletedAt());
+        Instant deletedSec = deletedInstant == null ? null : deletedInstant.truncatedTo(ChronoUnit.SECONDS);
+        List<Integer> candidates = new ArrayList<>();
+        for (int i = 1; i < versions.size(); i++) {
+            if (claimedDeleteBoundaries.contains(i)) continue;
+            VersionSnapshot cur = versions.get(i);
+            VersionSnapshot prev = versions.get(i - 1);
+            if (!"DELETE".equals(cur.changeType()) || prev.sha256() == null) continue;
+            Instant delCommitAt = parseInstantOrNull(cur.deletedAt());
+            if (createdSec != null && delCommitAt != null && delCommitAt.isBefore(createdSec)) {
+                continue;
+            }
+            if (deletedSec != null && i + 1 < versions.size()) {
+                // If a subsequent ADD at this path happened strictly before this row's deletedAt,
+                // this DELETE boundary belongs to an earlier file, not this row.
+                Instant nextAddAt = parseInstantOrNull(versions.get(i + 1).createdAt());
+                if ("ADD".equals(versions.get(i + 1).changeType())
+                        && nextAddAt != null && nextAddAt.isBefore(deletedSec)) {
+                    continue;
+                }
+            }
+            candidates.add(i);
+        }
+
+        if (candidates.size() == 1) {
+            int deleteIdx = candidates.get(0);
+            claimedDeleteBoundaries.add(deleteIdx);
+            VersionSnapshot prev = versions.get(deleteIdx - 1);
+            return new ResolvedDeletedDigest(prev.sha256(),
+                    prev.sizeBytes() != null ? prev.sizeBytes() : row.getFileSize(),
+                    "git_deletion_boundary");
+        }
+
+        // Do NOT guess or borrow the replacement file's digest.
+        return new ResolvedDeletedDigest(null, row.getFileSize(), "unavailable_path_reused");
     }
 
-    private static HashAndSize computeSoftDeletedHistoryFallback(List<VersionSnapshot> versions) {
-        VersionSnapshot last = lastNonNullShaVersion(versions);
-        if (last != null && last.sha256() != null) {
-            return new HashAndSize(last.sha256(), last.sizeBytes() == null ? 0L : last.sizeBytes());
+    private static boolean isSameRealPath(Path a, Path b) {
+        if (a == null || b == null) return false;
+        try {
+            return Files.exists(a) && Files.exists(b) && Files.isSameFile(a, b);
+        } catch (IOException ignored) {
+            return a.toAbsolutePath().normalize().equals(b.toAbsolutePath().normalize());
         }
-        return null;
+    }
+
+    private static Instant parseInstantOrNull(String iso) {
+        if (iso == null || iso.isBlank()) return null;
+        try {
+            return Instant.parse(iso);
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     private static HashAndSize hashStream(InputStream in) throws IOException {
@@ -667,31 +851,58 @@ public class MatterArchiveExportService {
         }
     }
 
-    private List<Map<String, Object>> collectRedactedActivityEvents(long projectId) {
-        if (activityLogRepository == null) return List.of();
-        List<UserActivityLog> rows = activityLogRepository.findTop500ByProjectIdOrderByTimestampAsc(projectId);
-        List<Map<String, Object>> out = new ArrayList<>(Math.min(rows.size(), MAX_ACTIVITY_EVENTS));
-        for (UserActivityLog row : rows) {
-            if (out.size() >= MAX_ACTIVITY_EVENTS) break;
-            Map<String, Object> m = new LinkedHashMap<>();
-            m.put("id", row.getId());
-            m.put("actionType", row.getActionType());
-            m.put("targetName", SecretPathFilter.redactText(row.getTargetName(), 240));
-            m.put("timestamp", formatLocalDateTime(row.getTimestamp()));
-            m.put("durationMs", row.getDuration());
-            m.put("metaInfo", SecretPathFilter.redactText(row.getMetaInfo(), 240));
-            // Explicitly omit sourceAddress, sourcePort, deviceCharacteristics, and raw user secrets.
-            out.add(m);
+    private PaginatedTrail collectRedactedActivityEvents(long projectId) {
+        if (activityLogRepository == null) return new PaginatedTrail(List.of(), 0L, false);
+        long totalAvailable = activityLogRepository.countByProjectId(projectId);
+        List<Map<String, Object>> out = new ArrayList<>();
+        int pageNum = 0;
+        boolean truncated = false;
+        while (out.size() < maxActivityEvents) {
+            int remaining = maxActivityEvents - out.size();
+            int pageSize = Math.min(ACTIVITY_PAGE_SIZE, remaining);
+            Page<UserActivityLog> page = activityLogRepository.findByProjectIdOrderByTimestampAsc(
+                    projectId, PageRequest.of(pageNum, pageSize));
+            if (page == null || page.isEmpty()) break;
+            for (UserActivityLog row : page.getContent()) {
+                if (out.size() >= maxActivityEvents) {
+                    truncated = true;
+                    break;
+                }
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("id", row.getId());
+                m.put("actionType", row.getActionType());
+                m.put("targetName", SecretPathFilter.redactText(row.getTargetName(), 240));
+                m.put("timestamp", formatLocalDateTime(row.getTimestamp()));
+                m.put("durationMs", row.getDuration());
+                m.put("metaInfo", SecretPathFilter.redactText(row.getMetaInfo(), 240));
+                // Explicitly omit sourceAddress, sourcePort, deviceCharacteristics, and raw user secrets.
+                out.add(m);
+            }
+            if (!page.hasNext()) break;
+            if (out.size() >= maxActivityEvents) {
+                truncated = true;
+                break;
+            }
+            pageNum++;
         }
-        return out;
+        if (totalAvailable < out.size()) {
+            totalAvailable = out.size();
+        }
+        if (totalAvailable > out.size()) {
+            truncated = true;
+        }
+        return new PaginatedTrail(out, totalAvailable, truncated);
     }
 
-    private List<Map<String, Object>> collectRedactedAiConversations(long projectId) {
-        if (aiMessageRepository == null) return List.of();
+    private PaginatedTrail collectRedactedAiConversations(long projectId) {
+        if (aiMessageRepository == null) return new PaginatedTrail(List.of(), 0L, false);
         List<Object[]> rows = aiMessageRepository.findArchiveAuditSummariesByProjectId(projectId);
-        List<Map<String, Object>> out = new ArrayList<>(Math.min(rows.size(), MAX_AI_CONVERSATIONS));
+        if (rows == null || rows.isEmpty()) return new PaginatedTrail(List.of(), 0L, false);
+        long totalAvailable = rows.size();
+        boolean truncated = rows.size() > maxAiConversations;
+        List<Map<String, Object>> out = new ArrayList<>(Math.min(rows.size(), maxAiConversations));
         for (Object[] r : rows) {
-            if (out.size() >= MAX_AI_CONVERSATIONS) break;
+            if (out.size() >= maxAiConversations) break;
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("conversationId", r[0] == null ? null : String.valueOf(r[0]));
             m.put("firstAt", r[1] instanceof LocalDateTime ldt ? formatLocalDateTime(ldt) : null);
@@ -701,7 +912,7 @@ public class MatterArchiveExportService {
             m.put("sourceChannel", r[5] == null ? null : String.valueOf(r[5]));
             out.add(m);
         }
-        return out;
+        return new PaginatedTrail(out, totalAvailable, truncated);
     }
 
     private String deriveRelativePath(long projectId, ProjectFile pf, Map<Long, ProjectFile> byId) {
@@ -786,8 +997,12 @@ public class MatterArchiveExportService {
         return instant == null ? null : DateTimeFormatter.ISO_INSTANT.format(instant);
     }
 
-    private static String formatLocalDateTime(LocalDateTime ldt) {
-        return ldt == null ? null : DateTimeFormatter.ISO_INSTANT.format(ldt.atZone(ZoneOffset.UTC).toInstant());
+    private Instant toInstant(LocalDateTime ldt) {
+        return ldt == null ? null : ldt.atZone(persistenceZone).toInstant();
+    }
+
+    private String formatLocalDateTime(LocalDateTime ldt) {
+        return ldt == null ? null : DateTimeFormatter.ISO_INSTANT.format(toInstant(ldt));
     }
 
     private static String buildArchiveFileName(String matterName, Instant exportedAt) {
@@ -805,7 +1020,9 @@ public class MatterArchiveExportService {
             ArchiveSigningKeyService.SignatureBlock sig,
             int activeCount,
             int softDeletedCount,
-            int historyDeletedCount) {
+            int historyDeletedCount,
+            boolean historyTruncated,
+            boolean activityTruncated) {
         StringBuilder sb = new StringBuilder(1024);
         sb.append("AI WorkDeck Tamper-Evident Matter Archive\n");
         sb.append("AI WorkDeck 防篡改案卷归档\n");
@@ -819,6 +1036,11 @@ public class MatterArchiveExportService {
               .append(historyDeletedCount).append(" deleted in history (preserved in manifest.json)");
         }
         sb.append("\n");
+        if (historyTruncated || activityTruncated) {
+            sb.append("Notice / 完整性提示: Trail safety cap reached (historyTruncated=").append(historyTruncated)
+              .append(", activityTruncated=").append(activityTruncated)
+              .append("); see manifest.json counts.\n");
+        }
         sb.append("Manifest SHA-256 / 清单摘要: ").append(manifestDigestHex).append("\n");
         if (sig != null) {
             sb.append("Ed25519 Signature / 数字签名: PRESENT (keyId=").append(sig.keyId())

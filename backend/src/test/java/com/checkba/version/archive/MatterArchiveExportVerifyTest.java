@@ -10,16 +10,19 @@ import com.checkba.repository.ProjectAiMessageRepository;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.ProjectRepository;
 import com.checkba.repository.UserActivityLogRepository;
-import com.checkba.service.ProjectMemberService;
 import com.checkba.storage.ProjectStorageResolver;
 import com.checkba.storage.StorageProperties;
 import com.checkba.version.ProjectRepoService;
+import com.checkba.version.VersionException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.Mockito;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -31,6 +34,7 @@ import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.interfaces.EdECPrivateKey;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -41,6 +45,8 @@ import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 class MatterArchiveExportVerifyTest {
@@ -140,7 +146,15 @@ class MatterArchiveExportVerifyTest {
         act.setDuration(45_000L);
         act.setSourceAddress("10.0.0.99");
         act.setMetaInfo("{\"note\":\"used " + syntheticBearer + " and " + syntheticApiToken + "\"}");
-        when(activityLogRepository.findTop500ByProjectIdOrderByTimestampAsc(PROJECT_ID)).thenReturn(List.of(act));
+        when(activityLogRepository.countByProjectId(PROJECT_ID)).thenReturn(1L);
+        when(activityLogRepository.findByProjectIdOrderByTimestampAsc(eq(PROJECT_ID), any(Pageable.class)))
+                .thenAnswer(inv -> {
+                    Pageable p = inv.getArgument(1);
+                    if (p.getPageNumber() == 0) {
+                        return new PageImpl<>(List.of(act), p, 1L);
+                    }
+                    return new PageImpl<>(List.of(), p, 1L);
+                });
 
         List<Object[]> aiRows = new ArrayList<>();
         aiRows.add(new Object[]{
@@ -224,9 +238,10 @@ class MatterArchiveExportVerifyTest {
         ProjectFile contract = makeFile(10L, "Contract.txt", "projects/42/Contract.txt", "txt", false, null);
         when(projectFileRepository.findByProjectId(PROJECT_ID)).thenReturn(List.of(contract));
 
-        // Generate local Ed25519 signing key
-        ArchiveSigningKeyService.SigningKeyStatus keyStatus = signingKeyService.generateLocalKey(false);
+        // Generate per-project Ed25519 signing key
+        ArchiveSigningKeyService.SigningKeyStatus keyStatus = signingKeyService.generateProjectKey(PROJECT_ID, false);
         assertTrue(keyStatus.configured());
+        assertEquals("project", keyStatus.scope());
         assertNotNull(keyStatus.keyId());
         assertNotNull(keyStatus.publicKeyPem());
         assertFalse(keyStatus.publicKeyPem().contains("PRIVATE KEY"));
@@ -243,9 +258,15 @@ class MatterArchiveExportVerifyTest {
             assertEquals(MatterArchiveVerifyService.STATUS_VERIFIED, validReport.status());
             assertTrue(validReport.valid());
             assertTrue(validReport.signed());
+            assertTrue(validReport.pinnedKeyChecked());
             assertEquals(Boolean.TRUE, validReport.signatureValid());
             assertEquals(keyStatus.keyId(), validReport.keyId());
             assertTrue(validReport.issues().isEmpty());
+
+            MatterArchiveVerifyService.VerificationReport embeddedOnlyReport =
+                    verifyService.verify(new ByteArrayInputStream(originalZip), null);
+            assertEquals(MatterArchiveVerifyService.STATUS_VERIFIED, embeddedOnlyReport.status());
+            assertFalse(embeddedOnlyReport.pinnedKeyChecked());
 
             // 2. Flip 1 byte in exported file -> FAIL (FILE_HASH_MISMATCH)
             byte[] flippedFileZip = modifyZipEntry(originalZip, "files/Contract.txt", bytes -> {
@@ -375,7 +396,7 @@ class MatterArchiveExportVerifyTest {
         when(projectFileRepository.findByProjectId(PROJECT_ID))
                 .thenReturn(List.of(makeFile(20L, "Brief.txt", "projects/42/Brief.txt", "txt", false, null)));
 
-        ArchiveSigningKeyService.SigningKeyStatus keyStatus = signingKeyService.generateLocalKey(false);
+        ArchiveSigningKeyService.SigningKeyStatus keyStatus = signingKeyService.generateProjectKey(PROJECT_ID, false);
         Path pubFile = tempDir.resolve("firm.pub.pem");
         Files.writeString(pubFile, keyStatus.publicKeyPem(), StandardCharsets.UTF_8);
 
@@ -398,11 +419,314 @@ class MatterArchiveExportVerifyTest {
             Map<String, Object> cliReport = mapper.readValue(stdout, new TypeReference<>() {});
             assertEquals("verified", cliReport.get("status"));
             assertEquals(Boolean.TRUE, cliReport.get("valid"));
+            assertEquals(Boolean.TRUE, cliReport.get("pinnedKeyChecked"));
             assertEquals(exported.manifestDigest(), cliReport.get("manifestDigest"));
             assertEquals(keyStatus.keyId(), cliReport.get("keyId"));
         } finally {
             Files.deleteIfExists(exported.archiveFile());
         }
+    }
+
+    @Test
+    void signingKeysAreIsolatedPerProjectAndExternalOverrideIsReadOnly() throws Exception {
+        long projectA = 101L;
+        long projectB = 202L;
+        ArchiveSigningKeyService.SigningKeyStatus keyA = signingKeyService.generateProjectKey(projectA, false);
+        ArchiveSigningKeyService.SigningKeyStatus keyB = signingKeyService.generateProjectKey(projectB, false);
+        assertNotEquals(keyA.keyId(), keyB.keyId(), "Separate projects must have independent signing identities");
+
+        // Rotating project A must NOT affect project B
+        ArchiveSigningKeyService.SigningKeyStatus rotatedA = signingKeyService.generateProjectKey(projectA, true);
+        assertNotEquals(keyA.keyId(), rotatedA.keyId());
+        assertEquals(keyB.keyId(), signingKeyService.getStatus(projectB).keyId());
+
+        // External installation key configured via env/property cannot be overwritten from project API
+        Path externalPem = tempDir.resolve("external-install.pkcs8.pem");
+        KeyPair kp = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        String pemHeader = "-----BEGIN " + "PRIVATE KEY-----\n";
+        String pemFooter = "\n-----END " + "PRIVATE KEY-----\n";
+        Files.writeString(externalPem,
+                pemHeader + java.util.Base64.getEncoder().encodeToString(kp.getPrivate().getEncoded()) + pemFooter,
+                StandardCharsets.UTF_8);
+        ArchiveSigningKeyService externalService = new ArchiveSigningKeyService(storageResolver, externalPem.toString());
+        assertEquals("configured", externalService.getStatus(projectA).source());
+        assertEquals("installation", externalService.getStatus(projectA).scope());
+        assertThrows(VersionException.class, () -> externalService.generateProjectKey(projectA, true));
+    }
+
+    @Test
+    void pathReuseAfterSoftDeleteDoesNotMisattributeReplacementDigest() throws Exception {
+        Path root = storageResolver.projectRoot(PROJECT_ID);
+        Files.createDirectories(root);
+
+        // 1. Overwrite-without-DELETE-commit case: old file replaced in-place at same path
+        Files.writeString(root.resolve("Memo.txt"), "Original memo v1 content", StandardCharsets.UTF_8);
+        repoService.init(PROJECT_ID, "Lawyer", "lawyer@firm.local");
+        Files.writeString(root.resolve("Memo.txt"), "Completely new replacement memo content", StandardCharsets.UTF_8);
+        repoService.commitAll(PROJECT_ID, "Replace memo", "session", null, "Lawyer", "lawyer@firm.local");
+
+        ProjectFile deletedOld = makeFile(30L, "Memo.txt", "projects/42/Memo.txt", "txt", true, LocalDateTime.of(2026, 12, 19, 10, 0));
+        deletedOld.setFileSize(24L);
+        ProjectFile activeNew = makeFile(31L, "Memo.txt", "projects/42/Memo.txt", "txt", false, null);
+        when(projectFileRepository.findByProjectId(PROJECT_ID)).thenReturn(List.of(deletedOld, activeNew));
+
+        MatterArchiveExportService.ExportResult exported = exportService.exportToTempFile(PROJECT_ID, false);
+        try {
+            Map<String, byte[]> entries = readAllZipEntries(Files.readAllBytes(exported.archiveFile()));
+            Map<String, Object> manifest = mapper.readValue(entries.get("manifest.json"), new TypeReference<>() {});
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> files = (List<Map<String, Object>>) manifest.get("files");
+            Map<String, Object> activeEntry = files.stream()
+                    .filter(f -> "Memo.txt".equals(f.get("path")) && "active".equals(f.get("status")))
+                    .findFirst().orElseThrow();
+            Map<String, Object> deletedEntry = files.stream()
+                    .filter(f -> "Memo.txt".equals(f.get("path")) && "soft_deleted".equals(f.get("status")))
+                    .findFirst().orElseThrow();
+            assertNotNull(activeEntry.get("sha256"));
+            assertNull(deletedEntry.get("sha256"),
+                    "Soft-deleted record must NEVER inherit replacement file's digest when no DELETE commit boundary exists");
+            assertEquals("unavailable_path_reused", deletedEntry.get("digestProvenance"));
+        } finally {
+            Files.deleteIfExists(exported.archiveFile());
+        }
+    }
+
+    @Test
+    void pathReuseWithExplicitGitDeleteCommitAttributesPreDeletionDigest() throws Exception {
+        Path root = storageResolver.projectRoot(PROJECT_ID);
+        Files.createDirectories(root);
+
+        byte[] originalBytes = "Original deleted file bytes".getBytes(StandardCharsets.UTF_8);
+        String originalSha = CanonicalJson.sha256Hex(originalBytes);
+        Files.write(root.resolve("Order.txt"), originalBytes);
+        repoService.init(PROJECT_ID, "Lawyer", "lawyer@firm.local");
+
+        // Explicitly delete & commit DELETE, then recreate at same path & commit ADD
+        Files.delete(root.resolve("Order.txt"));
+        repoService.commitAll(PROJECT_ID, "Delete Order.txt", "session", null, "Lawyer", "lawyer@firm.local");
+        byte[] replacementBytes = "Brand new Order.txt bytes".getBytes(StandardCharsets.UTF_8);
+        String replacementSha = CanonicalJson.sha256Hex(replacementBytes);
+        Files.write(root.resolve("Order.txt"), replacementBytes);
+        repoService.commitAll(PROJECT_ID, "Create new Order.txt", "session", null, "Lawyer", "lawyer@firm.local");
+
+        ProjectFile deletedOld = makeFile(40L, "Order.txt", "projects/42/Order.txt", "txt", true, LocalDateTime.now());
+        deletedOld.setCreatedAt(LocalDateTime.now().minusMinutes(5));
+        ProjectFile activeNew = makeFile(41L, "Order.txt", "projects/42/Order.txt", "txt", false, null);
+        when(projectFileRepository.findByProjectId(PROJECT_ID)).thenReturn(List.of(deletedOld, activeNew));
+
+        MatterArchiveExportService.ExportResult exported = exportService.exportToTempFile(PROJECT_ID, false);
+        try {
+            Map<String, byte[]> entries = readAllZipEntries(Files.readAllBytes(exported.archiveFile()));
+            Map<String, Object> manifest = mapper.readValue(entries.get("manifest.json"), new TypeReference<>() {});
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> files = (List<Map<String, Object>>) manifest.get("files");
+            Map<String, Object> activeEntry = files.stream()
+                    .filter(f -> "Order.txt".equals(f.get("path")) && "active".equals(f.get("status")))
+                    .findFirst().orElseThrow();
+            Map<String, Object> deletedEntry = files.stream()
+                    .filter(f -> "Order.txt".equals(f.get("path")) && "soft_deleted".equals(f.get("status")))
+                    .findFirst().orElseThrow();
+            assertEquals(replacementSha, activeEntry.get("sha256"));
+            assertEquals(originalSha, deletedEntry.get("sha256"),
+                    "Explicit Git DELETE boundary must attribute original pre-deletion blob digest");
+            assertEquals("git_deletion_boundary", deletedEntry.get("digestProvenance"));
+        } finally {
+            Files.deleteIfExists(exported.archiveFile());
+        }
+    }
+
+    @Test
+    void trailCapsReportExplicitTruncationAndExactTotals() throws Exception {
+        Path root = storageResolver.projectRoot(PROJECT_ID);
+        Files.createDirectories(root);
+        Files.writeString(root.resolve("Doc.txt"), "v1", StandardCharsets.UTF_8);
+        repoService.init(PROJECT_ID, "Lawyer", "lawyer@firm.local");
+        Files.writeString(root.resolve("Doc.txt"), "v2", StandardCharsets.UTF_8);
+        repoService.commitAll(PROJECT_ID, "Commit 2", "session", null, "Lawyer", "lawyer@firm.local");
+        Files.writeString(root.resolve("Doc.txt"), "v3", StandardCharsets.UTF_8);
+        repoService.commitAll(PROJECT_ID, "Commit 3", "session", null, "Lawyer", "lawyer@firm.local");
+
+        when(projectFileRepository.findByProjectId(PROJECT_ID))
+                .thenReturn(List.of(makeFile(50L, "Doc.txt", "projects/42/Doc.txt", "txt", false, null)));
+
+        List<UserActivityLog> threeEvents = new ArrayList<>();
+        for (int i = 1; i <= 3; i++) {
+            UserActivityLog ev = new UserActivityLog();
+            ev.setId((long) i);
+            ev.setProjectId(PROJECT_ID);
+            ev.setActionType("OPEN_FILE");
+            ev.setTargetName("Doc.txt");
+            ev.setTimestamp(LocalDateTime.of(2026, 12, 19, 10, i));
+            threeEvents.add(ev);
+        }
+        when(activityLogRepository.countByProjectId(PROJECT_ID)).thenReturn(3L);
+        when(activityLogRepository.findByProjectIdOrderByTimestampAsc(eq(PROJECT_ID), any(Pageable.class)))
+                .thenAnswer(inv -> {
+                    Pageable p = inv.getArgument(1);
+                    int start = (int) p.getOffset();
+                    int end = Math.min(start + p.getPageSize(), threeEvents.size());
+                    List<UserActivityLog> slice = start >= threeEvents.size() ? List.of() : threeEvents.subList(start, end);
+                    return new PageImpl<>(slice, p, threeEvents.size());
+                });
+
+        exportService.setTrailCapsForTest(1, 2, 10);
+        MatterArchiveExportService.ExportResult exported = exportService.exportToTempFile(PROJECT_ID, false);
+        try {
+            byte[] zipBytes = Files.readAllBytes(exported.archiveFile());
+            Map<String, byte[]> entries = readAllZipEntries(zipBytes);
+            Map<String, Object> manifest = mapper.readValue(entries.get("manifest.json"), new TypeReference<>() {});
+            @SuppressWarnings("unchecked")
+            Map<String, Object> vh = (Map<String, Object>) manifest.get("versionHistory");
+            assertEquals(Boolean.FALSE, vh.get("complete"));
+            assertEquals(Boolean.TRUE, vh.get("truncated"));
+            assertEquals(1, ((Number) vh.get("exportedCommitCount")).intValue());
+            assertTrue(((Number) vh.get("totalCommits")).longValue() >= 3L);
+
+            @SuppressWarnings("unchecked")
+            Map<String, Object> at = (Map<String, Object>) manifest.get("activityTrail");
+            assertEquals(Boolean.FALSE, at.get("eventsComplete"));
+            assertEquals(Boolean.TRUE, at.get("eventsTruncated"));
+            assertEquals(2, ((Number) at.get("exportedEventCount")).intValue());
+            assertEquals(3L, ((Number) at.get("totalEventCount")).longValue());
+
+            MatterArchiveVerifyService.VerificationReport report =
+                    verifyService.verify(new ByteArrayInputStream(zipBytes), null);
+            assertTrue(report.valid());
+            assertTrue(report.historyTruncated());
+            assertTrue(report.activityTruncated());
+        } finally {
+            Files.deleteIfExists(exported.archiveFile());
+        }
+    }
+
+    @Test
+    void secretRedactionCoversPkcs8PemPrivateKeysAndSurrogateSafeTruncation() {
+        String pkcs8Pem = "prefix " + "-----BEGIN " + "PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcw\n-----END " + "PRIVATE KEY----- suffix";
+        String redacted = SecretPathFilter.redactText(pkcs8Pem, 500);
+        assertFalse(redacted.contains("PRIVATE KEY"), "PKCS#8 PEM private key must be redacted");
+        assertTrue(redacted.contains("[REDACTED]"));
+
+        String encryptedPem = "-----BEGIN " + "ENCRYPTED PRIVATE KEY-----\nSYNTHETICDATA\n-----END " + "ENCRYPTED PRIVATE KEY-----";
+        assertEquals("[REDACTED]", SecretPathFilter.redactText(encryptedPem, 500));
+
+        // Unterminated PEM block that extends past truncation length must still be redacted BEFORE truncation
+        String longUnterminatedPem = "lead " + "-----BEGIN " + "PRIVATE KEY-----\n" + "A".repeat(400);
+        String redactedShort = SecretPathFilter.redactText(longUnterminatedPem, 40);
+        assertFalse(redactedShort.contains("PRIVATE KEY"));
+        assertTrue(redactedShort.contains("[REDACTED]"));
+
+        // Truncating right on a UTF-16 surrogate pair boundary (emoji U+1F4DC = 2 chars) must NOT leave a lone high surrogate
+        String emojiStr = "abc\uD83D\uDCDCdef";
+        String truncated = SecretPathFilter.redactText(emojiStr, 4);
+        assertEquals("abc...", truncated);
+        for (int i = 0; i < truncated.length(); i++) {
+            assertFalse(Character.isSurrogate(truncated.charAt(i)), "Truncation must not emit lone UTF-16 surrogates");
+        }
+    }
+
+    @Test
+    void nonUtcPersistenceTimezoneConvertsLocalDateTimeToExactUtcInstant() throws Exception {
+        Path root = storageResolver.projectRoot(PROJECT_ID);
+        Files.createDirectories(root);
+        Files.writeString(root.resolve("Tz.txt"), "timezone check", StandardCharsets.UTF_8);
+
+        ProjectFile pf = makeFile(60L, "Tz.txt", "projects/42/Tz.txt", "txt", false, null);
+        pf.setCreatedAt(LocalDateTime.of(2026, 12, 19, 10, 0, 0));
+        when(projectFileRepository.findByProjectId(PROJECT_ID)).thenReturn(List.of(pf));
+
+        exportService.setPersistenceZoneForTest(ZoneId.of("Asia/Shanghai")); // UTC+8
+        MatterArchiveExportService.ExportResult exported = exportService.exportToTempFile(PROJECT_ID, false);
+        try {
+            Map<String, byte[]> entries = readAllZipEntries(Files.readAllBytes(exported.archiveFile()));
+            Map<String, Object> manifest = mapper.readValue(entries.get("manifest.json"), new TypeReference<>() {});
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> files = (List<Map<String, Object>>) manifest.get("files");
+            assertEquals("2026-12-19T02:00:00Z", files.get(0).get("createdAt"),
+                    "Asia/Shanghai 10:00 must convert to 02:00Z, not blindly stamped as 10:00Z");
+        } finally {
+            Files.deleteIfExists(exported.archiveFile());
+        }
+    }
+
+    @Test
+    void exportLimitsMatchVerifierLimitsAndFailCleanly() throws Exception {
+        Path root = storageResolver.projectRoot(PROJECT_ID);
+        Files.createDirectories(root);
+        Files.writeString(root.resolve("A.txt"), "a".repeat(200), StandardCharsets.UTF_8);
+        Files.writeString(root.resolve("B.txt"), "b".repeat(200), StandardCharsets.UTF_8);
+        when(projectFileRepository.findByProjectId(PROJECT_ID)).thenReturn(List.of(
+                makeFile(70L, "A.txt", "projects/42/A.txt", "txt", false, null),
+                makeFile(71L, "B.txt", "projects/42/B.txt", "txt", false, null)
+        ));
+
+        // 1. Entry count cap: 2 files + 2 metadata = 4 > 3
+        exportService.setLimitsForTest(3, MatterArchiveExportService.MAX_TOTAL_UNCOMPRESSED_BYTES, MatterArchiveExportService.MAX_MANIFEST_BYTES);
+        VersionException entryEx = assertThrows(VersionException.class, () -> exportService.exportToTempFile(PROJECT_ID, false));
+        assertTrue(entryEx.isUserFacing());
+
+        // 2. Total byte cap: 300 < 400
+        exportService.setLimitsForTest(100, 300L, MatterArchiveExportService.MAX_MANIFEST_BYTES);
+        VersionException sizeEx = assertThrows(VersionException.class, () -> exportService.exportToTempFile(PROJECT_ID, false));
+        assertTrue(sizeEx.isUserFacing());
+
+        // 3. Manifest byte cap: 128 bytes
+        exportService.setLimitsForTest(100, MatterArchiveExportService.MAX_TOTAL_UNCOMPRESSED_BYTES, 128);
+        VersionException manifestEx = assertThrows(VersionException.class, () -> exportService.exportToTempFile(PROJECT_ID, false));
+        assertTrue(manifestEx.isUserFacing());
+    }
+
+    @Test
+    void verifierBoundsDirectoryEntriesAndRejectsDuplicatesImmediately() throws Exception {
+        // Directory entry budget test
+        ByteArrayOutputStream dirZip = new ByteArrayOutputStream();
+        try (ZipOutputStream zos = new ZipOutputStream(dirZip)) {
+            for (int i = 0; i < 6; i++) {
+                zos.putNextEntry(new ZipEntry("files/dir" + i + "/"));
+                zos.closeEntry();
+            }
+        }
+        verifyService.setLimitsForTest(5, MatterArchiveVerifyService.MAX_TOTAL_UNCOMPRESSED_BYTES, MatterArchiveVerifyService.MAX_MANIFEST_BYTES);
+        MatterArchiveVerifyService.VerificationReport dirReport =
+                verifyService.verify(new ByteArrayInputStream(dirZip.toByteArray()), null);
+        assertEquals(MatterArchiveVerifyService.STATUS_TAMPERED, dirReport.status());
+        assertTrue(dirReport.issues().stream().anyMatch(i -> "ARCHIVE_TOO_MANY_ENTRIES".equals(i.code())));
+
+        // Duplicate entry (via normalized path alias files/./A.txt) must fail immediately
+        verifyService.setLimitsForTest(100, MatterArchiveVerifyService.MAX_TOTAL_UNCOMPRESSED_BYTES, MatterArchiveVerifyService.MAX_MANIFEST_BYTES);
+        ByteArrayOutputStream dupZip = new ByteArrayOutputStream();
+        try (ZipOutputStream zos = new ZipOutputStream(dupZip)) {
+            zos.putNextEntry(new ZipEntry("files/A.txt"));
+            zos.write("first".getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+            zos.putNextEntry(new ZipEntry("files/./A.txt"));
+            zos.write("second".getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+        MatterArchiveVerifyService.VerificationReport dupReport =
+                verifyService.verify(new ByteArrayInputStream(dupZip.toByteArray()), null);
+        assertEquals(MatterArchiveVerifyService.STATUS_TAMPERED, dupReport.status());
+        assertEquals(1, dupReport.issues().size());
+        assertEquals("DUPLICATE_ARCHIVE_ENTRY", dupReport.issues().get(0).code());
+    }
+
+    @Test
+    void canonicalJsonEnforcesCrossLanguageSafeIntegerAndUnicodeDomain() {
+        assertEquals("9007199254740991", CanonicalJson.stringify(9007199254740991L));
+        assertEquals("-9007199254740991", CanonicalJson.stringify(-9007199254740991L));
+        assertThrows(IllegalArgumentException.class, () -> CanonicalJson.stringify(9007199254740992L));
+        assertThrows(IllegalArgumentException.class, () -> CanonicalJson.stringify(-9007199254740992L));
+        assertThrows(IllegalArgumentException.class, () -> CanonicalJson.stringify(0.0000001d));
+        assertThrows(IllegalArgumentException.class, () -> CanonicalJson.stringify(1.0d));
+
+        // Lone UTF-16 surrogate normalizes to U+FFFD (UTF-8 bytes ef bf bd) identically to Node.js
+        String lone = "\uD800";
+        String canonicalLone = CanonicalJson.stringify(lone);
+        assertEquals("\"\uFFFD\"", canonicalLone);
+        assertEquals("22efbfbd22", CanonicalJson.hex(canonicalLone.getBytes(StandardCharsets.UTF_8)));
+
+        // Valid surrogate pair (emoji) stays intact
+        String emoji = "\uD83D\uDCDC";
+        assertEquals("\"" + emoji + "\"", CanonicalJson.stringify(emoji));
     }
 
     private static ProjectFile makeFile(Long id, String name, String path, String type, boolean deleted, LocalDateTime deletedAt) {

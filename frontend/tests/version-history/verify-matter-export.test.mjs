@@ -16,6 +16,7 @@ import {
   CANONICALIZATION_ID,
   DOMAIN_SEPARATOR_DISPLAY,
   DOMAIN_SEPARATOR_BYTES,
+  assertCanonicalJsonNumbers,
   canonicalJsonStringify,
   computeManifestDigest,
   sha256Hex,
@@ -338,4 +339,85 @@ test('standalone CLI runs cleanly with --json and --pubkey flags and accurate ex
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('canonicalJsonStringify matches Java safe-integer and lone-surrogate contract', () => {
+  assert.equal(canonicalJsonStringify(9007199254740991), '9007199254740991');
+  assert.equal(canonicalJsonStringify(-9007199254740991), '-9007199254740991');
+  assert.throws(() => canonicalJsonStringify(9007199254740992));
+  assert.throws(() => canonicalJsonStringify(0.0000001));
+  assert.throws(() => assertCanonicalJsonNumbers('{"id":9007199254740993}'));
+  assert.throws(() => assertCanonicalJsonNumbers('{"x":1.0}'));
+  assert.throws(() => assertCanonicalJsonNumbers('{"x":1e-7}'));
+  assert.doesNotThrow(() => assertCanonicalJsonNumbers('{"note":"1.5 and 9007199254740993 inside string","id":9007199254740991}'));
+
+  // Lone UTF-16 surrogate normalizes to U+FFFD (UTF-8 hex 22efbfbd22), matching Java CanonicalJson
+  const canonicalLone = canonicalJsonStringify('\uD800');
+  assert.equal(canonicalLone, '"\uFFFD"');
+  assert.equal(Buffer.from(canonicalLone, 'utf8').toString('hex'), '22efbfbd22');
+
+  // Valid emoji surrogate pair stays intact
+  const emoji = '\uD83D\uDCDC';
+  assert.equal(canonicalJsonStringify(emoji), `"${emoji}"`);
+});
+
+test('enforces aggregate ZIP decompressed byte budget, manifest cap, declared-vs-actual mismatch, and directory count', () => {
+  const signed = makeSignedArchive({ sign: true });
+
+  // 1. Pinned vs embedded trust scope distinction
+  const pinnedReport = verifyArchiveBuffer(signed.zipBuf, { expectedPublicKeyPem: signed.publicKeyPem });
+  assert.equal(pinnedReport.pinnedKeyChecked, true);
+  const embeddedReport = verifyArchiveBuffer(signed.zipBuf);
+  assert.equal(embeddedReport.pinnedKeyChecked, false);
+
+  // 2. Aggregate decompressed byte budget across multiple entries
+  const multiZip = buildZip([
+    { name: 'files/a.txt', data: Buffer.alloc(600, 'a') },
+    { name: 'files/b.txt', data: Buffer.alloc(600, 'b') },
+    { name: 'manifest.json', data: Buffer.from('{}', 'utf8') },
+  ]);
+  const rBudget = verifyArchiveBuffer(multiZip, {
+    limits: { maxTotalUncompressedBytes: 1000, maxManifestBytes: 500, maxEntries: 10 },
+  });
+  assert.equal(rBudget.status, 'tampered');
+  assert.ok(rBudget.issues.some((i) => i.code === 'ARCHIVE_SIZE_LIMIT_EXCEEDED'));
+
+  // 3. Manifest size cap enforced BEFORE JSON parsing
+  const bigManifestZip = buildZip([
+    { name: 'manifest.json', data: Buffer.alloc(500, ' ') },
+  ]);
+  const rBigManifest = verifyArchiveBuffer(bigManifestZip, {
+    limits: { maxTotalUncompressedBytes: 10_000, maxManifestBytes: 100, maxEntries: 10 },
+  });
+  assert.equal(rBigManifest.status, 'tampered');
+  assert.ok(rBigManifest.issues.some((i) => i.code === 'MANIFEST_TOO_LARGE'));
+
+  // 4. Directory entries counted against maxEntries
+  const dirZip = buildZip([
+    { name: 'files/d1/', data: Buffer.alloc(0) },
+    { name: 'files/d2/', data: Buffer.alloc(0) },
+    { name: 'files/d3/', data: Buffer.alloc(0) },
+    { name: 'files/d4/', data: Buffer.alloc(0) },
+  ], { deflate: false });
+  const rDirs = verifyArchiveBuffer(dirZip, { limits: { maxEntries: 3 } });
+  assert.equal(rDirs.status, 'tampered');
+  assert.ok(rDirs.issues.some((i) => i.code === 'ARCHIVE_TOO_MANY_ENTRIES'));
+
+  // 5. Declared-vs-actual decompressed size mismatch (header lies about uncompressed size)
+  const payload = Buffer.from('A'.repeat(200), 'utf8');
+  const spoofZip = buildZip([{ name: 'files/a.txt', data: payload }], { deflate: true });
+  // Patch central directory uncompressed size field (offset cdOffset + 24) to lie as 10 bytes
+  const eocdOffset = spoofZip.length - 22;
+  const cdOffset = spoofZip.readUInt32LE(eocdOffset + 16);
+  spoofZip.writeUInt32LE(10, cdOffset + 24);
+  const rSpoof = verifyArchiveBuffer(spoofZip);
+  assert.equal(rSpoof.status, 'tampered');
+  assert.ok(rSpoof.issues.some((i) => i.code === 'ZIP_ENTRY_SIZE_MISMATCH'));
+
+  // 6. Unsafe integer literal in raw manifest.json rejected before JSON.parse rounds it
+  const badNumManifestText = '{"schemaVersion":"awd-matter-manifest-v1","matter":{"id":9007199254740993}}';
+  const badNumZip = buildZip([{ name: 'manifest.json', data: Buffer.from(badNumManifestText, 'utf8') }]);
+  const rBadNum = verifyArchiveBuffer(badNumZip);
+  assert.equal(rBadNum.status, 'tampered');
+  assert.ok(rBadNum.issues.some((i) => i.code === 'MANIFEST_CANONICALIZATION_FAILED'));
 });

@@ -19,7 +19,7 @@ AI WorkDeck is a **local-first legal IDE**: matter documents, Git-backed version
 | **H2 file-lock isolation** | Desktop H2 runs with `AUTO_SERVER=FALSE` (no local TCP port opened); only the owning backend holds the OS file lock. | `backend/src/main/resources/application-desktop.yml` |
 | **No automatic AI upload on save/import** | `ai.auto-tagging.enabled: false` in `application-desktop.yml` ensures importing, auto-saving, or pre-redaction saving never sends document text to any LLM behind the scenes. | `backend/src/main/resources/application-desktop.yml` |
 | **Zero unsolicited frontend egress (CI-gated)** | `frontend/scripts/no-framework-egress.mjs` strips framework remote URLs at build time; `frontend/scripts/check-dist-egress.mjs` fails CI if built H5 CSS/HTML/JS fetches remote assets or code on startup. | `frontend/scripts/check-dist-egress.mjs`, `.github/workflows/ci.yml` |
-| **No non-loopback listening sockets / WebRTC mDNS suppression** | `RTCPeerConnection` is removed from app/plugin/captcha preload worlds and `WebRtcHideLocalIpsWithMdns` is disabled so Chromium does not open wildcard UDP `:5353` listeners on macOS/Windows interfaces. | `desktop/main/webrtc-policy.js`, `desktop/preload/preload.js` |
+| **WebRTC mDNS suppression & browser-panel exception** | App, plugin, and captcha preload worlds strip `RTCPeerConnection` and apply `disable_non_proxied_udp` (with `WebRtcHideLocalIpsWithMdns` disabled) so Chromium does not open wildcard mDNS UDP `:5353` listeners on macOS/Windows. The embedded browser panel session intentionally retains WebRTC under `default_public_interface_only` so users can join online hearings and video meetings. | `desktop/main/webrtc-policy.js`, `desktop/preload/preload.js` |
 | **Sandboxed Web plugins & navigation whitelist** | Main window uses `sandbox: true` and `contextIsolation: true`; `navigation-guard.js` restricts top-level navigation and `<webview>` attachment to LOWA and login captcha origins. | `desktop/main/navigation-guard.js` |
 
 ---
@@ -37,7 +37,8 @@ Before a site (`cn` / `intl`) is selected on first launch, the app makes **zero*
 | `GET /api/registry/packs/revoked` (`www.aiworkdeck.com` or `www.workdeck.ai`) | `PluginRevocationService.sync()` | Backend startup + daily | Anonymous GET (no document/matter data) | Override `ai.plugins.packs.revoked-url` or block at firewall; startup fails open safely |
 | `GET /api/registry/plugins` & `GET /api/registry/skills` | `PluginMarketService` / `SkillMarketService` | When UI loads marketplace catalog | Anonymous GET when signed out; carries account key when signed in so private/firm listings are shown | Override `ai.plugins.market.registry-url` / `ai.skills.market.registry-url` to a self-hosted registry |
 | `GET /update/desktop/manifest.json` (`www.aiworkdeck.com` & `github.com/AI-WorkDeck/aiworkdeck/releases/latest/download/manifest.json`) | `desktop/main/services/update-service.js` | 10s after launch (if site chosen) + every 6h | Anonymous GET; downloads verified by embedded Ed25519 public key + SHA-256 | Set `AWD_DISABLE_UPDATES=1` (or `AWD_HOME` / `--user-data-dir`), or override `CHECKBA_UPDATE_MANIFEST_URL` + `CHECKBA_UPDATE_PUBKEY_FILE`; Clean builds (`awdBuildProfile: clean`) disable updates unless a custom feed is baked in |
-| `POST /api/telemetry/rollup` (`www.aiworkdeck.com` or `www.workdeck.ai`) | `TelemetryUploadService` | Startup + every 24h **only if telemetry sharing is enabled** | Anonymous daily counts only (enforced by `TelemetryAttrWhitelist`; see §3) | Toggle off in **Settings → Privacy / Telemetry**; **off by default** in Clean Enterprise Builds (`AWD_BUILD_PROFILE=clean`) |
+| `POST /api/telemetry/rollup` (`www.aiworkdeck.com` or `www.workdeck.ai`) | `TelemetryUploadService` | Startup + every 24h **only if Tier-1 rollup sharing is enabled** | Anonymous daily count rollups (backfilling up to 30 days of pending rollups per sync; enforced by `TelemetryAttrWhitelist`, see §3) | Toggle off in **Settings → Privacy / Telemetry**; **off by default** in Clean Enterprise Builds (`AWD_BUILD_PROFILE=clean`) |
+| `POST /api/telemetry/events` (`www.aiworkdeck.com` or `www.workdeck.ai`) | `TelemetryUploadService` | Startup + every 24h **only if opt-in Tier-2 event sharing (`eventsEnabled`) is explicitly turned on** | Allowlisted structured event rows (timestamps, derived `convKey`, and allowlisted attributes, up to 5,000 rows per batch; zero document content) | Off unless explicitly opted in; toggle off in **Settings → Privacy / Telemetry** (`eventsEnabled=false`) |
 
 > **Clean Build Spellcheck Guard:** On Windows/Linux, Chromium can otherwise download Hunspell `.bdic` dictionaries from `redirector.gvt1.com` for non-OS languages. Clean builds (`desktop/main/services/build-profile.js`, `guardSpellcheckDictionaryDownloads`) redirect every session's dictionary URL to dead loopback `http://127.0.0.1:9/` while keeping native OS spellchecking intact.
 
@@ -49,7 +50,7 @@ Before a site (`cn` / `intl`) is selected on first launch, the app makes **zero*
 | **BYOK (Bring Your Own Key)** | User-configured provider base URL (e.g., `https://openrouter.ai/api/v1`, Azure OpenAI, self-hosted vLLM/LiteLLM) | Conversation prompt + selected document context directly to your configured provider | Direct machine-to-provider connection; never routed through AI WorkDeck billing relays |
 | **Platform Cloud AI (Optional)** | CN: AI WorkDeck CN gateway → Alibaba Bailian Beijing; Intl: OpenRouter via scoped key issued by `www.workdeck.ai` | Prompt, selected document excerpts, and necessary conversation history | Opt-in; switchable per session or globally to Ollama / BYOK |
 | **Optional Local Model Downloads** | `https://www.modelscope.cn` (fallback `https://hf-mirror.com` / HuggingFace CDN) | Model name & filename only (GET) | Triggered only when you click **Download** for optional OCR/TTS/ASR models (`desktop/main/services/model-fetch.py`, `model-manager.js`) |
-| **LOWA Dev Fallback** | `https://cdn.zetaoffice.net/zetaoffice_latest/` | None in packaged releases | Packaged releases ship all LOWA WASM/font assets locally; CDN proxy in `desktop/main/zetaoffice-server.js` is a development fallback only for missing unbundled files |
+| **LOWA Asset Fallback** | `https://cdn.zetaoffice.net/zetaoffice_latest/` | Missing asset path only (GET) | Releases bundle all LOWA WASM/font assets locally; Clean builds (`build-profile.isClean()`) block the CDN fallback completely (HTTP 404). In standard builds, `desktop/main/zetaoffice-server.js` falls back to CDN only if a requested asset is absent from the local bundle (not gated by `app.isPackaged`). |
 
 ### 2.3 Opt-In Collaboration, Platform Services, Plugins & Diagnostics
 
@@ -74,13 +75,13 @@ Telemetry in AI WorkDeck is structurally incapable of capturing document text, f
 1. **Strict structural allowlist (`TelemetryAttrWhitelist.java`)**:
    - Located at [`backend/src/main/java/com/checkba/service/telemetry/TelemetryAttrWhitelist.java`](../backend/src/main/java/com/checkba/service/telemetry/TelemetryAttrWhitelist.java).
    - Every event name must be in `ALLOWED` (14 fixed event names such as `app.start`, `ai.turn`, `editor.action`, `version.op`). Unknown event names are dropped wholesale.
-   - Every attribute key must be explicitly allowlisted for that event name; string values are capped at `MAX_STRING_LEN = 64` characters and restricted to short enums (e.g., `platform`, `provider`, `toolName`, `op`).
+   - Every attribute key must be explicitly allowlisted for that event name; values are enforced by type (`Boolean`, `Number`, or `String`) and strings are capped at `MAX_STRING_LEN = 64` characters (a field-name, type, and length allowlist — not an enum-value validator).
    - There are **no** allowlisted fields for document content, filenames, paths, matter names, client names, prompts, replies, or tokens.
 2. **Bounded non-blocking writer (`TelemetryService.java`)**:
    - Writes into the local H2 table via a dedicated single-thread daemon executor with a bounded queue (`QUEUE_CAPACITY = 2000`); overflow events are dropped cleanly without blocking the UI or throwing exceptions.
-3. **Opt-out & Clean Build default off (`TelemetryUploadService.java`)**:
-   - Standard builds send at most one anonymous daily count rollup (random install UUID, app version, OS platform, feature usage counts) and can be turned off with one toggle.
-   - Clean builds (`AWD_BUILD_PROFILE=clean`) default telemetry upload to **OFF**.
+3. **Two-tier upload & Clean Build default off (`TelemetryUploadService.java`)**:
+   - **Tier 1 (`POST /api/telemetry/rollup`)**: Sends anonymous daily count rollups (random install UUID, app version, OS platform, feature usage counts), backfilling up to 30 days of pending daily rollups when syncing after offline periods. Can be turned off with one toggle; **off by default** in Clean builds (`AWD_BUILD_PROFILE=clean`).
+   - **Tier 2 (`POST /api/telemetry/events`, opt-in)**: Disabled unless `eventsEnabled` is explicitly turned on. When enabled, uploads batches (up to 5,000 events) of allowlisted event rows containing event timestamps, a derived `convKey`, and allowlisted attributes — still subject to `TelemetryAttrWhitelist` with zero document text or filenames.
 
 ---
 
@@ -91,7 +92,7 @@ Any security reviewer can independently verify AI WorkDeck's network behavior fr
 ```bash
 # 1. Verify built frontend contains zero remote CSS/HTML/JS fetches (CI gate D7/D24)
 cd frontend && npm run build:h5 && cd ..
-node scripts/check-dist-egress.mjs frontend/dist/build/h5
+node frontend/scripts/check-dist-egress.mjs frontend/dist/build/h5
 
 # 2. Verify WebRTC non-loopback listener suppression in real Electron
 npm --prefix desktop run test:webrtc-no-listen
@@ -128,14 +129,15 @@ Implemented in [`SecretPathFilter.java`](../backend/src/main/java/com/checkba/ve
 
 - **Strict path safety:** Rejects `..` traversal, absolute paths, Windows drive prefixes, control characters, NUL bytes, and symlinks resolving outside the matter root.
 - **Automatic secret & internal exclusions:** `.git/`, `.awd/`, `.awd-backend/`, `.mobile-moves/`, `.env` / `.env.*` (except `.env.example`/`.sample`/`.template`), private key/keystore extensions (`.pem`, `.key`, `.p12`, `.pfx`, `.jks`, `.keystore`, `.kdbx`, `.p8`), SSH keys (`id_rsa`, `id_ed25519`, etc.), `credentials.json`, `secrets.json`, Office lock files (`~$*`), and AI WorkDeck's server-registered de-identification mapping/recovery files (`ProjectFile.sensitiveMapping` / `sensitiveRecoveryFileId`) are never packed into `files/`.
-- **Private key non-exposure:** Local Ed25519 signing keys live exclusively under `{globalRoot}/keys/matter-archive-ed25519.pkcs8.pem` (written atomically with POSIX `0600` permissions) or an administrator-configured `AWD_ARCHIVE_SIGNING_KEY_PATH`. Private keys are **never** returned by APIs, printed in logs, or bundled in archives — archives carry only the SPKI public key and its SHA-256 fingerprint (`keyId` = first 16 lowercase hex chars).
-- **Redacted audit trail:** Activity log entries omit IP addresses (`sourceAddress`), ports, and user-agent strings, and scrub accidental credential patterns (`sk-*`, `awdk_*`, `Bearer *`, private key PEM blocks, JSON secret fields). AI conversation entries record metadata only (`conversationId`, timestamps, message count, redacted title, channel) — never raw prompts or model responses.
+- **Private key non-exposure & project scoping:** Generated Ed25519 signing keys are scoped per project under `{globalRoot}/keys/projects/project-{projectId}/matter-archive-ed25519.pkcs8.pem` (written atomically with POSIX `0600` permissions; key creation/rotation requires project `OWNER`/`ADMIN` permission). Administrators may optionally configure a read-only installation override via `AWD_ARCHIVE_SIGNING_KEY_PATH` (which cannot be overwritten from project endpoints). Private keys are **never** returned by APIs, printed in logs, or bundled in archives — archives carry only the SPKI public key and its SHA-256 fingerprint (`keyId` = first 16 lowercase hex chars).
+- **Redacted audit trail:** Activity log entries omit IP addresses (`sourceAddress`), ports, and user-agent strings, and scrub accidental credential patterns (`sk-*`, `awdk_*`, `Bearer *`, PKCS#8/algorithm-prefixed/encrypted private key PEM blocks before truncation, JSON secret fields) with UTF-16 surrogate-safe truncation. AI conversation entries record metadata only (`conversationId`, timestamps, message count, redacted title, channel) — never raw prompts or model responses.
+- **Aligned safety limits & non-silent completeness:** Export and both verifiers (Java & Node.js) enforce the exact same resource budgets: at most `10,000` ZIP entries (including directories), `2 GiB` aggregate uncompressed bytes, `32 MiB` manifest size cap (enforced before parsing), immediate duplicate-entry rejection, and declared-vs-actual decompressed size verification. History and activity trails paginate completely up to generous safety caps and explicitly record `complete`, `truncated`, `exported*Count`, and `total*Count` so a capped subset is never presented as complete.
 
 ### 5.3 Preservation of Deletions
 
 To prevent silent omission of removed drafts or evidence:
 
-- **Soft-deleted files (`status: "soft_deleted"`):** Files in the Recycle Bin are preserved in `manifest.json` with their `deletedAt` timestamp and SHA-256 digest (from retained trash bytes or last Git version), without placing them in `files/`.
+- **Soft-deleted files (`status: "soft_deleted"`):** Files in the Recycle Bin are preserved in `manifest.json` with their `deletedAt` timestamp (converted from database local timestamps using the persistence timezone to UTC ISO-8601), `digestProvenance`, and SHA-256 digest (from retained trash bytes or an unambiguous Git deletion boundary), without placing them in `files/`. If a path was later reused by a new active file without an explicit Git `DELETE` commit boundary, the deleted record sets `sha256: null` and `digestProvenance: "unavailable_path_reused"` rather than misattributing the replacement file's digest.
 - **History-deleted files (`status: "deleted_in_history"`):** Files that existed in earlier Git commits and were later removed are preserved in `manifest.json` with their `deletedAt` commit timestamp and full `versions[]` history (including the SHA-256 of every historical blob).
 
 ### 5.4 Canonical JSON & Manifest Digest (`awd-canonical-json-v1`)
@@ -143,11 +145,14 @@ To prevent silent omission of removed drafts or evidence:
 Implemented identically in [`CanonicalJson.java`](../backend/src/main/java/com/checkba/version/archive/CanonicalJson.java) and [`scripts/verify-matter-export.mjs`](../scripts/verify-matter-export.mjs):
 
 1. Remove the top-level `"digest"` and `"signature"` keys from the parsed `manifest.json` object.
-2. Serialize the remaining object deterministically:
+2. Enforce the shared cross-language value domain:
+   - Numbers must be exact integers within IEEE-754 safe integer bounds (`[-9007199254740991, +9007199254740991]`); floating-point / fractional numbers and unsafe integers are rejected identically by both Java and Node.js.
+   - Lone UTF-16 surrogates in strings are normalized to Unicode replacement character `U+FFFD` (`ef bf bd` in UTF-8); valid surrogate pairs remain intact.
+3. Serialize the remaining object deterministically:
    - Object keys sorted lexicographically by UTF-16 code unit order (`String.compareTo` / JS `Object.keys(obj).sort()`).
    - Compact encoding with zero extraneous whitespace.
    - Standard JSON string escapes (`\"`, `\\`, `\b`, `\f`, `\n`, `\r`, `\t`, and lowercase `\u00xx` for control chars `< 0x20`).
-3. Compute `SHA-256` over the UTF-8 bytes of the canonical string → lowercase 64-character hex string stored in `digest.value`.
+4. Compute `SHA-256` over the UTF-8 bytes of the canonical string → lowercase 64-character hex string stored in `digest.value`.
 
 ### 5.5 Optional Ed25519 Signature & Domain Separator
 
@@ -176,7 +181,7 @@ Exit codes: `0` for `verified` or `unsigned-hashes-ok`; `1` for `tampered` or `u
 
 #### Option 2: Built-In Verifier (In-App)
 
-Open the matter switcher menu → **Verify archive…**, select the `.zip` file, and optionally paste an expected Ed25519 public key PEM. Verification runs 100% locally via `POST /api/archive/verify` and checks Zip Slip safety, duplicate ZIP entries, manifest canonical SHA-256, every file's SHA-256 and byte length, missing/unexpected files, and Ed25519 signature validity.
+Open the matter switcher menu → **Verify archive…**, select the `.zip` file, and optionally paste a pinned Ed25519 public key PEM. In the desktop app, `POST /api/archive/verify` runs locally against the loopback backend (`127.0.0.1`); in a remote or self-hosted web deployment, the browser uploads the ZIP to that deployment's configured API backend (for zero-upload offline verification in any environment, use Option 1 above). The verifier checks Zip Slip safety, duplicate ZIP entries, resource budgets and declared-vs-actual entry sizes, manifest canonical SHA-256, every file's SHA-256 and byte length, missing/unexpected files, and Ed25519 signature validity (clearly distinguishing pinned-key verification from embedded-key-only verification).
 
 #### Option 3: Standard OS Tools
 

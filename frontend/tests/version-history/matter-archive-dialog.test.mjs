@@ -4,6 +4,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
+import { flushDirtyEditors } from '../../src/pages/project-overview/flushDirtyEditors.js'
 
 const dialogSrc = readFileSync(new URL('../../src/components/version/MatterArchiveDialog.vue', import.meta.url), 'utf8')
 const panelSrc = readFileSync(new URL('../../src/components/version/VersionPanel.vue', import.meta.url), 'utf8')
@@ -58,7 +59,7 @@ function mountDialog(overrides = {}) {
   const vm = {
     ...props,
     ...options.data.call(props),
-    $t: (k) => k,
+    $t: (k, params) => (params && params.path ? `${k}:${params.path}` : k),
     $emit() {},
     $nextTick(fn) { if (fn) fn() },
     $refs: {},
@@ -110,21 +111,132 @@ test('MatterArchiveDialog exports after flushing editors, supports local key gen
   assert.equal(overlayEvents[1].active, false)
 })
 
-test('MatterArchiveDialog maps all four verification statuses to distinct tones and copy keys', async () => {
+test('MatterArchiveDialog aborts export when flushDirtyEditors fails (both false-returning and throwing flushSave)', async () => {
+  // 1. Real flushDirtyEditors with false-returning flushSave()
+  let exportCalls = 0
+  const { vm: vmFalse } = mountDialog({
+    beforeExport: async () => {
+      const res = await flushDirtyEditors({
+        doc1: { ready: true, docLoadFailed: false, file: { id: 1 }, dirty: true, flushSave: async () => false },
+      })
+      if (res && res.failed > 0) throw new Error('version.archiveSaveBeforeExportFailed')
+      return res
+    },
+    exportArchive: async () => {
+      exportCalls++
+      return { blob: { size: 1 }, fileName: 'x.zip' }
+    },
+  })
+  await vmFalse.onExport()
+  assert.equal(exportCalls, 0, 'Export must NOT proceed when flushSave returns false')
+  assert.equal(vmFalse.exportError, 'version.archiveSaveBeforeExportFailed')
+  assert.equal(vmFalse.exportDone, null)
+
+  // 2. Real flushDirtyEditors with throwing flushSave()
+  const { vm: vmThrow } = mountDialog({
+    beforeExport: async () => {
+      return flushDirtyEditors(
+        {},
+        [{ left: { file: { id: 2 }, dirty: true, flushSave: async () => { throw new Error('disk full') } } }],
+      )
+    },
+    exportArchive: async () => {
+      exportCalls++
+      return { blob: { size: 1 }, fileName: 'x.zip' }
+    },
+  })
+  await vmThrow.onExport()
+  assert.equal(exportCalls, 0, 'Export must NOT proceed when flushSave throws')
+  assert.equal(vmThrow.exportError, 'version.archiveSaveBeforeExportFailed')
+
+  // 3. Direct boolean false return from beforeExport
+  const { vm: vmBool } = mountDialog({
+    beforeExport: async () => false,
+    exportArchive: async () => {
+      exportCalls++
+      return { blob: { size: 1 }, fileName: 'x.zip' }
+    },
+  })
+  await vmBool.onExport()
+  assert.equal(exportCalls, 0)
+  assert.equal(vmBool.exportError, 'version.archiveSaveBeforeExportFailed')
+
+  // Verify project-overview.vue actually checks result.failed > 0
+  assert.match(overviewSrc, /result\s*&&\s*result\.failed\s*>\s*0/)
+})
+
+test('MatterArchiveDialog preserves pinned public key when field is collapsed and distinguishes pinned vs embedded trust', async () => {
+  const capturedPubKeys = []
+  const pinnedPem = '-----BEGIN PUBLIC KEY-----\nPINNED_TEST\n-----END PUBLIC KEY-----'
+  const { vm } = mountDialog({
+    initialMode: 'verify',
+    verifyArchive: async (_file, opts) => {
+      capturedPubKeys.push(opts.publicKeyPem)
+      return {
+        status: 'verified',
+        valid: true,
+        signed: true,
+        signatureValid: true,
+        pinnedKeyChecked: Boolean(opts.publicKeyPem),
+        issues: [],
+      }
+    },
+  })
+
+  vm.selectedFile = { name: 'matter.zip' }
+  vm.showExpectedPubKey = true
+  vm.expectedPublicKeyPem = pinnedPem
+  // Collapse the textarea — pinned key MUST remain active!
+  vm.showExpectedPubKey = false
+  assert.equal(vm.hasExpectedKey, true)
+
+  await vm.onVerify()
+  assert.equal(capturedPubKeys[0], pinnedPem)
+  assert.equal(vm.reportHeadline, 'version.archiveStatusVerifiedPinned')
+  assert.equal(vm.reportDescription, 'version.archiveStatusVerifiedPinnedDesc')
+
+  // Explicit clear removes the pinned key
+  vm.clearExpectedKey()
+  assert.equal(vm.hasExpectedKey, false)
+  await vm.onVerify()
+  assert.equal(capturedPubKeys[1], '')
+  assert.equal(vm.reportHeadline, 'version.archiveStatusVerifiedEmbedded')
+  assert.equal(vm.reportDescription, 'version.archiveStatusVerifiedEmbeddedDesc')
+})
+
+test('MatterArchiveDialog maps verification statuses and localizes every issue code without raw English copy', async () => {
   const { vm } = mountDialog({ initialMode: 'verify' })
   assert.equal(vm.activeTab, 'verify')
 
   const cases = [
-    ['verified', 'archive-result-ok', 'version.archiveStatusVerified'],
-    ['unsigned-hashes-ok', 'archive-result-warn', 'version.archiveStatusUnsignedOk'],
-    ['tampered', 'archive-result-danger', 'version.archiveStatusTampered'],
-    ['unverifiable-legacy', 'archive-result-muted', 'version.archiveStatusUnverifiable'],
+    [{ status: 'verified', pinnedKeyChecked: true, issues: [] }, 'archive-result-ok', 'version.archiveStatusVerifiedPinned'],
+    [{ status: 'verified', pinnedKeyChecked: false, issues: [] }, 'archive-result-ok', 'version.archiveStatusVerifiedEmbedded'],
+    [{ status: 'unsigned-hashes-ok', issues: [] }, 'archive-result-warn', 'version.archiveStatusUnsignedOk'],
+    [{ status: 'tampered', issues: [] }, 'archive-result-danger', 'version.archiveStatusTampered'],
+    [{ status: 'unverifiable-legacy', issues: [] }, 'archive-result-muted', 'version.archiveStatusUnverifiable'],
   ]
-  for (const [status, expectedClass, expectedKey] of cases) {
-    vm.verifyReport = { status, issues: [] }
+  for (const [report, expectedClass, expectedKey] of cases) {
+    vm.verifyReport = report
     assert.equal(vm.reportToneClass, expectedClass)
     assert.equal(vm.reportHeadline, expectedKey)
   }
+
+  assert.equal(
+    vm.formatIssue({ code: 'FILE_HASH_MISMATCH', path: 'files/SPA.docx', message: 'File content hash does not match' }),
+    'version.archiveIssueFileModified:files/SPA.docx',
+  )
+  assert.equal(
+    vm.formatIssue({ code: 'MANIFEST_DIGEST_MISMATCH', path: 'manifest.json', message: 'Manifest metadata altered' }),
+    'version.archiveIssueManifestAltered:manifest.json',
+  )
+  assert.equal(
+    vm.formatIssue({ code: 'SIGNATURE_KEY_MISMATCH', path: 'manifest.json', message: 'Different key' }),
+    'version.archiveIssueSignatureKeyMismatch:manifest.json',
+  )
+  assert.equal(
+    vm.formatIssue({ code: 'ZIP_ENTRY_SIZE_MISMATCH', path: 'files/a.txt', message: 'Size mismatch' }),
+    'version.archiveIssueArchiveLimit:files/a.txt',
+  )
 })
 
 test('MatterArchiveDialog is wired into project menu and VersionPanel and translated across all 20 locales', () => {
@@ -138,7 +250,18 @@ test('MatterArchiveDialog is wired into project menu and VersionPanel and transl
   assert.ok(locales.length >= 20)
   for (const l of locales) {
     const text = readFileSync(new URL(`${l}/version.js`, dir), 'utf8')
-    for (const key of ['archiveMenuExport', 'archiveMenuVerify', 'archiveStatusVerified', 'archiveStatusTampered']) {
+    for (const key of [
+      'archiveMenuExport',
+      'archiveMenuVerify',
+      'archiveSaveBeforeExportFailed',
+      'archiveStatusVerifiedPinned',
+      'archiveStatusVerifiedEmbedded',
+      'archiveStatusTampered',
+      'archiveIssueFileModified',
+      'archiveIssueManifestAltered',
+      'archiveIssueSignatureKeyMismatch',
+      'archiveShowTechDetails',
+    ]) {
       assert.ok(text.includes(key), `${l} is missing ${key}`)
     }
   }

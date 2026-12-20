@@ -11,12 +11,13 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * Security boundary for matter archive export & verification:
+ * Security boundary for matter archive export &amp; verification:
  * <ul>
  *   <li>Strict relative path validation (blocks traversal {@code ..}, absolute paths, NUL bytes, Windows drive prefixes).</li>
  *   <li>Symlink escape guard (ensures real path remains inside the project root).</li>
  *   <li>Exclusion of internal metadata directories, private keys, credential files, and OS/Office lock files.</li>
- *   <li>Best-effort secret redaction for activity/audit metadata strings.</li>
+ *   <li>Best-effort secret redaction (including standard PKCS#8, encrypted, and algorithm-prefixed PEM
+ *       private keys) applied before UTF-16 surrogate-safe truncation.</li>
  * </ul>
  */
 public final class SecretPathFilter {
@@ -66,9 +67,19 @@ public final class SecretPathFilter {
 
     private static final Pattern WINDOWS_DRIVE_PREFIX = Pattern.compile("^[A-Za-z]:.*");
 
-    /** Patterns for redacting accidental secrets/tokens in activity metadata or commit notes. */
+    /**
+     * Patterns for redacting accidental secrets/tokens in activity metadata or commit notes.
+     * Matches:
+     * <ul>
+     *   <li>Complete PEM private-key blocks: standard PKCS#8 ({@code BEGIN PRIVATE KEY}),
+     *       {@code BEGIN ENCRYPTED PRIVATE KEY}, and algorithm-prefixed ({@code RSA/EC/DSA/OPENSSH PRIVATE KEY}).</li>
+     *   <li>Truncated/unterminated PEM private-key blocks starting with {@code BEGIN ... PRIVATE KEY}.</li>
+     *   <li>Common API/account/bearer tokens and JSON secret fields.</li>
+     * </ul>
+     */
     private static final Pattern SECRET_TOKEN_PATTERN = Pattern.compile(
-            "(?i)(?:-----BEGIN [A-Z0-9 ]+ PRIVATE KEY-----[\\s\\S]*?-----END [A-Z0-9 ]+ PRIVATE KEY-----"
+            "(?i)(?:-----BEGIN (?:[A-Z0-9 -]+ )?PRIVATE KEY-----[\\s\\S]*?-----END (?:[A-Z0-9 -]+ )?PRIVATE KEY-----"
+                    + "|-----BEGIN (?:[A-Z0-9 -]+ )?PRIVATE KEY-----[\\s\\S]*"
                     + "|\\b(?:sk-[A-Za-z0-9_-]{16,}|awdk_[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,})"
                     + "|Bearer\\s+[A-Za-z0-9._~+/=-]{12,}"
                     + "|(\"(?:password|passwd|secret|apiKey|api_key|accessToken|access_token|refreshToken|refresh_token|privateKey|private_key|authorization|token)\"\\s*:\\s*\")([^\"]+)(\"))"
@@ -165,7 +176,10 @@ public final class SecretPathFilter {
         }
     }
 
-    /** Redacts secrets/tokens from free-form metadata text before writing into the manifest. */
+    /**
+     * Redacts secrets/tokens (including PKCS#8 and algorithm-prefixed PEM private keys) from
+     * free-form metadata text BEFORE applying UTF-16 surrogate-safe truncation.
+     */
     public static String redactText(String raw, int maxLen) {
         if (raw == null) return null;
         String replaced = SECRET_TOKEN_PATTERN.matcher(raw).replaceAll(mr -> {
@@ -176,7 +190,11 @@ public final class SecretPathFilter {
         });
         String cleaned = replaced.replaceAll("[\\p{Cntrl}&&[^\\n\\t]]", " ").trim();
         if (cleaned.length() > maxLen) {
-            return cleaned.substring(0, maxLen) + "...";
+            int cut = maxLen;
+            if (cut > 0 && Character.isHighSurrogate(cleaned.charAt(cut - 1))) {
+                cut--;
+            }
+            return cleaned.substring(0, cut) + "...";
         }
         return cleaned;
     }

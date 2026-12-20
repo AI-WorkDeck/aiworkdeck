@@ -4,6 +4,7 @@
 package com.checkba.version.archive;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -18,20 +19,30 @@ import java.util.TreeMap;
  * Deterministic canonical JSON serializer ({@code awd-canonical-json-v1}) and SHA-256 helper.
  *
  * <p>Guarantees byte-for-byte identical UTF-8 output across Java and Node.js
- * ({@code scripts/verify-matter-export.mjs}):
+ * ({@code scripts/verify-matter-export.mjs}) over a strictly enforced cross-language domain:
  * <ul>
  *   <li>Object keys are sorted lexicographically by UTF-16 code unit order ({@link String#compareTo},
  *       matching JavaScript {@code Array.prototype.sort()}).</li>
  *   <li>No extraneous whitespace outside string literals.</li>
  *   <li>Standard JSON string escaping ({@code \"}, {@code \\}, {@code \b}, {@code \f}, {@code \n},
  *       {@code \r}, {@code \t}, and lowercase hex Unicode escapes for control chars &lt; 0x20).</li>
- *   <li>Finite numeric values only; {@code NaN} and {@code Infinity} are rejected.</li>
+ *   <li>Unpaired/lone UTF-16 surrogates are normalized to Unicode replacement character
+ *       {@code U+FFFD} before UTF-8 encoding so Java and Node produce identical UTF-8 bytes
+ *       ({@code EF BF BD}) even on malformed UTF-16 strings.</li>
+ *   <li>Numbers are restricted to exact IEEE-754 safe integers in
+ *       {@code [-9007199254740991, 9007199254740991]} ({@code ±(2^53 - 1)}). Fractional/floating-point
+ *       values and integers outside JavaScript's lossless safe integer range are rejected so Java
+ *       and Node can never disagree on numeric formatting or silently lose precision.</li>
  * </ul>
  */
 public final class CanonicalJson {
 
     public static final String CANONICALIZATION_ID = "awd-canonical-json-v1";
+    public static final long MAX_SAFE_INTEGER = 9_007_199_254_740_991L;
+    public static final long MIN_SAFE_INTEGER = -9_007_199_254_740_991L;
 
+    private static final BigInteger MAX_SAFE_BIG = BigInteger.valueOf(MAX_SAFE_INTEGER);
+    private static final BigInteger MIN_SAFE_BIG = BigInteger.valueOf(MIN_SAFE_INTEGER);
     private static final HexFormat LOWER_HEX = HexFormat.of();
 
     private CanonicalJson() {}
@@ -142,32 +153,61 @@ public final class CanonicalJson {
 
     private static void writeNumber(Number n, StringBuilder sb) {
         if (n instanceof Byte || n instanceof Short || n instanceof Integer || n instanceof Long) {
-            sb.append(n.longValue());
+            long v = n.longValue();
+            if (v < MIN_SAFE_INTEGER || v > MAX_SAFE_INTEGER) {
+                throw new IllegalArgumentException(
+                        "Integer outside IEEE-754 safe range in canonical JSON: " + v);
+            }
+            sb.append(v);
+            return;
+        }
+        if (n instanceof BigInteger bi) {
+            if (bi.compareTo(MIN_SAFE_BIG) < 0 || bi.compareTo(MAX_SAFE_BIG) > 0) {
+                throw new IllegalArgumentException(
+                        "BigInteger outside IEEE-754 safe range in canonical JSON: " + bi);
+            }
+            sb.append(bi);
             return;
         }
         if (n instanceof BigDecimal bd) {
-            sb.append(bd.stripTrailingZeros().toPlainString());
+            BigInteger exact;
+            try {
+                exact = bd.toBigIntegerExact();
+            } catch (ArithmeticException ex) {
+                throw new IllegalArgumentException(
+                        "Non-integer decimal not allowed in awd-canonical-json-v1: " + bd, ex);
+            }
+            if (exact.compareTo(MIN_SAFE_BIG) < 0 || exact.compareTo(MAX_SAFE_BIG) > 0) {
+                throw new IllegalArgumentException(
+                        "Decimal integer outside IEEE-754 safe range in canonical JSON: " + exact);
+            }
+            sb.append(exact);
             return;
         }
-        double d = n.doubleValue();
-        if (!Double.isFinite(d)) {
-            throw new IllegalArgumentException("Non-finite number not allowed in canonical JSON: " + d);
+        if (n instanceof Float || n instanceof Double) {
+            throw new IllegalArgumentException(
+                    "Floating-point number not allowed in awd-canonical-json-v1: " + n);
         }
-        if (d == 0.0) {
-            sb.append('0');
-            return;
-        }
-        if (d == Math.rint(d) && Math.abs(d) < 9_007_199_254_740_992.0) {
-            sb.append(BigDecimal.valueOf(d).toBigIntegerExact());
-            return;
-        }
-        sb.append(Double.toString(d));
+        throw new IllegalArgumentException("Unsupported Number type in canonical JSON: " + n.getClass().getName());
     }
 
     private static void writeString(String s, StringBuilder sb) {
         sb.append('"');
-        for (int i = 0; i < s.length(); i++) {
+        int len = s.length();
+        for (int i = 0; i < len; i++) {
             char c = s.charAt(i);
+            if (Character.isHighSurrogate(c)) {
+                if (i + 1 < len && Character.isLowSurrogate(s.charAt(i + 1))) {
+                    sb.append(c).append(s.charAt(++i));
+                } else {
+                    sb.append('\uFFFD');
+                }
+                continue;
+            }
+            if (Character.isLowSurrogate(c)) {
+                sb.append('\uFFFD');
+                continue;
+            }
             switch (c) {
                 case '"' -> sb.append("\\\"");
                 case '\\' -> sb.append("\\\\");

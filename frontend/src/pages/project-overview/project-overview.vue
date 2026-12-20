@@ -5685,7 +5685,11 @@ export default {
       this.matterArchiveDialog = { visible: true, mode: effectiveMode }
     },
     async prepareMatterArchiveExport() {
-      await flushDirtyEditors(this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs])
+      const result = await flushDirtyEditors(this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs])
+      if (result && result.failed > 0) {
+        throw new Error(this.$t('version.archiveSaveBeforeExportFailed'))
+      }
+      return result
     },
     /** 概览标签里点某条历史对话：已经在工作台里了，就地切会话，不跳页 */
     openConversationInPanel(conversationId) {

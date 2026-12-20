@@ -170,12 +170,24 @@
         </view>
 
         <view class="archive-pubkey-toggle-row">
-          <component
-            :is="'button'"
-            type="button"
-            class="archive-link-btn"
-            @click="showExpectedPubKey = !showExpectedPubKey"
-          >{{ showExpectedPubKey ? $t('version.archiveHideExpectedKey') : $t('version.archivePinExpectedKey') }}</component>
+          <view class="archive-pubkey-actions">
+            <component
+              :is="'button'"
+              type="button"
+              class="archive-link-btn"
+              @click="showExpectedPubKey = !showExpectedPubKey"
+            >{{ showExpectedPubKey ? $t('version.archiveHideExpectedKey') : $t('version.archivePinExpectedKey') }}</component>
+            <text v-if="hasExpectedKey && !showExpectedPubKey" class="archive-key-active-hint">
+              {{ $t('version.archiveExpectedKeyActive') }}
+            </text>
+            <component
+              v-if="hasExpectedKey"
+              :is="'button'"
+              type="button"
+              class="archive-link-btn"
+              @click="clearExpectedKey"
+            >{{ $t('version.archiveClearExpectedKey') }}</component>
+          </view>
           <component
             v-if="showExpectedPubKey"
             :is="'textarea'"
@@ -196,6 +208,9 @@
             <text class="archive-result-title">{{ reportHeadline }}</text>
           </view>
           <text class="archive-result-desc">{{ reportDescription }}</text>
+          <text v-if="verifyReport.historyTruncated || verifyReport.activityTruncated" class="archive-result-desc">
+            {{ $t('version.archiveTruncatedNotice') }}
+          </text>
 
           <view class="archive-meta-grid">
             <view v-if="verifyReport.matterName" class="archive-kv">
@@ -214,20 +229,33 @@
               <text class="archive-k">{{ $t('version.archiveHistoryCheckedLabel') }}</text>
               <text class="archive-v">{{ $t('version.archiveHistoryCheckedValue', { versions: verifyReport.versionCommitCount || 0, events: verifyReport.activityEventCount || 0 }) }}</text>
             </view>
-            <view v-if="verifyReport.manifestDigest" class="archive-kv">
-              <text class="archive-k">{{ $t('version.archiveDigestLabel') }}</text>
-              <text class="archive-v archive-mono">{{ shortDigest(verifyReport.manifestDigest) }}</text>
-            </view>
-            <view v-if="verifyReport.keyId" class="archive-kv">
-              <text class="archive-k">{{ $t('version.archiveKeyIdLabel') }}</text>
-              <text class="archive-v archive-mono">{{ verifyReport.keyId }}</text>
-            </view>
           </view>
 
           <view v-if="verifyReport.issues && verifyReport.issues.length" class="archive-issues">
             <view v-for="(issue, idx) in verifyReport.issues" :key="idx" class="archive-issue-row">
-              <text class="archive-issue-code archive-mono">{{ issue.code }}</text>
-              <text class="archive-issue-msg">{{ issue.path && !String(issue.message || '').includes(issue.path) ? `${issue.path} — ${issue.message}` : issue.message }}</text>
+              <text class="archive-issue-msg">{{ formatIssue(issue) }}</text>
+            </view>
+          </view>
+
+          <view v-if="hasTechnicalDetails" class="archive-tech-disclosure">
+            <component
+              :is="'button'"
+              type="button"
+              class="archive-link-btn"
+              @click="showTechDetails = !showTechDetails"
+            >{{ showTechDetails ? $t('version.archiveHideTechDetails') : $t('version.archiveShowTechDetails') }}</component>
+            <view v-if="showTechDetails" class="archive-tech-box">
+              <view v-if="verifyReport.manifestDigest" class="archive-kv">
+                <text class="archive-k">{{ $t('version.archiveDigestLabel') }}</text>
+                <text class="archive-v archive-mono">{{ shortDigest(verifyReport.manifestDigest) }}</text>
+              </view>
+              <view v-if="verifyReport.keyId" class="archive-kv">
+                <text class="archive-k">{{ $t('version.archiveKeyIdLabel') }}</text>
+                <text class="archive-v archive-mono">{{ verifyReport.keyId }}</text>
+              </view>
+              <view v-for="(issue, idx) in (verifyReport.issues || [])" :key="'diag-' + idx" class="archive-tech-code archive-mono">
+                <text>[{{ issue.code }}]{{ issue.path ? ` ${issue.path}` : '' }}</text>
+              </view>
             </view>
           </view>
         </view>
@@ -282,6 +310,7 @@ export default {
       selectedFile: null,
       showExpectedPubKey: false,
       expectedPublicKeyPem: '',
+      showTechDetails: false,
       verifying: false,
       verifyError: '',
       verifyReport: null,
@@ -290,6 +319,17 @@ export default {
   computed: {
     canExport() {
       return this.projectId != null && this.projectId !== ''
+    },
+    hasExpectedKey() {
+      return !!(this.expectedPublicKeyPem && this.expectedPublicKeyPem.trim())
+    },
+    hasTechnicalDetails() {
+      if (!this.verifyReport) return false
+      return !!(
+        this.verifyReport.manifestDigest
+        || this.verifyReport.keyId
+        || (this.verifyReport.issues && this.verifyReport.issues.length)
+      )
     },
     reportToneClass() {
       if (!this.verifyReport) return ''
@@ -300,8 +340,14 @@ export default {
     },
     reportHeadline() {
       if (!this.verifyReport) return ''
+      if (this.verifyReport.status === 'verified') {
+        return this.$t(
+          this.verifyReport.pinnedKeyChecked
+            ? 'version.archiveStatusVerifiedPinned'
+            : 'version.archiveStatusVerifiedEmbedded',
+        )
+      }
       const map = {
-        verified: 'version.archiveStatusVerified',
         'unsigned-hashes-ok': 'version.archiveStatusUnsignedOk',
         tampered: 'version.archiveStatusTampered',
         'unverifiable-legacy': 'version.archiveStatusUnverifiable',
@@ -310,8 +356,14 @@ export default {
     },
     reportDescription() {
       if (!this.verifyReport) return ''
+      if (this.verifyReport.status === 'verified') {
+        return this.$t(
+          this.verifyReport.pinnedKeyChecked
+            ? 'version.archiveStatusVerifiedPinnedDesc'
+            : 'version.archiveStatusVerifiedEmbeddedDesc',
+        )
+      }
       const map = {
-        verified: 'version.archiveStatusVerifiedDesc',
         'unsigned-hashes-ok': 'version.archiveStatusUnsignedOkDesc',
         tampered: 'version.archiveStatusTamperedDesc',
         'unverifiable-legacy': 'version.archiveStatusUnverifiableDesc',
@@ -393,7 +445,10 @@ export default {
       this.exportDone = null
       try {
         if (typeof this.beforeExport === 'function') {
-          await this.beforeExport()
+          const prep = await this.beforeExport()
+          if (prep === false || (prep && typeof prep === 'object' && prep.failed > 0)) {
+            throw new Error(this.$t('version.archiveSaveBeforeExportFailed'))
+          }
         }
         const shouldSign = !!(this.signingStatus && this.signingStatus.configured && this.signArchive)
         const result = await exportMatterArchive(this.projectId, { sign: shouldSign })
@@ -433,16 +488,22 @@ export default {
       this.selectedFile = files && files.length ? files[0] : null
       this.verifyReport = null
       this.verifyError = ''
+      this.showTechDetails = false
+    },
+    clearExpectedKey() {
+      this.expectedPublicKeyPem = ''
+      this.showExpectedPubKey = false
     },
     async onVerify() {
       if (this.verifying || !this.selectedFile) return
       this.verifying = true
       this.verifyError = ''
       this.verifyReport = null
+      this.showTechDetails = false
       try {
         const report = await verifyMatterArchive(this.selectedFile, {
           projectId: this.canExport ? this.projectId : null,
-          publicKeyPem: this.showExpectedPubKey ? this.expectedPublicKeyPem : '',
+          publicKeyPem: this.expectedPublicKeyPem ? this.expectedPublicKeyPem.trim() : '',
         })
         if (!this._disposed) this.verifyReport = report
       } catch (e) {
@@ -450,6 +511,48 @@ export default {
       } finally {
         if (!this._disposed) this.verifying = false
       }
+    },
+    formatIssue(issue) {
+      const code = issue && issue.code ? String(issue.code) : ''
+      const path = issue && issue.path ? String(issue.path) : ''
+      const keyMap = {
+        FILE_HASH_MISMATCH: 'version.archiveIssueFileModified',
+        FILE_SIZE_MISMATCH: 'version.archiveIssueFileSizeMismatch',
+        MISSING_FILE: 'version.archiveIssueMissingFile',
+        UNEXPECTED_FILE: 'version.archiveIssueUnexpectedFile',
+        MANIFEST_DIGEST_MISMATCH: 'version.archiveIssueManifestAltered',
+        MANIFEST_MISSING: 'version.archiveIssueManifestMissing',
+        MANIFEST_INVALID_JSON: 'version.archiveIssueManifestInvalid',
+        MANIFEST_CANONICALIZATION_FAILED: 'version.archiveIssueManifestInvalid',
+        MANIFEST_DIGEST_MISSING: 'version.archiveIssueManifestInvalid',
+        MANIFEST_FILES_MISSING: 'version.archiveIssueManifestInvalid',
+        MANIFEST_FILE_ENTRY_INVALID: 'version.archiveIssueManifestInvalid',
+        UNSUPPORTED_CANONICALIZATION: 'version.archiveIssueManifestInvalid',
+        UNKNOWN_FILE_STATUS: 'version.archiveIssueManifestInvalid',
+        UNSUPPORTED_SCHEMA: 'version.archiveIssueUnsupportedSchema',
+        SIGNATURE_INVALID: 'version.archiveIssueSignatureInvalid',
+        SIGNATURE_MALFORMED: 'version.archiveIssueSignatureInvalid',
+        UNSUPPORTED_SIGNATURE_ALGORITHM: 'version.archiveIssueSignatureInvalid',
+        INVALID_DOMAIN_SEPARATOR: 'version.archiveIssueSignatureInvalid',
+        SIGNATURE_UNVERIFIABLE: 'version.archiveIssueSignatureInvalid',
+        SIGNATURE_KEY_MISMATCH: 'version.archiveIssueSignatureKeyMismatch',
+        SIGNATURE_KEY_FINGERPRINT_MISMATCH: 'version.archiveIssueSignatureKeyMismatch',
+        SIGNATURE_KEY_ID_MISMATCH: 'version.archiveIssueSignatureKeyMismatch',
+        SIGNATURE_MISSING: 'version.archiveIssueSignatureMissing',
+        SIGNATURE_KEY_MISSING: 'version.archiveIssuePublicKeyInvalid',
+        PUBLIC_KEY_INVALID: 'version.archiveIssuePublicKeyInvalid',
+        UNSAFE_ARCHIVE_PATH: 'version.archiveIssueUnsafePath',
+        UNSAFE_MANIFEST_PATH: 'version.archiveIssueUnsafePath',
+        DUPLICATE_ARCHIVE_ENTRY: 'version.archiveIssueDuplicateEntry',
+        ARCHIVE_TOO_MANY_ENTRIES: 'version.archiveIssueArchiveLimit',
+        ARCHIVE_SIZE_LIMIT_EXCEEDED: 'version.archiveIssueArchiveLimit',
+        MANIFEST_TOO_LARGE: 'version.archiveIssueArchiveLimit',
+        ZIP_ENTRY_SIZE_MISMATCH: 'version.archiveIssueArchiveLimit',
+        INVALID_ZIP: 'version.archiveIssueInvalidZip',
+        EMPTY_OR_INVALID_ZIP: 'version.archiveIssueInvalidZip',
+      }
+      const key = keyMap[code] || 'version.archiveIssueGeneric'
+      return this.$t(key, { path: path || 'manifest.json' })
     },
     shortDigest(hex) {
       if (!hex || hex.length <= 24) return hex || ''
@@ -697,6 +800,18 @@ export default {
   gap: 8px;
 }
 
+.archive-pubkey-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.archive-key-active-hint {
+  font-size: var(--awd-panel-fs-meta);
+  color: var(--awd-accent-text);
+}
+
 .archive-textarea {
   width: 100%;
   box-sizing: border-box;
@@ -843,8 +958,35 @@ export default {
 }
 
 .archive-issue-msg {
-  color: var(--awd-text-2);
+  color: var(--awd-danger-text);
   word-break: break-word;
+}
+
+.archive-tech-disclosure {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--awd-border-subtle);
+}
+
+.archive-tech-box {
+  width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: var(--awd-radius-md);
+  background: var(--awd-surface);
+  border: 1px solid var(--awd-border-subtle);
+}
+
+.archive-tech-code {
+  font-size: var(--awd-panel-fs-meta);
+  color: var(--awd-text-3);
+  overflow-wrap: anywhere;
 }
 
 .archive-mono {

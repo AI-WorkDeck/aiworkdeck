@@ -38,7 +38,9 @@ import java.util.Map;
  * <ul>
  *   <li>Export &amp; signing status require project membership and reject {@code CLIENT} users
  *       (same boundary as {@code VersionController}, because archives carry internal version history).</li>
- *   <li>Local key generation requires project write permission.</li>
+ *   <li>Signing key generation/rotation is scoped strictly to the target project and requires
+ *       project admin permission ({@code OWNER} or {@code ADMIN}), preventing ordinary writers or
+ *       members of another matter from creating or replacing signing keys.</li>
  *   <li>Verification requires an authenticated user and operates solely on the uploaded ZIP stream.</li>
  * </ul>
  */
@@ -68,7 +70,7 @@ public class MatterArchiveController {
             @PathVariable Long projectId,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         requireNonClientMember(projectId, sessionId);
-        return ResponseEntity.ok(Map.of("code", 0, "data", signingKeyService.getStatus().toMap()));
+        return ResponseEntity.ok(Map.of("code", 0, "data", signingKeyService.getStatus(projectId).toMap()));
     }
 
     @PostMapping("/api/projects/{projectId}/archive/signing-key/generate")
@@ -77,10 +79,8 @@ public class MatterArchiveController {
             @RequestParam(value = "overwrite", defaultValue = "false") boolean overwrite,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         Long userId = requireNonClientMember(projectId, sessionId);
-        if (!projectMemberService.hasWritePermission(projectId, userId)) {
-            throw new IllegalArgumentException(LangText.of("无权生成签名密钥", "You don't have permission to generate a signing key"));
-        }
-        ArchiveSigningKeyService.SigningKeyStatus status = signingKeyService.generateLocalKey(overwrite);
+        projectMemberService.checkAdminPermission(projectId, userId);
+        ArchiveSigningKeyService.SigningKeyStatus status = signingKeyService.generateProjectKey(projectId, overwrite);
         return ResponseEntity.ok(Map.of("code", 0, "data", status.toMap()));
     }
 
