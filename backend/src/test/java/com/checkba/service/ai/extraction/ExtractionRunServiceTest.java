@@ -1390,6 +1390,77 @@ class ExtractionRunServiceTest {
         assertEquals("clause", cellsOf(tRes).get("605:arb_dep").get("basis"));
     }
 
+    @Test
+    @DisplayName("服务端锁定格子保护与 AI 抽取/重跑审计钩子（dev-board#2558）")
+    void lockedCellsAreSkippedAndAiAuditEventsRecorded() throws Exception {
+        file(98, "lock.docx", "第一条 本合同适用中国法律，违约金为人民币十万元。\n");
+        String table = table();
+        java.util.Set<String> lockedKeys = new java.util.HashSet<>(List.of("98:law"));
+        List<com.checkba.service.tabular.TabularAuditHook.ExtractedCellEvent> recorded = Collections.synchronizedList(new ArrayList<>());
+        service.setTabularAuditHook(new com.checkba.service.tabular.TabularAuditHook() {
+            @Override
+            public java.util.Set<String> lockedCellKeys(String pluginId, Long projectId, String tableRef, java.util.Collection<Long> fileIds) {
+                return lockedKeys;
+            }
+
+            @Override
+            public void onCellsExtracted(ExtractionRun run, Long fileId, List<ExtractedCellEvent> events) {
+                recorded.addAll(events);
+            }
+        });
+        model.rule = req -> "{\"answers\":["
+                + Script.one("law", true, "{\"text\":\"中国法律\"}", "本合同适用中国法律", "第一条") + ","
+                + Script.one("penalty", true, "{\"text\":\"人民币十万元\"}", "违约金为人民币十万元", "第一条") + "]}";
+
+        String run1 = start(table, List.of(98L), List.of(
+                col("law", "text", "适用法律？"),
+                col("penalty", "text", "违约金？")));
+        assertEquals("done", awaitFinished(run1).get("status"));
+        assertFalse(model.questionsAsked.contains("law"), "locked column must not be sent to model");
+        assertTrue(model.questionsAsked.contains("penalty"), "unlocked column must be extracted");
+        assertFalse(cellsOf(table).containsKey("98:law"), "locked cell must not be written");
+        assertEquals("done", cellsOf(table).get("98:penalty").get("status"));
+        assertEquals(1, recorded.size());
+        assertEquals("penalty", recorded.get(0).columnId());
+        assertFalse(recorded.get(0).rerun());
+
+        // Rerun unlocked penalty column -> should record rerun=true
+        String run2 = start(table, List.of(98L), List.of(col("penalty", "text", "违约金？")));
+        assertEquals("done", awaitFinished(run2).get("status"));
+        assertEquals(2, recorded.size());
+        assertTrue(recorded.get(1).rerun());
+
+        // Cancel a run, lock 'penalty' BEFORE resume() -> resume() must NOT overwrite 'penalty'
+        model.rule = req -> "{\"answers\":["
+                + Script.one("penalty", true, "{\"text\":\"人民币九百万元\"}", "违约金为人民币十万元", "第一条") + ","
+                + Script.one("term", true, "{\"text\":\"一年\"}", "第一条 本合同适用中国法律", "第一条") + "]}";
+        CountDownLatch gateIn = new CountDownLatch(1);
+        CountDownLatch gateOut = new CountDownLatch(1);
+        readHook = id -> {
+            gateIn.countDown();
+            try { gateOut.await(10, TimeUnit.SECONDS); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+        };
+        String run3 = start(table, List.of(98L), List.of(
+                col("penalty", "text", "违约金？"),
+                col("term", "text", "期限？")));
+        assertTrue(gateIn.await(5, TimeUnit.SECONDS));
+        service.cancel(PLUGIN, PROJECT, run3);
+        readHook = null;
+        gateOut.countDown();
+        assertEquals("cancelled", awaitFinished(run3).get("status"));
+
+        // Lawyer locks penalty before resuming
+        lockedKeys.add("98:penalty");
+        model.questionsAsked.clear();
+        service.resume(PLUGIN, PROJECT, USER, run3);
+        assertEquals("done", awaitFinished(run3).get("status"));
+        assertFalse(model.questionsAsked.contains("penalty"), "Resumed run must re-check locks and skip newly locked cell");
+        assertTrue(model.questionsAsked.contains("term"), "Resumed run must still extract unlocked column");
+        Map<String, Object> penaltyAfterResume = cellsOf(table).get("98:penalty");
+        assertEquals("人民币十万元", ((Map<?, ?>) penaltyAfterResume.get("value")).get("text"),
+                "Locked cell answer must not be overwritten on resume");
+    }
+
     // ------------------------------------------------------------------ scripted model
 
     /** 按窗口正文作答的假模型；合并请求时取窗口号最大的候选（后文优先）并标 amended。 */

@@ -7,7 +7,15 @@
 const DOCS = new Set(['docs.list', 'docs.create', 'docs.get', 'docs.patch', 'docs.rename', 'docs.delete'])
 const EXTRACT = new Set(['extract.start', 'extract.status', 'extract.results', 'extract.confirm', 'extract.cancel',
   'extract.resume', 'extract.passage', 'extract.estimate', 'extract.parseDrl'])
-const TABULAR = new Set(['tabular.ask', 'tabular.batchPreview', 'tabular.batchApply', 'tabular.batchUndo', 'tabular.ddReport'])
+const TABULAR_AI = new Set(['tabular.ask', 'tabular.batchPreview', 'tabular.batchApply', 'tabular.batchUndo', 'tabular.ddReport'])
+const TABULAR_COLLAB = new Set([
+  'tabular.members',
+  'tabular.assignments.list', 'tabular.assignments.set',
+  'tabular.comments.counts', 'tabular.comments.list', 'tabular.comments.add', 'tabular.comments.resolve',
+  'tabular.audit.list', 'tabular.audit.record',
+  'tabular.shares.list', 'tabular.shares.create', 'tabular.shares.revoke',
+])
+const TABULAR = new Set([...TABULAR_AI, ...TABULAR_COLLAB])
 const AI = new Set(['ai.status', 'ai.signIn'])
 
 export const PLUGIN_DOCS_METHODS = Object.freeze([...DOCS, ...EXTRACT, ...TABULAR, ...AI])
@@ -182,6 +190,64 @@ export function createPluginDocsBridge({ pluginId, projectId, hasPermission, api
         return api.getPluginAiStatus(pid)
       case 'ai.signIn':
         return { connected: !!(await signIn()) }
+      case 'tabular.members':
+        return api.listTabularMembers(pid, pr)
+      case 'tabular.assignments.list':
+        if (!isId(params.tableId)) return invalid(L('tableId 无效', 'Invalid tableId'))
+        return api.listTabularAssignments(pid, pr, params.tableId)
+      case 'tabular.assignments.set': {
+        if (!isId(params.tableId)) return invalid(L('tableId 无效', 'Invalid tableId'))
+        const fileIds = Array.isArray(params.fileIds) ? params.fileIds : (params.fileId != null ? [params.fileId] : null)
+        if (!fileIds || !fileIds.length || fileIds.some(f => !isRef(f))) return invalid(L('缺少 fileIds', 'Missing or invalid fileIds'))
+        if (params.assigneeUserId != null && !isRef(params.assigneeUserId)) return invalid(L('assigneeUserId 无效', 'Invalid assigneeUserId'))
+        return api.assignTabularRows(pid, pr, params.tableId, { fileIds, assigneeUserId: params.assigneeUserId ?? null })
+      }
+      case 'tabular.comments.counts':
+        if (!isId(params.tableId)) return invalid(L('tableId 无效', 'Invalid tableId'))
+        return api.getTabularCommentCounts(pid, pr, params.tableId)
+      case 'tabular.comments.list':
+        if (!isId(params.tableId)) return invalid(L('tableId 无效', 'Invalid tableId'))
+        if (params.fileId != null && !isRef(params.fileId)) return invalid(L('fileId 无效', 'Invalid fileId'))
+        if (params.columnId != null && !isId(params.columnId)) return invalid(L('columnId 无效', 'Invalid columnId'))
+        return api.listTabularComments(pid, pr, params.tableId, { fileId: params.fileId, columnId: params.columnId })
+      case 'tabular.comments.add':
+        if (!isId(params.tableId) || !isRef(params.fileId) || !isId(params.columnId) || typeof params.body !== 'string' || !params.body.trim()) {
+          return invalid(L('缺少 tableId、fileId、columnId 或评论内容', 'Missing tableId, fileId, columnId or comment body'))
+        }
+        if (params.parentId != null && !isId(params.parentId)) return invalid(L('parentId 无效', 'Invalid parentId'))
+        return api.addTabularComment(pid, pr, params.tableId, {
+          fileId: params.fileId, columnId: params.columnId, parentId: params.parentId || undefined, body: params.body
+        })
+      case 'tabular.comments.resolve':
+        if (!isId(params.tableId) || !isId(params.commentId)) return invalid(L('缺少 tableId 或 commentId', 'Missing tableId or commentId'))
+        return api.resolveTabularComment(pid, pr, params.tableId, params.commentId, { resolved: params.resolved !== false })
+      case 'tabular.audit.list':
+        if (!isId(params.tableId)) return invalid(L('tableId 无效', 'Invalid tableId'))
+        if (params.fileId != null && !isRef(params.fileId)) return invalid(L('fileId 无效', 'Invalid fileId'))
+        if (params.columnId != null && !isId(params.columnId)) return invalid(L('columnId 无效', 'Invalid columnId'))
+        if (!optNumber(params.limit)) return invalid(L('limit 无效', 'Invalid limit'))
+        return api.listTabularAudit(pid, pr, params.tableId, { fileId: params.fileId, columnId: params.columnId, limit: params.limit })
+      case 'tabular.audit.record':
+        if (!isId(params.tableId) || !isRef(params.fileId) || !isId(params.columnId) || typeof params.eventType !== 'string' || !params.eventType) {
+          return invalid(L('缺少审计事件参数', 'Missing audit event parameters'))
+        }
+        return api.recordTabularAudit(pid, pr, params.tableId, {
+          fileId: params.fileId, columnId: params.columnId, eventType: params.eventType,
+          oldValue: typeof params.oldValue === 'string' ? params.oldValue : undefined,
+          newValue: typeof params.newValue === 'string' ? params.newValue : undefined,
+          detail: isPlainObject(params.detail) ? params.detail : undefined,
+        })
+      case 'tabular.shares.list':
+        if (!isId(params.tableId)) return invalid(L('tableId 无效', 'Invalid tableId'))
+        return api.listTabularShares(pid, pr, params.tableId)
+      case 'tabular.shares.create':
+        if (!isId(params.tableId) || !Array.isArray(params.selectedColumns) || !params.selectedColumns.length) {
+          return invalid(L('缺少 tableId 或 selectedColumns', 'Missing tableId or selectedColumns'))
+        }
+        return api.createTabularShare(pid, pr, params.tableId, bodyOf(params))
+      case 'tabular.shares.revoke':
+        if (!isId(params.tableId) || !isId(params.shareId)) return invalid(L('缺少 tableId 或 shareId', 'Missing tableId or shareId'))
+        return api.revokeTabularShare(pid, pr, params.tableId, params.shareId)
     }
     return null
   }
@@ -197,13 +263,17 @@ export function createPluginDocsBridge({ pluginId, projectId, hasPermission, api
         if (!hasPermission('file_read')) return denied('file_read')
         if (!hasPermission('ai')) return denied('ai')
       } else if (isTabular) {
-        const needsWrite = method === 'tabular.batchApply' || method === 'tabular.batchUndo' || method === 'tabular.ddReport'
-        const needsRead = !needsWrite || method === 'tabular.ddReport'
-        const needsAi = method === 'tabular.ask' || method === 'tabular.batchPreview' || method === 'tabular.batchApply'
-          || (method === 'tabular.ddReport' && args.includeAiSummary !== false)
-        if (needsRead && !hasPermission('file_read')) return denied('file_read')
-        if (needsWrite && !hasPermission('file_write')) return denied('file_write')
-        if (needsAi && !hasPermission('ai')) return denied('ai')
+        const isTrackB = method === 'tabular.ask' || method === 'tabular.batchPreview'
+          || method === 'tabular.batchApply' || method === 'tabular.batchUndo' || method === 'tabular.ddReport'
+        if (isTrackB) {
+          const needsWrite = method === 'tabular.batchApply' || method === 'tabular.batchUndo' || method === 'tabular.ddReport'
+          const needsRead = !needsWrite || method === 'tabular.ddReport'
+          const needsAi = method === 'tabular.ask' || method === 'tabular.batchPreview' || method === 'tabular.batchApply'
+            || (method === 'tabular.ddReport' && args.includeAiSummary !== false)
+          if (needsRead && !hasPermission('file_read')) return denied('file_read')
+          if (needsWrite && !hasPermission('file_write')) return denied('file_write')
+          if (needsAi && !hasPermission('ai')) return denied('ai')
+        }
       } else if (!isDocs && !hasPermission('ai')) return denied('ai')
       const pid = pluginId()
       const pr = projectId()

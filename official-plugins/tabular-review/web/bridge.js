@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// 宿主桥的薄封装：docs.* / extract.* / ai.* 一律 awd.call 直调（本版 SDK 没有糖衣），分页在这里收拢。
+// 宿主桥的薄封装：docs.* / extract.* / ai.* / tabular.* 一律 awd.call 直调（本版 SDK 没有糖衣），分页在这里收拢。
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -76,7 +76,20 @@
       batchUndo: (params) => call('tabular.batchUndo', params),
       ddReport: (params) => call('tabular.ddReport', params, { timeoutMs: 180000 }),
       aiStatus: () => call('ai.status', {}),
-      signIn: () => call('ai.signIn', {})
+      signIn: () => call('ai.signIn', {}),
+      // Track C: collaboration & external scoped read-only share
+      members: () => call('tabular.members', {}),
+      listAssignments: (tableId) => call('tabular.assignments.list', { tableId }),
+      assignRows: (tableId, fileIds, assigneeUserId) => call('tabular.assignments.set', { tableId, fileIds, assigneeUserId }),
+      commentCounts: (tableId) => call('tabular.comments.counts', { tableId }),
+      listComments: (tableId, fileId, columnId) => call('tabular.comments.list', clean({ tableId, fileId, columnId })),
+      addComment: (tableId, fileId, columnId, body, parentId) => call('tabular.comments.add', clean({ tableId, fileId, columnId, body, parentId })),
+      resolveComment: (tableId, commentId, resolved) => call('tabular.comments.resolve', { tableId, commentId, resolved }),
+      listAudit: (tableId, fileId, columnId, limit) => call('tabular.audit.list', clean({ tableId, fileId, columnId, limit })),
+      recordAudit: (tableId, payload) => call('tabular.audit.record', Object.assign({ tableId }, payload)),
+      listShares: (tableId) => call('tabular.shares.list', { tableId }),
+      createShare: (tableId, payload) => call('tabular.shares.create', Object.assign({ tableId }, payload)),
+      revokeShare: (tableId, shareId) => call('tabular.shares.revoke', { tableId, shareId })
     };
   }
 

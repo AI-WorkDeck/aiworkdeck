@@ -31,6 +31,18 @@ function fakeApi(overrides = {}) {
     applyTabularBatch: rec('applyTabularBatch', { batchId: 'b_1', appliedCells: 1 }),
     undoTabularBatch: rec('undoTabularBatch', { batchId: 'b_1', restoredEntries: 1 }),
     generateTabularDdReport: rec('generateTabularDdReport', { fileId: '777', filePath: '尽调报告/report.docx' }),
+    listTabularMembers: rec('listTabularMembers', { currentUserId: 1, canWrite: true, canShare: true, members: [] }),
+    listTabularAssignments: rec('listTabularAssignments', { assignments: {} }),
+    assignTabularRows: rec('assignTabularRows', { assignments: {} }),
+    getTabularCommentCounts: rec('getTabularCommentCounts', { counts: {} }),
+    listTabularComments: rec('listTabularComments', { comments: [] }),
+    addTabularComment: rec('addTabularComment', { comment: { id: 'cm1' } }),
+    resolveTabularComment: rec('resolveTabularComment', { comment: { id: 'cm1', resolved: true } }),
+    listTabularAudit: rec('listTabularAudit', { events: [] }),
+    recordTabularAudit: rec('recordTabularAudit', { event: { id: 'ev1' } }),
+    listTabularShares: rec('listTabularShares', { shares: [] }),
+    createTabularShare: rec('createTabularShare', { share: { id: 'sh1' }, token: 'tok', sharePath: '/share/tabular/tok' }),
+    revokeTabularShare: rec('revokeTabularShare', { share: { id: 'sh1', status: 'REVOKED' } }),
   }
   for (const [k, v] of Object.entries(overrides)) api[k] = rec(k, v)
   return { api, calls }
@@ -73,6 +85,18 @@ test('每个方法落到对应 REST，pluginId/projectId 只取宿主值', async
     ['extract.resume', { runId: 'r1' }, ['resumeExtractRun', 'tabular-review', 5, 'r1']],
     ['extract.passage', { tableId: 't1', fileId: '42', quote: 'q', occurrence: 2, ...spoof }, ['getExtractPassage', 'tabular-review', 5, { tableId: 't1', fileId: '42', quote: 'q', occurrence: 2 }]],
     ['ai.status', { ...spoof }, ['getPluginAiStatus', 'tabular-review']],
+    ['tabular.members', { ...spoof }, ['listTabularMembers', 'tabular-review', 5]],
+    ['tabular.assignments.list', { tableId: 't1', ...spoof }, ['listTabularAssignments', 'tabular-review', 5, 't1']],
+    ['tabular.assignments.set', { tableId: 't1', fileIds: ['42'], assigneeUserId: 2, ...spoof }, ['assignTabularRows', 'tabular-review', 5, 't1', { fileIds: ['42'], assigneeUserId: 2 }]],
+    ['tabular.comments.counts', { tableId: 't1', ...spoof }, ['getTabularCommentCounts', 'tabular-review', 5, 't1']],
+    ['tabular.comments.list', { tableId: 't1', fileId: '42', columnId: 'coc', ...spoof }, ['listTabularComments', 'tabular-review', 5, 't1', { fileId: '42', columnId: 'coc' }]],
+    ['tabular.comments.add', { tableId: 't1', fileId: '42', columnId: 'coc', body: 'Check', ...spoof }, ['addTabularComment', 'tabular-review', 5, 't1', { fileId: '42', columnId: 'coc', parentId: undefined, body: 'Check' }]],
+    ['tabular.comments.resolve', { tableId: 't1', commentId: 'cm1', resolved: true, ...spoof }, ['resolveTabularComment', 'tabular-review', 5, 't1', 'cm1', { resolved: true }]],
+    ['tabular.audit.list', { tableId: 't1', fileId: '42', columnId: 'coc', limit: 50, ...spoof }, ['listTabularAudit', 'tabular-review', 5, 't1', { fileId: '42', columnId: 'coc', limit: 50 }]],
+    ['tabular.audit.record', { tableId: 't1', fileId: '42', columnId: 'coc', eventType: 'CELL_LOCKED', oldValue: 'unlocked', newValue: 'locked', ...spoof }, ['recordTabularAudit', 'tabular-review', 5, 't1', { fileId: '42', columnId: 'coc', eventType: 'CELL_LOCKED', oldValue: 'unlocked', newValue: 'locked', detail: undefined }]],
+    ['tabular.shares.list', { tableId: 't1', ...spoof }, ['listTabularShares', 'tabular-review', 5, 't1']],
+    ['tabular.shares.create', { tableId: 't1', selectedColumns: ['coc'], title: 'External', ...spoof }, ['createTabularShare', 'tabular-review', 5, 't1', { tableId: 't1', selectedColumns: ['coc'], title: 'External' }]],
+    ['tabular.shares.revoke', { tableId: 't1', shareId: 'sh1', ...spoof }, ['revokeTabularShare', 'tabular-review', 5, 't1', 'sh1']],
   ]
   for (const [method, params, expected] of cases) {
     calls.length = 0

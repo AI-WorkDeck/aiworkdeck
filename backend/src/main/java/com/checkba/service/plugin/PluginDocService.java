@@ -12,8 +12,8 @@ import com.checkba.service.LangText;
 import com.checkba.service.evidence.Ulid;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.annotation.Lazy;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -66,8 +66,9 @@ public class PluginDocService {
     private final TransactionTemplate tx;
     private final Map<String, Object> locks = new ConcurrentHashMap<>();
 
-    /** 删表时一并删运行与结果（抽取服务在，就通知它）。 */
-    private TableDeletionListener deletionListener;
+    /** 删表时一并删运行与结果及协作/分享记录（监听器按需延迟获取，避免与调用方循环依赖）。 */
+    private final List<TableDeletionListener> deletionListeners = new ArrayList<>();
+    private ObjectProvider<TableDeletionListener> deletionListenerProvider;
 
     public interface TableDeletionListener {
         void onTableDeleted(String pluginId, Long projectId, String tableRef);
@@ -81,9 +82,19 @@ public class PluginDocService {
         this.tx = new TransactionTemplate(txManager);
     }
 
+    public void setDeletionListener(TableDeletionListener listener) {
+        this.deletionListeners.clear();
+        if (listener != null) this.deletionListeners.add(listener);
+    }
+
+    public void setDeletionListeners(List<TableDeletionListener> listeners) {
+        this.deletionListeners.clear();
+        if (listeners != null) this.deletionListeners.addAll(listeners);
+    }
+
     @Autowired(required = false)
-    public void setDeletionListener(@Lazy TableDeletionListener listener) {
-        this.deletionListener = listener;
+    public void setDeletionListenerProvider(ObjectProvider<TableDeletionListener> provider) {
+        this.deletionListenerProvider = provider;
     }
 
     // ------------------------------------------------------------------ queries
@@ -341,11 +352,20 @@ public class PluginDocService {
         }
     }
 
-    /** 删文档，连同以它为表的抽取运行与结果。 */
+    /** 删文档，连同以它为表的抽取运行与结果、协作及分享数据。 */
     public void delete(String pluginId, Long projectId, String docId) {
         synchronized (lock(docId)) {
             PluginDoc d = require(pluginId, projectId, docId);
-            if (deletionListener != null) deletionListener.onTableDeleted(pluginId, projectId, docId);
+            for (TableDeletionListener listener : deletionListeners) {
+                if (listener != null) listener.onTableDeleted(pluginId, projectId, docId);
+            }
+            if (deletionListenerProvider != null) {
+                for (TableDeletionListener listener : deletionListenerProvider) {
+                    if (listener != null && !deletionListeners.contains(listener)) {
+                        listener.onTableDeleted(pluginId, projectId, docId);
+                    }
+                }
+            }
             tx.executeWithoutResult(status -> {
                 entries.deleteByDocId(docId);
                 docs.deleteById(d.getId());

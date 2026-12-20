@@ -235,7 +235,9 @@
     if (hashCache) hashCache.set(cell, v);
     return v;
   }
-  function isLocked(rv) { return !!rv && (rv.state === 'confirmed' || rv.state === 'edited'); }
+  function isExplicitLocked(rv) { return !!(rv && rv.locked === true); }
+  function isLocked(rv) { return !!rv && (rv.locked === true || rv.state === 'confirmed' || rv.state === 'edited'); }
+  function riskOf(rv) { return rv && (rv.risk === 'high' || rv.risk === 'medium' || rv.risk === 'low') ? rv.risk : null; }
   function cellScopeStale(row, cell) {
     return !!(row && row.scopeSeq > 0 && cell && (cell.seq == null || cell.seq <= row.scopeSeq));
   }
@@ -243,6 +245,7 @@
     return !!(row && row.scopeSeq > 0 && rv && rv.state === 'confirmed' && (rv.scopeSeq || 0) < row.scopeSeq);
   }
   function isLockedForRow(row, rv) {
+    if (isExplicitLocked(rv)) return true;
     if (!isLocked(rv)) return false;
     if (rvScopeStale(row, rv)) return false;
     return true;
@@ -350,23 +353,36 @@
     const scopeStale = cellScopeStale(row, cell);
     const rvStaleScope = rvScopeStale(row, rv);
     const reconfirm = !!(rv && rv.state === 'confirmed' && (rvStaleScope || (rv.aiHash && cell && cell.basis && cell.basis !== 'not_read' && answerHash(cell) !== rv.aiHash)));
-    if (reconfirm) rv = null;
-    const locked = isLocked(rv);
+    if (reconfirm) {
+      // Retain orthogonal explicit lock/risk/flag/batch metadata even when confirmation is invalidated
+      const kept = {};
+      if (rv && rv.locked) { kept.locked = true; kept.lockedAt = rv.lockedAt || null; }
+      if (rv && rv.risk) kept.risk = rv.risk;
+      if (rv && rv.flag) kept.flag = rv.flag;
+      if (rv && rv.flagReason) kept.flagReason = rv.flagReason;
+      if (rv && rv.batchValue != null) kept.batchValue = rv.batchValue;
+      if (rv && rv.batchShort != null) kept.batchShort = rv.batchShort;
+      if (rv && rv.batchNote != null) kept.batchNote = rv.batchNote;
+      rv = Object.keys(kept).length ? kept : null;
+    }
+    const hasReviewState = !!(rv && (rv.state === 'confirmed' || rv.state === 'edited'));
+    const explicitLocked = isExplicitLocked(rv);
+    const locked = hasReviewState || explicitLocked;
     const flag = cellFlag(rv);
     const flagReason = rv && rv.flagReason ? String(rv.flagReason) : '';
     const batchEdited = !!(rv && rv.state !== 'edited' && (rv.batchValue != null || rv.batchShort != null));
-    const base = { fs, cell, rv, locked, reconfirm, flag, flagReason, batchEdited };
+    const base = { fs, cell, rv, locked, explicitLocked, reconfirm, flag, flagReason, batchEdited };
     if (cell && cell.status === 'running') return Object.assign(base, { kind: 'running', cat: 'pending' });
     if (cell && cell.status === 'pending') return Object.assign(base, { kind: 'queued', cat: 'pending', old: cell.basis ? display(cell, col, rv, t) : null });
     if (ctx.optimisticPending && ctx.optimisticPending.has(k) && !locked) {
       return Object.assign(base, { kind: 'queued', cat: 'pending', old: cell && cell.basis && cell.basis !== 'not_read' ? display(cell, col, rv, t) : null });
     }
     if (!cell || (cell.basis === 'not_read' && cell.failure && cell.failure.class === 'cancelled')) {
-      if (locked) return Object.assign(base, { kind: 'answer', cat: rv.state, d: display(null, col, rv, t) });
+      if (hasReviewState) return Object.assign(base, { kind: 'answer', cat: rv.state, d: display(null, col, rv, t) });
       return Object.assign(base, { kind: 'notRun', cat: 'pending' });
     }
     if (cell.basis === 'not_read') {
-      if (locked) return Object.assign(base, { kind: 'answer', cat: rv.state, d: display(cell, col, rv, t) });
+      if (hasReviewState) return Object.assign(base, { kind: 'answer', cat: rv.state, d: display(cell, col, rv, t) });
       const cls = cell.failure && cell.failure.class;
       if (cls === 'dependency_skipped') {
         const promptChanged = !!(cell.promptHash && cell.promptHash !== promptHash(col));
@@ -383,7 +399,7 @@
     const d = display(cell, col, rv, t);
     let cat;
     const stale = !locked && (scopeStale || depInputsStale(row, col, cell, ctx) || cell.status === 'stale_prompt' || cell.status === 'stale_file' || (!!cell.promptHash && cell.promptHash !== promptHash(col)));
-    if (locked) cat = rv.state;
+    if (hasReviewState) cat = rv.state;
     else if (stale) cat = 'stale';
     else if (reconfirm || needsCheck(cell, col)) cat = 'check';
     else if (cell.basis === 'silent') cat = 'none';
@@ -429,11 +445,24 @@
 
   function activeRows(ctx) { return ctx.rows.filter((r) => !r.off); }
 
-  function counts(ctx, t) {
+  function matchesAssignee(row, assigneeFilter, ctx) {
+    if (!assigneeFilter || assigneeFilter === 'all') return true;
+    const map = ctx && ctx.assignments;
+    const a = map && map.get(String(row.fileId));
+    if (assigneeFilter === 'unassigned') return !a;
+    if (assigneeFilter === 'mine') return !!(a && ctx.currentUserId != null && String(a.assigneeUserId) === String(ctx.currentUserId));
+    if (String(assigneeFilter).startsWith('user:')) {
+      return !!(a && String(a.assigneeUserId) === String(assigneeFilter).slice(5));
+    }
+    return true;
+  }
+
+  function counts(ctx, t, ui) {
     const fc = { read: 0, bad: 0, partial: 0, failed: 0, queued: 0 };
     const cc = {}; CELL_CATS.forEach((k) => { cc[k] = 0; });
     const rf = { red: 0, amber: 0, green: 0 };
-    const rows = activeRows(ctx);
+    const assigneeFilter = ui && ui.assignee;
+    const rows = activeRows(ctx).filter((r) => matchesAssignee(r, assigneeFilter, ctx));
     rows.forEach((r) => {
       const fs = fileState(r, ctx);
       fc[fs.cat === 'missing' ? 'bad' : fs.cat]++;
@@ -484,9 +513,12 @@
     return { name: rawName, folder, path, ext: extOf(rawName), groupCount: 1, memberNames: [rawName], groupMembers: [rawName] };
   }
 
-  /** 搜索 → 计数筛选 → 按答案筛选 → 排序。ui: { search, chip:{k,v}, filters:{colId:[...]}, sort:{col,dir} } */
+  /** 搜索 → 指派筛选 → 计数筛选 → 按答案筛选 → 排序。ui: { search, assignee, chip:{k,v}, filters:{colId:[...]}, sort:{col,dir} } */
   function visibleRows(ctx, ui, t, lang) {
     let rows = activeRows(ctx);
+    if (ui.assignee && ui.assignee !== 'all') {
+      rows = rows.filter((r) => matchesAssignee(r, ui.assignee, ctx));
+    }
     if (ui.search) {
       const q = ui.search.toLowerCase();
       rows = rows.filter((r) => fileLabel(r, ctx).path.toLowerCase().includes(q));
@@ -1078,8 +1110,10 @@
   function exportRows(ctx, rows, t, opts) {
     const o = opts || {};
     const anyFlag = rows.some((r) => !!rowFlag(r, ctx));
+    const hasAssignees = !!(ctx.assignments && rows.some((r) => ctx.assignments.get(String(r.fileId))));
     const head = [t('panel.export.file'), t('panel.export.folder'), t('panel.export.fileStatus')];
     if (anyFlag) head.push(t('panel.flag.col'));
+    if (hasAssignees) head.push(t('panel.export.assignee'));
     ctx.cols.forEach((c) => { head.push(c.title, c.title + ' · ' + t('panel.export.reason'), c.title + ' · ' + t('panel.export.status')); });
     const main = [head];
     const mainFills = [head.map(() => null)];
@@ -1100,6 +1134,11 @@
       if (anyFlag) {
         line.push(rf ? t('panel.flag.' + rf) : '');
         fillLine.push(rf || null);
+      }
+      if (hasAssignees) {
+        const a = ctx.assignments.get(String(r.fileId));
+        line.push(a ? (a.assigneeName || '') : '');
+        fillLine.push(null);
       }
       const where = (q) => {
         const targetFid = (q.locator && q.locator.fileId) || q.fileId || r.fileId;
@@ -1138,8 +1177,31 @@
     const ANSWER_W = { yesno: 14, date: 20, amount: 24, text: 36, quote: 44 };
     const mainWidths = [32, 18, 16];
     if (anyFlag) mainWidths.push(12);
+    if (hasAssignees) mainWidths.push(16);
     ctx.cols.forEach((c) => { mainWidths.push(ANSWER_W[c.type] || 36, 40, 12); });
-    return { main, mainFills, src, mainWidths, srcWidths: [32, 16, 36, 12, 14, 64] };
+    const out = { main, mainFills, src, mainWidths, srcWidths: [32, 16, 36, 12, 14, 64] };
+    if (o.includeComments && Array.isArray(o.comments) && o.comments.length) {
+      const rowMap = new Map(rows.map((r) => [String(r.fileId), fileLabel(r, ctx).path]));
+      const colMap = new Map(ctx.cols.map((c) => [c.id, c.title]));
+      const cm = [[t('panel.export.file'), t('panel.export.question'), t('panel.export.commentAuthor'), t('panel.export.commentBody'), t('panel.export.commentStatus'), t('panel.export.commentTime')]];
+      o.comments.forEach((c) => {
+        const fp = rowMap.get(String(c.fileId));
+        if (!fp) return;
+        cm.push([
+          fp,
+          colMap.get(c.columnId) || c.columnId,
+          c.authorName || '',
+          c.body || '',
+          c.resolved ? t('panel.comments.resolved') : t('panel.comments.open'),
+          c.createdAt || ''
+        ]);
+      });
+      if (cm.length > 1) {
+        out.comments = cm;
+        out.commentsWidths = [30, 18, 16, 56, 12, 22];
+      }
+    }
+    return out;
   }
   /** 一份文件的读取情况，一句话：读完 / 只读到 p% / 读不了的原因 / 还没读 */
   function fileStatusText(fs, t) {
@@ -1158,8 +1220,8 @@
   return {
     KIND, LIMITS, TYPES, FLAGS, READABLE, UNREADABLE, RETRYABLE, FILE_CATS, CELL_CATS, NORES,
     extOf, isReadable, cellKey, cellFlag, rowFlag, isActiveRun, sha256Hex, columnSpec, promptHash, wouldCreateCycle, rowFileIds, isGroupRow,
-    fileState, rowBad, ocrOff, hasScan, isLocked, answerHash, cellInfo, display, needsCheck, yesnoShort, isMismatch, checkNote, oldQuotes,
-    counts, filterVal, sortKey, fileLabel, visibleRows, activeRows,
+    fileState, rowBad, ocrOff, hasScan, isLocked, isExplicitLocked, riskOf, answerHash, cellInfo, display, needsCheck, yesnoShort, isMismatch, checkNote, oldQuotes,
+    counts, matchesAssignee, filterVal, sortKey, fileLabel, visibleRows, activeRows,
     runPlan, dryRunTargets, detectNewFiles, sortGroupMembers, autoGroupBySubfolder, mergeRowsIntoGroup, ungroupRow,
     pendingTargets, columnTargets, rowTargets, runnableRow, estimate, clauseLabel, whereText, passageParts, trimContext, joinBreaks, scrollForColumn, runCents, tableCost, fileStatusText,
     migrateLegacy, newColumnId, safeId, tableFromEntries, colEntry, rowEntry, exportRows, fileReason, parseChars, pctOf

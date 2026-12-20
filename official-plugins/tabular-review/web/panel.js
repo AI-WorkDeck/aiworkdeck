@@ -30,7 +30,7 @@
     files: new Map(), cells: new Map(), seq: 0,
     run: null, runFiles: new Map(), runLabel: null, startedRunId: null, confirmAsked: new Set(),
     optimisticPending: null,
-    ai: { ready: true }, ui: { search: '', chip: null, filters: {}, sort: null, nlFilter: null },
+    ai: { ready: true }, ui: { search: '', assignee: 'all', chip: null, filters: {}, sort: null, nlFilter: null },
     rows: [], sel: null, panel: null, panelW: 400, editing: false, draftShort: null, editQ: null, renaming: false,
     advColOpen: false, drl: null, drlSeq: 0, grpSel: new Set(), grpManualOpen: false, grpSearch: '', grpLimit: 100,
     draftAdv: {}, optimisticToken: null,
@@ -38,9 +38,19 @@
     drafts: {}, rereads: new Map(), rate: null, scanSeen: new Set(),
     askTab: 'ask', askBusy: false, askResult: null, askError: '',
     batchBusy: false, batchPreview: null, batchOverride: false, lastBatch: null,
-    ddBusy: false, ddScope: 'all', ddLang: '', ddResult: null
+    ddBusy: false, ddScope: 'all', ddLang: '', ddResult: null,
+    // Track C: collaboration & external share
+    collabOk: false, members: [], currentUserId: null, canWrite: true, canShare: false,
+    assignments: new Map(), selRows: new Set(), commentCounts: new Map(),
+    cellTab: 'details', cellComments: new Map(), cellAudit: new Map(), replyTo: null,
+    exportIncludeComments: false, shares: [], sharesLoading: false, lastCreatedShare: null, shareDraft: null
   };
-  const ctx = () => ({ files: S.files, cells: S.cells, cols: S.T ? S.T.cols : [], rows: S.T ? S.T.rows : [], rv: S.T ? S.T.rv : new Map(), run: S.run, runFiles: S.runFiles, optimisticPending: S.optimisticPending });
+  const ctx = () => ({
+    files: S.files, cells: S.cells, cols: S.T ? S.T.cols : [], rows: S.T ? S.T.rows : [],
+    rv: S.T ? S.T.rv : new Map(), run: S.run, runFiles: S.runFiles,
+    optimisticPending: S.optimisticPending,
+    assignments: S.assignments, currentUserId: S.currentUserId
+  });
   const app = document.getElementById('app');
   const $ = (sel) => app.querySelector(sel);
   let grid = null;
@@ -198,8 +208,11 @@
     S.T = M.tableFromEntries(doc, entries);
     S.cells = new Map(); S.seq = 0; S.run = null; S.runFiles = new Map(); S.runLabel = null; S.optimisticPending = null; S.passages = new Map();
     S.sel = null; S.panel = null; S.editing = false; S.editQ = null; S.menu = null; S.drl = null; S.grpSel = new Set();
+    S.assignments = new Map(); S.selRows = new Set(); S.commentCounts = new Map();
+    S.cellTab = 'details'; S.cellComments = new Map(); S.cellAudit = new Map(); S.replyTo = null;
+    S.shares = []; S.lastCreatedShare = null; S.shareDraft = null;
     const v = S.T.view || {};
-    S.ui = { search: '', chip: null, filters: v.filters || {}, sort: v.sort || null, nlFilter: null };
+    S.ui = { search: '', assignee: 'all', chip: null, filters: v.filters || {}, sort: v.sort || null, nlFilter: null };
     S.askResult = null; S.askError = ''; S.batchPreview = null; S.batchOverride = false; S.lastBatch = null; S.ddResult = null;
     try { await window.awd.storage.set('last:' + S.projectId, id); } catch (e) { /* KV 满了不影响 */ }
     if (!S.T.cols.length || !S.T.rows.length) { S.busy = false; return openSetup(S.T); }
@@ -210,11 +223,221 @@
       applyStatus(await B.status({ tableId: S.T.id }));
       noteFinishedRun();
     } catch (e) { toast(errText(e)); }
+    await loadCollabState(S.T.id);
     S.phase = 'grid';
     S.busy = false;
     render();
     if (M.isActiveRun(S.run)) startPolling();
     if (S.migrated) { S.migrated = false; toast(t('panel.toast.migrated'), null, null, 8000); }
+  }
+
+  async function loadCollabState(tableId) {
+    try {
+      const [mRes, aRes, cRes] = await Promise.all([
+        B.members(),
+        B.listAssignments(tableId),
+        B.commentCounts(tableId)
+      ]);
+      if (!S.T || S.T.id !== tableId) return;
+      S.collabOk = true;
+      S.members = (mRes && Array.isArray(mRes.members)) ? mRes.members : [];
+      S.currentUserId = mRes && mRes.currentUserId != null ? mRes.currentUserId : null;
+      S.canWrite = mRes ? mRes.canWrite !== false : true;
+      S.canShare = !!(mRes && mRes.canShare);
+      S.assignments = new Map();
+      const amap = (aRes && aRes.assignments) || {};
+      Object.keys(amap).forEach((fid) => { if (amap[fid]) S.assignments.set(String(fid), amap[fid]); });
+      S.commentCounts = new Map();
+      const cmap = (cRes && cRes.counts) || {};
+      Object.keys(cmap).forEach((k) => { if (cmap[k]) S.commentCounts.set(k, cmap[k]); });
+    } catch (e) {
+      if (e && e.code === 'unknown_method') S.collabOk = false;
+    }
+  }
+
+  async function assignRowsAction(fileIds, assigneeUserId) {
+    if (!S.T || !S.collabOk || !fileIds.length) return;
+    try {
+      const res = await B.assignRows(S.T.id, fileIds, assigneeUserId);
+      const updated = (res && res.assignments) || {};
+      Object.keys(updated).forEach((fid) => {
+        if (updated[fid]) S.assignments.set(String(fid), updated[fid]);
+        else S.assignments.delete(String(fid));
+      });
+      S.selRows.clear();
+      // Invalidate cached audit for affected rows
+      fileIds.forEach((fid) => {
+        S.cellAudit.forEach((_, k) => { if (k.startsWith(String(fid) + ':')) S.cellAudit.delete(k); });
+      });
+      refreshAfterData(new Set(fileIds.map(String)));
+      renderBatchBar();
+      const targetMember = assigneeUserId == null ? null : S.members.find((m) => String(m.userId) === String(assigneeUserId));
+      toast(targetMember ? t('panel.assign.toastAssigned', { n: fileIds.length, who: targetMember.displayName }) : t('panel.assign.toastCleared', { n: fileIds.length }));
+    } catch (e) {
+      toast(errText(e));
+    }
+  }
+
+  function recordAuditSafe(fileId, colId, eventType, oldValue, newValue, detail, tableId) {
+    const tid = tableId || (S.T && S.T.id);
+    if (!tid || !S.collabOk) return;
+    const k = M.cellKey(fileId, colId);
+    B.recordAudit(tid, { fileId, columnId: colId, eventType, oldValue, newValue, detail })
+      .then((res) => {
+        if (!S.T || S.T.id !== tid) return;
+        if (res && res.event) {
+          const cached = S.cellAudit.get(k);
+          if (cached && Array.isArray(cached.list)) cached.list.unshift(res.event);
+          if (S.panel === 'cell' && S.cellTab === 'audit' && S.sel && S.sel.row === String(fileId) && S.sel.col === colId) renderSide();
+        }
+      })
+      .catch(() => { /* best effort */ });
+  }
+
+  async function loadCellComments(fileId, colId) {
+    if (!S.T || !S.collabOk) return;
+    const k = M.cellKey(fileId, colId);
+    S.cellComments.set(k, { loading: true, list: (S.cellComments.get(k) || {}).list || [] });
+    if (S.panel === 'cell' && S.cellTab === 'comments') renderSide();
+    try {
+      const res = await B.listComments(S.T.id, fileId, colId);
+      S.cellComments.set(k, { loading: false, list: (res && res.comments) || [] });
+    } catch (e) {
+      S.cellComments.set(k, { loading: false, list: [] });
+      toast(errText(e));
+    }
+    if (S.panel === 'cell' && S.cellTab === 'comments') renderSide();
+  }
+
+  async function submitComment() {
+    const cc = curCell();
+    if (!cc || !S.T || !S.collabOk) return;
+    const inp = $('#cm-body');
+    const body = ((inp && inp.value) || '').trim();
+    if (!body) return;
+    const k = M.cellKey(cc.r.fileId, cc.c.id);
+    try {
+      const res = await B.addComment(S.T.id, cc.r.fileId, cc.c.id, body, S.replyTo || undefined);
+      if (inp) inp.value = '';
+      delete S.drafts['cm-body'];
+      S.replyTo = null;
+      const entry = S.cellComments.get(k) || { loading: false, list: [] };
+      if (res && res.comment) entry.list = entry.list.concat([res.comment]);
+      S.cellComments.set(k, entry);
+      const prev = S.commentCounts.get(k) || { open: 0, total: 0 };
+      S.commentCounts.set(k, { open: prev.open + (res && res.comment && !res.comment.parentId ? 1 : 0), total: prev.total + 1 });
+      S.cellAudit.delete(k);
+      if (grid) grid.patchRows([cc.r.fileId]);
+      renderSide();
+    } catch (e) {
+      toast(errText(e));
+    }
+  }
+
+  async function toggleCommentResolve(commentId, resolved) {
+    const cc = curCell();
+    if (!cc || !S.T || !S.collabOk) return;
+    const k = M.cellKey(cc.r.fileId, cc.c.id);
+    try {
+      const res = await B.resolveComment(S.T.id, commentId, resolved);
+      const entry = S.cellComments.get(k);
+      if (entry && res && res.comment) {
+        entry.list = entry.list.map((c) => (c.id === commentId ? res.comment : c));
+        const open = entry.list.filter((c) => !c.resolved && !c.parentId).length;
+        S.commentCounts.set(k, { open, total: entry.list.length });
+      }
+      S.cellAudit.delete(k);
+      if (grid) grid.patchRows([cc.r.fileId]);
+      renderSide();
+    } catch (e) {
+      toast(errText(e));
+    }
+  }
+
+  async function loadCellAudit(fileId, colId) {
+    if (!S.T || !S.collabOk) return;
+    const k = M.cellKey(fileId, colId);
+    S.cellAudit.set(k, { loading: true, list: (S.cellAudit.get(k) || {}).list || [] });
+    if (S.panel === 'cell' && S.cellTab === 'audit') renderSide();
+    try {
+      const res = await B.listAudit(S.T.id, fileId, colId, 100);
+      S.cellAudit.set(k, { loading: false, list: (res && res.events) || [] });
+    } catch (e) {
+      S.cellAudit.set(k, { loading: false, list: [] });
+      toast(errText(e));
+    }
+    if (S.panel === 'cell' && S.cellTab === 'audit') renderSide();
+  }
+
+  async function loadShares() {
+    if (!S.T || !S.collabOk || !S.canShare) return;
+    S.sharesLoading = true;
+    renderSide();
+    try {
+      const res = await B.listShares(S.T.id);
+      S.shares = (res && res.shares) || [];
+    } catch (e) {
+      toast(errText(e));
+    } finally {
+      S.sharesLoading = false;
+    }
+    if (S.panel === 'share') renderSide();
+  }
+
+  async function createShareAction() {
+    if (!S.T || !S.collabOk || !S.canShare) return;
+    const d = S.shareDraft || defaultShareDraft();
+    const selectedColumns = [...d.cols].filter((id) => S.T.cols.some((c) => c.id === id));
+    if (!selectedColumns.length) { toast(t('panel.share.errNoCols')); return; }
+    const title = (($('#sh-title') || {}).value || d.title || S.T.name || '').trim();
+    const passcode = (($('#sh-pass') || {}).value || '').trim();
+    if (passcode && passcode.length < 4) { toast(t('panel.share.errPassLen')); return; }
+    try {
+      const res = await B.createShare(S.T.id, {
+        title,
+        selectedColumns,
+        viewMode: d.viewMode,
+        expiresInDays: Number(d.expiresInDays) || 7,
+        passcode: passcode || undefined,
+        includeQuotes: !!d.includeQuotes,
+        allowExport: !!d.allowExport
+      });
+      S.lastCreatedShare = res;
+      if (res && res.share) S.shares = [res.share].concat(S.shares);
+      S.shareDraft = defaultShareDraft();
+      toast(t('panel.share.toastCreated'));
+      renderSide();
+    } catch (e) {
+      toast(errText(e));
+    }
+  }
+
+  async function revokeShareAction(shareId) {
+    if (!S.T || !S.collabOk || !S.canShare) return;
+    try {
+      const res = await B.revokeShare(S.T.id, shareId);
+      if (res && res.share) {
+        S.shares = S.shares.map((s) => (s.id === shareId ? res.share : s));
+      }
+      if (S.lastCreatedShare && S.lastCreatedShare.share && S.lastCreatedShare.share.id === shareId) {
+        S.lastCreatedShare = null;
+      }
+      toast(t('panel.share.toastRevoked'));
+      renderSide();
+    } catch (e) {
+      toast(errText(e));
+    }
+  }
+
+  function defaultShareDraft() {
+    return {
+      title: S.T ? S.T.name : '',
+      cols: new Set((S.T ? S.T.cols : []).map((c) => c.id)),
+      viewMode: 'SNAPSHOT',
+      expiresInDays: 7,
+      includeQuotes: false,
+      allowExport: false
+    };
   }
 
   // ---------------------------------------------------------------- 运行
@@ -396,6 +619,7 @@
     if (value) T.rv.set(k, value); else T.rv.delete(k);
     refreshAfterData(new Set([k.slice(0, k.indexOf(':'))]));
     const ifVersions = {}; ifVersions[key] = T.versions.get(key) || 0;
+    let ok = false;
     try {
       const res = value ? await B.patch(T.id, { [key]: value }, null, ifVersions) : await B.patch(T.id, null, [key], ifVersions);
       if (res && res.conflicts && res.conflicts.length) {
@@ -406,12 +630,14 @@
       } else if (res) {
         (res.entries || []).forEach((e) => T.versions.set(e.key, e.version));
         if (!value) T.versions.delete(key);
+        ok = true;
       }
     } catch (e) {
       if (before) T.rv.set(k, before); else T.rv.delete(k);
       toast(errText(e));
     }
     refreshAfterData(new Set([k.slice(0, k.indexOf(':'))]));
+    return ok;
   }
   async function writeEntries(set, remove, table) {
     const T = table || S.T;
@@ -439,8 +665,10 @@
   const canReview = (cc) => cc && cc.info.kind === 'answer' && !!cc.info.cell;
   function select(fileId, colId, open) {
     const prev = S.sel && S.sel.row;
+    const changedCell = !S.sel || S.sel.row !== fileId || S.sel.col !== colId;
     S.sel = { row: fileId, col: colId };
-    S.editing = false; S.draftShort = null;
+    S.editing = false; S.draftShort = null; S.replyTo = null;
+    if (changedCell) S.cellTab = 'details';
     if (open) S.panel = 'cell';
     const idx = S.rows.findIndex((r) => r.fileId === fileId);
     if (grid && idx >= 0) grid.ensureRowVisible(idx);
@@ -485,7 +713,7 @@
   function cssEsc(s) { return String(s).replace(/["\\]/g, '\\$&'); }
   function focusGrid() { const g = $('.grid-wrap'); if (g && document.activeElement !== g && !isTyping()) g.focus({ preventScroll: true }); }
   // 轮询会重画标题行与右侧栏：正在输入的框按 id 记下草稿，重画后放回原值、焦点和光标（review-2407 #1）
-  const DRAFT_IDS = ['ed-v', 'ed-note', 'eq-name', 'eq-q', 'rename', 'nc-name', 'nc-q', 'grp-search', 'ask-q', 'batch-q', 'dd-folder'];
+  const DRAFT_IDS = ['ed-v', 'ed-note', 'eq-name', 'eq-q', 'rename', 'nc-name', 'nc-q', 'grp-search', 'ask-q', 'batch-q', 'dd-folder', 'cm-body', 'sh-title', 'sh-pass'];
   const draft = (id, fallback) => (S.drafts[id] != null ? S.drafts[id] : fallback);
   function keepFocus(box) {
     const a = document.activeElement;
@@ -514,25 +742,38 @@
   }
   function confirmCell(advance) {
     const cc = curCell();
+    if (cc && M.isExplicitLocked(cc.info.rv)) { toast(t('panel.lock.lockedHint')); return; }
     if (canReview(cc) && !cc.info.locked) {
       const prev = cc.info.rv || {};
       const next = Object.assign({}, prev, { state: 'confirmed', at: new Date().toISOString(), aiSeq: cc.info.cell.seq || 0, aiHash: M.answerHash(cc.info.cell), scopeSeq: cc.r.scopeSeq || 0 });
       delete next.batchValue; delete next.batchShort; delete next.batchNote;
-      writeRv(M.cellKey(cc.r.fileId, cc.c.id), next);
+      const tid = S.T && S.T.id;
+      const fileId = cc.r.fileId; const colId = cc.c.id; const valText = cc.info.d ? cc.info.d.text : '';
+      writeRv(M.cellKey(fileId, colId), next).then((ok) => {
+        if (ok) recordAuditSafe(fileId, colId, 'LAWYER_CONFIRMED', null, valText, null, tid);
+      });
     }
     if (advance) move(1, 0); else renderSide();
   }
   function saveEdit() {
     const cc = curCell(); if (!cc) return;
+    if (M.isExplicitLocked(cc.info.rv)) { toast(t('panel.lock.lockedHint')); return; }
+    const oldVal = cc.info.d ? cc.info.d.text : '';
     const note = ($('#ed-note') || {}).value || '';
     const prev = cc.info.rv || {};
     const rv = { state: 'edited', note: note.slice(0, 2000), at: new Date().toISOString(), aiSeq: (cc.info.cell && cc.info.cell.seq) || 0, editSeq: S.seq || 0 };
     if (prev.flag) rv.flag = prev.flag;
     if (prev.flagReason) rv.flagReason = prev.flagReason;
+    if (prev.risk) rv.risk = prev.risk;
     if (cc.c.type === 'yesno') rv.short = S.draftShort || (cc.info.rv && cc.info.rv.short) || defaultShort(cc);
     else rv.value = (($('#ed-v') || {}).value || '').slice(0, 2000);
+    const newVal = cc.c.type === 'yesno' ? t('panel.v.' + rv.short) : rv.value;
     S.editing = false; S.draftShort = null;
-    writeRv(M.cellKey(cc.r.fileId, cc.c.id), rv);
+    const tid = S.T && S.T.id;
+    const fileId = cc.r.fileId; const colId = cc.c.id;
+    writeRv(M.cellKey(fileId, colId), rv).then((ok) => {
+      if (ok) recordAuditSafe(fileId, colId, 'LAWYER_EDITED', oldVal, newVal, null, tid);
+    });
     renderSide();
     focusGrid();
   }
@@ -549,8 +790,45 @@
       next.flag = flag;
       delete next.flagReason;
     }
-    const meaningful = next.state || next.flag || next.batchValue != null || next.batchShort != null;
+    const meaningful = next.state || next.flag || next.locked || next.risk || next.batchValue != null || next.batchShort != null;
     writeRv(k, meaningful ? next : null);
+    renderSide();
+  }
+  function toggleCellLock() {
+    const cc = curCell(); if (!cc) return;
+    const k = M.cellKey(cc.r.fileId, cc.c.id);
+    const prev = cc.info.rv ? Object.assign({}, cc.info.rv) : {};
+    const nextLocked = !M.isExplicitLocked(prev);
+    prev.locked = nextLocked;
+    prev.lockedAt = nextLocked ? new Date().toISOString() : null;
+    const tid = S.T && S.T.id;
+    const fileId = cc.r.fileId; const colId = cc.c.id;
+    const meaningful = nextLocked || prev.state || prev.risk || prev.flag || prev.batchValue != null || prev.batchShort != null;
+    const p = writeRv(k, meaningful ? prev : null);
+    if (nextLocked) { S.editing = false; S.draftShort = null; }
+    p.then((ok) => {
+      if (ok) {
+        recordAuditSafe(fileId, colId, nextLocked ? 'CELL_LOCKED' : 'CELL_UNLOCKED',
+          nextLocked ? 'unlocked' : 'locked', nextLocked ? 'locked' : 'unlocked', null, tid);
+      }
+    });
+    renderSide();
+  }
+  function setCellRisk(risk) {
+    const cc = curCell(); if (!cc) return;
+    const k = M.cellKey(cc.r.fileId, cc.c.id);
+    const prev = cc.info.rv ? Object.assign({}, cc.info.rv) : {};
+    const oldRisk = M.riskOf(prev) || 'none';
+    const nextRisk = (risk === 'high' || risk === 'medium' || risk === 'low') ? risk : null;
+    if (oldRisk === (nextRisk || 'none')) return;
+    if (nextRisk) prev.risk = nextRisk; else delete prev.risk;
+    const tid = S.T && S.T.id;
+    const fileId = cc.r.fileId; const colId = cc.c.id;
+    const meaningful = prev.state || prev.locked || prev.risk || prev.flag || prev.batchValue != null || prev.batchShort != null;
+    const p = writeRv(k, meaningful ? prev : null);
+    p.then((ok) => {
+      if (ok) recordAuditSafe(fileId, colId, 'RISK_FLAG_CHANGED', oldRisk, nextRisk || 'none', null, tid);
+    });
     renderSide();
   }
   /** 跳回并选中指定格，同时打开出处栏（供表内问答引用与右侧 AI 助手双向点击定位） */
@@ -572,7 +850,7 @@
       return;
     }
     if (!S.rows.some((r) => String(r.fileId) === fid)) {
-      S.ui.chip = null; S.ui.filters = {}; S.ui.search = ''; S.ui.nlFilter = null;
+      S.ui.chip = null; S.ui.assignee = 'all'; S.ui.filters = {}; S.ui.search = ''; S.ui.nlFilter = null;
       const si = $('#search'); if (si) si.value = '';
       renderCount();
       renderGridRows();
@@ -1236,13 +1514,22 @@
     const rows = filtered ? S.rows : M.activeRows(ctx());
     if (rows.length > 20) toast(t('panel.toast.exporting'));
     const got = await loadPassagesFor(rows);
+    let allComments = [];
+    if (fmt === 'xlsx' && S.exportIncludeComments && S.collabOk) {
+      try {
+        const res = await B.listComments(S.T.id);
+        allComments = (res && res.comments) || [];
+      } catch (e) { /* best effort */ }
+    }
     const passageOf = (fid, q) => { const p = S.passages.get(passageKey(fid, q)); return p && p.state === 'ok' ? p.data : null; };
-    const data = M.exportRows(ctx(), rows, t, { passageOf });
+    const data = M.exportRows(ctx(), rows, t, { passageOf, includeComments: fmt === 'xlsx' && S.exportIncludeComments, comments: allComments });
     const base = String(S.T.name || t('panel.title')).replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80) + (filtered ? t('panel.export.filteredSuffix') : '');
     const name = base + '-' + stamp() + '.' + fmt;
     let bytes;
     if (fmt === 'xlsx') {
-      bytes = XLSX.buildXlsx([{ name: t('panel.export.sheetMain'), rows: data.main, widths: data.mainWidths, fills: data.mainFills }, { name: t('panel.export.sheetSrc'), rows: data.src, widths: data.srcWidths }]);
+      const sheets = [{ name: t('panel.export.sheetMain'), rows: data.main, widths: data.mainWidths, fills: data.mainFills }, { name: t('panel.export.sheetSrc'), rows: data.src, widths: data.srcWidths }];
+      if (data.comments && data.comments.length > 1) sheets.push({ name: t('panel.export.sheetComments'), rows: data.comments, widths: data.commentsWidths });
+      bytes = XLSX.buildXlsx(sheets);
     } else {
       const c = ctx();
       bytes = DOCX.buildDocx({
@@ -1294,9 +1581,10 @@
       renderBanner(); renderSetup();
     } else {
       tr.append(h('div', { class: 'tr-top' }), h('div', { class: 'tr-banner' }), h('div', { class: 'tr-count', attrs: { role: 'toolbar' } }),
+        h('div', { class: 'tr-batch-slot' }),
         h('div', { class: 'tr-body' }, h('div', { class: 'grid-wrap', attrs: { tabindex: '0', 'aria-label': S.T.name } }), h('div', { class: 'side-slot' })));
       setupGrid();
-      renderTop(); renderBanner(); renderCount(); renderGridRows(); renderSide();
+      renderTop(); renderBanner(); renderCount(); renderBatchBar(); renderGridRows(); renderSide();
     }
     renderMenu(); renderToast();
   }
@@ -1307,11 +1595,24 @@
     renderSide();
   }
   /** 有筛选、查找或排序时，表里的行由用户的操作决定，数据变化不增删、不挪动行（film r2 #13 / #15） */
+  function renderBatchBar() {
+    const slot = $('.tr-batch-slot'); if (!slot) return;
+    const tr = $('.tr');
+    if (tr) tr.classList.toggle('batch-on', S.selRows.size > 0);
+    slot.textContent = '';
+    if (!S.collabOk || !S.canWrite || !S.selRows.size) return;
+    slot.appendChild(h('div', { class: 'tr-batch', attrs: { role: 'region' } },
+      h('b', { text: t('panel.assign.selectedRows', { n: S.selRows.size }) }),
+      h('button', { class: 'btn xs primary', data: { act: 'batchAssignMenu' }, text: t('panel.assign.batchBtn') }),
+      h('button', { class: 'btn xs', data: { act: 'batchUnassign' }, text: t('panel.assign.clear') }),
+      h('span', { class: 'grow' }),
+      h('button', { class: 'btn xs ghost', data: { act: 'clearRowSel' }, text: t('panel.btn.cancel') })));
+  }
   function viewFrozen() {
     const f = S.ui.filters || {};
-    return !!(S.ui.chip || S.ui.search || S.ui.sort || S.ui.nlFilter || Object.keys(f).some((k) => f[k] && f[k].length));
+    return !!(S.ui.chip || S.ui.search || S.ui.sort || S.ui.nlFilter || (S.ui.assignee && S.ui.assignee !== 'all') || Object.keys(f).some((k) => f[k] && f[k].length));
   }
-  const filterOn = () => { const f = S.ui.filters || {}; return !!(S.ui.chip || S.ui.search || S.ui.nlFilter || Object.keys(f).some((k) => f[k] && f[k].length)); };
+  const filterOn = () => { const f = S.ui.filters || {}; return !!(S.ui.chip || S.ui.search || S.ui.nlFilter || (S.ui.assignee && S.ui.assignee !== 'all') || Object.keys(f).some((k) => f[k] && f[k].length)); };
   function refreshAfterData(changedFiles) {
     if (S.phase !== 'grid' || !grid) return;
     const next = M.visibleRows(ctx(), S.ui, t, locale);
@@ -1544,6 +1845,7 @@
       h('button', { class: 'btn sm' + (S.panel === 'ask' ? ' on' : ''), data: { act: 'ask' }, title: t('panel.btn.ask'), attrs: { 'aria-pressed': String(S.panel === 'ask') } }, ic('ask', 'sm'), h('span', { class: 'lbl-txt', text: t('panel.btn.ask') })),
       h('button', { class: 'btn sm' + (S.panel === 'files' || S.panel === 'add' ? ' on' : ''), data: { act: 'files' }, title: t('panel.btn.files'), attrs: { 'aria-pressed': String(S.panel === 'files') } }, ic('file', 'sm'), h('span', { class: 'lbl-txt', text: t('panel.btn.files') })),
       h('button', { class: 'btn sm' + (S.panel === 'questions' ? ' on' : ''), data: { act: 'questions' }, title: t('panel.btn.questions'), attrs: { 'aria-pressed': String(S.panel === 'questions') } }, ic('list', 'sm'), h('span', { class: 'lbl-txt', text: t('panel.btn.questions') })),
+      S.collabOk && S.canShare ? h('button', { class: 'btn sm' + (S.panel === 'share' ? ' on' : ''), data: { act: 'share' }, title: t('panel.share.btn'), attrs: { 'aria-pressed': String(S.panel === 'share') } }, ic('share', 'sm'), h('span', { class: 'lbl-txt', text: t('panel.share.btn') })) : null,
       h('button', { class: 'btn sm', data: { act: 'export' }, title: t('panel.btn.export'), attrs: { 'aria-haspopup': 'menu' } }, ic('dl', 'sm'), h('span', { class: 'lbl-txt', text: t('panel.btn.export') }))));
     if (st && st.active) top.append(h('div', { class: 'tr-prog' }, h('i', { style: { width: st.pct + '%' } })));
     restore();
@@ -1578,7 +1880,7 @@
     const hadFocus = prevSearch && document.activeElement === prevSearch;
     const pos = hadFocus ? prevSearch.selectionStart : null;
     box.textContent = '';
-    const n = M.counts(ctx(), t);
+    const n = M.counts(ctx(), t, S.ui);
     const queuedLbl = M.isActiveRun(S.run) ? t('panel.fc.queued') : t('panel.fc.toread');
     const chip = (k, key, num, lbl, warn) => {
       const on = !!(S.ui.chip && S.ui.chip.k === k && S.ui.chip.v === key);
@@ -1615,6 +1917,11 @@
       ...nlPill,
       ...(S.drift ? [h('span', { class: 'drift', attrs: { role: 'status' } }, h('span', { text: t('panel.filter.changed', { n: S.drift }) }),
         h('button', { class: 'lnk', data: { act: 'refreshView' }, text: t(filterOn() ? 'panel.filter.refresh' : 'panel.filter.resort') }))] : []),
+      ...(S.collabOk ? [h('button', {
+        class: 'chip assign-filter' + (S.ui.assignee && S.ui.assignee !== 'all' ? ' on' : ''),
+        data: { act: 'assigneeFilter' },
+        attrs: { 'aria-haspopup': 'menu' }
+      }, ic('user', 'sm'), h('span', { text: assigneeFilterLabel() }), ic('chev', 'sm'))] : []),
       h('span', { class: 'search-wrap' }, ic('search', 'sm'), h('input', { class: 'tr-search', attrs: { id: 'search', type: 'search', placeholder: t('panel.count.search'), 'aria-label': t('panel.count.search') }, value: S.ui.search })));
     if (hadFocus) { const s = $('#search'); s.focus(); try { s.setSelectionRange(pos, pos); } catch (e) { /* type=search 某些内核不支持 */ } }
   }
@@ -1690,6 +1997,19 @@
     return out;
   }
 
+  function assigneeFilterLabel() {
+    const f = S.ui.assignee || 'all';
+    if (f === 'all') return t('panel.assign.filterAll');
+    if (f === 'mine') return t('panel.assign.filterMine');
+    if (f === 'unassigned') return t('panel.assign.filterUnassigned');
+    if (f.startsWith('user:')) {
+      const uid = f.slice(5);
+      const m = S.members.find((x) => String(x.userId) === uid);
+      return m ? m.displayName : t('panel.assign.filterMember');
+    }
+    return t('panel.assign.filterAll');
+  }
+
   function renderRow(row) {
     const c = ctx();
     const fs = M.fileState(row, c);
@@ -1708,8 +2028,26 @@
     const badge = lab.groupCount > 1
       ? h('span', { class: 'ft grp', text: t('panel.grp.badge', { n: lab.groupCount }) })
       : h('span', { class: 'ft ' + fileCls(lab.ext), text: fileTag(lab.ext) });
+    const nameTitle = lab.groupCount > 1 ? (lab.memberNames || []).join('\n') : lab.path;
+    const fnameEl = h('div', { class: 'fname' }, badge, h('b', { title: nameTitle, text: lab.name }));
+    const assign = S.collabOk ? S.assignments.get(String(row.fileId)) : null;
+    const assignBtn = S.collabOk && (assign || S.canWrite)
+      ? h('button', {
+        class: 'assign-pill' + (assign ? '' : ' empty'),
+        data: { assignrow: row.fileId },
+        disabled: !S.canWrite,
+        title: assign ? t('panel.assign.assignedTo', { who: assign.assigneeName }) : t('panel.assign.assignRow'),
+        text: assign ? assign.assigneeName : t('panel.assign.short')
+      })
+      : null;
+    const chk = S.collabOk && S.canWrite
+      ? (() => { const cb = h('input', { class: 'row-chk', attrs: { type: 'checkbox', 'aria-label': lab.name }, data: { selrow: row.fileId } }); cb.checked = S.selRows.has(String(row.fileId)); return cb; })()
+      : null;
+    const metaBlock = assignBtn ? h('div', { class: 'fmeta-row' }, meta, assignBtn) : meta;
     tr.append(h('td', { class: 'fcol' },
-      h('div', { class: 'fname' }, badge, h('b', { title: lab.groupCount > 1 ? (lab.memberNames || []).join('\n') : lab.path, text: lab.name })), meta));
+      chk
+        ? h('div', { class: 'fcol-row' }, chk, h('div', { class: 'fcol-main' }, fnameEl, metaBlock))
+        : [fnameEl, metaBlock]));
     if (M.rowBad(fs)) {
       const err = fs.cat !== 'failed';
       let act = null;
@@ -1759,11 +2097,21 @@
     const filled = S.justFilled.get(k);
     const age = filled ? performance.now() - filled : 1e9;
     const box = h('div', { class: age < 140 ? 'fill-in' : '', style: age < 140 ? { 'animation-delay': '-' + Math.round(age) + 'ms' } : null }, inner);
+    const cm = S.collabOk ? S.commentCounts.get(k) : null;
+    const risk = M.riskOf(info.rv);
+    const metaIcons = (cm && cm.total > 0) || risk
+      ? h('span', { class: 'cell-meta', attrs: { 'aria-hidden': 'true' } },
+        risk ? h('span', { class: 'risk-dot ' + risk, title: t('panel.risk.' + risk) }) : null,
+        cm && cm.total > 0 ? h('span', { class: 'cm-badge', title: t('panel.comments.countTip', { n: cm.total }) }, ic('comment', 'sm'), String(cm.open || cm.total)) : null)
+      : null;
     return h('td', { class: [cls, flagCls, dim ? 'c-dim' : '', sel ? 'sel' : ''].filter(Boolean).join(' '), data: { cell: row.fileId + '|' + col.id } },
-      h('button', { class: 'cell', data: { cell: row.fileId + '|' + col.id }, attrs: { tabindex: '-1', 'aria-label': col.title } }, box));
+      h('button', { class: 'cell', data: { cell: row.fileId + '|' + col.id }, attrs: { tabindex: '-1', 'aria-label': col.title } }, box, metaIcons));
   }
   function cellBody(d, col, info) {
-    const mk = info.locked ? ic(info.rv.state === 'confirmed' ? 'check' : 'pen', 'mk ' + (info.rv.state === 'confirmed' ? 'ok' : 'ed')) : null;
+    const expLock = M.isExplicitLocked(info.rv);
+    const mk = expLock
+      ? ic('lock', 'mk lk')
+      : (info.locked ? ic(info.rv.state === 'confirmed' ? 'check' : 'pen', 'mk ' + (info.rv.state === 'confirmed' ? 'ok' : 'ed')) : null);
     const fdot = info.flag ? h('i', { class: 'fdot ' + info.flag, title: info.flagReason || t('panel.flag.' + info.flag) }) : null;
     const out = [];
     if (info.cat === 'stale') {
@@ -1800,10 +2148,12 @@
     else if (S.panel === 'drl') parts = sideDrl();
     else if (S.panel === 'files') parts = sideFiles();
     else if (S.panel === 'add') parts = sideAdd();
+    else if (S.panel === 'share') parts = sideShare();
     if (!parts) { S.panel = null; return; }
     const side = h('aside', { class: 'side' + (sameView ? ' still' : ''), style: { '--side-w': S.panelW + 'px' }, attrs: { 'aria-label': parts.label || '' } },
       h('div', { class: 'side-grip', data: { sidegrip: '1' } }),
       h('div', { class: 'side-head' }, parts.head),
+      parts.tabs || null,
       h('div', { class: 'side-body' }, parts.body),
       parts.foot && parts.foot.length ? h('div', { class: 'side-foot' + (parts.footCls ? ' ' + parts.footCls : '') }, parts.foot) : null);
     if (keptEdit) { const fresh = side.querySelector('.edit-box'); if (fresh) fresh.replaceWith(keptEdit); }
@@ -1840,6 +2190,21 @@
         h('span', { text: t('panel.pb.attached', { f: pname }) }),
         h('button', { class: 'lnk', data: { act: 'openPlaybook', fid: String(c.playbookFileId) }, text: t('panel.pb.open') }));
     };
+    const k = M.cellKey(r.fileId, c.id);
+    const cmCnt = S.collabOk ? (S.commentCounts.get(k) || { open: 0, total: 0 }) : { open: 0, total: 0 };
+    const tabs = S.collabOk ? h('div', { class: 'side-tabs', attrs: { role: 'tablist' } },
+      h('button', { class: 'side-tab' + (S.cellTab === 'details' ? ' on' : ''), data: { celltab: 'details' }, attrs: { role: 'tab', 'aria-selected': String(S.cellTab === 'details') }, text: t('panel.tab.details') }),
+      h('button', { class: 'side-tab' + (S.cellTab === 'comments' ? ' on' : ''), data: { celltab: 'comments' }, attrs: { role: 'tab', 'aria-selected': String(S.cellTab === 'comments') } },
+        ic('comment', 'sm'), h('span', { text: t('panel.tab.comments') }), cmCnt.total ? h('span', { class: 'cnt', text: String(cmCnt.total) }) : null),
+      h('button', { class: 'side-tab' + (S.cellTab === 'audit' ? ' on' : ''), data: { celltab: 'audit' }, attrs: { role: 'tab', 'aria-selected': String(S.cellTab === 'audit') } },
+        ic('history', 'sm'), h('span', { text: t('panel.tab.audit') }))) : null;
+
+    if (S.collabOk && S.cellTab === 'comments') {
+      return sideCellComments(head, tabs, r, c, k);
+    }
+    if (S.collabOk && S.cellTab === 'audit') {
+      return sideCellAudit(head, tabs, r, c, k);
+    }
     if (info.kind === 'rowmsg') {
       const fs = info.fs;
       body.push(h('div', { class: 'row-msg-side' + (fs.cat === 'failed' ? '' : ' err'), text: M.fileReason(fs, t) }));
@@ -1879,7 +2244,12 @@
           : info.cat === 'edited' ? h('span', { class: 'tag ed', text: t('panel.cc.edited') })
             : info.cat === 'check' && !(c.type === 'yesno' && d.short === 'check' && !d.mismatch) ? h('span', { class: 'tag warn', text: d.mismatch ? t('panel.tag.mismatch') : t('panel.cc.check') }) : null;
       const big = d.mismatch && !d.edited ? d.why : (c.type === 'yesno' && d.short === 'check' && !d.edited ? t('panel.cc.check') : d.text);
-      body.push(h('div', { class: 'ans' }, h('span', { class: 'big' + (d.silent && !d.edited ? ' none' : ''), text: big || '—' }), tag));
+      const expLocked = M.isExplicitLocked(info.rv);
+      const risk = M.riskOf(info.rv);
+      body.push(h('div', { class: 'ans' }, h('span', { class: 'big' + (d.silent && !d.edited ? ' none' : ''), text: big || '—' }), tag,
+        expLocked ? h('span', { class: 'tag mute' }, ic('lock', 'sm'), ' ', t('panel.lock.locked')) : null,
+        risk ? h('span', { class: 'tag risk-' + risk, text: t('panel.risk.' + risk) }) : null));
+      if (expLocked) body.push(h('div', { class: 'lock-bar' }, ic('lock', 'sm'), h('span', { text: t('panel.lock.lockedHint') })));
       if (info.reconfirm) body.push(h('div', { class: 'ans-edit-was', text: t('panel.side.reconfirm') }));
       const why = d.mismatch && !d.edited ? '' : d.why;
       if (why) body.push(h('div', { class: 'ans-why', text: why }));
@@ -1892,7 +2262,19 @@
           h('i', { class: 'fdot ' + fk }), t('panel.flag.' + fk))),
         info.flag ? h('button', { class: 'btn xs ghost', data: { setflag: 'none' }, text: t('panel.flag.clear') }) : null));
       if (info.flagReason) body.push(h('div', { class: 'flag-note', text: info.flagReason }));
-      if (S.editing) body.push(editBox(cc));
+      if (S.collabOk && S.canWrite && !S.editing) {
+        const riskSel = h('select', { class: 'sel xs', attrs: { id: 'cell-risk', 'aria-label': t('panel.risk.label') }, data: { cellrisk: '1' } },
+          ['none', 'low', 'medium', 'high'].map((rk) => {
+            const opt = h('option', { attrs: { value: rk }, text: t('panel.risk.' + rk) });
+            if ((risk || 'none') === rk) opt.selected = true;
+            return opt;
+          }));
+        body.push(h('div', { class: 'cell-ctl' },
+          h('button', { class: 'btn xs' + (expLocked ? ' on' : ''), data: { act: 'toggleLock' } }, ic(expLocked ? 'unlock' : 'lock', 'sm'), t(expLocked ? 'panel.lock.unlock' : 'panel.lock.lock')),
+          h('span', { class: 'lbl', text: t('panel.risk.label') }),
+          riskSel));
+      }
+      if (S.editing && !expLocked) body.push(editBox(cc));
       const quotes = (cell && cell.quotes) || [];
       const old = M.oldQuotes(cell);
       const n = quotes.length + old.length;
@@ -1905,15 +2287,176 @@
       body.push(h('div', { class: 'ans-q', text: t('panel.side.question', { q: c.prompt }) }));
       if (!S.editing && info.kind === 'answer') {
         const busy = M.isActiveRun(S.run);
-        if (cell && info.rv && info.rv.state === 'confirmed') foot.push(h('button', { class: 'btn sm', data: { act: 'unconfirm' } }, bl(t('panel.btn.unconfirm'))));
-        else if (cell && !(info.rv && info.rv.state === 'edited')) foot.push(h('button', { class: 'btn sm primary', data: { act: 'confirm' } }, ic('check', 'sm'), bl(t('panel.btn.confirm')), h('kbd', { text: 'Enter' })));
-        foot.push(h('button', { class: 'btn sm', data: { act: 'edit' } }, bl(t('panel.btn.edit')), h('kbd', { text: 'E' })));
-        if (info.rv && (info.rv.state === 'edited' || info.batchEdited) && cell) foot.push(h('button', { class: 'btn sm ghost', data: { act: 'restore' } }, bl(t('panel.btn.restore'))));
-        if (!info.locked) foot.push(h('button', { class: 'btn sm ghost', data: { act: 'rerunCell' }, title: 'R', disabled: !S.ai.ready || busy }, ic('redo', 'sm'), bl(t('panel.btn.rerunCell'))));
+        if (expLocked) {
+          foot.push(h('button', { class: 'btn sm', data: { act: 'toggleLock' } }, ic('unlock', 'sm'), bl(t('panel.lock.unlock'))));
+        } else {
+          if (cell && info.rv && info.rv.state === 'confirmed') foot.push(h('button', { class: 'btn sm', data: { act: 'unconfirm' } }, bl(t('panel.btn.unconfirm'))));
+          else if (cell && !(info.rv && info.rv.state === 'edited')) foot.push(h('button', { class: 'btn sm primary', data: { act: 'confirm' } }, ic('check', 'sm'), bl(t('panel.btn.confirm')), h('kbd', { text: 'Enter' })));
+          foot.push(h('button', { class: 'btn sm', data: { act: 'edit' } }, bl(t('panel.btn.edit')), h('kbd', { text: 'E' })));
+          if (info.rv && (info.rv.state === 'edited' || info.batchEdited) && cell) foot.push(h('button', { class: 'btn sm ghost', data: { act: 'restore' } }, bl(t('panel.btn.restore'))));
+          if (!info.locked) foot.push(h('button', { class: 'btn sm ghost', data: { act: 'rerunCell' }, title: 'R', disabled: !S.ai.ready || busy }, ic('redo', 'sm'), bl(t('panel.btn.rerunCell'))));
+        }
         foot.push(h('span', { class: 'grow' }), h('button', { class: 'icon-btn', data: { act: 'cellMore' }, title: t('panel.side.more'), attrs: { 'aria-label': t('panel.side.more'), 'aria-haspopup': 'menu' } }, ic('dots')));
       }
     }
-    return { head, body, foot, label: c.title };
+    return { head, tabs, body, foot, label: c.title };
+  }
+
+  function sideCellComments(head, tabs, r, c, k) {
+    const entry = S.cellComments.get(k);
+    const body = [];
+    if (!entry || entry.loading) {
+      body.push(h('span', { class: 'skel' }), h('span', { class: 'skel' }));
+    } else if (!entry.list.length) {
+      body.push(h('p', { class: 'src-none', text: t('panel.comments.empty') }));
+    } else {
+      const roots = entry.list.filter((x) => !x.parentId);
+      const repliesByRoot = new Map();
+      entry.list.forEach((x) => {
+        if (!x.parentId) return;
+        if (!repliesByRoot.has(x.parentId)) repliesByRoot.set(x.parentId, []);
+        repliesByRoot.get(x.parentId).push(x);
+      });
+      const list = h('div', { class: 'cm-list' });
+      roots.forEach((cm) => {
+        const item = h('div', { class: 'cm-item' + (cm.resolved ? ' resolved' : '') },
+          h('div', { class: 'cm-head' },
+            h('b', { text: cm.authorName || '' }),
+            cm.resolved ? h('span', { class: 'tag ok', text: t('panel.comments.resolved') }) : null,
+            h('span', { class: 'cm-time', text: when(cm.createdAt) })),
+          h('div', { class: 'cm-body', text: cm.body }),
+          h('div', { class: 'cm-acts' },
+            h('button', { class: 'lnk', data: { cmreply: cm.id }, text: t('panel.comments.reply') }),
+            h('button', { class: 'lnk', data: { cmresolve: cm.id, next: cm.resolved ? '0' : '1' }, text: t(cm.resolved ? 'panel.comments.reopen' : 'panel.comments.resolve') })));
+        list.appendChild(item);
+        (repliesByRoot.get(cm.id) || []).forEach((rep) => {
+          list.appendChild(h('div', { class: 'cm-item reply' + (cm.resolved ? ' resolved' : '') },
+            h('div', { class: 'cm-head' }, h('b', { text: rep.authorName || '' }), h('span', { class: 'cm-time', text: when(rep.createdAt) })),
+            h('div', { class: 'cm-body', text: rep.body })));
+        });
+      });
+      body.push(list);
+    }
+    const ta = h('textarea', { class: 'inp', attrs: { id: 'cm-body', rows: '2', maxlength: '4000', placeholder: t('panel.comments.placeholder'), 'aria-label': t('panel.comments.placeholder') } });
+    ta.value = draft('cm-body', '');
+    const replyTarget = S.replyTo && entry ? entry.list.find((x) => x.id === S.replyTo) : null;
+    const composer = h('div', { class: 'cm-compose' },
+      replyTarget ? h('div', { class: 'cm-reply-bar' },
+        h('span', { text: t('panel.comments.replyingTo', { who: replyTarget.authorName || '' }) }),
+        h('button', { class: 'lnk', data: { act: 'cancelReply' }, text: t('panel.btn.cancel') })) : null,
+      ta,
+      h('div', { class: 'cm-compose-row' }, h('button', { class: 'btn sm primary', data: { act: 'postComment' }, text: t('panel.comments.post') })));
+    return { head, tabs, body, foot: [composer], footCls: 'stack', label: c.title };
+  }
+
+  function sideCellAudit(head, tabs, r, c, k) {
+    const entry = S.cellAudit.get(k);
+    const body = [];
+    if (!entry || entry.loading) {
+      body.push(h('span', { class: 'skel' }), h('span', { class: 'skel' }));
+    } else if (!entry.list.length) {
+      body.push(h('p', { class: 'src-none', text: t('panel.audit.empty') }));
+    } else {
+      const list = h('div', { class: 'au-list' });
+      entry.list.forEach((ev) => {
+        const isAi = ev.actorType === 'AI';
+        const diff = (ev.oldValue || ev.newValue)
+          ? h('div', { class: 'au-diff' },
+            ev.oldValue ? h('span', { class: 'au-old', text: ev.oldValue }) : null,
+            ev.oldValue && ev.newValue ? h('span', { text: '→ ' }) : null,
+            ev.newValue ? h('span', { class: 'au-new', text: ev.newValue }) : null)
+          : null;
+        list.appendChild(h('div', { class: 'au-item' },
+          h('span', { class: 'au-dot' + (isAi ? ' ai' : '') }),
+          h('div', { class: 'au-head' },
+            h('b', { text: t('panel.audit.ev.' + ev.eventType) }),
+            h('span', { class: 'au-actor', text: ev.modelName || ev.actorName || '' }),
+            h('span', { class: 'au-time', text: when(ev.createdAt) })),
+          diff));
+      });
+      body.push(list);
+    }
+    return { head, tabs, body, foot: [], label: c.title };
+  }
+
+  function sideShare() {
+    if (!S.T || !S.collabOk || !S.canShare) return null;
+    if (!S.shareDraft) S.shareDraft = defaultShareDraft();
+    const d = S.shareDraft;
+    const head = [h('div', { class: 'tt' }, h('h3', { text: t('panel.share.title') }), h('p', { text: S.T.name })), closeBtn()];
+    const body = [];
+
+    if (S.lastCreatedShare) {
+      const url = S.lastCreatedShare.shareUrl || S.lastCreatedShare.sharePath || '';
+      const urlInput = h('input', { class: 'inp sh-url ltr', attrs: { id: 'sh-created-url', type: 'text', readonly: '', 'aria-label': t('panel.share.createdReady') } });
+      urlInput.value = url;
+      body.push(h('div', { class: 'sh-sec' },
+        h('div', { class: 'sh-created' },
+          h('div', { class: 'lbl', text: t('panel.share.createdReady') }),
+          urlInput,
+          h('div', { class: 'sh-note', text: t('panel.share.oneTimeHint') }),
+          h('div', { class: 'sh-row' },
+            h('button', { class: 'btn xs primary', data: { act: 'copyShareUrl' } }, ic('copy', 'sm'), t('panel.share.copyLink')),
+            h('button', { class: 'btn xs', data: { act: 'dismissCreatedShare' }, text: t('panel.side.close') })))));
+    }
+
+    const colBoxes = h('div', { class: 'sh-cols' }, S.T.cols.map((col) => {
+      const cb = h('input', { attrs: { type: 'checkbox' }, data: { shcol: col.id } });
+      cb.checked = d.cols.has(col.id);
+      return h('label', { class: 'sh-chk' }, cb, h('span', { text: col.title }));
+    }));
+    const expSel = h('select', { class: 'sel', attrs: { id: 'sh-exp', 'aria-label': t('panel.share.expiry') }, data: { shexp: '1' } },
+      [7, 14, 30, 90].map((days) => {
+        const opt = h('option', { attrs: { value: String(days) }, text: t('panel.share.days', { d: days }) });
+        if (Number(d.expiresInDays) === days) opt.selected = true;
+        return opt;
+      }));
+    const qCb = h('input', { attrs: { type: 'checkbox' }, data: { shopt: 'includeQuotes' } }); qCb.checked = !!d.includeQuotes;
+    const exCb = h('input', { attrs: { type: 'checkbox' }, data: { shopt: 'allowExport' } }); exCb.checked = !!d.allowExport;
+
+    body.push(h('div', { class: 'sh-sec' },
+      h('div', { class: 'lbl', text: t('panel.share.newTitle') }),
+      h('input', { class: 'inp', attrs: { id: 'sh-title', maxlength: '200', placeholder: t('panel.share.titlePlaceholder'), 'aria-label': t('panel.share.titlePlaceholder') }, value: draft('sh-title', d.title) }),
+      h('div', { class: 'lbl', text: t('panel.share.columns') }),
+      colBoxes,
+      h('div', { class: 'lbl', text: t('panel.share.mode') }),
+      h('div', { class: 'seg', attrs: { role: 'radiogroup' } },
+        ['SNAPSHOT', 'LIVE_APPROVED_ONLY'].map((mode) => h('button', {
+          class: d.viewMode === mode ? 'on' : '',
+          data: { shmode: mode },
+          attrs: { role: 'radio', 'aria-checked': String(d.viewMode === mode) },
+          text: t(mode === 'SNAPSHOT' ? 'panel.share.modeSnapshot' : 'panel.share.modeApproved')
+        }))),
+      h('div', { class: 'sh-row' }, h('span', { class: 'lbl', text: t('panel.share.expiry') }), expSel),
+      h('input', { class: 'inp', attrs: { id: 'sh-pass', type: 'password', autocomplete: 'new-password', maxlength: '64', placeholder: t('panel.share.passcodePlaceholder'), 'aria-label': t('panel.share.passcodePlaceholder') }, value: draft('sh-pass', '') }),
+      h('label', { class: 'sh-chk' }, qCb, h('span', { text: t('panel.share.includeQuotes') })),
+      h('label', { class: 'sh-chk' }, exCb, h('span', { text: t('panel.share.allowExport') })),
+      h('div', { class: 'sh-note', text: t('panel.share.securityNote') }),
+      h('button', { class: 'btn sm primary', data: { act: 'createShare' }, text: t('panel.share.createBtn') })));
+
+    const listSec = h('div', { class: 'sh-sec' }, h('div', { class: 'lbl', text: t('panel.share.listTitle') }));
+    if (S.sharesLoading) {
+      listSec.appendChild(h('span', { class: 'skel' }));
+    } else if (!S.shares.length) {
+      listSec.appendChild(h('p', { class: 'src-none', text: t('panel.share.empty') }));
+    } else {
+      S.shares.forEach((sh) => {
+        const stCls = sh.status === 'ACTIVE' ? 'ok' : (sh.status === 'REVOKED' ? 'risk-high' : 'mute');
+        const stKey = sh.status === 'ACTIVE' ? 'panel.share.stActive' : (sh.status === 'REVOKED' ? 'panel.share.stRevoked' : 'panel.share.stExpired');
+        listSec.appendChild(h('div', { class: 'sh-item' },
+          h('div', { class: 'sh-item-h' }, h('b', { text: sh.title }), h('span', { class: 'tag ' + stCls, text: t(stKey) })),
+          h('div', { class: 'sh-item-meta' },
+            h('span', { text: t(sh.viewMode === 'LIVE_APPROVED_ONLY' ? 'panel.share.modeApproved' : 'panel.share.modeSnapshot') }),
+            h('span', { text: '· ' + t('panel.share.visits', { n: sh.accessCount || 0 }) }),
+            sh.hasPasscode ? h('span', { text: '· ' + t('panel.share.hasPasscode') }) : null,
+            sh.expiresAt ? h('span', { text: '· ' + t('panel.share.view.expires', { d: when(sh.expiresAt) }) }) : null),
+          sh.status === 'ACTIVE'
+            ? h('div', { class: 'sh-item-acts' }, h('button', { class: 'btn xs ghost danger', data: { revokeshare: sh.id }, text: t('panel.share.revoke') }))
+            : null));
+      });
+    }
+    body.push(listSec);
+    return { head, body, foot: [], label: t('panel.share.title') };
   }
 
   function passageKey(fileId, q) { const loc = q.locator || {}; return fileId + '|' + (loc.quote || q.text) + '|' + (loc.occurrence || 1); }
@@ -2565,6 +3108,11 @@
     } else if (m.type === 'export') {
       const vis = S.rows.length; const all = M.activeRows(ctx()).length;
       items.push(mi({ data: { m: 'ddReport' } }, t('panel.dd.menuItem')), h('hr'));
+      if (S.collabOk) {
+        const cb = h('input', { attrs: { type: 'checkbox' }, data: { excomments: '1' } });
+        cb.checked = !!S.exportIncludeComments;
+        items.push(h('label', { class: 'mi chk-mi' }, cb, h('span', { text: t('panel.export.includeComments') })), h('hr'));
+      }
       items.push(mi({ data: { m: 'ex', f: 'xlsx' } }, t('panel.export.xlsx')), mi({ data: { m: 'ex', f: 'docx' } }, t('panel.export.docx')));
       // 单位写明：导出的是文件（行），筛选用的是格子计数时一并写出格子数（film r2 #17）
       const ch = S.ui.chip && S.ui.chip.k === 'c' ? S.ui.chip.v : null;
@@ -2572,6 +3120,27 @@
       const head = ch ? t('panel.export.filteredCells', { n: vis, c: t('panel.cc.' + ch), k }) : t('panel.export.filteredFiles', { n: vis });
       if (vis !== all) items.push(h('hr'), h('div', { class: 'mh', text: head }),
         mi({ data: { m: 'ex', f: 'xlsx', filtered: '1' } }, t('panel.export.xlsx')), mi({ data: { m: 'ex', f: 'docx', filtered: '1' } }, t('panel.export.docx')));
+    } else if (m.type === 'assigneeFilter') {
+      const cur = S.ui.assignee || 'all';
+      items.push(
+        mi({ class: 'mi' + (cur === 'all' ? ' cur' : ''), data: { m: 'af', v: 'all' } }, t('panel.assign.filterAll')),
+        mi({ class: 'mi' + (cur === 'mine' ? ' cur' : ''), data: { m: 'af', v: 'mine' } }, t('panel.assign.filterMine')),
+        mi({ class: 'mi' + (cur === 'unassigned' ? ' cur' : ''), data: { m: 'af', v: 'unassigned' } }, t('panel.assign.filterUnassigned')));
+      if (S.members.length) {
+        items.push(h('hr'), h('div', { class: 'mh', text: t('panel.assign.filterMember') }));
+        S.members.forEach((mem) => {
+          const val = 'user:' + mem.userId;
+          items.push(mi({ class: 'mi' + (cur === val ? ' cur' : ''), data: { m: 'af', v: val } }, mem.displayName));
+        });
+      }
+    } else if (m.type === 'assignRow' || m.type === 'batchAssign') {
+      const curAssign = m.type === 'assignRow' ? S.assignments.get(String(m.row)) : null;
+      items.push(h('div', { class: 'mh', text: t('panel.assign.chooseMember') }));
+      S.members.forEach((mem) => {
+        const isCur = curAssign && String(curAssign.assigneeUserId) === String(mem.userId);
+        items.push(mi({ class: 'mi' + (isCur ? ' cur' : ''), data: { m: m.type === 'assignRow' ? 'setRowAssign' : 'setBatchAssign', uid: String(mem.userId) } }, mem.displayName, isCur ? ic('check', 'sm') : null));
+      });
+      items.push(h('hr'), mi({ data: { m: m.type === 'assignRow' ? 'setRowAssign' : 'setBatchAssign', uid: '' } }, t('panel.assign.clear')));
     } else if (m.type === 'tables') {
       S.tables.forEach((d) => {
         const cur = S.T && d.id === S.T.id;
@@ -2615,7 +3184,7 @@
     const el = e.target.closest('button, label, input, [data-cell]');
     const inMenu = e.target.closest('#menu');
     if (S.menu && !inMenu) {
-      const opener = el && (el.dataset.colmenu || el.dataset.act === 'export' || el.dataset.act === 'tables' || el.dataset.act === 'cellMore');
+      const opener = el && (el.dataset.colmenu || el.dataset.assignrow || el.dataset.act === 'export' || el.dataset.act === 'tables' || el.dataset.act === 'cellMore' || el.dataset.act === 'assigneeFilter' || el.dataset.act === 'batchAssignMenu');
       if (!opener) { closeMenu(); if (!el) return; }
     }
     if (!el || el.disabled) return;
@@ -2670,6 +3239,21 @@
     if (d.fillbatch) { S.drafts['batch-q'] = d.fillbatch; const ta = $('#batch-q'); if (ta) ta.value = d.fillbatch; return renderSide(); }
     if (d.ddscope) { S.ddScope = d.ddscope; return renderSide(); }
     if (d.ddlang) { S.ddLang = d.ddlang; return renderSide(); }
+    if (d.assignrow) {
+      if (S.menu && S.menu.type === 'assignRow' && S.menu.row === d.assignrow) return closeMenu();
+      return openMenu('assignRow', '[data-assignrow="' + cssEsc(d.assignrow) + '"]', { row: d.assignrow });
+    }
+    if (d.celltab) {
+      S.cellTab = d.celltab;
+      const cc = curCell();
+      if (cc && d.celltab === 'comments') loadCellComments(cc.r.fileId, cc.c.id);
+      if (cc && d.celltab === 'audit') loadCellAudit(cc.r.fileId, cc.c.id);
+      return renderSide();
+    }
+    if (d.cmreply) { S.replyTo = d.cmreply; S.focusAfter = '#cm-body'; return renderSide(); }
+    if (d.cmresolve) { return toggleCommentResolve(d.cmresolve, d.next === '1'); }
+    if (d.shmode) { if (!S.shareDraft) S.shareDraft = defaultShareDraft(); S.shareDraft.viewMode = d.shmode; return renderSide(); }
+    if (d.revokeshare) { return revokeShareAction(d.revokeshare); }
     switch (d.act) {
       case 'ask': S.panel = S.panel === 'ask' ? null : 'ask'; renderTop(); return renderSide();
       case 'askRun': return submitAsk();
@@ -2684,6 +3268,40 @@
       case 'tables': return S.menu && S.menu.type === 'tables' ? closeMenu() : openMenu('tables', '[data-act="tables"]');
       case 'export': return S.menu && S.menu.type === 'export' ? closeMenu() : openMenu('export', '[data-act="export"]', { alignEnd: true });
       case 'cellMore': return S.menu && S.menu.type === 'cellMore' ? closeMenu() : openMenu('cellMore', '[data-act="cellMore"]', { alignEnd: true });
+      case 'assigneeFilter': return S.menu && S.menu.type === 'assigneeFilter' ? closeMenu() : openMenu('assigneeFilter', '[data-act="assigneeFilter"]', { alignEnd: true });
+      case 'batchAssignMenu': return S.menu && S.menu.type === 'batchAssign' ? closeMenu() : openMenu('batchAssign', '[data-act="batchAssignMenu"]');
+      case 'batchUnassign': return assignRowsAction([...S.selRows], null);
+      case 'clearRowSel': S.selRows.clear(); renderBatchBar(); if (grid) grid.refreshBody(); return;
+      case 'share': S.panel = S.panel === 'share' ? null : 'share'; S.lastCreatedShare = null; renderTop(); if (S.panel === 'share') loadShares(); else renderSide(); return;
+      case 'createShare': return createShareAction();
+      case 'dismissCreatedShare': S.lastCreatedShare = null; return renderSide();
+      case 'copyShareUrl': {
+        const url = S.lastCreatedShare && (S.lastCreatedShare.shareUrl || S.lastCreatedShare.sharePath);
+        if (!url) return;
+        const inp = $('#sh-created-url');
+        const fallbackCopy = () => {
+          if (inp && typeof inp.focus === 'function' && typeof inp.select === 'function') {
+            inp.focus();
+            inp.select();
+            try {
+              if (typeof document.execCommand === 'function' && document.execCommand('copy')) {
+                toast(t('panel.share.copied'));
+                return;
+              }
+            } catch (_) { /* sandbox may block execCommand */ }
+          }
+          toast(t('panel.share.oneTimeHint'));
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(url).then(() => toast(t('panel.share.copied')), fallbackCopy);
+        } else {
+          fallbackCopy();
+        }
+        return;
+      }
+      case 'toggleLock': return toggleCellLock();
+      case 'postComment': return submitComment();
+      case 'cancelReply': S.replyTo = null; return renderSide();
       case 'files': S.panel = S.panel === 'files' ? null : 'files'; S.addSel = null; S.editQ = null; renderTop(); return renderSide();
       case 'questions': S.panel = S.panel === 'questions' ? null : 'questions'; S.editQ = null; S.addingCol = false; S.advColOpen = false; renderTop(); return renderSide();
       case 'closeSide': S.panel = null; S.editing = false; S.drl = null; renderTop(); renderSide(); return focusGrid();
@@ -2692,16 +3310,27 @@
       case 'confirm': return confirmCell(true);
       case 'unconfirm': case 'restore': {
         const cc = curCell();
+        if (cc && M.isExplicitLocked(cc.info.rv)) { toast(t('panel.lock.lockedHint')); return; }
         if (cc) {
+          const oldVal = cc.info.d ? cc.info.d.text : '';
           const prev = cc.info.rv || {};
           const next = Object.assign({}, prev);
           delete next.state; delete next.short; delete next.value; delete next.note; delete next.aiHash;
           delete next.batchValue; delete next.batchShort; delete next.batchNote;
-          writeRv(M.cellKey(cc.r.fileId, cc.c.id), next.flag ? next : null);
+          const meaningful = next.flag || next.risk || next.locked;
+          const tid = S.T && S.T.id;
+          const fileId = cc.r.fileId; const colId = cc.c.id;
+          writeRv(M.cellKey(fileId, colId), meaningful ? next : null).then((ok) => {
+            if (ok) recordAuditSafe(fileId, colId, 'LAWYER_UNCONFIRMED', oldVal, null, null, tid);
+          });
         }
         return renderSide();
       }
-      case 'edit': S.editing = true; S.drafts = {}; S.focusAfter = '#ed-v, #ed-note'; return renderSide();
+      case 'edit': {
+        const cc = curCell();
+        if (cc && M.isExplicitLocked(cc.info.rv)) { toast(t('panel.lock.lockedHint')); return; }
+        S.editing = true; S.drafts = {}; S.focusAfter = '#ed-v, #ed-note'; return renderSide();
+      }
       case 'cancelEdit': S.editing = false; S.draftShort = null; renderSide(); return focusGrid();
       case 'saveEdit': return saveEdit();
       case 'rerunCell': return rerunCell();
@@ -2739,7 +3368,7 @@
       case 'addRun': return addFiles([...(S.addSel || [])]);
       case 'openOcr': return openOcrSettings();
       case 'refreshView': renderGridRows(); renderCount(); return;
-      case 'clearFilters': S.ui.chip = null; S.ui.filters = {}; S.ui.search = ''; S.ui.nlFilter = null; saveView(); renderCount(); renderGridRows(); grid && grid.refreshHead(); return;
+      case 'clearFilters': S.ui.chip = null; S.ui.assignee = 'all'; S.ui.filters = {}; S.ui.search = ''; S.ui.nlFilter = null; saveView(); renderCount(); renderGridRows(); grid && grid.refreshHead(); return;
       case 'startRun': return runFromSetup(false);
       case 'startDryRun': return runFromSetup(true);
       case 'setupCancel': { const prev = S.setup && S.setup.prev; resetEst(true); S.setup = null; S.drl = null; return openTable(prev); }
@@ -2800,10 +3429,26 @@
     if (d.m === 'table') { closeMenu(); if (!S.T || d.id !== S.T.id) openTable(d.id).catch((e) => toast(errText(e))); return; }
     if (d.m === 'newTable') { closeMenu(); return openSetup(null); }
     if (d.m === 'rename') { closeMenu(); S.renaming = true; S.drafts = {}; return renderTop(); }
-    if (d.m === 'rerunRow') { closeMenu(); const cc = curCell(); if (cc) rerunRow(cc.r.fileId); }
+    if (d.m === 'rerunRow') { closeMenu(); const cc = curCell(); if (cc) rerunRow(cc.r.fileId); return; }
+    if (d.m === 'af') { S.ui.assignee = d.v || 'all'; closeMenu(); const w = $('.grid-wrap'); if (w) w.scrollTop = 0; renderGridRows(); renderCount(); return; }
+    if (d.m === 'setRowAssign') { const row = m.row; closeMenu(); return assignRowsAction([row], d.uid ? Number(d.uid) : null); }
+    if (d.m === 'setBatchAssign') { closeMenu(); return assignRowsAction([...S.selRows], d.uid ? Number(d.uid) : null); }
   }
   document.addEventListener('change', (e) => {
     const el = e.target; const d = el.dataset || {};
+    if (d.selrow != null) {
+      if (el.checked) S.selRows.add(String(d.selrow)); else S.selRows.delete(String(d.selrow));
+      renderBatchBar(); return;
+    }
+    if (d.cellrisk != null) return setCellRisk(el.value);
+    if (d.excomments != null) { S.exportIncludeComments = !!el.checked; return; }
+    if (d.shcol != null) {
+      if (!S.shareDraft) S.shareDraft = defaultShareDraft();
+      if (el.checked) S.shareDraft.cols.add(d.shcol); else S.shareDraft.cols.delete(d.shcol);
+      return;
+    }
+    if (d.shexp != null) { if (!S.shareDraft) S.shareDraft = defaultShareDraft(); S.shareDraft.expiresInDays = Number(el.value) || 7; return; }
+    if (d.shopt != null) { if (!S.shareDraft) S.shareDraft = defaultShareDraft(); S.shareDraft[d.shopt] = !!el.checked; return; }
     if (d.fv != null && S.menu) {
       const cid = S.menu.col; const set = new Set(S.ui.filters[cid] || []);
       if (el.checked) set.add(d.fv); else set.delete(d.fv);
@@ -2875,7 +3520,7 @@
     if (e.target.tagName === 'BUTTON' && !e.target.classList.contains('cell') && (k === 'Enter' || k === ' ')) return;
     if (k === 'Enter') { e.preventDefault(); if (S.panel !== 'cell') { S.panel = 'cell'; renderTop(); renderSide(); return ensureColVisible(S.sel.col); } return confirmCell(true); }
     if (k === ' ') { e.preventDefault(); S.panel = S.panel === 'cell' ? null : 'cell'; renderTop(); renderSide(); return ensureColVisible(S.sel.col); }
-    if (k === 'e' || k === 'E') { e.preventDefault(); const cc = curCell(); if (canReview(cc) || (cc && cc.info.kind === 'answer')) { S.panel = 'cell'; S.editing = true; S.drafts = {}; S.focusAfter = cc.c.type === 'yesno' ? '#ed-note' : '#ed-v'; renderSide(); } return; }
+    if (k === 'e' || k === 'E') { e.preventDefault(); const cc = curCell(); if (cc && M.isExplicitLocked(cc.info.rv)) { toast(t('panel.lock.lockedHint')); return; } if (canReview(cc) || (cc && cc.info.kind === 'answer')) { S.panel = 'cell'; S.cellTab = 'details'; S.editing = true; S.drafts = {}; S.focusAfter = cc.c.type === 'yesno' ? '#ed-note' : '#ed-v'; renderSide(); } return; }
     if (k === 'r' || k === 'R') { e.preventDefault(); return rerunCell(); }
     if (k === 'o' || k === 'O') { const cc = curCell(); const q = cc && cc.info.cell && cc.info.cell.quotes && cc.info.cell.quotes[0]; if (q) openInDoc(q); }
   });

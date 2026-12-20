@@ -132,6 +132,12 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
     private com.checkba.service.account.AccountService accountService;
     private com.checkba.service.ProjectMemberService projectMemberService;
     private com.checkba.service.ai.PluginService pluginService;
+    private com.checkba.service.tabular.TabularAuditHook tabularAuditHook;
+
+    @Autowired(required = false)
+    public void setTabularAuditHook(com.checkba.service.tabular.TabularAuditHook tabularAuditHook) {
+        this.tabularAuditHook = tabularAuditHook;
+    }
 
     // 测试里调小
     int windowTokens = DEFAULT_WINDOW_TOKENS;
@@ -515,6 +521,19 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         Map<Long, List<Long>> groups = parseFileGroups(b.get("fileGroups"), fileIds);
         Map<Long, Set<String>> skip = skip(b.get("skip"));
         Map<Long, Map<String, Map<String, String>>> depOverrides = parseDependencyValues(b.get("dependencyValues"));
+        if (tabularAuditHook != null) {
+            Set<String> locked = tabularAuditHook.lockedCellKeys(pluginId, projectId, tableRef, fileIds);
+            for (String key : locked) {
+                int colon = key.indexOf(':');
+                if (colon <= 0) continue;
+                try {
+                    Long fid = Long.parseLong(key.substring(0, colon));
+                    skip.computeIfAbsent(fid, k -> new HashSet<>()).add(key.substring(colon + 1));
+                } catch (NumberFormatException ignored) {
+                    // ignore malformed lock key
+                }
+            }
+        }
         int cellsTotal = 0;
         for (Long f : fileIds) {
             for (ExtractionColumn c : cols) if (!skip.getOrDefault(f, Set.of()).contains(c.id())) cellsTotal++;
@@ -1745,12 +1764,22 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         Map<String, ExtractionCell> existing = new HashMap<>();
         for (ExtractionCell c : cells.findByPluginIdAndProjectIdAndTableRefAndFileIdIn(run.getPluginId(), run.getProjectId(),
                 run.getTableRef(), List.of(fw.row.getFileId()))) existing.put(c.getColumnId(), c);
+        Set<String> lockedKeys = tabularAuditHook == null ? Set.of()
+                : tabularAuditHook.lockedCellKeys(run.getPluginId(), run.getProjectId(), run.getTableRef(), List.of(fw.row.getFileId()));
         Map<String, ExtractionColumn> colById = new HashMap<>();
         for (ExtractionColumn c : ctx.cols) colById.put(c.id(), c);
         List<ExtractionCell> save = new ArrayList<>();
+        List<com.checkba.service.tabular.TabularAuditHook.ExtractedCellEvent> auditEvents =
+                tabularAuditHook != null ? new ArrayList<>(out.size()) : null;
         LocalDateTime now = LocalDateTime.now();
         for (Map.Entry<String, Map<String, Object>> e : out.entrySet()) {
+            // Re-check explicit cell lock right before writing so mid-flight locks are never overwritten
+            if (lockedKeys.contains(fw.row.getFileId() + ":" + e.getKey())) {
+                continue;
+            }
             ExtractionCell cell = existing.get(e.getKey());
+            boolean hadAnswer = cell != null && cell.getBasis() != null && !"not_read".equals(cell.getBasis());
+            String oldSummary = hadAnswer ? summarizeCellValue(cell.getBasis(), cell.getValueJson(), cell.getDetail()) : null;
             if (cell == null) {
                 cell = new ExtractionCell();
                 cell.setPluginId(run.getPluginId());
@@ -1776,9 +1805,39 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             cell.setSeq(nextSeq(ctx.key()));
             cell.setUpdatedAt(now);
             save.add(cell);
+            if (auditEvents != null && cell.getBasis() != null && !"not_read".equals(cell.getBasis())) {
+                String newSummary = summarizeCellValue(cell.getBasis(), cell.getValueJson(), cell.getDetail());
+                auditEvents.add(new com.checkba.service.tabular.TabularAuditHook.ExtractedCellEvent(
+                        e.getKey(), hadAnswer, oldSummary, newSummary, cell.getBasis()));
+            }
         }
         cells.saveAll(save);
+        if (tabularAuditHook != null && auditEvents != null && !auditEvents.isEmpty()) {
+            tabularAuditHook.onCellsExtracted(run, fw.row.getFileId(), auditEvents);
+        }
         run.setCellsDone(Math.min(run.getCellsTotal(), run.getCellsDone() + out.size()));
+    }
+
+    private static String summarizeCellValue(String basis, String valueJson, String detail) {
+        if ("silent".equals(basis)) return "not_stated";
+        if (valueJson != null && !valueJson.isBlank()) {
+            try {
+                com.fasterxml.jackson.databind.JsonNode node = JSON.readTree(valueJson);
+                if (node != null && node.isObject()) {
+                    if (node.hasNonNull("text") && !node.get("text").asText().isBlank()) return node.get("text").asText();
+                    if (node.hasNonNull("date") && !node.get("date").asText().isBlank()) return node.get("date").asText();
+                    if (node.has("bool") && !node.get("bool").isNull()) return node.get("bool").asBoolean() ? "yes" : "no";
+                    if (node.has("amount") && node.get("amount").isObject()) {
+                        String cur = node.get("amount").path("currency").asText("");
+                        String val = node.get("amount").path("value").asText("");
+                        return cur.isEmpty() ? val : cur + " " + val;
+                    }
+                }
+            } catch (Exception ignored) {
+                // fallback below
+            }
+        }
+        return detail == null ? "" : detail;
     }
 
     private void writeFailure(RunCtx ctx, FileWork fw, String cls, String detail, boolean retryable) {
@@ -1974,6 +2033,8 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                         "At most " + PER_USER_ACTIVE + " extraction runs per person at a time"));
             }
             RunCtx ctx = rebuild(r, userId);
+            Set<String> lockedKeys = tabularAuditHook == null ? Set.of()
+                    : tabularAuditHook.lockedCellKeys(pluginId, projectId, r.getTableRef(), ctx.files.keySet());
             List<FileWork> redo = new ArrayList<>();
             for (FileWork fw : ctx.files.values()) {
                 ExtractionFile row = fw.row;
@@ -1981,6 +2042,25 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                         && !(ExtractionFile.FAILED.equals(row.getStatus()) && !retryable(row.getFailureClass()));
                 boolean modelError = ExtractionFile.DONE.equals(row.getStatus()) && "model_error".equals(row.getFailureClass());
                 if (again || modelError) {
+                    if (!lockedKeys.isEmpty() && fw.cols != null) {
+                        List<ExtractionColumn> unlockedCols = new ArrayList<>();
+                        for (ExtractionColumn c : fw.cols) {
+                            if (!lockedKeys.contains(row.getFileId() + ":" + c.id())) {
+                                unlockedCols.add(c);
+                            }
+                        }
+                        if (unlockedCols.size() != fw.cols.size()) {
+                            fw.cols = unlockedCols;
+                            row.setColumnIds(String.join(",", unlockedCols.stream().map(ExtractionColumn::id).toList()));
+                            if (unlockedCols.isEmpty()) {
+                                row.setStatus(ExtractionFile.DONE);
+                                row.setFailureClass(null);
+                                row.setFailureDetail(null);
+                                runFiles.save(row);
+                                continue;
+                            }
+                        }
+                    }
                     row.setStatus(ExtractionFile.QUEUED);
                     row.setFailureClass(null);
                     row.setFailureDetail(null);
