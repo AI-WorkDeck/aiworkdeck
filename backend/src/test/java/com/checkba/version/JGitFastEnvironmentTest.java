@@ -18,13 +18,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * dev-board#2549: Local folder open baseline commit took 16.3 s on macOS because JGit's default
  * SystemReader calls InetAddress.getLocalHost().getCanonicalHostName() (5-15 s mDNS timeout) and
- * FS_POSIX.discoverGitExe() spawns bash --login / /usr/bin/git --version / git config --system,
- * while FS.FileStoreAttributes probes filesystem timestamp resolution synchronously.
+ * FS_POSIX.discoverGitExe() spawns bash --login / /usr/bin/git --version / git config --system.
  */
 class JGitFastEnvironmentTest {
 
     @Test
-    void installShortCircuitsHostnameSystemConfigUserConfigAndSetsBackgroundProbe() {
+    void installShortCircuitsHostnameSystemConfigAndUserConfigWithoutExternalProbes() {
         JGitFastEnvironment.install();
         SystemReader reader = SystemReader.getInstance();
 

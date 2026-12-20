@@ -11,7 +11,7 @@ import org.eclipse.jgit.util.SystemReader;
 /**
  * Eliminates JGit's cold-start OS/DNS probes on macOS and Windows (dev-board#2549).
  *
- * <p>On first repository init, JGit's default {@link SystemReader} triggers three expensive probes:
+ * <p>On first repository init, JGit's default {@link SystemReader} triggers two expensive OS/network probes:
  * <ol>
  *   <li>{@code getHostname()} calls {@code InetAddress.getLocalHost().getCanonicalHostName()},
  *       which hits macOS mDNS/reverse-DNS timeouts (5–15 s) whenever a commit falls back to a
@@ -20,9 +20,11 @@ import org.eclipse.jgit.util.SystemReader;
  *       {@code FS_POSIX.discoverGitExe()}, spawning {@code bash --login -c "which git"},
  *       {@code /usr/bin/git --version} (which can trigger Apple's xcrun shim), and
  *       {@code git config --system --show-origin --list -z}.</li>
- *   <li>{@code FS.FileStoreAttributes.get()} runs filesystem timestamp-resolution probes
- *       synchronously on the caller's thread unless background mode is enabled.</li>
  * </ol>
+ *
+ * <p>Note: we deliberately do NOT enable {@code FS.FileStoreAttributes.setBackground(true)} because
+ * JGit's background probe thread writes temporary {@code probe-*} files into {@code gitDir} on
+ * {@code ForkJoinPool.commonPool}, racing with synchronous {@link ProjectRepoService#deleteRepository}.
  *
  * <p>AI WorkDeck's internal version repositories are fully self-contained and never rely on
  * machine-wide {@code /etc/gitconfig} or a user's personal {@code ~/.gitconfig} (which could
@@ -36,7 +38,6 @@ public final class JGitFastEnvironment {
     private JGitFastEnvironment() { }
 
     public static synchronized void install() {
-        FS.FileStoreAttributes.setBackground(true);
         SystemReader current = SystemReader.getInstance();
         if (current instanceof FastSystemReader) {
             installed = true;
