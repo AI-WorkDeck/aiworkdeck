@@ -76,9 +76,12 @@ function createDeferred() {
 
 function loadModalComponentOptions(mocks) {
   const src = fs.readFileSync(path.join(ROOT, 'frontend/src/components/SkillMdImportModal.vue'), 'utf8');
-  const scriptMatch = src.match(/<script>([\s\S]*?)<\/script>/);
-  assert.ok(scriptMatch, 'SkillMdImportModal.vue must have a <script> block');
-  const body = scriptMatch[1]
+  const openTag = '<script>';
+  const closeTag = '</script>';
+  const start = src.indexOf(openTag);
+  const end = start >= 0 ? src.indexOf(closeTag, start + openTag.length) : -1;
+  assert.ok(start >= 0 && end > start, 'SkillMdImportModal.vue must have a <script> block');
+  const body = src.slice(start + openTag.length, end)
     .replace(/^\s*import\s+[^\n]+\n/gm, '')
     .replace(/export\s+default\s+/, 'return ');
   const factory = new Function(
