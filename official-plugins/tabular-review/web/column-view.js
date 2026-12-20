@@ -158,7 +158,7 @@
     S.colViewColId = colId || S.colViewColId || (S.sel && S.sel.col) || S.T.cols[0].id;
     if (!S.colViewFilter) S.colViewFilter = 'all';
     if (S.panel === 'cell') S.panel = null;
-    S.editing = false; S.draftShort = null;
+    S.editing = false; S.draftShort = null; S.drafts = {};
     const col = activeCol(api);
     const all = columnEntries(api, col);
     const visible = filterEntries(all, S.colViewFilter);
@@ -172,12 +172,14 @@
     focusColumnView(api);
   }
 
-  /** 返回表格视图，保持当前选中格 */
+  /** 返回表格视图，保持当前选中格并销毁单列 DOM（避免隐藏的 #ed-v/#ed-note 干扰表格侧栏编辑） */
   function exit(api) {
     const S = api.S;
     if (S.viewMode === 'grid') return;
     S.viewMode = 'grid';
-    S.editing = false; S.draftShort = null;
+    S.editing = false; S.draftShort = null; S.drafts = {};
+    const slot = api.slotEl();
+    if (slot) slot.textContent = '';
     api.syncBodyMode();
     api.renderCount();
     if (api.grid) {
@@ -200,9 +202,13 @@
   function selectRow(api, fileId, scrollList) {
     const col = activeCol(api);
     if (!col || !fileId) return;
+    const changed = !api.S.sel || api.S.sel.row !== String(fileId) || api.S.sel.col !== col.id;
     api.S.sel = { row: String(fileId), col: col.id };
-    api.S.editing = false;
-    api.S.draftShort = null;
+    if (changed) {
+      api.S.editing = false;
+      api.S.draftShort = null;
+      api.S.drafts = {};
+    }
     render(api, { scrollActive: !!scrollList });
   }
 
@@ -233,12 +239,16 @@
       if (nextId) api.S.colViewFilter = 'all';
     }
     if (!nextId) {
-      // 检查当前这一条本身是否就是唯一的待核验项
+      // 检查当前这一条本身是否就是唯一的待核验项（此时绝不误报“本列已全部核验”）
       const selfUnv = findNextUnverified(all, null, false);
       if (selfUnv && selfUnv !== curId) {
         api.S.colViewFilter = 'all';
         selectRow(api, selfUnv, true);
         return true;
+      }
+      if (selfUnv && selfUnv === curId) {
+        render(api, { scrollActive: true });
+        return false;
       }
       api.toast(api.t('panel.colView.allDone'));
       return false;
@@ -373,15 +383,24 @@
     const reviewableCount = all.filter((e) => e.info.kind === 'answer').length;
     const progPct = reviewableCount > 0 ? Math.round((verifiedCount / reviewableCount) * 100) : 0;
 
-    // 保证始终有一条有效选中行（若当前筛选下为空，仍允许查看已选行或显示空提示）
+    // 保证始终有一条有效选中行，且 S.sel.col 始终与当前单列视图所展示的 col.id 严格一致
     let activeEntry = visible.find((e) => S.sel && e.row.fileId === S.sel.row) || null;
     if (!activeEntry && visible.length) {
       activeEntry = visible[0];
-      S.sel = { row: activeEntry.row.fileId, col: col.id };
+    }
+    if (activeEntry) {
+      const selChanged = !S.sel || S.sel.row !== activeEntry.row.fileId || S.sel.col !== col.id;
+      if (selChanged) {
+        S.sel = { row: activeEntry.row.fileId, col: col.id };
+        S.editing = false;
+        S.draftShort = null;
+        S.drafts = {};
+      }
     }
     const activeIdx = activeEntry ? visible.indexOf(activeEntry) : -1;
     const curRowKey = col.id + '|' + (activeEntry ? activeEntry.row.fileId : '');
     const sameRow = prevRowKey === curRowKey;
+    const hasOtherUnverified = !!findNextUnverified(all, activeEntry ? activeEntry.row.fileId : null, true);
 
     // 顶栏：列选择器 + 问题摘要 + 核验进度 + 下一条待核验按钮
     const colSel = h('select', {
@@ -394,9 +413,9 @@
       return o;
     }));
     const nextUnvBtn = h('button', {
-      class: 'btn sm' + (unverifiedCount > 0 ? ' primary' : ''),
+      class: 'btn sm' + (unverifiedCount > 0 && hasOtherUnverified ? ' primary' : ''),
       data: { act: 'cvNextUnverified' },
-      disabled: unverifiedCount === 0,
+      disabled: unverifiedCount === 0 || !hasOtherUnverified,
       attrs: { type: 'button' }
     }, unverifiedCount > 0
       ? t('panel.colView.nextUnverifiedN', { n: unverifiedCount })
@@ -666,6 +685,9 @@
       const visible = filterEntries(columnEntries(api, col), d.cvfilter);
       if (visible.length && (!api.S.sel || !visible.some((e) => e.row.fileId === api.S.sel.row))) {
         api.S.sel = { row: visible[0].row.fileId, col: col.id };
+        api.S.editing = false;
+        api.S.draftShort = null;
+        api.S.drafts = {};
       }
       render(api, { scrollActive: true });
       return true;
@@ -683,6 +705,7 @@
       api.S.colViewColId = el.value;
       api.S.editing = false;
       api.S.draftShort = null;
+      api.S.drafts = {};
       const col = activeCol(api);
       if (col) {
         const all = columnEntries(api, col);

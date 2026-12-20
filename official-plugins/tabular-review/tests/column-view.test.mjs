@@ -285,6 +285,75 @@ test('P1-6 Show Verification：开关持久化、已核验与绿旗标严格区�
   }
 })
 
+test('P1-6 review regressions：退出清理编辑DOM、顶部芯片筛选不偏离单列、快捷筛选清草稿、唯一待核验不误报已完成', async () => {
+  const files = [
+    { id: '1', path: '01/A.docx', name: 'A.docx' },
+    { id: '2', path: '01/B.docx', name: 'B.docx' }
+  ]
+  const cols = [
+    { id: 'a', title: '列A', prompt: '问题A', type: 'text' },
+    { id: 'b', title: '列B', prompt: '问题B', type: 'text' }
+  ]
+  const answer = (fid, col) => {
+    if (col.id === 'a') return { basis: 'clause', verified: fid !== '2', value: { type: 'text', text: 'A-' + fid, reason: 'rA' }, quotes: [] }
+    return { basis: 'clause', verified: fid !== '1', value: { type: 'text', text: 'B-' + fid, reason: 'rB' }, quotes: [] }
+  }
+  const host = await seededHost({ files, cols, answer })
+  await runAll(host, cols, files)
+  await host.call('docs.patch', { id: host.tableId, set: { 'rv:1:a': { state: 'confirmed', at: '2026-12-20T00:00:00Z' } } })
+
+  const p = await openPanel(host, { language: 'zh-CN' })
+  try {
+    // 1. 进入列 A 单列审阅：仅行 2 待核验（共 1 条），此时停在行 2，“下一条待核验（1）”应禁用且不误报“本列已全部核验”
+    p.q('[data-colmenu="a"]').click(); await tick()
+    p.q('#menu [data-m="colView"]').click(); await tick(20)
+    assert.equal(p.state().sel.row, '2')
+    assert.equal(p.state().sel.col, 'a')
+    const nextBtn = p.q('[data-act="cvNextUnverified"]')
+    assert.match(nextBtn.textContent, /1/, '仍显示剩余 1 条待核验')
+    assert.equal(nextBtn.disabled, true, '无其他待核验行时按钮应禁用')
+    assert.equal(p.q('#toast'), null, '不应误报全部核验完成')
+
+    // 2. 在列 A 单列审阅中，选中行 1（列A非需核对、列B需核对），点顶部“需核对”芯片 -> S.sel.col 仍必须保持列 A！
+    p.q('.cv-item[data-cvrow="1"]').click(); await tick(10)
+    p.q('[data-chip="c:check"]').click(); await tick(20)
+    assert.equal(p.state().colViewColId, 'a')
+    assert.equal(p.state().sel.col, 'a', '顶部芯片筛选不得让 S.sel.col 偏离当前单列视图列 A')
+    p.q('.cv-detail-pane .flag-btn.red').click(); await tick(20)
+    assert.equal(p.state().T.rv.get(p.state().sel.row + ':a')?.flag, 'red', '打红旗应写入列 A')
+    assert.equal(p.state().T.rv.get(p.state().sel.row + ':b')?.flag, undefined, '绝不能误写入列 B')
+    p.q('[data-chip="c:check"]').click(); await tick(20)
+
+    // 3. 在行 1 打开编辑并输入草稿，点快捷筛选「需核对」切到行 2 -> 原草稿与编辑态必须清干净
+    p.q('.cv-item[data-cvrow="1"]').click(); await tick(10)
+    p.key('e'); await tick(10)
+    const ed1 = p.q('#ed-v')
+    ed1.value = '行1临时草稿'
+    ed1.dispatchEvent(new p.w.Event('input', { bubbles: true }))
+    p.q('[data-cvfilter="check"]').click(); await tick(20)
+    assert.equal(p.state().sel.row, '2')
+    assert.equal(p.state().editing, false, '筛选切到其他文件时应结束原编辑态')
+    assert.equal(p.state().drafts['ed-v'], undefined, '筛选切到其他文件时应清理旧草稿')
+
+    // 4. 在行 2 打开编辑并输入草稿后直接点「表格视图」退出 -> 隐藏的 .cv-slot 不得残留 #ed-v 影响表格侧栏保存
+    p.key('e'); await tick(10)
+    const ed2 = p.q('#ed-v')
+    ed2.value = '单列废弃草稿'
+    ed2.dispatchEvent(new p.w.Event('input', { bubbles: true }))
+    p.q('[data-viewmode="grid"]').click(); await tick(20)
+    assert.equal(p.q('.cv-slot #ed-v'), null, '退出单列视图后 .cv-slot 不得残留旧编辑框')
+    p.cell('1', 'b').querySelector('button.cell').click(); await tick(20)
+    p.q('[data-act="edit"]').click(); await tick(10)
+    const gridEd = p.q('.side #ed-v')
+    gridEd.value = '表格正常修改值'
+    gridEd.dispatchEvent(new p.w.Event('input', { bubbles: true }))
+    p.q('.side [data-act="saveEdit"]').click(); await tick(30)
+    assert.equal(p.state().T.rv.get('1:b').value, '表格正常修改值', '表格侧栏保存绝不能被隐藏单列草稿覆盖')
+  } finally {
+    p.close()
+  }
+})
+
 test('P1-6 Headless Chromium：真机样式分离、键盘审阅流、桌面/窄屏/RTL 零重叠零溢出', { skip: !CHROME && '没有 CHROME_PATH' }, async (t) => {
   const puppeteer = createRequire(path.join(repoRoot, 'frontend/package.json'))('puppeteer-core')
   const { start } = await import('./harness/serve.mjs')
