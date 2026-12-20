@@ -48,9 +48,9 @@ These files are starter templates for reference only and do not constitute legal
 | `intl/general-legal/msa` | General Legal | CC0-1.0 | 37566 | `dc7fab4a9c71ef97…` |
 | `intl/general-legal/employee-offer-letter` | General Legal | CC0-1.0 | 15272 | `dc0bbe48e90b7e96…` |
 | `intl/general-legal/advisor-agreement` | General Legal | CC0-1.0 | 18780 | `80620fa805acd4b3…` |
-| `cn/prc-public/mutual-nda` | PRC Public Model Contracts | CC0-1.0 | 5916 | `2a3a2795c3164659…` |
-| `cn/prc-public/employment-contract` | PRC Public Model Contracts | CC0-1.0 | 5342 | `f40d924786716110…` |
-| `cn/prc-public/urban-housing-lease` | PRC Public Model Contracts | CC0-1.0 | 4928 | `70d4b03f507f2152…` |
-| `cn/prc-public/tech-commissioned-dev` | PRC Public Model Contracts | CC0-1.0 | 5291 | `66d78c74eeb1583a…` |
-| `cn/prc-public/service-consulting-contract` | PRC Public Model Contracts | CC0-1.0 | 4529 | `dc2d728a4578b4ff…` |
-| `cn/prc-public/general-sales-contract` | PRC Public Model Contracts | CC0-1.0 | 4688 | `ffb64e7d23ff7156…` |
+| `cn/prc-public/mutual-nda` | PRC Public Model Contracts | CC0-1.0 | 5919 | `51d93a35337a4ef7…` |
+| `cn/prc-public/employment-contract` | PRC Public Model Contracts | CC0-1.0 | 5347 | `c01e6c2fb241aa4b…` |
+| `cn/prc-public/urban-housing-lease` | PRC Public Model Contracts | CC0-1.0 | 4935 | `b92ca9e383ae87aa…` |
+| `cn/prc-public/tech-commissioned-dev` | PRC Public Model Contracts | CC0-1.0 | 5289 | `26c0c802ffe38131…` |
+| `cn/prc-public/service-consulting-contract` | PRC Public Model Contracts | CC0-1.0 | 4533 | `3ec418370b177b32…` |
+| `cn/prc-public/general-sales-contract` | PRC Public Model Contracts | CC0-1.0 | 4688 | `67b28e2c92001794…` |

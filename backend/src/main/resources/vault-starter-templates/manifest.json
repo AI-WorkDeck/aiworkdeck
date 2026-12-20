@@ -452,8 +452,8 @@
       "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
       "sourceUrl": "https://htsfwb.samr.gov.cn/",
       "authority": "参照全国合同示范文本库公开规范（《民法典》/《反不正当竞争法》）",
-      "size": 5916,
-      "sha256": "2a3a2795c316465965d5bef9836df2acce28dee0dbe2146dfd874e84ebd3efd5"
+      "size": 5919,
+      "sha256": "51d93a35337a4ef7d6ed1e17bd76dbab8e2fd05eea8f89b83dae97395d7515af"
     },
     {
       "id": "cn/prc-public/employment-contract",
@@ -473,8 +473,8 @@
       "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
       "sourceUrl": "https://www.mohrss.gov.cn/",
       "authority": "参照人力资源社会保障部《劳动合同（通用）》示范文本",
-      "size": 5342,
-      "sha256": "f40d924786716110c03b648c83dedce6e6a3e226ea50ef085c7647d2fefe9944"
+      "size": 5347,
+      "sha256": "c01e6c2fb241aa4b68b0d66829b4139129b3847eabd625a11dfb4e2ca0e0a1ba"
     },
     {
       "id": "cn/prc-public/urban-housing-lease",
@@ -494,8 +494,8 @@
       "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
       "sourceUrl": "https://htsfwb.samr.gov.cn/",
       "authority": "参照国家市场监督管理总局《城镇房屋租赁合同（示范文本）》（GF—2025—2614）",
-      "size": 4928,
-      "sha256": "70d4b03f507f21520129139c1821dd85ad530bdd164adc522cee05c88c2249e7"
+      "size": 4935,
+      "sha256": "b92ca9e383ae87aab10f4fbcb9cb5614d77c0a6d85bec78a58fdd658f0a153b9"
     },
     {
       "id": "cn/prc-public/tech-commissioned-dev",
@@ -515,8 +515,8 @@
       "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
       "sourceUrl": "https://www.most.gov.cn/",
       "authority": "参照科学技术部印制《技术开发（委托）合同》示范文本",
-      "size": 5291,
-      "sha256": "66d78c74eeb1583a9be21f2c4e668d748a86f08fd55d330e4cb24daabec71a92"
+      "size": 5289,
+      "sha256": "26c0c802ffe38131bef2f297c1f184861b89d25376763a580c2c68b7ab7e3c81"
     },
     {
       "id": "cn/prc-public/service-consulting-contract",
@@ -536,8 +536,8 @@
       "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
       "sourceUrl": "https://htsfwb.samr.gov.cn/",
       "authority": "参照国家市场监督管理总局全国合同示范文本库委托服务类公开文本",
-      "size": 4529,
-      "sha256": "dc2d728a4578b4ff4b6ddfa5de44ee1a61c0203a44abe13abdcdeb86e67e5117"
+      "size": 4533,
+      "sha256": "3ec418370b177b3258e145b67797491c1594e75fe3d41d14520f865aec352146"
     },
     {
       "id": "cn/prc-public/general-sales-contract",
@@ -558,7 +558,7 @@
       "sourceUrl": "https://htsfwb.samr.gov.cn/",
       "authority": "参照国家市场监督管理总局全国合同示范文本库买卖合同公开文本",
       "size": 4688,
-      "sha256": "ffb64e7d23ff7156a0f7078a91ec56b9a334e61d2d5b7f4981eae21ecbf4c1b8"
+      "sha256": "67b28e2c92001794defea2a132b9bcdbf80712ee26e1b162180de402a694affe"
     }
   ]
 }

@@ -62,8 +62,8 @@ def build_clean_docx(blocks, lang="en") -> bytes:
       ("table", [[cell, ...], ...])
       ("notice", text)
     """
-    east_asia_font = "Songti SC" if lang == "zh" else "Calibri"
-    heading_east_asia = "Heiti SC" if lang == "zh" else "Calibri"
+    east_asia_font = "宋体" if lang == "zh" else "Calibri"
+    heading_east_asia = "黑体" if lang == "zh" else "Calibri"
     ascii_font = "Calibri" if lang == "en" else "Times New Roman"
 
     def rfonts(heading=False):
