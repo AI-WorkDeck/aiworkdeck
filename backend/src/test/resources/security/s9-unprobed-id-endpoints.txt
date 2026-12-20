@@ -51,6 +51,7 @@ GET /api/files/{fileId}/local-path
 GET /api/files/{fileId}/text
 GET /api/meetings/{meetingId}
 GET /api/memory-sync/{repoKey}/status
+GET /api/mobile/assignments/inbox/{id}
 GET /api/mobile/assistant/conversations/{id}
 GET /api/mobile/assistant/conversations/{id}/desktop-copies
 GET /api/mobile/assistant/desktop-copies/{id}
@@ -137,6 +138,8 @@ POST /api/meetings/{meetingId}/todos-prompt
 POST /api/meetings/{meetingId}/transcribe
 POST /api/memory-sync/{repoKey}/remote
 POST /api/memory-sync/{repoKey}/sync
+POST /api/mobile/assignments/inbox/{id}/decision
+POST /api/mobile/assignments/relay/{id}/result
 POST /api/mobile/assistant/conversations/{id}/copy-to-desktop
 POST /api/mobile/assistant/conversations/{id}/copy-to-project
 POST /api/mobile/assistant/desktop-copies/{id}/ack

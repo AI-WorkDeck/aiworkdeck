@@ -383,9 +383,9 @@ class MobileAssignmentInboxControllerTest {
         when(deviceStates.findByUserId(OWNER)).thenReturn(List.of(state));
         stream.connect(OWNER, "macbook-live");
 
-        // 在线列表往返 + 跨用户劫持防护
+        // 在线列表往返 + 跨用户劫持防护（Mockito mockStatic 仅对当前线程生效，后台线程直接调 service，主线程走 controller）
         CompletableFuture<Map<String, Object>> mobileCall = CompletableFuture.supplyAsync(
-                () -> cloudController.listInbox(null, "pending", null, null, "owner"));
+                () -> cloudService.listInbox(OWNER, null, "pending", null, null));
 
         List<Map<String, Object>> taken = List.of();
         long deadline = System.currentTimeMillis() + 2_000L;
@@ -405,8 +405,7 @@ class MobileAssignmentInboxControllerTest {
         ResponseEntity<Map<String, Object>> delivered = cloudController.relayResult(reqId, desktopResult, "owner");
         assertEquals(200, delivered.getStatusCode().value());
 
-        Map<String, Object> response = mobileCall.get(3, TimeUnit.SECONDS);
-        Map<String, Object> data = (Map<String, Object>) response.get("data");
+        Map<String, Object> data = mobileCall.get(3, TimeUnit.SECONDS);
         assertEquals(Boolean.TRUE, data.get("desktopOnline"));
         assertEquals("ONLINE", data.get("desktopStatus"));
         assertEquals("macbook-live", data.get("deviceId"));
