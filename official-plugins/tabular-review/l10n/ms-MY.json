@@ -304,6 +304,7 @@
   "panel.drl.apply": "Tambah {n} lajur dipilih",
   "panel.drl.btn": "Import senarai DRL",
   "panel.drl.empty": "Tiada soalan semakan berjaya diekstrak. Cuba fail lain atau tambah secara manual.",
+  "panel.drl.needTableColumnsYaml": "“{name}” mentakrifkan lajurnya dalam fail pendamping table-columns.yaml. Muat naik table-columns.yaml atau pilih SKILL.md dan table-columns.yaml bersama-sama.",
   "panel.drl.parse": "Ekstrak lajur",
   "panel.drl.parsing": "Mengekstrak lajur semakan…",
   "panel.drl.pickFile": "Pilih fail senarai dalam projek",

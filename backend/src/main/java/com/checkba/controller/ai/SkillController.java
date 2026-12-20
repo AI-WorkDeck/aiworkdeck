@@ -553,6 +553,10 @@ public class SkillController {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                     .body(error(LangText.of("SKILL.md 导出服务未就绪", "SKILL.md export service is unavailable")));
         }
+        if (skillId == null || skillId.isBlank() || skillRegistry.getSkill(skillId.trim()).isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(error(LangText.of("Skill 不存在：", "Skill not found: ") + skillId));
+        }
         try {
             var exported = skillMarkdownPackageService.exportSkillMarkdown(skillId, lang);
             Map<String, Object> result = ok();
@@ -564,7 +568,7 @@ public class SkillController {
             }
             return ResponseEntity.ok(result);
         } catch (IllegalArgumentException e) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error(e.getMessage()));
+            return ResponseEntity.badRequest().body(error(e.getMessage()));
         }
     }
 

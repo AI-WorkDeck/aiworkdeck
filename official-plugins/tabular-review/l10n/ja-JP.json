@@ -304,6 +304,7 @@
   "panel.drl.apply": "選択した {n} 列を追加",
   "panel.drl.btn": "DD チェックリストから列を作成",
   "panel.drl.empty": "このリストから審査項目を抽出できませんでした。別のファイルを選ぶか手動で追加してください。",
+  "panel.drl.needTableColumnsYaml": "「{name}」の列定義は同梱の table-columns.yaml に含まれています。table-columns.yaml をアップロードするか、SKILL.md と同時に選択して直接読み込んでください。",
   "panel.drl.parse": "項目を抽出",
   "panel.drl.parsing": "チェックリストから審査列を抽出しています…",
   "panel.drl.pickFile": "プロジェクト内のチェックリストを選択",

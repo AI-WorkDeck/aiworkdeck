@@ -35,14 +35,63 @@
     return 'text';
   }
 
-  function looksLikeStructuredPlaybook(text, fileName) {
-    const ext = String(fileName || '').split('.').pop().toLowerCase();
-    if (ext === 'yaml' || ext === 'yml') return true;
-    const norm = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').trim();
-    if (/^---\s*\n[\s\S]*?\n(?:---|\.\.\.)\s*(?:\n|$)/.test(norm)) {
-      return /(?:^|\n)(?:tabular_columns|columns)\s*:/.test(norm);
+  function extractFrontmatter(text) {
+    const norm = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+    const m = norm.match(/^---\s*\n([\s\S]*?)\n(?:---|\.\.\.)\s*(?:\n|$)/);
+    if (!m) return { frontmatter: '', body: norm, hasFrontmatter: false };
+    return {
+      frontmatter: m[1],
+      body: norm.slice(m[0].length),
+      hasFrontmatter: true
+    };
+  }
+
+  function extractSourceName(frontmatter, fallbackName) {
+    if (frontmatter) {
+      const displayMatch = frontmatter.match(/(?:aiworkdeck-display-name|mike-display-name|display_name)\s*:\s*(.+)/);
+      const nameMatch = frontmatter.match(/(?:^|\n)\s*name\s*:\s*(.+)/);
+      const picked = displayMatch || nameMatch;
+      if (picked) {
+        const cleaned = unquote(picked[1]);
+        if (cleaned) return cleaned;
+      }
     }
-    return /(?:^|\n)columns\s*:\s*\n\s*-\s+/.test(norm);
+    return String(fallbackName || 'table-columns.yaml');
+  }
+
+  /**
+   * Classify a local file before deciding whether to parse deterministically or use DRL AI extraction:
+   * - 'columns': table-columns.yaml/.yml or SKILL.md with inline columns/tabular_columns
+   * - 'tabular-skill-md': upstream mike-skills / Agent Skills tabular SKILL.md whose columns live in a sibling table-columns.yaml
+   * - 'none': ordinary document/checklist (may fall back to DRL AI parser)
+   */
+  function classifyPlaybookFile(text, fileName) {
+    const baseName = String(fileName || '').replace(/\\/g, '/').split('/').pop().toLowerCase();
+    const ext = baseName.includes('.') ? baseName.split('.').pop() : '';
+    if (ext === 'yaml' || ext === 'yml') {
+      return { kind: 'columns', sourceName: String(fileName || 'table-columns.yaml') };
+    }
+    const { frontmatter, body, hasFrontmatter } = extractFrontmatter(text);
+    const sourceName = extractSourceName(frontmatter, fileName);
+    if (hasFrontmatter) {
+      if (/(?:^|\n)\s*(?:tabular_columns|columns)\s*:/.test(frontmatter)) {
+        return { kind: 'columns', sourceName };
+      }
+      const isTabularType = /(?:^|\n)\s*(?:mike-type|kind)\s*:\s*["']?tabular["']?\s*(?:#.*)?$/im.test(frontmatter);
+      const refsTableCols = /\btable-columns\.ya?ml\b/i.test(frontmatter) || /\btable-columns\.ya?ml\b/i.test(body);
+      if (isTabularType || (refsTableCols && (baseName === 'skill.md' || /(?:^|\n)\s*name\s*:/.test(frontmatter)))) {
+        return { kind: 'tabular-skill-md', sourceName };
+      }
+    }
+    const norm = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').trim();
+    if (/(?:^|\n)columns\s*:\s*\n\s*-\s+/.test(norm)) {
+      return { kind: 'columns', sourceName };
+    }
+    return { kind: 'none', sourceName };
+  }
+
+  function looksLikeStructuredPlaybook(text, fileName) {
+    return classifyPlaybookFile(text, fileName).kind === 'columns';
   }
 
   /**
@@ -196,19 +245,46 @@
   }
 
   function parsePlaybook(text, fileName) {
+    const { frontmatter, hasFrontmatter } = extractFrontmatter(text);
     const norm = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
-    const fmMatch = norm.match(/^---\s*\n([\s\S]*?)\n(?:---|\.\.\.)\s*(?:\n|$)/);
-    let yamlSource = norm;
-    let sourceName = String(fileName || 'table-columns.yaml');
-    if (fmMatch) {
-      yamlSource = fmMatch[1];
-      const displayMatch = fmMatch[1].match(/(?:mike-display-name|display_name)\s*:\s*(.+)/);
-      const nameMatch = fmMatch[1].match(/(?:^|\n)\s*name\s*:\s*(.+)/);
-      const picked = displayMatch || nameMatch;
-      if (picked) sourceName = unquote(picked[1]) || sourceName;
-    }
+    const yamlSource = hasFrontmatter ? frontmatter : norm;
+    const sourceName = extractSourceName(frontmatter, fileName);
     const columns = parseColumnsYaml(yamlSource);
     return { sourceName, columns };
+  }
+
+  /**
+   * Deterministically parse one or more dropped/selected playbook files (e.g. SKILL.md + table-columns.yaml).
+   * Returns:
+   * - { status: 'parsed', sourceName, columns }
+   * - { status: 'needs-table-columns', sourceName }  (upstream tabular SKILL.md uploaded without table-columns.yaml; MUST NOT call AI)
+   * - { status: 'not-playbook' }                     (ordinary checklist; safe to pass to DRL parser)
+   */
+  function parsePlaybookFiles(entries) {
+    const list = Array.isArray(entries) ? entries.filter(Boolean) : [];
+    if (!list.length) return { status: 'not-playbook' };
+
+    let columnsEntry = null;
+    let skillMetaEntry = null;
+
+    for (const item of list) {
+      const cls = classifyPlaybookFile(item.text, item.name);
+      if (cls.kind === 'columns' && !columnsEntry) {
+        columnsEntry = { item, cls };
+      } else if (cls.kind === 'tabular-skill-md' && !skillMetaEntry) {
+        skillMetaEntry = { item, cls };
+      }
+    }
+
+    if (columnsEntry) {
+      const parsed = parsePlaybook(columnsEntry.item.text, columnsEntry.item.name);
+      const sourceName = (skillMetaEntry && skillMetaEntry.cls.sourceName) || parsed.sourceName;
+      return { status: 'parsed', sourceName, columns: parsed.columns };
+    }
+    if (skillMetaEntry) {
+      return { status: 'needs-table-columns', sourceName: skillMetaEntry.cls.sourceName };
+    }
+    return { status: 'not-playbook' };
   }
 
   function yamlQuote(str) {
@@ -228,9 +304,11 @@
   }
 
   return {
+    classifyPlaybookFile,
     looksLikeStructuredPlaybook,
     parseColumnsYaml,
     parsePlaybook,
+    parsePlaybookFiles,
     exportTableColumnsYaml,
     mapFormat
   };

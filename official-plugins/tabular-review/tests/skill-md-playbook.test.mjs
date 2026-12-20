@@ -84,3 +84,52 @@ tabular_columns:
 test('rejects oversized playbook payloads cleanly', () => {
   assert.throws(() => PB.parseColumnsYaml('x'.repeat(210 * 1024)), /200 KB/);
 });
+
+const UPSTREAM_MIKE_NDA_SKILL_MD = `---
+name: "nda-tabular-review"
+description: "Use this workflow to review uploaded documents and extract structured information into the tabular review columns defined in table-columns.yaml."
+license: "MIT"
+metadata:
+  version: "1.0.0"
+  author: "Open Legal Products"
+  language: "English"
+  mike-display-name: "NDA Tabular Review"
+  mike-type: "tabular"
+  mike-availability: "system"
+  practice: "General Transactions"
+  jurisdictions: "General"
+---
+# NDA Tabular Review
+
+## Purpose
+
+Use this workflow to review uploaded documents and extract structured information into the tabular review columns defined in \`table-columns.yaml\`.
+`;
+
+test('recognizes real upstream mike-skills tabular SKILL.md without falling back to AI and pairs with table-columns.yaml', () => {
+  const cls = PB.classifyPlaybookFile(UPSTREAM_MIKE_NDA_SKILL_MD, 'SKILL.md');
+  assert.equal(cls.kind, 'tabular-skill-md');
+  assert.equal(cls.sourceName, 'NDA Tabular Review');
+
+  // Standalone upstream SKILL.md asks for companion table-columns.yaml instead of returning not-playbook (AI fallback)
+  const alone = PB.parsePlaybookFiles([{ name: 'SKILL.md', text: UPSTREAM_MIKE_NDA_SKILL_MD }]);
+  assert.equal(alone.status, 'needs-table-columns');
+  assert.equal(alone.sourceName, 'NDA Tabular Review');
+
+  // Paired SKILL.md + table-columns.yaml resolves display name and all structured columns deterministically
+  const paired = PB.parsePlaybookFiles([
+    { name: 'SKILL.md', text: UPSTREAM_MIKE_NDA_SKILL_MD },
+    { name: 'table-columns.yaml', text: MIKE_NDA_COLUMNS }
+  ]);
+  assert.equal(paired.status, 'parsed');
+  assert.equal(paired.sourceName, 'NDA Tabular Review');
+  assert.equal(paired.columns.length, 5);
+  assert.equal(paired.columns[0].title, 'Direction');
+  assert.equal(paired.columns[3].type, 'yesno');
+
+  // Ordinary plain markdown checklist still routes to DRL AI parser
+  const plainChecklist = PB.parsePlaybookFiles([
+    { name: 'due-diligence-list.md', text: '# DD Checklist\n1. Check change of control clauses.\n2. Check governing law.' }
+  ]);
+  assert.equal(plainChecklist.status, 'not-playbook');
+});

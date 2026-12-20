@@ -70,7 +70,7 @@ output: |
   1. 在项目目录生成格式规范的 Word 交割清单（《<项目/交易名>-交割先决条件清单.docx》，必要时可按用户要求另存 CSV 便于导入表格工具）。
   2. 按业务类别分组（公司与治理 / 交易文件 / 监管与第三方同意 / 财务与资金交割 / 法律意见与确认函 / 交割后义务），每组使用统一表格列：编号 | 类别 | 条款出处 | 条件与交付件摘要 | 责任方 | 审核/签收方 | 节点（签约/交割前/交割日/交割后） | 当前状态与项目已有文件核对。
   3. 严禁虚构协议中未约定的先决条件或将未在文件夹中找到的文件标为「已就绪」。
-  4. 结尾注明：本交割清单为交易工作底稿，须由经办律师结合最新定稿协议复核确认，不构成法律意见。
+  4. 结尾注明：本交割清单为交易工作底稿，须由经办律师结合最新确认的协议版本复核确认，不构成法律意见。
 
 output_en: |
   1. Save a cleanly formatted Word deliverable (`<DealName>-Closing-CP-Checklist.docx`) in the matter folder (and optionally a CSV copy if requested for spreadsheet import).

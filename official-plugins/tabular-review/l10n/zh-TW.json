@@ -304,6 +304,7 @@
   "panel.drl.apply": "加入所選 {n} 欄",
   "panel.drl.btn": "匯入盡調清單生欄",
   "panel.drl.empty": "未從該清單擷取出審閱問題，請換一份檔案或手寫問題。",
+  "panel.drl.needTableColumnsYaml": "「{name}」的審閱欄位定義在同目錄的 table-columns.yaml 中。請上傳 table-columns.yaml，或同時選取 SKILL.md 與 table-columns.yaml 直接匯入。",
   "panel.drl.parse": "擷取問題",
   "panel.drl.parsing": "正在從盡調清單擷取審閱欄…",
   "panel.drl.pickFile": "選擇專案裡的盡調清單",

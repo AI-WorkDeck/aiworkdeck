@@ -326,6 +326,226 @@ class SkillMarkdownPackageServiceTest {
     }
 
     @Test
+    @DisplayName("Security [Fix 1]: rejects symlinks on write, overwrite, export, and rejects oversized export companion reads")
+    void rejectsSymlinksOnWriteAndExportAndCapsExportRead() throws Exception {
+        Path outsideDir = Files.createTempDirectory("awd-outside-dir-");
+        Path outsideFile = Files.createTempFile("awd-outside-file-", ".txt");
+        Files.writeString(outsideFile, "ORIGINAL-OUTSIDE-CONTENT", StandardCharsets.UTF_8);
+        try {
+            // 1. Pre-existing symlinked skill directory must be rejected on import
+            Path symlinkSkillDir = tempSkillsDir.resolve("cp-checklist-sample");
+            Files.createSymbolicLink(symlinkSkillDir, outsideDir);
+            var parsed = service.parse(MIKE_ASSISTANT_SAMPLE, "SKILL.md", List.of());
+            assertThrows(IllegalArgumentException.class, () -> service.importPackage(parsed, false));
+            assertFalse(Files.exists(outsideDir.resolve("SKILL.md")), "Must never write through symlinked skill dir");
+            Files.delete(symlinkSkillDir);
+
+            // 2. Import cleanly, then replace prompt.md with a symlink to outsideFile -> overwrite must reject without modifying outsideFile
+            service.importPackage(parsed, false);
+            Path skillDir = tempSkillsDir.resolve("cp-checklist-sample");
+            Files.delete(skillDir.resolve("prompt.md"));
+            Files.createSymbolicLink(skillDir.resolve("prompt.md"), outsideFile);
+            assertThrows(IllegalArgumentException.class, () -> service.importPackage(parsed, true));
+            assertEquals("ORIGINAL-OUTSIDE-CONTENT", Files.readString(outsideFile, StandardCharsets.UTF_8));
+            Files.delete(skillDir.resolve("prompt.md"));
+            Files.writeString(skillDir.resolve("prompt.md"), "restored", StandardCharsets.UTF_8);
+
+            // 3. Symlinked table-columns.yaml must be rejected on export
+            Files.createSymbolicLink(skillDir.resolve("table-columns.yaml"), outsideFile);
+            assertThrows(IllegalArgumentException.class, () -> service.exportSkillMarkdown("cp-checklist-sample", "en-US"));
+            Files.delete(skillDir.resolve("table-columns.yaml"));
+
+            // 4. Oversized table-columns.yaml (> MAX_REFERENCE_BYTES) must be rejected on export
+            Files.writeString(skillDir.resolve("table-columns.yaml"),
+                    "columns:\n" + " ".repeat(SkillMarkdownPackageService.MAX_REFERENCE_BYTES + 1024),
+                    StandardCharsets.UTF_8);
+            assertThrows(IllegalArgumentException.class, () -> service.exportSkillMarkdown("cp-checklist-sample", "en-US"));
+            Files.delete(skillDir.resolve("table-columns.yaml"));
+
+            // 5. Symlinked root skills directory must be rejected on write
+            Path symlinkRoot = Files.createTempDirectory("awd-root-parent-").resolve("skills-link");
+            Files.createSymbolicLink(symlinkRoot, outsideDir);
+            try {
+                SkillProperties linkProps = new SkillProperties();
+                linkProps.setDir(symlinkRoot.toString());
+                SkillRegistry linkReg = new SkillRegistry(linkProps, null, new PluginService(), null);
+                linkReg.init();
+                SkillMarkdownPackageService linkSvc = new SkillMarkdownPackageService(linkProps, linkReg);
+                assertThrows(IllegalArgumentException.class, () -> linkSvc.importPackage(parsed, false));
+            } finally {
+                Files.deleteIfExists(symlinkRoot);
+                Files.deleteIfExists(symlinkRoot.getParent());
+            }
+        } finally {
+            Files.deleteIfExists(outsideFile);
+            try (var s = Files.walk(outsideDir)) {
+                s.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
+                    try { Files.deleteIfExists(p); } catch (Exception ignored) {}
+                });
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("Security [Fix 2]: ZIP limits account for directory entries, ignored __MACOSX entries, and skipped entry bytes")
+    void zipLimitsAccountForAllEntriesIncludingDirectoriesAndIgnored() throws Exception {
+        // 1. Exceeds MAX_ZIP_ENTRIES using directory entries only
+        ByteArrayOutputStream dirsBaos = new ByteArrayOutputStream();
+        try (ZipOutputStream zos = new ZipOutputStream(dirsBaos, StandardCharsets.UTF_8)) {
+            for (int i = 0; i <= SkillMarkdownPackageService.MAX_ZIP_ENTRIES; i++) {
+                zos.putNextEntry(new ZipEntry("dir-" + i + "/"));
+                zos.closeEntry();
+            }
+            zos.putNextEntry(new ZipEntry("SKILL.md"));
+            zos.write(MIKE_ASSISTANT_SAMPLE.getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+        assertThrows(IllegalArgumentException.class, () -> service.parseZip(dirsBaos.toByteArray(), "many-dirs.zip"));
+
+        // 2. Exceeds MAX_ZIP_ENTRIES using ignored __MACOSX entries
+        ByteArrayOutputStream macBaos = new ByteArrayOutputStream();
+        try (ZipOutputStream zos = new ZipOutputStream(macBaos, StandardCharsets.UTF_8)) {
+            for (int i = 0; i <= SkillMarkdownPackageService.MAX_ZIP_ENTRIES; i++) {
+                zos.putNextEntry(new ZipEntry("__MACOSX/._junk-" + i));
+                zos.write("x".getBytes(StandardCharsets.UTF_8));
+                zos.closeEntry();
+            }
+            zos.putNextEntry(new ZipEntry("SKILL.md"));
+            zos.write(MIKE_ASSISTANT_SAMPLE.getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+        assertThrows(IllegalArgumentException.class, () -> service.parseZip(macBaos.toByteArray(), "many-macosx.zip"));
+
+        // 3. Tiny compressed ZIP whose ignored __MACOSX entry decompresses above MAX_ZIP_BYTES
+        ByteArrayOutputStream bombBaos = new ByteArrayOutputStream();
+        try (ZipOutputStream zos = new ZipOutputStream(bombBaos, StandardCharsets.UTF_8)) {
+            zos.putNextEntry(new ZipEntry("__MACOSX/._bomb"));
+            byte[] zeros = new byte[SkillMarkdownPackageService.MAX_ZIP_BYTES + 8192];
+            zos.write(zeros);
+            zos.closeEntry();
+            zos.putNextEntry(new ZipEntry("SKILL.md"));
+            zos.write(MIKE_ASSISTANT_SAMPLE.getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+        byte[] bombZip = bombBaos.toByteArray();
+        assertTrue(bombZip.length < SkillMarkdownPackageService.MAX_ZIP_BYTES,
+                "Compressed ZIP itself should be small so test exercises decompressed accounting");
+        assertThrows(IllegalArgumentException.class, () -> service.parseZip(bombZip, "macosx-bomb.zip"));
+    }
+
+    @Test
+    @DisplayName("Round-trip [Fix 4]: tabular skill export embeds structured columns losslessly, and overwrite cleans stale companions")
+    void tabularExportReimportRoundTripAndStaleCleanup() throws Exception {
+        // Import tabular skill with table-columns.yaml + LICENSE + NOTICE
+        var parsed = service.parse(MIKE_TABULAR_SKILL_SAMPLE, "SKILL.md", List.of(
+                new SkillMarkdownPackageService.CompanionFile("table-columns.yaml", MIKE_TABLE_COLUMNS_YAML),
+                new SkillMarkdownPackageService.CompanionFile("LICENSE", "MIT License\nCopyright (c) Open Legal Products"),
+                new SkillMarkdownPackageService.CompanionFile("NOTICE.txt", "Attribution notice text")
+        ));
+        assertTrue(parsed.warnings().isEmpty(), "LICENSE and NOTICE.txt must be accepted without warnings");
+        service.importPackage(parsed, false);
+
+        Path skillDir = tempSkillsDir.resolve("nda-tabular-review");
+        assertTrue(Files.isRegularFile(skillDir.resolve("table-columns.yaml")));
+        assertTrue(Files.isRegularFile(skillDir.resolve("LICENSE")));
+        assertTrue(Files.isRegularFile(skillDir.resolve("NOTICE.txt")));
+
+        // Export single SKILL.md artifact and verify it carries all 5 structured columns
+        var exported = service.exportSkillMarkdown("nda-tabular-review", "en-US");
+        assertTrue(exported.content().contains("tabular_columns:"), "Exported SKILL.md must embed tabular_columns");
+        assertNotNull(exported.tableColumnsYaml());
+
+        // Re-import ONLY the single exported SKILL.md into a fresh skills directory (no companion YAML!)
+        Path freshDir = Files.createTempDirectory("awd-reimport-tabular-");
+        try {
+            SkillProperties freshProps = new SkillProperties();
+            freshProps.setDir(freshDir.toString());
+            SkillRegistry freshReg = new SkillRegistry(freshProps, null, new PluginService(), null);
+            freshReg.init();
+            SkillMarkdownPackageService freshSvc = new SkillMarkdownPackageService(freshProps, freshReg);
+
+            var reparsed = freshSvc.parse(exported.content(), exported.fileName(), List.of());
+            assertEquals("tabular", reparsed.kind());
+            assertEquals(5, reparsed.tabularColumns().size());
+            assertEquals("Direction", reparsed.tabularColumns().get(0).title());
+            assertEquals(List.of("Mutual", "Unilateral"), reparsed.tabularColumns().get(0).choices());
+            assertEquals("date", reparsed.tabularColumns().get(1).type());
+            assertEquals("amount", reparsed.tabularColumns().get(2).type());
+            assertEquals("yesno", reparsed.tabularColumns().get(3).type());
+
+            var reimported = freshSvc.importPackage(reparsed, false);
+            assertEquals(5, reimported.skill().getTabularColumnCount());
+            assertTrue(Files.isRegularFile(freshDir.resolve("nda-tabular-review/table-columns.yaml")),
+                    "Re-importing inline tabular_columns SKILL.md must persist table-columns.yaml");
+        } finally {
+            try (var s = Files.walk(freshDir)) {
+                s.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
+                    try { Files.deleteIfExists(p); } catch (Exception ignored) {}
+                });
+            }
+        }
+
+        // Overwrite with a non-tabular assistant skill (no table-columns.yaml, no LICENSE/NOTICE) -> stale companions removed
+        String replacementAssistant = """
+                ---
+                name: "nda-tabular-review"
+                description: "Replaced by plain assistant instructions without table columns."
+                ---
+                # NDA Assistant Replacement
+
+                Summarize key NDA risks in prose.
+                """;
+        var replacementParsed = service.parse(replacementAssistant, "SKILL.md", List.of());
+        var overwritten = service.importPackage(replacementParsed, true);
+        assertTrue(overwritten.overwritten());
+        assertEquals(0, overwritten.skill().getTabularColumnCount());
+        assertFalse(Files.exists(skillDir.resolve("table-columns.yaml")), "Stale table-columns.yaml must be deleted on overwrite");
+        assertFalse(Files.exists(skillDir.resolve("LICENSE")), "Stale LICENSE must be deleted on overwrite");
+        assertFalse(Files.exists(skillDir.resolve("NOTICE.txt")), "Stale NOTICE.txt must be deleted on overwrite");
+    }
+
+    @Test
+    @DisplayName("Attribution [Fix 5]: does not invent AGPL/AI WorkDeck on third-party export, preserves credits, accepts LICENSE/NOTICE")
+    void preservesThirdPartyAttributionAndCreditsFaithfully() {
+        String thirdPartyNoLicenseOrAuthor = """
+                ---
+                name: "firm-internal-review"
+                description: "Internal review guide with unspecified license and author."
+                credits:
+                  - "M&A Practice Group"
+                  - "Adapted from Firm Playbook 2026"
+                ---
+                # Firm Internal Review
+
+                Check indemnity caps and survival periods.
+                """;
+        var parsed = service.parse(thirdPartyNoLicenseOrAuthor, "SKILL.md", List.of(
+                new SkillMarkdownPackageService.CompanionFile("LICENSE.md", "Proprietary internal use only."),
+                new SkillMarkdownPackageService.CompanionFile("NOTICE", "Keep internal attribution intact.")
+        ));
+        assertNull(parsed.license());
+        assertNull(parsed.author());
+        assertTrue(parsed.warnings().isEmpty(), "LICENSE.md and NOTICE must not produce unsupported-file warnings");
+        assertTrue(parsed.credits().contains("M&A Practice Group"));
+        assertTrue(parsed.credits().contains("Adapted from Firm Playbook 2026"));
+
+        service.importPackage(parsed, false);
+        var exported = service.exportSkillMarkdown("firm-internal-review", "en-US");
+        String md = exported.content();
+        assertFalse(md.contains("AGPL-3.0-or-later"), "Must not invent AGPL license for third-party skill");
+        assertFalse(md.contains("author: AI WorkDeck"), "Must not invent AI WorkDeck author for third-party skill");
+        assertFalse(md.contains("Exported from AI WorkDeck"), "Must not invent AI WorkDeck provenance for third-party skill");
+        assertTrue(md.contains("credits:"), "Must preserve credits on export");
+        assertTrue(md.contains("M&A Practice Group"));
+        assertTrue(md.contains("Adapted from Firm Playbook 2026"));
+
+        var reparsed = service.parse(md, exported.fileName(), List.of());
+        assertNull(reparsed.license());
+        assertNull(reparsed.author());
+        assertTrue(reparsed.credits().contains("M&A Practice Group"));
+    }
+
+    @Test
     @DisplayName("Exports all 3 new built-in bilingual legal skills cleanly in both ZH and EN")
     void exportsBuiltInLegalSkillsCleanly() {
         SkillProperties builtinProps = new SkillProperties();

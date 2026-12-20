@@ -14,11 +14,16 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -84,6 +89,11 @@ public class SkillMarkdownPackageService {
 
     private static final Set<String> EXECUTABLE_DIRS = Set.of("scripts", "script", "bin", "libexec", "hooks");
 
+    private static final List<String> PACKAGE_NOTICE_FILES = List.of(
+            "LICENSE", "LICENSE.md", "LICENSE.txt",
+            "NOTICE", "NOTICE.md", "NOTICE.txt"
+    );
+
     private final SkillProperties properties;
     private final SkillRegistry skillRegistry;
 
@@ -135,6 +145,7 @@ public class SkillMarkdownPackageService {
             String rawSkillMarkdown,
             String rawTableColumnsYaml,
             List<String> referenceFiles,
+            Map<String, String> noticeFiles,
             List<TabularColumnSpec> tabularColumns,
             List<String> skippedScripts,
             List<String> warnings
@@ -189,6 +200,7 @@ public class SkillMarkdownPackageService {
         List<String> skippedScripts = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
         Map<String, String> safeReferences = new LinkedHashMap<>();
+        Map<String, String> safeNoticeFiles = new LinkedHashMap<>();
         String tableColumnsYaml = null;
         int totalBytes = mdBytes;
         int companionCount = 0;
@@ -227,8 +239,13 @@ public class SkillMarkdownPackageService {
                 }
 
                 String lower = relPath.toLowerCase(Locale.ROOT);
+                String noticeFileName = canonicalNoticeFileName(relPath);
                 if (lower.equals("table-columns.yaml") || lower.equals("table-columns.yml")) {
                     tableColumnsYaml = content;
+                } else if (noticeFileName != null) {
+                    if (!content.isBlank()) {
+                        safeNoticeFiles.put(noticeFileName, content);
+                    }
                 } else if ((lower.startsWith("references/") || lower.startsWith("checklists/"))
                         && (lower.endsWith(".md") || lower.endsWith(".txt"))) {
                     if (!content.isBlank()) {
@@ -359,7 +376,7 @@ public class SkillMarkdownPackageService {
                         .append(entry.getValue()).append("\n");
             }
         }
-        if (!tabularColumns.isEmpty()) {
+        if (!tabularColumns.isEmpty() && !body.contains("## Tabular Review Columns")) {
             composed.append("\n\n---\n\n## Tabular Review Columns\n\n");
             for (TabularColumnSpec col : tabularColumns) {
                 composed.append("- **").append(col.title()).append("** (").append(col.type()).append("): ")
@@ -410,6 +427,7 @@ public class SkillMarkdownPackageService {
                 normalizedMd,
                 tableColumnsYaml,
                 new ArrayList<>(safeReferences.keySet()),
+                Collections.unmodifiableMap(new LinkedHashMap<>(safeNoticeFiles)),
                 tabularColumns,
                 skippedScripts,
                 warnings
@@ -436,25 +454,31 @@ public class SkillMarkdownPackageService {
 
         try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(zipBytes), StandardCharsets.UTF_8)) {
             ZipEntry entry;
+            byte[] buf = new byte[4096];
             while ((entry = zis.getNextEntry()) != null) {
-                if (entry.isDirectory()) {
-                    zis.closeEntry();
-                    continue;
-                }
                 entryCount++;
                 if (entryCount > MAX_ZIP_ENTRIES) {
                     throw new IllegalArgumentException(LangText.of(
                             "压缩包内文件过多（最多 " + MAX_ZIP_ENTRIES + " 个）",
                             "ZIP archive has too many entries (maximum " + MAX_ZIP_ENTRIES + ")"));
                 }
-                String clean = sanitizeRelativePath(entry.getName());
-                // Ignore macOS archive metadata files
-                if (clean.startsWith("__MACOSX/") || clean.endsWith("/.DS_Store") || clean.equals(".DS_Store")) {
-                    zis.closeEntry();
-                    continue;
+                boolean isDir = entry.isDirectory();
+                String rawName = entry.getName();
+                String clean = null;
+                boolean ignored = isDir;
+                if (isDir) {
+                    String trimmedDir = rawName == null ? "" : rawName.trim().replace('\\', '/');
+                    if (!trimmedDir.isEmpty() && !"./".equals(trimmedDir) && !".".equals(trimmedDir)) {
+                        sanitizeRelativePath(rawName);
+                    }
+                } else {
+                    clean = sanitizeRelativePath(rawName);
+                    // Ignore macOS archive metadata files while still accounting for their bytes below
+                    ignored = clean.startsWith("__MACOSX/")
+                            || clean.endsWith("/.DS_Store")
+                            || clean.equals(".DS_Store");
                 }
-                ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                byte[] buf = new byte[4096];
+                ByteArrayOutputStream baos = ignored ? null : new ByteArrayOutputStream();
                 int n;
                 while ((n = zis.read(buf)) > 0) {
                     totalUncompressed += n;
@@ -463,9 +487,13 @@ public class SkillMarkdownPackageService {
                                 "压缩包解压后超过大小上限（" + (MAX_ZIP_BYTES / 1024) + " KB）",
                                 "Decompressed ZIP exceeds maximum size (" + (MAX_ZIP_BYTES / 1024) + " KB)"));
                     }
-                    baos.write(buf, 0, n);
+                    if (baos != null) {
+                        baos.write(buf, 0, n);
+                    }
                 }
-                rawEntries.put(clean, baos.toByteArray());
+                if (baos != null) {
+                    rawEntries.put(clean, baos.toByteArray());
+                }
                 zis.closeEntry();
             }
         } catch (IllegalArgumentException e) {
@@ -505,39 +533,39 @@ public class SkillMarkdownPackageService {
      * Rejects symlinks escaping the directory and ignores executable scripts.
      */
     public ParsedSkillPackage parseDirectory(Path dir) throws IOException {
-        if (dir == null || !Files.isDirectory(dir)) {
-            throw new IllegalArgumentException("Not a directory: " + dir);
+        if (dir == null || Files.isSymbolicLink(dir) || !Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IllegalArgumentException("Not a safe regular directory: " + dir);
         }
         Path realRoot = dir.toRealPath();
-        Path skillMdPath = dir.resolve("SKILL.md");
-        if (!Files.isRegularFile(skillMdPath) || Files.isSymbolicLink(skillMdPath)) {
+        String skillMd = readBoundedRegularFile(realRoot, "SKILL.md", MAX_SKILL_MD_BYTES);
+        if (skillMd == null) {
             throw new IllegalArgumentException("Missing regular SKILL.md in " + dir);
         }
-        if (!skillMdPath.toRealPath().startsWith(realRoot)) {
-            throw new IllegalArgumentException("Symlink escape detected for SKILL.md");
-        }
-        long mdSize = Files.size(skillMdPath);
-        if (mdSize > MAX_SKILL_MD_BYTES) {
-            throw new IllegalArgumentException("SKILL.md exceeds size limit: " + mdSize);
-        }
-        String skillMd = Files.readString(skillMdPath, StandardCharsets.UTF_8);
 
         List<CompanionFile> companions = new ArrayList<>();
-        try (var stream = Files.walk(dir, 3)) {
-            List<Path> files = stream
-                    .filter(p -> !p.equals(dir))
-                    .filter(Files::isRegularFile)
+        try (var stream = Files.walk(realRoot, 3)) {
+            List<Path> entries = stream
+                    .filter(p -> !p.equals(realRoot))
                     .sorted()
                     .toList();
-            for (Path p : files) {
+            for (Path p : entries) {
                 if (Files.isSymbolicLink(p)) {
                     throw new IllegalArgumentException("Symbolic links are not allowed in SKILL.md directories: " + p.getFileName());
+                }
+                if (Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS)) {
+                    if (!p.toRealPath().startsWith(realRoot)) {
+                        throw new IllegalArgumentException("Directory escapes skill directory: " + p.getFileName());
+                    }
+                    continue;
+                }
+                if (!Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)) {
+                    continue;
                 }
                 Path real = p.toRealPath();
                 if (!real.startsWith(realRoot)) {
                     throw new IllegalArgumentException("Path escapes skill directory: " + p.getFileName());
                 }
-                String rel = dir.relativize(p).toString().replace('\\', '/');
+                String rel = realRoot.relativize(p).toString().replace('\\', '/');
                 if (rel.equalsIgnoreCase("SKILL.md")) continue;
                 if (isExecutablePath(rel)) {
                     companions.add(new CompanionFile(rel, ""));
@@ -545,12 +573,10 @@ public class SkillMarkdownPackageService {
                 }
                 String lower = rel.toLowerCase(Locale.ROOT);
                 if (lower.equals("table-columns.yaml") || lower.equals("table-columns.yml")
+                        || canonicalNoticeFileName(rel) != null
                         || ((lower.startsWith("references/") || lower.startsWith("checklists/"))
                         && (lower.endsWith(".md") || lower.endsWith(".txt")))) {
-                    if (Files.size(p) > MAX_REFERENCE_BYTES) {
-                        throw new IllegalArgumentException("Reference file exceeds size limit: " + rel);
-                    }
-                    companions.add(new CompanionFile(rel, Files.readString(p, StandardCharsets.UTF_8)));
+                    companions.add(new CompanionFile(rel, readBoundedPath(real, rel, MAX_REFERENCE_BYTES)));
                 }
             }
         }
@@ -657,12 +683,6 @@ public class SkillMarkdownPackageService {
             overwritten = true;
         }
 
-        Path rootDir = Path.of(properties.getDir()).toAbsolutePath().normalize();
-        Path skillDir = rootDir.resolve(id).normalize();
-        if (!skillDir.startsWith(rootDir) || !rootDir.equals(skillDir.getParent())) {
-            throw new IllegalArgumentException("Invalid skill directory for id: " + id);
-        }
-
         Map<String, Object> yml = new LinkedHashMap<>();
         yml.put("id", id);
         yml.put("name", parsed.name());
@@ -689,13 +709,34 @@ public class SkillMarkdownPackageService {
         yml.put("created_at", Instant.now().toString());
 
         try {
-            Files.createDirectories(skillDir);
-            Files.writeString(skillDir.resolve("skill.yml"), dumpYaml(yml), StandardCharsets.UTF_8);
-            Files.writeString(skillDir.resolve("prompt.md"), parsed.composedPrompt(), StandardCharsets.UTF_8);
-            Files.writeString(skillDir.resolve("SKILL.md"), parsed.rawSkillMarkdown(), StandardCharsets.UTF_8);
-            if (parsed.rawTableColumnsYaml() != null && !parsed.rawTableColumnsYaml().isBlank()) {
-                Files.writeString(skillDir.resolve("table-columns.yaml"), parsed.rawTableColumnsYaml(), StandardCharsets.UTF_8);
+            Path realRoot = resolveSafeRootDir(true);
+            Path realSkillDir = resolveSafeSkillDir(realRoot, id, true);
+
+            writeRegularFileSafely(realSkillDir, "skill.yml", dumpYaml(yml));
+            writeRegularFileSafely(realSkillDir, "prompt.md", parsed.composedPrompt());
+            writeRegularFileSafely(realSkillDir, "SKILL.md", parsed.rawSkillMarkdown());
+
+            if (!parsed.tabularColumns().isEmpty()) {
+                String tcYaml = notBlank(parsed.rawTableColumnsYaml())
+                        ? parsed.rawTableColumnsYaml()
+                        : renderTableColumnsYaml(parsed.tabularColumns());
+                writeRegularFileSafely(realSkillDir, "table-columns.yaml", tcYaml);
+            } else {
+                deleteRegularFileIfPresentSafely(realSkillDir, "table-columns.yaml");
             }
+
+            // Persist package-owned LICENSE/NOTICE companions and clean up stale ones on overwrite
+            Map<String, String> noticeFiles = parsed.noticeFiles() == null ? Map.of() : parsed.noticeFiles();
+            for (String noticeName : PACKAGE_NOTICE_FILES) {
+                if (!noticeFiles.containsKey(noticeName)) {
+                    deleteRegularFileIfPresentSafely(realSkillDir, noticeName);
+                }
+            }
+            for (Map.Entry<String, String> ne : noticeFiles.entrySet()) {
+                writeRegularFileSafely(realSkillDir, ne.getKey(), ne.getValue());
+            }
+        } catch (IllegalArgumentException e) {
+            throw e;
         } catch (IOException e) {
             throw new IllegalStateException(LangText.of("保存导入的 Skill 文件失败：", "Failed to save imported skill files: ")
                     + e.getMessage(), e);
@@ -727,21 +768,58 @@ public class SkillMarkdownPackageService {
                 .orElseThrow(() -> new IllegalArgumentException(LangText.of("Skill 不存在：", "Skill not found: ") + skillId));
 
         boolean preferEn = preferredLang != null && preferredLang.toLowerCase(Locale.ROOT).startsWith("en");
+        boolean isFirstPartyBuiltin = !IMPORTED_FORMAT_SKILL_MD.equals(skill.getImportedFormat())
+                && !skill.isAuthoredLocally()
+                && skill.getSourcePluginId() == null;
+
         String displayName = preferEn && notBlank(skill.getNameEn()) ? skill.getNameEn() : firstNonBlank(skill.getName(), skill.getId());
         String description = preferEn && notBlank(skill.getDescriptionEn()) ? skill.getDescriptionEn()
                 : firstNonBlank(skill.getDescription(), displayName);
         String body = preferEn && notBlank(skill.getPromptTemplateEn()) ? skill.getPromptTemplateEn() : skill.getPromptTemplate();
         String output = preferEn && notBlank(skill.getOutputEn()) ? skill.getOutputEn() : skill.getOutput();
 
+        String tableColumnsYaml = null;
+        try {
+            Path realRoot = resolveSafeRootDir(false);
+            if (realRoot != null && VALID_SKILL_ID.matcher(skill.getId()).matches()) {
+                Path realSkillDir = resolveSafeSkillDir(realRoot, skill.getId(), false);
+                if (realSkillDir != null) {
+                    tableColumnsYaml = readBoundedRegularFile(realSkillDir, "table-columns.yaml", MAX_REFERENCE_BYTES);
+                }
+            }
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (IOException e) {
+            throw new IllegalStateException(LangText.of("读取 Skill 附带文件失败：", "Failed to read skill companion files: ")
+                    + e.getMessage(), e);
+        }
+
+        List<TabularColumnSpec> exportedColumns = notBlank(tableColumnsYaml)
+                ? parseTableColumnsYaml(tableColumnsYaml)
+                : List.of();
+
         Map<String, Object> frontmatter = new LinkedHashMap<>();
         frontmatter.put("name", skill.getId());
         frontmatter.put("description", description);
-        frontmatter.put("license", firstNonBlank(skill.getLicense(), "AGPL-3.0-or-later"));
+        String resolvedLicense = notBlank(skill.getLicense())
+                ? skill.getLicense().trim()
+                : (isFirstPartyBuiltin ? "AGPL-3.0-or-later" : null);
+        if (notBlank(resolvedLicense)) {
+            frontmatter.put("license", resolvedLicense);
+        }
         frontmatter.put("compatibility", "AI WorkDeck & Agent Skills SKILL.md v1");
+        if (!exportedColumns.isEmpty()) {
+            frontmatter.put("kind", "tabular");
+        }
 
         Map<String, String> metadata = new LinkedHashMap<>();
         metadata.put("version", firstNonBlank(skill.getVersion(), "1.0.0"));
-        metadata.put("author", firstNonBlank(skill.getAuthor(), "AI WorkDeck"));
+        String resolvedAuthor = notBlank(skill.getAuthor())
+                ? skill.getAuthor().trim()
+                : (isFirstPartyBuiltin ? "AI WorkDeck" : null);
+        if (notBlank(resolvedAuthor)) {
+            metadata.put("author", resolvedAuthor);
+        }
         metadata.put("language", skill.getLanguages() == null || skill.getLanguages().isEmpty()
                 ? "zh-CN" : String.join(", ", skill.getLanguages()));
         metadata.put("aiworkdeck-display-name", firstNonBlank(skill.getName(), skill.getId()));
@@ -763,11 +841,31 @@ public class SkillMarkdownPackageService {
         if (notBlank(skill.getAuthorUrl())) {
             metadata.put("homepage", skill.getAuthorUrl());
         }
-        metadata.put("provenance", firstNonBlank(skill.getProvenance(), "Exported from AI WorkDeck"));
+        String resolvedProvenance = notBlank(skill.getProvenance())
+                ? skill.getProvenance().trim()
+                : (isFirstPartyBuiltin ? "Exported from AI WorkDeck" : null);
+        if (notBlank(resolvedProvenance)) {
+            metadata.put("provenance", resolvedProvenance);
+        }
         frontmatter.put("metadata", metadata);
+
+        if (skill.getCredits() != null && !skill.getCredits().isEmpty()) {
+            List<String> cleanCredits = skill.getCredits().stream()
+                    .filter(SkillMarkdownPackageService::notBlank)
+                    .map(String::trim)
+                    .distinct()
+                    .toList();
+            if (!cleanCredits.isEmpty()) {
+                frontmatter.put("credits", cleanCredits);
+            }
+        }
 
         if (skill.getAllowedTools() != null && !skill.getAllowedTools().isEmpty()) {
             frontmatter.put("allowed-tools", String.join(" ", skill.getAllowedTools()));
+        }
+
+        if (!exportedColumns.isEmpty()) {
+            frontmatter.put("tabular_columns", toFrontmatterTabularColumns(exportedColumns));
         }
 
         StringBuilder md = new StringBuilder();
@@ -782,16 +880,6 @@ public class SkillMarkdownPackageService {
         if (notBlank(output) && (body == null || !body.contains(output.trim()))) {
             md.append("\n## ").append(preferEn ? "Output Conventions" : "输出约定").append("\n\n")
                     .append(output.trim()).append("\n");
-        }
-
-        String tableColumnsYaml = null;
-        Path skillDir = Path.of(properties.getDir()).toAbsolutePath().normalize().resolve(skill.getId()).normalize();
-        Path tcPath = skillDir.resolve("table-columns.yaml");
-        if (Files.isRegularFile(tcPath) && !Files.isSymbolicLink(tcPath)) {
-            try {
-                tableColumnsYaml = Files.readString(tcPath, StandardCharsets.UTF_8);
-            } catch (IOException ignored) {
-            }
         }
 
         return new ExportResult(skill.getId(), skill.getId() + "-SKILL.md", md.toString(), tableColumnsYaml);
@@ -856,14 +944,23 @@ public class SkillMarkdownPackageService {
                 cleanPrompt = cleanPrompt.substring(0, 500).trim();
             }
             if ("tag".equals(sourceFormat) && !tags.isEmpty()) {
-                if (!guidanceBuf.isEmpty()) guidanceBuf.append("\n");
-                guidanceBuf.append("Allowed tags: ").append(String.join(" | ", tags));
+                String tagHint = "Allowed tags: " + String.join(" | ", tags);
+                if (!guidanceBuf.toString().contains(tagHint)) {
+                    if (!guidanceBuf.isEmpty()) guidanceBuf.append("\n");
+                    guidanceBuf.append(tagHint);
+                }
             } else if ("bulleted_list".equals(sourceFormat)) {
-                if (!guidanceBuf.isEmpty()) guidanceBuf.append("\n");
-                guidanceBuf.append("Format as a concise bulleted list.");
+                String bulletHint = "Format as a concise bulleted list.";
+                if (!guidanceBuf.toString().contains(bulletHint)) {
+                    if (!guidanceBuf.isEmpty()) guidanceBuf.append("\n");
+                    guidanceBuf.append(bulletHint);
+                }
             } else if ("percentage".equals(sourceFormat)) {
-                if (!guidanceBuf.isEmpty()) guidanceBuf.append("\n");
-                guidanceBuf.append("Extract exact percentage value.");
+                String pctHint = "Extract exact percentage value.";
+                if (!guidanceBuf.toString().contains(pctHint)) {
+                    if (!guidanceBuf.isEmpty()) guidanceBuf.append("\n");
+                    guidanceBuf.append(pctHint);
+                }
             }
 
             String finalTitle = title.trim().length() > 200 ? title.trim().substring(0, 200) : title.trim();
@@ -885,6 +982,223 @@ public class SkillMarkdownPackageService {
             case "quote", "citation", "excerpt" -> "quote";
             default -> "text";
         };
+    }
+
+    private static List<Map<String, Object>> toFrontmatterTabularColumns(List<TabularColumnSpec> cols) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (TabularColumnSpec col : cols) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("index", col.index());
+            m.put("name", col.title());
+            m.put("format", notBlank(col.sourceFormat()) ? col.sourceFormat() : "text");
+            if (col.choices() != null && !col.choices().isEmpty()) {
+                m.put("tags", new ArrayList<>(col.choices()));
+            }
+            m.put("prompt", col.prompt());
+            String cleanGuidance = stripAutoFormatGuidance(col);
+            if (notBlank(cleanGuidance)) {
+                m.put("guidance", cleanGuidance);
+            }
+            out.add(m);
+        }
+        return out;
+    }
+
+    private static String stripAutoFormatGuidance(TabularColumnSpec col) {
+        if (!notBlank(col.guidance())) return null;
+        String fmt = col.sourceFormat() == null ? "" : col.sourceFormat().trim().toLowerCase(Locale.ROOT);
+        String tagHint = ("tag".equals(fmt) && col.choices() != null && !col.choices().isEmpty())
+                ? "Allowed tags: " + String.join(" | ", col.choices())
+                : null;
+        List<String> kept = new ArrayList<>();
+        for (String line : col.guidance().split("\n")) {
+            String trimmed = line.trim();
+            if (trimmed.isEmpty()) continue;
+            if (tagHint != null && trimmed.equals(tagHint)) continue;
+            if ("bulleted_list".equals(fmt) && trimmed.equals("Format as a concise bulleted list.")) continue;
+            if ("percentage".equals(fmt) && trimmed.equals("Extract exact percentage value.")) continue;
+            kept.add(trimmed);
+        }
+        return kept.isEmpty() ? null : String.join("\n", kept);
+    }
+
+    private static String renderTableColumnsYaml(List<TabularColumnSpec> cols) {
+        Map<String, Object> root = new LinkedHashMap<>();
+        root.put("columns", toFrontmatterTabularColumns(cols));
+        return dumpPlainYaml(root);
+    }
+
+    // ==================== Safe Filesystem Containment ====================
+
+    private Path resolveSafeRootDir(boolean createIfMissing) throws IOException {
+        Path rawRoot = Path.of(properties.getDir()).toAbsolutePath().normalize();
+        if (Files.isSymbolicLink(rawRoot)) {
+            throw new IllegalArgumentException(LangText.of(
+                    "Skill 根目录不能是符号链接",
+                    "Skill root directory cannot be a symbolic link"));
+        }
+        if (!Files.exists(rawRoot, LinkOption.NOFOLLOW_LINKS)) {
+            if (!createIfMissing) {
+                return null;
+            }
+            Files.createDirectories(rawRoot);
+        }
+        if (Files.isSymbolicLink(rawRoot) || !Files.isDirectory(rawRoot, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IllegalArgumentException(LangText.of(
+                    "Skill 根目录不是安全的常规目录",
+                    "Skill root directory is not a safe regular directory"));
+        }
+        return rawRoot.toRealPath();
+    }
+
+    private Path resolveSafeSkillDir(Path realRoot, String id, boolean createIfMissing) throws IOException {
+        if (id == null || !VALID_SKILL_ID.matcher(id).matches()) {
+            throw new IllegalArgumentException("Invalid skill directory id: " + id);
+        }
+        Path candidate = realRoot.resolve(id).normalize();
+        if (!candidate.startsWith(realRoot) || !realRoot.equals(candidate.getParent())) {
+            throw new IllegalArgumentException("Invalid skill directory for id: " + id);
+        }
+        if (Files.isSymbolicLink(candidate)) {
+            throw new IllegalArgumentException(LangText.of(
+                    "拒绝操作符号链接目录：" + id,
+                    "Refusing to access symbolic link skill directory: " + id));
+        }
+        if (!Files.exists(candidate, LinkOption.NOFOLLOW_LINKS)) {
+            if (!createIfMissing) {
+                return null;
+            }
+            Files.createDirectory(candidate);
+        } else if (!Files.isDirectory(candidate, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IllegalArgumentException(LangText.of(
+                    "Skill 路径不是目录：" + id,
+                    "Skill path is not a directory: " + id));
+        }
+        Path realDir = candidate.toRealPath();
+        if (!realDir.startsWith(realRoot) || !realRoot.equals(realDir.getParent())) {
+            throw new IllegalArgumentException(LangText.of(
+                    "Skill 目录越界：" + id,
+                    "Skill directory escapes skills root: " + id));
+        }
+        return realDir;
+    }
+
+    private static Path resolveSingleSafeChild(Path realDir, String fileName) {
+        if (fileName == null || fileName.isBlank()
+                || fileName.contains("/") || fileName.contains("\\")
+                || fileName.contains("..") || fileName.indexOf('\0') >= 0) {
+            throw new IllegalArgumentException("Invalid file name: " + fileName);
+        }
+        Path target = realDir.resolve(fileName).normalize();
+        if (!target.startsWith(realDir) || !realDir.equals(target.getParent())) {
+            throw new IllegalArgumentException("File escapes skill directory: " + fileName);
+        }
+        return target;
+    }
+
+    private static void writeRegularFileSafely(Path realSkillDir, String fileName, String content) throws IOException {
+        Path target = resolveSingleSafeChild(realSkillDir, fileName);
+        if (Files.isSymbolicLink(target)) {
+            throw new IllegalArgumentException(LangText.of(
+                    "拒绝写入符号链接文件：" + fileName,
+                    "Refusing to write to symbolic link: " + fileName));
+        }
+        if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+            if (!Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) {
+                throw new IllegalArgumentException(LangText.of(
+                        "拒绝覆盖非常规文件：" + fileName,
+                        "Refusing to overwrite non-regular file: " + fileName));
+            }
+            Path realTarget = target.toRealPath();
+            if (!realTarget.startsWith(realSkillDir) || !realSkillDir.equals(realTarget.getParent())) {
+                throw new IllegalArgumentException("Target file escapes skill directory: " + fileName);
+            }
+        }
+        byte[] bytes = (content == null ? "" : content).getBytes(StandardCharsets.UTF_8);
+        try (OutputStream out = Files.newOutputStream(
+                target,
+                StandardOpenOption.CREATE,
+                StandardOpenOption.TRUNCATE_EXISTING,
+                StandardOpenOption.WRITE,
+                LinkOption.NOFOLLOW_LINKS)) {
+            out.write(bytes);
+        }
+        if (Files.isSymbolicLink(target) || !realSkillDir.equals(target.toRealPath().getParent())) {
+            throw new IllegalArgumentException("Written file failed containment check: " + fileName);
+        }
+    }
+
+    private static void deleteRegularFileIfPresentSafely(Path realSkillDir, String fileName) throws IOException {
+        Path target = resolveSingleSafeChild(realSkillDir, fileName);
+        if (!Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+            return;
+        }
+        if (Files.isSymbolicLink(target)) {
+            throw new IllegalArgumentException(LangText.of(
+                    "拒绝删除符号链接文件：" + fileName,
+                    "Refusing to delete symbolic link: " + fileName));
+        }
+        if (!Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IllegalArgumentException(LangText.of(
+                    "拒绝删除非常规文件：" + fileName,
+                    "Refusing to delete non-regular file: " + fileName));
+        }
+        Path realTarget = target.toRealPath();
+        if (!realTarget.startsWith(realSkillDir) || !realSkillDir.equals(realTarget.getParent())) {
+            throw new IllegalArgumentException("File to delete escapes skill directory: " + fileName);
+        }
+        Files.delete(target);
+    }
+
+    private static String readBoundedRegularFile(Path realSkillDir, String fileName, int maxBytes) throws IOException {
+        Path target = resolveSingleSafeChild(realSkillDir, fileName);
+        if (!Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+            return null;
+        }
+        if (Files.isSymbolicLink(target)) {
+            throw new IllegalArgumentException(LangText.of(
+                    "拒绝读取符号链接文件：" + fileName,
+                    "Refusing to read symbolic link: " + fileName));
+        }
+        if (!Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IllegalArgumentException(LangText.of(
+                    "拒绝读取非常规文件：" + fileName,
+                    "Refusing to read non-regular file: " + fileName));
+        }
+        Path realTarget = target.toRealPath();
+        if (!realTarget.startsWith(realSkillDir) || !realSkillDir.equals(realTarget.getParent())) {
+            throw new IllegalArgumentException("File escapes skill directory: " + fileName);
+        }
+        return readBoundedPath(target, fileName, maxBytes);
+    }
+
+    private static String readBoundedPath(Path path, String displayName, int maxBytes) throws IOException {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        byte[] buf = new byte[4096];
+        int total = 0;
+        try (InputStream in = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS)) {
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                total += n;
+                if (total > maxBytes) {
+                    throw new IllegalArgumentException(LangText.of(
+                            "文件超过读取上限：" + displayName + "（上限 " + (maxBytes / 1024) + " KB）",
+                            "File exceeds maximum read size: " + displayName + " (limit " + (maxBytes / 1024) + " KB)"));
+                }
+                baos.write(buf, 0, n);
+            }
+        }
+        return baos.toString(StandardCharsets.UTF_8);
+    }
+
+    private static String canonicalNoticeFileName(String relPath) {
+        if (relPath == null || relPath.contains("/")) return null;
+        for (String allowed : PACKAGE_NOTICE_FILES) {
+            if (allowed.equalsIgnoreCase(relPath)) {
+                return allowed;
+            }
+        }
+        return null;
     }
 
     // ==================== Security & Helpers ====================

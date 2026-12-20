@@ -60,6 +60,7 @@
             class="sm-textarea"
             :maxlength="-1"
             :placeholder="$t('market.skillMdPastePlaceholder')"
+            @input="onPastedInput"
           />
           <view class="sm-paste-actions">
             <component
@@ -129,7 +130,12 @@
       </view>
 
       <view class="sm-foot">
-        <text class="sm-safety-note">{{ $t('market.skillMdSafetyNote') }}</text>
+        <view class="sm-foot-meta">
+          <text
+            v-if="!(preview && preview.skippedScripts && preview.skippedScripts.length)"
+            class="sm-safety-note"
+          >{{ $t('market.skillMdSafetyNote') }}</text>
+        </view>
         <view class="sm-foot-btns">
           <component :is="'button'" type="button" class="sm-btn" :disabled="importing" @click="close">{{ $t('market.cancelBtn') }}</component>
           <component
@@ -166,13 +172,17 @@ export default {
       previewing: false,
       importing: false,
       preview: null,
+      previewSeq: 0,
+      previewBoundSeq: 0,
+      confirmedRequest: null,
       overwrite: false,
       errorMessage: '',
     }
   },
   computed: {
     canSubmit() {
-      if (!this.preview || this.importing || this.previewing) return false
+      if (!this.preview || !this.confirmedRequest || this.previewBoundSeq !== this.previewSeq) return false
+      if (this.importing || this.previewing) return false
       if (this.preview.alreadyExists) {
         return !!this.preview.canOverwrite && !!this.overwrite
       }
@@ -182,32 +192,51 @@ export default {
   watch: {
     visible(val) {
       if (val) this.reset()
+      else this.invalidatePreview()
+    },
+    pastedMarkdown() {
+      if (this.inputMode === 'paste') {
+        this.onPastedInput()
+      }
     },
   },
   methods: {
+    invalidatePreview() {
+      this.previewSeq += 1
+      this.previewBoundSeq = 0
+      this.preview = null
+      this.confirmedRequest = null
+      this.previewing = false
+      this.overwrite = false
+      this.errorMessage = ''
+      return this.previewSeq
+    },
     reset() {
+      this.invalidatePreview()
       this.inputMode = 'file'
       this.dragging = false
       this.selectedLabel = ''
       this.zipFile = null
       this.payload = null
       this.pastedMarkdown = ''
-      this.previewing = false
       this.importing = false
-      this.preview = null
-      this.overwrite = false
-      this.errorMessage = ''
     },
     close() {
       if (this.importing) return
+      this.invalidatePreview()
       this.$emit('close')
     },
     switchMode(mode) {
       if (this.inputMode === mode) return
       this.inputMode = mode
-      this.preview = null
-      this.errorMessage = ''
-      this.overwrite = false
+      this.zipFile = null
+      this.payload = null
+      this.invalidatePreview()
+    },
+    onPastedInput() {
+      this.zipFile = null
+      this.payload = null
+      this.invalidatePreview()
     },
     triggerFileInput() {
       const el = this.$refs.fileInput
@@ -226,16 +255,15 @@ export default {
       if (files.length) this.handleFiles(files)
     },
     async handleFiles(files) {
-      this.errorMessage = ''
-      this.preview = null
-      this.overwrite = false
+      const seq = this.invalidatePreview()
       this.zipFile = null
       this.payload = null
 
       if (files.length === 1 && /\.zip$/i.test(files[0].name || '')) {
-        this.zipFile = files[0]
-        this.selectedLabel = files[0].name
-        await this.runZipPreview(files[0])
+        const chosenZip = files[0]
+        this.zipFile = chosenZip
+        this.selectedLabel = chosenZip.name
+        await this.runZipPreview(chosenZip, seq)
         return
       }
 
@@ -248,63 +276,104 @@ export default {
 
       try {
         const markdown = await mainFile.text()
+        if (seq !== this.previewSeq) return
         const companions = []
         for (const f of files) {
           if (f === mainFile) continue
           const rel = (f.webkitRelativePath || f.name || '').replace(/^[^/]+\//, '')
           const content = /\.(md|txt|yaml|yml)$/i.test(f.name || '') ? await f.text() : ''
+          if (seq !== this.previewSeq) return
           companions.push({ path: rel || f.name, content })
         }
         this.selectedLabel = files.length > 1
           ? `${mainFile.name} (+${files.length - 1})`
           : mainFile.name
-        this.payload = { markdown, fileName: mainFile.name, files: companions }
-        await this.runJsonPreview(this.payload)
+        const nextPayload = { markdown, fileName: mainFile.name, files: companions }
+        this.payload = nextPayload
+        await this.runJsonPreview(nextPayload, seq)
       } catch (e) {
+        if (seq !== this.previewSeq) return
         this.errorMessage = errorText(e, this.$t('market.skillMdParseFailed'))
       }
     },
     async previewPasted() {
       const text = (this.pastedMarkdown || '').trim()
       if (!text) return
+      const seq = this.invalidatePreview()
       this.zipFile = null
-      this.payload = { markdown: text, fileName: 'SKILL.md', files: [] }
-      await this.runJsonPreview(this.payload)
+      const nextPayload = { markdown: text, fileName: 'SKILL.md', files: [] }
+      this.payload = nextPayload
+      await this.runJsonPreview(nextPayload, seq)
     },
-    async runJsonPreview(payload) {
+    async runJsonPreview(payload, seq) {
+      const requestSeq = typeof seq === 'number' ? seq : this.invalidatePreview()
+      const snapshot = {
+        kind: 'json',
+        payload: {
+          markdown: payload.markdown,
+          fileName: payload.fileName,
+          files: Array.isArray(payload.files) ? payload.files.map(f => ({ ...f })) : [],
+        },
+      }
       this.previewing = true
       this.errorMessage = ''
       this.preview = null
+      this.previewBoundSeq = 0
+      this.confirmedRequest = null
       try {
-        const res = await previewSkillMdImport(payload)
-        this.preview = (res && res.preview) || null
+        const res = await previewSkillMdImport(snapshot.payload)
+        if (requestSeq !== this.previewSeq || !this.visible) return
+        const nextPreview = (res && res.preview) || null
+        this.preview = nextPreview
+        if (nextPreview) {
+          this.previewBoundSeq = requestSeq
+          this.confirmedRequest = snapshot
+        }
       } catch (e) {
+        if (requestSeq !== this.previewSeq || !this.visible) return
         this.errorMessage = errorText(e, this.$t('market.skillMdParseFailed'))
       } finally {
-        this.previewing = false
+        if (requestSeq === this.previewSeq) {
+          this.previewing = false
+        }
       }
     },
-    async runZipPreview(file) {
+    async runZipPreview(file, seq) {
+      const requestSeq = typeof seq === 'number' ? seq : this.invalidatePreview()
+      const snapshot = { kind: 'zip', zipFile: file }
       this.previewing = true
       this.errorMessage = ''
       this.preview = null
+      this.previewBoundSeq = 0
+      this.confirmedRequest = null
       try {
         const res = await importSkillMdZip(file, { previewOnly: true })
-        this.preview = (res && res.preview) || null
+        if (requestSeq !== this.previewSeq || !this.visible) return
+        const nextPreview = (res && res.preview) || null
+        this.preview = nextPreview
+        if (nextPreview) {
+          this.previewBoundSeq = requestSeq
+          this.confirmedRequest = snapshot
+        }
       } catch (e) {
+        if (requestSeq !== this.previewSeq || !this.visible) return
         this.errorMessage = errorText(e, this.$t('market.skillMdParseFailed'))
       } finally {
-        this.previewing = false
+        if (requestSeq === this.previewSeq) {
+          this.previewing = false
+        }
       }
     },
     async submitImport() {
-      if (!this.canSubmit) return
+      const req = this.confirmedRequest
+      const boundSeq = this.previewBoundSeq
+      if (!this.canSubmit || !req || boundSeq !== this.previewSeq) return
       this.importing = true
       this.errorMessage = ''
       try {
-        const res = this.zipFile
-          ? await importSkillMdZip(this.zipFile, { overwrite: this.overwrite, previewOnly: false })
-          : await importSkillMd({ ...this.payload, overwrite: this.overwrite })
+        const res = req.kind === 'zip'
+          ? await importSkillMdZip(req.zipFile, { overwrite: this.overwrite, previewOnly: false })
+          : await importSkillMd({ ...req.payload, overwrite: this.overwrite })
         const skill = res && res.skill
         uni.showToast({
           title: this.$t('market.skillMdImportedToast', { name: (skill && skill.name) || (this.preview && this.preview.name) || '' }),
@@ -608,10 +677,14 @@ export default {
   background: var(--awd-surface-2);
 }
 
+.sm-foot-meta {
+  flex: 1;
+  min-width: 0;
+}
+
 .sm-safety-note {
   font-size: var(--awd-panel-fs-meta);
   color: var(--awd-text-3);
-  flex: 1;
 }
 
 .sm-foot-btns {
