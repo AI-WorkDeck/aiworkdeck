@@ -94,7 +94,7 @@ class AssignmentSlice2Test {
     final Map<Long, String> fileTexts = new HashMap<>();
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws Exception {
         LangText.reset();
         clock = new MutableClock(LocalDateTime.of(2027, 1, 10, 10, 0), ZONE);
         runner = new FakeRunner();
