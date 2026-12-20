@@ -9,7 +9,7 @@
   'use strict';
 
   function create(awd, kind) {
-    const call = (method, params) => awd.call(method, params || {});
+    const call = (method, params, opts) => (opts ? awd.call(method, params || {}, opts) : awd.call(method, params || {}));
 
     async function listTables() {
       const res = await call('docs.list', { kind });
@@ -69,7 +69,7 @@
       cancel: (runId) => call('extract.cancel', { runId }),
       resume: (runId) => call('extract.resume', { runId }),
       passage: (params) => call('extract.passage', params),
-      parseDrl: (params) => call('extract.parseDrl', params),
+      parseDrl: (params) => call('extract.parseDrl', params, { timeoutMs: 160000 }),
       aiStatus: () => call('ai.status', {}),
       signIn: () => call('ai.signIn', {})
     };

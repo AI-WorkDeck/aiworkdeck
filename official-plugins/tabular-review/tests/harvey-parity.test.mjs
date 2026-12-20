@@ -498,3 +498,89 @@ test('Codex R1 回归：文件组合并/拆分重验答案范围（含已确认�
   assert.ok(!/[\u4e00-\u9fff]/.test(enP.doc.body.textContent), '英文界面依赖跳过提示不泄露中文宿主 detail')
   assert.match(enP.cell('1', 'arb').textContent, /Dependency "Governing law" not stated or unread/)
 })
+
+test('Codex R2 回归：上游修改/重跑使下游依赖列标待重跑、跳过格改问题后可重跑、删依赖列自动清理引用、超上限 DRL 拒绝不丢弃、手动分组搜索保焦点、DRL 160s 超时', async (t) => {
+  const files = Array.from({ length: 25 }, (_, i) => ({
+    id: String(i + 1), path: '01-合同/文件-' + String(i + 1).padStart(2, '0') + '.docx', name: '文件-' + String(i + 1).padStart(2, '0') + '.docx'
+  }))
+  const cols = [
+    { id: 'law', title: '适用法律', prompt: '适用哪国法？', type: 'text' },
+    { id: 'arb', title: '合规性', prompt: '是否符合适用法律？', type: 'text', dependsOnColumnIds: ['law'] }
+  ]
+  const host = await seededHost({
+    files,
+    cols,
+    answer: (fid, col) => {
+      if (col.id === 'law') {
+        if (fid === '2') return { basis: 'silent', verified: true, value: { type: 'text', text: '' }, quotes: [] }
+        return { basis: 'clause', verified: true, value: { type: 'text', text: '英国法', reason: '第1条' }, quotes: [] }
+      }
+      return { basis: 'clause', verified: true, value: { type: 'text', text: '符合英国法', reason: '依据适用法律' }, quotes: [] }
+    }
+  })
+  await runAll(host, cols, files.slice(0, 2))
+
+  const p = await openPanel(host)
+  t.after(() => p.close())
+
+  // 1) 上游列「适用法律」被律师修改后，下游「合规性」立刻标待重跑（stale）并进 pendingTargets
+  p.cell('1', 'law').querySelector('button').click(); await tick(15)
+  p.q('[data-act="edit"]').click(); await tick(15)
+  p.q('#ed-v').value = '新加坡法'
+  p.q('[data-act="saveEdit"]').click(); await tick(25)
+  assert.ok(p.cell('1', 'arb').classList.contains('c-stale'), '上游被修改后下游依赖格标为待重跑')
+  assert.ok(M.pendingTargets({
+    files: p.state().files, cells: p.state().cells, cols: p.state().T.cols, rows: p.state().T.rows,
+    rv: p.state().T.rv, run: p.state().run, runFiles: p.state().runFiles
+  }, (k) => k).some(([f, c]) => f === '1' && c === 'arb'), '下游待重跑格进入 pendingTargets')
+
+  // 2) 跳过格所在列移除依赖后，原跳过格不再停留在已跳过，立刻变为可运行
+  assert.ok(p.cell('2', 'arb').classList.contains('c-skipped'))
+  p.q('[data-act="questions"]').click(); await tick(15)
+  p.q('[data-act="editQ"][data-col="arb"]').click(); await tick(15)
+  const depCb = p.q('input[data-dep="eq"][value="law"]')
+  depCb.checked = false
+  depCb.dispatchEvent(new p.w.Event('change', { bubbles: true }))
+  p.q('[data-act="saveQ"][data-col="arb"]').click(); await tick(25)
+  assert.ok(!p.cell('2', 'arb').classList.contains('c-skipped'), '移除依赖后跳过格不再保持已跳过')
+
+  // 3) 删除上游列：自动清理下游列的 dependsOnColumnIds，撤销时恢复
+  p.state().T.cols.find((c) => c.id === 'arb').dependsOnColumnIds = ['law']
+  if (p.state().panel !== 'questions') { p.q('[data-act="questions"]').click(); await tick(15) }
+  p.q('[data-act="delCol"][data-col="law"]').click(); await tick(15)
+  assert.equal(p.state().T.cols.find((c) => c.id === 'arb').dependsOnColumnIds, undefined, '删上游列后清理悬空依赖引用')
+  p.q('[data-toastact="1"]').click(); await tick(15)
+  assert.deepEqual([...p.state().T.cols.find((c) => c.id === 'arb').dependsOnColumnIds], ['law'], '撤销删除后恢复依赖引用')
+
+  // 4) 手动分组搜索输入框（>20 独立行）：键入字符重绘后焦点不丢失
+  p.q('[data-act="files"]').click(); await tick(15)
+  p.q('[data-act="toggleGrpManual"]').click(); await tick(15)
+  const gs = p.q('#grp-search')
+  assert.ok(gs, '超过 20 行显示手动分组搜索框')
+  gs.focus()
+  gs.value = '25'
+  gs.dispatchEvent(new p.w.Event('input', { bubbles: true }))
+  await tick(10)
+  assert.equal(p.doc.activeElement && p.doc.activeElement.id, 'grp-search', '搜索过滤重绘后焦点保留在 #grp-search')
+
+  // 5) 超上限 DRL 导入拒绝并保留选择不悄悄截断；且 parseDrl 传递 160s 超时选项
+  let seenDrlOpts = null
+  const origAwdCall = p.w.awd.call
+  p.w.awd.call = (method, params, opts) => {
+    if (method === 'extract.parseDrl') seenDrlOpts = opts
+    return origAwdCall(method, params, opts)
+  }
+  while (p.state().T.cols.length < 49) {
+    const id = 'pad' + p.state().T.cols.length
+    p.state().T.cols.push({ id, title: id, prompt: 'p', type: 'text', order: p.state().T.cols.length })
+  }
+  p.q('[data-act="questions"]').click(); await tick(15)
+  p.q('[data-act="openDrl"]').click(); await tick(15)
+  p.q('#drl-file').value = '1'
+  p.q('[data-act="drlParseFile"]').click()
+  await p.until(() => p.qa('.drl-item').length === 2)
+  assert.ok(seenDrlOpts && seenDrlOpts.timeoutMs >= 150000, 'parseDrl 使用长超时避免 60s 误超时')
+  p.q('[data-act="drlApply"]').click(); await tick(15)
+  assert.equal(p.state().T.cols.length, 49, '超 50 列上限时拒绝导入、不悄悄截断')
+  assert.ok(p.state().drl && p.state().drl.items.length === 2, '超上限时保留用户的 DRL 勾选清单')
+})

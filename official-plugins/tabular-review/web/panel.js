@@ -474,7 +474,7 @@
   function cssEsc(s) { return String(s).replace(/["\\]/g, '\\$&'); }
   function focusGrid() { const g = $('.grid-wrap'); if (g && document.activeElement !== g && !isTyping()) g.focus({ preventScroll: true }); }
   // 轮询会重画标题行与右侧栏：正在输入的框按 id 记下草稿，重画后放回原值、焦点和光标（review-2407 #1）
-  const DRAFT_IDS = ['ed-v', 'ed-note', 'eq-name', 'eq-q', 'rename', 'nc-name', 'nc-q'];
+  const DRAFT_IDS = ['ed-v', 'ed-note', 'eq-name', 'eq-q', 'rename', 'nc-name', 'nc-q', 'grp-search'];
   const draft = (id, fallback) => (S.drafts[id] != null ? S.drafts[id] : fallback);
   function keepFocus(box) {
     const a = document.activeElement;
@@ -511,7 +511,7 @@
   function saveEdit() {
     const cc = curCell(); if (!cc) return;
     const note = ($('#ed-note') || {}).value || '';
-    const rv = { state: 'edited', note: note.slice(0, 2000), at: new Date().toISOString(), aiSeq: (cc.info.cell && cc.info.cell.seq) || 0 };
+    const rv = { state: 'edited', note: note.slice(0, 2000), at: new Date().toISOString(), aiSeq: (cc.info.cell && cc.info.cell.seq) || 0, editSeq: S.seq || 0 };
     if (cc.c.type === 'yesno') rv.short = S.draftShort || (cc.info.rv && cc.info.rv.short) || defaultShort(cc);
     else rv.value = (($('#ed-v') || {}).value || '').slice(0, 2000);
     S.editing = false; S.draftShort = null;
@@ -575,7 +575,8 @@
     if (domDeps.length) rawDeps = domDeps.filter((b) => b.checked).map((b) => b.value);
     else if (draft && Array.isArray(draft.deps)) rawDeps = draft.deps;
     else rawDeps = (curCol && curCol.dependsOnColumnIds) || [];
-    const deps = rawDeps.filter((id) => id && !M.wouldCreateCycle(cols, selfId, id)).slice(0, M.LIMITS.dependsOn);
+    const validIds = new Set((cols || []).map((x) => x.id));
+    const deps = rawDeps.filter((id) => id && validIds.has(id) && id !== selfId && !M.wouldCreateCycle(cols, selfId, id)).slice(0, M.LIMITS.dependsOn);
     let pbId;
     if (pbEl) pbId = String(pbEl.value || '').trim();
     else if (draft && draft.pb !== undefined) pbId = String(draft.pb || '').trim();
@@ -617,16 +618,26 @@
     commitPendingDelete();
     const cols = S.T.cols; const k = cols.findIndex((c) => c.id === colId); if (k < 0) return;
     const [c] = cols.splice(k, 1);
+    const strippedDeps = [];
+    cols.forEach((other) => {
+      if (Array.isArray(other.dependsOnColumnIds) && other.dependsOnColumnIds.indexOf(colId) >= 0) {
+        strippedDeps.push({ col: other, prev: other.dependsOnColumnIds.slice() });
+        const next = other.dependsOnColumnIds.filter((d) => d !== colId);
+        if (next.length) other.dependsOnColumnIds = next;
+        else delete other.dependsOnColumnIds;
+      }
+    });
     if (S.sel && S.sel.col === colId) { S.sel = null; if (S.panel === 'cell') S.panel = null; }
     if (S.ui.sort && S.ui.sort.col === colId) S.ui.sort = null;
     delete S.ui.filters[colId];
     // 记下是哪张表：6 秒内换了表，提交与撤销都只动这张表（review-2407 #2）
-    const pd = { T: S.T, col: c, index: k, timer: setTimeout(() => commitPendingDelete(), 6000) };
+    const pd = { T: S.T, col: c, index: k, strippedDeps, timer: setTimeout(() => commitPendingDelete(), 6000) };
     pd.undo = () => {
       clearTimeout(pd.timer);
       if (S.pendingDelete !== pd) return;
       S.pendingDelete = null;
       pd.T.cols.splice(pd.index, 0, pd.col);
+      pd.strippedDeps.forEach((s) => { s.col.dependsOnColumnIds = s.prev; });
       if (S.T === pd.T) render();
     };
     S.pendingDelete = pd;
@@ -842,8 +853,8 @@
     if (!picked.length) { toast(t('panel.err.colIncomplete')); return; }
     if (S.phase === 'setup' && S.setup) {
       const room = Math.max(0, M.LIMITS.columns - S.setup.cols.length);
-      if (!room) { toast(t('panel.err.limit.columns', { n: M.LIMITS.columns })); return; }
-      picked.slice(0, room).forEach((item) => {
+      if (picked.length > room) { toast(t('panel.err.limit.columns', { n: M.LIMITS.columns })); return; }
+      picked.forEach((item) => {
         S.setup.cols.push({
           id: M.newColumnId(S.setup.cols), title: item.title.trim().slice(0, M.LIMITS.title),
           prompt: item.prompt.trim().slice(0, M.LIMITS.prompt), type: item.type || 'text',
@@ -858,10 +869,10 @@
     }
     if (!S.T) return;
     const room = Math.max(0, M.LIMITS.columns - S.T.cols.length);
-    if (!room) { toast(t('panel.err.limit.columns', { n: M.LIMITS.columns })); return; }
+    if (picked.length > room) { toast(t('panel.err.limit.columns', { n: M.LIMITS.columns })); return; }
     const added = [];
     const set = {};
-    picked.slice(0, room).forEach((item) => {
+    picked.forEach((item) => {
       const col = {
         id: M.newColumnId(S.T.cols), title: item.title.trim().slice(0, M.LIMITS.title),
         prompt: item.prompt.trim().slice(0, M.LIMITS.prompt), type: item.type || 'text',

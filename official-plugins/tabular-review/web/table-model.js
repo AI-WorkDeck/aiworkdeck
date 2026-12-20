@@ -241,6 +241,28 @@
     if (depCol && depCol.title) return t('panel.dep.skippedWhy', { col: depCol.title });
     return t('panel.dep.skippedWhyGeneric');
   }
+  /** 依赖列的上游答案重跑或被律师修改后，未锁定的下游结果应标为待重跑 */
+  function depInputsStale(row, col, cell, ctx) {
+    if (!col || !Array.isArray(col.dependsOnColumnIds) || !col.dependsOnColumnIds.length || !cell) return false;
+    const colById = new Map((ctx.cols || []).map((x) => [x.id, x]));
+    const cellSeq = cell.seq != null ? cell.seq : null;
+    const cellTs = cell.updatedAt ? Date.parse(cell.updatedAt) : NaN;
+    for (let i = 0; i < col.dependsOnColumnIds.length; i++) {
+      const depId = col.dependsOnColumnIds[i];
+      const depCol = colById.get(depId);
+      if (!depCol) continue;
+      const dk = cellKey(row.fileId, depId);
+      const depCell = ctx.cells && ctx.cells.get(dk);
+      const depRv = ctx.rv && ctx.rv.get(dk);
+      if (depCell && cellSeq != null && depCell.seq != null && depCell.seq > cellSeq) return true;
+      if (depRv && depRv.state === 'edited') {
+        if (depRv.editSeq != null && cellSeq != null && depRv.editSeq >= cellSeq) return true;
+        if (depRv.at && !isNaN(cellTs) && Date.parse(depRv.at) > cellTs) return true;
+      }
+      if (depCell && !isLockedForRow(row, depRv) && depCell.promptHash && depCell.promptHash !== promptHash(depCol)) return true;
+    }
+    return false;
+  }
 
   /** 宿主标的「引文没有直接写明这个答案」（模型推断、拼合，或答案自称隐含 / 可能构成，contract-changes 24）：note 是宿主的固定说法 */
   function checkNote(cell) {
@@ -332,7 +354,8 @@
       if (locked) return Object.assign(base, { kind: 'answer', cat: rv.state, d: display(cell, col, rv, t) });
       const cls = cell.failure && cell.failure.class;
       if (cls === 'dependency_skipped') {
-        if (scopeStale) return Object.assign(base, { kind: 'notRun', cat: 'pending' });
+        const promptChanged = !!(cell.promptHash && cell.promptHash !== promptHash(col));
+        if (scopeStale || promptChanged || depInputsStale(row, col, cell, ctx)) return Object.assign(base, { kind: 'notRun', cat: 'pending' });
         return Object.assign(base, {
           kind: 'depSkipped', cat: 'nores', cls,
           depColId: cell.failure && cell.failure.dependencyColumnId,
@@ -344,7 +367,7 @@
     }
     const d = display(cell, col, rv, t);
     let cat;
-    const stale = !locked && (scopeStale || cell.status === 'stale_prompt' || cell.status === 'stale_file' || (!!cell.promptHash && cell.promptHash !== promptHash(col)));
+    const stale = !locked && (scopeStale || depInputsStale(row, col, cell, ctx) || cell.status === 'stale_prompt' || cell.status === 'stale_file' || (!!cell.promptHash && cell.promptHash !== promptHash(col)));
     if (locked) cat = rv.state;
     else if (stale) cat = 'stale';
     else if (reconfirm || needsCheck(cell, col)) cat = 'check';
@@ -488,7 +511,16 @@
     const colIds = colOrder.filter((c) => colSet.has(c));
     const skip = [];
     files.forEach((f) => colIds.forEach((c) => { if (!want.has(cellKey(f, c))) skip.push([f, c]); }));
-    const columns = colIds.map((id) => columnSpec(ctx.cols.find((c) => c.id === id)));
+    const validColIds = new Set(ctx.cols.map((c) => c.id));
+    const columns = colIds.map((id) => {
+      const spec = columnSpec(ctx.cols.find((c) => c.id === id));
+      if (Array.isArray(spec.dependsOnColumnIds)) {
+        const cleaned = spec.dependsOnColumnIds.filter((d) => validColIds.has(d) && d !== spec.id);
+        if (cleaned.length) spec.dependsOnColumnIds = cleaned;
+        else delete spec.dependsOnColumnIds;
+      }
+      return spec;
+    });
     const fileGroups = {};
     let totalMemberFiles = 0;
     const seenMembers = new Set();

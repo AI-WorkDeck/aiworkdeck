@@ -17,10 +17,10 @@ const SCRIPTS = ['panel-l10n.js', 'table-model.js', 'templates.js', 'ui.js', 'br
 export const M = require('../../web/table-model.js')
 export const TPL = require('../../web/templates.js')
 
-/** 宿主算法：常规列 JSON.stringify([title, prompt, type, choices||[], guidance||''])；带依赖或 playbook 时追加 [dependsOn, playbookFileId] 的 SHA-256 前 32 位 */
+/** 宿主算法：常规列 JSON.stringify([title, prompt, type, choices||[], guidance||''])；带依赖或 playbook 时追加 [dependsOn, playbookFileId||null] 的 SHA-256 前 32 位 */
 export function hostHash(col) {
   const deps = Array.isArray(col.dependsOnColumnIds) ? col.dependsOnColumnIds.filter(Boolean) : []
-  const pb = col.playbookFileId ? String(col.playbookFileId) : ''
+  const pb = col.playbookFileId ? String(col.playbookFileId) : null
   const arr = [col.title, col.prompt, col.type, col.choices || [], col.guidance || '']
   if (deps.length || pb) arr.push(deps, pb)
   const s = JSON.stringify(arr)
