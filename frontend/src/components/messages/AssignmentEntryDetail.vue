@@ -298,7 +298,8 @@ export default {
 </script>
 
 <style scoped>
-.aed { padding-bottom: 4px; }
+.aed { padding-bottom: 20px; }
+.aed:has(> .aed-actions-wrap:last-child) { padding-bottom: 0; }
 .aed-source { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; color: var(--awd-text-2); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .aed-state { font-size: 11px; padding: 2px 9px; border-radius: var(--awd-radius-sm, 4px); background: var(--awd-bg); color: var(--awd-text-2); }
 .aed-state.is-pending { color: var(--awd-accent-text); background: var(--awd-accent-wash); }
@@ -319,7 +320,7 @@ export default {
 .aed-file-tail { white-space: nowrap; overflow-wrap: normal; }
 .aed-file-open { flex: none; display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-weight: 500; color: var(--awd-accent-text); white-space: nowrap; }
 .aed-file-chevron { display: inline-block; font-size: 14px; line-height: 1; }
-:global([dir="rtl"]) .aed-file-chevron { transform: scaleX(-1); }
+[dir="rtl"] .aed-file-chevron { transform: scaleX(-1); }
 .aed-rev-count { display: inline-block; margin-inline-start: 6px; font-size: 11px; font-weight: 500; color: var(--awd-text-2); }
 .aed-revisions { margin: 12px 0 0; padding-block: 2px; padding-inline-start: 12px; padding-inline-end: 0; border-inline-start: 2px solid var(--awd-accent); }
 .aed-rev-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
@@ -338,7 +339,7 @@ export default {
 .aed-link::after { border: 0; }
 .aed-link:focus-visible { outline: 2px solid var(--awd-accent); outline-offset: 2px; }
 .aed-meta { margin: 12px 0 0; font-size: 11px; line-height: 1.6; color: var(--awd-text-3); overflow-wrap: anywhere; }
-.aed-actions-wrap { position: sticky; bottom: 0; margin-top: 14px; padding-top: 12px; padding-bottom: 4px; border-top: 1px solid var(--awd-border-subtle); background: var(--awd-surface); }
+.aed-actions-wrap { position: sticky; bottom: 0; z-index: 1; margin-top: 14px; padding: 12px 0 16px; border-top: 1px solid var(--awd-border-subtle); background: var(--awd-surface); }
 .aed-footer { display: flex; gap: 8px; flex-wrap: wrap; margin: 0; padding: 0; }
 .aed-settled-cue { display: flex; align-items: center; gap: 8px; margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--awd-border-subtle); font-size: 12px; line-height: 1.6; color: var(--awd-accent-text); }
 .aed-settled-cue.is-ignored { color: var(--awd-text-2); }
