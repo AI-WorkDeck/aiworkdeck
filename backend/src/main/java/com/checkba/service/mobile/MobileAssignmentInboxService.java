@@ -230,6 +230,9 @@ public class MobileAssignmentInboxService {
 
     Map<String, Object> getEntryLocal(Long userId, Long runId) {
         AssistantAssignmentRun r = assignments.requireOwnEntry(runId, userId);
+        if (!TERMINAL.contains(r.getStatus())) {
+            throw new IllegalArgumentException(LangText.of("这次运行还没结束", "This run hasn't finished yet"));
+        }
         if (cost != null && AssistantAssignmentRun.COST_PENDING.equals(r.getCostState())) {
             try {
                 cost.settle(r);
@@ -289,7 +292,7 @@ public class MobileAssignmentInboxService {
         m.put("projectName", projectName != null && !projectName.isBlank() ? projectName : base.get("projectName"));
         m.put("title", entryTitle(r, a));
         m.put("status", r.getStatus());
-        m.put("decision", r.getDecision());
+        m.put("decision", r.getDecision() == null ? AssistantAssignmentRun.PENDING : r.getDecision());
         m.put("read", r.getReadAt() != null);
         m.put("did", base.get("did"));
         m.put("needs", base.get("needs"));
@@ -505,6 +508,9 @@ public class MobileAssignmentInboxService {
         } catch (ExecutionException e) {
             return new RelayOutcome(false, false, Map.of(),
                     LangText.of("桌面端暂时无法处理该请求，请稍后重试。", "Desktop could not handle the request. Try again later."));
+        } finally {
+            // B-1：超时或中断时立即摘除挂起请求（0 秒残留），杜绝取消后的 DECIDE 写操作被桌面端滞后取走执行
+            relayStore.cancel(pending.id());
         }
     }
 

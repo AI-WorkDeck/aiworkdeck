@@ -68,6 +68,7 @@ public class MobileAssignmentInboxController {
             @RequestParam(value = "limit", required = false) Integer limit,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         Long userId = requireUser(sessionId);
+        validateOptionalDeviceId(deviceId);
         return ok(inbox.listInbox(userId, projectId, status, deviceId, limit));
     }
 
@@ -77,6 +78,7 @@ public class MobileAssignmentInboxController {
             @RequestParam(value = "deviceId", required = false) String deviceId,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         Long userId = requireUser(sessionId);
+        validateOptionalDeviceId(deviceId);
         return ok(inbox.getEntry(userId, id, deviceId));
     }
 
@@ -90,6 +92,7 @@ public class MobileAssignmentInboxController {
         Map<String, Object> payload = body == null ? Map.of() : body;
         String decision = payload.get("decision") instanceof String s ? s : null;
         String deviceId = payload.get("deviceId") instanceof String s ? s : null;
+        validateOptionalDeviceId(deviceId);
         return ok(inbox.decide(userId, id, decision, deviceId));
     }
 
@@ -132,5 +135,11 @@ public class MobileAssignmentInboxController {
 
     private static boolean validDeviceId(String deviceId) {
         return deviceId != null && !deviceId.isBlank() && deviceId.length() <= MAX_DEVICE_ID;
+    }
+
+    private static void validateOptionalDeviceId(String deviceId) {
+        if (deviceId != null && !deviceId.isBlank() && deviceId.strip().length() > MAX_DEVICE_ID) {
+            throw new IllegalArgumentException(LangText.of("设备标识无效", "Invalid device id"));
+        }
     }
 }

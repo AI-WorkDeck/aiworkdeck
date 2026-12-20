@@ -354,12 +354,58 @@ class MobileAssignmentInboxControllerTest {
         assertNull(offline.get("pendingCount"));
         assertThrows(IllegalArgumentException.class, () -> cloudController.decide(101L, Map.of("decision", "ACCEPTED"), "owner"));
 
-        // 3. 桌面端在线但未及时回应（或 desktop 端中转开关默认关闭）→ TIMEOUT，pendingCount 为 null
+        // 3. 桌面端在线但未及时回应（或 desktop 端显式关闭中转开关）→ TIMEOUT，pendingCount 为 null，且超时请求立即摘除（0 秒残留）
         stream.connect(OWNER, "macbook-1");
         Map<String, Object> timedOut = (Map<String, Object>) cloudController.listInbox(null, "pending", null, null, "owner").get("data");
         assertEquals(Boolean.FALSE, timedOut.get("desktopOnline"));
         assertEquals("TIMEOUT", timedOut.get("desktopStatus"));
         assertNull(timedOut.get("pendingCount"));
+        // B-1：超时后请求已从 relayStore 立即取消，桌面端无法滞后取走
+        assertTrue(((List<?>) cloudController.takeRelayRequests("macbook-1", "owner").get("requests")).isEmpty());
+
+        // DECIDE 超时同样立即取消，绝不残留写请求
+        assertThrows(IllegalArgumentException.class,
+                () -> cloudController.decide(101L, Map.of("decision", "ACCEPTED"), "owner"));
+        assertTrue(((List<?>) cloudController.takeRelayRequests("macbook-1", "owner").get("requests")).isEmpty());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void detailRejectsNonTerminalRunsNormalizesNullDecisionAndValidatesDeviceIdLength() {
+        // SF-2：非终态（QUEUED / RUNNING）在详情接口被拒，不泄露超出 mobile-v1.yaml 枚举的状态
+        AssistantAssignmentRun running = new AssistantAssignmentRun();
+        running.setId(301L);
+        running.setAssignmentId(1L);
+        running.setProjectId(7L);
+        running.setUserId(OWNER);
+        running.setStatus(AssistantAssignmentRun.RUNNING);
+        running.setTriggerType(AssistantAssignment.NEW_FILE);
+        running.setQueuedAt(LocalDateTime.of(2026, 12, 20, 9, 20));
+        when(runs.findById(301L)).thenReturn(Optional.of(running));
+        assertThrows(IllegalArgumentException.class, () -> localController.entry(301L, null, "owner"));
+
+        // SF-2：历史行 decision 为 null 时归一为 PENDING
+        AssistantAssignmentRun nullDecision = new AssistantAssignmentRun();
+        nullDecision.setId(302L);
+        nullDecision.setAssignmentId(1L);
+        nullDecision.setProjectId(7L);
+        nullDecision.setUserId(OWNER);
+        nullDecision.setStatus(AssistantAssignmentRun.SUCCEEDED);
+        nullDecision.setDecision(null);
+        nullDecision.setTitle("空状态测试");
+        nullDecision.setTriggerType(AssistantAssignment.NEW_FILE);
+        nullDecision.setQueuedAt(LocalDateTime.of(2026, 12, 20, 9, 21));
+        nullDecision.setFinishedAt(LocalDateTime.of(2026, 12, 20, 9, 22));
+        when(runs.findById(302L)).thenReturn(Optional.of(nullDecision));
+        Map<String, Object> detail = (Map<String, Object>) localController.entry(302L, null, "owner").get("data");
+        assertEquals(AssistantAssignmentRun.PENDING, ((Map<String, Object>) detail.get("entry")).get("decision"));
+
+        // N-4：超长 deviceId（> 64 字符）在 list/entry/decide 一致拒绝
+        String overlongDeviceId = "d".repeat(65);
+        assertThrows(IllegalArgumentException.class, () -> localController.listInbox(null, "pending", overlongDeviceId, null, "owner"));
+        assertThrows(IllegalArgumentException.class, () -> localController.entry(101L, overlongDeviceId, "owner"));
+        assertThrows(IllegalArgumentException.class,
+                () -> localController.decide(101L, Map.of("decision", "ACCEPTED", "deviceId", overlongDeviceId), "owner"));
     }
 
     @Test

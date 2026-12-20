@@ -31,9 +31,10 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 /**
- * 桌面端手机交办实时中转客户端护栏（dev-board#2509 Slice 3）：
- * 1. 默认关闭（mobile.relay.assignments-enabled=false）时零出站请求，守住隐私声明边界；
- * 2. 显式开启后可拉取中转请求、交给 DesktopAssignmentRelayHandler 执行并回传结果。
+ * 桌面端手机交办实时中转客户端与内存登记簿护栏（dev-board#2509 Slice 3 / Item 419）：
+ * 1. 默认开启（mobile.relay.assignments-enabled=true），不经测试开关覆盖即可拉取并回传结果；
+ * 2. 显式设 false（opt-out）时零出站请求；
+ * 3. 内存登记簿严格执行单用户上限（16）、全局上限（2048）、30 秒 TTL 清扫及超时/取消立即摘除（0 秒残留）。
  */
 class MobileRelayClientAssignmentTest {
 
@@ -100,8 +101,8 @@ class MobileRelayClientAssignmentTest {
 
     @Test
     void enabledByDefaultPollsHandlesAndPostsResultBack() {
-        // Item 419: mobile.relay.assignments-enabled defaults to true on desktop
-        service.configureAssignmentRelayForTest(true, handler);
+        // SF-5：仅注入 handler，绝不覆盖 assignmentRelayEnabled，真正验证未配置默认值为 true
+        service.setDesktopAssignmentRelayHandlerForTest(handler);
         service.pollAssignmentRelayRequests();
         assertEquals(1, relayGetCount.get());
         verify(handler, times(1)).handle(argThat(m -> "LIST".equals(m.get("action")) && "req-1111".equals(m.get("id"))));
@@ -137,10 +138,58 @@ class MobileRelayClientAssignmentTest {
         now[0] += 200L;
         store.sweep();
         assertEquals(0, store.activeCount());
+        assertEquals(0, store.activeCountForUser(3L));
         assertTrue(p.future().isDone());
         Map<String, Object> reply = p.future().get();
         assertEquals(Boolean.FALSE, reply.get("ok"));
         assertEquals(Boolean.TRUE, reply.get("timeout"));
+    }
+
+    @Test
+    void relayStoreEnforcesPerUserAndGlobalCapsWithEagerSweep() {
+        assertEquals(16, MobileAssignmentRelayStore.MAX_PENDING_PER_USER);
+        assertEquals(2048, MobileAssignmentRelayStore.MAX_PENDING_GLOBAL);
+
+        long[] now = { 1_000_000L };
+        MobileAssignmentRelayStore store = new MobileAssignmentRelayStore(() -> now[0]);
+        for (int i = 0; i < MobileAssignmentRelayStore.MAX_PENDING_PER_USER; i++) {
+            store.submit(3L, "dev-1", "LIST", Map.of("status", "pending"));
+        }
+        assertEquals(16, store.activeCountForUser(3L));
+        // 第 17 条被单用户硬上限拒绝
+        assertThrows(IllegalArgumentException.class,
+                () -> store.submit(3L, "dev-1", "LIST", Map.of("status", "pending")));
+        // 另一用户不受影响，可正常登记并只拿到自己的设备请求
+        store.submit(4L, "dev-2", "LIST", Map.of("status", "pending"));
+        assertEquals(1, store.take(4L, "dev-2").size());
+
+        // 超过 30 秒 TTL 后再次 submit 触发积极清扫，立即释放空间并登记成功
+        now[0] += MobileAssignmentRelayStore.TTL_MS + 1;
+        store.submit(3L, "dev-1", "LIST", Map.of("status", "pending"));
+        assertEquals(1, store.activeCountForUser(3L));
+        assertEquals(1, store.activeCount());
+
+        // 全局上限（用小上限构造验证跨用户溢出拒绝）
+        MobileAssignmentRelayStore capped = new MobileAssignmentRelayStore(() -> now[0], 4, 5);
+        for (int i = 0; i < 4; i++) capped.submit(10L, "d1", "LIST", Map.of());
+        capped.submit(11L, "d2", "LIST", Map.of());
+        assertEquals(5, capped.activeCount());
+        assertThrows(IllegalArgumentException.class, () -> capped.submit(12L, "d3", "LIST", Map.of()));
+    }
+
+    @Test
+    void relayStoreCancelRemovesImmediatelyAndPreventsLateTakeOrComplete() {
+        MobileAssignmentRelayStore store = new MobileAssignmentRelayStore();
+        MobileAssignmentRelayStore.Pending p = store.submit(3L, "dev-1", "DECIDE", Map.of("runId", 101L, "decision", "ACCEPTED"));
+        assertEquals(1, store.activeCount());
+        assertTrue(store.cancel(p.id()));
+        assertFalse(store.cancel(p.id())); // 幂等
+        assertEquals(0, store.activeCount());
+        assertEquals(0, store.activeCountForUser(3L));
+        assertTrue(p.future().isDone());
+        // 桌面端不能再取到已被取消的 DECIDE 请求，迟到回传亦视为 STALE
+        assertTrue(store.take(3L, "dev-1").isEmpty());
+        assertEquals(MobileAssignmentRelayStore.Outcome.STALE, store.complete(3L, p.id(), Map.of("ok", true)));
     }
 
     private static void respond(HttpExchange ex, int status, String body) throws IOException {

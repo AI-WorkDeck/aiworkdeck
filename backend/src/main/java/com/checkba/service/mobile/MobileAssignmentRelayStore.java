@@ -13,6 +13,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -23,15 +24,18 @@ import java.util.function.LongSupplier;
 /**
  * 手机端「待你决定」交办回报实时中转的内存登记簿（dev-board#2509 Slice 3）。
  *
- * <p>严格内存暂存：不落库、不落盘、不写正文日志；每条请求在完成后立即从内存移除，
- * 超时（默认 30 秒）后由定时清扫移除并以超时结果结束等待方。单 JVM 进程内存，
- * 与 {@link ReferenceRequestStore} 保持同一架构边界。
+ * <p>严格内存暂存：不落库、不落盘、不写正文日志；每条请求在完成、取消或超时（默认 30 秒）后
+ * 立即从内存移除。按单用户上限（{@link #MAX_PENDING_PER_USER}）与全局上限
+ * （{@link #MAX_PENDING_GLOBAL}）硬限流，并按 {@code (userId, deviceId)} 分桶索引，
+ * 避免跨租户全表扫描与内存无界增长。
  */
 @Service
 @Slf4j
 public class MobileAssignmentRelayStore {
 
     public static final long TTL_MS = 30_000;
+    public static final int MAX_PENDING_PER_USER = 16;
+    public static final int MAX_PENDING_GLOBAL = 2048;
 
     public enum Outcome { OK, STALE, FORBIDDEN }
 
@@ -70,30 +74,70 @@ public class MobileAssignmentRelayStore {
     }
 
     private final LongSupplier clock;
+    private final int maxPendingPerUser;
+    private final int maxPendingGlobal;
+    private final Object indexLock = new Object();
     private final Map<String, Request> requests = new ConcurrentHashMap<>();
+    private final Map<Long, Set<String>> byUser = new ConcurrentHashMap<>();
+    private final Map<String, Set<String>> byUserDevice = new ConcurrentHashMap<>();
     private final AtomicLong seq = new AtomicLong();
 
     public MobileAssignmentRelayStore() {
-        this(System::currentTimeMillis);
+        this(System::currentTimeMillis, MAX_PENDING_PER_USER, MAX_PENDING_GLOBAL);
     }
 
     MobileAssignmentRelayStore(LongSupplier clock) {
+        this(clock, MAX_PENDING_PER_USER, MAX_PENDING_GLOBAL);
+    }
+
+    MobileAssignmentRelayStore(LongSupplier clock, int maxPendingPerUser, int maxPendingGlobal) {
         this.clock = clock;
+        this.maxPendingPerUser = Math.max(1, maxPendingPerUser);
+        this.maxPendingGlobal = Math.max(1, maxPendingGlobal);
     }
 
     public Pending submit(Long userId, String deviceId, String action, Map<String, Object> params) {
-        Request r = new Request(UUID.randomUUID().toString(), userId, deviceId, action, params,
-                clock.getAsLong(), seq.incrementAndGet());
-        requests.put(r.id, r);
+        if (userId == null || deviceId == null || deviceId.isBlank()) {
+            throw new IllegalArgumentException(LangText.of("请求参数无效", "Invalid request"));
+        }
+        Request r;
+        synchronized (indexLock) {
+            Set<String> existingUserIds = byUser.get(userId);
+            if (requests.size() >= maxPendingGlobal
+                    || (existingUserIds != null && existingUserIds.size() >= maxPendingPerUser)) {
+                sweepLocked();
+                existingUserIds = byUser.get(userId);
+            }
+            if (existingUserIds != null && existingUserIds.size() >= maxPendingPerUser) {
+                throw new IllegalArgumentException(LangText.of(
+                        "当前请求过多，请稍后再试。",
+                        "Too many pending requests. Please try again in a moment."));
+            }
+            if (requests.size() >= maxPendingGlobal) {
+                throw new IllegalArgumentException(LangText.of(
+                        "服务繁忙，请稍后再试。",
+                        "Service is busy. Please try again in a moment."));
+            }
+            r = new Request(UUID.randomUUID().toString(), userId, deviceId, action, params,
+                    clock.getAsLong(), seq.incrementAndGet());
+            requests.put(r.id, r);
+            byUser.computeIfAbsent(userId, k -> ConcurrentHashMap.newKeySet()).add(r.id);
+            byUserDevice.computeIfAbsent(deviceKey(userId, deviceId), k -> ConcurrentHashMap.newKeySet()).add(r.id);
+        }
         log.debug("交办手机中转请求登记：id={}, action={}", r.id, action);
         return new Pending(r.id, r.future);
     }
 
+    /** 仅扫描该 (userId, deviceId) 桶内的待取请求，避免跨租户 O(N) 扫描。 */
     public List<Map<String, Object>> take(Long userId, String deviceId) {
         if (userId == null || deviceId == null) return List.of();
+        Set<String> bucket = byUserDevice.get(deviceKey(userId, deviceId));
+        if (bucket == null || bucket.isEmpty()) return List.of();
         List<Request> mine = new ArrayList<>();
-        for (Request r : requests.values()) {
-            if (userId.equals(r.userId) && deviceId.equals(r.deviceId) && !expired(r) && !r.dispatched.get()) {
+        for (String id : bucket) {
+            Request r = requests.get(id);
+            if (r != null && userId.equals(r.userId) && deviceId.equals(r.deviceId)
+                    && !expired(r) && !r.dispatched.get()) {
                 mine.add(r);
             }
         }
@@ -109,35 +153,93 @@ public class MobileAssignmentRelayStore {
 
     public Outcome complete(Long userId, String id, Map<String, Object> result) {
         if (id == null) return Outcome.STALE;
-        Request r = requests.get(id);
-        if (r == null) return Outcome.STALE;
-        if (userId == null || !userId.equals(r.userId)) return Outcome.FORBIDDEN;
-        if (!requests.remove(id, r)) return Outcome.STALE;
-        if (expired(r)) {
-            r.future.complete(timeout());
+        Request removed;
+        synchronized (indexLock) {
+            Request r = requests.get(id);
+            if (r == null) return Outcome.STALE;
+            if (userId == null || !userId.equals(r.userId)) return Outcome.FORBIDDEN;
+            removed = removeLocked(r);
+        }
+        if (removed == null) return Outcome.STALE;
+        if (expired(removed)) {
+            removed.future.complete(timeout());
             return Outcome.STALE;
         }
-        r.future.complete(result != null ? result : Map.of("ok", false, "error",
+        removed.future.complete(result != null ? result : Map.of("ok", false, "error",
                 LangText.of("桌面端没有返回结果，请稍后重试。", "Desktop returned no response. Please try again.")));
         return Outcome.OK;
     }
 
+    /**
+     * 超时或调用方中断时立即摘除待处理请求（0 秒残留），防止已超时的写操作（如 DECIDE）
+     * 被桌面端滞后取走执行。若请求已被完成或移除，本方法幂等返回 false。
+     */
+    public boolean cancel(String id) {
+        if (id == null) return false;
+        Request removed;
+        synchronized (indexLock) {
+            Request r = requests.get(id);
+            if (r == null) return false;
+            removed = removeLocked(r);
+        }
+        if (removed == null) return false;
+        removed.future.complete(timeout());
+        log.debug("交办手机中转请求已取消摘除：id={}", id);
+        return true;
+    }
+
     @Scheduled(fixedDelay = 10_000)
     public void sweep() {
-        int removed = 0;
-        for (Request r : requests.values()) {
-            if (expired(r) && requests.remove(r.id, r)) {
-                r.future.complete(timeout());
-                removed++;
+        List<Request> expiredList;
+        synchronized (indexLock) {
+            expiredList = sweepLocked();
+        }
+        for (Request r : expiredList) {
+            r.future.complete(timeout());
+        }
+        if (!expiredList.isEmpty()) {
+            log.debug("交办手机中转请求超时清理 {} 条", expiredList.size());
+        }
+    }
+
+    private List<Request> sweepLocked() {
+        List<Request> expiredList = new ArrayList<>();
+        for (Request r : new ArrayList<>(requests.values())) {
+            if (expired(r)) {
+                Request removed = removeLocked(r);
+                if (removed != null) expiredList.add(removed);
             }
         }
-        if (removed > 0) {
-            log.debug("交办手机中转请求超时清理 {} 条", removed);
+        return expiredList;
+    }
+
+    private Request removeLocked(Request r) {
+        if (!requests.remove(r.id, r)) return null;
+        Set<String> userIds = byUser.get(r.userId);
+        if (userIds != null) {
+            userIds.remove(r.id);
+            if (userIds.isEmpty()) byUser.remove(r.userId, userIds);
         }
+        String dKey = deviceKey(r.userId, r.deviceId);
+        Set<String> deviceIds = byUserDevice.get(dKey);
+        if (deviceIds != null) {
+            deviceIds.remove(r.id);
+            if (deviceIds.isEmpty()) byUserDevice.remove(dKey, deviceIds);
+        }
+        return r;
     }
 
     int activeCount() {
         return requests.size();
+    }
+
+    int activeCountForUser(Long userId) {
+        Set<String> set = userId == null ? null : byUser.get(userId);
+        return set == null ? 0 : set.size();
+    }
+
+    private static String deviceKey(Long userId, String deviceId) {
+        return userId + "|" + deviceId;
     }
 
     private boolean expired(Request r) {

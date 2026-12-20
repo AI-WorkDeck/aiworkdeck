@@ -80,9 +80,22 @@ test('applyOptimisticDecision decrements badge instantly, allows ignore undo, an
 })
 
 test('MobileAssignmentInbox meets Obsidian Pine, Duo layout, RTL, touch-target, and zero-bot copy rules', async () => {
-  // Touch targets >= 44px
+  // Touch targets >= 44px (including expandable remarks link button, SF-1)
   assert.match(componentSrc, /min-height:\s*44px/)
   assert.match(componentSrc, /min-width:\s*44px/)
+  const linkBtnBlock = componentSrc.slice(componentSrc.indexOf('.mbi-link-btn {'), componentSrc.indexOf('.mbi-link-btn::after'))
+  assert.match(linkBtnBlock, /min-height:\s*44px/)
+  assert.doesNotMatch(linkBtnBlock, /min-height:\s*36px/)
+  // SF-4: splitFilenameSuffix + inset select chevron + RTL slide mirror
+  assert.match(componentSrc, /splitFilenameSuffix/)
+  assert.match(componentSrc, /\.mbi-draft-tail\s*\{[^}]*white-space:\s*nowrap/)
+  assert.match(componentSrc, /unicode-bidi:\s*isolate/)
+  assert.match(componentSrc, /\.mbi-matter-select\s*\{[^}]*appearance:\s*none/)
+  assert.match(componentSrc, /\.mbi-matter-chevron\s*\{[^}]*inset-inline-end:\s*12px/)
+  assert.match(componentSrc, /@keyframes\s+mbi-detail-enter-rtl/)
+  // N-2: offline view hides filter bar and header badge is not duplicated in segment tab
+  assert.match(componentSrc, /v-if="!isOffline"\s+class="mbi-filters"/)
+  assert.doesNotMatch(componentSrc, /mbi-segment-count/)
   // iPhone Duo wide split layout
   assert.match(componentSrc, /@media\s*\(min-width:\s*720px\)/)
   // RTL logical CSS properties

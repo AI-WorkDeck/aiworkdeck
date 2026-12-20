@@ -2445,7 +2445,13 @@ public class MobileRelayClientService {
         return payload;
     }
 
-    /** 仅供单测启用/装配手机交办实时中转，不改变生产默认关闭策略。 */
+    /** 仅供单测装配手机交办实时中转处理器，保持 assignmentRelayEnabled 的生产默认值不变。 */
+    void setDesktopAssignmentRelayHandlerForTest(DesktopAssignmentRelayHandler handler) {
+        this.desktopAssignmentRelayHandler = handler;
+        this.assignmentRelayUnsupported = false;
+    }
+
+    /** 仅供单测覆盖手机交办实时中转开关与处理器（例如验证显式关闭 opt-out）。 */
     void configureAssignmentRelayForTest(boolean enabled, DesktopAssignmentRelayHandler handler) {
         this.assignmentRelayEnabled = enabled;
         this.desktopAssignmentRelayHandler = handler;

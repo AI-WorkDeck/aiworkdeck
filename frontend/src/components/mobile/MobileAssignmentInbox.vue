@@ -44,7 +44,7 @@
 
     <div class="mbi-workspace">
       <aside class="mbi-list-pane" :aria-label="$t('mobileInbox.listLabel')">
-        <div class="mbi-filters">
+        <div v-if="!isOffline" class="mbi-filters">
           <div class="mbi-segments" role="tablist" :aria-label="$t('mobileInbox.statusFilterLabel')">
             <component
               :is="'button'"
@@ -58,7 +58,6 @@
               @click="changeStatus(tab.key)"
             >
               <span>{{ $t('mobileInbox.filter.' + tab.key) }}</span>
-              <span v-if="tab.key === 'pending' && desktopOnline && pendingBadgeText" class="mbi-segment-count">{{ pendingBadgeText }}</span>
             </component>
           </div>
           <label v-if="projects.length > 1 || selectedProjectId" class="mbi-matter-filter">
@@ -69,6 +68,7 @@
                 {{ matterOptionLabel(project) }}
               </option>
             </select>
+            <svg class="mbi-matter-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
           </label>
         </div>
 
@@ -172,7 +172,7 @@
                     <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5" />
                   </svg>
                   <div class="mbi-draft-meta">
-                    <span class="mbi-draft-name">{{ activeEntry.outputFile.name }}</span>
+                    <span class="mbi-draft-name" dir="auto"><span class="mbi-draft-stem">{{ draftNameParts(activeEntry.outputFile.name).stem }}</span><span v-if="draftNameParts(activeEntry.outputFile.name).tail" class="mbi-draft-tail">{{ draftNameParts(activeEntry.outputFile.name).tail }}</span></span>
                     <span class="mbi-draft-sub">{{ $t('mobileInbox.draftLocationNote') }}</span>
                   </div>
                 </div>
@@ -286,7 +286,7 @@ import {
   isOfflineStatus,
   formatOfflineTimestamp,
 } from '@/services/mobileAssignmentInbox.js'
-import { entryStateLabel, entryTriggerText, costText, shortDateTime } from '@/utils/assignmentFormat.js'
+import { entryStateLabel, entryTriggerText, costText, shortDateTime, splitFilenameSuffix } from '@/utils/assignmentFormat.js'
 import { errorText } from '@/utils/errorToast.js'
 import { getAppLanguage } from '@/utils/appLanguage.js'
 
@@ -481,6 +481,9 @@ export default {
     },
     formatTime(value) {
       return shortDateTime(value, this.t, getAppLanguage())
+    },
+    draftNameParts(name) {
+      return splitFilenameSuffix(name)
     },
     matterOptionLabel(project) {
       const count = Number(project && project.pendingCount)
@@ -712,10 +715,25 @@ export default {
   animation: mbi-detail-enter 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+:global([dir="rtl"]) .mbi-root.has-detail .mbi-detail-pane {
+  animation-name: mbi-detail-enter-rtl;
+}
+
 @keyframes mbi-detail-enter {
   from {
     opacity: 0;
     transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes mbi-detail-enter-rtl {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
   }
   to {
     opacity: 1;
@@ -778,27 +796,20 @@ export default {
   outline-offset: 2px;
 }
 
-.mbi-segment-count {
-  font-size: 11px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  padding-inline: 6px;
-  line-height: 18px;
-  border-radius: 999px;
-  background: var(--awd-accent-soft);
-  color: var(--awd-accent-text);
-}
-
 .mbi-matter-filter {
-  display: block;
+  position: relative;
+  display: flex;
+  align-items: center;
 }
 
 .mbi-matter-select {
+  appearance: none;
+  -webkit-appearance: none;
   width: 100%;
   min-height: 44px;
   padding-block: 8px;
   padding-inline-start: 12px;
-  padding-inline-end: 32px;
+  padding-inline-end: 36px;
   border: 1px solid var(--awd-border);
   border-radius: 10px;
   background: var(--awd-surface);
@@ -806,6 +817,20 @@ export default {
   font: inherit;
   font-size: 13px;
   box-sizing: border-box;
+  cursor: pointer;
+}
+
+.mbi-matter-chevron {
+  position: absolute;
+  inset-inline-end: 12px;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--awd-text-2);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
 }
 
 .mbi-matter-select:focus-visible {
@@ -1145,8 +1170,16 @@ export default {
   font-weight: 500;
   line-height: 1.45;
   color: var(--awd-text);
+  unicode-bidi: isolate;
+}
+
+.mbi-draft-stem {
   overflow-wrap: anywhere;
   word-break: normal;
+}
+
+.mbi-draft-tail {
+  white-space: nowrap;
 }
 
 .mbi-draft-sub {
@@ -1185,9 +1218,13 @@ export default {
 }
 
 .mbi-link-btn {
-  margin-top: 6px;
-  padding: 0;
-  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  margin-top: 4px;
+  padding-block: 0;
+  padding-inline: 2px;
+  min-width: 44px;
+  min-height: 44px;
   border: 0;
   background: transparent;
   color: var(--awd-accent-text);
