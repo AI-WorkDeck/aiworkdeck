@@ -621,5 +621,15 @@
   "panel.audit.json": "完全な監査ログ（JSON）",
   "panel.audit.sheet": "監査ログ",
   "panel.notify.COMMENT_MENTION": "コメントでメンションされました",
-  "panel.notify.mention": "プロジェクトメンバーにメンション"
+  "panel.notify.mention": "プロジェクトメンバーにメンション",
+  "panel.ask.expand": "広く展開",
+  "panel.ask.collapse": "標準幅に戻す",
+  "panel.ask.partialCoverage": "{s} / {n} 行を走査済み、{u} 行が未走査（失敗バッチ {f} 件）",
+  "panel.batch.scanSummary": "{i} / {n} 候補行を検査済み",
+  "panel.batch.scanWarning": "注意：{f} 行が解析失敗／不明、{u} 行が未検査（全 {n} 候補行）",
+  "panel.batch.filterUnknown": "ほかに {f} 行が解析失敗のため状態不明です（一致・不一致のいずれにも含まれません）",
+  "panel.ask.truncatedCells": "長文省略の注記：{c} 件のセルで長い回答・理由・引用がコンテキスト上限により省略されました。全文は各引用をクリックしてご確認ください。",
+  "panel.batch.nlActiveUnknown": "AI 絞り込み：{n} 件一致（他 {u} 件は評価失敗/不明）",
+  "panel.batch.filterAppliedUnknown": "絞り込みを適用しました：{n} 件一致（他 {u} 件は評価失敗/不明のため不一致扱いにしていません）",
+  "panel.share.view.stale": "要再実行"
 }

@@ -621,5 +621,15 @@
   "panel.audit.json": "Registro di controllo completo (JSON)",
   "panel.audit.sheet": "Registro di controllo",
   "panel.notify.COMMENT_MENTION": "Sei stato menzionato in un commento",
-  "panel.notify.mention": "Menziona un membro del progetto"
+  "panel.notify.mention": "Menziona un membro del progetto",
+  "panel.ask.expand": "Espandi larghezza",
+  "panel.ask.collapse": "Larghezza standard",
+  "panel.ask.partialCoverage": "{s} / {n} righe analizzate; {u} righe non analizzate ({f} lotti non riusciti)",
+  "panel.batch.scanSummary": "{i} / {n} righe candidate esaminate",
+  "panel.batch.scanWarning": "Avviso: {f} righe non riuscite/sconosciute, {u} non esaminate su {n} candidate",
+  "panel.batch.filterUnknown": "{f} ulteriori righe non sono state analizzate correttamente (stato sconosciuto; né incluse né escluse)",
+  "panel.ask.truncatedCells": "Nota sul troncamento delle celle: Risposte, motivazioni o citazioni lunghe in {c} cella/e sono state abbreviate. Clicca sulle citazioni per il testo completo.",
+  "panel.batch.nlActiveUnknown": "Filtro IA: {n} corrispondenze ({u} non riuscite/sconosciute)",
+  "panel.batch.filterAppliedUnknown": "Filtro applicato: {n} corrispondenze ({u} non riuscite/sconosciute, non trattate come escluse)",
+  "panel.share.view.stale": "Obsoleto"
 }

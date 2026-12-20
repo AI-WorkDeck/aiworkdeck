@@ -621,5 +621,15 @@
   "panel.audit.json": "Journal d’audit complet (JSON)",
   "panel.audit.sheet": "Journal d’audit",
   "panel.notify.COMMENT_MENTION": "Vous avez été mentionné dans un commentaire",
-  "panel.notify.mention": "Mentionner un membre du projet"
+  "panel.notify.mention": "Mentionner un membre du projet",
+  "panel.ask.expand": "Agrandir",
+  "panel.ask.collapse": "Largeur standard",
+  "panel.ask.partialCoverage": "{s} / {n} lignes analysées ; {u} lignes non analysées ({f} lots en échec)",
+  "panel.batch.scanSummary": "{i} / {n} lignes candidates examinées",
+  "panel.batch.scanWarning": "Attention : {f} lignes en échec/inconnues, {u} non examinées sur {n} candidates",
+  "panel.batch.filterUnknown": "{f} autres lignes n'ont pas pu être analysées (statut inconnu ; ni incluses ni exclues)",
+  "panel.ask.truncatedCells": "Note de troncature : Les réponses, motifs ou citations longs de {c} cellule(s) ont été abrégés. Cliquez sur les références pour vérifier le texte intégral.",
+  "panel.batch.nlActiveUnknown": "Filtre IA : {n} correspondance(s) ({u} échec/inconnu)",
+  "panel.batch.filterAppliedUnknown": "Filtre appliqué : {n} correspondance(s) ({u} échec/inconnu, non classées comme non correspondantes)",
+  "panel.share.view.stale": "Obsolète"
 }

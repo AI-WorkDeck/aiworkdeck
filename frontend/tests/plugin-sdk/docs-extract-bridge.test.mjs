@@ -217,10 +217,10 @@ test('tabular.* 路由、参数消毒与权限门禁（dev-board#2557）', async
   const spoof = { pluginId: 'evil', projectId: 999 }
   const cases = [
     ['tabular.ask', { tableId: 't1', question: '汇总红旗', fileIds: ['1'], language: 'zh-CN', ...spoof }, ['askTabularTable', 'tabular-review', 5, 't1', { question: '汇总红旗', fileIds: ['1'], language: 'zh-CN' }]],
-    ['tabular.batchPreview', { tableId: 't1', instruction: '标红', operation: 'flag', colId: 'q1', overrideLocked: false, language: 'zh-CN', ...spoof }, ['previewTabularBatch', 'tabular-review', 5, 't1', { instruction: '标红', operation: 'flag', colId: 'q1', overrideLocked: false, language: 'zh-CN' }]],
+    ['tabular.batchPreview', { tableId: 't1', instruction: '标红', operation: 'flag', colId: 'q1', overrideLocked: false, language: 'zh-CN', startOffset: 40, maxRowsToInspect: 80, ...spoof }, ['previewTabularBatch', 'tabular-review', 5, 't1', { instruction: '标红', operation: 'flag', colId: 'q1', overrideLocked: false, language: 'zh-CN', startOffset: 40, maxRowsToInspect: 80 }]],
     ['tabular.batchApply', { tableId: 't1', previewId: 'pv_1', overrideLocked: true, ...spoof }, ['applyTabularBatch', 'tabular-review', 5, 't1', { previewId: 'pv_1', overrideLocked: true }]],
     ['tabular.batchUndo', { tableId: 't1', batchId: 'b_1', ...spoof }, ['undoTabularBatch', 'tabular-review', 5, 't1', { batchId: 'b_1' }]],
-    ['tabular.ddReport', { tableId: 't1', scope: 'red_flags', language: 'zh-CN', fileIds: ['1'], folderPath: '尽调报告', fileName: 'report.docx', includeAiSummary: false, ...spoof }, ['generateTabularDdReport', 'tabular-review', 5, 't1', { scope: 'red_flags', language: 'zh-CN', fileIds: ['1'], folderPath: '尽调报告', fileName: 'report.docx', includeAiSummary: false }]],
+    ['tabular.ddReport', { tableId: 't1', scope: 'red_flags', language: 'zh-CN', fileIds: ['1'], folderPath: '尽调报告', fileName: 'report.docx', includeAiSummary: false, clientPosture: '买方', transactionContext: '股权收购', materiality: '500万', cutoffDate: '2026-12-20', ...spoof }, ['generateTabularDdReport', 'tabular-review', 5, 't1', { scope: 'red_flags', language: 'zh-CN', fileIds: ['1'], folderPath: '尽调报告', fileName: 'report.docx', includeAiSummary: false, clientPosture: '买方', transactionContext: '股权收购', materiality: '500万', cutoffDate: '2026-12-20' }]],
   ]
   for (const [method, params, expected] of cases) {
     calls.length = 0

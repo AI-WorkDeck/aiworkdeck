@@ -81,8 +81,11 @@ public class TabularReviewController {
             String targetColId = str(b.get("colId"));
             boolean overrideLocked = Boolean.TRUE.equals(b.get("overrideLocked"));
             String language = str(b.get("language"));
+            int startOffset = Math.max(0, intVal(b.get("startOffset"), 0));
+            int maxRowsToInspect = Math.max(0, intVal(b.get("maxRowsToInspect"), 0));
             return batchService.previewNaturalLanguage(
-                    pluginId, projectId, userId, tableId, instruction, operation, targetColId, overrideLocked, language).toMap();
+                    pluginId, projectId, userId, tableId, instruction, operation, targetColId, overrideLocked, language,
+                    startOffset, maxRowsToInspect).toMap();
         });
     }
 
@@ -136,8 +139,13 @@ public class TabularReviewController {
             String folderPath = str(b.get("folderPath"));
             String fileName = str(b.get("fileName"));
             List<Long> fileIds = longList(b.get("fileIds"));
+            String clientPosture = str(b.get("clientPosture"));
+            String transactionContext = str(b.get("transactionContext"));
+            String materiality = str(b.get("materiality"));
+            String cutoffDate = str(b.get("cutoffDate"));
             TabularDdReportService.ReportOptions opts = new TabularDdReportService.ReportOptions(
-                    scope, language, fileIds, folderPath, fileName, includeAiSummary);
+                    scope, language, fileIds, folderPath, fileName, includeAiSummary,
+                    clientPosture, transactionContext, materiality, cutoffDate);
             return reportService.generateAndSave(pluginId, projectId, userId, tableId, opts).toMap();
         });
     }
@@ -174,6 +182,16 @@ public class TabularReviewController {
 
     private static String str(Object o) {
         return o == null ? "" : String.valueOf(o).trim();
+    }
+
+    private static int intVal(Object o, int fallback) {
+        if (o instanceof Number n) return n.intValue();
+        if (o == null) return fallback;
+        try {
+            return Integer.parseInt(String.valueOf(o).trim());
+        } catch (NumberFormatException ignored) {
+            return fallback;
+        }
     }
 
     private static List<Long> longList(Object raw) {

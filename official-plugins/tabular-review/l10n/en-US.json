@@ -621,5 +621,15 @@
   "panel.audit.json": "Full audit log (JSON)",
   "panel.audit.sheet": "Audit log",
   "panel.notify.COMMENT_MENTION": "You were mentioned in a comment",
-  "panel.notify.mention": "Mention a project member"
+  "panel.notify.mention": "Mention a project member",
+  "panel.ask.expand": "Expand wide",
+  "panel.ask.collapse": "Standard width",
+  "panel.ask.partialCoverage": "Covered {s} / {n} rows; {u} rows uninspected ({f} failed batches)",
+  "panel.batch.scanSummary": "Inspected {i} / {n} candidate rows",
+  "panel.batch.scanWarning": "Warning: {f} rows failed/unknown, {u} uninspected out of {n} candidates",
+  "panel.batch.filterUnknown": "{f} additional rows failed to parse (status unknown; neither matched nor excluded)",
+  "panel.ask.truncatedCells": "Cell truncation note: {c} cell(s) had long answers, reasons, or quotes clipped to fit context limits. Click citations to inspect full text.",
+  "panel.batch.nlActiveUnknown": "AI filter: {n} matched ({u} failed/unknown)",
+  "panel.batch.filterAppliedUnknown": "Applied filter: {n} matched ({u} failed/unknown, not treated as non-matches)",
+  "panel.share.view.stale": "Stale"
 }

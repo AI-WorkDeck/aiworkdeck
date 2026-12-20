@@ -621,5 +621,15 @@
   "panel.audit.json": "سجل التدقيق الكامل (JSON)",
   "panel.audit.sheet": "سجل التدقيق",
   "panel.notify.COMMENT_MENTION": "تمت الإشارة إليك في تعليق",
-  "panel.notify.mention": "الإشارة إلى عضو في المشروع"
+  "panel.notify.mention": "الإشارة إلى عضو في المشروع",
+  "panel.ask.expand": "توسيع العرض",
+  "panel.ask.collapse": "العرض القياسي",
+  "panel.ask.partialCoverage": "تم فحص {s} / {n} صفاً؛ {u} صفاً غير مفحوص ({f} دفعات فاشلة)",
+  "panel.batch.scanSummary": "تم فحص {i} / {n} صفاً مرشحاً",
+  "panel.batch.scanWarning": "تنبيه: {f} صفاً فشل/غير معروف، و{u} غير مفحوص من أصل {n} مرشحاً",
+  "panel.batch.filterUnknown": "تعذّر تحليل {f} صفوف إضافية (الحالة غير معروفة؛ لم تُصنَّف مطابقة أو مستبعدة)",
+  "panel.ask.truncatedCells": "ملاحظة اقتطاع الخلايا: تم اختصار النصوص أو الأسباب أو الاقتباسات الطويلة في {c} خلية لملاءمة حدود السياق. انقر على المراجع لمراجعة النص الكامل.",
+  "panel.batch.nlActiveUnknown": "تصفية بالذكاء الاصطناعي: {n} مطابق ({u} فشل/غير معروف)",
+  "panel.batch.filterAppliedUnknown": "تم تطبيق التصفية: {n} مطابق ({u} فشل/غير معروف ولم تُعد غير مطابقة)",
+  "panel.share.view.stale": "تحتاج إعادة تشغيل"
 }

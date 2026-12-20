@@ -621,5 +621,15 @@
   "panel.audit.json": "Vollständiges Auditprotokoll (JSON)",
   "panel.audit.sheet": "Auditprotokoll",
   "panel.notify.COMMENT_MENTION": "Sie wurden in einem Kommentar erwähnt",
-  "panel.notify.mention": "Projektmitglied erwähnen"
+  "panel.notify.mention": "Projektmitglied erwähnen",
+  "panel.ask.expand": "Breit aufklappen",
+  "panel.ask.collapse": "Standardbreite",
+  "panel.ask.partialCoverage": "{s} / {n} Zeilen geprüft; {u} Zeilen ungeprüft ({f} fehlgeschlagene Batches)",
+  "panel.batch.scanSummary": "{i} / {n} Kandidatenzeilen geprüft",
+  "panel.batch.scanWarning": "Hinweis: {f} Zeilen fehlgeschlagen/unbekannt, {u} ungeprüft von {n} Kandidaten",
+  "panel.batch.filterUnknown": "{f} weitere Zeilen konnten nicht geparst werden (Status unbekannt; weder Treffer noch ausgeschlossen)",
+  "panel.ask.truncatedCells": "Hinweis zur Zellenkürzung: In {c} Zelle(n) wurden lange Antworten, Begründungen oder Zitate gekürzt. Klicken Sie auf die Quellen für den Volltext.",
+  "panel.batch.nlActiveUnknown": "KI-Filter: {n} Treffer ({u} fehlgeschlagen/unbekannt)",
+  "panel.batch.filterAppliedUnknown": "Filter angewendet: {n} Treffer ({u} fehlgeschlagen/unbekannt, nicht als Ausschluss gewertet)",
+  "panel.share.view.stale": "Veraltet"
 }

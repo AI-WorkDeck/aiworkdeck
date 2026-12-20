@@ -305,26 +305,57 @@
     if (depCol && depCol.title) return t('panel.dep.skippedWhy', { col: depCol.title });
     return t('panel.dep.skippedWhyGeneric');
   }
-  /** 依赖列的上游答案重跑或被律师修改后，未锁定的下游结果应标为待重跑 */
-  function depInputsStale(row, col, cell, ctx) {
+  function cellBaseStale(row, col, cell, ctx) {
+    if (!cell || !cell.basis || cell.basis === 'not_read') return false;
+    if (cell.status === 'pending' || cell.status === 'running') return false;
+    if (cellScopeStale(row, cell)) return true;
+    if (cell.status === 'stale_file' || cell.status === 'stale_prompt' || cell.status === 'stale_playbook') return true;
+    if (cell.promptHash && cell.promptHash !== promptHash(col, ctx && ctx.tableInstructions)) return true;
+    return false;
+  }
+  function colSourceStale(row, col, ctx, visited) {
+    if (!col) return false;
+    const cell = ctx.cells && ctx.cells.get(cellKey(row.fileId, col.id));
+    if (cellBaseStale(row, col, cell, ctx)) return true;
+    return depInputsStale(row, col, cell, ctx, visited);
+  }
+  /** 依赖列的上游答案重跑、被律师修改、被 AI 批量归类，或上游链（A -> B -> C）本身已过期后，下游结果应标为待重跑 */
+  function depInputsStale(row, col, cell, ctx, visitedIn) {
     if (!col || !Array.isArray(col.dependsOnColumnIds) || !col.dependsOnColumnIds.length || !cell) return false;
+    const visited = visitedIn || new Set();
+    if (visited.has(col.id)) return false;
+    const nextVisited = new Set(visited);
+    nextVisited.add(col.id);
     const colById = new Map((ctx.cols || []).map((x) => [x.id, x]));
     const cellSeq = cell.seq != null ? cell.seq : null;
     const cellTs = cell.updatedAt ? Date.parse(cell.updatedAt) : NaN;
     for (let i = 0; i < col.dependsOnColumnIds.length; i++) {
       const depId = col.dependsOnColumnIds[i];
+      if (nextVisited.has(depId)) continue;
       const depCol = colById.get(depId);
       if (!depCol) continue;
       const dk = cellKey(row.fileId, depId);
       const depCell = ctx.cells && ctx.cells.get(dk);
       const depRv = ctx.rv && ctx.rv.get(dk);
       if (depCell && cellSeq != null && depCell.seq != null && depCell.seq > cellSeq) return true;
-      if (depRv && (depRv.state === 'edited' || depRv.state === 'cleared')) {
+      const depEdited = !!(depRv && (depRv.state === 'edited' || depRv.state === 'cleared'));
+      if (depEdited) {
         if (depRv.editSeq != null && cellSeq != null && depRv.editSeq >= cellSeq) return true;
         const ts = depRv.clearedAt || depRv.at;
         if (ts && !isNaN(cellTs) && Date.parse(ts) > cellTs) return true;
       }
-      if (depCell && !isLockedForRow(row, depRv) && depCell.promptHash && depCell.promptHash !== promptHash(depCol, ctx.tableInstructions)) return true;
+      const depBatch = !!(depRv && !depEdited && (depRv.batchValue != null || depRv.batchShort != null));
+      if (depBatch) {
+        const batchAt = (depRv.batch && depRv.batch.at) || depRv.at || null;
+        if (batchAt && !isNaN(cellTs)) {
+          const bTs = Date.parse(batchAt);
+          if (isNaN(bTs) || bTs > cellTs) return true;
+        } else {
+          return true;
+        }
+      }
+      // 仅律师手动覆盖（depEdited）屏蔽上游原抽取的过期传播；显式锁不使过期抽取变新，且支持传递依赖 A -> B -> C
+      if (!depEdited && colSourceStale(row, depCol, ctx, nextVisited)) return true;
     }
     return false;
   }
@@ -500,7 +531,12 @@
     if (rowBad(fs)) return { kind: 'rowmsg', cat: 'nores', fs };
     const scopeStale = cellScopeStale(row, cell);
     const rvStaleScope = rvScopeStale(row, rv);
-    const reconfirm = !!(rv && rv.state === 'confirmed' && (rvStaleScope || (cell && cell.status === 'stale_playbook') || (rv.aiHash && cell && cell.basis && cell.basis !== 'not_read' && answerHash(cell) !== rv.aiHash)));
+    const promptStale = !!(cell && cell.basis && cell.basis !== 'not_read' && (cell.status === 'stale_prompt' || (cell.promptHash && cell.promptHash !== promptHash(col, ctx.tableInstructions))));
+    const fileStale = !!(cell && cell.basis && cell.basis !== 'not_read' && cell.status === 'stale_file');
+    const playbookStale = !!(cell && cell.basis && cell.basis !== 'not_read' && cell.status === 'stale_playbook');
+    const depStale = !!(cell && cell.basis && cell.basis !== 'not_read' && depInputsStale(row, col, cell, ctx));
+    const sourceStale = scopeStale || fileStale || promptStale || playbookStale || depStale;
+    const reconfirm = !!(rv && rv.state === 'confirmed' && (rvStaleScope || sourceStale || (rv.aiHash && cell && cell.basis && cell.basis !== 'not_read' && answerHash(cell) !== rv.aiHash)));
     if (reconfirm) {
       // Retain orthogonal explicit lock/risk/flag/batch metadata even when confirmation is invalidated
       const kept = {};
@@ -511,6 +547,7 @@
       if (rv && rv.batchValue != null) kept.batchValue = rv.batchValue;
       if (rv && rv.batchShort != null) kept.batchShort = rv.batchShort;
       if (rv && rv.batchNote != null) kept.batchNote = rv.batchNote;
+      if (rv && rv.batch != null) kept.batch = rv.batch;
       rv = Object.keys(kept).length ? kept : null;
     }
     const hasReviewState = !!(rv && (rv.state === 'confirmed' || rv.state === 'edited'));
@@ -546,7 +583,7 @@
     }
     const d = display(cell, col, rv, t);
     let cat;
-    const stale = !locked && (scopeStale || depInputsStale(row, col, cell, ctx) || cell.status === 'stale_prompt' || cell.status === 'stale_file' || cell.status === 'stale_playbook' || (!!cell.promptHash && cell.promptHash !== promptHash(col, ctx.tableInstructions)));
+    const stale = !hasReviewState && sourceStale;
     if (hasReviewState) cat = rv.state;
     else if (stale) cat = 'stale';
     else if (reconfirm || needsCheck(cell, col)) cat = 'check';
@@ -555,7 +592,7 @@
     return Object.assign(base, { kind: 'answer', cat, stale, d });
   }
 
-  /** 第一行、第二行、短值、标签。优先级：律师修改 > AI 批量归类 > AI 抽取原值 */
+  /** 第一行、第二行、短值、标签。优先级：律师修改 > AI 批量归类/确认冻结值 > AI 抽取原值 */
   function display(cell, col, rv, t) {
     if (rv && rv.state === 'edited') {
       const hasCustomVal = col.type === 'yesno' && rv.value != null && String(rv.value).trim() !== '' && !rv.short;
@@ -575,6 +612,14 @@
         text: short ? t('panel.v.' + short) : String(rv.batchValue || ''),
         why: String(rv.batchNote || (cell ? reasonText(cell) : '')),
         short, batchEdited: true
+      };
+    }
+    if (rv && rv.state === 'confirmed' && (rv.confirmedValue != null || rv.confirmedShort != null)) {
+      const short = col.type === 'yesno' && rv.confirmedShort ? rv.confirmedShort : null;
+      return {
+        text: short ? t('panel.v.' + short) : String(rv.confirmedValue || ''),
+        why: String(rv.note || (cell ? reasonText(cell) : '')),
+        short
       };
     }
     if (!cell) {
@@ -765,17 +810,23 @@
         depIdsNeeded.forEach((depId) => {
           const depCol = colByIdAll.get(depId);
           const rv = ctx.rv && ctx.rv.get(cellKey(f, depId));
-          if (!rv || rv.state !== 'edited') return;
+          if (!rv) return;
+          const isEdit = rv.state === 'edited';
+          const isBatch = !isEdit && (rv.batchValue != null || rv.batchShort != null);
+          if (!isEdit && !isBatch) return;
           if (!dependencyValues[f]) dependencyValues[f] = {};
           const titleOpt = depCol && depCol.title ? { title: String(depCol.title).slice(0, LIMITS.title) } : {};
-          if (depCol && depCol.type === 'yesno') {
-            dependencyValues[f][depId] = Object.assign(titleOpt, rv.short === 'none'
-              ? { basis: 'silent', text: '', reason: rv.note || '' }
-              : { basis: 'clause', text: rv.short === 'yes' ? 'Yes' : 'No', reason: rv.note || '' });
+          const sv = isEdit ? rv.short : rv.batchShort;
+          const tv = isEdit ? rv.value : rv.batchValue;
+          const nt = isEdit ? (rv.note || '') : (rv.batchNote || '');
+          if (depCol && depCol.type === 'yesno' && sv != null) {
+            dependencyValues[f][depId] = Object.assign(titleOpt, sv === 'none'
+              ? { basis: 'silent', text: '', reason: nt }
+              : { basis: 'clause', text: sv === 'yes' ? 'Yes' : 'No', reason: nt });
           } else {
-            dependencyValues[f][depId] = Object.assign(titleOpt, rv.value && String(rv.value).trim()
-              ? { basis: 'clause', text: String(rv.value).slice(0, 400), reason: String(rv.note || '').slice(0, 400) }
-              : { basis: 'silent', text: '', reason: String(rv.note || '').slice(0, 400) });
+            dependencyValues[f][depId] = Object.assign(titleOpt, tv && String(tv).trim()
+              ? { basis: 'clause', text: String(tv).slice(0, 400), reason: String(nt).slice(0, 400) }
+              : { basis: 'silent', text: '', reason: String(nt).slice(0, 400) });
           }
         });
       });

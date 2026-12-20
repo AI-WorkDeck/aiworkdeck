@@ -621,5 +621,15 @@
   "panel.audit.json": "पूरा ऑडिट लॉग (JSON)",
   "panel.audit.sheet": "ऑडिट लॉग",
   "panel.notify.COMMENT_MENTION": "टिप्पणी में आपका उल्लेख किया गया है",
-  "panel.notify.mention": "परियोजना सदस्य का उल्लेख करें"
+  "panel.notify.mention": "परियोजना सदस्य का उल्लेख करें",
+  "panel.ask.expand": "चौड़ा विस्तार करें",
+  "panel.ask.collapse": "मानक चौड़ाई",
+  "panel.ask.partialCoverage": "{s} / {n} पंक्तियाँ जाँची गईं; {u} पंक्तियाँ अनजाँची ({f} विफल बैच)",
+  "panel.batch.scanSummary": "{i} / {n} संभावित पंक्तियाँ जाँची गईं",
+  "panel.batch.scanWarning": "चेतावनी: {n} में से {f} पंक्तियाँ विफल/अज्ञात, {u} अनजाँची",
+  "panel.batch.filterUnknown": "अतिरिक्त {f} पंक्तियाँ पार्स नहीं हो सकीं (स्थिति अज्ञात; न शामिल न बाहर)",
+  "panel.ask.truncatedCells": "सेल संक्षिप्तीकरण सूचना: संदर्भ सीमा के कारण {c} सेल के लंबे उत्तर, कारण या उद्धरण संक्षिप्त किए गए हैं। पूरा पाठ देखने के लिए उद्धरण पर क्लिक करें।",
+  "panel.batch.nlActiveUnknown": "AI फ़िल्टर: {n} मेल ({u} विफल/अज्ञात)",
+  "panel.batch.filterAppliedUnknown": "फ़िल्टर लागू: {n} मेल ({u} विफल/अज्ञात, इन्हें गैर-मेल नहीं माना गया)",
+  "panel.share.view.stale": "पुराना"
 }

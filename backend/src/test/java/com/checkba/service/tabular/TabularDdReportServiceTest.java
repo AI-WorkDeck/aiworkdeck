@@ -141,6 +141,204 @@ class TabularDdReportServiceTest {
         assertTrue(docXml.contains("CJ-CG-2019-006"));
     }
 
+    @Test
+    void p0_5_p1_1_p1_7_neverLabelsUnreadOrUnflaggedAsNormalSurfacesRedFlagAt35And1999AndStripsInternalAppHints() throws Exception {
+        List<TabularTableSnapshot.ColumnDef> cols = List.of(
+                new TabularTableSnapshot.ColumnDef("q1", "控制权变更", "是否需要同意", "text", 0, ""),
+                new TabularTableSnapshot.ColumnDef("q2", "知识产权风险", "核心专利风险", "text", 1, "")
+        );
+        List<TabularTableSnapshot.RowEntry> rows = new java.util.ArrayList<>();
+        Map<String, TabularTableSnapshot.EffectiveCell> cells = new LinkedHashMap<>();
+        List<TabularTableSnapshot.UnreadableFile> unreadList = new java.util.ArrayList<>();
+
+        // Row 1: Unread scanned PDF carrying raw internal desktop OCR/billing text in failureDetail
+        rows.add(new TabularTableSnapshot.RowEntry(1L, "扫描营业执照.pdf", "证照/扫描营业执照.pdf", "证照", 0, false,
+                "unreadable", 0, "no_text_layer", "无文字层扫描件，请打开 OCR 设置（另行计费）"));
+        unreadList.add(new TabularTableSnapshot.UnreadableFile(1L, "扫描营业执照.pdf", "证照/扫描营业执照.pdf", "证照",
+                "unreadable", "no_text_layer", "无文字层扫描件，请打开 OCR 设置（另行计费）"));
+
+        // Row 2: Unflagged row whose body text explicitly states "交割红旗"
+        rows.add(new TabularTableSnapshot.RowEntry(2L, "专利许可主协议.docx", "知产/专利许可主协议.docx", "知产", 1, false,
+                "read", 100, "", "", List.of(2L, 9002L), "专利许可协议组", 0L));
+        cells.put("2:q1", new TabularTableSnapshot.EffectiveCell(
+                2L, "q1", "无限制", "无限制", "", "clause", "todo", false, false, false, false, false,
+                "none", "", List.of(), List.of(), "", ""));
+        cells.put("2:q2", new TabularTableSnapshot.EffectiveCell(
+                2L, "q2", "构成交割红旗，许可方可单方终止", "构成交割红旗，许可方可单方终止",
+                "补充协议二约定实际控制人变更即触发重大风险。", "clause", "todo", false, false, false, false, false,
+                "none", "",
+                List.of(new TabularTableSnapshot.QuoteRef("第八条 控制权变更视为实质性违约。", "docx", 4, "第八条", 1, 9002L, "专利许可补充协议二.docx")),
+                List.of(), "", ""));
+
+        // Rows 3..36: 34 amber/edited items BEFORE position #35
+        for (int i = 3; i <= 36; i++) {
+            long fid = i;
+            String fn = String.format("合同-%04d.docx", i);
+            rows.add(new TabularTableSnapshot.RowEntry(fid, fn, fn, "", i - 1, false, "read", 100, "", ""));
+            cells.put(fid + ":q1", new TabularTableSnapshot.EffectiveCell(
+                    fid, "q1", "需通知", "需通知", "常规通知义务", "clause", "todo", false, false, false, false, false,
+                    "amber", "需提前通知", List.of(), List.of(), "", ""));
+            cells.put(fid + ":q2", new TabularTableSnapshot.EffectiveCell(
+                    fid, "q2", "未约定", "未约定", "", "silent", "none", false, false, false, false, false,
+                    "none", "", List.of(), List.of(), "", ""));
+        }
+
+        // Row 37 (finding position #35+): Red-flag cell past the old 30-cell cap!
+        rows.add(new TabularTableSnapshot.RowEntry(37L, "第35位红旗合同.docx", "第35位红旗合同.docx", "", 36, false, "read", 100, "", ""));
+        cells.put("37:q1", new TabularTableSnapshot.EffectiveCell(
+                37L, "q1", "禁止控制权变更", "禁止控制权变更", "违反将自动解除", "clause", "confirmed", true, false, true, false, false,
+                "red", "第35位高风险红旗", List.of(), List.of(), "", ""));
+        cells.put("37:q2", new TabularTableSnapshot.EffectiveCell(
+                37L, "q2", "未约定", "未约定", "", "silent", "none", false, false, false, false, false,
+                "none", "", List.of(), List.of(), "", ""));
+
+        // Row 1999: Tail red-flag contract!
+        rows.add(new TabularTableSnapshot.RowEntry(1999L, "第1999行尾部红旗合同.docx", "第1999行尾部红旗合同.docx", "", 1998, false, "read", 100, "", ""));
+        cells.put("1999:q1", new TabularTableSnapshot.EffectiveCell(
+                1999L, "q1", "触发加速到期与巨额违约金", "触发加速到期与巨额违约金", "核心融资协议红旗", "clause", "edited", true, true, false, false, false,
+                "red", "交割前必须豁免", List.of(), List.of(), "", ""));
+        cells.put("1999:q2", new TabularTableSnapshot.EffectiveCell(
+                1999L, "q2", "未约定", "未约定", "", "silent", "none", false, false, false, false, false,
+                "none", "", List.of(), List.of(), "", ""));
+
+        TabularTableSnapshot.CoverageAudit cov = new TabularTableSnapshot.CoverageAudit(
+                rows.size(), rows.size() - 1, 0, 1, 0, 0, 0, rows.size() * 2,
+                1, 1, 0, 2, 34, 0, 2, 34, unreadList);
+        TabularTableSnapshot snap = new TabularTableSnapshot("tabular-review", 1L, "tbl1", "审计回归尽调表", 1L, "2026-12-20T00:00:00Z",
+                cols, rows, cells, Map.of(), Map.of(), cov);
+
+        TabularDdReportService service = new TabularDdReportService(null, null, null, null, null);
+        byte[] bytes = service.buildReportBytes(
+                snap,
+                new TabularDdReportService.ReportOptions("all", "zh-CN", List.of(), "尽调报告", "", false),
+                "");
+
+        String dumpPath = System.getenv("TABULAR_DD_AUDIT_DUMP");
+        if (dumpPath != null && !dumpPath.isBlank()) {
+            Path p = Path.of(dumpPath);
+            if (p.getParent() != null) Files.createDirectories(p.getParent());
+            Files.write(p, bytes);
+        }
+
+        Map<String, String> entries = unzipUtf8(bytes);
+        String docXml = entries.get("word/document.xml");
+
+        // P0-5: NEVER label unread/unflagged rows as "常规" or "Normal"
+        assertFalse(docXml.contains(">常规<"), "Unread/unflagged rows must NEVER be labeled 常规");
+        assertTrue(docXml.contains("未审阅"), "Unread scan must display 未审阅");
+        assertTrue(docXml.contains("未评级") || docXml.contains("待复核（含风险表述）"), "Unflagged rows must be 未评级 or 待复核");
+        assertTrue(docXml.contains("待复核（含风险表述）"), "Unflagged row with red-flag text must be elevated to 待复核");
+
+        // P0-5: Red flags at position #35 AND row #1,999 MUST appear in Section 1 Executive Summary (before Section 2)
+        int sec2Idx = docXml.indexOf("二、核心风险与重点事项分析");
+        assertTrue(sec2Idx > 0);
+        String execSummaryXml = docXml.substring(0, sec2Idx);
+        assertTrue(execSummaryXml.contains("已人工复核"), "Executive summary must prominently disclose lawyer verification ratio");
+        assertTrue(execSummaryXml.contains("第35位红旗合同.docx"), "Red flag past position #30 must appear in Executive Summary");
+        assertTrue(execSummaryXml.contains("第1999行尾部红旗合同.docx"), "Red flag at row #1,999 must appear in Executive Summary");
+
+        // P1-1: File group member filename preserved in quote attribution
+        assertTrue(docXml.contains("《专利许可补充协议二.docx》"), "Word DD report must attribute File Group quote to member filename");
+
+        // P1-7: Orphan table header prevention (<w:keepNext/> inside header cells) & zero internal app/OCR/billing hints
+        assertTrue(docXml.contains("<w:tblHeader/><w:cantSplit/></w:trPr><w:tc>"));
+        assertTrue(docXml.contains("<w:keepNext/>"), "Header cells and pre-table captions must carry keepNext to prevent orphan headers");
+        assertFalse(docXml.contains("打开 OCR 设置"), "Reader-facing Word prose must NOT contain desktop OCR settings instructions");
+        assertFalse(docXml.contains("在设置中开启"), "Reader-facing Word prose must NOT contain app settings hints");
+        assertFalse(docXml.contains("另行计费"), "Reader-facing Word prose must NOT contain internal billing instructions");
+    }
+
+    @Test
+    void p0_5_and_p1_7_round2_partialRowReviewStatusSanitizerPreservesLegalTermsAndNarrativeFactsCarryStatus() throws Exception {
+        // P1-7 narrow sanitizer: MUST preserve legitimate legal/business words while still stripping desktop OCR prompts
+        String legalEn = "The billing dispute creates material exposure. Please open OCR settings to scan images.";
+        String cleanedEn = TabularDdReportService.sanitizeReaderCopy(legalEn, true);
+        assertTrue(cleanedEn.contains("The billing dispute creates material exposure."),
+                "Sanitizer must NOT delete substantive legal sentences containing 'billing': " + cleanedEn);
+        assertFalse(cleanedEn.contains("open OCR settings"), "Sanitizer must strip OCR settings instruction");
+
+        String legalZh = "账户余额不足及计费周期争议构成重大违约风险。请打开 OCR 设置或选择不含扫描件识别（另行计费）。";
+        String cleanedZh = TabularDdReportService.sanitizeReaderCopy(legalZh, false);
+        assertTrue(cleanedZh.contains("账户余额不足及计费周期争议构成重大违约风险"),
+                "Sanitizer must NOT delete substantive Chinese legal sentences containing '余额'/'计费': " + cleanedZh);
+        assertFalse(cleanedZh.contains("打开 OCR 设置"), "Sanitizer must strip Chinese OCR settings hint");
+
+        // P0-5 partial review (1 of 2 topics verified) must NOT label row as fully "已复核" / "Reviewed"
+        List<TabularTableSnapshot.ColumnDef> cols = List.of(
+                new TabularTableSnapshot.ColumnDef("q1", "控制权变更", "是否需同意", "text", 0, "",
+                        List.of(), List.of(), 88L, "ph1", "并购尽调标准_2026.docx", "v2026.1"),
+                new TabularTableSnapshot.ColumnDef("q2", "违约责任", "违约条款", "text", 1, "")
+        );
+        TabularTableSnapshot.RowEntry partialRow = new TabularTableSnapshot.RowEntry(
+                10L, "部分复核合同.docx", "部分复核合同.docx", "", 0, false, "read", 100, "", "");
+        TabularTableSnapshot.RowEntry fullRow = new TabularTableSnapshot.RowEntry(
+                11L, "全部复核合同.docx", "全部复核合同.docx", "", 1, false, "read", 100, "", "");
+
+        Map<String, TabularTableSnapshot.EffectiveCell> cells = new LinkedHashMap<>();
+        // Row 10: q1 confirmed, q2 unverified draft (1/2)
+        cells.put("10:q1", new TabularTableSnapshot.EffectiveCell(10L, "q1", "需书面同意", "需书面同意", "红旗",
+                "clause", "confirmed", true, false, false, true, false, false, false, false,
+                "red", "交割障碍", List.of(), List.of(), "", ""));
+        cells.put("10:q2", new TabularTableSnapshot.EffectiveCell(10L, "q2", "违约金 10%", "违约金 10%", "待核",
+                "clause", "todo", false, false, false, false, false, false, false, false,
+                "amber", "中风险", List.of(), List.of(), "", ""));
+        // Row 11: both q1 and q2 confirmed (2/2)
+        cells.put("11:q1", new TabularTableSnapshot.EffectiveCell(11L, "q1", "无限制", "无限制", "",
+                "clause", "confirmed", true, false, false, true, false, false, false, false,
+                "green", "", List.of(), List.of(), "", ""));
+        cells.put("11:q2", new TabularTableSnapshot.EffectiveCell(11L, "q2", "标准条款", "标准条款", "",
+                "clause", "confirmed", true, false, false, true, false, false, false, false,
+                "green", "", List.of(), List.of(), "", ""));
+
+        TabularTableSnapshot.CoverageAudit cov = new TabularTableSnapshot.CoverageAudit(
+                2, 2, 0, 0, 0, 0, 0, 4, 3, 0, 0, 1, 1, 2, 1, 1, List.of());
+        TabularTableSnapshot snap = new TabularTableSnapshot("tabular-review", 1L, "tbl_p", "复核状态测试", 1L, "2026-12-20T00:00:00Z",
+                cols, List.of(partialRow, fullRow), cells, Map.of(), Map.of(), cov);
+
+        TabularDdReportService service = new TabularDdReportService(null, null, null, null, null);
+        String facts = service.buildExecutiveSummaryFacts(snap, snap.activeRows());
+        assertTrue(facts.contains("verification=LAWYER_CONFIRMED"), "Confirmed finding must carry LAWYER_CONFIRMED status");
+        assertTrue(facts.contains("verification=AI_DRAFT_UNVERIFIED"), "Unverified finding must carry AI_DRAFT_UNVERIFIED status");
+        assertFalse(facts.contains("lower-priority"), "Must never mislabel omitted items as lower-priority");
+
+        TabularDdReportService.ReportOptions opts = new TabularDdReportService.ReportOptions(
+                "all", "zh-CN", List.of(), "", "", false,
+                "买方立场", "收购目标公司 100% 股权", "单笔金额 >= 人民币 500 万元", "2026-12-20");
+        byte[] bytes = service.buildReportBytes(snap, opts, "");
+        String xml = unzipUtf8(bytes).get("word/document.xml");
+        assertTrue(xml.contains("部分复核（1/2）"), "1/2 verified row must display '部分复核（1/2）'");
+        assertTrue(xml.contains("已全部复核"), "2/2 verified row must display '已全部复核'");
+        assertTrue(xml.contains("并购尽调标准_2026.docx"), "Section 2 must display Playbook provenance");
+        assertTrue(xml.contains("v2026.1"), "Section 2 must display Playbook version stamp");
+        assertTrue(xml.contains("买方立场") && xml.contains("2026-12-20"), "Section 1 must render supplied engagement parameters");
+
+        // P0-5 full-list synthesis >120 red flags: item #125 must reach executive digest AND hierarchical narrative input with engagement context
+        List<TabularTableSnapshot.RowEntry> manyRows = new java.util.ArrayList<>(125);
+        Map<String, TabularTableSnapshot.EffectiveCell> manyCells = new LinkedHashMap<>();
+        for (int i = 1; i <= 125; i++) {
+            long fid = 5000L + i;
+            String fname = String.format("RED-%03d.docx", i);
+            manyRows.add(new TabularTableSnapshot.RowEntry(fid, fname, fname, "", i - 1, false, "read", 100, "", ""));
+            manyCells.put(TabularTableSnapshot.cellKey(fid, "q1"), new TabularTableSnapshot.EffectiveCell(
+                    fid, "q1", "重大红旗条款 #" + i, "重大红旗条款 #" + i, "风险 #" + i,
+                    "clause", "confirmed", true, false, false, true, false, false, false, false,
+                    "red", "红旗 #" + i, List.of(), List.of(), "", ""));
+        }
+        TabularTableSnapshot.CoverageAudit manyCov = new TabularTableSnapshot.CoverageAudit(
+                125, 125, 0, 0, 0, 0, 0, 125, 125, 0, 0, 125, 0, 0, 125, 0, List.of());
+        TabularTableSnapshot manySnap = new TabularTableSnapshot("tabular-review", 1L, "tbl_125", "大红旗表", 1L, "2026-12-20T00:00:00Z",
+                List.of(cols.get(0)), manyRows, manyCells, Map.of(), Map.of(), manyCov);
+        byte[] manyBytes = service.buildReportBytes(manySnap, opts, "");
+        String manyXml = unzipUtf8(manyBytes).get("word/document.xml");
+        int sec2Pos = manyXml.indexOf("二、核心风险与重点事项分析");
+        assertTrue(sec2Pos > 0);
+        assertTrue(manyXml.substring(0, sec2Pos).contains("RED-125.docx"),
+                "Executive digest must preserve item #125 past the 100/120 threshold");
+        String allFacts = service.buildExecutiveSummaryFacts(manySnap, manySnap.activeRows(), opts);
+        assertTrue(allFacts.contains("RED-125.docx"), "Executive summary facts must include item #125");
+        assertTrue(allFacts.contains("买方立场"), "Executive summary facts must carry engagement context");
+    }
+
     private static Map<String, String> unzipUtf8(byte[] bytes) throws Exception {
         Map<String, String> out = new LinkedHashMap<>();
         try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(bytes))) {

@@ -7,6 +7,8 @@ import com.checkba.controller.AuthController;
 import com.checkba.controller.tabular.TabularShareAdminController;
 import com.checkba.controller.tabular.TabularSharePublicController;
 import com.checkba.model.entity.ExtractionCell;
+import com.checkba.model.entity.PluginDoc;
+import com.checkba.model.entity.PluginDocEntry;
 import com.checkba.model.entity.Project;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.model.entity.ProjectMember;
@@ -577,5 +579,330 @@ class TabularShareSecurityTest {
         assertEquals(0, updated, "Atomic counter update must not touch a revoked share");
         TabularTableShare afterRevoke = shareRepo.findById(shareId).orElseThrow();
         assertNotNull(afterRevoke.getRevokedAt(), "Revoked timestamp must remain intact");
+    }
+
+    @Test
+    @DisplayName("P0-7 + P0-4 + P1-1: External share projects all 5 cell states consistently and preserves member quote basename without leakage")
+    @SuppressWarnings("unchecked")
+    void p0_7_p0_4_p1_1_shareProjectionConsistentAcrossAll5CellStatesAndPreservesZeroLeakage() throws Exception {
+        // Seed 5 files covering all 5 states:
+        // f1: original AI extraction; f2: lawyer edited; f3: batch reclassified (unconfirmed);
+        // f4: confirmed-after-batch (P0-6 + P0-7); f5: invalidated stale confirmation (promptHash drift, P0-4)
+        ProjectFile f1 = saveProjectFile("01_Folder/Original_AI.docx");
+        ProjectFile f2 = saveProjectFile("01_Folder/Lawyer_Edited.docx");
+        ProjectFile f3 = saveProjectFile("01_Folder/Batch_Reclassified.docx");
+        ProjectFile f4 = saveProjectFile("01_Folder/Confirmed_After_Batch.docx");
+        ProjectFile f5 = saveProjectFile("01_Folder/Stale_Prompt_Confirmed.docx");
+
+        Map<String, Object> created = docService.create("tabular-review", project.getId(), owner.getId(),
+                "Five States Table", "tabular-review.table");
+        String t5 = (String) created.get("id");
+
+        String currentPromptHash = com.checkba.service.ai.extraction.ExtractionColumn.hash(
+                "Classification", "Classify change of control", "text", null, "");
+        String quotesWithMember = JSON.writeValueAsString(List.of(Map.of(
+                "text", "Amended clause requires consent.",
+                "fileId", "888",
+                "fileName", "02_Amendments/SecretFolder/Amendment_1.docx",
+                "locator", Map.of("type", "docx", "page", 3, "fileId", "888", "fileName", "02_Amendments/SecretFolder/Amendment_1.docx")
+        )));
+
+        ExtractionCell c1 = saveExtractionCell(t5, f1.getId(), "cls", "Original AI Value", currentPromptHash, quotesWithMember);
+        saveExtractionCell(t5, f2.getId(), "cls", "Old AI Before Edit", currentPromptHash, "[]");
+        saveExtractionCell(t5, f3.getId(), "cls", "Raw AI Before Batch", currentPromptHash, "[]");
+        ExtractionCell c4 = saveExtractionCell(t5, f4.getId(), "cls", "Raw AI Before Batch Confirm", currentPromptHash, quotesWithMember);
+        ExtractionCell c5 = saveExtractionCell(t5, f5.getId(), "cls", "Old Prompt AI Answer", "outdated_prompt_hash_0000000000", "[]");
+
+        Map<String, Object> entries = new java.util.LinkedHashMap<>();
+        entries.put("col:cls", Map.of("title", "Classification", "prompt", "Classify change of control", "type", "text", "order", 0));
+        entries.put("row:" + f1.getId(), Map.of("pathAtAdd", f1.getName(), "order", 0));
+        entries.put("row:" + f2.getId(), Map.of("pathAtAdd", f2.getName(), "order", 1));
+        entries.put("row:" + f3.getId(), Map.of("pathAtAdd", f3.getName(), "order", 2));
+        entries.put("row:" + f4.getId(), Map.of("pathAtAdd", f4.getName(), "order", 3));
+        entries.put("row:" + f5.getId(), Map.of("pathAtAdd", f5.getName(), "order", 4));
+        entries.put("rv:" + f2.getId() + ":cls", Map.of("state", "edited", "value", "Lawyer Override Value", "note", "TOP_SECRET_LAWYER_NOTE"));
+        entries.put("rv:" + f3.getId() + ":cls", Map.of("batchValue", "Normalized Batch Category", "batchNote", "INTERNAL_BATCH_NOTE"));
+        entries.put("rv:" + f4.getId() + ":cls", Map.of(
+                "state", "confirmed",
+                "aiHash", TabularTableReaderService.answerHash(c4),
+                "aiSeq", c4.getSeq(),
+                "batchValue", "Confirmed Batch Category",
+                "confirmedValue", "Confirmed Batch Category",
+                "confirmedFrom", "batch",
+                "note", "TOP_SECRET_CONFIRM_NOTE"
+        ));
+        entries.put("rv:" + f5.getId() + ":cls", Map.of(
+                "state", "confirmed",
+                "aiHash", TabularTableReaderService.answerHash(c5),
+                "aiSeq", c5.getSeq()
+        ));
+        docService.patch("tabular-review", project.getId(), owner.getId(), t5, entries, List.of(), Map.of());
+
+        // 1. SNAPSHOT share -> includes all 5 rows with exact EffectiveCell values
+        Map<String, Object> snapShare = shareService.createShare("tabular-review", project.getId(), t5, owner.getId(), Map.of(
+                "title", "Five States Snapshot",
+                "selectedColumns", List.of("cls"),
+                "viewMode", "SNAPSHOT",
+                "includeQuotes", true,
+                "expiresInDays", 7
+        ));
+        ResponseEntity<Map<String, Object>> snapResp = publicController.access((String) snapShare.get("token"), Map.of(), reqFrom("198.51.100.31"));
+        assertEquals(200, snapResp.getStatusCode().value());
+        String snapJson = JSON.writeValueAsString(snapResp.getBody());
+        assertFalse(snapJson.contains("TOP_SECRET_LAWYER_NOTE"), "Internal lawyer note must NEVER leak");
+        assertFalse(snapJson.contains("TOP_SECRET_CONFIRM_NOTE"), "Internal confirm note must NEVER leak");
+        assertFalse(snapJson.contains("INTERNAL_BATCH_NOTE"), "Internal batch note must NEVER leak");
+        assertFalse(snapJson.contains("SecretFolder"), "Directory path inside member fileName must be sanitized");
+        assertFalse(snapJson.contains("\"fileId\""), "Internal member fileId must NEVER leak in external share");
+
+        List<Map<String, Object>> snapRows = (List<Map<String, Object>>) ((Map<String, Object>) snapResp.getBody().get("data")).get("rows");
+        assertEquals(5, snapRows.size());
+        Map<String, Map<String, Object>> byDoc = new HashMap<>();
+        for (Map<String, Object> r : snapRows) {
+            byDoc.put((String) r.get("documentName"), (Map<String, Object>) ((Map<String, Object>) r.get("cells")).get("cls"));
+        }
+        assertEquals("Original AI Value", byDoc.get("Original_AI.docx").get("value"));
+        assertEquals("ai_draft", byDoc.get("Original_AI.docx").get("status"));
+        assertEquals("Lawyer Override Value", byDoc.get("Lawyer_Edited.docx").get("value"));
+        assertEquals("verified", byDoc.get("Lawyer_Edited.docx").get("status"));
+        assertEquals("Normalized Batch Category", byDoc.get("Batch_Reclassified.docx").get("value"),
+                "External share MUST project batchValue instead of stale raw extraction (P0-7)");
+        assertEquals("ai_draft", byDoc.get("Batch_Reclassified.docx").get("status"));
+        assertEquals("Confirmed Batch Category", byDoc.get("Confirmed_After_Batch.docx").get("value"),
+                "External share MUST project confirmed-after-batch value (P0-6 + P0-7)");
+        assertEquals("verified", byDoc.get("Confirmed_After_Batch.docx").get("status"));
+        assertEquals("stale", byDoc.get("Stale_Prompt_Confirmed.docx").get("status"),
+                "Stale prompt confirmation MUST expose status='stale' rather than verified or generic ai_draft (P0-4 + P0-7)");
+        assertEquals(Boolean.TRUE, byDoc.get("Stale_Prompt_Confirmed.docx").get("stale"));
+
+        // P1-1: Sanitized sourceFile basename on quote
+        List<Map<String, Object>> quotes = (List<Map<String, Object>>) byDoc.get("Confirmed_After_Batch.docx").get("quotes");
+        assertNotNull(quotes);
+        assertEquals("Amendment_1.docx", quotes.get(0).get("sourceFile"));
+        assertEquals(3, quotes.get(0).get("page"));
+
+        // 2. LIVE_APPROVED_ONLY share -> ONLY f2 (edited) and f4 (confirmed-after-batch); excludes f1, f3 (unconfirmed batch), f5 (stale prompt!)
+        Map<String, Object> liveShare = shareService.createShare("tabular-review", project.getId(), t5, owner.getId(), Map.of(
+                "title", "Five States Live Approved",
+                "selectedColumns", List.of("cls"),
+                "viewMode", "LIVE_APPROVED_ONLY",
+                "includeQuotes", false,
+                "expiresInDays", 7
+        ));
+        ResponseEntity<Map<String, Object>> liveResp = publicController.access((String) liveShare.get("token"), Map.of(), reqFrom("198.51.100.32"));
+        assertEquals(200, liveResp.getStatusCode().value());
+        List<Map<String, Object>> liveRows = (List<Map<String, Object>>) ((Map<String, Object>) liveResp.getBody().get("data")).get("rows");
+        assertEquals(2, liveRows.size(), "LIVE_APPROVED_ONLY must include ONLY lawyer-edited and validly-confirmed cells");
+        java.util.Set<String> liveNames = new java.util.HashSet<>();
+        for (Map<String, Object> r : liveRows) liveNames.add((String) r.get("documentName"));
+        assertEquals(java.util.Set.of("Lawyer_Edited.docx", "Confirmed_After_Batch.docx"), liveNames);
+    }
+
+    @Test
+    @DisplayName("P1-9: TabularShareService paginates beyond 20,000 entries and never drops tail human edits")
+    @SuppressWarnings("unchecked")
+    void p1_9_shareLoadsOver20000EntriesViaPaginationWithoutDroppingTailHumanEdit() throws Exception {
+        // Synthetic 21,500 entries returned across 11 pages of 2,000 entries each -> tail edit sits at entry #21,499!
+        PluginDocEntryRepository pagedRepo = mock(PluginDocEntryRepository.class);
+        PluginDocService mockDocService = mock(PluginDocService.class);
+        ExtractionCellRepository mockCells = mock(ExtractionCellRepository.class);
+        ProjectFileRepository mockFiles = mock(ProjectFileRepository.class);
+
+        PluginDoc doc = new PluginDoc();
+        doc.setId("tbl_big");
+        doc.setPluginId("tabular-review");
+        doc.setProjectId(project.getId());
+        doc.setKind(TabularTableSnapshot.TABLE_KIND);
+        doc.setName("Huge 21k Entry Table");
+        doc.setVersion(1L);
+        when(mockDocService.require("tabular-review", project.getId(), "tbl_big")).thenReturn(doc);
+
+        ProjectFile tailFile = new ProjectFile();
+        tailFile.setId(99_999L);
+        tailFile.setProjectId(project.getId());
+        tailFile.setName("Tail_Contract_21499.docx");
+        tailFile.setIsDeleted(false);
+        when(mockFiles.findByProjectId(project.getId())).thenReturn(List.of(tailFile));
+        when(mockCells.findByPluginIdAndProjectIdAndTableRef("tabular-review", project.getId(), "tbl_big")).thenReturn(List.of());
+
+        List<PluginDocEntry> syntheticEntries = new java.util.ArrayList<>(21_500);
+        PluginDocEntry colEntry = new PluginDocEntry();
+        colEntry.setDocId("tbl_big");
+        colEntry.setEntryKey("col:c1");
+        colEntry.setEntryValue("{\"title\":\"Summary\",\"prompt\":\"Summarize\",\"type\":\"text\",\"order\":0}");
+        syntheticEntries.add(colEntry);
+
+        PluginDocEntry rowEntry = new PluginDocEntry();
+        rowEntry.setDocId("tbl_big");
+        rowEntry.setEntryKey("row:99999");
+        rowEntry.setEntryValue("{\"pathAtAdd\":\"Tail_Contract_21499.docx\",\"order\":0}");
+        syntheticEntries.add(rowEntry);
+
+        for (int i = 0; i < 21_497; i++) {
+            PluginDocEntry filler = new PluginDocEntry();
+            filler.setDocId("tbl_big");
+            filler.setEntryKey(String.format("rv:%05d:c1", i + 1));
+            filler.setEntryValue("{\"flag\":\"none\"}");
+            syntheticEntries.add(filler);
+        }
+        PluginDocEntry tailEdit = new PluginDocEntry();
+        tailEdit.setDocId("tbl_big");
+        tailEdit.setEntryKey("rv:99999:c1");
+        tailEdit.setEntryValue("{\"state\":\"edited\",\"value\":\"Tail Lawyer Verdict Past 20k\"}");
+        syntheticEntries.add(tailEdit);
+        syntheticEntries.sort(java.util.Comparator.comparing(PluginDocEntry::getEntryKey));
+
+        when(pagedRepo.page(org.mockito.ArgumentMatchers.eq("tbl_big"), anyString(), anyString(), org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(inv -> {
+                    String after = inv.getArgument(1);
+                    org.springframework.data.domain.Pageable pg = inv.getArgument(3);
+                    List<PluginDocEntry> slice = new java.util.ArrayList<>();
+                    for (PluginDocEntry e : syntheticEntries) {
+                        if (e.getEntryKey().compareTo(after) > 0) {
+                            slice.add(e);
+                            if (slice.size() >= pg.getPageSize()) break;
+                        }
+                    }
+                    return slice;
+                });
+
+        TabularShareService pagedShareService = new TabularShareService(
+                shareRepo, mockDocService, pagedRepo, mockCells, mockFiles, collabService, rateLimiter);
+
+        Map<String, Object> created = pagedShareService.createShare("tabular-review", project.getId(), "tbl_big", owner.getId(), Map.of(
+                "title", "21k Paginated Share",
+                "selectedColumns", List.of("c1"),
+                "viewMode", "SNAPSHOT",
+                "expiresInDays", 7
+        ));
+        Map<String, Object> accessed = pagedShareService.accessPublicShare((String) created.get("token"), null, "198.51.100.33");
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) accessed.get("rows");
+        assertEquals(1, rows.size());
+        Map<String, Object> c1 = (Map<String, Object>) ((Map<String, Object>) rows.get(0).get("cells")).get("c1");
+        assertNotNull(c1, "Tail human edit past 20,000 entries must NOT be dropped");
+        assertEquals("Tail Lawyer Verdict Past 20k", c1.get("value"));
+        assertEquals("verified", c1.get("status"));
+    }
+
+    @Test
+    @DisplayName("P0-7 Round 2: External share aligns unverified/conflicting yesno -> check, projects value.choice, and exposes stale status")
+    @SuppressWarnings("unchecked")
+    void p0_7_round2_yesnoVerificationChoiceAndStaleProjectionParity() throws Exception {
+        String tbl = (String) docService.create("tabular-review", project.getId(), owner.getId(), "Parity Table", "tabular-review.table").get("id");
+        ProjectFile pf = saveProjectFile("Parity_Contract.docx");
+
+        Map<String, Object> entries = new java.util.LinkedHashMap<>();
+        entries.put("col:yn_unver", Map.of("title", "Unverified YesNo", "prompt", "Yes?", "type", "yesno", "order", 0));
+        entries.put("col:yn_conflict", Map.of("title", "Conflicting YesNo", "prompt", "Yes?", "type", "yesno", "order", 1));
+        entries.put("col:ch_col", Map.of("title", "Tier Choice", "prompt", "Pick tier", "type", "choice", "order", 2, "choices", List.of("Tier A", "Tier B")));
+        entries.put("col:stale_col", Map.of("title", "Stale Topic", "prompt", "Updated prompt?", "type", "text", "order", 3));
+        entries.put("row:" + pf.getId(), Map.of("pathAtAdd", "Parity_Contract.docx", "order", 0));
+        docService.patch("tabular-review", project.getId(), owner.getId(), tbl, entries, null, null);
+
+        // 1. Unverified yesno (bool=true, verified=false) -> MUST emit "check" (matching grid & reader), NOT "yes"
+        ExtractionCell cUnver = new ExtractionCell();
+        cUnver.setPluginId("tabular-review");
+        cUnver.setProjectId(project.getId());
+        cUnver.setTableRef(tbl);
+        cUnver.setFileId(pf.getId());
+        cUnver.setColumnId("yn_unver");
+        cUnver.setStatus(ExtractionCell.DONE);
+        cUnver.setBasis("clause");
+        cUnver.setVerified(false);
+        cUnver.setValueJson("{\"type\":\"yesno\",\"bool\":true,\"reason\":\"Unverified inference\"}");
+        cUnver.setSeq(1L);
+        cUnver.setUpdatedAt(LocalDateTime.now());
+        extractionCells.save(cUnver);
+
+        // 2. Conflicting yesno (bool=true, verified=true, conflict.kind=contradiction) -> MUST emit "check"
+        ExtractionCell cConflict = new ExtractionCell();
+        cConflict.setPluginId("tabular-review");
+        cConflict.setProjectId(project.getId());
+        cConflict.setTableRef(tbl);
+        cConflict.setFileId(pf.getId());
+        cConflict.setColumnId("yn_conflict");
+        cConflict.setStatus(ExtractionCell.DONE);
+        cConflict.setBasis("clause");
+        cConflict.setVerified(true);
+        cConflict.setValueJson("{\"type\":\"yesno\",\"bool\":true,\"reason\":\"Conflicting clauses\"}");
+        cConflict.setConflictJson("{\"kind\":\"contradiction\",\"note\":\"Clause 3 vs Clause 9\"}");
+        cConflict.setSeq(1L);
+        cConflict.setUpdatedAt(LocalDateTime.now());
+        extractionCells.save(cConflict);
+
+        // 3. Choice column using value.choice (no value.text) -> MUST emit "Tier A"
+        ExtractionCell cChoice = new ExtractionCell();
+        cChoice.setPluginId("tabular-review");
+        cChoice.setProjectId(project.getId());
+        cChoice.setTableRef(tbl);
+        cChoice.setFileId(pf.getId());
+        cChoice.setColumnId("ch_col");
+        cChoice.setStatus(ExtractionCell.DONE);
+        cChoice.setBasis("clause");
+        cChoice.setVerified(true);
+        cChoice.setValueJson("{\"type\":\"choice\",\"choice\":\"Tier A\",\"reason\":\"Matched tier A\"}");
+        cChoice.setSeq(1L);
+        cChoice.setUpdatedAt(LocalDateTime.now());
+        extractionCells.save(cChoice);
+
+        // 4. Stale cell (old promptHash != current column promptHash) -> MUST emit status="stale" and stale=true
+        ExtractionCell cStale = saveExtractionCell(tbl, pf.getId(), "stale_col", "Old Stale Answer", "stale_old_hash", "[]");
+        assertNotNull(cStale);
+
+        Map<String, Object> created = shareService.createShare("tabular-review", project.getId(), tbl, owner.getId(), Map.of(
+                "title", "Parity Snapshot",
+                "selectedColumns", List.of("yn_unver", "yn_conflict", "ch_col", "stale_col"),
+                "viewMode", "SNAPSHOT",
+                "expiresInDays", 7
+        ));
+        Map<String, Object> accessed = shareService.accessPublicShare((String) created.get("token"), null, "198.51.100.44");
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) accessed.get("rows");
+        assertEquals(1, rows.size());
+        Map<String, Object> cells = (Map<String, Object>) rows.get(0).get("cells");
+
+        Map<String, Object> ynUnver = (Map<String, Object>) cells.get("yn_unver");
+        assertEquals("check", ynUnver.get("short"), "Unverified yesno must project as 'check' to match grid");
+        assertEquals("check", ynUnver.get("value"));
+
+        Map<String, Object> ynConflict = (Map<String, Object>) cells.get("yn_conflict");
+        assertEquals("check", ynConflict.get("short"), "Conflicting yesno must project as 'check' to match grid");
+
+        Map<String, Object> ch = (Map<String, Object>) cells.get("ch_col");
+        assertEquals("Tier A", ch.get("value"), "Ordinary choice column must project value.choice");
+
+        Map<String, Object> stale = (Map<String, Object>) cells.get("stale_col");
+        assertEquals("stale", stale.get("status"), "Stale cell in snapshot share must expose status='stale'");
+        assertEquals(Boolean.TRUE, stale.get("stale"), "Stale cell in snapshot share must expose stale=true");
+    }
+
+    private ProjectFile saveProjectFile(String name) {
+        ProjectFile pf = new ProjectFile();
+        pf.setProjectId(project.getId());
+        pf.setName(name);
+        pf.setFilePath("/tmp/test/" + name);
+        pf.setIsFolder(false);
+        pf.setSortOrder(0);
+        pf.setUserId(owner.getId());
+        pf.setIsDeleted(false);
+        return projectFiles.save(pf);
+    }
+
+    private ExtractionCell saveExtractionCell(String tableRef, Long fileId, String colId, String text,
+                                              String promptHash, String quotesJson) {
+        ExtractionCell ec = new ExtractionCell();
+        ec.setPluginId("tabular-review");
+        ec.setProjectId(project.getId());
+        ec.setTableRef(tableRef);
+        ec.setFileId(fileId);
+        ec.setColumnId(colId);
+        ec.setStatus(ExtractionCell.DONE);
+        ec.setBasis("clause");
+        ec.setVerified(true);
+        ec.setValueJson("{\"type\":\"text\",\"text\":\"" + text + "\",\"reason\":\"AI clause reason\"}");
+        ec.setPromptHash(promptHash);
+        ec.setQuotesJson(quotesJson);
+        ec.setSeq(1L);
+        ec.setUpdatedAt(LocalDateTime.now());
+        return extractionCells.save(ec);
     }
 }

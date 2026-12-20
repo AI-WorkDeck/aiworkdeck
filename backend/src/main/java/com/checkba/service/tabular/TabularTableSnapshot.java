@@ -9,9 +9,10 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 一张表格审阅表在服务端的只读快照（dev-board#2557）。
- * 合并了插件文档（列定义、行清单、律师确认/修改与风险旗标 {@code rv:*}）与宿主抽取结果（{@code extraction_cell}），
- * 供整表追问、自然语言批量整理与一键 Word 尽调报告共用。
+ * 一张表格审阅表在服务端的只读快照（dev-board#2557, #2572）。
+ * 合并了插件文档（列定义、行清单、文件组范围、律师确认/修改、显式锁定与风险旗标 {@code rv:*}）
+ * 与宿主抽取结果（{@code extraction_cell}），统一计算实时过期（stale_file / stale_prompt /
+ * scopeSeq / 依赖列变更）与有效确认语义，供整表追问、自然语言批量整理、Word 尽调报告与对外只读分享共用。
  */
 public record TabularTableSnapshot(
         String pluginId,
@@ -47,8 +48,23 @@ public record TabularTableSnapshot(
             String prompt,
             String type,
             int order,
-            String guidance
-    ) {}
+            String guidance,
+            List<String> choices,
+            List<String> dependsOnColumnIds,
+            Long playbookFileId,
+            String promptHash,
+            String playbookFileName,
+            String playbookStamp
+    ) {
+        public ColumnDef(String id, String title, String prompt, String type, int order, String guidance) {
+            this(id, title, prompt, type, order, guidance, List.of(), List.of(), null, "", "", "");
+        }
+
+        public ColumnDef(String id, String title, String prompt, String type, int order, String guidance,
+                         List<String> choices, List<String> dependsOnColumnIds, Long playbookFileId, String promptHash) {
+            this(id, title, prompt, type, order, guidance, choices, dependsOnColumnIds, playbookFileId, promptHash, "", "");
+        }
+    }
 
     public record RowEntry(
             long fileId,
@@ -61,10 +77,23 @@ public record TabularTableSnapshot(
             String fileStatus,
             int readPercent,
             String failureClass,
-            String failureDetail
+            String failureDetail,
+            List<Long> groupFileIds,
+            String groupName,
+            long scopeSeq
     ) {
+        public RowEntry(long fileId, String fileName, String filePath, String folder, int order, boolean off,
+                        String fileStatus, int readPercent, String failureClass, String failureDetail) {
+            this(fileId, fileName, filePath, folder, order, off, fileStatus, readPercent, failureClass, failureDetail,
+                    List.of(fileId), "", 0L);
+        }
+
         public boolean isUnreadableOrFailed() {
             return "unreadable".equals(fileStatus) || "failed".equals(fileStatus) || "missing".equals(fileStatus);
+        }
+
+        public boolean isGroup() {
+            return groupFileIds != null && groupFileIds.size() > 1;
         }
     }
 
@@ -75,17 +104,35 @@ public record TabularTableSnapshot(
             String clauseLabel,
             Integer occurrence,
             String cellAddress,
-            String formula
+            String formula,
+            Long fileId,
+            String fileName,
+            String sourceVersion
     ) {
         public QuoteRef(String text, String locatorType, Integer page, String clauseLabel, Integer occurrence) {
-            this(text, locatorType, page, clauseLabel, occurrence, null, null);
+            this(text, locatorType, page, clauseLabel, occurrence, null, null, null, null, null);
+        }
+
+        public QuoteRef(String text, String locatorType, Integer page, String clauseLabel, Integer occurrence,
+                        String cellAddress, String formula) {
+            this(text, locatorType, page, clauseLabel, occurrence, cellAddress, formula, null, null, null);
+        }
+
+        public QuoteRef(String text, String locatorType, Integer page, String clauseLabel, Integer occurrence,
+                        Long fileId, String fileName) {
+            this(text, locatorType, page, clauseLabel, occurrence, null, null, fileId, fileName, null);
+        }
+
+        public QuoteRef(String text, String locatorType, Integer page, String clauseLabel, Integer occurrence,
+                        Long fileId, String fileName, String sourceVersion) {
+            this(text, locatorType, page, clauseLabel, occurrence, null, null, fileId, fileName, sourceVersion);
         }
     }
 
     public record EffectiveCell(
             long fileId,
             String colId,
-            /** 展示值（优先级：律师修改 > AI 批量归类 > AI 抽取原值）。 */
+            /** 展示值（优先级：律师修改 > AI 批量归类/确认冻结值 > AI 抽取原值）。 */
             String effectiveValue,
             /** 原始 AI 抽取答案（供对比与审计）。 */
             String aiOriginalValue,
@@ -95,10 +142,13 @@ public record TabularTableSnapshot(
             /** confirmed | edited | check | todo | none | stale | pending | nores */
             String reviewCategory,
             boolean locked,
+            boolean explicitLocked,
             boolean lawyerEdited,
             boolean lawyerConfirmed,
             boolean batchEdited,
             boolean needsCheck,
+            boolean stale,
+            boolean reconfirm,
             /** red | amber | green | none */
             String flag,
             String flagReason,
@@ -107,6 +157,17 @@ public record TabularTableSnapshot(
             String failureClass,
             String failureDetail
     ) {
+        public EffectiveCell(long fileId, String colId, String effectiveValue, String aiOriginalValue, String reason,
+                             String basis, String reviewCategory, boolean locked, boolean lawyerEdited,
+                             boolean lawyerConfirmed, boolean batchEdited, boolean needsCheck,
+                             String flag, String flagReason, List<QuoteRef> quotes,
+                             List<QuoteRef> amendedOldQuotes, String failureClass, String failureDetail) {
+            this(fileId, colId, effectiveValue, aiOriginalValue, reason, basis, reviewCategory,
+                    locked, false, lawyerEdited, lawyerConfirmed, batchEdited, needsCheck,
+                    "stale".equals(reviewCategory), false,
+                    flag, flagReason, quotes, amendedOldQuotes, failureClass, failureDetail);
+        }
+
         public boolean hasRiskFlag() {
             return "red".equals(flag) || "amber".equals(flag) || "green".equals(flag);
         }

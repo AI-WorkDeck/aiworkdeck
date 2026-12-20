@@ -153,6 +153,7 @@ table.sv-table { border-collapse: separate; border-spacing: 0; width: max-conten
 .sv-reason { margin-top: 3px; font-size: 11.5px; color: var(--awd-text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .sv-pill { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: var(--awd-radius-sm); font-size: 10.5px; font-weight: 600; }
 .sv-pill.verified { background: var(--awd-accent-soft); color: var(--awd-accent-text); }
+.sv-pill.stale { background: var(--awd-warning-soft); color: var(--awd-warning-text); }
 .sv-pill.draft { background: var(--awd-surface-2); color: var(--awd-text-2); }
 
 /* Quote drawer */

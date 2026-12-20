@@ -621,5 +621,15 @@
   "panel.audit.json": "Log audit lengkap (JSON)",
   "panel.audit.sheet": "Log audit",
   "panel.notify.COMMENT_MENTION": "Anda disebut dalam komentar",
-  "panel.notify.mention": "Sebut anggota proyek"
+  "panel.notify.mention": "Sebut anggota proyek",
+  "panel.ask.expand": "Perlebar panel",
+  "panel.ask.collapse": "Lebar standar",
+  "panel.ask.partialCoverage": "Memeriksa {s} / {n} baris; {u} baris belum diperiksa ({f} batch gagal)",
+  "panel.batch.scanSummary": "Memeriksa {i} / {n} baris kandidat",
+  "panel.batch.scanWarning": "Peringatan: {f} baris gagal/tidak diketahui, {u} belum diperiksa dari {n} kandidat",
+  "panel.batch.filterUnknown": "{f} baris tambahan gagal diurai (status tidak diketahui; tidak dianggap cocok maupun tidak cocok)",
+  "panel.ask.truncatedCells": "Catatan pemotongan sel: Jawaban, alasan, atau kutipan panjang pada {c} sel dipersingkat agar sesuai batas konteks. Klik sitasi untuk memeriksa teks lengkap.",
+  "panel.batch.nlActiveUnknown": "Filter AI: {n} cocok ({u} gagal/tidak diketahui)",
+  "panel.batch.filterAppliedUnknown": "Filter diterapkan: {n} cocok ({u} gagal/tidak diketahui, tidak dianggap tidak cocok)",
+  "panel.share.view.stale": "Usang"
 }

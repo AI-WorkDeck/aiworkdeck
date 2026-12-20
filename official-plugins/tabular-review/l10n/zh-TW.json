@@ -621,5 +621,15 @@
   "panel.audit.json": "完整稽核記錄（JSON）",
   "panel.audit.sheet": "稽核記錄",
   "panel.notify.COMMENT_MENTION": "有人在留言中提及你",
-  "panel.notify.mention": "提及專案成員"
+  "panel.notify.mention": "提及專案成員",
+  "panel.ask.expand": "寬螢幕展開",
+  "panel.ask.collapse": "恢復側欄寬度",
+  "panel.ask.partialCoverage": "已涵蓋 {s} / {n} 列，未涵蓋 {u} 列（失敗批次 {f} 個）",
+  "panel.batch.scanSummary": "已檢查 {i} / {n} 列候選",
+  "panel.batch.scanWarning": "注意：{f} 列解析失敗／狀態未知，{u} 列未檢查（共 {n} 列候選）",
+  "panel.batch.filterUnknown": "另有 {f} 列因解析失敗而狀態未知（未歸入符合或不符合）",
+  "panel.ask.truncatedCells": "長文本截斷提示：有 {c} 個儲存格內容較長，問答上下文已做摘要截斷，如需核驗完整原文請點擊對應引用。",
+  "panel.batch.nlActiveUnknown": "AI 篩選：{n} 份符合（另有 {u} 份評估失敗/未知）",
+  "panel.batch.filterAppliedUnknown": "已套用篩選，目前顯示 {n} 份符合檔案（另有 {u} 份評估失敗/未知，未計入符合）",
+  "panel.share.view.stale": "待重跑"
 }

@@ -58,7 +58,7 @@ svg.i.sm { width: 14px; height: 14px; }
 .tr-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tr-name:hover { background: var(--awd-surface-2, #E8EFEA); }
 .inp.rename { max-width: 260px; height: 30px; min-height: 30px; }
-.tr-run { font-size: 12px; color: var(--awd-text-2, #465250); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; display: inline-flex; align-items: center; gap: 6px; }
+.tr-run { flex: 1 1 120px; font-size: 11.5px; color: var(--awd-text-3, #5C6763); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; display: inline-flex; align-items: center; gap: 6px; }
 .tr-run > span { overflow: hidden; text-overflow: ellipsis; }
 .tr-run .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--awd-accent, #1E4D45); flex: none; }
 .tr-run.busy .dot { animation: pulse 1.2s ease-in-out infinite; }
@@ -180,6 +180,7 @@ td.sel .cell { box-shadow: inset 0 0 0 2px var(--awd-accent, #1E4D45); backgroun
 .chip.rf-amber b { color: var(--awd-warning-text, #8A6320); }
 .chip.rf-green b { color: var(--awd-accent-text, #1E4D45); }
 .nl-pill { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding-inline: 8px 4px; border-radius: var(--awd-radius-sm, 4px); background: var(--awd-accent-soft, #E3EDE9); color: var(--awd-accent-text, #1E4D45); font-size: 12px; max-width: 240px; }
+.nl-pill.warn { background: var(--awd-warning-soft, #F8F1E2); color: var(--awd-warning-text, #8A6320); max-width: 340px; }
 .nl-pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nl-pill button { border: 0; background: transparent; color: inherit; cursor: pointer; display: grid; place-items: center; padding: 2px; border-radius: 3px; }
 .nl-pill button:hover { background: var(--awd-surface-3, #DAE4DE); }
@@ -208,15 +209,17 @@ td.sel .cell { box-shadow: inset 0 0 0 2px var(--awd-accent, #1E4D45); backgroun
 .ask-h { font-size: 13px; font-weight: 600; color: var(--awd-text, #0B1F1C); margin-top: 4px; line-height: 1.45; }
 .ask-hr { border: 0; border-top: 1px solid var(--awd-border-subtle, #E3EAE6); margin: 4px 0; }
 .ask-tbl-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--awd-border-subtle, #E3EAE6); border-radius: var(--awd-radius-md, 6px); background: var(--awd-surface, #F9FBFA); }
-.ask-tbl { width: 100%; border-collapse: collapse; font-size: 12px; line-height: 1.5; }
-.ask-tbl th, .ask-tbl td { padding: 6px 8px; text-align: start; vertical-align: top; border-bottom: 1px solid var(--awd-border-subtle, #E3EAE6); overflow-wrap: anywhere; word-break: break-word; }
-.ask-tbl td { min-width: 72px; }
+.ask-tbl { width: 100%; border-collapse: collapse; font-size: 12px; line-height: 1.55; }
+.ask-tbl th, .ask-tbl td { padding: 7px 10px; text-align: start; vertical-align: top; border-bottom: 1px solid var(--awd-border-subtle, #E3EAE6); overflow-wrap: break-word; word-break: normal; }
+.ask-tbl td { min-width: 96px; }
 .ask-tbl th { font-weight: 600; color: var(--awd-text-2, #465250); background: var(--awd-surface-2, #E8EFEA); white-space: nowrap; }
 .ask-tbl tbody tr:last-child td { border-bottom: 0; }
-.ask-tbl .cite-pill { max-width: 100%; white-space: normal; text-align: start; margin-top: 2px; }
+.ask-tbl .cite-pill { max-width: 180px; margin-top: 2px; }
 .ask-code { font-family: var(--awd-font-mono, ui-monospace, SFMono-Regular, monospace); font-size: 11.5px; padding: 0 4px; border-radius: 3px; background: var(--awd-surface-2, #E8EFEA); color: var(--awd-text, #0B1F1C); }
 .ask-cov { font-size: 11.5px; color: var(--awd-text-3, #5C6763); }
-.cite-pill { display: inline-flex; align-items: center; padding: 0 6px; margin-inline: 2px; border-radius: var(--awd-radius-sm, 4px); border: 1px solid var(--awd-border, #D2DDD7); background: var(--awd-accent-soft, #E3EDE9); color: var(--awd-accent-text, #1E4D45); font-size: 11.5px; line-height: 1.55; cursor: pointer; vertical-align: baseline; }
+.ask-warn, .batch-warn { margin-block: 2px; font-size: 12px; line-height: 1.5; }
+.ask-wide-btn { flex: none; margin-inline-start: 4px; }
+.cite-pill { display: inline-flex; align-items: center; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; margin-inline: 2px; border-radius: var(--awd-radius-sm, 4px); border: 1px solid var(--awd-border, #D2DDD7); background: var(--awd-accent-soft, #E3EDE9); color: var(--awd-accent-text, #1E4D45); font-size: 11.5px; line-height: 1.55; cursor: pointer; vertical-align: baseline; }
 .cite-pill:hover { border-color: var(--awd-accent, #1E4D45); background: var(--awd-surface-2, #E8EFEA); }
 .batch-box { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--awd-border-subtle, #E3EAE6); display: flex; flex-direction: column; gap: 8px; }
 .batch-stat { font-size: 12.5px; font-weight: 600; color: var(--awd-text, #0B1F1C); }
@@ -254,7 +257,12 @@ td.rowmsg .rm > span.rm-hint, td.rowmsg.err .rm > span.rm-hint { color: var(--aw
 .g-empty p { margin: 0; max-width: 440px; font-size: 12.5px; }
 
 /* E. 右侧栏 */
-.side { position: relative; flex: none; width: min(var(--side-w, 400px), 48cqw); min-width: min(340px, 48cqw); border-inline-start: 1px solid var(--awd-border, #D2DDD7); background: var(--awd-surface, #F9FBFA); display: flex; flex-direction: column; min-height: 0; animation: sideIn var(--awd-motion-base, 220ms) cubic-bezier(.2,.8,.2,1); }
+.side { position: relative; flex: none; width: min(var(--side-w, 400px), 48cqw); min-width: min(340px, 48cqw); border-inline-start: 1px solid var(--awd-border, #D2DDD7); background: var(--awd-surface, #F9FBFA); display: flex; flex-direction: column; min-height: 0; animation: sideIn var(--awd-motion-base, 220ms) cubic-bezier(.2,.8,.2,1); transition: width var(--awd-motion-fast, 140ms) ease; }
+.side.side-wide { width: min(760px, 78cqw); min-width: min(520px, 78cqw); }
+@container tr (max-width: 680px) {
+  .side.side-wide { position: absolute; inset: 0; width: 100%; min-width: 100%; z-index: 20; border-inline-start: 0; }
+}
+.tr-body { position: relative; }
 .side.still { animation: none; }
 .side { container: side / inline-size; }
 .side-foot .btn { flex-shrink: 0; }
