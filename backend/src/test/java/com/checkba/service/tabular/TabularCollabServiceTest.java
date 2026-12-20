@@ -376,9 +376,13 @@ class TabularCollabServiceTest {
     @SuppressWarnings("unchecked")
     void auditExportBeyond500RetainsFullValuesAndArchiveActor() throws Exception {
         String text = "完整合同值,\"\n".repeat(7000);
-        for (int i = 0; i < 1001; i++) collabService.recordCellAudit("tabular-review", project.getId(), tableId, owner.getId(),
-                301L, "coc", TabularAuditEvent.LAWYER_EDITED, i == 0 ? text : "old", "=SUM(1,2)",
-                Map.of("sourceVersion", "source-sha256", "batchId", "batch-1"));
+        String longValueEventId = null;
+        for (int i = 0; i < 1001; i++) {
+            var result = collabService.recordCellAudit("tabular-review", project.getId(), tableId, owner.getId(),
+                    301L, "coc", TabularAuditEvent.LAWYER_EDITED, i == 0 ? text : "old", "=SUM(1,2)",
+                    Map.of("sourceVersion", "source-sha256", "batchId", "batch-1"));
+            if (i == 0) longValueEventId = (String) ((Map<String, Object>) result.get("event")).get("id");
+        }
         var exports = new TabularAuditExportService(auditEvents, notificationGate(), new com.fasterxml.jackson.databind.ObjectMapper());
         Set<String> ids = new java.util.HashSet<>(); String after = null;
         do {
@@ -391,9 +395,12 @@ class TabularCollabServiceTest {
         exports.write("tabular-review", project.getId(), owner.getId(), tableId, "json", output);
         var parsed = new com.fasterxml.jackson.databind.ObjectMapper().readTree(output.toByteArray());
         assertEquals(1001, parsed.size());
-        assertEquals(text, parsed.get(1000).get("oldValue").asText());
-        assertEquals("source-sha256", parsed.get(1000).get("sourceVersion").asText());
-        assertEquals("batch-1", parsed.get(1000).get("batchId").asText());
+        com.fasterxml.jackson.databind.JsonNode longValueEvent = null;
+        for (var event : parsed) if (event.get("id").asText().equals(longValueEventId)) longValueEvent = event;
+        assertNotNull(longValueEvent);
+        assertEquals(text, longValueEvent.get("oldValue").asText());
+        assertEquals("source-sha256", longValueEvent.get("sourceVersion").asText());
+        assertEquals("batch-1", longValueEvent.get("batchId").asText());
         output.reset(); exports.write("tabular-review", project.getId(), owner.getId(), tableId, "csv", output);
         assertTrue(output.toString(java.nio.charset.StandardCharsets.UTF_8).contains("\"'=SUM(1,2)\""));
         docService.delete("tabular-review", project.getId(), tableId, owner.getId());
