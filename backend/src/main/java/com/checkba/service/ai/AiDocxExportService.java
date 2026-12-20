@@ -59,28 +59,50 @@ public class AiDocxExportService {
     public static final String NOTICE_BLOCK_END = "<!-- awd-notice:end -->";
     private static final java.util.regex.Pattern PAGE_BREAK_LINE =
             java.util.regex.Pattern.compile("(?im)^[ \\t]*<!--\\s*pagebreak\\s*-->[ \\t]*$");
-    private static final java.util.regex.Pattern NOTICE_BLOCK_PATTERN =
-            java.util.regex.Pattern.compile("(?s)<!--\\s*awd-notice:start\\s*-->(.*?)<!--\\s*awd-notice:end\\s*-->");
     private static final String PAGE_BREAK_SENTINEL = "\uE000AWDPAGEBREAK\uE000";
     private static final String NOTICE_SENTINEL = "\uE001AWDNOTICE\uE001";
 
-    /** 渲染前：元数据提示块标记 → 逐段哨兵前缀（渲染后转为柔和浅底/左色条小字块）。 */
+    /** 渲染前：元数据提示块标记 → 逐段哨兵前缀（线性 indexOf 扫描，避免正则回溯）。 */
     public static String markNoticeBlocks(String markdown) {
-        if (markdown == null || !markdown.contains("awd-notice:start")) return markdown;
-        java.util.regex.Matcher m = NOTICE_BLOCK_PATTERN.matcher(markdown);
-        StringBuffer sb = new StringBuffer();
-        while (m.find()) {
-            String inner = m.group(1) == null ? "" : m.group(1).strip();
-            StringBuilder marked = new StringBuilder();
-            for (String para : inner.split("\\r?\\n\\s*\\r?\\n")) {
-                String line = para.strip();
-                if (line.isEmpty()) continue;
-                if (marked.length() > 0) marked.append("\n\n");
-                marked.append(NOTICE_SENTINEL).append(line);
+        if (markdown == null || !markdown.contains(NOTICE_BLOCK_START)) return markdown;
+        StringBuilder sb = new StringBuilder(markdown.length() + 32);
+        int pos = 0;
+        while (pos < markdown.length()) {
+            int start = markdown.indexOf(NOTICE_BLOCK_START, pos);
+            if (start < 0) {
+                sb.append(markdown, pos, markdown.length());
+                break;
             }
-            m.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(marked.toString()));
+            int contentStart = start + NOTICE_BLOCK_START.length();
+            int end = markdown.indexOf(NOTICE_BLOCK_END, contentStart);
+            if (end < 0) {
+                sb.append(markdown, pos, markdown.length());
+                break;
+            }
+            sb.append(markdown, pos, start);
+            String inner = markdown.substring(contentStart, end);
+            StringBuilder current = new StringBuilder();
+            boolean first = true;
+            for (String rawLine : inner.split("\n", -1)) {
+                String trimmed = rawLine.replace("\r", "").strip();
+                if (trimmed.isEmpty()) {
+                    if (current.length() > 0) {
+                        if (!first) sb.append("\n\n");
+                        first = false;
+                        sb.append(NOTICE_SENTINEL).append(current);
+                        current.setLength(0);
+                    }
+                } else {
+                    if (current.length() > 0) current.append('\n');
+                    current.append(trimmed);
+                }
+            }
+            if (current.length() > 0) {
+                if (!first) sb.append("\n\n");
+                sb.append(NOTICE_SENTINEL).append(current);
+            }
+            pos = end + NOTICE_BLOCK_END.length();
         }
-        m.appendTail(sb);
         return sb.toString();
     }
 
