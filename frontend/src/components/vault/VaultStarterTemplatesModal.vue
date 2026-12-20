@@ -67,7 +67,8 @@
           <view v-for="group in groups" :key="group.publisher.id" class="vst-group">
             <view class="vst-group-head">
               <text class="vst-group-name">{{ pubName(group.publisher) }}</text>
-              <text class="vst-group-lic">{{ group.publisher.licenseName || group.publisher.license }}</text>
+              <text v-if="pubRole(group.publisher)" class="vst-group-lic">{{ pubRole(group.publisher) }}</text>
+              <text class="vst-group-lic">{{ licLabel(group.publisher) }}</text>
               <component
                 :is="'button'"
                 type="button"
@@ -175,11 +176,11 @@
             <view class="vst-meta">
               <view class="vst-meta-row">
                 <text class="vst-meta-k">{{ $t('vault.starterPublisher') }}</text>
-                <text class="vst-meta-v">{{ activeTemplate.authority || activeTemplate.publisher }}</text>
+                <text class="vst-meta-v">{{ itemAuthority(activeTemplate) }}</text>
               </view>
               <view class="vst-meta-row">
                 <text class="vst-meta-k">{{ $t('vault.starterLicense') }}</text>
-                <text class="vst-meta-v">{{ activeTemplate.license }}</text>
+                <text class="vst-meta-v">{{ licLabel(activeTemplate) }}</text>
               </view>
               <view class="vst-meta-row">
                 <text class="vst-meta-k">{{ $t('vault.starterSource') }}</text>
@@ -231,7 +232,10 @@ import {
   templateTitle,
   templateSummary,
   publisherDisplayName,
+  publisherRole,
+  licenseLabel,
   publisherNotice,
+  templateAuthority,
   formatFileSize,
   filterAndGroupTemplates,
   applyImportResults,
@@ -282,6 +286,7 @@ export default {
         jurisdiction: this.jurisdiction,
         query: this.query,
         locale: this.locale,
+        t: this.$t,
       })
     },
     activeTemplate() {
@@ -325,10 +330,13 @@ export default {
     }
   },
   methods: {
-    itemTitle(item) { return templateTitle(item, this.locale) },
-    itemSummary(item) { return templateSummary(item, this.locale) },
-    pubName(pub) { return publisherDisplayName(pub, this.locale) },
-    pubNotice(pub) { return publisherNotice(pub, this.locale) },
+    itemTitle(item) { return templateTitle(item, this.$t) },
+    itemSummary(item) { return templateSummary(item, this.$t) },
+    itemAuthority(item) { return templateAuthority(item, this.$t) },
+    pubName(pub) { return publisherDisplayName(pub, this.$t) },
+    pubRole(pub) { return publisherRole(pub, this.$t) },
+    licLabel(obj) { return licenseLabel(obj, this.$t) },
+    pubNotice(pub) { return publisherNotice(pub, this.$t) },
     formatSize(bytes) { return formatFileSize(bytes) },
     isChecked(id) { return this.selectedIds.includes(id) },
     isImporting(id) { return !!this.importingIds[id] },

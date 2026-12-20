@@ -38,16 +38,17 @@ public class VaultStarterTemplatesService {
     private static final int MAX_PREVIEW_CHARS = 16_000;
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record Publisher(String id, String name, String nameZh, String jurisdiction, String language,
-                            String license, String licenseName, String licenseUrl, String sourceUrl,
-                            String notice, String noticeZh) {}
+    public record Publisher(String id, String name, String nameKey, String roleKey, String jurisdiction,
+                            String language, String license, String licenseLabelKey, String licenseUrl,
+                            String sourceUrl, String noticeKey) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record TemplateItem(String id, String path, String filename, String title, String titleZh,
-                               String summary, String summaryZh, String publisherId, String publisher,
-                               String jurisdiction, String language, String category, String format,
-                               String license, String licenseUrl, String sourceUrl, String authority,
-                               long size, String sha256) {}
+    public record TemplateItem(String id, String path, String filename, String title, String titleKey,
+                               String summary, String summaryKey, String publisherId, String publisher,
+                               String authority, String authorityKey, String jurisdiction, String language,
+                               String category, String format, String version, String license,
+                               String licenseLabelKey, String licenseUrl, String sourceUrl,
+                               String upstreamCommit, long size, String sha256) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Manifest(int schemaVersion, String generatedAt, List<Publisher> publishers,
@@ -262,7 +263,7 @@ public class VaultStarterTemplatesService {
             case "common-paper" -> "Common Paper";
             case "bonterms" -> "Bonterms";
             case "general-legal" -> "General Legal";
-            case "prc-public" -> LangText.isEnglish() ? "PRC Public Model Contracts" : "中国公开示范文本";
+            case "prc-samr" -> LangText.isEnglish() ? "SAMR Official Model Contracts" : "市场监管总局示范文本";
             default -> VaultPaths.folderName(item.publisher(), "Starter Templates");
         };
         return rootFolder + "/" + sub;

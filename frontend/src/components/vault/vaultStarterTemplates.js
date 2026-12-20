@@ -1,30 +1,57 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Team Vault 内置公开合同模板库纯函数（dev-board#2563）：筛选、分组、本地化显示与导入状态归并。
+// Team Vault 内置公开合同模板库纯函数（dev-board#2563）：20 语种元数据解析、筛选分组与导入状态归并。
 // 零 Vue 依赖，node --test 直接运行。
 
 export function isZhLocale(locale) {
   return /^zh\b/i.test(String(locale || ''))
 }
 
-export function templateTitle(item, locale) {
+function tr(t, key, fallback = '') {
+  if (typeof t === 'function' && key) {
+    const out = t(key)
+    if (out && out !== key) return out
+  }
+  return fallback || ''
+}
+
+export function templateTitle(item, t) {
   if (!item) return ''
-  return isZhLocale(locale) ? (item.titleZh || item.title || '') : (item.title || item.titleZh || '')
+  return tr(t, item.titleKey, item.title)
 }
 
-export function templateSummary(item, locale) {
+export function templateSummary(item, t) {
   if (!item) return ''
-  return isZhLocale(locale) ? (item.summaryZh || item.summary || '') : (item.summary || item.summaryZh || '')
+  return tr(t, item.summaryKey, item.summary)
 }
 
-export function publisherDisplayName(pub, locale) {
+export function publisherDisplayName(pub, t) {
   if (!pub) return ''
-  return isZhLocale(locale) ? (pub.nameZh || pub.name || '') : (pub.name || pub.nameZh || '')
+  return pub.nameKey ? tr(t, pub.nameKey, pub.name) : (pub.name || '')
 }
 
-export function publisherNotice(pub, locale) {
+export function publisherRole(pub, t) {
   if (!pub) return ''
-  return isZhLocale(locale) ? (pub.noticeZh || pub.notice || '') : (pub.notice || pub.noticeZh || '')
+  return tr(t, pub.roleKey, '')
+}
+
+export function licenseLabel(obj, t) {
+  if (!obj) return ''
+  return tr(t, obj.licenseLabelKey, obj.license)
+}
+
+export function publisherNotice(pub, t) {
+  if (!pub) return ''
+  return tr(t, pub.noticeKey, '')
+}
+
+export function templateAuthority(item, t) {
+  if (!item) return ''
+  if (item.authorityKey) {
+    const base = tr(t, item.authorityKey, item.authority || item.publisher)
+    return item.version ? `${base} (${item.version})` : base
+  }
+  return item.publisher || item.authority || ''
 }
 
 export function formatFileSize(bytes) {
@@ -40,20 +67,26 @@ export function isOpenableVaultDocument(path) {
 
 /**
  * 按法域和关键词筛选模板，并按发布方分组。
- * 中文界面下优先展示中国公开示范文本，其余语言优先展示国际公开模板。
+ * 中文界面下优先展示中国官方示范文本，其余语言优先展示国际公开模板。
  */
-export function filterAndGroupTemplates(catalog, { jurisdiction = 'all', query = '', locale = 'en-US' } = {}) {
+export function filterAndGroupTemplates(catalog, { jurisdiction = 'all', query = '', locale = 'en-US', t = null } = {}) {
   const publishers = Array.isArray(catalog && catalog.publishers) ? catalog.publishers : []
   const templates = Array.isArray(catalog && catalog.templates) ? catalog.templates : []
-  const pubMap = new Map(publishers.map((p) => [p.id, p]))
   const q = String(query || '').trim().toLowerCase()
 
   const filtered = templates.filter((item) => {
     if (jurisdiction && jurisdiction !== 'all' && item.jurisdiction !== jurisdiction) return false
     if (!q) return true
     const haystack = [
-      item.title, item.titleZh, item.summary, item.summaryZh,
-      item.publisher, item.category, item.filename, item.authority,
+      templateTitle(item, t),
+      templateSummary(item, t),
+      templateAuthority(item, t),
+      item.title,
+      item.summary,
+      item.publisher,
+      item.category,
+      item.filename,
+      item.version,
     ].filter(Boolean).join(' ').toLowerCase()
     return haystack.includes(q)
   })

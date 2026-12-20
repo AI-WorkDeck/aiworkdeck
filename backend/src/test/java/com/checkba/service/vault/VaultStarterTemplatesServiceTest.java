@@ -18,13 +18,15 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
-/** 团队知识库内置公开合同模板库（dev-board#2563）：清单完整性、校验和、预览、幂等导入、不覆盖与路径安全。 */
+/** 团队知识库内置公开合同模板库（dev-board#2563）：清单完整性、层级编号、版本一致、严格重试幂等与路径安全。 */
 class VaultStarterTemplatesServiceTest {
 
     @TempDir
@@ -56,37 +58,72 @@ class VaultStarterTemplatesServiceTest {
     }
 
     @Test
-    void manifestAndBundledAssetsPassIntegrityAndPoiParsing() throws Exception {
+    void manifestAndBundledAssetsPassIntegrityHierarchyVersionAndProvenanceChecks() throws Exception {
         List<String> problems = starter.verifyAllBundledAssets();
         assertTrue(problems.isEmpty(), "Bundled asset problems: " + problems);
 
         VaultStarterTemplatesService.CatalogView cat = starter.catalog();
         assertEquals(1, cat.schemaVersion());
-        assertTrue(cat.templates().size() >= 20, "expected >= 20 curated templates");
+        assertEquals(24, cat.templates().size());
 
         Set<String> jurisdictions = cat.templates().stream()
                 .map(VaultStarterTemplatesService.TemplateItem::jurisdiction).collect(Collectors.toSet());
-        assertTrue(jurisdictions.contains("intl"));
-        assertTrue(jurisdictions.contains("cn"));
+        assertTrue(jurisdictions.containsAll(Set.of("intl", "cn")));
 
         Set<String> publishers = cat.publishers().stream()
                 .map(VaultStarterTemplatesService.Publisher::id).collect(Collectors.toSet());
-        assertTrue(publishers.containsAll(Set.of("common-paper", "bonterms", "general-legal", "prc-public")));
+        assertTrue(publishers.containsAll(Set.of("common-paper", "bonterms", "general-legal", "prc-samr")));
 
         // Verify every bundled .docx template parses cleanly via Apache POI preview
         for (VaultStarterTemplatesService.TemplateItem item : cat.templates()) {
             assertNotNull(item.license());
             assertNotNull(item.sourceUrl());
+            assertNotNull(item.upstreamCommit());
+            assertFalse(item.upstreamCommit().isBlank());
+            assertNotNull(item.titleKey());
+            assertNotNull(item.summaryKey());
             VaultStarterTemplatesService.PreviewView preview = starter.preview(item.id());
             assertNotNull(preview.content());
             assertFalse(preview.content().isBlank(), "Empty preview for " + item.id());
         }
+
+        // Common Paper Mutual NDA: Cover Page incorporated version == Standard Terms version == manifest version (1.0)
+        VaultStarterTemplatesService.PreviewView nda = starter.preview("intl/common-paper/mutual-nda");
+        assertEquals("1.0", nda.template().version());
+        assertTrue(nda.content().contains("Standard Terms Version 1.0"), "cover must incorporate v1.0");
+        assertFalse(nda.content().contains("Version 1.1"), "must not mix v1.0 cover with v1.1 terms");
+
+        // Common Paper CSA: hierarchical clause numbering preserved & every Section X.Y cross-reference resolves
+        VaultStarterTemplatesService.PreviewView csa = starter.preview("intl/common-paper/csa");
+        assertTrue(csa.content().contains("1.1"), "CSA must contain clause 1.1");
+        assertTrue(csa.content().contains("2.1"), "CSA must contain clause 2.1");
+        Matcher m = Pattern.compile("Sections?\\s+(\\d+\\.\\d+)").matcher(csa.content());
+        int refCount = 0;
+        while (m.find()) {
+            refCount++;
+            String sec = m.group(1);
+            assertTrue(csa.content().contains(sec + " "), "CSA cross-reference Section " + sec + " missing clause heading");
+        }
+        assertTrue(refCount >= 5, "expected multiple Section X.Y cross-references in CSA");
+
+        // General Legal Employee Offer Letter preserves California Exempt Employees Only restriction
+        VaultStarterTemplatesService.TemplateItem offer = cat.templates().stream()
+                .filter(t -> "intl/general-legal/employee-offer-letter-ca-exempt".equals(t.id()))
+                .findFirst().orElseThrow();
+        assertTrue(offer.filename().contains("California Exempt Employees Only"));
+        assertTrue(offer.title().contains("California Exempt Employees Only"));
+
+        // Official SAMR GF-2025-2614 contains official GF identifier and full publication text
+        VaultStarterTemplatesService.PreviewView samrLease = starter.preview("cn/prc-samr/urban-housing-lease-gf-2025-2614");
+        assertEquals("LicenseRef-PRC-Official-Model", samrLease.template().license());
+        assertTrue(samrLease.content().contains("2614"), "official SAMR lease must contain GF-2025-2614");
+        assertTrue(samrLease.content().length() > 3000, "official SAMR lease must be full official document, not a stub");
     }
 
     @Test
-    void importIsIdempotentNeverOverwritesUserEditsAndShowsInVaultHome() throws Exception {
+    void importIsStrictlyIdempotentNeverOverwritesUserEditsAndShowsInVaultHome() throws Exception {
         String id = "intl/common-paper/mutual-nda";
-        String zhId = "cn/prc-public/mutual-nda";
+        String zhId = "cn/prc-samr/urban-housing-lease-gf-2025-2614";
 
         // 1. First import creates local .docx files inside Vault Templates folder
         VaultStarterTemplatesService.ImportResponse first = starter.importTemplates(List.of(id, zhId), null);
@@ -118,7 +155,7 @@ class VaultStarterTemplatesServiceTest {
         assertEquals("skipped", second.results().get(0).status());
         assertEquals(r1.path(), second.results().get(0).path());
 
-        // 3. User modifies their local template -> importing again NEVER overwrites; creates distinct copy
+        // 3. User modifies their local template -> importing again NEVER overwrites; creates distinct copy (1)
         byte[] userEdited = "USER CUSTOMIZED CONTRACT CONTENT".getBytes(StandardCharsets.UTF_8);
         Files.write(Path.of(r1.absPath()), userEdited);
 
@@ -134,22 +171,27 @@ class VaultStarterTemplatesServiceTest {
         // User's customized original file is completely untouched
         assertArrayEquals(userEdited, Files.readAllBytes(Path.of(r1.absPath())));
         assertArrayEquals(originalBytes, Files.readAllBytes(Path.of(copyRes.absPath())));
+
+        // 4. Repeating import AGAIN finds the pristine (1) copy and skips idempotently (no (2), (3) spam!)
+        VaultStarterTemplatesService.ImportResponse fourth = starter.importTemplates(List.of(id), null);
+        assertEquals(0, fourth.imported());
+        assertEquals(0, fourth.copied());
+        assertEquals(1, fourth.skipped());
+        assertEquals("skipped", fourth.results().get(0).status());
+        assertEquals(copyRes.path(), fourth.results().get(0).path());
     }
 
     @Test
     void rejectsPathTraversalUnknownIdsAndLockedFolders() throws Exception {
-        // Traversal in preview id
         VaultService.VaultException notFound = assertThrows(VaultService.VaultException.class,
                 () -> starter.preview("../manifest.json"));
         assertEquals("not_found", notFound.code());
 
-        // Traversal in targetFolder
         assertThrows(VaultPaths.InvalidPathException.class,
                 () -> starter.importTemplates(List.of("intl/common-paper/mutual-nda"), "../escape"));
         assertThrows(VaultPaths.InvalidPathException.class,
                 () -> starter.importTemplates(List.of("intl/common-paper/mutual-nda"), ".obsidian/templates"));
 
-        // Unknown template id in batch fails cleanly without aborting valid items
         VaultStarterTemplatesService.ImportResponse mixed = starter.importTemplates(
                 List.of("does/not/exist", "intl/general-legal/mutual-nda"), null);
         assertEquals(1, mixed.failed());
@@ -157,7 +199,6 @@ class VaultStarterTemplatesServiceTest {
         assertEquals("not_found", mixed.results().get(0).error());
         assertEquals("imported", mixed.results().get(1).status());
 
-        // Locked folder returns folder_locked cleanly
         vault.setLockGuard(rel -> rel.startsWith("Locked/") ? "Locked" : null);
         VaultStarterTemplatesService.ImportResponse locked = starter.importTemplates(
                 List.of("intl/bonterms/mutual-nda-cover"), "Locked");

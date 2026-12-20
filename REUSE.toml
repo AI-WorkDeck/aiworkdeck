@@ -61,10 +61,10 @@ SPDX-FileCopyrightText = "General Legal"
 SPDX-License-Identifier = "CC0-1.0"
 
 [[annotations]]
-path = "backend/src/main/resources/vault-starter-templates/cn/prc-public/**"
+path = "backend/src/main/resources/vault-starter-templates/cn/prc-samr/**"
 precedence = "aggregate"
-SPDX-FileCopyrightText = "Public Reference Compilation (AI WorkDeck contributors)"
-SPDX-License-Identifier = "CC0-1.0"
+SPDX-FileCopyrightText = "State Administration for Market Regulation (SAMR), PRC"
+SPDX-License-Identifier = "LicenseRef-PRC-Official-Model"
 
 [[annotations]]
 path = [

@@ -148,7 +148,7 @@ Packaging: `desktop/scripts/prepare-python-service.js` installs each service's `
 | mysql-connector-j 9.7.0 | GPL-2.0 with Universal FOSS Exception | Only the MySQL team-server profile (`application-prod.yml`) uses it. |
 | hibernate-core 6.6.53, openhtmltopdf 1.0.10 | LGPL-2.1 | Used unmodified as libraries. |
 | Playwright driver bundle 1.43.0 | Apache-2.0 (includes Node.js, MIT) | Browser automation. |
-| Team Vault starter contract templates (`vault-starter-templates/`) | CC-BY-4.0 (Common Paper, Bonterms) and CC0-1.0 (General Legal, PRC public model reference templates) | Offline starter `.docx` templates (~336 KB) in backend resources; each template remains under its publisher's license (see `UPSTREAM.md` and `backend/src/main/resources/vault-starter-templates/THIRD-PARTY-NOTICES.md`). |
+| Team Vault starter contract templates (`vault-starter-templates/`) | CC-BY-4.0 (Common Paper, Bonterms), CC0-1.0 (General Legal `docx-originals/`), and `LicenseRef-PRC-Official-Model` (SAMR official model contracts from `htsfwb.samr.gov.cn`, PRC Copyright Law Art. 5(1)) | Offline starter `.docx` templates (~1.61 MB, 24 files, pinned upstream commits / official SAMR IDs) in backend resources; each template remains under its publisher's license or official publication basis (see `UPSTREAM.md` §6 and `backend/src/main/resources/vault-starter-templates/THIRD-PARTY-NOTICES.md`). |
 
 ### draw.io
 

@@ -540,7 +540,7 @@ public class VaultService {
                         return new ImportedFile(existingRel != null ? existingRel : rel, existing.toString(), "skipped");
                     }
                 }
-                // 内容不同或要求另存副本：绝不覆盖原文件，生成不重名副本
+                // 内容不同或要求另存副本：绝不覆盖原文件，查找已有同内容副本（严格重试幂等）或生成不重名副本
                 int dot = filename.lastIndexOf('.');
                 String stem = dot > 0 ? filename.substring(0, dot) : filename;
                 String ext = dot > 0 ? filename.substring(dot) : "";
@@ -550,7 +550,18 @@ public class VaultService {
                     String copyName = stem + " (" + i + ")" + ext;
                     String copyRel = parentPrefix + copyName;
                     Path copyAbs = VaultPaths.resolve(r, copyRel, false);
-                    if (findExistingCaseInsensitive(r, copyRel, copyAbs) != null) continue;
+                    Path existingCopy = findExistingCaseInsensitive(r, copyRel, copyAbs);
+                    if (existingCopy != null) {
+                        if (!duplicateIfSame && Files.isRegularFile(existingCopy, LinkOption.NOFOLLOW_LINKS)) {
+                            String copyHash = hash(Files.readAllBytes(existingCopy));
+                            if (incomingHash.equals(copyHash)) {
+                                String existingCopyRel = VaultPaths.relativize(r, existingCopy);
+                                return new ImportedFile(existingCopyRel != null ? existingCopyRel : copyRel,
+                                        existingCopy.toString(), "skipped");
+                            }
+                        }
+                        continue;
+                    }
                     checkLock(copyRel);
                     writeNewBinary(copyAbs, bytes);
                     index.put(copyRel, VaultLinkIndex.isNote(copyRel) ? readTextQuiet(copyAbs) : null);
