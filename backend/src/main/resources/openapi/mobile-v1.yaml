@@ -1091,6 +1091,112 @@ components:
         sha256: { type: string }
         status: { type: string, enum: [DELIVERED, FAILED] }
         error: { type: string, nullable: true }
+    MobileAssignmentProjectSummary:
+      type: object
+      required: [projectId, projectName, pendingCount]
+      properties:
+        projectId: { type: integer, format: int64 }
+        projectName: { type: string }
+        pendingCount: { type: integer, format: int64 }
+    MobileAssignmentOutputFile:
+      type: object
+      nullable: true
+      required: [id, name]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+    MobileAssignmentCost:
+      type: object
+      nullable: true
+      properties:
+        state: { type: string, enum: [NONE, PENDING, SETTLED, ESTIMATE, NOT_BILLED, UNKNOWN] }
+        cents: { type: integer, format: int64, nullable: true }
+        currency: { type: string, nullable: true }
+    MobileAssignmentFailure:
+      type: object
+      nullable: true
+      properties:
+        code: { type: string, nullable: true }
+        message: { type: string, nullable: true }
+    MobileAssignmentTriggerFile:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+    MobileAssignmentTrigger:
+      type: object
+      nullable: true
+      properties:
+        type: { type: string, nullable: true }
+        files: { type: array, items: { $ref: '#/components/schemas/MobileAssignmentTriggerFile' } }
+        scheduledFor: { type: string, nullable: true }
+        waiting: { type: integer }
+    MobileAssignmentEntry:
+      type: object
+      nullable: true
+      required: [id, assignmentId, projectId, title, status, decision, read, nonDestructive]
+      properties:
+        id: { type: integer, format: int64 }
+        assignmentId: { type: integer, format: int64 }
+        assignmentTitle: { type: string, nullable: true }
+        projectId: { type: integer, format: int64 }
+        projectName: { type: string, nullable: true }
+        title: { type: string }
+        status: { type: string, enum: [SUCCEEDED, FAILED] }
+        decision: { type: string, enum: [PENDING, ACCEPTED, IGNORED] }
+        read: { type: boolean }
+        did: { type: string, nullable: true }
+        needs: { type: string, nullable: true }
+        remarks: { type: string, nullable: true }
+        outputFile: { $ref: '#/components/schemas/MobileAssignmentOutputFile' }
+        triggerLabel: { type: string, nullable: true }
+        trigger: { $ref: '#/components/schemas/MobileAssignmentTrigger' }
+        cost: { $ref: '#/components/schemas/MobileAssignmentCost' }
+        failure: { $ref: '#/components/schemas/MobileAssignmentFailure' }
+        pausedAssignment: { type: boolean }
+        stoppedReadingAtLimit: { type: boolean }
+        stoppedReadingReason: { type: string, nullable: true }
+        waitingFiles: { type: integer }
+        unreadableFiles: { type: integer }
+        nonDestructive: { type: boolean }
+        canRetry: { type: boolean }
+        createdAt: { type: string, nullable: true }
+        finishedAt: { type: string, nullable: true }
+    MobileAssignmentInboxData:
+      type: object
+      required: [desktopOnline, desktopStatus, totalCount, projects, entries]
+      properties:
+        desktopOnline: { type: boolean }
+        desktopStatus: { type: string, enum: [ONLINE, OFFLINE, NO_DESKTOP, TIMEOUT] }
+        deviceId: { type: string, nullable: true }
+        deviceName: { type: string, nullable: true }
+        lastSeenAt: { type: string, nullable: true }
+        pendingCount: { type: integer, format: int64, nullable: true }
+        unreadCount: { type: integer, format: int64, nullable: true }
+        totalCount: { type: integer }
+        projects: { type: array, items: { $ref: '#/components/schemas/MobileAssignmentProjectSummary' } }
+        entries: { type: array, items: { $ref: '#/components/schemas/MobileAssignmentEntry' } }
+    MobileAssignmentEntryData:
+      type: object
+      required: [desktopOnline, desktopStatus]
+      properties:
+        desktopOnline: { type: boolean }
+        desktopStatus: { type: string, enum: [ONLINE, OFFLINE, NO_DESKTOP, TIMEOUT] }
+        deviceId: { type: string, nullable: true }
+        deviceName: { type: string, nullable: true }
+        lastSeenAt: { type: string, nullable: true }
+        entry: { $ref: '#/components/schemas/MobileAssignmentEntry' }
+    MobileAssignmentDecisionData:
+      type: object
+      required: [desktopOnline, desktopStatus, entry, pendingCount]
+      properties:
+        desktopOnline: { type: boolean }
+        desktopStatus: { type: string, enum: [ONLINE, OFFLINE, NO_DESKTOP, TIMEOUT] }
+        deviceId: { type: string, nullable: true }
+        deviceName: { type: string, nullable: true }
+        lastSeenAt: { type: string, nullable: true }
+        entry: { $ref: '#/components/schemas/MobileAssignmentEntry' }
+        pendingCount: { type: integer, format: int64 }
 paths:
   /api/mobile/billing/cloud-state:
     get:
@@ -2971,3 +3077,71 @@ paths:
                   code: { type: integer }
                   message: { type: string, nullable: true }
                   data: { $ref: '#/components/schemas/AssistantDesktopCopyReceipt' }
+  /api/mobile/assignments/inbox:
+    get:
+      summary: 手机端列出「待你决定」交办回报（支持按项目和状态筛选）；桌面端离线时平静返回 desktopOnline=false 与 pendingCount=null。
+      parameters:
+        - { $ref: '#/components/parameters/SessionId' }
+        - { name: projectId, in: query, required: false, schema: { type: integer, format: int64 } }
+        - { name: status, in: query, required: false, schema: { type: string, enum: [pending, handled, all] } }
+        - { name: deviceId, in: query, required: false, schema: { type: string } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        "200":
+          description: code 0 成功；未登录 code 4010；权限不足/参数无效 code 1。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code]
+                properties:
+                  code: { type: integer }
+                  message: { type: string, nullable: true }
+                  data: { $ref: '#/components/schemas/MobileAssignmentInboxData' }
+  /api/mobile/assignments/inbox/{id}:
+    get:
+      summary: 手机端查看单条交办回报详情（只读）。
+      parameters:
+        - { $ref: '#/components/parameters/SessionId' }
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+        - { name: deviceId, in: query, required: false, schema: { type: string } }
+      responses:
+        "200":
+          description: code 0 成功；未登录 code 4010；无权或不存在 code 1。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code]
+                properties:
+                  code: { type: integer }
+                  message: { type: string, nullable: true }
+                  data: { $ref: '#/components/schemas/MobileAssignmentEntryData' }
+  /api/mobile/assignments/inbox/{id}/decision:
+    post:
+      summary: 手机端接受、忽略或撤销忽略交办回报；ACCEPTED 为终态，不可改写。
+      parameters:
+        - { $ref: '#/components/parameters/SessionId' }
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [ACCEPTED, IGNORED, PENDING] }
+                deviceId: { type: string, nullable: true }
+      responses:
+        "200":
+          description: code 0 成功；未登录 code 4010；终态 ACCEPTED 改写/无权/桌面离线 code 1。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code]
+                properties:
+                  code: { type: integer }
+                  message: { type: string, nullable: true }
+                  data: { $ref: '#/components/schemas/MobileAssignmentDecisionData' }

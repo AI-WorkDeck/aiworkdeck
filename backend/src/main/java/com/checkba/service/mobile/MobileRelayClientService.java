@@ -770,6 +770,12 @@ public class MobileRelayClientService {
     private volatile boolean streamUnsupported = false;
     /** /ref/requests 404（旧服务器）：同款进程内静默钉死（dev-board#718）。 */
     private volatile boolean refUnsupported = false;
+    /** 手机「待你决定」桌面实时中转开关（dev-board#2509 Slice 3 / Item 419）：默认开启，显式设 false 可关闭；纯内存转发不落库。 */
+    @Value("${mobile.relay.assignments-enabled:true}")
+    private boolean assignmentRelayEnabled = true;
+    @Autowired(required = false)
+    private DesktopAssignmentRelayHandler desktopAssignmentRelayHandler;
+    private volatile boolean assignmentRelayUnsupported = false;
     /** 门铃线程（daemon，惰性创建）：持有那条 SSE 常连，收到 nudge 立刻取件。 */
     private volatile ExecutorService doorbellExecutor;
     /** 取件线程（daemon，惰性创建）：取件一律不在读 SSE 的那条线程上跑，见 {@link #dispatchNudge}。 */
@@ -1311,6 +1317,8 @@ public class MobileRelayClientService {
                 // 参考读取（dev-board#718）：门铃是「快一点」，这一轮才是兜底——门铃断线、
                 // 旧云端没有门铃流时，取件全靠这里。同样必须在 finally。
                 pollReferenceRequests();
+                // 手机「待你决定」实时中转（dev-board#2509 Slice 3 / Item 419）：默认开启，可经 mobile.relay.assignments-enabled=false 关闭。
+                pollAssignmentRelayRequests();
             } finally {
                 inboxRunning.set(false);
             }
@@ -2303,6 +2311,9 @@ public class MobileRelayClientService {
         switch (kind) {
             case "ref" -> dispatchNudge(kind, this::pollReferenceRequests);
             case "transfer" -> dispatchNudge(kind, this::pollTransferCommands);
+            case "assignment" -> {
+                if (assignmentRelayEnabled) dispatchNudge(kind, this::pollAssignmentRelayRequests);
+            }
             // 前向兼容：以后加的类型旧桌面端不认识，安静跳过
             default -> log.debug("手机同步：未知门铃类型 {}", kind);
         }
@@ -2432,6 +2443,76 @@ public class MobileRelayClientService {
         if (request.hasNonNull("path")) payload.put("path", request.path("path").asText());
         if (request.hasNonNull("keyword")) payload.put("keyword", request.path("keyword").asText());
         return payload;
+    }
+
+    /** 仅供单测装配手机交办实时中转处理器，保持 assignmentRelayEnabled 的生产默认值不变。 */
+    void setDesktopAssignmentRelayHandlerForTest(DesktopAssignmentRelayHandler handler) {
+        this.desktopAssignmentRelayHandler = handler;
+        this.assignmentRelayUnsupported = false;
+    }
+
+    /** 仅供单测覆盖手机交办实时中转开关与处理器（例如验证显式关闭 opt-out）。 */
+    void configureAssignmentRelayForTest(boolean enabled, DesktopAssignmentRelayHandler handler) {
+        this.assignmentRelayEnabled = enabled;
+        this.desktopAssignmentRelayHandler = handler;
+        this.assignmentRelayUnsupported = false;
+    }
+
+    /** 手机「待你决定」实时中转取件（dev-board#2509 Slice 3 / Item 419）：默认开启，设 mobile.relay.assignments-enabled=false 可彻底关闭。 */
+    void pollAssignmentRelayRequests() {
+        if (!assignmentRelayEnabled || desktopAssignmentRelayHandler == null || !active()) return;
+        if (assignmentRelayUnsupported) return;
+        try {
+            HttpResponse<String> resp = authed("GET",
+                    "/api/mobile/assignments/relay/requests?deviceId=" + deviceId(), null);
+            if (resp == null) return;
+            if (resp.statusCode() == 404) {
+                assignmentRelayUnsupported = true;
+                log.info("手机同步：服务器未开通交办实时中转（/assignments/relay/requests 404），本次运行不再轮询");
+                return;
+            }
+            if (resp.statusCode() < 200 || resp.statusCode() >= 300) return;
+            JsonNode requests = mapper.readTree(resp.body()).path("requests");
+            if (!requests.isArray() || requests.isEmpty()) return;
+            for (JsonNode request : requests) {
+                try {
+                    handleAssignmentRelayRequest(request);
+                } catch (Exception e) {
+                    log.warn("手机同步：交办中转请求 {} 处理失败（不影响其余）",
+                            request.path("id").asText(""), e);
+                }
+            }
+        } catch (Exception e) {
+            log.warn("手机同步：交办中转轮询异常（下轮重试）", e);
+        }
+    }
+
+    private void handleAssignmentRelayRequest(JsonNode request) throws IOException {
+        String id = request.path("id").asText("");
+        String action = request.path("action").asText("");
+        if (!REF_REQUEST_ID.matcher(id).matches()) {
+            log.warn("手机同步：交办中转请求标识不合法，跳过");
+            return;
+        }
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("id", id);
+        payload.put("action", action);
+        if (request.hasNonNull("params") && request.get("params").isObject()) {
+            payload.put("params", mapper.convertValue(request.get("params"),
+                    new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {}));
+        }
+        Map<String, Object> result;
+        try {
+            result = desktopAssignmentRelayHandler.handle(payload);
+        } catch (RuntimeException e) {
+            log.warn("手机同步：交办中转请求 {} 处理异常", id, e);
+            result = Map.of("ok", false, "error", "桌面端处理失败，可稍后重试。");
+        }
+        HttpResponse<String> resp = authed("POST", "/api/mobile/assignments/relay/" + id + "/result",
+                mapper.writeValueAsString(result));
+        if (!okEnvelope(resp)) {
+            log.warn("手机同步：交办中转请求 {} 结果回传失败", id);
+        }
     }
 
     // ==================== 凭据与传输 ====================

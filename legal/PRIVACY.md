@@ -122,6 +122,8 @@
 
 个人助理输入和最终回答会先在现有云后端进行本地规则安全检查，不向另一家审核服务商额外发送正文。检查记录只包含账户、时间、会话与请求编号、输入或输出阶段、内容 SHA-256、风险类别、规则版本、处置结果，以及服务器观察到的来源 IP/端口和客户端 User-Agent，不在该日志中保存完整正文。明确命中的内容会被拦截；需人工判断的内容会生成与账户关联的复核记录，由管理员核验后处理并发布答复。此类安全审计记录保留 180 天并由每日任务清理；注销账户不提前删除仍需依法留存的安全审计记录。人工复核不能证明所有风险均可被识别。
 
+**手机查看与处理交办回报（实时转发，不落库）。** 你在手机端查看待处理交办或点击接受、忽略时，请求经既有的插件云后端（addin.aiworkdeck.com / addin.workdeck.ai）向你当前在线的桌面端实时转发；桌面端返回回报摘要（标题、做了什么、需要你决定什么、助理说明、草稿文件名、费用与时间）并本地执行你的决定，云端仅在内存中中转，不写入数据库、不存磁盘、不记正文日志；桌面端离线时仅提示未在线。
+
 以上除案件库、明确开启的文件云端备份、手机日程和个人助理外，中转区里的文件都是「送达即删」：云端只做暂存，不做长期归档。
 
 **律所云端：客户管理（可选，默认关闭）。** 只有律所管理员在律所管理插件的「律所云端」设置中开启后才可用；未开启时，客户档案只保存在各自桌面端的本机台账。开启后，律师可主动把本人维护的客户档案上传到律所云端（插件云后端，按律所隔离；按账户名录核验同所成员身份），或直接在云端新建、修改。上传与保存的内容为：客户名称、统一社会信用代码、主体类型、所属行业、地址、备注、联系人（姓名、职务、电话、邮箱）、客户维护人与主办合伙人，以及客户与股东、实际控制人、供应商、配偶等主体之间的关系与持股比例。收案、收费、开票回款、往来记录和工作记录不会上传。同所可见范围：律所管理员、客户维护人和主办合伙人可看完整档案并修改；其他律师只看到客户名称、编号、维护人和主办合伙人。提交律所云端利冲协作时，会一并检索全所客户与关联主体；命中的关系链只写进被征询律师本人的摘要，其他律师承办案件的名称仍只给相关律师本人。管理员关闭开关后，云端客户读写与利冲检索随即停止。删除在应用内完成：管理员关闭开关时可勾选「同时删除云端客户数据」，也可随时单独删除本所在云端的全部客户数据；律师可从云端撤回自己维护的客户。删除即从云端数据库移除，不可恢复，不影响各律师本机的档案；未删除的档案在开关关闭期间保留在云端，但不再被读取或检索。
@@ -352,6 +354,7 @@ Cloud file backup is off by default and requires an active subscription and expl
 
 The personal assistant additionally requires file backup consent and explicit cloud AI processing consent. The cloud extracts necessary text from authorized backups and combines it with project facts and tasks to generate summaries using existing AI providers. Questions search summaries within the current account's readable scope, with source retrieval and existing Qichacha or PKULaw tools as needed. AI and external queries use existing account billing; enabling the feature does not create a new price or purchase. Private summaries, source identifiers, freshness metadata and assistant conversations remain in the account cloud until the assistant is disabled or the account is deleted. Original backups retain their independent consent and retention rules. File format, length limits and sync delays may limit coverage; source and timestamp information distinguishes retrieved evidence from unread materials.
 
+**Mobile standing-instruction inbox (live in-memory relay, no cloud storage).** When you view or act on standing-instruction entries from mobile, requests pass in memory through our existing add-in cloud backend (addin.aiworkdeck.com / addin.workdeck.ai) to your online desktop, which returns the report summary and applies your decision locally; nothing is persisted to cloud DB, disk, or logs.
 
 Apart from the case library, explicitly enabled cloud file backups, mobile calendar snapshots and personal assistant data, files in the relay area are deleted on delivery: the cloud only stages them and is not a long-term archive.
 
