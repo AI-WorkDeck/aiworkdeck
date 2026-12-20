@@ -12,7 +12,7 @@ export const { JSDOM } = (() => {
 })()
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8')
 const html = read('../../web/index.html')
-const SCRIPTS = ['panel-l10n.js', 'table-model.js', 'skill-md-playbook.js', 'templates.js', 'ui.js', 'bridge.js', 'grid.js', 'xlsx.js', 'docx.js', 'panel.js'].map((n) => read('../../web/' + n))
+const SCRIPTS = ['panel-l10n.js', 'table-model.js', 'skill-md-playbook.js', 'templates.js', 'ui.js', 'bridge.js', 'grid.js', 'xlsx.js', 'docx.js', 'column-view.js', 'panel.js'].map((n) => read('../../web/' + n))
 
 export const M = require('../../web/table-model.js')
 export const TPL = require('../../web/templates.js')

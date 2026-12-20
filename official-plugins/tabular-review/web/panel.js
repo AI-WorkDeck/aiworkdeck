@@ -10,6 +10,7 @@
   const G = window.AWD_TR_GRID;
   const XLSX = window.AWD_TR_XLSX;
   const DOCX = window.AWD_TR_DOCX;
+  const CV = window.AWD_TR_COLVIEW;
   const { h, ic } = window.AWD_TR_UI;
   const L10N = window.AWD_TR_L10N || {};
   const B = window.AWD_TR_BRIDGE.create(window.awd, M.KIND);
@@ -43,7 +44,9 @@
     collabOk: false, members: [], currentUserId: null, canWrite: true, canShare: false,
     assignments: new Map(), selRows: new Set(), commentCounts: new Map(),
     cellTab: 'details', cellComments: new Map(), cellAudit: new Map(), replyTo: null,
-    exportIncludeComments: false, shares: [], sharesLoading: false, lastCreatedShare: null, shareDraft: null
+    exportIncludeComments: false, shares: [], sharesLoading: false, lastCreatedShare: null, shareDraft: null,
+    // P1-6: Column View & Show Verification heat-view
+    viewMode: 'grid', colViewColId: null, colViewFilter: 'all', showVerification: false
   };
   const ctx = () => ({
     files: S.files, cells: S.cells, cols: S.T ? S.T.cols : [], rows: S.T ? S.T.rows : [],
@@ -211,6 +214,8 @@
     S.assignments = new Map(); S.selRows = new Set(); S.commentCounts = new Map();
     S.cellTab = 'details'; S.cellComments = new Map(); S.cellAudit = new Map(); S.replyTo = null;
     S.shares = []; S.lastCreatedShare = null; S.shareDraft = null;
+    S.viewMode = 'grid'; S.colViewColId = null; S.colViewFilter = 'all';
+    if (CV) await CV.loadVerificationPref(cvApi);
     const v = S.T.view || {};
     S.ui = { search: '', assignee: 'all', chip: null, filters: v.filters || {}, sort: v.sort || null, nlFilter: null };
     S.askResult = null; S.askError = ''; S.batchPreview = null; S.batchOverride = false; S.lastBatch = null; S.ddResult = null;
@@ -775,7 +780,8 @@
       if (ok) recordAuditSafe(fileId, colId, 'LAWYER_EDITED', oldVal, newVal, null, tid);
     });
     renderSide();
-    focusGrid();
+    if (S.viewMode !== 'column') focusGrid();
+    else if (cvApi.slotEl()) cvApi.slotEl().focus({ preventScroll: true });
   }
   /** 单独设置或清除单元格风险旗标（不改变律师确认/修改状态） */
   function setCellFlag(flag) {
@@ -867,6 +873,7 @@
       if (grid) grid.refreshHead();
       toast(t('panel.ask.filterCleared'));
     }
+    if (S.viewMode === 'column' && CV) CV.exit(cvApi);
     select(fid, cid, true);
   }
   async function reloadEntriesOnly() {
@@ -1107,6 +1114,7 @@
       }
     });
     if (S.sel && S.sel.col === colId) { S.sel = null; if (S.panel === 'cell') S.panel = null; }
+    if (S.colViewColId === colId) { S.colViewColId = cols[0] ? cols[0].id : null; if (!cols.length) S.viewMode = 'grid'; }
     if (S.ui.sort && S.ui.sort.col === colId) S.ui.sort = null;
     delete S.ui.filters[colId];
     // 记下是哪张表：6 秒内换了表，提交与撤销都只动这张表（review-2407 #2）
@@ -1651,9 +1659,15 @@
     } else {
       tr.append(h('div', { class: 'tr-top' }), h('div', { class: 'tr-banner' }), h('div', { class: 'tr-count', attrs: { role: 'toolbar' } }),
         h('div', { class: 'tr-batch-slot' }),
-        h('div', { class: 'tr-body' }, h('div', { class: 'grid-wrap', attrs: { tabindex: '0', 'aria-label': S.T.name } }), h('div', { class: 'side-slot' })));
+        h('div', { class: 'tr-body' },
+          h('div', { class: 'grid-wrap', attrs: { tabindex: '0', 'aria-label': S.T.name } }),
+          h('div', { class: 'cv-slot', attrs: { tabindex: '0', hidden: S.viewMode !== 'column' } }),
+          h('div', { class: 'side-slot' })));
       setupGrid();
+      cvApi.applyVerificationClass();
+      cvApi.syncBodyMode();
       renderTop(); renderBanner(); renderCount(); renderBatchBar(); renderGridRows(); renderSide();
+      if (S.viewMode === 'column' && CV) CV.render(cvApi);
     }
     renderMenu(); renderToast();
   }
@@ -1662,6 +1676,7 @@
     renderTop(); renderBanner(); renderCount();
     if (grid) grid.refreshHead();
     renderSide();
+    if (S.viewMode === 'column' && CV) CV.render(cvApi);
   }
   /** 有筛选、查找或排序时，表里的行由用户的操作决定，数据变化不增删、不挪动行（film r2 #13 / #15） */
   function renderBatchBar() {
@@ -1761,6 +1776,7 @@
         ensureColVisible(S.sel.col, S.sel.row);
       }
     }
+    if (S.viewMode === 'column' && CV) CV.render(cvApi);
   }
 
   // ---------------------------------------------------------------- 标题行
@@ -1991,6 +2007,7 @@
         data: { act: 'assigneeFilter' },
         attrs: { 'aria-haspopup': 'menu' }
       }, ic('user', 'sm'), h('span', { text: assigneeFilterLabel() }), ic('chev', 'sm'))] : []),
+      ...(CV ? [CV.renderToolbarControls(cvApi)] : []),
       h('span', { class: 'search-wrap' }, ic('search', 'sm'), h('input', { class: 'tr-search', attrs: { id: 'search', type: 'search', placeholder: t('panel.count.search'), 'aria-label': t('panel.count.search') }, value: S.ui.search })));
     if (hadFocus) { const s = $('#search'); s.focus(); try { s.setSelectionRange(pos, pos); } catch (e) { /* type=search 某些内核不支持 */ } }
   }
@@ -2172,7 +2189,8 @@
       ? h('span', { class: 'cell-meta', attrs: { 'aria-hidden': 'true' } },
         h('span', { class: 'cm-badge', title: t('panel.comments.countTip', { n: cm.total }) }, ic('comment', 'sm'), String(cm.open || cm.total)))
       : null;
-    return h('td', { class: [cls, flagCls, hasCm ? 'has-cm' : '', dim ? 'c-dim' : '', sel ? 'sel' : ''].filter(Boolean).join(' '), data: { cell: row.fileId + '|' + col.id } },
+    const vCls = CV ? CV.verifyClass(info) : '';
+    return h('td', { class: [cls, flagCls, vCls, hasCm ? 'has-cm' : '', dim ? 'c-dim' : '', sel ? 'sel' : ''].filter(Boolean).join(' '), data: { cell: row.fileId + '|' + col.id, verify: vCls ? vCls.slice(3) : undefined } },
       h('button', { class: 'cell', data: { cell: row.fileId + '|' + col.id }, attrs: { tabindex: '-1', 'aria-label': col.title } }, box, metaIcons));
   }
   function cellBody(d, col, info) {
@@ -2207,7 +2225,11 @@
     // 「保存」不会在按下和松开之间跳走（film r2 #12）
     const keptEdit = sameView && S.editing && S.panel === 'cell' ? slot.querySelector('.edit-box') : null;
     slot.textContent = '';
-    if (!S.panel) { renderSide.last = null; return; }
+    if (!S.panel) {
+      renderSide.last = null;
+      if (S.viewMode === 'column' && CV) CV.render(cvApi);
+      return;
+    }
     let parts;
     if (S.panel === 'cell') parts = sideCell();
     else if (S.panel === 'ask') parts = sideAsk();
@@ -2233,6 +2255,7 @@
     if (sameView) side.querySelector('.side-body').scrollTop = top;
     restore();
     if (S.focusAfter) { const el = side.querySelector(S.focusAfter); S.focusAfter = null; if (el) { el.focus(); if (el.select && el.tagName === 'INPUT') el.select(); } }
+    if (S.viewMode === 'column' && CV) CV.render(cvApi);
   }
   const sideKey = () => S.panel + '|' + (S.panel === 'cell' && S.sel ? S.sel.row + '|' + S.sel.col : '');
   const bl = (text) => h('span', { class: 'bl', text });
@@ -2575,6 +2598,7 @@
       S.passages.set(key, { state: 'err', q, retry: !(e && e.code === 'not_found') });
     }
     if (S.panel === 'cell') renderSide();
+    else if (S.viewMode === 'column' && CV) CV.render(cvApi);
   }
   function editBox(cc) {
     const { c, info } = cc;
@@ -3244,7 +3268,9 @@
         items.push(h('label', { class: 'mi' }, box, h('span', { class: 'mv', text: filterLabel(c, v) }), h('span', { class: 'r', text: String(cnt[v]) })));
       });
       if (sel.size) items.push(mi({ data: { m: 'clearVf' } }, t('panel.menu.clearFilter')));
-      items.push(h('hr'), mi({ data: { m: 'editQ' } }, t('panel.menu.editQ')),
+      items.push(h('hr'),
+        ...(CV ? [mi({ data: { m: 'colView' } }, ic('columns', 'sm'), t('panel.colView.menuOpen'))] : []),
+        mi({ data: { m: 'editQ' } }, t('panel.menu.editQ')),
         mi({ data: { m: 'rerunCol' }, disabled: !S.ai.ready || M.isActiveRun(S.run) }, t('panel.menu.rerunCol')),
         ...(runnableRowCount() > 10 ? [mi({ data: { m: 'dryRunCol' }, disabled: !S.ai.ready || M.isActiveRun(S.run) }, t('panel.btn.dryRun'))] : []),
         mi({ data: { m: 'move', d: -1 }, disabled: k === 0 }, t('panel.menu.left')),
@@ -3335,6 +3361,7 @@
     if (!el || el.disabled) return;
     const d = el.dataset;
     if (d.toastact) { const f = S.toast && S.toast.fn; S.toast = null; renderToast(); if (f) f(); return; }
+    if (CV && CV.handleClick(cvApi, el, d)) return;
     if (d.chip) {
       const [k, v] = d.chip.split(':');
       const turningOn = !(S.ui.chip && S.ui.chip.k === k && S.ui.chip.v === v);
@@ -3476,7 +3503,7 @@
         if (cc && M.isExplicitLocked(cc.info.rv)) { toast(t('panel.lock.lockedHint')); return; }
         S.editing = true; S.drafts = {}; S.focusAfter = '#ed-v, #ed-note'; return renderSide();
       }
-      case 'cancelEdit': S.editing = false; S.draftShort = null; renderSide(); return focusGrid();
+      case 'cancelEdit': S.editing = false; S.draftShort = null; renderSide(); return S.viewMode === 'column' ? (cvApi.slotEl() && cvApi.slotEl().focus({ preventScroll: true })) : focusGrid();
       case 'saveEdit': return saveEdit();
       case 'rerunCell': return rerunCell();
       case 'stop': return stopRun();
@@ -3564,6 +3591,7 @@
     const d = el.dataset; const m = S.menu;
     if (d.m === 'sort') { S.ui.sort = { col: m.col, dir: d.dir }; closeMenu(); saveView(); return renderGridRows(); }
     if (d.m === 'clearVf') { delete S.ui.filters[m.col]; closeMenu(); saveView(); renderGridRows(); return; }
+    if (d.m === 'colView') { const cid = m.col; closeMenu(); if (CV) CV.enter(cvApi, cid); return; }
     if (d.m === 'editQ' || d.m === 'editQ2') { const col = d.m === 'editQ' ? m.col : S.sel && S.sel.col; closeMenu(); S.panel = 'questions'; S.editQ = col; S.drafts = {}; S.focusAfter = '#eq-q'; renderTop(); return renderSide(); }
     if (d.m === 'rerunCol') { closeMenu(); return rerunCol(m.col, false); }
     if (d.m === 'dryRunCol') { closeMenu(); return rerunCol(m.col, true); }
@@ -3581,6 +3609,7 @@
   }
   document.addEventListener('change', (e) => {
     const el = e.target; const d = el.dataset || {};
+    if (CV && CV.handleChange(cvApi, el, d)) return;
     if (d.selrow != null) {
       if (el.checked) S.selRows.add(String(d.selrow)); else S.selRows.delete(String(d.selrow));
       renderBatchBar(); return;
@@ -3643,17 +3672,19 @@
     const typing = isTyping();
     if (e.key === 'Escape') {
       if (S.menu) { closeMenu(); return; }
-      if (S.editing) { S.editing = false; S.draftShort = null; renderSide(); return focusGrid(); }
+      if (S.editing) { S.editing = false; S.draftShort = null; renderSide(); return S.viewMode === 'column' ? (cvApi.slotEl() && cvApi.slotEl().focus({ preventScroll: true })) : focusGrid(); }
       if (S.editQ) { S.editQ = null; return renderSide(); }
       if (S.addingCol && S.panel === 'questions') { S.addingCol = false; S.focusAfter = '[data-act="addColOpen"]'; return renderSide(); }
       if (S.renaming) { S.renaming = false; return renderTop(); }
       if (S.panel) { S.panel = null; renderTop(); renderSide(); return focusGrid(); }
+      if (CV && CV.handleKeydown(cvApi, e)) return;
       return;
     }
     if (e.target.id === 'rename' && e.key === 'Enter') { e.preventDefault(); return renameTable(e.target.value); }
     if (S.editing && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); return saveEdit(); }
     if (e.target.id === 'ask-q' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); return submitAsk(); }
     if (e.target.id === 'batch-q' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); return submitBatchPreview(); }
+    if (CV && CV.handleKeydown(cvApi, e)) return;
     if (typing || S.phase !== 'grid' || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.target.closest && e.target.closest('#menu')) return;
     const k = e.key;
@@ -3716,6 +3747,31 @@
     // 跨过窄屏断点时文件列变宽变窄，表宽跟着重算
     clearTimeout(onResizeTimer); onResizeTimer = setTimeout(() => { if (grid && S.phase === 'grid') grid.refreshHead(); }, 150);
   });
+
+  const cvApi = {
+    M, UI: window.AWD_TR_UI, S, t, ctx,
+    get grid() { return grid; },
+    slotEl: () => $('.cv-slot'),
+    storageGet: (k) => window.awd.storage.get(k),
+    storageSet: (k, v) => window.awd.storage.set(k, v),
+    renderCount, renderSide, focusGrid, ensureColVisible, keepFocus, isTyping, toast, curCell,
+    writeRv, recordAuditSafe, editBox, openInDoc, passageKey, prettyFolder, fileTag, fileCls,
+    ensurePassage(fileId, q, key) {
+      let p = S.passages.get(key);
+      if (!p) { p = { state: 'loading' }; S.passages.set(key, p); fetchPassage(fileId, q, key); }
+      return p;
+    },
+    applyVerificationClass() {
+      const w = $('.grid-wrap');
+      if (w) w.classList.toggle('tr-verify-heat', !!S.showVerification);
+    },
+    syncBodyMode() {
+      const w = $('.grid-wrap'); const slot = $('.cv-slot');
+      const colMode = S.viewMode === 'column';
+      if (w) w.hidden = colMode;
+      if (slot) slot.hidden = !colMode;
+    }
+  };
 
   start().catch((e) => { S.phase = 'message'; S.fatal = errText(e); render(); });
   // 测试与截图用的只读窗口：不改状态
