@@ -110,6 +110,17 @@ description: 团队知识库（vault）领域。任务涉及本机 Markdown vaul
 - 状态写在 front-matter 里，能改文件的人（应用内编辑、Obsidian）都能改 `awd-review`；编辑已核笔记不会退回待核。目前是信任边界，后续若要收紧在 `VaultService.write` 里处理。
 - 隐藏窗口截图偶尔留下关闭弹窗的残影；`elementFromPoint` 查不到就是残影，强制重绘后再截。
 
+## 内置公开合同模板库（dev-board#2563）
+
+| 文件 | 作用 |
+|---|---|
+| `backend/src/main/resources/vault-starter-templates/` | 24 份离线内置 `.docx` 模板（~336 KB）：国际公开模板（Common Paper CC BY 4.0、Bonterms CC BY 4.0、General Legal CC0 1.0）与中国公开示范文本（参照市场监管总局/人社部/科技部公开框架，CC0 1.0），配 `manifest.json`（SHA-256/尺寸/许可/来源）与 `THIRD-PARTY-NOTICES.md` |
+| `service/vault/VaultStarterTemplatesService.java` | 加载与缓存 `manifest.json`、只读预览（复用 `VaultDocumentConverter.docxToMarkdown` 并在读取前校验 SHA-256）、批量/单份幂等导入 |
+| `service/vault/VaultService.java` (`importFileIdempotent`) | 幂等、绝不覆盖写入本地 Vault：同内容跳过（`skipped`）、已有同名但内容被用户改过时自动另存副本 `名称 (1).docx`（`copied`）、走 `VaultPaths` 与 `checkLock` |
+| REST | `GET /api/vault/starter-templates`、`GET /api/vault/starter-templates/preview?id=`、`POST /api/vault/starter-templates/import`、`GET /api/vault/disk-path?path=` |
+| 前端 | `components/vault/VaultStarterTemplatesModal.vue`、`vaultStarterTemplates.js`；入口在 `VaultWorkspace.vue` 侧栏 `⋯` 菜单及 `VaultHome.vue` 按钮；点击 `.docx` 经 `getVaultDiskPath` + `openLocalFilePath` 直接在内置 Word 编辑器（LOWA）打开 |
+| 校验脚本与测试 | `scripts/verify-vault-starter-templates.mjs`、`VaultStarterTemplatesServiceTest.java`、`frontend/tests/vault/vault-starter-templates-2563.test.mjs` |
+
 ## 已知地雷
 
 - 本机在含空格的 worktree 路径里跑 `mvn test` 会挂（surefire fork）；拷到无空格目录跑，见 KB `awd-ci-and-pr-hygiene`。

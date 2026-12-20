@@ -90,6 +90,9 @@ public class VaultService {
     /** skipped：链到被改名文件、但不是合法 UTF-8 而没有改写的笔记（链接需手动更新）。 */
     public record RenameResult(String path, List<String> updated, List<String> skipped) {}
 
+    /** 导入内置模板等本地文件的结果：imported（新建）/ skipped（已有同内容未改动）/ copied（已有同名但内容不同，另存副本）。 */
+    public record ImportedFile(String path, String absPath, String status) {}
+
     public static class VaultException extends RuntimeException {
         private final String code;
         public VaultException(String code, String message) {
@@ -483,6 +486,106 @@ public class VaultService {
             }
         }
         throw new VaultException("exists", "no free name");
+    }
+
+    /**
+     * 在 vault 根下按候选名查找已存在的顶层文件夹（大小写不敏感），用于复用已有「Templates」或「范本」目录。
+     */
+    public String findExistingTopFolder(String... candidates) throws IOException {
+        synchronized (lock) {
+            Path r = ensureOpen();
+            if (candidates == null) return null;
+            for (String c : candidates) {
+                if (c == null || c.isBlank()) continue;
+                String real = folderNamed(r, VaultPaths.nfc(c.trim()));
+                if (real != null) return real;
+            }
+            return null;
+        }
+    }
+
+    /**
+     * 幂等、不覆盖地向 vault 写入本地模板/文件（dev-board#2563）：
+     * <ul>
+     *   <li>目标不存在 → 原子新建并返回 {@code imported}；</li>
+     *   <li>目标已存在且字节 SHA-256 完全一致（且 !duplicateIfSame）→ 跳过不改盘，返回 {@code skipped}；</li>
+     *   <li>目标已存在但内容不同（用户改过模板）→ 绝不覆盖，自动另存为 {@code 名称 (1).docx} 并返回 {@code copied}。</li>
+     * </ul>
+     */
+    public ImportedFile importFileIdempotent(String folder, String rawFilename, byte[] bytes,
+                                             boolean duplicateIfSame) throws IOException {
+        if (bytes == null || bytes.length == 0) throw new VaultException("invalid_request", "empty file");
+        if (bytes.length > MAX_RAW_BYTES) throw new VaultException("too_large", "file too large");
+        String filename = VaultPaths.nfc(rawFilename == null ? "" : rawFilename.trim());
+        if (!VaultPaths.isValidName(filename)) throw new VaultException("invalid_name", "bad name");
+        String dir = folder == null ? "" : VaultPaths.nfc(folder.trim()).replaceAll("^/+|/+$", "");
+        String baseRel = dir.isEmpty() ? filename : dir + "/" + filename;
+
+        String incomingHash = hash(bytes);
+        String createdRel = null;
+        ImportedFile result;
+
+        synchronized (lock) {
+            Path r = ensureOpen();
+            String rel = realFolderCase(r, baseRel);
+            Path abs = VaultPaths.resolve(r, rel, false);
+            checkLock(rel);
+
+            Path existing = findExistingCaseInsensitive(r, rel, abs);
+            if (existing != null) {
+                if (!duplicateIfSame && Files.isRegularFile(existing, LinkOption.NOFOLLOW_LINKS)) {
+                    String existingHash = hash(Files.readAllBytes(existing));
+                    if (incomingHash.equals(existingHash)) {
+                        String existingRel = VaultPaths.relativize(r, existing);
+                        return new ImportedFile(existingRel != null ? existingRel : rel, existing.toString(), "skipped");
+                    }
+                }
+                // 内容不同或要求另存副本：绝不覆盖原文件，生成不重名副本
+                int dot = filename.lastIndexOf('.');
+                String stem = dot > 0 ? filename.substring(0, dot) : filename;
+                String ext = dot > 0 ? filename.substring(dot) : "";
+                String parentPrefix = rel.contains("/") ? rel.substring(0, rel.lastIndexOf('/') + 1) : "";
+                ImportedFile copied = null;
+                for (int i = 1; i < 1000; i++) {
+                    String copyName = stem + " (" + i + ")" + ext;
+                    String copyRel = parentPrefix + copyName;
+                    Path copyAbs = VaultPaths.resolve(r, copyRel, false);
+                    if (findExistingCaseInsensitive(r, copyRel, copyAbs) != null) continue;
+                    checkLock(copyRel);
+                    writeNewBinary(copyAbs, bytes);
+                    index.put(copyRel, VaultLinkIndex.isNote(copyRel) ? readTextQuiet(copyAbs) : null);
+                    treeCache = null;
+                    createdRel = copyRel;
+                    copied = new ImportedFile(copyRel, copyAbs.toString(), "copied");
+                    break;
+                }
+                if (copied == null) throw new VaultException("exists", "no free name");
+                result = copied;
+            } else {
+                writeNewBinary(abs, bytes);
+                index.put(rel, VaultLinkIndex.isNote(rel) ? readTextQuiet(abs) : null);
+                treeCache = null;
+                createdRel = rel;
+                result = new ImportedFile(rel, abs.toString(), "imported");
+            }
+        }
+        if (createdRel != null) events.changed(List.of(createdRel));
+        return result;
+    }
+
+    private Path findExistingCaseInsensitive(Path r, String rel, Path abs) throws IOException {
+        if (Files.exists(abs, LinkOption.NOFOLLOW_LINKS)) return abs;
+        String idxVar = index.caseVariant(rel);
+        if (idxVar != null) {
+            Path p = r.resolve(idxVar);
+            if (Files.exists(p, LinkOption.NOFOLLOW_LINKS)) return p;
+        }
+        return caseVariantOnDisk(abs);
+    }
+
+    private static void writeNewBinary(Path abs, byte[] bytes) throws IOException {
+        Files.createDirectories(abs.getParent());
+        Files.write(abs, bytes, StandardOpenOption.CREATE_NEW);
     }
 
     /**

@@ -25,6 +25,7 @@
           <text class="vh-empty-text vh-muted">{{ $t('vault.emptyHomeProjectHint') }}</text>
           <view class="vh-actions">
             <component :is="'button'" type="button" class="vh-btn vh-btn-primary" @click="$emit('import-folder')">{{ $t('vault.importFolder') }}</component>
+            <component :is="'button'" type="button" class="vh-btn" @click="$emit('open-starter-templates')">{{ $t('vault.addStarterTemplates') }}</component>
             <component :is="'button'" type="button" class="vh-btn" @click="$emit('new-note')">{{ $t('vault.newNote') }}</component>
           </view>
         </view>
@@ -87,17 +88,19 @@
               class="vh-note"
               role="button"
               tabindex="0"
-              @tap="$emit('open-note', n.path)"
-              @keydown.enter="$emit('open-note', n.path)"
+              @tap="openEntry(n)"
+              @keydown.enter="openEntry(n)"
             >
               <text class="vh-note-title" :title="n.path">{{ n.title }}</text>
-              <text class="vh-tag" :class="n.checked ? 'is-checked' : 'is-pending'" :title="n.checked ? $t('vault.checkedHint') : $t('vault.pendingHint')">{{ n.checked ? $t('vault.checked') : $t('vault.pending') }}</text>
+              <text v-if="isDocEntry(n)" class="vh-tag is-doc">{{ (n.format || 'docx').toUpperCase() }}</text>
+              <text v-else class="vh-tag" :class="n.checked ? 'is-checked' : 'is-pending'" :title="n.checked ? $t('vault.checkedHint') : $t('vault.pendingHint')">{{ n.checked ? $t('vault.checked') : $t('vault.pending') }}</text>
             </view>
           </view>
         </view>
 
         <view class="vh-actions">
           <component :is="'button'" type="button" class="vh-btn" @click="$emit('import-folder')">{{ $t('vault.importFolder') }}</component>
+          <component :is="'button'" type="button" class="vh-btn" @click="$emit('open-starter-templates')">{{ $t('vault.addStarterTemplates') }}</component>
         </view>
       </template>
 
@@ -119,7 +122,7 @@ export default {
     // 树一变（本机写、同步、Obsidian）宿主就加一，首页跟着重读
     refreshKey: { type: Number, default: 0 },
   },
-  emits: ['open-note', 'import-folder', 'new-note'],
+  emits: ['open-note', 'open-file', 'import-folder', 'new-note', 'open-starter-templates'],
   data() {
     return { home: null, loaded: false, loadError: '', question: '', asking: false, askError: '', answer: null }
   },
@@ -139,6 +142,11 @@ export default {
   },
   methods: {
     colKey(key) { return COL_KEYS[key] },
+    isDocEntry(n) { return n && (n.format === 'docx' || n.format === 'doc') },
+    openEntry(n) {
+      if (this.isDocEntry(n)) this.$emit('open-file', n.path)
+      else this.$emit('open-note', n.path)
+    },
     date(iso) { return shortDate(iso, this.$i18n && this.$i18n.locale) },
     async load() {
       this.loadError = ''
@@ -216,7 +224,8 @@ export default {
 .vh-tag { font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 3px; flex-shrink: 0; border: 1px solid transparent; }
 .vh-tag.is-checked { color: var(--awd-accent-text); background: var(--awd-accent-wash); }
 .vh-tag.is-pending { color: var(--awd-text-3); border: 1px dashed var(--awd-border); }
-.vh-actions { display: flex; gap: 8px; }
+.vh-tag.is-doc { color: var(--awd-text-2); border: 1px solid var(--awd-border-subtle); letter-spacing: 0.02em; }
+.vh-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .vh-empty { display: flex; flex-direction: column; gap: 8px; padding-top: 24px; max-width: 520px; }
 .vh-empty-title { font-size: 15px; font-weight: 600; color: var(--awd-text); }
 .vh-empty-text { font-size: 13px; color: var(--awd-text-2); line-height: 1.6; }

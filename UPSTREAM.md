@@ -132,3 +132,11 @@ checked against msoffcrypto-tool as an independent implementation.
 | License | Visual Studio Community / Build Tools licence terms (use for an open-source project), "Distributable Code" (listed in that Visual Studio version's REDIST list). Microsoft system libraries outside AI WorkDeck's AGPL code; the AGPL does not apply to them |
 | Local path | `lib/_awd_msvcrt/` inside the `pptx-runtime`, `mineru-runtime`, `kokoro-runtime` and `asr-runtime` Windows packs; `NOTICE.txt` and `VERSION.txt` there record the Build Tools version used, each file's version and SHA-256 |
 | Adaptation | None: unmodified, original file names, Microsoft Authenticode signatures kept and verified at build time, FileVersion ≥ 14.44; refreshed with every pack build (dev-board#2420) |
+
+## 6. Team Vault Starter Contract Templates (EN + ZH, offline bundle)
+
+| Field | Value |
+|---|---|
+| Upstream Publishers | [Common Paper](https://commonpaper.com/standards/) (`github.com/CommonPaper`, `CC-BY-4.0`); [Bonterms](https://bonterms.com/download-center/) (`github.com/Bonterms`, `CC-BY-4.0`); [General Legal](https://general.legal/library) (`CC0-1.0`); PRC Public Model Contract Frameworks (SAMR `htsfwb.samr.gov.cn`, MOHRSS `mohrss.gov.cn`, MOST `most.gov.cn`, compiled under `CC0-1.0`) |
+| Local Path | `backend/src/main/resources/vault-starter-templates/` (`manifest.json` + `THIRD-PARTY-NOTICES.md` + 24 `.docx` files, ~336 KB total) |
+| Integrity & Licensing | Each publisher's license applies independently to its templates, separate from AI WorkDeck's AGPL-3.0-or-later software license. Bonterms and General Legal `.docx` files are bundled unmodified; Common Paper `.docx` files are formatted from official CC BY 4.0 Markdown standard terms with verbatim provisions and explicit attribution/format-conversion notices. Checksums and licenses are verified by `scripts/verify-vault-starter-templates.mjs` and `VaultStarterTemplatesServiceTest` (dev-board#2563). |

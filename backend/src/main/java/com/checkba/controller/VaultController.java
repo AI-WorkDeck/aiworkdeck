@@ -18,6 +18,7 @@ import com.checkba.service.vault.VaultEventService;
 import com.checkba.service.vault.VaultOnboardingService;
 import com.checkba.service.vault.VaultPaths;
 import com.checkba.service.vault.VaultService;
+import com.checkba.service.vault.VaultStarterTemplatesService;
 import com.checkba.service.vault.sync.VaultSyncApi;
 import com.checkba.service.vault.sync.VaultSyncService;
 import org.springframework.beans.factory.annotation.Value;
@@ -61,6 +62,7 @@ public class VaultController {
     private final VaultReviewService review;
     private final VaultAskService asker;
     private final ProjectRepository projects;
+    private final VaultStarterTemplatesService starterTemplates;
 
     @Value("${security.local-mode:false}")
     private boolean localMode;
@@ -68,7 +70,7 @@ public class VaultController {
     public VaultController(VaultService vault, VaultEventService events, VaultDocumentConverter converter,
                            ProjectFileRepository files, ProjectFileAccessService fileAccess, VaultSyncService sync,
                            VaultOnboardingService onboarding, VaultReviewService review, VaultAskService asker,
-                           ProjectRepository projects) {
+                           ProjectRepository projects, VaultStarterTemplatesService starterTemplates) {
         this.vault = vault;
         this.events = events;
         this.converter = converter;
@@ -79,6 +81,7 @@ public class VaultController {
         this.review = review;
         this.asker = asker;
         this.projects = projects;
+        this.starterTemplates = starterTemplates;
     }
 
     @FunctionalInterface
@@ -478,6 +481,47 @@ public class VaultController {
     public ResponseEntity<Map<String, Object>> lockFolder(@RequestHeader(value = "X-Session-Id", required = false) String sid,
                                                           @RequestBody Map<String, Object> body) {
         return handle(sid, u -> sync.lockFolder(str(body, "folder"), !Boolean.FALSE.equals(body.get("locked"))));
+    }
+
+    // ---------------------------------------------------------------- 内置公开合同模板库（dev-board#2563）
+
+    @GetMapping("/starter-templates")
+    public ResponseEntity<Map<String, Object>> starterTemplates(@RequestHeader(value = "X-Session-Id", required = false) String sid) {
+        return handle(sid, u -> starterTemplates.catalog());
+    }
+
+    @GetMapping("/starter-templates/preview")
+    public ResponseEntity<Map<String, Object>> starterTemplatePreview(@RequestHeader(value = "X-Session-Id", required = false) String sid,
+                                                                      @RequestParam("id") String id) {
+        return handle(sid, u -> starterTemplates.preview(id));
+    }
+
+    @PostMapping("/starter-templates/import")
+    public ResponseEntity<Map<String, Object>> importStarterTemplates(@RequestHeader(value = "X-Session-Id", required = false) String sid,
+                                                                      @RequestBody Map<String, Object> body) {
+        return handle(sid, u -> {
+            List<String> ids = new ArrayList<>();
+            Object raw = body == null ? null : body.get("ids");
+            if (raw instanceof List<?> list) {
+                for (Object item : list) {
+                    if (item != null) ids.add(String.valueOf(item));
+                }
+            }
+            return starterTemplates.importTemplates(ids, str(body, "targetFolder"));
+        });
+    }
+
+    /** 将 vault 相对路径安全解析为本机绝对路径（经 VaultPaths 校验），供前端直接用内置 Word/PDF 编辑器打开。 */
+    @GetMapping("/disk-path")
+    public ResponseEntity<Map<String, Object>> diskPath(@RequestHeader(value = "X-Session-Id", required = false) String sid,
+                                                        @RequestParam("path") String path) {
+        return handle(sid, u -> {
+            Path abs = vault.raw(path);
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("path", path);
+            out.put("absPath", abs.toString());
+            return out;
+        });
     }
 
     /** 附件原始字节（图片嵌入预览）。 */
