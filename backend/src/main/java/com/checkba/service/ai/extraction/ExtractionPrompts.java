@@ -31,7 +31,7 @@ public final class ExtractionPrompts {
         if (code == null || code.isBlank() || "auto".equalsIgnoreCase(code.trim())) {
             return "the language of the question";
         }
-        AppLocale l = AppLocale.fromCode(code);
+        AppLocale l = AppLocale.resolve(code);
         return l == null ? code.trim() : l.englishName() + " (" + l.code() + ")";
     }
 

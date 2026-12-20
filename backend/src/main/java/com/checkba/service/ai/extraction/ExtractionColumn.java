@@ -80,6 +80,19 @@ public record ExtractionColumn(String id, String title, String prompt, String ty
         return clean;
     }
 
+    /** 仅用于 promptHash 计算的语言归一：与插件 table-model.js normOutputLang 保持逐字节一致。 */
+    static String hashOutputLanguage(Object raw) {
+        if (raw == null) return "";
+        if (!(raw instanceof String s)) {
+            throw PluginBridgeException.invalid(LangText.of("outputLanguage 必须是字符串", "outputLanguage must be a string"));
+        }
+        String clean = s.replaceAll("[\\p{Cntrl}]+", " ").trim();
+        if (clean.isEmpty() || "auto".equalsIgnoreCase(clean)) return "";
+        if ("zh".equalsIgnoreCase(clean)) return "zh-CN";
+        if ("en".equalsIgnoreCase(clean)) return "en-US";
+        return clean.length() > MAX_OUTPUT_LANGUAGE ? clean.substring(0, MAX_OUTPUT_LANGUAGE) : clean;
+    }
+
     public static String normalizeOutputLanguage(Object raw) {
         if (raw == null) return null;
         if (!(raw instanceof String s)) {
@@ -167,11 +180,12 @@ public record ExtractionColumn(String id, String title, String prompt, String ty
         List<String> dependsOn = parseDependsOn(id, rawDeps);
         Long playbookFileId = parsePlaybookFileId(m.get("playbookFileId"));
         String outputLanguage = normalizeOutputLanguage(m.get("outputLanguage"));
+        String hashLang = hashOutputLanguage(m.get("outputLanguage"));
         String dateFormat = parseFormat(m.get("dateFormat"), DATE_FORMATS, "dateFormat");
         String amountFormat = parseFormat(m.get("amountFormat"), AMOUNT_FORMATS, "amountFormat");
         String normInst = tableInstructions == null ? "" : tableInstructions.trim();
         String computedHash = hash(m.get("title"), m.get("prompt"), m.get("type"), ch, m.get("guidance"),
-                dependsOn, playbookFileId, outputLanguage, normInst);
+                dependsOn, playbookFileId, hashLang, normInst);
         return new ExtractionColumn(id, title, prompt, type, List.copyOf(choices), guidance, computedHash,
                 dependsOn, playbookFileId, outputLanguage, dateFormat, amountFormat);
     }
@@ -321,8 +335,7 @@ public record ExtractionColumn(String id, String title, String prompt, String ty
             }
             json.append("],");
             jsValue(json, guidance == null || "".equals(guidance) ? "" : guidance);
-            String normLang = (outputLanguage == null || outputLanguage.isBlank() || "auto".equalsIgnoreCase(outputLanguage.trim()))
-                    ? "" : outputLanguage.trim();
+            String normLang = hashOutputLanguage(outputLanguage);
             String normInst = tableInstructions == null ? "" : tableInstructions.trim();
             boolean hasV2 = !normLang.isEmpty() || !normInst.isEmpty();
             boolean hasV1 = (dependsOn != null && !dependsOn.isEmpty()) || playbookFileId != null;

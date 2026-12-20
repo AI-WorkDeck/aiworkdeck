@@ -319,9 +319,10 @@
       const depCell = ctx.cells && ctx.cells.get(dk);
       const depRv = ctx.rv && ctx.rv.get(dk);
       if (depCell && cellSeq != null && depCell.seq != null && depCell.seq > cellSeq) return true;
-      if (depRv && depRv.state === 'edited') {
+      if (depRv && (depRv.state === 'edited' || depRv.state === 'cleared')) {
         if (depRv.editSeq != null && cellSeq != null && depRv.editSeq >= cellSeq) return true;
-        if (depRv.at && !isNaN(cellTs) && Date.parse(depRv.at) > cellTs) return true;
+        const ts = depRv.clearedAt || depRv.at;
+        if (ts && !isNaN(cellTs) && Date.parse(ts) > cellTs) return true;
       }
       if (depCell && !isLockedForRow(row, depRv) && depCell.promptHash && depCell.promptHash !== promptHash(depCol, ctx.tableInstructions)) return true;
     }
@@ -406,13 +407,13 @@
     else if (/\bEUR\b|欧元|歐元|€/i.test(s)) cur = 'EUR';
     else if (/\bGBP\b|英镑|英鎊|£/i.test(s)) cur = 'GBP';
     else if (/\bJPY\b|日元|日圓/i.test(s)) cur = 'JPY';
-    const m = s.replace(/,/g, '').match(/(-?\d+(?:\.\d+)?)\s*(亿元|億元|亿|億|万元|萬元|万|萬|million|bn|billion)?/i);
+    const m = s.replace(/,/g, '').match(/(-?\d+(?:\.\d+)?)\s*(亿元|億元|亿|億|万元|萬元|万円|万|萬|만원|만|[x×]10k|million|bn|billion)?/i);
     if (!m) return null;
     let num = +m[1];
     if (!isFinite(num)) return null;
     const unit = (m[2] || '').toLowerCase();
     if (unit === '亿' || unit === '億' || unit === '亿元' || unit === '億元') num *= 1e8;
-    else if (unit === '万' || unit === '萬' || unit === '万元' || unit === '萬元') num *= 1e4;
+    else if (unit === '万' || unit === '萬' || unit === '万元' || unit === '萬元' || unit === '万円' || unit === '만' || unit === '만원' || unit === 'x10k' || unit === '×10k') num *= 1e4;
     else if (unit === 'million') num *= 1e6;
     else if (unit === 'bn' || unit === 'billion') num *= 1e9;
     return { num, rawStr: String(num), currency: cur };
@@ -450,7 +451,13 @@
   function answerText(cell, col, t) {
     const v = cell.value || {};
     if (cell.basis === 'silent') return t('panel.v.none');
-    if (col.type === 'yesno') return t('panel.v.' + yesnoShort(cell));
+    if (col.type === 'yesno') {
+      const short = yesnoShort(cell);
+      if (normOutputLang(col.outputLanguage) && (short === 'yes' || short === 'no') && v.text && String(v.text).trim()) {
+        return String(v.text).trim();
+      }
+      return t('panel.v.' + short);
+    }
     if (col.type === 'date' && (v.date || v.text)) return formatDateValue(v.date, v.text, col.dateFormat);
     if (col.type === 'amount' && (v.amount || v.text)) return formatAmountValue(v.amount, v.text, col.amountFormat, t);
     if (col.type === 'choice' && v.choice) return String(v.choice);
@@ -630,6 +637,8 @@
     if (col.type === 'amount') {
       const v = ci.cell && ci.cell.value && ci.cell.value.amount;
       if (!ci.d.edited && v && v.value != null && isFinite(+v.value)) return +v.value;
+      const p = parseAmountParts(null, ci.d.text);
+      if (p) return p.num;
       const m = String(ci.d.text).replace(/,/g, '').match(/-?\d+(\.\d+)?/);
       return m ? +m[0] : null;
     }
@@ -1428,7 +1437,7 @@
 
   return {
     KIND, LIMITS, TYPES, DATE_FORMATS, AMOUNT_FORMATS, OUTPUT_LANGUAGES, FLAGS, READABLE, UNREADABLE, RETRYABLE, FILE_CATS, CELL_CATS, NORES,
-    isManualCol, normOutputLang, normTableInstructions, cleanChoices, formatDateValue, formatAmountValue, mergeTemplateColumns,
+    isManualCol, normOutputLang, normTableInstructions, cleanChoices, formatDateValue, parseAmountParts, formatAmountValue, mergeTemplateColumns,
     extOf, isReadable, cellKey, cellFlag, rowFlag, isActiveRun, sha256Hex, columnSpec, promptHash, wouldCreateCycle, rowFileIds, isGroupRow,
     fileState, rowBad, ocrOff, hasScan, isLocked, isExplicitLocked, riskOf, answerHash, cellInfo, display, needsCheck, yesnoShort, isMismatch, checkNote, oldQuotes,
     counts, matchesAssignee, filterVal, sortKey, fileLabel, visibleRows, activeRows,

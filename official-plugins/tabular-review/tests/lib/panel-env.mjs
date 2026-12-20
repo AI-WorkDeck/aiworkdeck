@@ -21,7 +21,7 @@ export const TPL = require('../../web/templates.js')
 export function hostHash(col, tableInstructions) {
   const deps = Array.isArray(col.dependsOnColumnIds) ? col.dependsOnColumnIds.filter(Boolean) : []
   const pb = col.playbookFileId ? String(col.playbookFileId) : null
-  const lang = col.outputLanguage && !/^auto$/i.test(String(col.outputLanguage).trim()) ? String(col.outputLanguage).trim() : ''
+  const lang = M.normOutputLang(col.outputLanguage)
   const inst = typeof tableInstructions === 'string' ? tableInstructions.trim() : ''
   const hasV2 = !!(lang || inst)
   const hasV1 = !!(deps.length || pb)

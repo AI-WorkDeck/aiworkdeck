@@ -311,3 +311,127 @@ test('国际化与 RTL：en-US 新增界面零中文残留，ar-SA 切换为 dir
   t.after(() => pAr.close())
   assert.equal(pAr.doc.documentElement.dir, 'rtl')
 })
+
+test('回归（Round-1 复核）：金额 wan 编辑往返不缩水、按基础单位排序、yesno 按列输出语言显示与导出', async (t) => {
+  const tEn = (k) => ({ 'panel.fmt.wanUnit': ' x10k', 'panel.v.yes': 'Yes', 'panel.v.no': 'No', 'panel.v.none': 'Not stated', 'panel.cc.todo': 'To confirm', 'panel.cc.edited': 'Edited', 'panel.fc.read': 'Read', 'panel.export.file': 'File', 'panel.export.folder': 'Folder', 'panel.export.fileStatus': 'Status', 'panel.export.reason': 'Reason', 'panel.export.status': 'Review', 'panel.export.question': 'Question', 'panel.export.answer': 'Answer', 'panel.export.where': 'Where', 'panel.export.quote': 'Quote' }[k] || k)
+  const tZh = (k) => ({ 'panel.fmt.wanUnit': '万', 'panel.v.yes': '是', 'panel.v.no': '否', 'panel.v.none': '未约定', 'panel.cc.todo': '待确认', 'panel.cc.edited': '已修改', 'panel.fc.read': '已读', 'panel.export.file': '文件', 'panel.export.folder': '文件夹', 'panel.export.fileStatus': '读取情况', 'panel.export.reason': '理由', 'panel.export.status': '状态', 'panel.export.question': '问题', 'panel.export.answer': '答案', 'panel.export.where': '位置', 'panel.export.quote': '引文' }[k] || k)
+
+  // 1. parseAmountParts 识别 en-US 的 x10k 与 ko-KR 的 만，防止二次格式化除以 10000
+  assert.equal(M.parseAmountParts(null, 'CNY 200 x10k').num, 2000000)
+  assert.equal(M.parseAmountParts(null, 'CNY 200만').num, 2000000)
+  assert.equal(M.formatAmountValue(null, 'CNY 200 x10k', 'wan', tEn), 'CNY 200 x10k')
+
+  // 2. 排序按基础单位比较：律师修改的 CNY 200万（2,000,000）应排在 AI 抽取的 100,000 之前（降序）
+  const amtCol = { id: 'amt', title: 'Cap', prompt: 'Liability cap', type: 'amount', amountFormat: 'wan', order: 0 }
+  const rows = [
+    { fileId: '1', pathAtAdd: 'a.docx', order: 0 },
+    { fileId: '2', pathAtAdd: 'b.docx', order: 1 }
+  ]
+  const ctxSort = {
+    files: new Map([['1', { id: '1', name: 'a.docx', path: 'a.docx' }], ['2', { id: '2', name: 'b.docx', path: 'b.docx' }]]),
+    cols: [amtCol],
+    rows,
+    cells: new Map([
+      ['1:amt', { fileId: '1', columnId: 'amt', basis: 'clause', verified: true, value: { type: 'amount', amount: { value: '100000', currency: 'CNY' }, text: 'CNY 100,000' }, quotes: [] }],
+      ['2:amt', { fileId: '2', columnId: 'amt', basis: 'clause', verified: true, value: { type: 'amount', amount: { value: '50000', currency: 'CNY' }, text: 'CNY 50,000' }, quotes: [] }]
+    ]),
+    rv: new Map([['2:amt', { state: 'edited', value: 'CNY 200万', note: '' }]]),
+    run: null,
+    runFiles: new Map()
+  }
+  const sorted = M.visibleRows(ctxSort, { sort: { col: 'amt', dir: 'desc' } }, tZh, 'zh-CN')
+  assert.equal(sorted[0].fileId, '2', '已编辑的 CNY 200万（2,000,000）降序应排在 100,000 之前')
+
+  // 3. yesno 列设置了每列输出语言 en-US 时，中文界面与 Excel 导出均展示 Yes 而非「是」
+  const ynCol = { id: 'yn', title: '需同意', prompt: '是否需要同意？', type: 'yesno', outputLanguage: 'en-US', order: 0 }
+  const ctxYn = {
+    files: new Map([['1', { id: '1', name: 'a.docx', path: 'a.docx' }]]),
+    cols: [ynCol],
+    rows: [rows[0]],
+    cells: new Map([['1:yn', { fileId: '1', columnId: 'yn', basis: 'clause', verified: true, value: { type: 'yesno', bool: true, text: 'Yes', reason: 'Written consent required.' }, quotes: [] }]]),
+    rv: new Map(),
+    run: null,
+    runFiles: new Map()
+  }
+  const ynInfo = M.cellInfo(rows[0], ynCol, ctxYn, tZh)
+  assert.equal(ynInfo.d.text, 'Yes')
+  assert.equal(ynInfo.d.short, 'yes')
+  const ynExp = M.exportRows(ctxYn, [rows[0]], tZh)
+  assert.equal(ynExp.main[1][3], 'Yes')
+
+  // 4. 面板端 en-US 编辑 wan 格式金额格，输入框载入原值而非缩放串，保存后不缩水
+  const cols = [{ id: 'cap', title: 'Liability Cap', prompt: 'Liability cap?', type: 'amount', amountFormat: 'wan' }]
+  const host = await seededHost({
+    files: [FILES[0]],
+    cols,
+    answer: () => ({ value: { type: 'amount', amount: { value: '2000000', currency: 'CNY' }, text: 'CNY 2,000,000' }, quotes: [{ text: 'CNY 2,000,000', where: 'Clause 5' }] })
+  })
+  await runAll(host, cols, [FILES[0]])
+  const p = await openPanel(host, { language: 'en-US' })
+  t.after(() => p.close())
+  p.cell('1', 'cap').querySelector('button').click()
+  await tick()
+  p.q('[data-act="edit"]').click()
+  await tick()
+  assert.equal(p.q('#ed-v').value, 'CNY 2,000,000', '金额编辑框应载入未缩放原值')
+  p.q('[data-act="saveEdit"]').click()
+  await tick(30)
+  assert.ok(p.cell('1', 'cap').textContent.includes('CNY 200 x10k'), '保存后仍保持 CNY 200 x10k 不缩水')
+})
+
+test('回归（Round-1 复核）：清空人工列标脏下游依赖列、setup 展开高级设置、优化问法切换列丢弃旧响应', async (t) => {
+  const cols = [
+    { id: 'tier', title: '重要性评级', prompt: '', type: 'manual' },
+    { id: 'risk', title: '交割风险', prompt: '判断交割风险', type: 'text', dependsOnColumnIds: ['tier'] },
+    { id: 'law', title: '适用法律', prompt: '合同适用法律', type: 'text' }
+  ]
+  let resolveSlowImprove = null
+  const host = await seededHost({
+    files: [FILES[0]],
+    cols,
+    improvePrompt: () => new Promise((resolve) => {
+      resolveSlowImprove = () => resolve({ prompt: '来自旧列的迟到优化问法' })
+    })
+  })
+  // 先录入人工列，再跑下游 AI 列（携带 dependencyValues，使 risk 产出真实答案）
+  await host.call('docs.patch', { id: host.tableId, set: { 'rv:1:tier': { state: 'edited', value: '核心合同', at: '2026-01-01T00:00:00.000Z', editSeq: 0 } } })
+  await runAll(host, [cols[1], cols[2]], [FILES[0]], {
+    dependencyValues: { '1': { tier: { basis: 'clause', title: '重要性评级', text: '核心合同' } } }
+  })
+  const p = await openPanel(host)
+  t.after(() => p.close())
+
+  // 1. 清空人工列后，下游依赖列 risk 应立即标为 c-stale
+  assert.equal(p.cell('1', 'risk').classList.contains('c-stale'), false)
+  p.cell('1', 'tier').querySelector('button').click()
+  await tick()
+  p.q('[data-act="clearManual"]').click()
+  await tick(30)
+  assert.ok(p.cell('1', 'risk').classList.contains('c-stale'), '清空人工输入列后下游依赖格应标为待重跑')
+
+  // 2. 优化问法进行中切换到另一列，迟到响应应被丢弃，不覆盖目标列问法
+  p.q('[data-act="questions"]').click()
+  await tick()
+  p.q('[data-act="editQ"][data-col="risk"]').click()
+  await tick()
+  p.q('[data-act="improvePrompt"]').click()
+  await tick(10)
+  p.q('[data-act="editQ"][data-col="law"]').click()
+  await tick(10)
+  assert.ok(resolveSlowImprove, '已触发异步优化请求')
+  resolveSlowImprove()
+  await tick(30)
+  assert.equal(p.q('#eq-q').value, '合同适用法律', '旧列迟到的优化结果不得覆盖当前正在编辑的列')
+
+  // 3. 新建表（setup）阶段点击高级设置应正确展开并渲染输出语言选择器
+  p.q('[data-act="tables"]').click()
+  await tick()
+  p.q('[data-m="newTable"]').click()
+  await tick(30)
+  p.q('[data-act="setupAddOpen"]').click()
+  await tick(20)
+  assert.equal(p.q('#nc-lang'), null)
+  p.q('[data-act="toggleAdvCol"]').click()
+  await tick(20)
+  assert.ok(p.q('#nc-lang'), 'setup 阶段点击高级设置后应展开输出语言选择器')
+})

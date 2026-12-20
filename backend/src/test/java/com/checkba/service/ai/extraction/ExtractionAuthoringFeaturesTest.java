@@ -190,6 +190,25 @@ class ExtractionAuthoringFeaturesTest {
         Map<String, Object> dateA = Map.of("id", "d1", "title", "到期日", "prompt", "合同到期日", "type", "date", "dateFormat", "iso");
         Map<String, Object> dateB = Map.of("id", "d1", "title", "到期日", "prompt", "合同到期日", "type", "date", "dateFormat", "zh");
         assertEquals(ExtractionColumn.parse(dateA).promptHash(), ExtractionColumn.parse(dateB).promptHash());
+
+        // Custom language names & short aliases: languageName must preserve custom names instead of falling back to zh-CN,
+        // and promptHash must hash the plugin's raw language token (with zh->zh-CN, en->en-US) to prevent false staleness
+        assertEquals("the language of the question", ExtractionPrompts.languageName("auto"));
+        assertEquals("French (fr-FR)", ExtractionPrompts.languageName("fr"));
+        assertEquals("Swedish", ExtractionPrompts.languageName("Swedish"));
+        assertEquals("Bilingual English/Chinese", ExtractionPrompts.languageName("Bilingual English/Chinese"));
+
+        Map<String, Object> frAliasSpec = Map.of(
+                "id", "law", "title", "Governing Law", "prompt", "Which law governs?", "type", "text",
+                "outputLanguage", "fr"
+        );
+        ExtractionColumn frAlias = ExtractionColumn.parse(frAliasSpec, "");
+        assertEquals("fr-FR", frAlias.outputLanguage(), "Resolved canonical locale is used for prompts/YesNo");
+        assertEquals(
+                ExtractionColumn.hash("Governing Law", "Which law governs?", "text", null, null, List.of(), null, "fr", ""),
+                frAlias.promptHash(),
+                "promptHash must match raw plugin outputLanguage token so aliases like 'fr' never stick in stale"
+        );
     }
 
     @Test

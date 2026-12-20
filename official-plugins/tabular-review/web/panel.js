@@ -49,7 +49,7 @@
     // P1-6: Column View & Show Verification heat-view
     viewMode: 'grid', colViewColId: null, colViewFilter: 'all', showVerification: false,
     // Item 410: guided column builder, improve prompt, custom enums/formats/manual, table instructions, team templates
-    tableInstOpen: false, colTypeDraft: { nc: {}, eq: {} }, improveState: { nc: {}, eq: {} },
+    tableInstOpen: false, colTypeDraft: { nc: {}, eq: {} }, improveState: { nc: {}, eq: {} }, improveSeq: 0,
     guided: null, guidedSeq: 0,
     teamTemplates: [], tplLoading: false, tplBusy: false, tplPanelMode: 'browse', tplDraft: null, tplDelId: null, tplApplyInst: true
   };
@@ -1150,6 +1150,7 @@
     delete S.draftAdv.eq;
     S.colTypeDraft.eq = {};
     S.improveState.eq = {};
+    S.improveSeq++;
     await writeEntries({ ['col:' + c.id]: M.colEntry(c) });
     render();
   }
@@ -1225,6 +1226,7 @@
     delete S.draftAdv.nc;
     S.colTypeDraft.nc = {};
     S.improveState.nc = {};
+    S.improveSeq++;
     S.panel = null; S.addingCol = false; S.advColOpen = false;
     let targets = isManual ? [] : M.columnTargets(col.id, ctx());
     if (dryRun) targets = M.dryRunTargets(targets, ctx(), 10).sampleTargets;
@@ -1543,6 +1545,7 @@
     S.guided = null;
     S.colTypeDraft.nc = {};
     S.improveState.nc = {};
+    S.improveSeq++;
     S.phase = 'setup';
     S.menu = null;
     loadTeamTemplates();
@@ -2722,7 +2725,10 @@
           h('button', { class: s === k ? 'on' : '', data: { short: k }, attrs: { role: 'radio', 'aria-checked': String(s === k) }, text: t('panel.v.' + k) }))),
         note, btns);
     }
-    const v = cur ? cur.value : (info.d && !info.d.silent && !info.d.mismatch ? info.d.text : '');
+    let v = cur ? cur.value : (info.d && !info.d.silent && !info.d.mismatch ? info.d.text : '');
+    if (!cur && c.type === 'amount' && info.cell && info.cell.value && info.d && !info.d.silent && !info.d.mismatch) {
+      v = M.formatAmountValue(info.cell.value.amount, info.cell.value.text, 'original', t) || v;
+    }
     // 答案常是一整句：多行框，行数跟着内容走（film r1 #7）
     const ans = h('textarea', { class: 'inp ans-inp', attrs: { id: 'ed-v', maxlength: '2000', 'aria-label': t('panel.side.answer') } });
     ans.value = draft('ed-v', v || '');
@@ -3754,18 +3760,18 @@
           dateFormat: curCol.dateFormat || 'iso',
           amountFormat: curCol.amountFormat || 'original'
         } : {};
-        S.improveState.eq = {};
+        S.improveState.eq = {}; S.improveSeq++;
         S.focusAfter = curCol && M.isManualCol(curCol) ? '#eq-name' : '#eq-q';
         return renderSide();
       }
-      case 'cancelQ': S.editQ = null; delete S.draftAdv.eq; S.colTypeDraft.eq = {}; S.improveState.eq = {}; S.advColOpen = false; return renderSide();
+      case 'cancelQ': S.editQ = null; delete S.draftAdv.eq; S.colTypeDraft.eq = {}; S.improveState.eq = {}; S.improveSeq++; S.advColOpen = false; return renderSide();
       case 'saveQ': return saveQ(d.col);
       case 'moveCol': return moveCol(d.col, +d.d);
       case 'delCol': return delCol(d.col);
       case 'addCol': return addCol(false);
       case 'addColDryRun': return addCol(true);
-      case 'addColOpen': S.addingCol = true; delete S.draftAdv.nc; S.colTypeDraft.nc = {}; S.improveState.nc = {}; S.advColOpen = false; S.focusAfter = '#nc-name'; return renderSide();
-      case 'addColClose': S.addingCol = false; delete S.draftAdv.nc; S.colTypeDraft.nc = {}; S.improveState.nc = {}; S.advColOpen = false; S.focusAfter = '[data-act="addColOpen"]'; return renderSide();
+      case 'addColOpen': S.addingCol = true; delete S.draftAdv.nc; S.colTypeDraft.nc = {}; S.improveState.nc = {}; S.improveSeq++; S.advColOpen = false; S.focusAfter = '#nc-name'; return renderSide();
+      case 'addColClose': S.addingCol = false; delete S.draftAdv.nc; S.colTypeDraft.nc = {}; S.improveState.nc = {}; S.improveSeq++; S.advColOpen = false; S.focusAfter = '[data-act="addColOpen"]'; return renderSide();
       case 'choiceAdd': return addChoiceChip(d.prefix);
       case 'choiceDel': return removeChoiceChip(d.prefix, +d.idx);
       case 'improvePrompt': return improvePromptAction(d.prefix);
@@ -3787,7 +3793,7 @@
       case 'tplDelAsk': S.tplDelId = d.tplid; return S.phase === 'setup' ? renderSetup() : renderSide();
       case 'tplDelCancel': S.tplDelId = null; return S.phase === 'setup' ? renderSetup() : renderSide();
       case 'tplDelConfirm': return deleteTemplateAction(d.tplid);
-      case 'toggleAdvCol': S.advColOpen = !S.advColOpen; return renderSide();
+      case 'toggleAdvCol': S.advColOpen = !S.advColOpen; return S.phase === 'setup' ? renderSetup() : renderSide();
       case 'openPlaybook': return openPlaybookFile(d.fid);
       case 'jumpDep': return select(d.row, d.col, true);
       case 'syncNew': return syncNewFiles();
@@ -3811,7 +3817,7 @@
       case 'startRun': return runFromSetup(false);
       case 'startDryRun': return runFromSetup(true);
       case 'setupCancel': { const prev = S.setup && S.setup.prev; resetEst(true); S.setup = null; S.drl = null; return openTable(prev); }
-      case 'setupAddOpen': S.setup.adding = true; S.focusAfterSetup = '#nc-name'; renderSetup(); { const i = $('#nc-name'); if (i) i.focus(); } return;
+      case 'setupAddOpen': S.setup.adding = true; S.improveState.nc = {}; S.improveSeq++; S.focusAfterSetup = '#nc-name'; renderSetup(); { const i = $('#nc-name'); if (i) i.focus(); } return;
       case 'setupAdd': return setupAddCol();
       case 'setupDel': S.setup.cols = S.setup.cols.filter((c) => c.id !== d.col); S.setup.tpl = S.setup.tpl === 'blank' ? 'blank' : null; return renderSetup();
     }
@@ -3863,15 +3869,31 @@
     const typeExtras = readTypeExtras(prefix, type, curCol);
     const tableInstructions = S.phase === 'setup' ? ((S.setup && S.setup.tableInstructions) || '') : ((S.T && S.T.meta && S.T.meta.tableInstructions) || '');
     const adv = readAdvFields(prefix, S.T ? S.T.cols : (S.setup ? S.setup.cols : []), curCol ? curCol.id : '__new__', curCol);
+    const reqSeq = ++S.improveSeq;
+    const reqPhase = S.phase;
+    const reqTableId = S.T ? S.T.id : null;
+    const reqEditQ = prefix === 'eq' ? S.editQ : null;
     const st = S.improveState[prefix] || {};
     S.improveState[prefix] = Object.assign({}, st, { loading: true });
     if (S.phase === 'setup') renderSetup(); else renderSide();
+    const isSameContext = () => S.improveSeq === reqSeq
+      && S.phase === reqPhase
+      && (S.T ? S.T.id : null) === reqTableId
+      && (prefix === 'eq' ? S.editQ === reqEditQ : (reqPhase === 'setup' ? !!(S.setup && (S.setup.adding || !S.setup.cols.length)) : !!S.addingCol));
     try {
       const res = await B.improvePrompt({
         title, prompt: draftPrompt || title, type,
         choices: typeExtras.choices, tableInstructions,
         outputLanguage: adv.outputLanguage, language: locale
       });
+      if (!isSameContext()) return;
+      const liveQEl = document.getElementById(prefix + '-q');
+      const livePrompt = liveQEl ? liveQEl.value.trim() : draftPrompt;
+      if (livePrompt !== draftPrompt) {
+        S.improveState[prefix] = { loading: false };
+        if (S.phase === 'setup') renderSetup(); else renderSide();
+        return;
+      }
       const improved = (res && res.prompt ? String(res.prompt) : '').trim().slice(0, M.LIMITS.prompt);
       if (improved) {
         S.improveState[prefix] = { loading: false, prevPrompt: draftPrompt, prevChoices: typeExtras.choices ? typeExtras.choices.slice() : null };
@@ -3885,6 +3907,7 @@
         S.improveState[prefix] = { loading: false };
       }
     } catch (e) {
+      if (!isSameContext()) return;
       S.improveState[prefix] = { loading: false };
       toast(errText(e));
     }
@@ -3923,13 +3946,16 @@
     if (M.isExplicitLocked(cc.info.rv)) { toast(t('panel.lock.lockedHint')); return; }
     const oldVal = cc.info.d ? cc.info.d.text : '';
     const prev = cc.info.rv || {};
-    const next = Object.assign({}, prev);
-    delete next.state; delete next.value; delete next.note;
-    const meaningful = next.flag || next.risk || next.locked;
+    const next = Object.assign({}, prev, {
+      state: 'cleared',
+      clearedAt: new Date().toISOString(),
+      editSeq: S.seq || 0
+    });
+    delete next.value; delete next.note;
     const tid = S.T && S.T.id;
     S.drafts['ed-v'] = '';
     S.drafts['ed-note'] = '';
-    writeRv(M.cellKey(cc.r.fileId, cc.c.id), meaningful ? next : null).then((ok) => {
+    writeRv(M.cellKey(cc.r.fileId, cc.c.id), next).then((ok) => {
       if (ok) recordAuditSafe(cc.r.fileId, cc.c.id, 'LAWYER_EDITED', oldVal, '', null, tid);
     });
     renderSide();
@@ -4122,7 +4148,7 @@
     S.setup.cols.push(Object.assign({ id: newId, title, prompt, type, order: S.setup.cols.length }, typeExtras, adv));
     if (S.setup.tpl !== 'blank') S.setup.tpl = null;
     S.setup.adding = false; S.draftCol = null;
-    delete S.draftAdv.nc; S.colTypeDraft.nc = {}; S.improveState.nc = {}; S.advColOpen = false;
+    delete S.draftAdv.nc; S.colTypeDraft.nc = {}; S.improveState.nc = {}; S.improveSeq++; S.advColOpen = false;
     renderSetup();
   }
   /** 宿主握手给的能力表（宿主升级后通常会变）：记下的「没有 ui.openSettings」只对同一份能力表有效 */
@@ -4159,7 +4185,7 @@
         dateFormat: curCol.dateFormat || 'iso',
         amountFormat: curCol.amountFormat || 'original'
       } : {};
-      S.improveState.eq = {};
+      S.improveState.eq = {}; S.improveSeq++;
       S.focusAfter = curCol && M.isManualCol(curCol) ? '#eq-name' : '#eq-q';
       renderTop(); return renderSide();
     }
