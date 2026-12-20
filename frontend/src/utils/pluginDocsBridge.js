@@ -6,7 +6,8 @@
 
 const DOCS = new Set(['docs.list', 'docs.create', 'docs.get', 'docs.patch', 'docs.rename', 'docs.delete'])
 const EXTRACT = new Set(['extract.start', 'extract.status', 'extract.results', 'extract.confirm', 'extract.cancel',
-  'extract.resume', 'extract.passage', 'extract.estimate', 'extract.parseDrl'])
+  'extract.resume', 'extract.passage', 'extract.estimate', 'extract.parseDrl',
+  'extract.suggestColumns', 'extract.improvePrompt'])
 const TABULAR_AI = new Set(['tabular.ask', 'tabular.batchPreview', 'tabular.batchApply', 'tabular.batchUndo', 'tabular.ddReport'])
 const TABULAR_COLLAB = new Set([
   'tabular.members',
@@ -14,6 +15,7 @@ const TABULAR_COLLAB = new Set([
   'tabular.comments.counts', 'tabular.comments.list', 'tabular.comments.add', 'tabular.comments.resolve',
   'tabular.audit.list', 'tabular.audit.record',
   'tabular.shares.list', 'tabular.shares.create', 'tabular.shares.revoke',
+  'tabular.templates.list', 'tabular.templates.save', 'tabular.templates.delete',
 ])
 const TABULAR = new Set([...TABULAR_AI, ...TABULAR_COLLAB])
 const AI = new Set(['ai.status', 'ai.signIn'])
@@ -102,8 +104,12 @@ export function createPluginDocsBridge({ pluginId, projectId, hasPermission, api
         if (params.tableId != null && !isId(params.tableId)) return invalid(L('tableId 无效', 'Invalid tableId'))
         if (params.skip != null && !Array.isArray(params.skip)) return invalid(L('skip 必须是数组', 'skip must be an array'))
         if (params.fileGroups != null && !isPlainObject(params.fileGroups)) return invalid(L('fileGroups 必须是对象', 'fileGroups must be an object'))
-        const { tableId, columns, skip, language, fileGroups } = bodyOf(params)
-        return api.estimateExtractRun(pid, pr, { tableId, fileIds: files, columns, skip, language, ...(fileGroups ? { fileGroups } : {}) })
+        const { tableId, columns, skip, language, fileGroups, tableInstructions } = bodyOf(params)
+        return api.estimateExtractRun(pid, pr, {
+          tableId, fileIds: files, columns, skip, language,
+          ...(fileGroups ? { fileGroups } : {}),
+          ...(typeof tableInstructions === 'string' && tableInstructions.trim() ? { tableInstructions } : {})
+        })
       }
       case 'extract.parseDrl': {
         const hasFile = params.fileId != null && params.fileId !== ''
@@ -115,6 +121,24 @@ export function createPluginDocsBridge({ pluginId, projectId, hasPermission, api
         if (hasFile && !isRef(params.fileId)) return invalid(L('fileId 无效', 'Invalid fileId'))
         if (!optNumber(params.maxColumns)) return invalid(L('maxColumns 无效', 'Invalid maxColumns'))
         return api.parseExtractDrl(pid, pr, bodyOf(params))
+      }
+      case 'extract.suggestColumns': {
+        if (typeof params.goal !== 'string' || !params.goal.trim()) {
+          return invalid(L('缺少审阅目标 goal', 'Missing review goal'))
+        }
+        if (params.sampleFileIds != null && (!Array.isArray(params.sampleFileIds) || params.sampleFileIds.some(f => !isRef(f)))) {
+          return invalid(L('sampleFileIds 无效', 'Invalid sampleFileIds'))
+        }
+        if (!optNumber(params.maxColumns)) return invalid(L('maxColumns 无效', 'Invalid maxColumns'))
+        return api.suggestExtractColumns(pid, pr, bodyOf(params))
+      }
+      case 'extract.improvePrompt': {
+        const hasPrompt = typeof params.prompt === 'string' && params.prompt.trim().length > 0
+        const hasTitle = typeof params.title === 'string' && params.title.trim().length > 0
+        if (!hasPrompt && !hasTitle) {
+          return invalid(L('缺少需要优化的问法或标题', 'Missing prompt or title to improve'))
+        }
+        return api.improveExtractPrompt(pid, pr, bodyOf(params))
       }
       case 'extract.status':
         if (isId(params.runId)) return api.getExtractRun(pid, pr, params.runId)
@@ -248,6 +272,16 @@ export function createPluginDocsBridge({ pluginId, projectId, hasPermission, api
       case 'tabular.shares.revoke':
         if (!isId(params.tableId) || !isId(params.shareId)) return invalid(L('缺少 tableId 或 shareId', 'Missing tableId or shareId'))
         return api.revokeTabularShare(pid, pr, params.tableId, params.shareId)
+      case 'tabular.templates.list':
+        return api.listTabularTemplates(pid, pr)
+      case 'tabular.templates.save':
+        if (typeof params.name !== 'string' || !params.name.trim() || !Array.isArray(params.columns) || !params.columns.length) {
+          return invalid(L('缺少模板名称或列定义', 'Missing template name or columns'))
+        }
+        return api.saveTabularTemplate(pid, pr, bodyOf(params))
+      case 'tabular.templates.delete':
+        if (!isId(params.templateId)) return invalid(L('缺少 templateId', 'Missing templateId'))
+        return api.deleteTabularTemplate(pid, pr, params.templateId)
     }
     return null
   }

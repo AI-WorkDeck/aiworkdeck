@@ -25,6 +25,8 @@ function fakeApi(overrides = {}) {
     resumeExtractRun: rec('resumeExtractRun', {}),
     getExtractPassage: rec('getExtractPassage', { before: 'a', match: 'b', after: 'c' }),
     parseExtractDrl: rec('parseExtractDrl', { columns: [{ title: 'C1', prompt: 'Q1', type: 'text' }], sourceName: 'drl.docx', truncated: false }),
+    suggestExtractColumns: rec('suggestExtractColumns', { columns: [{ id: 'coc', title: 'COC', prompt: 'Check COC', type: 'yesno' }], tableInstructions: 'Buyer posture' }),
+    improveExtractPrompt: rec('improveExtractPrompt', { prompt: 'Refined legal prompt', guidance: 'Check definitions' }),
     getPluginAiStatus: rec('getPluginAiStatus', { ready: true, channel: 'platform' }),
     askTabularTable: rec('askTabularTable', { answer: 'ok', citations: [] }),
     previewTabularBatch: rec('previewTabularBatch', { previewId: 'pv_1', affectedCells: 1 }),
@@ -43,6 +45,9 @@ function fakeApi(overrides = {}) {
     listTabularShares: rec('listTabularShares', { shares: [] }),
     createTabularShare: rec('createTabularShare', { share: { id: 'sh1' }, token: 'tok', sharePath: '/share/tabular/tok' }),
     revokeTabularShare: rec('revokeTabularShare', { share: { id: 'sh1', status: 'REVOKED' } }),
+    listTabularTemplates: rec('listTabularTemplates', { templates: [], currentUserId: 1 }),
+    saveTabularTemplate: rec('saveTabularTemplate', { template: { id: 'tpl1', name: 'M&A' } }),
+    deleteTabularTemplate: rec('deleteTabularTemplate', { deleted: true, id: 'tpl1' }),
   }
   for (const [k, v] of Object.entries(overrides)) api[k] = rec(k, v)
   return { api, calls }
@@ -97,6 +102,11 @@ test('每个方法落到对应 REST，pluginId/projectId 只取宿主值', async
     ['tabular.shares.list', { tableId: 't1', ...spoof }, ['listTabularShares', 'tabular-review', 5, 't1']],
     ['tabular.shares.create', { tableId: 't1', selectedColumns: ['coc'], title: 'External', ...spoof }, ['createTabularShare', 'tabular-review', 5, 't1', { tableId: 't1', selectedColumns: ['coc'], title: 'External' }]],
     ['tabular.shares.revoke', { tableId: 't1', shareId: 'sh1', ...spoof }, ['revokeTabularShare', 'tabular-review', 5, 't1', 'sh1']],
+    ['extract.suggestColumns', { goal: 'M&A buyer DD', sampleFileIds: ['42'], ...spoof }, ['suggestExtractColumns', 'tabular-review', 5, { goal: 'M&A buyer DD', sampleFileIds: ['42'] }]],
+    ['extract.improvePrompt', { title: 'COC', prompt: 'Change of control', type: 'choice', ...spoof }, ['improveExtractPrompt', 'tabular-review', 5, { title: 'COC', prompt: 'Change of control', type: 'choice' }]],
+    ['tabular.templates.list', { ...spoof }, ['listTabularTemplates', 'tabular-review', 5]],
+    ['tabular.templates.save', { name: 'Buyer DD', columns: [{ id: 'c1', title: 'COC', prompt: 'Check COC', type: 'yesno' }], ...spoof }, ['saveTabularTemplate', 'tabular-review', 5, { name: 'Buyer DD', columns: [{ id: 'c1', title: 'COC', prompt: 'Check COC', type: 'yesno' }] }]],
+    ['tabular.templates.delete', { templateId: 'tpl1', ...spoof }, ['deleteTabularTemplate', 'tabular-review', 5, 'tpl1']],
   ]
   for (const [method, params, expected] of cases) {
     calls.length = 0

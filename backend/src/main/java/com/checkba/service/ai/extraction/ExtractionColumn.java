@@ -5,6 +5,7 @@ package com.checkba.service.ai.extraction;
 
 import com.checkba.service.LangText;
 import com.checkba.service.plugin.PluginBridgeException;
+import com.checkba.util.AppLocale;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
@@ -32,7 +33,8 @@ import java.util.regex.Pattern;
  * </ul>
  */
 public record ExtractionColumn(String id, String title, String prompt, String type, List<String> choices,
-                               String guidance, String promptHash, List<String> dependsOn, Long playbookFileId) {
+                               String guidance, String promptHash, List<String> dependsOn, Long playbookFileId,
+                               String outputLanguage, String dateFormat, String amountFormat) {
 
     public static final int MAX_COLUMNS = 50;
     public static final int MAX_TITLE = 200;
@@ -41,17 +43,66 @@ public record ExtractionColumn(String id, String title, String prompt, String ty
     public static final int MAX_CHOICES = 30;
     public static final int MAX_CHOICE = 100;
     public static final int MAX_DEPENDS_ON = 5;
-    public static final Set<String> TYPES = Set.of("text", "yesno", "date", "amount", "quote", "choice");
+    public static final int MAX_OUTPUT_LANGUAGE = 32;
+    public static final int MAX_TABLE_INSTRUCTIONS = 4000;
+    public static final Set<String> TYPES = Set.of("text", "yesno", "date", "amount", "quote", "choice", "manual");
+    public static final Set<String> DATE_FORMATS = Set.of("iso", "zh");
+    public static final Set<String> AMOUNT_FORMATS = Set.of("original", "wan", "currency");
     static final Pattern ID = Pattern.compile("[A-Za-z0-9:._-]{1,64}");
     private static final ObjectMapper JSON = new ObjectMapper();
 
     /** 兼容既有 7 参构造（无依赖、无参考标准）。 */
     public ExtractionColumn(String id, String title, String prompt, String type, List<String> choices,
                             String guidance, String promptHash) {
-        this(id, title, prompt, type, choices, guidance, promptHash, List.of(), null);
+        this(id, title, prompt, type, choices, guidance, promptHash, List.of(), null, null, null, null);
+    }
+
+    /** 兼容 9 参构造（有依赖/参考标准，无每列语言/格式）。 */
+    public ExtractionColumn(String id, String title, String prompt, String type, List<String> choices,
+                            String guidance, String promptHash, List<String> dependsOn, Long playbookFileId) {
+        this(id, title, prompt, type, choices, guidance, promptHash, dependsOn, playbookFileId, null, null, null);
+    }
+
+    public boolean isManual() {
+        return "manual".equals(type);
+    }
+
+    public static String normalizeTableInstructions(Object raw) {
+        if (raw == null) return "";
+        if (!(raw instanceof String s)) {
+            throw PluginBridgeException.invalid(LangText.of("tableInstructions 必须是字符串", "tableInstructions must be a string"));
+        }
+        String clean = s.replaceAll("[\\p{Cntrl}&&[^\\n\\t]]", " ").trim();
+        if (clean.length() > MAX_TABLE_INSTRUCTIONS) {
+            throw PluginBridgeException.quota(LangText.of("全表审阅指令超过 " + MAX_TABLE_INSTRUCTIONS + " 字",
+                    "Table instructions exceed " + MAX_TABLE_INSTRUCTIONS + " characters"));
+        }
+        return clean;
+    }
+
+    public static String normalizeOutputLanguage(Object raw) {
+        if (raw == null) return null;
+        if (!(raw instanceof String s)) {
+            throw PluginBridgeException.invalid(LangText.of("outputLanguage 必须是字符串", "outputLanguage must be a string"));
+        }
+        String clean = s.replaceAll("[\\p{Cntrl}]+", " ").trim();
+        if (clean.isEmpty() || "auto".equalsIgnoreCase(clean)) return null;
+        if (clean.length() > MAX_OUTPUT_LANGUAGE) {
+            throw PluginBridgeException.invalid(LangText.of("输出语言长度不能超过 " + MAX_OUTPUT_LANGUAGE + " 字符",
+                    "outputLanguage cannot exceed " + MAX_OUTPUT_LANGUAGE + " characters"));
+        }
+        if ("zh".equalsIgnoreCase(clean)) return "zh-CN";
+        if ("en".equalsIgnoreCase(clean)) return "en-US";
+        String norm = AppLocale.normalize(clean);
+        if (norm != null && AppLocale.isSupported(norm)) return norm;
+        return clean;
     }
 
     public static List<ExtractionColumn> parseAll(Object raw) {
+        return parseAll(raw, null);
+    }
+
+    public static List<ExtractionColumn> parseAll(Object raw, String tableInstructions) {
         if (!(raw instanceof List<?> list) || list.isEmpty()) {
             throw PluginBridgeException.invalid(LangText.of("columns 不能为空", "columns is required"));
         }
@@ -61,7 +112,7 @@ public record ExtractionColumn(String id, String title, String prompt, String ty
         List<ExtractionColumn> out = new ArrayList<>();
         Set<String> ids = new HashSet<>();
         for (Object o : list) {
-            ExtractionColumn c = parse(o);
+            ExtractionColumn c = parse(o, tableInstructions);
             if (!ids.add(c.id())) throw PluginBridgeException.invalid(LangText.of("列 id 重复：", "Duplicate column id: ") + c.id());
             out.add(c);
         }
@@ -70,6 +121,10 @@ public record ExtractionColumn(String id, String title, String prompt, String ty
     }
 
     static ExtractionColumn parse(Object raw) {
+        return parse(raw, null);
+    }
+
+    public static ExtractionColumn parse(Object raw, String tableInstructions) {
         if (!(raw instanceof Map<?, ?> m)) throw PluginBridgeException.invalid(LangText.of("列必须是对象", "Each column must be an object"));
         String id = str(m.get("id"));
         if (id == null || !ID.matcher(id).matches()) {
@@ -111,8 +166,27 @@ public record ExtractionColumn(String id, String title, String prompt, String ty
         Object rawDeps = m.get("dependsOnColumnIds") != null ? m.get("dependsOnColumnIds") : m.get("dependsOn");
         List<String> dependsOn = parseDependsOn(id, rawDeps);
         Long playbookFileId = parsePlaybookFileId(m.get("playbookFileId"));
-        String computedHash = hash(m.get("title"), m.get("prompt"), m.get("type"), ch, m.get("guidance"), dependsOn, playbookFileId);
-        return new ExtractionColumn(id, title, prompt, type, List.copyOf(choices), guidance, computedHash, dependsOn, playbookFileId);
+        String outputLanguage = normalizeOutputLanguage(m.get("outputLanguage"));
+        String dateFormat = parseFormat(m.get("dateFormat"), DATE_FORMATS, "dateFormat");
+        String amountFormat = parseFormat(m.get("amountFormat"), AMOUNT_FORMATS, "amountFormat");
+        String normInst = tableInstructions == null ? "" : tableInstructions.trim();
+        String computedHash = hash(m.get("title"), m.get("prompt"), m.get("type"), ch, m.get("guidance"),
+                dependsOn, playbookFileId, outputLanguage, normInst);
+        return new ExtractionColumn(id, title, prompt, type, List.copyOf(choices), guidance, computedHash,
+                dependsOn, playbookFileId, outputLanguage, dateFormat, amountFormat);
+    }
+
+    private static String parseFormat(Object raw, Set<String> allowed, String fieldName) {
+        if (raw == null || "".equals(raw)) return null;
+        if (!(raw instanceof String s)) {
+            throw PluginBridgeException.invalid(LangText.of(fieldName + " 无效", "Invalid " + fieldName));
+        }
+        String v = s.trim().toLowerCase(java.util.Locale.ROOT);
+        if (v.isEmpty()) return null;
+        if (!allowed.contains(v)) {
+            throw PluginBridgeException.invalid(LangText.of("不支持的 " + fieldName + "：" + v, "Unsupported " + fieldName + ": " + v));
+        }
+        return v;
     }
 
     private static List<String> parseDependsOn(String selfId, Object raw) {
@@ -212,17 +286,25 @@ public record ExtractionColumn(String id, String title, String prompt, String ty
 
     /** 运行落库的列规格里带着发起时算的 promptHash（规格本身是归一后的值，重算会不一样）。 */
     ExtractionColumn withPromptHash(String hash) {
-        return new ExtractionColumn(id, title, prompt, type, choices, guidance, hash, dependsOn, playbookFileId);
+        return new ExtractionColumn(id, title, prompt, type, choices, guidance, hash, dependsOn, playbookFileId,
+                outputLanguage, dateFormat, amountFormat);
     }
 
     /** 兼容既有 5 参签名。 */
     static String hash(Object title, Object prompt, Object type, Object choices, Object guidance) {
-        return hash(title, prompt, type, choices, guidance, List.of(), null);
+        return hash(title, prompt, type, choices, guidance, List.of(), null, null, null);
+    }
+
+    /** 兼容 7 参签名。 */
+    static String hash(Object title, Object prompt, Object type, Object choices, Object guidance,
+                       List<String> dependsOn, Long playbookFileId) {
+        return hash(title, prompt, type, choices, guidance, dependsOn, playbookFileId, null, null);
     }
 
     /** 对插件传来的原值算，与插件端 table-model.js promptHash 逐字节一致。 */
-    static String hash(Object title, Object prompt, Object type, Object choices, Object guidance,
-                       List<String> dependsOn, Long playbookFileId) {
+    public static String hash(Object title, Object prompt, Object type, Object choices, Object guidance,
+                              List<String> dependsOn, Long playbookFileId,
+                              String outputLanguage, String tableInstructions) {
         try {
             StringBuilder json = new StringBuilder("[");
             jsValue(json, title);
@@ -239,8 +321,12 @@ public record ExtractionColumn(String id, String title, String prompt, String ty
             }
             json.append("],");
             jsValue(json, guidance == null || "".equals(guidance) ? "" : guidance);
-            boolean hasExtras = (dependsOn != null && !dependsOn.isEmpty()) || playbookFileId != null;
-            if (hasExtras) {
+            String normLang = (outputLanguage == null || outputLanguage.isBlank() || "auto".equalsIgnoreCase(outputLanguage.trim()))
+                    ? "" : outputLanguage.trim();
+            String normInst = tableInstructions == null ? "" : tableInstructions.trim();
+            boolean hasV2 = !normLang.isEmpty() || !normInst.isEmpty();
+            boolean hasV1 = (dependsOn != null && !dependsOn.isEmpty()) || playbookFileId != null;
+            if (hasV1 || hasV2) {
                 json.append(",[");
                 if (dependsOn != null) {
                     for (int i = 0; i < dependsOn.size(); i++) {
@@ -250,6 +336,12 @@ public record ExtractionColumn(String id, String title, String prompt, String ty
                 }
                 json.append("],");
                 jsValue(json, playbookFileId == null ? null : String.valueOf(playbookFileId));
+            }
+            if (hasV2) {
+                json.append(',');
+                jsValue(json, normLang);
+                json.append(',');
+                jsValue(json, normInst);
             }
             json.append(']');
             byte[] d = MessageDigest.getInstance("SHA-256").digest(json.toString().getBytes(StandardCharsets.UTF_8));
@@ -273,6 +365,9 @@ public record ExtractionColumn(String id, String title, String prompt, String ty
         m.put("promptHash", promptHash);
         if (!dependsOn.isEmpty()) m.put("dependsOnColumnIds", dependsOn);
         if (playbookFileId != null) m.put("playbookFileId", playbookFileId);
+        if (outputLanguage != null) m.put("outputLanguage", outputLanguage);
+        if (dateFormat != null) m.put("dateFormat", dateFormat);
+        if (amountFormat != null) m.put("amountFormat", amountFormat);
         return m;
     }
 

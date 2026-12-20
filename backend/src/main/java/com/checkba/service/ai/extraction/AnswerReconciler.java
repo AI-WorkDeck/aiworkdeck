@@ -451,7 +451,9 @@ public final class AnswerReconciler {
                     m.put("text", text.isEmpty() ? cap(reason, MAX_TEXT) : text);
                 } else {
                     m.put("bool", b);
-                    m.put("text", YesNo.word(b, language));
+                    String effectiveLang = (col.outputLanguage() != null && !col.outputLanguage().isBlank())
+                            ? col.outputLanguage() : language;
+                    m.put("text", YesNo.word(b, effectiveLang));
                 }
             }
             case "date" -> {
