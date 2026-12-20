@@ -50,7 +50,8 @@ export function createFakeHost(opts = {}) {
   const collabComments = new Map() // tableId → []
   const collabAudit = new Map() // tableId → []
   const collabShares = new Map() // tableId → []
-  let nComment = 0; let nAudit = 0; let nShare = 0
+  const savedTemplates = Array.isArray(o.teamTemplates) ? JSON.parse(JSON.stringify(o.teamTemplates)) : []
+  let nComment = 0; let nAudit = 0; let nShare = 0; let nTpl = 0
   const stamps = new Map(o.files.map((f) => [String(f.id), 's1']))
   const log = []
   let nDoc = 0; let nRun = 0
@@ -141,11 +142,13 @@ export function createFakeHost(opts = {}) {
     f.fullyRead = !frac
     if (frac) f.failureClass = 'too_large'
     f.cols.forEach((col) => {
-      // 依赖列检查：依赖列是未约定或没读成时自动跳过（dependency_skipped）
+      // 依赖列检查：依赖列是未约定或没读成时自动跳过（dependency_skipped）；支持律师修订/人工列 dependencyValues 覆盖
       if (col.dependsOnColumnIds && col.dependsOnColumnIds.length) {
         const T = table(r.tableId)
+        const rowDeps = (r.dependencyValues && r.dependencyValues[String(f.fileId)]) || {}
         for (const depId of col.dependsOnColumnIds) {
-          const depCell = T.cells.get(f.fileId + ':' + depId)
+          const ov = rowDeps[depId]
+          const depCell = ov ? { basis: ov.basis || 'clause', value: { text: ov.text || '', reason: ov.reason || '' } } : T.cells.get(f.fileId + ':' + depId)
           if (!depCell || depCell.basis === 'silent' || depCell.basis === 'not_read') {
             writeCell(r.tableId, baseCell(f.fileId, col, r, {
               basis: 'not_read', verified: false, value: { type: col.type }, quotes: [],
@@ -155,7 +158,7 @@ export function createFakeHost(opts = {}) {
           }
         }
       }
-      const a = o.answer(f.fileId, col, { partial: !!frac, groupFileIds: f.groupFileIds, playbookFileId: col.playbookFileId })
+      const a = o.answer(f.fileId, col, { partial: !!frac, groupFileIds: f.groupFileIds, playbookFileId: col.playbookFileId, tableInstructions: r.tableInstructions, dependencyValues: (r.dependencyValues && r.dependencyValues[String(f.fileId)]) || {} })
       const looked = { windows: f.windowsTotal + '/' + f.windowsTotal, chars: f.charsRead + '/' + f.charsTotal }
       let cell = Object.assign({ verified: true, quotes: [], value: { type: col.type } }, a, { looked: Object.assign(looked, a.looked || {}) })
       if (frac && cell.basis === 'silent') cell = Object.assign(cell, { basis: 'not_read', failure: { class: 'too_large', detail: 'fixed host sentence', retryable: false } })
@@ -163,7 +166,7 @@ export function createFakeHost(opts = {}) {
     })
   }
   function baseCell(fileId, col, r, rest) {
-    return Object.assign({ fileId: String(fileId), columnId: col.id, runId: r.id, promptHash: o.hash(col), status: 'done', stamp: stamps.get(String(fileId)) }, rest)
+    return Object.assign({ fileId: String(fileId), columnId: col.id, runId: r.id, promptHash: o.hash(col, r.tableInstructions), status: 'done', stamp: stamps.get(String(fileId)) }, rest)
   }
   function settle(r) {
     if (r.files.some((f) => f.status === 'queued' || f.status === 'running' || f.status === 'reading')) return
@@ -286,6 +289,26 @@ export function createFakeHost(opts = {}) {
           ]
         }
       }
+      case 'extract.suggestColumns': {
+        if (!o.ai.ready) throw bridgeError('ai_unavailable', 'Sign in first')
+        if (o.suggestColumns) return await o.suggestColumns(params)
+        return {
+          tableInstructions: '买方视角审阅，重点识别交割前置障碍与排他限制。',
+          columns: [
+            { id: 'coc_consent', title: '控制权变更同意要求', prompt: '如目标公司发生控制权变更或股权转让，是否需要取得对方书面同意或仅需提前通知？', type: 'choice', choices: ['需书面同意', '仅需通知', '无限制', '未约定'] },
+            { id: 'exclusivity', title: '排他与不竞争限制', prompt: '合同是否约定排他合作、独家采购或限制在特定区域/行业竞争的义务？', type: 'yesno' },
+            { id: 'liability_cap', title: '违约赔偿上限', prompt: '合同约定的违约金或累计赔偿责任上限金额是多少？', type: 'amount', amountFormat: 'wan' }
+          ]
+        }
+      }
+      case 'extract.improvePrompt': {
+        if (!o.ai.ready) throw bridgeError('ai_unavailable', 'Sign in first')
+        if (o.improvePrompt) return await o.improvePrompt(params)
+        return {
+          prompt: '请核查合同是否包含控制权变更条款（含实际控制人变更、股权转让超过一定比例或视为转让情形），并说明触发后是否需对方事先书面同意、提前通知期限及未获同意的法律后果。',
+          guidance: '重点关注定义条款与转让限制条款中的“视为转让”约定。'
+        }
+      }
       case 'extract.start': {
         const tableId = params.tableId
         docGet(tableId)
@@ -295,15 +318,16 @@ export function createFakeHost(opts = {}) {
         const skip = new Set((params.skip || []).map(([f, c]) => f + ':' + c))
         const fg = params.fileGroups || {}
         const id = 'run' + (++nRun)
+        const aiCols = params.columns.filter((c) => c.type !== 'manual')
         const files = params.files.map((fid) => {
           const total = Math.max((o.text(fid) || '').length, 10000)
           return { fileId: String(fid), groupFileIds: fg[String(fid)] || null, status: 'queued', charsRead: 0, charsTotal: total, windowsDone: 0, windowsTotal: 1, fullyRead: false, failureClass: null, failureDetail: null,
-            cols: params.columns.filter((c) => !skip.has(fid + ':' + c.id)) }
+            cols: aiCols.filter((c) => !skip.has(fid + ':' + c.id)) }
         })
         const cellsTotal = files.reduce((n, f) => n + f.cols.length, 0)
         if (cellsTotal > 100000) throw bridgeError('invalid_params', 'Too many cells')
         const estCalls = files.reduce((n, f) => n + Math.max(1, Math.ceil(f.cols.length / 10)), 0)
-        const r = { id, tableId, language: params.language, files, cellsTotal, estCalls, calls: 0, status: estCalls > o.confirmAbove ? 'awaiting_confirmation' : 'reading', createdAt: now(), columns: params.columns, skip: params.skip || [] }
+        const r = { id, tableId, language: params.language, tableInstructions: params.tableInstructions || '', dependencyValues: params.dependencyValues || {}, files, cellsTotal, estCalls, calls: 0, status: estCalls > o.confirmAbove ? 'awaiting_confirmation' : 'reading', createdAt: now(), columns: aiCols, skip: params.skip || [] }
         runs.set(id, r)
         files.forEach((f) => f.cols.forEach((col) => {
           const prev = table(tableId).cells.get(f.fileId + ':' + col.id)
@@ -491,6 +515,33 @@ export function createFakeHost(opts = {}) {
         sh.status = 'REVOKED'
         sh.revokedAt = now()
         return { share: Object.assign({}, sh) }
+      }
+      case 'tabular.templates.list': {
+        return { templates: JSON.parse(JSON.stringify(savedTemplates)), currentUserId: 1 }
+      }
+      case 'tabular.templates.save': {
+        const id = params.id || ('tpl' + (++nTpl))
+        const tpl = {
+          id, projectId: Number(o.projectId) || 5, sameProject: true,
+          scope: params.scope === 'project' ? 'project' : 'team',
+          name: String(params.name || '').trim(),
+          description: String(params.description || '').trim(),
+          tableInstructions: String(params.tableInstructions || '').trim(),
+          columns: JSON.parse(JSON.stringify(params.columns || [])),
+          columnCount: (params.columns || []).length,
+          createdBy: 1, createdByName: '张律师', updatedBy: 1, updatedByName: '张律师',
+          createdAt: now(), updatedAt: now(), canManage: true
+        }
+        const idx = savedTemplates.findIndex((x) => x.id === id)
+        if (idx >= 0) savedTemplates[idx] = tpl
+        else savedTemplates.unshift(tpl)
+        return { template: JSON.parse(JSON.stringify(tpl)) }
+      }
+      case 'tabular.templates.delete': {
+        const idx = savedTemplates.findIndex((x) => x.id === params.templateId)
+        if (idx < 0) throw bridgeError('not_found', 'Template not found')
+        savedTemplates.splice(idx, 1)
+        return { deleted: true, id: params.templateId }
       }
     }
     throw bridgeError('unknown_method', 'Unknown method: ' + method)

@@ -61,7 +61,9 @@
     user: [['circle', { cx: 8, cy: 5.2, r: 2.3 }], P('M3.2 13.2a4.8 4.8 0 0 1 9.6 0')],
     copy: [['rect', { x: 5.5, y: 5.5, width: 7.5, height: 8, rx: 1 }], P('M3.5 10.5V3.5a1 1 0 0 1 1-1h5.5')],
     grid: [['rect', { x: 2.5, y: 3, width: 11, height: 10, rx: 1.2 }], P('M2.5 6.5h11M6.5 6.5V13M10 6.5V13')],
-    columns: [['rect', { x: 2.5, y: 3, width: 11, height: 10, rx: 1.2 }], P('M7 3v10')]
+    columns: [['rect', { x: 2.5, y: 3, width: 11, height: 10, rx: 1.2 }], P('M7 3v10')],
+    spark: [P('M8 2l1.4 4.1L13.5 7.5l-4.1 1.4L8 13l-1.4-4.1L2.5 7.5l4.1-1.4z')],
+    bookmark: [P('M4 2.5h8a.8.8 0 0 1 .8.8V13.5L8 10.7l-4.8 2.8V3.3a.8.8 0 0 1 .8-.8z')]
   };
   function ic(name, cls) {
     const svg = document.createElementNS(SVG, 'svg');

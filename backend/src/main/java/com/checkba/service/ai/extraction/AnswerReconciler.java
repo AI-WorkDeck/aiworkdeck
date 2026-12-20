@@ -451,7 +451,19 @@ public final class AnswerReconciler {
                     m.put("text", text.isEmpty() ? cap(reason, MAX_TEXT) : text);
                 } else {
                     m.put("bool", b);
-                    m.put("text", YesNo.word(b, language));
+                    String colLang = col.outputLanguage();
+                    if (colLang != null && !colLang.isBlank()) {
+                        String localized = YesNo.wordOrNull(b, colLang);
+                        if (localized != null) {
+                            m.put("text", localized);
+                        } else if (!text.isEmpty() && text.length() <= 40) {
+                            m.put("text", text);
+                        } else {
+                            m.put("text", YesNo.word(b, language));
+                        }
+                    } else {
+                        m.put("text", YesNo.word(b, language));
+                    }
                 }
             }
             case "date" -> {

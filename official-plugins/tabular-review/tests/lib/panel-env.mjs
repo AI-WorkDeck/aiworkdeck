@@ -12,17 +12,22 @@ export const { JSDOM } = (() => {
 })()
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8')
 const html = read('../../web/index.html')
-const SCRIPTS = ['panel-l10n.js', 'table-model.js', 'skill-md-playbook.js', 'templates.js', 'ui.js', 'bridge.js', 'grid.js', 'xlsx.js', 'docx.js', 'column-view.js', 'panel.js'].map((n) => read('../../web/' + n))
+const SCRIPTS = ['panel-l10n.js', 'table-model.js', 'skill-md-playbook.js', 'templates.js', 'ui.js', 'bridge.js', 'grid.js', 'xlsx.js', 'docx.js', 'column-view.js', 'column-authoring.js', 'panel.js'].map((n) => read('../../web/' + n))
 
 export const M = require('../../web/table-model.js')
 export const TPL = require('../../web/templates.js')
 
-/** 宿主算法：常规列 JSON.stringify([title, prompt, type, choices||[], guidance||''])；带依赖或 playbook 时追加 [dependsOn, playbookFileId||null] 的 SHA-256 前 32 位 */
-export function hostHash(col) {
+/** 宿主算法：与 ExtractionColumn.hash 及 table-model.js promptHash 逐字节一致 */
+export function hostHash(col, tableInstructions) {
   const deps = Array.isArray(col.dependsOnColumnIds) ? col.dependsOnColumnIds.filter(Boolean) : []
   const pb = col.playbookFileId ? String(col.playbookFileId) : null
-  const arr = [col.title, col.prompt, col.type, col.choices || [], col.guidance || '']
-  if (deps.length || pb) arr.push(deps, pb)
+  const lang = M.normOutputLang(col.outputLanguage)
+  const inst = typeof tableInstructions === 'string' ? tableInstructions.trim() : ''
+  const hasV2 = !!(lang || inst)
+  const hasV1 = !!(deps.length || pb)
+  const arr = [col.title, col.prompt || '', col.type, col.choices || [], col.guidance || '']
+  if (hasV1 || hasV2) arr.push(deps, pb)
+  if (hasV2) arr.push(lang, inst)
   const s = JSON.stringify(arr)
   return createHash('sha256').update(s, 'utf8').digest('hex').slice(0, 32)
 }
@@ -60,11 +65,13 @@ export async function openPanel(host, { language = 'zh-CN', projectId = '5', pol
 }
 
 /** 一张已经跑完的表：files × cols，返回宿主与表 id */
-export async function seededHost({ files, cols, answer, failures, failureDetails, partial, ai, text, kv, unknown, confirmAbove, tableCost, download, ocr, excludedRuns, parseDrl, collab } = {}) {
-  const host = makeHost({ files, answer, failures, failureDetails, partial, ai: ai || { ready: true, channel: 'platform' }, text, kv, unknown, confirmAbove, tableCost, download, ocr, excludedRuns, parseDrl, collab })
+export async function seededHost({ files, cols, answer, failures, failureDetails, partial, ai, text, kv, unknown, confirmAbove, tableCost, download, ocr, excludedRuns, parseDrl, suggestColumns, improvePrompt, teamTemplates, collab, tableInstructions } = {}) {
+  const host = makeHost({ files, answer, failures, failureDetails, partial, ai: ai || { ready: true, channel: 'platform' }, text, kv, unknown, confirmAbove, tableCost, download, ocr, excludedRuns, parseDrl, suggestColumns, improvePrompt, teamTemplates, collab })
   if (cols) {
     const { doc } = await host.call('docs.create', { name: '重大合同审阅', kind: M.KIND })
-    const set = { meta: { schema: 1, template: 'ma' }, view: {} }
+    const meta = { schema: 1, template: 'ma' }
+    if (tableInstructions) meta.tableInstructions = tableInstructions
+    const set = { meta, view: {} }
     cols.forEach((c, i) => { set['col:' + c.id] = M.colEntry(Object.assign({ order: i }, c)) })
     files.forEach((f, i) => { set['row:' + f.id] = { fileId: f.id, pathAtAdd: f.path, order: i } })
     await host.call('docs.patch', { id: doc.id, set })

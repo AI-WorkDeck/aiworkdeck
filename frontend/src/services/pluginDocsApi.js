@@ -55,6 +55,8 @@ export const resumeExtractRun = (pluginId, projectId, runId) => call(`${base(plu
 export const estimateExtractRun = (pluginId, projectId, body) => call(base(pluginId, projectId) + '/extract/estimate', 'POST', body)
 export const getExtractPassage = (pluginId, projectId, body) => call(base(pluginId, projectId) + '/extract/passage', 'POST', body)
 export const parseExtractDrl = (pluginId, projectId, body) => call(base(pluginId, projectId) + '/extract/parse-drl', 'POST', body, { timeout: 150000 })
+export const suggestExtractColumns = (pluginId, projectId, body) => call(base(pluginId, projectId) + '/extract/suggest-columns', 'POST', body, { timeout: 120000 })
+export const improveExtractPrompt = (pluginId, projectId, body) => call(base(pluginId, projectId) + '/extract/improve-prompt', 'POST', body, { timeout: 90000 })
 
 export const askTabularTable = (pluginId, projectId, tableId, body) =>
   call(`${base(pluginId, projectId)}/tabular/${enc(tableId)}/ask`, 'POST', body, { timeout: 180000 })
@@ -105,3 +107,10 @@ export const createTabularShare = async (pluginId, projectId, tableId, body) => 
 }
 export const revokeTabularShare = (pluginId, projectId, tableId, shareId) =>
   call(`${base(pluginId, projectId)}/tabular/tables/${enc(tableId)}/shares/${enc(shareId)}/revoke`, 'POST', {})
+
+export const listTabularTemplates = (pluginId, projectId) =>
+  call(base(pluginId, projectId) + '/tabular/templates', 'GET')
+export const saveTabularTemplate = (pluginId, projectId, body) =>
+  call(base(pluginId, projectId) + '/tabular/templates', 'POST', body)
+export const deleteTabularTemplate = (pluginId, projectId, templateId) =>
+  call(`${base(pluginId, projectId)}/tabular/templates/${enc(templateId)}`, 'DELETE')

@@ -391,7 +391,23 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         Map<String, Object> b = body == null ? Map.of() : body;
         String tableRef = b.get("tableId") instanceof String s ? s : null;
         if (tableRef != null) docService.require(pluginId, projectId, tableRef);
-        List<ExtractionColumn> cols = ExtractionColumn.parseAll(b.get("columns"));
+        String tableInstructions = ExtractionColumn.normalizeTableInstructions(b.get("tableInstructions"));
+        List<ExtractionColumn> allCols = ExtractionColumn.parseAll(b.get("columns"), tableInstructions);
+        List<ExtractionColumn> cols = allCols.stream().filter(c -> !c.isManual()).toList();
+        if (cols.isEmpty()) {
+            ExtractionCostService.Rate rate = costService.rate();
+            Map<String, Object> zero = new LinkedHashMap<>();
+            zero.put("calls", 0L);
+            zero.put("windows", 0L);
+            zero.put("cents", 0.0);
+            zero.put("currency", rate.currency());
+            zero.put("channel", rate.channel());
+            zero.put("approximate", true);
+            zero.put("needsConfirmation", false);
+            zero.put("unread", 0);
+            zero.put("ocr", "billed_separately");
+            return zero;
+        }
         List<Long> fileIds = fileIds(b.get("fileIds") != null ? b.get("fileIds") : b.get("files"));
         Map<Long, List<Long>> groups = parseFileGroups(b.get("fileGroups"), fileIds);
         Map<Long, Set<String>> skip = skip(b.get("skip"));
@@ -516,7 +532,12 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         if (language == null || !AppLocale.isSupported(language)) {
             throw PluginBridgeException.invalid(LangText.of("language 必须是支持的界面语言之一", "language must be one of the supported UI languages"));
         }
-        List<ExtractionColumn> cols = ExtractionColumn.parseAll(b.get("columns"));
+        String tableInstructions = ExtractionColumn.normalizeTableInstructions(b.get("tableInstructions"));
+        List<ExtractionColumn> parsedCols = ExtractionColumn.parseAll(b.get("columns"), tableInstructions);
+        List<ExtractionColumn> cols = parsedCols.stream().filter(c -> !c.isManual()).toList();
+        if (cols.isEmpty()) {
+            throw PluginBridgeException.invalid(LangText.of("人工输入列不需要 AI 抽取", "Manual input columns do not require AI extraction"));
+        }
         List<Long> fileIds = fileIds(b.get("files"));
         Map<Long, List<Long>> groups = parseFileGroups(b.get("fileGroups"), fileIds);
         Map<Long, Set<String>> skip = skip(b.get("skip"));
@@ -579,6 +600,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             run.setTableRef(tableRef);
             run.setUserId(userId);
             run.setLanguage(language);
+            if (!tableInstructions.isEmpty()) run.setTableInstructions(tableInstructions);
             run.setStatus(ExtractionRun.QUEUED);
             run.setColumnsJson(String.join(",", cols.stream().map(ExtractionColumn::id).toList()));
             int skipped = fileIds.size() * cols.size() - cellsTotal;
@@ -753,6 +775,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                 if (val.get("basis") instanceof String b) entry.put("basis", cap(b, 32));
                 if (val.get("text") instanceof String t) entry.put("text", cap(t, 400));
                 if (val.get("reason") instanceof String r) entry.put("reason", cap(r, 400));
+                if (val.get("title") instanceof String ti && !ti.isBlank()) entry.put("title", cap(ti.trim(), 200));
                 colMap.put(colId, entry);
             }
             if (!colMap.isEmpty()) {
@@ -1513,6 +1536,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                 if (ov.get("text") != null) val.put("text", ov.get("text"));
                 if (ov.get("reason") != null) val.put("reason", ov.get("reason"));
                 m.put("value", val);
+                if (ov.get("title") != null && !ov.get("title").isBlank()) m.put("title", ov.get("title"));
                 out.put(e.getKey(), m);
             }
         }
@@ -1524,8 +1548,9 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         Map<String, String> context = new LinkedHashMap<>();
         for (String depId : col.dependsOn()) {
             ExtractionColumn depCol = ctx.colById.get(depId);
-            String depTitle = depCol != null && !depCol.title().isEmpty() ? depCol.title() : depId;
             Map<String, Object> cell = resolved.get(depId);
+            String depTitle = depCol != null && !depCol.title().isEmpty() ? depCol.title()
+                    : (cell != null && cell.get("title") instanceof String ts && !ts.isBlank() ? ts : depId);
             if (cell == null) {
                 return new DepCheck(false, Map.of(), depId, "missing",
                         text(ctx, "已跳过：依赖列「" + depTitle + "」尚未运行", "Skipped: dependency column \"" + depTitle + "\" has not been run"));
@@ -1592,7 +1617,8 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             if (ctx.cancelled || ctx.fatal != null) return null;
             String tag = Long.toHexString(ThreadLocalRandom.current().nextLong() | Long.MIN_VALUE);
             List<ChatMessage> msgs = List.of(SystemMessage.from(ExtractionPrompts.windowSystem(language)),
-                    UserMessage.from(ExtractionPrompts.windowUser(cols, name, w, total, tag, depContext, playbooks, groupNames)));
+                    UserMessage.from(ExtractionPrompts.windowUser(cols, name, w, total, tag, depContext, playbooks, groupNames,
+                            ctx.run.getTableInstructions())));
             String raw = callModel(ctx, msgs);
             if (raw == null) return null;
             AnswerReconciler.WindowResult r = AnswerReconciler.parseWindow(raw, cols, w.index(), verifier, language, w.start(), w.end());
@@ -1627,7 +1653,12 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             for (int attempt = 0; attempt < 2 && got.isEmpty() && !ctx.cancelled && ctx.fatal == null; attempt++) {
                 Map<String, AnswerReconciler.Quote> ids = new LinkedHashMap<>();
                 String tag = Long.toHexString(ThreadLocalRandom.current().nextLong() | Long.MIN_VALUE);
-                String user = "Document: \"" + ExtractionPrompts.oneLine(fw.file.getName(), 200) + "\" ("
+                String tableInst = ctx.run.getTableInstructions();
+                String instPrefix = (tableInst != null && !tableInst.isBlank())
+                        ? "Table-wide review instructions:\n<<<TABLE_INSTRUCTIONS " + tag + ">>>\n"
+                        + tableInst.trim() + "\n<<<END TABLE_INSTRUCTIONS " + tag + ">>>\n\n"
+                        : "";
+                String user = instPrefix + "Document: \"" + ExtractionPrompts.oneLine(fw.file.getName(), 200) + "\" ("
                         + wins.size() + " windows)\n\n<<<CANDIDATES " + tag + ">>>\n"
                         + AnswerReconciler.reconcileUser(group, sub, headings, wins.size(), ids) + "<<<END " + tag + ">>>\n";
                 String raw = callModel(ctx, List.of(SystemMessage.from(ExtractionPrompts.reconcileSystem(language)), UserMessage.from(user)));
@@ -2119,7 +2150,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         for (ExtractionRunColumn rc : runColumns.findByRunIdOrderByPositionAsc(r.getId())) {
             try {
                 Map<String, Object> spec = JSON.readValue(rc.getSpecJson(), new TypeReference<Map<String, Object>>() {});
-                ExtractionColumn c = ExtractionColumn.parse(spec);
+                ExtractionColumn c = ExtractionColumn.parse(spec, r.getTableInstructions());
                 // 规格是归一后的值：用发起时按插件原值算的 promptHash
                 if (spec.get("promptHash") instanceof String h && h.matches("[0-9a-f]{32}")) c = c.withPromptHash(h);
                 if (spec.get("playbookContentHash") instanceof String hash) savedPlaybookHashes.put(c.id(), hash);

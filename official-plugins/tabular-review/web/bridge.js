@@ -70,6 +70,8 @@
       resume: (runId) => call('extract.resume', { runId }),
       passage: (params) => call('extract.passage', params),
       parseDrl: (params) => call('extract.parseDrl', params, { timeoutMs: 160000 }),
+      suggestColumns: (params) => call('extract.suggestColumns', params, { timeoutMs: 120000 }),
+      improvePrompt: (params) => call('extract.improvePrompt', params, { timeoutMs: 90000 }),
       ask: (params) => call('tabular.ask', params, { timeoutMs: 180000 }),
       batchPreview: (params) => call('tabular.batchPreview', params, { timeoutMs: 180000 }),
       batchApply: (params) => call('tabular.batchApply', params),
@@ -89,7 +91,11 @@
       recordAudit: (tableId, payload) => call('tabular.audit.record', Object.assign({ tableId }, payload)),
       listShares: (tableId) => call('tabular.shares.list', { tableId }),
       createShare: (tableId, payload) => call('tabular.shares.create', Object.assign({ tableId }, payload)),
-      revokeShare: (tableId, shareId) => call('tabular.shares.revoke', { tableId, shareId })
+      revokeShare: (tableId, shareId) => call('tabular.shares.revoke', { tableId, shareId }),
+      // Item 410: reusable project/team templates
+      listTemplates: () => call('tabular.templates.list', {}),
+      saveTemplate: (payload) => call('tabular.templates.save', payload),
+      deleteTemplate: (templateId) => call('tabular.templates.delete', { templateId })
     };
   }
 

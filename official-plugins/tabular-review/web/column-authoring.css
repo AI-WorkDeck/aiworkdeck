@@ -1,0 +1,364 @@
+/* SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors */
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* 表格审阅：引导式建列、一键优化问法、枚举与格式设置、全表审阅指令、团队模板（dev-board#2574） */
+/* 严格遵循 Obsidian Pine --awd-* 令牌与 RTL 逻辑属性，不叠卡片、不放装饰性文案。 */
+
+/* 1. 问法优化行（内联置于新建/编辑列输入框旁） */
+.imp-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-block: 4px 2px;
+  flex-wrap: wrap;
+}
+.imp-row .imp-btn {
+  color: var(--awd-accent-text, #1E4D45);
+}
+.imp-row .imp-revert {
+  color: var(--awd-text-2, #465250);
+}
+.imp-row .imp-status {
+  font-size: 11.5px;
+  color: var(--awd-text-3, #5C6763);
+}
+
+/* 2. 列类型专属附加配置（自定义枚举芯片 / 日期与金额格式 / 人工输入列提示） */
+.type-ext {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-block: 4px;
+  padding: 8px 10px;
+  border-radius: var(--awd-radius-md, 6px);
+  border: 1px solid var(--awd-border-subtle, #E3EAE6);
+  background: var(--awd-bg, #EDF2F0);
+}
+.type-ext-lbl {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--awd-text-2, #465250);
+}
+.choice-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.choice-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding-block: 2px;
+  padding-inline: 8px 4px;
+  border-radius: var(--awd-radius-sm, 4px);
+  border: 1px solid var(--awd-border, #D2DDD7);
+  background: var(--awd-surface, #F9FBFA);
+  color: var(--awd-text, #0B1F1C);
+  font-size: 12px;
+  overflow-wrap: break-word;
+}
+.choice-chip .chip-x {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--awd-text-3, #5C6763);
+  cursor: pointer;
+  padding: 0 2px;
+  line-height: 1;
+  font-size: 13px;
+  border-radius: 3px;
+}
+.choice-chip .chip-x:hover {
+  color: var(--awd-danger-text, #9A3A30);
+  background: var(--awd-danger-soft, #FAF0EE);
+}
+.choice-add-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.choice-add-row .inp {
+  flex: 1;
+  min-width: 0;
+  height: var(--awd-control-sm, 28px);
+  min-height: var(--awd-control-sm, 28px);
+}
+.fmt-seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.fmt-seg .btn.xs.on {
+  background: var(--awd-accent-soft, #E3EDE9);
+  border-color: var(--awd-accent, #1E4D45);
+  color: var(--awd-accent-text, #1E4D45);
+}
+.manual-hint {
+  font-size: 11.5px;
+  color: var(--awd-text-2, #465250);
+  line-height: 1.45;
+}
+
+/* 3. 表格内人工列空白格 & 侧栏单选/人工录入 */
+td.c-manual-empty .t {
+  color: var(--awd-text-3, #5C6763);
+  font-size: 12px;
+}
+.choice-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block: 4px 6px;
+}
+.choice-pick .btn.sm.on {
+  background: var(--awd-accent, #1E4D45);
+  border-color: var(--awd-accent, #1E4D45);
+  color: var(--awd-text-on-accent, #FFFFFF);
+}
+.manual-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-block: 4px;
+}
+
+/* 4. 全表审阅指令（可折叠区块，置于问题栏顶部与新建表页） */
+.tinst-box {
+  margin-block-end: 10px;
+  padding: 8px 10px;
+  border-radius: var(--awd-radius-md, 6px);
+  border: 1px solid var(--awd-border-subtle, #E3EAE6);
+  background: var(--awd-bg, #EDF2F0);
+}
+.tinst-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tinst-head b {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--awd-text, #0B1F1C);
+}
+.tinst-preview {
+  margin-block-start: 4px;
+  font-size: 12px;
+  color: var(--awd-text-2, #465250);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tinst-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-block-start: 8px;
+}
+.tinst-body textarea.inp {
+  min-height: 72px;
+}
+
+/* 5. 高级设置内的输出语言行 */
+.lang-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.lang-row .inp {
+  height: var(--awd-control-sm, 28px);
+  min-height: var(--awd-control-sm, 28px);
+}
+
+/* 6. 引导式建列（AI 建议列） */
+.guided-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.guided-box.in-setup {
+  margin-block-start: 10px;
+  padding: 12px;
+  border-radius: var(--awd-radius-md, 6px);
+  border: 1px solid var(--awd-border, #D2DDD7);
+  background: var(--awd-surface, #F9FBFA);
+}
+.guided-starters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.guided-opts {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.guided-chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--awd-text-2, #465250);
+  cursor: pointer;
+}
+.guided-inst-card {
+  padding: 8px 10px;
+  border-radius: var(--awd-radius-md, 6px);
+  border-inline-start: 3px solid var(--awd-accent, #1E4D45);
+  background: var(--awd-accent-wash, rgba(30, 77, 69, 0.05));
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.guided-inst-text {
+  font-size: 12px;
+  color: var(--awd-text, #0B1F1C);
+  overflow-wrap: break-word;
+}
+.guided-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.guided-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--awd-radius-md, 6px);
+  border: 1px solid var(--awd-border-subtle, #E3EAE6);
+  background: var(--awd-surface, #F9FBFA);
+}
+.guided-item-h {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.guided-item-h .inp {
+  flex: 1;
+  min-width: 0;
+  height: var(--awd-control-sm, 28px);
+  min-height: var(--awd-control-sm, 28px);
+}
+.guided-item-h .sel {
+  flex: none;
+  height: var(--awd-control-sm, 28px);
+}
+.guided-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+/* 7. 团队模板（新建表双页签 & 侧栏保存/套用） */
+.tpl-tabs {
+  display: inline-flex;
+  gap: 4px;
+  margin-block-end: 8px;
+  padding: 2px;
+  border-radius: var(--awd-radius-md, 6px);
+  background: var(--awd-surface-2, #E8EFEA);
+}
+.tpl-tab {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--awd-text-2, #465250);
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: var(--awd-radius-sm, 4px);
+  cursor: pointer;
+  transition: background var(--awd-motion-fast, 140ms) ease, color var(--awd-motion-fast, 140ms) ease;
+}
+.tpl-tab.on {
+  background: var(--awd-surface, #F9FBFA);
+  color: var(--awd-text, #0B1F1C);
+  box-shadow: var(--awd-shadow-btn, 0 1px 2px rgba(11, 31, 28, 0.06));
+}
+.team-tpl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.team-tpl-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 10px;
+  border-radius: var(--awd-radius-md, 6px);
+  border: 1px solid var(--awd-border-subtle, #E3EAE6);
+  background: var(--awd-surface, #F9FBFA);
+  transition: border-color var(--awd-motion-fast, 140ms) ease, background var(--awd-motion-fast, 140ms) ease;
+}
+.team-tpl-item.on {
+  border-color: var(--awd-accent, #1E4D45);
+  background: var(--awd-accent-wash, rgba(30, 77, 69, 0.05));
+}
+.team-tpl-h {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.team-tpl-h b {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--awd-text, #0B1F1C);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.team-tpl-desc {
+  font-size: 12px;
+  color: var(--awd-text-2, #465250);
+  overflow-wrap: break-word;
+}
+.team-tpl-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--awd-text-3, #5C6763);
+}
+.team-tpl-acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-block-start: 4px;
+}
+.tpl-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tpl-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.tpl-field .lbl {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--awd-text-2, #465250);
+}
+.tpl-summary {
+  padding: 8px 10px;
+  border-radius: var(--awd-radius-md, 6px);
+  background: var(--awd-bg, #EDF2F0);
+  font-size: 12px;
+  color: var(--awd-text-2, #465250);
+}
+.tpl-confirm-del {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tpl-tab, .team-tpl-item { transition: none; }
+}

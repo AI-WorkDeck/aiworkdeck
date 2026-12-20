@@ -10,8 +10,40 @@
   'use strict';
 
   const KIND = 'tabular-review.table';
-  const LIMITS = { files: 2500, columns: 50, cells: 100000, title: 200, prompt: 500, guidance: 1000, name: 120, groupFiles: 20, dependsOn: 5 };
-  const TYPES = ['yesno', 'date', 'amount', 'text', 'quote'];
+  const LIMITS = {
+    files: 2500, columns: 50, cells: 100000, title: 200, prompt: 500, guidance: 1000,
+    name: 120, groupFiles: 20, dependsOn: 5, choices: 30, choice: 100,
+    outputLanguage: 32, tableInstructions: 4000, templateName: 120, templateDesc: 500
+  };
+  const TYPES = ['yesno', 'date', 'amount', 'text', 'quote', 'choice', 'manual'];
+  const DATE_FORMATS = ['iso', 'zh'];
+  const AMOUNT_FORMATS = ['original', 'wan', 'currency'];
+  const OUTPUT_LANGUAGES = ['auto', 'zh-CN', 'en-US', 'zh-TW', 'ja-JP', 'ko-KR', 'de-DE', 'fr-FR', 'es-ES'];
+  const isManualCol = (col) => !!(col && col.type === 'manual');
+  function normOutputLang(raw) {
+    const s = String(raw == null ? '' : raw).replace(/[\u0000-\u001f]+/g, ' ').trim();
+    if (!s || /^auto$/i.test(s)) return '';
+    if (/^zh$/i.test(s)) return 'zh-CN';
+    if (/^en$/i.test(s)) return 'en-US';
+    return s.slice(0, LIMITS.outputLanguage);
+  }
+  function normTableInstructions(raw) {
+    return String(raw == null ? '' : raw).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]+/g, ' ').trim().slice(0, LIMITS.tableInstructions);
+  }
+  function cleanChoices(raw) {
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    const seen = new Set();
+    for (let i = 0; i < raw.length && out.length < LIMITS.choices; i++) {
+      const s = String(raw[i] == null ? '' : raw[i]).replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, LIMITS.choice);
+      if (!s) continue;
+      const k = s.toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(s);
+    }
+    return out;
+  }
   const FLAGS = ['red', 'amber', 'green'];
   const RISK_TO_FLAG = { high: 'red', medium: 'amber', low: 'green' };
   const cellFlag = (rv) => {
@@ -86,7 +118,9 @@
 
   /** 发给宿主的列对象：只带有值的字段，哈希与发送的是同一个对象（contract-changes 16） */
   function columnSpec(col) {
-    const out = { id: col.id, title: col.title, prompt: col.prompt, type: col.type };
+    const out = { id: col.id, title: col.title, prompt: col.prompt || '', type: col.type };
+    const ch = cleanChoices(col.choices);
+    if (ch.length) out.choices = ch;
     if (col.guidance) out.guidance = col.guidance;
     if (Array.isArray(col.dependsOnColumnIds) && col.dependsOnColumnIds.length) {
       out.dependsOnColumnIds = col.dependsOnColumnIds.slice(0, LIMITS.dependsOn);
@@ -94,15 +128,23 @@
     if (col.playbookFileId != null && String(col.playbookFileId).trim()) {
       out.playbookFileId = String(col.playbookFileId).trim();
     }
+    const lang = normOutputLang(col.outputLanguage);
+    if (lang) out.outputLanguage = lang;
+    if (col.type === 'date' && DATE_FORMATS.indexOf(col.dateFormat) >= 0) out.dateFormat = col.dateFormat;
+    if (col.type === 'amount' && AMOUNT_FORMATS.indexOf(col.amountFormat) >= 0) out.amountFormat = col.amountFormat;
     return out;
   }
   const promptHashCache = new Map();
-  function promptHash(col) {
+  function promptHash(col, tableInstructions) {
     const s = columnSpec(col);
-    const hasExtras = (s.dependsOnColumnIds && s.dependsOnColumnIds.length) || s.playbookFileId != null;
-    const payload = hasExtras
-      ? JSON.stringify([s.title, s.prompt, s.type, s.choices || [], s.guidance || '', s.dependsOnColumnIds || [], s.playbookFileId || null])
-      : JSON.stringify([s.title, s.prompt, s.type, s.choices || [], s.guidance || '']);
+    const lang = normOutputLang(s.outputLanguage);
+    const inst = normTableInstructions(tableInstructions);
+    const hasV2 = !!(lang || inst);
+    const hasV1 = !!((s.dependsOnColumnIds && s.dependsOnColumnIds.length) || s.playbookFileId != null);
+    const arr = [s.title, s.prompt, s.type, s.choices || [], s.guidance || ''];
+    if (hasV1 || hasV2) arr.push(s.dependsOnColumnIds || [], s.playbookFileId || null);
+    if (hasV2) arr.push(lang, inst);
+    const payload = JSON.stringify(arr);
     let hit = promptHashCache.get(payload);
     if (hit) return hit;
     hit = sha256Hex(payload).slice(0, 32);
@@ -277,11 +319,12 @@
       const depCell = ctx.cells && ctx.cells.get(dk);
       const depRv = ctx.rv && ctx.rv.get(dk);
       if (depCell && cellSeq != null && depCell.seq != null && depCell.seq > cellSeq) return true;
-      if (depRv && depRv.state === 'edited') {
+      if (depRv && (depRv.state === 'edited' || depRv.state === 'cleared')) {
         if (depRv.editSeq != null && cellSeq != null && depRv.editSeq >= cellSeq) return true;
-        if (depRv.at && !isNaN(cellTs) && Date.parse(depRv.at) > cellTs) return true;
+        const ts = depRv.clearedAt || depRv.at;
+        if (ts && !isNaN(cellTs) && Date.parse(ts) > cellTs) return true;
       }
-      if (depCell && !isLockedForRow(row, depRv) && depCell.promptHash && depCell.promptHash !== promptHash(depCol)) return true;
+      if (depCell && !isLockedForRow(row, depRv) && depCell.promptHash && depCell.promptHash !== promptHash(depCol, ctx.tableInstructions)) return true;
     }
     return false;
   }
@@ -327,15 +370,104 @@
     if (!m) return String(s);
     return m[1] + m[2].replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (m[3] || '');
   }
+  function formatDateValue(rawDate, rawText, dateFormat) {
+    const fmt = dateFormat === 'zh' ? 'zh' : 'iso';
+    const dStr = String(rawDate || '').trim();
+    const tStr = String(rawText || '').trim();
+    let y = null; let mo = null; let day = null;
+    const iso = /^(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?$/.exec(dStr) || /^(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?$/.exec(tStr);
+    if (iso) {
+      y = iso[1]; mo = iso[2] ? +iso[2] : null; day = iso[3] ? +iso[3] : null;
+    } else {
+      const zh = /^(\d{4})\s*[年/.]\s*(\d{1,2})(?:\s*[月/.]\s*(\d{1,2})\s*日?)?$/.exec(tStr);
+      if (zh) { y = zh[1]; mo = +zh[2]; day = zh[3] ? +zh[3] : null; }
+    }
+    if (!y) return dStr || tStr;
+    if (fmt === 'zh') {
+      if (mo != null && day != null) return y + '年' + mo + '月' + day + '日';
+      if (mo != null) return y + '年' + mo + '月';
+      return y + '年';
+    }
+    const pad2 = (n) => String(n).padStart(2, '0');
+    if (mo != null && day != null) return y + '-' + pad2(mo) + '-' + pad2(day);
+    if (mo != null) return y + '-' + pad2(mo);
+    return y;
+  }
+  const CUR_TOKENS = [
+    ['CNY', /^(?:CNY|RMB|人民币|人民幣|￥|¥)\s*/i, /\s*(?:CNY|RMB|人民币|人民幣)$/i],
+    ['HKD', /^(?:HKD|HK\$|港币|港幣)\s*/i, /\s*(?:HKD|港币|港幣)$/i],
+    ['SGD', /^(?:SGD|S\$|新加坡元|新币|新幣)\s*/i, /\s*(?:SGD|新加坡元|新币|新幣)$/i],
+    ['USD', /^(?:USD|US\$|\$|美元)\s*/i, /\s*(?:USD|美元)$/i],
+    ['EUR', /^(?:EUR|€|欧元|歐元)\s*/i, /\s*(?:EUR|欧元|歐元)$/i],
+    ['GBP', /^(?:GBP|£|英镑|英鎊)\s*/i, /\s*(?:GBP|英镑|英鎊)$/i],
+    ['JPY', /^(?:JPY|日元|日圓)\s*/i, /\s*(?:JPY|日元|日圓)$/i]
+  ];
+  function parseAmountParts(amountObj, rawText) {
+    if (amountObj && amountObj.value != null && isFinite(+amountObj.value)) {
+      return { num: +amountObj.value, rawStr: String(amountObj.value), currency: amountObj.currency ? String(amountObj.currency).toUpperCase() : null };
+    }
+    let body = String(rawText || '').trim();
+    if (!body) return null;
+    let cur = null;
+    for (let i = 0; i < CUR_TOKENS.length; i++) {
+      const [code, pre, suf] = CUR_TOKENS[i];
+      if (pre.test(body)) { cur = code; body = body.replace(pre, '').trim(); break; }
+      if (suf.test(body)) { cur = code; body = body.replace(suf, '').trim(); break; }
+    }
+    const m = /^(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(亿元|億元|亿|億|万元|萬元|万円|万|萬|만원|만|[x×]10k|million|bn|billion)?\s*(?:元|圓|円|원)?$/i.exec(body);
+    if (!m) return null;
+    let num = +m[1].replace(/,/g, '');
+    if (!isFinite(num)) return null;
+    const unit = (m[2] || '').toLowerCase();
+    if (unit === '亿' || unit === '億' || unit === '亿元' || unit === '億元') num *= 1e8;
+    else if (unit === '万' || unit === '萬' || unit === '万元' || unit === '萬元' || unit === '万円' || unit === '만' || unit === '만원' || unit === 'x10k' || unit === '×10k') num *= 1e4;
+    else if (unit === 'million') num *= 1e6;
+    else if (unit === 'bn' || unit === 'billion') num *= 1e9;
+    return { num, rawStr: String(num), currency: cur };
+  }
+  function trimDecimal(num, maxDec) {
+    const fixed = Number(num).toFixed(maxDec);
+    return fixed.replace(/\.?0+$/, '');
+  }
+  function formatAmountValue(amountObj, rawText, amountFormat, t) {
+    const fmt = amountFormat || 'original';
+    if (fmt === 'original') {
+      if (rawText) return String(rawText);
+      if (amountObj && amountObj.value != null) {
+        return (amountObj.currency ? amountObj.currency + ' ' : '') + groupDigits(amountObj.value);
+      }
+      return '';
+    }
+    const parts = parseAmountParts(amountObj, rawText);
+    if (!parts) return String(rawText || '');
+    const curPrefix = parts.currency ? parts.currency + ' ' : '';
+    if (fmt === 'wan') {
+      const wan = parts.num / 10000;
+      const numStr = groupDigits(trimDecimal(wan, 4));
+      const unit = t ? t('panel.fmt.wanUnit') : '万';
+      return curPrefix + numStr + unit;
+    }
+    if (fmt === 'currency') {
+      const isInt = Math.abs(parts.num - Math.round(parts.num)) < 1e-9;
+      const numStr = groupDigits(isInt ? String(Math.round(parts.num)) : Number(parts.num).toFixed(2));
+      return curPrefix + numStr;
+    }
+    return String(rawText || '');
+  }
   /** 答案第一行的文字（不含标签） */
   function answerText(cell, col, t) {
     const v = cell.value || {};
     if (cell.basis === 'silent') return t('panel.v.none');
-    if (col.type === 'yesno') return t('panel.v.' + yesnoShort(cell));
-    if (col.type === 'date' && v.date) return v.date;
-    if (col.type === 'amount' && !v.text && v.amount && v.amount.value != null) {
-      return (v.amount.currency ? v.amount.currency + ' ' : '') + groupDigits(v.amount.value);
+    if (col.type === 'yesno') {
+      const short = yesnoShort(cell);
+      if (normOutputLang(col.outputLanguage) && (short === 'yes' || short === 'no') && v.text && String(v.text).trim()) {
+        return String(v.text).trim();
+      }
+      return t('panel.v.' + short);
     }
+    if (col.type === 'date' && (v.date || v.text)) return formatDateValue(v.date, v.text, col.dateFormat);
+    if (col.type === 'amount' && (v.amount || v.text)) return formatAmountValue(v.amount, v.text, col.amountFormat, t);
+    if (col.type === 'choice' && v.choice) return String(v.choice);
     if (v.text) return String(v.text);
     if (v.choice) return String(v.choice);
     if (v.date) return v.date;
@@ -356,6 +488,15 @@
     const k = cellKey(row.fileId, col.id);
     const cell = ctx.cells.get(k);
     let rv = ctx.rv.get(k);
+    if (isManualCol(col)) {
+      const flag = cellFlag(rv);
+      const flagReason = rv && rv.flagReason ? String(rv.flagReason) : '';
+      const explicitLocked = isExplicitLocked(rv);
+      const hasVal = !!(rv && rv.state === 'edited' && String(rv.value || '').trim() !== '');
+      const base = { fs, cell: null, rv, locked: hasVal || explicitLocked, explicitLocked, reconfirm: false, flag, flagReason, batchEdited: false, manual: true };
+      if (hasVal) return Object.assign(base, { kind: 'answer', cat: 'edited', stale: false, d: display(null, col, rv, t) });
+      return Object.assign(base, { kind: 'manualEmpty', cat: 'pending' });
+    }
     if (rowBad(fs)) return { kind: 'rowmsg', cat: 'nores', fs };
     const scopeStale = cellScopeStale(row, cell);
     const rvStaleScope = rvScopeStale(row, rv);
@@ -392,7 +533,7 @@
       if (hasReviewState) return Object.assign(base, { kind: 'answer', cat: rv.state, d: display(cell, col, rv, t) });
       const cls = cell.failure && cell.failure.class;
       if (cls === 'dependency_skipped') {
-        const promptChanged = !!(cell.promptHash && cell.promptHash !== promptHash(col));
+        const promptChanged = !!(cell.promptHash && cell.promptHash !== promptHash(col, ctx.tableInstructions));
         if (scopeStale || promptChanged || depInputsStale(row, col, cell, ctx)) return Object.assign(base, { kind: 'notRun', cat: 'pending' });
         return Object.assign(base, {
           kind: 'depSkipped', cat: 'nores', cls,
@@ -405,7 +546,7 @@
     }
     const d = display(cell, col, rv, t);
     let cat;
-    const stale = !locked && (scopeStale || depInputsStale(row, col, cell, ctx) || cell.status === 'stale_prompt' || cell.status === 'stale_file' || cell.status === 'stale_playbook' || (!!cell.promptHash && cell.promptHash !== promptHash(col)));
+    const stale = !locked && (scopeStale || depInputsStale(row, col, cell, ctx) || cell.status === 'stale_prompt' || cell.status === 'stale_file' || cell.status === 'stale_playbook' || (!!cell.promptHash && cell.promptHash !== promptHash(col, ctx.tableInstructions)));
     if (hasReviewState) cat = rv.state;
     else if (stale) cat = 'stale';
     else if (reconfirm || needsCheck(cell, col)) cat = 'check';
@@ -419,8 +560,11 @@
     if (rv && rv.state === 'edited') {
       const hasCustomVal = col.type === 'yesno' && rv.value != null && String(rv.value).trim() !== '' && !rv.short;
       const short = col.type === 'yesno' && !hasCustomVal ? (rv.short || 'none') : null;
+      let text = short ? t('panel.v.' + short) : String(rv.value || '');
+      if (!short && col.type === 'date' && text) text = formatDateValue('', text, col.dateFormat);
+      if (!short && col.type === 'amount' && col.amountFormat && col.amountFormat !== 'original' && text) text = formatAmountValue(null, text, col.amountFormat, t);
       return {
-        text: short ? t('panel.v.' + short) : String(rv.value || ''),
+        text,
         why: String(rv.note || (cell ? reasonText(cell) : '')),
         short, edited: true
       };
@@ -500,6 +644,8 @@
     if (col.type === 'amount') {
       const v = ci.cell && ci.cell.value && ci.cell.value.amount;
       if (!ci.d.edited && v && v.value != null && isFinite(+v.value)) return +v.value;
+      const p = parseAmountParts(null, ci.d.text);
+      if (p) return p.num;
       const m = String(ci.d.text).replace(/,/g, '').match(/-?\d+(\.\d+)?/);
       return m ? +m[0] : null;
     }
@@ -571,8 +717,11 @@
    */
   function runPlan(targets, ctx) {
     const rowById = new Map(ctx.rows.map((r) => [r.fileId, r]));
+    const colByIdAll = new Map(ctx.cols.map((c) => [c.id, c]));
     const want = new Set();
     targets.forEach(([f, c]) => {
+      const colObj = colByIdAll.get(c);
+      if (isManualCol(colObj)) return;
       const rv = ctx.rv.get(cellKey(f, c));
       const cell = ctx.cells.get(cellKey(f, c));
       const staleConfirmation = rv && rv.state === 'confirmed' && !rv.locked && cell && cell.status === 'stale_playbook';
@@ -607,26 +756,26 @@
       members.forEach((m) => seenMembers.add(m));
     });
     totalMemberFiles = seenMembers.size;
-    // 传递律师已修改的依赖列值（dependencyValues），下游条件列以律师最终版本为准
+    // 传递律师已修改的依赖列值及人工输入列值（dependencyValues），下游条件列以律师最终版本为准
     const depIdsNeeded = new Set();
     columns.forEach((c) => { if (Array.isArray(c.dependsOnColumnIds)) c.dependsOnColumnIds.forEach((d) => depIdsNeeded.add(d)); });
     const dependencyValues = {};
     if (depIdsNeeded.size) {
-      const colById = new Map(ctx.cols.map((c) => [c.id, c]));
       files.forEach((f) => {
         depIdsNeeded.forEach((depId) => {
+          const depCol = colByIdAll.get(depId);
           const rv = ctx.rv && ctx.rv.get(cellKey(f, depId));
           if (!rv || rv.state !== 'edited') return;
-          const depCol = colById.get(depId);
           if (!dependencyValues[f]) dependencyValues[f] = {};
+          const titleOpt = depCol && depCol.title ? { title: String(depCol.title).slice(0, LIMITS.title) } : {};
           if (depCol && depCol.type === 'yesno') {
-            dependencyValues[f][depId] = rv.short === 'none'
+            dependencyValues[f][depId] = Object.assign(titleOpt, rv.short === 'none'
               ? { basis: 'silent', text: '', reason: rv.note || '' }
-              : { basis: 'clause', text: rv.short === 'yes' ? 'Yes' : 'No', reason: rv.note || '' };
+              : { basis: 'clause', text: rv.short === 'yes' ? 'Yes' : 'No', reason: rv.note || '' });
           } else {
-            dependencyValues[f][depId] = rv.value
+            dependencyValues[f][depId] = Object.assign(titleOpt, rv.value && String(rv.value).trim()
               ? { basis: 'clause', text: String(rv.value).slice(0, 400), reason: String(rv.note || '').slice(0, 400) }
-              : { basis: 'silent', text: '', reason: String(rv.note || '').slice(0, 400) };
+              : { basis: 'silent', text: '', reason: String(rv.note || '').slice(0, 400) });
           }
         });
       });
@@ -636,10 +785,12 @@
     if (files.length > LIMITS.files || totalMemberFiles > LIMITS.files) over = 'files';
     else if (colIds.length > LIMITS.columns) over = 'columns';
     else if (cells > LIMITS.cells) over = 'cells';
+    const tableInstructions = normTableInstructions(ctx.tableInstructions);
     return {
       files, columns, skip, cells, over,
       fileGroups: Object.keys(fileGroups).length ? fileGroups : null,
-      dependencyValues: Object.keys(dependencyValues).length ? dependencyValues : null
+      dependencyValues: Object.keys(dependencyValues).length ? dependencyValues : null,
+      tableInstructions: tableInstructions || null
     };
   }
 
@@ -804,6 +955,7 @@
       const fs = fileState(r, ctx);
       if (rowBad(fs)) return;
       ctx.cols.forEach((c) => {
+        if (isManualCol(c)) return;
         const ci = cellInfo(r, c, ctx, t, fs);
         if (ci.locked) return;
         // 调用额度用完等原因没读成的格子（not_read + model_error）也要能一键补跑（review-2407 #3）
@@ -813,10 +965,12 @@
     return out;
   }
   function columnTargets(colId, ctx) {
+    const c = (ctx.cols || []).find((x) => x.id === colId);
+    if (isManualCol(c)) return [];
     return activeRows(ctx).filter((r) => runnableRow(r, ctx)).map((r) => [r.fileId, colId]);
   }
   function rowTargets(fileId, ctx) {
-    return ctx.cols.map((c) => [fileId, c.id]);
+    return ctx.cols.filter((c) => !isManualCol(c)).map((c) => [fileId, c.id]);
   }
 
   // ---------------------------------------------------------------- 估算（宿主会在运行时给准数）
@@ -1089,7 +1243,9 @@
     return T;
   }
   function colEntry(col) {
-    const v = { title: col.title, prompt: col.prompt, type: col.type, order: col.order };
+    const v = { title: col.title, prompt: col.prompt || '', type: col.type, order: col.order };
+    const ch = cleanChoices(col.choices);
+    if (ch.length) v.choices = ch;
     if (col.guidance) v.guidance = col.guidance;
     if (Array.isArray(col.dependsOnColumnIds) && col.dependsOnColumnIds.length) {
       v.dependsOnColumnIds = col.dependsOnColumnIds.slice(0, LIMITS.dependsOn);
@@ -1098,7 +1254,66 @@
       v.playbookFileId = String(col.playbookFileId).trim();
       if (col.playbookFileName) v.playbookFileName = String(col.playbookFileName).slice(0, 200);
     }
+    const lang = normOutputLang(col.outputLanguage);
+    if (lang) v.outputLanguage = lang;
+    if (col.type === 'date' && DATE_FORMATS.indexOf(col.dateFormat) >= 0) v.dateFormat = col.dateFormat;
+    if (col.type === 'amount' && AMOUNT_FORMATS.indexOf(col.amountFormat) >= 0) v.amountFormat = col.amountFormat;
     return v;
+  }
+  /** 安全地将模板列合入已有列集合：保留全部既有列、自动重映射冲突 ID 与内部依赖关系，不超过列数上限 */
+  function mergeTemplateColumns(existingCols, tplCols) {
+    const base = (existingCols || []).map((c) => Object.assign({}, c));
+    const usedIds = new Set(base.map((c) => c.id));
+    const idMap = new Map();
+    const added = [];
+    let overLimit = false;
+    (tplCols || []).forEach((src) => {
+      if (base.length + added.length >= LIMITS.columns) { overLimit = true; return; }
+      const origId = safeId(src && src.id, '');
+      let nextId = origId && !usedIds.has(origId) ? origId : newColumnId(base.concat(added));
+      usedIds.add(nextId);
+      if (origId) idMap.set(origId, nextId);
+      const type = TYPES.indexOf(src && src.type) >= 0 ? src.type : 'text';
+      const col = {
+        id: nextId,
+        title: String((src && src.title) || nextId).trim().slice(0, LIMITS.title),
+        prompt: String((src && src.prompt) || '').trim().slice(0, LIMITS.prompt),
+        type,
+        order: base.length + added.length
+      };
+      const ch = cleanChoices(src && src.choices);
+      if (ch.length) col.choices = ch;
+      if (type === 'choice' && !ch.length) col.type = 'text';
+      if (src && src.guidance) col.guidance = String(src.guidance).trim().slice(0, LIMITS.guidance);
+      const lang = normOutputLang(src && src.outputLanguage);
+      if (lang) col.outputLanguage = lang;
+      if (col.type === 'date' && DATE_FORMATS.indexOf(src && src.dateFormat) >= 0) col.dateFormat = src.dateFormat;
+      if (col.type === 'amount' && AMOUNT_FORMATS.indexOf(src && src.amountFormat) >= 0) col.amountFormat = src.amountFormat;
+      if (src && src.playbookFileId) {
+        col.playbookFileId = String(src.playbookFileId).trim();
+        if (src.playbookFileName) col.playbookFileName = String(src.playbookFileName).slice(0, 200);
+      }
+      if (Array.isArray(src && src.dependsOnColumnIds) && src.dependsOnColumnIds.length) {
+        col._rawDeps = src.dependsOnColumnIds.slice(0, LIMITS.dependsOn);
+      }
+      added.push(col);
+    });
+    const combined = base.concat(added);
+    const validIds = new Set(combined.map((c) => c.id));
+    added.forEach((col) => {
+      if (col._rawDeps) {
+        const mapped = [];
+        col._rawDeps.forEach((d) => {
+          const target = idMap.get(d) || d;
+          if (target && target !== col.id && validIds.has(target) && mapped.indexOf(target) < 0 && !wouldCreateCycle(combined, col.id, target)) {
+            mapped.push(target);
+          }
+        });
+        if (mapped.length) col.dependsOnColumnIds = mapped.slice(0, LIMITS.dependsOn);
+        delete col._rawDeps;
+      }
+    });
+    return { cols: combined, added, overLimit };
   }
   function rowEntry(row) {
     const v = { fileId: row.fileId, pathAtAdd: row.pathAtAdd || '', order: row.order || 0 };
@@ -1184,7 +1399,7 @@
       mainFills.push(fillLine);
     });
     // 列宽（字符数）：文件列不占半屏，答案列读得下（film r2 #19）
-    const ANSWER_W = { yesno: 14, date: 20, amount: 24, text: 36, quote: 44 };
+    const ANSWER_W = { yesno: 14, date: 20, amount: 24, text: 36, quote: 44, choice: 22, manual: 24 };
     const mainWidths = [32, 18, 16];
     if (anyFlag) mainWidths.push(12);
     if (hasAssignees) mainWidths.push(16);
@@ -1228,7 +1443,8 @@
   }
 
   return {
-    KIND, LIMITS, TYPES, FLAGS, READABLE, UNREADABLE, RETRYABLE, FILE_CATS, CELL_CATS, NORES,
+    KIND, LIMITS, TYPES, DATE_FORMATS, AMOUNT_FORMATS, OUTPUT_LANGUAGES, FLAGS, READABLE, UNREADABLE, RETRYABLE, FILE_CATS, CELL_CATS, NORES,
+    isManualCol, normOutputLang, normTableInstructions, cleanChoices, formatDateValue, parseAmountParts, formatAmountValue, mergeTemplateColumns,
     extOf, isReadable, cellKey, cellFlag, rowFlag, isActiveRun, sha256Hex, columnSpec, promptHash, wouldCreateCycle, rowFileIds, isGroupRow,
     fileState, rowBad, ocrOff, hasScan, isLocked, isExplicitLocked, riskOf, answerHash, cellInfo, display, needsCheck, yesnoShort, isMismatch, checkNote, oldQuotes,
     counts, matchesAssignee, filterVal, sortKey, fileLabel, visibleRows, activeRows,

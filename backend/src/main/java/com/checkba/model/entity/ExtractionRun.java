@@ -67,6 +67,11 @@ public class ExtractionRun {
     @Column(length = 16)
     private String language;
 
+    /** 可选全表审阅指令（买卖方立场、重要性阈值、截至日期等，dev-board#2574）。 */
+    @JdbcTypeCode(SqlTypes.LONGVARCHAR)
+    @Column(name = "table_instructions", columnDefinition = "TEXT")
+    private String tableInstructions;
+
     @Column(name = "model_id", length = 128)
     private String modelId;
 

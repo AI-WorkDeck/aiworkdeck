@@ -37,7 +37,33 @@ final class YesNo {
             Map.entry("ar-SA", new String[]{"نعم", "لا"}));
 
     static String word(boolean value, String language) {
-        String[] w = WORDS.getOrDefault(language == null ? "" : language, WORDS.get("en-US"));
+        String resolved = wordOrNull(value, language);
+        if (resolved != null) return resolved;
+        String[] w = WORDS.get("en-US");
         return value ? w[0] : w[1];
+    }
+
+    /**
+     * 按语言返回是/否文案；能归一化到 20 种已知语种或明确中英双语时返回对应词，
+     * 其他自定义语言返回 {@code null}，由调用方优先采用模型按自定义语言生成的短词而不静默回退英文。
+     */
+    static String wordOrNull(boolean value, String language) {
+        if (language == null || language.isBlank()) return null;
+        String trimmed = language.trim();
+        String[] direct = WORDS.get(trimmed);
+        if (direct != null) return value ? direct[0] : direct[1];
+        String norm = ExtractionColumn.normalizeOutputLanguage(trimmed);
+        if (norm != null) {
+            String[] w = WORDS.get(norm);
+            if (w != null) return value ? w[0] : w[1];
+        }
+        String lower = trimmed.toLowerCase(java.util.Locale.ROOT);
+        boolean isBilingual = lower.contains("bilingual") || trimmed.contains("双语") || trimmed.contains("雙語");
+        boolean mentionsZh = lower.contains("chinese") || lower.contains("zh") || trimmed.contains("中");
+        boolean mentionsEn = lower.contains("english") || lower.contains("en") || trimmed.contains("英");
+        if (isBilingual && (mentionsZh || mentionsEn)) {
+            return value ? "Yes / 是" : "No / 否";
+        }
+        return null;
     }
 }

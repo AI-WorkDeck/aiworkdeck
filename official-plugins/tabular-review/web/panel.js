@@ -11,6 +11,7 @@
   const XLSX = window.AWD_TR_XLSX;
   const DOCX = window.AWD_TR_DOCX;
   const CV = window.AWD_TR_COLVIEW;
+  const AUTH = window.AWD_TR_AUTHORING;
   const { h, ic } = window.AWD_TR_UI;
   const L10N = window.AWD_TR_L10N || {};
   const B = window.AWD_TR_BRIDGE.create(window.awd, M.KIND);
@@ -46,13 +47,18 @@
     cellTab: 'details', cellComments: new Map(), cellAudit: new Map(), replyTo: null,
     exportIncludeComments: false, shares: [], sharesLoading: false, lastCreatedShare: null, shareDraft: null,
     // P1-6: Column View & Show Verification heat-view
-    viewMode: 'grid', colViewColId: null, colViewFilter: 'all', showVerification: false
+    viewMode: 'grid', colViewColId: null, colViewFilter: 'all', showVerification: false,
+    // Item 410: guided column builder, improve prompt, custom enums/formats/manual, table instructions, team templates
+    tableInstOpen: false, colTypeDraft: { nc: {}, eq: {} }, improveState: { nc: {}, eq: {} }, improveSeq: 0,
+    guided: null, guidedSeq: 0,
+    teamTemplates: [], tplLoading: false, tplBusy: false, tplPanelMode: 'browse', tplDraft: null, tplDelId: null, tplApplyInst: true
   };
   const ctx = () => ({
     files: S.files, cells: S.cells, cols: S.T ? S.T.cols : [], rows: S.T ? S.T.rows : [],
     rv: S.T ? S.T.rv : new Map(), run: S.run, runFiles: S.runFiles,
     optimisticPending: S.optimisticPending,
-    assignments: S.assignments, currentUserId: S.currentUserId
+    assignments: S.assignments, currentUserId: S.currentUserId,
+    tableInstructions: S.T && S.T.meta ? S.T.meta.tableInstructions || '' : ''
   });
   const app = document.getElementById('app');
   const $ = (sel) => app.querySelector(sel);
@@ -546,6 +552,7 @@
     if (plan.skip.length) params.skip = plan.skip;
     if (plan.fileGroups) params.fileGroups = plan.fileGroups;
     if (plan.dependencyValues) params.dependencyValues = plan.dependencyValues;
+    if (plan.tableInstructions) params.tableInstructions = plan.tableInstructions;
     S.busy = true;
     try {
       const res = await B.start(params);
@@ -685,7 +692,7 @@
     const changedCell = !S.sel || S.sel.row !== fileId || S.sel.col !== colId;
     S.sel = { row: fileId, col: colId };
     S.editing = false; S.draftShort = null; S.replyTo = null;
-    if (changedCell) S.cellTab = 'details';
+    if (changedCell) { S.cellTab = 'details'; delete S.drafts['ed-v']; delete S.drafts['ed-note']; }
     if (open) S.panel = 'cell';
     const idx = S.rows.findIndex((r) => r.fileId === fileId);
     if (grid && idx >= 0) grid.ensureRowVisible(idx);
@@ -730,7 +737,7 @@
   function cssEsc(s) { return String(s).replace(/["\\]/g, '\\$&'); }
   function focusGrid() { const g = $('.grid-wrap'); if (g && document.activeElement !== g && !isTyping()) g.focus({ preventScroll: true }); }
   // 轮询会重画标题行与右侧栏：正在输入的框按 id 记下草稿，重画后放回原值、焦点和光标（review-2407 #1）
-  const DRAFT_IDS = ['ed-v', 'ed-note', 'eq-name', 'eq-q', 'rename', 'nc-name', 'nc-q', 'grp-search', 'ask-q', 'batch-q', 'dd-folder', 'cm-body', 'sh-title', 'sh-pass'];
+  const DRAFT_IDS = ['ed-v', 'ed-note', 'eq-name', 'eq-q', 'rename', 'nc-name', 'nc-q', 'grp-search', 'ask-q', 'batch-q', 'dd-folder', 'cm-body', 'sh-title', 'sh-pass', 'tbl-tinst', 'setup-tinst', 'guided-goal', 'tpl-name', 'tpl-desc', 'nc-choice-in', 'eq-choice-in', 'nc-lang-custom', 'eq-lang-custom'];
   const draft = (id, fallback) => (S.drafts[id] != null ? S.drafts[id] : fallback);
   function keepFocus(box) {
     const a = document.activeElement;
@@ -785,7 +792,7 @@
     if (cc.c.type === 'yesno') rv.short = S.draftShort || (cc.info.rv && cc.info.rv.short) || defaultShort(cc);
     else rv.value = (($('#ed-v') || {}).value || '').slice(0, 2000);
     const newVal = cc.c.type === 'yesno' ? t('panel.v.' + rv.short) : rv.value;
-    S.editing = false; S.draftShort = null;
+    S.editing = false; S.draftShort = null; delete S.drafts['ed-v']; delete S.drafts['ed-note'];
     const tid = S.T && S.T.id;
     const fileId = cc.r.fileId; const colId = cc.c.id;
     writeRv(M.cellKey(fileId, colId), rv).then((ok) => {
@@ -1068,6 +1075,8 @@
   function readAdvFields(prefix, cols, selfId, curCol) {
     const domDeps = [...document.querySelectorAll('input[data-dep="' + prefix + '"]')];
     const pbEl = document.getElementById(prefix + '-pb');
+    const langSel = document.getElementById(prefix + '-lang');
+    const langCustom = document.getElementById(prefix + '-lang-custom');
     const draft = S.draftAdv[prefix];
     let rawDeps;
     if (domDeps.length) rawDeps = domDeps.filter((b) => b.checked).map((b) => b.value);
@@ -1081,25 +1090,67 @@
     else pbId = (curCol && curCol.playbookFileId) ? String(curCol.playbookFileId).trim() : '';
     const pbFile = pbId ? S.files.get(pbId) : null;
     const fallbackName = pbId && curCol && String(curCol.playbookFileId || '') === pbId ? curCol.playbookFileName : undefined;
+    let rawLang;
+    if (langSel) {
+      rawLang = langSel.value === '__custom__' ? ((langCustom && langCustom.value) || '') : langSel.value;
+    } else if (draft && draft.outputLanguage !== undefined) {
+      rawLang = draft.outputLanguage === '__custom__' ? '' : draft.outputLanguage;
+    } else {
+      rawLang = (curCol && curCol.outputLanguage) || '';
+    }
+    const outputLanguage = M.normOutputLang(rawLang);
     return {
       dependsOnColumnIds: deps.length ? deps : undefined,
       playbookFileId: pbId || undefined,
-      playbookFileName: pbFile ? pbFile.name : fallbackName
+      playbookFileName: pbFile ? pbFile.name : fallbackName,
+      outputLanguage: outputLanguage || undefined
     };
+  }
+  function readTypeExtras(prefix, type, curCol) {
+    const td = (S.colTypeDraft && S.colTypeDraft[prefix]) || {};
+    const out = {};
+    if (type === 'choice') {
+      const base = Array.isArray(td.choices) ? td.choices : ((curCol && Array.isArray(curCol.choices)) ? curCol.choices : []);
+      const pendingEl = document.getElementById(prefix + '-choice-in');
+      const merged = pendingEl && pendingEl.value && pendingEl.value.trim()
+        ? AUTH.splitChoiceInput(pendingEl.value, base, M)
+        : base;
+      out.choices = M.cleanChoices(merged);
+    } else if (type === 'date') {
+      const df = td.dateFormat || (curCol && curCol.dateFormat) || 'iso';
+      if (df !== 'iso') out.dateFormat = df;
+    } else if (type === 'amount') {
+      const af = td.amountFormat || (curCol && curCol.amountFormat) || 'original';
+      if (af !== 'original') out.amountFormat = af;
+    }
+    return out;
   }
   async function saveQ(colId) {
     const c = S.T.cols.find((x) => x.id === colId); if (!c) return;
     const title = ($('#eq-name').value || '').trim().slice(0, M.LIMITS.title);
-    const prompt = ($('#eq-q').value || '').trim().slice(0, M.LIMITS.prompt);
+    const prompt = (($('#eq-q') || {}).value || '').trim().slice(0, M.LIMITS.prompt);
+    const typeExtras = readTypeExtras('eq', c.type, c);
+    if (c.type === 'choice' && (!typeExtras.choices || !typeExtras.choices.length)) {
+      toast(t('panel.choice.needOne'));
+      return;
+    }
     if (title) c.title = title;
-    if (prompt) c.prompt = prompt;
-    const adv = readAdvFields('eq', S.T.cols, c.id, c);
+    if (M.isManualCol(c)) c.prompt = '';
+    else if (prompt) c.prompt = prompt;
+    if (c.type === 'choice') c.choices = typeExtras.choices; else delete c.choices;
+    if (c.type === 'date' && typeExtras.dateFormat) c.dateFormat = typeExtras.dateFormat; else delete c.dateFormat;
+    if (c.type === 'amount' && typeExtras.amountFormat) c.amountFormat = typeExtras.amountFormat; else delete c.amountFormat;
+    const adv = M.isManualCol(c) ? {} : readAdvFields('eq', S.T.cols, c.id, c);
     if (adv.dependsOnColumnIds) c.dependsOnColumnIds = adv.dependsOnColumnIds; else delete c.dependsOnColumnIds;
     if (adv.playbookFileId) { c.playbookFileId = adv.playbookFileId; c.playbookFileName = adv.playbookFileName; }
     else { delete c.playbookFileId; delete c.playbookFileName; }
+    if (adv.outputLanguage) c.outputLanguage = adv.outputLanguage; else delete c.outputLanguage;
     S.editQ = null;
     S.advColOpen = false;
     delete S.draftAdv.eq;
+    S.colTypeDraft.eq = {};
+    S.improveState.eq = {};
+    S.improveSeq++;
     await writeEntries({ ['col:' + c.id]: M.colEntry(c) });
     render();
   }
@@ -1157,20 +1208,29 @@
   }
   async function addCol(dryRun) {
     const title = ($('#nc-name').value || '').trim().slice(0, M.LIMITS.title);
-    const prompt = ($('#nc-q').value || '').trim().slice(0, M.LIMITS.prompt);
     const type = $('#nc-type').value || 'text';
-    if (!title || !prompt) { toast(t('panel.err.colIncomplete')); return; }
+    const isManual = type === 'manual';
+    const prompt = isManual ? '' : (($('#nc-q') || {}).value || '').trim().slice(0, M.LIMITS.prompt);
+    if (!title || (!isManual && !prompt)) { toast(t('panel.err.colIncomplete')); return; }
+    const typeExtras = readTypeExtras('nc', type, null);
+    if (type === 'choice' && (!typeExtras.choices || !typeExtras.choices.length)) {
+      toast(t('panel.choice.needOne'));
+      return;
+    }
     if (S.T.cols.length >= M.LIMITS.columns) { toast(t('panel.err.limit.columns', { n: M.LIMITS.columns })); return; }
     const newId = M.newColumnId(S.T.cols);
-    const adv = readAdvFields('nc', S.T.cols, newId, null);
-    const col = Object.assign({ id: newId, title, prompt, type, order: S.T.cols.length }, adv);
+    const adv = isManual ? {} : readAdvFields('nc', S.T.cols, newId, null);
+    const col = Object.assign({ id: newId, title, prompt, type, order: S.T.cols.length }, typeExtras, adv);
     S.T.cols.push(col);
     S.draftCol = null;
     delete S.draftAdv.nc;
+    S.colTypeDraft.nc = {};
+    S.improveState.nc = {};
+    S.improveSeq++;
     S.panel = null; S.addingCol = false; S.advColOpen = false;
-    let targets = M.columnTargets(col.id, ctx());
+    let targets = isManual ? [] : M.columnTargets(col.id, ctx());
     if (dryRun) targets = M.dryRunTargets(targets, ctx(), 10).sampleTargets;
-    const canStart = S.ai.ready && !M.isActiveRun(S.run) && targets.length > 0;
+    const canStart = !isManual && S.ai.ready && !M.isActiveRun(S.run) && targets.length > 0;
     const optSnap = canStart ? beginOptimistic(targets, col.title) : null;
     render();
     const wrap = $('.grid-wrap'); if (wrap) wrap.scrollLeft = document.documentElement.dir === 'rtl' ? -wrap.scrollWidth : wrap.scrollWidth;
@@ -1472,10 +1532,23 @@
     commitPendingDelete();
     resetEst(true);
     const tpl = 'ma';
-    S.setup = { table: T, prev: S.T && S.T !== T ? S.T.id : null, sel: new Set(T ? T.rows.map((r) => r.fileId) : []), tpl: T && T.cols.length ? null : tpl,
-      cols: T && T.cols.length ? T.cols.map((c) => Object.assign({}, c)) : TPL.columnsOf(tpl, t), adding: false };
+    S.setup = {
+      table: T, prev: S.T && S.T !== T ? S.T.id : null,
+      sel: new Set(T ? T.rows.map((r) => r.fileId) : []),
+      tpl: T && T.cols.length ? null : tpl,
+      tplTab: 'preset', teamTplId: null,
+      tableInstructions: (T && T.meta && T.meta.tableInstructions) || '',
+      instOpen: !!(T && T.meta && T.meta.tableInstructions),
+      cols: T && T.cols.length ? T.cols.map((c) => Object.assign({}, c)) : TPL.columnsOf(tpl, t),
+      adding: false
+    };
+    S.guided = null;
+    S.colTypeDraft.nc = {};
+    S.improveState.nc = {};
+    S.improveSeq++;
     S.phase = 'setup';
     S.menu = null;
+    loadTeamTemplates();
     render();
   }
   function setupGroups() {
@@ -1510,7 +1583,10 @@
         selFolders.add(parts.length > 1 ? parts[0] : '');
       });
       const syncScope = allSelected ? { all: true } : { all: false, folders: [...selFolders] };
-      const set = { meta: { schema: 1, template: st.tpl || 'custom', createdAt: nowIso, lastSyncedAt: nowIso, syncScope }, view: { sort: null, filters: {}, widths: {} } };
+      const tableInstructions = M.normTableInstructions(st.tableInstructions);
+      const meta = { schema: 1, template: st.teamTplId ? ('team:' + st.teamTplId) : (st.tpl || 'custom'), createdAt: nowIso, lastSyncedAt: nowIso, syncScope };
+      if (tableInstructions) meta.tableInstructions = tableInstructions;
+      const set = { meta, view: { sort: null, filters: {}, widths: {} } };
       const remove = [];
       if (st.table) {
         st.table.cols.forEach((c) => { if (!st.cols.some((x) => x.id === c.id)) remove.push('col:' + c.id); });
@@ -1525,10 +1601,11 @@
       resetEst(true);
       S.setup = null;
       S.drl = null;
+      S.guided = null;
       await openTable(doc.id);
       let targets = M.pendingTargets(ctx(), t);
       if (dryRun) targets = M.dryRunTargets(targets, ctx(), 10).sampleTargets;
-      startRun(targets);
+      if (targets.length) startRun(targets);
     } catch (e) {
       S.busy = false;
       toast(errText(e));
@@ -2085,7 +2162,8 @@
     const out = new Set();
     const c = ctx();
     S.T.cols.forEach((col) => {
-      const h0 = M.promptHash(col);
+      if (M.isManualCol(col)) return;
+      const h0 = M.promptHash(col, c.tableInstructions);
       for (const r of c.rows) {
         if (r.off) continue;
         const cell = c.cells.get(M.cellKey(r.fileId, col.id));
@@ -2158,9 +2236,31 @@
         if (!S.noOpenSettings) act = h('button', { class: 'btn xs', data: { act: 'openOcr' }, text: t('panel.btn.ocrSettings') });
       }
       else if (fs.cls === 'no_text_layer') act = h('button', { class: 'btn xs', data: { rowact: 'retry', row: row.fileId }, disabled: !S.ai.ready, text: t('panel.btn.reread') });
-      const selBad = selRow ? ' sel' : '';
-      tr.append(h('td', { class: 'rowmsg ' + (err ? 'err' : 'warn') + selBad, data: { cell: row.fileId + '|' + (S.T.cols[0] ? S.T.cols[0].id : '') }, attrs: { colspan: String(S.T.cols.length) } },
-        h('div', { class: 'rm' }, h('span', { text: M.fileReason(fs, t) }), hint, act)));
+      const hasManual = S.T.cols.some((col) => M.isManualCol(col));
+      if (!hasManual) {
+        const selBad = selRow ? ' sel' : '';
+        tr.append(h('td', { class: 'rowmsg ' + (err ? 'err' : 'warn') + selBad, data: { cell: row.fileId + '|' + (S.T.cols[0] ? S.T.cols[0].id : '') }, attrs: { colspan: String(S.T.cols.length) } },
+          h('div', { class: 'rm' }, h('span', { text: M.fileReason(fs, t) }), hint, act)));
+        return tr;
+      }
+      let shownMainMsg = false;
+      for (let i = 0; i < S.T.cols.length; ) {
+        const col = S.T.cols[i];
+        if (M.isManualCol(col)) {
+          tr.append(renderCell(row, col, fs));
+          i++;
+          continue;
+        }
+        const start = i;
+        while (i < S.T.cols.length && !M.isManualCol(S.T.cols[i])) i++;
+        const span = i - start;
+        const runSel = selRow && S.sel && S.T.cols.slice(start, i).some((x) => x.id === S.sel.col) ? ' sel' : '';
+        const content = !shownMainMsg
+          ? h('div', { class: 'rm' }, h('span', { text: M.fileReason(fs, t) }), hint, act)
+          : h('div', { class: 'rm' }, h('span', { text: M.fileReason(fs, t) }));
+        shownMainMsg = true;
+        tr.append(h('td', { class: 'rowmsg ' + (err ? 'err' : 'warn') + runSel, data: { cell: row.fileId + '|' + S.T.cols[start].id }, attrs: { colspan: String(span) } }, content));
+      }
       return tr;
     }
     S.T.cols.forEach((col) => tr.append(renderCell(row, col, fs)));
@@ -2178,6 +2278,7 @@
     if (info.kind === 'queued' && !info.old) { inner = [h('div', { class: 'v' }, h('span', { class: 't', text: '—' }))]; cls = 'c-queued'; }
     else if (info.kind === 'queued') { inner = cellBody(info.old, col, info); cls = 'c-stale'; }
     else if (info.kind === 'running') { inner = [h('span', { class: 'skel' }), h('span', { class: 'skel' })]; cls = 'c-running'; }
+    else if (info.kind === 'manualEmpty') { inner = [h('div', { class: 'v' }, h('span', { class: 't', text: t('panel.manual.clickToEnter') }))]; cls = 'c-manual-empty'; }
     else if (info.kind === 'notRun') { inner = [h('div', { class: 'v' }, h('span', { class: 't', text: '—' }))]; cls = 'c-queued'; }
     else if (info.kind === 'depSkipped') {
       inner = [h('div', { class: 'v' }, h('span', { class: 't', text: t('panel.v.depSkipped') }))];
@@ -2248,6 +2349,8 @@
     else if (S.panel === 'ddReport') parts = sideDdReport();
     else if (S.panel === 'questions') parts = sideQuestions();
     else if (S.panel === 'drl') parts = sideDrl();
+    else if (S.panel === 'guided') parts = AUTH.renderGuidedSide(S, authoringHelpers());
+    else if (S.panel === 'templates') parts = AUTH.renderTemplatesSide(S, authoringHelpers());
     else if (S.panel === 'files') parts = sideFiles();
     else if (S.panel === 'add') parts = sideAdd();
     else if (S.panel === 'share') parts = sideShare();
@@ -2310,6 +2413,20 @@
     }
     if (S.collabOk && S.cellTab === 'audit') {
       return sideCellAudit(head, tabs, r, c, k);
+    }
+    if (M.isManualCol(c)) {
+      const expLocked = M.isExplicitLocked(info.rv);
+      const lockBtn = (S.collabOk && S.canWrite)
+        ? h('button', { class: 'btn xs lock-push' + (expLocked ? ' on' : ''), data: { act: 'toggleLock' } }, ic(expLocked ? 'unlock' : 'lock', 'sm'), t(expLocked ? 'panel.lock.unlock' : 'panel.lock.lock'))
+        : null;
+      if (expLocked) body.push(h('div', { class: 'lock-bar' }, ic('lock', 'sm'), h('span', { text: t('panel.lock.lockedHint') })));
+      body.push(h('div', { class: 'flag-row' },
+        M.FLAGS.map((fk) => h('button', { class: 'flag-btn ' + fk + (info.flag === fk ? ' on' : ''), data: { setflag: fk }, attrs: { 'aria-pressed': String(info.flag === fk) } },
+          h('i', { class: 'fdot ' + fk }), t('panel.flag.' + fk))),
+        info.flag ? h('button', { class: 'btn xs ghost', data: { setflag: 'none' }, text: t('panel.flag.clear') }) : null,
+        lockBtn));
+      body.push(AUTH.renderManualCellBody(cc, draft, { h, t, M }));
+      return { head, tabs, body, foot, label: c.title };
     }
     if (info.kind === 'rowmsg') {
       const fs = info.fs;
@@ -2630,12 +2747,16 @@
           h('button', { class: s === k ? 'on' : '', data: { short: k }, attrs: { role: 'radio', 'aria-checked': String(s === k) }, text: t('panel.v.' + k) }))),
         note, btns);
     }
-    const v = cur ? cur.value : (info.d && !info.d.silent && !info.d.mismatch ? info.d.text : '');
+    let v = cur ? cur.value : (info.d && !info.d.silent && !info.d.mismatch ? info.d.text : '');
+    if (!cur && c.type === 'amount' && info.cell && info.cell.value && info.d && !info.d.silent && !info.d.mismatch) {
+      v = M.formatAmountValue(info.cell.value.amount, info.cell.value.text, 'original', t) || v;
+    }
     // 答案常是一整句：多行框，行数跟着内容走（film r1 #7）
     const ans = h('textarea', { class: 'inp ans-inp', attrs: { id: 'ed-v', maxlength: '2000', 'aria-label': t('panel.side.answer') } });
     ans.value = draft('ed-v', v || '');
     fitRows(ans);
-    return h('div', { class: 'edit-box' }, ans, note, btns);
+    const picker = c.type === 'choice' ? AUTH.renderChoicePicker(c, ans.value, { h, t }) : null;
+    return h('div', { class: 'edit-box' }, picker, ans, note, btns);
   }
   /** 多行框的行数：按内容估（每行约 26 个汉字 / 50 个西文字符），2 到 10 行 */
   function fitRows(el) {
@@ -2646,18 +2767,22 @@
     el.rows = Math.max(2, Math.min(10, lines));
   }
 
-  function advColBox(prefix, cols, curCol) {
+  function advColBox(prefix, cols, curCol, overrideType) {
+    const type = overrideType || (curCol && curCol.type) || 'text';
+    if (type === 'manual') return null;
     const selfId = curCol ? curCol.id : '__new__';
     const draft = S.draftAdv[prefix];
     const curDeps = new Set(draft && Array.isArray(draft.deps) ? draft.deps : ((curCol && curCol.dependsOnColumnIds) || []));
     const curPb = draft && draft.pb !== undefined ? String(draft.pb || '') : ((curCol && curCol.playbookFileId) ? String(curCol.playbookFileId) : '');
-    const hasAdv = curDeps.size > 0 || !!curPb;
+    const curLang = draft && draft.outputLanguage !== undefined ? draft.outputLanguage : ((curCol && curCol.outputLanguage) || '');
+    const hasAdv = curDeps.size > 0 || !!curPb || (!!curLang && curLang !== 'auto');
     const open = S.advColOpen || hasAdv;
     const depCandidates = (cols || []).filter((x) => x.id !== selfId && !M.wouldCreateCycle(cols, selfId, x.id));
     const btn = h('button', { class: 'adv-toggle', data: { act: 'toggleAdvCol' }, attrs: { type: 'button', 'aria-expanded': String(open) } },
       ic('chev', 'sm'), h('span', { text: t('panel.adv.title') }));
     if (!open) return btn;
     const parts = [];
+    parts.push(AUTH.renderOutputLanguageField(prefix, curCol && curCol.outputLanguage, draft && draft.outputLanguage, { h, t, M }));
     if (depCandidates.length) {
       const checks = depCandidates.map((x) => {
         const cb = h('input', { attrs: { type: 'checkbox' }, value: x.id, data: { dep: prefix } });
@@ -2959,21 +3084,40 @@
   function sideQuestions() {
     const head = [h('div', { class: 'tt' }, h('h3', { text: t('panel.q.title') }), h('p', { text: t('panel.q.sub', { n: S.T.cols.length }) })), closeBtn()];
     const body = [];
+    body.push(AUTH.renderTableInstructionsBox({
+      value: (S.T.meta && S.T.meta.tableInstructions) || '',
+      open: S.tableInstOpen,
+      draft: S.drafts['tbl-tinst'],
+      inSetup: false
+    }, { h, t, M }));
     const stale = staleCols();
     const colTitleMap = new Map(S.T.cols.map((x) => [x.id, x.title]));
     S.T.cols.forEach((c, k) => {
       if (S.editQ === c.id) {
-        const ta = h('textarea', { class: 'inp', attrs: { id: 'eq-q', maxlength: String(M.LIMITS.prompt), 'aria-label': t('panel.q.question') } });
-        ta.value = draft('eq-q', c.prompt);
+        const isManual = M.isManualCol(c);
+        const ta = isManual ? null : h('textarea', { class: 'inp', attrs: { id: 'eq-q', maxlength: String(M.LIMITS.prompt), 'aria-label': t('panel.q.question') } });
+        if (ta) ta.value = draft('eq-q', c.prompt);
+        const impBar = AUTH.renderImproveBar('eq', c.type, S.improveState.eq, { h, ic, t, aiReady: S.ai.ready });
+        const typeExt = AUTH.renderTypeExtras('eq', c.type, S.colTypeDraft.eq, c, { h, t, M });
         body.push(h('div', { class: 'q' }, h('div', { class: 'edit-box flush' },
-          h('input', { class: 'inp', attrs: { id: 'eq-name', maxlength: String(M.LIMITS.title), 'aria-label': t('panel.q.name') }, value: draft('eq-name', c.title) }), ta,
-          advColBox('eq', S.T.cols, c),
+          h('input', { class: 'inp', attrs: { id: 'eq-name', maxlength: String(M.LIMITS.title), 'aria-label': t('panel.q.name') }, value: draft('eq-name', c.title) }),
+          ta, impBar, typeExt,
+          advColBox('eq', S.T.cols, c, c.type),
           h('div', { class: 'edit-acts' }, h('button', { class: 'btn sm primary', data: { act: 'saveQ', col: c.id }, text: t('panel.btn.save') }), h('button', { class: 'btn sm', data: { act: 'cancelQ' }, text: t('panel.btn.cancel') })),
-          h('p', { class: 'ans-q flush', text: t('panel.q.editHint') }))));
+          !isManual ? h('p', { class: 'ans-q flush', text: t('panel.q.editHint') }) : null)));
         return;
       }
       const busy = M.isActiveRun(S.run);
+      const isManual = M.isManualCol(c);
       const metas = [];
+      if (c.type === 'choice' && Array.isArray(c.choices) && c.choices.length) {
+        metas.push(h('span', { class: 'tag mute', text: c.choices.join(' / ') }));
+      }
+      const fmtLbl = AUTH.formatLabel(c, t);
+      if (fmtLbl) metas.push(h('span', { class: 'tag mute', text: fmtLbl }));
+      if (c.outputLanguage && c.outputLanguage !== 'auto') {
+        metas.push(h('span', { class: 'tag mute', text: AUTH.langLabel(c.outputLanguage, t) }));
+      }
       if (c.dependsOnColumnIds && c.dependsOnColumnIds.length) {
         const sep = isZh() ? '、' : ', ';
         const names = c.dependsOnColumnIds.map((id) => colTitleMap.get(id) || id).join(sep);
@@ -2985,12 +3129,12 @@
       }
       body.push(h('div', { class: 'q' },
         h('div', { class: 'q-h' }, h('b', { text: c.title }), h('span', { class: 'q-t', text: t('panel.type.' + c.type) })),
-        h('p', { text: c.prompt }),
+        c.prompt ? h('p', { text: c.prompt }) : null,
         metas.length ? h('div', { class: 'q-meta' }, metas) : null,
         stale.has(c.id) ? h('p', { class: 'q-stale', text: t('panel.tag.stale') }) : null,
         h('div', { class: 'q-acts' },
           h('button', { class: 'btn xs ghost', data: { act: 'editQ', col: c.id }, text: t('panel.btn.edit') }),
-          h('button', { class: 'btn xs ghost', data: { act: 'rerunCol', col: c.id }, disabled: !S.ai.ready || busy, text: t('panel.menu.rerunCol') }),
+          !isManual ? h('button', { class: 'btn xs ghost', data: { act: 'rerunCol', col: c.id }, disabled: !S.ai.ready || busy, text: t('panel.menu.rerunCol') }) : null,
           h('button', { class: 'btn xs ghost', data: { act: 'moveCol', col: c.id, d: -1 }, disabled: k === 0, text: t('panel.q.up') }),
           h('button', { class: 'btn xs ghost', data: { act: 'moveCol', col: c.id, d: 1 }, disabled: k === S.T.cols.length - 1, text: t('panel.q.down') }),
           h('button', { class: 'btn xs ghost danger', data: { act: 'delCol', col: c.id }, text: t('panel.menu.delete') }))));
@@ -2999,23 +3143,31 @@
     const foot = S.addingCol
       ? [addColForm('addCol', t('panel.q.addRun'), true)]
       : [h('button', { class: 'btn sm', data: { act: 'addColOpen' } }, bl(t('panel.q.add'))),
-        h('button', { class: 'btn sm ghost', data: { act: 'openDrl' } }, ic('upload', 'sm'), bl(t('panel.drl.btn')))];
+        h('button', { class: 'btn sm ghost', data: { act: 'openGuided' } }, ic('spark', 'sm'), bl(t('panel.guided.btn'))),
+        h('button', { class: 'btn sm ghost', data: { act: 'openDrl' } }, ic('upload', 'sm'), bl(t('panel.drl.btn'))),
+        h('button', { class: 'btn sm ghost', data: { act: 'openTemplates' } }, ic('bookmark', 'sm'), bl(t('panel.tpl.tabTeam')))];
     return { head, body, foot, footCls: S.addingCol ? 'stack' : '', label: t('panel.q.title') };
   }
   function addColForm(act, label, play) {
     const d = S.draftCol || {};
-    const q = h('textarea', { class: 'inp', attrs: { id: 'nc-q', placeholder: t('panel.q.question'), maxlength: String(M.LIMITS.prompt), 'aria-label': t('panel.q.question') } });
-    q.value = d.prompt || '';
+    const curType = d.type || 'text';
+    const isManual = curType === 'manual';
+    const q = isManual ? null : h('textarea', { class: 'inp', attrs: { id: 'nc-q', placeholder: t('panel.q.question'), maxlength: String(M.LIMITS.prompt), 'aria-label': t('panel.q.question') } });
+    if (q) q.value = d.prompt || '';
+    const impBar = AUTH.renderImproveBar('nc', curType, S.improveState.nc, { h, ic, t, aiReady: S.ai.ready });
+    const typeExt = AUTH.renderTypeExtras('nc', curType, S.colTypeDraft.nc, null, { h, t, M });
     const sel = h('select', { class: 'sel', attrs: { id: 'nc-type', 'aria-label': t('panel.q.type') } },
-      M.TYPES.map((k) => { const o = h('option', { attrs: { value: k }, text: t('panel.type.' + k) }); if ((d.type || 'text') === k) o.selected = true; return o; }));
-    const go = h('button', { class: 'btn sm primary', data: { act }, disabled: play && !S.ai.ready }, play ? ic('play', 'sm') : null, label);
-    const dryBtn = play && runnableRowCount() > 10
+      M.TYPES.map((k) => { const o = h('option', { attrs: { value: k }, text: t('panel.type.' + k) }); if (curType === k) o.selected = true; return o; }));
+    const goLabel = play && isManual ? t('panel.q.add') : label;
+    const go = h('button', { class: 'btn sm primary', data: { act }, disabled: play && !isManual && !S.ai.ready }, play && !isManual ? ic('play', 'sm') : null, goLabel);
+    const dryBtn = play && !isManual && runnableRowCount() > 10
       ? h('button', { class: 'btn sm', data: { act: 'addColDryRun' }, disabled: !S.ai.ready, text: t('panel.btn.dryRun') })
       : null;
-    const adv = play && S.T ? advColBox('nc', S.T.cols, null) : null;
+    const colsForAdv = play && S.T ? S.T.cols : (S.setup ? S.setup.cols : []);
+    const adv = !isManual ? advColBox('nc', colsForAdv, null, curType) : null;
     return h('div', { class: 'add-col' }, h('div', { class: 'lbl', text: t('panel.q.add') }),
       h('input', { class: 'inp', attrs: { id: 'nc-name', placeholder: t('panel.q.name'), maxlength: String(M.LIMITS.title), 'aria-label': t('panel.q.name') }, value: d.title || '' }),
-      q, adv, h('div', { class: 'add-row' }, sel, h('span', { class: 'grow' }), h('span', { class: 'add-btns' },
+      q, impBar, typeExt, adv, h('div', { class: 'add-row' }, sel, h('span', { class: 'grow' }), h('span', { class: 'add-btns' },
         play ? h('button', { class: 'btn sm', data: { act: 'addColClose' }, text: t('panel.btn.cancel') }) : null, dryBtn, go)));
   }
 
@@ -3124,17 +3276,39 @@
       filesSec.append(tree);
     }
     const qSec = h('section', null, h('h2', null, t('panel.setup.questions'), st.cols.length ? h('span', { class: 'n', text: t('panel.q.sub', { n: st.cols.length }) }) : null));
-    qSec.append(h('div', { class: 'tpls' }, TPL.TEMPLATES.map((x) => h('button', { class: 'btn sm' + (st.tpl === x.id ? ' on' : ''), data: { tpl: x.id }, attrs: { 'aria-pressed': String(st.tpl === x.id) }, text: t('panel.tpl.' + x.id + '.name') }))));
+    AUTH.renderSetupTemplatePicker(st, S.teamTemplates, S.tplLoading, S.tplDelId, { h, ic, t, when, TPL }).forEach((node) => qSec.append(node));
+    qSec.append(AUTH.renderTableInstructionsBox({
+      value: st.tableInstructions || '',
+      open: !!st.instOpen,
+      draft: st.tableInstructions || '',
+      inSetup: true
+    }, { h, t, M }));
     if (st.cols.length) {
-      qSec.append(h('div', { class: 'qlist' }, st.cols.map((c) => h('div', { class: 'q' },
-        h('div', { class: 'q-h' }, h('b', { text: c.title }), h('span', { class: 'q-t', text: t('panel.type.' + c.type) }),
-          h('button', { class: 'icon-btn sm', data: { act: 'setupDel', col: c.id }, title: t('panel.menu.delete'), attrs: { 'aria-label': t('panel.menu.delete') } }, ic('x', 'sm'))),
-        h('p', { text: c.prompt })))));
+      qSec.append(h('div', { class: 'qlist' }, st.cols.map((c) => {
+        const metas = [];
+        if (c.type === 'choice' && Array.isArray(c.choices) && c.choices.length) metas.push(h('span', { class: 'tag mute', text: c.choices.join(' / ') }));
+        const fmtLbl = AUTH.formatLabel(c, t);
+        if (fmtLbl) metas.push(h('span', { class: 'tag mute', text: fmtLbl }));
+        if (c.outputLanguage && c.outputLanguage !== 'auto') metas.push(h('span', { class: 'tag mute', text: AUTH.langLabel(c.outputLanguage, t) }));
+        return h('div', { class: 'q' },
+          h('div', { class: 'q-h' }, h('b', { text: c.title }), h('span', { class: 'q-t', text: t('panel.type.' + c.type) }),
+            h('button', { class: 'icon-btn sm', data: { act: 'setupDel', col: c.id }, title: t('panel.menu.delete'), attrs: { 'aria-label': t('panel.menu.delete') } }, ic('x', 'sm'))),
+          c.prompt ? h('p', { text: c.prompt }) : null,
+          metas.length ? h('div', { class: 'q-meta' }, metas) : null);
+      })));
     }
-    if (st.adding || st.tpl === 'blank' || !st.cols.length) qSec.append(addColForm('setupAdd', t('panel.q.add'), false));
+    if (st.adding || (st.tpl === 'blank' && !st.cols.length) || !st.cols.length) qSec.append(addColForm('setupAdd', t('panel.q.add'), false));
     else qSec.append(h('div', { class: 'add-more' },
       h('button', { class: 'btn sm ghost', data: { act: 'setupAddOpen' }, text: t('panel.q.add') }),
+      h('button', { class: 'btn sm ghost', data: { act: 'openSetupGuided' } }, ic('spark', 'sm'), t('panel.guided.btn')),
       h('button', { class: 'btn sm ghost', data: { act: 'openSetupDrl' } }, ic('upload', 'sm'), t('panel.drl.btn'))));
+    if (S.guided && S.guided.inSetup) {
+      const picked = S.guided.items.filter((x) => x.checked && x.title.trim() && (x.type === 'manual' || x.prompt.trim())).length;
+      qSec.append(AUTH.renderGuidedContent(S.guided, Object.assign(authoringHelpers(), { aiReady: S.ai.ready, hasFiles: (S.fileList || []).length > 0, inSetup: true })),
+        h('div', { class: 'edit-acts' },
+          h('button', { class: 'btn sm primary', data: { act: 'guidedApply' }, disabled: !picked || S.guided.loading, text: t('panel.guided.applyOnly', { n: picked }) }),
+          h('button', { class: 'btn sm', data: { act: 'guidedClose' }, text: t('panel.btn.cancel') })));
+    }
     if (S.drl && S.drl.inSetup) {
       const checked = S.drl.items.filter((x) => x.checked && x.title.trim() && x.prompt.trim()).length;
       qSec.append(drlContent(true), h('div', { class: 'edit-acts' },
@@ -3154,24 +3328,26 @@
     if (EST.failedKey && EST.failedKey !== curKey) EST.failedKey = null;
     if (EST.pendingKey && EST.pendingKey !== curKey) resetEst(false);
     const n = st.sel.size; const c = st.cols.length;
-    let msg; let ok = n && c && S.ai.ready && !S.busy;
+    const aiCols = st.cols.filter((col) => !M.isManualCol(col));
+    let msg; let ok = n && c && (!aiCols.length || S.ai.ready) && !S.busy;
     if (!n || !c) msg = t('panel.setup.estNone');
     else if (n > M.LIMITS.files) { msg = t('panel.err.limit.files', { n: M.LIMITS.files }); ok = false; }
-    else if (n * c > M.LIMITS.cells) { msg = t('panel.err.limit.cells', { n: M.LIMITS.cells }); ok = false; }
+    else if (n * aiCols.length > M.LIMITS.cells) { msg = t('panel.err.limit.cells', { n: M.LIMITS.cells }); ok = false; }
+    else if (!aiCols.length) { msg = t('panel.manual.setupOnly', { n, c }); }
     else {
       // 宿主有 extract.estimate 时运行前就写钱（与运行时同一套估算，film r2 #5）；估算中明确说「正在估算花费…」（film r3 #2）；
       // 没拿到时用上次记下的单价，再没有就说开始后显示
-      const e = M.estimate(n, c, lastRate());
+      const e = M.estimate(n, aiCols.length, lastRate());
       const he = hostEstimate();
-      if (he.state === 'done' && he.res) msg = t('panel.setup.est', { n, c, calls: he.res.calls, cost: money(he.res.cents, he.res.currency), min: Math.max(1, Math.round((he.res.calls * 7) / 4 / 60)) });
-      else if (e.cents != null) msg = t('panel.setup.est', { n, c, calls: e.calls, cost: money(e.cents, e.currency), min: e.minutes });
-      else if (he.state === 'pending') msg = t('panel.setup.estLoading', { n, c, calls: e.calls, min: e.minutes });
-      else msg = t('panel.setup.estCostLater', { n, c, calls: e.calls, min: e.minutes });
+      if (he.state === 'done' && he.res) msg = t('panel.setup.est', { n, c: aiCols.length, calls: he.res.calls, cost: money(he.res.cents, he.res.currency), min: Math.max(1, Math.round((he.res.calls * 7) / 4 / 60)) });
+      else if (e.cents != null) msg = t('panel.setup.est', { n, c: aiCols.length, calls: e.calls, cost: money(e.cents, e.currency), min: e.minutes });
+      else if (he.state === 'pending') msg = t('panel.setup.estLoading', { n, c: aiCols.length, calls: e.calls, min: e.minutes });
+      else msg = t('panel.setup.estCostLater', { n, c: aiCols.length, calls: e.calls, min: e.minutes });
     }
     foot.append(h('span', { class: 'est', text: msg }));
     if (S.tables.length && S.setup.prev) foot.append(h('button', { class: 'btn', data: { act: 'setupCancel' }, text: t('panel.btn.cancel') }));
-    if (n > 10 && ok) foot.append(h('button', { class: 'btn', data: { act: 'startDryRun' }, text: t('panel.btn.dryRun') }));
-    foot.append(h('button', { class: 'btn primary', data: { act: 'startRun' }, disabled: !ok }, ic('play', 'sm'), t('panel.btn.run')));
+    if (n > 10 && aiCols.length && ok) foot.append(h('button', { class: 'btn', data: { act: 'startDryRun' }, text: t('panel.btn.dryRun') }));
+    foot.append(h('button', { class: 'btn primary', data: { act: 'startRun' }, disabled: !ok }, aiCols.length ? ic('play', 'sm') : null, t(aiCols.length ? 'panel.btn.run' : 'panel.manual.createTable')));
   }
   /**
    * 设置页的预估问宿主（extract.estimate {fileIds, columns, language} → {calls, cents, currency}，只读、不花钱）。
@@ -3187,7 +3363,10 @@
   }
   function setupEstKey() {
     const st = S.setup; if (!st) return '';
-    return [...st.sel].sort().join(',') + '|' + st.cols.map((c) => M.promptHash(c)).join(',') + '|' + locale;
+    const aiCols = st.cols.filter((c) => !M.isManualCol(c));
+    if (!aiCols.length) return '';
+    const ti = M.normTableInstructions(st.tableInstructions);
+    return [...st.sel].sort().join(',') + '|' + aiCols.map((c) => M.promptHash(c, ti)).join(',') + '|' + locale;
   }
   function hostEstimate() {
     const key = setupEstKey();
@@ -3206,7 +3385,11 @@
   async function askEstimate(key, seq) {
     const st = S.setup;
     if (EST.off || seq !== EST.seq || !st || setupEstKey() !== key) return;
-    const params = { fileIds: [...st.sel], columns: st.cols.map((c) => M.columnSpec(c)), language: locale };
+    const aiCols = st.cols.filter((c) => !M.isManualCol(c));
+    if (!aiCols.length) return;
+    const ti = M.normTableInstructions(st.tableInstructions);
+    const params = { fileIds: [...st.sel], columns: aiCols.map((c) => M.columnSpec(c)), language: locale };
+    if (ti) params.tableInstructions = ti;
     if (st.table) params.tableId = st.table.id;
     let res = null;
     try {
@@ -3271,7 +3454,10 @@
       M.activeRows(ctx()).forEach((r) => { const v = M.filterVal(r, c, ctx(), t); cnt[v] = (cnt[v] || 0) + 1; });
       let vals = Object.keys(cnt);
       if (c.type === 'yesno') vals = ['yes', 'no', 'check', 'none', M.NORES].filter((v) => cnt[v]);
-      else if (c.type === 'date') vals.sort((a, b) => (a === M.NORES) - (b === M.NORES) || b.localeCompare(a));
+      else if (c.type === 'choice' && Array.isArray(c.choices) && c.choices.length) {
+        const order = new Map(c.choices.map((ch, idx) => [ch, idx]));
+        vals.sort((a, b) => (a === M.NORES) - (b === M.NORES) || ((order.has(a) ? order.get(a) : 999) - (order.has(b) ? order.get(b) : 999)) || cnt[b] - cnt[a]);
+      } else if (c.type === 'date') vals.sort((a, b) => (a === M.NORES) - (b === M.NORES) || b.localeCompare(a));
       else vals.sort((a, b) => (a === M.NORES) - (b === M.NORES) || cnt[b] - cnt[a]);
       const sel = new Set(S.ui.filters[c.id] || []);
       const sorted = S.ui.sort && S.ui.sort.col === c.id ? S.ui.sort.dir : null;
@@ -3283,11 +3469,12 @@
         items.push(h('label', { class: 'mi' }, box, h('span', { class: 'mv', text: filterLabel(c, v) }), h('span', { class: 'r', text: String(cnt[v]) })));
       });
       if (sel.size) items.push(mi({ data: { m: 'clearVf' } }, t('panel.menu.clearFilter')));
+      const isManual = M.isManualCol(c);
       items.push(h('hr'),
         ...(CV ? [mi({ data: { m: 'colView' } }, ic('columns', 'sm'), t('panel.colView.menuOpen'))] : []),
         mi({ data: { m: 'editQ' } }, t('panel.menu.editQ')),
-        mi({ data: { m: 'rerunCol' }, disabled: !S.ai.ready || M.isActiveRun(S.run) }, t('panel.menu.rerunCol')),
-        ...(runnableRowCount() > 10 ? [mi({ data: { m: 'dryRunCol' }, disabled: !S.ai.ready || M.isActiveRun(S.run) }, t('panel.btn.dryRun'))] : []),
+        ...(!isManual ? [mi({ data: { m: 'rerunCol' }, disabled: !S.ai.ready || M.isActiveRun(S.run) }, t('panel.menu.rerunCol'))] : []),
+        ...(!isManual && runnableRowCount() > 10 ? [mi({ data: { m: 'dryRunCol' }, disabled: !S.ai.ready || M.isActiveRun(S.run) }, t('panel.btn.dryRun'))] : []),
         mi({ data: { m: 'move', d: -1 }, disabled: k === 0 }, t('panel.menu.left')),
         mi({ data: { m: 'move', d: 1 }, disabled: k === S.T.cols.length - 1 }, t('panel.menu.right')), h('hr'),
         mi({ class: 'mi danger', data: { m: 'del' } }, t('panel.menu.delete')));
@@ -3333,7 +3520,12 @@
         const sub = cur ? t('panel.menu.tableSub', { n: S.T.rows.length, c: S.T.cols.length, d: when(d.updatedAt) }) : when(d.updatedAt);
         items.push(mi({ class: 'mi' + (cur ? ' cur' : ''), data: { m: 'table', id: d.id } }, h('span', { class: 'tbl' }, h('span', { class: 'tbl-name', text: d.name }), h('span', { class: 'tbl-sub', text: sub })), cur ? ic('check', 'sm') : null));
       });
-      items.push(h('hr'), mi({ data: { m: 'newTable' } }, t('panel.menu.newTable')), mi({ data: { m: 'rename' } }, t('panel.menu.rename')));
+      items.push(h('hr'),
+        mi({ data: { m: 'newTable' } }, t('panel.menu.newTable')),
+        mi({ data: { m: 'rename' } }, t('panel.menu.rename')),
+        h('hr'),
+        mi({ data: { m: 'saveTemplate' } }, t('panel.tpl.saveBtn')),
+        mi({ data: { m: 'browseTemplates' } }, t('panel.tpl.tabTeam')));
     } else if (m.type === 'cellMore') {
       const cc = curCell();
       items.push(mi({ data: { m: 'rerunRow' }, disabled: !S.ai.ready || M.isActiveRun(S.run) || !cc }, t('panel.menu.rerunRow')), mi({ data: { m: 'editQ2' } }, t('panel.menu.editQ')));
@@ -3410,8 +3602,64 @@
     }
     if (d.tpl) {
       const st = S.setup;
-      st.tpl = d.tpl; st.cols = TPL.columnsOf(d.tpl, t); st.adding = false;
+      st.tpl = d.tpl; st.teamTplId = null; st.cols = TPL.columnsOf(d.tpl, t); st.adding = false;
       return renderSetup();
+    }
+    if (d.tpltab && S.setup) {
+      S.setup.tplTab = d.tpltab;
+      if (d.tpltab === 'team' && !S.teamTemplates.length && !S.tplLoading) loadTeamTemplates();
+      return renderSetup();
+    }
+    if (d.teamtpl && S.setup) {
+      const found = S.teamTemplates.find((x) => x.id === d.teamtpl);
+      if (!found) return;
+      S.setup.tpl = null;
+      S.setup.teamTplId = found.id;
+      S.setup.cols = (found.columns || []).map((c, i) => Object.assign({}, c, { order: i }));
+      S.setup.tableInstructions = found.tableInstructions || '';
+      S.setup.instOpen = !!found.tableInstructions;
+      S.setup.adding = false;
+      return renderSetup();
+    }
+    if (d.tplmode) {
+      S.tplPanelMode = d.tplmode;
+      S.tplDelId = null;
+      if (d.tplmode === 'browse') loadTeamTemplates();
+      return renderSide();
+    }
+    if (d.tplscope) {
+      S.tplDraft = Object.assign({ name: S.T ? S.T.name : '', description: '', scope: 'team' }, S.tplDraft || {}, { scope: d.tplscope });
+      return renderSide();
+    }
+    if (d.fmtdate && d.prefix) {
+      S.colTypeDraft[d.prefix] = Object.assign({}, S.colTypeDraft[d.prefix] || {}, { dateFormat: d.fmtdate });
+      return S.phase === 'setup' ? renderSetup() : renderSide();
+    }
+    if (d.fmtamt && d.prefix) {
+      S.colTypeDraft[d.prefix] = Object.assign({}, S.colTypeDraft[d.prefix] || {}, { amountFormat: d.fmtamt });
+      return S.phase === 'setup' ? renderSetup() : renderSide();
+    }
+    if (d.pickchoice != null) {
+      const vEl = $('#ed-v');
+      if (vEl) { vEl.value = d.pickchoice; fitRows(vEl); }
+      S.drafts['ed-v'] = d.pickchoice;
+      el.parentNode.querySelectorAll('[data-pickchoice]').forEach((b) => {
+        const on = b.dataset.pickchoice === d.pickchoice;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-checked', String(on));
+      });
+      return;
+    }
+    if (d.fillguided && S.guided) {
+      S.guided.goal = d.fillguided;
+      S.drafts['guided-goal'] = d.fillguided;
+      const ta = $('#guided-goal'); if (ta) ta.value = d.fillguided;
+      return runGuidedSuggest();
+    }
+    if (d.guideddel != null && S.guided) {
+      const idx = +d.guideddel;
+      if (idx >= 0 && idx < S.guided.items.length) S.guided.items.splice(idx, 1);
+      return S.guided.inSetup ? renderSetup() : renderSide();
     }
     if (d.open) { const p = S.passages.get(d.open); return openInDoc(p && p.q ? p.q : findQuote(d.open)); }
     if (d.drldel != null && S.drl) {
@@ -3526,16 +3774,48 @@
       case 'runPending': return runPending();
       case 'signin': return signIn();
       case 'rerunCol': return rerunCol(d.col);
-      case 'editQ': S.editQ = d.col; S.drafts = {}; delete S.draftAdv.eq; S.advColOpen = false; S.focusAfter = '#eq-q'; return renderSide();
-      case 'cancelQ': S.editQ = null; delete S.draftAdv.eq; S.advColOpen = false; return renderSide();
+      case 'editQ': {
+        const curCol = S.T.cols.find((x) => x.id === d.col);
+        S.editQ = d.col; S.drafts = {}; delete S.draftAdv.eq; S.advColOpen = false;
+        S.colTypeDraft.eq = curCol ? {
+          choices: Array.isArray(curCol.choices) ? curCol.choices.slice() : [],
+          dateFormat: curCol.dateFormat || 'iso',
+          amountFormat: curCol.amountFormat || 'original'
+        } : {};
+        S.improveState.eq = {}; S.improveSeq++;
+        S.focusAfter = curCol && M.isManualCol(curCol) ? '#eq-name' : '#eq-q';
+        return renderSide();
+      }
+      case 'cancelQ': S.editQ = null; delete S.draftAdv.eq; S.colTypeDraft.eq = {}; S.improveState.eq = {}; S.improveSeq++; S.advColOpen = false; return renderSide();
       case 'saveQ': return saveQ(d.col);
       case 'moveCol': return moveCol(d.col, +d.d);
       case 'delCol': return delCol(d.col);
       case 'addCol': return addCol(false);
       case 'addColDryRun': return addCol(true);
-      case 'addColOpen': S.addingCol = true; delete S.draftAdv.nc; S.advColOpen = false; S.focusAfter = '#nc-name'; return renderSide();
-      case 'addColClose': S.addingCol = false; delete S.draftAdv.nc; S.advColOpen = false; S.focusAfter = '[data-act="addColOpen"]'; return renderSide();
-      case 'toggleAdvCol': S.advColOpen = !S.advColOpen; return renderSide();
+      case 'addColOpen': S.addingCol = true; delete S.draftAdv.nc; S.colTypeDraft.nc = {}; S.improveState.nc = {}; S.improveSeq++; S.advColOpen = false; S.focusAfter = '#nc-name'; return renderSide();
+      case 'addColClose': S.addingCol = false; delete S.draftAdv.nc; S.colTypeDraft.nc = {}; S.improveState.nc = {}; S.improveSeq++; S.advColOpen = false; S.focusAfter = '[data-act="addColOpen"]'; return renderSide();
+      case 'choiceAdd': return addChoiceChip(d.prefix);
+      case 'choiceDel': return removeChoiceChip(d.prefix, +d.idx);
+      case 'improvePrompt': return improvePromptAction(d.prefix);
+      case 'revertImprove': return revertImproveAction(d.prefix);
+      case 'clearManual': return clearManualCell();
+      case 'toggleTableInst': S.tableInstOpen = !S.tableInstOpen; if (S.tableInstOpen) S.drafts['tbl-tinst'] = (S.T && S.T.meta && S.T.meta.tableInstructions) || ''; return renderSide();
+      case 'cancelTableInst': S.tableInstOpen = false; delete S.drafts['tbl-tinst']; return renderSide();
+      case 'saveTableInst': return saveTableInstructions();
+      case 'toggleSetupInst': if (S.setup) { S.setup.instOpen = !S.setup.instOpen; renderSetup(); } return;
+      case 'openGuided': return openGuided(false);
+      case 'openSetupGuided': return openGuided(true);
+      case 'guidedSuggest': return runGuidedSuggest();
+      case 'guidedApply': return guidedApply(false);
+      case 'guidedApplyDryRun': return guidedApply(true);
+      case 'guidedClose': { const wasSetup = S.guided && S.guided.inSetup; S.guided = null; if (wasSetup) return renderSetup(); S.panel = 'questions'; renderTop(); return renderSide(); }
+      case 'openTemplates': return openTemplatesPanel('browse');
+      case 'tplSaveSubmit': return saveTemplateAction();
+      case 'tplApplyToTable': return applyTemplateToTable(d.tplid);
+      case 'tplDelAsk': S.tplDelId = d.tplid; return S.phase === 'setup' ? renderSetup() : renderSide();
+      case 'tplDelCancel': S.tplDelId = null; return S.phase === 'setup' ? renderSetup() : renderSide();
+      case 'tplDelConfirm': return deleteTemplateAction(d.tplid);
+      case 'toggleAdvCol': S.advColOpen = !S.advColOpen; return S.phase === 'setup' ? renderSetup() : renderSide();
       case 'openPlaybook': return openPlaybookFile(d.fid);
       case 'jumpDep': return select(d.row, d.col, true);
       case 'syncNew': return syncNewFiles();
@@ -3559,7 +3839,7 @@
       case 'startRun': return runFromSetup(false);
       case 'startDryRun': return runFromSetup(true);
       case 'setupCancel': { const prev = S.setup && S.setup.prev; resetEst(true); S.setup = null; S.drl = null; return openTable(prev); }
-      case 'setupAddOpen': S.setup.adding = true; S.focusAfterSetup = '#nc-name'; renderSetup(); { const i = $('#nc-name'); if (i) i.focus(); } return;
+      case 'setupAddOpen': S.setup.adding = true; S.improveState.nc = {}; S.improveSeq++; S.focusAfterSetup = '#nc-name'; renderSetup(); { const i = $('#nc-name'); if (i) i.focus(); } return;
       case 'setupAdd': return setupAddCol();
       case 'setupDel': S.setup.cols = S.setup.cols.filter((c) => c.id !== d.col); S.setup.tpl = S.setup.tpl === 'blank' ? 'blank' : null; return renderSetup();
     }
@@ -3572,15 +3852,325 @@
       return passageKey(targetFid, q) === key;
     }) || all[0];
   }
+  function authoringHelpers() {
+    return { h, ic, t, M, TPL, when, bl, closeBtn, runnableRowCount };
+  }
+  function addChoiceChip(prefix) {
+    const inp = document.getElementById(prefix + '-choice-in');
+    if (!inp) return;
+    const raw = inp.value || '';
+    if (!raw.trim()) return;
+    const curCol = prefix === 'eq' && S.T ? S.T.cols.find((x) => x.id === S.editQ) : null;
+    const td = S.colTypeDraft[prefix] || {};
+    const existing = Array.isArray(td.choices) ? td.choices : ((curCol && Array.isArray(curCol.choices)) ? curCol.choices : []);
+    const next = AUTH.splitChoiceInput(raw, existing, M);
+    S.colTypeDraft[prefix] = Object.assign({}, td, { choices: next, choiceInput: '' });
+    delete S.drafts[prefix + '-choice-in'];
+    S.focusAfter = '#' + prefix + '-choice-in';
+    if (S.phase === 'setup') { renderSetup(); const el = document.getElementById(prefix + '-choice-in'); if (el) el.focus(); }
+    else renderSide();
+  }
+  function removeChoiceChip(prefix, idx) {
+    const curCol = prefix === 'eq' && S.T ? S.T.cols.find((x) => x.id === S.editQ) : null;
+    const td = S.colTypeDraft[prefix] || {};
+    const existing = Array.isArray(td.choices) ? td.choices.slice() : ((curCol && Array.isArray(curCol.choices)) ? curCol.choices.slice() : []);
+    if (idx >= 0 && idx < existing.length) existing.splice(idx, 1);
+    S.colTypeDraft[prefix] = Object.assign({}, td, { choices: existing });
+    if (S.phase === 'setup') renderSetup();
+    else renderSide();
+  }
+  async function improvePromptAction(prefix) {
+    if (!S.ai.ready) { toast(t('panel.err.aiUnavailable')); return; }
+    const nameEl = document.getElementById(prefix + '-name');
+    const qEl = document.getElementById(prefix + '-q');
+    const title = ((nameEl && nameEl.value) || '').trim();
+    const draftPrompt = ((qEl && qEl.value) || '').trim();
+    if (!draftPrompt && !title) { toast(t('panel.imp.needDraft')); return; }
+    const curCol = prefix === 'eq' && S.T ? S.T.cols.find((x) => x.id === S.editQ) : null;
+    const type = prefix === 'eq' ? ((curCol && curCol.type) || 'text') : ((document.getElementById('nc-type') || {}).value || 'text');
+    const typeExtras = readTypeExtras(prefix, type, curCol);
+    const tableInstructions = S.phase === 'setup' ? ((S.setup && S.setup.tableInstructions) || '') : ((S.T && S.T.meta && S.T.meta.tableInstructions) || '');
+    const adv = readAdvFields(prefix, S.T ? S.T.cols : (S.setup ? S.setup.cols : []), curCol ? curCol.id : '__new__', curCol);
+    const reqSeq = ++S.improveSeq;
+    const reqPhase = S.phase;
+    const reqTableId = S.T ? S.T.id : null;
+    const reqEditQ = prefix === 'eq' ? S.editQ : null;
+    const st = S.improveState[prefix] || {};
+    S.improveState[prefix] = Object.assign({}, st, { loading: true });
+    if (S.phase === 'setup') renderSetup(); else renderSide();
+    const isSameContext = () => S.improveSeq === reqSeq
+      && S.phase === reqPhase
+      && (S.T ? S.T.id : null) === reqTableId
+      && (prefix === 'eq' ? S.editQ === reqEditQ : (reqPhase === 'setup' ? !!(S.setup && (S.setup.adding || !S.setup.cols.length)) : !!S.addingCol));
+    try {
+      const res = await B.improvePrompt({
+        title, prompt: draftPrompt || title, type,
+        choices: typeExtras.choices, tableInstructions,
+        outputLanguage: adv.outputLanguage, language: locale
+      });
+      if (!isSameContext()) return;
+      const liveQEl = document.getElementById(prefix + '-q');
+      const livePrompt = liveQEl ? liveQEl.value.trim() : draftPrompt;
+      if (livePrompt !== draftPrompt) {
+        S.improveState[prefix] = { loading: false };
+        if (S.phase === 'setup') renderSetup(); else renderSide();
+        return;
+      }
+      const improved = (res && res.prompt ? String(res.prompt) : '').trim().slice(0, M.LIMITS.prompt);
+      if (improved) {
+        S.improveState[prefix] = { loading: false, prevPrompt: draftPrompt, prevChoices: typeExtras.choices ? typeExtras.choices.slice() : null };
+        if (prefix === 'nc') S.draftCol = Object.assign({}, S.draftCol || {}, { title, prompt: improved, type });
+        else S.drafts['eq-q'] = improved;
+        if (type === 'choice' && (!typeExtras.choices || !typeExtras.choices.length) && Array.isArray(res && res.suggestedChoices) && res.suggestedChoices.length) {
+          S.colTypeDraft[prefix] = Object.assign({}, S.colTypeDraft[prefix] || {}, { choices: M.cleanChoices(res.suggestedChoices) });
+        }
+        toast(t('panel.imp.done'));
+      } else {
+        S.improveState[prefix] = { loading: false };
+      }
+    } catch (e) {
+      if (!isSameContext()) return;
+      S.improveState[prefix] = { loading: false };
+      toast(errText(e));
+    }
+    if (S.phase === 'setup') renderSetup(); else renderSide();
+  }
+  function revertImproveAction(prefix) {
+    const st = S.improveState[prefix];
+    if (!st || st.prevPrompt == null) return;
+    if (prefix === 'nc') {
+      S.draftCol = Object.assign({}, S.draftCol || {}, { prompt: st.prevPrompt });
+    } else {
+      S.drafts['eq-q'] = st.prevPrompt;
+    }
+    if (st.prevChoices) {
+      S.colTypeDraft[prefix] = Object.assign({}, S.colTypeDraft[prefix] || {}, { choices: st.prevChoices });
+    }
+    S.improveState[prefix] = {};
+    if (S.phase === 'setup') renderSetup(); else renderSide();
+  }
+  async function saveTableInstructions() {
+    if (!S.T) return;
+    const raw = (($('#tbl-tinst') || {}).value ?? S.drafts['tbl-tinst'] ?? '');
+    const clean = M.normTableInstructions(raw);
+    S.T.meta = Object.assign({}, S.T.meta || {});
+    if (clean) S.T.meta.tableInstructions = clean;
+    else delete S.T.meta.tableInstructions;
+    S.tableInstOpen = false;
+    delete S.drafts['tbl-tinst'];
+    await writeEntries({ meta: S.T.meta });
+    render();
+    toast(t('panel.tinst.saved'));
+  }
+  function clearManualCell() {
+    const cc = curCell();
+    if (!cc || !M.isManualCol(cc.c)) return;
+    if (M.isExplicitLocked(cc.info.rv)) { toast(t('panel.lock.lockedHint')); return; }
+    const oldVal = cc.info.d ? cc.info.d.text : '';
+    const prev = cc.info.rv || {};
+    const next = Object.assign({}, prev, {
+      state: 'cleared',
+      clearedAt: new Date().toISOString(),
+      editSeq: S.seq || 0
+    });
+    delete next.value; delete next.note;
+    const tid = S.T && S.T.id;
+    delete S.drafts['ed-v'];
+    delete S.drafts['ed-note'];
+    writeRv(M.cellKey(cc.r.fileId, cc.c.id), next).then((ok) => {
+      if (ok) recordAuditSafe(cc.r.fileId, cc.c.id, 'LAWYER_EDITED', oldVal, '', null, tid);
+    });
+    renderSide();
+  }
+  function openGuided(inSetup) {
+    S.guided = { goal: '', useSampleFiles: true, loading: false, error: '', items: [], tableInstructions: '', applyInst: true, inSetup: !!inSetup };
+    if (inSetup) { S.drl = null; renderSetup(); }
+    else { S.panel = 'guided'; renderTop(); renderSide(); }
+  }
+  async function runGuidedSuggest() {
+    const g = S.guided;
+    if (!g || g.loading) return;
+    const goal = String((($('#guided-goal') || {}).value ?? g.goal) || '').trim();
+    if (!goal) { toast(t('panel.guided.needGoal')); return; }
+    if (!S.ai.ready) { toast(t('panel.err.aiUnavailable')); return; }
+    g.goal = goal; g.loading = true; g.error = '';
+    const seq = ++S.guidedSeq;
+    if (g.inSetup) renderSetup(); else renderSide();
+    try {
+      const params = { goal, language: locale, maxColumns: 8 };
+      if (g.useSampleFiles !== false) {
+        const srcIds = g.inSetup && S.setup ? [...S.setup.sel] : (S.T ? S.T.rows.map((r) => r.fileId) : (S.fileList || []).map((f) => f.id));
+        if (srcIds.length) params.sampleFileIds = srcIds.slice(0, 8);
+      }
+      const curCols = g.inSetup && S.setup ? S.setup.cols : (S.T ? S.T.cols : []);
+      if (curCols.length) params.existingColumns = curCols.map((c) => ({ id: c.id, title: c.title }));
+      const res = await B.suggestColumns(params);
+      if (seq !== S.guidedSeq || !S.guided) return;
+      g.tableInstructions = (res && res.tableInstructions) ? String(res.tableInstructions) : '';
+      g.applyInst = !!g.tableInstructions;
+      g.items = ((res && res.columns) || []).map((c, idx) => Object.assign({}, c, {
+        id: c.id || ('sug_' + (idx + 1)),
+        checked: true
+      }));
+      if (!g.items.length) g.error = t('panel.guided.empty');
+    } catch (e) {
+      if (seq !== S.guidedSeq || !S.guided) return;
+      g.error = errText(e);
+    } finally {
+      if (seq === S.guidedSeq && S.guided) {
+        g.loading = false;
+        if (g.inSetup) renderSetup(); else renderSide();
+      }
+    }
+  }
+  async function guidedApply(dryRun) {
+    const g = S.guided;
+    if (!g) return;
+    const picked = (g.items || []).filter((x) => x.checked && x.title.trim() && (x.type === 'manual' || x.prompt.trim()));
+    if (!picked.length) return;
+    if (g.inSetup && S.setup) {
+      const merged = M.mergeTemplateColumns(S.setup.cols, picked);
+      S.setup.cols = merged.cols;
+      if (g.tableInstructions && g.applyInst !== false) {
+        S.setup.tableInstructions = M.normTableInstructions(g.tableInstructions);
+        S.setup.instOpen = true;
+      }
+      if (S.setup.tpl !== 'blank') S.setup.tpl = null;
+      S.guided = null;
+      if (merged.overLimit) toast(t('panel.err.limit.columns', { n: M.LIMITS.columns }));
+      renderSetup();
+      return;
+    }
+    if (!S.T) return;
+    const merged = M.mergeTemplateColumns(S.T.cols, picked);
+    if (!merged.added.length) { toast(t('panel.err.limit.columns', { n: M.LIMITS.columns })); return; }
+    S.T.cols = merged.cols;
+    const set = {};
+    merged.added.forEach((col) => { set['col:' + col.id] = M.colEntry(col); });
+    if (g.tableInstructions && g.applyInst !== false) {
+      S.T.meta = Object.assign({}, S.T.meta || {}, { tableInstructions: M.normTableInstructions(g.tableInstructions) });
+      set.meta = S.T.meta;
+    }
+    S.guided = null; S.panel = null;
+    let targets = merged.added.reduce((out, c) => out.concat(M.columnTargets(c.id, ctx())), []);
+    if (dryRun) targets = M.dryRunTargets(targets, ctx(), 10).sampleTargets;
+    const optSnap = S.ai.ready && !M.isActiveRun(S.run) && targets.length ? beginOptimistic(targets, merged.added.length === 1 ? merged.added[0].title : null) : null;
+    render();
+    if (await writeEntries(set)) {
+      if (optSnap && optSnap.cancelled) return;
+      if (targets.length) startRun(targets, merged.added.length === 1 ? merged.added[0].title : null, null, optSnap);
+      else if (optSnap) { rollbackOptimistic(optSnap); renderChrome(); }
+    } else if (optSnap && !optSnap.cancelled) {
+      rollbackOptimistic(optSnap);
+      renderChrome();
+    }
+  }
+  async function loadTeamTemplates() {
+    S.tplLoading = true;
+    if (S.panel === 'templates') renderSide();
+    else if (S.phase === 'setup') renderSetup();
+    try {
+      const res = await B.listTemplates();
+      S.teamTemplates = (res && Array.isArray(res.templates)) ? res.templates : [];
+    } catch (e) {
+      if (!(e && e.code === 'unknown_method')) S.teamTemplates = S.teamTemplates || [];
+    } finally {
+      S.tplLoading = false;
+      if (S.panel === 'templates') renderSide();
+      else if (S.phase === 'setup') renderSetup();
+    }
+  }
+  function openTemplatesPanel(mode) {
+    S.tplPanelMode = mode === 'save' ? 'save' : 'browse';
+    S.tplDelId = null;
+    if (S.tplPanelMode === 'save' && S.T) {
+      S.tplDraft = { name: S.T.name || '', description: '', scope: 'team' };
+    }
+    S.panel = 'templates';
+    renderTop();
+    renderSide();
+    loadTeamTemplates();
+  }
+  async function saveTemplateAction() {
+    if (!S.T || S.tplBusy) return;
+    const name = (($('#tpl-name') || {}).value ?? (S.tplDraft && S.tplDraft.name) ?? '').trim().slice(0, M.LIMITS.templateName);
+    const description = (($('#tpl-desc') || {}).value ?? (S.tplDraft && S.tplDraft.description) ?? '').trim().slice(0, M.LIMITS.templateDesc);
+    const scope = (S.tplDraft && S.tplDraft.scope) || 'team';
+    if (!name) { toast(t('panel.tpl.needName')); return; }
+    if (!S.T.cols.length) { toast(t('panel.tpl.needCols')); return; }
+    S.tplBusy = true;
+    renderSide();
+    try {
+      const columns = S.T.cols.map((c) => M.columnSpec(c));
+      const tableInstructions = M.normTableInstructions(S.T.meta && S.T.meta.tableInstructions);
+      const res = await B.saveTemplate({ name, description, scope, tableInstructions, columns });
+      if (res && res.template) {
+        S.teamTemplates = [res.template].concat(S.teamTemplates.filter((x) => x.id !== res.template.id));
+      }
+      S.tplPanelMode = 'browse';
+      S.tplDraft = null;
+      toast(t('panel.tpl.saved'));
+    } catch (e) {
+      toast(errText(e));
+    } finally {
+      S.tplBusy = false;
+      renderSide();
+    }
+  }
+  async function applyTemplateToTable(templateId) {
+    if (!S.T || S.tplBusy) return;
+    const tpl = S.teamTemplates.find((x) => x.id === templateId);
+    if (!tpl) return;
+    const merged = M.mergeTemplateColumns(S.T.cols, tpl.columns || []);
+    if (!merged.added.length) { toast(t('panel.err.limit.columns', { n: M.LIMITS.columns })); return; }
+    S.T.cols = merged.cols;
+    const set = {};
+    merged.added.forEach((c) => { set['col:' + c.id] = M.colEntry(c); });
+    if (S.tplApplyInst !== false && tpl.tableInstructions) {
+      S.T.meta = Object.assign({}, S.T.meta || {}, { tableInstructions: M.normTableInstructions(tpl.tableInstructions) });
+      set.meta = S.T.meta;
+    }
+    S.panel = null;
+    render();
+    if (await writeEntries(set)) {
+      toast(t('panel.tpl.applied', { n: merged.added.length }));
+    }
+  }
+  async function deleteTemplateAction(templateId) {
+    if (!templateId || S.tplBusy) return;
+    S.tplBusy = true;
+    try {
+      await B.deleteTemplate(templateId);
+      S.teamTemplates = S.teamTemplates.filter((x) => x.id !== templateId);
+      if (S.setup && S.setup.teamTplId === templateId) S.setup.teamTplId = null;
+      S.tplDelId = null;
+      toast(t('panel.tpl.deleted'));
+    } catch (e) {
+      toast(errText(e));
+    } finally {
+      S.tplBusy = false;
+      if (S.phase === 'setup') renderSetup(); else renderSide();
+    }
+  }
+
   function setupAddCol() {
     const title = ($('#nc-name').value || '').trim().slice(0, M.LIMITS.title);
-    const prompt = ($('#nc-q').value || '').trim().slice(0, M.LIMITS.prompt);
     const type = $('#nc-type').value || 'text';
-    if (!title || !prompt) { toast(t('panel.err.colIncomplete')); return; }
+    const isManual = type === 'manual';
+    const prompt = isManual ? '' : (($('#nc-q') || {}).value || '').trim().slice(0, M.LIMITS.prompt);
+    if (!title || (!isManual && !prompt)) { toast(t('panel.err.colIncomplete')); return; }
+    const typeExtras = readTypeExtras('nc', type, null);
+    if (type === 'choice' && (!typeExtras.choices || !typeExtras.choices.length)) {
+      toast(t('panel.choice.needOne'));
+      return;
+    }
     if (S.setup.cols.length >= M.LIMITS.columns) { toast(t('panel.err.limit.columns', { n: M.LIMITS.columns })); return; }
-    S.setup.cols.push({ id: M.newColumnId(S.setup.cols), title, prompt, type, order: S.setup.cols.length });
+    const newId = M.newColumnId(S.setup.cols);
+    const adv = isManual ? {} : readAdvFields('nc', S.setup.cols, newId, null);
+    S.setup.cols.push(Object.assign({ id: newId, title, prompt, type, order: S.setup.cols.length }, typeExtras, adv));
     if (S.setup.tpl !== 'blank') S.setup.tpl = null;
     S.setup.adding = false; S.draftCol = null;
+    delete S.draftAdv.nc; S.colTypeDraft.nc = {}; S.improveState.nc = {}; S.improveSeq++; S.advColOpen = false;
     renderSetup();
   }
   /** 宿主握手给的能力表（宿主升级后通常会变）：记下的「没有 ui.openSettings」只对同一份能力表有效 */
@@ -3607,7 +4197,22 @@
     if (d.m === 'sort') { S.ui.sort = { col: m.col, dir: d.dir }; closeMenu(); saveView(); return renderGridRows(); }
     if (d.m === 'clearVf') { delete S.ui.filters[m.col]; closeMenu(); saveView(); renderGridRows(); return; }
     if (d.m === 'colView') { const cid = m.col; closeMenu(); if (CV) CV.enter(cvApi, cid); return; }
-    if (d.m === 'editQ' || d.m === 'editQ2') { const col = d.m === 'editQ' ? m.col : S.sel && S.sel.col; closeMenu(); S.panel = 'questions'; S.editQ = col; S.drafts = {}; S.focusAfter = '#eq-q'; renderTop(); return renderSide(); }
+    if (d.m === 'editQ' || d.m === 'editQ2') {
+      const col = d.m === 'editQ' ? m.col : S.sel && S.sel.col;
+      const curCol = S.T.cols.find((x) => x.id === col);
+      closeMenu(); S.panel = 'questions'; S.editQ = col; S.drafts = {};
+      delete S.draftAdv.eq; S.advColOpen = false;
+      S.colTypeDraft.eq = curCol ? {
+        choices: Array.isArray(curCol.choices) ? curCol.choices.slice() : [],
+        dateFormat: curCol.dateFormat || 'iso',
+        amountFormat: curCol.amountFormat || 'original'
+      } : {};
+      S.improveState.eq = {}; S.improveSeq++;
+      S.focusAfter = curCol && M.isManualCol(curCol) ? '#eq-name' : '#eq-q';
+      renderTop(); return renderSide();
+    }
+    if (d.m === 'saveTemplate') { closeMenu(); return openTemplatesPanel('save'); }
+    if (d.m === 'browseTemplates') { closeMenu(); return openTemplatesPanel('browse'); }
     if (d.m === 'rerunCol') { closeMenu(); return rerunCol(m.col, false); }
     if (d.m === 'dryRunCol') { closeMenu(); return rerunCol(m.col, true); }
     if (d.m === 'move') { closeMenu(); return moveCol(m.col, +d.d); }
@@ -3656,6 +4261,16 @@
       S.draftAdv[prefix] = Object.assign({}, S.draftAdv[prefix] || {}, { pb: el.value });
       return;
     }
+    if (el.id === 'eq-lang' || el.id === 'nc-lang') {
+      const prefix = el.id === 'eq-lang' ? 'eq' : 'nc';
+      S.draftAdv[prefix] = Object.assign({}, S.draftAdv[prefix] || {}, { outputLanguage: el.value });
+      return S.phase === 'setup' ? renderSetup() : renderSide();
+    }
+    if (d.guidedsample != null && S.guided) { S.guided.useSampleFiles = !!el.checked; return; }
+    if (d.guidedinst != null && S.guided) { S.guided.applyInst = !!el.checked; return; }
+    if (d.guidedcheck != null && S.guided) { const item = S.guided.items[+d.guidedcheck]; if (item) item.checked = el.checked; return S.guided.inSetup ? renderSetup() : renderSide(); }
+    if (d.guidedtype != null && S.guided) { const item = S.guided.items[+d.guidedtype]; if (item) { item.type = el.value; if (S.guided.inSetup) renderSetup(); else renderSide(); } return; }
+    if (d.tplapplyinst != null) { S.tplApplyInst = !!el.checked; return; }
     if (d.grpsel != null) { if (el.checked) S.grpSel.add(d.grpsel); else S.grpSel.delete(d.grpsel); return renderSide(); }
     if (d.drlcheck != null && S.drl) { const item = S.drl.items[+d.drlcheck]; if (item) item.checked = el.checked; return S.drl.inSetup ? renderSetup() : renderSide(); }
     if (d.drltype != null && S.drl) { const item = S.drl.items[+d.drltype]; if (item) item.type = el.value; return; }
@@ -3667,7 +4282,10 @@
       setupGroups().forEach(([g, ids]) => { if (g === d.sgroup) ids.forEach((id) => { if (el.checked) S.setup.sel.add(id); else S.setup.sel.delete(id); }); });
       return renderSetup();
     }
-    if (el.id === 'nc-type') S.draftCol = Object.assign(S.draftCol || {}, { type: el.value });
+    if (el.id === 'nc-type') {
+      S.draftCol = Object.assign(S.draftCol || {}, { type: el.value });
+      return S.phase === 'setup' ? renderSetup() : renderSide();
+    }
   });
   document.addEventListener('input', (e) => {
     const el = e.target;
@@ -3680,8 +4298,22 @@
     if (DRAFT_IDS.indexOf(el.id) >= 0) S.drafts[el.id] = el.value;
     if (el.dataset && el.dataset.drltitle != null && S.drl) { const item = S.drl.items[+el.dataset.drltitle]; if (item) item.title = el.value; }
     if (el.dataset && el.dataset.drlprompt != null && S.drl) { const item = S.drl.items[+el.dataset.drlprompt]; if (item) item.prompt = el.value; }
+    if (el.dataset && el.dataset.guidedtitle != null && S.guided) { const item = S.guided.items[+el.dataset.guidedtitle]; if (item) item.title = el.value; }
+    if (el.dataset && el.dataset.guidedprompt != null && S.guided) { const item = S.guided.items[+el.dataset.guidedprompt]; if (item) item.prompt = el.value; }
+    if (el.id === 'guided-goal' && S.guided) S.guided.goal = el.value;
+    if (el.id === 'setup-tinst' && S.setup) { S.setup.tableInstructions = el.value; renderSetupFoot(); }
+    if (el.id === 'nc-choice-in' || el.id === 'eq-choice-in') {
+      const prefix = el.id.slice(0, 2);
+      S.colTypeDraft[prefix] = Object.assign({}, S.colTypeDraft[prefix] || {}, { choiceInput: el.value });
+    }
+    if (el.id === 'nc-lang-custom' || el.id === 'eq-lang-custom') {
+      const prefix = el.id.slice(0, 2);
+      S.draftAdv[prefix] = Object.assign({}, S.draftAdv[prefix] || {}, { outputLanguage: el.value });
+    }
+    if (el.id === 'tpl-name') S.tplDraft = Object.assign({ name: '', description: '', scope: 'team' }, S.tplDraft || {}, { name: el.value });
+    if (el.id === 'tpl-desc') S.tplDraft = Object.assign({ name: '', description: '', scope: 'team' }, S.tplDraft || {}, { description: el.value });
     if (el.id === 'ed-v') fitRows(el);
-    if (el.id === 'nc-name' || el.id === 'nc-q') S.draftCol = Object.assign(S.draftCol || {}, { title: ($('#nc-name') || {}).value, prompt: ($('#nc-q') || {}).value });
+    if (el.id === 'nc-name' || el.id === 'nc-q') S.draftCol = Object.assign(S.draftCol || {}, { title: ($('#nc-name') || {}).value, prompt: (($('#nc-q') || {}).value || '') });
   });
   document.addEventListener('keydown', (e) => {
     const typing = isTyping();
@@ -3695,6 +4327,11 @@
       if (CV && CV.handleKeydown(cvApi, e)) return;
       return;
     }
+    if ((e.target.id === 'nc-choice-in' || e.target.id === 'eq-choice-in') && e.key === 'Enter') {
+      e.preventDefault();
+      return addChoiceChip(e.target.id.slice(0, 2));
+    }
+    if (e.target.id === 'guided-goal' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); return runGuidedSuggest(); }
     if (e.target.id === 'rename' && e.key === 'Enter') { e.preventDefault(); return renameTable(e.target.value); }
     if (S.editing && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); return saveEdit(); }
     if (e.target.id === 'ask-q' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); return submitAsk(); }
