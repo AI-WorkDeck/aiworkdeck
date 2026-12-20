@@ -23,7 +23,13 @@ export default {
     "office_ppt_table_set_style": "تنسيق جدول الشريحة",
     "office_ppt_read_notes": "قراءة ملاحظات المتحدث",
     "office_ppt_write_notes": "كتابة ملاحظات المتحدث",
-    "office_audit_structure": "تدقيق بنية المستند"
+    "office_audit_structure": "تدقيق بنية المستند",
+    "tabular_list_tables": "عرض جداول المراجعة",
+    "tabular_query_table": "الاستعلام في جدول المراجعة",
+    "tabular_batch_preview": "معاينة التعديل الجماعي",
+    "tabular_batch_apply": "تطبيق التعديل الجماعي",
+    "tabular_batch_undo": "التراجع عن التعديل الجماعي",
+    "tabular_generate_dd_report": "إنشاء تقرير الفحص القانوني Word"
 },
   notApplied: {
     title: "لم يُطبَّق هذا التغيير",

@@ -7,9 +7,10 @@
 const DOCS = new Set(['docs.list', 'docs.create', 'docs.get', 'docs.patch', 'docs.rename', 'docs.delete'])
 const EXTRACT = new Set(['extract.start', 'extract.status', 'extract.results', 'extract.confirm', 'extract.cancel',
   'extract.resume', 'extract.passage', 'extract.estimate', 'extract.parseDrl'])
+const TABULAR = new Set(['tabular.ask', 'tabular.batchPreview', 'tabular.batchApply', 'tabular.batchUndo', 'tabular.ddReport'])
 const AI = new Set(['ai.status', 'ai.signIn'])
 
-export const PLUGIN_DOCS_METHODS = Object.freeze([...DOCS, ...EXTRACT, ...AI])
+export const PLUGIN_DOCS_METHODS = Object.freeze([...DOCS, ...EXTRACT, ...TABULAR, ...AI])
 
 const isPlainObject = v => !!v && typeof v === 'object' && !Array.isArray(v)
 const isId = v => typeof v === 'string' && v.length > 0 && v.length <= 64
@@ -142,6 +143,41 @@ export function createPluginDocsBridge({ pluginId, projectId, hasPermission, api
           return invalid(L('occurrence、before 或 after 无效', 'Invalid occurrence, before or after'))
         }
         return api.getExtractPassage(pid, pr, bodyOf(params))
+      case 'tabular.ask': {
+        if (!isId(params.tableId) || typeof params.question !== 'string' || !params.question.trim()) {
+          return invalid(L('缺少 tableId 或 question', 'Missing tableId or question'))
+        }
+        const { tableId, question, fileIds, language } = bodyOf(params)
+        return api.askTabularTable(pid, pr, tableId, { question, fileIds, language })
+      }
+      case 'tabular.batchPreview': {
+        if (!isId(params.tableId) || typeof params.instruction !== 'string' || !params.instruction.trim()) {
+          return invalid(L('缺少 tableId 或 instruction', 'Missing tableId or instruction'))
+        }
+        const { tableId, instruction, operation, colId, overrideLocked, language } = bodyOf(params)
+        return api.previewTabularBatch(pid, pr, tableId, { instruction, operation, colId, overrideLocked: !!overrideLocked, language })
+      }
+      case 'tabular.batchApply': {
+        if (!isId(params.tableId) || !isId(params.previewId)) {
+          return invalid(L('缺少 tableId 或 previewId', 'Missing tableId or previewId'))
+        }
+        const { tableId, previewId, overrideLocked } = bodyOf(params)
+        return api.applyTabularBatch(pid, pr, tableId, { previewId, overrideLocked: !!overrideLocked })
+      }
+      case 'tabular.batchUndo': {
+        if (!isId(params.tableId) || !isId(params.batchId)) {
+          return invalid(L('缺少 tableId 或 batchId', 'Missing tableId or batchId'))
+        }
+        const { tableId, batchId } = bodyOf(params)
+        return api.undoTabularBatch(pid, pr, tableId, { batchId })
+      }
+      case 'tabular.ddReport': {
+        if (!isId(params.tableId)) {
+          return invalid(L('缺少 tableId', 'Missing tableId'))
+        }
+        const { tableId, scope, language, fileIds, folderPath, fileName, includeAiSummary } = bodyOf(params)
+        return api.generateTabularDdReport(pid, pr, tableId, { scope, language, fileIds, folderPath, fileName, includeAiSummary })
+      }
       case 'ai.status':
         return api.getPluginAiStatus(pid)
       case 'ai.signIn':
@@ -154,15 +190,24 @@ export function createPluginDocsBridge({ pluginId, projectId, hasPermission, api
     async request(method, params) {
       const isDocs = DOCS.has(method)
       const isExtract = EXTRACT.has(method)
-      if (!isDocs && !isExtract && !AI.has(method)) return null
+      const isTabular = TABULAR.has(method)
+      if (!isDocs && !isExtract && !isTabular && !AI.has(method)) return null
       const args = isPlainObject(params) ? params : {}
       if (isExtract) {
         if (!hasPermission('file_read')) return denied('file_read')
         if (!hasPermission('ai')) return denied('ai')
+      } else if (isTabular) {
+        const needsWrite = method === 'tabular.batchApply' || method === 'tabular.batchUndo' || method === 'tabular.ddReport'
+        const needsRead = !needsWrite || method === 'tabular.ddReport'
+        const needsAi = method === 'tabular.ask' || method === 'tabular.batchPreview' || method === 'tabular.batchApply'
+          || (method === 'tabular.ddReport' && args.includeAiSummary !== false)
+        if (needsRead && !hasPermission('file_read')) return denied('file_read')
+        if (needsWrite && !hasPermission('file_write')) return denied('file_write')
+        if (needsAi && !hasPermission('ai')) return denied('ai')
       } else if (!isDocs && !hasPermission('ai')) return denied('ai')
       const pid = pluginId()
       const pr = projectId()
-      if ((isDocs || isExtract) && !pr) return fail('no_project', L('当前没有打开的项目', 'No project is open'))
+      if ((isDocs || isExtract || isTabular) && !pr) return fail('no_project', L('当前没有打开的项目', 'No project is open'))
       try {
         const result = await run(method, args, pid, pr)
         if (result && result.ok === false && result.error) return result

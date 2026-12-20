@@ -41,4 +41,15 @@ export const estimateExtractRun = (pluginId, projectId, body) => call(base(plugi
 export const getExtractPassage = (pluginId, projectId, body) => call(base(pluginId, projectId) + '/extract/passage', 'POST', body)
 export const parseExtractDrl = (pluginId, projectId, body) => call(base(pluginId, projectId) + '/extract/parse-drl', 'POST', body, { timeout: 150000 })
 
+export const askTabularTable = (pluginId, projectId, tableId, body) =>
+  call(`${base(pluginId, projectId)}/tabular/${enc(tableId)}/ask`, 'POST', body, { timeout: 180000 })
+export const previewTabularBatch = (pluginId, projectId, tableId, body) =>
+  call(`${base(pluginId, projectId)}/tabular/${enc(tableId)}/batch/preview`, 'POST', body, { timeout: 180000 })
+export const applyTabularBatch = (pluginId, projectId, tableId, body) =>
+  call(`${base(pluginId, projectId)}/tabular/${enc(tableId)}/batch/apply`, 'POST', body)
+export const undoTabularBatch = (pluginId, projectId, tableId, body) =>
+  call(`${base(pluginId, projectId)}/tabular/${enc(tableId)}/batch/undo`, 'POST', body)
+export const generateTabularDdReport = (pluginId, projectId, tableId, body) =>
+  call(`${base(pluginId, projectId)}/tabular/${enc(tableId)}/dd-report`, 'POST', body, { timeout: 180000 })
+
 export const getPluginAiStatus = (pluginId) => call(`/api/plugins/${enc(pluginId)}/ai/status`, 'GET')

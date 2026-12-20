@@ -70,6 +70,11 @@
       resume: (runId) => call('extract.resume', { runId }),
       passage: (params) => call('extract.passage', params),
       parseDrl: (params) => call('extract.parseDrl', params, { timeoutMs: 160000 }),
+      ask: (params) => call('tabular.ask', params, { timeoutMs: 180000 }),
+      batchPreview: (params) => call('tabular.batchPreview', params, { timeoutMs: 180000 }),
+      batchApply: (params) => call('tabular.batchApply', params),
+      batchUndo: (params) => call('tabular.batchUndo', params),
+      ddReport: (params) => call('tabular.ddReport', params, { timeoutMs: 180000 }),
       aiStatus: () => call('ai.status', {}),
       signIn: () => call('ai.signIn', {})
     };

@@ -3,6 +3,7 @@
 // dev-board#2506 PR-B：docs.* / extract.* / ai.status / ai.signIn 宿主桥（utils/pluginDocsBridge.js）。
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { createPluginDocsBridge, PLUGIN_DOCS_METHODS } from '../../src/utils/pluginDocsBridge.js'
 
 function fakeApi(overrides = {}) {
@@ -25,6 +26,11 @@ function fakeApi(overrides = {}) {
     getExtractPassage: rec('getExtractPassage', { before: 'a', match: 'b', after: 'c' }),
     parseExtractDrl: rec('parseExtractDrl', { columns: [{ title: 'C1', prompt: 'Q1', type: 'text' }], sourceName: 'drl.docx', truncated: false }),
     getPluginAiStatus: rec('getPluginAiStatus', { ready: true, channel: 'platform' }),
+    askTabularTable: rec('askTabularTable', { answer: 'ok', citations: [] }),
+    previewTabularBatch: rec('previewTabularBatch', { previewId: 'pv_1', affectedCells: 1 }),
+    applyTabularBatch: rec('applyTabularBatch', { batchId: 'b_1', appliedCells: 1 }),
+    undoTabularBatch: rec('undoTabularBatch', { batchId: 'b_1', restoredEntries: 1 }),
+    generateTabularDdReport: rec('generateTabularDdReport', { fileId: '777', filePath: '尽调报告/report.docx' }),
   }
   for (const [k, v] of Object.entries(overrides)) api[k] = rec(k, v)
   return { api, calls }
@@ -165,4 +171,36 @@ test('extract.parseDrl 与 fileGroups/dependencyValues 参数校验及转发', a
   const okStart = await b.request('extract.start', { tableId: 't1', files: ['1'], columns: [{ id: 'c1' }], language: 'zh-CN', fileGroups: { '1': ['1', '2'] }, dependencyValues: { '1': { c0: { basis: 'clause', text: 'PRC' } } } })
   assert.equal(okStart.ok, true)
   assert.deepEqual(calls[0][3].fileGroups, { '1': ['1', '2'] })
+})
+
+test('tabular.* 路由、参数消毒与权限门禁（dev-board#2557）', async () => {
+  const { api, calls } = fakeApi()
+  const { b } = bridge({ permissions: ['file_read', 'file_write', 'ai'], api })
+  const spoof = { pluginId: 'evil', projectId: 999 }
+  const cases = [
+    ['tabular.ask', { tableId: 't1', question: '汇总红旗', fileIds: ['1'], language: 'zh-CN', ...spoof }, ['askTabularTable', 'tabular-review', 5, 't1', { question: '汇总红旗', fileIds: ['1'], language: 'zh-CN' }]],
+    ['tabular.batchPreview', { tableId: 't1', instruction: '标红', operation: 'flag', colId: 'q1', overrideLocked: false, language: 'zh-CN', ...spoof }, ['previewTabularBatch', 'tabular-review', 5, 't1', { instruction: '标红', operation: 'flag', colId: 'q1', overrideLocked: false, language: 'zh-CN' }]],
+    ['tabular.batchApply', { tableId: 't1', previewId: 'pv_1', overrideLocked: true, ...spoof }, ['applyTabularBatch', 'tabular-review', 5, 't1', { previewId: 'pv_1', overrideLocked: true }]],
+    ['tabular.batchUndo', { tableId: 't1', batchId: 'b_1', ...spoof }, ['undoTabularBatch', 'tabular-review', 5, 't1', { batchId: 'b_1' }]],
+    ['tabular.ddReport', { tableId: 't1', scope: 'red_flags', language: 'zh-CN', fileIds: ['1'], folderPath: '尽调报告', fileName: 'report.docx', includeAiSummary: false, ...spoof }, ['generateTabularDdReport', 'tabular-review', 5, 't1', { scope: 'red_flags', language: 'zh-CN', fileIds: ['1'], folderPath: '尽调报告', fileName: 'report.docx', includeAiSummary: false }]],
+  ]
+  for (const [method, params, expected] of cases) {
+    calls.length = 0
+    const out = await b.request(method, params)
+    assert.equal(out.ok, true, method)
+    assert.deepEqual(calls, [expected], method)
+  }
+  const code = async (permissions, method, params) => (await bridge({ permissions, api }).b.request(method, params)).error?.code
+  assert.equal(await code(['ai'], 'tabular.ask', { tableId: 't1', question: 'q' }), 'permission_denied')
+  assert.equal(await code(['file_read'], 'tabular.ask', { tableId: 't1', question: 'q' }), 'permission_denied')
+  assert.equal(await code(['file_read', 'ai'], 'tabular.batchApply', { tableId: 't1', previewId: 'pv_1' }), 'permission_denied')
+  assert.equal(await code(['file_read'], 'tabular.batchUndo', { tableId: 't1', batchId: 'b_1' }), 'permission_denied')
+  assert.equal(await code(['file_read'], 'tabular.ddReport', { tableId: 't1' }), 'permission_denied')
+  assert.equal(await code(['file_write'], 'tabular.ddReport', { tableId: 't1' }), 'permission_denied')
+  assert.equal(await code(['file_read', 'file_write'], 'tabular.ddReport', { tableId: 't1' }), 'permission_denied')
+  assert.equal((await bridge({ permissions: ['file_write'], api }).b.request('tabular.batchUndo', { tableId: 't1', batchId: 'b_1' })).ok, true)
+  assert.equal((await bridge({ permissions: ['file_read', 'file_write'], api }).b.request('tabular.ddReport', { tableId: 't1', includeAiSummary: false })).ok, true)
+  assert.equal((await bridge({ permissions: ['file_read', 'file_write', 'ai'], api }).b.request('tabular.ddReport', { tableId: 't1', includeAiSummary: true })).ok, true)
+  const paneSrc = readFileSync(new URL('../../src/components/PluginPane.vue', import.meta.url), 'utf8')
+  assert.match(paneSrc, /\^\(docs\|extract\|tabular\)\\\./, 'PluginPane.vue must route tabular.* methods to docsBridge()')
 })

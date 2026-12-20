@@ -23,7 +23,13 @@ export default {
     "office_ppt_table_set_style": "Diatabel opmaken",
     "office_ppt_read_notes": "Sprekersnotities lezen",
     "office_ppt_write_notes": "Sprekersnotities schrijven",
-    "office_audit_structure": "Documentstructuur controleren"
+    "office_audit_structure": "Documentstructuur controleren",
+    "tabular_list_tables": "Beoordelingstabellen tonen",
+    "tabular_query_table": "Beoordelingstabel doorzoeken",
+    "tabular_batch_preview": "Batchbewerking voorvertonen",
+    "tabular_batch_apply": "Batchbewerking toepassen",
+    "tabular_batch_undo": "Batchbewerking ongedaan maken",
+    "tabular_generate_dd_report": "Word DD-rapport genereren"
 },
   notApplied: {
     title: "Deze wijziging is niet toegepast",

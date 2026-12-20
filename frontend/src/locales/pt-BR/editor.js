@@ -23,7 +23,13 @@ export default {
     "office_ppt_table_set_style": "Formatar tabela do slide",
     "office_ppt_read_notes": "Ler notas do apresentador",
     "office_ppt_write_notes": "Escrever notas do apresentador",
-    "office_audit_structure": "Verificar estrutura do documento"
+    "office_audit_structure": "Verificar estrutura do documento",
+    "tabular_list_tables": "Listar tabelas de revisão",
+    "tabular_query_table": "Consultar tabela de revisão",
+    "tabular_batch_preview": "Visualizar edição em lote",
+    "tabular_batch_apply": "Aplicar edição em lote",
+    "tabular_batch_undo": "Desfazer edição em lote",
+    "tabular_generate_dd_report": "Gerar relatório DD em Word"
 },
   notApplied: {
     title: "Esta alteração não foi aplicada",

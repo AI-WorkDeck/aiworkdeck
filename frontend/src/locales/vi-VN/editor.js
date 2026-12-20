@@ -23,7 +23,13 @@ export default {
     "office_ppt_table_set_style": "Định dạng bảng trang chiếu",
     "office_ppt_read_notes": "Đọc ghi chú diễn giả",
     "office_ppt_write_notes": "Viết ghi chú diễn giả",
-    "office_audit_structure": "Kiểm tra cấu trúc tài liệu"
+    "office_audit_structure": "Kiểm tra cấu trúc tài liệu",
+    "tabular_list_tables": "Liệt kê bảng rà soát",
+    "tabular_query_table": "Tra cứu bảng rà soát",
+    "tabular_batch_preview": "Xem trước sửa hàng loạt",
+    "tabular_batch_apply": "Áp dụng sửa hàng loạt",
+    "tabular_batch_undo": "Hoàn tác sửa hàng loạt",
+    "tabular_generate_dd_report": "Tạo báo cáo DD Word"
 },
   notApplied: {
     title: "Thay đổi này chưa được áp dụng",

@@ -63,7 +63,9 @@ public class AgentOrchestrator {
             "vault_search", "vault_read",
             "version_status", "version_history", "version_changes", "extract_file_text", "list_attached_files",
             // 问一批文件时逐份读完（dev-board#2467）：只读，问答模式也要能用
-            "review_files");
+            "review_files",
+            // 表格审阅只读查表（dev-board#2557）：问答模式也能对整张审阅表提问
+            "tabular_list_tables", "tabular_query_table");
     /**
      * 交办的无人值守运行（会话范围 assignment，dev-board#2509 复审 12）能用的全部工具：读本项目的文件与记忆。
      * 这是唯一的闸（下发与执行都只认它）：插件声明的 read 工具（全所台账、利冲、项目群聊记录）、联网工具、

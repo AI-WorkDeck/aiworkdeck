@@ -23,7 +23,13 @@ export default {
     "office_ppt_table_set_style": "Форматировать таблицу слайда",
     "office_ppt_read_notes": "Прочитать заметки докладчика",
     "office_ppt_write_notes": "Записать заметки докладчика",
-    "office_audit_structure": "Проверить структуру документа"
+    "office_audit_structure": "Проверить структуру документа",
+    "tabular_list_tables": "Список таблиц проверки",
+    "tabular_query_table": "Запрос к таблице проверки",
+    "tabular_batch_preview": "Предпросмотр пакетного изменения",
+    "tabular_batch_apply": "Применить пакетное изменение",
+    "tabular_batch_undo": "Отменить пакетное изменение",
+    "tabular_generate_dd_report": "Создать отчет DD в Word"
 },
   notApplied: {
     title: "Это изменение не применено",

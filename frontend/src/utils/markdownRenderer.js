@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import MarkdownIt from 'markdown-it'
+import { tabularCellLinkPlugin } from './tabularCellLink.js'
 import { wikiLinkPlugin } from './vaultWikiLink.js'
 import { taskListPlugin } from './markdownTaskList.js'
 
@@ -77,6 +78,8 @@ export function withExternalLinkAttrs(instance) {
 withExternalLinkAttrs(md)
 md.use(taskListPlugin)
 
+// 表格审阅格级引用 [[cell:tableId:fileId:colId|文件名 · 列名]]（dev-board#2557）：先于 wikiLinkPlugin 注册
+md.use(tabularCellLinkPlugin)
 // AI 回答里引用团队知识库笔记的 [[笔记名]]（A3，dev-board#1998）：env.vaultLinks 为真时渲染成可点链接
 // （<a class="vault-link" data-vault-target>，由 MarkdownPreview 交给宿主打开），否则原样输出文字。
 md.use(wikiLinkPlugin, { enabled: (env) => !!(env && env.vaultLinks) })

@@ -23,7 +23,13 @@ export default {
     "office_ppt_table_set_style": "Μορφοποίηση πίνακα διαφάνειας",
     "office_ppt_read_notes": "Ανάγνωση σημειώσεων ομιλητή",
     "office_ppt_write_notes": "Εγγραφή σημειώσεων ομιλητή",
-    "office_audit_structure": "Έλεγχος δομής εγγράφου"
+    "office_audit_structure": "Έλεγχος δομής εγγράφου",
+    "tabular_list_tables": "Λίστα πινάκων ελέγχου",
+    "tabular_query_table": "Αναζήτηση πίνακα ελέγχου",
+    "tabular_batch_preview": "Προεπισκόπηση μαζικής επεξεργασίας",
+    "tabular_batch_apply": "Εφαρμογή μαζικής επεξεργασίας",
+    "tabular_batch_undo": "Αναίρεση μαζικής επεξεργασίας",
+    "tabular_generate_dd_report": "Δημιουργία αναφοράς DD Word"
 },
   notApplied: {
     title: "Αυτή η αλλαγή δεν εφαρμόστηκε",

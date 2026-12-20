@@ -24,7 +24,13 @@ export default {
     "office_ppt_table_set_style": "Format slide table",
     "office_ppt_read_notes": "Read speaker notes",
     "office_ppt_write_notes": "Write speaker notes",
-    "office_audit_structure": "Audit document structure"
+    "office_audit_structure": "Audit document structure",
+    "tabular_list_tables": "List review tables",
+    "tabular_query_table": "Query review table",
+    "tabular_batch_preview": "Preview batch table edit",
+    "tabular_batch_apply": "Apply batch table edit",
+    "tabular_batch_undo": "Undo batch table edit",
+    "tabular_generate_dd_report": "Generate Word DD report"
 },
   notApplied: {
     title: "This change did not apply",

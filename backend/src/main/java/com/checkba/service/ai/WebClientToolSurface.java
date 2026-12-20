@@ -93,7 +93,10 @@ public final class WebClientToolSurface {
             "casefile_crosscheck",
             // 事务
             "deadline_compute", "tag_file", "tag_list", "tag_remove_from_file", "task_create", "task_list",
-            "task_update");
+            "task_update",
+            // 表格审阅（纯后端查表、批量标色/归类与生成 Word 尽调报告，dev-board#2557）
+            "tabular_list_tables", "tabular_query_table", "tabular_batch_preview", "tabular_batch_apply",
+            "tabular_batch_undo", "tabular_generate_dd_report");
 
     /**
      * 点名拒绝的内置工具（设计 §4.2「W2 再评估」与「永不」两行）。前缀族见 {@link #DENIED_PREFIXES}。

@@ -23,7 +23,13 @@ export default {
     "office_ppt_table_set_style": "Format tabel slide",
     "office_ppt_read_notes": "Baca catatan pembicara",
     "office_ppt_write_notes": "Tulis catatan pembicara",
-    "office_audit_structure": "Periksa struktur dokumen"
+    "office_audit_structure": "Periksa struktur dokumen",
+    "tabular_list_tables": "Daftar tabel tinjauan",
+    "tabular_query_table": "Kueri tabel tinjauan",
+    "tabular_batch_preview": "Pratinjau edit massal",
+    "tabular_batch_apply": "Terapkan edit massal",
+    "tabular_batch_undo": "Urungkan edit massal",
+    "tabular_generate_dd_report": "Buat laporan DD Word"
 },
   notApplied: {
     title: "Perubahan ini tidak diterapkan",

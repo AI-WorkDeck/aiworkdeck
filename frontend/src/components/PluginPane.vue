@@ -799,10 +799,15 @@ export default {
           error: { code: 'experimental_not_allowed', message: L('实验方法仅对本机开发安装的插件开放：', 'Experimental methods are only available to locally dev-installed plugins: ') + method }
         }
       }
-      if (/^(docs|extract)\./.test(method) || method === 'ai.status' || method === 'ai.signIn') {
+      if (/^(docs|extract|tabular)\./.test(method) || method === 'ai.status' || method === 'ai.signIn') {
         const bridge = this.docsBridge()
         const handled = bridge && await bridge.request(method, params)
-        if (handled) return handled
+        if (handled) {
+          if (method === 'tabular.ddReport' && handled.ok) {
+            try { uni.$emit('awd:files-refresh') } catch (_) {}
+          }
+          return handled
+        }
       }
       switch (method) {
         case 'ui.openWorkspace': {

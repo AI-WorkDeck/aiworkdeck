@@ -2924,6 +2924,19 @@ export default {
       openFileCheckTab: (table) => this.openFileCheckTab(table),
       // AI 回答里的团队知识库引用 [[笔记名]]（A3，dev-board#1998）：点开就在知识库标签里打开那篇笔记
       openVaultNote: (target) => this.openVaultLinkFromChat(target, resolveVaultLink),
+      // AI 回答里的表格审阅格级引用 [[cell:tableId:fileId:colId|...]]（dev-board#2557）：打开表格审阅并定位到精确行列与出处栏
+      openTabularCell: (payload) => {
+        if (!payload || !payload.fileId || !payload.colId) return
+        if (this.isChatMode) this.chatCanvasOpen = true
+        this.openPluginTab('tabular-review')
+        this.$nextTick(() => uni.$emit('awd:plugin-sidebar-command', {
+          pluginId: 'tabular-review',
+          command: 'focus-cell',
+          tableId: String(payload.tableId || ''),
+          fileId: String(payload.fileId),
+          colId: String(payload.colId)
+        }))
+      },
       // 团队知识库编辑器登记进 _plainTextRefs.vault：切项目 / 退出登录 / 退出应用的 flushDirtyEditors 一并落盘
       registerVaultEditor: (inst) => this.registerVaultEditor(inst),
       // 设置里改知识库位置前先存打开的笔记（同 dev-board#576 切身份先落盘）

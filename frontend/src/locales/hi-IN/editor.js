@@ -23,7 +23,13 @@ export default {
     "office_ppt_table_set_style": "स्लाइड तालिका फ़ॉर्मैट करें",
     "office_ppt_read_notes": "वक्ता नोट्स पढ़ें",
     "office_ppt_write_notes": "वक्ता नोट्स लिखें",
-    "office_audit_structure": "दस्तावेज़ संरचना की जाँच करें"
+    "office_audit_structure": "दस्तावेज़ संरचना की जाँच करें",
+    "tabular_list_tables": "समीक्षा तालिकाएँ सूचीबद्ध करें",
+    "tabular_query_table": "समीक्षा तालिका क्वेरी करें",
+    "tabular_batch_preview": "बैच संपादन पूर्वावलोकन",
+    "tabular_batch_apply": "बैच संपादन लागू करें",
+    "tabular_batch_undo": "बैच संपादन पूर्ववत करें",
+    "tabular_generate_dd_report": "Word DD रिपोर्ट बनाएँ"
 },
   notApplied: {
     title: "यह बदलाव लागू नहीं हुआ",
