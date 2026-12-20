@@ -540,6 +540,7 @@ class AssignmentSlice2Test {
         int seq = 0;
 
         @Override public void ensurePaidAccess(Long userId) {}
+        @Override public boolean platformChannel() { return true; }
         @Override public String issue(AssistantAssignmentRun run, AssistantAssignment assignment) {
             return "conv-run-" + (++seq);
         }
