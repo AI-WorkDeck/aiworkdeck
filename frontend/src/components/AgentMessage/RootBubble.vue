@@ -520,7 +520,7 @@ function isApprovalPending(art) {
   box-sizing: border-box;
   word-wrap: break-word;
   overflow-wrap: break-word;
-  margin-bottom: 14px; /* Compact spacing between bubbles */
+  margin-bottom: 0; /* Outer .message-row owns row spacing; avoiding double bottom margin prevents premature scroll clipping (Round-4 Bug #2) */
   user-select: text;
   -webkit-user-select: text;
 }
@@ -577,12 +577,13 @@ function isApprovalPending(art) {
   letter-spacing: 0.3px;
 }
 
-.bubble-error-notice { margin-bottom: 14px; }
+.bubble-error-notice { margin-top: 8px; margin-bottom: 0; }
 .stop-notice {
   font-size: var(--awd-panel-fs);
   color: var(--awd-text-2);
   padding: 2px 4px 0;
-  margin-bottom: 14px;
+  margin-top: 8px;
+  margin-bottom: 0;
 }
 
 .main-content {

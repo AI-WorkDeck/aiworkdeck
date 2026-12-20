@@ -160,8 +160,8 @@ test('list: empty state, then rows with trigger, last run and month spend', asyn
   assert.equal(first.querySelector('.as-instruction').textContent.trim(), '对方每发来新文件，先出摘要和风险清单')
   assert.ok(first.querySelector('.as-text').compareDocumentPosition(first.querySelector('.as-instruction')) & 4)
   assert.ok(first.querySelector('.as-instruction').compareDocumentPosition(first.querySelector('.as-meta')) & 4)
-  assert.ok(lines[0].includes('启用中') && lines[0].includes('新文件进入本项目时') && lines[0].includes('还没运行过') && lines[0].includes('本月运行 $0.12 / $5.00'), lines[0])   // 本月运行 … starts its own line (X1)
-  assert.equal(f.host.querySelector('.as-row .as-meta-cost').textContent.trim(), '本月运行 $0.12 / $5.00')
+  assert.ok(lines[0].includes('启用中') && lines[0].includes('新文件进入本项目时') && lines[0].includes('还没运行过') && lines[0].includes('本月已花 $0.12 / 上限 $5.00'), lines[0])
+  assert.equal(f.host.querySelector('.as-row .as-meta-cost').textContent.trim(), '本月已花 $0.12 / 上限 $5.00')
   assert.ok(lines[1].includes('已暂停：本月上限已到') && lines[1].includes('每周一 09:00') && lines[1].includes('上次没有完成'), lines[1])
   assert.ok(f.host.querySelectorAll('.as-row')[1].querySelector('.is-failed'))
 })
@@ -320,7 +320,7 @@ test('list: every paused reason the backend sends has its own words', async t =>
 test('list: a month whose spend cannot be worked out shows no figure', async t => {
   const f = mount(t, Panel(panelDeps({ listAssignments: async () => [row({ spentMonth: { cents: null, currency: 'USD', unknown: true } })], updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
   await tick()
-  assert.ok(f.host.textContent.includes('本月运行费用结算中 / 上限 $5.00'), f.host.textContent)
+  assert.ok(f.host.textContent.includes('本月花费结算中 / 上限 $5.00'), f.host.textContent)
 })
 
 test('NOT_BILLED: the entry says 不经 AWD 计费 (no amount, not 结算中); a month of only such runs reads $0.00 / cap with no cap chip', async t => {
@@ -334,7 +334,7 @@ test('NOT_BILLED: the entry says 不经 AWD 计费 (no amount, not 结算中); a
 
   const list = mount(t, Panel(panelDeps({ listAssignments: async () => [row({ capCents: 500, spentMonth: { cents: 0, currency: 'USD', pending: false, estimate: false } })], updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
   await tick()
-  assert.ok(list.host.textContent.includes('本月运行 $0.00 / $5.00'), list.host.textContent)
+  assert.ok(list.host.textContent.includes('本月已花 $0.00 / 上限 $5.00'), list.host.textContent)
   assert.equal(list.host.querySelector('.as-chip').textContent.trim(), '启用中')
 })
 
@@ -342,7 +342,7 @@ test('unconfirmed runs: the cost line says how many are counted at an estimate',
   const f = mount(t, Panel(panelDeps({ listAssignments: async () => [row({ spentMonth: { cents: 120, currency: 'USD', pending: false, estimate: true, unconfirmedRuns: 2 } })], updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
   await tick()
   const meta = f.host.querySelector('.as-meta-cost').textContent.replace(/\s+/g, '')
-  assert.ok(meta.includes('本月运行约$1.20/$5.00含2次未确认的运行，暂按估算计'), meta)
+  assert.ok(meta.includes('本月约已花$1.20/上限$5.00含2次未确认的运行，暂按估算计'), meta)
 })
 
 test('a cap pause that rests on unconfirmed runs says so once, with how it resumes', async t => {
@@ -460,7 +460,7 @@ test('entry detail: one quiet line under 接受 / 忽略 says neither changes th
   await tick()
   assert.deepEqual([...f.host.querySelectorAll('.aed-footer button')].map(b => b.textContent.trim()), ['接受', '忽略'])
   const note = f.host.querySelector('.aed-decision-note').textContent.trim()
-  assert.ok(note.includes('接受') && note.includes('忽略') && note.includes('原文件不会被改动'), note)
+  assert.ok(note.includes('原文件未改动') && note.includes('AI 助手文件/交办'), note)
   const failed = baseEntry({ status: 'FAILED', did: null, needs: null, outputFile: null, failure: { code: 'TIMEOUT', message: '运行超时。' }, canRetry: true })
   const g = mount(t, Detail(entryDeps({ getAssignmentEntry: async () => failed, decideAssignmentEntry: async () => ({}), retryAssignmentEntry: async () => ({}) }, fakeUni())), { notice })
   await tick()
@@ -550,9 +550,9 @@ test('list: Tab and Shift+Tab cycle through the list controls', async t => {
   t.after(() => outside.remove())
   const f = mount(t, Panel(panelDeps({ listAssignments: async () => [row(), row({ id: 6, title: '每周进展' })], updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
   await tick()
-  // header (返回对话, 关闭) + each row (暂停, 编辑, 删除)
+  // header (返回对话) + each row (暂停, 编辑, 删除)
   const controls = [...f.host.querySelectorAll('button')]
-  assert.equal(controls.length, 8)
+  assert.equal(controls.length, 7)
   assert.ok(document.activeElement.classList.contains('as-panel'))
   const tab = shiftKey => { const e = new window.KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true }); window.dispatchEvent(e); return e }
   const first = tab(false)
@@ -608,7 +608,7 @@ test('list: two lines per row with · separator between trigger and last-run, st
     const lines = [...li.querySelectorAll('.as-meta')]
     assert.equal(lines.length, 2, li.innerHTML)
     assert.ok(lines[0].classList.contains('as-meta-run') && lines[1].classList.contains('as-meta-cost'))
-    assert.ok(lines[1].textContent.includes('本月运行'), lines[1].textContent)
+    assert.ok(lines[1].textContent.includes('本月已花') || lines[1].textContent.includes('本月约已花'), lines[1].textContent)
     assert.ok(lines[0].querySelector('.as-sep'), 'trigger and last-run have a · separator: ' + li.textContent)
   }
   const paused = f.host.querySelectorAll('.as-row')[1].querySelector('.as-meta-run')

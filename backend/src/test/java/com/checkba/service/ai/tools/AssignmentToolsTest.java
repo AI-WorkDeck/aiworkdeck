@@ -202,4 +202,15 @@ class AssignmentToolsTest {
         assertTrue(enSentence.endsWith("You can pause, edit or delete it in the standing instructions list above."), enSentence);
         assertFalse(enSentence.matches("(?s).*[\"'“”‘’「」『』].*"), enSentence);
     }
+
+    @Test
+    void toolDescriptionForbidsInventingClientSide() throws Exception {
+        var method = AssignmentTools.class.getMethod("create_assignment",
+                String.class, String.class, String.class, String.class, Integer.class, String.class,
+                Long.class, String.class, Long.class);
+        dev.langchain4j.agent.tool.Tool toolAnn = method.getAnnotation(dev.langchain4j.agent.tool.Tool.class);
+        assertNotNull(toolAnn);
+        String desc = String.join(" ", toolAnn.value());
+        assertTrue(desc.contains("不要替用户编造未说明的代理立场"), desc);
+    }
 }

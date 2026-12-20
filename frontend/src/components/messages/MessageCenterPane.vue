@@ -46,7 +46,7 @@
         <article v-else-if="selectedNotice" ref="noticeDetail" class="notice-detail" @scroll="onNoticeDetailScroll">
           <button class="notice-back" @click="selection = ''">{{ $t('messageCenter.back') }}</button>
           <div v-if="selectedNotice.sourceId === 'assignment'" class="notice-paper is-assignment">
-            <AssignmentEntryDetail :notice="selectedNotice" :opening="opening" :can-open-assignments="!!openAssignments" @open-file="openNotice" @open-assignments="openAssignments && openAssignments($event)" @decided="onAssignmentDecided(selectedNotice, $event)" />
+            <AssignmentEntryDetail :notice="selectedNotice" :opening="opening" :can-open-assignments="!!openAssignments" @open-file="openNotice" @open-assignments="openAssignments && openAssignments($event)" @decided="onAssignmentDecided(selectedNotice, $event)" @loaded="onAssignmentEntryLoaded" />
             <p v-if="noticeError" class="center-error" role="alert"><span>{{ noticeError }}</span><button v-if="noticeNeedsProject && openProjects" @click="openProjects()">{{ $t('messageCenter.openProjects') }}</button></p>
           </div>
           <div v-else class="notice-paper">
@@ -63,6 +63,20 @@
             </footer>
           </div>
         </article>
+        <div v-else-if="settledNotice" class="center-placeholder center-settled" role="status">
+          <div class="placeholder-icon" :class="{ 'is-accepted': settledNotice.decision === 'ACCEPTED' }">
+            <svg v-if="settledNotice.decision === 'ACCEPTED'" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7" /></svg>
+            <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 6l8 6 8-6" /></svg>
+          </div>
+          <h3>{{ $t(settledNotice.decision === 'ACCEPTED' ? 'assignments.entry.accepted' : 'assignments.entry.ignored') }}</h3>
+          <p v-if="settledNotice.decision === 'ACCEPTED'">{{ $t('assignments.entry.acceptedCue') }}</p>
+          <p v-else-if="settledNotice.title">{{ settledNotice.title }}</p>
+          <div class="settled-actions">
+            <button v-if="settledNotice.decision === 'IGNORED'" type="button" :disabled="settledNotice.undoing" @click="undoSettledNotice">{{ $t('assignments.entry.undoIgnore') }}</button>
+            <button type="button" @click="viewAllNotifications(settledNotice.id)">{{ $t('messageCenter.viewAllNotices') }}</button>
+          </div>
+          <p v-if="settledNotice.error" class="center-error" role="alert"><span>{{ settledNotice.error }}</span></p>
+        </div>
         <div v-else class="center-placeholder"><div class="placeholder-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 6l8 6 8-6" /></svg></div><h3>{{ $t('messageCenter.choose') }}</h3></div>
         <form v-if="invite && selectedConversation && invite.key === selection" class="invite-result" :aria-label="$t('messageCenter.inviteTitle')">
           <strong>{{ $t('messageCenter.inviteTitle') }}</strong>
@@ -101,7 +115,7 @@ const historyState = () => ({ messages: [], pending: [], draft: '', failures: {}
 export default {
   components: { MessageConversationPane, AssignmentEntryDetail },
   props: { activeFileIds: { type: Array, default: () => [] }, currentProjectId: { type: [String, Number], default: null }, initialConversationId: { type: String, default: '' }, initialNoticeId: { type: String, default: '' }, openAssignments: { type: Function, default: null }, startWhereNeeded: { type: Boolean, default: false }, openTarget: { type: Function, required: true }, inviteProject: { type: Function, default: null }, openProjects: { type: Function, default: null }, accountLinked: { type: Boolean, default: false }, viewState: { type: Object, default: null } },
-  data: () => ({ category: 'conversations', selection: '', search: '', projectKey: '', projects: [], conversations: [], notifications: [], counts: {}, agents: [], projectReason: '', unavailableSources: [], histories: {}, selfId: null, loading: false, error: '', accountRequired: false, hasMore: false, identityLoaded: false, imUnavailable: false, form: '', formType: 'DIRECT', formValue: '', creating: false, noticeError: '', noticeNeedsProject: false, cloudQuiet: false, opening: false, invite: null, epoch: 0, listSerial: 0, handledNotice: '', handledConversation: '', detailScrollTop: 0 }),
+  data: () => ({ category: 'conversations', selection: '', search: '', projectKey: '', projects: [], conversations: [], notifications: [], counts: {}, agents: [], projectReason: '', unavailableSources: [], histories: {}, selfId: null, loading: false, error: '', accountRequired: false, hasMore: false, identityLoaded: false, imUnavailable: false, form: '', formType: 'DIRECT', formValue: '', creating: false, noticeError: '', noticeNeedsProject: false, cloudQuiet: false, opening: false, invite: null, epoch: 0, listSerial: 0, handledNotice: '', handledConversation: '', detailScrollTop: 0, settledNotice: null }),
   computed: {
     // C17-4: a client (access code, no AI WorkDeck account) whose IM calls are refused gets neither the
     // connect-account hint nor the account-only actions (项目群 / 新建会话 / 邀请码加入); their matter chat still lists.
@@ -157,6 +171,7 @@ export default {
       if (!saved || saved.identity !== messageCenterIdentity() || saved.projectId !== String(this.currentProjectId ?? '')) return
       this._restored = true
       Object.assign(this, { category: saved.category, projectKey: saved.projectKey, search: saved.search, selection: saved.selection, handledNotice: saved.handledNotice, handledConversation: saved.handledConversation, detailScrollTop: Number(saved.detailScrollTop) || 0 })
+      this._pendingScrollRestore = this.detailScrollTop > 0
       if (this.detailScrollTop > 0) this.$nextTick(() => this.restoreDetailScroll())
     },
     onNoticeDetailScroll(event) {
@@ -169,8 +184,15 @@ export default {
       const el = this.$refs && this.$refs.noticeDetail
       if (el) el.scrollTop = top
     },
-    viewAllNotifications() {
-      const keep = this.selection
+    // PR #2451 SF-1: AssignmentEntryDetail loads asynchronously; re-apply restored scrollTop once it renders.
+    onAssignmentEntryLoaded() {
+      if (!this._pendingScrollRestore) return
+      this._pendingScrollRestore = false
+      this.$nextTick(() => this.restoreDetailScroll())
+    },
+    viewAllNotifications(focusId) {
+      const keep = (typeof focusId === 'string' && focusId) || this.selection || this.settledNotice?.id || ''
+      this.settledNotice = null
       this.category = 'notifications'
       this.selection = keep
       this.invite = null
@@ -234,10 +256,10 @@ export default {
       if (scopes.status === 'fulfilled') { this.agents = scopes.value.agents || []; this.projectReason = scopes.value.projectReason || ''; this.conversations = this.conversations.map(row => this.withProjectContext(row)) }
       else this.projectReason = scopes.reason?.message || this.$t('messageCenter.serviceFailed')
     },
-    changeProject() { this.selection = ''; this.invite = null; this.refresh() },
-    changeCategory(category) { this.category = category; this.selection = ''; this.detailScrollTop = 0; this.invite = null; this.noticeError = ''; this.noticeNeedsProject = false },
+    changeProject() { this.selection = ''; this.settledNotice = null; this.invite = null; this.refresh() },
+    changeCategory(category) { this.category = category; this.selection = ''; this.settledNotice = null; this.detailScrollTop = 0; this._pendingScrollRestore = false; this.invite = null; this.noticeError = ''; this.noticeNeedsProject = false },
     async selectItem(item) {
-      this.selection = this.itemKey(item); this.detailScrollTop = 0; this.invite = null; this.noticeError = ''; this.noticeNeedsProject = false
+      this.selection = this.itemKey(item); this.settledNotice = null; this.detailScrollTop = 0; this._pendingScrollRestore = false; this.invite = null; this.noticeError = ''; this.noticeNeedsProject = false
       if (this.category !== 'conversations') { await this.markNoticeRead(item); return }
       const ticket = this.ticket(), state = this.state(item)
       this.loadMessages(item)
@@ -354,8 +376,61 @@ export default {
       finally { draft.busy = false }
     },
     async copyInvite() { const result = this.invite?.result; if (!result) return; try { await navigator.clipboard.writeText(result.code); result.copied = true } catch (_) { /* The code stays selectable for manual copying. */ } },
-    // dev-board#2509: accept / ignore / retry on a standing-instruction entry settles the pending item at once
-    onAssignmentDecided(notice, { decision } = {}) { if (notice.actionState === 'pending') { notice.actionState = decision === 'ACCEPTED' ? 'done' : 'cancelled'; this.counts.pending = Math.max(0, (this.counts.pending || 0) - 1) } },
+    // dev-board#2509 / Round-4 Bug #7: accept / ignore / undo on a standing-instruction entry settles or reopens immediately
+    onAssignmentDecided(notice, { decision } = {}) {
+      if (decision === 'PENDING') {
+        if (notice.actionState !== 'pending') {
+          notice.actionState = 'pending'
+          this.counts.pending = (this.counts.pending || 0) + 1
+        }
+        this.settledNotice = null
+        return
+      }
+      if (notice.actionState === 'pending') {
+        notice.actionState = decision === 'ACCEPTED' ? 'done' : 'cancelled'
+        this.counts.pending = Math.max(0, (this.counts.pending || 0) - 1)
+      }
+      if (this.category === 'pending' && this.selection === notice.id) {
+        const remaining = this.items.filter(row => row.id !== notice.id)
+        if (!remaining.length) {
+          this.selection = ''
+          this.detailScrollTop = 0
+          this.settledNotice = {
+            id: notice.id,
+            title: notice.title || '',
+            decision: decision === 'ACCEPTED' ? 'ACCEPTED' : 'IGNORED',
+            recordId: notice?.target?.recordId || (/(?:^|:)assignment:(\d+)$/.exec(String(notice.id || ''))?.[1] || ''),
+            notice,
+            undoing: false,
+            error: '',
+          }
+        }
+      }
+    },
+    async undoSettledNotice() {
+      const settled = this.settledNotice
+      if (!settled || settled.undoing || !settled.recordId) return
+      settled.undoing = true
+      settled.error = ''
+      try {
+        const { decideAssignmentEntry } = await import('@/services/assignments.js')
+        await decideAssignmentEntry(settled.recordId, 'PENDING')
+        if (!this._alive || this.settledNotice !== settled) return
+        if (settled.notice && settled.notice.actionState !== 'pending') {
+          settled.notice.actionState = 'pending'
+          this.counts.pending = (this.counts.pending || 0) + 1
+        }
+        this.settledNotice = null
+        this.category = 'pending'
+        this.selection = settled.id
+        uni.$emit('awd:message-center-changed')
+      } catch (error) {
+        if (this._alive && this.settledNotice === settled) {
+          settled.undoing = false
+          settled.error = error?.message || this.$t('assignments.actionFailed')
+        }
+      }
+    },
     isNoticeRead(notice) { return typeof notice.read === 'boolean' ? notice.read : !!notice.readAt },
     async markNoticeRead(notice) { if (this.isNoticeRead(notice)) return; const ticket = this.ticket(); try { await messageCenterRequest('read', { id: notice.id }); if (this.valid(ticket)) { notice.read = true; this.counts.unreadNotifications = Math.max(0, (this.counts.unreadNotifications || 0) - 1); uni.$emit('awd:message-center-changed') } } catch (error) { if (this.valid(ticket)) this.noticeError = error.message } },
     async openNotice() {
@@ -428,6 +503,8 @@ export default {
 .placeholder-icon svg { width: 28px; height: 28px; }
 .center-placeholder h3 { font-size: 16px; font-weight: 500; margin: 0; color: var(--awd-text); }
 .center-placeholder p { font-size: 12px; max-width: 260px; line-height: 1.8; margin: 10px 0 0; }
+.center-settled .placeholder-icon.is-accepted { background: var(--awd-accent-soft); border-color: var(--awd-accent); color: var(--awd-accent-text); }
+.settled-actions { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .center-empty { padding: 32px 12px; text-align: center; color: var(--awd-text-2); font-size: 12px; line-height: 1.7; }
 .center-empty svg { width: 28px; height: 28px; color: var(--awd-text-3); }
 .center-hint { font-size: 11px; color: var(--awd-text-2); line-height: 1.8; overflow-wrap: anywhere; margin: 0; padding: 4px 8px; }

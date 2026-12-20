@@ -21,7 +21,7 @@ test('bookmark indicators are turned off together with text boundaries', async (
 
 test('the page is fitted to the pane once the document has loaded', () => {
   const editor = read('../../src/components/LibreOfficeEditor.vue')
-  assert.match(editor, /if \(!this\.docLoadFailed\) await this\.prepareInitialChrome\(\)\s*\n[^\n]*\n\s*if \(!this\.docLoadFailed && typeof this\.fitPaneWidth === 'function'\) this\.fitPaneWidth\(300\)/)
+  assert.match(editor, /if \(!this\.docLoadFailed\) await this\.prepareInitialChrome\(\)[\s\S]{0,260}await this\.fitInitialPaneWidth\(seq\)/)
 })
 
 test('the English review ball is labelled, not a bare "R"', () => {

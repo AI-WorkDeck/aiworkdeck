@@ -753,7 +753,9 @@ public class ProjectRepoService {
                     } finally { index.unlock(); }
                     head = command.commit().setMessage(com.checkba.service.LangText.of("初始版本", "Initial version")
                                     + "\n\nX-AWD-Kind: session\n" + OBJECT_FORMAT_TRAILER)
-                            .setAuthor(authorName, authorEmail).setAllowEmpty(true).call().getName();
+                            .setAuthor(authorName, authorEmail)
+                            .setCommitter(authorName, authorEmail)
+                            .setAllowEmpty(true).call().getName();
                 }
             }
             Files.delete(marker);

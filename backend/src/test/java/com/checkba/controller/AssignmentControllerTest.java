@@ -154,4 +154,28 @@ class AssignmentControllerTest {
         verify(runs).updateDecision(11L, AssistantAssignmentRun.IGNORED);
         assertThrows(IllegalArgumentException.class, () -> controller.decide(11L, Map.of("decision", "MAYBE"), "owner"));
     }
+
+    @Test
+    void ownerCanReopenIgnoredEntryToPendingAndAnotherUserIsRefused() {
+        r.setStatus(AssistantAssignmentRun.SUCCEEDED);
+        r.setDecision(AssistantAssignmentRun.IGNORED);
+        controller.decide(11L, Map.of("decision", "PENDING"), "owner");
+        verify(runs).updateDecision(11L, AssistantAssignmentRun.PENDING);
+
+        // Idempotent when already PENDING
+        r.setDecision(AssistantAssignmentRun.PENDING);
+        controller.decide(11L, Map.of("decision", "PENDING"), "owner");
+        verify(runs, times(2)).updateDecision(11L, AssistantAssignmentRun.PENDING);
+
+        // ACCEPTED entries cannot be reverted via PENDING
+        r.setDecision(AssistantAssignmentRun.ACCEPTED);
+        assertThrows(IllegalArgumentException.class, () -> controller.decide(11L, Map.of("decision", "PENDING"), "owner"));
+
+        // Non-owner / client / signed-out cannot reopen
+        r.setDecision(AssistantAssignmentRun.IGNORED);
+        assertThrows(IllegalArgumentException.class, () -> controller.decide(11L, Map.of("decision", "PENDING"), "other"));
+        assertThrows(IllegalArgumentException.class, () -> controller.decide(11L, Map.of("decision", "PENDING"), "client"));
+        assertThrows(com.checkba.exception.UnauthorizedException.class,
+                () -> controller.decide(11L, Map.of("decision", "PENDING"), null));
+    }
 }

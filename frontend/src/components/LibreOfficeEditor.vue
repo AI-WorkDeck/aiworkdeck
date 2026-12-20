@@ -1215,6 +1215,29 @@ export default {
         this._transportSend({ __lo: 'lo-relay', type: 'set-theme', theme, tokens: activeSkinTokens(theme) })
       } catch (e) { /* 通道没起来：ready 时还会补发一次 */ }
     },
+    // Round-4 Bug #5: 首屏打开 .docx 时在揭开遮罩（ready = true）之前先做一次有界限的页宽适配，
+    // 避免画布先以 100% 裁掉每行右端闪 1–2 秒再跳缩到 77%–79%。非 Writer（Calc / Impress）无页宽适配。
+    async fitInitialPaneWidth(seq, timeoutMs = 1200) {
+      if (this.docLoadFailed || !this.executor || this.docKind !== 'writer') return false
+      const executor = this.executor
+      let timer = null
+      try {
+        // 等一拍让 set_chrome 隐藏引擎原生菜单后的视口尺寸落定，再算页宽
+        await new Promise(resolve => { timer = setTimeout(resolve, 60) })
+        if (seq !== this._docLoadSeq || executor !== this.executor) return false
+        const res = await Promise.race([
+          executor.executeCommand('set_zoom', { fit: 'width' }),
+          new Promise(resolve => { timer = setTimeout(() => resolve(null), timeoutMs) }),
+        ])
+        if (seq !== this._docLoadSeq || executor !== this.executor) return false
+        if (res && res.success) {
+          this.uiRefreshKey++
+          return true
+        }
+      } catch (e) { /* 适配失败不阻断文档显示 */ }
+      finally { clearTimeout(timer) }
+      return false
+    },
     // 分屏开合后窗格宽度变了：把页面按新宽度收进来（只缩不放，上限是用户自己定的
     // 缩放，见 office_thread set_zoom{fit}）。webview 里的 Qt 画布要晚一拍才跟上
     // 新尺寸，等布局停稳再算；连着开合只算最后一次。宿主在 splitMode 切换时调用。
@@ -2302,9 +2325,11 @@ export default {
         }
       }
       if (!this.docLoadFailed) await this.prepareInitialChrome()
-      // D12：首屏就把整页收进窗格（只缩不放），不在 100% 下把正文右边截掉
-      if (!this.docLoadFailed && typeof this.fitPaneWidth === 'function') this.fitPaneWidth(300)
+      // D12 / Round-4 Bug #5：在揭开画布（ready = true）之前先完成首屏页宽适配，消除 100% 右裁闪跳
+      const initialFitted = (!this.docLoadFailed && typeof this.fitInitialPaneWidth === 'function')
+        ? await this.fitInitialPaneWidth(seq) : false
       if (seq !== this._docLoadSeq) return
+      if (!initialFitted && !this.docLoadFailed && typeof this.fitPaneWidth === 'function') this.fitPaneWidth(300)
       this.bootPct = 100
       clearInterval(this._bootTimer)
       this.ready = true

@@ -59,15 +59,18 @@ class JGitFastEnvironmentTest {
         FileBasedConfig sysCfg = reader.openSystemConfig(null, spyFs);
         assertNull(sysCfg.getFile(), "system config must be an empty in-memory no-op config");
         assertFalse(sysCfg.isOutdated());
+        sysCfg.save();
         assertFalse(discoveredGit.get(), "opening system config must never touch FS.getGitSystemConfig or discoverGitExe");
 
         FileBasedConfig jgitCfg = reader.openJGitConfig(null, spyFs);
         assertNull(jgitCfg.getFile(), "jgit config must be an empty in-memory no-op config");
         assertFalse(jgitCfg.isOutdated());
+        jgitCfg.save();
 
         FileBasedConfig userCfg = reader.openUserConfig(null, spyFs);
         assertNull(userCfg.getFile(), "user config must be an in-memory no-op config so personal ~/.gitconfig cannot break or stall internal repos");
         assertFalse(userCfg.isOutdated());
+        userCfg.save();
         StoredConfig liveUserCfg = reader.getUserConfig();
         assertEquals(2_000_000_000L,
                 liveUserCfg.getTimeUnit("filesystem", "any-store", "timestampResolution", -1L, TimeUnit.NANOSECONDS),

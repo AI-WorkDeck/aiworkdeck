@@ -27,6 +27,7 @@
         <component :is="'button'" v-if="entry.outputFile" type="button" class="aed-file" :disabled="opening" :title="entry.outputFile.name" @click="$emit('open-file')">
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path v-for="(d, i) in docIcon" :key="i" :d="d" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
           <span class="aed-file-name">{{ entry.outputFile.name }}</span>
+          <span class="aed-file-open">{{ $t('assignments.entry.openDraft') }}<span class="aed-file-chevron" aria-hidden="true">›</span></span>
         </component>
         <p v-if="entry.needs" class="aed-body aed-needs">{{ entry.needs }}</p>
       </template>
@@ -53,6 +54,10 @@
         <span class="aed-settled-check" aria-hidden="true">✓</span>
         <span>{{ $t('assignments.entry.acceptedCue') }}</span>
       </p>
+      <div v-else-if="entry.decision === 'IGNORED' && !retried" class="aed-settled-cue is-ignored" role="status">
+        <span>{{ $t('assignments.entry.ignored') }}</span>
+        <component :is="'button'" type="button" class="aed-undo-btn" :disabled="busy" @click="run('undo')">{{ $t('assignments.entry.undoIgnore') }}</component>
+      </div>
       <p v-if="actionError" class="aed-error" role="alert"><span>{{ actionError }}</span></p>
     </template>
   </div>
@@ -88,7 +93,7 @@ export default {
     opening: { type: Boolean, default: false },
     canOpenAssignments: { type: Boolean, default: false },
   },
-  emits: ['open-file', 'open-assignments', 'decided'],
+  emits: ['open-file', 'open-assignments', 'decided', 'loaded'],
   data: () => ({ entry: null, loading: false, loadError: '', busy: false, actionError: '', retried: false, remarksOpen: false }),
   computed: {
     docIcon() { return ICONS.doc },
@@ -169,6 +174,7 @@ export default {
         if (serial !== this._serial) return
         this.entry = entry && typeof entry === 'object' ? entry : null
         if (!this.entry) this.loadError = this.$t('assignments.entry.loadFailed')
+        else this.$nextTick(() => { if (this._alive && serial === this._serial) this.$emit('loaded') })
       } catch (error) {
         if (serial === this._serial) this.loadError = errorText(error, this.$t('assignments.entry.loadFailed'))
       } finally {
@@ -182,7 +188,7 @@ export default {
       if (key === 'list') { this.$emit('open-assignments', entry.projectId ?? (this.notice.target && this.notice.target.projectId)); return }
       this.busy = true; this.actionError = ''
       const before = entry.decision
-      const decision = key === 'accept' ? 'ACCEPTED' : 'IGNORED'
+      const decision = key === 'accept' ? 'ACCEPTED' : key === 'undo' ? 'PENDING' : 'IGNORED'
       // The new state shows at once; it is put back if the server says no.
       if (key === 'retry') this.retried = true
       else entry.decision = decision
@@ -225,13 +231,15 @@ export default {
 .aed-note { margin: 8px 0 0; font-size: 12px; line-height: 1.6; color: var(--awd-text-2); }
 .aed-decision-note { color: var(--awd-text-3); }
 .aed-status { margin: 16px 0 0; font-size: 12px; color: var(--awd-text-2); }
-.aed-file { display: flex; align-items: flex-start; gap: 8px; width: 100%; margin: 12px 0 0; padding: 8px 12px; box-sizing: border-box; border: 1px solid var(--awd-border-subtle); border-radius: var(--awd-radius-md, 6px); background: var(--awd-bg); color: var(--awd-accent-text); font: inherit; font-size: 13px; text-align: start; cursor: pointer; }
+.aed-file { display: flex; align-items: center; gap: 8px; width: 100%; margin: 12px 0 0; padding: 9px 12px; box-sizing: border-box; border: 1px solid var(--awd-border); border-radius: var(--awd-radius-md, 6px); background: var(--awd-bg); color: var(--awd-accent-text); font: inherit; font-size: 13px; text-align: start; cursor: pointer; transition: background-color 0.15s ease, border-color 0.15s ease; }
 .aed-file::after { border: 0; }
-.aed-file:hover { background: var(--awd-surface-2); border-color: var(--awd-border); }
+.aed-file:hover { background: var(--awd-accent-wash); border-color: var(--awd-accent); }
 .aed-file:disabled { cursor: default; opacity: .6; }
-.aed-file svg { width: 16px; height: 16px; flex: none; margin-top: 2px; }
+.aed-file svg { width: 16px; height: 16px; flex: none; }
 .aed-file-name { min-width: 0; flex: 1; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.aed-remarks { margin: 12px 0 0; padding: 2px 0 2px 12px; border-inline-start: 2px solid var(--awd-border); background: transparent; border-radius: 0; }
+.aed-file-open { flex: none; display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-weight: 500; color: var(--awd-accent-text); white-space: nowrap; }
+.aed-file-chevron { font-size: 14px; line-height: 1; }
+.aed-remarks { margin: 12px 0 0; padding-block: 2px; padding-inline-start: 12px; padding-inline-end: 0; border-inline-start: 2px solid var(--awd-border); background: transparent; border-radius: 0; }
 .aed-remarks-label { margin: 0; font-size: 12px; font-weight: 500; color: var(--awd-text-2); }
 .aed-remarks-text { margin: 3px 0 0; font-size: 13px; line-height: 1.6; color: var(--awd-text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 .aed-remarks-text.is-clamped { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -241,8 +249,14 @@ export default {
 .aed-meta { margin: 12px 0 0; font-size: 11px; line-height: 1.6; color: var(--awd-text-3); overflow-wrap: anywhere; }
 .aed-actions-wrap { position: sticky; bottom: 0; margin-top: 14px; padding-top: 12px; padding-bottom: 4px; border-top: 1px solid var(--awd-border-subtle); background: var(--awd-surface); }
 .aed-footer { display: flex; gap: 8px; flex-wrap: wrap; margin: 0; padding: 0; }
-.aed-settled-cue { display: flex; align-items: center; gap: 6px; margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--awd-border-subtle); font-size: 12px; line-height: 1.6; color: var(--awd-accent-text); }
+.aed-settled-cue { display: flex; align-items: center; gap: 8px; margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--awd-border-subtle); font-size: 12px; line-height: 1.6; color: var(--awd-accent-text); }
+.aed-settled-cue.is-ignored { color: var(--awd-text-2); }
 .aed-settled-check { font-weight: 700; }
+.aed-undo-btn { margin: 0; padding: 2px 10px; min-height: 26px; border: 1px solid var(--awd-border); border-radius: var(--awd-radius-sm, 4px); background: var(--awd-surface); color: var(--awd-accent-text); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; transition: background-color 0.15s ease, border-color 0.15s ease; }
+.aed-undo-btn::after { border: 0; }
+.aed-undo-btn:hover { background: var(--awd-accent-wash); border-color: var(--awd-accent); }
+.aed-undo-btn:focus-visible { outline: 2px solid var(--awd-accent); outline-offset: 2px; }
+.aed-undo-btn:disabled { cursor: default; opacity: .5; }
 .aed-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 32px; margin: 0; padding: 8px 14px; box-sizing: border-box; border: 1px solid var(--awd-border); border-radius: var(--awd-radius-md, 6px); background: var(--awd-surface); color: var(--awd-text); font: inherit; line-height: 1.5; cursor: pointer; }
 .aed-btn::after { border: 0; }
 .aed-btn:hover { background: var(--awd-surface-2); }

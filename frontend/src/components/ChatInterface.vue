@@ -299,6 +299,14 @@
                   <path d="M12 5v14M5 12h14" />
                 </svg>
              </view>
+             <!-- Round-4 Bug #11: keep history clock icon cleanly in the top icon-actions group (not mixed beside 交办/记忆 text pills) -->
+             <view class="icon-btn" @tap="$emit('toggle-history')" :title="$t('workbench.historyConversations')">
+                <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 7v5l3 2" />
+                </svg>
+                <view v-if="historyBadge" class="conv-dot header-dot" :class="historyBadge"></view>
+             </view>
              <!-- 「⋯」：工作方式、模型、编辑规则、高级设置都收在这里（dev-board#2460 方案 B） -->
              <view class="chat-more-anchor">
                 <component :is="'button'" type="button" class="icon-btn chat-more-btn" :title="$t('chat.moreMenuTitle')" :aria-label="$t('chat.moreMenuTitle')"
@@ -333,24 +341,20 @@
                      :aria-description="assignmentsWaiting && !assignmentsRunning ? assignmentsWaiting : (assignmentsLabel.state || null)"
                      :aria-expanded="assignmentsOpen ? 'true' : 'false'" @click="$emit('toggle-assignments')">{{ assignmentsLabel.text }}<span v-if="assignmentsLabel.state" class="assign-state"> · {{ assignmentsLabel.state }}</span><view v-if="assignmentsRunning || assignmentsWaiting" class="conv-dot header-dot" :class="assignmentsRunning ? 'dot-running' : 'dot-waiting'" aria-hidden="true"></view></component>
              <view class="memory-header-btn" @tap="$emit('open-settings', { nav: 'memory' })">{{ $t('chat.memoryButton') }}</view>
-             <view class="icon-btn" @tap="$emit('toggle-history')" :title="$t('workbench.historyConversations')">
-                <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <circle cx="12" cy="12" r="9" />
-                  <path d="M12 7v5l3 2" />
-                </svg>
-                <view v-if="historyBadge" class="conv-dot header-dot" :class="historyBadge"></view>
-             </view>
           </view>
        </view>
     </view>
 
-    <!-- Round-2 P0: Persistent compact non-blocking running strip for active standing-assignment work (zero silent wait gap) -->
+    <!-- Round-2 P0 / Round-4 Bug #3: compact two-line non-blocking running strip so rule title is never crushed to 新... -->
     <component :is="'button'" v-if="assignmentsAvailable && assignmentActivityBanner" type="button"
       class="assign-activity-strip" role="status" aria-live="polite"
-      :title="assignmentActivityBanner.text" @click="$emit('toggle-assignments')">
-      <span class="assign-activity-dot" :class="assignmentActivityBanner.phase === 'running' ? 'is-running' : 'is-waiting'" aria-hidden="true"></span>
-      <span class="assign-activity-text">{{ assignmentActivityBanner.text }}</span>
-      <span v-if="assignmentActivityBanner.elapsed" class="assign-activity-elapsed">{{ assignmentActivityBanner.elapsed }}</span>
+      :title="assignmentActivityBanner.tooltip" @click="$emit('toggle-assignments')">
+      <span class="assign-activity-row">
+        <span class="assign-activity-dot" :class="assignmentActivityBanner.phase === 'running' ? 'is-running' : 'is-waiting'" aria-hidden="true"></span>
+        <span class="assign-activity-text">{{ assignmentActivityBanner.text }}</span>
+        <span v-if="assignmentActivityBanner.elapsed" class="assign-activity-elapsed">{{ assignmentActivityBanner.elapsed }}</span>
+      </span>
+      <span v-if="assignmentActivityBanner.sub" class="assign-activity-sub">{{ assignmentActivityBanner.sub }}</span>
     </component>
 
     <!-- Thinking, tools and replies stay in chronological order in the transcript.
@@ -1590,12 +1594,26 @@ export default {
     })
     const projectNameEl = ref(null)
     const projectNameOverflow = ref(false)
+    let projectNameObserver = null
     const syncProjectNameOverflow = (ev) => {
       const target = (ev && ev.currentTarget) || projectNameEl.value
       const node = target && (target.$el || target)
       projectNameOverflow.value = !!(node && node.scrollWidth > node.clientWidth + 1)
     }
+    const attachProjectNameObserver = () => {
+      projectNameObserver?.disconnect()
+      projectNameObserver = null
+      const node = projectNameEl.value && (projectNameEl.value.$el || projectNameEl.value)
+      if (!node) return
+      syncProjectNameOverflow()
+      if (typeof ResizeObserver !== 'undefined') {
+        projectNameObserver = new ResizeObserver(() => syncProjectNameOverflow())
+        projectNameObserver.observe(node)
+      }
+    }
     watch(() => props.projectName, () => nextTick(() => syncProjectNameOverflow()))
+    onMounted(() => nextTick(() => attachProjectNameObserver()))
+    onBeforeUnmount(() => { projectNameObserver?.disconnect(); projectNameObserver = null })
 
     // 交办标签（拍摄第一轮）：「交办」/「交办 2」（在办条数）/「交办 · 已暂停」（有交办但都停着；最窄的栏里只剩「交办」，
     // 已暂停仍在描述里）
@@ -1647,8 +1665,9 @@ export default {
           ? t('assignments.activity.runningFile', { file: act.target })
           : t('assignments.activity.runningGeneric', { title: act.title || t('assignments.title') })
       }
-      if (act.title && !text.includes(act.title)) text += ` · ${act.title}`
-      return { phase: act.phase, text, elapsed }
+      const sub = act.title && !text.includes(act.title) ? act.title : ''
+      const tooltip = sub ? `${text} · ${sub}` : text
+      return { phase: act.phase, text, sub, elapsed, tooltip }
     })
     const composerPlaceholder = computed(() => {
       const lead = !isStreaming.value ? t('chat.inputPlaceholder')
@@ -2423,12 +2442,16 @@ export default {
     // （沿用项目版本与右键菜单）；其余三项把一句起头的话填进输入框，律师补完再发。
     const contractReviewWorkflow = computed(() => builtinQuickWorkflows.value.find(w => w.id === 'contract-review') || null)
     const homeTasks = computed(() => {
-      return [
+      const list = [
         { id: 'review', title: t('chat.homeTaskReview'), desc: t('chat.homeTaskReviewDesc'), workflow: contractReviewWorkflow.value },
         { id: 'batch-check', title: t('chat.homeTaskBatch'), desc: t('chat.homeTaskBatchDesc') },
         { id: 'draft', title: t('chat.homeTaskDraft'), desc: t('chat.homeTaskDraftDesc'), prompt: t('chat.homeTaskDraftPrompt') },
         { id: 'compare', title: t('chat.homeTaskCompare'), desc: t('chat.homeTaskCompareDesc'), prompt: t('chat.homeTaskComparePrompt') }
       ]
+      if (props.assignmentsAvailable) {
+        list.push({ id: 'standing', title: t('chat.homeTaskStanding'), desc: t('chat.homeTaskStandingDesc'), prompt: t('chat.homeTaskStandingPrompt') })
+      }
+      return list
     })
     // 「审合同并修订」任务卡（流程一第 1 步）：先问代表哪一方、商业条款怎么处理；
     // 开始后复制出「…-我方修订vN.docx」、打开它，再带着立场与分界发给合同审查工作流。
@@ -6010,8 +6033,8 @@ export default {
 
 .assign-activity-strip {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  gap: 2px;
   width: 100%;
   margin: 0;
   padding: 6px 12px;
@@ -6031,6 +6054,13 @@ export default {
 .assign-activity-strip::after { border: 0; }
 .assign-activity-strip:hover { background: var(--awd-accent-soft); }
 .assign-activity-strip:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent); outline-offset: -2px; }
+.assign-activity-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
 .assign-activity-dot {
   width: 7px;
   height: 7px;
@@ -6048,6 +6078,17 @@ export default {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 500;
+}
+.assign-activity-sub {
+  display: block;
+  width: 100%;
+  padding-inline-start: 15px;
+  box-sizing: border-box;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--awd-panel-fs-meta);
+  color: var(--awd-text-2);
 }
 .assign-activity-elapsed {
   flex-shrink: 0;
@@ -6185,14 +6226,14 @@ export default {
   scrollbar-gutter: stable both-edges;
   overflow-y: auto;
   overflow-x: hidden; /* Prevent horizontal overflow */
-  padding: 12px;
+  padding: 12px 12px 4px;
   min-width: 0; /* Allow flex shrinking */
   width: 100%;
   box-sizing: border-box;
 }
 
 .message-list-content {
-  padding-bottom: 4px; /* 底部留白改由下方常驻的定位条留白带提供（dev-board#870） */
+  padding-bottom: 0; /* 底部留白改由下方常驻的定位条留白带提供（dev-board#870，Round-4 Bug #2 去掉叠底空隙） */
   max-width: 100%; /* Use full available width */
   width: 100%;
   box-sizing: border-box;
@@ -6201,10 +6242,12 @@ export default {
 }
 
 .conversation-turn { margin-bottom: 18px; }
+.conversation-turn:last-child { margin-bottom: 0; }
+.conversation-turn .message-row:last-child { margin-bottom: 0; }
 .return-to-latest button::after { border: 0; }
 .return-to-latest {
   flex-shrink: 0;
-  height: 36px;
+  height: 32px;
   padding: 0 12px;
   display: flex;
   align-items: center;

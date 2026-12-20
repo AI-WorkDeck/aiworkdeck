@@ -9,9 +9,7 @@
         <span>{{ $t('assignments.backToChat') }}</span>
       </component>
       <span class="as-head-title">{{ $t('assignments.title') }}</span>
-      <component :is="'button'" type="button" class="as-close-btn" :title="$t('common.close')" :aria-label="$t('common.close')" @click="$emit('close')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12" /></svg>
-      </component>
+      <span class="as-head-spacer" aria-hidden="true"></span>
     </div>
     <div v-if="items.length && matterSpendText" class="as-matter-spend">{{ matterSpendText }}</div>
     <div v-if="loading && !loaded" class="as-status" role="status">{{ $t('common.loading') }}</div>
@@ -48,10 +46,10 @@
           </p>
           <!-- Round-2 P1: 暂停/恢复、编辑、删除直接可见可点，不藏在无标签的「⋯」里 -->
           <div class="as-row-actions">
-            <component :is="'button'" type="button" class="as-toggle" :aria-pressed="item.state === 'PAUSED' ? 'true' : 'false'" @click="togglePause(item)">{{ item.state === 'PAUSED' ? $t('assignments.resume') : $t('assignments.pause') }}</component>
-            <component :is="'button'" v-if="item.state === 'PAUSED' && item.pausedReason === 'NO_BALANCE'" type="button" class="as-action-btn as-topup-btn" @click="topUp()">{{ $t('errors.actions.topUp') }}</component>
-            <component :is="'button'" type="button" class="as-action-btn as-edit-btn" :title="$t('assignments.edit')" @click="openEdit(item)">{{ $t('assignments.edit') }}</component>
-            <component :is="'button'" type="button" class="as-action-btn as-delete-btn is-danger" :title="$t('common.delete')" @click="remove(item)">{{ $t('common.delete') }}</component>
+            <component :is="'button'" type="button" class="as-toggle" :aria-pressed="item.state === 'PAUSED' ? 'true' : 'false'" @click="togglePause(item, $event)">{{ item.state === 'PAUSED' ? $t('assignments.resume') : $t('assignments.pause') }}</component>
+            <component :is="'button'" v-if="item.state === 'PAUSED' && item.pausedReason === 'NO_BALANCE'" type="button" class="as-action-btn as-topup-btn" @click="topUp($event)">{{ $t('errors.actions.topUp') }}</component>
+            <component :is="'button'" type="button" class="as-action-btn as-edit-btn" :title="$t('assignments.edit')" @click="openEdit(item, $event)">{{ $t('assignments.edit') }}</component>
+            <component :is="'button'" type="button" class="as-action-btn as-delete-btn is-danger" :title="$t('common.delete')" @click="remove(item, $event)">{{ $t('common.delete') }}</component>
           </div>
         </div>
       </li>
@@ -210,7 +208,10 @@ export default {
       return item && item.state === 'PAUSED' ? this.$t('assignments.state.paused') : this.stateText(item)
     },
     currencyName(currency) { return currency === 'USD' || currency === 'CNY' ? this.$t('assignments.currency.' + currency) : (currency || '') },
-    topUp() { requireRecharge() },
+    topUp(event) {
+      if (event && event.detail > 0 && event.currentTarget && typeof event.currentTarget.blur === 'function') event.currentTarget.blur()
+      requireRecharge()
+    },
     onKey(event) {
       if (event.key === 'Tab') { this.onTab(event); return }
       if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return
@@ -245,7 +246,9 @@ export default {
       if (row && typeof row === 'object' && String(row.id) === String(item.id)) Object.assign(item, row)
     },
 
-    async togglePause(item) {
+    async togglePause(item, event) {
+      // Round-4 Bug #12: pointer click blurs immediately so no sticky focus ring remains on 恢复; keyboard activation keeps focus
+      if (event && event.detail > 0 && event.currentTarget && typeof event.currentTarget.blur === 'function') event.currentTarget.blur()
       const before = { state: item.state, pausedReason: item.pausedReason }
       const state = item.state === 'PAUSED' ? 'ACTIVE' : 'PAUSED'
       Object.assign(item, { state, pausedReason: state === 'PAUSED' ? 'USER' : null })
@@ -257,7 +260,8 @@ export default {
         uni.showToast({ title: errorText(error, this.$t('assignments.actionFailed')), icon: 'none' })
       }
     },
-    openEdit(item) {
+    openEdit(item, event) {
+      if (event && event.detail > 0 && event.currentTarget && typeof event.currentTarget.blur === 'function') event.currentTarget.blur()
       this._editTrigger = document.activeElement
       this.editing = { id: item.id, instruction: item.instruction || '', cap: capToInput(item.capCents), currency: item.capCurrency, error: '', saving: false }
       this.$nextTick(() => { const el = this.$refs.instructionInput; const node = el && (el.$el || el); if (node && node.focus) node.focus() })
@@ -285,7 +289,8 @@ export default {
         draft.error = errorText(error, this.$t('assignments.actionFailed'))
       }
     },
-    async remove(item) {
+    async remove(item, event) {
+      if (event && event.detail > 0 && event.currentTarget && typeof event.currentTarget.blur === 'function') event.currentTarget.blur()
       const { confirm } = await showDialog({
         title: this.$t('assignments.deleteTitle'),
         content: this.$t('assignments.deleteBody'),
@@ -312,17 +317,15 @@ export default {
 <style scoped>
 .as-panel { display: flex; flex-direction: column; min-height: 0; }
 .as-panel:focus { outline: none; }
-.as-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--awd-bg); color: var(--awd-text-2); font-size: 12px; font-weight: 600; border-bottom: 1px solid var(--awd-border-subtle); }
-.as-back-btn { display: inline-flex; align-items: center; gap: 4px; margin: 0; padding: 3px 8px 3px 4px; border: 0; border-radius: 4px; background: transparent; color: var(--awd-accent-text); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.as-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; padding: 6px 10px; background: var(--awd-bg); color: var(--awd-text-2); font-size: 12px; font-weight: 600; border-bottom: 1px solid var(--awd-border-subtle); }
+.as-back-btn { justify-self: start; display: inline-flex; align-items: center; gap: 4px; margin: 0; padding: 3px 8px 3px 4px; border: 0; border-radius: 4px; background: transparent; color: var(--awd-accent-text); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; }
 .as-back-btn::after { border: 0; }
 .as-back-btn svg { width: 14px; height: 14px; flex-shrink: 0; }
 .as-back-btn:hover { background: var(--awd-accent-wash); }
-.as-back-btn:focus-visible, .as-close-btn:focus-visible, .as-empty-cta:focus-visible, .as-action-btn:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text); outline-offset: 1px; }
-.as-head-title { flex: 1; text-align: center; font-size: 12px; font-weight: 600; color: var(--awd-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.as-close-btn { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin: 0; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--awd-text-3); cursor: pointer; }
-.as-close-btn::after { border: 0; }
-.as-close-btn svg { width: 14px; height: 14px; }
-.as-close-btn:hover { color: var(--awd-text); background: var(--awd-surface-2); }
+.as-back-btn:focus:not(:focus-visible), .as-empty-cta:focus:not(:focus-visible), .as-toggle:focus:not(:focus-visible), .as-action-btn:focus:not(:focus-visible), .as-link:focus:not(:focus-visible) { outline: none; }
+.as-back-btn:focus-visible, .as-empty-cta:focus-visible, .as-action-btn:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text); outline-offset: 1px; }
+.as-head-title { text-align: center; font-size: 12px; font-weight: 600; color: var(--awd-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.as-head-spacer { display: block; }
 .as-matter-spend { padding: 7px 12px; background: var(--awd-bg); border-bottom: 1px solid var(--awd-border); font-size: 11px; color: var(--awd-text-2); font-variant-numeric: tabular-nums; }
 .as-empty { display: flex; flex-direction: column; align-items: center; padding-bottom: 20px; }
 .as-empty-cta { margin: 4px 0 0; min-height: 30px; padding: 5px 14px; font-size: 12px; font-family: var(--awd-font-sans); }

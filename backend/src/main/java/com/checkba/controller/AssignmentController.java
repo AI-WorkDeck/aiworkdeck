@@ -116,7 +116,7 @@ public class AssignmentController {
         return ok(assignments.entryView(r));
     }
 
-    /** body: {decision: ACCEPTED | IGNORED} */
+    /** body: {decision: ACCEPTED | IGNORED | PENDING (idempotent undo on IGNORED)} */
     @PostMapping("/api/assignment-entries/{id}/decision")
     public ResponseEntity<Map<String, Object>> decide(@PathVariable Long id, @RequestBody(required = false) Map<String, Object> body,
                                                       @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {

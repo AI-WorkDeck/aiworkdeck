@@ -343,14 +343,24 @@ public class AssignmentService {
 
     public void decide(Long runId, Long userId, String decision) {
         AssistantAssignmentRun r = requireOwnEntry(runId, userId);
-        if (!AssistantAssignmentRun.ACCEPTED.equals(decision) && !AssistantAssignmentRun.IGNORED.equals(decision)) {
+        boolean valid = AssistantAssignmentRun.ACCEPTED.equals(decision)
+                || AssistantAssignmentRun.IGNORED.equals(decision)
+                || AssistantAssignmentRun.PENDING.equals(decision);
+        if (!valid) {
             throw new IllegalArgumentException(LangText.of("处理方式无效", "Invalid decision"));
         }
         if (!TERMINAL.contains(r.getStatus())) {
             throw new IllegalArgumentException(LangText.of("这次运行还没结束", "This run hasn't finished yet"));
         }
+        // Round-4 Bug #7：允许对「已忽略」做幂等撤销（回到待处理）；已接受的条目不再退回待处理
+        if (AssistantAssignmentRun.PENDING.equals(decision)
+                && AssistantAssignmentRun.ACCEPTED.equals(r.getDecision())) {
+            throw new IllegalArgumentException(LangText.of("已接受的条目不能撤回为待处理", "Accepted entries cannot be reopened as pending"));
+        }
         runs.updateDecision(r.getId(), decision);
-        runs.markRead(r.getId(), now());
+        if (!AssistantAssignmentRun.PENDING.equals(decision)) {
+            runs.markRead(r.getId(), now());
+        }
     }
 
     /** 重试失败的那次：旧回报标为已忽略，按同样的触发内容排一次新的。重复点只会有一次新的。 */

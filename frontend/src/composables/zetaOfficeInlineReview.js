@@ -7,7 +7,8 @@ import editorEn from '../locales/en-US/editor.js'
 
 // 贴边把手：宽度够点中（16px，hover 再宽 4px），高度与浮球同量级。右侧留出引擎
 // 自画的纵向滚动条那一条，把手不压滚动条。
-const DOCK_WIDTH = 16, DOCK_HEIGHT = 48, SCROLLBAR_GUTTER = 18
+// BALL_CLEARANCE（Round-4 Bug #13）：浮球停在默认右下角时给画布底边留出安全带，避免遮挡末行正文。
+const DOCK_WIDTH = 16, DOCK_HEIGHT = 48, SCROLLBAR_GUTTER = 18, BALL_CLEARANCE = 34
 
 // Strings live in the locale files (editor.reviewBall, dev-board#2129). `dictionary` is the app locale's
 // block, loaded by the editor page for any of the 20 languages; zh-CN / en-US are built in as the fallback.
@@ -36,7 +37,7 @@ function reviewBallLabels(language, dictionary) {
  * 只露一截可点的把手（.awd-ir-dock），点一下就展开回原位。持久化沿用原来的
  * hidden 偏好（协议字段与存储键都没改，只是语义从「不挂」变成「贴边」）。
  */
-export function attachInlineReview({ canvas, input, execute, transport, language = 'zh-CN', dictionary, overlayContainer, bounds }) {
+export function attachInlineReview({ canvas, input, execute, transport, language = 'zh-CN', dictionary, overlayContainer, bounds, onReserveBottom }) {
   const doc = canvas.ownerDocument, view = doc.defaultView
   const viewportBounds = () => bounds?.() || { left: 0, top: 0, right: view.innerWidth, bottom: view.innerHeight, width: view.innerWidth, height: view.innerHeight }
   const queryRoot = overlayContainer || doc
@@ -52,7 +53,7 @@ export function attachInlineReview({ canvas, input, execute, transport, language
   // 的 :root 令牌继承不进来，所以令牌表由 editor.html 自带一份。深浅两套靠
   // html.theme-dark 上的令牌取值切换，这里不再写 .theme-dark 分支。
   const style = doc.createElement('style')
-  style.textContent = `.awd-inline-review{position:fixed;inset:0;z-index:9998;pointer-events:none;font:13px/1.5 system-ui,sans-serif;color:var(--awd-text)}.awd-inline-review button{font:inherit;color:inherit;border:1px solid var(--awd-border);border-radius:6px;background:var(--awd-surface);padding:5px 9px;cursor:pointer}.awd-inline-review button:focus-visible{outline:2px solid var(--awd-accent-text);outline-offset:2px}.awd-ir-ball{pointer-events:auto;position:absolute;right:${SCROLLBAR_GUTTER + 10}px;bottom:16px;display:flex;align-items:center;border:1px solid var(--awd-border);border-radius:999px;background:var(--awd-surface);box-shadow:var(--awd-shadow-md);cursor:pointer;user-select:none}.awd-ir-ball.busy{opacity:.7}.awd-ir-ball.off{opacity:.6}.awd-inline-review .awd-ir-ball button{border:0;background:none;border-radius:999px;padding:6px 9px}.awd-ir-open{display:flex;align-items:center;gap:5px}.awd-ir-more{padding-left:4px!important;opacity:.75}.awd-ir-ball-i{font-weight:600}.awd-ir-ball-n{min-width:17px;padding:0 5px;border-radius:999px;background:var(--awd-accent);color:var(--awd-text-on-accent);font-size:11px;text-align:center}.awd-ir-ball.off .awd-ir-ball-n{background:var(--awd-surface-3);color:var(--awd-text-2)}.awd-ir-autocomplete-state{padding:var(--awd-space-2,8px) var(--awd-space-2,8px) var(--awd-space-1,4px);color:var(--awd-text-2);font-size:var(--awd-font-size-body,13px);border-top:1px solid var(--awd-border)}.awd-ir-preference-error{max-width:20em;padding:var(--awd-space-1,4px) var(--awd-space-2,8px);color:var(--awd-danger-text);font-size:var(--awd-font-size-body,13px)}.awd-ir-menu{pointer-events:auto;position:absolute;display:flex;flex-direction:column;gap:2px;min-width:160px;padding:4px;border:1px solid var(--awd-border);border-radius:8px;background:var(--awd-surface);box-shadow:var(--awd-shadow-md)}.awd-inline-review .awd-ir-menu button{border:0;background:none;text-align:left;white-space:nowrap}.awd-inline-review .awd-ir-menu button:hover{background:var(--awd-surface-2)}.awd-inline-review .awd-ir-chip{pointer-events:auto;position:absolute;padding:2px 8px;border-radius:999px;font-size:11px;line-height:1.4;box-shadow:var(--awd-shadow-sm);white-space:nowrap}.awd-inline-review .awd-ir-dock{pointer-events:auto;position:absolute;display:flex;align-items:center;justify-content:center;width:${DOCK_WIDTH}px;height:${DOCK_HEIGHT}px;padding:0;border:1px solid var(--awd-border-strong);background:var(--awd-surface);box-shadow:var(--awd-shadow-md);transition:width .12s ease,background-color .12s ease,border-color .12s ease}.awd-inline-review .awd-ir-dock.left{left:0;border-left:0;border-radius:0 12px 12px 0}.awd-inline-review .awd-ir-dock.right{border-right:0;border-radius:12px 0 0 12px}.awd-inline-review .awd-ir-dock:hover{width:${DOCK_WIDTH + 4}px;background:var(--awd-surface-2);border-color:var(--awd-accent-text)}.awd-ir-dock-g{display:block;width:3px;height:20px;border-radius:2px;background:var(--awd-accent-text);transition:height .12s ease}.awd-inline-review .awd-ir-dock:hover .awd-ir-dock-g{height:26px}.awd-ir-dock.has .awd-ir-dock-g{box-shadow:0 0 0 2px var(--awd-accent-soft)}.awd-inline-review [hidden]{display:none!important}`
+  style.textContent = `.awd-inline-review{position:fixed;inset:0;z-index:9998;pointer-events:none;font:13px/1.5 system-ui,sans-serif;color:var(--awd-text)}.awd-inline-review button{font:inherit;color:inherit;border:1px solid var(--awd-border);border-radius:6px;background:var(--awd-surface);padding:5px 9px;cursor:pointer}.awd-inline-review button:focus-visible{outline:2px solid var(--awd-accent-text);outline-offset:2px}.awd-ir-ball{pointer-events:auto;position:absolute;right:${SCROLLBAR_GUTTER + 6}px;bottom:4px;display:flex;align-items:center;border:1px solid var(--awd-border);border-radius:999px;background:var(--awd-surface);box-shadow:var(--awd-shadow-sm);cursor:pointer;user-select:none;font-size:12px}.awd-ir-ball.busy{opacity:.7}.awd-ir-ball.off{opacity:.6}.awd-inline-review .awd-ir-ball button{border:0;background:none;border-radius:999px;padding:3px 8px;line-height:1.4}.awd-ir-open{display:flex;align-items:center;gap:5px}.awd-ir-more{padding-left:4px!important;opacity:.75}.awd-ir-ball-i{font-weight:600}.awd-ir-ball-n{min-width:17px;padding:0 5px;border-radius:999px;background:var(--awd-accent);color:var(--awd-text-on-accent);font-size:11px;text-align:center}.awd-ir-ball.off .awd-ir-ball-n{background:var(--awd-surface-3);color:var(--awd-text-2)}.awd-ir-autocomplete-state{padding:var(--awd-space-2,8px) var(--awd-space-2,8px) var(--awd-space-1,4px);color:var(--awd-text-2);font-size:var(--awd-font-size-body,13px);border-top:1px solid var(--awd-border)}.awd-ir-preference-error{max-width:20em;padding:var(--awd-space-1,4px) var(--awd-space-2,8px);color:var(--awd-danger-text);font-size:var(--awd-font-size-body,13px)}.awd-ir-menu{pointer-events:auto;position:absolute;display:flex;flex-direction:column;gap:2px;min-width:160px;padding:4px;border:1px solid var(--awd-border);border-radius:8px;background:var(--awd-surface);box-shadow:var(--awd-shadow-md)}.awd-inline-review .awd-ir-menu button{border:0;background:none;text-align:left;white-space:nowrap}.awd-inline-review .awd-ir-menu button:hover{background:var(--awd-surface-2)}.awd-inline-review .awd-ir-chip{pointer-events:auto;position:absolute;padding:2px 8px;border-radius:999px;font-size:11px;line-height:1.4;box-shadow:var(--awd-shadow-sm);white-space:nowrap}.awd-inline-review .awd-ir-dock{pointer-events:auto;position:absolute;display:flex;align-items:center;justify-content:center;width:${DOCK_WIDTH}px;height:${DOCK_HEIGHT}px;padding:0;border:1px solid var(--awd-border-strong);background:var(--awd-surface);box-shadow:var(--awd-shadow-md);transition:width .12s ease,background-color .12s ease,border-color .12s ease}.awd-inline-review .awd-ir-dock.left{left:0;border-left:0;border-radius:0 12px 12px 0}.awd-inline-review .awd-ir-dock.right{border-right:0;border-radius:12px 0 0 12px}.awd-inline-review .awd-ir-dock:hover{width:${DOCK_WIDTH + 4}px;background:var(--awd-surface-2);border-color:var(--awd-accent-text)}.awd-ir-dock-g{display:block;width:3px;height:20px;border-radius:2px;background:var(--awd-accent-text);transition:height .12s ease}.awd-inline-review .awd-ir-dock:hover .awd-ir-dock-g{height:26px}.awd-ir-dock.has .awd-ir-dock-g{box-shadow:0 0 0 2px var(--awd-accent-soft)}.awd-inline-review [hidden]{display:none!important}`
   doc.head.appendChild(style); (overlayContainer || doc.body).appendChild(root)
   function button(label, action, parent) {
     const b = doc.createElement('button'); b.type = 'button'; b.textContent = label
@@ -131,6 +132,14 @@ export function attachInlineReview({ canvas, input, execute, transport, language
         : state.status === 'error' ? t.error
           : `${t.title} · ${t.count(findings().length)}`
   }
+  let reservedBottom = 0
+  function syncBottomClearance() {
+    const next = (!ball.hidden && !ballPosition && !bounds) ? BALL_CLEARANCE : 0
+    if (next === reservedBottom) return
+    reservedBottom = next
+    if (typeof onReserveBottom === 'function') onReserveBottom(next)
+    else doc.documentElement?.style?.setProperty('--awd-cover-bottom', next + 'px')
+  }
   function renderBall() {
     // 浮球不再随开关消失（dev-board#749）：开关就在它身上，藏了就没地方再打开。
     // 只有这份文档没有审校（会话结束）时才整个不挂；用户「收起」只是贴边（dev-board#866）。
@@ -138,6 +147,7 @@ export function attachInlineReview({ canvas, input, execute, transport, language
     const docked = live && state.hidden === true
     ball.hidden = !live || docked
     dock.hidden = !docked
+    syncBottomClearance()
     if (!live || docked) closeMenu()
     if (!live) return
     // 规则检查始终在跑，所以计数在 AI 关闭态照常显示。
@@ -181,9 +191,10 @@ export function attachInlineReview({ canvas, input, execute, transport, language
   function savePosition() { try { if (storageKey && ballPosition) view.localStorage?.setItem(storageKey, JSON.stringify(ballPosition)) } catch {} }
   function placeBall() {
     if (!ballPosition && bounds) {
-      const b = viewportBounds(), width = ball.offsetWidth || 64, height = ball.offsetHeight || 32
-      ballPosition = { x: b.right - width - SCROLLBAR_GUTTER - 10, y: b.bottom - height - 16 }
+      const b = viewportBounds(), width = ball.offsetWidth || 64, height = ball.offsetHeight || 26
+      ballPosition = { x: b.right - width - SCROLLBAR_GUTTER - 6, y: b.bottom - height - 4 }
     }
+    syncBottomClearance()
     if (!ballPosition || ball.hidden) return
     ballPosition = clampPosition(ballPosition)
     ball.style.left = ballPosition.x + 'px'; ball.style.right = 'auto'; ball.style.top = ballPosition.y + 'px'; ball.style.bottom = 'auto'
@@ -337,7 +348,7 @@ export function attachInlineReview({ canvas, input, execute, transport, language
     reposition() { onResize(); placeBall(); placeDock(); placeMenu() },
     cursorMoved: moved, committed() { click = null; invalidate(); schedule() }, documentChanged: invalidate,
     destroy() {
-      disposed = true; invalidate(); unsubscribe?.(); observer?.disconnect()
+      disposed = true; ball.hidden = true; syncBottomClearance(); invalidate(); unsubscribe?.(); observer?.disconnect()
       input.removeEventListener('keydown', onKey); input.removeEventListener('compositionstart', onCompositionStart); input.removeEventListener('compositionend', onCompositionEnd); input.removeEventListener('blur', onBlur)
       canvas.removeEventListener('mouseup', onClick, true); canvas.removeEventListener('wheel', onScroll); view.removeEventListener('resize', onResize)
       ball.removeEventListener('mousedown', onDragDown); view.removeEventListener('mousemove', onDragMove); view.removeEventListener('mouseup', onDragUp)

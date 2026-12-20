@@ -122,12 +122,12 @@
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "e5979dfc780ffdb8a6ac50cfb946a7f36a379ea5273b03128a5701f5e52c5dc1  official-plugins/litigation-visual/web/assets/index-CpTHHlvA.css",
-    "0abdd0eca82a75844d8de28ae42d57538792b4b8459b208c002fb7c38e91eaa7  official-plugins/litigation-visual/web/assets/index-D7sr6rbo.js",
-    "d1eeb926f050e4cfb2707083c61c62e28f8b33a0e0caaa90d24b960d32c7ce11  official-plugins/litigation-visual/web/assets/pages-panel.BeIoZ15e.js",
-    "adc2eafac795e3c4ed9a913890b42a3e6efd36c1641e608331c77b117d7298e8  official-plugins/litigation-visual/web/assets/panel-CEhXe9OR.css",
+    "776ae90d9370f67d061b50b5645d70a3101f97f974940162edd81189ba9b9e8a  official-plugins/litigation-visual/web/assets/index-C0p_C2-f.js",
+    "3ee37294786dcd23ff4777020eafc47444065323056f865362104af01c0325a5  official-plugins/litigation-visual/web/assets/index-C9prn0MZ.css",
+    "f919abb78daf3e91e1f193b704a3a20da2cb7ed28f545687366b3fb22ed9ea57  official-plugins/litigation-visual/web/assets/pages-panel.kPmETaYr.js",
+    "559c72efc303f0745f7f9bf7695927e52b2aeb525424a6e7c30e7db2738ce379  official-plugins/litigation-visual/web/assets/panel-BJO_3mAW.css",
     "e2209341f39bc535dbc514cc44aa31d8cff5507df6ee8c127e048cf98db4d170  official-plugins/litigation-visual/web/assets/uni.9c374c3b.css",
-    "7d0f7b83899d00bc6e94e0cbdbe1fb68212c16f4ea3a1fe74d11c59df80f9b40  official-plugins/litigation-visual/web/index.html",
+    "f6ad8842e5b6ad572c882de9c5fedfd9c17f836cf34cdb2c2cf8e22dd158af3c  official-plugins/litigation-visual/web/index.html",
     "be6ff3648d4af257c95c5255738f697ef30e6c91169e8fe80c288dc6d6d69b44  official-plugins/litigation-visual/web/static/iconmark_v2.png"
   ]
 }
