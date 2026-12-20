@@ -16,7 +16,7 @@
           <div v-for="(item, index) in metadata" :key="index"><dt>{{ $t(item.labelKey) }}</dt><dd>{{ item.value }}</dd></div>
         </dl>
         <aside class="reference-provenance">
-          <div class="reference-provenance-heading"><strong>{{ sourceLabel || $t('legalReference.unknownSource') }}</strong><span :class="'status-' + status">{{ $t('legalReference.status.' + status) }}</span></div>
+          <div class="reference-provenance-heading"><strong>{{ sourceLabel || $t('legalReference.unknownSource') }}</strong><span :class="'status-' + status">{{ $t(statusKey) }}</span></div>
           <p>{{ $t(status === 'unverified' ? 'legalReference.unverifiedNote' : 'legalReference.evidenceNote') }}</p>
           <p v-if="reference.retrievedAt">{{ $t('legalReference.retrievedAt') }} <time>{{ reference.retrievedAt }}</time></p>
           <p v-if="reference.note">{{ reference.note }}</p>
@@ -29,6 +29,7 @@
           </section>
         </div>
         <p v-else class="reference-empty">{{ $t('legalReference.emptyBody') }}</p>
+        <p v-if="reference.truncated" class="reference-empty">{{ $t('courtlistener.truncated') }}</p>
         <footer class="reference-document-footer">{{ $t('legalReference.endOfMaterial') }}</footer>
       </article>
     </div>
@@ -46,7 +47,8 @@ export default {
     // 来源内部名（pkulaw）显示成用户名称（教程反馈 47）
     sourceLabel() { return retrievalSourceLabel(this.reference.source, (key) => this.$t(key)) },
     kind() { return ['LAW', 'CASE', 'PENALTY'].includes(this.reference.kind) ? this.reference.kind : 'LAW' },
-    status() { return ['retrieved', 'metadata', 'unavailable'].includes(this.reference.status) ? this.reference.status : 'unverified' },
+    status() { return ['retrieved', 'metadata', 'unavailable', 'verified', 'ambiguous', 'not_found'].includes(this.reference.status) ? this.reference.status : 'unverified' },
+    statusKey() { return ['verified', 'ambiguous', 'not_found'].includes(this.status) ? 'courtlistener.' + this.status : 'legalReference.status.' + this.status },
     metadata() { return (this.reference.metadata || []).filter((item) => item.value) },
     sections() { return (this.reference.sections || []).filter((item) => item.text) },
     safeUrl() {
@@ -83,7 +85,7 @@ export default {
 .reference-provenance-heading strong { font-weight: 600; }
 .reference-provenance p { margin: var(--awd-space-1) 0 0; }
 .reference-provenance time, .reference-source-url { direction: ltr; unicode-bidi: isolate; }
-.status-unavailable, .status-unverified { color: var(--awd-danger-text); }
+.status-not_found, .status-ambiguous, .status-unavailable, .status-unverified { color: var(--awd-danger-text); }
 .reference-section + .reference-section { margin-block-start: var(--awd-space-7); }
 .reference-section h2 { margin: 0 0 var(--awd-space-3); color: var(--awd-text-2); font-size: var(--awd-font-size-body); font-weight: 600; }
 .reference-section p { margin: 0; font-family: var(--awd-font-serif); font-size: var(--awd-font-size-reading); line-height: 2; white-space: pre-wrap; overflow-wrap: anywhere; }

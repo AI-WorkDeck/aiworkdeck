@@ -322,7 +322,9 @@ public class TabularTableReaderService {
         boolean lawyerEdited = "edited".equals(rvState);
         boolean locked = lawyerConfirmed || lawyerEdited;
 
-        String flag = normalizeFlag(rv == null ? null : rv.get("flag"));
+        Object rawFlag = rv == null ? null : (rv.get("flag") != null && !str(rv.get("flag"), "").isEmpty()
+                ? rv.get("flag") : rv.get("risk"));
+        String flag = normalizeFlag(rawFlag);
         String flagReason = rv == null ? "" : str(rv.get("flagReason"), "");
 
         boolean hasBatchValue = rv != null && (rv.get("batchValue") != null || rv.get("batchShort") != null);

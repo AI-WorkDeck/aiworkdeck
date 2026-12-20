@@ -126,6 +126,7 @@ final class RealToolBeans {
                 BatchDocumentTools.class,
                 com.checkba.service.ai.tools.AttachmentTools.class,
                 LegalTools.class,
+                com.checkba.service.ai.tools.CourtListenerTools.class,
                 LitigationTimelineTools.class,
                 LitigationVisualTools.class,
                 MeetingTools.class,
