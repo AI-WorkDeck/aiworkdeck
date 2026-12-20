@@ -318,7 +318,7 @@ export default {
 .as-panel { display: flex; flex-direction: column; min-height: 0; }
 .as-panel:focus { outline: none; }
 .as-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; padding: 6px 10px; background: var(--awd-bg); color: var(--awd-text-2); font-size: 12px; font-weight: 600; border-bottom: 1px solid var(--awd-border-subtle); }
-.as-back-btn { justify-self: start; display: inline-flex; align-items: center; gap: 4px; margin: 0; padding: 3px 8px 3px 4px; border: 0; border-radius: 4px; background: transparent; color: var(--awd-accent-text); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.as-back-btn { justify-self: start; display: inline-flex; align-items: center; gap: 4px; margin: 0; padding-block: 3px; padding-inline: 4px 8px; border: 0; border-radius: 4px; background: transparent; color: var(--awd-accent-text); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; }
 .as-back-btn::after { border: 0; }
 .as-back-btn svg { width: 14px; height: 14px; flex-shrink: 0; }
 .as-back-btn:hover { background: var(--awd-accent-wash); }

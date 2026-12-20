@@ -1254,6 +1254,75 @@ export function uninstallMarketSkill(skillId) {
   });
 }
 
+// 预览开放标准 SKILL.md 导入（仅解析声明式元数据与安全提示，不落盘、不执行脚本）
+export function previewSkillMdImport(payload) {
+  return request({
+    url: '/api/skills/import/skill-md/preview',
+    method: 'POST',
+    data: payload,
+    header: {
+      'Content-Type': 'application/json',
+    },
+  });
+}
+
+// 安全导入开放标准 SKILL.md（仅管理员）
+export function importSkillMd(payload) {
+  return request({
+    url: '/api/skills/import/skill-md',
+    method: 'POST',
+    data: payload,
+    header: {
+      'Content-Type': 'application/json',
+    },
+  });
+}
+
+// 导入或预览 .zip 压缩包形式的 SKILL.md 文件夹
+export async function importSkillMdZip(file, options = {}) {
+  const form = new FormData();
+  form.append('file', file);
+  form.append('overwrite', options.overwrite ? 'true' : 'false');
+  form.append('previewOnly', options.previewOnly ? 'true' : 'false');
+  const headers = {};
+  const sessionId = getSessionId();
+  if (sessionId) headers['X-Session-Id'] = sessionId;
+  const resp = await fetch(`${getApiBaseUrl()}/api/skills/import/skill-md/zip`, {
+    method: 'POST',
+    headers,
+    body: form,
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || (data && data.code !== undefined && data.code !== 0)) {
+    const err = new Error((data && data.message) || t('common.serviceErrorRetryLater'));
+    err.statusCode = resp.status;
+    err.code = data && data.code;
+    throw err;
+  }
+  return data;
+}
+
+// 导出任意已安装 Skill 为开放标准 SKILL.md
+export function exportSkillMd(skillId, lang) {
+  const query = `?id=${encodeURIComponent(skillId)}${lang ? `&lang=${encodeURIComponent(lang)}` : ''}`;
+  return request({
+    url: `/api/skills/export/skill-md${query}`,
+    method: 'GET',
+  });
+}
+
+// 零 AI 成本解析 table-columns.yaml / SKILL.md 为表格审阅 Playbook 列定义
+export function parseTabularSkillPlaybook(payload) {
+  return request({
+    url: '/api/skills/import/tabular-skill',
+    method: 'POST',
+    data: payload,
+    header: {
+      'Content-Type': 'application/json',
+    },
+  });
+}
+
 // 原生资源包（native pack）：重资源功能的运行时下载安装，规范见 docs/NATIVE_PACK_DISTRIBUTION.md §4.3
 
 // 四个可选组件的一次性快照（后端 PackController.optionalComponents）。

@@ -122,9 +122,20 @@
                   <text>{{ $t('market.activationModeLabel', { mode: ACTIVATION_LABELS[activationIndex] }) }}</text>
                 </view>
               </AwdSelect>
+              <component
+                :is="'button'"
+                v-if="installedInfo && !isPanel"
+                type="button"
+                class="mdp-btn"
+                :class="{ busy: exportingSkillMd }"
+                :disabled="exportingSkillMd"
+                @click="doExportSkillMd"
+              >
+                <text>{{ exportingSkillMd ? $t('market.exportingSkillMd') : $t('market.exportSkillMdBtn') }}</text>
+              </component>
               <text v-if="installedInfo && installedInfo.sourcePluginId" class="mdp-action-hint">{{ $t('market.activationHintSourcePlugin') }}</text>
               <view
-                v-if="installedInfo && (marketInfo || installedInfo.authoredLocally) && !installedInfo.sourcePluginId"
+                v-if="installedInfo && (marketInfo || installedInfo.authoredLocally || installedInfo.importedFormat === 'skill-md') && !installedInfo.sourcePluginId"
                 class="mdp-btn danger"
                 :class="{ busy }"
                 @tap="doUninstallSkill"
@@ -317,6 +328,7 @@
             <view v-if="installedInfo && marketInfo && marketInfo.version && !marketInfo.bundled && !isBuiltinRedaction" class="mdp-kv-row"><text class="mdp-k">{{ $t('market.latestVersion') }}</text><text class="mdp-v">{{ latestVersionText }}</text></view>
             <view v-if="display.author" class="mdp-kv-row"><text class="mdp-k">{{ $t('market.kvAuthor') }}</text><text class="mdp-v">{{ display.author }}</text></view>
             <view v-if="display.license" class="mdp-kv-row"><text class="mdp-k">{{ $t('market.kvLicense') }}</text><text class="mdp-v">{{ display.license }}</text></view>
+            <view v-if="installedInfo && installedInfo.provenance" class="mdp-kv-row"><text class="mdp-k">{{ $t('market.kvProvenance') }}</text><text class="mdp-v">{{ installedInfo.provenance }}</text></view>
             <view v-if="display.updatedAt" class="mdp-kv-row"><text class="mdp-k">{{ $t('market.kvUpdatedAt') }}</text><text class="mdp-v">{{ display.updatedAt }}</text></view>
             <view class="mdp-kv-row"><text class="mdp-k">{{ $t('market.kvSource') }}</text><text class="mdp-v">{{ sourceText }}</text></view>
             <view v-if="display.homepage" class="mdp-kv-row">
@@ -341,7 +353,7 @@ import { isVerdictless, marketFailureText } from '@/utils/marketActionFailure.js
 // 插件广场详情 tab（VS Code 扩展详情页形态）。spec = { kind: 'skill'|'plugin', id, name }
 // 由左栏 MarketSidebarPanel 点行打开。自行拉取市场与已安装两份数据合成视图，
 // 装/卸/启停后通过 uni.$emit('awd:market-changed') 通知左栏刷新。
-import { getBundledPlugins, installBundledPlugin, getPlugins, getSkills, getSkillMarket, getPluginMarket, installMarketSkill, uninstallMarketSkill, publishSkill, installMarketPlugin, uninstallMarketPlugin, setPluginEnabled, setSkillActivation, packStatus, packInfo, packInstall, packUpgrade, packUninstall, getPluginSettings, savePluginSettings, getContributedStyleProfiles, selectContributedStyleProfile, getContributedThemes, selectContributedTheme, resolvePluginEntryUrl, resolvePluginIconUrl } from '@/services/api.js'
+import { getBundledPlugins, installBundledPlugin, getPlugins, getSkills, getSkillMarket, getPluginMarket, installMarketSkill, uninstallMarketSkill, publishSkill, exportSkillMd, installMarketPlugin, uninstallMarketPlugin, setPluginEnabled, setSkillActivation, packStatus, packInfo, packInstall, packUpgrade, packUninstall, getPluginSettings, savePluginSettings, getContributedStyleProfiles, selectContributedStyleProfile, getContributedThemes, selectContributedTheme, resolvePluginEntryUrl, resolvePluginIconUrl } from '@/services/api.js'
 import { APP_LANGUAGE_EVENT, getAppLanguage } from '@/utils/appLanguage.js'
 import { setActiveSkin, getResolvedTheme, collectThemeTokens, APP_THEME_EVENT } from '@/utils/appTheme.js'
 import { ICONS } from '@/config/icons.js'
@@ -449,6 +461,7 @@ export default {
       marketInfo: null,
       installedInfo: null,
       busy: false,
+      exportingSkillMd: false,
       pluginActionError: '',
       // dev-board#2153 R3: the version a failed install was for; once a reload shows it installed, the error is stale
       installFailedTarget: '',
@@ -686,6 +699,7 @@ export default {
     },
     sourceText() {
       if (this.installedInfo?.sourcePluginId) return this.$t('market.sourceBuiltinPlugin', { id: this.installedInfo.sourcePluginId })
+      if (this.installedInfo?.importedFormat === 'skill-md') return this.$t('market.sourceImportedSkillMd')
       if (this.spec.kind === 'plugin' && this.installedInfo) {
         if (this.installedInfo.installationSource === 'market') return this.$t('market.sourceOfficialMarket')
         if (this.installedInfo.installationSource === 'bundled') return this.$t('pluginPlatform.bundled')
@@ -1175,6 +1189,33 @@ export default {
         uni.showToast({ title: errorText(e, this.$t('market.publishFailed')), icon: 'none' })
       } finally {
         this.busy = false
+      }
+    },
+    async doExportSkillMd() {
+      if (this.exportingSkillMd || !this.spec || !this.spec.id) return
+      this.exportingSkillMd = true
+      try {
+        const res = await exportSkillMd(this.spec.id, getAppLanguage())
+        const content = res && res.content
+        const fileName = (res && res.fileName) || `${this.spec.id}-SKILL.md`
+        if (!content) throw new Error(this.$t('market.exportSkillMdFailed'))
+        if (typeof document !== 'undefined' && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
+          const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' })
+          const url = URL.createObjectURL(blob)
+          const a = document.createElement('a')
+          a.href = url
+          a.download = fileName
+          document.body.appendChild(a)
+          a.click()
+          document.body.removeChild(a)
+          setTimeout(() => URL.revokeObjectURL(url), 1000)
+        }
+        uni.showToast({ title: this.$t('market.exportedSkillMdToast', { file: fileName }), icon: 'none' })
+      } catch (e) {
+        console.error('导出 SKILL.md 失败:', e)
+        uni.showToast({ title: errorText(e, this.$t('market.exportSkillMdFailed')), icon: 'none' })
+      } finally {
+        this.exportingSkillMd = false
       }
     },
     async doUninstallSkill() {

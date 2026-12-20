@@ -167,7 +167,18 @@ PR#146 起 SkillController 走此唯一出口，PluginController 待对齐）。
 
 | id | 名称 | 触发（节选） | 工具白名单 |
 |---|---|---|---|
-| `listing-pathway` | 上市路径选择比较分析 | 上市路径 / IPO / 科创板 / 北交所 / 红筹 / VIE / 借壳 / 证券化 / SPAC… | law_search、get_law_article、law_recognition、search_web、browse_url、write_docx |
+| `listing-pathway` | 上市路径选择比较分析 | 上市路径 / IPO / 科创板 / 北交所 / 红筹架构 / VIE / 借壳上市 / 证券化路径 / SPAC… | law_search、get_law_article、law_recognition、search_web、browse_url、write_docx |
+| `citation-hallucination-audit` | 引文与事实核验 / Citation & Hallucination Audit | 引文核验 / 幻觉核验 / 核对法条 / citation audit / hallucination audit… | passthrough（预放回 legal / evidence / doc / office / file 工具） |
+| `closing-cp-checklist` | 交割先决条件清单 / Closing & CP Checklist | 交割清单 / 交割先决条件 / CP清单 / closing checklist / cp checklist… | passthrough（预放回 doc / office / file / write_docx 工具） |
+| `deal-issues-list` | 交易争议与修订清单 / Deal Issues List | 争议清单 / 交易争议清单 / 谈判要点清单 / issues list / deal issues list… | passthrough（预放回 revision / doc / office / file / write_docx 工具） |
+
+## 9.1 开放标准 `SKILL.md` 互操作与安全边界（dev-board#2565）
+
+AI WorkDeck 支持导入与导出开放标准 Agent Skills `SKILL.md`（兼容 `open-legal-products/mike-skills` 的 `SKILL.md` + `references/*.md` + `table-columns.yaml`）：
+
+- **解析与落盘**：`SkillMarkdownPackageService` 经 SnakeYAML `SafeConstructor` 解析 YAML frontmatter 与 Markdown 正文；支持通过 `/api/skills/import/skill-md/preview`、`/api/skills/import/skill-md`、`/api/skills/import/skill-md/zip`、`GET /api/skills/export/skill-md?id=<id>` 导入/导出，也支持将含 `SKILL.md` 的目录直接放入 `skills/` 供 `SkillRegistry` 扫描加载。
+- **零脚本执行红线**：所有导入的 `SKILL.md` 均为纯声明式文本指令与只读参考文档；任何可执行脚本（`*.sh`/`*.py`/`*.js`/`*.ps1`/`scripts/*` 等二进制与代码文件）绝不执行、绝不落盘，并在预览和导入回执的 `skippedScripts` 中明示；路径严格拦截 `..` 穿越、绝对路径、驱动器前缀、空字节与符号链接逃逸；导入技能默认 `tool_policy: passthrough`，保留显式 `provenance`、`author` 与 `license`。
+- **表格审阅 Playbook 互操作**：`POST /api/skills/import/tabular-skill` 与 `official-plugins/tabular-review/web/skill-md-playbook.js` 零 AI 成本将 `table-columns.yaml` / `SKILL.md` 映射为表格审阅列定义。
 
 ## 10. 与架构不变式的关系（docs/AI_ARCHITECTURE.md §2）
 

@@ -304,6 +304,7 @@
   "panel.drl.apply": "{n} geselecteerde kolommen toevoegen",
   "panel.drl.btn": "DRL-lijst importeren",
   "panel.drl.empty": "Geen controlepunten gevonden in deze lijst. Kies een ander bestand of voeg handmatig toe.",
+  "panel.drl.needTableColumnsYaml": "“{name}” definieert de kolommen in een bijbehorend bestand table-columns.yaml. Upload table-columns.yaml of selecteer SKILL.md en table-columns.yaml samen.",
   "panel.drl.parse": "Kolommen ophalen",
   "panel.drl.parsing": "Controlekolommen worden opgehaald…",
   "panel.drl.pickFile": "Kies een checklist uit het project",

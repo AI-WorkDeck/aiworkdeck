@@ -304,6 +304,7 @@
   "panel.drl.apply": "선택한 {n}개 열 추가",
   "panel.drl.btn": "실사 체크리스트로 열 생성",
   "panel.drl.empty": "이 목록에서 검토 질문을 추출하지 못했습니다. 다른 파일을 선택하거나 직접 추가하세요.",
+  "panel.drl.needTableColumnsYaml": "“{name}”의 열 정의는 함께 제공되는 table-columns.yaml 파일에 있습니다. table-columns.yaml을 업로드하거나 SKILL.md와 함께 선택해 바로 불러오세요.",
   "panel.drl.parse": "질문 추출",
   "panel.drl.parsing": "체크리스트에서 검토 열을 추출하는 중…",
   "panel.drl.pickFile": "프로젝트의 체크리스트 파일 선택",

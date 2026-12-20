@@ -352,12 +352,26 @@ public class AssignmentService {
         if (!TERMINAL.contains(r.getStatus())) {
             throw new IllegalArgumentException(LangText.of("这次运行还没结束", "This run hasn't finished yet"));
         }
-        // Round-4 Bug #7：允许对「已忽略」做幂等撤销（回到待处理）；已接受的条目不再退回待处理
-        if (AssistantAssignmentRun.PENDING.equals(decision)
-                && AssistantAssignmentRun.ACCEPTED.equals(r.getDecision())) {
-            throw new IllegalArgumentException(LangText.of("已接受的条目不能撤回为待处理", "Accepted entries cannot be reopened as pending"));
+        // Round-4 Bug #7 + PR #2460 SF-1：ACCEPTED 为终态（重复 ACCEPTED 保持幂等；不允许经由 IGNORED 或 PENDING 改写）
+        if (AssistantAssignmentRun.ACCEPTED.equals(r.getDecision())) {
+            if (AssistantAssignmentRun.ACCEPTED.equals(decision)) {
+                runs.markRead(r.getId(), now());
+                return;
+            }
+            throw new IllegalArgumentException(LangText.of("已接受的条目不能再修改状态", "Accepted entries cannot be changed"));
         }
-        runs.updateDecision(r.getId(), decision);
+        int updated = runs.updateDecision(r.getId(), decision);
+        if (updated == 0) {
+            AssistantAssignmentRun latest = runs.findById(r.getId()).orElse(null);
+            if (latest != null && AssistantAssignmentRun.ACCEPTED.equals(latest.getDecision())) {
+                if (AssistantAssignmentRun.ACCEPTED.equals(decision)) {
+                    runs.markRead(r.getId(), now());
+                    return;
+                }
+                throw new IllegalArgumentException(LangText.of("已接受的条目不能再修改状态", "Accepted entries cannot be changed"));
+            }
+            throw new IllegalArgumentException(LangText.of("这次运行还没结束", "This run hasn't finished yet"));
+        }
         if (!AssistantAssignmentRun.PENDING.equals(decision)) {
             runs.markRead(r.getId(), now());
         }

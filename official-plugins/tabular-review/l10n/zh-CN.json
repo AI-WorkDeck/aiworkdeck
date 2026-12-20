@@ -304,6 +304,7 @@
   "panel.drl.apply": "加入所选 {n} 列",
   "panel.drl.btn": "导入尽调清单生列",
   "panel.drl.empty": "未从该清单中提取出审阅问题，请换一份文件或手写问题。",
+  "panel.drl.needTableColumnsYaml": "“{name}”的审阅列定义在同目录的 table-columns.yaml 中。请上传 table-columns.yaml，或同时选中 SKILL.md 与 table-columns.yaml 直接导入。",
   "panel.drl.parse": "提取问题",
   "panel.drl.parsing": "正在从尽调清单提取审阅列…",
   "panel.drl.pickFile": "选择项目里的尽调清单",

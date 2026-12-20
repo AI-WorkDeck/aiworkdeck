@@ -1307,24 +1307,83 @@
     }
     if (S.phase === 'setup') renderSetup(); else renderSide();
   }
-  function drlParseLocalFile(file) {
-    if (!file) return;
-    if (file.size > 10 * 1024 * 1024) { toast(t('panel.drl.tooLarge')); return; }
-    const ext = M.extOf(file.name);
+  function readFileAsText(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error(t('panel.err.generic')));
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.readAsText(file);
+    });
+  }
+  function drlParseLocalFiles(files) {
+    const list = Array.from(files || []).filter(Boolean);
+    if (!list.length) return;
+    if (list.some((f) => f.size > 10 * 1024 * 1024)) { toast(t('panel.drl.tooLarge')); return; }
+
+    const pb = typeof window !== 'undefined' ? window.AWD_TR_SKILL_MD : null;
+    const isTextLike = (f) => {
+      const ext = M.extOf(f.name);
+      return ext === 'yaml' || ext === 'yml' || ext === 'txt' || ext === 'md' || ext === 'csv';
+    };
+
+    const textFiles = list.filter(isTextLike);
+    if (textFiles.length) {
+      Promise.all(textFiles.map((f) => readFileAsText(f).then((text) => ({ name: f.name, text }))))
+        .then((entries) => {
+          if (pb && typeof pb.parsePlaybookFiles === 'function') {
+            let outcome;
+            try {
+              outcome = pb.parsePlaybookFiles(entries);
+            } catch (e) {
+              S.drlSeq++;
+              if (!S.drl) S.drl = { loading: false, sourceName: '', items: [], error: '', inSetup: S.phase === 'setup' };
+              S.drl.loading = false;
+              S.drl.items = [];
+              S.drl.error = errText(e);
+              if (S.phase === 'setup') renderSetup(); else renderSide();
+              return;
+            }
+            if (outcome.status === 'parsed') {
+              S.drlSeq++;
+              if (!S.drl) S.drl = { loading: false, sourceName: '', items: [], error: '', inSetup: S.phase === 'setup' };
+              S.drl.loading = false;
+              S.drl.error = '';
+              S.drl.sourceName = outcome.sourceName || entries[0].name;
+              S.drl.items = (outcome.columns || []).map((c, i) => ({
+                idx: i, checked: true, title: String(c.title || ''), prompt: String(c.prompt || ''),
+                type: M.TYPES.indexOf(c.type) >= 0 ? c.type : 'text', guidance: String(c.guidance || '')
+              }));
+              if (!S.drl.items.length) S.drl.error = t('panel.drl.empty');
+              if (S.phase === 'setup') renderSetup(); else renderSide();
+              return;
+            }
+            if (outcome.status === 'needs-table-columns') {
+              S.drlSeq++;
+              if (!S.drl) S.drl = { loading: false, sourceName: '', items: [], error: '', inSetup: S.phase === 'setup' };
+              S.drl.loading = false;
+              S.drl.items = [];
+              S.drl.sourceName = outcome.sourceName || entries[0].name;
+              S.drl.error = t('panel.drl.needTableColumnsYaml', { name: outcome.sourceName || entries[0].name });
+              if (S.phase === 'setup') renderSetup(); else renderSide();
+              return;
+            }
+          }
+          runDrlParse({ fileName: entries[0].name, text: entries[0].text });
+        })
+        .catch(() => toast(t('panel.err.generic')));
+      return;
+    }
+
+    const file = list[0];
     const reader = new FileReader();
     reader.onerror = () => toast(t('panel.err.generic'));
-    if (ext === 'txt' || ext === 'md' || ext === 'csv') {
-      reader.onload = () => runDrlParse({ fileName: file.name, text: String(reader.result || '') });
-      reader.readAsText(file);
-    } else {
-      reader.onload = () => {
-        const bytes = new Uint8Array(reader.result);
-        let bin = '';
-        for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
-        runDrlParse({ fileName: file.name, contentBase64: btoa(bin) });
-      };
-      reader.readAsArrayBuffer(file);
-    }
+    reader.onload = () => {
+      const bytes = new Uint8Array(reader.result);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+      runDrlParse({ fileName: file.name, contentBase64: btoa(bin) });
+    };
+    reader.readAsArrayBuffer(file);
   }
   async function drlApply(dryRun) {
     if (!S.drl) return;
@@ -2596,8 +2655,8 @@
     parts.push(h('div', { class: 'drl-src' },
       fileSel,
       h('button', { class: 'btn sm', data: { act: 'drlParseFile' }, disabled: drl.loading || !S.ai.ready, text: t('panel.drl.parse') }),
-      h('button', { class: 'btn sm ghost', data: { act: 'drlUploadBtn' }, disabled: drl.loading || !S.ai.ready }, ic('upload', 'sm'), t('panel.drl.upload')),
-      h('input', { attrs: { type: 'file', id: 'drl-upload', accept: '.docx,.xlsx,.pdf,.txt,.md,.csv', hidden: '' } })));
+      h('button', { class: 'btn sm ghost', data: { act: 'drlUploadBtn' }, disabled: drl.loading }, ic('upload', 'sm'), t('panel.drl.upload')),
+      h('input', { attrs: { type: 'file', id: 'drl-upload', accept: '.docx,.xlsx,.pdf,.txt,.md,.csv,.yaml,.yml', multiple: '', hidden: '' } })));
     if (drl.loading) parts.push(h('div', { class: 'drl-st' }, h('span', { class: 'skel' }), h('span', { text: t('panel.drl.parsing') })));
     if (drl.error) parts.push(h('p', { class: 'ans-why', text: drl.error }));
     if (drl.items.length) {
@@ -3556,7 +3615,7 @@
     if (d.grpsel != null) { if (el.checked) S.grpSel.add(d.grpsel); else S.grpSel.delete(d.grpsel); return renderSide(); }
     if (d.drlcheck != null && S.drl) { const item = S.drl.items[+d.drlcheck]; if (item) item.checked = el.checked; return S.drl.inSetup ? renderSetup() : renderSide(); }
     if (d.drltype != null && S.drl) { const item = S.drl.items[+d.drltype]; if (item) item.type = el.value; return; }
-    if (el.id === 'drl-upload' && el.files && el.files[0]) { const f = el.files[0]; el.value = ''; return drlParseLocalFile(f); }
+    if (el.id === 'drl-upload' && el.files && el.files.length) { const fs = Array.from(el.files); el.value = ''; return drlParseLocalFiles(fs); }
     if (d.addfile != null) { if (el.checked) S.addSel.add(d.addfile); else S.addSel.delete(d.addfile); return renderSide(); }
     if (d.batchoverride != null) { S.batchOverride = !!el.checked; return renderSide(); }
     if (d.sall != null) { S.setup.sel = el.checked ? new Set(S.fileList.map((f) => f.id)) : new Set(); return renderSetup(); }

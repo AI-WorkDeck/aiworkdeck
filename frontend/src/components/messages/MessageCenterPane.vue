@@ -68,11 +68,11 @@
             <svg v-if="settledNotice.decision === 'ACCEPTED'" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7" /></svg>
             <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 6l8 6 8-6" /></svg>
           </div>
-          <h3>{{ $t(settledNotice.decision === 'ACCEPTED' ? 'assignments.entry.accepted' : 'assignments.entry.ignored') }}</h3>
+          <h3>{{ $t(settledNotice.decision === 'ACCEPTED' ? 'assignments.entry.accepted' : settledNotice.decision === 'RETRIED' ? 'assignments.entry.retried' : 'assignments.entry.ignored') }}</h3>
           <p v-if="settledNotice.decision === 'ACCEPTED'">{{ $t('assignments.entry.acceptedCue') }}</p>
           <p v-else-if="settledNotice.title">{{ settledNotice.title }}</p>
           <div class="settled-actions">
-            <button v-if="settledNotice.decision === 'IGNORED'" type="button" :disabled="settledNotice.undoing" @click="undoSettledNotice">{{ $t('assignments.entry.undoIgnore') }}</button>
+            <button v-if="settledNotice.decision === 'IGNORED' && settledNotice.canUndo !== false" type="button" :disabled="settledNotice.undoing" @click="undoSettledNotice">{{ $t('assignments.entry.undoIgnore') }}</button>
             <button type="button" @click="viewAllNotifications(settledNotice.id)">{{ $t('messageCenter.viewAllNotices') }}</button>
           </div>
           <p v-if="settledNotice.error" class="center-error" role="alert"><span>{{ settledNotice.error }}</span></p>
@@ -209,7 +209,7 @@ export default {
     },
     itemKey(item) { return this.category === 'conversations' ? conversationKey(item) : item.id },
     state(conversation) { const key = conversationKey(conversation); if (!this.histories[key]) this.histories[key] = historyState(); return this.histories[key] },
-    resetAccount() { this.cloudQuiet = false; this.epoch++; this.listSerial++; this.selection = ''; this.conversations = []; this.notifications = []; this.projects = []; this.counts = {}; this.agents = []; this.histories = {}; this.selfId = null; this.projectKey = ''; this.projectReason = ''; this.unavailableSources = []; this.invite = null; this.form = ''; this.formType = 'DIRECT'; this.formValue = ''; this.error = ''; this.noticeError = ''; this.identityLoaded = false; this.imUnavailable = false; this.loading = false; this.creating = false; this.opening = false; this.refresh(true) },
+    resetAccount() { this.cloudQuiet = false; this.epoch++; this.listSerial++; this.selection = ''; this.settledNotice = null; this._pendingScrollRestore = false; this.conversations = []; this.notifications = []; this.projects = []; this.counts = {}; this.agents = []; this.histories = {}; this.selfId = null; this.projectKey = ''; this.projectReason = ''; this.unavailableSources = []; this.invite = null; this.form = ''; this.formType = 'DIRECT'; this.formValue = ''; this.error = ''; this.noticeError = ''; this.identityLoaded = false; this.imUnavailable = false; this.loading = false; this.creating = false; this.opening = false; this.refresh(true) },
     async connectAccount() { if (await requireAccount()) this.resetAccount() },
     async refresh(initial = false) {
       const ticket = this.ticket(), serial = ++this.listSerial
@@ -376,8 +376,8 @@ export default {
       finally { draft.busy = false }
     },
     async copyInvite() { const result = this.invite?.result; if (!result) return; try { await navigator.clipboard.writeText(result.code); result.copied = true } catch (_) { /* The code stays selectable for manual copying. */ } },
-    // dev-board#2509 / Round-4 Bug #7: accept / ignore / undo on a standing-instruction entry settles or reopens immediately
-    onAssignmentDecided(notice, { decision } = {}) {
+    // dev-board#2509 / Round-4 Bug #7 / PR #2460 SF-2: accept / ignore / retry / undo settles or reopens immediately
+    onAssignmentDecided(notice, { decision, retried = false } = {}) {
       if (decision === 'PENDING') {
         if (notice.actionState !== 'pending') {
           notice.actionState = 'pending'
@@ -395,10 +395,12 @@ export default {
         if (!remaining.length) {
           this.selection = ''
           this.detailScrollTop = 0
+          const failedNotice = isFailedAssignmentNotice(notice)
           this.settledNotice = {
             id: notice.id,
             title: notice.title || '',
-            decision: decision === 'ACCEPTED' ? 'ACCEPTED' : 'IGNORED',
+            decision: retried ? 'RETRIED' : decision === 'ACCEPTED' ? 'ACCEPTED' : 'IGNORED',
+            canUndo: !retried && !failedNotice && decision === 'IGNORED',
             recordId: notice?.target?.recordId || (/(?:^|:)assignment:(\d+)$/.exec(String(notice.id || ''))?.[1] || ''),
             notice,
             undoing: false,

@@ -9,6 +9,7 @@ import com.checkba.service.AdminAccessService;
 import com.checkba.service.LangText;
 import com.checkba.service.ai.skill.BuiltinWorkflowVersionService;
 import com.checkba.service.ai.skill.SkillDefinition;
+import com.checkba.service.ai.skill.SkillMarkdownPackageService;
 import com.checkba.service.ai.skill.SkillMarketService;
 import com.checkba.service.ai.skill.SkillRegistry;
 import lombok.RequiredArgsConstructor;
@@ -23,8 +24,11 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -93,6 +97,14 @@ public class SkillController {
         this.skillAuthoringService = skillAuthoringService;
     }
 
+    /** 开放标准 SKILL.md 导入/导出与表格审阅 Playbook 解析服务（dev-board#2565）。 */
+    @Autowired(required = false)
+    private SkillMarkdownPackageService skillMarkdownPackageService;
+
+    public void setSkillMarkdownPackageService(SkillMarkdownPackageService skillMarkdownPackageService) {
+        this.skillMarkdownPackageService = skillMarkdownPackageService;
+    }
+
     @lombok.Data
     public static class SkillView {
         private String id;
@@ -143,6 +155,12 @@ public class SkillController {
         private String createdAt;
         /** 本机记录的已发布版本；未发布为 null（发布成功但官网没回版本号时为空串）。 */
         private String publishedVersion;
+        /** 开放标准导入格式标记（如 "skill-md"）；非导入为 null。 */
+        private String importedFormat;
+        /** 溯源信息（来源、作者、许可等）。 */
+        private String provenance;
+        /** 附带的表格审阅 Playbook 列数（非表格型为 0）。 */
+        private int tabularColumnCount;
     }
 
     @GetMapping("/list")
@@ -406,6 +424,220 @@ public class SkillController {
         }
     }
 
+    // ==================== 开放标准 SKILL.md 导入/导出（dev-board#2565） ====================
+
+    @lombok.Data
+    public static class SkillMdFilePayload {
+        private String path;
+        private String content;
+    }
+
+    @lombok.Data
+    public static class SkillMdImportRequest {
+        private String markdown;
+        private String fileName;
+        private List<SkillMdFilePayload> files;
+        private boolean overwrite;
+    }
+
+    /** 预览解析 SKILL.md（不落盘、不执行脚本），供前端导入前展示元数据与安全提示。 */
+    @PostMapping("/import/skill-md/preview")
+    public ResponseEntity<Map<String, Object>> previewSkillMd(
+            @RequestBody SkillMdImportRequest body,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        if (AuthController.getUserIdFromSession(sessionId) == null) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(error(LangText.of("未登录", "Not signed in")));
+        }
+        if (skillMarkdownPackageService == null) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(error(LangText.of("SKILL.md 导入服务未就绪", "SKILL.md import service is unavailable")));
+        }
+        try {
+            var parsed = skillMarkdownPackageService.parse(
+                    body == null ? null : body.getMarkdown(),
+                    body == null ? null : body.getFileName(),
+                    toCompanionFiles(body == null ? null : body.getFiles()));
+            Map<String, Object> result = ok();
+            result.put("preview", toPreviewMap(parsed));
+            return ResponseEntity.ok(result);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(error(e.getMessage()));
+        }
+    }
+
+    /** 安全导入开放标准 SKILL.md（仅落盘声明式指令与只读参考，不执行脚本）。 */
+    @PostMapping("/import/skill-md")
+    public ResponseEntity<Map<String, Object>> importSkillMd(
+            @RequestBody SkillMdImportRequest body,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        if (!isAdmin(sessionId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(error(LangText.of("仅管理员可操作", "Administrator permission required")));
+        }
+        if (skillMarkdownPackageService == null) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(error(LangText.of("SKILL.md 导入服务未就绪", "SKILL.md import service is unavailable")));
+        }
+        try {
+            var parsed = skillMarkdownPackageService.parse(
+                    body == null ? null : body.getMarkdown(),
+                    body == null ? null : body.getFileName(),
+                    toCompanionFiles(body == null ? null : body.getFiles()));
+            var imported = skillMarkdownPackageService.importPackage(parsed, body != null && body.isOverwrite());
+            Map<String, Object> result = ok();
+            result.put("skill", toView(imported.skill()));
+            result.put("overwritten", imported.overwritten());
+            result.put("skippedScripts", parsed.skippedScripts());
+            result.put("warnings", parsed.warnings());
+            result.put("tabularColumns", parsed.tabularColumns());
+            return ResponseEntity.ok(result);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(error(e.getMessage()));
+        } catch (Exception e) {
+            return ResponseEntity.ok(error(e.getMessage()));
+        }
+    }
+
+    /** 支持上传 .zip 压缩包形式的 SKILL.md 文件夹（可先 previewOnly=true 预览）。 */
+    @PostMapping("/import/skill-md/zip")
+    public ResponseEntity<Map<String, Object>> importSkillMdZip(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "overwrite", defaultValue = "false") boolean overwrite,
+            @RequestParam(value = "previewOnly", defaultValue = "false") boolean previewOnly,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        if (previewOnly) {
+            if (AuthController.getUserIdFromSession(sessionId) == null) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).body(error(LangText.of("未登录", "Not signed in")));
+            }
+        } else if (!isAdmin(sessionId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(error(LangText.of("仅管理员可操作", "Administrator permission required")));
+        }
+        if (skillMarkdownPackageService == null) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(error(LangText.of("SKILL.md 导入服务未就绪", "SKILL.md import service is unavailable")));
+        }
+        try {
+            if (file == null || file.isEmpty()) {
+                return ResponseEntity.badRequest().body(error(LangText.of("请选择文件", "Please choose a file")));
+            }
+            var parsed = skillMarkdownPackageService.parseZip(file.getBytes(), file.getOriginalFilename());
+            if (previewOnly) {
+                Map<String, Object> result = ok();
+                result.put("preview", toPreviewMap(parsed));
+                return ResponseEntity.ok(result);
+            }
+            var imported = skillMarkdownPackageService.importPackage(parsed, overwrite);
+            Map<String, Object> result = ok();
+            result.put("skill", toView(imported.skill()));
+            result.put("overwritten", imported.overwritten());
+            result.put("skippedScripts", parsed.skippedScripts());
+            result.put("warnings", parsed.warnings());
+            result.put("tabularColumns", parsed.tabularColumns());
+            return ResponseEntity.ok(result);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(error(e.getMessage()));
+        } catch (Exception e) {
+            return ResponseEntity.ok(error(e.getMessage()));
+        }
+    }
+
+    /** 导出任意已安装 Skill 为开放标准 SKILL.md。 */
+    @GetMapping("/export/skill-md")
+    public ResponseEntity<Map<String, Object>> exportSkillMd(
+            @RequestParam("id") String skillId,
+            @RequestParam(value = "lang", required = false) String lang,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        if (AuthController.getUserIdFromSession(sessionId) == null) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(error(LangText.of("未登录", "Not signed in")));
+        }
+        if (skillMarkdownPackageService == null) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(error(LangText.of("SKILL.md 导出服务未就绪", "SKILL.md export service is unavailable")));
+        }
+        if (skillId == null || skillId.isBlank() || skillRegistry.getSkill(skillId.trim()).isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(error(LangText.of("Skill 不存在：", "Skill not found: ") + skillId));
+        }
+        try {
+            var exported = skillMarkdownPackageService.exportSkillMarkdown(skillId, lang);
+            Map<String, Object> result = ok();
+            result.put("skillId", exported.skillId());
+            result.put("fileName", exported.fileName());
+            result.put("content", exported.content());
+            if (exported.tableColumnsYaml() != null) {
+                result.put("tableColumnsYaml", exported.tableColumnsYaml());
+            }
+            return ResponseEntity.ok(result);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(error(e.getMessage()));
+        }
+    }
+
+    /** 零 AI 成本解析 table-columns.yaml / SKILL.md 为表格审阅 Playbook 列定义。 */
+    @PostMapping("/import/tabular-skill")
+    public ResponseEntity<Map<String, Object>> parseTabularSkill(
+            @RequestBody SkillMdImportRequest body,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        if (AuthController.getUserIdFromSession(sessionId) == null) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(error(LangText.of("未登录", "Not signed in")));
+        }
+        if (skillMarkdownPackageService == null) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(error(LangText.of("SKILL.md 解析服务未就绪", "SKILL.md parser service is unavailable")));
+        }
+        try {
+            var parsed = skillMarkdownPackageService.parseTabularPlaybook(
+                    body == null ? null : body.getMarkdown(),
+                    body == null ? null : body.getFileName(),
+                    toCompanionFiles(body == null ? null : body.getFiles()));
+            Map<String, Object> result = ok();
+            result.putAll(parsed);
+            return ResponseEntity.ok(result);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(error(e.getMessage()));
+        }
+    }
+
+    private static List<SkillMarkdownPackageService.CompanionFile> toCompanionFiles(List<SkillMdFilePayload> files) {
+        if (files == null || files.isEmpty()) return List.of();
+        List<SkillMarkdownPackageService.CompanionFile> out = new ArrayList<>();
+        for (SkillMdFilePayload f : files) {
+            if (f != null && f.getPath() != null) {
+                out.add(new SkillMarkdownPackageService.CompanionFile(f.getPath(), f.getContent()));
+            }
+        }
+        return out;
+    }
+
+    private Map<String, Object> toPreviewMap(SkillMarkdownPackageService.ParsedSkillPackage parsed) {
+        SkillDefinition existing = skillRegistry.getSkill(parsed.id()).orElse(null);
+        boolean alreadyExists = existing != null;
+        boolean canOverwrite = existing != null
+                && !existing.isBuiltinWorkflow()
+                && existing.getSourcePluginId() == null
+                && (SkillMarkdownPackageService.IMPORTED_FORMAT_SKILL_MD.equals(existing.getImportedFormat())
+                || existing.isAuthoredLocally());
+        Map<String, Object> preview = new LinkedHashMap<>();
+        preview.put("id", parsed.id());
+        preview.put("name", parsed.name());
+        preview.put("nameEn", parsed.nameEn());
+        preview.put("description", parsed.description());
+        preview.put("version", parsed.version());
+        preview.put("author", parsed.author());
+        preview.put("license", parsed.license());
+        preview.put("kind", parsed.kind());
+        preview.put("category", parsed.category());
+        preview.put("provenance", parsed.provenance());
+        preview.put("languages", parsed.languages());
+        preview.put("triggers", parsed.triggers());
+        preview.put("referenceFiles", parsed.referenceFiles());
+        preview.put("tabularColumns", parsed.tabularColumns());
+        preview.put("skippedScripts", parsed.skippedScripts());
+        preview.put("warnings", parsed.warnings());
+        preview.put("alreadyExists", alreadyExists);
+        preview.put("canOverwrite", canOverwrite);
+        return preview;
+    }
+
     private ResponseEntity<Map<String, Object>> setEnabled(String skillId, boolean enabled, String sessionId) {
         if (!isAdmin(sessionId)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(error(LangText.of("仅管理员可操作", "Administrator permission required")));
@@ -462,6 +694,16 @@ public class SkillController {
                 view.setPublishedVersion(skillAuthoringService.publishedVersion(skill.getId()));
             }
         }
+        if (skill.getImportedFormat() != null && !skill.getImportedFormat().isBlank()) {
+            view.setImportedFormat(skill.getImportedFormat());
+            if (view.getCreatedAt() == null) {
+                view.setCreatedAt(skill.getCreatedAt());
+            }
+        }
+        if (skill.getProvenance() != null && !skill.getProvenance().isBlank()) {
+            view.setProvenance(skill.getProvenance());
+        }
+        view.setTabularColumnCount(skill.getTabularColumnCount());
         String packId = skill.getRequiresPack();
         if (packId != null && !packId.isBlank()) {
             view.setPackId(packId);

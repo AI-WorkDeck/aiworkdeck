@@ -27,7 +27,7 @@
         <component :is="'button'" v-if="entry.outputFile" type="button" class="aed-file" :disabled="opening" :title="entry.outputFile.name" @click="$emit('open-file')">
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path v-for="(d, i) in docIcon" :key="i" :d="d" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
           <span class="aed-file-name">{{ entry.outputFile.name }}</span>
-          <span class="aed-file-open">{{ $t('assignments.entry.openDraft') }}<span class="aed-file-chevron" aria-hidden="true">›</span></span>
+          <span class="aed-file-open">{{ $t('assignments.entry.openDraft') }}<span class="aed-file-chevron rtl-flip" aria-hidden="true">›</span></span>
         </component>
         <p v-if="entry.needs" class="aed-body aed-needs">{{ entry.needs }}</p>
       </template>
@@ -54,7 +54,7 @@
         <span class="aed-settled-check" aria-hidden="true">✓</span>
         <span>{{ $t('assignments.entry.acceptedCue') }}</span>
       </p>
-      <div v-else-if="entry.decision === 'IGNORED' && !retried" class="aed-settled-cue is-ignored" role="status">
+      <div v-else-if="entry.decision === 'IGNORED' && entry.status !== 'FAILED' && !retried" class="aed-settled-cue is-ignored" role="status">
         <span>{{ $t('assignments.entry.ignored') }}</span>
         <component :is="'button'" type="button" class="aed-undo-btn" :disabled="busy" @click="run('undo')">{{ $t('assignments.entry.undoIgnore') }}</component>
       </div>
@@ -203,7 +203,7 @@ export default {
         if (key === 'accept' && typeof uni !== 'undefined' && typeof uni.showToast === 'function') {
           uni.showToast({ title: this.$t('assignments.entry.acceptedToast'), icon: 'none' })
         }
-        this.$emit('decided', { decision })
+        this.$emit('decided', key === 'retry' ? { decision, retried: true } : { decision })
         uni.$emit('awd:message-center-changed')
       } catch (error) {
         if (!this._alive) return
@@ -238,7 +238,8 @@ export default {
 .aed-file svg { width: 16px; height: 16px; flex: none; }
 .aed-file-name { min-width: 0; flex: 1; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .aed-file-open { flex: none; display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-weight: 500; color: var(--awd-accent-text); white-space: nowrap; }
-.aed-file-chevron { font-size: 14px; line-height: 1; }
+.aed-file-chevron { display: inline-block; font-size: 14px; line-height: 1; }
+:global([dir="rtl"]) .aed-file-chevron { transform: scaleX(-1); }
 .aed-remarks { margin: 12px 0 0; padding-block: 2px; padding-inline-start: 12px; padding-inline-end: 0; border-inline-start: 2px solid var(--awd-border); background: transparent; border-radius: 0; }
 .aed-remarks-label { margin: 0; font-size: 12px; font-weight: 500; color: var(--awd-text-2); }
 .aed-remarks-text { margin: 3px 0 0; font-size: 13px; line-height: 1.6; color: var(--awd-text-2); white-space: pre-wrap; overflow-wrap: anywhere; }

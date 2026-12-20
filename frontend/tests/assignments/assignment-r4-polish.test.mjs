@@ -270,3 +270,62 @@ test('SF-4: stopMessageCenterBadge and !assignmentsAvailable reset waiting track
   assert.equal(vm._assignmentWaitingTarget, '')
   assert.equal(vm._assignmentActiveRunId, null)
 })
+
+test('PR #2460 SF-2: retrying FAILED entry emits retried:true and suppresses 已忽略 + 撤销', async t => {
+  const detailSrc = read('components/messages/AssignmentEntryDetail.vue')
+  const paneSrc = read('components/messages/MessageCenterPane.vue')
+
+  const sfc = parse(detailSrc).descriptor
+  const script = sfc.script.content.replace(/^import .*$/gm, '').replace('export default', 'return')
+  const names = ['ICONS', 'getAssignmentEntry', 'decideAssignmentEntry', 'retryAssignmentEntry', 'entryStateLabel', 'entryTriggerText', 'costText', 'shortDateTime', 'errorText', 'getAppLanguage', 'uni', 'requireRecharge']
+  const failedPending = { id: 52, assignmentId: 5, assignmentTitle: '新文件摘要', projectId: 3, status: 'FAILED', decision: 'PENDING', canRetry: true, failure: { code: 'MODEL_ERROR', message: '模型调用失败' }, cost: { state: 'SETTLED', cents: 0, currency: 'USD' }, trigger: { type: 'NEW_FILE', files: [{ id: 7, name: '被告答辩状.docx' }] }, createdAt: '2026-12-20T04:34:00Z', finishedAt: '2026-12-20T04:34:00Z' }
+  const decidedEvents = []
+  let retriedId = null
+  const deps = { ICONS, ...format, errorText: (_, f) => f, getAppLanguage: () => 'zh-CN', uni: { $emit() {}, showToast() {} }, requireRecharge: () => {}, getAssignmentEntry: async () => ({ ...failedPending }), decideAssignmentEntry: async () => ({}), retryAssignmentEntry: async id => { retriedId = id } }
+  const Comp = { ...new Function(...names, script)(...names.map(n => deps[n])), template: sfc.template.content }
+  const host = document.createElement('div'); document.body.append(host)
+  const app = Vue.createApp({ render: () => Vue.h(Comp, { notice: { id: 'local:assignment:52', sourceId: 'assignment', title: '运行失败', sourceName: '交办', actionState: 'pending', target: { kind: 'assignment', projectId: 3, recordId: 52 } }, onDecided: e => decidedEvents.push(e) }) })
+  app.config.globalProperties.$t = $t
+  app.mount(host)
+  t.after(() => { app.unmount(); host.remove() })
+  await tick()
+
+  const retryBtn = [...host.querySelectorAll('.aed-footer button')].find(b => b.textContent.includes('重试'))
+  assert.ok(retryBtn, 'FAILED pending entry shows 重试 button')
+  retryBtn.click()
+  await tick()
+  assert.equal(retriedId, 52)
+  assert.deepEqual(decidedEvents, [{ decision: 'IGNORED', retried: true }], 'retry emits retried:true so MessageCenterPane does not show 已忽略 + 撤销')
+
+  // Superseded FAILED entry viewed later under 全部通知 (retried local state reset) must NOT show 撤销
+  const supersededHost = document.createElement('div'); document.body.append(supersededHost)
+  const deps2 = { ...deps, getAssignmentEntry: async () => ({ ...failedPending, decision: 'IGNORED' }) }
+  const Comp2 = { ...new Function(...names, script)(...names.map(n => deps2[n])), template: sfc.template.content }
+  const app2 = Vue.createApp({ render: () => Vue.h(Comp2, { notice: { id: 'local:assignment:52', sourceId: 'assignment', title: '运行失败', sourceName: '交办', actionState: 'cancelled', target: { kind: 'assignment', projectId: 3, recordId: 52 } } }) })
+  app2.config.globalProperties.$t = $t
+  app2.mount(supersededHost)
+  t.after(() => { app2.unmount(); supersededHost.remove() })
+  await tick()
+  assert.equal(supersededHost.querySelector('.aed-undo-btn'), null, 'superseded FAILED entry must not expose 撤销')
+
+  // MessageCenterPane: settledNotice for retried entry uses RETRIED (not IGNORED) and hides undo button
+  assert.match(paneSrc, /onAssignmentDecided\(notice,\s*\{\s*decision,\s*retried\s*=\s*false\s*\}\s*=\s*\{\}\)/, 'onAssignmentDecided accepts retried flag')
+  assert.match(paneSrc, /settledNotice\.decision\s*===\s*'RETRIED'/, 'settledNotice renders retried copy instead of 已忽略')
+})
+
+test('PR #2460 SF-3 & N-1: resetAccount clears settledNotice/_pendingScrollRestore; RTL chevron flip and logical back-btn padding', () => {
+  const paneSrc = read('components/messages/MessageCenterPane.vue')
+  const detailSrc = read('components/messages/AssignmentEntryDetail.vue')
+  const panelSrc = read('components/assignments/AssignmentsPanel.vue')
+
+  const resetLine = paneSrc.match(/resetAccount\(\)\s*\{[^}]*\}/)?.[0] || ''
+  assert.match(resetLine, /this\.settledNotice\s*=\s*null/, 'resetAccount must clear settledNotice')
+  assert.match(resetLine, /this\._pendingScrollRestore\s*=\s*false/, 'resetAccount must clear _pendingScrollRestore')
+
+  // N-1: RTL chevron flip + logical padding on .as-back-btn
+  assert.match(detailSrc, /\[dir="rtl"\][^{]*\.aed-file-chevron\s*\{[^}]*transform:\s*scaleX\(-1\)/, '.aed-file-chevron must flip in RTL')
+  assert.match(detailSrc, /\.aed-file-chevron\s*\{[^}]*display:\s*inline-block/, '.aed-file-chevron must be inline-block so scaleX(-1) applies')
+  const backBtnCss = panelSrc.match(/\.as-back-btn\s*\{[^}]*\}/)?.[0] || ''
+  assert.match(backBtnCss, /padding-block:\s*3px;\s*padding-inline:\s*4px 8px;/, '.as-back-btn uses logical padding')
+  assert.doesNotMatch(backBtnCss, /padding:\s*3px 8px 3px 4px;/, '.as-back-btn must not use physical padding')
+})

@@ -304,6 +304,7 @@
   "panel.drl.apply": "Seçili {n} sütunu ekle",
   "panel.drl.btn": "DRL listesinden sütun oluştur",
   "panel.drl.empty": "Bu listeden inceleme sorusu çıkarılamadı. Başka dosya seçin veya elle ekleyin.",
+  "panel.drl.needTableColumnsYaml": "“{name}” sütunlarını eşlik eden table-columns.yaml dosyasında tanımlar. Sütunları doğrudan yüklemek için table-columns.yaml dosyasını yükleyin veya SKILL.md ile birlikte seçin.",
   "panel.drl.parse": "Sütunları çıkar",
   "panel.drl.parsing": "İnceleme sütunları çıkarılıyor…",
   "panel.drl.pickFile": "Projeden kontrol listesi seç",

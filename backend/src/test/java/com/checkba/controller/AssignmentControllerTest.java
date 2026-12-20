@@ -88,6 +88,7 @@ class AssignmentControllerTest {
         r.setTriggerType(AssistantAssignment.NEW_FILE);
         r.setQueuedAt(LocalDateTime.now());
         when(runs.findById(11L)).thenReturn(Optional.of(r));
+        when(runs.updateDecision(anyLong(), anyString())).thenReturn(1);
     }
 
     @AfterEach
@@ -167,9 +168,27 @@ class AssignmentControllerTest {
         controller.decide(11L, Map.of("decision", "PENDING"), "owner");
         verify(runs, times(2)).updateDecision(11L, AssistantAssignmentRun.PENDING);
 
-        // ACCEPTED entries cannot be reverted via PENDING
+        // ACCEPTED entries cannot be reverted via PENDING or overwritten via IGNORED
         r.setDecision(AssistantAssignmentRun.ACCEPTED);
         assertThrows(IllegalArgumentException.class, () -> controller.decide(11L, Map.of("decision", "PENDING"), "owner"));
+        assertThrows(IllegalArgumentException.class, () -> controller.decide(11L, Map.of("decision", "IGNORED"), "owner"));
+        // Repeat ACCEPTED stays idempotent
+        assertDoesNotThrow(() -> controller.decide(11L, Map.of("decision", "ACCEPTED"), "owner"));
+
+        // Concurrent TOCTOU: PENDING passes initial read before another thread commits ACCEPTED; SQL returns 0 rows
+        r.setDecision(AssistantAssignmentRun.PENDING);
+        AssistantAssignmentRun concurrentlyAccepted = new AssistantAssignmentRun();
+        concurrentlyAccepted.setId(11L);
+        concurrentlyAccepted.setAssignmentId(1L);
+        concurrentlyAccepted.setProjectId(7L);
+        concurrentlyAccepted.setUserId(OWNER);
+        concurrentlyAccepted.setStatus(AssistantAssignmentRun.SUCCEEDED);
+        concurrentlyAccepted.setDecision(AssistantAssignmentRun.ACCEPTED);
+        when(runs.updateDecision(11L, AssistantAssignmentRun.PENDING)).thenReturn(0);
+        when(runs.findById(11L)).thenReturn(Optional.of(r), Optional.of(concurrentlyAccepted));
+        assertThrows(IllegalArgumentException.class, () -> controller.decide(11L, Map.of("decision", "PENDING"), "owner"));
+        when(runs.findById(11L)).thenReturn(Optional.of(r));
+        when(runs.updateDecision(anyLong(), anyString())).thenReturn(1);
 
         // Non-owner / client / signed-out cannot reopen
         r.setDecision(AssistantAssignmentRun.IGNORED);

@@ -7,6 +7,8 @@ description: 插件系统领域（具体插件实现）。任务涉及尽调/脱
 
 职责边界：各具体业务插件与插件/skill 运行机制。不含插件市场页与 registry 同步（plugin-marketplace 领域），不含左栏 UI 本身（sidebar-shell 领域）。
 
+- **开放标准 `SKILL.md` 法律技能互操作与三项双语内置法律技能（dev-board#2565）**：`service/ai/skill/SkillMarkdownPackageService` 负责解析/导入/导出开放标准 `SKILL.md`（兼容 `mike-skills` frontmatter、`references/*.md` 与 `table-columns.yaml`），严格只做声明式纯文本指令、绝不执行或落盘脚本（`skippedScripts` 明示）、`SafeConstructor` 防 YAML 炸弹、拦截路径穿越/符号链接逃逸/超大文件，并保留 `provenance`/`author`/`license`；`SkillRegistry.parseSkillDir` 亦支持直接落入 `skills/<id>/SKILL.md` 目录扫描。端点在 `SkillController`（`/api/skills/import/skill-md{/preview,/zip}`、`GET /api/skills/export/skill-md?id=`、`/api/skills/import/tabular-skill`，无新增未探查 `{id}` 路径变量）。前端入口在 `MarketSidebarPanel.vue` / `MarketPane.vue`（`SkillMdImportModal.vue`）与 `MarketDetailPane.vue`（导出 `SKILL.md` + 溯源行 + 导入技能卸载），表格审阅 `official-plugins/tabular-review/web/skill-md-playbook.js` 支持零 AI 成本直导 `table-columns.yaml` / `SKILL.md`。同步新增 3 个 IDE 原生双语内置法律技能：`citation-hallucination-audit`（引文与事实核验）、`closing-cp-checklist`（交割先决条件清单）、`deal-issues-list`（交易争议与修订清单），均 `tool_policy: passthrough`、`languages: [zh-CN, en-US]`。回归：`SkillMarkdownPackageServiceTest`、`SkillControllerSkillMdTest`、`BuiltinSkillsTest`、`frontend/tests/market/skill-md-import-export.test.mjs`、`official-plugins/tabular-review/tests/skill-md-playbook.test.mjs`。
+
 ## 四类插件形态
 
 1. **内置面板型**：前端组件直接内嵌 project-overview.vue 面板区，无启停开关，靠 `leftSidebarPlugins.js` 静态配置 + 角色过滤（`getPluginsForUser`，CLIENT 角色只见 dd-files）。
