@@ -3,7 +3,7 @@
 // 表格审阅格级引用 [[cell:tableId:fileId:colId|显示名]] 的 markdown-it 插件（dev-board#2557）。
 // 仅匹配合法的 tableId / 数字 fileId / colId，渲染为可点击内联引用胶囊，点击后由工作台跳回对应行+列并打开出处栏。
 
-const CELL_INNER = /^cell:([A-Za-z0-9._-]{1,64}):(\d{1,20}):([A-Za-z0-9._-]{1,64})(?:\|([^\]\r\n]{1,240}))?$/
+const CELL_INNER = /^cell:([A-Za-z0-9._-]{1,64}):(\d{1,20}):([A-Za-z0-9._-]{1,64})(?:\\?\|([^\]\r\n]{1,240}))?$/
 
 export function parseTabularCellInner(inner) {
   const m = CELL_INNER.exec(String(inner || '').trim())

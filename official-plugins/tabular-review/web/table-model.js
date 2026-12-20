@@ -13,7 +13,12 @@
   const LIMITS = { files: 2500, columns: 50, cells: 100000, title: 200, prompt: 500, guidance: 1000, name: 120, groupFiles: 20, dependsOn: 5 };
   const TYPES = ['yesno', 'date', 'amount', 'text', 'quote'];
   const FLAGS = ['red', 'amber', 'green'];
-  const cellFlag = (rv) => (rv && FLAGS.indexOf(rv.flag) >= 0 ? rv.flag : null);
+  const RISK_TO_FLAG = { high: 'red', medium: 'amber', low: 'green' };
+  const cellFlag = (rv) => {
+    if (!rv) return null;
+    if (FLAGS.indexOf(rv.flag) >= 0) return rv.flag;
+    return RISK_TO_FLAG[rv.risk] || null;
+  };
   function rowFlag(row, ctx) {
     let best = null;
     for (const c of ctx.cols) {

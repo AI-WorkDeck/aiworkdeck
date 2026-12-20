@@ -40,3 +40,38 @@ precedence = "aggregate"
 SPDX-FileCopyrightText = "Anionex (banana-slides upstream) and AI WorkDeck contributors"
 SPDX-License-Identifier = "AGPL-3.0-only"
 
+# Team Vault 内置公开合同模板库（dev-board#2563）：按出版方各自许可独立授权，详见
+# backend/src/main/resources/vault-starter-templates/THIRD-PARTY-NOTICES.md 与 UPSTREAM.md。
+[[annotations]]
+path = "backend/src/main/resources/vault-starter-templates/intl/common-paper/**"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "Common Paper"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+[[annotations]]
+path = "backend/src/main/resources/vault-starter-templates/intl/bonterms/**"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "Bonterms"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+[[annotations]]
+path = "backend/src/main/resources/vault-starter-templates/intl/general-legal/**"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "General Legal"
+SPDX-License-Identifier = "CC0-1.0"
+
+[[annotations]]
+path = "backend/src/main/resources/vault-starter-templates/cn/prc-samr/**"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "State Administration for Market Regulation (SAMR), PRC"
+SPDX-License-Identifier = "LicenseRef-PRC-Official-Model"
+
+[[annotations]]
+path = [
+  "backend/src/main/resources/vault-starter-templates/manifest.json",
+  "backend/src/main/resources/vault-starter-templates/THIRD-PARTY-NOTICES.md",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 北京公富信息技术有限公司 and AI WorkDeck contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+
