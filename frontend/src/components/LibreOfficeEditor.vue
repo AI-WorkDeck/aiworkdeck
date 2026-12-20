@@ -2252,7 +2252,8 @@ export default {
     // 装载 + 发布就绪。两个入口：onEndpointReady（常规：mount 时就有 file，或
     // 备胎空白 boot 完成），以及 file watcher（备胎在引擎就绪后被过继）。
     async finishDocLoad() {
-      if (!this.$refs?.toolbar) {
+      const hadToolbar = !!this.$refs?.toolbar
+      if (!hadToolbar) {
         this.chromeInitialized = false
         this.chromeInitFailed = false
       }
@@ -2325,11 +2326,11 @@ export default {
         }
       }
       if (!this.docLoadFailed) await this.prepareInitialChrome()
-      // D12 / Round-4 Bug #5：在揭开画布（ready = true）之前先完成首屏页宽适配，消除 100% 右裁闪跳
-      const initialFitted = (!this.docLoadFailed && typeof this.fitInitialPaneWidth === 'function')
+      // D12 / Round-4 Bug #5：首开（含备胎过继）揭开画布前先适配页宽；热重载保留现有缩放与菜单
+      const initialFitted = (!this.docLoadFailed && this.file && !hadToolbar && typeof this.fitInitialPaneWidth === 'function')
         ? await this.fitInitialPaneWidth(seq) : false
       if (seq !== this._docLoadSeq) return
-      if (!initialFitted && !this.docLoadFailed && typeof this.fitPaneWidth === 'function') this.fitPaneWidth(300)
+      if (!initialFitted && !this.docLoadFailed && this.file && !hadToolbar && typeof this.fitPaneWidth === 'function') this.fitPaneWidth(300)
       this.bootPct = 100
       clearInterval(this._bootTimer)
       this.ready = true
