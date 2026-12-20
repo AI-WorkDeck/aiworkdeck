@@ -186,12 +186,12 @@
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "e9f91ad219df9e0f7fd7a0118173af9e2cf28ee6b3d05e4607d20ae422531803  official-plugins/calendar/web/assets/index-DDSJXLYt.js",
-    "410d55973a88d8ea744646353da17e87efa6b3446e88f3459d38383a0a35abf1  official-plugins/calendar/web/assets/index-hwVJid-H.css",
-    "de72815a0ef8691d07d8cdfa1cff54b730c503ec51faf9a24d37468b32e38d1c  official-plugins/calendar/web/assets/pages-panel.DH7frAev.js",
-    "51214ef727d6862409a7569cb84bfebefeb197433599330a98261f0fd1195e4d  official-plugins/calendar/web/assets/panel-Lbiz5ber.css",
+    "cbac14e0cd7f204f61cf2b481eba07fd25e400efcc4a07adfeb56b888f43e163  official-plugins/calendar/web/assets/index-CPA77ufW.css",
+    "81a9df80c062d1a6d439d5b081bd95682d2ec0e2fb9941138464a9219e6a171e  official-plugins/calendar/web/assets/index-wFkRMwb4.js",
+    "0f954d101568c46113e518d437b34e446151af93f2e07c9a28d8965b571703d7  official-plugins/calendar/web/assets/pages-panel.DcVfH0q3.js",
+    "3f7aa0c9c9188d021667d6f27ff94c9a6d3f35dc9ca0d2a477549fd85f7920d0  official-plugins/calendar/web/assets/panel-DZwOJ0SX.css",
     "e7b6a7c5d9d6898d81f6c75f1fa40bf39fd2849ad0945e95d924b2f3816fbca1  official-plugins/calendar/web/assets/uni.47840af3.css",
-    "344bc9cfeca02f8ca88fcbb0b8130446e45cddc92b4fd7164b8ba7eeb70a0fdc  official-plugins/calendar/web/index.html",
+    "2502b9b4483e983070c38c540f3b0b0704e71574ec9be21a01a00d9b7f4948bf  official-plugins/calendar/web/index.html",
     "be6ff3648d4af257c95c5255738f697ef30e6c91169e8fe80c288dc6d6d69b44  official-plugins/calendar/web/static/iconmark_v2.png"
   ]
 }

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createApp, h, ref } from 'vue'
 import { createI18n } from 'vue-i18n'
-import Settings from '../../src/components/admin/CourtListenerConnectorCard.vue'
+import Settings from '../../src/components/admin/McpConnectionsPanel.vue'
 import Card from '../../src/components/legal/LegalReferenceCard.vue'
 import Pane from '../../src/components/legal/LegalReferencePane.vue'
 import { courtListenerReferences } from '../../src/utils/legalReferences.js'

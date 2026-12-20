@@ -17,7 +17,7 @@ const fontStart = app.indexOf(':root {')
 const fonts = app.slice(fontStart, app.indexOf('}', fontStart) + 1)
 const tokens = fonts + app.slice(start, app.indexOf('</style>', start))
 const server = await createServer({ configFile: false, root: fixture, plugins: [vue()], resolve: {
-  alias: [{ find: '@/services/api.js', replacement: `${fixture}mock-api.js` }, { find: '@/utils/auth.js', replacement: `${fixture}mock-api.js` }, { find: '@', replacement: `${root}src` }], dedupe: ['vue'],
+  alias: [{ find: '@/services/api.js', replacement: `${fixture}mock-api.js` }, { find: '@/utils/auth.js', replacement: `${fixture}mock-api.js` }, { find: '@/utils/chatClipboard.js', replacement: `${fixture}mock-api.js` }, { find: '@', replacement: `${root}src` }], dedupe: ['vue'],
 }, server: { host: '127.0.0.1', port: 0, fs: { allow: [root] } } })
 await server.listen()
 let browser
@@ -34,7 +34,7 @@ try {
   await page.setViewport({ width: 1440, height: 1000 })
   await page.goto(server.resolvedUrls.local[0])
   await page.waitForFunction(() => window.ready && !document.querySelector('#courtlistener-token').disabled)
-  await page.addStyleTag({ content: `${tokens}\nhtml,body,#app{margin:0;min-height:100%;font-family:var(--awd-font-sans)}*{box-sizing:border-box}.fixture{display:grid;grid-template-columns:minmax(0,1fr) 330px minmax(0,1fr);gap:20px;padding:24px;background:var(--awd-bg);min-height:100vh}.settings,.references,.reader{min-width:0}.reader{height:900px}.reference-paper{box-shadow:none}@media(max-width:700px){.fixture{display:block;padding:16px}.reader{height:800px}}` })
+  await page.addStyleTag({ content: `${tokens}\nhtml,body,#app{margin:0;min-height:100%;font-family:var(--awd-font-sans)}*{box-sizing:border-box}.fixture{display:grid;grid-template-columns:minmax(0,1fr) 330px minmax(0,1fr);gap:20px;padding:24px;background:var(--awd-bg);min-height:100vh}.settings,.references,.reader{min-width:0}.reader{height:900px}.reference-paper{box-shadow:none}.panel-view .fixture{display:block}.panel-view .settings{max-width:800px;margin:auto}.panel-view .references,.panel-view .reader{display:none}@media(max-width:700px){.fixture{display:block;padding:16px}.reader{height:800px}}` })
   const action = n => `.connector-actions button:nth-child(${n})`
   assert.equal(await page.$eval(action(3), el => el.disabled), true)
   assert.deepEqual(await page.evaluate(() => window.mock.calls), [])
@@ -51,7 +51,7 @@ try {
   await page.waitForFunction(() => !!window.finishProbe)
   await page.screenshot({ path: `${output}/testing-en-US-light.png`, fullPage: true })
   await page.evaluate(() => { window.mock.pauseTest = false; window.finishProbe() })
-  await page.waitForFunction(() => document.querySelector('[role=status]')?.textContent === 'Connection tested')
+  await page.waitForFunction(() => document.querySelector('.courtlistener-connector [role=status]')?.textContent === 'Connection tested')
   for (const code of ['unauthorized', 'rate_limited', 'network_error']) {
     await page.evaluate(code => { window.mock.error = code }, code)
     await page.click(action(3))
@@ -66,6 +66,15 @@ try {
   for (const locale of ['en-US', 'zh-CN']) for (const theme of ['light', 'dark']) {
     await page.evaluate(({ locale, theme }) => { window.setLocale(locale); document.documentElement.dataset.theme = theme }, { locale, theme })
     await page.screenshot({ path: `${output}/enabled-${locale}-${theme}.png`, fullPage: true })
+    await page.evaluate(() => document.body.classList.add('panel-view'))
+    await page.screenshot({ path: `${output}/mcp-panel-${locale}-${theme}.png`, fullPage: true })
+    const surfaces = await page.evaluate(() => ['.courtlistener-connector', '.local-mcp', '.mcp-card'].map(selector => {
+      const card = document.querySelector(selector), style = getComputedStyle(card)
+      return [style.backgroundColor, style.border, style.borderRadius, style.padding, getComputedStyle(card.querySelector('h3')).fontSize]
+    }))
+    assert.deepEqual(surfaces[0], surfaces[1], 'CourtListener and local MCP share the same card surface and heading')
+    assert.deepEqual(surfaces[0], surfaces[2], 'CourtListener and connection cards share the same card surface and heading')
+    await page.evaluate(() => document.body.classList.remove('panel-view'))
   }
   await page.click('.reference-open')
   await page.click('.reference-source-button')
@@ -85,5 +94,5 @@ try {
   // The actual entry remains wired to these components and the trusted receipt parser.
   assert.match(readFileSync(`${root}src/components/admin/McpConnectionsPanel.vue`, 'utf8'), /<CourtListenerConnectorCard\s*\/>/)
   assert.match(readFileSync(`${root}src/components/AgentMessage/RootBubble.vue`, 'utf8'), /referencesFromTools\(props.bubble.processes/)
-  console.log('PASS: masked token, save/enable/test/clear, 401/429/network feedback, account switch, official source, EN/ZH light/dark, RTL/narrow layout, zero outbound calls. Synthetic HTTP data; real provider account unverified.')
+  console.log('PASS: real McpConnectionsPanel and sibling surface parity, masked token, save/enable/test/clear, 401/429/network feedback, account switch, official source, EN/ZH light/dark, RTL/narrow layout, zero outbound calls. Synthetic HTTP data; real provider account unverified.')
 } finally { await browser?.close(); await server.close() }

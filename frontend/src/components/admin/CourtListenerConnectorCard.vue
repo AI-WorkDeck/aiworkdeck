@@ -8,16 +8,16 @@
       <label for="courtlistener-token">{{ $t('courtlistener.token') }}</label>
       <input id="courtlistener-token" v-model="token" type="password" autocomplete="new-password" spellcheck="false" maxlength="512" dir="ltr" :disabled="!!busy || !state.scopeToken" :placeholder="state.configured ? $t('mcp.tokenHint') : ''" />
       <div class="connector-actions">
-        <component :is="'button'" type="submit" :disabled="!!busy || !token.trim() || !state.scopeToken">{{ $t('common.save') }}</component>
-        <component :is="'button'" type="button" :disabled="!!busy || !state.configured" @click="run('toggle')">{{ $t(state.enabled ? 'mcp.disable' : 'mcp.enable') }}</component>
-        <component :is="'button'" type="button" :disabled="!!busy || !state.enabled || !state.configured" @click="run('test')">{{ $t('mcp.test') }}</component>
-        <component :is="'button'" type="button" :disabled="!!busy || !state.configured" @click="run('clear')">{{ $t('courtlistener.clear') }}</component>
+        <component class="connector-button" :is="'button'" type="submit" :disabled="!!busy || !token.trim() || !state.scopeToken">{{ $t('common.save') }}</component>
+        <component class="connector-button" :is="'button'" type="button" :disabled="!!busy || !state.configured" @click="run('toggle')">{{ $t(state.enabled ? 'mcp.disable' : 'mcp.enable') }}</component>
+        <component class="connector-button" :is="'button'" type="button" :disabled="!!busy || !state.enabled || !state.configured" @click="run('test')">{{ $t('mcp.test') }}</component>
+        <component class="connector-button" :is="'button'" type="button" :disabled="!!busy || !state.configured" @click="run('clear')">{{ $t('courtlistener.clear') }}</component>
       </div>
     </form>
-    <component :is="'button'" type="button" class="token-link" @click="openTokenPage">{{ $t('courtlistener.getToken') }} ↗</component>
+    <component class="connector-button token-link" :is="'button'" type="button" @click="openTokenPage">{{ $t('courtlistener.getToken') }} ↗</component>
     <p v-if="busy || notice" role="status">{{ busy ? $t(busy === 'test' ? 'mcp.testing' : 'common.loading') : $t(notice) }}</p>
     <p v-if="error" class="connector-error" role="alert">{{ $t(error) }}</p>
-    <component :is="'button'" v-if="error && !state.scopeToken" type="button" :disabled="!!busy" @click="load">{{ $t('common.retry') }}</component>
+    <component class="connector-button" :is="'button'" v-if="error && !state.scopeToken" type="button" :disabled="!!busy" @click="load">{{ $t('common.retry') }}</component>
   </section>
 </template>
 <script>
@@ -74,17 +74,19 @@ export default {
 }
 </script>
 <style scoped>
-.courtlistener-connector { margin-block: var(--awd-space-4); padding-block: var(--awd-space-4); border-block: 1px solid var(--awd-border); color: var(--awd-text); }
-header { display: flex; align-items: center; justify-content: space-between; gap: var(--awd-space-3); }
-h3 { margin: 0; font-size: var(--awd-font-size-reading); }
-header span, p { color: var(--awd-text-2); font-size: var(--awd-font-size-body); line-height: 1.6; }
-label { display: block; margin-block-end: var(--awd-space-2); }
-input { box-sizing: border-box; width: 100%; min-height: 40px; padding: var(--awd-space-2) var(--awd-space-3); background: var(--awd-surface); color: var(--awd-text); border: 1px solid var(--awd-border); border-radius: var(--awd-radius-sm); }
-.connector-actions { display: flex; flex-wrap: wrap; gap: var(--awd-space-2); margin-block-start: var(--awd-space-3); }
-button { margin: 0; min-height: 36px; padding: var(--awd-space-2) var(--awd-space-3); background: var(--awd-surface); color: var(--awd-text); border: 1px solid var(--awd-border); border-radius: var(--awd-radius-sm); cursor: pointer; font: inherit; }
-button:hover:not(:disabled) { background: var(--awd-accent-soft); color: var(--awd-accent-text); }
-button:disabled { opacity: .5; cursor: default; }
-button:focus-visible, input:focus-visible { outline: 2px solid var(--awd-accent); outline-offset: 2px; }
-.token-link { margin-block-start: var(--awd-space-3); padding-inline: 0; border: 0; background: transparent; color: var(--awd-accent-text); }
+.courtlistener-connector { padding: 12px 14px; margin-block: 0 12px; border: 1px solid var(--awd-border); border-radius: 8px; background: var(--awd-surface); color: var(--awd-text); min-width: 0; }
+header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+h3 { margin: 0; font-size: 14px; font-weight: 600; }
+header span, p { color: var(--awd-text-2); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+p { margin: 4px 0 0; }
+form { margin-block-start: 12px; }
+label { display: block; margin-block-end: 4px; font-size: 12px; }
+input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 36px; padding: 8px; background: var(--awd-surface); color: var(--awd-text); border: 1px solid var(--awd-border); border-radius: 4px; font: inherit; }
+.connector-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: 8px; }
+.connector-button { margin: 0; padding: 4px 12px; background: var(--awd-surface); color: var(--awd-text); border: 1px solid var(--awd-border); border-radius: 6px; cursor: pointer; font-family: inherit; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.connector-button:hover:not(:disabled) { background: var(--awd-accent-soft); color: var(--awd-accent-text); }
+.connector-button:disabled { opacity: .5; cursor: default; }
+.connector-button:focus-visible, input:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text); outline-offset: var(--awd-focus-offset, 2px); }
+.token-link { margin-block-start: 8px; padding-inline: 0; border: 0; background: transparent; color: var(--awd-accent-text); }
 .connector-error { color: var(--awd-danger-text); }
 </style>

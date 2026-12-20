@@ -21,3 +21,14 @@ export const testCourtListener = async scope => {
   if (window.mock.error) throw { data: { errorCode: window.mock.error } }
   return { ...window.mock.state, tested: true }
 }
+
+// Render the real MCP panel and its sibling cards; unrelated mutations must not run.
+export const getMcpConnections = async () => ({ scopeToken: 'fixture-scope', presets: [], connections: [
+  { id: 'fixture-mcp', name: 'Acme Research', source: 'custom', transport: 'streamable-http', url: 'https://example.invalid/mcp', enabled: false, configured: false, tools: [] },
+] })
+export const getLocalMcpServerStatus = async () => ({ code: 0, enabled: false })
+const unexpected = () => { throw new Error('Unexpected MCP fixture operation') }
+export { unexpected as saveMcpConnection, unexpected as testMcpConnection, unexpected as setMcpConnectionEnabled,
+  unexpected as deleteMcpConnection, unexpected as previewMcpImport, unexpected as importMcpConnections,
+  unexpected as authorizeMcpConnection, unexpected as disconnectMcpOAuth, unexpected as enableLocalMcpServer,
+  unexpected as disableLocalMcpServer, unexpected as copyToClipboard }
