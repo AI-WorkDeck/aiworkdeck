@@ -59,7 +59,9 @@
     history: [['circle', { cx: 8, cy: 8, r: 5.5 }], P('M8 5v3.2l2.2 1.4')],
     share: [P('M9.5 3.5h3v3M12.5 3.5L7.5 8.5M12 9v3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3')],
     user: [['circle', { cx: 8, cy: 5.2, r: 2.3 }], P('M3.2 13.2a4.8 4.8 0 0 1 9.6 0')],
-    copy: [['rect', { x: 5.5, y: 5.5, width: 7.5, height: 8, rx: 1 }], P('M3.5 10.5V3.5a1 1 0 0 1 1-1h5.5')]
+    copy: [['rect', { x: 5.5, y: 5.5, width: 7.5, height: 8, rx: 1 }], P('M3.5 10.5V3.5a1 1 0 0 1 1-1h5.5')],
+    grid: [['rect', { x: 2.5, y: 3, width: 11, height: 10, rx: 1.2 }], P('M2.5 6.5h11M6.5 6.5V13M10 6.5V13')],
+    columns: [['rect', { x: 2.5, y: 3, width: 11, height: 10, rx: 1.2 }], P('M7 3v10')]
   };
   function ic(name, cls) {
     const svg = document.createElementNS(SVG, 'svg');
