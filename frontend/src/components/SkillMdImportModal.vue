@@ -553,7 +553,7 @@ export default {
 
 .sm-meta-k {
   color: var(--awd-text-3);
-  min-width: 72px;
+  min-width: 108px;
   flex-shrink: 0;
 }
 
