@@ -46,7 +46,10 @@
     list: [P('M5 4h8M5 8h8M5 12h8'), ['circle', { cx: 2.5, cy: 4, r: 0.6 }], ['circle', { cx: 2.5, cy: 8, r: 0.6 }], ['circle', { cx: 2.5, cy: 12, r: 0.6 }]],
     dl: [P('M8 2v8M4.5 6.5L8 10l3.5-3.5M3 13h10')], play: [P('M5 3.5v9l7-4.5z')], stop: [['rect', { x: 4.5, y: 4.5, width: 7, height: 7, rx: 1 }]],
     redo: [P('M12.5 5.5A5 5 0 1 0 13 9'), P('M13 2.5v3h-3')], folder: [P('M2 4h4l1.5 1.5H14V13H2z')],
-    filter: [P('M2.5 3.5h11l-4.2 5v4l-2.6 1.2V8.5z')]
+    filter: [P('M2.5 3.5h11l-4.2 5v4l-2.6 1.2V8.5z')],
+    sync: [P('M13 5.5A5 5 0 0 0 4.2 4.5M3 2.5v3h3'), P('M3 10.5A5 5 0 0 0 11.8 11.5M13 13.5v-3h-3')],
+    upload: [P('M8 10V2.5M4.5 6L8 2.5 11.5 6M3 13h10')],
+    layers: [P('M8 2.5L2 5.5 8 8.5 14 5.5z'), P('M2 8.5L8 11.5 14 8.5'), P('M2 11.5L8 14.5 14 11.5')]
   };
   function ic(name, cls) {
     const svg = document.createElementNS(SVG, 'svg');
