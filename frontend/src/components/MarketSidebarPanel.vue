@@ -47,7 +47,10 @@
         <scroll-view scroll-y class="msb-list">
         <view v-if="installedTab === 'skill'" class="msb-builtin-note">
           <text>{{ $t('market.builtinWorkflowsMarketNotice') }}</text>
-          <text class="msb-builtin-action" @tap.stop="openBuiltinWorkflowSettings">{{ $t('chat.builtinWorkflowsAdvancedBtn') }}</text>
+          <view class="msb-builtin-actions">
+            <text class="msb-builtin-action" @tap.stop="openBuiltinWorkflowSettings">{{ $t('chat.builtinWorkflowsAdvancedBtn') }}</text>
+            <component :is="'button'" type="button" class="msb-import-skill-btn" @click.stop="showSkillMdImport = true">{{ $t('market.importSkillMdBtn') }}</component>
+          </view>
         </view>
         <view v-if="!activeInstalledRows.length" class="msb-empty">
           <text>{{ installedTab === 'mcp' ? $t('common.noData') : searchText ? activeInstalledEmptyText : $t('market.noInstalledYet') }}</text>
@@ -215,6 +218,11 @@
       </view>
       </view>
     </view>
+    <SkillMdImportModal
+      :visible="showSkillMdImport"
+      @close="showSkillMdImport = false"
+      @imported="onSkillMdImported"
+    />
   </view>
 </template>
 
@@ -226,6 +234,7 @@ import { errorText } from '@/utils/errorToast.js'
 import { isVerdictless, marketFailureText, pluginLanded } from '@/utils/marketActionFailure.js'
 import { getApiBaseUrl, resolvePluginIconUrl, getCloudAccountGeneration, getMcpConnections, installBundledPlugin, getPlugins, getSkills, getSkillMarket, installMarketSkill, installMarketPlugin, rescanPlugins, rescanSkills } from '@/services/api.js'
 import AwdInlineError from './AwdInlineError.vue'
+import SkillMdImportModal from './SkillMdImportModal.vue'
 import { pluginUpdates, refreshPluginUpdates } from '@/composables/usePluginUpdates.js'
 import { isPluginUpdateAvailable } from '@/utils/marketUpdates.js'
 import { planMarketUpdates } from '@/utils/marketAutoUpdate.js'
@@ -288,7 +297,7 @@ const ACTIVATION_STATE = {
 }
 
 export default {
-  components: { AwdInlineError },
+  components: { AwdInlineError, SkillMdImportModal },
   name: 'MarketSidebarPanel',
   inject: { openWorkflowEditorTab: { default: null }, openSettingsTab: { default: null } },
   emits: ['open-detail'],
@@ -299,6 +308,7 @@ export default {
       // 「已安装」与 Marketplace 组内的横向标签（dev-board#67）
       installedTab: 'plugin',
       marketTab: 'skill',
+      showSkillMdImport: false,
       mcpConnections: [],
       mcpError: '',
       plugins: [],
@@ -339,6 +349,7 @@ export default {
         const metaParts = []
         if (s.version) metaParts.push('v' + s.version)
         if (s.author) metaParts.push(s.author)
+        if (s.importedFormat === 'skill-md') metaParts.push('SKILL.md')
         if (s.sourcePluginId) metaParts.push(this.$t('market.fromPluginTag'))
         // 资源包没就绪时按真实状态标：在下就「下载中」，失败就「下载失败」，没装就照常显示启用状态（dev-board#2137）
         const packWaiting = s.packId && s.enabled && s.packReady === false
@@ -547,6 +558,16 @@ export default {
     },
     toggleSection(key) {
       this.sections[key] = !this.sections[key]
+    },
+    async onSkillMdImported(res) {
+      this.installedTab = 'skill'
+      this.sections.installed = true
+      await this.reloadAll()
+      uni.$emit('awd:market-changed-from-sidebar')
+      const skill = res && res.skill
+      if (skill && skill.id) {
+        this.$emit('open-detail', { kind: 'skill', id: skill.id, name: skill.name || skill.id, group: false })
+      }
     },
     openDetail(row) {
       // group: 「语音」合并插件条目——详情页据此按本机成员 skill 合成视图，
@@ -1231,6 +1252,14 @@ export default {
     line-height: 1.45;
   }
 
+  .msb-builtin-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
   .msb-builtin-action {
     align-self: flex-start;
     color: var(--awd-accent-text);
@@ -1239,6 +1268,22 @@ export default {
 
     &:hover {
       text-decoration: underline;
+    }
+  }
+
+  .msb-import-skill-btn {
+    border: 1px solid var(--awd-accent);
+    background: var(--awd-surface);
+    color: var(--awd-accent-text);
+    font-size: var(--awd-panel-fs-meta);
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    line-height: 1.5;
+
+    &:hover {
+      background: var(--awd-accent-soft);
     }
   }
 }

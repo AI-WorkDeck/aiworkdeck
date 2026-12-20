@@ -1,0 +1,85 @@
+# SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# 交易争议与修订清单（dev-board#2565）：读取带修订痕迹的对方返稿或对比项目内两版协议，
+# 生成合伙人与客户可直接用于谈判的 Issues List（含条款出处、对方立场、风险评级、建议立场与退让底线）。
+id: deal-issues-list
+name: 交易争议与修订清单
+name_en: Deal Issues List
+description: 读取带修订/批注的对方返稿或比对项目内两版交易文件，提炼合伙人级《交易争议清单（Issues List）》，按风险等级列明条款出处、对方修改立场、商业与法律影响、建议回应及退让底线，并直接生成规范 Word 交付件。
+description_en: Analyze counterparty redlines/comments or compare two draft versions in the matter folder to produce a partner-ready Deal Issues List in Word, detailing clause references, counterparty positions, risk levels, recommended responses, fallback positions, and client decisions needed.
+
+author: AI WorkDeck
+author_url: https://www.aiworkdeck.com
+version: 1.0.0
+license: AGPL-3.0-or-later
+category: 并购交易
+languages:
+  - zh-CN
+  - en-US
+enabled_by_default: true
+
+triggers:
+  - 争议清单
+  - 交易争议清单
+  - 谈判要点清单
+  - 焦点问题清单
+  - 修订争议清单
+  - 生成Issues List
+  - 生成 issues list
+  - 对方修订清单
+  - 整理对方修改
+  - 爭議清單
+  - 談判焦點清單
+
+triggers_en:
+  - issues list
+  - deal issues list
+  - negotiation issues list
+  - markup issues list
+  - redline issues list
+  - counterparty markup summary
+  - draft issues list
+  - generate issues list
+
+prompt: prompt.md
+tool_policy: passthrough
+
+allowed_tools:
+  - doc_get_document_text
+  - doc_get_outline
+  - doc_get_clauses
+  - doc_list_revisions
+  - doc_get_comments
+  - doc_find_text
+  - doc_table_read
+  - doc_insert_table
+  - doc_open_file
+  - doc_list_project_files
+  - office_get_text
+  - office_get_outline
+  - office_get_clauses
+  - office_get_revisions
+  - office_get_comments
+  - office_search
+  - office_table_read
+  - office_insert_table
+  - office_file
+  - extract_file_text
+  - search_project_files
+  - search_project_content
+  - write_docx
+  - write_file
+  - ref_list
+  - ref_read
+
+output: |
+  1. 在项目目录生成合伙人级 Word《<交易/协议简称>-交易争议清单.docx》（如用户指定插入当前文档则直接插表）。
+  2. 固定结构：开头写明「我方代表立场、比对版本/返稿来源、高/中/低风险统计与需客户决策清单」；主体表格列为：序号 | 条款出处与议题 | 对方立场/实质变动 | 法律与商业影响 | 风险等级（高/中/低） | 建议立场与退让底线（Fallback） | 理由与谈判口径 | 需客户拍板。
+  3. 仅归集实质商业与法律争议（纯文字润色、格式微调单独简略附注，不冲淡核心议题）；绝不臆造返稿中不存在的修改。
+  4. 结尾注明：本争议清单为谈判工作草稿，须经执业律师复核并由客户最终决策，不构成法律意见。
+
+output_en: |
+  1. Save a partner-ready Word deliverable (`<DealName>-Deal-Issues-List.docx`) in the matter folder (or insert directly into the active document if requested).
+  2. Fixed structure: header stating our represented party, versions/redline compared, risk count summary, and client-decision highlights; main table columns: # | Clause & Issue | Counterparty Position / Key Markup | Legal & Commercial Impact | Risk Level (High / Medium / Low) | Recommended Position & Fallback | Negotiation Rationale | Client Decision Needed.
+  3. Focus on substantive legal and commercial points (group purely editorial/conforming tweaks separately so they do not dilute deal-breaker issues); never invent counterparty edits not present in the markup.
+  4. End with the notice: This issues list is a working negotiation draft for lawyer review and client decision; it does not constitute legal advice.

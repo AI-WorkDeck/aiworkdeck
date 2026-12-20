@@ -1303,8 +1303,32 @@
     const ext = M.extOf(file.name);
     const reader = new FileReader();
     reader.onerror = () => toast(t('panel.err.generic'));
-    if (ext === 'txt' || ext === 'md' || ext === 'csv') {
-      reader.onload = () => runDrlParse({ fileName: file.name, text: String(reader.result || '') });
+    if (ext === 'yaml' || ext === 'yml' || ext === 'txt' || ext === 'md' || ext === 'csv') {
+      reader.onload = () => {
+        const text = String(reader.result || '');
+        const pb = typeof window !== 'undefined' ? window.AWD_TR_SKILL_MD : null;
+        if (pb && pb.looksLikeStructuredPlaybook(text, file.name)) {
+          if (!S.drl) S.drl = { loading: false, sourceName: '', items: [], error: '', inSetup: S.phase === 'setup' };
+          try {
+            const parsed = pb.parsePlaybook(text, file.name);
+            S.drl.loading = false;
+            S.drl.error = '';
+            S.drl.sourceName = parsed.sourceName || file.name;
+            S.drl.items = (parsed.columns || []).map((c, i) => ({
+              idx: i, checked: true, title: String(c.title || ''), prompt: String(c.prompt || ''),
+              type: M.TYPES.indexOf(c.type) >= 0 ? c.type : 'text', guidance: String(c.guidance || '')
+            }));
+            if (!S.drl.items.length) S.drl.error = t('panel.drl.empty');
+          } catch (e) {
+            S.drl.loading = false;
+            S.drl.items = [];
+            S.drl.error = errText(e);
+          }
+          if (S.phase === 'setup') renderSetup(); else renderSide();
+          return;
+        }
+        runDrlParse({ fileName: file.name, text });
+      };
       reader.readAsText(file);
     } else {
       reader.onload = () => {
@@ -2580,8 +2604,8 @@
     parts.push(h('div', { class: 'drl-src' },
       fileSel,
       h('button', { class: 'btn sm', data: { act: 'drlParseFile' }, disabled: drl.loading || !S.ai.ready, text: t('panel.drl.parse') }),
-      h('button', { class: 'btn sm ghost', data: { act: 'drlUploadBtn' }, disabled: drl.loading || !S.ai.ready }, ic('upload', 'sm'), t('panel.drl.upload')),
-      h('input', { attrs: { type: 'file', id: 'drl-upload', accept: '.docx,.xlsx,.pdf,.txt,.md,.csv', hidden: '' } })));
+      h('button', { class: 'btn sm ghost', data: { act: 'drlUploadBtn' }, disabled: drl.loading }, ic('upload', 'sm'), t('panel.drl.upload')),
+      h('input', { attrs: { type: 'file', id: 'drl-upload', accept: '.docx,.xlsx,.pdf,.txt,.md,.csv,.yaml,.yml', hidden: '' } })));
     if (drl.loading) parts.push(h('div', { class: 'drl-st' }, h('span', { class: 'skel' }), h('span', { text: t('panel.drl.parsing') })));
     if (drl.error) parts.push(h('p', { class: 'ans-why', text: drl.error }));
     if (drl.items.length) {
