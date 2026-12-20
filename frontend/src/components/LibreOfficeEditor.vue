@@ -108,6 +108,7 @@
       ref="toolbar"
       :doc-kind="docKind"
       :executor="executor"
+      :initial-state="initialToolbarState"
       :refresh-key="uiRefreshKey"
       :review-open="reviewOpen"
       :semantic-writing-on="semanticWritingOpen"
@@ -146,6 +147,8 @@
     <!-- 外部 Agent（MCP propose_revision）的待审修订：仅激活的已打开文件显示，接受后以修订痕迹落入文档 -->
     <!-- PendingRevisionBar 在 main.js 全局注册：不进本组件的 script，免得抽取源码构建组件的测试夹具逐个补桩 -->
     <PendingRevisionBar v-if="file && file.id && active" :project-id="projectId" :file-id="file.id" :executor="pendingRevisionExecutor" />
+    <!-- AssignmentDraftBar 在 main.js 全局注册：交办待处理草稿的紧凑单行接受/忽略条，普通文件零占位（Round-5 P1 #4c） -->
+    <AssignmentDraftBar v-if="ready && !loadingOverlayVisible && file && file.id && active && docKind === 'writer'" :project-id="projectId" :file-id="file.id" />
     <view v-if="engineNotice" class="libre-input-error libre-engine-notice" role="alert">
       <text user-select>{{ engineNotice }}</text>
       <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="engineNotice = ''">×</button>
@@ -284,6 +287,7 @@ import { DOC_MUTATED_EVENT, DOC_EDIT_FAILED_EVENT } from '@/utils/docEvents.js'
 import { editNotAppliedNotice } from '@/utils/editNotApplied.js'
 import { buildAiFormatPrompt, buildAiSelectionRevisePrompt, AI_PROMPT_EVENT } from '@/utils/paragraphFormat.js'
 import { getResolvedTheme, activeSkinTokens, APP_THEME_EVENT } from '@/utils/appTheme.js'
+import { getWriterViewOptions } from '@/utils/editorViewPrefs.js'
 // 懒建：只有 PPT 路径会用到（组件脚本在多个测试桩里求值，模块顶层不调导入）
 let slidePreviewCacheInstance = null
 const slidePreviewCache = () => slidePreviewCacheInstance || (slidePreviewCacheInstance = createSlidePreviewCache())
@@ -510,6 +514,8 @@ export default {
       bootStageKey: 'engineStarting',
       dlLoaded: 0,
       dlTotal: 0,
+      // 加载中：先完成首屏原生外壳隐藏与初始页宽适配，再揭开遮罩
+      initialToolbarState: null,
       // 只读预览接力：字节预取完成后 docx-preview 渲染成功置 previewReady，
       // overlay 从进度卡片切换为可滚动阅读的文档 + 顶部细进度条。
       previewReady: false,
@@ -1215,22 +1221,55 @@ export default {
         this._transportSend({ __lo: 'lo-relay', type: 'set-theme', theme, tokens: activeSkinTokens(theme) })
       } catch (e) { /* 通道没起来：ready 时还会补发一次 */ }
     },
-    // Round-4 Bug #5: 首屏打开 .docx 时在揭开遮罩（ready = true）之前先做一次有界限的页宽适配，
-    // 避免画布先以 100% 裁掉每行右端闪 1–2 秒再跳缩到 77%–79%。非 Writer（Calc / Impress）无页宽适配。
+    // Round-4 Bug #5 & Round-5 P1 #1/#2: 首屏打开 .docx 时在揭开遮罩（ready = true）之前：
+    // 1) 按视图偏好落定标尺/格式标记（默认隐藏标尺，避开 LOWA Qt5 WASM 滚屏正文与标尺 ┴ 制表位碰撞，同时让页宽按真实无标尺视口计算）；
+    // 2) 做一次有界限的页宽适配（set_zoom fit:'width'）；
+    // 3) 预取初始工具栏状态（get_ui_state）塞给 EditorToolbar，消除首帧「段落样式 | 字体 | 100%」占位闪烁；
+    // 4) 在浏览器/桌面环境等 2 帧 rAF（带短上限兜底，后台隐藏标签不卡死）让 Qt 画布完成新缩放重绘后再揭开遮罩。
     async fitInitialPaneWidth(seq, timeoutMs = 1200) {
       if (this.docLoadFailed || !this.executor || this.docKind !== 'writer') return false
       const executor = this.executor
+      const deadline = Date.now() + timeoutMs
+      const remaining = () => Math.max(0, deadline - Date.now())
       let timer = null
+      const bounded = (promise, capMs = remaining()) => {
+        const ms = Math.max(1, Math.min(capMs, remaining()))
+        return Promise.race([
+          promise,
+          new Promise(resolve => { clearTimeout(timer); timer = setTimeout(() => resolve(null), ms) }),
+        ]).finally(() => { clearTimeout(timer); timer = null })
+      }
       try {
-        // 等一拍让 set_chrome 隐藏引擎原生菜单后的视口尺寸落定，再算页宽
-        await new Promise(resolve => { timer = setTimeout(resolve, 60) })
+        const viewOpts = (typeof getWriterViewOptions === 'function' && getWriterViewOptions())
+          || { formattingMarks: false, ruler: false, paragraphMarks: true, lineBreaks: true, spaces: true, tabs: true, textBoundaries: false, bookmarks: false }
+        try {
+          await bounded(executor.executeCommand('set_view_options', viewOpts), 350)
+        } catch (e) { /* 视图选项失败不阻断打开 */ }
         if (seq !== this._docLoadSeq || executor !== this.executor) return false
-        const res = await Promise.race([
-          executor.executeCommand('set_zoom', { fit: 'width' }),
-          new Promise(resolve => { timer = setTimeout(() => resolve(null), timeoutMs) }),
-        ])
+        // 等一拍让 set_chrome / set_view_options 隐藏原生外壳与标尺后的视口尺寸落定，再算页宽
+        await new Promise(resolve => { timer = setTimeout(resolve, Math.min(60, Math.max(1, remaining()))) })
+        if (seq !== this._docLoadSeq || executor !== this.executor) return false
+        const res = await bounded(executor.executeCommand('set_zoom', { fit: 'width' }), Math.max(200, remaining()))
         if (seq !== this._docLoadSeq || executor !== this.executor) return false
         if (res && res.success) {
+          try {
+            const ui = await bounded(executor.executeCommand('get_ui_state', {}), Math.min(400, Math.max(50, remaining())))
+            if (seq !== this._docLoadSeq || executor !== this.executor) return false
+            if (ui && ui.success) {
+              const seeded = { ...ui, view: { ...(ui.view || {}) } }
+              if (res.zoom != null && seeded.view.zoom == null) seeded.view.zoom = res.zoom
+              this.initialToolbarState = seeded
+            }
+          } catch (e) { /* 预取工具栏状态失败时由 EditorToolbar.bootstrap 补齐 */ }
+          if (typeof requestAnimationFrame === 'function' && remaining() > 16) {
+            await new Promise(resolve => {
+              let done = false
+              const finish = () => { if (done) return; done = true; clearTimeout(timer); timer = null; resolve() }
+              timer = setTimeout(finish, Math.min(180, remaining()))
+              requestAnimationFrame(() => requestAnimationFrame(finish))
+            })
+            if (seq !== this._docLoadSeq || executor !== this.executor) return false
+          }
           this.uiRefreshKey++
           return true
         }
@@ -2256,6 +2295,7 @@ export default {
       if (!hadToolbar) {
         this.chromeInitialized = false
         this.chromeInitFailed = false
+        this.initialToolbarState = null
       }
       if (this._writingHost) { this._writingHost.destroy(); this._writingHost = null }
       if (this._inlineReviewHost) { this._inlineReviewHost.destroy(); this._inlineReviewHost = null }

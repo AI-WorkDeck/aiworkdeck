@@ -79,4 +79,8 @@ public interface AssistantAssignmentRunRepository extends JpaRepository<Assistan
     java.util.Optional<AssistantAssignmentRun> findFirstByPendingRevisionIdOrderByIdDesc(Long pendingRevisionId);
 
     boolean existsByAssignmentIdAndIdempotencyKeyAndStatus(Long assignmentId, String idempotencyKey, String status);
+
+    /** 查找指定产出文件对应的待处理（PENDING）成功交办运行，供编辑器顶部决定条使用（Round-5 P1 #4c）。 */
+    java.util.Optional<AssistantAssignmentRun> findFirstByProjectIdAndUserIdAndOutputFileIdAndStatusAndDecisionOrderByIdDesc(
+            Long projectId, Long userId, Long outputFileId, String status, String decision);
 }

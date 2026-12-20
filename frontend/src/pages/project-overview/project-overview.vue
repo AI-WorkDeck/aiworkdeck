@@ -1988,6 +1988,7 @@
                 :onVnodeMounted="notifyRestartRecovery"
                 :project-id="String(projectId)"
                 :project-name="isLooseWorkspace ? $t('workbench.looseFiles') : project.name"
+                :conversation-title="currentConversationTitle"
                 :recent-history="chatHistoryList.slice(0, 3)"
                 :history-badge="historyBadge"
                 :assignments-available="assignmentsAvailable"
@@ -3641,6 +3642,13 @@ export default {
         return title.includes(keyword) || preview.includes(keyword)
           || !!this.historyContentMatches?.ids.has(chat.id)
       })
+    },
+    // 当前对话标题（Round-5 P2 #5）：右栏 AI 面板不再重复显示已被顶栏完整展示且在窄栏截断的项目名
+    currentConversationTitle() {
+      const id = this.currentConversationId
+      if (!id) return ''
+      const cur = (this.chatHistoryList || []).find(c => c && c.conversationId === id)
+      return (cur && cur.title) ? String(cur.title).trim() : ''
     },
     // 历史入口的聚合状态点：只反映「其他会话」的状态（不因当前正在看的对话亮起黄点或蓝点，dev-board#2509 Round-2 P1）
     historyBadge() {

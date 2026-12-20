@@ -13,7 +13,9 @@ export const listAssignments = projectId => call(`/api/projects/${encodeURICompo
 export const updateAssignment = (id, patch) => call(`/api/assignments/${encodeURIComponent(id)}`, 'PUT', patch)
 export const deleteAssignment = id => call(`/api/assignments/${encodeURIComponent(id)}`, 'DELETE')
 export const getAssignmentEntry = id => call(`/api/assignment-entries/${encodeURIComponent(id)}`)
-/** decision: 'ACCEPTED' | 'IGNORED' */
+export const getPendingAssignmentEntryForFile = (projectId, fileId) =>
+  call(`/api/projects/${encodeURIComponent(projectId)}/assignments/pending-entry?fileId=${encodeURIComponent(fileId)}`)
+/** decision: 'ACCEPTED' | 'IGNORED' | 'PENDING' */
 export const decideAssignmentEntry = (id, decision) => call(`/api/assignment-entries/${encodeURIComponent(id)}/decision`, 'POST', { decision })
 export const retryAssignmentEntry = id => call(`/api/assignment-entries/${encodeURIComponent(id)}/retry`, 'POST', {})
 /** Deterministic confirmation-card action (dev-board#2509 Round-2 P0): zero LLM call, $0.00, idempotent. */

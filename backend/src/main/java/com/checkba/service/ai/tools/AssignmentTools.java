@@ -118,7 +118,7 @@ public class AssignmentTools implements AgentToolComponent {
             + "触发：NEW_FILE（新文件）、SCHEDULE（每天/每周）、DATE_APPROACHING（目标日期前 N 天；已有日程先用 task_list 查日期与事项 ID）。"
             + "产出：默认 NEW_DRAFT（新文件，不改原文件）；要求用修订模式提修改建议时用 PROPOSE_REVISION（仅生成待审修订，接受前不改原文件）。"
             + "不要在文字里请用户确认：设立前会自动弹出确认卡。"
-            + "title 与 instruction 用用户的语言写；instruction 尽量照用户原话只写每次做什么，一句话，不重复触发条件，不加括号补充，不加未要求步骤，不编造未说明的代理立场。")
+            + "title 与 instruction 用用户的语言写；instruction 尽量照用户原话只写每次做什么，一句话，不重复触发条件，不加括号补充，不加未要求步骤，不要替用户编造未说明的代理立场。")
     @ToolMeta(displayName = "设置交办", category = "task", access = ToolMeta.Access.WRITE, confirm = true)
     public String create_assignment(
             @P("简短标题，一个完整的短语，16 个汉字以内（英文约 40 个字符以内），如「新文件摘要与风险清单」；宁可换个说法也不要从词中间截断，不要写成「新文件摘要与风险」这样说了一半的标题") String title,
@@ -183,9 +183,9 @@ public class AssignmentTools implements AgentToolComponent {
         String outEn = propose ? ", propose tracked-change revisions without modifying original files until you accept, "
                 : ", save the result as a new file ";
         String sentenceZh = "交办已设好：" + whenZh + "我" + what + outZh
-                + "并在消息中心提醒你。可在上方的交办列表里暂停、修改或删除。";
+                + "并在右上角消息中心提醒你。可在上方的交办列表里暂停、修改或删除。";
         String sentenceEn = "Standing instruction set: " + whenEn + "I will " + what + outEn
-                + "and let you know in the message center. "
+                + "and let you know in the message center at the top right. "
                 + "You can pause, edit or delete it in the standing instructions list above.";
         return LangText.of(sentenceZh, sentenceEn);
     }

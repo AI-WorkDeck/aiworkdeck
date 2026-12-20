@@ -132,7 +132,7 @@ test('Fix 3a & Fix 6: home task removes overflowing native title tooltip; projec
   const titleMatch = chatSrc.match(/<text[^>]*class="project-name-display"[^>]*>/)
   assert.ok(titleMatch, 'project-name-display exists')
   assert.doesNotMatch(titleMatch[0], /:title="projectName"/, 'project-name-display must not unconditionally bind :title="projectName"')
-  assert.match(titleMatch[0], /:title="projectNameOverflow \? projectName : null"/, 'project-name-display only binds :title when actually overflowing')
+  assert.match(titleMatch[0], /:title="projectNameOverflow \? chatHeaderTitle : null"/, 'project-name-display only binds :title when actually overflowing')
 })
 
 test('Fix 4: settled confirmation card updates header itself to 已确认/已取消 without contradicting 需要你确认 or duplicating bottom pill', t => {
