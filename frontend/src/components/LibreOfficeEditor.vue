@@ -126,6 +126,12 @@
       @ai-format="onToolbarAiFormat"
       @slideshow="onSlideshow"
     />
+    <!-- 加载遮罩覆盖期间预留与 .etb 等高的占位条，揭开遮罩切换至工具栏时零高度差，避免 webview 重排黑帧（Round-7 P1-1） -->
+    <view
+      v-else-if="file && loadingOverlayVisible && (docKind === 'writer' || docKind === 'impress')"
+      class="libre-toolbar-reserve"
+      aria-hidden="true"
+    ></view>
     <!-- 文件保存状态只反映当前编辑内容是否落盘；版本提交与同步在全局面板管理。 -->
     <view v-if="authorPromptVisible" class="libre-author-prompt" role="region" :aria-label="$t('editor.authorPrompt.text')">
       <text class="libre-author-prompt-text">{{ $t('editor.authorPrompt.text') }}</text>
@@ -147,8 +153,14 @@
     <!-- 外部 Agent（MCP propose_revision）的待审修订：仅激活的已打开文件显示，接受后以修订痕迹落入文档 -->
     <!-- PendingRevisionBar 在 main.js 全局注册：不进本组件的 script，免得抽取源码构建组件的测试夹具逐个补桩 -->
     <PendingRevisionBar v-if="file && file.id && active" :project-id="projectId" :file-id="file.id" :executor="pendingRevisionExecutor" />
-    <!-- AssignmentDraftBar 在 main.js 全局注册：交办待处理草稿的紧凑单行接受/忽略条，普通文件零占位（Round-5 P1 #4c） -->
-    <AssignmentDraftBar v-if="ready && !loadingOverlayVisible && file && file.id && active && docKind === 'writer'" :project-id="projectId" :file-id="file.id" />
+    <!-- AssignmentDraftBar 在 main.js 全局注册：交办待处理草稿的紧凑单行接受/忽略条，普通文件零占位（Round-5 P1 #4c / Round-7 P1-1）。
+         在遮罩覆盖期间即挂载并预取待处理记录，避免揭开遮罩后晚到的 35px 插入挤压画布引发黑帧。 -->
+    <AssignmentDraftBar
+      v-if="file && file.id && active && !docLoadFailed && docKind === 'writer'"
+      ref="assignmentDraftBar"
+      :project-id="projectId"
+      :file-id="file.id"
+    />
     <view v-if="engineNotice" class="libre-input-error libre-engine-notice" role="alert">
       <text user-select>{{ engineNotice }}</text>
       <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="engineNotice = ''">×</button>
@@ -1227,33 +1239,46 @@ export default {
         this._transportSend({ __lo: 'lo-relay', type: 'set-theme', theme, tokens: activeSkinTokens(theme) })
       } catch (e) { /* 通道没起来：ready 时还会补发一次 */ }
     },
-    // Round-4 Bug #5 & Round-5 P1 #1/#2: 首屏打开 .docx 时在揭开遮罩（ready = true）之前：
-    // 1) 按视图偏好落定标尺/格式标记（默认隐藏标尺，避开 LOWA Qt5 WASM 滚屏正文与标尺 ┴ 制表位碰撞，同时让页宽按真实无标尺视口计算）；
+    // Round-4 Bug #5 & Round-5 P1 #1/#2 & Round-7 P1-1: 首屏打开 .docx 时在揭开遮罩（ready = true）之前：
+    // 1) 按视图偏好落定标尺/格式标记（默认隐藏标尺，避开 LOWA Qt5 WASM 滚屏正文与标尺 ┴ 制表位碰撞），并等待 AssignmentDraftBar 预取落定；
     // 2) 做一次有界限的页宽适配（set_zoom fit:'width'）；
     // 3) 预取初始工具栏状态（get_ui_state）塞给 EditorToolbar，消除首帧「段落样式 | 字体 | 100%」占位闪烁；
-    // 4) 在浏览器/桌面环境等 2 帧 rAF（带短上限兜底，后台隐藏标签不卡死）让 Qt 画布完成新缩放重绘后再揭开遮罩。
-    async fitInitialPaneWidth(seq, timeoutMs = 1200) {
+    // 4) 在浏览器/桌面环境留出有界限的 Qt5 WASM 重绘稳态窗（~160ms）再等 2 帧 rAF，确保无标尺、页宽适配后的画布帧已进入合成器后再揭开遮罩。
+    async fitInitialPaneWidth(seq, timeoutMs = 1500) {
       if (this.docLoadFailed || !this.executor || this.docKind !== 'writer') return false
       const executor = this.executor
       const deadline = Date.now() + timeoutMs
       const remaining = () => Math.max(0, deadline - Date.now())
-      let timer = null
+      const timers = new Set()
+      const sleepMs = (ms) => new Promise(resolve => {
+        const id = setTimeout(() => { timers.delete(id); resolve() }, ms)
+        timers.add(id)
+      })
       const bounded = (promise, capMs = remaining()) => {
         const ms = Math.max(1, Math.min(capMs, remaining()))
+        let id = null
         return Promise.race([
           promise,
-          new Promise(resolve => { clearTimeout(timer); timer = setTimeout(() => resolve(null), ms) }),
-        ]).finally(() => { clearTimeout(timer); timer = null })
+          new Promise(resolve => { id = setTimeout(() => { timers.delete(id); resolve(null) }, ms); timers.add(id) }),
+        ]).finally(() => { if (id != null) { clearTimeout(id); timers.delete(id) } })
       }
       try {
         const viewOpts = (typeof getWriterViewOptions === 'function' && getWriterViewOptions())
           || { formattingMarks: false, ruler: false, paragraphMarks: true, lineBreaks: true, spaces: true, tabs: true, textBoundaries: false, bookmarks: false }
+        const draftBar = this.$refs && this.$refs.assignmentDraftBar
+        const draftReady = draftBar && typeof draftBar.whenSettled === 'function'
+          ? bounded(Promise.resolve(draftBar.whenSettled()).catch(() => null), 250)
+          : null
         try {
           await bounded(executor.executeCommand('set_view_options', viewOpts), 350)
         } catch (e) { /* 视图选项失败不阻断打开 */ }
+        if (draftReady) {
+          await draftReady
+          if (typeof this.$nextTick === 'function') await this.$nextTick()
+        }
         if (seq !== this._docLoadSeq || executor !== this.executor) return false
-        // 等一拍让 set_chrome / set_view_options 隐藏原生外壳与标尺后的视口尺寸落定，再算页宽
-        await new Promise(resolve => { timer = setTimeout(resolve, Math.min(60, Math.max(1, remaining()))) })
+        // 等一拍让 set_chrome / set_view_options / AssignmentDraftBar 隐藏原生外壳、标尺并落定高度后再算页宽
+        await sleepMs(Math.min(60, Math.max(1, remaining())))
         if (seq !== this._docLoadSeq || executor !== this.executor) return false
         const res = await bounded(executor.executeCommand('set_zoom', { fit: 'width' }), Math.max(200, remaining()))
         if (seq !== this._docLoadSeq || executor !== this.executor) return false
@@ -1268,19 +1293,27 @@ export default {
             }
           } catch (e) { /* 预取工具栏状态失败时由 EditorToolbar.bootstrap 补齐 */ }
           if (typeof requestAnimationFrame === 'function' && remaining() > 16) {
-            await new Promise(resolve => {
-              let done = false
-              const finish = () => { if (done) return; done = true; clearTimeout(timer); timer = null; resolve() }
-              timer = setTimeout(finish, Math.min(180, remaining()))
-              requestAnimationFrame(() => requestAnimationFrame(finish))
-            })
+            // Qt5 WASM 在 set_zoom / set_view_options 返回后需约 100–140ms 将新缩放、无标尺的帧刷入合成器
+            const settleMs = Math.min(160, Math.max(0, remaining() - 32))
+            if (settleMs > 0) await sleepMs(settleMs)
             if (seq !== this._docLoadSeq || executor !== this.executor) return false
+            if (remaining() > 16) {
+              await new Promise(resolve => {
+                let done = false
+                let id = null
+                const finish = () => { if (done) return; done = true; if (id != null) { clearTimeout(id); timers.delete(id) } resolve() }
+                id = setTimeout(finish, Math.min(80, remaining()))
+                timers.add(id)
+                requestAnimationFrame(() => requestAnimationFrame(finish))
+              })
+              if (seq !== this._docLoadSeq || executor !== this.executor) return false
+            }
           }
           this.uiRefreshKey++
           return true
         }
       } catch (e) { /* 适配失败不阻断文档显示 */ }
-      finally { clearTimeout(timer) }
+      finally { for (const id of timers) clearTimeout(id); timers.clear() }
       return false
     },
     // 分屏开合后窗格宽度变了：把页面按新宽度收进来（只缩不放，上限是用户自己定的
@@ -1730,6 +1763,7 @@ export default {
       el.style.width = '100%'
       el.style.height = '100%'
       el.style.border = '0'
+      el.style.background = 'var(--awd-canvas)'
       mountEl.appendChild(el)
       this.webviewEl = el
     },
@@ -3918,7 +3952,11 @@ export default {
 .libre-editor-wrapper { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; background: var(--awd-surface); }
 /* PPT Present (patrol 1202-2210): only the show controls and the stage while presenting. */
 .libre-editor-wrapper.presenting { background: #000; }
+.libre-editor-wrapper.presenting .libre-body,
+.libre-editor-wrapper.presenting .libre-canvas-wrap,
+.libre-editor-wrapper.presenting .libre-host { background: inherit; }
 .libre-editor-wrapper.presenting .office-nav, .libre-editor-wrapper.presenting .libre-save-bar { display: none; }
+.libre-toolbar-reserve { height: 38px; border-bottom: 1px solid transparent; flex-shrink: 0; }
 /* Floating status pill, pinned over the CANVAS's top-right corner (not the
    wrapper's — the review panel sits to the right and would be covered). No
    layout height is reserved — the document canvas gets the full pane. */
@@ -3930,9 +3968,9 @@ export default {
 .libre-spin { width: 10px; height: 10px; border: 2px solid rgba(229, 231, 235, 0.35); border-top-color: var(--awd-border);
   border-radius: 50%; animation: libre-rot 0.8s linear infinite; }
 @keyframes libre-rot { to { transform: rotate(360deg); } }
-.libre-body { position: relative; flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: row; }
-.libre-canvas-wrap { position: relative; flex: 1; min-width: 0; min-height: 0; height: 100%; }
-.libre-host { width: 100%; height: 100%; }
+.libre-body { position: relative; flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: row; background: var(--awd-canvas); }
+.libre-canvas-wrap { position: relative; flex: 1; min-width: 0; min-height: 0; height: 100%; background: var(--awd-canvas); }
+.libre-host { width: 100%; height: 100%; background: var(--awd-canvas); }
 /* Preserve guest dimensions and painting while its independent compositing
    layer is covered. display:none would suspend the editor's first layout. */
 .libre-host-loading { opacity: 0; pointer-events: none; }

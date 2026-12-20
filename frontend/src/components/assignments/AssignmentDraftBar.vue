@@ -100,29 +100,36 @@ export default {
         this._suppressSelfRefresh = false
       }
     },
-    async refresh() {
+    refresh() {
       const pid = this.projectId, fid = this.fileId
       const serial = this._serial = (this._serial || 0) + 1
-      if (!pid || !fid || !isDesktopHost()) {
-        this.entry = null
-        this.settled = null
-        this.actionError = ''
-        return
-      }
-      try {
-        const res = await getPendingAssignmentEntryForFile(pid, fid)
-        if (!this._alive || serial !== this._serial) return
-        if (res && res.id != null && res.decision === 'PENDING') {
-          this.entry = res
+      const run = (async () => {
+        if (!pid || !fid || !isDesktopHost()) {
+          this.entry = null
           this.settled = null
-        } else {
+          this.actionError = ''
+          return
+        }
+        try {
+          const res = await getPendingAssignmentEntryForFile(pid, fid)
+          if (!this._alive || serial !== this._serial) return
+          if (res && res.id != null && res.decision === 'PENDING') {
+            this.entry = res
+            this.settled = null
+          } else {
+            this.entry = null
+          }
+          this.actionError = ''
+        } catch (e) {
+          if (!this._alive || serial !== this._serial) return
           this.entry = null
         }
-        this.actionError = ''
-      } catch (e) {
-        if (!this._alive || serial !== this._serial) return
-        this.entry = null
-      }
+      })()
+      this._refreshPromise = run
+      return run
+    },
+    whenSettled() {
+      return this._refreshPromise || Promise.resolve()
     },
     async decide(decision) {
       const current = this.entry
