@@ -32,7 +32,8 @@
     optimisticPending: null,
     ai: { ready: true }, ui: { search: '', chip: null, filters: {}, sort: null },
     rows: [], sel: null, panel: null, panelW: 400, editing: false, draftShort: null, editQ: null, renaming: false,
-    advColOpen: false, drl: null, grpSel: new Set(), grpManualOpen: false,
+    advColOpen: false, drl: null, drlSeq: 0, grpSel: new Set(), grpManualOpen: false, grpSearch: '', grpLimit: 100,
+    draftAdv: {}, optimisticToken: null,
     fileList: [], menu: null, toast: null, setup: null, passages: new Map(), justFilled: new Map(), pendingDelete: null, busy: false, fatal: null,
     drafts: {}, rereads: new Map(), rate: null, scanSeen: new Set()
   };
@@ -266,7 +267,8 @@
   function beginOptimistic(targets, label) {
     const plan = M.runPlan(targets, ctx());
     if (!plan.cells || plan.over) return null;
-    const snap = { run: S.run, runFiles: S.runFiles, runLabel: S.runLabel, optimisticPending: S.optimisticPending };
+    const snap = { run: S.run, runFiles: S.runFiles, runLabel: S.runLabel, optimisticPending: S.optimisticPending, cancelled: false };
+    S.optimisticToken = snap;
     S.runLabel = label || (plan.columns.length === 1 && plan.files.length > 1 ? plan.columns[0].title : null);
     S.run = { id: '__starting__', status: 'queued', counts: { filesTotal: plan.files.length, filesDone: 0, cellsTotal: plan.cells, cellsDone: 0 } };
     S.runFiles = new Map(plan.files.map((f) => [f, { fileId: f, status: 'queued' }]));
@@ -275,12 +277,14 @@
   }
   function rollbackOptimistic(snap) {
     if (!snap) return;
+    if (S.optimisticToken === snap) S.optimisticToken = null;
     S.run = snap.run;
     S.runFiles = snap.runFiles;
     S.runLabel = snap.runLabel;
     S.optimisticPending = snap.optimisticPending;
   }
   async function startRun(targets, label, rereads, optimisticSnap) {
+    if (optimisticSnap && optimisticSnap.cancelled) return;
     if (!S.T || S.busy) { rollbackOptimistic(optimisticSnap); return; }
     if (!S.ai.ready) { rollbackOptimistic(optimisticSnap); toast(t('panel.err.aiUnavailable')); if (optimisticSnap) renderChrome(); return; }
     if (M.isActiveRun(S.run) && (!S.run || S.run.id !== '__starting__')) { toast(t('panel.toast.busy')); return; }
@@ -294,6 +298,13 @@
     S.busy = true;
     try {
       const res = await B.start(params);
+      if (optimisticSnap && optimisticSnap.cancelled) {
+        S.busy = false;
+        try { await B.cancel(res.runId); } catch (e2) { /* 已经取消或结束 */ }
+        pollOnce();
+        return;
+      }
+      if (S.optimisticToken === optimisticSnap) S.optimisticToken = null;
       S.startedRunId = res.runId;
       if (rereads) S.rereads.set(String(res.runId), rereads);
       S.runLabel = label || (plan.columns.length === 1 && plan.files.length > 1 ? plan.columns[0].title : null);
@@ -338,7 +349,15 @@
     pollOnce();
   }
   async function stopRun() {
-    if (!S.run || S.run.id === '__starting__') return;
+    if (!S.run) return;
+    if (S.run.id === '__starting__') {
+      if (S.optimisticToken) {
+        S.optimisticToken.cancelled = true;
+        rollbackOptimistic(S.optimisticToken);
+        refreshAfterData(new Set());
+      }
+      return;
+    }
     try { await B.cancel(S.run.id); } catch (e) { if (!(e && e.code === 'invalid_state')) toast(errText(e)); }
     pollOnce();
   }
@@ -485,7 +504,7 @@
   function confirmCell(advance) {
     const cc = curCell();
     if (canReview(cc) && !cc.info.locked) {
-      writeRv(M.cellKey(cc.r.fileId, cc.c.id), { state: 'confirmed', at: new Date().toISOString(), aiSeq: cc.info.cell.seq || 0, aiHash: M.answerHash(cc.info.cell) });
+      writeRv(M.cellKey(cc.r.fileId, cc.c.id), { state: 'confirmed', at: new Date().toISOString(), aiSeq: cc.info.cell.seq || 0, aiHash: M.answerHash(cc.info.cell), scopeSeq: cc.r.scopeSeq || 0 });
     }
     if (advance) move(1, 0); else renderSide();
   }
@@ -548,16 +567,25 @@
   }
 
   // 问题（列）
-  function readAdvFields(prefix, cols, selfId) {
-    const depBoxes = [...document.querySelectorAll('input[data-dep="' + prefix + '"]:checked')];
-    const deps = depBoxes.map((b) => b.value).filter((id) => id && !M.wouldCreateCycle(cols, selfId, id)).slice(0, M.LIMITS.dependsOn);
+  function readAdvFields(prefix, cols, selfId, curCol) {
+    const domDeps = [...document.querySelectorAll('input[data-dep="' + prefix + '"]')];
     const pbEl = document.getElementById(prefix + '-pb');
-    const pbId = pbEl && pbEl.value ? String(pbEl.value).trim() : '';
+    const draft = S.draftAdv[prefix];
+    let rawDeps;
+    if (domDeps.length) rawDeps = domDeps.filter((b) => b.checked).map((b) => b.value);
+    else if (draft && Array.isArray(draft.deps)) rawDeps = draft.deps;
+    else rawDeps = (curCol && curCol.dependsOnColumnIds) || [];
+    const deps = rawDeps.filter((id) => id && !M.wouldCreateCycle(cols, selfId, id)).slice(0, M.LIMITS.dependsOn);
+    let pbId;
+    if (pbEl) pbId = String(pbEl.value || '').trim();
+    else if (draft && draft.pb !== undefined) pbId = String(draft.pb || '').trim();
+    else pbId = (curCol && curCol.playbookFileId) ? String(curCol.playbookFileId).trim() : '';
     const pbFile = pbId ? S.files.get(pbId) : null;
+    const fallbackName = pbId && curCol && String(curCol.playbookFileId || '') === pbId ? curCol.playbookFileName : undefined;
     return {
       dependsOnColumnIds: deps.length ? deps : undefined,
       playbookFileId: pbId || undefined,
-      playbookFileName: pbFile ? pbFile.name : undefined
+      playbookFileName: pbFile ? pbFile.name : fallbackName
     };
   }
   async function saveQ(colId) {
@@ -566,14 +594,13 @@
     const prompt = ($('#eq-q').value || '').trim().slice(0, M.LIMITS.prompt);
     if (title) c.title = title;
     if (prompt) c.prompt = prompt;
-    if ($('#eq-pb') || document.querySelector('input[data-dep="eq"]')) {
-      const adv = readAdvFields('eq', S.T.cols, c.id);
-      if (adv.dependsOnColumnIds) c.dependsOnColumnIds = adv.dependsOnColumnIds; else delete c.dependsOnColumnIds;
-      if (adv.playbookFileId) { c.playbookFileId = adv.playbookFileId; c.playbookFileName = adv.playbookFileName; }
-      else { delete c.playbookFileId; delete c.playbookFileName; }
-    }
+    const adv = readAdvFields('eq', S.T.cols, c.id, c);
+    if (adv.dependsOnColumnIds) c.dependsOnColumnIds = adv.dependsOnColumnIds; else delete c.dependsOnColumnIds;
+    if (adv.playbookFileId) { c.playbookFileId = adv.playbookFileId; c.playbookFileName = adv.playbookFileName; }
+    else { delete c.playbookFileId; delete c.playbookFileName; }
     S.editQ = null;
     S.advColOpen = false;
+    delete S.draftAdv.eq;
     await writeEntries({ ['col:' + c.id]: M.colEntry(c) });
     render();
   }
@@ -625,10 +652,11 @@
     if (!title || !prompt) { toast(t('panel.err.colIncomplete')); return; }
     if (S.T.cols.length >= M.LIMITS.columns) { toast(t('panel.err.limit.columns', { n: M.LIMITS.columns })); return; }
     const newId = M.newColumnId(S.T.cols);
-    const adv = readAdvFields('nc', S.T.cols, newId);
+    const adv = readAdvFields('nc', S.T.cols, newId, null);
     const col = Object.assign({ id: newId, title, prompt, type, order: S.T.cols.length }, adv);
     S.T.cols.push(col);
     S.draftCol = null;
+    delete S.draftAdv.nc;
     S.panel = null; S.addingCol = false; S.advColOpen = false;
     let targets = M.columnTargets(col.id, ctx());
     if (dryRun) targets = M.dryRunTargets(targets, ctx(), 10).sampleTargets;
@@ -637,9 +665,10 @@
     render();
     const wrap = $('.grid-wrap'); if (wrap) wrap.scrollLeft = document.documentElement.dir === 'rtl' ? -wrap.scrollWidth : wrap.scrollWidth;
     if (await writeEntries({ ['col:' + col.id]: M.colEntry(col) })) {
+      if (optSnap && optSnap.cancelled) return;
       if (targets.length) startRun(targets, col.title, null, optSnap);
       else if (optSnap) { rollbackOptimistic(optSnap); renderChrome(); }
-    } else if (optSnap) {
+    } else if (optSnap && !optSnap.cancelled) {
       rollbackOptimistic(optSnap);
       renderChrome();
     }
@@ -695,9 +724,10 @@
     render();
     if (!updateSyncStamp && grid) grid.scrollToRow(S.rows.length - 1, 0.6);
     if (await writeEntries(set)) {
+      if (optSnap && optSnap.cancelled) return;
       if (targets.length) startRun(targets, null, null, optSnap);
       else if (optSnap) { rollbackOptimistic(optSnap); renderChrome(); }
-    } else if (optSnap) {
+    } else if (optSnap && !optSnap.cancelled) {
       rollbackOptimistic(optSnap);
       renderChrome();
     }
@@ -711,7 +741,7 @@
   }
   async function autoGroupFiles() {
     if (!S.T || M.isActiveRun(S.run)) return;
-    const res = M.autoGroupBySubfolder(S.T.rows, S.files, locale);
+    const res = M.autoGroupBySubfolder(S.T.rows, S.files, locale, S.seq);
     if (!res.createdGroups.length) { toast(t('panel.grp.noneToGroup')); return; }
     S.T.rows = res.rows;
     const set = {};
@@ -729,7 +759,7 @@
     if (!S.T || M.isActiveRun(S.run)) return;
     const ids = [...S.grpSel];
     if (ids.length < 2) return;
-    const res = M.mergeRowsIntoGroup(S.T.rows, ids, S.files, null, locale);
+    const res = M.mergeRowsIntoGroup(S.T.rows, ids, S.files, null, locale, S.seq);
     if (!res) { toast(t('panel.grp.limit', { n: M.LIMITS.groupFiles })); return; }
     S.T.rows = res.rows;
     const set = {};
@@ -745,7 +775,7 @@
   }
   async function ungroupFileRow(rowFileId) {
     if (!S.T || M.isActiveRun(S.run)) return;
-    const res = M.ungroupRow(S.T.rows, rowFileId, S.files);
+    const res = M.ungroupRow(S.T.rows, rowFileId, S.files, S.seq);
     if (!res) return;
     S.T.rows = res.rows;
     const set = {};
@@ -756,27 +786,34 @@
 
   // DRL 导入生列
   function openDrl(inSetup) {
+    S.drlSeq++;
     S.drl = { loading: false, sourceName: '', items: [], error: '', inSetup: !!inSetup };
     if (!inSetup) { S.panel = 'drl'; renderTop(); renderSide(); }
     else renderSetup();
   }
   async function runDrlParse(payload) {
     if (!S.drl) S.drl = { loading: false, sourceName: '', items: [], error: '', inSetup: S.phase === 'setup' };
-    S.drl.loading = true; S.drl.error = ''; S.drl.items = [];
+    const drlRef = S.drl;
+    const reqSeq = ++S.drlSeq;
+    const tableId = S.T ? S.T.id : null;
+    drlRef.loading = true; drlRef.error = ''; drlRef.items = [];
     if (S.phase === 'setup') renderSetup(); else renderSide();
+    const staleReq = () => S.drl !== drlRef || reqSeq !== S.drlSeq || (tableId !== null && (!S.T || S.T.id !== tableId));
     try {
       const res = await B.parseDrl(Object.assign({ language: locale, maxColumns: M.LIMITS.columns }, payload));
+      if (staleReq()) return;
       const cols = (res && res.columns) || [];
-      S.drl.loading = false;
-      S.drl.sourceName = (res && res.sourceName) || payload.fileName || '';
-      S.drl.items = cols.map((c, i) => ({
+      drlRef.loading = false;
+      drlRef.sourceName = (res && res.sourceName) || payload.fileName || '';
+      drlRef.items = cols.map((c, i) => ({
         idx: i, checked: true, title: String(c.title || ''), prompt: String(c.prompt || ''),
         type: M.TYPES.indexOf(c.type) >= 0 ? c.type : 'text', guidance: String(c.guidance || '')
       }));
-      if (!S.drl.items.length) S.drl.error = t('panel.drl.empty');
+      if (!drlRef.items.length) drlRef.error = t('panel.drl.empty');
     } catch (e) {
-      S.drl.loading = false;
-      S.drl.error = errText(e);
+      if (staleReq()) return;
+      drlRef.loading = false;
+      drlRef.error = errText(e);
     }
     if (S.phase === 'setup') renderSetup(); else renderSide();
   }
@@ -841,9 +878,10 @@
     const optSnap = S.ai.ready && !M.isActiveRun(S.run) && targets.length ? beginOptimistic(targets, added.length === 1 ? added[0].title : null) : null;
     render();
     if (await writeEntries(set)) {
+      if (optSnap && optSnap.cancelled) return;
       if (targets.length) startRun(targets, added.length === 1 ? added[0].title : null, null, optSnap);
       else if (optSnap) { rollbackOptimistic(optSnap); renderChrome(); }
-    } else if (optSnap) {
+    } else if (optSnap && !optSnap.cancelled) {
       rollbackOptimistic(optSnap);
       renderChrome();
     }
@@ -1446,13 +1484,13 @@
     } else if (fs.staleFile) {
       meta = h('div', { class: 'fmeta warn' }, t('panel.file.stale'), ' · ', h('button', { class: 'lnk', data: { rowact: 'reread', row: row.fileId }, text: t('panel.btn.reread') }));
     } else if (lab.groupCount > 1) {
-      meta = h('div', { class: 'fmeta', title: (lab.groupMembers || []).join('\n'), text: (lab.groupMembers || []).join(' · ') });
+      meta = h('div', { class: 'fmeta', title: (lab.memberNames || []).join('\n'), text: (lab.memberNames || []).join(' · ') });
     } else meta = h('div', { class: 'fmeta', text: prettyFolder(lab.folder) });
     const badge = lab.groupCount > 1
       ? h('span', { class: 'ft grp', text: t('panel.grp.badge', { n: lab.groupCount }) })
       : h('span', { class: 'ft ' + fileCls(lab.ext), text: fileTag(lab.ext) });
     tr.append(h('td', { class: 'fcol' },
-      h('div', { class: 'fname' }, badge, h('b', { title: lab.groupCount > 1 ? (lab.groupMembers || []).join('\n') : lab.path, text: lab.name })), meta));
+      h('div', { class: 'fname' }, badge, h('b', { title: lab.groupCount > 1 ? (lab.memberNames || []).join('\n') : lab.path, text: lab.name })), meta));
     if (M.rowBad(fs)) {
       const err = fs.cat !== 'failed';
       let act = null;
@@ -1563,7 +1601,7 @@
     const lab = M.fileLabel(r, ctx());
     const idx = S.rows.findIndex((x) => x.fileId === r.fileId);
     const subText = lab.groupCount > 1 ? lab.name + ' · ' + t('panel.grp.badge', { n: lab.groupCount }) : lab.name;
-    const subTitle = lab.groupCount > 1 ? (lab.groupMembers || []).join('\n') : lab.path;
+    const subTitle = lab.groupCount > 1 ? (lab.memberNames || []).join('\n') : lab.path;
     const head = [h('div', { class: 'tt' }, h('h3', { text: c.title }), h('p', { title: subTitle, text: subText })),
       h('button', { class: 'icon-btn', data: { act: 'prevRow' }, title: t('panel.side.prev'), attrs: { 'aria-label': t('panel.side.prev') }, disabled: idx <= 0 }, ic('up')),
       h('button', { class: 'icon-btn', data: { act: 'nextRow' }, title: t('panel.side.next'), attrs: { 'aria-label': t('panel.side.next') }, disabled: idx < 0 || idx >= S.rows.length - 1 }, ic('down')),
@@ -1721,8 +1759,9 @@
 
   function advColBox(prefix, cols, curCol) {
     const selfId = curCol ? curCol.id : '__new__';
-    const curDeps = new Set((curCol && curCol.dependsOnColumnIds) || []);
-    const curPb = (curCol && curCol.playbookFileId) ? String(curCol.playbookFileId) : '';
+    const draft = S.draftAdv[prefix];
+    const curDeps = new Set(draft && Array.isArray(draft.deps) ? draft.deps : ((curCol && curCol.dependsOnColumnIds) || []));
+    const curPb = draft && draft.pb !== undefined ? String(draft.pb || '') : ((curCol && curCol.playbookFileId) ? String(curCol.playbookFileId) : '');
     const hasAdv = curDeps.size > 0 || !!curPb;
     const open = S.advColOpen || hasAdv;
     const depCandidates = (cols || []).filter((x) => x.id !== selfId && !M.wouldCreateCycle(cols, selfId, x.id));
@@ -1738,14 +1777,20 @@
       });
       parts.push(h('div', { class: 'adv-field' }, h('div', { class: 'adv-lbl', text: t('panel.dep.label') }), h('div', { class: 'adv-deps' }, checks)));
     }
-    const pbSel = h('select', { class: 'sel', attrs: { id: prefix + '-pb', 'aria-label': t('panel.pb.label') } },
-      [h('option', { attrs: { value: '' }, text: t('panel.pb.none') })].concat(
-        (S.fileList || []).slice(0, 500).map((f) => {
-          const o = h('option', { attrs: { value: f.id }, text: f.name });
-          if (curPb === f.id) o.selected = true;
-          return o;
-        })
-      ));
+    const allFiles = S.fileList || [];
+    const pbOpts = [h('option', { attrs: { value: '' }, text: t('panel.pb.none') })];
+    let matchedPb = !curPb;
+    allFiles.forEach((f) => {
+      const o = h('option', { attrs: { value: f.id }, text: f.path || f.name });
+      if (curPb === f.id) { o.selected = true; matchedPb = true; }
+      pbOpts.push(o);
+    });
+    if (curPb && !matchedPb) {
+      const o = h('option', { attrs: { value: curPb }, text: (curCol && curCol.playbookFileName) || curPb });
+      o.selected = true;
+      pbOpts.push(o);
+    }
+    const pbSel = h('select', { class: 'sel', attrs: { id: prefix + '-pb', 'aria-label': t('panel.pb.label') } }, pbOpts);
     parts.push(h('div', { class: 'adv-field' }, h('div', { class: 'adv-lbl', text: t('panel.pb.label') }), pbSel));
     return h('div', null, btn, h('div', { class: 'adv-box' }, parts));
   }
@@ -1755,7 +1800,7 @@
     const parts = [];
     const fileSel = h('select', { class: 'sel', attrs: { id: 'drl-file', 'aria-label': t('panel.drl.pickFile') } },
       [h('option', { attrs: { value: '' }, text: t('panel.drl.pickFile') })].concat(
-        (S.fileList || []).slice(0, 500).map((f) => h('option', { attrs: { value: f.id }, text: f.path }))
+        (S.fileList || []).map((f) => h('option', { attrs: { value: f.id }, text: f.path }))
       ));
     parts.push(h('div', { class: 'drl-src' },
       fileSel,
@@ -1900,17 +1945,27 @@
         return h('div', { class: 'li grp-row' },
           h('span', { class: 'grow' },
             h('span', { class: 'nm', text: lab.name + ' · ' + t('panel.grp.badge', { n: lab.groupCount }) }),
-            h('span', { class: 'grp-members', text: (lab.groupMembers || []).join(' · ') })),
+            h('span', { class: 'grp-members', text: (lab.memberNames || []).join(' · ') })),
           h('button', { class: 'btn xs ghost', data: { act: 'ungroup', row: r.fileId }, disabled: busy, text: t('panel.grp.ungroup') }));
       })));
     }
     if (S.grpManualOpen && singleRows.length >= 2) {
-      body.push(h('div', { class: 'list' }, singleRows.slice(0, 100).map((r) => {
+      const q = (S.grpSearch || '').trim().toLowerCase();
+      const matched = q ? singleRows.filter((r) => M.fileLabel(r, c).path.toLowerCase().includes(q)) : singleRows;
+      const shown = matched.slice(0, S.grpLimit || 100);
+      if (singleRows.length > 20) {
+        body.push(h('input', { class: 'inp', attrs: { id: 'grp-search', type: 'search', placeholder: t('panel.count.search'), 'aria-label': t('panel.count.search') }, value: S.grpSearch || '' }));
+      }
+      body.push(h('div', { class: 'list' }, shown.map((r) => {
         const lab = M.fileLabel(r, c);
         const cb = h('input', { attrs: { type: 'checkbox' }, data: { grpsel: r.fileId } });
         cb.checked = S.grpSel.has(r.fileId);
         return h('label', { class: 'li' }, cb, h('span', { class: 'grow' }, h('span', { class: 'nm', title: lab.path, text: lab.name })));
       })));
+      if (matched.length > shown.length) {
+        const rem = Math.min(100, matched.length - shown.length);
+        body.push(h('button', { class: 'btn xs ghost', data: { act: 'grpMore' }, text: t('panel.grp.more', { n: rem }) }));
+      }
     }
     return { head, body, foot: [h('button', { class: 'btn sm', data: { act: 'addFiles' } }, ic('folder', 'sm'), t('panel.f.add'))], label: t('panel.f.title') };
   }
@@ -2240,21 +2295,22 @@
       case 'runPending': return runPending();
       case 'signin': return signIn();
       case 'rerunCol': return rerunCol(d.col);
-      case 'editQ': S.editQ = d.col; S.drafts = {}; S.advColOpen = false; S.focusAfter = '#eq-q'; return renderSide();
-      case 'cancelQ': S.editQ = null; S.advColOpen = false; return renderSide();
+      case 'editQ': S.editQ = d.col; S.drafts = {}; delete S.draftAdv.eq; S.advColOpen = false; S.focusAfter = '#eq-q'; return renderSide();
+      case 'cancelQ': S.editQ = null; delete S.draftAdv.eq; S.advColOpen = false; return renderSide();
       case 'saveQ': return saveQ(d.col);
       case 'moveCol': return moveCol(d.col, +d.d);
       case 'delCol': return delCol(d.col);
       case 'addCol': return addCol(false);
       case 'addColDryRun': return addCol(true);
-      case 'addColOpen': S.addingCol = true; S.advColOpen = false; S.focusAfter = '#nc-name'; return renderSide();
-      case 'addColClose': S.addingCol = false; S.advColOpen = false; S.focusAfter = '[data-act="addColOpen"]'; return renderSide();
+      case 'addColOpen': S.addingCol = true; delete S.draftAdv.nc; S.advColOpen = false; S.focusAfter = '#nc-name'; return renderSide();
+      case 'addColClose': S.addingCol = false; delete S.draftAdv.nc; S.advColOpen = false; S.focusAfter = '[data-act="addColOpen"]'; return renderSide();
       case 'toggleAdvCol': S.advColOpen = !S.advColOpen; return renderSide();
       case 'openPlaybook': return openPlaybookFile(d.fid);
       case 'jumpDep': return select(d.row, d.col, true);
       case 'syncNew': return syncNewFiles();
       case 'autoGroup': return autoGroupFiles();
-      case 'toggleGrpManual': S.grpManualOpen = !S.grpManualOpen; return renderSide();
+      case 'toggleGrpManual': S.grpManualOpen = !S.grpManualOpen; S.grpLimit = 100; return renderSide();
+      case 'grpMore': S.grpLimit = (S.grpLimit || 100) + 100; return renderSide();
       case 'mergeGroup': return mergeSelectedFiles();
       case 'ungroup': return ungroupFileRow(d.row);
       case 'openDrl': return openDrl(false);
@@ -2339,6 +2395,17 @@
       saveView(); renderGridRows(); renderMenu(); grid && grid.refreshHead(); return;
     }
     if (d.folder != null) return toggleFolder(d.folder, el.checked);
+    if (d.dep) {
+      const prefix = d.dep;
+      const deps = [...document.querySelectorAll('input[data-dep="' + prefix + '"]:checked')].map((b) => b.value);
+      S.draftAdv[prefix] = Object.assign({}, S.draftAdv[prefix] || {}, { deps });
+      return;
+    }
+    if (el.id === 'eq-pb' || el.id === 'nc-pb') {
+      const prefix = el.id === 'eq-pb' ? 'eq' : 'nc';
+      S.draftAdv[prefix] = Object.assign({}, S.draftAdv[prefix] || {}, { pb: el.value });
+      return;
+    }
     if (d.grpsel != null) { if (el.checked) S.grpSel.add(d.grpsel); else S.grpSel.delete(d.grpsel); return renderSide(); }
     if (d.drlcheck != null && S.drl) { const item = S.drl.items[+d.drlcheck]; if (item) item.checked = el.checked; return S.drl.inSetup ? renderSetup() : renderSide(); }
     if (d.drltype != null && S.drl) { const item = S.drl.items[+d.drltype]; if (item) item.type = el.value; return; }
@@ -2358,6 +2425,7 @@
       const w = $('.grid-wrap'); if (w) w.scrollTop = 0;
       renderGridRows(); return;
     }
+    if (el.id === 'grp-search') { S.grpSearch = el.value; S.grpLimit = 100; renderSide(); return; }
     if (DRAFT_IDS.indexOf(el.id) >= 0) S.drafts[el.id] = el.value;
     if (el.dataset && el.dataset.drltitle != null && S.drl) { const item = S.drl.items[+el.dataset.drltitle]; if (item) item.title = el.value; }
     if (el.dataset && el.dataset.drlprompt != null && S.drl) { const item = S.drl.items[+el.dataset.drlprompt]; if (item) item.prompt = el.value; }

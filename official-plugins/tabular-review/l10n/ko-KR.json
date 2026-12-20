@@ -331,5 +331,8 @@
   "panel.sync.found": "새 파일 {n}개 발견",
   "panel.sync.last": "마지막 동기화 {d}",
   "panel.sync.upToDate": "최신 상태입니다. 새 파일이 없습니다.",
-  "panel.v.depSkipped": "건너뜀"
+  "panel.v.depSkipped": "건너뜀",
+  "panel.dep.skippedWhy": "의존 열 \"{col}\"이 미기재이거나 읽지 못했습니다",
+  "panel.dep.skippedWhyGeneric": "의존 열이 미기재이거나 읽지 못했습니다",
+  "panel.grp.more": "{n}개 더 보기"
 }

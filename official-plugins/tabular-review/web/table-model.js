@@ -224,6 +224,23 @@
     return v;
   }
   function isLocked(rv) { return !!rv && (rv.state === 'confirmed' || rv.state === 'edited'); }
+  function cellScopeStale(row, cell) {
+    return !!(row && row.scopeSeq > 0 && cell && (cell.seq == null || cell.seq <= row.scopeSeq));
+  }
+  function rvScopeStale(row, rv) {
+    return !!(row && row.scopeSeq > 0 && rv && rv.state === 'confirmed' && (rv.scopeSeq || 0) < row.scopeSeq);
+  }
+  function isLockedForRow(row, rv) {
+    if (!isLocked(rv)) return false;
+    if (rvScopeStale(row, rv)) return false;
+    return true;
+  }
+  function depSkipReason(failure, cols, t) {
+    const depId = failure && failure.dependencyColumnId;
+    const depCol = depId && cols ? cols.find((x) => x.id === depId) : null;
+    if (depCol && depCol.title) return t('panel.dep.skippedWhy', { col: depCol.title });
+    return t('panel.dep.skippedWhyGeneric');
+  }
 
   /** 宿主标的「引文没有直接写明这个答案」（模型推断、拼合，或答案自称隐含 / 可能构成，contract-changes 24）：note 是宿主的固定说法 */
   function checkNote(cell) {
@@ -296,7 +313,9 @@
     const cell = ctx.cells.get(k);
     let rv = ctx.rv.get(k);
     if (rowBad(fs)) return { kind: 'rowmsg', cat: 'nores', fs };
-    const reconfirm = !!(rv && rv.state === 'confirmed' && rv.aiHash && cell && cell.basis && cell.basis !== 'not_read' && answerHash(cell) !== rv.aiHash);
+    const scopeStale = cellScopeStale(row, cell);
+    const rvStaleScope = rvScopeStale(row, rv);
+    const reconfirm = !!(rv && rv.state === 'confirmed' && (rvStaleScope || (rv.aiHash && cell && cell.basis && cell.basis !== 'not_read' && answerHash(cell) !== rv.aiHash)));
     if (reconfirm) rv = null;
     const locked = isLocked(rv);
     const base = { fs, cell, rv, locked, reconfirm };
@@ -313,18 +332,19 @@
       if (locked) return Object.assign(base, { kind: 'answer', cat: rv.state, d: display(cell, col, rv, t) });
       const cls = cell.failure && cell.failure.class;
       if (cls === 'dependency_skipped') {
+        if (scopeStale) return Object.assign(base, { kind: 'notRun', cat: 'pending' });
         return Object.assign(base, {
           kind: 'depSkipped', cat: 'nores', cls,
           depColId: cell.failure && cell.failure.dependencyColumnId,
           depStatus: cell.failure && cell.failure.dependencyStatus,
-          detail: (cell.failure && cell.failure.detail) || ''
+          detail: depSkipReason(cell.failure, ctx.cols, t)
         });
       }
       return Object.assign(base, { kind: 'notReached', cat: 'nores', failed: RETRYABLE.indexOf(cls) >= 0, cls });
     }
     const d = display(cell, col, rv, t);
     let cat;
-    const stale = !locked && (cell.status === 'stale_prompt' || cell.status === 'stale_file' || (!!cell.promptHash && cell.promptHash !== promptHash(col)));
+    const stale = !locked && (scopeStale || cell.status === 'stale_prompt' || cell.status === 'stale_file' || (!!cell.promptHash && cell.promptHash !== promptHash(col)));
     if (locked) cat = rv.state;
     else if (stale) cat = 'stale';
     else if (reconfirm || needsCheck(cell, col)) cat = 'check';
@@ -407,9 +427,9 @@
     if (members.length > 1) {
       const memberNames = members.map((id) => { const mf = ctx.files.get(id); return (mf && mf.name) || id; });
       const name = row.groupName || rawName;
-      return { name, folder, path, ext: extOf(rawName), groupCount: members.length, memberNames };
+      return { name, folder, path, ext: extOf(rawName), groupCount: members.length, memberNames, groupMembers: memberNames };
     }
-    return { name: rawName, folder, path, ext: extOf(rawName), groupCount: 1, memberNames: [rawName] };
+    return { name: rawName, folder, path, ext: extOf(rawName), groupCount: 1, memberNames: [rawName], groupMembers: [rawName] };
   }
 
   /** 搜索 → 计数筛选 → 按答案筛选 → 排序。ui: { search, chip:{k,v}, filters:{colId:[...]}, sort:{col,dir} } */
@@ -454,9 +474,10 @@
    * 锁定格（已确认 / 已修改）永远进 skip；读不了的文件不进 files。
    */
   function runPlan(targets, ctx) {
+    const rowById = new Map(ctx.rows.map((r) => [r.fileId, r]));
     const want = new Set();
     targets.forEach(([f, c]) => {
-      if (isLocked(ctx.rv.get(cellKey(f, c)))) return;
+      if (isLockedForRow(rowById.get(f), ctx.rv.get(cellKey(f, c)))) return;
       want.add(cellKey(f, c));
     });
     const rowOrder = ctx.rows.map((r) => r.fileId);
@@ -468,7 +489,6 @@
     const skip = [];
     files.forEach((f) => colIds.forEach((c) => { if (!want.has(cellKey(f, c))) skip.push([f, c]); }));
     const columns = colIds.map((id) => columnSpec(ctx.cols.find((c) => c.id === id)));
-    const rowById = new Map(ctx.rows.map((r) => [r.fileId, r]));
     const fileGroups = {};
     let totalMemberFiles = 0;
     const seenMembers = new Set();
@@ -518,11 +538,12 @@
   /** 10 行试跑：从目标格子中取前 limit（默认 10）份可读行，其余保留待跑 */
   function dryRunTargets(targets, ctx, limit) {
     const cap = limit || 10;
+    const rowById = new Map(ctx.rows.map((r) => [r.fileId, r]));
     const rowOrder = activeRows(ctx).map((r) => r.fileId);
     const rank = new Map(rowOrder.map((id, i) => [id, i]));
     const byFile = new Map();
     targets.forEach(([f, c]) => {
-      if (isLocked(ctx.rv.get(cellKey(f, c)))) return;
+      if (isLockedForRow(rowById.get(f), ctx.rv.get(cellKey(f, c)))) return;
       if (!byFile.has(f)) byFile.set(f, []);
       byFile.get(f).push([f, c]);
     });
@@ -573,12 +594,12 @@
     });
   }
 
-  /** 按直接子文件夹把同目录的多份文件自动合并为文件组（单文件目录保持独立行） */
-  function autoGroupBySubfolder(rows, filesMap, locale) {
+  /** 按直接子文件夹把同目录的多份启用的文件自动合并为文件组（已排除的 off 行与单文件目录保持独立） */
+  function autoGroupBySubfolder(rows, filesMap, locale, scopeSeq) {
     const byFolder = new Map();
     const standalone = [];
     (rows || []).forEach((r) => {
-      if (isGroupRow(r)) { standalone.push(r); return; }
+      if (r.off || isGroupRow(r)) { standalone.push(r); return; }
       const f = filesMap.get(r.fileId);
       const path = (f && f.path) || r.pathAtAdd || '';
       const folder = path.split('/').slice(0, -1).join('/');
@@ -602,7 +623,8 @@
         pathAtAdd: (primaryFile && primaryFile.path) || capped[0].pathAtAdd || '',
         order: Math.min(...capped.map((r) => r.order || 0)),
         groupName: leaf,
-        groupFileIds: orderedIds
+        groupFileIds: orderedIds,
+        scopeSeq: scopeSeq || 0
       };
       nextRows.push(groupRow);
       createdGroups.push(groupRow);
@@ -616,7 +638,7 @@
   }
 
   /** 手动把选中的多行合并为一个文件组（主合同排第一作为 primaryFileId） */
-  function mergeRowsIntoGroup(rows, selectedFileIds, filesMap, groupName, locale) {
+  function mergeRowsIntoGroup(rows, selectedFileIds, filesMap, groupName, locale, scopeSeq) {
     const sel = new Set((selectedFileIds || []).map(String));
     const targetRows = (rows || []).filter((r) => sel.has(r.fileId));
     if (targetRows.length < 2) return null;
@@ -632,7 +654,8 @@
       pathAtAdd: (primaryFile && primaryFile.path) || targetRows[0].pathAtAdd || '',
       order: minOrder,
       groupName: (groupName && String(groupName).trim().slice(0, LIMITS.name)) || ((primaryFile && primaryFile.name) || primaryId),
-      groupFileIds: orderedIds
+      groupFileIds: orderedIds,
+      scopeSeq: scopeSeq || 0
     };
     const removedRowIds = [];
     targetRows.forEach((r) => { if (r.fileId !== primaryId) removedRowIds.push(r.fileId); });
@@ -643,8 +666,8 @@
     return { rows: nextRows, groupRow: merged, removedRowIds };
   }
 
-  /** 把一个文件组拆回多行独立文件 */
-  function ungroupRow(rows, rowFileId, filesMap) {
+  /** 把一个文件组拆回多行独立文件；保留 scopeSeq 使原主文件上的旧整组答案标记为待重跑 */
+  function ungroupRow(rows, rowFileId, filesMap, scopeSeq) {
     const idx = (rows || []).findIndex((r) => r.fileId === String(rowFileId));
     if (idx < 0) return null;
     const target = rows[idx];
@@ -652,7 +675,10 @@
     if (members.length <= 1) return null;
     const expanded = members.map((id, k) => {
       const f = filesMap.get(id);
-      return { fileId: id, pathAtAdd: (f && f.path) || (id === target.fileId ? target.pathAtAdd : ''), order: (target.order || 0) + k * 0.001 };
+      const row = { fileId: id, pathAtAdd: (f && f.path) || (id === target.fileId ? target.pathAtAdd : ''), order: (target.order || 0) + k * 0.001 };
+      if (target.off) row.off = true;
+      if (scopeSeq > 0) row.scopeSeq = scopeSeq;
+      return row;
     });
     const nextRows = rows.slice(0, idx).concat(expanded, rows.slice(idx + 1));
     nextRows.forEach((r, i) => { r.order = i; });
@@ -969,6 +995,7 @@
   function rowEntry(row) {
     const v = { fileId: row.fileId, pathAtAdd: row.pathAtAdd || '', order: row.order || 0 };
     if (row.off) v.off = true;
+    if (row.scopeSeq > 0) v.scopeSeq = row.scopeSeq;
     if (Array.isArray(row.groupFileIds) && row.groupFileIds.length > 1) {
       v.groupFileIds = row.groupFileIds.map(String);
       if (row.groupName) v.groupName = String(row.groupName).slice(0, LIMITS.name);
@@ -989,8 +1016,7 @@
     const main = [head];
     const src = [[t('panel.export.file'), t('panel.export.question'), t('panel.export.answer'), t('panel.export.status'), t('panel.export.where'), t('panel.export.quote')]];
     const statusName = (ci) => {
-      if (ci.kind === 'rowmsg') return t('panel.cc.nores');
-      if (ci.kind === 'notReached') return t('panel.cc.nores');
+      if (ci.kind === 'rowmsg' || ci.kind === 'notReached' || ci.kind === 'depSkipped') return t('panel.cc.nores');
       if (ci.kind !== 'answer') return t('panel.cc.pending');
       if (ci.d && ci.d.mismatch && ci.cat === 'check') return t('panel.tag.mismatch');
       return t('panel.cc.' + ci.cat);

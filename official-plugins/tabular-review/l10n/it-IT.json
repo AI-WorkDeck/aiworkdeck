@@ -331,5 +331,8 @@
   "panel.sync.found": "{n} nuovi file trovati",
   "panel.sync.last": "Ultima sincronizzazione {d}",
   "panel.sync.upToDate": "Aggiornato — nessun nuovo file.",
-  "panel.v.depSkipped": "Saltato"
+  "panel.v.depSkipped": "Saltato",
+  "panel.dep.skippedWhy": "Colonna dipendente \"{col}\" non prevista o non letta",
+  "panel.dep.skippedWhyGeneric": "Colonna dipendente non prevista o non letta",
+  "panel.grp.more": "Mostra altri {n}"
 }

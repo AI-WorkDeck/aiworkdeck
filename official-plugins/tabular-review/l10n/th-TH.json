@@ -331,5 +331,8 @@
   "panel.sync.found": "พบไฟล์ใหม่ {n} ไฟล์",
   "panel.sync.last": "ซิงก์ล่าสุด {d}",
   "panel.sync.upToDate": "เป็นปัจจุบันแล้ว ไม่มีไฟล์ใหม่",
-  "panel.v.depSkipped": "ข้ามแล้ว"
+  "panel.v.depSkipped": "ข้ามแล้ว",
+  "panel.dep.skippedWhy": "คอลัมน์ที่พึ่งพา \"{col}\" ไม่ได้ระบุหรืออ่านไม่ได้",
+  "panel.dep.skippedWhyGeneric": "คอลัมน์ที่พึ่งพาไม่ได้ระบุหรืออ่านไม่ได้",
+  "panel.grp.more": "แสดงเพิ่มอีก {n}"
 }

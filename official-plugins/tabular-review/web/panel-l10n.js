@@ -332,7 +332,10 @@ window.AWD_TR_L10N = {
     "panel.sync.found": "تم العثور على {n} ملفات جديدة",
     "panel.sync.last": "آخر مزامنة {d}",
     "panel.sync.upToDate": "محدّث — لا توجد ملفات جديدة.",
-    "panel.v.depSkipped": "تم التخطي"
+    "panel.v.depSkipped": "تم التخطي",
+    "panel.dep.skippedWhy": "العمود المعتمد عليه «{col}» غير منصوص عليه أو لم يُقرأ",
+    "panel.dep.skippedWhyGeneric": "العمود المعتمد عليه غير منصوص عليه أو لم يُقرأ",
+    "panel.grp.more": "عرض {n} إضافية"
   },
   "de-DE": {
     "panel.title": "Tabular review",
@@ -664,7 +667,10 @@ window.AWD_TR_L10N = {
     "panel.sync.found": "{n} neue Dateien gefunden",
     "panel.sync.last": "Zuletzt synchronisiert {d}",
     "panel.sync.upToDate": "Aktuell — keine neuen Dateien.",
-    "panel.v.depSkipped": "Übersprungen"
+    "panel.v.depSkipped": "Übersprungen",
+    "panel.dep.skippedWhy": "Abhängige Spalte „{col}“ nicht geregelt oder ungelesen",
+    "panel.dep.skippedWhyGeneric": "Abhängige Spalte nicht geregelt oder ungelesen",
+    "panel.grp.more": "{n} weitere anzeigen"
   },
   "el-GR": {
     "panel.title": "Πινακοποιημένος έλεγχος",
@@ -996,7 +1002,10 @@ window.AWD_TR_L10N = {
     "panel.sync.found": "Βρέθηκαν {n} νέα αρχεία",
     "panel.sync.last": "Τελευταίος συγχρονισμός {d}",
     "panel.sync.upToDate": "Ενημερωμένο — δεν υπάρχουν νέα αρχεία.",
-    "panel.v.depSkipped": "Παραλείφθηκε"
+    "panel.v.depSkipped": "Παραλείφθηκε",
+    "panel.dep.skippedWhy": "Η στήλη εξάρτησης «{col}» δεν αναφέρεται ή δεν διαβάστηκε",
+    "panel.dep.skippedWhyGeneric": "Η στήλη εξάρτησης δεν αναφέρεται ή δεν διαβάστηκε",
+    "panel.grp.more": "Εμφάνιση {n} ακόμη"
   },
   "en-US": {
     "panel.title": "Tabular review",
@@ -1328,7 +1337,10 @@ window.AWD_TR_L10N = {
     "panel.sync.found": "{n} new files found",
     "panel.sync.last": "Last synced {d}",
     "panel.sync.upToDate": "Up to date — no new files.",
-    "panel.v.depSkipped": "Skipped"
+    "panel.v.depSkipped": "Skipped",
+    "panel.dep.skippedWhy": "Dependency \"{col}\" not stated or unread",
+    "panel.dep.skippedWhyGeneric": "Dependency column not stated or unread",
+    "panel.grp.more": "Show {n} more"
   },
   "es-ES": {
     "panel.title": "Tabular review",
@@ -1660,7 +1672,10 @@ window.AWD_TR_L10N = {
     "panel.sync.found": "{n} archivos nuevos detectados",
     "panel.sync.last": "Última sincronización {d}",
     "panel.sync.upToDate": "Al día — no hay archivos nuevos.",
-    "panel.v.depSkipped": "Omitido"
+    "panel.v.depSkipped": "Omitido",
+    "panel.dep.skippedWhy": "La columna dependiente «{col}» no consta o no se leyó",
+    "panel.dep.skippedWhyGeneric": "La columna dependiente no consta o no se leyó",
+    "panel.grp.more": "Mostrar {n} más"
   },
   "fr-FR": {
     "panel.title": "Tabular review",
@@ -1992,7 +2007,10 @@ window.AWD_TR_L10N = {
     "panel.sync.found": "{n} nouveaux fichiers détectés",
     "panel.sync.last": "Dernière synchro {d}",
     "panel.sync.upToDate": "À jour — aucun nouveau fichier.",
-    "panel.v.depSkipped": "Ignoré"
+    "panel.v.depSkipped": "Ignoré",
+    "panel.dep.skippedWhy": "Colonne dépendante « {col} » non stipulée ou illisible",
+    "panel.dep.skippedWhyGeneric": "Colonne dépendante non stipulée ou illisible",
+    "panel.grp.more": "Afficher {n} de plus"
   },
   "hi-IN": {
     "panel.title": "तालिका समीक्षा",
@@ -2324,7 +2342,10 @@ window.AWD_TR_L10N = {
     "panel.sync.found": "{n} नई फ़ाइलें मिलीं",
     "panel.sync.last": "अंतिम सिंक {d}",
     "panel.sync.upToDate": "अद्यतन — कोई नई फ़ाइल नहीं।",
-    "panel.v.depSkipped": "छोड़ा गया"
+    "panel.v.depSkipped": "छोड़ा गया",
+    "panel.dep.skippedWhy": "निर्भर कॉलम \"{col}\" उल्लिखित नहीं है या पढ़ा नहीं गया",
+    "panel.dep.skippedWhyGeneric": "निर्भर कॉलम उल्लिखित नहीं है या पढ़ा नहीं गया",
+    "panel.grp.more": "{n} और दिखाएँ"
   },
   "id-ID": {
     "panel.title": "Tinjauan Tabel",
@@ -2656,7 +2677,10 @@ window.AWD_TR_L10N = {
     "panel.sync.found": "Ditemukan {n} berkas baru",
     "panel.sync.last": "Terakhir disinkronkan {d}",
     "panel.sync.upToDate": "Sudah terbaru — tidak ada berkas baru.",
-    "panel.v.depSkipped": "Dilewati"
+    "panel.v.depSkipped": "Dilewati",
+    "panel.dep.skippedWhy": "Kolom terkait \"{col}\" tidak diatur atau belum terbaca",
+    "panel.dep.skippedWhyGeneric": "Kolom terkait tidak diatur atau belum terbaca",
+    "panel.grp.more": "Tampilkan {n} lagi"
   },
   "it-IT": {
     "panel.title": "Tabular review",
@@ -2988,7 +3012,10 @@ window.AWD_TR_L10N = {
     "panel.sync.found": "{n} nuovi file trovati",
     "panel.sync.last": "Ultima sincronizzazione {d}",
     "panel.sync.upToDate": "Aggiornato — nessun nuovo file.",
-    "panel.v.depSkipped": "Saltato"
+    "panel.v.depSkipped": "Saltato",
+    "panel.dep.skippedWhy": "Colonna dipendente \"{col}\" non prevista o non letta",
+    "panel.dep.skippedWhyGeneric": "Colonna dipendente non prevista o non letta",
+    "panel.grp.more": "Mostra altri {n}"
   },
   "ja-JP": {
     "panel.title": "表審査",
@@ -3320,7 +3347,10 @@ window.AWD_TR_L10N = {
     "panel.sync.found": "新しいファイルを {n} 件検出",
     "panel.sync.last": "最終同期 {d}",
     "panel.sync.upToDate": "最新です。新しいファイルはありません。",
-    "panel.v.depSkipped": "スキップ"
+    "panel.v.depSkipped": "スキップ",
+    "panel.dep.skippedWhy": "依存列「{col}」が記載なしまたは未読です",
+    "panel.dep.skippedWhyGeneric": "依存列が記載なしまたは未読です",
+    "panel.grp.more": "さらに {n} 件を表示"
   },
   "ko-KR": {
     "panel.title": "표 검토",
@@ -3652,7 +3682,10 @@ window.AWD_TR_L10N = {
     "panel.sync.found": "새 파일 {n}개 발견",
     "panel.sync.last": "마지막 동기화 {d}",
     "panel.sync.upToDate": "최신 상태입니다. 새 파일이 없습니다.",
-    "panel.v.depSkipped": "건너뜀"
+    "panel.v.depSkipped": "건너뜀",
+    "panel.dep.skippedWhy": "의존 열 \"{col}\"이 미기재이거나 읽지 못했습니다",
+    "panel.dep.skippedWhyGeneric": "의존 열이 미기재이거나 읽지 못했습니다",
+    "panel.grp.more": "{n}개 더 보기"
   },
   "ms-MY": {
     "panel.title": "Semakan Berjadual",
@@ -3984,7 +4017,10 @@ window.AWD_TR_L10N = {
     "panel.sync.found": "{n} fail baharu ditemui",
     "panel.sync.last": "Segerak terakhir {d}",
     "panel.sync.upToDate": "Terkini — tiada fail baharu.",
-    "panel.v.depSkipped": "Dilangkau"
+    "panel.v.depSkipped": "Dilangkau",
+    "panel.dep.skippedWhy": "Lajur bergantung \"{col}\" tiada atau tidak dibaca",
+    "panel.dep.skippedWhyGeneric": "Lajur bergantung tiada atau tidak dibaca",
+    "panel.grp.more": "Tunjuk {n} lagi"
   },
   "nl-NL": {
     "panel.title": "Tabular review",
@@ -4316,7 +4352,10 @@ window.AWD_TR_L10N = {
     "panel.sync.found": "{n} nieuwe bestanden gevonden",
     "panel.sync.last": "Laatst gesynchroniseerd {d}",
     "panel.sync.upToDate": "Bijgewerkt — geen nieuwe bestanden.",
-    "panel.v.depSkipped": "Overgeslagen"
+    "panel.v.depSkipped": "Overgeslagen",
+    "panel.dep.skippedWhy": "Afhankelijke kolom \"{col}\" niet vermeld of ongelezen",
+    "panel.dep.skippedWhyGeneric": "Afhankelijke kolom niet vermeld of ongelezen",
+    "panel.grp.more": "Toon nog {n}"
   },
   "pt-BR": {
     "panel.title": "Tabular review",
@@ -4648,7 +4687,10 @@ window.AWD_TR_L10N = {
     "panel.sync.found": "{n} novos arquivos encontrados",
     "panel.sync.last": "Última sincronização {d}",
     "panel.sync.upToDate": "Atualizado — nenhum arquivo novo.",
-    "panel.v.depSkipped": "Ignorado"
+    "panel.v.depSkipped": "Ignorado",
+    "panel.dep.skippedWhy": "Coluna dependente \"{col}\" não prevista ou não lida",
+    "panel.dep.skippedWhyGeneric": "Coluna dependente não prevista ou não lida",
+    "panel.grp.more": "Mostrar mais {n}"
   },
   "ru-RU": {
     "panel.title": "Табличная проверка",
@@ -4980,7 +5022,10 @@ window.AWD_TR_L10N = {
     "panel.sync.found": "Найдено новых файлов: {n}",
     "panel.sync.last": "Синхронизировано {d}",
     "panel.sync.upToDate": "Актуально — новых файлов нет.",
-    "panel.v.depSkipped": "Пропущено"
+    "panel.v.depSkipped": "Пропущено",
+    "panel.dep.skippedWhy": "Зависимый столбец «{col}» не указан или не прочитан",
+    "panel.dep.skippedWhyGeneric": "Зависимый столбец не указан или не прочитан",
+    "panel.grp.more": "Показать ещё {n}"
   },
   "th-TH": {
     "panel.title": "การตรวจทานแบบตาราง",
@@ -5312,7 +5357,10 @@ window.AWD_TR_L10N = {
     "panel.sync.found": "พบไฟล์ใหม่ {n} ไฟล์",
     "panel.sync.last": "ซิงก์ล่าสุด {d}",
     "panel.sync.upToDate": "เป็นปัจจุบันแล้ว ไม่มีไฟล์ใหม่",
-    "panel.v.depSkipped": "ข้ามแล้ว"
+    "panel.v.depSkipped": "ข้ามแล้ว",
+    "panel.dep.skippedWhy": "คอลัมน์ที่พึ่งพา \"{col}\" ไม่ได้ระบุหรืออ่านไม่ได้",
+    "panel.dep.skippedWhyGeneric": "คอลัมน์ที่พึ่งพาไม่ได้ระบุหรืออ่านไม่ได้",
+    "panel.grp.more": "แสดงเพิ่มอีก {n}"
   },
   "tr-TR": {
     "panel.title": "Tablolu İnceleme",
@@ -5644,7 +5692,10 @@ window.AWD_TR_L10N = {
     "panel.sync.found": "{n} yeni dosya bulundu",
     "panel.sync.last": "Son eşitleme {d}",
     "panel.sync.upToDate": "Güncel — yeni dosya yok.",
-    "panel.v.depSkipped": "Atlandı"
+    "panel.v.depSkipped": "Atlandı",
+    "panel.dep.skippedWhy": "Bağımlı sütun \"{col}\" belirtilmemiş veya okunamadı",
+    "panel.dep.skippedWhyGeneric": "Bağımlı sütun belirtilmemiş veya okunamadı",
+    "panel.grp.more": "{n} tane daha göster"
   },
   "vi-VN": {
     "panel.title": "Rà soát dạng bảng",
@@ -5976,7 +6027,10 @@ window.AWD_TR_L10N = {
     "panel.sync.found": "Phát hiện {n} tệp mới",
     "panel.sync.last": "Đồng bộ lần cuối {d}",
     "panel.sync.upToDate": "Đã mới nhất — không có tệp mới.",
-    "panel.v.depSkipped": "Đã bỏ qua"
+    "panel.v.depSkipped": "Đã bỏ qua",
+    "panel.dep.skippedWhy": "Cột phụ thuộc \"{col}\" không quy định hoặc chưa đọc được",
+    "panel.dep.skippedWhyGeneric": "Cột phụ thuộc không quy định hoặc chưa đọc được",
+    "panel.grp.more": "Hiển thị thêm {n}"
   },
   "zh-CN": {
     "panel.title": "表格审阅",
@@ -6308,7 +6362,10 @@ window.AWD_TR_L10N = {
     "panel.sync.found": "发现 {n} 份新文件",
     "panel.sync.last": "上次同步 {d}",
     "panel.sync.upToDate": "已是最新，没有新文件。",
-    "panel.v.depSkipped": "已跳过"
+    "panel.v.depSkipped": "已跳过",
+    "panel.dep.skippedWhy": "依赖列“{col}”未约定或未读成",
+    "panel.dep.skippedWhyGeneric": "所依赖的列未约定或未读成",
+    "panel.grp.more": "再显示 {n} 份"
   },
   "zh-TW": {
     "panel.title": "表格審閱",
@@ -6640,6 +6697,9 @@ window.AWD_TR_L10N = {
     "panel.sync.found": "發現 {n} 份新檔案",
     "panel.sync.last": "上次同步 {d}",
     "panel.sync.upToDate": "已是最新，沒有新檔案。",
-    "panel.v.depSkipped": "已略過"
+    "panel.v.depSkipped": "已略過",
+    "panel.dep.skippedWhy": "相依欄「{col}」未約定或未讀成",
+    "panel.dep.skippedWhyGeneric": "所相依的欄未約定或未讀成",
+    "panel.grp.more": "再顯示 {n} 份"
   }
 };

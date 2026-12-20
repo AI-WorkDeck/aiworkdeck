@@ -378,3 +378,123 @@ test('Word 表格导出、打开 OCR 设置、英文全界面（en-US）零中�
   assert.equal(downloadedBytes.data[0], 0x50)
   assert.equal(downloadedBytes.data[1], 0x4b)
 })
+
+test('Codex R1 回归：文件组合并/拆分重验答案范围（含已确认格）、排除 off 行、成员名展示、乐观停止、DRL 防竞态、高级设置草稿、大项目完整列表与依赖跳过多语言', async (t) => {
+  // 1) 文件组变更：已确认的单文件主合同并入文件组后必须重跑并要求重新复核；拆分后主文件标为待重跑，且 off 行不被自动分组
+  const files = [
+    { id: '1', path: '01-并购/主合同.docx', name: '主合同.docx' },
+    { id: '2', path: '01-并购/补充协议.docx', name: '补充协议.docx' },
+    { id: '3', path: '02-已排除/合同X.docx', name: '合同X.docx' },
+    { id: '4', path: '02-已排除/合同Y.docx', name: '合同Y.docx' }
+  ]
+  const host = await seededHost({
+    files,
+    cols: [COLS_2[0]],
+    answer: (f, c, meta) => ({
+      basis: 'clause', verified: true,
+      value: { type: 'text', text: meta && meta.groupFileIds ? 'GROUP ANSWER' : 'SINGLE ANSWER', reason: 'clause' },
+      quotes: []
+    })
+  })
+  await runAll(host, [COLS_2[0]], files)
+  await host.call('docs.patch', {
+    id: host.tableId,
+    set: {
+      'rv:1:law': { state: 'confirmed', aiHash: 'h' },
+      'row:3': { fileId: '3', pathAtAdd: '02-已排除/合同X.docx', order: 2, off: true },
+      'row:4': { fileId: '4', pathAtAdd: '02-已排除/合同Y.docx', order: 3, off: true }
+    }
+  })
+
+  const p = await openPanel(host)
+  t.after(() => p.close())
+  p.q('[data-act="files"]').click(); await tick(15)
+  p.q('[data-act="autoGroup"]').click()
+  await p.until(() => host.calls('extract.start').length === 2 && !M.isActiveRun(p.state().run))
+  await tick(30)
+
+  // 已排除的 02-已排除 目录保持 off、不被自动合并
+  assert.equal(p.state().T.rows.filter((r) => r.off).length, 2, 'off 行不被自动分组')
+  // 已确认的主文件并入文件组后，必须重跑出 GROUP ANSWER 并标记需重新核对（不再沿用旧单文件答案）
+  assert.match(p.cell('1', 'law').textContent, /GROUP ANSWER/)
+  assert.ok(p.cell('1', 'law').classList.contains('c-check'), '原单文件确认在组变更后转为需重新核对')
+  // 网格行 meta 与文件抽屉都展示成员文件名（memberNames）
+  assert.match(p.q('tr[data-row="1"] .fmeta').textContent, /主合同\.docx.*补充协议\.docx/)
+
+  // 拆分文件组：原主文件上的整组答案标为待重跑（stale），不会直接充当主合同单文件答案
+  if (!p.q('.grp-members')) { p.q('[data-act="files"]').click(); await tick(15) }
+  assert.match(p.q('.grp-members').textContent, /主合同\.docx.*补充协议\.docx/)
+  p.q('[data-act="ungroup"]').click()
+  await tick(30)
+  assert.ok(p.cell('1', 'law').classList.contains('c-stale'), '拆分后原整组答案标为待重跑')
+  assert.ok(p.q('[data-act="runPending"]'), '拆分后顶部给出运行待重跑格按钮')
+
+  // 2) 乐观启动阶段点击停止：阻止后续 extract.start 发起
+  const origCall = host.call
+  let releaseColPatch
+  host.call = async (method, params) => {
+    if (method === 'docs.patch' && params.set && Object.keys(params.set).some((k) => k.startsWith('col:'))) {
+      await new Promise((r) => { releaseColPatch = r })
+    }
+    return origCall(method, params)
+  }
+  const startsBefore = host.calls('extract.start').length
+  p.q('[data-act="questions"]').click(); await tick(15)
+  p.q('[data-act="addColOpen"]').click(); await tick(15)
+  p.q('#nc-name').value = '取消测试列'
+  p.q('#nc-q').value = '会被取消吗？'
+  p.q('[data-act="addCol"]').click()
+  assert.ok(p.q('[data-act="stop"]'), '乐观启动显示停止按钮')
+  p.q('[data-act="stop"]').click()
+  await tick(10)
+  releaseColPatch()
+  await tick(40)
+  assert.equal(host.calls('extract.start').length, startsBefore, '乐观阶段点停止后不再发起 extract.start')
+  host.call = origCall
+
+  // 3) 高级设置草稿在侧栏重绘期间保留不丢失
+  p.q('[data-act="questions"]').click(); await tick(15)
+  p.q('[data-act="editQ"][data-col="law"]').click(); await tick(15)
+  p.q('[data-act="toggleAdvCol"]').click(); await tick(15)
+  const pbSel = p.q('#eq-pb')
+  pbSel.value = '2'
+  pbSel.dispatchEvent(new p.w.Event('change', { bubbles: true }))
+  // 模拟运行期间轮询触发的侧栏重绘
+  p.q('[data-act="toggleAdvCol"]').click(); await tick(10)
+  p.q('[data-act="toggleAdvCol"]').click(); await tick(10)
+  assert.equal(p.q('#eq-pb').value, '2', '高级设置参考标准草稿跨折叠/重绘保留')
+
+  // 4) DRL 解析过程中关闭侧栏：旧请求返回不报错、不污染状态
+  let resolveDrl
+  host.opts.parseDrl = () => new Promise((r) => { resolveDrl = r })
+  p.q('[data-act="openDrl"]').click(); await tick(10)
+  p.q('#drl-file').value = '1'
+  p.q('[data-act="drlParseFile"]').click(); await tick(10)
+  p.q('[data-act="drlClose"]').click(); await tick(10)
+  resolveDrl({ sourceName: '主合同.docx', columns: [{ title: '迟到列', prompt: 'x', type: 'text' }] })
+  await tick(20)
+  assert.equal(p.state().drl, null, '关闭 DRL 后的迟到响应被丢弃')
+
+  // 5) 依赖跳过原因按当前界面语言本地化（中文宿主原因在英文界面不漏汉字）
+  const enHost = await seededHost({
+    files: [{ id: '1', path: '01/A.docx', name: 'A.docx' }],
+    cols: [
+      { id: 'law', title: 'Governing law', prompt: 'Law?', type: 'text' },
+      { id: 'arb', title: 'Arbitration', prompt: 'Arbitration?', type: 'text', dependsOnColumnIds: ['law'] }
+    ],
+    answer: (f, col) => col.id === 'law'
+      ? { basis: 'silent', verified: true, value: { type: 'text', text: '' }, quotes: [] }
+      : { basis: 'clause', verified: true, value: { type: 'text', text: 'ICC' }, quotes: [] }
+  })
+  await enHost.call('docs.rename', { id: enHost.tableId, name: 'Review' })
+  await runAll(enHost, [
+    { id: 'law', title: 'Governing law', prompt: 'Law?', type: 'text' },
+    { id: 'arb', title: 'Arbitration', prompt: 'Arbitration?', type: 'text', dependsOnColumnIds: ['law'] }
+  ], [{ id: '1', path: '01/A.docx', name: 'A.docx' }])
+  // 强行注入中文宿主 detail 模拟跨语言重开
+  enHost.tables.get(enHost.tableId).cells.get('1:arb').failure.detail = '依赖列「适用法律」未约定，已跳过'
+  const enP = await openPanel(enHost, { language: 'en-US' })
+  t.after(() => enP.close())
+  assert.ok(!/[\u4e00-\u9fff]/.test(enP.doc.body.textContent), '英文界面依赖跳过提示不泄露中文宿主 detail')
+  assert.match(enP.cell('1', 'arb').textContent, /Dependency "Governing law" not stated or unread/)
+})

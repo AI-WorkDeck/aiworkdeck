@@ -331,5 +331,8 @@
   "panel.sync.found": "{n} nouveaux fichiers détectés",
   "panel.sync.last": "Dernière synchro {d}",
   "panel.sync.upToDate": "À jour — aucun nouveau fichier.",
-  "panel.v.depSkipped": "Ignoré"
+  "panel.v.depSkipped": "Ignoré",
+  "panel.dep.skippedWhy": "Colonne dépendante « {col} » non stipulée ou illisible",
+  "panel.dep.skippedWhyGeneric": "Colonne dépendante non stipulée ou illisible",
+  "panel.grp.more": "Afficher {n} de plus"
 }

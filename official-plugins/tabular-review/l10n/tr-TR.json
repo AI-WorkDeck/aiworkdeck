@@ -331,5 +331,8 @@
   "panel.sync.found": "{n} yeni dosya bulundu",
   "panel.sync.last": "Son eşitleme {d}",
   "panel.sync.upToDate": "Güncel — yeni dosya yok.",
-  "panel.v.depSkipped": "Atlandı"
+  "panel.v.depSkipped": "Atlandı",
+  "panel.dep.skippedWhy": "Bağımlı sütun \"{col}\" belirtilmemiş veya okunamadı",
+  "panel.dep.skippedWhyGeneric": "Bağımlı sütun belirtilmemiş veya okunamadı",
+  "panel.grp.more": "{n} tane daha göster"
 }

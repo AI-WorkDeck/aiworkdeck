@@ -331,5 +331,8 @@
   "panel.sync.found": "新しいファイルを {n} 件検出",
   "panel.sync.last": "最終同期 {d}",
   "panel.sync.upToDate": "最新です。新しいファイルはありません。",
-  "panel.v.depSkipped": "スキップ"
+  "panel.v.depSkipped": "スキップ",
+  "panel.dep.skippedWhy": "依存列「{col}」が記載なしまたは未読です",
+  "panel.dep.skippedWhyGeneric": "依存列が記載なしまたは未読です",
+  "panel.grp.more": "さらに {n} 件を表示"
 }

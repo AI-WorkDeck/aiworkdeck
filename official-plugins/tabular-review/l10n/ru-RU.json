@@ -331,5 +331,8 @@
   "panel.sync.found": "Найдено новых файлов: {n}",
   "panel.sync.last": "Синхронизировано {d}",
   "panel.sync.upToDate": "Актуально — новых файлов нет.",
-  "panel.v.depSkipped": "Пропущено"
+  "panel.v.depSkipped": "Пропущено",
+  "panel.dep.skippedWhy": "Зависимый столбец «{col}» не указан или не прочитан",
+  "panel.dep.skippedWhyGeneric": "Зависимый столбец не указан или не прочитан",
+  "panel.grp.more": "Показать ещё {n}"
 }

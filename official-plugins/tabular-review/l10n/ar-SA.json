@@ -331,5 +331,8 @@
   "panel.sync.found": "تم العثور على {n} ملفات جديدة",
   "panel.sync.last": "آخر مزامنة {d}",
   "panel.sync.upToDate": "محدّث — لا توجد ملفات جديدة.",
-  "panel.v.depSkipped": "تم التخطي"
+  "panel.v.depSkipped": "تم التخطي",
+  "panel.dep.skippedWhy": "العمود المعتمد عليه «{col}» غير منصوص عليه أو لم يُقرأ",
+  "panel.dep.skippedWhyGeneric": "العمود المعتمد عليه غير منصوص عليه أو لم يُقرأ",
+  "panel.grp.more": "عرض {n} إضافية"
 }

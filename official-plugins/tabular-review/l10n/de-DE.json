@@ -331,5 +331,8 @@
   "panel.sync.found": "{n} neue Dateien gefunden",
   "panel.sync.last": "Zuletzt synchronisiert {d}",
   "panel.sync.upToDate": "Aktuell — keine neuen Dateien.",
-  "panel.v.depSkipped": "Übersprungen"
+  "panel.v.depSkipped": "Übersprungen",
+  "panel.dep.skippedWhy": "Abhängige Spalte „{col}“ nicht geregelt oder ungelesen",
+  "panel.dep.skippedWhyGeneric": "Abhängige Spalte nicht geregelt oder ungelesen",
+  "panel.grp.more": "{n} weitere anzeigen"
 }

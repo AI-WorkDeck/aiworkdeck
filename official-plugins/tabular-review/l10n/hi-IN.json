@@ -331,5 +331,8 @@
   "panel.sync.found": "{n} नई फ़ाइलें मिलीं",
   "panel.sync.last": "अंतिम सिंक {d}",
   "panel.sync.upToDate": "अद्यतन — कोई नई फ़ाइल नहीं।",
-  "panel.v.depSkipped": "छोड़ा गया"
+  "panel.v.depSkipped": "छोड़ा गया",
+  "panel.dep.skippedWhy": "निर्भर कॉलम \"{col}\" उल्लिखित नहीं है या पढ़ा नहीं गया",
+  "panel.dep.skippedWhyGeneric": "निर्भर कॉलम उल्लिखित नहीं है या पढ़ा नहीं गया",
+  "panel.grp.more": "{n} और दिखाएँ"
 }

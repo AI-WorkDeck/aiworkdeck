@@ -331,5 +331,8 @@
   "panel.sync.found": "发现 {n} 份新文件",
   "panel.sync.last": "上次同步 {d}",
   "panel.sync.upToDate": "已是最新，没有新文件。",
-  "panel.v.depSkipped": "已跳过"
+  "panel.v.depSkipped": "已跳过",
+  "panel.dep.skippedWhy": "依赖列“{col}”未约定或未读成",
+  "panel.dep.skippedWhyGeneric": "所依赖的列未约定或未读成",
+  "panel.grp.more": "再显示 {n} 份"
 }

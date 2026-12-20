@@ -331,5 +331,8 @@
   "panel.sync.found": "Ditemukan {n} berkas baru",
   "panel.sync.last": "Terakhir disinkronkan {d}",
   "panel.sync.upToDate": "Sudah terbaru — tidak ada berkas baru.",
-  "panel.v.depSkipped": "Dilewati"
+  "panel.v.depSkipped": "Dilewati",
+  "panel.dep.skippedWhy": "Kolom terkait \"{col}\" tidak diatur atau belum terbaca",
+  "panel.dep.skippedWhyGeneric": "Kolom terkait tidak diatur atau belum terbaca",
+  "panel.grp.more": "Tampilkan {n} lagi"
 }

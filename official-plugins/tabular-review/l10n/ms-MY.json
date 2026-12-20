@@ -331,5 +331,8 @@
   "panel.sync.found": "{n} fail baharu ditemui",
   "panel.sync.last": "Segerak terakhir {d}",
   "panel.sync.upToDate": "Terkini — tiada fail baharu.",
-  "panel.v.depSkipped": "Dilangkau"
+  "panel.v.depSkipped": "Dilangkau",
+  "panel.dep.skippedWhy": "Lajur bergantung \"{col}\" tiada atau tidak dibaca",
+  "panel.dep.skippedWhyGeneric": "Lajur bergantung tiada atau tidak dibaca",
+  "panel.grp.more": "Tunjuk {n} lagi"
 }

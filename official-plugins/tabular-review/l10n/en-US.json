@@ -331,5 +331,8 @@
   "panel.sync.found": "{n} new files found",
   "panel.sync.last": "Last synced {d}",
   "panel.sync.upToDate": "Up to date — no new files.",
-  "panel.v.depSkipped": "Skipped"
+  "panel.v.depSkipped": "Skipped",
+  "panel.dep.skippedWhy": "Dependency \"{col}\" not stated or unread",
+  "panel.dep.skippedWhyGeneric": "Dependency column not stated or unread",
+  "panel.grp.more": "Show {n} more"
 }

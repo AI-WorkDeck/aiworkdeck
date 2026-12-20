@@ -331,5 +331,8 @@
   "panel.sync.found": "Βρέθηκαν {n} νέα αρχεία",
   "panel.sync.last": "Τελευταίος συγχρονισμός {d}",
   "panel.sync.upToDate": "Ενημερωμένο — δεν υπάρχουν νέα αρχεία.",
-  "panel.v.depSkipped": "Παραλείφθηκε"
+  "panel.v.depSkipped": "Παραλείφθηκε",
+  "panel.dep.skippedWhy": "Η στήλη εξάρτησης «{col}» δεν αναφέρεται ή δεν διαβάστηκε",
+  "panel.dep.skippedWhyGeneric": "Η στήλη εξάρτησης δεν αναφέρεται ή δεν διαβάστηκε",
+  "panel.grp.more": "Εμφάνιση {n} ακόμη"
 }

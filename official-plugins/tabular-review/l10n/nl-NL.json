@@ -331,5 +331,8 @@
   "panel.sync.found": "{n} nieuwe bestanden gevonden",
   "panel.sync.last": "Laatst gesynchroniseerd {d}",
   "panel.sync.upToDate": "Bijgewerkt — geen nieuwe bestanden.",
-  "panel.v.depSkipped": "Overgeslagen"
+  "panel.v.depSkipped": "Overgeslagen",
+  "panel.dep.skippedWhy": "Afhankelijke kolom \"{col}\" niet vermeld of ongelezen",
+  "panel.dep.skippedWhyGeneric": "Afhankelijke kolom niet vermeld of ongelezen",
+  "panel.grp.more": "Toon nog {n}"
 }

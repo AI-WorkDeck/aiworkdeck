@@ -331,5 +331,8 @@
   "panel.sync.found": "Phát hiện {n} tệp mới",
   "panel.sync.last": "Đồng bộ lần cuối {d}",
   "panel.sync.upToDate": "Đã mới nhất — không có tệp mới.",
-  "panel.v.depSkipped": "Đã bỏ qua"
+  "panel.v.depSkipped": "Đã bỏ qua",
+  "panel.dep.skippedWhy": "Cột phụ thuộc \"{col}\" không quy định hoặc chưa đọc được",
+  "panel.dep.skippedWhyGeneric": "Cột phụ thuộc không quy định hoặc chưa đọc được",
+  "panel.grp.more": "Hiển thị thêm {n}"
 }
