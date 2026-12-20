@@ -548,6 +548,7 @@ export default {
         ARCHIVE_SIZE_LIMIT_EXCEEDED: 'version.archiveIssueArchiveLimit',
         MANIFEST_TOO_LARGE: 'version.archiveIssueArchiveLimit',
         ZIP_ENTRY_SIZE_MISMATCH: 'version.archiveIssueArchiveLimit',
+        DIRECTORY_HAS_PAYLOAD: 'version.archiveIssueArchiveLimit',
         INVALID_ZIP: 'version.archiveIssueInvalidZip',
         EMPTY_OR_INVALID_ZIP: 'version.archiveIssueInvalidZip',
       }

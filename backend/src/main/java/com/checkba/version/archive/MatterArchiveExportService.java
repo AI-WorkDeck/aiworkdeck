@@ -479,14 +479,17 @@ public class MatterArchiveExportService {
                 }
 
                 // Always preserve every soft-deleted record even if a new active file replaced the same path.
-                // Never attribute a replacement file's active digest to an older deleted record.
+                // Never attribute a replacement file's active digest or a later row's deletion to an earlier deleted record.
                 Set<Integer> claimedDeleteBoundaries = new HashSet<>();
                 for (int idx = 0; idx < deletedRows.size(); idx++) {
                     ProjectFile deletedRow = deletedRows.get(idx);
+                    ProjectFile nextRow = (idx + 1 < deletedRows.size())
+                            ? deletedRows.get(idx + 1)
+                            : (active != null ? active.dbRow() : null);
                     softDeletedCount++;
                     boolean pathReused = active != null || deletedRows.size() > 1;
                     ResolvedDeletedDigest resolved = resolveSoftDeletedDigest(
-                            deletedRow, active, pathReused, projectRoot, projectRootReal, path,
+                            deletedRow, nextRow, active, pathReused, projectRoot, projectRootReal, path,
                             versions, claimedDeleteBoundaries);
                     Map<String, Object> entry = new LinkedHashMap<>();
                     entry.put("path", path);
@@ -588,6 +591,11 @@ public class MatterArchiveExportService {
             activityTrail.put("events", activityEvents);
             activityTrail.put("aiConversations", aiConversations);
             manifest.put("activityTrail", activityTrail);
+
+            // Normalize lone UTF-16 surrogates to U+FFFD on the manifest structure BEFORE computing
+            // the canonical digest AND before Jackson writes manifest.json so both operate on the
+            // exact same UTF-8 string domain (round-trip identical across Java and Node.js).
+            manifest = CanonicalJson.normalizeManifestMap(manifest);
 
             String manifestDigestHex = CanonicalJson.manifestDigest(manifest);
             Map<String, Object> digestBlock = new LinkedHashMap<>();
@@ -698,6 +706,7 @@ public class MatterArchiveExportService {
 
     private ResolvedDeletedDigest resolveSoftDeletedDigest(
             ProjectFile row,
+            ProjectFile nextRowOnPath,
             ActiveFileCandidate active,
             boolean pathReused,
             Path projectRoot,
@@ -730,12 +739,25 @@ public class MatterArchiveExportService {
         }
 
         // 3. When the path WAS reused (replaced by a newer active file or multiple deletions at same path),
-        //    only attribute a git blob if there is an explicit, unclaimed DELETE commit boundary whose
-        //    predecessor blob unambiguously preceded the replacement.
+        //    only attribute a git blob if there is an explicit, unclaimed DELETE commit boundary strictly
+        //    within THIS row's lifetime window (and never after a subsequent row on the same path existed).
         Instant createdInstant = toInstant(row.getCreatedAt());
-        Instant createdSec = createdInstant == null ? null : createdInstant.truncatedTo(ChronoUnit.SECONDS);
         Instant deletedInstant = toInstant(row.getDeletedAt());
-        Instant deletedSec = deletedInstant == null ? null : deletedInstant.truncatedTo(ChronoUnit.SECONDS);
+        if (createdInstant == null || deletedInstant == null) {
+            return new ResolvedDeletedDigest(null, row.getFileSize(), "ambiguous_repeated_path");
+        }
+        Instant createdSec = createdInstant.truncatedTo(ChronoUnit.SECONDS);
+        Instant deletedSec = deletedInstant.truncatedTo(ChronoUnit.SECONDS);
+
+        Instant nextRowCreatedInstant = nextRowOnPath != null ? toInstant(nextRowOnPath.getCreatedAt()) : null;
+        if (nextRowOnPath != null && nextRowCreatedInstant == null) {
+            // A subsequent row existed on this path without a creation timestamp; cannot prove boundary isolation.
+            return new ResolvedDeletedDigest(null, row.getFileSize(), "ambiguous_repeated_path");
+        }
+        Instant nextRowCreatedSec = nextRowCreatedInstant == null
+                ? null
+                : nextRowCreatedInstant.truncatedTo(ChronoUnit.SECONDS);
+
         List<Integer> candidates = new ArrayList<>();
         for (int i = 1; i < versions.size(); i++) {
             if (claimedDeleteBoundaries.contains(i)) continue;
@@ -743,12 +765,44 @@ public class MatterArchiveExportService {
             VersionSnapshot prev = versions.get(i - 1);
             if (!"DELETE".equals(cur.changeType()) || prev.sha256() == null) continue;
             Instant delCommitAt = parseInstantOrNull(cur.deletedAt());
-            if (createdSec != null && delCommitAt != null && delCommitAt.isBefore(createdSec)) {
+            Instant prevCommitAt = parseInstantOrNull(prev.createdAt());
+            if (delCommitAt == null) continue;
+
+            // The DELETE commit and its predecessor blob must not precede this row's creation.
+            if (delCommitAt.isBefore(createdSec)) {
                 continue;
             }
-            if (deletedSec != null && i + 1 < versions.size()) {
-                // If a subsequent ADD at this path happened strictly before this row's deletedAt,
-                // this DELETE boundary belongs to an earlier file, not this row.
+            if (prevCommitAt != null && prevCommitAt.isBefore(createdSec)) {
+                continue;
+            }
+
+            // If a newer row succeeded this row on the same path, the DELETE commit MUST precede that
+            // newer row's existence (never let an earlier soft-deleted row steal a later row's DELETE).
+            if (nextRowCreatedSec != null) {
+                if (delCommitAt.isAfter(nextRowCreatedSec)) {
+                    continue;
+                }
+                if (nextRowCreatedSec.isAfter(deletedSec) && !delCommitAt.isBefore(nextRowCreatedSec)) {
+                    continue;
+                }
+                if (prevCommitAt != null && nextRowCreatedSec.isAfter(deletedSec)
+                        && !prevCommitAt.isBefore(nextRowCreatedSec)) {
+                    continue;
+                }
+                // Same-second creation/deletion requires an explicit subsequent ADD commit in Git to
+                // prove this DELETE happened before the replacement rather than deleting the replacement.
+                if (delCommitAt.equals(nextRowCreatedSec)) {
+                    boolean followedByAdd = (i + 1 < versions.size())
+                            && "ADD".equals(versions.get(i + 1).changeType());
+                    if (!followedByAdd) {
+                        continue;
+                    }
+                }
+            }
+
+            // If a subsequent ADD at this path happened strictly before this row's deletedAt,
+            // this DELETE boundary belongs to an earlier generation, not this row.
+            if (i + 1 < versions.size()) {
                 Instant nextAddAt = parseInstantOrNull(versions.get(i + 1).createdAt());
                 if ("ADD".equals(versions.get(i + 1).changeType())
                         && nextAddAt != null && nextAddAt.isBefore(deletedSec)) {
@@ -767,8 +821,8 @@ public class MatterArchiveExportService {
                     "git_deletion_boundary");
         }
 
-        // Do NOT guess or borrow the replacement file's digest.
-        return new ResolvedDeletedDigest(null, row.getFileSize(), "unavailable_path_reused");
+        // Do NOT guess or borrow a replacement or later row's digest.
+        return new ResolvedDeletedDigest(null, row.getFileSize(), "ambiguous_repeated_path");
     }
 
     private static boolean isSameRealPath(Path a, Path b) {

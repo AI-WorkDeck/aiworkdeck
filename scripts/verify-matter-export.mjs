@@ -304,8 +304,54 @@ function inspectZipStream(buffer, limits, onEntry) {
       let end = rawName.length;
       while (end > 0 && rawName.charCodeAt(end - 1) === 0x2f) end--;
       const trimmedDir = rawName.slice(0, end);
-      if (trimmedDir && !normalizeSafeRelativePath(trimmedDir)) {
+      const normDir = trimmedDir ? normalizeSafeRelativePath(trimmedDir) : null;
+      if (!normDir) {
         throw { code: 'UNSAFE_ARCHIVE_PATH', path: rawName, message: `Archive contains unsafe path entry: ${rawName}`, legacy: false };
+      }
+      if (seen.has(normDir)) {
+        throw { code: 'DUPLICATE_ARCHIVE_ENTRY', path: normDir, message: `Archive contains duplicate entry: ${normDir}`, legacy: false };
+      }
+      seen.add(normDir);
+
+      if (localHeaderOffset + 30 > buffer.length || buffer.readUInt32LE(localHeaderOffset) !== 0x04034b50) {
+        throw { code: 'INVALID_ZIP', path: normDir, message: 'Corrupt local file header', legacy: true };
+      }
+      const localNameLen = buffer.readUInt16LE(localHeaderOffset + 26);
+      const localExtraLen = buffer.readUInt16LE(localHeaderOffset + 28);
+      const dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen;
+      const dataEnd = dataStart + compSize;
+      if (dataEnd > buffer.length) {
+        throw { code: 'INVALID_ZIP', path: normDir, message: 'Compressed entry data out of bounds', legacy: true };
+      }
+      const remainingGlobal = maxTotalBytes - actualTotalUncompressed;
+      if (uncompSize > remainingGlobal) {
+        throw { code: 'ARCHIVE_SIZE_LIMIT_EXCEEDED', path: normDir, message: 'Archive exceeds safe uncompressed size limit', legacy: false };
+      }
+      if (uncompSize > 0) {
+        throw { code: 'DIRECTORY_HAS_PAYLOAD', path: normDir, message: `Directory entry must not contain payload bytes: ${normDir}`, legacy: false };
+      }
+      const compressed = buffer.subarray(dataStart, dataEnd);
+      if (method === 0) {
+        if (compressed.length > 0) {
+          throw { code: 'DIRECTORY_HAS_PAYLOAD', path: normDir, message: `Directory entry must not contain payload bytes: ${normDir}`, legacy: false };
+        }
+      } else if (method === 8) {
+        if (compressed.length > 0) {
+          let dirData;
+          try {
+            dirData = zlib.inflateRawSync(compressed, { maxOutputLength: 1 });
+          } catch (err) {
+            if (err && err.code === 'ERR_BUFFER_TOO_LARGE') {
+              throw { code: 'DIRECTORY_HAS_PAYLOAD', path: normDir, message: `Directory entry must not contain payload bytes: ${normDir}`, legacy: false };
+            }
+            throw { code: 'INVALID_ZIP', path: normDir, message: `Failed to inflate directory entry ${normDir}`, legacy: true };
+          }
+          if (dirData.length > 0) {
+            throw { code: 'DIRECTORY_HAS_PAYLOAD', path: normDir, message: `Directory entry must not contain payload bytes: ${normDir}`, legacy: false };
+          }
+        }
+      } else {
+        throw { code: 'INVALID_ZIP', path: normDir, message: `Unsupported compression method ${method}`, legacy: true };
       }
       continue;
     }

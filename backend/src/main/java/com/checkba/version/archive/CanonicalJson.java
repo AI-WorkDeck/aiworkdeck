@@ -60,6 +60,79 @@ public final class CanonicalJson {
     }
 
     /**
+     * Replaces unpaired/lone UTF-16 surrogates with {@code U+FFFD} while preserving valid
+     * surrogate pairs, matching {@link #writeString(String, StringBuilder)} and Node.js
+     * {@code escapeJsonString}.
+     */
+    public static String normalizeUnicodeString(String s) {
+        if (s == null || s.isEmpty()) return s;
+        int len = s.length();
+        boolean needsCopy = false;
+        for (int i = 0; i < len; i++) {
+            char c = s.charAt(i);
+            if (Character.isHighSurrogate(c)) {
+                if (i + 1 < len && Character.isLowSurrogate(s.charAt(i + 1))) {
+                    i++;
+                } else {
+                    needsCopy = true;
+                    break;
+                }
+            } else if (Character.isLowSurrogate(c)) {
+                needsCopy = true;
+                break;
+            }
+        }
+        if (!needsCopy) return s;
+        StringBuilder sb = new StringBuilder(len);
+        for (int i = 0; i < len; i++) {
+            char c = s.charAt(i);
+            if (Character.isHighSurrogate(c)) {
+                if (i + 1 < len && Character.isLowSurrogate(s.charAt(i + 1))) {
+                    sb.append(c).append(s.charAt(++i));
+                } else {
+                    sb.append('\uFFFD');
+                }
+            } else if (Character.isLowSurrogate(c)) {
+                sb.append('\uFFFD');
+            } else {
+                sb.append(c);
+            }
+        }
+        return sb.toString();
+    }
+
+    /**
+     * Returns a deep copy of a JSON-compatible map with every string key and string value
+     * normalized via {@link #normalizeUnicodeString(String)} so Jackson UTF-8 serialization and
+     * {@link #manifestDigest(Map)} operate on the exact same Unicode string domain.
+     */
+    @SuppressWarnings("unchecked")
+    public static Map<String, Object> normalizeManifestMap(Map<String, Object> map) {
+        return (Map<String, Object>) normalizeValue(map);
+    }
+
+    private static Object normalizeValue(Object value) {
+        if (value == null) return null;
+        if (value instanceof String s) return normalizeUnicodeString(s);
+        if (value instanceof Map<?, ?> m) {
+            Map<String, Object> out = new LinkedHashMap<>(m.size());
+            for (Map.Entry<?, ?> entry : m.entrySet()) {
+                String key = entry.getKey() == null ? "null" : normalizeUnicodeString(String.valueOf(entry.getKey()));
+                out.put(key, normalizeValue(entry.getValue()));
+            }
+            return out;
+        }
+        if (value instanceof List<?> list) {
+            List<Object> out = new java.util.ArrayList<>(list.size());
+            for (Object item : list) {
+                out.add(normalizeValue(item));
+            }
+            return out;
+        }
+        return value;
+    }
+
+    /**
      * Computes the lowercase 64-hex SHA-256 digest of a manifest body, excluding the top-level
      * {@code digest} and {@code signature} fields so the manifest can carry its own digest
      * and signature deterministically.

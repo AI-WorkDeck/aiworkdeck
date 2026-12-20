@@ -485,7 +485,7 @@ class MatterArchiveExportVerifyTest {
             assertNotNull(activeEntry.get("sha256"));
             assertNull(deletedEntry.get("sha256"),
                     "Soft-deleted record must NEVER inherit replacement file's digest when no DELETE commit boundary exists");
-            assertEquals("unavailable_path_reused", deletedEntry.get("digestProvenance"));
+            assertEquals("ambiguous_repeated_path", deletedEntry.get("digestProvenance"));
         } finally {
             Files.deleteIfExists(exported.archiveFile());
         }
@@ -509,9 +509,11 @@ class MatterArchiveExportVerifyTest {
         Files.write(root.resolve("Order.txt"), replacementBytes);
         repoService.commitAll(PROJECT_ID, "Create new Order.txt", "session", null, "Lawyer", "lawyer@firm.local");
 
-        ProjectFile deletedOld = makeFile(40L, "Order.txt", "projects/42/Order.txt", "txt", true, LocalDateTime.now());
-        deletedOld.setCreatedAt(LocalDateTime.now().minusMinutes(5));
+        LocalDateTime now = LocalDateTime.now();
+        ProjectFile deletedOld = makeFile(40L, "Order.txt", "projects/42/Order.txt", "txt", true, now);
+        deletedOld.setCreatedAt(now.minusMinutes(5));
         ProjectFile activeNew = makeFile(41L, "Order.txt", "projects/42/Order.txt", "txt", false, null);
+        activeNew.setCreatedAt(now.plusSeconds(5));
         when(projectFileRepository.findByProjectId(PROJECT_ID)).thenReturn(List.of(deletedOld, activeNew));
 
         MatterArchiveExportService.ExportResult exported = exportService.exportToTempFile(PROJECT_ID, false);
@@ -530,6 +532,59 @@ class MatterArchiveExportVerifyTest {
             assertEquals(originalSha, deletedEntry.get("sha256"),
                     "Explicit Git DELETE boundary must attribute original pre-deletion blob digest");
             assertEquals("git_deletion_boundary", deletedEntry.get("digestProvenance"));
+        } finally {
+            Files.deleteIfExists(exported.archiveFile());
+        }
+    }
+
+    @Test
+    void repeatedPathSoftDeletedAWithoutGitDeleteDoesNotStealBsGitDelete() throws Exception {
+        Path root = storageResolver.projectRoot(PROJECT_ID);
+        Files.createDirectories(root);
+
+        // A is written and initialized, then soft-deleted in DB WITHOUT a Git DELETE commit.
+        Files.writeString(root.resolve("Filing.txt"), "Original Filing A content", StandardCharsets.UTF_8);
+        repoService.init(PROJECT_ID, "Lawyer", "lawyer@firm.local");
+
+        // B replaces A at the same path (Git sees MODIFY, no DELETE for A), then B is deleted WITH a Git DELETE.
+        byte[] bytesB = "Replacement Filing B content".getBytes(StandardCharsets.UTF_8);
+        String shaB = CanonicalJson.sha256Hex(bytesB);
+        Files.write(root.resolve("Filing.txt"), bytesB);
+        repoService.commitAll(PROJECT_ID, "Replace with Filing B", "session", null, "Lawyer", "lawyer@firm.local");
+        Files.delete(root.resolve("Filing.txt"));
+        repoService.commitAll(PROJECT_ID, "Delete Filing B", "session", null, "Lawyer", "lawyer@firm.local");
+
+        LocalDateTime now = LocalDateTime.now();
+        ProjectFile rowA = makeFile(45L, "Filing.txt", "projects/42/Filing.txt", "txt", true, now.minusMinutes(5));
+        rowA.setCreatedAt(now.minusMinutes(10));
+        rowA.setFileSize(25L);
+
+        ProjectFile rowB = makeFile(46L, "Filing.txt", "projects/42/Filing.txt", "txt", true, now);
+        rowB.setCreatedAt(now.minusMinutes(2));
+        rowB.setFileSize((long) bytesB.length);
+
+        when(projectFileRepository.findByProjectId(PROJECT_ID)).thenReturn(List.of(rowA, rowB));
+
+        MatterArchiveExportService.ExportResult exported = exportService.exportToTempFile(PROJECT_ID, false);
+        try {
+            Map<String, byte[]> entries = readAllZipEntries(Files.readAllBytes(exported.archiveFile()));
+            Map<String, Object> manifest = mapper.readValue(entries.get("manifest.json"), new TypeReference<>() {});
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> files = (List<Map<String, Object>>) manifest.get("files");
+            Map<String, Object> entryA = files.stream()
+                    .filter(f -> Long.valueOf(45L).equals(((Number) f.get("fileId")).longValue()))
+                    .findFirst().orElseThrow();
+            Map<String, Object> entryB = files.stream()
+                    .filter(f -> Long.valueOf(46L).equals(((Number) f.get("fileId")).longValue()))
+                    .findFirst().orElseThrow();
+
+            assertNull(entryA.get("sha256"),
+                    "Earlier soft-deleted row A (without Git DELETE) must NOT steal later row B's DELETE digest");
+            assertEquals("ambiguous_repeated_path", entryA.get("digestProvenance"));
+
+            assertEquals(shaB, entryB.get("sha256"),
+                    "Later deleted row B must retain its own pre-deletion Git blob digest");
+            assertEquals("git_deletion_boundary", entryB.get("digestProvenance"));
         } finally {
             Files.deleteIfExists(exported.archiveFile());
         }
@@ -727,6 +782,108 @@ class MatterArchiveExportVerifyTest {
         // Valid surrogate pair (emoji) stays intact
         String emoji = "\uD83D\uDCDC";
         assertEquals("\"" + emoji + "\"", CanonicalJson.stringify(emoji));
+    }
+
+    @Test
+    void verifierRejectsDuplicateDirectoryEntriesAndNonEmptyDirectoryPayloads() throws Exception {
+        // 1. Duplicate directory entries (alias files/./sub/ collides with files/sub/)
+        ByteArrayOutputStream dupDirZip = new ByteArrayOutputStream();
+        try (ZipOutputStream zos = new ZipOutputStream(dupDirZip)) {
+            zos.putNextEntry(new ZipEntry("files/sub/"));
+            zos.closeEntry();
+            zos.putNextEntry(new ZipEntry("files/./sub/"));
+            zos.closeEntry();
+        }
+        MatterArchiveVerifyService.VerificationReport dupDirReport =
+                verifyService.verify(new ByteArrayInputStream(dupDirZip.toByteArray()), null);
+        assertEquals(MatterArchiveVerifyService.STATUS_TAMPERED, dupDirReport.status());
+        assertEquals("DUPLICATE_ARCHIVE_ENTRY", dupDirReport.issues().get(0).code());
+
+        // 2. Non-empty directory entry carrying payload bytes must be rejected and counted against budget
+        ByteArrayOutputStream payloadDirZip = new ByteArrayOutputStream();
+        try (ZipOutputStream zos = new ZipOutputStream(payloadDirZip)) {
+            zos.putNextEntry(new ZipEntry("files/sub/"));
+            zos.write("hidden-dir-payload".getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+        MatterArchiveVerifyService.VerificationReport payloadDirReport =
+                verifyService.verify(new ByteArrayInputStream(payloadDirZip.toByteArray()), null);
+        assertEquals(MatterArchiveVerifyService.STATUS_TAMPERED, payloadDirReport.status());
+        assertEquals("DIRECTORY_HAS_PAYLOAD", payloadDirReport.issues().get(0).code());
+
+        // 3. Non-empty directory entry exceeding total byte budget hits ARCHIVE_SIZE_LIMIT_EXCEEDED without unbounded drain
+        verifyService.setLimitsForTest(100, 8L, MatterArchiveVerifyService.MAX_MANIFEST_BYTES);
+        MatterArchiveVerifyService.VerificationReport bombDirReport =
+                verifyService.verify(new ByteArrayInputStream(payloadDirZip.toByteArray()), null);
+        assertEquals(MatterArchiveVerifyService.STATUS_TAMPERED, bombDirReport.status());
+        assertEquals("ARCHIVE_SIZE_LIMIT_EXCEEDED", bombDirReport.issues().get(0).code());
+    }
+
+    @Test
+    void loneSurrogateInMatterMetadataRoundTripsIdenticallyAcrossJavaAndNodeVerifiers() throws Exception {
+        Project projectWithLoneSurrogate = new Project();
+        projectWithLoneSurrogate.setId(PROJECT_ID);
+        projectWithLoneSurrogate.setUid("matter-uid-42");
+        projectWithLoneSurrogate.setName("Dispute \uD800 Matter");
+        projectWithLoneSurrogate.setProjectType("LITIGATION");
+        when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(projectWithLoneSurrogate));
+
+        Path root = storageResolver.projectRoot(PROJECT_ID);
+        Files.createDirectories(root);
+        Files.writeString(root.resolve("Brief.txt"), "Lone surrogate round-trip body\n", StandardCharsets.UTF_8);
+        when(projectFileRepository.findByProjectId(PROJECT_ID))
+                .thenReturn(List.of(makeFile(80L, "Brief.txt", "projects/42/Brief.txt", "txt", false, null)));
+
+        ArchiveSigningKeyService.SigningKeyStatus keyStatus = signingKeyService.generateProjectKey(PROJECT_ID, false);
+        MatterArchiveExportService.ExportResult exported = exportService.exportToTempFile(PROJECT_ID, true);
+        try {
+            byte[] zipBytes = Files.readAllBytes(exported.archiveFile());
+            Map<String, byte[]> entries = readAllZipEntries(zipBytes);
+            String manifestText = new String(entries.get("manifest.json"), StandardCharsets.UTF_8);
+            assertTrue(manifestText.contains("Dispute \uFFFD Matter"),
+                    "Exported manifest.json must encode normalized U+FFFD, never '?'");
+            assertFalse(manifestText.contains("Dispute ? Matter"));
+
+            // Java verifier must succeed on the actual exported ZIP
+            MatterArchiveVerifyService.VerificationReport javaReport =
+                    verifyService.verify(new ByteArrayInputStream(zipBytes), keyStatus.publicKeyPem());
+            assertEquals(MatterArchiveVerifyService.STATUS_VERIFIED, javaReport.status(),
+                    "Java verifier must accept exported ZIP with normalized lone surrogate: " + javaReport.issues());
+            assertTrue(javaReport.valid());
+            assertEquals(exported.manifestDigest(), javaReport.manifestDigest());
+            assertEquals("Dispute \uFFFD Matter", javaReport.matterName());
+
+            // Standalone Node CLI must ALSO verify the exact same ZIP and compute the identical digest
+            Path cliScript = Path.of("scripts/verify-matter-export.mjs");
+            if (!Files.isRegularFile(cliScript)) {
+                cliScript = Path.of("../scripts/verify-matter-export.mjs");
+            }
+            if (Files.isRegularFile(cliScript)) {
+                String nodeBin = System.getenv("AWD_NODE_BIN");
+                if (nodeBin == null || nodeBin.isBlank()) nodeBin = "node";
+                Path pubFile = tempDir.resolve("surrogate-firm.pub.pem");
+                Files.writeString(pubFile, keyStatus.publicKeyPem(), StandardCharsets.UTF_8);
+                try {
+                    Process proc = new ProcessBuilder(nodeBin, cliScript.toAbsolutePath().normalize().toString(),
+                            exported.archiveFile().toAbsolutePath().toString(),
+                            "--pubkey", pubFile.toAbsolutePath().toString(),
+                            "--json")
+                            .redirectErrorStream(true)
+                            .start();
+                    String stdout = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+                    int code = proc.waitFor();
+                    assertEquals(0, code, "Node CLI must verify Java lone-surrogate ZIP identically: " + stdout);
+                    Map<String, Object> cliReport = mapper.readValue(stdout, new TypeReference<>() {});
+                    assertEquals("verified", cliReport.get("status"));
+                    assertEquals(exported.manifestDigest(), cliReport.get("manifestDigest"));
+                    assertEquals("Dispute \uFFFD Matter", cliReport.get("matterName"));
+                } catch (java.io.IOException ignored) {
+                    // node unavailable
+                }
+            }
+        } finally {
+            Files.deleteIfExists(exported.archiveFile());
+        }
     }
 
     private static ProjectFile makeFile(Long id, String name, String path, String type, boolean deleted, LocalDateTime deletedAt) {

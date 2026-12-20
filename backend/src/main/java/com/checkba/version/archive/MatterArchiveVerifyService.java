@@ -151,12 +151,46 @@ public class MatterArchiveVerifyService {
 
                 String rawName = entry.getName();
                 if (entry.isDirectory()) {
-                    // Reject unsafe traversal directory names too.
+                    // Validate directory path safety, duplicate names, and reject non-empty directory payloads
+                    // through the bounded byte-budget reader BEFORE closeEntry() so zero bytes can be drained uncounted.
                     String dirNoSlash = stripTrailingSlashes(rawName);
-                    if (!dirNoSlash.isEmpty() && SecretPathFilter.normalizeSafeRelativePath(dirNoSlash) == null) {
+                    String normalizedDir = dirNoSlash.isEmpty()
+                            ? null
+                            : SecretPathFilter.normalizeSafeRelativePath(dirNoSlash);
+                    if (normalizedDir == null) {
                         issues.add(new VerificationIssue("UNSAFE_ARCHIVE_PATH", rawName,
                                 "Archive contains an unsafe or path-traversal entry: " + rawName));
                         return failedReport(STATUS_TAMPERED, issues);
+                    }
+                    if (!seenEntries.add(normalizedDir)) {
+                        issues.add(new VerificationIssue("DUPLICATE_ARCHIVE_ENTRY", normalizedDir,
+                                "Archive contains duplicate entry: " + normalizedDir));
+                        return failedReport(STATUS_TAMPERED, issues);
+                    }
+                    long declaredDirSize = entry.getSize();
+                    if (declaredDirSize > maxTotalUncompressedBytes - totalBytes) {
+                        issues.add(new VerificationIssue("ARCHIVE_SIZE_LIMIT_EXCEEDED", normalizedDir,
+                                "Archive exceeds safe uncompressed size limit"));
+                        return failedReport(STATUS_TAMPERED, issues);
+                    }
+                    if (declaredDirSize > 0) {
+                        issues.add(new VerificationIssue("DIRECTORY_HAS_PAYLOAD", normalizedDir,
+                                "Directory entry must not contain payload bytes: " + normalizedDir));
+                        return failedReport(STATUS_TAMPERED, issues);
+                    }
+                    int dirRead;
+                    while ((dirRead = zis.read(buf)) != -1) {
+                        if (dirRead > 0) {
+                            totalBytes += dirRead;
+                            if (totalBytes > maxTotalUncompressedBytes) {
+                                issues.add(new VerificationIssue("ARCHIVE_SIZE_LIMIT_EXCEEDED", normalizedDir,
+                                        "Archive exceeds safe uncompressed size limit"));
+                                return failedReport(STATUS_TAMPERED, issues);
+                            }
+                            issues.add(new VerificationIssue("DIRECTORY_HAS_PAYLOAD", normalizedDir,
+                                    "Directory entry must not contain payload bytes: " + normalizedDir));
+                            return failedReport(STATUS_TAMPERED, issues);
+                        }
                     }
                     zis.closeEntry();
                     continue;

@@ -420,4 +420,32 @@ test('enforces aggregate ZIP decompressed byte budget, manifest cap, declared-vs
   const rBadNum = verifyArchiveBuffer(badNumZip);
   assert.equal(rBadNum.status, 'tampered');
   assert.ok(rBadNum.issues.some((i) => i.code === 'MANIFEST_CANONICALIZATION_FAILED'));
+
+  // 7. Duplicate directory entries rejected immediately
+  const dupDirZip = buildZip([
+    { name: 'files/sub/', data: Buffer.alloc(0) },
+    { name: 'files/./sub/', data: Buffer.alloc(0) },
+  ], { deflate: false });
+  const rDupDir = verifyArchiveBuffer(dupDirZip);
+  assert.equal(rDupDir.status, 'tampered');
+  assert.ok(rDupDir.issues.some((i) => i.code === 'DUPLICATE_ARCHIVE_ENTRY'));
+
+  // 8. Directory entries carrying non-zero payload bytes rejected (both STORE and DEFLATE)
+  const payloadDirStore = buildZip([
+    { name: 'files/sub/', data: Buffer.from('dir-payload', 'utf8') },
+  ], { deflate: false });
+  const rDirStore = verifyArchiveBuffer(payloadDirStore);
+  assert.equal(rDirStore.status, 'tampered');
+  assert.ok(rDirStore.issues.some((i) => i.code === 'DIRECTORY_HAS_PAYLOAD'));
+
+  const payloadDirDeflate = buildZip([
+    { name: 'files/sub/', data: Buffer.from('A'.repeat(200), 'utf8') },
+  ], { deflate: true });
+  // Even if central directory lies about uncompSize=0, inflating must detect payload and reject
+  const dirEocdOffset = payloadDirDeflate.length - 22;
+  const dirCdOffset = payloadDirDeflate.readUInt32LE(dirEocdOffset + 16);
+  payloadDirDeflate.writeUInt32LE(0, dirCdOffset + 24);
+  const rDirDeflate = verifyArchiveBuffer(payloadDirDeflate);
+  assert.equal(rDirDeflate.status, 'tampered');
+  assert.ok(rDirDeflate.issues.some((i) => i.code === 'DIRECTORY_HAS_PAYLOAD'));
 });
