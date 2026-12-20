@@ -379,7 +379,7 @@
     if (iso) {
       y = iso[1]; mo = iso[2] ? +iso[2] : null; day = iso[3] ? +iso[3] : null;
     } else {
-      const zh = /(\d{4})\s*[年/.]\s*(\d{1,2})(?:\s*[月/.]\s*(\d{1,2})\s*日?)?/.exec(tStr);
+      const zh = /^(\d{4})\s*[年/.]\s*(\d{1,2})(?:\s*[月/.]\s*(\d{1,2})\s*日?)?$/.exec(tStr);
       if (zh) { y = zh[1]; mo = +zh[2]; day = zh[3] ? +zh[3] : null; }
     }
     if (!y) return dStr || tStr;
@@ -393,23 +393,30 @@
     if (mo != null) return y + '-' + pad2(mo);
     return y;
   }
+  const CUR_TOKENS = [
+    ['CNY', /^(?:CNY|RMB|人民币|人民幣|￥|¥)\s*/i, /\s*(?:CNY|RMB|人民币|人民幣)$/i],
+    ['HKD', /^(?:HKD|HK\$|港币|港幣)\s*/i, /\s*(?:HKD|港币|港幣)$/i],
+    ['SGD', /^(?:SGD|S\$|新加坡元|新币|新幣)\s*/i, /\s*(?:SGD|新加坡元|新币|新幣)$/i],
+    ['USD', /^(?:USD|US\$|\$|美元)\s*/i, /\s*(?:USD|美元)$/i],
+    ['EUR', /^(?:EUR|€|欧元|歐元)\s*/i, /\s*(?:EUR|欧元|歐元)$/i],
+    ['GBP', /^(?:GBP|£|英镑|英鎊)\s*/i, /\s*(?:GBP|英镑|英鎊)$/i],
+    ['JPY', /^(?:JPY|日元|日圓)\s*/i, /\s*(?:JPY|日元|日圓)$/i]
+  ];
   function parseAmountParts(amountObj, rawText) {
     if (amountObj && amountObj.value != null && isFinite(+amountObj.value)) {
       return { num: +amountObj.value, rawStr: String(amountObj.value), currency: amountObj.currency ? String(amountObj.currency).toUpperCase() : null };
     }
-    const s = String(rawText || '').trim();
-    if (!s) return null;
+    let body = String(rawText || '').trim();
+    if (!body) return null;
     let cur = null;
-    if (/\bCNY\b|\bRMB\b|人民币|人民幣|￥|¥/i.test(s)) cur = 'CNY';
-    else if (/\bHKD\b|HK\$|港币|港幣/i.test(s)) cur = 'HKD';
-    else if (/\bSGD\b|S\$/i.test(s)) cur = 'SGD';
-    else if (/\bUSD\b|美元|US\$|\$/i.test(s)) cur = 'USD';
-    else if (/\bEUR\b|欧元|歐元|€/i.test(s)) cur = 'EUR';
-    else if (/\bGBP\b|英镑|英鎊|£/i.test(s)) cur = 'GBP';
-    else if (/\bJPY\b|日元|日圓/i.test(s)) cur = 'JPY';
-    const m = s.replace(/,/g, '').match(/(-?\d+(?:\.\d+)?)\s*(亿元|億元|亿|億|万元|萬元|万円|万|萬|만원|만|[x×]10k|million|bn|billion)?/i);
+    for (let i = 0; i < CUR_TOKENS.length; i++) {
+      const [code, pre, suf] = CUR_TOKENS[i];
+      if (pre.test(body)) { cur = code; body = body.replace(pre, '').trim(); break; }
+      if (suf.test(body)) { cur = code; body = body.replace(suf, '').trim(); break; }
+    }
+    const m = /^(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(亿元|億元|亿|億|万元|萬元|万円|万|萬|만원|만|[x×]10k|million|bn|billion)?\s*(?:元|圓|円|원)?$/i.exec(body);
     if (!m) return null;
-    let num = +m[1];
+    let num = +m[1].replace(/,/g, '');
     if (!isFinite(num)) return null;
     const unit = (m[2] || '').toLowerCase();
     if (unit === '亿' || unit === '億' || unit === '亿元' || unit === '億元') num *= 1e8;
@@ -554,7 +561,7 @@
       const hasCustomVal = col.type === 'yesno' && rv.value != null && String(rv.value).trim() !== '' && !rv.short;
       const short = col.type === 'yesno' && !hasCustomVal ? (rv.short || 'none') : null;
       let text = short ? t('panel.v.' + short) : String(rv.value || '');
-      if (!short && col.type === 'date' && col.dateFormat === 'zh' && text) text = formatDateValue('', text, 'zh');
+      if (!short && col.type === 'date' && text) text = formatDateValue('', text, col.dateFormat);
       if (!short && col.type === 'amount' && col.amountFormat && col.amountFormat !== 'original' && text) text = formatAmountValue(null, text, col.amountFormat, t);
       return {
         text,

@@ -73,8 +73,8 @@ public class TabularTemplateService {
      * Lists templates visible in {@code projectId} for {@code userId}:
      * <ul>
      *   <li>all templates scoped to {@code projectId} (both {@code project} and {@code team});</li>
-     *   <li>{@code team}-scoped templates from any other project where {@code userId} is an active
-     *       non-CLIENT owner/member, plus {@code team}-scoped templates created by {@code userId}.</li>
+     *   <li>{@code team}-scoped templates from any other project where {@code userId} is currently an active
+     *       non-CLIENT owner/member.</li>
      * </ul>
      */
     public Map<String, Object> listTemplates(String pluginId, Long projectId, Long userId) {
@@ -89,10 +89,6 @@ public class TabularTemplateService {
                     pluginId, TabularTemplate.SCOPE_TEAM, accessibleProjects)) {
                 merged.putIfAbsent(tpl.getId(), tpl);
             }
-        }
-        for (TabularTemplate tpl : templates.findByPluginIdAndScopeAndCreatedByOrderByUpdatedAtDesc(
-                pluginId, TabularTemplate.SCOPE_TEAM, userId)) {
-            merged.putIfAbsent(tpl.getId(), tpl);
         }
 
         List<TabularTemplate> sorted = new ArrayList<>(merged.values());
@@ -236,14 +232,14 @@ public class TabularTemplateService {
 
     private boolean canManage(TabularTemplate tpl, Long userId) {
         if (tpl == null || userId == null) return false;
-        if (Objects.equals(tpl.getCreatedBy(), userId)) return true;
         Long pid = tpl.getProjectId();
         if (pid == null || memberService.isClient(pid, userId)) return false;
         Project p = projectRepository.findById(pid).orElse(null);
         if (p != null && Objects.equals(p.getUserId(), userId)) return true;
-        return memberRepository.findByProjectIdAndUserId(pid, userId)
-                .map(pm -> "ADMIN".equals(pm.getRole()))
-                .orElse(false);
+        ProjectMember pm = memberRepository.findByProjectIdAndUserId(pid, userId).orElse(null);
+        if (pm == null || (pm.getRole() != null && pm.getRole().startsWith("CLIENT"))) return false;
+        if ("ADMIN".equals(pm.getRole())) return true;
+        return Objects.equals(tpl.getCreatedBy(), userId);
     }
 
     private Set<Long> accessibleProjectIds(Long currentProjectId, Long userId) {

@@ -155,6 +155,48 @@ class TabularTemplateServiceTest {
         assertFalse(templateRepo.existsById(teamTplId));
     }
 
+    @Test
+    @DisplayName("Revoked or CLIENT-demoted template creator loses list, update, and delete access to originating project templates")
+    @SuppressWarnings("unchecked")
+    void revokedOrClientCreatorLosesAccess() {
+        Map<String, Object> created = service.saveTemplate("tabular-review", projectA.getId(), teammate.getId(), Map.of(
+                "name", "经办律师模板",
+                "scope", "team",
+                "columns", List.of(Map.of("id", "c1", "title", "违约责任", "prompt", "违约金条款", "type", "text"))
+        ));
+        String tplId = String.valueOf(((Map<String, Object>) created.get("template")).get("id"));
+
+        // While active PARTICIPANT of projectA, teammate can see and manage it from projectB
+        List<Map<String, Object>> beforeList = (List<Map<String, Object>>) service
+                .listTemplates("tabular-review", projectB.getId(), teammate.getId()).get("templates");
+        assertEquals(1, beforeList.size());
+        assertEquals(true, beforeList.get(0).get("canManage"));
+
+        // Demote teammate in projectA to CLIENT -> must lose list, update, and delete access
+        ProjectMember pm = memberRepo.findByProjectIdAndUserId(projectA.getId(), teammate.getId()).orElseThrow();
+        pm.setRole("CLIENT");
+        memberRepo.save(pm);
+
+        List<Map<String, Object>> afterDemoteList = (List<Map<String, Object>>) service
+                .listTemplates("tabular-review", projectB.getId(), teammate.getId()).get("templates");
+        assertTrue(afterDemoteList.isEmpty(), "Demoted CLIENT creator must not list originating project templates");
+        assertEquals("permission_denied", assertThrows(PluginBridgeException.class, () -> service.saveTemplate(
+                "tabular-review", projectB.getId(), teammate.getId(), Map.of(
+                        "id", tplId, "name", "篡改模板", "scope", "team",
+                        "columns", List.of(Map.of("id", "c1", "title", "违约责任", "prompt", "改", "type", "text"))
+                ))).code());
+        assertEquals("permission_denied", assertThrows(PluginBridgeException.class,
+                () -> service.deleteTemplate("tabular-review", projectB.getId(), teammate.getId(), tplId)).code());
+
+        // Remove teammate completely from projectA -> still denied
+        memberRepo.delete(pm);
+        List<Map<String, Object>> afterRemoveList = (List<Map<String, Object>>) service
+                .listTemplates("tabular-review", projectB.getId(), teammate.getId()).get("templates");
+        assertTrue(afterRemoveList.isEmpty(), "Removed creator must not list originating project templates");
+        assertEquals("permission_denied", assertThrows(PluginBridgeException.class,
+                () -> service.deleteTemplate("tabular-review", projectB.getId(), teammate.getId(), tplId)).code());
+    }
+
     private User saveUser(String username, String displayName) {
         User u = new User();
         u.setUsername(username);

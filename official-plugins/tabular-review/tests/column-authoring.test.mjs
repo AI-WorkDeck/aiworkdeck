@@ -435,3 +435,70 @@ test('回归（Round-1 复核）：清空人工列标脏下游依赖列、setup 
   await tick(20)
   assert.ok(p.q('#nc-lang'), 'setup 阶段点击高级设置后应展开输出语言选择器')
 })
+
+test('回归（Round-2 复核）：人工列跨行草稿隔离、复合金额保留原文、读取失败行保留人工列、已编辑日期切回 ISO', async (t) => {
+  const tZh = (k) => ({ 'panel.fmt.wanUnit': '万', 'panel.v.none': '未约定', 'panel.cc.edited': '已修改', 'panel.fc.read': '已读', 'panel.export.file': '文件', 'panel.export.folder': '文件夹', 'panel.export.fileStatus': '读取情况', 'panel.export.reason': '理由', 'panel.export.status': '状态', 'panel.export.question': '问题', 'panel.export.answer': '答案', 'panel.export.where': '位置', 'panel.export.quote': '引文' }[k] || k)
+
+  // 1. 复合金额区间 / 百分比不得截断成第一个数字
+  assert.equal(M.parseAmountParts(null, 'USD 1,000–2,000'), null)
+  assert.equal(M.parseAmountParts(null, 'CNY 5% of annual revenue'), null)
+  assert.equal(M.formatAmountValue(null, 'USD 1,000–2,000', 'currency', tZh), 'USD 1,000–2,000')
+  assert.equal(M.formatAmountValue(null, 'CNY 5% of annual revenue', 'wan', tZh), 'CNY 5% of annual revenue')
+
+  // 2. 律师已修改的中文日期切回 ISO 格式后，表格显示与 Excel 导出均切回 YYYY-MM-DD；自由文本保持原样
+  const dtCol = { id: 'dt', title: '到期日', prompt: '合同到期日', type: 'date', dateFormat: 'iso', order: 0 }
+  const rows = [
+    { fileId: '1', pathAtAdd: 'a.docx', order: 0 },
+    { fileId: '2', pathAtAdd: 'b.docx', order: 1 }
+  ]
+  const ctxDt = {
+    files: new Map([['1', { id: '1', name: 'a.docx', path: 'a.docx' }], ['2', { id: '2', name: 'b.docx', path: 'b.docx' }]]),
+    cols: [dtCol],
+    rows,
+    cells: new Map(),
+    rv: new Map([
+      ['1:dt', { state: 'edited', value: '2027年6月15日', note: '' }],
+      ['2:dt', { state: 'edited', value: '2027年6月15日前完成交割', note: '' }]
+    ]),
+    run: null,
+    runFiles: new Map()
+  }
+  assert.equal(M.cellInfo(rows[0], dtCol, ctxDt, tZh).d.text, '2027-06-15')
+  assert.equal(M.cellInfo(rows[1], dtCol, ctxDt, tZh).d.text, '2027年6月15日前完成交割')
+  assert.equal(M.exportRows(ctxDt, rows, tZh).main[1][3], '2027-06-15')
+
+  // 3. 人工列跨行编辑草稿隔离 + 读取失败行（no_text_layer）仍显示并允许编辑非首列人工列
+  const cols = [
+    { id: 'law', title: '适用法律', prompt: '合同适用法律', type: 'text' },
+    { id: 'tier', title: '重要性评级', prompt: '', type: 'manual' }
+  ]
+  const host = await seededHost({ files: FILES, cols, failures: { '2': 'no_text_layer' } })
+  await host.call('docs.patch', {
+    id: host.tableId,
+    set: {
+      'rv:1:tier': { state: 'edited', value: 'FIRST', at: '2026-01-01T00:00:00.000Z', editSeq: 0 },
+      'rv:2:tier': { state: 'edited', value: 'SECOND', at: '2026-01-01T00:00:00.000Z', editSeq: 0 }
+    }
+  })
+  await runAll(host, [cols[0]], FILES)
+  const p = await openPanel(host)
+  t.after(() => p.close())
+
+  // 第 2 行是读取失败的扫描件，但第 2 列（人工列）仍必须正常渲染并显示 SECOND
+  const badRowManual = p.cell('2', 'tier')
+  assert.ok(badRowManual, '读取失败行仍应渲染非首列人工列')
+  assert.ok(badRowManual.textContent.includes('SECOND'), '读取失败行已保存的人工值不得消失')
+
+  // 编辑并保存第 1 行人工值后切到第 2 行，输入框必须显示 SECOND 而非 FIRST
+  p.cell('1', 'tier').querySelector('button').click()
+  await tick()
+  assert.equal(p.q('#ed-v').value, 'FIRST')
+  p.q('#ed-v').value = 'FIRST_UPDATED'
+  p.q('#ed-v').dispatchEvent(new p.w.Event('input', { bubbles: true }))
+  p.q('[data-act="saveEdit"]').click()
+  await tick(30)
+
+  p.cell('2', 'tier').querySelector('button').click()
+  await tick()
+  assert.equal(p.q('#ed-v').value, 'SECOND', '切换到第 2 行人工列时不得残留第 1 行草稿')
+})

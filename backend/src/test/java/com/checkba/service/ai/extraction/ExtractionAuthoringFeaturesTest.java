@@ -209,6 +209,40 @@ class ExtractionAuthoringFeaturesTest {
                 frAlias.promptHash(),
                 "promptHash must match raw plugin outputLanguage token so aliases like 'fr' never stick in stale"
         );
+
+        // Natural language names & bilingual YesNo localization
+        assertEquals("fr-FR", ExtractionColumn.normalizeOutputLanguage("French"));
+        assertEquals("fr-FR", ExtractionColumn.normalizeOutputLanguage("法文"));
+        assertEquals("ja-JP", ExtractionColumn.normalizeOutputLanguage("日本語"));
+        assertEquals("Oui", YesNo.wordOrNull(true, "French"));
+        assertEquals("Non", YesNo.wordOrNull(false, "法文"));
+        assertEquals("Yes / 是", YesNo.wordOrNull(true, "中英双语"));
+        assertEquals("No / 否", YesNo.wordOrNull(false, "Bilingual English/Chinese"));
+        assertEquals(null, YesNo.wordOrNull(true, "Swedish"));
+    }
+
+    @Test
+    @DisplayName("Custom outputLanguage on yesno column preserves localized word instead of silently falling back to English")
+    void customYesNoOutputLanguagePreserved() {
+        ExtractionColumn frCol = ExtractionColumn.parse(Map.of(
+                "id", "yn_fr", "title", "Consent", "prompt", "Consent required?", "type", "yesno", "outputLanguage", "法文"
+        ));
+        ExtractionColumn svCol = ExtractionColumn.parse(Map.of(
+                "id", "yn_sv", "title", "Consent SV", "prompt", "Consent required?", "type", "yesno", "outputLanguage", "Swedish"
+        ));
+        String docText = "Section 4: Written consent is required prior to assignment.";
+        String rawJson = """
+                {"answers":[
+                  {"id":"yn_fr","found":true,"value":{"bool":true},"quotes":["Written consent is required prior to assignment."],"reason":"Un consentement écrit est requis.","support":"stated"},
+                  {"id":"yn_sv","found":true,"value":{"bool":true,"text":"Ja"},"quotes":["Written consent is required prior to assignment."],"reason":"Skriftligt samtycke krävs.","support":"stated"}
+                ]}
+                """;
+        AnswerReconciler.WindowResult parsed = AnswerReconciler.parseWindow(
+                rawJson, List.of(frCol, svCol), 1, new QuoteVerifier(docText, (DocumentReadService.RunText) null), "zh-CN");
+        assertEquals("Oui", parsed.candidates().get("yn_fr").value().get("text"),
+                "Named language '法文' should map to French 'Oui'");
+        assertEquals("Ja", parsed.candidates().get("yn_sv").value().get("text"),
+                "Custom language 'Swedish' should keep model's short 'Ja' instead of silent English 'Yes'");
     }
 
     @Test

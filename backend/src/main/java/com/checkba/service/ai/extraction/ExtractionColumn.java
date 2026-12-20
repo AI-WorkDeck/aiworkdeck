@@ -93,6 +93,30 @@ public record ExtractionColumn(String id, String title, String prompt, String ty
         return clean.length() > MAX_OUTPUT_LANGUAGE ? clean.substring(0, MAX_OUTPUT_LANGUAGE) : clean;
     }
 
+    private static final Map<String, String> LANGUAGE_NAME_ALIASES = Map.ofEntries(
+            Map.entry("chinese", "zh-CN"), Map.entry("simplified chinese", "zh-CN"), Map.entry("中文", "zh-CN"),
+            Map.entry("简体中文", "zh-CN"), Map.entry("中文（简体）", "zh-CN"), Map.entry("汉语", "zh-CN"),
+            Map.entry("traditional chinese", "zh-TW"), Map.entry("繁體中文", "zh-TW"), Map.entry("繁体中文", "zh-TW"),
+            Map.entry("english", "en-US"), Map.entry("英文", "en-US"), Map.entry("英语", "en-US"), Map.entry("英語", "en-US"),
+            Map.entry("japanese", "ja-JP"), Map.entry("日文", "ja-JP"), Map.entry("日语", "ja-JP"), Map.entry("日語", "ja-JP"),
+            Map.entry("korean", "ko-KR"), Map.entry("韩文", "ko-KR"), Map.entry("韩语", "ko-KR"), Map.entry("韓語", "ko-KR"),
+            Map.entry("french", "fr-FR"), Map.entry("法文", "fr-FR"), Map.entry("法语", "fr-FR"), Map.entry("法語", "fr-FR"),
+            Map.entry("german", "de-DE"), Map.entry("德文", "de-DE"), Map.entry("德语", "de-DE"), Map.entry("德語", "de-DE"),
+            Map.entry("spanish", "es-ES"), Map.entry("西班牙文", "es-ES"), Map.entry("西班牙语", "es-ES"),
+            Map.entry("portuguese", "pt-BR"), Map.entry("葡萄牙文", "pt-BR"), Map.entry("葡萄牙语", "pt-BR"),
+            Map.entry("italian", "it-IT"), Map.entry("意大利文", "it-IT"), Map.entry("意大利语", "it-IT"),
+            Map.entry("russian", "ru-RU"), Map.entry("俄文", "ru-RU"), Map.entry("俄语", "ru-RU"),
+            Map.entry("arabic", "ar-SA"), Map.entry("阿拉伯文", "ar-SA"), Map.entry("阿拉伯语", "ar-SA"),
+            Map.entry("thai", "th-TH"), Map.entry("泰文", "th-TH"), Map.entry("泰语", "th-TH"),
+            Map.entry("vietnamese", "vi-VN"), Map.entry("越南文", "vi-VN"), Map.entry("越南语", "vi-VN"),
+            Map.entry("malay", "ms-MY"), Map.entry("马来语", "ms-MY"),
+            Map.entry("indonesian", "id-ID"), Map.entry("印尼语", "id-ID"),
+            Map.entry("dutch", "nl-NL"), Map.entry("荷兰语", "nl-NL"),
+            Map.entry("greek", "el-GR"), Map.entry("希腊语", "el-GR"),
+            Map.entry("turkish", "tr-TR"), Map.entry("土耳其语", "tr-TR"),
+            Map.entry("hindi", "hi-IN"), Map.entry("印地语", "hi-IN")
+    );
+
     public static String normalizeOutputLanguage(Object raw) {
         if (raw == null) return null;
         if (!(raw instanceof String s)) {
@@ -108,6 +132,14 @@ public record ExtractionColumn(String id, String title, String prompt, String ty
         if ("en".equalsIgnoreCase(clean)) return "en-US";
         String norm = AppLocale.normalize(clean);
         if (norm != null && AppLocale.isSupported(norm)) return norm;
+        String lower = clean.toLowerCase(java.util.Locale.ROOT);
+        String mapped = LANGUAGE_NAME_ALIASES.get(lower);
+        if (mapped != null) return mapped;
+        for (AppLocale loc : AppLocale.values()) {
+            if (loc.englishName().equalsIgnoreCase(clean) || loc.nativeName().equalsIgnoreCase(clean)) {
+                return loc.code();
+            }
+        }
         return clean;
     }
 

@@ -38,7 +38,7 @@ public final class ExtractionPrompts {
     static final String VALUE_FORMATS = """
             value by question type:
             - text: {"text":"the short answer, at most 200 characters"}
-            - yesno: {"bool":true or false}
+            - yesno: {"bool":true or false,"text":"optional short yes/no word in output_language when a custom language is requested"}
             - date: {"date":"YYYY-MM-DD, or YYYY-MM or YYYY when that is all the document says","text":"the date as written"}
             - amount: {"value":"the number as a plain decimal string without separators","currency":"ISO 4217 code, or null","text":"the amount as written"}
             - quote: {} (the quotes are the answer)

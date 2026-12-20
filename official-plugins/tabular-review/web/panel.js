@@ -692,7 +692,7 @@
     const changedCell = !S.sel || S.sel.row !== fileId || S.sel.col !== colId;
     S.sel = { row: fileId, col: colId };
     S.editing = false; S.draftShort = null; S.replyTo = null;
-    if (changedCell) S.cellTab = 'details';
+    if (changedCell) { S.cellTab = 'details'; delete S.drafts['ed-v']; delete S.drafts['ed-note']; }
     if (open) S.panel = 'cell';
     const idx = S.rows.findIndex((r) => r.fileId === fileId);
     if (grid && idx >= 0) grid.ensureRowVisible(idx);
@@ -792,7 +792,7 @@
     if (cc.c.type === 'yesno') rv.short = S.draftShort || (cc.info.rv && cc.info.rv.short) || defaultShort(cc);
     else rv.value = (($('#ed-v') || {}).value || '').slice(0, 2000);
     const newVal = cc.c.type === 'yesno' ? t('panel.v.' + rv.short) : rv.value;
-    S.editing = false; S.draftShort = null;
+    S.editing = false; S.draftShort = null; delete S.drafts['ed-v']; delete S.drafts['ed-note'];
     const tid = S.T && S.T.id;
     const fileId = cc.r.fileId; const colId = cc.c.id;
     writeRv(M.cellKey(fileId, colId), rv).then((ok) => {
@@ -2236,9 +2236,31 @@
         if (!S.noOpenSettings) act = h('button', { class: 'btn xs', data: { act: 'openOcr' }, text: t('panel.btn.ocrSettings') });
       }
       else if (fs.cls === 'no_text_layer') act = h('button', { class: 'btn xs', data: { rowact: 'retry', row: row.fileId }, disabled: !S.ai.ready, text: t('panel.btn.reread') });
-      const selBad = selRow ? ' sel' : '';
-      tr.append(h('td', { class: 'rowmsg ' + (err ? 'err' : 'warn') + selBad, data: { cell: row.fileId + '|' + (S.T.cols[0] ? S.T.cols[0].id : '') }, attrs: { colspan: String(S.T.cols.length) } },
-        h('div', { class: 'rm' }, h('span', { text: M.fileReason(fs, t) }), hint, act)));
+      const hasManual = S.T.cols.some((col) => M.isManualCol(col));
+      if (!hasManual) {
+        const selBad = selRow ? ' sel' : '';
+        tr.append(h('td', { class: 'rowmsg ' + (err ? 'err' : 'warn') + selBad, data: { cell: row.fileId + '|' + (S.T.cols[0] ? S.T.cols[0].id : '') }, attrs: { colspan: String(S.T.cols.length) } },
+          h('div', { class: 'rm' }, h('span', { text: M.fileReason(fs, t) }), hint, act)));
+        return tr;
+      }
+      let shownMainMsg = false;
+      for (let i = 0; i < S.T.cols.length; ) {
+        const col = S.T.cols[i];
+        if (M.isManualCol(col)) {
+          tr.append(renderCell(row, col, fs));
+          i++;
+          continue;
+        }
+        const start = i;
+        while (i < S.T.cols.length && !M.isManualCol(S.T.cols[i])) i++;
+        const span = i - start;
+        const runSel = selRow && S.sel && S.T.cols.slice(start, i).some((x) => x.id === S.sel.col) ? ' sel' : '';
+        const content = !shownMainMsg
+          ? h('div', { class: 'rm' }, h('span', { text: M.fileReason(fs, t) }), hint, act)
+          : h('div', { class: 'rm' }, h('span', { text: M.fileReason(fs, t) }));
+        shownMainMsg = true;
+        tr.append(h('td', { class: 'rowmsg ' + (err ? 'err' : 'warn') + runSel, data: { cell: row.fileId + '|' + S.T.cols[start].id }, attrs: { colspan: String(span) } }, content));
+      }
       return tr;
     }
     S.T.cols.forEach((col) => tr.append(renderCell(row, col, fs)));
@@ -3953,8 +3975,8 @@
     });
     delete next.value; delete next.note;
     const tid = S.T && S.T.id;
-    S.drafts['ed-v'] = '';
-    S.drafts['ed-note'] = '';
+    delete S.drafts['ed-v'];
+    delete S.drafts['ed-note'];
     writeRv(M.cellKey(cc.r.fileId, cc.c.id), next).then((ok) => {
       if (ok) recordAuditSafe(cc.r.fileId, cc.c.id, 'LAWYER_EDITED', oldVal, '', null, tid);
     });
