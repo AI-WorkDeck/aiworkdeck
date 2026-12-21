@@ -141,7 +141,7 @@ public final class AssignmentPrompt {
                     .append("也不替单方建议进攻性诉讼动作（如建议“我方”提起反诉）；并在回报块的助理说明（remarks）里用一句平白的话说明未写明代理立场、")
                     .append("本次按中立视角梳理，在项目记忆中注明委托方后即可按该方立场分析。")
                     .append("若交办内容或项目记忆已明确代理哪一方，则严格按该方立场分析。\n");
-            sb.append("8. 语气与标点：回报块（含 <needs>、<remarks>）以及正文中的待核查提醒一律直接用第二人称称呼用户（如“请你核对……”“请核对……”），")
+            sb.append("8. 语气与标点：回报块（含待核对 needs、助理说明 remarks）以及正文中的待核查提醒一律直接用第二人称称呼用户（如“请你核对……”“请核对……”），")
                     .append("绝不用第三人称“请律师核对……”“建议律师……”。中文正文和回报块里一律使用标准中文双引号“”，不要在中文句子里使用英文直引号 \"\"。\n\n");
             if (proposeRevision) {
                 String rev = revisionsTag(tag);
@@ -230,7 +230,7 @@ public final class AssignmentPrompt {
                     .append("and never advising \"our side\" to take one party's offensive step (such as filing a counterclaim); add one brief plain sentence in the report block's remarks ")
                     .append("noting that client representation was not specified, so this draft is written neutrally and can be tailored once the lawyer records their client side in project memory. ")
                     .append("When the standing instruction or project memory explicitly states the client side, follow that stated party posture strictly.\n");
-            sb.append("8. Tone and punctuation: address the user directly in the second person in the report block (<needs>, <remarks>) and action items ")
+            sb.append("8. Tone and punctuation: address the user directly in the second person in the report block (needs, remarks) and action items ")
                     .append("(e.g., \"Please verify...\" or \"you\", NEVER third-person \"the lawyer\" or \"Please have the lawyer...\"). ")
                     .append("When writing Chinese prose inside the document or report block, always use standard Chinese quotation marks “” rather than ASCII straight quotes \"\".\n\n");
             if (proposeRevision) {
