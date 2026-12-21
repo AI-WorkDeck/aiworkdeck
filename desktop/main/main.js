@@ -2398,6 +2398,33 @@ function hideAllWindowsForQuit() {
   } catch (e) { /* ignore */ }
 }
 
+app.on('before-quit', async (e) => {
+  if (!services) { quitInProgress = true; return }
+  if (quitInProgress && services) { e.preventDefault(); return }
+  // 尽量在退出时停止我们启动的本地服务进程
+  if (services) {
+    try {
+      e.preventDefault()
+      quitInProgress = true
+      if (!signalQuitReason) {
+        try { await prepareRendererForQuit() } catch (err) {
+          if (!signalQuitReason) {
+            updateRestartRequested = false
+            quitInProgress = false
+            try { mainWindow?.webContents.send('checkba:quit-cancelled', { error: String(err.message || err) }) } catch (_) { /* Renderer already gone. */ }
+            logDesktopEvent('quit-cancelled', { message: String(err.message || err) })
+            openPaths.resume()
+            return
+          }
+        }
+      }
+    } catch (err) {
+      // ignore
+    }
+    await finishServicesShutdownAndExit()
+  }
+})
+
 async function finishServicesShutdownAndExit({ signal = null } = {}) {
   const quitStartedAt = Date.now()
   try {
@@ -2473,33 +2500,6 @@ function handleTerminationSignal(signal) {
 if (typeof process !== 'undefined' && typeof process.on === 'function') {
   process.on('SIGTERM', () => handleTerminationSignal('SIGTERM'))
 }
-
-app.on('before-quit', async (e) => {
-  if (!services) { quitInProgress = true; return }
-  if (quitInProgress && services) { e.preventDefault(); return }
-  // 尽量在退出时停止我们启动的本地服务进程
-  if (services) {
-    try {
-      e.preventDefault()
-      quitInProgress = true
-      if (!signalQuitReason) {
-        try { await prepareRendererForQuit() } catch (err) {
-          if (!signalQuitReason) {
-            updateRestartRequested = false
-            quitInProgress = false
-            try { mainWindow?.webContents.send('checkba:quit-cancelled', { error: String(err.message || err) }) } catch (_) { /* Renderer already gone. */ }
-            logDesktopEvent('quit-cancelled', { message: String(err.message || err) })
-            openPaths.resume()
-            return
-          }
-        }
-      }
-    } catch (err) {
-      // ignore
-    }
-    await finishServicesShutdownAndExit()
-  }
-})
 
 ipcMain.handle('checkba:backend-restart', async () => {
   if (!backendSupervisor) return { ok: false, error: backendStartupFailed ? 'backend startup failed; reopen the application' : 'backend is still starting' }

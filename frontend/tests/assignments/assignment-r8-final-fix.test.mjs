@@ -240,7 +240,8 @@ test('P1 #2b/c: MessageCenter attachment pill stays single-line with tail preser
 
   const mcSrc = read('components/messages/MessageCenterPane.vue')
   assert.match(mcSrc, /clamp\(288px,\s*34%,\s*360px\)/)
-  assert.match(mcSrc, /class="row-meta-label"\s+:title=/)
+  assert.match(mcSrc, /class="row-meta"><span\s+:title=/)
+  assert.match(mcSrc, /class="row-meta-tail"/)
   assert.match(mcSrc, /\.row-meta\s*>\s*span:first-child\s*\{[^}]*-webkit-line-clamp:\s*2;/)
 })
 
