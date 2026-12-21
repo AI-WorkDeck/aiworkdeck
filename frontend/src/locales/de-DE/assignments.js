@@ -170,7 +170,7 @@ export default {
   },
   draftBar: {
     label: "Offener Entwurf aus einem Dauerauftrag",
-    accepted: "Akzeptiert · Datei gespeichert unter KI-Assistent-Dateien / Daueraufträge",
+    accepted: "Akzeptiert · Gespeichert unter KI-Assistent-Dateien / Daueraufträge, direkt bearbeitbar",
     ignored: "Ignoriert · Originaldateien unverändert",
   },
 }

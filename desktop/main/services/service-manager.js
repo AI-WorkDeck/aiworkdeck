@@ -290,11 +290,11 @@ class ServiceManager {
     return results
   }
 
-  stop(name) {
-    return this.runExclusive(name, 'stop', () => this._stop(name))
+  stop(name, opts) {
+    return this.runExclusive(name, 'stop', () => this._stop(name, opts))
   }
 
-  async _stop(name) {
+  async _stop(name, opts = {}) {
     const p = this.procs.get(name)
     const launch = this.launches.get(name)
     const canRequestStop = !this.descriptors.get(name)?.requiresBindReady || (launch?.process === p && isLaunchBound(launch))
@@ -329,13 +329,17 @@ class ServiceManager {
         })
       } else terminate()
       // 后端必须给事务和文件写入留下退出宽限；强杀后仍等 exit，不能与新 JVM 重叠。
-      const graceMs = this.descriptors.get(name)?.stopTimeoutMs || 3000
+      // SIGTERM 信号退出可传入 maxGraceMs 压紧宽限，避免自动化/系统关闭卡满 45s。
+      const baseGraceMs = this.descriptors.get(name)?.stopTimeoutMs || 3000
+      const maxGraceMs = Number(opts && opts.maxGraceMs)
+      const graceMs = Number.isFinite(maxGraceMs) && maxGraceMs > 0 ? Math.min(baseGraceMs, maxGraceMs) : baseGraceMs
+      const sigkillWaitMs = Number.isFinite(maxGraceMs) && maxGraceMs > 0 ? Math.min(1000, maxGraceMs) : 3000
       killTimer = setTimeout(() => {
         try { p.kill('SIGKILL') } catch (e) { /* ignore */ }
         if (!finished) exitTimer = setTimeout(() => {
           p.removeListener('exit', done)
           reject(new Error(`${name} did not exit after SIGKILL`))
-        }, 3000)
+        }, sigkillWaitMs)
       }, graceMs)
     })
   }
@@ -344,9 +348,9 @@ class ServiceManager {
   // 逐个 await 只是把每个服务最坏 3 秒的强杀兜底线性叠加起来：退出时后端一个人
   // 装死就够让「⌘Q 到应用消失」拖成 6 秒，用户看着一个还能点的窗口，最后整个应用
   // 在同一瞬间消失——观感与闪退不可区分（dev-board#602）。
-  async stopAll() {
+  async stopAll(opts) {
     this.closing = true
-    await Promise.all([...new Set([...this.procs.keys(), ...this.operations.keys()])].map((name) => this.stop(name)))
+    await Promise.all([...new Set([...this.procs.keys(), ...this.operations.keys()])].map((name) => this.stop(name, opts)))
     // 退出/全停时关闭所有日志流，释放 fd
     for (const [, s] of this.logStreams) { try { s.end() } catch (e) { /* ignore */ } }
     this.logStreams.clear()

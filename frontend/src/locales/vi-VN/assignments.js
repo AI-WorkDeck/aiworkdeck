@@ -170,7 +170,7 @@ export default {
   },
   draftBar: {
     label: "Bản nháp chờ xử lý từ chỉ thị thường trực",
-    accepted: "Đã chấp nhận · Tệp được lưu trong Tệp trợ lý AI / Chỉ thị thường trực",
+    accepted: "Đã chấp nhận · Đã lưu trong Tệp trợ lý AI / Chỉ thị thường trực, sẵn sàng chỉnh sửa và hoàn thiện",
     ignored: "Đã bỏ qua · Tệp gốc không thay đổi",
   },
 }

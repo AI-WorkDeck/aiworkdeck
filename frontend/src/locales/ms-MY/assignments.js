@@ -170,7 +170,7 @@ export default {
   },
   draftBar: {
     label: "Draf tertunda daripada arahan tetap",
-    accepted: "Diterima · Fail disimpan dalam Fail Pembantu AI / Arahan tetap",
+    accepted: "Diterima · Disimpan dalam Fail Pembantu AI / Arahan tetap, sedia disunting dan dimuktamadkan",
     ignored: "Diabaikan · Fail asal tidak diubah",
   },
 }

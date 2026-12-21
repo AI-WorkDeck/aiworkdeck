@@ -164,20 +164,23 @@ function quitHarness({ stopAll, prepare = async () => {}, fullUpdate = null, res
   app.relaunch = () => events.push('relaunch')
   new Window()
   new Window()
+  const proc = Object.assign(new EventEmitter(), { pid: 4242, platform: 'darwin', env: {} })
   const context = vm.createContext({
     app, BrowserWindow: Window, console, path,
     relaunchApp: relaunch || ((a, opts) => relaunchApp(a, opts)),
     openPaths: { resume: () => events.push('resume-open-paths') },
     prepareRendererForQuit: prepare, fullUpdate, updateRestartRequested: restart, updateService: null, mainWindow: { webContents: { send: (type) => events.push(type) } },
-    process: { pid: 4242, platform: 'darwin', env: {} },
+    process: proc,
     // 墙钟上限的那个定时器在测试里立刻到点：本用例要验的是「卡住也会退出」，不是等 4 秒
     setTimeout: (fn) => { Promise.resolve().then(fn); return 0 },
     logDesktopEvent: (type, data) => events.push('log:' + type),
+    logQuitGuardBypass: (reason) => events.push('bypass:' + reason),
     stopClipboardWatcher: () => events.push('stopClipboardWatcher'),
     saveMainWindowState: () => events.push('saveMainWindowState'),
   })
   vm.runInContext(`
     let quitInProgress = false
+    let quitPreparation = null
     let backendSupervisor = null
     let nativeEditorManager = null
     let services = globalThis.__noServices ? null : { stopAll: globalThis.__stopAll }
@@ -185,7 +188,7 @@ function quitHarness({ stopAll, prepare = async () => {}, fullUpdate = null, res
     ${section("app.on('activate'", '// 后端有 45s')}
     ${section('const QUIT_STOP_TIMEOUT_MS', "ipcMain.handle('checkba:backend-restart'")}
   `, Object.assign(context, { __stopAll: stopAll, __events: events, __noServices: noServices }))
-  return { app, windows, events, quitting: () => vm.runInContext('quitInProgress', context) }
+  return { app, proc, windows, events, quitting: () => vm.runInContext('quitInProgress', context) }
 }
 
 test('before-quit：窗口先藏起来，再去 await stopAll（⌘Q 后不能还有一个能用的窗口杵着）', async () => {
@@ -606,4 +609,48 @@ test('before-quit hot-patch restart delegates to relaunchApp before exit(0)', as
   assert.equal(calls.length, 1)
   assert.ok(h.events.indexOf('stopped') < h.events.indexOf('safe-relaunch'))
   assert.ok(h.events.indexOf('safe-relaunch') < h.events.indexOf('exit:0'))
+})
+
+test('Round-8 P1: SIGTERM bypasses interactive renderer quit guard, caps stopAll grace (<5s), and exits cleanly', async () => {
+  let prepareCalled = 0
+  let receivedStopOpts = null
+  const h = quitHarness({
+    prepare: () => { prepareCalled++; return new Promise(() => {}) }, // would hang forever if invoked
+    stopAll: async (opts) => { receivedStopOpts = opts; h.events.push('stopped') },
+  })
+  h.proc.emit('SIGTERM')
+  // Electron on macOS may also emit before-quit on SIGTERM — must remain idempotent and never invoke prepareRendererForQuit
+  h.app.emit('before-quit', { preventDefault() {} })
+  await sleep(30)
+  assert.equal(prepareCalled, 0, 'SIGTERM must bypass interactive renderer quit/confirming dialog')
+  assert.ok(h.events.includes('bypass:signal-SIGTERM'))
+  assert.ok(receivedStopOpts && receivedStopOpts.maxGraceMs > 0 && receivedStopOpts.maxGraceMs < 5000,
+    `SIGTERM passes tight maxGraceMs (<5000ms) to stopAll (got ${JSON.stringify(receivedStopOpts)})`)
+  assert.ok(h.events.includes('stopped'))
+  assert.ok(h.events.includes('exit:0'))
+})
+
+test('Round-8 P1: service-manager stopAll({ maxGraceMs }) bounds long stopTimeoutMs (45s backend) cleanly under 5s', async () => {
+  const mgr = createServiceManager({
+    ctx: { logDir: null, appDir: __dirname },
+    descriptors: [{ name: 'backend', eager: false, stopTimeoutMs: 45000, port: async () => 0, startTimeoutMs: () => 5000, commands: () => [] }],
+  })
+  const signals = []
+  const fakeChild = Object.assign(new EventEmitter(), {
+    exitCode: null,
+    signalCode: null,
+    kill(sig) {
+      signals.push(sig)
+      if (sig === 'SIGKILL') {
+        this.signalCode = 'SIGKILL'
+        setImmediate(() => this.emit('exit', null, 'SIGKILL'))
+      }
+    },
+  })
+  mgr.procs.set('backend', fakeChild)
+  const t0 = Date.now()
+  await mgr.stopAll({ maxGraceMs: 120 })
+  const elapsed = Date.now() - t0
+  assert.deepEqual(signals, ['SIGTERM', 'SIGKILL'])
+  assert.ok(elapsed < 1000, `expected bounded stopAll well under 1s (got ${elapsed}ms)`)
 })

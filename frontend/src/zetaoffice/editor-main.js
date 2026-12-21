@@ -343,6 +343,7 @@ function relaySelection() {
 // 工具栏激活态刷新贵得多（要过一次 worker 往返）。
 let insightSub = false
 let insightExecutor = null
+let activeOverlay = null
 let lastCursorRelay = 0
 let cursorInFlight = false
 
@@ -381,6 +382,23 @@ try {
     if (!msg || msg.__lo !== 'lo-relay') return
     if (msg.type === 'set-theme') { applyTheme(msg.theme); applySkinTokens(msg.tokens); return }
     if (msg.type === 'cover-right') { setCoverRight(msg.px); return }
+    if (msg.type === 'focus-editor') {
+      try { window.focus() } catch (_) {}
+      try { activeOverlay?.focus?.() } catch (_) {}
+      return
+    }
+    if (msg.type === 'paint-sync') {
+      const id = msg.id
+      const reply = () => {
+        try { hostTransport.send({ __lo: 'lo-relay', type: 'paint-sync-ack', id }) } catch (_) {}
+      }
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(reply)))
+      } else {
+        setTimeout(reply, 0)
+      }
+      return
+    }
     if (msg.type !== 'insight-sub') return
     insightSub = !!msg.enabled
   })
@@ -578,6 +596,7 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
       onError: (message, code, refused) => hostTransport.send({ __lo: 'lo-relay', type: 'input-error', message, code, refused }),
       onLog: (m) => { console.log('[zeta-editor]', m); if (VERIFY) vlog(m) },
     })
+    activeOverlay = overlay
     // 宿主只在输入法组字之外给引擎换新（R-086）：组字开合报给宿主，别把候选窗里的字连引擎一起丢了。
     overlay.element.addEventListener('compositionstart', () => hostTransport.send({ __lo: 'lo-relay', type: 'ime-composing', composing: true }))
     overlay.element.addEventListener('compositionend', () => hostTransport.send({ __lo: 'lo-relay', type: 'ime-composing', composing: false }))

@@ -11,7 +11,7 @@
       <span class="as-head-title">{{ $t('assignments.title') }}</span>
       <span class="as-head-spacer" aria-hidden="true"></span>
     </div>
-    <div v-if="items.length && matterSpendText" class="as-matter-spend">{{ matterSpendText }}</div>
+    <div v-if="items.length > 1 && matterSpendText" class="as-matter-spend">{{ matterSpendText }}</div>
     <div v-if="loading && !loaded" class="as-status" role="status">{{ $t('common.loading') }}</div>
     <div v-else-if="error && !items.length" class="as-error" role="alert">
       <span class="as-error-text">{{ error }}</span>

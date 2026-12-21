@@ -170,7 +170,7 @@ export default {
   },
   draftBar: {
     label: "Brouillon en attente issu d’une instruction permanente",
-    accepted: "Accepté · Fichier enregistré dans Fichiers de l’assistant IA / Instructions permanentes",
+    accepted: "Accepté · Enregistré dans Fichiers de l’assistant IA / Instructions permanentes, prêt à modifier et finaliser",
     ignored: "Ignoré · Fichiers originaux intacts",
   },
 }

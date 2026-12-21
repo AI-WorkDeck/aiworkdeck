@@ -56,7 +56,9 @@ export default {
         }
     },
     svgData() {
-       const t = (this.type || '').toLowerCase()
+       const raw = String(this.type || '').trim().toLowerCase()
+       const dot = raw.lastIndexOf('.')
+       const t = dot >= 0 ? raw.slice(dot + 1) : raw
        // Common ViewBox
        const vb1024 = "0 0 1024 1024"
        
@@ -154,7 +156,7 @@ export default {
   },
   methods: {
     getPathColor(pathType) {
-        if (this.active && pathType === 'body') return this.colors.activeBody
+        if (this.active) return this.colors.activeBody
         if (pathType === 'body') return this.colors.neutral
         
         switch (pathType) {

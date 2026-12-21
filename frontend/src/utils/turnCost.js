@@ -27,10 +27,24 @@ export function formatTurnCost(data) {
   const cents = Number(data.cents)
   if (!Number.isInteger(cents) || cents < 0) return null
   let amount
+  let exactAmount = ''
   if (data.currency === 'USD' && Number.isInteger(data.micros) && data.micros >= 0) {
-    // 国际站：官网按次结算的实扣金额（百万分之一美元，从不是厂商价）。CEO：不到 $0.10 显示 4 位小数，其余 2 位
+    // 国际站：官网按次结算的实扣金额（百万分之一美元，从不是厂商价）。
+    // Round-8 P1 #1：前台展示统一保留 2 位小数（<$0.01 用于非零不足半分的极小额），与消息中心/交办的 $0.13 / $5.00 一致；
+    // 精确 4 位小数保留在 exactAmount 供悬停 tooltip 查看（原 D36 PR #1859 的 4 位小数属于内部会话工程选择，非本人强制指令）。
     const usd = data.micros / 1e6
-    amount = '$' + (data.micros === 0 ? '0.00' : usd < 0.1 ? usd.toFixed(4) : usd.toFixed(2))
+    if (data.micros === 0) {
+      amount = '$0.00'
+    } else if (usd < 0.005) {
+      amount = '<$0.01'
+      exactAmount = '$' + usd.toFixed(4)
+    } else {
+      amount = '$' + usd.toFixed(2)
+      if (usd < 0.1) {
+        const precise = '$' + usd.toFixed(4)
+        if (precise !== amount + '00') exactAmount = precise
+      }
+    }
   } else {
     amount = (data.currency === 'USD' ? '$' : '¥') + (cents / 100).toFixed(2)
   }
@@ -38,7 +52,10 @@ export function formatTurnCost(data) {
   if (cents > 0 && Number(data.subscriptionCents) === cents) source = 'subscription'
   else if (cents > 0 && Number(data.bqtCents) === cents) source = 'bqt'
   // 这一轮还生成了演示文稿（pptx-service 的调用带不上标记）：金额只是其余部分，页脚注明并给「查看用量」
-  return data.excludesPresentation === true ? { amount, source, partial: true } : { amount, source }
+  const out = { amount, source }
+  if (exactAmount) out.exactAmount = exactAmount
+  if (data.excludesPresentation === true) out.partial = true
+  return out
 }
 
 /**

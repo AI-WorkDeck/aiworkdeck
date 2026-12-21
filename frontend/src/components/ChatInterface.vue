@@ -805,10 +805,10 @@
                <!-- Q24 / Round-7 P1-2：平台通道的律师按实扣金额计费；后台结算期间保持安静留白（「后台处理尽量无感」），
                     实扣金额到达后安静显示，超时或不可查时回落「查看用量」，token 数留在悬停提示里。自带密钥（BYOK）的用户照旧看 token。 -->
                <text v-if="tokenUsage.platform && turnCost && turnCost.amount && turnCost.partial" class="token-value token-usage-link" role="link" tabindex="0"
-                     :title="$t('chat.tokenUsageLine', { n: tokenUsage.totalTokens.toLocaleString() })"
+                     :title="turnCost.exactAmount ? `${turnCost.exactAmount} · ${$t('chat.tokenUsageLine', { n: tokenUsage.totalTokens.toLocaleString() })}` : $t('chat.tokenUsageLine', { n: tokenUsage.totalTokens.toLocaleString() })"
                      @tap="openUsageSettings" @keydown.enter.prevent="openUsageSettings">{{ $t('chat.turnCostPartial', { amount: turnCost.amount }) }}</text>
                <text v-else-if="tokenUsage.platform && turnCost && turnCost.amount" class="token-value"
-                     :title="$t('chat.tokenUsageLine', { n: tokenUsage.totalTokens.toLocaleString() })">{{ $t(turnCost.source === 'subscription' ? 'chat.turnCostSubscription' : turnCost.source === 'bqt' ? 'chat.turnCostBqt' : 'chat.turnCost', { amount: turnCost.amount }) }}</text>
+                     :title="turnCost.exactAmount ? `${turnCost.exactAmount} · ${$t('chat.tokenUsageLine', { n: tokenUsage.totalTokens.toLocaleString() })}` : $t('chat.tokenUsageLine', { n: tokenUsage.totalTokens.toLocaleString() })">{{ $t(turnCost.source === 'subscription' ? 'chat.turnCostSubscription' : turnCost.source === 'bqt' ? 'chat.turnCostBqt' : 'chat.turnCost', { amount: turnCost.amount }) }}</text>
                <text v-else-if="tokenUsage.platform" class="token-value token-usage-link" role="link" tabindex="0"
                      :title="$t('chat.tokenUsageLine', { n: tokenUsage.totalTokens.toLocaleString() })"
                      @tap="openUsageSettings" @keydown.enter.prevent="openUsageSettings">{{ $t('chat.viewUsage') }}</text>

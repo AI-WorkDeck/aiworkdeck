@@ -170,7 +170,7 @@ export default {
   },
   draftBar: {
     label: "Rascunho pendente de uma instrução permanente",
-    accepted: "Aceito · Arquivo salvo em Arquivos do Assistente de IA / Instruções permanentes",
+    accepted: "Aceito · Salvo em Arquivos do Assistente de IA / Instruções permanentes, pronto para editar e finalizar",
     ignored: "Ignorado · Arquivos originais intactos",
   },
 }

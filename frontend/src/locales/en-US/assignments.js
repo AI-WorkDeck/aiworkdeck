@@ -171,7 +171,7 @@ export default {
   },
   draftBar: {
     label: "Pending draft from a standing instruction",
-    accepted: "Accepted · File saved in AI Assistant Files / Standing instructions",
+    accepted: "Accepted · File saved in AI Assistant Files / Standing instructions; ready to edit and finalize",
     ignored: "Ignored · Original files untouched",
   },
 }
