@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -891,8 +892,8 @@ public class TabularDdReportService {
             }
 
             String sys = english
-                    ? "Write a concise 2-paragraph executive legal due diligence summary in formal plain prose (NO markdown symbols like **, ##, bullets, or lists). Tailor emphasis to the Engagement Parameters when provided. Ground every statement strictly in the structured findings provided, explicitly distinguishing lawyer-verified items (LAWYER_EDITED / LAWYER_CONFIRMED) from preliminary AI drafts (AI_DRAFT_UNVERIFIED) and stale items (STALE_UNVERIFIED / CONFIRMATION_INVALIDATED); never present unverified or stale items as confirmed truth. Note lawyer verification coverage and scope limitations (unread/scan files), and NEVER include desktop software instructions, OCR settings hints, or billing notes."
-                    : "用正式、克制、清晰的中文法律尽调书面语写 1–2 段执行摘要，结合委托背景参数（如已提供客户立场、交易背景、重要性标准、审查截止日）概括全部主要红旗与重点风险及建议核查方向。必须严格区分已人工复核项（LAWYER_EDITED / LAWYER_CONFIRMED）、初筛未复核草稿（AI_DRAFT_UNVERIFIED）及已过期项（STALE_UNVERIFIED / CONFIRMATION_INVALIDATED），严禁将未复核或已过期结论表述为已确认事实；严禁使用任何 Markdown 标记（如 **、##、- 列表符号），只输出纯自然段正文，严禁编造事实或文件名，严禁在报告正文中出现软件 OCR 设置操作指引或计费说明。";
+                    ? "Write a concise 2-paragraph executive legal due diligence summary in formal plain prose (NO markdown symbols like **, ##, bullets, or lists). Tailor emphasis to the Engagement Parameters when provided. Ground every statement strictly in the structured findings provided, explicitly distinguishing lawyer-verified items from preliminary AI drafts and stale items; never present unverified or stale items as confirmed truth. NEVER echo raw internal status codes (such as AI_DRAFT_UNVERIFIED, LAWYER_EDITED, LAWYER_CONFIRMED, STALE_UNVERIFIED, CONFIRMATION_INVALIDATED, RED_FLAG, AMBER_FLAG, NEEDS_CHECK, or needs_review_risk_language) in visible prose; use natural legal English instead. Note lawyer verification coverage and scope limitations (unread/scan files), and NEVER include desktop software instructions, OCR settings hints, or billing notes."
+                    : "用正式、克制、清晰的中文法律尽调书面语写 1–2 段执行摘要，结合委托背景参数（如已提供客户立场、交易背景、重要性标准、审查截止日）概括全部主要红旗与重点风险及建议核查方向。必须严格区分已人工复核项、初筛未复核草稿及已过期项，严禁将未复核或已过期结论表述为已确认事实；严禁在正文中直接输出任何英文状态枚举代码（如 AI_DRAFT_UNVERIFIED、LAWYER_EDITED、LAWYER_CONFIRMED、STALE_UNVERIFIED、CONFIRMATION_INVALIDATED、RED_FLAG、AMBER_FLAG、NEEDS_CHECK、needs_review_risk_language）或生硬直译（如「琥珀项」），统一使用「律师已修改」「律师已确认」「初筛未复核草稿」「已过期待重跑」「红旗项」「黄旗项」等自然法律中文；严禁使用任何 Markdown 标记（如 **、##、- 列表符号），只输出纯自然段正文，严禁编造事实或文件名，严禁在报告正文中出现软件 OCR 设置操作指引或计费说明。";
             String raw = callSummaryModel(model, userId, projectId, sys, finalInput);
             return sanitizeReaderCopy(raw, english);
         } catch (Exception e) {
@@ -1049,18 +1050,137 @@ public class TabularDdReportService {
         return failureReasonDisplay(cls, status, english);
     }
 
+    private static final String INTERNAL_ENUM_TOKEN =
+            "(?:AI_DRAFT_UNVERIFIED|LAWYER_EDITED|LAWYER_CONFIRMED|STALE_UNVERIFIED|CONFIRMATION_INVALIDATED|RED_FLAG|AMBER_FLAG|GREEN_FLAG|NEEDS_CHECK|needs_review_risk_language)";
+    private static final Pattern LEAKED_INTERNAL_ENUM_PAREN = Pattern.compile(
+            "[（(][ \\t]*+" + INTERNAL_ENUM_TOKEN
+                    + "(?:[ \\t]*+(?:[、,，/;；]|或|及|和|与|[aA][nN][dD]|[oO][rR])[ \\t]*+" + INTERNAL_ENUM_TOKEN + ")*+[ \\t]*+[）)]");
+    private static final Pattern SINGLE_INTERNAL_ENUM_PAREN = Pattern.compile(
+            "^[（(][ \\t]*+(" + INTERNAL_ENUM_TOKEN + ")[ \\t]*+[）)]$");
+
     static String sanitizeReaderCopy(String text, boolean english) {
         if (text == null || text.isBlank()) return "";
-        if (!INTERNAL_APP_HINT.matcher(text).find()) return text;
-        // 逐句剔除混入软件设置/计费说明的句子，保留合规法律正文
-        String[] sentences = text.split("(?<=[。！？.!?])\\s*");
-        StringBuilder sb = new StringBuilder();
-        for (String s : sentences) {
-            if (s.isBlank() || INTERNAL_APP_HINT.matcher(s).find()) continue;
-            if (sb.length() > 0 && english) sb.append(' ');
-            sb.append(s.trim());
+        String cleaned = text;
+        if (INTERNAL_APP_HINT.matcher(cleaned).find()) {
+            // 逐句剔除混入软件设置/计费说明的句子，保留合规法律正文
+            String[] sentences = cleaned.split("(?<=[。！？.!?])\\s*");
+            StringBuilder sb = new StringBuilder();
+            for (String s : sentences) {
+                if (s.isBlank() || INTERNAL_APP_HINT.matcher(s).find()) continue;
+                if (sb.length() > 0 && english) sb.append(' ');
+                sb.append(s.trim());
+            }
+            cleaned = sb.toString().trim();
+        }
+        // 清理模型偶发回显到读者正文的内部状态枚举与生硬直译（dev-board#2569）：
+        // 仅当单枚举括号紧接在等价的肯定法律标签末尾时才去重；任何独立限定语或多枚举括号一律保留并转译为自然法律表述
+        Matcher pm = LEAKED_INTERNAL_ENUM_PAREN.matcher(cleaned);
+        if (pm.find()) {
+            StringBuilder out = new StringBuilder(cleaned.length());
+            int lastEnd = 0;
+            do {
+                out.append(cleaned, lastEnd, pm.start());
+                int prefixStart = Math.max(0, pm.start() - 40);
+                String prefix = cleaned.substring(prefixStart, pm.start());
+                String group = pm.group();
+                if (!isExactRedundantSingleEnumParenthetical(prefix, group)) {
+                    String translated = translateInternalEnums(group, english);
+                    if (english) {
+                        translated = translated.replace(" OR ", " or ").replace(" AND ", " and ");
+                    }
+                    out.append(translated);
+                }
+                lastEnd = pm.end();
+            } while (pm.find());
+            out.append(cleaned, lastEnd, cleaned.length());
+            cleaned = out.toString();
+        }
+        cleaned = translateInternalEnums(cleaned, english);
+        if (!english) {
+            cleaned = cleaned
+                    .replace("琥珀项", "黄旗项")
+                    .replace("琥珀旗", "黄旗")
+                    .replace("琥珀色风险", "中风险黄旗");
+        }
+        return normalizeSpacesLinear(cleaned, english);
+    }
+
+    private static String translateInternalEnums(String text, boolean english) {
+        return text
+                .replace("AI_DRAFT_UNVERIFIED", english ? "preliminary AI draft" : "初筛未复核草稿")
+                .replace("LAWYER_CONFIRMED", english ? "lawyer-confirmed" : "律师已确认")
+                .replace("LAWYER_EDITED", english ? "lawyer-edited" : "律师已修改")
+                .replace("STALE_UNVERIFIED", english ? "stale and pending re-verification" : "已过期待重跑")
+                .replace("CONFIRMATION_INVALIDATED", english ? "pending re-confirmation" : "待重新确认")
+                .replace("RED_FLAG", english ? "red flag" : "高风险红旗")
+                .replace("AMBER_FLAG", english ? "amber flag" : "中风险黄旗")
+                .replace("GREEN_FLAG", english ? "low risk" : "低风险绿旗")
+                .replace("NEEDS_CHECK", english ? "needs review" : "需核对")
+                .replace("needs_review_risk_language", english ? "unrated risk-language item" : "含风险表述待复核项");
+    }
+
+    private static boolean isExactRedundantSingleEnumParenthetical(String prefix, String parenGroup) {
+        Matcher single = SINGLE_INTERNAL_ENUM_PAREN.matcher(parenGroup);
+        if (!single.matches()) {
+            return false;
+        }
+        String trimmed = prefix.stripTrailing().toLowerCase(Locale.ROOT);
+        String tok = single.group(1);
+        return switch (tok) {
+            case "LAWYER_CONFIRMED" -> endsWithAny(trimmed, "律师已确认", "已确认", "并确认", "lawyer-confirmed");
+            case "LAWYER_EDITED" -> endsWithAny(trimmed, "律师已修改", "律师修改", "律师已编辑", "律师编辑", "lawyer-edited");
+            case "AI_DRAFT_UNVERIFIED" -> endsWithAny(trimmed, "初筛未复核草稿", "未复核草稿", "preliminary ai draft");
+            case "STALE_UNVERIFIED" -> endsWithAny(trimmed, "已过期待重跑", "stale and pending re-verification");
+            case "CONFIRMATION_INVALIDATED" -> endsWithAny(trimmed, "待重新确认", "确认已失效", "pending re-confirmation");
+            case "RED_FLAG" -> endsWithAny(trimmed, "高风险红旗", "红旗", "red flag", "red flags");
+            case "AMBER_FLAG" -> endsWithAny(trimmed, "中风险黄旗", "黄旗", "amber flag", "amber flags");
+            case "GREEN_FLAG" -> endsWithAny(trimmed, "低风险绿旗", "绿旗", "green flag", "green flags", "low risk");
+            case "NEEDS_CHECK" -> endsWithAny(trimmed, "需核对", "needs review", "needs check");
+            case "needs_review_risk_language" -> endsWithAny(trimmed, "含风险表述待复核项", "unrated risk-language item");
+            default -> false;
+        };
+    }
+
+    private static boolean endsWithAny(String text, String... suffixes) {
+        for (String suffix : suffixes) {
+            if (text.endsWith(suffix)) return true;
+        }
+        return false;
+    }
+
+    private static String normalizeSpacesLinear(String s, boolean english) {
+        int n = s.length();
+        StringBuilder sb = new StringBuilder(n);
+        int i = 0;
+        while (i < n && (s.charAt(i) == ' ' || s.charAt(i) == '\t')) i++;
+        while (i < n) {
+            char c = s.charAt(i);
+            if (c == ' ' || c == '\t') {
+                int j = i + 1;
+                while (j < n && (s.charAt(j) == ' ' || s.charAt(j) == '\t')) j++;
+                if (j >= n) break; // trailing horizontal whitespace
+                char next = s.charAt(j);
+                boolean beforePunct = isSpaceStripPunct(next);
+                boolean betweenCjk = !english && sb.length() > 0 && isCjk(sb.charAt(sb.length() - 1)) && isCjk(next);
+                if (!beforePunct && !betweenCjk) {
+                    sb.append(' ');
+                }
+                i = j;
+            } else {
+                sb.append(c);
+                i++;
+            }
         }
         return sb.toString().trim();
+    }
+
+    private static boolean isSpaceStripPunct(char c) {
+        return c == '.' || c == ',' || c == ';' || c == ':' || c == '!' || c == '?'
+                || c == '。' || c == '，' || c == '；' || c == '：' || c == '！' || c == '？';
+    }
+
+    private static boolean isCjk(char c) {
+        return c >= '\u4E00' && c <= '\u9FFF';
     }
 
     private static String failureReasonDisplay(String cls, String status, boolean english) {
