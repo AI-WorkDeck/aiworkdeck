@@ -25,14 +25,20 @@
       <template v-else>
         <p v-if="entry.did" class="aed-body">{{ entry.did }}</p>
         <component :is="'button'" v-if="entry.outputFile" type="button" class="aed-file" :disabled="opening" :title="entry.outputFile.name" @click="$emit('open-file')">
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path v-for="(d, i) in docIcon" :key="i" :d="d" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
-          <span class="aed-file-name" dir="auto">{{ draftNameParts.stem }}<span v-if="draftNameParts.tail" class="aed-file-tail">{{ draftNameParts.tail }}</span></span>
+          <svg v-if="outputFileSvg" class="aed-file-icon" :viewBox="outputFileSvg.viewBox" aria-hidden="true">
+            <path v-for="(p, i) in outputFileSvg.paths" :key="i" :d="p.d" :fill="p.fill" />
+          </svg>
+          <svg v-else class="aed-file-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path v-for="(d, i) in docIcon" :key="i" :d="d" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          <span class="aed-file-name" dir="auto"><span class="aed-file-stem">{{ draftNameParts.stem }}</span><span v-if="draftNameParts.tail" class="aed-file-tail">{{ draftNameParts.tail }}</span></span>
           <span class="aed-file-open">{{ $t('assignments.entry.openDraft') }}<span class="aed-file-chevron rtl-flip" aria-hidden="true">›</span></span>
         </component>
         <component :is="'button'" v-else-if="revisionProposal && revisionProposal.fileId" type="button" class="aed-file aed-revision-file" :disabled="opening" :title="revisionProposal.fileName || ''" @click="openRevisions(false)">
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path v-for="(d, i) in docIcon" :key="i" :d="d" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          <svg v-if="revisionFileSvg" class="aed-file-icon" :viewBox="revisionFileSvg.viewBox" aria-hidden="true">
+            <path v-for="(p, i) in revisionFileSvg.paths" :key="i" :d="p.d" :fill="p.fill" />
+          </svg>
+          <svg v-else class="aed-file-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path v-for="(d, i) in docIcon" :key="i" :d="d" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
           <span class="aed-file-name" dir="auto">
-            {{ revisionProposal.fileName || $t('assignments.entry.revisionDocument') }}
+            <span class="aed-file-stem">{{ revisionProposal.fileName || $t('assignments.entry.revisionDocument') }}</span>
             <span v-if="revisionEditCount > 0" class="aed-rev-count">{{ $t('assignments.entry.revisionCount', { count: revisionEditCount }, revisionEditCount) }}</span>
           </span>
           <span class="aed-file-open">{{ $t(hasRevisionProposal ? 'assignments.entry.openRevisions' : 'assignments.entry.openFile') }}<span class="aed-file-chevron rtl-flip" aria-hidden="true">›</span></span>
@@ -111,6 +117,24 @@ const entryIdOf = notice => {
   return match ? match[1] : ''
 }
 
+// 与 FileTypeIcon.vue 保持逐像素一致的 Office 文档图标（W/X/P），让消息中心附件条与资源管理器图标完全统一（Round-8 P1 #4b）。
+const OFFICE_BODY_PATH = 'M895.969 336.015l0 575.953c0 26.497-21.498 47.995-47.998 47.995L176.028 959.963c-26.498 0-47.996-21.498-47.996-47.995L128.032 112.033c0-26.498 21.499-47.996 47.996-47.996L623.99 64.037c26.498 0 63.494 15.499 81.994 33.997l155.986 155.987C880.469 272.52 895.969 309.517 895.969 336.015zM831.973 384.011 623.99 384.011c-26.498 0-47.996-21.499-47.996-47.996L575.994 128.032 192.026 128.032l0 767.936 639.946 0L831.972 384.011zM639.99 320.016l187.984 0c-3-8.5-7.5-16.999-11-20.499L660.488 143.03c-3.5-3.5-12-7.999-20.498-10.999L639.99 320.016z'
+const OFFICE_BADGE_PATHS = {
+  word: { d: 'M783.309 439.426 612.254 800l-102.52 0-18.691-214.441-1.133 0L390.223 800 286.287 800l-45.596-360.574 103.652 0 11.045 227.695 1.133 0 103.936-227.695 104.219 0 16.992 224.977 1.133 0 82.412-224.977L783.309 439.426z', fill: '#7E94B3' },
+  excel: { d: 'M569.09 800l-56.717-88.062L455.656 800 319.833 800l125.375-192.54L319.833 415.667 454.91 415.667l57.463 88.061 56.717-88.061 135.076 0L580.285 607.46 704.166 800 569.09 800z', fill: '#5CA67D' },
+  ppt: { d: 'M458.56 832l-92.027 0L366.533 361.855l116.89 0c29.708 0 53.118 1.615 70.231 4.843 17.114 3.229 30.944 8.396 41.493 15.5 19.374 13.133 34.601 30.464 45.69 51.987 11.085 21.529 16.629 44.561 16.629 69.102 0 44.994-14.854 80.942-44.56 107.849-29.708 26.912-69.747 40.362-120.12 40.362L458.56 651.498 458.56 832zM458.56 572.064l24.217 0c25.616 0 45.257-5.54 58.93-16.63 13.668-11.085 20.505-26.962 20.505-47.628 0-21.312-6.62-37.184-19.859-47.628-13.237-10.439-33.313-15.661-60.221-15.661L458.56 444.517 458.56 572.064z', fill: '#B38F7E' },
+}
+const officeBadgeSvgFor = (typeOrName) => {
+  const raw = String(typeOrName || '').trim().toLowerCase()
+  const dot = raw.lastIndexOf('.')
+  const ext = dot >= 0 ? raw.slice(dot + 1) : raw
+  const badge = (ext === 'doc' || ext === 'docx') ? OFFICE_BADGE_PATHS.word
+    : (ext === 'xls' || ext === 'xlsx') ? OFFICE_BADGE_PATHS.excel
+      : (ext === 'ppt' || ext === 'pptx') ? OFFICE_BADGE_PATHS.ppt : null
+  if (!badge) return null
+  return { viewBox: '0 0 1024 1024', paths: [{ d: OFFICE_BODY_PATH, fill: 'var(--awd-text-2)' }, badge] }
+}
+
 export default {
   name: 'AssignmentEntryDetail',
   props: {
@@ -123,6 +147,14 @@ export default {
   data: () => ({ entry: null, loading: false, loadError: '', busy: false, actionError: '', retried: false, remarksOpen: false, editsExpanded: false }),
   computed: {
     docIcon() { return ICONS.doc },
+    outputFileSvg() {
+      const f = this.entry && this.entry.outputFile
+      return officeBadgeSvgFor((f && (f.fileType || f.name)) || 'docx')
+    },
+    revisionFileSvg() {
+      const rp = this.revisionProposal
+      return officeBadgeSvgFor((rp && (rp.fileType || rp.fileName)) || 'docx')
+    },
     draftNameParts() {
       const name = this.entry && this.entry.outputFile && this.entry.outputFile.name
       return typeof splitFilenameSuffix === 'function' ? splitFilenameSuffix(name) : { stem: String(name || ''), tail: '' }
@@ -315,9 +347,10 @@ export default {
 .aed-file::after { border: 0; }
 .aed-file:hover { background: var(--awd-accent-wash); border-color: var(--awd-accent); }
 .aed-file:disabled { cursor: default; opacity: .6; }
-.aed-file svg { width: 16px; height: 16px; flex: none; }
-.aed-file-name { min-width: 0; flex: 1; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; unicode-bidi: isolate; }
-.aed-file-tail { white-space: nowrap; overflow-wrap: normal; }
+.aed-file-icon { width: 18px; height: 18px; flex: none; }
+.aed-file-name { display: flex; align-items: baseline; min-width: 0; flex: 1; line-height: 1.45; white-space: nowrap; overflow: hidden; unicode-bidi: isolate; }
+.aed-file-stem { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aed-file-tail { flex: none; white-space: nowrap; }
 .aed-file-open { flex: none; display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-weight: 500; color: var(--awd-accent-text); white-space: nowrap; }
 .aed-file-chevron { display: inline-block; font-size: 14px; line-height: 1; }
 [dir="rtl"] .aed-file-chevron { transform: scaleX(-1); }

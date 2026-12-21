@@ -52,12 +52,16 @@ import { errorText } from '@/utils/errorToast.js'
 
 export default {
   name: 'AssignmentDraftBar',
+  emits: ['draft-state'],
   props: {
     projectId: { type: [Number, String], default: null },
     fileId: { type: [Number, String], default: null },
   },
   data: () => ({ entry: null, settled: null, busy: false, actionError: '' }),
   computed: {
+    draftActive() {
+      return !!(this.entry || this.settled)
+    },
     statusLabel() {
       if (this.settled) {
         return this.$t(this.settled.decision === 'ACCEPTED'
@@ -74,6 +78,12 @@ export default {
   watch: {
     projectId() { this.settled = null; this.refresh() },
     fileId() { this.settled = null; this.refresh() },
+    draftActive: {
+      immediate: true,
+      handler(active) {
+        this.$emit('draft-state', { active: !!active, pending: !!this.entry, settled: !!this.settled })
+      },
+    },
   },
   mounted() {
     this._alive = true

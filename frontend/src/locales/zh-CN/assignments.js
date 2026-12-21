@@ -171,7 +171,7 @@ export default {
   },
   draftBar: {
     label: "来自交办的待处理草稿",
-    accepted: "已接受 · 文件保存在“AI 助手文件/交办”",
+    accepted: "已接受 · 文件保存在“AI 助手文件/交办”，可直接编辑定稿",
     ignored: "已忽略 · 原文件未改动",
   },
 }

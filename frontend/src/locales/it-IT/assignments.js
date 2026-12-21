@@ -170,7 +170,7 @@ export default {
   },
   draftBar: {
     label: "Bozza in sospeso da un’istruzione permanente",
-    accepted: "Accettato · File salvato in File dell’assistente IA / Istruzioni permanenti",
+    accepted: "Accettato · Salvato in File dell’assistente IA / Istruzioni permanenti, pronto da modificare e finalizzare",
     ignored: "Ignorato · File originali invariati",
   },
 }

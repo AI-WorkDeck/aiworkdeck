@@ -2384,6 +2384,11 @@ app.on('activate', () => {
 
 // 后端有 45s 事务/文件退出宽限，再给强杀确认与队列清理留时间。
 const QUIT_STOP_TIMEOUT_MS = 55000
+// Round-8 P1：收到 SIGTERM 时跳过渲染层交互弹窗（如 ProjectExitDialog / 60s 保存等待），
+// 优雅停掉受管子进程并在 <5s 内干净退出，避免打开 .docx 标签时 SIGTERM 挂死 60s。
+const SIGNAL_QUIT_GRACE_MS = 2800
+const SIGNAL_QUIT_STOP_TIMEOUT_MS = 4000
+let signalQuitReason = null
 
 function hideAllWindowsForQuit() {
   try {
@@ -2393,65 +2398,106 @@ function hideAllWindowsForQuit() {
   } catch (e) { /* ignore */ }
 }
 
+async function finishServicesShutdownAndExit({ signal = null } = {}) {
+  const quitStartedAt = Date.now()
+  try {
+    // ① 先记账：下次再出现「应用自己消失了」，能直接从 desktop.log 读出退出起点与耗时，
+    //    不用再去反推 macOS 统一日志（dev-board#602 那次就是这么查的）。
+    logDesktopEvent('quit-begin', signal ? { pid: process.pid, signal } : { pid: process.pid })
+    saveMainWindowState()
+    backendSupervisor?.stop()
+    // ② 立刻把窗口藏掉。preventDefault 之后停服务要好几秒，原来这段时间里窗口
+    //    完全可用、还能建 SSE 发新请求，然后整个应用在同一瞬间消失——用户看到的
+    //    就是「闪退」。先 hide 才是 Mac 应用按 ⌘Q 的正常观感：窗口立刻消失，
+    //    收尾在后台进行。
+    hideAllWindowsForQuit()
+    const isSignal = !!(signal || signalQuitReason)
+    if (nativeEditorManager) {
+      try {
+        await (isSignal
+          ? Promise.race([nativeEditorManager.closeAll(), new Promise((r) => setTimeout(r, 800))])
+          : nativeEditorManager.closeAll())
+      } catch (error) { logDesktopEvent('native-editor-stop-error', { message: String(error.message || error) }) }
+    }
+    // 先终止进行中的模型下载子进程，否则退出时它们会变孤儿继续占用资源
+    if (modelManager) modelManager.killAllActive()
+    // ③ 停服务带总墙钟上限：到点就走，不再无限等；SIGTERM 走紧边界 (<5s) 确保不留孤儿进程
+    const stopOpts = isSignal ? { maxGraceMs: SIGNAL_QUIT_GRACE_MS } : undefined
+    const stopTimeoutMs = isSignal ? SIGNAL_QUIT_STOP_TIMEOUT_MS : QUIT_STOP_TIMEOUT_MS
+    if (services) {
+      await Promise.race([
+        services.stopAll(stopOpts),
+        new Promise((r) => setTimeout(r, stopTimeoutMs)),
+      ])
+    }
+  } catch (err) {
+    // ignore
+  }
+  logDesktopEvent('quit-stopped', { elapsedMs: Date.now() - quitStartedAt })
+  services = null
+  stopClipboardWatcher()
+  logDesktopEvent('quit-end', { elapsedMs: Date.now() - quitStartedAt })
+  updateService?.stop()
+  try {
+    if (!signal && !signalQuitReason && fullUpdate?.isReady()) {
+      const restart = updateRestartRequested
+      if (await fullUpdate.installOnQuit(restart)) return
+      // A second launch can arrive while the Windows helper is starting.
+      // The successor will see its lock and ask it to reopen after installation.
+      if (!restart && updateRestartRequested) relaunchApp(app, { log: logDesktopEvent })
+    } else if (!signal && !signalQuitReason && updateRestartRequested) relaunchApp(app, { log: logDesktopEvent })
+  } catch (err) {
+    logDesktopEvent('update-install-error', { message: String(err.message || err) })
+    if (!signal && !signalQuitReason && updateRestartRequested) relaunchApp(app, { log: logDesktopEvent })
+  }
+  app.exit(0)
+}
+
+function handleTerminationSignal(signal) {
+  const reason = `signal-${signal}`
+  if (!signalQuitReason) signalQuitReason = reason
+  if (typeof logQuitGuardBypass === 'function') logQuitGuardBypass(reason)
+  if (typeof quitPreparation !== 'undefined' && quitPreparation && !quitPreparation.settled) {
+    try { quitPreparation.resolve() } catch (_) { /* ignore */ }
+  }
+  if (!services) {
+    quitInProgress = true
+    app.exit(0)
+    return
+  }
+  if (quitInProgress) return
+  quitInProgress = true
+  finishServicesShutdownAndExit({ signal })
+}
+
+if (typeof process !== 'undefined' && typeof process.on === 'function') {
+  process.on('SIGTERM', () => handleTerminationSignal('SIGTERM'))
+}
+
 app.on('before-quit', async (e) => {
   if (!services) { quitInProgress = true; return }
   if (quitInProgress && services) { e.preventDefault(); return }
   // 尽量在退出时停止我们启动的本地服务进程
   if (services) {
-    const quitStartedAt = Date.now()
     try {
       e.preventDefault()
       quitInProgress = true
-      try { await prepareRendererForQuit() } catch (err) {
-        updateRestartRequested = false
-        quitInProgress = false
-        try { mainWindow?.webContents.send('checkba:quit-cancelled', { error: String(err.message || err) }) } catch (_) { /* Renderer already gone. */ }
-        logDesktopEvent('quit-cancelled', { message: String(err.message || err) })
-        openPaths.resume()
-        return
+      if (!signalQuitReason) {
+        try { await prepareRendererForQuit() } catch (err) {
+          if (!signalQuitReason) {
+            updateRestartRequested = false
+            quitInProgress = false
+            try { mainWindow?.webContents.send('checkba:quit-cancelled', { error: String(err.message || err) }) } catch (_) { /* Renderer already gone. */ }
+            logDesktopEvent('quit-cancelled', { message: String(err.message || err) })
+            openPaths.resume()
+            return
+          }
+        }
       }
-      // ① 先记账：下次再出现「应用自己消失了」，能直接从 desktop.log 读出退出起点与耗时，
-      //    不用再去反推 macOS 统一日志（dev-board#602 那次就是这么查的）。
-      logDesktopEvent('quit-begin', { pid: process.pid })
-      saveMainWindowState()
-      backendSupervisor?.stop()
-      // ② 立刻把窗口藏掉。preventDefault 之后停服务要好几秒，原来这段时间里窗口
-      //    完全可用、还能建 SSE 发新请求，然后整个应用在同一瞬间消失——用户看到的
-      //    就是「闪退」。先 hide 才是 Mac 应用按 ⌘Q 的正常观感：窗口立刻消失，
-      //    收尾在后台进行。
-      hideAllWindowsForQuit()
-      if (nativeEditorManager) {
-        try { await nativeEditorManager.closeAll() }
-        catch (error) { logDesktopEvent('native-editor-stop-error', { message: String(error.message || error) }) }
-      }
-      // 先终止进行中的模型下载子进程，否则退出时它们会变孤儿继续占用资源
-      if (modelManager) modelManager.killAllActive()
-      // ③ 停服务带总墙钟上限：到点就走，不再无限等
-      await Promise.race([
-        services.stopAll(),
-        new Promise((r) => setTimeout(r, QUIT_STOP_TIMEOUT_MS))
-      ])
     } catch (err) {
       // ignore
     }
-    logDesktopEvent('quit-stopped', { elapsedMs: Date.now() - quitStartedAt })
-    services = null
-    stopClipboardWatcher()
-    logDesktopEvent('quit-end', { elapsedMs: Date.now() - quitStartedAt })
-    updateService?.stop()
-    try {
-      if (fullUpdate?.isReady()) {
-        const restart = updateRestartRequested
-        if (await fullUpdate.installOnQuit(restart)) return
-        // A second launch can arrive while the Windows helper is starting.
-        // The successor will see its lock and ask it to reopen after installation.
-        if (!restart && updateRestartRequested) relaunchApp(app, { log: logDesktopEvent })
-      } else if (updateRestartRequested) relaunchApp(app, { log: logDesktopEvent })
-    } catch (err) {
-      logDesktopEvent('update-install-error', { message: String(err.message || err) })
-      if (updateRestartRequested) relaunchApp(app, { log: logDesktopEvent })
-    }
-    app.exit(0)
+    await finishServicesShutdownAndExit()
   }
 })
 

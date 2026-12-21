@@ -170,7 +170,7 @@ export default {
   },
   draftBar: {
     label: "Openstaand concept uit een vaste instructie",
-    accepted: "Geaccepteerd · Bestand opgeslagen in AI-assistentbestanden / Vaste instructies",
+    accepted: "Geaccepteerd · Opgeslagen in AI-assistentbestanden / Vaste instructies, klaar om te bewerken en af te ronden",
     ignored: "Genegeerd · Originele bestanden ongewijzigd",
   },
 }

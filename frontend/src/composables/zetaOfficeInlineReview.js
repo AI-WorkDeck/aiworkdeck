@@ -142,11 +142,13 @@ export function attachInlineReview({ canvas, input, execute, transport, language
   }
   function renderBall() {
     // 浮球不再随开关消失（dev-board#749）：开关就在它身上，藏了就没地方再打开。
-    // 只有这份文档没有审校（会话结束）时才整个不挂；用户「收起」只是贴边（dev-board#866）。
-    const live = !!state.session && state.status !== 'disabled'
+    // 只有这份文档没有审校（会话结束）或宿主显式抑制（如刚生成的 AI 交办草稿）时才整个不挂；
+    // 用户「收起」只是贴边（dev-board#866）。
+    const live = !!state.session && state.status !== 'disabled' && state.ballSuppressed !== true
     const docked = live && state.hidden === true
     ball.hidden = !live || docked
     dock.hidden = !docked
+    if (!live) chip.hidden = true
     syncBottomClearance()
     if (!live || docked) closeMenu()
     if (!live) return
@@ -221,8 +223,8 @@ export function attachInlineReview({ canvas, input, execute, transport, language
   }
   function renderChip() {
     chip.hidden = true
-    // 收起到边缘就是「别打扰我」：行旁标记一起安静，计数只在把手的提示里。
-    if (state.hidden === true) return
+    // 收起到边缘或宿主抑制浮球就是「别打扰我」：行旁标记一起安静，计数只在把手的提示里。
+    if (state.hidden === true || state.ballSuppressed === true) return
     if ((!anchor && !context?.cursorRectRaw?.nativeCaret) || !context?.available || context.hasSelection || context.revision !== state.revision || !isFresh(state) || composing || !currentFindings().length) return
     if (!queryRoot.querySelector('.awd-wa-panel')?.hidden && queryRoot.querySelector('.awd-wa-panel')) return
     const rect = nativeCursorRectToPixels(context.cursorRectRaw, canvas.getBoundingClientRect()) || cursorRectToPixels(context.cursorRectRaw, anchor)

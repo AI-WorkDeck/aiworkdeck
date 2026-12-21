@@ -170,7 +170,7 @@ export default {
   },
   draftBar: {
     label: "Kalıcı talimattan bekleyen taslak",
-    accepted: "Kabul edildi · Dosya Yapay Zekâ Asistan Dosyaları / Kalıcı talimatlar içinde",
+    accepted: "Kabul edildi · Yapay Zekâ Asistan Dosyaları / Kalıcı talimatlar içine kaydedildi, düzenleyip son hâline getirebilirsiniz",
     ignored: "Yoksayıldı · Orijinal dosyalar değiştirilmedi",
   },
 }

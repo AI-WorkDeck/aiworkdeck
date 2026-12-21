@@ -41,7 +41,7 @@ const isSignedOut = (e) => e?.accountRequired === true || e?.code === 4011
 export function createInlineReviewHost({ projectId, fileId, userId, execute, send, review, storage, openPanel, onState,
   // delay：停笔多久才整篇重读一次。2.5 s → 5 s（R-086）：长文档上每次整篇读都要重建段落索引，
   // 引擎原生侧每段漏约 0.9 KB、150 页一次读还要占住 office 线程十几秒，连续打字时少读一次是一次。
-  writable = true, active = true, delay = 5000, now = () => Date.now(),
+  writable = true, active = true, ballSuppressed = false, delay = 5000, now = () => Date.now(),
   timers = { set: (fn, ms) => setTimeout(fn, ms), clear: id => clearTimeout(id) } }) {
   const session = `review:${projectId}:${fileId}:${Date.now()}:${Math.random().toString(36).slice(2)}`
   const key = `awd_ai_review_${userId}`
@@ -67,7 +67,8 @@ export function createInlineReviewHost({ projectId, fileId, userId, execute, sen
     }
   } catch { /* default */ }
   let disposed = false, generation = 0, timer = null, aiTimer = null, localBusy = false, deepBusy = false, dirty = true
-  let state = { session, layoutKey, revision: null, ai, hidden, active, writable, status: 'stale', deepStatus: 'idle', findings: [], truncated: false, autoBlocked: '' }
+  let suppressed = !!ballSuppressed
+  let state = { session, layoutKey, revision: null, ai, hidden, ballSuppressed: suppressed, active, writable, status: 'stale', deepStatus: 'idle', findings: [], truncated: false, autoBlocked: '' }
   let deepRevision = null, autoBlocked = '', lastAutoAt = 0
   // 全文快照没变就不再发 POST：律师改一处格式、滚一次页、切回标签都会让 revision 前进，
   // 正文及编号元数据都没动时才复用规则结论（dev-board#1176）。
@@ -75,7 +76,7 @@ export function createInlineReviewHost({ projectId, fileId, userId, execute, sen
   let cachedHash = null, cachedBodyHash = null, cachedResult = null, deepHash = null
   const publish = (next = {}) => {
     if (disposed) return
-    state = { ...state, ...next, session, layoutKey, ai, hidden, active, writable, autoBlocked }
+    state = { ...state, ...next, session, layoutKey, ai, hidden, ballSuppressed: suppressed, active, writable, autoBlocked }
     send({ __lo: 'lo-relay', type: 'inline-review-state', ...state })
     try { onState?.({ ...state }) } catch { /* 宿主渲染失败不能带塌检查 */ }
   }
@@ -249,6 +250,14 @@ export function createInlineReviewHost({ projectId, fileId, userId, execute, sen
     },
     setAiEnabled(next) { writePreferences({ ai: !!next }) },
     setBallHidden(next) { writePreferences({ hidden: !!next }) },
+    // Round-8 P1 #4a：刚生成的 AI 交办草稿在律师接受/编辑前不弹出无解释的「审 N ▾」浮球，
+    // 审阅面板「AI 审校」标签仍保持完整可用，普通文档行为零变化。
+    setBallSuppressed(next) {
+      const value = !!next
+      if (disposed || value === suppressed) return
+      suppressed = value
+      publish({})
+    },
     refresh: invalidate,
     runDeep() { return run(true) },
     async handle(msg) {

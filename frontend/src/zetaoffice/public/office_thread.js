@@ -8899,6 +8899,9 @@ const EXEC = {
       }
     }
     dispatchUno(url);
+    if (name === 'page_down' || name === 'page_up') {
+      try { if (typeof Module !== 'undefined' && typeof Module.resumeMainLoop === 'function') Module.resumeMainLoop(); } catch (e) {}
+    }
     return { success: true, name: name };
   },
   // 自建查找栏的「上一个/下一个」。**不用 find_text_locations**——那条路每个匹配
@@ -9097,6 +9100,8 @@ const EXEC = {
       zoomPref = { model: xModel, value: pref };
       let applied = next;
       try { applied = Number(vs.getPropertyValue('ZoomValue')) || next; } catch (e) {}
+      try { css.awt.Toolkit.create(context).processEventsToIdle(); } catch (e) {}
+      try { if (typeof Module !== 'undefined' && typeof Module.resumeMainLoop === 'function') Module.resumeMainLoop(); } catch (e) {}
       return { success: true, zoom: applied, fitted: true };
     }
     const hasValue = p && p.value != null;
@@ -9625,6 +9630,8 @@ const EXEC = {
       for (const k of ['ShowRulers', 'ShowHoriRuler', 'ShowVertRuler']) {
         try { vs.setPropertyValue(k, !!req.ruler); } catch (e) {}
       }
+      try { css.awt.Toolkit.create(context).processEventsToIdle(); } catch (e) {}
+      try { if (typeof Module !== 'undefined' && typeof Module.resumeMainLoop === 'function') Module.resumeMainLoop(); } catch (e) {}
     }
     const out = { success: true };
     for (const [key, property] of Object.entries(marks)) {

@@ -170,7 +170,7 @@ export default {
   },
   draftBar: {
     label: "Borrador pendiente de una instrucción permanente",
-    accepted: "Aceptado · Archivo guardado en Archivos del asistente IA / Instrucciones permanentes",
+    accepted: "Aceptado · Guardado en Archivos del asistente IA / Instrucciones permanentes, listo para editar y finalizar",
     ignored: "Ignorado · Archivos originales sin cambios",
   },
 }

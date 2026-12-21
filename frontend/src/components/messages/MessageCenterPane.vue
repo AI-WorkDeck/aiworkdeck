@@ -34,7 +34,7 @@
             <span class="row-content">
               <span class="row-title"><span class="row-title-text">{{ item.title }}<template v-if="item.historicalDiscussion"> · {{ $t('messageCenter.historicalDiscussion') }}</template></span><span v-if="category === 'conversations' && item.unreadCount" class="unread-count">{{ item.unreadCount > 99 ? '99+' : item.unreadCount }}</span><span v-else-if="category !== 'conversations' && !isNoticeRead(item)" class="unread-dot" :aria-label="$t('messageCenter.unread')"></span></span>
               <span v-if="category === 'conversations' ? item.lastMessage : noticePreview(item)" class="row-preview">{{ category === 'conversations' ? (item.lastMessage?.text || item.lastMessage || '') : noticePreview(item) }}</span>
-              <span class="row-meta"><span>{{ item.projectName || item.sourceName || (item.agent ? $t('messageCenter.' + item.agent.scope) : '') }}</span><span v-if="isFailedAssignmentNotice(item) && item.actionState === 'pending'" class="row-pending is-failed">{{ $t('assignments.entry.failed') }}</span><span v-else-if="item.actionState === 'pending'" class="row-pending">{{ $t('messageCenter.statusPending') }}</span></span>
+              <span class="row-meta"><span class="row-meta-label" :title="item.projectName || item.sourceName || ''">{{ metaLabelParts(item).head }}<span v-if="metaLabelParts(item).tail" class="row-meta-tail">{{ metaLabelParts(item).tail }}</span></span><span v-if="isFailedAssignmentNotice(item) && item.actionState === 'pending'" class="row-pending is-failed">{{ $t('assignments.entry.failed') }}</span><span v-else-if="item.actionState === 'pending'" class="row-pending">{{ $t('messageCenter.statusPending') }}</span></span>
             </span>
           </button>
           <div v-if="!loading && !error && !items.length" class="center-empty"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM4 14h5l2 3h2l2-3h5" /></svg><p>{{ $t(search.trim() ? 'messageCenter.emptySearch' : category === 'pending' ? 'messageCenter.emptyPending' : 'messageCenter.empty') }}</p><button v-if="search.trim()" @click="search = ''">{{ $t('messageCenter.clearSearch') }}</button><button v-else-if="category === 'pending' && notifications.length" class="empty-view-all-btn" @click="viewAllNotifications">{{ $t('messageCenter.viewAllNotices') }}</button></div>
@@ -166,6 +166,11 @@ export default {
     noticePreview(item) {
       const trigger = assignmentTriggerLabel(item)
       return [trigger, item.body].filter(Boolean).join(' · ')
+    },
+    metaLabelParts(item) {
+      const raw = String(item?.projectName || item?.sourceName || (item?.agent ? this.$t('messageCenter.' + item.agent.scope) : '') || '')
+      const m = /^(.+?)([（(][^）()\r\n]{1,12}[）)])$/.exec(raw)
+      return m ? { head: m[1], tail: m[2] } : { head: raw, tail: '' }
     },
     // Same account and project only; a closed tab brings a new tab object and so starts fresh.
     restoreView() {
@@ -487,7 +492,7 @@ export default {
 .refresh-button svg { width: 15px; height: 15px; }
 .spinning { animation: refresh-spin 1s linear infinite; }
 @keyframes refresh-spin { to { transform: rotate(360deg); } }
-.center-body { display: grid; grid-template-columns: clamp(270px, 32%, 340px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-height: 0; flex: 1; overflow: hidden; }
+.center-body { display: grid; grid-template-columns: clamp(288px, 34%, 360px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-height: 0; flex: 1; overflow: hidden; }
 .center-list { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--awd-border-subtle); }
 .center-tabs { display: flex; gap: 4px; padding: var(--awd-space-4, 16px) var(--awd-space-3, 12px) 0; }
 .center-tabs button { display: flex; align-items: center; justify-content: center; flex: 1; gap: 5px; padding: 7px 4px; background: transparent; border-color: transparent; white-space: nowrap; }
@@ -507,10 +512,10 @@ export default {
 .scope-agents button { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-color: transparent; background: transparent; text-align: left; }
 .scope-agents button span { overflow-wrap: anywhere; min-width: 0; }
 .scope-agents button small { color: var(--awd-text-2); flex: none; font-size: 11px; }
-.inbox-row { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 14px 10px; text-align: left; border: 1px solid transparent; background: transparent; margin: 0 0 4px; }
+.inbox-row { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding-block: 12px; padding-inline: 8px; text-align: start; border: 1px solid transparent; background: transparent; margin: 0 0 4px; }
 .inbox-row:hover, .scope-agents button:hover { background: var(--awd-bg); }
 .inbox-row.selected { background: var(--awd-accent-wash); border-color: var(--awd-border); }
-.row-icon { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: var(--awd-radius-dialog, 8px); background: var(--awd-bg); color: var(--awd-text-2); }
+.row-icon { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: var(--awd-radius-dialog, 8px); background: var(--awd-bg); color: var(--awd-text-2); }
 .row-icon.is-pending { color: var(--awd-accent-text); background: var(--awd-accent-wash); }
 .row-icon.is-failed { color: var(--awd-danger-text); background: var(--awd-danger-soft); }
 .selected .row-icon { background: var(--awd-surface); }
@@ -519,9 +524,10 @@ export default {
 .row-title-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .inbox-row.unread .row-title { font-weight: 600; }
 .row-preview { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--awd-text-2); font-size: 12px; line-height: 1.5; }
-.row-meta { display: flex; align-items: center; gap: 8px; color: var(--awd-text-3); font-size: 11px; line-height: 1.5; }
-.row-meta > span:first-child { min-width: 0; flex: 1 1 auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.row-pending { color: var(--awd-accent-text); flex-shrink: 0; margin-inline-start: auto; }
+.row-meta { display: flex; align-items: flex-start; gap: 8px; color: var(--awd-text-3); font-size: 11px; line-height: 1.5; }
+.row-meta > span:first-child { min-width: 0; flex: 1 1 auto; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: break-word; }
+.row-meta-tail { white-space: nowrap; }
+.row-pending { color: var(--awd-accent-text); flex-shrink: 0; margin-inline-start: auto; white-space: nowrap; }
 .row-pending.is-failed { color: var(--awd-danger-text); }
 .unread-count { font-size: 10px; min-width: 17px; text-align: center; border-radius: 10px; padding: 0 4px; background: var(--awd-accent); color: var(--awd-text-on-accent); flex: none; }
 .unread-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--awd-accent); flex: none; }

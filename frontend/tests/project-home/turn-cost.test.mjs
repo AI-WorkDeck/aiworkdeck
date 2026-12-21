@@ -53,8 +53,9 @@ test('Q24: a turn that also generated a presentation shows the partial amount an
   assert.match(chat, /turnCost\.partial" class="token-value token-usage-link"[^>]*@tap="openUsageSettings"[^>]*>\{\{ \$t\('chat\.turnCostPartial'/)
 })
 
-test('Q24 intl: OpenRouter amounts keep their precision (micros), never rounded to zero', () => {
-  assert.deepEqual(formatTurnCost({ available: true, currency: 'USD', micros: 11300, cents: 1, pending: 0 }), { amount: '$0.0113', source: '' })
+test('Q24 intl: OpenRouter amounts display cleanly at 2 decimals (or <$0.01) while retaining 4-decimal exactAmount tooltip', () => {
+  assert.deepEqual(formatTurnCost({ available: true, currency: 'USD', micros: 11300, cents: 1, pending: 0 }), { amount: '$0.01', source: '', exactAmount: '$0.0113' })
+  assert.deepEqual(formatTurnCost({ available: true, currency: 'USD', micros: 49100, cents: 5, pending: 0 }), { amount: '$0.05', source: '', exactAmount: '$0.0491' })
   assert.deepEqual(formatTurnCost({ available: true, currency: 'USD', micros: 1500000, cents: 150, pending: 0 }), { amount: '$1.50', source: '' })
   assert.deepEqual(formatTurnCost({ available: true, currency: 'USD', micros: 0, cents: 0, pending: 0 }), { amount: '$0.00', source: '' })
 })
@@ -76,10 +77,10 @@ test('Q24 rev 3 (#1858): an intl turn the backend reports unavailable never show
   assert.equal(await pollTurnCost(async () => intlRaw, noSleep), null)
 })
 
-test('D36 intl: below $0.10 four decimals, above two; a rejected id means no figure', () => {
-  assert.equal(formatTurnCost({ available: true, currency: 'USD', micros: 4250, cents: 0, pending: 0 }).amount, '$0.0043')
-  assert.equal(formatTurnCost({ available: true, currency: 'USD', micros: 99990, cents: 10, pending: 0 }).amount, '$0.1000')
-  assert.equal(formatTurnCost({ available: true, currency: 'USD', micros: 123456, cents: 12, pending: 0 }).amount, '$0.12')
+test('D36 intl: visible amount unifies to 2 decimals (<$0.01 when sub-half-cent) with 4-decimal exactAmount tooltip; a rejected id means no figure', () => {
+  assert.deepEqual(formatTurnCost({ available: true, currency: 'USD', micros: 4250, cents: 0, pending: 0 }), { amount: '<$0.01', source: '', exactAmount: '$0.0043' })
+  assert.deepEqual(formatTurnCost({ available: true, currency: 'USD', micros: 99990, cents: 10, pending: 0 }), { amount: '$0.10', source: '' })
+  assert.deepEqual(formatTurnCost({ available: true, currency: 'USD', micros: 123456, cents: 12, pending: 0 }), { amount: '$0.12', source: '' })
   assert.equal(formatTurnCost({ available: true, currency: 'USD', micros: 4250, cents: 0, pending: 0, rejected: 1 }), null)
 })
 
@@ -89,7 +90,7 @@ test('D36 intl: still settling at 15 s → reads at ~35 s and ~75 s, then the fi
   const settling = { available: true, currency: 'USD', micros: 0, cents: 0, pending: 1 }
   const shown = await pollTurnCost(async () => (++n <= TURN_COST_DELAYS.length + 1 ? settling : { available: true, currency: 'USD', micros: 4250, cents: 0, pending: 0 }),
     { sleep: async ms => { waits.push(ms) } })
-  assert.deepEqual(shown, { amount: '$0.0043', source: '' })
+  assert.deepEqual(shown, { amount: '<$0.01', source: '', exactAmount: '$0.0043' })
   assert.deepEqual(waits, [...TURN_COST_DELAYS, ...INTL_TAIL_DELAYS])
   assert.equal([...waits].reduce((a, b) => a + b, 0), 75000, 'covers the site retry at 60 s after the first report (W, 11-30)')
   assert.equal(await pollTurnCost(async () => settling, noSleep), null, 'still settling after the tail → 查看用量')
@@ -109,7 +110,7 @@ test('D36 intl: after 查看用量, quiet late reads (~3 / ~6 min) swap in the c
     { sleep, onLate: shown => { late = shown } })
   assert.equal(first, null, 'footer shows 查看用量 after the 75 s tail')
   await new Promise(r => setTimeout(r, 0))
-  assert.deepEqual(late, { amount: '$0.0043', source: '' }, 'W 11-30: OpenRouter settled ~4 min after the turn')
+  assert.deepEqual(late, { amount: '<$0.01', source: '', exactAmount: '$0.0043' }, 'W 11-30: OpenRouter settled ~4 min after the turn')
   assert.deepEqual(waits.slice(-2), INTL_LATE_DELAYS)
   // superseded (another turn / conversation): no late update
   let stale = null, current = true

@@ -160,6 +160,7 @@
       ref="assignmentDraftBar"
       :project-id="projectId"
       :file-id="file.id"
+      @draft-state="onAssignmentDraftState"
     />
     <view v-if="engineNotice" class="libre-input-error libre-engine-notice" role="alert">
       <text user-select>{{ engineNotice }}</text>
@@ -460,6 +461,8 @@ export default {
       // AI 审校（dev-board#723/#724/#749）：宿主这边只存一份 host publish 出来的快照，
       // 下传给审阅面板的「AI 审校」标签。null = 这份文档没有审校（非 Writer/没项目/没就绪）。
       inlineReviewState: null,
+      // Round-8 P1 #4a：来自交办的新鲜 AI 草稿在未主动编辑前抑制右下角「审 N ▾」浮球
+      assignmentDraftActive: false,
       // 引擎意外停止后已自动恢复：告诉用户恢复到了哪一刻、哪些改动没保存上（R-086）
       engineNotice: '',
       // 硬上限换引擎期间（dev-board#2174）：键盘在宿主的输入框里，记下的字换好后放回文档
@@ -705,8 +708,16 @@ export default {
     // 预热备胎过继（librePool.js）：宿主把 file 从 null 换成真实文档。引擎
     // 可能已空白就绪（_endpointUp），也可能仍在 boot——后者只预取字节，
     // onEndpointReady 会照常装载。file→file 换文档不支持（池按实例=文档）。
+    loadingOverlayVisible(visible, prev) {
+      if (prev && !visible && this.active !== false && this.ready && !this.docLoadFailed) {
+        this.$nextTick(() => this.focusEditorIfSafe())
+      }
+    },
     file(newFile, oldFile) {
-      if (newFile?.id !== oldFile?.id) this.invalidateBackendSaveHint()
+      if (newFile?.id !== oldFile?.id) {
+        this.invalidateBackendSaveHint()
+        this.assignmentDraftActive = false
+      }
       if (!newFile || oldFile) return
       this._adoptedSpare = true
       this._perfOpenAt = Date.now()
@@ -779,7 +790,11 @@ export default {
       if (this.dirty && !this._saveDiscarded && !this._savePaused && this.ready && !this.docLoadFailed && !this._reloading) this.flushSave().catch(() => {})
     }
     this._onVisibilityChange = () => { if (typeof document !== 'undefined' && document.visibilityState === 'hidden') this._onPageHide() }
-    if (typeof window !== 'undefined') window.addEventListener('pagehide', this._onPageHide)
+    this._onHostPageKeyDown = (event) => this.handleHostPageKeyDown(event)
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pagehide', this._onPageHide)
+      window.addEventListener('keydown', this._onHostPageKeyDown)
+    }
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this._onVisibilityChange)
     this._onThemeChanged = () => this.pushTheme()
     uni.$on(APP_THEME_EVENT, this._onThemeChanged)
@@ -837,7 +852,14 @@ export default {
     this.inlineReviewState = null
     uni.$off('file-drag-start', this._onEvidenceDragStart)
     uni.$off('file-drag-end', this._onEvidenceDragEnd)
-    if (typeof window !== 'undefined') window.removeEventListener('pagehide', this._onPageHide)
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pagehide', this._onPageHide)
+      if (this._onHostPageKeyDown) window.removeEventListener('keydown', this._onHostPageKeyDown)
+    }
+    if (this._paintSyncResolvers) {
+      for (const resolve of this._paintSyncResolvers.values()) { try { resolve(false) } catch (_) {} }
+      this._paintSyncResolvers.clear()
+    }
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this._onVisibilityChange)
     if (this._onThemeChanged) { uni.$off(APP_THEME_EVENT, this._onThemeChanged); this._onThemeChanged = null }
     if (this._onDocMutated) { uni.$off(DOC_MUTATED_EVENT, this._onDocMutated); this._onDocMutated = null }
@@ -1293,10 +1315,15 @@ export default {
             }
           } catch (e) { /* 预取工具栏状态失败时由 EditorToolbar.bootstrap 补齐 */ }
           if (typeof requestAnimationFrame === 'function' && remaining() > 16) {
-            // Qt5 WASM 在 set_zoom / set_view_options 返回后需约 100–140ms 将新缩放、无标尺的帧刷入合成器
-            const settleMs = Math.min(160, Math.max(0, remaining() - 32))
+            // Qt5 WASM 在 set_zoom / set_view_options 返回后将新缩放、无标尺的帧刷入合成器；
+            // 先留有界稳态窗，再等客体页内 3 帧 rAF（paint-sync）与宿主 2 帧 rAF，消除最后 1 帧（33ms）标尺/100% 闪现。
+            const settleMs = Math.min(200, Math.max(0, remaining() - 80))
             if (settleMs > 0) await sleepMs(settleMs)
             if (seq !== this._docLoadSeq || executor !== this.executor) return false
+            if (typeof this.waitForGuestPaintSync === 'function' && this._transportSend && remaining() > 32) {
+              await this.waitForGuestPaintSync(Math.min(140, remaining() - 16))
+              if (seq !== this._docLoadSeq || executor !== this.executor) return false
+            }
             if (remaining() > 16) {
               await new Promise(resolve => {
                 let done = false
@@ -1315,6 +1342,28 @@ export default {
       } catch (e) { /* 适配失败不阻断文档显示 */ }
       finally { for (const id of timers) clearTimeout(id); timers.clear() }
       return false
+    },
+    waitForGuestPaintSync(timeoutMs = 140) {
+      if (!this._transportSend) return Promise.resolve(false)
+      if (!this._paintSyncResolvers) this._paintSyncResolvers = new Map()
+      const id = (this._paintSyncSeq = (this._paintSyncSeq || 0) + 1)
+      return new Promise((resolve) => {
+        let settled = false
+        const finish = (acked) => {
+          if (settled) return
+          settled = true
+          clearTimeout(timer)
+          this._paintSyncResolvers?.delete(id)
+          resolve(acked)
+        }
+        const timer = setTimeout(() => finish(false), Math.max(16, timeoutMs))
+        this._paintSyncResolvers.set(id, () => finish(true))
+        try {
+          this._transportSend({ __lo: 'lo-relay', type: 'paint-sync', id })
+        } catch (e) {
+          finish(false)
+        }
+      })
     },
     // 分屏开合后窗格宽度变了：把页面按新宽度收进来（只缩不放，上限是用户自己定的
     // 缩放，见 office_thread set_zoom{fit}）。webview 里的 Qt 画布要晚一拍才跟上
@@ -1335,6 +1384,58 @@ export default {
     focusEditor() {
       if (this._nativeSurface) { this._nativeSurface.focus(); return }
       try { if (this.webviewEl && this.webviewEl.focus) this.webviewEl.focus() } catch (e) { /* ignore */ }
+      try { if (this._transportSend) this._transportSend({ __lo: 'lo-relay', type: 'focus-editor' }) } catch (e) { /* ignore */ }
+    },
+    isInteractiveFocusOutsideEditor(el) {
+      if (!el || typeof document === 'undefined' || el === document.body || el === document.documentElement) return false
+      if (this.webviewEl && el === this.webviewEl) return false
+      const tag = String(el.tagName || '').toUpperCase()
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable) return true
+      if (typeof el.closest === 'function' && el.closest('[role="dialog"], .awd-dlg-mask, .awd-dialog-mask, .as-dialog-mask, .chat-input, .chat-composer')) return true
+      return false
+    },
+    focusEditorIfSafe() {
+      if (this.active === false || !this.ready || this.loadingOverlayVisible || this.docLoadFailed) return
+      const activeEl = typeof document !== 'undefined' ? document.activeElement : null
+      if (this.isInteractiveFocusOutsideEditor(activeEl)) return
+      this.focusEditor()
+    },
+    handleHostPageKeyDown(event) {
+      if (!event || event.defaultPrevented || event.isComposing || event.keyCode === 229) return
+      if (event.key !== 'PageDown' && event.key !== 'PageUp') return
+      if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+      if (this.active === false || !this.ready || this.loadingOverlayVisible || this.docLoadFailed || !this.executor) return
+      const target = event.target || (typeof document !== 'undefined' ? document.activeElement : null)
+      if (this.isInteractiveFocusOutsideEditor(target)) return
+      // 不截走侧栏（文件树/对话/审阅面板/设置面板等）里的翻页键，仅接管落空在根文档或本编辑器容器内的 PageDown/PageUp
+      if (target && typeof document !== 'undefined' && target !== document.body && target !== document.documentElement) {
+        const root = this.$el
+        const insideEditor = !!(root && typeof root.contains === 'function' && root.contains(target))
+        if (!insideEditor) return
+      }
+      event.preventDefault()
+      const name = event.key === 'PageUp' ? 'page_up' : 'page_down'
+      this.focusEditor()
+      Promise.resolve(this.executor.executeCommand('ui_command', { name })).catch(() => {})
+    },
+    isAssignmentDraftOrigin() {
+      const raw = this.file && this.file.metaJson
+      if (typeof raw !== 'string' || !raw.includes('assignment')) return false
+      try {
+        const parsed = JSON.parse(raw)
+        return parsed && parsed.origin === 'assignment'
+      } catch (e) {
+        return false
+      }
+    },
+    shouldSuppressInlineReviewBall() {
+      return !!(this.assignmentDraftActive || (!this.dirty && this.isAssignmentDraftOrigin()))
+    },
+    onAssignmentDraftState(state) {
+      const next = !!(state && state.active)
+      if (this.assignmentDraftActive === next) return
+      this.assignmentDraftActive = next
+      this._inlineReviewHost?.setBallSuppressed?.(this.shouldSuppressInlineReviewBall())
     },
     // 段落面板「交给 AI 调整格式」：拼一句带文件名与需求的话，交给工作台发进 AI 对话
     // （project-overview 订阅 awd:ai-prompt → resolveChatInterface → sendExternalPrompt，
@@ -1900,6 +2001,9 @@ export default {
           const ctx = Object.assign({ fileId: this.file && this.file.id }, msg.payload || {})
           ctx.meta = this.withHostPoint(ctx.meta)
           this.$emit('cursor-context', ctx)
+        } else if (msg.type === 'paint-sync-ack') {
+          const resolve = this._paintSyncResolvers?.get(msg.id)
+          if (resolve) resolve(true)
         } else if (msg.type === 'boot-log') {
           this.onBootLog(String(msg.msg || ''))
         } else if (msg.type === 'ime-composing') {
@@ -2476,6 +2580,7 @@ export default {
         projectId: Number(this.projectId), fileId: this.file.id, userId: (getCurrentUser() || {}).id || 'local',
         execute: (action, params) => this.executor.executeCommand(action, params), send: this._transportSend,
         writable: this.canWrite, review: (pid, data, meta) => reviewDocInsight(pid, data, meta && meta.auto ? { accountPrompt: false } : {}), active: this.active !== false,
+        ballSuppressed: this.shouldSuppressInlineReviewBall(),
         storage: { get: (key) => uni.getStorageSync(key), set: (key, value) => uni.setStorageSync(key, value) },
         // 正文浮球只是入口：清单在右栏审阅面板的「AI 审校」标签里。
         openPanel: () => this.openInlineReviewPanel(),

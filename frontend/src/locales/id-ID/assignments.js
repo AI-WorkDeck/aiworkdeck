@@ -170,7 +170,7 @@ export default {
   },
   draftBar: {
     label: "Draf tertunda dari instruksi tetap",
-    accepted: "Diterima · File disimpan di File Asisten AI / Instruksi tetap",
+    accepted: "Diterima · Disimpan di File Asisten AI / Instruksi tetap, siap diedit dan diselesaikan",
     ignored: "Diabaikan · File asli tidak diubah",
   },
 }

@@ -170,7 +170,7 @@ export default {
   },
   draftBar: {
     label: "來自交辦的待處理草稿",
-    accepted: "已接受 · 檔案儲存在「AI 助手檔案/交辦」",
+    accepted: "已接受 · 檔案儲存在「AI 助手檔案/交辦」，可直接編輯定稿",
     ignored: "已忽略 · 原檔案未更動",
   },
 }
