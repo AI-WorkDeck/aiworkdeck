@@ -339,6 +339,32 @@ class TabularDdReportServiceTest {
         assertTrue(allFacts.contains("买方立场"), "Executive summary facts must carry engagement context");
     }
 
+    @Test
+    void sanitizeReaderCopyStripsLeakedEnumsAndLiteralAmberInExecutiveNarrative() {
+        String zhRaw = "目前已完成人工复核并确认（LAWYER_CONFIRMED）的项目为零项，经律师编辑（LAWYER_EDITED）的项目为一项。"
+                + "其余全部红旗及琥珀项均为初筛未复核草稿（AI_DRAFT_UNVERIFIED），亦未发现已过期（STALE_UNVERIFIED或CONFIRMATION_INVALIDATED）项目。"
+                + "个别 AI_DRAFT_UNVERIFIED 结论与 NEEDS_CHECK 条目待核验。";
+        String zhClean = TabularDdReportService.sanitizeReaderCopy(zhRaw, false);
+        assertFalse(zhClean.contains("LAWYER_CONFIRMED"), zhClean);
+        assertFalse(zhClean.contains("LAWYER_EDITED"), zhClean);
+        assertFalse(zhClean.contains("AI_DRAFT_UNVERIFIED"), zhClean);
+        assertFalse(zhClean.contains("STALE_UNVERIFIED"), zhClean);
+        assertFalse(zhClean.contains("CONFIRMATION_INVALIDATED"), zhClean);
+        assertFalse(zhClean.contains("NEEDS_CHECK"), zhClean);
+        assertFalse(zhClean.contains("琥珀项"), zhClean);
+        assertTrue(zhClean.contains("黄旗项"), zhClean);
+        assertTrue(zhClean.contains("初筛未复核草稿"), zhClean);
+        assertTrue(zhClean.contains("需核对"), zhClean);
+
+        String enRaw = "One item is lawyer-edited (LAWYER_EDITED) while eight red flags remain AI_DRAFT_UNVERIFIED (STALE_UNVERIFIED or CONFIRMATION_INVALIDATED).";
+        String enClean = TabularDdReportService.sanitizeReaderCopy(enRaw, true);
+        assertFalse(enClean.contains("LAWYER_EDITED"), enClean);
+        assertFalse(enClean.contains("AI_DRAFT_UNVERIFIED"), enClean);
+        assertFalse(enClean.contains("STALE_UNVERIFIED"), enClean);
+        assertFalse(enClean.contains("CONFIRMATION_INVALIDATED"), enClean);
+        assertTrue(enClean.contains("preliminary AI draft"), enClean);
+    }
+
     private static Map<String, String> unzipUtf8(byte[] bytes) throws Exception {
         Map<String, String> out = new LinkedHashMap<>();
         try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(bytes))) {

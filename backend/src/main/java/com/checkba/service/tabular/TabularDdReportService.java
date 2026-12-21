@@ -891,8 +891,8 @@ public class TabularDdReportService {
             }
 
             String sys = english
-                    ? "Write a concise 2-paragraph executive legal due diligence summary in formal plain prose (NO markdown symbols like **, ##, bullets, or lists). Tailor emphasis to the Engagement Parameters when provided. Ground every statement strictly in the structured findings provided, explicitly distinguishing lawyer-verified items (LAWYER_EDITED / LAWYER_CONFIRMED) from preliminary AI drafts (AI_DRAFT_UNVERIFIED) and stale items (STALE_UNVERIFIED / CONFIRMATION_INVALIDATED); never present unverified or stale items as confirmed truth. Note lawyer verification coverage and scope limitations (unread/scan files), and NEVER include desktop software instructions, OCR settings hints, or billing notes."
-                    : "用正式、克制、清晰的中文法律尽调书面语写 1–2 段执行摘要，结合委托背景参数（如已提供客户立场、交易背景、重要性标准、审查截止日）概括全部主要红旗与重点风险及建议核查方向。必须严格区分已人工复核项（LAWYER_EDITED / LAWYER_CONFIRMED）、初筛未复核草稿（AI_DRAFT_UNVERIFIED）及已过期项（STALE_UNVERIFIED / CONFIRMATION_INVALIDATED），严禁将未复核或已过期结论表述为已确认事实；严禁使用任何 Markdown 标记（如 **、##、- 列表符号），只输出纯自然段正文，严禁编造事实或文件名，严禁在报告正文中出现软件 OCR 设置操作指引或计费说明。";
+                    ? "Write a concise 2-paragraph executive legal due diligence summary in formal plain prose (NO markdown symbols like **, ##, bullets, or lists). Tailor emphasis to the Engagement Parameters when provided. Ground every statement strictly in the structured findings provided, explicitly distinguishing lawyer-verified items from preliminary AI drafts and stale items; never present unverified or stale items as confirmed truth. NEVER echo raw internal status codes (such as AI_DRAFT_UNVERIFIED, LAWYER_EDITED, LAWYER_CONFIRMED, STALE_UNVERIFIED, CONFIRMATION_INVALIDATED, RED_FLAG, AMBER_FLAG, or NEEDS_CHECK) in visible prose; use natural legal English instead. Note lawyer verification coverage and scope limitations (unread/scan files), and NEVER include desktop software instructions, OCR settings hints, or billing notes."
+                    : "用正式、克制、清晰的中文法律尽调书面语写 1–2 段执行摘要，结合委托背景参数（如已提供客户立场、交易背景、重要性标准、审查截止日）概括全部主要红旗与重点风险及建议核查方向。必须严格区分已人工复核项、初筛未复核草稿及已过期项，严禁将未复核或已过期结论表述为已确认事实；严禁在正文中直接输出任何英文状态枚举代码（如 AI_DRAFT_UNVERIFIED、LAWYER_EDITED、LAWYER_CONFIRMED、STALE_UNVERIFIED、CONFIRMATION_INVALIDATED、RED_FLAG、AMBER_FLAG、NEEDS_CHECK）或生硬直译（如「琥珀项」），统一使用「律师已修改」「律师已确认」「初筛未复核草稿」「已过期待重跑」「红旗项」「黄旗项」等自然法律中文；严禁使用任何 Markdown 标记（如 **、##、- 列表符号），只输出纯自然段正文，严禁编造事实或文件名，严禁在报告正文中出现软件 OCR 设置操作指引或计费说明。";
             String raw = callSummaryModel(model, userId, projectId, sys, finalInput);
             return sanitizeReaderCopy(raw, english);
         } catch (Exception e) {
@@ -1049,18 +1049,43 @@ public class TabularDdReportService {
         return failureReasonDisplay(cls, status, english);
     }
 
+    private static final Pattern LEAKED_INTERNAL_ENUM_PAREN = Pattern.compile(
+            "[（(]\\s*(?:AI_DRAFT_UNVERIFIED|LAWYER_EDITED|LAWYER_CONFIRMED|STALE_UNVERIFIED|CONFIRMATION_INVALIDATED|RED_FLAG|AMBER_FLAG|GREEN_FLAG|NEEDS_CHECK)"
+                    + "(?:\\s*(?:[、,，/]|或|及|and|or)\\s*(?:AI_DRAFT_UNVERIFIED|LAWYER_EDITED|LAWYER_CONFIRMED|STALE_UNVERIFIED|CONFIRMATION_INVALIDATED|RED_FLAG|AMBER_FLAG|GREEN_FLAG|NEEDS_CHECK))*\\s*[）)]");
+
     static String sanitizeReaderCopy(String text, boolean english) {
         if (text == null || text.isBlank()) return "";
-        if (!INTERNAL_APP_HINT.matcher(text).find()) return text;
-        // 逐句剔除混入软件设置/计费说明的句子，保留合规法律正文
-        String[] sentences = text.split("(?<=[。！？.!?])\\s*");
-        StringBuilder sb = new StringBuilder();
-        for (String s : sentences) {
-            if (s.isBlank() || INTERNAL_APP_HINT.matcher(s).find()) continue;
-            if (sb.length() > 0 && english) sb.append(' ');
-            sb.append(s.trim());
+        String cleaned = text;
+        if (INTERNAL_APP_HINT.matcher(cleaned).find()) {
+            // 逐句剔除混入软件设置/计费说明的句子，保留合规法律正文
+            String[] sentences = cleaned.split("(?<=[。！？.!?])\\s*");
+            StringBuilder sb = new StringBuilder();
+            for (String s : sentences) {
+                if (s.isBlank() || INTERNAL_APP_HINT.matcher(s).find()) continue;
+                if (sb.length() > 0 && english) sb.append(' ');
+                sb.append(s.trim());
+            }
+            cleaned = sb.toString().trim();
         }
-        return sb.toString().trim();
+        // 清理模型偶发回显到读者正文的内部状态枚举与生硬直译（dev-board#2569）
+        cleaned = LEAKED_INTERNAL_ENUM_PAREN.matcher(cleaned).replaceAll("");
+        cleaned = cleaned
+                .replace("AI_DRAFT_UNVERIFIED", english ? "preliminary AI draft" : "初筛未复核草稿")
+                .replace("LAWYER_CONFIRMED", english ? "lawyer-confirmed" : "律师已确认")
+                .replace("LAWYER_EDITED", english ? "lawyer-edited" : "律师已修改")
+                .replace("STALE_UNVERIFIED", english ? "stale and pending re-verification" : "已过期待重跑")
+                .replace("CONFIRMATION_INVALIDATED", english ? "pending re-confirmation" : "待重新确认")
+                .replace("RED_FLAG", english ? "red flag" : "高风险红旗")
+                .replace("AMBER_FLAG", english ? "amber flag" : "中风险黄旗")
+                .replace("GREEN_FLAG", english ? "low risk" : "低风险绿旗")
+                .replace("NEEDS_CHECK", english ? "needs review" : "需核对");
+        if (!english) {
+            cleaned = cleaned
+                    .replace("琥珀项", "黄旗项")
+                    .replace("琥珀旗", "黄旗")
+                    .replace("琥珀色风险", "中风险黄旗");
+        }
+        return cleaned.replaceAll("[ \\t]{2,}", " ").trim();
     }
 
     private static String failureReasonDisplay(String cls, String status, boolean english) {
