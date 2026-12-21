@@ -342,27 +342,22 @@ class TabularDdReportServiceTest {
     @Test
     void sanitizeReaderCopyStripsLeakedEnumsAndLiteralAmberInExecutiveNarrative() {
         String zhRaw = "目前已完成人工复核并确认（LAWYER_CONFIRMED）的项目为零项，经律师编辑（LAWYER_EDITED）的项目为一项。"
-                + "其余全部红旗及琥珀项均为初筛未复核草稿（AI_DRAFT_UNVERIFIED），亦未发现已过期（STALE_UNVERIFIED或CONFIRMATION_INVALIDATED）项目。"
-                + "个别 AI_DRAFT_UNVERIFIED 结论与 NEEDS_CHECK 条目待核验。";
+                + "其余全部红旗及琥珀项（含琥珀旗与琥珀色风险）均为初筛未复核草稿（AI_DRAFT_UNVERIFIED），亦未发现已过期（STALE_UNVERIFIED或CONFIRMATION_INVALIDATED）项目。"
+                + "个别 AI_DRAFT_UNVERIFIED 结论、RED_FLAG、AMBER_FLAG、GREEN_FLAG、NEEDS_CHECK 及 needs_review_risk_language 条目待核验。";
         String zhClean = TabularDdReportService.sanitizeReaderCopy(zhRaw, false);
-        assertFalse(zhClean.contains("LAWYER_CONFIRMED"), zhClean);
-        assertFalse(zhClean.contains("LAWYER_EDITED"), zhClean);
-        assertFalse(zhClean.contains("AI_DRAFT_UNVERIFIED"), zhClean);
-        assertFalse(zhClean.contains("STALE_UNVERIFIED"), zhClean);
-        assertFalse(zhClean.contains("CONFIRMATION_INVALIDATED"), zhClean);
-        assertFalse(zhClean.contains("NEEDS_CHECK"), zhClean);
-        assertFalse(zhClean.contains("琥珀项"), zhClean);
-        assertTrue(zhClean.contains("黄旗项"), zhClean);
-        assertTrue(zhClean.contains("初筛未复核草稿"), zhClean);
-        assertTrue(zhClean.contains("需核对"), zhClean);
+        assertEquals(
+                "目前已完成人工复核并确认的项目为零项，经律师编辑的项目为一项。"
+                        + "其余全部红旗及黄旗项（含黄旗与中风险黄旗）均为初筛未复核草稿，亦未发现已过期项目。"
+                        + "个别初筛未复核草稿结论、高风险红旗、中风险黄旗、低风险绿旗、需核对及含风险表述待复核项条目待核验。",
+                zhClean);
 
-        String enRaw = "One item is lawyer-edited (LAWYER_EDITED) while eight red flags remain AI_DRAFT_UNVERIFIED (STALE_UNVERIFIED or CONFIRMATION_INVALIDATED).";
+        String enRaw = "One item is lawyer-edited (LAWYER_EDITED), eight red flags (RED_FLAG) remain AI_DRAFT_UNVERIFIED (STALE_UNVERIFIED OR CONFIRMATION_INVALIDATED). "
+                + "Another item is NEEDS_CHECK (needs_review_risk_language), plus one AMBER_FLAG and GREEN_FLAG.";
         String enClean = TabularDdReportService.sanitizeReaderCopy(enRaw, true);
-        assertFalse(enClean.contains("LAWYER_EDITED"), enClean);
-        assertFalse(enClean.contains("AI_DRAFT_UNVERIFIED"), enClean);
-        assertFalse(enClean.contains("STALE_UNVERIFIED"), enClean);
-        assertFalse(enClean.contains("CONFIRMATION_INVALIDATED"), enClean);
-        assertTrue(enClean.contains("preliminary AI draft"), enClean);
+        assertEquals(
+                "One item is lawyer-edited, eight red flags remain preliminary AI draft. "
+                        + "Another item is needs review, plus one amber flag and low risk.",
+                enClean);
     }
 
     private static Map<String, String> unzipUtf8(byte[] bytes) throws Exception {
