@@ -1052,10 +1052,11 @@ public class TabularDdReportService {
 
     private static final String INTERNAL_ENUM_TOKEN =
             "(?:AI_DRAFT_UNVERIFIED|LAWYER_EDITED|LAWYER_CONFIRMED|STALE_UNVERIFIED|CONFIRMATION_INVALIDATED|RED_FLAG|AMBER_FLAG|GREEN_FLAG|NEEDS_CHECK|needs_review_risk_language)";
-    private static final Pattern INTERNAL_ENUM_TOKEN_PATTERN = Pattern.compile(INTERNAL_ENUM_TOKEN);
     private static final Pattern LEAKED_INTERNAL_ENUM_PAREN = Pattern.compile(
             "[（(][ \\t]*+" + INTERNAL_ENUM_TOKEN
                     + "(?:[ \\t]*+(?:[、,，/;；]|或|及|和|与|[aA][nN][dD]|[oO][rR])[ \\t]*+" + INTERNAL_ENUM_TOKEN + ")*+[ \\t]*+[）)]");
+    private static final Pattern SINGLE_INTERNAL_ENUM_PAREN = Pattern.compile(
+            "^[（(][ \\t]*+(" + INTERNAL_ENUM_TOKEN + ")[ \\t]*+[）)]$");
 
     static String sanitizeReaderCopy(String text, boolean english) {
         if (text == null || text.isBlank()) return "";
@@ -1072,17 +1073,17 @@ public class TabularDdReportService {
             cleaned = sb.toString().trim();
         }
         // 清理模型偶发回显到读者正文的内部状态枚举与生硬直译（dev-board#2569）：
-        // 仅当紧邻前文已明确表达相同复核/风险语义时才移除冗余括号；独立限定语一律保留并转译为自然法律表述
+        // 仅当单枚举括号紧接在等价的肯定法律标签末尾时才去重；任何独立限定语或多枚举括号一律保留并转译为自然法律表述
         Matcher pm = LEAKED_INTERNAL_ENUM_PAREN.matcher(cleaned);
         if (pm.find()) {
             StringBuilder out = new StringBuilder(cleaned.length());
             int lastEnd = 0;
             do {
                 out.append(cleaned, lastEnd, pm.start());
-                int prefixStart = Math.max(0, pm.start() - 24);
+                int prefixStart = Math.max(0, pm.start() - 40);
                 String prefix = cleaned.substring(prefixStart, pm.start());
                 String group = pm.group();
-                if (!isRedundantEnumParenthetical(prefix, group)) {
+                if (!isExactRedundantSingleEnumParenthetical(prefix, group)) {
                     String translated = translateInternalEnums(group, english);
                     if (english) {
                         translated = translated.replace(" OR ", " or ").replace(" AND ", " and ");
@@ -1118,33 +1119,33 @@ public class TabularDdReportService {
                 .replace("needs_review_risk_language", english ? "unrated risk-language item" : "含风险表述待复核项");
     }
 
-    private static boolean isRedundantEnumParenthetical(String prefix, String parenGroup) {
-        String lower = prefix.toLowerCase(Locale.ROOT);
-        Matcher tm = INTERNAL_ENUM_TOKEN_PATTERN.matcher(parenGroup);
-        boolean foundAny = false;
-        while (tm.find()) {
-            foundAny = true;
-            String tok = tm.group();
-            boolean covered = switch (tok) {
-                case "LAWYER_CONFIRMED" -> lower.contains("确认") || lower.contains("confirmed");
-                case "LAWYER_EDITED" -> lower.contains("编辑") || lower.contains("修改") || lower.contains("edited");
-                case "AI_DRAFT_UNVERIFIED" -> lower.contains("未复核") || lower.contains("草稿")
-                        || lower.contains("unverified") || lower.contains("preliminary") || lower.contains("draft");
-                case "STALE_UNVERIFIED" -> lower.contains("过期") || lower.contains("陈旧") || lower.contains("stale");
-                case "CONFIRMATION_INVALIDATED" -> lower.contains("过期") || lower.contains("失效")
-                        || lower.contains("重新确认") || lower.contains("invalidated") || lower.contains("re-confirmation");
-                case "RED_FLAG" -> lower.contains("红旗") || lower.contains("高风险") || lower.contains("red flag");
-                case "AMBER_FLAG" -> lower.contains("黄旗") || lower.contains("琥珀") || lower.contains("中风险") || lower.contains("amber");
-                case "GREEN_FLAG" -> lower.contains("绿旗") || lower.contains("低风险") || lower.contains("green") || lower.contains("low risk");
-                case "NEEDS_CHECK" -> lower.contains("核对") || lower.contains("核查") || lower.contains("核验")
-                        || lower.contains("needs review") || lower.contains("needs check");
-                case "needs_review_risk_language" -> lower.contains("待复核") || lower.contains("风险表述")
-                        || lower.contains("risk-language") || lower.contains("unrated");
-                default -> false;
-            };
-            if (!covered) return false;
+    private static boolean isExactRedundantSingleEnumParenthetical(String prefix, String parenGroup) {
+        Matcher single = SINGLE_INTERNAL_ENUM_PAREN.matcher(parenGroup);
+        if (!single.matches()) {
+            return false;
         }
-        return foundAny;
+        String trimmed = prefix.stripTrailing().toLowerCase(Locale.ROOT);
+        String tok = single.group(1);
+        return switch (tok) {
+            case "LAWYER_CONFIRMED" -> endsWithAny(trimmed, "律师已确认", "已确认", "并确认", "lawyer-confirmed");
+            case "LAWYER_EDITED" -> endsWithAny(trimmed, "律师已修改", "律师修改", "律师已编辑", "律师编辑", "lawyer-edited");
+            case "AI_DRAFT_UNVERIFIED" -> endsWithAny(trimmed, "初筛未复核草稿", "未复核草稿", "preliminary ai draft");
+            case "STALE_UNVERIFIED" -> endsWithAny(trimmed, "已过期待重跑", "stale and pending re-verification");
+            case "CONFIRMATION_INVALIDATED" -> endsWithAny(trimmed, "待重新确认", "确认已失效", "pending re-confirmation");
+            case "RED_FLAG" -> endsWithAny(trimmed, "高风险红旗", "红旗", "red flag", "red flags");
+            case "AMBER_FLAG" -> endsWithAny(trimmed, "中风险黄旗", "黄旗", "amber flag", "amber flags");
+            case "GREEN_FLAG" -> endsWithAny(trimmed, "低风险绿旗", "绿旗", "green flag", "green flags", "low risk");
+            case "NEEDS_CHECK" -> endsWithAny(trimmed, "需核对", "needs review", "needs check");
+            case "needs_review_risk_language" -> endsWithAny(trimmed, "含风险表述待复核项", "unrated risk-language item");
+            default -> false;
+        };
+    }
+
+    private static boolean endsWithAny(String text, String... suffixes) {
+        for (String suffix : suffixes) {
+            if (text.endsWith(suffix)) return true;
+        }
+        return false;
     }
 
     private static String normalizeSpacesLinear(String s, boolean english) {

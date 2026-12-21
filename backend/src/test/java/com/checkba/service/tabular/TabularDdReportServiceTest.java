@@ -347,7 +347,7 @@ class TabularDdReportServiceTest {
         String zhClean = TabularDdReportService.sanitizeReaderCopy(zhRaw, false);
         assertEquals(
                 "目前已完成人工复核并确认的项目为零项，经律师编辑的项目为一项。"
-                        + "其余全部红旗及黄旗项（含黄旗与中风险黄旗）均为初筛未复核草稿，亦未发现已过期项目。"
+                        + "其余全部红旗及黄旗项（含黄旗与中风险黄旗）均为初筛未复核草稿，亦未发现已过期（已过期待重跑或待重新确认）项目。"
                         + "个别初筛未复核草稿结论、高风险红旗、中风险黄旗、低风险绿旗、需核对及含风险表述待复核项条目待核验。",
                 zhClean);
 
@@ -359,16 +359,26 @@ class TabularDdReportServiceTest {
                         + "Another item is needs review (unrated risk-language item), plus one amber flag and low risk.",
                 enClean);
 
-        // Standalone parenthetical verification qualifiers must NEVER be silently dropped
+        // Standalone parenthetical verification qualifiers must NEVER be silently dropped,
+        // even when an unrelated keyword ("draft"), prior sentence, or negation ("未过期") appears nearby
         assertEquals(
                 "The licence is valid (preliminary AI draft).",
                 TabularDdReportService.sanitizeReaderCopy("The licence is valid (AI_DRAFT_UNVERIFIED).", true));
+        assertEquals(
+                "The draft licence is valid (preliminary AI draft).",
+                TabularDdReportService.sanitizeReaderCopy("The draft licence is valid (AI_DRAFT_UNVERIFIED).", true));
         assertEquals(
                 "The licence is valid (pending re-confirmation).",
                 TabularDdReportService.sanitizeReaderCopy("The licence is valid (CONFIRMATION_INVALIDATED).", true));
         assertEquals(
                 "该证照有效（初筛未复核草稿）。",
                 TabularDdReportService.sanitizeReaderCopy("该证照有效（AI_DRAFT_UNVERIFIED）。", false));
+        assertEquals(
+                "甲项为草稿。乙项证照有效（初筛未复核草稿）。",
+                TabularDdReportService.sanitizeReaderCopy("甲项为草稿。乙项证照有效（AI_DRAFT_UNVERIFIED）。", false));
+        assertEquals(
+                "该证照未过期（待重新确认）。",
+                TabularDdReportService.sanitizeReaderCopy("该证照未过期（CONFIRMATION_INVALIDATED）。", false));
 
         // Long horizontal whitespace runs must normalize in linear time (no quadratic backtracking)
         String longSpaces = "A" + " ".repeat(50_000) + "B" + " ".repeat(10_000) + ".";
