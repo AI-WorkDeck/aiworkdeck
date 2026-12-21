@@ -355,9 +355,28 @@ class TabularDdReportServiceTest {
                 + "Another item is NEEDS_CHECK (needs_review_risk_language), plus one AMBER_FLAG and GREEN_FLAG.";
         String enClean = TabularDdReportService.sanitizeReaderCopy(enRaw, true);
         assertEquals(
-                "One item is lawyer-edited, eight red flags remain preliminary AI draft. "
-                        + "Another item is needs review, plus one amber flag and low risk.",
+                "One item is lawyer-edited, eight red flags remain preliminary AI draft (stale and pending re-verification or pending re-confirmation). "
+                        + "Another item is needs review (unrated risk-language item), plus one amber flag and low risk.",
                 enClean);
+
+        // Standalone parenthetical verification qualifiers must NEVER be silently dropped
+        assertEquals(
+                "The licence is valid (preliminary AI draft).",
+                TabularDdReportService.sanitizeReaderCopy("The licence is valid (AI_DRAFT_UNVERIFIED).", true));
+        assertEquals(
+                "The licence is valid (pending re-confirmation).",
+                TabularDdReportService.sanitizeReaderCopy("The licence is valid (CONFIRMATION_INVALIDATED).", true));
+        assertEquals(
+                "该证照有效（初筛未复核草稿）。",
+                TabularDdReportService.sanitizeReaderCopy("该证照有效（AI_DRAFT_UNVERIFIED）。", false));
+
+        // Long horizontal whitespace runs must normalize in linear time (no quadratic backtracking)
+        String longSpaces = "A" + " ".repeat(50_000) + "B" + " ".repeat(10_000) + ".";
+        long t0 = System.nanoTime();
+        String norm = TabularDdReportService.sanitizeReaderCopy(longSpaces, true);
+        long elapsedMs = (System.nanoTime() - t0) / 1_000_000L;
+        assertEquals("A B.", norm);
+        assertTrue(elapsedMs < 500, "Whitespace normalization should be linear time, took " + elapsedMs + "ms");
     }
 
     private static Map<String, String> unzipUtf8(byte[] bytes) throws Exception {

@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -1051,11 +1052,10 @@ public class TabularDdReportService {
 
     private static final String INTERNAL_ENUM_TOKEN =
             "(?:AI_DRAFT_UNVERIFIED|LAWYER_EDITED|LAWYER_CONFIRMED|STALE_UNVERIFIED|CONFIRMATION_INVALIDATED|RED_FLAG|AMBER_FLAG|GREEN_FLAG|NEEDS_CHECK|needs_review_risk_language)";
+    private static final Pattern INTERNAL_ENUM_TOKEN_PATTERN = Pattern.compile(INTERNAL_ENUM_TOKEN);
     private static final Pattern LEAKED_INTERNAL_ENUM_PAREN = Pattern.compile(
-            "[（(]\\s*" + INTERNAL_ENUM_TOKEN
-                    + "(?:\\s*(?:[、,，/;；]|或|及|和|与|[aA][nN][dD]|[oO][rR])\\s*" + INTERNAL_ENUM_TOKEN + ")*\\s*[）)]");
-    private static final Pattern SPACE_BEFORE_PUNCT = Pattern.compile("[ \\t]+([.,;:!?。，；：！？])");
-    private static final Pattern CJK_INNER_SPACE = Pattern.compile("([\\u4E00-\\u9FFF])[ \\t]+([\\u4E00-\\u9FFF])");
+            "[（(][ \\t]*+" + INTERNAL_ENUM_TOKEN
+                    + "(?:[ \\t]*+(?:[、,，/;；]|或|及|和|与|[aA][nN][dD]|[oO][rR])[ \\t]*+" + INTERNAL_ENUM_TOKEN + ")*+[ \\t]*+[）)]");
 
     static String sanitizeReaderCopy(String text, boolean english) {
         if (text == null || text.isBlank()) return "";
@@ -1071,9 +1071,41 @@ public class TabularDdReportService {
             }
             cleaned = sb.toString().trim();
         }
-        // 清理模型偶发回显到读者正文的内部状态枚举与生硬直译（dev-board#2569）
-        cleaned = LEAKED_INTERNAL_ENUM_PAREN.matcher(cleaned).replaceAll("");
-        cleaned = cleaned
+        // 清理模型偶发回显到读者正文的内部状态枚举与生硬直译（dev-board#2569）：
+        // 仅当紧邻前文已明确表达相同复核/风险语义时才移除冗余括号；独立限定语一律保留并转译为自然法律表述
+        Matcher pm = LEAKED_INTERNAL_ENUM_PAREN.matcher(cleaned);
+        if (pm.find()) {
+            StringBuilder out = new StringBuilder(cleaned.length());
+            int lastEnd = 0;
+            do {
+                out.append(cleaned, lastEnd, pm.start());
+                int prefixStart = Math.max(0, pm.start() - 24);
+                String prefix = cleaned.substring(prefixStart, pm.start());
+                String group = pm.group();
+                if (!isRedundantEnumParenthetical(prefix, group)) {
+                    String translated = translateInternalEnums(group, english);
+                    if (english) {
+                        translated = translated.replace(" OR ", " or ").replace(" AND ", " and ");
+                    }
+                    out.append(translated);
+                }
+                lastEnd = pm.end();
+            } while (pm.find());
+            out.append(cleaned, lastEnd, cleaned.length());
+            cleaned = out.toString();
+        }
+        cleaned = translateInternalEnums(cleaned, english);
+        if (!english) {
+            cleaned = cleaned
+                    .replace("琥珀项", "黄旗项")
+                    .replace("琥珀旗", "黄旗")
+                    .replace("琥珀色风险", "中风险黄旗");
+        }
+        return normalizeSpacesLinear(cleaned, english);
+    }
+
+    private static String translateInternalEnums(String text, boolean english) {
+        return text
                 .replace("AI_DRAFT_UNVERIFIED", english ? "preliminary AI draft" : "初筛未复核草稿")
                 .replace("LAWYER_CONFIRMED", english ? "lawyer-confirmed" : "律师已确认")
                 .replace("LAWYER_EDITED", english ? "lawyer-edited" : "律师已修改")
@@ -1084,20 +1116,70 @@ public class TabularDdReportService {
                 .replace("GREEN_FLAG", english ? "low risk" : "低风险绿旗")
                 .replace("NEEDS_CHECK", english ? "needs review" : "需核对")
                 .replace("needs_review_risk_language", english ? "unrated risk-language item" : "含风险表述待复核项");
-        if (!english) {
-            cleaned = cleaned
-                    .replace("琥珀项", "黄旗项")
-                    .replace("琥珀旗", "黄旗")
-                    .replace("琥珀色风险", "中风险黄旗");
-            // 清理中文替换后两侧残留空格
-            String prev;
-            do {
-                prev = cleaned;
-                cleaned = CJK_INNER_SPACE.matcher(cleaned).replaceAll("$1$2");
-            } while (!cleaned.equals(prev));
+    }
+
+    private static boolean isRedundantEnumParenthetical(String prefix, String parenGroup) {
+        String lower = prefix.toLowerCase(Locale.ROOT);
+        Matcher tm = INTERNAL_ENUM_TOKEN_PATTERN.matcher(parenGroup);
+        boolean foundAny = false;
+        while (tm.find()) {
+            foundAny = true;
+            String tok = tm.group();
+            boolean covered = switch (tok) {
+                case "LAWYER_CONFIRMED" -> lower.contains("确认") || lower.contains("confirmed");
+                case "LAWYER_EDITED" -> lower.contains("编辑") || lower.contains("修改") || lower.contains("edited");
+                case "AI_DRAFT_UNVERIFIED" -> lower.contains("未复核") || lower.contains("草稿")
+                        || lower.contains("unverified") || lower.contains("preliminary") || lower.contains("draft");
+                case "STALE_UNVERIFIED" -> lower.contains("过期") || lower.contains("陈旧") || lower.contains("stale");
+                case "CONFIRMATION_INVALIDATED" -> lower.contains("过期") || lower.contains("失效")
+                        || lower.contains("重新确认") || lower.contains("invalidated") || lower.contains("re-confirmation");
+                case "RED_FLAG" -> lower.contains("红旗") || lower.contains("高风险") || lower.contains("red flag");
+                case "AMBER_FLAG" -> lower.contains("黄旗") || lower.contains("琥珀") || lower.contains("中风险") || lower.contains("amber");
+                case "GREEN_FLAG" -> lower.contains("绿旗") || lower.contains("低风险") || lower.contains("green") || lower.contains("low risk");
+                case "NEEDS_CHECK" -> lower.contains("核对") || lower.contains("核查") || lower.contains("核验")
+                        || lower.contains("needs review") || lower.contains("needs check");
+                case "needs_review_risk_language" -> lower.contains("待复核") || lower.contains("风险表述")
+                        || lower.contains("risk-language") || lower.contains("unrated");
+                default -> false;
+            };
+            if (!covered) return false;
         }
-        cleaned = SPACE_BEFORE_PUNCT.matcher(cleaned).replaceAll("$1");
-        return cleaned.replaceAll("[ \\t]{2,}", " ").trim();
+        return foundAny;
+    }
+
+    private static String normalizeSpacesLinear(String s, boolean english) {
+        int n = s.length();
+        StringBuilder sb = new StringBuilder(n);
+        int i = 0;
+        while (i < n && (s.charAt(i) == ' ' || s.charAt(i) == '\t')) i++;
+        while (i < n) {
+            char c = s.charAt(i);
+            if (c == ' ' || c == '\t') {
+                int j = i + 1;
+                while (j < n && (s.charAt(j) == ' ' || s.charAt(j) == '\t')) j++;
+                if (j >= n) break; // trailing horizontal whitespace
+                char next = s.charAt(j);
+                boolean beforePunct = isSpaceStripPunct(next);
+                boolean betweenCjk = !english && sb.length() > 0 && isCjk(sb.charAt(sb.length() - 1)) && isCjk(next);
+                if (!beforePunct && !betweenCjk) {
+                    sb.append(' ');
+                }
+                i = j;
+            } else {
+                sb.append(c);
+                i++;
+            }
+        }
+        return sb.toString().trim();
+    }
+
+    private static boolean isSpaceStripPunct(char c) {
+        return c == '.' || c == ',' || c == ';' || c == ':' || c == '!' || c == '?'
+                || c == '。' || c == '，' || c == '；' || c == '：' || c == '！' || c == '？';
+    }
+
+    private static boolean isCjk(char c) {
+        return c >= '\u4E00' && c <= '\u9FFF';
     }
 
     private static String failureReasonDisplay(String cls, String status, boolean english) {
