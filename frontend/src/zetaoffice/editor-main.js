@@ -389,14 +389,19 @@ try {
     }
     if (msg.type === 'paint-sync') {
       const id = msg.id
+      const settleMs = Math.max(0, Math.min(180, Number(msg.settleMs) || 0))
       const reply = () => {
         try { hostTransport.send({ __lo: 'lo-relay', type: 'paint-sync-ack', id }) } catch (_) {}
       }
-      if (typeof requestAnimationFrame === 'function') {
-        requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(reply)))
-      } else {
-        setTimeout(reply, 0)
+      const runFrames = () => {
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(reply)))
+        } else {
+          setTimeout(reply, 0)
+        }
       }
+      if (settleMs > 0) setTimeout(runFrames, settleMs)
+      else runFrames()
       return
     }
     if (msg.type !== 'insight-sub') return

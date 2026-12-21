@@ -17,7 +17,7 @@
     <view class="adb-left">
       <text v-if="settled && settled.decision === 'ACCEPTED'" class="adb-check" aria-hidden="true">✓</text>
       <view v-else-if="!settled" class="adb-dot" aria-hidden="true"></view>
-      <text class="adb-label" :role="settled ? 'status' : undefined">{{ statusLabel }}</text>
+      <text class="adb-label" :title="statusLabel" :role="settled ? 'status' : undefined">{{ statusLabel }}</text>
       <text v-if="actionError" class="adb-error" role="alert">{{ actionError }}</text>
     </view>
     <view v-if="entry" class="adb-actions">

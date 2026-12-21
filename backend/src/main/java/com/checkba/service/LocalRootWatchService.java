@@ -8,6 +8,7 @@ import com.checkba.repository.ProjectRepository;
 import com.checkba.version.WorkSessionService;
 import io.methvin.watcher.DirectoryWatcher;
 import io.methvin.watcher.hashing.FileHasher;
+import io.methvin.watchservice.MacOSXListeningWatchService;
 import jakarta.annotation.PreDestroy;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
@@ -46,8 +47,12 @@ public class LocalRootWatchService {
 
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(LocalRootWatchService.class);
 
-    /** 防抖窗口：编辑器保存/Finder 拷贝往往是一串事件，合并成一次对账。 */
-    static final long DEBOUNCE_MILLIS = 800;
+    /** 防抖窗口：合并同一波写入/拷贝事件，同时将拖入新文件后的感知延迟压在 ≤ 1.5s（dev-board#2509 Round-9 P0 #2）。 */
+    static final long DEBOUNCE_MILLIS = 250;
+    /** 连续事件突发时的最大防抖上限：防止 Finder 连续写扩展属性/元数据不断重置计时器拖慢反馈。 */
+    static final long MAX_DEBOUNCE_MILLIS = 500;
+    /** macOS FSEvents 回调汇聚延迟（秒）：DirectoryWatcher 默认 0.5s，收紧至 0.1s 显著缩短文件落盘到 UI 提示的时延。 */
+    static final double MAC_FSEVENTS_LATENCY_SECONDS = 0.1;
 
     /**
      * 监听器给每个文件算的"指纹"——**只取 mtime，绝不能用默认的内容哈希**。
@@ -83,6 +88,7 @@ public class LocalRootWatchService {
         boolean deleted;
         long generation;
         long reconcileGeneration;
+        long burstStartNanos;
     }
 
     private final Map<Long, WatchState> watchers = new ConcurrentHashMap<>();
@@ -243,7 +249,7 @@ public class LocalRootWatchService {
     }
 
     DirectoryWatcher createWatcher(Path root, Runnable onChange) throws java.io.IOException {
-        return DirectoryWatcher.builder()
+        DirectoryWatcher.Builder builder = DirectoryWatcher.builder()
                     .path(root)
                     .fileHasher(WATCH_FILE_HASHER)   // 见 WATCH_FILE_HASHER：默认值会读穿整个文件夹
                     .listener(event -> {
@@ -260,8 +266,26 @@ public class LocalRootWatchService {
                             return;
                         }
                         onChange.run();
-                    })
-                    .build();
+                    });
+        if (isMacOs()) {
+            builder.watchService(new MacOSXListeningWatchService(new MacOSXListeningWatchService.Config() {
+                @Override
+                public double latency() {
+                    return MAC_FSEVENTS_LATENCY_SECONDS;
+                }
+
+                @Override
+                public FileHasher fileHasher() {
+                    // 与 DirectoryWatcher.Builder 默认一致：原生监听器内不用内容哈希，顶层仍用 WATCH_FILE_HASHER（mtime）
+                    return null;
+                }
+            }));
+        }
+        return builder.build();
+    }
+
+    private static boolean isMacOs() {
+        return System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("mac");
     }
 
     /** 该项目当前是否确实在监听中：注册失败或事件循环已死都是 false。 */
@@ -286,6 +310,7 @@ public class LocalRootWatchService {
             watcher = state.registered ? state.watcher : null;
             state.registered = false;
             state.watcher = null;
+            state.burstStartNanos = 0L;
             ScheduledFuture<?> f = pending.remove(projectId);
             if (f != null) f.cancel(false);
         }
@@ -305,12 +330,19 @@ public class LocalRootWatchService {
             if (closing || state.deleted) return;
             long generation = state.generation;
             long reconcileGeneration = ++state.reconcileGeneration;
+            long nowNanos = System.nanoTime();
+            if (state.burstStartNanos == 0L) {
+                state.burstStartNanos = nowNanos;
+            }
+            long elapsedMs = TimeUnit.NANOSECONDS.toMillis(Math.max(0L, nowNanos - state.burstStartNanos));
+            long delayMs = Math.max(0L, Math.min(DEBOUNCE_MILLIS, MAX_DEBOUNCE_MILLIS - elapsedMs));
             ScheduledFuture<?> prev = pending.get(projectId);
             if (prev != null) prev.cancel(false);
             pending.put(projectId, executor.schedule(() -> {
                 synchronized (state) {
                     if (closing || state.deleted || state.generation != generation
                             || state.reconcileGeneration != reconcileGeneration) return;
+                    state.burstStartNanos = 0L;
                     pending.remove(projectId);
                 }
                 try {
@@ -328,7 +360,7 @@ public class LocalRootWatchService {
                 } catch (Exception e) {
                     log.warn("对账失败: project={} ({})", projectId, e.getMessage());
                 }
-            }, DEBOUNCE_MILLIS, TimeUnit.MILLISECONDS));
+            }, delayMs, TimeUnit.MILLISECONDS));
         }
     }
 

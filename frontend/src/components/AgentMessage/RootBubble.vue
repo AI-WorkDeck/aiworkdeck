@@ -355,8 +355,8 @@ const isAssignmentReply = computed(() =>
   typeof isAssignmentConfirmationReply === 'function' ? isAssignmentConfirmationReply(props.bubble) : false
 )
 const copyableText = computed(() => (props.bubble.isStreaming ? '' : answerPlainText(humanizeToolNames(legalReadableText(props.bubble.content, t, allowPlainJson.value)))))
-const showCopy = computed(() => !!copyableText.value)
-// vault 是本机文件夹，只在桌面端可用；交办确认回执不挂「存入知识库」「重新生成」「用到文档」
+const showCopy = computed(() => !!copyableText.value && !isAssignmentReply.value)
+// vault 是本机文件夹，只在桌面端可用；交办确认回执不挂「复制」「存入知识库」「重新生成」「用到文档」
 const showSaveVault = computed(() => showCopy.value && isDesktopHost() && !isAssignmentReply.value)
 // 团队知识库引用（A3）：[[笔记名]] 渲染成链接 + 回答下方的出处条；打开由工作台提供（无工作台时不出）
 const openVaultNoteHost = inject('openVaultNote', null)

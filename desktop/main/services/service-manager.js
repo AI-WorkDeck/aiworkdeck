@@ -357,6 +357,18 @@ class ServiceManager {
     return { ok: true }
   }
 
+  // Round-9 P1: SIGTERM 硬超时兜底（<5s）触发时同步向仍存活的子进程发 SIGKILL，绝不留孤儿 JVM 进程。
+  forceKillAll() {
+    this.closing = true
+    for (const [, p] of this.procs) {
+      if (p && p.exitCode == null && p.signalCode == null) {
+        try { p.kill('SIGKILL') } catch (e) { /* ignore */ }
+      }
+    }
+    for (const [, s] of this.logStreams) { try { s.end() } catch (e) { /* ignore */ } }
+    this.logStreams.clear()
+  }
+
   /**
    * dev-board#2266: a pack install or upgrade switches the pack's current.json, but a running service keeps
    * the old code until it is restarted. Restart a running service whose pack directory changed since launch.

@@ -18,7 +18,7 @@
           <button v-for="tab in categories" :key="tab.key" role="tab" :aria-selected="category === tab.key" @click="changeCategory(tab.key)">{{ $t('messageCenter.' + tab.key) }}<span v-if="tab.count" class="category-count">{{ tab.count > 99 ? '99+' : tab.count }}</span></button>
         </div>
         <div class="list-filters">
-          <label class="project-filter"><span class="visually-hidden">{{ $t('messageCenter.projectFilter') }}</span><select v-model="projectKey" @change="changeProject"><option value="">{{ $t('messageCenter.allProjects') }}</option><option v-for="project in projects" :key="project.key" :value="project.key">{{ project.name }}</option></select></label>
+          <label class="project-filter"><span class="visually-hidden">{{ $t('messageCenter.projectFilter') }}</span><select v-model="projectKey" @change="changeProject"><option value="">{{ $t('messageCenter.allProjects') }}</option><option v-for="project in projects" :key="project.key" :value="project.key">{{ project.name }}</option></select><svg class="project-filter-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5" /></svg></label>
           <div class="search-field"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" /></svg><input v-model="search" class="center-search" type="search" :placeholder="$t('messageCenter.search')" :aria-label="$t('messageCenter.search')" /></div>
         </div>
         <div v-if="category === 'conversations' && !clientWithoutIm" class="list-actions"><button v-if="currentProjectId" :disabled="creating" @click="openProjectGroup">{{ $t('messageCenter.projectGroup') }}</button><button @click="form = 'create'">{{ $t('messageCenter.newChat') }}</button><button @click="form = 'join'">{{ $t('messageCenter.joinChat') }}</button></div>
@@ -34,7 +34,7 @@
             <span class="row-content">
               <span class="row-title"><span class="row-title-text">{{ item.title }}<template v-if="item.historicalDiscussion"> · {{ $t('messageCenter.historicalDiscussion') }}</template></span><span v-if="category === 'conversations' && item.unreadCount" class="unread-count">{{ item.unreadCount > 99 ? '99+' : item.unreadCount }}</span><span v-else-if="category !== 'conversations' && !isNoticeRead(item)" class="unread-dot" :aria-label="$t('messageCenter.unread')"></span></span>
               <span v-if="category === 'conversations' ? item.lastMessage : noticePreview(item)" class="row-preview">{{ category === 'conversations' ? (item.lastMessage?.text || item.lastMessage || '') : noticePreview(item) }}</span>
-              <span class="row-meta"><span :title="item.projectName || item.sourceName || ''">{{ metaLabelParts(item).head }}<span v-if="metaLabelParts(item).tail" class="row-meta-tail">{{ metaLabelParts(item).tail }}</span></span><span v-if="isFailedAssignmentNotice(item) && item.actionState === 'pending'" class="row-pending is-failed">{{ $t('assignments.entry.failed') }}</span><span v-else-if="item.actionState === 'pending'" class="row-pending">{{ $t('messageCenter.statusPending') }}</span></span>
+              <span class="row-meta"><span :title="item.projectName || item.sourceName || ''"><span class="row-meta-head">{{ metaLabelParts(item).head }}</span><span v-if="metaLabelParts(item).tail" class="row-meta-tail">{{ metaLabelParts(item).tail }}</span></span><span v-if="isFailedAssignmentNotice(item) && item.actionState === 'pending'" class="row-pending is-failed">{{ $t('assignments.entry.failed') }}</span><span v-else-if="item.actionState === 'pending'" class="row-pending">{{ $t('messageCenter.statusPending') }}</span></span>
             </span>
           </button>
           <div v-if="!loading && !error && !items.length" class="center-empty"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM4 14h5l2 3h2l2-3h5" /></svg><p>{{ $t(search.trim() ? 'messageCenter.emptySearch' : category === 'pending' ? 'messageCenter.emptyPending' : 'messageCenter.empty') }}</p><button v-if="search.trim()" @click="search = ''">{{ $t('messageCenter.clearSearch') }}</button><button v-else-if="category === 'pending' && notifications.length" class="empty-view-all-btn" @click="viewAllNotifications">{{ $t('messageCenter.viewAllNotices') }}</button></div>
@@ -500,7 +500,9 @@ export default {
 .category-count { font-size: 10px; line-height: 16px; min-width: 16px; border-radius: 8px; background: var(--awd-surface-2); padding: 0 3px; font-variant-numeric: tabular-nums; }
 [aria-selected=true] .category-count { background: var(--awd-surface); }
 .list-filters { padding: var(--awd-space-4, 16px); display: flex; flex-direction: column; gap: 10px; }
-.project-filter select { width: 100%; border-color: var(--awd-border-subtle); background: var(--awd-bg); }
+.project-filter { position: relative; display: block; }
+.project-filter select { width: 100%; appearance: none; -webkit-appearance: none; padding-inline-end: 28px; border-color: var(--awd-border-subtle); background: var(--awd-bg); }
+.project-filter .project-filter-chevron { position: absolute; inset-inline-end: 10px; top: 50%; width: 14px; height: 14px; transform: translateY(-50%); color: var(--awd-text-3); pointer-events: none; }
 .search-field { position: relative; display: flex; align-items: center; }
 .search-field svg { position: absolute; left: 10px; width: 15px; height: 15px; color: var(--awd-text-3); pointer-events: none; }
 .center-search { padding-left: 32px; width: 100%; border-color: var(--awd-border-subtle); }
@@ -524,9 +526,10 @@ export default {
 .row-title-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .inbox-row.unread .row-title { font-weight: 600; }
 .row-preview { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--awd-text-2); font-size: 12px; line-height: 1.5; }
-.row-meta { display: flex; align-items: flex-start; gap: 8px; color: var(--awd-text-3); font-size: 11px; line-height: 1.5; }
-.row-meta > span:first-child { min-width: 0; flex: 1 1 auto; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: break-word; }
-.row-meta-tail { white-space: nowrap; }
+.row-meta { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; min-width: 0; color: var(--awd-text-3); font-size: 11px; line-height: 1.5; }
+.row-meta > span:first-child { display: flex; align-items: center; min-width: 0; flex: 1 1 auto; overflow: hidden; }
+.row-meta-head { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-meta-tail { flex: none; white-space: nowrap; }
 .row-pending { color: var(--awd-accent-text); flex-shrink: 0; margin-inline-start: auto; white-space: nowrap; }
 .row-pending.is-failed { color: var(--awd-danger-text); }
 .unread-count { font-size: 10px; min-width: 17px; text-align: center; border-radius: 10px; padding: 0 4px; background: var(--awd-accent); color: var(--awd-text-on-accent); flex: none; }

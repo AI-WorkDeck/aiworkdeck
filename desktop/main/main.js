@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 const path = require('path')
-const { app, BrowserWindow, BrowserView, ipcMain, shell, desktopCapturer, screen, clipboard, Menu, globalShortcut, nativeTheme, powerMonitor, dialog } = require('electron')
+const { app, BrowserWindow, BrowserView, webContents, ipcMain, shell, desktopCapturer, screen, clipboard, Menu, globalShortcut, nativeTheme, powerMonitor, dialog } = require('electron')
 const { createServiceManager } = require('./services/service-manager')
 const { BackendSupervisor } = require('./services/backend-supervisor')
 const { createBackendDescriptor } = require('./services/backend-service')
@@ -2384,11 +2384,14 @@ app.on('activate', () => {
 
 // 后端有 45s 事务/文件退出宽限，再给强杀确认与队列清理留时间。
 const QUIT_STOP_TIMEOUT_MS = 55000
-// Round-8 P1：收到 SIGTERM 时跳过渲染层交互弹窗（如 ProjectExitDialog / 60s 保存等待），
-// 优雅停掉受管子进程并在 <5s 内干净退出，避免打开 .docx 标签时 SIGTERM 挂死 60s。
+// Round-8 / Round-9 P1：收到 SIGTERM 时跳过渲染层交互弹窗（如 ProjectExitDialog / 60s 保存等待），
+// 主动销毁打开的 .docx WASM <webview> 与窗口，优雅停掉受管子进程，并挂 unref 的硬退出兜底计时器（4.8s），
+// 确保即使 Chromium/WASM 销毁阶段卡死，也能在 <5s 内干净退出且不留孤儿进程。
 const SIGNAL_QUIT_GRACE_MS = 2800
 const SIGNAL_QUIT_STOP_TIMEOUT_MS = 4000
+const SIGNAL_QUIT_HARD_EXIT_MS = 4800
 let signalQuitReason = null
+let signalHardExitTimer = null
 
 function hideAllWindowsForQuit() {
   try {
@@ -2396,6 +2399,33 @@ function hideAllWindowsForQuit() {
       try { if (!w.isDestroyed()) w.hide() } catch (e) { /* ignore */ }
     }
   } catch (e) { /* ignore */ }
+}
+
+function destroyAllWindowsAndWebContentsForSignalQuit() {
+  try {
+    if (typeof webContents !== 'undefined' && typeof webContents.getAllWebContents === 'function') {
+      for (const wc of webContents.getAllWebContents()) {
+        try { if (wc && !wc.isDestroyed?.() && typeof wc.destroy === 'function') wc.destroy() } catch (e) { /* ignore */ }
+      }
+    }
+  } catch (e) { /* ignore */ }
+  try {
+    for (const w of BrowserWindow.getAllWindows()) {
+      try { if (!w.isDestroyed() && typeof w.destroy === 'function') w.destroy() } catch (e) { /* ignore */ }
+    }
+  } catch (e) { /* ignore */ }
+}
+
+function armSignalHardExitTimer(signal) {
+  if (signalHardExitTimer) return
+  signalHardExitTimer = setTimeout(() => {
+    try { services?.forceKillAll?.() } catch (_) { /* ignore */ }
+    try { modelManager?.killAllActive?.() } catch (_) { /* ignore */ }
+    try { destroyAllWindowsAndWebContentsForSignalQuit() } catch (_) { /* ignore */ }
+    logDesktopEvent('quit-signal-hard-exit', { pid: process.pid, signal, afterMs: SIGNAL_QUIT_HARD_EXIT_MS })
+    if (typeof process !== 'undefined' && typeof process.exit === 'function') process.exit(0)
+  }, SIGNAL_QUIT_HARD_EXIT_MS)
+  if (signalHardExitTimer && typeof signalHardExitTimer.unref === 'function') signalHardExitTimer.unref()
 }
 
 app.on('before-quit', async (e) => {
@@ -2439,6 +2469,10 @@ async function finishServicesShutdownAndExit({ signal = null } = {}) {
     //    收尾在后台进行。
     hideAllWindowsForQuit()
     const isSignal = !!(signal || signalQuitReason)
+    if (isSignal) {
+      armSignalHardExitTimer(signal || signalQuitReason)
+      destroyAllWindowsAndWebContentsForSignalQuit()
+    }
     if (nativeEditorManager) {
       try {
         await (isSignal
@@ -2466,16 +2500,16 @@ async function finishServicesShutdownAndExit({ signal = null } = {}) {
   logDesktopEvent('quit-end', { elapsedMs: Date.now() - quitStartedAt })
   updateService?.stop()
   try {
-    if (!signal && !signalQuitReason && fullUpdate?.isReady()) {
+    if (!signalQuitReason && fullUpdate?.isReady()) {
       const restart = updateRestartRequested
       if (await fullUpdate.installOnQuit(restart)) return
       // A second launch can arrive while the Windows helper is starting.
       // The successor will see its lock and ask it to reopen after installation.
       if (!restart && updateRestartRequested) relaunchApp(app, { log: logDesktopEvent })
-    } else if (!signal && !signalQuitReason && updateRestartRequested) relaunchApp(app, { log: logDesktopEvent })
+    } else if (!signalQuitReason && updateRestartRequested) relaunchApp(app, { log: logDesktopEvent })
   } catch (err) {
     logDesktopEvent('update-install-error', { message: String(err.message || err) })
-    if (!signal && !signalQuitReason && updateRestartRequested) relaunchApp(app, { log: logDesktopEvent })
+    if (!signalQuitReason && updateRestartRequested) relaunchApp(app, { log: logDesktopEvent })
   }
   app.exit(0)
 }
@@ -2484,15 +2518,20 @@ function handleTerminationSignal(signal) {
   const reason = `signal-${signal}`
   if (!signalQuitReason) signalQuitReason = reason
   if (typeof logQuitGuardBypass === 'function') logQuitGuardBypass(reason)
+  armSignalHardExitTimer(signal)
   if (typeof quitPreparation !== 'undefined' && quitPreparation && !quitPreparation.settled) {
     try { quitPreparation.resolve() } catch (_) { /* ignore */ }
   }
   if (!services) {
     quitInProgress = true
+    destroyAllWindowsAndWebContentsForSignalQuit()
     app.exit(0)
     return
   }
-  if (quitInProgress) return
+  if (quitInProgress) {
+    destroyAllWindowsAndWebContentsForSignalQuit()
+    return
+  }
   quitInProgress = true
   finishServicesShutdownAndExit({ signal })
 }
