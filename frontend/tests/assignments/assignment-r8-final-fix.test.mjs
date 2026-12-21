@@ -13,27 +13,15 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import zhAssignments from '../../src/locales/zh-CN/assignments.js'
-import zhCommon from '../../src/locales/zh-CN/common.js'
 import { createInlineReviewHost } from '../../src/composables/inlineReviewHost.js'
 import { attachInlineReview } from '../../src/composables/zetaOfficeInlineReview.js'
 
 const require = createRequire(import.meta.url)
 const { JSDOM } = require('jsdom')
-const { parse } = require('@vue/compiler-sfc')
 const dom = new JSDOM('<!doctype html><body></body>', { url: 'http://localhost' })
 for (const key of ['window', 'document', 'Document', 'Element', 'Node', 'HTMLElement', 'SVGElement']) globalThis[key] = dom.window[key]
-const Vue = require('vue/dist/vue.cjs.js')
 
 const read = rel => readFileSync(new URL('../../src/' + rel, import.meta.url), 'utf8')
-const tick = async () => { for (let i = 0; i < 3; i++) { await new Promise(r => setImmediate(r)); await Vue.nextTick() } }
-const TABLES = { assignments: zhAssignments, common: zhCommon }
-const $t = (key, params = {}) => {
-  const [ns, ...path] = key.split('.')
-  let value = TABLES[ns]
-  for (const part of path) value = value?.[part]
-  if (typeof value !== 'string') return key
-  return value.replace(/\{(\w+)\}/g, (_, name) => String(params[name] ?? ''))
-}
 
 function evalComponentScript(rel, overrides = {}) {
   const source = read(rel)
@@ -242,7 +230,7 @@ test('P1 #2b/c: MessageCenter attachment pill stays single-line with tail preser
   assert.match(mcSrc, /clamp\(288px,\s*34%,\s*360px\)/)
   assert.match(mcSrc, /class="row-meta"><span\s+:title=/)
   assert.match(mcSrc, /class="row-meta-tail"/)
-  assert.match(mcSrc, /\.row-meta\s*>\s*span:first-child\s*\{[^}]*-webkit-line-clamp:\s*2;/)
+  assert.match(mcSrc, /\.row-meta\s*\{[^}]*flex-wrap:\s*nowrap;/)
 })
 
 test('P2 #6 & #7: AssignmentDraftBar accepted copy updated across all 20 locales with fixed 35px height; AssignmentsPanel hides single-item monthly total header', async t => {

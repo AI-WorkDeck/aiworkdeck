@@ -1501,7 +1501,11 @@ export default {
       if (!this._fileChangesMounted || !this.watchLocalFiles || !this.projectId || !isDesktopHost()) return
       const projectId = this.projectId
       this._fileChangesStop = subscribeLocalProjectFileChanges(projectId, () => {
-        if (this._fileChangesMounted && this.watchLocalFiles && String(this.projectId) === String(projectId)) return this.loadFiles()
+        if (this._fileChangesMounted && this.watchLocalFiles && String(this.projectId) === String(projectId)) {
+          // Round-9 P0 #2: 磁盘对账 SSE 一到就并行通知交办状态条，不必串行等待文件树+标签全量返回
+          uni.$emit('awd:local-files-changed', { projectId })
+          return this.loadFiles()
+        }
       })
     },
     async handleFileClientAccess(item) {

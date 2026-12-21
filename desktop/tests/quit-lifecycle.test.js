@@ -150,29 +150,38 @@ function section(from, to) {
   return MAIN_SRC.slice(start, end)
 }
 
-function quitHarness({ stopAll, prepare = async () => {}, fullUpdate = null, restart = false, noServices = false, relaunch }) {
+function quitHarness({ stopAll, forceKillAll, prepare = async () => {}, fullUpdate = null, restart = false, noServices = false, relaunch, guestWebContents = [], processExit, setTimeoutImpl }) {
   const events = []
   const windows = []
   class Window extends EventEmitter {
     constructor() { super(); this.destroyed = false; this.hidden = false; windows.push(this) }
     isDestroyed() { return this.destroyed }
     hide() { this.hidden = true; events.push('hide') }
+    destroy() { this.destroyed = true; events.push('window-destroy') }
     static getAllWindows() { return windows.filter((w) => !w.destroyed) }
+  }
+  const webContents = {
+    getAllWebContents: () => guestWebContents,
   }
   const app = new EventEmitter()
   app.exit = (code) => events.push('exit:' + code)
   app.relaunch = () => events.push('relaunch')
   new Window()
   new Window()
-  const proc = Object.assign(new EventEmitter(), { pid: 4242, platform: 'darwin', env: {} })
+  const proc = Object.assign(new EventEmitter(), {
+    pid: 4242,
+    platform: 'darwin',
+    env: {},
+    ...(processExit ? { exit: processExit } : {}),
+  })
   const context = vm.createContext({
-    app, BrowserWindow: Window, console, path,
+    app, BrowserWindow: Window, webContents, console, path,
     relaunchApp: relaunch || ((a, opts) => relaunchApp(a, opts)),
     openPaths: { resume: () => events.push('resume-open-paths') },
     prepareRendererForQuit: prepare, fullUpdate, updateRestartRequested: restart, updateService: null, mainWindow: { webContents: { send: (type) => events.push(type) } },
     process: proc,
     // 墙钟上限的那个定时器在测试里立刻到点：本用例要验的是「卡住也会退出」，不是等 4 秒
-    setTimeout: (fn) => { Promise.resolve().then(fn); return 0 },
+    setTimeout: setTimeoutImpl || ((fn) => { Promise.resolve().then(fn); return 0 }),
     logDesktopEvent: (type, data) => events.push('log:' + type),
     logQuitGuardBypass: (reason) => events.push('bypass:' + reason),
     stopClipboardWatcher: () => events.push('stopClipboardWatcher'),
@@ -183,11 +192,11 @@ function quitHarness({ stopAll, prepare = async () => {}, fullUpdate = null, res
     let quitPreparation = null
     let backendSupervisor = null
     let nativeEditorManager = null
-    let services = globalThis.__noServices ? null : { stopAll: globalThis.__stopAll }
+    let services = globalThis.__noServices ? null : { stopAll: globalThis.__stopAll, forceKillAll: globalThis.__forceKillAll }
     let modelManager = { killAllActive: () => globalThis.__events.push('killAllActive') }
     ${section("app.on('activate'", '// 后端有 45s')}
     ${section('const QUIT_STOP_TIMEOUT_MS', "ipcMain.handle('checkba:backend-restart'")}
-  `, Object.assign(context, { __stopAll: stopAll, __events: events, __noServices: noServices }))
+  `, Object.assign(context, { __stopAll: stopAll, __forceKillAll: forceKillAll, __events: events, __noServices: noServices }))
   return { app, proc, windows, events, quitting: () => vm.runInContext('quitInProgress', context) }
 }
 
@@ -653,4 +662,54 @@ test('Round-8 P1: service-manager stopAll({ maxGraceMs }) bounds long stopTimeou
   const elapsed = Date.now() - t0
   assert.deepEqual(signals, ['SIGTERM', 'SIGKILL'])
   assert.ok(elapsed < 1000, `expected bounded stopAll well under 1s (got ${elapsed}ms)`)
+})
+
+test('Round-9 P1: SIGTERM with open .docx webview destroys guest webContents + windows and arms <5s hard process.exit(0) fallback', async () => {
+  const scheduled = []
+  let webviewDestroyed = 0
+  const guestWebview = {
+    destroyed: false,
+    isDestroyed() { return this.destroyed },
+    destroy() { this.destroyed = true; webviewDestroyed++ },
+  }
+  let forceKilled = 0
+  const hardExits = []
+  const h = quitHarness({
+    guestWebContents: [guestWebview],
+    stopAll: () => new Promise(() => {}), // simulate stalled stopAll or hung WASM teardown
+    forceKillAll: () => { forceKilled++; h.events.push('forceKillAll') },
+    processExit: (code) => { hardExits.push(code); h.events.push('process-exit:' + code) },
+    setTimeoutImpl: (fn, ms) => {
+      const handle = { fn, ms, unrefCalled: false, unref() { this.unrefCalled = true } }
+      scheduled.push(handle)
+      return handle
+    },
+  })
+
+  h.proc.emit('SIGTERM')
+  await Promise.resolve()
+
+  assert.equal(webviewDestroyed, 1, 'SIGTERM immediately destroys open .docx guest <webview> webContents so WASM cannot block app.exit(0)')
+  assert.ok(h.windows.every(w => w.destroyed), 'SIGTERM destroys all BrowserWindows after saving state and hiding')
+  const hardTimer = scheduled.find(t => t.ms >= 4000 && t.ms <= 4900)
+  assert.ok(hardTimer, `SIGTERM arms hard fallback exit timer under 5s (scheduled: ${JSON.stringify(scheduled.map(t => t.ms))})`)
+  assert.equal(hardTimer.unrefCalled, true, 'hard fallback exit timer must be unref()d so normal fast exit is never held open')
+
+  // Simulate app.exit(0) hanging in Chromium teardown -> hard timer fires, force-kills backend, and calls process.exit(0)
+  hardTimer.fn()
+  assert.equal(forceKilled, 1, 'hard fallback force-kills any remaining managed child processes before process.exit(0)')
+  assert.deepEqual(hardExits, [0], 'hard fallback exits cleanly with process.exit(0)')
+})
+
+test('Round-9 P1: service-manager forceKillAll sends SIGKILL synchronously to remaining live children', () => {
+  const mgr = createServiceManager({
+    ctx: { logDir: null, appDir: __dirname },
+    descriptors: [{ name: 'backend', eager: false, stopTimeoutMs: 45000, port: async () => 0, startTimeoutMs: () => 5000, commands: () => [] }],
+  })
+  assert.equal(typeof mgr.forceKillAll, 'function', 'ServiceManager exposes forceKillAll()')
+  const signals = []
+  mgr.procs.set('backend', { exitCode: null, signalCode: null, kill(sig) { signals.push(sig) } })
+  mgr.forceKillAll()
+  assert.deepEqual(signals, ['SIGKILL'])
+  assert.equal(mgr.closing, true)
 })

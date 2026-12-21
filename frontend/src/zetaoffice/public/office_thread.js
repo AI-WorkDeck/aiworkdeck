@@ -9100,6 +9100,10 @@ const EXEC = {
       zoomPref = { model: xModel, value: pref };
       let applied = next;
       try { applied = Number(vs.getPropertyValue('ZoomValue')) || next; } catch (e) {}
+      try {
+        const win = ctrl.getFrame && ctrl.getFrame() && ctrl.getFrame().getContainerWindow && ctrl.getFrame().getContainerWindow();
+        if (win && typeof win.invalidate === 'function') win.invalidate(0);
+      } catch (e) {}
       try { css.awt.Toolkit.create(context).processEventsToIdle(); } catch (e) {}
       try { if (typeof Module !== 'undefined' && typeof Module.resumeMainLoop === 'function') Module.resumeMainLoop(); } catch (e) {}
       return { success: true, zoom: applied, fitted: true };
@@ -9984,6 +9988,18 @@ const EXEC = {
         // blank draft (recordChanges:false from the host, dev-board#1910).
         try { xModel.setPropertyValue('RecordChanges', recordOnLoad); } catch (e) {}
         resetRevisionView();
+        // Round-9 P0 #1: apply initial ruler preference BEFORE first paintViewFrame() so Writer
+        // never blits an initial horizontal-ruler frame into #qtcanvas before set_view_options arrives.
+        if (p && p.initialViewOptions && p.initialViewOptions.ruler != null) {
+          try {
+            const vs = ctrl.getViewSettings();
+            if (vs) {
+              for (const k of ['ShowRulers', 'ShowHoriRuler', 'ShowVertRuler']) {
+                try { vs.setPropertyValue(k, !!p.initialViewOptions.ruler); } catch (e) {}
+              }
+            }
+          } catch (e) {}
+        }
       }
       // 装载期的规范化（修订开关、显示模式、锚点清场；Calc/Impress 装载同样会置位）
       // 把刚打开的模型留在 modified 态。此后任何一条纯视图命令（set_chrome /

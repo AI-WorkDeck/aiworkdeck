@@ -182,4 +182,40 @@ class LocalRootWatchServiceTest {
             svc.shutdown();
         }
     }
+
+    @Test
+    void burstFileEventsRemainBoundedUnderMaxDebounceAndFastWatcherConfig() throws Exception {
+        assertTrue(LocalRootWatchService.DEBOUNCE_MILLIS <= 300,
+                "DEBOUNCE_MILLIS should stay <= 300ms for <= 1.5s post-drop UX feedback");
+        assertTrue(LocalRootWatchService.MAX_DEBOUNCE_MILLIS <= 600,
+                "MAX_DEBOUNCE_MILLIS should bound Finder metadata bursts <= 600ms");
+        assertTrue(LocalRootWatchService.MAC_FSEVENTS_LATENCY_SECONDS <= 0.15,
+                "macOS FSEvents latency should stay <= 0.15s");
+
+        var projectService = mock(LocalProjectService.class);
+        var changes = mock(LocalProjectFileChangeService.class);
+        var notified = new CountDownLatch(1);
+        when(projectService.reconcileProject(9L))
+                .thenReturn(new LocalProjectService.ReconcileResult(1, false, false, 0, false));
+        org.mockito.Mockito.doAnswer(inv -> {
+            notified.countDown();
+            return null;
+        }).when(changes).filesChanged(9L);
+
+        var svc = new LocalRootWatchService(mock(com.checkba.repository.ProjectRepository.class), projectService, changes);
+        try {
+            long startMs = System.currentTimeMillis();
+            // Simulate continuous Finder xattr/metadata writes every 120ms; without MAX_DEBOUNCE_MILLIS cap this would keep resetting DEBOUNCE_MILLIS
+            for (int i = 0; i < 4; i++) {
+                org.springframework.test.util.ReflectionTestUtils.invokeMethod(svc, "scheduleReconcile", 9L);
+                Thread.sleep(120);
+            }
+            assertTrue(notified.await(900, TimeUnit.MILLISECONDS),
+                    "Reconcile + SSE filesChanged notification must not starve under burst events");
+            long elapsedMs = System.currentTimeMillis() - startMs;
+            assertTrue(elapsedMs < 1100, "Burst detection-to-SSE latency must remain < 1100ms, got " + elapsedMs + "ms");
+        } finally {
+            svc.shutdown();
+        }
+    }
 }

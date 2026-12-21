@@ -24,8 +24,8 @@
     <ul v-else class="as-list">
       <li v-for="item in items" :key="item.id" class="as-row" :class="{ 'is-paused': item.state === 'PAUSED', 'is-completed': item.state === 'COMPLETED' }">
         <div class="as-main">
-          <p class="as-text" :title="item.title || item.instruction">{{ item.title || item.instruction }}</p>
-          <p v-if="instructionSubtitleText(item)" class="as-instruction" :title="instructionSubtitleText(item)">{{ instructionSubtitleText(item) }}</p>
+          <p class="as-text" @mouseenter="syncOverflowTitle($event, item.title || item.instruction)">{{ item.title || item.instruction }}</p>
+          <p v-if="instructionSubtitleText(item)" class="as-instruction" @mouseenter="syncOverflowTitle($event, instructionSubtitleText(item))">{{ instructionSubtitleText(item) }}</p>
           <!-- 实走 X1（窄面板复查）：两行，没有分隔点——各项之间只留空隙，换行时不会有「·」开头或结尾。
                第一行是状态行：状态（启用中/已完成/已暂停含原因）、触发、产出方式、上次 … · 结果；第二行：本月运行 … 与未确认的说明 -->
           <p class="as-meta as-meta-run">
@@ -176,6 +176,14 @@ export default {
     startInChat() {
       this._suppressReturnFocus = true
       this.$emit('start-in-chat')
+    },
+    // Round-9 P0 #4: 仅在文字真实溢出被截断时才挂原生 title 提示，避免未截断标题被鼠标悬停时弹出的系统 tooltip 盖住下方说明行
+    syncOverflowTitle(event, text) {
+      const el = event && event.currentTarget
+      if (!el) return
+      const overflowing = (el.scrollWidth > el.clientWidth + 1) || (el.scrollHeight > el.clientHeight + 1)
+      if (overflowing && text) el.setAttribute('title', text)
+      else el.removeAttribute('title')
     },
     async load(quiet = false) {
       const serial = ++this._serial, projectId = this.projectId

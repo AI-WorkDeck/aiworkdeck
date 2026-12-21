@@ -125,8 +125,11 @@ public final class AssignmentConfirmation {
                         "The target date cannot be in the past."));
             }
         }
-        String when = AssignmentTexts.when(d.triggerType(), d.frequency(), d.dayOfWeek(), d.timeOfDay(),
-                targetDate, d.leadDays(), targetLabel);
+        // Round-9 P1 #5b: NEW_FILE 监听进入本项目的全部新文件（不按发送方过滤），在确认卡上如实写明边界而非静默扩大范围
+        String when = AssistantAssignment.NEW_FILE.equals(d.triggerType())
+                ? LangText.of("项目有新文件进入时（不区分来源）", "When any new file enters this project, regardless of sender")
+                : AssignmentTexts.when(d.triggerType(), d.frequency(), d.dayOfWeek(), d.timeOfDay(),
+                        targetDate, d.leadDays(), targetLabel);
         String what = shorten(d.instruction());
         String safetyZh = d.isProposeRevision()
                 ? "以待审修订建议呈现，经你接受前不改原文件。"

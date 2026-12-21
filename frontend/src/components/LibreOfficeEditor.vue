@@ -444,6 +444,8 @@ export default {
       // 本次打开后真存过一笔（导出并确认落盘）。保存栏只在这之后才说「已保存」——打开、定位、只看
       // 不改的原件不能让人以为被写过（表格审阅 film round 2 #11）。响应式，与 _savedOnce 同时置位。
       savedThisSession: false,
+      // Round-9 #7b: 记录本次打开后是否已有用户/AI 编辑（autosave 会清 dirty，不能仅靠 !dirty 抑制内联审校浮球）
+      editedThisSession: false,
       chromeInitialized: false,
       chromeInitFailed: false,
       // EvidenceLink 拖放：armed = 项目内有文件正在被拖（uni file-drag-start/end），
@@ -717,6 +719,8 @@ export default {
       if (newFile?.id !== oldFile?.id) {
         this.invalidateBackendSaveHint()
         this.assignmentDraftActive = false
+        this.editedThisSession = false
+        this._inlineReviewHost?.setBallSuppressed?.(this.shouldSuppressInlineReviewBall())
       }
       if (!newFile || oldFile) return
       this._adoptedSpare = true
@@ -1266,7 +1270,7 @@ export default {
     // 2) 做一次有界限的页宽适配（set_zoom fit:'width'）；
     // 3) 预取初始工具栏状态（get_ui_state）塞给 EditorToolbar，消除首帧「段落样式 | 字体 | 100%」占位闪烁；
     // 4) 在浏览器/桌面环境留出有界限的 Qt5 WASM 重绘稳态窗（~160ms）再等 2 帧 rAF，确保无标尺、页宽适配后的画布帧已进入合成器后再揭开遮罩。
-    async fitInitialPaneWidth(seq, timeoutMs = 1500) {
+    async fitInitialPaneWidth(seq, timeoutMs = 2000) {
       if (this.docLoadFailed || !this.executor || this.docKind !== 'writer') return false
       const executor = this.executor
       const deadline = Date.now() + timeoutMs
@@ -1305,6 +1309,16 @@ export default {
         const res = await bounded(executor.executeCommand('set_zoom', { fit: 'width' }), Math.max(200, remaining()))
         if (seq !== this._docLoadSeq || executor !== this.executor) return false
         if (res && res.success) {
+          // Round-9 P0 #1: 先留出有界 Qt5 WASM 重绘稳态窗，再走一次 get_ui_state 作为 worker 栅栏
+          // 确认新缩放与无标尺的 VCL/Qt5 主循环重绘已完成，随后由客体 paint-sync（含短稳态窗 + 3 帧 rAF）
+          // 与宿主 2 帧 rAF 确认合成器已切换新帧后再揭开遮罩，彻底消除最后 1 帧（33ms）100%/标尺闪现。
+          const hasRaf = typeof requestAnimationFrame === 'function'
+          if (hasRaf && remaining() > 32) {
+            const reserve = this._transportSend ? 180 : 80
+            const settleMs = Math.min(160, Math.max(0, remaining() - reserve))
+            if (settleMs > 0) await sleepMs(settleMs)
+            if (seq !== this._docLoadSeq || executor !== this.executor) return false
+          }
           try {
             const ui = await bounded(executor.executeCommand('get_ui_state', {}), Math.min(400, Math.max(50, remaining())))
             if (seq !== this._docLoadSeq || executor !== this.executor) return false
@@ -1314,14 +1328,10 @@ export default {
               this.initialToolbarState = seeded
             }
           } catch (e) { /* 预取工具栏状态失败时由 EditorToolbar.bootstrap 补齐 */ }
-          if (typeof requestAnimationFrame === 'function' && remaining() > 16) {
-            // Qt5 WASM 在 set_zoom / set_view_options 返回后将新缩放、无标尺的帧刷入合成器；
-            // 先留有界稳态窗，再等客体页内 3 帧 rAF（paint-sync）与宿主 2 帧 rAF，消除最后 1 帧（33ms）标尺/100% 闪现。
-            const settleMs = Math.min(200, Math.max(0, remaining() - 80))
-            if (settleMs > 0) await sleepMs(settleMs)
-            if (seq !== this._docLoadSeq || executor !== this.executor) return false
-            if (typeof this.waitForGuestPaintSync === 'function' && this._transportSend && remaining() > 32) {
-              await this.waitForGuestPaintSync(Math.min(140, remaining() - 16))
+          if (hasRaf && remaining() > 16) {
+            if (typeof this.waitForGuestPaintSync === 'function' && this._transportSend && remaining() > 48) {
+              const guestSettle = Math.min(100, Math.max(60, remaining() - 160))
+              await this.waitForGuestPaintSync(Math.min(260, remaining() - 32), { settleMs: guestSettle })
               if (seq !== this._docLoadSeq || executor !== this.executor) return false
             }
             if (remaining() > 16) {
@@ -1343,7 +1353,7 @@ export default {
       finally { for (const id of timers) clearTimeout(id); timers.clear() }
       return false
     },
-    waitForGuestPaintSync(timeoutMs = 140) {
+    waitForGuestPaintSync(timeoutMs = 260, { settleMs = 0 } = {}) {
       if (!this._transportSend) return Promise.resolve(false)
       if (!this._paintSyncResolvers) this._paintSyncResolvers = new Map()
       const id = (this._paintSyncSeq = (this._paintSyncSeq || 0) + 1)
@@ -1359,7 +1369,7 @@ export default {
         const timer = setTimeout(() => finish(false), Math.max(16, timeoutMs))
         this._paintSyncResolvers.set(id, () => finish(true))
         try {
-          this._transportSend({ __lo: 'lo-relay', type: 'paint-sync', id })
+          this._transportSend({ __lo: 'lo-relay', type: 'paint-sync', id, settleMs })
         } catch (e) {
           finish(false)
         }
@@ -1391,7 +1401,7 @@ export default {
       if (this.webviewEl && el === this.webviewEl) return false
       const tag = String(el.tagName || '').toUpperCase()
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable) return true
-      if (typeof el.closest === 'function' && el.closest('[role="dialog"], .awd-dlg-mask, .awd-dialog-mask, .as-dialog-mask, .chat-input, .chat-composer')) return true
+      if (typeof el.closest === 'function' && el.closest('[role="dialog"], [role="menu"], [role="listbox"], .libre-review-overview, .awd-dlg-mask, .awd-dialog-mask, .as-dialog-mask, .chat-input, .chat-composer')) return true
       return false
     },
     focusEditorIfSafe() {
@@ -1429,7 +1439,7 @@ export default {
       }
     },
     shouldSuppressInlineReviewBall() {
-      return !!(this.assignmentDraftActive || (!this.dirty && this.isAssignmentDraftOrigin()))
+      return !!(this.assignmentDraftActive || (!this.editedThisSession && !this.dirty && this.isAssignmentDraftOrigin()))
     },
     onAssignmentDraftState(state) {
       const next = !!(state && state.active)
@@ -2890,9 +2900,10 @@ export default {
       // _loadInFlight 让 retryLoad 知道此刻追加命令无济于事、只能重建引擎。
       const inflight = { seq }
       this._loadInFlight = inflight
+      const initialViewOptions = typeof getWriterViewOptions === 'function' ? getWriterViewOptions() : null
       let res
       try {
-        res = await this.executor.executeCommand('load_document', { bytes, name, authorName, ...draftOptions }, { timeoutMs: loadBudgetMs(bytes.length) })
+        res = await this.executor.executeCommand('load_document', { bytes, name, authorName, ...draftOptions, ...(initialViewOptions ? { initialViewOptions } : {}) }, { timeoutMs: loadBudgetMs(bytes.length) })
       } finally {
         if (this._loadInFlight === inflight) this._loadInFlight = null
       }
@@ -3330,7 +3341,12 @@ export default {
       if (this._reloading || this._saveDiscarded) return
       this._lastInteractionAt = Date.now()
       this.navigationContentKey++
+      const wasEdited = this.editedThisSession
+      this.editedThisSession = true
       this.dirty = true
+      if (!wasEdited) {
+        this._inlineReviewHost?.setBallSuppressed?.(this.shouldSuppressInlineReviewBall())
+      }
       this._writingHost?.modified()
       this._inlineReviewHost?.modified()
       if (!this._dirtySince) this._dirtySince = Date.now()

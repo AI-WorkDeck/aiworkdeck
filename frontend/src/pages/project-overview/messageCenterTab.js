@@ -113,8 +113,16 @@ export const messageCenterTabMethods = {
       else if (event && event.projectId != null && String(event.projectId) === String(this.projectId)) this.watchAssignmentRuns()
       else this._assignmentRunsChanged(event)
     }
+    this._assignmentLocalFilesChanged = event => {
+      if (event && event.projectId != null && String(event.projectId) !== String(this.projectId)) return
+      this._lastLocalFileWatchAt = Date.now()
+      if (this._assignmentWatchesNewFiles) this.watchAssignmentRuns()
+      else this.refreshAssignmentRuns()
+    }
     this._assignmentFilesChanged = event => {
       if (event && event.projectId != null && String(event.projectId) !== String(this.projectId)) return
+      // Parallel SSE awd:local-files-changed already triggered an immediate refresh just now.
+      if (Date.now() - (this._lastLocalFileWatchAt || 0) < 350) return
       if (this._assignmentWatchesNewFiles) this.watchAssignmentRuns()
       else this.refreshAssignmentRuns()
     }
@@ -126,6 +134,7 @@ export const messageCenterTabMethods = {
     uni.$on(ACCOUNT_CHANGED_EVENT, this._messageBadgeAccount)
     uni.$on('awd:message-center-changed', this._messageBadgeChanged)
     // A new file may start a run; the AI panel says when one was just created.
+    uni.$on('awd:local-files-changed', this._assignmentLocalFilesChanged)
     uni.$on('awd:files-changed', this._assignmentFilesChanged)
     uni.$on('awd:assignments-changed', this._assignmentCreated)
     document.addEventListener('visibilitychange', this._messageBadgeChanged)
@@ -144,6 +153,7 @@ export const messageCenterTabMethods = {
     clearTimeout(this._assignmentRunTimer)
     uni.$off(ACCOUNT_CHANGED_EVENT, this._messageBadgeAccount)
     uni.$off('awd:message-center-changed', this._messageBadgeChanged)
+    uni.$off('awd:local-files-changed', this._assignmentLocalFilesChanged)
     uni.$off('awd:files-changed', this._assignmentFilesChanged)
     uni.$off('awd:assignments-changed', this._assignmentCreated)
     document.removeEventListener('visibilitychange', this._messageBadgeChanged)
@@ -361,6 +371,12 @@ export const messageCenterTabMethods = {
       ? names.filter((name, i) => fresh.includes(waiting.keys[i]))
       : names.filter(name => fresh.includes(name))
     const shown = keys.length ? { count: fresh.length, names: freshNames.slice(0, 3) } : waiting
+    // Round-9 P0 #2: keep Explorer in lockstep with the 「收到新文件」 toast / 「准备中」 strip
+    // when the fast poll detects the dropped file slightly ahead of FileTree's SSE refresh.
+    if (Date.now() - (this._lastLocalFileWatchAt || 0) > 300) {
+      const tree = this.$refs?.fileTree
+      if (tree && typeof tree.loadFiles === 'function') tree.loadFiles()
+    }
     showActionToast({
       title: this.assignmentWaitingText(shown),
       icon: 'none',
