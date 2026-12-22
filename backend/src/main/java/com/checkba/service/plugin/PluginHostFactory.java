@@ -72,6 +72,13 @@ public class PluginHostFactory {
     @Autowired
     org.springframework.beans.factory.ObjectProvider<com.checkba.service.ai.PluginService> plugins;
 
+    com.checkba.service.assistant.AssistantChatPolicy assistantChatPolicy;
+
+    @Autowired(required = false)
+    void setAssistantChatPolicy(@org.springframework.context.annotation.Lazy com.checkba.service.assistant.AssistantChatPolicy policy) {
+        this.assistantChatPolicy = policy;
+    }
+
     private final ThreadLocal<ToolCall> currentCall = new ThreadLocal<>();
     private final ThreadLocal<Boolean> inJob = new ThreadLocal<>();
     private final Map<String, PluginHost> hosts = new ConcurrentHashMap<>();

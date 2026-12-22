@@ -121,6 +121,13 @@ public class HostServiceRegistry {
         this.worklog = worklog;
     }
 
+    private com.checkba.service.assistant.AssistantChatPolicy assistantChatPolicy;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setAssistantChatPolicy(@org.springframework.context.annotation.Lazy com.checkba.service.assistant.AssistantChatPolicy policy) {
+        this.assistantChatPolicy = policy;
+    }
+
     /** 本人在当前项目上的工作记录汇总（只读、只含本人、只给聚合数）；项目须有读权限。 */
     private Object worklogSummary(Call call) {
         Long projectId = requireProject(call, false);
@@ -152,6 +159,10 @@ public class HostServiceRegistry {
         Handler handler = Optional.ofNullable(handlers.get(service)).map(ops -> ops.get(operation))
                 .orElseThrow(() -> new IllegalArgumentException("Unknown host service operation: " + service + "." + operation));
         if (userId == null) throw new IllegalArgumentException(LangText.of("无法获取当前用户身份", "Cannot determine the current user"));
+        // 助理对话里没有插件能力（dev-board#2588）；工具闸在 ToolRegistry，这里是第二道
+        if (assistantChatPolicy != null && assistantChatPolicy.isAssistantWorkspace(contextProjectId)) {
+            throw new IllegalArgumentException(LangText.of("助理对话里不能用插件", "Plugins can't be used from an assistant chat"));
+        }
         Map<String, Object> safe = args == null ? Map.of() : args;
         Long projectId = longArg(safe, "projectId");
         if (projectId == null) projectId = contextProjectId;

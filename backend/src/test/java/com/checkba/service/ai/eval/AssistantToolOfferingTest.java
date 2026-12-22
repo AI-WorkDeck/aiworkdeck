@@ -73,8 +73,9 @@ class AssistantToolOfferingTest {
         open.fileType = "docx";
         c.activeDocument = open;
         EvalHarness.RunResult r = EvalHarness.run(c);
-        assertEquals(1, r.dispatches().size());
-        assertFalse(r.dispatches().get(0).found(), "no editor tool runs from an assistant chat, whatever document is open");
+        assertTrue(r.dispatches().isEmpty(), "no editor tool runs from an assistant chat, whatever document is open");
+        assertTrue(r.checkpointFileIds().isEmpty());
+        assertTrue(String.join("\n", r.promptTexts()).contains("助理对话里做不了这一步"));
         for (List<String> names : r.toolNamesOfferedPerLlmCall()) {
             assertTrue(names.stream().noneMatch(n -> n.matches("(?:doc|sheet|slide)_.*") && !n.equals("doc_list_project_files")), names.toString());
         }
@@ -108,13 +109,44 @@ class AssistantToolOfferingTest {
                 chat("AGENT", null, null, null), chat("AGENT", "none", null, null), chat("ASK", null, null, null),
                 chat("ASK", "none", ConversationIssuanceService.ASSIGNMENT_SCOPE, null),
                 chat("AGENT", null, null, Project.SCRATCH), chat("AGENT", null, null, Project.LOOSE_FILES),
-                chat("AGENT", "web", null, Project.ASSISTANT), chat("AGENT", "office", null, Project.ASSISTANT),
+                chat("AGENT", "web", null, Project.ASSISTANT),
                 chat("AGENT", "web", null, null), chat("AGENT", "office", null, null));
         for (EvalCase c : others) {
             TreeSet<String> hit = new TreeSet<>(offered(c));
             hit.retainAll(AssistantChatPolicy.ONLY_TOOLS);
             assertTrue(hit.isEmpty(), c.mode + "/" + c.clientCapability + "/" + c.conversationScope + "/" + c.projectType + " → " + hit);
         }
+    }
+
+    private static final List<String> BUILTIN = List.of("meeting_list", "meeting_get_transcript", "doc_open_file", "doc_find_replace",
+            "read_file", "write_file", "move_files", "save_memory", "memory_write", "memory_delete", "run_python");
+
+    /** 别的案件够得着的、会改东西的、插件与 MCP 的：目录里查不到，直接点名也不执行，不出确认卡，不建检查点。 */
+    @ParameterizedTest
+    @ValueSource(strings = {"desensitize_preview", "desensitize_redact", "meeting_list", "meeting_get_transcript", "doc_open_file",
+            "doc_find_replace", "read_file", "write_file", "move_files", "save_memory", "memory_write", "memory_delete", "run_python",
+            "lawfirm_management_overview", "project_im_read_messages", "plugin_mcp_x_y", "user_mcp_x_y"})
+    void nothingOutsideTheListIsDisclosedOrRun(String tool) {
+        EvalCase c = chat("AGENT", null, null, Project.ASSISTANT,
+                "<process name=\"目录\"><tool_code>list_tools(names=\"" + tool + "\")</tool_code></process>",
+                "<process name=\"调用\"><tool_code>" + tool + "()</tool_code></process>", "<final>ok</final>");
+        c.fakeDeclaredReadTools = List.of("desensitize_preview", "project_im_read_messages");
+        EvalHarness.RunResult r = EvalHarness.run(c);
+        assertTrue(r.dispatches().stream().allMatch(d -> d.resolvedName().equals("list_tools")), r.dispatches().toString());
+        assertEquals(3, r.promptTexts().size());
+        assertFalse(r.promptTexts().get(1).contains(tool + "("), "the directory does not show its signature: " + r.promptTexts().get(1));
+        // 评测注册表里没装插件：插件与 MCP 的名字只会得到「没有这个工具」，真装上时的拒绝见 AssistantChatToolGateTest
+        assertTrue(r.promptTexts().get(2).contains(AssistantChatPolicy.refusalFor(tool)) || !BUILTIN.contains(tool), r.promptTexts().get(2));
+        assertTrue(r.toolNamesOfferedPerLlmCall().stream().allMatch(names -> FIRST_ROUND.containsAll(names)), r.toolNamesOfferedPerLlmCall().toString());
+        assertTrue(r.checkpointFileIds().isEmpty() && !r.sseEvents().toString().contains("awaiting_input"), r.sseEvents().toString());
+    }
+
+    /** 案件对话：确认卡写明交给谁，不写案件；工具规格与没有助理功能时逐字相同。 */
+    @Test
+    void anOrdinaryCardNamesTheAssistantButNotTheMatter() {
+        EvalHarness.RunResult r = EvalHarness.run(chat("AGENT", null, null, null, card(BASE)));
+        String events = r.sseEvents().toString();
+        assertTrue(events.contains("交给：诉讼助理") && !events.contains("案件："), events);
     }
 
     private static String card(String args) {

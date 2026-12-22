@@ -125,6 +125,31 @@ class AiAgentControllerTest {
     }
 
     @Test
+    @DisplayName("助理工作区（dev-board#2588）：落库的请求没有编辑器、没有当前文档；助理已删除就不收")
+    void anAssistantChatIsStoredWithoutAnEditorOrOpenDocument() {
+        var policy = mock(com.checkba.service.assistant.AssistantChatPolicy.class);
+        when(policy.isAssistantWorkspace(42L)).thenReturn(true);
+        controller.setAssistantChatPolicy(policy);
+        var req = new AiAgentController.AgentChatRequest();
+        req.setProjectId(42L); req.setConversationId("conv-as"); req.setMessage("hi"); req.setClientCapability("lowa");
+        var open = new AiAgentController.ContextItem(); open.setId("99"); req.setActiveContext(open);
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);
+            when(projectMemberService.hasReadPermission(42L, 7L)).thenReturn(true);
+            when(messageService.canUseConversation("conv-as", 7L)).thenReturn(true);
+            when(policy.closedReason(42L, 7L)).thenReturn("gone");
+            assertEquals(409, controller.startSession(req, "s", null).getStatusCode().value());
+            org.mockito.Mockito.verifyNoInteractions(inboxService);
+            when(policy.closedReason(42L, 7L)).thenReturn(null);
+            var item = new com.checkba.model.entity.AgentInboxItem(); item.setId("as-item");
+            when(inboxService.submit(req, 7L)).thenReturn(item);
+            assertEquals(200, controller.startSession(req, "s", null).getStatusCode().value());
+            assertEquals("none", req.getClientCapability());
+            org.junit.jupiter.api.Assertions.assertNull(req.getActiveContext());
+        }
+    }
+
+    @Test
     void dedicatedConversationRejectsGenericSendAndConnectBeforeReplacingStream() {
         var req = new AiAgentController.AgentChatRequest();
         req.setProjectId(42L); req.setConversationId("litigation"); req.setMessage("answer");

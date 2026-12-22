@@ -334,6 +334,42 @@ class AssistantMatterToolsTest {
         assertEquals(0, taskRows.count());
     }
 
+    @Test
+    void aLongScheduleSaysWhatItLeftOut() {
+        for (int i = 0; i < 203; i++) {
+            ProjectTask t = new ProjectTask();
+            t.setUid(UUID.randomUUID().toString());
+            t.setProjectId(covered);
+            t.setTitle("事项" + i);
+            t.setDueDate(LocalDate.of(2027, 1, 1).plusDays(i));
+            t.setStatus("OPEN");
+            t.setSource("user");
+            t.setUserId(alice);
+            t.setType("HEARING");
+            t.setPriority("NORMAL");
+            taskRows.save(t);
+        }
+        String out = call("list_matter_tasks", "{\"matterId\":" + covered + "}");
+        assertTrue(out.contains("共 203 项") && out.contains("事项202 ") && !out.contains("| 事项2 |"), out.substring(0, 200));
+        assertTrue(out.endsWith("只列出日期最靠后的 200 项，更早的 3 项没有列出。"), out.substring(out.length() - 80));
+    }
+
+    @Test
+    void aFailedScopeLookupLeavesNothingOnTheThread() {
+        Long f = file(covered, null, "合同.docx", false);
+        AssistantChatPolicy failing = mock(AssistantChatPolicy.class);
+        when(failing.isAssistantWorkspace(any())).thenThrow(new IllegalStateException("db down"));
+        when(failing.readableProjects(any(), any())).thenThrow(new IllegalStateException("db down"));
+        registry.setAssistantChatPolicy(failing);
+        // extract_file_text 在名单里：死在算可读范围那一步；task_list 不在：死在名单那一步
+        for (String tool : List.of("extract_file_text", "task_list")) {
+            String out = assertDoesNotThrow(() -> call(tool, "{\"fileId\":" + f + "}", covered, alice), tool);
+            assertTrue(out.startsWith("Error: 暂时查不到这次对话能看哪些案件"), tool + out);
+            assertNull(ProjectContextHolder.getUserId());
+            assertNull(ToolContextHolder.get());
+        }
+    }
+
     // ---------------------------------------------------------------- remembering
 
     @Test
@@ -392,6 +428,21 @@ class AssistantMatterToolsTest {
         assertEquals(assistants.resolveForMatter(alice, covered).getId(), a.getAssistantId());
         assertTrue(create(",\"matterId\":" + uncovered, covered).startsWith("Error:"), "never lands on another matter from here");
         assertEquals(1, assignmentRows.count());
+    }
+
+    @Test
+    void checkingBeforeTheCardCreatesNoAssistant() {
+        Long bobs = project(bob, "LITIGATION", "王五案");
+        long before = assistantRows.count();
+        AssignmentTargets.Target t = targets.resolve("{" + DRAFT + "}", bobs, bob);
+        assertNull(t.problem());
+        assertNull(t.assistantName(), "no name to show yet");
+        assertEquals(before, assistantRows.count());
+        String args = "{" + DRAFT + "}";
+        AssignmentConfirmation.approve("conv-1", args);
+        assertTrue(call("create_assignment", args, bobs, bob).contains("交办已设好"));
+        assertEquals(assistants.findForMatter(bob, bobs).orElseThrow().getId(), assignmentRows.findAll().get(0).getAssistantId(),
+                "it is created once the lawyer confirmed");
     }
 
     @Test

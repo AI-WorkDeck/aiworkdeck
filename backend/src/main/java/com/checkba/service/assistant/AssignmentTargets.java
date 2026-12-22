@@ -17,15 +17,10 @@ public class AssignmentTargets {
 
     /**
      * problem 非空 = 不能建（一句能让模型改参数的话）。fromAssistant：在助理对话里建的，归属就是这个助理；
-     * 否则归属由 {@link AssistantService#resolveForMatter} 定。
+     * 否则归属在建的时候由 {@link AssistantService#resolveForMatter} 定，这里的名字只供确认卡显示（还没有默认助理时为空）。
      */
     public record Target(Long projectId, String matterName, Long assistantId, String assistantName,
-                         boolean fromAssistant, String problem) {
-        /** 建交办时要写死的归属；案件对话为 null（建的时候按案件定）。 */
-        public Long forcedAssistantId() {
-            return fromAssistant ? assistantId : null;
-        }
-    }
+                         boolean fromAssistant, String problem) {}
 
     private final AssistantChatPolicy policy;
     private final AssistantService assistants;
@@ -51,12 +46,8 @@ public class AssignmentTargets {
                 return problem(LangText.of("案件对话里只能给当前案件设交办，不要填 matterId。",
                         "In a matter's chat, a standing instruction can only be set for that matter; leave matterId out."));
             }
-            UserAssistant a = null;
-            try {
-                a = assistants.resolveForMatter(userId, chatProjectId);
-            } catch (IllegalArgumentException noAssistants) {
-                // 客户账号没有助理：卡上不写归属，能不能建由后面的权限判定说话
-            }
+            // 只读：出卡之前不建默认助理（律师可能点取消）
+            UserAssistant a = assistants.findForMatter(userId, chatProjectId).orElse(null);
             return new Target(chatProjectId, nameOf(chatProjectId), a == null ? null : a.getId(), a == null ? null : a.getName(), false, null);
         }
         UserAssistant a = policy.assistantOf(chatProjectId, userId).orElse(null);

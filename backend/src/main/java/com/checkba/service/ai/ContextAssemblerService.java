@@ -268,6 +268,7 @@ public class ContextAssemblerService {
             return task;
         }
         Long platformUser = PlatformAiUserScope.current();
+        java.util.function.LongPredicate readable = ProjectContextHolder.getReadableProjects();
         java.util.concurrent.CompletableFuture<T> future;
         try {
             future = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
@@ -275,6 +276,7 @@ public class ContextAssemblerService {
                     ProjectContextHolder.setProjectId(projectId);
                     ProjectContextHolder.setConversationId(conversationId);
                     if (userId != null) ProjectContextHolder.setUserId(userId);
+                    ProjectContextHolder.setReadableProjects(readable);
                     return PlatformAiUserScope.call(platformUser, task);
                 } finally {
                     ProjectContextHolder.clear();
@@ -295,6 +297,42 @@ public class ContextAssemblerService {
                 throw new IllegalStateException(cause);
             }
         };
+    }
+
+    private static Long parseLongOrNull(String s) {
+        try {
+            return s == null ? null : Long.valueOf(s);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /** 助理对话的附件 / @ 引用：文件不在这段对话自己的工作区、也不在负责的案件里。查不到的文件走原来「读不了」的说法。 */
+    private boolean outsideAssistantScope(com.checkba.controller.ai.AiAgentController.ContextItem item, Long workspaceId) {
+        Long fileId = item.getId() == null ? null : parseLongOrNull(item.getId().trim());
+        if (fileId == null) return false;
+        com.checkba.model.entity.ProjectFile file = projectFileService.findFile(fileId).orElse(null);
+        return file != null && !java.util.Objects.equals(workspaceId, file.getProjectId())
+                && !ProjectContextHolder.mayReadProject(file.getProjectId());
+    }
+
+    static String outsideAssistantScopeNote(boolean english) {
+        return english ? "This file is not in a matter you look after, so you cannot read it. Tell the lawyer so."
+                : "这份文件不在你负责的案件里，你读不到它。请如实告诉律师。";
+    }
+
+    /** 插话只带走用户消息、不带 system 里的附件段，所以范围内的附件 ID 也写进用户消息（助理对话没有 list_attached_files）。 */
+    private String assistantAttachmentNote(java.util.List<com.checkba.controller.ai.AiAgentController.ContextItem> items,
+                                           Long workspaceId, boolean english) {
+        if (items == null || items.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder(english
+                ? "\n[Attached to this message. Read the ones you need with extract_file_text; a folder ID lists its children:"
+                : "\n[随这条消息附上的文件。需要哪份就用 extract_file_text 读；文件夹 ID 会列出子项：");
+        for (com.checkba.controller.ai.AiAgentController.ContextItem item : items) {
+            sb.append("\n- fileId=").append(item.getId()).append(' ').append(attrSafe(item.getName()));
+            if (outsideAssistantScope(item, workspaceId)) sb.append(english ? " - " : "：").append(outsideAssistantScopeNote(english));
+        }
+        return sb.append(']').toString();
     }
 
     /** 读不到返回 null（调用方据此决定不缓存）。 */
@@ -454,6 +492,14 @@ public class ContextAssemblerService {
         // 组装分段计时（DEBUG 才计，默认零开销零输出）：这一整段都串在用户等首 token 的时间里
         TurnTimings timings = TurnTimings.start(log, "assemble", conversationId);
 
+        // 助理工作区（dev-board#2588，按项目类型判）：没有编辑器、没有当前文档，跨项目只读收在负责范围内
+        final com.checkba.service.assistant.AssistantChatPolicy assistantPolicy = this.assistantChatPolicy;
+        final Long scopeProject = parseLongOrNull(projectId);
+        final boolean assistantWorkspace = assistantPolicy != null && assistantPolicy.isAssistantWorkspace(scopeProject);
+        if (assistantWorkspace) activeContext = null;
+        final java.util.function.LongPredicate readable = assistantPolicy == null ? null
+                : assistantPolicy.readableProjects(scopeProject, userId);
+
         // 项目上下文必须**最先**设置，早于本方法里任何一次读文件。
         //
         // 它是 ThreadLocal，而 ToolFileGuard.rejectIfOutsideProject 的项目归属就从它取。
@@ -471,6 +517,8 @@ public class ContextAssemblerService {
         if (userId != null) {
             ProjectContextHolder.setUserId(userId);
         }
+        // 每次都设：普通对话设 null，清掉池化线程上一次助理对话留下的范围
+        ProjectContextHolder.setReadableProjects(readable);
 
         // 既有中英文路径保持原文；新增语种复用同一基底，仅替换最终 Language 规则。
         final boolean english = appLanguageService.isEnglish();
@@ -502,12 +550,12 @@ public class ContextAssemblerService {
         final boolean matterOnlyMemory = messageService != null && conversationId != null
                 && ConversationIssuanceService.ASSIGNMENT_SCOPE.equals(messageService.conversationScopeOf(conversationId));
         // 助理（dev-board#2588）：助理对话，或交办运行归属的助理；都不是时为 null，下面每一处都不变
-        final com.checkba.model.entity.UserAssistant chatAssistant = assistantMatterTools == null || matterOnlyMemory ? null
-                : assistantMatterTools.offeredIn(projectIdLong, userId, conversationId);
+        final com.checkba.model.entity.UserAssistant chatAssistant = !assistantWorkspace || matterOnlyMemory ? null
+                : assistantPolicy.assistantOf(projectIdLong, userId).orElse(null);
         final com.checkba.model.entity.UserAssistant runAssistant = assistantChatPolicy == null || !matterOnlyMemory ? null
                 : assistantChatPolicy.assistantForRun(conversationId).orElse(null);
         // 助理对话所在的是个空壳项目：不注入它的项目记忆，本人的记忆照常
-        final Long memoryProjectId = chatAssistant == null ? projectIdForTasks : null;
+        final Long memoryProjectId = assistantWorkspace ? null : projectIdForTasks;
         java.util.function.Supplier<String> memIndexTask =
                 (memoryDocumentService != null && userId != null)
                         ? (matterOnlyMemory
@@ -521,7 +569,8 @@ public class ContextAssemblerService {
         java.util.function.Supplier<List<MemoryEntry>> userMemoryTask =
                 userId != null ? () -> memoryManager.retrieveUserMemories(userId, 5) : null;
 
-        java.util.function.Supplier<String> vaultTask = vaultKnowledgeService != null
+        // 团队知识库那一段要模型去调 vault_search / vault_read，助理对话里没有这两个工具
+        java.util.function.Supplier<String> vaultTask = vaultKnowledgeService != null && !assistantWorkspace
                 ? () -> vaultKnowledgeService.contextBlock(userPrompt, english) : null;
         java.util.function.Supplier<String> memIndexFuture = fanOut(memIndexTask, projectId, conversationId, userId);
         java.util.function.Supplier<String> vaultFuture = fanOut(vaultTask, projectId, conversationId, userId);
@@ -729,7 +778,8 @@ public class ContextAssemblerService {
             int totalFileCount = 0; // Bounded eager reads, never an attachment admission limit
             int deferredCount = 0;
             int referenceCount = 0;
-            boolean pagedManifest = contextItems.size() > 100 && ledger.attachmentMessageId() != null;
+            // 助理对话里没有 list_attached_files：不分页，读不下的逐份留下 ID
+            boolean pagedManifest = !assistantWorkspace && contextItems.size() > 100 && ledger.attachmentMessageId() != null;
             if (pagedManifest) {
                 systemText.append("\nAttachment manifest: ").append(contextItems.size())
                           .append(" references; only the first 100 are included below. To enumerate the complete "
@@ -749,6 +799,16 @@ public class ContextAssemblerService {
 
                 if (ledger.cancelled() || Thread.currentThread().isInterrupted()) {
                     throw new java.util.concurrent.CancellationException("Attachment preparation cancelled");
+                }
+                if (assistantWorkspace && outsideAssistantScope(item, projectIdLong)) {
+                    // 不在负责范围内：不读正文也不列目录，只说明原因
+                    systemText.append("<file id=\"").append(item.getId())
+                              .append("\" name=\"").append(attrSafe(item.getName())).append("\">")
+                              .append(outsideAssistantScopeNote(english)).append("</file>\n");
+                    ledger.attachment(item.getId(), item.getName(), item.getFileType(),
+                            item.isDir() ? "folder" : isVisionCandidate(item) ? "image" : "file", false);
+                    ledger.notice(ContextTurnSink.UNREADABLE, item.getId(), item.getName(), null);
+                    continue;
                 }
                 if (pagedManifest && referenceCount++ >= 100) {
                     ledger.attachment(item.getId(), item.getName(), item.getFileType(),
@@ -1359,7 +1419,9 @@ public class ContextAssemblerService {
 
         // Steering keeps the newest user message but not the newly assembled system prompt.
         // Keep its complete, persisted attachment scope reachable in that user message as well.
-        if (contextItems != null && !contextItems.isEmpty() && ledger.attachmentMessageId() != null) {
+        if (assistantWorkspace) {
+            userText += assistantAttachmentNote(contextItems, projectIdLong, english);
+        } else if (contextItems != null && !contextItems.isEmpty() && ledger.attachmentMessageId() != null) {
             userText += "\n[Attachment scope: " + contextItems.size() + " references attached to messageId="
                     + ledger.attachmentMessageId() + ". Call list_attached_files(messageId="
                     + ledger.attachmentMessageId() + ", afterId=0) and follow nextAfterId to discover all references. "
@@ -2382,13 +2444,10 @@ public class ContextAssemblerService {
     }
 
     private volatile com.checkba.service.assistant.AssistantChatPolicy assistantChatPolicy;
-    private volatile com.checkba.service.ai.tools.AssistantMatterTools assistantMatterTools;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
-    void setAssistantChat(@org.springframework.context.annotation.Lazy com.checkba.service.assistant.AssistantChatPolicy policy,
-                          @org.springframework.context.annotation.Lazy com.checkba.service.ai.tools.AssistantMatterTools tools) {
+    void setAssistantChatPolicy(@org.springframework.context.annotation.Lazy com.checkba.service.assistant.AssistantChatPolicy policy) {
         this.assistantChatPolicy = policy;
-        this.assistantMatterTools = tools;
     }
 
     boolean assignmentOffered(String projectId, Long userId, String conversationId) {

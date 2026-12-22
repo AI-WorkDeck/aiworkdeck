@@ -405,8 +405,12 @@ public class SubAgentService {
         // 子 Agent 继承主会话的客户端能力（不变式 3 同款思路）：
         // office 会话派生的子 Agent 同样不该看到 doc_*/sheet_* 死路径工具
         String parentConversationId = parentCtx != null ? parentCtx.conversationId() : null;
-        Set<String> allowed = resolveScope(toolScope, parentConversationId);
-        List<ToolSpecification> specs = toolRegistry.getAllSpecifications(parentConversationId).stream()
+        // 助理对话派出的子 Agent 用同一份工具名单（dev-board#2588）
+        boolean assistantChat = parentCtx != null && toolRegistry.isAssistantChat(parentCtx.projectId());
+        List<ToolSpecification> session = assistantChat ? toolRegistry.assistantChatSpecifications(parentConversationId)
+                : toolRegistry.getAllSpecifications(parentConversationId);
+        Set<String> allowed = resolveScope(toolScope, session, assistantChat);
+        List<ToolSpecification> specs = session.stream()
                 .filter(s -> allowed.contains(s.name()))
                 .toList();
 
@@ -726,10 +730,10 @@ public class SubAgentService {
         }
     }
 
-    private Set<String> resolveScope(List<String> toolScope, String conversationId) {
+    private Set<String> resolveScope(List<String> toolScope, List<ToolSpecification> session, boolean assistantChat) {
         Set<String> allowed = new LinkedHashSet<>();
         if (toolScope == null || toolScope.isEmpty()) {
-            for (ToolSpecification spec : toolRegistry.getAllSpecifications(conversationId)) {
+            for (ToolSpecification spec : session) {
                 allowed.add(spec.name());
             }
         } else {
@@ -742,8 +746,8 @@ public class SubAgentService {
         }
         allowed.remove(DISPATCH_TOOL_NAME);
         allowed.remove(com.checkba.service.ai.AskUserQuestion.TOOL_NAME);
-        // 助理对话专用的工具不交给子 Agent（dev-board#2588）
-        allowed.removeAll(com.checkba.service.assistant.AssistantChatPolicy.ONLY_TOOLS);
+        if (assistantChat) allowed.retainAll(com.checkba.service.assistant.AssistantChatPolicy.SUB_AGENT_TOOLS);
+        else allowed.removeAll(com.checkba.service.assistant.AssistantChatPolicy.ONLY_TOOLS);
         return allowed;
     }
 

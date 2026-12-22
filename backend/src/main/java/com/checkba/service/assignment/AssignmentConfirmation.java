@@ -166,10 +166,10 @@ public final class AssignmentConfirmation {
         return "CNY".equals(currency) ? "¥" + amount : "$" + amount;
     }
 
+    /** 名字是用户写的：双向控制符、零宽字符会让卡片显示成另一个案件，一并清掉。 */
     private static String line(String zh, String en, String name) {
-        String one = name == null ? "" : name.replaceAll("\\s+", " ").strip();
-        if (one.isEmpty()) return "";
-        return LangText.of(zh, en) + (one.length() <= MAX_INSTRUCTION_SHOWN ? one : one.substring(0, MAX_INSTRUCTION_SHOWN) + "…") + "\n";
+        String one = com.checkba.service.assistant.AssistantPrompt.oneLine(name, MAX_INSTRUCTION_SHOWN);
+        return one.isEmpty() ? "" : LangText.of(zh, en) + one + "\n";
     }
 
     private static String lowerFirst(String s) {

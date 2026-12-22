@@ -4,7 +4,9 @@ package com.checkba.service.ai;
 
 import com.checkba.config.AiContextProperties;
 import com.checkba.model.ai.AgentMode;
+import com.checkba.controller.ai.AiAgentController.ContextItem;
 import com.checkba.model.entity.Project;
+import com.checkba.model.entity.ProjectFile;
 import com.checkba.model.entity.UserAssistant;
 import com.checkba.model.entity.UserAssistantMemory;
 import com.checkba.service.AppLanguageService;
@@ -12,9 +14,9 @@ import com.checkba.service.ProjectAiMessageService;
 import com.checkba.service.ProjectFileService;
 import com.checkba.service.ai.context.ContextCompressor;
 import com.checkba.service.ai.context.FileContextLoader;
+import com.checkba.service.ai.context.ProjectContextHolder;
 import com.checkba.service.ai.memory.MemoryManager;
 import com.checkba.service.ai.skill.SkillRouter;
-import com.checkba.service.ai.tools.AssistantMatterTools;
 import com.checkba.service.ai.tools.LegalTools;
 import com.checkba.service.assistant.AssistantChatPolicy;
 import dev.langchain4j.data.message.SystemMessage;
@@ -39,7 +41,8 @@ class AssistantContextAssemblyTest {
     ProjectAiMessageService messages;
     AppLanguageService language;
     AssistantChatPolicy policy;
-    AssistantMatterTools tools;
+    LegalTools legal;
+    ProjectFileService projectFiles;
     UserAssistant assistant;
 
     @BeforeEach
@@ -49,16 +52,15 @@ class AssistantContextAssemblyTest {
         when(memory.getProjectMemory(anyLong())).thenReturn(Optional.empty());
         SkillRouter skills = mock(SkillRouter.class);
         language = mock(AppLanguageService.class);
-        assembler = new ContextAssemblerService(mock(LegalTools.class), messages, mock(FileContextLoader.class),
+        assembler = new ContextAssemblerService(legal = mock(LegalTools.class), messages, mock(FileContextLoader.class),
                 new AiContextProperties(), skills, new ClientCapabilityService(), new InlineContentCache(), memory,
-                mock(ContextCompressor.class), language, mock(ChatModelFactory.class), mock(ProjectFileService.class));
+                mock(ContextCompressor.class), language, mock(ChatModelFactory.class), projectFiles = mock(ProjectFileService.class));
         assistant = new UserAssistant();
         assistant.setId(5L);
         assistant.setUserId(1L);
         assistant.setName("诉讼助理");
         assistant.setPersona("说话简短，先给结论。");
         policy = mock(AssistantChatPolicy.class);
-        tools = mock(AssistantMatterTools.class);
         when(policy.memories(assistant)).thenReturn(List.of(note(2, "客户都用全称"), note(1, "周五下午不开会")));
         Project p = new Project();
         p.setId(21L);
@@ -83,8 +85,10 @@ class AssistantContextAssemblyTest {
     }
 
     void chatWithAssistant() {
-        assembler.setAssistantChat(policy, tools);
-        when(tools.offeredIn(88L, 1L, "conv")).thenReturn(assistant);
+        assembler.setAssistantChatPolicy(policy);
+        when(policy.isAssistantWorkspace(88L)).thenReturn(true);
+        when(policy.assistantOf(88L, 1L)).thenReturn(Optional.of(assistant));
+        when(policy.readableProjects(88L, 1L)).thenReturn(id -> id == 21L);
     }
 
     @Test
@@ -134,7 +138,7 @@ class AssistantContextAssemblyTest {
 
     @Test
     void anAssignmentRunCarriesTheSameProfileAndMemories() {
-        assembler.setAssistantChat(policy, tools);
+        assembler.setAssistantChatPolicy(policy);
         when(messages.conversationScopeOf("run-conv")).thenReturn(ConversationIssuanceService.ASSIGNMENT_SCOPE);
         when(policy.assistantForRun("run-conv")).thenReturn(Optional.of(assistant));
         String s = assemble("run-conv", AgentMode.ASK);
@@ -142,14 +146,19 @@ class AssistantContextAssemblyTest {
         assertTrue(s.indexOf("> 说话简短，先给结论。") < s.indexOf("## 固定规则") && s.contains("- 客户都用全称\n"));
         assertFalse(s.contains("张三案") || s.contains("list_matters") || s.contains("assistant_remember"),
                 "a run sees no other matter and gets no chat-only tools");
-        verify(tools, never()).offeredIn(any(), any(), any());
         verify(memory).getProjectMemory(88L);
     }
 
     @Test
     void aMatterChatIsByteForByteTheSame() {
         String before = timeless(assemble("conv", AgentMode.AGENT));
-        assembler.setAssistantChat(policy, tools);
+        // 真的判定，不是恒返回 null 的替身：项目 88 是普通案件
+        Project matter = new Project();
+        matter.setId(88L);
+        matter.setProjectType("LITIGATION");
+        var projects = mock(com.checkba.repository.ProjectRepository.class);
+        when(projects.findById(88L)).thenReturn(Optional.of(matter));
+        assembler.setAssistantChatPolicy(new AssistantChatPolicy(mock(com.checkba.service.assistant.AssistantService.class), projects, null, null, true));
         assertEquals(before, timeless(assemble("conv", AgentMode.AGENT)));
     }
 
@@ -191,5 +200,83 @@ class AssistantContextAssemblyTest {
         when(policy.matters(assistant)).thenReturn(matters);
         s = assemble("conv", AgentMode.AGENT);
         assertTrue(s.contains("案60（") && !s.contains("案61（") && s.contains("另有 15 个没有列出"));
+    }
+
+    // ---------------------------------------------------------------- attachments, @ references, the open document
+
+    ContextItem item(String id, String name, String type, Long projectId) {
+        ProjectFile f = new ProjectFile();
+        f.setId(Long.valueOf(id));
+        f.setProjectId(projectId);
+        f.setName(name);
+        when(projectFiles.findFile(Long.valueOf(id))).thenReturn(Optional.of(f));
+        when(legal.read_document(id)).thenReturn("正文-" + id);
+        ContextItem i = new ContextItem();
+        i.setId(id);
+        i.setName(name);
+        i.setFileType(type);
+        org.springframework.test.util.ReflectionTestUtils.setField(i, "isDir", "folder".equals(type));
+        return i;
+    }
+
+    List<dev.langchain4j.data.message.ChatMessage> assembleWith(List<ContextItem> items, ContextItem active) {
+        return assembler.assemble("conv", "run-1", "看看这些", items, active, null, null, "88", AgentMode.AGENT, 1L, null);
+    }
+
+    @Test
+    void attachmentsOutsideTheScopeAreNamedButNeverRead() {
+        chatWithAssistant();
+        ContextItem inScope = item("8", "甲合同.docx", "docx", 21L), own = item("7", "本对话.docx", "docx", 88L),
+                outside = item("9", "乙合同.docx", "docx", 22L), image = item("10", "乙扫描.png", "image", 22L), folder = item("11", "乙卷宗", "folder", 22L);
+        var out = assembleWith(List.of(inScope, own, outside, image, folder), null);
+        String s = ((SystemMessage) out.get(0)).text();
+        assertTrue(s.contains("正文-8") && s.contains("正文-7"), s);
+        for (String id : List.of("9", "10", "11")) {
+            verify(legal, never()).read_document(id);
+            assertTrue(s.matches("(?s).*<file id=\"" + id + "\" name=\"[^\"]+\">这份文件不在你负责的案件里.*"), id);
+        }
+        // 插话只带走用户消息，不带 system：两类附件在那里也要说清
+        String user = out.get(out.size() - 1).text();
+        assertTrue(user.contains("- fileId=8 甲合同.docx\n") && user.contains("- fileId=9 乙合同.docx：这份文件不在你负责的案件里"), user);
+        assertFalse(user.contains("list_attached_files") || s.contains("list_attached_files(messageId"), "not a tool of this chat");
+    }
+
+    @Test
+    void theOpenDocumentNeverGetsIn() {
+        chatWithAssistant();
+        ContextItem open = item("9", "乙合同.docx", "docx", 22L);
+        open.setSelectionText("选中的机密");
+        String all = assembleWith(null, open).stream().map(m -> m.text()).reduce("", String::concat);
+        assertFalse(all.contains("乙合同") || all.contains("选中的机密") || all.contains("<active_document id"), all);
+        verify(legal, never()).read_document(any());
+    }
+
+    @Test
+    void theReadingLimitIsSetEveryTimeOnThisThreadAndOnTheWorkers() {
+        var pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            assembler.setContextExecutorForTest(pool);
+            List<Boolean> onWorker = new ArrayList<>(), here = new ArrayList<>();
+            when(messages.listHistoryForAssembly("conv")).thenAnswer(inv -> {
+                onWorker.add(ProjectContextHolder.mayReadProject(22L));
+                return List.of();
+            });
+            ContextItem inScope = item("8", "甲合同.docx", "docx", 21L);
+            when(legal.read_document("8")).thenAnswer(inv -> {
+                here.add(ProjectContextHolder.mayReadProject(22L));
+                return "x";
+            });
+            chatWithAssistant();
+            assembleWith(List.of(inScope), null);
+            // 同一线程接着跑一段普通对话：上一段留下的范围要清掉
+            when(policy.isAssistantWorkspace(88L)).thenReturn(false);
+            when(policy.readableProjects(88L, 1L)).thenReturn(null);
+            assembleWith(List.of(inScope), null);
+            assertEquals(List.of(false, true), here);
+            assertEquals(List.of(false, true), onWorker);
+        } finally {
+            pool.shutdownNow();
+            ProjectContextHolder.clear();
+        }
     }
 }

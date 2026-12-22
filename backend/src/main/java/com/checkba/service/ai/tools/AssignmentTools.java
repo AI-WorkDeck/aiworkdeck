@@ -148,7 +148,8 @@ public class AssignmentTools implements AgentToolComponent {
             @P(value = "DATE_APPROACHING 目标名称（如“开庭”）", required = false) String targetLabel,
             @P(value = "DATE_APPROACHING 关联已有日程的 task_list ID", required = false) Long sourceTaskId,
             @P(value = "NEW_DRAFT（默认）或 PROPOSE_REVISION（待审修订建议）", required = false) String outputMode,
-            @P(value = "只在助理对话里填（必填）：案件 ID；案件对话里不填", required = false) Long matterId,
+            // 说明以 ToolRegistry.ASSISTANT_PARAM_MARKER 开头：普通对话的规格里没有这个参数
+            @P(value = "助理对话专用：案件 ID（必填），来自 list_matters", required = false) Long matterId,
             Long projectId,
             String conversationId,
             Long userId) {
@@ -201,7 +202,7 @@ public class AssignmentTools implements AgentToolComponent {
     /** 同上；助理对话里建的写明是哪个案件（那里没有「本项目」）。 */
     public static String confirmationSentence(AssistantAssignment created, AssignmentTargets.Target target) {
         String matter = target == null || !target.fromAssistant() || target.matterName() == null ? null
-                : target.matterName().replaceAll(QUOTES, "").replaceAll("\\s+", " ").strip();
+                : com.checkba.service.assistant.AssistantPrompt.oneLine(target.matterName().replaceAll(QUOTES, ""), 200);
         // 交给用户 / 模型照抄的这句话里不放任何引号（dev-board#2509 F）
         String what = created.getInstruction() == null ? "" : created.getInstruction().strip()
                 .replaceAll(QUOTES, "")

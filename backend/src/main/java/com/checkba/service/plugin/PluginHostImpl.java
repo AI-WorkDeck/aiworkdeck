@@ -243,6 +243,10 @@ class PluginHostImpl implements PluginHost {
                     "插件 " + pluginId + " 在没有调用上下文的线程上访问宿主",
                     "Plugin " + pluginId + " called the host without a call context"));
         }
+        // 助理对话里没有插件能力（dev-board#2588）；工具闸在 ToolRegistry，这里是第二道
+        if (f.assistantChatPolicy != null && f.assistantChatPolicy.isAssistantWorkspace(c.projectId())) {
+            throw new IllegalArgumentException(LangText.of("助理对话里不能用插件", "Plugins can't be used from an assistant chat"));
+        }
         return c;
     }
 

@@ -41,11 +41,12 @@ public final class AssistantPrompt {
             if (run) return sb.toString();
             sb.append("\n## How this chat works\n")
                     .append("- Looking at matters: list_matters gives the matter IDs; then list_matter_files, read_matter_file and list_matter_tasks. ")
-                    .append("You can only see the matters you look after. The project file search and file listing described above see only files made in this chat, not matter files.\n");
+                    .append("You can only see the matters you look after. The project file search and file listing described above see only files made in this chat, not matter files.\n")
+                    .append("- Tools mentioned above that are not in your tool list are not available here; there is no open document to edit.\n");
             if (readOnly) return sb.toString();
             sb.append("- Remembering: when the lawyer asks you to remember something about them or how they handle matters, call assistant_remember ")
-                    .append("(one item each time, up to 500 characters); to drop one, call assistant_forget. This replaces the other ways of saving or searching memory described above, ")
-                    .append("which are not available here. Never say you will remember something unless the call succeeded.\n")
+                    .append("(one item each time, up to 500 characters); to drop one, call assistant_forget. This replaces the other ways of saving, changing or searching memory described above, ")
+                    .append("which are not available here; memory_list and memory_read can still read the lawyer's own memory files. Never say you will remember something unless the call succeeded.\n")
                     .append("- Standing instructions: create_assignment needs matterId here. Settle which matter first: if you look after exactly one, use it; ")
                     .append("if there are several and the lawyer did not say which, ask with ask_user. For an existing matter date, get the task ID from list_matter_tasks. ")
                     .append("You cannot add or change items on a matter's schedule from here.\n");
@@ -60,10 +61,11 @@ public final class AssistantPrompt {
             if (run) return sb.toString();
             sb.append("\n## 在这里怎么做事\n")
                     .append("- 看案件：list_matters 给出案件 ID，再用 list_matter_files、read_matter_file、list_matter_tasks。只看得到你负责的案件。")
-                    .append("上文讲的项目文件搜索与文件清单，在这里只看得到本对话里产生的文件，不是案件材料。\n");
+                    .append("上文讲的项目文件搜索与文件清单，在这里只看得到本对话里产生的文件，不是案件材料。\n")
+                    .append("- 上文提到、但不在你工具清单里的工具，在这里都用不了；这里也没有打开着的文档可以改。\n");
             if (readOnly) return sb.toString();
             sb.append("- 记事：律师要你记住关于他本人或办案习惯的事，调 assistant_remember（一次一件，500 字以内）；要你忘掉，调 assistant_forget。")
-                    .append("上文讲的其他保存、检索记忆的方式在这里没有，由它们代替。没有调用成功，不说已经记住。\n")
+                    .append("上文讲的其他保存、修改、检索记忆的方式在这里没有，由它们代替；memory_list、memory_read 仍可读律师本人的记忆文件。没有调用成功，不说已经记住。\n")
                     .append("- 交办：这里调 create_assignment 必须带 matterId。先确定是哪个案件：只负责一个案件就直接用它；有多个而律师没说清，用 ask_user 问。")
                     .append("按案件已有的日期触发时，先用 list_matter_tasks 查事项 ID。在这里不能新增或修改案件的日程。\n");
         }

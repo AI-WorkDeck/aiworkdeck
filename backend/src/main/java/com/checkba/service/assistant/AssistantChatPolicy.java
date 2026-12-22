@@ -31,11 +31,20 @@ public class AssistantChatPolicy {
     public static final Set<String> ONLY_TOOLS = Set.of("list_matters", "list_matter_files", "read_matter_file", "list_matter_tasks",
             "assistant_remember", "assistant_forget");
     /**
-     * 助理对话里拿掉的工具：写日程会改到案件；{@code task_list} 不看负责范围；其余三样读写的是这个空壳项目的项目记忆，
-     * 由 {@code assistant_remember} 承接。
+     * 助理对话里能用的全部工具——默认拒绝，不在这份名单里的一律不下发、不列出、不执行（内置、插件、MCP 都一样）。
+     * 加一个之前先确认它碰不到负责范围以外案件的任何东西：不读、不写、不删、不外发。
      */
-    public static final Set<String> HIDDEN_TOOLS = Set.of("task_create", "task_update", "task_list",
-            "save_memory", "query_memory", "update_project_info");
+    public static final Set<String> ASSISTANT_CHAT_TOOLS = Set.of("ask_user", "assistant_forget", "assistant_remember", "browse_url",
+            "case_search", "create_assignment", "dispatch_subtask", "doc_list_project_files", "extract_file_text",
+            "get_law_article", "law_search", "list_matter_files", "list_matter_tasks", "list_matters", "list_tools",
+            "memory_list", "memory_read", "read_matter_file", "review_files", "search_project_content",
+            "search_project_files", "search_web", "todo_write", "use_skill", "write_docx");
+    /** 同一份名单去掉子 Agent 本来就不该有的：再派子任务、问用户、设交办、改助理的记忆。 */
+    public static final Set<String> SUB_AGENT_TOOLS = ASSISTANT_CHAT_TOOLS.stream()
+            .filter(t -> !Set.of("dispatch_subtask", "ask_user", "create_assignment", "assistant_remember", "assistant_forget").contains(t))
+            .collect(java.util.stream.Collectors.toUnmodifiableSet());
+    private static final Set<String> MEMORY_TOOLS = Set.of("save_memory", "query_memory", "update_project_info",
+            "memory_search", "memory_write", "memory_edit", "memory_delete");
 
     private final AssistantService assistants;
     private final ProjectRepository projects;
@@ -89,13 +98,22 @@ public class AssistantChatPolicy {
         return id -> a != null && assistants.covers(a, id);
     }
 
-    /** 助理对话里不能用的工具：回给模型的一句白话；能用为 null。 */
-    public String refusal(String tool, Long projectId) {
-        if (!HIDDEN_TOOLS.contains(tool) || !isAssistantWorkspace(projectId)) return null;
-        return "Error: " + (tool.startsWith("task_")
+    /** 助理工作区里已经没有助理（删掉了、或不是本人的）：这一轮不能跑，返回给律师看的一句话；可以跑为 null。 */
+    public String closedReason(Long projectId, Long userId) {
+        return !isAssistantWorkspace(projectId) || assistantOf(projectId, userId).isPresent() ? null
+                : LangText.of("这个助理已经不在了，不能再继续这段对话。", "This assistant no longer exists, so this chat can't continue.");
+    }
+
+    /** 助理对话里点名了 {@link #ASSISTANT_CHAT_TOOLS} 以外的工具时，回给模型的一句白话。 */
+    public static String refusalFor(String tool) {
+        return "Error: " + (tool != null && tool.startsWith("task_")
                 ? LangText.of("助理对话里不能改案件的日程，只能查看负责的案件的日程。",
                         "Matter schedules can't be changed from an assistant chat; you can only view the schedules of matters you look after.")
-                : LangText.of("助理对话不属于任何案件，没有项目记忆；要记住的事请记成你自己的一条记忆。",
-                        "An assistant chat isn't in any matter, so it has no project memory. Save it as one of your own memories instead."));
+                : MEMORY_TOOLS.contains(tool)
+                ? LangText.of("助理对话不属于任何案件，没有项目记忆；要记住的事请记成你自己的一条记忆。",
+                        "An assistant chat isn't in any matter, so it has no project memory. Save it as one of your own memories instead.")
+                : LangText.of("助理对话里做不了这一步：这里只能查看你负责的案件、查法规案例和网页、写新文件。需要这一步时，请律师到那个案件的对话里做。",
+                        "This can't be done from an assistant chat: here you can only view the matters you look after, look up law, cases and web pages, "
+                                + "and write new files. If this step is needed, ask the lawyer to do it in that matter's own chat."));
     }
 }

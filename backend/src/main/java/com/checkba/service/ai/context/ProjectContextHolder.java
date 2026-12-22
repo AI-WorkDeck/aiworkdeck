@@ -18,6 +18,10 @@ public class ProjectContextHolder {
         READABLE_PROJECTS.set(readable);
     }
 
+    public static java.util.function.LongPredicate getReadableProjects() {
+        return READABLE_PROJECTS.get();
+    }
+
     /** 这次调用允不允许读别的项目 projectId（本人权限另行判断）。 */
     public static boolean mayReadProject(Long projectId) {
         java.util.function.LongPredicate readable = READABLE_PROJECTS.get();

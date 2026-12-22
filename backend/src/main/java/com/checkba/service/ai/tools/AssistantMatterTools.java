@@ -180,6 +180,10 @@ public class AssistantMatterTools implements AgentToolComponent {
             if (t.get("dueTime") != null) sb.append(' ').append(t.get("dueTime"));
             sb.append(" | ").append("DONE".equals(t.get("status")) ? LangText.of("已完成", "done") : LangText.of("未完成", "open")).append('\n');
         }
+        if (rows.size() > PAGE) {
+            sb.append(LangText.of("只列出日期最靠后的 " + PAGE + " 项，更早的 " + (rows.size() - PAGE) + " 项没有列出。",
+                    "Only the " + PAGE + " with the latest dates are listed; " + (rows.size() - PAGE) + " earlier ones are not."));
+        }
         return sb.toString();
     }
 

@@ -155,6 +155,23 @@ class PluginHostImplTest {
     }
 
     @Test
+    @DisplayName("助理对话（dev-board#2588）：不管点名哪个项目，读、写、建链、设置都拒绝")
+    void nothingRunsFromAnAssistantChat() {
+        var policy = mock(com.checkba.service.assistant.AssistantChatPolicy.class);
+        when(policy.isAssistantWorkspace(88L)).thenReturn(true);
+        factory.setAssistantChatPolicy(policy);
+        file(3, "a.txt", false);
+        factory.bindCall(new ToolContext(88L, "conv-1", USER, null));
+        assertThrows(IllegalArgumentException.class, () -> host.files().list(PROJECT, null, false));
+        assertThrows(IllegalArgumentException.class, () -> host.files().createFolderPath(PROJECT, List.of("a")));
+        assertThrows(IllegalArgumentException.class, () -> host.settings().get("k"));
+        verify(projectFileRepository, never()).findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(anyLong());
+        verify(projectFileService, never()).ensureFolderPath(anyLong(), anyLong(), anyList());
+        factory.bindCall(new ToolContext(PROJECT, "conv-1", USER, null));
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> host.files().list(PROJECT, null, false));
+    }
+
+    @Test
     @DisplayName("没有调用上下文的线程（既非工具分发也非任务体）一律拒绝")
     void noCallContextRejected() {
         factory.clear();
