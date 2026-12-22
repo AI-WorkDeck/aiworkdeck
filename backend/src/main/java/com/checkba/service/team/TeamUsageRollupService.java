@@ -86,7 +86,7 @@ public class TeamUsageRollupService {
         if (taskRepository == null || userId == null) return 0L;
         List<Long> projectIds = new ArrayList<>();
         for (var p : projectRepository.findByUserIdOrderByCreatedAtDesc(userId)) {
-            if (p.getId() != null && !p.isLooseFileWorkspace() && !p.isScratchWorkspace()) projectIds.add(p.getId());
+            if (p.getId() != null && !p.isHiddenWorkspace()) projectIds.add(p.getId());
         }
         if (projectIds.isEmpty()) return 0L;
         return taskRepository.findByProjectIdInAndStatus(projectIds, "OPEN").stream()

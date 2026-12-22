@@ -175,7 +175,7 @@ public class LawFirmBillingService {
         List<Map<String, Object>> targets = new ArrayList<>();
         Set<Long> linkedIntakes = new LinkedHashSet<>();
         for (Project pr : projects.findByUserIdOrderByCreatedAtDesc(userId)) {
-            if (pr.isScratchWorkspace() || pr.isLooseFileWorkspace()) continue;
+            if (pr.isHiddenWorkspace()) continue;
             LawFirmMatterIntake in = ctx.intakeForProject(pr.getId());
             if (in != null) linkedIntakes.add(in.getId());
             targets.add(target("p:" + pr.getId(), pr.getName(), in));
@@ -240,7 +240,7 @@ public class LawFirmBillingService {
             if (log.getProjectId() == null || log.getDuration() == null || log.getDuration() <= 0
                     || log.getTimestamp() == null || NON_WORK_ACTIONS.contains(log.getActionType())) continue;
             Project pr = projectCache.computeIfAbsent(log.getProjectId(), id -> projects.findById(id).orElse(null));
-            if (pr == null || pr.isScratchWorkspace() || pr.isLooseFileWorkspace()) continue;
+            if (pr == null || pr.isHiddenWorkspace()) continue;
             Key k = new Key(log.getProjectId(), log.getTimestamp().toLocalDate());
             millis.merge(k, log.getDuration(), Long::sum);
             if (log.getTargetName() != null && !log.getTargetName().isBlank()) {

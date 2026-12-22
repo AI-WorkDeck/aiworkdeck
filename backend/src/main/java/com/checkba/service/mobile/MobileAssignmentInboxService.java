@@ -157,7 +157,21 @@ public class MobileAssignmentInboxService {
 
     // ---------------------------------------------------------------- local (desktop)
 
+    /** 一个助理名下的回报（dev-board#2588，仅桌面）：条目与收件箱同形，另带 assistantId。调用方已核对助理属于本人。 */
+    public Map<String, Object> listForAssistant(Long userId, Long assistantId, String statusFilter, Integer limit) {
+        Map<String, Object> all = listLocal(userId, null, normalizeStatusFilter(statusFilter), clampLimit(limit), assistantId);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("pendingCount", all.get("pendingCount"));
+        out.put("entries", all.get("entries"));
+        return out;
+    }
+
     Map<String, Object> listLocal(Long userId, Long projectId, String statusFilter, int limit) {
+        return listLocal(userId, projectId, statusFilter, limit, null);
+    }
+
+    /** assistantId 非空时只算这个助理名下的（计数与条目都是），条目带上 assistantId。 */
+    private Map<String, Object> listLocal(Long userId, Long projectId, String statusFilter, int limit, Long assistantId) {
         if (projectId != null) {
             assignments.requireProject(projectId, userId);
         }
@@ -176,6 +190,11 @@ public class MobileAssignmentInboxService {
             if (!accessCache.computeIfAbsent(pid, p -> assignments.canUse(p, userId))) {
                 continue;
             }
+            AssistantAssignment a = assistantId == null ? null : assignmentCache.computeIfAbsent(r.getAssignmentId(),
+                    id -> assignmentRepo.findById(id).orElse(null));
+            if (assistantId != null && (a == null || !assistantId.equals(a.getAssistantId()))) {
+                continue;
+            }
             String pName = projectNameCache.computeIfAbsent(pid,
                     p -> projects.findById(p).map(Project::getName).orElse(""));
             boolean isPending = isPendingDecision(r.getDecision());
@@ -191,9 +210,12 @@ public class MobileAssignmentInboxService {
             if (!matchesFilter(r.getDecision(), statusFilter)) {
                 continue;
             }
-            AssistantAssignment a = assignmentCache.computeIfAbsent(r.getAssignmentId(),
-                    id -> assignmentRepo.findById(id).orElse(null));
-            filtered.add(mobileEntryView(r, a, pName));
+            if (a == null) {
+                a = assignmentCache.computeIfAbsent(r.getAssignmentId(), id -> assignmentRepo.findById(id).orElse(null));
+            }
+            Map<String, Object> entry = mobileEntryView(r, a, pName);
+            if (assistantId != null) entry.put("assistantId", assistantId);
+            filtered.add(entry);
         }
 
         if (cost != null) {

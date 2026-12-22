@@ -25,6 +25,10 @@ public class StartupDataInitializer implements SmartInitializingSingleton {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.localcore.LocalCoreBootstrap localCore;
 
+    /** 只在 local-mode 下注册（dev-board#2588）。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.assistant.AssistantMigration assistants;
+
     @org.springframework.beans.factory.annotation.Autowired
     private org.springframework.context.ConfigurableApplicationContext context;
 
@@ -45,5 +49,6 @@ public class StartupDataInitializer implements SmartInitializingSingleton {
         // 内置插件安装和禁用状态读取先于加载；技能扫描需要已完整加载的插件目录。
         plugins.init();
         skills.init();
+        if (assistants != null) assistants.onStartup();
     }
 }

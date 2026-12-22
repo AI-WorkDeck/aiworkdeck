@@ -73,7 +73,7 @@ public class ScratchTransferService {
         Project source = projects.findById(request.sourceProjectId()).orElseThrow(ScratchTransferService::invalid);
         Project target = projects.findById(request.targetProjectId()).orElseThrow(ScratchTransferService::invalid);
         if (!source.isScratchWorkspace() || !user.equals(source.getUserId()) || !user.equals(target.getUserId())
-                || target.isScratchWorkspace() || target.isLooseFileWorkspace()
+                || target.isHiddenWorkspace()
                 || !members.hasWritePermission(source.getId(), user) || !members.hasWritePermission(target.getId(), user)) throw invalid();
         quota.lockProjectForWrite(target.getId());
         Map<Long,ProjectFile> sourceFiles = new LinkedHashMap<>();

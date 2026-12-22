@@ -50,7 +50,7 @@ public class ProjectCatalogService {
     @Transactional
     public List<Map<String, Object>> catalog(Long userId) {
         List<Project> owned = projects.findByUserIdOrderByCreatedAtDesc(userId).stream()
-                .filter(p -> !p.isLooseFileWorkspace()).toList();
+                .filter(p -> !p.isLooseFileWorkspace() && !p.isAssistantWorkspace()).toList();
         Long defaultId = owned.stream().filter(Project::isScratchWorkspace).map(Project::getId)
                 .min(Long::compareTo).orElse(null);
         Map<Long, Project> byId = new HashMap<>();

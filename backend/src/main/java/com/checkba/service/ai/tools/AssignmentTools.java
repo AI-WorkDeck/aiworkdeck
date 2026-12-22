@@ -84,7 +84,7 @@ public class AssignmentTools implements AgentToolComponent {
         }
         if (projects != null) {
             Project p = projects.findById(projectId).orElse(null);
-            if (p == null || p.isLooseFileWorkspace() || p.isScratchWorkspace()) {
+            if (p == null || p.isHiddenWorkspace()) {
                 return LangText.of("交办只能设在正式项目里，这里设不了。先把材料放进一个项目，再在项目对话里设置。",
                         "Standing instructions can only be set in a project. Put the material in a project and set it up from that project's chat.");
             }

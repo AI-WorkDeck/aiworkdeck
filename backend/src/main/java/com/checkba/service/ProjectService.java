@@ -108,7 +108,8 @@ public class ProjectService {
 
     @Transactional
     public Project createProject(ProjectCreateRequest request, Long userId) {
-        if (Project.LOOSE_FILES.equals(request.getProjectType()) || Project.SCRATCH.equals(request.getProjectType())) {
+        if (Project.LOOSE_FILES.equals(request.getProjectType()) || Project.SCRATCH.equals(request.getProjectType())
+                || Project.ASSISTANT.equals(request.getProjectType())) {
             throw new IllegalArgumentException(LangText.of("不支持的项目类型", "Unsupported project type"));
         }
         if (!StringUtils.hasText(request.getProjectType())) {
@@ -232,7 +233,7 @@ public class ProjectService {
         allProjects.addAll(memberProjects);
 
         return allProjects.stream()
-                .filter(p -> !p.isLooseFileWorkspace() && !p.isScratchWorkspace())
+                .filter(p -> !p.isHiddenWorkspace())
                 .sorted((p1, p2) -> {
                      if (p1.getCreatedAt() == null || p2.getCreatedAt() == null) return 0;
                      return p2.getCreatedAt().compareTo(p1.getCreatedAt());
@@ -329,10 +330,19 @@ public class ProjectService {
                 new IllegalArgumentException(LangText.of("用户不存在", "User not found")));
         Project existing = projectRepository.findFirstByUserIdAndProjectTypeOrderByIdAsc(userId, Project.SCRATCH).orElse(null);
         if (existing != null) return new ScratchResult(existing, false);
+        return new ScratchResult(createHiddenWorkspace(userId, Project.SCRATCH, LangText.of("临时项目", "Temporary project")), true);
+    }
 
+    /** 助理的自有工作区（dev-board#2588）：做法同随手工作区，但每个助理一个，由 AssistantService 在建助理的事务里调用。 */
+    @Transactional
+    public Project createAssistantWorkspace(Long userId) {
+        return createHiddenWorkspace(userId, Project.ASSISTANT, LangText.of("助理工作区", "Assistant workspace"));
+    }
+
+    private Project createHiddenWorkspace(Long userId, String type, String name) {
         Project p = new Project();
-        p.setName(LangText.of("临时项目", "Temporary project"));
-        p.setProjectType(Project.SCRATCH);
+        p.setName(name);
+        p.setProjectType(type);
         p.setListedCompanyName("");
         p.setTargetCompanyName("");
         p.setUserId(userId);
@@ -346,7 +356,7 @@ public class ProjectService {
         member.setUserId(userId);
         member.setRole("ADMIN");
         projectMemberRepository.save(member);
-        return new ScratchResult(saved, true);
+        return saved;
     }
 
     /**
@@ -372,7 +382,8 @@ public class ProjectService {
                 : LangText.of("未命名项目", "Untitled Project");
         String resolvedType = (targetProjectType != null && !targetProjectType.trim().isEmpty()
                 && !Project.SCRATCH.equals(targetProjectType.trim())
-                && !Project.LOOSE_FILES.equals(targetProjectType.trim()))
+                && !Project.LOOSE_FILES.equals(targetProjectType.trim())
+                && !Project.ASSISTANT.equals(targetProjectType.trim()))
                 ? targetProjectType.trim()
                 : "BLANK";
         p.setName(resolvedName);

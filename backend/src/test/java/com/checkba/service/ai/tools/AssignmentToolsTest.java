@@ -121,7 +121,8 @@ class AssignmentToolsTest {
     void refusedInLooseFileAndScratchWorkspacesEvenAfterTheCard() {
         com.checkba.repository.ProjectRepository projects = mock(com.checkba.repository.ProjectRepository.class);
         tools.setProjects(projects);
-        for (String type : new String[] {com.checkba.model.entity.Project.LOOSE_FILES, com.checkba.model.entity.Project.SCRATCH}) {
+        for (String type : new String[] {com.checkba.model.entity.Project.LOOSE_FILES, com.checkba.model.entity.Project.SCRATCH,
+                com.checkba.model.entity.Project.ASSISTANT}) {
             when(projects.findById(7L)).thenReturn(java.util.Optional.of(project(type)));
             assertNotNull(tools.unavailableReason(7L, 3L, "conv-1"), type);
             AssignmentConfirmation.approve("conv-1", APPROVED);
@@ -175,7 +176,8 @@ class AssignmentToolsTest {
         when(projects.findById(7L)).thenReturn(java.util.Optional.of(project("LITIGATION")));
         assertTrue(tools.offeredIn(7L, 3L, "conv-desktop"), "a normal desktop matter chat");
 
-        for (String type : new String[] {com.checkba.model.entity.Project.LOOSE_FILES, com.checkba.model.entity.Project.SCRATCH}) {
+        for (String type : new String[] {com.checkba.model.entity.Project.LOOSE_FILES, com.checkba.model.entity.Project.SCRATCH,
+                com.checkba.model.entity.Project.ASSISTANT}) {
             when(projects.findById(7L)).thenReturn(java.util.Optional.of(project(type)));
             assertFalse(tools.offeredIn(7L, 3L, "conv-desktop"), type);
         }

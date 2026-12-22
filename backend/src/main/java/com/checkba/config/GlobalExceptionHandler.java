@@ -232,6 +232,15 @@ public class GlobalExceptionHandler {
         return ResponseEntity.ok().body(result);
     }
 
+    /** dev-board#2588: assistants answer with a real HTTP status (404 not yours, 409 default one) in the usual shape. */
+    @ExceptionHandler(com.checkba.service.assistant.AssistantException.class)
+    public ResponseEntity<Map<String, Object>> handleAssistant(com.checkba.service.assistant.AssistantException e) {
+        Map<String, Object> result = new HashMap<>();
+        result.put("code", 1);
+        result.put("message", e.getMessage());
+        return ResponseEntity.status(e.getStatus()).body(result);
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, Object>> handleIllegalArgumentException(IllegalArgumentException e) {
         log.warn("GlobalExceptionHandler caught IllegalArgumentException: {}", e.getMessage());

@@ -16,7 +16,8 @@ import java.time.LocalDateTime;
 @Entity
 @Table(name = "assistant_assignment", indexes = {
         @Index(name = "idx_assignment_project_user", columnList = "project_id, user_id"),
-        @Index(name = "idx_assignment_state_trigger", columnList = "state, trigger_type")
+        @Index(name = "idx_assignment_state_trigger", columnList = "state, trigger_type"),
+        @Index(name = "idx_assignment_assistant", columnList = "assistant_id")
 })
 @Getter @Setter
 public class AssistantAssignment {
@@ -40,6 +41,8 @@ public class AssistantAssignment {
     @Column(nullable = false) private Long projectId;
     /** 创建人：运行时用他的身份与可见范围，也只有他看得到。 */
     @Column(nullable = false) private Long userId;
+    /** 归属的助理 {@link UserAssistant}（dev-board#2588）。旧行为空，由 AssistantService.ensureDefault 归到默认助理。 */
+    @Column(name = "assistant_id") private Long assistantId;
     @Column(length = 80, nullable = false) private String title;
     @Column(columnDefinition = "TEXT", nullable = false) private String instruction;
     @Column(length = 24, nullable = false) private String triggerType;

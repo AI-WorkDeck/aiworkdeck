@@ -19,6 +19,34 @@ public interface AssistantAssignmentRepository extends JpaRepository<AssistantAs
     List<AssistantAssignment> findByStateAndTriggerTypeAndNextFireAtLessThanEqual(String state, String triggerType, LocalDateTime now);
     List<AssistantAssignment> findByStateAndPausedReason(String state, String pausedReason);
 
+    /** 本人的全部交办，含已删除的（助理的本月花费要算上它们）。 */
+    List<AssistantAssignment> findByUserId(Long userId);
+    List<AssistantAssignment> findByAssistantIdAndUserIdAndStateNotOrderByCreatedAtDesc(Long assistantId, Long userId, String state);
+    long countByAssistantIdAndStateNot(Long assistantId, String state);
+
+    /** 还有交办没归到助理名下的用户（dev-board#2588 迁移）。 */
+    @Query("select distinct a.userId from AssistantAssignment a where a.assistantId is null")
+    List<Long> findUserIdsWithoutAssistant();
+
+    /** 最近一件交办：迁移时没存过应用语言就按它的界面语言给默认助理起名。 */
+    java.util.Optional<AssistantAssignment> findFirstByUserIdOrderByIdDesc(Long userId);
+
+    // 归属只写 assistant_id 一列（dev-board#2588）：不动 version / updatedAt，律师与引擎手里的修改都不会因此落空
+
+    /** 没有归属的交办（含已删除的）全部归到这个助理。 */
+    @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
+    @Query("update AssistantAssignment a set a.assistantId=:assistantId where a.userId=:userId and a.assistantId is null")
+    int adoptUnassigned(@Param("userId") Long userId, @Param("assistantId") Long assistantId);
+
+    /** 删助理：它名下的交办（含已删除的）全部转给另一个。 */
+    @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
+    @Query("update AssistantAssignment a set a.assistantId=:to where a.assistantId=:from")
+    int moveAll(@Param("from") Long from, @Param("to") Long to);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
+    @Query("update AssistantAssignment a set a.assistantId=:assistantId where a.id=:id and a.state<>'DELETED'")
+    int assignTo(@Param("id") Long id, @Param("assistantId") Long assistantId);
+
     // 引擎只做带条件的定点更新（dev-board#2509 P2）：整行 save 会把律师刚删除 / 暂停的交办写回 ACTIVE
 
     /** 定时交办到点：只在仍是 ACTIVE、且 nextFireAt 还是读到的那个值时推进；返回 1 才入队。 */
