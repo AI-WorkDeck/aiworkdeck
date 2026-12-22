@@ -380,6 +380,65 @@ class MobileAssistantsControllerTest {
         assertTrue(mvc.perform(get("/api/mobile/assistants").header("X-Session-Id", owner)).andReturn().getRequest().isAsyncStarted(), "free again");
     }
 
+    private static MobileDeviceState device(String id, int minutesAgo) {
+        MobileDeviceState d = new MobileDeviceState();
+        d.setUserId(OWNER);
+        d.setDeviceId(id);
+        d.setDeviceName(id);
+        d.setLastSeenAt(LocalDateTime.now().minusMinutes(minutesAgo));
+        return d;
+    }
+
+    /** 手机这次请求按了哪台电脑的门铃（没人答，等到超时）。 */
+    private String asked(MockMvc mvc, String path) throws Exception {
+        clearInvocations(stream);
+        call(mvc, get(path), owner);
+        org.mockito.ArgumentCaptor<String> rung = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(stream).nudge(eq(OWNER), rung.capture(), eq("assignment"));
+        return rung.getValue();
+    }
+
+    /** 走查：同账户两台电脑在线，更活跃的那台是旧版本，手机一直被告知要更新。 */
+    @Test
+    void anOlderComputerOnlineDoesNotStandInFrontOfOneThatKnowsAssistants() throws Exception {
+        when(devices.findByUserId(OWNER)).thenReturn(List.of(device("old", 0), device("off", 1), device("new-b", 3), device("new-a", 2), device("asleep", 0)));
+        for (String id : List.of("old", "off", "new-a", "new-b")) stream.connect(OWNER, id);
+        MockMvc mvc = cloud(true, 50);
+        store.take(OWNER, "old", null);
+        store.take(OWNER, "off", "off");
+        store.take(OWNER, "asleep", "on");
+        assertEquals("new-a", asked(mvc, "/api/mobile/assistants"), "not heard from yet: may well know them");
+        store.take(OWNER, "new-b", "on");
+        assertEquals("new-b", asked(mvc, "/api/mobile/assistants"));
+        store.take(OWNER, "new-a", "on");
+        for (String path : List.of("/api/mobile/assistants", "/api/mobile/assistants/1/chat", "/api/mobile/assignments/inbox?assistantId=1")) {
+            assertEquals("new-a", asked(mvc, path), path + ": the latest active of the two");
+        }
+        // 收件箱三个老动作照旧；指明了设备的照手机说的
+        assertEquals("old", asked(mvc, "/api/mobile/assignments/inbox"));
+        assertEquals("old", asked(mvc, "/api/mobile/assignments/inbox/7"));
+        assertEquals("old", asked(mvc, "/api/mobile/assistants?deviceId=old"));
+        store.take(OWNER, "new-a", null);
+        store.take(OWNER, "new-b", null);
+        assertEquals("old", asked(mvc, "/api/mobile/assistants"), "none knows them: the usual one says so");
+    }
+
+    /** 0.95 / 0.96 连着门铃却从不取件：不能挡在会立刻答复的电脑前面，让手机每次都等满超时。 */
+    @Test
+    void aComputerThatNeverCollectsRequestsComesLast() throws Exception {
+        when(devices.findByUserId(OWNER)).thenReturn(List.of(device("silent", 0), device("off", 1), device("v97", 2)));
+        for (String id : List.of("silent", "off", "v97")) stream.connect(OWNER, id);
+        MockMvc mvc = cloud(true, 50);
+        store.take(OWNER, "off", "off");
+        store.take(OWNER, "v97", null);
+        doReturn(90_000L).when(stream).onlineMs(OWNER, "silent");
+        assertEquals("silent", asked(mvc, "/api/mobile/assistants"), "just connected: may still come for its requests");
+        doReturn(90_001L).when(stream).onlineMs(OWNER, "silent");
+        assertEquals("off", asked(mvc, "/api/mobile/assistants"), "answers at once");
+        store.take(OWNER, "silent", "on");
+        assertEquals("silent", asked(mvc, "/api/mobile/assistants"), "it does collect them");
+    }
+
     @Test
     void theAnswerIsInThePhonesLanguageNotTheDesktops() throws Exception {
         stream.connect(OWNER, DEVICE);

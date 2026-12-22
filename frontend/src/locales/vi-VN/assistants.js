@@ -20,6 +20,7 @@ export default {
     noMatter: "Không có vụ việc nào bạn có thể lưu vào",
     saveToVault: "Lưu tệp vào cơ sở tri thức",
     saveFirst: "Hãy lưu vào vụ việc trước, rồi nhờ AI chỉnh sửa.",
+    notInMatter: "Tệp này do một trợ lý viết và không thuộc vụ việc hiện tại. Hãy chọn “Lưu vào vụ việc…” trước, rồi nhờ tôi chỉnh sửa, hoặc nhờ chính trợ lý đó chỉnh sửa.",
     filter: "Lọc vụ việc",
     noMatch: "Không có vụ việc phù hợp",
   },

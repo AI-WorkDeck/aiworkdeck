@@ -21,6 +21,7 @@ import dev.langchain4j.agent.tool.Tool;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -85,8 +86,10 @@ public class AssistantMatterTools implements AgentToolComponent {
         List<Project> matters = assistants.coveredMatters(a);
         if (matters.isEmpty()) return LangText.of("你还没有负责的案件。", "You don't look after any matter yet.");
         Map<Long, Long> counts = new HashMap<>();
+        Map<Long, LocalDateTime> latest = new HashMap<>();
         for (Object[] row : files.countFilesByProjectIds(matters.stream().map(Project::getId).toList())) {
             counts.put((Long) row[0], ((Number) row[1]).longValue());
+            latest.put((Long) row[0], later((LocalDateTime) row[2], (LocalDateTime) row[3]));
         }
         StringBuilder sb = new StringBuilder(LangText.of("负责的案件（共 " + matters.size() + " 个）：\n",
                 "Matters you look after (" + matters.size() + "):\n"));
@@ -94,6 +97,7 @@ public class AssistantMatterTools implements AgentToolComponent {
             sb.append("- matterId=").append(p.getId()).append(LangText.of("，", ", ")).append(AssistantPrompt.oneLine(p.getName(), 200))
                     .append(LangText.of("，文件 " + counts.getOrDefault(p.getId(), 0L) + " 份", ", files: " + counts.getOrDefault(p.getId(), 0L)));
             if (p.getUpdatedAt() != null) sb.append(LangText.of("，更新于 ", ", updated ")).append(p.getUpdatedAt().toLocalDate());
+            if (latest.get(p.getId()) != null) sb.append(LangText.of("，最近一份文件进来或更新于 ", ", latest file came in or updated ")).append(latest.get(p.getId()).toLocalDate());
             sb.append('\n');
         }
         if (matters.size() > PAGE) {
@@ -102,12 +106,15 @@ public class AssistantMatterTools implements AgentToolComponent {
         return sb.toString();
     }
 
-    @Tool("列出一个负责的案件里的文件：文件 ID、路径、更新时间，每次最多 " + PAGE + " 份。要看内容再用 read_matter_file。")
+    @Tool("列出一个负责的案件里的文件：文件 ID、路径、更新时间，每次最多 " + PAGE + " 份。要看内容再用 read_matter_file。"
+            + "找近期的传票、通知、来函时用 newestFirst 或 recentDays。")
     @ToolMeta(displayName = "查看案件文件", category = "assistant", access = ToolMeta.Access.READ, offerToModel = false)
     public String list_matter_files(
             @P("案件 ID，来自 list_matters") Long matterId,
             @P(value = "可选。只列这个文件夹（项目相对路径，如 证据/原告）里的", required = false) String folder,
             @P(value = "可选。续页位置，用上次回执的 nextOffset", required = false) Integer offset,
+            @P(value = "可选。只列最近这么多天新进或更新的，最近的在前", required = false) Integer recentDays,
+            @P(value = "可选。true = 最近更新的在前", required = false) Boolean newestFirst,
             Long projectId, String conversationId, Long userId) {
         String refused = refuse(matterId, projectId, conversationId, userId);
         if (refused != null) return refused;
@@ -115,20 +122,40 @@ public class AssistantMatterTools implements AgentToolComponent {
         Map<Long, ProjectFile> byId = new HashMap<>();
         all.forEach(f -> byId.put(f.getId(), f));
         String under = folder == null ? "" : folder.strip().replace('\\', '/').replaceAll("^/+|/+$", "");
+        boolean recentOnly = recentDays != null && recentDays > 0;
+        boolean byTime = recentOnly || Boolean.TRUE.equals(newestFirst);
+        LocalDateTime since = recentOnly ? LocalDateTime.now().minusDays(recentDays) : null;
+        // sortOrder 与时间都不唯一，加 ID 兜底，续页才稳定
+        Comparator<ProjectFile> order = byTime
+                ? Comparator.comparing(AssistantMatterTools::lastTouched, Comparator.nullsFirst(Comparator.<LocalDateTime>naturalOrder()))
+                        .thenComparing(ProjectFile::getId).reversed()
+                : Comparator.comparing(ProjectFile::getSortOrder, Comparator.nullsFirst(Integer::compareTo)).thenComparing(ProjectFile::getId);
         List<String> rows = all.stream()
-                // sortOrder 不唯一，加 ID 兜底，续页才稳定
-                .sorted(Comparator.comparing(ProjectFile::getSortOrder, Comparator.nullsFirst(Integer::compareTo))
-                        .thenComparing(ProjectFile::getId))
+                .sorted(order)
                 .filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && !"folder".equalsIgnoreCase(f.getFileType()))
                 .filter(f -> !SensitiveRecoveryKit.isRecoveryFile(f.getName()) && !SensitiveRecoveryKit.isRecoveryFile(f.getFilePath()))
                 .map(f -> Map.entry(f, FileTools.relativeProjectPath(f, byId)))
+                .filter(e -> !recentOnly || lastTouched(e.getKey()) != null && !lastTouched(e.getKey()).isBefore(since))
                 .filter(e -> under.isEmpty() || e.getValue().toLowerCase(Locale.ROOT).startsWith(under.toLowerCase(Locale.ROOT) + "/"))
                 .map(e -> "- fileId=" + e.getKey().getId() + LangText.of("，", ", ") + AssistantPrompt.oneLine(e.getValue(), 300)
-                        + (e.getKey().getUpdatedAt() == null ? ""
-                        : LangText.of("，更新于 ", ", updated ") + e.getKey().getUpdatedAt().toLocalDate()) + "\n")
+                        + dated(e.getKey(), byTime) + "\n")
                 .toList();
         int start = offset == null ? 0 : Math.max(0, offset);
         if (rows.isEmpty()) {
+            if (!under.isEmpty() && all.stream().noneMatch(f -> isOrIsIn(f, byId, under))) {
+                return "Error: " + LangText.of("这个案件里找不到文件夹〈" + AssistantPrompt.oneLine(under, 200) + "〉。去掉 folder 可以看整个案件的文件。",
+                        "There is no folder “" + AssistantPrompt.oneLine(under, 200) + "” in this matter. Leave out folder to see the whole matter.");
+            }
+            if (recentOnly && !under.isEmpty()) {
+                String in = AssistantPrompt.oneLine(under, 200);
+                return LangText.of("在〈" + in + "〉里，最近 " + recentDays + " 天没有新进或更新的文件；只看了这个文件夹，去掉 folder 可以看整个案件的近期文件。",
+                        "In “" + in + "”, no files came in or changed in the last " + recentDays
+                                + " days. Only this folder was checked; leave out folder to see recent files in the whole matter.");
+            }
+            if (recentOnly) {
+                return LangText.of("最近 " + recentDays + " 天没有新进或更新的文件；更早的没有列出，不带 recentDays 再列一次可以看到。",
+                        "No files came in or changed in the last " + recentDays + " days. Older ones are not listed; call again without recentDays to see them.");
+            }
             return under.isEmpty() ? LangText.of("这个案件里还没有文件。", "This matter has no files yet.")
                     : LangText.of("这个文件夹里没有文件。", "There are no files in that folder.");
         }
@@ -143,6 +170,27 @@ public class AssistantMatterTools implements AgentToolComponent {
                     .append("nextOffset=").append(end);
         }
         return sb.toString();
+    }
+
+    /** 是不是这个文件夹，或在它里面。 */
+    private static boolean isOrIsIn(ProjectFile f, Map<Long, ProjectFile> byId, String folder) {
+        String path = FileTools.relativeProjectPath(f, byId).toLowerCase(Locale.ROOT), wanted = folder.toLowerCase(Locale.ROOT);
+        return path.startsWith(wanted + "/") || Boolean.TRUE.equals(f.getIsFolder()) && path.equals(wanted);
+    }
+
+    /** 按时间列时写排序用的那个日期：模型靠它判断是不是最近进来的。 */
+    private static String dated(ProjectFile f, boolean byTime) {
+        LocalDateTime at = byTime ? lastTouched(f) : f.getUpdatedAt();
+        return at == null ? "" : (byTime ? LangText.of("，进来或更新于 ", ", came in or updated ") : LangText.of("，更新于 ", ", updated ")) + at.toLocalDate();
+    }
+
+    /** 进来或更新的时间，取较晚的：导入的文件可能带着原来的更新时间。 */
+    private static LocalDateTime lastTouched(ProjectFile f) {
+        return later(f.getCreatedAt(), f.getUpdatedAt());
+    }
+
+    private static LocalDateTime later(LocalDateTime created, LocalDateTime updated) {
+        return created == null || updated != null && updated.isAfter(created) ? updated : created;
     }
 
     @Tool("读一个负责的案件里某份文件的正文（Word、Excel、PowerPoint、PDF、纯文本、图片）。只读。文件太长时按回执里的位置用 offset 续读。")
@@ -171,7 +219,8 @@ public class AssistantMatterTools implements AgentToolComponent {
         String refused = refuse(matterId, projectId, conversationId, userId);
         if (refused != null) return refused;
         List<Map<String, Object>> rows = tasks.listByProject(matterId, null, null);
-        if (rows.isEmpty()) return LangText.of("这个案件还没有日程或任务。", "This matter has no dates or tasks yet.");
+        if (rows.isEmpty()) return LangText.of("这个案件的日程里没有登记日期或任务；文件里可能写有日期。",
+                "Nothing is on this matter's schedule; its files may still contain dates.");
         StringBuilder sb = new StringBuilder(LangText.of("日程与任务（共 " + rows.size() + " 项）：\n", "Dates and tasks (" + rows.size() + "):\n"));
         // 最近的日期最要紧：超出上限时留靠后的
         for (Map<String, Object> t : rows.subList(Math.max(0, rows.size() - PAGE), rows.size())) {

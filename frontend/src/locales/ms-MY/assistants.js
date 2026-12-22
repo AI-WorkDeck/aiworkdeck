@@ -20,6 +20,7 @@ export default {
     noMatter: "Tiada perkara yang boleh anda simpan ke dalamnya",
     saveToVault: "Simpan fail ke Pangkalan Pengetahuan",
     saveFirst: "Simpan ke perkara dahulu, kemudian minta AI menyuntingnya.",
+    notInMatter: "Fail ini ditulis oleh pembantu dan bukan sebahagian daripada perkara semasa. Pilih “Simpan ke perkara…” dahulu, kemudian minta saya menyuntingnya, atau minta pembantu itu menyuntingnya.",
     filter: "Tapis perkara",
     noMatch: "Tiada perkara yang sepadan",
   },

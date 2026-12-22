@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
+import org.springframework.web.util.UrlPathHelper;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -273,9 +274,10 @@ public class GlobalExceptionHandler {
 
     /** 手机接口（/api/mobile/**）的失败可能带着用户说的话或电脑给的原话：日志只记类名（dev-board#2588）。 */
     private static boolean phoneRequest() {
+        // 应用内的路径：去掉部署的 context path 并解码，与路由匹配看到的一致；原始 URI 前缀会漏掉这两种
         return RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes current
                 && current.getRequest().getRequestURI() != null
-                && current.getRequest().getRequestURI().startsWith("/api/mobile/");
+                && UrlPathHelper.defaultInstance.getPathWithinApplication(current.getRequest()).startsWith("/api/mobile/");
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

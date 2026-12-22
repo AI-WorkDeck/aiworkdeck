@@ -10,7 +10,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -107,6 +109,26 @@ class MobileChatTextTest {
         }
     }
 
+    /** 走查：停止后的回答在手机上就是「[已中断]」四个字。标记另作字段给，正文里不留。 */
+    @Test
+    void theMarkerOfAStoppedOrBrokenAnswerIsNotShownAsText() {
+        for (String marker : AgentOrchestrator.CANCEL_MARKERS) {
+            assertEquals("", shown("\n\n" + marker));
+            assertEquals("看到一半", shown(STEP + "看到一半\n\n" + marker));
+            assertEquals("看到一半", shown("看到一半\n<process name=\"x\"><tool_code>read(1\n\n" + marker));
+            assertTrue(MobileChatText.stopped("看到一半<process name=\"x\">\n\n" + marker) && !MobileChatText.cutByError(marker), marker);
+        }
+        for (String marker : AgentOrchestrator.INTERRUPTED_MARKERS) {
+            assertEquals("看到一半", shown("看到一半\n\n" + marker));
+            assertTrue(MobileChatText.cutByError("看到一半\n\n" + marker) && !MobileChatText.stopped(marker), marker);
+        }
+        for (String quoted : List.of("记录里写着" + AgentOrchestrator.CANCEL_MARKERS.get(0) + "，不是停止。", "记录的最后是" + AgentOrchestrator.CANCEL_MARKERS.get(0))) {
+            assertEquals(quoted, shown(quoted));
+            assertFalse(MobileChatText.stopped(quoted), quoted);
+        }
+        assertFalse(MobileChatText.stopped(null) || MobileChatText.cutByError(null));
+    }
+
     @Test
     void theStepInProgressIsReadFromTheLiveTrace() {
         TurnStreamTrace trace = new TurnStreamTrace();
@@ -130,5 +152,50 @@ class MobileChatTextTest {
             assertEquals(List.of("ask-3", "看哪个案件？", ""), List.of(q.id(), q.text(), q.confirmKind()));
             assertEquals(List.of("张三案", "李四案"), q.options());
         }
+    }
+
+    /** 电脑界面上才有的按钮与位置，手机上一个都不能提。 */
+    static final java.util.regex.Pattern ON_SCREEN = java.util.regex.Pattern.compile("点击|點擊|下方|右上角|右下角|按钮|按鈕|Click|below|top right|bottom-right|button");
+
+    @Test
+    void aNoteThatPointsAtTheComputersScreenIsSaidInThePhonesOwnWords() {
+        Map<String[], String> notes = new LinkedHashMap<>();
+        notes.put(new String[]{AgentRunRecoveryService.INTERRUPT_NOTICE_ZH, AgentRunRecoveryService.INTERRUPT_NOTICE_EN}, "这次回答被打断了，请在电脑上继续，或重新问一遍。");
+        notes.put(AgentOrchestrator.PAUSED_BY_USER, "已在电脑上暂停。发一句「继续」可以接着做。");
+        notes.put(AgentOrchestrator.PAUSED_NO_PROGRESS, "试了几次都没有进展，先停下了。请补充信息，或换个说法再问。");
+        notes.put(AgentOrchestrator.PAUSED_STEP_TOO_LONG, "这一步内容太长，没有做完，先停下了。发一句「继续」可以接着做。");
+        notes.put(AgentOrchestrator.PAUSED_ANSWER_TOO_LONG, "回答太长，先写到这里。发一句「继续」可以接着写。");
+        notes.forEach((stored, phone) -> {
+            for (String form : AgentOrchestrator.everyLocaleForm(stored[0], stored[1])) {
+                assertEquals("看到一半\n\n" + phone, shown("看到一半" + form));
+                assertEquals("看到一半\n\n" + phone, shown("看到一半\n<process name=\"x\"><tool_code>read(1" + form), "a step cut off half way does not swallow it");
+                assertEquals(phone, shown(STEP + form));
+            }
+            assertFalse(ON_SCREEN.matcher(phone).find(), phone);
+        });
+        String quoted = "记录里有一句" + AgentRunRecoveryService.INTERRUPT_NOTICE_ZH + "\n\n后来又接着写完了。";
+        assertEquals(quoted.strip(), shown(quoted), "only at the end");
+    }
+
+    @Test
+    void aSignInOrFailureNoteDoesNotPointAtTheComputersScreen() {
+        for (Map<String, String> message : List.of(PlatformAiChannel.NOT_CONNECTED_MESSAGE, com.checkba.service.account.AccountService.NOT_CONNECTED_MESSAGE)) {
+            for (String form : message.values()) {
+                assertEquals("电脑上的账户已退出登录。", MobileChatText.assistant(form, AiFailureNotices.mark(form), false));
+                assertEquals("电脑上的账户已退出登录。", MobileChatText.assistant(STEP.strip() + form, AiFailureNotices.mark(form), false), "right after the steps");
+                assertEquals("电脑上的账户已退出登录。", MobileChatText.notice(form));
+                assertTrue(MobileChatText.signedOut(form));
+            }
+        }
+        for (String key : List.of("internalError", "modelUnavailable")) {
+            for (String form : AiFailureNotices.everyForm(key)) {
+                assertFalse(ON_SCREEN.matcher(MobileChatText.notice(form)).find(), form);
+                assertEquals(MobileChatText.notice(form), MobileChatText.assistant(form, AiFailureNotices.mark(form), false));
+                assertFalse(MobileChatText.signedOut(form));
+            }
+        }
+        assertEquals("模型暂时没有回应。", MobileChatText.notice("模型暂时没有回应。"));
+        assertNull(MobileChatText.notice(null));
+        assertFalse(MobileChatText.signedOut(null));
     }
 }

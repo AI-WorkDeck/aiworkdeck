@@ -38,6 +38,8 @@ public class MobileAssignmentRelayStore {
     public static final int MAX_PENDING_PER_USER = 4;
     public static final int MAX_PENDING_GLOBAL = 2048;
     static final int MAX_KNOWN_DEVICES = 10_000;
+    /** 会取件的版本每 60 秒来一次；连着门铃超过这么久还没来过的，是不会取件的旧版本（0.95 / 0.96）。 */
+    static final long SILENT_AFTER_MS = 90_000;
     /** 桌面取件时报的「认识助理动作」：on / off（本机关了开关）；旧版本不报。 */
     static final String ASSISTANTS_ON = "on";
     static final String ASSISTANTS_OFF = "off";
@@ -283,6 +285,16 @@ public class MobileAssignmentRelayStore {
     boolean knowsAssistants(Long userId, String deviceId) {
         String reported = polledDevices.get(deviceKey(userId, deviceId));
         return reported != null && !reported.isEmpty();
+    }
+
+    /**
+     * 挑设备用，小的先：0 = 报了助理能力；1 = 刚连上、还没来取过件，不知道；2 = 版本太旧或关了开关（会来取件，手机立刻得到答复）；
+     * 3 = 连了很久（{@link #SILENT_AFTER_MS}）从没来取过件，问它只会等到超时。
+     */
+    int assistantsRank(Long userId, String deviceId, long onlineMs) {
+        String reported = polledDevices.get(deviceKey(userId, deviceId));
+        if (reported == null) return onlineMs > SILENT_AFTER_MS ? 3 : 1;
+        return ASSISTANTS_ON.equals(reported) ? 0 : 2;
     }
 
     private static String deviceKey(Long userId, String deviceId) {

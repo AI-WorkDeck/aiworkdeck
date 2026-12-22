@@ -100,6 +100,39 @@ test('short date time: today, yesterday, this year, other year', () => {
   assert.equal(shortDateTime('not a date', t, 'zh-CN', NOW), '')
 })
 
+// The phone inbox gets times with the computer's offset; an older computer still sends them without one (read as local time).
+test('a time with an offset is that instant, shown in this device\'s zone', () => {
+  const zone = process.env.TZ
+  try {
+    for (const [tz, hour] of [['Asia/Shanghai', '09:12'], ['Europe/London', '01:12']]) {
+      process.env.TZ = tz
+      const now = new Date('2026-12-18T12:00:00Z')
+      assert.equal(shortDateTime('2026-12-18T09:12:05+08:00', t, 'zh-CN', now), '今天 ' + hour)
+      assert.equal(shortDateTime('2026-12-18T01:12:05Z', t, 'zh-CN', now), '今天 ' + hour)
+      assert.equal(shortDateTime('2026-12-18T09:12:05', t, 'zh-CN', now), '今天 09:12')
+    }
+  } finally {
+    if (zone === undefined) delete process.env.TZ
+    else process.env.TZ = zone
+  }
+})
+
+test('the planned time of an entry reads the same with and without an offset', () => {
+  const zone = process.env.TZ
+  try {
+    process.env.TZ = 'Asia/Shanghai'
+    const now = new Date('2026-12-18T12:00:00Z')
+    const plain = entryTriggerText({ type: 'SCHEDULE', scheduledFor: '2026-12-18 09:00' }, t, 'zh-CN', now)
+    assert.match(plain, /今天 09:00/)
+    assert.equal(entryTriggerText({ type: 'SCHEDULE', scheduledFor: '2026-12-18T09:00:00+08:00' }, t, 'zh-CN', now), plain)
+    process.env.TZ = 'Europe/London'
+    assert.match(entryTriggerText({ type: 'SCHEDULE', scheduledFor: '2026-12-18T09:00:00+08:00' }, t, 'zh-CN', now), /今天 01:00/)
+  } finally {
+    if (zone === undefined) delete process.env.TZ
+    else process.env.TZ = zone
+  }
+})
+
 test('last run: never, running, succeeded, failed', () => {
   assert.deepEqual(lastRunText(null, t, 'zh-CN', NOW), { text: '还没运行过', failed: false })
   assert.deepEqual(lastRunText({ status: 'RUNNING' }, t, 'zh-CN', NOW), { text: '正在运行', failed: false })

@@ -20,6 +20,7 @@ export default {
     noMatter: "Kaydedebileceğiniz bir dosya yok",
     saveToVault: "Belgeyi Bilgi Bankasına Kaydet",
     saveFirst: "Önce bir dosyaya kaydedin, sonra yapay zekâdan düzenlemesini isteyin.",
+    notInMatter: "Bu belgeyi bir asistan yazdı ve geçerli dosyaya ait değil. Önce “Dosyaya kaydet…” seçeneğini kullanın, sonra benden düzenlememi isteyin ya da bunu o asistandan isteyin.",
     filter: "Dosyaları filtrele",
     noMatch: "Eşleşen dosya yok",
   },

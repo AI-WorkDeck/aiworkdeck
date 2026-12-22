@@ -38,7 +38,7 @@ import java.util.UUID;
 @Slf4j
 public class AccountService {
     /** 未连接账户的提示。zh-TW 显式给出（ZhHantConverter 缺「点/钮」时会半繁半简）。 */
-    static final java.util.Map<String, String> NOT_CONNECTED_MESSAGE = java.util.Map.of(
+    public static final java.util.Map<String, String> NOT_CONNECTED_MESSAGE = java.util.Map.of(
             "zh-CN", "尚未连接 AI WorkDeck 账户，可点右上角的账户按钮连接",
             "zh-TW", "尚未連接 AI WorkDeck 帳戶，可點右上角的帳戶按鈕連接",
             "en-US", "No AI WorkDeck account connected yet. Use Sign in at the top right.");

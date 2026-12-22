@@ -2013,6 +2013,7 @@
                 :assignments-activity="assignmentsActivity"
                 :active-tab="currentActiveTab"
                 :active-tab-pane="focusedPane"
+                :assistant-file-open="assistantFileOpen"
                 :active-selection="activeSelection"
                 :drag-active="dragOverAiPanel"
                 :flush-active-document="flushActiveDocumentForChat"
@@ -2655,7 +2656,7 @@ import { registerQuitSave, unregisterQuitSave } from '@/utils/desktopQuitGuard.j
 import { claimRestartStartup, createRestartRecovery } from './restartRecovery.js'
 import { flushActiveDocument } from './flushActiveDocument.js'
 import { isTabVisibleInPane } from './tabVisibility.js'
-import { pickActiveContextTab, isContextEligibleTab, messageContextFileIds } from './activeTabContext.js'
+import { pickActiveContextTab, isContextEligibleTab, isAssistantFileInFront, messageContextFileIds } from './activeTabContext.js'
 import { readActiveSelection, readActivePointer } from './activeSelectionContext.js'
 import { nativeDataTransfer, captureDroppedFiles, isExternalFileDrag, compatibleDropEffect } from '@/utils/fileTreeExternalDrop.js'
 import { consumePluginImDrag } from '@/utils/pluginImDrag.js'
@@ -4266,6 +4267,9 @@ export default {
         activeFileLeft: this.activeFileLeft,
         activeFileRight: this.activeFileRight
       })
+    },
+    assistantFileOpen() {
+      return isAssistantFileInFront(this)
     },
     computedActiveToolName() {
       const target = this.getActiveAiTargetFile()

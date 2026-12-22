@@ -114,4 +114,17 @@ class DesktopStreamServiceTest {
         assertThat(svc.nudge(7L, "dev1", "ref")).isFalse();
         assertThat(svc.isOnline(7L, "dev1")).isFalse();
     }
+
+    @Test
+    void howLongADeviceHasBeenConnectedStartsAgainWithEachConnection() {
+        var svc = new DesktopStreamService(now::get);
+        assertThat(svc.onlineMs(7L, "dev1")).isZero();
+        svc.connect(7L, "dev1");
+        now.addAndGet(91_000);
+        svc.ping();
+        assertThat(svc.onlineMs(7L, "dev1")).isEqualTo(91_000);
+        assertThat(svc.onlineMs(8L, "dev1")).isZero();
+        svc.connect(7L, "dev1");
+        assertThat(svc.onlineMs(7L, "dev1")).isZero();
+    }
 }

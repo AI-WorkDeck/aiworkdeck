@@ -196,6 +196,8 @@ class AssignmentToolsTest {
         a.setTitle("“新文件”「摘要」，标明'来源'。");
         var target = new com.checkba.service.assistant.AssignmentTargets.Target(7L, "甲案", 2L, "“小周”", false, null);
         assertEquals("好，已交给小周：新文件摘要，标明来源。", AssignmentTools.confirmationSentence(a, target));
+        // 手机上也显示这句：不能指向电脑上才有的位置
+        assertFalse(AssignmentTools.confirmationReply(a, target).matches("(?s).*(右上角|消息中心).*"));
         assertEquals("Okay, 小周 will take care of it: 新文件摘要，标明来源.",
                 com.checkba.service.AppLanguageScope.call("en-US", () -> AssignmentTools.confirmationSentence(a, target)));
         assertEquals("交办已设好：新文件摘要，标明来源。", AssignmentTools.confirmationSentence(a));

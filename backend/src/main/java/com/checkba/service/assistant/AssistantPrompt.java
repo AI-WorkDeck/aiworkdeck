@@ -48,7 +48,17 @@ public final class AssistantPrompt {
                     .append("\n## How this chat works\n")
                     .append("- Looking at matters: list_matters gives the matter IDs; then list_matter_files, read_matter_file and list_matter_tasks. ")
                     .append("You can only see the matters you look after. The project file search and file listing described above see only files made in this chat, not matter files.\n")
-                    .append("- Tools mentioned above that are not in your tool list are not available here; there is no open document to edit.\n");
+                    .append("- Tools mentioned above that are not in your tool list are not available here; there is no open document to edit.\n")
+                    .append("- Asked about dates, deadlines or what is coming up, settle which matters first: with up to 5 matters, look at all of them; ")
+                    .append("with more than 5, first ask the lawyer which matters to look at, or look only at the 5 with the most recent files (list_matters gives the date of each matter's latest file) and say so.\n")
+                    .append("- In those matters, read the schedule with list_matter_tasks, then list recent files with list_matter_files (recentDays=14, newestFirst=true). ")
+                    .append("Read at most 10 files with read_matter_file per question, all matters together. Read first the ones whose names look like a summons, notice, ruling, judgment, letter or deadline; ")
+                    .append("pick only from the recent files, and read older ones only when the lawyer names them. Look for dates in the text ")
+                    .append("(hearing, evidence, reply, appeal, payment). A date missing from the schedule may still be in a file.\n")
+                    .append("- In the answer say what you looked at and where each date comes from: \"The schedule has N entries; the summons also says…\". ")
+                    .append("If you have not read the files (or could not), never say there is nothing; say \"nothing is on the schedule, and I have not read the files yet\", and name the matters or files you did not read. ")
+                    .append("If recent files are left unread, say \"N more recent files not read\" and ask whether to go on. ")
+                    .append("Never offer to put a date on the schedule; you can't do that here.\n");
             if (readOnly) return sb.toString();
             sb.append("- What you can do here: read the matters you look after, remember things, set standing instructions, and write new drafts the lawyer can save to a matter.\n")
                     .append("- Remembering: when the lawyer asks you to remember something about them or how they handle matters, call assistant_remember ")
@@ -74,7 +84,16 @@ public final class AssistantPrompt {
                     .append("\n## 在这里怎么做事\n")
                     .append("- 看案件：list_matters 给出案件 ID，再用 list_matter_files、read_matter_file、list_matter_tasks。只看得到你负责的案件。")
                     .append("上文讲的项目文件搜索与文件清单，在这里只看得到本对话里产生的文件，不是案件材料。\n")
-                    .append("- 上文提到、但不在你工具清单里的工具，在这里都用不了；这里也没有打开着的文档可以改。\n");
+                    .append("- 上文提到、但不在你工具清单里的工具，在这里都用不了；这里也没有打开着的文档可以改。\n")
+                    .append("- 问到日期、期限、近期安排时，先定看哪些案件：负责的案件不超过 5 个就都看；多于 5 个时，先问律师要看哪几个案件，")
+                    .append("或者只看最近有新文件的 5 个（list_matters 写了各案件最近一份文件的日期），并说明只看了这几个。\n")
+                    .append("- 在这些案件里，先用 list_matter_tasks 看日程，再用 list_matter_files（recentDays=14、newestFirst=true）列近期文件。")
+                    .append("每个问题最多用 read_matter_file 读 10 份，几个案件合计；名字像传票、通知、裁定、判决、函、期限的先读。")
+                    .append("只在近期文件里挑，更早的只有律师点名才读。从正文里找日期（开庭、举证、答复、上诉、缴费）。")
+                    .append("日程里没有的日期，文件里可能有。\n")
+                    .append("- 回答时说明看了什么、每个日期从哪里来：「日程里登记了 N 项；另外从〈传票〉里看到……」。")
+                    .append("没看文件（或读不了）就不能说「没有」，只能说「日程里没有登记，文件我还没看」，并说清哪些案件或文件没看。")
+                    .append("近期文件没看完时写明「另有 N 份近期文件没看」，并问要不要接着看。不要提出帮律师录入日程，这里做不到。\n");
             if (readOnly) return sb.toString();
             sb.append("- 你在这里能做的：看你负责的案件、记事、设交办、写新的草稿（由律师存到案件）。\n")
                     .append("- 记事：律师要你记住关于他本人或办案习惯的事，调 assistant_remember（一次一件，一句话，最多 500 字，用律师的原话或贴近原话，不改写成律师习惯如何如何）；要你忘掉，调 assistant_forget。")

@@ -26,6 +26,9 @@ import org.springframework.stereotype.Service;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -331,7 +334,7 @@ public class MobileAssignmentInboxService {
         m.put("remarks", base.get("remarks"));
         m.put("outputFile", base.get("outputFile"));
         m.put("triggerLabel", base.get("triggerLabel"));
-        m.put("trigger", base.get("trigger"));
+        m.put("trigger", phoneTrigger(base.get("trigger"), clock.getZone()));
         m.put("cost", base.get("cost"));
         m.put("failure", base.get("failure"));
         m.put("pausedAssignment", base.get("pausedAssignment"));
@@ -350,8 +353,8 @@ public class MobileAssignmentInboxService {
         m.put("revisionProposal", revision);
         m.put("nonDestructive", revision == null);
         m.put("canRetry", base.get("canRetry"));
-        m.put("createdAt", formatLocalTime(r.getQueuedAt()));
-        m.put("finishedAt", formatLocalTime(r.getFinishedAt()));
+        m.put("createdAt", offsetTime(r.getQueuedAt(), clock.getZone()));
+        m.put("finishedAt", offsetTime(r.getFinishedAt(), clock.getZone()));
         return m;
     }
 
@@ -364,15 +367,30 @@ public class MobileAssignmentInboxService {
         return AssignmentTexts.sourceName();
     }
 
-    private static String formatLocalTime(LocalDateTime value) {
-        return value == null ? null : value.toString();
+    /** 库里是桌面本机的钟点、不带时区；给手机的一律带上偏移（到秒），手机在别的时区也显示得对。 */
+    static String offsetTime(LocalDateTime value, ZoneId zone) {
+        return value == null ? null
+                : DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(value.truncatedTo(ChronoUnit.SECONDS).atZone(zone));
+    }
+
+    /** 触发信息照抄，只把计划时间（库里是「2026-12-18 09:00」）也带上偏移；读不出来的原样给。 */
+    @SuppressWarnings("unchecked")
+    private static Object phoneTrigger(Object trigger, ZoneId zone) {
+        if (!(trigger instanceof Map<?, ?> view) || !(view.get("scheduledFor") instanceof String at)) return trigger;
+        Map<String, Object> m = new LinkedHashMap<>((Map<String, Object>) view);
+        try {
+            m.put("scheduledFor", offsetTime(LocalDateTime.parse(at.replace(' ', 'T')), zone));
+        } catch (java.time.format.DateTimeParseException e) {
+            // 坏的触发记录只影响展示
+        }
+        return m;
     }
 
     // ---------------------------------------------------------------- cloud relay
 
     private CompletableFuture<Map<String, Object>> listViaRelay(Long userId, Long projectId, Long assistantId, String statusFilter,
                                                                 String requestedDeviceId, int limit) {
-        TargetDevice target = resolveTargetDevice(userId, requestedDeviceId);
+        TargetDevice target = resolveTargetDevice(userId, requestedDeviceId, assistantId != null);
         if (target == null) {
             return CompletableFuture.completedFuture(offlineListResponse(STATUS_NO_DESKTOP, null, null, null));
         }
@@ -407,7 +425,7 @@ public class MobileAssignmentInboxService {
      */
     CompletableFuture<Map<String, Object>> relayAssistant(Long userId, String requestedDeviceId, String action,
                                                           Map<String, Object> params, Map<String, Object> empty) {
-        TargetDevice target = resolveTargetDevice(userId, requestedDeviceId);
+        TargetDevice target = resolveTargetDevice(userId, requestedDeviceId, true);
         if (target == null) return CompletableFuture.completedFuture(withDesktop(empty, STATUS_NO_DESKTOP, null));
         if (!target.online()) return CompletableFuture.completedFuture(withDesktop(empty, STATUS_OFFLINE, target));
         return exchangeWithDesktop(userId, target, action, params, outcome -> {
@@ -475,6 +493,15 @@ public class MobileAssignmentInboxService {
     private record TargetDevice(String deviceId, String deviceName, boolean online, String lastSeenAt) {}
 
     private TargetDevice resolveTargetDevice(Long userId, String requestedDeviceId) {
+        return resolveTargetDevice(userId, requestedDeviceId, false);
+    }
+
+    /**
+     * 手机没指定设备时挑最近活跃的在线设备。forAssistants：同账户可能另有一台旧版本更活跃，先挑报了助理能力的，
+     * 再挑刚连上、还没来取过件的（云端刚重启，不知道它行不行），然后是会立刻回「请更新」或「未开放」的，
+     * 最后才是连了很久从没取过件的（见 {@link MobileAssignmentRelayStore#assistantsRank}）。
+     */
+    private TargetDevice resolveTargetDevice(Long userId, String requestedDeviceId, boolean forAssistants) {
         Map<String, DeviceInfo> known = new LinkedHashMap<>();
         if (deviceStates != null) {
             List<MobileDeviceState> rawStates = deviceStates.findByUserId(userId);
@@ -509,11 +536,14 @@ public class MobileAssignmentInboxService {
                     resolveLastSeen(userId, trimmed, info == null ? null : info.lastSeenAt));
         }
 
-        for (DeviceInfo info : known.values()) {
-            if (stream != null && stream.isOnline(userId, info.deviceId)) {
-                return new TargetDevice(info.deviceId, info.name, true,
-                        resolveLastSeen(userId, info.deviceId, info.lastSeenAt));
-            }
+        List<DeviceInfo> online = known.values().stream()
+                .filter(info -> stream != null && stream.isOnline(userId, info.deviceId)).toList();
+        if (!online.isEmpty()) {
+            // min 取并列里的第一个，即最近活跃的
+            DeviceInfo info = !forAssistants ? online.get(0) : online.stream()
+                    .min(Comparator.comparingInt(d -> relayStore.assistantsRank(userId, d.deviceId, stream.onlineMs(userId, d.deviceId)))).get();
+            return new TargetDevice(info.deviceId, info.name, true,
+                    resolveLastSeen(userId, info.deviceId, info.lastSeenAt));
         }
         if (!known.isEmpty()) {
             DeviceInfo recent = known.values().iterator().next();

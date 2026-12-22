@@ -239,6 +239,12 @@ class DesktopAssistantRelayServiceTest {
         return d.path("conversationId").asText();
     }
 
+    static final String OFFSET_TIME = "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(Z|[+-]\\d\\d:\\d\\d)";
+
+    static String withOffset(LocalDateTime local) {
+        return MobileAssignmentInboxService.offsetTime(local, java.time.ZoneId.systemDefault());
+    }
+
     static List<String> texts(JsonNode chat) {
         List<String> out = new ArrayList<>();
         chat.path("messages").forEach(m -> out.add(m.path("role").asText() + ":" + m.path("text").asText()));
@@ -338,7 +344,8 @@ class DesktopAssistantRelayServiceTest {
         assertEquals(new TreeSet<>(Set.of("type", "frequency", "dayOfWeek", "timeOfDay", "targetDate", "leadDays", "targetLabel")), keys(task.path("trigger")));
         assertEquals(new TreeSet<>(Set.of("cents", "currency", "pending", "estimate", "unknown")), keys(task.path("spentMonth")));
         assertEquals("张三案", task.path("projectName").asText());
-        assertEquals("2026-12-28T09:00:00", task.path("nextFireAt").asText());
+        assertEquals(withOffset(LocalDateTime.of(2026, 12, 28, 9, 0)), task.path("nextFireAt").asText());
+        assertTrue(mine.path("createdAt").asText().matches(OFFSET_TIME), mine.path("createdAt").asText());
         assertEquals(0, task.path("waitingFiles").path("count").asInt());
         assertTrue(task.path("lastRun").isNull());
     }
@@ -373,9 +380,21 @@ class DesktopAssistantRelayServiceTest {
         r.setCostState(AssistantAssignmentRun.COST_NONE);
         r.setQueuedAt(LocalDateTime.now());
         r.setFinishedAt(LocalDateTime.now());
+        r.setTriggerDetail("{\"scheduledFor\":\"2026-12-18 09:00\"}");
         runs.save(r);
 
+        assertEquals(withOffset(LocalDateTime.of(2026, 12, 18, 9, 0)),
+                data("LIST", "status", "pending").path("entries").get(0).path("trigger").path("scheduledFor").asText());
+        assertEquals(withOffset(LocalDateTime.of(2026, 12, 18, 9, 0)),
+                reply("DETAIL", "runId", r.getId()).path("data").path("entry").path("trigger").path("scheduledFor").asText());
+        r.setTriggerDetail("{\"scheduledFor\":\"坏的\"}");
+        runs.save(r);
+        assertEquals("坏的", data("LIST", "status", "pending").path("entries").get(0).path("trigger").path("scheduledFor").asText());
+
         JsonNode entry = data("LIST", "status", "pending").path("entries").get(0);
+        for (String key : List.of("createdAt", "finishedAt")) assertTrue(entry.path(key).asText().matches(OFFSET_TIME), entry.path(key).asText());
+        JsonNode last = data("TASKS").path("assignments").get(0).path("lastRun");
+        for (String key : List.of("queuedAt", "finishedAt")) assertTrue(last.path(key).asText().matches(OFFSET_TIME), last.toString());
         assertEquals(assistant.getId(), entry.path("assistantId").asLong());
         assertEquals("诉讼助理", entry.path("assistantName").asText());
         assertEquals("PROPOSE_REVISION", entry.path("outputMode").asText());
@@ -537,6 +556,69 @@ class DesktopAssistantRelayServiceTest {
         assertTrue(answer.path("truncated").asBoolean());
         assertFalse(after.path("running").asBoolean());
         assertEquals(conversation, data("CHAT_HISTORY").path("conversationId").asText(), "without an id: the latest one");
+    }
+
+    @Test
+    void aStoppedAnswerIsAFieldNotAWordInTheText() {
+        String marker = AgentOrchestrator.CANCEL_MARKERS.get(0);
+        String conversation = send("req-1", null, "逐份摘要");
+        finish(conversation, "<process name=\"查看案件文件\"><tool_code>list_matter_files({\"matterId\":1})</tool_code>\n\n" + marker,
+                AgentRunStateService.RunStatus.CANCELLED);
+        JsonNode nothingWritten = data("CHAT_HISTORY", "conversationId", conversation).path("messages");
+        assertEquals(2, nothingWritten.size(), "the phone still learns that it stopped");
+        assertEquals("", nothingWritten.get(1).path("text").asText());
+        assertTrue(nothingWritten.get(1).path("stopped").asBoolean());
+        assertTrue(nothingWritten.get(0).has("stopped") && !nothingWritten.get(0).path("stopped").asBoolean());
+        assertTrue(nothingWritten.get(1).path("createdAt").asText().matches(OFFSET_TIME), nothingWritten.toString());
+
+        send("req-2", conversation, "继续");
+        finish(conversation, "第一份是起诉状。\n\n" + marker, AgentRunStateService.RunStatus.CANCELLED);
+        send("req-3", conversation, "再来");
+        finish(conversation, "第二份\n\n" + AgentOrchestrator.INTERRUPTED_MARKERS.get(0), AgentRunStateService.RunStatus.ERROR);
+        JsonNode chat = data("CHAT_HISTORY", "conversationId", conversation);
+        assertEquals("assistant:第一份是起诉状。", texts(chat).get(3));
+        assertTrue(chat.path("messages").get(3).path("stopped").asBoolean());
+        assertEquals("assistant:第二份", texts(chat).get(5));
+        assertFalse(chat.path("messages").get(5).path("stopped").asBoolean(), "an error of the latest turn is told by failure");
+        assertFalse(chat.path("failure").path("message").asText().isBlank());
+
+        send("req-4", conversation, "再来");
+        finish(conversation, "都读完了。", AgentRunStateService.RunStatus.FINISHED);
+        chat = data("CHAT_HISTORY", "conversationId", conversation);
+        assertTrue(chat.path("failure").isNull() && chat.path("messages").get(5).path("stopped").asBoolean(), "still marked as cut off");
+        assertFalse(chat.path("messages").get(7).path("stopped").asBoolean());
+    }
+
+    /** 一个字、一步都还没有就停下：编排器不落助理行，手机只能从 running 知道停了，不能卡在「正在回答…」。 */
+    @Test
+    void aTurnStoppedBeforeAnyOutputIsNoLongerRunning() {
+        String conversation = send("req-1", null, "你好");
+        assertTrue(data("CHAT_HISTORY", "conversationId", conversation).path("running").asBoolean());
+        assertTrue(data("CHAT_STOP", "conversationId", conversation).path("stopped").asBoolean());
+        states.mark(conversation, AgentRunStateService.RunStatus.CANCELLED);
+        JsonNode chat = data("CHAT_HISTORY", "conversationId", conversation);
+        assertFalse(chat.path("running").asBoolean());
+        assertTrue(chat.path("activity").isNull() && chat.path("question").isNull() && chat.path("failure").isNull(), chat.toString());
+        assertEquals(List.of("user:你好"), texts(chat));
+        send("req-2", conversation, "再问一次");
+    }
+
+    /** 没登录：键在就按键，重启后按落库的那句；手机上没有「右上角的账户按钮」。 */
+    @Test
+    void signedOutIsSaidWithoutPointingAtTheComputersScreen() {
+        String stored = com.checkba.service.account.AccountService.NOT_CONNECTED_MESSAGE.get("zh-CN");
+        String conversation = send("req-1", null, "你好");
+        for (String key : new String[]{AgentOrchestrator.ASSIGNMENT_SIGNED_OUT, null}) {
+            fail(conversation, key, stored);
+            JsonNode chat = data("CHAT_HISTORY", "conversationId", conversation);
+            assertEquals("{\"kind\":\"NOT_SIGNED_IN\",\"message\":\"电脑上的账户已退出登录。\"}", chat.path("failure").toString());
+            assertEquals("assistant:电脑上的账户已退出登录。", texts(chat).get(texts(chat).size() - 1));
+            send("req-" + (key == null ? 3 : 2), conversation, "再试");
+        }
+        fail(conversation, null, null);
+        doThrow(new AccountException(AccountException.Kind.NOT_CONNECTED, stored)).when(models).ensurePaidAccess(alice);
+        JsonNode refused = reply("CHAT_SEND", "requestId", "req-4", "conversationId", conversation, "text", "你好");
+        assertEquals(List.of("NOT_SIGNED_IN", "电脑上的账户已退出登录。"), List.of(refused.path("code").asText(), refused.path("error").asText()));
     }
 
     @Test

@@ -1059,9 +1059,7 @@ public class AgentOrchestrator {
 
     /** 用户暂停在安全边界上生效：同 pauseForNoProgress 的收尾，提示语说明「继续」会接着做同一个任务。 */
     private void pauseForUser(RunGuard guard, String projectId, Long userId, StringBuilder executionLog) {
-        String notice = LangText.of(
-                "\n\n> 已按你的要求暂停。点击「继续」会从这里接着做同一个任务。",
-                "\n\n> Paused at your request. Click Continue to resume the same task from here.");
+        String notice = LangText.of(PAUSED_BY_USER[0], PAUSED_BY_USER[1]);
         sendTextDelta(guard, notice);
         saveAssistantMessage(guard, projectId, userId, executionLog + guard.streamSnapshot() + notice);
         markRunState(guard, AgentRunStateService.RunStatus.PAUSED);
@@ -1852,7 +1850,7 @@ public class AgentOrchestrator {
                 requireAttachmentTools(ledger, modelId);
                 for (int i = assembled.size() - 1; i >= 0; i--) {
                     if (assembled.get(i) instanceof dev.langchain4j.data.message.UserMessage) {
-                        augmented = assembled.get(i);
+                        augmented = withAssistantFileNote(assembled.get(i), request, guard);
                         break;
                     }
                 }
@@ -1974,9 +1972,7 @@ public class AgentOrchestrator {
 
     private void pauseForNoProgress(RunGuard guard, String projectId, Long userId,
                                     StringBuilder executionLog) {
-        String notice = LangText.of(
-                "\n\n> 多次工具调用得到相同结果，任务没有继续推进，已暂停。请补充信息或点击「继续」后换一种做法。",
-                "\n\n> Repeated tool calls produced the same result without progress, so the run is paused. Add guidance or continue with a different approach.");
+        String notice = LangText.of(PAUSED_NO_PROGRESS[0], PAUSED_NO_PROGRESS[1]);
         sendTextDelta(guard, notice);
         saveAssistantMessage(guard, projectId, userId, executionLog + guard.streamSnapshot() + notice);
         markRunState(guard, AgentRunStateService.RunStatus.PAUSED);
@@ -3202,6 +3198,28 @@ public class AgentOrchestrator {
         guard.activeFileName = null;
     }
 
+    /** 律师眼前开着助理写的文件、案件对话没有当前文档：告诉模型实情，否则它会答「当前没有打开的文档」（dev-board#2588）。 */
+    private static dev.langchain4j.data.message.ChatMessage withAssistantFileNote(dev.langchain4j.data.message.ChatMessage message,
+                                                                                 AiAgentController.AgentChatRequest request, RunGuard guard) {
+        if (!request.isAssistantFileOpen() || guard.assistantChat || request.getActiveContext() != null
+                || !(message instanceof dev.langchain4j.data.message.UserMessage user)) return message;
+        String note = "\n\n" + LangText.of(
+                "[系统提示] 编辑器里开着一份文件，它是助理写的，不属于当前案件，在这里读不到也改不了，不要对它调用文档工具。"
+                        + "用户要你看或改这份开着的文件时，回答：「这份文件是助理写的，不属于当前案件。先点“存到案件…”把它存进案件再让我改，或者直接让那位助理改。」"
+                        + "不要说「没有打开的文档」。与它无关的问题照常处理。",
+                "[System note] A file is open in the editor. An assistant wrote it and it is not part of the current matter, so it can be neither read nor edited here; do not call document tools for it. "
+                        + "If the user asks you to look at or edit the open file, answer: \"An assistant wrote this file, and it is not part of the current matter. Use 'Save to Matter…' first, then ask me to edit it, or ask that assistant to edit it.\" "
+                        + "Do not say that no document is open. Handle anything unrelated to it as usual.");
+        java.util.List<dev.langchain4j.data.message.Content> contents = new java.util.ArrayList<>(user.contents());
+        for (int i = contents.size() - 1; i >= 0; i--) {
+            if (contents.get(i) instanceof dev.langchain4j.data.message.TextContent text) {
+                contents.set(i, dev.langchain4j.data.message.TextContent.from(text.text() + note));
+                return dev.langchain4j.data.message.UserMessage.from(contents);
+            }
+        }
+        return message;
+    }
+
     /** 助理工作区里已经没有本人的助理了：这一轮不跑，话说给律师听。 */
     private void requireLiveAssistant(Long projectId, Long userId) {
         var policy = this.assistantChatPolicy;
@@ -3913,6 +3931,10 @@ public class AgentOrchestrator {
                 if (userMessageId != null) ledger.persistTo(userMessageId);
             }
             requireAttachmentTools(ledger, effectiveModelId);
+            if (!messages.isEmpty()) {
+                int current = messages.size() - 1;
+                messages.set(current, withAssistantFileNote(messages.get(current), request, guard));
+            }
 
             timings.mark("assemble", messages.size());
             log.info("Message assembly complete. Total messages: {}", messages.size());
@@ -4383,9 +4405,7 @@ public class AgentOrchestrator {
                 }
                 // 纠正预算耗尽：按「存档 + 请示」暂停（同步数预算收尾的语义），绝不执行截断的调用
                 log.warn("LENGTH-truncated tool calls persisted after corrections for {}, pausing", conversationId);
-                String notice = LangText.of(
-                        "\n\n> 模型输出连续多次达到长度上限、工具调用无法完整发出，先暂停。点击下方「继续执行」可接着执行。",
-                        "\n\n> The model's output kept hitting the length limit and the tool call could not be emitted in full; pausing here. Click Resume below to pick it up again.");
+                String notice = LangText.of(PAUSED_STEP_TOO_LONG[0], PAUSED_STEP_TOO_LONG[1]);
                 sendTextDelta(guard, notice);
                 String truncPersisted = (executionLog.length() > 0 ? executionLog.toString() : "")
                         + (aiMessage.text() != null ? aiMessage.text() : "") + notice;
@@ -5073,9 +5093,7 @@ public class AgentOrchestrator {
             // 刻意不触发记忆管线与版本落档——本轮没有真正结束，续写完成的那轮一并跑。
             if (!summaryOnly && response.finishReason() == dev.langchain4j.model.output.FinishReason.LENGTH) {
                 log.warn("Answer truncated by output length limit for {}, pausing for continuation", conversationId);
-                String notice = LangText.of(
-                        "\n\n> 回答达到单次输出长度上限被截断，点击下方「继续执行」可接着生成。",
-                        "\n\n> The answer was cut off by the per-response output length limit. Click Resume below to keep generating.");
+                String notice = LangText.of(PAUSED_ANSWER_TOO_LONG[0], PAUSED_ANSWER_TOO_LONG[1]);
                 sendTextDelta(guard, notice);
                 String truncContent = (executionLog.length() > 0 ? executionLog.toString() + content : content) + notice;
                 saveAssistantMessage(guard, projectId, userId, truncContent);
@@ -7552,6 +7570,20 @@ public class AgentOrchestrator {
             {"\n\n> 这一步需要先安装本机组件，已在界面上请你确认下载。装好后会自动继续这一步。",
                     "\n\n> This step needs a local component first; you have been asked to confirm the download. "
                             + "It will continue automatically once the component is installed."}};
+
+    /** 暂停时写在回答末尾的话（中、英）：都指着电脑上的「继续」按钮，手机端换成自己的说法（{@link MobileChatText}）。 */
+    static final String[] PAUSED_BY_USER = {
+            "\n\n> 已按你的要求暂停。点击「继续」会从这里接着做同一个任务。",
+            "\n\n> Paused at your request. Click Continue to resume the same task from here."};
+    static final String[] PAUSED_NO_PROGRESS = {
+            "\n\n> 多次工具调用得到相同结果，任务没有继续推进，已暂停。请补充信息或点击「继续」后换一种做法。",
+            "\n\n> Repeated tool calls produced the same result without progress, so the run is paused. Add guidance or continue with a different approach."};
+    static final String[] PAUSED_STEP_TOO_LONG = {
+            "\n\n> 模型输出连续多次达到长度上限、工具调用无法完整发出，先暂停。点击下方「继续执行」可接着执行。",
+            "\n\n> The model's output kept hitting the length limit and the tool call could not be emitted in full; pausing here. Click Resume below to pick it up again."};
+    static final String[] PAUSED_ANSWER_TOO_LONG = {
+            "\n\n> 回答达到单次输出长度上限被截断，点击下方「继续执行」可接着生成。",
+            "\n\n> The answer was cut off by the per-response output length limit. Click Resume below to keep generating."};
 
     private void stopForComponent(RunGuard guard, String projectId, Long userId, String persistedPrefix) {
         if (editorBridgeService.consumeOcrConsentWait(guard.conversationId)) {

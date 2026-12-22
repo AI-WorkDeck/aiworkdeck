@@ -20,6 +20,7 @@ export default {
     noMatter: "There is no matter you can save to",
     saveToVault: "Save File to Vault",
     saveFirst: "Save it to a matter first, then ask AI to edit it.",
+    notInMatter: "An assistant wrote this file, and it is not part of the current matter. Use \"Save to Matter…\" first, then ask me to edit it, or ask that assistant to edit it.",
     filter: "Filter matters",
     noMatch: "No matching matters",
   },

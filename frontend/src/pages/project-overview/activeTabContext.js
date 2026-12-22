@@ -43,6 +43,13 @@ export function pickActiveContextTab({ focusedPane, activeFileLeft, activeFileRi
   return left || right || null
 }
 
+/** 眼前开着的是助理写的文件，而且没有哪份案件文档能当「当前文档」（dev-board#2588）：发给 AI 时照实说，免得它答「没有打开文档」。 */
+export function isAssistantFileInFront(state = {}) {
+  const { focusedPane, activeFileLeft, activeFileRight } = state
+  const front = focusedPane === 'right' ? activeFileRight || activeFileLeft : activeFileLeft || activeFileRight
+  return !!(front && front.workspaceProjectId) && !pickActiveContextTab(state)
+}
+
 /** Keep open documents available when focus moves from a document to the assistant tab. */
 export function messageContextFileIds(state = {}) {
   const active = pickActiveContextTab(state)

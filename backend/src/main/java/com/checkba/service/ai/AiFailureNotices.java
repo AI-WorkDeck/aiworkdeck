@@ -151,6 +151,11 @@ public final class AiFailureNotices {
         return text(key != null && TEXTS.containsKey(key) ? key : "unknown");
     }
 
+    /** 这一句在各语种下的原文。 */
+    static List<String> everyForm(String key) {
+        return List.copyOf(TEXTS.get(key).values());
+    }
+
     static String text(String key) {
         return LangText.of(TEXTS.get(key));
     }

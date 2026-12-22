@@ -95,6 +95,29 @@ public class AgentRunStateService {
         this.turnTracker = turnTracker;
     }
 
+    /** 每会话在哪个项目里：只有起跑那次打点带项目，后面的要靠它判断项目还在不在。与 {@link #states} 同生命周期。 */
+    private final Map<String, Long> runProjects = new ConcurrentHashMap<>();
+
+    /** 手工构造的测试里为 null：不查。 */
+    private com.checkba.repository.ProjectRepository projects;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setProjects(com.checkba.repository.ProjectRepository projects) {
+        this.projects = projects;
+    }
+
+    /** 项目（助理的工作区）已经删掉：正在收尾的那一轮不再写下运行记录（dev-board#2588）。 */
+    private boolean projectGone(String conversationId, Long projectId) {
+        if (projectId != null) runProjects.put(conversationId, projectId);
+        Long project = runProjects.get(conversationId);
+        return projects != null && project != null && !projects.existsById(project);
+    }
+
+    /** 这个会话所在的项目已经删掉；没跑过、不知道在哪个项目的为 false。 */
+    boolean projectGone(String conversationId) {
+        return projectGone(conversationId, null);
+    }
+
     public void mark(String conversationId, RunStatus status) {
         mark(conversationId, status, null, null);
     }
@@ -126,6 +149,7 @@ public class AgentRunStateService {
 
     /** Shutdown acknowledgement requires durable state; unlike ordinary UI state this must fail closed. */
     public void suspendForRestart(String conversationId, Long projectId, Long userId) {
+        if (projectGone(conversationId, projectId)) return;
         AgentRunRecord record = recordRepository.findByConversationId(conversationId).orElseGet(AgentRunRecord::new);
         record.setConversationId(conversationId);
         record.setProjectId(projectId);
@@ -150,6 +174,7 @@ public class AgentRunStateService {
             int before = states.size();
             states.entrySet().removeIf(e -> e.getValue().updatedAt() < cutoff);
             turnModels.keySet().retainAll(states.keySet());
+            runProjects.keySet().retainAll(states.keySet());
             int removed = before - states.size();
             if (removed > 0) {
                 log.info("清理冷 Agent 运行状态记录 {} 条", removed);
@@ -161,6 +186,7 @@ public class AgentRunStateService {
 
     private void persist(String conversationId, RunStatus status, Long projectId, Long userId) {
         try {
+            if (projectGone(conversationId, projectId)) return;
             AgentRunRecord record = recordRepository.findByConversationId(conversationId)
                     .orElseGet(AgentRunRecord::new);
             record.setConversationId(conversationId);

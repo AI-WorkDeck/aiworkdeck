@@ -20,6 +20,7 @@ export default {
     noMatter: "Non c’è nessuna pratica in cui puoi salvare",
     saveToVault: "Salva il file nella base",
     saveFirst: "Salvalo prima in una pratica, poi chiedi all’IA di modificarlo.",
+    notInMatter: "Questo file è stato scritto da un assistente e non fa parte della pratica corrente. Usa prima «Salva in una pratica…», poi chiedimi di modificarlo, oppure chiedilo a quell’assistente.",
     filter: "Filtra le pratiche",
     noMatch: "Nessuna pratica corrispondente",
   },

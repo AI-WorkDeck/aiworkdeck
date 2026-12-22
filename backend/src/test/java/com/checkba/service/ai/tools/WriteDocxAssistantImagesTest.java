@@ -14,10 +14,9 @@ import com.checkba.storage.StorageService;
 import com.checkba.storage.StorageServiceFactory;
 import com.checkba.util.style.StyleProfiles;
 import com.sun.net.httpserver.HttpServer;
-import jdk.jfr.Recording;
-import jdk.jfr.consumer.RecordingFile;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -32,6 +31,8 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributeView;
+import java.nio.file.attribute.FileTime;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -50,8 +51,11 @@ import static org.mockito.Mockito.when;
 
 /**
  * write_docx 的 Markdown 图片（dev-board#2588 S2 复审 B4）：助理对话里不能把负责范围以外的文件、本机网络上的东西
- * 带进 docx。三条写入路径都走真渲染；文件读取用 JFR 数，网络请求用本机 HTTP 服务数。
+ * 带进 docx。三条写入路径都走真渲染；有没有读过文件看它的访问时间，网络请求用本机 HTTP 服务数。
+ * 不用 JFR 数读取：每写一份就开停一次录制，CI 全量套件曾在两次写入之间卡住不动（PR #2496；没拿到线程栈，按日志位置推断是录制的开停）。
+ * 超时用单独线程：不响应中断的等待也会在几分钟内报错并带出卡住处的栈，而不是拖住整个作业。
  */
+@Timeout(value = 180, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class WriteDocxAssistantImagesTest {
 
     enum Route { ROOT, FOLDER, REWRITE, APPEND }
@@ -67,7 +71,7 @@ class WriteDocxAssistantImagesTest {
     String dataUrl;
     int port;
 
-    record Result(Map<String, String> parts, int fileReads, int requests) {
+    record Result(Map<String, String> parts, boolean fileRead, int requests) {
         long images() {
             return parts.keySet().stream().filter(n -> n.startsWith("word/media/")).count();
         }
@@ -137,25 +141,19 @@ class WriteDocxAssistantImagesTest {
                 ? new EditorBridgeService.Generated(9L, "开头。", null) : null);
         ProjectContextHolder.setProjectId("88");
         ProjectContextHolder.setReadableProjects(assistantChat ? id -> id == 21L : null);
-        int reads = 0;
-        Path jfr = dir.resolve("reads.jfr");
-        try (Recording recording = new Recording()) {
-            recording.enable("jdk.FileRead").withoutThreshold();
-            recording.start();
-            String out = tools.write_docx("稿.docx", markdown, 88L, route == Route.FOLDER ? 5L : null, null, route == Route.APPEND);
-            recording.stop();
-            assertFalse(out.startsWith("Error"), out);
-            recording.dump(jfr);
-        }
-        for (var event : RecordingFile.readAllEvents(jfr)) {
-            if (String.valueOf((Object) event.getValue("path")).endsWith("evidence.png")) reads++;
-        }
+        // 访问时间拨到修改时间之前：relatime 与 APFS（要严格早于）都会在之后的第一次读取时更新它，不论用哪种 API 读
+        FileTime longAgo = FileTime.fromMillis(1_000_000_000_000L), dayAfter = FileTime.fromMillis(1_000_086_400_000L);
+        BasicFileAttributeView times = Files.getFileAttributeView(evidence, BasicFileAttributeView.class);
+        times.setTimes(dayAfter, longAgo, null);
+        String out = tools.write_docx("稿.docx", markdown, 88L, route == Route.FOLDER ? 5L : null, null, route == Route.APPEND);
+        boolean read = !times.readAttributes().lastAccessTime().equals(longAgo);
+        assertFalse(out.startsWith("Error"), out);
         byte[] docx = route == Route.ROOT ? Files.readAllBytes(rootFile) : stored.get("out");
         Map<String, String> parts = new LinkedHashMap<>();
         try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(docx))) {
             for (ZipEntry e; (e = zip.getNextEntry()) != null; ) parts.put(e.getName(), new String(zip.readAllBytes(), StandardCharsets.UTF_8));
         }
-        return new Result(parts, reads, hits.get());
+        return new Result(parts, read, hits.get());
     }
 
     Map<String, String> outside() {
@@ -184,7 +182,7 @@ class WriteDocxAssistantImagesTest {
             Result r = write(route, true, "前文。\n\n" + e.getValue() + "\n\n后文。");
             String at = route + " " + e.getKey();
             assertEquals(0, r.images(), at);
-            assertEquals(0, r.fileReads(), at);
+            assertFalse(r.fileRead(), at);
             assertEquals(0, r.requests(), at);
             // HTML 与没有定义的引用按源码文字写出（两种对话都一样），其余连地址也不留；HTML 不得变成由 Word 去加载的 altChunk
             boolean literal = e.getKey().startsWith("html") || e.getKey().startsWith("undefined");
@@ -210,7 +208,7 @@ class WriteDocxAssistantImagesTest {
         for (String key : new String[]{"file:///", "file:/", "entity-escaped"}) {
             Result r = write(route, false, m.get(key));
             assertEquals(1, r.images(), route + " " + key);
-            assertTrue(r.fileReads() > 0, route + " " + key);
+            assertTrue(r.fileRead(), route + " " + key);
         }
         for (String key : new String[]{"http", "reference http"}) {
             Result r = write(route, false, m.get(key));

@@ -281,6 +281,7 @@ export const agentClientActionMethods = {
         }
         const currentFileId = this.resolveLibreExecutorFileId(this.libreOfficeExecutor)
         if (this.editorHoldsAssistantFile() || !shouldFlushDocStream(this._docStreamTargetFileId, currentFileId)) {
+            if (this._docStreamTargetFileId == null) return this.$t('assistants.file.notInMatter')
             return this._docStreamText('docStreamReasonWrongTarget', '编辑器当前打开的不是本次写入的目标文档')
         }
         return null
@@ -658,8 +659,17 @@ export const agentClientActionMethods = {
         return fileId != null && [...(this.leftFiles || []), ...(this.rightFiles || [])]
             .some(tab => tab.workspaceProjectId && String(tab.id) === String(fileId))
     },
+    /**
+     * 眼前开着的是助理的文件、这条命令又没有指明别的文档：文件明明开着，不能回「请先打开一个文档」。
+     * 给模型的回执和对话里给律师的一行是同一句。指明了案件文档的（切走了标签等）照旧。
+     */
     async rejectAgentEditorTarget(action) {
-        const msg = this._docStreamText('editorNotReadyOpenDocError', '编辑器未就绪，请先打开一个文档')
+        const aimed = action.targetFileId != null || action.params?.fileId != null ||
+            (action.editorRunId && this._agentOpenTargets?.has(action.conversationId))
+        const assistantFile = !aimed && this.agentEditorRunCurrent(action) && (this.assistantFileOpen || this.editorHoldsAssistantFile())
+        if (assistantFile) this.$refs?.chatInterface?.addContextNotice?.({ kind: 'assistant_file' }, action.conversationId)
+        const msg = assistantFile ? this.$t('assistants.file.notInMatter')
+            : this._docStreamText('editorNotReadyOpenDocError', '编辑器未就绪，请先打开一个文档')
         await sendEditorResult(action.conversationId, action.requestId, false, null, msg)
     },
     registerAgentOpenTarget(action) {
@@ -1115,7 +1125,7 @@ export const agentClientActionMethods = {
             const booting = typeof this.libreBootingInstances === 'function' ? this.libreBootingInstances() : []
             if (!booting.length) {
                 console.error('[ProjectOverview] No embedded editor available')
-                await sendEditorResult(conversationId, requestId, false, null, this._docStreamText('editorNotReadyOpenDocError', '编辑器未就绪，请先打开一个文档'))
+                await this.rejectAgentEditorTarget(action)
                 return
             }
             const outcome = await this.waitLibreExecutorReady(booting, commandAction)

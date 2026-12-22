@@ -1212,6 +1212,8 @@ export default {
       type: String,
       default: null // 'left' | 'right' | null
     },
+    /** 眼前开着的是助理写在自己工作区里的文件：不当活跃文档带，但要让后端知道（dev-board#2588） */
+    assistantFileOpen: { type: Boolean, default: false },
     activeSelection: {
       type: [Object, String],
       default: null
@@ -1275,6 +1277,7 @@ export default {
       activeSkills,
       skillNotice,
       routedModelInfo,
+      addContextNotice,
       reattachSSE,
       rollbackToMessage,
       currentConversationId,
@@ -1531,6 +1534,8 @@ export default {
     let lastRunMode = null
     const continuationMode = () => lastRunMode || currentModeId.value
     const sendMessage = (options) => { lastRunMode = options.mode || lastRunMode; return sendAgentMessage({
+      // 眼前开着助理写的文件：每条发送路径都要带（有当前文档时 useAgentStream 会丢掉它，dev-board#2588）
+      assistantFileOpen: props.assistantFileOpen,
       ...options,
       decisionAssistEnabled: Object.prototype.hasOwnProperty.call(options, 'decisionAssistEnabled')
         ? options.decisionAssistEnabled === true && decisionAssistState.ownerStillCurrent(options.decisionAssistOwner)
@@ -1888,6 +1893,8 @@ export default {
         case 'overflow': return t('chat.contextNoticeOverflow')
         // AI 脱敏读不到加密的项目映射表（dev-board#1897）：只说事实和去处，不带文件名
         case 'sensitive_mapping_not_applied': return t('chat.contextNoticeSensitiveMappingNotApplied')
+        // 案件对话的编辑器命令被拦下：开着的是助理写的文件。与给模型的回执是同一句
+        case 'assistant_file': return t('assistants.file.notInMatter')
         default: return t('chat.contextNoticeGeneric', { name })
       }
     }
@@ -3624,6 +3631,7 @@ export default {
         decisionAssistEnabled: decisionAssistSnapshot,
         decisionAssistOwner: decisionAssistOwnerSnapshot,
         activeContext,
+        assistantFileOpen: props.assistantFileOpen,
       }, () => {
         try { return crypto.randomUUID() } catch (e) { return `chat-${Date.now()}-${Math.random().toString(36).slice(2)}` }
       })
@@ -3690,6 +3698,7 @@ export default {
         modelId: attempt.modelId,
         mode: attempt.mode, // Agent 模式: ASK, PLAN, AGENT
         activeContext: attempt.activeContext, // NEW: Auto-detected active tab context
+        assistantFileOpen: attempt.assistantFileOpen,
         // ASK 模式下 skill 不生效，一律不带——省得后端与面板的状态各说各话
         skillIds: attempt.skillIds,
         decisionAssistEnabled: attempt.decisionAssistEnabled,
@@ -3735,6 +3744,7 @@ export default {
         mode: currentModeId.value,
         skillIds: currentSkillIds(),
         activeContext: attempt.activeContext,
+        assistantFileOpen: attempt.assistantFileOpen,
         decisionAssistEnabled: syncDecisionAssistPreference(),
         decisionAssistOwner,
       }
@@ -5657,6 +5667,9 @@ export default {
       uploadLocalFilesAndAddContext,
       handleReviewSubmit, handleReviewState,
       focusComposer,
+      addContextNotice: (notice, conversationId) => {
+        if (!conversationId || conversationId === currentConversationId.value) addContextNotice(notice)
+      },
       // 计划审阅提交前宿主要比对「开审阅的会话」与当前会话（expose 经 proxyRefs，读到的是值）
       currentConversationId,
     })

@@ -6,6 +6,8 @@ import com.checkba.model.entity.*;
 import com.checkba.repository.*;
 import com.checkba.service.ProjectAiMessageService;
 import com.checkba.service.ProjectService;
+import com.checkba.service.ai.AgentRunStateService;
+import com.checkba.service.ai.TodoListService;
 import com.checkba.storage.ProjectStorageResolver;
 import com.checkba.storage.StorageServiceFactory;
 import com.checkba.version.WorkSessionService;
@@ -53,6 +55,9 @@ class AssistantDeleteAndSaveIntegrationTest {
 
     @Autowired AssistantService assistants;
     @Autowired AssistantFiles assistantFiles;
+    @Autowired AgentRunStateService runStates;
+    @Autowired TodoListService todoLists;
+    @Autowired ProjectAiMessageRepository messageRows;
     @Autowired ProjectService projectService;
     @Autowired ProjectAiMessageService messages;
     @Autowired UserAssistantRepository assistantRows;
@@ -168,6 +173,91 @@ class AssistantDeleteAndSaveIntegrationTest {
         assertTrue(files.existsById(inMatter.getId()));
         assertTrue(Files.isRegularFile(paths.projectRoot(matter).resolve("合同.txt")));
         assertTrue(projects.existsById(matter));
+    }
+
+    /** 停完之后、提交之前又起跑的一轮：提交前写下的清掉，提交后（被掐断收尾时）的不再写下。 */
+    @Test
+    void aTurnThatStartsWhileTheAssistantIsBeingDeletedLeavesNothing() {
+        assistants.ensureDefault(lawyer);
+        UserAssistant a = assistants.create(lawyer, "诉讼助理", null, null, null, true, null);
+        String home = String.valueOf(a.getHomeProjectId()), late = "conv-late-" + UUID.randomUUID();
+        Long[] answer = new Long[2];
+        doAnswer(i -> {
+            i.callRealMethod();
+            // 与「先查过项目还在、删完行才插入」同样的结果：绕过检查直接落一行
+            ProjectAiMessage early = new ProjectAiMessage();
+            early.setProjectId(a.getHomeProjectId());
+            early.setUserId(lawyer);
+            early.setRole("USER");
+            early.setContent("early " + MARKER);
+            early.setConversationId(late);
+            early.setCreatedAt(LocalDateTime.now());
+            messageRows.save(early);
+            // 掐断后的收尾：状态打点不带项目编号
+            runStates.mark(late, AgentRunStateService.RunStatus.CANCELLED);
+            answer[0] = messages.saveMessage(home, lawyer, late, "USER", "late " + MARKER);
+            answer[1] = messages.upsertAssistantMessage(home, lawyer, late, null, "late " + MARKER);
+            return null;
+        }).when(chats).cancelAll(a.getHomeProjectId());
+        doAnswer(i -> {
+            i.callRealMethod();
+            runStates.mark(late, AgentRunStateService.RunStatus.RUNNING, a.getHomeProjectId(), lawyer);
+            return null;
+        }).when(chats).stop(a.getHomeProjectId());
+
+        assistants.delete(lawyer, a.getId());
+
+        assertArrayEquals(new Long[2], answer, "nothing is written for a project that is gone");
+        assertEquals(List.of(), tablesContaining(MARKER));
+        assertEquals(List.of(), tablesContaining(late));
+        assertEquals("CANCELLED", runStates.statusName(late), "the state in memory is still right");
+        runStates.suspendForRestart(late, a.getHomeProjectId(), lawyer);
+        assertEquals(List.of(), tablesContaining(late));
+
+        // 项目还在的照旧写
+        String matter = String.valueOf(matter(lawyer, "BLANK", "甲案"));
+        assertNotNull(messages.saveMessage(matter, lawyer, "conv-kept", "USER", "照旧"));
+        assertNotNull(messages.upsertAssistantMessage(matter, lawyer, "conv-kept", null, "照旧"));
+        runStates.mark("conv-kept", AgentRunStateService.RunStatus.RUNNING, Long.valueOf(matter), lawyer);
+        assertFalse(tablesContaining("conv-kept").stream().filter(t -> t.toLowerCase().contains("run")).toList().isEmpty());
+    }
+
+    /** 待办清单只认会话、没有项目编号：没有消息幸存时也要清掉，项目没了以后不再写。 */
+    @Test
+    void aLateTodoListWithoutAnyMessageIsNotLeftBehind() {
+        assistants.ensureDefault(lawyer);
+        UserAssistant a = assistants.create(lawyer, "诉讼助理", null, null, null, true, null);
+        Long home = a.getHomeProjectId();
+        String early = "conv-early-" + UUID.randomUUID(), late = "conv-late-" + UUID.randomUUID();
+        String todos = "[{\"content\":\"" + MARKER + "\",\"status\":\"pending\"}]";
+        runStates.mark(late, AgentRunStateService.RunStatus.RUNNING, home, lawyer);
+        doAnswer(i -> {
+            i.callRealMethod();
+            // 与「先查过项目还在、删完行才插入」同样的结果：绕过检查直接落行，只有运行记录认得出它是谁的
+            new TransactionTemplate(transactions).executeWithoutResult(status -> {
+                AgentTodoList row = new AgentTodoList();
+                row.setConversationId(early);
+                row.setTodosJson(todos);
+                em.persist(row);
+                AgentRunRecord run = new AgentRunRecord();
+                run.setConversationId(early);
+                run.setProjectId(home);
+                run.setStatus("RUNNING");
+                run.setUpdatedAt(LocalDateTime.now());
+                em.persist(run);
+            });
+            return null;
+        }).when(chats).cancelAll(home);
+
+        assistants.delete(lawyer, a.getId());
+        assertEquals(List.of(), tablesContaining(early));
+        todoLists.update(late, todos);
+        assertEquals(List.of(), tablesContaining(MARKER));
+
+        Long matter = matter(lawyer, "BLANK", "甲案");
+        runStates.mark("conv-todo-kept", AgentRunStateService.RunStatus.RUNNING, matter, lawyer);
+        todoLists.update("conv-todo-kept", "[{\"content\":\"照旧\",\"status\":\"pending\"}]");
+        assertEquals(List.of("agent_todo_list.todos_json"), tablesContaining("照旧").stream().map(String::toLowerCase).filter(t -> t.contains("todo")).toList());
     }
 
     @Test
