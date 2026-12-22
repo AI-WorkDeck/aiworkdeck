@@ -205,14 +205,7 @@ public class FeedbackService {
         validateAttachments(safeFiles);
 
         LocalDateTime now = LocalDateTime.now();
-        // 同一安装 24 小时内换个 clientRef 再交一字不差的同一段话：合并到第一条，不再建行
-        // （dev-board#2587：脚本反复灌同一组句子）。带附件的不合并，截图可能不同。
-        if (!text.isEmpty() && safeFiles.isEmpty()) {
-            var sameText = feedbackRepository.findFirstByInstallIdAndTextAndCreatedAtAfterOrderByIdAsc(
-                    installId, text, now.minusDays(1));
-            if (sameText != null && sameText.isPresent()) return sameText.get();
-        }
-        String noise = ingestNoiseReason(installId, text, req.appVersion(), safeFiles.isEmpty(), now);
+        String noise = ingestNoiseReason(installId, text, req.appVersion(), req.contextJson(), safeFiles.isEmpty(), now);
 
         UserFeedback fb = new UserFeedback();
         fb.setUserId(null);
@@ -245,6 +238,8 @@ public class FeedbackService {
 
     /** 跨安装同文判定的最短长度：太短的话（「打不开」「崩了」）不同用户真会撞上。 */
     static final int REPEATED_TEXT_MIN_CHARS = 24;
+    /** 已有这么多个别的（非 dev）安装交过一字不差的同一段话，再来的才打噪声标签：前几份照常进分诊，人一定看得到。 */
+    static final int REPEATED_TEXT_OTHER_INSTALLS = 2;
 
     /**
      * 源码 dev 构建（版本号就是字面量 {@code dev}）：开发/自动化环境，不是装了正式版的用户。
@@ -255,18 +250,41 @@ public class FeedbackService {
     }
 
     /**
-     * 收件时自动判为噪声的原因（dev-board#2587），null 表示正常进分诊队列。
-     * 只给两种情形打标，都不丢行：dev 构建；以及无附件、足够长、且 30 天内别的安装交过一字不差的
-     * 同一段话（每次换新 installId 的脚本灌库）。第一次出现的句子照常进队列，由人判断。
+     * 收件时自动判为噪声的原因（dev-board#2587），null 表示正常进分诊队列。行一律照存（clientRef、版本、
+     * 页面、现场都在，回执同步照常按 clientRef 找得到），只是不进待分诊队列：
+     * <ul>
+     *   <li>AI 内容举报永远不打标——它必须走人工路线（OptimizerAgentService 的无条件人工分支）；</li>
+     *   <li>{@code appVersion=dev}；</li>
+     *   <li>同一安装 24 小时内同一段话、而前一条还在待分诊：记为它的重复（前一条人会看到）；</li>
+     *   <li>无附件、足够长、且 7 天内已有至少 {@value #REPEATED_TEXT_OTHER_INSTALLS} 个别的正式版安装交过
+     *       一字不差的同一段话：每轮换新 installId 的脚本灌库特征。dev 行不算进历史，前几份照常进队列。</li>
+     * </ul>
      */
-    private String ingestNoiseReason(String installId, String text, String appVersion,
+    private String ingestNoiseReason(String installId, String text, String appVersion, String contextJson,
                                      boolean noFiles, LocalDateTime now) {
+        if (isAiContentReportContext(contextJson)) return null;
         if (isDevBuild(appVersion)) return "dev-build";
-        if (noFiles && text.length() >= REPEATED_TEXT_MIN_CHARS
-                && feedbackRepository.existsByTextAndInstallIdNotAndCreatedAtAfter(text, installId, now.minusDays(30))) {
+        if (!noFiles || text.isEmpty()) return null;
+        var pendingTwin = feedbackRepository.findFirstByInstallIdAndTextAndStatusAndCreatedAtAfterOrderByIdAsc(
+                installId, text, UserFeedback.STATUS_NEW, now.minusDays(1));
+        if (pendingTwin != null && pendingTwin.isPresent()) return "duplicate-of-" + pendingTwin.get().getId();
+        if (text.length() >= REPEATED_TEXT_MIN_CHARS
+                && feedbackRepository.countOtherReleaseInstallsWithText(text, installId, now.minusDays(7))
+                >= REPEATED_TEXT_OTHER_INSTALLS) {
             return "repeated-text-across-installs";
         }
         return null;
+    }
+
+    /** 与 OptimizerAgentService 同一判据：contextJson.client.type = ai-content-report。 */
+    private boolean isAiContentReportContext(String contextJson) {
+        if (contextJson == null || contextJson.isBlank()) return false;
+        try {
+            return "ai-content-report".equals(new ObjectMapper().readTree(contextJson)
+                    .path("client").path("type").asText());
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     public void markUploaded(UserFeedback fb) {

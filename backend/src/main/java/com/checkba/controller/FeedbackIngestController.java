@@ -78,11 +78,15 @@ public class FeedbackIngestController {
         // check() 只读 count 判定配额，真正的落库在 feedbackService.ingest() 里；两者包进
         // 同一段按 installId 分条的互斥区间，堵住"两个并发请求都查到还没到每日上限、
         // 都通过 check() 再各自落库"的窗口（见 FeedbackIngestGuard.lockFor 的注释）。
+        String clientIp = ClientIp.of(request);
         synchronized (guard.lockFor(installId)) {
+            boolean replay = clientRef != null && !clientRef.isBlank()
+                    && feedbackRepository.findByInstallIdAndClientRef(installId, clientRef).isPresent();
             try {
                 guard.check(installId, files);
-                // 按来源再压一层：installId 每次换新的脚本绕得过按安装的日配额（dev-board#2587）
-                guard.checkClient(ClientIp.of(request));
+                // 按来源再压一层：installId 每次换新的脚本绕得过按安装的日配额（dev-board#2587）。
+                // 重传已收过的 clientRef 是幂等回放，不限也不记。
+                if (!replay) guard.checkClient(clientIp);
             } catch (IllegalStateException e) {
                 // 这台没开收件箱：让上传方看见 404 而不是「被限流」，免得它永远重试
                 return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error(e.getMessage()));
@@ -103,6 +107,7 @@ public class FeedbackIngestController {
                                 str(payload.get("appVersion")), str(payload.get("platform")),
                                 str(payload.get("contextJson"))),
                         files);
+                if (!replay) guard.recordClient(clientIp);
                 return ResponseEntity.ok(success(Map.of("id", fb.getId())));
             } catch (IllegalArgumentException e) {
                 return ResponseEntity.ok(error(e.getMessage()));
