@@ -251,7 +251,7 @@
     "@dcloudio/uni-stacktracey": "3.0.0-4080420251103001",
     "@dcloudio/vite-plugin-uni": "3.0.0-4080420251103001",
     "@vue/runtime-core": "^3.4.21",
-    "jsdom": "^26.1.0",
+    "jsdom": "^27.4.0",
     "puppeteer-core": "^25.16.0",
     "sass": "^1.94.2",
     "vite": "^6.4.6"
