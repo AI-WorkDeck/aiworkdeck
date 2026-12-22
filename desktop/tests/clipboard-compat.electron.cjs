@@ -69,8 +69,9 @@ app.whenReady().then(async () => {
   await readItems('text')
   await poller.tick(false)
   await poller.tick(false)
-  assert.deepEqual(captured, [{ type: 'text', value: text }])
-  mark('real text Blob → production trim/emit, initial priming and duplicate suppression')
+  // 原文照存：首尾空白不再被 trim（dev-board#2591）
+  assert.deepEqual(captured, [{ type: 'text', value: `  ${text}  ` }])
+  mark('real text Blob → production emit keeps surrounding whitespace, initial priming and duplicate suppression')
 
   const sourceImage = nativeImage.createFromBitmap(Buffer.from([
     0, 0, 255, 255, 0, 255, 0, 255, 255, 0, 0, 255, 255, 255, 255, 255,
