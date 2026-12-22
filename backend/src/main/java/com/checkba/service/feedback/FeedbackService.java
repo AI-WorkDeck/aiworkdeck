@@ -237,8 +237,26 @@ public class FeedbackService {
         fb.setCreatedAt(now);
         fb = feedbackRepository.save(fb);
 
-        storeAttachments(fb.getId(), safeFiles);
+        try {
+            storeAttachments(fb.getId(), safeFiles);
+        } catch (IOException | RuntimeException e) {
+            // 本次请求刚建的行附件没存成：撤回这一行（只撤本请求自己刚写的，不动任何已有记录），
+            // 让上传方按失败重试同一个 clientRef。否则重试会命中这条缺附件的半成品、被当成已收下，
+            // 截图永远留在本机；来源名额也会因「没收下」被退回而白收一行（dev-board#2587 复核）。
+            discardPartialIngest(fb);
+            throw e;
+        }
         return fb;
+    }
+
+    private void discardPartialIngest(UserFeedback fb) {
+        try {
+            List<FeedbackAttachment> partial = attachmentRepository.findByFeedbackIdOrderByIdAsc(fb.getId());
+            if (partial != null && !partial.isEmpty()) attachmentRepository.deleteAll(partial);
+            feedbackRepository.delete(fb);
+        } catch (RuntimeException cleanup) {
+            log.error("撤回半成品收件失败 feedbackId={}", fb.getId(), cleanup);
+        }
     }
 
     /** 跨安装同文判定的最短长度：太短的话（「打不开」「崩了」）不同用户真会撞上。 */
