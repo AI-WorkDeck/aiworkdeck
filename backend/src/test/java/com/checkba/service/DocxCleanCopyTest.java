@@ -381,6 +381,44 @@ class DocxCleanCopyTest {
         assertTrue(xml.contains("<w:t>甲</w:t></w:r><w:r><w:t>c1</w:t>"), xml);
     }
 
+    // ---- 独立复核第二轮的两个阻断项 ----
+
+    @Test void splittingTheStartOfAVerticalMergeRestartsTheCellsBelow() throws Exception {
+        String split = "<w:vMerge w:val=\"restart\"/><w:cellMerge w:id=\"0\" w:author=\"A\" w:vMergeOrig=\"rest\"/>";
+        var r = DocxCleanCopy.apply(DocxFinalViewTest.docx(table(1,
+                cell("A", split), cell("B", "<w:vMerge/>"), cell("C", "<w:vMerge/>")), ""));
+        String xml = doc(r.bytes());
+        assertFalse(xml.contains("cellMerge"), xml);
+        assertEquals("[A][B][C]", cells(r.bytes()));
+        int a = xml.indexOf("<w:t>A</w:t>"), b = xml.indexOf("<w:t>B</w:t>");
+        assertFalse(xml.substring(0, a).contains("vMerge"), "A is no longer merged: " + xml);
+        assertTrue(xml.substring(a, b).contains("<w:vMerge w:val=\"restart\"/>"), "B starts the remaining merge: " + xml);
+        assertTrue(xml.substring(b).contains("<w:vMerge/>"), "C continues B: " + xml);
+        assertEquals(2, count(xml, "vMerge"), "exactly one restart and one continuation: " + xml);
+    }
+
+    @Test void aSymbolOnlyCellIsNotHiddenByATrackedMerge() throws Exception {
+        String sym = "<w:tc><w:tcPr>" + MERGE_CONT + "</w:tcPr><w:p><w:r><w:sym w:font=\"Wingdings\" w:char=\"F0FC\"/></w:r></w:p></w:tc>";
+        var r = DocxCleanCopy.apply(DocxFinalViewTest.docx(table(1, cell("A", ""), sym), ""));
+        String xml = doc(r.bytes());
+        assertTrue(xml.indexOf("w:sym") < xml.indexOf("<w:vMerge/>"), "the symbol moved into the visible top cell: " + xml);
+    }
+
+    @Test void anEquationOnlyCellIsNotHiddenByATrackedMerge() throws Exception {
+        String math = "<w:tc><w:tcPr>" + MERGE_CONT + "</w:tcPr><w:p><m:oMath xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\">"
+                + "<m:r><m:t>x</m:t></m:r></m:oMath></w:p></w:tc>";
+        var r = DocxCleanCopy.apply(DocxFinalViewTest.docx(table(1, cell("A", ""), math), ""));
+        String xml = doc(r.bytes());
+        assertTrue(xml.indexOf("oMath") < xml.indexOf("<w:vMerge/>"), "the equation moved into the visible top cell: " + xml);
+    }
+
+    @Test void aSymbolOnlyParagraphWithADeletedMarkIsNotDropped() throws Exception {
+        // 容器里最后一段、没有可并的下一段：只有符号的段落不是空段，不能去掉
+        String body = "<w:p><w:r><w:t>甲</w:t></w:r></w:p><w:p>" + MARK_DEL + "<w:r><w:sym w:font=\"Wingdings\" w:char=\"F0FC\"/></w:r></w:p>";
+        var r = DocxCleanCopy.apply(DocxFinalViewTest.docx(body, ""));
+        assertTrue(doc(r.bytes()).contains("w:sym"), doc(r.bytes()));
+    }
+
     @Test void aFileThatIsNotWordIsRefused() {
         assertThrows(IOException.class, () -> DocxCleanCopy.apply("not a zip".getBytes(StandardCharsets.UTF_8)));
     }

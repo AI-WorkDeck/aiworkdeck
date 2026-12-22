@@ -352,9 +352,10 @@ public final class DocxCleanCopy {
                         }
                         // 上面没有可接的格：不合并，格里的字照常显示
                     } else if (merge.hasAttributeNS(W, "vMergeOrig")) {
-                        // 修订后不再纵向合并（拆分）：它下面原来接着它的格由下面的合并链检查改成新起点
+                        // 修订后不再纵向合并（拆分）：它自己换一个新的合并区标识，原合并区里它下面的格就接不上它，
+                        // 由下面的合并链检查把第一个改成新起点——它原本是合并起点时也一样
                         for (Element v : children(tcPr, "vMerge")) tcPr.removeChild(v);
-                        head.put(cell, cell);
+                        head.put(cell, cell.getOwnerDocument().createElementNS(W, "w:splitMarker"));
                         oldHead = null;
                     }
                     // 它自己和下面原来跟它同一合并区的格，改记到新的合并区
@@ -515,11 +516,29 @@ public final class DocxCleanCopy {
         return true;
     }
 
-    private static boolean hasContent(Element p) {
-        for (Element el : elements(p, null)) {
-            String l = el.getLocalName();
-            if ("t".equals(l) || "tab".equals(l) || "drawing".equals(l) || "pict".equals(l) || "object".equals(l)
-                    || "fldSimple".equals(l) || "instrText".equals(l)) return true;
+    /** 不显示内容的元素：属性、范围标记，以及接受修订后会去掉的删除。 */
+    private static final Set<String> INVISIBLE = Set.of("pPr", "rPr", "tcPr", "sdtPr", "sdtEndPr", "customXmlPr", "smartTagPr",
+            "bookmarkStart", "bookmarkEnd", "proofErr", "permStart", "permEnd", "commentRangeStart", "commentRangeEnd",
+            "commentReference", "lastRenderedPageBreak", "del", "moveFrom", "moveFromRangeStart", "moveFromRangeEnd",
+            "moveToRangeStart", "moveToRangeEnd");
+    /** 本身不算内容、要看里面有没有内容的容器。 */
+    private static final Set<String> CONTAINERS = Set.of("p", "r", "ins", "moveTo", "hyperlink", "smartTag", "customXml",
+            "sdt", "sdtContent");
+
+    /**
+     * 段落或单元格里有没有会显示的内容。按「排除」判断：除了属性、范围标记和删除，什么都算内容——
+     * 符号（w:sym）、公式（m:oMath）、图、域、换行、嵌套表格……都不会被当成空的而丢掉或藏起来。
+     */
+    private static boolean hasContent(Element el) {
+        for (Node c = el.getFirstChild(); c != null; c = c.getNextSibling()) {
+            if (!(c instanceof Element e)) continue;
+            boolean w = W.equals(e.getNamespaceURI());
+            if (w && INVISIBLE.contains(e.getLocalName())) continue;
+            if (w && CONTAINERS.contains(e.getLocalName())) {
+                if (hasContent(e)) return true;
+                continue;
+            }
+            return true;
         }
         return false;
     }
