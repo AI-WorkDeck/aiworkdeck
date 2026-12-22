@@ -230,8 +230,9 @@ let ocrEscShortcutBound = false
 function emitClipboard(text, source) {
   try {
     if (clipboardCapturePaused === true) return
-    const t = String(text || '').trim()
-    if (!t) return
+    // 原文照存，只用 trim() 判空：首尾空白可能是表格空列或缩进
+    const t = String(text || '')
+    if (!t.trim()) return
     // 同步轮询指纹：copy/cut 键监听推送过的文本，轮询 watcher 不再重复推送
     lastClipboardFingerprint = 'TXT_' + t
     if (mainWindow) {
