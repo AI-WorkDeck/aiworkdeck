@@ -6,6 +6,7 @@ package com.checkba.service.ai.context;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.ss.usermodel.FormulaError;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.util.CellReference;
@@ -18,7 +19,9 @@ import org.apache.poi.xslf.usermodel.XSLFSlide;
 import org.apache.poi.xslf.usermodel.XSLFTable;
 import org.apache.poi.xslf.usermodel.XSLFTableRow;
 import org.apache.poi.xslf.usermodel.XSLFTextShape;
+import org.apache.poi.xssf.usermodel.XSSFCell;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.openxmlformats.schemas.spreadsheetml.x2006.main.STCellType;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -55,7 +58,7 @@ public final class OfficeOutlineText {
 
     static String xlsx(byte[] bytes) throws IOException {
         StringBuilder sb = new StringBuilder();
-        sb.append("[电子表格内容：每行以行号开头，单元格写成「列标=值」，与 sheet_* 工具的地址一致；公式写成「=公式 → 结果」]\n");
+        sb.append("[电子表格内容：每行以行号开头，单元格写成「列标=值」，与 sheet_* 工具的地址一致；公式写成「=公式 → 文件保存的结果」，文件里没有保存结果的写成「=公式 → （无保存结果，值未知）」]\n");
         DataFormatter formatter = new DataFormatter(java.util.Locale.ROOT);
         try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
             int sheets = wb.getNumberOfSheets();
@@ -114,16 +117,21 @@ public final class OfficeOutlineText {
         String v;
         if (cell.getCellType() == CellType.FORMULA) {
             String cached;
-            try {
-                cached = switch (cell.getCachedFormulaResultType()) {
-                    case NUMERIC -> formatter.formatRawCellContents(cell.getNumericCellValue(),
-                            cell.getCellStyle().getDataFormat(), cell.getCellStyle().getDataFormatString());
-                    case STRING -> cell.getStringCellValue();
-                    case BOOLEAN -> String.valueOf(cell.getBooleanCellValue());
-                    default -> "";
-                };
-            } catch (RuntimeException e) {
-                cached = "";
+            if (noSavedResult(cell)) {
+                cached = NO_SAVED_RESULT;
+            } else {
+                try {
+                    cached = switch (cell.getCachedFormulaResultType()) {
+                        case NUMERIC -> formatter.formatRawCellContents(cell.getNumericCellValue(),
+                                cell.getCellStyle().getDataFormat(), cell.getCellStyle().getDataFormatString());
+                        case STRING -> cell.getStringCellValue();
+                        case BOOLEAN -> String.valueOf(cell.getBooleanCellValue());
+                        case ERROR -> FormulaError.forInt(cell.getErrorCellValue()).getString();
+                        default -> "";
+                    };
+                } catch (RuntimeException e) {
+                    cached = "";
+                }
             }
             v = "=" + cell.getCellFormula() + (cached.isEmpty() ? "" : " → " + cached);
         } else {
@@ -131,6 +139,17 @@ public final class OfficeOutlineText {
         }
         v = v == null ? "" : v.replace('\n', ' ').replace('|', '｜').strip();
         return v.length() > MAX_CELL_CHARS ? v.substring(0, MAX_CELL_CHARS) + "…" : v;
+    }
+
+    static final String NO_SAVED_RESULT = "（无保存结果，值未知）";
+
+    /** POI reads a missing numeric cache as 0; never show that as a saved result, and never evaluate the formula. */
+    private static boolean noSavedResult(Cell cell) {
+        if (!(cell instanceof XSSFCell x)) return false;
+        var ct = x.getCTCell();
+        if (!ct.isSetV()) return true;
+        String raw = ct.getV();
+        return (raw == null || raw.isBlank()) && ct.getT() != STCellType.STR;
     }
 
     static String pptx(byte[] bytes) throws IOException {

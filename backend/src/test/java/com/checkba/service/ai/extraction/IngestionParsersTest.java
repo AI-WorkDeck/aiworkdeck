@@ -13,6 +13,8 @@ import org.apache.poi.poifs.filesystem.POIFSFileSystem;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.hssf.usermodel.HSSFWorkbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.openxmlformats.schemas.spreadsheetml.x2006.main.CTCell;
+import org.openxmlformats.schemas.spreadsheetml.x2006.main.STCellType;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
@@ -184,6 +186,60 @@ class IngestionParsersTest {
                 assertTrue(limited.text().contains("'Cap Table'!A2 — 'Cap Table'!A3"));
             }
         }
+    }
+
+    /** S!A1=200, S!B1=80, S!C1 = A1-B1; {@code cache} shapes the saved result exactly as it sits in the file. */
+    private static byte[] formulaCacheWorkbook(java.util.function.Consumer<CTCell> cache)
+            throws Exception {
+        try (var workbook = new XSSFWorkbook()) {
+            var row = workbook.createSheet("S").createRow(0);
+            row.createCell(0).setCellValue(200);
+            row.createCell(1).setCellValue(80);
+            var cell = row.createCell(2);
+            cell.setCellFormula("A1-B1");
+            cache.accept(cell.getCTCell());
+            return workbookBytes(workbook);
+        }
+    }
+
+    private static String formulaLine(byte[] bytes) throws Exception {
+        return StructuredExcelReader.read(bytes).text().lines().filter(l -> l.startsWith("S!C1\t")).findFirst().orElseThrow();
+    }
+
+    @Test void formulaWithoutSavedResultIsUnknownNotZeroAndIsNeverEvaluated() throws Exception {
+        String unknown = "S!C1\t\tformula:=A1-B1\t" + StructuredExcelReader.NO_SAVED_RESULT;
+        assertEquals(unknown, formulaLine(formulaCacheWorkbook(ct -> { if (ct.isSetV()) ct.unsetV(); })));
+        assertEquals(unknown, formulaLine(formulaCacheWorkbook(ct -> ct.setV(""))));
+        // Typed caches can be missing too; none may fall back to POI's 0 / false / empty default.
+        for (var type : List.of(STCellType.B,
+                STCellType.E)) {
+            assertEquals(unknown, formulaLine(formulaCacheWorkbook(ct -> { ct.setT(type); if (ct.isSetV()) ct.unsetV(); })));
+        }
+        // 200-80 would be 120 if anything recalculated the formula.
+        assertFalse(StructuredExcelReader.read(formulaCacheWorkbook(ct -> ct.setV(""))).text().contains("120"));
+    }
+
+    @Test void savedFormulaResultsOfEveryTypeKeepTheCachedOutput() throws Exception {
+        assertEquals("S!C1\t0\tformula:=A1-B1\t[cached]", formulaLine(formulaCacheWorkbook(ct -> ct.setV("0"))));
+        assertEquals("S!C1\t120\tformula:=A1-B1\t[cached]", formulaLine(formulaCacheWorkbook(ct -> ct.setV("120"))));
+        // The saved result is shown even when it disagrees with the inputs: the reader never evaluates.
+        assertEquals("S!C1\t999\tformula:=A1-B1\t[cached]", formulaLine(formulaCacheWorkbook(ct -> ct.setV("999"))));
+        assertEquals("S!C1\tpaid\tformula:=A1-B1\t[cached]", formulaLine(formulaCacheWorkbook(ct -> {
+            ct.setT(STCellType.STR); ct.setV("paid"); })));
+        // A string formula may legitimately save an empty result.
+        assertEquals("S!C1\t\tformula:=A1-B1\t[cached]", formulaLine(formulaCacheWorkbook(ct -> {
+            ct.setT(STCellType.STR); ct.setV(""); })));
+        assertEquals("S!C1\tTRUE\tformula:=A1-B1\t[cached]", formulaLine(formulaCacheWorkbook(ct -> {
+            ct.setT(STCellType.B); ct.setV("1"); })));
+        assertEquals("S!C1\t#DIV/0!\tformula:=A1-B1\t[cached]", formulaLine(formulaCacheWorkbook(ct -> {
+            ct.setT(STCellType.E); ct.setV("#DIV/0!"); })));
+    }
+
+    @Test void extractionPromptExplainsTheNoSavedResultMarker() {
+        String prompt = ExtractionPrompts.windowSystem("en-US");
+        assertTrue(prompt.contains("marked [cached] are the workbook saved results"));
+        assertTrue(prompt.contains("A formula marked " + StructuredExcelReader.NO_SAVED_RESULT + " has no saved result"));
+        assertTrue(prompt.contains("never treat it as 0"));
     }
 
     @Test void workbookByteBoundsAndCorruptionAreClassified() {
