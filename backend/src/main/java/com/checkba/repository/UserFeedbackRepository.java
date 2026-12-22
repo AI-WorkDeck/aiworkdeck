@@ -53,13 +53,17 @@ public interface UserFeedbackRepository extends JpaRepository<UserFeedback, Long
      * 同一个本机库里排在前面的 dev 行不能把后面正式版的行永远挡在批次外。
      */
     @Query("select f from UserFeedback f where f.uploaded = false and f.source = :source"
-            + " and (f.appVersion is null or lower(f.appVersion) <> 'dev') order by f.id asc")
+            + " and (f.appVersion is null or lower(trim(f.appVersion)) <> 'dev') order by f.id asc")
     List<UserFeedback> findUploadableExcludingDevBuilds(@Param("source") String source, Pageable pageable);
 
-    /** 同一安装 24 小时内同文重传（换了 clientRef）：云端静默合并到第一条（dev-board#2587）。 */
-    Optional<UserFeedback> findFirstByInstallIdAndTextAndCreatedAtAfterOrderByIdAsc(
-            String installId, String text, LocalDateTime after);
+    /** 同一安装、同一段话、还在待分诊的那条（dev-board#2587：后来的记为它的重复，不重复进队列）。 */
+    Optional<UserFeedback> findFirstByInstallIdAndTextAndStatusAndCreatedAtAfterOrderByIdAsc(
+            String installId, String text, String status, LocalDateTime after);
 
-    /** 别的安装近期已经交过一字不差的同一段话：脚本批量刷的特征（dev-board#2587）。 */
-    boolean existsByTextAndInstallIdNotAndCreatedAtAfter(String text, String installId, LocalDateTime after);
+    /** 近期交过一字不差同一段话的其他正式版安装数（dev 构建的行不算，dev-board#2587）。 */
+    @Query("select count(distinct f.installId) from UserFeedback f where f.text = :text"
+            + " and f.installId <> :installId and f.createdAt > :after"
+            + " and (f.appVersion is null or lower(trim(f.appVersion)) <> 'dev')")
+    long countOtherReleaseInstallsWithText(@Param("text") String text, @Param("installId") String installId,
+                                           @Param("after") LocalDateTime after);
 }

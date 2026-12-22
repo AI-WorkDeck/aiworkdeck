@@ -29,9 +29,12 @@ description: 用户反馈闭环领域。任务涉及右下角反馈浮窗、反�
 - `controller/FeedbackIngestController` — `/api/feedback/ingest`（公开+配额）、
   `/pending`、`/{id}/resolution`、`/inbox/status`（`X-Optimizer-Token`）
 - `service/feedback/FeedbackIngestGuard` — 配额与体积闸；`FeedbackService.ingest` — 幂等收件
-  - 防灌库（dev-board#2587，2026-12-22 外部脚本每轮换新 installId 一天灌约 270 条）：`FeedbackIngestGuard.checkClient` 按来源 IP（`ClientIp.of`）限 6 条/分钟、30 条/小时（`feedback.ingest.per-ip-*`，进程内计数，超了 429）；
-    `FeedbackService.ingest` 同一安装 24 小时内同文换 clientRef 重传直接合并到第一条；`appVersion=dev` 或无附件、≥24 字且 30 天内别的安装交过一字不差的同一段话，照常落库但置 `SKIPPED` + `triageVerdict=NOISE`（`triageJson.reason` 写 `dev-build` / `repeated-text-across-installs`），`/pending` 只取 NEW 所以不进分诊。
-    桌面端 `FeedbackUploadService` 默认不上传 dev 构建的行（`findUploadableExcludingDevBuilds`），只有显式钉了 `feedback.upload.url` 才放行。回归 `FeedbackIngestFloodTest`。
+  - 防灌库（dev-board#2587，2026-12-22 外部脚本每轮换新 installId 一天灌约 270 条）：`FeedbackIngestGuard.checkClient` 按来源 IP（`ClientIp.of`）限 6 条/分钟、30 条/小时（`feedback.ingest.per-ip-*`，进程内计数，超了 429）。
+    **只有新落库的行才记账**（`recordClient`）：被拒、不合法、重传已收过的 clientRef 都不占名额，否则几条永远传不上去的坏行会每轮把名额吃光、后面的好行永远轮不到。
+    `FeedbackService.ingest` **每个 clientRef 都照存成行**（回执同步靠 clientRef 找行，不能合并到别的行），只是下列情形置 `SKIPPED` + `triageVerdict=NOISE`、`triageJson.reason` 写原因，`/pending` 只取 NEW 所以不进分诊：
+    `appVersion=dev`（`dev-build`）；同一安装 24 小时内同一段话且前一条还在 NEW（`duplicate-of-<id>`，前一条已分诊过的复现照常进队列）；无附件、≥24 字、且 7 天内已有 ≥2 个**别的正式版**安装交过一字不差的同一段话（`repeated-text-across-installs`，dev 行不算历史，前两份人一定看得到）。
+    **AI 内容举报（`contextJson.client.type=ai-content-report`）一律不打标**，保证走人工路线。
+    桌面端 `FeedbackUploadService` 默认不上传 dev 构建的行（`findUploadableExcludingDevBuilds`，SQL 里 `lower(trim())` 与 `isDevBuild` 同口径），只有显式钉了 `feedback.upload.url` 才放行。回归 `FeedbackIngestFloodTest`、`UserFeedbackRepositoryFloodQueriesTest`（真实 H2）。
 - `service/feedback/FeedbackUploadService` — 桌面端异步补传（本地先落库，永不删）；**收件箱地址随当前站点**（`ai.account.sites.<id>.feedback-ingest-url`：cn → addin.aiworkdeck.com，intl → addin.workdeck.ai；`feedback.upload.url`/`FEEDBACK_UPLOAD_URL` 只做联调钉址，默认空；站点未选定不上传；`FeedbackResolutionSyncService` 共用同一解析，dev-board#1905）；启动补传与处理状态同步在 `ApplicationReadyEvent` 后启动，避免在 Bean 构造时争抢 JPA 初始化；提交后触发与半小时重试保留
 
 **优化者（后端 `service/optimizer/`）**
