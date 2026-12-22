@@ -63,8 +63,9 @@ server {
     # ---- 手机助理中转（dev-board#2588）：对话正文不许落盘 ----
     # 开着请求缓冲时，超过 client_body_buffer_size（默认 16k）的请求体会先写进 client_body_temp：
     # 桌面回传的一段对话可达数 MB，等于把律师的对话写进了磁盘，而隐私政策写的是「不存磁盘」。
-    # 两段都要有：第一段是桌面回传结果，第二段是手机发消息。8m 与后端
-    # MobileAssignmentInboxController.MAX_RESULT_BYTES 同值。
+    # 两段都要有：第一段是桌面回传结果，第二段是手机发消息。9m 比后端
+    # MobileAssignmentInboxController.MAX_RESULT_BYTES（8 MB）大一档：超限由后端回 413 并当场让手机失败，
+    # nginx 先拦的话手机要等满超时。
     location /api/mobile/assignments/relay/ {
         proxy_pass http://127.0.0.1:9696;
         proxy_http_version 1.1;
@@ -75,7 +76,7 @@ server {
         proxy_request_buffering off;
         proxy_buffering off;
         proxy_cache off;
-        client_max_body_size 8m;
+        client_max_body_size 9m;
     }
     location /api/mobile/assistants {
         proxy_pass http://127.0.0.1:9696;
@@ -87,7 +88,7 @@ server {
         proxy_request_buffering off;
         proxy_buffering off;
         proxy_cache off;
-        client_max_body_size 8m;
+        client_max_body_size 9m;
     }
 
     # ---- 登录/桥接端点限频（多实例部署的 AuthAbuseGuard 前置闸；单实例也留着）----

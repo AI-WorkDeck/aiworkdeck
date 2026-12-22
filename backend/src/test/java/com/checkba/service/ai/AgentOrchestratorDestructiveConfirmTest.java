@@ -947,7 +947,17 @@ class AgentOrchestratorDestructiveConfirmTest {
         run("conv-drop", "做一件事", AiMessage.from(List.of(ToolExecutionRequest.builder().id("t").name(tool).arguments(args).build())));
         String card = askUserEvent();
         assertNotNull(card);
+        sseEvents.clear();
+        sseData.clear();
         run("conv-drop", "先看看别的", AiMessage.from("好的"));
+        // 开着的对话里马上看得到，在这一轮的回答之前，只有一次；不混进落库的回答
+        List<String> shown = new ArrayList<>();
+        for (int i = 0; i < sseEvents.size(); i++) {
+            if ("text_delta".equals(sseEvents.get(i))) shown.add(cn.hutool.json.JSONUtil.parseObj(sseData.get(i)).getStr("content"));
+        }
+        assertEquals(receipt + "\n\n", shown.get(0));
+        assertEquals(1, shown.stream().filter(s -> s.contains(receipt)).count());
+        verify(messageService, never()).upsertAssistantMessage(any(), any(), any(), any(), org.mockito.ArgumentMatchers.contains(receipt));
         var order = org.mockito.Mockito.inOrder(messageService);
         order.verify(messageService).saveMessage("1", 7L, "conv-drop", "ASSISTANT", receipt);
         order.verify(messageService).saveMessage(eq("1"), eq(7L), eq("conv-drop"), eq("USER"), eq("先看看别的"), any(), any());

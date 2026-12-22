@@ -6,6 +6,7 @@ package com.checkba.service.ai.tools;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.ai.ChatModelFactory;
+import com.checkba.service.ai.FileReadLedger;
 import com.checkba.service.ai.TokenUsageService;
 import com.checkba.service.ai.context.ProjectContextHolder;
 import com.checkba.service.file.ProjectFileTextExtractor;
@@ -25,7 +26,11 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -337,6 +342,65 @@ class FileReviewToolsTest {
         assertTrue(out.startsWith("已读 0 / 5 份"), out);
         assertTrue(out.contains("核查未完成"), out);
         assertTrue(out.contains("有相关内容的 0 份"), "迟到的结论不得写入：" + out);
+    }
+
+    /** 固定住先后：调用线程中断了核查员、还没汇总时，核查员已经交回结论。两包、单线程核查，第二包开跑即第一包写完。 */
+    @Test
+    @DisplayName("核查员一被中断就交回结论：抢在汇总之前也不写入，也不为已超时的文件再问一次")
+    void aVerdictHandedBackBetweenTheInterruptAndTheSummaryIsDropped() throws Exception {
+        List<ProjectFile> rows = new ArrayList<>();
+        for (long i = 1; i <= FileReviewTools.PACK_FILES + 1; i++) rows.add(row(i, "合同" + i + ".docx", null, false));
+        when(repo.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(7L)).thenReturn(rows);
+        when(extractor.extractText(any())).thenReturn("第1条 控制权变更须经同意。");
+        when(models.auxModelIdInEffect()).thenReturn("aux");
+        CountDownLatch interruptSeen = new CountDownLatch(1);
+        CountDownLatch firstPackDone = new CountDownLatch(1);
+        AtomicReference<Thread> judging = new AtomicReference<>();
+        List<String> prompts = java.util.Collections.synchronizedList(new ArrayList<>());
+        when(models.getAuxChatModel(any(Duration.class))).thenReturn(new ChatLanguageModel() {
+            @Override
+            public Response<AiMessage> generate(List<ChatMessage> messages) {
+                prompts.add(((UserMessage) messages.get(0)).singleText());
+                Thread me = Thread.currentThread();
+                boolean first = judging.compareAndSet(null, me);
+                while (!me.isInterrupted()) LockSupport.parkNanos(1_000_000);
+                if (!first) throw new IllegalStateException("interrupted");
+                while (interruptSeen.getCount() > 0) Thread.onSpinWait(); // 保留中断标记，等调用线程看见
+                Thread.interrupted(); // 模型客户端吃掉了中断标记
+                return judge(new AtomicBoolean(false), new ArrayList<>()).generate(messages);
+            }
+        });
+        String conversation = "assign-run-late-verdict";
+        Thread caller = Thread.currentThread();
+        ToolContext ctx = new ToolContext(7L, conversation, 7L, null, List.of(), null, null, null, () -> {
+            Thread worker = judging.get();
+            if (Thread.currentThread() == worker) {
+                firstPackDone.countDown();
+            } else if (Thread.currentThread() == caller && worker != null && worker.isInterrupted()) {
+                interruptSeen.countDown();
+                try {
+                    assertTrue(firstPackDone.await(5, TimeUnit.SECONDS));
+                } catch (InterruptedException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+            return false;
+        });
+        FileReadLedger.arm(conversation); // 交办运行：逐包串行核查
+        ToolContextHolder.set(ctx);
+        ProjectContextHolder.setProjectId("7");
+        tools.judgeBudgetMs = 300;
+        try {
+            String out = tools.review_files("控制权变更条款", null);
+
+            assertEquals(0, interruptSeen.getCount(), "the late verdict was handed back before the summary");
+            assertTrue(out.startsWith("已读 0 / 9 份"), out);
+            assertTrue(out.contains("有相关内容的 0 份"), out);
+            assertEquals(1, prompts.stream().filter(p -> p.contains("合同1.docx")).count(), "not paid for again after the time limit");
+        } finally {
+            ToolContextHolder.clear();
+            FileReadLedger.forget(conversation);
+        }
     }
 
     @Test

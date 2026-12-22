@@ -666,6 +666,7 @@ class DesktopAssistantRelayServiceTest {
         a.setAssistantId(assistant.getId());
         a.setTitle("摘要");
         a.setInstruction("盯住底价");
+        a.setTargetLabel("宏达案举证期限");
         a.setTriggerType(AssistantAssignment.NEW_FILE);
         a.setState(AssistantAssignment.ACTIVE);
         a.setCapCents(2000L);
@@ -699,6 +700,8 @@ class DesktopAssistantRelayServiceTest {
                 assertTrue(task.has(key), key);
                 assertEquals(minimal, task.path(key).isNull(), key);
             }
+            assertTrue(task.path("trigger").has("targetLabel"));
+            assertEquals(minimal, task.path("trigger").path("targetLabel").isNull());
             assertEquals("摘要", task.path("title").asText());
             assertEquals(minimal ? "正在读文件" : "正在读〈付款凭证.pdf〉",
                     data("CHAT_HISTORY", "conversationId", conversation).path("activity").asText());

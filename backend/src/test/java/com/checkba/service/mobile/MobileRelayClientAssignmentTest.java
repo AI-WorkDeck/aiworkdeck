@@ -195,6 +195,21 @@ class MobileRelayClientAssignmentTest {
                 () -> capped.submit(12L, "d3", "LIST", Map.of())).getKind());
     }
 
+    /** 四个断线的请求还占着名额时，也停得下正在花钱的回答；「停止」自己另有同样大小的名额。 */
+    @Test
+    void stoppingDoesNotWaitForAFreePlace() {
+        MobileAssignmentRelayStore store = new MobileAssignmentRelayStore();
+        for (int i = 0; i < 4; i++) store.submit(3L, "dev-1", "CHAT_HISTORY", Map.of());
+        for (int i = 0; i < 4; i++) store.submit(3L, "dev-1", "CHAT_STOP", Map.of("conversationId", "c1"));
+        for (String action : List.of("CHAT_STOP", "CHAT_HISTORY")) {
+            assertEquals("RELAY_BUSY", assertThrows(MobileAssistantRelayException.class,
+                    () -> store.submit(3L, "dev-1", action, Map.of())).getKind(), action);
+        }
+        MobileAssignmentRelayStore stopsFirst = new MobileAssignmentRelayStore();
+        for (int i = 0; i < 4; i++) stopsFirst.submit(3L, "dev-1", "CHAT_STOP", Map.of());
+        assertDoesNotThrow(() -> stopsFirst.submit(3L, "dev-1", "CHAT_HISTORY", Map.of()));
+    }
+
     @Test
     void relayStoreCancelRemovesImmediatelyAndPreventsLateTakeOrComplete() {
         MobileAssignmentRelayStore store = new MobileAssignmentRelayStore();

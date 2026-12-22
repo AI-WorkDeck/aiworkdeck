@@ -1227,7 +1227,7 @@ components:
           ASSISTANT_GONE      这个助理已在电脑上删除（或不是本人的），退回列表并刷新
           NO_BALANCE          AI 额度用完，这条没发出去
           NOT_SIGNED_IN       电脑上没登录账户，这条没发出去
-          RELAY_BUSY          等电脑回应的请求太多（每个用户同时最多 4 个），没有送到电脑；过几秒用同样的参数重试
+          RELAY_BUSY          等电脑回应的请求太多（每个用户同时最多 4 个；「停止」单独计数），没有送到电脑；过几秒用同样的参数重试
     MobileAssistantMoney:
       type: object
       nullable: true
@@ -1262,7 +1262,7 @@ components:
       properties:
         id: { type: integer, format: int64 }
         title: { type: string }
-        instruction: { type: string, nullable: true, description: 电脑设了精简模式（mobile.relay.assistants-detail=minimal）时为 null；projectName、spentMonth、capCents 同 }
+        instruction: { type: string, nullable: true, description: 电脑设了精简模式（mobile.relay.assistants-detail=minimal）时为 null；projectName、spentMonth、capCents、trigger.targetLabel 同 }
         projectName: { type: string, nullable: true }
         trigger:
           type: object

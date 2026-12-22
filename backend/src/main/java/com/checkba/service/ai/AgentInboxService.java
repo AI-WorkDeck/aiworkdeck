@@ -208,7 +208,17 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
         catch (Exception e) { throw new IllegalStateException("Stored request metadata is unreadable"); }
     }
 
+    /** 检查点作废（保存失败，或后面已有新的一轮）：不动 updatedAt，否则旧的一条会排到新一轮后面。 */
     public void consumeRestartCheckpoint(String itemId) {
+        consumeRestartCheckpoint(itemId, false);
+    }
+
+    /** 重启后接着跑：这一条重新成为最近开跑的，否则带过插话的那轮里新出的确认卡会被判成已处理（{@link #latestStarted}）。 */
+    public void resumeRestartCheckpoint(String itemId) {
+        consumeRestartCheckpoint(itemId, true);
+    }
+
+    private void consumeRestartCheckpoint(String itemId, boolean resuming) {
         synchronized (conversationLock(conversationId(itemId))) {
             inTransaction(() -> {
                 AgentInboxItem row = fresh(itemId);
@@ -217,6 +227,7 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
                 row.setRequestJson(json.toString());
                 // Same run / input / sequence. Resuming is not a second inbox submission.
                 if (INTERRUPTED.equals(row.getState())) row.setState(APPLIED);
+                if (resuming) row.setUpdatedAt(LocalDateTime.now());
                 repository.saveAndFlush(row);
                 return null;
             });

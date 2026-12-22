@@ -220,10 +220,18 @@ public class FileReviewTools implements AgentToolComponent {
             }
             // 3) 打包判断
             Judge judge = new Judge(model, question.trim(), guidance, projectId, userId, modelId, ctx);
+            List<List<Part>> packs = pack(work);
             List<Future<?>> judged = new ArrayList<>();
-            for (List<Part> p : pack(work)) judged.add(judgePool.submit(bound(ctx, projectId, () -> judge.run(p, true))));
+            for (List<Part> p : packs) judged.add(judgePool.submit(bound(ctx, projectId, () -> judge.run(p, true))));
             long judgeDeadline = System.currentTimeMillis() + judgeBudgetMs;
-            for (Future<?> f : judged) awaitOrClose(f, judgeDeadline, ctx);
+            for (int i = 0; i < packs.size(); i++) {
+                final Future<?> f = judged.get(i);
+                final List<Part> pack = packs.get(i);
+                // 与读取同理：先关上再中断。反过来的话，被中断的核查员若立刻交回结论，会抢在汇总之前写进去
+                awaitOrClose(f, judgeDeadline, ctx, () -> {
+                    if (!f.isDone()) pack.forEach(p -> p.item.closeJudging());
+                });
+            }
         } finally {
             pool.shutdownNow();
             judgePool.shutdownNow();
@@ -264,10 +272,6 @@ public class FileReviewTools implements AgentToolComponent {
     }
 
     /** 等到总时限；超时或本轮被取消就先执行 beforeCancel（如关上条目）再中断它。 */
-    private static void awaitOrClose(Future<?> f, long deadline, ToolContext ctx) {
-        awaitOrClose(f, deadline, ctx, null);
-    }
-
     private static void awaitOrClose(Future<?> f, long deadline, ToolContext ctx, Runnable beforeCancel) {
         try {
             while (!f.isDone()) {
@@ -286,7 +290,7 @@ public class FileReviewTools implements AgentToolComponent {
         } catch (Exception ignored) {
             // 任务自身的异常已记在条目里
         }
-        if (beforeCancel != null) beforeCancel.run();
+        beforeCancel.run();
         if (!f.isDone()) f.cancel(true);
     }
 
@@ -387,6 +391,15 @@ public class FileReviewTools implements AgentToolComponent {
             } else if (!hit && found == null) {
                 found = false;
             }
+        }
+
+        /** 调用线程不再等这份的结论：此后迟到的不再写入，也不再为它补问。 */
+        synchronized void closeJudging() {
+            judgingClosed = true;
+        }
+
+        synchronized boolean judgingClosed() {
+            return judgingClosed;
         }
 
         synchronized void settle() {
@@ -515,6 +528,7 @@ public class FileReviewTools implements AgentToolComponent {
         void run(List<Part> pack, boolean retryMissing) {
             // 超时或本轮取消后线程会被中断：不再发新的模型调用（否则结果已交回仍在计费）
             if (Thread.currentThread().isInterrupted() || (ctx != null && ctx.isCancelled())) return;
+            if (pack.stream().allMatch(p -> p.item.judgingClosed())) return; // 中断标记可能已被模型客户端吃掉
             String tag = Long.toHexString(java.util.concurrent.ThreadLocalRandom.current().nextLong() | Long.MIN_VALUE);
             String text = prompt(question, guidance, pack, tag);
             if (stoppedBySpend(pack, text)) return;

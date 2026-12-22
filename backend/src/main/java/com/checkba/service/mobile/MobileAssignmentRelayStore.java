@@ -41,6 +41,7 @@ public class MobileAssignmentRelayStore {
     /** 桌面取件时报的「认识助理动作」：on / off（本机关了开关）；旧版本不报。 */
     static final String ASSISTANTS_ON = "on";
     static final String ASSISTANTS_OFF = "off";
+    private static final String STOP = "CHAT_STOP";
 
     public enum Outcome { OK, STALE, FORBIDDEN }
 
@@ -114,13 +115,10 @@ public class MobileAssignmentRelayStore {
         }
         Request r;
         synchronized (indexLock) {
-            Set<String> existingUserIds = byUser.get(userId);
-            if (requests.size() >= maxPendingGlobal
-                    || (existingUserIds != null && existingUserIds.size() >= maxPendingPerUser)) {
+            if (requests.size() >= maxPendingGlobal || waitingLocked(userId, action) >= maxPendingPerUser) {
                 sweepLocked();
-                existingUserIds = byUser.get(userId);
             }
-            if (existingUserIds != null && existingUserIds.size() >= maxPendingPerUser) {
+            if (waitingLocked(userId, action) >= maxPendingPerUser) {
                 throw MobileAssistantRelayException.relayBusy();
             }
             if (requests.size() >= maxPendingGlobal) {
@@ -134,6 +132,13 @@ public class MobileAssignmentRelayStore {
         }
         log.debug("交办手机中转请求登记：id={}, action={}", r.id, action);
         return new Pending(r.id, r.future);
+    }
+
+    /** 这个用户同类的等待数。「停止」单独计数：别的请求占满名额时，也要停得下正在花钱的回答。 */
+    private long waitingLocked(Long userId, String action) {
+        boolean stop = STOP.equals(action);
+        return byUser.getOrDefault(userId, Set.of()).stream().map(requests::get)
+                .filter(r -> r != null && STOP.equals(r.action) == stop).count();
     }
 
     public List<Map<String, Object>> take(Long userId, String deviceId) {

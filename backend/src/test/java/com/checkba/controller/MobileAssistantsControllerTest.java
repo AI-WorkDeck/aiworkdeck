@@ -281,6 +281,26 @@ class MobileAssistantsControllerTest {
         assertFalse(pending.future().isDone());
     }
 
+    /** ProjectOwnershipScanTest 的名单登记这五条路由时以此为据：别人的助理编号和设备编号都到不了那台电脑。 */
+    @Test
+    void someoneElsesAssistantAndDeviceIdNeverReachTheirDesktop() throws Exception {
+        stream.connect(OWNER, DEVICE);
+        MockMvc mvc = cloud(true, 5_000);
+        String c = "\"conversationId\":\"c1\",\"deviceId\":\"" + DEVICE + "\"";
+        for (MockHttpServletRequestBuilder r : List.of(
+                get("/api/mobile/assistants/1/assignments?deviceId=" + DEVICE),
+                get("/api/mobile/assistants/1/chat?conversationId=c1&deviceId=" + DEVICE),
+                post("/api/mobile/assistants/1/chat").content("{\"requestId\":\"r1\",\"text\":\"hi\"," + c + "}"),
+                post("/api/mobile/assistants/1/chat/answer").content("{\"questionId\":\"q\",\"optionId\":\"o1\"," + c + "}"),
+                post("/api/mobile/assistants/1/chat/stop").content("{" + c + "}"))) {
+            JsonNode data = call(mvc, r.contentType(MediaType.APPLICATION_JSON), other).path("data");
+            assertEquals("NO_DESKTOP", data.path("desktopStatus").asText());
+            assertFalse(data.path("desktopOnline").asBoolean(true));
+        }
+        assertTrue(store.take(OWNER, DEVICE, "on").isEmpty());
+        verify(stream, never()).nudge(anyLong(), anyString(), anyString());
+    }
+
     @Test
     void sixMessagesAMinutePerUser() throws Exception {
         MockMvc mvc = cloud(true, 100);
@@ -495,7 +515,8 @@ class MobileAssistantsControllerTest {
             assertTrue(at > 0, path);
             String block = conf.substring(at, conf.indexOf("}", at));
             assertTrue(block.contains("proxy_request_buffering off;") && block.contains("proxy_buffering off;"), block);
-            assertTrue(block.contains("client_max_body_size " + MobileAssignmentInboxController.MAX_RESULT_BYTES / 1024 / 1024 + "m;"), block);
+            // 比后端大一档：超限由后端回 413、手机当场收到失败；nginx 先拦的话手机要等满超时
+            assertTrue(block.contains("client_max_body_size " + (MobileAssignmentInboxController.MAX_RESULT_BYTES / 1024 / 1024 + 1) + "m;"), block);
         }
     }
 }

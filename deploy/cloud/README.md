@@ -92,7 +92,7 @@
 - **部署含手机助理中转的版本（dev-board#2588）之前，两台云主机（北京 addin.aiworkdeck.com、新加坡
   addin.workdeck.ai）的 nginx 必须先加两段 location**：`/api/mobile/assignments/relay/` 与
   `/api/mobile/assistants`，内容照抄 `nginx-addin.conf.example`，要点是 `proxy_request_buffering off`
-  与 `client_max_body_size 8m`。不加的话，超过 16KB 的对话会被 nginx 写进 `client_body_temp`，
+  与 `client_max_body_size 9m`（比后端 8 MB 的上限大一档，超限由后端回 413，手机立刻收到失败）。不加的话，超过 16KB 的对话会被 nginx 写进 `client_body_temp`，
   违反隐私政策「不存磁盘」。加完 `nginx -t && nginx -s reload`，再用
   `nginx -T | grep -c 'proxy_request_buffering off'` 核对（至少 2），然后才上 jar。
 - 更新后端：本地重新 package → scp 覆盖 backend.jar → `systemctl restart aiworkdeck-cloud`

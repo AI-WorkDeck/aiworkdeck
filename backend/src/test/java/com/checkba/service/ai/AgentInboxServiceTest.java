@@ -462,6 +462,30 @@ class AgentInboxServiceTest {
         assertNull(service.abandonPendingCalls(conv, project, 7L, "never mind", "run-3"), "said once");
     }
 
+    /** 带过插话的一轮被重启打断：接着跑之后它又是最近开跑的，新出的卡答得上（dev-board#2588）。 */
+    @Test
+    void aCardShownAfterARestartResumesASteeredTurnCanBeAnswered() {
+        var row = started("review the contract", "k1", "run-1");
+        started("and the annex", "k2", "run-1");
+        service.saveRestartCheckpoint(row.getId(), new ObjectMapper().createObjectNode().put("version", 1));
+        service.interruptRun("run-1");
+        service.resumeRestartCheckpoint(row.getId());
+        service.rememberPendingCall("run-1", "ask-1", new AgentInboxService.PendingCall("move_to_trash", "{}"));
+        assertEquals("move_to_trash", service.awaitingTool(row.getConversationId(), row.getProjectId(), 7L, "ask-1"));
+    }
+
+    /** 没有接着跑、另起了一轮：旧检查点作废时不能让旧的一条排到新一轮后面。 */
+    @Test
+    void droppingAnOldCheckpointDoesNotOutrankTheNewTurn() {
+        var old = started("review the contract", "k1", "run-1");
+        service.saveRestartCheckpoint(old.getId(), new ObjectMapper().createObjectNode().put("version", 1));
+        service.interruptRun("run-1");
+        started("something else", "k2", "run-2");
+        service.consumeRestartCheckpoint(old.getId());
+        service.rememberPendingCall("run-2", "ask-2", new AgentInboxService.PendingCall("move_to_trash", "{}"));
+        assertEquals("move_to_trash", service.awaitingTool(old.getConversationId(), old.getProjectId(), 7L, "ask-2"));
+    }
+
     /** 进程停在「收下、还没开跑」之间：手机那边已是失败或超时，重启后不能再跑它；电脑上自己排的队照旧。 */
     @Test
     void aPhoneMessageThatNeverStartedDoesNotSurviveARestart() {

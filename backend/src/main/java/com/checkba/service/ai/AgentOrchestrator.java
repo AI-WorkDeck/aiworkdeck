@@ -3391,7 +3391,7 @@ public class AgentOrchestrator {
             // returns to the explicit interruption path, never replays this checkpoint twice.
             synchronized (restartAdmission) {
                 if (restartAttempts.containsKey(userId)) { skillRouter.clearRun(guard.runId); return false; }
-                inboxService.consumeRestartCheckpoint(row.getId());
+                inboxService.resumeRestartCheckpoint(row.getId());
                 parkedRestarts.remove(conversationId);
                 activeRuns.put(conversationId, guard);
             }
@@ -3781,7 +3781,11 @@ public class AgentOrchestrator {
             }
             // 上一张确认卡没点、另说了别的：等同取消（dev-board#2588）。回执排在这条用户消息前面，与点「取消」落的是同一句
             String abandoned = abandonPendingCall(conversationId, projectId, userId, request.getMessage(), guard.runId);
-            if (abandoned != null && !request.isContinueTurn()) messageService.saveMessage(projectId, userId, conversationId, "ASSISTANT", abandoned);
+            if (abandoned != null && !request.isContinueTurn()) {
+                messageService.saveMessage(projectId, userId, conversationId, "ASSISTANT", abandoned);
+                // 开着的对话里马上看得到。不走 sendTextDelta：回执已单独落库，不能再混进这一轮的回答与回放
+                sendRunEvent(guard, "text_delta", jsonContentEnvelope(abandoned + "\n\n"));
+            }
             Long userMessageId = request.isContinueTurn() ? null : messageService.saveMessage(
                 projectId, userId, conversationId, "USER", request.getMessage(), request.getDisplayText(),
                 request.getClientRequestId()

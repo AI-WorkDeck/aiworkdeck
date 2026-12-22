@@ -933,7 +933,10 @@ class AgentOrchestratorInboxTest {
         assertFalse(orchestrator.resumeRestart(CONV, 43L, 99L, 7L));
         assertFalse(orchestrator.resumeRestart(CONV, 42L, 99L, 8L));
         assertNotNull(inbox.restartCheckpoint(item));
+        var before = item.getUpdatedAt().minusDays(1);
+        item.setUpdatedAt(before);
         assertTrue(orchestrator.resumeRestart(CONV, 42L, 99L, 7L));
+        assertTrue(item.getUpdatedAt().isAfter(before), "the resumed turn is the latest one again");
         assertFalse(orchestrator.resumeRestart(CONV, 42L, 99L, 7L));
         assertNull(inbox.restartCheckpoint(item));
         assertEquals(runId, item.getRunId());

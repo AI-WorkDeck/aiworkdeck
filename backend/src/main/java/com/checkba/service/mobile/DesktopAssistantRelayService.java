@@ -89,8 +89,9 @@ public class DesktopAssistantRelayService {
     @Value("${mobile.relay.assistants-enabled:true}")
     private boolean enabled = true;
     /**
-     * full = 契约里的全部字段；其他值按 minimal：交办的指令全文、案件名、花费与上限、正在读的文件名都不离开这台电脑
-     * （字段还在，值为 null）。
+     * full = 契约里的全部字段；其他值按 minimal：助理列表、交办与对话动作里，交办的指令全文、案件名、触发目标名、
+     * 花费与上限、正在读的文件名不发给手机（字段还在，值为 null）。
+     * 只管本类的动作：收件箱的 LIST / DETAIL / DECIDE 不受它管，照发完整回报（v0.97.0 已上线的形状）。
      */
     @Value("${mobile.relay.assistants-detail:full}")
     private String detail = "full";
@@ -244,7 +245,9 @@ public class DesktopAssistantRelayService {
         for (Map<String, Object> view : assistants.assignmentsView(userId, assistantId)) {
             Map<String, Object> m = pick(view, "id", "title", "instruction", "projectName", "trigger", "state", "pausedReason",
                     "lastRun", "nextFireAt", "spentMonth", "capCents", "capCurrency");
-            m.put("trigger", pick(view.get("trigger"), "type", "frequency", "dayOfWeek", "timeOfDay", "targetDate", "leadDays", "targetLabel"));
+            Map<String, Object> trigger = pick(view.get("trigger"), "type", "frequency", "dayOfWeek", "timeOfDay", "targetDate", "leadDays", "targetLabel");
+            if (minimal() && trigger != null) trigger.put("targetLabel", null);
+            m.put("trigger", trigger);
             m.put("lastRun", pick(view.get("lastRun"), "id", "status", "decision", "queuedAt", "startedAt", "finishedAt"));
             m.put("spentMonth", pick(view.get("spentMonth"), "cents", "currency", "pending", "estimate", "unknown"));
             Map<String, Object> waiting = new LinkedHashMap<>();
