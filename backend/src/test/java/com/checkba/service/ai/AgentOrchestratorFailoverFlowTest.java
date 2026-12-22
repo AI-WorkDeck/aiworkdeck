@@ -260,6 +260,35 @@ class AgentOrchestratorFailoverFlowTest {
     }
 
     @Test
+    @DisplayName("dev-board#2588: an assistant chat keeps why its last turn failed until the next one starts; other chats record nothing")
+    void assistantChatKeepsItsLastFailureUntilTheNextTurn() {
+        var policy = mock(com.checkba.service.assistant.AssistantChatPolicy.class);
+        when(policy.isAssistantWorkspace(1L)).thenReturn(true);
+        orchestrator.setAssistantChatPolicy(policy);
+        when(chatModelFactory.getStreamingChatModel(PRIMARY)).thenThrow(
+                com.checkba.service.account.AccountRequired.exception("platform_ai", "请登录"));
+        run("conv-assistant");
+        assertEquals(AgentOrchestrator.ASSIGNMENT_SIGNED_OUT, orchestrator.assistantFailureKey("conv-assistant"));
+
+        org.mockito.Mockito.doReturn(new FailingModel(new RuntimeException("status code: 402 - Insufficient credits")))
+                .when(chatModelFactory).getStreamingChatModel(PRIMARY);
+        run("conv-assistant");
+        assertEquals(AiFailureNotices.QUOTA_EXHAUSTED, orchestrator.assistantFailureKey("conv-assistant"));
+        assertEquals(AiFailureNotices.QUOTA_EXHAUSTED, orchestrator.assistantFailureKey("conv-assistant"), "polled, so reading keeps it");
+        assertNull(orchestrator.takeAssignmentFailureKey("conv-assistant"));
+
+        org.mockito.Mockito.doReturn(new HealthyModel("好了")).when(chatModelFactory).getStreamingChatModel(PRIMARY);
+        run("conv-assistant");
+        assertNull(orchestrator.assistantFailureKey("conv-assistant"));
+
+        when(policy.isAssistantWorkspace(1L)).thenReturn(false);
+        org.mockito.Mockito.doReturn(new FailingModel(new RuntimeException("status code: 402 - Insufficient credits")))
+                .when(chatModelFactory).getStreamingChatModel(PRIMARY);
+        run("conv-matter");
+        assertNull(orchestrator.assistantFailureKey("conv-matter"));
+    }
+
+    @Test
     @DisplayName("dev-board#2509: an assignment run on its own key that runs out of quota records quotaExhausted; other errors record their own key")
     void assignmentRunRecordsByokQuotaAndOtherKeys() {
         when(chatModelFactory.getStreamingChatModel(PRIMARY)).thenReturn(

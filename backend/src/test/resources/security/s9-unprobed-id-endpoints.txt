@@ -56,6 +56,12 @@ GET /api/mobile/assistant/conversations/{id}
 GET /api/mobile/assistant/conversations/{id}/desktop-copies
 GET /api/mobile/assistant/desktop-copies/{id}
 GET /api/mobile/assistant/requests/{id}
+# relay only (TASKS): the cloud keys on the signed-in user, never on the id (MobileAssistantsControllerTest.someoneElsesAssistantAndDeviceIdNeverReachTheirDesktop);
+#   the desktop checks the id against its own user (DesktopAssistantRelayService; DesktopAssistantRelayServiceTest.someoneElsesAssistantOrConversationIsRefusedByEveryAction)
+GET /api/mobile/assistants/{id}/assignments
+# relay only (CHAT_HISTORY): the cloud keys on the signed-in user, never on the id (MobileAssistantsControllerTest.someoneElsesAssistantAndDeviceIdNeverReachTheirDesktop);
+#   the desktop checks the id against its own user (DesktopAssistantRelayService; DesktopAssistantRelayServiceTest.someoneElsesAssistantOrConversationIsRefusedByEveryAction)
+GET /api/mobile/assistants/{id}/chat
 GET /api/mobile/backup/version-objects/{sha}
 GET /api/mobile/backup/version-objects/{sha}/parts/{index}
 GET /api/mobile/catalog/{uid}/files
@@ -143,6 +149,15 @@ POST /api/mobile/assignments/relay/{id}/result
 POST /api/mobile/assistant/conversations/{id}/copy-to-desktop
 POST /api/mobile/assistant/conversations/{id}/copy-to-project
 POST /api/mobile/assistant/desktop-copies/{id}/ack
+# relay only (CHAT_SEND): the cloud keys on the signed-in user, never on the id (MobileAssistantsControllerTest.someoneElsesAssistantAndDeviceIdNeverReachTheirDesktop);
+#   the desktop checks the id against its own user (DesktopAssistantRelayService; DesktopAssistantRelayServiceTest.someoneElsesAssistantOrConversationIsRefusedByEveryAction)
+POST /api/mobile/assistants/{id}/chat
+# relay only (CHAT_ANSWER): the cloud keys on the signed-in user, never on the id (MobileAssistantsControllerTest.someoneElsesAssistantAndDeviceIdNeverReachTheirDesktop);
+#   the desktop checks the id against its own user (DesktopAssistantRelayService; DesktopAssistantRelayServiceTest.someoneElsesAssistantOrConversationIsRefusedByEveryAction)
+POST /api/mobile/assistants/{id}/chat/answer
+# relay only (CHAT_STOP): the cloud keys on the signed-in user, never on the id (MobileAssistantsControllerTest.someoneElsesAssistantAndDeviceIdNeverReachTheirDesktop);
+#   the desktop checks the id against its own user (DesktopAssistantRelayService; DesktopAssistantRelayServiceTest.someoneElsesAssistantOrConversationIsRefusedByEveryAction)
+POST /api/mobile/assistants/{id}/chat/stop
 POST /api/mobile/backup/version-objects/{sha}/complete
 POST /api/mobile/inbox/{id}/ack
 POST /api/mobile/media/moves/{requestId}/result

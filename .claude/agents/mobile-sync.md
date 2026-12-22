@@ -13,6 +13,37 @@ description: 手机端同步领域。任务涉及手机端项目目录镜像、�
 - 手机 H5 界面：`frontend/src/pages/mobile-inbox/mobile-inbox.vue` + `frontend/src/components/mobile/MobileAssignmentInbox.vue` + `frontend/src/services/mobileAssignmentInbox.js` + 20 语种 `mobileInbox.js` 命名空间，Obsidian Pine 令牌、标准手机与 iPhone Duo（`>= 720px`）双栏自适应。本期不新建远程推送通道（`MobileCalendarPushService` 仅服务日程提醒）。
 - 回归：`MobileAssignmentInboxControllerTest`、`MobileAssignmentInboxOpenApiContractTest`、`MobileRelayClientAssignmentTest`、`frontend/tests/assignments/mobile-inbox.test.mjs`。
 
+## 助理中转（dev-board#2588，2026-12-22）
+
+- 沿用 #2509 的内存中转、门铃（`nudge` 类型仍是 `assignment`）与取件 / 回传接口，不另起一套。链路：`MobileAssistantsController` → `MobileAssistantsRelayService`（开关、核参数、限流）→ `MobileAssignmentInboxService.relayAssistant` → 桌面 `DesktopAssignmentRelayHandler` → `DesktopAssistantRelayService`。
+
+| 路由（`/api/mobile/assistants…`） | 动作 |
+|---|---|
+| GET `` | `ASSISTANTS` |
+| GET `/{id}/assignments` | `TASKS` |
+| GET `/{id}/chat?conversationId=&after=` | `CHAT_HISTORY` |
+| POST `/{id}/chat` | `CHAT_SEND` |
+| POST `/{id}/chat/answer` | `CHAT_ANSWER` |
+| POST `/{id}/chat/stop` | `CHAT_STOP` |
+| GET `/api/mobile/assignments/inbox?assistantId=` | 既有 `LIST`，加可选 `assistantId` |
+
+- 开关 `mobile.relay.assistants-enabled` 默认 `true`，云端与桌面各读一次；关着回 `kind=ASSISTANTS_DISABLED`。桌面这侧还依赖 `mobile.relay.assignments-enabled`：那个关了整条中转都不取件。
+- 桌面取件时带 `assistants=on|off`（旧版本不带）。云端据此当场回绝：不带 → `desktopStatus=UPDATE_REQUIRED`，`off` → `ASSISTANTS_DISABLED`。从没来取过件的（桌面关了中转、云端刚重启）等到超时是 `TIMEOUT`，不是「请更新」。**加新动作时要给取件参数加新的能力值**，否则认识旧动作的桌面只能靠 `UNKNOWN_ACTION` 回绝。
+- 对话与桌面手动发起的一轮是同一个入口（`inbox.submit → acceptInboxSubmission`），能力恒 `none`、不带当前文档，S2 的闸（工具白名单、可读范围、助理已删则拒绝，见 `ai-chat.md`「进对话」）都在编排器里、照样吃到；中转这侧不另写一份。模型取本人最近一次对话用的那个。`requestId` 存成 `clientRequestId=mobile-<requestId>`，重发按它找回原会话。`CHAT_SEND` 收下即回执；每用户每分钟 6 条、同一会话一轮，分别是 `RATE_LIMITED`、`ASSISTANT_BUSY`。
+- `CHAT_HISTORY` 不给正在写的那条回答：流式途中每秒覆盖同一行，手机按消息编号往后取，先给半截就再也取不到完整的。正文清洗与提问解析只在 `MobileChatText`；新增写进正文的内部标签要同步那里。
+- `kind` 全表：`ASSISTANTS_DISABLED`、`ASSISTANT_BUSY`、`RATE_LIMITED`、`ASSISTANT_GONE`（助理已删或不是本人的；带 `assistantId` 的收件箱列表也回它；核对之后才被删的，编排器拒绝后同样归到它）、`NO_BALANCE` / `NOT_SIGNED_IN`（发送前的账户核对没过，这条没发出去）、`RELAY_BUSY`（云端等待数到顶，见下）。加新 `kind` 要同时改 `MobileAssistantRelayException.fromDesktop`，不认得的码到云端会丢掉。
+- 收下之后才失败的，看 `CHAT_HISTORY` 的 `failure: {kind, message}`（可空）：最近一轮状态是 ERROR 才有，下一轮开始就没了。`kind` 与交办运行器同一套键（`AgentOrchestrator.assistantFailureKey`，内存里、读了不删；桌面重启后只剩 `message`，`kind` 多半为 null）。同一句话也在最后一条助理消息里。
+- 收件箱决定路由在桌面不在线 / 超时 / 没有电脑时回 code 0 加在线状态外壳，`entry`、`pendingCount` 为 null = **没有记下**（`TIMEOUT` 时电脑可能已经收下，要再取一次详情）；调用方必须先看 `desktopOnline` 再当成功（H5 `MobileAssignmentInbox.vue` 会回滚）。
+- 确认卡（交办、不可撤销的操作）以 `question` 回给手机，没答什么也不执行。交办卡走 `AssignmentConfirmCard`（与桌面确认卡接口同一份，不再跑模型），其余按桌面问题卡的格式作为一条消息发回。多选、自由填写的提问写在消息里；等组件、等识别方式、等计划审批的，消息末尾是「这一步请在电脑上确认。」
+- **确认卡只认服务端**：问题编号留在历史里，模型写得出一模一样的 `<question … confirm="assignment">`。真假只看 `AgentInboxService.awaitingTool`（该对话最近开跑的那条收件箱行上挂着这个编号的调用）；手机的 `approve` / `cancel` 只在它认定时才给，其余提问一律 `o1…`。桌面确认卡接口与「按回答重放」走同一个 `awaitingRow`。新的一轮用户消息开始时，没答的待确认调用当场作废（`abandonPendingCalls`），回执落在那条用户消息前面。一条消息里几个 `<question>` 时手机与桌面都取最后一个。
+- 等桌面回应不占 Tomcat 线程：`MobileAssignmentInboxService` 返回 future，控制器经 `PhoneReply` 变成 `DeferredResult`；回调跑在桌面回传的线程上，语言要用提交时记下的（`exchangeWithDesktop` 已包好）。这些路径已从 OSIV 排除（`OpenEntityManagerInViewConfig`），否则每个等待各占一条数据库连接。同时等待每用户 4 个（`CHAT_STOP` 单独计数，名额占满时也停得下）、全局 2048 个，超出回 `kind=RELAY_BUSY`。
+- 桌面回传 `relay/{id}/result?deviceId=`：先看 `Content-Length`（没有或超过 8 MB 回 413），再核对请求归这个人、这台设备，才读正文；收不下的当场让手机失败，不等超时。不带 `deviceId` 的是 0.97 及更早的桌面，只收收件箱动作。云端对 `CHAT_HISTORY` 再套一遍 100 条 / 2 万字（`DesktopAssistantRelayService.bounded`）。nginx 必须关请求缓冲，见 `deploy/cloud/README.md`「日常运维」。
+- `mobile.relay.assistants-detail`（桌面侧，默认 `full`）：`minimal` 时助理列表、交办与对话动作里的指令全文、案件名、触发目标名、花费与上限、正在读的文件名在离开电脑之前就换成 null / 不含文件名的一句。收件箱 `LIST` / `DETAIL` / `DECIDE` 不受它管（v0.97.0 已上线的形状）。手机端这些字段都要能接 null。
+- 同一 `requestId` 换了文字：`accepted:false, kind:REQUEST_REUSED`。没能开跑的手机消息立即作废并让出编号（`discardUnstarted`），进程被杀留下的在启动时作废，手机重发不会跑两轮。
+- 删助理会停掉它工作区里在跑的轮次（`AssistantService.delete` → `AgentOrchestrator.cancelProjectRuns`）。
+- 云端不落库、不写盘、不记内容，条款在 `legal/PRIVACY.md`「手机与助理对话、查看交办」。桌面回的 `error` 可能带用户内容，`GlobalExceptionHandler` 对 `MobileAssistantRelayException` 只记 `kind`；`/api/mobile/**` 上的 `IllegalArgumentException` 与兜底异常只记类名，读不出来的请求体（任何路径）也只记类名，解析器的话里带正文片段。
+- 回归：`MobileAssistantsControllerTest`（云端）、`DesktopAssistantRelayServiceTest`（桌面，真库）、`MobileAssistantsOpenApiContractTest`、`MobileChatTextTest`、`DestructiveConfirmationTest`（批准按钮 20 语种）、`AgentOrchestratorFailoverFlowTest.assistantChatKeepsItsLastFailureUntilTheNextTurn`。
+
 ## 云端真实报错修复（dev-board#1898，2026-12-01）
 
 - `replaceDirectory` 先取 `UserRepository.lockStorageOwner` 用户行锁再读/删/插目录行：桌面 `pushDirectory` 与 `syncMobileAssistant` 内的目录推送会重叠，旧实现「删后重插」交错时撞 `mobile_project_dir` 唯一键或抛 `ObjectOptimisticLockingFailureException`。回归 `MobileRelayDirectoryConcurrencyTest`（真线程、真事务）。

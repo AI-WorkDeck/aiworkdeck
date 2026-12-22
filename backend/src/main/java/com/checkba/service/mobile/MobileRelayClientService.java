@@ -2464,7 +2464,10 @@ public class MobileRelayClientService {
         if (assignmentRelayUnsupported) return;
         try {
             HttpResponse<String> resp = authed("GET",
-                    "/api/mobile/assignments/relay/requests?deviceId=" + deviceId(), null);
+                    "/api/mobile/assignments/relay/requests?deviceId=" + deviceId()
+                            // 助理动作（dev-board#2588）：mobile.relay.assistants-enabled=false 时云端不会把它们发过来
+                            + "&assistants=" + (desktopAssignmentRelayHandler.assistantsEnabled()
+                            ? MobileAssignmentRelayStore.ASSISTANTS_ON : MobileAssignmentRelayStore.ASSISTANTS_OFF), null);
             if (resp == null) return;
             if (resp.statusCode() == 404) {
                 assignmentRelayUnsupported = true;
@@ -2508,7 +2511,7 @@ public class MobileRelayClientService {
             log.warn("手机同步：交办中转请求 {} 处理异常", id, e);
             result = Map.of("ok", false, "error", "桌面端处理失败，可稍后重试。");
         }
-        HttpResponse<String> resp = authed("POST", "/api/mobile/assignments/relay/" + id + "/result",
+        HttpResponse<String> resp = authed("POST", "/api/mobile/assignments/relay/" + id + "/result?deviceId=" + deviceId(),
                 mapper.writeValueAsString(result));
         if (!okEnvelope(resp)) {
             log.warn("手机同步：交办中转请求 {} 结果回传失败", id);

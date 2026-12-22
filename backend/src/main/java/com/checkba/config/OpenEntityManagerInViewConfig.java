@@ -53,7 +53,11 @@ public class OpenEntityManagerInViewConfig implements WebMvcConfigurer {
             // connection through chat or summary generation. Repository calls use their own transactions.
             "/api/mobile/assistant/chat",
             "/api/mobile/assistant/snapshots",
-            "/api/mobile/media"
+            "/api/mobile/media",
+            // 手机等桌面回应（DeferredResult，最多 30 秒，dev-board#2588）：不然每个在等的手机占一条数据库连接
+            "/api/mobile/assistants",
+            "/api/mobile/assistants/**",
+            "/api/mobile/assignments/**"
     };
 
     @Bean

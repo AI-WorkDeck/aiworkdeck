@@ -145,6 +145,12 @@ public final class AiFailureNotices {
         return false;
     }
 
+    /** 一轮没成时给人看的一句：落库的那句提示优先，没有就按键取，再没有就是通用的一句。 */
+    public static String shown(String displayContent, String key) {
+        if (displayContent != null && displayContent.length() > 1 && displayContent.charAt(0) == MARK) return displayContent.substring(1).strip();
+        return text(key != null && TEXTS.containsKey(key) ? key : "unknown");
+    }
+
     static String text(String key) {
         return LangText.of(TEXTS.get(key));
     }

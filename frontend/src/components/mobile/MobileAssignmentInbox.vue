@@ -451,9 +451,22 @@ export default {
       }
       this.busy = true
       this.pendingCount = optimistic.nextPendingCount
+      const undo = () => {
+        entry.decision = optimistic.snapshot.decision
+        entry.read = optimistic.snapshot.read
+        this.pendingCount = optimistic.snapshot.pendingCount
+      }
       try {
         const res = await decideMobileAssignmentEntry(entry.id, decision, { deviceId: this.deviceId })
         if (!this._alive) return
+        if (res && res.desktopOnline === false) {
+          // Not recorded: the computer is away.
+          undo()
+          this.desktopOnline = false
+          this.desktopStatus = res.desktopStatus || 'OFFLINE'
+          this.lastSeenAt = res.lastSeenAt || this.lastSeenAt
+          return
+        }
         if (res && res.entry && String(res.entry.id) === String(entry.id)) {
           Object.assign(entry, res.entry, { decision })
         }
@@ -465,9 +478,7 @@ export default {
         }
       } catch (error) {
         if (!this._alive) return
-        entry.decision = optimistic.snapshot.decision
-        entry.read = optimistic.snapshot.read
-        this.pendingCount = optimistic.snapshot.pendingCount
+        undo()
         this.actionError = errorText(error, this.$t('mobileInbox.actionFailed'))
       } finally {
         if (this._alive) this.busy = false

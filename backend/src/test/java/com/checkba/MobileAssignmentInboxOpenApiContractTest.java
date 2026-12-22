@@ -99,10 +99,19 @@ class MobileAssignmentInboxOpenApiContractTest {
                 .build();
     }
 
+    /** 等桌面回应的路由是异步的：第二次分发才有回包。 */
+    private org.springframework.test.web.servlet.ResultActions perform(
+            org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request) throws Exception {
+        var started = mvc.perform(request);
+        var result = started.andReturn();
+        return result.getRequest().isAsyncStarted()
+                ? mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch(result)) : started;
+    }
+
     @Test
     void mobileAssignmentInboxOfflineAndOnlinePayloadsMatchOpenApiContract() throws Exception {
         // 1. 未登录 → HTTP 200 + code 4010
-        mvc.perform(get("/api/mobile/assignments/inbox"))
+        perform(get("/api/mobile/assignments/inbox"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(4010))
                 .andExpect(openApi().isValid(validator));
@@ -110,7 +119,7 @@ class MobileAssignmentInboxOpenApiContractTest {
         String sid = registerAndGetSession("mobile_inbox_" + System.nanoTime());
 
         // 2. 未连桌面端 → NO_DESKTOP，符合 OpenAPI 契约且 pendingCount 为 null
-        mvc.perform(get("/api/mobile/assignments/inbox").header("X-Session-Id", sid))
+        perform(get("/api/mobile/assignments/inbox").header("X-Session-Id", sid))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.desktopOnline").value(false))
@@ -119,20 +128,22 @@ class MobileAssignmentInboxOpenApiContractTest {
                 .andExpect(openApi().isValid(validator));
 
         // 3. 详情接口离线态 → 符合 OpenAPI 契约
-        mvc.perform(get("/api/mobile/assignments/inbox/101").header("X-Session-Id", sid))
+        perform(get("/api/mobile/assignments/inbox/101").header("X-Session-Id", sid))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.desktopOnline").value(false))
                 .andExpect(jsonPath("$.data.desktopStatus").value("NO_DESKTOP"))
                 .andExpect(openApi().isValid(validator));
 
-        // 4. 离线提交决定 → code 1，符合 OpenAPI 契约
-        mvc.perform(post("/api/mobile/assignments/inbox/101/decision")
+        // 4. 离线提交决定 → 在线状态外壳、entry 为空，符合 OpenAPI 契约
+        perform(post("/api/mobile/assignments/inbox/101/decision")
                         .header("X-Session-Id", sid)
                         .contentType(APPLICATION_JSON)
                         .content("{\"decision\":\"ACCEPTED\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value(1))
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.desktopStatus").value("NO_DESKTOP"))
+                .andExpect(jsonPath("$.data.entry").value(org.hamcrest.Matchers.nullValue()))
                 .andExpect(openApi().isValid(validator));
 
         // 5. 写入桌面心跳记录，验证 OFFLINE 响应匹配 OpenAPI
@@ -145,7 +156,7 @@ class MobileAssignmentInboxOpenApiContractTest {
         state.setLastSeenAt(LocalDateTime.now().minusMinutes(10));
         deviceStates.save(state);
 
-        mvc.perform(get("/api/mobile/assignments/inbox").header("X-Session-Id", sid))
+        perform(get("/api/mobile/assignments/inbox").header("X-Session-Id", sid))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.desktopOnline").value(false))
@@ -256,7 +267,7 @@ class MobileAssignmentInboxOpenApiContractTest {
 
         try {
             // 在线 LIST（覆盖 MobileAssignmentInboxData + ProjectSummary + SUCCEEDED/FAILED Entry + outputFile + cost + trigger + failure）
-            mvc.perform(get("/api/mobile/assignments/inbox")
+            perform(get("/api/mobile/assignments/inbox")
                             .param("status", "all")
                             .param("deviceId", deviceId)
                             .header("X-Session-Id", sid))
@@ -272,7 +283,7 @@ class MobileAssignmentInboxOpenApiContractTest {
                     .andExpect(openApi().isValid(validator));
 
             // 在线 DETAIL（覆盖 MobileAssignmentEntryData）
-            mvc.perform(get("/api/mobile/assignments/inbox/" + okRun.getId())
+            perform(get("/api/mobile/assignments/inbox/" + okRun.getId())
                             .param("deviceId", deviceId)
                             .header("X-Session-Id", sid))
                     .andExpect(status().isOk())
@@ -283,7 +294,7 @@ class MobileAssignmentInboxOpenApiContractTest {
                     .andExpect(openApi().isValid(validator));
 
             // 在线 DECIDE（覆盖 MobileAssignmentDecisionData）
-            mvc.perform(post("/api/mobile/assignments/inbox/" + okRun.getId() + "/decision")
+            perform(post("/api/mobile/assignments/inbox/" + okRun.getId() + "/decision")
                             .header("X-Session-Id", sid)
                             .contentType(APPLICATION_JSON)
                             .content(om.writeValueAsString(Map.of("decision", "ACCEPTED", "deviceId", deviceId))))

@@ -6,6 +6,7 @@ package com.checkba.service.mobile;
 import com.checkba.service.LangText;
 import com.checkba.service.LocalIdentityService;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.LinkedHashMap;
@@ -30,6 +31,18 @@ public class DesktopAssignmentRelayHandler {
         this.localIdentityService = localIdentityService;
     }
 
+    private DesktopAssistantRelayService assistants;
+
+    @Autowired(required = false)
+    void setAssistants(DesktopAssistantRelayService assistants) {
+        this.assistants = assistants;
+    }
+
+    /** 本机是否处理手机的助理动作（dev-board#2588）；取件时报给云端，关着时云端不把这些动作发过来。 */
+    public boolean assistantsEnabled() {
+        return assistants != null && assistants.enabled();
+    }
+
     /** 处理一条中转请求，返回直接回传云端的 body（{ok, data?, error?}）。永不抛异常。 */
     public Map<String, Object> handle(Map<String, Object> request) {
         if (request == null) {
@@ -43,13 +56,21 @@ public class DesktopAssignmentRelayHandler {
         if (localUserId == null) {
             return fail(LangText.of("桌面端尚未初始化本地用户", "Desktop user is not ready"));
         }
+        if (assistants != null && DesktopAssistantRelayService.ACTIONS.contains(action)) {
+            return assistants.handle(localUserId, action, params);
+        }
         try {
             Map<String, Object> data = switch (action) {
-                case "LIST" -> inboxService.listLocal(
-                        localUserId,
-                        toLong(params.get("projectId")),
-                        MobileAssignmentInboxService.normalizeStatusFilter(asString(params.get("status"))),
-                        MobileAssignmentInboxService.clampLimit(toInt(params.get("limit"))));
+                case "LIST" -> {
+                    Long assistantId = toLong(params.get("assistantId"));
+                    if (assistantId != null && assistants != null) assistants.requireOwn(localUserId, assistantId);
+                    yield inboxService.listLocal(
+                            localUserId,
+                            toLong(params.get("projectId")),
+                            MobileAssignmentInboxService.normalizeStatusFilter(asString(params.get("status"))),
+                            MobileAssignmentInboxService.clampLimit(toInt(params.get("limit"))),
+                            assistantId);
+                }
                 case "DETAIL" -> {
                     Long runId = toLong(params.get("runId"));
                     if (runId == null || runId <= 0) {
@@ -65,12 +86,19 @@ public class DesktopAssignmentRelayHandler {
                     String decision = MobileAssignmentInboxService.normalizeDecision(asString(params.get("decision")));
                     yield inboxService.decideLocal(localUserId, runId, decision);
                 }
-                default -> throw new IllegalArgumentException(LangText.of("不支持的操作", "Unsupported action"));
+                default -> null;
             };
+            if (data == null) {
+                Map<String, Object> unknown = fail(LangText.of("不支持的操作", "Unsupported action"));
+                unknown.put("code", MobileAssistantRelayException.UNKNOWN_ACTION);
+                return unknown;
+            }
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("ok", true);
             out.put("data", data);
             return out;
+        } catch (MobileAssistantRelayException e) {
+            return DesktopAssistantRelayService.refused(e);
         } catch (IllegalArgumentException e) {
             return fail(e.getMessage());
         } catch (RuntimeException e) {

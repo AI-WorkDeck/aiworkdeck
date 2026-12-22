@@ -415,4 +415,90 @@ class AgentInboxServiceTest {
         verifyNoInteractions(sse);
     }
 
+    private AgentInboxItem started(String message, String key, String runId) {
+        AgentInboxItem row = service.submit(request(message, key, "queue"), 7L);
+        return service.claim(row.getId(), runId);
+    }
+
+    /** dev-board#2588：编号留在历史里、模型写得出来；只有最近开跑的那条上挂着的才算数。 */
+    @Test
+    void onlyTheLatestTurnsCardCanBeAnswered() {
+        var row = started("delete it", "k1", "run-1");
+        String conv = row.getConversationId();
+        Long project = row.getProjectId();
+        service.rememberPendingCall("run-1", "ask-2", new AgentInboxService.PendingCall("move_to_trash", "{}"));
+        assertEquals("move_to_trash", service.awaitingTool(conv, project, 7L, "ask-2"));
+        assertNull(service.awaitingTool(conv, project, 7L, "ask-1"));
+        assertNull(service.awaitingTool(conv, project, 8L, "ask-2"));
+        assertNull(service.awaitingTool(conv, project + 1, 7L, "ask-2"));
+
+        var later = started("something else", "k2", "run-2");
+        String answer = "<ask_user_answer id=\"ask-2\">\nSelected:\n- Run\n</ask_user_answer>";
+        for (String state : List.of(AgentInboxService.APPLIED, AgentInboxService.INTERRUPTED)) {
+            if (state.equals(AgentInboxService.INTERRUPTED)) service.interruptRun("run-2");
+            assertEquals(state, service.require(later.getId()).getState());
+            assertNull(service.awaitingTool(conv, project, 7L, "ask-2"));
+            assertNull(service.takePendingCallByQuestionId(conv, project, 7L, "ask-2"));
+            assertNull(service.takePendingCall(conv, project, 7L, answer));
+        }
+    }
+
+    @Test
+    void aNewTurnDropsEveryUnansweredCardExceptTheOneItAnswers() {
+        var row = started("delete it", "k1", "run-1");
+        String conv = row.getConversationId();
+        Long project = row.getProjectId();
+        var call = new AgentInboxService.PendingCall("move_to_trash", "{}");
+        service.rememberPendingCall("run-1", "ask-1", call);
+        String answer = "<ask_user_answer id=\"ask-1\">\nSelected:\n- Run\n</ask_user_answer>";
+        started(answer, "k2", "run-2");
+        assertNull(service.abandonPendingCalls(conv, project, 7L, answer, "run-2"));
+        assertEquals(call, service.takePendingCall(conv, project, 7L, answer));
+
+        service.rememberPendingCall("run-2", "ask-2", call);
+        started("never mind", "k3", "run-3");
+        assertEquals(call, service.abandonPendingCalls(conv, project, 7L, "never mind", "run-3"));
+        assertTrue(table.values().stream().noneMatch(r -> r.getRequestJson().contains("_pendingCall")));
+        assertNull(service.abandonPendingCalls(conv, project, 7L, "never mind", "run-3"), "said once");
+    }
+
+    /** 带过插话的一轮被重启打断：接着跑之后它又是最近开跑的，新出的卡答得上（dev-board#2588）。 */
+    @Test
+    void aCardShownAfterARestartResumesASteeredTurnCanBeAnswered() {
+        var row = started("review the contract", "k1", "run-1");
+        started("and the annex", "k2", "run-1");
+        service.saveRestartCheckpoint(row.getId(), new ObjectMapper().createObjectNode().put("version", 1));
+        service.interruptRun("run-1");
+        service.resumeRestartCheckpoint(row.getId());
+        service.rememberPendingCall("run-1", "ask-1", new AgentInboxService.PendingCall("move_to_trash", "{}"));
+        assertEquals("move_to_trash", service.awaitingTool(row.getConversationId(), row.getProjectId(), 7L, "ask-1"));
+    }
+
+    /** 没有接着跑、另起了一轮：旧检查点作废时不能让旧的一条排到新一轮后面。 */
+    @Test
+    void droppingAnOldCheckpointDoesNotOutrankTheNewTurn() {
+        var old = started("review the contract", "k1", "run-1");
+        service.saveRestartCheckpoint(old.getId(), new ObjectMapper().createObjectNode().put("version", 1));
+        service.interruptRun("run-1");
+        started("something else", "k2", "run-2");
+        service.consumeRestartCheckpoint(old.getId());
+        service.rememberPendingCall("run-2", "ask-2", new AgentInboxService.PendingCall("move_to_trash", "{}"));
+        assertEquals("move_to_trash", service.awaitingTool(old.getConversationId(), old.getProjectId(), 7L, "ask-2"));
+    }
+
+    /** 进程停在「收下、还没开跑」之间：手机那边已是失败或超时，重启后不能再跑它；电脑上自己排的队照旧。 */
+    @Test
+    void aPhoneMessageThatNeverStartedDoesNotSurviveARestart() {
+        AgentInboxItem phone = service.submit(request("from the phone", "mobile-r1", "queue"), 7L);
+        AgentInboxItem desk = service.submit(request("from the desk", "desk-1", "queue"), 7L);
+        AgentInboxItem fresh = service.submit(request("after the restart", "mobile-r2", "queue"), 7L);
+        fresh.setCreatedAt(java.time.LocalDateTime.now().plusMinutes(1));
+        when(repository.findIdsAfter(anyString(), any())).thenAnswer(inv -> "".equals(inv.getArgument(0))
+                ? List.of(phone.getId(), desk.getId(), fresh.getId()) : List.of());
+        new AgentInboxService(repository, sse, mock(AgentRunStateService.class)).run(null);
+        assertEquals(List.of(AgentInboxService.DELETED, AgentInboxService.PENDING, AgentInboxService.PENDING),
+                List.of(table.get(phone.getId()).getState(), table.get(desk.getId()).getState(), table.get(fresh.getId()).getState()));
+        assertNull(table.get(phone.getId()).getClientRequestId(), "the phone may send it again under the same id");
+        assertEquals("", table.get(phone.getId()).getMessage());
+    }
 }

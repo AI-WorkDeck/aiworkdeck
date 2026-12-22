@@ -134,3 +134,22 @@ test('MobileAssignmentInbox meets Obsidian Pine, Duo layout, RTL, touch-target, 
     assert.doesNotMatch(dump, forbidden, `${locale}/mobileInbox.js contains forbidden bot wording`)
   }
 })
+
+test('a decision that never reached the computer is rolled back and shown as offline, not as done', async () => {
+  const from = componentSrc.indexOf('async submitDecision(')
+  const method = componentSrc.slice(from, componentSrc.indexOf('chipOf(item)', from)).trim().replace(/,$/, '')
+  const submit = reply => {
+    const entry = { id: 101, decision: 'PENDING', read: false }
+    const vm = { entries: [entry], pendingCount: 2, busy: false, actionError: '', _alive: true, deviceId: '', desktopOnline: true, desktopStatus: 'ONLINE', $t: k => k }
+    const { submitDecision } = new Function('applyOptimisticDecision', 'decideMobileAssignmentEntry', 'errorText', `return { ${method} }`)(
+      helpers.applyOptimisticDecision, async () => reply, () => 'error')
+    return submitDecision.call(vm, entry, 'ACCEPTED').then(() => vm)
+  }
+  for (const desktopStatus of ['OFFLINE', 'NO_DESKTOP', 'TIMEOUT']) {
+    const vm = await submit({ desktopOnline: false, desktopStatus, lastSeenAt: '2026-12-20T00:45:00Z', entry: null, pendingCount: null })
+    assert.deepEqual([vm.entries[0].decision, vm.entries[0].read, vm.pendingCount, vm.desktopOnline, vm.desktopStatus, vm.busy],
+      ['PENDING', false, 2, false, desktopStatus, false])
+  }
+  const saved = await submit({ desktopOnline: true, desktopStatus: 'ONLINE', entry: { id: 101, decision: 'ACCEPTED' }, pendingCount: 1 })
+  assert.deepEqual([saved.entries[0].decision, saved.pendingCount, saved.desktopOnline], ['ACCEPTED', 1, true])
+})

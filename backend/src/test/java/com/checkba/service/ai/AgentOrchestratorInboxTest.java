@@ -933,7 +933,10 @@ class AgentOrchestratorInboxTest {
         assertFalse(orchestrator.resumeRestart(CONV, 43L, 99L, 7L));
         assertFalse(orchestrator.resumeRestart(CONV, 42L, 99L, 8L));
         assertNotNull(inbox.restartCheckpoint(item));
+        var before = item.getUpdatedAt().minusDays(1);
+        item.setUpdatedAt(before);
         assertTrue(orchestrator.resumeRestart(CONV, 42L, 99L, 7L));
+        assertTrue(item.getUpdatedAt().isAfter(before), "the resumed turn is the latest one again");
         assertFalse(orchestrator.resumeRestart(CONV, 42L, 99L, 7L));
         assertNull(inbox.restartCheckpoint(item));
         assertEquals(runId, item.getRunId());
@@ -1268,5 +1271,52 @@ class AgentOrchestratorInboxTest {
             if (sseEvents.get(i).startsWith(name + ":") && sseEvents.get(i).contains(contains)) return i;
         }
         return -1;
+    }
+
+    /** 真收件箱：卡没点、另说了别的，挂起的调用从库里清掉；历史里的旧编号再答一次也不执行（dev-board#2588）。 */
+    @Test
+    void anotherMessageDropsTheStoredCardAndItsIdIsWorthNothingAfterwards() {
+        when(tools.requiresConfirmation("move_to_trash")).thenReturn(true);
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(tool("move_to_trash", "t1"))));
+        AgentInboxItem first = inbox.submit(request("delete it", "drop-1", "steer"), 7L);
+        orchestrator.acceptInboxSubmission(first.getId());
+        String stored = rows.get(first.getId()).getRequestJson();
+        assertTrue(stored.contains("_pendingCallQuestionId"), stored);
+        String id = cn.hutool.json.JSONUtil.parseObj(stored).getStr("_pendingCallQuestionId");
+
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from("ok")));
+        orchestrator.acceptInboxSubmission(inbox.submit(request("something else", "drop-2", "steer"), 7L).getId());
+        assertFalse(rows.get(first.getId()).getRequestJson().contains("_pendingCall"));
+        verify(messageService).saveMessage("42", 7L, CONV, "ASSISTANT", "已取消「move_to_trash」，没有执行。");
+
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from("ok")));
+        orchestrator.acceptInboxSubmission(inbox.submit(request("<ask_user_answer id=\"" + id
+                + "\">\nQuestion: q\nSelected:\n- 执行\n</ask_user_answer>", "drop-3", "steer"), 7L).getId());
+        verify(tools, never()).execute(eq("move_to_trash"), any(), any());
+    }
+
+    @Test
+    void cancellingAProjectsRunsStopsOnlyThatProjects() throws Exception {
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        when(tools.execute(eq("read"), any(), any())).thenAnswer(inv -> {
+            entered.countDown();
+            await(release);
+            return new ToolRegistry.ToolResult("read-result", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(List.of(tool("read", "r1"))),
+                AiMessage.from("should not be reached")));
+        AgentInboxItem item = inbox.submit(request("first", "project-run", "steer"), 7L);
+        Thread run = new Thread(() -> orchestrator.acceptInboxSubmission(item.getId()));
+        run.start();
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+        orchestrator.cancelProjectRuns(43L);
+        orchestrator.cancelProjectRuns(null);
+        assertFalse(orchestrator.isCancelled(CONV));
+        orchestrator.cancelProjectRuns(42L);
+        assertTrue(orchestrator.isCancelled(CONV));
+        release.countDown();
+        run.join(5000);
+        assertFalse(run.isAlive());
+        assertEquals(1, modelRequests.size(), "nothing more is paid for");
     }
 }

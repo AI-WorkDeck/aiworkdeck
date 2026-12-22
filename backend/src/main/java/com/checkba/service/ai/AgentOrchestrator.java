@@ -1007,6 +1007,14 @@ public class AgentOrchestrator {
         return true;
     }
 
+    /** 停掉这个项目里正在跑的每一轮（dev-board#2588：助理被删，它的工作区里不该再有计费的回答）。 */
+    public void cancelProjectRuns(Long projectId) {
+        for (RunGuard guard : java.util.List.copyOf(activeRuns.values())) {
+            if (projectId != null && guard.originalRequest != null
+                    && projectId.equals(guard.originalRequest.getProjectId())) setCancelled(guard.conversationId);
+        }
+    }
+
     /**
      * 发起一次流式生成，并交回「怎么掐断它」——不可取消的通道交回 null。
      *
@@ -1142,10 +1150,32 @@ public class AgentOrchestrator {
     private final java.util.concurrent.ConcurrentHashMap<String, String> assignmentFailureKeys =
             new java.util.concurrent.ConcurrentHashMap<>();
 
+    /**
+     * 助理对话最近一轮为什么没成（dev-board#2588）：同一套键，手机据此说「额度用完」「未登录」。
+     * 读了不删，下一轮开始时清掉；进程重启后没有，只剩落库的那句提示。
+     */
+    private final Map<String, String> assistantFailureKeys = java.util.Collections.synchronizedMap(
+            new java.util.LinkedHashMap<>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
+                    return size() > MAX_ASSISTANT_FAILURES;
+                }
+            });
+    /** 超出时淘汰最久没被看过的；丢了只是手机上少一个原因分类，落库的那句提示还在。 */
+    static final int MAX_ASSISTANT_FAILURES = 1_000;
+
     private void noteAssignmentFailure(RunGuard guard, String noticeKey) {
-        if (guard != null && guard.assignmentRun && guard.conversationId != null && noticeKey != null) {
+        if (guard == null || guard.conversationId == null || noticeKey == null) return;
+        if (guard.assignmentRun) {
             assignmentFailureKeys.put(guard.conversationId, noticeKey);
+        } else if (guard.assistantChat && isCurrentRun(guard)) {
+            assistantFailureKeys.put(guard.conversationId, noticeKey);
         }
+    }
+
+    /** 助理对话最近一轮失败的提示键；没有失败、或进程重启过，为 null。 */
+    public String assistantFailureKey(String conversationId) {
+        return conversationId == null ? null : assistantFailureKeys.get(conversationId);
     }
 
     /**
@@ -1397,7 +1427,7 @@ public class AgentOrchestrator {
         return assignmentAccountKey(e);
     }
 
-    static String assignmentAccountKey(com.checkba.service.account.AccountException e) {
+    public static String assignmentAccountKey(com.checkba.service.account.AccountException e) {
         if (e == null) return "account";
         if ("no_credits".equals(e.getReason())) return AiFailureNotices.QUOTA_EXHAUSTED;
         if (PlatformModelCatalog.MODEL_UNAVAILABLE_REASON.equals(e.getReason())) return ASSIGNMENT_MODEL_GONE;
@@ -1976,6 +2006,26 @@ public class AgentOrchestrator {
             return null;
         }
         return guard.trace.recoveryPayload(snapshot);
+    }
+
+    /** 一步正在执行的工具：过程卡上的显示名，与参数里的文件 ID（没有为 null）。 */
+    public record RunningStep(String tool, String displayName, Long fileId) {}
+
+    private static final java.util.regex.Pattern OPEN_STEP = java.util.regex.Pattern.compile(
+            "(?s)^<process name=\"([^\"]*)\"><tool_code>(\\w+)\\((.*)");
+    private static final java.util.regex.Pattern STEP_FILE_ID = java.util.regex.Pattern.compile("\"fileId\"\\s*:\\s*\"?(\\d{1,18})\\b");
+
+    /** 这个会话此刻在执行哪一步（手机轮询用，dev-board#2588）；没在跑、或不在执行工具时为 null。 */
+    public RunningStep runningStep(String conversationId) {
+        RunGuard guard = conversationId == null ? null : activeRuns.get(conversationId);
+        return stepOf(guard == null ? null : guard.trace.openStep());
+    }
+
+    static RunningStep stepOf(String open) {
+        var step = OPEN_STEP.matcher(open == null ? "" : open);
+        if (!step.find()) return null;
+        var file = STEP_FILE_ID.matcher(step.group(3));
+        return new RunningStep(step.group(2), step.group(1), file.find() ? Long.valueOf(file.group(1)) : null);
     }
 
     /** 当前段已累计的思考字符数（只用于日志）。 */
@@ -3146,6 +3196,7 @@ public class AgentOrchestrator {
         var policy = this.assistantChatPolicy;
         guard.assistantChat = policy != null && policy.isAssistantWorkspace(projectId);
         if (!guard.assistantChat) return;
+        assistantFailureKeys.remove(guard.conversationId);
         if (clientCapabilities != null) clientCapabilities.record(guard.conversationId, "none");
         request.setActiveContext(null);
         guard.activeFileId = null;
@@ -3340,7 +3391,7 @@ public class AgentOrchestrator {
             // returns to the explicit interruption path, never replays this checkpoint twice.
             synchronized (restartAdmission) {
                 if (restartAttempts.containsKey(userId)) { skillRouter.clearRun(guard.runId); return false; }
-                inboxService.consumeRestartCheckpoint(row.getId());
+                inboxService.resumeRestartCheckpoint(row.getId());
                 parkedRestarts.remove(conversationId);
                 activeRuns.put(conversationId, guard);
             }
@@ -3727,6 +3778,13 @@ public class AgentOrchestrator {
             // 回答追加到同一行；本轮的提示词换成固定的续写指令（含已执行的写操作清单）。
             if (request.isContinueTurn()) {
                 request.setMessage(prepareContinuation(guard, projectId, userId, conversationId));
+            }
+            // 上一张确认卡没点、另说了别的：等同取消（dev-board#2588）。回执排在这条用户消息前面，与点「取消」落的是同一句
+            String abandoned = abandonPendingCall(conversationId, projectId, userId, request.getMessage(), guard.runId);
+            if (abandoned != null && !request.isContinueTurn()) {
+                messageService.saveMessage(projectId, userId, conversationId, "ASSISTANT", abandoned);
+                // 开着的对话里马上看得到。不走 sendTextDelta：回执已单独落库，不能再混进这一轮的回答与回放
+                sendRunEvent(guard, "text_delta", jsonContentEnvelope(abandoned + "\n\n"));
             }
             Long userMessageId = request.isContinueTurn() ? null : messageService.saveMessage(
                 projectId, userId, conversationId, "USER", request.getMessage(), request.getDisplayText(),
@@ -7484,23 +7542,27 @@ public class AgentOrchestrator {
         if (fields != null) editorBridgeService.sendOcrConsentRequiredAction(conversationId, fields);
     }
 
+    /** 等组件 / 等识别方式时写在回答末尾的话（中、英）：只能在电脑上选，手机端据此换成「请在电脑上确认」。 */
+    static final String[][] COMPONENT_NOTICES = {
+            {"\n\n> 有图片或扫描件需要云端识别，已在对话里列出，请选择允许本次、始终允许或跳过。选择后会继续原任务。",
+                    "\n\n> Some images or scans need cloud OCR; they are listed in the chat. Choose allow once, always allow, or skip. "
+                            + "The original task continues after your choice."},
+            {"\n\n> 已显示扫描件识别方式，请选择云端识别或本地处理。确认后会继续原任务。",
+                    "\n\n> Choose cloud OCR or local processing in the displayed options. The original task will continue after your choice."},
+            {"\n\n> 这一步需要先安装本机组件，已在界面上请你确认下载。装好后会自动继续这一步。",
+                    "\n\n> This step needs a local component first; you have been asked to confirm the download. "
+                            + "It will continue automatically once the component is installed."}};
+
     private void stopForComponent(RunGuard guard, String projectId, Long userId, String persistedPrefix) {
         if (editorBridgeService.consumeOcrConsentWait(guard.conversationId)) {
             editorBridgeService.consumeOcrRouteWait(guard.conversationId);
-            stopForComponentWith(guard, projectId, userId, persistedPrefix, LangText.of(
-                    "\n\n> 有图片或扫描件需要云端识别，已在对话里列出，请选择允许本次、始终允许或跳过。选择后会继续原任务。",
-                    "\n\n> Some images or scans need cloud OCR; they are listed in the chat. Choose allow once, always allow, or skip. "
-                            + "The original task continues after your choice."));
+            stopForComponentWith(guard, projectId, userId, persistedPrefix,
+                    LangText.of(COMPONENT_NOTICES[0][0], COMPONENT_NOTICES[0][1]));
             return;
         }
         boolean ocrChoice = editorBridgeService.consumeOcrRouteWait(guard.conversationId);
-        String notice = ocrChoice ? LangText.of(
-                "\n\n> 已显示扫描件识别方式，请选择云端识别或本地处理。确认后会继续原任务。",
-                "\n\n> Choose cloud OCR or local processing in the displayed options. The original task will continue after your choice.") : LangText.of(
-                "\n\n> 这一步需要先安装本机组件，已在界面上请你确认下载。装好后会自动继续这一步。",
-                "\n\n> This step needs a local component first; you have been asked to confirm the download. "
-                        + "It will continue automatically once the component is installed.");
-        stopForComponentWith(guard, projectId, userId, persistedPrefix, notice);
+        String[] notice = COMPONENT_NOTICES[ocrChoice ? 1 : 2];
+        stopForComponentWith(guard, projectId, userId, persistedPrefix, LangText.of(notice[0], notice[1]));
     }
 
     private void stopForComponentWith(RunGuard guard, String projectId, Long userId, String persistedPrefix, String notice) {
@@ -7695,6 +7757,31 @@ public class AgentOrchestrator {
                 "这是以后反复要做的事，不存为记忆；请改为设置交办（确认卡会弹出）。",
                 "This is something to do again and again from now on, so it is not saved as a memory; "
                         + "set it up as a standing instruction instead (a confirmation card will appear).");
+    }
+
+    /** 清掉这条消息没有回答的待确认调用；刚才那张卡被放弃时返回给律师看的一句回执，否则 null。 */
+    private String abandonPendingCall(String conversationId, String projectId, Long userId, String message, String runId) {
+        AgentInboxService.PendingCall abandoned = null;
+        if (inboxService != null) {
+            abandoned = inboxService.abandonPendingCalls(conversationId, Long.parseLong(projectId), userId, message, runId);
+        } else {
+            for (String key : java.util.List.copyOf(memoryPendingCalls.keySet())) {
+                if (!key.startsWith(conversationId + "|") || AskUserQuestion.isAnswerMessage(message)
+                        && message.contains("id=\"" + key.substring(conversationId.length() + 1) + "\"")) continue;
+                abandoned = memoryPendingCalls.remove(key);
+            }
+        }
+        if (abandoned == null) return null;
+        if (com.checkba.service.assignment.AssignmentConfirmation.TOOL.equals(abandoned.tool())) {
+            return com.checkba.service.ai.tools.AssignmentTools.cancellationSentence();
+        }
+        String name = displayNameOf(abandoned.tool());
+        return LangText.of("已取消「" + name + "」，没有执行。", "Cancelled \"" + name + "\"; it was not run.");
+    }
+
+    private String displayNameOf(String toolName) {
+        String name = toolRegistry.resolve(toolName).map(ToolRegistry.RegisteredTool::displayName).orElse(toolName);
+        return name == null || name.equals("工具执行") || name.equals("Tool execution") ? toolName : name;
     }
 
     /** 本轮用户消息若是对确认卡的回答，取走挂起的调用；不是（或已被取走）返回 null。 */

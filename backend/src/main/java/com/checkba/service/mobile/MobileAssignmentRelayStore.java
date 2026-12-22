@@ -9,6 +9,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -26,7 +27,7 @@ import java.util.function.LongSupplier;
  *
  * <p>严格内存暂存：不落库、不落盘、不写正文日志；每条请求在完成、取消或超时（默认 30 秒）后
  * 立即从内存移除。按单用户上限（{@link #MAX_PENDING_PER_USER}）与全局上限
- * （{@link #MAX_PENDING_GLOBAL}）硬限流，并按 {@code (userId, deviceId)} 分桶索引，
+ * （{@link #MAX_PENDING_GLOBAL}）硬限流（超出回可重试的 {@code RELAY_BUSY}），并按 {@code (userId, deviceId)} 分桶索引，
  * 避免跨租户全表扫描与内存无界增长。
  */
 @Service
@@ -34,8 +35,13 @@ import java.util.function.LongSupplier;
 public class MobileAssignmentRelayStore {
 
     public static final long TTL_MS = 30_000;
-    public static final int MAX_PENDING_PER_USER = 16;
+    public static final int MAX_PENDING_PER_USER = 4;
     public static final int MAX_PENDING_GLOBAL = 2048;
+    static final int MAX_KNOWN_DEVICES = 10_000;
+    /** 桌面取件时报的「认识助理动作」：on / off（本机关了开关）；旧版本不报。 */
+    static final String ASSISTANTS_ON = "on";
+    static final String ASSISTANTS_OFF = "off";
+    private static final String STOP = "CHAT_STOP";
 
     public enum Outcome { OK, STALE, FORBIDDEN }
 
@@ -81,6 +87,13 @@ public class MobileAssignmentRelayStore {
     private final Map<Long, Set<String>> byUser = new ConcurrentHashMap<>();
     private final Map<String, Set<String>> byUserDevice = new ConcurrentHashMap<>();
     private final AtomicLong seq = new AtomicLong();
+    /** 来取过件的设备 → 它报的助理能力（没报为空串）；超出上限淘汰最久没来的。 */
+    private final Map<String, String> polledDevices = Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
+            return size() > MAX_KNOWN_DEVICES;
+        }
+    });
 
     public MobileAssignmentRelayStore() {
         this(System::currentTimeMillis, MAX_PENDING_PER_USER, MAX_PENDING_GLOBAL);
@@ -102,21 +115,14 @@ public class MobileAssignmentRelayStore {
         }
         Request r;
         synchronized (indexLock) {
-            Set<String> existingUserIds = byUser.get(userId);
-            if (requests.size() >= maxPendingGlobal
-                    || (existingUserIds != null && existingUserIds.size() >= maxPendingPerUser)) {
+            if (requests.size() >= maxPendingGlobal || waitingLocked(userId, action) >= maxPendingPerUser) {
                 sweepLocked();
-                existingUserIds = byUser.get(userId);
             }
-            if (existingUserIds != null && existingUserIds.size() >= maxPendingPerUser) {
-                throw new IllegalArgumentException(LangText.of(
-                        "当前请求过多，请稍后再试。",
-                        "Too many pending requests. Please try again in a moment."));
+            if (waitingLocked(userId, action) >= maxPendingPerUser) {
+                throw MobileAssistantRelayException.relayBusy();
             }
             if (requests.size() >= maxPendingGlobal) {
-                throw new IllegalArgumentException(LangText.of(
-                        "服务繁忙，请稍后再试。",
-                        "Service is busy. Please try again in a moment."));
+                throw MobileAssistantRelayException.relayBusy();
             }
             r = new Request(UUID.randomUUID().toString(), userId, deviceId, action, params,
                     clock.getAsLong(), seq.incrementAndGet());
@@ -128,9 +134,26 @@ public class MobileAssignmentRelayStore {
         return new Pending(r.id, r.future);
     }
 
-    /** 仅扫描该 (userId, deviceId) 桶内的待取请求，避免跨租户 O(N) 扫描。 */
+    /** 这个用户同类的等待数。「停止」单独计数：别的请求占满名额时，也要停得下正在花钱的回答。 */
+    private long waitingLocked(Long userId, String action) {
+        boolean stop = STOP.equals(action);
+        return byUser.getOrDefault(userId, Set.of()).stream().map(requests::get)
+                .filter(r -> r != null && STOP.equals(r.action) == stop).count();
+    }
+
     public List<Map<String, Object>> take(Long userId, String deviceId) {
+        return take(userId, deviceId, null);
+    }
+
+    /**
+     * 仅扫描该 (userId, deviceId) 桶内的待取请求，避免跨租户 O(N) 扫描。
+     *
+     * @param assistants 桌面报的助理能力（{@link #ASSISTANTS_ON} / {@link #ASSISTANTS_OFF}；旧版本为 null）。
+     *                   不是 on 的，助理动作不发给它、当场回绝，手机不用等满超时。
+     */
+    public List<Map<String, Object>> take(Long userId, String deviceId, String assistants) {
         if (userId == null || deviceId == null) return List.of();
+        polledDevices.put(deviceKey(userId, deviceId), assistants == null ? "" : assistants);
         Set<String> bucket = byUserDevice.get(deviceKey(userId, deviceId));
         if (bucket == null || bucket.isEmpty()) return List.of();
         List<Request> mine = new ArrayList<>();
@@ -144,6 +167,11 @@ public class MobileAssignmentRelayStore {
         mine.sort(Comparator.comparingLong(r -> r.seq));
         List<Map<String, Object>> out = new ArrayList<>();
         for (Request r : mine) {
+            if (DesktopAssistantRelayService.ACTIONS.contains(r.action) && !ASSISTANTS_ON.equals(assistants)) {
+                complete(userId, deviceId, r.id, Map.of("ok", false, "code", ASSISTANTS_OFF.equals(assistants)
+                        ? MobileAssistantRelayException.ASSISTANTS_DISABLED : MobileAssistantRelayException.UNKNOWN_ACTION));
+                continue;
+            }
             if (r.dispatched.compareAndSet(false, true)) {
                 out.add(r.toWire());
             }
@@ -151,14 +179,27 @@ public class MobileAssignmentRelayStore {
         return out;
     }
 
+    /** 旧版本桌面回传时不报设备（见 {@link #owner}）。 */
     public Outcome complete(Long userId, String id, Map<String, Object> result) {
-        if (id == null) return Outcome.STALE;
+        return complete(userId, null, id, result);
+    }
+
+    /** 这个人、这台设备能不能回这条请求；云端读正文之前先问这个。 */
+    public Outcome owner(Long userId, String deviceId, String id) {
+        Request r = id == null ? null : requests.get(id);
+        if (r == null) return Outcome.STALE;
+        // 请求派给哪台就只收哪台的结果。0.97 及更早的桌面回传不带设备：只会处理收件箱动作，照收
+        boolean sameDevice = deviceId == null || deviceId.isBlank()
+                ? !DesktopAssistantRelayService.ACTIONS.contains(r.action) : deviceId.equals(r.deviceId);
+        return userId != null && userId.equals(r.userId) && sameDevice ? Outcome.OK : Outcome.FORBIDDEN;
+    }
+
+    public Outcome complete(Long userId, String deviceId, String id, Map<String, Object> result) {
         Request removed;
         synchronized (indexLock) {
-            Request r = requests.get(id);
-            if (r == null) return Outcome.STALE;
-            if (userId == null || !userId.equals(r.userId)) return Outcome.FORBIDDEN;
-            removed = removeLocked(r);
+            Outcome owner = owner(userId, deviceId, id);
+            if (owner != Outcome.OK) return owner;
+            removed = removeLocked(requests.get(id));
         }
         if (removed == null) return Outcome.STALE;
         if (expired(removed)) {
@@ -236,6 +277,12 @@ public class MobileAssignmentRelayStore {
     int activeCountForUser(Long userId) {
         Set<String> set = userId == null ? null : byUser.get(userId);
         return set == null ? 0 : set.size();
+    }
+
+    /** 这台设备上的版本认识助理（开没开开关都算）。 */
+    boolean knowsAssistants(Long userId, String deviceId) {
+        String reported = polledDevices.get(deviceKey(userId, deviceId));
+        return reported != null && !reported.isEmpty();
     }
 
     private static String deviceKey(Long userId, String deviceId) {

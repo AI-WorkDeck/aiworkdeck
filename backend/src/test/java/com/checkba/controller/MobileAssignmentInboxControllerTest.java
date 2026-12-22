@@ -30,6 +30,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 import org.springframework.http.ResponseEntity;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.async.DeferredResult;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -218,13 +220,13 @@ class MobileAssignmentInboxControllerTest {
         assertThrows(UnauthorizedException.class, () -> localController.entry(101L, null, null));
         assertThrows(UnauthorizedException.class, () -> localController.decide(101L, Map.of("decision", "ACCEPTED"), null));
         assertThrows(UnauthorizedException.class, () -> localController.takeRelayRequests("dev-1", null));
-        assertThrows(UnauthorizedException.class, () -> localController.relayResult("req-1", Map.of("ok", true), null));
+        assertThrows(UnauthorizedException.class, () -> relayResult(localController, "req-1", Map.of("ok", true), null));
     }
 
     @Test
     @SuppressWarnings("unchecked")
     void ownerListsFiltersAndReadsDetailWithAllRequiredFields() {
-        Map<String, Object> pendingData = (Map<String, Object>) localController.listInbox(null, "pending", null, null, "owner").get("data");
+        Map<String, Object> pendingData = (Map<String, Object>) body(localController.listInbox(null, "pending", null, null, "owner")).get("data");
         assertEquals(Boolean.TRUE, pendingData.get("desktopOnline"));
         assertEquals("ONLINE", pendingData.get("desktopStatus"));
         assertEquals(2L, pendingData.get("pendingCount"));
@@ -237,19 +239,19 @@ class MobileAssignmentInboxControllerTest {
         assertEquals("仅依据本次收到的 PDF 文本整理，未核对主合同附件二。", pendingEntries.get(0).get("remarks"));
 
         // 按项目筛选
-        Map<String, Object> project7Data = (Map<String, Object>) localController.listInbox(7L, "pending", null, null, "owner").get("data");
+        Map<String, Object> project7Data = (Map<String, Object>) body(localController.listInbox(7L, "pending", null, null, "owner")).get("data");
         List<Map<String, Object>> p7Entries = (List<Map<String, Object>>) project7Data.get("entries");
         assertEquals(1, p7Entries.size());
         assertEquals(101L, p7Entries.get(0).get("id"));
 
         // 按已处理筛选
-        Map<String, Object> handledData = (Map<String, Object>) localController.listInbox(null, "handled", null, null, "owner").get("data");
+        Map<String, Object> handledData = (Map<String, Object>) body(localController.listInbox(null, "handled", null, null, "owner")).get("data");
         List<Map<String, Object>> handledEntries = (List<Map<String, Object>>) handledData.get("entries");
         assertEquals(1, handledEntries.size());
         assertEquals(102L, handledEntries.get(0).get("id"));
 
         // 单条详情
-        Map<String, Object> detailData = (Map<String, Object>) localController.entry(101L, null, "owner").get("data");
+        Map<String, Object> detailData = (Map<String, Object>) body(localController.entry(101L, null, "owner")).get("data");
         Map<String, Object> entry = (Map<String, Object>) detailData.get("entry");
         assertEquals("补充协议摘要与风险清单", entry.get("title"));
         assertEquals("已通读对方发来的补充协议，整理核心条款变化与 3 项付款风险。", entry.get("did"));
@@ -278,7 +280,7 @@ class MobileAssignmentInboxControllerTest {
         when(runs.findById(201L)).thenReturn(Optional.of(clientOwnedRun));
         when(runs.findByUserIdAndStatusInOrderByFinishedAtDesc(eq(CLIENT), any())).thenReturn(List.of(clientOwnedRun));
         @SuppressWarnings("unchecked")
-        Map<String, Object> clientList = (Map<String, Object>) localController.listInbox(null, "all", null, null, "client").get("data");
+        Map<String, Object> clientList = (Map<String, Object>) body(localController.listInbox(null, "all", null, null, "client")).get("data");
         assertEquals(0L, clientList.get("pendingCount"));
         assertTrue(((List<?>) clientList.get("entries")).isEmpty());
         assertThrows(IllegalArgumentException.class, () -> localController.entry(201L, null, "client"));
@@ -296,21 +298,21 @@ class MobileAssignmentInboxControllerTest {
     @SuppressWarnings("unchecked")
     void acceptIsTerminalImmutableWhileIgnoreCanBeUndone() {
         // 忽略与撤销忽略
-        Map<String, Object> ignored = (Map<String, Object>) localController.decide(101L, Map.of("decision", "IGNORED"), "owner").get("data");
+        Map<String, Object> ignored = (Map<String, Object>) body(localController.decide(101L, Map.of("decision", "IGNORED"), "owner")).get("data");
         assertEquals("IGNORED", ((Map<String, Object>) ignored.get("entry")).get("decision"));
         assertEquals(1L, ignored.get("pendingCount"));
 
-        Map<String, Object> undone = (Map<String, Object>) localController.decide(101L, Map.of("decision", "PENDING"), "owner").get("data");
+        Map<String, Object> undone = (Map<String, Object>) body(localController.decide(101L, Map.of("decision", "PENDING"), "owner")).get("data");
         assertEquals("PENDING", ((Map<String, Object>) undone.get("entry")).get("decision"));
         assertEquals(2L, undone.get("pendingCount"));
 
         // 接受后变终态，且 pendingCount 立即下降
-        Map<String, Object> accepted = (Map<String, Object>) localController.decide(101L, Map.of("decision", "ACCEPTED"), "owner").get("data");
+        Map<String, Object> accepted = (Map<String, Object>) body(localController.decide(101L, Map.of("decision", "ACCEPTED"), "owner")).get("data");
         assertEquals("ACCEPTED", ((Map<String, Object>) accepted.get("entry")).get("decision"));
         assertEquals(1L, accepted.get("pendingCount"));
 
         // 重复 ACCEPTED 保持幂等
-        Map<String, Object> acceptedAgain = (Map<String, Object>) localController.decide(101L, Map.of("decision", "ACCEPTED"), "owner").get("data");
+        Map<String, Object> acceptedAgain = (Map<String, Object>) body(localController.decide(101L, Map.of("decision", "ACCEPTED"), "owner")).get("data");
         assertEquals("ACCEPTED", ((Map<String, Object>) acceptedAgain.get("entry")).get("decision"));
 
         // 终态 ACCEPTED 拒绝任何回退/改写
@@ -332,11 +334,11 @@ class MobileAssignmentInboxControllerTest {
         // 1. 从未连过桌面端 → NO_DESKTOP，pendingCount 必须为 null（绝不能伪报 0）
         when(deviceStates.findByUserId(OWNER)).thenReturn(List.of());
         when(projectDirs.findByUserIdOrderByUpdatedAtDesc(OWNER)).thenReturn(List.of());
-        Map<String, Object> noDesktop = (Map<String, Object>) cloudController.listInbox(null, "pending", null, null, "owner").get("data");
+        Map<String, Object> noDesktop = (Map<String, Object>) body(cloudController.listInbox(null, "pending", null, null, "owner")).get("data");
         assertEquals(Boolean.FALSE, noDesktop.get("desktopOnline"));
         assertEquals("NO_DESKTOP", noDesktop.get("desktopStatus"));
         assertNull(noDesktop.get("pendingCount"));
-        assertThrows(IllegalArgumentException.class, () -> cloudController.decide(101L, Map.of("decision", "ACCEPTED"), "owner"));
+        assertUndecided("NO_DESKTOP", cloudController);
 
         // 2. 桌面端已知但离线 → OFFLINE，带 lastSeenAt，pendingCount 为 null
         MobileDeviceState state = new MobileDeviceState();
@@ -345,18 +347,18 @@ class MobileAssignmentInboxControllerTest {
         state.setDeviceName("韩律师的 MacBook Pro");
         state.setLastSeenAt(LocalDateTime.of(2026, 12, 20, 8, 45));
         when(deviceStates.findByUserId(OWNER)).thenReturn(List.of(state));
-        Map<String, Object> offline = (Map<String, Object>) cloudController.listInbox(null, "pending", null, null, "owner").get("data");
+        Map<String, Object> offline = (Map<String, Object>) body(cloudController.listInbox(null, "pending", null, null, "owner")).get("data");
         assertEquals(Boolean.FALSE, offline.get("desktopOnline"));
         assertEquals("OFFLINE", offline.get("desktopStatus"));
         assertEquals("macbook-1", offline.get("deviceId"));
         assertEquals("韩律师的 MacBook Pro", offline.get("deviceName"));
         assertNotNull(offline.get("lastSeenAt"));
         assertNull(offline.get("pendingCount"));
-        assertThrows(IllegalArgumentException.class, () -> cloudController.decide(101L, Map.of("decision", "ACCEPTED"), "owner"));
+        assertUndecided("OFFLINE", cloudController);
 
         // 3. 桌面端在线但未及时回应（或 desktop 端显式关闭中转开关）→ TIMEOUT，pendingCount 为 null，且超时请求立即摘除（0 秒残留）
         stream.connect(OWNER, "macbook-1");
-        Map<String, Object> timedOut = (Map<String, Object>) cloudController.listInbox(null, "pending", null, null, "owner").get("data");
+        Map<String, Object> timedOut = (Map<String, Object>) body(cloudController.listInbox(null, "pending", null, null, "owner")).get("data");
         assertEquals(Boolean.FALSE, timedOut.get("desktopOnline"));
         assertEquals("TIMEOUT", timedOut.get("desktopStatus"));
         assertNull(timedOut.get("pendingCount"));
@@ -364,9 +366,36 @@ class MobileAssignmentInboxControllerTest {
         assertTrue(((List<?>) cloudController.takeRelayRequests("macbook-1", "owner").get("requests")).isEmpty());
 
         // DECIDE 超时同样立即取消，绝不残留写请求
-        assertThrows(IllegalArgumentException.class,
-                () -> cloudController.decide(101L, Map.of("decision", "ACCEPTED"), "owner"));
+        assertUndecided("TIMEOUT", cloudController);
         assertTrue(((List<?>) cloudController.takeRelayRequests("macbook-1", "owner").get("requests")).isEmpty());
+    }
+
+    /** 等手机这次请求的回包；等待期间不占线程，结果可能晚一点才到。 */
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> body(DeferredResult<Map<String, Object>> reply) {
+        long until = System.currentTimeMillis() + 5_000;
+        while (!reply.hasResult() && System.currentTimeMillis() < until) Thread.onSpinWait();
+        if (reply.getResult() instanceof RuntimeException failed) throw failed;
+        return (Map<String, Object>) reply.getResult();
+    }
+
+    private static ResponseEntity<Map<String, Object>> relayResult(MobileAssignmentInboxController controller, String id,
+                                                                   Map<String, Object> result, String session) throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setContent(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsBytes(result));
+        return controller.relayResult(id, null, session, request);
+    }
+
+    /** 决定没有送到：与列表同一个在线状态外壳，entry 为空，不冒充成功（dev-board#2588）。 */
+    @SuppressWarnings("unchecked")
+    private static void assertUndecided(String status, MobileAssignmentInboxController controller) {
+        Map<String, Object> body = body(controller.decide(101L, Map.of("decision", "ACCEPTED"), "owner"));
+        Map<String, Object> data = (Map<String, Object>) body.get("data");
+        assertEquals(0, body.get("code"));
+        assertEquals(status, data.get("desktopStatus"));
+        assertEquals(Boolean.FALSE, data.get("desktopOnline"));
+        assertTrue(data.containsKey("entry") && data.get("entry") == null);
+        assertTrue(data.containsKey("pendingCount") && data.get("pendingCount") == null);
     }
 
     @Test
@@ -397,7 +426,7 @@ class MobileAssignmentInboxControllerTest {
         nullDecision.setQueuedAt(LocalDateTime.of(2026, 12, 20, 9, 21));
         nullDecision.setFinishedAt(LocalDateTime.of(2026, 12, 20, 9, 22));
         when(runs.findById(302L)).thenReturn(Optional.of(nullDecision));
-        Map<String, Object> detail = (Map<String, Object>) localController.entry(302L, null, "owner").get("data");
+        Map<String, Object> detail = (Map<String, Object>) body(localController.entry(302L, null, "owner")).get("data");
         assertEquals(AssistantAssignmentRun.PENDING, ((Map<String, Object>) detail.get("entry")).get("decision"));
 
         // N-4：超长 deviceId（> 64 字符）在 list/entry/decide 一致拒绝
@@ -429,9 +458,8 @@ class MobileAssignmentInboxControllerTest {
         when(deviceStates.findByUserId(OWNER)).thenReturn(List.of(state));
         stream.connect(OWNER, "macbook-live");
 
-        // 在线列表往返 + 跨用户劫持防护（Mockito mockStatic 仅对当前线程生效，后台线程直接调 service，主线程走 controller）
-        CompletableFuture<Map<String, Object>> mobileCall = CompletableFuture.supplyAsync(
-                () -> cloudService.listInbox(OWNER, null, "pending", null, null));
+        // 在线列表往返 + 跨用户劫持防护
+        CompletableFuture<Map<String, Object>> mobileCall = cloudService.listInbox(OWNER, null, "pending", null, null);
 
         List<Map<String, Object>> taken = List.of();
         long deadline = System.currentTimeMillis() + 2_000L;
@@ -443,23 +471,23 @@ class MobileAssignmentInboxControllerTest {
         String reqId = (String) taken.get(0).get("id");
 
         // 另一用户试图伪造回传 → 403，且原请求保留
-        ResponseEntity<Map<String, Object>> hijacked = cloudController.relayResult(reqId, Map.of("ok", true, "data", Map.of()), "other");
+        ResponseEntity<Map<String, Object>> hijacked = relayResult(cloudController, reqId, Map.of("ok", true, "data", Map.of()), "other");
         assertEquals(403, hijacked.getStatusCode().value());
 
         // 属主桌面端正常处理并回传
         Map<String, Object> desktopResult = desktopHandler.handle(taken.get(0));
-        ResponseEntity<Map<String, Object>> delivered = cloudController.relayResult(reqId, desktopResult, "owner");
+        ResponseEntity<Map<String, Object>> delivered = relayResult(cloudController, reqId, desktopResult, "owner");
         assertEquals(200, delivered.getStatusCode().value());
 
         Map<String, Object> data = mobileCall.get(3, TimeUnit.SECONDS);
         assertEquals(Boolean.TRUE, data.get("desktopOnline"));
         assertEquals("ONLINE", data.get("desktopStatus"));
         assertEquals("macbook-live", data.get("deviceId"));
-        assertEquals(2L, data.get("pendingCount"));
+        assertEquals(2L, ((Number) data.get("pendingCount")).longValue());
         assertEquals(2, ((List<?>) data.get("entries")).size());
 
         // 重复回传应视为 STALE（不报错、不持久化）
-        ResponseEntity<Map<String, Object>> stale = cloudController.relayResult(reqId, desktopResult, "owner");
+        ResponseEntity<Map<String, Object>> stale = relayResult(cloudController, reqId, desktopResult, "owner");
         assertEquals(Boolean.TRUE, stale.getBody().get("stale"));
     }
 }
