@@ -332,7 +332,7 @@ class FeedbackCloudInboxTest {
         InstallIdentityService identity = mock(InstallIdentityService.class);
         when(identity.installId()).thenReturn("install-me");
         new FeedbackUploadService(repo, service, identity, true, FeedbackUploadService.ingestUrlSource(override, sites),
-                (url, ct, bytes) -> { urls.add(url); return ok(); }).flush();
+                (url, ct, bytes) -> { urls.add(url); return ok(); }, true).flush();
         return urls.isEmpty() ? null : urls.get(0);
     }
 

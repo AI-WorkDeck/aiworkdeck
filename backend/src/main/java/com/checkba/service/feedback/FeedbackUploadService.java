@@ -55,6 +55,11 @@ public class FeedbackUploadService {
     private final InstallIdentityService identity;
     /** 每次上传时现取：跟随当前站点（切站后不用重启），dev-board#1905。 */
     private final Supplier<String> uploadUrl;
+    /**
+     * 源码 dev 构建的反馈是否上传。默认不传：dev 构建是开发/自动化环境，传上去只会进生产收件箱当噪声
+     * （dev-board#2587）；联调时显式钉了 {@code feedback.upload.url} 才放行。
+     */
+    private final boolean uploadDevBuilds;
     private final boolean enabled;
     private final Transport transport;
     private final ObjectMapper mapper = new ObjectMapper();
@@ -75,7 +80,8 @@ public class FeedbackUploadService {
                                  @Value("${feedback.upload.enabled:true}") boolean enabled,
                                  @Value("${feedback.upload.url:}") String uploadUrl,
                                  ObjectProvider<SiteProfileService> sites) {
-        this(feedbackRepository, feedbackService, identity, enabled, ingestUrlSource(uploadUrl, sites.getIfAvailable()), null);
+        this(feedbackRepository, feedbackService, identity, enabled, ingestUrlSource(uploadUrl, sites.getIfAvailable()), null,
+                uploadUrl != null && !uploadUrl.isBlank());
     }
 
     /** 测试用：钉死一个地址。 */
@@ -85,7 +91,7 @@ public class FeedbackUploadService {
                           boolean enabled,
                           String uploadUrl,
                           Transport transport) {
-        this(feedbackRepository, feedbackService, identity, enabled, ingestUrlSource(uploadUrl, null), transport);
+        this(feedbackRepository, feedbackService, identity, enabled, ingestUrlSource(uploadUrl, null), transport, true);
     }
 
     FeedbackUploadService(UserFeedbackRepository feedbackRepository,
@@ -93,8 +99,10 @@ public class FeedbackUploadService {
                           InstallIdentityService identity,
                           boolean enabled,
                           Supplier<String> uploadUrl,
-                          Transport transport) {
+                          Transport transport,
+                          boolean uploadDevBuilds) {
         this.feedbackRepository = feedbackRepository;
+        this.uploadDevBuilds = uploadDevBuilds;
         this.feedbackService = feedbackService;
         this.identity = identity;
         this.enabled = enabled;
@@ -164,8 +172,11 @@ public class FeedbackUploadService {
         String url = uploadUrl.get();
         if (url.isEmpty()) return;
         try {
-            List<UserFeedback> pending = feedbackRepository.findByUploadedFalseAndSourceOrderByIdAsc(
-                    UserFeedback.SOURCE_LOCAL, PageRequest.of(0, BATCH));
+            List<UserFeedback> pending = uploadDevBuilds
+                    ? feedbackRepository.findByUploadedFalseAndSourceOrderByIdAsc(
+                            UserFeedback.SOURCE_LOCAL, PageRequest.of(0, BATCH))
+                    : feedbackRepository.findUploadableExcludingDevBuilds(
+                            UserFeedback.SOURCE_LOCAL, PageRequest.of(0, BATCH));
             for (UserFeedback fb : pending) {
                 try {
                     if (upload(fb, url)) feedbackService.markUploaded(fb);

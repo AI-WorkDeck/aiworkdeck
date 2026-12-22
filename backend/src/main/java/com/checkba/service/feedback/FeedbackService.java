@@ -204,6 +204,16 @@ public class FeedbackService {
         // 半成品行一旦落库，后续同 clientRef 的重试会直接命中它、永远没有机会补全附件。
         validateAttachments(safeFiles);
 
+        LocalDateTime now = LocalDateTime.now();
+        // 同一安装 24 小时内换个 clientRef 再交一字不差的同一段话：合并到第一条，不再建行
+        // （dev-board#2587：脚本反复灌同一组句子）。带附件的不合并，截图可能不同。
+        if (!text.isEmpty() && safeFiles.isEmpty()) {
+            var sameText = feedbackRepository.findFirstByInstallIdAndTextAndCreatedAtAfterOrderByIdAsc(
+                    installId, text, now.minusDays(1));
+            if (sameText != null && sameText.isPresent()) return sameText.get();
+        }
+        String noise = ingestNoiseReason(installId, text, req.appVersion(), safeFiles.isEmpty(), now);
+
         UserFeedback fb = new UserFeedback();
         fb.setUserId(null);
         fb.setSource(UserFeedback.SOURCE_CLOUD);
@@ -217,13 +227,46 @@ public class FeedbackService {
         fb.setPlatform(trim(req.platform(), 128));
         fb.setContextJson(req.contextJson());
         fb.setStatus(UserFeedback.STATUS_NEW);
+        if (noise != null) {
+            // 收下但不进待分诊队列：行保留可查，/pending 只取 NEW，分诊不会再被它拉起来
+            fb.setStatus(UserFeedback.STATUS_SKIPPED);
+            fb.setTriageVerdict("NOISE");
+            fb.setTriageJson("{\"verdict\":\"NOISE\",\"confidence\":1.0,\"reason\":\"" + noise + "\",\"auto\":true}");
+            fb.setHandledAt(now);
+        }
         fb.setAttempts(0);
         fb.setUploaded(true);
-        fb.setCreatedAt(LocalDateTime.now());
+        fb.setCreatedAt(now);
         fb = feedbackRepository.save(fb);
 
         storeAttachments(fb.getId(), safeFiles);
         return fb;
+    }
+
+    /** 跨安装同文判定的最短长度：太短的话（「打不开」「崩了」）不同用户真会撞上。 */
+    static final int REPEATED_TEXT_MIN_CHARS = 24;
+
+    /**
+     * 源码 dev 构建（版本号就是字面量 {@code dev}）：开发/自动化环境，不是装了正式版的用户。
+     * 桌面端上传前据此不发；云端收到老 dev 构建的也据此不进分诊队列。
+     */
+    public static boolean isDevBuild(String appVersion) {
+        return appVersion != null && "dev".equalsIgnoreCase(appVersion.trim());
+    }
+
+    /**
+     * 收件时自动判为噪声的原因（dev-board#2587），null 表示正常进分诊队列。
+     * 只给两种情形打标，都不丢行：dev 构建；以及无附件、足够长、且 30 天内别的安装交过一字不差的
+     * 同一段话（每次换新 installId 的脚本灌库）。第一次出现的句子照常进队列，由人判断。
+     */
+    private String ingestNoiseReason(String installId, String text, String appVersion,
+                                     boolean noFiles, LocalDateTime now) {
+        if (isDevBuild(appVersion)) return "dev-build";
+        if (noFiles && text.length() >= REPEATED_TEXT_MIN_CHARS
+                && feedbackRepository.existsByTextAndInstallIdNotAndCreatedAtAfter(text, installId, now.minusDays(30))) {
+            return "repeated-text-across-installs";
+        }
+        return null;
     }
 
     public void markUploaded(UserFeedback fb) {

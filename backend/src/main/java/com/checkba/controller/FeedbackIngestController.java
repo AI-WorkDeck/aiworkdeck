@@ -10,7 +10,9 @@ import com.checkba.service.LangText;
 import com.checkba.service.feedback.FeedbackAiReportService;
 import com.checkba.service.feedback.FeedbackIngestGuard;
 import com.checkba.service.feedback.FeedbackService;
+import com.checkba.util.ClientIp;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -62,7 +64,8 @@ public class FeedbackIngestController {
     @PostMapping(value = "/ingest", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<?> ingest(
             @RequestParam(value = "payload", required = false) String payloadJson,
-            @RequestParam(value = "files", required = false) List<MultipartFile> files) {
+            @RequestParam(value = "files", required = false) List<MultipartFile> files,
+            HttpServletRequest request) {
         Map<String, Object> payload;
         try {
             payload = payloadJson == null || payloadJson.isBlank()
@@ -78,6 +81,8 @@ public class FeedbackIngestController {
         synchronized (guard.lockFor(installId)) {
             try {
                 guard.check(installId, files);
+                // 按来源再压一层：installId 每次换新的脚本绕得过按安装的日配额（dev-board#2587）
+                guard.checkClient(ClientIp.of(request));
             } catch (IllegalStateException e) {
                 // 这台没开收件箱：让上传方看见 404 而不是「被限流」，免得它永远重试
                 return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error(e.getMessage()));
