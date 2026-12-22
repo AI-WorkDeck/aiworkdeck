@@ -299,6 +299,19 @@ class ExtractionRunServiceTest {
     // ------------------------------------------------------------------ tests
 
     @Test
+    @DisplayName("核对文件范围后还原调用方的可读范围（dev-board#2588）")
+    void theCallersReadableProjectsSurviveTheScopeCheck() {
+        java.util.function.LongPredicate readable = id -> id == PROJECT;
+        com.checkba.service.ai.context.ProjectContextHolder.setReadableProjects(readable);
+        try {
+            org.springframework.test.util.ReflectionTestUtils.invokeMethod(service, "projectFilesInScope", PROJECT, USER, List.of());
+            org.junit.jupiter.api.Assertions.assertSame(readable, com.checkba.service.ai.context.ProjectContextHolder.getReadableProjects());
+        } finally {
+            com.checkba.service.ai.context.ProjectContextHolder.clear();
+        }
+    }
+
+    @Test
     @DisplayName("长合同每个窗口都问到（不提前停、没有段数上限）：末尾的控制权变更条款被找到")
     @SuppressWarnings("unchecked")
     void everyWindowIsRead() throws Exception {

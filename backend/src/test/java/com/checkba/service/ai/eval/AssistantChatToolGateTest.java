@@ -122,7 +122,8 @@ class AssistantChatToolGateTest {
         List<String> offered = registry.assistantChatSpecifications("conv").stream().map(ToolSpecification::name).toList();
         assertTrue(java.util.Collections.disjoint(offered, outside), offered.toString());
         // 同样的调用在案件对话里真的会执行，上面不是空断言
-        for (String tool : List.of("mcp_p_read", "user_mcp_a_read")) assertEquals("secret", call(tool, 21), tool);
+        for (String tool : List.of("mcp_p_read", "user_mcp_a_read", "jar_reads_any_matter")) assertEquals("secret", call(tool, 21), tool);
+        assertEquals(1, jar.calls);
         when(tasks.listForUser(any(), any(), any())).thenReturn(List.of(Map.of("title", "举证期限")));
         assertTrue(call("hello_agent_tools_list_tasks", 21).contains("举证期限"));
     }

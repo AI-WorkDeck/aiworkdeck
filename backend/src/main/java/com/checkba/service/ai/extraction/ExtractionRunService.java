@@ -907,6 +907,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         for (ProjectFile f : projectFiles.findAllById(ids)) byId.put(f.getId(), f);
         String prevProject = ProjectContextHolder.getProjectId();
         Long prevUser = ProjectContextHolder.getUserId();
+        java.util.function.LongPredicate prevReadable = ProjectContextHolder.getReadableProjects();
         ProjectContextHolder.setProjectId(String.valueOf(projectId));
         ProjectContextHolder.setUserId(userId);
         try {
@@ -922,6 +923,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             ProjectContextHolder.clear();
             if (prevProject != null) ProjectContextHolder.setProjectId(prevProject);
             if (prevUser != null) ProjectContextHolder.setUserId(prevUser);
+            ProjectContextHolder.setReadableProjects(prevReadable);
         }
         return byId;
     }
