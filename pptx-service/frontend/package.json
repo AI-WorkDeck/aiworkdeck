@@ -73,6 +73,7 @@
     "baseline-browser-mapping": "^2.11.0",
     "brace-expansion": "^2.1.7",
     "browserslist": "^4.28.7",
+    "parse5": "^8.1.1",
     "esbuild": "^0.25.0",
     "fflate": "^0.8.3",
     "flatted": "^3.4.2",
