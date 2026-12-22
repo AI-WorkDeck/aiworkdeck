@@ -14,6 +14,11 @@ public class MobileAssistantRelayException extends RuntimeException {
     public static final String ASSISTANTS_DISABLED = "ASSISTANTS_DISABLED";
     public static final String ASSISTANT_BUSY = "ASSISTANT_BUSY";
     public static final String RATE_LIMITED = "RATE_LIMITED";
+    /** 助理已删除，或不是本人的（两者不区分）。 */
+    public static final String ASSISTANT_GONE = "ASSISTANT_GONE";
+    /** AI 额度用完；电脑上没登录账户。名字同交办的 pausedReason。 */
+    public static final String NO_BALANCE = "NO_BALANCE";
+    public static final String NOT_SIGNED_IN = "NOT_SIGNED_IN";
     /** 只在桌面与云端之间用：云端换成 desktopStatus=UPDATE_REQUIRED。 */
     static final String UNKNOWN_ACTION = "UNKNOWN_ACTION";
 
@@ -40,11 +45,18 @@ public class MobileAssistantRelayException extends RuntimeException {
                 LangText.of("操作太频繁，请稍后再试。", "Too many messages. Please try again in a moment."));
     }
 
-    /** 桌面回的拒绝。认得的码用云端自己的话（跟手机的语言走），其余照转桌面的话、不带 kind。 */
+    static MobileAssistantRelayException gone() {
+        return new MobileAssistantRelayException(ASSISTANT_GONE,
+                LangText.of("这个助理不存在", "This assistant doesn't exist"));
+    }
+
+    /** 桌面回的拒绝。认得的码用云端自己的话（跟手机的语言走）；账户类带 kind、话照转；其余照转、不带 kind。 */
     static MobileAssistantRelayException fromDesktop(String code, String message) {
         if (ASSISTANT_BUSY.equals(code)) return busy();
         if (ASSISTANTS_DISABLED.equals(code)) return disabled();
-        return new MobileAssistantRelayException(null, message);
+        if (ASSISTANT_GONE.equals(code)) return gone();
+        boolean account = NO_BALANCE.equals(code) || NOT_SIGNED_IN.equals(code);
+        return new MobileAssistantRelayException(account ? code : null, message);
     }
 
     public String getKind() {

@@ -17,6 +17,7 @@ import com.checkba.repository.MobileDeviceStateRepository;
 import com.checkba.repository.ProjectRepository;
 import com.checkba.service.LocalIdentityService;
 import com.checkba.service.ProjectAiMessageService;
+import com.checkba.service.account.AccountException;
 import com.checkba.service.ai.AgentRunStateService;
 import com.checkba.service.ai.AskUserQuestion;
 import com.checkba.service.ai.ChatModelFactory;
@@ -181,7 +182,7 @@ class MobileAssistantsOpenApiContractTest {
         runStates.mark(conversation, AgentRunStateService.RunStatus.AWAITING_INPUT, assistant.getHomeProjectId(), user);
 
         when(localIdentity.localUserId()).thenReturn(user);
-        doThrow(new IllegalArgumentException("AI 额度已用完")).when(models).ensurePaidAccess(any());
+        doThrow(new AccountException(AccountException.Kind.CONFLICT, "AI 额度已用完", "no_credits")).when(models).ensurePaidAccess(any());
         String device = "macbook-assistants-" + user;
         MobileDeviceState state = new MobileDeviceState();
         state.setUserId(user);
@@ -218,10 +219,17 @@ class MobileAssistantsOpenApiContractTest {
             assertEquals(2, history.path("messages").size());
             JsonNode refused = call(body(base + "/chat", SEND), sid);
             assertEquals("AI 额度已用完", refused.path("message").asText());
+            assertEquals("NO_BALANCE", refused.path("kind").asText());
+            assertTrue(history.path("failure").isNull() && history.has("failure"));
+            assertEquals("ASSISTANT_GONE", call(get("/api/mobile/assistants/999999/chat"), sid).path("kind").asText());
+            assertEquals("ASSISTANT_GONE", call(get("/api/mobile/assignments/inbox?assistantId=999999"), sid).path("kind").asText());
             assertFalse(call(body(base + "/chat/answer", "{\"conversationId\":\"" + conversation + "\",\"questionId\":\"old\",\"optionId\":\"o1\"}"), sid)
                     .path("data").path("accepted").asBoolean());
             assertFalse(call(body(base + "/chat/stop", "{\"conversationId\":\"" + conversation + "\"}"), sid)
                     .path("data").path("stopped").asBoolean());
+            runStates.mark(conversation, AgentRunStateService.RunStatus.ERROR, assistant.getHomeProjectId(), user);
+            JsonNode failure = call(get(base + "/chat").param("conversationId", conversation), sid).path("data").path("failure");
+            assertTrue(failure.path("kind").isNull() && !failure.path("message").asText().isBlank(), failure.toString());
             for (int i = 0; i < 4; i++) call(body(base + "/chat", SEND), sid);
             assertEquals("RATE_LIMITED", call(body(base + "/chat", SEND), sid).path("kind").asText());
         } finally {

@@ -29,11 +29,14 @@ description: 手机端同步领域。任务涉及手机端项目目录镜像、�
 
 - 开关 `mobile.relay.assistants-enabled` 默认 `true`，云端与桌面各读一次；关着回 `kind=ASSISTANTS_DISABLED`。桌面这侧还依赖 `mobile.relay.assignments-enabled`：那个关了整条中转都不取件。
 - 桌面取件时带 `assistants=on|off`（旧版本不带）。云端据此当场回绝：不带 → `desktopStatus=UPDATE_REQUIRED`，`off` → `ASSISTANTS_DISABLED`。连着门铃却从没取过件、又等到超时的，也算 `UPDATE_REQUIRED`；取过件的超时是 `TIMEOUT`。**加新动作时要给取件参数加新的能力值**，否则认识旧动作的桌面只能靠 `UNKNOWN_ACTION` 回绝。
-- 对话与桌面手动发起的一轮是同一个入口（`inbox.submit → acceptInboxSubmission`），模型取本人最近一次对话用的那个。`requestId` 存成 `clientRequestId=mobile-<requestId>`，重发按它找回原会话。`CHAT_SEND` 收下即回执；每用户每分钟 6 条、同一会话一轮，分别是 `RATE_LIMITED`、`ASSISTANT_BUSY`。
+- 对话与桌面手动发起的一轮是同一个入口（`inbox.submit → acceptInboxSubmission`），能力恒 `none`、不带当前文档，S2 的闸（工具白名单、可读范围、助理已删则拒绝，见 `ai-chat.md`「进对话」）都在编排器里、照样吃到；中转这侧不另写一份。模型取本人最近一次对话用的那个。`requestId` 存成 `clientRequestId=mobile-<requestId>`，重发按它找回原会话。`CHAT_SEND` 收下即回执；每用户每分钟 6 条、同一会话一轮，分别是 `RATE_LIMITED`、`ASSISTANT_BUSY`。
 - `CHAT_HISTORY` 不给正在写的那条回答：流式途中每秒覆盖同一行，手机按消息编号往后取，先给半截就再也取不到完整的。正文清洗与提问解析只在 `MobileChatText`；新增写进正文的内部标签要同步那里。
+- `kind` 全表：`ASSISTANTS_DISABLED`、`ASSISTANT_BUSY`、`RATE_LIMITED`、`ASSISTANT_GONE`（助理已删或不是本人的；带 `assistantId` 的收件箱列表也回它；核对之后才被删的，编排器拒绝后同样归到它）、`NO_BALANCE` / `NOT_SIGNED_IN`（发送前的账户核对没过，这条没发出去）。加新 `kind` 要同时改 `MobileAssistantRelayException.fromDesktop`，不认得的码到云端会丢掉。
+- 收下之后才失败的，看 `CHAT_HISTORY` 的 `failure: {kind, message}`（可空）：最近一轮状态是 ERROR 才有，下一轮开始就没了。`kind` 与交办运行器同一套键（`AgentOrchestrator.assistantFailureKey`，内存里、读了不删；桌面重启后只剩 `message`，`kind` 多半为 null）。同一句话也在最后一条助理消息里。
+- 收件箱决定路由在桌面不在线 / 超时 / 没有电脑时回 code 0 加在线状态外壳，`entry`、`pendingCount` 为 null = **没有记下**（`TIMEOUT` 时电脑可能已经收下，要再取一次详情）；调用方必须先看 `desktopOnline` 再当成功（H5 `MobileAssignmentInbox.vue` 会回滚）。
 - 确认卡（交办、不可撤销的操作）以 `question` 回给手机，没答什么也不执行。交办卡走 `AssignmentConfirmCard`（与桌面确认卡接口同一份，不再跑模型），其余按桌面问题卡的格式作为一条消息发回。多选、自由填写的提问写在消息里；等组件、等识别方式、等计划审批的，消息末尾是「这一步请在电脑上确认。」
 - 云端不落库、不写盘、不记内容，条款在 `legal/PRIVACY.md`「手机与助理对话、查看交办」。桌面回的 `error` 可能带用户内容，`GlobalExceptionHandler` 对 `MobileAssistantRelayException` 只记 `kind`；不要改抛 `IllegalArgumentException`（那条会把 message 写进日志）。
-- 回归：`MobileAssistantsControllerTest`（云端）、`DesktopAssistantRelayServiceTest`（桌面，真库）、`MobileAssistantsOpenApiContractTest`、`MobileChatTextTest`。
+- 回归：`MobileAssistantsControllerTest`（云端）、`DesktopAssistantRelayServiceTest`（桌面，真库）、`MobileAssistantsOpenApiContractTest`、`MobileChatTextTest`、`DestructiveConfirmationTest`（批准按钮 20 语种）、`AgentOrchestratorFailoverFlowTest.assistantChatKeepsItsLastFailureUntilTheNextTurn`。
 
 ## 云端真实报错修复（dev-board#1898，2026-12-01）
 

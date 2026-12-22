@@ -26,8 +26,9 @@ import java.util.Map;
  * 手机端「待你决定」交办回报接口与桌面实时中转取件/回传接口（dev-board#2509 Slice 3）。
  *
  * <p>鉴权一律 {@code X-Session-Id}（未登录抛 {@link UnauthorizedException} → 200 + code 4010 信封）。
- * 业务校验失败（无权、终态 {@code ACCEPTED} 不可改、桌面离线写入）抛 {@link IllegalArgumentException}
- * → 全局处理器统一转 200 + {@code {code:1, message}}。
+ * 业务校验失败（无权、终态 {@code ACCEPTED} 不可改）抛 {@link IllegalArgumentException}
+ * → 全局处理器统一转 200 + {@code {code:1, message}}。桌面不在线时三条路由都回 code 0 加在线状态外壳，
+ * 决定路由的 {@code entry} 为空 = 没有送到。
  */
 @RestController
 @RequestMapping("/api/mobile/assignments")

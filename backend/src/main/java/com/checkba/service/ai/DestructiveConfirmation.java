@@ -155,7 +155,7 @@ final class DestructiveConfirmation {
         return s.length() <= max ? s : s.substring(0, max) + "…";
     }
 
-    /** 回答是不是「执行」：只认单选的执行/Run（交办卡是确认/Confirm）；「其他」自由输入、取消、空一律不执行。 */
+    /** 回答是不是「执行」：只认单选的执行/Run（任何界面语言下按钮的写法都算；交办卡是确认/Confirm）；「其他」自由输入、取消、空一律不执行。 */
     static boolean isApproval(String answerMessage) {
         if (answerMessage == null) return false;
         String body = answerMessage;
@@ -168,7 +168,7 @@ final class DestructiveConfirmation {
         String first = m.group(1);
         boolean single = !m.find();
         // 交办确认卡（dev-board#2509）的选项是「确认 / Confirm」，同样只认单选
-        return single && (RUN_ZH.equals(first) || RUN_EN.equals(first)
+        return single && (AgentOrchestrator.everyLocaleForm(RUN_ZH, RUN_EN).contains(first)
                 || com.checkba.service.assignment.AssignmentConfirmation.isConfirmLabel(first));
     }
 

@@ -11,6 +11,7 @@ import com.checkba.service.LocalIdentityService;
 import com.checkba.service.ProjectAiMessageService;
 import com.checkba.service.ProjectMemberService;
 import com.checkba.service.ProjectService;
+import com.checkba.service.account.AccountException;
 import com.checkba.service.ai.*;
 import com.checkba.service.assignment.AssignmentConfirmation;
 import com.checkba.service.assignment.AssignmentCost;
@@ -246,6 +247,7 @@ class DesktopAssistantRelayServiceTest {
             args[args.length - 2] = "assistantId";
             args[args.length - 1] = bobs.getId();
             JsonNode r = reply(call[0], args);
+            assertEquals("ASSISTANT_GONE", r.path("code").asText(), call[0]);
             assertEquals("这个助理不存在", r.path("error").asText(), call[0]);
         }
         for (String[] call : new String[][]{{"CHAT_HISTORY"}, {"CHAT_STOP"}, {"CHAT_SEND", "requestId", "req-1", "text", "你好"},
@@ -253,7 +255,9 @@ class DesktopAssistantRelayServiceTest {
             Object[] args = Arrays.copyOfRange(call, 1, call.length + 2, Object[].class);
             args[args.length - 2] = "conversationId";
             args[args.length - 1] = theirs;
-            assertFalse(reply(call[0], args).path("ok").asBoolean(), call[0]);
+            JsonNode r = reply(call[0], args);
+            assertFalse(r.path("ok").asBoolean(), call[0]);
+            assertTrue(r.path("code").isMissingNode(), "the assistant is there, the conversation is not hers");
         }
         // 自己的、但在案件里的对话，也不是这个助理的
         messages.saveMessage(String.valueOf(covered), alice, "conv-matter", "USER", "案件对话");
@@ -377,6 +381,7 @@ class DesktopAssistantRelayServiceTest {
         AgentChatRequest request = inbox.requestMetadataOf(item);
         assertEquals("AGENT", request.getMode());
         assertEquals("none", request.getClientCapability());
+        assertNull(request.getActiveContext(), "no document from the computer's screen");
         assertEquals("deepseek/deepseek-v4-pro", request.getModel(), "the model last used in a chat on the computer");
         verify(models).ensurePaidAccess(alice);
 
@@ -390,9 +395,78 @@ class DesktopAssistantRelayServiceTest {
 
     @Test
     void accountTroubleOnTheComputerIsPassedOnAndNothingIsSubmitted() {
-        doThrow(new IllegalArgumentException("AI 额度已用完")).when(models).ensurePaidAccess(alice);
-        assertEquals("AI 额度已用完", reply("CHAT_SEND", "requestId", "req-1", "text", "你好").path("error").asText());
+        Map<AccountException, String> refusals = new LinkedHashMap<>();
+        refusals.put(new AccountException(AccountException.Kind.CONFLICT, "余额不足", "no_credits"), "NO_BALANCE");
+        refusals.put(new AccountException(AccountException.Kind.NOT_CONNECTED, "请登录"), "NOT_SIGNED_IN");
+        refusals.put(new AccountException(AccountException.Kind.UNAUTHORIZED, "登录过期"), "NOT_SIGNED_IN");
+        refusals.put(new AccountException(AccountException.Kind.NETWORK, "暂时无法确认账户余额"), "");
+        refusals.forEach((e, kind) -> {
+            doThrow(e).when(models).ensurePaidAccess(alice);
+            JsonNode r = reply("CHAT_SEND", "requestId", "req-1", "text", "你好");
+            assertEquals(List.of(kind, e.getMessage()), List.of(r.path("code").asText(), r.path("error").asText()));
+        });
         assertEquals(0, inboxRows.count());
+    }
+
+    @Test
+    void aDeletedAssistantIsGoneForEveryActionEvenWhenItGoesWhileAMessageIsBeingTaken() {
+        assistants.ensureDefault(alice);
+        String conversation = send("req-1", null, "你好");
+        finish(conversation, "在。", AgentRunStateService.RunStatus.FINISHED);
+        // 核对之后、收下之前删掉：编排器用它自己的闸拒绝（S2），手机仍要知道是助理没了
+        doAnswer(i -> {
+            assistants.delete(alice, assistant.getId());
+            throw new SecurityException("这个助理已经不在了，不能再继续这段对话。");
+        }).when(orchestrator).acceptInboxSubmission(anyString(), anyBoolean());
+        assertEquals("ASSISTANT_GONE", reply("CHAT_SEND", "requestId", "req-2", "conversationId", conversation, "text", "还在吗").path("code").asText());
+        assertEquals(1, messageRows.findAll().stream().filter(m -> "USER".equals(m.getRole())).count(), "never became a turn");
+
+        long submitted = inboxRows.count();
+        for (Object[] call : new Object[][]{{"TASKS"}, {"LIST"}, {"CHAT_HISTORY", "conversationId", conversation}, {"CHAT_STOP", "conversationId", conversation},
+                {"CHAT_ANSWER", "conversationId", conversation, "questionId", "q", "optionId", "approve"},
+                {"CHAT_SEND", "requestId", "req-3", "conversationId", conversation, "text", "你好"}, {"CHAT_SEND", "requestId", "req-1", "text", "你好"}}) {
+            JsonNode r = reply((String) call[0], Arrays.copyOfRange(call, 1, call.length));
+            assertEquals("ASSISTANT_GONE", r.path("code").asText(), (String) call[0]);
+        }
+        assertEquals(submitted, inboxRows.count());
+        assertTrue(reply("ASSISTANTS").path("ok").asBoolean(), "the list itself is fine");
+    }
+
+    /** 编排器收尾失败的一轮：提示落库、记下键、状态 ERROR。 */
+    void fail(String conversation, String key, String notice) {
+        when(orchestrator.assistantFailureKey(conversation)).thenReturn(key);
+        if (notice != null) messages.upsertAssistantMessage(String.valueOf(assistant.getHomeProjectId()), alice, conversation, null, notice, null, notice);
+        states.mark(conversation, AgentRunStateService.RunStatus.ERROR);
+        active.remove(conversation);
+    }
+
+    @Test
+    void theHistorySaysWhyTheLastTurnFailedUntilTheNextOneStarts() {
+        String conversation = send("req-1", null, "你好");
+        assertTrue(data("CHAT_HISTORY", "conversationId", conversation).path("failure").isNull(), "still running");
+        fail(conversation, AiFailureNotices.QUOTA_EXHAUSTED, "AI 额度已用完，已在此停止。");
+        JsonNode failed = data("CHAT_HISTORY", "conversationId", conversation);
+        assertEquals("{\"kind\":\"NO_BALANCE\",\"message\":\"AI 额度已用完，已在此停止。\"}", failed.path("failure").toString());
+        assertFalse(failed.path("running").asBoolean());
+
+        send("req-2", conversation, "再试");
+        assertTrue(data("CHAT_HISTORY", "conversationId", conversation).path("failure").isNull(), "a new turn is under way");
+        fail(conversation, AgentOrchestrator.ASSIGNMENT_SIGNED_OUT, "请先登录");
+        assertEquals("NOT_SIGNED_IN", data("CHAT_HISTORY", "conversationId", conversation).path("failure").path("kind").asText());
+
+        send("req-3", conversation, "再试");
+        fail(conversation, "networkUnreachable", null);
+        JsonNode other = data("CHAT_HISTORY", "conversationId", conversation).path("failure");
+        assertTrue(other.path("kind").isNull());
+        assertFalse(other.path("message").asText().isBlank());
+
+        send("req-4", conversation, "再试");
+        fail(conversation, null, null);
+        assertFalse(data("CHAT_HISTORY", "conversationId", conversation).path("failure").path("message").asText().isBlank(), "no key and no notice still says something");
+
+        send("req-5", conversation, "再试");
+        finish(conversation, "好了。", AgentRunStateService.RunStatus.FINISHED);
+        assertTrue(data("CHAT_HISTORY", "conversationId", conversation).path("failure").isNull());
     }
 
     @Test

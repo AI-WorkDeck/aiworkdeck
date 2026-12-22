@@ -336,7 +336,7 @@ class MobileAssignmentInboxControllerTest {
         assertEquals(Boolean.FALSE, noDesktop.get("desktopOnline"));
         assertEquals("NO_DESKTOP", noDesktop.get("desktopStatus"));
         assertNull(noDesktop.get("pendingCount"));
-        assertThrows(IllegalArgumentException.class, () -> cloudController.decide(101L, Map.of("decision", "ACCEPTED"), "owner"));
+        assertUndecided("NO_DESKTOP", cloudController);
 
         // 2. 桌面端已知但离线 → OFFLINE，带 lastSeenAt，pendingCount 为 null
         MobileDeviceState state = new MobileDeviceState();
@@ -352,7 +352,7 @@ class MobileAssignmentInboxControllerTest {
         assertEquals("韩律师的 MacBook Pro", offline.get("deviceName"));
         assertNotNull(offline.get("lastSeenAt"));
         assertNull(offline.get("pendingCount"));
-        assertThrows(IllegalArgumentException.class, () -> cloudController.decide(101L, Map.of("decision", "ACCEPTED"), "owner"));
+        assertUndecided("OFFLINE", cloudController);
 
         // 3. 桌面端在线但未及时回应（或 desktop 端显式关闭中转开关）→ TIMEOUT，pendingCount 为 null，且超时请求立即摘除（0 秒残留）
         stream.connect(OWNER, "macbook-1");
@@ -364,9 +364,20 @@ class MobileAssignmentInboxControllerTest {
         assertTrue(((List<?>) cloudController.takeRelayRequests("macbook-1", "owner").get("requests")).isEmpty());
 
         // DECIDE 超时同样立即取消，绝不残留写请求
-        assertThrows(IllegalArgumentException.class,
-                () -> cloudController.decide(101L, Map.of("decision", "ACCEPTED"), "owner"));
+        assertUndecided("TIMEOUT", cloudController);
         assertTrue(((List<?>) cloudController.takeRelayRequests("macbook-1", "owner").get("requests")).isEmpty());
+    }
+
+    /** 决定没有送到：与列表同一个在线状态外壳，entry 为空，不冒充成功（dev-board#2588）。 */
+    @SuppressWarnings("unchecked")
+    private static void assertUndecided(String status, MobileAssignmentInboxController controller) {
+        Map<String, Object> body = controller.decide(101L, Map.of("decision", "ACCEPTED"), "owner");
+        Map<String, Object> data = (Map<String, Object>) body.get("data");
+        assertEquals(0, body.get("code"));
+        assertEquals(status, data.get("desktopStatus"));
+        assertEquals(Boolean.FALSE, data.get("desktopOnline"));
+        assertTrue(data.containsKey("entry") && data.get("entry") == null);
+        assertTrue(data.containsKey("pendingCount") && data.get("pendingCount") == null);
     }
 
     @Test

@@ -97,6 +97,8 @@ public class DesktopAssignmentRelayHandler {
             out.put("ok", true);
             out.put("data", data);
             return out;
+        } catch (MobileAssistantRelayException e) {
+            return DesktopAssistantRelayService.refused(e);
         } catch (IllegalArgumentException e) {
             return fail(e.getMessage());
         } catch (RuntimeException e) {

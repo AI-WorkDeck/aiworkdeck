@@ -386,6 +386,7 @@ public class MobileAssignmentInboxService {
         if (outcome.timedOut()) {
             return offlineListResponse(STATUS_TIMEOUT, target.deviceId(), target.deviceName(), target.lastSeenAt());
         }
+        if (MobileAssistantRelayException.ASSISTANT_GONE.equals(outcome.code())) throw MobileAssistantRelayException.gone();
         if (!outcome.ok()) {
             throw new IllegalArgumentException(outcome.error());
         }
@@ -464,25 +465,13 @@ public class MobileAssignmentInboxService {
 
     private Map<String, Object> decideViaRelay(Long userId, Long runId, String decision, String requestedDeviceId) {
         TargetDevice target = resolveTargetDevice(userId, requestedDeviceId);
-        if (target == null) {
-            throw new IllegalArgumentException(LangText.of(
-                    "尚未连接桌面端，暂时无法同步这项决定。",
-                    "No desktop app is connected yet, so this decision cannot be synced."));
-        }
-        if (!target.online()) {
-            throw new IllegalArgumentException(LangText.of(
-                    "桌面端当前未在线，请打开电脑上的 AI WorkDeck 后再试。",
-                    "Your desktop app is currently offline. Open AI WorkDeck on your computer and try again."));
-        }
+        if (target == null) return undecidedResponse(STATUS_NO_DESKTOP, null);
+        if (!target.online()) return undecidedResponse(STATUS_OFFLINE, target);
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("runId", runId);
         params.put("decision", decision);
         RelayOutcome outcome = exchangeWithDesktop(userId, target, "DECIDE", params);
-        if (outcome.timedOut()) {
-            throw new IllegalArgumentException(LangText.of(
-                    "桌面端暂时没有回应，请确认电脑上的 AI WorkDeck 在线后重试。",
-                    "Your desktop app did not respond in time. Check that AI WorkDeck is open and try again."));
-        }
+        if (outcome.timedOut()) return undecidedResponse(STATUS_TIMEOUT, target);
         if (!outcome.ok()) {
             throw new IllegalArgumentException(outcome.error());
         }
@@ -624,6 +613,14 @@ public class MobileAssignmentInboxService {
         out.put("lastSeenAt", lastSeenAt);
         out.put("entry", null);
         return out;
+    }
+
+    /** 决定没有送到电脑（TIMEOUT 时可能已经送到，手机应再取一次详情）：entry 为空，待决定数不知道、不是 0。 */
+    private static Map<String, Object> undecidedResponse(String status, TargetDevice target) {
+        Map<String, Object> empty = new LinkedHashMap<>();
+        empty.put("entry", null);
+        empty.put("pendingCount", null);
+        return withDesktop(empty, status, target);
     }
 
     // ---------------------------------------------------------------- helpers

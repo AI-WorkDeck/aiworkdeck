@@ -1142,10 +1142,25 @@ public class AgentOrchestrator {
     private final java.util.concurrent.ConcurrentHashMap<String, String> assignmentFailureKeys =
             new java.util.concurrent.ConcurrentHashMap<>();
 
+    /**
+     * 助理对话最近一轮为什么没成（dev-board#2588）：同一套键，手机据此说「额度用完」「未登录」。
+     * 读了不删，下一轮开始时清掉；进程重启后没有，只剩落库的那句提示。
+     */
+    private final java.util.concurrent.ConcurrentHashMap<String, String> assistantFailureKeys =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
     private void noteAssignmentFailure(RunGuard guard, String noticeKey) {
-        if (guard != null && guard.assignmentRun && guard.conversationId != null && noticeKey != null) {
+        if (guard == null || guard.conversationId == null || noticeKey == null) return;
+        if (guard.assignmentRun) {
             assignmentFailureKeys.put(guard.conversationId, noticeKey);
+        } else if (guard.assistantChat && isCurrentRun(guard)) {
+            assistantFailureKeys.put(guard.conversationId, noticeKey);
         }
+    }
+
+    /** 助理对话最近一轮失败的提示键；没有失败、或进程重启过，为 null。 */
+    public String assistantFailureKey(String conversationId) {
+        return conversationId == null ? null : assistantFailureKeys.get(conversationId);
     }
 
     /**
@@ -1397,7 +1412,7 @@ public class AgentOrchestrator {
         return assignmentAccountKey(e);
     }
 
-    static String assignmentAccountKey(com.checkba.service.account.AccountException e) {
+    public static String assignmentAccountKey(com.checkba.service.account.AccountException e) {
         if (e == null) return "account";
         if ("no_credits".equals(e.getReason())) return AiFailureNotices.QUOTA_EXHAUSTED;
         if (PlatformModelCatalog.MODEL_UNAVAILABLE_REASON.equals(e.getReason())) return ASSIGNMENT_MODEL_GONE;
@@ -3166,6 +3181,7 @@ public class AgentOrchestrator {
         var policy = this.assistantChatPolicy;
         guard.assistantChat = policy != null && policy.isAssistantWorkspace(projectId);
         if (!guard.assistantChat) return;
+        assistantFailureKeys.remove(guard.conversationId);
         if (clientCapabilities != null) clientCapabilities.record(guard.conversationId, "none");
         request.setActiveContext(null);
         guard.activeFileId = null;

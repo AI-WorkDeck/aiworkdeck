@@ -87,6 +87,7 @@ public class MobileAssistantsRelayService {
                 out.put("running", false);
                 out.put("activity", null);
                 out.put("question", null);
+                out.put("failure", null);
             }
             case "CHAT_SEND" -> {
                 out.put("conversationId", null);

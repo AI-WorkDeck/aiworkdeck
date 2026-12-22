@@ -18,6 +18,7 @@ import com.checkba.service.ProjectAiMessageService;
 import com.checkba.service.ai.AgentInboxService;
 import com.checkba.service.ai.AgentOrchestrator;
 import com.checkba.service.ai.AgentRunStateService;
+import com.checkba.service.ai.AiFailureNotices;
 import com.checkba.service.ai.ChatModelFactory;
 import com.checkba.service.ai.ConversationIssuanceService;
 import com.checkba.service.ai.MobileChatText;
@@ -27,6 +28,7 @@ import com.checkba.service.assignment.AssignmentConfirmCard;
 import com.checkba.service.assignment.AssignmentCost;
 import com.checkba.service.assignment.AssignmentService;
 import com.checkba.service.assistant.AssignmentTargets;
+import com.checkba.service.assistant.AssistantException;
 import com.checkba.service.assistant.AssistantService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -89,15 +91,25 @@ public class DesktopAssistantRelayService {
     }
 
     void requireOwn(Long userId, Long assistantId) {
-        assistants.requireOwn(userId, assistantId);
+        if (gone(userId, assistantId)) throw MobileAssistantRelayException.gone();
+    }
+
+    private boolean gone(Long userId, Long assistantId) {
+        try {
+            assistants.requireOwn(userId, assistantId);
+            return false;
+        } catch (AssistantException e) {
+            return true;
+        }
     }
 
     /** 处理一个动作，永不抛异常：{ok:true, data} 或 {ok:false, error, code?}。userId 恒为本机用户，不取自线上。 */
     Map<String, Object> handle(Long userId, String action, Map<String, Object> raw) {
         if (!enabled) return refused(MobileAssistantRelayException.disabled());
+        Long id = null;
         try {
             Map<String, Object> p = checked(action, raw);
-            Long id = (Long) p.get("assistantId");
+            id = (Long) p.get("assistantId");
             Map<String, Object> data = switch (action) {
                 case "ASSISTANTS" -> assistants(userId);
                 case "TASKS" -> tasks(userId, id);
@@ -114,8 +126,12 @@ public class DesktopAssistantRelayService {
             return out;
         } catch (MobileAssistantRelayException e) {
             return refused(e);
-        } catch (AccountException | IllegalArgumentException | SecurityException e) {
-            return refused(new MobileAssistantRelayException(null, e.getMessage()));
+        } catch (AccountException e) {
+            return refused(new MobileAssistantRelayException(accountKind(AgentOrchestrator.assignmentAccountKey(e)), e.getMessage()));
+        } catch (IllegalArgumentException | SecurityException e) {
+            // 核对之后、收下之前助理被删掉时，编排器拒绝这一轮：同样是「助理已不在」
+            return refused(id != null && gone(userId, id) ? MobileAssistantRelayException.gone()
+                    : new MobileAssistantRelayException(null, e.getMessage()));
         } catch (RuntimeException e) {
             log.warn("手机助理请求处理失败：action={}, type={}", action, e.getClass().getSimpleName());
             return refused(new MobileAssistantRelayException(null,
@@ -123,7 +139,13 @@ public class DesktopAssistantRelayService {
         }
     }
 
-    private static Map<String, Object> refused(MobileAssistantRelayException e) {
+    /** 与交办运行器同一套判定（{@code OrchestratorAssignmentRunner}）；不是账户的事为 null。 */
+    private static String accountKind(String failureKey) {
+        return AiFailureNotices.isQuotaKey(failureKey) ? MobileAssistantRelayException.NO_BALANCE
+                : AgentOrchestrator.ASSIGNMENT_SIGNED_OUT.equals(failureKey) ? MobileAssistantRelayException.NOT_SIGNED_IN : null;
+    }
+
+    static Map<String, Object> refused(MobileAssistantRelayException e) {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("ok", false);
         if (e.getKind() != null) out.put("code", e.getKind());
@@ -256,6 +278,7 @@ public class DesktopAssistantRelayService {
         out.put("running", false);
         out.put("activity", null);
         out.put("question", null);
+        out.put("failure", null);
         if (conversation == null) return out;
 
         // 先看在不在跑、再读消息、再看一次：两次都没在跑，读到的才是写完的回答
@@ -268,6 +291,7 @@ public class DesktopAssistantRelayService {
         ProjectAiMessage last = rows.isEmpty() ? null : rows.get(rows.size() - 1);
         MobileChatText.Question open = running ? null : openQuestion(status, last);
         if (open != null) out.put("question", questionView(open, last));
+        if (AgentRunStateService.RunStatus.ERROR.name().equals(status)) out.put("failure", failure(conversation, last));
 
         int unfinished = running ? currentTurnStart(rows, conversation, runId) : rows.size();
         for (int i = 0; i < rows.size(); i++) {
@@ -307,6 +331,17 @@ public class DesktopAssistantRelayService {
         boolean current = runId == null || key == null || inbox.snapshot(conversation).items().stream()
                 .anyMatch(item -> runId.equals(item.runId()) && key.equals(item.clientRequestId()));
         return current ? lastUser + 1 : rows.size();
+    }
+
+    /** 最近一轮为什么没成；下一轮开始就没有了。kind 为 null = 不是账户的事，message 照常给。 */
+    private Map<String, Object> failure(String conversation, ProjectAiMessage last) {
+        String key = orchestrator.assistantFailureKey(conversation);
+        String notice = last != null && "ASSISTANT".equals(last.getRole()) ? last.getDisplayContent() : null;
+        String message = AiFailureNotices.shown(notice, key);
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("kind", accountKind(key == null && AiFailureNotices.isQuotaNotice(message) ? AiFailureNotices.QUOTA_EXHAUSTED : key));
+        m.put("message", message);
+        return m;
     }
 
     private String activity(Long userId, String conversation) {

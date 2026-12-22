@@ -252,6 +252,17 @@ class AgentOrchestratorDestructiveConfirmTest {
     }
 
     @Test
+    @DisplayName("繁体界面：按钮显示「執行」，点了就按原参数执行一次（dev-board#2588）")
+    void traditionalChineseApprovalRunsTheCall() {
+        com.checkba.service.AppLanguageScope.run("zh-TW", () -> run("conv-hant", "把合同草稿.docx刪了", trashCall()));
+        String card = askUserEvent();
+        String label = cn.hutool.json.JSONUtil.parseObj(card).getJSONArray("options").getJSONObject(0).getStr("label");
+        assertEquals("執行", label);
+        run("conv-hant", answer(card, label), AiMessage.from("好"));
+        verify(toolRegistry, times(1)).execute(eq("move_to_trash"), eq(ARGS), any());
+    }
+
+    @Test
     @DisplayName("答「取消」（或「其他」自由输入）：不执行，模型被告知用户取消了")
     void cancelAndFreeTextNeverExecute() {
         run("conv-n3", "把合同草稿.docx删了", trashCall());

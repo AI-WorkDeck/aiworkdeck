@@ -126,13 +126,15 @@ class MobileAssignmentInboxOpenApiContractTest {
                 .andExpect(jsonPath("$.data.desktopStatus").value("NO_DESKTOP"))
                 .andExpect(openApi().isValid(validator));
 
-        // 4. 离线提交决定 → code 1，符合 OpenAPI 契约
+        // 4. 离线提交决定 → 在线状态外壳、entry 为空，符合 OpenAPI 契约
         mvc.perform(post("/api/mobile/assignments/inbox/101/decision")
                         .header("X-Session-Id", sid)
                         .contentType(APPLICATION_JSON)
                         .content("{\"decision\":\"ACCEPTED\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value(1))
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.desktopStatus").value("NO_DESKTOP"))
+                .andExpect(jsonPath("$.data.entry").value(org.hamcrest.Matchers.nullValue()))
                 .andExpect(openApi().isValid(validator));
 
         // 5. 写入桌面心跳记录，验证 OFFLINE 响应匹配 OpenAPI
