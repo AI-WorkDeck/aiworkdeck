@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.LongSupplier;
 
 /**
@@ -49,7 +50,7 @@ public class MobileAssistantsRelayService {
 
     /** raw：手机给的原始参数。返回动作的数据加在线状态外壳；桌面不在线时数据为空，不抛异常。 */
     @SuppressWarnings("unchecked")
-    public Map<String, Object> call(Long userId, String action, Map<String, Object> raw, String deviceId) {
+    public CompletableFuture<Map<String, Object>> call(Long userId, String action, Map<String, Object> raw, String deviceId) {
         if (!enabled) throw MobileAssistantRelayException.disabled();
         Map<String, Object> params = DesktopAssistantRelayService.checked(action, raw);
         if ("CHAT_SEND".equals(action)) limitSends(userId);
@@ -58,7 +59,8 @@ public class MobileAssistantsRelayService {
         if (!Boolean.TRUE.equals(reply.get("ok"))) {
             throw MobileAssistantRelayException.fromDesktop((String) reply.get("code"), (String) reply.get("error"));
         }
-        return MobileAssignmentInboxService.withDesktop((Map<String, Object>) reply.get("data"), MobileAssignmentInboxService.STATUS_ONLINE);
+        return CompletableFuture.completedFuture(MobileAssignmentInboxService.withDesktop(
+                (Map<String, Object>) reply.get("data"), MobileAssignmentInboxService.STATUS_ONLINE));
     }
 
     private void limitSends(Long userId) {
@@ -92,6 +94,7 @@ public class MobileAssistantsRelayService {
             case "CHAT_SEND" -> {
                 out.put("conversationId", null);
                 out.put("accepted", false);
+                out.put("kind", null);
             }
             case "CHAT_ANSWER" -> out.put("accepted", false);
             default -> out.put("stopped", false);

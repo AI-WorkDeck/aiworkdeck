@@ -124,7 +124,7 @@
 
 **手机查看与处理交办回报（实时转发，不落库）。** 你在手机端查看待处理交办或点击接受、忽略时，请求经既有的插件云后端（addin.aiworkdeck.com / addin.workdeck.ai）向你当前在线的桌面端实时转发；桌面端返回回报摘要（标题、做了什么、需要你决定什么、助理说明、草稿文件名、费用与时间）并本地执行你的决定，云端仅在内存中中转，不写入数据库、不存磁盘、不记正文日志；桌面端离线时仅提示未在线。
 
-**手机与助理对话、查看交办（实时转发，不落库）。** 你在手机端查看助理列表与交办状态，或与某个助理对话时，你发的话、助理的回答、助理与交办的名称和状态，经我们的云端在你的手机与你当前在线的电脑之间实时转发；对话由电脑处理并保存在电脑本机，云端只在内存中中转，不写入数据库、不存磁盘、不记录内容；电脑不在线时手机上只提示未在线。
+**手机与助理对话、查看交办（实时转发，不落库）。** 你在手机端查看助理列表与交办状态，或与某个助理对话时，你发的话、助理的回答，以及助理与交办的名称、内容、所属案件名称、进展、花费和正在处理的文件名，经我们的云端在你的手机与你当前在线的电脑之间实时转发；对话由电脑处理并保存在电脑本机，云端只在内存中中转，不写入数据库、不存磁盘、不记录内容；电脑不在线时手机上只提示未在线。
 
 助理的设定与记忆只保存在你的电脑上；与该助理对话或它执行交办时，会作为上下文发给你选用的 AI 模型。
 
@@ -360,7 +360,7 @@ The personal assistant additionally requires file backup consent and explicit cl
 
 **Mobile standing-instruction inbox (live in-memory relay, no cloud storage).** When you view or act on standing-instruction entries from mobile, requests pass in memory through our existing add-in cloud backend (addin.aiworkdeck.com / addin.workdeck.ai) to your online desktop, which returns the report summary and applies your decision locally; nothing is persisted to cloud DB, disk, or logs.
 
-**Talking to assistants and viewing standing instructions from mobile (live relay, no cloud storage).** When you view your assistants and the status of standing instructions on your phone, or chat with an assistant, what you say, the assistant's answers, and the names and status of assistants and standing instructions are relayed live through our cloud between your phone and your computer that is currently online. The conversation is handled by your computer and saved on it; the cloud only relays it in memory and does not write it to a database, store it on disk, or record its content. When your computer is offline, your phone only shows that it is offline.
+**Talking to assistants and viewing standing instructions from mobile (live relay, no cloud storage).** When you view your assistants and the status of standing instructions on your phone, or chat with an assistant, what you say, the assistant's answers, and the names, content, matter names, progress and spend of assistants and standing instructions, as well as the name of the file being worked on, are relayed live through our cloud between your phone and your computer that is currently online. The conversation is handled by your computer and saved on it; the cloud only relays it in memory and does not write it to a database, store it on disk, or record its content. When your computer is offline, your phone only shows that it is offline.
 
 An assistant's profile and memories are saved only on your computer. When you chat with that assistant, or it carries out a standing instruction, they are sent as context to the AI model you have chosen.
 

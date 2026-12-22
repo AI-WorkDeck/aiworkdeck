@@ -85,6 +85,14 @@ public class AssistantService {
         this.tx = new TransactionTemplate(transactions);
     }
 
+    private org.springframework.beans.factory.ObjectProvider<com.checkba.service.ai.AgentOrchestrator> orchestrator;
+
+    /** 编排器经助理对话的判定反过来依赖本类，用到时才取。 */
+    @org.springframework.beans.factory.annotation.Autowired
+    void setOrchestrator(org.springframework.beans.factory.ObjectProvider<com.checkba.service.ai.AgentOrchestrator> orchestrator) {
+        this.orchestrator = orchestrator;
+    }
+
     // ---------------------------------------------------------------- default assistant and migration
 
     /**
@@ -253,19 +261,22 @@ public class AssistantService {
         });
     }
 
-    /** 删助理，交办转给默认助理；自有工作区与对话留着，只是不再可见。返回转走的未删除交办数。 */
+    /** 删助理，交办转给默认助理；正在回答的那一轮当场停掉；自有工作区与对话留着，只是不再可见。返回转走的未删除交办数。 */
     public long delete(Long userId, Long id) {
-        requireOwn(userId, id);
-        return locked(userId, () -> {
+        Long home = requireOwn(userId, id).getHomeProjectId();
+        long moved = locked(userId, () -> {
             UserAssistant a = requireOwn(userId, id);
             if (a.getIsDefault()) {
                 throw new AssistantException(409, LangText.of("默认助理不能删除", "The default assistant can't be deleted"));
             }
             assistants.markDeleted(id, now());
-            long moved = assignments.countByAssistantIdAndStateNot(id, AssistantAssignment.DELETED);
+            long count = assignments.countByAssistantIdAndStateNot(id, AssistantAssignment.DELETED);
             assignments.moveAll(id, ensureDefault(userId).getId());
-            return moved;
+            return count;
         });
+        // 删除已经提交：此后才登记的新一轮会被编排器自己的闸拒绝
+        if (orchestrator != null) orchestrator.ifAvailable(o -> o.cancelProjectRuns(home));
+        return moved;
     }
 
     // ---------------------------------------------------------------- matters

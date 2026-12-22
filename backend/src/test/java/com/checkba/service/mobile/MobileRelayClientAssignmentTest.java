@@ -34,7 +34,7 @@ import static org.mockito.Mockito.*;
  * 桌面端手机交办实时中转客户端与内存登记簿护栏（dev-board#2509 Slice 3 / Item 419）：
  * 1. 默认开启（mobile.relay.assignments-enabled=true），不经测试开关覆盖即可拉取并回传结果；
  * 2. 显式设 false（opt-out）时零出站请求；
- * 3. 内存登记簿严格执行单用户上限（16）、全局上限（2048）、30 秒 TTL 清扫及超时/取消立即摘除（0 秒残留）。
+ * 3. 内存登记簿严格执行单用户上限（4）、全局上限（2048）、30 秒 TTL 清扫及超时/取消立即摘除（0 秒残留）。
  */
 class MobileRelayClientAssignmentTest {
 
@@ -44,6 +44,7 @@ class MobileRelayClientAssignmentTest {
     private final AtomicInteger relayGetCount = new AtomicInteger();
     private final List<String> postedResults = new CopyOnWriteArrayList<>();
     private final List<String> relayQueries = new CopyOnWriteArrayList<>();
+    private final List<String> resultQueries = new CopyOnWriteArrayList<>();
 
     @TempDir Path stateDir;
 
@@ -62,6 +63,7 @@ class MobileRelayClientAssignmentTest {
         server.createContext("/api/mobile/assignments/relay/", ex -> {
             String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             postedResults.add(ex.getRequestURI().getPath() + "|" + body);
+            resultQueries.add(String.valueOf(ex.getRequestURI().getQuery()));
             respond(ex, 200, "{\"code\":0}");
         });
         server.start();
@@ -111,6 +113,8 @@ class MobileRelayClientAssignmentTest {
         assertEquals(1, postedResults.size());
         assertTrue(postedResults.get(0).startsWith("/api/mobile/assignments/relay/req-1111/result|"));
         assertTrue(postedResults.get(0).contains("\"ok\":true"));
+        assertTrue(relayQueries.get(0).startsWith(resultQueries.get(0) + "&"), "answers as the device it polled as: " + resultQueries);
+        assertTrue(resultQueries.get(0).matches("deviceId=.+"));
     }
 
     /** dev-board#2588：取件时报本机处不处理助理动作，云端据此决定发不发过来。 */
@@ -160,7 +164,7 @@ class MobileRelayClientAssignmentTest {
 
     @Test
     void relayStoreEnforcesPerUserAndGlobalCapsWithEagerSweep() {
-        assertEquals(16, MobileAssignmentRelayStore.MAX_PENDING_PER_USER);
+        assertEquals(4, MobileAssignmentRelayStore.MAX_PENDING_PER_USER);
         assertEquals(2048, MobileAssignmentRelayStore.MAX_PENDING_GLOBAL);
 
         long[] now = { 1_000_000L };
@@ -168,10 +172,10 @@ class MobileRelayClientAssignmentTest {
         for (int i = 0; i < MobileAssignmentRelayStore.MAX_PENDING_PER_USER; i++) {
             store.submit(3L, "dev-1", "LIST", Map.of("status", "pending"));
         }
-        assertEquals(16, store.activeCountForUser(3L));
-        // 第 17 条被单用户硬上限拒绝
-        assertThrows(IllegalArgumentException.class,
-                () -> store.submit(3L, "dev-1", "LIST", Map.of("status", "pending")));
+        assertEquals(4, store.activeCountForUser(3L));
+        // 第 5 条被单用户硬上限拒绝，手机按可重试处理
+        assertEquals("RELAY_BUSY", assertThrows(MobileAssistantRelayException.class,
+                () -> store.submit(3L, "dev-1", "LIST", Map.of("status", "pending"))).getKind());
         // 另一用户不受影响，可正常登记并只拿到自己的设备请求
         store.submit(4L, "dev-2", "LIST", Map.of("status", "pending"));
         assertEquals(1, store.take(4L, "dev-2").size());
@@ -187,7 +191,8 @@ class MobileRelayClientAssignmentTest {
         for (int i = 0; i < 4; i++) capped.submit(10L, "d1", "LIST", Map.of());
         capped.submit(11L, "d2", "LIST", Map.of());
         assertEquals(5, capped.activeCount());
-        assertThrows(IllegalArgumentException.class, () -> capped.submit(12L, "d3", "LIST", Map.of()));
+        assertEquals("RELAY_BUSY", assertThrows(MobileAssistantRelayException.class,
+                () -> capped.submit(12L, "d3", "LIST", Map.of())).getKind());
     }
 
     @Test
@@ -212,5 +217,20 @@ class MobileRelayClientAssignmentTest {
         try (OutputStream out = ex.getResponseBody()) {
             out.write(bytes);
         }
+    }
+
+    /** dev-board#2588：派给哪台就只收哪台的结果；不带设备的旧桌面只处理得了收件箱动作。 */
+    @Test
+    void onlyTheDeviceTheRequestWentToMayAnswerIt() {
+        MobileAssignmentRelayStore store = new MobileAssignmentRelayStore();
+        MobileAssignmentRelayStore.Pending chat = store.submit(3L, "dev-1", "CHAT_SEND", Map.of());
+        for (String device : new String[]{"dev-2", null, ""}) {
+            assertEquals(MobileAssignmentRelayStore.Outcome.FORBIDDEN, store.complete(3L, device, chat.id(), Map.of("ok", true)));
+        }
+        assertFalse(chat.future().isDone());
+        assertEquals(MobileAssignmentRelayStore.Outcome.OK, store.complete(3L, "dev-1", chat.id(), Map.of("ok", true)));
+        MobileAssignmentRelayStore.Pending list = store.submit(3L, "dev-1", "LIST", Map.of());
+        assertEquals(MobileAssignmentRelayStore.Outcome.FORBIDDEN, store.complete(3L, "dev-2", list.id(), Map.of("ok", true)));
+        assertEquals(MobileAssignmentRelayStore.Outcome.OK, store.complete(3L, list.id(), Map.of("ok", true)));
     }
 }

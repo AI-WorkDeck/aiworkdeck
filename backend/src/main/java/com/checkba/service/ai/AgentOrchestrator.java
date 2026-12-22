@@ -1007,6 +1007,14 @@ public class AgentOrchestrator {
         return true;
     }
 
+    /** 停掉这个项目里正在跑的每一轮（dev-board#2588：助理被删，它的工作区里不该再有计费的回答）。 */
+    public void cancelProjectRuns(Long projectId) {
+        for (RunGuard guard : java.util.List.copyOf(activeRuns.values())) {
+            if (projectId != null && guard.originalRequest != null
+                    && projectId.equals(guard.originalRequest.getProjectId())) setCancelled(guard.conversationId);
+        }
+    }
+
     /**
      * 发起一次流式生成，并交回「怎么掐断它」——不可取消的通道交回 null。
      *
@@ -1146,8 +1154,15 @@ public class AgentOrchestrator {
      * 助理对话最近一轮为什么没成（dev-board#2588）：同一套键，手机据此说「额度用完」「未登录」。
      * 读了不删，下一轮开始时清掉；进程重启后没有，只剩落库的那句提示。
      */
-    private final java.util.concurrent.ConcurrentHashMap<String, String> assistantFailureKeys =
-            new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<String, String> assistantFailureKeys = java.util.Collections.synchronizedMap(
+            new java.util.LinkedHashMap<>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
+                    return size() > MAX_ASSISTANT_FAILURES;
+                }
+            });
+    /** 超出时淘汰最久没被看过的；丢了只是手机上少一个原因分类，落库的那句提示还在。 */
+    static final int MAX_ASSISTANT_FAILURES = 1_000;
 
     private void noteAssignmentFailure(RunGuard guard, String noticeKey) {
         if (guard == null || guard.conversationId == null || noticeKey == null) return;
@@ -3764,6 +3779,9 @@ public class AgentOrchestrator {
             if (request.isContinueTurn()) {
                 request.setMessage(prepareContinuation(guard, projectId, userId, conversationId));
             }
+            // 上一张确认卡没点、另说了别的：等同取消（dev-board#2588）。回执排在这条用户消息前面，与点「取消」落的是同一句
+            String abandoned = abandonPendingCall(conversationId, projectId, userId, request.getMessage(), guard.runId);
+            if (abandoned != null && !request.isContinueTurn()) messageService.saveMessage(projectId, userId, conversationId, "ASSISTANT", abandoned);
             Long userMessageId = request.isContinueTurn() ? null : messageService.saveMessage(
                 projectId, userId, conversationId, "USER", request.getMessage(), request.getDisplayText(),
                 request.getClientRequestId()
@@ -7735,6 +7753,31 @@ public class AgentOrchestrator {
                 "这是以后反复要做的事，不存为记忆；请改为设置交办（确认卡会弹出）。",
                 "This is something to do again and again from now on, so it is not saved as a memory; "
                         + "set it up as a standing instruction instead (a confirmation card will appear).");
+    }
+
+    /** 清掉这条消息没有回答的待确认调用；刚才那张卡被放弃时返回给律师看的一句回执，否则 null。 */
+    private String abandonPendingCall(String conversationId, String projectId, Long userId, String message, String runId) {
+        AgentInboxService.PendingCall abandoned = null;
+        if (inboxService != null) {
+            abandoned = inboxService.abandonPendingCalls(conversationId, Long.parseLong(projectId), userId, message, runId);
+        } else {
+            for (String key : java.util.List.copyOf(memoryPendingCalls.keySet())) {
+                if (!key.startsWith(conversationId + "|") || AskUserQuestion.isAnswerMessage(message)
+                        && message.contains("id=\"" + key.substring(conversationId.length() + 1) + "\"")) continue;
+                abandoned = memoryPendingCalls.remove(key);
+            }
+        }
+        if (abandoned == null) return null;
+        if (com.checkba.service.assignment.AssignmentConfirmation.TOOL.equals(abandoned.tool())) {
+            return com.checkba.service.ai.tools.AssignmentTools.cancellationSentence();
+        }
+        String name = displayNameOf(abandoned.tool());
+        return LangText.of("已取消「" + name + "」，没有执行。", "Cancelled \"" + name + "\"; it was not run.");
+    }
+
+    private String displayNameOf(String toolName) {
+        String name = toolRegistry.resolve(toolName).map(ToolRegistry.RegisteredTool::displayName).orElse(toolName);
+        return name == null || name.equals("工具执行") || name.equals("Tool execution") ? toolName : name;
     }
 
     /** 本轮用户消息若是对确认卡的回答，取走挂起的调用；不是（或已被取走）返回 null。 */

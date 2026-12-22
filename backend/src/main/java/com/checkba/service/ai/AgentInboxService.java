@@ -33,6 +33,8 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
     public static final String DELETED = "deleted";
     public static final String STEER = "steer";
     public static final String QUEUE = "queue";
+    /** 手机发来的消息（dev-board#2588）的请求编号前缀。 */
+    public static final String PHONE_KEY_PREFIX = "mobile-";
 
     public record ItemView(String id, String message, String displayText, String submissionMode,
                            String state, long position, long revision, String clientRequestId,
@@ -56,6 +58,7 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
     private final SseEmitterService sseEmitterService;
     private final AgentRunStateService runStateService;
     private final InboxInlineContentStore inlineBodies = new InboxInlineContentStore();
+    private final LocalDateTime processStartedAt = LocalDateTime.now();
     @Autowired(required = false)
     private com.checkba.repository.ConversationSummaryRepository conversationSummaries;
     @Autowired(required = false)
@@ -319,6 +322,8 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
 
     /**
      * 在同一把会话锁内校验工具名并执行确认动作，只有动作成功返回后才清除 _pendingCall：
+     * - 只认这段对话最近开跑的那一条上挂着的（dev-board#2588）：问题编号留在历史里，模型看得到、也写得出来，
+     *   更早的卡不能靠编号再点一次；
      * - 跨用户 / 跨项目 / 已消费：返回 null，不动任何数据；
      * - 工具名不匹配（例如误传 delete/move_to_trash 的 questionId）：抛 IllegalArgumentException，不破坏原挂起调用；
      * - 确认动作抛异常（例如临时持久化失败）：不清除 _pendingCall，允许用户重试；
@@ -329,37 +334,119 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
                                                 java.util.function.Function<PendingCall, T> action) {
         if (conversationId == null || conversationId.isBlank() || questionId == null || questionId.isBlank()) return null;
         synchronized (conversationLock(conversationId)) {
-            var rows = repository.findByConversationIdOrderByPositionAscCreatedAtAsc(conversationId).stream()
-                    .sorted(Comparator.comparing(AgentInboxItem::getUpdatedAt)).toList();
-            for (int i = rows.size() - 1; i >= 0; i--) {
-                AgentInboxItem row = rows.get(i);
-                if (!APPLIED.equals(row.getState()) || !Objects.equals(projectId, row.getProjectId())
-                        || !Objects.equals(userId, row.getUserId())) continue;
-                com.fasterxml.jackson.databind.node.ObjectNode json;
-                PendingCall call;
-                try {
-                    json = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(row.getRequestJson());
-                    if (!questionId.equals(json.path("_pendingCallQuestionId").asText())) continue;
-                    call = mapper.treeToValue(json.get("_pendingCall"), PendingCall.class);
-                } catch (Exception e) {
-                    throw new IllegalStateException("Could not restore pending tool call", e);
-                }
-                if (expectedTool != null && (call == null || !expectedTool.equals(call.tool()))) {
-                    throw new IllegalArgumentException(com.checkba.service.LangText.of(
-                            "这条确认不是交办设置", "This confirmation is not a standing instruction"));
-                }
-                T result = action.apply(call);
-                try {
-                    json.remove(List.of("_pendingCallQuestionId", "_pendingCall"));
-                    row.setRequestJson(mapper.writeValueAsString(json));
-                    repository.save(row);
-                } catch (Exception e) {
-                    throw new IllegalStateException("Could not clear pending tool call", e);
-                }
-                return result;
+            AgentInboxItem row = awaitingRow(conversationId, projectId, userId, questionId);
+            if (row == null) return null;
+            PendingCall call = pendingCallOf(row);
+            if (expectedTool != null && (call == null || !expectedTool.equals(call.tool()))) {
+                throw new IllegalArgumentException(com.checkba.service.LangText.of(
+                        "这条确认不是交办设置", "This confirmation is not a standing instruction"));
             }
+            T result = action.apply(call);
+            clearPendingCall(row);
+            return result;
         }
-        return null;
+    }
+
+    /** 这个编号此刻真的是一张等着确认的卡时，确认之后要执行的工具；模型自己写的、过期的编号为 null。 */
+    public String awaitingTool(String conversationId, Long projectId, Long userId, String questionId) {
+        if (questionId == null || questionId.isBlank()) return null;
+        AgentInboxItem row = awaitingRow(conversationId, projectId, userId, questionId);
+        PendingCall call = row == null ? null : pendingCallOf(row);
+        return call == null ? null : call.tool();
+    }
+
+    /**
+     * 新的一轮开始（runId 是它的，可空）：还没作答的待确认调用一律作废，answer 正在回答的那张除外（dev-board#2588）。
+     * 返回刚才那张卡上被放弃的调用（调用方据此回执一句）；没有为 null。更早遗留的只清不回执。
+     */
+    public PendingCall abandonPendingCalls(String conversationId, Long projectId, Long userId, String answer, String runId) {
+        synchronized (conversationLock(conversationId)) {
+            String answering = answeredQuestionId(answer);
+            AgentInboxItem kept = answering == null ? null : awaitingRow(conversationId, projectId, userId, answering);
+            AgentInboxItem latest = latestStarted(conversationId, row -> runId != null && runId.equals(row.getRunId()));
+            PendingCall abandoned = null;
+            for (AgentInboxItem row : repository.findByConversationIdOrderByPositionAscCreatedAtAsc(conversationId)) {
+                if (row.getRequestJson() == null || !row.getRequestJson().contains("\"_pendingCall\"")
+                        || kept != null && kept.getId().equals(row.getId())) continue;
+                if (latest != null && latest.getId().equals(row.getId())) abandoned = pendingCallOf(row);
+                clearPendingCall(row);
+            }
+            return abandoned;
+        }
+    }
+
+    private static String answeredQuestionId(String message) {
+        if (!AskUserQuestion.isAnswerMessage(message)) return null;
+        var match = java.util.regex.Pattern.compile("^\\s*<ask_user_answer\\s+id=\"([^\"]+)\"\\s*>").matcher(message);
+        return match.find() ? match.group(1) : null;
+    }
+
+    /** 最近开跑的一条（正在回答这张卡的那条自己不算）挂着这个编号的待确认调用时，就是它；否则 null。 */
+    private AgentInboxItem awaitingRow(String conversationId, Long projectId, Long userId, String questionId) {
+        AgentInboxItem row = latestStarted(conversationId, r -> questionId.equals(answeredQuestionId(r.getMessage())));
+        return row != null && APPLIED.equals(row.getState()) && Objects.equals(projectId, row.getProjectId())
+                && Objects.equals(userId, row.getUserId())
+                && questionId.equals(readStoredObject(row).path("_pendingCallQuestionId").asText()) ? row : null;
+    }
+
+    /** 被打断的也算开跑过：它后面那张卡同样已经翻篇。 */
+    private AgentInboxItem latestStarted(String conversationId, java.util.function.Predicate<AgentInboxItem> except) {
+        return repository.findByConversationIdOrderByPositionAscCreatedAtAsc(conversationId).stream()
+                .filter(row -> APPLIED.equals(row.getState()) || INTERRUPTED.equals(row.getState()))
+                .filter(except.negate())
+                .max(Comparator.comparing(AgentInboxItem::getUpdatedAt)
+                        .thenComparing(row -> row.getAppliedSequence() == null ? 0L : row.getAppliedSequence()))
+                .orElse(null);
+    }
+
+    private PendingCall pendingCallOf(AgentInboxItem row) {
+        try {
+            return mapper.treeToValue(readStoredObject(row).get("_pendingCall"), PendingCall.class);
+        } catch (Exception e) {
+            throw new IllegalStateException("Could not restore pending tool call");
+        }
+    }
+
+    private void clearPendingCall(AgentInboxItem row) {
+        var json = readStoredObject(row);
+        json.remove(List.of("_pendingCallQuestionId", "_pendingCall"));
+        row.setRequestJson(json.toString());
+        repository.save(row);
+    }
+
+    /**
+     * 手机发来、没能开跑的一条（dev-board#2588）：手机已经被告知失败，留着的话律师重打一遍就会跑两轮。
+     * 作废并让出请求编号，手机用同一编号重发会当成新的一条。
+     */
+    public void discardUnstarted(String id) {
+        String conversationId = conversationId(id);
+        synchronized (conversationLock(conversationId)) {
+            inTransaction(() -> {
+                AgentInboxItem row = require(id);
+                if (PENDING.equals(row.getState()) || INTERRUPTED.equals(row.getState())) {
+                    discard(row);
+                    repository.saveAndFlush(row);
+                    compactPendingPositions(conversationId);
+                }
+                return null;
+            });
+            inlineBodies.remove(id);
+            emitSnapshot(conversationId);
+        }
+    }
+
+    private static void discard(AgentInboxItem row) {
+        row.setState(DELETED);
+        clearDeletedContent(row);
+        row.setClientRequestId(null);
+        row.setRevision(row.getRevision() + 1);
+        row.setUpdatedAt(LocalDateTime.now());
+    }
+
+    /** 上一次进程停下时还没开跑的手机消息：手机那边只会是失败或超时。 */
+    private boolean unstartedPhoneRow(AgentInboxItem row) {
+        return PENDING.equals(row.getState()) && row.getClientRequestId() != null
+                && row.getClientRequestId().startsWith(PHONE_KEY_PREFIX) && row.getCreatedAt().isBefore(processStartedAt);
     }
 
     public AgentInboxItem claim(String id, String runId) {
@@ -737,6 +824,11 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
             inTransaction(() -> {
                 for (String id : ids) {
                     AgentInboxItem row = require(id);
+                    if (unstartedPhoneRow(row)) {
+                        discard(row);
+                        repository.save(row);
+                        continue;
+                    }
                     String before = row.getRequestJson();
                     com.fasterxml.jackson.databind.JsonNode json;
                     String sanitized;

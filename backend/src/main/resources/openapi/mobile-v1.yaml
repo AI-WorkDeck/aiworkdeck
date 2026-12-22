@@ -1215,10 +1215,10 @@ components:
     MobileAssistantDesktopStatus:
       type: string
       enum: [ONLINE, OFFLINE, NO_DESKTOP, TIMEOUT, UPDATE_REQUIRED]
-      description: UPDATE_REQUIRED = 电脑上的版本不认识助理动作，请更新。除 ONLINE 外 desktopOnline 都是 false、数据为空。
+      description: UPDATE_REQUIRED = 电脑来取过请求、但它的版本不认识助理动作，请更新；一直没来取是 TIMEOUT。除 ONLINE 外 desktopOnline 都是 false、数据为空。
     MobileAssistantErrorKind:
       type: string
-      enum: [ASSISTANTS_DISABLED, ASSISTANT_BUSY, RATE_LIMITED, ASSISTANT_GONE, NO_BALANCE, NOT_SIGNED_IN]
+      enum: [ASSISTANTS_DISABLED, ASSISTANT_BUSY, RATE_LIMITED, ASSISTANT_GONE, NO_BALANCE, NOT_SIGNED_IN, RELAY_BUSY]
       description: |
         code=1 时的机器可读判别位（dev-board#2588），只按它分支、不匹配 message；没有 kind 的 code=1 是一般失败。
           ASSISTANTS_DISABLED 未开放（云端或电脑上关了开关），收起入口
@@ -1227,6 +1227,7 @@ components:
           ASSISTANT_GONE      这个助理已在电脑上删除（或不是本人的），退回列表并刷新
           NO_BALANCE          AI 额度用完，这条没发出去
           NOT_SIGNED_IN       电脑上没登录账户，这条没发出去
+          RELAY_BUSY          等电脑回应的请求太多（每个用户同时最多 4 个），没有送到电脑；过几秒用同样的参数重试
     MobileAssistantMoney:
       type: object
       nullable: true
@@ -1252,7 +1253,7 @@ components:
         runningCount: { type: integer, format: int64 }
         activeAssignmentCount: { type: integer, format: int64 }
         monthSpent: { $ref: '#/components/schemas/MobileAssistantMoney' }
-        recentMatterName: { type: string, nullable: true, description: 最近更新的一个负责案件的名字 }
+        recentMatterName: { type: string, nullable: true, description: 最近更新的一个负责案件的名字；没有、或电脑设了精简模式时为 null（精简模式下 monthSpent 也为 null） }
         createdAt: { type: string, nullable: true }
         updatedAt: { type: string, nullable: true }
     MobileAssistantTask:
@@ -1261,8 +1262,8 @@ components:
       properties:
         id: { type: integer, format: int64 }
         title: { type: string }
-        instruction: { type: string }
-        projectName: { type: string }
+        instruction: { type: string, nullable: true, description: 电脑设了精简模式（mobile.relay.assistants-detail=minimal）时为 null；projectName、spentMonth、capCents 同 }
+        projectName: { type: string, nullable: true }
         trigger:
           type: object
           required: [type]
@@ -1315,6 +1316,7 @@ components:
         text: { type: string }
         options:
           type: array
+          description: 选项 id 为 approve / cancel 的只会是真的确认卡（电脑上确有一步等着确认）；其余提问一律是 o1、o2…
           items:
             type: object
             required: [id, label]
@@ -1364,7 +1366,8 @@ components:
         conversationId: { type: string, nullable: true }
         messages: { type: array, description: 按时间正序，最多最近 100 条；正在写的回答写完才给, items: { $ref: '#/components/schemas/MobileAssistantChatMessage' } }
         running: { type: boolean }
-        activity: { type: string, nullable: true, description: 正在做的一步，给人看的一句话 }
+        activity: { type: string, nullable: true, description: 正在做的一步，给人看的一句话；精简模式下不含文件名 }
+        truncated: { type: boolean, description: 只在云端丢掉了超出 100 条的更早消息时出现，值为 true }
         question: { $ref: '#/components/schemas/MobileAssistantQuestion' }
         failure: { $ref: '#/components/schemas/MobileAssistantChatFailure' }
     MobileAssistantSendData:
@@ -1378,6 +1381,7 @@ components:
         lastSeenAt: { type: string, nullable: true }
         conversationId: { type: string, nullable: true }
         accepted: { type: boolean }
+        kind: { type: string, nullable: true, enum: [REQUEST_REUSED, null], description: accepted=false 且为 REQUEST_REUSED = 同一 requestId 已经发过另一段话，这条没发出去，换一个 requestId 再发 }
     MobileAssistantAnswerData:
       type: object
       required: [desktopOnline, desktopStatus, accepted]
@@ -3447,7 +3451,7 @@ paths:
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100 } }
       responses:
         "200":
-          description: code 0 成功；未登录 code 4010；权限不足/参数无效 code 1（assistantId 的助理已删除时带 kind=ASSISTANT_GONE）。
+          description: code 0 成功；未登录 code 4010；权限不足/参数无效 code 1（assistantId 的助理已删除时带 kind=ASSISTANT_GONE；三条收件箱路由等电脑回应的请求太多时带 kind=RELAY_BUSY）。
           content:
             application/json:
               schema:
@@ -3476,6 +3480,7 @@ paths:
                 properties:
                   code: { type: integer }
                   message: { type: string, nullable: true }
+                  kind: { $ref: '#/components/schemas/MobileAssistantErrorKind' }
                   data: { $ref: '#/components/schemas/MobileAssignmentEntryData' }
   /api/mobile/assignments/inbox/{id}/decision:
     post:
@@ -3504,4 +3509,5 @@ paths:
                 properties:
                   code: { type: integer }
                   message: { type: string, nullable: true }
+                  kind: { $ref: '#/components/schemas/MobileAssistantErrorKind' }
                   data: { $ref: '#/components/schemas/MobileAssignmentDecisionData' }

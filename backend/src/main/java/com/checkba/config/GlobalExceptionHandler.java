@@ -10,6 +10,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -253,9 +255,33 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(e.getStatus()).body(result);
     }
 
+    /** 正文读不出来（JSON 写坏等）。解析器的 message 带着正文片段，只记类名（dev-board#2588）。 */
+    @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
+    public ResponseEntity<Map<String, Object>> handleUnreadableBody(
+            org.springframework.http.converter.HttpMessageNotReadableException e) {
+        String cause = e.getCause() == null ? "none" : e.getCause().getClass().getSimpleName();
+        if (org.springframework.web.util.DisconnectedClientHelper.isClientDisconnectedException(e)) {
+            log.debug("Client disconnected while its request body was read: {}", cause);
+            return null;
+        }
+        log.warn("Unreadable request body: {}", cause);
+        Map<String, Object> result = new HashMap<>();
+        result.put("code", 1);
+        result.put("message", LangText.of("请求参数错误", "Invalid request parameters"));
+        return ResponseEntity.ok().body(result);
+    }
+
+    /** 手机接口（/api/mobile/**）的失败可能带着用户说的话或电脑给的原话：日志只记类名（dev-board#2588）。 */
+    private static boolean phoneRequest() {
+        return RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes current
+                && current.getRequest().getRequestURI() != null
+                && current.getRequest().getRequestURI().startsWith("/api/mobile/");
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, Object>> handleIllegalArgumentException(IllegalArgumentException e) {
-        log.warn("GlobalExceptionHandler caught IllegalArgumentException: {}", e.getMessage());
+        if (phoneRequest()) log.warn("Phone request refused: {}", e.getClass().getSimpleName());
+        else log.warn("GlobalExceptionHandler caught IllegalArgumentException: {}", e.getMessage());
         Map<String, Object> result = new HashMap<>();
         // 全站 ~100 处鉴权失败写的是 throw new IllegalArgumentException("未登录")，
         // 判定收敛在这一处：message 恰为这两个字面量时视为未登录，回 4010。
@@ -322,7 +348,8 @@ public class GlobalExceptionHandler {
             log.debug("Client disconnected before the response was written: {}", e.toString());
             return null;
         }
-        log.error("GlobalExceptionHandler caught Exception: ", e);
+        if (phoneRequest()) log.error("Phone request failed: {}", e.getClass().getName());
+        else log.error("GlobalExceptionHandler caught Exception: ", e);
         Map<String, Object> result = new HashMap<>();
         result.put("code", 1);
         // 不回显内部异常 message（可能含 SQL/表名/文件路径/SDK 细节等），统一通用文案；详情仅进日志

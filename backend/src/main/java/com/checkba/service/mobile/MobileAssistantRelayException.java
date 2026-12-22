@@ -14,6 +14,8 @@ public class MobileAssistantRelayException extends RuntimeException {
     public static final String ASSISTANTS_DISABLED = "ASSISTANTS_DISABLED";
     public static final String ASSISTANT_BUSY = "ASSISTANT_BUSY";
     public static final String RATE_LIMITED = "RATE_LIMITED";
+    /** 等电脑回应的请求太多（本人的，或整个云端的）；过一会儿重试即可。 */
+    public static final String RELAY_BUSY = "RELAY_BUSY";
     /** 助理已删除，或不是本人的（两者不区分）。 */
     public static final String ASSISTANT_GONE = "ASSISTANT_GONE";
     /** AI 额度用完；电脑上没登录账户。名字同交办的 pausedReason。 */
@@ -43,6 +45,11 @@ public class MobileAssistantRelayException extends RuntimeException {
     static MobileAssistantRelayException rateLimited() {
         return new MobileAssistantRelayException(RATE_LIMITED,
                 LangText.of("操作太频繁，请稍后再试。", "Too many messages. Please try again in a moment."));
+    }
+
+    static MobileAssistantRelayException relayBusy() {
+        return new MobileAssistantRelayException(RELAY_BUSY,
+                LangText.of("当前请求过多，请稍后再试。", "Too many pending requests. Please try again in a moment."));
     }
 
     static MobileAssistantRelayException gone() {

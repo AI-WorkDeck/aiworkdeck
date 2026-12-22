@@ -68,6 +68,7 @@ class AgentOrchestratorDestructiveConfirmTest {
     private List<String> sseData;
     private AgentOrchestrator orchestrator;
     private ProjectFileService projectFiles;
+    private ProjectAiMessageService messageService;
 
     private static final AiMessage CONNECT_FAILS = AiMessage.from("<connect fails>");
     private static final AiMessage EMPTY_REPLY = AiMessage.from("<empty reply>");
@@ -138,7 +139,7 @@ class AgentOrchestratorDestructiveConfirmTest {
             return null;
         }).when(sse).send(any(), any(), any());
 
-        ProjectAiMessageService messageService = mock(ProjectAiMessageService.class);
+        messageService = mock(ProjectAiMessageService.class);
         when(messageService.countByConversationId(any())).thenAnswer(inv -> (long) messageService.listByConversationId(inv.getArgument(0)).size());
         when(messageService.listByConversationId(any()))
                 .thenReturn(List.of(mock(ProjectAiMessage.class), mock(ProjectAiMessage.class)));
@@ -933,5 +934,38 @@ class AgentOrchestratorDestructiveConfirmTest {
                 && zh.contains("照常回答"), zh);
         String en = com.checkba.service.AppLanguageScope.call("en-US", AgentOrchestrator::standingRequestNote);
         assertTrue(en.contains("call create_assignment first, with no text before the call") && en.contains("answer normally"), en);
+    }
+
+    /** 确认卡没点、另说了别的：等同取消，回执排在那条消息前面；之后再拿同一个编号来也不执行（dev-board#2588）。 */
+    @ParameterizedTest
+    @ValueSource(strings = {"move_to_trash", "create_assignment"})
+    void sayingSomethingElseCancelsTheCard(String tool) {
+        when(toolRegistry.requiresConfirmation(tool)).thenReturn(true);
+        String args = "create_assignment".equals(tool)
+                ? "{\"title\":\"摘要\",\"instruction\":\"先出摘要\",\"triggerType\":\"NEW_FILE\"}" : ARGS;
+        String receipt = "create_assignment".equals(tool) ? "好的，已取消设置这条交办。" : "已取消「move_to_trash」，没有执行。";
+        run("conv-drop", "做一件事", AiMessage.from(List.of(ToolExecutionRequest.builder().id("t").name(tool).arguments(args).build())));
+        String card = askUserEvent();
+        assertNotNull(card);
+        run("conv-drop", "先看看别的", AiMessage.from("好的"));
+        var order = org.mockito.Mockito.inOrder(messageService);
+        order.verify(messageService).saveMessage("1", 7L, "conv-drop", "ASSISTANT", receipt);
+        order.verify(messageService).saveMessage(eq("1"), eq(7L), eq("conv-drop"), eq("USER"), eq("先看看别的"), any(), any());
+        run("conv-drop", answer(card, "create_assignment".equals(tool) ? "确认" : "执行"), AiMessage.from("好的"));
+        verify(toolRegistry, never()).execute(eq(tool), any(), any());
+        verify(messageService, times(1)).saveMessage(any(), any(), any(), eq("ASSISTANT"), any());
+    }
+
+    @Test
+    void theKeptFailureReasonsAreBounded() {
+        @SuppressWarnings("unchecked")
+        var kept = (java.util.Map<String, String>) org.springframework.test.util.ReflectionTestUtils.getField(orchestrator, "assistantFailureKeys");
+        for (int i = 0; i <= AgentOrchestrator.MAX_ASSISTANT_FAILURES; i++) {
+            kept.put("c" + i, "quotaExhausted");
+            orchestrator.assistantFailureKey("c0");
+        }
+        assertEquals(1_000, kept.size());
+        assertEquals("quotaExhausted", orchestrator.assistantFailureKey("c0"), "looked at recently");
+        assertNull(orchestrator.assistantFailureKey("c1"));
     }
 }

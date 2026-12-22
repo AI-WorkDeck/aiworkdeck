@@ -25,6 +25,7 @@ import com.checkba.service.ai.MobileChatText;
 import com.checkba.service.ai.SseEmitterService;
 import com.checkba.service.account.AccountException;
 import com.checkba.service.assignment.AssignmentConfirmCard;
+import com.checkba.service.assignment.AssignmentConfirmation;
 import com.checkba.service.assignment.AssignmentCost;
 import com.checkba.service.assignment.AssignmentService;
 import com.checkba.service.assistant.AssignmentTargets;
@@ -65,7 +66,9 @@ public class DesktopAssistantRelayService {
     static final int MAX_SHOWN_CHARS = 20_000;
     /** 一次最多给最近这么多条：更早的在电脑上看。 */
     static final int HISTORY_LIMIT = 100;
-    private static final String KEY_PREFIX = "mobile-";
+    private static final String KEY_PREFIX = AgentInboxService.PHONE_KEY_PREFIX;
+    /** 同一请求编号带着另一段话再来：不是重发，这条没发出去（CHAT_SEND 回执的 kind）。 */
+    static final String REQUEST_REUSED = "REQUEST_REUSED";
     private static final Set<String> FILE_READERS = Set.of("read_matter_file", "extract_file_text");
 
     private final AssistantService assistants;
@@ -85,6 +88,12 @@ public class DesktopAssistantRelayService {
     /** 停用开关（云端、桌面各读一次）：关着时云端回 ASSISTANTS_DISABLED，桌面取件时报 off、也不处理。 */
     @Value("${mobile.relay.assistants-enabled:true}")
     private boolean enabled = true;
+    /**
+     * full = 契约里的全部字段；其他值按 minimal：交办的指令全文、案件名、花费与上限、正在读的文件名都不离开这台电脑
+     * （字段还在，值为 null）。
+     */
+    @Value("${mobile.relay.assistants-detail:full}")
+    private String detail = "full";
 
     boolean enabled() {
         return enabled;
@@ -218,7 +227,8 @@ public class DesktopAssistantRelayService {
         for (Map<String, Object> row : (List<Map<String, Object>>) view.get("assistants")) {
             Map<String, Object> m = new LinkedHashMap<>(row);
             m.remove("homeProjectId");
-            m.put("recentMatterName", assistants.coveredMatters(assistants.requireOwn(userId, (Long) row.get("id"))).stream()
+            if (minimal()) m.put("monthSpent", null);
+            m.put("recentMatterName", minimal() ? null : assistants.coveredMatters(assistants.requireOwn(userId, (Long) row.get("id"))).stream()
                     .max(Comparator.comparing(Project::getUpdatedAt, Comparator.nullsFirst(Comparator.naturalOrder())))
                     .map(Project::getName).orElse(null));
             rows.add(wire(m));
@@ -240,12 +250,17 @@ public class DesktopAssistantRelayService {
             Map<String, Object> waiting = new LinkedHashMap<>();
             waiting.put("count", view.get("waitingFiles") instanceof Map<?, ?> w ? w.get("count") : 0);
             m.put("waitingFiles", waiting);
+            if (minimal()) for (String key : List.of("instruction", "projectName", "spentMonth", "capCents")) m.put(key, null);
             rows.add(wire(m));
         }
         cost.refreshRecentAsync();
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("assignments", rows);
         return out;
+    }
+
+    private boolean minimal() {
+        return !"full".equalsIgnoreCase(detail.strip());
     }
 
     private static Map<String, Object> pick(Object view, String... keys) {
@@ -290,7 +305,7 @@ public class DesktopAssistantRelayService {
         String status = running ? null : status(conversation);
         ProjectAiMessage last = rows.isEmpty() ? null : rows.get(rows.size() - 1);
         MobileChatText.Question open = running ? null : openQuestion(status, last);
-        if (open != null) out.put("question", questionView(open, last));
+        if (open != null) out.put("question", questionView(open, last, awaitingTool(userId, a, conversation, open) != null));
         if (AgentRunStateService.RunStatus.ERROR.name().equals(status)) out.put("failure", failure(conversation, last));
 
         int unfinished = running ? currentTurnStart(rows, conversation, runId) : rows.size();
@@ -307,10 +322,7 @@ public class DesktopAssistantRelayService {
             }
             if (text.isEmpty()) continue;
             boolean truncated = text.length() > MAX_SHOWN_CHARS;
-            if (truncated) {
-                int end = Character.isHighSurrogate(text.charAt(MAX_SHOWN_CHARS - 1)) ? MAX_SHOWN_CHARS - 1 : MAX_SHOWN_CHARS;
-                text = text.substring(0, end);
-            }
+            if (truncated) text = cut(text);
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", String.valueOf(row.getId()));
             m.put("role", user ? "user" : "assistant");
@@ -319,6 +331,30 @@ public class DesktopAssistantRelayService {
             m.put("truncated", truncated);
             shown.add(m);
         }
+        return out;
+    }
+
+    private static String cut(String text) {
+        return text.substring(0, Character.isHighSurrogate(text.charAt(MAX_SHOWN_CHARS - 1)) ? MAX_SHOWN_CHARS - 1 : MAX_SHOWN_CHARS);
+    }
+
+    /** 云端对桌面回来的对话再套一遍同样的上限，不靠桌面自觉：留最近的 100 条，每条最多 2 万字；丢掉过消息时整体标 truncated。 */
+    static Map<String, Object> bounded(Map<String, Object> chat) {
+        List<?> given = chat.get("messages") instanceof List<?> l ? l : List.of();
+        List<Object> kept = new ArrayList<>();
+        for (Object row : given.subList(Math.max(0, given.size() - HISTORY_LIMIT), given.size())) {
+            if (row instanceof Map<?, ?> m && m.get("text") instanceof String text && text.length() > MAX_SHOWN_CHARS) {
+                Map<Object, Object> shorter = new LinkedHashMap<>(m);
+                shorter.put("text", cut(text));
+                shorter.put("truncated", true);
+                kept.add(shorter);
+            } else {
+                kept.add(row);
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<>(chat);
+        out.put("messages", kept);
+        if (given.size() > HISTORY_LIMIT) out.put("truncated", true);
         return out;
     }
 
@@ -347,7 +383,9 @@ public class DesktopAssistantRelayService {
     private String activity(Long userId, String conversation) {
         AgentOrchestrator.RunningStep step = orchestrator.runningStep(conversation);
         if (step == null) return null;
-        String file = step.fileId() == null || !FILE_READERS.contains(step.tool()) ? null
+        boolean reading = step.fileId() != null && FILE_READERS.contains(step.tool());
+        if (reading && minimal()) return LangText.of("正在读文件", "Reading a file");
+        String file = !reading ? null
                 : files.findById(step.fileId()).filter(f -> assignments.canUse(f.getProjectId(), userId))
                         .map(f -> f.getName()).orElse(null);
         return file == null ? step.displayName() : LangText.of("正在读〈" + file + "〉", "Reading “" + file + "”");
@@ -366,20 +404,26 @@ public class DesktopAssistantRelayService {
         return q != null && q.choosable() ? q : null;
     }
 
+    /** 提问是模型写得出来的文字，编号不合格式的换成消息编号，手机才答得回来。 */
     private static String questionId(MobileChatText.Question q, ProjectAiMessage row) {
-        return q.id().isEmpty() ? "q" + row.getId() : q.id();
+        return q.id().matches("[A-Za-z0-9_-]{1,50}") ? q.id() : "q" + row.getId();
     }
 
-    /** 确认卡的两个选项固定是「执行 / 取消」的顺序。 */
-    private static String optionId(MobileChatText.Question q, int index) {
-        return q.confirm() ? (index == 0 ? "approve" : "cancel") : "o" + (index + 1);
+    /** 真的确认卡背后等着的工具；模型自己写的提问、编号过期的为 null，按普通提问处理。 */
+    private String awaitingTool(Long userId, UserAssistant a, String conversation, MobileChatText.Question q) {
+        return inbox.awaitingTool(conversation, a.getHomeProjectId(), userId, q.id());
     }
 
-    private static Map<String, Object> questionView(MobileChatText.Question q, ProjectAiMessage row) {
+    /** 确认卡（服务端认定的，不看标签）的两个选项固定是「执行 / 取消」的顺序。 */
+    private static String optionId(boolean confirm, int index) {
+        return confirm ? (index == 0 ? "approve" : "cancel") : "o" + (index + 1);
+    }
+
+    private static Map<String, Object> questionView(MobileChatText.Question q, ProjectAiMessage row, boolean confirm) {
         List<Map<String, Object>> options = new ArrayList<>();
         for (int i = 0; i < q.options().size(); i++) {
             Map<String, Object> o = new LinkedHashMap<>();
-            o.put("id", optionId(q, i));
+            o.put("id", optionId(confirm, i));
             o.put("label", q.options().get(i));
             options.add(o);
         }
@@ -415,7 +459,10 @@ public class DesktopAssistantRelayService {
         // 重发：回第一次那条的会话，不产生第二条（新对话第一次的回执丢了，手机还不知道会话编号）
         AgentInboxItem earlier = inboxRows.findFirstByUserIdAndProjectIdAndClientRequestId(userId, a.getHomeProjectId(), key).orElse(null);
         String conversation;
-        if (earlier != null) {
+        boolean reused = earlier != null && !AgentInboxService.DELETED.equals(earlier.getState()) && !text.equals(earlier.getMessage());
+        if (reused) {
+            conversation = earlier.getConversationId();
+        } else if (earlier != null) {
             conversation = earlier.getConversationId();
             start(earlier);
         } else {
@@ -424,7 +471,8 @@ public class DesktopAssistantRelayService {
         }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("conversationId", conversation);
-        out.put("accepted", true);
+        out.put("accepted", !reused);
+        out.put("kind", reused ? REQUEST_REUSED : null);
         return out;
     }
 
@@ -453,7 +501,15 @@ public class DesktopAssistantRelayService {
         if (AgentInboxService.DELETED.equals(item.getState())) {
             throw new IllegalArgumentException(LangText.of("这条消息已经撤回了", "This message was withdrawn"));
         }
-        if (orchestrator.acceptInboxSubmission(item.getId(), true) == null) {
+        String run;
+        try {
+            run = orchestrator.acceptInboxSubmission(item.getId(), true);
+        } catch (RuntimeException e) {
+            inbox.discardUnstarted(item.getId());
+            throw e;
+        }
+        if (run == null) {
+            inbox.discardUnstarted(item.getId());
             throw new IllegalArgumentException(LangText.of("电脑上的 AI WorkDeck 正在重启，请稍后再试。",
                     "AI WorkDeck on your computer is restarting. Please try again in a moment."));
         }
@@ -480,17 +536,18 @@ public class DesktopAssistantRelayService {
         MobileChatText.Question q = orchestrator.hasActiveRun(conversation) ? null : openQuestion(status(conversation), last);
         int chosen = -1;
         // 只认此刻等着的那个提问和它自己的选项；对不上就什么都不做
+        String tool = q == null ? null : awaitingTool(userId, a, conversation, q);
         if (q != null && questionId(q, last).equals(questionId)) {
-            for (int i = 0; i < q.options().size(); i++) if (optionId(q, i).equals(optionId)) chosen = i;
+            for (int i = 0; i < q.options().size(); i++) if (optionId(tool != null, i).equals(optionId)) chosen = i;
         }
         boolean accepted = chosen >= 0;
-        if (accepted && "assignment".equals(q.confirmKind())) {
+        if (accepted && AssignmentConfirmation.TOOL.equals(tool)) {
             Map<String, Object> done = new AssignmentConfirmCard(assignments, inbox, messages, runStates, sse, targets)
                     .decide(userId, a.getHomeProjectId(), conversation, q.id(), chosen == 0, model(userId));
             accepted = !AssignmentConfirmCard.ALREADY_HANDLED.equals(done.get("status"));
         } else if (accepted) {
             String label = q.options().get(chosen);
-            submit(userId, a, conversation, q.answer(label), label, KEY_PREFIX + "answer-" + questionId);
+            submit(userId, a, conversation, q.answer(label), label, KEY_PREFIX + "answer-" + last.getId());
         }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("accepted", accepted);

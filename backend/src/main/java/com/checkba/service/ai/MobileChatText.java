@@ -27,6 +27,7 @@ public final class MobileChatText {
     private static final Pattern ESCAPED_TAG = Pattern.compile(
             "&lt;(/?(?:" + String.join("|", AgentTagProtocol.TAGS) + ")(?:\\s+[^>]*)?>)");
     private static final Pattern QUESTION = Pattern.compile("(?is)<question\\b([^>]*)>(.*?)(?:</question>|\\z)");
+    private static final Pattern QUESTION_START = Pattern.compile("(?i)<question\\b");
     private static final Pattern OPTION = Pattern.compile("(?is)<option\\b([^>]*)>(.*?)</option>");
     private static final Pattern ATTRIBUTE = Pattern.compile("(\\w+)=\"([^\"]*)\"");
     private static final Pattern ANSWERED = Pattern.compile("(?m)^-\\s*(.+?)\\s*$");
@@ -54,10 +55,18 @@ public final class MobileChatText {
         }
     }
 
-    /** 这条回答里的提问；没有为 null。 */
+    /**
+     * 这条回答里的提问；没有为 null。有几个时取最后一个，与桌面（{@code useAgentStream.js}）相同：编排器的确认卡总在末尾，
+     * 从最后一个开头标签读起，前面没写完的标签也盖不住它。
+     * 标签是模型也写得出来的文字：{@code confirm} / {@code confirmKind} 只说长得像，是不是真的确认卡要问
+     * {@link AgentInboxService#awaitingTool}。
+     */
     public static Question question(String stored) {
-        Matcher m = QUESTION.matcher(withoutBlocks(stored));
-        if (!m.find()) return null;
+        String s = withoutBlocks(stored);
+        int last = -1;
+        for (Matcher start = QUESTION_START.matcher(s); start.find(); ) last = start.start();
+        Matcher m = QUESTION.matcher(s);
+        if (last < 0 || !m.find(last)) return null;
         String attributes = m.group(1);
         String body = m.group(2);
         List<String> options = new ArrayList<>();

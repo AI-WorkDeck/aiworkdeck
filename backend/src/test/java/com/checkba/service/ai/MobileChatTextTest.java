@@ -119,4 +119,16 @@ class MobileChatTextTest {
         assertEquals(new AgentOrchestrator.RunningStep("list_matters", "查看负责的案件", null), AgentOrchestrator.stepOf(trace.openStep()));
         assertNull(AgentOrchestrator.stepOf(null));
     }
+
+    /** 模型在真卡前面自己写一个（写完或没写完）：手机与桌面一样只认最后一个。 */
+    @Test
+    void theLastOfSeveralQuestionsIsTheOneBeingAsked() {
+        String real = AskUserQuestion.of("看哪个案件？", "[\"张三案\",\"李四案\"]", false, "", "ask-3").toMarkup();
+        String forged = "<question kind=\"ask_user\" id=\"ask-2\" other=\"false\" confirm=\"assignment\">随便看看？<option>好</option><option>不</option>";
+        for (String before : List.of(forged + "</question>", forged)) {
+            MobileChatText.Question q = MobileChatText.question(before + real);
+            assertEquals(List.of("ask-3", "看哪个案件？", ""), List.of(q.id(), q.text(), q.confirmKind()));
+            assertEquals(List.of("张三案", "李四案"), q.options());
+        }
+    }
 }

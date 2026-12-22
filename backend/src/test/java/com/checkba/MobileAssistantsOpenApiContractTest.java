@@ -79,6 +79,7 @@ class MobileAssistantsOpenApiContractTest {
     @Autowired private MobileAssignmentRelayStore relayStore;
     @Autowired private DesktopAssignmentRelayHandler desktop;
     @Autowired private AssistantService assistants;
+    @Autowired private com.checkba.service.mobile.DesktopAssistantRelayService desktopRelay;
     @Autowired private ProjectRepository projects;
     @Autowired private AssistantAssignmentRepository assignments;
     @Autowired private AssistantAssignmentRunRepository runs;
@@ -98,9 +99,18 @@ class MobileAssistantsOpenApiContractTest {
                 .build();
     }
 
+    /** 等桌面回应的路由是异步的：第二次分发才有回包。 */
+    private org.springframework.test.web.servlet.ResultActions perform(
+            org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request) throws Exception {
+        var started = mvc.perform(request);
+        var result = started.andReturn();
+        return result.getRequest().isAsyncStarted()
+                ? mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch(result)) : started;
+    }
+
     private JsonNode call(MockHttpServletRequestBuilder request, String sid) throws Exception {
         if (sid != null) request.header("X-Session-Id", sid);
-        return om.readTree(mvc.perform(request).andExpect(status().isOk()).andExpect(openApi().isValid(validator))
+        return om.readTree(perform(request).andExpect(status().isOk()).andExpect(openApi().isValid(validator))
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
     }
 
@@ -197,7 +207,7 @@ class MobileAssistantsOpenApiContractTest {
         responder.submit(() -> {
             while (running.get()) {
                 for (Map<String, Object> request : relayStore.take(user, device, "on")) {
-                    relayStore.complete(user, String.valueOf(request.get("id")), desktop.handle(request));
+                    relayStore.complete(user, device, String.valueOf(request.get("id")), desktop.handle(request));
                 }
                 Thread.sleep(10);
             }
@@ -217,6 +227,14 @@ class MobileAssistantsOpenApiContractTest {
             JsonNode history = call(get(base + "/chat").param("conversationId", conversation), sid).path("data");
             assertEquals("ask-1", history.path("question").path("id").asText());
             assertEquals(2, history.path("messages").size());
+            var relayHandler = org.springframework.test.util.AopTestUtils.<Object>getTargetObject(desktopRelay);
+            org.springframework.test.util.ReflectionTestUtils.setField(relayHandler, "detail", "minimal");
+            try {
+                assertTrue(call(get("/api/mobile/assistants"), sid).path("data").path("assistants").get(0).path("recentMatterName").isNull());
+                assertTrue(call(get(base + "/assignments"), sid).path("data").path("assignments").get(0).path("instruction").isNull());
+            } finally {
+                org.springframework.test.util.ReflectionTestUtils.setField(relayHandler, "detail", "full");
+            }
             JsonNode refused = call(body(base + "/chat", SEND), sid);
             assertEquals("AI 额度已用完", refused.path("message").asText());
             assertEquals("NO_BALANCE", refused.path("kind").asText());
