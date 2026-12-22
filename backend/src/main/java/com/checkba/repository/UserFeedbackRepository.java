@@ -6,6 +6,8 @@ package com.checkba.repository;
 import com.checkba.model.entity.UserFeedback;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -45,4 +47,19 @@ public interface UserFeedbackRepository extends JpaRepository<UserFeedback, Long
     long countByInstallIdAndCreatedAtAfter(String installId, LocalDateTime after);
 
     long countByCreatedAtAfter(LocalDateTime after);
+
+    /**
+     * 待上传的本机反馈，跳过源码 dev 构建的行（dev-board#2587）。单独一条查询而不是取一批再跳过：
+     * 同一个本机库里排在前面的 dev 行不能把后面正式版的行永远挡在批次外。
+     */
+    @Query("select f from UserFeedback f where f.uploaded = false and f.source = :source"
+            + " and (f.appVersion is null or lower(f.appVersion) <> 'dev') order by f.id asc")
+    List<UserFeedback> findUploadableExcludingDevBuilds(@Param("source") String source, Pageable pageable);
+
+    /** 同一安装 24 小时内同文重传（换了 clientRef）：云端静默合并到第一条（dev-board#2587）。 */
+    Optional<UserFeedback> findFirstByInstallIdAndTextAndCreatedAtAfterOrderByIdAsc(
+            String installId, String text, LocalDateTime after);
+
+    /** 别的安装近期已经交过一字不差的同一段话：脚本批量刷的特征（dev-board#2587）。 */
+    boolean existsByTextAndInstallIdNotAndCreatedAtAfter(String text, String installId, LocalDateTime after);
 }

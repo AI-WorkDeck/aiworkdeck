@@ -13,7 +13,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDateTime;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.LongSupplier;
 
 /**
  * 云端收件箱的准入闸。
@@ -50,6 +55,31 @@ public class FeedbackIngestGuard {
     @Value("${feedback.ingest.max-attachments:4}")
     private int maxAttachments;
 
+    /**
+     * 单个来源 IP 每分钟最多收几条（dev-board#2587）。按 installId 计数挡不住「每次换一个新 installId」
+     * 的脚本，只能再按来源压一层。真人积压补传超了也不丢：429 不算上传成功，下轮（半小时）再传。
+     */
+    @Value("${feedback.ingest.per-ip-per-minute:6}")
+    private int perIpPerMinute;
+
+    /** 单个来源 IP 每小时上限：律所出口 NAT 后面几十个人同一小时交 30 条反馈已经极少见。 */
+    @Value("${feedback.ingest.per-ip-hourly:30}")
+    private int perIpHourly;
+
+    private static final long MINUTE_MS = 60_000L;
+    private static final long HOUR_MS = 3_600_000L;
+    /** 内存兜底：来源数超过该值时清一次一小时内没动静的来源，防止伪造来源撑爆内存。 */
+    private static final int IP_PURGE_THRESHOLD = 10_000;
+
+    /** 每个来源最近一小时被放行的时间戳。进程内计数，重启清零——单实例基线，与 AuthAbuseGuard 同款取舍。 */
+    private final Map<String, Deque<Long>> ipHits = new ConcurrentHashMap<>();
+    private LongSupplier nowMillis = System::currentTimeMillis;
+
+    /** 测试用：拨钟。 */
+    void setClock(LongSupplier clock) {
+        this.nowMillis = clock;
+    }
+
     public boolean isEnabled() {
         return enabled;
     }
@@ -83,6 +113,32 @@ public class FeedbackIngestGuard {
         if (feedbackRepository.countByCreatedAtAfter(since) >= globalDaily) {
             log.warn("反馈收件箱触到全站日上限 {}，本条被拒", globalDaily);
             throw new QuotaExceededException(LangText.of("今日收件已满，请稍后再试", "Today's inbox is full, please try again later"));
+        }
+    }
+
+    /**
+     * 按来源 IP 限速（dev-board#2587），放行才记一笔；超了抛 {@link QuotaExceededException}（429，上传方下轮再试）。
+     * IP 取自 {@link com.checkba.util.ClientIp#of}；取不到（单测、非 HTTP 调用）就不按来源限。
+     */
+    public void checkClient(String clientIp) {
+        if (clientIp == null || clientIp.isBlank()) return;
+        long now = nowMillis.getAsLong();
+        if (ipHits.size() > IP_PURGE_THRESHOLD) {
+            ipHits.entrySet().removeIf(e -> {
+                synchronized (e.getValue()) {
+                    Long last = e.getValue().peekLast();
+                    return last == null || now - last >= HOUR_MS;
+                }
+            });
+        }
+        Deque<Long> hits = ipHits.computeIfAbsent(clientIp, k -> new ArrayDeque<>());
+        synchronized (hits) {
+            while (!hits.isEmpty() && now - hits.peekFirst() >= HOUR_MS) hits.pollFirst();
+            long lastMinute = hits.stream().filter(t -> now - t < MINUTE_MS).count();
+            if (lastMinute >= perIpPerMinute || hits.size() >= perIpHourly) {
+                throw new QuotaExceededException(LangText.of("提交太频繁，请稍后再试", "Too many submissions, please try again later"));
+            }
+            hits.addLast(now);
         }
     }
 
