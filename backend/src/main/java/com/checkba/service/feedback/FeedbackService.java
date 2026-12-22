@@ -205,7 +205,8 @@ public class FeedbackService {
         validateAttachments(safeFiles);
 
         LocalDateTime now = LocalDateTime.now();
-        String noise = ingestNoiseReason(installId, text, req.appVersion(), req.contextJson(), safeFiles.isEmpty(), now);
+        String noise = isDevBuild(req.appVersion()) && !isAiContentReportContext(req.contextJson()) ? "dev-build" : null;
+        String hold = noise == null ? holdReason(installId, text, req.contextJson(), safeFiles.isEmpty(), now) : null;
 
         UserFeedback fb = new UserFeedback();
         fb.setUserId(null);
@@ -221,11 +222,15 @@ public class FeedbackService {
         fb.setContextJson(req.contextJson());
         fb.setStatus(UserFeedback.STATUS_NEW);
         if (noise != null) {
-            // 收下但不进待分诊队列：行保留可查，/pending 只取 NEW，分诊不会再被它拉起来
+            // 源码 dev 构建不是用户：收下但直接结案为噪声，/pending 只取 NEW，分诊不会再被它拉起来
             fb.setStatus(UserFeedback.STATUS_SKIPPED);
             fb.setTriageVerdict("NOISE");
             fb.setTriageJson("{\"verdict\":\"NOISE\",\"confidence\":1.0,\"reason\":\"" + noise + "\",\"auto\":true}");
             fb.setHandledAt(now);
+        } else if (hold != null) {
+            // 疑似重复只是「先放一边」，不下结论：没有分诊判定、没有结案时间，人在控制台随时可放回
+            fb.setStatus(UserFeedback.STATUS_HELD);
+            fb.setTriageJson("{\"held\":true,\"reason\":\"" + hold + "\",\"auto\":true}");
         }
         fb.setAttempts(0);
         fb.setUploaded(true);
@@ -250,20 +255,17 @@ public class FeedbackService {
     }
 
     /**
-     * 收件时自动判为噪声的原因（dev-board#2587），null 表示正常进分诊队列。行一律照存（clientRef、版本、
-     * 页面、现场都在，回执同步照常按 clientRef 找得到），只是不进待分诊队列：
+     * 收件时先放一边（{@link UserFeedback#STATUS_HELD}）的原因（dev-board#2587），null 表示正常进分诊队列。
+     * 只是疑似、不是结论：行、clientRef、版本、页面、现场全部照存，控制台可见可放回，回执对上传方报 NEW。
      * <ul>
-     *   <li>AI 内容举报永远不打标——它必须走人工路线（OptimizerAgentService 的无条件人工分支）；</li>
-     *   <li>{@code appVersion=dev}；</li>
-     *   <li>同一安装 24 小时内同一段话、而前一条还在待分诊：记为它的重复（前一条人会看到）；</li>
+     *   <li>AI 内容举报永远不扣——它必须走人工路线（OptimizerAgentService 的无条件人工分支）；</li>
+     *   <li>同一安装 24 小时内同一段话、而前一条还在待分诊：{@code duplicate-of-<id>}（前一条人会看到）；</li>
      *   <li>无附件、足够长、且 7 天内已有至少 {@value #REPEATED_TEXT_OTHER_INSTALLS} 个别的正式版安装交过
      *       一字不差的同一段话：每轮换新 installId 的脚本灌库特征。dev 行不算进历史，前几份照常进队列。</li>
      * </ul>
      */
-    private String ingestNoiseReason(String installId, String text, String appVersion, String contextJson,
-                                     boolean noFiles, LocalDateTime now) {
+    private String holdReason(String installId, String text, String contextJson, boolean noFiles, LocalDateTime now) {
         if (isAiContentReportContext(contextJson)) return null;
-        if (isDevBuild(appVersion)) return "dev-build";
         if (!noFiles || text.isEmpty()) return null;
         var pendingTwin = feedbackRepository.findFirstByInstallIdAndTextAndStatusAndCreatedAtAfterOrderByIdAsc(
                 installId, text, UserFeedback.STATUS_NEW, now.minusDays(1));

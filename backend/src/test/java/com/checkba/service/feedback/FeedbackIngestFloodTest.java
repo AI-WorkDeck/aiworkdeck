@@ -64,7 +64,7 @@ class FeedbackIngestFloodTest {
     void setup() {
         repo = mock(UserFeedbackRepository.class);
         FeedbackAttachmentRepository attachmentRepo = mock(FeedbackAttachmentRepository.class);
-        saved = new ArrayList<>();
+        saved = new java.util.concurrent.CopyOnWriteArrayList<>();
         AtomicLong ids = new AtomicLong();
         when(repo.save(any(UserFeedback.class))).thenAnswer(inv -> {
             UserFeedback fb = inv.getArgument(0);
@@ -165,8 +165,9 @@ class FeedbackIngestFloodTest {
         assertEquals(1, saved.stream().filter(f -> UserFeedback.STATUS_NEW.equals(f.getStatus())).count(),
                 "只有第一条进待分诊队列");
         UserFeedback twin = row("same-install", "2");
-        assertEquals(UserFeedback.STATUS_SKIPPED, twin.getStatus());
-        assertEquals("NOISE", twin.getTriageVerdict());
+        assertEquals(UserFeedback.STATUS_HELD, twin.getStatus(), "其余先放一边，不是结论");
+        assertNull(twin.getTriageVerdict(), "不打 NOISE 判定");
+        assertNull(twin.getHandledAt());
         assertTrue(twin.getTriageJson().contains("duplicate-of-" + row("same-install", "1").getId()));
     }
 
@@ -235,7 +236,9 @@ class FeedbackIngestFloodTest {
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> items = (List<Map<String, Object>>) ((Map<String, Object>) ((Map<String, Object>) resp.getBody()).get("data")).get("items");
         assertEquals(2, items.size(), "回执同步按各自的 clientRef 都找得到");
-        assertEquals(UserFeedback.STATUS_SKIPPED, items.stream().filter(m -> "2".equals(m.get("clientRef"))).findFirst().orElseThrow().get("status"));
+        assertEquals(UserFeedback.STATUS_HELD, row("inst-a", "2").getStatus());
+        assertEquals(UserFeedback.STATUS_NEW, items.stream().filter(m -> "2".equals(m.get("clientRef"))).findFirst().orElseThrow().get("status"),
+                "HELD 对上传方报成待处理，桌面端才会接着轮询、等人看过的答复");
     }
 
     @Test
@@ -250,14 +253,15 @@ class FeedbackIngestFloodTest {
     // ---------- 跨安装同文 ----------
 
     @Test
-    void repeatedTextIsTaggedOnlyAfterTwoOtherReleaseInstallsAlreadyReachedTriage() {
+    void repeatedTextIsHeldOnlyAfterTwoOtherReleaseInstallsAlreadyReachedTriage() {
         String text = LOOP[2];
         post("203.0.113.40", "run-1", "1", text, "0.95.0");
         post("203.0.113.41", "run-2", "1", text, "0.95.0");
         post("203.0.113.42", "run-3", "1", text, "0.95.0");
         assertEquals(UserFeedback.STATUS_NEW, row("run-1", "1").getStatus());
         assertEquals(UserFeedback.STATUS_NEW, row("run-2", "1").getStatus(), "前两份照常进队列，人一定看得到");
-        assertEquals(UserFeedback.STATUS_SKIPPED, row("run-3", "1").getStatus());
+        assertEquals(UserFeedback.STATUS_HELD, row("run-3", "1").getStatus());
+        assertNull(row("run-3", "1").getTriageVerdict());
         assertTrue(row("run-3", "1").getTriageJson().contains("repeated-text-across-installs"));
     }
 
@@ -277,6 +281,41 @@ class FeedbackIngestFloodTest {
         assertTrue(saved.stream().allMatch(f -> UserFeedback.STATUS_NEW.equals(f.getStatus())));
     }
 
+    @Test
+    void pendingReportsHowManyAreHeldSoSomeoneLooks() {
+        ReflectionTestUtils.setField(controller, "optimizerToken", "t0k");
+        post("192.0.2.9", "inst-h", "1", "同一段话第一次", "0.97.0");
+        clock.addAndGet(61_000);
+        post("192.0.2.9", "inst-h", "2", "同一段话第一次", "0.97.0");
+        ResponseEntity<?> resp = controller.pending("t0k", 5, 3);
+        verify(repo).countByStatus(UserFeedback.STATUS_HELD);
+        assertEquals(200, resp.getStatusCode().value());
+    }
+
+    @Test
+    void concurrentRequestsFromOneSourceAcrossDifferentInstallLocksCannotOvershoot() throws Exception {
+        // 25 个不同 installId（落在不同分条锁上）同一时刻从同一来源打进来：判定与占位原子，只能收 6 条
+        int n = 25;
+        java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicInteger ok = new java.util.concurrent.atomic.AtomicInteger();
+        List<Thread> threads = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            String inst = "race-" + i;
+            Thread t = new Thread(() -> {
+                try {
+                    start.await();
+                } catch (InterruptedException ignored) {
+                }
+                if (post("203.0.113.99", inst, "1", "Concurrent distinct text from " + inst, "0.95.0") == 200) ok.incrementAndGet();
+            });
+            threads.add(t);
+            t.start();
+        }
+        start.countDown();
+        for (Thread t : threads) t.join(5000);
+        assertEquals(6, ok.get());
+    }
+
     // ---------- AI 内容举报：永远走人工路线 ----------
 
     @Test
@@ -289,6 +328,9 @@ class FeedbackIngestFloodTest {
         assertEquals(5, saved.size(), "每条举报各自成行，会话现场不合并");
         assertTrue(saved.stream().allMatch(f -> UserFeedback.STATUS_NEW.equals(f.getStatus())));
         assertTrue(saved.stream().allMatch(f -> f.getTriageVerdict() == null));
+
+        post("198.51.100.80", "dev-reporter", "1", text, "dev", AI_REPORT_CTX);
+        assertEquals(UserFeedback.STATUS_NEW, row("dev-reporter", "1").getStatus(), "dev 构建发来的举报也走人工");
     }
 
     // ---------- 验收 2：dev 构建 ----------

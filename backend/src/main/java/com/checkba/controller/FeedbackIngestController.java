@@ -82,11 +82,13 @@ public class FeedbackIngestController {
         synchronized (guard.lockFor(installId)) {
             boolean replay = clientRef != null && !clientRef.isBlank()
                     && feedbackRepository.findByInstallIdAndClientRef(installId, clientRef).isPresent();
+            long reservedAt = -1L;
+            boolean stored = false;
             try {
                 guard.check(installId, files);
                 // 按来源再压一层：installId 每次换新的脚本绕得过按安装的日配额（dev-board#2587）。
-                // 重传已收过的 clientRef 是幂等回放，不限也不记。
-                if (!replay) guard.checkClient(clientIp);
+                // 重传已收过的 clientRef 是幂等回放，不占名额。
+                if (!replay) reservedAt = guard.reserveClient(clientIp);
             } catch (IllegalStateException e) {
                 // 这台没开收件箱：让上传方看见 404 而不是「被限流」，免得它永远重试
                 return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error(e.getMessage()));
@@ -97,6 +99,7 @@ public class FeedbackIngestController {
                 return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(error(e.getMessage()));
             }
             if (clientRef == null || clientRef.isBlank()) {
+                guard.releaseClient(clientIp, reservedAt);
                 return ResponseEntity.ok(error(LangText.of("缺少 clientRef", "Missing clientRef")));
             }
             try {
@@ -107,13 +110,16 @@ public class FeedbackIngestController {
                                 str(payload.get("appVersion")), str(payload.get("platform")),
                                 str(payload.get("contextJson"))),
                         files);
-                if (!replay) guard.recordClient(clientIp);
+                stored = true;
                 return ResponseEntity.ok(success(Map.of("id", fb.getId())));
             } catch (IllegalArgumentException e) {
                 return ResponseEntity.ok(error(e.getMessage()));
             } catch (Exception e) {
                 log.error("反馈收件失败 installId={}", installId, e);
                 return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(error(LangText.of("收件失败", "Ingest failed")));
+            } finally {
+                // 没真正新收下一行：退回占的名额（dev-board#2587）
+                if (!stored) guard.releaseClient(clientIp, reservedAt);
             }
         }
     }
@@ -148,7 +154,8 @@ public class FeedbackIngestController {
                     installId, UserFeedback.SOURCE_CLOUD, clientRefs)) {
                 Map<String, Object> m = new LinkedHashMap<>();
                 m.put("clientRef", fb.getClientRef());
-                m.put("status", fb.getStatus());
+                // HELD 只是云端先放一边、还没人看：对上传方仍是「待处理」，桌面端才会接着轮询（dev-board#2587）
+                m.put("status", UserFeedback.STATUS_HELD.equals(fb.getStatus()) ? UserFeedback.STATUS_NEW : fb.getStatus());
                 m.put("triageVerdict", fb.getTriageVerdict());
                 m.put("prUrl", fb.getPrUrl());
                 m.put("handledAt", fb.getHandledAt() == null ? null : fb.getHandledAt().toString());
@@ -204,7 +211,9 @@ public class FeedbackIngestController {
             m.put("attachments", atts);
             items.add(m);
         }
-        return ResponseEntity.ok(success(Map.of("items", items)));
+        // 疑似重复先放一边的条数：分诊方据此提醒有人去控制台看一眼（dev-board#2587）
+        return ResponseEntity.ok(success(Map.of("items", items,
+                "held", feedbackRepository.countByStatus(UserFeedback.STATUS_HELD))));
     }
 
     /** 优化者回执：把分诊结论与去向写回云端这条记录。 */

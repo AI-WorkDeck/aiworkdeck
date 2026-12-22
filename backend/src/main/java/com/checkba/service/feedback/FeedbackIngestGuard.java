@@ -66,13 +66,14 @@ public class FeedbackIngestGuard {
 
     private static final long MINUTE_MS = 60_000L;
     private static final long HOUR_MS = 3_600_000L;
-    /** 每隔这么久把一小时内没新记录的来源整个清掉。 */
+    /** 每隔这么久（惰性，随请求触发）把一小时内没占名额的来源整个清掉。 */
     private static final long SWEEP_EVERY_MS = 10 * MINUTE_MS;
 
     /**
-     * 每个来源最近一小时<b>真正新收下</b>的时间戳。进程内计数，重启清零——单实例基线，与 AuthAbuseGuard 同款取舍。
-     * 只有落库成功的新行才记一笔（{@link #recordClient}），所以条目数被全站日配额兜住；
-     * 每个 key 的读改写都在 {@code ConcurrentHashMap.compute*} 里原子完成，清理与计数不会把同一来源拆成两份。
+     * 每个来源最近一小时占用的名额（时间戳）。进程内计数，重启清零——单实例基线，与 AuthAbuseGuard 同款取舍。
+     * 没收下的请求会退回名额，所以长期留下的条目数被全站日配额兜住；每个 key 的读改写都在
+     * {@code ConcurrentHashMap.compute*} 里原子完成，清理与计数不会把同一来源拆成两份。
+     * 过期是惰性的：只在有请求进 {@link #reserveClient} 时顺带清，最多每 10 分钟一遍。
      */
     private final ConcurrentHashMap<String, ArrayDeque<Long>> ipHits = new ConcurrentHashMap<>();
     private volatile long lastSweep;
@@ -125,38 +126,40 @@ public class FeedbackIngestGuard {
     }
 
     /**
-     * 按来源 IP 限速（dev-board#2587）：只看不记。超了抛 {@link QuotaExceededException}（429，上传方下轮再试）。
-     * 被拒、被判不合法、或者只是重传已收过的 clientRef 都不占名额——否则几条永远传不上去的坏行
-     * 每轮先把名额吃光，后面的好行就永远轮不到。
-     * IP 取自 {@link com.checkba.util.ClientIp#of}；取不到（单测、非 HTTP 调用）就不按来源限。
-     * 同一来源不同 installId 的并发请求可能各自通过检查后再记账，最多越过并发数那么几条，可接受。
+     * 按来源 IP 限速（dev-board#2587）：判定与占位在同一个 {@code compute} 里原子完成，
+     * 不同 installId（不同分条锁）的并发请求也越不过上限。超了抛 {@link QuotaExceededException}（429，上传方下轮再试）。
+     * 返回占位时间戳；这次没有真正新收下一行（不合法、出错）就用 {@link #releaseClient} 退回名额——
+     * 否则几条永远传不上去的坏行会每轮把名额吃光，后面的好行永远轮不到。重传已收过的 clientRef 由调用方直接跳过本闸。
+     * IP 取自 {@link com.checkba.util.ClientIp#of}；取不到（单测、非 HTTP 调用）就不按来源限，返回 -1。
      */
-    public void checkClient(String clientIp) {
-        if (clientIp == null || clientIp.isBlank()) return;
+    public long reserveClient(String clientIp) {
+        if (clientIp == null || clientIp.isBlank()) return -1L;
         long now = nowMillis.getAsLong();
         sweepIfDue(now);
         boolean[] over = {false};
-        ipHits.computeIfPresent(clientIp, (k, hits) -> {
-            prune(hits, now);
-            if (hits.isEmpty()) return null;
-            long lastMinute = hits.stream().filter(t -> now - t < MINUTE_MS).count();
-            over[0] = lastMinute >= perIpPerMinute || hits.size() >= perIpHourly;
-            return hits;
+        ipHits.compute(clientIp, (k, hits) -> {
+            ArrayDeque<Long> h = hits == null ? new ArrayDeque<>() : hits;
+            prune(h, now);
+            long lastMinute = h.stream().filter(t -> now - t < MINUTE_MS).count();
+            if (lastMinute >= perIpPerMinute || h.size() >= perIpHourly) {
+                over[0] = true;
+            } else {
+                h.addLast(now);
+            }
+            return h.isEmpty() ? null : h;
         });
         if (over[0]) {
             throw new QuotaExceededException(LangText.of("提交太频繁，请稍后再试", "Too many submissions, please try again later"));
         }
+        return now;
     }
 
-    /** 新行落库成功后记一笔。 */
-    public void recordClient(String clientIp) {
-        if (clientIp == null || clientIp.isBlank()) return;
-        long now = nowMillis.getAsLong();
-        ipHits.compute(clientIp, (k, hits) -> {
-            ArrayDeque<Long> h = hits == null ? new ArrayDeque<>() : hits;
-            prune(h, now);
-            h.addLast(now);
-            return h;
+    /** 退回 {@link #reserveClient} 占的那一个名额。 */
+    public void releaseClient(String clientIp, long reservedAt) {
+        if (clientIp == null || clientIp.isBlank() || reservedAt < 0) return;
+        ipHits.computeIfPresent(clientIp, (k, hits) -> {
+            hits.removeLastOccurrence(reservedAt);
+            return hits.isEmpty() ? null : hits;
         });
     }
 

@@ -29,11 +29,10 @@ description: 用户反馈闭环领域。任务涉及右下角反馈浮窗、反�
 - `controller/FeedbackIngestController` — `/api/feedback/ingest`（公开+配额）、
   `/pending`、`/{id}/resolution`、`/inbox/status`（`X-Optimizer-Token`）
 - `service/feedback/FeedbackIngestGuard` — 配额与体积闸；`FeedbackService.ingest` — 幂等收件
-  - 防灌库（dev-board#2587，2026-12-22 外部脚本每轮换新 installId 一天灌约 270 条）：`FeedbackIngestGuard.checkClient` 按来源 IP（`ClientIp.of`）限 6 条/分钟、30 条/小时（`feedback.ingest.per-ip-*`，进程内计数，超了 429）。
-    **只有新落库的行才记账**（`recordClient`）：被拒、不合法、重传已收过的 clientRef 都不占名额，否则几条永远传不上去的坏行会每轮把名额吃光、后面的好行永远轮不到。
-    `FeedbackService.ingest` **每个 clientRef 都照存成行**（回执同步靠 clientRef 找行，不能合并到别的行），只是下列情形置 `SKIPPED` + `triageVerdict=NOISE`、`triageJson.reason` 写原因，`/pending` 只取 NEW 所以不进分诊：
-    `appVersion=dev`（`dev-build`）；同一安装 24 小时内同一段话且前一条还在 NEW（`duplicate-of-<id>`，前一条已分诊过的复现照常进队列）；无附件、≥24 字、且 7 天内已有 ≥2 个**别的正式版**安装交过一字不差的同一段话（`repeated-text-across-installs`，dev 行不算历史，前两份人一定看得到）。
-    **AI 内容举报（`contextJson.client.type=ai-content-report`）一律不打标**，保证走人工路线。
+  - 防灌库（dev-board#2587，2026-12-22 外部脚本每轮换新 installId 一天灌约 270 条）：`FeedbackIngestGuard.reserveClient` 按来源 IP（`ClientIp.of`）限 6 条/分钟、30 条/小时（`feedback.ingest.per-ip-*`，进程内计数，超了 429）。
+    **判定与占位在同一个 `ConcurrentHashMap.compute` 里原子完成**（不同 installId 落在不同分条锁上，先查后记会被并发越过）；这次没真正新收下一行（不合法、出错、缺 clientRef）就 `releaseClient` 退回名额，重传已收过的 clientRef 直接跳过本闸——否则几条永远传不上去的坏行会每轮把名额吃光。过期清理是惰性的（随请求最多每 10 分钟一遍）。
+    `FeedbackService.ingest` **每个 clientRef 都照存成行**。`appVersion=dev` 直接 `SKIPPED` + `NOISE`（`dev-build`）。**疑似重复只放进 `HELD`，不下结论**（无分诊判定、无结案时间，`triageJson.held/reason`）：同一安装 24 小时内同一段话且前一条还在 NEW（`duplicate-of-<id>`）；无附件、≥24 字、且 7 天内已有 ≥2 个**别的正式版**安装交过一字不差的同一段话（`repeated-text-across-installs`，dev 行不算历史）。
+    `HELD` 不进 `/pending`，但 `/pending` 回包带 `held` 计数供分诊方提醒有人去控制台看；人可经 resolution 端点放回 NEW 或直接处理；`/ingest/status` 对上传方把 HELD 报成 NEW，桌面端照常轮询。**AI 内容举报（`contextJson.client.type=ai-content-report`）一律不扣也不打标**，dev 构建发的也一样，保证走人工路线。
     桌面端 `FeedbackUploadService` 默认不上传 dev 构建的行（`findUploadableExcludingDevBuilds`，SQL 里 `lower(trim())` 与 `isDevBuild` 同口径），只有显式钉了 `feedback.upload.url` 才放行。回归 `FeedbackIngestFloodTest`、`UserFeedbackRepositoryFloodQueriesTest`（真实 H2）。
 - `service/feedback/FeedbackUploadService` — 桌面端异步补传（本地先落库，永不删）；**收件箱地址随当前站点**（`ai.account.sites.<id>.feedback-ingest-url`：cn → addin.aiworkdeck.com，intl → addin.workdeck.ai；`feedback.upload.url`/`FEEDBACK_UPLOAD_URL` 只做联调钉址，默认空；站点未选定不上传；`FeedbackResolutionSyncService` 共用同一解析，dev-board#1905）；启动补传与处理状态同步在 `ApplicationReadyEvent` 后启动，避免在 Bean 构造时争抢 JPA 初始化；提交后触发与半小时重试保留
 
