@@ -70,6 +70,18 @@ public class ProjectAiMessageService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.ai.harness.HarnessEvolutionService harnessEvolutionService;
 
+    /** 手工构造的测试里为 null：不查。 */
+    private com.checkba.repository.ProjectRepository projects;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setProjects(com.checkba.repository.ProjectRepository projects) {
+        this.projects = projects;
+    }
+
+    private boolean projectGone(Long projectId) {
+        return projects != null && !projects.existsById(projectId);
+    }
+
     public void setHarnessEvolutionService(com.checkba.service.ai.harness.HarnessEvolutionService harnessEvolutionService) {
         this.harnessEvolutionService = harnessEvolutionService;
     }
@@ -178,7 +190,7 @@ public class ProjectAiMessageService {
      *
      * <p>模型侧读取一律走 content（见 ProjectAiMessage#displayContent 的红线说明）。
      *
-     * @return 落库后的行 id；参数非法而没落库时返回 null。
+     * @return 落库后的行 id；参数非法或项目已删而没落库时返回 null。
      *         调用方拿它把本轮附件挂上去（{@link #recordAttachments}）——
      *         返回值是追加的，忽略它的既有调用方行为完全不变。
      */
@@ -209,6 +221,8 @@ public class ProjectAiMessageService {
         } catch (NumberFormatException e) {
             return null;
         }
+        // 助理（连同它的工作区）删掉的同时可能还有一轮在收尾：项目已经不在，就不再写下它的对话
+        if (projectGone(projectId)) return null;
         ProjectAiMessage msg = new ProjectAiMessage();
         msg.setProjectId(projectId);
         msg.setUserId(userId);
@@ -233,7 +247,7 @@ public class ProjectAiMessageService {
      * 没有轮次概念，用户两轮提问间隔小于 30 秒时，第二轮回复会覆盖第一轮回复。）
      *
      * @param existingMessageId 本轮已保存过的消息 ID；null 表示本轮首次保存
-     * @return 保存后的消息 ID（供本轮后续增量保存复用）；参数非法时返回 null
+     * @return 保存后的消息 ID（供本轮后续增量保存复用）；参数非法或项目已删时返回 null
      */
     public Long upsertAssistantMessage(String projectIdStr, Long userId, String conversationId, Long existingMessageId, String content) {
         return upsertAssistantMessage(projectIdStr, userId, conversationId, existingMessageId, content, null);
@@ -266,6 +280,7 @@ public class ProjectAiMessageService {
         } catch (NumberFormatException e) {
             return null;
         }
+        if (projectGone(projectId)) return null;
 
         if (existingMessageId != null) {
             java.util.Optional<ProjectAiMessage> existingOpt = repository.findById(existingMessageId);

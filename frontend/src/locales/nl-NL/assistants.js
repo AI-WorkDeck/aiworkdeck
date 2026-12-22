@@ -20,6 +20,7 @@ export default {
     noMatter: "Er is geen dossier waarin u kunt opslaan",
     saveToVault: "Bestand opslaan in kennisbank",
     saveFirst: "Sla het eerst op in een dossier en laat het daarna door AI bewerken.",
+    notInMatter: "Dit bestand is door een assistent geschreven en hoort niet bij het huidige dossier. Kies eerst “Opslaan in dossier…” en laat het daarna door mij bewerken, of vraag het die assistent.",
     filter: "Dossiers filteren",
     noMatch: "Geen overeenkomende dossiers",
   },

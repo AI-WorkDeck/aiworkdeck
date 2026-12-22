@@ -1129,7 +1129,7 @@ components:
       properties:
         type: { type: string, nullable: true }
         files: { type: array, items: { $ref: '#/components/schemas/MobileAssignmentTriggerFile' } }
-        scheduledFor: { type: string, nullable: true }
+        scheduledFor: { type: string, nullable: true, description: "计划运行的时间。ISO 8601，带电脑所在时区的偏移，如 2026-12-22T09:00:00+08:00；旧版本电脑是不带偏移的「2026-12-22 09:00」，按手机本机时区读" }
         targetDate: { type: string, nullable: true }
         leadDays: { type: integer, nullable: true }
         targetLabel: { type: string, nullable: true }
@@ -1174,8 +1174,8 @@ components:
             fileName: { type: string, nullable: true }
         nonDestructive: { type: boolean, description: 没有修订建议时为 true }
         canRetry: { type: boolean }
-        createdAt: { type: string, nullable: true }
-        finishedAt: { type: string, nullable: true }
+        createdAt: { type: string, nullable: true, description: "ISO 8601，带电脑所在时区的偏移，如 2026-12-22T09:00:00+08:00；旧版本电脑不带偏移，按手机本机时区读" }
+        finishedAt: { type: string, nullable: true, description: "ISO 8601，带电脑所在时区的偏移，如 2026-12-22T09:00:00+08:00；旧版本电脑不带偏移，按手机本机时区读" }
     MobileAssignmentInboxData:
       type: object
       required: [desktopOnline, desktopStatus, totalCount, projects, entries]
@@ -1254,8 +1254,8 @@ components:
         activeAssignmentCount: { type: integer, format: int64 }
         monthSpent: { $ref: '#/components/schemas/MobileAssistantMoney' }
         recentMatterName: { type: string, nullable: true, description: 最近更新的一个负责案件的名字；没有、或电脑设了精简模式时为 null（精简模式下 monthSpent 也为 null） }
-        createdAt: { type: string, nullable: true }
-        updatedAt: { type: string, nullable: true }
+        createdAt: { type: string, nullable: true, description: "ISO 8601，带电脑所在时区的偏移，如 2026-12-22T09:00:00+08:00；旧版本电脑不带偏移，按手机本机时区读" }
+        updatedAt: { type: string, nullable: true, description: "ISO 8601，带电脑所在时区的偏移，如 2026-12-22T09:00:00+08:00；旧版本电脑不带偏移，按手机本机时区读" }
     MobileAssistantTask:
       type: object
       required: [id, title, instruction, projectName, trigger, state, pausedReason, lastRun, nextFireAt, spentMonth, capCents, capCurrency, waitingFiles]
@@ -1285,10 +1285,10 @@ components:
             id: { type: integer, format: int64 }
             status: { type: string }
             decision: { type: string, nullable: true }
-            queuedAt: { type: string, nullable: true }
-            startedAt: { type: string, nullable: true }
-            finishedAt: { type: string, nullable: true }
-        nextFireAt: { type: string, nullable: true }
+            queuedAt: { type: string, nullable: true, description: "ISO 8601，带电脑所在时区的偏移，如 2026-12-22T09:00:00+08:00；旧版本电脑不带偏移，按手机本机时区读" }
+            startedAt: { type: string, nullable: true, description: "ISO 8601，带电脑所在时区的偏移，如 2026-12-22T09:00:00+08:00；旧版本电脑不带偏移，按手机本机时区读" }
+            finishedAt: { type: string, nullable: true, description: "ISO 8601，带电脑所在时区的偏移，如 2026-12-22T09:00:00+08:00；旧版本电脑不带偏移，按手机本机时区读" }
+        nextFireAt: { type: string, nullable: true, description: "ISO 8601，带电脑所在时区的偏移，如 2026-12-22T09:00:00+08:00；旧版本电脑不带偏移，按手机本机时区读" }
         spentMonth: { $ref: '#/components/schemas/MobileAssistantMoney' }
         capCents: { type: integer, format: int64, nullable: true }
         capCurrency: { type: string, nullable: true }
@@ -1303,9 +1303,10 @@ components:
       properties:
         id: { type: string }
         role: { type: string, enum: [user, assistant] }
-        text: { type: string, description: 只含给人看的正文（可含 Markdown），最长 2 万字 }
-        createdAt: { type: string, nullable: true }
+        text: { type: string, description: 只含给人看的正文（可含 Markdown），最长 2 万字；停下或出错的标记不在里面，看 stopped 与 failure }
+        createdAt: { type: string, nullable: true, description: "ISO 8601，带电脑所在时区的偏移，如 2026-12-22T09:00:00+08:00；旧版本电脑不带偏移，按手机本机时区读" }
         truncated: { type: boolean }
+        stopped: { type: boolean, description: "这条回答没写完就停下了：律师点了停止，或更早的一轮出错断掉（最近一轮的出错看 failure）。text 是停下之前已写出的部分，可能为空串。较早一轮出错的消息要到后续轮次开始后才标 stopped，用 after= 增量拉取的客户端看不到这个变化。还没有任何输出就停下的一轮没有这条消息，只有 running=false。用户消息恒为 false；旧版本电脑不带这个字段，按 false" }
     MobileAssistantQuestion:
       type: object
       nullable: true
@@ -3335,7 +3336,7 @@ paths:
       summary: 用户电脑上的助理，经云端内存实时转发、不落库（dev-board#2588）。
       parameters:
         - { $ref: '#/components/parameters/SessionId' }
-        - { name: deviceId, in: query, required: false, description: 有几台电脑时指明哪一台, schema: { type: string } }
+        - { name: deviceId, in: query, required: false, description: 有几台电脑时指明哪一台；不带时挑在线、版本认识助理的电脑里最近活跃的, schema: { type: string } }
       responses:
         "200":
           description: code 0 成功（含桌面不在线，见 desktopStatus）；未登录 code 4010；失败 code 1，可带 kind。
@@ -3348,7 +3349,7 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/SessionId' }
         - { name: id, in: path, required: true, description: 助理编号（只在那台电脑上有意义）, schema: { type: integer, format: int64 } }
-        - { name: deviceId, in: query, required: false, description: 有几台电脑时指明哪一台, schema: { type: string } }
+        - { name: deviceId, in: query, required: false, description: 有几台电脑时指明哪一台；不带时挑在线、版本认识助理的电脑里最近活跃的, schema: { type: string } }
       responses:
         "200":
           description: code 0 成功（含桌面不在线，见 desktopStatus）；未登录 code 4010；失败 code 1，可带 kind。
@@ -3363,7 +3364,7 @@ paths:
         - { name: id, in: path, required: true, description: 助理编号（只在那台电脑上有意义）, schema: { type: integer, format: int64 } }
         - { name: conversationId, in: query, required: false, schema: { type: string } }
         - { name: after, in: query, required: false, description: 只要这条消息之后的, schema: { type: string } }
-        - { name: deviceId, in: query, required: false, description: 有几台电脑时指明哪一台, schema: { type: string } }
+        - { name: deviceId, in: query, required: false, description: 有几台电脑时指明哪一台；不带时挑在线、版本认识助理的电脑里最近活跃的, schema: { type: string } }
       responses:
         "200":
           description: code 0 成功（含桌面不在线，见 desktopStatus）；未登录 code 4010；失败 code 1，可带 kind。

@@ -38,7 +38,17 @@ public class DesktopStreamService {
     /** lastSeen 的硬上限：超过就从最老的开始淘汰（当前连着的键不淘汰）。 */
     static final int MAX_LAST_SEEN = 1000;
 
-    private final Map<String, SseEmitter> emitters = new ConcurrentHashMap<>();
+    /** 一条门铃流，记着是何时连上的。 */
+    private static final class Connection extends SseEmitter {
+        final long since;
+
+        Connection(long since) {
+            super(0L);
+            this.since = since;
+        }
+    }
+
+    private final Map<String, Connection> emitters = new ConcurrentHashMap<>();
     /** 最后一次成功送达（建连 / ping / nudge）的时刻；断线后保留，用于「最后在线」。 */
     private final Map<String, Long> lastSeen = new ConcurrentHashMap<>();
     private final LongSupplier clock;
@@ -74,7 +84,7 @@ public class DesktopStreamService {
         String key = key(userId, deviceId);
         // 定时清扫只在 ping 那一轮跑；建连这里再收一次口，免得高频换 deviceId 在两轮之间撑爆
         if (lastSeen.size() >= MAX_LAST_SEEN) pruneLastSeen();
-        SseEmitter emitter = new SseEmitter(0L);
+        Connection emitter = new Connection(clock.getAsLong());
         if (closing) { emitter.complete(); return emitter; }
         // 两参 remove：只在映射仍指向本连接时摘掉——被顶掉的旧连接收尾时不能把新连接一起摘了
         emitter.onCompletion(() -> emitters.remove(key, emitter));
@@ -116,6 +126,12 @@ public class DesktopStreamService {
         return emitters.containsKey(key(userId, deviceId));
     }
 
+    /** 这条门铃流连了多久（毫秒）；不在线为 0。 */
+    public long onlineMs(Long userId, String deviceId) {
+        Connection current = emitters.get(key(userId, deviceId));
+        return current == null ? 0 : Math.max(0, clock.getAsLong() - current.since);
+    }
+
     /** 最后一次确认连着的时刻（毫秒）；从没连过为空。 */
     public OptionalLong lastSeenMs(Long userId, String deviceId) {
         Long ms = lastSeen.get(key(userId, deviceId));
@@ -128,7 +144,7 @@ public class DesktopStreamService {
      */
     @Scheduled(fixedDelay = 15_000)
     public void ping() {
-        for (Map.Entry<String, SseEmitter> e : emitters.entrySet()) {
+        for (Map.Entry<String, Connection> e : emitters.entrySet()) {
             try {
                 send(e.getKey(), e.getValue(), "ping", "{\"ts\":" + clock.getAsLong() + "}");
             } catch (Throwable t) {

@@ -38,8 +38,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
-import java.time.temporal.ChronoUnit;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -137,7 +136,7 @@ public class DesktopAssistantRelayService {
         } catch (MobileAssistantRelayException e) {
             return refused(e);
         } catch (AccountException e) {
-            return refused(new MobileAssistantRelayException(accountKind(AgentOrchestrator.assignmentAccountKey(e)), e.getMessage()));
+            return refused(new MobileAssistantRelayException(accountKind(AgentOrchestrator.assignmentAccountKey(e)), MobileChatText.notice(e.getMessage())));
         } catch (IllegalArgumentException | SecurityException e) {
             // 核对之后、收下之前助理被删掉时，编排器拒绝这一轮：同样是「助理已不在」
             return refused(id != null && gone(userId, id) ? MobileAssistantRelayException.gone()
@@ -275,7 +274,7 @@ public class DesktopAssistantRelayService {
         return out;
     }
 
-    /** 时间写成文本：中转客户端的序列化器不认 java.time。 */
+    /** 时间写成带偏移的文本：中转客户端的序列化器不认 java.time，手机与电脑也不一定在同一个时区。 */
     private static Map<String, Object> wire(Map<String, Object> view) {
         view.replaceAll((key, value) -> value instanceof LocalDateTime t ? time(t)
                 : value instanceof Map<?, ?> nested ? wire(pick(nested, nested.keySet().toArray(String[]::new))) : value);
@@ -283,7 +282,7 @@ public class DesktopAssistantRelayService {
     }
 
     private static String time(LocalDateTime t) {
-        return t == null ? null : DateTimeFormatter.ISO_LOCAL_DATE_TIME.format(t.truncatedTo(ChronoUnit.SECONDS));
+        return MobileAssignmentInboxService.offsetTime(t, ZoneId.systemDefault());
     }
 
     // ---------------------------------------------------------------- chat: reading
@@ -325,7 +324,11 @@ public class DesktopAssistantRelayService {
             if (row == last && AgentRunStateService.RunStatus.AWAITING_APPROVAL.name().equals(status)) {
                 text = (text + "\n\n" + MobileChatText.confirmOnDesktop()).strip();
             }
-            if (text.isEmpty()) continue;
+            // 没写完就停下的：律师点了停止，或更早一轮出错断掉（最近一轮的出错看 failure）。
+            // 停下前只有过程、没有正文的照样给一条空的。连过程都还没有时编排器不落助理行，这里就没有这条消息：手机只能从 running=false 知道停了
+            boolean stopped = !user && (MobileChatText.stopped(row.getContent())
+                    || MobileChatText.cutByError(row.getContent()) && (row != last || out.get("failure") == null));
+            if (text.isEmpty() && !stopped) continue;
             boolean truncated = text.length() > MAX_SHOWN_CHARS;
             if (truncated) text = cut(text);
             Map<String, Object> m = new LinkedHashMap<>();
@@ -334,6 +337,7 @@ public class DesktopAssistantRelayService {
             m.put("text", text);
             m.put("createdAt", time(row.getCreatedAt()));
             m.put("truncated", truncated);
+            m.put("stopped", stopped);
             shown.add(m);
         }
         return out;
@@ -380,8 +384,10 @@ public class DesktopAssistantRelayService {
         String notice = last != null && "ASSISTANT".equals(last.getRole()) ? last.getDisplayContent() : null;
         String message = AiFailureNotices.shown(notice, key);
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("kind", accountKind(key == null && AiFailureNotices.isQuotaNotice(message) ? AiFailureNotices.QUOTA_EXHAUSTED : key));
-        m.put("message", message);
+        // 键只在内存里：重启过、或换模型时才发现没登录的，按落库的那句认
+        String kind = accountKind(key == null && AiFailureNotices.isQuotaNotice(message) ? AiFailureNotices.QUOTA_EXHAUSTED : key);
+        m.put("kind", kind == null && MobileChatText.signedOut(message) ? MobileAssistantRelayException.NOT_SIGNED_IN : kind);
+        m.put("message", MobileChatText.notice(message));
         return m;
     }
 

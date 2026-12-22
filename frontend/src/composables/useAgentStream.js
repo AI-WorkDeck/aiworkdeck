@@ -891,9 +891,26 @@ export function useAgentStream() {
         return true
     }
 
+    /** 在最后一条用户消息下面加一行小字（SSE context_notice，以及宿主自己拦下的事）。 */
+    const addContextNotice = (d) => {
+        if (!d || !d.kind) return
+        const b = [...bubbles.value].reverse().find((bubble) => bubble.role === 'USER')
+        if (!b) return
+        if (!Array.isArray(b.contextNotices)) b.contextNotices = []
+        const fileId = d.fileId == null ? '' : String(d.fileId)
+        // 同一条消息重发（重试/续跑）、同一轮里连着被拦几次时，不要堆成几份一样的提示
+        if (b.contextNotices.some((n) => n.kind === d.kind && n.fileId === fileId)) return
+        b.contextNotices.push({
+            kind: String(d.kind),
+            fileId,
+            name: d.name == null ? '' : String(d.name),
+            detail: d.detail == null ? '' : String(d.detail)
+        })
+    }
+
     const sendMessage = async ({
         prompt, displayText = '', contentHtml = '', fileList = [], projectId,
-        modelId = 'default', mode = 'AGENT', activeContext = null, skillIds = [],
+        modelId = 'default', mode = 'AGENT', activeContext = null, assistantFileOpen = false, skillIds = [],
         submissionMode = 'steer', clientRequestId = '', decisionAssistEnabled = false,
         _userImages = [], _userContextFiles = [],
         // X39：接着写这个中途断开的气泡（不新建用户/助手气泡，续写追加进同一个气泡）
@@ -1033,6 +1050,8 @@ export function useAgentStream() {
                 fileIds: fileList.map(f => f.id), // Legacy compatibility
                 // NEW: Active context (auto-detected current tab) — 与用户气泡上的快照同源（dev-board#1118）
                 activeContext: activeContextSnapshot,
+                // 眼前开着的是助理写的文件（dev-board#2588）：没有当前文档可带，但也不是「没有打开」
+                ...(assistantFileOpen && !activeContextSnapshot ? { assistantFileOpen: true } : {}),
                 // 用户主动选择的 Skill；为空则后端只走触发词自动匹配
                 skillIds: Array.isArray(skillIds) && skillIds.length ? skillIds : null,
                 // X39：后端据此把本轮当成「接着写最后一条中途断开的回答」（不落用户行、写回同一行）
@@ -1569,24 +1588,7 @@ export function useAgentStream() {
 
         if (evt === 'context_notice') {
             try {
-                const d = JSON.parse(dataStr)
-                if (!d || !d.kind) return
-                for (let i = bubbles.value.length - 1; i >= 0; i--) {
-                    const b = bubbles.value[i]
-                    if (b.role !== 'USER') continue
-                    if (!Array.isArray(b.contextNotices)) b.contextNotices = []
-                    // 同一条消息重发（重试/续跑）时不要堆成两份一样的提示
-                    const dup = b.contextNotices.some((n) => n.kind === d.kind && n.fileId === d.fileId)
-                    if (!dup) {
-                        b.contextNotices.push({
-                            kind: String(d.kind),
-                            fileId: d.fileId == null ? '' : String(d.fileId),
-                            name: d.name == null ? '' : String(d.name),
-                            detail: d.detail == null ? '' : String(d.detail)
-                        })
-                    }
-                    break
-                }
+                addContextNotice(JSON.parse(dataStr))
             } catch (e) {
                 console.error('Failed to parse context_notice', e)
             }
@@ -3207,6 +3209,7 @@ export function useAgentStream() {
         saveWaiting,
         isStreaming,
         sendMessage,
+        addContextNotice,
         abort,
         pause,
         pausePending,

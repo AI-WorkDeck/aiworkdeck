@@ -143,6 +143,25 @@ class AssistantContextAssemblyTest {
         bothLanguages(true, "不能改案件里的文件，不能加日程，不能看别的案件。做不到的不许诺", "You can't change files in a matter, add calendar items, or see other matters. Don't promise");
     }
 
+    /** 走查：问「这周有哪些日期」，只看了日程就答没有，而案件里放着后天开庭的传票。 */
+    @Test
+    void theAssistantIsToldToLookForDatesInRecentFilesAndToSayWhatItLookedAt() {
+        bothLanguages(true, "先用 list_matter_tasks 看日程，再用 list_matter_files（recentDays=14、newestFirst=true）列近期文件",
+                "read the schedule with list_matter_tasks, then list recent files with list_matter_files (recentDays=14, newestFirst=true)");
+        bothLanguages(true, "没看文件（或读不了）就不能说「没有」，只能说「日程里没有登记，文件我还没看」", "never say there is nothing; say \"nothing is on the schedule, and I have not read the files yet\"");
+        bothLanguages(true, "不要提出帮律师录入日程", "Never offer to put a date on the schedule");
+    }
+
+    /** 刚导入几百份文件的案件、负责几十个案件：问一句日期不能等于全读一遍。 */
+    @Test
+    void lookingForDatesHasLimits() {
+        bothLanguages(true, "多于 5 个时，先问律师要看哪几个案件，或者只看最近有新文件的 5 个", "with more than 5, first ask the lawyer which matters to look at, or look only at the 5 with the most recent files");
+        bothLanguages(true, "每个问题最多用 read_matter_file 读 10 份，几个案件合计；名字像传票、通知、裁定、判决、函、期限的先读",
+                "Read at most 10 files with read_matter_file per question, all matters together. Read first the ones whose names look like a summons, notice, ruling, judgment, letter or deadline");
+        bothLanguages(true, "只在近期文件里挑，更早的只有律师点名才读", "pick only from the recent files, and read older ones only when the lawyer names them");
+        bothLanguages(true, "「另有 N 份近期文件没看」，并问要不要接着看", "\"N more recent files not read\" and ask whether to go on");
+    }
+
     @Test
     void theAssistantIsToldNotToDecideWhichPartyIsOurSide() {
         bothLanguages(true, "不替律师认定哪一方是我方", "Don't decide for the lawyer which party is our side");

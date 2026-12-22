@@ -329,6 +329,43 @@ class AgentOrchestratorInboxTest {
         verify(tools, never()).getAllSpecifications(any(), any());
     }
 
+    /** 走查：助理写的文件开在前面，案件对话答「当前没有打开的文档」。开跑与插话两处都要说实情，助理对话与有当前文档时不说。 */
+    @Test
+    void aMatterChatIsToldThatTheOpenFileIsAnAssistants() throws Exception {
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        when(tools.execute(eq("list_matters"), any(), any())).thenAnswer(inv -> {
+            entered.countDown();
+            await(release);
+            return new ToolRegistry.ToolResult("ok", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(List.of(tool("list_matters", "a"))),
+                AiMessage.from("done"), AiMessage.from("done")));
+        var opening = request("first", "af-1", "steer");
+        opening.setAssistantFileOpen(true);
+        var first = inbox.submit(opening, 7L);
+        Thread run = new Thread(() -> orchestrator.acceptInboxSubmission(first.getId()));
+        run.start();
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+        var steer = request("second", "af-2", "steer");
+        steer.setAssistantFileOpen(true);
+        inbox.submit(steer, 7L);
+        release.countDown();
+        run.join(5000);
+        assertFalse(run.isAlive());
+        List<String> said = modelRequests.get(modelRequests.size() - 1).stream().filter(UserMessage.class::isInstance)
+                .map(m -> ((UserMessage) m).singleText()).toList();
+        for (String text : List.of("first", "second")) {
+            assertTrue(said.stream().anyMatch(s -> s.startsWith(text + "\n\n") && s.contains("这份文件是助理写的，不属于当前案件。先点“存到案件…”把它存进案件再让我改，或者直接让那位助理改。")), said.toString());
+        }
+
+        modelRequests.clear();
+        var withDocument = withOpenDocument(request("third", "af-3", "steer"));
+        withDocument.setAssistantFileOpen(true);
+        orchestrator.acceptInboxSubmission(inbox.submit(withDocument, 7L).getId());
+        orchestrator.acceptInboxSubmission(inbox.submit(request("fourth", "af-4", "steer"), 7L).getId());
+        assertTrue(modelRequests.stream().flatMap(List::stream).noneMatch(m -> m instanceof UserMessage u && u.singleText().contains("助理写的")));
+    }
+
     @Test
     void aRestartedAssistantChatIsStillAnAssistantChat() {
         durableRunStates();

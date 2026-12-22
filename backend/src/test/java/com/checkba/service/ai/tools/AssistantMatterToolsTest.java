@@ -247,6 +247,79 @@ class AssistantMatterToolsTest {
         assertEquals(205, ids.size());
     }
 
+    /** 走查：问「这周有哪些日期」时没看刚进来的传票。近期文件要一次就拿得到。 */
+    @Test
+    void recentFilesCanBeListedFirstOrOnTheirOwn() {
+        LocalDateTime now = LocalDateTime.now();
+        Map<String, Integer> days = new LinkedHashMap<>();
+        days.put("旧合同.docx", 400);
+        days.put("传票.docx", 1);
+        days.put("上月来函.docx", 30);
+        days.put("举证通知.docx", 5);
+        days.forEach((name, ago) -> {
+            ProjectFile f = files.findById(file(covered, null, name, false)).orElseThrow();
+            f.setCreatedAt(now.minusDays(ago));
+            f.setUpdatedAt(name.startsWith("举证") ? now.minusYears(1) : now.minusDays(ago));   // 导入的文件带着原来的更新时间
+            files.save(f);
+        });
+        assertEquals(List.of("传票", "举证通知", "上月来函", "旧合同"), names(call("list_matter_files", "{\"matterId\":" + covered + ",\"newestFirst\":true}")));
+        String recent = call("list_matter_files", "{\"matterId\":" + covered + ",\"recentDays\":14}");
+        assertEquals(List.of("传票", "举证通知"), names(recent));
+        assertTrue(recent.startsWith("文件（共 2 份）") && recent.contains("举证通知.docx，进来或更新于 " + now.minusDays(5).toLocalDate()), recent);
+        assertEquals(List.of("旧合同", "传票", "上月来函", "举证通知"), names(call("list_matter_files", "{\"matterId\":" + covered + "}")), "as before without them");
+        assertEquals(4, names(call("list_matter_files", "{\"matterId\":" + covered + ",\"recentDays\":0}")).size());
+        files.findAll().stream().filter(f -> f.getName().startsWith("传票") || f.getName().startsWith("举证")).forEach(files::delete);
+        String none = call("list_matter_files", "{\"matterId\":" + covered + ",\"recentDays\":14}");
+        assertTrue(none.startsWith("最近 14 天没有新进或更新的文件；更早的没有列出"), none);
+        assertEquals("这个案件的日程里没有登记日期或任务；文件里可能写有日期。", call("list_matter_tasks", "{\"matterId\":" + covered + "}"));
+
+        for (int i = 0; i < 205; i++) file(covered, null, "f" + i + ".docx", false);
+        String first = call("list_matter_files", "{\"matterId\":" + covered + ",\"recentDays\":14}");
+        assertTrue(first.endsWith("还有 5 份没有列出，nextOffset=200"), first.substring(first.length() - 60));
+        Set<String> all = new HashSet<>(names(first));
+        all.addAll(names(call("list_matter_files", "{\"matterId\":" + covered + ",\"recentDays\":14,\"offset\":200}")));
+        assertEquals(205, all.size());
+    }
+
+    /** 带了文件夹时，「没有近期文件」只说这个文件夹；文件夹写错了如实说找不到。 */
+    @Test
+    void nothingRecentInAFolderIsNotSaidOfTheWholeMatter() {
+        Long evidence = file(covered, null, "证据", true);
+        ProjectFile old = files.findById(file(covered, evidence, "旧合同.docx", false)).orElseThrow();
+        old.setCreatedAt(LocalDateTime.now().minusDays(400));
+        old.setUpdatedAt(old.getCreatedAt());
+        files.save(old);
+        file(covered, null, "传票.docx", false);
+        file(covered, null, "空的", true);
+        String args = "{\"matterId\":" + covered + ",\"folder\":\"%s\"%s}";
+        String none = call("list_matter_files", args.formatted("证据", ",\"recentDays\":14"));
+        assertTrue(none.startsWith("在〈证据〉里，最近 14 天没有新进或更新的文件") && none.contains("去掉 folder 可以看整个案件"), none);
+        for (String recent : List.of(",\"recentDays\":14", "")) {
+            String wrong = call("list_matter_files", args.formatted("证剧", recent));
+            assertTrue(wrong.startsWith("Error: 这个案件里找不到文件夹〈证剧〉"), wrong);
+        }
+        assertEquals("这个文件夹里没有文件。", call("list_matter_files", args.formatted("空的", "")));
+        assertEquals(List.of("传票"), names(call("list_matter_files", "{\"matterId\":" + covered + ",\"recentDays\":14}")));
+    }
+
+    /** 案件多时要挑「最近有新文件的几个」：列案件时就给出日期，不必逐个去列。 */
+    @Test
+    void theMatterListSaysWhenTheLatestFileCameIn() {
+        assertFalse(call("list_matters", "{}").contains("最近一份文件"), "no files yet");
+        ProjectFile f = files.findById(file(covered, null, "传票.docx", false)).orElseThrow();
+        f.setCreatedAt(LocalDateTime.of(2026, 12, 20, 9, 0));
+        files.save(f);
+        String matters = call("list_matters", "{}");
+        assertTrue(matters.contains("文件 1 份") && matters.contains("，最近一份文件进来或更新于 2026-12-20"), matters);
+    }
+
+    private static List<String> names(String list) {
+        List<String> out = new ArrayList<>();
+        var m = java.util.regex.Pattern.compile("fileId=\\d+，(.+?)\\.docx").matcher(list);
+        while (m.find()) out.add(m.group(1));
+        return out;
+    }
+
     @Test
     void refusesEverythingOutsideItsScope() throws Exception {
         Long bobs = project(bob, "LITIGATION", "王五案");

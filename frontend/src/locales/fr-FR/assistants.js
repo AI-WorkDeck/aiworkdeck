@@ -20,6 +20,7 @@ export default {
     noMatter: "Aucun dossier dans lequel vous puissiez enregistrer",
     saveToVault: "Enregistrer le fichier dans la base",
     saveFirst: "Enregistrez-le d’abord dans un dossier, puis demandez à l’IA de le modifier.",
+    notInMatter: "Ce fichier a été rédigé par un assistant et ne fait pas partie du dossier actuel. Utilisez d’abord « Enregistrer dans un dossier… », puis demandez-moi de le modifier, ou demandez-le à cet assistant.",
     filter: "Filtrer les dossiers",
     noMatch: "Aucun dossier correspondant",
   },

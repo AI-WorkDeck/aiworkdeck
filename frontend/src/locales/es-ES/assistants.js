@@ -20,6 +20,7 @@ export default {
     noMatter: "No hay ningún asunto en el que pueda guardar",
     saveToVault: "Guardar el archivo en la base",
     saveFirst: "Guárdelo primero en un asunto y luego pida a la IA que lo edite.",
+    notInMatter: "Este archivo lo escribió un asistente y no pertenece al asunto actual. Use primero «Guardar en un asunto…» y luego pídame que lo edite, o pídaselo a ese asistente.",
     filter: "Filtrar asuntos",
     noMatch: "No hay asuntos que coincidan",
   },

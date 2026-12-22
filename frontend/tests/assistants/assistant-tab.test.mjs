@@ -4,15 +4,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { parse as parseSfc } from 'vue/compiler-sfc'
+import { parse as parseJs } from '@babel/parser'
 import { assistantTabMethods, assistantTabData, assistantTabComputed } from '../../src/pages/project-overview/assistantTab.js'
 import { serialize, serializeTab, restore, snapshotFileIds, snapshotHasAssistants, tabSnapshotMethods, SINGLETON_TAB_TYPES } from '../../src/pages/project-overview/tabSnapshot.js'
 import { NON_FILE_TAB_TYPES, fileKindClass } from '../../src/pages/project-overview/fileKind.js'
-import { isContextEligibleTab } from '../../src/pages/project-overview/activeTabContext.js'
+import { isContextEligibleTab, isAssistantFileInFront } from '../../src/pages/project-overview/activeTabContext.js'
 import { isPaneAllowedWithoutProject } from '../../src/pages/project-overview/noProjectShell.js'
 import { AVATAR_TONES, parseAvatar, formatAvatar } from '../../src/utils/assistantAvatar.js'
 import { COMMANDS, isEnabled } from '../../src/config/commands/index.js'
 import { createRestartRecovery } from '../../src/pages/project-overview/restartRecovery.js'
 import { normalizeMessageTarget } from '../../src/utils/messageTargets.js'
+import { beginChatSubmission, failChatSubmission, shouldClearChatDraft } from '../../src/composables/chatSubmissionState.mjs'
 
 const read = path => readFileSync(new URL('../../src/' + path, import.meta.url), 'utf8')
 const mine = (extra = {}) => ({ id: 1, name: '我的助理', isDefault: true, homeProjectId: 900, pendingCount: 2, ...extra })
@@ -377,12 +380,13 @@ test('N3 上方那一条不在了，PDF 就不再让出它的高度', () => {
 // B1：案件对话开着、助理的文件在焦点。后端没有当前文档可给，命令不带 targetFileId，只有派发这一刻拦得住。
 const agentSource = read('pages/project-overview/agentClientActions.js').replace(/^import .*$/gm, '').replace('export function shouldFlushDocStream', 'function shouldFlushDocStream').replace('export const agentClientActionMethods = {', 'return {')
 function agent(fileId, tabs) {
-  const ran = [], replies = []
+  const ran = [], replies = [], notices = []
   const methods = new Function('sendEditorResult', 'isDocMutatingAction', 'actionBudgetMs', 'uni', 'agentPdfExportResult', agentSource)(async (...args) => replies.push(args), () => false, () => 11000, { showToast() {} }, () => ({ success: true }))
   const vm = { ...methods, projectId: 3, leftFiles: tabs, rightFiles: [], focusedPane: 'left', activeFileIdLeft: fileId, $t: key => key, libreOfficeActive: true,
     libreOfficeExecutor: { executeCommand: async action => { ran.push(action); return { success: true, text: '正文', bytes: new Uint8Array(1) } } },
     resolveLibreExecutorFileId: executor => (executor ? String(fileId) : null) }
-  return { vm, ran, replies }
+  vm.$refs = { chatInterface: { addContextNotice: (...args) => notices.push(args) } }
+  return { vm, ran, replies, notices }
 }
 for (const [name, actions] of Object.entries({
   'Word': ['get_document_text', 'replace_paragraph', 'export_pdf'],
@@ -396,16 +400,25 @@ for (const [name, actions] of Object.entries({
       await mine.vm.handleEditorCommand(command)
       assert.deepEqual(mine.ran, [], action)
       assert.deepEqual([mine.replies.length, mine.replies[0][2]], [1, false], '当场回绝')
+      assert.equal(mine.replies[0][4], 'assistants.file.notInMatter', '给模型的是实情，不是「请先打开一个文档」')
+      assert.deepEqual(mine.notices, [[{ kind: 'assistant_file' }, 'c']], '对话里也有一行')
       const matter = agent(5, [{ id: 5 }, { id: 88, workspaceProjectId: 900, assistantId: 1 }])
       await matter.vm.handleEditorCommand(command)
       assert.deepEqual(matter.ran, [action], '案件自己的文档照常')
+      assert.deepEqual(matter.notices, [])
+      // 命令指明了案件文档、而律师切到了助理的文件：不是要改助理的文件，照旧说
+      const aimed = agent(88, [{ id: 5 }, { id: 88, workspaceProjectId: 900, assistantId: 1 }])
+      await aimed.vm.handleEditorCommand({ ...command, targetFileId: 5 })
+      assert.deepEqual([aimed.ran, aimed.replies[0][4], aimed.notices], [[], '编辑器未就绪，请先打开一个文档', []])
     }
   })
 }
 
 test('B1 流式写入同样不落到助理的文件上，没有目标 id 时也不行', async () => {
   const mine = agent(88, [{ id: 88, workspaceProjectId: 900 }])
-  assert.ok(mine.vm.docStreamBlockReason())
+  assert.equal(mine.vm.docStreamBlockReason(), 'assistants.file.notInMatter')
+  mine.vm._docStreamTargetFileId = 5
+  assert.notEqual(mine.vm.docStreamBlockReason(), 'assistants.file.notInMatter')
   assert.equal(agent(5, [{ id: 88, workspaceProjectId: 900 }]).vm.docStreamBlockReason(), null)
 })
 
@@ -414,6 +427,10 @@ test('B1 PDF：没有编辑器执行器，案件对话只能按文件编号在�
   Object.assign(pdf.vm, { libreOfficeExecutor: null, libreOfficeActive: false })
   await pdf.vm.handleEditorCommand({ action: 'get_document_text', params: {}, conversationId: 'c', requestId: 'r' })
   assert.equal(pdf.replies[0][2], false)
+  assert.equal(pdf.replies[0][4], '编辑器未就绪，请先打开一个文档')
+  pdf.vm.assistantFileOpen = true
+  await pdf.vm.handleEditorCommand({ action: 'get_document_text', params: {}, conversationId: 'c', requestId: 'r' })
+  assert.equal(pdf.replies[1][4], 'assistants.file.notInMatter')
   const pane = read('components/PdfPreviewPane.vue')
   assert.ok(!/ai-prompt|AI_PROMPT_EVENT/.test(pane))
 })
@@ -424,6 +441,95 @@ function pageMethod(name, deps) {
   const start = head.index + head[0].length
   return new Function(...Object.keys(deps), `return ${head[1] || ''}function (${head[2]}) {${page.slice(start, page.indexOf('\n    },\n', start))}\n}`)(...Object.values(deps))
 }
+
+test('B1 眼前开着助理的文件：发给 AI 的是「开着助理的文件」，不是「没有文档」', () => {
+  const mine = { id: 88, workspaceProjectId: 900 }, matter = { id: 5 }
+  assert.equal(isAssistantFileInFront({ focusedPane: 'left', activeFileLeft: mine }), true)
+  assert.equal(isAssistantFileInFront({ focusedPane: 'right', activeFileLeft: mine, activeFileRight: { id: 'web', tabType: 'web' } }), false)
+  assert.equal(isAssistantFileInFront({ focusedPane: 'right', activeFileLeft: matter, activeFileRight: mine }), false, '旁边的案件文档就是当前文档')
+  assert.equal(isAssistantFileInFront({ focusedPane: 'left', activeFileLeft: matter }), false)
+  assert.equal(isAssistantFileInFront({}), false)
+  const chat = read('components/ChatInterface.vue'), page = read('pages/project-overview/project-overview.vue')
+  assert.match(page, /:assistant-file-open="assistantFileOpen"/)
+  assert.match(chat, /case 'assistant_file': return t\('assistants\.file\.notInMatter'\)/)
+})
+
+// ChatInterface 的 setup 里取出真的函数来跑：发送路径都要经过同一个 sendMessage 包装
+const chatScript = parseSfc(read('components/ChatInterface.vue')).descriptor.script.content
+const chatSetup = parseJs(chatScript, { sourceType: 'module' }).program.body.find(node => node.type === 'ExportDefaultDeclaration')
+  .declaration.properties.find(node => node.key?.name === 'setup').body.body
+const chatFunction = name => {
+  const found = chatSetup.flatMap(node => node.type === 'VariableDeclaration' ? node.declarations : []).find(node => node.id?.name === name)?.init
+    || chatSetup.find(node => node.type === 'ReturnStatement').argument.properties.find(node => node.key?.name === name)?.value
+  assert.ok(found, name)
+  return chatScript.slice(found.start, found.end)
+}
+function chatSender(props) {
+  const sent = []
+  const scope = {
+    props, sendAgentMessage: async options => { sent.push(options); return { status: 'accepted', messageId: 'm' } },
+    decisionAssistState: {}, syncDecisionAssistPreference: () => false, t: key => key, uni: { showToast() {}, $emit() {} }, emit() {},
+    isStreaming: { value: false }, currentModelId: { value: 'auto' }, currentModeId: { value: 'AGENT' }, currentConversationId: { value: 'c' },
+    currentSkillIds: () => [], scrollToBottom() {}, bubbles: { value: [] }, activeDocChip: { value: null }, isContextEligibleTab, isEnglish: () => false,
+    formatAskUserAnswer: option => ({ prompt: 'answer', displayText: option.selected[0] }), console: { log() {}, warn() {} },
+  }
+  const names = ['handleContinue', 'handleArtifactApprove', 'handleQuestionAnswer', 'sendExternalPrompt', 'continueAnswer']
+  const run = new Function(...Object.keys(scope), `let lastRunMode = null
+    const continuationMode = ${chatFunction('continuationMode')}
+    const sendMessage = ${chatFunction('sendMessage')}
+    return { sendMessage, ${names.map(name => `${name}: ${chatFunction(name)}`).join(', ')} }`)(...Object.values(scope))
+  return { run, sent }
+}
+
+test('B1 眼前开着助理的文件：继续、批准计划、回答提问卡、点文字选项、外部提示词，每条路径都带上', async () => {
+  const paths = {
+    continue: run => run.handleContinue(),
+    approve: run => run.handleArtifactApprove({ id: 1, type: 'plan' }),
+    card: run => run.handleQuestionAnswer({ kind: 'ask_user', id: 'q', selected: ['甲'] }),
+    option: run => run.handleQuestionAnswer('甲'),
+    external: run => run.sendExternalPrompt('核查'),
+    resume: run => run.continueAnswer({ isStreaming: false }),
+  }
+  for (const open of [true, false]) {
+    for (const [name, go] of Object.entries(paths)) {
+      const { run, sent } = chatSender({ projectId: 3, assistantFileOpen: open })
+      await go(run)
+      assert.equal(sent.length, 1, name)
+      assert.equal(sent[0].assistantFileOpen, open, name)
+    }
+  }
+  assert.equal(chatScript.match(/sendAgentMessage\(/g).length, 1, '没有绕过包装的发送')
+})
+
+test('B1 普通发送取开始发送那一刻的快照：上传图片期间切走标签也不变；开没开变了就不是同一次重试', async () => {
+  const { run, sent } = chatSender({ projectId: 3, assistantFileOpen: false })
+  await run.sendMessage({ prompt: '看这份', assistantFileOpen: true })
+  assert.equal(sent[0].assistantFileOpen, true, '明确给的优先于此刻的')
+  assert.match(chatScript, /beginChatSubmission\(submissionTracker, \{[\s\S]{0,900}?activeContext,\s+assistantFileOpen: props\.assistantFileOpen,\s+\}/)
+  assert.match(chatScript, /submitChatAttempt\(attempt, \(\) => sendMessage\(\{[\s\S]{0,600}?assistantFileOpen: attempt\.assistantFileOpen,/)
+  assert.match(chatScript, /const currentDraft = \{[\s\S]{0,900}?assistantFileOpen: attempt\.assistantFileOpen,/)
+  let n = 0
+  const tracker = {}, id = () => String(++n), draft = { prompt: '看这份', assistantFileOpen: true }
+  const first = beginChatSubmission(tracker, draft, id)
+  assert.equal(first.assistantFileOpen, true)
+  assert.equal(shouldClearChatDraft(first, { ...draft }), true)
+  failChatSubmission(tracker, first)
+  assert.equal(beginChatSubmission(tracker, { ...draft }, id).clientRequestId, first.clientRequestId)
+  const closed = beginChatSubmission(tracker, { ...draft, assistantFileOpen: false }, id)
+  assert.notEqual(closed.clientRequestId, first.clientRequestId)
+  assert.equal(closed.assistantFileOpen, false)
+})
+
+test('B1 那一行提示：挂在最后一条用户消息下面，连着被拦几次也只有一行，别的会话的不显示', async () => {
+  const { buildAgentStreamFactory } = await import('../_lib/agent-stream-factory.mjs')
+  const stream = buildAgentStreamFactory()
+  stream.addContextNotice({ kind: 'assistant_file' })
+  stream.bubbles.value.push({ role: 'USER', content: '一' }, { role: 'ASSISTANT', content: '好' }, { role: 'USER', content: '二' }, { role: 'ASSISTANT', content: '' })
+  stream.addContextNotice({ kind: 'assistant_file' })
+  stream.addContextNotice({ kind: 'assistant_file' })
+  assert.deepEqual(stream.bubbles.value.map(b => (b.contextNotices || []).map(n => n.kind)), [[], [], ['assistant_file'], []])
+  assert.match(read('components/ChatInterface.vue'), /if \(!conversationId \|\| conversationId === currentConversationId\.value\) addContextNotice\(notice\)/)
+})
 
 test('B1 右键「AI 修订」、段落面板「交给 AI」：助理的文件先要存到案件，不发进案件对话', async () => {
   const toasts = [], sent = []

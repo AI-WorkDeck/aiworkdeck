@@ -20,6 +20,7 @@ export default {
     noMatter: "Es gibt kein Mandat, in dem Sie speichern können",
     saveToVault: "Datei in Wissensdatenbank speichern",
     saveFirst: "Speichern Sie sie zuerst in einem Mandat und lassen Sie sie dann von der KI bearbeiten.",
+    notInMatter: "Diese Datei hat ein Assistent verfasst; sie gehört nicht zum aktuellen Mandat. Wählen Sie zuerst „Im Mandat speichern…“ und lassen Sie sie dann von mir bearbeiten, oder bitten Sie den Assistenten darum.",
     filter: "Mandate filtern",
     noMatch: "Keine passenden Mandate",
   },

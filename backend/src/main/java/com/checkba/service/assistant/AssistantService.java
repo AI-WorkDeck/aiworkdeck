@@ -19,6 +19,7 @@ import com.checkba.service.LangText;
 import com.checkba.service.ProjectService;
 import com.checkba.service.assignment.AssignmentCost;
 import com.checkba.service.assignment.AssignmentService;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
@@ -48,6 +49,7 @@ import java.util.stream.Collectors;
  * 写操作都在用户行锁里做（{@link #locked}），同一用户的并发请求不会建出两个默认助理，也不会把刚删的写回来。
  */
 @Service
+@Slf4j
 public class AssistantService {
     public static final int MAX_NAME = 40;
     public static final int MAX_AVATAR = 32;
@@ -285,6 +287,12 @@ public class AssistantService {
         });
         // 收尾之后、提交之前才起跑的那一轮：提交之后再起跑的会被编排器自己的闸拒绝
         chats.cancelAll(home);
+        try {
+            projectService.purgeDeletedAssistantWorkspace(home);
+        } catch (RuntimeException e) {
+            // 助理已经删掉了，不能因为补清失败就报「删除失败」
+            log.warn("Could not clear late rows of deleted assistant workspace {}: {}", home, e.getClass().getSimpleName());
+        }
         return handed;
     }
 

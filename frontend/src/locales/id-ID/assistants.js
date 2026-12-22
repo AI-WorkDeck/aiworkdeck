@@ -20,6 +20,7 @@ export default {
     noMatter: "Tidak ada perkara yang bisa Anda simpani",
     saveToVault: "Simpan berkas ke Basis Pengetahuan",
     saveFirst: "Simpan dulu ke perkara, lalu minta AI mengubahnya.",
+    notInMatter: "File ini ditulis oleh asisten dan bukan bagian dari perkara saat ini. Pilih “Simpan ke perkara…” dulu, lalu minta saya mengubahnya, atau minta asisten itu mengubahnya.",
     filter: "Saring perkara",
     noMatch: "Tidak ada perkara yang cocok",
   },

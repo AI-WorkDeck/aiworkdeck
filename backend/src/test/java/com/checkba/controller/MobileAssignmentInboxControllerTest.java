@@ -257,6 +257,12 @@ class MobileAssignmentInboxControllerTest {
         assertEquals("已通读对方发来的补充协议，整理核心条款变化与 3 项付款风险。", entry.get("did"));
         assertEquals("请确认第 4 条违约金上限是否接受，以及是否退回修改。", entry.get("needs"));
         assertEquals(Boolean.TRUE, entry.get("nonDestructive"));
+        // 手机与电脑不在同一个时区也显示得对：带电脑的偏移
+        assertEquals(List.of("2026-12-20T09:10:00Z", "2026-12-20T09:12:00Z"), List.of(entry.get("createdAt"), entry.get("finishedAt")));
+        MobileAssignmentInboxService shanghai = new MobileAssignmentInboxService(true, assignmentService, runs, assignments, projects, cost,
+                stream, relayStore, deviceStates, projectDirs, Clock.fixed(Instant.parse("2026-12-20T09:30:00Z"), java.time.ZoneId.of("Asia/Shanghai")), 2_000L);
+        assertEquals("2026-12-20T09:12:00+08:00",
+                ((Map<String, Object>) shanghai.getEntry(OWNER, 101L, null).join().get("entry")).get("finishedAt"));
         Map<String, Object> outputFile = (Map<String, Object>) entry.get("outputFile");
         assertEquals("补充协议摘要与风险清单（草稿）.docx", outputFile.get("name"));
     }

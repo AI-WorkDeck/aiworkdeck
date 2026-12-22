@@ -20,6 +20,7 @@ export default {
     noMatter: "Não há nenhum caso em que você possa salvar",
     saveToVault: "Salvar o arquivo na base",
     saveFirst: "Salve primeiro em um caso e depois peça à IA para editar.",
+    notInMatter: "Este arquivo foi escrito por um assistente e não faz parte do caso atual. Use primeiro “Salvar em um caso…” e depois me peça para editar, ou peça a esse assistente.",
     filter: "Filtrar casos",
     noMatch: "Nenhum caso correspondente",
   },

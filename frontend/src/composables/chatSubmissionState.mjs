@@ -15,6 +15,7 @@ export const submissionFingerprint = (draft = {}) => JSON.stringify({
   mode: draft.mode || '',
   skillIds: Array.isArray(draft.skillIds) ? draft.skillIds.map(String) : [],
   activeContext: draft.activeContext || null,
+  assistantFileOpen: draft.assistantFileOpen === true,
   decisionAssistEnabled: draft.decisionAssistEnabled === true,
   decisionAssistOwner: draft.decisionAssistOwner || '',
 })

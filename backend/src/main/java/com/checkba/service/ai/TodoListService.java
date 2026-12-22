@@ -66,6 +66,14 @@ public class TodoListService {
      */
     private final Map<String, List<TodoItem>> lists = new ConcurrentHashMap<>();
 
+    /** 手工构造的测试里为 null：不查。 */
+    private AgentRunStateService runStates;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setRunStates(AgentRunStateService runStates) {
+        this.runStates = runStates;
+    }
+
     /**
      * 整表覆写任务清单。返回给模型的确认信息（含归一化说明）。
      */
@@ -237,6 +245,8 @@ public class TodoListService {
     private void persist(String conversationId, List<TodoItem> todos) {
         if (conversationId == null) return;
         try {
+            // 助理（连同它的工作区）删掉的同时可能还有一轮在收尾：不再写下它的清单（dev-board#2588）
+            if (runStates != null && runStates.projectGone(conversationId)) return;
             AgentTodoList record = repository.findByConversationId(conversationId)
                     .orElseGet(AgentTodoList::new);
             record.setConversationId(conversationId);

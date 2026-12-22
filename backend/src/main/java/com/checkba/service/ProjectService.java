@@ -418,8 +418,9 @@ public class ProjectService {
             "ProjectAiMessageAttachment e where e.messageId in (select m.id from ProjectAiMessage m where m.projectId = :pid)",
             "ConversationSummary e where e.projectId = :pid or e" + IN_CONVERSATIONS,
             "ConversationFileChange e where e.projectId = :pid or e" + IN_CONVERSATIONS,
+            // 待办清单没有项目编号；晚写的那条可能没有留下消息，再按运行记录认会话（所以排在它前面）
+            "AgentTodoList e where e" + IN_CONVERSATIONS + " or e.conversationId in (select r.conversationId from AgentRunRecord r where r.projectId = :pid)",
             "AgentRunRecord e where e.projectId = :pid or e" + IN_CONVERSATIONS,
-            "AgentTodoList e where e" + IN_CONVERSATIONS,
             "AgentInboxItem e where e.projectId = :pid",
             "MemoryEntry e where e.projectId = :pid and (e.scope is null or e.scope in ('project', 'file', 'conversation'))",
             "ProjectFileReviewComment e where e.reviewId in (select r.id from ProjectFileReview r where r.projectId = :pid)",
@@ -443,6 +444,19 @@ public class ProjectService {
             }
             deleteProjectLocked(id);
         });
+    }
+
+    /**
+     * 删除期间才起跑的那一轮，可能赶在提交之前写下几行；提交之后再清一次。之后的写入由
+     * {@code ProjectAiMessageService}、{@code AgentRunStateService} 与 {@code TodoListService} 自己拦（项目已不在就不写）。
+     */
+    @Transactional
+    public void purgeDeletedAssistantWorkspace(Long id) {
+        if (projectRepository.existsById(id)) return;
+        for (String rows : ASSISTANT_WORKSPACE_CONTENT) {
+            entityManager.createQuery("delete from " + rows).setParameter("pid", id).executeUpdate();
+        }
+        entityManager.createQuery("delete from ProjectAiMessage m where m.projectId = :pid").setParameter("pid", id).executeUpdate();
     }
 
     /** Called only after the account authority granted an irreversible cleanup item. */

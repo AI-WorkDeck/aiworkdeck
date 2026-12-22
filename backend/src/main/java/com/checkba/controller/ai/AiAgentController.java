@@ -799,6 +799,8 @@ public class AiAgentController {
         private java.util.List<String> fileIds; // Legacy: Context files to inject 
         private java.util.List<ContextItem> contextItems; // New: Full context metadata
         private ContextItem activeContext; // NEW: Auto-detected active tab (current document)
+        /** 可选：用户眼前开着的是助理写在自己工作区里的文件（dev-board#2588）。它不属于这个案件，不作 activeContext 带来。 */
+        private boolean assistantFileOpen;
         /**
          * @deprecated 单选时代的字段，已收编为「只有一项的 {@link #skillIds}」。
          * 保留只为兼容不发 skillIds 的存量客户端；新客户端一律用 skillIds。
@@ -878,6 +880,8 @@ public class AiAgentController {
         public void setPinnedSkillId(String pinnedSkillId) { this.pinnedSkillId = pinnedSkillId; }
         public java.util.List<String> getSkillIds() { return skillIds; }
         public void setSkillIds(java.util.List<String> skillIds) { this.skillIds = skillIds; }
+        public boolean isAssistantFileOpen() { return assistantFileOpen; }
+        public void setAssistantFileOpen(boolean assistantFileOpen) { this.assistantFileOpen = assistantFileOpen; }
         public boolean isDecisionAssistEnabled() { return decisionAssistEnabled; }
         /** X39：接着写上一条中途断开的回答（不新建用户消息，续写追加到同一条回答）。 */
         private boolean continueTurn;

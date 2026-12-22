@@ -20,6 +20,7 @@ export default {
     noMatter: "沒有可以存進去的案件",
     saveToVault: "把檔案存入知識庫",
     saveFirst: "先存到案件，再讓 AI 改。",
+    notInMatter: "這份檔案是助理寫的，不屬於目前案件。先點「存到案件…」把它存進案件再讓我改，或者直接讓那位助理改。",
     filter: "篩選案件",
     noMatch: "沒有符合的案件",
   },
