@@ -18,6 +18,7 @@ import com.checkba.service.assignment.AssignmentCost;
 import com.checkba.service.assignment.AssignmentService;
 import com.checkba.service.assistant.AssignmentTargets;
 import com.checkba.service.assistant.AssistantChatPolicy;
+import com.checkba.service.assistant.AssistantChats;
 import com.checkba.service.assistant.AssistantException;
 import com.checkba.service.assistant.AssistantService;
 import com.checkba.service.telemetry.TelemetryTurnTracker;
@@ -75,6 +76,9 @@ class DesktopAssistantRelayServiceTest {
     /** 中转客户端用的就是没装 java.time 模块的这种。 */
     final ObjectMapper wire = new ObjectMapper();
     final Map<String, String> active = new HashMap<>();
+    /** 每段对话在哪个项目里。 */
+    final Map<String, Long> homes = new HashMap<>();
+    Runnable whileDeleting = () -> { };
     AssistantService assistants;
     AgentInboxService inbox;
     AgentRunStateService states;
@@ -93,8 +97,17 @@ class DesktopAssistantRelayServiceTest {
     @BeforeEach
     void setUp() {
         LangText.reset();
-        ProjectService projectService = new ProjectService(projects, projectMembers, users, files, null, null, null, null,
-                null, null, null, null, null, mock(org.springframework.context.ApplicationEventPublisher.class));
+        // 真删工作区要整套存储与版本服务，在 AssistantDeleteAndSaveIntegrationTest 里测；这里照样删掉对话、收件箱条目与项目行
+        ProjectService projectService = spy(new ProjectService(projects, projectMembers, users, files, null, null, null, null,
+                null, null, null, null, null, mock(org.springframework.context.ApplicationEventPublisher.class)));
+        doAnswer(i -> {
+            Long home = i.getArgument(0);
+            whileDeleting.run();
+            messageRows.deleteAll(messageRows.findAll().stream().filter(m -> home.equals(m.getProjectId())).toList());
+            inboxRows.deleteAll(inboxRows.findAll().stream().filter(r -> home.equals(r.getProjectId())).toList());
+            projects.deleteById(home);
+            return null;
+        }).when(projectService).deleteAssistantWorkspace(anyLong());
         ProjectMemberService members = mock(ProjectMemberService.class, CALLS_REAL_METHODS);
         ReflectionTestUtils.setField(members, "projectRepository", projects);
         ReflectionTestUtils.setField(members, "projectMemberRepository", projectMembers);
@@ -119,6 +132,9 @@ class DesktopAssistantRelayServiceTest {
         when(orchestrator.hasActiveRun(anyString())).thenAnswer(i -> active.containsKey(i.<String>getArgument(0)));
         when(orchestrator.setCancelled(anyString())).thenAnswer(i -> active.remove(i.<String>getArgument(0)) != null);
         when(orchestrator.acceptInboxSubmission(anyString(), anyBoolean())).thenAnswer(i -> accept(i.getArgument(0)));
+        when(orchestrator.activeConversationIds(anyLong())).thenAnswer(i -> active.keySet().stream()
+                .filter(c -> i.getArgument(0).equals(homes.get(c))).toList());
+        assistants.setChats(new AssistantChats(orchestrator, inbox));
 
         service = new DesktopAssistantRelayService(assistants, assignmentService, cost, new AssignmentTargets(policy, assistants, projects),
                 issuance, messages, inbox, inboxRows, orchestrator, states, runRecords, models, sse, files);
@@ -186,6 +202,7 @@ class DesktopAssistantRelayServiceTest {
         String run = "run-" + (++runSeq);
         inbox.claim(itemId, run, false);
         active.put(conversation, run);
+        homes.put(conversation, item.getProjectId());
         states.mark(conversation, AgentRunStateService.RunStatus.RUNNING, item.getProjectId(), item.getUserId());
         messages.saveMessage(String.valueOf(item.getProjectId()), item.getUserId(), conversation, "USER",
                 item.getMessage(), item.getDisplayText(), item.getClientRequestId());
@@ -428,9 +445,10 @@ class DesktopAssistantRelayServiceTest {
             throw new SecurityException("这个助理已经不在了，不能再继续这段对话。");
         }).when(orchestrator).acceptInboxSubmission(anyString(), anyBoolean());
         assertEquals("ASSISTANT_GONE", reply("CHAT_SEND", "requestId", "req-2", "conversationId", conversation, "text", "还在吗").path("code").asText());
-        assertEquals(1, messageRows.findAll().stream().filter(m -> "USER".equals(m.getRole())).count(), "never became a turn");
+        assertEquals(0, messageRows.count(), "never became a turn, and the earlier ones went with the assistant");
 
-        long submitted = inboxRows.count();
+        long submitted = inboxRows.count(), workspaces = projects.count();
+        assertEquals(0, submitted);
         for (Object[] call : new Object[][]{{"TASKS"}, {"LIST"}, {"CHAT_HISTORY", "conversationId", conversation}, {"CHAT_STOP", "conversationId", conversation},
                 {"CHAT_ANSWER", "conversationId", conversation, "questionId", "q", "optionId", "approve"},
                 {"CHAT_SEND", "requestId", "req-3", "conversationId", conversation, "text", "你好"}, {"CHAT_SEND", "requestId", "req-1", "text", "你好"}}) {
@@ -438,6 +456,7 @@ class DesktopAssistantRelayServiceTest {
             assertEquals("ASSISTANT_GONE", r.path("code").asText(), (String) call[0]);
         }
         assertEquals(submitted, inboxRows.count());
+        assertEquals(workspaces, projects.count(), "no new workspace for an assistant that is gone");
         assertTrue(reply("ASSISTANTS").path("ok").asBoolean(), "the list itself is fine");
     }
 
@@ -563,7 +582,7 @@ class DesktopAssistantRelayServiceTest {
 
         JsonNode done = data("CHAT_HISTORY", "conversationId", conversation);
         assertTrue(done.path("question").isNull());
-        assertTrue(texts(done).get(2).startsWith("assistant:交办已设好"), texts(done).toString());
+        assertEquals("assistant:好，已交给诉讼助理：摘要。", texts(done).get(2));
     }
 
     @Test
@@ -734,13 +753,20 @@ class DesktopAssistantRelayServiceTest {
 
     @Test
     void deletingAnAssistantStopsTheAnswerItIsWriting() {
-        assistants.ensureDefault(alice);
-        var provider = new org.springframework.beans.factory.support.StaticListableBeanFactory(Map.of("orchestrator", orchestrator))
-                .getBeanProvider(AgentOrchestrator.class);
-        ReflectionTestUtils.invokeMethod(assistants, "setOrchestrator", provider);
-        assertThrows(AssistantException.class, () -> assistants.delete(alice, assistants.ensureDefault(alice).getId()));
-        verify(orchestrator, never()).cancelProjectRuns(any());
+        Long def = assistants.ensureDefault(alice).getId();
+        String kept = data("CHAT_SEND", "assistantId", def, "requestId", "req-0", "text", "你好").path("conversationId").asText();
+        String conversation = send("req-1", null, "你好");
+        assertThrows(AssistantException.class, () -> assistants.delete(alice, def));
+        verify(orchestrator, never()).setCancelled(anyString());
+        // 等它收尾之后、删除提交之前又起跑的一轮，也不留着
+        whileDeleting = () -> {
+            assertFalse(active.containsKey(conversation), "stopped before anything is deleted");
+            active.put("conv-late", "run-late");
+            homes.put("conv-late", assistant.getHomeProjectId());
+        };
         assistants.delete(alice, assistant.getId());
-        verify(orchestrator).cancelProjectRuns(assistant.getHomeProjectId());
+        verify(orchestrator).setCancelled(conversation);
+        verify(orchestrator).setCancelled("conv-late");
+        assertEquals(Set.of(kept), active.keySet(), "the other assistant goes on answering");
     }
 }

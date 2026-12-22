@@ -55,6 +55,54 @@ class SseEmitterServiceTest {
                 "epoch 与当前一致时 close() 必须照常 complete 掉这个 emitter");
     }
 
+    /** dev-board#2588 走查：后端重启过没有，前端靠 connected 里的进程标识认出来。 */
+    @Test
+    void theConnectedEventNamesThisServerRun() {
+        java.util.List<String> sent = new java.util.ArrayList<>();
+        for (int run = 0; run < 2; run++) {
+            SseEmitterService svc = new SseEmitterService() {
+                @Override void emitTo(String connectionId, SseEmitter emitter, String eventName, String payload, long id) {
+                    if ("connected".equals(eventName)) sent.add(payload);
+                }
+            };
+            svc.createConnection("conv-run");
+            svc.createConnection("conv-run");
+        }
+        assertEquals(sent.get(0), sent.get(1), "a reconnect to the same process");
+        assertEquals(sent.get(2), sent.get(3));
+        org.junit.jupiter.api.Assertions.assertNotEquals(sent.get(0), sent.get(2), "the process restarted");
+    }
+
+    /**
+     * 后端重启（或缓冲被清）之后序号重新数：客户端带着上一轮的旧游标重连，新的事件一条都不能被当成「已经收到过」跳过。
+     * 浏览器端与 Office 任务窗格都只报游标，不报进程标识，所以只能靠序号本身总比旧的大。
+     */
+    @Test
+    void anOldCursorFromBeforeARestartStillGetsTheBufferedEvents() throws Exception {
+        String id = "conv-restart";
+        SseEmitterService before = new SseEmitterService();
+        for (int i = 0; i < 400; i++) before.send(id, "text_delta", "old");
+        String cursor = Long.toString(before.lastEventId(id));
+        Thread.sleep(5);
+
+        SseEmitterService after = new SseEmitterService();
+        after.send(id, "bubble_start", "{}");
+        after.send(id, "text_delta", "新");
+        after.createConnection(id, "paneA", cursor);
+        assertEquals(2, after.lastReplayCount(id));
+        org.junit.jupiter.api.Assertions.assertTrue(after.lastEventId(id) < 9_007_199_254_740_991L, "a JavaScript number holds it exactly");
+
+        // 同一个进程里缓冲按规模被清掉：序号重新数，也不能小于发出去过的
+        after.close(id, after.currentEpoch(id));
+        String second = Long.toString(after.lastEventId(id));
+        Thread.sleep(5);
+        for (int i = 0; i < 201; i++) after.send("other-" + i, "text_delta", "x");
+        assertEquals(java.util.List.of(), after.bufferedEventNamesSince(id, 0), "purged");
+        after.send(id, "text_delta", "还在");
+        after.createConnection(id, "paneA", second);
+        assertEquals(1, after.lastReplayCount(id));
+    }
+
     /**
      * 断线空档里的事件必须进补发缓冲，而不是被静默丢弃（dev-board#287）。
      *
@@ -68,9 +116,10 @@ class SseEmitterServiceTest {
         SseEmitterService svc = new SseEmitterService();
         String id = "conv-replay-1";
 
-        // 建连 → 拿到 id=1 的 text_delta（connected 不进缓冲）
+        // 建连 → 收到第一条 text_delta（connected 不进缓冲）
         svc.createConnection(id, "paneA");
         svc.send(id, "text_delta", "{\"content\":\"甲\"}");
+        long received = svc.lastEventId(id);
 
         // 断线：emitter 没了，但这一轮还在跑，事件继续产生
         svc.close(id, svc.currentEpoch(id));
@@ -80,7 +129,7 @@ class SseEmitterServiceTest {
 
         // 断线期间的三条都得留着——尤其 client_action，丢了就是 30 秒空等
         assertEquals(java.util.List.of("text_delta", "client_action", "bubble_end"),
-                svc.bufferedEventNamesSince(id, 1),
+                svc.bufferedEventNamesSince(id, received),
                 "断线空档里的事件必须进补发缓冲");
     }
 
@@ -90,13 +139,14 @@ class SseEmitterServiceTest {
         String id = "conv-replay-2";
 
         svc.createConnection(id, "paneA");
-        svc.send(id, "text_delta", "a");   // id=1，客户端收到了
+        svc.send(id, "text_delta", "a");   // 客户端收到了
+        long received = svc.lastEventId(id);
         svc.close(id, svc.currentEpoch(id));
-        svc.send(id, "text_delta", "b");   // id=2，断线期间
-        svc.send(id, "bubble_end", "c");   // id=3，断线期间
+        svc.send(id, "text_delta", "b");   // 断线期间
+        svc.send(id, "bubble_end", "c");   // 断线期间
 
-        // 同一个窗格带着游标 1 重连：只补 2、3 两条，不重发已经渲染过的 1
-        svc.createConnection(id, "paneA", "1");
+        // 同一个窗格带着收到的那条的游标重连：只补后两条，不重发已经渲染过的
+        svc.createConnection(id, "paneA", Long.toString(received));
         assertEquals(2, svc.lastReplayCount(id), "只应补发游标之后的事件");
     }
 
@@ -272,7 +322,7 @@ class SseEmitterServiceTest {
             @Override
             void emitTo(String connectionId, SseEmitter emitter, String eventName, String payload, long id) {
                 if (id > 0) wireIds.add(id);
-                if (id == 1) {
+                if (id > 0 && wireIds.size() == 1) {
                     replayStarted.countDown();
                     try { release.await(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
                 }
@@ -293,6 +343,7 @@ class SseEmitterServiceTest {
         reconnect.join();
         live.join();
 
-        assertEquals(java.util.List.of(1L, 2L, 3L, 4L), wireIds, "补发 1..3 必须先于实时事件 4 上线");
+        long first = wireIds.get(0);
+        assertEquals(java.util.List.of(first, first + 1, first + 2, first + 3), wireIds, "补发 1..3 必须先于实时事件 4 上线");
     }
 }

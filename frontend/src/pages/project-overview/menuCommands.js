@@ -46,7 +46,9 @@ export const menuCommandsMethods = {
     const f = this.activeFileLeft
     const ed = this.activeLibreEditor()
     const edState = ed && ed.menuState ? ed.menuState() : {}
-    const chat = this.$refs.chatInterface
+    // 助理标签在焦点时，AI 菜单说的是它的对话（dev-board#2588）
+    const assistantPage = this.focusedAssistantWorkspace?.()
+    const chat = assistantPage ? assistantPage.chat() : this.$refs.chatInterface
     const chatState = chat && chat.menuState ? chat.menuState() : {}
     return {
       hasProject: !!(this.project && this.project.id) && !this.isLooseWorkspace,
@@ -71,6 +73,7 @@ export const menuCommandsMethods = {
       // AI 审校默认开：编辑器还没上报状态时按开着显示，与正文浮球同口径。
       aiReview: edState.aiReview !== false,
       aiRunning: !!chatState.aiRunning,
+      aiModeFixed: !!assistantPage,
       aiModeAsk: chatState.aiMode === 'ASK',
       aiModePlan: chatState.aiMode === 'PLAN',
       aiModeAgent: chatState.aiMode === 'AGENT',
@@ -205,6 +208,7 @@ export const menuCommandsMethods = {
       case 'openWelcome': this.openWelcomeTab(); break
       case 'goCalendar': this.goCalendar(); break
       case 'goVault': this.openVaultTab(); break
+      case 'goAssistant': this.openAssistantTab(); break
       case 'newTask': this.openTaskDialog({ mode: 'create' }); break
 
       // —— 工具
@@ -248,7 +252,7 @@ export const menuCommandsMethods = {
       case 'newChat': await this.menuWithChat((c) => c.startNewChat()); break
       case 'stopAi': await this.menuWithChat((c) => c.menuStop()); break
       case 'setAiMode': await this.menuWithChat((c) => c.menuSetMode(arg)); break
-      case 'openChatHistory': await this.menuWithChat(() => { this.showHistoryDrawer = true; this.fetchChatHistory && this.fetchChatHistory() }); break
+      case 'openChatHistory': await this.menuWithChat((c, assistantPage) => { if (assistantPage) return assistantPage.openHistory(); this.showHistoryDrawer = true; this.fetchChatHistory && this.fetchChatHistory() }); break
 
       default:
         console.warn('[menu] 工作台未实现的命令:', verb)
@@ -256,8 +260,14 @@ export const menuCommandsMethods = {
     this.$nextTick(() => this.pushMenuState())
   },
 
-  /** AI 相关命令的统一前置：面板没开先开，等它挂上再执行。 */
+  /** AI 相关命令的统一前置：面板没开先开，等它挂上再执行。助理标签在焦点时作用于它的对话。 */
   async menuWithChat(fn) {
+    const assistantPage = this.focusedAssistantWorkspace?.()
+    if (assistantPage) {
+      const own = await assistantPage.openChat()
+      if (!own) { this.menuToast(this.$t('workbench.menuAiNotReady')); return }
+      return fn(own, assistantPage)
+    }
     if (!this.showAiPanel) {
       this.toggleAiPanel()
       await this.$nextTick()

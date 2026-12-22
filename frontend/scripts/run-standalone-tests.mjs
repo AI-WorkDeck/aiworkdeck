@@ -12,7 +12,7 @@ const frontend = fileURLToPath(new URL('..', import.meta.url))
 
 // Folders (trailing /) and files run by their own CI step in .github/workflows/ci.yml.
 const EXCLUDE = [
-  'account/', 'ai-alignment/', 'build/', 'calendar/', 'capabilities/', 'captcha/', 'chat/',
+  'account/', 'ai-alignment/', 'assistants/', 'build/', 'calendar/', 'capabilities/', 'captcha/', 'chat/',
   'client-agent/', 'clipboard/', 'commands/', 'completion/', 'contract-review/', 'dd-workflow/',
   'desensitize/', 'design-system/', 'evidence/', 'explorer-ocr/', 'external-dependencies/',
   'feedback-widget/', 'firm-audit/', 'identity/', 'inline-review/', 'insight/', 'launch/',

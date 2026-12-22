@@ -19,6 +19,8 @@ import com.checkba.service.LangText;
 import com.checkba.service.ProjectService;
 import com.checkba.service.assignment.AssignmentCost;
 import com.checkba.service.assignment.AssignmentService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -66,7 +68,15 @@ public class AssistantService {
     private final AssignmentService assignmentService;
     private final AssignmentCost cost;
     private final TransactionTemplate tx;
+    /** 编排器经 AssistantChatPolicy 要用本服务，这一侧惰性注入。 */
+    private AssistantChats chats;
 
+    @Autowired
+    public void setChats(@Lazy AssistantChats chats) {
+        this.chats = chats;
+    }
+
+    @Autowired
     public AssistantService(UserAssistantRepository assistants, UserAssistantMatterRepository matters,
                             UserAssistantMemoryRepository memories, AssistantAssignmentRepository assignments,
                             AssistantAssignmentRunRepository runs, ProjectRepository projects, UserRepository users,
@@ -83,14 +93,6 @@ public class AssistantService {
         this.assignmentService = assignmentService;
         this.cost = cost;
         this.tx = new TransactionTemplate(transactions);
-    }
-
-    private org.springframework.beans.factory.ObjectProvider<com.checkba.service.ai.AgentOrchestrator> orchestrator;
-
-    /** 编排器经助理对话的判定反过来依赖本类，用到时才取。 */
-    @org.springframework.beans.factory.annotation.Autowired
-    void setOrchestrator(org.springframework.beans.factory.ObjectProvider<com.checkba.service.ai.AgentOrchestrator> orchestrator) {
-        this.orchestrator = orchestrator;
     }
 
     // ---------------------------------------------------------------- default assistant and migration
@@ -114,6 +116,7 @@ public class AssistantService {
         if (projects.existsById(a.getHomeProjectId())) return a;
         Long userId = a.getUserId();
         return locked(userId, () -> {
+            requireOwn(userId, a.getId());   // 助理是真删的：连同工作区一起没了的，不能替它再建一个
             Long home = assistants.homeProjectIdOf(a.getId());
             if (home == null || !projects.existsById(home)) home = projectService.createAssistantWorkspace(userId).getId();
             // 并发的另一个请求已补好时写回的是同一个值；更新会清掉会话里的旧实体，下面读到的是新的
@@ -261,22 +264,59 @@ public class AssistantService {
         });
     }
 
-    /** 删助理，交办转给默认助理；正在回答的那一轮当场停掉；自有工作区与对话留着，只是不再可见。返回转走的未删除交办数。 */
+    /**
+     * 删助理：先停掉它正在跑的对话；每件交办转给此刻负责那个案件的助理，没有恰好一个负责的就归默认助理；然后真删——
+     * 记忆、负责范围、助理本身，连同自有工作区里的对话、文件与磁盘目录。返回转走的未删除交办数。
+     */
     public long delete(Long userId, Long id) {
-        Long home = requireOwn(userId, id).getHomeProjectId();
-        long moved = locked(userId, () -> {
-            UserAssistant a = requireOwn(userId, id);
-            if (a.getIsDefault()) {
-                throw new AssistantException(409, LangText.of("默认助理不能删除", "The default assistant can't be deleted"));
-            }
-            assistants.markDeleted(id, now());
-            long count = assignments.countByAssistantIdAndStateNot(id, AssistantAssignment.DELETED);
+        Long home = requireDeletable(userId, id).getHomeProjectId();
+        chats.stop(home);
+        long handed = locked(userId, () -> {
+            requireDeletable(userId, id);
+            long moved = assignments.countByAssistantIdAndStateNot(id, AssistantAssignment.DELETED);
+            matters.deleteByAssistantId(id);
+            memories.deleteByAssistantId(id);
+            assistants.deleteRow(id);
+            handOver(userId, id);
+            // 剩下的（没有人负责那个案件）归默认助理，不能指向已经不在的助理。ensureDefault 会收走这种交办，必须在后
             assignments.moveAll(id, ensureDefault(userId).getId());
-            return count;
+            projectService.deleteAssistantWorkspace(home);
+            return moved;
         });
-        // 删除已经提交：此后才登记的新一轮会被编排器自己的闸拒绝
-        if (orchestrator != null) orchestrator.ifAvailable(o -> o.cancelProjectRuns(home));
-        return moved;
+        // 收尾之后、提交之前才起跑的那一轮：提交之后再起跑的会被编排器自己的闸拒绝
+        chats.cancelAll(home);
+        return handed;
+    }
+
+    private UserAssistant requireDeletable(Long userId, Long id) {
+        UserAssistant a = requireOwn(userId, id);
+        if (a.getIsDefault()) {
+            throw new AssistantException(409, LangText.of("默认助理不能删除", "The default assistant can't be deleted"));
+        }
+        return a;
+    }
+
+    private record HandOver(long count, List<String> names) {}
+
+    /**
+     * 这个助理已不负责的案件，里面的交办转给此刻负责它的助理（{@link #findForMatter}）；接手的也不负责（或本人已用不了
+     * 这个案件）就留在原处。只写 assistant_id。返回转走的未删除交办数与接手的助理名。
+     */
+    private HandOver handOver(Long userId, Long from) {
+        UserAssistant current = assistants.findByIdAndUserIdAndDeletedFalse(from, userId).orElse(null);
+        long count = 0;
+        Set<String> names = new LinkedHashSet<>();
+        for (Long projectId : assignments.findProjectIdsOf(from)) {
+            if (current != null && covers(current, projectId)) continue;
+            UserAssistant to = findForMatter(userId, projectId).orElse(null);
+            if (to == null || to.getId().equals(from) || !covers(to, projectId)) continue;
+            long live = assignments.countByAssistantIdAndProjectIdAndStateNot(from, projectId, AssistantAssignment.DELETED);
+            assignments.moveMatter(from, projectId, to.getId());
+            if (live == 0) continue;
+            count += live;
+            names.add(to.getName());
+        }
+        return new HandOver(count, List.copyOf(names));
     }
 
     // ---------------------------------------------------------------- matters
@@ -290,6 +330,7 @@ public class AssistantService {
             m.put("projectId", p.getId());
             m.put("name", p.getName());
             m.put("covered", a.getCoversAll() || listed.contains(p.getId()));
+            m.put("writable", assignmentService.canWrite(p.getId(), userId));
             rows.add(m);
         }
         Map<String, Object> out = new LinkedHashMap<>();
@@ -298,6 +339,7 @@ public class AssistantService {
         return out;
     }
 
+    /** 回包同 {@link #mattersView}，另加 movedAssignments / movedTo：因此转走的交办数与接手的助理名。 */
     public Map<String, Object> setMatters(Long userId, Long id, Boolean coversAll, Collection<Long> projectIds) {
         requireOwn(userId, id);
         boolean all = Boolean.TRUE.equals(coversAll);
@@ -305,13 +347,16 @@ public class AssistantService {
             throw new IllegalArgumentException(LangText.of("请选择负责的案件", "Choose the matters this assistant handles"));
         }
         Set<Long> scope = all ? Set.of() : requireUsable(userId, projectIds);
-        locked(userId, () -> {
+        HandOver handed = locked(userId, () -> {
             requireOwn(userId, id);
             assistants.updateCoversAll(id, all, now());
             saveScope(id, scope);
-            return null;
+            return handOver(userId, id);
         });
-        return mattersView(userId, id);
+        Map<String, Object> out = mattersView(userId, id);
+        out.put("movedAssignments", handed.count());
+        out.put("movedTo", handed.names());
+        return out;
     }
 
     private Set<Long> requireUsable(Long userId, Collection<Long> projectIds) {
@@ -343,14 +388,17 @@ public class AssistantService {
 
     /** sourceConversationId：在哪段对话里记下的；用户自己写的为空。 */
     public UserAssistantMemory addMemory(Long userId, Long assistantId, String text, String sourceConversationId) {
-        requireOwn(userId, assistantId);
-        UserAssistantMemory m = new UserAssistantMemory();
-        m.setAssistantId(assistantId);
-        m.setText(cleanMemory(text));
-        m.setSourceConversationId(sourceConversationId);
-        m.setCreatedAt(now());
-        m.setUpdatedAt(m.getCreatedAt());
-        return memories.save(m);
+        String clean = cleanMemory(text);
+        return locked(userId, () -> {
+            requireOwn(userId, assistantId);
+            UserAssistantMemory m = new UserAssistantMemory();
+            m.setAssistantId(assistantId);
+            m.setText(clean);
+            m.setSourceConversationId(sourceConversationId);
+            m.setCreatedAt(now());
+            m.setUpdatedAt(m.getCreatedAt());
+            return memories.save(m);
+        });
     }
 
     /** 对话里记一条（dev-board#2588 S2）：已有一字不差的同一条就返回它，不重复写。 */
@@ -370,12 +418,11 @@ public class AssistantService {
         });
     }
 
+    /** 「忘记」就是删掉这一行；界面上的撤销是重新记一条。 */
     public void deleteMemory(Long userId, Long assistantId, Long memoryId) {
         locked(userId, () -> {
-            UserAssistantMemory m = requireMemory(userId, assistantId, memoryId);
-            m.setDeleted(true);
-            m.setUpdatedAt(now());
-            return memories.save(m);
+            memories.delete(requireMemory(userId, assistantId, memoryId));
+            return null;
         });
     }
 

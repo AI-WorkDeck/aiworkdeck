@@ -42,6 +42,6 @@ public interface UserAssistantRepository extends JpaRepository<UserAssistant, Lo
     int updateHomeProject(@Param("id") Long id, @Param("homeProjectId") Long homeProjectId);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
-    @Query("update UserAssistant a set a.deleted=true, a.updatedAt=:now where a.id=:id")
-    int markDeleted(@Param("id") Long id, @Param("now") LocalDateTime now);
+    @Query("delete from UserAssistant a where a.id=:id")
+    void deleteRow(@Param("id") Long id);
 }

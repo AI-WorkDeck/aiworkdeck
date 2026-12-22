@@ -22,7 +22,7 @@ export default {
   restartRestoring: 'Restoring the original conversation and document…',
   restartRestoreFailed: 'The original document or conversation could not be restored. Your task is retained; you can retry.',
   restartCancel: 'Not now',
-  restartTask: 'Task {id}',
+  restartContinueLast: 'Continue the last conversation',
 
   shellStart: {
     slow: "Still starting (first launch after an update can take longer)",
@@ -221,6 +221,7 @@ export default {
   railEditEnter: 'Arrange sidebar (drag to reorder or dock)',
   railEditDone: 'Done arranging',
   railLabelHome: 'Overview',
+  railLabelAssistants: 'Assistants',
   railLabelClient: 'Clients',
   railLabelFiles: 'Files',
   railLabelPlugins: 'Plugins',

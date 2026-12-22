@@ -315,7 +315,7 @@
                      <circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" />
                    </svg>
                 </component>
-                <ChatMoreMenu v-if="showMoreMenu"
+                <ChatMoreMenu v-if="showMoreMenu" :matter-options="!assistantMode"
                    :mode-id="currentModeId" :local-only="isLocalOnlyProvider"
                    :model-name="currentModelName" :model-groups="modelGroups" :current-model-id="currentModelId"
                    :price-display="modelPriceDisplay" :network-region-basis="networkRegionBasis" :region-limited="modelsRegionLimited" :models-state="modelsState"
@@ -325,14 +325,14 @@
                    @edit-rules="showMoreMenu = false; openBuiltinWorkflowEditor(contractReviewWorkflow, contractReviewWorkflow?.activeVersionId)"
                    @toggle-suggestion="chatSuggestions.toggle" @toggle-decision-assist="toggleDecisionAssist" />
              </view>
-             <view class="icon-btn" @tap="$emit('close')" :title="$t('common.close')">
+             <view v-if="!assistantMode" class="icon-btn" @tap="$emit('close')" :title="$t('common.close')">
                 <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M18 6L6 18M6 6l12 12" />
                 </svg>
              </view>
           </view>
        </view>
-       <view class="chat-header-tools-row">
+       <view v-if="!assistantMode" class="chat-header-tools-row">
           <view class="header-actions">
              <!-- 交办（dev-board#2509）：仅桌面端、仅正式项目。带清晰悬停说明与运行状态点 -->
              <component :is="'button'" v-if="assignmentsAvailable" type="button" class="memory-header-btn chat-assign-btn"
@@ -430,7 +430,7 @@
                    只把「到这条为止」复制成一条新对话并切过去。可用性判据与回退同源
                    （rollbackLocator），因为两者用的是同一套定位键。排在回退左边：
                    不销毁任何东西的那个动作应该先被读到。 -->
-              <view v-if="!isStreaming" class="branch-btn"
+              <view v-if="!isStreaming && !assistantMode" class="branch-btn"
                     :class="{ 'is-disabled': !rollbackLocator(msg) }"
                     @tap.stop="branchFromMessage(msg)"
                     :title="rollbackLocator(msg) ? $t('chat.branchBtnTitle') : $t('chat.branchUnavailable')">
@@ -477,6 +477,9 @@
                :is-latest="index === bubbles.length - 1"
                :review-states="reviewStates"
                :file-changes="filesForBubble(msg)"
+               :file-actions="assistantMode"
+               @file-action="$emit('file-action', $event)"
+               :document-actions="!assistantMode"
                @open-file="handleOpenFile"
                @open-artifact-tab="handleArtifactOpenTab"
                @approve="handleArtifactApprove"
@@ -534,7 +537,7 @@
        <!-- Top: Welcome Text (between header and input) -->
        <!-- 第一屏问事情，不问工具（dev-board#2460 方案 B）：一句话 + 四个常用任务 + 一个输入框 -->
        <view class="empty-top-section">
-          <text class="welcome-text">{{ $t('chat.homeAsk') }}</text>
+          <text v-if="!assistantMode" class="welcome-text">{{ $t('chat.homeAsk') }}</text>
           <ReviewTaskCard v-if="reviewTask.open" :file="reviewTask.file" :files="reviewTask.files" :parties="reviewTask.parties"
                           :parties-loading="reviewTask.partiesLoading" :hint-index="reviewTask.hintIndex" :output-name="reviewTask.outputName"
                           :busy="reviewTask.busy" :error="reviewTask.error" :blocked="isLocalOnlyProvider ? $t('chat.reviewNeedsCloud') : ''" :choice="reviewTask.choice"
@@ -542,6 +545,12 @@
           <BatchScopeCard v-else-if="batchTask.open" :total="batchTask.total" :folder="batchTask.folder" :loading="batchTask.loading"
                           :busy="batchTask.busy" :error="batchTask.error" :initial-question="batchTask.question"
                           @start="startBatchTask" @close="closeBatchTask" />
+          <!-- 助理对话（dev-board#2588）：三句开场，点了就发 -->
+          <view v-else-if="assistantMode" class="home-tasks">
+             <component :is="'button'" v-for="text in openers" :key="text" type="button" class="home-task" @click="sendOpener(text)">
+                <text class="home-task-name">{{ text }}</text>
+             </component>
+          </view>
           <view v-else class="home-tasks">
              <component :is="'button'" v-for="task in homeTasks" :key="task.id" type="button"
                      class="home-task" :data-home-task="task.id"
@@ -570,6 +579,7 @@
 
        <!-- Center: Input -->
        <view class="empty-middle-section">
+          <text v-if="assistantMode && localModeNotice" class="input-images-note assistant-mode-note">{{ localModeNotice }}</text>
           <view v-if="modelsUnavailable" class="models-unavailable" role="alert">
             <text>{{ $t(modelsState === 'signin' ? 'chat.modelsUnavailableSignin' : 'chat.modelsUnavailableFailed') }}</text>
             <component :is="'button'" type="button" class="models-unavailable-action" @click="modelsState === 'signin' ? signInForModels() : refreshChangedAiState()">{{ modelsState === 'signin' ? $t('welcome.signIn') : $t('common.retry') }}</component>
@@ -607,7 +617,7 @@
                 @paste="handlePaste"
                 @keydown="handleInputKeydown"
                 @click="handleInputClick"
-                :data-placeholder="$t('chat.inputPlaceholderEmpty')"
+                :data-placeholder="$t(assistantMode ? 'chat.inputPlaceholder' : 'chat.inputPlaceholderEmpty')"
               ></div>
               <!-- `@` 引用选择器（dev-board#794 K15）：浮在输入卡上沿 -->
               <MentionPicker v-if="mentionOpen" ref="mentionPicker" :files="mentionCandidates" :skills="mentionSkills"
@@ -625,7 +635,7 @@
               </view>
               <view class="input-footer" :class="{ 'is-streaming': isStreaming }">
                  <view class="action-bar-left">
-                    <view class="icon-btn mini file-add-btn" @tap="triggerFileSelect" :title="$t('chat.uploadFileTitle')">
+                    <view v-if="!assistantMode" class="icon-btn mini file-add-btn" @tap="triggerFileSelect" :title="$t('chat.uploadFileTitle')">
                    <svg class="plus-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                  </view>
                     <!-- 模式和模型收进了右上角「⋯」；非默认工作方式时留一枚可摘掉的标签，免得悄悄停在「只回答」里 -->
@@ -634,7 +644,7 @@
                        <component :is="'button'" v-if="!isLocalOnlyProvider" type="button" class="mode-chip-remove" :title="$t('chat.modeChipReset')" :aria-label="$t('chat.modeChipReset')" @click.stop="setModeById('AGENT')">×</component>
                     </view>
                     <!-- Skill Selector：触发词自动匹配始终生效，这里是「额外主动加载」的多选入口 -->
-                    <view class="skill-selector" :class="{ pinned: selectedSkillIds.length > 0, muted: skillDisabledByMode }" :title="skillDisabledByMode ? $t('chat.skillAskDisabled') : $t('chat.skillDefaultTitle')" @tap="toggleSkillDropdown">
+                    <view v-if="!assistantMode" class="skill-selector" :class="{ pinned: selectedSkillIds.length > 0, muted: skillDisabledByMode }" :title="skillDisabledByMode ? $t('chat.skillAskDisabled') : $t('chat.skillDefaultTitle')" @tap="toggleSkillDropdown">
                        <svg class="skill-glyph-svg" viewBox="0 0 24 24" fill="none">
                           <path v-for="(d, gi) in ICONS.skill" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
                        </svg>
@@ -835,6 +845,7 @@
              : $t('chat.audioNotTranscribed', { name: pendingAudioFiles[0].name }) }}</text>
           <view class="audio-transcribe-btn" @tap="handleTranscribeAudio(pendingAudioFiles[0])">{{ $t('chat.audioTranscribeAction') }}</view>
        </view>
+       <text v-if="assistantMode && localModeNotice" class="input-images-note assistant-mode-note">{{ localModeNotice }}</text>
        <view v-if="modelsUnavailable" class="models-unavailable" role="alert">
             <text>{{ $t(modelsState === 'signin' ? 'chat.modelsUnavailableSignin' : 'chat.modelsUnavailableFailed') }}</text>
             <component :is="'button'" type="button" class="models-unavailable-action" @click="modelsState === 'signin' ? signInForModels() : refreshChangedAiState()">{{ modelsState === 'signin' ? $t('welcome.signIn') : $t('common.retry') }}</component>
@@ -890,7 +901,7 @@
           </view>
           <view class="input-footer" :class="{ 'is-streaming': isStreaming }">
              <view class="action-bar-left">
-                <view class="icon-btn mini" @tap="triggerFileSelect" :title="$t('chat.uploadFileTitle')">
+                <view v-if="!assistantMode" class="icon-btn mini" @tap="triggerFileSelect" :title="$t('chat.uploadFileTitle')">
                    <svg class="plus-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                 </view>
                 <!-- 模式和模型收进了右上角「⋯」；非默认工作方式时留一枚可摘掉的标签，免得悄悄停在「只回答」里 -->
@@ -899,7 +910,7 @@
                        <component :is="'button'" v-if="!isLocalOnlyProvider" type="button" class="mode-chip-remove" :title="$t('chat.modeChipReset')" :aria-label="$t('chat.modeChipReset')" @click.stop="setModeById('AGENT')">×</component>
                     </view>
                     <!-- Skill Selector：触发词自动匹配始终生效，这里是「额外主动加载」的多选入口 -->
-                <view class="skill-selector" :class="{ pinned: selectedSkillIds.length > 0, muted: skillDisabledByMode }" :title="skillDisabledByMode ? $t('chat.skillAskDisabled') : $t('chat.skillDefaultTitle')" @tap="toggleSkillDropdown">
+                <view v-if="!assistantMode" class="skill-selector" :class="{ pinned: selectedSkillIds.length > 0, muted: skillDisabledByMode }" :title="skillDisabledByMode ? $t('chat.skillAskDisabled') : $t('chat.skillDefaultTitle')" @tap="toggleSkillDropdown">
                    <svg class="skill-glyph-svg" viewBox="0 0 24 24" fill="none">
                       <path v-for="(d, gi) in ICONS.skill" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
                    </svg>
@@ -1159,6 +1170,11 @@ export default {
   },
   props: {
     visible: { type: Boolean, default: true },
+    // 助理页里的对话（dev-board#2588）：对话属于助理、不属于某个案件，凡是要案件或正文的入口一处关掉
+    // （导入附件、@ 引用、Skill、常用任务、交办与记忆按钮、分叉、插入文档、工作方式），也不碰案件对话的草稿接力。
+    assistantMode: { type: Boolean, default: false },
+    // 助理页空对话的开场句，点了就发（输入框里已经有字就不动它）
+    openers: { type: Array, default: () => [] },
     // D11：临时工作区里没发出去的问题，换到下一个项目时带过去（工作台 reLaunch 会整页重挂）
     carryDraftOnLeave: { type: Boolean, default: false },
     projectId: String,
@@ -1684,7 +1700,7 @@ export default {
     const composerPlaceholder = computed(() => {
       const lead = !isStreaming.value ? t('chat.inputPlaceholder')
         : followUpMode.value === 'queue' ? t('chat.inputPlaceholderQueue') : t('chat.inputPlaceholderSteer')
-      return lead + '\n' + t('chat.inputKeysHint')
+      return props.assistantMode ? lead : lead + '\n' + t('chat.inputKeysHint') // 那行提示里有「@ 引用文件」，助理对话没有
     })
     const messageList = ref(null)
     const messageContent = ref(null)
@@ -4017,7 +4033,17 @@ export default {
     // 只写 answered（历史态徽标），不靠它控制可操作性——那条链仍是 RootBubble 的
     // isLatest（仅最新一条助手消息可操作）。两者一致：真正未答的那一问必然是末条。
     const markAnsweredQuestions = () => {
+       // 「已交给〈助理〉」这句回执（AssignmentTools.confirmationSentence）恰好一行、以句号收尾，点的名字与卡片上写的一致；
+       // 没有这么严的话，「好，已交给法院的材料有三份：…」这样的普通回答会被当成已确认
        const ASSIGN_CONFIRMED_RE = /^交办已设好[：:]|^Standing instruction set:/i
+       const ASSIGN_HANDED_RE = /^好，已交给.+：.+。$|^Okay, .+ will take care of it: .+\.$/
+       const confirmedBy = (text, card) => {
+          if (ASSIGN_CONFIRMED_RE.test(text)) return true
+          if (!ASSIGN_HANDED_RE.test(text)) return false
+          const named = /^(?:交给：|Assistant: )(.+)$/m.exec(String(card.text || ''))
+          const name = named && named[1].replace(/[“”‘’「」『』《》"']/g, '').replace(/[。．.！!；;，,、：:\s]+$/, '')
+          return !name || text.startsWith('好，已交给' + name + '：') || text.startsWith('Okay, ' + name + ' will take care of it: ')
+       }
        const ASSIGN_CANCELLED_RE = /^好的，已取消设置这条交办|^Okay,\s*I(?:'ve| have)?\s+cancelled/i
        let seenLaterUser = false
        let nextUser = null
@@ -4030,7 +4056,7 @@ export default {
              const immediateNext = bubbles.value[i + 1]
              if (immediateNext && immediateNext.role === 'ASSISTANT') {
                 const nextText = String(immediateNext.content || '').trim()
-                const matchedConfirmed = ASSIGN_CONFIRMED_RE.test(nextText)
+                const matchedConfirmed = confirmedBy(nextText, b.question)
                 const matchedCancelled = ASSIGN_CANCELLED_RE.test(nextText)
                 if (matchedConfirmed || matchedCancelled) {
                    b.question.answered = true
@@ -4279,7 +4305,7 @@ export default {
       let hasProcessedImage = false
 
       // 1. Try to handle images from clipboard
-      if (items) {
+      if (items && !props.assistantMode) {
         for (let i = 0; i < items.length; i++) {
           if (items[i].type.indexOf('image') !== -1) {
             const file = items[i].getAsFile()
@@ -4331,6 +4357,9 @@ export default {
       const text = clipboardData.getData('text/plain')
       if (text) {
         document.execCommand('insertText', false, text)
+      } else if (props.assistantMode && Array.from(items || []).some(item => item.type.indexOf('image') !== -1)) {
+        // 助理对话还收不了图片：说一声，不当作没发生
+        uni.showToast({ title: t('assistants.noImages'), icon: 'none' })
       }
     }
 
@@ -4440,7 +4469,7 @@ export default {
     // 内联标签里画出来的那个 `@` 在 contenteditable=false 的 span 里，光标进不去，不会误触发。
     let skillsLoadedForMention = false
     const detectMention = () => {
-      if (!richInput.value) return closeMention()
+      if (!richInput.value || props.assistantMode) return closeMention()
       const sel = typeof window !== 'undefined' && window.getSelection ? window.getSelection() : null
       if (!sel || !sel.isCollapsed || sel.rangeCount === 0) return closeMention()
       const node = sel.anchorNode
@@ -4598,7 +4627,7 @@ export default {
     }
     // Q33: also used after a refused send; a blank text clears it once a send is accepted.
     function keepUnsentDraftAcrossReload(text) {
-      if (typeof sessionStorage === 'undefined') return
+      if (typeof sessionStorage === 'undefined' || props.assistantMode) return
       stashChatDraft(draftStorage, text)
     }
     onBeforeUnmount(() => {
@@ -4606,7 +4635,7 @@ export default {
       stashChatDraft(draftStorage, richInput.value ? richInput.value.innerText : '')
     })
     onMounted(() => {
-      if (typeof sessionStorage === 'undefined') return
+      if (typeof sessionStorage === 'undefined' || props.assistantMode) return
       nextTick(() => {
         if (!richInput.value || (richInput.value.innerText || '').trim()) return
         const carried = takeChatDraft(draftStorage)
@@ -5611,8 +5640,17 @@ export default {
       nextTick(() => tryFocus(2))
     }
 
+    // 助理对话不跟随案件对话里选的「只回答 / 先给计划」：那样它就设不了交办、也记不了事
+    if (props.assistantMode) currentModeId.value = ALL_MODES[0].id
+    // 助理页：把一句话填进输入框（交办示例、切走再回来的草稿），以及取回还没发的字
+    const fillComposer = (text) => applyRecall(String(text || ''))
+    const composerText = () => (richInput.value ? String(richInput.value.innerText || '').trim() : '')
+    // 点开场句：输入框空着才发，已经写了字就不动它，只把光标放回去
+    const sendOpener = (text) => (composerText() ? focusComposer() : sendQuickPrompt(text))
+
     // Expose methods for parent ref access
     expose({
+      fillComposer, composerText,
       addFile, loadMessages, loadConversationMetadata, sendExternalPrompt, resumeAfterRestart,
       attachCrossProjectFile, sendQuickPrompt, selectModel,
       startNewChat, menuSetMode, menuStop, menuState,
@@ -5741,6 +5779,7 @@ export default {
        modelsUnavailable,
        signInForModels,
        homeTasks,
+       sendOpener,
        applyHomeTask,
        reviewTask,
        reviewRunsVersion, reviewActionBusy, reviewBubbleView, reviewCardFor, adoptDecision, keepDecision,
@@ -6454,6 +6493,8 @@ export default {
   .home-task { flex-direction: column; align-items: flex-start; gap: 2px; }
   .home-task-desc { text-align: start; }
 }
+
+.assistant-mode-note { display: block; margin-bottom: 8px; }
 
 .chat-more-anchor { display: flex; align-items: center; } /* 菜单按 .header-actions 右缘对齐，窄栏里不会伸出面板左边 */
 .chat-more-btn { margin: 0; padding: 6px; border: 0; background: transparent; line-height: 1; font: inherit; }

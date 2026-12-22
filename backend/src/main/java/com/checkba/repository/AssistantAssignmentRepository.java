@@ -43,6 +43,17 @@ public interface AssistantAssignmentRepository extends JpaRepository<AssistantAs
             + "(select u.id from UserAssistant u where u.id=a.assistantId and u.userId=a.userId and u.deleted=false)")
     int adoptUnassigned(@Param("userId") Long userId, @Param("assistantId") Long assistantId);
 
+    /** 这个助理名下的交办（含已删除的）都在哪些案件里。 */
+    @Query("select distinct a.projectId from AssistantAssignment a where a.assistantId=:assistantId")
+    List<Long> findProjectIdsOf(@Param("assistantId") Long assistantId);
+
+    long countByAssistantIdAndProjectIdAndStateNot(Long assistantId, Long projectId, String state);
+
+    /** 助理不再负责这个案件：它在这个案件里的交办（含已删除的）转给另一个。 */
+    @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
+    @Query("update AssistantAssignment a set a.assistantId=:to where a.assistantId=:from and a.projectId=:projectId")
+    int moveMatter(@Param("from") Long from, @Param("projectId") Long projectId, @Param("to") Long to);
+
     /** 删助理：它名下的交办（含已删除的）全部转给另一个。 */
     @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
     @Query("update AssistantAssignment a set a.assistantId=:to where a.assistantId=:from")

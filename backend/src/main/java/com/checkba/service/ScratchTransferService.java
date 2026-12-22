@@ -64,6 +64,41 @@ public class ScratchTransferService {
         return result[0];
     }
 
+    /**
+     * 把一份文件复制进另一个项目的根目录（助理写的文件由律师亲手存进案件，dev-board#2588）：原件不动，重名自动编号，
+     * 失败时不留半份。能不能读原件、能不能写目标由调用方核对；author 是新文件行的作者，userId 是动手存的人（版本记录署他）。返回新文件。
+     */
+    public ProjectFile copyToRoot(Long fileId, Long targetProjectId, Long author, Long userId) {
+        ProjectFile known = files.findById(fileId).orElseThrow(ScratchTransferService::invalid);
+        long first = Math.min(known.getProjectId(), targetProjectId), second = Math.max(known.getProjectId(), targetProjectId);
+        ProjectFile[] result = new ProjectFile[1];
+        workSessions.runLocked(first, () -> workSessions.runLocked(second, () ->
+                result[0] = new TransactionTemplate(transactions).execute(status -> {
+                    quota.lockProjectForWrite(targetProjectId);
+                    ProjectFile file = files.findById(fileId).orElseThrow(ScratchTransferService::invalid);
+                    if (Boolean.TRUE.equals(file.getIsDeleted()) || Boolean.TRUE.equals(file.getIsFolder())) throw invalid();
+                    include(fileId, Map.of(fileId, file), new HashSet<>());
+                    String root = "projects/" + targetProjectId;
+                    var storage = storageFactory.getStorageService();
+                    int dot = file.getName().lastIndexOf('.');
+                    String base = dot > 0 ? file.getName().substring(0, dot) : file.getName();
+                    String ext = dot > 0 ? file.getName().substring(dot) : "";
+                    String name = file.getName();
+                    for (int n = 2; storage.exists(root + "/" + name)
+                            || files.existsByProjectIdAndParentIdAndNameAndIdNot(targetProjectId, null, name, -1L); n++) {
+                        if (n > 1000) throw invalid();
+                        name = base + " (" + n + ")" + ext;
+                    }
+                    Integer last = files.maxSortOrder(targetProjectId, null);
+                    ProjectFile copied = copyBytes(file, name, targetProjectId, null, root, root, author, removeOnRollback());
+                    copied.setSortOrder((last == null ? -1 : last) + 1);
+                    quota.requireCurrentProjectUsage(targetProjectId);
+                    fileService.signalChange(targetProjectId, userId);
+                    return copied;
+                })));
+        return result[0];
+    }
+
     private void lockConversations(List<String> ids, int at, Runnable action) {
         if (at == ids.size()) { action.run(); return; }
         synchronized (inbox.conversationLock(ids.get(at))) { lockConversations(ids, at + 1, action); }
@@ -118,16 +153,7 @@ public class ScratchTransferService {
             }
         }
         var storage = storageFactory.getStorageService();
-        List<String> newPaths = new ArrayList<>();
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override public void afterCompletion(int status) {
-                if (status == STATUS_COMMITTED) return;
-                for (int i = newPaths.size() - 1; i >= 0; i--) {
-                    try { storage.delete(newPaths.get(i)); }
-                    catch (Exception e) { org.slf4j.LoggerFactory.getLogger(ScratchTransferService.class).error("Scratch copy rollback cleanup failed: {}", newPaths.get(i), e); }
-                }
-            }
-        });
+        List<String> newPaths = removeOnRollback();
         Map<Long,Long> fileMap = new LinkedHashMap<>();
         Long folderId = null;
         String folderPath = null;
@@ -171,6 +197,22 @@ public class ScratchTransferService {
         return new Result("copy", true, source.getId(), target.getId(), folderId, fileMap, conversationMap);
     }
 
+    /** 本事务没有提交时，登记在这个列表里的新路径会被删掉。 */
+    private List<String> removeOnRollback() {
+        var storage = storageFactory.getStorageService();
+        List<String> newPaths = new ArrayList<>();
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCompletion(int status) {
+                if (status == STATUS_COMMITTED) return;
+                for (int i = newPaths.size() - 1; i >= 0; i--) {
+                    try { storage.delete(newPaths.get(i)); }
+                    catch (Exception e) { org.slf4j.LoggerFactory.getLogger(ScratchTransferService.class).error("Scratch copy rollback cleanup failed: {}", newPaths.get(i), e); }
+                }
+            }
+        });
+        return newPaths;
+    }
+
     private void include(Long id, Map<Long,ProjectFile> files, Set<Long> selected) {
         ProjectFile file = files.get(id);
         if (file == null || file.getName() == null || file.getName().contains("/") || file.getName().contains("\\")
@@ -199,38 +241,46 @@ public class ScratchTransferService {
             newPaths.add(path);
             copied.put(id, fileService.createFolder(target, parent, file.getName(), user).getId());
         } else {
-            // 列表里有、磁盘上没有（QA N14）：点名是哪个文件，不再落到兜底的「服务器内部错误」
-            if (!storage.exists(file.getFilePath())) throw new IllegalArgumentException(LangText.of(
-                    "「" + file.getName() + "」在本机找不到了，这次没有转存任何内容；原件记录仍保留",
-                    "\"" + file.getName() + "\" is missing on this computer, so nothing was copied; the original entries are kept"));
-            try {
-                long size = storage.getSize(file.getFilePath());
-                quota.requireProjectCapacity(target, size);
-                String staging = rootPath + "/.copy-" + UUID.randomUUID() + ".tmp";
-                newPaths.add(staging);
-                MessageDigest original = MessageDigest.getInstance("SHA-256");
-                try (InputStream input = new java.security.DigestInputStream(storage.load(file.getFilePath()).getInputStream(), original)) {
-                    storage.save(staging, input);
-                }
-                MessageDigest stored = MessageDigest.getInstance("SHA-256");
-                try (InputStream input = new java.security.DigestInputStream(storage.load(staging).getInputStream(), stored)) { input.transferTo(OutputStream.nullOutputStream()); }
-                if (storage.getSize(staging) != size || !Arrays.equals(original.digest(), stored.digest())) throw new IOException("Copy verification failed");
-                storage.moveNew(staging, path);
-                newPaths.add(path);
-                ProjectFile newFile = new ProjectFile();
-                newFile.setProjectId(target); newFile.setParentId(parent); newFile.setUserId(user);
-                newFile.setName(file.getName()); newFile.setFileType(file.getFileType()); newFile.setFileSize(size);
-                newFile.setFilePath(path); newFile.setUid(UUID.randomUUID().toString());
-                newFile.setIsFolder(false); newFile.setSortOrder(file.getSortOrder());
-                newFile.setCreatedAt(java.time.LocalDateTime.now()); newFile.setUpdatedAt(newFile.getCreatedAt());
-                copied.put(id, files.save(newFile).getId());
-            } catch (IllegalArgumentException e) {
-                throw e; // 空间不足、写入暂停等业务提示原样带给用户
-            } catch (Exception e) {
-                // IllegalArgumentException 走全局处理器的「回显 message」分支；ISE 会被兜底成「服务器内部错误」
-                throw new IllegalArgumentException(LangText.of("转存「" + file.getName() + "」失败，原件仍保留",
-                        "Copying \"" + file.getName() + "\" failed; originals are preserved"), e);
+            copied.put(id, copyBytes(file, file.getName(), target, parent, parentPath, rootPath, user, newPaths).getId());
+        }
+    }
+
+    /** 复制一份文件的内容并建好文件行：先写到 stagingFolder 下的临时名，核对无误再改成正式名。 */
+    private ProjectFile copyBytes(ProjectFile file, String name, Long target, Long parent, String parentPath,
+                                  String stagingFolder, Long user, List<String> newPaths) {
+        String path = parentPath + "/" + name;
+        var storage = storageFactory.getStorageService();
+        // 列表里有、磁盘上没有（QA N14）：点名是哪个文件，不再落到兜底的「服务器内部错误」
+        if (!storage.exists(file.getFilePath())) throw new IllegalArgumentException(LangText.of(
+                "「" + file.getName() + "」在本机找不到了，这次没有转存任何内容；原件记录仍保留",
+                "\"" + file.getName() + "\" is missing on this computer, so nothing was copied; the original entries are kept"));
+        try {
+            long size = storage.getSize(file.getFilePath());
+            quota.requireProjectCapacity(target, size);
+            String staging = stagingFolder + "/.copy-" + UUID.randomUUID() + ".tmp";
+            newPaths.add(staging);
+            MessageDigest original = MessageDigest.getInstance("SHA-256");
+            try (InputStream input = new java.security.DigestInputStream(storage.load(file.getFilePath()).getInputStream(), original)) {
+                storage.save(staging, input);
             }
+            MessageDigest stored = MessageDigest.getInstance("SHA-256");
+            try (InputStream input = new java.security.DigestInputStream(storage.load(staging).getInputStream(), stored)) { input.transferTo(OutputStream.nullOutputStream()); }
+            if (storage.getSize(staging) != size || !Arrays.equals(original.digest(), stored.digest())) throw new IOException("Copy verification failed");
+            storage.moveNew(staging, path);
+            newPaths.add(path);
+            ProjectFile newFile = new ProjectFile();
+            newFile.setProjectId(target); newFile.setParentId(parent); newFile.setUserId(user);
+            newFile.setName(name); newFile.setFileType(file.getFileType()); newFile.setFileSize(size);
+            newFile.setFilePath(path); newFile.setUid(UUID.randomUUID().toString());
+            newFile.setIsFolder(false); newFile.setSortOrder(file.getSortOrder());
+            newFile.setCreatedAt(java.time.LocalDateTime.now()); newFile.setUpdatedAt(newFile.getCreatedAt());
+            return files.save(newFile);
+        } catch (IllegalArgumentException e) {
+            throw e; // 空间不足、写入暂停等业务提示原样带给用户
+        } catch (Exception e) {
+            // IllegalArgumentException 走全局处理器的「回显 message」分支；ISE 会被兜底成「服务器内部错误」
+            throw new IllegalArgumentException(LangText.of("转存「" + file.getName() + "」失败，原件仍保留",
+                    "Copying \"" + file.getName() + "\" failed; originals are preserved"), e);
         }
     }
 

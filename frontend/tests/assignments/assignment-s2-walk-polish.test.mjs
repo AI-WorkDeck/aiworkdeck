@@ -401,7 +401,7 @@ test('P2: opening 消息中心 via top-right bell icon auto-dismisses active 交
   t.after(() => vm.stopMessageCenterBadge())
   await tick()
 
-  // Simulate run completion -> sticky 交办完成 toast appears, plus an unrelated toast in stack
+  // Simulate run completion -> 交办完成 toast appears, plus an unrelated toast in stack
   entries = [{
     id: 'local:assignment:91',
     sourceId: 'assignment',
@@ -412,8 +412,8 @@ test('P2: opening 消息中心 via top-right bell icon auto-dismisses active 交
   }]
   t.mock.timers.tick(5000); await tick(); await tick()
 
-  const doneToast = toasts.find(x => x.sticky && x.group === 'assignment')
-  assert.ok(doneToast, 'sticky 交办完成 toast is active')
+  const doneToast = toasts.find(x => x.duration === 6000 && x.group === 'assignment')
+  assert.ok(doneToast, '交办完成 toast is active')
   const unrelatedToast = { title: '已复制', group: '', sticky: false, dismissed: false }
   toasts.push(unrelatedToast)
 

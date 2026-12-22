@@ -280,7 +280,7 @@ export const agentClientActionMethods = {
             return this._docStreamText('docStreamReasonLoadFailed', '文档未能打开，内容没有写进去 / the document failed to open; nothing was written')
         }
         const currentFileId = this.resolveLibreExecutorFileId(this.libreOfficeExecutor)
-        if (!shouldFlushDocStream(this._docStreamTargetFileId, currentFileId)) {
+        if (this.editorHoldsAssistantFile() || !shouldFlushDocStream(this._docStreamTargetFileId, currentFileId)) {
             return this._docStreamText('docStreamReasonWrongTarget', '编辑器当前打开的不是本次写入的目标文档')
         }
         return null
@@ -648,6 +648,15 @@ export const agentClientActionMethods = {
     agentEditorRunCurrent(action) {
         return !action.editorRunId || !action.conversationId ||
             this._agentEditorRuns?.get(action.conversationId)?.current === action.editorRunId
+    },
+    /**
+     * 编辑器里此刻装着的是助理写在自己工作区里的文件（标签带 workspaceProjectId，dev-board#2588）：它不是当前案件的文档，
+     * 案件对话的命令不能落上去，读也不行。后端这时不带 targetFileId，只能在派发这一刻按执行器反查。Word / Excel / PPT 同一条路。
+     */
+    editorHoldsAssistantFile() {
+        const fileId = this.resolveLibreExecutorFileId?.(this.libreOfficeExecutor)
+        return fileId != null && [...(this.leftFiles || []), ...(this.rightFiles || [])]
+            .some(tab => tab.workspaceProjectId && String(tab.id) === String(fileId))
     },
     async rejectAgentEditorTarget(action) {
         const msg = this._docStreamText('editorNotReadyOpenDocError', '编辑器未就绪，请先打开一个文档')
@@ -1127,7 +1136,7 @@ export const agentClientActionMethods = {
         // The load-failure check awaits a reply; recheck ownership before dispatching any write.
         // A successful open in this run is newer than the tool context's source-document hint.
         const expectedTarget = openTarget ? openTarget.fileId : action.targetFileId
-        if (!this.agentEditorRunCurrent(action) || (expectedTarget != null &&
+        if (!this.agentEditorRunCurrent(action) || this.editorHoldsAssistantFile() || (expectedTarget != null &&
             String(this.resolveLibreExecutorFileId?.(this.libreOfficeExecutor)) !== String(expectedTarget))) {
             await this.rejectAgentEditorTarget(action)
             return

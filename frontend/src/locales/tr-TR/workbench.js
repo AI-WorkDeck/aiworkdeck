@@ -22,7 +22,7 @@ export default {
   "restartRestoring": "Orijinal sohbet ve belge geri yükleniyor…",
   "restartRestoreFailed": "Orijinal belge veya sohbet geri yüklenemedi. Göreviniz korundu; tekrar deneyebilirsiniz.",
   "restartCancel": "Şimdi değil",
-  "restartTask": "Görev {id}",
+  "restartContinueLast": "Son sohbete devam et",
   "shellStart": {
     "slow": "Hâlâ başlatılıyor (güncellemeden sonraki ilk açılış daha uzun sürebilir)",
     "details": "Ayrıntılar",
@@ -210,6 +210,7 @@ export default {
   "railEditEnter": "Kenar çubuğunu düzenle (sürükleyerek sırala veya sabitle)",
   "railEditDone": "Düzenlemeyi bitir",
   "railLabelHome": "Genel",
+  "railLabelAssistants": "Asistanlar",
   "railLabelClient": "Müvekkil",
   "railLabelFiles": "Dosyalar",
   "railLabelPlugins": "Uzantılar",

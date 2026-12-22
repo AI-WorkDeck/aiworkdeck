@@ -67,6 +67,12 @@ export const LEFT_SIDEBAR_PLUGINS = [
     ]
   },
   {
+    // 助理（dev-board#2588）：左栏列出助理，点一个在工作区打开它的标签。只在桌面端给律师看（宿主按 assistantsAvailable 过滤）。
+    key: 'assistants',
+    get label() { return t('assistants.title') },
+    svgPaths: [{ d: 'M12 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z' }, { d: 'M4 21a8 8 0 0 1 16 0' }]
+  },
+  {
     key: 'dd-client',
     get label() { return t('ddWorkflow.clientWorkspace') },
     svgPaths: [{ d: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2' }, { d: 'M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0' }, { d: 'M16 11l2 2 4-4' }]

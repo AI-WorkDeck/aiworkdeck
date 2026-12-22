@@ -25,6 +25,8 @@ const NUMERIC_ID = /^[1-9][0-9]*$/
 export function isContextEligibleTab(tab) {
   if (!tab || typeof tab !== 'object') return false
   if (tab.tabType && NON_FILE_TAB_TYPES.indexOf(tab.tabType) !== -1) return false
+  // 助理写在自己工作区里的文件（assistantTab.js）：不是当前案件的文档
+  if (tab.workspaceProjectId) return false
   const id = tab.id == null ? '' : String(tab.id).trim()
   return NUMERIC_ID.test(id)
 }

@@ -169,5 +169,9 @@ class ChatSuggestionServiceTest {
                 msg("USER", "以后新文件来了先出摘要"), msg("ASSISTANT", card), msg("USER", "这份合同有什么风险？"), msg("ASSISTANT", "风险如下……"))),
                 "a later ordinary turn gets its suggestion again");
         assertFalse(ChatSuggestionService.endsWithAssignment(java.util.List.of(msg("USER", "x"), msg("ASSISTANT", "回答"))));
+        // dev-board#2588: the reply names the assistant it went to
+        for (String reply : java.util.List.of("好，已交给小周：新文件摘要。", "Okay, Zhou will take care of it: New file summary.")) {
+            assertTrue(ChatSuggestionService.endsWithAssignment(java.util.List.of(msg("USER", "x"), msg("ASSISTANT", reply))), reply);
+        }
     }
 }

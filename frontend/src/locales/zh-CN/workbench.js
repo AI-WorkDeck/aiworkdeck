@@ -22,7 +22,7 @@ export default {
   restartRestoring: '正在恢复原会话与文档…',
   restartRestoreFailed: '未能恢复原文档或会话，任务已保留，可重试。',
   restartCancel: '暂不继续',
-  restartTask: '任务 {id}',
+  restartContinueLast: '继续上次的对话',
 
   shellStart: {
     slow: "仍在启动（更新后的首次启动可能需要更久）",
@@ -221,6 +221,7 @@ export default {
   railEditEnter: '整理侧栏（拖动排序或停靠）',
   railEditDone: '完成整理',
   railLabelHome: '项目概览',
+  railLabelAssistants: '助理',
   railLabelClient: '客户协作',
   railLabelFiles: '文件',
   railLabelPlugins: '插件',

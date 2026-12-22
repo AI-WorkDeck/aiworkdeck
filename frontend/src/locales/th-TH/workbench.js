@@ -22,7 +22,7 @@ export default {
   "restartRestoring": "กำลังกู้คืนบทสนทนาและเอกสารต้นฉบับ…",
   "restartRestoreFailed": "ไม่สามารถกู้คืนเอกสารหรือบทสนทนาต้นฉบับได้ งานของคุณยังคงอยู่ และคุณสามารถลองใหม่ได้",
   "restartCancel": "ไม่ใช่ตอนนี้",
-  "restartTask": "งาน {id}",
+  "restartContinueLast": "ทำการสนทนาล่าสุดต่อ",
   "shellStart": {
     "slow": "ยังคงเริ่มทำงานอยู่ (การเปิดครั้งแรกหลังอัปเดตอาจใช้เวลานานขึ้น)",
     "details": "รายละเอียด",
@@ -210,6 +210,7 @@ export default {
   "railEditEnter": "จัดเรียงแถบด้านข้าง (ลากเพื่อจัดลำดับหรือตรึง)",
   "railEditDone": "จัดเรียงเสร็จสิ้น",
   "railLabelHome": "ภาพรวม",
+  "railLabelAssistants": "ผู้ช่วย",
   "railLabelClient": "ลูกความ",
   "railLabelFiles": "ไฟล์",
   "railLabelPlugins": "ส่วนขยาย",

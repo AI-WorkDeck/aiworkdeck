@@ -22,7 +22,7 @@ export default {
   "restartRestoring": "Memulihkan perbualan dan dokumen asal…",
   "restartRestoreFailed": "Dokumen atau perbualan asal tidak dapat dipulihkan. Tugas anda dikekalkan; anda boleh cuba lagi.",
   "restartCancel": "Bukan sekarang",
-  "restartTask": "Tugas {id}",
+  "restartContinueLast": "Sambung perbualan terakhir",
   "shellStart": {
     "slow": "Masih bermula (pelancaran pertama selepas kemas kini mungkin mengambil masa lebih lama)",
     "details": "Butiran",
@@ -210,6 +210,7 @@ export default {
   "railEditEnter": "Susun bar sisi (seret untuk susun semula atau dok)",
   "railEditDone": "Selesai menyusun",
   "railLabelHome": "Ringkasan",
+  "railLabelAssistants": "Pembantu",
   "railLabelClient": "Klien",
   "railLabelFiles": "Fail",
   "railLabelPlugins": "Sambungan",

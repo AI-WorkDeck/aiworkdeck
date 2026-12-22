@@ -40,7 +40,7 @@ description: 手机端同步领域。任务涉及手机端项目目录镜像、�
 - 桌面回传 `relay/{id}/result?deviceId=`：先看 `Content-Length`（没有或超过 8 MB 回 413），再核对请求归这个人、这台设备，才读正文；收不下的当场让手机失败，不等超时。不带 `deviceId` 的是 0.97 及更早的桌面，只收收件箱动作。云端对 `CHAT_HISTORY` 再套一遍 100 条 / 2 万字（`DesktopAssistantRelayService.bounded`）。nginx 必须关请求缓冲，见 `deploy/cloud/README.md`「日常运维」。
 - `mobile.relay.assistants-detail`（桌面侧，默认 `full`）：`minimal` 时助理列表、交办与对话动作里的指令全文、案件名、触发目标名、花费与上限、正在读的文件名在离开电脑之前就换成 null / 不含文件名的一句。收件箱 `LIST` / `DETAIL` / `DECIDE` 不受它管（v0.97.0 已上线的形状）。手机端这些字段都要能接 null。
 - 同一 `requestId` 换了文字：`accepted:false, kind:REQUEST_REUSED`。没能开跑的手机消息立即作废并让出编号（`discardUnstarted`），进程被杀留下的在启动时作废，手机重发不会跑两轮。
-- 删助理会停掉它工作区里在跑的轮次（`AssistantService.delete` → `AgentOrchestrator.cancelProjectRuns`）。
+- 删助理会停掉它工作区里在跑的轮次（`AssistantService.delete` → `AssistantChats`，见 `ai-chat.md`），助理、对话、收件箱条目与工作区都真删：处理到一半被删的动作抛什么都有可能，一律先看助理还在不在再回 `ASSISTANT_GONE`；`requireOwnForChat` 只给还在的助理补建工作区。
 - 云端不落库、不写盘、不记内容，条款在 `legal/PRIVACY.md`「手机与助理对话、查看交办」。桌面回的 `error` 可能带用户内容，`GlobalExceptionHandler` 对 `MobileAssistantRelayException` 只记 `kind`；`/api/mobile/**` 上的 `IllegalArgumentException` 与兜底异常只记类名，读不出来的请求体（任何路径）也只记类名，解析器的话里带正文片段。
 - 回归：`MobileAssistantsControllerTest`（云端）、`DesktopAssistantRelayServiceTest`（桌面，真库）、`MobileAssistantsOpenApiContractTest`、`MobileChatTextTest`、`DestructiveConfirmationTest`（批准按钮 20 语种）、`AgentOrchestratorFailoverFlowTest.assistantChatKeepsItsLastFailureUntilTheNextTurn`。
 

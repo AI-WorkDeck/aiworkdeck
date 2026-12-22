@@ -28,7 +28,7 @@ export const AI_COMMANDS = [
     label: { zh: '模式：问答', 'zh-TW': '模式：問答', en: 'Mode: Ask' },
     menu: 'ai', group: 2,
     type: 'checkbox', checked: 'aiModeAsk',
-    when: ['workbench', 'notClient'],
+    when: ['workbench', 'notClient', 'aiModes'],
     run: 'wb:setAiMode:ASK',
   },
   {
@@ -36,7 +36,7 @@ export const AI_COMMANDS = [
     label: { zh: '模式：计划', 'zh-TW': '模式：計畫', en: 'Mode: Plan' },
     menu: 'ai', group: 2,
     type: 'checkbox', checked: 'aiModePlan',
-    when: ['workbench', 'notClient'],
+    when: ['workbench', 'notClient', 'aiModes'],
     run: 'wb:setAiMode:PLAN',
   },
   {
@@ -44,7 +44,7 @@ export const AI_COMMANDS = [
     label: { zh: '模式：智能体', 'zh-TW': '模式：智慧體', en: 'Mode: Agent' },
     menu: 'ai', group: 2,
     type: 'checkbox', checked: 'aiModeAgent',
-    when: ['workbench', 'notClient'],
+    when: ['workbench', 'notClient', 'aiModes'],
     run: 'wb:setAiMode:AGENT',
   },
 

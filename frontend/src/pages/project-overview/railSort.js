@@ -30,6 +30,7 @@ export const railSortData = () => ({
 // rail 图标下的短标签（10px 一行，放不下全名）。没列在这里的项（动态插件等）用自己的全名，超长截断。
 const RAIL_SHORT_LABEL_KEYS = {
   home: 'workbench.railLabelHome',
+  assistants: 'workbench.railLabelAssistants',
   'dd-client': 'workbench.railLabelClient',
   files: 'workbench.railLabelFiles',
   market: 'workbench.railLabelPlugins',

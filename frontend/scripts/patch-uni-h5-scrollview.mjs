@@ -10,7 +10,7 @@
 //
 // 上游没有空判，我们这边**无法**取消它已经排好的 nextTick，只能补这道守卫。
 // 语义上也正是对的：元素都没了，本来就没有什么可滚的。
-// 三处替换都只在原表达式前加一个 main.value 真值判断，行为对正常路径逐字节不变。
+// 前三处替换都只在原表达式前加一个 main.value 真值判断，行为对正常路径逐字节不变。
 //
 // 若将来升级 @dcloudio/uni-h5 后此处报「结构已变」：先确认新版是否已自带空判
 //（搜 _scrollTopChanged），是就删掉本补丁与 package.json 的 postinstall 钩子。
@@ -29,6 +29,10 @@ const EDITS = [
   // 带 scroll-with-animation 的那条分支走 scrollTo，同一个卸载竞态会崩在
   // container.scrollWidth 上（聊天区自动滚动就在这条路上）。一并守住。
   ['const container = main.value;', 'const container = main.value;\n    if (!container) return;'],
+  // 点了就消失的按钮（交办行的「⋯」、记忆的「忘记」，dev-board#2588）：事件冒泡到外层 <view> 时它已经不在页面里，
+  // 往上找 UNI- 元素会一直找到 null，报 Cannot read properties of null (reading 'tagName')，外层的处理函数也跟着不执行。
+  // 到顶就停，用最外面那个元素。
+  ['while (!isBuiltInElement(target)) {', 'while (!isBuiltInElement(target) && target.parentElement) {'],
 ]
 
 const targets = ['uni-h5.es.js', 'uni-h5.cjs.js']
@@ -58,5 +62,5 @@ for (const name of targets) {
   if (changed) { fs.writeFileSync(file, src); patched++ } else { already++ }
 }
 
-if (patched) console.log(`[patch-uni-h5] 已补 scroll-view 卸载后写 scrollTop 的空判（${patched} 个产物，dev-board#349）`)
+if (patched) console.log(`[patch-uni-h5] 已补 scroll-view 与事件目标的空判（${patched} 个产物，dev-board#349 / #2588）`)
 else if (already) console.log('[patch-uni-h5] 已打过补丁')

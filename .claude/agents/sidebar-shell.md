@@ -17,6 +17,22 @@ description: 侧边栏与工作台外壳领域。任务涉及左侧 rail/左栏�
 
 `tabType:'vault'` 是全局单例（id `'vault'`），开在聚焦栏，`vaultTab.js` 零依赖方法组；已登记 `NON_FILE_TAB_TYPES`、`SINGLETON_TAB_TYPES`、`SERIALIZERS`、`LOCALIZED_NAME_KEYS`、图标 `GLYPHS.bookSearch`，左右两栏各一条 `<VaultWorkspace v-else-if>`。rail 键 `vault` 是**启动器**：`toggleLeftPane('vault')` 在无项目闸之后直接 `openVaultTab()` 并返回，不改左栏面板；因而进了 `NO_PROJECT_PANE_KEYS`。另有命令 `go.vault`（`wb:goVault`）与深链 `?tab=vault`。领域细节见 `team-vault.md`。
 
+## 助理（dev-board#2588）
+
+rail 键 `assistants`（排在 `home` 之后，角标 = 所有助理待决定数之和）开左栏面板 `components/assistants/AssistantsPane.vue`；只有一个助理时点 rail 顺手打开它。门是宿主的 `assistantsAvailable`（`isDesktopHost() && !isClientView`），无项目态可用（在 `NO_PROJECT_PANE_KEYS` 里）。
+
+rail 短标签走 `workbench.railLabelAssistants`（按钮与 rail 同宽 56px，标签 10px 字、两边各留 3px，可用 50px；超了会截断，不留就压到左边的选中条）。
+
+`tabType:'assistant'` **不是单例**：每个助理一个标签，id `assistant:<助理 id>`，方法组 `assistantTab.js`（零依赖，接口走宿主的 `assistantsApi()`）。已登记 `NON_FILE_TAB_TYPES`、`SERIALIZERS`、图标是它的头像（标签条两处 `AssistantAvatar small`，别处回落 `GLYPHS.user`）；不进 `SINGLETON_TAB_TYPES`、`PROJECT_ONLY_KINDS`、`LOCALIZED_NAME_KEYS`（名字是助理名，随清单刷新对齐）。恢复快照前核对清单，删掉的助理不恢复；读不到清单时先留着，下一次刷新再关。没发出去的草稿存进快照（写快照前 `keepAssistantDrafts()` 从输入框收）。深链 `?tab=assistant&assistantId=&conversationId=`，命令 `go.assistant`。
+
+- 清单只有一份：宿主 `assistantState`（左栏、角标、助理页头部都读它），搭 `messageCenterTab` 的 30 秒节拍（`pollAssistants`）、看得见助理时每 5 秒（`pollVisibleAssistants`）加 `awd:message-center-changed` / `awd:assignments-changed` 刷新。左栏与助理页的宿主动作一律经注入的 `assistantHost`。
+- **隐藏工作区绝不能当案件打开**：`homeProjectId` 指向 `projectType === 'ASSISTANT'` 的项目。拿着外来项目 id 要跳转的地方先问 `assistantWorkspaceOf(projectId)`（重启恢复 `restartRecovery.js`、消息跳转 `openMessageTarget` 已接）；总兜底在 `loadProjectInfo`，读到 ASSISTANT 就 `leaveHiddenWorkspace()` 换成无项目态并打开那个助理。
+- **一个画面一个对话**：任一看得见的窗格是助理（`assistantVisible`，不看焦点）且右栏正是 AI 对话（`rightPaneKey === 'ai'`）时，`syncAiPanelForAssistant` 收起右栏（只切 `showAiPanel`，ChatInterface 不卸载），都不是了才恢复；停着别的插件不动；期间用户自己打开了右栏就不再替他动。对话模式下打开助理先回工作台模式。
+- 助理对话是第二个 ChatInterface 实例（`assistant-mode`，`projectId` = 助理的 `homeProjectId` 隐藏工作区）。`$refs.chatInterface` 仍只指右栏那一个；助理页的编辑器指令由 `AssistantChat` 直接回绝，不进 `handleClientAction`。AI 菜单命令在助理标签有焦点时作用于它（`focusedAssistantWorkspace()`），「模式」三项此时禁用（`aiModeFixed`）。
+- **助理写的文件**：`openAssistantFile` 先在它的隐藏工作区里找，开成普通文件标签，另带 `workspaceProjectId` 与 `assistantId`。编辑器的 `project-id` / `can-write` 一律用 `tabProjectId(file)` / `canWriteTab(file)`，新增编辑器或预览时照做；这种标签不当活跃文档（`isContextEligibleTab`、`getActiveAiTargetFile`、`isInsightDoc`、`getPluginActiveEditor` 都排除），快照按助理恢复、无项目态也恢复。**案件对话的编辑器命令读写都不许落到它上面**：后端这时没有目标编号可给，`agentClientActions.editorHoldsAssistantFile()` 在派发那一刻按执行器反查（Word / Excel / PPT 同一条路）；编辑器右键与段落面板的「交给 AI」由 `onEditorAiPrompt` 拦下。它也不计入当前案件的工作记录（`activityTracker` 四处调用点）。助理删掉时这些标签一起关。新增「把当前编辑器交给谁」的入口时照此排除。文档上方 `AssistantFileBar` 与对话里的文件卡片（`fileActions`）给「存到案件…」。
+- 「交办」「待你决定」由 `AssistantWorkspace` 每 5 秒重读（窗口不可见时停）；这一拍与清单那一拍都走 `utils/pollGate.js`：上一次没回来就跳过，连着出错放慢到 15、60 秒，成功即恢复；看得见助理时交办跑完不弹提示，只有数字亮一下。其他页面的交办提示 6 秒自动收起、同一时刻只有一条（`messageCenterTab.showNotice`）。
+- 版式：助理页各处的左右边线都是 `--ast-gutter`（定义在 `.ast-page`），新分页用它做 `padding-inline`，顶部 20px。
+
 ## 资源管理器内的搜索（dev-board#1471）
 
 搜索入口在资源管理器标题栏、新建之前；`plugin-search` 仍是搜索态的面板 key，旧 `search` 别名和菜单调用继续走原路。`isExplorerPane` 将 files / plugin-search 统一为资源管理器标题与 rail 高亮，顶部按钮可返回文件目录。FileTree 继续用 v-show 保活，搜索期间不重建树；`syncFileTreeSelectionWithActiveTab` 在搜索态跳过隐藏树定位，打开结果不改变返回目录的位置。搜索本体仍为原 PluginPane + search 插件，启停、全文、标签、打开文件及取消请求契约不变；SearchPanel 挂载时聚焦输入框。
@@ -571,6 +587,7 @@ launch（**启动页**）/ unlock / identity / login / newproject / **project-li
 |---|---|---|
 | **工作台** | 现有四列布局的干活界面 | `pages/project-overview/project-overview`（**刻意不改名**，改名要动 9 处硬编码 URL + 九个模块文件 + e2e + 埋点 path 维度） |
 | **项目列表页** | 2026-08 从个人中心 projects tab 搬出的独立页；2026-09-29 起退成**直链薄壳**，当前落点是欢迎页全部目录（#1582；原左栏面板已移除） | `pages/project-list/project-list` |
+| **助理** | 用户自己的助理（左栏 `assistants` + 工作区标签 `assistant`）；**AI 助手**指右栏里的案件对话 | 工作台内，无独立路由 |
 | **项目概览页** | 一页纸卷轴（档案头/统计条/动态/日程/AI 对话） | `pages/project-home/project-home` |
 
 代价是「project-overview」在代码里指工作台、在产品语言里指项目概览页。写代码时以路由为准，写文案时以术语表为准。

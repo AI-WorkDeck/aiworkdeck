@@ -172,6 +172,11 @@
 | AI 助手 | AI Assistant | 不叫 bot / 机器人 |
 | 交办 | Standing instruction | 律师在对话里交给 AI 助手的长期任务（dev-board#2509）；列表与按钮标题 → Standing Instructions |
 | 接受 / 忽略（交办回报） | Accept / Ignore | 消息中心里一次交办运行的结果；已接受 → Accepted，已忽略 → Ignored，没有完成 → Did not finish |
+| 助理 | Assistant | 律师自己的助理（dev-board#2588），左栏区名用复数 Assistants；与「AI 助手 AI Assistant」（案件里的对话）区分 |
+| 设定（助理） | Profile | 助理是谁、负责什么、怎么说话；界面不写 persona / prompt |
+| 记忆（助理） | Memory | 一行一条它记住的事 |
+| 负责的案件（助理） | Matters | |
+| 待你决定（助理） | Needs you | 与手机收件箱 mobileInbox 同一译法；分页标题 → Needs You |
 | 结算中 | Settling | 平台通道花费尚未由网站结算；不显示成 0 |
 
 ## 通用 UI 动词/状态

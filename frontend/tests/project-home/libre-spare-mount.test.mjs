@@ -48,7 +48,7 @@ function mount() {
   const noop = () => {}
   const state = Vue.reactive({
     leftFiles: [], splitMode: false, focusedPane: 'left', activeFileLeft: null,
-    libreVisibleSpares: [{ key: 1, file: null }], projectId: 1, canWriteProject: true,
+    libreVisibleSpares: [{ key: 1, file: null }], projectId: 1, tabProjectId: () => 1, canWriteTab: () => true,
     isLooseWorkspace: false, hasProject: true, showWelcomeOnStartup: false,
     setLibreSpareRef: noop, onLibreSpareReady: noop, onLibreClose: noop,
     onLibreOpenUrl: noop, onOpenEvidenceTarget: noop, pushMenuState: noop,

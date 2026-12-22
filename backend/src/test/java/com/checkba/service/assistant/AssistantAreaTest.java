@@ -80,7 +80,9 @@ class AssistantAreaTest {
     ProjectService projectService;
     AssignmentService assignmentService;
     AssistantService service;
+    AssistantChats chats;
     AssistantMigration migration;
+    com.checkba.service.ScratchTransferService transfers;
     MockMvc mvc;
     MockedStatic<AuthController> auth;
     Long alice;
@@ -89,8 +91,10 @@ class AssistantAreaTest {
     @BeforeEach
     void setUp() {
         LangText.reset();
-        projectService = new ProjectService(projects, projectMembers, users, files, null, null, null, null,
-                null, null, null, null, null, mock(org.springframework.context.ApplicationEventPublisher.class));
+        // 真删工作区要整套存储与版本服务，在 AssistantDeleteAndSaveIntegrationTest 里测；这里只删项目行
+        projectService = spy(new ProjectService(projects, projectMembers, users, files, null, null, null, null,
+                null, null, null, null, null, mock(org.springframework.context.ApplicationEventPublisher.class)));
+        doAnswer(i -> { projects.deleteById(i.getArgument(0)); return null; }).when(projectService).deleteAssistantWorkspace(anyLong());
         ProjectMemberService members = mock(ProjectMemberService.class, CALLS_REAL_METHODS);
         ReflectionTestUtils.setField(members, "projectRepository", projects);
         ReflectionTestUtils.setField(members, "projectMemberRepository", projectMembers);
@@ -100,11 +104,15 @@ class AssistantAreaTest {
         assignmentService = new AssignmentService(assignments, runs, members, projects, files, seen, cost);
         service = new AssistantService(assistantRows, matterRows, memoryRows, assignments, runs, projects, users,
                 projectService, assignmentService, cost, transactions);
+        chats = mock(AssistantChats.class);
+        service.setChats(chats);
         assignmentService.setAssistants(service);
         migration = new AssistantMigration(assignments, service);
         MobileAssignmentInboxService inbox = new MobileAssignmentInboxService(true, assignmentService, runs, assignments,
                 projects, cost, null, null, null, null, Clock.systemDefaultZone(), 1000);
-        mvc = MockMvcBuilders.standaloneSetup(new AssistantController(service, inbox, cost), new AssignmentController(assignmentService, cost))
+        transfers = mock(com.checkba.service.ScratchTransferService.class);
+        AssistantFiles assistantFiles = new AssistantFiles(service, files, projects, members, transfers);
+        mvc = MockMvcBuilders.standaloneSetup(new AssistantController(service, inbox, cost, assistantFiles), new AssignmentController(assignmentService, cost))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
         alice = user("LAWYER");
         bob = user("LAWYER");
@@ -118,6 +126,7 @@ class AssistantAreaTest {
     void tearDown() {
         auth.close();
         seen.deleteAll();
+        files.deleteAll();
         runs.deleteAll();
         assignments.deleteAll();
         memoryRows.deleteAll();
@@ -491,9 +500,135 @@ class AssistantAreaTest {
                 .andExpect(jsonPath("$.data.movedAssignments").value(1));
         assertEquals(def.getId(), assignments.findById(live.getId()).orElseThrow().getAssistantId());
         assertEquals(def.getId(), assignments.findById(gone.getId()).orElseThrow().getAssistantId());
-        assertTrue(projects.existsById(extra.getHomeProjectId()), "the conversations stay");
+        assertFalse(assistantRows.existsById(extra.getId()));
+        assertTrue(matterRows.findByAssistantId(extra.getId()).isEmpty());
+        verify(projectService).deleteAssistantWorkspace(extra.getHomeProjectId());
+        verify(projectService, never()).deleteAssistantWorkspace(def.getHomeProjectId());
+        verify(chats, never()).stop(def.getHomeProjectId());
         assertTrue(service.findByHomeProject(extra.getHomeProjectId()).isEmpty());
         mvc.perform(get("/api/assistants/" + extra.getId()).header("X-Session-Id", "alice")).andExpect(status().isNotFound());
+    }
+
+    /** 走查：缩小负责范围后，交办留在了不再负责该案件的助理名下。 */
+    @Test
+    void narrowingTheScopeHandsOverOnlyWhatIsNoLongerCovered() throws Exception {
+        Long kept = project(alice, "BLANK", "甲案"), dropped = project(alice, "BLANK", "乙案");
+        UserAssistant def = service.ensureDefault(alice);
+        UserAssistant extra = scoped(alice, "诉讼助理", kept, dropped);
+        AssistantAssignment stays = assignment(alice, kept, AssistantAssignment.ACTIVE, extra.getId());
+        AssistantAssignment moves = assignment(alice, dropped, AssistantAssignment.PAUSED, extra.getId());
+        AssistantAssignment gone = assignment(alice, dropped, AssistantAssignment.DELETED, extra.getId());
+
+        mvc.perform(put("/api/assistants/" + extra.getId() + "/matters").header("X-Session-Id", "alice")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"coversAll\":false,\"projectIds\":[" + kept + "]}"))
+                .andExpect(jsonPath("$.data.movedAssignments").value(1))
+                .andExpect(jsonPath("$.data.movedTo", hasSize(1))).andExpect(jsonPath("$.data.movedTo[0]").value(def.getName()))
+                .andExpect(jsonPath("$.data.matters", hasSize(2)));
+        assertEquals(extra.getId(), assignments.findById(stays.getId()).orElseThrow().getAssistantId());
+        AssistantAssignment moved = assignments.findById(moves.getId()).orElseThrow();
+        assertEquals(def.getId(), moved.getAssistantId());
+        assertEquals(List.of(moves.getVersion(), AssistantAssignment.PAUSED), List.of(moved.getVersion(), moved.getState()), "only assistant_id is written");
+        assertEquals(def.getId(), assignments.findById(gone.getId()).orElseThrow().getAssistantId());
+
+        // the default gives up the matter: the one assistant that covers it takes over
+        service.setMatters(alice, extra.getId(), false, List.of(kept, dropped));
+        Map<String, Object> out = service.setMatters(alice, def.getId(), false, List.of(kept));
+        assertEquals(List.of(1L, List.of("诉讼助理")), List.of(out.get("movedAssignments"), out.get("movedTo")));
+        assertEquals(extra.getId(), assignments.findById(moves.getId()).orElseThrow().getAssistantId());
+        // now nobody else covers it, not even the default: it stays where it is
+        out = service.setMatters(alice, extra.getId(), false, List.of(kept));
+        assertEquals(0L, out.get("movedAssignments"));
+        assertEquals(extra.getId(), assignments.findById(moves.getId()).orElseThrow().getAssistantId());
+    }
+
+    /** 手机或桌面刚读到这个助理、它就被删了：不许替它再建一个隐藏工作区。 */
+    @Test
+    void aDeletedAssistantDoesNotGetItsWorkspaceBack() {
+        service.ensureDefault(alice);
+        UserAssistant extra = scoped(alice, "诉讼助理", project(alice, "BLANK", "甲案"));
+        service.delete(alice, extra.getId());
+        long before = projects.count();
+        clearInvocations(projectService);
+        assertThrows(AssistantException.class, () -> ReflectionTestUtils.invokeMethod(service, "withHome", extra));
+        verify(projectService, never()).createAssistantWorkspace(anyLong());
+        assertEquals(before, projects.count());
+    }
+
+    /** 它还在回答、停不下来：什么都不删。 */
+    @Test
+    void anAssistantThatIsStillAnsweringIsNotDeleted() throws Exception {
+        UserAssistant extra = scoped(alice, "诉讼助理", project(alice, "BLANK", "甲案"));
+        service.addMemory(alice, extra.getId(), "客户喜欢短邮件", null);
+        doThrow(new AssistantException(409, "busy")).when(chats).stop(extra.getHomeProjectId());
+        mvc.perform(delete("/api/assistants/" + extra.getId()).header("X-Session-Id", "alice")).andExpect(status().isConflict());
+        assertTrue(assistantRows.existsById(extra.getId()));
+        assertEquals(1, service.memories(extra.getId()).size());
+        verify(projectService, never()).deleteAssistantWorkspace(anyLong());
+    }
+
+    @Test
+    void theMatterListSaysWhichOnesTheUserMayWrite() {
+        Long own = project(alice, "BLANK", "甲案"), readOnly = project(bob, "BLANK", "乙案");
+        member(readOnly, alice, "READ_ONLY");
+        List<?> rows = (List<?>) service.mattersView(alice, service.ensureDefault(alice).getId()).get("matters");
+        assertEquals(Map.of(own, true, readOnly, false), rows.stream().map(r -> (Map<?, ?>) r)
+                .collect(java.util.stream.Collectors.toMap(r -> r.get("projectId"), r -> r.get("writable"))));
+    }
+
+    @Test
+    void aDeletedAssistantsAssignmentsGoToWhoeverCoversEachMatter() {
+        Long one = project(alice, "BLANK", "甲案"), two = project(alice, "BLANK", "乙案"), nobody = project(alice, "BLANK", "丙案");
+        UserAssistant def = service.ensureDefault(alice);
+        UserAssistant other = scoped(alice, "非诉助理", two);
+        UserAssistant leaving = scoped(alice, "诉讼助理", one, two, nobody);
+        service.setMatters(alice, def.getId(), false, List.of(one));
+        AssistantAssignment a = assignment(alice, one, AssistantAssignment.ACTIVE, leaving.getId());
+        AssistantAssignment b = assignment(alice, two, AssistantAssignment.ACTIVE, leaving.getId());
+        AssistantAssignment c = assignment(alice, nobody, AssistantAssignment.ACTIVE, leaving.getId());
+        assertEquals(3, service.delete(alice, leaving.getId()));
+        assertEquals(List.of(def.getId(), other.getId(), def.getId()), java.util.stream.Stream.of(a, b, c)
+                .map(x -> assignments.findById(x.getId()).orElseThrow().getAssistantId()).toList());
+    }
+
+    /** 走查：助理写的文件只在它的隐藏工作区里，存不进案件。 */
+    @Test
+    void aFileTheAssistantWroteIsSavedToAMatterItCoversAndTheUserMayWrite() throws Exception {
+        Long matter = project(alice, "BLANK", "甲案"), uncovered = project(alice, "BLANK", "乙案"), readOnly = project(bob, "BLANK", "丙案");
+        member(readOnly, alice, "READ_ONLY");
+        UserAssistant a = scoped(alice, "诉讼助理", matter, readOnly);
+        Long fileId = file(a.getHomeProjectId(), "回函.docx"), inMatter = file(matter, "合同.docx");
+        Long othersFile = file(service.ensureDefault(alice).getHomeProjectId(), "备忘.docx");
+        ProjectFile copy = new ProjectFile();
+        copy.setId(99L);
+        copy.setName("回函.docx");
+        when(transfers.copyToRoot(fileId, matter, 10001L, alice)).thenReturn(copy);
+
+        for (Object[] bad : new Object[][] {{"bob", fileId, matter, 404}, {"alice", inMatter, matter, 404}, {"alice", othersFile, matter, 404},
+                {"alice", 123456L, matter, 404}, {"alice", fileId, a.getHomeProjectId(), 200}, {"alice", fileId, uncovered, 200}, {"alice", fileId, readOnly, 200}}) {
+            mvc.perform(post("/api/assistants/" + a.getId() + "/files/" + bad[1] + "/save-to-matter").header("X-Session-Id", bad[0])
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"projectId\":" + bad[2] + "}"))
+                    .andExpect(status().is((Integer) bad[3])).andExpect(jsonPath("$.code").value(1));
+        }
+        mvc.perform(post("/api/assistants/" + a.getId() + "/files/" + fileId + "/save-to-matter").header("X-Session-Id", "alice"))
+                .andExpect(jsonPath("$.code").value(1));
+        verifyNoInteractions(transfers);
+
+        mvc.perform(post("/api/assistants/" + a.getId() + "/files/" + fileId + "/save-to-matter").header("X-Session-Id", "alice")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"projectId\":" + matter + "}"))
+                .andExpect(jsonPath("$.code").value(0)).andExpect(jsonPath("$.data.fileId").value(99))
+                .andExpect(jsonPath("$.data.projectId").value(matter)).andExpect(jsonPath("$.data.projectName").value("甲案"));
+    }
+
+    private Long file(Long projectId, String name) {
+        ProjectFile f = new ProjectFile();
+        f.setProjectId(projectId);
+        f.setName(name);
+        f.setFileType("docx");
+        f.setIsFolder(false);
+        f.setSortOrder(0);
+        f.setUserId(10001L);
+        f.setCreatedAt(LocalDateTime.now());
+        return files.save(f).getId();
     }
 
     @Test
@@ -551,8 +686,9 @@ class AssistantAreaTest {
         UserAssistant extra = scoped(alice, "诉讼助理", matter);
         AssistantAssignment a = assignment(alice, matter, AssistantAssignment.ACTIVE, extra.getId());
         AssistantAssignment unowned = assignment(alice, matter, AssistantAssignment.ACTIVE, null);
-        service.setMatters(alice, extra.getId(), false, List.of());
+        // the default first: with nobody left to take it over, the narrowed assistant keeps its assignment
         service.setMatters(alice, def.getId(), false, List.of());
+        service.setMatters(alice, extra.getId(), false, List.of());
         for (var each : Map.of(a.getId(), extra.getId(), unowned.getId(), def.getId()).entrySet()) {
             mvc.perform(put("/api/assignments/" + each.getKey()).header("X-Session-Id", "alice").contentType(MediaType.APPLICATION_JSON)
                     .content("{\"instruction\":\"新内容\",\"assistantId\":" + each.getValue() + "}"))
@@ -625,9 +761,7 @@ class AssistantAreaTest {
             jdbc.update("update user_assistant set name='小李' where id=?", id);
             service.delete(alice, id);
         });
-        UserAssistant gone = assistantRows.findById(id).orElseThrow();
-        assertTrue(gone.getDeleted());
-        assertEquals("小李", gone.getName());
+        assertFalse(assistantRows.existsById(id));
     }
 
     @Test
@@ -665,6 +799,7 @@ class AssistantAreaTest {
         assertEquals(404, assertThrows(AssistantException.class,
                 () -> service.deleteMemory(alice, other, second)).getStatus(), "a memory belongs to one assistant");
         mvc.perform(delete(base + "/" + second).header("X-Session-Id", "alice")).andExpect(jsonPath("$.code").value(0));
+        assertFalse(memoryRows.existsById(second), "forgotten means the row is gone");
         assertEquals(List.of("客户喜欢短邮件"), service.memories(id).stream().map(UserAssistantMemory::getText).toList());
         mvc.perform(delete(base + "/" + second).header("X-Session-Id", "alice")).andExpect(status().isNotFound());
     }

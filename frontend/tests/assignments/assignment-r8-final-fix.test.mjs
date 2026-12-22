@@ -248,5 +248,5 @@ test('P2 #6 & #7: AssignmentDraftBar accepted copy updated across all 20 locales
   }
 
   const panelSrc = read('components/assignments/AssignmentsPanel.vue')
-  assert.match(panelSrc, /v-if="items\.length > 1 && matterSpendText"\s+class="as-matter-spend"/, 'hides redundant aggregate spend header when 0 or 1 assignments exist')
+  assert.match(panelSrc, /v-if="\(items\.length > 1 \|\| embedded\) && matterSpendText"\s+class="as-matter-spend"/, 'hides redundant aggregate spend header when 0 or 1 assignments exist (the assistant page shows its own total, which counts deleted ones)')
 })

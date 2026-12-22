@@ -1,9 +1,10 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<!-- 交办列表（dev-board#2509）：AI 面板顶部「交办」打开的子视图。顶部带返回对话与关闭按钮；行内直接提供暂停/恢复、编辑、删除。 -->
+<!-- 交办列表（dev-board#2509）：AI 面板顶部「交办」打开的子视图。顶部带返回对话与关闭按钮；行内直接提供暂停/恢复、编辑、删除。
+     助理页的「交办」分页也用它（dev-board#2588）：给 assistantId 时读这个助理在各案件里的交办，按状态分组、每行写明案件，没有返回头。 -->
 <template>
-  <div ref="panel" class="as-panel" tabindex="-1" :aria-label="$t('assignments.title')">
-    <div class="as-head">
+  <div ref="panel" class="as-panel" :class="{ 'is-embedded': embedded }" tabindex="-1" :aria-label="$t('assignments.title')">
+    <div v-if="!embedded" class="as-head">
       <component :is="'button'" type="button" class="as-back-btn" :title="$t('assignments.backToChat')" @click="$emit('close')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
         <span>{{ $t('assignments.backToChat') }}</span>
@@ -11,19 +12,38 @@
       <span class="as-head-title">{{ $t('assignments.title') }}</span>
       <span class="as-head-spacer" aria-hidden="true"></span>
     </div>
-    <div v-if="items.length > 1 && matterSpendText" class="as-matter-spend">{{ matterSpendText }}</div>
+    <div v-if="(items.length > 1 || embedded) && matterSpendText" class="as-matter-spend">{{ matterSpendText }}</div>
     <div v-if="loading && !loaded" class="as-status" role="status">{{ $t('common.loading') }}</div>
     <div v-else-if="error && !items.length" class="as-error" role="alert">
       <span class="as-error-text">{{ error }}</span>
       <component :is="'button'" type="button" class="awd-btn awd-btn-secondary as-small-btn" @click="load()">{{ $t('common.retry') }}</component>
     </div>
+    <slot v-else-if="!items.length && embedded" name="empty"></slot>
     <div v-else-if="!items.length" class="as-empty">
       <AwdEmptyState :title="$t('assignments.emptyTitle')" :hint="$t('assignments.emptyHint')" />
       <component :is="'button'" type="button" class="awd-btn awd-btn-primary as-empty-cta" @click="startInChat">{{ $t('assignments.emptyCta') }}</component>
     </div>
-    <ul v-else class="as-list">
-      <li v-for="item in items" :key="item.id" class="as-row" :class="{ 'is-paused': item.state === 'PAUSED', 'is-completed': item.state === 'COMPLETED' }">
-        <div class="as-main">
+    <template v-else>
+    <section v-for="group in groups" :key="group.key">
+    <h3 v-if="group.label" class="as-group">{{ group.label }}</h3>
+    <ul class="as-list">
+      <li v-for="item in group.items" :key="item.id" class="as-row" :class="{ 'is-paused': item.state === 'PAUSED', 'is-completed': item.state === 'COMPLETED' }">
+        <!-- 助理页（dev-board#2588）：标题 + 一行；动作收进「⋯」，只有暂停的留着「恢复」 -->
+        <template v-if="embedded">
+          <div class="as-main">
+            <p class="as-text" @mouseenter="syncOverflowTitle($event, item.title || item.instruction)">{{ item.title || item.instruction }}</p>
+            <p class="as-meta as-meta-run">
+              <span class="as-line">
+                <span v-for="part in lineOf(item)" :key="part.key" class="as-item" :class="{ 'is-failed': part.failed }"><component :is="'button'" v-if="part.entryId" type="button" class="as-link" @click="$emit('open-entry', part.entryId)">{{ part.text }}</component><template v-else>{{ part.text }}</template></span>
+              </span>
+            </p>
+          </div>
+          <component :is="'button'" v-if="item.state === 'PAUSED'" type="button" class="as-toggle" @click="togglePause(item, $event)">{{ $t('assignments.resume') }}</component>
+          <component :is="'button'" type="button" class="as-more" aria-haspopup="menu" :title="$t('assignments.more')" :aria-label="$t('assignments.more')" @click="openMenu(item, $event)">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>
+          </component>
+        </template>
+        <div v-else class="as-main">
           <p class="as-text" @mouseenter="syncOverflowTitle($event, item.title || item.instruction)">{{ item.title || item.instruction }}</p>
           <p v-if="instructionSubtitleText(item)" class="as-instruction" @mouseenter="syncOverflowTitle($event, instructionSubtitleText(item))">{{ instructionSubtitleText(item) }}</p>
           <!-- 实走 X1（窄面板复查）：两行，没有分隔点——各项之间只留空隙，换行时不会有「·」开头或结尾。
@@ -44,7 +64,11 @@
               <span class="as-item">{{ $t('assignments.lastRun.waitingPaused', { count: pausedWaiting(item) }, pausedWaiting(item)) }}</span>
             </template>
           </p>
-          <p v-if="monthText(item) || unconfirmedText(item)" class="as-meta as-meta-cost">
+          <p v-if="item.assistantName || monthText(item) || unconfirmedText(item)" class="as-meta as-meta-cost">
+            <template v-if="item.assistantName">
+              <span class="as-item"><component :is="'button'" v-if="canOpenAssistant" type="button" class="as-link" @click="$emit('open-assistant', item.assistantId)">{{ item.assistantName }}</component><template v-else>{{ item.assistantName }}</template></span>
+              <span v-if="monthText(item)" class="as-sep" aria-hidden="true">·</span>
+            </template>
             <span v-if="monthText(item)" class="as-item as-keep">{{ monthText(item) }}</span>
             <span v-if="unconfirmedText(item)" class="as-item">{{ unconfirmedText(item) }}</span>
           </p>
@@ -58,6 +82,8 @@
         </div>
       </li>
     </ul>
+    </section>
+    </template>
 
     <Teleport to="body">
       <div v-if="editing" v-awd-modal="closeEdit" class="as-dialog-mask" @click.self="closeEdit">
@@ -97,6 +123,7 @@
 <script>
 import AwdEmptyState from '@/components/AwdEmptyState.vue'
 import { listAssignments, updateAssignment, deleteAssignment } from '@/services/assignments.js'
+import { listAssistantAssignments } from '@/services/assistants.js'
 import { triggerSentence, lastRunText, monthSpendText, matterMonthSpendText, stateLabel, capFromInput, capToInput, shouldShowInstructionSubtitle, instructionSubtitle } from '@/utils/assignmentFormat.js'
 import { showDialog } from '@/utils/dialog.js'
 import { errorText } from '@/utils/errorToast.js'
@@ -106,7 +133,8 @@ import { getAppLanguage } from '@/utils/appLanguage.js'
 
 const MENU_WIDTH = 152
 // While a row is running or queued the list re-reads itself this often (dev-board#2509), and stops when none is.
-const RUN_POLL_MS = 4000
+// Slower while reads keep failing; one success brings the first pace back.
+const RUN_POLL_MS = [4000, 15000, 60000]
 const isRunActive = item => ['RUNNING', 'QUEUED'].includes(item && item.lastRun && item.lastRun.status)
 // 拍摄走查 F1: new files arrived and wait to settle before the run starts (about 15 s).
 const waitingCount = item => (item && item.state === 'ACTIVE' && !isRunActive(item) && Number(item.waitingFiles && item.waitingFiles.count)) || 0
@@ -126,11 +154,30 @@ let instanceSeq = 0
 export default {
   name: 'AssignmentsPanel',
   components: { AwdEmptyState },
-  props: { projectId: { type: String, required: true } },
-  emits: ['close', 'open-entry', 'start-in-chat'],
+  props: {
+    projectId: { type: String, default: '' },
+    // 助理页：列这个助理的交办，不按项目
+    assistantId: { type: [String, Number], default: null },
+    // 助理页：接口给的本月合计（含已删除的交办花掉的），不把现有各行相加
+    monthSpent: { type: Object, default: null },
+    canOpenAssistant: { type: Boolean, default: false },
+  },
+  emits: ['close', 'open-entry', 'start-in-chat', 'open-assistant', 'open-menu'],
   data: () => ({ items: [], loading: false, loaded: false, error: '', editing: null }),
   computed: {
-    matterSpendText() { return matterMonthSpendText(this.items, this.$t.bind(this)) },
+    embedded() { return this.assistantId != null },
+    groups() {
+      if (!this.embedded) return [{ key: 'all', label: '', items: this.items }]
+      const keyOf = item => (item.state === 'COMPLETED' ? 'done' : item.state === 'PAUSED' ? 'paused' : isRunActive(item) ? 'running' : 'waiting')
+      return ['running', 'paused', 'waiting', 'done']
+        .map(key => ({ key, label: this.$t(key === 'paused' ? 'assignments.state.paused' : 'assistants.group.' + key), items: this.items.filter(item => keyOf(item) === key) }))
+        .filter(group => group.items.length)
+    },
+    matterSpendText() {
+      if (!this.embedded) return matterMonthSpendText(this.items, this.$t.bind(this))
+      const spent = this.monthSpent
+      return spent && (spent.cents > 0 || spent.unknown) ? matterMonthSpendText([{ spentMonth: spent }], this.$t.bind(this)) : ''
+    },
   },
   watch: {
     projectId() { this.items = []; this.loaded = false; this.load() },
@@ -140,7 +187,7 @@ export default {
     this._alive = true
     this._overlayKey = 'assignments-edit-' + (++instanceSeq)
     this._serial = 0
-    this._onChanged = (event) => { if (!event || event.projectId == null || String(event.projectId) === String(this.projectId)) this.load(true) }
+    this._onChanged = (event) => { if (this.embedded || !event || event.projectId == null || String(event.projectId) === String(this.projectId)) this.load(true) }
     this._onFocus = () => this.load(true)
     this._onMessages = () => this.load(true)
     this._onKey = (event) => this.onKey(event)
@@ -150,10 +197,13 @@ export default {
     // A new file may make a row say 「有 1 份新文件，稍后开始」.
     uni.$on('awd:files-changed', this._onChanged)
     window.addEventListener('focus', this._onFocus)
-    window.addEventListener('keydown', this._onKey, true)
-    // 复审 F11-4: the chat under the list is inert while it is open, so focus moves into the list and goes back on close.
-    this._returnFocus = document.activeElement
-    if (this.$refs.panel && this.$refs.panel.focus) this.$refs.panel.focus()
+    // On the assistant page this is an ordinary page section: no Esc-to-close, no focus trap, no focus move.
+    if (!this.embedded) {
+      window.addEventListener('keydown', this._onKey, true)
+      // 复审 F11-4: the chat under the list is inert while it is open, so focus moves into the list and goes back on close.
+      this._returnFocus = document.activeElement
+      if (this.$refs.panel && this.$refs.panel.focus) this.$refs.panel.focus()
+    }
     this.load()
   },
   beforeUnmount() {
@@ -185,29 +235,43 @@ export default {
       if (overflowing && text) el.setAttribute('title', text)
       else el.removeAttribute('title')
     },
+    /** Resolves to whether the list was read; the assistant page slows its polling on false. */
     async load(quiet = false) {
+      // 正在暂停 / 删除：这时读回来的可能还是改之前的样子
+      if (quiet && this._changing) return
       const serial = ++this._serial, projectId = this.projectId
       if (!quiet) this.loading = true
       try {
-        const list = await listAssignments(projectId)
+        const list = await (this.embedded ? listAssistantAssignments(this.assistantId) : listAssignments(projectId))
         if (!this._alive || serial !== this._serial) return
         this.items = Array.isArray(list) ? list : []
         this.error = ''
         this.loaded = true
+        this._failures = 0
         this.schedulePoll()
+        return true
       } catch (error) {
-        if (!this._alive || serial !== this._serial) return
+        if (!this._alive || serial !== this._serial) return false
+        this._failures = (this._failures || 0) + 1
         // A quiet refresh that fails keeps the rows the lawyer is looking at.
         if (!quiet || !this.items.length) this.error = errorText(error, this.$t('assignments.loadFailed'))
         this.loaded = true
         if (quiet) this.schedulePoll()
+        return false
       } finally {
         if (this._alive && serial === this._serial) this.loading = false
       }
     },
+    // 改一行期间不重读，在途的那次也作废
+    async change(work) {
+      this._changing = (this._changing || 0) + 1
+      this._serial++
+      try { return await work() } finally { this._changing-- }
+    },
     schedulePoll() {
       clearTimeout(this._pollTimer)
-      if (this._alive && this.items.some(item => isRunActive(item) || waitingCount(item) > 0)) this._pollTimer = setTimeout(() => this.load(true), RUN_POLL_MS)
+      if (this.embedded) return   // 助理页自己定时重读（AssistantWorkspace.vue）
+      if (this._alive && this.items.some(item => isRunActive(item) || waitingCount(item) > 0)) this._pollTimer = setTimeout(() => this.load(true), RUN_POLL_MS[Math.min(this._failures || 0, RUN_POLL_MS.length - 1)])
     },
     triggerText(item) { return triggerSentence(item.trigger, this.$t.bind(this), getAppLanguage()) },
     showInstructionSubtitle(item) {
@@ -228,6 +292,32 @@ export default {
       const waiting = waitingCount(item)
       if (waiting > 0) return { text: this.$t('assignments.lastRun.waiting', { count: waiting }, waiting), failed: false }
       return lastRunText(item.lastRun, this.$t.bind(this), getAppLanguage())
+    },
+    // 助理页的一行：案件 · 触发 · 上次结果（暂停的写为什么停）· 已花/上限
+    lineOf(item) {
+      const trigger = item.trigger && item.trigger.type === 'NEW_FILE' ? this.$t('assistants.triggerNewFile') : this.triggerText(item)
+      const why = this.pausedWhy(item)
+      const last = { key: 'last', ...(why ? { text: why } : this.lastRun(item)), entryId: this.entryIdOf(item) }
+      return [{ key: 'place', text: item.projectName }, { key: 'trigger', text: trigger }, last, { key: 'spend', text: this.monthText(item) }].filter(part => part.text)
+    },
+    // 分组标题已经写了「已暂停」，行里只留原因；自己按的暂停没有原因
+    pausedWhy(item) {
+      if (item.state !== 'PAUSED') return ''
+      const paused = this.$t('assignments.state.paused'), text = this.stateText(item)
+      return text.startsWith(paused) ? text.slice(paused.length).replace(/^\s*[:：]\s*/, '') : text
+    },
+    openMenu(item, event) {
+      this._menuItemId = item.id
+      const actions = [{ key: 'openEdit', label: this.$t('assignments.edit') }, { key: 'remove', label: this.$t('common.delete'), danger: true }]
+      if (item.state === 'ACTIVE') actions.unshift({ key: 'togglePause', label: this.$t('assignments.pause') })
+      if (item.state === 'PAUSED' && item.pausedReason === 'NO_BALANCE') actions.unshift({ key: 'topUp', label: this.$t('errors.actions.topUp') })
+      this.$emit('open-menu', { actions, label: this.$t('assignments.more'), anchor: event.currentTarget })
+    },
+    // 菜单开着时列表可能重读过：按 id 找现在的那一行
+    runMenu(key) {
+      if (key === 'topUp') return this.topUp()
+      const item = this.items.find(row => row.id === this._menuItemId)
+      if (item) this[key](item)
     },
     monthText(item) { return monthSpendText(item, this.$t.bind(this)) },
     // Runs counted at a stand-in estimate. Not repeated when the paused chip already says the cap rests on estimates.
@@ -278,7 +368,7 @@ export default {
       return id != null && /^\d+$/.test(String(id)) ? String(id) : ''
     },
     // The 交办 label in the AI panel header counts active rows: tell the workbench a row changed state.
-    notifyChanged() { uni.$emit('awd:assignments-changed', { projectId: this.projectId, source: 'list' }) },
+    notifyChanged(item) { uni.$emit('awd:assignments-changed', { projectId: this.embedded && item ? item.projectId : this.projectId, source: 'list' }) },
     applyServerRow(item, row) {
       if (row && typeof row === 'object' && String(row.id) === String(item.id)) Object.assign(item, row)
     },
@@ -290,8 +380,8 @@ export default {
       const state = item.state === 'PAUSED' ? 'ACTIVE' : 'PAUSED'
       Object.assign(item, { state, pausedReason: state === 'PAUSED' ? 'USER' : null })
       try {
-        this.applyServerRow(item, await updateAssignment(item.id, { state }))
-        this.notifyChanged()
+        this.applyServerRow(item, await this.change(() => updateAssignment(item.id, { state })))
+        this.notifyChanged(item)
       } catch (error) {
         Object.assign(item, before)
         uni.showToast({ title: errorText(error, this.$t('assignments.actionFailed')), icon: 'none' })
@@ -340,7 +430,7 @@ export default {
       try {
         const row = await updateAssignment(draft.id, patch)
         if (item) { Object.assign(item, { instruction, capCents }); this.applyServerRow(item, row) }
-        this.notifyChanged()
+        this.notifyChanged(item)
         if (this.editing === draft) this.editing = null
       } catch (error) {
         // Keep the dialog and the typed text; say why it did not save.
@@ -361,8 +451,8 @@ export default {
       if (index < 0) return
       this.items.splice(index, 1)
       try {
-        await deleteAssignment(item.id)
-        this.notifyChanged()
+        await this.change(() => deleteAssignment(item.id))
+        this.notifyChanged(item)
       } catch (error) {
         if (!this._alive) return
         this.items.splice(Math.min(index, this.items.length), 0, item)
@@ -385,6 +475,8 @@ export default {
 .as-back-btn:focus-visible, .as-empty-cta:focus-visible, .as-action-btn:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text); outline-offset: 1px; }
 .as-head-title { text-align: center; font-size: 12px; font-weight: 600; color: var(--awd-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .as-head-spacer { display: block; }
+.as-group { margin: 0; padding: 0 0 2px; font-size: 12px; font-weight: 600; color: var(--awd-text-2); }
+section + section > .as-group { padding-top: 20px; }
 .as-matter-spend { padding: 7px 12px; background: var(--awd-bg); border-bottom: 1px solid var(--awd-border); font-size: 11px; color: var(--awd-text-2); font-variant-numeric: tabular-nums; }
 .as-empty { display: flex; flex-direction: column; align-items: center; padding-bottom: 20px; }
 .as-empty-cta { margin: 4px 0 0; min-height: 30px; padding: 5px 14px; font-size: 12px; font-family: var(--awd-font-sans); }
@@ -444,6 +536,20 @@ export default {
 .as-date-input, .as-lead-input { font-variant-numeric: tabular-nums; }
 .as-row:hover .as-chip { background: var(--awd-surface-3); }
 .as-row:hover .as-chip.is-active { background: var(--awd-accent-soft); }
+/* 助理页：行从整页那条左边线起，不铺底色 */
+.is-embedded .as-matter-spend { padding: 0 0 16px; background: transparent; border: 0; }
+.is-embedded .as-row, .is-embedded .as-row:hover { align-items: center; padding-inline: 0; background: transparent; }
+.is-embedded .as-meta { margin-top: 2px; font-size: 12px; overflow: hidden; }
+/* 分隔点画在每一项前面，整行往外挪一个点的宽度再裁掉：换行时行首行尾都不留点 */
+.as-line { display: flex; flex-wrap: wrap; margin-inline-start: -16px; }
+.as-line .as-item { display: block; margin: 0; }
+.as-line .as-item::before { content: '·'; display: inline-block; width: 16px; text-align: center; color: var(--awd-text-3); }
+.is-embedded .is-paused .as-text { color: var(--awd-text); }
+.as-more { flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin: 0; margin-inline-end: -6px; padding: 0; border: 0; border-radius: var(--awd-radius-sm); background: transparent; color: var(--awd-text-2); line-height: 1; cursor: pointer; transition: background-color var(--awd-motion-fast) ease; }
+.as-more::after { border: 0; }
+.as-more:hover { background: var(--awd-surface-2); color: var(--awd-text); }
+.as-more:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text); outline-offset: -2px; }
+.as-more svg { width: 16px; height: 16px; }
 
 /* 编辑框：沿用 awd-dialog 的形制（遮罩 / 头 / 体 / 脚） */
 .as-dialog-mask { position: fixed; inset: 0; z-index: 10010; display: flex; align-items: center; justify-content: center; background: var(--awd-overlay); }

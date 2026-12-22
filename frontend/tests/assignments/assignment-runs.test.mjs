@@ -154,7 +154,8 @@ test('unreadable-file entries are one notice per batch; mixed with results they 
   await f.vm.refreshFilesForAssignments(); await tick()
   assert.equal(f.toasts.length, 2, f.toasts.map(x => x.title).join(' / '))
   assert.match(f.toasts[1].title, /^assignments\.notice\.summaryMixed/)
-  assert.equal(f.toasts[1].sticky, true)
+  assert.ok(!f.toasts[1].sticky && f.toasts[1].duration === 6000)
+  assert.ok(f.toasts[0].dismissed, 'the new notice takes the place of the last: two never stack')
   f.toasts[1].onTap()
   assert.deepEqual(f.vm.opened.at(-1), { noticeId: 'local:assignment:140' }, '查看 opens the failure first')
 })
@@ -257,8 +258,9 @@ test('the workbench counts active and all instructions for the label, and re-cou
   assert.equal(f.calls(), before + 1, 'a pause from the list does not start the fast window')
 })
 
-// Round 1 (s1 #12): the result the lawyer waited for must not vanish in five seconds; it stays with 查看 and 关闭.
-test('the completion notice stays (sticky) with 查看 that opens the entry; the waiting notice keeps its short life', async t => {
+// dev-board#2588 walk: a sticky result notice piled up over the page (the entry is in 待处理 and the badge counts it): six
+// seconds, with 查看 and 关闭.
+test('the completion notice leaves by itself after six seconds, with 查看 that opens the entry; the waiting notice is short too', async t => {
   const now = new Date(Date.now() + 1000).toISOString()
   let entries = []
   const f = mount(t, { lists: [[{ id: 5, state: 'ACTIVE', trigger: { type: 'NEW_FILE' }, lastRun: null, waitingFiles: { count: 1, names: ['a.docx'] } }], [{ id: 5, lastRun: { id: 12, status: 'RUNNING' } }], [{ id: 5, lastRun: { id: 12, status: 'SUCCEEDED' } }]], notices: () => entries })
@@ -270,7 +272,9 @@ test('the completion notice stays (sticky) with 查看 that opens the entry; the
   t.mock.timers.tick(5000); await tick(); await tick(); await tick()
   const done = f.toasts.find(x => x.title.startsWith('assignments.notice.done'))
   assert.ok(done, f.toasts.map(x => x.title).join(' / '))
-  assert.equal(done.sticky, true)
+  assert.ok(!done.sticky && done.duration === 6000)
+  assert.ok(waiting.dismissed, 'it takes the place of the received-file notice')
+  assert.equal(done.dismissText, 'common.close:')
   assert.equal(done.actionText, 'assignments.notice.view:')
   done.onTap()
   assert.deepEqual(f.vm.opened.at(-1), { noticeId: 'local:assignment:12' })
@@ -302,9 +306,9 @@ test('waiting files: each newly arrived file is announced once; a run finishing 
   assert.equal(f.toasts.length, 2, 'A is not announced again')
 })
 
-// 实走 X2 + review 16 F16-2: failures stay (sticky, one per batch); this feature's notices leave with the matter and
+// 实走 X2 + review 16 F16-2: one failure notice per batch; this feature's notices leave with the matter and
 // 查看 on a leftover one does nothing.
-test('failed entries: one sticky notice per batch; the notices go when the workbench stops and 查看 is then harmless', async t => {
+test('failed entries: one notice per batch; the notices go when the workbench stops and 查看 is then harmless', async t => {
   const now = new Date(Date.now() + 1000).toISOString()
   let entries = []
   const f = mount(t, { lists: [[{ id: 5, lastRun: { id: 9, status: 'RUNNING' } }], [{ id: 5, lastRun: { id: 9, status: 'FAILED' } }]], notices: () => entries })
@@ -314,10 +318,26 @@ test('failed entries: one sticky notice per batch; the notices go when the workb
   t.mock.timers.tick(5000); await tick(); await tick()
   assert.equal(f.toasts.length, 1, f.toasts.map(x => x.title).join(' / '))
   assert.match(f.toasts[0].title, /^assignments\.notice\.failedMany/)
-  assert.equal(f.toasts[0].sticky, true)
+  assert.ok(!f.toasts[0].sticky && f.toasts[0].duration === 6000)
   assert.equal(f.toasts[0].group, 'assignment')
   f.vm.stopMessageCenterBadge()
   assert.ok(f.toasts[0].dismissed, 'dismissed with the matter')
   f.toasts[0].onTap()
   assert.deepEqual(f.vm.opened, [], 'a leftover 查看 reaches nothing')
+})
+
+// dev-board#2588 walk: on an assistant's page the notices covered 交办 / 待你决定 and could not be clicked past.
+test('while an assistant is on screen a finished run shows no notice; the lists and counts still re-read', async t => {
+  const now = new Date(Date.now() + 1000).toISOString()
+  let entries = []
+  const f = mount(t, { lists: [[{ id: 5, lastRun: { id: 9, status: 'RUNNING' } }], [{ id: 5, lastRun: { id: 9, status: 'SUCCEEDED' } }]], notices: () => entries })
+  f.vm.assistantVisible = true
+  await tick()
+  entries = [71, 72].map(n => ({ id: 'local:assignment:' + n, sourceId: 'assignment', kind: 'ASSIGNMENT_REPORT', title: '来件摘要', createdAt: now, target: { projectId: 3 } }))
+  t.mock.timers.tick(5000); await tick(); await tick()
+  assert.equal(f.toasts.length, 0)
+  assert.ok(f.emitted.some(([name]) => name === 'awd:message-center-changed'))
+  f.vm.assistantVisible = false
+  await f.vm.refreshFilesForAssignments(); await tick()
+  assert.equal(f.toasts.length, 0, 'seen there: not said again after leaving the page')
 })

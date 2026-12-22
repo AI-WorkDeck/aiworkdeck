@@ -143,6 +143,8 @@ public class DesktopAssistantRelayService {
             return refused(id != null && gone(userId, id) ? MobileAssistantRelayException.gone()
                     : new MobileAssistantRelayException(null, e.getMessage()));
         } catch (RuntimeException e) {
+            // 助理是真删的：处理到一半对话、收件箱条目都没了，抛的不一定是上面两种
+            if (id != null && gone(userId, id)) return refused(MobileAssistantRelayException.gone());
             log.warn("手机助理请求处理失败：action={}, type={}", action, e.getClass().getSimpleName());
             return refused(new MobileAssistantRelayException(null,
                     LangText.of("桌面端处理失败，可稍后重试。", "Desktop failed to handle the request. Try again later.")));

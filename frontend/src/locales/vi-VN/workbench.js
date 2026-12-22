@@ -22,7 +22,7 @@ export default {
   "restartRestoring": "Đang khôi phục cuộc trò chuyện và tài liệu gốc…",
   "restartRestoreFailed": "Không thể khôi phục tài liệu hoặc cuộc trò chuyện gốc. Tác vụ của bạn vẫn được giữ lại; bạn có thể thử lại.",
   "restartCancel": "Để sau",
-  "restartTask": "Tác vụ {id}",
+  "restartContinueLast": "Tiếp tục cuộc trò chuyện gần nhất",
   "shellStart": {
     "slow": "Vẫn đang khởi động (lần mở đầu tiên sau khi cập nhật có thể lâu hơn)",
     "details": "Chi tiết",
@@ -210,6 +210,7 @@ export default {
   "railEditEnter": "Sắp xếp thanh bên (kéo để sắp xếp lại hoặc ghim)",
   "railEditDone": "Hoàn tất sắp xếp",
   "railLabelHome": "Tổng quan",
+  "railLabelAssistants": "Trợ lý",
   "railLabelClient": "Khách",
   "railLabelFiles": "Tệp",
   "railLabelPlugins": "Tiện ích",

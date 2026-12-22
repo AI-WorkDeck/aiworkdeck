@@ -20,8 +20,16 @@ const ASSIGNMENT_WATCH_WINDOW_MS = 2 * 60 * 1000
 // Runs already announced, shared by every workbench instance in this window: a run is said once, whichever instance
 // or poll saw it first (after 重试 two polls 6 s apart each announced the same run).
 const ANNOUNCED_RUNS = new Set()
+// dev-board#2588 walk: a finished run's notice leaves by itself. The entry stays in 待处理 and the badge counts it; the
+// sticky ones piled up over the page the lawyer was working on.
+const ASSIGNMENT_TOAST_MS = 6000
 // The group of this feature's action toasts (dismissed when the workbench that showed them stops).
 const ASSIGNMENT_TOASTS = 'assignment'
+/** One notice of this feature at a time: a new one takes the place of the last, two never stack over the page's tabs. */
+function showNotice(options) {
+  if (typeof dismissActionToasts === 'function') dismissActionToasts(ASSIGNMENT_TOASTS)
+  showActionToast({ group: ASSIGNMENT_TOASTS, ...options })
+}
 const watchesNewFiles = row => row?.state === 'ACTIVE' && row?.trigger?.type === 'NEW_FILE'
 const isRunActive = row => ['RUNNING', 'QUEUED'].includes(row?.lastRun?.status)
 // 拍摄走查 F1: new files arrived for an active new-file instruction and wait to settle (about 15 s) before a run starts.
@@ -102,7 +110,7 @@ export const messageCenterTabMethods = {
     this._messageBadgeSeq = 0
     this._assignmentWatchSince = Date.now()
     this._messageBadgeChanged = () => this.refreshMessageCenterBadge()
-    this._messageBadgeTick = () => { this.refreshMessageCenterBadge(); this.refreshAssignmentRuns() }
+    this._messageBadgeTick = () => { this.refreshMessageCenterBadge(); this.refreshAssignmentRuns(); this.pollAssistants?.() }
     this._assignmentRunsChanged = event => {
       if (!event || event.projectId == null || String(event.projectId) === String(this.projectId)) this.refreshAssignmentRuns()
     }
@@ -211,7 +219,9 @@ export const messageCenterTabMethods = {
       // 复审 17 F17-6: one poll, one notice. A single kind keeps its own wording (20 unreadable files are one 没能读取
       // notice, one result is named); a mix, or several results, is one summary, so a failure is never pushed out of
       // the stack by successes.
-      if (kinds > 1 || done.length > 1) this.announceSummary(done, [...unreadable, ...failed])
+      // dev-board#2588: on an assistant's page the entries are already there (待你决定, its count): no notice over it.
+      if (this.assistantVisible) { /* the counts re-read below */ }
+      else if (kinds > 1 || done.length > 1) this.announceSummary(done, [...unreadable, ...failed])
       else if (unreadable.length) this.announceUnreadable(unreadable)
       else if (failed.length > 1) this.announceFailures(failed)
       else if (failed.length === 1) this.announceAssignmentEntry(failed[0])
@@ -229,16 +239,14 @@ export const messageCenterTabMethods = {
   },
   announceUnreadable(notices) {
     const name = assignmentTriggerLabel(notices[0])
-    // 实走 X2: a failure the lawyer has to know about stays until 查看 or 关闭, like a finished result
-    showActionToast({
+    showNotice({
       title: notices.length === 1 && name
         ? this.$t('assignments.notice.unreadableOne', { name })
         : this.$t('assignments.notice.unreadableMany', { count: notices.length }, notices.length),
       icon: 'error',
-      sticky: true,
+      duration: ASSIGNMENT_TOAST_MS,
       actionText: this.$t('assignments.notice.view'),
       dismissText: this.$t('common.close'),
-      group: ASSIGNMENT_TOASTS,
       onTap: () => this.openAssignmentNotice(notices[0].id),
     })
   },
@@ -246,25 +254,23 @@ export const messageCenterTabMethods = {
   announceSummary(done, notDone) {
     const key = !notDone.length ? 'summaryDone' : !done.length ? 'failedMany' : 'summaryMixed'
     const first = notDone[0] || done[0]
-    showActionToast({
+    showNotice({
       title: this.$t('assignments.notice.' + key, { done: done.length, failed: notDone.length, count: notDone.length || done.length },
         notDone.length || done.length),
       icon: notDone.length ? 'error' : 'success',
-      sticky: true,
+      duration: ASSIGNMENT_TOAST_MS,
       actionText: this.$t('assignments.notice.view'),
       dismissText: this.$t('common.close'),
-      group: ASSIGNMENT_TOASTS,
       onTap: () => this.openAssignmentNotice(first.id),
     })
   },
   announceFailures(notices) {
-    showActionToast({
+    showNotice({
       title: this.$t('assignments.notice.failedMany', { count: notices.length }, notices.length),
       icon: 'error',
-      sticky: true,
+      duration: ASSIGNMENT_TOAST_MS,
       actionText: this.$t('assignments.notice.view'),
       dismissText: this.$t('common.close'),
-      group: ASSIGNMENT_TOASTS,
       onTap: () => this.openAssignmentNotice(notices[0].id),
     })
   },
@@ -287,15 +293,13 @@ export const messageCenterTabMethods = {
     } else {
       toastTitle = this.$t(failed ? 'assignments.notice.failed' : 'assignments.notice.done', { title })
     }
-    showActionToast({
+    showNotice({
       title: toastTitle,
       subtitle: toastSubtitle,
       icon: failed ? 'error' : 'success',
-      // Round 1 (s1 #12): the result the lawyer waited for stays until 查看 or 关闭.
-      sticky: true,
+      duration: ASSIGNMENT_TOAST_MS,
       actionText: this.$t('assignments.notice.view'),
       dismissText: this.$t('common.close'),
-      group: ASSIGNMENT_TOASTS,
       onTap: () => this.openAssignmentNotice(notice.id),
     })
   },
@@ -377,11 +381,10 @@ export const messageCenterTabMethods = {
       const tree = this.$refs?.fileTree
       if (tree && typeof tree.loadFiles === 'function') tree.loadFiles()
     }
-    showActionToast({
+    showNotice({
       title: this.assignmentWaitingText(shown),
       icon: 'none',
       duration: 5000,
-      group: ASSIGNMENT_TOASTS,
       onTap: () => this.openAssignmentsList(this.projectId),
     })
   },
@@ -471,7 +474,15 @@ export const messageCenterTabMethods = {
     if (target.kind === 'im') { this.openMessageCenterTab({ conversationId: target.conversationId }); return true }
     // Invited-client project numbers belong to the remote connection, never the local project table.
     if (target.kind === 'dd-client') { this.openDdClientTab(target); return true }
-    if (target.projectId && String(target.projectId) !== String(this.projectId || '')) {
+    // dev-board#2588: an assistant's own conversation lives in its hidden workspace, never opened as a project
+    const elsewhere = target.projectId && String(target.projectId) !== String(this.projectId || '')
+    const workspace = elsewhere ? await this.assistantWorkspaceOf?.(target.projectId) : null
+    if (!stillCurrent()) return false
+    if (workspace) {
+      if (!workspace.assistant) throw new Error(this.$t('messageCenter.targetUnavailable'))
+      return this.openAssistantTab(workspace.assistant.id, { page: 'chat', conversationId: target.kind === 'agent' ? target.conversationId : null })
+    }
+    if (elsewhere) {
       if (!notificationId) throw new Error(this.$t('messageCenter.targetUnavailable'))
       return this.leaveWorkbench(`/pages/project-overview/project-overview?id=${target.projectId}&messageId=${encodeURIComponent(notificationId)}`)
     }
