@@ -8,7 +8,6 @@ import com.checkba.model.entity.FeedbackAttachment;
 import com.checkba.model.entity.UserFeedback;
 import com.checkba.repository.FeedbackAttachmentRepository;
 import com.checkba.repository.UserFeedbackRepository;
-import com.checkba.service.VoiceTranscriptionService;
 import com.checkba.storage.ProjectStorageResolver;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
