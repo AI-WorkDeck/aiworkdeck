@@ -94,10 +94,6 @@ class FeedbackIngestFloodTest {
         when(repo.countByInstallIdAndCreatedAtAfter(anyString(), any())).thenAnswer(inv -> saved.stream()
                 .filter(f -> inv.getArgument(0).equals(f.getInstallId())).count());
         when(repo.countByCreatedAtAfter(any())).thenAnswer(inv -> (long) saved.size());
-        doAnswer(inv -> {
-            saved.remove((UserFeedback) inv.getArgument(0));
-            return null;
-        }).when(repo).delete(any(UserFeedback.class));
         when(attachmentRepo.save(any(FeedbackAttachment.class))).thenAnswer(inv -> inv.getArgument(0));
 
         ProjectStorageResolver resolver = mock(ProjectStorageResolver.class);
@@ -226,37 +222,7 @@ class FeedbackIngestFloodTest {
         assertEquals(1, guard.trackedSources(), "一小时没新记录的来源整条清掉");
     }
 
-    /** 附件落盘那一步失败：模拟行已写库、截图没存成的瞬时存储故障。 */
-    private static org.springframework.mock.web.MockMultipartFile screenshot(boolean storageFails) {
-        return new org.springframework.mock.web.MockMultipartFile("files", "s.png", "image/png", new byte[]{1, 2, 3}) {
-            @Override
-            public void transferTo(java.nio.file.Path dest) throws java.io.IOException, IllegalStateException {
-                if (storageFails) throw new java.io.IOException("disk unavailable");
-                super.transferTo(dest);
-            }
-        };
-    }
-
-    @Test
-    void attachmentStorageFailureAfterSaveRollsBackTheRowSoRetryKeepsTheScreenshotAndQuotaHolds() {
-        String body = payload("shot-user", "7", "截图里那一页的修订标记丢了", "0.97.0", null);
-        ResponseEntity<?> first = controller.ingest(body, List.of(screenshot(true)), from("198.51.100.90"));
-        assertEquals(500, first.getStatusCode().value());
-        assertTrue(saved.isEmpty(), "半成品行被撤回，不会被重试当成已收下");
-
-        ResponseEntity<?> retry = controller.ingest(body, List.of(screenshot(false)), from("198.51.100.90"));
-        assertEquals(200, retry.getStatusCode().value());
-        assertEquals(1, saved.size());
-        assertTrue(java.nio.file.Files.exists(root.resolve("feedback").resolve(String.valueOf(saved.get(0).getId())).resolve("img-1.png")),
-                "重试把截图真正存下了");
-
-        // 存储一直坏着时，换新 installId 狂刷也不会落下行来绕过来源名额
-        for (int i = 0; i < 10; i++) {
-            controller.ingest(payload("burst-" + i, "1", "storage outage burst " + i, "0.97.0", null),
-                    List.of(screenshot(true)), from("203.0.113.66"));
-        }
-        assertEquals(1, saved.size());
-    }
+    // 附件存储失败后的事务回滚与重试见 FeedbackIngestAtomicityTest（需要真实事务，这里是内存替身）。
 
     // ---------- 同一客户端同文：保留每个 clientRef ----------
 

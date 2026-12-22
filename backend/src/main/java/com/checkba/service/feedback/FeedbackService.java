@@ -16,6 +16,7 @@ import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
@@ -187,8 +188,12 @@ public class FeedbackService {
      * <p>与 {@link #submit} 的区别只有三处：没有登录用户、带上传方的 installId+clientRef
      * 做幂等、正文里的版本/平台**照抄上传方的**（云端自己的版本号对排障没有意义）。
      *
+     * <p>行与附件行在同一个事务里：附件存不全就整体回滚，不留「有行无附件」的半成品给重试当成已收下
+     * （dev-board#2587 复核）。
+     *
      * @return 已存在则原样返回旧行（幂等），不会重复建
      */
+    @Transactional(rollbackFor = Exception.class)
     public UserFeedback ingest(String installId, String clientRef, IngestRequest req,
                                List<MultipartFile> files) throws IOException {
         var existing = feedbackRepository.findByInstallIdAndClientRef(installId, clientRef);
@@ -240,22 +245,25 @@ public class FeedbackService {
         try {
             storeAttachments(fb.getId(), safeFiles);
         } catch (IOException | RuntimeException e) {
-            // 本次请求刚建的行附件没存成：撤回这一行（只撤本请求自己刚写的，不动任何已有记录），
-            // 让上传方按失败重试同一个 clientRef。否则重试会命中这条缺附件的半成品、被当成已收下，
-            // 截图永远留在本机；来源名额也会因「没收下」被退回而白收一行（dev-board#2587 复核）。
-            discardPartialIngest(fb);
+            // 附件没存全：整个方法在一个事务里（见方法注解），抛出去后这一行连同已写的附件行一起回滚，
+            // 上传方按失败重试同一个 clientRef 时不会命中缺附件的半成品；已落盘的文件这里顺手清掉（dev-board#2587 复核）。
+            deleteQuietly(feedbackDir(fb.getId()));
             throw e;
         }
         return fb;
     }
 
-    private void discardPartialIngest(UserFeedback fb) {
-        try {
-            List<FeedbackAttachment> partial = attachmentRepository.findByFeedbackIdOrderByIdAsc(fb.getId());
-            if (partial != null && !partial.isEmpty()) attachmentRepository.deleteAll(partial);
-            feedbackRepository.delete(fb);
-        } catch (RuntimeException cleanup) {
-            log.error("撤回半成品收件失败 feedbackId={}", fb.getId(), cleanup);
+    private static void deleteQuietly(Path dir) {
+        try (var walk = Files.walk(dir)) {
+            walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
+                try {
+                    Files.deleteIfExists(p);
+                } catch (IOException ignored) {
+                    // 尽力而为：剩下的孤儿文件不被任何行引用
+                }
+            });
+        } catch (IOException | RuntimeException ignored) {
+            // 目录不存在或不可读：没有可清的
         }
     }
 
