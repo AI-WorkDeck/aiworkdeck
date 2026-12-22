@@ -19,6 +19,8 @@ public final class StructuredExcelReader {
     static final int MAX_CELLS = 20_000;
     static final int MAX_TEXT = 2_000_000;
     static final int MAX_INPUT_CELLS = 100_000;
+    /** Model-facing marker for a formula whose file has no saved result; ExtractionPrompts explains it. */
+    static final String NO_SAVED_RESULT = "[no saved result, value unknown]";
     public record CellSpan(int start, int end, String address, String formula) {}
     public record Result(String text, List<CellSpan> cells, boolean fullyRead) {}
 
@@ -57,10 +59,12 @@ public final class StructuredExcelReader {
                             continue;
                         }
                         String formula = cell.getCellType() == CellType.FORMULA ? "=" + cell.getCellFormula() : null;
-                        String value = formatter.formatCellValue(cell);
+                        boolean unsaved = formula != null && noSavedResult(cell);
+                        String value = unsaved ? "" : formatter.formatCellValue(cell);
                         int start = out.length();
                         out.append(address).append("\t").append(value.replace('\n', ' ').replace('\r', ' '));
-                        if (formula != null) out.append("\tformula:").append(formula).append("\t[cached]");
+                        if (formula != null) out.append("\tformula:").append(formula)
+                                .append(unsaved ? "\t" + NO_SAVED_RESULT : "\t[cached]");
                         out.append('\n');
                         cells.add(new CellSpan(start, out.length() - 1, address, formula));
                         read++;
@@ -71,6 +75,19 @@ public final class StructuredExcelReader {
             }
             return new Result(out.toString(), List.copyOf(cells), complete);
         }
+    }
+
+    /**
+     * True when an OOXML formula cell carries no saved result. POI reads a missing numeric cache as 0, which
+     * would make an uncalculated balance look like a real saved 0. A string formula may legitimately cache "".
+     * BIFF (.xls) always stores a result with the formula, so only XSSF cells can be missing one.
+     */
+    private static boolean noSavedResult(Cell cell) {
+        if (!(cell instanceof org.apache.poi.xssf.usermodel.XSSFCell x)) return false;
+        var ct = x.getCTCell();
+        if (!ct.isSetV()) return true;
+        String raw = ct.getV();
+        return (raw == null || raw.isBlank()) && ct.getT() != org.openxmlformats.schemas.spreadsheetml.x2006.main.STCellType.STR;
     }
 
     /** Bound expanded OOXML before POI materializes its object graph; do not trust ZIP size metadata. */

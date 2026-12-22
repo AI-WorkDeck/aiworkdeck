@@ -107,7 +107,9 @@ public final class ExtractionPrompts {
 
                 Spreadsheet lines carry exact sheet/cell addresses. Include the cell address in spreadsheet quotes and retain \
                 the underlying formula when relevant. Formula display values marked [cached] are the workbook saved results, \
-                not a fresh recalculation; first-row and first-column cells retain the original table headers.
+                not a fresh recalculation. A formula marked [no saved result, value unknown] has no saved result in the file: its \
+                value is unknown, so never treat it as 0, blank or any number, and never compute it yourself. \
+                First-row and first-column cells retain the original table headers.
 
                 %s
                 Output only one JSON object, no other text:
