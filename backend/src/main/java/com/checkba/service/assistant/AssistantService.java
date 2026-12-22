@@ -88,7 +88,7 @@ public class AssistantService {
     // ---------------------------------------------------------------- default assistant and migration
 
     /**
-     * 保证用户有一个默认助理，并把他还没有归属的交办（含已删除的）都归给它。幂等；并发时后到的在用户行锁上等，再读到同一个。
+     * 保证用户有一个默认助理，并把他还没有归属的交办（含已删除的，以及归属的助理已不在的）都归给它。幂等；并发时后到的在用户行锁上等，再读到同一个。
      */
     public UserAssistant ensureDefault(Long userId) {
         UserAssistant existing = findDefault(userId).orElse(null);
@@ -98,7 +98,20 @@ public class AssistantService {
                     AssistantTemplates.persona(AssistantTemplates.BLANK), true, true)));
         }
         assignments.adoptUnassigned(userId, existing.getId());
-        return existing;
+        return withHome(existing);
+    }
+
+    /** 自有工作区被删掉了就重建一个，否则这个助理再也不能对话；旧对话不恢复。 */
+    private UserAssistant withHome(UserAssistant a) {
+        if (projects.existsById(a.getHomeProjectId())) return a;
+        Long userId = a.getUserId();
+        return locked(userId, () -> {
+            Long home = assistants.homeProjectIdOf(a.getId());
+            if (home == null || !projects.existsById(home)) home = projectService.createAssistantWorkspace(userId).getId();
+            // 并发的另一个请求已补好时写回的是同一个值；更新会清掉会话里的旧实体，下面读到的是新的
+            assistants.updateHomeProject(a.getId(), home);
+            return requireOwn(userId, a.getId());
+        });
     }
 
     private Optional<UserAssistant> findDefault(Long userId) {
@@ -224,12 +237,9 @@ public class AssistantService {
         String cleanAvatar = cleanAvatar(avatar);
         String cleanPersona = persona == null ? null : cleanPersona(persona);
         return locked(userId, () -> {
-            UserAssistant a = requireOwn(userId, id);
-            if (cleanName != null) a.setName(cleanName);
-            if (cleanAvatar != null) a.setAvatar(cleanAvatar);
-            if (cleanPersona != null) a.setPersona(cleanPersona);
-            a.setUpdatedAt(now());
-            return assistants.save(a);
+            requireOwn(userId, id);
+            assistants.updateProfile(id, cleanName, cleanAvatar, cleanPersona, now());
+            return requireOwn(userId, id);
         });
     }
 
@@ -241,9 +251,7 @@ public class AssistantService {
             if (a.getIsDefault()) {
                 throw new AssistantException(409, LangText.of("默认助理不能删除", "The default assistant can't be deleted"));
             }
-            a.setDeleted(true);
-            a.setUpdatedAt(now());
-            assistants.save(a);
+            assistants.markDeleted(id, now());
             long moved = assignments.countByAssistantIdAndStateNot(id, AssistantAssignment.DELETED);
             assignments.moveAll(id, ensureDefault(userId).getId());
             return moved;
@@ -277,10 +285,8 @@ public class AssistantService {
         }
         Set<Long> scope = all ? Set.of() : requireUsable(userId, projectIds);
         locked(userId, () -> {
-            UserAssistant a = requireOwn(userId, id);
-            a.setCoversAll(all);
-            a.setUpdatedAt(now());
-            assistants.save(a);
+            requireOwn(userId, id);
+            assistants.updateCoversAll(id, all, now());
             saveScope(id, scope);
             return null;
         });
@@ -373,7 +379,8 @@ public class AssistantService {
     /** 首次调用时建默认助理并完成迁移。 */
     public Map<String, Object> listView(Long userId) {
         ensureDefault(userId);
-        List<UserAssistant> own = assistants.findByUserIdAndDeletedFalseOrderByIsDefaultDescIdAsc(userId);
+        List<UserAssistant> own = assistants.findByUserIdAndDeletedFalseOrderByIsDefaultDescIdAsc(userId).stream()
+                .map(this::withHome).toList();
         Totals totals = totals(userId, own);
         List<Map<String, Object>> rows = own.stream().map(a -> view(a, totals)).toList();
         Map<String, Object> out = new LinkedHashMap<>();
@@ -383,7 +390,7 @@ public class AssistantService {
     }
 
     public Map<String, Object> detailView(Long userId, Long id) {
-        UserAssistant a = requireOwn(userId, id);
+        UserAssistant a = withHome(requireOwn(userId, id));
         Map<String, Object> m = view(a, totals(userId, List.of(a)));
         m.put("persona", a.getPersona() == null ? "" : a.getPersona());
         return m;
@@ -415,7 +422,7 @@ public class AssistantService {
         List<AssistantAssignment> all = assignments.findByUserId(userId);
         Map<Long, Long> active = all.stream()
                 .filter(a -> a.getAssistantId() != null && usable.contains(a.getProjectId()))
-                .filter(a -> !AssistantAssignment.PAUSED.equals(a.getState()) && !AssistantAssignment.DELETED.equals(a.getState()))
+                .filter(a -> AssistantAssignment.ACTIVE.equals(a.getState()))
                 .collect(Collectors.groupingBy(AssistantAssignment::getAssistantId, Collectors.counting()));
         return new Totals(matterCounts, pending, running, active, cost.monthSpentByAssistant(userId, all, now()));
     }

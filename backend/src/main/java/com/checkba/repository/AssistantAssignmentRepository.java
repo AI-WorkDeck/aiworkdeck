@@ -24,8 +24,9 @@ public interface AssistantAssignmentRepository extends JpaRepository<AssistantAs
     List<AssistantAssignment> findByAssistantIdAndUserIdAndStateNotOrderByCreatedAtDesc(Long assistantId, Long userId, String state);
     long countByAssistantIdAndStateNot(Long assistantId, String state);
 
-    /** 还有交办没归到助理名下的用户（dev-board#2588 迁移）。 */
-    @Query("select distinct a.userId from AssistantAssignment a where a.assistantId is null")
+    /** 还有交办没归到助理名下的用户（dev-board#2588 迁移）；口径同 {@link #adoptUnassigned}。 */
+    @Query("select distinct a.userId from AssistantAssignment a where not exists "
+            + "(select u.id from UserAssistant u where u.id=a.assistantId and u.userId=a.userId and u.deleted=false)")
     List<Long> findUserIdsWithoutAssistant();
 
     /** 最近一件交办：迁移时没存过应用语言就按它的界面语言给默认助理起名。 */
@@ -33,9 +34,13 @@ public interface AssistantAssignmentRepository extends JpaRepository<AssistantAs
 
     // 归属只写 assistant_id 一列（dev-board#2588）：不动 version / updatedAt，律师与引擎手里的修改都不会因此落空
 
-    /** 没有归属的交办（含已删除的）全部归到这个助理。 */
+    /**
+     * 没有归属的交办（含已删除的）全部归到这个助理。归属指向本人已删除或不存在的助理也算没有归属：
+     * 新建 / 转交与删除助理并发时会留下这种行，不收回来就不在任何助理的列表、计数、花费里。
+     */
     @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
-    @Query("update AssistantAssignment a set a.assistantId=:assistantId where a.userId=:userId and a.assistantId is null")
+    @Query("update AssistantAssignment a set a.assistantId=:assistantId where a.userId=:userId and not exists "
+            + "(select u.id from UserAssistant u where u.id=a.assistantId and u.userId=a.userId and u.deleted=false)")
     int adoptUnassigned(@Param("userId") Long userId, @Param("assistantId") Long assistantId);
 
     /** 删助理：它名下的交办（含已删除的）全部转给另一个。 */

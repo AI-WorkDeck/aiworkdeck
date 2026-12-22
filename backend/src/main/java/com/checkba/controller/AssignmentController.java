@@ -92,7 +92,7 @@ public class AssignmentController {
     }
 
     /** body: {instruction?, capCents?, state?: ACTIVE | PAUSED, targetDate?: yyyy-MM-dd, leadDays?: int, targetLabel?: string,
-     *  assistantId?: 转给另一个助理，它须负责该案件} */
+     *  assistantId?: 转给另一个助理，它须负责该案件；与现在的归属相同则不算转交} */
     @PutMapping("/api/assignments/{id}")
     public ResponseEntity<Map<String, Object>> update(@PathVariable Long id, @RequestBody(required = false) Map<String, Object> body,
                                                       @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
@@ -114,6 +114,8 @@ public class AssignmentController {
         Integer leadDays = toInteger(b.get("leadDays"));
         String targetLabel = b.get("targetLabel") instanceof String s ? s : null;
         Long assistantId = AssistantController.optionalId(b.get("assistantId"));
+        // 归属没变就不算转交：助理的负责范围后来收窄过，也照样能改这件交办的其他内容
+        if (assistantId != null && assignments.belongsTo(id, userId, assistantId)) assistantId = null;
         // 先核对再改：目标助理不对时，同一次请求里的其他修改也不落库
         if (assistantId != null) assignments.requireTransferable(id, userId, assistantId);
         AssistantAssignment a = assignments.update(id, userId, instruction, capCents, state, targetDate, leadDays, targetLabel);

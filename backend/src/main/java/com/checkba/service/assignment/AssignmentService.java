@@ -350,6 +350,11 @@ public class AssignmentService {
         }
     }
 
+    /** 交办现在就归这个助理（没有归属、或归属的助理已删除时算默认助理）。 */
+    public boolean belongsTo(Long id, Long userId, Long assistantId) {
+        return assistants.findForAssignment(requireOwn(id, userId)).filter(a -> a.getId().equals(assistantId)).isPresent();
+    }
+
     /** 把交办转给另一个助理（dev-board#2588）；只改归属。 */
     public AssistantAssignment transfer(Long id, Long userId, Long assistantId) {
         requireTransferable(id, userId, assistantId);

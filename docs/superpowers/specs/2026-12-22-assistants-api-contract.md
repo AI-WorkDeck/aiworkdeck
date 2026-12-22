@@ -11,7 +11,7 @@ Assistant（列表与详情通用）
   matterCount,              // coversAll 时为本人可用案件数
   pendingCount,             // 待你决定（decision=PENDING 的已结束回报）
   runningCount,             // 正在跑或排队的交办运行
-  activeAssignmentCount,    // 未暂停、未删除的交办
+  activeAssignmentCount,    // 进行中的交办（state=ACTIVE）
   monthSpent: { cents, currency, pending, estimate, unknown },   // 本月该助理全部交办花费之和，口径同 AssignmentCost.Money
   createdAt, updatedAt }
 ```

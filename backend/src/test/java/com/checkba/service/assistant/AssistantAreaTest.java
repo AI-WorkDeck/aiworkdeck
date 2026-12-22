@@ -26,6 +26,7 @@ import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabas
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.orm.jpa.EntityManagerHolder;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
@@ -33,6 +34,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
@@ -73,6 +75,7 @@ class AssistantAreaTest {
     @Autowired UserRepository users;
     @Autowired PlatformTransactionManager transactions;
     @Autowired JdbcTemplate jdbc;
+    @Autowired jakarta.persistence.EntityManagerFactory emf;
 
     ProjectService projectService;
     AssignmentService assignmentService;
@@ -204,6 +207,18 @@ class AssistantAreaTest {
         return new org.springframework.transaction.support.TransactionTemplate(transactions).execute(s -> body.get());
     }
 
+    /** 一次 HTTP 请求：open-in-view 让整个请求共用一个会话，先载入的实体一直是同一个旧对象。 */
+    void inOneRequest(Runnable body) {
+        var em = emf.createEntityManager();
+        TransactionSynchronizationManager.bindResource(emf, new EntityManagerHolder(em));
+        try {
+            body.run();
+        } finally {
+            TransactionSynchronizationManager.unbindResource(emf);
+            em.close();
+        }
+    }
+
     Long home(Long userId) {
         return service.ensureDefault(userId).getHomeProjectId();
     }
@@ -307,7 +322,76 @@ class AssistantAreaTest {
         assertEquals("我的助理", a.getName());
     }
 
+    /** 删助理与新建 / 转交并发：交办最后写下的是一个已删除的助理。 */
+    @Test
+    void assignmentsLeftOnADeletedOrMissingAssistantAreTakenBack() {
+        Long matter = project(alice, "BLANK", "甲案");
+        Long def = service.ensureDefault(alice).getId();
+        Long kept = scoped(alice, "诉讼助理", matter).getId();
+        Long removed = scoped(alice, "旧助理", matter).getId();
+        service.delete(alice, removed);
+        Long bobs = service.ensureDefault(bob).getId();
+        AssistantAssignment late = assignment(alice, matter, AssistantAssignment.ACTIVE, removed);
+        AssistantAssignment missing = assignment(alice, matter, AssistantAssignment.ACTIVE, 987_654L);
+        AssistantAssignment foreign = assignment(alice, matter, AssistantAssignment.ACTIVE, bobs);
+        AssistantAssignment fine = assignment(alice, matter, AssistantAssignment.ACTIVE, kept);
+        run(late, "SUCCEEDED", "PENDING", "SETTLED", 1_000_000L);
+        String rows = "select * from assistant_assignment order by id";
+        List<Map<String, Object>> before = jdbc.queryForList(rows);
+        assertEquals(List.of(alice), assignments.findUserIdsWithoutAssistant(), "startup picks these up too");
+
+        Map<String, Object> list = service.listView(alice);
+
+        for (AssistantAssignment a : List.of(late, missing, foreign)) {
+            assertEquals(def, assignments.findById(a.getId()).orElseThrow().getAssistantId());
+        }
+        assertEquals(kept, assignments.findById(fine.getId()).orElseThrow().getAssistantId());
+        assertEquals(3, service.assignmentsView(alice, def).size());
+        assertEquals(1L, list.get("pendingTotal"));
+        List<Map<String, Object>> after = jdbc.queryForList(rows);
+        before.forEach(row -> row.remove("ASSISTANT_ID"));
+        after.forEach(row -> row.remove("ASSISTANT_ID"));
+        assertEquals(before, after, "only assistant_id is written");
+        assertTrue(assignments.findUserIdsWithoutAssistant().isEmpty());
+    }
+
     // ---------------------------------------------------------------- hidden workspace
+
+    @Test
+    void aMissingWorkspaceIsRebuiltByTheDefaultLookupTheListAndTheDetail() {
+        UserAssistant def = service.ensureDefault(alice);
+        projects.deleteById(def.getHomeProjectId());
+        assertWorkspace(service.ensureDefault(alice).getHomeProjectId(), def.getId());
+
+        UserAssistant extra = service.create(alice, "诉讼助理", null, null, null, null, null);
+        projects.deleteById(extra.getHomeProjectId());
+        assertWorkspace((Long) service.detailView(alice, extra.getId()).get("homeProjectId"), extra.getId());
+
+        projects.deleteById(assistantRows.homeProjectIdOf(extra.getId()));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) service.listView(alice).get("assistants");
+        assertWorkspace((Long) rows.get(1).get("homeProjectId"), extra.getId());
+        assertEquals(2, projects.findByUserIdOrderByCreatedAtDesc(alice).size());
+    }
+
+    private void assertWorkspace(Long projectId, Long assistantId) {
+        assertEquals(Project.ASSISTANT, projects.findById(projectId).orElseThrow().getProjectType());
+        assertEquals("ADMIN", projectMembers.findByProjectIdAndUserId(projectId, alice).orElseThrow().getRole());
+        assertEquals(assistantId, service.findByHomeProject(projectId).orElseThrow().getId());
+    }
+
+    @Test
+    void aWorkspaceAnotherRequestJustRebuiltIsNotRebuiltAgain() {
+        UserAssistant a = service.ensureDefault(alice);
+        projects.deleteById(a.getHomeProjectId());
+        inOneRequest(() -> {
+            assistantRows.findById(a.getId()).orElseThrow();
+            Long rebuilt = project(alice, Project.ASSISTANT, "助理工作区");
+            jdbc.update("update user_assistant set home_project_id=? where id=?", rebuilt, a.getId());
+            assertEquals(rebuilt, service.detailView(alice, a.getId()).get("homeProjectId"));
+        });
+        assertEquals(1, projects.findByUserIdOrderByCreatedAtDesc(alice).size());
+    }
 
     @Test
     void theHiddenWorkspaceIsNotAProject() {
@@ -460,6 +544,25 @@ class AssistantAreaTest {
                 .andExpect(jsonPath("$.data[0].assistantId").value(covering.getId()));
     }
 
+    @Test
+    void sendingTheCurrentAssistantBackIsNotAMove() throws Exception {
+        Long matter = project(alice, "BLANK", "甲案");
+        UserAssistant def = service.ensureDefault(alice);
+        UserAssistant extra = scoped(alice, "诉讼助理", matter);
+        AssistantAssignment a = assignment(alice, matter, AssistantAssignment.ACTIVE, extra.getId());
+        AssistantAssignment unowned = assignment(alice, matter, AssistantAssignment.ACTIVE, null);
+        service.setMatters(alice, extra.getId(), false, List.of());
+        service.setMatters(alice, def.getId(), false, List.of());
+        for (var each : Map.of(a.getId(), extra.getId(), unowned.getId(), def.getId()).entrySet()) {
+            mvc.perform(put("/api/assignments/" + each.getKey()).header("X-Session-Id", "alice").contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"instruction\":\"新内容\",\"assistantId\":" + each.getValue() + "}"))
+                    .andExpect(jsonPath("$.code").value(0)).andExpect(jsonPath("$.data.instruction").value("新内容"))
+                    .andExpect(jsonPath("$.data.assistantId").value(each.getValue()));
+        }
+        mvc.perform(put("/api/assignments/" + a.getId()).header("X-Session-Id", "alice").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"assistantId\":" + def.getId() + "}")).andExpect(jsonPath("$.code").value(1));
+    }
+
     // ---------------------------------------------------------------- profile, avatar, templates, memories
 
     @Test
@@ -488,6 +591,43 @@ class AssistantAreaTest {
         service.update(alice, id, null, null, "");
         assertEquals("", service.detailView(alice, id).get("persona"));
         assertEquals("小王", service.detailView(alice, id).get("name"), "fields left out stay as they are");
+    }
+
+    @Test
+    void changingTheScopeKeepsAProfileEditMadeMeanwhile() {
+        Long matter = project(alice, "BLANK", "甲案");
+        Long id = service.ensureDefault(alice).getId();
+        inOneRequest(() -> {
+            assistantRows.findById(id).orElseThrow();
+            jdbc.update("update user_assistant set name='新名字', persona='新设定' where id=?", id);
+            assertEquals(false, service.setMatters(alice, id, false, List.of(matter)).get("coversAll"));
+        });
+        UserAssistant a = assistantRows.findById(id).orElseThrow();
+        assertEquals("新名字", a.getName());
+        assertEquals("新设定", a.getPersona());
+        assertFalse(a.getCoversAll());
+        assertEquals(Set.of(matter), ids(service.coveredMatters(a)));
+    }
+
+    @Test
+    void aProfileEditAndADeleteKeepWhatChangedMeanwhile() {
+        Long id = service.create(alice, "诉讼助理", null, null, "旧设定", true, null).getId();
+        inOneRequest(() -> {
+            assistantRows.findById(id).orElseThrow();
+            jdbc.update("update user_assistant set covers_all=false, persona='新设定' where id=?", id);
+            UserAssistant saved = service.update(alice, id, "小王", null, null);
+            assertEquals("小王", saved.getName());
+            assertEquals("新设定", saved.getPersona());
+        });
+        assertFalse(assistantRows.findById(id).orElseThrow().getCoversAll());
+        inOneRequest(() -> {
+            assistantRows.findById(id).orElseThrow();
+            jdbc.update("update user_assistant set name='小李' where id=?", id);
+            service.delete(alice, id);
+        });
+        UserAssistant gone = assistantRows.findById(id).orElseThrow();
+        assertTrue(gone.getDeleted());
+        assertEquals("小李", gone.getName());
     }
 
     @Test
@@ -540,6 +680,7 @@ class AssistantAreaTest {
         Long extra = scoped(alice, "诉讼助理", p2).getId();
         AssistantAssignment a1 = assignment(alice, p1, AssistantAssignment.ACTIVE, def);
         AssistantAssignment a2 = assignment(alice, p1, AssistantAssignment.PAUSED, def);
+        assignment(alice, p1, AssistantAssignment.COMPLETED, def);
         AssistantAssignment removed = assignment(alice, p1, AssistantAssignment.DELETED, def);
         AssistantAssignment unreachable = assignment(alice, lost, AssistantAssignment.ACTIVE, def);
         AssistantAssignment b1 = assignment(alice, p2, AssistantAssignment.ACTIVE, extra);
@@ -576,7 +717,7 @@ class AssistantAreaTest {
                 .andExpect(jsonPath("$.data.assistants[1].monthSpent.unknown").value(true));
 
         mvc.perform(get("/api/assistants/" + def + "/assignments").header("X-Session-Id", "alice"))
-                .andExpect(jsonPath("$.data", hasSize(2))).andExpect(jsonPath("$.data[0].projectName").value("甲案"))
+                .andExpect(jsonPath("$.data", hasSize(3))).andExpect(jsonPath("$.data[0].projectName").value("甲案"))
                 .andExpect(jsonPath("$.data[0].assistantId").value(def));
         mvc.perform(get("/api/assistants/" + def + "/entries").header("X-Session-Id", "alice"))
                 .andExpect(jsonPath("$.data.pendingCount").value(2)).andExpect(jsonPath("$.data.entries", hasSize(2)))
