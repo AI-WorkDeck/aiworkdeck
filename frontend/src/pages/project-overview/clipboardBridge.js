@@ -86,21 +86,22 @@ export const clipboardBridgeMethods = {
         }
 
         // 2. Normal Text Logic
-        let t = (rawText || '').trim()
+        // 原文照存，只用 trim() 判空：首尾空白可能是表格空列或缩进
+        let t = rawText || ''
         if (
-          !t &&
+          !t.trim() &&
           typeof navigator !== 'undefined' &&
           navigator.clipboard &&
           typeof navigator.clipboard.readText === 'function'
         ) {
           try {
             const latest = await navigator.clipboard.readText()
-            t = (latest || '').trim()
+            t = latest || ''
           } catch (clipErr) {
             // ignore permission errors
           }
         }
-        if (!t) return null
+        if (!t.trim()) return null
 
         const now = Date.now()
         // 仅用于防止同一次用户动作被多路监听重复触发（不是业务去重）

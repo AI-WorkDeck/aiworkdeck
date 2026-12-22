@@ -159,9 +159,10 @@ function createClipboardPoller({ clipboard, platform = process.platform, getChan
       if (itemFor('text/plain')) {
         const blob = await itemFor('text/plain').getType('text/plain')
         if (!isCurrent()) return false
-        const text = (await blob.text()).trim()
+        // 原文照存：首尾的制表符/空格是表格空列与缩进，只用 trim() 判空（hi-mailbox bug C）
+        const text = await blob.text()
         if (!isCurrent()) return false
-        if (!text) return true
+        if (!text.trim()) return true
         const fp = 'TXT_' + text
         if (fp !== fingerprint.get()) {
           fingerprint.set(fp)

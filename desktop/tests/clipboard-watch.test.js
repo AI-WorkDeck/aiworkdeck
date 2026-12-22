@@ -92,7 +92,7 @@ test('图 → 文本 → 同一张图：文本照常推送，图重新出现时�
   board.formats = ['image/png']
   board.seq = 3
   await tick()
-  assert.deepStrictEqual(pushed.map(p => p.type + ':' + (p.t || p.d)), ['TEXT:甲方', 'IMAGE:data:image/png;base64,A'])
+  assert.deepStrictEqual(pushed.map(p => p.type + ':' + (p.t || p.d)), ['TEXT:  甲方  ', 'IMAGE:data:image/png;base64,A']) // 原文照存（首尾空白不再被 trim）
 })
 
 test('无变更序号兜底：同一张图连续 10 tick 只整图读 2 次（首 tick + 第 6 tick）', async () => {
