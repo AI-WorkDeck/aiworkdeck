@@ -325,6 +325,11 @@ public class ProjectController {
         if (!project.getUserId().equals(userId)) {
             throw new IllegalArgumentException(com.checkba.service.LangText.of("无权删除此项目", "You do not have permission to delete this project"));
         }
+        // 助理自有工作区随助理走，不能当项目删（dev-board#2588）
+        if (project.isAssistantWorkspace()) {
+            throw new IllegalArgumentException(com.checkba.service.LangText.of("这是助理的对话记录，不能当项目删除；不需要这个助理时，请删除助理。",
+                    "This holds an assistant's conversations and can't be deleted as a project. If you no longer need the assistant, delete the assistant."));
+        }
 
         projectService.deleteProject(id);
 

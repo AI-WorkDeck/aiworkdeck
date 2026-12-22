@@ -742,6 +742,8 @@ public class SubAgentService {
         }
         allowed.remove(DISPATCH_TOOL_NAME);
         allowed.remove(com.checkba.service.ai.AskUserQuestion.TOOL_NAME);
+        // 助理对话专用的工具不交给子 Agent（dev-board#2588）
+        allowed.removeAll(com.checkba.service.assistant.AssistantChatPolicy.ONLY_TOOLS);
         return allowed;
     }
 

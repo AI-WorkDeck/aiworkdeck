@@ -464,6 +464,7 @@ public class FileTools implements AgentToolComponent {
         int found = 0;
         for (com.checkba.model.entity.Project p : projectService.getUserProjects(userId)) {
             if (found >= 50) break;
+            if (!com.checkba.service.ai.context.ProjectContextHolder.mayReadProject(p.getId())) continue;
             java.util.Set<Long> aiAssistant =
                     com.checkba.service.AiAssistantFiles.subtreeIds(p.getId(), projectFileRepository);
             for (ProjectFile f : projectFileRepository

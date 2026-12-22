@@ -85,6 +85,13 @@ const NAMES = {
   deadline_compute: { zh: '计算法定期限', en: 'Compute deadline' },
   task_update: { zh: '修改日程任务', en: 'Update task' },
   create_assignment: { zh: '设置交办', en: 'Set up standing instruction' },
+  // 助理对话（dev-board#2588）
+  list_matters: { zh: '查看负责的案件', en: 'List matters' },
+  list_matter_files: { zh: '查看案件文件', en: 'List matter files' },
+  read_matter_file: { zh: '读取案件文件', en: 'Read matter file' },
+  list_matter_tasks: { zh: '查看案件日程', en: 'View matter schedule' },
+  assistant_remember: { zh: '记一条', en: 'Remember' },
+  assistant_forget: { zh: '忘掉一条', en: 'Forget' },
   // 网络
   search_web: { zh: '网络搜索', en: 'Web search' },
   browse_url: { zh: '浏览网页', en: 'Browse page' },

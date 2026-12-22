@@ -332,6 +332,13 @@ public class AssistantService {
         return memories.save(m);
     }
 
+    /** 对话里记一条（dev-board#2588 S2）：已有一字不差的同一条就返回它，不重复写。 */
+    public UserAssistantMemory remember(Long userId, Long assistantId, String text, String conversationId) {
+        String clean = cleanMemory(text);
+        return locked(userId, () -> memories(assistantId).stream().filter(m -> clean.equals(m.getText())).findFirst()
+                .orElseGet(() -> addMemory(userId, assistantId, clean, conversationId)));
+    }
+
     public UserAssistantMemory updateMemory(Long userId, Long assistantId, Long memoryId, String text) {
         String clean = cleanMemory(text);
         return locked(userId, () -> {

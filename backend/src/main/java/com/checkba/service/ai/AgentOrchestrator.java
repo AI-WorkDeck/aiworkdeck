@@ -509,7 +509,7 @@ public class AgentOrchestrator {
                 documentEdited = true;
                 documentEdits.incrementAndGet();
             }
-            if (success && ("save_memory".equals(toolName) || "memory_write".equals(toolName)
+            if (success && ("save_memory".equals(toolName) || "assistant_remember".equals(toolName) || "memory_write".equals(toolName)
                     || "update_project_info".equals(toolName))) {
                 memorySaved = true;
             }
@@ -651,6 +651,10 @@ public class AgentOrchestrator {
         java.util.Set<String> unusableTools = java.util.Set.of();
         /** 交办的后台运行（会话范围 assignment，dev-board#2509）：不起标题、不归类、不写记忆、不自进化。 */
         boolean assignmentRun;
+        /** 助理自己的对话（dev-board#2588，{@code AssistantMatterTools.offeredIn}）：补上看案件 / 记一条的工具，不归类、不写项目记忆、不自进化。 */
+        boolean assistantChat;
+        /** 助理对话是哪个助理的；不是助理对话为 null。 */
+        Long assistantId;
         /** 本轮下发了交办工具（{@code AssignmentTools.offeredIn}，复审 M1 的同一个判定）。 */
         boolean assignmentOffered;
         /** 交办运行到了单次花费上限（第一级花费闸）：不再读文件，用已读到的写完。 */
@@ -2319,7 +2323,7 @@ public class AgentOrchestrator {
             return null;
         }
         guard.rememberNudged = true;
-        return "[系统提醒] 用户要求记住内容，但本轮尚未调用 save_memory；请先调用保存，再回答";
+        return "[系统提醒] 用户要求记住内容，但本轮尚未调用 " + (guard.assistantChat ? "assistant_remember" : "save_memory") + "；请先调用保存，再回答";
     }
 
     /** 写后核对的只读桥调用：用户没在等它，编辑器不在时最多等 {@link PostWriteCheck#READ_TIMEOUT_SECONDS} 秒。 */
@@ -2357,7 +2361,9 @@ public class AgentOrchestrator {
     }
 
     /** ASK 只放内置只读集，外加插件声明的 read 工具（manifest tools[].access=read，规范 v2.13 §20）。 */
-    private boolean askAllows(String toolName) {
+    private boolean askAllows(RunGuard guard, String toolName) {
+        if (guard != null && guard.assistantChat
+                && com.checkba.service.assistant.AssistantChatPolicy.READ_TOOLS.contains(toolName)) return true;
         return ASK_READ_TOOLS.contains(toolName) || toolRegistry.declaredReadToolNames().contains(toolName);
     }
 
@@ -2478,7 +2484,7 @@ public class AgentOrchestrator {
         int readSnapshot = guard != null && guard.assignmentRun && "extract_file_text".equals(toolName)
                 ? FileReadLedger.stateOf(conversationId, assignmentReadFileId(argsJson)) : 0;
         ToolRegistry.ToolResult result;
-        if (guard != null && ("extract_file_text".equals(toolName) || "read_document".equals(toolName)
+        if (guard != null && ("extract_file_text".equals(toolName) || "read_matter_file".equals(toolName) || "read_document".equals(toolName)
                 || "list_attached_files".equals(toolName))) {
             // Preserve the started read, even when no result has returned at cancellation/timeout.
             guard.pendingAttachmentRead = "<process name=\"" + toolName + "\"><tool_code>" + toolName
@@ -3119,6 +3125,14 @@ public class AgentOrchestrator {
         this.assignmentSpendGuard = guard;
     }
 
+    /** 助理对话的判定与专用工具（dev-board#2588）；没有时（测试、服务器部署）没有助理对话。 */
+    private volatile com.checkba.service.ai.tools.AssistantMatterTools assistantMatterTools;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setAssistantMatterTools(com.checkba.service.ai.tools.AssistantMatterTools tools) {
+        this.assistantMatterTools = tools;
+    }
+
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setAssignmentTools(com.checkba.service.ai.tools.AssignmentTools assignmentTools) {
         this.assignmentTools = assignmentTools;
@@ -3639,6 +3653,17 @@ public class AgentOrchestrator {
             // 交办运行先认出来（复审 6）：后面任何一步抛的失败（含取模型时的账户 / 余额失败）都要记下原因
             guard.assignmentRun = ConversationIssuanceService.ASSIGNMENT_SCOPE.equals(
                     messageService.conversationScopeOf(conversationId));
+            var assistantTools = this.assistantMatterTools;
+            var assistant = guard.assignmentRun || assistantTools == null ? null
+                    : assistantTools.offeredIn(request.getProjectId(), userId, conversationId);
+            guard.assistantChat = assistant != null;
+            guard.assistantId = assistant == null ? null : assistant.getId();
+            if (guard.assistantChat) {
+                // 助理对话没有编辑器：桌面上此刻开着的可能是任何案件的文档，doc_* 会改到它或读到负责范围以外的正文。
+                // 按「无编辑器」档下发、分发与拼提示（子 Agent 一样），也不带活跃文档
+                if (clientCapabilities != null) clientCapabilities.record(conversationId, "none");
+                request.setActiveContext(null);
+            }
             // 交办运行的正文直接存成 Word：不要求第一行写覆盖句（重写一轮只会让正文出现两遍，走查 B1）；「共 N 份」的核对照旧
             if (guard.assignmentRun) {
                 guard.fileCoverage.exemptFirstLine();
@@ -3763,7 +3788,7 @@ public class AgentOrchestrator {
             if (firstTurn && !guard.assignmentRun) { // Only the user message we just saved
                 submitConversationTitle(conversationId, request.getMessage(), effectiveModelId);
             }
-            if (firstTurn && !guard.assignmentRun) {
+            if (firstTurn && !guard.assignmentRun && !guard.assistantChat) {
                 matterClassifierService.classifyAsync(conversationId, request.getMessage(),
                         skillRouter.activeSkill(guard.runId).isPresent(), effectiveModelId);
             }
@@ -3887,13 +3912,19 @@ public class AgentOrchestrator {
                 hidden.add(com.checkba.service.ai.tools.AssignmentTools.TOOL);
                 guard.unusableTools = hidden;
             }
+            if (guard.assistantChat) {
+                java.util.Set<String> hidden = new java.util.HashSet<>(guard.unusableTools);
+                hidden.addAll(com.checkba.service.assistant.AssistantChatPolicy.HIDDEN_TOOLS);
+                guard.unusableTools = hidden;
+            }
             guard.assignmentOffered = !guard.assignmentRun && assignmentTools != null
                     && !guard.unusableTools.contains(com.checkba.service.ai.tools.AssignmentTools.TOOL)
                     && toolRegistry.hasTool(com.checkba.service.ai.tools.AssignmentTools.TOOL);
             // 交办提示（走查 W1）：只在普通 AGENT 模式、交办工具在场、律师自己打的短句像交办时，第一轮贴一条只给模型看的提示
             if (guard.assignmentOffered && agentMode == AgentMode.AGENT
                     && com.checkba.service.assignment.StandingRequest.matchesTypedMessage(request.getMessage())) {
-                guard.standingNote = dev.langchain4j.data.message.UserMessage.from(standingRequestNote());
+                guard.standingNote = dev.langchain4j.data.message.UserMessage.from(standingRequestNote()
+                        + (guard.assistantChat ? assistantStandingRequestNote() : ""));
                 messages.add(guard.standingNote);
             }
             if (!guard.unusableTools.isEmpty()) {
@@ -4367,7 +4398,7 @@ public class AgentOrchestrator {
                     boolean replyTagCall = AgentTagProtocol.TAGS.contains(req.name()) && !toolRegistry.hasTool(req.name());
                     // 把交办当偏好存记忆（走查 W1）：这一步不是律师要的操作，不进过程卡与历史，只把那句话回喂模型；
                     // 交办确认卡（dev-board#2509 Round-2 P1）：提案尚未执行，不冒出「已执行 1 项操作 >」过程条
-                    String confirmRefusal = confirmationRefusal(req.name(), req.arguments(), projectId);
+                    String confirmRefusal = confirmationRefusal(req.name(), req.arguments(), projectId, userId);
                     boolean assignmentProposalGate = com.checkba.service.assignment.AssignmentConfirmation.TOOL.equals(req.name())
                             && toolRegistry.requiresConfirmation(req.name())
                             && agentMode != AgentMode.ASK
@@ -4387,7 +4418,7 @@ public class AgentOrchestrator {
                     if (replyTagCall) {
                         result = replyTagCallCorrection(req.name());
                         success = false;
-                    } else if (agentMode == AgentMode.ASK && !askAllows(req.name())) {
+                    } else if (agentMode == AgentMode.ASK && !askAllows(guard, req.name())) {
                         result = askModeRefusal(guard != null && guard.assignmentRun);
                         success = false;
                     } else if (agentMode == AgentMode.PLAN && !toolRegistry.isReadOnlyTool(req.name())) {
@@ -4611,7 +4642,7 @@ public class AgentOrchestrator {
                     if (call.parseError() != null) {
                         result = call.parseError();
                         xmlToolSuccess = false;
-                    } else if (agentMode == AgentMode.ASK && !askAllows(call.toolName())) {
+                    } else if (agentMode == AgentMode.ASK && !askAllows(guard, call.toolName())) {
                         result = askModeRefusal(guard != null && guard.assignmentRun);
                         xmlToolSuccess = false;
                     } else if (agentMode == AgentMode.PLAN && !toolRegistry.isReadOnlyTool(call.toolName())) {
@@ -4620,8 +4651,8 @@ public class AgentOrchestrator {
                     } else if (noEditTurn(guard) && changesExistingFile(call.toolName(), call.argsJson())) {
                         result = NO_EDIT_TOOL_REFUSAL;
                         xmlToolSuccess = false;
-                    } else if (confirmationRefusal(call.toolName(), call.argsJson(), projectId) != null) {
-                        result = confirmationRefusal(call.toolName(), call.argsJson(), projectId);
+                    } else if (confirmationRefusal(call.toolName(), call.argsJson(), projectId, userId) != null) {
+                        result = confirmationRefusal(call.toolName(), call.argsJson(), projectId, userId);
                         xmlToolSuccess = false;
                     } else if ((xmlConfirmGate = confirmationGate(guard, call.toolName(), call.argsJson(), projectId, userId)) != null) {
                         result = askUserProcessNote();
@@ -5209,7 +5240,8 @@ public class AgentOrchestrator {
             // 触发记忆写入管线（异步：对话摘要 / 项目记忆 / MemCell 原子记忆提取）
             // 交办的后台运行不写项目/用户记忆（dev-board#2509）
             String memoryTurnTag = PlatformTurnScope.current();
-            if (guard == null || !guard.assignmentRun) try {
+            // 助理对话也不写：那会记进它的空壳项目（dev-board#2588）
+            if (guard == null || (!guard.assignmentRun && !guard.assistantChat)) try {
                 // Q24：摘要在后台跑完之前，这一轮的费用查询回 pending，页脚不先给一个偏少的数
                 PlatformTurnScope.beginWork(memoryTurnTag);
                 memoryPipelineService.onConversationTurnCompleted(
@@ -5487,6 +5519,13 @@ public class AgentOrchestrator {
                     .filter(s -> !guard.unusableTools.contains(s.name()))
                     .toList();
         }
+        if (guard != null && guard.assistantChat) {
+            // 助理对话专用的工具规格平时不下发（offerToModel=false），在这里补上
+            registered = new java.util.ArrayList<>(registered);
+            for (String name : new java.util.TreeSet<>(com.checkba.service.assistant.AssistantChatPolicy.ONLY_TOOLS)) {
+                toolRegistry.resolve(name, conversationId).map(ToolRegistry.RegisteredTool::spec).ifPresent(registered::add);
+            }
+        }
         // list_tools 要列的是「本轮本来能用、只是没下发」的工具，所以记的是收窄之前的候选集。
         if (guard != null) {
             guard.roundCandidates = registered;
@@ -5498,7 +5537,7 @@ public class AgentOrchestrator {
         if (agentMode == AgentMode.ASK) {
             Set<String> declaredRead = toolRegistry.declaredReadToolNames();
             visible = chatModelFactory.usesProviderCatalog() && !chatModelFactory.effectiveModelSupportsTools(modelId)
-                    ? List.of() : registered.stream().filter(s -> ASK_READ_TOOLS.contains(s.name()) || declaredRead.contains(s.name())).toList();
+                    ? List.of() : registered.stream().filter(s -> askAllows(guard, s.name()) || declaredRead.contains(s.name())).toList();
             log.info("Ask mode: generating with {} read-only tools", visible.size());
         } else {
             List<ToolSpecification> afterSkill = skillRouter.visibleTools(guard.runId, registered);
@@ -5520,6 +5559,7 @@ public class AgentOrchestrator {
                 boolean keep = ALWAYS_MEMORY_TOOLS.contains(name)
                         || ALWAYS_VAULT_TOOLS.contains(name)
                         || "extract_file_text".equals(name)
+                        || (guard.assistantChat && com.checkba.service.assistant.AssistantChatPolicy.ONLY_TOOLS.contains(name))
                         || ("list_attached_files".equals(name) && guard.hasAttachments)
                         || ("doc_restore_checkpoint".equals(name) && restoreCheckpointOffered(guard, conversationId))
                         || (MEMORY_TOOLS.contains(name) && (narrowedBySkill || offeredBefore.contains(name)));
@@ -6528,7 +6568,7 @@ public class AgentOrchestrator {
             Long userId) {
         com.checkba.service.ai.harness.HarnessEvolutionService evoSvc = this.harnessEvolutionService;
         // 交办的后台运行不沉淀记忆、不注册技能（dev-board#2509）
-        if (evoSvc == null || guard == null || guard.assignmentRun) {
+        if (evoSvc == null || guard == null || guard.assignmentRun || guard.assistantChat) {
             return;
         }
         try {
@@ -7524,13 +7564,17 @@ public class AgentOrchestrator {
         Long project;
         try { project = projectId == null ? null : Long.valueOf(projectId.strip()); }
         catch (NumberFormatException notNumeric) { project = null; }
-        final Long confirmProject = project;
+        // 交办落在哪个案件（dev-board#2588）：助理对话里是 matterId 那个，日程也按它查
+        com.checkba.service.assistant.AssignmentTargets.Target target = assignment ? assignmentTarget(argsJson, project, userId) : null;
+        final Long confirmProject = target != null ? target.projectId() : project;
         AskUserQuestion question = assignment
                 ? com.checkba.service.assignment.AssignmentConfirmation.question(argsJson, AskUserQuestion.newId(),
                         assignmentCost == null ? "$5.00" : assignmentCost.defaultCapLabel(),
                         taskId -> assignmentProjectTasks == null || confirmProject == null ? null
                                 : assignmentProjectTasks.findById(taskId)
-                                        .filter(t -> confirmProject.equals(t.getProjectId())).orElse(null))
+                                        .filter(t -> confirmProject.equals(t.getProjectId())).orElse(null),
+                        java.time.LocalDate.now(), target == null ? null : target.assistantName(),
+                        target == null ? null : target.matterName())
                 : DestructiveConfirmation.question(name, argsJson, AskUserQuestion.newId(), toolName,
                 fileId -> projectFileService == null || confirmProject == null ? null
                         : projectFileService.findFile(fileId)
@@ -7557,13 +7601,32 @@ public class AgentOrchestrator {
         return problem == null ? null : "Error: " + problem + LangText.of(" 交办没有建立。", " Nothing was set up.");
     }
 
+    private com.checkba.service.assistant.AssignmentTargets.Target assignmentTarget(String argsJson, Long project, Long userId) {
+        com.checkba.service.ai.tools.AssignmentTools tools = this.assignmentTools;
+        return tools == null ? null : tools.target(argsJson, project, userId);
+    }
+
+    /** 助理对话里跟在 {@link #standingRequestNote} 后面的一句：先定是哪个案件。 */
+    static String assistantStandingRequestNote() {
+        return LangText.of(
+                "这里是助理对话：先确定是哪个案件，填进 matterId——你只负责一个案件就直接用它，有多个而律师没说清就先用 ask_user 问是哪个案件；"
+                        + "案件已有的日期用 list_matter_tasks 查，不用 task_list。要记住的偏好用 assistant_remember，不用 save_memory。",
+                " This is an assistant chat: first settle which matter it is for and put it in matterId - if you look after exactly one matter, use it; "
+                        + "if there are several and the lawyer did not say which, ask with ask_user first. Look up existing matter dates with list_matter_tasks, "
+                        + "not task_list. Save a preference with assistant_remember, not save_memory.");
+    }
+
     /** 带项目上下文的闸前校验：解析同项目 sourceTaskId 并核对目标日期不为空且不早于今天，杜绝残缺或必败确认卡。 */
-    private String confirmationRefusal(String toolName, String argsJson, String projectId) {
+    private String confirmationRefusal(String toolName, String argsJson, String projectId, Long userId) {
         if (!com.checkba.service.assignment.AssignmentConfirmation.TOOL.equals(toolName)) return null;
         Long project;
         try { project = projectId == null ? null : Long.valueOf(projectId.strip()); }
         catch (NumberFormatException notNumeric) { project = null; }
-        final Long confirmProject = project;
+        com.checkba.service.assistant.AssignmentTargets.Target target = assignmentTarget(argsJson, project, userId);
+        if (target != null && target.problem() != null) {
+            return "Error: " + target.problem() + LangText.of(" 交办没有建立。", " Nothing was set up.");
+        }
+        final Long confirmProject = target != null ? target.projectId() : project;
         java.util.function.Function<Long, com.checkba.model.entity.ProjectTask> lookup =
                 taskId -> assignmentProjectTasks == null || confirmProject == null ? null
                         : assignmentProjectTasks.findById(taskId)

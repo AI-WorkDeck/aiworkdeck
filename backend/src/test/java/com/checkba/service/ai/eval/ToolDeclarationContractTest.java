@@ -147,11 +147,13 @@ class ToolDeclarationContractTest {
      *
      * <p>tool-system-v2 V3 已删除全部 22 个长期隐藏工具（delete_file、read_document、
      * search_knowledge_base、pptx_open_file 等）；V9 又删掉了 V4/V5 合并留下的全部兼容壳
-     * （旧名见 {@link ToolShimContractTest#V4_REMOVED}），名单现为空。任何新增的 offerToModel = false
+     * （旧名见 {@link ToolShimContractTest#V4_REMOVED}），名单现只有助理对话专用的六个。任何新增的 offerToModel = false
      * 都要回来改这份清单并说明理由。已删除的名字由 {@code permanentlyHiddenToolsAreStillRegistered}
      * 旁的 {@code deletedHiddenToolsAreGone} 钉住「不再注册」。
      */
-    private static final Set<String> EXPECTED_NOT_OFFERED = new TreeSet<>();
+    private static final Set<String> EXPECTED_NOT_OFFERED =
+            // 助理对话专用（dev-board#2588）：平时不下发，编排器只在助理对话里补上
+            new TreeSet<>(com.checkba.service.assistant.AssistantChatPolicy.ONLY_TOOLS);
 
     /** V3 删除的 22 个长期隐藏工具（docs/plans/tool-system-v2-inventory.csv 里 verdict=deprecate 的行）。 */
     private static final Set<String> DELETED_IN_V3 = new TreeSet<>(Set.of(

@@ -59,10 +59,14 @@ public class AssignmentMessageCenterSource implements MessageCenterSource {
         List<Entry> rows = new ArrayList<>();
         Map<Long, Boolean> access = new HashMap<>();
         Map<Long, AssistantAssignment> owners = new HashMap<>();
+        Map<Long, String> assistants = new HashMap<>();
         for (AssistantAssignmentRun r : runs.findByUserIdAndStatusInOrderByFinishedAtDesc(userId, AssignmentService.TERMINAL)) {
             if (!access.computeIfAbsent(r.getProjectId(), p -> service.canUse(p, userId))) continue;
             AssistantAssignment a = owners.computeIfAbsent(r.getAssignmentId(), id -> assignments.findById(id).orElse(null));
-            rows.add(entry(r, a));
+            // 没有归属的也只查一次：computeIfAbsent 不缓存 null，用空串占位
+            String assistant = a == null ? "" : assistants.computeIfAbsent(a.getId(),
+                    id -> java.util.Objects.requireNonNullElse(service.assistantNameOf(a), ""));
+            rows.add(entry(r, a, assistant));
         }
         long unread = rows.stream().filter(e -> !e.read()).count();
         long pending = rows.stream().filter(e -> "pending".equals(e.actionState())).count();
@@ -82,7 +86,7 @@ public class AssignmentMessageCenterSource implements MessageCenterSource {
         return target(r);
     }
 
-    private Entry entry(AssistantAssignmentRun r, AssistantAssignment a) {
+    private Entry entry(AssistantAssignmentRun r, AssistantAssignment a, String assistant) {
         String projectName = projects.findById(r.getProjectId()).map(Project::getName).orElse("");
         // 条目标题用这次运行自己的标题（如「被告答辩状摘要与风险清单」），没有才退回交办的标题；
         // 交办的标题另放在 target.assignmentTitle，前端拼「来自 交办 · …」
@@ -95,7 +99,7 @@ public class AssignmentMessageCenterSource implements MessageCenterSource {
         String kind = AssistantAssignmentRun.FAILED.equals(r.getStatus()) ? KIND_FAILED : KIND_REPORT;
         return new Entry(String.valueOf(r.getId()), ID, AssignmentTexts.sourceName(), kind,
                 title, service.entryBody(r), r.getProjectId(), "local-project:" + r.getProjectId(), projectName,
-                created, instant(r.getReadAt()), actionState(r.getDecision()), target(r, a));
+                created, instant(r.getReadAt()), actionState(r.getDecision()), target(r, a, assistant));
     }
 
     static String actionState(String decision) {
@@ -112,7 +116,7 @@ public class AssignmentMessageCenterSource implements MessageCenterSource {
         return t;
     }
 
-    private static Map<String, Object> target(AssistantAssignmentRun r, AssistantAssignment a) {
+    private static Map<String, Object> target(AssistantAssignmentRun r, AssistantAssignment a, String assistant) {
         Map<String, Object> t = target(r);
         String label = AssignmentService.triggerLabel(r, a);
         if (label != null && !label.isBlank()) t.put(TRIGGER_LABEL, label);
@@ -121,9 +125,12 @@ public class AssignmentMessageCenterSource implements MessageCenterSource {
         if (a != null && a.getTitle() != null && !a.getTitle().isBlank()) {
             t.put(ASSIGNMENT_TITLE, a.getTitle().replaceAll("[\\r\\n]+", " ").strip());
         }
+        if (!assistant.isBlank()) t.put(ASSISTANT_NAME, assistant);
         return t;
     }
 
+    /** 交办归属的助理（dev-board#2588），在 target 内。 */
+    public static final String ASSISTANT_NAME = "assistantName";
     /** 条目载荷里交办标题的字段（target 内）：消息中心的目标白名单已放行。 */
     public static final String ASSIGNMENT_TITLE = "assignmentTitle";
     /** 触发说明（「鉴定申请书.docx 等 3 个文件」「每天 09:00」），在 target 内。 */

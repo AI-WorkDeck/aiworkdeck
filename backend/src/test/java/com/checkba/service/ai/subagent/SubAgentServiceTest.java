@@ -422,6 +422,20 @@ class SubAgentServiceTest {
     }
 
     @Test
+    @DisplayName("助理对话专用的工具不进子 Agent，点名要也不给（dev-board#2588）")
+    void assistantChatToolsAreNotForSubAgents() {
+        when(model.generate(anyList(), anyList())).thenReturn(
+                toolCallTurn("read_matter_file", "{\"matterId\":1,\"fileId\":2}"),
+                textTurn("最终结果"));
+
+        SubAgentResult result = newService().dispatch("任务", "结果", List.of("read_matter_file", "search_web"), PARENT_CTX);
+
+        assertTrue(result.success());
+        verify(registry, never()).execute(eq("read_matter_file"), any(), any());
+        assertTrue(result.toolsUsed().isEmpty());
+    }
+
+    @Test
     @DisplayName("需要用户确认的工具在子 Agent 里不可用：子 Agent 出不了确认卡，交回主 Agent 走确认闸")
     void confirmationGatedToolRefusedInsideSubAgent() {
         when(registry.requiresConfirmation("calendar_wipe")).thenReturn(true);

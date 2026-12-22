@@ -2258,6 +2258,14 @@ mvn -B -o test -Dtest='Assignment*Test,OrchestratorAssignmentRunnerTest,Destruct
 - `user_assistant` 已有的行只用 `UserAssistantRepository` 的定点更新改，不要整行 `save`：open-in-view 下锁内重读到的仍是请求开头载入的旧实体。自有工作区被删时，`ensureDefault` / 列表 / 详情会在用户锁里重建一个（`withHome`）。
 - 汇总：待决定 / 在跑一条 group by（`countByAssistantAndProject`），本月花费走 `AssignmentCost.monthSpentByAssistant`（与逐件 `monthSpent` 同一段代码，运行一次查出；含已删除交办的花费）。
 - `AssignmentService` ⇄ `AssistantService` 互相依赖：前者用 `@Lazy` setter 注入，改成构造器注入会让容器起不来。
+- **进对话（S2）**：判定只有一处——`service/assistant/AssistantChatPolicy`（项目是 ASSISTANT 工作区且助理是本人的）；桌面端 / 非交办作用域这层在 `AssistantMatterTools.offeredIn`，编排器 `RunGuard.assistantChat / assistantId` 与 `ContextAssemblerService` 都用它。助理对话照常起标题；不归类、不跑记忆管线、不自进化。
+- **没有编辑器**：编排器认出助理对话后把会话能力记成 `none` 并丢掉活跃文档——桌面上此刻开着的可能是任何案件的文档，doc_* 会改到它或读到范围外的正文。写新文件只有 `write_docx` / `write_file`（落在隐藏工作区）。
+- **提示位置**（`AssistantPrompt`）：设定与固定规则在稳定段、紧接模式约束；「你记住的事」（新的在前，≤200 条 / 8000 字）与「你负责的案件」（≤60 个）在易变段。交办运行经 `run → assignment → assistant` 带设定与记忆，不列别的案件名（对方文件在场）。用户写的文本一律清洗（控制字符、尖括号）、设定逐行加 `> `，规则写在它们后面。助理对话不注入工作区的项目记忆，`Current Project ID` 写 none。
+- **专用工具**（`AssistantMatterTools`）：list_matters、list_matter_files、read_matter_file、list_matter_tasks（只读，ASK / PLAN 也有）、assistant_remember、assistant_forget。全部 `offerToModel=false`，由编排器在助理对话里补规格；子 Agent（`resolveScope`）、网页（`DENIED_TOOLS`）、MCP 都没有。每次执行重判 `AssistantService.covers`。`read_matter_file` 直接调 `FileTools.extract_file_text`，不切换上下文项目，没有要还原的东西。
+- **边界在 `ToolRegistry.doExecute`**（主 Agent、XML、子 Agent 都过）：`HIDDEN_TOOLS`（task_create / task_update / task_list、save_memory / query_memory / update_project_info）在助理工作区里拒绝；`ProjectContextHolder.setReadableProjects` 把跨项目只读（`ToolFileGuard.rejectIfCannotRead`、`search_project_files scope=all`）收到负责范围内。新增跨项目读的工具必须走这两处之一。
+- **create_assignment 的 matterId**：`AssignmentTargets.resolve` 是唯一判定（闸前校验、确认卡、工具执行、`/confirm-card`）。助理对话必填且须在负责范围内，交办落在那个案件、归这个助理；案件对话不填，填了别的案件会拒绝。确认卡多两行「交给」「案件」。
+- 负责范围收窄后已有交办照常运行、仍归原助理，引擎只记一行日志。`DELETE /api/projects/{id}` 拒绝助理工作区。
+- 测试：`AssistantMatterToolsTest`（真库 + 真注册表）、`AssistantContextAssemblyTest`、`eval/AssistantToolOfferingTest`（钉住首轮下发清单）。
 - `Project.ASSISTANT` 工作区（每个助理一个，只放它的对话）：判断「是不是正式项目」一律用 `Project.isHiddenWorkspace()`（LOOSE_FILES / SCRATCH / ASSISTANT）。排除处：项目列表（`ProjectService.getUserProjects`、`LocalCoreStore.projectCards` 的 SQL）、建项目与 promote、随手转存与手机对话拷贝的目标、交办工具、`ProjectTaskService.isScratchProject`（写入类工具须另行点名项目）、律所计费 / 客户 / 冲突 / 看板、团队待分派数。**与 SCRATCH 不同**：手机目录、云备份、助手摘要、账户目录、`DesktopRefHandler` 也排除它（SCRATCH 在那几处是要同步的）。新增遍历项目的代码时两种都要想到。
 
 ## CourtListener 美国判例连接器（dev-board#2564）

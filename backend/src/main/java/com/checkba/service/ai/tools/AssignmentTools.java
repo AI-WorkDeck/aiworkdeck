@@ -15,6 +15,7 @@ import com.checkba.service.assignment.AssignmentConfirmation;
 import com.checkba.service.assignment.AssignmentDraft;
 import com.checkba.service.assignment.AssignmentService;
 import com.checkba.service.assignment.AssignmentTexts;
+import com.checkba.service.assistant.AssignmentTargets;
 import dev.langchain4j.agent.tool.P;
 import dev.langchain4j.agent.tool.Tool;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -58,6 +59,19 @@ public class AssignmentTools implements AgentToolComponent {
         this.capabilities = capabilities;
     }
 
+    /** 交办落在哪个案件、归哪个助理（dev-board#2588）；手工装配的测试里为 null，行为与没有助理时一样。 */
+    private AssignmentTargets targets;
+
+    @Autowired(required = false)
+    public void setTargets(AssignmentTargets targets) {
+        this.targets = targets;
+    }
+
+    /** 这份参数在这次对话里要建到哪儿；没有接上时为 null（建在当前项目）。 */
+    public AssignmentTargets.Target target(String argsJson, Long projectId, Long userId) {
+        return targets == null || !localMode || projectId == null || userId == null ? null : targets.resolve(argsJson, projectId, userId);
+    }
+
     @Override
     public boolean isAvailable() {
         return localMode;
@@ -84,7 +98,9 @@ public class AssignmentTools implements AgentToolComponent {
         }
         if (projects != null) {
             Project p = projects.findById(projectId).orElse(null);
-            if (p == null || p.isHiddenWorkspace()) {
+            // 助理对话里可以设：建到哪个案件由 matterId 定（target）
+            boolean assistantChat = p != null && targets != null && targets.assistantChat(projectId, userId);
+            if (p == null || (p.isHiddenWorkspace() && !assistantChat)) {
                 return LangText.of("交办只能设在正式项目里，这里设不了。先把材料放进一个项目，再在项目对话里设置。",
                         "Standing instructions can only be set in a project. Put the material in a project and set it up from that project's chat.");
             }
@@ -132,6 +148,7 @@ public class AssignmentTools implements AgentToolComponent {
             @P(value = "DATE_APPROACHING 目标名称（如“开庭”）", required = false) String targetLabel,
             @P(value = "DATE_APPROACHING 关联已有日程的 task_list ID", required = false) Long sourceTaskId,
             @P(value = "NEW_DRAFT（默认）或 PROPOSE_REVISION（待审修订建议）", required = false) String outputMode,
+            @P(value = "只在助理对话里填（必填）：案件 ID；案件对话里不填", required = false) Long matterId,
             Long projectId,
             String conversationId,
             Long userId) {
@@ -154,22 +171,37 @@ public class AssignmentTools implements AgentToolComponent {
         } catch (IllegalArgumentException e) {
             return "Error: " + e.getMessage() + LangText.of(" 交办没有建立。", " Nothing was set up.");
         }
+        AssignmentTargets.Target target = target(approved, projectId, userId);
+        if (target != null && target.problem() != null) {
+            return "Error: " + target.problem() + LangText.of(" 交办没有建立。", " Nothing was set up.");
+        }
+        Long matter = target == null ? projectId : target.projectId();
         AssistantAssignment created;
         try {
-            created = assignments.create(draft, projectId, userId, conversationId,
-                    ToolContextHolder.currentModelId(), LangText.localeCode());
+            created = target != null && target.fromAssistant()
+                    ? assignments.create(draft, matter, userId, conversationId,
+                            ToolContextHolder.currentModelId(), LangText.localeCode(), target.assistantId())
+                    : assignments.create(draft, matter, userId, conversationId,
+                            ToolContextHolder.currentModelId(), LangText.localeCode());
         } catch (IllegalArgumentException e) {
             return "Error: " + e.getMessage() + LangText.of(" 交办没有建立。", " Nothing was set up.");
         }
         if (sse != null && conversationId != null) {
             sse.send(conversationId, "client_action",
-                    "{\"action\":\"assignment_changed\",\"projectId\":" + projectId + "}");
+                    "{\"action\":\"assignment_changed\",\"projectId\":" + matter + "}");
         }
-        return confirmationReply(created);
+        return confirmationReply(created, target);
     }
 
     /** 确认后直出给用户的确定性回复（零模型调用路径与工具回执共用）。 */
     public static String confirmationSentence(AssistantAssignment created) {
+        return confirmationSentence(created, null);
+    }
+
+    /** 同上；助理对话里建的写明是哪个案件（那里没有「本项目」）。 */
+    public static String confirmationSentence(AssistantAssignment created, AssignmentTargets.Target target) {
+        String matter = target == null || !target.fromAssistant() || target.matterName() == null ? null
+                : target.matterName().replaceAll(QUOTES, "").replaceAll("\\s+", " ").strip();
         // 交给用户 / 模型照抄的这句话里不放任何引号（dev-board#2509 F）
         String what = created.getInstruction() == null ? "" : created.getInstruction().strip()
                 .replaceAll(QUOTES, "")
@@ -187,6 +219,14 @@ public class AssignmentTools implements AgentToolComponent {
         String sentenceEn = "Standing instruction set: " + whenEn + "I will " + what + outEn
                 + "and let you know in the message center at the top right. "
                 + "You can pause, edit or delete it in the standing instructions list above.";
+        if (matter != null) {
+            sentenceZh = "交办已设好，案件：" + matter + "。" + (newFile ? "以后每有新文件进入这个案件，" : whenZh) + "我" + what + outZh
+                    + "并在右上角消息中心提醒你。可在这个助理的交办里暂停、修改或删除。";
+            sentenceEn = "Standing instruction set for " + matter + ": "
+                    + (newFile ? "from now on, whenever a new file arrives in this matter, " : whenEn) + "I will " + what + outEn
+                    + "and let you know in the message center at the top right. "
+                    + "You can pause, edit or delete it in this assistant's standing instructions.";
+        }
         return LangText.of(sentenceZh, sentenceEn);
     }
 
@@ -200,7 +240,11 @@ public class AssignmentTools implements AgentToolComponent {
      * 不让模型自由发挥成「系统会自动生成」「这条规则」之类。
      */
     static String confirmationReply(AssistantAssignment created) {
-        String sentence = confirmationSentence(created);
+        return confirmationReply(created, null);
+    }
+
+    static String confirmationReply(AssistantAssignment created, AssignmentTargets.Target target) {
+        String sentence = confirmationSentence(created, target);
         return LangText.of(
                 "回复用户时只说下面这句话，一字不改，不要增减内容，不要说「系统」「规则」或「机器人」：\n" + sentence,
                 "Reply to the user with exactly the sentence below, unchanged, adding nothing; never say \"system\", \"rule\" or \"bot\":\n"

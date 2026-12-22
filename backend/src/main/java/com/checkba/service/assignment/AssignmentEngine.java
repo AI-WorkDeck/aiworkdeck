@@ -873,6 +873,11 @@ public class AssignmentEngine {
                 fail(r, AssignmentTexts.NO_ACCESS, null, now, AssignmentTexts.NO_ACCESS);
                 return false;
             }
+            // 负责范围收窄后这件交办仍归原助理：照常运行、归属不变（律师设的交办不因此停掉或换人），记一行日志
+            if (!service.coveredByItsAssistant(a)) {
+                log.info("[Assignment] {} runs under assistant {} although project {} is no longer in its scope",
+                        a.getId(), a.getAssistantId(), a.getProjectId());
+            }
             // 上限闸（复审 4）：null = 可以跑；CAP = 到了上限；COST_UNKNOWN = 花费算不出，不能确认没超
             String block = cost.capBlock(a, now);
             if (block != null) {

@@ -120,7 +120,10 @@ public final class WebClientToolSurface {
             // 团队知识库（A3）：vault 是桌面本机文件夹，网页没有
             "vault_search", "vault_read",
             // 交办（dev-board#2509）：后台引擎只在桌面端跑
-            "create_assignment");
+            "create_assignment",
+            // 助理（dev-board#2588）：只在桌面端的助理对话里有
+            "list_matters", "list_matter_files", "read_matter_file", "list_matter_tasks",
+            "assistant_remember", "assistant_forget");
 
     /**
      * 整族拒绝的前缀：Office 任务窗格（office_*）、参考来源（ref_*，只为任务窗格服务）、

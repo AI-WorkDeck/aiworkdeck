@@ -163,6 +163,12 @@ public class ToolRegistry {
             Map.entry("list_project_folders", "List folders"),
             Map.entry("task_create", "Create task"),
             Map.entry("create_assignment", "Set up standing instruction"),
+            Map.entry("list_matters", "List matters"),
+            Map.entry("list_matter_files", "List matter files"),
+            Map.entry("read_matter_file", "Read matter file"),
+            Map.entry("list_matter_tasks", "View matter schedule"),
+            Map.entry("assistant_remember", "Remember"),
+            Map.entry("assistant_forget", "Forget"),
             Map.entry("task_list", "List tasks"),
             Map.entry("task_update", "Update task"),
             Map.entry("deadline_compute", "Compute deadline"),
@@ -896,6 +902,14 @@ public class ToolRegistry {
     @org.springframework.beans.factory.annotation.Autowired
     private SseEmitterService sseEmitterService;
 
+    /** 助理对话的工具边界（dev-board#2588）：主 Agent、XML 兜底与子 Agent 都从这里分发，所以在这里判。null = 没有助理。 */
+    private com.checkba.service.assistant.AssistantChatPolicy assistantChatPolicy;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setAssistantChatPolicy(com.checkba.service.assistant.AssistantChatPolicy policy) {
+        this.assistantChatPolicy = policy;
+    }
+
     public ToolRegistry(List<AgentToolComponent> toolComponents, PluginService pluginService,
                         ClientCapabilityService clientCapabilityService) {
         this.toolComponents = toolComponents;
@@ -1396,6 +1410,10 @@ public class ToolRegistry {
                     ? new ToolResult(com.checkba.service.ai.tools.ToolShims.hint(r.output(), resolvedName), r.tool(), true)
                     : r;
         }
+        if (assistantChatPolicy != null && ctx != null) {
+            String refused = assistantChatPolicy.refusal(resolvedName, ctx.projectId());
+            if (refused != null) return new ToolResult(refused, resolve(resolvedName).orElse(null), true);
+        }
         if (userMcpService != null && resolvedName.startsWith("user_mcp_")) {
             var binding = userMcpService.find(resolvedName, ctx == null ? null : ctx.userId());
             if (binding == null || !clientCapabilityService.isToolVisible(resolvedName, ctx == null ? null : ctx.conversationId()))
@@ -1465,6 +1483,8 @@ public class ToolRegistry {
             if (ctx.userId() != null) {
                 ProjectContextHolder.setUserId(ctx.userId());
             }
+            ProjectContextHolder.setReadableProjects(assistantChatPolicy == null ? null
+                    : assistantChatPolicy.readableProjects(ctx.projectId(), ctx.userId()));
         }
 
         try {

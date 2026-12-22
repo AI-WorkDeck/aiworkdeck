@@ -501,16 +501,23 @@ public class ContextAssemblerService {
         // 交办运行（dev-board#2509）只看本人与本项目的记忆索引，不注入团队 / 律所的
         final boolean matterOnlyMemory = messageService != null && conversationId != null
                 && ConversationIssuanceService.ASSIGNMENT_SCOPE.equals(messageService.conversationScopeOf(conversationId));
+        // 助理（dev-board#2588）：助理对话，或交办运行归属的助理；都不是时为 null，下面每一处都不变
+        final com.checkba.model.entity.UserAssistant chatAssistant = assistantMatterTools == null || matterOnlyMemory ? null
+                : assistantMatterTools.offeredIn(projectIdLong, userId, conversationId);
+        final com.checkba.model.entity.UserAssistant runAssistant = assistantChatPolicy == null || !matterOnlyMemory ? null
+                : assistantChatPolicy.assistantForRun(conversationId).orElse(null);
+        // 助理对话所在的是个空壳项目：不注入它的项目记忆，本人的记忆照常
+        final Long memoryProjectId = chatAssistant == null ? projectIdForTasks : null;
         java.util.function.Supplier<String> memIndexTask =
                 (memoryDocumentService != null && userId != null)
                         ? (matterOnlyMemory
-                                ? () -> memoryDocumentService.contextIndexes(userId, projectIdForTasks, memoryIndexChars, true)
-                                : () -> memoryDocumentService.contextIndexes(userId, projectIdForTasks, memoryIndexChars))
+                                ? () -> memoryDocumentService.contextIndexes(userId, memoryProjectId, memoryIndexChars, true)
+                                : () -> memoryDocumentService.contextIndexes(userId, memoryProjectId, memoryIndexChars))
                         : null;
         java.util.function.Supplier<Optional<ProjectMemory>> projectMemoryTask =
-                projectIdForTasks != null ? () -> memoryManager.getProjectMemory(projectIdForTasks) : null;
+                memoryProjectId != null ? () -> memoryManager.getProjectMemory(memoryProjectId) : null;
         java.util.function.Supplier<List<MemoryEntry>> relevantMemoryTask =
-                projectIdForTasks != null ? () -> memoryManager.retrieveMemories(projectIdForTasks, userPrompt, null, 5) : null;
+                memoryProjectId != null ? () -> memoryManager.retrieveMemories(memoryProjectId, userPrompt, null, 5) : null;
         java.util.function.Supplier<List<MemoryEntry>> userMemoryTask =
                 userId != null ? () -> memoryManager.retrieveUserMemories(userId, 5) : null;
 
@@ -615,6 +622,13 @@ public class ContextAssemblerService {
                 : english ? getModeConstraintsEn(agentMode) : getModeConstraints(agentMode);
         systemText.append(nativeProtocol ? ToolProtocolPrompt.nativeText(modeConstraints) : modeConstraints);
 
+        // [Injection] 助理的设定（dev-board#2588）：律师写的文本，清洗后注入，固定规则写在它后面；稳定段
+        if (chatAssistant != null || runAssistant != null) {
+            systemText.append(com.checkba.service.assistant.AssistantPrompt.profile(
+                    chatAssistant != null ? chatAssistant : runAssistant, chatAssistant == null,
+                    agentMode == AgentMode.ASK || agentMode == AgentMode.PLAN, english));
+        }
+
         // [Injection] 工具渐进披露的硬规则（dev-board#810；活跃文档类目裁剪生效时同样注入，#1064）。
         // 两个开关都不适用时是空串。
         String disclosureRule = toolDisclosureRule(english, activeContext, agentMode);
@@ -669,7 +683,8 @@ public class ContextAssemblerService {
         
         volatileText.append("\n- **Current Agent Mode**: ").append(agentMode != null ? agentMode.name() : "AGENT");
         volatileText.append("\n- Current Phase: ").append(currentPhase);
-        volatileText.append("\n- Current Project ID: ").append(projectId != null ? projectId : "unknown");
+        volatileText.append("\n- Current Project ID: ").append(chatAssistant != null ? "none (assistant chat)"
+                : projectId != null ? projectId : "unknown");
         volatileText.append("\n- Current Task List ID: ").append(taskListId != null ? taskListId : "null");
         volatileText.append("\n- Current Plan ID: ").append(planId != null ? planId : "null");
 
@@ -1138,6 +1153,15 @@ public class ContextAssemblerService {
                     volatileText.append(MemoryManager.cleanMemoryValue(mem.getMemoryValue())).append("\n");
                 }
             }
+        }
+
+        // 4. 助理记住的事（新的在前）与负责的案件（dev-board#2588）；交办运行只给记忆，不列别的案件
+        if (chatAssistant != null || runAssistant != null) {
+            volatileText.append(com.checkba.service.assistant.AssistantPrompt.memories(
+                    assistantChatPolicy.memories(chatAssistant != null ? chatAssistant : runAssistant), chatAssistant != null, english));
+        }
+        if (chatAssistant != null) {
+            volatileText.append(com.checkba.service.assistant.AssistantPrompt.matters(assistantChatPolicy.matters(chatAssistant), english));
         }
 
         timings.mark("memory");
@@ -2355,6 +2379,16 @@ public class ContextAssemblerService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void setAssignmentTools(@org.springframework.context.annotation.Lazy com.checkba.service.ai.tools.AssignmentTools assignmentTools) {
         this.assignmentTools = assignmentTools;
+    }
+
+    private volatile com.checkba.service.assistant.AssistantChatPolicy assistantChatPolicy;
+    private volatile com.checkba.service.ai.tools.AssistantMatterTools assistantMatterTools;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setAssistantChat(@org.springframework.context.annotation.Lazy com.checkba.service.assistant.AssistantChatPolicy policy,
+                          @org.springframework.context.annotation.Lazy com.checkba.service.ai.tools.AssistantMatterTools tools) {
+        this.assistantChatPolicy = policy;
+        this.assistantMatterTools = tools;
     }
 
     boolean assignmentOffered(String projectId, Long userId, String conversationId) {

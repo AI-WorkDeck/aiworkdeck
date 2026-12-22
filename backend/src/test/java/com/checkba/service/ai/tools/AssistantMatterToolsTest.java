@@ -1,0 +1,444 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package com.checkba.service.ai.tools;
+
+import com.checkba.controller.AssignmentController;
+import com.checkba.controller.AuthController;
+import com.checkba.model.entity.*;
+import com.checkba.repository.*;
+import com.checkba.service.LangText;
+import com.checkba.service.ProjectAiMessageService;
+import com.checkba.service.ProjectFileService;
+import com.checkba.service.ProjectMemberService;
+import com.checkba.service.ProjectService;
+import com.checkba.service.ai.AgentInboxService;
+import com.checkba.service.ai.ClientCapabilityService;
+import com.checkba.service.ai.PluginService;
+import com.checkba.service.ai.SseEmitterService;
+import com.checkba.service.ai.ToolRegistry;
+import com.checkba.service.ai.context.ProjectContextHolder;
+import com.checkba.service.assignment.AssignmentConfirmation;
+import com.checkba.service.assignment.AssignmentCost;
+import com.checkba.service.assignment.AssignmentService;
+import com.checkba.service.assistant.AssignmentTargets;
+import com.checkba.service.assistant.AssistantChatPolicy;
+import com.checkba.service.assistant.AssistantService;
+import com.checkba.service.file.ProjectFileTextExtractor;
+import com.checkba.service.task.ProjectTaskService;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.*;
+
+/** 助理对话的专用工具与交办归属（dev-board#2588 S2）：真库、真权限、真注册表，经 ToolRegistry.execute 走。 */
+@DataJpaTest(showSql = false)
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@TestPropertySource(properties = {
+        "spring.datasource.url=jdbc:h2:mem:assistant-tools-test;MODE=PostgreSQL;NON_KEYWORDS=VALUE;DB_CLOSE_DELAY=-1",
+        "spring.datasource.driver-class-name=org.h2.Driver", "spring.datasource.username=sa", "spring.datasource.password=",
+        "spring.jpa.database-platform=org.hibernate.dialect.H2Dialect", "spring.jpa.hibernate.ddl-auto=create-drop"
+})
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
+class AssistantMatterToolsTest {
+
+    @Autowired UserAssistantRepository assistantRows;
+    @Autowired UserAssistantMatterRepository matterRows;
+    @Autowired UserAssistantMemoryRepository memoryRows;
+    @Autowired AssistantAssignmentRepository assignmentRows;
+    @Autowired AssistantAssignmentRunRepository runs;
+    @Autowired AssistantAssignmentSeenFileRepository seen;
+    @Autowired ProjectRepository projects;
+    @Autowired ProjectMemberRepository projectMembers;
+    @Autowired ProjectFileRepository files;
+    @Autowired ProjectTaskRepository taskRows;
+    @Autowired ProjectTaskFileRepository taskFiles;
+    @Autowired TokenUsageRepository usage;
+    @Autowired UserRepository users;
+    @Autowired PlatformTransactionManager transactions;
+
+    ProjectFileTextExtractor extractor;
+    AssistantService assistants;
+    AssignmentService assignmentService;
+    AssignmentTools assignmentTools;
+    AssignmentTargets targets;
+    ToolRegistry registry;
+    Long alice;
+    Long bob;
+    Long covered;
+    Long uncovered;
+    UserAssistant assistant;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        LangText.reset();
+        ProjectService projectService = new ProjectService(projects, projectMembers, users, files, null, null, null, null,
+                null, null, null, null, null, mock(org.springframework.context.ApplicationEventPublisher.class));
+        ProjectMemberService members = mock(ProjectMemberService.class, CALLS_REAL_METHODS);
+        ReflectionTestUtils.setField(members, "projectRepository", projects);
+        ReflectionTestUtils.setField(members, "projectMemberRepository", projectMembers);
+        ReflectionTestUtils.setField(members, "userRepository", users);
+        AssignmentCost cost = spy(new AssignmentCost(runs, usage, null, null, null));
+        doNothing().when(cost).refreshRecentAsync();
+        assignmentService = new AssignmentService(assignmentRows, runs, members, projects, files, seen, cost);
+        assistants = new AssistantService(assistantRows, matterRows, memoryRows, assignmentRows, runs, projects, users,
+                projectService, assignmentService, cost, transactions);
+        assignmentService.setAssistants(assistants);
+        AssistantChatPolicy policy = new AssistantChatPolicy(assistants, projects, runs, assignmentRows, true);
+        targets = new AssignmentTargets(policy, assistants, projects);
+
+        extractor = mock(ProjectFileTextExtractor.class);
+        when(extractor.extractText(any())).thenAnswer(inv -> "正文：" + inv.getArgument(0, ProjectFile.class).getName());
+        FileTools fileTools = new FileTools(mock(ProjectFileService.class), files, null, null, null, null, null, null, extractor);
+        fileTools.setProjectMemberService(members);
+        fileTools.setProjectService(projectService);
+        ProjectTaskService tasks = new ProjectTaskService(taskRows, files, taskFiles, users, members, projectService);
+        ProjectAiMessageService messages = mock(ProjectAiMessageService.class);
+        ClientCapabilityService capabilities = new ClientCapabilityService();
+        assignmentTools = new AssignmentTools(assignmentService, messages, mock(SseEmitterService.class), true);
+        assignmentTools.setProjects(projects);
+        assignmentTools.setTargets(targets);
+        registry = new ToolRegistry(List.of(fileTools, new TaskTools(tasks), assignmentTools,
+                new AssistantMatterTools(policy, assistants, files, fileTools, tasks, messages, capabilities, true)),
+                new PluginService(), capabilities);
+        registry.setAssistantChatPolicy(policy);
+        registry.init();
+
+        alice = user("LAWYER");
+        bob = user("LAWYER");
+        covered = project(alice, "LITIGATION", "张三案");
+        uncovered = project(alice, "LITIGATION", "李四案");
+        assistant = assistants.create(alice, "诉讼助理", null, null, "简短", false, List.of(covered));
+    }
+
+    @AfterEach
+    void tearDown() {
+        seen.deleteAll();
+        runs.deleteAll();
+        assignmentRows.deleteAll();
+        memoryRows.deleteAll();
+        matterRows.deleteAll();
+        assistantRows.deleteAll();
+        taskFiles.deleteAll();
+        taskRows.deleteAll();
+        files.deleteAll();
+        projectMembers.deleteAll();
+        projects.deleteAll();
+        users.deleteAll();
+        ProjectContextHolder.clear();
+        LangText.reset();
+    }
+
+    Long user(String role) {
+        User u = new User();
+        u.setUsername("tools-" + UUID.randomUUID());
+        u.setDisplayName("Test");
+        u.setPassword("test-only");
+        u.setRole(role);
+        return users.save(u).getId();
+    }
+
+    Long project(Long owner, String type, String name) {
+        Project p = new Project();
+        p.setName(name);
+        p.setProjectType(type);
+        p.setListedCompanyName("");
+        p.setTargetCompanyName("");
+        p.setUserId(owner);
+        p.setCreatedAt(LocalDateTime.now());
+        p.setUpdatedAt(p.getCreatedAt());
+        return projects.save(p).getId();
+    }
+
+    void member(Long projectId, Long userId, String role) {
+        ProjectMember m = new ProjectMember();
+        m.setProjectId(projectId);
+        m.setUserId(userId);
+        m.setRole(role);
+        projectMembers.save(m);
+    }
+
+    Long file(Long projectId, Long parent, String name, boolean folder) {
+        ProjectFile f = new ProjectFile();
+        f.setProjectId(projectId);
+        f.setParentId(parent);
+        f.setIsFolder(folder);
+        f.setName(name);
+        f.setFileType(folder ? "folder" : "docx");
+        f.setSortOrder(0);
+        f.setUserId(alice);
+        f.setUid(UUID.randomUUID().toString());
+        f.setCreatedAt(LocalDateTime.now());
+        f.setUpdatedAt(LocalDateTime.of(2026, 12, 1, 9, 0));
+        f.setIsDeleted(false);
+        return files.save(f).getId();
+    }
+
+    /** 在助理对话里调一个工具。 */
+    String call(String tool, String args) {
+        return call(tool, args, assistant.getHomeProjectId(), alice);
+    }
+
+    String call(String tool, String args, Long projectId, Long userId) {
+        String out = registry.execute(tool, args, new ToolContext(projectId, "conv-1", userId, "m")).output();
+        assertNull(ProjectContextHolder.getProjectId(), "nothing of this call is left on the thread");
+        assertTrue(ProjectContextHolder.mayReadProject(uncovered), "the read limit is lifted with it");
+        return out;
+    }
+
+    // ---------------------------------------------------------------- looking at matters
+
+    @Test
+    void readsTheMattersItLooksAfter() {
+        Long folder = file(covered, null, "证据", true);
+        Long exhibit = file(covered, folder, "合同.docx", false);
+        file(covered, null, "起诉状.docx", false);
+        ProjectTask t = new ProjectTask();
+        t.setUid(UUID.randomUUID().toString());
+        t.setProjectId(covered);
+        t.setTitle("开庭");
+        t.setDueDate(LocalDate.of(2027, 1, 15));
+        t.setStatus("OPEN");
+        t.setSource("user");
+        t.setUserId(alice);
+        t.setType("HEARING");
+        t.setPriority("NORMAL");
+        t = taskRows.save(t);
+
+        String matters = call("list_matters", "{}");
+        assertTrue(matters.contains("matterId=" + covered + "，张三案，文件 2 份") && !matters.contains("李四案"), matters);
+        String list = call("list_matter_files", "{\"matterId\":" + covered + "}");
+        assertTrue(list.contains("文件（共 2 份）") && list.contains("fileId=" + exhibit + "，证据/合同.docx，更新于 2026-12-01"), list);
+        String inFolder = call("list_matter_files", "{\"matterId\":" + covered + ",\"folder\":\"/证据/\"}");
+        assertTrue(inFolder.contains("合同.docx") && !inFolder.contains("起诉状"), inFolder);
+        assertEquals("[文件 合同.docx]\n正文：合同.docx", call("read_matter_file", "{\"matterId\":" + covered + ",\"fileId\":" + exhibit + "}"));
+        String schedule = call("list_matter_tasks", "{\"matterId\":" + covered + "}");
+        assertTrue(schedule.contains("id=" + t.getId() + " | 开庭 | 2027-01-15 | 未完成"), schedule);
+    }
+
+    @Test
+    void aLongMatterListIsPagedAndCoversEveryFileOnce() {
+        for (int i = 0; i < 205; i++) file(covered, null, "f" + i + ".docx", false);
+        String first = call("list_matter_files", "{\"matterId\":" + covered + "}");
+        assertTrue(first.endsWith("还有 5 份没有列出，nextOffset=200"), first.substring(first.length() - 60));
+        String second = call("list_matter_files", "{\"matterId\":" + covered + ",\"offset\":200}");
+        Set<String> ids = new HashSet<>();
+        var m = java.util.regex.Pattern.compile("fileId=(\\d+)").matcher(first + second);
+        while (m.find()) assertTrue(ids.add(m.group(1)));
+        assertEquals(205, ids.size());
+    }
+
+    @Test
+    void refusesEverythingOutsideItsScope() throws Exception {
+        Long bobs = project(bob, "LITIGATION", "王五案");
+        Long asClient = project(bob, "LITIGATION", "客户案");
+        member(asClient, alice, "CLIENT");
+        Long scratch = project(alice, Project.SCRATCH, "随手");
+        Long loose = project(alice, Project.LOOSE_FILES, "散件");
+        // 名单里硬塞进去也不行：每次都现查权限与项目类型
+        for (Long id : List.of(bobs, asClient, scratch, loose)) {
+            UserAssistantMatter row = new UserAssistantMatter();
+            row.setAssistantId(assistant.getId());
+            row.setProjectId(id);
+            row.setCreatedAt(LocalDateTime.now());
+            matterRows.save(row);
+        }
+        for (Long id : List.of(uncovered, bobs, asClient, scratch, loose, assistant.getHomeProjectId(), 999_999L)) {
+            Long f = file(id, null, "秘密.docx", false);
+            for (String[] c : new String[][]{{"list_matter_files", ""}, {"list_matter_tasks", ""}, {"read_matter_file", ",\"fileId\":" + f}}) {
+                String out = call(c[0], "{\"matterId\":" + id + c[1] + "}");
+                assertEquals("Error: 这个案件不在你负责的范围里，看不了。", out, c[0] + " " + id);
+            }
+            // 报一个负责的案件、点别的案件的文件：也不行
+            assertEquals("Error: 这个案件里没有这份文件。",
+                    call("read_matter_file", "{\"matterId\":" + covered + ",\"fileId\":" + f + "}"));
+        }
+        assertEquals("Error: 这个案件不在你负责的范围里，看不了。", call("list_matter_files", "{}"));
+        verify(extractor, never()).extractText(any());
+    }
+
+    @Test
+    void losingAccessOrScopeTakesEffectOnTheNextCall() {
+        Long shared = project(bob, "LITIGATION", "合办案");
+        member(shared, alice, "MEMBER");
+        assistants.setMatters(alice, assistant.getId(), false, List.of(covered, shared));
+        Long f = file(shared, null, "合同.docx", false);
+        String args = "{\"matterId\":" + shared + ",\"fileId\":" + f + "}";
+        assertTrue(call("read_matter_file", args).contains("正文"));
+        projectMembers.deleteAll();
+        assertTrue(call("read_matter_file", args).startsWith("Error:"));
+        assistants.setMatters(alice, assistant.getId(), false, List.of());
+        assertTrue(call("list_matter_files", "{\"matterId\":" + covered + "}").startsWith("Error:"));
+    }
+
+    @Test
+    void theOrdinaryReadersCannotReachPastTheScopeEither() {
+        Long inScope = file(covered, null, "合同甲.docx", false);
+        Long outside = file(uncovered, null, "合同乙.docx", false);
+        assertTrue(call("extract_file_text", "{\"fileId\":" + inScope + "}").contains("正文"));
+        assertTrue(call("extract_file_text", "{\"fileId\":" + outside + "}").startsWith("Error:"));
+        String found = call("search_project_files", "{\"fileNamePattern\":\"合同\",\"scope\":\"all\"}");
+        assertTrue(found.contains("合同甲") && !found.contains("合同乙"), found);
+        // 案件对话照旧：按本人权限跨项目只读（dev-board#1479）
+        assertTrue(call("extract_file_text", "{\"fileId\":" + outside + "}", covered, alice).contains("正文"));
+    }
+
+    @Test
+    void theContextStaysOnTheChatAndIsClearedEvenWhenReadingThrows() throws Exception {
+        Long f = file(covered, null, "坏.docx", false);
+        List<String> during = new ArrayList<>();
+        doAnswer(inv -> {
+            during.add(ProjectContextHolder.getProjectId());
+            throw new IllegalStateException("boom");
+        }).when(extractor).extractText(any());
+        String out = call("read_matter_file", "{\"matterId\":" + covered + ",\"fileId\":" + f + "}");
+        assertTrue(out.startsWith("Error"), out);
+        assertEquals(List.of(String.valueOf(assistant.getHomeProjectId())), during);
+    }
+
+    @Test
+    void onlyTheOwnersAssistantChatHasTheTools() {
+        for (String tool : AssistantChatPolicy.ONLY_TOOLS) {
+            String args = "{\"matterId\":" + covered + ",\"fileId\":1,\"text\":\"x\"}";
+            assertEquals("Error: 只有在助理对话里才能这样做。", call(tool, args, covered, alice), tool);
+            assertEquals("Error: 只有在助理对话里才能这样做。", call(tool, args, assistant.getHomeProjectId(), bob), tool);
+        }
+        assistants.delete(alice, assistant.getId());
+        assertEquals("Error: 只有在助理对话里才能这样做。", call("list_matters", "{}"), "a deleted assistant");
+        Long f = file(covered, null, "a.docx", false);
+        assertTrue(call("extract_file_text", "{\"fileId\":" + f + "}").startsWith("Error:"), "and its old chat reads nothing");
+    }
+
+    @Test
+    void theScheduleOfAMatterCannotBeChangedFromHere() {
+        String out = call("task_create", "{\"title\":\"开庭\",\"dueDate\":\"2027-01-15\",\"project\":\"张三案\",\"dateBasis\":\"USER_STATED\"}");
+        assertEquals("Error: 助理对话里不能改案件的日程，只能查看负责的案件的日程。", out);
+        assertTrue(call("task_list", "{}").startsWith("Error:"));
+        assertEquals(0, taskRows.count());
+    }
+
+    // ---------------------------------------------------------------- remembering
+
+    @Test
+    void remembersOnceAndForgets() {
+        assertEquals("已记住：客户都用全称", call("assistant_remember", "{\"text\":\" 客户都用全称 \"}"));
+        call("assistant_remember", "{\"text\":\"客户都用全称\"}");
+        call("assistant_remember", "{\"text\":\"客户来访先发短信\"}");
+        List<UserAssistantMemory> rows = assistants.memories(assistant.getId());
+        assertEquals(2, rows.size(), "the same text is kept once");
+        assertTrue(rows.stream().allMatch(r -> Boolean.TRUE.equals(AssistantService.memoryView(r).get("fromChat"))));
+        assertTrue(call("assistant_remember", "{\"text\":\"" + "长".repeat(501) + "\"}").startsWith("Error:"));
+        assertTrue(call("assistant_remember", "{\"text\":\" \"}").startsWith("Error:"));
+
+        String several = call("assistant_forget", "{\"text\":\"客户\"}");
+        assertTrue(several.startsWith("Error:") && several.contains("先发短信") && several.contains("全称"), several);
+        assertEquals("已忘掉：客户来访先发短信", call("assistant_forget", "{\"text\":\"先发短信\"}"));
+        assertEquals("已忘掉：客户都用全称", call("assistant_forget", "{\"memoryId\":" + rows.get(1).getId() + "}"));
+        assertTrue(assistants.memories(assistant.getId()).isEmpty());
+        assertEquals(2, memoryRows.count(), "soft delete");
+        assertTrue(call("assistant_forget", "{\"text\":\"没有的\"}").startsWith("Error:"));
+    }
+
+    // ---------------------------------------------------------------- standing instructions
+
+    static final String DRAFT = "\"title\":\"新文件摘要\",\"instruction\":\"先出摘要\",\"triggerType\":\"NEW_FILE\"";
+
+    String create(String extra, Long projectId) {
+        String args = "{" + DRAFT + extra + "}";
+        AssignmentConfirmation.approve("conv-1", args);
+        return call("create_assignment", args, projectId, alice);
+    }
+
+    @Test
+    void aStandingInstructionFromTheAssistantChatLandsOnTheMatterUnderThisAssistant() {
+        assertNull(assignmentTools.unavailableReason(assistant.getHomeProjectId(), alice, "conv-1"));
+        assertTrue(create("", assistant.getHomeProjectId()).contains("还没说清是哪个案件"));
+        assertTrue(create(",\"matterId\":\"甲\"", assistant.getHomeProjectId()).contains("不在你负责的范围里"));
+        assertTrue(create(",\"matterId\":" + uncovered, assistant.getHomeProjectId()).contains("不在你负责的范围里"));
+        assertEquals(0, assignmentRows.count());
+
+        String ok = create(",\"matterId\":" + covered, assistant.getHomeProjectId());
+        assertTrue(ok.contains("交办已设好，案件：张三案。以后每有新文件进入这个案件，我先出摘要，存成新文件，"), ok);
+        AssistantAssignment a = assignmentRows.findAll().get(0);
+        assertEquals(covered, a.getProjectId());
+        assertEquals(assistant.getId(), a.getAssistantId(), "not the default one, which also covers this matter");
+        assertEquals("conv-1", a.getSourceConversationId());
+    }
+
+    @Test
+    void aMatterChatIsUnchangedAndGoesToTheResolvedAssistant() {
+        assistants.ensureDefault(alice);
+        String ok = create("", covered);
+        assertTrue(ok.contains("交办已设好：以后每有新文件进入本项目，我先出摘要"), ok);
+        AssistantAssignment a = assignmentRows.findAll().get(0);
+        assertEquals(covered, a.getProjectId());
+        assertEquals(assistants.resolveForMatter(alice, covered).getId(), a.getAssistantId());
+        assertTrue(create(",\"matterId\":" + uncovered, covered).startsWith("Error:"), "never lands on another matter from here");
+        assertEquals(1, assignmentRows.count());
+    }
+
+    @Test
+    void theConfirmCardEndpointUsesTheSameTarget() {
+        AgentInboxService inbox = mock(AgentInboxService.class);
+        when(inbox.consumePendingCallByQuestionId(anyString(), any(), any(), anyString(), anyString(), any())).thenAnswer(inv -> {
+            java.util.function.Function<AgentInboxService.PendingCall, Object> action = inv.getArgument(5);
+            return action.apply(new AgentInboxService.PendingCall(AssignmentConfirmation.TOOL,
+                    "{" + DRAFT + ",\"matterId\":" + inv.getArgument(3) + "}"));
+        });
+        SseEmitterService sse = mock(SseEmitterService.class);
+        AssignmentController controller = new AssignmentController(assignmentService, mock(AssignmentCost.class));
+        controller.setConfirmCardDeps(inbox, null, null, sse);
+        controller.setTargets(targets);
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(alice);
+            Map<String, Object> body = new HashMap<>(Map.of("conversationId", "conv-1", "projectId", assistant.getHomeProjectId(),
+                    "questionId", String.valueOf(uncovered), "decision", "CONFIRM"));
+            assertThrows(IllegalArgumentException.class, () -> controller.confirmCard(body, "s"));
+            assertEquals(0, assignmentRows.count());
+            body.put("questionId", String.valueOf(covered));
+            @SuppressWarnings("unchecked")
+            Map<String, Object> data = (Map<String, Object>) controller.confirmCard(body, "s").getBody().get("data");
+            assertTrue(String.valueOf(data.get("reply")).startsWith("交办已设好，案件：张三案。"), data.toString());
+        }
+        AssistantAssignment a = assignmentRows.findAll().get(0);
+        assertEquals(List.of(covered, assistant.getId()), List.of(a.getProjectId(), a.getAssistantId()));
+        verify(sse).send(eq("conv-1"), eq("client_action"), eq("{\"action\":\"assignment_changed\",\"projectId\":" + covered + "}"));
+    }
+
+    @Test
+    void aRunFindsItsAssistantThroughItsStandingInstruction() {
+        create(",\"matterId\":" + covered, assistant.getHomeProjectId());
+        AssistantAssignment a = assignmentRows.findAll().get(0);
+        AssistantAssignmentRun r = new AssistantAssignmentRun();
+        r.setAssignmentId(a.getId());
+        r.setProjectId(covered);
+        r.setUserId(alice);
+        r.setIdempotencyKey("k");
+        r.setTriggerType(AssistantAssignment.NEW_FILE);
+        r.setStatus(AssistantAssignmentRun.RUNNING);
+        r.setQueuedAt(LocalDateTime.now());
+        r.setConversationId("run-conv");
+        runs.save(r);
+        AssistantChatPolicy policy = new AssistantChatPolicy(assistants, projects, runs, assignmentRows, true);
+        assertEquals(assistant.getId(), policy.assistantForRun("run-conv").orElseThrow().getId());
+        assertTrue(policy.assistantForRun("other").isEmpty());
+        assertEquals("诉讼助理", assignmentService.entryView(r).get("assistantName"));
+    }
+}
