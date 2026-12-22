@@ -6,8 +6,8 @@ export default {
     "brand": {
       "brand": "AI WorkDeck",
       "edition": "コミュニティ版",
-      "tagline": "仕事を、ひとつにまとめる。",
-      "taglineAccent": "ひとつにまとめる。",
+      "tagline": "弁護士のための IDE。",
+      "taglineAccent": "IDE。",
       "lead": "法律実務家とドキュメント専門家のための AI ワークスペース。文書、対話、リサーチを一つの場所で整理・展開できます。",
       "sources": {
         "document": "Word 文書",

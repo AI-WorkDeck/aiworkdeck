@@ -7,8 +7,8 @@ export default {
     brand: {
       brand: 'AI WorkDeck',
       edition: 'Community Edition',
-      tagline: 'Bring your work together.',
-      taglineAccent: 'together.',
+      tagline: 'The IDE for lawyers.',
+      taglineAccent: 'for lawyers.',
       lead: 'The AI workspace for lawyers and document professionals. Documents, conversations and research, all in one place.',
       sources: {
         document: 'Word documents',

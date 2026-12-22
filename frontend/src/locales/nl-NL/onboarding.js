@@ -5,8 +5,8 @@ export default {
     "brand": {
       "brand": "AI WorkDeck",
       "edition": "Community-editie",
-      "tagline": "Breng uw werk samen.",
-      "taglineAccent": "samen.",
+      "tagline": "De IDE voor advocaten.",
+      "taglineAccent": "voor advocaten.",
       "lead": "De AI-werkruimte voor advocaten en documentprofessionals. Documenten, gesprekken en onderzoek, allemaal op één plek.",
       "sources": {
         "document": "Word-documenten",

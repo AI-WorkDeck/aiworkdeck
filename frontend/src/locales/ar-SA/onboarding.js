@@ -5,8 +5,8 @@ export default {
     "brand": {
       "brand": "AI WorkDeck",
       "edition": "إصدار المجتمع",
-      "tagline": "اجمع عملك في مكان واحد.",
-      "taglineAccent": "في مكان واحد.",
+      "tagline": "بيئة IDE للمحامين.",
+      "taglineAccent": "للمحامين.",
       "lead": "مساحة العمل المدعومة بالذكاء الاصطناعي للمحامين ومتخصصي المستندات. مستندات ومحادثات وأبحاث، كل ذلك في مكان واحد.",
       "sources": {
         "document": "مستندات Word",

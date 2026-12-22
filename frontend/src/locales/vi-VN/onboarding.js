@@ -6,8 +6,8 @@ export default {
     "brand": {
       "brand": "AI WorkDeck",
       "edition": "Phiên bản Cộng đồng",
-      "tagline": "Quy tụ công việc về một nơi.",
-      "taglineAccent": "về một nơi.",
+      "tagline": "IDE dành cho luật sư.",
+      "taglineAccent": "dành cho luật sư.",
       "lead": "Không gian làm việc AI dành cho luật sư và chuyên gia xử lý tài liệu. Tài liệu, trao đổi và nghiên cứu đều được sắp xếp ngăn nắp tại cùng một nơi.",
       "sources": {
         "document": "Tài liệu Word",

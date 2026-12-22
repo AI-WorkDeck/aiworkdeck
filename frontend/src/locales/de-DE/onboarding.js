@@ -5,8 +5,8 @@ export default {
     "brand": {
       "brand": "AI WorkDeck",
       "edition": "Community-Edition",
-      "tagline": "Bringen Sie Ihre Arbeit zusammen.",
-      "taglineAccent": "zusammen.",
+      "tagline": "Die IDE für Anwälte.",
+      "taglineAccent": "für Anwälte.",
       "lead": "Der KI-Arbeitsbereich für Juristen und Dokumentenprofis. Dokumente, Konversationen und Recherche – alles an einem Ort.",
       "sources": {
         "document": "Word-Dokumente",

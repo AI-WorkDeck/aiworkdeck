@@ -5,8 +5,8 @@ export default {
     "brand": {
       "brand": "AI WorkDeck",
       "edition": "Topluluk Sürümü",
-      "tagline": "Çalışmalarınızı bir araya getirin.",
-      "taglineAccent": "bir araya getirin.",
+      "tagline": "Avukatların IDE’si.",
+      "taglineAccent": "IDE’si.",
       "lead": "Avukatlar ve belge profesyonelleri için yapay zeka çalışma alanı. Belgeler, yazışmalar ve araştırmalar tek bir yerde.",
       "sources": {
         "document": "Word belgeleri",

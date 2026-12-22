@@ -5,8 +5,8 @@ export default {
     "brand": {
       "brand": "AI WorkDeck",
       "edition": "Edición Comunidad",
-      "tagline": "Reúna todo su trabajo en un solo lugar.",
-      "taglineAccent": "en un solo lugar.",
+      "tagline": "El IDE de los abogados.",
+      "taglineAccent": "de los abogados.",
       "lead": "El espacio de trabajo con IA para abogados y profesionales de documentos. Documentos, conversaciones e investigación, todo en un mismo lugar.",
       "sources": {
         "document": "Documentos Word",

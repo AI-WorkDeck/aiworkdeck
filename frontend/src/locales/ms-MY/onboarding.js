@@ -5,8 +5,8 @@ export default {
     "brand": {
       "brand": "AI WorkDeck",
       "edition": "Edisi Komuniti",
-      "tagline": "Satukan kerja anda di satu tempat.",
-      "taglineAccent": "di satu tempat.",
+      "tagline": "IDE untuk peguam.",
+      "taglineAccent": "untuk peguam.",
       "lead": "Ruang kerja AI untuk peguam dan profesional dokumen. Dokumen, perbualan dan penyelidikan, semuanya di satu tempat.",
       "sources": {
         "document": "Dokumen Word",
