@@ -28,12 +28,21 @@ public class Project {
 
     public static final String LOOSE_FILES = "LOOSE_FILES";
     public static final String SCRATCH = "SCRATCH";
+    /** 助理的自有工作区（dev-board#2588）：每个助理一个，只承载它的对话；对用户不可见，不同步到手机目录，不能转正。 */
+    public static final String ASSISTANT = "ASSISTANT";
 
     @com.fasterxml.jackson.annotation.JsonIgnore
     public boolean isLooseFileWorkspace() { return LOOSE_FILES.equals(projectType); }
 
     @com.fasterxml.jackson.annotation.JsonIgnore
     public boolean isScratchWorkspace() { return SCRATCH.equals(projectType); }
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public boolean isAssistantWorkspace() { return ASSISTANT.equals(projectType); }
+
+    /** 不是用户的正式项目（独立文件 / 随手工作区 / 助理自有工作区）：不进项目列表，也不能作为案件被选中。 */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public boolean isHiddenWorkspace() { return isLooseFileWorkspace() || isScratchWorkspace() || isAssistantWorkspace(); }
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

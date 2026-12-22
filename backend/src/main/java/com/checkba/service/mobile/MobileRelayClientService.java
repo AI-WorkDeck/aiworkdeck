@@ -553,7 +553,7 @@ public class MobileRelayClientService {
             record LocalObject(long projectId,com.checkba.version.objects.LocalVersionObjectStore.ObjectRef ref) {}
             List<LocalObject> local=new ArrayList<>();
             for(Project project:projectRepository.findByUserIdOrderByCreatedAtDesc(localIdentityService.localUserId())) {
-                if(project.isLooseFileWorkspace()) continue;
+                if(project.isLooseFileWorkspace() || project.isAssistantWorkspace()) continue;
                 for(var ref:versionObjectStore.list(project.getId())) local.add(new LocalObject(project.getId(),ref));
             }
             pending=local.size();
@@ -632,7 +632,7 @@ public class MobileRelayClientService {
             Map<String, JsonNode> previous = new LinkedHashMap<>();
             for (JsonNode file : remote.path("files")) previous.put(file.path("projectKey").asText() + ":" + file.path("id").asText(), file);
             for (Project project : projectRepository.findByUserIdOrderByCreatedAtDesc(localIdentityService.localUserId())) {
-                if (project.isLooseFileWorkspace()) continue;
+                if (project.isLooseFileWorkspace() || project.isAssistantWorkspace()) continue;
                 requireCatalogAccountScope(session.scope());
                 String projectKey = project.getId().toString();
                 List<ProjectFile> tree = projectFileService.getFileTree(project.getId());
@@ -1131,7 +1131,7 @@ public class MobileRelayClientService {
 
     private List<Project> mobileWorkspaceProjects() {
         return projectRepository.findByUserIdOrderByCreatedAtDesc(localIdentityService.localUserId()).stream()
-                .filter(p -> p.getId() != null && p.getName() != null && !p.isLooseFileWorkspace()).toList();
+                .filter(p -> p.getId() != null && p.getName() != null && !p.isLooseFileWorkspace() && !p.isAssistantWorkspace()).toList();
     }
 
     private List<Project> pushWorkspaceDirectory(CatalogSession session, List<Project> projects) throws IOException {
@@ -1220,7 +1220,7 @@ public class MobileRelayClientService {
             body.put("deviceName", deviceName());
             ArrayNode arr = body.putArray("projects");
             for (Project p : projects) {
-                if (p.getId() == null || p.getName() == null || p.isLooseFileWorkspace()) continue;
+                if (p.getId() == null || p.getName() == null || p.isLooseFileWorkspace() || p.isAssistantWorkspace()) continue;
                 ObjectNode e = arr.addObject();
                 e.put("key", String.valueOf(p.getId()));
                 e.put("name", p.getName());

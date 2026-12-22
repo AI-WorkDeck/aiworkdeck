@@ -148,6 +148,12 @@ class LocalCoreStoreTest {
         assertEquals("OWNER", store.projectCards().get(1).get("myRole"));
     }
 
+    @Test void assistantWorkspacesNeverShowUpAsProjectCards() throws Exception {
+        project(303, 11, null, "ASSISTANT");
+        assertEquals(List.of(101L), store.projectCards().stream().map(p -> p.get("id")).toList());
+        assertEquals("ASSISTANT", store.projectDetail(303).get("projectType"));
+    }
+
     @Test void membersKeepVirtualOwnerAndStoredAccountBinding() throws Exception {
         execute("INSERT INTO account_binding VALUES(22,'remote-22')");
         var members = store.projectMembers(101);

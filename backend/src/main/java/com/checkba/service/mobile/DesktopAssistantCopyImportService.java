@@ -116,7 +116,7 @@ public class DesktopAssistantCopyImportService {
                     } else {
                         if(!session.userId().equals(project.getUserId()))throw new Rejected("TARGET_NOT_OWNED");
                         if(!uid.equals(project.getUid()))throw new Rejected("IDENTITY_MISMATCH");
-                        if(project.isLooseFileWorkspace()||project.isScratchWorkspace())throw new Rejected("TARGET_NOT_FORMAL");
+                        if(project.isHiddenWorkspace())throw new Rejected("TARGET_NOT_FORMAL");
                         if(messages.findFirstByConversationId(conversationId).isPresent())throw new Rejected("CONVERSATION_CONFLICT");
                         messages.saveAll(imported);
                         receipt=new DesktopAssistantCopyReceipt();receipt.setId(receiptId);receipt.setAccountScope(scope);

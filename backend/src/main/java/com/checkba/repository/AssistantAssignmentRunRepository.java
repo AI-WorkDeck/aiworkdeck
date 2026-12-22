@@ -24,6 +24,15 @@ public interface AssistantAssignmentRunRepository extends JpaRepository<Assistan
     List<AssistantAssignmentRun> findByAssignmentIdAndQueuedAtGreaterThanEqual(Long assignmentId, LocalDateTime since);
     Optional<AssistantAssignmentRun> findFirstByAssignmentIdAndStatusInOrderByFinishedAtDesc(Long assignmentId, Collection<String> statuses);
     List<AssistantAssignmentRun> findByUserIdAndStatusInOrderByFinishedAtDesc(Long userId, Collection<String> statuses);
+    List<AssistantAssignmentRun> findByUserIdAndQueuedAtGreaterThanEqual(Long userId, LocalDateTime since);
+
+    /** 按助理与案件数回报（dev-board#2588）：[assistantId, projectId, 待决定数, 排队或在跑数]。待决定口径同手机收件箱。 */
+    @Query("select a.assistantId, r.projectId, "
+            + "sum(case when r.status in ('SUCCEEDED','FAILED') and (r.decision is null or r.decision='PENDING') then 1 else 0 end), "
+            + "sum(case when r.status in ('QUEUED','RUNNING') then 1 else 0 end) "
+            + "from AssistantAssignmentRun r, AssistantAssignment a where a.id=r.assignmentId and r.userId=:userId "
+            + "group by a.assistantId, r.projectId")
+    List<Object[]> countByAssistantAndProject(@Param("userId") Long userId);
     List<AssistantAssignmentRun> findByCostStateAndFinishedAtGreaterThanEqual(String costState, LocalDateTime since);
 
     /** 原子认领：只有 QUEUED 的行能变成 RUNNING，返回 1 才算拿到。 */

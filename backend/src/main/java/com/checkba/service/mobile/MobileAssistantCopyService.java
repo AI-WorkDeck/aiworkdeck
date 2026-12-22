@@ -29,7 +29,7 @@ public class MobileAssistantCopyService {
     public Result copy(Long user, String conversationId, Long targetProjectId) {
         if (user == null || targetProjectId == null) throw denied();
         var target = projects.findById(targetProjectId).orElseThrow(MobileAssistantCopyService::denied);
-        if (!user.equals(target.getUserId()) || target.isScratchWorkspace() || target.isLooseFileWorkspace()
+        if (!user.equals(target.getUserId()) || target.isHiddenWorkspace()
                 || !members.hasWritePermission(targetProjectId, user)) throw denied();
         // Takes the same consent row lock as chat and consent revocation; validates every historical source.
         var turns = assistant.readableConversationForCopy(user, conversationId);

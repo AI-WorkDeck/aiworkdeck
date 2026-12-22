@@ -3,6 +3,7 @@
 
 package com.checkba.service.team;
 
+import com.checkba.model.entity.Project;
 import com.checkba.model.entity.TelemetryEvent;
 import com.checkba.model.entity.TokenUsage;
 import com.checkba.repository.ProjectRepository;
@@ -86,7 +87,7 @@ public class TeamUsageRollupService {
         if (taskRepository == null || userId == null) return 0L;
         List<Long> projectIds = new ArrayList<>();
         for (var p : projectRepository.findByUserIdOrderByCreatedAtDesc(userId)) {
-            if (p.getId() != null && !p.isLooseFileWorkspace() && !p.isScratchWorkspace()) projectIds.add(p.getId());
+            if (p.getId() != null && !p.isHiddenWorkspace()) projectIds.add(p.getId());
         }
         if (projectIds.isEmpty()) return 0L;
         return taskRepository.findByProjectIdInAndStatus(projectIds, "OPEN").stream()
@@ -264,9 +265,12 @@ public class TeamUsageRollupService {
         for (Long projectId : ids) {
             String key = identity.projectKey(projectId);
             if (key == null) continue; // 盐读不出来时宁可少一行，也不能退回明文 id
+            Project project = findProject(projectId);
+            // 助理对话所在的隐藏工作区不是项目（dev-board#2588）；它的用量仍在顶层 token 合计里
+            if (project != null && project.isAssistantWorkspace()) continue;
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("projectKey", key);
-            row.put("label", shareNames ? projectName(projectId) : null);
+            row.put("label", shareNames && project != null ? project.getName() : null);
             row.put("minutes", minutesByProject.getOrDefault(projectId, 0L));
             row.put("aiTurns", llmCallsByProject.getOrDefault(projectId, 0L));
             row.put("editActions", 0L);
@@ -276,10 +280,10 @@ public class TeamUsageRollupService {
         return rows;
     }
 
-    /** 只在共享开关打开时才会被调用；查不到的项目返回 null（不编一个名字出来）。 */
-    private String projectName(Long projectId) {
+    /** 查不到的项目返回 null：那一行照报，只是没有名字（不编一个出来）。 */
+    private Project findProject(Long projectId) {
         try {
-            return projectRepository.findById(projectId).map(p -> p.getName()).orElse(null);
+            return projectRepository.findById(projectId).orElse(null);
         } catch (Exception e) {
             return null;
         }

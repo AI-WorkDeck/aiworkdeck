@@ -322,11 +322,12 @@ public class ProjectTaskService {
         return tasks;
     }
 
-    /** 隐藏的随手工作区（SCRATCH）：写入类工具不得把它当作用户指的项目。查不到视为否。 */
+    /** 隐藏的随手工作区（SCRATCH）与助理自有工作区（ASSISTANT）：写入类工具不得把它当作用户指的项目。查不到视为否。 */
     public boolean isScratchProject(Long projectId) {
         if (projectId == null) return false;
         try {
-            return projectService.getProject(projectId).isScratchWorkspace();
+            Project p = projectService.getProject(projectId);
+            return p.isScratchWorkspace() || p.isAssistantWorkspace();
         } catch (RuntimeException notFound) {
             return false;
         }

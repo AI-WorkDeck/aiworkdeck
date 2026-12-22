@@ -32,7 +32,8 @@ class ProjectCatalogServiceTest {
     }
     @Test void standaloneFilesAreNotPublishedToTheAccountCatalog() {
         Project loose=cloud(8L,"Standalone files");loose.setProjectType(Project.LOOSE_FILES);
-        when(projects.findByUserIdOrderByCreatedAtDesc(1L)).thenReturn(List.of(loose));
+        Project assistantHome=cloud(9L,"Assistant workspace");assistantHome.setProjectType(Project.ASSISTANT);
+        when(projects.findByUserIdOrderByCreatedAtDesc(1L)).thenReturn(List.of(loose,assistantHome));
         assertTrue(service.catalog(1L).isEmpty());
         verifyNoInteractions(files);
     }

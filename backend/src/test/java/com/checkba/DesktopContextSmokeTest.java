@@ -90,6 +90,16 @@ class DesktopContextSmokeTest {
         assertEquals("false", environment.getProperty("management.metrics.enable.all"));
     }
 
+    /** dev-board#2588: the assistant service and the assignment service need each other; both sides must be wired. */
+    @Test
+    void assistantsAreWiredIntoStartupAndAssignments() {
+        assertNotNull(context.getBean(com.checkba.controller.AssistantController.class));
+        assertNotNull(org.springframework.test.util.ReflectionTestUtils.getField(
+                context.getBean(com.checkba.config.StartupDataInitializer.class), "assistants"));
+        assertNotNull(org.springframework.test.util.ReflectionTestUtils.getField(
+                context.getBean(com.checkba.service.assignment.AssignmentService.class), "assistants"));
+    }
+
     @Test
     void contextLoadsWithDesktopProfile() {
         // 能注入进来即代表容器 refresh 成功（循环依赖等启动期问题会直接让本测试失败）

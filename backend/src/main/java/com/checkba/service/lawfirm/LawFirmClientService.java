@@ -784,7 +784,7 @@ public class LawFirmClientService {
         l.projectNames = new HashMap<>();
         l.projectsByClientName = new HashMap<>();
         for (Project p : projectRepository.findAll()) {
-            if (p.isLooseFileWorkspace() || p.isScratchWorkspace()) continue;
+            if (p.isHiddenWorkspace()) continue;
             l.projectNames.put(p.getId(), Objects.requireNonNullElse(firstNonBlank(p.getName()), "#" + p.getId()));
             String key = LawFirmConflictEngine.normalizeExact(p.getListedCompanyName());
             // 按名称匹配工作台项目只给全所资格者：其他人可能看不到这些项目

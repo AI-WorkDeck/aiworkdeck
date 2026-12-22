@@ -190,6 +190,29 @@ class TeamUsageRollupServiceTest {
         assertEquals("某某并购案", projectRows(service.rollupFor(DAY, USER)).get(0).get("label"));
     }
 
+    @Test
+    @DisplayName("助理对话的隐藏工作区不作为项目上报，token 合计照算；随手工作区维持原样")
+    void assistantWorkspacesAreNotReportedAsProjects() {
+        when(teamSettings.shareProjectNames()).thenReturn(true);
+        Project home = namedProject("助理工作区");
+        home.setProjectType(Project.ASSISTANT);
+        Project scratch = namedProject("随手工作区");
+        scratch.setProjectType(Project.SCRATCH);
+        when(projects.findById(20L)).thenReturn(Optional.of(home));
+        when(projects.findById(21L)).thenReturn(Optional.of(scratch));
+        when(projects.findById(22L)).thenReturn(Optional.of(namedProject("某某并购案")));
+        when(tokenUsages.findByCreatedAtAfter(any())).thenReturn(List.of(
+                tokenUsage(1000, "platform", 20L), tokenUsage(200, "platform", 21L), tokenUsage(30, "platform", 22L)));
+
+        Map<String, Object> payload = service.rollupFor(DAY, USER);
+
+        assertEquals(List.of("随手工作区", "某某并购案"), projectRows(payload).stream().map(r -> r.get("label")).toList());
+        assertEquals(1230L, ((Map<?, ?>) payload.get("tokens")).get("platform"));
+
+        when(teamSettings.shareProjectNames()).thenReturn(false);
+        assertEquals(2, projectRows(service.rollupFor(DAY, USER)).size(), "不共享项目名时同样不出现");
+    }
+
     // ==================== 事件计数与 token ====================
 
     @Test

@@ -118,15 +118,59 @@ public class AssignmentCost {
      */
     public Money monthSpent(AssistantAssignment a, LocalDateTime now) {
         LocalDateTime since = now.toLocalDate().withDayOfMonth(1).atStartOfDay();
-        String currency = a.getCapCurrency() == null ? "USD" : a.getCapCurrency();
+        return monthSpent(a, runs.findByAssignmentIdAndQueuedAtGreaterThanEqual(a.getId(), since), rate());
+    }
+
+    /**
+     * 几件交办（同一用户）本月已花之和（dev-board#2588，助理页的汇总）：每件的口径就是 {@link #monthSpent}，运行一次查出、不逐件查。
+     * 各件按分相加，与列表里一行行的数对得上；上限币种不一时折成账户币种，折不了的那件不计入 cents 并把 unknown 置真。
+     */
+    public Map<Long, Money> monthSpentByAssistant(Long userId, List<AssistantAssignment> list, LocalDateTime now) {
+        LocalDateTime since = now.toLocalDate().withDayOfMonth(1).atStartOfDay();
         ModelPriceDisplayService.ChargedRate rate = rate();
+        Map<Long, List<AssistantAssignmentRun>> byAssignment = runs.findByUserIdAndQueuedAtGreaterThanEqual(userId, since).stream()
+                .collect(java.util.stream.Collectors.groupingBy(AssistantAssignmentRun::getAssignmentId));
+        Map<Long, List<Money>> parts = new java.util.HashMap<>();
+        for (AssistantAssignment a : list) {
+            if (a.getAssistantId() == null) continue;
+            parts.computeIfAbsent(a.getAssistantId(), k -> new java.util.ArrayList<>())
+                    .add(monthSpent(a, byAssignment.getOrDefault(a.getId(), List.of()), rate));
+        }
+        Map<Long, Money> out = new java.util.HashMap<>();
+        parts.forEach((assistantId, monies) -> out.put(assistantId, sum(monies, rate)));
+        return out;
+    }
+
+    private Money sum(List<Money> monies, ModelPriceDisplayService.ChargedRate rate) {
+        String first = monies.get(0).currency();
+        String currency = monies.stream().allMatch(m -> first.equals(m.currency())) ? first : accountCurrency();
+        BigDecimal micros = BigDecimal.ZERO;
+        boolean pending = false;
+        boolean estimate = false;
+        boolean unknown = false;
+        int unconfirmed = 0;
+        for (Money m : monies) {
+            BigDecimal part = m.cents() == 0 ? BigDecimal.ZERO
+                    : convert(BigDecimal.valueOf(m.cents()).multiply(BigDecimal.valueOf(10_000)), m.currency(), currency, rate);
+            if (part == null) unknown = true;
+            else micros = micros.add(part);
+            pending |= m.pending();
+            estimate |= m.estimate();
+            unknown |= m.unknown();
+            unconfirmed += m.unconfirmedRuns();
+        }
+        return new Money(centsOf(micros), currency, pending, estimate, unknown, unconfirmed);
+    }
+
+    private Money monthSpent(AssistantAssignment a, List<AssistantAssignmentRun> monthRuns, ModelPriceDisplayService.ChargedRate rate) {
+        String currency = a.getCapCurrency() == null ? "USD" : a.getCapCurrency();
         BigDecimal micros = BigDecimal.ZERO;
         boolean pending = false;
         boolean estimate = false;
         boolean unknown = false;
         int unconfirmed = 0;
         BigDecimal standIn = standInMicros(a);
-        for (AssistantAssignmentRun r : runs.findByAssignmentIdAndQueuedAtGreaterThanEqual(a.getId(), since)) {
+        for (AssistantAssignmentRun r : monthRuns) {
             Part part = classify(r, currency, rate);
             pending |= AssistantAssignmentRun.COST_PENDING.equals(r.getCostState());
             estimate |= AssistantAssignmentRun.COST_ESTIMATE.equals(r.getCostState());

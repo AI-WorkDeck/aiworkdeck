@@ -143,7 +143,7 @@ public class DesktopRefHandler {
         List<Map<String, Object>> entries = new ArrayList<>();
         if (ALL_PROJECTS.equals(projectKey)) {
             for (Project p : projectRepository.findByUserIdOrderByCreatedAtDesc(userId)) {
-                if (p.isLooseFileWorkspace()) continue;
+                if (p.isLooseFileWorkspace() || p.isAssistantWorkspace()) continue;
                 if (entries.size() >= MAX_ENTRIES) break;
                 collect(p.getId(), keyword, MAX_ENTRIES_PER_PROJECT, entries);
             }
@@ -302,7 +302,7 @@ public class DesktopRefHandler {
         } catch (NumberFormatException e) {
             return null;
         }
-        Project project = projectRepository.findById(projectId).filter(p -> !p.isLooseFileWorkspace()).orElse(null);
+        Project project = projectRepository.findById(projectId).filter(p -> !p.isLooseFileWorkspace() && !p.isAssistantWorkspace()).orElse(null);
         return project != null && userId != null && userId.equals(project.getUserId()) ? project : null;
     }
 

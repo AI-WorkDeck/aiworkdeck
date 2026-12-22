@@ -481,6 +481,26 @@ class MobileRelayClientHttpTest {
         assertEquals(1, bridgeBodies.size(), "令牌已持久化，不该重复桥接");
     }
 
+    @Test
+    @DisplayName("助理自有工作区不进手机目录：与正式项目并存时只推正式项目，只有它时一条都不发")
+    void pushDirectoryLeavesOutAssistantWorkspaces() {
+        Project home = new Project();
+        home.setId(77L); home.setName("助理工作区"); home.setProjectType(Project.ASSISTANT); home.setUserId(7L);
+        List<Project> existing = projectRepository.findByUserIdOrderByCreatedAtDesc(7L);
+        when(projectRepository.findByUserIdOrderByCreatedAtDesc(7L)).thenReturn(List.of(home));
+        service().pushDirectory();
+        assertTrue(dirBodies.isEmpty());
+
+        List<Project> both = new java.util.ArrayList<>(existing);
+        both.add(home);
+        when(projectRepository.findByUserIdOrderByCreatedAtDesc(7L)).thenReturn(both);
+        service().pushDirectory();
+        assertEquals(1, dirBodies.size());
+        assertTrue(dirBodies.get(0).contains("\"key\":\"42\""));
+        assertFalse(dirBodies.get(0).contains("\"key\":\"77\""));
+        assertFalse(dirBodies.get(0).contains("ASSISTANT"));
+    }
+
     /**
      * 尽调模块 P3 稳定性余项 #5（dev-board#100）：服务端目录条数超上限时不再整批拒绝，
      * 改成截断 + 在响应体里带 truncated/count 字段。桌面端必须把这件事吼出来（WARN 级

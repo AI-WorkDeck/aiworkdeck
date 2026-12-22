@@ -2248,6 +2248,18 @@ mvn -B -o test -Dtest='Assignment*Test,OrchestratorAssignmentRunnerTest,Destruct
 ```
 
 
+## 助理（dev-board#2588，2026-12-22）
+
+用户自己的一个或多个助理，各有设定、记忆、负责的案件；交办归在助理名下。设计 `docs/superpowers/specs/2026-12-22-assistants-area-design.md`，接口契约 `docs/superpowers/specs/2026-12-22-assistants-api-contract.md`（只能加字段）。只在桌面（local-mode）注册。
+
+- 文件：`model/entity/UserAssistant{,Matter,Memory}.java` 与同名仓库；`service/assistant/`（`AssistantService` 归属、范围、记忆、汇总；`AssistantTemplates` 四个模板；`AssistantMigration` 启动迁移；`AssistantException` 带真 HTTP 404 / 409）；`controller/AssistantController.java`。测试 `service/assistant/AssistantAreaTest`（真库）。
+- 迁移：`StartupDataInitializer` 末尾与首次 `GET /api/assistants` 各做一次，幂等。`ensureDefault` 在用户行锁里建默认助理，再把没有归属、或归属指向本人已删除 / 不存在的助理的交办（含已删除的）归给它（删助理与新建 / 转交并发会留下后一种）。归属的三条更新（`adoptUnassigned` / `moveAll` / `assignTo`）只写 `assistant_id`，不动 version / updatedAt。
+- 归属：`resolveForMatter` 取唯一负责该案件的助理，多于一个或没有时取默认；`findForAssignment` 对没有归属、归属已删除的回落默认助理。收窄负责范围不会挪动已有交办。
+- `user_assistant` 已有的行只用 `UserAssistantRepository` 的定点更新改，不要整行 `save`：open-in-view 下锁内重读到的仍是请求开头载入的旧实体。自有工作区被删时，`ensureDefault` / 列表 / 详情会在用户锁里重建一个（`withHome`）。
+- 汇总：待决定 / 在跑一条 group by（`countByAssistantAndProject`），本月花费走 `AssignmentCost.monthSpentByAssistant`（与逐件 `monthSpent` 同一段代码，运行一次查出；含已删除交办的花费）。
+- `AssignmentService` ⇄ `AssistantService` 互相依赖：前者用 `@Lazy` setter 注入，改成构造器注入会让容器起不来。
+- `Project.ASSISTANT` 工作区（每个助理一个，只放它的对话）：判断「是不是正式项目」一律用 `Project.isHiddenWorkspace()`（LOOSE_FILES / SCRATCH / ASSISTANT）。排除处：项目列表（`ProjectService.getUserProjects`、`LocalCoreStore.projectCards` 的 SQL）、建项目与 promote、随手转存与手机对话拷贝的目标、交办工具、`ProjectTaskService.isScratchProject`（写入类工具须另行点名项目）、律所计费 / 客户 / 冲突 / 看板、团队待分派数。**与 SCRATCH 不同**：手机目录、云备份、助手摘要、账户目录、`DesktopRefHandler` 也排除它（SCRATCH 在那几处是要同步的）。新增遍历项目的代码时两种都要想到。
+
 ## CourtListener 美国判例连接器（dev-board#2564）
 - `service/legal/courtlistener/` 负责固定官方域名、禁重定向、有界响应/摘录与超时；`CourtListenerTools` 三项工具归 legal，READ，Ask 可用。组件可用性及每次执行均检查当前用户/账户的 enabled + encrypted token；未启用/未配置不下发也不外联。Settings 的测试连接亦要求先保存并启用，关闭操作不发网络请求。
 - `CourtListenerController` `/api/connectors/courtlistener` GET/PUT 与 POST `/test`；写和测试必须回传读取的 `X-MCP-Scope`，令牌只写不读，复用 `PluginCredentialStore`。

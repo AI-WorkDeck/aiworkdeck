@@ -130,7 +130,7 @@ public class MobileAssistantDesktopCopyService {
         if(target.getProjectType()==null || target.getOwned()==null) throw new IllegalArgumentException(LangText.of(
                 "请升级目标桌面端并同步项目目录后重试", "Update the target desktop and sync its project directory before retrying"));
         if(!Boolean.TRUE.equals(target.getOwned()) || target.getProjectType().isBlank()
-                || Set.of("SCRATCH","LOOSE_FILES").contains(target.getProjectType())) throw invalidTarget();
+                || Set.of("SCRATCH","LOOSE_FILES","ASSISTANT").contains(target.getProjectType())) throw invalidTarget();
     }
     private static IllegalArgumentException invalidTarget() { return new IllegalArgumentException(LangText.of(
             "请选择本人拥有的正式桌面项目并刷新目录", "Select your own formal desktop project and refresh its directory")); }

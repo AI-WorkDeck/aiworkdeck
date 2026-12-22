@@ -195,13 +195,15 @@ class DesktopRefHandlerTest {
 
     @Test
     void standaloneFilesAreNotAvailableThroughMobileReferenceRequests() {
-        Project project = projectRepository.findById(projectId).orElseThrow();
-        project.setProjectType(Project.LOOSE_FILES);
-        projectRepository.save(project);
-        assertThat(entries(handler.handle(req("LIST", Map.of("projectKey", "*"))))).isEmpty();
-        assertThat(handler.handle(req("LIST", Map.of("projectKey", projectId.toString())))).containsEntry("ok", false);
-        assertThat(handler.handle(req("READ", Map.of("projectKey", projectId.toString(), "path", "说明.txt"))))
-                .containsEntry("ok", false);
+        for (String type : new String[] {Project.LOOSE_FILES, Project.ASSISTANT}) {
+            Project project = projectRepository.findById(projectId).orElseThrow();
+            project.setProjectType(type);
+            projectRepository.save(project);
+            assertThat(entries(handler.handle(req("LIST", Map.of("projectKey", "*"))))).isEmpty();
+            assertThat(handler.handle(req("LIST", Map.of("projectKey", projectId.toString())))).containsEntry("ok", false);
+            assertThat(handler.handle(req("READ", Map.of("projectKey", projectId.toString(), "path", "说明.txt"))))
+                    .containsEntry("ok", false);
+        }
     }
 
     @Test

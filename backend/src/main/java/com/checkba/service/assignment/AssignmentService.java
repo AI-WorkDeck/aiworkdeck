@@ -7,6 +7,7 @@ import com.checkba.model.entity.AssistantAssignmentRun;
 import com.checkba.model.entity.Project;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.model.entity.ProjectTask;
+import com.checkba.model.entity.UserAssistant;
 import com.checkba.repository.AssistantAssignmentRepository;
 import com.checkba.repository.AssistantAssignmentRunRepository;
 import com.checkba.repository.AssistantAssignmentSeenFileRepository;
@@ -15,6 +16,7 @@ import com.checkba.repository.ProjectRepository;
 import com.checkba.repository.ProjectTaskRepository;
 import com.checkba.service.LangText;
 import com.checkba.service.ProjectMemberService;
+import com.checkba.service.assistant.AssistantService;
 import com.checkba.service.revision.PendingRevisionService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -63,6 +65,14 @@ public class AssignmentService {
     @Autowired(required = false)
     public void setPendingRevisions(PendingRevisionService pendingRevisions) {
         this.pendingRevisions = pendingRevisions;
+    }
+
+    /** 归属的助理（dev-board#2588）。两个服务互相要用，这一侧惰性注入；为空（单测）时不写归属。 */
+    private AssistantService assistants;
+
+    @Autowired(required = false)
+    public void setAssistants(@org.springframework.context.annotation.Lazy AssistantService assistants) {
+        this.assistants = assistants;
     }
 
     @Autowired
@@ -168,6 +178,7 @@ public class AssignmentService {
         AssistantAssignment a = new AssistantAssignment();
         a.setProjectId(projectId);
         a.setUserId(userId);
+        if (assistants != null) a.setAssistantId(assistants.resolveForMatter(userId, projectId).getId());
         a.setTitle(d.title());
         a.setInstruction(d.instruction());
         a.setTriggerType(d.triggerType());
@@ -327,6 +338,28 @@ public class AssignmentService {
         if (assignments.saveIfUnchanged(a, expected, now) != 1) return null;
         if (pausedNow) closeQueued(a.getId());
         return assignments.findById(id).orElse(a);
+    }
+
+    /** 转交前的核对：交办是本人的，目标助理也是本人的、并且负责这件交办所在的案件。 */
+    public void requireTransferable(Long id, Long userId, Long assistantId) {
+        AssistantAssignment a = requireOwn(id, userId);
+        UserAssistant target = assistants.requireOwn(userId, assistantId);
+        if (!assistants.covers(target, a.getProjectId())) {
+            throw new IllegalArgumentException(LangText.of("这个助理不负责这个案件，请先把案件加进它负责的范围。",
+                    "This assistant doesn't handle this matter. Add the matter to its scope first."));
+        }
+    }
+
+    /** 交办现在就归这个助理（没有归属、或归属的助理已删除时算默认助理）。 */
+    public boolean belongsTo(Long id, Long userId, Long assistantId) {
+        return assistants.findForAssignment(requireOwn(id, userId)).filter(a -> a.getId().equals(assistantId)).isPresent();
+    }
+
+    /** 把交办转给另一个助理（dev-board#2588）；只改归属。 */
+    public AssistantAssignment transfer(Long id, Long userId, Long assistantId) {
+        requireTransferable(id, userId, assistantId);
+        assignments.assignTo(id, assistantId);
+        return requireOwn(id, userId);
     }
 
     /** 删除交办；已有回报保留，还没开始的运行一并撤掉。 */
@@ -625,6 +658,9 @@ public class AssignmentService {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", a.getId());
         m.put("projectId", a.getProjectId());
+        UserAssistant assistant = assistants == null ? null : assistants.findForAssignment(a).orElse(null);
+        m.put("assistantId", assistant == null ? a.getAssistantId() : assistant.getId());
+        m.put("assistantName", assistant == null ? null : assistant.getName());
         m.put("title", a.getTitle());
         m.put("instruction", a.getInstruction());
         Map<String, Object> trigger = new LinkedHashMap<>();
