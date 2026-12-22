@@ -261,6 +261,7 @@ public class FileContextLoader {
             if (folder != null && folder.getProjectId() != null && !folder.getProjectId().equals(projectId)) {
                 Long userId = ProjectContextHolder.getUserId();
                 if (userId != null && projectMemberService != null
+                        && ProjectContextHolder.mayReadProject(folder.getProjectId())
                         && projectMemberService.hasReadPermission(folder.getProjectId(), userId)) {
                     projectId = folder.getProjectId();
                 }

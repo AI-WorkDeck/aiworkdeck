@@ -292,9 +292,11 @@ public class FileReviewTools implements AgentToolComponent {
 
     /** 在工作线程上带上调用线程的工具上下文、项目上下文与平台用户作用域。 */
     private static Callable<Void> bound(ToolContext ctx, Long projectId, Runnable body) {
+        java.util.function.LongPredicate readable = ProjectContextHolder.getReadableProjects();
         return PlatformAiUserScope.wrap((Callable<Void>) () -> {
             ToolContextHolder.set(ctx);
             ProjectContextHolder.setProjectId(String.valueOf(projectId));
+            ProjectContextHolder.setReadableProjects(readable);
             try {
                 body.run();
             } finally {

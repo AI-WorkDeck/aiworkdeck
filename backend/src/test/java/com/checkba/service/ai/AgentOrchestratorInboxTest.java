@@ -270,6 +270,120 @@ class AgentOrchestratorInboxTest {
         assertEquals(AgentInboxService.PENDING, noProject.getState());
     }
 
+    // ---------------------------------------------------------------- assistant workspace (dev-board#2588)
+
+    private com.checkba.service.assistant.AssistantChatPolicy assistantWorkspace(ClientCapabilityService caps) {
+        var policy = mock(com.checkba.service.assistant.AssistantChatPolicy.class);
+        when(policy.isAssistantWorkspace(42L)).thenReturn(true);
+        when(tools.assistantChatSpecifications(CONV)).thenReturn(List.of(
+                ToolSpecification.builder().name("list_matters").description("d").build()));
+        wire(policy, caps);
+        return policy;
+    }
+
+    private void wire(com.checkba.service.assistant.AssistantChatPolicy policy, ClientCapabilityService caps) {
+        orchestrator.setAssistantChatPolicy(policy);
+        org.springframework.test.util.ReflectionTestUtils.setField(orchestrator, "clientCapabilities", caps);
+    }
+
+    private static AiAgentController.AgentChatRequest withOpenDocument(AiAgentController.AgentChatRequest r) {
+        var open = new AiAgentController.ContextItem();
+        open.setId("99"); open.setName("another-matter.docx"); open.setFileType("docx");
+        r.setActiveContext(open);
+        r.setClientCapability("lowa");
+        return r;
+    }
+
+    @Test
+    void steeringAnAssistantChatBringsNoEditorAndNoOpenDocument() throws Exception {
+        var caps = new ClientCapabilityService();
+        assistantWorkspace(caps);
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        var contexts = new CopyOnWriteArrayList<com.checkba.service.ai.tools.ToolContext>();
+        var capability = new CopyOnWriteArrayList<ClientCapabilityService.Capability>();
+        when(tools.execute(eq("list_matters"), any(), any())).thenAnswer(inv -> {
+            contexts.add(inv.getArgument(2));
+            capability.add(caps.capabilityOf(CONV));
+            if (contexts.size() == 1) { entered.countDown(); await(release); }
+            return new ToolRegistry.ToolResult("ok", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(List.of(tool("list_matters", "a"))),
+                AiMessage.from(List.of(tool("list_matters", "b"))), AiMessage.from("done")));
+        var first = inbox.submit(withOpenDocument(request("first", "as-1", "steer")), 7L);
+        Thread run = new Thread(() -> orchestrator.acceptInboxSubmission(first.getId()));
+        run.start();
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+        // 第二条消息：客户端照常把会话重记成桌面编辑器，并带上此刻开着的别的案件的文档
+        caps.record(CONV, "lowa");
+        inbox.submit(withOpenDocument(request("second", "as-2", "steer")), 7L);
+        release.countDown();
+        run.join(5000);
+        assertFalse(run.isAlive());
+        assertEquals(3, modelRequests.size());
+        assertEquals(2, contexts.size());
+        assertTrue(contexts.stream().allMatch(c -> c.activeFileId() == null), contexts.toString());
+        assertEquals(List.of(ClientCapabilityService.Capability.NONE, ClientCapabilityService.Capability.NONE), capability);
+        var active = org.mockito.ArgumentCaptor.forClass(AiAgentController.ContextItem.class);
+        verify(assembler, times(2)).assemble(any(), any(), any(), any(), active.capture(), any(), any(), any(), any(), any(), any(), any());
+        assertEquals(Arrays.asList(null, null), active.getAllValues());
+        verify(tools, never()).getAllSpecifications(any(), any());
+    }
+
+    @Test
+    void aRestartedAssistantChatIsStillAnAssistantChat() {
+        durableRunStates();
+        var caps = new ClientCapabilityService();
+        var policy = assistantWorkspace(caps);
+        var item = inbox.submit(withOpenDocument(request("look at my matters", "as-restart", "steer")), 7L);
+        when(tools.execute(eq("list_matters"), anyString(), any())).thenAnswer(inv -> {
+            orchestrator.prepareRestart(7L, "quit-1");
+            return new ToolRegistry.ToolResult("two matters", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(tool("list_matters", "t1"))));
+        orchestrator.acceptInboxSubmission(item.getId());
+        assertEquals(1, orchestrator.pendingRestarts(7L).size());
+
+        inbox = new AgentInboxService(repository, sse, runState);
+        orchestrator = newProcess();
+        caps = new ClientCapabilityService();
+        wire(policy, caps);
+        var evolution = mock(com.checkba.service.ai.harness.HarnessEvolutionService.class);
+        orchestrator.setHarnessEvolutionService(evolution);
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from("done")));
+        // 桌面上此刻开着 99 号文档：不是这段对话的当前文档，不拿它核对，也不带进去
+        assertTrue(orchestrator.resumeRestart(CONV, 42L, 99L, 7L));
+        assertEquals(2, modelRequests.size());
+        assertEquals(ClientCapabilityService.Capability.NONE, caps.capabilityOf(CONV));
+        verify(tools, times(2)).assistantChatSpecifications(CONV);
+        verify(tools, never()).getAllSpecifications(any(), any());
+        var pipeline = (MemoryPipelineService) org.springframework.test.util.ReflectionTestUtils.getField(orchestrator, "memoryPipelineService");
+        verifyNoInteractions(pipeline, evolution);
+    }
+
+    @Test
+    void anAssistantDeletedMeanwhileEndsItsChatInPlainWords() throws Exception {
+        String gone = "这个助理已经不在了，不能再继续这段对话。";
+        var caps = new ClientCapabilityService();
+        var policy = assistantWorkspace(caps);
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from("must not run")));
+        // 已受理、还没起跑时删掉
+        var tasks = new ArrayList<Runnable>();
+        orchestrator.setTurnExecutor(tasks::add);
+        orchestrator.acceptInboxSubmission(inbox.submit(request("hello", "gone-1", "steer"), 7L).getId());
+        when(policy.closedReason(42L, 7L)).thenReturn(gone);
+        tasks.get(0).run();
+        assertTrue(sseEvents.stream().anyMatch(e -> e.startsWith("error:") && e.contains(gone)), sseEvents.toString());
+        // 删掉之后再发，以及不经收件箱的入口
+        var later = inbox.submit(request("still there?", "gone-2", "steer"), 7L);
+        assertEquals(gone, assertThrows(SecurityException.class, () -> orchestrator.acceptInboxSubmission(later.getId())).getMessage());
+        orchestrator.handleUserMessage(request("direct", "gone-3", "steer"), 7L);
+        if (tasks.size() > 1) tasks.get(1).run();
+        assertTrue(modelRequests.isEmpty());
+        verifyNoInteractions(assembler);
+        verify(messageService, never()).saveMessage(any(), any(), any(), eq("USER"), any(), any(), any());
+        assertNull(orchestrator.activeRunId(CONV));
+    }
+
     private void revokeExecution(String change) {
         if ("client".equals(change)) when(members.isClient(42L, 7L)).thenReturn(true);
         else when(members.hasReadPermission(42L, 7L)).thenReturn(false);

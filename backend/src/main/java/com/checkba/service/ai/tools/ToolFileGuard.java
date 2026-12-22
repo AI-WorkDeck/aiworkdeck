@@ -69,6 +69,7 @@ public final class ToolFileGuard {
         if (userId != null
                 && projectMemberService != null
                 && file.getProjectId() != null
+                && ProjectContextHolder.mayReadProject(file.getProjectId())
                 && projectMemberService.hasReadPermission(file.getProjectId(), userId)) {
             return null;
         }

@@ -267,6 +267,26 @@ class FileContextLoaderTest {
         }
     }
 
+    @Test
+    @DisplayName("跨项目文件夹：助理对话里不在负责范围内的案件不列（dev-board#2588）")
+    void aFolderOfAnUncoveredMatterIsNotListed() {
+        ProjectFile folder = file(200L, "证据", true);
+        folder.setProjectId(42L);
+        when(projectFileService.getFile(200L)).thenReturn(folder);
+        when(projectFileService.getFilesByParent(42L, 200L)).thenReturn(List.of(file(80L, "机密.txt", false)));
+        var members = mock(com.checkba.service.ProjectMemberService.class);
+        when(members.hasReadPermission(42L, 1L)).thenReturn(true);
+        loader.setProjectMemberService(members);
+        ProjectContextHolder.setUserId(1L);
+        try {
+            assertTrue(loader.buildFolderContext("200", "1", 0).contains("机密.txt"), "普通对话：本人有读权限就列");
+            ProjectContextHolder.setReadableProjects(id -> id == 1L);
+            assertFalse(loader.buildFolderContext("200", "1", 0).contains("机密.txt"));
+        } finally {
+            ProjectContextHolder.clear();
+        }
+    }
+
     private ProjectFile readableFile(long id, String name, String text) throws Exception {
         Path path = Files.writeString(tempDir.resolve(id + ".txt"), text);
         ProjectFile f = file(id, name, false);

@@ -23,6 +23,8 @@ public class MessageCenterService {
             "projectKey","conversationId","requestId","itemId","connectionId","triggerLabel",
             // 交办条目的来源行「来自 交办 · <交办标题>」（dev-board#2509）
             "assignmentTitle",
+            // 交办归属的助理（dev-board#2588）
+            "assistantName",
             // 交办「没能读取」的回报：同一批收成一条提示
             "failureCode");
     private final MessageCenterNoticeRepository notices;

@@ -170,14 +170,19 @@ public class AssistantService {
         return own.isPresent() ? own : findDefault(a.getUserId());
     }
 
-    /** 负责该案件的助理；多于一个、或一个都没有时是默认助理。 */
+    /** 负责该案件的助理；多于一个、或一个都没有时是默认助理（没有就建）。 */
     public UserAssistant resolveForMatter(Long userId, Long projectId) {
-        UserAssistant fallback = ensureDefault(userId);
+        ensureDefault(userId);
+        return findForMatter(userId, projectId).orElseThrow();
+    }
+
+    /** 同 {@link #resolveForMatter}，但只读：没有默认助理时不建，可能为空。 */
+    public Optional<UserAssistant> findForMatter(Long userId, Long projectId) {
         Set<Long> listed = matters.findByProjectId(projectId).stream()
                 .map(UserAssistantMatter::getAssistantId).collect(Collectors.toSet());
         List<UserAssistant> covering = assistants.findByUserIdAndDeletedFalseOrderByIsDefaultDescIdAsc(userId).stream()
                 .filter(a -> a.getCoversAll() || listed.contains(a.getId())).toList();
-        return covering.size() == 1 ? covering.get(0) : fallback;
+        return covering.size() == 1 ? Optional.of(covering.get(0)) : findDefault(userId);
     }
 
     /** 助理此刻负责、且本人仍可用的案件（逐次核对权限，已删除或失去权限的自然不在内）。 */
@@ -330,6 +335,13 @@ public class AssistantService {
         m.setCreatedAt(now());
         m.setUpdatedAt(m.getCreatedAt());
         return memories.save(m);
+    }
+
+    /** 对话里记一条（dev-board#2588 S2）：已有一字不差的同一条就返回它，不重复写。 */
+    public UserAssistantMemory remember(Long userId, Long assistantId, String text, String conversationId) {
+        String clean = cleanMemory(text);
+        return locked(userId, () -> memories(assistantId).stream().filter(m -> clean.equals(m.getText())).findFirst()
+                .orElseGet(() -> addMemory(userId, assistantId, clean, conversationId)));
     }
 
     public UserAssistantMemory updateMemory(Long userId, Long assistantId, Long memoryId, String text) {

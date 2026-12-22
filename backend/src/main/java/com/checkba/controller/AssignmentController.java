@@ -58,6 +58,13 @@ public class AssignmentController {
         this.sseEmitterService = sseEmitterService;
     }
 
+    private com.checkba.service.assistant.AssignmentTargets targets;
+
+    @Autowired(required = false)
+    public void setTargets(com.checkba.service.assistant.AssignmentTargets targets) {
+        this.targets = targets;
+    }
+
     private static Long requireUser(String sessionId) {
         Long userId = AuthController.getUserIdFromSession(sessionId);
         if (userId == null) throw new UnauthorizedException(LangText.of("请先登录", "Please sign in"));
@@ -212,11 +219,19 @@ public class AssignmentController {
             out.put("decisionLabel", LangText.of("取消", "Cancel"));
             return ok(out);
         }
+        // 与工具执行同一份判定（dev-board#2588）：助理对话里建到 matterId 那个案件、归这个助理
+        com.checkba.service.assistant.AssignmentTargets.Target[] target = {null};
         AssistantAssignment created = inboxService.consumePendingCallByQuestionId(
                 conversationId, projectId, userId, questionId, AssignmentConfirmation.TOOL,
                 pending -> {
                     AssignmentDraft draft = AssignmentDraft.fromArgsJson(pending.argsJson()).validate();
-                    return assignments.create(draft, projectId, userId, conversationId, modelId, LangText.localeCode());
+                    target[0] = targets == null ? null : targets.resolve(pending.argsJson(), projectId, userId);
+                    if (target[0] == null || !target[0].fromAssistant() && target[0].problem() == null) {
+                        return assignments.create(draft, projectId, userId, conversationId, modelId, LangText.localeCode());
+                    }
+                    if (target[0].problem() != null) throw new IllegalArgumentException(target[0].problem());
+                    return assignments.create(draft, target[0].projectId(), userId, conversationId, modelId,
+                            LangText.localeCode(), target[0].assistantId());
                 });
         if (created == null) {
             Map<String, Object> already = new LinkedHashMap<>();
@@ -225,7 +240,7 @@ public class AssignmentController {
             already.put("reply", null);
             return ok(already);
         }
-        String reply = AssignmentTools.confirmationSentence(created);
+        String reply = AssignmentTools.confirmationSentence(created, target[0]);
         if (messageService != null) {
             messageService.saveMessage(String.valueOf(projectId), userId, conversationId, "ASSISTANT", reply);
         }
@@ -234,7 +249,8 @@ public class AssignmentController {
         }
         if (sseEmitterService != null) {
             sseEmitterService.send(conversationId, "client_action",
-                    "{\"action\":\"assignment_changed\",\"projectId\":" + projectId + "}");
+                    "{\"action\":\"assignment_changed\",\"projectId\":"
+                            + (target[0] == null ? projectId : target[0].projectId()) + "}");
         }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("status", "CONFIRMED");

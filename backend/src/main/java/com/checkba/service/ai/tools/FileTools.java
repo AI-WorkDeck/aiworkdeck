@@ -464,6 +464,7 @@ public class FileTools implements AgentToolComponent {
         int found = 0;
         for (com.checkba.model.entity.Project p : projectService.getUserProjects(userId)) {
             if (found >= 50) break;
+            if (!com.checkba.service.ai.context.ProjectContextHolder.mayReadProject(p.getId())) continue;
             java.util.Set<Long> aiAssistant =
                     com.checkba.service.AiAssistantFiles.subtreeIds(p.getId(), projectFileRepository);
             for (ProjectFile f : projectFileRepository
@@ -876,10 +877,11 @@ public class FileTools implements AgentToolComponent {
                     com.checkba.service.ai.AiDocxExportService.markdownOptions();
             Parser parser = Parser.builder(options).build();
             // XML 1.0 不允许的控制字符原样进 document.xml 会让整份 docx 打不开（dev-board#1018）
-            com.vladsch.flexmark.util.ast.Node document = parser.parse(
+            com.vladsch.flexmark.util.ast.Document document = parser.parse(
                     com.checkba.service.ai.AiDocxExportService.markPageBreaks(
                             com.checkba.service.ai.AiDocxExportService.stripXmlInvalidChars(
                                     markdownContent == null ? "" : markdownContent)));
+            com.checkba.service.ai.AiDocxExportService.dropOutsideImages(document);
 
             // Flexmark docx-converter usage pattern:
             File file = targetPath.toFile();

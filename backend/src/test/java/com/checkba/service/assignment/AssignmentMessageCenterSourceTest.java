@@ -113,6 +113,20 @@ class AssignmentMessageCenterSourceTest {
     }
 
     @Test
+    void anEntryNamesTheAssistantTheStandingInstructionBelongsTo() {
+        com.checkba.service.assistant.AssistantService assistants = mock(com.checkba.service.assistant.AssistantService.class);
+        com.checkba.model.entity.UserAssistant owner = new com.checkba.model.entity.UserAssistant();
+        owner.setName("诉讼助理");
+        when(assistants.findForAssignment(any())).thenReturn(Optional.of(owner));
+        ((AssignmentService) org.springframework.test.util.ReflectionTestUtils.getField(source, "service")).setAssistants(assistants);
+        AssistantAssignmentRun one = run(11, 7, AssistantAssignmentRun.SUCCEEDED, AssistantAssignmentRun.PENDING, false);
+        AssistantAssignmentRun two = run(12, 7, AssistantAssignmentRun.SUCCEEDED, AssistantAssignmentRun.PENDING, false);
+        when(runs.findByUserIdAndStatusInOrderByFinishedAtDesc(eq(USER), any())).thenReturn(List.of(two, one));
+        for (var e : source.list(USER, 50).items()) assertEquals("诉讼助理", e.target().get("assistantName"));
+        verify(assistants, times(1)).findForAssignment(any());
+    }
+
+    @Test
     void markReadAndTargetAreOwnerOnly() {
         run(11, 7, AssistantAssignmentRun.SUCCEEDED, AssistantAssignmentRun.PENDING, false);
         source.markRead(USER, "11");

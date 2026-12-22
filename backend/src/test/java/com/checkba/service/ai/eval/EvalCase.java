@@ -43,6 +43,11 @@ public class EvalCase {
     public String conversationScope;
     /** 项目类型（Project.projectType，如 LOOSE_FILES / SCRATCH）；null = 普通项目。交办工具按它决定下不下发。 */
     public String projectType;
+    /** 测试自带的替身（不从 JSON 读）：助理对话不写记忆、不归类要看它们有没有被调（dev-board#2588）。 */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public com.checkba.service.ai.memory.MemoryPipelineService memoryPipeline;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public com.checkba.service.telemetry.MatterClassifierService matterClassifier;
     /** 假装插件声明了这些 read 工具（见 RecordingToolRegistry#setFakeDeclaredReadTools）。 */
     public List<String> fakeDeclaredReadTools;
     /** 用户输入 */

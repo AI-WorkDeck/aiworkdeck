@@ -276,6 +276,14 @@ public class AiAgentController {
                     "This answer can no longer be continued; select Retry to generate it again"));
         }
 
+        // 助理工作区（dev-board#2588）：助理已删除就不收；没有编辑器、没有当前文档，落库的那份请求也按这个记，插话与重放一致
+        if (assistantChatPolicy != null && assistantChatPolicy.isAssistantWorkspace(request.getProjectId())) {
+            String closed = assistantChatPolicy.closedReason(request.getProjectId(), userId);
+            if (closed != null) return chatError(409, closed);
+            request.setClientCapability("none");
+            request.setActiveContext(null);
+        }
+
         // Resolve before inbox persistence or model execution. A retry must not duplicate a turn.
         try {
             if (request.getContextItems() != null) {
@@ -319,6 +327,13 @@ public class AiAgentController {
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(java.util.Map.of("status", "error", "message", e.getMessage()));
         }
+    }
+
+    private com.checkba.service.assistant.AssistantChatPolicy assistantChatPolicy;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setAssistantChatPolicy(@org.springframework.context.annotation.Lazy com.checkba.service.assistant.AssistantChatPolicy policy) {
+        this.assistantChatPolicy = policy;
     }
 
     private static ResponseEntity<?> inlineContentCacheMiss() {

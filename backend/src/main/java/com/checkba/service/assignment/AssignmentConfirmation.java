@@ -100,6 +100,13 @@ public final class AssignmentConfirmation {
     /** 同 {@link #question(String, String, String, Function)}，可注入参考日期以稳定校验与测试。 */
     public static AskUserQuestion question(String argsJson, String id, String capLabel,
                                            Function<Long, ProjectTask> taskLookup, LocalDate today) {
+        return question(argsJson, id, capLabel, taskLookup, today, null, null);
+    }
+
+    /** 同上，另加两行：交给哪个助理、哪个案件（dev-board#2588）；名字为空的那行不写。 */
+    public static AskUserQuestion question(String argsJson, String id, String capLabel,
+                                           Function<Long, ProjectTask> taskLookup, LocalDate today,
+                                           String assistantName, String matterName) {
         AssignmentDraft d = AssignmentDraft.fromArgsJson(argsJson).validate();
         LocalDate targetDate = d.targetDate();
         String targetLabel = d.targetLabel();
@@ -138,10 +145,11 @@ public final class AssignmentConfirmation {
                 ? "Proposed as pending tracked changes; your files are not changed until you accept."
                 : "Results are saved as new files; your files are not changed.";
         // 三行短句，统一标点并以不换行空格紧锁金额，避免在 $5.00 前孤立断行（dev-board#2509 Round-4 Bug #8）
+        String who = line("交给：", "Assistant: ", assistantName) + line("案件：", "Matter: ", matterName);
         String q = LangText.of(
-                when + "：" + what + "。\n" + safetyZh + "\n每月上限\u00A0" + capLabel + "，可在交办里修改。",
+                when + "：" + what + "。\n" + who + safetyZh + "\n每月上限\u00A0" + capLabel + "，可在交办里修改。",
                 "Standing instruction (" + lowerFirst(when) + "): " + what + ".\n"
-                        + safetyEn + "\n"
+                        + who + safetyEn + "\n"
                         + "Monthly cap\u00A0" + capLabel + ", editable in Standing Instructions.");
         JSONArray options = new JSONArray();
         options.add(new JSONObject().set("label", LangText.of(CONFIRM_ZH, CONFIRM_EN)).set("description", ""));
@@ -156,6 +164,12 @@ public final class AssignmentConfirmation {
     public static String capLabel(long cents, String currency) {
         String amount = String.format(java.util.Locale.ROOT, "%d.%02d", cents / 100, Math.abs(cents % 100));
         return "CNY".equals(currency) ? "¥" + amount : "$" + amount;
+    }
+
+    /** 名字是用户写的：双向控制符、零宽字符会让卡片显示成另一个案件，一并清掉。 */
+    private static String line(String zh, String en, String name) {
+        String one = com.checkba.service.assistant.AssistantPrompt.oneLine(name, MAX_INSTRUCTION_SHOWN);
+        return one.isEmpty() ? "" : LangText.of(zh, en) + one + "\n";
     }
 
     private static String lowerFirst(String s) {

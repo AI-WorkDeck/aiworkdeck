@@ -199,6 +199,29 @@ class AssignmentEngineTest {
         return assignments.findById(a.getId()).orElseThrow();
     }
 
+    @Test
+    @org.junit.jupiter.api.DisplayName("助理 S2：负责范围收窄后，已有交办照常运行、仍归原助理（dev-board#2588）")
+    void aRunGoesAheadUnderItsAssistantAfterTheScopeWasNarrowed() {
+        com.checkba.service.assistant.AssistantService assistants = mock(com.checkba.service.assistant.AssistantService.class);
+        com.checkba.model.entity.UserAssistant narrowed = new com.checkba.model.entity.UserAssistant();
+        narrowed.setId(55L);
+        narrowed.setName("诉讼助理");
+        when(assistants.findForAssignment(any())).thenReturn(java.util.Optional.of(narrowed));
+        when(assistants.covers(narrowed, PROJECT)).thenReturn(false);
+        service.setAssistants(assistants);
+        AssistantAssignment a = assignment(AssistantAssignment.NEW_FILE);
+        a.setAssistantId(55L);
+        a = assignments.save(a);
+        file("答辩状.docx", "uid-scope", "sha-scope", clock.now().minusMinutes(5));
+        assertEquals(1, engine.sweepNewFiles());
+        engine.dispatch();
+        assertEquals(AssistantAssignmentRun.RUNNING, runsOf(a).get(0).getStatus());
+        assertEquals(List.of(runsOf(a).get(0).getId()), runner.started, "it was handed to the chat engine, not just claimed");
+        assertEquals(55L, reload(a).getAssistantId());
+        assertEquals(AssistantAssignment.ACTIVE, reload(a).getState());
+        verify(assistants).covers(narrowed, PROJECT);
+    }
+
     // ---------------------------------------------------------------- new files
 
     @Test

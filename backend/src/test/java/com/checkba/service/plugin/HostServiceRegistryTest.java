@@ -107,6 +107,20 @@ class HostServiceRegistryTest {
     }
 
     @Test
+    void nothingRunsFromAnAssistantChatWhateverProjectTheModelNames() {
+        var policy = mock(com.checkba.service.assistant.AssistantChatPolicy.class);
+        when(policy.isAssistantWorkspace(88L)).thenReturn(true);
+        registry.setAssistantChatPolicy(policy);
+        when(members.hasReadPermission(9L, 7L)).thenReturn(true);
+        when(members.hasWritePermission(9L, 7L)).thenReturn(true);
+        HostServiceRegistry.TABLE.forEach((service, ops) -> ops.keySet().forEach(op -> {
+            var e = assertThrows(IllegalArgumentException.class, () -> registry.invoke(service, op, 7L, 88L, Map.of("projectId", 9, "title", "x")));
+            assertEquals("助理对话里不能用插件", e.getMessage(), service + "." + op);
+        }));
+        org.mockito.Mockito.verifyNoInteractions(tasks);
+    }
+
+    @Test
     void writeToScratchProjectIsRefusedEvenForMembers() {
         when(tasks.isScratchProject(77L)).thenReturn(true);
         when(members.hasWritePermission(77L, 7L)).thenReturn(true);

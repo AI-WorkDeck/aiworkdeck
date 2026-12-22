@@ -422,6 +422,40 @@ class SubAgentServiceTest {
     }
 
     @Test
+    @DisplayName("助理对话专用的工具不进子 Agent，点名要也不给（dev-board#2588）")
+    void assistantChatToolsAreNotForSubAgents() {
+        when(model.generate(anyList(), anyList())).thenReturn(
+                toolCallTurn("read_matter_file", "{\"matterId\":1,\"fileId\":2}"),
+                textTurn("最终结果"));
+
+        SubAgentResult result = newService().dispatch("任务", "结果", List.of("read_matter_file", "search_web"), PARENT_CTX);
+
+        assertTrue(result.success());
+        verify(registry, never()).execute(eq("read_matter_file"), any(), any());
+        assertTrue(result.toolsUsed().isEmpty());
+    }
+
+    @Test
+    @DisplayName("助理对话派出的子 Agent 用同一份名单：能看负责的案件，点名别的工具不给（dev-board#2588）")
+    void subAgentsOfAnAssistantChatStayInsideItsList() {
+        when(registry.isAssistantChat(42L)).thenReturn(true);
+        when(registry.assistantChatSpecifications("conv-main")).thenReturn(java.util.stream.Stream.of(
+                "read_matter_file", "search_web", "create_assignment", "assistant_remember", "ask_user", "dispatch_subtask")
+                .map(n -> ToolSpecification.builder().name(n).description(n).build()).toList());
+        for (List<String> scope : List.of(List.<String>of(), List.of("read_matter_file", "desensitize_preview", "read_document",
+                "assistant_remember", "create_assignment"))) {
+            org.mockito.Mockito.clearInvocations(registry);
+            when(model.generate(anyList(), anyList())).thenReturn(
+                    toolCallTurn("desensitize_preview", "{}"), toolCallTurn("read_document", "{}"),
+                    toolCallTurn("assistant_remember", "{}"), toolCallTurn("create_assignment", "{}"),
+                    toolCallTurn("read_matter_file", "{\"matterId\":1,\"fileId\":2}"), textTurn("最终结果"));
+            SubAgentResult result = newService().dispatch("任务", "结果", scope, PARENT_CTX);
+            assertEquals(List.of("read_matter_file"), result.toolsUsed(), scope.toString());
+            verify(registry, never()).getAllSpecifications(any());
+        }
+    }
+
+    @Test
     @DisplayName("需要用户确认的工具在子 Agent 里不可用：子 Agent 出不了确认卡，交回主 Agent 走确认闸")
     void confirmationGatedToolRefusedInsideSubAgent() {
         when(registry.requiresConfirmation("calendar_wipe")).thenReturn(true);

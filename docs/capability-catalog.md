@@ -11,7 +11,7 @@
 - 权限范围 `awd:<领域>.<read|write>`：project 项目文件与数据、editor 桌面编辑器、office-addin 任务窗格、memory 用户记忆、external 外部服务、system 代码执行与扩展安装。
 - 宿主：NONE 纯后端可完成；LOWA 需桌面编辑器；OFFICE 需 Office/WPS 任务窗格。
 
-合计 312 个工具：read 101，write 203，destructive 8。
+合计 318 个工具：read 105，write 205，destructive 8。
 
 ## MCP 服务器工具（本机 `/mcp`，只读）
 
@@ -298,6 +298,8 @@
 | 工具 | 访问 | 权限范围 | 类目 | 宿主 | 下发给模型 | MCP |
 | --- | --- | --- | --- | --- | --- | --- |
 | `ask_user` | read | awd:project.read | planning | NONE | 是 | — |
+| `assistant_forget` | write | awd:project.write | assistant | NONE | 否 | — |
+| `assistant_remember` | write | awd:project.write | assistant | NONE | 否 | — |
 | `calculate` | read | awd:project.read | math | NONE | 是 | — |
 | `casefile_crosscheck` | write | awd:project.write | document | NONE | 是 | — |
 | `compare_docx_summary` | read | awd:project.read | document | NONE | 是 | — |
@@ -316,6 +318,9 @@
 | `list_attached_files` | read | awd:project.read | file | NONE | 是 | — |
 | `list_contributed_templates` | read | awd:project.read | - | NONE | 是 | — |
 | `list_files` | read | awd:project.read | file | NONE | 是 | `list_project_files` |
+| `list_matter_files` | read | awd:project.read | assistant | NONE | 否 | — |
+| `list_matter_tasks` | read | awd:project.read | assistant | NONE | 否 | — |
+| `list_matters` | read | awd:project.read | assistant | NONE | 否 | — |
 | `meeting_get_transcript` | read | awd:project.read | meeting | NONE | 是 | — |
 | `meeting_list` | read | awd:project.read | meeting | NONE | 是 | — |
 | `move_files` | write | awd:project.write | file | NONE | 是 | — |
@@ -328,6 +333,7 @@
 | `pdf_pages` | write | awd:project.write | pdf | NONE | 是 | — |
 | `pptx_inspect_format` | read | awd:project.read | pptx | NONE | 是 | — |
 | `read_file` | read | awd:project.read | file | NONE | 是 | `read_file` |
+| `read_matter_file` | read | awd:project.read | assistant | NONE | 否 | — |
 | `rename_project_file` | write | awd:project.write | file | NONE | 是 | — |
 | `review_files` | read | awd:project.read | file | NONE | 是 | — |
 | `search_project_content` | read | awd:project.read | file | NONE | 是 | `search_project` |

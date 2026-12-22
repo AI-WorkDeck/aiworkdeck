@@ -133,6 +133,33 @@ class FileReviewToolsTest {
     }
 
     @Test
+    @DisplayName("助理对话的可读范围跟到读取与核查两个线程池里（dev-board#2588）")
+    void readableProjectsFollowTheWorkerThreads() throws Exception {
+        dataroom();
+        java.util.function.LongPredicate readable = id -> id == 7L;
+        List<Object> seen = java.util.Collections.synchronizedList(new ArrayList<>());
+        Mockito.doAnswer(inv -> {
+            seen.add(ProjectContextHolder.getReadableProjects() == readable);
+            return "第3条 控制权变更";
+        }).when(extractor).extractText(any());
+        ChatLanguageModel judge = judge(new AtomicBoolean(false), new ArrayList<>());
+        when(models.getAuxChatModel(any(Duration.class))).thenReturn(new ChatLanguageModel() {
+            @Override
+            public Response<AiMessage> generate(List<ChatMessage> messages) {
+                seen.add(ProjectContextHolder.getReadableProjects() == readable);
+                return judge.generate(messages);
+            }
+        });
+        ProjectContextHolder.setProjectId("7");
+        ProjectContextHolder.setReadableProjects(readable);
+
+        tools.review_files("控制权变更条款", null);
+
+        assertTrue(seen.size() > 5, "五份文件加至少一次核查：" + seen);
+        assertFalse(seen.contains(false), seen.toString());
+    }
+
+    @Test
     @DisplayName("每份一行可列成表：结论与要做单独成栏，字段里的竖线和换行不拆行；未读排在未发现名单之前")
     void eachHitIsOneTableRowWithResultAndTodo() throws Exception {
         dataroom();

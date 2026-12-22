@@ -145,7 +145,14 @@ public class AssignmentService {
     /** 工具确认后建交办。appLanguage 是此刻的界面语言，之后每次运行都按它出提示与文件。 */
     public AssistantAssignment create(AssignmentDraft draft, Long projectId, Long userId, String conversationId,
                                       String modelId, String appLanguage) {
+        return create(draft, projectId, userId, conversationId, modelId, appLanguage, null);
+    }
+
+    /** 同上；assistantId 非空时归这个助理（它须是本人的、并且负责这个案件），为空按案件定归属。 */
+    public AssistantAssignment create(AssignmentDraft draft, Long projectId, Long userId, String conversationId,
+                                      String modelId, String appLanguage, Long assistantId) {
         requireProject(projectId, userId);
+        if (assistantId != null) requireCovering(assistantId, projectId, userId);
         AssignmentDraft d = draft.validate();
         LocalDateTime now = now();
         LocalDate targetDate = d.targetDate();
@@ -178,7 +185,8 @@ public class AssignmentService {
         AssistantAssignment a = new AssistantAssignment();
         a.setProjectId(projectId);
         a.setUserId(userId);
-        if (assistants != null) a.setAssistantId(assistants.resolveForMatter(userId, projectId).getId());
+        if (assistantId != null) a.setAssistantId(assistantId);
+        else if (assistants != null) a.setAssistantId(assistants.resolveForMatter(userId, projectId).getId());
         a.setTitle(d.title());
         a.setInstruction(d.instruction());
         a.setTriggerType(d.triggerType());
@@ -343,8 +351,12 @@ public class AssignmentService {
     /** 转交前的核对：交办是本人的，目标助理也是本人的、并且负责这件交办所在的案件。 */
     public void requireTransferable(Long id, Long userId, Long assistantId) {
         AssistantAssignment a = requireOwn(id, userId);
+        requireCovering(assistantId, a.getProjectId(), userId);
+    }
+
+    private void requireCovering(Long assistantId, Long projectId, Long userId) {
         UserAssistant target = assistants.requireOwn(userId, assistantId);
-        if (!assistants.covers(target, a.getProjectId())) {
+        if (!assistants.covers(target, projectId)) {
             throw new IllegalArgumentException(LangText.of("这个助理不负责这个案件，请先把案件加进它负责的范围。",
                     "This assistant doesn't handle this matter. Add the matter to its scope first."));
         }
@@ -353,6 +365,16 @@ public class AssignmentService {
     /** 交办现在就归这个助理（没有归属、或归属的助理已删除时算默认助理）。 */
     public boolean belongsTo(Long id, Long userId, Long assistantId) {
         return assistants.findForAssignment(requireOwn(id, userId)).filter(a -> a.getId().equals(assistantId)).isPresent();
+    }
+
+    /** 交办归属的助理的名字；没有时为 null。 */
+    public String assistantNameOf(AssistantAssignment a) {
+        return assistants == null ? null : assistants.findForAssignment(a).map(UserAssistant::getName).orElse(null);
+    }
+
+    /** 归属的助理此刻还负不负责这件交办的案件（范围收窄后可能不负责了，交办仍留在它名下）。 */
+    boolean coveredByItsAssistant(AssistantAssignment a) {
+        return assistants == null || assistants.findForAssignment(a).map(x -> assistants.covers(x, a.getProjectId())).orElse(true);
     }
 
     /** 把交办转给另一个助理（dev-board#2588）；只改归属。 */
@@ -734,6 +756,7 @@ public class AssignmentService {
         m.put("id", r.getId());
         m.put("assignmentId", r.getAssignmentId());
         m.put("assignmentTitle", a == null ? null : a.getTitle());
+        m.put("assistantName", a == null ? null : assistantNameOf(a));
         m.put("triggerLabel", triggerLabel(r, a));
         // 这次运行后面还排着几份新文件（每次最多读 20 份，走查 W5），详情页据此写「另有 N 份新文件排在下一次运行」
         m.put("waitingFiles", waiting(r));

@@ -383,4 +383,14 @@ class AssignmentR2FixesTest {
         assertTrue(second.getName().contains("2159"), "collision appends compact time suffix: " + second.getName());
         assertFalse(second.getName().contains("2026-12-19"), "even collision suffix stays compact: " + second.getName());
     }
+
+    /** 案件名里的双向控制符、零宽字符能让卡片看起来是另一个案件（dev-board#2588 复审）。 */
+    @Test
+    void theCardShowsNamesWithoutHiddenControlCharacters() {
+        AskUserQuestion q = AssignmentConfirmation.question(
+                "{\"title\":\"摘要\",\"instruction\":\"先出摘要\",\"triggerType\":\"NEW_FILE\"}", "q", "$5.00", null,
+                java.time.LocalDate.of(2027, 1, 1), "\u2066诉讼\u200B助理", "张三\u202E案\n案件：李四案");
+        assertTrue(q.question().contains("交给：诉讼 助理\n") && q.question().contains("案件：张三 案 案件：李四案\n"), q.question());
+        assertFalse(q.question().codePoints().anyMatch(cp -> Character.getType(cp) == Character.FORMAT), q.question());
+    }
 }

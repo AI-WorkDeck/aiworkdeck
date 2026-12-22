@@ -163,6 +163,12 @@ public class ToolRegistry {
             Map.entry("list_project_folders", "List folders"),
             Map.entry("task_create", "Create task"),
             Map.entry("create_assignment", "Set up standing instruction"),
+            Map.entry("list_matters", "List matters"),
+            Map.entry("list_matter_files", "List matter files"),
+            Map.entry("read_matter_file", "Read matter file"),
+            Map.entry("list_matter_tasks", "View matter schedule"),
+            Map.entry("assistant_remember", "Remember"),
+            Map.entry("assistant_forget", "Forget"),
             Map.entry("task_list", "List tasks"),
             Map.entry("task_update", "Update task"),
             Map.entry("deadline_compute", "Compute deadline"),
@@ -896,6 +902,65 @@ public class ToolRegistry {
     @org.springframework.beans.factory.annotation.Autowired
     private SseEmitterService sseEmitterService;
 
+    /** 助理对话的工具边界（dev-board#2588）：主 Agent、XML 兜底与子 Agent 都从这里分发，所以在这里判。null = 没有助理。 */
+    private com.checkba.service.assistant.AssistantChatPolicy assistantChatPolicy;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setAssistantChatPolicy(com.checkba.service.assistant.AssistantChatPolicy policy) {
+        this.assistantChatPolicy = policy;
+    }
+
+    /** 当前项目是不是助理的工作区（{@code Project.ASSISTANT}）：只看项目类型，不看会话能力或本轮状态。 */
+    public boolean isAssistantChat(Long projectId) {
+        return assistantChatPolicy != null && assistantChatPolicy.isAssistantWorkspace(projectId);
+    }
+
+    /**
+     * 助理对话的唯一一道工具闸：名单（{@code ASSISTANT_CHAT_TOOLS}）里的<b>内置</b>工具返回 null，其余一句白话拒绝；
+     * 不是助理对话恒为 null。查不出是不是助理对话时按拒绝算，不往外抛。
+     */
+    public String assistantChatRefusal(String name, Long projectId) {
+        String resolved = dispatchName(name);
+        if (assistantChatPolicy == null || (inAssistantList(resolved) && builtinTools.containsKey(resolved))) return null;
+        try {
+            return isAssistantChat(projectId) ? com.checkba.service.assistant.AssistantChatPolicy.refusalFor(resolved) : null;
+        } catch (RuntimeException e) {
+            log.warn("Could not tell whether project {} is an assistant workspace; tool '{}' not run", projectId, resolved, e);
+            return scopeUnknown();
+        }
+    }
+
+    private static boolean inAssistantList(String name) {
+        return name != null && com.checkba.service.assistant.AssistantChatPolicy.ASSISTANT_CHAT_TOOLS.contains(name);
+    }
+
+    private static String scopeUnknown() {
+        return "Error: " + LangText.of("暂时查不到这次对话能看哪些案件，这一步没有执行，请稍后再试。",
+                "Couldn't check which matters this chat may look at, so this step was not run. Try again shortly.");
+    }
+
+    /** 助理对话这一轮的全部工具规格：名单 ∩ 本会话可见的内置工具，加上平时不下发的助理专用工具与参数。 */
+    public List<ToolSpecification> assistantChatSpecifications(String conversationId) {
+        Map<String, ToolSpecification> specs = new java.util.LinkedHashMap<>();
+        for (ToolSpecification spec : getAllSpecifications(conversationId)) {
+            if (inAssistantList(spec.name()) && builtinTools.containsKey(spec.name())) specs.put(spec.name(), assistantSpec(spec));
+        }
+        for (String name : new java.util.TreeSet<>(com.checkba.service.assistant.AssistantChatPolicy.ONLY_TOOLS)) {
+            if (builtinTools.containsKey(name)) resolve(name, conversationId).ifPresent(t -> specs.put(name, t.spec()));
+        }
+        return new ArrayList<>(specs.values());
+    }
+
+    /** 说明以它开头 = 只在助理对话里下发的参数；普通对话的规格里没有（dev-board#2588）。 */
+    public static final String ASSISTANT_PARAM_MARKER = "助理对话专用";
+
+    private ToolSpecification assistantSpec(ToolSpecification spec) {
+        Method method = builtinTools.get(spec.name()).method();
+        return java.util.Arrays.stream(method.getParameters()).map(p -> p.getAnnotation(dev.langchain4j.agent.tool.P.class))
+                .anyMatch(p -> p != null && p.value().startsWith(ASSISTANT_PARAM_MARKER))
+                ? offerable(ToolSpecifications.toolSpecificationFrom(method), true) : spec;
+    }
+
     public ToolRegistry(List<AgentToolComponent> toolComponents, PluginService pluginService,
                         ClientCapabilityService clientCapabilityService) {
         this.toolComponents = toolComponents;
@@ -1021,6 +1086,10 @@ public class ToolRegistry {
      * {@code InternalOpenAiHelper.toOpenAiParameters} 对两者生成同一个空 schema。
      */
     static ToolSpecification offerable(ToolSpecification spec) {
+        return offerable(spec, false);
+    }
+
+    private static ToolSpecification offerable(ToolSpecification spec, boolean assistantChat) {
         dev.langchain4j.model.chat.request.json.JsonObjectSchema params = spec.parameters();
         if (params == null || params.properties() == null || params.properties().isEmpty()) {
             return spec;
@@ -1028,7 +1097,7 @@ public class ToolRegistry {
         Map<String, dev.langchain4j.model.chat.request.json.JsonSchemaElement> kept =
                 new java.util.LinkedHashMap<>();
         params.properties().forEach((name, schema) -> {
-            if (!isServerContextParam(name) && !isRetiredParam(schema)) {
+            if (!isServerContextParam(name) && !isRetiredParam(schema) && (assistantChat || !isAssistantParam(schema))) {
                 kept.put(name, schema);
             }
         });
@@ -1058,6 +1127,11 @@ public class ToolRegistry {
             rebuilt.parameters(schema.build());
         }
         return rebuilt.build();
+    }
+
+    private static boolean isAssistantParam(dev.langchain4j.model.chat.request.json.JsonSchemaElement schema) {
+        String description = describedBy(schema);
+        return description != null && description.startsWith(ASSISTANT_PARAM_MARKER);
     }
 
     private static boolean isRetiredParam(
@@ -1396,6 +1470,9 @@ public class ToolRegistry {
                     ? new ToolResult(com.checkba.service.ai.tools.ToolShims.hint(r.output(), resolvedName), r.tool(), true)
                     : r;
         }
+        // 助理对话：在 MCP、声明工具、插件各条分支之前判，名单以外一律到此为止
+        String outsideAssistantList = ctx == null ? null : assistantChatRefusal(resolvedName, ctx.projectId());
+        if (outsideAssistantList != null) return new ToolResult(outsideAssistantList, null, true);
         if (userMcpService != null && resolvedName.startsWith("user_mcp_")) {
             var binding = userMcpService.find(resolvedName, ctx == null ? null : ctx.userId());
             if (binding == null || !clientCapabilityService.isToolVisible(resolvedName, ctx == null ? null : ctx.conversationId()))
@@ -1447,27 +1524,37 @@ public class ToolRegistry {
                         + "' requires permission(s) " + missing
                         + " not declared in the plugin manifest \"permissions\".", tool, true);
             }
-            // 宿主 SPI 的调用上下文（projectId/userId 以服务端为准，模型传的参数不可信）
-            if (pluginHostFactory != null) {
-                pluginHostFactory.bindCall(ctx);
-            }
         }
 
-        // 装填线程上下文：修复流式回调线程与请求线程不一致导致的 ThreadLocal 丢失/串会话问题
-        ToolContextHolder.set(ctx);
-        if (ctx != null) {
-            if (ctx.projectId() != null) {
-                ProjectContextHolder.setProjectId(String.valueOf(ctx.projectId()));
-            }
-            if (ctx.conversationId() != null) {
-                ProjectContextHolder.setConversationId(ctx.conversationId());
-            }
-            if (ctx.userId() != null) {
-                ProjectContextHolder.setUserId(ctx.userId());
-            }
+        // 可读范围要查库，先算好再碰线程变量：查库失败时线程上什么都不留，回一句可重试的话
+        java.util.function.LongPredicate readable;
+        try {
+            readable = assistantChatPolicy == null || ctx == null ? null
+                    : assistantChatPolicy.readableProjects(ctx.projectId(), ctx.userId());
+        } catch (RuntimeException e) {
+            log.warn("Could not resolve the readable projects for tool '{}'", resolvedName, e);
+            return new ToolResult(scopeUnknown(), tool, true);
         }
 
         try {
+            // 宿主 SPI 的调用上下文（projectId/userId 以服务端为准，模型传的参数不可信）
+            if (tool.fromPlugin() && pluginHostFactory != null) {
+                pluginHostFactory.bindCall(ctx);
+            }
+            // 装填线程上下文：修复流式回调线程与请求线程不一致导致的 ThreadLocal 丢失/串会话问题
+            ToolContextHolder.set(ctx);
+            if (ctx != null) {
+                if (ctx.projectId() != null) {
+                    ProjectContextHolder.setProjectId(String.valueOf(ctx.projectId()));
+                }
+                if (ctx.conversationId() != null) {
+                    ProjectContextHolder.setConversationId(ctx.conversationId());
+                }
+                if (ctx.userId() != null) {
+                    ProjectContextHolder.setUserId(ctx.userId());
+                }
+                ProjectContextHolder.setReadableProjects(readable);
+            }
             // 平台通道身份（PlatformAiUserScope）与上面几个 ThreadLocal 是同一类问题：
             // 作用域在 taskExecutor 线程建立，而工具分发跑在流式回调线程/子 Agent 线程上，
             // ThreadLocal 不跟着走。ctx.userId() 这里本来就有，按它重建即可——

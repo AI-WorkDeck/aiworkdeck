@@ -243,7 +243,7 @@ public final class EvalHarness {
                     return assembled;
                 });
 
-        MemoryPipelineService memoryPipeline = mock(MemoryPipelineService.class);
+        MemoryPipelineService memoryPipeline = c.memoryPipeline != null ? c.memoryPipeline : mock(MemoryPipelineService.class);
 
         List<ArtifactSave> artifactSaves = new CopyOnWriteArrayList<>();
         List<String> folderRenames = new CopyOnWriteArrayList<>();
@@ -302,7 +302,7 @@ public final class EvalHarness {
                         mock(com.checkba.repository.AgentRunRecordRepository.class), turnTracker),
                 workSessionService, failoverProperties, runLoopCompactor,
                 telemetry, turnTracker,
-                mock(com.checkba.service.telemetry.MatterClassifierService.class),
+                c.matterClassifier != null ? c.matterClassifier : mock(com.checkba.service.telemetry.MatterClassifierService.class),
                 new com.checkba.service.ai.OfficePassStateStore());
         // 工具渐进披露（dev-board#810）与活跃文档类目裁剪（dev-board#1064）都默认开，与生产一致。
         // -Dai.tools.progressive-disclosure.enabled=false / -Dai.tools.doc-session-category-trim.enabled=false
@@ -326,11 +326,14 @@ public final class EvalHarness {
                 com.checkba.repository.ProjectRepository projects = mock(com.checkba.repository.ProjectRepository.class);
                 com.checkba.model.entity.Project project = new com.checkba.model.entity.Project();
                 project.setId(1L);
+                project.setName("本案");
                 project.setProjectType(c.projectType);
                 when(projects.findById(1L)).thenReturn(java.util.Optional.of(project));
                 assignmentTools.setProjects(projects);
                 assignmentTools.setCapabilities(registry.capabilities());
                 orchestrator.setAssignmentTools(assignmentTools);
+                wireAssistants(orchestrator, assignmentTools, registry, projects,
+                        com.checkba.model.entity.Project.ASSISTANT.equals(c.projectType));
             }
         }
         if (!perturbationList.isEmpty()) {
@@ -356,6 +359,11 @@ public final class EvalHarness {
             // 必须用 registry 自己那一个登记簿——init() 把工具的 ToolMeta.requiresHost 声明推进去了，
             // 另 new 一个拿不到那些声明（dev-board#799）。
             registry.capabilities().record(request.getConversationId(), c.clientCapability, c.officeHost);
+            if (com.checkba.model.entity.Project.ASSISTANT.equals(c.projectType)) {
+                // 助理对话接了编排器自己的登记（wireAssistants），起跑时按请求再记一次
+                request.setClientCapability(c.clientCapability);
+                request.setOfficeHost(c.officeHost);
+            }
         }
         if (c.activeDocument != null) {
             AiAgentController.ContextItem active = new AiAgentController.ContextItem();
@@ -380,6 +388,35 @@ public final class EvalHarness {
                 scripted.toolsOfferedPerCall(), scripted.toolNamesOfferedPerCall(),
                 scripted.promptTextPerCall(), List.copyOf(checkpointFileIds), scripted.remainingTurns(),
                 scripted.offeredToolCountPerCall(), scripted.offeredSchemaTokensPerCall(), editorReadCalls.get());
+    }
+
+    /**
+     * 助理（dev-board#2588）与生产一样在每种对话里都接上。assistantChat：项目 1 是助理 5「诉讼助理」的工作区，只负责案件 21「张三案」；
+     * 否则项目 1 是普通案件，同一个助理负责它。
+     */
+    private static void wireAssistants(AgentOrchestrator orchestrator, com.checkba.service.ai.tools.AssignmentTools assignmentTools,
+                                       RecordingToolRegistry registry, com.checkba.repository.ProjectRepository projects,
+                                       boolean assistantChat) {
+        com.checkba.model.entity.UserAssistant assistant = new com.checkba.model.entity.UserAssistant();
+        assistant.setId(5L);
+        assistant.setUserId(7L);
+        assistant.setName("诉讼助理");
+        assistant.setHomeProjectId(assistantChat ? 1L : 88L);
+        com.checkba.model.entity.Project matter = new com.checkba.model.entity.Project();
+        matter.setId(21L);
+        matter.setName("张三案");
+        when(projects.findById(21L)).thenReturn(Optional.of(matter));
+        com.checkba.service.assistant.AssistantService assistants = mock(com.checkba.service.assistant.AssistantService.class);
+        when(assistants.findByHomeProject(assistant.getHomeProjectId())).thenReturn(Optional.of(assistant));
+        when(assistants.covers(assistant, 21L)).thenReturn(true);
+        when(assistants.findForMatter(7L, 1L)).thenReturn(Optional.of(assistant));
+        var policy = new com.checkba.service.assistant.AssistantChatPolicy(assistants, projects, null, null, true);
+        assignmentTools.setTargets(new com.checkba.service.assistant.AssignmentTargets(policy, assistants, projects));
+        registry.setAssistantChatPolicy(policy);
+        orchestrator.setAssistantChatPolicy(policy);
+        if (assistantChat) {
+            org.springframework.test.util.ReflectionTestUtils.setField(orchestrator, "clientCapabilities", registry.capabilities());
+        }
     }
 
     /** 内置 skills 目录（与 EvalCase.casesDir 同思路：兼容从 backend/ 或仓库根目录跑测试） */
