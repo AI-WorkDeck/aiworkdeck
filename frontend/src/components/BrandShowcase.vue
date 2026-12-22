@@ -7,6 +7,7 @@
   <view class="brand-showcase" :class="{ 'is-en': en }">
     <view class="bs-stage" :style="{ transform: stageTransform }">
       <text class="bs-eyebrow">{{ $t('onboarding.unlock.brand.brand') }} · {{ $t('onboarding.unlock.brand.edition') }}</text>
+      <text v-if="productNameZh" class="bs-name-zh">{{ productNameZh }}</text>
       <view class="bs-title">
         <text>{{ taglineHead }}</text><text class="bs-title-accent">{{ taglineAccent }}</text>
       </view>
@@ -32,6 +33,7 @@
 
 <script>
 import { host } from '@/services/host.js'
+import { PRODUCT_NAME_ZH } from '@/config/product-name.js'
 
 // 十类工作来源，与官网 ConvergenceHero 同名同序（顺序由 check-brand-copy 钉住）。
 // tone 是来源类别的色点：文档蓝 / 珊瑚 / 研究淡紫 / 暖金 / 竹月青，与官网 hero 的角色配色同族。
@@ -69,6 +71,9 @@ export default {
     en() {
       // 读 $i18n.locale 而不是 isEnglish()：后者不是响应式的，解锁页就地切语言后排版类不跟
       return String(this.$i18n.locale || '') !== 'zh-CN' && String(this.$i18n.locale || '') !== 'zh-TW'
+    },
+    productNameZh() {
+      return String(this.$i18n.locale || '') === 'zh-CN' ? PRODUCT_NAME_ZH : ''
     },
     isIntl() {
       return this.site === 'intl'
@@ -170,6 +175,13 @@ export default {
   line-height: 1;
   font-weight: 500;
   color: var(--awd-text-2);
+}
+
+.bs-name-zh {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--awd-text-3);
 }
 
 .bs-title {
