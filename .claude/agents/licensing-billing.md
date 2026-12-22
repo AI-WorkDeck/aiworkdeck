@@ -480,6 +480,8 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
   `$i18n.locale`，别读 `isEnglish()`——它不是响应式的，就地切换后不跟（BrandShowcase 的 `is-en` 踩过）。
   试用码/手工粘 `awdk_` Key 那条路**只在 `trialCodeEnabled`
   时才有**，由卡片底部链接进入（官方发布版关闭，见「必须账户登录」一节），不再是常驻的页签。
+  中文产品名 `productNameZh` 只在 zh-CN 作「AI WorkDeck」下的第二行（登录页左栏 `frontend/src/config/product-name.js`、
+  关于窗口 `desktop/main/about-window.js`），不进 locale 词典，也不进任何名称字段。
   品牌文案（十类工作来源、标语等）唯一来源是 `design/copy/brand-copy.json`，与
   `onboarding.unlock.brand.*` 的 i18n 值逐字对拍（`frontend/scripts/check-brand-copy.mjs`，
   已并入 `npm run check:locales`）——改文案先改 json，别直接改组件里的字符串。

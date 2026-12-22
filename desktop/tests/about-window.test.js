@@ -90,6 +90,19 @@ test('English title and links preserve legal content; only three explicit HTTPS 
   assert.equal(win.closed, true)
 })
 
+test('Chinese product name is a second line in zh-CN only and never replaces the registered name', () => {
+  const name = require('../../design/copy/brand-copy.json').copy.productNameZh.zh
+  for (const locale of ['zh-CN', 'zh-TW', 'en-US']) {
+    setAppLanguage(locale)
+    const win = showAboutWindow(parent)
+    const html = decodeURIComponent(win.url.split(',').slice(1).join(','))
+    assert.ok(html.includes('<h1>AI WorkDeck</h1>'), locale)
+    assert.equal(html.split(name).length - 1, locale === 'zh-CN' ? 1 : 0, locale)
+    assert.doesNotMatch(win.options.title, /包晴天/)
+    win.close()
+  }
+})
+
 test('About does not create a window while the main window is unavailable or destroyed', () => {
   const count = windows.length
   showAboutWindow(null)

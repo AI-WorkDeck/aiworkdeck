@@ -79,5 +79,10 @@ for (const { lang, locale } of LANGS) {
   }
 }
 
+const { PRODUCT_NAME_ZH } = await import(pathToFileURL(path.resolve(frontendRoot, 'src/config/product-name.js')).href)
+if (PRODUCT_NAME_ZH !== copy.productNameZh.zh) {
+  fail(`product-name.js「${PRODUCT_NAME_ZH}」与 brand-copy.json 的 productNameZh「${copy.productNameZh.zh}」不一致`)
+}
+
 if (failed) process.exit(1)
 console.log('✓ 品牌文案与 design/copy/brand-copy.json 逐字一致')
