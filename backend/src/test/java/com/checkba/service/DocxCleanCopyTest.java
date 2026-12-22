@@ -236,6 +236,7 @@ class DocxCleanCopyTest {
         assertEquals("[R1C1, ]", cells(r.bytes()));
         String xml = doc(r.bytes());
         assertEquals(3, count(xml, "p"), "each cell keeps a paragraph, plus the body paragraph: " + xml);
+        assertEquals(1, r.revisions(), "the accepted mark deletion is counted even though the paragraph stays");
     }
 
     @Test void ordinaryParagraphsAreUntouched() throws Exception {
@@ -243,6 +244,115 @@ class DocxCleanCopyTest {
         var r = DocxCleanCopy.apply(DocxFinalViewTest.docx(body, ""));
         assertEquals("[一][二][][三]", paragraphs(r.bytes()));
         assertEquals(0, r.revisions());
+    }
+
+    // ---- 独立复核 PR #2493 的五个阻断项 ----
+
+    private static final String ROW_DEL = "<w:trPr><w:del w:id=\"6\" w:author=\"A\"/></w:trPr>";
+    private static final String MERGE_CONT = "<w:cellMerge w:id=\"0\" w:author=\"A\" w:vMerge=\"cont\"/>";
+
+    @Test void blocker1TextInADeletedRowIsNotRescuedByACellMergeIntoTheRowAbove() throws Exception {
+        var r = DocxCleanCopy.apply(DocxFinalViewTest.docx(table(1,
+                cell("保留A", ""), ROW_DEL + cell("删掉的B", MERGE_CONT)), ""));
+        String xml = doc(r.bytes());
+        assertFalse(xml.contains("删掉的B"), xml);
+        assertEquals("[保留A]", cells(r.bytes()));
+    }
+
+    @Test void blocker1RetainedTextIsNotMovedIntoAnOriginInADeletedRow() throws Exception {
+        var r = DocxCleanCopy.apply(DocxFinalViewTest.docx(table(1,
+                ROW_DEL + cell("删掉的A", ""), cell("保留C", MERGE_CONT)), ""));
+        String xml = doc(r.bytes());
+        assertFalse(xml.contains("删掉的A"), xml);
+        assertEquals("[保留C]", cells(r.bytes()));
+        assertFalse(xml.contains("<w:vMerge/>"), "no continuation without a cell above it: " + xml);
+    }
+
+    private static String sdtCell(String text, String tcPr) {
+        return "<w:sdt><w:sdtPr/><w:sdtContent>" + cell(text, tcPr) + "</w:sdtContent></w:sdt>";
+    }
+
+    @Test void blocker2ACellInAContentControlSurvivesWhenItsDirectSiblingIsDeleted() throws Exception {
+        var r = DocxCleanCopy.apply(DocxFinalViewTest.docx(table(2,
+                cell("删掉的X", CELL_DEL) + sdtCell("控件里保留", "")), ""));
+        String xml = doc(r.bytes());
+        assertTrue(xml.contains("控件里保留"), xml);
+        assertFalse(xml.contains("删掉的X"), xml);
+        assertEquals(1, count(xml, "tr"), xml);
+    }
+
+    @Test void blocker2ARowWhoseOnlyCellIsADeletedWrappedCellIsRemoved() throws Exception {
+        var r = DocxCleanCopy.apply(DocxFinalViewTest.docx(table(1,
+                cell("R1", ""), sdtCell("删掉的R2", CELL_DEL)), ""));
+        String xml = doc(r.bytes());
+        assertFalse(xml.contains("删掉的R2"), xml);
+        assertEquals(1, count(xml, "tr"), "the emptied row goes too: " + xml);
+    }
+
+    @Test void blocker2AWrappedCellKeepsItsGridColumn() throws Exception {
+        var r = DocxCleanCopy.apply(DocxFinalViewTest.docx(table(2,
+                cell("R1C1", "") + sdtCell("R1C2", ""), cell("R2C1", "") + cell("R2C2", CELL_DEL)), ""));
+        String xml = doc(r.bytes());
+        assertEquals(2, count(xml, "gridCol"), "column 2 is still used by the wrapped cell: " + xml);
+        assertFalse(xml.contains("R2C2"), xml);
+    }
+
+    @Test void blocker2AWrappedCellMergeIsAccepted() throws Exception {
+        var r = DocxCleanCopy.apply(DocxFinalViewTest.docx(table(1,
+                cell("上", ""), sdtCell("下", MERGE_CONT)), ""));
+        String xml = doc(r.bytes());
+        assertFalse(xml.contains("cellMerge"), xml);
+        assertTrue(xml.contains("<w:vMerge w:val=\"restart\"/>") && xml.contains("<w:vMerge/>"), xml);
+        assertTrue(xml.indexOf("下") < xml.indexOf("<w:sdt>"), "the continued cell's text moved into the top cell: " + xml);
+    }
+
+    @Test void blocker3MergedContentGoesAfterPPrEvenWithWhitespaceAndComments() throws Exception {
+        String body = "<w:p>" + MARK_DEL + "<w:r><w:t>甲</w:t></w:r></w:p>"
+                + "<w:p>\n    <!-- 注释 -->\n    <w:pPr><w:jc w:val=\"center\"/></w:pPr>\n    <w:r><w:t>乙</w:t></w:r>\n</w:p>";
+        var r = DocxCleanCopy.apply(DocxFinalViewTest.docx(body, ""));
+        String xml = doc(r.bytes());
+        assertEquals("[甲乙]", paragraphs(r.bytes()));
+        assertTrue(xml.indexOf("<w:pPr>") < xml.indexOf("甲"), "pPr must stay the first element of the paragraph: " + xml);
+    }
+
+    @Test void blocker4DeletingTheStartOfAVerticalMergeLeavesNoOrphanContinuation() throws Exception {
+        var r = DocxCleanCopy.apply(DocxFinalViewTest.docx(table(1,
+                cell("起点", "<w:vMerge w:val=\"restart\"/>" + CELL_DEL), cell("续接", "<w:vMerge/>")), ""));
+        String xml = doc(r.bytes());
+        assertFalse(xml.contains("起点"), xml);
+        assertEquals("[续接]", cells(r.bytes()));
+        assertFalse(xml.contains("<w:vMerge/>"), "the surviving first row cannot continue anything: " + xml);
+    }
+
+    @Test void blocker4ACellShiftedOverAContinuationDoesNotAdoptIt() throws Exception {
+        // 删掉 B 后 C 左移一列，F 正上方不再是它原来的合并起点 C
+        var r = DocxCleanCopy.apply(DocxFinalViewTest.docx(table(3,
+                cell("A", "") + cell("B", CELL_DEL) + cell("C", "<w:vMerge w:val=\"restart\"/>"),
+                cell("D", "") + cell("E", "") + cell("F", "<w:vMerge/>")), ""));
+        String xml = doc(r.bytes());
+        assertEquals("[A, C][D, E, F]", cells(r.bytes()));
+        assertFalse(xml.contains("<w:vMerge/>"), xml);
+    }
+
+    @Test void blocker4DeletingAMiddleRowOfAMergeKeepsTheMerge() throws Exception {
+        var r = DocxCleanCopy.apply(DocxFinalViewTest.docx(table(1,
+                cell("头", "<w:vMerge w:val=\"restart\"/>"), ROW_DEL + cell("", "<w:vMerge/>"), cell("", "<w:vMerge/>")), ""));
+        String xml = doc(r.bytes());
+        assertEquals(2, count(xml, "tr"), xml);
+        assertEquals(2, count(xml, "vMerge"), "restart + one continuation: " + xml);
+    }
+
+    @Test void blocker5ADeletedMarkCarryingASectionBreakIsNotMerged() throws Exception {
+        String body = "<w:p><w:pPr><w:rPr><w:del w:id=\"1\" w:author=\"A\"/></w:rPr>"
+                + "<w:sectPr><w:headerReference w:type=\"default\" r:id=\"rId9\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"/>"
+                + "<w:pgSz w:w=\"11906\" w:h=\"16838\"/></w:sectPr></w:pPr><w:r><w:t>第一节</w:t></w:r></w:p>"
+                + "<w:p><w:r><w:t>第二节</w:t></w:r></w:p>";
+        var r = DocxCleanCopy.apply(DocxFinalViewTest.docx(body, ""));
+        String xml = doc(r.bytes());
+        assertEquals("[第一节][第二节]", paragraphs(r.bytes()));
+        assertTrue(xml.contains("<w:sectPr>") && xml.contains("headerReference"), xml);
+        assertFalse(xml.contains("w:del"), xml);
+        assertEquals(1, r.revisions());
     }
 
     @Test void aFileThatIsNotWordIsRefused() {
