@@ -132,9 +132,9 @@ public final class AssignmentConfirmation {
                         "The target date cannot be in the past."));
             }
         }
-        // Round-9 P1 #5b: NEW_FILE 监听进入本项目的全部新文件（不按发送方过滤），在确认卡上如实写明边界而非静默扩大范围
+        // Round-9 P1 #5b: NEW_FILE 监听进入本案件的全部新文件（不按发送方过滤），用「任何」如实写明边界而非静默扩大范围
         String when = AssistantAssignment.NEW_FILE.equals(d.triggerType())
-                ? LangText.of("项目有新文件进入时（不区分来源）", "When any new file enters this project, regardless of sender")
+                ? LangText.of("案件有任何新文件进来时", "When any new file arrives in this matter")
                 : AssignmentTexts.when(d.triggerType(), d.frequency(), d.dayOfWeek(), d.timeOfDay(),
                         targetDate, d.leadDays(), targetLabel);
         String what = shorten(d.instruction());

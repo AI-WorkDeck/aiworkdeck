@@ -848,6 +848,13 @@ public class AgentOrchestrator {
         return conversationId != null && activeRuns.get(conversationId) != null;
     }
 
+    /** 这个项目里此刻在跑的会话（删助理之前要先把它们停下来，dev-board#2588）。 */
+    public List<String> activeConversationIds(Long projectId) {
+        return activeRuns.values().stream()
+                .filter(guard -> projectId != null && guard.originalRequest != null && projectId.equals(guard.originalRequest.getProjectId()))
+                .map(guard -> guard.conversationId).toList();
+    }
+
     /** Current durable-run identity exposed to the receipt/controller layer. */
     public String activeRunId(String conversationId) {
         RunGuard guard = activeRuns.get(conversationId);
@@ -1005,14 +1012,6 @@ public class AgentOrchestrator {
         // 桥上的等待与 LLM 请求是两条独立的阻塞，缺一条停止就还是「按了要等」
         editorBridgeService.cancelPendingActions(conversationId);
         return true;
-    }
-
-    /** 停掉这个项目里正在跑的每一轮（dev-board#2588：助理被删，它的工作区里不该再有计费的回答）。 */
-    public void cancelProjectRuns(Long projectId) {
-        for (RunGuard guard : java.util.List.copyOf(activeRuns.values())) {
-            if (projectId != null && guard.originalRequest != null
-                    && projectId.equals(guard.originalRequest.getProjectId())) setCancelled(guard.conversationId);
-        }
     }
 
     /**
@@ -3696,7 +3695,8 @@ public class AgentOrchestrator {
         try {
             if (guard.inboxItemId != null) requireInboxExecutionAccess(guard.conversationId, guard.inboxItemId, userId);
             else requireLiveAssistant(request.getProjectId(), userId);
-        } catch (SecurityException denied) {
+        } catch (SecurityException | java.util.NoSuchElementException denied) {
+            // NoSuchElement：排队等线程时助理被删，这一条连同对话一起没了（dev-board#2588）；不收尾的话会话会一直算「在跑」
             if (guard.inboxItemId != null) inboxService.interruptRun(guard.runId);
             markRunState(guard, AgentRunStateService.RunStatus.ERROR);
             sendRunEvent(guard, "error", denied.getMessage());

@@ -22,7 +22,7 @@ export default {
   "restartRestoring": "Восстановление исходного разговора и документа…",
   "restartRestoreFailed": "Не удалось восстановить исходный документ или разговор. Задача сохранена; вы можете повторить попытку.",
   "restartCancel": "Не сейчас",
-  "restartTask": "Задача {id}",
+  "restartContinueLast": "Продолжить последнюю беседу",
   "shellStart": {
     "slow": "Ещё запускается (первый запуск после обновления может занять больше времени)",
     "details": "Подробнее",
@@ -210,6 +210,7 @@ export default {
   "railEditEnter": "Упорядочить боковую панель (перетащите для изменения порядка или закрепления)",
   "railEditDone": "Завершить упорядочивание",
   "railLabelHome": "Обзор",
+  "railLabelAssistants": "Ассист.",
   "railLabelClient": "Клиенты",
   "railLabelFiles": "Файлы",
   "railLabelPlugins": "Плагины",

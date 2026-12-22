@@ -82,6 +82,18 @@ public class SseEmitterService {
      */
     private final Map<String, Long> deliveredHighWater = new ConcurrentHashMap<>();
 
+    /** 这次进程的标识：前端看到它变了就把去重游标清零（dev-board#2588 走查）。 */
+    private final String serverRun = java.util.UUID.randomUUID().toString();
+
+    /**
+     * 一条会话的序号从这里数起：当前毫秒数 × 1000。序号只在内存里，进程重启、或 {@link #purgeReplayIfOversized} 清掉之后都要重新数；
+     * 从 1 数起的话，客户端带着上一轮的旧游标（比如 400）重连，新的 1..n 全被当成「已经收到过」跳过。
+     * 这样新序号总大于发出去过的任何旧序号，且在 JS 安全整数之内。
+     */
+    private static java.util.concurrent.atomic.AtomicLong newSequence() {
+        return new java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis() * 1000);
+    }
+
     /** 不进缓冲的事件：补发它们没有意义，只会挤掉真正需要补的内容。 */
     private static boolean bufferable(String eventName) {
         return !"heartbeat".equals(eventName) && !"connected".equals(eventName)
@@ -253,8 +265,8 @@ public class SseEmitterService {
         }
         log.info("SSE connection established: {}", connectionId);
         
-        // Send immediate initial event to confirm connection
-        send(connectionId, "connected", "Connection established");
+        // Send immediate initial event to confirm connection；带上这次进程的标识，前端据此知道后端重启过
+        send(connectionId, "connected", "Connection established " + serverRun);
 
         // 断点续传：补发客户端在断线空档里漏掉的事件。放在 connected 之后，
         // 让客户端先确认连上、再按原顺序收到补发内容。
@@ -284,7 +296,7 @@ public class SseEmitterService {
         String payload = data == null ? "" : String.valueOf(data);
         long id = 0L;
         if (bufferable(eventName)) {
-            id = eventSeq.computeIfAbsent(connectionId, k -> new java.util.concurrent.atomic.AtomicLong())
+            id = eventSeq.computeIfAbsent(connectionId, k -> newSequence())
                     .incrementAndGet();
             buffer(connectionId, new BufferedEvent(id, eventName, payload));
         }
@@ -391,6 +403,11 @@ public class SseEmitterService {
         synchronized (q) {
             return q.stream().filter(ev -> ev.id() > since).map(BufferedEvent::name).toList();
         }
+    }
+
+    /** 这条会话发出去的最后一个事件序号，回归用例用。 */
+    long lastEventId(String connectionId) {
+        return eventSeq.get(connectionId).get();
     }
 
     /** 上一次 createConnection 为该会话补发的事件条数。 */

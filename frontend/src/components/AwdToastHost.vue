@@ -44,9 +44,9 @@
           <span class="awd-toast__text">{{ item.title }}</span>
           <span v-if="item.subtitle" class="awd-toast__subtitle">{{ item.subtitle }}</span>
         </span>
-        <!-- A result the user waited for (dev-board#2509 round 1): it stays, with its own action and a close button -->
+        <!-- A result the user waited for (dev-board#2509 round 1): its own action, and a close button when it stays or names one -->
         <component :is="'button'" v-if="item.actionText" type="button" class="awd-toast__btn" @click.stop="tap(item)">{{ item.actionText }}</component>
-        <component :is="'button'" v-if="item.sticky" type="button" class="awd-toast__close" :aria-label="item.dismissText || undefined" :title="item.dismissText || undefined" @click.stop="dismiss(item.id)">
+        <component :is="'button'" v-if="item.sticky || item.dismissText" type="button" class="awd-toast__close" :aria-label="item.dismissText || undefined" :title="item.dismissText || undefined" @click.stop="dismiss(item.id)">
           <svg viewBox="0 0 20 20" width="14" height="14" fill="none" aria-hidden="true"><path d="M5 5 15 15M15 5 5 15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
         </component>
       </div>

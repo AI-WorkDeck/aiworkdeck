@@ -14,7 +14,6 @@ import com.checkba.service.ai.SseEmitterService;
 import com.checkba.service.assignment.AssignmentConfirmation;
 import com.checkba.service.assignment.AssignmentDraft;
 import com.checkba.service.assignment.AssignmentService;
-import com.checkba.service.assignment.AssignmentTexts;
 import com.checkba.service.assistant.AssignmentTargets;
 import dev.langchain4j.agent.tool.P;
 import dev.langchain4j.agent.tool.Tool;
@@ -199,36 +198,23 @@ public class AssignmentTools implements AgentToolComponent {
         return confirmationSentence(created, null);
     }
 
-    /** 同上；助理对话里建的写明是哪个案件（那里没有「本项目」）。 */
+    /**
+     * 同上，说明交给了哪个助理（dev-board#2588）。只报助理名与标题：做什么、何时做、上限确认卡上刚写过。
+     * 开头两种写法被 ChatSuggestionService、前端 useInDocumentVisibility / ChatInterface 当作交办回执识别，改字要一起改。
+     */
     public static String confirmationSentence(AssistantAssignment created, AssignmentTargets.Target target) {
-        String matter = target == null || !target.fromAssistant() || target.matterName() == null ? null
-                : com.checkba.service.assistant.AssistantPrompt.oneLine(target.matterName().replaceAll(QUOTES, ""), 200);
-        // 交给用户 / 模型照抄的这句话里不放任何引号（dev-board#2509 F）
-        String what = created.getInstruction() == null ? "" : created.getInstruction().strip()
-                .replaceAll(QUOTES, "")
+        String title = plain(created.getTitle());
+        if (title.isEmpty()) title = plain(created.getInstruction());
+        String name = target == null ? "" : plain(target.assistantName());
+        return name.isEmpty()
+                ? LangText.of("交办已设好：" + title + "。", "Standing instruction set: " + title + ".")
+                : LangText.of("好，已交给" + name + "：" + title + "。", "Okay, " + name + " will take care of it: " + title + ".");
+    }
+
+    /** 交给用户 / 模型照抄的这句话里不放任何引号（dev-board#2509 F），也不留句尾标点。 */
+    private static String plain(String text) {
+        return com.checkba.service.assistant.AssistantPrompt.oneLine(text == null ? "" : text.replaceAll(QUOTES, ""), 200)
                 .replaceAll("[。．.！!；;，,、：:\\s]+$", "");
-        boolean newFile = AssistantAssignment.NEW_FILE.equals(created.getTriggerType());
-        boolean propose = created.isProposeRevision();
-        String whenZh = newFile ? "以后每有新文件进入本项目，" : AssignmentTexts.when(created) + "，";
-        String whenEn = newFile ? "from now on, whenever a new file arrives in this project, "
-                : lowerFirst(AssignmentTexts.when(created)) + ", ";
-        String outZh = propose ? "，以待审修订建议呈现且在经你接受前不改原文件，" : "，存成新文件，";
-        String outEn = propose ? ", propose tracked-change revisions without modifying original files until you accept, "
-                : ", save the result as a new file ";
-        String sentenceZh = "交办已设好：" + whenZh + "我" + what + outZh
-                + "并在右上角消息中心提醒你。可在上方的交办列表里暂停、修改或删除。";
-        String sentenceEn = "Standing instruction set: " + whenEn + "I will " + what + outEn
-                + "and let you know in the message center at the top right. "
-                + "You can pause, edit or delete it in the standing instructions list above.";
-        if (matter != null) {
-            sentenceZh = "交办已设好，案件：" + matter + "。" + (newFile ? "以后每有新文件进入这个案件，" : whenZh) + "我" + what + outZh
-                    + "并在右上角消息中心提醒你。可在这个助理的交办里暂停、修改或删除。";
-            sentenceEn = "Standing instruction set for " + matter + ": "
-                    + (newFile ? "from now on, whenever a new file arrives in this matter, " : whenEn) + "I will " + what + outEn
-                    + "and let you know in the message center at the top right. "
-                    + "You can pause, edit or delete it in this assistant's standing instructions.";
-        }
-        return LangText.of(sentenceZh, sentenceEn);
     }
 
     /** 取消确认卡后直出给用户的确定性回复（零模型调用）。 */
@@ -254,8 +240,4 @@ public class AssignmentTools implements AgentToolComponent {
 
     /** 交给模型照抄的句子里去掉的引号：中英文单双引号、直角引号、书名号不算（文件名要用）。 */
     static final String QUOTES = "[\"'“”‘’「」『』]";
-
-    private static String lowerFirst(String s) {
-        return s == null || s.isEmpty() ? "" : Character.toLowerCase(s.charAt(0)) + s.substring(1);
-    }
 }

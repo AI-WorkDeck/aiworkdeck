@@ -22,7 +22,7 @@ export default {
   "restartRestoring": "원본 대화 및 문서를 복원하는 중…",
   "restartRestoreFailed": "원본 문서나 대화를 복원할 수 없습니다. 작업은 유지되며 다시 시도할 수 있습니다.",
   "restartCancel": "나중에",
-  "restartTask": "작업 {id}",
+  "restartContinueLast": "지난 대화 이어서 하기",
   "shellStart": {
     "slow": "아직 시작하는 중입니다(업데이트 후 첫 실행은 더 오래 걸릴 수 있습니다)",
     "details": "자세히",
@@ -210,6 +210,7 @@ export default {
   "railEditEnter": "사이드바 정렬(드래그하여 순서 변경 또는 고정)",
   "railEditDone": "정렬 완료",
   "railLabelHome": "개요",
+  "railLabelAssistants": "어시스턴트",
   "railLabelClient": "의뢰인",
   "railLabelFiles": "파일",
   "railLabelPlugins": "확장 기능",

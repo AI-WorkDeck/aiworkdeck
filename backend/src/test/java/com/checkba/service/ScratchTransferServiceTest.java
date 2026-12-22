@@ -97,6 +97,30 @@ class ScratchTransferServiceTest {
         String pattern="(从临时工作区复制|Copied from temporary workspace) \\d{4}-\\d{2}-\\d{2} \\d{2}\\.\\d{2}( \\(\\d+\\))?";
         assertTrue(a.matches(pattern),a);assertTrue(b.matches(pattern),b);assertNotEquals(a,b);
     }
+    /** dev-board#2588: a file an assistant wrote is saved to a matter by the lawyer. */
+    @Test void oneFileIsCopiedToTheMattersRootUnderANewNameWhenTaken() {
+        var first=service.copyToRoot(fileId,target,10001L,7L);
+        var second=service.copyToRoot(fileId,target,10001L,7L);
+        assertEquals("evidence.txt",first.getName());assertEquals("evidence (2).txt",second.getName());
+        assertEquals("projects/"+target+"/evidence.txt",first.getFilePath());assertNull(first.getParentId());
+        assertEquals(List.of(0,1),List.of(first.getSortOrder(),second.getSortOrder()),"last in the matter's root");
+        assertEquals(10001L,first.getUserId());assertEquals("txt",first.getFileType());assertEquals(target,first.getProjectId());
+        assertArrayEquals("original".getBytes(),bytes.get(first.getFilePath()));assertArrayEquals("original".getBytes(),bytes.get(second.getFilePath()));
+        assertTrue(bytes.keySet().stream().noneMatch(path->path.endsWith(".tmp")));
+        assertTrue(files.findById(fileId).isPresent());
+    }
+    /** The copy is already in place under its final name when the last check fails: neither the bytes nor the row may stay. */
+    @Test void aCopyThatFailsAfterItsBytesAreInPlaceLeavesNothing() {
+        var quota=(CloudStorageQuotaService)org.springframework.test.util.ReflectionTestUtils.getField(service,"quota");
+        var before=Set.copyOf(bytes.keySet());
+        var inPlace=new boolean[1];
+        doAnswer(i->{inPlace[0]=bytes.containsKey("projects/"+target+"/evidence.txt");throw new IllegalArgumentException("no space left");})
+                .when(quota).requireCurrentProjectUsage(target);
+        assertThrows(IllegalArgumentException.class,()->service.copyToRoot(fileId,target,10001L,7L));
+        assertTrue(inPlace[0],"it failed after the move, not before");
+        assertEquals(before,bytes.keySet());
+        assertTrue(files.findByProjectId(target).isEmpty());
+    }
     @Test void runningConversationIsRejectedBeforeWrites() {
         when(orchestrator.activeRunId(conversation)).thenReturn("running");
         assertThrows(IllegalArgumentException.class,()->service.copy(7L,request()));verifyNoInteractions(fileService);

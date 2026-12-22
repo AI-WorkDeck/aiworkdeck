@@ -107,6 +107,10 @@ public class AssignmentService {
                 && !members.isClient(projectId, userId);
     }
 
+    public boolean canWrite(Long projectId, Long userId) {
+        return members.hasWritePermission(projectId, userId);
+    }
+
     public void requireProject(Long projectId, Long userId) {
         if (!canUse(projectId, userId)) {
             throw new IllegalArgumentException(LangText.of("无权查看该项目", "You don't have access to this project"));

@@ -100,6 +100,8 @@ export function isEnabled(cmd, state) {
       case 'split': if (!f.splitMode) return false; break
       case 'notClient': if (s.role === 'CLIENT') return false; break
       case 'aiRunning': if (!f.aiRunning) return false; break
+      // 助理的对话没有「问答 / 计划」可选（dev-board#2588）
+      case 'aiModes': if (f.aiModeFixed) return false; break
       case 'notAiRunning': if (f.aiRunning) return false; break
       // 未知 token 一律判否：写错了要立刻看得见，而不是悄悄放行
       default: return false

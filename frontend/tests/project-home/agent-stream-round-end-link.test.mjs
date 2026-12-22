@@ -218,6 +218,55 @@ test('护栏：没收到任何终态事件流就结束了（终态丢在路上�
   } finally { h.dispose() }
 })
 
+// dev-board#2588 走查：同一段对话的第二轮，建连时后端先回一条 run_state=FINISHED（说的是上一轮），
+// 把「已收尾」记成真；随后后端没了，半截回答下面没有任何提示，看着像写完了。
+test('建连时的 run_state 说的是上一轮：这一轮断在半截照样挂横幅，正文不当成写完', async () => {
+  const h = harness()
+  try {
+    const pending = h.s.sendMessage({ prompt: '你好', projectId: 1 })
+    await flush()
+    await pending
+    const stream = h.streams[0]
+    stream.push(sse('run_state', JSON.stringify({ status: 'FINISHED' })))
+    stream.push(sse('text_delta', JSON.stringify({ content: '半截' })))
+    await flush()
+    assert.equal(h.s.isStreaming.value, true)
+    stream.fail(new TypeError('network error'))
+    await flush()
+    assert.equal(h.s.linkStatus.value.state, 'reconnecting')
+  } finally { h.dispose() }
+})
+
+// 事件序号只在后端内存里数，重启后从 1 开始：不认出重启，重连后的事件全被当成「已经收过」。
+test('回答到一半后端重启：重连后给出「继续」入口，之后的一轮照常显示；没重启的重连照旧去重', async () => {
+  const h = harness()
+  const event = (id, name, data) => `${id ? `id:${id}\n` : ''}event:${name}\ndata:${data}\n\n`
+  try {
+    const pending = h.s.sendMessage({ prompt: '你好', projectId: 1 })
+    await flush(); await pending
+    h.streams[0].push(event(0, 'connected', 'Connection established run-1'))
+    h.streams[0].push(event(40, 'text_delta', JSON.stringify({ content: '半截' })))
+    await flush()
+    h.streams[0].fail(new TypeError('network error'))
+    await flush()
+    await h.s.reattachSSE(h.s.currentConversationId.value)
+    await flush()
+    h.streams[1].push(event(0, 'connected', 'Connection established run-1'))
+    h.streams[1].push(event(40, 'text_delta', JSON.stringify({ content: '重复' })))
+    await flush()
+    assert.doesNotMatch(h.s.bubbles.value.at(-1).content, /重复/)
+    h.streams[1].fail(new TypeError('network error'))
+    await flush()
+    await h.s.reattachSSE(h.s.currentConversationId.value)
+    await flush()
+    h.streams[2].push(event(0, 'connected', 'Connection established run-2'))
+    h.streams[2].push(event(1, 'run_state', JSON.stringify({ status: 'INTERRUPTED' })))
+    await flush()
+    assert.deepEqual(h.s.agentPaused.value, { reason: 'process_interrupted' })
+    assert.equal(h.s.linkStatus.value.state, 'live')
+  } finally { h.dispose() }
+})
+
 test('护栏：上一轮正常收尾后开始新一轮，新一轮中途断线仍要提示', async () => {
   const h = harness()
   try {

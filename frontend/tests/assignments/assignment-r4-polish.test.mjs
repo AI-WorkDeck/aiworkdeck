@@ -166,7 +166,7 @@ test('Bug #7: ignored entry supports undo back to PENDING and MessageCenterPane 
   undoBtn.click()
   await tick()
   assert.deepEqual(calls, [[41, 'PENDING']])
-  assert.deepEqual(decidedEvents, [{ decision: 'PENDING' }])
+  assert.deepEqual(decidedEvents, [{ id: 41, decision: 'PENDING' }])
   assert.equal(host.querySelectorAll('.aed-footer button').length, 2, 'undoing restores 接受 and 忽略 buttons')
 })
 
@@ -295,7 +295,7 @@ test('PR #2460 SF-2: retrying FAILED entry emits retried:true and suppresses 已
   retryBtn.click()
   await tick()
   assert.equal(retriedId, 52)
-  assert.deepEqual(decidedEvents, [{ decision: 'IGNORED', retried: true }], 'retry emits retried:true so MessageCenterPane does not show 已忽略 + 撤销')
+  assert.deepEqual(decidedEvents, [{ id: 52, decision: 'IGNORED', retried: true }], 'retry emits retried:true so MessageCenterPane does not show 已忽略 + 撤销')
 
   // Superseded FAILED entry viewed later under 全部通知 (retried local state reset) must NOT show 撤销
   const supersededHost = document.createElement('div'); document.body.append(supersededHost)

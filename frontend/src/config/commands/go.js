@@ -57,6 +57,14 @@ export const GO_COMMANDS = [
     when: ['workbench'],
     run: 'wb:goVault',
   },
+  // 助理（dev-board#2588）
+  {
+    id: 'go.assistant',
+    label: { zh: '打开助理', 'zh-TW': '開啟助理', en: 'Open Assistant' },
+    menu: 'go', group: 2,
+    when: ['workbench'],
+    run: 'wb:goAssistant',
+  },
   // 「切换项目」动态子菜单由 appMenuBridge 用 state.recent 生成（group 3）
 
   {

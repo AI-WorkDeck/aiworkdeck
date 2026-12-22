@@ -382,6 +382,9 @@ jobs:
       - name: Test team vault (wiki links, tab wiring)
         working-directory: frontend
         run: npm run test:vault
+      - name: Test assistants (tab, list, the six pages)
+        working-directory: frontend
+        run: npm run test:assistants
       - name: Test project IM plugin and bridge
         run: node --test official-plugins/project-im/tests/*.mjs frontend/tests/plugin-sdk/im-*.test.mjs
       - name: Test DPIA native navigation boundaries

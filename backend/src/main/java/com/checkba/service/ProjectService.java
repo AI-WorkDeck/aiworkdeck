@@ -408,6 +408,43 @@ public class ProjectService {
         workSessions.runProjectDeletion(id, () -> deleteProjectLocked(id));
     }
 
+    private static final String IN_CONVERSATIONS = ".conversationId in (select m.conversationId from ProjectAiMessage m where m.projectId = :pid)";
+    private static final String IN_FILES = ".fileId in (select f.id from ProjectFile f where f.projectId = :pid)";
+    /**
+     * 删项目不管、但还留着助理对话与文件内容的行（dev-board#2588）。都在消息、文件行还在的时候删。
+     * token_usage 不在内：那是花费记录，没有内容。
+     */
+    private static final List<String> ASSISTANT_WORKSPACE_CONTENT = List.of(
+            "ProjectAiMessageAttachment e where e.messageId in (select m.id from ProjectAiMessage m where m.projectId = :pid)",
+            "ConversationSummary e where e.projectId = :pid or e" + IN_CONVERSATIONS,
+            "ConversationFileChange e where e.projectId = :pid or e" + IN_CONVERSATIONS,
+            "AgentRunRecord e where e.projectId = :pid or e" + IN_CONVERSATIONS,
+            "AgentTodoList e where e" + IN_CONVERSATIONS,
+            "AgentInboxItem e where e.projectId = :pid",
+            "MemoryEntry e where e.projectId = :pid and (e.scope is null or e.scope in ('project', 'file', 'conversation'))",
+            "ProjectFileReviewComment e where e.reviewId in (select r.id from ProjectFileReview r where r.projectId = :pid)",
+            "ProjectFileReview e where e.projectId = :pid",
+            "PendingRevision e where e.projectId = :pid",
+            "ProjectFileTextCache e where e" + IN_FILES,
+            "FileVariable e where e" + IN_FILES);
+
+    /**
+     * 助理删掉时，连同它的自有工作区（对话、附件、它写的文件与磁盘目录）一起删。只认助理工作区，别的项目一律拒绝；
+     * 用户接口删不了助理工作区（ProjectController），只有删助理会走到这里。工作区已经不在了就什么都不做。
+     */
+    @Transactional
+    public void deleteAssistantWorkspace(Long id) {
+        Project workspace = projectRepository.findById(id).orElse(null);
+        if (workspace == null) return;
+        if (!workspace.isAssistantWorkspace()) throw new IllegalStateException("Not an assistant workspace: " + id);
+        workSessions.runProjectDeletion(id, () -> {
+            for (String rows : ASSISTANT_WORKSPACE_CONTENT) {
+                entityManager.createQuery("delete from " + rows).setParameter("pid", id).executeUpdate();
+            }
+            deleteProjectLocked(id);
+        });
+    }
+
     /** Called only after the account authority granted an irreversible cleanup item. */
     @Transactional
     public void deleteOwnedCloudProject(Long id, Long ownerId, String expectedUid) {

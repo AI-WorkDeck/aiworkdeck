@@ -24,6 +24,7 @@ export const panelSwitchingMethods = {
       if ((!this.hasProject || this.isLooseWorkspace) && !isPaneAllowedWithoutProject(key) && !isGlobalPlugin(this.dynamicPlugins.find(p => p.key === key))) return
       // 团队 vault 是启动器：打开（或聚焦）vault 标签，左栏保持原样
       if (key === 'vault') return this.openVaultTab()
+      if (key === 'assistants' && !this.assistantsAvailable) return
       const plugin = this.dynamicPlugins.find(p => p.key === key)
       if (key?.startsWith('plugin-') && !hasPluginNavigation(plugin)) return
       // Workspace-only plugins leave the current panel and its inputs untouched.
@@ -82,6 +83,7 @@ export const panelSwitchingMethods = {
       // the client Q&A assistant); opening the client join page (「输入访问码 · 加入项目」) there sent the lawyer to the
       // client side. Patrol 1202-0045: same for a case not shared yet. It stays one click away in the pane.
       if (key === 'dd-client' && !(this.hasNamedProject && !this.isClientView)) this.openDdClientTab()
+      if (key === 'assistants' && !this.sidebarCollapsed) this.openOnlyAssistant()
 
       // 插件的 rail 入口 = 聚焦或打开它唯一的工作区标签（dev-board#2055），左栏随后由 syncShellToActiveTab 跟随标签；
       // 再点一次是收起，不重开标签

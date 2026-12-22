@@ -5,6 +5,7 @@ package com.checkba.controller;
 import com.checkba.exception.UnauthorizedException;
 import com.checkba.service.LangText;
 import com.checkba.service.assignment.AssignmentCost;
+import com.checkba.service.assistant.AssistantFiles;
 import com.checkba.service.assistant.AssistantService;
 import com.checkba.service.assistant.AssistantTemplates;
 import com.checkba.service.mobile.MobileAssignmentInboxService;
@@ -29,11 +30,14 @@ public class AssistantController {
     private final AssistantService assistants;
     private final MobileAssignmentInboxService inbox;
     private final AssignmentCost cost;
+    private final AssistantFiles files;
 
-    public AssistantController(AssistantService assistants, MobileAssignmentInboxService inbox, AssignmentCost cost) {
+    public AssistantController(AssistantService assistants, MobileAssignmentInboxService inbox, AssignmentCost cost,
+                               AssistantFiles files) {
         this.assistants = assistants;
         this.inbox = inbox;
         this.cost = cost;
+        this.files = files;
     }
 
     private static Long requireUser(String sessionId) {
@@ -157,6 +161,15 @@ public class AssistantController {
         Long userId = requireUser(sessionId);
         assistants.requireOwn(userId, id);
         return ok(inbox.listForAssistant(userId, id, status, limit));
+    }
+
+    /** 律师在界面上亲手把助理写的一份文件存进案件（不是模型能调用的工具）。body: {projectId} */
+    @PostMapping("/{id}/files/{fileId}/save-to-matter")
+    public ResponseEntity<Map<String, Object>> saveToMatter(@PathVariable Long id, @PathVariable Long fileId,
+                                                            @RequestBody(required = false) Map<String, Object> body,
+                                                            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        Long userId = requireUser(sessionId);
+        return ok(files.saveToMatter(userId, id, fileId, body == null ? null : optionalId(body.get("projectId"))));
     }
 
     // ---------------------------------------------------------------- body fields

@@ -351,7 +351,7 @@ test('PR #2469 SF-3: MessageCenterPane hides 打开文件 when accepted entry ha
   await tick()
   dHost.querySelector('.aed-footer .primary').click()
   await tick()
-  assert.deepEqual(decidedPayloads, [{ decision: 'ACCEPTED', hasOutputFile: false }], 'accept without outputFile emits hasOutputFile: false')
+  assert.deepEqual(decidedPayloads, [{ id: 61, decision: 'ACCEPTED', hasOutputFile: false }], 'accept without outputFile emits hasOutputFile: false')
 
   // 2) MessageCenterPane respects hasOutputFile: false even though notice.target.kind === 'assignment'
   const pSfc = parse(paneSrc).descriptor

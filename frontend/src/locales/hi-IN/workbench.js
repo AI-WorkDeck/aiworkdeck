@@ -22,7 +22,7 @@ export default {
   "restartRestoring": "मूल बातचीत और दस्तावेज़ पुनर्स्थापित किए जा रहे हैं…",
   "restartRestoreFailed": "मूल दस्तावेज़ या बातचीत पुनर्स्थापित नहीं की जा सकी। आपका कार्य सुरक्षित है; आप पुनः प्रयास कर सकते हैं।",
   "restartCancel": "अभी नहीं",
-  "restartTask": "कार्य {id}",
+  "restartContinueLast": "पिछली बातचीत जारी रखें",
   "shellStart": {
     "slow": "अभी भी शुरू हो रहा है (अपडेट के बाद पहली बार शुरू होने में ज़्यादा समय लग सकता है)",
     "details": "विवरण",
@@ -210,6 +210,7 @@ export default {
   "railEditEnter": "साइडबार व्यवस्थित करें (पुनर्व्यवस्थित या डॉक करने के लिए खींचें)",
   "railEditDone": "व्यवस्थित करना पूर्ण",
   "railLabelHome": "अवलोकन",
+  "railLabelAssistants": "सहायक",
   "railLabelClient": "ग्राहक",
   "railLabelFiles": "फ़ाइलें",
   "railLabelPlugins": "एक्सटेंशन",

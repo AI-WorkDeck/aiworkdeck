@@ -2184,6 +2184,9 @@ SSE query 都显式携带范围；不匹配的普通面板连接在替换 emitte
 
 ## 交办（standing instructions，dev-board#2509，2026-12-18）
 
+> 助理页（dev-board#2588）复用这里的两处前端，改它们时两边都要看：`AssignmentsPanel.vue` 给了 `assistantId` 就列该助理在各案件的交办（分组；每行标题加一行，动作经 `open-menu` 交给助理页的「⋯」菜单、选中后回调 `runMenu`；不抢焦点、不接管 Esc/Tab），案件里的样子走另一支、不受影响；`ChatInterface.vue` 的 `assistantMode` 一处关掉所有要案件或正文的入口（附件、@、Skill、常用任务、交办/记忆按钮、分叉、插入文档、工作方式），并跳过草稿接力——`awd_chat_draft_carry` 是全局键，不跳过会把案件里没发的问题取走。两个 ChatInterface 实例可以并存：`useAgentStream()` 的状态全在实例里，`sharedAgentConnection` 只在同一条会话上共用传输；新增模块级状态、`document.querySelector('.chat-interface …')` 或全局键时要按「不止一个实例」写。
+
+
 律师在对话里说「以后每次……」，AI 调 `create_assignment` 设一条交办；后台引擎在新文件进入项目或每天/每周定点时无人值守地跑一轮 ASK 对话，把结果存成新文件，在消息中心出一条报告。设计契约：`docs/superpowers/specs/2026-12-18-assistant-assignments-design.md`。
 
 **文件地图**（后端包根 `com/checkba/`）
@@ -2254,19 +2257,21 @@ mvn -B -o test -Dtest='Assignment*Test,OrchestratorAssignmentRunnerTest,Destruct
 
 - 文件：`model/entity/UserAssistant{,Matter,Memory}.java` 与同名仓库；`service/assistant/`（`AssistantService` 归属、范围、记忆、汇总；`AssistantTemplates` 四个模板；`AssistantMigration` 启动迁移；`AssistantException` 带真 HTTP 404 / 409）；`controller/AssistantController.java`。测试 `service/assistant/AssistantAreaTest`（真库）。
 - 迁移：`StartupDataInitializer` 末尾与首次 `GET /api/assistants` 各做一次，幂等。`ensureDefault` 在用户行锁里建默认助理，再把没有归属、或归属指向本人已删除 / 不存在的助理的交办（含已删除的）归给它（删助理与新建 / 转交并发会留下后一种）。归属的三条更新（`adoptUnassigned` / `moveAll` / `assignTo`）只写 `assistant_id`，不动 version / updatedAt。
-- 归属：`resolveForMatter` 取唯一负责该案件的助理，多于一个或没有时取默认；`findForAssignment` 对没有归属、归属已删除的回落默认助理。收窄负责范围不会挪动已有交办。
+- 归属：`resolveForMatter` 取唯一负责该案件的助理，多于一个或没有时取默认；`findForAssignment` 对没有归属、归属已删除的回落默认助理。保存负责范围（`setMatters`）与删助理时，不再负责的案件里的交办按同一规则转走（`handOver`，只写 `assistant_id`）；接手的也不负责就留在原处（删助理时归默认）。**删助理是真删**：`AssistantChats.stop` 先停掉在跑的对话并等它收尾（停不下来 409、什么都不删；提交之后 `cancelAll` 再掐一次期间才起跑的），再删记忆、范围、助理行与自有工作区（`ProjectService.deleteAssistantWorkspace`：走删项目那条路，外加 `ASSISTANT_WORKSPACE_CONTENT` 里那条路不管、但有对话或文件内容的表）。新增按会话或文件存内容的表时补进那份清单；`AssistantDeleteAndSaveIntegrationTest` 逐表逐列查删完还剩没剩。「忘记」一条记忆也是真删。`PUT …/matters` 回包带 `movedAssignments` / `movedTo`。
 - `user_assistant` 已有的行只用 `UserAssistantRepository` 的定点更新改，不要整行 `save`：open-in-view 下锁内重读到的仍是请求开头载入的旧实体。自有工作区被删时，`ensureDefault` / 列表 / 详情会在用户锁里重建一个（`withHome`）。
 - 汇总：待决定 / 在跑一条 group by（`countByAssistantAndProject`），本月花费走 `AssignmentCost.monthSpentByAssistant`（与逐件 `monthSpent` 同一段代码，运行一次查出；含已删除交办的花费）。
 - `AssignmentService` ⇄ `AssistantService` 互相依赖：前者用 `@Lazy` setter 注入，改成构造器注入会让容器起不来。
 - **进对话（S2）**：是不是助理对话只看**当前项目类型**（`Project.ASSISTANT`，`service/assistant/AssistantChatPolicy.isAssistantWorkspace`），不看会话能力，也不靠本轮标记。编排器每一轮（开跑 / 插话 / 重启续跑）都走 `enterAssistantChat` 重判。工作区里没有本人的存活助理时整轮拒绝（`closedReason`：控制器 409、`requireInboxProjectAccess`、无收件箱入口三处）。助理对话照常起标题；不归类、不跑记忆管线、不自进化。
-- **没有编辑器、没有当前文档**：桌面上此刻开着的可能是任何案件的文档。`POST /chat` 落库前就把请求改成 `none` 且不带 activeContext；`enterAssistantChat` 再重记一次（客户端每条消息都会重记能力，默认 LOWA）；`assemble` 自己也丢掉 activeContext。写新文件只有 `write_docx`（落在隐藏工作区）。
+- **没有编辑器、没有当前文档**：桌面上此刻开着的可能是任何案件的文档。`POST /chat` 落库前就把请求改成 `none` 且不带 activeContext；`enterAssistantChat` 再重记一次（客户端每条消息都会重记能力，默认 LOWA）；`assemble` 自己也丢掉 activeContext。写新文件只有 `write_docx`（落在隐藏工作区）；律师在界面上点「存到案件…」才复制进案件根目录（`POST /api/assistants/{id}/files/{fileId}/save-to-matter` → `AssistantFiles` → `ScratchTransferService.copyToRoot`，作者用 AI 占位号，不触发「来了新文件」；版本变更信号署动手的律师）。它不是工具，不要做成工具。
 - **提示位置**（`AssistantPrompt`）：设定与固定规则在稳定段、紧接模式约束；「你记住的事」（新的在前，≤200 条 / 8000 字）与「你负责的案件」（≤60 个）在易变段。交办运行经 `run → assignment → assistant` 带设定与记忆，不列别的案件名（对方文件在场）。用户写的文本一律清洗（控制字符、尖括号）、设定逐行加 `> `，规则写在它们后面。助理对话不注入工作区的项目记忆，`Current Project ID` 写 none。
+- **SSE 序号只在后端内存里数，每条会话从「当前毫秒 × 1000」数起**（`SseEmitterService.newSequence`）：重启、或缓冲被按规模清掉之后重新数，也总比发出去过的大，客户端带着旧游标重连不会跳过新事件（Office 任务窗格的 `sse.js` 同样受益）。不要改回从 1 数。`connected` 事件另带本次进程标识，`useAgentStream` 见标识变了就清掉去重游标。
+- **交办确认后的回话**是「好，已交给〈助理名〉：〈标题〉。」（`AssignmentTools.confirmationSentence`；没有助理名时「交办已设好：…」）。`ChatSuggestionService.mentions`、前端 `useInDocumentVisibility.js` 与 `ChatInterface.markAnsweredQuestions`（整行匹配，且名字要与确认卡上的一致）认它，改字要一起改。
 - **专用工具**（`AssistantMatterTools`）：list_matters、list_matter_files、read_matter_file、list_matter_tasks（只读，ASK / PLAN 也有）、assistant_remember、assistant_forget。全部 `offerToModel=false`，规格由 `ToolRegistry.assistantChatSpecifications` 补上；网页（`DENIED_TOOLS`）、MCP 没有。每次执行重判 `AssistantService.covers`。`read_matter_file` 直接调 `FileTools.extract_file_text`，不切换上下文项目，没有要还原的东西。
 - **白名单是唯一的闸**：`AssistantChatPolicy.ASSISTANT_CHAT_TOOLS`，默认拒绝。`ToolRegistry.doExecute` 最前面（MCP、声明工具、JAR 插件分支之前）按项目类型判 `assistantChatRefusal`：不在名单里、或不是内置工具的一律一句白话拒绝；下发、`list_tools` 清单、关键词披露都从 `assistantChatSpecifications` 出发；子 Agent 用 `SUB_AGENT_TOOLS`（同一份去掉五个）。编排器在确认闸与检查点之前也先问一次，免得出一张确认了也不执行的卡。加工具进名单前先证明它碰不到负责范围以外的案件（读、写、删、外发都算）。插件侧第二道：`PluginHostImpl.enter` 与 `HostServiceRegistry.invoke` 在助理工作区里直接拒绝。
 - **跨项目只读收到负责范围内**：`ProjectContextHolder.setReadableProjects`，在 `ToolRegistry.doExecute` 与 `ContextAssemblerService.assemble`（含 `fanOut` 的工作线程）每次都设，普通对话设 null。名单里能跨项目读的工具必须经 `ToolFileGuard.rejectIfCannotRead` 或 `mayReadProject`。范围外的附件 / @ 引用不读，只给模型一句「不在你负责的案件里」。团队知识库摘录不注入（助理对话没有 vault_*）。已知取舍：范围是在读取时校验的，范围收窄之前已读进对话历史的内容仍留在该对话里。
 - **`write_docx` 的图片**：flexmark 渲染 docx 时会自己读 `file:` 图片、请求 http(s) 图片。助理对话里渲染前经 `AiDocxExportService.dropOutsideImages`：非 `data:` 图片（含引用式）换成 alt 文字；普通对话不变。HTML `<img>` 在现有渲染选项下只是源码文字、不取图，改 HTML 选项前先想到这一条。新增走 flexmark 的 docx 渲染处且助理能用到的，解析后也要调它。
 - **create_assignment 的 matterId**：`AssignmentTargets.resolve` 是唯一判定（闸前校验、确认卡、工具执行、`/confirm-card`），只读、不建默认助理（建在确认之后的 `AssignmentService.create`）。助理对话必填且须在负责范围内，交办落在那个案件、归这个助理；案件对话填了别的案件会拒绝。参数说明以 `ToolRegistry.ASSISTANT_PARAM_MARKER` 开头的参数只在助理对话的规格里有，普通对话的规格不变。确认卡：「交给」每种对话都有（还没有默认助理时不写），「案件」只在助理对话里有。
-- 负责范围收窄后已有交办照常运行、仍归原助理，引擎只记一行日志。`DELETE /api/projects/{id}` 拒绝助理工作区。
+- 谁都不负责那个案件时，交办留在原助理名下照常运行，引擎只记一行日志。`DELETE /api/projects/{id}` 拒绝助理工作区。
 - 测试：`eval/AssistantChatToolGateTest`（全部内置工具 + 声明工具 / 两种 MCP / JAR 逐个过闸，普通对话规格不变）、`AssistantMatterToolsTest`（真库 + 真注册表）、`AssistantContextAssemblyTest`（附件、当前文档、可读范围）、`AgentOrchestratorInboxTest`（插话、重启、助理已删除）、`eval/AssistantToolOfferingTest`（钉住首轮下发清单）。
 - `Project.ASSISTANT` 工作区（每个助理一个，只放它的对话）：判断「是不是正式项目」一律用 `Project.isHiddenWorkspace()`（LOOSE_FILES / SCRATCH / ASSISTANT）。排除处：项目列表（`ProjectService.getUserProjects`、`LocalCoreStore.projectCards` 的 SQL）、建项目与 promote、随手转存与手机对话拷贝的目标、交办工具、`ProjectTaskService.isScratchProject`（写入类工具须另行点名项目）、律所计费 / 客户 / 冲突 / 看板、团队待分派数。**与 SCRATCH 不同**：手机目录、云备份、助手摘要、账户目录、`DesktopRefHandler` 也排除它（SCRATCH 在那几处是要同步的）。新增遍历项目的代码时两种都要想到。
 

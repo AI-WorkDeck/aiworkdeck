@@ -81,6 +81,8 @@ export function isAssignmentConfirmationReply(bubble) {
   if (!raw) return false
   return /^交办已设好[：:]/.test(raw)
     || /^Standing instruction set:/i.test(raw)
+    || /^好，已交给.+：.+。$/.test(raw)
+    || /^Okay, .+ will take care of it: .+\.$/.test(raw)
     || /^好的，已取消设置这条交办/.test(raw)
     || /^Okay,\s*I(?:'ve| have)?\s+cancelled setting up this standing instruction/i.test(raw)
 }

@@ -31,14 +31,14 @@ class AssignmentConfirmationTest {
     void newFileQuestionIsPlainAndStatesWhenWhatAndCap() {
         AskUserQuestion q = AssignmentConfirmation.question(
                 "{\"title\":\"新文件摘要\",\"instruction\":\"先出摘要和风险清单。\",\"triggerType\":\"NEW_FILE\"}", "q1", "$5.00");
-        assertEquals("项目有新文件进入时（不区分来源）：先出摘要和风险清单。\n结果存成新文件，不改原文件。\n每月上限\u00A0$5.00，可在交办里修改。", q.question());
+        assertEquals("案件有任何新文件进来时：先出摘要和风险清单。\n结果存成新文件，不改原文件。\n每月上限\u00A0$5.00，可在交办里修改。", q.question());
         assertEquals("交办", q.header());
         assertEquals(List.of("确认", "取消"), q.options().stream().map(AskUserQuestion.Option::label).toList());
         assertFalse(q.question().contains("机器人"));
 
         AskUserQuestion qEn = AppLanguageScope.call("en-US", () -> AssignmentConfirmation.question(
                 "{\"title\":\"New file summary\",\"instruction\":\"Draft a summary and risk list\",\"triggerType\":\"NEW_FILE\"}", "q1-en", "$5.00"));
-        assertEquals("Standing instruction (when any new file enters this project, regardless of sender): Draft a summary and risk list.\n"
+        assertEquals("Standing instruction (when any new file arrives in this matter): Draft a summary and risk list.\n"
                 + "Results are saved as new files; your files are not changed.\n"
                 + "Monthly cap\u00A0$5.00, editable in Standing Instructions.", qEn.question());
     }
@@ -96,7 +96,7 @@ class AssignmentConfirmationTest {
         AskUserQuestion qRev = AssignmentConfirmation.question(
                 "{\"title\":\"合同修订建议\",\"instruction\":\"用修订模式标出违约金和管辖风险条款的修改建议\","
                         + "\"triggerType\":\"NEW_FILE\",\"outputMode\":\"PROPOSE_REVISION\"}", "q-rev", "$5.00");
-        assertEquals("项目有新文件进入时（不区分来源）：用修订模式标出违约金和管辖风险条款的修改建议。\n以待审修订建议呈现，经你接受前不改原文件。\n每月上限\u00A0$5.00，可在交办里修改。", qRev.question());
+        assertEquals("案件有任何新文件进来时：用修订模式标出违约金和管辖风险条款的修改建议。\n以待审修订建议呈现，经你接受前不改原文件。\n每月上限\u00A0$5.00，可在交办里修改。", qRev.question());
 
         AskUserQuestion qRevEn = AppLanguageScope.call("en-US", () -> AssignmentConfirmation.question(
                 "{\"title\":\"Contract redline\",\"instruction\":\"Propose tracked changes for penalty and jurisdiction clauses\","

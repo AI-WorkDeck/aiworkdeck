@@ -22,7 +22,7 @@ export default {
   "restartRestoring": "Oorspronkelijk gesprek en document worden hersteld…",
   "restartRestoreFailed": "Het oorspronkelijke document of gesprek kon niet worden hersteld. Uw taak blijft behouden; u kunt het opnieuw proberen.",
   "restartCancel": "Niet nu",
-  "restartTask": "Taak {id}",
+  "restartContinueLast": "Laatste gesprek voortzetten",
   "shellStart": {
     "slow": "Nog bezig met opstarten (de eerste start na een update kan langer duren)",
     "details": "Details",
@@ -210,6 +210,7 @@ export default {
   "railEditEnter": "Zijbalk indelen (slepen om te herordenen of vast te pinnen)",
   "railEditDone": "Indelen voltooid",
   "railLabelHome": "Overzicht",
+  "railLabelAssistants": "Assistent",
   "railLabelClient": "Cliënten",
   "railLabelFiles": "Bestanden",
   "railLabelPlugins": "Extensies",

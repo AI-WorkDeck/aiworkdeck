@@ -8,6 +8,7 @@
 -->
 <template>
   <view class="chat-more-menu" role="dialog" :aria-label="$t('chat.moreMenuTitle')" @keydown.esc.stop="$emit('close')">
+    <template v-if="matterOptions">
     <view class="more-row">
       <text class="more-row-label">{{ $t('chat.moreModePlan') }}</text>
       <AwdSwitch data-more-mode="PLAN" :checked="modeId === 'PLAN'" :disabled="localOnly"
@@ -20,6 +21,7 @@
     </view>
     <text v-if="localOnly" class="more-note">{{ $t('chat.localModeNotice') }}</text>
     <view class="more-divider"></view>
+    </template>
     <view class="model-selector more-model">
       <component :is="'button'" type="button" class="more-item more-model-btn" :aria-expanded="modelOpen ? 'true' : 'false'" @click="modelOpen = !modelOpen">
         <text class="more-row-label">{{ $t('chat.moreModel') }}</text>
@@ -30,7 +32,7 @@
         :price-display="priceDisplay" :network-region-basis="networkRegionBasis" :region-limited="regionLimited"
         :empty-state="modelsState" @select="m => { modelOpen = false; $emit('select-model', m) }" @retry="$emit('retry-models')" />
     </view>
-    <component :is="'button'" type="button" class="more-item more-rules" @click="$emit('edit-rules')">{{ $t('chat.moreEditRules') }}</component>
+    <component :is="'button'" v-if="matterOptions" type="button" class="more-item more-rules" @click="$emit('edit-rules')">{{ $t('chat.moreEditRules') }}</component>
     <view class="more-divider"></view>
     <text class="more-section">{{ $t('chat.composerAdvancedSettings') }}</text>
     <view class="composer-preferences">
@@ -50,6 +52,8 @@ export default {
   name: 'ChatMoreMenu',
   components: { AwdSwitch, ModelSelectorDropdown, ChatSuggestionControl, DecisionAssistControl },
   props: {
+    // 工作方式与编辑规则只对案件对话有意义；助理对话里收起（dev-board#2588）
+    matterOptions: { type: Boolean, default: true },
     modeId: { type: String, default: 'AGENT' },
     localOnly: { type: Boolean, default: false },
     modelName: { type: String, default: '' },

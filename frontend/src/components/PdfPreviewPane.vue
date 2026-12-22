@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view class="pdf-preview-slot" :class="{ 'is-standby': !active }">
+  <view class="pdf-preview-slot" :class="{ 'is-standby': !active, 'has-file-bar': belowBar }">
     <FilePreview
       ref="preview"
       :file="file"
@@ -25,6 +25,8 @@ export default {
     projectId: { type: [String, Number], default: null },
     locator: { type: Object, default: null },
     active: { type: Boolean, default: false },
+    // 上方有 AssistantFileBar 时让出它的高度
+    belowBar: { type: Boolean, default: false },
   },
   emits: ['extracted', 'locator-consumed'],
   methods: {
@@ -42,6 +44,9 @@ export default {
   visibility: visible;
   pointer-events: auto;
 }
+
+/* 助理写的文件：上方那一条（AssistantFileBar，高 36px）不能盖住 */
+.pdf-preview-slot.has-file-bar { inset-block-start: 36px; }
 
 .pdf-preview-slot.is-standby {
   visibility: hidden;

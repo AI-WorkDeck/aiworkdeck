@@ -22,7 +22,7 @@ export default {
   "restartRestoring": "正在恢復原會話與文件…",
   "restartRestoreFailed": "未能恢復原文件或會話，任務已保留，可重試。",
   "restartCancel": "暫不繼續",
-  "restartTask": "任務 {id}",
+  "restartContinueLast": "繼續上次的對話",
   "shellStart": {
     "slow": "仍在啟動（更新後的首次啟動可能需要更久）",
     "details": "詳情",
@@ -210,6 +210,7 @@ export default {
   "railEditEnter": "整理側欄（拖動排序或停靠）",
   "railEditDone": "完成整理",
   "railLabelHome": "專案概覽",
+  "railLabelAssistants": "助理",
   "railLabelClient": "客戶協作",
   "railLabelFiles": "檔案",
   "railLabelPlugins": "外掛",

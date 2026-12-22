@@ -66,6 +66,21 @@ export function createRestartRecovery(vm, {
     vm.restartRestoring = true
     vm.restartRecoveryFailed = false
     try {
+      // An assistant's own conversation lives in its hidden workspace (dev-board#2588): open the assistant and go on
+      // there. That workspace is never navigated to as if it were a matter; when it cannot be told, the attempt fails.
+      const workspace = same(vm.projectId, task.projectId) ? null : await vm.assistantWorkspaceOf?.(task.projectId)
+      if (!live()) return false
+      if (workspace) {
+        if (!workspace.assistant) throw new Error('assistant unavailable')
+        let outcome = null
+        const settle = resumed => { outcome = { resumed }; notify() }
+        if (!await vm.openAssistantTab(workspace.assistant.id, { page: 'chat', conversationId: task.conversationId, resume: { live, settle } })) throw new Error('assistant unavailable')
+        await waitUntil(() => outcome, live, chatTimeoutMs)
+        if (!live()) return false
+        if (outcome?.resumed) vm.restartPendingTasks = vm.restartPendingTasks.filter(item => !same(item.conversationId, task.conversationId))
+        else vm.restartRecoveryFailed = true
+        return !!outcome?.resumed
+      }
       if (!same(vm.projectId, task.projectId)) {
         const url = `/pages/project-overview/project-overview?id=${encodeURIComponent(task.projectId)}`
           + `&restartConversation=${encodeURIComponent(task.conversationId)}`

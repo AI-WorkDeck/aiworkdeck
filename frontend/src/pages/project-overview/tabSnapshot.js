@@ -34,6 +34,9 @@ export const TAB_SNAPSHOT_THROTTLE_MS = 300
 /** 全局单例标签：一个工作台里至多一个，恢复时跨两窗格按 id 去重 */
 export const SINGLETON_TAB_TYPES = ['message-center', 'dd-client', 'client-agent', 'vault', 'welcome', 'calendar', 'admin-settings', 'market-detail', 'commit-history', 'insight-entity', 'legal-reference', 'plugin']
 
+// 'assistant'（dev-board#2588）不在单例名单里：每个助理一个标签，id 是 'assistant:<助理 id>'，同窗格内照常按 id 去重；
+// 也不在下面的项目名单里：助理属于用户本人，无项目态照样恢复。
+
 /** 只在有项目时才有意义的标签（文件标签另判） */
 // 'plugin' is not project-only: global plugin views (Schedule, Venture AI) open without a project, and
 // reconcilePluginTabs drops project-scoped ones once the plugin list arrives (dev-board#2055).
@@ -76,6 +79,13 @@ const SERIALIZERS = {
     fileType: str(t.fileType),
     wpsFileId: t.wpsFileId === undefined ? null : t.wpsFileId,
     filePath: t.filePath === undefined ? null : t.filePath,
+    // 助理写的文件（assistantTab.js）：不属于当前项目，跟着助理走
+    ...(isNumericId(t.workspaceProjectId) ? {
+      workspaceProjectId: t.workspaceProjectId, assistantId: t.assistantId,
+      ...(t.savedToMatter && isNumericId(t.savedToMatter.fileId) && isNumericId(t.savedToMatter.projectId) ? {
+        savedToMatter: { fileId: t.savedToMatter.fileId, projectId: t.savedToMatter.projectId, projectName: str(t.savedToMatter.projectName) },
+      } : {}),
+    } : {}),
   }),
   'dd-request': (t) => (t.requestId === null || t.requestId === undefined ? null : {
     id: t.id, requestId: t.requestId, name: str(t.name), type: 'dd-request', tabType: 'dd-request', fileType: 'dd', isFolder: false,
@@ -87,6 +97,11 @@ const SERIALIZERS = {
   'message-center': (t) => ({ id: 'message-center', tabType: 'message-center', name: str(t.name) }),
   'dd-client': (t) => ({ id: 'dd-client', tabType: 'dd-client', name: str(t.name) }),
   vault: (t) => ({ id: 'vault', tabType: 'vault', name: str(t.name) }),
+  // assistantDraft：对话里还没发的字，重启后回来还在
+  assistant: (t) => (isNumericId(t.assistantId) ? {
+    id: `assistant:${t.assistantId}`, tabType: 'assistant', assistantId: t.assistantId, name: str(t.name),
+    ...(typeof t.assistantDraft === 'string' && t.assistantDraft ? { assistantDraft: t.assistantDraft } : {}),
+  } : null),
   'client-agent': (t) => ({ id: 'client-agent', tabType: 'client-agent', name: str(t.name) }),
   welcome: (t) => ({ id: t.id, tabType: 'welcome', name: str(t.name) }),
   calendar: (t) => ({ id: t.id, tabType: 'calendar', name: str(t.name) }),
@@ -184,7 +199,7 @@ export function snapshotFileIds(snapshot) {
   const add = (id) => { if (isNumericId(id)) ids.add(String(id).trim()) }
   for (const tab of [].concat(Array.isArray(snapshot.left) ? snapshot.left : [], Array.isArray(snapshot.right) ? snapshot.right : [])) {
     const kind = tabKind(tab)
-    if (kind === 'file') add(tab.id)
+    if (kind === 'file' && !tab.workspaceProjectId) add(tab.id)
     if (kind === 'diff') {
       add(tab.diffSource?.id)
       add(tab.diffTarget?.id)
@@ -197,6 +212,12 @@ export function snapshotNeedsFileCheck(snapshot) {
   return snapshotFileIds(snapshot).length > 0
 }
 
+/** 快照里有助理标签时才去核对助理还在不在 */
+export function snapshotHasAssistants(snapshot) {
+  if (!snapshot || typeof snapshot !== 'object') return false
+  return [].concat(snapshot.left || [], snapshot.right || []).some((t) => tabKind(t) === 'assistant' || !!(t && t.workspaceProjectId))
+}
+
 const FRESH_FILE_FIELDS = ['name', 'fileType', 'wpsFileId', 'filePath']
 
 function keepTab(t, ctx) {
@@ -205,8 +226,11 @@ function keepTab(t, ctx) {
   // 快照里的对象也过一遍白名单：手改过的 storage、旧版本多出来的字段一律不带进模板
   const base = SERIALIZERS[kind](t)
   if (!base) return null
-  if (!ctx.hasProject && PROJECT_ONLY_KINDS.includes(kind)) return null
-  if (kind === 'file' && ctx.fileExists) {
+  const assistantFile = kind === 'file' && !!base.workspaceProjectId
+  if (!ctx.hasProject && PROJECT_ONLY_KINDS.includes(kind) && !assistantFile) return null
+  if ((kind === 'assistant' || assistantFile) && ctx.assistantExists && !ctx.assistantExists(base.assistantId)) return null
+  if (assistantFile) base.projectId = base.workspaceProjectId
+  if (kind === 'file' && !assistantFile && ctx.fileExists) {
     if (!ctx.fileExists(base.id)) return null
     const fresh = ctx.resolveFile ? ctx.resolveFile(base.id) : null
     if (fresh && typeof fresh === 'object') {
@@ -230,6 +254,7 @@ function keepTab(t, ctx) {
  * @param opts.hasProject  无项目态只恢复全局标签（默认 true）
  * @param opts.fileExists  (id) => boolean；不传 = 无法核对（列表拉失败），文件标签原样保留
  * @param opts.resolveFile (id) => 最新文件对象；有则用它刷新 name / fileType 等（改名之后不陈旧）
+ * @param opts.assistantExists (id) => boolean；不传 = 无法核对，助理标签原样保留；删掉的助理不恢复
  * @param opts.projectId   当前项目 id；补到文件标签上（快照里不存）
  */
 export function restore(snapshot, opts = {}) {
@@ -238,6 +263,7 @@ export function restore(snapshot, opts = {}) {
     hasProject: opts.hasProject !== false,
     fileExists: typeof opts.fileExists === 'function' ? opts.fileExists : null,
     resolveFile: typeof opts.resolveFile === 'function' ? opts.resolveFile : null,
+    assistantExists: typeof opts.assistantExists === 'function' ? opts.assistantExists : null,
     projectId: opts.projectId ?? null,
   }
   const seenSingleton = new Set()
@@ -386,6 +412,7 @@ export const tabSnapshotMethods = {
   },
 
   currentTabSnapshot() {
+    this.keepAssistantDrafts?.()
     return serialize(this.leftFiles, this.rightFiles, this.activeFileIdLeft, this.activeFileIdRight, {
       splitMode: this.splitMode,
       focusedPane: this.focusedPane,
@@ -438,6 +465,8 @@ export const tabSnapshotMethods = {
     let restored = null
     if (snap && typeof snap === 'object') {
       let index = null
+      const assistantsRead = snapshotHasAssistants(snap) && typeof this.fetchAssistantIdIndex === 'function'
+        ? this.fetchAssistantIdIndex().catch(() => null) : null
       if (this.hasProject && snapshotNeedsFileCheck(snap) && typeof this.fetchTabSnapshotFileIndex === 'function') {
         try {
           index = await this.fetchTabSnapshotFileIndex(snapshotFileIds(snap))
@@ -445,7 +474,9 @@ export const tabSnapshotMethods = {
           index = null
         }
       }
+      const assistantIds = await assistantsRead
       restored = restore(snap, {
+        assistantExists: assistantIds ? (id) => assistantIds.has(String(id)) : null,
         hasProject: !!this.hasProject,
         fileExists: index ? (id) => index.has(String(id)) : null,
         resolveFile: index ? (id) => index.get(String(id)) : null,
@@ -479,6 +510,7 @@ export const tabSnapshotMethods = {
       this.activeFileIdRight = merged.activeRight
     }
     this.reconcilePluginTabs?.()
+    if (this.assistantState?.loaded) this.syncAssistantTabs()
     this._tabSnapshotReady = true
     this.scheduleTabSnapshotSave()
     return any

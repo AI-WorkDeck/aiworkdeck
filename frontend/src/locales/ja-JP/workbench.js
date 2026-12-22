@@ -22,7 +22,7 @@ export default {
   "restartRestoring": "元の会話とドキュメントを復元しています…",
   "restartRestoreFailed": "元のドキュメントまたは会話を復元できませんでした。タスクは保持されているため、再試行できます。",
   "restartCancel": "後で",
-  "restartTask": "タスク {id}",
+  "restartContinueLast": "前回の会話を続ける",
   "shellStart": {
     "slow": "起動中です（アップデート後の初回起動は時間がかかる場合があります）",
     "details": "詳細",
@@ -210,6 +210,7 @@ export default {
   "railEditEnter": "サイドバーを整理（ドラッグで並べ替え・ドッキング）",
   "railEditDone": "整理を完了",
   "railLabelHome": "概要",
+  "railLabelAssistants": "助手",
   "railLabelClient": "依頼者",
   "railLabelFiles": "ファイル",
   "railLabelPlugins": "拡張機能",

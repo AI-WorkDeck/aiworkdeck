@@ -202,6 +202,9 @@ test('Defect 8: suppresses irrelevant buttons on confirmation replies and filter
   }
   assert.equal(useInDoc.isAssignmentConfirmationReply(confirmBubble), true)
   assert.equal(useInDoc.shouldShowUseInDocument(confirmBubble), false)
+  // dev-board#2588: 回话点名交给了哪个助理；以「好，已交给」开头的长回答不算回执
+  for (const content of ['好，已交给我的助理：新文件摘要。', 'Okay, Zhou will take care of it: New file summary.']) assert.equal(useInDoc.isAssignmentConfirmationReply({ content }), true, content)
+  assert.equal(useInDoc.isAssignmentConfirmationReply({ content: '好，已交给法院的材料有三份：\n1. 起诉状\n2. 证据目录' }), false)
 
   const rootSrc = read('components/AgentMessage/RootBubble.vue')
   assert.match(rootSrc, /isAssignmentConfirmationReply/, 'RootBubble suppresses save-vault/regenerate on assignment confirmation replies')
@@ -255,6 +258,24 @@ test('SF-2: markAnsweredQuestions preserves confirmed/cancelled on reload even w
   ])
   assert.equal(confirmedThread[1].question.answered, true)
   assert.deepEqual(confirmedThread[1].question.answer, { selected: ['确认'], other: '' })
+  for (const content of ['好，已交给我的助理：新文件摘要。', 'Okay, Zhou will take care of it: New file summary.']) {
+    const thread = makeRunner([
+      { role: 'ASSISTANT', content: '', question: { kind: 'ask_user', id: 'ask-1', confirmKind: 'assignment', options: ['确认', '取消'], answered: false, answer: null } },
+      { role: 'ASSISTANT', content }])
+    assert.deepEqual(thread[0].question.answer, { selected: ['确认'], other: '' }, content)
+  }
+
+  // dev-board#2588 S3：普通回答以「好，已交给…：」开头不算确认；卡片点了助理的名字时，回执里的名字要对得上
+  const card = text => ({ role: 'ASSISTANT', content: '', question: { kind: 'ask_user', id: 'ask-1', confirmKind: 'assignment', text, options: ['确认', '取消'], answered: false, answer: null } })
+  const named = '案件有任何新文件进来时：列要点。\n交给：我的助理\n案件：甲案\n结果存成新文件，不改原文件。'
+  for (const [text, content, confirmed] of [
+    ['', '好，已交给法院的材料有三份：\n1. 起诉状\n2. 证据目录', false],
+    ['', '好，已交给法院的材料有三份：起诉状、证据目录', false],
+    [named, '好，已交给法院的材料有三份：起诉状、证据目录、授权委托书。', false],
+    [named, '好，已交给我的助理：新文件摘要。', true],
+    ['…\nAssistant: Zhou\nMatter: A', 'Okay, Zhou will take care of it: New file summary.', true],
+    ['…\nAssistant: Zhou\nMatter: A', 'Okay, the court will take care of it: they set the date.', false],
+  ]) assert.equal(!!makeRunner([card(text), { role: 'ASSISTANT', content }])[0].question.answer, confirmed, content)
 
   // Case B: cancelled card followed by deterministic cancel reply AND a subsequent USER turn
   const cancelledThread = makeRunner([

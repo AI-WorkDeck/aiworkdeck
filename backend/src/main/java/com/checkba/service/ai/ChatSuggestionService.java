@@ -144,6 +144,8 @@ public class ChatSuggestionService {
                 || c.contains("confirm=\"assignment\"")
                 || c.startsWith("交办已设好：")
                 || c.startsWith("Standing instruction set:")
+                || c.startsWith("好，已交给")
+                || c.startsWith("Okay, ") && c.contains(" will take care of it: ")
                 || c.startsWith("好的，已取消设置这条交办")
                 || c.startsWith("Okay, I cancelled setting up this standing instruction");
     }

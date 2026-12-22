@@ -118,6 +118,47 @@ class AssistantContextAssemblyTest {
                 && s.contains("# What you remember") && s.contains("- 张三案 (matter ID: 21)"), s.substring(s.indexOf(SEP)));
     }
 
+    // 走查：回答里报了案件 ID 与工具名、许诺了做不到的事、替律师认定了我方、把律师的话改写成「律师习惯……」
+
+    /** AGENT 对话里一定有；readOnlyToo：问答 / 规划模式里有没有。 */
+    private void bothLanguages(boolean readOnlyToo, String zh, String en) {
+        chatWithAssistant();
+        for (boolean english : new boolean[] {false, true}) {
+            when(language.isEnglish()).thenReturn(english);
+            String said = english ? en : zh;
+            assertTrue(assemble("conv", AgentMode.AGENT).contains(said), said);
+            for (AgentMode mode : List.of(AgentMode.ASK, AgentMode.PLAN)) {
+                assertEquals(readOnlyToo, assemble("conv", mode).contains(said), mode + ": " + said);
+            }
+        }
+    }
+
+    @Test
+    void theAssistantIsToldNotToMentionInternalNumbersOrToolNames() {
+        bothLanguages(true, "不说内部编号和工具名", "Never mention internal numbers or tool names");
+    }
+
+    @Test
+    void theAssistantIsToldWhatItCannotDoSoItPromisesNoneOfIt() {
+        bothLanguages(true, "不能改案件里的文件，不能加日程，不能看别的案件。做不到的不许诺", "You can't change files in a matter, add calendar items, or see other matters. Don't promise");
+    }
+
+    @Test
+    void theAssistantIsToldNotToDecideWhichPartyIsOurSide() {
+        bothLanguages(true, "不替律师认定哪一方是我方", "Don't decide for the lawyer which party is our side");
+    }
+
+    @Test
+    void theAssistantIsToldToRememberInTheLawyersOwnWords() {
+        bothLanguages(false, "最多 500 字，用律师的原话或贴近原话", "up to 500 characters, in the lawyer's own words or close to them");
+    }
+
+    /** 只读模式没有记事、交办、写草稿的工具，不许诺做得到。 */
+    @Test
+    void theAssistantIsToldWhatItCanDoOnlyWhereItHasTheToolsForIt() {
+        bothLanguages(false, "你在这里能做的：看你负责的案件、记事、设交办、写新的草稿", "What you can do here: read the matters you look after, remember things");
+    }
+
     @Test
     void anEmptyProfileOrNoMemoriesLeavesNoEmptySection() {
         chatWithAssistant();

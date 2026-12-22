@@ -22,7 +22,7 @@ export default {
   "restartRestoring": "Das ursprüngliche Gespräch und Dokument werden wiederhergestellt…",
   "restartRestoreFailed": "Das ursprüngliche Dokument oder Gespräch konnte nicht wiederhergestellt werden. Ihre Aufgabe bleibt erhalten; Sie können es erneut versuchen.",
   "restartCancel": "Nicht jetzt",
-  "restartTask": "Aufgabe {id}",
+  "restartContinueLast": "Letzte Unterhaltung fortsetzen",
   "shellStart": {
     "slow": "Wird noch gestartet (der erste Start nach einem Update kann länger dauern)",
     "details": "Details",
@@ -210,6 +210,7 @@ export default {
   "railEditEnter": "Seitenleiste anordnen (zum Neuanordnen oder Andocken ziehen)",
   "railEditDone": "Anordnen abgeschlossen",
   "railLabelHome": "Übersicht",
+  "railLabelAssistants": "Assistenz",
   "railLabelClient": "Mandanten",
   "railLabelFiles": "Dateien",
   "railLabelPlugins": "Plugins",

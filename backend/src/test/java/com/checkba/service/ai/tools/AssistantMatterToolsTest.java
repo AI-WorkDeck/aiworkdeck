@@ -89,8 +89,9 @@ class AssistantMatterToolsTest {
     @BeforeEach
     void setUp() throws Exception {
         LangText.reset();
-        ProjectService projectService = new ProjectService(projects, projectMembers, users, files, null, null, null, null,
-                null, null, null, null, null, mock(org.springframework.context.ApplicationEventPublisher.class));
+        ProjectService projectService = spy(new ProjectService(projects, projectMembers, users, files, null, null, null, null,
+                null, null, null, null, null, mock(org.springframework.context.ApplicationEventPublisher.class)));
+        doAnswer(i -> { projects.deleteById(i.getArgument(0)); return null; }).when(projectService).deleteAssistantWorkspace(any());
         ProjectMemberService members = mock(ProjectMemberService.class, CALLS_REAL_METHODS);
         ReflectionTestUtils.setField(members, "projectRepository", projects);
         ReflectionTestUtils.setField(members, "projectMemberRepository", projectMembers);
@@ -100,6 +101,7 @@ class AssistantMatterToolsTest {
         assignmentService = new AssignmentService(assignmentRows, runs, members, projects, files, seen, cost);
         assistants = new AssistantService(assistantRows, matterRows, memoryRows, assignmentRows, runs, projects, users,
                 projectService, assignmentService, cost, transactions);
+        assistants.setChats(mock(com.checkba.service.assistant.AssistantChats.class));
         assignmentService.setAssistants(assistants);
         AssistantChatPolicy policy = new AssistantChatPolicy(assistants, projects, runs, assignmentRows, true);
         targets = new AssignmentTargets(policy, assistants, projects);
@@ -322,8 +324,8 @@ class AssistantMatterToolsTest {
         }
         assistants.delete(alice, assistant.getId());
         assertEquals("Error: 只有在助理对话里才能这样做。", call("list_matters", "{}"), "a deleted assistant");
-        Long f = file(covered, null, "a.docx", false);
-        assertTrue(call("extract_file_text", "{\"fileId\":" + f + "}").startsWith("Error:"), "and its old chat reads nothing");
+        // 工作区随助理一起删了：对话的每个入口都先问对这个项目有没有读权限，没有这个项目就起不了一轮
+        assertFalse(projects.existsById(assistant.getHomeProjectId()));
     }
 
     @Test
@@ -388,7 +390,7 @@ class AssistantMatterToolsTest {
         assertEquals("已忘掉：客户来访先发短信", call("assistant_forget", "{\"text\":\"先发短信\"}"));
         assertEquals("已忘掉：客户都用全称", call("assistant_forget", "{\"memoryId\":" + rows.get(1).getId() + "}"));
         assertTrue(assistants.memories(assistant.getId()).isEmpty());
-        assertEquals(2, memoryRows.count(), "soft delete");
+        assertEquals(0, memoryRows.count(), "the rows are gone, not marked");
         assertTrue(call("assistant_forget", "{\"text\":\"没有的\"}").startsWith("Error:"));
     }
 
@@ -411,7 +413,7 @@ class AssistantMatterToolsTest {
         assertEquals(0, assignmentRows.count());
 
         String ok = create(",\"matterId\":" + covered, assistant.getHomeProjectId());
-        assertTrue(ok.contains("交办已设好，案件：张三案。以后每有新文件进入这个案件，我先出摘要，存成新文件，"), ok);
+        assertTrue(ok.endsWith("好，已交给" + assistant.getName() + "：新文件摘要。"), ok);
         AssistantAssignment a = assignmentRows.findAll().get(0);
         assertEquals(covered, a.getProjectId());
         assertEquals(assistant.getId(), a.getAssistantId(), "not the default one, which also covers this matter");
@@ -422,7 +424,7 @@ class AssistantMatterToolsTest {
     void aMatterChatIsUnchangedAndGoesToTheResolvedAssistant() {
         assistants.ensureDefault(alice);
         String ok = create("", covered);
-        assertTrue(ok.contains("交办已设好：以后每有新文件进入本项目，我先出摘要"), ok);
+        assertTrue(ok.endsWith("好，已交给" + assistants.resolveForMatter(alice, covered).getName() + "：新文件摘要。"), ok);
         AssistantAssignment a = assignmentRows.findAll().get(0);
         assertEquals(covered, a.getProjectId());
         assertEquals(assistants.resolveForMatter(alice, covered).getId(), a.getAssistantId());
@@ -466,7 +468,7 @@ class AssistantMatterToolsTest {
             body.put("questionId", String.valueOf(covered));
             @SuppressWarnings("unchecked")
             Map<String, Object> data = (Map<String, Object>) controller.confirmCard(body, "s").getBody().get("data");
-            assertTrue(String.valueOf(data.get("reply")).startsWith("交办已设好，案件：张三案。"), data.toString());
+            assertTrue(String.valueOf(data.get("reply")).equals("好，已交给" + assistant.getName() + "：新文件摘要。"), data.toString());
         }
         AssistantAssignment a = assignmentRows.findAll().get(0);
         assertEquals(List.of(covered, assistant.getId()), List.of(a.getProjectId(), a.getAssistantId()));

@@ -22,7 +22,7 @@ export default {
   "restartRestoring": "جارٍ استعادة المحادثة والمستند الأصليين…",
   "restartRestoreFailed": "تعذّرت استعادة المستند أو المحادثة الأصلية. تم الاحتفاظ بمهمتك؛ يمكنك إعادة المحاولة.",
   "restartCancel": "ليس الآن",
-  "restartTask": "مهمة {id}",
+  "restartContinueLast": "متابعة آخر محادثة",
   "shellStart": {
     "slow": "لا يزال قيد التشغيل (قد يستغرق التشغيل الأول بعد التحديث وقتًا أطول)",
     "details": "التفاصيل",
@@ -210,6 +210,7 @@ export default {
   "railEditEnter": "ترتيب الشريط الجانبي (اسحب لإعادة الترتيب أو التثبيت)",
   "railEditDone": "تم الانتهاء من الترتيب",
   "railLabelHome": "نظرة عامة",
+  "railLabelAssistants": "المساعدون",
   "railLabelClient": "العملاء",
   "railLabelFiles": "الملفات",
   "railLabelPlugins": "الإضافات",

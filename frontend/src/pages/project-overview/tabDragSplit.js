@@ -506,6 +506,8 @@ export const tabDragSplitMethods = {
                    const title = file.name || ''
                    const fullMeta = meta + (title ? `. Title: ${title}` : '')
                    activityTracker.trackActivePage('OPEN_URL', 0, url, this.project && this.project.id, fullMeta)
+              } else if (file.workspaceProjectId) {
+                   activityTracker.flushActiveSession()
               } else {
                    activityTracker.trackActivePage('OPEN_FILE', file.id, file.name, this.project && this.project.id, meta)
               }

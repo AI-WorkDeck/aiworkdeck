@@ -357,7 +357,7 @@
       <button v-if="restartRestoring" class="restart-recovery-action" @click="cancelRestartRecovery">{{ $t('workbench.restartCancel') }}</button>
       <button v-for="task in restartPendingTasks" :key="task.conversationId" class="restart-recovery-action"
         :disabled="restartRestoring" @click="recoverRestartTask(task)">
-        {{ $t('workbench.restartContinue', { name: task.activeFileName || $t('workbench.restartTask', { id: task.conversationId.slice(-6) }) }) }}
+        {{ restartTaskLabel(task) }}
       </button>
     </view>
     <!-- dev-board#2055 S2a: a shell-first launch still waiting after 15 s — calm notice; the 90 s deadline and the failure page are unchanged -->
@@ -427,6 +427,7 @@
           <text v-if="p.key === 'market' && pluginUpdateState.count > 0" class="rail-badge" :aria-label="$t('market.updateAvailableCount', { count: pluginUpdateState.count })" :title="$t('market.updateAvailableCount', { count: pluginUpdateState.count })">{{ pluginUpdateState.count > 99 ? '99+' : pluginUpdateState.count }}</text>
           <text v-if="p.key === HOST_REVIEWS_KEY && reviewCount > 0" class="rail-badge" :aria-label="$t('workbench.reviewsNeedYou', { count: reviewCount })">{{ reviewCount }}</text>
           <text v-else-if="p.isDynamic && reviewBadgeOf(p.pluginId) > 0" class="rail-badge" :aria-label="$t('workbench.reviewsNeedYou', { count: reviewBadgeOf(p.pluginId) })">{{ reviewBadgeOf(p.pluginId) }}</text>
+          <text v-if="p.key === 'assistants' && assistantState.pendingTotal > 0" class="rail-badge" :aria-label="$t('assistants.pendingBadge', { count: assistantState.pendingTotal }, assistantState.pendingTotal)">{{ assistantState.pendingTotal > 99 ? '99+' : assistantState.pendingTotal }}</text>
           <text v-if="p.key === 'dd-client' && ddClientUnread > 0" class="rail-badge" :aria-label="$t('ddWorkflow.unreadNotifications', { count: ddClientUnread })">{{ ddClientUnread > 99 ? '99+' : ddClientUnread }}</text>
           <text v-if="p.key === 'dd-files' && ddLawyerNotifications.length > 0" class="rail-badge" :aria-label="$t('ddWorkflow.unreadNotifications', { count: ddLawyerNotifications.length })">{{ ddLawyerNotifications.length > 99 ? '99+' : ddLawyerNotifications.length }}</text>
           <!-- 日程徽标（dev-board#899）：当前项目 逾期 + 今天 的未完成事项数，0 不显；有逾期时转朱砂红 -->
@@ -896,6 +897,11 @@
             @open-merge-review="onOpenMergeReview"
             @retry-merge="onRetryMerge"
           />
+          <AssistantsPane
+            v-else-if="leftPaneKey === 'assistants'"
+            :state="assistantState"
+            :active-id="focusedAssistantId"
+          />
           <MarketSidebarPanel
             v-else-if="leftPaneKey === 'market'"
             @open-detail="openMarketDetail"
@@ -1060,6 +1066,7 @@
                       @dragend="onTabDragEnd"
                     >
                       <image v-if="getTabAvatarUrl(file)" :src="getTabAvatarUrl(file)" class="tab-plugin-avatar" mode="aspectFill" @error="markPluginIconBroken(getTabAvatarUrl(file))" />
+                      <AssistantAvatar v-else-if="file.tabType === 'assistant'" class="tab-assistant-avatar" small :avatar="(assistantById(file.assistantId) || {}).avatar" :name="file.name" />
                       <svg v-else class="tab-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                         <path v-for="(d, gi) in getFileIconPaths(file.fileType, file.tabType, file.pluginId || (file.marketSpec && file.marketSpec.id))" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
                       </svg>
@@ -1104,6 +1111,7 @@
                       @dragend="onTabDragEnd"
                     >
                       <image v-if="getTabAvatarUrl(file)" :src="getTabAvatarUrl(file)" class="tab-plugin-avatar" mode="aspectFill" @error="markPluginIconBroken(getTabAvatarUrl(file))" />
+                      <AssistantAvatar v-else-if="file.tabType === 'assistant'" class="tab-assistant-avatar" small :avatar="(assistantById(file.assistantId) || {}).avatar" :name="file.name" />
                       <svg v-else class="tab-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                         <path v-for="(d, gi) in getFileIconPaths(file.fileType, file.tabType, file.pluginId || (file.marketSpec && file.marketSpec.id))" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
                       </svg>
@@ -1145,8 +1153,8 @@
                   :file="sp.file"
                   @ready="onLibreSpareReady(sp, $event)"
                   @engine-failed="releaseLibreHiddenInstance(sp)"
-                  :project-id="projectId"
-                  :can-write="canWriteProject"
+                  :project-id="tabProjectId(sp.file)"
+                  :can-write="canWriteTab(sp.file)"
                 />
               </view>
               <!-- 初始空状态 (仅当左侧也没有文件时) -->
@@ -1180,6 +1188,7 @@
                   }"
                   @tap="focusPane('left')"
                 >
+                  <AssistantFileBar v-if="hasAssistantBar(activeFileLeft)" :file="activeFileLeft" :assistant="assistantById(activeFileLeft.assistantId)" />
                   <!-- EvidenceLink method 浮动小条：拖文件到编辑器建链成功后出现，钉在窗格底部 -->
                   <EvidenceMethodBar
                     v-if="evidenceMethodBar.side === 'left'"
@@ -1217,8 +1226,8 @@
                       :file="file"
                       @ready="onLibreReady($event, 'left', file.id)"
                       @close="onLibreClose"
-                      :project-id="projectId"
-                      :can-write="canWriteProject"
+                      :project-id="tabProjectId(file)"
+                      :can-write="canWriteTab(file)"
                       @open-url="onLibreOpenUrl"
                       @open-evidence-target="onOpenEvidenceTarget"
                       @menu-state="pushMenuState"
@@ -1246,8 +1255,8 @@
                       :file="sp.file"
                       @ready="onLibreSpareReady(sp, $event)"
                       @close="onLibreClose"
-                      :project-id="projectId"
-                      :can-write="canWriteProject"
+                      :project-id="tabProjectId(sp.file)"
+                      :can-write="canWriteTab(sp.file)"
                       @open-url="onLibreOpenUrl"
                       @open-evidence-target="onOpenEvidenceTarget"
                       @menu-state="pushMenuState"
@@ -1330,6 +1339,7 @@
                     :project-id="file.projectId || projectId"
                     :locator="file.pendingLocator || null"
                     :active="!!(activeFileLeft && activeFileLeft.id === file.id)"
+                    :below-bar="hasAssistantBar(file)"
                     @extracted="onArchiveExtracted"
                     @locator-consumed="onLocatorConsumed"
                   />
@@ -1346,7 +1356,7 @@
                       :key="'ptx-left-' + activeFileLeft.id"
                       :ref="el => setPlainTextRef('left', el)"
                       :file="activeFileLeft"
-                      :project-id="projectId"
+                      :project-id="tabProjectId(activeFileLeft)"
                       :review="activeFileLeft.review || null"
                       @review-submit="onPlanReviewSubmit"
                       @review-state="onPlanReviewState"
@@ -1387,6 +1397,7 @@
                     <DdClientWorkspace v-else-if="activeFileLeft.tabType === 'dd-client'" :navigation-target="activeFileLeft.ddClientTarget || null" />
                     <ClientAgentBuilder v-else-if="activeFileLeft.tabType === 'client-agent'" :project-id="projectId" />
                     <VaultWorkspace v-else-if="activeFileLeft.tabType === 'vault'" :navigation-target="activeFileLeft.vaultTarget || null" />
+                    <AssistantWorkspace v-else-if="activeFileLeft.tabType === 'assistant'" ref="assistantLeft" :key="activeFileLeft.id" :tab="activeFileLeft" :state="assistantState" />
                     <DdRequestEditor
                       v-else-if="isDdRequest(activeFileLeft)"
                       :key="activeFileLeft.id"
@@ -1511,7 +1522,7 @@
                       :key="'drawio-' + activeFileLeft.id"
                       :ref="el => setDrawioRef('left', el)"
                       :file="activeFileLeft"
-                      :project-id="projectId"
+                      :project-id="tabProjectId(activeFileLeft)"
                     />
                     <FilePreview
                       :recording-actions-enabled="true"
@@ -1538,6 +1549,7 @@
                   :class="{ focused: focusedPane === 'right' }"
                   @tap="focusPane('right')"
                 >
+                  <AssistantFileBar v-if="hasAssistantBar(activeFileRight)" :file="activeFileRight" :assistant="assistantById(activeFileRight.assistantId)" />
                   <EvidenceMethodBar
                     v-if="evidenceMethodBar.side === 'right'"
                     :visible="evidenceMethodBar.visible && isEvidenceBarOnActiveDoc(activeFileRight)"
@@ -1564,8 +1576,8 @@
                       :file="file"
                       @ready="onLibreReady($event, 'right', file.id)"
                       @close="onLibreClose"
-                      :project-id="projectId"
-                      :can-write="canWriteProject"
+                      :project-id="tabProjectId(file)"
+                      :can-write="canWriteTab(file)"
                       @open-url="onLibreOpenUrl"
                       @open-evidence-target="onOpenEvidenceTarget"
                       @menu-state="pushMenuState"
@@ -1646,6 +1658,7 @@
                     :project-id="file.projectId || projectId"
                     :locator="file.pendingLocator || null"
                     :active="!!(activeFileRight && activeFileRight.id === file.id)"
+                    :below-bar="hasAssistantBar(file)"
                     @extracted="onArchiveExtracted"
                     @locator-consumed="onLocatorConsumed"
                   />
@@ -1661,7 +1674,7 @@
                       :key="'ptx-right-' + activeFileRight.id"
                       :ref="el => setPlainTextRef('right', el)"
                       :file="activeFileRight"
-                      :project-id="projectId"
+                      :project-id="tabProjectId(activeFileRight)"
                       :review="activeFileRight.review || null"
                       @review-submit="onPlanReviewSubmit"
                       @review-state="onPlanReviewState"
@@ -1695,6 +1708,7 @@
                     <DdClientWorkspace v-else-if="activeFileRight.tabType === 'dd-client'" :navigation-target="activeFileRight.ddClientTarget || null" />
                     <ClientAgentBuilder v-else-if="activeFileRight.tabType === 'client-agent'" :project-id="projectId" />
                     <VaultWorkspace v-else-if="activeFileRight.tabType === 'vault'" :navigation-target="activeFileRight.vaultTarget || null" />
+                    <AssistantWorkspace v-else-if="activeFileRight.tabType === 'assistant'" ref="assistantRight" :key="activeFileRight.id" :tab="activeFileRight" :state="assistantState" />
                     <DdRequestEditor
                       v-else-if="isDdRequest(activeFileRight)"
                       :key="activeFileRight.id"
@@ -1811,7 +1825,7 @@
                       :key="'drawio-' + activeFileRight.id"
                       :ref="el => setDrawioRef('right', el)"
                       :file="activeFileRight"
-                      :project-id="projectId"
+                      :project-id="tabProjectId(activeFileRight)"
                     />
                     <FilePreview
                       :recording-actions-enabled="true"
@@ -2139,7 +2153,7 @@
             <!-- 拍摄走查 F3：交办是管理列表，打开时铺满 AI 面板头部以下（列表在上、下面是空白），不露出下面的对话；
                  对话只是被盖住、没有卸载，关掉后原样回来（滚动位置不变） -->
             <view v-if="showAssignmentsDrawer && assignmentsAvailable" class="ai-dropdown-panel is-sheet" @tap.stop>
-                <AssignmentsPanel :project-id="String(projectId)" @close="showAssignmentsDrawer = false" @open-entry="openAssignmentEntry" @start-in-chat="startAssignmentInChat" />
+                <AssignmentsPanel :project-id="String(projectId)" can-open-assistant @open-assistant="openAssistantTab($event, { page: 'assignments' })" @close="showAssignmentsDrawer = false" @open-entry="openAssignmentEntry" @start-in-chat="startAssignmentInChat" />
             </view>
             <view v-if="showAssignmentsDrawer && assignmentsAvailable" class="dropdown-fixed-mask" @tap.stop="showAssignmentsDrawer = false"></view>
           </view>
@@ -2442,6 +2456,7 @@
       <!-- 命令面板（⌥⌘P）：与菜单栏读同一份命令表 -->
       <TabsPlusMenu ref="tabsPlusMenu" @select="onTabsPlusSelect" />
       <TabContextMenu ref="tabContextMenu" @select="onTabContextSelect" />
+      <TabContextMenu ref="matterMenu" @select="onMatterPicked" />
       <CommandPalette
         v-if="commandPaletteVisible"
         @run="onCommandPaletteRun"
@@ -2626,6 +2641,7 @@
 import { personalName } from '@/utils/editorAuthor.js'
 import { showLargeFileBackupBlock, OPEN_BACKUP_CONSENT_EVENT } from '@/utils/largeFileBackup.js'
 import { errorText } from '@/utils/errorToast.js'
+import { showActionToast } from '@/utils/toast.js'
 import { workerText } from '@/utils/editNotApplied.js'
 import { readEditorChatContext } from '@/utils/chatEditorContext.js'
 import { unseenMergeNeighborNotices, MERGE_NEIGHBORS_EVENT } from '@/utils/mergeNeighborNotices.js'
@@ -2834,6 +2850,12 @@ import { vaultTabMethods } from './vaultTab.js'
 import { vaultNoteNameFromMarkdown } from '@/components/vault/vaultTree.js'
 import MessageCenterPane from '@/components/messages/MessageCenterPane.vue'
 import { messageCenterTabMethods } from './messageCenterTab.js'
+import AssistantsPane from '@/components/assistants/AssistantsPane.vue'
+import AssistantWorkspace from '@/components/assistants/AssistantWorkspace.vue'
+import AssistantAvatar from '@/components/assistants/AssistantAvatar.vue'
+import AssistantFileBar from '@/components/assistants/AssistantFileBar.vue'
+import { assistantTabComputed, assistantTabData, assistantTabMethods } from './assistantTab.js'
+import * as assistantsApi from '@/services/assistants.js'
 import { pollDdClientNotifications } from '@/services/ddClient'
 import { getDdNotifications, readDdNotification } from '@/services/ddWorkflow'
 import { ddRequestSignals } from '@/utils/ddWorkflow'
@@ -2964,6 +2986,26 @@ export default {
         this.openVaultTab({ onboarding: true })
       },
       openTeamSettings: () => this.openSettingsTab({ nav: 'team' }),
+      // 助理（dev-board#2588）：左栏列表与助理页共用的宿主动作
+      assistantHost: {
+        open: (id, options) => this.openAssistantTab(id, options),
+        refresh: () => this.refreshAssistants(),
+        create: (draft) => this.createAssistant(draft),
+        remove: (id) => this.removeAssistant(id),
+        patch: (assistant) => this.patchAssistant(assistant),
+        adjustPending: (id, delta) => this.adjustAssistantPending(id, delta),
+        openFile: (id, file) => this.openAssistantFile(id, file),
+        fileAction: (id, event) => this.assistantFileAction(id, event),
+        openMatterFile: (fileId, projectId) => this.openFileInMatter(fileId, projectId),
+        createMatter: () => this.onWelcomeNewProject(),
+        openEntryFile: (entry, options) => this.openMessageTarget({ kind: 'assignment', projectId: entry.projectId, recordId: entry.id }, 'local:assignment:' + entry.id, options),
+        openArtifact: (artifact) => this.handleArtifactOpenTab(artifact),
+        messageAction: (action) => this.handleChatInterfaceAction(action),
+        // 助理对话：输入框里的字变了；开始 / 停下了一轮（发出去后草稿也空了）
+        draftChanged: () => this.scheduleTabSnapshotSave(),
+        chatChanged: () => { this.pushMenuState(); this.scheduleTabSnapshotSave() },
+        recentProjectIds: () => [...(this.hasNamedProject ? [Number(this.projectId)] : []), ...getRecentProjectIds()],
+      },
       askVaultAi: async (prompt) => {
         const chat = await this.resolveChatInterface()
         return chat ? chat.sendExternalPrompt(prompt) : null
@@ -3014,6 +3056,10 @@ export default {
     VaultSaveDialog,
     AssignmentsPanel,
     MessageCenterPane,
+    AssistantsPane,
+    AssistantWorkspace,
+    AssistantAvatar,
+    AssistantFileBar,
     InviteMemberDialog,
     CollabDialog,
     SubmitDraftGuide,
@@ -3053,6 +3099,7 @@ export default {
       mergeNeighborUnseen: 0,
       pdfRecovery: null,
       restartPendingTasks: [],
+      restartTitles: {},
       restartRestoring: false,
       restartRecoveryFailed: false,
       projectId: null,
@@ -3304,6 +3351,7 @@ export default {
       inviteInitialTab: 'MEMBER', // C45: 'CLIENT' when opened from 「邀请客户」
       messageCenterUnread: null,
       messageCenterBadgePartial: false,
+      ...assistantTabData(),
       ddClientUnread: 0,
       ddLawyerNotifications: [],
       ddRequestSignals: {},
@@ -3704,12 +3752,12 @@ export default {
       if (user?.role === 'CLIENT') return getPluginsForUser('CLIENT')
       if (!this.hasProject || this.isLooseWorkspace) {
         // 客户协作按钮无项目态不上 rail（面板本身仍可由消息中心等入口打开，见 NO_PROJECT_PANE_KEYS）
-        const globals = [...LEFT_SIDEBAR_PLUGINS.filter(p => p.key !== 'dd-client' && isPaneAllowedWithoutProject(p.key)), ...this.railDynamicPlugins.filter(p => hasPluginNavigation(p) && isGlobalPlugin(p))]
+        const globals = [...LEFT_SIDEBAR_PLUGINS.filter(p => p.key !== 'dd-client' && isPaneAllowedWithoutProject(p.key) && (p.key !== 'assistants' || this.assistantsAvailable)), ...this.railDynamicPlugins.filter(p => hasPluginNavigation(p) && isGlobalPlugin(p))]
         return this.applyRailOrder([...this.applyPanelDocks(globals).filter(p => isPaneAllowedWithoutProject(p.key) || isGlobalPlugin(p)), ...this.hostReviewsRailItems()])
       }
       const base = (user && user.role === 'CLIENT')
         ? getPluginsForUser('CLIENT')
-        : [...getPluginsForUser(user && user.role, { cloudTrack: this.ddCloudTrack }), ...(this.dynamicPluginsLoaded ? this.documentAvailablePlugins : this.railDynamicPlugins).filter(p => hasPluginNavigation(p))]
+        : [...getPluginsForUser(user && user.role, { cloudTrack: this.ddCloudTrack }).filter(p => p.key !== 'assistants' || this.assistantsAvailable), ...(this.dynamicPluginsLoaded ? this.documentAvailablePlugins : this.railDynamicPlugins).filter(p => hasPluginNavigation(p))]
       // 声明了 requiresSkill 的插件位（诉讼可视化）跟着 skill 启停走：默认不安装，
       // 用户在广场里装了才出现在左栏。
       //
@@ -3820,6 +3868,11 @@ export default {
     assignmentsAvailable() {
       return isDesktopHost() && this.hasNamedProject && !this.isScratchWorkspace && !this.isClientView
     },
+    // 助理（dev-board#2588）：桌面本机后端才有；属于用户本人，不要求打开项目
+    assistantsAvailable() {
+      return isDesktopHost() && !this.isClientView
+    },
+    ...assistantTabComputed,
     canWatchLocalProjectFiles() {
       return this.projectInfoLoaded && !this.isClientView
         && String(this.project?.id) === String(this.projectId)
@@ -3971,7 +4024,10 @@ export default {
       return {
         litigationGeneration: (operation, params) => this.requestLitigationGeneration(operation, params),
         sendChatPrompt: payload => this.onPluginChatPrompt(payload),
-        activeFileId: () => ((this.focusedPane === 'left' ? this.activeFileLeft : this.activeFileRight) || this.activeFileLeft)?.id,
+        activeFileId: () => {
+          const tab = (this.focusedPane === 'left' ? this.activeFileLeft : this.activeFileRight) || this.activeFileLeft
+          return tab && !tab.workspaceProjectId ? tab.id : undefined
+        },
         insertContent: payload => this.insertPlainTextToWps(payload),
         previewImage: url => this.openImagePreview(url),
         copyText: text => this.insertClipboardAndCopy(text),
@@ -4379,6 +4435,7 @@ export default {
     this._relativeTimeTimer = null
     this.stopVersionStatusUpdates()
     this.stopMessageCenterBadge()
+    this.stopAssistants()
     this._stopPluginUpdateChecks?.()
     this._stopMarketAutoUpdates?.()
     this._ddClientPollStopped = true
@@ -4596,6 +4653,7 @@ export default {
       this.projectId = Number(query.id)
       this.looseWorkspaceHint = query.loose === '1'
       // 以服务端类型决定项目侧初始化，独立文件工作区不进最近项目。
+      this._deepLinkConversation = query.conversationId || query.restartConversation || ''
       this._restartProjectReady = this.loadProjectInfo()
 
       // 概览页的 AI 对话列表点进来时带着 conversationId：把那条历史会话真打开。
@@ -4708,6 +4766,7 @@ export default {
       if (query?.assignments === '1' && this.hasProject) { await this._restartProjectReady; this.openAssignmentsList(this.projectId) }
       // 日历薄壳页 / 提醒通知转进来时带 ?tab=calendar&focus=&group=（dev-board#1048）
       if (query && query.tab === 'vault') this.openVaultTab()
+      if (query?.tab === 'assistant') this.openAssistantTab(query.assistantId || null, { conversationId: query.conversationId || null })
       if (query && query.tab === 'calendar') {
         this.openCalendarTab({ focus: query.focus || '', group: query.group || '' })
       }
@@ -4847,6 +4906,7 @@ export default {
     // 处理，否则一次事件触发 N 份副作用（与 PR#148 剪贴板重复入库同源）
     if (typeof window !== 'undefined') window.__checkbaActiveOverviewVm = this
     this.startMessageCenterBadge()
+    this.startAssistants()
     // 本机事项提醒（dev-board#899）：模块级单例、幂等
     startTaskReminders()
     // 当日事项摘要 toast（每天一次，顺带写入 taskStore.global.summary，左栏「项目」面板的概览条读它）。
@@ -4941,7 +5001,7 @@ export default {
     uni.$on('awd:files-changed', this._onFilesChangedSyncTabs)
     // 编辑器里「此文件在回收站」提示条的两个出口（dev-board#2024）：关标签 / 还原后刷新文件树。
     this._onCloseFileTab = (event) => {
-      if (!this.isActiveOverviewInstance() || String(event?.projectId) !== String(this.projectId)) return
+      if (!this.isActiveOverviewInstance() || ![this.projectId, ...[...this.leftFiles, ...this.rightFiles].map(tab => tab.workspaceProjectId)].some(id => id != null && String(id) === String(event?.projectId))) return
       this.closeFileEverywhere(event.fileId)
     }
     uni.$on('awd:close-file-tab', this._onCloseFileTab)
@@ -5302,14 +5362,23 @@ export default {
       immediate: true,
       handler(id) {
         if (id) return
-        if (this.rightPaneKey === 'plugin-insight') this.rightPaneKey = 'ai'
+        if (this.rightPaneKey === 'plugin-insight') {
+          this.rightPaneKey = 'ai'
+          if (this.assistantVisible) this.syncAiPanelForAssistant(true)
+        }
         if (this.leftPaneKey === 'plugin-insight') this.leftPaneKey = 'files'
       },
     },
     activeFileIdRight() { this.pushMenuState(); this.ensureActiveTabVisible('right'); this.syncFileTreeSelectionWithActiveTab(); this.recheckCollabIfStale() },
     sidebarCollapsed(collapsed) { this.pushMenuState(); this.onPanelOpened('tree', !collapsed) },
     showToolsPanel() { this.pushMenuState() },
-    showAiPanel(open) { this.pushMenuState(); this.onPanelOpened('ai', open) },
+    showAiPanel(open) {
+      // 画面里有助理时用户自己打开了右栏：离开助理时不再替他动
+      if (open) this._aiPanelBeforeAssistant = false
+      this.pushMenuState(); this.onPanelOpened('ai', open)
+    },
+    assistantVisible(visible) { this.syncAiPanelForAssistant(visible) },
+    restartPendingTasks(tasks) { if (tasks.length) this.loadRestartTitles(tasks) },
     // 分屏开关会把右侧那条标签栏整个建/拆，滚轮横滚是原生挂上去的，得跟着重挂
     // （幂等，见 tabDragSplit.rebindTabsWheel）。
     splitMode() {
@@ -5363,7 +5432,7 @@ export default {
     // PR#151 WPS 编辑器模式）。
     activeFileLeft(f) { this.onActiveOfficeFileChanged('left', f); this.touchWebKeepAlive('left', f); this.touchPdfKeepAlive('left', f); this.prefetchInsightIndex(f) },
     activeFileRight(f) { this.onActiveOfficeFileChanged('right', f); this.touchWebKeepAlive('right', f); this.touchPdfKeepAlive('right', f); this.prefetchInsightIndex(f) },
-    focusedPane() { this.syncLibreExecutor(); this.notifyRestartRecovery(); this.syncFileTreeSelectionWithActiveTab() },
+    focusedPane() { this.pushMenuState(); this.syncLibreExecutor(); this.notifyRestartRecovery(); this.syncFileTreeSelectionWithActiveTab() },
     currentActiveTab() { this.notifyRestartRecovery(); this.refreshActiveSelection() },
     // 关闭 tab 后清掉文件已不在左列表的过继备胎条目（closeFile 已 flush）
     'leftFiles.length'() { this.pruneClosedLibreSpares(); this.prunePdfKeepAlive() },
@@ -5531,6 +5600,14 @@ export default {
     ...clientAgentTabMethods,
     ...vaultTabMethods,
     ...messageCenterTabMethods,
+    ...assistantTabMethods,
+    assistantsApi: () => ({ ...assistantsApi, getFileDetail, getProject }),
+    showActionToast,
+    assistantFailed(error, fallback) { uni.showToast({ title: errorText(error, this.$t(fallback)), icon: 'none' }) },
+    openFileInMatter(fileId, projectId) {
+      if (String(projectId) === String(this.projectId)) return this.openPendingLocalFile(Number(fileId))
+      return this.leaveWorkbench(`/pages/project-overview/project-overview?id=${encodeURIComponent(projectId)}&openFileId=${encodeURIComponent(fileId)}`)
+    },
     ...calendarTabMethods,
     ...pluginWorkspaceTabMethods,
     ...tmeetTabMethods,
@@ -5558,6 +5635,21 @@ export default {
     },
     notifyRestartRecovery() { this.$nextTick(() => this._restartRecovery?.notify()) },
     cancelRestartRecovery() { this._restartRecovery?.cancel() },
+    // 恢复按钮写对话标题；标题还没读到或没有标题时说一句能懂的
+    restartTaskLabel(task) {
+      const name = this.restartTitles[task.conversationId]
+      return name ? this.$t('workbench.restartContinue', { name }) : this.$t('workbench.restartContinueLast')
+    },
+    async loadRestartTitles(tasks) {
+      for (const projectId of new Set(tasks.map(task => task.projectId))) {
+        try {
+          for (const item of await getAiConversations(projectId) || []) {
+            const title = String((item && item.title) || '').trim()
+            if (title) this.restartTitles[item.conversationId] = title
+          }
+        } catch (_) { /* 读不到就用没有标题的说法 */ }
+      }
+    },
     recoverRestartTask(task) { return this._restartRecovery?.recover(task) },
     disposeRestartRecovery() {
       this._restartRecovery?.dispose()
@@ -6697,6 +6789,11 @@ export default {
     async onEditorAiPrompt(payload) {
       const prompt = payload && payload.prompt
       if (!prompt) return
+      // 助理写的文件不在案件里，案件对话改不了它（dev-board#2588）
+      if ([...this.leftFiles, ...this.rightFiles].some(tab => tab.workspaceProjectId && String(tab.id) === String(payload.fileId))) {
+        uni.showToast({ title: this.$t('assistants.file.saveFirst'), icon: 'none' })
+        return
+      }
       if (payload && payload.selectionText && payload.fileId != null) {
         this.activeSelection = { fileId: payload.fileId, text: String(payload.selectionText) }
       }
@@ -7291,6 +7388,8 @@ export default {
             const title = file.name || ''
             const fullMeta = meta + (title ? `. Title: ${title}` : '')
             activityTracker.trackActivePage('OPEN_URL', 0, url, this.project && this.project.id, fullMeta)
+        } else if (file.workspaceProjectId) {
+            activityTracker.flushActiveSession() // 助理的文件不是这个案件的工作
         } else {
             activityTracker.trackActivePage('OPEN_FILE', file.id, file.name, this.project && this.project.id, meta)
         }
@@ -7545,6 +7644,8 @@ export default {
         const data = await getProject(projectId)
         if (this._collabDisposed || projectId !== this.projectId || request !== this._permissionProjectRequest) return
         if (!data || String(data.id) !== String(projectId)) return
+        // 助理的隐藏工作区不是案件（dev-board#2588）：换成无项目态并打开那个助理
+        if (data.projectType === 'ASSISTANT') { this.leaveHiddenWorkspace(this._deepLinkConversation); return }
         this.project = data
         this.projectInfoLoaded = true
         if (this.isLooseWorkspace) {
@@ -8198,7 +8299,7 @@ export default {
       } else {
         candidate = this.activeFileLeft || this.activeFileRight || null
       }
-      if (!candidate) return null
+      if (!candidate || candidate.workspaceProjectId) return null
       // 纯文本标签（PlainTextEditor）也是合法的 AI 目标：后端按 fileType 走
       // text_* 工具口径（dev-board#37）。不放行的话，用户盯着一份 txt 问 AI，
       // 上下文里却没有这份文件。
@@ -8435,7 +8536,7 @@ export default {
       if (!this.libreOfficeActive || !this.libreOfficeExecutor) return null
       const ex = this.libreOfficeExecutor
       const fileId = this.resolveLibreExecutorFileId(ex)
-      if (!fileId) return null
+      if (!fileId || [...this.leftFiles, ...this.rightFiles].some(tab => tab.workspaceProjectId && String(tab.id) === String(fileId))) return null
       return {
         fileId: Number(fileId),
         executor: (action, params) => ex.executeCommand(action, params || {})
@@ -8448,7 +8549,7 @@ export default {
      * 表格/演示/PDF 都不进——解析的是正文段落，没有可通读的正文就没有实体可抽。
      */
     isInsightDoc(file) {
-      if (!file || !file.fileType || !this.useLibreEditor(file)) return false
+      if (!file || !file.fileType || file.workspaceProjectId || !this.useLibreEditor(file)) return false
       return INSIGHT_DOC_TYPES.includes(String(file.fileType).toLowerCase())
     },
     /**

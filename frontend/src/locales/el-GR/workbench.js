@@ -22,7 +22,7 @@ export default {
   "restartRestoring": "Επαναφορά της αρχικής συνομιλίας και εγγράφου…",
   "restartRestoreFailed": "Δεν ήταν δυνατή η επαναφορά του αρχικού εγγράφου ή συνομιλίας. Η εργασία διατηρήθηκε· μπορείτε να δοκιμάσετε ξανά.",
   "restartCancel": "Όχι τώρα",
-  "restartTask": "Εργασία {id}",
+  "restartContinueLast": "Συνέχεια της τελευταίας συνομιλίας",
   "shellStart": {
     "slow": "Η εκκίνηση συνεχίζεται (η πρώτη εκκίνηση μετά από ενημέρωση μπορεί να διαρκέσει περισσότερο)",
     "details": "Λεπτομέρειες",
@@ -210,6 +210,7 @@ export default {
   "railEditEnter": "Τακτοποίηση πλαϊνής γραμμής (σύρετε για αναδιάταξη ή προσκόλληση)",
   "railEditDone": "Τέλος τακτοποίησης",
   "railLabelHome": "Επισκόπηση",
+  "railLabelAssistants": "Βοηθοί",
   "railLabelClient": "Πελάτες",
   "railLabelFiles": "Αρχεία",
   "railLabelPlugins": "Επεκτάσεις",

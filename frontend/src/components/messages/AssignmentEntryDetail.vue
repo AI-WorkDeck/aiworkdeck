@@ -6,9 +6,9 @@
     <header>
       <div class="aed-source">
         <span>{{ sourceText }}</span>
-        <span v-if="chip.text" class="aed-state" :class="'is-' + chip.tone">{{ chip.text }}</span>
+        <span v-if="chip.text && !(quietState && saidBelow)" class="aed-state" :class="'is-' + chip.tone">{{ chip.text }}</span>
       </div>
-      <h3>{{ notice.title || (entry && entry.assignmentTitle) }}</h3>
+      <h3 dir="auto">{{ notice.title || (entry && entry.assignmentTitle) }}</h3>
     </header>
 
     <p v-if="loading && !entry" class="aed-status" role="status">{{ $t('common.loading') }}</p>
@@ -19,11 +19,11 @@
 
     <template v-if="entry">
       <template v-if="entry.status === 'FAILED'">
-        <p class="aed-body">{{ (entry.failure && entry.failure.message) || notice.body }}</p>
+        <p class="aed-body" dir="auto">{{ (entry.failure && entry.failure.message) || notice.body }}</p>
         <p v-if="entry.pausedAssignment && !failureSaysWhere" class="aed-note">{{ $t('assignments.entry.pausedNote') }}</p>
       </template>
       <template v-else>
-        <p v-if="entry.did" class="aed-body">{{ entry.did }}</p>
+        <p v-if="entry.did" class="aed-body" dir="auto">{{ entry.did }}</p>
         <component :is="'button'" v-if="entry.outputFile" type="button" class="aed-file" :disabled="opening" :title="entry.outputFile.name" @click="$emit('open-file')">
           <svg v-if="outputFileSvg" class="aed-file-icon" :viewBox="outputFileSvg.viewBox" aria-hidden="true">
             <path v-for="(p, i) in outputFileSvg.paths" :key="i" :d="p.d" :fill="p.fill" />
@@ -60,12 +60,12 @@
           </component>
         </section>
         <p v-if="isStaleRevision" class="aed-note aed-stale-note">{{ $t('assignments.entry.revisionStaleNote') }}</p>
-        <p v-if="entry.needs" class="aed-body aed-needs">{{ entry.needs }}</p>
+        <p v-if="entry.needs" class="aed-body aed-needs" dir="auto">{{ entry.needs }}</p>
       </template>
       <!-- 助理说明（dev-board#2509 / 复审 19 跟进 2）：模型在回报块 <remarks> 里写给律师看的简短提醒，不进文件；长了先收起，原地展开 -->
       <section v-if="remarks" class="aed-remarks">
         <p class="aed-remarks-label">{{ $t('assignments.entry.remarksLabel') }}</p>
-        <p :id="remarksId" class="aed-remarks-text" :class="{ 'is-clamped': remarksLong && !remarksOpen }">{{ remarks }}</p>
+        <p :id="remarksId" class="aed-remarks-text" dir="auto" :class="{ 'is-clamped': remarksLong && !remarksOpen }">{{ remarks }}</p>
         <component :is="'button'" v-if="remarksLong" type="button" class="aed-link" :aria-expanded="remarksOpen ? 'true' : 'false'" :aria-controls="remarksId" @click="remarksOpen = !remarksOpen">{{ remarksOpen ? $t('assignments.entry.remarksLess') : $t('assignments.entry.remarksMore') }}</component>
       </section>
       <!-- 读取提前收起，没读完（后端 stoppedReadingAtLimit + stoppedReadingReason）：花费上限、步数上限、逐份核查各说各的 -->
@@ -142,6 +142,8 @@ export default {
     opening: { type: Boolean, default: false },
     canOpenAssignments: { type: Boolean, default: false },
     suppressAcceptToast: { type: Boolean, default: false },
+    // 助理的「待你决定」（dev-board#2588）：分页名已经说了状态，结果也写在按钮的位置，标题旁不再说一遍
+    quietState: { type: Boolean, default: false },
   },
   emits: ['open-file', 'open-assignments', 'decided', 'loaded'],
   data: () => ({ entry: null, loading: false, loadError: '', busy: false, actionError: '', retried: false, remarksOpen: false, editsExpanded: false }),
@@ -190,6 +192,12 @@ export default {
       if (this.retried) return { text: this.$t('assignments.entry.retried'), tone: 'muted' }
       if (!this.entry) return { text: '', tone: 'muted' }
       return entryStateLabel(this.entry, this.t)
+    },
+    // 状态已经由分页名或下方那一行说了：待决定、已接受、能撤销的已忽略
+    saidBelow() {
+      const entry = this.entry
+      if (!entry || this.retried) return false
+      return entry.decision === 'ACCEPTED' || (entry.status !== 'FAILED' && ['PENDING', 'IGNORED'].includes(entry.decision))
     },
     // 「来自 交办 · <交办标题>」 once the entry carries the assignment's own title; not repeated when it is the heading.
     sourceText() {
@@ -311,7 +319,8 @@ export default {
         const payload = key === 'retry'
           ? { decision, retried: true }
           : (key === 'accept' ? { decision, hasOutputFile: !!(entry && entry.outputFile) } : { decision })
-        this.$emit('decided', payload)
+        // id: the lawyer may already be looking at another entry when the reply arrives
+        this.$emit('decided', { id: entry.id, ...payload })
         uni.$emit('awd:message-center-changed')
         if (key === 'ignore' && this.revisionProposal && this.revisionProposal.id != null) {
           uni.$emit('awd:pending-revisions-changed', { projectId: entry.projectId })
@@ -348,10 +357,10 @@ export default {
 .aed-file:hover { background: var(--awd-accent-wash); border-color: var(--awd-accent); }
 .aed-file:disabled { cursor: default; opacity: .6; }
 .aed-file-icon { width: 18px; height: 18px; flex: none; }
-.aed-file-name { display: flex; align-items: baseline; min-width: 0; flex: 1; line-height: 1.45; white-space: nowrap; overflow: hidden; unicode-bidi: isolate; }
+.aed-file-name { display: flex; align-items: baseline; min-width: 0; flex: 0 1 auto; line-height: 1.45; white-space: nowrap; overflow: hidden; unicode-bidi: isolate; }
 .aed-file-stem { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .aed-file-tail { flex: none; white-space: nowrap; }
-.aed-file-open { flex: none; display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-weight: 500; color: var(--awd-accent-text); white-space: nowrap; }
+.aed-file-open { flex: none; margin-inline-start: auto; display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-weight: 500; color: var(--awd-accent-text); white-space: nowrap; }
 .aed-file-chevron { display: inline-block; font-size: 14px; line-height: 1; }
 [dir="rtl"] .aed-file-chevron { transform: scaleX(-1); }
 .aed-rev-count { display: inline-block; margin-inline-start: 6px; font-size: 11px; font-weight: 500; color: var(--awd-text-2); }

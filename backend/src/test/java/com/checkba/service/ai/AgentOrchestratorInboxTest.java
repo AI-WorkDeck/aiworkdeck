@@ -1295,6 +1295,20 @@ class AgentOrchestratorInboxTest {
         verify(tools, never()).execute(eq("move_to_trash"), any(), any());
     }
 
+    /** 排队等线程时助理被真删，这一条已经不在库里了：不跑，也不留一个永远「在跑」的会话。 */
+    @Test
+    void aTurnWhoseMessageWasDeletedBeforeItGotAThreadEndsCleanly() {
+        var queued = new java.util.ArrayList<Runnable>();
+        orchestrator.setTurnExecutor(queued::add);
+        AgentInboxItem item = inbox.submit(request("first", "deleted-row", "steer"), 7L);
+        orchestrator.acceptInboxSubmission(item.getId());
+        assertTrue(orchestrator.hasActiveRun(CONV));
+        rows.remove(item.getId());
+        queued.get(0).run();
+        assertFalse(orchestrator.hasActiveRun(CONV));
+        assertTrue(modelRequests.isEmpty());
+    }
+
     @Test
     void cancellingAProjectsRunsStopsOnlyThatProjects() throws Exception {
         CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
@@ -1309,12 +1323,19 @@ class AgentOrchestratorInboxTest {
         Thread run = new Thread(() -> orchestrator.acceptInboxSubmission(item.getId()));
         run.start();
         assertTrue(entered.await(5, TimeUnit.SECONDS));
-        orchestrator.cancelProjectRuns(43L);
-        orchestrator.cancelProjectRuns(null);
+        var chats = new com.checkba.service.assistant.AssistantChats(orchestrator, inbox);
+        chats.stop(43L);
+        chats.stop(null);
         assertFalse(orchestrator.isCancelled(CONV));
-        orchestrator.cancelProjectRuns(42L);
+        Thread stop = new Thread(() -> chats.stop(42L));
+        stop.start();
+        for (int i = 0; i < 500 && !orchestrator.isCancelled(CONV); i++) Thread.sleep(10);
         assertTrue(orchestrator.isCancelled(CONV));
+        assertTrue(stop.isAlive(), "waits for the turn to end");
         release.countDown();
+        stop.join(5000);
+        assertFalse(stop.isAlive());
+        assertFalse(orchestrator.hasActiveRun(CONV));
         run.join(5000);
         assertFalse(run.isAlive());
         assertEquals(1, modelRequests.size(), "nothing more is paid for");

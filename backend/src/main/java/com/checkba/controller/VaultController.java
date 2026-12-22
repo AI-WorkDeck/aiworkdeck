@@ -381,7 +381,9 @@ public class VaultController {
             parent = p.getParentId();
         }
         if (file.getProjectId() != null) {
-            projects.findById(file.getProjectId()).map(Project::getName).ifPresent(n -> parts.add(0, n));
+            // 助理的隐藏工作区不是案件，它的名字不给人看（dev-board#2588）
+            projects.findById(file.getProjectId()).filter(p -> !p.isAssistantWorkspace())
+                    .map(Project::getName).ifPresent(n -> parts.add(0, n));
         }
         return String.join(" / ", parts);
     }

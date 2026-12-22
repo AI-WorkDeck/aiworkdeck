@@ -248,7 +248,9 @@ export const fileOpenTabsMethods = {
 
       const meta = this.project && this.project.name ? `Project: ${this.project.name}` : ''
       // Start session tracking for this file
-      activityTracker.trackActivePage('OPEN_FILE', file.id, file.name, this.project && this.project.id, meta)
+      // 助理写的文件不属于这个案件：不计入它的工作记录（可导入成计费工时），正在计的那一段到此为止
+      if (file.workspaceProjectId) activityTracker.flushActiveSession()
+      else activityTracker.trackActivePage('OPEN_FILE', file.id, file.name, this.project && this.project.id, meta)
 
       // 普通打开先找两侧已有标签；显式拖拽分屏仍由 tabDragSplit 管理。
       // 保留已有 id 的类型，避免数字/字符串来源差异重建编辑器实例。
@@ -410,6 +412,8 @@ export const fileOpenTabsMethods = {
           const title = file.name || ''
           const fullMeta = meta + (title ? `. Title: ${title}` : '')
           activityTracker.trackActivePage('OPEN_URL', 0, url, this.project && this.project.id, fullMeta)
+      } else if (file.workspaceProjectId) {
+          activityTracker.flushActiveSession()
       } else {
           // File
           activityTracker.trackActivePage('OPEN_FILE', file.id, file.name, this.project && this.project.id, meta)
@@ -679,6 +683,7 @@ export const fileOpenTabsMethods = {
       if (tabType === 'calendar') return GLYPHS.calendar
       if (tabType === 'file-check') return GLYPHS.listChecks
       if (tabType === 'vault') return GLYPHS.bookSearch
+      if (tabType === 'assistant') return GLYPHS.user
       if (tabType === 'tmeet-transcript') return GLYPHS.tmeet
       return fileGlyph(type)
     },

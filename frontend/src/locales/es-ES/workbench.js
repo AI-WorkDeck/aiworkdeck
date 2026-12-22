@@ -22,7 +22,7 @@ export default {
   "restartRestoring": "Restaurando la conversación y el documento originales…",
   "restartRestoreFailed": "No se pudo restaurar el documento o la conversación original. Su tarea se ha conservado; puede reintentarlo.",
   "restartCancel": "Ahora no",
-  "restartTask": "Tarea {id}",
+  "restartContinueLast": "Continuar la última conversación",
   "shellStart": {
     "slow": "Todavía se está iniciando (el primer inicio tras una actualización puede tardar más)",
     "details": "Detalles",
@@ -210,6 +210,7 @@ export default {
   "railEditEnter": "Organizar la barra lateral (arrastrar para reordenar o anclar)",
   "railEditDone": "Finalizar organización",
   "railLabelHome": "Resumen",
+  "railLabelAssistants": "Asistentes",
   "railLabelClient": "Clientes",
   "railLabelFiles": "Archivos",
   "railLabelPlugins": "Plugins",

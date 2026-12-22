@@ -223,6 +223,8 @@ export function useAgentStream() {
     // 所以不能只靠它清零；把归属记下来，建连时对不上就一个字都不带——
     // 拿 A 会话的游标去连 B，后端会按 `id > since` 把 B 前面的事件整段跳过（静默丢事件）。
     let lastSseEventConversationId = null
+    // 后端这次进程的标识（connected 事件带来）
+    let sseServerRun = ''
     // 本会话已被同一账号的另一个窗口接管：置起后不再重连（继续重连就是互顶循环的另一半）
     let supersededByOtherClient = false
     // 本轮是否已正常收尾（收到 bubble_end / error / cancelled，或重连拿到的 run_state 不是 RUNNING）。
@@ -784,6 +786,9 @@ export function useAgentStream() {
                             disconnectedBubble = currentAssistantBubble.value
                         }
                         isStreaming.value = false
+                        // 建连时那条 run_state 说的是上一轮（FINISHED），会把 roundSettled 置真；这一轮断在半截，
+                        // 不改回来就没有断线提示，半截回答看着像写完了（dev-board#2588 走查）
+                        roundSettled = false
                         scheduleReconnect('stream-ended')
                     }
                 }
@@ -1354,6 +1359,13 @@ export function useAgentStream() {
             return
         }
 
+        // 后端重启过：事件序号从头数起。不清游标，新来的 run_state（中断 → 「继续」入口）和之后每一轮的正文
+        // 都会被当成「已经收过」丢掉，半截回答看着像写完了（dev-board#2588 走查）
+        if (evt === 'connected') {
+            if (sseServerRun && sseServerRun !== dataStr) { lastSseEventId = ''; lastSseEventSeq = 0 }
+            sseServerRun = dataStr
+            return
+        }
         if (evt === 'superseded') {
             supersededByOtherClient = true
             if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null }

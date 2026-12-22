@@ -178,8 +178,8 @@
             <SkillCreatedCard v-for="sk in (bubble.createdSkills || [])" :key="'skill-' + sk.id" :skill="sk" />
 
             <div v-if="fileChanges.length" class="turn-files">
-              <button v-for="file in fileChanges" :key="String(file.fileId || file.fileName)"
-                type="button" class="turn-file" @click="$emit('open-file', file)">
+              <div v-for="file in fileChanges" :key="String(file.fileId || file.fileName)" class="turn-file-row">
+              <button type="button" class="turn-file" @click="$emit('open-file', file)">
                 <svg class="turn-file-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"></path>
                   <polyline points="14 2 14 8 20 8"></polyline>
@@ -191,6 +191,12 @@
                   <polyline points="7 7 17 7 17 17"></polyline>
                 </svg>
               </button>
+              <!-- 助理写的文件只在它自己那里（dev-board#2588）：存进案件，或把文件本身存入知识库 -->
+              <template v-if="fileActions && file.fileId">
+                <component :is="'button'" type="button" class="turn-file-action" aria-haspopup="menu" @click="fileAction('save-matter', file, $event)">{{ $t('assistants.file.saveToMatter') }}</component>
+                <component :is="'button'" v-if="vaultEnabled" type="button" class="turn-file-action" @click="fileAction('save-vault', file, $event)">{{ $t('assistants.file.saveToVault') }}</component>
+              </template>
+              </div>
             </div>
 
             <!-- 6. Walkthrough (Summary) - Temporarily hidden as per user request -->
@@ -252,13 +258,18 @@ const props = defineProps({
   bubble: { type: Object, required: true },
   userMessage: { type: String, default: '' },
   fileChanges: { type: Array, default: () => [] },
+  // 助理对话：文件卡片旁给「存到案件…」「存入知识库」
+  fileActions: { type: Boolean, default: false },
   /** 是否为最新一条助手消息（决定计划卡是否可操作） */
   isLatest: { type: Boolean, default: false },
+  /** 「用到文档」那组动作；助理对话里没有对应的正文，关掉（dev-board#2588） */
+  documentActions: { type: Boolean, default: true },
   /** 计划审阅（dev-board#1022）：编辑器回传的审阅态，按 fileId 索引，由 ChatInterface 持有 */
   reviewStates: { type: Object, default: () => ({}) }
 })
 
-const emit = defineEmits(['open-artifact-tab', 'approve', 'message-action', 'answer-question', 'regenerate', 'retry-failed', 'continue-answer', 'open-review', 'stop-generation', 'open-file', 'reading-interaction', 'consent-accepted'])
+const emit = defineEmits(['open-artifact-tab', 'approve', 'message-action', 'answer-question', 'regenerate', 'retry-failed', 'continue-answer', 'open-review', 'stop-generation', 'open-file', 'reading-interaction', 'consent-accepted', 'file-action'])
+const fileAction = (action, file, event) => emit('file-action', { action, file: { fileId: file.fileId, name: file.fileName }, anchor: event.currentTarget })
 
 // X39：「继续」是否出现，以及断开提示用哪一句（可续写 / 又断开了 / 普通）
 const continueState = computed(() => {
@@ -306,7 +317,7 @@ function openReference(reference) {
 }
 const showActions = ref(false)
 // 「用到文档」那组操作的可见性。判定整体在纯函数里（可单测），这里只做响应式包装。
-const showUseInDocument = computed(() => shouldShowUseInDocument(props.bubble))
+const showUseInDocument = computed(() => props.documentActions && shouldShowUseInDocument(props.bubble))
 function pickAction(type) {
   showActions.value = false
   sendAction(type)
@@ -496,6 +507,10 @@ function isApprovalPending(art) {
 
 <style scoped>
 .turn-files { display: grid; gap: var(--awd-space-1); margin-top: var(--awd-space-3); }
+.turn-file-row { display: flex; align-items: center; gap: var(--awd-space-3); min-width: 0; }
+.turn-file-action { flex: none; margin: 0; padding: 2px 0; border: 0; background: transparent; color: var(--awd-accent-text); font: inherit; font-size: var(--awd-panel-fs-meta); line-height: 1.6; cursor: pointer; }
+.turn-file-action:hover { text-decoration: underline; text-underline-offset: 2px; }
+.turn-file-action:focus-visible { outline: var(--awd-focus-width) solid var(--awd-accent); outline-offset: var(--awd-focus-offset); }
 .turn-file { display: flex; align-items: center; gap: var(--awd-space-2); width: 100%; min-width: 0; min-height: var(--awd-control-height); margin: 0; padding: var(--awd-space-2) var(--awd-space-3); color: var(--awd-text); background: var(--awd-surface); border: 1px solid var(--awd-border-subtle); border-radius: var(--awd-radius-sm); cursor: pointer; font: inherit; text-align: left; transition: background 0.15s, border-color 0.15s; }
 .turn-file:hover { background: var(--awd-surface-2); border-color: var(--awd-border); }
 .turn-file:focus-visible { outline: var(--awd-focus-width) solid var(--awd-accent); outline-offset: var(--awd-focus-offset); }

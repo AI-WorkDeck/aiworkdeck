@@ -716,8 +716,9 @@ $color-accent: var(--awd-mint); // Mint Green
   flex-shrink: 0;
 }
 
+/* 与 rail 同宽：长的区名（英文 Assistants）不压到左边的选中条 */
 .rail-btn {
-  width: 52px;
+  width: 56px;
   min-height: 44px;
   box-sizing: border-box;
   padding: 3px 0 4px;
@@ -753,7 +754,7 @@ $color-accent: var(--awd-mint); // Mint Green
         left: 0;
         top: 0;
         bottom: 0;
-        width: 3px;
+        width: 2px;
         background-color: var(--awd-accent); // Forest Green (Accent)
         border-top-right-radius: 2px;
         border-bottom-right-radius: 2px;
@@ -776,9 +777,10 @@ $color-accent: var(--awd-mint); // Mint Green
   display: block;
   max-width: 100%;
   box-sizing: border-box;
-  padding: 0 1px;
+  padding: 0 3px;
   margin-top: 1px;
   font-size: 10px;
+  letter-spacing: -0.02em;
   line-height: 12px;
   text-align: center;
   white-space: nowrap;
@@ -2176,6 +2178,8 @@ $color-accent: var(--awd-mint); // Mint Green
     transition: opacity 0.15s ease;
   }
 
+  .tab-assistant-avatar { opacity: 0.85; }
+
   .tab-name {
     flex: 1;
     min-width: 0;
@@ -2213,7 +2217,7 @@ $color-accent: var(--awd-mint); // Mint Green
     max-width: 240px;
 
     .tab-icon { opacity: 1; color: var(--awd-tab-kind, var(--awd-accent-text)); }
-    .tab-plugin-avatar { opacity: 1; }
+    .tab-plugin-avatar, .tab-assistant-avatar { opacity: 1; }
     .tab-name { color: var(--awd-text); font-weight: 500; }
     .tab-close { color: var(--awd-text-2); }
 
