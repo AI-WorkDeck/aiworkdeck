@@ -5,8 +5,8 @@ export default {
     "brand": {
       "brand": "AI WorkDeck",
       "edition": "कम्युनिटी संस्करण",
-      "tagline": "अपने सभी कार्य एक साथ लाएँ।",
-      "taglineAccent": "एक साथ लाएँ।",
+      "tagline": "वकीलों का IDE।",
+      "taglineAccent": "IDE।",
       "lead": "वकीलों और दस्तावेज़ पेशेवरों के लिए AI कार्यस्थल। दस्तावेज़, बातचीत और शोध, सब कुछ एक ही स्थान पर।",
       "sources": {
         "document": "Word दस्तावेज़",

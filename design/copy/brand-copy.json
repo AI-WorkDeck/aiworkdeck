@@ -10,10 +10,11 @@
     "brand": { "zh": "AI WorkDeck", "en": "AI WorkDeck" },
     "edition": { "zh": "社区版", "en": "Community Edition" },
     "tagline": {
-      "zh": "让工作，回到一处。",
-      "en": "Bring your work together.",
+      "zh": "律师的 IDE",
+      "en": "The IDE for lawyers.",
+      "_decision": "2026-12-21 本人选定主口号「律师的 IDE」（item 456；zeweiandmasterC sources-of-truth/aiworkdeck.md）；英文取官网首页同句。原口号「让工作，回到一处。」不再作主口号。",
       "_accent": "主标题中以主色着色的尾段，必须是 tagline 的后缀",
-      "accent": { "zh": "回到一处。", "en": "together." }
+      "accent": { "zh": "IDE", "en": "for lawyers." }
     },
     "lead": {
       "zh": "为法律人与文档工作者打造的 AI 工作台。文档、沟通、研究，在同一个空间里有序展开。",

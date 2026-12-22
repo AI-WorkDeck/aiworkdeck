@@ -6,8 +6,8 @@ export default {
     "brand": {
       "brand": "AI WorkDeck",
       "edition": "社群版",
-      "tagline": "讓工作，回到一處。",
-      "taglineAccent": "回到一處。",
+      "tagline": "律師的 IDE",
+      "taglineAccent": "IDE",
       "lead": "為法律人與文件工作者打造的 AI 工作台。文件、溝通、研究，在同一個空間裡有序展開。",
       "sources": {
         "document": "Word 文件",
