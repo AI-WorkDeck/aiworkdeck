@@ -17,7 +17,7 @@ const msg = { id: 3, uid: 'm-3', senderId: 9, senderName: '合成用户', text: 
 async function panel(options = {}) {
   const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://plugin.invalid/' });
   const calls = [], events = {}, timers = []; let context = { projectId: 1, ...options.context }, nextId = 10;
-  dom.window.crypto = { getRandomValues: (bytes) => randomFillSync(bytes) };
+  Object.defineProperty(dom.window, 'crypto', { configurable: true, value: { getRandomValues: (bytes) => randomFillSync(bytes) } });
   const confirmIfNeeded = async () => { await tick(); if (dom.window.document.getElementById('confirmation').hasAttribute('open')) { dom.window.document.getElementById(options.confirm === false ? 'confirmation-cancel' : 'confirmation-ok').click(); await tick(); } };
   dom.window.setTimeout = (cb, ms) => { const timer = { cb, ms }; timers.push(timer); return timer; };
   dom.window.clearTimeout = (timer) => { if (timer) timer.cancelled = true; };
