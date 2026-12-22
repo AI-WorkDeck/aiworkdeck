@@ -9,6 +9,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -36,6 +37,10 @@ public class MobileAssignmentRelayStore {
     public static final long TTL_MS = 30_000;
     public static final int MAX_PENDING_PER_USER = 16;
     public static final int MAX_PENDING_GLOBAL = 2048;
+    static final int MAX_KNOWN_DEVICES = 10_000;
+    /** 桌面取件时报的「认识助理动作」：on / off（本机关了开关）；旧版本不报。 */
+    static final String ASSISTANTS_ON = "on";
+    static final String ASSISTANTS_OFF = "off";
 
     public enum Outcome { OK, STALE, FORBIDDEN }
 
@@ -81,6 +86,13 @@ public class MobileAssignmentRelayStore {
     private final Map<Long, Set<String>> byUser = new ConcurrentHashMap<>();
     private final Map<String, Set<String>> byUserDevice = new ConcurrentHashMap<>();
     private final AtomicLong seq = new AtomicLong();
+    /** 来取过件的设备 → 它报的助理能力（没报为空串）；只为分清「没开着」与「版本太旧」，超出上限淘汰最久没来的。 */
+    private final Map<String, String> polledDevices = Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
+            return size() > MAX_KNOWN_DEVICES;
+        }
+    });
 
     public MobileAssignmentRelayStore() {
         this(System::currentTimeMillis, MAX_PENDING_PER_USER, MAX_PENDING_GLOBAL);
@@ -128,9 +140,19 @@ public class MobileAssignmentRelayStore {
         return new Pending(r.id, r.future);
     }
 
-    /** 仅扫描该 (userId, deviceId) 桶内的待取请求，避免跨租户 O(N) 扫描。 */
     public List<Map<String, Object>> take(Long userId, String deviceId) {
+        return take(userId, deviceId, null);
+    }
+
+    /**
+     * 仅扫描该 (userId, deviceId) 桶内的待取请求，避免跨租户 O(N) 扫描。
+     *
+     * @param assistants 桌面报的助理能力（{@link #ASSISTANTS_ON} / {@link #ASSISTANTS_OFF}；旧版本为 null）。
+     *                   不是 on 的，助理动作不发给它、当场回绝，手机不用等满超时。
+     */
+    public List<Map<String, Object>> take(Long userId, String deviceId, String assistants) {
         if (userId == null || deviceId == null) return List.of();
+        polledDevices.put(deviceKey(userId, deviceId), assistants == null ? "" : assistants);
         Set<String> bucket = byUserDevice.get(deviceKey(userId, deviceId));
         if (bucket == null || bucket.isEmpty()) return List.of();
         List<Request> mine = new ArrayList<>();
@@ -144,6 +166,11 @@ public class MobileAssignmentRelayStore {
         mine.sort(Comparator.comparingLong(r -> r.seq));
         List<Map<String, Object>> out = new ArrayList<>();
         for (Request r : mine) {
+            if (DesktopAssistantRelayService.ACTIONS.contains(r.action) && !ASSISTANTS_ON.equals(assistants)) {
+                complete(userId, r.id, Map.of("ok", false, "code", ASSISTANTS_OFF.equals(assistants)
+                        ? MobileAssistantRelayException.ASSISTANTS_DISABLED : MobileAssistantRelayException.UNKNOWN_ACTION));
+                continue;
+            }
             if (r.dispatched.compareAndSet(false, true)) {
                 out.add(r.toWire());
             }
@@ -236,6 +263,17 @@ public class MobileAssignmentRelayStore {
     int activeCountForUser(Long userId) {
         Set<String> set = userId == null ? null : byUser.get(userId);
         return set == null ? 0 : set.size();
+    }
+
+    /** 这台设备在本进程里来取过件没有。 */
+    boolean everPolled(Long userId, String deviceId) {
+        return polledDevices.containsKey(deviceKey(userId, deviceId));
+    }
+
+    /** 这台设备上的版本认识助理（开没开开关都算）。 */
+    boolean knowsAssistants(Long userId, String deviceId) {
+        String reported = polledDevices.get(deviceKey(userId, deviceId));
+        return reported != null && !reported.isEmpty();
     }
 
     private static String deviceKey(Long userId, String deviceId) {

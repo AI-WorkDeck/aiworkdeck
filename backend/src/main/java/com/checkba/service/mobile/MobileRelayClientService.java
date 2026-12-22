@@ -2464,7 +2464,10 @@ public class MobileRelayClientService {
         if (assignmentRelayUnsupported) return;
         try {
             HttpResponse<String> resp = authed("GET",
-                    "/api/mobile/assignments/relay/requests?deviceId=" + deviceId(), null);
+                    "/api/mobile/assignments/relay/requests?deviceId=" + deviceId()
+                            // 助理动作（dev-board#2588）：mobile.relay.assistants-enabled=false 时云端不会把它们发过来
+                            + "&assistants=" + (desktopAssignmentRelayHandler.assistantsEnabled()
+                            ? MobileAssignmentRelayStore.ASSISTANTS_ON : MobileAssignmentRelayStore.ASSISTANTS_OFF), null);
             if (resp == null) return;
             if (resp.statusCode() == 404) {
                 assignmentRelayUnsupported = true;

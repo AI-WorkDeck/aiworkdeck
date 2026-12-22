@@ -11,8 +11,7 @@ import com.checkba.service.ProjectAiMessageService;
 import com.checkba.service.ai.AgentInboxService;
 import com.checkba.service.ai.AgentRunStateService;
 import com.checkba.service.ai.SseEmitterService;
-import com.checkba.service.ai.tools.AssignmentTools;
-import com.checkba.service.assignment.AssignmentConfirmation;
+import com.checkba.service.assignment.AssignmentConfirmCard;
 import com.checkba.service.assignment.AssignmentCost;
 import com.checkba.service.assignment.AssignmentDraft;
 import com.checkba.service.assignment.AssignmentService;
@@ -191,73 +190,8 @@ public class AssignmentController {
                 || (!"CONFIRM".equals(decision) && !"CANCEL".equals(decision))) {
             throw new IllegalArgumentException(LangText.of("确认参数不完整", "Confirmation parameters are incomplete"));
         }
-        assignments.requireProject(projectId, userId);
-        if (inboxService == null) {
-            throw new IllegalStateException(LangText.of("确认服务未就绪", "Confirmation service is unavailable"));
-        }
-        if ("CANCEL".equals(decision)) {
-            AgentInboxService.PendingCall pending = inboxService.takePendingCallByQuestionId(
-                    conversationId, projectId, userId, questionId, AssignmentConfirmation.TOOL);
-            if (pending == null) {
-                Map<String, Object> already = new LinkedHashMap<>();
-                already.put("status", "ALREADY_HANDLED");
-                already.put("assignment", null);
-                already.put("reply", null);
-                return ok(already);
-            }
-            String reply = AssignmentTools.cancellationSentence();
-            if (messageService != null) {
-                messageService.saveMessage(String.valueOf(projectId), userId, conversationId, "ASSISTANT", reply);
-            }
-            if (runStateService != null) {
-                runStateService.mark(conversationId, AgentRunStateService.RunStatus.FINISHED, projectId, userId);
-            }
-            Map<String, Object> out = new LinkedHashMap<>();
-            out.put("status", "CANCELLED");
-            out.put("assignment", null);
-            out.put("reply", reply);
-            out.put("decisionLabel", LangText.of("取消", "Cancel"));
-            return ok(out);
-        }
-        // 与工具执行同一份判定（dev-board#2588）：助理对话里建到 matterId 那个案件、归这个助理
-        com.checkba.service.assistant.AssignmentTargets.Target[] target = {null};
-        AssistantAssignment created = inboxService.consumePendingCallByQuestionId(
-                conversationId, projectId, userId, questionId, AssignmentConfirmation.TOOL,
-                pending -> {
-                    AssignmentDraft draft = AssignmentDraft.fromArgsJson(pending.argsJson()).validate();
-                    target[0] = targets == null ? null : targets.resolve(pending.argsJson(), projectId, userId);
-                    if (target[0] == null || !target[0].fromAssistant() && target[0].problem() == null) {
-                        return assignments.create(draft, projectId, userId, conversationId, modelId, LangText.localeCode());
-                    }
-                    if (target[0].problem() != null) throw new IllegalArgumentException(target[0].problem());
-                    return assignments.create(draft, target[0].projectId(), userId, conversationId, modelId,
-                            LangText.localeCode(), target[0].assistantId());
-                });
-        if (created == null) {
-            Map<String, Object> already = new LinkedHashMap<>();
-            already.put("status", "ALREADY_HANDLED");
-            already.put("assignment", null);
-            already.put("reply", null);
-            return ok(already);
-        }
-        String reply = AssignmentTools.confirmationSentence(created, target[0]);
-        if (messageService != null) {
-            messageService.saveMessage(String.valueOf(projectId), userId, conversationId, "ASSISTANT", reply);
-        }
-        if (runStateService != null) {
-            runStateService.mark(conversationId, AgentRunStateService.RunStatus.FINISHED, projectId, userId);
-        }
-        if (sseEmitterService != null) {
-            sseEmitterService.send(conversationId, "client_action",
-                    "{\"action\":\"assignment_changed\",\"projectId\":"
-                            + (target[0] == null ? projectId : target[0].projectId()) + "}");
-        }
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("status", "CONFIRMED");
-        out.put("assignment", assignments.assignmentView(created));
-        out.put("reply", reply);
-        out.put("decisionLabel", LangText.of("确认", "Confirm"));
-        return ok(out);
+        return ok(new AssignmentConfirmCard(assignments, inboxService, messageService, runStateService, sseEmitterService, targets)
+                .decide(userId, projectId, conversationId, questionId, "CONFIRM".equals(decision), modelId));
     }
 
     private static Long toLong(Object v) {

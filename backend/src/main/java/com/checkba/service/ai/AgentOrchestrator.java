@@ -1978,6 +1978,26 @@ public class AgentOrchestrator {
         return guard.trace.recoveryPayload(snapshot);
     }
 
+    /** 一步正在执行的工具：过程卡上的显示名，与参数里的文件 ID（没有为 null）。 */
+    public record RunningStep(String tool, String displayName, Long fileId) {}
+
+    private static final java.util.regex.Pattern OPEN_STEP = java.util.regex.Pattern.compile(
+            "(?s)^<process name=\"([^\"]*)\"><tool_code>(\\w+)\\((.*)");
+    private static final java.util.regex.Pattern STEP_FILE_ID = java.util.regex.Pattern.compile("\"fileId\"\\s*:\\s*\"?(\\d{1,18})\\b");
+
+    /** 这个会话此刻在执行哪一步（手机轮询用，dev-board#2588）；没在跑、或不在执行工具时为 null。 */
+    public RunningStep runningStep(String conversationId) {
+        RunGuard guard = conversationId == null ? null : activeRuns.get(conversationId);
+        return stepOf(guard == null ? null : guard.trace.openStep());
+    }
+
+    static RunningStep stepOf(String open) {
+        var step = OPEN_STEP.matcher(open == null ? "" : open);
+        if (!step.find()) return null;
+        var file = STEP_FILE_ID.matcher(step.group(3));
+        return new RunningStep(step.group(2), step.group(1), file.find() ? Long.valueOf(file.group(1)) : null);
+    }
+
     /** 当前段已累计的思考字符数（只用于日志）。 */
     public int getRecoveryReasoningLength(String conversationId) {
         RunGuard guard = activeRuns.get(conversationId);
@@ -7484,23 +7504,27 @@ public class AgentOrchestrator {
         if (fields != null) editorBridgeService.sendOcrConsentRequiredAction(conversationId, fields);
     }
 
+    /** 等组件 / 等识别方式时写在回答末尾的话（中、英）：只能在电脑上选，手机端据此换成「请在电脑上确认」。 */
+    static final String[][] COMPONENT_NOTICES = {
+            {"\n\n> 有图片或扫描件需要云端识别，已在对话里列出，请选择允许本次、始终允许或跳过。选择后会继续原任务。",
+                    "\n\n> Some images or scans need cloud OCR; they are listed in the chat. Choose allow once, always allow, or skip. "
+                            + "The original task continues after your choice."},
+            {"\n\n> 已显示扫描件识别方式，请选择云端识别或本地处理。确认后会继续原任务。",
+                    "\n\n> Choose cloud OCR or local processing in the displayed options. The original task will continue after your choice."},
+            {"\n\n> 这一步需要先安装本机组件，已在界面上请你确认下载。装好后会自动继续这一步。",
+                    "\n\n> This step needs a local component first; you have been asked to confirm the download. "
+                            + "It will continue automatically once the component is installed."}};
+
     private void stopForComponent(RunGuard guard, String projectId, Long userId, String persistedPrefix) {
         if (editorBridgeService.consumeOcrConsentWait(guard.conversationId)) {
             editorBridgeService.consumeOcrRouteWait(guard.conversationId);
-            stopForComponentWith(guard, projectId, userId, persistedPrefix, LangText.of(
-                    "\n\n> 有图片或扫描件需要云端识别，已在对话里列出，请选择允许本次、始终允许或跳过。选择后会继续原任务。",
-                    "\n\n> Some images or scans need cloud OCR; they are listed in the chat. Choose allow once, always allow, or skip. "
-                            + "The original task continues after your choice."));
+            stopForComponentWith(guard, projectId, userId, persistedPrefix,
+                    LangText.of(COMPONENT_NOTICES[0][0], COMPONENT_NOTICES[0][1]));
             return;
         }
         boolean ocrChoice = editorBridgeService.consumeOcrRouteWait(guard.conversationId);
-        String notice = ocrChoice ? LangText.of(
-                "\n\n> 已显示扫描件识别方式，请选择云端识别或本地处理。确认后会继续原任务。",
-                "\n\n> Choose cloud OCR or local processing in the displayed options. The original task will continue after your choice.") : LangText.of(
-                "\n\n> 这一步需要先安装本机组件，已在界面上请你确认下载。装好后会自动继续这一步。",
-                "\n\n> This step needs a local component first; you have been asked to confirm the download. "
-                        + "It will continue automatically once the component is installed.");
-        stopForComponentWith(guard, projectId, userId, persistedPrefix, notice);
+        String[] notice = COMPONENT_NOTICES[ocrChoice ? 1 : 2];
+        stopForComponentWith(guard, projectId, userId, persistedPrefix, LangText.of(notice[0], notice[1]));
     }
 
     private void stopForComponentWith(RunGuard guard, String projectId, Long userId, String persistedPrefix, String notice) {

@@ -157,6 +157,11 @@ public class AssistantService {
                 .orElseThrow(() -> new AssistantException(404, LangText.of("这个助理不存在", "This assistant doesn't exist")));
     }
 
+    /** 同上，并保证它的自有工作区还在：要用它对话时走这个。 */
+    public UserAssistant requireOwnForChat(Long userId, Long assistantId) {
+        return withHome(requireOwn(userId, assistantId));
+    }
+
     /** 这个项目是哪个助理的自有工作区；不是助理工作区、或助理已删除时为空。 */
     public Optional<UserAssistant> findByHomeProject(Long projectId) {
         return projectId == null ? Optional.empty() : assistants.findFirstByHomeProjectIdAndDeletedFalse(projectId);

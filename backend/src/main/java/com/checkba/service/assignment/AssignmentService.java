@@ -756,7 +756,9 @@ public class AssignmentService {
         m.put("id", r.getId());
         m.put("assignmentId", r.getAssignmentId());
         m.put("assignmentTitle", a == null ? null : a.getTitle());
-        m.put("assistantName", a == null ? null : assistantNameOf(a));
+        UserAssistant assistant = a == null || assistants == null ? null : assistants.findForAssignment(a).orElse(null);
+        m.put("assistantId", assistant != null ? assistant.getId() : a == null ? null : a.getAssistantId());
+        m.put("assistantName", assistant == null ? null : assistant.getName());
         m.put("triggerLabel", triggerLabel(r, a));
         // 这次运行后面还排着几份新文件（每次最多读 20 份，走查 W5），详情页据此写「另有 N 份新文件排在下一次运行」
         m.put("waitingFiles", waiting(r));

@@ -1,0 +1,53 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package com.checkba.service.mobile;
+
+import com.checkba.service.LangText;
+
+/**
+ * 手机「助理」中转的业务失败（dev-board#2588）：{@code {code:1, kind?, message}}，手机只按 kind 分支。
+ * message 可能是桌面端给的原话，所以全局处理器只记 kind，不记 message。
+ */
+public class MobileAssistantRelayException extends RuntimeException {
+
+    public static final String ASSISTANTS_DISABLED = "ASSISTANTS_DISABLED";
+    public static final String ASSISTANT_BUSY = "ASSISTANT_BUSY";
+    public static final String RATE_LIMITED = "RATE_LIMITED";
+    /** 只在桌面与云端之间用：云端换成 desktopStatus=UPDATE_REQUIRED。 */
+    static final String UNKNOWN_ACTION = "UNKNOWN_ACTION";
+
+    private final String kind;
+
+    /** kind 可空：没有专门分支的失败。 */
+    MobileAssistantRelayException(String kind, String message) {
+        super(message);
+        this.kind = kind;
+    }
+
+    static MobileAssistantRelayException disabled() {
+        return new MobileAssistantRelayException(ASSISTANTS_DISABLED,
+                LangText.of("手机助理暂未开放。", "Assistants aren't available on the phone yet."));
+    }
+
+    static MobileAssistantRelayException busy() {
+        return new MobileAssistantRelayException(ASSISTANT_BUSY,
+                LangText.of("它还在回答，请稍等。", "Still answering. One moment."));
+    }
+
+    static MobileAssistantRelayException rateLimited() {
+        return new MobileAssistantRelayException(RATE_LIMITED,
+                LangText.of("操作太频繁，请稍后再试。", "Too many messages. Please try again in a moment."));
+    }
+
+    /** 桌面回的拒绝。认得的码用云端自己的话（跟手机的语言走），其余照转桌面的话、不带 kind。 */
+    static MobileAssistantRelayException fromDesktop(String code, String message) {
+        if (ASSISTANT_BUSY.equals(code)) return busy();
+        if (ASSISTANTS_DISABLED.equals(code)) return disabled();
+        return new MobileAssistantRelayException(null, message);
+    }
+
+    public String getKind() {
+        return kind;
+    }
+}

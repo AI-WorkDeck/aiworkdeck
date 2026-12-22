@@ -59,6 +59,8 @@ public class MobileAssignmentInboxService {
     public static final String STATUS_OFFLINE = "OFFLINE";
     public static final String STATUS_NO_DESKTOP = "NO_DESKTOP";
     public static final String STATUS_TIMEOUT = "TIMEOUT";
+    /** 桌面端不认识这个动作：手机提示更新电脑上的 AI WorkDeck（dev-board#2588）。 */
+    public static final String STATUS_UPDATE_REQUIRED = "UPDATE_REQUIRED";
 
     public static final String NUDGE_KIND = "assignment";
     private static final Set<String> TERMINAL = Set.of(AssistantAssignmentRun.SUCCEEDED, AssistantAssignmentRun.FAILED);
@@ -124,12 +126,18 @@ public class MobileAssignmentInboxService {
 
     /** 列出「待你决定」交办回报，可按项目（projectId）和状态（pending / handled / all）筛选。 */
     public Map<String, Object> listInbox(Long userId, Long projectId, String statusFilter, String deviceId, Integer limit) {
+        return listInbox(userId, projectId, null, statusFilter, deviceId, limit);
+    }
+
+    /** 同上；assistantId 非空时只列这个助理名下的（dev-board#2588）。 */
+    public Map<String, Object> listInbox(Long userId, Long projectId, Long assistantId, String statusFilter,
+                                         String deviceId, Integer limit) {
         String normalizedFilter = normalizeStatusFilter(statusFilter);
         int boundedLimit = clampLimit(limit);
         if (localMode) {
-            return listLocal(userId, projectId, normalizedFilter, boundedLimit);
+            return listLocal(userId, projectId, normalizedFilter, boundedLimit, assistantId);
         }
-        return listViaRelay(userId, projectId, normalizedFilter, deviceId, boundedLimit);
+        return listViaRelay(userId, projectId, assistantId, normalizedFilter, deviceId, boundedLimit);
     }
 
     /** 读取单条交办回报详情。只读，不修改决定状态。 */
@@ -170,8 +178,8 @@ public class MobileAssignmentInboxService {
         return listLocal(userId, projectId, statusFilter, limit, null);
     }
 
-    /** assistantId 非空时只算这个助理名下的（计数与条目都是），条目带上 assistantId。 */
-    private Map<String, Object> listLocal(Long userId, Long projectId, String statusFilter, int limit, Long assistantId) {
+    /** assistantId 非空时只算这个助理名下的（计数与条目都是）。调用方已核对助理属于本人。 */
+    Map<String, Object> listLocal(Long userId, Long projectId, String statusFilter, int limit, Long assistantId) {
         if (projectId != null) {
             assignments.requireProject(projectId, userId);
         }
@@ -213,9 +221,7 @@ public class MobileAssignmentInboxService {
             if (a == null) {
                 a = assignmentCache.computeIfAbsent(r.getAssignmentId(), id -> assignmentRepo.findById(id).orElse(null));
             }
-            Map<String, Object> entry = mobileEntryView(r, a, pName);
-            if (assistantId != null) entry.put("assistantId", assistantId);
-            filtered.add(entry);
+            filtered.add(mobileEntryView(r, a, pName));
         }
 
         if (cost != null) {
@@ -310,6 +316,8 @@ public class MobileAssignmentInboxService {
         m.put("id", r.getId());
         m.put("assignmentId", r.getAssignmentId());
         m.put("assignmentTitle", base.get("assignmentTitle"));
+        m.put("assistantId", base.get("assistantId"));
+        m.put("assistantName", base.get("assistantName"));
         m.put("projectId", r.getProjectId());
         m.put("projectName", projectName != null && !projectName.isBlank() ? projectName : base.get("projectName"));
         m.put("title", entryTitle(r, a));
@@ -329,7 +337,16 @@ public class MobileAssignmentInboxService {
         m.put("stoppedReadingReason", base.get("stoppedReadingReason"));
         m.put("waitingFiles", base.get("waitingFiles"));
         m.put("unreadableFiles", base.get("unreadableFiles"));
-        m.put("nonDestructive", Boolean.TRUE);
+        m.put("outputMode", base.get("outputMode"));
+        // 有修订提议的只能在电脑上逐条看：手机据此停用「接受」（dev-board#2588）
+        Map<String, Object> revision = null;
+        if (r.getPendingRevisionId() != null && base.get("revisionProposal") instanceof Map<?, ?> proposal) {
+            revision = new LinkedHashMap<>();
+            revision.put("editCount", proposal.get("editCount"));
+            revision.put("fileName", proposal.get("fileName"));
+        }
+        m.put("revisionProposal", revision);
+        m.put("nonDestructive", revision == null);
         m.put("canRetry", base.get("canRetry"));
         m.put("createdAt", formatLocalTime(r.getQueuedAt()));
         m.put("finishedAt", formatLocalTime(r.getFinishedAt()));
@@ -351,7 +368,8 @@ public class MobileAssignmentInboxService {
 
     // ---------------------------------------------------------------- cloud relay
 
-    private Map<String, Object> listViaRelay(Long userId, Long projectId, String statusFilter, String requestedDeviceId, int limit) {
+    private Map<String, Object> listViaRelay(Long userId, Long projectId, Long assistantId, String statusFilter,
+                                             String requestedDeviceId, int limit) {
         TargetDevice target = resolveTargetDevice(userId, requestedDeviceId);
         if (target == null) {
             return offlineListResponse(STATUS_NO_DESKTOP, null, null, null);
@@ -361,6 +379,7 @@ public class MobileAssignmentInboxService {
         }
         Map<String, Object> params = new LinkedHashMap<>();
         if (projectId != null) params.put("projectId", projectId);
+        if (assistantId != null) params.put("assistantId", assistantId);
         params.put("status", statusFilter);
         params.put("limit", limit);
         RelayOutcome outcome = exchangeWithDesktop(userId, target, "LIST", params);
@@ -370,6 +389,10 @@ public class MobileAssignmentInboxService {
         if (!outcome.ok()) {
             throw new IllegalArgumentException(outcome.error());
         }
+        // 不认识助理的旧桌面会忽略 assistantId、把所有回报都给回来：不能当成这个助理的
+        if (assistantId != null && !relayStore.knowsAssistants(userId, target.deviceId())) {
+            return offlineListResponse(STATUS_UPDATE_REQUIRED, target.deviceId(), target.deviceName(), target.lastSeenAt());
+        }
         Map<String, Object> data = new LinkedHashMap<>(outcome.data());
         data.put("desktopOnline", true);
         data.put("desktopStatus", STATUS_ONLINE);
@@ -377,6 +400,42 @@ public class MobileAssignmentInboxService {
         data.put("deviceName", target.deviceName());
         data.put("lastSeenAt", target.lastSeenAt());
         return data;
+    }
+
+    /**
+     * 助理的一次中转（dev-board#2588）：桌面不在线、超时或版本太旧时回 empty 加上状态外壳，桌面拒绝时抛
+     * {@link MobileAssistantRelayException}。
+     */
+    Map<String, Object> relayAssistant(Long userId, String requestedDeviceId, String action, Map<String, Object> params,
+                                       Map<String, Object> empty) {
+        TargetDevice target = resolveTargetDevice(userId, requestedDeviceId);
+        if (target == null) return withDesktop(empty, STATUS_NO_DESKTOP, null);
+        if (!target.online()) return withDesktop(empty, STATUS_OFFLINE, target);
+        RelayOutcome outcome = exchangeWithDesktop(userId, target, action, params);
+        if (outcome.timedOut()) {
+            // 连着门铃却从没来取过件：是还没有这条中转的旧版本，不是没开着
+            return withDesktop(empty, relayStore.everPolled(userId, target.deviceId())
+                    ? STATUS_TIMEOUT : STATUS_UPDATE_REQUIRED, target);
+        }
+        if (MobileAssistantRelayException.UNKNOWN_ACTION.equals(outcome.code())) {
+            return withDesktop(empty, STATUS_UPDATE_REQUIRED, target);
+        }
+        if (!outcome.ok()) throw MobileAssistantRelayException.fromDesktop(outcome.code(), outcome.error());
+        return withDesktop(outcome.data(), STATUS_ONLINE, target);
+    }
+
+    static Map<String, Object> withDesktop(Map<String, Object> data, String status) {
+        return withDesktop(data, status, null);
+    }
+
+    private static Map<String, Object> withDesktop(Map<String, Object> data, String status, TargetDevice target) {
+        Map<String, Object> out = new LinkedHashMap<>(data);
+        out.put("desktopOnline", STATUS_ONLINE.equals(status));
+        out.put("desktopStatus", status);
+        out.put("deviceId", target == null ? null : target.deviceId());
+        out.put("deviceName", target == null ? null : target.deviceName());
+        out.put("lastSeenAt", target == null ? null : target.lastSeenAt());
+        return out;
     }
 
     private Map<String, Object> getEntryViaRelay(Long userId, Long runId, String requestedDeviceId) {
@@ -495,7 +554,12 @@ public class MobileAssignmentInboxService {
         return fallbackIso;
     }
 
-    private record RelayOutcome(boolean ok, boolean timedOut, Map<String, Object> data, String error) {}
+    /** code：桌面拒绝时的机器码（可空，见 {@link MobileAssistantRelayException}）。 */
+    private record RelayOutcome(boolean ok, boolean timedOut, Map<String, Object> data, String error, String code) {
+        RelayOutcome(boolean ok, boolean timedOut, Map<String, Object> data, String error) {
+            this(ok, timedOut, data, error, null);
+        }
+    }
 
     @SuppressWarnings("unchecked")
     private RelayOutcome exchangeWithDesktop(Long userId, TargetDevice target, String action, Map<String, Object> params) {
@@ -521,7 +585,7 @@ public class MobileAssignmentInboxService {
             String err = reply.get("error") instanceof String s && !s.isBlank()
                     ? s
                     : LangText.of("桌面端暂时无法处理该请求，请稍后重试。", "Desktop could not handle the request. Try again later.");
-            return new RelayOutcome(false, false, Map.of(), err);
+            return new RelayOutcome(false, false, Map.of(), err, reply.get("code") instanceof String c ? c : null);
         } catch (TimeoutException e) {
             return new RelayOutcome(false, true, Map.of(), null);
         } catch (InterruptedException e) {

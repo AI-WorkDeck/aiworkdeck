@@ -1142,6 +1142,8 @@ components:
         id: { type: integer, format: int64 }
         assignmentId: { type: integer, format: int64 }
         assignmentTitle: { type: string, nullable: true }
+        assistantId: { type: integer, format: int64, nullable: true, description: 交办归属的助理（dev-board#2588） }
+        assistantName: { type: string, nullable: true }
         projectId: { type: integer, format: int64 }
         projectName: { type: string, nullable: true }
         title: { type: string }
@@ -1161,7 +1163,16 @@ components:
         stoppedReadingReason: { type: string, nullable: true }
         waitingFiles: { type: integer }
         unreadableFiles: { type: integer }
-        nonDestructive: { type: boolean }
+        outputMode: { type: string, enum: [NEW_DRAFT, PROPOSE_REVISION] }
+        revisionProposal:
+          type: object
+          nullable: true
+          description: 这次提出的修订建议；非空时只能在电脑上逐条看，手机不给「接受」。
+          required: [editCount, fileName]
+          properties:
+            editCount: { type: integer }
+            fileName: { type: string, nullable: true }
+        nonDestructive: { type: boolean, description: 没有修订建议时为 true }
         canRetry: { type: boolean }
         createdAt: { type: string, nullable: true }
         finishedAt: { type: string, nullable: true }
@@ -1170,7 +1181,7 @@ components:
       required: [desktopOnline, desktopStatus, totalCount, projects, entries]
       properties:
         desktopOnline: { type: boolean }
-        desktopStatus: { type: string, enum: [ONLINE, OFFLINE, NO_DESKTOP, TIMEOUT] }
+        desktopStatus: { type: string, enum: [ONLINE, OFFLINE, NO_DESKTOP, TIMEOUT, UPDATE_REQUIRED], description: UPDATE_REQUIRED 只在带 assistantId 时出现 }
         deviceId: { type: string, nullable: true }
         deviceName: { type: string, nullable: true }
         lastSeenAt: { type: string, nullable: true }
@@ -1200,6 +1211,226 @@ components:
         lastSeenAt: { type: string, nullable: true }
         entry: { $ref: '#/components/schemas/MobileAssignmentEntry' }
         pendingCount: { type: integer, format: int64 }
+    MobileAssistantDesktopStatus:
+      type: string
+      enum: [ONLINE, OFFLINE, NO_DESKTOP, TIMEOUT, UPDATE_REQUIRED]
+      description: UPDATE_REQUIRED = 电脑上的版本不认识助理动作，请更新。除 ONLINE 外 desktopOnline 都是 false、数据为空。
+    MobileAssistantErrorKind:
+      type: string
+      enum: [ASSISTANTS_DISABLED, ASSISTANT_BUSY, RATE_LIMITED]
+      description: |
+        code=1 时的机器可读判别位（dev-board#2588），只按它分支、不匹配 message；没有 kind 的 code=1 是一般失败。
+          ASSISTANTS_DISABLED 未开放（云端或电脑上关了开关），收起入口
+          ASSISTANT_BUSY      这段对话还在回答上一条
+          RATE_LIMITED        每个用户每分钟最多发 6 条
+    MobileAssistantMoney:
+      type: object
+      nullable: true
+      required: [cents, currency, pending, estimate, unknown]
+      properties:
+        cents: { type: integer, format: int64, nullable: true }
+        currency: { type: string, nullable: true }
+        pending: { type: boolean }
+        estimate: { type: boolean }
+        unknown: { type: boolean }
+    MobileAssistantView:
+      type: object
+      required: [id, name, avatar, templateKey, isDefault, coversAll, matterCount, pendingCount, runningCount, activeAssignmentCount, monthSpent, recentMatterName]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        avatar: { type: string, description: "<tone>:<字>，tone 为 pine|slate|sand|plum|ink" }
+        templateKey: { type: string, nullable: true }
+        isDefault: { type: boolean }
+        coversAll: { type: boolean }
+        matterCount: { type: integer, format: int64 }
+        pendingCount: { type: integer, format: int64, nullable: true }
+        runningCount: { type: integer, format: int64 }
+        activeAssignmentCount: { type: integer, format: int64 }
+        monthSpent: { $ref: '#/components/schemas/MobileAssistantMoney' }
+        recentMatterName: { type: string, nullable: true, description: 最近更新的一个负责案件的名字 }
+        createdAt: { type: string, nullable: true }
+        updatedAt: { type: string, nullable: true }
+    MobileAssistantTask:
+      type: object
+      required: [id, title, instruction, projectName, trigger, state, pausedReason, lastRun, nextFireAt, spentMonth, capCents, capCurrency, waitingFiles]
+      properties:
+        id: { type: integer, format: int64 }
+        title: { type: string }
+        instruction: { type: string }
+        projectName: { type: string }
+        trigger:
+          type: object
+          required: [type]
+          properties:
+            type: { type: string, enum: [NEW_FILE, SCHEDULE, DATE_APPROACHING] }
+            frequency: { type: string, nullable: true }
+            dayOfWeek: { type: integer, nullable: true }
+            timeOfDay: { type: string, nullable: true }
+            targetDate: { type: string, nullable: true }
+            leadDays: { type: integer, nullable: true }
+            targetLabel: { type: string, nullable: true }
+        state: { type: string, enum: [ACTIVE, PAUSED, COMPLETED] }
+        pausedReason: { type: string, nullable: true }
+        lastRun:
+          type: object
+          nullable: true
+          required: [id, status]
+          properties:
+            id: { type: integer, format: int64 }
+            status: { type: string }
+            decision: { type: string, nullable: true }
+            queuedAt: { type: string, nullable: true }
+            startedAt: { type: string, nullable: true }
+            finishedAt: { type: string, nullable: true }
+        nextFireAt: { type: string, nullable: true }
+        spentMonth: { $ref: '#/components/schemas/MobileAssistantMoney' }
+        capCents: { type: integer, format: int64, nullable: true }
+        capCurrency: { type: string, nullable: true }
+        waitingFiles:
+          type: object
+          required: [count]
+          properties:
+            count: { type: integer }
+    MobileAssistantChatMessage:
+      type: object
+      required: [id, role, text, createdAt, truncated]
+      properties:
+        id: { type: string }
+        role: { type: string, enum: [user, assistant] }
+        text: { type: string, description: 只含给人看的正文（可含 Markdown），最长 2 万字 }
+        createdAt: { type: string, nullable: true }
+        truncated: { type: boolean }
+    MobileAssistantQuestion:
+      type: object
+      nullable: true
+      description: 等着点选项的提问；没答之前什么都不会执行。多选与自由填写的提问写在消息正文里，直接打字回答。
+      required: [id, text, options]
+      properties:
+        id: { type: string }
+        text: { type: string }
+        options:
+          type: array
+          items:
+            type: object
+            required: [id, label]
+            properties:
+              id: { type: string }
+              label: { type: string }
+    MobileAssistantListData:
+      type: object
+      required: [desktopOnline, desktopStatus, assistants, pendingTotal]
+      properties:
+        desktopOnline: { type: boolean }
+        desktopStatus: { $ref: '#/components/schemas/MobileAssistantDesktopStatus' }
+        deviceId: { type: string, nullable: true }
+        deviceName: { type: string, nullable: true }
+        lastSeenAt: { type: string, nullable: true }
+        assistants: { type: array, items: { $ref: '#/components/schemas/MobileAssistantView' } }
+        pendingTotal: { type: integer, format: int64, nullable: true, description: null = 不知道，不是 0 }
+    MobileAssistantTasksData:
+      type: object
+      required: [desktopOnline, desktopStatus, assignments]
+      properties:
+        desktopOnline: { type: boolean }
+        desktopStatus: { $ref: '#/components/schemas/MobileAssistantDesktopStatus' }
+        deviceId: { type: string, nullable: true }
+        deviceName: { type: string, nullable: true }
+        lastSeenAt: { type: string, nullable: true }
+        assignments: { type: array, items: { $ref: '#/components/schemas/MobileAssistantTask' } }
+    MobileAssistantChatData:
+      type: object
+      required: [desktopOnline, desktopStatus, conversationId, messages, running, activity, question]
+      properties:
+        desktopOnline: { type: boolean }
+        desktopStatus: { $ref: '#/components/schemas/MobileAssistantDesktopStatus' }
+        deviceId: { type: string, nullable: true }
+        deviceName: { type: string, nullable: true }
+        lastSeenAt: { type: string, nullable: true }
+        conversationId: { type: string, nullable: true }
+        messages: { type: array, description: 按时间正序，最多最近 100 条；正在写的回答写完才给, items: { $ref: '#/components/schemas/MobileAssistantChatMessage' } }
+        running: { type: boolean }
+        activity: { type: string, nullable: true, description: 正在做的一步，给人看的一句话 }
+        question: { $ref: '#/components/schemas/MobileAssistantQuestion' }
+    MobileAssistantSendData:
+      type: object
+      required: [desktopOnline, desktopStatus, conversationId, accepted]
+      properties:
+        desktopOnline: { type: boolean }
+        desktopStatus: { $ref: '#/components/schemas/MobileAssistantDesktopStatus' }
+        deviceId: { type: string, nullable: true }
+        deviceName: { type: string, nullable: true }
+        lastSeenAt: { type: string, nullable: true }
+        conversationId: { type: string, nullable: true }
+        accepted: { type: boolean }
+    MobileAssistantAnswerData:
+      type: object
+      required: [desktopOnline, desktopStatus, accepted]
+      properties:
+        desktopOnline: { type: boolean }
+        desktopStatus: { $ref: '#/components/schemas/MobileAssistantDesktopStatus' }
+        deviceId: { type: string, nullable: true }
+        deviceName: { type: string, nullable: true }
+        lastSeenAt: { type: string, nullable: true }
+        accepted: { type: boolean, description: false = 这个提问已经不在等了 }
+    MobileAssistantStopData:
+      type: object
+      required: [desktopOnline, desktopStatus, stopped]
+      properties:
+        desktopOnline: { type: boolean }
+        desktopStatus: { $ref: '#/components/schemas/MobileAssistantDesktopStatus' }
+        deviceId: { type: string, nullable: true }
+        deviceName: { type: string, nullable: true }
+        lastSeenAt: { type: string, nullable: true }
+        stopped: { type: boolean, description: false = 当时没有在回答 }
+    MobileAssistantListEnvelope:
+      type: object
+      required: [code]
+      properties:
+        code: { type: integer }
+        message: { type: string, nullable: true }
+        kind: { $ref: '#/components/schemas/MobileAssistantErrorKind' }
+        data: { $ref: '#/components/schemas/MobileAssistantListData' }
+    MobileAssistantTasksEnvelope:
+      type: object
+      required: [code]
+      properties:
+        code: { type: integer }
+        message: { type: string, nullable: true }
+        kind: { $ref: '#/components/schemas/MobileAssistantErrorKind' }
+        data: { $ref: '#/components/schemas/MobileAssistantTasksData' }
+    MobileAssistantChatEnvelope:
+      type: object
+      required: [code]
+      properties:
+        code: { type: integer }
+        message: { type: string, nullable: true }
+        kind: { $ref: '#/components/schemas/MobileAssistantErrorKind' }
+        data: { $ref: '#/components/schemas/MobileAssistantChatData' }
+    MobileAssistantSendEnvelope:
+      type: object
+      required: [code]
+      properties:
+        code: { type: integer }
+        message: { type: string, nullable: true }
+        kind: { $ref: '#/components/schemas/MobileAssistantErrorKind' }
+        data: { $ref: '#/components/schemas/MobileAssistantSendData' }
+    MobileAssistantAnswerEnvelope:
+      type: object
+      required: [code]
+      properties:
+        code: { type: integer }
+        message: { type: string, nullable: true }
+        kind: { $ref: '#/components/schemas/MobileAssistantErrorKind' }
+        data: { $ref: '#/components/schemas/MobileAssistantAnswerData' }
+    MobileAssistantStopEnvelope:
+      type: object
+      required: [code]
+      properties:
+        code: { type: integer }
+        message: { type: string, nullable: true }
+        kind: { $ref: '#/components/schemas/MobileAssistantErrorKind' }
+        data: { $ref: '#/components/schemas/MobileAssistantStopData' }
 paths:
   /api/mobile/billing/cloud-state:
     get:
@@ -3080,12 +3311,122 @@ paths:
                   code: { type: integer }
                   message: { type: string, nullable: true }
                   data: { $ref: '#/components/schemas/AssistantDesktopCopyReceipt' }
+  /api/mobile/assistants:
+    get:
+      summary: 用户电脑上的助理，经云端内存实时转发、不落库（dev-board#2588）。
+      parameters:
+        - { $ref: '#/components/parameters/SessionId' }
+        - { name: deviceId, in: query, required: false, description: 有几台电脑时指明哪一台, schema: { type: string } }
+      responses:
+        "200":
+          description: code 0 成功（含桌面不在线，见 desktopStatus）；未登录 code 4010；失败 code 1，可带 kind。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MobileAssistantListEnvelope' }
+  /api/mobile/assistants/{id}/assignments:
+    get:
+      summary: 一个助理名下的交办（只读）。
+      parameters:
+        - { $ref: '#/components/parameters/SessionId' }
+        - { name: id, in: path, required: true, description: 助理编号（只在那台电脑上有意义）, schema: { type: integer, format: int64 } }
+        - { name: deviceId, in: query, required: false, description: 有几台电脑时指明哪一台, schema: { type: string } }
+      responses:
+        "200":
+          description: code 0 成功（含桌面不在线，见 desktopStatus）；未登录 code 4010；失败 code 1，可带 kind。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MobileAssistantTasksEnvelope' }
+  /api/mobile/assistants/{id}/chat:
+    get:
+      summary: 与助理的对话；不带 conversationId 时取最近一段。进行中每 2 秒取一次，直到 running=false。
+      parameters:
+        - { $ref: '#/components/parameters/SessionId' }
+        - { name: id, in: path, required: true, description: 助理编号（只在那台电脑上有意义）, schema: { type: integer, format: int64 } }
+        - { name: conversationId, in: query, required: false, schema: { type: string } }
+        - { name: after, in: query, required: false, description: 只要这条消息之后的, schema: { type: string } }
+        - { name: deviceId, in: query, required: false, description: 有几台电脑时指明哪一台, schema: { type: string } }
+      responses:
+        "200":
+          description: code 0 成功（含桌面不在线，见 desktopStatus）；未登录 code 4010；失败 code 1，可带 kind。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MobileAssistantChatEnvelope' }
+    post:
+      summary: 发一条消息；电脑收下就回执，不等回答。同一 requestId 重发不产生第二条，不带 conversationId 时新开一段对话。
+      parameters:
+        - { $ref: '#/components/parameters/SessionId' }
+        - { name: id, in: path, required: true, description: 助理编号（只在那台电脑上有意义）, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [requestId, text]
+              properties:
+                requestId: { type: string, maxLength: 50 }
+                conversationId: { type: string, nullable: true }
+                text: { type: string, maxLength: 8000 }
+                deviceId: { type: string, nullable: true }
+      responses:
+        "200":
+          description: code 0 成功（含桌面不在线，见 desktopStatus）；未登录 code 4010；失败 code 1，可带 kind。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MobileAssistantSendEnvelope' }
+  /api/mobile/assistants/{id}/chat/answer:
+    post:
+      summary: 回答对话里等着的提问或确认卡。
+      parameters:
+        - { $ref: '#/components/parameters/SessionId' }
+        - { name: id, in: path, required: true, description: 助理编号（只在那台电脑上有意义）, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [conversationId, questionId, optionId]
+              properties:
+                conversationId: { type: string }
+                questionId: { type: string }
+                optionId: { type: string }
+                deviceId: { type: string, nullable: true }
+      responses:
+        "200":
+          description: code 0 成功（含桌面不在线，见 desktopStatus）；未登录 code 4010；失败 code 1，可带 kind。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MobileAssistantAnswerEnvelope' }
+  /api/mobile/assistants/{id}/chat/stop:
+    post:
+      summary: 停止正在进行的回答。
+      parameters:
+        - { $ref: '#/components/parameters/SessionId' }
+        - { name: id, in: path, required: true, description: 助理编号（只在那台电脑上有意义）, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [conversationId]
+              properties:
+                conversationId: { type: string }
+                deviceId: { type: string, nullable: true }
+      responses:
+        "200":
+          description: code 0 成功（含桌面不在线，见 desktopStatus）；未登录 code 4010；失败 code 1，可带 kind。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MobileAssistantStopEnvelope' }
   /api/mobile/assignments/inbox:
     get:
       summary: 手机端列出「待你决定」交办回报（支持按项目和状态筛选）；桌面端离线时平静返回 desktopOnline=false 与 pendingCount=null。
       parameters:
         - { $ref: '#/components/parameters/SessionId' }
         - { name: projectId, in: query, required: false, schema: { type: integer, format: int64 } }
+        - { name: assistantId, in: query, required: false, description: 只列这个助理名下的（dev-board#2588）, schema: { type: integer, format: int64 } }
         - { name: status, in: query, required: false, schema: { type: string, enum: [pending, handled, all] } }
         - { name: deviceId, in: query, required: false, schema: { type: string } }
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100 } }

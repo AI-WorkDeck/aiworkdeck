@@ -60,16 +60,21 @@ public class MobileAssignmentInboxController {
         return body;
     }
 
+    public Map<String, Object> listInbox(Long projectId, String status, String deviceId, Integer limit, String sessionId) {
+        return listInbox(projectId, null, status, deviceId, limit, sessionId);
+    }
+
     @GetMapping("/inbox")
     public Map<String, Object> listInbox(
             @RequestParam(value = "projectId", required = false) Long projectId,
+            @RequestParam(value = "assistantId", required = false) Long assistantId,
             @RequestParam(value = "status", required = false) String status,
             @RequestParam(value = "deviceId", required = false) String deviceId,
             @RequestParam(value = "limit", required = false) Integer limit,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         Long userId = requireUser(sessionId);
         validateOptionalDeviceId(deviceId);
-        return ok(inbox.listInbox(userId, projectId, status, deviceId, limit));
+        return ok(inbox.listInbox(userId, projectId, assistantId, status, deviceId, limit));
     }
 
     @GetMapping("/inbox/{id}")
@@ -98,15 +103,21 @@ public class MobileAssignmentInboxController {
 
     // ==================== 桌面端实时中转取件 / 回传 ====================
 
+    public Map<String, Object> takeRelayRequests(String deviceId, String sessionId) {
+        return takeRelayRequests(deviceId, null, sessionId);
+    }
+
+    /** assistants：桌面是否处理助理动作（on / off，dev-board#2588）；旧版本不带。 */
     @GetMapping("/relay/requests")
     public Map<String, Object> takeRelayRequests(
             @RequestParam(value = "deviceId", required = false) String deviceId,
+            @RequestParam(value = "assistants", required = false) String assistants,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         Long userId = requireUser(sessionId);
         if (!validDeviceId(deviceId)) {
             throw new IllegalArgumentException(LangText.of("缺少设备标识", "Missing device id"));
         }
-        List<Map<String, Object>> taken = relayStore.take(userId, deviceId);
+        List<Map<String, Object>> taken = relayStore.take(userId, deviceId, assistants);
         if (!taken.isEmpty()) {
             log.debug("桌面端取走交办手机中转请求 {} 条：deviceId={}", taken.size(), deviceId);
         }

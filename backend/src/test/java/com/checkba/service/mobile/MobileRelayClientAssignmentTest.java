@@ -43,6 +43,7 @@ class MobileRelayClientAssignmentTest {
     private DesktopAssignmentRelayHandler handler;
     private final AtomicInteger relayGetCount = new AtomicInteger();
     private final List<String> postedResults = new CopyOnWriteArrayList<>();
+    private final List<String> relayQueries = new CopyOnWriteArrayList<>();
 
     @TempDir Path stateDir;
 
@@ -55,6 +56,7 @@ class MobileRelayClientAssignmentTest {
                 respond(ex, 200, "{\"code\":0,\"data\":{\"token\":\"awdt_test_1\",\"userId\":3}}"));
         server.createContext("/api/mobile/assignments/relay/requests", ex -> {
             relayGetCount.incrementAndGet();
+            relayQueries.add(ex.getRequestURI().getQuery());
             respond(ex, 200, "{\"code\":0,\"requests\":[{\"id\":\"req-1111\",\"action\":\"LIST\",\"params\":{\"status\":\"pending\"}}]}");
         });
         server.createContext("/api/mobile/assignments/relay/", ex -> {
@@ -109,6 +111,17 @@ class MobileRelayClientAssignmentTest {
         assertEquals(1, postedResults.size());
         assertTrue(postedResults.get(0).startsWith("/api/mobile/assignments/relay/req-1111/result|"));
         assertTrue(postedResults.get(0).contains("\"ok\":true"));
+    }
+
+    /** dev-board#2588：取件时报本机处不处理助理动作，云端据此决定发不发过来。 */
+    @Test
+    void pollSaysWhetherAssistantActionsAreHandledHere() {
+        service.setDesktopAssignmentRelayHandlerForTest(handler);
+        when(handler.assistantsEnabled()).thenReturn(true, false);
+        service.pollAssignmentRelayRequests();
+        service.pollAssignmentRelayRequests();
+        assertTrue(relayQueries.get(0).endsWith("&assistants=on"), relayQueries.toString());
+        assertTrue(relayQueries.get(1).endsWith("&assistants=off"), relayQueries.toString());
     }
 
     @Test

@@ -19,6 +19,12 @@ public interface AgentInboxItemRepository extends JpaRepository<AgentInboxItem, 
             String conversationId, String state);
     Optional<AgentInboxItem> findByConversationIdAndUserIdAndClientRequestId(
             String conversationId, Long userId, String clientRequestId);
+    /** 手机发来的一条（dev-board#2588）：新对话重发时还没有会话 ID，只能按请求编号找回第一次那条。 */
+    Optional<AgentInboxItem> findFirstByUserIdAndProjectIdAndClientRequestId(Long userId, Long projectId, String clientRequestId);
+    /** 本人发过的对话消息，新的在前；不含交办运行。 */
+    @Query("select i from AgentInboxItem i where i.userId = :userId and (i.clientRequestId is null "
+            + "or i.clientRequestId not like 'assignment-run-%') order by i.createdAt desc")
+    List<AgentInboxItem> findRecentChatInput(@Param("userId") Long userId, org.springframework.data.domain.Pageable pageable);
     List<AgentInboxItem> findByRunIdAndState(String runId, String state);
     @Query("select i from AgentInboxItem i where i.userId = :userId and i.requestJson like '%_restartCheckpoint%'")
     List<AgentInboxItem> findRestartCheckpoints(@Param("userId") Long userId);

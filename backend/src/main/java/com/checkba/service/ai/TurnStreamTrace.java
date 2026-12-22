@@ -136,6 +136,14 @@ final class TurnStreamTrace {
         return replay.isEmpty();
     }
 
+    /** 正在执行、还没有结果的那一步的过程标签（从最后一个 {@code <process} 起）；没有为 null。 */
+    synchronized String openStep() {
+        Entry last = replay.isEmpty() ? null : replay.get(replay.size() - 1);
+        if (last == null || !"text".equals(last.type)) return null;
+        int start = last.content.lastIndexOf("<process name=\"");
+        return start < 0 || last.content.indexOf("<tool_output", start) >= 0 ? null : last.content.substring(start);
+    }
+
     synchronized int reasoningLength() {
         int n = 0;
         for (Entry e : replay) if ("reasoning".equals(e.type)) n += e.content.length();

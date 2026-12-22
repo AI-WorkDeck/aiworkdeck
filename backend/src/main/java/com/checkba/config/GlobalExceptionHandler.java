@@ -178,6 +178,18 @@ public class GlobalExceptionHandler {
         return ResponseEntity.ok().body(result);
     }
 
+    /** 手机「助理」中转（dev-board#2588）：{@code code=1 + kind}。message 可能来自用户的电脑，日志只记 kind。 */
+    @ExceptionHandler(com.checkba.service.mobile.MobileAssistantRelayException.class)
+    public ResponseEntity<Map<String, Object>> handleMobileAssistantRelay(
+            com.checkba.service.mobile.MobileAssistantRelayException e) {
+        log.info("手机助理中转未完成 kind={}", e.getKind());
+        Map<String, Object> result = new HashMap<>();
+        result.put("code", 1);
+        if (e.getKind() != null) result.put("kind", e.getKind());
+        result.put("message", e.getMessage());
+        return ResponseEntity.ok().body(result);
+    }
+
     /** C47: a client whose access the lawyer revoked: the usual shape plus reason ACCESS_REVOKED (no 「重试」 on clients). */
     @ExceptionHandler(com.checkba.service.ClientAccessRevokedException.class)
     public ResponseEntity<Map<String, Object>> handleClientAccessRevoked(com.checkba.service.ClientAccessRevokedException e) {
