@@ -145,9 +145,16 @@ public final class DocxCleanCopy {
      * 段落标记被删（{@code w:pPr/w:rPr/w:del}）= 这一段与下一段合成一段（ECMA-376 17.13.5.15：内容「combined with the
      * following paragraph」）。做法：本段除 {@code w:pPr} 外的内容挪到下一段开头，本段连同它的段落属性去掉——
      * 段落属性属于段落标记，被删的标记带着自己的属性一起走，留下的是下一段的标记与属性。按文档顺序处理，
-     * 连续几段的标记都被删时会一路并到最后那一段。没有可并的下一段（段落是所在容器的最后一段、后面紧跟表格等）时：
-     * 空段且容器里还有别的段落就去掉，否则原样保留（单元格至少要有一个段落）。段落属性里带分节符的不合并、不去掉
-     * （Word 对这种情形的处理未经对照，宁可多留一个段落也不丢分节符）。
+     * 连续几段的标记都被删时会一路并到最后那一段。下面各条都与 Word 16 的「接受所有修订」逐一对照过
+     * （夹具 {@code docx/clean-copy-word/w2388-*}）：
+     * <ul>
+     * <li>本段的段落属性里带分节符（{@code w:pPr/w:sectPr}）：照样合并，这个分节符随本段的段落属性一起去掉；空段也一样；</li>
+     * <li>下一个块是表格：内容并进表格第一行第一格的第一个段落（见 {@link #firstCellParagraph}）；</li>
+     * <li>本段是单元格里的最后一段：Word 会跨过单元格边界把后面的格并进来（两格变一格），这里<b>不</b>这样做——
+     *     段落原样留下、内容不丢，与 Word 的结果不同，是有意的保守处理；</li>
+     * <li>其他没有可并的下一段的情形（后面紧跟内容控件等）：空段且容器里还有别的段落就去掉，否则原样保留
+     *     （单元格至少要有一个段落）。</li>
+     * </ul>
      */
     private static void mergeDeletedParagraphMarks(Element root, int[] revisions) {
         for (Element p : elements(root, "p")) {
@@ -155,8 +162,6 @@ public final class DocxCleanCopy {
             Node parent = p.getParentNode();
             // 接受的段落标记删除都记一处修订，无论最后合并、去掉还是保留
             revisions[0]++;
-            // 段落属性里带分节符（w:pPr/w:sectPr）：合并会把这一节的版式、页眉页脚引用一起丢掉，不跨分节符合并，原样保留
-            if (hasSectionBreak(p)) continue;
             Element next = nextParagraph(p);
             if (next != null) {
                 // 插在下一段第一个非 pPr 的元素前（跳过空白、注释），保证 pPr 仍是第一个子元素
@@ -181,19 +186,31 @@ public final class DocxCleanCopy {
         }
     }
 
-    private static boolean hasSectionBreak(Element p) {
-        for (Element pPr : children(p, "pPr")) {
-            if (!children(pPr, "sectPr").isEmpty()) return true;
-        }
-        return false;
-    }
-
     private static Element nextParagraph(Element p) {
         for (Node n = p.getNextSibling(); n != null; n = n.getNextSibling()) {
             if (!(n instanceof Element e)) continue;
             if (!W.equals(e.getNamespaceURI())) return null;
             if ("p".equals(e.getLocalName())) return e;
+            if ("tbl".equals(e.getLocalName())) return firstCellParagraph(e);
             if (!BETWEEN_PARAGRAPHS.contains(e.getLocalName())) return null;
+        }
+        return null;
+    }
+
+    /**
+     * 段落标记被删、后面紧跟表格时 Word 把内容并进的段落：第一行第一格的第一个段落（行、格可以包在内容控件里）。
+     * 拿不准的情形返回 null，走保守处理（不合并）：第一格是纵向合并的续接格（它的字不显示；acceptCellRevisions
+     * 已把第一行的孤立续接格改成起点，这里只是兜底）、第一格的第一个块不是段落（比如嵌套表格或内容控件）、表格没有行或格。
+     */
+    private static Element firstCellParagraph(Element tbl) {
+        List<Element> rows = effective(tbl, "tr");
+        if (rows.isEmpty()) return null;
+        List<Element> cells = effective(rows.get(0), "tc");
+        if (cells.isEmpty() || "".equals(vMergeOf(cells.get(0)))) return null;
+        for (Node n = cells.get(0).getFirstChild(); n != null; n = n.getNextSibling()) {
+            if (!(n instanceof Element e) || !W.equals(e.getNamespaceURI())) continue;
+            if ("tcPr".equals(e.getLocalName()) || BETWEEN_PARAGRAPHS.contains(e.getLocalName())) continue;
+            return "p".equals(e.getLocalName()) ? e : null;
         }
         return null;
     }

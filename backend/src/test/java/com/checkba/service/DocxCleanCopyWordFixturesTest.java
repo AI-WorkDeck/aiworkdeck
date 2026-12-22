@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.service;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.w3c.dom.Element;
@@ -25,14 +26,21 @@ import static org.junit.jupiter.api.Assertions.*;
  * <li>cell2 / cell3：按「右侧单元格左移」删掉一整列，这个 Word 版本只记格里文字的删除、不记 cellDel，
  *     接受后格和网格列都留着、只是空的；</li>
  * <li>col：修订状态下 Columns(2).Delete() 直接删列、不产生修订，清洁稿不该动这张表。</li>
+ * <li>w2388-*：手写的段落标记删除样本（GitHub #2388），输出是 Word 16 接受全部修订的结果：连续删除、空段、
+ *     段落属性、分节符在本段/下一段、表格前、单元格最后一段。</li>
  * </ul>
+ * 唯一已知差异：w2388-cell_last（单元格最后一段的标记被删）。Word 会跨过单元格边界把两格并成一格，
+ * 清洁稿有意不这样做（段落留在原格、不丢内容），见 {@link #cellLastIsAKnownConservativeDifference}。
  */
 class DocxCleanCopyWordFixturesTest {
 
     private static final String W = DocxCleanCopy.W;
 
     @ParameterizedTest
-    @ValueSource(strings = {"para", "cell2", "cell3", "col"})
+    @ValueSource(strings = {"para", "cell2", "cell3", "col",
+            "w2388-consecutive", "w2388-consecutive_empty", "w2388-empty_before_table", "w2388-empty_first",
+            "w2388-empty_next", "w2388-props", "w2388-reporter", "w2388-sect_next", "w2388-sect_self",
+            "w2388-sect_self_empty", "w2388-table_between"})
     void cleanCopyMatchesWordAcceptAll(String name) throws Exception {
         byte[] tracked = fixture(name + "-tracked.docx");
         byte[] accepted = fixture(name + "-accepted.docx");
@@ -45,6 +53,17 @@ class DocxCleanCopyWordFixturesTest {
         else assertTrue(r.revisions() > 0, name);
         String xml = DocxFinalViewTest.entries(r.bytes()).get("word/document.xml");
         assertFalse(xml.matches("(?s).*<w:(ins|del|delText|cellDel|cellMerge|pPrChange|rPrChange)[\\s/>].*"), xml);
+    }
+
+    /** Word 把 c1 与第二格并成一格（网格列 1）；清洁稿保留两格，c2a 与 c2b 照常在格内合并。 */
+    @Test
+    void cellLastIsAKnownConservativeDifference() throws Exception {
+        var r = DocxCleanCopy.apply(fixture("w2388-cell_last-tracked.docx"));
+        String ours = summary(r.bytes());
+        assertEquals("P[-]{ZZZ}\nT[2]\n  R |P[-]{c1} |P[-]{c2ac2b}\nP[-]{BBB}\nEND:portrait\n", ours);
+        String word = summary(fixture("w2388-cell_last-accepted.docx"));
+        assertNotEquals(word, ours, "if this starts matching Word, move cell_last into the parameterized list");
+        assertEquals(2, r.revisions());
     }
 
     private static byte[] fixture(String file) throws Exception {
@@ -67,6 +86,8 @@ class DocxCleanCopyWordFixturesTest {
             if (!(n instanceof Element e) || !W.equals(e.getNamespaceURI())) continue;
             if ("p".equals(e.getLocalName())) {
                 sb.append(paragraph(e)).append('\n');
+            } else if ("sectPr".equals(e.getLocalName())) {
+                sb.append("END:").append(orient(e)).append('\n');
             } else if ("tbl".equals(e.getLocalName())) {
                 Element grid = child(e, "tblGrid");
                 sb.append("T[").append(grid == null ? 0 : grid.getElementsByTagNameNS(W, "gridCol").getLength()).append("]\n");
@@ -91,22 +112,43 @@ class DocxCleanCopyWordFixturesTest {
         Element pPr = child(p, "pPr");
         Element jc = pPr == null ? null : child(pPr, "jc");
         Element markRPr = pPr == null ? null : child(pPr, "rPr");
+        Element sect = pPr == null ? null : child(pPr, "sectPr");
         StringBuilder sb = new StringBuilder("P[").append(jc == null ? "-" : jc.getAttributeNS(W, "val"))
-                .append(bold(markRPr) ? "|b" : "").append(']');
+                .append(bold(markRPr) ? "|b" : "").append(sect == null ? "" : " SECT:" + orient(sect)).append(']');
+        // 相邻、格式相同的 run 合成一个再比：run 在哪儿断开不影响显示（Word 接受修订时会把「BBB」拆成「B」「BB」）
         var runs = p.getElementsByTagNameNS(W, "r");
+        StringBuilder text = new StringBuilder();
+        String flags = null;
         for (int i = 0; i < runs.getLength(); i++) {
             Element r = (Element) runs.item(i);
-            StringBuilder text = new StringBuilder();
+            StringBuilder t = new StringBuilder();
             var ts = r.getElementsByTagNameNS(W, "t");
-            for (int k = 0; k < ts.getLength(); k++) text.append(ts.item(k).getTextContent());
-            if (text.isEmpty()) continue;
-            sb.append('{').append(text).append(bold(child(r, "rPr")) ? "|b" : "").append('}');
+            for (int k = 0; k < ts.getLength(); k++) t.append(ts.item(k).getTextContent());
+            if (t.isEmpty()) continue;
+            String f = (bold(child(r, "rPr")) ? "|b" : "") + (on(child(r, "rPr"), "i") ? "|i" : "");
+            if (flags != null && !flags.equals(f)) {
+                sb.append('{').append(text).append(flags).append('}');
+                text.setLength(0);
+            }
+            text.append(t);
+            flags = f;
         }
+        if (flags != null) sb.append('{').append(text).append(flags).append('}');
         return sb.toString();
     }
 
+    private static String orient(Element sectPr) {
+        Element pgSz = child(sectPr, "pgSz");
+        String o = pgSz == null ? "" : pgSz.getAttributeNS(W, "orient");
+        return o.isEmpty() ? "portrait" : o;
+    }
+
     private static boolean bold(Element rPr) {
-        Element b = rPr == null ? null : child(rPr, "b");
+        return on(rPr, "b");
+    }
+
+    private static boolean on(Element rPr, String local) {
+        Element b = rPr == null ? null : child(rPr, local);
         if (b == null) return false;
         String v = b.getAttributeNS(W, "val");
         return !("0".equals(v) || "false".equals(v));

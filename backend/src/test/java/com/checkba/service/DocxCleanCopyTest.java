@@ -342,17 +342,43 @@ class DocxCleanCopyTest {
         assertEquals(2, count(xml, "vMerge"), "restart + one continuation: " + xml);
     }
 
-    @Test void blocker5ADeletedMarkCarryingASectionBreakIsNotMerged() throws Exception {
+    /** Word 16 实测（夹具 w2388-sect_self）：带分节符的段落标记被删，照样合并，分节符随之去掉。 */
+    @Test void aDeletedMarkCarryingASectionBreakMergesAndDropsTheBreakLikeWord() throws Exception {
         String body = "<w:p><w:pPr><w:rPr><w:del w:id=\"1\" w:author=\"A\"/></w:rPr>"
                 + "<w:sectPr><w:headerReference w:type=\"default\" r:id=\"rId9\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"/>"
                 + "<w:pgSz w:w=\"11906\" w:h=\"16838\"/></w:sectPr></w:pPr><w:r><w:t>第一节</w:t></w:r></w:p>"
                 + "<w:p><w:r><w:t>第二节</w:t></w:r></w:p>";
         var r = DocxCleanCopy.apply(DocxFinalViewTest.docx(body, ""));
         String xml = doc(r.bytes());
-        assertEquals("[第一节][第二节]", paragraphs(r.bytes()));
-        assertTrue(xml.contains("<w:sectPr>") && xml.contains("headerReference"), xml);
+        assertEquals("[第一节第二节]", paragraphs(r.bytes()));
+        assertFalse(xml.contains("sectPr") || xml.contains("headerReference"), xml);
         assertFalse(xml.contains("w:del"), xml);
         assertEquals(1, r.revisions());
+    }
+
+    @Test void aDeletedMarkBeforeATableMovesIntoTheFirstCellLikeWord() throws Exception {
+        String body = "<w:p>" + MARK_DEL + "<w:r><w:t>甲</w:t></w:r></w:p>"
+                + table(2, cell("c1", "") + cell("c2", ""));
+        var r = DocxCleanCopy.apply(DocxFinalViewTest.docx(body, ""));
+        assertEquals("[甲c1, c2]", cells(r.bytes()));
+        assertEquals("[]", paragraphs(r.bytes()), "only the empty body paragraph after the table is left");
+    }
+
+    @Test void aDeletedMarkBeforeATableWhoseFirstCellStartsWithANestedTableIsKept() throws Exception {
+        // 第一格的第一个块不是段落：拿不准 Word 并到哪儿，不合并，段落原样保留
+        String nested = "<w:tc><w:tbl><w:tblGrid><w:gridCol w:w=\"1000\"/></w:tblGrid><w:tr>" + cell("内", "") + "</w:tr></w:tbl><w:p/></w:tc>";
+        String body = "<w:p>" + MARK_DEL + "<w:r><w:t>甲</w:t></w:r></w:p>" + table(2, nested + cell("c2", ""));
+        var r = DocxCleanCopy.apply(DocxFinalViewTest.docx(body, ""));
+        assertEquals("[甲][]", paragraphs(r.bytes()));
+        assertEquals(1, r.revisions());
+    }
+
+    @Test void aDeletedMarkBeforeATableWrappedInAContentControlFindsTheFirstCell() throws Exception {
+        String body = "<w:p>" + MARK_DEL + "<w:r><w:t>甲</w:t></w:r></w:p>"
+                + table(2, sdtCell("c1", "") + cell("c2", ""));
+        var r = DocxCleanCopy.apply(DocxFinalViewTest.docx(body, ""));
+        String xml = doc(r.bytes());
+        assertTrue(xml.contains("<w:t>甲</w:t></w:r><w:r><w:t>c1</w:t>"), xml);
     }
 
     @Test void aFileThatIsNotWordIsRefused() {
