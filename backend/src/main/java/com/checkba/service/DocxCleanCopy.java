@@ -32,7 +32,10 @@ import java.util.zip.ZipOutputStream;
  * 变成接受全部修订、去掉全部批注的副本。源字节不动，返回新字节。
  *
  * <p>接受修订 = 删掉 {@code w:del / w:moveFrom}（连同其中的文字）、拆掉 {@code w:ins / w:moveTo} 的外壳留下内容、
- * 去掉格式修订记录（{@code *PrChange}）与移动范围标记；段落标记被删的段落若已没有文字就整段去掉。
+ * 去掉格式修订记录（{@code *PrChange}）与移动范围标记；段落标记被删的段落并进下一段（与 Word「接受所有修订」一致，
+ * 合并后的段落用下一段的段落属性，见 {@link #mergeDeletedParagraphMarks}）；
+ * 表格里被删的行、被删的单元格（{@code w:cellDel}）整行/整格去掉，空出来的网格列一并去掉；
+ * 单元格纵向合并修订（{@code w:cellMerge}）按修订后的状态落成 {@code w:vMerge}。
  * 去掉批注 = 删批注范围与引用，批注部件清空成空根节点（不动关系与内容类型，Word 照常打开）。
  * 同时关掉 {@code settings.xml} 里的「修订」开关，对方打开不会继续记修订。
  */
@@ -91,6 +94,10 @@ public final class DocxCleanCopy {
     }
 
     private static void clean(Element root, int[] revisions) {
+        // 先处理单元格级修订：要用原始网格算列号，之后的通用循环会把这些记号剥掉
+        for (Element tbl : elements(root, "tbl")) {
+            if (attached(tbl, root)) acceptCellRevisions(tbl, revisions);
+        }
         for (Element el : elements(root, null)) {
             if (!attached(el, root) || !W.equals(el.getNamespaceURI())) continue;
             String local = el.getLocalName();
@@ -103,7 +110,7 @@ public final class DocxCleanCopy {
                 revisions[0]++;
                 tr.getParentNode().removeChild(tr);
             } else if (inProps && (DROP_WITH_CONTENT.contains(local) || UNWRAP.contains(local))) {
-                // 段落标记 / 行的修订记号：插入的直接接受；删除的段落标记见下方 dropEmptyDeletedParagraphs
+                // 段落标记 / 行的修订记号：插入的直接接受；删除的段落标记见 mergeDeletedParagraphMarks
                 if (DROP_WITH_CONTENT.contains(local)) markDeletedMark(el);
                 parent.removeChild(el);
             } else if (DROP_WITH_CONTENT.contains(local)) {
@@ -113,6 +120,11 @@ public final class DocxCleanCopy {
                 revisions[0]++;
                 while (el.getFirstChild() != null) parent.insertBefore(el.getFirstChild(), el);
                 parent.removeChild(el);
+            } else if ("cellDel".equals(local) && parent.getParentNode() instanceof Element tc
+                    && "tc".equals(tc.getLocalName()) && tc.getParentNode() != null) {
+                // 不是表格行直接子元素的单元格（包在内容控件等里面）没被 acceptCellRevisions 处理到：至少把格去掉，不让删掉的内容留下
+                revisions[0]++;
+                tc.getParentNode().removeChild(tc);
             } else if (DROP_MARKERS.contains(local)) {
                 Node run = parent;
                 parent.removeChild(el);
@@ -123,12 +135,224 @@ public final class DocxCleanCopy {
                 }
             }
         }
+        mergeDeletedParagraphMarks(root, revisions);
+    }
+
+    /** 段落之间可以夹着、不算内容的标记；遇到别的（表格、内容控件、节属性）就不跨过去合并。 */
+    private static final Set<String> BETWEEN_PARAGRAPHS = Set.of("bookmarkStart", "bookmarkEnd", "permStart", "permEnd", "proofErr");
+
+    /**
+     * 段落标记被删（{@code w:pPr/w:rPr/w:del}）= 这一段与下一段合成一段（ECMA-376 17.13.5.15：内容「combined with the
+     * following paragraph」）。做法：本段除 {@code w:pPr} 外的内容挪到下一段开头，本段连同它的段落属性去掉——
+     * 段落属性属于段落标记，被删的标记带着自己的属性一起走，留下的是下一段的标记与属性。按文档顺序处理，
+     * 连续几段的标记都被删时会一路并到最后那一段。没有可并的下一段（段落是所在容器的最后一段、后面紧跟表格等）时：
+     * 空段且容器里还有别的段落就去掉，否则原样保留（单元格至少要有一个段落）。
+     */
+    private static void mergeDeletedParagraphMarks(Element root, int[] revisions) {
         for (Element p : elements(root, "p")) {
-            if (p.getParentNode() != null && "1".equals(p.getUserData("awd-deleted-mark")) && !hasContent(p)) {
+            if (!"1".equals(p.getUserData("awd-deleted-mark")) || !attached(p, root)) continue;
+            Node parent = p.getParentNode();
+            Element next = nextParagraph(p);
+            if (next != null) {
+                Node anchor = next.getFirstChild();
+                while (anchor != null && anchor instanceof Element e && W.equals(e.getNamespaceURI()) && "pPr".equals(e.getLocalName())) {
+                    anchor = anchor.getNextSibling();
+                }
+                for (Node c = p.getFirstChild(); c != null; ) {
+                    Node following = c.getNextSibling();
+                    if (!(c instanceof Element e && W.equals(e.getNamespaceURI()) && "pPr".equals(e.getLocalName()))) {
+                        next.insertBefore(c, anchor);
+                    }
+                    c = following;
+                }
                 revisions[0]++;
-                p.getParentNode().removeChild(p);
+                parent.removeChild(p);
+            } else if (!hasContent(p) && parent instanceof Element container && children(container, "p").size() > 1) {
+                revisions[0]++;
+                parent.removeChild(p);
             }
         }
+    }
+
+    private static Element nextParagraph(Element p) {
+        for (Node n = p.getNextSibling(); n != null; n = n.getNextSibling()) {
+            if (!(n instanceof Element e)) continue;
+            if (!W.equals(e.getNamespaceURI())) return null;
+            if ("p".equals(e.getLocalName())) return e;
+            if (!BETWEEN_PARAGRAPHS.contains(e.getLocalName())) return null;
+        }
+        return null;
+    }
+
+    /** tcPr 里排在 vMerge 之后的子元素（ECMA-376 CT_TcPr 顺序），新建 vMerge 时插在它们前面。 */
+    private static final Set<String> AFTER_VMERGE = Set.of("tcBorders", "shd", "noWrap", "tcMar", "textDirection",
+            "tcFitText", "vAlign", "hideMark", "headers", "cellIns", "cellDel", "cellMerge", "tcPrChange");
+
+    /**
+     * 单元格级修订：{@code w:cellMerge} 按修订后的纵向合并状态改写 {@code w:vMerge}（ECMA-376 17.13.5.3，
+     * vMerge=rest/cont 是修订后的状态，vMergeOrig 是原状态）；{@code w:cellDel} 的单元格整格去掉，
+     * 去空的行、去空的表一并去掉，所有行都不再占用的网格列从 {@code w:tblGrid} 去掉，固定表宽同步减去。
+     */
+    private static void acceptCellRevisions(Element tbl, int[] revisions) {
+        List<Element> rows = children(tbl, "tr");
+        Map<Element, Integer> startCol = new java.util.HashMap<>();
+        Set<Integer> kept = new java.util.HashSet<>();
+        Set<Integer> gone = new java.util.TreeSet<>(Collections.reverseOrder());
+        List<Element> deleted = new ArrayList<>();
+        for (Element row : rows) {
+            int col = 0;
+            for (int i = intProp(row, "trPr", "gridBefore", 0); i > 0; i--) kept.add(col++);
+            for (Element cell : children(row, "tc")) {
+                startCol.put(cell, col);
+                boolean del = !tcPrChildren(cell, "cellDel").isEmpty();
+                if (del) deleted.add(cell);
+                for (int span = intProp(cell, "tcPr", "gridSpan", 1); span > 0; span--) (del ? gone : kept).add(col++);
+            }
+            for (int i = intProp(row, "trPr", "gridAfter", 0); i > 0; i--) kept.add(col++);
+        }
+        for (int r = 0; r < rows.size(); r++) {
+            for (Element cell : children(rows.get(r), "tc")) {
+                for (Element merge : tcPrChildren(cell, "cellMerge")) {
+                    Element tcPr = (Element) merge.getParentNode();
+                    String vMerge = merge.getAttributeNS(W, "vMerge");
+                    if ("rest".equals(vMerge)) {
+                        setVMerge(tcPr, "restart");
+                    } else if ("cont".equals(vMerge)) {
+                        setVMerge(tcPr, null);
+                        Element origin = mergeOrigin(rows, r, startCol.get(cell), startCol);
+                        if (origin != null) {
+                            // 首格自己没写纵向合并（ECMA 例子就是这样）：它成为合并区的起点
+                            if (tcPrChildren(origin, "vMerge").isEmpty()) setVMerge(tcPr(origin), "restart");
+                            if (hasContent(cell)) moveCellContent(cell, origin);
+                        }
+                    } else if (merge.hasAttributeNS(W, "vMergeOrig")) {
+                        // 修订后不再纵向合并（拆分）
+                        for (Element v : children(tcPr, "vMerge")) tcPr.removeChild(v);
+                    }
+                    revisions[0]++;
+                    tcPr.removeChild(merge);
+                }
+            }
+        }
+        if (deleted.isEmpty()) return;
+        for (Element cell : deleted) {
+            revisions[0]++;
+            Element row = (Element) cell.getParentNode();
+            row.removeChild(cell);
+            if (children(row, "tc").isEmpty()) tbl.removeChild(row);
+        }
+        if (children(tbl, "tr").isEmpty()) {
+            tbl.getParentNode().removeChild(tbl);
+            return;
+        }
+        gone.removeAll(kept);
+        long removedWidth = 0;
+        for (Element grid : children(tbl, "tblGrid")) {
+            List<Element> cols = children(grid, "gridCol");
+            for (int i : gone) {
+                if (i >= cols.size()) continue;
+                try {
+                    removedWidth += Long.parseLong(cols.get(i).getAttributeNS(W, "w"));
+                } catch (NumberFormatException ignored) {
+                    // 没写宽度的网格列不影响表宽
+                }
+                grid.removeChild(cols.get(i));
+            }
+        }
+        if (removedWidth > 0) {
+            for (Element tblPr : children(tbl, "tblPr")) {
+                for (Element w : children(tblPr, "tblW")) {
+                    if (!"dxa".equals(w.getAttributeNS(W, "type"))) continue;
+                    try {
+                        long width = Long.parseLong(w.getAttributeNS(W, "w"));
+                        w.setAttributeNS(W, "w:w", Long.toString(Math.max(0, width - removedWidth)));
+                    } catch (NumberFormatException ignored) {
+                        // 表宽写法不认识就不动
+                    }
+                }
+            }
+        }
+    }
+
+    private static List<Element> tcPrChildren(Element cell, String local) {
+        List<Element> out = new ArrayList<>();
+        for (Element pr : children(cell, "tcPr")) out.addAll(children(pr, local));
+        return out;
+    }
+
+    private static Element tcPr(Element cell) {
+        List<Element> existing = children(cell, "tcPr");
+        if (!existing.isEmpty()) return existing.get(0);
+        Element pr = cell.getOwnerDocument().createElementNS(W, "w:tcPr");
+        cell.insertBefore(pr, cell.getFirstChild());
+        return pr;
+    }
+
+    /** val 为 null = 续接上一格（{@code <w:vMerge/>}）。 */
+    private static void setVMerge(Element tcPr, String val) {
+        List<Element> existing = children(tcPr, "vMerge");
+        Element v;
+        if (!existing.isEmpty()) {
+            v = existing.get(0);
+        } else {
+            v = tcPr.getOwnerDocument().createElementNS(W, "w:vMerge");
+            Node before = tcPr.getFirstChild();
+            while (before != null && !(before instanceof Element e && AFTER_VMERGE.contains(e.getLocalName()))) {
+                before = before.getNextSibling();
+            }
+            tcPr.insertBefore(v, before);
+        }
+        if (val == null) v.removeAttributeNS(W, "val");
+        else v.setAttributeNS(W, "w:val", val);
+    }
+
+    /** 同一网格列往上找，第一个不是「续接」的格就是合并区的首格。 */
+    private static Element mergeOrigin(List<Element> rows, int row, int col, Map<Element, Integer> startCol) {
+        for (int r = row - 1; r >= 0; r--) {
+            Element above = null;
+            for (Element c : children(rows.get(r), "tc")) {
+                if (startCol.get(c) == col) above = c;
+            }
+            if (above == null) return null;
+            List<Element> v = tcPrChildren(above, "vMerge");
+            boolean continues = !v.isEmpty() && !"restart".equals(v.get(0).getAttributeNS(W, "val"));
+            if (!continues) return above;
+        }
+        return null;
+    }
+
+    /**
+     * 合并后被续接的格不显示自己的内容（Word 交互合并时把内容并进首格）。对外稿里不能留着看不见的文字，
+     * 所以把它的段落挪到首格末尾，续接格只留一个空段落。
+     */
+    private static void moveCellContent(Element from, Element to) {
+        for (Node c = from.getFirstChild(); c != null; ) {
+            Node following = c.getNextSibling();
+            if (!(c instanceof Element e && "tcPr".equals(e.getLocalName()))) to.appendChild(c);
+            c = following;
+        }
+        from.appendChild(from.getOwnerDocument().createElementNS(W, "w:p"));
+    }
+
+    private static List<Element> children(Element parent, String local) {
+        List<Element> out = new ArrayList<>();
+        for (Node c = parent.getFirstChild(); c != null; c = c.getNextSibling()) {
+            if (c instanceof Element e && W.equals(e.getNamespaceURI()) && local.equals(e.getLocalName())) out.add(e);
+        }
+        return out;
+    }
+
+    private static int intProp(Element parent, String props, String local, int fallback) {
+        for (Element pr : children(parent, props)) {
+            for (Element e : children(pr, local)) {
+                try {
+                    return Math.max(fallback, Math.min(63, Integer.parseInt(e.getAttributeNS(W, "val"))));
+                } catch (NumberFormatException ignored) {
+                    return fallback;
+                }
+            }
+        }
+        return fallback;
     }
 
     private static boolean attached(Node n, Element root) {
@@ -137,6 +361,10 @@ public final class DocxCleanCopy {
     }
 
     private static void markDeletedMark(Element marker) {
+        // 只有段落标记（w:pPr/w:rPr 里）的删除才合并段落
+        Node rPr = marker.getParentNode();
+        if (!(rPr instanceof Element r && "rPr".equals(r.getLocalName())
+                && r.getParentNode() instanceof Element pPr && "pPr".equals(pPr.getLocalName()))) return;
         Node n = marker.getParentNode();
         while (n != null && !(n instanceof Element e && W.equals(e.getNamespaceURI()) && "p".equals(e.getLocalName()))) {
             n = n.getParentNode();
