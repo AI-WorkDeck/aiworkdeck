@@ -86,7 +86,7 @@ class FeedbackIngestQuotaRaceTest {
 
         AtomicBoolean ingestDone = new AtomicBoolean(false);
         Thread requester = new Thread(() -> {
-            controller.ingest(payload(installId, "1"), List.of());
+            controller.ingest(payload(installId, "1"), List.of(), null);
             ingestDone.set(true);
         });
         requester.start();
@@ -103,7 +103,7 @@ class FeedbackIngestQuotaRaceTest {
     @Test
     @DisplayName("行为不变：正常单次提交仍然成功")
     void normalSubmissionStillSucceeds() {
-        ResponseEntity<?> resp = controller.ingest(payload("install-normal", "1"), List.of());
+        ResponseEntity<?> resp = controller.ingest(payload("install-normal", "1"), List.of(), null);
         assertEquals(200, resp.getStatusCode().value());
     }
 }

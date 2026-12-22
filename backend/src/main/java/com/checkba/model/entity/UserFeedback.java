@@ -42,6 +42,12 @@ public class UserFeedback {
     public static final String STATUS_FAILED = "FAILED";
     /** AI 内容举报已由管理员记录人工结论与实际措施并结案 */
     public static final String STATUS_RESOLVED = "RESOLVED";
+    /**
+     * 云端收件时疑似脚本重复（同一安装同文、或多个安装一字不差）：<b>不是结论</b>，只是先不进待分诊队列。
+     * 行与现场完整保留，控制台可见、可经 resolution 端点放回 NEW 或直接处理；/pending 回包带 held 计数提醒有人看；
+     * 对上传方的回执一律报成 NEW，桌面端照常轮询（dev-board#2587）。
+     */
+    public static final String STATUS_HELD = "HELD";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

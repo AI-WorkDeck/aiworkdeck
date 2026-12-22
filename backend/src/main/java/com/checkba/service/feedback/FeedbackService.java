@@ -16,6 +16,7 @@ import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
@@ -187,8 +188,12 @@ public class FeedbackService {
      * <p>与 {@link #submit} 的区别只有三处：没有登录用户、带上传方的 installId+clientRef
      * 做幂等、正文里的版本/平台**照抄上传方的**（云端自己的版本号对排障没有意义）。
      *
+     * <p>行与附件行在同一个事务里：附件存不全就整体回滚，不留「有行无附件」的半成品给重试当成已收下
+     * （dev-board#2587 复核）。
+     *
      * @return 已存在则原样返回旧行（幂等），不会重复建
      */
+    @Transactional(rollbackFor = Exception.class)
     public UserFeedback ingest(String installId, String clientRef, IngestRequest req,
                                List<MultipartFile> files) throws IOException {
         var existing = feedbackRepository.findByInstallIdAndClientRef(installId, clientRef);
@@ -204,6 +209,10 @@ public class FeedbackService {
         // 半成品行一旦落库，后续同 clientRef 的重试会直接命中它、永远没有机会补全附件。
         validateAttachments(safeFiles);
 
+        LocalDateTime now = LocalDateTime.now();
+        String noise = isDevBuild(req.appVersion()) && !isAiContentReportContext(req.contextJson()) ? "dev-build" : null;
+        String hold = noise == null ? holdReason(installId, text, req.contextJson(), safeFiles.isEmpty(), now) : null;
+
         UserFeedback fb = new UserFeedback();
         fb.setUserId(null);
         fb.setSource(UserFeedback.SOURCE_CLOUD);
@@ -217,13 +226,93 @@ public class FeedbackService {
         fb.setPlatform(trim(req.platform(), 128));
         fb.setContextJson(req.contextJson());
         fb.setStatus(UserFeedback.STATUS_NEW);
+        if (noise != null) {
+            // 源码 dev 构建不是用户：收下但直接结案为噪声，/pending 只取 NEW，分诊不会再被它拉起来
+            fb.setStatus(UserFeedback.STATUS_SKIPPED);
+            fb.setTriageVerdict("NOISE");
+            fb.setTriageJson("{\"verdict\":\"NOISE\",\"confidence\":1.0,\"reason\":\"" + noise + "\",\"auto\":true}");
+            fb.setHandledAt(now);
+        } else if (hold != null) {
+            // 疑似重复只是「先放一边」，不下结论：没有分诊判定、没有结案时间，人在控制台随时可放回
+            fb.setStatus(UserFeedback.STATUS_HELD);
+            fb.setTriageJson("{\"held\":true,\"reason\":\"" + hold + "\",\"auto\":true}");
+        }
         fb.setAttempts(0);
         fb.setUploaded(true);
-        fb.setCreatedAt(LocalDateTime.now());
+        fb.setCreatedAt(now);
         fb = feedbackRepository.save(fb);
 
-        storeAttachments(fb.getId(), safeFiles);
+        try {
+            storeAttachments(fb.getId(), safeFiles);
+        } catch (IOException | RuntimeException e) {
+            // 附件没存全：整个方法在一个事务里（见方法注解），抛出去后这一行连同已写的附件行一起回滚，
+            // 上传方按失败重试同一个 clientRef 时不会命中缺附件的半成品；已落盘的文件这里顺手清掉（dev-board#2587 复核）。
+            deleteQuietly(feedbackDir(fb.getId()));
+            throw e;
+        }
         return fb;
+    }
+
+    private static void deleteQuietly(Path dir) {
+        try (var walk = Files.walk(dir)) {
+            walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
+                try {
+                    Files.deleteIfExists(p);
+                } catch (IOException ignored) {
+                    // 尽力而为：剩下的孤儿文件不被任何行引用
+                }
+            });
+        } catch (IOException | RuntimeException ignored) {
+            // 目录不存在或不可读：没有可清的
+        }
+    }
+
+    /** 跨安装同文判定的最短长度：太短的话（「打不开」「崩了」）不同用户真会撞上。 */
+    static final int REPEATED_TEXT_MIN_CHARS = 24;
+    /** 已有这么多个别的（非 dev）安装交过一字不差的同一段话，再来的才打噪声标签：前几份照常进分诊，人一定看得到。 */
+    static final int REPEATED_TEXT_OTHER_INSTALLS = 2;
+
+    /**
+     * 源码 dev 构建（版本号就是字面量 {@code dev}）：开发/自动化环境，不是装了正式版的用户。
+     * 桌面端上传前据此不发；云端收到老 dev 构建的也据此不进分诊队列。
+     */
+    public static boolean isDevBuild(String appVersion) {
+        return appVersion != null && "dev".equalsIgnoreCase(appVersion.trim());
+    }
+
+    /**
+     * 收件时先放一边（{@link UserFeedback#STATUS_HELD}）的原因（dev-board#2587），null 表示正常进分诊队列。
+     * 只是疑似、不是结论：行、clientRef、版本、页面、现场全部照存，控制台可见可放回，回执对上传方报 NEW。
+     * <ul>
+     *   <li>AI 内容举报永远不扣——它必须走人工路线（OptimizerAgentService 的无条件人工分支）；</li>
+     *   <li>同一安装 24 小时内同一段话、而前一条还在待分诊：{@code duplicate-of-<id>}（前一条人会看到）；</li>
+     *   <li>无附件、足够长、且 7 天内已有至少 {@value #REPEATED_TEXT_OTHER_INSTALLS} 个别的正式版安装交过
+     *       一字不差的同一段话：每轮换新 installId 的脚本灌库特征。dev 行不算进历史，前几份照常进队列。</li>
+     * </ul>
+     */
+    private String holdReason(String installId, String text, String contextJson, boolean noFiles, LocalDateTime now) {
+        if (isAiContentReportContext(contextJson)) return null;
+        if (!noFiles || text.isEmpty()) return null;
+        var pendingTwin = feedbackRepository.findFirstByInstallIdAndTextAndStatusAndCreatedAtAfterOrderByIdAsc(
+                installId, text, UserFeedback.STATUS_NEW, now.minusDays(1));
+        if (pendingTwin != null && pendingTwin.isPresent()) return "duplicate-of-" + pendingTwin.get().getId();
+        if (text.length() >= REPEATED_TEXT_MIN_CHARS
+                && feedbackRepository.countOtherReleaseInstallsWithText(text, installId, now.minusDays(7))
+                >= REPEATED_TEXT_OTHER_INSTALLS) {
+            return "repeated-text-across-installs";
+        }
+        return null;
+    }
+
+    /** 与 OptimizerAgentService 同一判据：contextJson.client.type = ai-content-report。 */
+    private boolean isAiContentReportContext(String contextJson) {
+        if (contextJson == null || contextJson.isBlank()) return false;
+        try {
+            return "ai-content-report".equals(new ObjectMapper().readTree(contextJson)
+                    .path("client").path("type").asText());
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     public void markUploaded(UserFeedback fb) {
