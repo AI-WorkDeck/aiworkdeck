@@ -14,8 +14,8 @@ below (`brand-desktop.yml`, `build-app.sh`) comes with PR #2518.
 
 ## Make your own brand
 
-1. Copy `brand/fixtures/acme/` to a folder in your own repo, outside this one. Change every value. A value you do not
-   know yet may be `"TODO ..."`.
+1. `node brand/tools/new-brand.mjs /path/to/your-brand --id ... --domain ...` makes the folder and two key pairs. What it
+   cannot know is a `"TODO ..."` value. The private keys go to `/path/to/your-brand-private`.
 2. Check it: `node brand/tools/validate.mjs --draft /path/to/your-brand`. It lists the open items.
 3. Build with `AWD_BRAND_DIR=/path/to/your-brand` (absolute path) in every build step. For a development build with
    open items, also set `AWD_BRAND_DRAFT=1`; they show as `TODO`.
@@ -105,7 +105,8 @@ On your own computer: `AWD_BRAND_DIR=/path/to/my-brand desktop/scripts/build-app
 | `brand.json` | names, company, sites and hosts, update feed, keys, IDs, messages, switches; every key is described in `schema/brand-schema.json` |
 | `palette.json` | colours for light and dark, and the phone colour groups. `web` holds other values for the website; leave it out and the website uses the main colours |
 | `theme.json` | fonts, corner radius, shadows, gradients |
-| `copy.json` | tagline, lead and other short lines |
+| `copy.json` | edition, tagline, lead and other short lines |
+| `pricing.json` | what you sell, optional; see [Prices](#prices) |
 | `logo/`, `art/`, `fonts/` | pictures and font files named in the JSON files |
 | `keys/*.pub.pem` | public keys, one Ed25519 key per file |
 | `legal/<site>/<lang>/` | `terms.md`, `privacy.md`, `mobile-privacy.md`, `marketplace-terms.md`. A brand must bring the first two for each of its sites (`cn`: `zh-CN`, `intl`: `en-US`) |
@@ -124,12 +125,58 @@ nothing is derived from another address. Without `registry` there is no marketpl
 | `logo.mark` | square SVG, or square PNG of at least 1024 px, transparent; `validate` refuses other shapes. (Our own mark, 778x688, is older than the rule and the one exception.) | favicon, in-app mark, tray |
 | `logo.markMono` | the same in one colour | tray, Android themed icon |
 | `logo.lockup` | mark and name side by side, transparent | sign-in, website header, emails |
+| `logo.lockupOnDark` | the same for dark backgrounds, optional | the same places in dark mode |
+| `logo.locales.<language>.lockup`, `.lockupOnDark` | optional: another picture for one language, for example `en-US`, when the name in it is different | the same places in that language |
 | `appIcon.desktop`, `appIcon.mobile` | 1024x1024 PNG (mobile: no transparency) | installers, iOS, stores |
 | `appIcon.androidForeground`, `.androidMonochrome` | 432x432 PNG, drawing inside the middle 66% | Android launcher |
 | `appIcon.office` | square PNG, readable at 16 px | Office and WPS ribbon |
 | `art.dmgBackground` | 660x420 PNG, and `@2x` next to it | macOS installer window |
 | `art.installerSidebar`, `.installerHeader` | 164x314 and 150x57 BMP | Windows installer |
 | `art.og` | 1200x630 PNG | share picture of the website |
+
+### Switches worth a look
+
+| Key in `brand.json` | Set it to `true` when |
+|---|---|
+| `features.darkMode` | you offer a dark theme; `palette.json` then needs `roles.dark`. `new-brand.mjs` has already written one, so the switch is enough |
+| `sites.<id>.legal.crossBorderConsent` | an AI model you use runs outside the country of your users. The app then asks for their consent |
+| `features.community`, `.chatRoom`, `.quiz`, `.membershipTiers` | you want our forum, chat room, fun quiz or member levels on your website. Absent = off |
+
+### Prices
+
+Without `pricing.json` your product sells nothing: no price, plan, top-up or paid marketplace item is shown anywhere. What
+AI use costs your users is then only a setting of your own server. To sell something, write the file:
+
+```json
+{
+  "cn": {
+    "pro": { "name": { "zh": "专业会员", "en": "Pro" }, "monthly": 9900, "intro": 1900, "credits": { "monthly": 50000, "weekly": 15000 } },
+    "topUp": { "amounts": [5000, 10000] },
+    "marketplace": { "authorPercent": 70, "paidSubmissions": true }
+  }
+}
+```
+
+- One entry per site. `cn` counts in fen, `intl` in US cents: `9900` is ¥99.00 or $99.00. `validate.mjs` prints every price in
+  words, so read its lines that begin with `sells`.
+- Every block is optional and counts by itself: `pro` (the plan, 30 days), `topUp`, `unlocks` (one-time purchases) and
+  `marketplace`. What is absent is not sold on that site.
+- `unlocks` lifts the free limits of the clipboard and the file stage. When you sell no unlock, that limit does not apply.
+  Limits that protect your server (storage, file size, how long files are kept) are settings of the server and stay.
+- `intro` is the price for each of the first three months. `credits` is the AI use included, in the same unit.
+- `products` in `pro` and `topUp` holds the product ids you made in the app shops. Without them the phone apps sell nothing.
+
+### Copyright and the original project
+
+The copyright line of your brand is `© <year> <your company>`, without "contributors" and without a trademark claim. The
+licence and notice pages also show `resolveBrand().upstreamNotice`, the line about the original project, word for word in
+every language. `check-output.mjs` accepts that line and nothing else of ours. The default brand keeps its own texts.
+
+### What a brand folder cannot change
+
+- **Some colours of the document editor.** The row and column headings in Excel files keep the green and grey of the
+  default brand; in dark mode the ruler and the scroll bars of the editor keep its greys too. The editor engine draws
+  them and has these colours built in. To change them you must build an engine of your own, see `desktop/lowa-build`.
 
 ## Tokens in texts
 
@@ -138,6 +185,7 @@ Source texts name the brand with tokens, replaced once when a language is loaded
 | Token | Value |
 |---|---|
 | `[[brand]]`, `[[brand.short]]` | product name in the language |
+| `[[brand.edition]]` | edition of `copy.json`, for example "Community Edition" in our own product. Never write an edition into a text |
 | `[[brand.tagline]]` | tagline of `copy.json`: `zh` in zh-CN, `zh-Hant` in zh-TW (or `zh` when there is none), `en` otherwise |
 | `[[brand:<form>]]` | name in a changed form, for languages that need one (`forms.json`): Turkish and Korean endings, and `comp` for German compounds (`[[brand:comp]]-Konto` gives `AI-WorkDeck-Konto`) |
 | `[[company]]`, `[[company.short]]` | company name, Chinese in zh-CN and zh-TW, English otherwise |
@@ -217,7 +265,8 @@ node brand/tools/check-output.mjs --brand /path/to/your-brand release/mac-arm64 
 ```
 
 - It searches UTF-8 and UTF-16 text, file names, and archives inside archives (zip, jar, apk, ipa, docx, asar, tar, gzip,
-  brotli, PDF). A container it cannot open (7z, dmg, NSIS installer, xz) fails: unpack it and check the unpacked folder.
+  brotli, PDF). Windows installers, 7z, dmg, xz and the like it unpacks with 7-Zip, also one inside the other. Install it first
+  (macOS: `brew install sevenzip`, Ubuntu: `sudo apt install 7zip`, Windows: 7-zip.org). A container that stays closed fails.
 - It finds a logo as a file, embedded in an icon file and as base64. Give folders with icons generated from the default
   art with `--extra-art`; the finished icons of our own releases are known already (`allow/default-art.json`, kept with
   `tools/default-art.mjs`).
@@ -239,18 +288,19 @@ nothing else. **Names, arguments and fields are only ever added.**
 import { loadBrand, resolveBrand, resolveTokens } from '../brand/tools/lib/brand.mjs'
 
 const loaded = loadBrand()              // AWD_BRAND_DIR or the default brand; throws on TODO unless AWD_BRAND_DRAFT=1
-loaded.brand.ids.desktop.appId          // brand.json, palette.json, theme.json and copy.json as they are
+loaded.brand.ids.desktop.appId          // brand.json, palette.json, theme.json, copy.json and pricing.json as they are
 const brand = resolveBrand(loaded)      // one JSON object to ship inside a build
 resolveTokens('About [[brand]]', brand.tokens.cn['en-US'])
 ```
 
 | Export | Result |
 |---|---|
-| `loadBrand({ dir, env, draft })` | `{ dir, id, isDefault, draft, brand, palette, theme, copy }` |
-| `resolveBrand(loaded)` | `brand.json` plus `isDefault`, `draft`, `copy`, `theme`, `keys` (`update` and `trial`: PEM or null; `registry` and `pack`: list of PEM) and `tokens[site][locale]` |
+| `loadBrand({ dir, env, draft })` | `{ dir, id, isDefault, draft, brand, palette, theme, copy, pricing }`; `pricing` is null without `pricing.json` |
+| `resolveBrand(loaded)` | `brand.json` plus `isDefault`, `draft`, `copy`, `theme`, `pricing` (or null), `upstreamNotice`, `keys` (`update` and `trial`: PEM or null; `registry` and `pack`: list of PEM) and `tokens[site][locale]` |
 | `tokenValues(loaded, locale, site)` | the token table of one language; accepts the locale codes of all three repos |
 | `resolveTokens(text, table)`, `resolveDeep(value, table)` | text or nested texts with tokens replaced; an unknown form throws |
 | `assetPath(loaded, 'logo.mark')` | absolute path, or null when the brand has none |
+| `lockupPath(loaded, 'en-US', { onDark })` | absolute path of the lockup for a language |
 | `publicKeys(loaded, 'update' \| 'registry' \| 'pack' \| 'trial')` | PEM text |
 | `enabledSites(loaded)`, `canonicalLocale(code)`, `brandDir(env)` | small helpers |
 

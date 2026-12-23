@@ -35,10 +35,13 @@ export function literals(source) {
   return Array.from(source.matchAll(re), (m) => m.slice(1).find((x) => x !== undefined)).filter(Boolean)
 }
 
+// Texts, regular expressions and comments, in the order in which they start. A quote inside a regular expression starts no text.
+const PIECES = /"""[\s\S]*?"""|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\[\s\S])*`|\/\/[^\n]*|\/\*[\s\S]*?\*\/|(?<=(?:^|[(,=:;!&|?{}[\n]|\breturn|=>)[ \t]*)\/(?:[^/\\\n[]|\\.|\[(?:[^\]\\\n]|\\.)*\])+\/[a-z]*/g
+
 /** Does the code of a file match? Comments are left out: they prove nothing. */
 export function codeMatches(file, ...patterns) {
   if (!fs.existsSync(file)) return false
-  const code = fs.readFileSync(file, 'utf8').replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\[\s\S])*`|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (m) => (/^\/[/*]/.test(m) ? ' ' : m))
+  const code = fs.readFileSync(file, 'utf8').replace(PIECES, (m) => (/^\/[/*]/.test(m) ? ' ' : m))
   return patterns.every((p) => p.test(code))
 }
 
