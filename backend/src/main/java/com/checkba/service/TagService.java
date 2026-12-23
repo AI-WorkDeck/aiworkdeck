@@ -73,18 +73,19 @@ public class TagService {
         return tagRepository.save(tag);
     }
 
-    private TransactionTemplate ownTransaction;
+    private TransactionTemplate transactions;
 
     @Autowired(required = false)
     void setTransactionManager(PlatformTransactionManager manager) {
-        TransactionTemplate template = new TransactionTemplate(manager);
-        template.setPropagationBehavior(TransactionTemplate.PROPAGATION_REQUIRES_NEW);
-        this.ownTransaction = template;
+        this.transactions = new TransactionTemplate(manager);
     }
 
-    /** Several files are tagged at once, often with the same new tag; a lost race must not break the caller's transaction. */
+    /**
+     * Several files are tagged at once, often with the same new tag. Inside a caller's transaction this joins it, so the
+     * tag is rolled back with it; the caller then repeats its own step ({@link FirstCreate}).
+     */
     private Tag firstCreate(Supplier<Tag> work) {
-        return ownTransaction == null ? work.get() : FirstCreate.run(ownTransaction, work);
+        return transactions == null ? work.get() : FirstCreate.run(transactions, work);
     }
 
     /**

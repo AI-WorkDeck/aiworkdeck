@@ -2311,6 +2311,6 @@ mvn -B -o test -Dtest='Assignment*Test,OrchestratorAssignmentRunnerTest,Destruct
 ## 「没有就建」的并发首建（dev-board#2651）
 
 两个请求都查不到、都插入时，后一个撞唯一约束。**在同一事务里 catch 再重读没有用**：事务已经坏了，提交时照样失败。
-用 `service/FirstCreate.run(transactions, work)` 把整段放进新事务重跑，第二遍就能查到。已在外层事务里时它不重跑（只有外层能重来），
-要独立于外层就给它 `REQUIRES_NEW` 的模板（见 `TagService`）。已用：个人与项目记忆空间及索引、标签、系统设置。
+用 `service/FirstCreate.run(transactions, work)` 把整段放进新事务重跑，第二遍就能查到。已在外层事务里时它加入外层、不重跑（只有外层能重来）；
+不要改成 `REQUIRES_NEW` 绕开：外层占着一条连接再要一条，连接池会被占满，外层回滚时记录也留了下来。已用：个人与项目记忆空间及索引、标签、系统设置。
 回归：`FirstCreateConcurrencyTest`（6 个线程同时起步）。

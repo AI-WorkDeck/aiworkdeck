@@ -103,15 +103,26 @@ class FirstCreateConcurrencyTest {
     }
 
     @Test
-    @DisplayName("Several files get the same new tag at once, each inside its own larger transaction")
+    @DisplayName("Several files get the same new tag at once")
     void sameNewTagTogether() throws Exception {
         for (int round = 0; round < ROUNDS; round++) {
             String name = "并发标签" + round;
-            List<Long> ids = together(() -> new TransactionTemplate(transactionManager)
-                    .execute(status -> tags.getOrCreateSystemTag(77L, name, "#3C5A73").getId()));
+            List<Long> ids = together(() -> tags.getOrCreateSystemTag(77L, name, "#3C5A73").getId());
             assertEquals(1, ids.stream().distinct().count());
             assertTrue(tagRows.findByProjectIdAndName(77L, name).isPresent());
         }
+    }
+
+    @Test
+    @DisplayName("Inside a larger transaction a tag belongs to it: visible there, and gone when it is rolled back")
+    void tagJoinsTheCallersTransaction() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            Long own = tags.createTag(78L, "外层", null, null, "NORMAL").getId();
+            assertEquals(own, tags.getOrCreateTag(78L, "外层", "NORMAL", null).getId());
+            tags.getOrCreateSystemTag(78L, "随外层", "#3C5A73");
+            status.setRollbackOnly();
+        });
+        assertTrue(tagRows.findByProjectIdAndName(78L, "随外层").isEmpty());
     }
 
     @Test

@@ -4,6 +4,7 @@
 package com.checkba.service;
 
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.transaction.UnexpectedRollbackException;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -26,12 +27,12 @@ public final class FirstCreate {
 
     /** Joins a running transaction without retrying: only its owner can start it again. */
     public static <T> T run(TransactionTemplate transactions, Supplier<T> work) {
-        boolean joins = TransactionSynchronizationManager.isActualTransactionActive()
-                && transactions.getPropagationBehavior() != TransactionTemplate.PROPAGATION_REQUIRES_NEW;
+        boolean joins = TransactionSynchronizationManager.isActualTransactionActive();
         for (int attempt = 1; ; attempt++) {
             try {
                 return transactions.execute(status -> work.get());
-            } catch (DataIntegrityViolationException | UnexpectedRollbackException e) {
+            } catch (DataIntegrityViolationException | UnexpectedRollbackException | PessimisticLockingFailureException e) {
+                // The last one: the database can also end such a race by breaking a deadlock
                 if (joins || attempt >= ATTEMPTS) throw e;
             }
         }
