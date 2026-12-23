@@ -49,7 +49,7 @@ const IN_FLIGHT = new Set(['downloading', 'verifying', 'installing'])
 
 // 前端自己判出来的失败没有后端文案，给一句默认话；有 deps.t 时按界面语言取 locale
 const FALLBACK_ERROR = {
-  stalled: '长时间没有进展，已停止等待。请重试；仍失败可查看 ~/.aiworkdeck/logs 下的后端日志。',
+  stalled: '长时间没有进展，已停止等待。请重试；仍失败可查看后端日志。',
   backendRestarted: '后台服务已重启，下载被中断，请重试。',
 }
 const ERROR_LOCALE_KEY = { stalled: 'errorStalled', backendRestarted: 'errorBackendRestarted' }

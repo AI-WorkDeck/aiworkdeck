@@ -302,7 +302,7 @@
     finally { if (token === generation) { saving = false; controls(); } }
   }
   async function checkAccount() {
-    if (!context.projectId) { $('account-status').textContent = '请先打开项目'; $('connection').hidden = false; $('connection-message').textContent = '请先在 AI WorkDeck 打开项目，再连接包晴天。'; controls(); return; }
+    if (!context.projectId) { $('account-status').textContent = '请先打开项目'; $('connection').hidden = false; $('connection-message').textContent = brandText(OPEN_PROJECT_FIRST); controls(); return; }
     const token = generation, request = ++statusRequest;
     $('account-status').textContent = '正在检查连接…';
     try {
@@ -486,7 +486,6 @@
     '取消': 'Cancel',
     '确认': 'Confirm',
     '请先打开项目': 'Open a Project First',
-    '请先在 AI WorkDeck 打开项目，再连接包晴天。': 'Please open a project in AI WorkDeck first before connecting to Baoqingtian.',
     '正在检查连接…': 'Checking connection…',
     '包晴天账号已连接': 'Baoqingtian Connected',
     '尚未连接包晴天': 'Not Connected to Baoqingtian',
@@ -503,9 +502,12 @@
     '还没有笔记。可以从一篇草稿开始。': 'No notes yet. Start with a draft.'
   };
   let enObserverReady = false;
+  const OPEN_PROJECT_FIRST = '请先在 [[brand]] 打开项目，再连接包晴天。';
+  const brandText = (s) => (window.awd?.brandText || String)(s);
   function trEn(s) {
     if (!s || typeof s !== 'string') return s;
     const trimmed = s.trim();
+    if (trimmed === brandText(OPEN_PROJECT_FIRST)) return brandText('Please open a project in [[brand]] first before connecting to Baoqingtian.');
     if (!trimmed) return s;
     if (EN_EXACT[trimmed]) return s.replace(trimmed, EN_EXACT[trimmed]);
     if (/^第 (\d+) 页$/.test(trimmed)) return trimmed.replace(/^第 (\d+) 页$/, 'Page $1');

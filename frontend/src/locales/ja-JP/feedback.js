@@ -22,7 +22,7 @@ export default {
   "audioHint": "文字起こしサービスが未設定の場合でも、録音データは破棄されずメンテナーが確認できるようそのまま保持されます。",
   "contextToggleExpand": "このフィードバックと一緒に送信されるコンテキスト情報を表示 ({summary})",
   "contextToggleCollapse": "このフィードバックと一緒に送信されるコンテキスト情報を隠す ({summary})",
-  "submitHint": "送信内容は AI WorkDeck メンテナーへ届き、ローカルの控えも「設定 → ユーザーフィードバック」から確認できます。",
+  "submitHint": "送信内容は [[brand]] メンテナーへ届き、ローカルの控えも「設定 → ユーザーフィードバック」から確認できます。",
   "viewProgress": "対応状況を見る",
   "retry": "再試行",
   "loading": "読み込み中…",

@@ -106,7 +106,7 @@ li.attention::marker { color: var(--awd-danger, #B5483C); }
 .flags li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; line-height: 1.45; }
 .flags .opts { color: var(--awd-text-2, #465250); font-size: 12px; }
 
-/* AI WorkDeck's own records of an accepted matter; conflict levels. */
+/* The app's own records of an accepted matter; conflict levels. */
 .steps { padding-inline-start: 18px; display: grid; gap: 10px; }
 .awd-badge.risk.green { background: #e7f2ea; color: #2f6b3f; }
 .awd-badge.risk.yellow { background: #fbf1d9; color: #7a5a12; }

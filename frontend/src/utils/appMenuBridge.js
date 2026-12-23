@@ -15,6 +15,7 @@
 //
 // 设计见 docs/superpowers/specs/2026-08-16-desktop-chrome-and-command-menu.md。
 
+import { DOWNLOAD_PAGE } from '@/config/brand.js'
 import { host, isDesktopHost } from '@/services/host.js'
 import { COMMAND_BY_ID, COMMANDS, buildMenuPayload, isEnabled, labelOf } from '@/config/commands/index.js'
 import { getAppLanguage, getAppLanguagePreference, setAppLanguage, APP_LANGUAGE_EVENT } from '@/utils/appLanguage.js'
@@ -181,7 +182,7 @@ async function runAppCommand(verb, arg) {
           cancelText: t('common.close'),
           success: (res) => {
             if (res && res.confirm && host.shell && host.shell.openExternal) {
-              host.shell.openExternal(r.majorAvailable.page || 'https://www.aiworkdeck.com')
+              host.shell.openExternal(r.majorAvailable.page || DOWNLOAD_PAGE)
             }
           },
         })

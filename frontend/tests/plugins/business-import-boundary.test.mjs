@@ -10,9 +10,15 @@ import { posix, win32 } from 'node:path'
 const source = readFileSync(new URL('../../vite.business-plugins.config.js', import.meta.url), 'utf8')
   .replace(/^import .*\n/gm, '').replace('export default defineConfig(', 'return defineConfig(')
 function transform(platform, root, plugin) {
-  const config = new Function('__dirname', 'resolve', 'process', 'defineConfig', 'uni', source)(
-    root, platform.resolve, { env: { AWD_BUSINESS_PLUGIN: plugin } }, value => value, () => ({}))
-  return config.plugins.find(item => item.name === 'business-plugin-import-boundary').transform
+  const config = new Function('__dirname', 'resolve', 'dirname', 'relative', 'process', 'defineConfig', 'uni', source)(
+    root, platform.resolve, platform.dirname, platform.relative, { env: { AWD_BUSINESS_PLUGIN: plugin } }, value => value, () => ({}))
+  const { transform: rewrite } = config.plugins.find(item => item.name === 'business-plugin-import-boundary')
+  // The rewrite writes relative paths, so a bundle does not depend on the checkout; the tests compare the full path.
+  return (code, from) => {
+    const out = rewrite(code, from)
+    assert.ok(out === undefined || !out.includes(root.replace(/\\/g, '/')), 'no absolute path in the source')
+    return out?.replace(/(['"])(\.\.?\/[^'"]+)\1/g, (_, quote, path) => quote + platform.resolve(platform.dirname(from), path).replace(/\\/g, '/') + quote)
+  }
 }
 const plugins = ['search', 'voice', 'desensitize', 'litigation-visual', 'calendar', 'favorites', 'clipboard', 'insight']
 for (const [label, platform, root] of [['Windows', win32, 'D:\\a\\AI WorkDeck\\frontend'], ['POSIX', posix, '/build/AI WorkDeck/frontend']]) {

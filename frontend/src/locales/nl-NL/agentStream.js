@@ -14,8 +14,8 @@ export default {
   "stoppedWithError": "Generatiefout, onderbroken",
   "stopAlreadyFinished": "Deze uitvoering was al voltooid; er viel niets te stoppen",
   "alreadyStreamingToast": "AI is nog bezig. Wacht tot het klaar is of klik op Stoppen.",
-  "regionBlockedNotice": "> **Dit model is niet beschikbaar in uw huidige netwerkregio**: in het buitenland gehoste modellen worden door hun aanbieders geblokkeerd bij toegang vanaf een netwerk op het Chinese vasteland. Schakel in Instellingen over naar het AI WorkDeck Cloud-kanaal of kies een model dat in beide regio’s beschikbaar is en verzend opnieuw.",
-  "quotaExhaustedNotice": "> **Tegoed voor AI-service is opgebruikt**: het saldo of quotum voor het huidige kanaal is verbruikt. Gebruikt u uw eigen sleutel, waardeer dan op bij uw aanbieder (zoals OpenRouter); gebruikt u het AI WorkDeck Cloud-kanaal, controleer dan uw tegoedtoewijzing op de accountpagina.",
+  "regionBlockedNotice": "> **Dit model is niet beschikbaar in uw huidige netwerkregio**: in het buitenland gehoste modellen worden door hun aanbieders geblokkeerd bij toegang vanaf een netwerk op het Chinese vasteland. Schakel in Instellingen over naar het [[brand]] Cloud-kanaal of kies een model dat in beide regio’s beschikbaar is en verzend opnieuw.",
+  "quotaExhaustedNotice": "> **Tegoed voor AI-service is opgebruikt**: het saldo of quotum voor het huidige kanaal is verbruikt. Gebruikt u uw eigen sleutel, waardeer dan op bij uw aanbieder (zoals OpenRouter); gebruikt u het [[brand]] Cloud-kanaal, controleer dan uw tegoedtoewijzing op de accountpagina.",
   "contextOverflowNotice": "> **Het gesprek overschrijdt het contextvenster van het model**: automatische compressie is geprobeerd, maar het past nog steeds niet. Start een nieuw gesprek of voeg minder of kortere bestanden toe.",
   "networkUnreachableNotice": "> **Netwerkverbinding mislukt**: deze machine kon de AI-service niet bereiken (het netwerk is mogelijk verbroken of er is een probleem met de netwerkinstellingen). Controleer uw verbinding en verzend het bericht opnieuw.",
   "dataPolicyUnavailableNotice": "> **Het model is tijdelijk niet beschikbaar.** Probeer het zo meteen opnieuw of kies een ander model.",
@@ -63,6 +63,6 @@ export default {
   "bqtInsufficientPoints": "Niet genoeg Baoqingtian-punten. Laad punten op in de Baoqingtian-app en probeer het opnieuw.",
   "bqtOutstandingDebt": "Een eerdere puntenafschrijving is mislukt. Laad punten op in de Baoqingtian-app en neem daarna contact op met de support.",
   "bqtUnavailable": "De Baoqingtian-service is tijdelijk niet beschikbaar. Probeer het later opnieuw.",
-  "bqtRechargeViaBqt": "Baoqingtian-leden laden op of verlengen in de Baoqingtian-app; AI WorkDeck accepteert geen betalingen voor dit account.",
+  "bqtRechargeViaBqt": "Baoqingtian-leden laden op of verlengen in de Baoqingtian-app; [[brand]] accepteert geen betalingen voor dit account.",
   "stopConfirmedWithEdits": "Gestopt. Er waren al {count} documentbewerkingen toegepast."
 }

@@ -272,7 +272,7 @@ export default {
 </script>
 
 <style lang="scss" scoped>
-/* Unified AI WorkDeck Palette */
+/* Shared palette */
 
 .favorites-panel {
   height: 100%;

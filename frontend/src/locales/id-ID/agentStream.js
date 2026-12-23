@@ -14,8 +14,8 @@ export default {
   "stoppedWithError": "Kesalahan pembuatan, terhenti",
   "stopAlreadyFinished": "Proses ini sudah selesai dengan sendirinya; tidak ada yang perlu dihentikan",
   "alreadyStreamingToast": "AI masih berjalan. Tunggu hingga selesai atau klik Hentikan.",
-  "regionBlockedNotice": "> **Model ini tidak tersedia di wilayah jaringan Anda saat ini**: model yang dihosting di luar negeri diblokir oleh penyedianya saat diakses dari jaringan Tiongkok Daratan. Beralihlah ke kanal AI WorkDeck Cloud di Pengaturan, atau pilih model yang ditandai tersedia di kedua wilayah lalu kirim ulang.",
-  "quotaExhaustedNotice": "> **Kredit layanan AI habis**: saldo atau kuota untuk kanal saat ini telah habis. Jika menggunakan kunci sendiri, isi ulang di penyedia Anda (seperti OpenRouter); jika menggunakan kanal AI WorkDeck Cloud, periksa alokasi kredit di halaman akun.",
+  "regionBlockedNotice": "> **Model ini tidak tersedia di wilayah jaringan Anda saat ini**: model yang dihosting di luar negeri diblokir oleh penyedianya saat diakses dari jaringan Tiongkok Daratan. Beralihlah ke kanal [[brand]] Cloud di Pengaturan, atau pilih model yang ditandai tersedia di kedua wilayah lalu kirim ulang.",
+  "quotaExhaustedNotice": "> **Kredit layanan AI habis**: saldo atau kuota untuk kanal saat ini telah habis. Jika menggunakan kunci sendiri, isi ulang di penyedia Anda (seperti OpenRouter); jika menggunakan kanal [[brand]] Cloud, periksa alokasi kredit di halaman akun.",
   "contextOverflowNotice": "> **Percakapan melebihi jendela konteks model**: kompresi otomatis telah dicoba tetapi masih tidak muat. Mulailah percakapan baru, atau lampirkan lebih sedikit atau file yang lebih pendek.",
   "networkUnreachableNotice": "> **Koneksi jaringan gagal**: perangkat ini tidak dapat menjangkau layanan AI (jaringan mungkin terputus atau ada masalah pada pengaturan jaringan). Periksa koneksi Anda dan kirim ulang pesan.",
   "dataPolicyUnavailableNotice": "> **Model untuk sementara tidak tersedia.** Coba lagi sebentar lagi, atau pilih model lain.",
@@ -63,6 +63,6 @@ export default {
   "bqtInsufficientPoints": "Poin Baoqingtian tidak cukup. Isi ulang poin di aplikasi Baoqingtian lalu coba lagi.",
   "bqtOutstandingDebt": "Pemotongan poin sebelumnya gagal. Isi ulang poin di aplikasi Baoqingtian lalu hubungi dukungan.",
   "bqtUnavailable": "Layanan Baoqingtian sementara tidak tersedia. Silakan coba lagi nanti.",
-  "bqtRechargeViaBqt": "Anggota Baoqingtian mengisi ulang atau memperpanjang di aplikasi Baoqingtian; AI WorkDeck tidak menerima pembayaran untuk akun ini.",
+  "bqtRechargeViaBqt": "Anggota Baoqingtian mengisi ulang atau memperpanjang di aplikasi Baoqingtian; [[brand]] tidak menerima pembayaran untuk akun ini.",
   "stopConfirmedWithEdits": "Dihentikan. {count} suntingan dokumen sudah diterapkan."
 }

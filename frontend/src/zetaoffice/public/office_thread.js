@@ -1,8 +1,8 @@
-/* SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 (BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED) and AI WorkDeck contributors
+/* SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
  * SPDX-FileCopyrightText: allotropia software GmbH (portions derived from zetajs examples, MIT)
  * SPDX-License-Identifier: AGPL-3.0-or-later AND MIT
  *
- * 本文件主体是 AI WorkDeck 自研的 office 线程 UNO 原语实现，以 AGPL-3.0-or-later 发布。
+ * 本文件主体是本项目自研的 office 线程 UNO 原语实现，以 AGPL-3.0-or-later 发布。
  * 早期骨架（worker 装载、消息分发、少量示例式片段）源自 allotropia/zetajs 的 MIT 示例
  * （simple-examples + web-office），该部分继续以 MIT 提供。仓库根 LICENSE 是 AGPL-3.0，
  * 见同目录 UPSTREAM.md 对上游 zeta.js 的溯源说明。
@@ -56,7 +56,7 @@ function readConfigLocale() {
 // 统一署名 AI_AUTHOR，用户本人的操作（IME 输入、快捷键）署用户名——同一引擎里
 // 两种来源的修订在修订面板中可区分（用户需求）。execCommand 按 __agent 标记
 // 在每条命令前切换；setRedlineAuthor 有同值短路，切换才真正写配置。
-const AI_AUTHOR = 'AI WorkDeck';
+const AI_AUTHOR = self.__awdAiAuthor || 'AI';  // 产品的署名，zetaOfficeBoot 在引擎启动时写入
 // 外部 Agent 提案（本机 MCP propose_revision）接受时，宿主用 __agentAuthor 署客户端名（"Claude Code · MCP"）。
 function agentAuthor(p) {
   const a = p && typeof p.__agentAuthor === 'string' ? p.__agentAuthor.trim() : '';
@@ -6455,7 +6455,7 @@ function withInlineMarkupForExport(fn) {
 }
 // 批注插入不该被记成修订：RecordChanges 开着时 .uno:InsertAnnotation 会额外记一条
 // 空文本的插入修订（说明字段「已添加批注」），导出 docx 后成了包着批注标记的
-// <w:ins>——Word 里就是那条作者 AI WorkDeck、正文为空的幽灵气泡（dev-board#367
+// <w:ins>——Word 里就是那条作者 AI、正文为空的幽灵气泡（dev-board#367
 // 第 6 项），审阅面板也会多一张「插入（空）」卡。派发期间关掉修订记录，完了恢复；
 // 批注本身（区间标记、作者、内容）不受影响，真机探针 Q5 实证。
 function withRecordChangesOff(fn) {
@@ -7982,7 +7982,7 @@ const HIDDEN_FONT_NAME = /^AWD .+ Metric$/;
 // 引擎照样留着它的高度，露出视图窗口自己的底色）、左上角全选格、滚动条交角与分割柄
 // （PPT 只有交角，Word 没有）。这些都是真子窗口，窗口的 StyleSettings 运行时可写，所以
 // 不用引擎补丁。只改屏幕，不碰文档；浅色从未改过时什么都不做。
-// 色值 = roles.dark 的 bg / border（design/tokens/awd-palette.json），改配色时一起改。
+// 色值 = roles.dark 的 bg / border（brand/aiworkdeck/palette.json），改配色时一起改。
 let appThemeMode = 'light', viewFrameDefaults = null;
 const VIEW_FRAME_DARK = { FaceColor: 0x151A19, DialogColor: 0x151A19, LightColor: 0x36403D, ShadowColor: 0x36403D, DarkShadowColor: 0x36403D };
 function paintViewFrame() {
@@ -9129,7 +9129,7 @@ const EXEC = {
   // patch_dark_page_text）只在屏幕上改画白色；PPT 幻灯片有自己的背景，不受影响。
   // 只改屏幕绘制，文档内容、打印与 PDF 导出仍是原色。纸面色 = roles.dark.surface。
   // 配置项运行时可写（与 setRedlineAuthor 同一机制）；色值与 --awd-canvas 令牌同源
-  // （light #DEE6E1 / dark #101413，见 design/tokens/awd-palette.json 的
+  // （light #DEE6E1 / dark #101413，见 brand/aiworkdeck/palette.json 的
   // roles.light.canvas / roles.dark.canvas，editor.html 头部那份令牌表同值），
   // 两边不一致会在 iframe 底与画布之间露出一圈异色缝。本文件跑在 worker 里没有
   // DOM，读不到 CSS 自定义属性，所以只能是数字字面量——改配色时跟着色源一起改。
@@ -9923,7 +9923,7 @@ const EXEC = {
   // document. Two independent load strategies (MEMFS file, then private:stream)
   // so a single UNO-API quirk on a device can't blank the user's content.
   load_document(p) {
-    // 宿主随文档带来当前登录用户名：用户本人编辑的修订署名（AI 的署 AI WorkDeck）
+    // 宿主随文档带来当前登录用户名：用户本人编辑的修订署名（AI 的署 AI_AUTHOR）
     if (p && p.authorName != null) humanAuthor = String(p.authorName);
     // 修订默认开（AI_EDITOR_PRIMITIVES §2 原则 4），例外只有一种：宿主判定这是用户自己从空白新建的稿
     // （recordChanges:false，dev-board#1910）——作者本人起草不记修订。AI 写入不靠这个默认，
@@ -11987,7 +11987,7 @@ const EXEC = {
   },
   // 用户在工具栏上给**当前选区**加批注。与 add_comment 的差别有两处，所以不能
   // 复用：① 没有 anchorId（用户是选中文字直接点按钮，不走 find_text_locations）；
-  // ② 署名必须是用户本人，不是 AI WorkDeck。派发路线仍是已验证的
+  // ② 署名必须是用户本人，不是 AI_AUTHOR。派发路线仍是已验证的
   // `.uno:InsertAnnotation`——API 路线（addAnnotation）会抛虚假异常且只批注锚点。
   add_comment_at_selection(p) {
     if (!isWriterDoc()) return tableFail(NOT_TEXT_DOC_MSG);
@@ -12752,7 +12752,7 @@ const EXEC = {
   },
   // [diagnostic] 修订记录清单（类型/作者/文本片段）。后端 doc_debug_revisions
   // 一直派发 debug_revisions，worker 此前未实现（一律返回 not implemented）；
-  // 补上后同时作为修订署名（AI WorkDeck / 用户名）的验证探针。
+  // 补上后同时作为修订署名（AI_AUTHOR / 用户名）的验证探针。
   debug_revisions() {
     const out = [];
     try {
@@ -12878,7 +12878,7 @@ const EXEC = {
   // ==================== 三方合并（合并比对稿）====================
   // spec docs/superpowers/specs/2026-09-14-docx-three-way-merge-design.md §5.1。
   // 「整条链必须在一条 worker 命令里跑完」是硬约束：execCommand 每条命令开头都会
-  // 把修订署名重置回 humanAuthor / AI WorkDeck（见 setRedlineAuthor 的说明），
+  // 把修订署名重置回 humanAuthor / AI_AUTHOR（见 setRedlineAuthor 的说明），
   // 跨命令切作者必然失效——spike 第一轮两侧修订全签成「本地用户」就是这么来的。
   //
   // 链路：① 载入另一侧 → 以对方署名与共同的上一版比较 → 只为收集「只改了格式」
@@ -16260,7 +16260,7 @@ function matchCommentSnapshot(p) {
 }
 // reply_comment 的署名：审阅面板里用户亲手回复时带 asUser，署当前登录用户
 // （与 add_comment_at_selection 同源 humanAuthor）；AI 工具面（__agent）与不带
-// asUser 的调用一律署 AI WorkDeck——asUser 不许被 AI 下发的命令借去冒充用户。
+// asUser 的调用一律署 AI_AUTHOR——asUser 不许被 AI 下发的命令借去冒充用户。
 function replyCommentAuthor(p, human, aiAuthor) {
   if (p && p.asUser && !p.__agent) return String(human || '');
   return aiAuthor;
@@ -16368,7 +16368,7 @@ function execCommand(reqId, action, params) {
   try {
     const p = params || {};
     p.__reqId = reqId; // 分批命令发 progress / 查 cancel 用
-    // 修订署名切换：AI 命令（宿主打 __agent 标记）→ AI WorkDeck；其余（IME 输入
+    // 修订署名切换：AI 命令（宿主打 __agent 标记）→ AI_AUTHOR；其余（IME 输入
     // 等用户本人操作）→ 用户名。失败不阻断命令本身（降级为引擎默认作者）。
     const fn = EXEC[action];
     // AI 写入一律留痕（dev-board#1910）：不再依赖装载时全局开着的 RecordChanges——作者自己的空白稿、

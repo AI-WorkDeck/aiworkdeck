@@ -5,6 +5,18 @@ description: 侧边栏与工作台外壳领域。任务涉及左侧 rail/左栏�
 
 # 侧边栏与工作台外壳 领域地图
 
+
+## 品牌（dev-board#2620，规则见 `brand/README.md`）
+
+产品名、公司、网址、logo、配色、字体、圆角都来自 `brand/<品牌>/`，构建时由 `AWD_BRAND_DIR` 选品牌，默认 `brand/aiworkdeck/`。**前端源码里不许再写产品名、我们的域名或品牌色**，`brand/tools/check-source.mjs` 在 CI 里拦。
+
+- 文案：locale 文件里写 `[[brand]]`、`[[company]]`、`[[support.main]]`、`~/[[data.dir]]`；土耳其语、韩语、德语带词尾的写 `[[brand:acc]]` 等。`brand/tools/vite-plugin-brand.mjs` 在**构建时**换掉，运行时没有这一步。只要产品名时用 `$t('common.productName')`。
+- 代码：从 `src/config/brand.js` 取（源码地址、默认站点、AI 署名、是否有深色……）。它引 `#brand`：Vite 构建由插件给，Node 测试由 `scripts/brand-node.mjs` 给。用裸 Vite 起页面的测试要加 `brand()` 插件。可选项（例如 `source`）可能没有，没有就把整句或整个入口藏掉。
+- 图片：`/static/iconmark_v2.png`、`/static/logo_full_v2.png` 不在 `src/static/`，由 `vite.config.js` 里的 `brand({ assets })` 提供。
+- 配色、字体、圆角、附加阴影：改 `brand/aiworkdeck/palette.json` 或 `theme.json`，再跑 `node scripts/generate-tokens.mjs`。
+- 插件面板：随包的八个面板和手写面板都不带产品名，宿主在 `init` 的 `context.brand` 里给，面板用 SDK 的 `awd.brandText()`。改了面板用到的文案要 `npm run build:plugins`，产物与检出目录无关。
+- 改完看三个品牌：默认、`brand/fixtures/acme`、`brand/fixtures/onesite`（只有浅色、中英两种语言、单站点、没有源码地址）。
+
 ## 目录入口统一（dev-board#1582，2026-10-28）
 
 `projects` 不再占 rail 或左栏面板。顶部具名项目与无项目态共用完整目录切换器，支持搜索，按本机最近访问优先排列；不再只截取最近几项。欢迎页「更多」展开 `components/welcome/FolderCatalog.vue` 的完整本机目录列表，账户项目由 `components/project-list/AccountProjectCatalog.vue` 承载，保留协作入口和 CLIENT 权限边界。
@@ -879,7 +891,7 @@ dd-files 那个例外已取消，它 header 里的「＋」挪进了面板内部
 `MarketSidebarPanel`（维护者点过名的形态）：`--awd-panel-pad-x:10px` /
 `--awd-panel-sec-h:26px`（分组头行高）/ `--awd-panel-row-h:28px` /
 `--awd-panel-fs-sec:11px`(配 700 字重) / `--awd-panel-fs:12px` /
-`--awd-panel-border:#D2DDD7` / `--awd-panel-accent:#1E4D45` 等（值随 `design/tokens/awd-palette.json` 走）。
+`--awd-panel-border:#D2DDD7` / `--awd-panel-accent:#1E4D45` 等（值随 `brand/aiworkdeck/palette.json` 走）。
 **用 CSS 自定义属性而不是 scss 变量**：各面板的 `<style scoped>` 有的写 scss
 有的写纯 css，自定义属性两边都能用且天然穿透 scoped。已套用：SearchPanel /
 EasyVoicePane / DesensitizePane / LitigationVisualPanel / MeetingRecordingPanel /
@@ -1161,7 +1173,7 @@ DdFilesPanel / ShareholderMeetingPanel。新面板照抄这套，不要再自定
 - `tabType:'welcome'`、id `'welcome'`、单例（左右两窗格任一边开着就只激活），直接 push 进 `leftFiles/rightFiles`，
   形制同 `admin-settings`。`'welcome'` 在 `fileKind.js` 的 `NON_FILE_TAB_TYPES` 里，id 非数字——`isContextEligibleTab` 恒 false，
   不当活跃文档、不能拖进 AI 上下文；标签图标 `GLYPHS.welcome`。左右两条 `v-else-if` 渲染链各一份。
-- 结构：品牌标题 / tagline / lead（取 `onboarding.unlock.brand.*`，即 `design/copy/brand-copy.json` 的逐字副本，不自创）→
+- 结构：品牌标题 / tagline / lead（取 `onboarding.unlock.brand.*`，即 `brand/aiworkdeck/copy.json` 的逐字副本，不自创）→
   **开始**（新建项目文件夹 / 打开已有文件夹 / 打开文件…（以所在文件夹入项目并打开该文件，同菜单 `file.openFile`；与打开文件夹同受 `isDesktopFs` 门槛，dev-board#1059）/ 从团队案件库取一份案卷 / 加入或创建团队（团队服务器设置） / 凭访问码进入案卷）→
   **最近**（最多 8 条，最近打开优先、不足按最近活动补齐，规则在 `components/welcome/welcomeRecent.js`；「更多…」开左栏「项目」面板）→
   **上手指南**三张卡（官网 `/start`、`/showcase`、`/plugins`，在工作台内置浏览器标签里开）→ 底部「启动时显示欢迎页」+ 匿名统计提示。

@@ -597,7 +597,7 @@
         @cancel="handleFilePickerCancel"
       />
 
-      <!-- Invite Modal (Refactored to AI WorkDeck) -->
+      <!-- Invite Modal -->
       <!-- Invite Member Dialog -->
       <InviteMemberDialog
         v-model:visible="showInviteModal"
@@ -2623,7 +2623,7 @@
       <view class="status-sep"></view>
       <view class="status-item status-brand">
         <view class="status-dot mint"></view>
-        <text>AI WorkDeck</text>
+        <text>{{ $t('common.productName') }}</text>
       </view>
     </view>
     <ScratchTransferDialog v-if="showScratchTransfer && isScratchWorkspace" :key="projectId" :source-project-id="projectId" :before-copy="prepareScratchCopy" :files="chatWorkspaceFiles.filter(f => !f.isDirectory)" :conversations="chatHistoryList" @close="showScratchTransfer = false" @copied="handleScratchCopied" />
@@ -5350,7 +5350,7 @@ export default {
       this.mergeElapsedTick = Date.now()
       this._mergeElapsedTimer = setInterval(() => { this.mergeElapsedTick = Date.now() }, 1000)
     },
-    // IDE 化窗口标题：「文件名 — 项目名 — AI WorkDeck」（Electron 窗口标题跟随 document.title）
+    // IDE 化窗口标题：「文件名 — 项目名 — 产品名」（Electron 窗口标题跟随 document.title）
     'project.name'() { this.updateWindowTitle() },
     activeFileIdLeft() { this.updateWindowTitle(); this.pushMenuState(); this.ensureActiveTabVisible('left'); this.syncFileTreeSelectionWithActiveTab(); this.recheckCollabIfStale() },
     // 菜单栏的勾选/置灰跟着这些走。编辑器与 AI 面板内部的状态走 @menu-state
@@ -5728,7 +5728,7 @@ export default {
           : ''
         if (activeTitle) parts.push(activeTitle)
         if (this.hasNamedProject && this.project && this.project.name) parts.push(this.project.name)
-        parts.push('AI WorkDeck')
+        parts.push(this.$t('common.productName'))
         document.title = parts.join(' — ')
       } catch (e) { /* 标题失败不影响功能 */ }
     },
@@ -9135,8 +9135,8 @@ export default {
            ? file.name.substring(0, maxLen) + '...'
            : file.name
 
-       // Use AI WorkDeck brand colors for the tag
-       const tagHtml = `<span class="ai-tag" contenteditable="false" data-file-id="${file.id || file.fileId}" data-full-name="${file.name}" title="${file.name}" style="background: linear-gradient(135deg, var(--awd-accent) 0%, #2D7A52 100%); color: #FFFFFF; font-size: 11px; font-weight: 500; padding: 2px 8px; border-radius: 4px; box-shadow: 0 1px 3px rgba(46, 90, 80,0.2);">@${displayName}</span>&nbsp;`
+       // Use the brand colors for the tag
+       const tagHtml = `<span class="ai-tag" contenteditable="false" data-file-id="${file.id || file.fileId}" data-full-name="${file.name}" title="${file.name}" style="background: linear-gradient(135deg, var(--awd-accent) 0%, var(--awd-accent-hover) 100%); color: #FFFFFF; font-size: 11px; font-weight: 500; padding: 2px 8px; border-radius: 4px; box-shadow: 0 1px 3px color-mix(in srgb, var(--awd-accent) 20%, transparent);">@${displayName}</span>&nbsp;`
 
 
        const sel = window.getSelection()

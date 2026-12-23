@@ -22,7 +22,7 @@ test('no locale sends the user to provider settings or an API key from the empty
   for (const locale of fs.readdirSync(dir).filter((d) => /^[a-z]{2}-[A-Z]{2}$/.test(d))) {
     const src = fs.readFileSync(new URL(locale + '/chat.js', dir), 'utf8').replace(/^\s*export\s+default\s*/m, 'return ')
     const text = new Function(src)().noModels
-    assert.ok(text && text.includes('AI WorkDeck'), `${locale}: noModels should name the AI WorkDeck account: ${text}`)
+    assert.ok(text && /\[\[brand[\]:]/.test(text), `${locale}: noModels should name the product account: ${text}`)
     assert.doesNotMatch(text, /provider|供应商|供應商|API Key|Anbieter|fournisseur|proveedor/i, `${locale}: ${text}`)
   }
 })

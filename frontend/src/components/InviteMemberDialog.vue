@@ -563,7 +563,7 @@ export default {
     },
     async onShareToLibrary() {
       if (this.sharing) return
-      // 没有配置好的案件库连接、要走官方案件库：先就地登录 AI WorkDeck 账户
+      // 没有配置好的案件库连接、要走官方案件库：先就地登录 产品账户
       // （登录后置，dev-board#1046）。取消就停在原地
       if (!this.connections.length && this.officialAvailable
           && !(await requireAccount({ reason: 'team' }))) return

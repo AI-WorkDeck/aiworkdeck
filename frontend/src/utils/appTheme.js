@@ -74,7 +74,7 @@ export const PLAN_REVIEW_TOKENS = {
     '--awd-review-edited-bg': 'rgba(224, 165, 38, 0.13)',
     '--awd-review-edited-bar': '#D19C3D',
     '--awd-review-deleted-fg': '#A09A8C',
-    '--awd-review-comment-bg': 'rgba(137, 168, 160, 0.18)'
+    '--awd-review-comment-bg': 'color-mix(in srgb, var(--awd-mint) 18%, transparent)'
   }
 }
 

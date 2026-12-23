@@ -3,5 +3,9 @@
 // What `#brand` is in plain Node (tests, scripts), see "imports" in package.json. A Vite build gets it from
 // brand/tools/vite-plugin-brand.mjs instead.
 import { loadBrand, resolveBrand } from '../../brand/tools/lib/brand.mjs'
+import { markDataUrl } from '../../brand/tools/vite-plugin-brand.mjs'
 
-export const { features } = resolveBrand(loadBrand())
+const loaded = loadBrand()
+export const { features, id, ids, isDefault, sites, source, theme, tokens, update } = resolveBrand(loaded)
+export const mark = markDataUrl(loaded)
+export const lightColours = loaded.palette.roles.light

@@ -20,7 +20,6 @@
   "backend/skills/text-to-speech/skill.yml": 2,
   "backend/src/main/java/com/checkba/service/ai/PluginService.java": 3,
   "backend/src/main/resources/openapi/mobile-v1.yaml": 4,
-  "backend/src/main/resources/plugin-dev/awd-plugin-sdk.js": 3,
   "backend/src/main/resources/plugin-dev/manifest.schema.json": 2,
   "backend/src/main/resources/vault-starter-templates/THIRD-PARTY-NOTICES.md": 1
  }

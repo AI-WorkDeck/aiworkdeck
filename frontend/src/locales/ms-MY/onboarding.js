@@ -3,7 +3,7 @@
 export default {
   "unlock": {
     "brand": {
-      "brand": "AI WorkDeck",
+      "brand": "[[brand]]",
       "edition": "Edisi Komuniti",
       "tagline": "IDE untuk peguam.",
       "taglineAccent": "untuk peguam.",
@@ -93,13 +93,13 @@ export default {
     "consentFailed": "Tidak dapat disimpan. Sila cuba lagi.",
     "consentLater": "Kemudian",
     "crossBorderNoticeTitle": "Notis pemindahan rentas sempadan",
-    "crossBorderNoticeBody": "Laman China menyambung ke Alibaba Cloud Bailian melalui pelayan AI WorkDeck; laman antarabangsa menggunakan OpenRouter. Teks dan petikan fail yang dihantar kepada AI digunakan untuk inferens dan pengebilan. Bergantung pada model, pemprosesan mungkin berlaku di luar tanah besar China. Penarikan persetujuan dalam Tetapan melumpuhkan saluran AI platform.",
+    "crossBorderNoticeBody": "Laman China menyambung ke Alibaba Cloud Bailian melalui pelayan [[brand]]; laman antarabangsa menggunakan OpenRouter. Teks dan petikan fail yang dihantar kepada AI digunakan untuk inferens dan pengebilan. Bergantung pada model, pemprosesan mungkin berlaku di luar tanah besar China. Penarikan persetujuan dalam Tetapan melumpuhkan saluran AI platform.",
     "agreementRequired": "Tandakan kotak untuk menerima Terma Perkhidmatan dan Dasar Privasi bagi meneruskan",
     "crossBorderRequired": "Tandakan persetujuan pemindahan rentas sempadan yang berasingan bagi meneruskan",
     "consentBothRequired": "Sila tandakan dahulu kedua-dua persetujuan",
     "crossBorderLabelDomestic": "Persetujuan berasingan: kandungan yang dihantar kepada AI mungkin diproses di luar tanah besar China",
     "crossBorderNoticeTitleDomestic": "Persetujuan terhadap kemungkinan pemprosesan di luar tanah besar China",
-    "crossBorderNoticeBodyDomestic": "Laman China bersambung ke Alibaba Cloud Bailian melalui pelayan AI WorkDeck. Teks dan petikan fail yang dihantar kepada AI digunakan untuk inferens dan pengebilan; bergantung pada model yang dipilih, kandungan itu mungkin diproses di luar tanah besar China. Anda boleh menarik balik persetujuan dalam Tetapan, yang akan melumpuhkan saluran AI platform.",
+    "crossBorderNoticeBodyDomestic": "Laman China bersambung ke Alibaba Cloud Bailian melalui pelayan [[brand]]. Teks dan petikan fail yang dihantar kepada AI digunakan untuk inferens dan pengebilan; bergantung pada model yang dipilih, kandungan itu mungkin diproses di luar tanah besar China. Anda boleh menarik balik persetujuan dalam Tetapan, yang akan melumpuhkan saluran AI platform.",
     "crossBorderRequiredDomestic": "Tandakan persetujuan berasingan terhadap kemungkinan pemprosesan di luar tanah besar China untuk meneruskan",
     "switchSiteTitle": "Tukar Tapak",
     "switchSiteContent": "Menukar ke \"{name}\" akan mengosongkan data tempatan yang terikat pada tapak semasa: sambungan akaun, kelayakan dibeli dalam cache, Credits AI platform, dan sebarang lesen yang dibuka kunci dengan kunci akaun (pembukaan kunci kod percubaan tidak terjejas).",

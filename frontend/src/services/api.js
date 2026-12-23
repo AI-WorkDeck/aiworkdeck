@@ -363,7 +363,7 @@ async function request(options) {
             reject(err);
           } else if (res.data.code === 4011 || (!accountAuthAttempt && isAccountRequired(res.data))) {
             // 需要账户（登录后置，dev-board#1046；后端 AccountRequired）：这台电脑还没登录
-            // AI WorkDeck 账户，而这项功能要账户（平台 AI、平台服务、广场付费项、官方案件库、
+            // 产品账户，而这项功能要账户（平台 AI、平台服务、广场付费项、官方案件库、
             // 会议云端转写、听写）。**这不是会话失效**——不清会话、不跳页；真正失效由前面的分支同步账户状态。
             // 就地弹登录层，关掉之后一律 reject（err.accountRequired=true；登录成功时
             // err.loggedIn=true，isAccountLoginRetry(err) 为真，调用方自行决定要不要重试）。

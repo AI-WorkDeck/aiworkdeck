@@ -46,7 +46,7 @@ const CLIENT_LABELS = {
 /**
  * 修订署名：提案来源 "mcp:<客户端名>" → "<客户端> · MCP"（如 "Claude Code · MCP"）。审阅面板按
  * reviewGrouping.isMcpAuthor 把它归到 AI 一类、并显示客户端名，律师分得清 AI 改的与同事改的。
- * 认不出的来源退回 null（编辑器按 AI WorkDeck 署名）。
+ * 认不出的来源退回 null（编辑器按 AI_AUTHOR 署名）。
  */
 export function proposalAuthor(source) {
   const m = /^mcp:([A-Za-z0-9._-]+(?: [A-Za-z0-9._-]+)*)$/.exec(String(source == null ? '' : source))
@@ -83,7 +83,7 @@ export async function applyPendingRevision({ id, claim, execute, progress = asyn
     }
   }
   try { await execute('clear_anchors', { __agent: true }) } catch (e) { /* 同上 */ }
-  // __agentAuthor：worker 对 __agent 命令的修订署名（缺省 AI WorkDeck）
+  // __agentAuthor：worker 对 __agent 命令的修订署名（缺省 AI_AUTHOR）
   const agent = author ? { __agent: true, __agentAuthor: author } : { __agent: true }
   const track = await execute('set_track_changes', { on: true, ...agent })
   if (!track || track.success === false) {

@@ -18,7 +18,7 @@
   const scope = () => ({ epoch: state.epoch, selection: state.selection, id: state.active?.id });
   const current = (s) => s.epoch === state.epoch && s.selection === state.selection && s.id === state.active?.id;
   // 新增文案走 l10n/<locale>.json（panel.*，由 scripts/sync-panel-l10n.mjs 生成 panel-l10n.js）。
-  const t = (key, vars = {}) => ((window.AWD_IM_L10N[state.context?.language] || window.AWD_IM_L10N['zh-CN'])['panel.' + key] || '').replace(/\{(\w+)\}/g, (_, name) => vars[name] ?? '');
+  const t = (key, vars = {}) => (window.awd?.brandText || String)((window.AWD_IM_L10N[state.context?.language] || window.AWD_IM_L10N['zh-CN'])['panel.' + key] || '').replace(/\{(\w+)\}/g, (_, name) => vars[name] ?? '');
   const node = (tag, text, className) => { const el = document.createElement(tag); if (text != null) el.textContent = text; if (className) el.className = className; return el; };
   function avatar(name, url, assistant = false) {
     const el = node('span', assistant ? null : (name || '').slice(0, 1), 'avatar' + (assistant ? ' assistant-avatar' : ''));
@@ -631,7 +631,7 @@
         box.append(node('p', client && typeof invite.shareHistory === 'boolean'
           ? t(invite.shareHistory ? 'inviteHintWithHistory' : 'inviteHintAfterJoin', { time: time(invite.expiresAt) })
           : '持码人可加入会话并查看历史消息。文件按访问权限开放，请仅交给预期成员。有效期至 ' + time(invite.expiresAt), 'hint'));
-        // 告诉律师对方在哪儿用这串码：要 AI WorkDeck 账号、在应用里输入，客户门户不收（QA D4）。
+        // 告诉律师对方在哪儿用这串码：要产品账号、在应用里输入，客户门户不收（QA D4）。
         box.append(node('p', t('inviteJoinHow'), 'hint'));
         box.append(button('复制邀请码', async () => {
           input.focus(); input.select();
@@ -659,7 +659,6 @@
   }
   const controlIds = ['new-chat', 'join-chat', 'refresh', 'add-friend', 'directory-home'];
   const EN_EXACT = {
-    '项目沟通 · AI WorkDeck': 'Project Chat · AI WorkDeck',
     '正在连接项目沟通…': 'Connecting to Project Chat…',
     '会话与通讯录': 'Conversations & Directory',
     '新建会话': 'New Chat',

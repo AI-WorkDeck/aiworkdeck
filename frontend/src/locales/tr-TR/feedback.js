@@ -22,7 +22,7 @@ export default {
   "audioHint": "Ses dökümü hizmeti yapılandırılmamışsa bu kayıt geliştiricilerin dinlemesi için olduğu gibi saklanır.",
   "contextToggleExpand": "Bu geri bildirimle gönderilen bağlam bilgilerini göster ({summary})",
   "contextToggleCollapse": "Bu geri bildirimle gönderilen bağlam bilgilerini gizle ({summary})",
-  "submitHint": "Gönderildikten sonra AI WorkDeck geliştiricilerine iletilir; yerel bir kopyası da Ayarlar → Kullanıcı Geri Bildirimi altında saklanır.",
+  "submitHint": "Gönderildikten sonra [[brand]] geliştiricilerine iletilir; yerel bir kopyası da Ayarlar → Kullanıcı Geri Bildirimi altında saklanır.",
   "viewProgress": "İlerlemeyi Gör",
   "retry": "Yeniden Dene",
   "loading": "Yükleniyor…",

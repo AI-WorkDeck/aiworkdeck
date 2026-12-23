@@ -22,7 +22,7 @@ export default {
   "audioHint": "Jika layanan transkripsi belum dikonfigurasi, rekaman ini tetap disimpan apa adanya agar pengelola dapat mendengarkannya.",
   "contextToggleExpand": "Lihat info konteks yang dikirim bersama masukan ini ({summary})",
   "contextToggleCollapse": "Sembunyikan info konteks yang dikirim bersama masukan ini ({summary})",
-  "submitHint": "Setelah dikirim, masukan diteruskan ke pengelola AI WorkDeck; salinan lokal juga disimpan di Pengaturan → Masukan Pengguna.",
+  "submitHint": "Setelah dikirim, masukan diteruskan ke pengelola [[brand]]; salinan lokal juga disimpan di Pengaturan → Masukan Pengguna.",
   "viewProgress": "Lihat Progres",
   "retry": "Coba Lagi",
   "loading": "Memuat…",

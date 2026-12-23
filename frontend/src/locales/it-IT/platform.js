@@ -22,7 +22,7 @@ export default {
   "tierDisabled": "Non ancora disponibile",
   "tierDisabledNote": "Non abbiamo ancora aperto questo servizio; non è un errore. Sarà utilizzabile qui una volta attivato.",
   "holdNotice": "{credits} Credits sono riservati da una trascrizione in corso; l'importo finale viene definito al termine.",
-  "tierPlatformNote": "Fornito tramite AI WorkDeck e addebitato come Credits dal saldo del tuo account in base all'utilizzo, così non devi mai aprire un account presso il fornitore.",
+  "tierPlatformNote": "Fornito tramite [[brand]] e addebitato come Credits dal saldo del tuo account in base all'utilizzo, così non devi mai aprire un account presso il fornitore.",
   "tierLocalNote": "Viene eseguito su questo dispositivo. Nulla lascia la macchina e non vengono utilizzati Credits.",
   "notConnectedTitle": "Nessun account ancora collegato",
   "notConnectedBody": "I servizi forniti dalla piattaforma vengono addebitati sul tuo account del sito web. Incolla una chiave account che inizia con awdk_ nella pagina account per collegarti.",
@@ -46,7 +46,7 @@ export default {
   "budgetInvalid": "Importo non valido. Usa 0 per disattivare la soglia.",
   "lowBalanceNotice": "Il saldo dell'account è di {credits} Credits, sotto i {threshold} Credits che hai impostato.",
   "aiRowName": "Chat e scrittura IA",
-  "aiRowDesc": "L'AI non utilizza questo percorso: le richieste ai modelli vanno direttamente da questo dispositivo al fornitore che scegli e non passano mai dai server di AI WorkDeck. Fornitore, modello e saldo dell'account sono configurati in Impostazioni AI.",
+  "aiRowDesc": "L'AI non utilizza questo percorso: le richieste ai modelli vanno direttamente da questo dispositivo al fornitore che scegli e non passano mai dai server di [[brand]]. Fornitore, modello e saldo dell'account sono configurati in Impostazioni AI.",
   "goAiSettings": "Apri Impostazioni AI",
   "localAsrPending": "Il modello di trascrizione on-device non è stato scaricato, quindi la fascia \"Su questo dispositivo\" non è ancora disponibile. Attiva \"Conserva le registrazioni su questo dispositivo\" nel pannello riunioni per scaricarlo lì (circa 1,5 GB), oppure scaricalo in Componenti."
 }
