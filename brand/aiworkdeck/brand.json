@@ -150,7 +150,11 @@
     "mail": { "fromName": "AI WorkDeck", "templatesDir": "templates/email" }
   },
   "source": { "url": "https://github.com/AI-WorkDeck/aiworkdeck" },
-  "links": { "github": "https://github.com/AI-WorkDeck/aiworkdeck" },
+  "links": {
+    "github": "https://github.com/AI-WorkDeck/aiworkdeck",
+    "appStore": "https://apps.apple.com/app/id6803309103",
+    "productHunt": "https://www.producthunt.com/posts/ai-workdeck"
+  },
   "assets": {
     "logo": { "mark": "logo/mark.png", "markMono": "logo/mark-mono.png", "lockup": "logo/lockup.png" },
     "appIcon": {

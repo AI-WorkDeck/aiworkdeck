@@ -5,7 +5,8 @@
 
 A brand is one folder: names, company, addresses, keys, IDs, colours, fonts, pictures, legal texts and switches. All
 three repos (this one, aiworkdeck-website, aiworkdeck-mobile) build from it. `aiworkdeck/` is the default brand and
-`fixtures/acme/` is a made-up brand for tests.
+`fixtures/acme/` is a made-up brand for tests. `fixtures/onesite/` is a second one that looks like a first licensee:
+mainland site only, Chinese and English only, no optional blocks.
 
 **State:** step 0. The folder and its tools exist; the product does not read them yet. Until a reader has moved here,
 the old source file still decides, and both must hold the same value.
@@ -68,7 +69,14 @@ Source texts name the brand with tokens, replaced once when a language is loaded
 | `[[brand:<form>]]` | inflected name, for languages that attach endings (`forms.json`: Turkish and Korean) |
 | `[[company]]`, `[[company.short]]` | company name, Chinese in zh-CN and zh-TW, English otherwise |
 | `[[support.email]]`, `[[web.host]]`, `[[web.origin]]` | from the active site |
-| `[[source.url]]` | empty when the brand has no `source`; hide the sentence in that case |
+| `[[support.main]]` | the brand's main address, `contact.supportEmail` |
+| `[[web.cn]]`, `[[web.intl]]`, `[[web.us]]` | host of each site without `www.`; `web.us` is the first extra domain of the `intl` site. Empty when the brand has no such site |
+| `[[web.backends]]` | hosts of the cloud backends, `cn` first, joined with ` / ` |
+| `[[source.url]]` | the source address; empty when the brand has no `source` |
+
+**A token can be empty.** A brand may have one site only, or no source address. Whoever shows a text with
+`[[web.cn]]`, `[[web.intl]]`, `[[web.us]]` or `[[source.url]]` must check the value first and leave the whole sentence,
+link or list entry out. A sentence with a hole in it is a bug. Test with `fixtures/onesite`.
 
 A form in `brand.json` is the whole inflected text (`"loc": "AI WorkDeck'te"`).
 

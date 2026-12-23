@@ -40,6 +40,16 @@ test('names, forms, company and site values reach the tokens', () => {
   assert.equal(say('[[wiki link]] stays', 'en-US'), '[[wiki link]] stays')
 })
 
+test('site tokens name every site, and are empty when the brand has no such site', () => {
+  const sites = (dir) => {
+    const t = esm.tokenValues(esm.loadBrand({ dir, env: {} }), 'en-US')
+    return ['web.cn', 'web.intl', 'web.us', 'web.backends', 'support.main', 'source.url'].map((k) => t[k])
+  }
+  assert.deepEqual(sites(esm.DEFAULT_BRAND_DIR), ['aiworkdeck.com', 'workdeck.ai', 'aiworkdeck.us', 'addin.aiworkdeck.com / addin.workdeck.ai', 'hi@aiworkdeck.com', 'https://github.com/AI-WorkDeck/aiworkdeck'])
+  assert.deepEqual(sites(ACME), ['acmedesk.example', 'acmedesk.test', '', 'api.acmedesk.example / api.acmedesk.test', 'help@acmedesk.example', ''])
+  assert.deepEqual(sites(path.join(esm.KIT_DIR, 'fixtures', 'onesite')), ['solodesk.example', '', '', 'api.solodesk.example', 'care@solodesk.example', ''])
+})
+
 test('resolveBrand is plain JSON and holds keys, copy and tokens for each site and language', () => {
   const brand = esm.resolveBrand(esm.loadBrand({ env: {} }))
   assert.deepEqual(JSON.parse(JSON.stringify(brand)), brand)

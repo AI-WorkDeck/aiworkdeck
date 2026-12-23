@@ -233,7 +233,7 @@
 
     "links": {
       "type": "object",
-      "description": "Optional public links by name (github, docs, community, status). A link that is absent is not rendered. Read by: F, W, M.",
+      "description": "Optional public links by name (github, docs, community, status, appStore, productHunt). A link that is absent is not rendered. Read by: F, W, M.",
       "additionalProperties": { "$ref": "#/$defs/httpsUrl" }
     },
 

@@ -22,10 +22,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Validate the default brand and the test brand
+      - name: Validate the default brand and the test brands
         run: |
           node brand/tools/validate.mjs --release brand/aiworkdeck
           node brand/tools/validate.mjs --release brand/fixtures/acme
+          node brand/tools/validate.mjs --release brand/fixtures/onesite
       - name: Test the brand tools
         run: node --test brand/tools/tests/*.test.mjs
       - name: Compare the default brand with the recorded product

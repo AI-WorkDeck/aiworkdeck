@@ -1,0 +1,154 @@
+{
+  "$schema": "../../schema/brand-schema.json",
+  "schemaVersion": 1,
+  "id": "onesite",
+  "name": {
+    "full": "独站案头",
+    "short": "独站",
+    "ascii": "SoloDesk",
+    "locales": {
+      "en-US": {
+        "full": "Solo Desk",
+        "short": "Solo"
+      }
+    }
+  },
+  "company": {
+    "legalName": {
+      "zh": "独站测试有限公司",
+      "en": "Solo Testing Ltd"
+    },
+    "shortName": {
+      "zh": "独站测试",
+      "en": "Solo Testing"
+    },
+    "copyrightHolder": "独站测试有限公司",
+    "registrationNo": "000000000000000001",
+    "registrationLabel": {
+      "zh": "统一社会信用代码",
+      "en": "Unified Social Credit Code"
+    },
+    "registeredAddress": {
+      "zh": "测试市独站路1号",
+      "en": "1 Solo Road, Testville"
+    }
+  },
+  "contact": {
+    "supportEmail": "care@solodesk.example"
+  },
+  "sites": {
+    "default": "cn",
+    "cn": {
+      "enabled": true,
+      "displayName": {
+        "zh": "独站案头",
+        "en": "Solo Desk"
+      },
+      "contactEmail": "care@solodesk.example",
+      "web": {
+        "origin": "https://www.solodesk.example"
+      },
+      "hosts": {
+        "account": "https://www.solodesk.example",
+        "registry": "https://www.solodesk.example/api/registry",
+        "accountPage": "https://www.solodesk.example/zh/account",
+        "cloudBackend": "https://api.solodesk.example",
+        "downloads": "https://files.solodesk.example"
+      },
+      "filing": {
+        "icp": "测ICP备00000001号"
+      },
+      "legal": {
+        "textsDir": "legal/cn",
+        "forum": {
+          "zh": "独站测试仲裁机构",
+          "en": "Solo Arbitration Body"
+        },
+        "governingLaw": {
+          "zh": "中华人民共和国内地法律",
+          "en": "the laws of mainland China"
+        },
+        "termsEffective": "2026-01-01",
+        "privacyEffective": "2026-01-01",
+        "crossBorderConsent": true
+      }
+    }
+  },
+  "update": {
+    "enabled": true,
+    "manifestUrls": {
+      "default": [
+        "https://www.solodesk.example/update/desktop/manifest.json"
+      ]
+    },
+    "publicKey": "keys/update.pub.pem",
+    "majorDownloadPage": "https://www.solodesk.example"
+  },
+  "trust": {
+    "registryKeys": [
+      "keys/registry.pub.pem"
+    ],
+    "trialCodeKey": null
+  },
+  "ids": {
+    "dataDirName": ".solodesk",
+    "ports": [
+      5779,
+      5879,
+      5979
+    ],
+    "urlScheme": null,
+    "documentAiAuthor": "独站 AI",
+    "totpIssuer": "独站案头",
+    "desktop": {
+      "appId": "example.solodesk.desktop",
+      "packageName": "solodesk-desktop",
+      "winProgId": "example.solodesk.desktop.Document",
+      "artifactBaseName": "Solo-Desk"
+    },
+    "office": {
+      "addinId": "b1f9669b-b63a-4044-a6dc-08a8513e0a18",
+      "wpsAddinName": "solodesk"
+    },
+    "ios": {
+      "teamId": "SOLOTEST00",
+      "bundleId": "example.solodesk.mobile"
+    },
+    "android": {
+      "applicationIdCn": "example.solodesk.mobile.cn",
+      "wxpayAppId": "",
+      "signingKeyAlias": "solodesk"
+    }
+  },
+  "messaging": {
+    "sms": {
+      "signName": "独站测试",
+      "templateCode": "SMS_000000002"
+    },
+    "mail": {
+      "fromName": "独站案头"
+    }
+  },
+  "assets": {
+    "logo": {
+      "mark": "logo/mark.png",
+      "lockup": "logo/lockup.png"
+    },
+    "appIcon": {
+      "desktop": "logo/app-icon-desktop.png",
+      "mobile": "logo/app-icon-mobile.png",
+      "androidForeground": "logo/android-foreground.png",
+      "androidBackground": "#3B5473",
+      "office": "logo/app-icon-office.png"
+    }
+  },
+  "features": {
+    "buildProfile": "standard",
+    "locales": [
+      "zh-CN",
+      "en-US"
+    ],
+    "darkMode": false,
+    "trialCodes": false
+  }
+}
