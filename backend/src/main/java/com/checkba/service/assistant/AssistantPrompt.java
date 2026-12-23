@@ -7,6 +7,7 @@ import com.checkba.model.entity.UserAssistant;
 import com.checkba.model.entity.UserAssistantMemory;
 
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * 系统提示里助理的几段（dev-board#2588 S2）。设定、记忆、名字、案件名都是用户写的文本：先清洗（控制字符、尖括号），
@@ -19,6 +20,16 @@ public final class AssistantPrompt {
     static final int MAX_MEMORY_CHARS = 8000;
     static final int MAX_MATTERS = 60;
     private static final int MAX_LABEL = 200;
+    /** 文件名里有这些词的先看：提示里的规则与日程工具的排序（{@link #looksLikeNotice}）共用。 */
+    private static final List<String> NOTICE_WORDS = List.of("传票", "通知", "裁定", "判决", "函", "期限");
+    private static final List<String> NOTICE_WORDS_EN = List.of("summons", "notice", "ruling", "judgment", "letter", "deadline");
+    private static final Pattern NOTICE_NAME = Pattern.compile(String.join("|", NOTICE_WORDS)
+            + "|(?<![a-z])(?:" + String.join("|", NOTICE_WORDS_EN) + ")s?(?![a-z])", Pattern.CASE_INSENSITIVE);
+
+    /** 名字像传票、通知一类、可能写着日期的文件。英文按整词比，newsletter 不算 letter。 */
+    public static boolean looksLikeNotice(String fileName) {
+        return fileName != null && NOTICE_NAME.matcher(fileName).find();
+    }
 
     /**
      * 稳定段：接在模式约束之后。助理对话恒有；交办运行（{@code run}）只在设定不为空时有。
@@ -52,7 +63,8 @@ public final class AssistantPrompt {
                     .append("- Asked about dates, deadlines or what is coming up, settle which matters first: with up to 5 matters, look at all of them; ")
                     .append("with more than 5, first ask the lawyer which matters to look at, or look only at the 5 with the most recent files (list_matters gives the date of each matter's latest file) and say so.\n")
                     .append("- In those matters, read the schedule with list_matter_tasks, then list recent files with list_matter_files (recentDays=14, newestFirst=true). ")
-                    .append("Read at most 10 files with read_matter_file per question, all matters together. Read first the ones whose names look like a summons, notice, ruling, judgment, letter or deadline; ")
+                    .append("Read at most 10 files with read_matter_file per question, all matters together. Read first the ones whose names look like a ")
+                    .append(String.join(", ", NOTICE_WORDS_EN.subList(0, 5))).append(" or ").append(NOTICE_WORDS_EN.get(5)).append("; ")
                     .append("pick only from the recent files, and read older ones only when the lawyer names them. Look for dates in the text ")
                     .append("(hearing, evidence, reply, appeal, payment). A date missing from the schedule may still be in a file.\n")
                     .append("- In the answer say what you looked at and where each date comes from: \"The schedule has N entries; the summons also says…\". ")
@@ -88,7 +100,7 @@ public final class AssistantPrompt {
                     .append("- 问到日期、期限、近期安排时，先定看哪些案件：负责的案件不超过 5 个就都看；多于 5 个时，先问律师要看哪几个案件，")
                     .append("或者只看最近有新文件的 5 个（list_matters 写了各案件最近一份文件的日期），并说明只看了这几个。\n")
                     .append("- 在这些案件里，先用 list_matter_tasks 看日程，再用 list_matter_files（recentDays=14、newestFirst=true）列近期文件。")
-                    .append("每个问题最多用 read_matter_file 读 10 份，几个案件合计；名字像传票、通知、裁定、判决、函、期限的先读。")
+                    .append("每个问题最多用 read_matter_file 读 10 份，几个案件合计；名字像").append(String.join("、", NOTICE_WORDS)).append("的先读。")
                     .append("只在近期文件里挑，更早的只有律师点名才读。从正文里找日期（开庭、举证、答复、上诉、缴费）。")
                     .append("日程里没有的日期，文件里可能有。\n")
                     .append("- 回答时说明看了什么、每个日期从哪里来：「日程里登记了 N 项；另外从〈传票〉里看到……」。")

@@ -508,13 +508,18 @@ class AiAgentControllerTest {
             when(checkpoints.restoreForUser("conv-1")).thenReturn(new com.checkba.service.ai.DocumentCheckpointService.UserRestoreResult(
                     com.checkba.service.ai.DocumentCheckpointService.UserRestoreStatus.DONE,
                     new com.checkba.service.ai.DocumentCheckpointService.RestoreOutcome(java.util.List.of("A.docx"), java.util.List.of(
-                            new com.checkba.service.ai.DocumentCheckpointService.RestoreFailure(2L, "B.docx", "reload failed", false)))));
+                            new com.checkba.service.ai.DocumentCheckpointService.RestoreFailure(2L, "B.docx", "reload failed", false)),
+                            java.util.List.of(1L))));
             ResponseEntity<?> partial = controller.undoRun("conv-1", "s");
             assertEquals(200, partial.getStatusCode().value());
             var body = (java.util.Map<?, ?>) partial.getBody();
             assertEquals("partial", body.get("status"));
             assertEquals(java.util.List.of("A.docx"), body.get("restored"));
             assertTrue(String.valueOf(body.get("failures")).contains("B.docx"), "失败的文件要点名：" + body);
+            // dev-board#2604: the next turn is told its edits were undone
+            // the partial restore restored A.docx only: the next turn hears about that file only
+            verify(agentOrchestrator).noteUserUndo(org.mockito.ArgumentMatchers.any(),
+                    org.mockito.ArgumentMatchers.eq("conv-1"), org.mockito.ArgumentMatchers.eq(java.util.List.of(1L)));
 
             when(checkpoints.describeCheckpoint("conv-1")).thenReturn(java.util.List.of());
             assertEquals(Boolean.FALSE, ((java.util.Map<?, ?>) controller.undoStatus("conv-1", "s").getBody()).get("available"));

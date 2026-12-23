@@ -333,6 +333,16 @@ public class ProjectTaskService {
         }
     }
 
+    /** 不是正式项目（独立文件 / 随手 / 助理自有工作区）：里面的文件不能当作一个案件的文件。查不到视为否。 */
+    public boolean isHiddenWorkspace(Long projectId) {
+        if (projectId == null) return false;
+        try {
+            return projectService.getProject(projectId).isHiddenWorkspace();
+        } catch (RuntimeException notFound) {
+            return false;
+        }
+    }
+
     /**
      * 把用户原话里的项目称呼解析到用户可访问的非 SCRATCH 项目（含没有任何事项的项目）。
      * 称呼与某项目全名完全相等（忽略大小写），且没有其他项目名包含该称呼 → 只返回它（无歧义）；

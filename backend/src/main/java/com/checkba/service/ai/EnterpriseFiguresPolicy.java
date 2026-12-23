@@ -23,8 +23,18 @@ import java.util.regex.Pattern;
  *       提醒一轮：要么跑 {@code qichacha_equity_penetration}，要么改成「无法确定」并写明已查范围。</li>
  * </ul>
  * 提醒每轮最多一次，不会循环。实录：qwen3.8-max 先 search_web、只查控股股东一支就断言 0%、两处乘法各错 10 倍。
+ *
+ * <p><b>0.98.0 起算式复核关闭</b>（{@link #ARITHMETIC_RECHECK_ENABLED}，dev-board#2625）：复核把连等式
+ * {@code A × b × c = A × b' × c = R} 拆错，把正确的金额判成算错，隐形提醒让模型把对的 12,000「更正」成 24,000，
+ * 末尾还附错误的「系统复算」。关闭后算式既不提醒也不附说明；否定结论那条提醒不受影响。修好的复核见 PR #2536（0.98.1）。
  */
 final class EnterpriseFiguresPolicy {
+
+    /**
+     * 算式复核总开关：false 时 {@link #finalAnswerReminder} 不因算式提醒、{@link #finalNotice} 永不附「系统复算」。
+     * 把对的金额「更正」错和算错一样严重，复核修到不再误报之前保持关闭（dev-board#2625）。
+     */
+    static final boolean ARITHMETIC_RECHECK_ENABLED = false;
 
     static final String PENETRATION_TOOL = "qichacha_equity_penetration";
     private static final Set<String> COMPANY_TOOLS = Set.of("qichacha_query", PENETRATION_TOOL, "tushare_query");
@@ -93,7 +103,7 @@ final class EnterpriseFiguresPolicy {
     /** 收尾核对：有问题返回一次性的隐形提醒，否则 null。 */
     synchronized String finalAnswerReminder(String answer, String userMessage) {
         if (reminded || answer == null || answer.isBlank()) return null;
-        List<Arithmetic.Mismatch> wrong = Arithmetic.findMismatches(answer);
+        List<Arithmetic.Mismatch> wrong = ARITHMETIC_RECHECK_ENABLED ? Arithmetic.findMismatches(answer) : List.of();
         boolean negative = (isEquityQuestion(userMessage) || penetrationComplete != null)
                 && !Boolean.TRUE.equals(penetrationComplete)
                 && NEGATIVE.matcher(answer).find() && !CAVEAT.matcher(answer).find();
@@ -122,7 +132,7 @@ final class EnterpriseFiguresPolicy {
 
     /** 提醒过一轮后仍有算式不一致：返回附在回答末尾的如实说明，只一次；否则 null。 */
     synchronized String finalNotice(String answer) {
-        if (!reminded || noticed || answer == null) return null;
+        if (!ARITHMETIC_RECHECK_ENABLED || !reminded || noticed || answer == null) return null;
         List<Arithmetic.Mismatch> wrong = Arithmetic.findMismatches(answer);
         if (wrong.isEmpty()) return null;
         noticed = true;
