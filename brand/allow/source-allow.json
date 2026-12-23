@@ -33,6 +33,7 @@
     { "path": "contract/fixtures/**", "reason": "Test data of the four apps (mobile repo)." },
     { "path": "android/store/{*.md,cn-submission/*.md,play-submission/*,wechat-open/*}", "reason": "Our own papers for the stores, not part of a build (mobile repo)." },
     { "path": "fastlane/metadata/review_information/*.example", "reason": "Our own papers for the stores, not part of a build (mobile repo)." },
+    { "path": "{doc,growth,debug,imageprompt}/**", "reason": "Our own papers, not part of a build (website repo)." },
     { "path": "ios/{Tests,UITests}/**", "reason": "Tests of the default brand (mobile repo)." }
   ],
   "values": [

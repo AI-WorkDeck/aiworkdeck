@@ -5,6 +5,7 @@
     { "path": "**/LICENSES/**", "reason": "Attribution must stay word for word." },
     { "path": "**/THIRD-PARTY-*", "reason": "Attribution must stay word for word." },
     { "path": "**/*.cdx.json", "reason": "Component list (SBOM)." },
+    { "path": "**/public/web/{source.zip,UPSTREAM.md,source-manifest.json}", "reason": "Published source of the browser editor with its notices (website)." },
     { "path": "**/openapi/mobile-v1.yaml", "reason": "API description, not shown to users." }
   ],
   "values": [
