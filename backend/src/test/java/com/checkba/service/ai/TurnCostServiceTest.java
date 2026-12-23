@@ -230,7 +230,53 @@ class TurnCostServiceTest {
         svc = service(start(200, "{\"code\":0,\"data\":{\"cents\":0,\"currency\":\"CNY\",\"calls\":0,\"pending\":0}}"), bailian(), dir);
         svc.setCharges(store);
         svc.readTurnCharge(7L, tag);
-        verifyNoInteractions(store);
+        verify(store, never()).save(any());
+        verify(store, never()).delete(any());
+    }
+
+    private static com.checkba.model.entity.PlatformTurnCharge kept(String tag, java.time.LocalDateTime checkedAt, boolean partial) {
+        var c = new com.checkba.model.entity.PlatformTurnCharge();
+        c.setTurnTag(tag);
+        c.setMicros(100L);
+        c.setNonWalletMicros(0L);
+        c.setCurrency("CNY");
+        c.setCalls(2);
+        c.setPartial(partial);
+        c.setCheckedAt(checkedAt);
+        return c;
+    }
+
+    @Test
+    void aKeptChargeIsDroppedWhenTheTurnHasUnfinishedCallsButNotWithoutAnAnswer(@TempDir Path dir) throws Exception {
+        String tag = "0123456789abcdef0123456789abcdef";
+        var before = kept(tag, java.time.LocalDateTime.now().minusMinutes(5), false);
+        var store = mock(com.checkba.repository.PlatformTurnChargeRepository.class);
+        when(store.findById(tag)).thenReturn(java.util.Optional.of(before));
+        TurnCostService svc = service(start(500, "{}"), bailian(), dir);
+        svc.setCharges(store);
+        svc.readTurnCharge(7L, tag);
+        verify(store, never()).delete(any());
+        stop();
+        svc = service(start(200, "{\"code\":0,\"data\":{\"cents\":20,\"currency\":\"CNY\",\"calls\":2,\"pending\":1}}"), bailian(), dir);
+        svc.setCharges(store);
+        svc.readTurnCharge(7L, tag);
+        verify(store).delete(before);
+        verify(store, never()).save(any());
+    }
+
+    @Test
+    void anOlderAnswerDoesNotReplaceANewerOneAndTheNoPresentationNoteSurvivesARestart(@TempDir Path dir) throws Exception {
+        String tag = "0123456789abcdef0123456789abcdef";
+        var store = mock(com.checkba.repository.PlatformTurnChargeRepository.class);
+        TurnCostService svc = service(start(200, "{\"code\":0,\"data\":{\"cents\":20,\"currency\":\"CNY\",\"calls\":2,\"pending\":0}}"), bailian(), dir);
+        svc.setCharges(store);
+        when(store.findById(tag)).thenReturn(java.util.Optional.of(kept(tag, java.time.LocalDateTime.now().plusMinutes(1), false)));
+        svc.readTurnCharge(7L, tag);
+        verify(store, never()).save(any());
+
+        when(store.findById(tag)).thenReturn(java.util.Optional.of(kept(tag, java.time.LocalDateTime.now().minusMinutes(1), true)));
+        svc.readTurnCharge(7L, tag);
+        verify(store).save(argThat(c -> c.getPartial() && c.getMicros() == 200_000L));
     }
 
     @Test
@@ -244,7 +290,7 @@ class TurnCostServiceTest {
         svc.setCharges(store);
         svc.readTurnCharge(7L, tag);
         assertTrue(posts.isEmpty(), "reporting changes how a turn is charged; opening Settings must not");
-        verifyNoInteractions(store);
+        verify(store, never()).save(any());
 
         svc.turnCost(7L, "conv-2632", RUN);                 // the chat footer reports as before
         svc.readTurnCharge(7L, tag);

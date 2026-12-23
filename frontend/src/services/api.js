@@ -1883,7 +1883,7 @@ export function deleteAccountAvatar() {
 //               platformTotals: [{ currency, chargedMicros, estimatedMicros }], platformWithoutAmount,
 //               estimatedCostUsd,
 //               recent: 一行一轮 [{ model, createdAt, totalTokens, costSource, cost（仅自带 Key）,
-//                         state: charged|estimate|settling|unavailable, micros, currency, paidBy, partial }] },
+//                         state: charged|estimate|settling|unavailable, micros, nonWalletMicros, currency, paidBy, partial }] },
 //   platform: { connected, available, message?,
 //               balanceCents, plan, allocations: [...],
 //               quotaAvailable, quotaMessage?, hasAiQuota, limitUsd, usageUsd, remainingUsd }

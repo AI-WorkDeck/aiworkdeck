@@ -15,7 +15,9 @@ import {
   normalizePriceDisplay,
   priceLevelOf,
   chargedFormula,
+  isolateAmount,
   usageCost,
+  usageOtherAmount,
 } from '../../src/utils/modelPricing.js'
 
 test('数字格式：小于 1 两位有效数字，小于 100 一位小数，否则取整', () => {
@@ -163,16 +165,21 @@ test('用量明细：每种状态各有说法，只有刚结束的写「待结�
     const from = admin.indexOf(`    ${name}(row) {`)
     return admin.slice(from + `    ${name}(row) `.length, admin.indexOf('\n    },', from) + 6)
   }
-  const call = (name, row) => new Function('usageCost', 'row', body(name)).call(
-    { $t: (key, p) => (p ? `${key}:${p.amount}` : key) }, usageCost, row)
-  const row = { costSource: 'platform', currency: 'USD', micros: 20000 }
-  assert.equal(call('usageCostText', { ...row, state: 'charged' }), '$0.02')
-  assert.equal(call('usageSourceLabel', { ...row, state: 'charged' }), 'admin.usagePlatform')
-  assert.equal(call('usageCostText', { ...row, state: 'estimate' }), '≈$0.02')
-  assert.equal(call('usageSourceLabel', { ...row, state: 'estimate' }), 'admin.usagePlatformEstimate')
-  assert.equal(call('usageCostText', { ...row, state: 'settling', micros: null }), 'admin.pendingSettlement')
-  assert.equal(call('usageCostText', { ...row, state: 'unavailable', micros: null }), 'admin.usageNoAmount')
-  assert.equal(call('usageCostText', { ...row, state: 'charged', paidBy: 'subscription' }), 'chat.turnCostSubscription:$0.02')
-  assert.equal(call('usageCostText', { ...row, state: 'charged', partial: true }), 'chat.turnCostPartial:$0.02')
+  const $t = (key, p) => (p ? `${key}:${p.amount}` : key)
+  const call = (name, row) => new Function('usageCost', 'usageOtherAmount', 'isolateAmount', 'row', body(name)).call(
+    { $t, usageSourceLabel: r => call('usageSourceLabel', r) }, usageCost, usageOtherAmount, isolateAmount, row)
+  const row = { costSource: 'platform', currency: 'USD', micros: 20000, nonWalletMicros: 0, paidBy: null }
+  const iso = s => `\u2066${s}\u2069`
+  const shown = r => [call('usageCostText', r), call('usageNotes', r)]
+  assert.deepEqual(shown({ ...row, state: 'charged' }), [iso('$0.02'), ' · admin.usagePlatform'])
+  assert.deepEqual(shown({ ...row, state: 'estimate' }), [iso('≈$0.02'), ' · admin.usagePlatformEstimate'])
+  assert.deepEqual(shown({ ...row, state: 'settling', micros: null }), ['admin.pendingSettlement', ''])
+  assert.deepEqual(shown({ ...row, state: 'unavailable', micros: null }), ['admin.usageNoAmount', ''])
+  // 整笔由订阅额度付 + 不含演示文稿：两件事都要写
+  assert.deepEqual(shown({ ...row, state: 'charged', paidBy: 'subscription', nonWalletMicros: 20000, partial: true }),
+    [iso('$0.02'), ' · admin.usagePaidSubscription · admin.usageNoPresentation'])
+  // ¥1.00 里 ¥0.60 是订阅额度：金额列只写钱包付的 ¥0.40
+  assert.deepEqual(shown({ ...row, currency: 'CNY', state: 'charged', micros: 1000000, nonWalletMicros: 600000 }),
+    [iso('¥0.40'), ` · admin.usagePlatform · admin.usagePlusOther:${iso('¥0.60')}`])
   assert.equal(call('usageCostText', { costSource: 'estimate', cost: null }), '—')
 })

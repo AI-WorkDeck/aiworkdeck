@@ -64,35 +64,57 @@ public class RecentUsageService {
     private final TurnCostService turnCost;
     private final ModelPriceDisplayService prices;
     private final PlatformModelCatalog catalog;
+    private final com.checkba.service.account.AccountService accountService;
     private final Set<String> asking = ConcurrentHashMap.newKeySet();
-    private final ExecutorService asker = Executors.newFixedThreadPool(4, r -> {
-        Thread t = new Thread(r, "recent-usage");
-        t.setDaemon(true);
-        return t;
-    });
+    private final ExecutorService asker = pool(4);
+    private final ExecutorService pricer = pool(1);
+    private final ExecutorService lister = pool(1);
+    private CompletableFuture<PlatformModelCatalog.Catalog> listRead;
+
+    private static ExecutorService pool(int threads) {
+        return Executors.newFixedThreadPool(threads, r -> {
+            Thread t = new Thread(r, "recent-usage");
+            t.setDaemon(true);
+            return t;
+        });
+    }
 
     @Autowired
     public RecentUsageService(PlatformTurnChargeRepository charges, TurnCostService turnCost,
-                              ModelPriceDisplayService prices, PlatformModelCatalog catalog) {
+                              ModelPriceDisplayService prices, PlatformModelCatalog catalog,
+                              com.checkba.service.account.AccountService accountService) {
         this.charges = charges;
         this.turnCost = turnCost;
         this.prices = prices;
         this.catalog = catalog;
+        this.accountService = accountService;
     }
 
-    /** All lines, newest first. Asks the website for the newest {@code shown} turns that are not final, for at most {@code wait}. */
+    /**
+     * All lines of the account that is connected now, newest first. Asks the website for the newest {@code shown} turns
+     * that are not final. Waits at most {@code wait} for all network answers together; later ones are there next time.
+     */
     public List<Line> lines(Long userId, List<TokenUsage> rows, int shown, Duration wait) {
+        long deadline = System.nanoTime() + wait.toNanos();
+        String account = accountService.billingAccountOrNull();
         Map<Object, List<TokenUsage>> groups = new LinkedHashMap<>();
         rows.stream()
+                .filter(r -> !isPlatform(r) || account == null || r.getBilledTo() == null || account.equals(r.getBilledTo()))
                 .sorted(Comparator.comparing(TokenUsage::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
                 .forEach(r -> groups.computeIfAbsent(isPlatform(r) && r.getTurnTag() != null ? r.getTurnTag() : new Object(),
                         k -> new ArrayList<>()).add(r));
         LocalDateTime now = LocalDateTime.now();
-        Map<String, PlatformTurnCharge> known = charges(groups.keySet());
-        List<CompletableFuture<Void>> asked = new ArrayList<>();
+        Map<String, PlatformTurnCharge> known = charges(tags(groups.keySet()));
+        boolean estimates = groups.entrySet().stream().anyMatch(e -> isPlatform(e.getValue().get(0))
+                && !(e.getKey() instanceof String tag && covers(known.get(tag), e.getValue())
+                        && !needsAsking(tag, known.get(tag), e.getValue(), now)));
+        CompletableFuture<ModelPriceDisplayService.ChargedRate> rate = estimates ? rate() : null;
+        CompletableFuture<PlatformModelCatalog.Catalog> list = estimates ? priceList() : null;
+
+        Map<String, CompletableFuture<Void>> asked = new LinkedHashMap<>();
         groups.entrySet().stream().limit(shown).forEach(e -> {
-            if (e.getKey() instanceof String tag && needsAsking(known.get(tag), e.getValue(), now) && asking.add(tag)) {
-                asked.add(CompletableFuture.runAsync(() -> {
+            if (e.getKey() instanceof String tag && needsAsking(tag, known.get(tag), e.getValue(), now) && asking.add(tag)) {
+                asked.put(tag, CompletableFuture.runAsync(() -> {
                     try {
                         turnCost.readTurnCharge(userId, tag);
                     } finally {
@@ -102,24 +124,47 @@ public class RecentUsageService {
             }
         });
         if (!asked.isEmpty()) {
-            try {
-                CompletableFuture.allOf(asked.toArray(CompletableFuture[]::new)).get(wait.toMillis(), TimeUnit.MILLISECONDS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            } catch (Exception e) {
-                log.debug("usage: some turn charges are not read yet: {}", e.toString());   // they go on in the background
-            }
-            known.putAll(charges(groups.keySet()));
+            await(CompletableFuture.allOf(asked.values().toArray(CompletableFuture[]::new)), deadline);
+            asked.keySet().forEach(known::remove);
+            known.putAll(charges(List.copyOf(asked.keySet())));
         }
-        Pricing pricing = groups.values().stream().anyMatch(g -> isPlatform(g.get(0))) ? pricing() : null;
+        Pricing pricing = estimates ? pricing(await(rate, deadline), await(list, deadline)) : null;
         List<Line> out = new ArrayList<>(groups.size());
         groups.forEach((key, group) -> out.add(line(group, key instanceof String tag ? known.get(tag) : null, pricing, now)));
         return out;
     }
 
-    private Map<String, PlatformTurnCharge> charges(Set<Object> keys) {
+    /** The answer if it comes in time, else null. */
+    private static <T> T await(CompletableFuture<T> answer, long deadline) {
+        try {
+            return answer.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            log.debug("usage: no answer yet: {}", e.toString());
+        }
+        return null;
+    }
+
+    private CompletableFuture<ModelPriceDisplayService.ChargedRate> rate() {
+        return CompletableFuture.supplyAsync(prices::currentRate, pricer);
+    }
+
+    /** One read at a time: a dead website must not pile up a queue of them. */
+    private synchronized CompletableFuture<PlatformModelCatalog.Catalog> priceList() {
+        if (listRead == null || listRead.isDone()) {
+            Long scope = PlatformAiUserScope.current();
+            listRead = CompletableFuture.supplyAsync(() -> PlatformAiUserScope.call(scope, catalog::current), lister);
+        }
+        return listRead;
+    }
+
+    private static List<String> tags(Set<Object> keys) {
+        return keys.stream().filter(String.class::isInstance).map(String.class::cast).toList();
+    }
+
+    private Map<String, PlatformTurnCharge> charges(List<String> tags) {
         Map<String, PlatformTurnCharge> out = new HashMap<>();
-        List<String> tags = keys.stream().filter(String.class::isInstance).map(String.class::cast).toList();
         for (int i = 0; i < tags.size(); i += 500) {
             for (PlatformTurnCharge c : charges.findAllById(tags.subList(i, Math.min(tags.size(), i + 500)))) {
                 out.put(c.getTurnTag(), c);
@@ -128,15 +173,17 @@ public class RecentUsageService {
         return out;
     }
 
-    /** Fewer billed calls than rows: the amount was read before the turn was over. */
+    /** Read before the last call, or fewer billed calls than rows: not the amount of the whole turn. */
     private static boolean covers(PlatformTurnCharge charge, List<TokenUsage> group) {
-        return charge != null && charge.getCalls() >= group.size();
+        LocalDateTime last = group.get(0).getCreatedAt();
+        return charge != null && charge.getCalls() >= group.size() && last != null && !charge.getCheckedAt().isBefore(last);
     }
 
-    private static boolean needsAsking(PlatformTurnCharge charge, List<TokenUsage> group, LocalDateTime now) {
+    private static boolean needsAsking(String tag, PlatformTurnCharge charge, List<TokenUsage> group, LocalDateTime now) {
         LocalDateTime last = group.get(0).getCreatedAt();
         if (last == null || last.isBefore(now.minus(ASK_FOR))) return false;
-        return !covers(charge, group) || charge.getCheckedAt().isBefore(last.plus(LATE_CALLS));
+        return !covers(charge, group) || PlatformTurnScope.openWork(tag) > 0
+                || TurnGenerations.idsFor(tag).size() > charge.getCalls() || charge.getCheckedAt().isBefore(last.plus(LATE_CALLS));
     }
 
     private static Line line(List<TokenUsage> group, PlatformTurnCharge charge, Pricing pricing, LocalDateTime now) {
@@ -148,11 +195,12 @@ public class RecentUsageService {
                     ESTIMATE, null, 0, null, null, false);
         }
         String source = PlatformUsageAccountant.SOURCE_PLATFORM;
+        boolean partial = PlatformTurnScope.hadUntaggedSpend(last.getTurnTag())
+                || group.stream().anyMatch(r -> Boolean.TRUE.equals(r.getPresentationSpend()));
         if (covers(charge, group)) {
             return new Line(main.getModel(), last.getCreatedAt(), tokens, source, null, CHARGED, charge.getMicros(),
-                    charge.getNonWalletMicros(), charge.getCurrency(), charge.getPaidBy(), charge.getPartial());
+                    charge.getNonWalletMicros(), charge.getCurrency(), charge.getPaidBy(), partial || charge.getPartial());
         }
-        boolean partial = PlatformTurnScope.hadUntaggedSpend(last.getTurnTag());
         BigDecimal micros = pricing == null ? null : BigDecimal.ZERO;
         for (TokenUsage row : group) {
             BigDecimal one = micros == null ? null : pricing.micros(row);
@@ -175,27 +223,14 @@ public class RecentUsageService {
         return row.getTotalTokens() == null ? 0 : row.getTotalTokens();
     }
 
-    /** Rate, margin and price list, read once per request. Null when the rate is unknown: no amount is invented. */
-    private Pricing pricing() {
-        try {
-            ModelPriceDisplayService.ChargedRate rate = prices.currentRate();
-            if (rate == null || !(rate.exchangeRate() > 0) || !(rate.marginMultiplier() > 0)) return null;
-            BigDecimal margin = BigDecimal.valueOf(rate.marginMultiplier());
-            BigDecimal perUsd = BigDecimal.valueOf(rate.exchangeRate()).multiply(margin);
-            Map<String, PlatformModelCatalog.Model> models = new HashMap<>();
-            boolean listInCny = false;
-            try {
-                PlatformModelCatalog.Catalog current = catalog.current();
-                listInCny = "CNY".equals(current.currency());
-                for (PlatformModelCatalog.Model m : current.models()) models.put(m.id(), m);
-            } catch (RuntimeException e) {
-                log.debug("usage: platform price list unavailable: {}", e.toString());
-            }
-            return new Pricing(rate.currency(), perUsd, listInCny ? margin : perUsd, models);
-        } catch (RuntimeException e) {
-            log.debug("usage: charged rate unavailable: {}", e.toString());
-            return null;
-        }
+    /** Null when the rate is unknown: no amount is invented. Without a price list only the built-in one is used. */
+    private static Pricing pricing(ModelPriceDisplayService.ChargedRate rate, PlatformModelCatalog.Catalog list) {
+        if (rate == null || !(rate.exchangeRate() > 0) || !(rate.marginMultiplier() > 0)) return null;
+        BigDecimal margin = BigDecimal.valueOf(rate.marginMultiplier());
+        BigDecimal perUsd = BigDecimal.valueOf(rate.exchangeRate()).multiply(margin);
+        Map<String, PlatformModelCatalog.Model> models = new HashMap<>();
+        if (list != null) list.models().forEach(m -> models.put(m.id(), m));
+        return new Pricing(rate.currency(), perUsd, list != null && "CNY".equals(list.currency()) ? margin : perUsd, models);
     }
 
     private record Pricing(String currency, BigDecimal perUsd, BigDecimal perListUnit,
@@ -203,7 +238,8 @@ public class RecentUsageService {
 
         /** One call, rounded up to a millionth like the website; null when its price is unknown. */
         BigDecimal micros(TokenUsage row) {
-            if (PlatformUsageAccountant.reportedCost(row)) {
+            // 0 for a call with tokens means that the provider did not say
+            if (row.getProviderCost() != null && row.getProviderCost().signum() > 0) {
                 return row.getProviderCost().multiply(perUsd).multiply(MILLION).setScale(0, RoundingMode.CEILING);
             }
             int prompt = row.getPromptTokens() == null ? 0 : row.getPromptTokens();
@@ -235,5 +271,7 @@ public class RecentUsageService {
     @PreDestroy
     void shutdown() {
         asker.shutdownNow();
+        pricer.shutdownNow();
+        lister.shutdownNow();
     }
 }

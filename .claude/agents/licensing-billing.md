@@ -826,9 +826,11 @@ security.license.trial-code.legacy-grace-until: "2026-09-30"
 （刚结束且估不出，只在 20 分钟内）→ `unavailable`。状态按时间算，不靠后台任务，所以没有永远待结算的行。
 - `TokenUsage.turnTag` 把行归到轮次；流式主循环记账跑在 HTTP 线程上，要靠 `AgentStreamHandler` 自己带标记。
 - 打开设置页只**读**官网（`TurnCostService.readTurnCharge`），绝不上报生成 id：上报会把这一轮从汇总兜底改成按次结算，取整就变了。
-- 官网账上的调用数少于本机行数 = 金额取早了，不当实扣显示。
+- 存下的金额只有在「调用数 ≥ 本机行数、且查询时间晚于最后一次调用」时才当实扣；再查时官网说还有没结清的就删掉它。
+- `TokenUsage.billedTo`（站点 + 账户）不是当前账户的平台行不显示、不进合计；老行没有这一列，只会是估算。
+- 一部分由订阅额度或点数付时，金额列只写钱包付的部分，其余写在来源旁边。
 - 合计 `local.platformTotals` 按币种分开，实扣与估算分两个数；界面目前不显示合计。
-- `PlatformUsageAccountant` 的基线只升不降；行上有 `providerCost` 时直接用它当 cost，并把基线推进同样的数。
+- `PlatformUsageAccountant` 的基线只升不降。别把 `providerCost` 混进基线：累计值里可能已含还没轮到对账的调用，会重复计。
 
 ## 已知地雷
 

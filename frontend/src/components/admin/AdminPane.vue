@@ -484,7 +484,7 @@
                     <text class="usage-model">{{ row.model || $t('admin.unknownModel') }}</text>
                     <text class="usage-time">
                       {{ formatUsageTime(row.createdAt) }}
-                      <text v-if="usageSourceLabel(row)"> · {{ usageSourceLabel(row) }}</text>
+                      <text v-if="usageNotes(row)">{{ usageNotes(row) }}</text>
                     </text>
                   </view>
                   <view class="usage-numbers">
@@ -1116,7 +1116,7 @@ import {
 } from '@/services/api.js'
 import { getCurrentUser, getSessionId, setSessionUser } from '@/utils/auth.js'
 import AvatarInitial from '@/components/account/AvatarInitial.vue'
-import { usageCost } from '@/utils/modelPricing.js'
+import { isolateAmount, usageCost, usageOtherAmount } from '@/utils/modelPricing.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { accountPageUrl, siteBaseUrl, siteLinks, loadSiteLinks, resetSiteLinks } from '@/utils/siteLinks.js'
 import { host } from '@/services/host.js'
@@ -1804,6 +1804,8 @@ export default {
     }
   },
   beforeUnmount() {
+    this.usageClosed = true
+    clearTimeout(this.usageTimer)
     this._modelCatalogDisposed = true
     if (this._permissionsUnsub) {
       this._permissionsUnsub()
@@ -2734,11 +2736,17 @@ export default {
       }
     },
     async loadAccountUsage() {
+      clearTimeout(this.usageTimer)
       try {
         this.accountUsage = await getAccountUsage()
       } catch (e) {
         // 账户已连但 Credits 为空时后端会报错，此处按「无额度」展示
         this.accountUsage = null
+      }
+      // 页面一直开着时「待结算」也要自己更新；后端 20 分钟后不再给这个状态，所以会停
+      clearTimeout(this.usageTimer)
+      if (!this.usageClosed && this.accountUsageRows.some(row => row.state === 'settling')) {
+        this.usageTimer = setTimeout(() => this.loadAccountUsage(), 60000)
       }
     },
     // 会员钱包卡（dev-board#183）：余额与会员数据分开取、分开失败——
@@ -3023,7 +3031,10 @@ export default {
     usageSourceLabel(row) {
       const src = row && row.costSource
       if (src === 'platform') {
-        if (row.state === 'charged') return this.$t('admin.usagePlatform')
+        if (row.state === 'charged') {
+          return this.$t(row.paidBy === 'subscription' ? 'admin.usagePaidSubscription'
+            : row.paidBy === 'bqt' ? 'admin.usagePaidBqt' : 'admin.usagePlatform')
+        }
         return row.state === 'estimate' ? this.$t('admin.usagePlatformEstimate') : ''
       }
       if (src === 'estimate') return this.$t('admin.usageEstimate')
@@ -3037,10 +3048,18 @@ export default {
         if (!row || row.costSource !== 'platform') return '—'
         return this.$t(row.state === 'settling' ? 'admin.pendingSettlement' : 'admin.usageNoAmount')
       }
-      if (row.partial) return this.$t('chat.turnCostPartial', { amount: cost.amount })
-      if (row.paidBy === 'subscription') return this.$t('chat.turnCostSubscription', { amount: cost.amount })
-      if (row.paidBy === 'bqt') return this.$t('chat.turnCostBqt', { amount: cost.amount })
-      return cost.amount
+      return isolateAmount(cost.amount)
+    },
+    // 金额之外要说清的两件事：不是钱包付的部分，以及没算进来的演示文稿生成
+    usageNotes(row) {
+      const label = this.usageSourceLabel(row)
+      const notes = label ? [label] : []
+      if (row && row.costSource === 'platform') {
+        const other = usageOtherAmount(row)
+        if (other) notes.push(this.$t('admin.usagePlusOther', { amount: isolateAmount(other) }))
+        if (row.partial) notes.push(this.$t('admin.usageNoPresentation'))
+      }
+      return notes.map(note => ' · ' + note).join('')
     },
     usageCostExact(row) {
       const cost = usageCost(row)

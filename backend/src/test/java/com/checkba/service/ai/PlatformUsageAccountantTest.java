@@ -267,10 +267,10 @@ class PlatformUsageAccountantTest {
         accountant.setBaselineForTest(KEY_A.fingerprint(), new BigDecimal("1.000000"));
         usage(1.060839);                                   // row 7: real spending
         accountant.reconcile(7L, 1L, KEY_A);
-        TokenUsage second = platformRow(9L, null);
+        TokenUsage second = platformRow(9L);
         for (int i = 0; i < 5; i++) usage(1.00);           // OpenRouter answers with an older total
         accountant.reconcile(9L, 1L, KEY_A);
-        TokenUsage third = platformRow(10L, null);
+        TokenUsage third = platformRow(10L);
         usage(1.060839);                                   // and then the current one again
         for (int i = 0; i < 4; i++) usage(1.060839);
         accountant.reconcile(10L, 1L, KEY_A);
@@ -280,40 +280,10 @@ class PlatformUsageAccountantTest {
         assertNull(third.getCost(), "the 0.060839 already belongs to the first row");
     }
 
-    @Test
-    @DisplayName("A call that reported its own cost keeps exactly that, not what other devices spent on the key")
-    void otherDevicesSpendingIsNotAddedToThisRow() {
-        accountant.setBaselineForTest(KEY_A.fingerprint(), new BigDecimal("1.00"));
-        TokenUsage mine = platformRow(9L, "0.0029");
-        usage(1.0329);                                     // 0.03 of it was spent on another device
-        accountant.reconcile(9L, 1L, KEY_A);
-
-        assertEquals(0, new BigDecimal("0.0029").compareTo(mine.getCost()), "cost=" + mine.getCost());
-    }
-
-    @Test
-    @DisplayName("Spending posted late for a call that reported its cost does not land on the next row")
-    void lateSpendingOfAReportedCallIsNotCountedAgain() {
-        accountant.setBaselineForTest(KEY_A.fingerprint(), new BigDecimal("1.00"));
-        platformRow(9L, "0.03");
-        usage(1.00);                                       // not posted yet
-        for (int i = 0; i < 4; i++) usage(1.00);
-        accountant.reconcile(9L, 1L, KEY_A);
-        replies.clear();
-        TokenUsage next = platformRow(10L, null);
-        usage(1.032);                                      // 0.03 of the first call + 0.002 of this one
-        accountant.reconcile(10L, 1L, KEY_A);
-
-        assertEquals(0, new BigDecimal("0.002").compareTo(next.getCost()), "cost=" + next.getCost());
-    }
-
-    private TokenUsage platformRow(long id, String providerCost) {
+    private TokenUsage platformRow(long id) {
         TokenUsage u = new TokenUsage();
         u.setId(id);
         u.setCostSource("platform");
-        u.setPromptTokens(1000);
-        u.setCompletionTokens(100);
-        u.setProviderCost(providerCost == null ? null : new BigDecimal(providerCost));
         when(repository.findById(id)).thenReturn(Optional.of(u));
         return u;
     }

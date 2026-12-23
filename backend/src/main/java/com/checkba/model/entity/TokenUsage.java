@@ -90,6 +90,14 @@ public class TokenUsage {
     @Column(length = 32)
     private String turnTag;
 
+    /** Site and account that paid (platform calls only, dev-board#2632): the machine can change account. */
+    @Column(length = 96)
+    private String billedTo;
+
+    /** The turn had already made a presentation, which the website cannot assign to a turn. */
+    @Column
+    private Boolean presentationSpend;
+
     public Long getId() {
         return id;
     }
@@ -208,6 +216,22 @@ public class TokenUsage {
 
     public void setTurnTag(String turnTag) {
         this.turnTag = turnTag;
+    }
+
+    public String getBilledTo() {
+        return billedTo;
+    }
+
+    public void setBilledTo(String billedTo) {
+        this.billedTo = billedTo;
+    }
+
+    public Boolean getPresentationSpend() {
+        return presentationSpend;
+    }
+
+    public void setPresentationSpend(Boolean presentationSpend) {
+        this.presentationSpend = presentationSpend;
     }
 
     @Override

@@ -117,7 +117,8 @@ export function chargedFormula(d) {
 export function usageCost(row) {
   if (row && row.costSource === 'platform') {
     if (!Number.isInteger(row.micros) || row.micros < 0 || !CURRENCY_SYMBOLS[row.currency]) return null
-    const shown = formatMicros(row.micros, row.currency)
+    // 一部分由订阅额度或点数付时，金额列只写钱包付的那部分，其余由 usageOtherAmount 说明
+    const shown = formatMicros(row.paidBy ? row.micros : row.micros - (row.nonWalletMicros || 0), row.currency)
     if (row.state === 'charged') return shown
     return {
       amount: shown.amount.startsWith('<') ? shown.amount : '≈' + shown.amount, // 「≈<$0.01」读不通，旁边已写「平台估算」
@@ -128,6 +129,16 @@ export function usageCost(row) {
   if (cost === null || cost === undefined || cost === '') return null
   const n = Number(cost)
   return { amount: '≈$' + (Number.isFinite(n) ? n : 0).toFixed(2), exactAmount: '' }
+}
+
+/** 钱包之外付的那部分；没有、或整笔都不是钱包付的（来源标签已说明）返回空串。 */
+export function usageOtherAmount(row) {
+  return row && !row.paidBy && row.nonWalletMicros > 0 ? formatMicros(row.nonWalletMicros, row.currency).amount : ''
+}
+
+/** 从右往左的语言里「<$0.01」会显示成「$0.01>」，用方向隔离符包住。 */
+export function isolateAmount(amount) {
+  return `\u2066${amount}\u2069`
 }
 
 /** 后端下发的档位；缺字段或越界返回 0（不分档渲染，而不是自己算一份）。 */

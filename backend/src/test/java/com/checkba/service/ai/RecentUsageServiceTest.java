@@ -35,6 +35,7 @@ class RecentUsageServiceTest {
     private final TurnCostService turnCost = mock(TurnCostService.class);
     private final ModelPriceDisplayService prices = mock(ModelPriceDisplayService.class);
     private final PlatformModelCatalog catalog = mock(PlatformModelCatalog.class);
+    private final com.checkba.service.account.AccountService account = mock(com.checkba.service.account.AccountService.class);
     private final LocalDateTime now = LocalDateTime.now();
     private RecentUsageService service;
 
@@ -48,7 +49,7 @@ class RecentUsageServiceTest {
         });
         rate("USD", 1);
         when(catalog.current()).thenReturn(list("USD"));
-        service = new RecentUsageService(charges, turnCost, prices, catalog);
+        service = new RecentUsageService(charges, turnCost, prices, catalog, account);
     }
 
     @AfterEach
@@ -191,5 +192,64 @@ class RecentUsageServiceTest {
         });
         verify(turnCost, times(1)).readTurnCharge(1L, TAG);   // the running question is not asked twice
         release.countDown();
+    }
+
+    @Test
+    @DisplayName("Enough billed calls, but read before the last one: an estimate, not the charge")
+    void helperCallsDoNotHideAnUnfinishedTurn() {
+        stored.put(TAG, charge(200000, 2, now.minusMinutes(9)));   // main call + a helper without a row
+        var line = service.lines(1L, List.of(row(TAG, "m", "0.0007", Duration.ofMinutes(9)),
+                row(TAG, "m", "0.0007", Duration.ofMinutes(8))), 50, WAIT).get(0);
+        assertEquals("estimate", line.state());
+    }
+
+    @Test
+    @DisplayName("Platform use paid by another account is not shown to this one; older rows without an owner stay")
+    void onlyTheConnectedAccountsPlatformUse() {
+        when(account.billingAccountOrNull()).thenReturn("intl:b");
+        TokenUsage a = row(TAG, "m", "0.001", Duration.ofMinutes(9));
+        a.setBilledTo("intl:a");
+        stored.put(TAG, charge(1200, 1, now));
+        TokenUsage b = row(null, "m", "0.002", Duration.ofMinutes(8));
+        b.setBilledTo("intl:b");
+        TokenUsage old = row(null, "m", "0.003", Duration.ofMinutes(7));
+        var lines = service.lines(1L, List.of(a, b, old), 50, WAIT);
+        assertEquals(List.of(3600L, 2400L), lines.stream().map(RecentUsageService.Line::micros).toList());
+        verifyNoInteractions(turnCost);
+        when(account.billingAccountOrNull()).thenReturn(null);
+        assertEquals(3, service.lines(1L, List.of(a, b, old), 50, WAIT).size());
+    }
+
+    @Test
+    @DisplayName("The presentation note is kept from the rows, for charges and estimates")
+    void presentationNoteFromTheRows() {
+        TokenUsage r = row(TAG, "m", "0.001", Duration.ofMinutes(9));
+        r.setPresentationSpend(true);
+        assertTrue(service.lines(1L, List.of(r), 50, WAIT).get(0).partial());
+        stored.put(TAG, charge(1200, 1, now));
+        assertTrue(service.lines(1L, List.of(r), 50, WAIT).get(0).partial());
+    }
+
+    @Test
+    @DisplayName("A price list that does not answer neither holds the page nor hides amounts that do not need it")
+    void slowPriceList() {
+        CountDownLatch release = new CountDownLatch(1);
+        when(catalog.current()).thenAnswer(inv -> { release.await(20, java.util.concurrent.TimeUnit.SECONDS); return list("USD"); });
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+            for (int i = 0; i < 3; i++) {
+                assertEquals(1200, service.lines(1L, List.of(row(null, "m", "0.001", Duration.ofMinutes(1))), 50,
+                        Duration.ofMillis(100)).get(0).micros());
+            }
+        });
+        verify(catalog, times(1)).current();
+        release.countDown();
+    }
+
+    @Test
+    @DisplayName("Final charges need no price list and no rate")
+    void finalChargesNeedNoPricing() {
+        stored.put(TAG, charge(1200, 1, now));
+        assertEquals("charged", service.lines(1L, List.of(row(TAG, "m", null, Duration.ofMinutes(9))), 50, WAIT).get(0).state());
+        verifyNoInteractions(catalog, prices);
     }
 }

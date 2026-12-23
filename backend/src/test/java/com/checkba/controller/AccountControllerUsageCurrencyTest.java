@@ -56,7 +56,7 @@ class AccountControllerUsageCurrencyTest {
         when(catalog.current()).thenThrow(new IllegalStateException("no price list"));
         ReflectionTestUtils.setField(controller, "recentUsageService", new com.checkba.service.ai.RecentUsageService(
                 mock(com.checkba.repository.PlatformTurnChargeRepository.class),
-                mock(com.checkba.service.ai.TurnCostService.class), prices, catalog));
+                mock(com.checkba.service.ai.TurnCostService.class), prices, catalog, mock(AccountService.class)));
         when(prices.currentRate()).thenReturn(
                 new ModelPriceDisplayService.ChargedRate("USD", 1, 1.2, "reported", "default", null));
     }

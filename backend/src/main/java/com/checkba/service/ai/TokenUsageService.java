@@ -100,7 +100,7 @@ public class TokenUsageService {
                 entity.setCost(null);
                 entity.setCostSource(PlatformUsageAccountant.SOURCE_PLATFORM);
                 entity.setProviderCost(providerCost);
-                entity.setTurnTag(PlatformTurnScope.current());
+                rememberTurn(entity);
             } else {
                 entity.setCost(calculateCost(modelId, promptTokens, completionTokens));
                 entity.setCostSource(PlatformUsageAccountant.SOURCE_ESTIMATE);
@@ -118,6 +118,21 @@ public class TokenUsageService {
             log.error("Failed to record token usage", e);
             return null;
         }
+    }
+
+    private com.checkba.service.account.AccountService accountService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setAccountService(com.checkba.service.account.AccountService accountService) {
+        this.accountService = accountService;
+    }
+
+    /** What Recent Usage needs to match this call with the website's charge (dev-board#2632). */
+    private void rememberTurn(com.checkba.model.entity.TokenUsage entity) {
+        String tag = PlatformTurnScope.current();
+        entity.setTurnTag(tag);
+        if (PlatformTurnScope.hadUntaggedSpend(tag)) entity.setPresentationSpend(true);
+        if (accountService != null) entity.setBilledTo(accountService.billingAccountOrNull());
     }
 
     /**
@@ -157,7 +172,7 @@ public class TokenUsageService {
         entity.setCost(platform ? null : providerCost);
         entity.setCostSource(platform ? PlatformUsageAccountant.SOURCE_PLATFORM
                 : PlatformUsageAccountant.SOURCE_ESTIMATE);
-        if (platform) entity.setTurnTag(PlatformTurnScope.current());
+        if (platform) rememberTurn(entity);
         tokenUsageRepository.save(entity);
         if (platform) scheduleReconcile(entity.getId(), userId);
     }

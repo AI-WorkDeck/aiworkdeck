@@ -973,6 +973,7 @@ public class AccountController {
         row.put("cost", line.ownKeyCost());
         row.put("state", line.state());
         row.put("micros", line.micros());
+        row.put("nonWalletMicros", line.nonWalletMicros());
         row.put("currency", line.currency());
         row.put("paidBy", line.paidBy());
         row.put("partial", line.partial());
