@@ -112,6 +112,11 @@ export default {
   "matterTypeBankruptcy": "Faillissement & herstructurering",
   "matterTypeOtherLegal": "Overige juridische zaken",
   "matterTypeNonLegal": "Niet-juridische zaken",
+  "dailyDigest": {
+    "todayAndOverdue": "Alle projecten · Vandaag vervallen: {count}, achterstallig: {overdue}",
+    "todayOnly": "Alle projecten · Vandaag vervallen: {count}",
+    "overdueOnly": "Alle projecten · Achterstallig: {overdue}",
+  },
   "next": {
     "eyebrow": "Volgende stap",
     "recentEyebrow": "Recent bestand",
@@ -123,6 +128,7 @@ export default {
     "moreTomorrow": "Nog {count} vervalt morgen | Nog {count} vervallen morgen",
     "moreOverdue": "Nog {count} te laat",
     "open": "{name} openen",
+    "openShort": "Openen",
     "complete": "Voltooien",
     "addNextStep": "Volgende stap toevoegen",
     "completed": "“{title}” voltooid",
@@ -140,7 +146,7 @@ export default {
     "nothingYet": "Deze zaak is nog leeg",
     "fillProfile": "Zaakgegevens aanvullen",
     "editProfile": "Zaakgegevens bewerken",
-    "finishEditing": "Gereed",
+    "collapseEditing": "Sluiten",
     "members": "Betrokkenen",
     "membersCount": "{count}",
     "completedActivity": "Voltooid: {title}"

@@ -26,7 +26,9 @@
         <text class="home-template-line-text">{{ templateLine }}</text>
       </view>
 
+      <!-- 动态是律师一方的工作记录，客户身份下整组没有 -->
       <ActivityFeed
+        v-if="!isClient"
         :versions="versions"
         :background-runs="backgroundRuns"
         :tasks="tasks"
@@ -42,6 +44,7 @@
 import { errorText } from '@/utils/errorToast.js'
 import ProfileHeader from '@/components/project-home/ProfileHeader.vue'
 import ActivityFeed from '@/components/project-home/ActivityFeed.vue'
+import { isLiveRun } from '@/components/project-home/overviewNext.js'
 import { templateProfileLine } from '@/utils/projectHomeFormat.js'
 import { taskStore, loadProjectTasks } from '@/utils/taskStore.js'
 import { loadOverview, loadOverviewPart, overviewPart, saveProfileField } from '@/utils/projectOverviewStore.js'
@@ -55,7 +58,7 @@ export default {
     compact: { type: Boolean, default: false },
     canEdit: { type: Boolean, default: false },
     isClient: { type: Boolean, default: false },
-    /** 宿主已经知道当前用户在这份案卷里的身份；确认之前不取文件树与版本记录 */
+    /** 宿主已经知道当前用户在这份案卷里的身份；确认之前只取案件信息 */
     accessReady: { type: Boolean, default: true },
     /** C16：共享案卷的参与人总数（案件库名单：律师 + 客户）；null = 用本机统计 */
     sharedMemberCount: { type: Number, default: null },
@@ -88,6 +91,10 @@ export default {
       const entry = taskStore.byProject[String(this.projectId)]
       return (entry && entry.list) || []
     },
+    /** 只有要给进行中的 AI 任务配上对话名时，才需要对话清单 */
+    needsTitles() {
+      return !this.isClient && this.backgroundRuns.some((r) => r.kind !== 'assignment' && isLiveRun(r))
+    },
     templateFileId() {
       return this.isClient ? null : (this.data('files') || {}).templateFileId || null
     },
@@ -102,6 +109,12 @@ export default {
     },
     accessReady(ready) {
       if (ready) this.load()
+    },
+    needsTitles: {
+      immediate: true,
+      handler(needed) {
+        if (needed) loadOverviewPart(this.projectId, 'conversations')
+      },
     },
     // 画像文件找到了才取它的正文
     templateFileId: {
@@ -124,10 +137,10 @@ export default {
       this.load({ force: true })
     },
     load(options) {
-      const parts = ['profile', 'stats', 'conversations']
-      // 版本记录与文件树都直接拒绝客户：不发注定失败的请求
-      if (this.accessReady && !this.isClient) parts.push('versions', 'files')
-      loadOverview(this.projectId, parts, options)
+      loadOverview(this.projectId, ['profile'], options)
+      // 其余几份都是律师一方的：版本记录与文件树后端直接拒绝客户，统计里带着文件数与后台任务的标题
+      if (!this.accessReady || this.isClient) return
+      loadOverview(this.projectId, ['stats', 'versions', 'files'], options)
       loadProjectTasks(this.projectId, options).catch((e) => console.warn('[ProjectHomePane] 读取任务失败', e))
     },
     async onProfileSave(payload) {

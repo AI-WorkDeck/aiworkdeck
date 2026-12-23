@@ -112,6 +112,11 @@ export default {
   "matterTypeBankruptcy": "破產重整",
   "matterTypeOtherLegal": "其他法律事務",
   "matterTypeNonLegal": "非法律事務",
+  dailyDigest: {
+    todayAndOverdue: '全部專案：今天有 {count} 件事項，{overdue} 件已逾期',
+    todayOnly: '全部專案：今天有 {count} 件事項',
+    overdueOnly: '全部專案：有 {overdue} 件事項已逾期',
+  },
   next: {
     eyebrow: '下一步',
     recentEyebrow: '最近的檔案',
@@ -123,6 +128,7 @@ export default {
     moreTomorrow: '另有 {count} 件明天到期',
     moreOverdue: '另有 {count} 件已逾期',
     open: '開啟 {name}',
+    openShort: '開啟',
     complete: '完成',
     addNextStep: '新增下一步',
     completed: '已完成「{title}」',
@@ -140,7 +146,7 @@ export default {
     nothingYet: '這個案子還沒有內容',
     fillProfile: '補充案件資訊',
     editProfile: '編輯案件資訊',
-    finishEditing: '完成',
+    collapseEditing: '收合',
     members: '參與人',
     membersCount: '{count} 位',
     completedActivity: '完成了：{title}',

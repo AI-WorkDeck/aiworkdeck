@@ -112,6 +112,11 @@ export default {
   "matterTypeBankruptcy": "दिवालियापन और पुनर्गठन",
   "matterTypeOtherLegal": "अन्य कानूनी मामले",
   "matterTypeNonLegal": "गैर-कानूनी मामले",
+  "dailyDigest": {
+    "todayAndOverdue": "सभी प्रोजेक्ट · आज देय: {count}, विलंबित: {overdue}",
+    "todayOnly": "सभी प्रोजेक्ट · आज देय: {count}",
+    "overdueOnly": "सभी प्रोजेक्ट · विलंबित: {overdue}",
+  },
   "next": {
     "eyebrow": "अगला कदम",
     "recentEyebrow": "हाल की फ़ाइल",
@@ -123,6 +128,7 @@ export default {
     "moreTomorrow": "कल देय {count} और",
     "moreOverdue": "{count} और अतिदेय",
     "open": "{name} खोलें",
+    "openShort": "खोलें",
     "complete": "पूर्ण करें",
     "addNextStep": "अगला कदम जोड़ें",
     "completed": "“{title}” पूर्ण हुआ",
@@ -140,7 +146,7 @@ export default {
     "nothingYet": "इस मामले में अभी कुछ नहीं है",
     "fillProfile": "मामले का विवरण जोड़ें",
     "editProfile": "मामले का विवरण संपादित करें",
-    "finishEditing": "हो गया",
+    "collapseEditing": "बंद करें",
     "members": "प्रतिभागी",
     "membersCount": "{count}",
     "completedActivity": "पूर्ण किया: {title}"

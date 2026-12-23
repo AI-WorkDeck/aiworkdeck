@@ -84,14 +84,15 @@ export function linkedFile(task) {
 
 /**
  * 主角 → 按钮。要换主按钮规则只改这里。
- * [{ key: 'open' | 'complete' | 'add-next', primary?, file? }]
+ * [{ key: 'open' | 'complete' | 'add-next', primary?, file?, short? }]
  */
 export function heroActions(hero, access) {
   if (!hero || access.isClient) return []
   const actions = []
   const file = hero.kind === 'task' ? linkedFile(hero.task)
     : hero.kind === 'file' ? { fileId: hero.file.id, fileName: hero.file.name } : null
-  if (file) actions.push({ key: 'open', primary: true, file })
+  // 主角就是这份文件时标题已经是文件名，按钮只写「打开」
+  if (file) actions.push({ key: 'open', primary: true, file, short: hero.kind === 'file' })
   if (access.canEdit && (hero.kind === 'task' || hero.kind === 'next')) actions.push({ key: 'complete' })
   if (access.canEdit && hero.kind === 'file') actions.push({ key: 'add-next' })
   return actions
@@ -206,7 +207,8 @@ const isRoot = (parentId) => parentId == null || Number(parentId) === 0
 const isDeleted = (f) => !!(f.isDeleted || f.deleted)
 
 /**
- * 整棵文件树 → 概览要的那一点：最近改过的 5 个文件、有没有更多、`_模板/画像.json` 的 id、根级名字。
+ * 整棵文件树 → 概览要的那一点：最近改过的 6 个文件（最近的那份可能当主角，列表仍要够 5 行）、
+ * 一共几份、`_模板/画像.json` 的 id、根级名字。
  * `_模板`、暂存区、以点开头的目录连同子树都不算案卷内容。
  */
 export function summarizeFiles(list) {
@@ -228,16 +230,27 @@ export function summarizeFiles(list) {
   }
   const visible = all
     .filter((f) => !f.isFolder && !internal(String(f.name || '')) && !hiddenFolder(f.parentId))
-    .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')) || Number(b.id) - Number(a.id))
+    // ISO 时间直接比字符串；不用 localeCompare，几百份文件时它要好几毫秒
+    .sort((a, b) => {
+      const x = String(a.updatedAt || ''), y = String(b.updatedAt || '')
+      return x === y ? Number(b.id) - Number(a.id) : x < y ? 1 : -1
+    })
   const template = all.find((f) => f.isFolder && f.name === TEMPLATE_FOLDER_NAME && isRoot(f.parentId))
   const profile = template && all.find((f) => !f.isFolder && f.name === TEMPLATE_PROFILE_FILE && String(f.parentId) === String(template.id))
-  const { rows, more } = sliceGroup(visible)
   return {
-    recent: rows,
-    more,
+    recent: visible.slice(0, GROUP_LIMIT + 1),
+    total: visible.length,
     templateFileId: profile ? profile.id : null,
     rootNames: all.filter((f) => isRoot(f.parentId)).map((f) => String(f.name || '')),
   }
+}
+
+/** 「最近文件」的行：主角已经是其中一份时不再列它。 */
+export function fileRows(files, hero) {
+  const recent = (files && files.recent) || []
+  const rows = hero && hero.kind === 'file' ? recent.filter((f) => f.id !== hero.file.id) : recent
+  const total = ((files && files.total) || 0) - (recent.length - rows.length)
+  return { rows: rows.slice(0, GROUP_LIMIT), more: total > GROUP_LIMIT }
 }
 
 export function summarizeConversations(list) {
@@ -256,6 +269,8 @@ export function splitFileName(name) {
 // ==================== 左栏 ====================
 
 const PROFILE_ORDER = ['client', 'counterparty', 'matterType', 'openedAt']
+/** 编辑状态的顺序：与平时一致，「下一步」放最后。 */
+export const PROFILE_EDIT_ORDER = [...PROFILE_ORDER, 'nextStep']
 
 /**
  * 案件信息常显哪几行。openedAt 只有建档时间兜底（source=default）、别的都没填时整份算空，不列。
@@ -270,8 +285,15 @@ export function profileRows(fields, memberCount) {
     rows: empty ? [] : shown.map((f) => f.fieldKey),
     members: !empty && Number(memberCount) > 1 ? Number(memberCount) : 0,
     empty,
-    complete: list.length > 0 && list.every(filled),
+    // 「下一步」填没填在中间主列管，不影响这里是「补充」还是「编辑」
+    complete: shown.length === PROFILE_ORDER.length,
   }
+}
+
+/** 还没了结的后台任务：在跑、等人、断了或出错。已经结束或取消的不算。 */
+const LIVE_RUNS = ['RUNNING', 'PAUSED', 'AWAITING_APPROVAL', 'AWAITING_INPUT', 'INTERRUPTED', 'ERROR']
+export function isLiveRun(run) {
+  return LIVE_RUNS.includes(run && run.status)
 }
 
 function toMs(value) {
@@ -279,11 +301,14 @@ function toMs(value) {
   return Number.isNaN(ms) ? 0 : ms
 }
 
-/** 动态：版本、后台任务、已完成的任务合成一条时间线，最近的在前。 */
+/**
+ * 动态：版本、后台任务、已完成的任务合成一条时间线，最近的在前。
+ * 已结束的普通对话不进（它就在「最近对话」里）；交办不进对话列表，结束了也留在这里。
+ */
 export function mergeActivity({ versions, runs, tasks } = {}) {
   const all = [
     ...(versions || []).map((v) => ({ key: 'ver-' + v.sha, kind: 'version', at: v.when, item: v })),
-    ...(runs || []).map((r) => ({ key: 'run-' + r.conversationId, kind: 'run', at: r.updatedAt, item: r })),
+    ...(runs || []).filter((r) => r && (r.kind === 'assignment' || isLiveRun(r))).map((r) => ({ key: 'run-' + r.conversationId, kind: 'run', at: r.updatedAt, item: r })),
     ...(tasks || []).filter((t) => t && isDone(t)).map((t) => ({ key: 'done-' + t.id, kind: 'done', at: t.updatedAt, item: t })),
   ].sort((a, b) => toMs(b.at) - toMs(a.at))
   return sliceGroup(all)

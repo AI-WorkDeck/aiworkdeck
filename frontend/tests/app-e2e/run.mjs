@@ -845,6 +845,21 @@ try {
   })
 
   await step('rail「项目概览」开左栏面板，中栏没开标签时是概览主列', async () => {
+    // 上一步在项目内开过欢迎标签，点当前项目那一行不会关掉它；有标签时中栏不是概览主列，
+    // 所以先像用户一样逐个关掉标签。
+    for (let i = 0; i < 10; i++) {
+      const box = await page.evaluate(() => {
+        const tab = [...document.querySelectorAll('.tabs-bar .tab-item')].find((e) => e.offsetParent !== null)
+        const x = tab && tab.querySelector('.tab-close')
+        if (!x) return null
+        x.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        const r = x.getBoundingClientRect()
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+      })
+      if (!box) break
+      await page.mouse.click(box.x, box.y)
+      await sleep(300)
+    }
     await mouseClickSel('[title="项目概览"]')
     // 组件根类名即 e2e 稳定锚点（仓里既有惯例：.cloud-bar / .adopt-dialog / .clip-panel）。
     // 只等容器是不够的——子组件挂载失败时容器照样在。

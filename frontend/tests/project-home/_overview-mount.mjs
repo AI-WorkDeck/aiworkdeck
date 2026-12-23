@@ -18,6 +18,8 @@ const { parse } = require('@vue/compiler-sfc')
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), '../../src')
 const dom = new JSDOM('<!doctype html><body></body>', { url: 'http://localhost', pretendToBeVisual: true })
 for (const key of ['window', 'document', 'Document', 'Element', 'Node', 'Event', 'HTMLElement', 'SVGElement', 'requestAnimationFrame', 'cancelAnimationFrame', 'getComputedStyle', 'MutationObserver']) globalThis[key] = dom.window[key]
+// 过渡靠 rAF 推进：换成立即执行，离场元素在 settle() 内就摘掉
+globalThis.requestAnimationFrame = dom.window.requestAnimationFrame = (fn) => setImmediate(() => fn(0))
 dom.window.Element.prototype.scrollIntoView = function () { this.dataset.scrolled = '1' }
 export const Vue = require('vue/dist/vue.cjs.js')
 

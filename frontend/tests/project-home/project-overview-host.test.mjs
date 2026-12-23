@@ -132,3 +132,75 @@ test('共享取数：在途复用、短时间内不重取、force 重取；后�
   assert.ok(store.overviewPart(3, 'profile').error)
   assert.equal(app.calls.length, 4)
 })
+
+test('右侧正列着「近期对话」才让主列收起那一组；在某个对话里、面板关着、停在别的面板、没有对话可列都不收', () => {
+  const hide = (over) => host({ showAiPanel: true, rightPaneKey: 'ai', currentConversationId: null, chatHistoryList: [{ id: 'c' }], loadingHistory: false, ...over }).vm.overviewHideConversations
+  assert.equal(hide({}), true)
+  assert.equal(hide({ currentConversationId: 'c' }), false)
+  assert.equal(hide({ showAiPanel: false }), false)
+  assert.equal(hide({ rightPaneKey: 'plugin-insight' }), false)
+  assert.equal(hide({ chatHistoryList: [] }), false)
+  assert.equal(hide({ chatHistoryList: [], loadingHistory: true }), true, '清单还在取：不让主列闪一下又收走')
+  assert.equal(hide({ showAiPanel: false, isChatMode: true }), true)
+  assert.equal((PAGE.match(/:hide-conversations="overviewHideConversations"/g) || []).length, 1)
+  // 判据与 ChatInterface 自己那一段一致：新对话空态 + 有近期对话
+  const chat = readFileSync(new URL('../../src/components/ChatInterface.vue', import.meta.url), 'utf8')
+  assert.match(chat, /v-if="bubbles\.length === 0 && !isStreaming" class="empty-flow-container"/)
+  assert.match(chat, /v-if="recentHistory && recentHistory\.length > 0" class="empty-bottom-section"/)
+  assert.match(chat, /emit\('conversation-changed', id \|\| null\), \{ immediate: true \}/)
+})
+
+test('一次打开只发一次整树请求：资源管理器在场时概览等它那一次；它失败、不在场或在回收站才自己取', async () => {
+  const files = [{ id: 1, name: 'a.docx', updatedAt: '2026-12-01' }]
+  const world = (tree) => {
+    const h = host({ $refs: tree ? { fileTree: tree } : {} }, { api: { getProjectFiles: async () => files } })
+    h.vm.registerOverviewTree()
+    return h
+  }
+  let done
+  const tree = { showTree: true, viewMode: 'files', allFiles: [], loadError: null, _fileLoadPromise: new Promise((r) => { done = r }) }
+  const a = world(tree)
+  const loading = a.store.loadOverviewPart(3, 'files')
+  // 等的过程中资源管理器又重拉了一次：以新的那次为准
+  let done2
+  tree._fileLoadPromise = new Promise((r) => { done2 = r })
+  done()
+  await new Promise((r) => setImmediate(r))
+  assert.equal(a.store.overviewPart(3, 'files'), undefined)
+  tree.allFiles = files; done2()
+  await loading
+  assert.deepEqual(a.store.overviewPart(3, 'files').data.recent.map((f) => f.id), [1])
+  assert.deepEqual(a.app.calls, [], '概览自己没有发请求')
+
+  for (const other of [null, { ...tree, loadError: new Error('x') }, { ...tree, viewMode: 'recycle' }]) {
+    const b = world(other)
+    await b.store.loadOverviewPart(3, 'files')
+    assert.deepEqual(b.app.names(), ['getProjectFiles'])
+  }
+  a.vm.unregisterOverviewTree()
+  await a.store.loadOverviewPart(3, 'files', { force: true })
+  assert.deepEqual(a.app.names(), ['getProjectFiles'], '工作台卸载后不再指着它')
+  // 别的项目不借用这棵树
+  const c = world(tree)
+  await c.store.loadOverviewPart(9, 'files')
+  assert.deepEqual(c.app.names(), ['getProjectFiles'])
+  assert.match(PAGE, /onLoad\(query\) \{[\s\S]{0,160}this\.registerOverviewTree\?\.\(\)/)
+  assert.match(PAGE, /beforeUnmount\(\) \{[\s\S]{0,1200}this\.unregisterOverviewTree\?\.\(\)/)
+})
+
+test('当日摘要：每天一次、写明全部项目，显示在状态栏而不是盖住主角的 toast；5 秒后收起', async (ctx) => {
+  const h = host({}, { api: { getCalendarSummary: async () => ({ data: { overdue: 2, today: 1 } }) } })
+  window.localStorage.removeItem('awd_task_digest_date')
+  const { todayDigest } = h.app.load('utils/taskReminders.js')
+  ctx.mock.timers.enable({ apis: ['setTimeout'] })
+  assert.deepEqual(await todayDigest({ show: (text) => h.vm.showDailyDigest(text) }), { overdue: 2, today: 1 })
+  assert.equal(h.vm.dailyDigest, '全部项目：今天有 1 件事项，2 件已逾期')
+  assert.deepEqual(h.app.toasts, [])
+  ctx.mock.timers.tick(5000)
+  assert.equal(h.vm.dailyDigest, '')
+  await todayDigest({ show: (text) => h.vm.showDailyDigest(text) })
+  assert.equal(h.vm.dailyDigest, '', '当天第二次不再出现')
+  ctx.mock.timers.reset()
+  assert.match(PAGE, /<view class="status-bar" v-if="!isClientView">[\s\S]*?v-if="dailyDigest" class="status-item status-digest" role="status"[\s\S]*?class="status-spacer"/)
+  assert.match(PAGE, /if \(!this\.isClientView\) todayDigest\(\{ show: \(text\) => this\.showDailyDigest\(text\) \}\)/)
+})

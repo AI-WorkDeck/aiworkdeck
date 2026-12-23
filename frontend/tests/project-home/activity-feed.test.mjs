@@ -83,15 +83,17 @@ function feedRows(props) {
 test('AI task rows name their conversation and can be opened; standing assignments show their title', () => {
   const rows = feedRows({
     backgroundRuns: [
-      { conversationId: 'c1', status: '已完成' },
-      { conversationId: 'chart-9', status: '已完成' },
+      { conversationId: 'c1', status: 'RUNNING' },
+      { conversationId: 'chart-9', status: 'ERROR' },
+      { conversationId: 'c2', status: 'FINISHED' },
       { conversationId: 'asg-1', status: 'FINISHED', kind: 'assignment', title: '新文件摘要与风险清单' },
     ],
-    conversations: [{ conversationId: 'c1', title: '合同审查' }],
+    conversations: [{ conversationId: 'c1', title: '合同审查' }, { conversationId: 'c2', title: '已经聊完的' }],
   })
-  assert.equal(rows[0].title, 'projects.aiTaskLabel(已完成) · 合同审查')
+  assert.equal(rows.length, 3, '已结束的普通对话不进动态，它就在「最近对话」里')
+  assert.equal(rows[0].title, 'projects.aiTaskLabel(RUNNING) · 合同审查')
   assert.equal(rows[0].conversationId, 'c1')
-  assert.equal(rows[1].title, 'projects.aiTaskLabel(已完成)')
+  assert.equal(rows[1].title, 'projects.aiTaskLabel(ERROR)')
   assert.equal(rows[1].conversationId, null)
   assert.equal(rows[2].title, 'projects.assignmentTaskDoneTitle(:新文件摘要与风险清单)')
   assert.equal(rows[2].conversationId, null)

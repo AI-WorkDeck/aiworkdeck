@@ -112,6 +112,11 @@ export default {
   "matterTypeBankruptcy": "الإفلاس وإعادة الهيكلة",
   "matterTypeOtherLegal": "مسائل قانونية أخرى",
   "matterTypeNonLegal": "مسائل غير قانونية",
+  "dailyDigest": {
+    "todayAndOverdue": "جميع المشاريع · تستحق اليوم: {count}، متأخرة: {overdue}",
+    "todayOnly": "جميع المشاريع · تستحق اليوم: {count}",
+    "overdueOnly": "جميع المشاريع · متأخرة: {overdue}",
+  },
   "next": {
     "eyebrow": "الخطوة التالية",
     "recentEyebrow": "أحدث ملف",
@@ -123,6 +128,7 @@ export default {
     "moreTomorrow": "مستحق غدًا أيضًا: {count}",
     "moreOverdue": "متأخر أيضًا: {count}",
     "open": "فتح {name}",
+    "openShort": "فتح",
     "complete": "تم الإنجاز",
     "addNextStep": "إضافة الخطوة التالية",
     "completed": "تم إنجاز «{title}»",
@@ -140,7 +146,7 @@ export default {
     "nothingYet": "لا يوجد محتوى في هذه القضية بعد",
     "fillProfile": "إضافة بيانات القضية",
     "editProfile": "تعديل بيانات القضية",
-    "finishEditing": "تم",
+    "collapseEditing": "إغلاق",
     "members": "المشاركون",
     "membersCount": "{count}",
     "completedActivity": "أُنجز: {title}"

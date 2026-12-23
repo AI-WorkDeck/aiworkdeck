@@ -112,6 +112,11 @@ export default {
   "matterTypeBankruptcy": "Insolvenz und Restrukturierung",
   "matterTypeOtherLegal": "Sonstige Rechtsangelegenheiten",
   "matterTypeNonLegal": "Nicht-rechtliche Angelegenheiten",
+  "dailyDigest": {
+    "todayAndOverdue": "Alle Projekte · Heute fällig: {count}, überfällig: {overdue}",
+    "todayOnly": "Alle Projekte · Heute fällig: {count}",
+    "overdueOnly": "Alle Projekte · Überfällig: {overdue}",
+  },
   "next": {
     "eyebrow": "Nächster Schritt",
     "recentEyebrow": "Letzte Datei",
@@ -123,6 +128,7 @@ export default {
     "moreTomorrow": "Noch {count} morgen fällig",
     "moreOverdue": "Noch {count} überfällig",
     "open": "{name} öffnen",
+    "openShort": "Öffnen",
     "complete": "Erledigen",
     "addNextStep": "Nächsten Schritt hinzufügen",
     "completed": "„{title}“ erledigt",
@@ -140,7 +146,7 @@ export default {
     "nothingYet": "Dieses Mandat ist noch leer",
     "fillProfile": "Mandatsdaten ergänzen",
     "editProfile": "Mandatsdaten bearbeiten",
-    "finishEditing": "Fertig",
+    "collapseEditing": "Schließen",
     "members": "Beteiligte",
     "membersCount": "{count}",
     "completedActivity": "Erledigt: {title}"

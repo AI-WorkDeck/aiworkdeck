@@ -10,7 +10,7 @@ import enProjects from '../../src/locales/en-US/projects.js'
 import enCalendar from '../../src/locales/en-US/calendar.js'
 import {
   chooseHero, urgentTask, heroActions, heroTimeLine, heroPeers, peersText, buildTaskRows, taskWhen, sliceGroup,
-  summarizeFiles, summarizeConversations, mergeActivity, splitFileName, nextStepDraft, msToNextMidnight, isMine, profileRows, clientMembership,
+  summarizeFiles, summarizeConversations, mergeActivity, splitFileName, nextStepDraft, msToNextMidnight, isMine, profileRows, clientMembership, fileRows, isLiveRun, PROFILE_EDIT_ORDER,
 } from '../../src/components/project-home/overviewNext.js'
 
 const tr = (tables) => (key, params = {}, plural) => {
@@ -219,17 +219,17 @@ test('最近文件：剔除文件夹、已删、_模板、以点开头与暂存�
     { ...file(9), id: 80, name: '.DS_Store' }, { ...file(9), id: 81, isDeleted: true }, { ...file(9), id: 82, name: '~$f1.docx' },
   ]
   const s = summarizeFiles(list)
-  assert.deepEqual(s.recent.map((f) => f.id), [6, 5, 4, 3, 2])
-  assert.equal(s.more, true)
+  assert.deepEqual(s.recent.map((f) => f.id), [6, 5, 4, 3, 2, 1])
+  assert.equal(s.total, 6)
   assert.equal(s.templateFileId, 51)
-  assert.deepEqual(summarizeFiles([]), { recent: [], more: false, templateFileId: null, rootNames: [] })
+  assert.deepEqual(summarizeFiles([]), { recent: [], total: 0, templateFileId: null, rootNames: [] })
   assert.ok(s.rootNames.includes('f1.docx'))
 })
 
 test('动态：版本、后台任务、已完成任务按时间倒序合并，5 条封顶；未完成的不出现', () => {
   const rows = mergeActivity({
     versions: [{ sha: 'a', when: '2026-12-23T01:00:00' }, { sha: 'b', when: '2026-12-21T01:00:00' }],
-    runs: [{ conversationId: 'r', updatedAt: '2026-12-22T01:00:00' }],
+    runs: [{ conversationId: 'r', status: 'RUNNING', updatedAt: '2026-12-22T01:00:00' }],
     tasks: [task(1, '2026-12-20', { status: 'DONE', updatedAt: '2026-12-23T02:00:00' }), task(2, '2026-12-20', { updatedAt: '2026-12-23T03:00:00' })],
   })
   assert.deepEqual(rows.rows.map((r) => r.key), ['done-1', 'ver-a', 'run-r', 'ver-b'])
@@ -265,6 +265,8 @@ test('案件信息：只列已填的，顺序固定，不含下一步；参与�
   assert.equal(profileRows(fields, 3).members, 3)
   assert.deepEqual(profileRows([{ fieldKey: 'openedAt', fieldValue: '2026-12-22', source: 'default' }], 1).rows, [], '全空时只剩按钮，不列建档时间')
   assert.equal(profileRows(fields.map((f) => ({ ...f, fieldValue: 'x' })), 1).complete, true)
+  assert.equal(profileRows(fields.map((f) => ({ ...f, fieldValue: f.fieldKey === 'nextStep' ? null : 'x' })), 1).complete, true, '「下一步」没填不算案件信息没填全')
+  assert.deepEqual(PROFILE_EDIT_ORDER, ['client', 'counterparty', 'matterType', 'openedAt', 'nextStep'])
 })
 
 test('零值与旧文案：中英文案里没有「0 个」「未填写」式的说法', () => {
@@ -280,4 +282,24 @@ test('有没有客户成员：名单完整才敢说没有，其余一律「不�
   assert.equal(m({ linked: null }), null, '还不知道进没进案件库')
   assert.equal(m({ linked: true }), null, '云端名单没并入（在读或读失败）')
   assert.equal(m({ linked: true, cloudMerged: true }), false)
+})
+
+test('最近文件列表：主角是其中一份时不重复列它，仍补足 5 行；只有它一份时整组为空', () => {
+  const f = summarizeFiles([1, 2, 3, 4, 5, 6, 7].map((n) => file(n)))
+  const hero = { kind: 'file', file: f.recent[0] }
+  assert.deepEqual(fileRows(f, hero).rows.map((x) => x.id), [6, 5, 4, 3, 2])
+  assert.equal(fileRows(f, hero).more, true)
+  const six = summarizeFiles([1, 2, 3, 4, 5, 6].map((n) => file(n)))
+  assert.equal(fileRows(six, { kind: 'file', file: six.recent[0] }).more, false)
+  assert.deepEqual(fileRows(f, { kind: 'task', task: task(1, '2026-12-23') }).rows.map((x) => x.id), [7, 6, 5, 4, 3])
+  const one = summarizeFiles([file(1)])
+  assert.deepEqual(fileRows(one, { kind: 'file', file: one.recent[0] }), { rows: [], more: false })
+})
+
+test('动态里的后台任务：没了结的才进，已结束 / 已取消的普通对话不进；交办结束了照样在', () => {
+  const run = (conversationId, status, over) => ({ conversationId, status, updatedAt: '2026-12-22T01:00:00', ...over })
+  const keys = (runs) => mergeActivity({ runs }).rows.map((r) => r.item.status)
+  assert.deepEqual(keys([run('a', 'FINISHED'), run('b', 'CANCELLED'), run('c', null), run('d', 'RUNNING'), run('e', 'ERROR')]), ['RUNNING', 'ERROR'])
+  for (const s of ['PAUSED', 'AWAITING_APPROVAL', 'AWAITING_INPUT', 'INTERRUPTED']) assert.ok(isLiveRun({ status: s }), s + ' 还没了结')
+  assert.deepEqual(keys([run('f', 'FINISHED', { kind: 'assignment' })]), ['FINISHED'])
 })

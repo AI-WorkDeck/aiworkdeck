@@ -127,6 +127,11 @@ export default {
   matterTypeNonLegal: 'Non-Legal Matters',
 
   // Project overview (overviewNext.js / ProjectNextPane.vue / ProjectHomePane.vue, dev-board#2641)
+  dailyDigest: {
+    todayAndOverdue: 'All projects · Due today: {count}, overdue: {overdue}',
+    todayOnly: 'All projects · Due today: {count}',
+    overdueOnly: 'All projects · Overdue: {overdue}',
+  },
   next: {
     eyebrow: 'Next step',
     recentEyebrow: 'Recent file',
@@ -138,6 +143,7 @@ export default {
     moreTomorrow: '{count} more due tomorrow',
     moreOverdue: '{count} more overdue',
     open: 'Open {name}',
+    openShort: 'Open',
     complete: 'Mark done',
     addNextStep: 'Add next step',
     completed: 'Marked “{title}” as done',
@@ -155,7 +161,7 @@ export default {
     nothingYet: 'Nothing in this matter yet',
     fillProfile: 'Add matter details',
     editProfile: 'Edit matter details',
-    finishEditing: 'Done',
+    collapseEditing: 'Close',
     members: 'People',
     membersCount: '{count}',
     completedActivity: 'Completed: {title}',

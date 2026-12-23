@@ -112,6 +112,11 @@ export default {
   "matterTypeBankruptcy": "Concurso de acreedores y reestructuración",
   "matterTypeOtherLegal": "Otros asuntos legales",
   "matterTypeNonLegal": "Asuntos no legales",
+  "dailyDigest": {
+    "todayAndOverdue": "Todos los proyectos · Vencen hoy: {count}, atrasadas: {overdue}",
+    "todayOnly": "Todos los proyectos · Vencen hoy: {count}",
+    "overdueOnly": "Todos los proyectos · Atrasadas: {overdue}",
+  },
   "next": {
     "eyebrow": "Próximo paso",
     "recentEyebrow": "Archivo reciente",
@@ -123,6 +128,7 @@ export default {
     "moreTomorrow": "{count} más vence mañana | {count} más vencen mañana",
     "moreOverdue": "{count} más con retraso",
     "open": "Abrir {name}",
+    "openShort": "Abrir",
     "complete": "Completar",
     "addNextStep": "Añadir próximo paso",
     "completed": "«{title}» completado",
@@ -140,7 +146,7 @@ export default {
     "nothingYet": "Este asunto aún está vacío",
     "fillProfile": "Completar datos del asunto",
     "editProfile": "Editar datos del asunto",
-    "finishEditing": "Listo",
+    "collapseEditing": "Cerrar",
     "members": "Participantes",
     "membersCount": "{count}",
     "completedActivity": "Completado: {title}"

@@ -128,6 +128,11 @@ export default {
   matterTypeNonLegal: '非法律事务',
 
   // 项目概览（overviewNext.js / ProjectNextPane.vue / ProjectHomePane.vue，dev-board#2641）
+  dailyDigest: {
+    todayAndOverdue: '全部项目：今天有 {count} 件事项，{overdue} 件已逾期',
+    todayOnly: '全部项目：今天有 {count} 件事项',
+    overdueOnly: '全部项目：有 {overdue} 件事项已逾期',
+  },
   next: {
     eyebrow: '下一步',
     recentEyebrow: '最近的文件',
@@ -139,6 +144,7 @@ export default {
     moreTomorrow: '另有 {count} 件明天到期',
     moreOverdue: '另有 {count} 件已逾期',
     open: '打开 {name}',
+    openShort: '打开',
     complete: '完成',
     addNextStep: '添加下一步',
     completed: '已完成“{title}”',
@@ -156,7 +162,7 @@ export default {
     nothingYet: '这个案子还没有内容',
     fillProfile: '补充案件信息',
     editProfile: '编辑案件信息',
-    finishEditing: '完成',
+    collapseEditing: '收起',
     members: '参与人',
     membersCount: '{count} 位',
     completedActivity: '完成了：{title}',

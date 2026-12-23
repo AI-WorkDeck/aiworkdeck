@@ -9,7 +9,7 @@
   taskStore，与左栏 ProjectHomePane 共用，不各取一遍。组件自己不跳页、不开弹窗，一律 emit 给宿主。
 
   权限：canEdit 为假时不出现任何写操作，投放区与拖入导入一并没有；isClient 时没有主角，
-  任务只列标题与日期、点不开，不取文件树，任何地方不出现文件名与负责人。宿主还没确认身份（accessReady=false）时先不画，
+  任务只列标题与日期、点不开，不取文件树与对话，任何地方不出现文件名、负责人与对话标题。宿主还没确认身份（accessReady=false）时先不画，
   确认过之后身份重查期间沿用上一次的结论，按钮不闪。
 -->
 <template>
@@ -69,7 +69,7 @@
               :title="action.file.fileName"
               :aria-label="$t('projects.next.open', { name: action.file.fileName })"
               @click="$emit('open-file', { fileId: action.file.fileId })"
-            ><span v-if="openLabel[0]" class="next-open-verb">{{ openLabel[0] }}</span><FileNameText :name="action.file.fileName" /><span v-if="openLabel[1]" class="next-open-verb">{{ openLabel[1] }}</span></component>
+            ><template v-if="action.short">{{ $t('projects.next.openShort') }}</template><template v-else><span v-if="openLabel[0]" class="next-open-verb">{{ openLabel[0] }}</span><FileNameText :name="action.file.fileName" /><span v-if="openLabel[1]" class="next-open-verb">{{ openLabel[1] }}</span></template></component>
             <component
               :is="'button'"
               v-else-if="action.key === 'complete'"
@@ -89,10 +89,12 @@
       </view>
 
       <!-- 刚完成的那件：撤销 -->
+      <Transition name="next-undo">
       <view v-if="undoBar" class="next-undo" role="status" @mouseenter="holdUndo" @mouseleave="releaseUndo">
-        <text class="next-undo-text" dir="auto" :title="undoBar.title">{{ undoBar.blocked ? $t('projects.next.undoBlocked') : $t('projects.next.completed', { title: undoBar.title }) }}</text>
+        <text class="next-undo-text" :title="undoBar.title">{{ undoBar.blocked ? $t('projects.next.undoBlocked') : $t('projects.next.completed', { title: undoBar.title }) }}</text>
         <component :is="'button'" v-if="!undoBar.blocked" ref="undoButton" type="button" class="next-link next-undo-btn" @click="undo">{{ $t('projects.next.undo') }}</component>
       </view>
+      </Transition>
 
       <AwdInlineError v-if="settled && loadError" :error="loadError" @retry="refresh" @refresh="refresh" />
 
@@ -101,10 +103,6 @@
         <view class="next-drop" :class="{ 'is-active': dropActive || importing }" :aria-busy="importing ? 'true' : null">
           <text class="next-drop-title">{{ $t('projects.next.dropTitle') }}</text>
           <component :is="'button'" type="button" class="next-btn next-choose" :disabled="importing" @click="$emit('choose-files')">{{ $t('projects.next.chooseFiles') }}</component>
-        </view>
-        <view class="next-empty-links">
-          <component :is="'button'" type="button" class="next-link next-new-doc" aria-haspopup="menu" @click="$emit('new-document', $event.currentTarget)">{{ $t('projects.next.newDocument') }}</component>
-          <component :is="'button'" type="button" class="next-link next-add-task" @click="$emit('open-task', null)">{{ $t('projects.next.addTask') }}</component>
         </view>
       </template>
       <text v-else-if="showNothing" class="next-nothing">{{ $t('projects.next.nothingYet') }}</text>
@@ -115,7 +113,7 @@
           <text class="next-group-title" role="heading" aria-level="2">{{ $t('projects.next.tasksTitle') }}</text>
           <component :is="'button'" v-if="rules.canEdit" type="button" class="next-link next-add-task" @click="$emit('open-task', null)">{{ $t('projects.next.addTask') }}</component>
         </view>
-        <TransitionGroup v-if="taskList.rows.length" name="next-row" tag="div" class="next-rows">
+        <TransitionGroup name="next-row" tag="div" class="next-rows">
           <view v-for="row in taskRows" :key="row.key" class="next-row next-task-row" :data-row-key="row.key">
             <component
               :is="'button'"
@@ -133,7 +131,7 @@
               :class="{ 'is-static': !rules.canEdit || !row.task }"
               @click="rules.canEdit && row.task && $emit('open-task', row.task)"
             >
-              <span class="next-row-title" dir="auto" :title="row.title">{{ row.title }}</span>
+              <span class="next-row-title" :title="row.title"><span class="next-row-title-text" dir="auto">{{ row.title }}</span></span>
               <span v-if="row.assignee" class="next-row-meta next-row-assignee" :title="row.assignee">{{ row.assignee }}</span>
               <span v-if="row.when.text" class="next-row-meta next-row-when" :class="{ 'is-overdue': row.when.overdue }">{{ row.when.text }}</span>
             </component>
@@ -143,13 +141,13 @@
       </view>
 
       <!-- 最近文件；案子里还没有文件时，这个位置是一条矮的投放行 -->
-      <view v-if="settled && !rules.isClient && files.recent.length" class="next-group next-files">
+      <view v-if="showFiles" class="next-group next-files">
         <view class="next-group-head">
           <text class="next-group-title" role="heading" aria-level="2">{{ $t('projects.next.filesTitle') }}</text>
           <component :is="'button'" v-if="rules.canEdit" type="button" class="next-link next-new-doc" aria-haspopup="menu" @click="$emit('new-document', $event.currentTarget)">{{ $t('projects.next.newDocument') }}</component>
         </view>
         <TransitionGroup name="next-row" tag="div" class="next-rows">
-          <view v-for="f in files.recent" :key="f.id" class="next-row next-file-row">
+          <view v-for="f in fileList.rows" :key="f.id" class="next-row next-file-row">
             <component :is="'button'" type="button" class="next-row-main" :title="f.name" :aria-label="f.name" @click="$emit('open-file', { fileId: f.id })">
               <svg class="next-row-icon" :class="fileKindClass(f.fileType)" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path v-for="d in fileGlyph(f.fileType)" :key="d" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
               <span class="next-row-title"><FileNameText :name="f.name" /></span>
@@ -157,18 +155,15 @@
             </component>
           </view>
         </TransitionGroup>
-        <component :is="'button'" v-if="files.more" type="button" class="next-link next-view-all" @click="$emit('view-all', 'files')">{{ $t('projects.next.viewAll') }}</component>
+        <component :is="'button'" v-if="fileList.more" type="button" class="next-link next-view-all" @click="$emit('view-all', 'files')">{{ $t('projects.next.viewAll') }}</component>
       </view>
       <view v-else-if="showDropStrip" class="next-drop is-strip" :class="{ 'is-active': dropActive || importing }" :aria-busy="importing ? 'true' : null">
         <text class="next-drop-title">{{ $t('projects.next.dropTitle') }}</text>
-        <view class="next-drop-actions">
-          <component :is="'button'" type="button" class="next-link next-new-doc" aria-haspopup="menu" @click="$emit('new-document', $event.currentTarget)">{{ $t('projects.next.newDocument') }}</component>
-          <component :is="'button'" type="button" class="next-btn next-choose" :disabled="importing" @click="$emit('choose-files')">{{ $t('projects.next.chooseFiles') }}</component>
-        </view>
+        <component :is="'button'" type="button" class="next-btn next-choose" :disabled="importing" @click="$emit('choose-files')">{{ $t('projects.next.chooseFiles') }}</component>
       </view>
 
       <!-- 最近对话 -->
-      <view v-if="settled && conversations.rows.length" class="next-group next-conversations">
+      <view v-if="showConversations" class="next-group next-conversations">
         <view class="next-group-head">
           <text class="next-group-title" role="heading" aria-level="2">{{ $t('projects.next.conversationsTitle') }}</text>
         </view>
@@ -176,7 +171,7 @@
           <view v-for="c in conversations.rows" :key="c.conversationId" class="next-row next-conversation-row">
             <component :is="'button'" type="button" class="next-row-main" @click="$emit('open-conversation', c.conversationId)">
               <svg class="next-row-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path v-for="d in GLYPHS.chat" :key="d" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
-              <span class="next-row-title" dir="auto" :title="c.title">{{ c.title }}</span>
+              <span class="next-row-title" :title="c.title"><span class="next-row-title-text" dir="auto">{{ c.title }}</span></span>
               <span class="next-row-meta">{{ formatActivityTime(c.updatedAt, now) }}</span>
             </component>
           </view>
@@ -184,8 +179,11 @@
         <component :is="'button'" v-if="conversations.more" type="button" class="next-link next-view-all" @click="$emit('view-all', 'conversations')">{{ $t('projects.next.viewAll') }}</component>
       </view>
 
-      <view v-if="settled && welcomeLink" class="next-footer">
-        <component :is="'button'" type="button" class="next-link next-welcome" @click="$emit('open-welcome')">{{ $t('welcome.openWelcome') }}</component>
+      <!-- 页脚：哪一组没画出来，它的入口就落到这里；空项目时居中排在投放区下面 -->
+      <view v-if="settled && (footerAddTask || footerNewDoc || welcomeLink)" class="next-footer" :class="{ 'is-centered': showDropZone }">
+        <component :is="'button'" v-if="footerAddTask" type="button" class="next-link next-add-task" @click="$emit('open-task', null)">{{ $t('projects.next.addTask') }}</component>
+        <component :is="'button'" v-if="footerNewDoc" type="button" class="next-link next-new-doc" aria-haspopup="menu" @click="$emit('new-document', $event.currentTarget)">{{ $t('projects.next.newDocument') }}</component>
+        <component :is="'button'" v-if="welcomeLink" type="button" class="next-link next-welcome" @click="$emit('open-welcome')">{{ $t('welcome.openWelcome') }}</component>
       </view>
     </view>
   </view>
@@ -202,14 +200,14 @@ import { personalName } from '@/utils/editorAuthor.js'
 import { formatActivityTime } from '@/utils/projectHomeFormat.js'
 import { nativeEvent, nativeDataTransfer, isExternalFileDrag, claimExternalDrop, captureDroppedFiles } from '@/utils/fileTreeExternalDrop.js'
 import { taskStore, loadProjectTasks, createTask, updateTask, deleteTask, subscribe } from '@/utils/taskStore.js'
-import { loadOverview, loadOverviewPart, overviewPart, profileField, saveProfileField, rereadProfile } from '@/utils/projectOverviewStore.js'
-import { chooseHero, urgentTask, heroActions, heroPeers, peersText, heroTimeLine, taskWhen, buildTaskRows, isMine, msToNextMidnight } from '@/components/project-home/overviewNext.js'
+import { loadOverview, overviewPart, profileField, saveProfileField, rereadProfile } from '@/utils/projectOverviewStore.js'
+import { chooseHero, urgentTask, heroActions, heroPeers, peersText, heroTimeLine, taskWhen, buildTaskRows, isMine, fileRows, msToNextMidnight } from '@/components/project-home/overviewNext.js'
 import { completeNextStep, undoNextStep } from '@/components/project-home/nextStepFlow.js'
 
 const UNDO_MS = 6000
 /** 连点只算一次：完成后主角立刻换成下一件，第二下会落在下一件的同一个按钮上。 */
 const DOUBLE_CLICK_MS = 600
-const NO_FILES = { recent: [], more: false, templateFileId: null, rootNames: [] }
+const NO_FILES = { recent: [], total: 0, templateFileId: null, rootNames: [] }
 const NO_CONVERSATIONS = { rows: [], more: false }
 
 export default {
@@ -231,6 +229,8 @@ export default {
     /** 宿主正在导入文件 */
     importing: { type: Boolean, default: false },
     welcomeLink: { type: Boolean, default: true },
+    /** 右侧面板此刻正列着「近期对话」：同屏不列第二遍 */
+    hideConversations: { type: Boolean, default: false },
   },
   // open-task(task | null=新建)；open-file({fileId})；view-all('tasks'|'files'|'conversations')；
   // import-files(File[]) 在 drop 同步阶段就已捕获；new-document(触发按钮的 DOM，菜单贴着它弹)
@@ -349,6 +349,9 @@ export default {
         return { key: row.key, task, title: task.title || '', assignee: others ? personalName(task.assigneeName) : '', when: taskWhen(task, this.tr, this.now, this.locale) }
       })
     },
+    fileList() {
+      return fileRows(this.files, this.hero)
+    },
     isEmptyProject() {
       return this.settled && !!this.hero && this.hero.kind === 'empty'
     },
@@ -359,11 +362,24 @@ export default {
       return this.settled && this.rules.canEdit && !this.isEmptyProject && !this.loadError && !this.files.recent.length
     },
     showTasks() {
-      return this.settled && !this.isEmptyProject && (this.taskList.rows.length > 0 || (this.rules.canEdit && !this.loadError))
+      return this.settled && this.taskList.rows.length > 0
+    },
+    showFiles() {
+      return this.settled && !this.rules.isClient && this.fileList.rows.length > 0
+    },
+    // 对话是律师的工作记录，客户身份下不列
+    showConversations() {
+      return this.settled && !this.rules.isClient && !this.hideConversations && this.conversations.rows.length > 0
+    },
+    footerAddTask() {
+      return this.rules.canEdit && !this.showTasks
+    },
+    footerNewDoc() {
+      return this.rules.canEdit && !this.showFiles
     },
     showNothing() {
       return this.settled && !this.rules.canEdit && !this.loadError && (!this.hero || this.hero.kind === 'empty')
-        && !this.taskList.rows.length && !this.files.recent.length && !this.conversations.rows.length
+        && !this.taskList.rows.length && !this.files.recent.length && !this.showConversations
     },
     acceptsDrop() {
       return (this.showDropZone || this.showDropStrip) && !this.importing
@@ -379,6 +395,9 @@ export default {
     canEdit: 'syncAccess',
     isClient: 'syncAccess',
     userId: 'syncAccess',
+    hideConversations(hidden) {
+      if (!hidden && this.access && !this.access.isClient) loadOverview(this.projectId, ['conversations'])
+    },
   },
   created() {
     // 不进响应式：定时器、在途标志
@@ -420,9 +439,13 @@ export default {
       this.load({ force: true })
     },
     load(options) {
-      // 客户身份不许取文件树：身份没确认之前不发那一个
-      loadOverview(this.projectId, ['profile', 'conversations', ...(this.access && !this.access.isClient ? ['files'] : [])], options)
+      loadOverview(this.projectId, ['profile', ...this.lawyerParts()], options)
       this.loadTasks(options)
+    },
+    /** 只给律师一方的两份：客户身份不取文件树与对话，身份没确认之前也先不取 */
+    lawyerParts() {
+      if (!this.access || this.access.isClient) return []
+      return this.hideConversations ? ['files'] : ['files', 'conversations']
     },
     async loadTasks(options) {
       const pid = this.projectId
@@ -439,7 +462,7 @@ export default {
       if (!this.accessReady) return
       const before = this.access
       this.access = { userId: this.userId, canEdit: this.canEdit && !this.isClient, isClient: this.isClient }
-      if (!this.isClient && (!before || before.isClient)) loadOverviewPart(this.projectId, 'files')
+      if (!this.isClient && (!before || before.isClient)) loadOverview(this.projectId, this.lawyerParts())
     },
     resetLocal() {
       clearTimeout(this.undoTimer)

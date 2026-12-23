@@ -112,6 +112,11 @@ export default {
   "matterTypeBankruptcy": "Kebankrapan & Penstrukturan",
   "matterTypeOtherLegal": "Perkara Undang-Undang Lain",
   "matterTypeNonLegal": "Perkara Bukan Undang-Undang",
+  "dailyDigest": {
+    "todayAndOverdue": "Semua Projek · Tamat tempoh hari ini: {count}, lewat: {overdue}",
+    "todayOnly": "Semua Projek · Tamat tempoh hari ini: {count}",
+    "overdueOnly": "Semua Projek · Lewat: {overdue}",
+  },
   "next": {
     "eyebrow": "Langkah seterusnya",
     "recentEyebrow": "Fail terkini",
@@ -123,6 +128,7 @@ export default {
     "moreTomorrow": "{count} lagi untuk esok",
     "moreOverdue": "{count} lagi tertunggak",
     "open": "Buka {name}",
+    "openShort": "Buka",
     "complete": "Tandakan selesai",
     "addNextStep": "Tambah langkah seterusnya",
     "completed": "“{title}” ditandakan selesai",
@@ -140,7 +146,7 @@ export default {
     "nothingYet": "Kes ini belum ada kandungan",
     "fillProfile": "Tambah maklumat kes",
     "editProfile": "Sunting maklumat kes",
-    "finishEditing": "Selesai",
+    "collapseEditing": "Tutup",
     "members": "Peserta",
     "membersCount": "{count}",
     "completedActivity": "Selesai: {title}"

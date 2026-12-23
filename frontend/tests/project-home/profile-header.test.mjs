@@ -66,10 +66,10 @@ test('every locale names all five profile fields; zh-CN matches the backend labe
   }
 })
 
-test('不自己补齐或排序 fields（服务端保证恒 5 条顺序固定）', () => {
-  assert.match(SRC, /v-for="f in fields"/)
-  assert.ok(!SRC.includes('.sort('), '不许排序')
-  assert.ok(!SRC.includes('FIELD_ORDER'), '不许在前端复制一份字段顺序表')
+test('不自己补齐 fields；顺序只有 overviewNext.js 一个出处', () => {
+  assert.match(SRC, /v-for="f in editFields"/)
+  assert.ok(SRC.includes('PROFILE_EDIT_ORDER'))
+  assert.ok(!SRC.includes('FIELD_ORDER = '), '组件里不许再写一份顺序表')
 })
 
 test('行内编辑而不是弹窗（awd-* 样式没有集中定义）', () => {

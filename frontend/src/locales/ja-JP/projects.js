@@ -112,6 +112,11 @@ export default {
   "matterTypeBankruptcy": "破産・再生",
   "matterTypeOtherLegal": "その他の法律案件",
   "matterTypeNonLegal": "法律案件以外",
+  dailyDigest: {
+    todayAndOverdue: 'すべてのプロジェクト · 本日期限: {count}、期限切れ: {overdue}',
+    todayOnly: 'すべてのプロジェクト · 本日期限: {count}',
+    overdueOnly: 'すべてのプロジェクト · 期限切れ: {overdue}',
+  },
   next: {
     eyebrow: '次の対応',
     recentEyebrow: '最近のファイル',
@@ -123,6 +128,7 @@ export default {
     moreTomorrow: '明日期限がほかに {count} 件',
     moreOverdue: '期限超過がほかに {count} 件',
     open: '{name} を開く',
+    openShort: '開く',
     complete: '完了にする',
     addNextStep: '次の対応を追加',
     completed: '「{title}」を完了しました',
@@ -140,7 +146,7 @@ export default {
     nothingYet: 'この案件にはまだ何もありません',
     fillProfile: '案件情報を追加',
     editProfile: '案件情報を編集',
-    finishEditing: '完了',
+    collapseEditing: '閉じる',
     members: 'メンバー',
     membersCount: '{count} 人',
     completedActivity: '完了：{title}',

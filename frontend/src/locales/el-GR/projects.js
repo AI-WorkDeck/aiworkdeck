@@ -112,6 +112,11 @@ export default {
   "matterTypeBankruptcy": "Πτώχευση & Αναδιάρθρωση",
   "matterTypeOtherLegal": "Άλλες Νομικές Υποθέσεις",
   "matterTypeNonLegal": "Μη Νομικές Υποθέσεις",
+  "dailyDigest": {
+    "todayAndOverdue": "Όλα τα έργα · Λήξη σήμερα: {count}, εκτός προθεσμίας: {overdue}",
+    "todayOnly": "Όλα τα έργα · Λήξη σήμερα: {count}",
+    "overdueOnly": "Όλα τα έργα · Εκτός προθεσμίας: {overdue}",
+  },
   "next": {
     "eyebrow": "Επόμενο βήμα",
     "recentEyebrow": "Πρόσφατο αρχείο",
@@ -123,6 +128,7 @@ export default {
     "moreTomorrow": "Ακόμη {count} για αύριο",
     "moreOverdue": "Ακόμη {count} σε καθυστέρηση",
     "open": "Άνοιγμα {name}",
+    "openShort": "Άνοιγμα",
     "complete": "Ολοκλήρωση",
     "addNextStep": "Προσθήκη επόμενου βήματος",
     "completed": "Ολοκληρώθηκε: «{title}»",
@@ -140,7 +146,7 @@ export default {
     "nothingYet": "Η υπόθεση δεν έχει ακόμη περιεχόμενο",
     "fillProfile": "Προσθήκη στοιχείων υπόθεσης",
     "editProfile": "Επεξεργασία στοιχείων υπόθεσης",
-    "finishEditing": "Τέλος",
+    "collapseEditing": "Κλείσιμο",
     "members": "Συμμετέχοντες",
     "membersCount": "{count}",
     "completedActivity": "Ολοκληρώθηκε: {title}"

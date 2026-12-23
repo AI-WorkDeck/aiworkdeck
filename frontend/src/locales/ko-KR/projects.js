@@ -112,6 +112,11 @@ export default {
   "matterTypeBankruptcy": "파산 및 구조조정",
   "matterTypeOtherLegal": "기타 법률 사건",
   "matterTypeNonLegal": "법률 외 사건",
+  dailyDigest: {
+    todayAndOverdue: '모든 프로젝트 · 오늘 마감: {count}, 기한 초과: {overdue}',
+    todayOnly: '모든 프로젝트 · 오늘 마감: {count}',
+    overdueOnly: '모든 프로젝트 · 기한 초과: {overdue}',
+  },
   next: {
     eyebrow: '다음 단계',
     recentEyebrow: '최근 파일',
@@ -123,6 +128,7 @@ export default {
     moreTomorrow: '내일 마감 {count}건 더',
     moreOverdue: '기한 지난 항목 {count}건 더',
     open: '{name} 열기',
+    openShort: '열기',
     complete: '완료',
     addNextStep: '다음 단계 추가',
     completed: '“{title}” 완료함',
@@ -140,7 +146,7 @@ export default {
     nothingYet: '이 사건에는 아직 내용이 없습니다',
     fillProfile: '사건 정보 추가',
     editProfile: '사건 정보 편집',
-    finishEditing: '완료',
+    collapseEditing: '닫기',
     members: '멤버',
     membersCount: '{count}명',
     completedActivity: '완료: {title}',

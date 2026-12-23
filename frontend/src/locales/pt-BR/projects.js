@@ -112,6 +112,11 @@ export default {
   "matterTypeBankruptcy": "Falência e reestruturação",
   "matterTypeOtherLegal": "Outros assuntos jurídicos",
   "matterTypeNonLegal": "Assuntos não jurídicos",
+  "dailyDigest": {
+    "todayAndOverdue": "Todos os projetos · Vencem hoje: {count}, atrasadas: {overdue}",
+    "todayOnly": "Todos os projetos · Vencem hoje: {count}",
+    "overdueOnly": "Todos os projetos · Atrasadas: {overdue}",
+  },
   "next": {
     "eyebrow": "Próximo passo",
     "recentEyebrow": "Arquivo recente",
@@ -123,6 +128,7 @@ export default {
     "moreTomorrow": "Mais {count} vence amanhã | Mais {count} vencem amanhã",
     "moreOverdue": "Mais {count} em atraso",
     "open": "Abrir {name}",
+    "openShort": "Abrir",
     "complete": "Concluir",
     "addNextStep": "Adicionar próximo passo",
     "completed": "“{title}” concluído",
@@ -140,7 +146,7 @@ export default {
     "nothingYet": "Este caso ainda está vazio",
     "fillProfile": "Completar dados do caso",
     "editProfile": "Editar dados do caso",
-    "finishEditing": "Concluído",
+    "collapseEditing": "Fechar",
     "members": "Participantes",
     "membersCount": "{count}",
     "completedActivity": "Concluído: {title}"

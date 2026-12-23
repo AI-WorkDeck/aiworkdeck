@@ -1173,6 +1173,7 @@
                   :access-ready="overviewAccessReady"
                   :has-client-members="overviewHasClients"
                   :importing="projectImporting"
+                  :hide-conversations="overviewHideConversations"
                   @open-task="openTaskDialog({ mode: $event ? 'edit' : 'create', task: $event })"
                   @open-file="onTaskOpenFile"
                   @open-conversation="openConversationInPanel"
@@ -2639,6 +2640,10 @@
       <BackendHealthStatus />
       <MobileBackupConsent v-if="isDesktopApp" />
       <MobileReceiveStatus v-if="isDesktopApp" :project-id="hasNamedProject ? projectId : null" @received="$refs.fileTree && $refs.fileTree.loadFiles()" />
+      <view v-if="dailyDigest" class="status-item status-digest" role="status" :title="dailyDigest">
+        <view class="status-dot amber"></view>
+        <text class="status-digest-text">{{ dailyDigest }}</text>
+      </view>
       <view class="status-spacer"></view>
       <view v-if="activeFileLeft" class="status-item status-file">
         <text>{{ getTabDisplayName(activeFileLeft) }}</text>
@@ -4470,6 +4475,8 @@ export default {
     this._relativeTimeTimer = null
     this.stopVersionStatusUpdates()
     this.stopMessageCenterBadge()
+    this.unregisterOverviewTree?.()
+    clearTimeout(this._dailyDigestTimer)
     this.stopAssistants()
     this._stopPluginUpdateChecks?.()
     this._stopMarketAutoUpdates?.()
@@ -4675,6 +4682,7 @@ export default {
   onLoad(query) {
     this.initializeChatViewMode?.(query || {})
     this.startShellFirst?.()
+    this.registerOverviewTree?.()
     this.initRestartRecovery(query || {})
     this._restartProjectReady = Promise.resolve()
     this._collabDisposed = false
@@ -4946,9 +4954,10 @@ export default {
     this.startAssistants()
     // 本机事项提醒（dev-board#899）：模块级单例、幂等
     startTaskReminders()
-    // 当日事项摘要 toast（每天一次，顺带写入 taskStore.global.summary，左栏「项目」面板的概览条读它）。
+    // 当日事项摘要（每天一次，顺带写入 taskStore.global.summary，左栏「项目」面板的概览条读它）。
     // 原挂在项目列表页 mounted，启动落点换成工作台外壳之后搬来（dev-board#1047）。CLIENT 看不到事项。
-    if (!this.isClientView) todayDigest().catch((e) => console.warn('[project-overview] 事项摘要读取失败', e))
+    // 显示在底部状态栏：全局 toast 的位置正好盖住项目概览的主角（dev-board#2641）
+    if (!this.isClientView) todayDigest({ show: (text) => this.showDailyDigest(text) }).catch((e) => console.warn('[project-overview] 事项摘要读取失败', e))
     readLocalMode().then((v) => { this.localMode = v })
     // 标签栏的滚轮横滚：只能原生挂（模板 @wheel 收到的是 uni 重建过的普通对象，
     // 见 utils/horizontalWheel.js），所以 DOM 就绪后挂一次，beforeUnmount 摘掉。

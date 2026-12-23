@@ -112,6 +112,11 @@ export default {
   "matterTypeBankruptcy": "การล้มละลายและการฟื้นฟูกิจการ",
   "matterTypeOtherLegal": "คดีอื่น ๆ",
   "matterTypeNonLegal": "งานที่ไม่ใช่คดี",
+  dailyDigest: {
+    todayAndOverdue: 'ทุกโปรเจกต์ · ครบกำหนดวันนี้: {count}, เกินกำหนด: {overdue}',
+    todayOnly: 'ทุกโปรเจกต์ · ครบกำหนดวันนี้: {count}',
+    overdueOnly: 'ทุกโปรเจกต์ · เกินกำหนด: {overdue}',
+  },
   next: {
     eyebrow: 'ขั้นตอนถัดไป',
     recentEyebrow: 'ไฟล์ล่าสุด',
@@ -123,6 +128,7 @@ export default {
     moreTomorrow: 'ครบกำหนดพรุ่งนี้อีก {count} รายการ',
     moreOverdue: 'เลยกำหนดอีก {count} รายการ',
     open: 'เปิด {name}',
+    openShort: 'เปิด',
     complete: 'เสร็จแล้ว',
     addNextStep: 'เพิ่มขั้นตอนถัดไป',
     completed: 'ทำ “{title}” เสร็จแล้ว',
@@ -140,7 +146,7 @@ export default {
     nothingYet: 'คดีนี้ยังไม่มีเนื้อหา',
     fillProfile: 'เพิ่มข้อมูลคดี',
     editProfile: 'แก้ไขข้อมูลคดี',
-    finishEditing: 'เสร็จสิ้น',
+    collapseEditing: 'ปิด',
     members: 'สมาชิก',
     membersCount: '{count} คน',
     completedActivity: 'ทำเสร็จ: {title}',

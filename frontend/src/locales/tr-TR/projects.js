@@ -112,6 +112,11 @@ export default {
   "matterTypeBankruptcy": "İflas ve Yeniden Yapılandırma",
   "matterTypeOtherLegal": "Diğer Hukuki Konular",
   "matterTypeNonLegal": "Hukuki Olmayan Konular",
+  "dailyDigest": {
+    "todayAndOverdue": "Tüm Projeler · Bugün teslim: {count}, gecikmiş: {overdue}",
+    "todayOnly": "Tüm Projeler · Bugün teslim: {count}",
+    "overdueOnly": "Tüm Projeler · Gecikmiş: {overdue}",
+  },
   "next": {
     "eyebrow": "Sonraki adım",
     "recentEyebrow": "Son dosya",
@@ -123,6 +128,7 @@ export default {
     "moreTomorrow": "Yarın biten {count} iş daha",
     "moreOverdue": "Geciken {count} iş daha",
     "open": "Aç: {name}",
+    "openShort": "Aç",
     "complete": "Tamamla",
     "addNextStep": "Sonraki adım ekle",
     "completed": "“{title}” tamamlandı",
@@ -140,7 +146,7 @@ export default {
     "nothingYet": "Bu dosyada henüz içerik yok",
     "fillProfile": "Dosya bilgisi ekle",
     "editProfile": "Dosya bilgilerini düzenle",
-    "finishEditing": "Bitti",
+    "collapseEditing": "Kapat",
     "members": "Katılımcılar",
     "membersCount": "{count}",
     "completedActivity": "Tamamlandı: {title}"

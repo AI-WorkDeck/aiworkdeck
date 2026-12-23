@@ -150,6 +150,7 @@ async function normalizeTimes(page) {
       const t = n.textContent
       const v = t
         .replace(/\d+\s*(秒|分钟|小时|天)前/g, '刚刚')
+        .replace(/(今天|昨天) \d{1,2}:\d{2}/g, '今天 09:30')
         .replace(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?/g, '2026-03-18 09:30')
         .replace(/\d{4}-\d{2}-\d{2}/g, '2026-03-18')
       if (v !== t) n.textContent = v

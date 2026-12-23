@@ -20,10 +20,10 @@
     <!-- 编辑：五个字段全列出，点哪个改哪个 -->
     <template v-else>
       <view class="profile-edit-head">
-        <component :is="'button'" type="button" class="profile-link profile-done-btn" @click="leaveEdit">{{ $t('projects.next.finishEditing') }}</component>
+        <component :is="'button'" type="button" class="profile-link profile-done-btn" @click="leaveEdit">{{ $t('projects.next.collapseEditing') }}</component>
       </view>
       <view class="profile-fields">
-        <view v-for="f in fields" :key="f.fieldKey" class="profile-field">
+        <view v-for="f in editFields" :key="f.fieldKey" class="profile-field" :class="{ 'is-wide': f.fieldKey === 'nextStep' }">
           <text class="profile-field-label">{{ fieldLabel(f) }}</text>
 
           <AwdSelect
@@ -35,6 +35,22 @@
           >
             <view class="profile-field-picker">{{ draft ? matterTypeLabel(draft) : $t('projects.selectMatterType') }}</view>
           </AwdSelect>
+
+          <!-- 下一步常是一整句：占满一行、可换行；回车保存，与其余字段一致 -->
+          <component
+            :is="'textarea'"
+            v-else-if="editingKey === f.fieldKey && f.fieldKey === 'nextStep'"
+            ref="nextStepInput"
+            class="profile-field-input is-multiline"
+            rows="3"
+            maxlength="2048"
+            :value="draft"
+            :placeholder="placeholderOf(f.fieldKey)"
+            :aria-label="fieldLabel(f)"
+            @input="draft = $event.target.value"
+            @keydown.enter="onNextStepEnter"
+            @blur="commitEdit"
+          />
 
           <input
             v-else-if="editingKey === f.fieldKey"
@@ -66,7 +82,7 @@
 
 <script>
 // 项目档案头。fields 是 GET /api/projects/{id}/profile 的 data.fields 原样：
-// 服务端保证恒 5 条、顺序固定，本组件不补齐、不排序。标签按 fieldKey 走界面语言
+// 服务端保证恒 5 条，本组件不补齐；显示顺序由 overviewNext.js 定。标签按 fieldKey 走界面语言
 // （projects.profileField.*，D4：服务端 label 只有中文，英文界面曾直接露出「客户 / 事项类型」）；
 // 未知字段才退回服务端 label。
 //
@@ -75,7 +91,7 @@
 import { MATTER_TYPES } from '@/config/matterTypes.js'
 import { matterTypeLabel as formatMatterTypeLabel } from '@/config/matterTypes.js'
 import { profileFieldHint, formatProfileDate } from '@/utils/projectHomeFormat.js'
-import { profileRows } from '@/components/project-home/overviewNext.js'
+import { profileRows, PROFILE_EDIT_ORDER } from '@/components/project-home/overviewNext.js'
 import { t } from '@/i18n'
 import AwdSelect from '@/components/AwdSelect.vue'
 
@@ -107,6 +123,11 @@ export default {
     },
     shownFields() {
       return this.shown.rows.map((key) => this.fields.find((f) => f.fieldKey === key))
+    },
+    /** 与平时同一个顺序；不认识的字段（后端以后新增）排在后面，不丢 */
+    editFields() {
+      const rank = (f) => { const i = PROFILE_EDIT_ORDER.indexOf(f.fieldKey); return i < 0 ? PROFILE_EDIT_ORDER.length : i }
+      return this.fields.map((f) => f).sort((a, b) => rank(a) - rank(b))
     },
     // 下拉要高亮当前项；draft 不在候选里（历史自由文本、AI 猜的值）时给 -1，
     // 那就是「一个都不高亮」，比强行落在第 0 项上诚实
@@ -146,10 +167,10 @@ export default {
     placeholderOf(fieldKey) {
       return PLACEHOLDERS[fieldKey] || ''
     },
-    /** 进入编辑状态；还有没填的就直接停在第一个空字段上 */
+    /** 进入编辑状态；案件信息还有没填的就直接停在第一个空字段上（下一步空着不算） */
     enterEdit() {
       this.editing = true
-      const blank = this.fields.find((f) => !f.fieldValue)
+      const blank = this.editFields.find((f) => !f.fieldValue && f.fieldKey !== 'nextStep')
       if (blank) this.startEdit(blank.fieldKey)
     },
     leaveEdit() {
@@ -161,6 +182,20 @@ export default {
       const f = this.fields.find((x) => x.fieldKey === fieldKey)
       this.editingKey = fieldKey
       this.draft = (f && f.fieldValue) || ''
+      this.focusNextStep()
+    },
+    /** 其余字段由 uni 的 input 自己聚焦；这一个是原生 textarea */
+    async focusNextStep() {
+      if (this.editingKey !== 'nextStep') return
+      await this.$nextTick()
+      const el = [].concat(this.$refs.nextStepInput || [])[0]
+      if (el) el.focus()
+    },
+    onNextStepEnter(event) {
+      // 输入法上屏的回车不是保存；Shift+回车换行
+      if (event.isComposing || event.keyCode === 229 || event.shiftKey) return
+      event.preventDefault()
+      this.commitEdit()
     },
     cancelEdit() {
       this.editingKey = ''
@@ -192,6 +227,7 @@ export default {
       this.editing = true
       this.editingKey = fieldKey
       this.draft = value
+      this.focusNextStep()
     },
   },
 }
@@ -202,16 +238,18 @@ export default {
   padding: var(--awd-space-2) var(--awd-panel-pad-x) var(--awd-space-3);
 }
 
+/* 标签列按内容自适应、最多占 45%，各行共用同一条对齐线（subgrid）；太长的标签自己换行，不压值 */
 .profile-fields {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
+  column-gap: var(--awd-space-3);
 }
 
 .profile-field {
   display: grid;
-  grid-template-columns: 64px minmax(0, 1fr);
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: baseline;
-  gap: 0 var(--awd-space-2);
   padding: 6px 0;
   border-bottom: 1px solid var(--awd-border-subtle);
 }
@@ -221,6 +259,7 @@ export default {
 }
 
 .profile-field-label {
+  overflow-wrap: anywhere;
   color: var(--awd-text-2);
   font-size: var(--awd-panel-fs);
   line-height: var(--awd-line-height-ui);
@@ -295,6 +334,17 @@ export default {
   line-height: var(--awd-line-height-ui);
 }
 
+.profile-field-input.is-multiline {
+  display: block;
+  margin: 0;
+  font-family: inherit;
+  resize: vertical;
+}
+
+.profile-field.is-wide > * {
+  grid-column: 1 / -1;
+}
+
 .profile-field-hint {
   grid-column: 2;
   color: var(--awd-text-2);
@@ -303,7 +353,7 @@ export default {
 
 /* 160px 一档：标签与值上下排，不挤成一条 */
 @container home-pane (max-width: 199px) {
-  .profile-field { grid-template-columns: minmax(0, 1fr); }
+  .profile-fields { grid-template-columns: minmax(0, 1fr); }
   .profile-field-hint { grid-column: 1; }
 }
 </style>

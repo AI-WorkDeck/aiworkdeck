@@ -30,6 +30,19 @@ import { summarizeTemplateProfile } from '@/utils/projectHomeFormat.js'
 
 export const overviewStore = reactive({ byProject: {} })
 
+/**
+ * 工作台的资源管理器打开项目时本来就要拉整棵树，概览等它那一次、不再自己发。
+ * fn(projectId) 返回 Promise<文件数组 | null>；没有资源管理器（左栏收起、直链页）时返回 null，才自己取。
+ */
+let treeSource = null
+export function setProjectTreeSource(fn) {
+  treeSource = fn
+}
+/** 只摘自己挂的那一个：页面栈里可能已经换了新的工作台实例。 */
+export function clearProjectTreeSource(fn) {
+  if (treeSource === fn) treeSource = null
+}
+
 /** 两块面板先后挂载、切面板来回：这段时间内的数据算新的，不重复取。 */
 const FRESH_MS = 3000
 const inflight = new Map()
@@ -40,7 +53,7 @@ const dataOf = (res) => (res && res.data) || {}
 const LOADERS = {
   profile: async (pid) => dataOf(await getProjectProfile(pid)).fields || [],
   conversations: async (pid) => summarizeConversations(dataOf(await getProjectConversations(pid, { limit: GROUP_LIMIT + 1 })).conversations),
-  files: async (pid) => summarizeFiles(await getProjectFiles(pid, null, true)),
+  files: async (pid) => summarizeFiles((treeSource && await treeSource(pid)) || await getProjectFiles(pid, null, true)),
   stats: async (pid) => dataOf(await getProjectOverviewStats(pid)),
   versions: async (pid) => dataOf(await getVersionTimeline(pid, GROUP_LIMIT + 1)).versions || [],
   // 没学过模板、画像读坏了都是常态：返回 null，整行不渲染

@@ -4780,6 +4780,18 @@ $color-accent: var(--awd-mint); // Mint Green
   }
 }
 
+/* 当日事项摘要：放不下时省略，不把别的状态挤出去 */
+.status-digest {
+  min-width: 0;
+  color: var(--awd-text);
+}
+
+.status-digest-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .status-dot {
   width: 5px;
   height: 5px;

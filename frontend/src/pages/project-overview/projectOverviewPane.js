@@ -3,7 +3,8 @@
 // 项目概览在工作台里的宿主接线（dev-board#2641）：中栏什么时候是概览、身份与成员从哪来、
 // 概览里点出去的动作各落到哪个既有入口。方法组经展开进页面，`this` 即 project-overview 页面实例。
 import { importDroppedFiles, chooseAndImportFiles } from '@/utils/projectImport.js'
-import { adoptProjectFiles, expireOverviewPart, loadOverviewPart, overviewPart } from '@/utils/projectOverviewStore.js'
+import { DIGEST_MS } from '@/utils/taskReminders.js'
+import { adoptProjectFiles, clearProjectTreeSource, expireOverviewPart, loadOverviewPart, overviewPart, setProjectTreeSource } from '@/utils/projectOverviewStore.js'
 import { clientMembership } from '@/components/project-home/overviewNext.js'
 import { errorText } from '@/utils/errorToast.js'
 
@@ -18,6 +19,8 @@ export function projectOverviewPaneData() {
     projectMembersFailed: false,
     // 案件库的参与人名单已成功并入 projectMembers
     cloudMembersMerged: false,
+    // 当日事项摘要（全部项目），在底部状态栏显示几秒
+    dailyDigest: '',
   }
 }
 
@@ -52,6 +55,15 @@ export const projectOverviewPaneComputed = {
       clientCount: this.projectClientCount,
     })
   },
+  /**
+   * 右侧面板此刻正列着「近期对话」：面板开着、停在 AI、是一段还没说过话的新对话（会话 id 在发出
+   * 第一句时才有），且有对话可列（清单还在取时先当作会列出来，免得主列闪一下又收走）。
+   * 主列「最近对话」只听这一处。
+   */
+  overviewHideConversations() {
+    return (this.isChatMode || this.showAiPanel) && this.rightPaneKey === 'ai' && !this.currentConversationId
+      && ((this.chatHistoryList || []).length > 0 || this.loadingHistory)
+  },
   /** 对话清单头几条的样子；变了说明有新对话、改名或删除 */
   overviewConversationKey() {
     return (this.chatHistoryList || []).slice(0, 6).map((c) => c.id + '|' + c.title).join('\n')
@@ -64,6 +76,29 @@ export const projectOverviewPaneMethods = {
       const pane = this.$refs[name]
       if (pane && pane.refresh) pane.refresh()
     }
+  },
+  /** 概览要整棵文件树时先问这里：资源管理器在场就等它那一次请求，一次打开只发一次 */
+  registerOverviewTree() {
+    this._overviewTree = (projectId) => (String(projectId) === String(this.projectId) ? this.explorerTree() : null)
+    setProjectTreeSource(this._overviewTree)
+  },
+  unregisterOverviewTree() {
+    clearProjectTreeSource(this._overviewTree)
+  },
+  async explorerTree() {
+    const tree = this.$refs.fileTree
+    if (!tree || !tree.showTree || tree.viewMode === 'recycle' || !tree._fileLoadPromise) return null
+    // 等的过程中它又重拉了一次（上一次作废），就接着等新的那次
+    for (let pending = null; pending !== tree._fileLoadPromise;) {
+      pending = tree._fileLoadPromise
+      await pending
+    }
+    return tree.loadError || tree.viewMode === 'recycle' || !Array.isArray(tree.allFiles) ? null : tree.allFiles
+  },
+  showDailyDigest(text) {
+    this.dailyDigest = text
+    clearTimeout(this._dailyDigestTimer)
+    this._dailyDigestTimer = setTimeout(() => { this.dailyDigest = '' }, DIGEST_MS)
   },
   /** 文件清单变了：资源管理器刚拉过整棵树就直接用，没有它才重取 */
   syncOverviewFiles(event) {
@@ -80,7 +115,7 @@ export const projectOverviewPaneMethods = {
     return (part && part.data && part.data.rootNames) || []
   },
   syncOverviewConversations(key, before) {
-    if (!this.showProjectNext || !overviewPart(this.projectId, 'conversations')) return
+    if (!this.showProjectNext || this.overviewIsClient || !overviewPart(this.projectId, 'conversations')) return
     loadOverviewPart(this.projectId, 'conversations', { restart: !!before })
   },
   /** 概览各组的「查看全部」 */

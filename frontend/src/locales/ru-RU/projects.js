@@ -112,6 +112,11 @@ export default {
   "matterTypeBankruptcy": "Банкротство и реструктуризация",
   "matterTypeOtherLegal": "Другие юридические вопросы",
   "matterTypeNonLegal": "Неюридические вопросы",
+  "dailyDigest": {
+    "todayAndOverdue": "Все проекты · Срок сегодня: {count}, просрочено: {overdue}",
+    "todayOnly": "Все проекты · Срок сегодня: {count}",
+    "overdueOnly": "Все проекты · Просрочено: {overdue}",
+  },
   "next": {
     "eyebrow": "Следующий шаг",
     "recentEyebrow": "Последний файл",
@@ -123,6 +128,7 @@ export default {
     "moreTomorrow": "Ещё на завтра: {count}",
     "moreOverdue": "Ещё просрочено: {count}",
     "open": "Открыть {name}",
+    "openShort": "Открыть",
     "complete": "Выполнено",
     "addNextStep": "Добавить следующий шаг",
     "completed": "Задача «{title}» выполнена",
@@ -140,7 +146,7 @@ export default {
     "nothingYet": "В этом деле пока ничего нет",
     "fillProfile": "Добавить сведения о деле",
     "editProfile": "Изменить сведения о деле",
-    "finishEditing": "Готово",
+    "collapseEditing": "Закрыть",
     "members": "Участники",
     "membersCount": "{count}",
     "completedActivity": "Выполнено: {title}"

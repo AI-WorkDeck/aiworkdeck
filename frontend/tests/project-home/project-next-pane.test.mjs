@@ -133,7 +133,8 @@ test('请求纪律：左栏与中间共用一份，一轮不超过 7 个，绝�
 test('空项目：投放区 + 选择文件，下面是新建文档与添加任务；没有主角块', async () => {
   const pane = await open(backend())
   assert.equal(pane.$('.next-hero'), null)
-  assert.equal(pane.text(), '把案卷拖到这里选择文件新建文档添加任务打开欢迎页')
+  assert.equal(pane.text(), '把案卷拖到这里选择文件添加任务新建文档打开欢迎页')
+  assert.deepEqual(pane.$$('.next-footer.is-centered .next-link').map((b) => b.textContent), ['添加任务', '新建文档', '打开欢迎页'], '三个入口在同一行、同一种按钮')
   pane.$('.next-choose').click()
   pane.$('.next-add-task').click()
   assert.deepEqual(pane.emitted, [['choose-files'], ['open-task', null]])
@@ -144,7 +145,8 @@ test('没有文件但有任务：主角照常，文件组的位置是矮投放�
   const pane = await open(backend({ tasks: [{ id: 1, title: 'A', dueDate: key(3) }] }))
   assert.equal(pane.$('.next-hero').dataset.hero, 'task')
   assert.ok(pane.$('.next-drop.is-strip .next-choose'))
-  assert.ok(pane.$('.next-drop.is-strip .next-new-doc'), '标签栏的「＋」不在时，新建文档仍找得到')
+  assert.ok(pane.$('.next-footer .next-new-doc'), '标签栏的「＋」不在时，新建文档仍找得到')
+  assert.equal(pane.$$('.next-new-doc').length, 1)
   assert.equal(pane.$('.next-files'), null)
   pane.unmount()
 })
@@ -201,7 +203,9 @@ test('客户身份：没有主角；任务只列标题与日期、点不开；�
       { id: 1, title: '内部整理', dueDate: key(-1), notes: '律师备注', files: [{ fileId: 5, fileName: '机密底稿.docx' }] },
       { id: 2, title: '提供营业执照', dueDate: key(3), assigneeId: 7, assigneeName: '苏禾', files: [{ fileId: 6, fileName: '清单.xlsx' }] },
       { id: 3, title: '回函', dueDate: key(4), assigneeId: 1, assigneeName: '沈砚' },
+      { id: 4, title: '已经做完的', dueDate: key(-3), status: 'DONE', updatedAt: '2026-12-20T09:00:00' },
     ],
+    runs: [{ conversationId: 'c', status: 'RUNNING', updatedAt: '2026-12-20T09:00:00' }],
     nextStep: '跟法官通个气', files: [file(1), file(2)], conversations: [{ conversationId: 'c', title: '咨询' }],
   })
   const pane = await open(world, { userId: 7, canEdit: false, isClient: true, hasClientMembers: true })
@@ -214,12 +218,21 @@ test('客户身份：没有主角；任务只列标题与日期、点不开；�
   for (const row of pane.$$('.next-task-row .next-row-main')) row.click()
   assert.deepEqual(pane.emitted, [], '点不开任务弹窗')
   assert.equal(pane.$$('.next-tasks button').length, 0)
-  pane.$('.next-conversation-row .next-row-main').click()
-  assert.deepEqual(pane.emitted, [['open-conversation', 'c']])
+  assert.equal(pane.$('.next-conversations'), null)
   const home = mount(pane.app.load('components/project-home/ProjectHomePane.vue').default, { projectId: 3, isClient: true })
   await settle()
-  assert.ok(!pane.app.names().includes('getProjectFiles') && !pane.app.names().includes('getVersionTimeline'))
+  assert.equal(home.$('.activity-feed'), null, '动态整组没有：版本、AI 任务、完成了的任务都不给客户')
+  for (const p of [pane, home]) assert.doesNotMatch(p.el.innerHTML, /咨询|完成了|AI 任务|已经做完的/)
+  for (const name of ['getProjectFiles', 'getVersionTimeline', 'getProjectConversations', 'getProjectOverviewStats']) assert.ok(!pane.app.names().includes(name), name)
   home.unmount(); pane.unmount()
+
+  // 缓存里就算已经有对话（同一个窗口先后登录过两种身份），客户身份下也不画
+  const app = loadApp({ api: world.api })
+  await app.load('utils/projectOverviewStore.js').loadOverview(3, ['conversations', 'files'])
+  const cached = mount(app.load('components/project-home/ProjectNextPane.vue').default, { ...lawyer, userId: 7, canEdit: false, isClient: true })
+  await settle()
+  assert.doesNotMatch(cached.el.innerHTML, /咨询|docx/)
+  cached.unmount()
 
   const nothing = await open(backend({ nextStep: '跟法官通个气' }), { userId: 7, canEdit: false, isClient: true })
   assert.match(nothing.text(), /^这个案子还没有内容/)
@@ -546,4 +559,137 @@ test('左栏：只列已填字段，编辑状态五个字段全列；保存失�
   assert.equal(header.editing, true)
   assert.deepEqual([header.editingKey, header.draft], ['client', '新名字'])
   home.unmount()
+})
+
+test('主角是最近的文件：标题写文件名，按钮只写「打开」，列表不再重复它；没有任务就没有任务组，入口落到页脚', async () => {
+  const pane = await open(backend({ files: [file(1), file(2), file(3)] }))
+  assert.equal(pane.$('.next-hero-title').textContent.trim(), '证据3.docx')
+  assert.equal(pane.$('.next-open').textContent.trim(), '打开')
+  assert.equal(pane.$('.next-open').getAttribute('aria-label'), '打开 证据3.docx')
+  assert.deepEqual(pane.$$('.next-file-row').map((r) => r.querySelector('.next-row-title').textContent), ['证据2.docx', '证据1.docx'])
+  assert.equal(pane.text().split('证据3').length - 1, 1, '同一个文件名只出现一次')
+  assert.equal(pane.$('.next-tasks'), null)
+  assert.deepEqual(pane.$$('.next-footer .next-link').map((b) => b.textContent), ['添加任务', '打开欢迎页'])
+  assert.ok(!pane.$('.next-footer.is-centered'))
+  pane.unmount()
+
+  const one = await open(backend({ files: [file(1)] }))
+  assert.equal(one.$('.next-files'), null)
+  assert.deepEqual(one.$$('.next-footer .next-link').map((b) => b.textContent), ['添加任务', '新建文档', '打开欢迎页'])
+  one.$('.next-footer .next-new-doc').click()
+  assert.equal(one.emitted[0][0], 'new-document')
+  one.unmount()
+
+  const readonly = await open(backend({ files: [file(1)] }), { canEdit: false })
+  assert.deepEqual(readonly.$$('.next-footer .next-link').map((b) => b.textContent), ['打开欢迎页'])
+  readonly.unmount()
+})
+
+test('有任务时「添加任务」只在组标题旁，不在页脚再放一个', async () => {
+  const pane = await open(backend({ tasks: [{ id: 1, title: 'A', dueDate: key(0) }, { id: 2, title: 'B', dueDate: key(5) }], files: [file(1)] }))
+  assert.equal(pane.$$('.next-add-task').length, 1)
+  assert.ok(pane.$('.next-tasks .next-add-task'))
+  assert.equal(pane.$('.next-open'), null)
+  pane.unmount()
+})
+
+test('hideConversations：右侧正列着近期对话时主列不列、也不请求；放开后取一次并排在最后一组，前面的不动', async () => {
+  const pane = await open(backend({ tasks: [{ id: 1, title: 'A', dueDate: key(0) }, { id: 2, title: 'B', dueDate: key(5) }], files: [file(1)], conversations: [{ conversationId: 'c', title: '咨询' }] }), { hideConversations: true })
+  assert.equal(pane.$('.next-conversations'), null)
+  assert.ok(!pane.app.names().includes('getProjectConversations'))
+  const blocks = () => pane.$$('.next-column > *').map((el) => el.className.split(' ').at(-1))
+  assert.deepEqual(blocks(), ['next-hero', 'next-tasks', 'next-files', 'next-footer'])
+  const kept = pane.$('.next-tasks')
+  pane.state.hideConversations = false
+  await settle()
+  assert.deepEqual(blocks(), ['next-hero', 'next-tasks', 'next-files', 'next-conversations', 'next-footer'])
+  assert.equal(pane.$('.next-tasks'), kept, '前面几组原地不动')
+  assert.equal(pane.app.names().filter((n) => n === 'getProjectConversations').length, 1)
+  assert.equal(pane.app.names().filter((n) => n === 'getProjectFiles').length, 1)
+  pane.state.hideConversations = true
+  await settle()
+  assert.equal(pane.$('.next-conversations'), null)
+  pane.unmount()
+})
+
+test('RTL：标题外层随界面方向，内层才随自己的文字方向；文件名仍是 ltr', async () => {
+  const pane = await open(backend({ tasks: [{ id: 1, title: 'A', dueDate: key(0) }, { id: 2, title: 'B', dueDate: key(5) }], files: [file(1)], conversations: [{ conversationId: 'c', title: '咨询' }] }))
+  for (const s of ['.next-hero-title', '.next-task-row .next-row-title', '.next-file-row .next-row-title', '.next-conversation-row .next-row-title']) {
+    const el = pane.$(s)
+    assert.ok(!el.hasAttribute('dir'), s + ' 自己不定方向')
+    assert.equal(el.children.length, 1)
+    assert.equal(el.children[0].getAttribute('dir'), s.includes('file') ? 'ltr' : 'auto')
+  }
+  pane.unmount()
+})
+
+test('左栏动态：对话清单只在有没了结的 AI 任务要配名字时才取', async () => {
+  const run = (status) => [{ conversationId: 'c', status, updatedAt: '2026-12-20T09:00:00' }]
+  const quiet = await feed({ app: loadApp({ api: backend({ runs: run('FINISHED'), conversations: [{ conversationId: 'c', title: '咨询' }] }).api }) })
+  assert.equal(quiet.$('.activity-feed'), null)
+  quiet.unmount()
+  const app = loadApp({ api: backend({ runs: run('RUNNING'), conversations: [{ conversationId: 'c', title: '咨询' }] }).api })
+  const live = await feed({ app })
+  assert.match(live.text(), /咨询/)
+  live.$('.activity-body.is-link').click()
+  assert.deepEqual(live.emitted, [['open-conversation', 'c']])
+  live.unmount()
+})
+
+test('左栏编辑：顺序与平时一致、退出叫「收起」；下一步是占满一行的多行输入，回车保存，输入法与 Shift+回车不提交', async () => {
+  const world = backend({ profile: { client: '甲', counterparty: '乙', matterType: 'x', openedAt: '2026-12-22' } })
+  const app = loadApp({ api: world.api })
+  const home = mount(app.load('components/project-home/ProjectHomePane.vue').default, { projectId: 3, canEdit: true })
+  await settle()
+  assert.equal(home.$('.profile-edit-btn').textContent, '编辑案件信息', '只差下一步，不算没填全')
+  home.$('.profile-edit-btn').click()
+  await settle()
+  assert.deepEqual(home.$$('.profile-field-label').map((x) => x.textContent), ['客户', '对方', '事项类型', '立项时间', '下一步'])
+  assert.equal(home.$('.profile-done-btn').textContent, '收起')
+  assert.equal(home.$('.profile-field-input'), null, '案件信息都填了，不替用户点开下一步')
+  home.$('.profile-field.is-wide .is-editable').click()
+  await settle()
+  const box = home.$('textarea.profile-field-input')
+  assert.equal(document.activeElement, box)
+  assert.ok(box.placeholder.length > 0)
+  const press = (over) => box.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...over }))
+  box.value = '联系法院'
+  box.dispatchEvent(new window.Event('input'))
+  press({ isComposing: true }); press({ shiftKey: true })
+  await settle()
+  assert.equal(world.db.fields.nextStep, '')
+  press({})
+  await settle()
+  assert.equal(world.db.fields.nextStep, '联系法院')
+  home.unmount()
+})
+
+test('版式约束（样式源码）：标签列自适应、撤销条留白、长文件名按钮封顶、焦点框在行内、投放区高亮、空态高度', () => {
+  const css = (f) => readFileSync(new URL('../../src/components/project-home/' + f, import.meta.url), 'utf8')
+  const next = css('project-next-pane.scss'), profile = css('ProfileHeader.vue')
+  assert.match(profile, /grid-template-columns: fit-content\(45%\) minmax\(0, 1fr\);\s*column-gap: var\(--awd-space-3\)/)
+  assert.match(profile, /grid-template-columns: subgrid/)
+  assert.match(profile, /\.profile-field-label \{\s*overflow-wrap: anywhere/)
+  assert.match(next, /\.next-column > \.next-undo \{\s*margin-top: var\(--awd-space-3\)/)
+  assert.doesNotMatch(next, /\.next-undo \+ \*/, '下一组保持自己的组间距')
+  assert.match(next, /\.next-open \{\s*max-width: 65%/)
+  assert.match(next, /padding-inline: var\(--awd-space-2\);[\s\S]{0,160}&:focus-visible \{[\s\S]{0,120}outline-offset: -4px;\s*border-radius: var\(--awd-radius-sm\)/)
+  assert.match(next, /min-height: 320px;\s*min-height: clamp\(240px, 45cqh, 400px\)/)
+  assert.match(next, /&\.is-active \{\s*border-color: var\(--awd-accent\);\s*border-style: solid;\s*background: var\(--awd-accent-soft\)/)
+  assert.doesNotMatch(next, /text-align: left|(?:margin|padding)-(?:left|right)|[^-]left:|[^-]right:/, '横向一律用逻辑属性')
+})
+
+test('20 种语言都有「打开」「收起」与全部项目的当日摘要；旧键已删', async () => {
+  const { readdirSync } = await import('node:fs')
+  const dir = new URL('../../src/locales/', import.meta.url)
+  const locales = readdirSync(dir).filter((d) => /^[a-z]{2}-[A-Z]{2}$/.test(d))
+  assert.equal(locales.length, 20)
+  for (const loc of locales) {
+    const p = (await import(new URL(loc + '/projects.js', dir).href)).default
+    assert.ok(p.next.openShort && !p.next.openShort.includes('{'), loc)
+    assert.ok(p.next.collapseEditing && !('finishEditing' in p.next), loc)
+    assert.notEqual(p.next.collapseEditing, p.next.complete, loc + ' 与「完成」同屏不同词')
+    for (const k of ['todayAndOverdue', 'todayOnly', 'overdueOnly']) assert.ok(p.dailyDigest[k], loc + ' ' + k)
+    assert.match(p.dailyDigest.todayAndOverdue, /\{count\}[\s\S]*\{overdue\}/)
+  }
 })

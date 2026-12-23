@@ -112,6 +112,11 @@ export default {
   "matterTypeBankruptcy": "Fallimento e ristrutturazione",
   "matterTypeOtherLegal": "Altre pratiche legali",
   "matterTypeNonLegal": "Questioni non legali",
+  "dailyDigest": {
+    "todayAndOverdue": "Tutti i progetti · In scadenza oggi: {count}, in ritardo: {overdue}",
+    "todayOnly": "Tutti i progetti · In scadenza oggi: {count}",
+    "overdueOnly": "Tutti i progetti · In ritardo: {overdue}",
+  },
   "next": {
     "eyebrow": "Prossimo passo",
     "recentEyebrow": "File recente",
@@ -123,6 +128,7 @@ export default {
     "moreTomorrow": "{count} altra scadenza domani | {count} altre scadenze domani",
     "moreOverdue": "{count} altra in ritardo | {count} altre in ritardo",
     "open": "Apri {name}",
+    "openShort": "Apri",
     "complete": "Completa",
     "addNextStep": "Aggiungi prossimo passo",
     "completed": "«{title}» completato",
@@ -140,7 +146,7 @@ export default {
     "nothingYet": "Questa pratica è ancora vuota",
     "fillProfile": "Completa i dati della pratica",
     "editProfile": "Modifica i dati della pratica",
-    "finishEditing": "Fine",
+    "collapseEditing": "Chiudi",
     "members": "Partecipanti",
     "membersCount": "{count}",
     "completedActivity": "Completato: {title}"

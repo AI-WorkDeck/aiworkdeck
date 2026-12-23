@@ -112,6 +112,11 @@ export default {
   "matterTypeBankruptcy": "Kebangkrutan & Restrukturisasi",
   "matterTypeOtherLegal": "Perkara Hukum Lainnya",
   "matterTypeNonLegal": "Perkara Non-Hukum",
+  dailyDigest: {
+    todayAndOverdue: 'Semua Proyek · Jatuh tempo hari ini: {count}, terlambat: {overdue}',
+    todayOnly: 'Semua Proyek · Jatuh tempo hari ini: {count}',
+    overdueOnly: 'Semua Proyek · Terlambat: {overdue}',
+  },
   next: {
     eyebrow: 'Langkah berikutnya',
     recentEyebrow: 'Berkas terbaru',
@@ -123,6 +128,7 @@ export default {
     moreTomorrow: '{count} lagi jatuh tempo besok',
     moreOverdue: '{count} lagi terlambat',
     open: 'Buka {name}',
+    openShort: 'Buka',
     complete: 'Tandai selesai',
     addNextStep: 'Tambah langkah berikutnya',
     completed: '“{title}” ditandai selesai',
@@ -140,7 +146,7 @@ export default {
     nothingYet: 'Perkara ini belum berisi apa pun',
     fillProfile: 'Lengkapi info perkara',
     editProfile: 'Edit info perkara',
-    finishEditing: 'Selesai',
+    collapseEditing: 'Tutup',
     members: 'Anggota',
     membersCount: '{count} orang',
     completedActivity: 'Selesai: {title}',
