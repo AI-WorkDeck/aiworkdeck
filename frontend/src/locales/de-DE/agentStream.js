@@ -14,8 +14,8 @@ export default {
   "stoppedWithError": "Generierungsfehler, unterbrochen",
   "stopAlreadyFinished": "Dieser Durchlauf war bereits abgeschlossen; es gab nichts zu stoppen",
   "alreadyStreamingToast": "Die KI läuft noch. Warten Sie auf den Abschluss oder klicken Sie auf Stoppen.",
-  "regionBlockedNotice": "> **Dieses Modell ist in Ihrer aktuellen Netzwerkregion nicht verfügbar**: Im Ausland gehostete Modelle werden von ihren Anbietern gesperrt, wenn sie über ein Festlandchina-Netzwerk aufgerufen werden. Wechseln Sie in den Einstellungen zum AI WorkDeck Cloud-Kanal oder wählen Sie ein Modell, das in beiden Regionen verfügbar ist, und senden Sie die Nachricht erneut.",
-  "quotaExhaustedNotice": "> **KI-Dienstguthaben aufgebraucht**: Das Guthaben oder Kontingent des aktuellen Kanals ist verbraucht. Mit Ihrem eigenen Schlüssel laden Sie bei Ihrem Anbieter auf (z. B. OpenRouter); beim AI WorkDeck Cloud-Kanal überprüfen Sie Ihre Guthabenzuteilung auf der Kontoseite.",
+  "regionBlockedNotice": "> **Dieses Modell ist in Ihrer aktuellen Netzwerkregion nicht verfügbar**: Im Ausland gehostete Modelle werden von ihren Anbietern gesperrt, wenn sie über ein Festlandchina-Netzwerk aufgerufen werden. Wechseln Sie in den Einstellungen zum [[brand]] Cloud-Kanal oder wählen Sie ein Modell, das in beiden Regionen verfügbar ist, und senden Sie die Nachricht erneut.",
+  "quotaExhaustedNotice": "> **KI-Dienstguthaben aufgebraucht**: Das Guthaben oder Kontingent des aktuellen Kanals ist verbraucht. Mit Ihrem eigenen Schlüssel laden Sie bei Ihrem Anbieter auf (z. B. OpenRouter); beim [[brand]] Cloud-Kanal überprüfen Sie Ihre Guthabenzuteilung auf der Kontoseite.",
   "contextOverflowNotice": "> **Die Unterhaltung überschreitet das Kontextfenster des Modells**: Eine automatische Komprimierung wurde versucht, sie passt aber dennoch nicht. Starten Sie eine neue Unterhaltung oder fügen Sie weniger oder kürzere Dateien an.",
   "networkUnreachableNotice": "> **Netzwerkverbindung fehlgeschlagen**: Dieser Computer konnte den KI-Dienst nicht erreichen (das Netzwerk ist möglicherweise getrennt oder mit den Netzwerkeinstellungen stimmt etwas nicht). Überprüfen Sie Ihre Verbindung und senden Sie die Nachricht erneut.",
   "dataPolicyUnavailableNotice": "> **Das Modell ist vorübergehend nicht verfügbar.** Versuchen Sie es gleich noch einmal oder wählen Sie ein anderes Modell.",
@@ -63,6 +63,6 @@ export default {
   "bqtInsufficientPoints": "Nicht genügend Baoqingtian-Punkte. Laden Sie Punkte in der Baoqingtian-App auf und versuchen Sie es erneut.",
   "bqtOutstandingDebt": "Ein früherer Punkteabzug ist fehlgeschlagen. Laden Sie Punkte in der Baoqingtian-App auf und wenden Sie sich dann an den Support.",
   "bqtUnavailable": "Der Baoqingtian-Dienst ist vorübergehend nicht verfügbar. Bitte versuchen Sie es später erneut.",
-  "bqtRechargeViaBqt": "Baoqingtian-Mitglieder laden in der Baoqingtian-App auf oder verlängern dort; AI WorkDeck nimmt für dieses Konto keine Zahlungen entgegen.",
+  "bqtRechargeViaBqt": "Baoqingtian-Mitglieder laden in der Baoqingtian-App auf oder verlängern dort; [[brand]] nimmt für dieses Konto keine Zahlungen entgegen.",
   "stopConfirmedWithEdits": "Angehalten. {count} Dokumentänderungen wurden bereits angewendet."
 }

@@ -49,7 +49,7 @@ export default {
   },
   cost: {
     unknown: "Kos tidak diketahui",
-    notBilled: "Tidak dibilkan oleh AI WorkDeck",
+    notBilled: "Tidak dibilkan oleh [[brand]]",
     pending: "Sedang diselesaikan",
     estimate: "Kira-kira {amount}",
   },

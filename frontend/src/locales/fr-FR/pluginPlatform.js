@@ -36,7 +36,7 @@ export default {
   "reopenCheckout": "Rouvrir la page de paiement",
   "checkPaymentStatus": "Paiement effectué — vérifier",
   "confirmSubscribe": "Payer {amount} pour débloquer",
-  "signInRequiredNotice": "Connectez votre compte AI WorkDeck pour activer le pass",
+  "signInRequiredNotice": "Connectez votre compte [[brand]] pour activer le pass",
   "extractSpendTitle": "Confirmer le coût de l'extraction IA",
   "extractSpendBody": "{plugin} va appeler l'IA environ {calls} fois, pour un coût estimé à environ {amount}. Le montant définitif est réglé après l'exécution. Lancer l'extraction ?",
   "extractSpendBodyNoAmount": "{plugin} va appeler l'IA environ {calls} fois. Le coût est réglé après l'exécution. Lancer l'extraction ?",

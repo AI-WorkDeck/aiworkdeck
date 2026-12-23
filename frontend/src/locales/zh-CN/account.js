@@ -90,7 +90,7 @@ export default {
   teSaveFirst: '选中的工时有未保存的修改，请先保存',
   teSubmitted: '已提交 {count} 条，等待合伙人审核',
   teCloudTitle: '本所已开启律所云端工时汇总',
-  teCloudNote: '选择“律所云端”事项的工时，提交后会把工作日期、时长、工作内容描述和是否收费保存到 AI WorkDeck 协作服务，交给发布该事项的合伙人审核；审核结论会回到这里。工作内容描述请只写必要内容，避免写入不必要的客户敏感信息。',
+  teCloudNote: '选择“律所云端”事项的工时，提交后会把工作日期、时长、工作内容描述和是否收费保存到 [[brand]] 协作服务，交给发布该事项的合伙人审核；审核结论会回到这里。工作内容描述请只写必要内容，避免写入不必要的客户敏感信息。',
   teCloudBadge: '律所云端事项',
   teCloudTarget: '律所云端 · {title}（{client}）',
   teSubmittedCloud: '已提交 {count} 条，其中 {cloud} 条已交到律所云端',
@@ -156,7 +156,7 @@ export default {
   nicknameTooLong: '姓名最多 24 个字',
   nicknameNotAName: '请填写名字，不要填邮箱或手机号',
   nicknameEditAction: '修改',
-  nicknameAccountHint: '保存后会更改你的 AI WorkDeck 账户名称，官网和同事看到的名字也会一起改。',
+  nicknameAccountHint: '保存后会更改你的 [[brand]] 账户名称，官网和同事看到的名字也会一起改。',
   redlineAuthorLabel: '修订与批注署名',
   redlineAuthorPlaceholder: '留空则使用昵称',
   redlineAuthorHint: '只影响之后新增的修订和批注，已有署名不变',
@@ -246,16 +246,16 @@ export default {
   logoutConfirmContent: '确定要退出登录吗？',
   // 桌面端要说破两件事：会断开账户连接，以及本机数据不受影响（不然没人敢点）
   // 登录后置（dev-board#1046）：退出登录只断开账户、停在当前页面，不再回登录页
-  logoutConfirmDesktop: '将断开本机与 AI WorkDeck 账户的连接。本机的项目与文件不受影响，需要时再登录即可。',
+  logoutConfirmDesktop: '将断开本机与 [[brand]] 账户的连接。本机的项目与文件不受影响，需要时再登录即可。',
   // 试用码解锁的机器：只摘账户，不动授权（官方版试用码解锁路已关，清了回不来）
-  logoutConfirmTrial: '将断开本机与 AI WorkDeck 账户的连接。本机仍以试用码保持解锁，项目与文件不受影响。',
+  logoutConfirmTrial: '将断开本机与 [[brand]] 账户的连接。本机仍以试用码保持解锁，项目与文件不受影响。',
   logoutNothingTitle: '当前没有登录账户',
-  logoutNothingContent: '这台电脑还没有登录 AI WorkDeck 账户，没有可退出的登录。',
+  logoutNothingContent: '这台电脑还没有登录 [[brand]] 账户，没有可退出的登录。',
   logoutFailed: '退出登录失败，请重试',
   // 文档 Generator 元数据开关（可溯源性设计规范附录 B4）
   docGeneratorGroupTitle: '文档属性',
   docGeneratorLabel: '在保存的文档里写入产品标识',
-  docGeneratorHint: '开启后，保存或导出的文档在“属性 - 应用程序”里显示 AI WorkDeck 与版本号。这是 Word 与 WPS 都会写的标准字段，不含任何个人信息（不写作者、单位、机器名）。关掉只会去掉这一项；“作者”和“最后修改者”（即修订署名）不受这个开关影响，交付前如需清空，请在文档属性里检查。',
+  docGeneratorHint: '开启后，保存或导出的文档在“属性 - 应用程序”里显示 [[brand]] 与版本号。这是 Word 与 WPS 都会写的标准字段，不含任何个人信息（不写作者、单位、机器名）。关掉只会去掉这一项；“作者”和“最后修改者”（即修订署名）不受这个开关影响，交付前如需清空，请在文档属性里检查。',
   docGeneratorCurrent: '当前写入：{application}',
   docGeneratorSaveFailed: '设置保存失败，请稍后重试',
   logoutGroupTitle: '登录',
@@ -304,7 +304,7 @@ export default {
   portalTitle: '进入案卷',
   portalLead: '输入律师发给你的访问码，即可查看律师需要你提供的材料清单并上传文件。你只看得到这一份案卷里给你的清单。',
   portalCodeRequired: '请输入访问码',
-  portalSourceNotice: '本服务基于开源软件 AI WorkDeck（AGPL-3.0），源代码：',
+  portalSourceNotice: '本服务基于开源软件 [[brand]]（AGPL-3.0），源代码：',
   footerTagline: '让法律人聚焦专业判断',
   totpVerificationLabel: '认证器验证',
   mailVerificationLabel: '邮箱验证',
@@ -348,17 +348,17 @@ export default {
   loginDialog: {
     // 弹层顶部一句说明，按触发点换（reason 的取值见 utils/requireAccountCore.js 的 REASONS）
     reason: {
-      generic: '登录 AI WorkDeck 账户后即可继续。',
-      ai: '使用 AI 需要登录 AI WorkDeck 账户。',
-      market: '安装付费内容需要登录 AI WorkDeck 账户。',
-      team: '团队协作需要登录 AI WorkDeck 账户。',
-      mobile: '手机端同步需要登录 AI WorkDeck 账户。',
-      meeting: '云端转写需要登录 AI WorkDeck 账户。',
-      gateway: '这项服务由 AI WorkDeck 平台提供，需要登录账户。',
-      dictation: '语音听写需要登录 AI WorkDeck 账户。',
+      generic: '登录 [[brand]] 账户后即可继续。',
+      ai: '使用 AI 需要登录 [[brand]] 账户。',
+      market: '安装付费内容需要登录 [[brand]] 账户。',
+      team: '团队协作需要登录 [[brand]] 账户。',
+      mobile: '手机端同步需要登录 [[brand]] 账户。',
+      meeting: '云端转写需要登录 [[brand]] 账户。',
+      gateway: '这项服务由 [[brand]] 平台提供，需要登录账户。',
+      dictation: '语音听写需要登录 [[brand]] 账户。',
       settings: '登录后可使用 AI、插件市场付费内容与团队协作。',
       // rail 底部账户入口的「登录」：用户主动点的，不是被某个功能拦下来的，说明保持中性
-      account: '登录 AI WorkDeck 账户，可使用 AI、插件市场付费内容、团队案件库与手机端同步。',
+      account: '登录 [[brand]] 账户，可使用 AI、插件市场付费内容、团队案件库与手机端同步。',
     },
     cancel: '暂不登录',
     close: '关闭',
@@ -370,12 +370,12 @@ export default {
     // 请求撞上 4011、用户在弹层里登录成功之后，给没做重试处理的调用方弹的那一句
     retryAfterLogin: '已登录，请再操作一次',
     // AI 对话里后端回了 4011（SSE error 事件）时追加到回复气泡里的那一句
-    aiNotice: '> 使用“AI WorkDeck 云端”需要登录账户。登录后重新发送这条消息即可。',
+    aiNotice: '> 使用“[[brand]] 云端”需要登录账户。登录后重新发送这条消息即可。',
   },
   // 各接入点上的登录入口
   accountEntry: {
     loginButton: '登录',
-    loginAccountButton: '登录 AI WorkDeck 账户',
+    loginAccountButton: '登录 [[brand]] 账户',
     notSignedIn: '未登录',
     // 设置页「账户与余额」：粘 Key 退成高级入口
     pasteKeyAdvanced: '高级：粘贴账户 Key',
@@ -384,12 +384,12 @@ export default {
     // 手机端同步（设置页「账户与余额」）
     mobileSyncTitle: '手机端同步',
     mobileSyncDesc: '手机 App 拍的现场照片、录音会自动回到这台电脑的对应项目里。',
-    mobileSyncNeedsLogin: '未登录：手机端同步不会工作。登录同一个 AI WorkDeck 账户后自动开启。',
+    mobileSyncNeedsLogin: '未登录：手机端同步不会工作。登录同一个 [[brand]] 账户后自动开启。',
     mobileSyncOn: '已随账户开启：在手机 App 登录同一个账户即可同步。',
     // 会议转写平台档
     meetingNeedsLogin: '云端转写需要登录账户，录音本身不受影响。',
     // 团队空态
-    teamNeedsLogin: '登录 AI WorkDeck 账户后即可创建或加入团队。',
+    teamNeedsLogin: '登录 [[brand]] 账户后即可创建或加入团队。',
   },
 
   // ---- 立案与利冲工作台（PersonalCaseIntakePanel.vue） ----

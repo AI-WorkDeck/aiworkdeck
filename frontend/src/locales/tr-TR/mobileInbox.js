@@ -38,9 +38,9 @@ export default {
   "acceptedImmutable": "Kabul edilen kayıtlar değiştirilemez.",
   "offline": {
     "offlineTitle": "Masaüstü uygulaması çevrimdışı",
-    "offlineBody": "Sürekli talimatlar AI WorkDeck masaüstünde çalışır. Bilgisayarınızda açın ve buradan tekrar kontrol edin.",
+    "offlineBody": "Sürekli talimatlar [[brand]] masaüstünde çalışır. Bilgisayarınızda açın ve buradan tekrar kontrol edin.",
     "noDesktopTitle": "Bağlı masaüstü yok",
-    "noDesktopBody": "AI WorkDeck masaüstünde bu hesapla oturum açıp sürekli talimat ekleyin.",
+    "noDesktopBody": "[[brand]] masaüstünde bu hesapla oturum açıp sürekli talimat ekleyin.",
     "timeoutTitle": "Masaüstüne ulaşılamıyor",
     "timeoutBody": "Masaüstü uygulaması zamanında yanıt vermedi. Bağlantıyı kontrol edip tekrar deneyin.",
     "lastSeen": "Son çevrimiçi: {time}"

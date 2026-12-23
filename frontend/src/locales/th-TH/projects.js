@@ -154,7 +154,7 @@ export default {
   "catalogDeviceUnavailable": "รอคอมพิวเตอร์ · {device}",
   "catalogLoadingFiles": "กำลังโหลดไฟล์ คุณสามารถปิดรายการนี้หรือเลือกโครงการอื่นได้",
   "catalogCancelled": "หยุดรอแล้ว",
-  "catalogDeviceUnavailableHelp": "เปิด AI WorkDeck บน {device} จากนั้นรีเฟรชเพื่อดึงไฟล์",
+  "catalogDeviceUnavailableHelp": "เปิด [[brand]] บน {device} จากนั้นรีเฟรชเพื่อดึงไฟล์",
   "catalogOtherLocations": "ตำแหน่งอื่น ๆ",
   "catalogAvailabilityLocal": "ที่นี่",
   "catalogAvailabilityCloud": "คลาวด์",

@@ -14,8 +14,8 @@ export default {
   "stoppedWithError": "生成出錯，已中斷",
   "stopAlreadyFinished": "該輪次已經結束，無需停止",
   "alreadyStreamingToast": "AI 正在執行中，請等待完成或點選停止",
-  "regionBlockedNotice": "> **該模型在目前網路環境不可用**：境外模型在境內網路會被服務商按地域拒絕。可在設定中改用 AI WorkDeck 雲端通道，或換成標註「境內外均可用」的模型後重新傳送。",
-  "quotaExhaustedNotice": "> **AI 服務額度不足**：目前通道的餘額或配額已用完。使用自備 Key 時請到服務商（如 OpenRouter）儲值；使用 AI WorkDeck 雲端通道時請到官網帳戶頁檢查額度分配。",
+  "regionBlockedNotice": "> **該模型在目前網路環境不可用**：境外模型在境內網路會被服務商按地域拒絕。可在設定中改用 [[brand]] 雲端通道，或換成標註「境內外均可用」的模型後重新傳送。",
+  "quotaExhaustedNotice": "> **AI 服務額度不足**：目前通道的餘額或配額已用完。使用自備 Key 時請到服務商（如 OpenRouter）儲值；使用 [[brand]] 雲端通道時請到官網帳戶頁檢查額度分配。",
   "contextOverflowNotice": "> **對話上下文超出模型視窗**：已嘗試自動壓縮仍超限。建議開啟新對話繼續，或減少一次攜帶的檔案數量與長度。",
   "networkUnreachableNotice": "> **網路連線異常**：連不上 AI 服務，可能是網路斷開或網路設定有問題。請檢查網路後重新傳送這條訊息。",
   "dataPolicyUnavailableNotice": "> **模型暫時無法使用**：請稍後重試，或換一個模型。",
@@ -63,6 +63,6 @@ export default {
   "bqtInsufficientPoints": "包晴天積分不足，請在包晴天 App 儲值積分後重試。",
   "bqtOutstandingDebt": "此前有一筆扣點未成功。請在包晴天 App 儲值積分，然後聯絡客服處理。",
   "bqtUnavailable": "包晴天服務暫時不可用，請稍後重試。",
-  "bqtRechargeViaBqt": "包晴天會員請在包晴天 App 儲值或續費，AI WorkDeck 內不提供儲值。",
+  "bqtRechargeViaBqt": "包晴天會員請在包晴天 App 儲值或續費，[[brand]] 內不提供儲值。",
   "stopConfirmedWithEdits": "已停止。已完成 {count} 次文件修改。"
 }

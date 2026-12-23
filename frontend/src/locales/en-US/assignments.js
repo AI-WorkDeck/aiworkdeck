@@ -52,7 +52,7 @@ export default {
     pending: "Settling",
     estimate: "About {amount}",
     unknown: "Cost unknown",
-    notBilled: "Not billed by AI WorkDeck",
+    notBilled: "Not billed by [[brand]]",
   },
   month: {
     ofCap: "Spent {spent} / {cap} cap this month",

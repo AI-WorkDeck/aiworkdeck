@@ -23,8 +23,8 @@ export default {
   tierDescLocal: 'Recording and transcription both happen on this device, and the audio never leaves it. Expect roughly 1.5x real time (a two-hour meeting takes about an hour) and no speaker separation.',
   tierDescByok: 'Transcribed with your own Alibaba Cloud Tingwu account; the audio passes through your own OSS bucket.',
   tierDescNoPlatform: 'This deployment uses your own key. Enter the Tingwu credentials under Settings - Platform Services.',
-  tierDescNotConnected: 'Connect your AI WorkDeck account and transcription works right away, with no Tingwu account of your own.',
-  tierDescPlatform: 'AI WorkDeck transcribes for you and bills Credits from your account balance by duration; processing may still be charged when no speech is detected. The audio passes through our object storage and is deleted as soon as transcription finishes, with a 24-hour sweep as a backstop.',
+  tierDescNotConnected: 'Connect your [[brand]] account and transcription works right away, with no Tingwu account of your own.',
+  tierDescPlatform: '[[brand]] transcribes for you and bills Credits from your account balance by duration; processing may still be charged when no speech is detected. The audio passes through our object storage and is deleted as soon as transcription finishes, with a 24-hour sweep as a backstop.',
   localSwitchLabel: 'Keep recordings on this device',
   autoInterviewLabel: 'Auto-transcribe recordings into interview records',
   autoInterviewDesc: 'When on, new recordings in this project (audio sent from the phone and recordings finished here) are transcribed and turned into an interview record automatically; anything left unfinished is reported in the message center.',
@@ -48,7 +48,7 @@ export default {
   downloadStartFailed: 'Could not start the download. Try again later.',
 
   // ---- No transcription credentials yet (recording still works). Next step depends on tier ----
-  notConfiguredPlatform: 'Transcription is unavailable for now: recordings are still saved to project files, but cannot be turned into text. Connect your AI WorkDeck account under Settings - Account & balance to enable it.',
+  notConfiguredPlatform: 'Transcription is unavailable for now: recordings are still saved to project files, but cannot be turned into text. Connect your [[brand]] account under Settings - Account & balance to enable it.',
   notConfiguredByok: 'No transcription service configured: recordings are still saved to project files, but cannot be turned into text. An administrator can enter Alibaba Cloud Tingwu credentials under Settings - Platform Services - Meeting Transcription, or switch to platform-sourced.',
 
   // ---- Recording ----
@@ -129,7 +129,7 @@ export default {
   autoTranscribeSkippedDeclined: 'The transcription charge was not confirmed. The recording is saved but was not submitted; tap "Start Transcription" when you need it.',
   // ---- Confirmation before a paid transcription (dev-board#968): asked every time, no "don't ask again" ----
   paidConfirmTitle: 'Submit cloud transcription',
-  paidConfirmBody: 'AI WorkDeck will transcribe this for you and bill Credits from your account balance by audio duration. The charge is held as soon as it is submitted, and processing may still be charged when no speech is detected.',
+  paidConfirmBody: '[[brand]] will transcribe this for you and bill Credits from your account balance by audio duration. The charge is held as soon as it is submitted, and processing may still be charged when no speech is detected.',
   paidConfirmDuration: 'Audio length: {duration}',
   paidConfirmEstimate: 'Estimated cost: about {credits} Credits (rounded up to whole minutes; the final charge may differ)',
   paidConfirmPerMinute: 'Rate: about {credits} Credits per minute (the final charge may differ)',
