@@ -62,10 +62,50 @@ function agentAuthor(p) {
   const a = p && typeof p.__agentAuthor === 'string' ? p.__agentAuthor.trim() : '';
   return a && a.length <= 64 ? a : AI_AUTHOR;
 }
+// 文档里 AI 修订的署名随品牌不同。原版产品的署名宿主认得；别的品牌在导出时把自己的署名记进文档属性，
+// 换一个产品打开仍认得出是 AI 改的。原版产品不写这个属性，它的文件和以前逐字节同构。
+const AI_AUTHOR_PROPERTY = 'awd_ai_author';
+// 没有的属性不能直接读：引擎抛出的异常会弄坏内存，下一次导出就崩（final-view-text-safety 抓到过）。先问有没有。
+function hasProperty(bag, name) {
+  const info = bag.getPropertySetInfo();
+  try { return info.hasPropertyByName(name); } finally { releaseUno(info); }
+}
+let aiNotes = { model: null, names: [], scan: false };  // 每份文档只读一次属性，卡片滚动时不再碰引擎
+function aiAuthorNames() {
+  if (aiNotes.model === xModel) return aiNotes.names;
+  const names = [AI_AUTHOR];
+  let properties = null, bag = null;
+  try {
+    properties = xModel.getDocumentProperties(); bag = properties.getUserDefinedProperties();
+    if (hasProperty(bag, AI_AUTHOR_PROPERTY)) String(bag.getPropertyValue(AI_AUTHOR_PROPERTY) || '').split('\n').forEach(function (n) {
+      const name = n.trim(); if (name && name.length <= 64 && names.indexOf(name) < 0) names.push(name);
+    });
+  } catch (e) { log('aiAuthorNames: ' + errStr(e)); } finally { releaseUno(bag, properties); }
+  aiNotes = { model: xModel, names: names, scan: true };
+  return names;
+}
+/** 导出前调用：文档里有本产品 AI 的修订或批注时记下署名。改属性会置脏标志，export_document 自己复原。
+ *  只在刚打开后和 AI 动过之后查一遍，用户自己打字的自动保存不多花时间。 */
+function noteAiAuthor() {
+  if (!self.__awdNoteAiAuthor || !xModel) return;
+  let properties = null, bag = null;
+  try {
+    const value = aiAuthorNames().join('\n');
+    if (!aiNotes.scan) return;
+    const mine = function (rows) { return (rows || []).some(function (r) { return r.author === AI_AUTHOR; }); };
+    if (isWriterDoc() && (mine(EXEC.debug_revisions({}).redlines) || mine(EXEC.list_comments({ limit: 500, locate: false }).comments))) {
+      properties = xModel.getDocumentProperties(); bag = properties.getUserDefinedProperties();
+      if (hasProperty(bag, AI_AUTHOR_PROPERTY)) bag.setPropertyValue(AI_AUTHOR_PROPERTY, value);
+      else bag.addProperty(AI_AUTHOR_PROPERTY, 128 /* REMOVEABLE */, value);
+    }
+    aiNotes.scan = false;
+  } catch (e) { log('noteAiAuthor: ' + errStr(e)); } finally { releaseUno(bag, properties); }
+}
 let humanAuthor = '';        // load_document 时由宿主传入（当前登录用户名）
 let currentRedlineAuthor = null;
 function setRedlineAuthor(name) {
   const n = String(name == null ? '' : name);
+  if (n === AI_AUTHOR) aiNotes.scan = true;
   if (currentRedlineAuthor === n) return;
   const provider = context.getServiceManager().createInstanceWithContext(
     'com.sun.star.configuration.ConfigurationProvider', context);
@@ -7509,7 +7549,7 @@ function reviewLayout(p) {
     truncated: cache.truncated || pending > 0 || unread > 0, pending: pending, unread: unread,
     stale: cache.revisionAtRead !== currentReviewRevision(),
     sidebarWidth: Number(ctrl.getPropertyValue('AwdReviewSidebarWidth')),
-    revision: currentReviewRevision(), documentSeq: docSeq, writable: isReviewWritable(), selfAuthor: typeof humanAuthor !== 'undefined' ? humanAuthor : '', view: { left: v[3], top: v[4], right: v[5], bottom: v[6],
+    revision: currentReviewRevision(), documentSeq: docSeq, writable: isReviewWritable(), selfAuthor: typeof humanAuthor !== 'undefined' ? humanAuthor : '', aiAuthors: aiAuthorNames(), view: { left: v[3], top: v[4], right: v[5], bottom: v[6],
       caretX: v[0], caretY: v[1], ...rect }, mode: mode };
 }
 
@@ -7983,8 +8023,9 @@ const HIDDEN_FONT_NAME = /^AWD .+ Metric$/;
 // （PPT 只有交角，Word 没有）。这些都是真子窗口，窗口的 StyleSettings 运行时可写，所以
 // 不用引擎补丁。只改屏幕，不碰文档；浅色从未改过时什么都不做。
 // 色值 = roles.dark 的 bg / border（brand/aiworkdeck/palette.json），改配色时一起改。
+const EDITOR_COLOURS = Object.assign({ lightCanvas: 0xDEE6E1, darkCanvas: 0x101413, darkPaper: 0x1C2221, darkFrame: 0x151A19, darkBorder: 0x36403D }, self.__awdEditorColours);  // zetaOfficeBoot 写入所选品牌的值
 let appThemeMode = 'light', viewFrameDefaults = null;
-const VIEW_FRAME_DARK = { FaceColor: 0x151A19, DialogColor: 0x151A19, LightColor: 0x36403D, ShadowColor: 0x36403D, DarkShadowColor: 0x36403D };
+const VIEW_FRAME_DARK = { FaceColor: EDITOR_COLOURS.darkFrame, DialogColor: EDITOR_COLOURS.darkFrame, LightColor: EDITOR_COLOURS.darkBorder, ShadowColor: EDITOR_COLOURS.darkBorder, DarkShadowColor: EDITOR_COLOURS.darkBorder };
 function paintViewFrame() {
   const dark = appThemeMode === 'dark';
   if (!ctrl || (!dark && !viewFrameDefaults)) return;  // boot 时还没有窗口（dev-board#2363）
@@ -9135,8 +9176,8 @@ const EXEC = {
   // DOM，读不到 CSS 自定义属性，所以只能是数字字面量——改配色时跟着色源一起改。
   set_app_theme(p) {
     const mode = p && p.mode === 'dark' ? 'dark' : 'light';
-    const color = mode === 'dark' ? 0x101413 : 0xDEE6E1;
-    const docColor = mode === 'dark' ? 0x1C2221 : 0xFFFFFF;
+    const color = mode === 'dark' ? EDITOR_COLOURS.darkCanvas : EDITOR_COLOURS.lightCanvas;
+    const docColor = mode === 'dark' ? EDITOR_COLOURS.darkPaper : 0xFFFFFF;
     try {
       const provider = context.getServiceManager().createInstanceWithContext(
         'com.sun.star.configuration.ConfigurationProvider', context);
@@ -10166,6 +10207,7 @@ const EXEC = {
     if (Number.isSafeInteger(p && p.saveSnapshotId) && p.saveSnapshotId > 0)
       post('save-snapshot', { saveSnapshotId: p.saveSnapshotId });
     exportInFlight = true;
+    noteAiAuthor();
     // dev-board#2237: in the user's Final view the docx body is the All Markup one, but word/settings.xml says
     // <w:revisionView w:insDel="0"/> (Word would open with every revision hidden). The executor client takes that element
     // out of the bytes; showing the changes for the export instead would pull the page to the caret on every autosave.
@@ -12416,7 +12458,7 @@ const EXEC = {
       rows.forEach(function (r) { r.operationId = key; r.operationKind = 'table-insert'; });
     });
     out.forEach(function (r) { delete r.tableCells; });
-    return { success: true, count: out.length, revisions: out, revision: currentReviewRevision(), documentSeq: docSeq };
+    return { success: true, count: out.length, revisions: out, aiAuthors: aiAuthorNames(), revision: currentReviewRevision(), documentSeq: docSeq };
     };
     if (sliced) {
       // dev-board#2169: at 1,000 redlines one listing holds the office thread for about a second, and a key typed
@@ -12640,7 +12682,7 @@ const EXEC = {
       }
     } catch (e) { return tableFail(errStr(e)); }
     finally { releaseLocatorCache(locatorCache); }
-    return { success: true, count: out.length, comments: out, revision: currentReviewRevision(), documentSeq: docSeq };
+    return { success: true, count: out.length, comments: out, aiAuthors: aiAuthorNames(), revision: currentReviewRevision(), documentSeq: docSeq };
   },
   goto_comment(p) {
     let f, index = Number(p && p.index);

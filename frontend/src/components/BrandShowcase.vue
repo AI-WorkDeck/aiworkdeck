@@ -7,6 +7,7 @@
   <view class="brand-showcase" :class="{ 'is-en': en, 'on-gradient': gradient }" :style="{ background: gradient }">
     <view class="bs-stage" :style="{ transform: stageTransform }">
       <text class="bs-eyebrow">{{ $t('onboarding.unlock.brand.brand') }} · {{ $t('onboarding.unlock.brand.edition') }}</text>
+      <text v-if="nameLine" class="bs-second-line">{{ nameLine }}</text>
       <view class="bs-title">
         <text>{{ taglineHead }}</text><text class="bs-title-accent">{{ taglineAccent }}</text>
       </view>
@@ -31,23 +32,9 @@
 </template>
 
 <script>
-import { SIGN_IN_GRADIENT } from '@/config/brand.js'
+import { SIGN_IN_GRADIENT, SIGN_IN_SOURCES, secondLine } from '@/config/brand.js'
+import { getAppLanguage } from '@/utils/appLanguage.js'
 import { host } from '@/services/host.js'
-
-// 十类工作来源，与官网 ConvergenceHero 同名同序（顺序由 check-brand-copy 钉住）。
-// tone 是来源类别的色点：文档蓝 / 珊瑚 / 研究淡紫 / 暖金 / 竹月青，与官网 hero 的角色配色同族。
-const SOURCES = [
-  { key: 'document', tone: 'doc' },
-  { key: 'mail', tone: 'bamboo' },
-  { key: 'chat', tone: 'bamboo', intlKey: 'chatIntl' },
-  { key: 'data', tone: 'gold' },
-  { key: 'recorder', tone: 'coral' },
-  { key: 'phone', tone: 'coral' },
-  { key: 'camera', tone: 'bamboo' },
-  { key: 'pdf', tone: 'doc' },
-  { key: 'law', tone: 'research' },
-  { key: 'folder', tone: 'bamboo' },
-]
 
 // 视差幅度上限（度）。只是一点「活着」的感觉，大了会晃眼
 const MAX_TILT = 2
@@ -84,12 +71,13 @@ export default {
       return full.endsWith(accent) ? full.slice(0, full.length - accent.length) : full
     },
     sources() {
-      return SOURCES.map((s) => ({
+      return SIGN_IN_SOURCES.map((s) => ({
         key: s.key,
         tone: s.tone,
         label: this.$t('onboarding.unlock.brand.sources.' + (this.isIntl && s.intlKey ? s.intlKey : s.key)),
       }))
     },
+    nameLine() { return secondLine(getAppLanguage()) },
     entityName() {
       return this.$t('admin.legalOwner')
     },
@@ -171,6 +159,13 @@ export default {
   font-size: 13px;
   line-height: 1;
   font-weight: 500;
+  color: var(--awd-text-2);
+}
+
+.bs-second-line {
+  margin-top: 10px;
+  font-size: 13px;
+  line-height: 1.4;
   color: var(--awd-text-2);
 }
 
@@ -277,6 +272,6 @@ export default {
   height: calc(100% - 40px);
   border-radius: var(--awd-radius-lg);
 
-  .bs-eyebrow, .bs-title, .bs-title-accent, .bs-lead, .bs-caption, .bs-foot, .bs-entity-name { color: var(--awd-text-on-accent); }
+  .bs-eyebrow, .bs-second-line, .bs-title, .bs-title-accent, .bs-lead, .bs-caption, .bs-foot, .bs-entity-name { color: var(--awd-text-on-accent); }
 }
 </style>

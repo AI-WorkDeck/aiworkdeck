@@ -194,3 +194,26 @@ test('a brand with one language works on a computer in another one, with old sav
     })
   }
 })
+
+test('colours that carry our hue as numbers: the default keeps them to the digit, another brand gets its roles (review 3)', () => {
+  const lines = {
+    'frontend/src/components/LibreOfficeEditor.vue': 'background: rgba(230, 249, 240, 0.25); border: 2px dashed',
+    'frontend/src/pages/project-overview/project-overview.vue': 'var(--awd-accent) 0%, #2D7A52 100%',
+    'frontend/src/components/version/VersionTimeline.vue': '$rail-main-line: rgba(46, 90, 80, .28);\n$rail-draft-line: rgba(137, 168, 160, .45);',
+    'frontend/src/utils/appTheme.js': "'--awd-review-comment-bg': 'rgba(137, 168, 160, 0.18)'",
+    'frontend/src/components/media/MediaControls.vue': '--mp-active-bg: rgba(137, 168, 160, 0.24);',
+    'frontend/src/pages/project-overview/project-overview.scss': '0 1px 3px rgba(46, 90, 80, 0.2)',
+  }
+  const own = plugin({}).main
+  const acme = plugin({ AWD_BRAND_DIR: ACME }).main
+  for (const [rel, line] of Object.entries(lines)) {
+    const text = read(rel)
+    const id = path.join(REPO, rel)
+    assert.ok(text.includes(line), `${rel}: ${line}`)
+    assert.equal(own.transform(text, id), undefined, rel)
+    assert.doesNotMatch(acme.transform(text, id).code, /46, ?90, ?80|137, ?168, ?160|230, ?249, ?240|#2D7A52/i, rel)
+  }
+  const timeline = acme.transform(read('frontend/src/components/version/VersionTimeline.vue'), path.join(REPO, 'frontend/src/components/version/VersionTimeline.vue')).code
+  assert.ok(timeline.includes('$rail-main-line: color-mix(in srgb, var(--awd-accent) 28%, transparent);'))
+  assert.equal(own.transform('a { color: rgba(46, 90, 80, .1) }', '/x/node_modules/y.css'), undefined)
+})

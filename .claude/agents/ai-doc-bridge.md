@@ -224,6 +224,7 @@ worker 只读 `ListLabelString/ListId/NumberingLevel/NumberingIsNumber`，不枚
 
 **修订机制（redline）**
 - `office_thread.js` 内：`minimalEdits()`（公共前后缀裁剪 + `myersEdits()` 字符级 Myers diff）与 `applyMinimalRedline()`（从右到左应用，只对差异段打修订）；`setRedlineAuthor`：`__agent` → 署品牌的 AI 名称（`ids.documentAiAuthor`，`zetaOfficeBoot` 启动引擎时写进 `self.__awdAiAuthor`），否则用户名。
+- **换品牌打开仍认得出 AI 的修订（dev-board#2620）**：判断「这是 AI 改的」一律走 `reviewGrouping.js` 的 `authorKind(author, 本人, aiAuthors)`，不要拿署名和本产品的 AI 名直接比。`aiAuthors` 随 `list_revisions` / `list_comments` / 审阅版面返回：本产品的 AI 名，加上文档属性 `awd_ai_author` 里记的名字；最初产品的署名始终认得。非默认品牌在导出时写这个属性，默认品牌不写。真引擎测试 `tests/lowa-e2e/ai-author-across-brands.mjs`。
 - **颗粒度契约（dev-board#365，PR#188 的续篇）**：
   - **在哪层**：只在 worker（最靠近引擎的一层）做 diff。后端 `DocumentEditTools` 只透传 `findText/replaceText/newText`，不做任何拆分；前端执行器不碰文本。修订对象只有引擎能造，diff 离引擎越近，越不会被中间层的字符串处理（trim/换行归一）带歪。
   - **什么粒度**：**字符**（JS code unit），中文不分词、不按行/按段。**例外：数字整词（Q23）**——`numericTokenEdits()` 把碰到数字的片段扩到整个数字（阿拉伯/全角/中文数字、%‰、数字之间的 . ,），70% → 30% 是删「70%」插「30%」而不是删 7 插 3（读成 730%）；`nativeTrackedReplaceAll` 的前后缀裁剪也改用 `minimalEdits` 的单块结果，口径一致。真引擎测试 `tests/lowa-e2e/number-tokens.mjs`。`range.setString(newText)` 在 RecordChanges 下是「整段删 + 整段插」，所以每个替换类原语（`find_replace` 逐命中路径 / `replace_nth_match` / `modify_paragraph` / `replace_at_position` / `replace_selection`）都先 `minimalEdits(old, new)` 拿到 `[{start, delLen, insText}]`（旧串坐标、**降序**），再逐条 `goRight(start)` + `goRight(delLen, true)` + `setString(insText)`：每条片段落成一对「删 X 插 Y」真修订；纯插入走 `insertString`。从右到左应用是硬约束——左边先改会让右边片段的偏移全部失效。

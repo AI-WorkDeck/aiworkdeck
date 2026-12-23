@@ -4136,7 +4136,7 @@ export default {
 /* EvidenceLink 拖放：整个编辑器描一圈边，画布上铺透明接收层；悬停时加深 */
 .libre-editor-wrapper.evidence-drop-armed { box-shadow: inset 0 0 0 2px var(--awd-accent); }
 .libre-evidence-drop { position: absolute; inset: 0; z-index: 25; display: flex; align-items: flex-end; justify-content: center;
-  padding-bottom: 28px; background: color-mix(in srgb, var(--awd-accent-soft) 25%, transparent); border: 2px dashed var(--awd-accent); box-sizing: border-box; }
+  padding-bottom: 28px; background: rgba(230, 249, 240, 0.25); border: 2px dashed var(--awd-accent); box-sizing: border-box; }
 .libre-evidence-drop.over { background: var(--awd-accent-soft); border-color: var(--awd-accent); border-style: solid; }
 .libre-evidence-hint { padding: 6px 14px; border-radius: 999px; background: var(--awd-surface); border: 1px solid var(--awd-accent); color: var(--awd-accent-text);
   font-size: 12px; pointer-events: none; }

@@ -12,7 +12,7 @@
 // inline（默认）模式只有位置，真实悬停命中后才读取该条元数据。启动、滚动及
 // 文档变化只清缓存，不让后台全文扫描挡住正文的首次绘制。
 
-import { AI_AUTHOR } from '../config/brand.js'
+import { authorKind } from '../utils/reviewGrouping.js'
 import { reviewLabels } from './reviewLabels.js'
 
 export function hoverViewportMetrics(canvasRect, view) {
@@ -51,10 +51,10 @@ export function revisionTypeLabel(type, locale = 'zh', labels = reviewLabels(loc
 }
 
 // 气片数据：作者与 selfAuthor（worker 的 humanAuthor）同名且非空 → 「（我）」。
-export function revisionHoverCard(item, selfAuthor, locale = 'zh', labels = reviewLabels(locale)) {
+export function revisionHoverCard(item, selfAuthor, locale = 'zh', labels = reviewLabels(locale), aiAuthors = []) {
   const d = item?.data || {}
   const author = String(d.author || '')
-  const mine = !!author && author === selfAuthor && author !== AI_AUTHOR
+  const mine = authorKind(author, selfAuthor, aiAuthors) === 'me'
   const text = String(d.text || d.description || '')
   return {
     type: revisionTypeLabel(d.type, locale, labels),
@@ -115,7 +115,7 @@ export function attachReviewHover({ canvas, execute, locale = 'zh', dictionary =
         }
         item = { ...item, data: detail }
       }
-      const card = revisionHoverCard(item, layout.selfAuthor, locale, labels)
+      const card = revisionHoverCard(item, layout.selfAuthor, locale, labels, layout.aiAuthors)
       const meta = doc.createElement('div'); meta.className = 'awd-rh-meta'
       const type = doc.createElement('strong'); type.textContent = card.type
       const author = doc.createElement('span'); author.textContent = card.author

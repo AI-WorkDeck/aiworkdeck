@@ -6,6 +6,6 @@ import { loadBrand, resolveBrand } from '../../brand/tools/lib/brand.mjs'
 import { markDataUrl } from '../../brand/tools/vite-plugin-brand.mjs'
 
 const loaded = loadBrand()
-export const { features, id, ids, isDefault, sites, source, theme, tokens, update } = resolveBrand(loaded)
+export const { copy, features, id, ids, isDefault, name, sites, source, theme, tokens, update } = resolveBrand(loaded)
 export const mark = markDataUrl(loaded)
-export const lightColours = loaded.palette.roles.light
+export const colours = loaded.palette.roles

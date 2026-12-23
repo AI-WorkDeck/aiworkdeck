@@ -278,7 +278,7 @@ export default {
 
 .input-wrapper:focus-within {
   border-color: var(--awd-accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--awd-accent) 10%, transparent);
+  box-shadow: 0 0 0 2px rgba(46, 90, 80, 0.1);
 }
 
 .tag-input {
@@ -515,7 +515,7 @@ export default {
 
 .color-option-compact.selected {
   border-color: var(--awd-accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--awd-accent) 20%, transparent);
+  box-shadow: 0 0 0 2px rgba(46, 90, 80, 0.2);
   transform: scale(1.1);
 }
 

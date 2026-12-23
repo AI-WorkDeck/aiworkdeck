@@ -77,7 +77,7 @@
           >
             <div class="awd-perm-drag-app">
               <img v-if="appIconDataUrl" class="awd-perm-drag-icon" :src="appIconDataUrl" :alt="$t('common.productName')" />
-              <div v-else class="awd-perm-drag-icon-fallback">{{ $t('common.productName').slice(0, 1) }}</div>
+              <div v-else class="awd-perm-drag-icon-fallback">{{ initials }}</div>
               <div class="awd-perm-drag-meta">
                 <div class="awd-perm-drag-name">{{ appBundleName }}</div>
                 <div class="awd-perm-drag-path">{{ appBundlePath || `/Applications/${appBundleName}` }}</div>
@@ -145,6 +145,9 @@ export default {
     }
   },
   computed: {
+    initials() {
+      return this.$t('common.productName').split(/\s+/).map((word) => word.slice(0, 1)).join('').slice(0, 2)
+    },
     displayItems() {
       const normalized = normalizePermissionItems(this.items, { wechat: this.siteId === 'cn' })
       const metaById = {

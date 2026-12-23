@@ -347,7 +347,7 @@ export default {
   },
   data() {
     return {
-      tab: 'rev', revisions: [], comments: [], error: '', resolving: false, evidenceCount: 0, inlineReviewCount: 0,
+      tab: 'rev', revisions: [], aiAuthors: [], comments: [], error: '', resolving: false, evidenceCount: 0, inlineReviewCount: 0,
       reviewRevision: null, reviewDocumentSeq: null,
       // 第一次读成功之前两份清单都算「还没读」，空态与计数不渲染（BUG-39）。
       // 读失败不置位——同 reload() 的「读失败不许清零」。
@@ -425,7 +425,7 @@ export default {
     links() { return linkCommentsToRevisions(this.revisions, this.comments) },
     // 未筛选的全量分组——筛选与计数都基于它，tab 上的数字也用它。
     allGroups() {
-      return groupRevisions(this.revisions, { reasons: this.links.reasons, selfAuthor: this.selfAuthor })
+      return groupRevisions(this.revisions, { reasons: this.links.reasons, selfAuthor: this.selfAuthor, aiAuthors: this.aiAuthors })
         .map(g => ({ ...g, revision: this.reviewRevision, documentSeq: this.reviewDocumentSeq }))
     },
     authorCounts() { return countByAuthorKind(this.allGroups) },
@@ -455,7 +455,7 @@ export default {
       const linked = this.links.linked
       return this.comments.map((c) => Object.assign({}, c, {
         linkedCount: (linked.get(c.index) || []).length,
-        authorKind: authorKind(c.author, this.selfAuthor),
+        authorKind: authorKind(c.author, this.selfAuthor, this.aiAuthors),
       }))
     },
   },
@@ -667,6 +667,7 @@ export default {
           }
           if (rv) {
             this.revisions = rv.revisions || []
+            this.aiAuthors = rv.aiAuthors || []
             this.revisionsTruncated = typeof rv.truncated === 'boolean' ? rv.truncated : null
             this.reviewRevision = rv.revision ?? null
             this.reviewDocumentSeq = rv.documentSeq ?? null

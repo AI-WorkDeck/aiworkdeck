@@ -2,14 +2,28 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The brand this app was built for (brand/README.md). Texts do not need this file: the locale files name the product
 // with [[brand]], and `common.productName` is the bare name.
-import { features, id, ids, isDefault, lightColours, mark, sites, source, theme, tokens, update } from '#brand'
+import { colours, copy, features, id, ids, isDefault, mark, name, sites, source, theme, tokens, update } from '#brand'
 
 export const BRAND_ID = id
 export const IS_DEFAULT_BRAND = isDefault
 
 /** false: the brand has light colours only, so there is no dark choice and a dark system changes nothing. */
 export const DARK_MODE = features.darkMode !== false
-export const LIGHT_COLOURS = lightColours
+export const LIGHT_COLOURS = colours.light
+
+const number = (hex) => parseInt(hex.slice(1), 16)
+const dark = colours.dark || colours.light
+/** What the document engine paints itself around the page. The paper stays white in light mode for every brand. */
+export const EDITOR_COLOURS = {
+  lightCanvas: number(colours.light.canvas), darkCanvas: number(dark.canvas), darkPaper: number(dark.surface),
+  darkFrame: number(dark.bg), darkBorder: number(dark.border),
+}
+
+const TONES = { document: 'doc', mail: 'bamboo', chat: 'bamboo', data: 'gold', recorder: 'coral', phone: 'coral', camera: 'bamboo', pdf: 'doc', law: 'research', folder: 'bamboo' }
+/** Sources of work on the sign-in panel, from copy.json; intlKey when one has another text on the international site. */
+export const SIGN_IN_SOURCES = copy.sources.map((s) => ({ key: s.key, tone: TONES[s.key] || 'bamboo', ...(s.intl ? { intlKey: `${s.key}Intl` } : {}) }))
+/** Optional line under the name, in one language only; '' when there is none. */
+export const secondLine = (locale) => name.locales[locale]?.secondLine || ''
 /** Background of the sign-in panel, undefined when the brand has none. */
 export const SIGN_IN_GRADIENT = theme.gradients?.signIn
 

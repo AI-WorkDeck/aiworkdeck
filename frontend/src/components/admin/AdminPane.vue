@@ -333,7 +333,7 @@
                     </view>
                   </view>
                   <!-- Circle 联盟所徽章与包晴天晴天币月度额度（dev-board#1665） -->
-                  <view v-if="walletCircleFirm" style="margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: color-mix(in srgb, var(--awd-accent) 8%, transparent);">
+                  <view v-if="walletCircleFirm" style="margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: rgba(46, 90, 80, 0.08);">
                     <text style="font-size: 13px; font-weight: 600; color: #256F46;">
                       {{ $t('admin.walletCircleBadge', { firm: walletCircleFirm.name || walletCircleFirm.code, suffix: walletCircleFirm.suffix }) }}
                     </text>

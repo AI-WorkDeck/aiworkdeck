@@ -910,3 +910,4 @@ Qt/WASM 放映陷阱：UNO `activate/gotoNextSlide` 只改变状态，渲染循�
 - 只有 Word 有样式框（`EditorToolbar.vue` 的 `v-if="isWriter"`），PPT/Excel 没有，PDF 走预览不经工具栏。
 - 显示顺序：`toolbar.styleNames` 本地化表（`STYLE_NAME_KEYS`，匹配不看空格与大小写）→ 已读到的 `styleList` 里引擎的 DisplayName（不另调引擎）→ 程序名。表里加键要同步 `STYLE_NAME_KEYS`，`tests/toolbar/style-names.test.mjs` 守着。
 - 后端导出（`DocxStyleHelper`）的样式名**不改**：`ParagraphTextBody` 叫 "Paragraph Text Body"、表格样式叫 "TableContents"/"TableHeading"，由上面的表显示成「正文」「表格内容」「表格标题」。不要为显示去改导出名：LO 存 docx 时，没有 Word 对应的内置样式（Table Contents 等）按**引擎界面语言**写名字、id 写成 `StyleNN`（zh-CN 引擎存成「表格内容」），编辑器里自己建的表就是这样存的；导出名保持现状，存盘结果才与今天一致。
+- **没有的 UNO 属性不要直接 `getPropertyValue`（dev-board#2620）**：引擎抛 `UnknownPropertyException` 会弄坏 WASM 内存，当场没事，下一次 `export_document` 报 `memory access out of bounds`。先 `getPropertySetInfo().hasPropertyByName()`（worker 里的 `hasProperty`）。`final-view-text-safety.mjs` 能抓到。

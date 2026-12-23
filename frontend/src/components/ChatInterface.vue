@@ -8548,7 +8548,7 @@ export default {
   padding: 4px 10px;
   border-radius: 99px;
   /* background-color: var(--awd-accent-soft); Mint Lightest */
-  /* border: 1px solid color-mix(in srgb, var(--awd-accent) 10%, transparent); */
+  /* border: 1px solid rgba(46, 90, 80, 0.1); */
 }
 
 .message-row.user:hover .rollback-btn,

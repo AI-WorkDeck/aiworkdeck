@@ -507,7 +507,7 @@ export default {
   --mp-pop-hover: rgba(255, 255, 255, 0.10);
   --mp-pop-border: rgba(255, 255, 255, 0.08);
   --mp-pop-fg-2: rgba(255, 255, 255, 0.5);
-  --mp-active-bg: color-mix(in srgb, var(--awd-mint) 24%, transparent);
+  --mp-active-bg: rgba(137, 168, 160, 0.24);
   --mp-active-fg: #B9D0C9;
 }
 
