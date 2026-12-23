@@ -74,6 +74,11 @@ test('missing files, unknown keys, wrong types and open items are named', () => 
   assert.equal(broken(todo, { draft: true }), '')
 })
 
+test('contrast is recomputed, for the website colours too', () => {
+  assert.match(broken(({ edit }) => edit('palette.json', (p) => { p.roles.light['text-2'] = '#CCCCCC' })), /contrast light\/text-2-on-bg: declared .* is 1\./)
+  assert.match(broken(({ edit }) => edit('palette.json', (p) => { p.web = { roles: { light: { ...p.roles.light, accent: '#999999' } }, contrast: { 'light/accent-on-bg': 2.5 } } })), /web\.contrast light\/accent-on-bg/)
+})
+
 test('the source block is optional', () => {
   assert.equal(JSON.parse(fs.readFileSync(path.join(ACME, 'brand.json'), 'utf8')).source, undefined)
   assert.equal(broken(({ edit }) => edit('brand.json', (b) => { b.source = { url: 'https://code.example/acme' } })), '')

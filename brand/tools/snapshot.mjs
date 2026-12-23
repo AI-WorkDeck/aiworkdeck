@@ -1,0 +1,164 @@
+#!/usr/bin/env node
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Proves that the default brand still gives today's product. See brand/README.md, "Snapshots".
+//
+//   node brand/tools/snapshot.mjs --compare               compare with brand/fixtures/golden (what CI runs)
+//   node brand/tools/snapshot.mjs --record                write the golden files again; the PR says why
+//   node brand/tools/snapshot.mjs --against <git ref>     compare every text and value with another commit
+//   options: --scope desktop,frontend   --root <repo>   --golden <folder>   --packaged <path to the built .app>
+
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { DEFAULT_BRAND_DIR, KIT_DIR, canonicalLocale, loadBrand, resolveDeep, tokenValues } from './lib/brand.mjs'
+import { blankHeaders, createScanner } from './lib/scan.mjs'
+
+const REPO_SCOPES = {
+  main: ['backend', 'desktop', 'frontend', 'office-addin', 'plugins'],
+  website: ['website'],
+  mobile: ['mobile'],
+}
+
+export function detectRepo(root) {
+  if (fs.existsSync(path.join(root, 'official-plugins'))) return 'main'
+  if (fs.existsSync(path.join(root, 'contract/tools/gen.mjs'))) return 'mobile'
+  if (fs.existsSync(path.join(root, 'lib/site-config.ts'))) return 'website'
+  throw new Error(`${root} is none of the three repos`)
+}
+
+/** { scope: { file: object or text } } */
+export async function collect(root, scopes) {
+  const brand = loadBrand({ dir: DEFAULT_BRAND_DIR, env: {} })
+  const tables = new Map()
+  const table = (locale) => {
+    const code = canonicalLocale(locale) || 'en-US'
+    if (!tables.has(code)) tables.set(code, tokenValues(brand, code))
+    return tables.get(code)
+  }
+  const out = {}
+  for (const scope of scopes) {
+    const { default: collector } = await import(`./snapshots/${scope}.mjs`)
+    out[scope] = await collector({ root, brand, resolve: (value, locale) => resolveDeep(value, table(locale)) })
+  }
+  return out
+}
+
+/** Keeps the texts that name the brand; the golden files hold only those. */
+export function brandTexts(snapshot) {
+  const { scanText } = createScanner(loadBrand({ dir: DEFAULT_BRAND_DIR, env: {} }))
+  const keep = (group, file) => Object.fromEntries(Object.entries(group).filter(([, t]) => typeof t === 'string' && scanText(blankHeaders(t)).some((h) => file !== 'strings-code.json' || /^(name|company|contact|copy)\./.test(h.key))))
+  const isTexts = (file) => file.startsWith('strings')
+  return Object.fromEntries(Object.entries(snapshot).map(([scope, files]) => [scope, Object.fromEntries(Object.entries(files).map(([file, data]) => [file, !isTexts(file) ? data
+    : Object.fromEntries(Object.entries(data).map(([g, texts]) => [g, keep(texts, file)]).filter(([, t]) => Object.keys(t).length))]))]))
+}
+
+const sortKeys = (v) => (Array.isArray(v) ? v.map(sortKeys) : v !== null && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys(v[k])])) : v)
+export const render = (data) => (typeof data === 'string' ? data : `${JSON.stringify(sortKeys(data), null, 1)}\n`)
+
+function flat(data, prefix = '', out = new Map()) {
+  if (typeof data === 'string' && !prefix) data.split('\n').forEach((l, i) => out.set(`line ${i + 1}`, l))
+  else if (data !== null && typeof data === 'object' && Object.keys(data).length) for (const [k, v] of Object.entries(data)) flat(v, prefix ? `${prefix} > ${k}` : k, out)
+  else out.set(prefix || '(empty)', JSON.stringify(data))
+  return out
+}
+
+/** The two values, long ones cut to the part where they differ. */
+function excerpt(a = '(nothing)', b = '(nothing)') {
+  let i = 0
+  while (i < a.length && a[i] === b[i]) i += 1
+  const from = Math.max(0, i - 80)
+  return [a, b].map((t) => (t.length <= 300 ? t : `${from ? '...' : ''}${t.slice(from, from + 280)}${t.length > from + 280 ? '...' : ''}`))
+}
+
+/** Differences as { text, added }. An added text is not a change of the existing product. */
+export function diff(before, after) {
+  const out = []
+  for (const scope of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    for (const file of new Set([...Object.keys(before[scope] || {}), ...Object.keys(after[scope] || {})])) {
+      const at = `${scope}/${file}`
+      const [a, b] = [before, after].map((s) => s[scope]?.[file])
+      if (a === undefined || b === undefined) { out.push({ text: `${at}: ${a === undefined ? 'is new' : 'is gone'}`, added: false }); continue }
+      const [x, y] = [flat(a), flat(b)]
+      for (const k of new Set([...x.keys(), ...y.keys()])) {
+        if (x.get(k) === y.get(k)) continue
+        const added = !x.has(k)
+        const [was, is] = excerpt(x.get(k), y.get(k))
+        out.push({ text: `${at} ${k}\n      before: ${was}\n      after:  ${is}`, added: added && file.startsWith('strings') })
+      }
+    }
+  }
+  return out
+}
+
+export function readGolden(dir, scopes) {
+  const out = {}
+  for (const scope of scopes) {
+    out[scope] = {}
+    for (const file of fs.existsSync(path.join(dir, scope)) ? fs.readdirSync(path.join(dir, scope)).sort() : []) {
+      if (RECORDED_ELSEWHERE.has(`${scope}/${file}`)) continue
+      const text = fs.readFileSync(path.join(dir, scope, file), 'utf8')
+      out[scope][file] = file.endsWith('.json') ? JSON.parse(text) : text
+    }
+  }
+  return out
+}
+const RECORDED_ELSEWHERE = new Map([['backend/properties.json', 'BrandSnapshotTest (mvn)'], ['desktop/packaged.json', '--packaged']])
+
+async function main() {
+  const args = process.argv.slice(2)
+  const value = (name) => { const i = args.indexOf(name); if (i < 0) return null; const v = args[i + 1]; if (!v || v.startsWith('--')) throw new Error(`${name} needs a value`); args.splice(i, 2); return v }
+  const [scopeArg, rootArg, goldenArg, against, packaged] = ['--scope', '--root', '--golden', '--against', '--packaged'].map(value)
+  const mode = against ? '--against' : args.shift()
+  if (args.length || !['--compare', '--record', '--against'].includes(mode)) {
+    console.error('usage: node brand/tools/snapshot.mjs --compare | --record | --against <ref>  [--scope a,b] [--root dir] [--golden dir] [--packaged app]')
+    process.exit(2)
+  }
+  const root = path.resolve(rootArg || execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim())
+  const golden = path.resolve(goldenArg || path.join(KIT_DIR, 'fixtures/golden'))
+  const known = REPO_SCOPES[detectRepo(root)]
+  const scopes = packaged ? ['desktop'] : scopeArg ? scopeArg.split(',') : known
+  for (const s of scopes) if (!known.includes(s)) throw new Error(`unknown scope "${s}"; this repo has ${known.join(', ')}`)
+
+  let now
+  if (packaged) now = { desktop: (await import('./snapshots/desktop.mjs')).collectPackaged(path.resolve(packaged)) }
+  else now = await collect(root, scopes)
+
+  if (mode === '--record') {
+    if (!packaged) now = brandTexts(now)
+    for (const [scope, files] of Object.entries(now)) {
+      fs.mkdirSync(path.join(golden, scope), { recursive: true })
+      if (!packaged) for (const f of fs.readdirSync(path.join(golden, scope))) if (!files[f] && !RECORDED_ELSEWHERE.has(`${scope}/${f}`)) fs.rmSync(path.join(golden, scope, f))
+      for (const [file, data] of Object.entries(files)) fs.writeFileSync(path.join(golden, scope, file), render(data))
+      console.log(`recorded ${scope}: ${Object.keys(files).join(', ')}`)
+    }
+    return
+  }
+
+  let before
+  if (against) {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-against-'))
+    const tree = path.join(tmp, 'tree')
+    execFileSync('git', ['worktree', 'add', '--detach', '--quiet', tree, against], { cwd: root, stdio: 'inherit' })
+    try { before = await collect(tree, scopes) } finally { execFileSync('git', ['worktree', 'remove', '--force', tree], { cwd: root }); fs.rmSync(tmp, { recursive: true, force: true }) }
+  } else if (packaged) {
+    before = { desktop: { 'packaged.json': JSON.parse(fs.readFileSync(path.join(golden, 'desktop/packaged.json'), 'utf8')) } }
+  } else {
+    now = JSON.parse(JSON.stringify(brandTexts(now)))
+    before = readGolden(golden, scopes)
+  }
+  const all = diff(before, now)
+  const changed = all.filter((d) => !d.added)
+  const added = all.length - changed.length
+  for (const d of changed.slice(0, 200)) console.error(`DIFF  ${d.text}`)
+  if (changed.length > 200) console.error(`... and ${changed.length - 200} more`)
+  console.log(`${scopes.join(', ')}: ${changed.length} difference(s) ${against ? `from ${against}` : 'from the golden files'}${added ? `, ${added} new text(s)` : ''}`)
+  if (changed.length) {
+    if (!against) console.error('The default brand must not change by accident. If a change is meant, run "node brand/tools/snapshot.mjs --record" and give the reason in the PR.')
+    process.exit(1)
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) await main()

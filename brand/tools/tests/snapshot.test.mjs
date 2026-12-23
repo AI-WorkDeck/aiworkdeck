@@ -1,0 +1,53 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import { KIT_DIR } from '../lib/brand.mjs'
+import { diff } from '../snapshot.mjs'
+
+const REPO = path.resolve(KIT_DIR, '..')
+const compare = (root) => spawnSync(process.execPath, [path.join(KIT_DIR, 'tools/snapshot.mjs'), '--compare', '--scope', 'plugins', '--root', root], { encoding: 'utf8' })
+
+/** A copy of the plugin folder in which change() has edited files. */
+function changedPlugins(change) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'brand-snap-'))
+  try {
+    fs.cpSync(path.join(REPO, 'official-plugins'), path.join(root, 'official-plugins'), { recursive: true, filter: (p) => !/[\\/](node_modules|target|backend)$/.test(p) })
+    change((rel, from, to) => {
+      const file = path.join(root, 'official-plugins', rel)
+      const text = fs.readFileSync(file, 'utf8')
+      assert.ok(text.includes(from), `${rel} contains ${from}`)
+      fs.writeFileSync(file, text.replaceAll(from, to))
+    })
+    return compare(root)
+  } finally { fs.rmSync(root, { recursive: true }) }
+}
+
+test('names replaced by tokens give the same snapshot, in a language with grammar forms too', () => {
+  const file = fs.readdirSync(path.join(REPO, 'official-plugins')).map((p) => `${p}/l10n/tr-TR.json`).find((f) => fs.existsSync(path.join(REPO, 'official-plugins', f)) && /AI WorkDeck('te\b|\[\[)|\[\[brand:loc\]\]/.test(fs.readFileSync(path.join(REPO, 'official-plugins', f), 'utf8')))
+  const run = changedPlugins((edit) => {
+    const text = fs.readFileSync(path.join(REPO, 'official-plugins', file), 'utf8')
+    if (/AI WorkDeck'te\b(?!ki)/.test(text)) edit(file, "AI WorkDeck'te ", '[[brand:loc]] ')
+  })
+  assert.equal(run.status, 0, run.stderr)
+})
+
+test('a changed name fails and is shown; a wrong grammar form too', () => {
+  const file = 'aifirm-partner/l10n/en-US.json'
+  const name = fs.readFileSync(path.join(REPO, 'official-plugins', file), 'utf8').includes('AI WorkDeck') ? 'AI WorkDeck' : '[[brand]]'
+  const run = changedPlugins((edit) => edit(file, name, 'Other Desk'))
+  assert.equal(run.status, 1)
+  assert.match(run.stderr, /DIFF {2}plugins\/strings\.json aifirm-partner\/en-US > .*\n\s+before: .*AI WorkDeck.*\n\s+after: /)
+})
+
+test('a new text is reported and does not fail; a new config value does', () => {
+  const [text] = diff({ a: { 'strings.json': { g: { x: '1' } } } }, { a: { 'strings.json': { g: { x: '1', y: '2' } } } })
+  assert.equal(text.added, true)
+  const [value] = diff({ a: { 'app.json': { x: 1 } } }, { a: { 'app.json': { x: 1, y: 2 } } })
+  assert.equal(value.added, false)
+  assert.deepEqual(diff({ a: { 't.xml': 'a\nb' } }, { a: { 't.xml': 'a\nb' } }), [])
+})

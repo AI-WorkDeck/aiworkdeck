@@ -1,0 +1,77 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+'use strict'
+// Runs desktop/main modules without Electron and prints what they say as JSON. Started by desktop.mjs.
+const { EventEmitter } = require('node:events')
+const fs = require('node:fs')
+const Module = require('node:module')
+const path = require('node:path')
+
+const [root, home] = process.argv.slice(2)
+const main = path.join(root, 'desktop/main')
+const windows = []
+let menu = null
+const handlers = {}
+class FakeWindow extends EventEmitter {
+  constructor(options) {
+    super()
+    this.options = options
+    this.webContents = new EventEmitter()
+    this.webContents.setWindowOpenHandler = () => {}
+    windows.push(this)
+  }
+  setMenu() {}
+  loadURL(url) { this.url = url }
+  isDestroyed() { return !!this.closed }
+  isMinimized() { return false }
+  show() {}
+  focus() {}
+}
+const electron = {
+  app: { isPackaged: true, name: 'aiworkdeck-desktop', getVersion: () => '0.0.0', getLocale: () => 'en-US', getPath: (n) => (n === 'home' ? home : path.join(home, n)), setAboutPanelOptions() {}, on() {}, whenReady: () => new Promise(() => {}) },
+  BrowserWindow: FakeWindow,
+  shell: {},
+  dialog: { showMessageBoxSync: () => 0 },
+  Menu: { buildFromTemplate: (t) => { menu = t; return t }, setApplicationMenu() {} },
+  ipcMain: { on: (ch, fn) => { handlers[ch] = fn }, handle() {} },
+  webContents: { getFocusedWebContents: () => null },
+}
+fs.mkdirSync(path.join(home, 'userData'), { recursive: true })
+const load = Module._load
+Module._load = (request, ...rest) => (request === 'electron' ? electron : load(request, ...rest))
+console.log = () => {}
+
+const language = require(path.join(main, 'app-language.js'))
+const { initAppMenu } = require(path.join(main, 'app-menu.js'))
+const { showAboutWindow } = require(path.join(main, 'about-window.js'))
+const update = require(path.join(main, 'services/update-service.js'))
+const { DESKTOP_PORT_CHAIN } = require(path.join(main, 'services/backend-service.js'))
+const { dataDir } = require(path.join(main, 'awd-home.js'))
+
+const parent = { isDestroyed: () => false, webContents: { send() {}, reload() {} } }
+const labels = (items) => (items || []).flatMap((i) => [i.label, ...labels(Array.isArray(i.submenu) ? i.submenu : [])]).filter(Boolean)
+initAppMenu(() => parent)
+const strings = {}
+for (const { code } of language.LOCALE_REGISTRY) {
+  language.setAppLanguage(code)
+  const win = showAboutWindow(parent)
+  const html = decodeURIComponent(win.url.replace(/^data:[^,]*,/, ''))
+  win.closed = true
+  win.emit('closed')
+  strings[`app/${code}`] = { aboutTitle: win.options.title, about: html.replace(/<style>[\s\S]*?<\/style>/, ''), ...Object.fromEntries(labels(menu).map((l, i) => [`menu.${i}`, l])) }
+}
+
+const pkg = require(path.join(root, 'desktop/package.json'))
+const configFile = path.join(root, 'desktop/electron-builder.config.cjs')
+let builder = pkg.build
+if (fs.existsSync(configFile)) builder = require(configFile)
+if (typeof builder === 'function') builder = builder()
+const now = Date.parse('2026-12-23T00:00:00Z')
+process.stdout.write(JSON.stringify({
+  strings,
+  package: { name: pkg.name, productName: pkg.productName || null, description: pkg.description, author: pkg.author },
+  builder,
+  dataDir: path.relative(home, dataDir({})),
+  ports: DESKTOP_PORT_CHAIN,
+  update: { cn: update.manifestUrls('cn', now), intl: update.manifestUrls('intl', now), none: update.manifestUrls(null, now), publicKey: update.UPDATE_PUBKEY_PEM },
+}))

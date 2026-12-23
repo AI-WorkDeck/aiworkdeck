@@ -31,7 +31,7 @@ passwords. They stay in your CI secrets and on your servers. The validator refus
 | Path | Content |
 |---|---|
 | `brand.json` | names, company, sites and hosts, update feed, keys, IDs, messages, switches; every key is described in `schema/brand-schema.json` |
-| `palette.json` | colours for light and dark, and the phone colour groups |
+| `palette.json` | colours for light and dark, and the phone colour groups. `web` holds other values for the website; leave it out and the website uses the main colours |
 | `theme.json` | fonts, corner radius, shadows, gradients |
 | `copy.json` | tagline, lead and other short lines |
 | `logo/`, `art/`, `fonts/` | pictures and font files named in the JSON files |
@@ -71,6 +71,30 @@ Source texts name the brand with tokens, replaced once when a language is loaded
 | `[[source.url]]` | empty when the brand has no `source`; hide the sentence in that case |
 
 A form in `brand.json` is the whole inflected text (`"loc": "AI WorkDeck'te"`).
+
+## Snapshots
+
+`fixtures/golden/` holds what the default brand gives today: texts that name the brand (tokens already replaced),
+colours, fonts, IDs, addresses, the installer configuration and the add-in manifests. They were recorded from the code
+before any reader moved to this folder, so an equal snapshot means an unchanged product.
+
+```bash
+node brand/tools/snapshot.mjs --compare              # against the golden files; CI runs this on every PR
+node brand/tools/snapshot.mjs --against origin/master # every text and value, also those that do not name the brand
+node brand/tools/snapshot.mjs --record               # write the golden files again; say why in the PR
+```
+
+- `--compare` looks only at texts that name the brand, so other wording changes on master do not disturb it. When you
+  replace names in many files, also run `--against` your base: it finds an accident in any other text.
+- A new text is reported and does not fail. A changed or missing text fails, and so does any change to a value.
+- When a value moves (from a constant to `brand.json`), change the collector in `tools/snapshots/<scope>.mjs` so that it
+  reads the new place. The golden file must stay as it is.
+- `strings-code.json` lists names written into program code. An entry goes away when that code reads the brand; record
+  again and say so.
+- Two files have their own recorder: `backend/properties.json` (`BrandSnapshotTest` in the backend tests) and
+  `desktop/packaged.json` (`--packaged <path to the built .app>`, macOS only).
+- In the website and mobile repos: `node .brand-kit/brand/tools/snapshot.mjs --compare`, from the repo root. `--golden <folder>` uses another set
+  of files.
 
 ## Interface
 
