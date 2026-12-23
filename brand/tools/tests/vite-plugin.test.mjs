@@ -164,3 +164,31 @@ test('a text whose token is empty for the brand stops the build', async () => {
   acme.brand.contact.supportEmail = ''
   await assert.rejects(brandMessages(path.join(REPO, 'frontend/src/locales/en-US/workbench.js'), acme), /uses \[\[support\.main\]\], which brand "acme" does not have or leaves empty/)
 })
+
+test('a brand with one language works on a computer in another one, with old saved choices too (review 9)', async () => {
+  for (const [offered, first] of [[['zh-CN'], 'zh-CN'], [['zh-CN', 'en-US'], 'en-US'], [['ja-JP'], 'ja-JP']]) {
+    await changed('fixtures/onesite', { brand: (b) => { b.features.locales = offered } }, async (dir) => {
+      const { main } = plugin({ AWD_BRAND_DIR: dir })
+      const rel = 'frontend/src/locales/registry.js'
+      const registry = await import(`data:text/javascript,${encodeURIComponent(main.transform(read(rel), rel).code)}`)
+      for (const code of ['en-GB', 'zh-HK', 'zh-TW', 'zh', 'in-ID', 'tr-TR', 'ja', 'xx', '', undefined]) {
+        const entry = registry.getLocaleEntry(code)
+        assert.ok(entry?.nativeName && entry.lowaUiLang, `${offered}: ${code}`)
+        assert.ok(offered.includes(registry.matchSystemLocale(code)), `${offered}: ${code} -> ${registry.matchSystemLocale(code)}`)
+        const normal = registry.normalizeLocaleCode(code)
+        assert.ok(normal === '' || offered.includes(normal), `${offered}: ${code} -> ${normal}`)
+      }
+      for (const country of ['TW', 'ID', 'US', 'CN']) assert.ok(['', ...offered].includes(registry.matchCountryToLocale(country)), country)
+      assert.equal(registry.matchSystemLocale('sv'), first)
+      if (offered.includes('zh-CN')) assert.equal(registry.normalizeLocaleCode('zh-HK'), 'zh-CN')
+    })
+  }
+})
+
+test('a name that the message format would read as a plural or a placeholder stops the build (review 13)', async () => {
+  for (const [name, edit, where] of [
+    ['brand', (b) => { b.name.locales = { 'zh-CN': { full: '南山 | 北海' } } }, /南山 \| 北海/],
+    ['brand', (b) => { b.name.locales = { 'zh-CN': { full: 'A {n}' } } }, /A \{n\}/],
+    ['copy', (c) => { c.copy.tagline.zh = '左 | 右'; c.copy.tagline.accent.zh = '右' }, /左 \| 右/],
+  ]) await changed('fixtures/onesite', { [name]: edit }, (dir) => assert.throws(() => plugin({ AWD_BRAND_DIR: dir }), where))
+})

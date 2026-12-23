@@ -15,8 +15,6 @@ export const i18n = createI18n({
   },
   silentFallbackWarn: true,
   silentTranslationWarn: true,
-  // The bundle names the product with tokens ([[brand]]); the plugin SDK fills them in.
-  postTranslation: (text) => window.awd.brandText(text),
   messages,
 })
 export const t = (key, params) => i18n.global.t(key, params)

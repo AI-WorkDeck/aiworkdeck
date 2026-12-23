@@ -4,11 +4,12 @@
     "444caa72a9069247c14922ff9c4be01c0bbae82265f38898843423656e111db4  frontend/plugin-app/App.vue",
     "64a2f29a16ada818ef8d6e43ccbb601f44327aa6fb3da54966da6abe2f813c06  frontend/plugin-app/adapters/api.js",
     "c422c30d9d7d39727de6795fc25b1c7363bbda91d626aa055f2b46eb5fa5a8ab  frontend/plugin-app/adapters/bridge.js",
-    "6e33097acde4f50fa66f1a5b227482f1cf247e44aa2a75d4f23a7032c1041341  frontend/plugin-app/adapters/i18n.js",
+    "11f135550470c728973a3a8ac0d916b778257b83a8f3beee2ba78d1166f23754  frontend/plugin-app/adapters/i18n.js",
     "888a53cf74577ee92cd9c2072c738b6876734d994da6961ad4d273fbf5526485  frontend/plugin-app/index.html",
     "2983b83a711d9c1bfa1a26642efdc04421fa6c6bf98a7cd2421fefce43dae2cd  frontend/plugin-app/main.js",
     "4c50ce25db5435a40af6e85878ebe9a95d053e42abd107d7b0aed11f46250478  frontend/plugin-app/pages/panel.vue",
     "2111e917301d74de2511d2c859ccdb71b65d786285fb1bce1c5f2412a3fcaa56  frontend/scripts/build-business-plugins.mjs",
+    "da7540469c66b7e41a0c3a498723ebdf45acfb7c02a745a11a3bc66c6678a6e9  frontend/scripts/panel-messages.mjs",
     "ab0c1eb5bace4975967d152afc2d9f62cda6fce499240c2f036f324009be9213  frontend/src/components/AwdDialog.vue",
     "db7370c5670874ce2b3a293c60c450c248235cb5ca83b280e4516cf99e3a3a66  frontend/src/components/AwdDialogHost.vue",
     "3ec8f373efb0b2461d9c489c23f705c27a2123a85198d8278d81ec25cf0d79fe  frontend/src/components/FileTypeIcon.vue",
@@ -57,7 +58,7 @@
     "2ada211a814f035b9e348b72c6784ec141006f900f527b4e0b348edf10d12040  frontend/src/locales/pt-BR/account.js",
     "7e9f3f40655d9bc77ba612abdc4f960cf073c890e56535a18e1c30975e1f0535  frontend/src/locales/pt-BR/common.js",
     "2bce0f70511dea39d7fec03b0dece8c79be7efb0645d0ca627e85dfc68e8b0cd  frontend/src/locales/pt-BR/files.js",
-    "41afd3009796f5146e382d8a86a33a41d9c0237327cbe6f217198fca9265d5ab  frontend/src/locales/registry.js",
+    "87275c5d773e5abd384f70f0941f43afc40026844bf072639a975ff48ae43538  frontend/src/locales/registry.js",
     "6d418a49699d731222a028d4cdf3ead77dd837f7f5811aa6856ddf5a65955bc2  frontend/src/locales/ru-RU/account.js",
     "13017db2cb41d242b5c2be9414d3d3f5ceb20085e874c6a336acef5b317b7076  frontend/src/locales/ru-RU/common.js",
     "4ca5328742c8e48ab1c5860461f0ba9e22fe83fcf1a129c75d6cdd894ad081d2  frontend/src/locales/ru-RU/files.js",
@@ -81,7 +82,7 @@
     "6d955cb5d227902fa9d07922eb6fb2504f7de0cbd3fb42a3150c06b5130ac685  frontend/src/utils/modalEscape.js",
     "f551c9b51e66398b15ea730740c881cbbd443aad3693a345e006d405c6c52ce9  frontend/src/utils/overlayState.js",
     "313bb67b03da12f2548d0319d0ee084df43b839edda3c81d3127cc5f12bcecf1  frontend/src/utils/tagTypes.js",
-    "49db824b0901e5832f5cea7eb706366e280be1b9d24b15c9fa68b4a023b22cf7  frontend/vite.business-plugins.config.js",
+    "119dde24f3dc6a58fd348eb710db869114c156db92c6955ae31aee6019eede7d  frontend/vite.business-plugins.config.js",
     "e0fb272850466140ee5974ee2532978496ff0047274d9d0ba6127e097e58a79a  sdk/plugin-sdk/awd-plugin-sdk.js"
   ],
   "deps": {
@@ -98,11 +99,11 @@
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "9498223da55a0832b34fe2624eb5210b592660c405b9d545b5480c626ed9135d  official-plugins/search/web/assets/index-MsGF6qbI.js",
+    "af25705349c4aa8a3757727f01c0088152d21755b312bb6f3c189cbbbbd736d0  official-plugins/search/web/assets/index-DSwcJCMP.js",
     "b28d04599812d2af56926865021a4a38cbc7462f1e57e61f7a79d84344e20025  official-plugins/search/web/assets/index-cue8l4Oh.css",
-    "e36e5215ff35e7b13648b3654f6bc0c372e9f0900d829535e8625b46f2cc0fa6  official-plugins/search/web/assets/pages-panel.DHWiwJLf.js",
+    "167278453aef097d34c603a166f950fdc69f3e315b0ecb123460c109690d8b04  official-plugins/search/web/assets/pages-panel.bRx_wmrK.js",
     "593103c4b4625a7972dbc4f5e82f21e09dd5ca1d459f407789a5d38bdc8031cd  official-plugins/search/web/assets/panel-Bys6YTDy.css",
     "24c8786cd8cfc8b22041d6354895fc8bf624298f8b1b73a42feab6ddddcf0677  official-plugins/search/web/assets/uni.415b8a8a.css",
-    "1057926f7cefea072a27f1b043880bea6612d9364d6d0fee6fe9bb51f9553dc7  official-plugins/search/web/index.html"
+    "7f6a69768a9d281488afff2dc4d57a43dce18c5a3ef2fc1bef0be38f7a15bca1  official-plugins/search/web/index.html"
   ]
 }

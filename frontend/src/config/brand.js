@@ -6,8 +6,10 @@ import { features, id, mark, sites, tokens } from '#brand'
 /** false: the brand has light colours only, so there is no dark choice and a dark system changes nothing. */
 export const DARK_MODE = features.darkMode !== false
 
-/** What a plugin panel gets with its context: the names, the mark and the value of every [[token]] in one language. */
-export function panelBrand(locale) {
-  const texts = tokens[sites.default][locale] || tokens[sites.default]['en-US'] || Object.values(tokens[sites.default])[0]
+/** What a plugin panel gets with its context: the names, the mark and the value of every [[token]] in one language,
+ * with the addresses of the site in use. */
+export function panelBrand(locale, site) {
+  const table = tokens[site] || tokens[sites.default]
+  const texts = table[locale] || table['en-US'] || Object.values(table)[0]
   return { id, name: texts.brand, shortName: texts['brand.short'], mark, texts }
 }

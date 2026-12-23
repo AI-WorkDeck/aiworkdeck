@@ -17,6 +17,38 @@ test('the panel context names the product in the language of the app', () => {
   assert.equal(panelBrand('xx-XX').name, 'AI WorkDeck')
 })
 
+test('a panel gets the contact and website of the site in use (review 8)', () => {
+  assert.equal(panelBrand('en-US', 'intl').texts['support.email'], 'hi@workdeck.ai')
+  assert.equal(panelBrand('en-US', 'intl').texts['web.origin'], 'https://www.workdeck.ai')
+  assert.equal(panelBrand('en-US', 'cn').texts['support.email'], 'hi@aiworkdeck.com')
+  assert.equal(panelBrand('en-US', 'unknown').texts['web.origin'], 'https://www.aiworkdeck.com')
+  assert.match(readFileSync(new URL('../../src/components/PluginPane.vue', import.meta.url), 'utf8'), /brand: panelBrand\(getAppLanguage\(\), siteLinks\(\)\.current\)/)
+})
+
+test('tokens in what a user wrote stay as written; those in our text are filled (review 2)', async () => {
+  const { compileMessage } = await import('../../scripts/panel-messages.mjs')
+  const window = { awd: { brandText: (text) => text.replaceAll('[[brand]]', 'Acme') } }
+  const run = (message, values) => {
+    const fn = new Function('window', `const $b = (t) => window.awd.brandText(t); return ${compileMessage(message)}`)(window)
+    const ctx = { normalize: (parts) => parts.join(''), interpolate: (v) => v, named: (k) => values[k], plural: (forms) => forms[0], type: 'text' }
+    return typeof fn === 'function' ? fn(ctx) : fn
+  }
+  assert.equal(run('Delete "{title}" from [[brand]]?', { title: 'Review [[brand]]' }), 'Delete "Review [[brand]]" from Acme?')
+  assert.equal(run('Open [[brand]]', {}), 'Open Acme')
+  assert.doesNotMatch(readFileSync(new URL('../../plugin-app/adapters/i18n.js', import.meta.url), 'utf8'), /postTranslation/)
+})
+
+test('the logo in an empty panel also shows in an older app, from the packaged file (review 5)', () => {
+  for (const id of ['clipboard', 'favorites']) {
+    const source = readFileSync(new URL(`../../plugin-app/${id}/Panel.vue`, import.meta.url), 'utf8')
+    const expression = source.match(/brandMark: (.+),\n/)[1]
+    const mark = (window) => new Function('window', `return ${expression}`)(window)
+    assert.equal(mark({ awd: { context: {} }, AWD_PACKAGED_BRAND: { mark: 'data:packed' } }), 'data:packed')
+    assert.equal(mark({ awd: { context: { brand: { mark: 'data:host' } } }, AWD_PACKAGED_BRAND: { mark: 'data:packed' } }), 'data:host')
+    assert.equal(mark({ awd: { context: {} } }), '')
+  }
+})
+
 test('a bundled panel holds no product name, and the host has a value for every token it uses', () => {
   for (const id of BUSINESS_PLUGINS) {
     const dir = new URL(`../../../official-plugins/${id}/web/assets/`, import.meta.url)

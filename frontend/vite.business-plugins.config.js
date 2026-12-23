@@ -6,8 +6,8 @@ import { dirname, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { readdir } from 'node:fs/promises'
 import { writeFileSync } from 'node:fs'
-import { baseCompile } from '@intlify/message-compiler'
 import { SUPPORTED_LOCALE_CODES } from './src/locales/registry.js'
+import { PRELUDE, compileMessage } from './scripts/panel-messages.mjs'
 import { collectInputs, tmpInputsPath } from './scripts/business-plugin-stamp.mjs'
 // Vite module IDs use forward slashes even when node:path resolves Windows paths.
 const normalizePath = path => path.replace(/\\/g, '/')
@@ -26,9 +26,6 @@ export default defineConfig({
     resolveId(id) { if (id === 'virtual:business-messages') return '\0business-messages' },
     async load(moduleId) {
       if (moduleId !== '\0business-messages') return
-      const compile = value => typeof value === 'string' ? '(' + baseCompile(value, { mode: 'normal' }).code + ')'
-        : Array.isArray(value) ? '[' + value.map(compile).join(',') + ']'
-          : value && typeof value === 'object' ? '{' + Object.entries(value).map(([key, child]) => JSON.stringify(key) + ':' + compile(child)).join(',') + '}' : JSON.stringify(value)
       const pluginNamespaces = {
         search: ['common', 'files', 'account'],
         desensitize: ['common', 'panels', 'account'],
@@ -52,7 +49,7 @@ export default defineConfig({
           locales[language][file.slice(0, -3)] = messages
         }
       }
-      return 'export default ' + compile(locales)
+      return PRELUDE + 'export default ' + compileMessage(locales)
     },
     transform(code, file) {
       file = normalizePath(file)

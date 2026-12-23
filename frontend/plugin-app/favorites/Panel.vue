@@ -116,7 +116,7 @@ export default {
   },
   data() {
     return {
-      brandMark: window.awd.context?.brand?.mark || '',
+      brandMark: window.awd.context?.brand?.mark || window.AWD_PACKAGED_BRAND?.mark || '',
       localQuery: '',
       loading: false,
       items: [],
