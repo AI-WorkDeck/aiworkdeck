@@ -9,7 +9,8 @@ three repos (this one, aiworkdeck-website, aiworkdeck-mobile) build from it. `ai
 mainland site only, Chinese and English only, no optional blocks.
 
 **State:** step 0. The folder and its tools exist; the product does not read them yet. Until a reader has moved here,
-the old source file still decides, and both must hold the same value.
+the old source file still decides, and both must hold the same value. The desktop build described
+below (`brand-desktop.yml`, `build-app.sh`) comes with PR #2518.
 
 ## Make your own brand
 
@@ -33,6 +34,38 @@ passwords. They stay in your CI secrets and on your servers. The validator refus
 
 For the default brand, `validate.mjs` also compares `trust.registryKeys` with the keys in the backend's
 `application.yml`, for as long as that file holds them. A key added or removed in one place only fails the check.
+
+### Build the desktop app on GitHub
+
+Fork this repository, enable Actions in the fork, and add one file, `.github/workflows/my-desktop.yml`:
+
+```yaml
+name: My desktop app
+on:
+  workflow_dispatch:
+    inputs:
+      version: { description: '0.98.0-mybrand.1', required: true }
+jobs:
+  desktop:
+    uses: ./.github/workflows/brand-desktop.yml
+    with:
+      brand_repo: my-org/my-brand      # holds the brand folder; brand_path: when it is not the top folder
+      version: ${{ inputs.version }}   # X.Y.Z of our release, your brand id, your build number
+    secrets: inherit
+```
+
+Run it from the Actions page. The installers for macOS and Windows are the artefacts of the run; nothing is published.
+Secrets, all optional; the summary of the run says what is not signed:
+
+| Secret | For |
+|---|---|
+| `BRAND_REPO_TOKEN` | reading a private brand repository |
+| `CSC_LINK`, `CSC_KEY_PASSWORD` | macOS: Developer ID Application certificate (.p12, base64) and its password |
+| `APPLE_API_KEY_B64`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | macOS notarization: App Store Connect API key (.p8, base64) |
+| `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD` | Windows: certificate (.pfx, base64) and its password |
+| `AZURE_SIGNING_TENANT_ID`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_ENDPOINT`, `_ACCOUNT`, `_PROFILE` | Windows with Azure Artifact Signing instead of a .pfx |
+
+On your own computer: `AWD_BRAND_DIR=/path/to/my-brand desktop/scripts/build-app.sh 0.98.0-mybrand.1`.
 
 ## Files
 
