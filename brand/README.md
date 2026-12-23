@@ -73,6 +73,7 @@ Source texts name the brand with tokens, replaced once when a language is loaded
 | Token | Value |
 |---|---|
 | `[[brand]]`, `[[brand.short]]` | product name in the language |
+| `[[brand.tagline]]` | tagline of `copy.json`, Chinese in zh-CN and zh-TW, English otherwise |
 | `[[brand:<form>]]` | name in a changed form, for languages that need one (`forms.json`): Turkish and Korean endings, and `comp` for German compounds (`[[brand:comp]]-Konto` gives `AI-WorkDeck-Konto`) |
 | `[[company]]`, `[[company.short]]` | company name, Chinese in zh-CN and zh-TW, English otherwise |
 | `[[support.email]]`, `[[web.host]]`, `[[web.origin]]` | from the active site |
