@@ -60,6 +60,7 @@ test('dark mode is one switch away, and nothing of ours is switched on or sold',
   const brand = JSON.parse(fs.readFileSync(file, 'utf8'))
   assert.equal(brand.sites.cn.legal.crossBorderConsent, false)
   for (const key of ['darkMode', 'community', 'chatRoom', 'quiz', 'membershipTiers']) assert.equal(brand.features[key], false, key)
+  assert.deepEqual([brand.features.excludeServices, brand.features.excludePacks], [['pptx-service', 'mineru-service', 'kokoro-service'], ['litigation-visual']])
   brand.features.darkMode = true
   fs.writeFileSync(file, JSON.stringify(brand))
   const { errors, prices } = validateBrand(dir, { draft: true })
