@@ -432,6 +432,8 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
   `SiteAddresses.of` 从品牌站点表加运维覆盖算出，启动时与切站后走同一段（`SiteEnvironmentPostProcessor.apply`）。服务在用的时候问
   `SiteProfileService.address` / `packSources`，不要用 `@Value` 在启动时存下来，否则切站后仍是旧站点。
   运维覆盖的结果必须与 0.97.2 一致：`SiteOverridesTest`（录制自 v0.97.2）；切站等于重新启动：`SiteSwitchAddressesTest`。
+  账户地址或站点被写死时用户仍可切站（写死的正好是起始站点）：`site.json` 的 `insteadOf` 记下当时写死的值，重启后只要它没变就以用户的
+  选择为准，否则写死的优先，与 0.97.2 相同（`SiteSwitchSequencesTest`）。
 - 设计文档 `docs/superpowers/specs/2026-08-08-dual-site-architecture.md`（含实施记录一节，与设计有出入以那节为准）。
 - 两个站分的是**商业与合规**：币种、支付通道、发票、适用法、ICP 备案、默认语言、
   telemetry 落点、registry 落点。国内站 `www.aiworkdeck.com`（北京 ECS、微信支付、人民币、中国法），
@@ -838,6 +840,8 @@ cost 为 null 原样保留 —— 对账未完成时显示「待结算」，绝�
    启动 license 复验，以及**匿名使用统计上报**（TelemetryUploadService，启动 + 24h，
    POST {telemetry.ingest-url}/rollup 与 /events；开关在 system_setting 的
    telemetry.rollup.enabled 默认开 / telemetry.events.enabled 默认关，设置页「数据统计」可关）。
+   每条事件、用量与日聚合都记着收集时的站点（`telemetry_event.site`、`token_usage.site`、`telemetry_site_rollup`），只发往那个站点；
+   没有站点的旧数据不出本机。新增写入处要带上站点（dev-board#2645，`TelemetryStaysOnItsSiteTest`）。
    README 隐私口径已随 PR 改为「匿名聚合统计默认开启可关闭」，动上报行为要同步 legal/PRIVACY.md。
 1. **响应带 code=4010 会被前端当成掉线**。PR4-0 起 `frontend/src/services/api.js` 只认
    code=4010 判定未登录（已不做「登录/未授权/请先」中文子串匹配），命中就清本地会话

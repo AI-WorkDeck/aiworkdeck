@@ -15,6 +15,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -46,7 +47,7 @@ class TelemetryUploadServiceTest {
         // rollup 上报关掉，sync() 补算完当天缺口后直接返回，不需要再打桩上传链路
         when(settings.rollupEnabled()).thenReturn(false);
         // 默认每天都已经有 rollup 行——测试各自按需覆盖成"缺失"
-        when(rollupRepository.findByDate(any())).thenAnswer(inv ->
+        when(rollupRepository.findBySiteAndDate(any(), any())).thenAnswer(inv ->
                 Optional.of(new TelemetryDailyRollup()));
 
         service = new TelemetryUploadService(rollupRepository, eventRepository, rollupService,
@@ -54,25 +55,25 @@ class TelemetryUploadServiceTest {
     }
 
     @Test
-    void siteSwitchPausesUploadsWithoutDiscardingPendingDataAndSwitchBackResumes() {
+    void afterASwitchTheRowsOfTheNewSiteGoToItsAddress() {
         var sites = mock(com.checkba.service.site.SiteProfileService.class);
         when(sites.siteChosen()).thenReturn(true);
         when(sites.mayContact(any())).thenReturn(true);
         when(sites.currentSite()).thenReturn("cn");
-        when(sites.address(any(), any())).thenAnswer(call -> call.getArgument(1));
+        when(sites.statisticsAddress(any())).thenAnswer(call -> call.getArgument(0));
         when(settings.rollupEnabled()).thenReturn(true);
         var pending = new TelemetryDailyRollup();
         pending.setDate(LocalDate.now().minusDays(1));
         pending.setPayload("{}");
-        when(rollupRepository.findByUploadedFalseAndDateAfter(any())).thenReturn(java.util.List.of(pending));
+        when(rollupRepository.findBySiteAndUploadedFalseAndDateAfter(eq("intl"), any())).thenReturn(java.util.List.of(pending));
         var sent = new java.util.ArrayList<String>();
         service = new TelemetryUploadService(rollupRepository, eventRepository, rollupService,
                 settings, identity, "https://custom.invalid/telemetry", (url, body) -> {
                     sent.add(url); return 200;
                 }, sites);
-        // After a switch the next round goes to the address of the new site, as after a restart
+        // The repository is asked for the rows of the new site only (TelemetryStaysOnItsSiteTest), and they go to its address
         when(sites.currentSite()).thenReturn("intl");
-        when(sites.address(any(), any())).thenReturn("https://intl.invalid/telemetry");
+        when(sites.statisticsAddress(any())).thenReturn("https://intl.invalid/telemetry");
         service.sync();
         assertEquals(java.util.List.of("https://intl.invalid/telemetry/rollup"), sent);
         verify(rollupRepository).save(pending);
@@ -84,12 +85,12 @@ class TelemetryUploadServiceTest {
         when(sites.siteChosen()).thenReturn(true);
         when(sites.mayContact(any())).thenReturn(true);
         when(sites.currentSite()).thenReturn("cn");
-        when(sites.address(any(), any())).thenAnswer(call -> call.getArgument(1));
+        when(sites.statisticsAddress(any())).thenAnswer(call -> call.getArgument(0));
         when(settings.rollupEnabled()).thenReturn(true);
         when(settings.eventsEnabled()).thenReturn(true);
         var first = new TelemetryDailyRollup();first.setPayload("{}");
         var second = new TelemetryDailyRollup();second.setPayload("{}");
-        when(rollupRepository.findByUploadedFalseAndDateAfter(any())).thenReturn(java.util.List.of(first, second));
+        when(rollupRepository.findBySiteAndUploadedFalseAndDateAfter(any(), any())).thenReturn(java.util.List.of(first, second));
         var sent = new java.util.ArrayList<String>();
         service = new TelemetryUploadService(rollupRepository, eventRepository, rollupService,
                 settings, identity, "https://example.invalid/telemetry", (url, body) -> {
@@ -106,7 +107,7 @@ class TelemetryUploadServiceTest {
     void yesterdayIsAlwaysRolledUpUnconditionally() {
         service.sync();
 
-        verify(rollupService).rollupFor(LocalDate.now().minusDays(1));
+        verify(rollupService).rollupFor("cn", LocalDate.now().minusDays(1));
     }
 
     @Test
@@ -114,11 +115,11 @@ class TelemetryUploadServiceTest {
     void gapDaysWithoutAnyRollupRowAreBackfilled() {
         LocalDate today = LocalDate.now();
         LocalDate gapDay = today.minusDays(3); // 长周末跳过的那天，events 表有数据但从没算过
-        when(rollupRepository.findByDate(gapDay)).thenReturn(Optional.empty());
+        when(rollupRepository.findBySiteAndDate("cn", gapDay)).thenReturn(Optional.empty());
 
         service.sync();
 
-        verify(rollupService).rollupFor(gapDay);
+        verify(rollupService).rollupFor("cn", gapDay);
     }
 
     @Test
@@ -129,18 +130,18 @@ class TelemetryUploadServiceTest {
 
         service.sync();
 
-        verify(rollupService, never()).rollupFor(twoDaysAgo);
+        verify(rollupService, never()).rollupFor("cn", twoDaysAgo);
     }
 
     @Test
     @DisplayName("回溯窗口有界：不会无限往前找缺口")
     void backfillWindowIsBounded() {
-        when(rollupRepository.findByDate(any())).thenReturn(Optional.empty()); // 全部"缺失"
+        when(rollupRepository.findBySiteAndDate(any(), any())).thenReturn(Optional.empty()); // 全部"缺失"
 
         service.sync();
 
         // 30 天窗口（与 uploadPendingRollups 的补传窗口口径一致）：昨天 + 更早 29 天 = 30 次
-        verify(rollupService, times(30)).rollupFor(any());
+        verify(rollupService, times(30)).rollupFor(any(), any());
     }
 
     @Test
@@ -149,12 +150,12 @@ class TelemetryUploadServiceTest {
         when(sites.siteChosen()).thenReturn(false);
         when(sites.mayContact(any())).thenReturn(false);
         when(sites.currentSite()).thenReturn("cn");
-        when(sites.address(any(), any())).thenAnswer(call -> call.getArgument(1));
+        when(sites.statisticsAddress(any())).thenAnswer(call -> call.getArgument(0));
         when(settings.rollupEnabled()).thenReturn(true);
         var pending = new TelemetryDailyRollup();
         pending.setDate(LocalDate.now().minusDays(1));
         pending.setPayload("{}");
-        when(rollupRepository.findByUploadedFalseAndDateAfter(any())).thenReturn(java.util.List.of(pending));
+        when(rollupRepository.findBySiteAndUploadedFalseAndDateAfter(any(), any())).thenReturn(java.util.List.of(pending));
         var sent = new java.util.ArrayList<String>();
         service = new TelemetryUploadService(rollupRepository, eventRepository, rollupService,
                 settings, identity, "https://custom.invalid/telemetry", (url, body) -> { sent.add(url); return 200; }, sites);
