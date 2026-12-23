@@ -38,9 +38,52 @@ function rpcError(id, code, message) {
   return { jsonrpc: '2.0', id: id ?? null, error: { code, message } }
 }
 
+const isRequest = (m) => Boolean(m && typeof m === 'object' && m.method && m.id !== undefined && m.id !== null)
+
+// Batch 里每个请求都在等自己的 id，少回一条客户端就会一直等到超时，所以逐条回错误；
+// 通知没有 id，按 JSON-RPC 2.0 不能回复，全是通知时仍返回 null。
+function errorReply(message, code, text) {
+  if (!Array.isArray(message)) return isRequest(message) ? rpcError(message.id, code, text) : null
+  const errors = message.filter(isRequest).map((m) => rpcError(m.id, code, text))
+  return errors.length ? errors : null
+}
+
+// 请求头声明了接受 SSE，服务端就可以合法地用事件流回复。优先看 content-type；
+// 拿不到响应头时（如简易 mock）再看正文开头，合法 JSON 不会以 event: 或 data: 开头，不会误判。
+function isEventStream(res, text) {
+  const type = res.headers && typeof res.headers.get === 'function' ? res.headers.get('content-type') : ''
+  return /text\/event-stream/i.test(type || '') || /^\s*(event|data):/.test(text)
+}
+
+/** Picks the JSON-RPC reply out of an SSE body; throws when the reply is not valid JSON. */
+function parseEventStream(text, message) {
+  const messages = []
+  let broken = null
+  // 规范允许 CRLF、CR、LF 三种换行，先统一成 LF，否则一个 CRLF 会被当成两次换行而切断帧。
+  for (const frame of text.replace(/\r\n?/g, '\n').split(/\n{2,}/)) {
+    // 规范允许一条 JSON 拆成多行 data:，要先用换行拼回再解析；": ping" 注释和空 data 帧只用于保活，跳过。
+    const data = frame.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).replace(/^ /, '')).join('\n')
+    if (!data.trim()) continue
+    try {
+      messages.push(JSON.parse(data))
+    } catch (e) {
+      broken = e
+    }
+  }
+  // 结果帧之前可能先到通知或服务端请求，客户端等的是结果，所以先挑出带 result / error 的消息。
+  const responses = messages.flat().filter((m) => m && typeof m === 'object' && !m.method && ('result' in m || 'error' in m))
+  if (responses.length) {
+    return Array.isArray(message) ? responses : responses.find((m) => m.id === message.id) || responses[0]
+  }
+  // 没有结果又有坏帧时，坏掉的很可能就是结果，必须报错，不能让客户端白等。
+  if (broken) throw broken
+  if (!messages.length) return null
+  return messages.length === 1 ? messages[0] : messages
+}
+
 /**
- * Forwards one stdin line. Returns the reply object to write to stdout, or null when there is nothing to write
- * (notifications and responses are acknowledged with 202 and no body).
+ * Forwards one stdin line. Returns the reply to write to stdout (an array for a batch), or null when there is nothing
+ * to write (notifications and responses are acknowledged with 202 and no body).
  */
 export async function forward(line, { url, token, state, fetchImpl = fetch }) {
   let message
@@ -49,7 +92,6 @@ export async function forward(line, { url, token, state, fetchImpl = fetch }) {
   } catch {
     return rpcError(null, -32700, 'Parse error')
   }
-  const isRequest = message && typeof message === 'object' && message.method && message.id !== undefined && message.id !== null
   state.client = clientNameOf(message) || state.client
   let res
   try {
@@ -64,16 +106,17 @@ export async function forward(line, { url, token, state, fetchImpl = fetch }) {
       body: line,
     })
   } catch (e) {
-    return isRequest ? rpcError(message.id, -32000, 'AI WorkDeck is not reachable at ' + url + ' (is the app running?)') : null
+    return errorReply(message, -32000, 'AI WorkDeck is not reachable at ' + url + ' (is the app running?)')
   }
   const text = await res.text()
-  if (res.status === 401) return isRequest ? rpcError(message.id, -32001, 'Token rejected: enable the MCP server in AI WorkDeck settings and copy the new token') : null
-  if (res.status === 404) return isRequest ? rpcError(message.id, -32002, 'The MCP server is off: enable it in AI WorkDeck settings') : null
+  if (res.status === 401) return errorReply(message, -32001, 'Token rejected: enable the MCP server in AI WorkDeck settings and copy the new token')
+  if (res.status === 404) return errorReply(message, -32002, 'The MCP server is off: enable it in AI WorkDeck settings')
   if (!text.trim()) return null
   try {
-    return JSON.parse(text)
+    // 个别服务端会把普通 JSON 误标成事件流，正文以 { 或 [ 开头时仍按 JSON 解析，保持原有兼容。
+    return isEventStream(res, text) && !/^\s*[{[]/.test(text) ? parseEventStream(text, message) : JSON.parse(text)
   } catch {
-    return isRequest ? rpcError(message.id, -32603, 'Unexpected reply from AI WorkDeck (HTTP ' + res.status + ')') : null
+    return errorReply(message, -32603, 'Unexpected reply from AI WorkDeck (HTTP ' + res.status + ')')
   }
 }
 

@@ -181,3 +181,77 @@ test('MCP Registry metadata: server.json matches package.json (name ↔ mcpName,
   assert.equal(server.packages[0].version, pkg.version)
   assert.ok(server.description.length <= 100, 'registry schema: description ≤ 100 characters')
 })
+
+// ---- SSE 回复与 Batch 错误兜底 ----
+const PING = { jsonrpc: '2.0', id: 1, method: 'ping' }
+const NOTE = { jsonrpc: '2.0', method: 'notifications/progress', params: { progress: 1 } }
+const OK = { jsonrpc: '2.0', id: 1, result: {} }
+const SSE = new Headers({ 'Content-Type': 'text/event-stream; charset=utf-8' })
+const send = (message, fetchImpl) => forward(JSON.stringify(message), { url: DEFAULT_URL, token: 'x', state: { client: null }, fetchImpl })
+const respond = (status, body, headers) => async () => ({ status, headers, text: async () => body })
+const frame = (message) => 'event: message\ndata: ' + JSON.stringify(message) + '\n\n'
+
+test('SSE: a single frame is parsed, with a Headers object or with a bare mock that has no headers', async () => {
+  assert.deepEqual(await send(PING, respond(200, frame(OK), SSE)), OK)
+  assert.deepEqual(await send(PING, respond(200, frame(OK))), OK)
+  assert.deepEqual(await send(PING, respond(200, 'data:' + JSON.stringify(OK) + '\n\n')), OK)
+})
+
+test('SSE: multiple data lines of one frame are joined before parsing, with LF or CRLF line ends', async () => {
+  const body = 'event: message\ndata: {"jsonrpc":"2.0",\ndata: "id":1,\ndata: "result":{}}\n\n'
+  assert.deepEqual(await send(PING, respond(200, body, SSE)), OK)
+  assert.deepEqual(await send(PING, respond(200, body.replaceAll('\n', '\r\n'), SSE)), OK)
+})
+
+test('SSE: ping comments, blank lines and empty data frames are skipped', async () => {
+  const body = ': ping\n\nid: 0\ndata:\n\n: ping\n' + frame(OK) + '\n: ping\n\n'
+  assert.deepEqual(await send(PING, respond(200, body, SSE)), OK)
+})
+
+test('SSE: the response wins over notifications and server requests in the same stream', async () => {
+  const serverRequest = { jsonrpc: '2.0', id: 1, method: 'sampling/createMessage', params: {} }
+  assert.deepEqual(await send(PING, respond(200, frame(NOTE) + frame(serverRequest) + frame(OK), SSE)), OK)
+  const failed = { jsonrpc: '2.0', id: 1, error: { code: -32601, message: 'Method not found' } }
+  assert.deepEqual(await send(PING, respond(200, frame(NOTE) + frame(failed), SSE)), failed)
+})
+
+test('SSE: a stream without any response is assembled in order', async () => {
+  const second = { ...NOTE, params: { progress: 2 } }
+  assert.deepEqual(await send(PING, respond(200, frame(NOTE), SSE)), NOTE)
+  assert.deepEqual(await send(PING, respond(200, frame(NOTE) + frame(second), SSE)), [NOTE, second])
+})
+
+test('SSE: a batch gets every response, whether sent as separate frames or as one array frame', async () => {
+  const batch = [PING, { ...PING, id: 2 }]
+  const replies = [OK, { ...OK, id: 2 }]
+  assert.deepEqual(await send(batch, respond(200, frame(replies[0]) + frame(NOTE) + frame(replies[1]), SSE)), replies)
+  assert.deepEqual(await send(batch, respond(200, frame(replies), SSE)), replies)
+  assert.deepEqual(await send([PING], respond(200, frame(OK), SSE)), [OK])
+})
+
+test('SSE: only unparseable data becomes -32603; JSON mislabelled as an event stream still works', async () => {
+  const bad = await send(PING, respond(200, 'event: message\ndata: {oops\n\n', SSE))
+  assert.equal(bad.id, 1)
+  assert.equal(bad.error.code, -32603)
+  assert.deepEqual(await send(PING, respond(200, 'data: {oops\n\n' + frame(OK), SSE)), OK)
+  assert.deepEqual(await send(PING, respond(200, JSON.stringify(OK), SSE)), OK)
+})
+
+const FAILURES = [
+  ['network down', -32000, async () => { throw new Error('ECONNREFUSED') }],
+  ['HTTP 401', -32001, respond(401, '')],
+  ['HTTP 404', -32002, respond(404, '')],
+  ['unparseable JSON', -32603, respond(200, '<html>')],
+  ['unparseable SSE', -32603, respond(200, 'data: {oops\n\n', SSE)],
+]
+for (const [name, code, fetchImpl] of FAILURES) {
+  test('batch, ' + name + ': one error per request, none for notifications', async () => {
+    const single = await send(PING, fetchImpl)
+    assert.equal(single.error.code, code)
+    // id 0 and '' are valid ids; id null and entries that are not requests get no reply.
+    const batch = [PING, NOTE, { ...PING, id: 0 }, { ...PING, id: '' }, { ...PING, id: null }, OK, null, 7]
+    assert.deepEqual(await send(batch, fetchImpl), [1, 0, ''].map((id) => ({ ...single, id })))
+    assert.equal(await send([NOTE, NOTE], fetchImpl), null)
+    assert.equal(await send([], fetchImpl), null)
+  })
+}
