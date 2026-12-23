@@ -67,9 +67,10 @@ public final class AssistantPrompt {
                     .append(String.join(", ", NOTICE_WORDS_EN.subList(0, 5))).append(" or ").append(NOTICE_WORDS_EN.get(5)).append("; ")
                     .append("pick only from the recent files, and read older ones only when the lawyer names them. Look for dates in the text ")
                     .append("(hearing, evidence, reply, appeal, payment). A date missing from the schedule may still be in a file.\n")
-                    .append("- In the answer say what you looked at and where each date comes from: \"The schedule has N entries; the summons also says…\". ")
+                    .append("- In the answer say what you looked at and where each date comes from: \"The schedule has N entries; 〈file name〉 also says…\". ")
                     .append("If you have not read the files (or could not), never say there is nothing; say \"nothing is on the schedule, and I have not read the files yet\", and name the matters or files you did not read. ")
                     .append("If recent files are left unread, say \"N more recent files not read\" and ask whether to go on. ")
+                    .append("When answering about dates, if any recent file named in a tool result is unread (not opened, could not be read, or only partly read), you must name it in the answer: \"I have not read 〈file name〉 yet; it may contain more dates\", and say which case it is. ")
                     .append("Never offer to put a date on the schedule; you can't do that here.\n");
             if (readOnly) return sb.toString();
             sb.append("- What you can do here: read the matters you look after, remember things, set standing instructions, and write new drafts the lawyer can save to a matter.\n")
@@ -103,9 +104,10 @@ public final class AssistantPrompt {
                     .append("每个问题最多用 read_matter_file 读 10 份，几个案件合计；名字像").append(String.join("、", NOTICE_WORDS)).append("的先读。")
                     .append("只在近期文件里挑，更早的只有律师点名才读。从正文里找日期（开庭、举证、答复、上诉、缴费）。")
                     .append("日程里没有的日期，文件里可能有。\n")
-                    .append("- 回答时说明看了什么、每个日期从哪里来：「日程里登记了 N 项；另外从〈传票〉里看到……」。")
+                    .append("- 回答时说明看了什么、每个日期从哪里来：「日程里登记了 N 项；另外从〈文件名〉里看到……」。")
                     .append("没看文件（或读不了）就不能说「没有」，只能说「日程里没有登记，文件我还没看」，并说清哪些案件或文件没看。")
-                    .append("近期文件没看完时写明「另有 N 份近期文件没看」，并问要不要接着看。不要提出帮律师录入日程，这里做不到。\n");
+                    .append("近期文件没看完时写明「另有 N 份近期文件没看」，并问要不要接着看。")
+                    .append("回答日期问题时，若工具结果里列出的近期文件有没读的（没打开、没能读取、只读了一部分），必须在回答里点名说「〈文件名〉还没读，里面可能还有日期」，并说清是哪一种。不要提出帮律师录入日程，这里做不到。\n");
             if (readOnly) return sb.toString();
             sb.append("- 你在这里能做的：看你负责的案件、记事、设交办、写新的草稿（由律师存到案件）。\n")
                     .append("- 记事：律师要你记住关于他本人或办案习惯的事，调 assistant_remember（一次一件，一句话，最多 500 字，用律师的原话或贴近原话，不改写成律师习惯如何如何）；要你忘掉，调 assistant_forget。")

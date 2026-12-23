@@ -1,0 +1,841 @@
+# 今天是 2026-12-23（周三），编号后带 @ 的用那一天。1-118、b1-b96 是第二、三次独立审查的样本（dev-board#2588），a、c、d 是自己补的；p、q 是第四次审查的，e 是配它们的对照。
+# 格式：编号<TAB>原文（\n = 换行），下面缩进的是逐字的输出（去掉引用的原文）；(nothing) = 什么都不说。改识别规则后，每一条变了的都要人工看过。
+1	[文件 传票.docx]\n北京市第一中级人民法院传票\n应到时间：2026年12月25日上午9时30分
+    - 2026-12-25 星期五（后天，本周）。
+2	开庭时间：12月25日（星期四）上午9时30分
+    - 12月25日：没有写年份。最近的一个 12月25日 是 2026-12-25（星期五，后天），先按这一天准备。文件印的是星期四，可能是星期印错，也可能不是今年的通知，请马上让律师向法院核实。案号里的年份是立案年份，不是开庭年份。
+3	请于收到本通知之日起15日内提交答辩状，举证期限至1月8日届满。
+    (nothing)
+4	贵司11月30日来函收悉，现答复如下
+    (nothing)
+5	买方应于每月5日前支付当月货款
+    (nothing)
+6	每年3月1日前支付年费
+    (nothing)
+7	租金应于每年的3月1日前支付
+    (nothing)
+8	Rent is payable on or before December 10 of each year.
+    (nothing)
+9	within 30 days after March 1
+    (nothing)
+10	租赁期自2026年3月1日起至2027年2月28日止
+    - 2026-03-01 星期日（已过去，297 天前）。
+    - 2027-02-28 星期日（更晚，不在本周或下周）。
+11	第三期款于6月30日前支付
+    (nothing)
+12	[文件 合同.docx]\n设备采购合同\n甲方：砚川公司\n乙方：青禾公司\n本合同于2026年2月1日签订。\n第一期款于4月15日前支付。\n第二期款于12月31日前支付。
+    - 2026-02-01 星期日（已过去，325 天前）。
+13	[文件 判决书.docx]\n民事判决书\n（2024）京01民初12号\n经审理查明：2023年3月1日，双方签订合同。\n4月5日，被告支付定金。\n12月28日，被告停止付款。\n本院认为……
+    - 2023-03-01 星期三（已过去，1393 天前，2023 年）。
+14	经审理查明：2023年3月1日双方签订合同。4月5日，被告支付定金。12月8日，被告停止付款。
+    - 2023-03-01 星期三（已过去，1393 天前，2023 年）。
+15	2023年3月1日签约，同年12月28日付款，次年1月5日交货
+    - 2023-03-01 星期三（已过去，1393 天前，2023 年）。
+16	[文件 会议纪要.docx]\n会议纪要\n时间：2025年11月18日\n地点：会议室\n决定：12月25日前付清尾款。
+    - 2025-11-18 星期二（已过去，400 天前，去年）。
+17	[文件 流水.xlsx]\n砚川物流有限公司\n银行流水\n期间：2025年1月至12月\n12月24日 付款 9800元
+    (nothing)
+18	[文件 流水.xlsx]\n二〇二五年度付款流水\n12月24日 付款 9800元
+    (nothing)
+19	[文件 流水.xlsx]\n2025年付款明细\n12月24日 付款 9800元
+    (nothing)
+20	[File letter.pdf]\nSmith & Co LLP\n12 High Street, London\nDecember 8, 2025\nDear Mr Lee,\nThe hearing is on December 24 (Wednesday) at 9:30.\nYours sincerely,\nJane Smith\nPartner
+    - 2025-12-08 Monday (past, 380 days ago, last year).
+    - December 24: no year is written. The nearest December 24 is 2026-12-24 (Thursday, tomorrow); prepare for that day first. The file prints Wednesday, which may be a misprinted weekday or a notice from another year; have the lawyer check with the court right away. The year in a case number is the year the case was filed, not the year of the hearing.
+21	[文件 通知.pdf]\n开庭通知\n开庭时间：12月24日（星期三）上午9时\n某某法院\n2025年12月8日\n联系人：王法官\n电话：010-88888888\n地址：某某路1号
+    - 12月24日：没有写年份。最近的一个 12月24日 是 2026-12-24（星期四，明天），先按这一天准备。文件印的是星期三，可能是星期印错，也可能不是今年的通知，请马上让律师向法院核实。案号里的年份是立案年份，不是开庭年份。
+    - 2025-12-08 星期一（已过去，380 天前，去年）。
+22	[文件 通知.pdf]\n开庭通知\n开庭时间：12月24日（星期三）上午9时\n某某法院\n2025年12月8日
+    - 12月24日：没有写年份。最近的一个 12月24日 是 2026-12-24（星期四，明天），先按这一天准备。文件印的是星期三，可能是星期印错，也可能不是今年的通知，请马上让律师向法院核实。案号里的年份是立案年份，不是开庭年份。
+    - 2025-12-08 星期一（已过去，380 天前，去年）。
+23	the 25th day of December, 2026
+    (nothing)
+24	12/25/26
+    (nothing)
+25	25/12/2026
+    (nothing)
+26	Dec 25th
+    (nothing)
+27	25 Dec
+    (nothing)
+28	2026-12-25
+    - 2026-12-25 Friday (the day after tomorrow, this week).
+29	Friday the 25th
+    (nothing)
+30	03/04/2026
+    (nothing)
+31	二〇二六年十二月二十五日
+    - 2026-12-25 星期五（后天，本周）。
+32	十二月二十五日
+    (nothing)
+33	农历十二月二十五日
+    (nothing)
+34	十二月二十五日（农历）
+    (nothing)
+35	婚礼于12月25日（农历十一月十七）举行
+    (nothing)
+36	民国115年12月25日
+    (nothing)
+37	115年12月25日
+    (nothing)
+38	令和8年12月25日
+    (nothing)
+39	2026年第四季度末前付清
+    (nothing)
+40	截至2026年第三季度
+    (nothing)
+41	人民币12.25万元
+    (nothing)
+42	第12条第3款
+    (nothing)
+43	（2026）京01民初1225号
+    (nothing)
+44	拘役3月15日
+    (nothing)
+45	刑期自2026年3月1日起至2027年2月28日止
+    - 2026-03-01 星期日（已过去，297 天前）。
+    - 2027-02-28 星期日（更晚，不在本周或下周）。
+46	持股25%，占12/25
+    (nothing)
+47	Notice of May 10 days
+    (nothing)
+48	电话 010-12252026，2026-1225
+    (nothing)
+49	《民法典》第12条第3款、第25条
+    (nothing)
+50	工期为3月至5月
+    (nothing)
+51	版本号 12.25
+    (nothing)
+52	附件：起诉状2026-12-25.docx
+    (nothing)
+53	附件：开庭通知12月25日.pdf
+    (nothing)
+54	开庭时间12月25日（星期五）；请于12月25日（星期四）到庭
+    - 12月25日（这个日期没写年份）：如果是今年，就是 2026-12-25 星期五，后天。年份请向律师确认，不要自行判断是哪一年。
+    - 12月25日：没有写年份。最近的一个 12月25日 是 2026-12-25（星期五，后天），先按这一天准备。文件印的是星期四，可能是星期印错，也可能不是今年的通知，请马上让律师向法院核实。案号里的年份是立案年份，不是开庭年份。
+55	12月31日前答复
+    (nothing)
+56	自1月1日起施行
+    (nothing)
+57	2月29日
+    (nothing)
+58	2026年2月29日
+    (nothing)
+59	Dec 25 (Thu)
+    - Dec 25: no year is written. The nearest Dec 25 is 2026-12-25 (Friday, the day after tomorrow); prepare for that day first. The file prints Thursday, which may be a misprinted weekday or a notice from another year; have the lawyer check with the court right away. The year in a case number is the year the case was filed, not the year of the hearing.
+60	Thu, Dec 25
+    (nothing)
+61	December 25 Thursday
+    (nothing)
+62	12月25日【星期四】
+    (nothing)
+63	12月25日[周四]
+    (nothing)
+64	12月25日(四)
+    (nothing)
+65	１２月２５日（星期四）
+    - 12月25日：没有写年份。最近的一个 12月25日 是 2026-12-25（星期五，后天），先按这一天准备。文件印的是星期四，可能是星期印错，也可能不是今年的通知，请马上让律师向法院核实。案号里的年份是立案年份，不是开庭年份。
+66	12月25日　星期四　上午
+    (nothing)
+67	Hearing at 9:30 December 25, 2026
+    (nothing)
+68	Hearing at 9:15 January 5, 2027, Courtroom 4
+    (nothing)
+69	Courtroom 12 December 25, 2026
+    (nothing)
+70	3 December 25, 2026 Hearing
+    (nothing)
+71	10:00 December 25, 2026
+    (nothing)
+72	Table 3 December 2025 rent roll
+    (nothing)
+73	Page 2 January 2026
+    (nothing)
+74	On March 1, 2000 shares were issued to the investor.
+    (nothing)
+75	付款期限：12月25日，逾期每日万分之五
+    (nothing)
+76	原定12月25日开庭，现改期至1月8日
+    (nothing)
+77	原定2026年12月25日的庭审延期至1月8日
+    - 2026-12-25 星期五（后天，本周）。
+78	[文件 合并.pdf]\n签发日期：2025年12月8日\n第一份通知\n签发日期：2026年12月18日\n第二份通知：12月24日开庭
+    - 2025-12-08 星期一（已过去，380 天前，去年）。
+    - 2026-12-18 星期五（已过去，5 天前）。
+79	上诉期至1月5日届满\n某某法院\n2026年12月21日
+    - 2026-12-21 星期一（已过去，2 天前，本周）。
+80	于2027年1月10日、10月10日各支付50%
+    - 2027-01-10 星期日（更晚，不在本周或下周）。
+81	Payments are due on March 31, June 30, September 30 and December 31, 2026.
+    - 2026-12-31 Thursday (next week).
+82	Payments fall due January 15, 2027 and October 15.
+    (nothing)
+83	The hearing has been moved from January 5, 2027 to December 28.
+    (nothing)
+84	你方4月15日（星期三）收货后一直未付款。
+    (nothing)
+85	We wrote to you on March 13 (Friday) and have had no reply.
+    (nothing)
+86	原告3月10日入职，12月1日被辞退。
+    (nothing)
+87	12月25-26日开庭
+    (nothing)
+88	12月24日、25日开庭
+    (nothing)
+89	2026年12月24日至25日
+    - 2026-12-24 星期四（明天，本周）。
+90	December 24-25, 2026
+    (nothing)
+91	from 1 December to 28 February 2027
+    (nothing)
+92	保证期间：2026.1.1-2026.12.31
+    (nothing)
+93	身份证有效期 2016.12.25-2036.12.25
+    (nothing)
+94	出生日期：1980年12月25日
+    - 1980-12-25 星期四（已过去，16799 天前，1980 年）。
+95	去年12月25日
+    (nothing)
+96	本月25日
+    (nothing)
+97	12月25日零时至24时
+    (nothing)
+98	圣诞节（12月25日）放假
+    (nothing)
+99	Effective as of December 1, 2026 (the "Effective Date")
+    (nothing)
+100	not later than 5:00 p.m. on Thursday, December 24, 2026
+    - 2026-12-24 Thursday (tomorrow, this week).
+101	not later than 5:00 p.m. on Friday, December 24, 2026
+    - 2026-12-24 Thursday (tomorrow, this week). The file says Friday; the calendar says Thursday.
+102	Closed Monday to Friday, December 21 to December 25, 2026
+    - 2026-12-25 Friday (the day after tomorrow, this week).
+103	每季度末月20日付息，首次付息日为3月20日
+    (nothing)
+104	每年6月20日和12月20日付息
+    (nothing)
+105	本院于12月30日（星期二）作出裁定
+    - 12月30日：没有写年份。最近的一个 12月30日 是 2026-12-30（星期三，下周），先按这一天准备。文件印的是星期二，可能是星期印错，也可能不是今年的通知，请马上让律师向法院核实。案号里的年份是立案年份，不是开庭年份。
+106	Sec. 12 May 5 be amended
+    (nothing)
+107	15 U.S.C. § 12, Mar. 3, 1933
+    - 1933-03-03 Friday (past, 34263 days ago, in 1933).
+108	国办发〔2025〕12号 12月25日印发
+    (nothing)
+109	案发时间为2025年冬，12月24日报警
+    (nothing)
+110	2026年12月24日（星期四）；2026年12月24日（星期五）
+    - 2026-12-24 星期四（明天，本周）。
+    - 2026-12-24 星期四（明天，本周）。
+111	公历2026年12月25日，农历十一月十七
+    - 2026-12-25 星期五（后天，本周）。
+112	验收后于2 月 5 日付款
+    (nothing)
+113	12 月 25 日 星 期 四
+    (nothing)
+114	开庭时间：12月25日（星期四）
+    - 12月25日：没有写年份。最近的一个 12月25日 是 2026-12-25（星期五，后天），先按这一天准备。文件印的是星期四，可能是星期印错，也可能不是今年的通知，请马上让律师向法院核实。案号里的年份是立案年份，不是开庭年份。
+115	[文件 裁决书.docx]\n仲裁裁决书\n申请人于2025年1月6日入职。\n2月10日，双方签订合同。\n5月9日（星期五），被申请人停发工资。\n仲裁员 王某\n2026年12月15日
+    - 2025-01-06 星期一（已过去，716 天前，去年）。
+    - 2026-12-15 星期二（已过去，8 天前）。
+116	[File order.docx]\nORDER\nPlaintiff filed on January 12, 2024.\nOn March 4, defendant moved to dismiss.\nSO ORDERED.
+    - 2024-01-12 Friday (past, 1076 days ago, in 2024).
+117	[文件 协议.docx]\n补充协议\n原合同于2025年9月30日到期。\n双方同意将交付日延至12月31日。\n甲方：某公司\n2025年10月8日
+    - 2025-09-30 星期二（已过去，449 天前，去年）。
+    - 2025-10-08 星期三（已过去，441 天前，去年）。
+118	[文件 台账.xlsx]\n合同台账\n序号 付款日 金额\n1 2025年11月24日 100\n2 12月24日 100\n3 2026年1月24日 100
+    (nothing)
+a1	3 December 2025 1,000
+    (nothing)
+a2	Dear Sirs\n3 December 2025\nRe: lease
+    (nothing)
+a3	Date: 25 December 2026
+    - 2026-12-25 Friday (the day after tomorrow, this week).
+a4	on 25 December 2026 at 9:30
+    - 2026-12-25 Friday (the day after tomorrow, this week).
+a5	Friday, 25 December 2026
+    (nothing)
+a6	Thursday, 25 December 2026
+    (nothing)
+a7	all 12 December 2025 invoices
+    (nothing)
+a8	Top 10 December 2025 release
+    (nothing)
+a9	2026年12月25日（农历）
+    (nothing)
+a10	2026年12月25日（农历十一月十七）
+    - 2026-12-25 星期五（后天，本周）。
+a11	星期五（2026年12月24日除外）
+    - 2026-12-24 星期四（明天，本周）。
+a12	星期五（2026年12月24日）
+    - 2026-12-24 星期四（明天，本周）。
+a13	举证截止2026年12月24日 周五上午9时开庭
+    - 2026-12-24 星期四（明天，本周）。
+a14	2026年12月24日星期五上午9时
+    - 2026-12-24 星期四（明天，本周）。
+a15	December 24 and 25, 2025
+    (nothing)
+a16	On March 1, 2000 kg of steel
+    (nothing)
+a17	December 24, 2025, the parties signed
+    - 2025-12-24 Wednesday (past, 364 days ago, last year).
+a18	December 24 ,2025
+    (nothing)
+a19	2025年\n12月24日
+    (nothing)
+a20	订单2026-12-25
+    (nothing)
+a21	第2026.12.25版
+    (nothing)
+a22	2026-12-25T09:30
+    (nothing)
+a23	Thursday, December 24, Friday, December 25
+    (nothing)
+a24	Closed Monday to Friday, December 21 to December 25
+    (nothing)
+a25	周一 至 周五（12月24日）
+    (nothing)
+a26	Friday, December 24, 2026 (moved)
+    (nothing)
+a27	You May 10 days
+    (nothing)
+a28	by May 10, 2027
+    - 2027-05-10 Monday (later than next week).
+a29	In December 25 cases were filed
+    (nothing)
+a30	羁押3月15日折抵刑期
+    (nothing)
+a31	December 25,000 units
+    (nothing)
+a32	2025年度 12月24日付款
+    (nothing)
+a33	the 24th of December, 2025
+    (nothing)
+a34	12月25日星期四开庭
+    (nothing)
+a35	25 December
+    (nothing)
+a36	Signed this 25th day of December 2026.
+    (nothing)
+a37	12月31日、1月31日、2月6日、2月7日
+    (nothing)
+a38	⟦删:12月24日⟧⟦增:12月25日⟧
+    (nothing)
+a39	定于2025年12\n月24日
+    (nothing)
+a40	December 24,\n2025 at 9:30
+    (nothing)
+a41	December 24\n2025 budget
+    (nothing)
+a42	12月24日（周五9:00开庭）
+    (nothing)
+a43	12月24日，周五，两日开庭
+    (nothing)
+a44	周一、周五 12月24日除外
+    (nothing)
+a45	12 月 25 日（星期五）
+    - 12 月 25 日（这个日期没写年份）：如果是今年，就是 2026-12-25 星期五，后天。年份请向律师确认，不要自行判断是哪一年。
+a46	April 15, 2026, Wednesday
+    - 2026-04-15 Wednesday (past, 252 days ago).
+a47	每年12月25日付息
+    (nothing)
+a48	due December 25 annually
+    (nothing)
+b1	签订日期：2026  年  12  月  25  日
+    (nothing)
+b2	开庭时间：２０２６年１２月２５日（星期四）
+    - 2026-12-25 星期五（后天，本周）。文件写的是星期四，日历是星期五。
+b3	开庭时间：２０２６－１２－２５
+    (nothing)
+b4	应于2026年12月\n28日前履行完毕
+    (nothing)
+b5	应于2026年1 2月5日前付清
+    (nothing)
+b6	二 审 于 2 0 2 6 年 1 2 月 5 日 立 案
+    (nothing)
+b7	签收日期 2026-12-2 5
+    (nothing)
+b8	Received December 24 th, 2025 by courier
+    (nothing)
+b9	2026年12月24日9时30分第12法庭
+    (nothing)
+b10	2026年12月24日0930在3号法庭
+    (nothing)
+b11	2026年12月3号房租金3000元未付
+    (nothing)
+b12	2026年12月2号机组停机检修
+    (nothing)
+b13	2026年12月24日 星期五 2026年12月25日
+    - 2026-12-24 星期四（明天，本周）。
+    - 2026-12-25 星期五（后天，本周）。
+b14	2026年12月24日星期五、2026年12月25日
+    - 2026-12-24 星期四（明天，本周）。
+    - 2026-12-25 星期五（后天，本周）。
+b15	2026-12-24 周四 2026-12-25 周四
+    - 2026-12-24 星期四（明天，本周）。
+b16	2026年12月24日〔星期五〕开庭
+    - 2026-12-24 星期四（明天，本周）。
+b17	2026年12月24日｛星期五｝开庭
+    - 2026-12-24 星期四（明天，本周）。
+b18	2026年12月24日《星期五》开庭
+    - 2026-12-24 星期四（明天，本周）。
+b19	（星期五）2026年12月24日上午
+    - 2026-12-24 星期四（明天，本周）。
+b20	2026年12月24日（ 星期五 ）开庭
+    - 2026-12-24 星期四（明天，本周）。
+b21	The closing took place on December 24th, 2026 [Friday].
+    (nothing)
+b22	on the 24th of December 2026 (Friday)
+    (nothing)
+b23	Filed Dec. 24, 2026 and served Sept 3 2026
+    - 2026-09-03 Thursday (past, 111 days ago).
+b24	24 Dec 25 PAYMENT TO SMITH LLP 9,800.00
+    (nothing)
+b25	05 Jan 26 Direct debit rent 1,200.00
+    (nothing)
+b26	24-Dec-2025 Transfer
+    (nothing)
+b27	Page 2 of 3 December 2026
+    (nothing)
+b28	Total: 12 December 2025 invoices
+    (nothing)
+b29	Act of December 24, 1814, ch. 5
+    (nothing)
+b30	The ground lease expires on December 31, 2125.
+    (nothing)
+b31	Dated 25 December 2568 (B.E.)
+    (nothing)
+b32	paid on December 24, '25 by cheque
+    (nothing)
+b33	The hearing is on December 24 (Wednesday), 2025.
+    (nothing)
+b34	开庭：12月24日（星期三），2025年
+    (nothing)
+b35	（2025）京01民初1234号 12月28日宣判
+    (nothing)
+b36	2026号决定书 1月6日生效
+    (nothing)
+b37	12月25日 2026元
+    (nothing)
+b38	共计2026元，12月28日付清
+    (nothing)
+b39	Shipped December 25, 2026 units in all
+    (nothing)
+b40	On March 1, 2000 Preferred Shares were issued to the investor.
+    (nothing)
+b41	By June 1, 2000 of the 5,000 units had been delivered.
+    (nothing)
+b42	《公司法》第2026条、12月条款
+    (nothing)
+b43	2027年2月30日前交付
+    (nothing)
+b44	2026-13-01 与 2026/12/32
+    (nothing)
+b45	due February 29, 2027
+    (nothing)
+b46@2027-03-01	4月15日前提交证据
+    (nothing)
+b47@2027-03-01	4月16日前提交证据
+    (nothing)
+b48@2027-03-01	3月1日开庭
+    (nothing)
+b49@2027-03-01	2月28日寄出
+    (nothing)
+b50@2026-12-31	1月1日起停电；12月31日结账；12月30日已付
+    (nothing)
+b51@2027-01-01	12月31日结账；1月2日复工；2026年12月31日付款
+    - 2026-12-31 星期四（已过去，1 天前，本周，去年）。
+b52@2028-02-28	2月29日到期；3月1日起计息；2月27日已签收
+    (nothing)
+b53@2028-02-28	2028年2月29日（星期三）到期
+    - 2028-02-29 星期二（明天，本周）。文件写的是星期三，日历是星期二。
+b54@2026-12-31	The reply is due on January 4 (Tuesday).
+    - January 4: no year is written. The nearest January 4 is 2027-01-04 (Monday, next week); prepare for that day first. The file prints Tuesday, which may be a misprinted weekday or a notice from another year; have the lawyer check with the court right away. The year in a case number is the year the case was filed, not the year of the hearing.
+b55	二〇二六年十二月廿八日
+    - 2026-12-28 星期一（下周）。
+b56	二零二七年一月五日（星期一）
+    - 2027-01-05 星期二（更晚，不在本周或下周）。文件写的是星期一，日历是星期二。
+b57	二〇二六年一二月二五日
+    (nothing)
+b58	贰零贰陆年拾贰月贰拾伍日
+    (nothing)
+b59	二〇二六年十二月卅一日
+    (nothing)
+b60	開庭日期：2026年12月24號（禮拜五）下午
+    (nothing)
+b61	聆訊定於12月28號（週二）進行
+    (nothing)
+b62	The hearing 开庭 on December 24, 2026（星期五）at 9:30
+    - 2026-12-24 星期四（明天，本周）。文件写的是星期五，日历是星期四。
+b63	甲方 shall pay by 2026年12月24日 (Friday), 逾期 interest accrues
+    - 2026-12-24 星期四（明天，本周）。文件写的是星期五，日历是星期四。
+b64	剩余刑期为1月5日
+    (nothing)
+b65	罪犯尚有余刑1月5日未执行
+    (nothing)
+b66	See the January 8-K filing for details
+    (nothing)
+b67	Chicago Sun, December 24, 2026, at A1
+    - 2026-12-24 Thursday (tomorrow, this week).
+b68	Signed: Wei Sun, December 24, 2026
+    - 2026-12-24 Thursday (tomorrow, this week).
+b69	经办人：周天 2026年12月24日
+    - 2026-12-24 星期四（明天，本周）。
+b70	Closed Monday through and including Friday, December 21, 2026 to December 25, 2026
+    - 2026-12-25 Friday (the day after tomorrow, this week).
+b71	Hearing at 9:30 Friday, December 24, 2026
+    - 2026-12-24 Thursday (tomorrow, this week).
+b72	Engine: Unity 2022.3.10 build
+    (nothing)
+b73	Invoice #2026-12-24 is unpaid
+    (nothing)
+b74	December 24, 2026 / Friday / Court 5
+    (nothing)
+b75	本案于2026年12月24日至2026年12月25日（星期五）开庭
+    - 2026-12-24 星期四（明天，本周）。
+    - 2026-12-25 星期五（后天，本周）。
+b76	December 20 through December 24, 2026 (Friday)
+    - 2026-12-24 Thursday (tomorrow, this week). The file says Friday; the calendar says Thursday.
+b77	12月24日晚8点至12月25日早（周五）
+    (nothing)
+b78	付款日：2026.12.24，尾款 2027.1.5
+    (nothing)
+b79	2026/12/24-2026/12/31 展期
+    (nothing)
+b80	患儿为1月5日龄男婴
+    (nothing)
+b81	每逢12月25日休馆
+    (nothing)
+b82	Payments of $500 fall due every other Friday, December 24, 2026 being the first
+    (nothing)
+b83	入库单12月24日、12月25日、2025年12月26日各一份
+    - 2025-12-26 星期五（已过去，362 天前，去年）。
+b84	今年1月5日至去年12月24日
+    (nothing)
+b85	DECEMBER 24, 2026 – FRIDAY
+    (nothing)
+b86	Mr. May 5 December 2026
+    (nothing)
+b87	See pages 1 to 3 December 2026 Rent Roll
+    (nothing)
+b88	2026年12月5号仓库租金已付
+    (nothing)
+b89	Reply due by 24 Dec 26 at the latest
+    (nothing)
+b90	Payments fall due every other Friday, December 24, 2026
+    - 2026-12-24 Thursday (tomorrow, this week).
+b91	The licence runs until January 1, 2100.
+    (nothing)
+b92	Statement date 24 December 26
+    (nothing)
+b93	24 December 2026 (Fri.)
+    (nothing)
+b94	2026年12月24日，星期五，上午九时
+    - 2026-12-24 星期四（明天，本周）。
+b95	Between 22 December 2026 and 24 December 2026, Friday excluded
+    (nothing)
+b96	Thursday, 24th December, 2026
+    (nothing)
+c1	2026年12月24日至2026年12月31日
+    - 2026-12-24 星期四（明天，本周）。
+    - 2026-12-31 星期四（下周）。
+c2	2026 年 12 月 25 日
+    - 2026-12-25 星期五（后天，本周）。
+c3	自2026年3月1日起30日内
+    - 2026-03-01 星期日（已过去，297 天前）。
+c4	《民法典》第一千一百六十五条、第2026条
+    (nothing)
+c5	《公司法》（2023年修订）第一百二十条
+    (nothing)
+c6	根据2020年12月29日修正的《规定》
+    - 2020-12-29 星期二（已过去，2185 天前，2020 年）。
+c7	2026年12月、2026年度、2026年第四季度
+    (nothing)
+c8	甲方（盖章）：\n2026年  月  日
+    (nothing)
+c9	二〇二六年 月 日
+    (nothing)
+c10	租期自2026年1月1日至2026年12月31日止
+    - 2026-01-01 星期四（已过去，356 天前）。
+    - 2026-12-31 星期四（下周）。
+c11	Tel: 010-6552 1234\nDate: 2026-12-24
+    (nothing)
+c12	打印时间：2026-12-24 10:05 第2页 共3页
+    (nothing)
+c13	Page 3\nDecember 24, 2026
+    - 2026-12-24 Thursday (tomorrow, this week).
+c14	Page 3 December 24, 2026
+    (nothing)
+c15	Printed on December 24, 2026 at 10:05
+    - 2026-12-24 Thursday (tomorrow, this week).
+c16	SW1A 2AA 24 December 2026
+    (nothing)
+c17	London, 24 December 2026
+    (nothing)
+c18	Dated 24 December 2026
+    - 2026-12-24 Thursday (tomorrow, this week).
+c19	Dated: 24 December 2026
+    (nothing)
+c20	Date: 24 December 2026
+    - 2026-12-24 Thursday (tomorrow, this week).
+c21	1 November 2025\n2 December 2025\n3 January 2026
+    (nothing)
+c22	Total for December 2025
+    (nothing)
+c23	日期 摘要 金额\n2026-12-24 工资 5000.00
+    - 2026-12-24 星期四（明天，本周）。
+c24	交易日期\n2026/12/24\n2026/12/25
+    - 2026-12-24 星期四（明天，本周）。
+    - 2026-12-25 星期五（后天，本周）。
+c25	合同编号\n2026-12-24
+    (nothing)
+c26	Invoice No. 2026/12/24
+    (nothing)
+c27	Invoice date: 2026-12-24
+    (nothing)
+c28	发票号码：2026-12-24
+    (nothing)
+c29	签订日期：2026-12-24
+    - 2026-12-24 星期四（明天，本周）。
+c30	2026-12-24号文件
+    (nothing)
+c31	2026年12月24日星期五
+    - 2026-12-24 星期四（明天，本周）。
+c32	2026年12月24日（星期五）上午9时
+    - 2026-12-24 星期四（明天，本周）。文件写的是星期五，日历是星期四。
+c33	Friday, December 24, 2026 at 9:30 a.m.
+    - 2026-12-24 Thursday (tomorrow, this week). The file says Friday; the calendar says Thursday.
+c34	Joe Friday, December 24, 2026
+    - 2026-12-24 Thursday (tomorrow, this week).
+c35	By June 1, 2025, 3000 units
+    (nothing)
+c36	On June 1, 2025 units were sold
+    (nothing)
+c37	As of December 31, 2026 and 2025
+    (nothing)
+c38	fiscal year ended December 31, 2026.
+    - 2026-12-31 Thursday (next week).
+c39	开庭时间：2026年12\n月24日
+    (nothing)
+c40	于2026年12月24\n日前
+    (nothing)
+c41	12月24日（星期五）上午9时30分
+    - 12月24日：没有写年份。最近的一个 12月24日 是 2026-12-24（星期四，明天），先按这一天准备。文件印的是星期五，可能是星期印错，也可能不是今年的通知，请马上让律师向法院核实。案号里的年份是立案年份，不是开庭年份。
+c42	12月24日（星期五）0930
+    (nothing)
+c43	2025年通知：12月24日（星期三）开庭
+    (nothing)
+c44	每年12月24日（星期四）
+    (nothing)
+c45	12月24日（星期四、五）
+    (nothing)
+c46	12月24日（周五9:00开庭）
+    (nothing)
+c47	农历12月24日（星期五）
+    (nothing)
+c48	拘役1月5日（星期二）
+    (nothing)
+c49	December 24 (Friday) at 9:30
+    - December 24: no year is written. The nearest December 24 is 2026-12-24 (Thursday, tomorrow); prepare for that day first. The file prints Friday, which may be a misprinted weekday or a notice from another year; have the lawyer check with the court right away. The year in a case number is the year the case was filed, not the year of the hearing.
+c50	December 24 (Friday)\n2025
+    (nothing)
+c51	9 December 24 (Friday)
+    (nothing)
+c52	3号房2026年12月24日入住
+    - 2026-12-24 星期四（明天，本周）。
+c53	2026年12月24日入住3号房
+    - 2026-12-24 星期四（明天，本周）。
+c54	2026年12月号
+    (nothing)
+c55	出生于一九八〇年五月一日
+    - 1980-05-01 星期四（已过去，17037 天前，1980 年）。
+c56	二〇二六年十二月二十四日
+    - 2026-12-24 星期四（明天，本周）。
+c57	一二〇二六年十二月二十四日
+    (nothing)
+c58	2026年农历十二月二十四日
+    (nothing)
+c59	2026年11月17日（农历）
+    (nothing)
+c60	农历2026年11月17日
+    (nothing)
+c61	ISO 9001:2015, 2026-12-24
+    (nothing)
+c62	版本 2026-12-24
+    (nothing)
+c63	http://a.cn/2026/12/24/x
+    (nothing)
+c64	截至2026-12-24，余额为0
+    - 2026-12-24 星期四（明天，本周）。
+c65	截至2026-12-24前
+    - 2026-12-24 星期四（明天，本周）。
+c66	2026/3/4
+    - 2026-03-04 Wednesday (past, 294 days ago).
+c67	自2026/3/4起
+    - 2026-03-04 星期三（已过去，294 天前）。
+c68	May 5, 2026
+    - 2026-05-05 Tuesday (past, 232 days ago).
+c69	Section May 5 2026
+    - 2026-05-05 Tuesday (past, 232 days ago).
+c70	born March 1, 2000.
+    (nothing)
+c71	December 24th, 2026.
+    - 2026-12-24 Thursday (tomorrow, this week).
+c72	December 24, 2026-January 5, 2027
+    (nothing)
+c73	2026年12月24日-12月31日
+    (nothing)
+c74	2026年12月24日、25日
+    - 2026-12-24 星期四（明天，本周）。
+c75	邮编100020 2026年12月24日
+    (nothing)
+c76	邮编：100020\n2026年12月24日
+    - 2026-12-24 星期四（明天，本周）。
+c77	2026年12月24日.pdf
+    - 2026-12-24 星期四（明天，本周）。
+c78	24-12-2026
+    (nothing)
+c79	24.12.2026
+    (nothing)
+c80	24/12/2026
+    (nothing)
+c81	12/24/2026
+    (nothing)
+c82	2026.12.24
+    (nothing)
+c83	December 24, 2026 (SAT)
+    (nothing)
+c84	The Wall Street Journal, December 24, 2026 (Sun)
+    (nothing)
+c85	（2026）京01民初12号 2026年12月24日
+    - 2026-12-24 星期四（明天，本周）。
+c86	京民终2026年12月24日
+    - 2026-12-24 星期四（明天，本周）。
+c87	第2026年12月24日
+    (nothing)
+c88	A2026年12月24日
+    (nothing)
+c89	Smith v. Jones (Dec. 24, 2026)
+    - 2026-12-24 Thursday (tomorrow, this week).
+c90	filed Dec. 24, 2026; served Dec. 26, 2026
+    - 2026-12-24 Thursday (tomorrow, this week).
+    - 2026-12-26 Saturday (this week).
+c91	2027年2月29日
+    (nothing)
+c92	Rent for 24 December 2026
+    (nothing)
+c93	Deadline is due 24 December 2026.
+    - 2026-12-24 Thursday (tomorrow, this week).
+c94	on 24 December 2026 invoices
+    (nothing)
+c95	reply by 24 December 2026, failing which
+    - 2026-12-24 Thursday (tomorrow, this week).
+c96	2026年12月24日24时前
+    (nothing)
+d1	《中华人民共和国民法典》已由第十三届全国人民代表大会第三次会议于2020年5月28日通过，现予公布，自2021年1月1日起施行。
+    - 2020-05-28 星期四（已过去，2400 天前，2020 年）。
+    - 2021-01-01 星期五（已过去，2182 天前，2021 年）。
+d2	原告张某某，男，1985年3月2日出生，汉族，住某市某区某路12号。
+    - 1985-03-02 星期六（已过去，15271 天前，1985 年）。
+d3	本院于2026年3月18日立案后，依法适用普通程序，于2026年5月9日公开开庭进行了审理。
+    - 2026-03-18 星期三（已过去，280 天前）。
+    - 2026-05-09 星期六（已过去，228 天前）。
+d4	如不服本判决，可以在判决书送达之日起十五日内，向本院递交上诉状
+    (nothing)
+d5	审判长 王某\n审判员 李某\n二〇二六年六月三十日\n书记员 赵某
+    - 2026-06-30 星期二（已过去，176 天前）。
+d6	本合同有效期三年，自2024年1月1日起至2026年12月31日止。
+    - 2024-01-01 星期一（已过去，1087 天前，2024 年）。
+    - 2026-12-31 星期四（下周）。
+d7	乙方应于每月15日前支付上月租金，逾期超过15日的，甲方有权解除合同。
+    (nothing)
+d8	记账日期 交易金额 余额\n2026-11-30 -1,200.00 35,410.22\n2026-12-01 5,000.00 40,410.22
+    (nothing)
+d9	账单周期：2026/11/01-2026/11/30\n还款日 2026/12/18
+    (nothing)
+d10	电话：0755-2026 1224 传真：0755-20261225
+    (nothing)
+d11	证书编号：GB/T 2026-12-24
+    (nothing)
+d12	Effective as of January 1, 2026 (the “Effective Date”), by and between
+    (nothing)
+d13	IT IS HEREBY ORDERED that Defendants shall respond by January 15, 2027.
+    - 2027-01-15 Friday (later than next week).
+d14	For the years ended December 31, 2025 and 2024
+    (nothing)
+d15	SMITH v. JONES, 12 Cal. 4th 345 (Mar. 5, 2019)
+    - 2019-03-05 Tuesday (past, 2850 days ago, in 2019).
+d16	Hearing Date: December 24, 2026\nTime: 9:30 a.m.\nCourtroom: 12
+    - 2026-12-24 Thursday (tomorrow, this week).
+d17	Statement period 24 Nov 2026 to 23 Dec 2026
+    (nothing)
+d18	03 Dec 2026 CARD PAYMENT 25.00 1,204.11
+    (nothing)
+d19	Filed 12/24/26 Page 3 of 12
+    (nothing)
+d20	Case 1:26-cv-01234 Document 45 Filed 12/24/2026 Page 1 of 9
+    (nothing)
+d21	On March 1, 2025\nshares of common stock were sold
+    (nothing)
+d22	甲方代表签字：＿＿＿ 日期：2026年   月   日
+    (nothing)
+d23	根据2021年1月1日起施行的《民法典》第五百七十七条、第五百八十四条
+    - 2021-01-01 星期五（已过去，2182 天前，2021 年）。
+d24	（2026）粤0305民初1234号之一 2026年11月3日
+    - 2026-11-03 星期二（已过去，50 天前）。
+d25	送达回证 签收人 李某 2026.12.3
+    (nothing)
+d26	开庭时间 2026年12月25日 09:30 第三法庭
+    (nothing)
+d27	2026年12月25日上午9时30分在本院第三法庭
+    - 2026-12-25 星期五（后天，本周）。
+d28	第2页 共5页 2026年12月23日
+    - 2026-12-23 星期三（今天，本周）。
+d29	打印日期：2026年12月23日 第1页
+    - 2026-12-23 星期三（今天，本周）。
+d30	Tel 020 7946 0958 24 December 2026
+    (nothing)
+d31	dated the 24th day of December 2026
+    (nothing)
+d32	24th December 2026\nDear Sirs
+    (nothing)
+d33	Closing Date: on or before December 31, 2026.
+    - 2026-12-31 Thursday (next week).
+d34	Invoice Date 24 Dec 2026 Due Date 23 Jan 2027
+    (nothing)
+d35	2026年12月24日（周四）9:30-11:30 庭前会议
+    - 2026-12-24 星期四（明天，本周）。
+d36	自2026年12月1日起计算，至实际清偿之日止
+    - 2026-12-01 星期二（已过去，22 天前）。
+d37	身份证号码：110101198503021234，1985年3月2日生
+    - 1985-03-02 星期六（已过去，15271 天前，1985 年）。
+d38	A公司2025年年度报告于2026年4月28日披露
+    - 2026-04-28 星期二（已过去，239 天前）。
+d39	Building 3, May 5, 2026
+    - 2026-05-05 Tuesday (past, 232 days ago).
+d40	ISO 9001:2015 dated 2026-12-24
+    - 2026-12-24 Thursday (tomorrow, this week).
+p1	本院定于2025年12月24日（星期三）上午9时至\n12月25日（星期四）下午5时公开开庭审理本案。
+    - 2025-12-24 星期三（已过去，364 天前，去年）。
+q1	The hearing will run from December 24, 2025 (Wednesday) at 9:30 to\nDecember 25 (Thursday) at 5:00 p.m.
+    - 2025-12-24 Wednesday (past, 364 days ago, last year).
+p7	On January 5 (Monday) this year the Buyer took delivery of the goods.
+    (nothing)
+p8	On December 28 (Sunday) last year your client accepted delivery.
+    (nothing)
+p9	Last year, on December 28 (Sunday), your client accepted delivery.
+    (nothing)
+q5	Your client took delivery on December 28 (Sunday) of last year.
+    (nothing)
+e1	案号：（2025）京01民初5678号\n现将开庭事项通知如下：\n开庭时间：12月25日（星期四）上午9时30分
+    - 12月25日：没有写年份。最近的一个 12月25日 是 2026-12-25（星期五，后天），先按这一天准备。文件印的是星期四，可能是星期印错，也可能不是今年的通知，请马上让律师向法院核实。案号里的年份是立案年份，不是开庭年份。
+e2	Rent was agreed last year. The hearing is on December 28 (Sunday) at 9:30.
+    - December 28: no year is written. The nearest December 28 is 2026-12-28 (Monday, next week); prepare for that day first. The file prints Sunday, which may be a misprinted weekday or a notice from another year; have the lawyer check with the court right away. The year in a case number is the year the case was filed, not the year of the hearing.
+e3	本合同于2025年3月1日签订。\n12月25日（星期四）开庭
+    - 2025-03-01 星期六（已过去，662 天前，去年）。
+    - 12月25日：没有写年份。最近的一个 12月25日 是 2026-12-25（星期五，后天），先按这一天准备。文件印的是星期四，可能是星期印错，也可能不是今年的通知，请马上让律师向法院核实。案号里的年份是立案年份，不是开庭年份。
+e4	上年货款未付，对方于12月28日（星期日）来函
+    (nothing)
+e5	In the year before, on December 28 (Sunday), Mr. Lee called.
+    (nothing)

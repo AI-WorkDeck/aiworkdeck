@@ -1392,6 +1392,11 @@ public class ToolRegistry {
         }
     }
 
+    /** 插件自己的代码（能经宿主读项目文件，读了哪些看不出来）。 */
+    public boolean runsPluginCode(String name) {
+        return resolve(name).map(RegisteredTool::fromPlugin).orElse(false);
+    }
+
     // 审计（agent-app-control C8）：只记工具名与参数摘要，绝不记参数值/输出（律师保密）。
     private static final Set<String> AUDIT_SKIPPED = Set.of("list_tools", "use_skill");
     private static final java.util.concurrent.Executor AUDIT_EXECUTOR =

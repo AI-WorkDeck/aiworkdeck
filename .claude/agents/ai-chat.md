@@ -1206,7 +1206,7 @@ FileTree 沿既有移动 API 处理落点；dragend 清理本来源 fallback，�
 - **企业数据问答与数字收口（dev-board#1922，2026-12-02）**：`EnterpriseFiguresPolicy`（挂 `RunGuard.figures`）+ 工具 `qichacha_equity_penetration`（`EnterpriseDataTools`，计算在 `tools/EquityPenetration`）+ `calculate`（`CalculatorTools`，算术在 `tools/Arithmetic`）。起因：qwen3.8-max 答股权穿透题先 search_web（企查查没被关键词放回）、只查控股股东一支就断言 0%、两处乘法各错 10 倍。
   - 路由：`enterprise-data` 关键词补了「股权 / 持股 / 穿透 / 间接持有 / 控股 / 实际控制人…」，新类目 `math`（只有 `calculate`，关键词「计算 / 乘以 / 估值 / 验算…」；dev-board#2534 补了表决门槛一组「表决权 / 表决门槛 / 三分之二 / 过半数…」，基底提示词「回复写法」加了「数字结论要算出来、逐个情形列合计」一条，回归 `VoteThresholdGuidanceTest`，不在任何文档类型的隐藏表里）。`dispatchTool` 准入：企业信息类问题、企查查工具在 `roundOffered`、本轮还没用过企查查/tushare 时，第一次 search_web/browse_url 不执行，回「先用企查查」，只拦一次。
   - 穿透工具：从目标公司向上逐层查全部股东（自然人到底；企查查 StockType 含「自然人」或 KeyNo 以 p 开头），沿路径乘、命中持有人的路径相加，记账未穿透部分（查询失败、无股东数据、层数 5 / 查询 40 家上限、循环截断、比例合计不足 100%）得覆盖率；比例缺失时覆盖率记为无法量化。报告首行 `[equity_coverage_complete|incomplete]`。覆盖不全时结论句写「至少 X%（下限）」或「无法确定」，绝不写 0%。同一公司只查一次（按次计费）；网关错误中止整次穿透。读 `ai.tools.enterprise-demo-fixtures` 演示桩（评测用它）。
-  - 收尾点 3.55（原生与 XML 共用，3.5 法源提醒之后）：`Arithmetic.findMismatches` 重算回答里所有「算式 = 结果」（认 % ‰ 万 亿 单位，容差 = 结果末位半个单位与 0.5%（写了约/≈ 时 3%）取大），不一致或股权问题在没有完整穿透时答了「0% / 未持有」且没交代覆盖范围 → 隐形提醒一轮；更正轮仍算错 → 3.7 把代码复算结果附在回答末尾。每轮各一次。**0.98.0 起算式部分关闭**（`EnterpriseFiguresPolicy.ARITHMETIC_RECHECK_ENABLED = false`，dev-board#2625）：复核把连等式 `A×b×c = A×b'×c = R` 拆错，把正确金额判成算错、让模型把 12,000「更正」成 24,000；关闭后算式不提醒、3.7 不附「系统复算」，否定结论提醒照常。修好的复核在 PR #2536（0.98.1），打开前先过它的误报表。
+  - 收尾点 3.55（原生与 XML 共用，3.5 法源提醒之后）：`Arithmetic.findMismatches` 重算回答里所有「算式 = 结果」（认 % ‰ 万 亿 单位，容差 = 结果末位半个单位与 0.5%（写了约/≈ 时 3%）取大），不一致或股权问题在没有完整穿透时答了「0% / 未持有」且没交代覆盖范围 → 隐形提醒一轮；更正轮仍算错 → 3.7 把「请核对算式：…」附在回答末尾。每轮各一次。**0.98.0 起算式部分关闭**（`EnterpriseFiguresPolicy.ARITHMETIC_RECHECK_ENABLED = false`，dev-board#2625）：复核把连等式 `A×b×c = A×b'×c = R` 拆错，把正确金额判成算错、让模型把 12,000「更正」成 24,000；关闭后算式不提醒、3.7 不附「请核对算式」，否定结论提醒照常。修好的复核在 PR #2536（0.98.1），打开前先过它的误报表。
   - 未覆盖：标题与正文数字不一致但都没写成算式的情况；没写算式的裸结论数字；子 Agent 不共享本轮 guard。
   - 回归：`EquityPenetrationTest`、`ArithmeticTest`、`EnterpriseFiguresPolicyTest`；真实模型 `scripts/eval/sentences/equity-penetration.json`（虚构工商数据 `scripts/eval/fixtures/qichacha/`）。
 - **系统写后核对（gap P5，2026-11-11）**：`PostWriteCheck`（挂 `RunGuard.writeCheck`）+ 纯函数 `review/PostWriteAudit`。**干净时对用户完全不可见**（不发 SSE、不加卡片、不改正文）——所有者原则：核对只在发现真问题时才露面，而且是由模型去修或如实说明，不是弹给用户。
@@ -2288,7 +2288,7 @@ mvn -B -o test -Dtest='Assignment*Test,OrchestratorAssignmentRunnerTest,Destruct
 - **提示位置**（`AssistantPrompt`）：设定与固定规则在稳定段、紧接模式约束；「你记住的事」（新的在前，≤200 条 / 8000 字）与「你负责的案件」（≤60 个）在易变段。交办运行经 `run → assignment → assistant` 带设定与记忆，不列别的案件名（对方文件在场）。用户写的文本一律清洗（控制字符、尖括号）、设定逐行加 `> `，规则写在它们后面。助理对话不注入工作区的项目记忆，`Current Project ID` 写 none。
 - **SSE 序号只在后端内存里数，每条会话从「当前毫秒 × 1000」数起**（`SseEmitterService.newSequence`）：重启、或缓冲被按规模清掉之后重新数，也总比发出去过的大，客户端带着旧游标重连不会跳过新事件（Office 任务窗格的 `sse.js` 同样受益）。不要改回从 1 数。`connected` 事件另带本次进程标识，`useAgentStream` 见标识变了就清掉去重游标。
 - **问日期**：提示要求先看日程、再看近期文件（只列最近 14 天的，每个问题最多读 10 份，名字像传票 / 通知 / 裁定 / 判决 / 函 / 期限的先读），负责的案件多于 5 个时先问看哪几个、或只看最近有新文件的 5 个（`list_matters` 带每个案件最近一份文件的日期），回答说明看了什么、还有几份没看；这些上限不能去掉：一次读文件最多 8 万字，刚导入几百份的案件会全读一遍；没看文件不能说「没有」，不提出帮律师录日程。只看日程会漏掉刚收到的传票。
-- **日程工具末尾点名近期文件**（`ai/tools/RecentFiles`）：`list_matter_tasks` 与 `task_list` 不论日程里有没有东西，都写明文件里可能还有别的日期，并列出 14 天内新进或更新的文件，最多 8 份；`task_list` 列点名的那个项目，没点名就是当前项目。名字像传票 / 通知一类的在前（`AssistantPrompt.looksLikeNotice`，与上一条的提示同一份词表），其余最近的在前；超过 8 份时写明没列出的几份也算在内、用哪个工具看。
+- **日程工具末尾点名近期文件**（`ai/tools/RecentFiles`）：`list_matter_tasks` 与 `task_list` 不论日程里有没有东西，都写明文件里可能还有别的日期，并列出 14 天内新进或更新的文件，最多 8 份（律师看得到的只有文件名与日期，文件 ID、去哪里看、「没读就不能说没有」只写给模型，见「日期的事实由代码给」）；`task_list` 列点名的那个项目，没点名就是当前项目。名字像传票 / 通知一类的在前（`AssistantPrompt.looksLikeNotice`，与上一条的提示同一份词表），其余最近的在前；超过 8 份时写明没列出的几份也算在内、用哪个工具看。
   - 都不列：文件夹、脱敏恢复包、「AI 助手文件」里 AI 写的文件。用户自己的草稿照列，AI 写到「AI 助手文件」以外的也照列。
   - `task_list` 不附这一段：没有 runId 的调用（MCP、插件、后台；**普通对话的子 Agent 也没有 runId**）、交办运行（`FileReadLedger.armed`）、Office / WPS 会话、隐藏工作区（`isHiddenWorkspace`：独立文件 / 随手 / 助理自有）、本人在那个项目里只是客户；其余按 `ProjectFileAccessService.readFilterForProject` 过滤。`list_matter_tasks` 只经 `covers()`（可读且不是客户）把关，助理对话的子 Agent 也会拿到。
   - 这一段查不出来时只记一行 warn（项目编号与异常类名，不写文件名），日程照常返回。
@@ -2302,6 +2302,30 @@ mvn -B -o test -Dtest='Assignment*Test,OrchestratorAssignmentRunnerTest,Destruct
 - 谁都不负责那个案件时，交办留在原助理名下照常运行，引擎只记一行日志。`DELETE /api/projects/{id}` 拒绝助理工作区。
 - 测试：`eval/AssistantChatToolGateTest`（全部内置工具 + 声明工具 / 两种 MCP / JAR 逐个过闸，普通对话规格不变）、`AssistantMatterToolsTest`（真库 + 真注册表）、`AssistantContextAssemblyTest`（附件、当前文档、可读范围）、`AgentOrchestratorInboxTest`（插话、重启、助理已删除）、`eval/AssistantToolOfferingTest`（钉住首轮下发清单）。
 - `Project.ASSISTANT` 工作区（每个助理一个，只放它的对话）：判断「是不是正式项目」一律用 `Project.isHiddenWorkspace()`（LOOSE_FILES / SCRATCH / ASSISTANT）。排除处：项目列表（`ProjectService.getUserProjects`、`LocalCoreStore.projectCards` 的 SQL）、建项目与 promote、随手转存与手机对话拷贝的目标、交办工具、`ProjectTaskService.isScratchProject`（写入类工具须另行点名项目）、律所计费 / 客户 / 冲突 / 看板、团队待分派数。**与 SCRATCH 不同**：手机目录、云备份、助手摘要、账户目录、`DesktopRefHandler` 也排除它（SCRATCH 在那几处是要同步的）。新增遍历项目的代码时两种都要想到。
+
+## 现在几点、今天周几（dev-board#2588，2026-12-22）
+
+- **一个时间来源**：`service/UserClock`，只有两档。桌面本机模式用电脑的系统时区；服务器按站点（大陆 Asia/Shanghai，国际 UTC，`siteZone` 与手机个人助理共用）。**服务器上绝不用 `ZoneId.systemDefault()` / `LocalDate.now()` 告诉模型或用户今天几号**（记忆账本「今天是…」、交办目标日期、事项逾期计数都走 `UserClock`）。
+- **不发送、不接收客户端时区**（负责人决定，2026-12-22）：对话请求没有时区字段，`/api/site` 没有对应开关，硬塞的字段被忽略。桌面的时区名与偏移也不写进提示词（提示词经平台通道就到我们的云端，`UserClock.zoneMayLeaveThisComputer`）；只写当地的日期与钟点。钉子：`AiAgentControllerTest.chatRequestHasNoTimeZoneField`、`SiteControllerTest`、`ContextAssemblerServiceTest`（两条）、`retry-rejected-send.test.mjs`、`appLanguage.test.js`。要改先问负责人并核对隐私说明。
+- **星期与「明天 / 本周 / 下周」由代码给**：`DateContext`（纯函数）写进易变段的当前时间下面，五周对照表 ≤640 字符：行首标上周（已过去）/ 本周 / 下周 / 更晚，今天、明天、后天直接标在那一格上；用户这句话里写到的日期另算一行（`DateFacts.asked`）。模型自己推会错（把周四说成周三）。DEBUG 日志 `[Clock]` 打这一段，不含对话正文。手机个人助理用同一份。
+- **代码不核对、不改写回答里的日期与星期**：星期与相对日期只靠上面的对照表保证；**提示里一句都不提文件写的星期**：两次各 30 题的真实模型复验，只要提示说「文件写的星期与表不同时……」，模型就开始推年份（「星期四对得上 2025 年，庭已经开过了」）或说「与通知一致」。这件事只由工具结果里的 `DateFacts` 那一行说，别再加回来。曾经做过的「星期不符就加注」方案因为会给对的日期误加注，没有随本版发布。
+- **建议语里不出现日期、星期或「明天」这类词**（`SuggestionDates.mentionsADay`）：含有就整条不要，提示词也这么要求；不再给它日历。语言按用户最近那句（`AgentOrchestrator.inLanguageOf`），不对也不要。
+- **别的闸别把对的日期改没了**：`relistNudgeIfNeeded` 认 `task_list` 与助理对话的 `list_matter_tasks`，重查提示要求保留从文件读到的期限；`Arithmetic.findMismatches` 不管推算星期的「÷ 7」（商取整或进一、句子没说到钱）与写对的整除商 / 余数，「≈」按舍入容差算。给模型的内部提醒写明「不要在回答里复述」，回答里没有代码过滤。
+- **案件对话问日期**：易变段日期那几行后面有一条「先日程、再近期文件（最多 10 份）、没看文件不说没有」（`matterDatesRule`；问答模式只留后半）；助理对话在 `AssistantPrompt`，Office 会话与交办运行不挂。
+
+## 日期的事实由代码给，回答不被代码碰（dev-board#2588，2026-12-22）
+
+真实模型会把后天说成明天、把去年已付的款当成本周待付、照抄文件印错的星期还说日历也是这样，也会漏掉没读的文件。做法只有一条：**代码把算好的事实放进给模型的内容，绝不核对、改写、加注模型的回答。**
+
+- **日期清单 `DateFacts`（纯函数）：白名单，宁可不说**：`read_matter_file` / `extract_file_text` 的正文后面附一块，只有两种行。①写着四位年份的几种原样写法（`2026年12月25日`、`二〇二六年十二月二十五日`、`2026-12-25`、`2026/12/25`、`December 25, 2026`、`on 25 December 2026`），前后的字也只认列出来的：星期、与今天的关系，都是日历事实。②没写年份的，只有后面紧跟着括号里的星期、且 45 天内会到：「如果是今年，就是……年份请向律师确认」。同一句里（含折下来的上一行）写着年份，或说了去年 / 上年 / last year 一类，就不说，也不去推是哪一年。分页切断的那一头，连同认日期时看得到的前后文，一律不说（`ToolFileGuard.pageOf` 看回执抬头定哪一头被切，认不出当两头都切；`DateSourcesTest` 逐字切过）。星期只认紧跟着的括号，或行首 / 介词后的 `Friday, December 25, 2026`，且上下三行只有这一个星期。
+- **别放宽，也别再推年份**：三次独立审查里，按落款、进入案件的日期、最近一次、列表另一头去推年份全都会说错；`3号房`、`Page 2 of 3 December`、`2000 Preferred Shares`、`24 Dec 25`、`Unity 2022.3.10`、姓 Sun 的签字人也都曾被认成日期或星期。代价是很多真日期一句不说（`12月31日前`、`2026年12月25日 09:30`、`2026.12.25`），模型仍有原文与对照表。改识别规则先跑 `DateFactsTest`：`date-facts/snippets.txt` 逐条逐字，变了的要人工看过。
+- **用户自己问到的日期（`DateFacts.asked`）同一套规矩**：没写年份的只说最近的将来一次并请他说明，从不说「已过去」。
+- **正则不许有无界的空隙**（一段 8 万个空格曾把对话卡死）：最多看 20 万字、200 毫秒，超时不附清单，只写「日期没有逐条核算」，「只读了一部分」照说。最多 40 个、整块 ≤3000 字符，先留快要到的。
+- **只拼进给模型的那一条消息**（`AgentOrchestrator.dateAppendix`，原生与 XML 两条路）：工具自己的返回值不变，过程卡、`executionLog`（下一轮的历史）、`FileCoverageGate`、`StuckDetector` 拿到的都是原文。所以 SSE 与库里看不到这一块，要看用 DEBUG 日志 `[DateFacts]`。正文先由 `ToolFileGuard.pageToolText` 截断，再附。给模型的正文另外把冒充系统说明的行标明并换掉「系统」二字（`DateFacts.unsigned`，去零宽字符、不分大小写后比对），引号等其余文字不动——模型要照着逐字引用、改文件。不要挪进 `FileTools`：Python 沙箱、子 Agent、审阅、交办都直接用它的返回值。
+- **不附的地方**：交办运行、Office / WPS 会话（`datesFromFiles`）；子 Agent、`review_files`、MCP、插件、手机个人助理不经过这条路。
+- **日程工具**：`list_matter_tasks` 与 `task_list` 的结果里只有日期、星期，末尾的近期文件见「日程工具末尾点名近期文件」。**「明天 / 本周」、文件 ID、给 AI 的要求一律经 `ToolContext.noteToModel` 只写给模型**：工具结果会落库、过几天再给模型看，律师在过程卡里也看得到。`modelNote` 只有编排器在普通对话与助理对话里给；交办、Office / WPS、MCP、插件、子 Agent 为 null。
+- **没读的近期文件（`DateSources`）**：问的是日期时，每次请求模型前重算一条提示贴在栈尾，点名「没打开 / 没能读取 / 只读了一部分」的近期文件与附件，有回应就拿掉，不进历史。账在 `FileReadLedger.chat`（整个对话），它与交办的账本分开，**普通对话绝不能 `arm`**。**说错一句「没打开」是假话**：任何把文件内容给模型的途径都要记账（`DateSources.noteText` 按参数与结果里的文件 ID / 文件名登记，子 Agent 也过它；读不出指的是哪份的加进 `OPAQUE`）；应用重启过的对话（`tracked=false`）没有记录就什么都不说。附件的截断 / 读不出 / 留着没读由 `ContextTurnSink` 的 `notice` 与 `bodyMissing` 报来；运行中插话的附件正文不进消息栈，算没打开。列表行的格式 `- fileId=N，名字，进来或更新于 日期` 是 `DateSources.ROW` 的契约。
+- 钉子：`DateFactsTest`、`DateSourcesTest`、`DateContextTest`、`AgentOrchestratorDateFactsTest`、`AssistantMatterToolsTest.theScheduleAlwaysNamesTheRecentFiles`、`TaskToolsTest`。
 
 ## CourtListener 美国判例连接器（dev-board#2564）
 - `service/legal/courtlistener/` 负责固定官方域名、禁重定向、有界响应/摘录与超时；`CourtListenerTools` 三项工具归 legal，READ，Ask 可用。组件可用性及每次执行均检查当前用户/账户的 enabled + encrypted token；未启用/未配置不下发也不外联。Settings 的测试连接亦要求先保存并启用，关闭操作不发网络请求。

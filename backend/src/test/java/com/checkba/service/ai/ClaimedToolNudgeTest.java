@@ -263,4 +263,18 @@ class ClaimedToolNudgeTest {
         assertNull(AgentOrchestrator.relistNudgeIfNeeded(chatGuard("Make a list of tasks for the due diligence"), AgentMode.AGENT));
         assertNull(AgentOrchestrator.relistNudgeIfNeeded(chatGuard("现在所有事项按日期列一下"), AgentMode.ASK));
     }
+
+    /** dev-board#2588：助理对话查日程用 list_matter_tasks；重查的提示不许让模型丢掉从文件里读到的期限。 */
+    @Test
+    void anAssistantChatThatReadTheMatterScheduleIsNotAskedAgain() {
+        var g = chatGuard("What deadlines are coming up next week?");
+        g.noteToolResult("list_matter_tasks", true);
+        assertNull(AgentOrchestrator.relistNudgeIfNeeded(g, AgentMode.AGENT));
+        for (String language : new String[] {"zh-CN", "en-US"}) {
+            String nudge = com.checkba.service.AppLanguageScope.call(language,
+                    () -> AgentOrchestrator.relistNudgeIfNeeded(chatGuard("现在所有事项按日期列一下"), AgentMode.AGENT));
+            assertFalse(nudge.contains("只按查询结果") || nudge.contains("list only") || nudge.contains("就是没有"), nudge);
+            assertTrue(nudge.contains("从文件里读到的日期和期限照样保留") || nudge.contains("keep the dates and deadlines you read in files"), nudge);
+        }
+    }
 }

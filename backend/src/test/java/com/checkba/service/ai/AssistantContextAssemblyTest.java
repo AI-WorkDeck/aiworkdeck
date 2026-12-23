@@ -356,4 +356,12 @@ class AssistantContextAssemblyTest {
             ProjectContextHolder.clear();
         }
     }
+
+    /** 案件对话的日期规则：交办运行不挂（dev-board#2588）。 */
+    @Test
+    void anAssignmentRunHasNoMatterDatesRule() {
+        assertTrue(assemble("conv", AgentMode.ASK).contains("问到本案的日期、期限、近期安排时"));
+        when(messages.conversationScopeOf("run-conv")).thenReturn(ConversationIssuanceService.ASSIGNMENT_SCOPE);
+        assertFalse(assemble("run-conv", AgentMode.ASK).contains("问到本案的日期、期限、近期安排时"));
+    }
 }
