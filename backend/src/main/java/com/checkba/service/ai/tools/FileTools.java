@@ -668,12 +668,10 @@ public class FileTools implements AgentToolComponent {
             return "Error: no project context; cannot write into folder " + parentFolderId + ".";
         }
         ProjectFile folder = projectFileService.findFile(parentFolderId).orElse(null);
-        if (folder == null || Boolean.TRUE.equals(folder.getIsDeleted())) {
+        if (folder == null || ToolFileGuard.rejectIfOutsideProject(folder) != null) {
             return "Error: target folder " + parentFolderId
                     + " does not exist (folder IDs come from doc_list_project_files(foldersOnly=true)).";
         }
-        String denied = ToolFileGuard.rejectIfOutsideProject(folder);
-        if (denied != null) return denied;
         if (!Boolean.TRUE.equals(folder.getIsFolder()) && !"folder".equalsIgnoreCase(folder.getFileType())) {
             return "Error: parentFolderId " + parentFolderId + " is a file ('" + folder.getName()
                     + "'), not a folder (folder IDs come from doc_list_project_files(foldersOnly=true)).";

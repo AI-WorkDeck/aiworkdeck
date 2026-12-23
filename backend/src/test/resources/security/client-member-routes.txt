@@ -1,0 +1,92 @@
+# Routes that answer a client member of a project or a person without a role in it. ClientMemberRoutesTest compares this list with the application.
+# Add a line only after deciding that a client may call the route, and say what they get.
+
+# Shared with the client on purpose
+GET /api/calendar                                        # tasks: title, status and dates only
+GET /api/calendar/summary                                # same
+GET /api/projects/{projectId}/tasks                      # same
+GET /api/projects/{projectId}/tasks/summary              # same, counts without next-step tasks
+GET /api/projects/{projectId}/profile                    # without the next step
+GET /api/projects/{projectId}/overview/stats             # counts of the files the client can see; no background runs
+GET /api/projects/my                                     # project cards, profile without the next step
+GET /api/projects/{id}                                   # without the folder on the lawyer's computer
+GET /api/dd/projects/{projectId}                         # published checklists
+GET /api/dd/requests/{requestId}                         # a published checklist; other people's uploads only as "submitted"
+GET /api/dd/items/{itemId}/submissions                   # same
+GET /api/dd/items/{itemId}/comments                      # the client's own and the lawyer's answers to them
+POST /api/dd/items/{itemId}/comments
+POST /api/dd/items/{itemId}/submissions
+POST /api/dd/items/{itemId}/upload
+GET /api/dd/notifications                                # the client's own
+GET /api/meetings/projects/{projectId}                   # recordings whose file the client may read
+POST /api/projects/{projectId}/search                    # content of files the client may read
+
+# The caller's own data, whatever their role in the project
+GET /api/activity/project-summary
+GET /api/addin/git-links
+DELETE /api/addin/git-links/{id}
+GET /api/agent/harness/evolutions
+GET /api/ai/conversations
+GET /api/ai/conversations/search
+GET /api/mobile/assignments/inbox
+GET /api/mobile/assignments/inbox/{id}
+GET /api/mobile/assistant/desktop-copies/pending
+GET /api/mobile/assistants
+GET /api/mobile/assistants/{id}/assignments
+GET /api/mobile/assistants/{id}/chat
+GET /api/mobile/backup/files
+DELETE /api/mobile/backup/files
+DELETE /api/mobile/backup/version-objects
+GET /api/mobile/calendar/events
+GET /api/mobile/calendar/push/status
+GET /api/mobile/calendar/settings
+GET /api/mobile/conversations/inbox
+GET /api/mobile/inbox
+GET /api/mobile/media/moves/commands
+GET /api/mobile/media/status
+GET /api/mobile/projects
+PUT /api/mobile/projects
+DELETE /api/mobile/projects
+GET /api/mobile/transfer/commands
+GET /api/projects/addin-links
+GET /api/projects/exit-projects
+GET /api/projects/{projectId}/favorites
+POST /api/projects/{projectId}/favorites
+DELETE /api/favorites/{favoriteId}
+GET /api/tmeet/meetings
+POST /api/clipboard/file
+DELETE /api/clipboard/{id}
+DELETE /api/mobile/assistant/snapshots
+DELETE /api/mobile/calendar/push/device/{installationId}
+DELETE /api/variables/user/{id}
+POST /api/cloud/connections/{id}/disconnect
+POST /api/mobile/assignments/relay/{id}/result
+POST /api/mobile/assistants/{id}/chat
+POST /api/mobile/assistants/{id}/chat/stop
+POST /api/mobile/ref/{id}/result
+POST /api/projects/ensure-addin-default
+POST /api/projects/scratch
+POST /api/projects/{projectId}/files/ocr/cancel          # the caller's own job
+POST /api/activity/log                                   # the caller's own activity
+POST /api/addin/panes/bye                                # the caller's own window
+POST /api/agent/office/result                            # answers a request of the caller's own conversation
+POST /api/ai/agent/editor-result                         # same
+POST /api/ai/agent/wps-result                            # same
+POST /api/clipboard/text
+POST /api/ocr/routing/cancel                             # the caller's own choice
+
+# No project data
+POST /api/app/language
+POST /api/license/activate
+POST /api/license/agreement
+POST /api/skills/import/skill-md/preview                 # reads the text in the request
+POST /api/skills/import/tabular-skill                    # same
+POST /api/telemetry/event
+POST /api/telemetry/settings
+PUT /api/document/generator/settings
+GET /api/packs/{id}/in-use
+GET /api/plugins/contributed/style-profiles
+POST /api/archive/verify                                 # checks an uploaded archive
+GET /api/skills/builtin-workflows
+GET /share/tabular/{token}                               # page of a share link; the token is the permission
+GET /share/tabular/{token}/

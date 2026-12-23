@@ -1044,7 +1044,7 @@ public class MobileRelayClientService {
             ArrayNode events = body.putArray("events");
             List<Map.Entry<Long, Map<String, Object>>> tasks = new ArrayList<>();
             for (Project project : projects) {
-                for (Map<String, Object> task : mobileTasks.listByProject(project.getId(), null, null)) {
+                for (Map<String, Object> task : mobileTasks.listByProjectFor(localIdentityService.localUserId(), project.getId(), null, null, null)) {
                     tasks.add(Map.entry(project.getId(), task));
                 }
             }
@@ -1104,8 +1104,8 @@ public class MobileRelayClientService {
                 requireCatalogAccountScope(session.scope());
                 try {
                     StringBuilder context = new StringBuilder("Project: ").append(project.getName()).append('\n');
-                    context.append("Profile: ").append(mobileProfiles.getProfile(project.getId())).append('\n');
-                    context.append("Tasks: ").append(mobileTasks.listByProject(project.getId(), null, null));
+                    context.append("Profile: ").append(mobileProfiles.getProfileFor(localIdentityService.localUserId(), project.getId())).append('\n');
+                    context.append("Tasks: ").append(mobileTasks.listByProjectFor(localIdentityService.localUserId(), project.getId(), null, null, null));
                     if (context.length() > 23_900) context.setLength(23_900);
                     if (context.length() == 23_900) context.append("\n[Context truncated; consult source files for detail.]");
                     ObjectNode body = mapper.createObjectNode().put("deviceId", deviceId())

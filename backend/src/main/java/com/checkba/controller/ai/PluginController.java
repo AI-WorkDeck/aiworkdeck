@@ -503,7 +503,8 @@ public class PluginController {
         Long userId = AuthController.getUserIdFromSession(sessionId);
         if (userId == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(error("Sign in required"));
         if (pluginService.getPlugin(pluginId) == null) return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error("Plugin not found"));
-        if (projectId != null && !projectMemberService.hasReadPermission(projectId, userId)) {
+        if (projectId != null && (!projectMemberService.hasReadPermission(projectId, userId)
+                || projectMemberService.isClient(projectId, userId))) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(error("No access to this project"));
         }
         Map<String, Object> result = ok();

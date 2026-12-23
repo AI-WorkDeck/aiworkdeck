@@ -731,18 +731,14 @@ public class PdfTools implements AgentToolComponent {
     }
 
     private ProjectFile getPdfFile(Long fileId) {
-        ProjectFile file = projectFileService.getFile(fileId);
+        ProjectFile file = ToolFileGuard.inProject(projectFileService, fileId);
         if (file == null) {
-            throw new PdfEditService.PdfEditException("文件不存在，ID=" + fileId);
+            throw new PdfEditService.PdfEditException(ToolFileGuard.notInProject(fileId).replaceFirst("^Error: ", ""));
         }
         // fileId 是模型自由填写的普通参数（而模型的输入里混着文档正文、网页、他人上传的文件名），
         // 所以按 ID 取到的每一份 ProjectFile 都要和当前会话的真实项目比一次——这是全仓统一的
         // 围栏，PdfTools 此前漏了。pdf_merge 尤其经不起漏：合并会把另一个项目那份 PDF 的
         // 全部内容复制进本项目，一次调用就是一次完整的跨项目搬运。
-        String denied = ToolFileGuard.rejectIfOutsideProject(file);
-        if (denied != null) {
-            throw new PdfEditService.PdfEditException(denied.replaceFirst("^Error: ", ""));
-        }
         String name = file.getName() != null ? file.getName().toLowerCase() : "";
         if (!name.endsWith(".pdf")) {
             throw new PdfEditService.PdfEditException("该文件不是 PDF 格式: " + file.getName());
