@@ -2,12 +2,17 @@
 # SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Builds the complete desktop app on this computer (macOS on Apple Silicon, or Windows x64 in Git Bash):
-# web UI, document editor, backend with its Java runtime, Python runtime, and the installer. Unsigned unless the
-# electron-builder signing variables are set. For our own releases see .github/workflows/desktop-build.yml.
+# web UI, document editor, backend with its Java runtime, Python runtime, and the installer.
+# In GitHub Actions: .github/workflows/brand-desktop.yml. Our own releases: desktop-build.yml.
 #
 #   desktop/scripts/build-app.sh                                          the default brand
 #   AWD_BRAND_DIR=/path/to/my-brand desktop/scripts/build-app.sh 0.98.0-mybrand.1
 #   ... --dir                                                             only the unpacked app, no installer
+#
+# Signing (without it the installer works, but the system warns the user; the last lines say what was signed):
+#   macOS    CSC_NAME = name of the Developer ID Application certificate in the keychain;
+#            to notarize also APPLE_API_KEY (path of the .p8 file), APPLE_API_KEY_ID, APPLE_API_ISSUER
+#   Windows  WIN_CSC_LINK + WIN_CSC_KEY_PASSWORD (.pfx file), or Azure Artifact Signing: see scripts/sign-win.js
 #
 # The result is in desktop/release/<brand id>/. Another brand's app is checked with check-output.mjs.
 set -euo pipefail
@@ -51,13 +56,30 @@ mvn -B -q -DskipTests $([ "$clean" = true ] && echo -Dawd.clean=true) "-Djavacpp
 node desktop/scripts/prepare-backend.js --jar backend/target/backend-0.0.1-SNAPSHOT.jar --out "desktop/bundled/$platform" --native-platform "$natives"
 node desktop/scripts/prepare-python-service.js --runtime-only 1 --out "desktop/bundled/$platform"
 
+if [ "$platform" = mac-arm64 ] && [ -n "${CSC_NAME:-}" ]; then
+  bash desktop/scripts/sign-mac-natives.sh "$CSC_NAME" desktop/bundled/mac-arm64 desktop/build/entitlements.mac.plist
+fi
+
 say "App"
 cd desktop
 [ -d node_modules ] || npm ci
-[ "$platform" = mac-arm64 ] || node scripts/render-oneclick-art.mjs --product desktop --out build/win/generated --version "$version"
-# Without a signing certificate there is nothing to notarize
-[ -n "${CSC_LINK:-}${CSC_NAME:-}" ] || set -- "$@" -c.mac.notarize=false
-npx electron-builder "$target" --publish never "-c.extraMetadata.version=$version" "-c.directories.output=release/$brand" "$@"
+out="release/$brand"
+package() { npx electron-builder "$target" --publish never "-c.extraMetadata.version=$version" "$@"; }
+if [ "$platform" = mac-arm64 ]; then
+  ulimit -n 524288 2>/dev/null || ulimit -n "$(ulimit -Hn)" 2>/dev/null || true # many small files
+  [ -n "${CSC_NAME:-}" ] || export CSC_IDENTITY_AUTO_DISCOVERY=false
+  [ -n "${CSC_NAME:-}" ] && [ -n "${APPLE_API_KEY:-}" ] || set -- "$@" -c.mac.notarize=false
+  package "-c.directories.output=$out" "$@"
+  for dmg in "$out"/*.dmg; do [ ! -f "$dmg" ] || bash scripts/compress-mac-dmg.sh "$dmg"; done
+else
+  node scripts/render-oneclick-art.mjs --product desktop --out build/win/generated --version "$version"
+  # The installer also carries the program for Windows on ARM (dev-board#341)
+  rm -rf build/win/arm64-shell release/arm64
+  package --dir --arm64 -c.directories.output=release/arm64
+  rm -rf release/arm64/win-arm64-unpacked/resources
+  mv release/arm64/win-arm64-unpacked build/win/arm64-shell
+  package "-c.directories.output=$out" "$@"
+fi
 cd ..
 
 if [ "$(node -p "require('./desktop/main/brand').brand.isDefault")" = false ]; then
@@ -65,3 +87,26 @@ if [ "$(node -p "require('./desktop/main/brand').brand.isDefault")" = false ]; t
   node brand/tools/check-output.mjs --brand "$AWD_BRAND_DIR" "desktop/release/$brand/$unpacked"
 fi
 say "Done: desktop/release/$brand"
+report() { # what the built files say, not what was configured
+  echo "$1"
+  [ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "- $1" >> "$GITHUB_STEP_SUMMARY"
+  [ -z "${GITHUB_ACTIONS:-}" ] || [ "${2:-}" != warn ] || echo "::warning::$1"
+}
+if [ "$platform" = mac-arm64 ]; then
+  app=$(ls -d "desktop/release/$brand/mac-arm64/"*.app)
+  if ! codesign -dv --verbose=2 "$app" 2>&1 | grep -q '^Authority=Developer ID Application'; then
+    report "macOS: NOT SIGNED. Users must allow the app in System Settings, and it cannot update itself. Set CSC_LINK and CSC_KEY_PASSWORD (GitHub secrets) or CSC_NAME (own computer)." warn
+  elif ! xcrun stapler validate "$app" >/dev/null 2>&1; then
+    codesign --verify --deep --strict "$app"
+    report "macOS: signed, NOT NOTARIZED. macOS still warns users. Set APPLE_API_KEY_B64 (GitHub secret) or APPLE_API_KEY (own computer), APPLE_API_KEY_ID and APPLE_API_ISSUER." warn
+  else
+    codesign --verify --deep --strict "$app"
+    report "macOS: signed and notarized."
+  fi
+else
+  exe=$(ls "desktop/release/$brand/$unpacked/"*.exe | head -1)
+  status=$(FILE=$(cygpath -w "$exe") powershell.exe -NoProfile -Command '(Get-AuthenticodeSignature -LiteralPath $env:FILE).Status' | tr -d '\r')
+  if [ "$status" = Valid ]; then report "Windows: signed."
+  elif [ "$status" = NotSigned ]; then report "Windows: NOT SIGNED. Windows warns users before the installer runs. Set WIN_CSC_LINK and WIN_CSC_KEY_PASSWORD, or the AZURE_SIGNING_* values." warn
+  else echo "Windows: the signature is not valid ($status)" >&2; exit 1; fi
+fi

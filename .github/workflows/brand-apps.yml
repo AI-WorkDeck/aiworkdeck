@@ -1,8 +1,8 @@
 name: Brand apps
 
-# Builds the desktop app of the default brand and of both test brands with the command an outside team uses
-# (desktop/scripts/build-app.sh), then runs two of them side by side. Slow (macOS, about an hour), so not on every PR:
-# start it by hand, or push a branch named brand-apps/<anything>.
+# Proves that another brand can be built the way an outside team does it: onesite with the workflow a fork calls
+# (brand-desktop.yml, macOS and Windows), the default brand and acme with desktop/scripts/build-app.sh, then both of
+# those side by side. Slow, so not on every PR: start it by hand, or push a branch named brand-apps/<anything>.
 on:
   workflow_dispatch:
   push:
@@ -16,8 +16,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  called:
+    name: onesite
+    uses: ./.github/workflows/brand-desktop.yml
+    with:
+      brand_repo: ${{ github.repository }}
+      brand_ref: ${{ github.sha }}
+      brand_path: brand/fixtures/onesite
+      version: 0.98.0-onesite.1
+
   mac:
-    name: Three brands on one Mac
+    name: Two brands on one Mac
     runs-on: macos-latest
     timeout-minutes: 150
     env:
@@ -36,12 +45,7 @@ jobs:
       - name: Build the default brand
         run: desktop/scripts/build-app.sh --dir
       - name: Build acme
-        id: acme
         run: AWD_BRAND_DIR="$PWD/brand/fixtures/acme" desktop/scripts/build-app.sh 0.98.0-acme.1 --dir
-      - name: Build onesite
-        id: onesite
-        if: success() || steps.acme.conclusion == 'failure'
-        run: AWD_BRAND_DIR="$PWD/brand/fixtures/onesite" desktop/scripts/build-app.sh 0.98.0-onesite.1 --dir
       - name: No tracked file changed
         if: always()
         run: |
@@ -51,8 +55,7 @@ jobs:
         if: always()
         run: |
           app() { echo "$PWD/desktop/release/$1/mac-arm64/"*.app; }
-          node desktop/scripts/test-two-brands.mjs "$(app aiworkdeck)" "$(app acme)" evidence/default-acme
-          node desktop/scripts/test-two-brands.mjs "$(app acme)" "$(app onesite)" evidence/acme-onesite
+          node desktop/scripts/test-two-brands.mjs "$(app aiworkdeck)" "$(app acme)" evidence
       - uses: actions/upload-artifact@v4
         if: always()
         with:

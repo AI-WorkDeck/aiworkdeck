@@ -60,7 +60,8 @@ function builderConfig(loaded) {
       author: loaded.isDefault ? `${name.full} contributors` : company.legalName.en, // Windows "Company" property
     },
     mac: { icon },
-    win: { icon },
+    // A certificate file (WIN_CSC_LINK) is used by electron-builder itself; otherwise the Azure hook, which skips without its settings
+    win: { icon, signtoolOptions: { sign: process.env.WIN_CSC_LINK ? null : 'scripts/sign-win.js' } },
     dmg: { title: `${name.full} \${version}`, background: installerArt(loaded, 'dmgBackground') },
     nsis: {
       installerSidebar: sidebar,
