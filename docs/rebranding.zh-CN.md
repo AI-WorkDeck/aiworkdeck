@@ -237,13 +237,54 @@ AWD_BRAND_DIR=~/brand-qinghe desktop/scripts/build-app.sh 0.98.0-qinghe.1
 
 ### 手机端
 
-都在 `aiworkdeck-mobile` 仓库里构建，同样先设 `AWD_BRAND_DIR`。具体命令见该仓库的 `ios/`、`android/` 目录和根目录说明。
+> 尚未完成：下面的 GitHub 流程还没有从别的账号里跑过，跑通后会去掉这句话。
 
-| 端 | 你要自己准备 |
-|---|---|
-| iOS | 苹果公司开发者账号、一台 Mac |
-| 安卓 | 自己的签名密钥。**丢了就再也不能更新已上架的应用** |
-| 小程序 | 认证过的小程序账号，上传密钥 |
+**在 GitHub 上构建**。和桌面端不同，这个文件放在**品牌仓库**里，手机仓库的 fork 一个文件都不用加。
+
+1. 在品牌仓库里打开 Actions。
+2. `aiworkdeck-mobile` 的 fork 要设为公开；或者和品牌仓库在同一个组织里，并在 fork 的 Actions 设置里允许组织内其他仓库使用。
+3. 在品牌仓库里新建 `.github/workflows/phone-apps.yml`：
+
+```yaml
+name: phone-apps
+on:
+  workflow_dispatch:
+    inputs:
+      version: { description: "版本号，例如 1.2.0", required: true }
+permissions:
+  contents: read
+jobs:
+  build:
+    uses: 你的组织/aiworkdeck-mobile/.github/workflows/brand-build.yml@main
+    with:
+      brand_repo: ${{ github.repository }}
+      brand_ref: ${{ github.sha }}
+      brand_path: .
+      version: ${{ inputs.version }}
+```
+
+4. 提交后，在 Actions 页面运行它。完成后可以下载三份东西：`android`、`ios`、`miniprogram`。
+
+这样构建出来的包没有签名，只能证明品牌没有问题，不能上架。它也不会替你上传到任何应用商店。
+签名要用的密钥和写法，见手机仓库 [docs/BRAND.md](https://github.com/AI-WorkDeck/aiworkdeck-mobile/blob/main/docs/BRAND.md) 第 4 节。
+
+**在自己的电脑上构建**，先选品牌：
+
+```bash
+git clone https://github.com/你的组织/aiworkdeck-mobile.git && cd aiworkdeck-mobile
+export AWD_BRAND_DIR=~/brand-qinghe
+npm ci
+npm run brand:check
+```
+
+| 端 | 命令 | 你要自己准备 |
+|---|---|---|
+| 安卓 | `cd android && ./gradlew :app:assembleCnRelease` | JDK 21、Android SDK；自己的签名密钥。**密钥丢了就再也不能更新已上架的应用** |
+| 小程序 | `npm run brand:gen`，再用微信开发者工具打开仓库文件夹 | 认证过的小程序账号，上传密钥 |
+| iOS | `cd ios && xcodegen generate`，再用 Xcode 打开 | 一台 Mac、苹果公司开发者账号 |
+| 鸿蒙 | 见手机仓库 `harmony/README.md` | 华为开发者账号、DevEco Studio |
+
+手机应用的版本号由你自己定，和桌面端无关。`ids.ios`、`ids.android`、`ids.miniprogram` 里没有写的端不会构建。
 
 ## 第六步：检查有没有残留上游的名字
 
