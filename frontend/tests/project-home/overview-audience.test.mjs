@@ -250,7 +250,7 @@ test('桌面端连着要登录的多用户后端（只有开发态）：localMod
 /** 直链页的真脚本：组件换成记录 refresh 的假面板 */
 function homePage({ getMyProjects, me = async () => ({ data: { id: 5 } }), user = '', desktop = false, session = '' }) {
   const source = readFileSync(new URL('../../src/pages/project-home/project-home.vue', import.meta.url), 'utf8')
-  const script = source.match(/<script>([\s\S]*?)<\/script>/)[1].replace(/^import.*$/gm, '').replace('export default', 'return')
+  const script = source.match(/<script\b[^>]*>([\s\S]*?)<\/script\b[^>]*>/i)[1].replace(/^import.*$/gm, '').replace('export default', 'return')
   let onSession
   const names = ['ProjectHomePane', 'ProjectNextPane', 'TaskDialog', 'TabsPlusMenu', 'errorText', 'loadOverviewPart', 'overviewPart', 'importDroppedFiles', 'chooseAndImportFiles', 'createFile', 'recordProjectVisit']
   const options = new Function(...names, 'getMyProjects', 'getCurrentUser', 'fetchCurrentUser', 'canEditProfile', 'SLOW_MS', 'getSessionId', 'isDesktopHost', 'onSessionChanged', 'uni', 'console', script)(
@@ -744,7 +744,7 @@ test('占着位、结果确认是客户：没有占位也没有下一步；没�
 
 test('样式源码检查（不是真排版）——占位行与真实行同高：行高由 .next-row 定，占位不改高度；行内内容的最小高度与它一致', () => {
   const css = readFileSync(new URL('../../src/components/project-home/project-next-pane.scss', import.meta.url), 'utf8')
-  const rule = (sel) => css.match(new RegExp('\\n' + sel.replace(/[.>*]/g, '\\$&') + ' \\{([^}]*)\\}'))[1]
+  const rule = (sel) => css.match(new RegExp('\\n' + sel.replace(/[\\^$.*+?()[\]{}|>]/g, '\\$&') + ' \\{([^}]*)\\}'))[1]
   assert.match(rule('.next-row'), /min-height: 36px/)
   assert.match(rule('.next-row-main'), /min-height: 36px/)
   assert.equal(rule('.next-row.is-reserved').trim(), 'pointer-events: none;')
