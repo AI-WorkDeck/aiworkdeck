@@ -59,7 +59,20 @@ public class PythonTools implements AgentToolComponent {
 
     @Override
     public boolean isAvailable() {
-        return dockerReady();
+        return !onServer() && dockerReady();
+    }
+
+    /** 服务器上不运行用户的脚本，所有账号一样；只有单人桌面版可以。是否桌面版以 DesktopMode 为准。 */
+    private boolean onServer() {
+        return environment != null && !com.checkba.config.DesktopMode.isDesktop(environment)
+                || externalProviderResolver != null && !externalProviderResolver.platformAvailable();
+    }
+
+    private org.springframework.core.env.Environment environment;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setEnvironment(org.springframework.core.env.Environment environment) {
+        this.environment = environment;
     }
 
     boolean dockerReady() {
@@ -244,6 +257,13 @@ default_api = _ToolAPI()
     public String run_python(@P("要执行的 Python 源码；结果请用 print 输出") String code) {
         if (code == null || code.isBlank()) {
             return "Error: code is required.";
+        }
+        if (onServer()) {
+            return LangText.of(
+                    "Error: 服务器上不能运行代码，这段代码没有执行，也没有结果。请如实告诉用户，并改用其他工具或直接计算说明；"
+                            + "读文件、识别图片和扫描件不受影响。",
+                    "Error: code cannot be run on this server; this code was not executed and there is no result. Tell the user so, "
+                            + "and use other tools or work it out directly. Reading files, images and scans is not affected.");
         }
         if (!dockerReady()) {
             // 这句话会被原样转述给用户，所以必须把边界划清楚：缺的只是"跑脚本的沙箱"。
@@ -592,6 +612,8 @@ default_api = _ToolAPI()
     }
 
     public java.util.Map<String, String> injectableCredentials() {
+        // 外部服务凭证只在桌面版提供给脚本；服务器上查数据走 Java 侧工具
+        if (onServer()) return java.util.Map.of();
         java.util.Map<String, String> all = resolveExternalCredentials();
         java.util.Map<String, String> env = new java.util.LinkedHashMap<>();
         if (isByok(com.checkba.service.platform.ExternalServiceProvider.TUSHARE)) {

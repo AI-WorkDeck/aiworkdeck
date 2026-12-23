@@ -134,6 +134,24 @@ class TabularBatchEditServiceTest {
                 () -> service.undo("tabular-review", 1L, 7L, "tbl1", applied.batchId()));
     }
 
+    /** A preview or a batch of one project means nothing in another one, or for another person. */
+    @Test
+    void aPreviewAndABatchBelongToTheirProject() {
+        TabularTableReaderService reader = Mockito.mock(TabularTableReaderService.class);
+        PluginDocService docs = Mockito.mock(PluginDocService.class);
+        TabularBatchSnapshotRepository repo = Mockito.mock(TabularBatchSnapshotRepository.class);
+        TabularTableSnapshot snap = buildSnapshot(false, false);
+        when(reader.loadSnapshot(eq("tabular-review"), any(), eq("tbl1"))).thenReturn(snap);
+        TabularBatchEditService service = new TabularBatchEditService(reader, docs, repo, null, null);
+        String preview = service.previewExplicitChanges("tabular-review", 1L, 7L, "tbl1", "flag", "s",
+                List.of(new TabularBatchEditService.ExplicitCellChange(103L, "q1", "amber", null, "r")), false).previewId();
+        assertThrows(PluginBridgeException.class, () -> service.apply("tabular-review", 2L, 7L, "tbl1", preview, false));
+        assertThrows(PluginBridgeException.class, () -> service.apply("tabular-review", 1L, 8L, "tbl1", preview, false));
+        assertThrows(PluginBridgeException.class, () -> service.undo("tabular-review", 2L, 7L, "tbl1", "batch-of-project-1"));
+        Mockito.verifyNoInteractions(docs);
+        verify(repo).findByIdAndPluginIdAndProjectIdAndTableId("batch-of-project-1", "tabular-review", 2L, "tbl1");
+    }
+
     @Test
     void reclassifyPreservesOriginalAiValueAndUndoRestoresPreviousLawyerEditWhenOverridden() {
         TabularTableReaderService reader = Mockito.mock(TabularTableReaderService.class);
