@@ -71,15 +71,24 @@ for (const brand of ['', 'acme', 'onesite']) {
   })
 }
 
-test('the partner plugin of a brand with a firm portal talks to that portal', () => {
-  const dir = fs.mkdtempSync(path.join(tmp, 'brand-'))
-  fs.cpSync(fixture('acme'), dir, { recursive: true })
-  const file = path.join(dir, 'brand.json')
-  const brand = JSON.parse(fs.readFileSync(file, 'utf8'))
-  brand.sites.cn.hosts.firmPortals = ['firm.acmedesk.example/all']
-  fs.writeFileSync(file, JSON.stringify(brand))
-  const manifest = JSON.parse(pack('aifirm-partner', dir).files['manifest.json'])
-  assert.deepEqual(manifest.contributes.connections.map((c) => c.baseUrl), ['https://firm.acmedesk.example'])
+// The app accepts BrandConfig.firmPortalHosts(); BrandSitesTest has the same cases.
+test('the partner plugin talks to the first portal of the sites that are on, the default site first', () => {
+  const portal = (change) => {
+    const dir = fs.mkdtempSync(path.join(tmp, 'brand-'))
+    fs.cpSync(fixture('acme'), dir, { recursive: true })
+    const file = path.join(dir, 'brand.json')
+    const brand = JSON.parse(fs.readFileSync(file, 'utf8'))
+    change(brand.sites)
+    fs.writeFileSync(file, JSON.stringify(brand))
+    const { files, stderr, left } = pack('aifirm-partner', dir)
+    if (!files) assert.equal(left, false)
+    return files ? JSON.parse(files['manifest.json']).contributes.connections.map((c) => c.baseUrl) : stderr
+  }
+  const [cn, intl] = [['portal.acmedesk.example/all'], ['portal.acmedesk.test/all']]
+  assert.deepEqual(portal((s) => { s.cn.hosts.firmPortals = cn }), ['https://portal.acmedesk.example'])
+  assert.deepEqual(portal((s) => { s.intl.hosts.firmPortals = intl }), ['https://portal.acmedesk.test'])
+  assert.deepEqual(portal((s) => { s.default = 'intl'; s.cn.hosts.firmPortals = cn; s.intl.hosts.firmPortals = intl }), ['https://portal.acmedesk.test'])
+  assert.match(portal((s) => { s.default = 'intl'; s.cn.enabled = false; s.cn.hosts.firmPortals = cn }), /needs a firm portal/)
   const ours = JSON.parse(pack('aifirm-partner').files['manifest.json'])
   assert.deepEqual(ours.contributes.connections.map((c) => c.baseUrl), ['https://ai-firm.aiworkdeck.com'])
 })

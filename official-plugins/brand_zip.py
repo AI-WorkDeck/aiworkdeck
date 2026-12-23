@@ -24,11 +24,12 @@ SCRIPT = "web/awd-brand.js"
 
 
 def brand():
-    code = ("import { loadBrand, resolveBrand } from './brand/tools/lib/brand.mjs';"
+    code = ("import { enabledSites, loadBrand, resolveBrand } from './brand/tools/lib/brand.mjs';"
             "import * as vite from './brand/tools/vite-plugin-brand.mjs';"
             "const loaded = loadBrand(); const b = resolveBrand(loaded); const names = b.tokens[b.sites.default];"
             "console.log(JSON.stringify({ names, isDefault: b.isDefault, locales: b.features.locales, dataDir: b.ids.dataDirName,"
-            "id: b.id, portals: Object.values(b.sites).flatMap((s) => s.hosts?.firmPortals || []),"
+            "id: b.id, portals: enabledSites(loaded).sort((x, y) => (y === b.sites.default) - (x === b.sites.default))"
+            ".flatMap((id) => b.sites[id].hosts.firmPortals || []),"
             # The logo mark for panels in apps that do not send one; the kit has it from the panel texts (#2533) on
             "mark: vite.markDataUrl?.(loaded) }))")
     out = subprocess.run(["node", "--input-type=module", "-e", code], cwd=REPO, check=True, stdout=subprocess.PIPE).stdout
@@ -46,7 +47,8 @@ def yaml_string(text):
 
 
 def portal(manifest, info):
-    """The one connection that signs in with the user's account goes to a firm portal of the brand, or the plugin is left out."""
+    """The one connection that signs in with the user's account goes to a firm portal of a site that is on, the default site
+    first, or the plugin is left out. The app accepts the same hosts (BrandConfig.firmPortalHosts)."""
     hosts = [p.split("/")[0] for p in info["portals"]]
     for connection in manifest.get("contributes", {}).get("connections", []):
         if connection.get("auth", {}).get("type") != "awd-account" or info["isDefault"]:
