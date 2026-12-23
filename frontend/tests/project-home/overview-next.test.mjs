@@ -10,7 +10,7 @@ import enProjects from '../../src/locales/en-US/projects.js'
 import enCalendar from '../../src/locales/en-US/calendar.js'
 import {
   chooseHero, urgentTask, heroActions, heroTimeLine, heroPeers, peersText, buildTaskRows, taskWhen, sliceGroup,
-  summarizeFiles, summarizeConversations, mergeActivity, elideMiddle, nextStepDraft, msToNextMidnight, isMine, profileRows, clientMembership, fileRows, isLiveRun, PROFILE_EDIT_ORDER,
+  summarizeFiles, summarizeConversations, mergeActivity, elideMiddle, msToNextMidnight, isMine, profileRows, fileRows, isLiveRun, PROFILE_EDIT_ORDER,
 } from '../../src/components/project-home/overviewNext.js'
 
 const tr = (tables) => (key, params = {}, plural) => {
@@ -268,16 +268,6 @@ test('动态：版本、后台任务、已完成任务按时间倒序合并，5 
   assert.deepEqual(mergeActivity({}).rows, [])
 })
 
-test('手填完成生成的任务：截到 500 字、今天、TODO，不带提醒 / 负责人 / 文件；超长才把全文放进 notes', () => {
-  assert.deepEqual(nextStepDraft(3, '联系法院', NOW), { projectId: 3, title: '联系法院', dueDate: '2026-12-23', type: 'TODO', origin: 'next_step' })
-  const long = '长'.repeat(600)
-  const d = nextStepDraft(3, long, NOW)
-  assert.equal(d.title.length, 500)
-  assert.equal(d.notes, long)
-  assert.ok(!('notes' in nextStepDraft(3, '长'.repeat(500), NOW)))
-  assert.deepEqual(Object.keys(d).sort(), ['dueDate', 'notes', 'origin', 'projectId', 'title', 'type'])
-})
-
 test('文件名中间省略：一整句「前段…后段」，任何宽度下省略号两边都没有空隙，扩展名与末尾几个字始终在', () => {
   // 中文 13、西文 7、省略号 10：贴近真实字宽，宽度连续变化
   const measure = (t) => Array.from(t).reduce((n, c) => n + (c === '…' ? 10 : /[ -~]/.test(c) ? 7 : 13), 0)
@@ -312,17 +302,6 @@ test('案件信息：只列已填的，顺序固定，不含下一步；参与�
 
 test('零值与旧文案：中英文案里没有「0 个」「未填写」式的说法', () => {
   for (const v of Object.values(zhProjects.next)) assert.doesNotMatch(v, /0 [个份件]|未填写|正在/)
-})
-
-test('有没有客户成员：名单完整才敢说没有，其余一律「不知道」', () => {
-  const m = (over) => clientMembership({ localLoaded: true, linked: false, cloudMerged: false, clientCount: 0, ...over })
-  assert.equal(m({}), false)
-  assert.equal(m({ clientCount: 1 }), true)
-  assert.equal(m({ clientCount: 1, localLoaded: false }), true)
-  assert.equal(m({ localLoaded: false }), null, '本机名单还没加载完 / 属于别的项目')
-  assert.equal(m({ linked: null }), null, '还不知道进没进案件库')
-  assert.equal(m({ linked: true }), null, '云端名单没并入（在读或读失败）')
-  assert.equal(m({ linked: true, cloudMerged: true }), false)
 })
 
 test('最近文件列表：主角是其中一份时不重复列它，仍补足 5 行；只有它一份时整组为空', () => {

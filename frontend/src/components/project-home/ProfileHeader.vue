@@ -49,7 +49,7 @@
             :value="draft"
             :placeholder="placeholderOf(f.fieldKey)"
             :aria-label="fieldLabel(f)"
-            @input="draft = $event.target.value"
+            @input="onDraftInput"
             @keydown="onFieldKeydown"
             @blur="onFieldBlur"
           />
@@ -79,7 +79,7 @@
           >{{ displayValue(f) || placeholderOf(f.fieldKey) }}</component>
 
           <view v-if="conflict !== null && editingKey === f.fieldKey" class="profile-field-hint profile-conflict" role="alert">
-            <text class="profile-conflict-title">{{ $t('projects.next.editBlocked') }}</text>
+            <text class="profile-conflict-title">{{ $t(f.fieldKey === 'nextStep' ? 'projects.next.editBlocked' : 'projects.next.editBlockedField') }}</text>
             <text v-if="conflict" class="profile-conflict-text" dir="auto">{{ conflict }}</text>
           </view>
           <text v-else-if="hintOf(f)" class="profile-field-hint">{{ hintOf(f) }}</text>
@@ -104,7 +104,8 @@ import { profileRows, PROFILE_EDIT_ORDER } from '@/components/project-home/overv
 import { t } from '@/i18n'
 import AwdSelect from '@/components/AwdSelect.vue'
 import LinkGlyph from '@/components/project-home/LinkGlyph.vue'
-import { CONFIRM_MS, dropEarlyPick } from '@/components/project-home/actionGuard.js'
+import { CONFIRM_MS, dropEarlyPick, dropKey } from '@/components/project-home/actionGuard.js'
+import { keepDraft, sameValue, storedValue, takeDraft } from '@/components/project-home/profileWrites.js'
 
 // 用 getter 动态取词，确保热切换语言时立即生效
 const PLACEHOLDERS = {
@@ -156,23 +157,32 @@ export default {
   },
   watch: {
     // 换了项目就把半截的编辑态丢掉，避免把 A 项目的输入提交到 B 项目
-    projectId() {
-      this.discard()
+    projectId(_, before) {
+      this.stash(before)
+      this.cancelEdit()
+      this.editing = false
     },
     // 正展开着编辑时身份变了：编辑态里列着下一步原文，立刻退出
     canEdit(can) {
-      if (!can) this.discard()
+      if (can) return
+      // 身份没查到也会走到这里：写到一半的字先留着，能改了再打开那一格还给他
+      if (this.stash()) this.sayUnsaved()
+      this.cancelEdit()
+      this.editing = false
     },
   },
   beforeUnmount() {
     // 左栏收起、切到别的面板：等于离开输入框，写到一半的存下来
-    if (!this.editingKey || this.conflict !== null || this.untouched) return
-    const box = this.$el.querySelector('.profile-field-input input, input.profile-field-input, textarea.profile-field-input')
-    if (box) this.draft = box.value
-    this.commitEdit()
+    if (!this.editingKey) return
+    if (this.conflict === null && !this.untouched) {
+      this.readBox()
+      this.commitEdit()
+    } else if (this.stash() && this.conflict !== null) this.sayUnsaved()
   },
   created() {
-    this.kept = {} // 没存成、又被别的事岔开的字：{ [字段]: { value, conflict } }，再打开那一格时还给他
+    this.expected = null // 打开时库里的值，保存时带给后端比对
+    this.base = null // 他开始写时库里的值；提示「被改过」之后与 expected 不同
+    this.unread = false // 知道被改过、但没读到现在的内容
     this.conflictAt = 0
     this.untouched = false // 他在别处时还回来的字，还没动过：失焦不算保存
     this.selectShownAt = 0 // 事项类型的选项是什么时候展开的
@@ -185,6 +195,15 @@ export default {
     onPanelKey(event) {
       if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) this.selectShownAt = 0 // 动手挑了，就不是误触
       dropEarlyPick(event, this.selectShownAt)
+      // 选择框没有输入框那套回车 / Esc：提示着「被改过」、选项又没展开时，在这里兑现提示里说的两个键
+      if (this.editingKey !== 'matterType' || this.conflict === null || !['Enter', 'Escape'].includes(event.key)) return
+      const select = [].concat(this.$refs.matterSelect || [])[0]
+      if (!select || select.open || !select.$el.contains(event.target)) return
+      dropKey(event)
+      if (event.key === 'Escape') this.cancelEdit()
+      else if (Date.now() - this.conflictAt < CONFIRM_MS) return
+      else this.commitEdit()
+      this.focusField('matterType')
     },
     fieldLabel(f) {
       const key = 'projects.profileField.' + f.fieldKey
@@ -215,34 +234,56 @@ export default {
       if (blank) this.startEdit(blank.fieldKey)
     },
     leaveEdit() {
-      this.keepDraft()
+      this.stash()
       this.cancelEdit()
       this.editing = false
     },
-    /** 换了项目、没有权限了：什么都不留 */
+    /** 换了账号：什么都不留 */
     discard() {
       this.cancelEdit()
-      this.kept = {}
       this.editing = false
     },
+    /** uni 的 input 事件有节流：最后几个字可能还只在框里 */
+    readBox() {
+      const box = this.$el.querySelector('.profile-field-input input, input.profile-field-input, textarea.profile-field-input')
+      if (box) this.draft = box.value
+    },
+    sayUnsaved() {
+      uni.showToast({ title: t('projects.saveFailed'), icon: 'none' })
+    },
     /** 停在一格上、写的还没存出去（别人改过了、没存成还回来的、选择框不靠失焦保存），又去干别的：先留着 */
-    keepDraft() {
-      if (this.editingKey && this.draft.trim() !== this.opened.trim()) this.kept[this.editingKey] = { value: this.draft, conflict: this.conflict }
+    stash(projectId = this.projectId) {
+      if (!this.editingKey) return false
+      this.readBox()
+      if (sameValue(this.draft, this.opened)) return false
+      keepDraft(projectId, this.editingKey, { value: this.draft, expected: this.base, changed: this.unread })
+      return true
     },
     startEdit(fieldKey, { open = false } = {}) {
       if (!this.canEdit || this.stale) return
-      this.keepDraft()
-      const f = this.fields.find((x) => x.fieldKey === fieldKey)
-      const kept = this.kept[fieldKey]
-      delete this.kept[fieldKey]
-      this.editingKey = fieldKey
-      this.draft = this.opened = (f && f.fieldValue) || ''
-      if (kept) this.draft = kept.value
-      this.showConflict(kept && kept.conflict !== null && kept.value !== this.opened ? this.opened : null) // 上一个字段的提示不带过来
+      this.stash()
       this.takeFocus = true
-      this.untouched = false
-      this.focusNextStep()
+      this.openField(fieldKey)
       this.takeMatterSelect(open)
+    },
+    /**
+     * 打开一格。上次没存成的字还给他：没动过就离开不算保存；期间那一项已经变了，就按「被别人改过」处理。
+     */
+    openField(fieldKey) {
+      const f = this.fields.find((x) => x.fieldKey === fieldKey)
+      const stored = storedValue(f)
+      let kept = takeDraft(this.projectId, fieldKey)
+      if (kept && sameValue(kept.value, stored)) kept = null // 其实已经是这个了
+      this.editingKey = fieldKey
+      this.opened = (f && f.fieldValue) || ''
+      this.expected = stored
+      this.base = kept ? kept.expected : stored
+      this.unread = !!(kept && kept.changed)
+      this.draft = kept ? kept.value : this.opened
+      this.untouched = !!kept
+      this.conflict = kept && (kept.changed || !sameValue(kept.expected, stored)) ? (this.unread ? '' : this.displayValue(f)) : null
+      this.conflictAt = Date.now()
+      if (this.takeFocus) this.focusNextStep()
     },
     /**
      * 事项类型：点那一行就直接展开选项；进编辑时自动停在它上面、或保存失败还回来时只聚焦。
@@ -315,10 +356,6 @@ export default {
       this.draft = ''
       this.conflict = null
     },
-    showConflict(latest) {
-      this.conflict = latest
-      this.conflictAt = Date.now()
-    },
     /** 离开输入框等于保存；正提示着「别人改过了」时不算，要他自己按回车决定 */
     onFieldBlur(event) {
       if (!this.editingKey || this.conflict !== null) return
@@ -337,36 +374,23 @@ export default {
       // 只是打开看一眼又关上（或连按两下空格），不能把它变成「用户填写」
       const beforeValue = this.opened
       this.cancelEdit()
-      if (value.trim() === beforeValue.trim()) return
-      this.$emit('save', { fieldKey: fieldKey, value: value, opened: beforeValue })
+      if (sameValue(value, beforeValue)) return
+      this.$emit('save', { fieldKey: fieldKey, value: value, expected: this.expected })
     },
     // AwdSelect 直接抛下标
     onPickMatterType(idx) {
       this.draft = this.matterTypes[Number(idx)] || ''
       this.commitEdit()
     },
-    // commitEdit 是乐观退出：emit('save') 后立刻清空编辑态，界面退回显示旧值。
-    // 真实请求可能失败（网络抖动、权限刚好被收回等），届时 fields 不会更新成新值，
-    // 而 draft 已经清空——律师刚敲的可能是带日期的完整句子，丢了只能凭记忆重打，
-    // 且不会发觉自己丢了什么。父级容器必须在保存失败的 catch 里调用它，否则用户输入会丢。
-    // 正在编辑别的（或同一格里更新的内容）就先留着（再打开那一格时给他），返回 false，由父级说一声没存成。
-    // opened 是打开编辑时的原值：改回原样就等于没改，不存；conflict 是别人刚改成的内容。
-    restoreEdit(fieldKey, value, { opened = '', conflict = null } = {}) {
-      if (!this.canEdit) return true // 保存失败正是因为没权限了：不再打开编辑态
-      if (this.editingKey) {
-        this.kept[fieldKey] = { value, conflict }
-        return false
-      }
+    // commitEdit 是乐观退出：emit('save') 后立刻清空编辑态，界面退回显示旧值。没存成时父级先 keepDraft 留下他写的字，
+    // 再叫它放回输入框。他正在写别的、已经不能改了，就返回 false：字先留着，下次打开那一格还给他，由父级说一声。
+    restoreEdit(fieldKey) {
+      if (!this.canEdit || this.editingKey) return false
       // 存的时候他已经去别处打字了：不抢焦点，否则他接着按回车就等于「用我的替换」
       const at = document.activeElement
       this.takeFocus = !at || at === document.body || this.$el.contains(at)
-      this.untouched = !this.takeFocus
       this.editing = true
-      this.editingKey = fieldKey
-      this.draft = value
-      this.opened = opened
-      this.showConflict(conflict)
-      if (this.takeFocus) this.focusNextStep()
+      this.openField(fieldKey)
       this.takeMatterSelect(false)
       return true
     },

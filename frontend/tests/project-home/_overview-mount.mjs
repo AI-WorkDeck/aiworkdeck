@@ -57,7 +57,7 @@ function evaluate(code, load, dir) {
 }
 
 /** api：services/api.js 的假实现，没给的调用会抛错（用来证明「没有请求」）。 */
-export function loadApp({ api = {}, host = {}, desktop = false, real = [], blank = [] } = {}) {
+export function loadApp({ api = {}, host = {}, desktop = false, real = [], blank = [], fake = {} } = {}) {
   const calls = []
   const sessionListeners = new Set()
   const toasts = []
@@ -77,7 +77,7 @@ export function loadApp({ api = {}, host = {}, desktop = false, real = [], blank
     [resolve(SRC, 'utils/auth.js')]: { getCurrentUser: () => globalThis.uni.getStorageSync('checkba_user'), getSessionId: () => globalThis.uni.getStorageSync('checkba_session_id'), onSessionChanged: (fn) => { sessionListeners.add(fn); return () => sessionListeners.delete(fn) } },
     [resolve(SRC, 'utils/errorToast.js')]: { errorText: (_, fallback) => fallback },
     [resolve(SRC, 'utils/projectHomeFormat.js')]: {
-      formatActivityTime: (v) => String(v || ''), formatProfileDate: (v) => v, profileFieldHint: () => '', versionTitle: (v) => v.note || v.message || '',
+      canEditProfile: (role) => ['OWNER', 'ADMIN', 'PARTICIPANT'].includes(role), formatActivityTime: (v) => String(v || ''), formatProfileDate: (v) => v, profileFieldHint: () => '', versionTitle: (v) => v.note || v.message || '',
       runStatusLabel: () => '', runStatusDotClass: () => '', summarizeTemplateProfile: (p) => p, templateProfileLine: (p) => (p ? '已学习模板' : ''),
     },
     [resolve(SRC, 'components/AwdInlineError.vue')]: { default: { name: 'AwdInlineError', props: ['error', 'messageText'], emits: ['action'], template: '<div class="awd-inline-error" tabindex="-1" @click="$emit(\'action\', \'retry\')">{{ messageText }}<i tabindex="0"></i></div>' } },
@@ -85,6 +85,7 @@ export function loadApp({ api = {}, host = {}, desktop = false, real = [], blank
   }
   // blank：与这次要看的无关、又带着一串依赖的子组件，画成空的
   for (const rel of blank) stubs[resolve(SRC, rel)] = { default: { template: '<div></div>' } }
+  for (const [rel, mod] of Object.entries(fake)) stubs[resolve(SRC, rel)] = mod
   // real：这几个公共组件用真的（uni 在 H5 上把 @tap 编译成 click）
   for (const rel of real) delete stubs[resolve(SRC, rel)]
   const cache = new Map()

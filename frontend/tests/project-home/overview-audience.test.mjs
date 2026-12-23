@@ -634,49 +634,30 @@ test('另一个页签重新登录同一账号：项目主人的主列立刻重�
   ctx.mock.timers.reset()
 })
 
-test('保存前的身份重查：本机与项目主人不发请求；其余等名单有结论，名单挂住最多等 15 秒', async (ctx) => {
-  ctx.mock.timers.enable({ apis: ['setTimeout'] })
+test('写的时候被后端拒绝（真宿主 + 真主列）：重新认一次我是谁。名单也被拒——换成客户首屏；仍是律师就留在原样，点之前的样子还在', async () => {
   const user = { id: 7, role: 'USER' }
-  let reads = 0
-  const run = async (data, reply, env = {}) => {
-    const w = await workbench({ currentUser: user, projectInfoLoaded: true, permissionUserLoaded: true, ...data }, { storage: { checkba_user: user }, ...env })
-    w.vm.$.ctx.loadProjectMembers = () => memberLoader(() => { reads++; return reply() }).call(w.vm)
-    let done = false
-    w.vm.recheckOverviewAccess().then(() => { done = true })
-    await settle()
-    return { w, done: () => done }
-  }
-  assert.ok((await run({ project: { id: 3, userId: 7 } })).done()); unmount()
-  assert.equal(reads, 0)
-  assert.ok((await run({}, async () => ({ data: [{ userId: 7, role: 'CLIENT' }] }))).done()); unmount()
-  assert.ok((await run({}, async () => { throw Object.assign(new Error('no'), { code: 1 }) })).done()); unmount()
-  const hung = await run({}, () => new Promise(() => {}))
-  assert.equal(hung.done(), false)
-  ctx.mock.timers.tick(15000); await settle()
-  assert.ok(hung.done())
-  assert.equal(reads, 3)
-  ctx.mock.timers.reset()
-  assert.match(PAGE, /<ProjectHomePane[\s\S]{0,500}:recheck-access="recheckOverviewAccess"/)
-  assert.match(PAGE, /<ProjectNextPane[\s\S]{0,700}:recheck-access="recheckOverviewAccess"/)
-  assert.equal(readFileSync(new URL('../../src/pages/project-home/project-home.vue', import.meta.url), 'utf8').split(':recheck-access="loadAccess"').length - 1, 2)
-})
-
-test('整条路径（真宿主 + 真主列）：非主人的律师点「标为完成」时名单被拒——主列换成客户首屏，一个写请求都没有；仍是律师就照常完成', async () => {
-  const user = { id: 7, role: 'USER' }
-  for (const [role, reply] of [['client', async () => { throw Object.assign(new Error('no'), { code: 1 }) }], ['lawyer', async () => ({ data: [{ userId: 7, role: 'PARTICIPANT' }] })]]) {
-    const written = []
-    const write = (name) => async (...a) => { written.push(name); return { data: name === 'save' ? { fieldKey: 'nextStep', fieldValue: null } : { id: 9, projectId: 3, title: 'x', status: 'DONE', ...a[1] } } }
+  for (const role of ['client', 'lawyer']) {
+    let reads = 0
     const w = await workbench({ currentUser: user, ...OTHERS, localProjectMembers: [{ userId: 7, role: 'PARTICIPANT' }], localProjectMembersLoaded: true, canWriteProject: true }, {
-      storage: RECORD(), tasks: [], nextStep: '跟法官通个气', api: { saveProjectProfileField: write('save'), createTask: write('create'), updateTask: write('update'), deleteTask: write('delete') } })
-    w.vm.$.ctx.loadProjectMembers = () => { w.vm.canWriteProject = false; return memberLoader(async () => { const r = await reply(); w.vm.canWriteProject = true; return r }).call(w.vm) }
+      storage: RECORD(), tasks: [], nextStep: '跟法官通个气', api: { completeProjectNextStep: async () => { throw Object.assign(new Error('无权修改该项目'), { code: 1, reason: 'FORBIDDEN' }) } } })
+    w.vm.$.ctx.loadProjectMembers = () => {
+      reads++; w.vm.canWriteProject = false
+      return memberLoader(async () => {
+        if (role === 'client') throw Object.assign(new Error('no'), { code: 1 })
+        w.vm.canWriteProject = true
+        return { data: [{ userId: 7, role: 'PARTICIPANT' }] }
+      }).call(w.vm)
+    }
     w.el.querySelector('.next-complete').click()
     await settle(); await settle()
-    if (role === 'client') {
-      assert.deepEqual(written, [])
-      assert.equal(w.text(), '选择文件开始工作')
-    } else assert.ok(written.includes('save'))
+    assert.equal(reads, 1)
+    assert.deepEqual(w.app.toasts, ['保存失败'])
+    if (role === 'client') assert.equal(w.text(), '选择文件开始工作')
+    else assert.equal(w.el.querySelector('.next-hero-title').textContent.trim(), '跟法官通个气')
     unmount()
   }
+  for (const tag of ['ProjectHomePane', 'ProjectNextPane']) assert.match(PAGE, new RegExp(`<${tag}[\\s\\S]{0,1300}@access-refused="onOverviewAccessRefused"`))
+  assert.equal(readFileSync(new URL('../../src/pages/project-home/project-home.vue', import.meta.url), 'utf8').split('@access-refused="recheck"').length - 1, 2)
 })
 
 // ---- 只凭记录先画、主角是任务、又有手填的下一步：给它留位 ----

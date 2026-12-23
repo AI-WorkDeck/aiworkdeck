@@ -3,7 +3,7 @@
 // 误触矩阵：完成、撤销、不写数据的入口，与三条正常操作。做法见 _slip-matrix.mjs（dev-board#2641）
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { dateKey, world, person, SLIPS, first, TASKS, LATER, FILLED, done, same, either, table, untouched, EIGHT, LEFT } from './_slip-matrix.mjs'
+import { dateKey, world, person, NETS, COLLEAGUE, SLIPS, first, TASKS, LATER, FILLED, done, same, either, table, untouched, EIGHT, LEFT } from './_slip-matrix.mjs'
 
 // ---- 完成 ----
 table('主角「标为完成」（任务）', {
@@ -16,25 +16,30 @@ table('行内勾选（任务）', {
   act: (me, slip) => first(me, slip, () => me.next.$('[data-row-key="task-2"] .next-check')),
   ok: ({ db, net }) => either(net, done(db), [2], [], '完成的任务'),
 })
-/** 手填的下一步：要么整件办成（清空，记不记任务看 record），要么整件没办（原文还在、没有多出来的任务） */
-const nextDone = (record, text = '手填') => ({ db, net }) => {
+/**
+ * 手填的下一步：要么整件办成（清空、正好记一条已完成的），要么整件没办（原文还在、没有多出来的任务）。
+ * 旧服务器上只清空、不记；同事先改了就一个字都不动。
+ */
+const nextDone = ({ db, net, me }) => {
   const extra = db.tasks.filter((t) => t.source === 'next_step')
-  const finished = db.fields.nextStep === '' && (record ? extra.length === 1 && extra[0].status === 'DONE' && extra[0].title === text : extra.length === 0)
-  const untouched = db.fields.nextStep === text && extra.length === 0
-  const others = db.tasks.filter((t) => t.source !== 'next_step' && t.status === 'DONE').length
-  if (others) return '连带完成了别的任务'
-  return finished || (!/^\d+$/.test(net) && untouched) ? '' : JSON.stringify([db.fields.nextStep, extra])
+  const state = JSON.stringify([db.fields.nextStep, extra.map((t) => [t.title, t.status])])
+  if (db.tasks.some((t) => t.source !== 'next_step' && t.status === 'DONE')) return '连带完成了别的任务'
+  const finished = '["",[["手填","DONE"]]]', untouched = '["手填",[]]'
+  const want = { changed: [JSON.stringify([COLLEAGUE, []])], old404: ['["",[]]'], old405: ['["",[]]'], fail: [untouched, finished], 4010: [untouched, finished], forbidden: [untouched] }[net] || [finished]
+  if (!want.includes(state)) return state
+  if (new Set(db.sent.filter((x) => x[0] === 'complete').map((x) => x[1])).size > 1) return '换了编号重发'
+  return state === untouched && !me.app.toasts.length ? '没办成也没说' : ''
 }
-for (const [label, hasClientMembers] of [['记成任务', false], ['只清空', null]]) {
-  table(`主角「标为完成」（手填，${label}）`, {
-    seed: () => ({ tasks: LATER(), fields: { ...FILLED, nextStep: '手填' } }), props: { hasClientMembers },
-    act: (me, slip) => first(me, slip, () => me.next.$('.next-complete')),
-    ok: nextDone(hasClientMembers === false),
+const SOME = ['0', '2000', 'fail', 'lost1', 'old404', 'changed', 'forbidden']
+for (const host of ['workbench', 'homePage']) {
+  const nets = host === 'workbench' ? NETS : SOME
+  table(`主角「标为完成」（手填，${host}）`, {
+    seed: () => ({ tasks: LATER(), fields: { ...FILLED, nextStep: '手填' } }), props: { host }, nets,
+    act: (me, slip) => first(me, slip, () => me.next.$('.next-complete')), ok: nextDone,
   })
-  table(`行内勾选（手填，${label}）`, {
-    seed: () => ({ tasks: TASKS(), fields: { ...FILLED, nextStep: '手填' } }), props: { hasClientMembers },
-    act: (me, slip) => first(me, slip, () => me.next.$('[data-row-key="next"] .next-check')),
-    ok: nextDone(hasClientMembers === false),
+  table(`行内勾选（手填，${host}）`, {
+    seed: () => ({ tasks: TASKS(), fields: { ...FILLED, nextStep: '手填' } }), props: { host }, nets,
+    act: (me, slip) => first(me, slip, () => me.next.$('[data-row-key="next"] .next-check')), ok: nextDone,
   })
 }
 
@@ -45,14 +50,26 @@ table('撤销（任务）', {
   act: (me, slip) => first(me, slip, () => me.next.$('.next-undo-btn')),
   ok: ({ db, net }) => either(net, done(db), [], [1], '完成的任务'),
 })
-for (const [label, hasClientMembers] of [['记成任务', false], ['只清空', null]]) {
-  table(`撤销（手填，${label}）`, {
-    seed: () => ({ tasks: LATER(), fields: { ...FILLED, nextStep: '手填' } }), props: { hasClientMembers },
+const undone = ({ db, net, me }) => {
+  const state = JSON.stringify([db.fields.nextStep, db.tasks.filter((t) => t.source === 'next_step').length, db.tasks.filter((t) => t.source !== 'next_step' && t.status === 'DONE').length])
+  const back = '["手填",0,0]', stays = '["",1,0]'
+  // 在新服务器上完成、撤销时换成了旧的：原文照样写回，那条任务它删不掉
+  const want = { changed: [JSON.stringify([COLLEAGUE, 1, 0])], old404: ['["手填",1,0]'], old405: ['["手填",1,0]'], fail: [back, stays], 4010: [back, stays], forbidden: [stays] }[net] || [back]
+  return !want.includes(state) ? state : state === stays && !me.app.toasts.length ? '没撤成也没说' : ''
+}
+for (const host of ['workbench', 'homePage']) {
+  table(`撤销（手填，${host}）`, {
+    seed: () => ({ tasks: LATER(), fields: { ...FILLED, nextStep: '手填' } }), props: { host }, nets: host === 'workbench' ? NETS : SOME,
     setup: async (me) => { await me.click(me.next.$('.next-complete')); await me.pass(1500) },
-    act: (me, slip) => first(me, slip, () => me.next.$('.next-undo-btn')),
-    ok: ({ db }) => same([db.fields.nextStep, db.tasks.filter((t) => t.source === 'next_step').length, done(db).length], ['手填', 0, 0], '撤销后'),
+    act: (me, slip) => first(me, slip, () => me.next.$('.next-undo-btn')), ok: undone,
   })
 }
+table('旧服务器上完成之后撤销', {
+  seed: () => ({ tasks: LATER(), fields: { ...FILLED, nextStep: '手填' } }), nets: ['old404', 'old405'],
+  setup: async (me) => { me.setNet('old404'); await me.click(me.next.$('.next-complete')); await me.pass(1500) },
+  act: (me, slip) => first(me, slip, () => me.next.$('.next-undo-btn')),
+  ok: ({ db }) => same([db.fields.nextStep, db.tasks.length], ['手填', LATER().length], '撤销后'),
+})
 
 // ---- 不写数据的入口：无论怎么误触都不许写 ----
 for (const [name, seed, target, setup] of [

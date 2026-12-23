@@ -6,7 +6,6 @@ import { importDroppedFiles, chooseAndImportFiles } from '@/utils/projectImport.
 import { DIGEST_MS } from '@/utils/taskReminders.js'
 import { loadProjectTasks } from '@/utils/taskStore.js'
 import { SLOW_MS, adoptProjectFiles, clearProjectTreeSource, expireOverviewPart, loadOverviewPart, overviewPart, setProjectTreeSource } from '@/utils/projectOverviewStore.js'
-import { clientMembership } from '@/components/project-home/overviewNext.js'
 import { errorText } from '@/utils/errorToast.js'
 import { getCurrentUser, getSessionId, onSessionChanged } from '@/utils/auth.js'
 import { isDesktopHost } from '@/services/host.js'
@@ -27,8 +26,6 @@ export function projectOverviewPaneData() {
     overviewReady: false,
     projectInfoFailed: false,
     projectMembersFailed: false,
-    // 案件库的参与人名单已成功并入 projectMembers
-    cloudMembersMerged: false,
     // 上次在这份案卷里确认过的身份（overviewAudience.js），onLoad 同步读出
     overviewRemembered: null,
     // 当日事项摘要（全部项目），在底部状态栏显示几秒
@@ -147,15 +144,6 @@ export const projectOverviewPaneComputed = {
     if (!(this.overviewConfirmed || this.overviewClientRole) || id == null || id === '') return ''
     return [this.projectId, id, this.overviewIsClient ? 'client' : this.canWriteProject ? 'edit' : 'read', this.overviewRole].join('|')
   },
-  overviewHasClients() {
-    return clientMembership({
-      localLoaded: this.localProjectMembersLoaded && String(this.localProjectMembersProjectId) === String(this.projectId),
-      // 协作状态还没读到时不知道进没进案件库
-      linked: this.collabCloud ? !!this.collabCloud.linked : null,
-      cloudMerged: this.cloudMembersMerged,
-      clientCount: this.projectClientCount,
-    })
-  },
   /**
    * 右侧面板此刻正列着「近期对话」：面板开着、停在 AI、是一段还没说过话的新对话（会话 id 在发出
    * 第一句时才有），且有对话可列（清单还在取时先当作会列出来，免得主列闪一下又收走）。
@@ -205,7 +193,7 @@ export const projectOverviewPaneMethods = {
     clearTimeout(this._overviewLateTimer)
     this._overviewLateTimer = setTimeout(() => {
       if (!this.overviewConfirmed) this.overviewIdentityLate = true
-      this.releaseIdentityWaiters()
+      this.flushOverviewRefresh()
     }, SLOW_MS)
   },
   /** 成员名单这次有了结论（读到、或读失败） */
@@ -215,25 +203,13 @@ export const projectOverviewPaneMethods = {
       clearTimeout(this._overviewLateTimer)
       this.overviewIdentityLate = false
     }
-    this.releaseIdentityWaiters()
-  },
-  /** 有结论了，或等够了：在等身份的都放行 */
-  releaseIdentityWaiters() {
-    for (const done of (this._identityWaiters || []).splice(0)) done()
     this.flushOverviewRefresh()
   },
-  /**
-   * 动「下一步」之前再确认一次：返回我现在能不能改这份案卷。
-   * 结论直接返回，不只靠属性传下去：变成客户的那一刻主列就卸载了，收不到新属性
-   */
-  recheckOverviewAccess() {
-    const verdict = () => this.overviewAudience === 'lawyer' && this.overviewCanEdit
-    if (this.overviewCertainLawyer) return Promise.resolve(verdict())
-    return new Promise((done) => {
-      this._identityWaiters = [...(this._identityWaiters || []), done]
-      this.armIdentityDeadline()
-      this.loadProjectMembers()
-    }).then(verdict)
+  /** 写的时候后端说我不能改这份案卷：重新认一次我是谁，有了结论再取新的 */
+  onOverviewAccessRefused() {
+    if (this._collabDisposed) return
+    this._overviewRefreshDue = true
+    this.loadProjectMembers()
   },
   /** 回到前台时当前用户仍没读到就再读一次（窗口聚焦与可见性变化会先后各来一次，在途的不重发） */
   async retryCurrentUser() {
@@ -288,7 +264,7 @@ export const projectOverviewPaneMethods = {
   async onOverviewSessionChanged(event) {
     if (!this.hasNamedProject || this._collabDisposed) return
     this.currentUser = getCurrentUser() || {}
-    Object.assign(this, { permissionUserLoaded: false, permissionUserSettled: false, localProjectMembers: [], localProjectMembersLoaded: false, projectMembers: [], cloudMembersMerged: false })
+    Object.assign(this, { permissionUserLoaded: false, permissionUserSettled: false, localProjectMembers: [], localProjectMembersLoaded: false, projectMembers: [] })
     this.recallOverviewAccess()
     this.closeTaskDialog()
     // 本页签自己退出登录：页面马上离开。再发请求只会多收一次「登录已过期」

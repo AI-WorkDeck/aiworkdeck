@@ -4,7 +4,10 @@
 // 每个组合只看一件事：最后存下来的数据，等于第一下有意操作表达的那一个变化。
 import { after, afterEach, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cleanup, loadApp, mount, Vue } from './_overview-mount.mjs'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { profileServer } from './_profile-server.mjs'
+import { cleanup, loadApp, t, Vue } from './_overview-mount.mjs'
 
 /** 让已经到点的事都办完。比夹具里的 settle 轻：这里要跑几千遍 */
 export const settle = async () => { for (let i = 0; i < 4; i++) { await new Promise((r) => setImmediate(r)); await Vue.nextTick() } }
@@ -12,66 +15,165 @@ export const settle = async () => { for (let i = 0; i < 4; i++) { await new Prom
 afterEach(cleanup)
 let combos = 0
 export const count = () => { combos++ }
-after(() => console.log(`误触矩阵：共 ${combos} 个组合`))
+after(() => combos && console.log(`误触矩阵：共 ${combos} 个组合`))
 
 export const DAY = 86400000
 export const dateKey = (n) => { const d = new Date(Date.now() + n * DAY); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
-export const FIELDS = ['client', 'matterType', 'openedAt', 'nextStep', 'counterparty']
 
 /**
  * 网络。读一律 20 毫秒；写按 net：
  *   0 / 300 / 2000  正常，等这么久
  *   fail            第一次写没到服务端，之后正常
+ *   4010            第一次写时登录过期
  *   lostN           第 N 次写已经落库、回包丢了，其余正常
+ *   late1           第一次写已经落库、20 秒后才回来（15 秒按失败算）
+ *   old404 / old405 旧服务器：没有完成 / 撤销的接口，也不比对原值
+ *   changed         第一次写到之前，同事改了下一步与客户
+ *   forbidden       他已经被改成客户：写一律拒绝，成员名单也不给
  */
-export const NETS = ['0', '300', '2000', 'fail', 'lost1', 'lost2', 'lost3']
+export const NETS = ['0', '300', '2000', 'fail', '4010', 'lost1', 'lost2', 'lost3', 'late1', 'old404', 'old405', 'changed', 'forbidden']
+export const OK_NETS = ['0', '300', '2000', 'old404', 'old405']
+export const COLLEAGUE = '同事写的'
+/** 身份名单：ok 正常 | fail 断网 | hang 不回来 | refuse 后端不给（他是客户了） */
 export function world({ tasks = [], fields = {}, net = '0', source = {} }) {
-  const db = { tasks: tasks.map((t) => ({ status: 'OPEN', projectId: 3, ...t })), fields: { ...fields }, source: { openedAt: 'default', ...source }, nextId: 900, writes: [], profileFails: false, net }
+  const db = { tasks: tasks.map((t) => ({ status: 'OPEN', projectId: 3, ...t })), fields: { ...fields }, source: { openedAt: 'default', ...source }, nextId: 900, writes: [], sent: [], reads: 0, profileFails: false, members: 'ok' }
+  const server = profileServer(db)
+  const w = { db, setNet(value) { db.net = value; db.old = value.startsWith('old') ? Number(value.slice(3)) : 0; db.denied = value === 'forbidden'; if (db.denied) db.members = 'refuse'; db.writes.length = 0; db.sent.length = 0 } }
+  w.setNet(net)
   const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   const write = async (name, apply) => {
+    const { net } = db
     const n = db.writes.push(name)
-    await wait(/^\d+$/.test(db.net) ? Number(db.net) : 100)
-    if (db.net === 'fail' && n === 1) throw new Error('network')
+    await wait(/^(0|300|2000)$/.test(net) ? Number(net) : 100)
+    if (n === 1 && net === 'fail') throw new Error('network')
+    if (n === 1 && net === '4010') throw Object.assign(new Error('请先登录'), { code: 4010 })
+    if (n === 1 && net === 'changed') for (const k of ['nextStep', 'client']) { db.fields[k] = COLLEAGUE; db.source[k] = 'user' }
     const reply = apply()
-    if (db.net === 'lost' + n) throw new Error('timeout')
+    if (net === 'lost' + n) throw new Error('timeout')
+    if (net === 'late1' && n === 1) await wait(20000)
     return reply
   }
-  const read = async (get) => { await wait(20); return get() }
+  const read = async (get) => { db.reads++; await wait(20); return get() }
   const missing = () => { throw Object.assign(new Error('任务不存在'), { code: 1 }) }
-  const api = {
-    getProjectProfile: () => read(() => { if (db.profileFails) throw new Error('network'); return { data: { fields: FIELDS.map((k) => ({ fieldKey: k, label: k, fieldValue: db.fields[k] || null, source: db.source[k] || 'user' })) } } }),
+  const allowed = () => { if (db.denied) throw Object.assign(new Error('无权修改该项目'), { code: 1, reason: 'FORBIDDEN' }) }
+  const members = (reply) => read(() => {
+    if (db.members === 'fail') throw new Error('network')
+    if (db.members === 'refuse') throw Object.assign(new Error('无权访问该项目'), { code: 1 })
+    return db.members === 'hang' ? new Promise(() => {}) : reply()
+  })
+  w.api = {
+    getProjectProfile: () => read(() => { if (db.profileFails) throw new Error('network'); return { data: { fields: server.fields() } } }),
     getProjectTasks: (pid) => read(() => ({ data: { tasks: db.tasks.filter((t) => t.projectId === pid).map((t) => ({ ...t })) } })),
     getProjectFiles: () => read(() => [{ id: 1, name: 'a.docx', fileType: 'docx', parentId: null, isFolder: false, updatedAt: '2026-12-11T10:00:00' }]),
     getProjectConversations: () => read(() => ({ data: { conversations: [] } })),
     getProjectOverviewStats: () => read(() => ({ data: {} })),
     getVersionTimeline: () => read(() => ({ data: { versions: [] } })),
-    saveProjectProfileField: (pid, k, v) => write('save:' + k, () => { const value = String(v || '').trim(); db.fields[k] = value; db.source[k] = 'user'; return { data: { fieldKey: k, fieldValue: value || null, source: 'user' } } }),
-    createTask: (body) => write('create', () => { const { origin, ...rest } = body; const t = { id: db.nextId++, status: 'OPEN', source: origin || 'user', ...rest }; db.tasks.push(t); return { data: { ...t } } }),
-    updateTask: (id, patch) => write('update:' + (patch.status || ''), () => { const t = db.tasks.find((x) => x.id === id) || missing(); Object.assign(t, patch); return { data: { ...t } } }),
-    deleteTask: (id) => write('delete', () => { if (!db.tasks.some((t) => t.id === id)) missing(); db.tasks = db.tasks.filter((t) => t.id !== id); return {} }),
+    getProjectMembers: () => members(() => ({ code: 0, data: [{ userId: 7, role: 'PARTICIPANT' }] })),
+    getMyProjects: () => members(() => [{ id: 3, name: '案卷', myRole: 'PARTICIPANT' }]),
+    saveProjectProfileField: (pid, k, v, expected) => { db.sent.push([k, v, expected]); return write('save:' + k, () => server.put(k, v, expected)) },
+    completeProjectNextStep: (pid, body) => { db.sent.push(['complete', body.taskUid]); return write('complete', () => server.complete(body)) },
+    restoreProjectNextStep: (pid, body) => write('restore', () => server.restore(body)),
+    updateTask: (id, patch) => write('update:' + (patch.status || ''), () => { allowed(); const t = db.tasks.find((x) => x.id === id) || missing(); Object.assign(t, patch); return { data: { ...t } } }),
   }
-  return { db, api }
+  return w
 }
 
+// ---- 两个真宿主 ----
+const require = createRequire(import.meta.url)
+const { parse } = require('@vue/compiler-sfc')
+const PAGE = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
+const page = parse(PAGE).descriptor.template.content
+const between = (from, to) => page.slice(page.indexOf(from), page.indexOf(to, page.indexOf(from)))
+const CENTER = between('<view v-if="overviewCenter" class="project-next-host">', '<!-- 初始空状态')
+const LEFT_PANE = (between('<ProjectHomePane', '/>') + '/>').replace(/v-else-if="[^"]*"/, 'v-if="overviewHomeOpen"')
+const bodyOf = (from) => { const i = PAGE.indexOf(from); return PAGE.slice(i, PAGE.indexOf('\n    },', i) + 7) }
+const canWriteProject = new Function(`return ({${bodyOf('    canWriteProject() {')}}).canWriteProject`)()
+const membersMethod = (api) => new Function('getProjectMembers', 'getCloudMembers', 'mergeMembers', 'console', `return ({${bodyOf('    async loadProjectMembers() {')}}).loadProjectMembers`)(
+  api.getProjectMembers, async () => ({ data: {} }), (a) => a, { error() {}, warn() {} })
+const LAWYER = { id: 7, role: 'USER' }
+
+/** 工作台：中栏与左栏那两段真模板 + projectOverviewPane.js + 页面里真的 loadProjectMembers / canWriteProject。他不是项目主人，身份要靠名单 */
+function workbench(app, w, on) {
+  const mod = app.load('pages/project-overview/projectOverviewPane.js')
+  const el = document.createElement('div'); document.body.append(el)
+  const instance = Vue.createApp({
+    components: { ProjectNextPane: app.load('components/project-home/ProjectNextPane.vue').default, ProjectHomePane: app.load('components/project-home/ProjectHomePane.vue').default },
+    template: `<div>${LEFT_PANE}${CENTER}</div>`,
+    data: () => ({
+      ...mod.projectOverviewPaneData(), projectId: 3, project: { id: 3, userId: 1 }, hasNamedProject: true, projectInfoLoaded: true, splitMode: false, leftFiles: [], isChatMode: false, chatCanvasVisible: false,
+      leftPaneKey: 'home', sidebarCollapsed: false, isClientView: false, currentUser: LAWYER, permissionUserLoaded: true, permissionUserSettled: true, localMode: false, tabsRestored: true,
+      localProjectMembers: [{ userId: 7, role: 'PARTICIPANT' }], localProjectMembersLoaded: true, localProjectMembersProjectId: 3, projectMembers: [], projectClientCount: 0,
+      collabLinked: false, collabCloud: null, collabMemberBlocked: false, showAiPanel: false, rightPaneKey: 'ai', currentConversationId: null, chatHistoryList: [], loadingHistory: false, taskDialog: { visible: false },
+    }),
+    computed: { ...mod.projectOverviewPaneComputed, canWriteProject },
+    methods: { ...mod.projectOverviewPaneMethods, loadProjectMembers: membersMethod(w.api), openTaskDialog() { this.taskDialog = { visible: true } }, toggleLeftPane() {}, onTaskOpenFile() {}, openConversationInPanel() {} },
+    watch: { overviewAccessToRemember(s) { this.rememberOverviewAccess(s) } },
+    created() { this.recallOverviewAccess() },
+    mounted() { this.registerOverviewTree() },
+    beforeUnmount() { this._collabDisposed = true; this.unregisterOverviewTree() },
+  })
+  const vm = start(instance, el)
+  Vue.watch(() => vm.taskDialog.visible, on.dialog, { flush: 'sync' })
+  return {
+    vm, el, home: () => vm.$refs.projectHome, next: () => vm.$refs.projectNext,
+    closeDialog: () => { vm.taskDialog = { visible: false } },
+    closeLeft: () => { vm.leftPaneKey = 'files' }, openLeft: () => { vm.leftPaneKey = 'home' },
+    foreground: () => { vm.loadProjectMembers(); vm.refreshProjectOverview() },
+    unmount: () => { instance.unmount(); el.remove() },
+  }
+}
+
+/** 直链页：整个 project-home.vue，只把公共弹窗画成空的 */
+function homePage(app, w, on) {
+  const el = document.createElement('div'); document.body.append(el)
+  const component = app.load('pages/project-home/project-home.vue').default
+  const instance = Vue.createApp(component)
+  const vm = start(instance, el)
+  component.onLoad.call(vm, { id: '3' })
+  component.onShow.call(vm)
+  Vue.watch(() => vm.dialog.visible, on.dialog, { flush: 'sync' })
+  return {
+    vm, el, home: () => vm.$refs.pane, next: () => vm.$refs.next,
+    closeDialog: () => { vm.dialog = { visible: false, task: null } },
+    foreground: () => component.onShow.call(vm),
+    unmount: () => { instance.unmount(); el.remove() },
+  }
+}
+function start(instance, el) {
+  instance.config.globalProperties.$t = t
+  instance.config.globalProperties.$i18n = { locale: 'zh-CN' }
+  instance.config.globalProperties.$te = (key) => t(key) !== key
+  instance.config.compilerOptions.isCustomElement = (tag) => ['view', 'text'].includes(tag)
+  instance.config.warnHandler = (msg) => { if (/Failed to resolve|not defined|Invalid prop/.test(msg)) throw new Error(msg) }
+  return instance.mount(el)
+}
+const HOSTS = { workbench, homePage }
+
 /** 一个会按键、会点鼠标的人。时间只由他推着走。 */
-export async function person(ctx, w, props = {}) {
+export async function person(ctx, w, { host = 'workbench' } = {}) {
   ctx.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: new Date(2026, 11, 23, 10, 0, 0).getTime() })
-  const app = loadApp({ api: w.api, real: ['components/AwdSelect.vue', 'components/AwdInlineError.vue'] })
-  const who = { projectId: 3, userId: 1, canEdit: true, isClient: false, accessReady: true }
+  const storage = { checkba_user: LAWYER }
+  const app = loadApp({ api: w.api, real: ['components/AwdSelect.vue', 'components/AwdInlineError.vue'], blank: ['components/calendar/TaskDialog.vue', 'components/TabsPlusMenu.vue', 'components/AwdDatePicker.vue'], fake: { 'utils/recentProjects.js': { recordProjectVisit() {} } } })
+  Object.assign(globalThis.uni, { getStorageSync: (k) => storage[k] ?? '', setStorageSync: (k, v) => { storage[k] = v } })
   const dialogSaves = []
-  let next
-  const home = mount(app.load('components/project-home/ProjectHomePane.vue').default, { ...who })
   /** 宿主的任务弹窗：一开就聚焦标题框，标题框里的回车是保存整张表单 */
   const box = document.createElement('textarea')
   box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.defaultPrevented) dialogSaves.push(1) })
-  const dialog = {
-    open: () => { document.body.append(box); box.focus(); next.state.dialogOpen = true },
-    close: () => { box.remove(); next.state.dialogOpen = false },
-  }
-  next = mount(app.load('components/project-home/ProjectNextPane.vue').default, { ...who, hasClientMembers: false, ...props }, { 'open-task': () => dialog.open() })
+  const on = { dialog: (visible) => { if (visible) { document.body.append(box); box.focus() } else box.remove() } }
+  let at = HOSTS[host](app, w, on)
+  const side = (get) => ({ vm: get, $: (s) => { const pane = get(); return pane ? pane.$el.parentNode && find(pane.$el, s) : null }, $$: (s) => [...get().$el.querySelectorAll(s)] })
+  const find = (el, s) => (el.matches(s) ? el : el.querySelector(s))
+  const home = side(() => at.home()), next = side(() => at.next())
+  const dialog = { close: () => at.closeDialog() }
   const autofocused = new WeakSet()
   const me = {
-    app, home, next, dialog, dialogSaves, db: w.db,
+    app, home, next, dialog, dialogSaves, db: w.db, setNet: w.setNet,
+    get host() { return at },
+    header: () => home.vm()?.$refs.profileHeader,
+    writes: () => app.load('components/project-home/profileWrites.js'),
+    /** 离开页面；enter() 再进同一案卷（同一个应用，内存还在） */
+    leavePage() { at.unmount() },
+    enter() { at = HOSTS[host](app, w, on) },
     $: (s) => next.$(s) || home.$(s),
     async pass(ms, stride = 50) {
       for (let left = ms; left > 0;) {
@@ -85,7 +187,7 @@ export async function person(ctx, w, props = {}) {
       const input = home.$('input.profile-field-input')
       if (!input || autofocused.has(input)) return
       autofocused.add(input)
-      if (home.vm().$refs.profileHeader.takeFocus) window.HTMLElement.prototype.focus.call(input)
+      if (me.header().takeFocus) window.HTMLElement.prototype.focus.call(input)
     },
     async down(key, repeat = false) {
       const at = document.activeElement
@@ -123,17 +225,17 @@ export async function person(ctx, w, props = {}) {
     field: (key) => home.$(`[data-field="${key}"]`),
     input: () => home.$('.profile-field-input'),
     async edit(key) {
-      if (!home.vm().$refs.profileHeader.editing) await me.click(home.$('.profile-edit-btn'))
+      if (!me.header().editing) await me.click(home.$('.profile-edit-btn'))
       await me.pass(1300)
       if (!me.field(key)) return
       await me.click(me.field(key)); await me.pass(1300)
     },
     /** 他写的字还看得见（框里、或再打开那一格时还给他） */
     holds: (key, value) => {
-      const header = home.vm().$refs.profileHeader
-      return !!header && ((header.editingKey === key && header.draft === value) || header.kept[key]?.value === value)
+      const header = me.header()
+      return !!(header && header.editingKey === key && header.draft === value) || me.writes().peekDraft(3, key)?.value === value
     },
-    end() { box.remove(); next.unmount(); home.unmount(); ctx.mock.timers.reset() },
+    end() { box.remove(); at.unmount(); ctx.mock.timers.reset() },
   }
   await me.pass(1500)
   return me
@@ -178,11 +280,11 @@ export async function matrix(ctx, { name, seed, props, setup = async () => {}, a
       let why = ''
       try {
         await setup(me)
-        w.db.net = net; w.db.writes.length = 0
+        w.setNet(net)
         const before = snapshot(w.db)
         await act(me, slip)
         await slip.run(me)
-        await me.pass(Number(net) === 2000 ? 9500 : 3500, 250)
+        await me.pass({ 2000: 9500, late1: 24000 }[net] || 3500, net === 'late1' ? 1000 : 250)
         why = ok({ db: w.db, me, before, net })
       } catch (e) { why = 'threw: ' + e.stack.split('\n').slice(0, 3).join(' ') }
       if (why) bad.push(`${name}｜网络 ${net}｜${slip.name}：${why}`)
@@ -193,11 +295,12 @@ export async function matrix(ctx, { name, seed, props, setup = async () => {}, a
 }
 export const same = (a, b, what) => (JSON.stringify(a) === JSON.stringify(b) ? '' : `${what} 应为 ${JSON.stringify(b)}，实为 ${JSON.stringify(a)}`)
 /** 失败时允许原样没动；其余必须正好变成 want */
-export const either = (net, got, want, untouched, what) => (net === 'fail' && JSON.stringify(got) === JSON.stringify(untouched) ? '' : same(got, want, what))
+export const either = (net, got, want, untouched, what) => (['fail', '4010', 'forbidden'].includes(net) && JSON.stringify(got) === JSON.stringify(untouched) ? '' : same(got, want, what))
 
 export const quiet = async (run) => { const { warn, error } = console; console.warn = console.error = () => {}; try { await run() } finally { Object.assign(console, { warn, error }) } }
 export const table = (name, spec) => test('误触矩阵：' + name, (ctx) => quiet(() => matrix(ctx, { name, ...spec })))
 
 export const untouched = ({ db, before, me }) => (snapshot(db) !== before ? '数据变了：' + db.writes.join() : db.writes.length ? '发了写请求：' + db.writes.join() : me.dialogSaves.length ? '弹窗存了一遍' : '')
 export const EIGHT = () => Array.from({ length: 8 }, (_, i) => ({ id: i + 1, title: 'T' + i, dueDate: dateKey(5 + i) }))
-export const LEFT_NETS = ['0', '300', '2000', 'fail', 'lost1']
+export const LEFT_NETS = ['0', '300', '2000', 'fail', '4010', 'lost1', 'late1', 'old404', 'changed', 'forbidden']
+export const blur = async () => { document.activeElement.blur(); await settle() }

@@ -1313,6 +1313,11 @@ rail 上**没有设置齿轮**：设置入口是下拉里的「设置」（`goTo
 ## 相关文件
 
 > **客户能看到什么（用户 2026-12-23 决定，dev-board#2644，服务端过滤）**：事项只有标题、状态、日期（`ProjectTaskService.forViewer` 的 `CLIENT_FIELDS`）；备注、负责人、关联文件只给律师。`source=next_step` 的事项（`POST /api/tasks` 带 `origin:"next_step"`）与档案的「下一步」（`ProjectProfileService.STAFF_ONLY_KEYS`）只给律师。项目的 AI 对话标题客户不可见。
+> **概览页的写接口（dev-board#2641）**：「有没有被别人改过、有没有权限」由服务端在写入的那一刻判断。业务上的成败都是 HTTP 200；HTTP 404 只表示对面是没有这个接口的旧服务器。
+> - `PUT /api/projects/{id}/profile/{fieldKey}` 的 body 出现 `expected` 键（可为 null）才比对**库里的值**，不同就不写，回 `reason:"PROFILE_CHANGED"` + `data.field`（该字段现状）；不带这个键的是旧客户端，直接写。`source=default` 的立项时间是推算的、库里没有，`expected` 要传 null。比对前两边都过 `ProjectProfileService.normalizeValue`，与前端跑同一份用例 `fixtures/project-overview/profile-value-normalize.json`。
+> - `POST .../profile/nextStep/complete` `{expected, taskUid}` → `{field, task}`，`POST .../profile/nextStep/restore` `{taskUid, value}` → `{field, taskKept}`（`ProjectNextStepService`）：记任务与清空、删任务与写回各在一个事务里，同一个 `taskUid` 重发安全。撤销只删建出后没再改过的任务，判据是库里 `updatedAt` 等于 `createdAt`（建时用 `markUntouched` 对齐）。
+> - 无写权限的回包（本条三个接口与 `/api/tasks` 的增改删）带 `reason:"FORBIDDEN"`。
+> - 锁的次序：项目行（事务第一条语句）→ 任务行 → 字段行，行都按主键锁；按 `(project_id, field_key)` 或 `uid` 去锁在 MySQL 上会锁间隙、锁全表。PUT 回包的 `updatedAt` 在改已有的值时是上一次的，别拿它做比对。三库用例 `ProfileSaveDatabaseTest`（H2）/ `ProfileSavePostgresTest`（CI 会跑）/ `ProfileSaveMysqlTest`（`AWD_MYSQL_SCHEMA_CHECK=1`）。
 > 新增一个会答复客户的接口时，`ClientMemberRoutesTest` 通常会失败：先决定客户能不能看，再改 `backend/src/test/resources/security/client-member-routes.txt`。它看不到的（要特殊请求体或上传的接口、`message-center/action` 背后的动作、没有预置的数据）写在该测试的类注释里，照样要自己想清楚。
 
 - `frontend/src/services/host.js` — **访问桌面壳能力的唯一出口**（浏览器面板/截图/剪贴板/组件下载/自动更新/本地文件对话框/应用菜单等）。业务代码一律 `import { host } from '@/services/host.js'`，**不要再写 `window.checkbaDesktop`**；「是不是桌面壳」用 `isDesktopHost()`。桌面态逐字段透传、Web 态缺席，所以既有的 `if (host.browser && ...)` 子对象守卫必须保留（守卫就是能力探测）。详见 doc-editor.md 的「宿主能力层与编辑器容器」。
@@ -1355,18 +1360,22 @@ rail 上**没有设置齿轮**：设置入口是下拉里的「设置」（`goTo
 页头那个是 `<button>` 不是 `.create-card`，不影响计数。
 - **项目概览（dev-board#2641 重做）**：一页只答「打开案子，我现在该做什么」。都在 `frontend/src/components/project-home/`：
   - **宿主与分工**：中间 `ProjectNextPane.vue`（+ `project-next-pane.scss`）= 主角 → 其他任务 → 最近文件 → 最近对话；左栏 `ProjectHomePane.vue` = `ProfileHeader`（案件信息）+ `ActivityFeed`（版本 / 后台任务 / 已完成任务合成一条动态）。工作台里中间那块在 `overviewCenter`（命名项目、不分屏、没有任何标签；对话模式还要画布展开）时占原空态的位置，盖在常驻的 `.editors-grid` 上，预热备胎照常 boot；标签快照恢复完（`tabsRestored`）才画。中间是律师的概览主列时 `.tabs-bar` 用 **v-show** 收起（`overviewHidesTabs`；客户、身份未知、主列还没有内容（`ready-change`）时标签栏与「＋」都在）（v-if 会丢掉 `rebindTabsWheel` 挂的滚轮监听），「＋」的能力由页内「新建文档」打开同一个 `TabsPlusMenu`。无项目态与散文件工作区仍是原空态 `.empty-workspace`。`pages/project-home` 薄壳页挂同样两块（宽屏左 280 + 右，窄屏上下排），自己取一次身份、自带 TaskDialog 与 TabsPlusMenu。
-  - **规则全在纯函数**：`overviewNext.js`（主角、按钮映射、切 5 行、时间文案、最近文件筛选、动态合并、有没有客户成员）；手填下一步的完成 / 撤销多步写入在 `nextStepFlow.js`。换主按钮规则只改 `heroActions`。
+  - **规则全在纯函数**：`overviewNext.js`（主角、按钮映射、切 5 行、时间文案、最近文件筛选、动态合并）；全部写入在 `profileWrites.js`（见下「写入」）。换主按钮规则只改 `heroActions`。
   - **取数**：`utils/projectOverviewStore.js` 按项目缓存 profile / conversations / files 摘要 / stats / versions / template，左栏与中间共用，在途复用、3 秒内不重取、`restart` 作废在途旧响应；任务一律走 taskStore。**一次打开只发一次整树请求**：资源管理器在场时，概览经 `setProjectTreeSource`（宿主 `registerOverviewTree`）等它的 `_fileLoadPromise`、直接用 `allFiles`，之后 `awd:files-changed` 由 `syncOverviewFiles` 跟着更新；左栏收起、直链页或它加载失败时才自己取。`allFiles` 已滤掉暂存区文件夹，所以**找不到父目录的文件按隐藏处理**。**绝不调 `/version/status`**，不起轮询。
   - **首帧与两次到达**：`onLoad` 里的 `startOverviewEarly` 在第一次渲染前跑：没有标签可恢复就直接置 `tabsRestored`（不让整页白画一遍），任务与档案同项目信息一拍发出。主列 `ready` 之前整块 `v-show` 隐藏（底色同原空态）；主角与任务列表一起出现，只有轮到「最近的文件」或空项目时才等文件；文件、对话、页脚依次在下面加，不推动上面。缓存里有数据时挂载即完整。
   - **「没有文件」只能来自确实完成的整树加载**：借资源管理器的 `allFiles` 之前必须过 `explorerHasTree`（`_treeLoadedBy === fileLoadRequest`）。它初始就是空数组，窄窗口自动收起左栏会在加载途中卸载它，只看「是不是数组」会把有文件的案子画成空项目。
   - **不许无限空白**：任务 / 档案 / 文件等 `SLOW_MS`（15 秒）没回来先给可重试的错误行，迟到的响应照样接上；用户、项目、成员三样等同样久（`overviewIdentityLate`）或当前用户读失败（`permissionUserFailed`）按客户处理，回前台自动重读当前用户。每次重查用户或成员都重新起算（`armIdentityDeadline`），名单有结论时 `onMembersConcluded` 撤掉。
   - **重新可见时先认人再取数**：不能当场确定是律师的（非桌面本机、非项目主人），`refreshProjectOverview` 只记一笔，等成员名单有结论才取新的——档案接口不拒绝客户，抢先取回来就会画给刚被改成客户的人。直链页 `recheck` 同理。变成客户时任务弹窗一起关。
   - **换身份清缓存**：`utils/auth.js` 的 `onSessionChanged`（登录、换账号、清会话都通知，另一个页签改的经 `storage` 事件带 `otherTab: true` 通知；本来就没会话时清除不通知）清空 `overviewStore`、`taskStore` 与主列的本地状态；回调里不许发请求（401 会再清一次会话）。taskStore 在途的旧响应没法作废，`projectOverviewStore.js` 让它第一次落地不算数：当场抹掉再取一次，日程、文件树与 rail 徽标一起受益。
-  - **左栏改下一步**：写之前先 `rereadProfile`，打开编辑之后别人改过就不写，两边的字都摆出来（`projects.next.editBlocked`），这时失焦不算保存。
+  - **写入**（`profileWrites.js`，契约见上面后端那段）：直接发，不先查身份、不先重读；有没有被改过、有没有权限由后端在写入那一刻判断。
+    - `saveField` 带 `expected` = 打开编辑时**库里**的值（`storedValue`：`source='default'` 按 null）。同一案卷同一字段的写一个接一个（`inLine`，每个 15 秒按失败放行），后一次拿前一次存成的值作 `expected`；不同字段互不等。归一化 `normalizeField` 与后端同跑 `fixtures/project-overview/profile-value-normalize.json`。
+    - 结果只看 `state`：`changed`（`reason=PROFILE_CHANGED`，五个字段同一套提示；没带回 `data.field` 才再读一次）、`forbidden`（只认 `reason=FORBIDDEN`：收起编辑，发 `access-refused` 请宿主重新认人）、其余 `failed`（字放回输入框加提示，失焦不自动重存）。带 `code` 的错误不等于无权。
+    - 没存成的字在内存里按「账号 + 案卷 + 字段」留着（`keepDraft` / `takeDraft`），再打开那一格还给他，没动过就离开不算保存；换账号清掉。面板不在了就只提示一次。
+    - 完成 / 撤销手填的下一步各一个请求。结果回来才有「撤销」；从不自动重发，用户再点同一句用同一个 `taskUid`。HTTP 404 / 405 = 旧服务器：先读、没变才清空，撤销条写明不会记进动态；401、403、4010 不算。每次都先试新接口。
   - **切换器下拉的键盘**：桌面端后面压着编辑器框体，`modalFocusGuard` 会把 Tab 圈进遮罩，而 `.switcher-menu` 是遮罩的兄弟节点；所以下拉开着时由 `trapSwitcherTab` 在 window 捕获段先接住 Tab（同 `AssignmentsPanel.onTab`）。新做「遮罩与内容是兄弟节点」的浮层都要这样，或把内容放进遮罩里。
   - **行内编辑的键盘**：uni input 的 `confirm` 挂在 keyup 上，用回车打开输入框时会被同一次按键立刻提交，所以只认输入框自己的 keydown；与打开时相同（只差首尾空格也算）就不存（系统推算的立项时间不能因为打开看一眼变成用户填写）。
   - **别强制整页布局**：`TransitionGroup` 每次重画都逐行 `getBoundingClientRect`，资源管理器几百行也跟着重排，所以插槽里只读内容不变就不换数组的 `taskRows` / `fileRowList`（`keepRows`）与 `mayEdit`；`FileNameText` 只在 ResizeObserver 回调里读尺寸。整棵文件树先 `toRaw` 再扫、一次响应只扫一遍，摘要 `markRaw`。
-  - **宿主接线** `pages/project-overview/projectOverviewPane.js`：身份 `overviewAudience` / `overviewCanEdit` / `overviewUserId`、`overviewHasClients`、各组「查看全部」、导入。导入走 `utils/projectImport.js`（同 FileTree 拖入那条 `importDroppedFile` → import-local 链路，左栏收起时也能用）；`App.vue` 的「拖文件夹 = 打开为项目」对 `[data-awd-file-drop]` 让路，这个属性跟着投放区走，导入进行中也留着（那时拖进来的忽略，不导入也不切项目）。
+  - **宿主接线** `pages/project-overview/projectOverviewPane.js`：身份 `overviewAudience` / `overviewCanEdit` / `overviewUserId`、各组「查看全部」、导入。导入走 `utils/projectImport.js`（同 FileTree 拖入那条 `importDroppedFile` → import-local 链路，左栏收起时也能用）；`App.vue` 的「拖文件夹 = 打开为项目」对 `[data-awd-file-drop]` 让路，这个属性跟着投放区走，导入进行中也留着（那时拖进来的忽略，不导入也不切项目）。
   - **给谁看**（`overviewAudience.js`）：客户的首屏中栏只有一行 `.client-quiet`（没有任务、不取任务），他自己打开左栏「项目概览」（`leftPaneKey === 'home'` 且没收起）时中栏才是客户版概览。律师与左栏无关，且**首帧就画、不等身份请求**：桌面本机、本机记着的上次身份（`awd_overview_access`，按登录用户分）、项目主人就是当前用户，都能立刻判断；只有网页版首次进一份不是自己建的案卷时才等，期间什么都不画。读不到成员名单按客户处理（后端正是不给客户名单），直链页读不到自己的角色也一样。重查期间沿用上一次的结论（失败标志有了新结果才改，两块面板各自锁存）。名单被后端拒绝（`isRefusal`：业务 code 或 401/403）就删掉这份案卷的记录，断网、超时不删。**只凭上次的记录**判成律师时（`overviewProvisional`）只提前画任务、文件与按钮；手填的下一步、负责人、对话等这次确认后再补，其中下一步先在列表的最终位置留一个等高空行（`is-reserved`，不带文字、`aria-hidden`），确认后原位换成它、别的行不动；主角该是手填的下一步时整列等确认，左栏也等确认。
   - **权限**：`canEdit` 为假时没有任何写操作，任务行点不开（弹窗里全是写按钮）。客户身份没有主角、没有手填下一步，任务只列标题与日期、点不开，左栏没有动态；不请求文件树、对话、版本与统计，任何地方不出现文件名、负责人与对话标题；任务对象缺 assignee / notes / files 字段不许报错。
   - **任务列表与挑主角同一个次序**：逾期 / 今天 / 明天 → 手填的下一步 → 以后的，每段按截止先后，5 条封顶；「查看全部」就地展开、可收起，不跳日程。手填的下一步会被急事挤出前 5 条时，折叠状态下第 5 行留给它。
@@ -1375,10 +1384,10 @@ rail 上**没有设置齿轮**：设置入口是下拉里的「设置」（`goTo
   - **左栏动态的速度**：本机就能确定是律师时（桌面本机、项目主人）`accessReady` 挂载时已为真，`/version/timeline` 与 `/profile` 在同一拍最先发出，时间线一回来就画，不等统计、任务与文件树。身份未知时不发版本请求、不画动态，客户永远不发。
   - **文件名中间省略**：`FileNameText.vue` 量宽度后拼成一整句，别改回两段 flex（省略号后面的空隙会忽宽忽窄）。行的焦点框画在 `.next-row::before` 上，不要用负的 `outline-offset`（圆角会被减成直角）。
   - **RTL 标题分两层**：外层不写 `dir`（随界面靠行首），内层 `dir="auto"`；直接给外层写 `dir=auto` 会把中文标题甩到行尾。
-  - **手填下一步点「完成」**：只有 `hasClientMembers === false`（本机名单齐全，且没进案件库或云端名单已并入 `cloudMembersMerged`）才记成一条已完成任务；有客户或还不知道时只清空文字——任务客户看得见，下一步是律师写给自己的。清空之前一定先重读档案，已被别人改过就中止并删掉刚建的任务（`completeBlocked`）；建任务失败要重拉一次，清掉服务端其实已建好的那条。
+  - **手填下一步点「完成」**：一律记成任务，前端不判断有没有客户成员——后端对客户隐藏由下一步记下的任务。
   - **刷新与写操作重叠**：列表请求在途时有写操作落地，`ProjectNextPane` 用 `written` 盖住旧响应，并在它回来后再强制取一次，取回即清空。`utils/taskStore.js` 不管这件事：它在日历插件包的指纹里（`business-plugin-stamps/calendar.json`），改它要重建插件包并提版本。
-  - **防误触**（规则只在 `actionGuard.js`）：① 程序移动焦点时不落在会写数据的按钮上，只放在行的主体、主角标题、编辑入口上；唯一例外是键盘完成后移到「撤销」，它对键盘多等 1.2 秒。② 按钮底下换了东西（列表展开、任务弹窗开合、撤销条出没、主角换人或换了一句、换项目后首帧、刚关掉标签露出来、刚点掉盖在上面的菜单或遮罩）就 `guard.cool()`，600ms 内整个主列的点击都不算。新的写动作一律走 `beginWrite()`；会弹出「回车就保存」的东西之前先 `shieldEnter()`。改下一步、完成、撤销都排进 `queueProfileWrite`，同一份案卷一次只写一件。
-  - **误触矩阵** `tests/project-home/overview-slip-*.test.mjs`（夹具 `_slip-matrix.mjs`）：全部写入口 × 连按、按住、双击、键鼠交替 × 网络快慢、失败、回包丢失。给这一页加写入口时加一行 `table(...)`。
+  - **防误触**（规则只在 `actionGuard.js`）：① 程序移动焦点时不落在会写数据的按钮上，只放在行的主体、主角标题、编辑入口上；唯一例外是键盘完成后移到「撤销」，它对键盘多等 1.2 秒。② 按钮底下换了东西（列表展开、任务弹窗开合、撤销条出没、主角换人或换了一句、换项目后首帧、刚关掉标签露出来、刚点掉盖在上面的菜单或遮罩）就 `guard.cool()`，600ms 内整个主列的点击都不算。新的写动作一律走 `beginWrite()`；会弹出「回车就保存」的东西之前先 `shieldEnter()`。
+  - **误触矩阵** `tests/project-home/overview-slip-*.test.mjs`（夹具 `_slip-matrix.mjs`）：全部写入口 × 连按、按住、双击、键鼠交替 × 网络（快慢、失败、4010、回包丢失、超时后才落地、旧服务器、被别人改过、无权）× 两个真宿主 × 面板卸载与离开页面的时刻。假后端的写接口在 `_profile-server.mjs`。给这一页加写入口时加一行 `table(...)`。
   - **撤销条与焦点**：指针停在上面或焦点在里面时 6 秒不走；键盘完成后焦点到「撤销」，撤销条没了回到原来那一行的主体，行不在就到主角标题。列表行有离场动画，判断行没了看列表数据，不看 `isConnected`。
   - **e2e 锚点**：`.project-home-pane` / `.profile-header`（`.profile-edit-btn` / `.profile-done-btn` / `.profile-field-input`）/ `.activity-feed` / `.project-next-pane`（`.next-hero` / `.next-open` / `.next-complete` / `.next-undo` / `.next-task-row` / `.next-file-row` / `.next-conversation-row` / `.next-drop` / `.next-footer`）；薄壳页 `.page-project-home` / `.btn-workbench` / `.btn-project-list`，项目列表页 `.page-project-list`。没有内容的组整组不渲染，别拿 `.activity-feed` 当「页面起来了」的判据。改名要同步 `frontend/tests/app-e2e/run.mjs` 与 `tests/marketing-screenshots/run.mjs`。
   - 单测：`overview-next` / `project-next-pane`（jsdom 挂真组件真 store，只假网络，夹具 `_overview-mount.mjs`）/ `project-overview-host`。

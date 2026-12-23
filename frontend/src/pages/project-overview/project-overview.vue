@@ -871,7 +871,7 @@
             :can-edit="overviewCanEdit"
             :is-client="overviewIsClient"
             :access-ready="overviewAccessReady && !overviewProvisional"
-            :recheck-access="recheckOverviewAccess"
+            @access-refused="onOverviewAccessRefused"
             @open-conversation="openConversationInPanel"
             @view-versions="toggleLeftPane('version')"
           />
@@ -1176,8 +1176,6 @@
                   :is-client="overviewIsClient"
                   :access-ready="overviewAccessReady"
                   :provisional="overviewProvisional"
-                  :has-client-members="overviewHasClients"
-                  :recheck-access="recheckOverviewAccess"
                   :home-open="overviewHomeOpen"
                   :dialog-open="!!(taskDialog && taskDialog.visible)"
                   :importing="projectImporting"
@@ -1190,6 +1188,7 @@
                   @choose-files="onOverviewChooseFiles"
                   @import-files="onOverviewImportFiles"
                   @ready-change="overviewReady = $event"
+                  @access-refused="onOverviewAccessRefused"
                 />
                 <!-- 客户的首屏：一行标题。任务要他自己打开左栏「项目概览」才出现（overviewAudience.js） -->
                 <view v-else-if="overviewSettled" class="client-quiet"><text class="empty-title">{{ $t('workbench.emptyWorkspace') }}</text></view>
@@ -7833,7 +7832,6 @@ export default {
         this.localProjectMembersLoaded = false
         this.armIdentityDeadline?.()
         // 上一次读失败的结论留到这次有结果再改：先清掉的话，客户的左栏会在重查期间闪出动态
-        this.cloudMembersMerged = false
         let local = []
         try {
             const res = await getProjectMembers(projectId)
@@ -7863,7 +7861,6 @@ export default {
             if (!current()) return
             const cloudMembers = (res && res.data && res.data.members) || []
             this.projectMembers = mergeMembers(local, cloudMembers)
-            this.cloudMembersMerged = true
         } catch (e) {
             console.warn('[Collab] 读取案件库参与人失败，只显示本机名单', e)
         }

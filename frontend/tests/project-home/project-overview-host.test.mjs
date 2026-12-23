@@ -18,7 +18,7 @@ function host(over = {}, env = {}) {
   const vm = {
     projectId: 3, hasNamedProject: true, splitMode: false, leftFiles: [], isChatMode: false, chatCanvasVisible: false, tabsRestored: true,
     overviewReady: true, permissionUserFailed: false, overviewIdentityLate: false, isClientView: false, currentUser: { id: 1, role: 'USER' }, permissionUserLoaded: true, leftPaneKey: 'files', sidebarCollapsed: false, localMode: false, overviewRemembered: null, canWriteProject: false, localProjectMembers: [], localProjectMembersLoaded: true, localProjectMembersProjectId: 3,
-    permissionUserSettled: true, projectInfoLoaded: true, projectInfoFailed: false, projectMembersFailed: false, cloudMembersMerged: false, collabCloud: { linked: false }, projectClientCount: 0,
+    permissionUserSettled: true, projectInfoLoaded: true, projectInfoFailed: false, projectMembersFailed: false, collabCloud: { linked: false }, projectClientCount: 0,
     $refs: {}, $t: (k) => k, calls: [], ...over,
   }
   for (const name of ['toggleLeftPane', 'openCalendarTab', 'toggleAiPanel', 'toggleHistoryDrawer']) vm[name] = (...a) => vm.calls.push([name, ...a])
@@ -68,19 +68,6 @@ test('身份：负责人立刻可用；其余等成员名单；读失败按客�
   assert.equal(client({ isClientView: true }), true)
   assert.equal(client({ localProjectMembers: [{ userId: 1, role: 'CLIENT_CONTACT' }] }), true)
   assert.equal(client({ localProjectMembers: [{ userId: 2, role: 'CLIENT' }] }), false)
-})
-
-test('hasClientMembers 的宿主取值：云端名单没并入、协作状态没读到、名单属于别的项目都是 null', () => {
-  const has = (over) => host(over).vm.overviewHasClients
-  assert.equal(has({}), false)
-  assert.equal(has({ projectClientCount: 2 }), true)
-  assert.equal(has({ collabCloud: null }), null)
-  assert.equal(has({ collabCloud: { linked: true } }), null)
-  assert.equal(has({ collabCloud: { linked: true }, cloudMembersMerged: true }), false)
-  assert.equal(has({ localProjectMembersProjectId: 9 }), null)
-  const load = PAGE.slice(PAGE.indexOf('    async loadProjectMembers() {'), PAGE.indexOf('    async onInviteMemberSuccess'))
-  assert.ok(load.indexOf('this.cloudMembersMerged = false') < load.indexOf('getProjectMembers(projectId)'), '每次重读先回到「不知道」')
-  assert.match(load, /this\.projectMembers = mergeMembers\(local, cloudMembers\)\s*this\.cloudMembersMerged = true/)
 })
 
 test('查看全部各落到既有入口；资源管理器已经开着时不会被收起', () => {

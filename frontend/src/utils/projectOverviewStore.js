@@ -18,7 +18,6 @@
 import { markRaw, reactive, toRaw } from 'vue'
 import {
   getProjectProfile,
-  saveProjectProfileField,
   getProjectConversations,
   getProjectFiles,
   getProjectOverviewStats,
@@ -97,12 +96,19 @@ export function overviewPart(projectId, part) {
   return entry && entry[part]
 }
 
+const profileListeners = []
+/** 案件信息有了新的一份（读到、存成）时通知 */
+export function onProfileWritten(fn) {
+  profileListeners.push(fn)
+}
+
 function write(projectId, part, value) {
   const key = String(projectId)
   if (!overviewStore.byProject[key]) overviewStore.byProject[key] = {}
   // 整份换、不就地改：数据本身不做深层响应式（根目录有几百个名字时，那是几百项代理）
   if (value.data && typeof value.data === 'object') markRaw(value.data)
   overviewStore.byProject[key][part] = value
+  if (part === 'profile' && value.data) for (const fn of profileListeners) fn(projectId, value.data)
 }
 
 /**
@@ -244,39 +250,15 @@ export function profileField(projectId, fieldKey) {
   return (field && field.fieldValue) || ''
 }
 
-/**
- * 同一份档案的写动作排队：左栏存字段、主列完成 / 撤销手填的下一步都从这里过，前一个落地（或失败）了才轮到下一个。
- * 否则先发的后到会盖掉新值，「完成」会清空一句还在路上的新内容。
- */
-const profileQueues = new Map()
-export function queueProfileWrite(projectId, run) {
-  const key = String(projectId)
-  const mine = (profileQueues.get(key) || Promise.resolve()).then(run)
-  profileQueues.set(key, mine.catch(() => {}))
-  return mine
-}
-
-/** 保存一个档案字段并就地更新缓存；失败抛出，由调用方回滚。 */
-export async function saveProfileField(projectId, fieldKey, value) {
-  const res = await saveProjectProfileField(projectId, fieldKey, value)
-  const row = res && res.data
+/** 一个档案字段的最新一行（写成功、或被拒时带回来的）就地更新进缓存。 */
+export function putProfileField(projectId, row) {
   const part = overviewPart(projectId, 'profile')
-  const fields = (part && part.data) || []
-  if (row && row.fieldKey) {
-    const { error = null } = part || {}
-    putOverviewPart(projectId, 'profile', fields.map((f) => (f.fieldKey === row.fieldKey ? row : f)))
-    // 上次刷新没读到：只有这一项是新的，其余仍可能过期。错误先留着，整份重取成功才算恢复
-    if (error) {
-      overviewPart(projectId, 'profile').error = error
-      loadOverviewPart(projectId, 'profile', { restart: true })
-    }
+  if (!row || !row.fieldKey || !part || !part.data) return
+  const { error } = part
+  putOverviewPart(projectId, 'profile', part.data.map((f) => (f.fieldKey === row.fieldKey ? row : f)))
+  // 上次刷新没读到：只有这一项是新的，其余仍可能过期。错误先留着，整份重取成功才算恢复
+  if (error) {
+    overviewPart(projectId, 'profile').error = error
+    loadOverviewPart(projectId, 'profile', { restart: true })
   }
-  return row
-}
-
-/** 绕过缓存重读一次档案（撤销前确认没人改过），读到的顺手写进缓存（keep=false 只读不写）；失败抛出。 */
-export async function rereadProfile(projectId, { keep = true } = {}) {
-  const fields = await LOADERS.profile(projectId)
-  if (keep) putOverviewPart(projectId, 'profile', fields)
-  return fields
 }

@@ -50,7 +50,7 @@ function mount() {
   const state = Vue.reactive({
     leftFiles: [], splitMode: false, focusedPane: 'left', activeFileLeft: null,
     libreVisibleSpares: [{ key: 1, file: null }], projectId: 1, tabProjectId: () => 1, canWriteTab: () => true,
-    overviewCenter: false, overviewSettled: false, showProjectNext: false, overviewUserId: 1, overviewCanEdit: true, currentUser: null, canWriteProject: true, overviewIsClient: false, overviewAccessReady: true, overviewProvisional: false, overviewHomeOpen: false, overviewHasClients: null, projectImporting: false,
+    overviewCenter: false, overviewSettled: false, showProjectNext: false, overviewUserId: 1, overviewCanEdit: true, currentUser: null, canWriteProject: true, overviewIsClient: false, overviewAccessReady: true, overviewProvisional: false, overviewHomeOpen: false, projectImporting: false,
     openTaskDialog: noop, onTaskOpenFile: noop, openConversationInPanel: noop, onOverviewViewAll: noop, onOverviewNewDocument: noop, onOverviewChooseFiles: noop, onOverviewImportFiles: noop,
     isLooseWorkspace: false, hasProject: true, showWelcomeOnStartup: false,
     setLibreSpareRef: noop, onLibreSpareReady: noop, onLibreClose: noop,

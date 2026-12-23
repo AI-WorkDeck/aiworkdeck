@@ -48,7 +48,7 @@
 </template>
 
 <script>
-import { nextStepIn } from '@/components/project-home/nextStepFlow.js'
+import { keepDraft, saveField } from '@/components/project-home/profileWrites.js'
 import AwdInlineError from '@/components/AwdInlineError.vue'
 import { dropHeldKey } from '@/components/project-home/actionGuard.js'
 import { errorText } from '@/utils/errorToast.js'
@@ -58,7 +58,7 @@ import { isLiveRun, loadErrorText } from '@/components/project-home/overviewNext
 import { templateProfileLine } from '@/utils/projectHomeFormat.js'
 import { taskStore, loadProjectTasks } from '@/utils/taskStore.js'
 import { onSessionChanged } from '@/utils/auth.js'
-import { loadOverview, loadOverviewPart, queueProfileWrite, rereadProfile, overviewPart, putOverviewPart, saveProfileField } from '@/utils/projectOverviewStore.js'
+import { loadOverview, loadOverviewPart, overviewPart } from '@/utils/projectOverviewStore.js'
 
 export default {
   name: 'ProjectHomePane',
@@ -71,12 +71,11 @@ export default {
     isClient: { type: Boolean, default: false },
     /** 宿主已经知道当前用户在这份案卷里的身份；确认之前只取案件信息 */
     accessReady: { type: Boolean, default: true },
-    /** 宿主提供：重查我在这份案卷里的身份，有结论（或等够了）才返回我现在能不能改 */
-    recheckAccess: { type: Function, default: null },
     /** C16：共享案卷的参与人总数（案件库名单：律师 + 客户）；null = 用本机统计 */
     sharedMemberCount: { type: Number, default: null },
   },
-  emits: ['open-conversation', 'view-versions'],
+  // access-refused：后端说我不能改这份案卷，请宿主重新认一次我是谁
+  emits: ['open-conversation', 'view-versions', 'access-refused'],
   data() {
     // 最近一次确认过的身份 { canEdit, isClient }；null = 还没确认。重查期间沿用，两边都不闪
     return { access: null }
@@ -163,15 +162,16 @@ export default {
   },
   created() {
     this.loadHeld = false
-    this.saveSeq = {}
-    this.saving = {}
     this.syncAccess()
   },
   mounted() {
     this.$el.addEventListener('keydown', dropHeldKey, true)
     this.load()
     // 换了身份：身份重新确认之前（宿主会让本面板 refresh）按「还不知道」处理
-    this.offSession = onSessionChanged(() => { this.access = null })
+    this.offSession = onSessionChanged(() => {
+      if (this.$refs.profileHeader) this.$refs.profileHeader.discard() // 上一个人写到一半的不留
+      this.access = null
+    })
   },
   beforeUnmount() {
     if (this.offSession) this.offSession()
@@ -214,52 +214,24 @@ export default {
       if (!this.isLawyer) return
       loadProjectTasks(this.projectId, options).catch((e) => console.warn('[ProjectHomePane] 读取任务失败', e))
     },
-    onProfileSave(payload) {
+    async onProfileSave({ fieldKey, value, expected }) {
       const pid = this.projectId
-      const key = payload.fieldKey
-      const mine = this.saveSeq[key] = (this.saveSeq[key] || 0) + 1
-      // 打开编辑时，同一个字段上一次改的可能还在路上：它落地之后不算「别人改过」
-      const own = this.saving[key]
-      this.saving[key] = payload.value
-      const latestSave = () => this.saveSeq[key] === mine
-      return queueProfileWrite(pid, () => this.saveField(pid, { ...payload, own }, latestSave))
-    },
-    /** latestSave()：这之后同一个字段没有再存过；payload.own：同一字段上一次还在路上的自己的内容 */
-    async saveField(pid, payload, latestSave) {
-      let unsure = false
-      /** 把编辑框和他写的字还回去。他已经改了更新的、或正在改别的，就不还，说一声没存成 */
-      const restoreEdit = (more) => {
-        if (pid !== this.projectId || !this.$refs.profileHeader) return true
-        return latestSave() && this.$refs.profileHeader.restoreEdit(payload.fieldKey, payload.value, more)
+      const result = await saveField(pid, fieldKey, value, expected)
+      if (['saved', 'superseded', 'gone'].includes(result.state)) return
+      const header = () => (pid === this.projectId ? this.$refs.profileHeader : null)
+      const say = () => uni.showToast({ title: errorText(result.error, this.$t('projects.saveFailed')), icon: 'none' })
+      if (result.state === 'forbidden') {
+        if (header()) header().leaveEdit()
+        this.$emit('access-refused')
+        return say()
       }
-      const failed = (e) => uni.showToast({ title: errorText(e, this.$t('projects.saveFailed')), icon: 'none' })
-      try {
-        if (payload.fieldKey === 'nextStep') {
-          // 后端对客户把「下一步」当作没填返回，和别人清空了长得一样：动它之前先确认我还是律师
-          const verdict = this.recheckAccess ? await this.recheckAccess() : undefined
-          await this.$nextTick()
-          if (pid !== this.projectId) return
-          if (!this.access || !this.accessReady) return restoreEdit({ opened: payload.opened }) || failed() // 没弄清：只还他自己写的
-          // 下一步是大家都会改的一整句话：写之前先重读，打开编辑之后别人改过就不盖掉，把新的和自己写的都摆出来
-          const fields = verdict !== false && this.access.canEdit ? await rereadProfile(pid, { keep: false }) : []
-          const latest = nextStepIn(fields)
-          if (latest === null) return this.$refs.profileHeader && this.$refs.profileHeader.leaveEdit() // 已经是客户
-          if (latest === payload.value.trim()) return putOverviewPart(pid, 'profile', fields)
-          if (latest !== payload.opened && (payload.own == null || latest !== payload.own.trim())) {
-            putOverviewPart(pid, 'profile', fields)
-            return restoreEdit({ opened: latest, conflict: latest }) || failed()
-          }
-        }
-        await saveProfileField(pid, payload.fieldKey, payload.value)
-      } catch (e) {
-        // ProfileHeader.commitEdit 是乐观退出：emit('save') 后立刻清空编辑态回退显示旧值。
-        // 请求真失败时必须把编辑态和刚敲的字还给用户，否则输入静默消失。
-        restoreEdit({ opened: payload.opened })
-        failed(e)
-        unsure = true // 也许已经存进去、只是回包丢了：再改一次时读到的若是它，不算别人改的
-      } finally {
-        if (!unsure && latestSave()) delete this.saving[payload.fieldKey]
-      }
+      // 没存成：先把字留下（面板可能已经不在了），面板还在就放回输入框
+      const changed = result.state === 'changed'
+      keepDraft(pid, fieldKey, { value, expected: result.expected, changed: changed && !result.known })
+      await this.$nextTick() // 现在的内容先传进去
+      const back = !!header() && header().restoreEdit(fieldKey)
+      // 放回去了、旁边又写着「被改过」，就不必再说一遍
+      if (!back || !changed) say()
     },
   },
 }

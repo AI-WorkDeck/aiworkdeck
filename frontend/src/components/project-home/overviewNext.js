@@ -11,12 +11,10 @@
 //   isClient 时没有主角、没有手填的下一步（律师写给自己的），任何地方不得出现文件名与负责人。
 // 后端给客户的任务可能干脆没有 assigneeId / assigneeName / notes / files / fileName，缺字段不许报错。
 import { toUserMessage } from '../../utils/userMessage.js'
-import { isDone, compareDue, daysUntil, localDateKey, timeOf, taskFiles } from '../calendar/taskUtils.js'
+import { isDone, compareDue, daysUntil, timeOf, taskFiles } from '../calendar/taskUtils.js'
 import { HIDDEN_SYSTEM_FOLDER_NAMES } from '../../utils/fileTreeBuild.js'
 
 export const GROUP_LIMIT = 5
-/** 任务标题上限；超出时原文全文进 notes（下一步上限 2048，notes 上限 4000，放得下）。 */
-export const TASK_TITLE_MAX = 500
 
 const TEMPLATE_FOLDER_NAME = '_模板'
 const TEMPLATE_PROFILE_FILE = '画像.json'
@@ -27,16 +25,6 @@ export function sliceGroup(list, limit = GROUP_LIMIT) {
 }
 
 // ==================== 主角 ====================
-
-/**
- * 案卷里有没有客户成员：true / false / null（还不知道）。只有名单完整时才敢说「没有」：
- * 本机名单属于当前项目且已加载；
- * 并且确知案卷没进案件库（linked === false），或云端名单已成功并入。
- */
-export function clientMembership({ localLoaded, linked, cloudMerged, clientCount }) {
-  if (clientCount > 0) return true
-  return localLoaded && (linked === false || cloudMerged) ? false : null
-}
 
 /** 未完成的任务里哪些算「我的」：负责人是我，或者没有负责人。 */
 export function isMine(task, { userId } = {}) {
@@ -197,22 +185,6 @@ export function buildTaskRows({ tasks, nextStep, hero, access, now = new Date(),
     rows.push(next)
   }
   return { rows, total: all.length, more: rows.length < all.length, focusKey }
-}
-
-/**
- * 手填的下一步点「完成」时记成的那条任务。不带提醒、负责人、文件，因此不会触发任何提醒。
- * origin 标明它是从「下一步」来的（现在的后端忽略这个字段，之后会存）。
- */
-export function nextStepDraft(projectId, text, now = new Date()) {
-  const full = trimmed(text)
-  return {
-    projectId,
-    title: full.slice(0, TASK_TITLE_MAX).replace(/[\uD800-\uDBFF]$/, ''), // 不把一个表情 / 生僻字截成半个
-    dueDate: localDateKey(now),
-    type: 'TODO',
-    origin: 'next_step',
-    ...(full.length > TASK_TITLE_MAX ? { notes: full } : {}),
-  }
 }
 
 // ==================== 文件 / 对话 ====================

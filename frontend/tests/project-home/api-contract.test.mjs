@@ -33,12 +33,18 @@ test('URL 与后端契约逐字一致', () => {
   assert.ok(SRC.includes('`/api/projects/${projectId}/tasks`'))
 })
 
-test('saveProjectProfileField 是 PUT + JSON body {value}', () => {
+test('saveProjectProfileField 是 PUT + JSON body {value, expected}；expected 总是带上，没有就是 null', () => {
   const i = SRC.indexOf('export function saveProjectProfileField(')
   const body = SRC.slice(i, i + 420)
   assert.match(body, /method:\s*'PUT'/)
-  assert.match(body, /data:\s*\{\s*value\s*\}/)
+  assert.match(body, /data:\s*\{\s*value,\s*expected: expected == null \? null : expected\s*\}/)
   assert.match(body, /'Content-Type':\s*'application\/json'/)
+})
+
+test('完成与撤销手填的下一步各是一个 POST；业务错误带上响应里的 data', () => {
+  assert.match(SRC, /export function completeProjectNextStep\(projectId, data\) \{\s*return request\(\{ url: `\/api\/projects\/\$\{projectId\}\/profile\/nextStep\/complete`, method: 'POST', data \}\)/)
+  assert.match(SRC, /export function restoreProjectNextStep\(projectId, data\) \{\s*return request\(\{ url: `\/api\/projects\/\$\{projectId\}\/profile\/nextStep\/restore`, method: 'POST', data \}\)/)
+  assert.match(SRC, /bizErr\.code = res\.data\.code;\s*\/\/[^\n]*\n\s*if \(res\.data\.data != null\) bizErr\.data = res\.data\.data;/)
 })
 
 test('getProjectConversations 走 params 而不是拼字符串', () => {
