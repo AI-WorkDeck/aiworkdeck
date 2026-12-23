@@ -2,7 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createI18n } from 'vue-i18n'
 import messages from 'virtual:business-messages'
+import { resolveTokens } from '../../../brand/tools/lib/tokens.mjs'
 import { SUPPORTED_LOCALE_CODES, normalizeLocaleCode } from '../../src/locales/registry.js'
+// The bundle names the product with tokens ([[brand]]); the host sends their values with the panel context.
+let brandTexts = {}
+export const setBrandTexts = (texts) => { brandTexts = texts || {} }
 // Messages are compiled at build time. The plugin CSP intentionally forbids
 // unsafe-eval, including vue-i18n's normal runtime message compiler.
 export const i18n = createI18n({
@@ -15,6 +19,7 @@ export const i18n = createI18n({
   },
   silentFallbackWarn: true,
   silentTranslationWarn: true,
+  postTranslation: (text) => resolveTokens(text, brandTexts),
   messages,
 })
 export const t = (key, params) => i18n.global.t(key, params)
