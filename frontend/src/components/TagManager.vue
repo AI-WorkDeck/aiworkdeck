@@ -128,7 +128,7 @@ export default {
       // 创建请求在途标志：名字要等请求返回才清，没有这道闸双击就会用同名再发一次
       adding: false,
       showColorPicker: false,
-      // 东方清雅体系的分类色板（design/tokens/awd-palette.json v2.0.0）。
+      // 东方清雅体系的分类色板（brand/aiworkdeck/palette.json v2.0.0）。
       // 十个彩色档在 CIELCh 上固定 L*=45 / C*=26、色相角从 24° 起每 36° 一格，
       // 再加暖中性灰与墨色两档。两两最小色差 CIEDE2000 = 10.33（旧板 7.16），
       // 每一档压 --awd-bg 都是 4.6:1 以上，当文字用也够。

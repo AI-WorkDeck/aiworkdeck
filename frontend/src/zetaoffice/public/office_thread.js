@@ -7982,7 +7982,7 @@ const HIDDEN_FONT_NAME = /^AWD .+ Metric$/;
 // 引擎照样留着它的高度，露出视图窗口自己的底色）、左上角全选格、滚动条交角与分割柄
 // （PPT 只有交角，Word 没有）。这些都是真子窗口，窗口的 StyleSettings 运行时可写，所以
 // 不用引擎补丁。只改屏幕，不碰文档；浅色从未改过时什么都不做。
-// 色值 = roles.dark 的 bg / border（design/tokens/awd-palette.json），改配色时一起改。
+// 色值 = roles.dark 的 bg / border（brand/aiworkdeck/palette.json），改配色时一起改。
 let appThemeMode = 'light', viewFrameDefaults = null;
 const VIEW_FRAME_DARK = { FaceColor: 0x151A19, DialogColor: 0x151A19, LightColor: 0x36403D, ShadowColor: 0x36403D, DarkShadowColor: 0x36403D };
 function paintViewFrame() {
@@ -9129,7 +9129,7 @@ const EXEC = {
   // patch_dark_page_text）只在屏幕上改画白色；PPT 幻灯片有自己的背景，不受影响。
   // 只改屏幕绘制，文档内容、打印与 PDF 导出仍是原色。纸面色 = roles.dark.surface。
   // 配置项运行时可写（与 setRedlineAuthor 同一机制）；色值与 --awd-canvas 令牌同源
-  // （light #DEE6E1 / dark #101413，见 design/tokens/awd-palette.json 的
+  // （light #DEE6E1 / dark #101413，见 brand/aiworkdeck/palette.json 的
   // roles.light.canvas / roles.dark.canvas，editor.html 头部那份令牌表同值），
   // 两边不一致会在 iframe 底与画布之间露出一圈异色缝。本文件跑在 worker 里没有
   // DOM，读不到 CSS 自定义属性，所以只能是数字字面量——改配色时跟着色源一起改。
