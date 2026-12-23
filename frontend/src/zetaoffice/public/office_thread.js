@@ -70,33 +70,49 @@ function hasProperty(bag, name) {
   const info = bag.getPropertySetInfo();
   try { return info.hasPropertyByName(name); } finally { releaseUno(info); }
 }
-let aiNotes = { model: null, names: [], scan: false };  // 每份文档只读一次属性，卡片滚动时不再碰引擎
+let aiNotes = { model: null, names: [], noted: false, scan: false };  // 每份文档只读一次属性，卡片滚动时不再碰引擎
 function aiAuthorNames() {
   if (aiNotes.model === xModel) return aiNotes.names;
   const names = [AI_AUTHOR];
-  let properties = null, bag = null;
+  let properties = null, bag = null, noted = false;
   try {
     properties = xModel.getDocumentProperties(); bag = properties.getUserDefinedProperties();
     if (hasProperty(bag, AI_AUTHOR_PROPERTY)) String(bag.getPropertyValue(AI_AUTHOR_PROPERTY) || '').split('\n').forEach(function (n) {
-      const name = n.trim(); if (name && name.length <= 64 && names.indexOf(name) < 0) names.push(name);
+      const name = n.trim(); if (name === AI_AUTHOR) noted = true;
+      if (name && name.length <= 64 && names.indexOf(name) < 0) names.push(name);
     });
   } catch (e) { log('aiAuthorNames: ' + errStr(e)); } finally { releaseUno(bag, properties); }
-  aiNotes = { model: xModel, names: names, scan: true };
+  aiNotes = { model: xModel, names: names, noted: noted, scan: !noted };
   return names;
 }
+/** 文档里有没有本产品 AI 的修订或批注。只读署名、找到就停，条数不设上限：几百条修订的合同里最后一条也算。 */
+function hasOwnAiChange() {
+  const any = function (list, authorOf) {
+    const en = list.createEnumeration();
+    try {
+      while (en.hasMoreElements()) {
+        const item = en.nextElement();
+        try { if (authorOf(item) === AI_AUTHOR) return true; } finally { releaseUno(item); }
+      }
+      return false;
+    } finally { releaseUno(en, list); }
+  };
+  return any(xModel.getRedlines(), function (r) { return r.getPropertyValue('RedlineAuthor'); })
+    || any(xModel.getTextFields(), function (f) { return f.supportsService('com.sun.star.text.textfield.Annotation') && f.getPropertyValue('Author'); });
+}
 /** 导出前调用：文档里有本产品 AI 的修订或批注时记下署名。改属性会置脏标志，export_document 自己复原。
- *  只在刚打开后和 AI 动过之后查一遍，用户自己打字的自动保存不多花时间。 */
+ *  记过就不再查；没记过只在刚打开后和 AI 动过之后查一遍，用户自己打字的自动保存不多花时间。 */
 function noteAiAuthor() {
   if (!self.__awdNoteAiAuthor || !xModel) return;
   let properties = null, bag = null;
   try {
     const value = aiAuthorNames().join('\n');
-    if (!aiNotes.scan) return;
-    const mine = function (rows) { return (rows || []).some(function (r) { return r.author === AI_AUTHOR; }); };
-    if (isWriterDoc() && (mine(EXEC.debug_revisions({}).redlines) || mine(EXEC.list_comments({ limit: 500, locate: false }).comments))) {
+    if (aiNotes.noted || !aiNotes.scan) return;
+    if (isWriterDoc() && hasOwnAiChange()) {
       properties = xModel.getDocumentProperties(); bag = properties.getUserDefinedProperties();
       if (hasProperty(bag, AI_AUTHOR_PROPERTY)) bag.setPropertyValue(AI_AUTHOR_PROPERTY, value);
       else bag.addProperty(AI_AUTHOR_PROPERTY, 128 /* REMOVEABLE */, value);
+      aiNotes.noted = true;
     }
     aiNotes.scan = false;
   } catch (e) { log('noteAiAuthor: ' + errStr(e)); } finally { releaseUno(bag, properties); }

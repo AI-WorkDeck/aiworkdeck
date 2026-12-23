@@ -70,7 +70,7 @@ test('the letters that stand for a missing app icon are still AW (review 6)', ()
 test('the noted AI names are read once per document, and a missing property is never read (that crashes the next export)', () => {
   const worker = readFileSync(new URL('../../src/zetaoffice/public/office_thread.js', import.meta.url), 'utf8')
   const code = worker.slice(worker.indexOf("const AI_AUTHOR = "), worker.indexOf('let currentRedlineAuthor'))
-  const open = (properties, { other = true, authors = ['Acme AI'] } = {}) => {
+  const open = (properties, { other = true, authors = ['Acme AI'], commentAuthors = [] } = {}) => {
     const calls = { read: 0, live: 0 }
     const handle = (o) => { calls.live++; return o }
     const bag = {
@@ -79,10 +79,14 @@ test('the noted AI names are read once per document, and a missing property is n
       setPropertyValue(n, v) { assert.ok(n in properties); properties[n] = v },
       addProperty(n, _flags, v) { assert.ok(!(n in properties)); properties[n] = v },
     }
-    const xModel = { getDocumentProperties: () => handle({ getUserDefinedProperties: () => handle(bag) }) }
-    const EXEC = { debug_revisions: () => ({ redlines: authors.map((author) => ({ author })) }), list_comments: () => ({ comments: [] }) }
-    const api = new Function('self', 'xModel', 'EXEC', 'isWriterDoc', 'releaseUno', 'log', 'errStr', `${code}; return { aiAuthorNames, noteAiAuthor }`)(
-      { __awdAiAuthor: 'Acme AI', __awdNoteAiAuthor: other }, xModel, EXEC, () => true, (...o) => { calls.live -= o.filter(Boolean).length }, assert.fail, String)
+    const rows = (list, item) => handle({ createEnumeration() { let i = 0; return handle({ hasMoreElements: () => i < list.length, nextElement: () => handle(item(list[i++])) }) } })
+    const xModel = {
+      getDocumentProperties: () => handle({ getUserDefinedProperties: () => handle(bag) }),
+      getRedlines: () => rows(authors, (a) => ({ getPropertyValue: () => a })),
+      getTextFields: () => rows([null, ...commentAuthors], (a) => ({ supportsService: () => a !== null, getPropertyValue: () => a })),
+    }
+    const api = new Function('self', 'xModel', 'isWriterDoc', 'releaseUno', 'log', 'errStr', `${code}; return { aiAuthorNames, noteAiAuthor }`)(
+      { __awdAiAuthor: 'Acme AI', __awdNoteAiAuthor: other }, xModel, () => true, (...o) => { calls.live -= o.filter(Boolean).length }, assert.fail, String)
     return { ...api, calls, properties }
   }
   const fresh = open({})
@@ -96,6 +100,11 @@ test('the noted AI names are read once per document, and a missing property is n
   assert.equal(known.properties.awd_ai_author, 'Acme AI\nSolo AI')
   const own = open({}, { other: false }); own.noteAiAuthor()
   assert.deepEqual(own.properties, {})
-  const human = open({}, { authors: ['王律师'] }); human.noteAiAuthor()
-  assert.deepEqual(human.properties, {})
+  const human = open({}, { authors: ['王律师'], commentAuthors: ['王律师'] }); human.noteAiAuthor()
+  assert.deepEqual([human.properties, human.calls.live], [{}, 0])
+  const many = Array(1200).fill('王律师')
+  for (const late of [{ authors: [...many, 'Acme AI'] }, { authors: many, commentAuthors: [...many, 'Acme AI'] }]) {
+    const doc = open({}, late); doc.noteAiAuthor()
+    assert.deepEqual([doc.properties, doc.calls.live], [{ awd_ai_author: 'Acme AI' }, 0], 'the number of changes before it does not matter')
+  }
 })
