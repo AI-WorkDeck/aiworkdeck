@@ -74,7 +74,9 @@ function formFinder(def, out) {
       if (locale && owners.includes(locale)) add(locale, m[1])
       else out.formErrors.push(`${file}: the default brand has no form "${m[1]}"${byPath ? ` for ${byPath}` : ''}`)
     }
-    if (text.includes(def.brand.name.full)) for (const w of written) if (w.re.test(text)) add(w.locale, w.form)
+    // A form that does not contain the name as such (AI-WorkDeck) also stands in addresses; only that language's files count.
+    const fileLocale = canonicalLocale(file.split(/[/._]/).reverse().find((p) => codes.includes(p)))
+    for (const w of written) if ((w.text.includes(def.brand.name.full) || w.locale === fileLocale) && w.re.test(text)) add(w.locale, w.form)
   }
 }
 

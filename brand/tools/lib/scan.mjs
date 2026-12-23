@@ -58,7 +58,10 @@ export function brandValues(loaded) {
   add('name.full', b.name.full, 'text')
   add('name.short', b.name.short, b.name.short.length > 5 ? 'text' : 'word')
   add('name.ascii', b.name.ascii, 'text')
-  all('name.locales', b.name.locales, 'text')
+  for (const [p, v] of leaves(b.name.locales)) {
+    // The German compound form equals the first part of installer names, which has a rule of its own below.
+    if (v !== b.ids.desktop.artifactBaseName) add(`name.locales.${p}`, v, 'text')
+  }
   // registrationLabel and incorporatedOn say nothing about whose product it is.
   const { legalName, shortName, copyrightHolder, registrationNo, registeredAddress, registrationAuthority, legalRepresentative } = b.company
   all('company', { legalName, copyrightHolder, registrationNo, registeredAddress, registrationAuthority }, 'text')

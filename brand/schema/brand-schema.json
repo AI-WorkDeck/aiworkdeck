@@ -33,7 +33,7 @@
               "secondLine": { "type": "string", "maxLength": 40, "description": "Optional second line shown under the name on the sign-in panel, the About window and the website header in this language only. Leave out for no second line; the default brand has none." },
               "forms": {
                 "type": "object",
-                "description": "Inflected forms of the full name, for languages that attach endings to it. Key = form id used in source as [[brand:<form>]]; value = the complete inflected text. Needed today: tr-TR {acc, dat, gen, loc, abl, rel} and ko-KR {subj, obj, topic, with, dir}. Example tr-TR: {\"acc\": \"AI WorkDeck'i\", \"loc\": \"AI WorkDeck'te\"}.",
+                "description": "Inflected forms of the full name, for languages that attach endings to it. Key = form id used in source as [[brand:<form>]]; value = the complete inflected text. Needed today: de-DE {comp} for compounds (AI-WorkDeck-Konto), tr-TR {acc, dat, gen, loc, abl, rel} and ko-KR {subj, obj, topic, with, dir}. Example tr-TR: {\"acc\": \"AI WorkDeck'i\", \"loc\": \"AI WorkDeck'te\"}.",
                 "propertyNames": { "pattern": "^[a-z]{2,8}$" },
                 "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 60 }
               }
