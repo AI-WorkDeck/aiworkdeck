@@ -1,15 +1,9 @@
 {
  "_note": "Values of the default brand still written into source, per file. Only check-source.mjs --lower changes this file; delete it when it is empty.",
  "files": {
-  "desktop/build/dmg-background.html": 2,
   "desktop/build/icon.png": 1,
   "desktop/build/installer.nsh": 2,
   "desktop/build/win/awd-oneclick-ui.nsh": 2,
-  "desktop/build/win/installer-header.html": 1,
-  "desktop/build/win/installer-sidebar.html": 1,
-  "desktop/build/win/oneclick-hero.html": 1,
-  "desktop/build/win/oneclick-mini-done.html": 1,
-  "desktop/build/win/oneclick-mini-install.html": 1,
   "desktop/build/win/ui-harness.nsi": 4,
   "desktop/lowa-build/ELYOFFICE_PATCH_AUDIT.md": 5,
   "desktop/lowa-build/REBUILD-2026-10-26.md": 5,

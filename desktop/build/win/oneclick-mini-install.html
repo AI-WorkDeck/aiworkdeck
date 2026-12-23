@@ -9,45 +9,46 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<script src="brand-art.js"></script>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   html, body { width: 360px; height: 132px; overflow: hidden; }
   body {
-    position: relative; background: #F9FBFA;
+    position: relative; background: rgb(var(--surface));
     font-family: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Helvetica Neue", sans-serif;
     -webkit-font-smoothing: antialiased;
   }
-  .frame { position: absolute; inset: 0; border: 1px solid #D2DDD7; z-index: 9; }
+  .frame { position: absolute; inset: 0; border: 1px solid rgb(var(--border)); z-index: 9; }
   .accent {
     position: absolute; left: 0; top: 0; width: 360px; height: 3px;
-    background: linear-gradient(90deg, #1E4D45 0%, #8FA89B 60%, #E8EFEA 100%);
+    background: linear-gradient(90deg, rgb(var(--accent)) 0%, rgb(var(--mint)) 60%, rgb(var(--surface-2)) 100%);
   }
   .logo { position: absolute; left: 17px; top: 14px; width: 30px; height: 30px; } /* 图标自带透明边距，30px 盒子 = 24px 底板 */
   .brand {
     position: absolute; left: 52px; top: 20px;
-    font-size: 14px; font-weight: 600; color: #0B1F1C; letter-spacing: 0.02em;
+    font-size: 14px; font-weight: 600; color: rgb(var(--text)); letter-spacing: 0.02em;
   }
   /* 状态行：主文案 + 右侧弱化的版本号（?ver= 传入，空则隐藏） */
   .status {
     position: absolute; left: 20px; top: 60px;
-    font-size: 13px; color: #0B1F1C; letter-spacing: 0.02em;
+    font-size: 13px; color: rgb(var(--text)); letter-spacing: 0.02em;
   }
   .hint {
     position: absolute; right: 20px; top: 61px;
-    font-size: 11px; color: #5C6763; letter-spacing: 0.14em;
+    font-size: 11px; color: rgb(var(--text-3)); letter-spacing: 0.14em;
   }
   /* 轨道 (20,100,320,6)=AWDUI_BAR：真进度条剥掉系统主题后是扁平色块，
      叠在这条圆角浅薄荷轨道上 */
   .track {
     position: absolute; left: 20px; top: 100px; width: 320px; height: 6px;
-    border-radius: 3px; background: #E8EFEA;
+    border-radius: 3px; background: rgb(var(--surface-2));
   }
 </style>
 </head>
 <body>
   <div class="accent"></div>
-  <img class="logo" src="../icon.png" alt="">
-  <div class="brand">AI WorkDeck</div>
+  <img class="logo" alt="">
+  <div class="brand"></div>
   <div class="status"
        data-zh-desktop="正在安装，请稍候" data-en-desktop="Installing, just a moment"
        data-zh-addin="正在安装 Office 插件" data-en-addin="Installing the Office add-in"></div>

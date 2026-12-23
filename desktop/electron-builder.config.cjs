@@ -7,7 +7,29 @@
 //   build/win/generated/brand.nsh  the NSIS defines of build/installer.nsh
 const fs = require('node:fs')
 const path = require('node:path')
-const { loadBrand, resolveBrand, assetPath } = require('../brand/tools/lib/brand.cjs')
+const { execFileSync } = require('node:child_process')
+const { loadBrand, assetPath } = require('../brand/tools/lib/brand.cjs')
+const { appBrand } = require('./main/brand')
+
+// Installer pictures: the brand's own, or drawn in its name and colours (scripts/render-installer-art.mjs)
+const DRAWN_ART = path.join(__dirname, 'bundled/brand/art')
+const INSTALLER_ART = {
+  dmgBackground: 'dmg-background.png',
+  installerSidebar: 'installer-sidebar.bmp',
+  installerHeader: 'installer-header.bmp',
+}
+const installerArt = (loaded, key) => assetPath(loaded, `art.${key}`) || path.join(DRAWN_ART, INSTALLER_ART[key])
+
+function drawMissingArt(loaded) {
+  const [only, keys] = process.platform === 'darwin' ? ['dmg', ['dmgBackground']] : ['win', ['installerSidebar', 'installerHeader']]
+  const missing = keys.filter((key) => !assetPath(loaded, `art.${key}`))
+  if (!missing.length) return
+  try {
+    execFileSync(process.execPath, [path.join(__dirname, 'scripts/render-installer-art.mjs'), '--out', DRAWN_ART, '--only', only], { stdio: 'inherit' })
+  } catch (e) {
+    throw new Error(`Could not draw the installer pictures. Fix the message above, or add your own: ${missing.map((key) => `assets.art.${key}`).join(', ')} in brand.json (sizes in brand/README.md)`)
+  }
+}
 
 const nsisString = (text) => String(text).replace(/\$/g, '$$$$').replace(/"/g, '$\\"')
 
@@ -27,7 +49,7 @@ function nsisDefines({ name, ids, sites }) {
 function builderConfig(loaded) {
   const { name, ids, company, source } = loaded.brand
   const icon = assetPath(loaded, 'appIcon.desktop')
-  const sidebar = assetPath(loaded, 'art.installerSidebar')
+  const sidebar = installerArt(loaded, 'installerSidebar')
   return {
     appId: ids.desktop.appId,
     productName: name.full,
@@ -40,11 +62,11 @@ function builderConfig(loaded) {
     },
     mac: { icon },
     win: { icon },
-    dmg: { title: `${name.full} \${version}`, background: assetPath(loaded, 'art.dmgBackground') },
+    dmg: { title: `${name.full} \${version}`, background: installerArt(loaded, 'dmgBackground') },
     nsis: {
       installerSidebar: sidebar,
       uninstallerSidebar: sidebar,
-      installerHeader: assetPath(loaded, 'art.installerHeader'),
+      installerHeader: installerArt(loaded, 'installerHeader'),
       shortcutName: name.full,
     },
   }
@@ -54,7 +76,7 @@ function builderConfig(loaded) {
 // AWD_BUILD_PROFILE=clean for a local build). The brand's own feed serves its normal edition, which would bring the
 // excluded parts back, so that package updates only from CLEAN_UPDATE_MANIFEST_URL, or never.
 function packagedBrand(loaded, env = process.env) {
-  const brand = resolveBrand(loaded)
+  const brand = appBrand(loaded)
   const clean = String(env.BUILD_PROFILE || env.AWD_BUILD_PROFILE || '').trim().toLowerCase() === 'clean'
   if (!clean || brand.features.buildProfile === 'clean') return brand
   const url = String(env.CLEAN_UPDATE_MANIFEST_URL || '').trim()
@@ -76,7 +98,7 @@ module.exports = () => {
   const loaded = loadBrand()
   write(path.join(__dirname, 'bundled/brand/brand.json'), JSON.stringify(packagedBrand(loaded), null, 2))
   write(path.join(__dirname, 'build/win/generated/brand.nsh'), nsisDefines(loaded.brand))
-  return builderConfig(loaded)
+  return { ...builderConfig(loaded), beforePack: () => drawMissingArt(loaded) }
 }
 module.exports.builderConfig = builderConfig
 module.exports.nsisDefines = nsisDefines
