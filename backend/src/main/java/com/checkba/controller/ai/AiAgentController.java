@@ -478,6 +478,8 @@ public class AiAgentController {
                 break;
         }
         var outcome = result.outcome();
+        // dev-board#2604: the next turn must know its edits were undone, not quote them from its earlier reply
+        if (!outcome.restored().isEmpty()) agentOrchestrator.noteUserUndo(conversationId);
         java.util.List<java.util.Map<String, Object>> failures = outcome.failures().stream()
                 .map(f -> java.util.Map.<String, Object>of(
                         "fileId", f.fileId(),

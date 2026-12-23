@@ -515,6 +515,8 @@ class AiAgentControllerTest {
             assertEquals("partial", body.get("status"));
             assertEquals(java.util.List.of("A.docx"), body.get("restored"));
             assertTrue(String.valueOf(body.get("failures")).contains("B.docx"), "失败的文件要点名：" + body);
+            // dev-board#2604: the next turn is told its edits were undone
+            verify(agentOrchestrator).noteUserUndo("conv-1");
 
             when(checkpoints.describeCheckpoint("conv-1")).thenReturn(java.util.List.of());
             assertEquals(Boolean.FALSE, ((java.util.Map<?, ?>) controller.undoStatus("conv-1", "s").getBody()).get("available"));

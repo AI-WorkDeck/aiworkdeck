@@ -122,6 +122,10 @@ LOWA 中英提示及工具描述默认“读 → 查找核对上下文 → 锚�
 **描述里挂着做不到的能力 = 模型反复往死路上撞、白烧步数预算**。已收窄成只宣告 start/end，
 并指向 `doc_select(target=paragraph|anchor)`（V4 起 `doc_goto` 并入 `doc_select`）。
 
+## 撤回 / 接受后的下一轮（dev-board#2604）
+
+用户在审阅面板接受、拒绝 AI 修订，或点「撤销本次 AI 修改」、或手改，都不经过后端；聊天侧的对账见 ai-chat.md「用户撤回 AI 修改后，下一轮要知道」。它依赖两个编辑器读：`get_document_text`（最终文本，不含已删修订）与 `list_revisions` 的 `author`（AI 修订署名固定 `AI WorkDeck`，office_thread.js `AI_AUTHOR`；改这个署名要同步 `EditStateLedger.AI_AUTHOR`）。
+
 ## 检查点恢复确认（dev-board#1084）
 
 - `DocumentCheckpointService.restore` 通过宿主专用 `doc_checkpoint_restore`（复用 editor_command 的 requestId/ACK，180秒）按 `prepare → 写回快照 → reload` 串行执行；只有实际重载完成才报告恢复成功。普通 `doc_reload_file` 仍保留对用户活动编辑器的保护，不能把它当作检查点已重载的依据。

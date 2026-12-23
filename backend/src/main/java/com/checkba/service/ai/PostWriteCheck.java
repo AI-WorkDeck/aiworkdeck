@@ -65,6 +65,9 @@ final class PostWriteCheck {
     private int writesAtVerify = -1;
     private boolean verifyClean;
     private boolean noticeChecked;
+    /** The last complete end-of-turn read and the write count it saw (dev-board#2604 reuses it). */
+    private List<Paragraph> lastRead;
+    private int writesAtLastRead = -1;
 
     /** 工具执行前：本轮第一次正文写入之前读底稿。 */
     synchronized void beforeTool(String toolName, Long activeFileId,
@@ -118,6 +121,7 @@ final class PostWriteCheck {
                     read.error() == null ? "too long" : read.error());
             return null;
         }
+        noteRead(read.paragraphs());
         PostWriteAudit.Result result = PostWriteAudit.check(baseline, read.paragraphs());
         log.info("[PostWriteVerify] conv={} result={} writes={} structural={} changed={} deleted={} issues={}",
                 conversationId, result.clean() ? "clean" : "issues", writes, structural, result.changed(),
@@ -145,11 +149,22 @@ final class PostWriteCheck {
                     read.error() == null ? "too long" : read.error());
             return null;
         }
+        noteRead(read.paragraphs());
         List<PostWriteAudit.Issue> numbering = PostWriteAudit.check(baseline, read.paragraphs()).issues().stream()
                 .filter(i -> i.kind() == PostWriteAudit.Kind.NUMBERING).toList();
         log.info("[PostWriteVerify] conv={} notice={} writes={}", conversationId,
                 numbering.isEmpty() ? "clean" : "numbering:" + numbering.size(), writes);
         return numbering.isEmpty() ? null : userNotice(numbering);
+    }
+
+    private void noteRead(List<Paragraph> paragraphs) {
+        lastRead = paragraphs;
+        writesAtLastRead = writes;
+    }
+
+    /** The document as read at the end of this turn, if no text write happened after that read; else null. */
+    synchronized List<Paragraph> currentRead() {
+        return lastRead != null && writesAtLastRead == writes ? lastRead : null;
     }
 
     static String userNotice(List<PostWriteAudit.Issue> issues) {
