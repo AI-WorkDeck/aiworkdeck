@@ -181,6 +181,9 @@ test('a value that the built brand has itself is allowed', () => {
 
 test('attribution and the Kotlin namespace pass, the application id does not', () => {
   assert.deepEqual(keys({ 'LICENSE.txt': 'AI WorkDeck', 'web/THIRD-PARTY-NOTICES.txt': 'AI WorkDeck', 'a.js': '/* SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors */x()' }), [])
+  const long = '/* SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 (BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED) and AI WorkDeck contributors'
+  assert.deepEqual(keys({ 'office_thread.js': long }), [])
+  assert.deepEqual(keys({ 'office_thread.js': `${long}\nAUTHOR = 'AI WorkDeck'` }), ['name.full'])
   assert.deepEqual(keys({ 'public/web/source.zip': zip({ 'a.js': 'AI WorkDeck' }) }), [])
   assert.deepEqual(keys({ 'public/other/source.zip': zip({ 'a.js': 'AI WorkDeck' }) }), ['name.full'])
   assert.deepEqual(keys({ 'app/classes2.dex': 'com.aiworkdeck.mobile.data.Catalog$Companion' }), [])

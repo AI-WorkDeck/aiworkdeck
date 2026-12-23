@@ -11,7 +11,7 @@ import { registrableDomain } from '../validate.mjs'
 import { openContainer } from './archive.mjs'
 
 /** Our copyright line in a file header names the holder of the code, not the product. */
-const HEADER_LINE = 'SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors'
+const HEADER_LINE = /SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司(?: \(BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED\))? and AI WorkDeck contributors/g
 export const blankHeaders = (text) => text.replaceAll(HEADER_LINE, (m) => ' '.repeat(m.length))
 /** How much text around a candidate the full rules see; more than the longest value and a line with a comment. */
 const MARGIN = 4096

@@ -1802,7 +1802,7 @@
   "supportDialog.title": "支持 AI WorkDeck",
   "transparencyPage.metaDescription": "AI WorkDeck 每半年公佈一次帳目與使用情況：收入、支付通道費、第三方服務成本、發起人前期墊付開銷與捐贈去向，憑證原件一並公開，官網與 GitHub 同步發佈。",
   "updatesPage.metaDescription": "AI WorkDeck 桌面端版本與更新說明：每一版為法律起草、外掛與載入項帶來的改動，以及小版本應用內補丁、大版本全量安裝包的更新方式。",
-  "updatesPage.release0870.items.0": "AI WorkDeck 的營運與著作權主體統一為北京公富資訊技術有限公司。",
+  "updatesPage.release0870.items.0": "AI WorkDeck 的營運與著作權主體統一為北京公富信息技术有限公司。",
   "updatesPage.release0880.items.4": "可跨專案使用的外掛程式，現在能在您目前開啟的專案中，透過 AI WorkDeck 內建的編輯器開啟並編輯 Word 檔案。",
   "updatesPage.release0900.items.3": "國際站（workdeck.ai）的登入與設定不再出現中國大陸個人資料出境的單獨同意，僅以電子郵件註冊的網站也不再要求填寫手機號碼；中國大陸站臺維持不變。",
   "updatesPage.release0920.items.4": "其他改進：斷網時交稿，案卷頁各處都會說明連網後自動交稿，連網後自動交出；律所自建的案件庫接收大檔案和錄音，不再要求開通 AI WorkDeck 雲端備份；專案群組助手可以讀取群組裡每個人都有權檢視的案卷檔案，並在回覆末尾列出讀了哪些（伺服器完成更新後生效）；已登入時模型選單不再提示登入，載入失敗時提供「重試」；檢查更新遇到網路故障，幾分鐘內自動重試；非中文介面的外掛市集顯示技能和外掛的英文名稱，目前版本裝不了的外掛新版本會提示先更新應用程式；Windows 和 Mac 上本機服務啟動更快。",
