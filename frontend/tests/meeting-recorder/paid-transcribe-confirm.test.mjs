@@ -354,5 +354,6 @@ test('精确单价：每分钟与总价照实显示，余额不足按向上取�
 test('精确价文案：传输报价也用它', () => {
   assert.deepEqual([0.0437, 0.005, 0, 0.5, 1, 1.2, 60, 8.947212].map(c => exactCentsToCreditsText(c)), ['0.0004', '<0.0001', '0.00', '0.005', '0.01', '0.012', '0.60', '0.0895'])
   assert.equal(estimateAsrCost({ unit: 'minute', creditsPerUnit: 1, exactCentsPerUnit: 0.14 }, 50 * 60000).needCents, 7, '浮点尾巴不能多要一分')
+  assert.equal(estimateAsrCost({ unit: 'minute', creditsPerUnit: 1, exactCentsPerUnit: 0.178944 }, 670601).needCents, 3, '真实的零头（2.0000004224 分）不能抹掉')
   assert.match(readFileSync(new URL('../../src/components/project-list/AccountProjectCatalog.vue', import.meta.url), 'utf8'), /exactCentsToCreditsText\(quote\.exactCents \?\? quote\.credits\)/)
 })

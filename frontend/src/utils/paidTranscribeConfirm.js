@@ -41,7 +41,7 @@ export function exactCentsToCreditsText(cents) {
 }
 
 /** 向上取整到整分；先抹掉浮点尾巴（50 × 0.14 = 7.000000000000001） */
-const wholeCents = (n) => Math.ceil(Number(n.toFixed(6)))
+const wholeCents = (n) => Math.ceil(Number(n.toFixed(9)))
 
 /**
  * 估算文案所需的数：单价 creditsPerUnit 与余额同为「分」，只认按分钟计价的行。
