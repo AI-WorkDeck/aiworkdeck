@@ -4,16 +4,10 @@
   "authority": "本文件是 AI WorkDeck 各端品牌文案（眉标、主标题、导语、十类工作来源、核心价值）的唯一真源，与 design/tokens/awd-palette.json 同一机制。改文案只改这里，再同步各端副本；桌面端 locale 的 onboarding.unlock.brand.* 由 frontend/scripts/check-brand-copy.mjs 逐字对拍。",
   "source": "tagline / lead / sources 逐字取自官网仓 master（Codex 2026-09-23 定稿）：components/sections/EditionHome.tsx、Hero.tsx、ConvergenceHero.tsx。valueStatement 为维护者拍板的核心价值，本轮登录页不展示，供各端后续统一引用。",
   "consumers": [
-    "checkba_cloud: frontend/src/locales/{zh-CN,en-US}/onboarding.js 的 unlock.brand.*（桌面解锁页与云端浏览器登录页左栏共用，组件 frontend/src/components/BrandShowcase.vue）",
-    "checkba_cloud: productNameZh → frontend/src/config/product-name.js（登录页左栏）与 desktop/main/about-window.js（关于窗口），分别由 check-brand-copy.mjs 与 about-window.test.js 对拍",
-    "aiworkdeck-website: productNameZh → lib/site-config.ts（国内站 zh 页面的导航栏与页脚）"
+    "checkba_cloud: frontend/src/locales/{zh-CN,en-US}/onboarding.js 的 unlock.brand.*（桌面解锁页与云端浏览器登录页左栏共用，组件 frontend/src/components/BrandShowcase.vue）"
   ],
   "copy": {
     "brand": { "zh": "AI WorkDeck", "en": "AI WorkDeck" },
-    "productNameZh": {
-      "zh": "包晴天AI律师工作台",
-      "_decision": "2026-12-22 本人选定方案 A（item 464）：只作 AI WorkDeck 下面的第二行，只在简体中文界面显示。注册名仍是 AI WorkDeck，所有名称字段（应用名、商店名、小程序名、备案名、安装包与文件名）都不用它。"
-    },
     "edition": { "zh": "社区版", "en": "Community Edition" },
     "tagline": {
       "zh": "律师的 IDE",
