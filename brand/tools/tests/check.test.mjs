@@ -238,8 +238,8 @@ test('source: a count may go down and never up; without a baseline it must be ze
 })
 
 test('source: grammar forms are found as tokens and written out, an unknown form is an error', () => {
-  const found = scan({ 'frontend/src/locales/tr-TR/a.js': "'[[brand:loc]]' \"AI WorkDeck'i aç\"", 'frontend/src/locales/ko-KR/a.js': 'AI WorkDeck은' })
-  assert.deepEqual(Object.fromEntries(Object.entries(found.forms).map(([k, v]) => [k, [...v].sort()])), { 'tr-TR': ['acc', 'loc'], 'ko-KR': ['topic'] })
+  const found = scan({ 'frontend/src/locales/tr-TR/a.js': "'[[brand:loc]]' \"AI WorkDeck'i aç\"", 'frontend/src/locales/ko-KR/a.js': 'AI WorkDeck은', 'frontend/src/locales/de-DE/a.js': 'AI-WorkDeck-Konto', 'frontend/src/locales/fr-FR/a.js': 'AI-WorkDeck' })
+  assert.deepEqual(Object.fromEntries(Object.entries(found.forms).map(([k, v]) => [k, [...v].sort()])), { 'tr-TR': ['acc', 'loc'], 'ko-KR': ['topic'], 'de-DE': ['comp'] })
   assert.match(scan({ 'frontend/src/locales/tr-TR/a.js': '[[brand:voc]]' }).formErrors[0], /no form "voc" for tr-TR/)
   assert.match(scan({ 'frontend/src/locales/de-DE/a.js': '[[brand:loc]]' }).formErrors[0], /no form "loc" for de-DE/)
 })
