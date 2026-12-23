@@ -72,6 +72,7 @@ export default {
   "confirmRemove": "Dieses Mitglied aus dem Team entfernen? Seine bisherigen Statistiken bleiben erhalten.",
   "removeCodeNote": "Der bisherige Einladungscode wird ungültig. Senden Sie den neuen an alle, die noch nicht beigetreten sind.",
   "removeFirmCodeNote": "Der bisherige Kanzlei-Einladungscode wird ungültig. Senden Sie den neuen an alle Teams, die noch nicht beigetreten sind.",
+  "removeInvitesNote": "Offene Einladungen dieser Person werden geschlossen: {n}.",
   "removeDone": "Entfernt",
   "removeDoneDesc": "Alte Einladungscodes sind nicht mehr gültig. Ab jetzt gilt:",
   "confirmLeave": "Team verlassen? Sie können die Teamstatistiken danach nicht mehr einsehen.",

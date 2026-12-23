@@ -72,6 +72,7 @@ export default {
   "confirmRemove": "Rimuovere questo membro dal team? Le sue statistiche passate verranno conservate.",
   "removeCodeNote": "Il codice di invito attuale non funzionerà più: invia quello nuovo a chi non si è ancora unito.",
   "removeFirmCodeNote": "Il codice di invito attuale dello studio non funzionerà più: invia quello nuovo ai team che non si sono ancora uniti.",
+  "removeInvitesNote": "Gli inviti in sospeso inviati da questa persona verranno annullati: {n}.",
   "removeDone": "Rimozione completata",
   "removeDoneDesc": "I vecchi codici di invito non funzionano più. D'ora in poi usa:",
   "confirmLeave": "Uscire dal team? Non potrai più vedere le statistiche del team.",

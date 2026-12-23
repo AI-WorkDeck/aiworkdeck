@@ -72,6 +72,7 @@ export default {
   "confirmRemove": "Remover este membro da equipe? As estatísticas anteriores dele serão mantidas.",
   "removeCodeNote": "O código de convite atual deixará de funcionar; envie o novo a quem ainda não entrou.",
   "removeFirmCodeNote": "O código de convite atual da empresa deixará de funcionar; envie o novo às equipes que ainda não entraram.",
+  "removeInvitesNote": "Os convites pendentes enviados por esta pessoa serão cancelados: {n}.",
   "removeDone": "Remoção concluída",
   "removeDoneDesc": "Os códigos de convite antigos não funcionam mais. A partir de agora, use:",
   "confirmLeave": "Sair da equipe? Você não verá mais as estatísticas da equipe.",

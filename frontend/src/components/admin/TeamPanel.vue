@@ -1301,6 +1301,10 @@ export default {
     knowsFirmCode(member) {
       return !!(this.firm && this.firm.isHead) && member.role === 'ADMIN'
     },
+    // 这个人不再是管理者之后，他发出的、还没被接受的邀请会一并关闭；没有或旧服务端就缺 openInvites
+    invitesNote(member) {
+      return member.openInvites > 0 ? [this.$t('team.removeInvitesNote', { n: member.openInvites })] : []
+    },
     // 旧服务端不换码、响应里也没有新码：那就和以前一样，做完只刷新列表
     showNewCodes(result, title, name) {
       const { joinCode = '', firmJoinCode = '' } = result || {}
@@ -1315,6 +1319,7 @@ export default {
         content: [
           this.$t('team.confirmChangeRole', { name, from: this.roleLabel(member.role), to: this.roleLabel(next) }),
           ...(this.knowsFirmCode(member) ? [this.$t('team.removeFirmCodeNote')] : []),
+          ...(next === 'MEMBER' ? this.invitesNote(member) : []),
         ].join('\n'),
         success: (res) => {
           if (!res.confirm) return
@@ -1350,6 +1355,7 @@ export default {
           name,
           this.$t('team.removeCodeNote'),
           ...(this.knowsFirmCode(member) ? [this.$t('team.removeFirmCodeNote')] : []),
+          ...this.invitesNote(member),
           this.$t('team.confirmRemove'),
         ].join('\n'),
         confirmText: this.$t('team.removeMember'),

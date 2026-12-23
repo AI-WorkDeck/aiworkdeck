@@ -72,6 +72,7 @@ export default {
   "confirmRemove": "Buang ahli ini daripada pasukan? Statistik lampau mereka akan disimpan.",
   "removeCodeNote": "Kod jemputan semasa tidak akan berfungsi lagi, jadi hantarkan kod baharu kepada sesiapa yang belum menyertai.",
   "removeFirmCodeNote": "Kod jemputan firma semasa tidak akan berfungsi lagi, jadi hantarkan kod baharu kepada pasukan yang belum menyertai.",
+  "removeInvitesNote": "Jemputan belum diterima yang dihantar oleh orang ini akan dibatalkan: {n}.",
   "removeDone": "Telah dibuang",
   "removeDoneDesc": "Kod jemputan lama tidak lagi berfungsi. Gunakan kod baharu ini.",
   "confirmLeave": "Tinggalkan pasukan? Anda tidak lagi dapat melihat statistik pasukan.",

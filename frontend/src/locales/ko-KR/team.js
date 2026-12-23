@@ -73,6 +73,7 @@ export default {
   "confirmRemove": "이 멤버를 팀에서 내보내시겠습니까? 이전 통계 기록은 유지됩니다.",
   "removeCodeNote": "기존 초대 코드는 더 이상 사용할 수 없게 되므로 아직 참여하지 않은 사람에게 새 코드를 보내 주세요.",
   "removeFirmCodeNote": "기존 사무소 초대 코드는 더 이상 사용할 수 없게 되므로 아직 참여하지 않은 팀에 새 코드를 보내 주세요.",
+  "removeInvitesNote": "이 멤버가 보낸 대기 중인 초대도 취소됩니다: {n}건.",
   "removeDone": "제거되었습니다",
   "removeDoneDesc": "이전 초대 코드는 더 이상 사용할 수 없습니다. 아래의 새 코드를 사용하세요.",
   "confirmLeave": "팀에서 나가시겠습니까? 나가면 팀 통계를 볼 수 없습니다.",

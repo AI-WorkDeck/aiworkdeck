@@ -73,6 +73,7 @@ export default {
   "confirmRemove": "Xóa thành viên này khỏi nhóm? Thống kê lịch sử của họ vẫn được giữ lại.",
   "removeCodeNote": "Mã lời mời hiện tại sẽ không còn dùng được, vì vậy hãy gửi mã mới cho những người chưa tham gia.",
   "removeFirmCodeNote": "Mã lời mời hiện tại của công ty sẽ không còn dùng được, vì vậy hãy gửi mã mới cho những nhóm chưa tham gia.",
+  "removeInvitesNote": "Các lời mời đang chờ do người này gửi sẽ bị hủy: {n}.",
   "removeDone": "Đã xóa",
   "removeDoneDesc": "Mã lời mời cũ không còn dùng được. Hãy dùng mã mới này.",
   "confirmLeave": "Rời khỏi nhóm? Bạn sẽ không còn xem được thống kê của nhóm nữa.",

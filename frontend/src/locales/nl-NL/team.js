@@ -72,6 +72,7 @@ export default {
   "confirmRemove": "Dit lid uit het team verwijderen? De eerdere statistieken blijven behouden.",
   "removeCodeNote": "De huidige uitnodigingscode werkt straks niet meer; stuur de nieuwe naar iedereen die nog niet lid is.",
   "removeFirmCodeNote": "De huidige uitnodigingscode van het kantoor werkt straks niet meer; stuur de nieuwe naar teams die nog niet zijn toegetreden.",
+  "removeInvitesNote": "Openstaande uitnodigingen van deze persoon worden gesloten: {n}.",
   "removeDone": "Verwijderd",
   "removeDoneDesc": "Oude uitnodigingscodes werken niet meer. Gebruik voortaan:",
   "confirmLeave": "Het team verlaten? U ziet de teamstatistieken daarna niet meer.",

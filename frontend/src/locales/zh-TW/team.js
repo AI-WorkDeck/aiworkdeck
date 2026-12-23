@@ -73,6 +73,7 @@ export default {
   "confirmRemove": "確認將該成員移出團隊？移出後他的歷史統計仍會保留。",
   "removeCodeNote": "移除後，原來的邀請碼會失效，請把新的邀請碼發給還沒加入的人。",
   "removeFirmCodeNote": "原來的律所邀請碼會失效，請把新的邀請碼發給還沒加入的團隊。",
+  "removeInvitesNote": "對方發出的、還沒被接受的邀請會一併關閉：{n} 條。",
   "removeDone": "已移除",
   "removeDoneDesc": "原來的邀請碼已失效，請使用下面的新邀請碼。",
   "confirmLeave": "確認退出團隊？退出後你看不到團隊統計。",

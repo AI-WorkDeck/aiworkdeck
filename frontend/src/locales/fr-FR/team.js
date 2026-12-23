@@ -72,6 +72,7 @@ export default {
   "confirmRemove": "Retirer ce membre de l'équipe ? Ses statistiques passées seront conservées.",
   "removeCodeNote": "Le code d'invitation actuel ne fonctionnera plus : envoyez le nouveau aux personnes qui n'ont pas encore rejoint l'équipe.",
   "removeFirmCodeNote": "Le code d'invitation actuel du cabinet ne fonctionnera plus : envoyez le nouveau aux équipes qui ne l'ont pas encore rejoint.",
+  "removeInvitesNote": "Les invitations en attente envoyées par cette personne seront annulées : {n}.",
   "removeDone": "Retrait effectué",
   "removeDoneDesc": "Les anciens codes d'invitation ne fonctionnent plus. Utilisez désormais :",
   "confirmLeave": "Quitter l'équipe ? Vous ne verrez plus les statistiques de l'équipe.",

@@ -20,7 +20,7 @@ async function act(name, target, { firm = null, answer = { ok: true }, confirm =
   const options = loadSfcOptions(file, {
     removeTeamMember: api('member'), removeFirmTeam: api('team'), updateTeamMemberRole: api('role'), notifyOrgChanged() {},
   })
-  const vm = makeVm(options, { $t: (k, p) => (p ? `${k} ${p.name}` : k) })
+  const vm = makeVm(options, { $t: (k, p) => (p ? `${k} ${p.name ?? p.n}` : k) })
   Object.assign(vm, { firm, toast() {}, reload: async () => { calls.push(['reload']) } })
   vm[name](target)
   dialog.success({ confirm })
@@ -76,4 +76,20 @@ test('cancelled or refused: no codes, nothing removed', async () => {
   assert.deepEqual(cancelled.calls, [])
   assert.equal(cancelled.vm.newCodes, null)
   assert.equal((await act('onRemoveMember', member, { answer: new Error('refused') })).vm.newCodes, null)
+})
+
+test('open invitations of a removed or demoted admin are counted before the click, only when there are any', async () => {
+  const note = 'team.removeInvitesNote 2'
+  const inviter = { ...admin, openInvites: 2 }
+  assert.deepEqual((await act('onRemoveMember', inviter, { firm: HEAD })).lines,
+    ['Lin', 'team.removeCodeNote', 'team.removeFirmCodeNote', note, 'team.confirmRemove'])
+  assert.deepEqual((await act('onChangeRole', inviter, { firm: HEAD })).lines,
+    ['team.confirmChangeRole Lin', 'team.removeFirmCodeNote', note])
+  assert.deepEqual((await act('onChangeRole', inviter)).lines, ['team.confirmChangeRole Lin', note], 'also outside a head team')
+  assert.equal((await act('onChangeRole', { ...member, openInvites: 2 })).lines.length, 1, 'not when somebody becomes an admin')
+  for (const openInvites of [undefined, null, 0]) {
+    for (const name of ['onRemoveMember', 'onChangeRole']) {
+      assert.ok(!(await act(name, { ...admin, openInvites })).lines.some((l) => l.includes('InvitesNote')))
+    }
+  }
 })

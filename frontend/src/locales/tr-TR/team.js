@@ -72,6 +72,7 @@ export default {
   "confirmRemove": "Bu üye ekipten çıkarılsın mı? Geçmiş istatistikleri korunur.",
   "removeCodeNote": "Mevcut davet kodu geçersiz olacak; yeni kodu henüz katılmamış kişilere gönderin.",
   "removeFirmCodeNote": "Mevcut firma davet kodu geçersiz olacak; yeni kodu henüz katılmamış ekiplere gönderin.",
+  "removeInvitesNote": "Bu kişinin gönderdiği bekleyen davetler iptal edilecek: {n}.",
   "removeDone": "Kaldırıldı",
   "removeDoneDesc": "Eski davet kodları artık geçerli değil. Bundan sonra şunu kullanın:",
   "confirmLeave": "Ekipten ayrılmak istiyor musunuz? Artık ekip istatistiklerini göremezsiniz.",
