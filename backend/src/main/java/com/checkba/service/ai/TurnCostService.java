@@ -286,7 +286,7 @@ public class TurnCostService {
             new java.util.LinkedHashMap<>(64, 0.75f, true) {
                 @Override protected boolean removeEldestEntry(Map.Entry<String, AccountService.ConnectionSnapshot> eldest) { return size() > 5000; }
             });
-    /** Platform key fingerprint to the account it was obtained for. */
+    /** Platform key fingerprint to the fingerprint of the connection it was issued to. */
     private final Map<String, String> keyOwners = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.Set<String> waiting = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private volatile LocalDateTime offUntil;
@@ -316,23 +316,16 @@ public class TurnCostService {
         }
     }
 
-    private String accountName(AccountService.ConnectionSnapshot conn) {
-        if (conn == null || conn.key() == null || conn.key().isBlank()) return null;
-        String account = accountService.billingAccountOrNull();
-        return account != null ? account : conn.fingerprint();
-    }
-
     private final TurnGenerations.Listener onCall = new TurnGenerations.Listener() {
-        @Override public void keyObtained(String apiKey) {
-            String account = accountName(accountService.connectionSnapshot());
-            if (account != null) keyOwners.putIfAbsent(PlatformAiKeyCipher.fingerprint(apiKey), account);
+        @Override public void keyObtained(String apiKey, String owner) {
+            keyOwners.put(PlatformAiKeyCipher.fingerprint(apiKey), owner);
         }
 
         @Override public Object payerNow(String apiKey) {
             AccountService.ConnectionSnapshot conn = accountService.connectionSnapshot();
-            String account = accountName(conn);
+            if (conn == null || conn.fingerprint() == null || apiKey == null) return null;
             // A model can outlive an account change (long turns keep it), so its key says whose it is
-            return account != null && apiKey != null && account.equals(keyOwners.get(PlatformAiKeyCipher.fingerprint(apiKey))) ? conn : null;
+            return conn.fingerprint().equals(keyOwners.get(PlatformAiKeyCipher.fingerprint(apiKey))) ? conn : null;
         }
 
         @Override public boolean paidBy(String tag, Object payer) {

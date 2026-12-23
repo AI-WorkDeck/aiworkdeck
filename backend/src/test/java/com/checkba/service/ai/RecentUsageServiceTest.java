@@ -38,10 +38,11 @@ class RecentUsageServiceTest {
     private final com.checkba.service.account.AccountService account = mock(com.checkba.service.account.AccountService.class);
     private final LocalDateTime now = LocalDateTime.now();
     private RecentUsageService service;
+    private PlatformTurnChargeRepository charges;
 
     @BeforeEach
     void setUp() {
-        PlatformTurnChargeRepository charges = mock(PlatformTurnChargeRepository.class);
+        charges = mock(PlatformTurnChargeRepository.class);
         when(charges.findAllById(anyIterable())).thenAnswer(inv -> {
             List<PlatformTurnCharge> out = new ArrayList<>();
             for (Object tag : (Iterable<?>) inv.getArgument(0)) if (stored.containsKey(tag)) out.add(stored.get(tag));
@@ -292,5 +293,24 @@ class RecentUsageServiceTest {
         } finally {
             PlatformTurnScope.endWork(open);
         }
+    }
+
+    @Test
+    @DisplayName("Unfinished charges without a row take turns, even when some never get an answer")
+    void unfinishedChargesTakeTurns() {
+        when(account.billingAccountOrNull()).thenReturn("intl:a");
+        List<PlatformTurnCharge> open = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            PlatformTurnCharge c = charge(0, 0, now.minusMinutes(30 - i));
+            c.setTurnTag(String.valueOf((char) ('a' + i)).repeat(32));
+            c.setSettled(false);
+            open.add(c);
+        }
+        when(charges.findWithoutUsage("intl:a")).thenReturn(open);
+        for (int i = 0; i < 3; i++) {
+            assertEquals(List.of(), service.lines(1L, List.of(), 1, WAIT), "no amount, no line");
+            try { Thread.sleep(5); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        }
+        for (PlatformTurnCharge c : open) verify(turnCost, times(1)).readTurnCharge(1L, c.getTurnTag());
     }
 }

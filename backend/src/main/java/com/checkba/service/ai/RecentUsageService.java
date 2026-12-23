@@ -121,7 +121,8 @@ public class RecentUsageService {
         List<PlatformTurnCharge> withoutUsage = account == null ? List.of() : fresh(() -> charges.findWithoutUsage(account));
         // The longest not asked about first, so that ones that never get an amount do not block the others
         withoutUsage.stream().filter(c -> !complete(c) && !TurnGenerations.incomplete(c.getTurnTag()) && startedAt(c).isAfter(now.minus(ASK_FOR)))
-                .sorted(Comparator.comparing(PlatformTurnCharge::getCheckedAt)).limit(shown)
+                .sorted(Comparator.comparing((PlatformTurnCharge c) -> lastAsked.getOrDefault(c.getTurnTag(), 0L))
+                        .thenComparing(PlatformTurnCharge::getCheckedAt)).limit(shown)
                 .map(PlatformTurnCharge::getTurnTag).filter(asking::add).forEach(tag -> asked.put(tag, ask(userId, tag)));
         if (!asked.isEmpty()) {
             await(CompletableFuture.allOf(asked.values().toArray(CompletableFuture[]::new)), deadline);
@@ -149,7 +150,13 @@ public class RecentUsageService {
         return !asking.isEmpty();
     }
 
+    /** When a turn was last asked about, whatever the answer was. */
+    private final Map<String, Long> lastAsked = java.util.Collections.synchronizedMap(new LinkedHashMap<>(64, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, Long> eldest) { return size() > 5000; }
+    });
+
     private CompletableFuture<Void> ask(Long userId, String tag) {
+        lastAsked.put(tag, System.currentTimeMillis());
         return CompletableFuture.runAsync(() -> {
             try {
                 turnCost.readTurnCharge(userId, tag);

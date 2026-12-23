@@ -340,7 +340,7 @@ class TurnCostServiceTest {
         svc.setReportDelaysForTest(20, 20, 20);
         svc.setReadDelaysForTest(100, 100);
         svc.startReporting();
-        TurnGenerations.keyObtained("sk-or-synthetic");
+        TurnGenerations.keyObtained("sk-or-synthetic", "fp");
         return svc;
     }
 
@@ -422,7 +422,7 @@ class TurnCostServiceTest {
         svc.startReporting();
         try {
             assertNull(TurnGenerations.payerNow("sk-or-key-of-a"), "unknown owner");
-            TurnGenerations.keyObtained("sk-or-key-of-a");
+            TurnGenerations.keyObtained("sk-or-key-of-a", "fa");
             when(account.connectionSnapshot()).thenReturn(b);
             when(account.billingAccountOrNull()).thenReturn("intl:b");
             assertNull(TurnGenerations.payerNow("sk-or-key-of-a"), "obtained for a, first used after the switch");
