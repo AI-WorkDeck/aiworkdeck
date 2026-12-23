@@ -75,13 +75,16 @@
             <text class="legal-link" @tap="openLegalLink(LEGAL_URLS.source)">{{ LEGAL_URLS.source }}</text>
             <text> · {{ $t('admin.legalLicenseLabel') }}</text>
             <text class="legal-link" @tap="openLegalLink(LEGAL_URLS.license)">LICENSE</text>
-            <text> · {{ $t('admin.legalTrademarkLabel') }}</text>
-            <text class="legal-link" @tap="openLegalLink(LEGAL_URLS.trademarks)">TRADEMARKS.md</text>
+            <template v-if="!UPSTREAM_NOTICE">
+              <text> · {{ $t('admin.legalTrademarkLabel') }}</text>
+              <text class="legal-link" @tap="openLegalLink(LEGAL_URLS.trademarks)">TRADEMARKS.md</text>
+            </template>
           </view>
-          <view class="legal-line legal-links">
+          <view v-if="!UPSTREAM_NOTICE" class="legal-line legal-links">
             <text class="legal-link" @tap="openContributors">{{ $t('admin.legalContributors') }}</text>
           </view>
-          <text class="legal-line">{{ $t('admin.legalTrademark') }}</text>
+          <!-- 换标的产品：版权行只写自己的公司，另起一行原样写明原项目（不翻译）；商标说明是我们自己的，不替别人声明 -->
+          <text class="legal-line">{{ UPSTREAM_NOTICE || $t('admin.legalTrademark') }}</text>
         </view>
       </view>
 
@@ -301,7 +304,7 @@
           <template v-if="accountLoadState === 'ready' && account.connected">
             <!-- 会员钱包卡（dev-board#183）：余额 + 充值 + 等级/成长值/升档进度。
                  原「余额」小指标行（account-metrics）已收进本卡，别再加回去。 -->
-            <SettingsSection :title="$t('admin.walletCardTitle')" :description="$t(isCnSite ? 'admin.walletCardSubtitle' : 'admin.walletCardSubtitleUsd')">
+            <SettingsSection :title="$t(showTiers ? 'admin.walletCardTitle' : 'admin.walletBalanceLabel')" :description="showTiers ? $t(isCnSite ? 'admin.walletCardSubtitle' : 'admin.walletCardSubtitleUsd') : ''">
                 <view class="provider-card">
                   <view class="wallet-main">
                     <view class="wallet-left">
@@ -309,11 +312,11 @@
                       <text class="wallet-balance-value">{{ walletBalanceText }}</text>
                       <!-- 包晴天积分通道：不在本应用充值（dev-board BQT 积分通道） -->
                       <text v-if="isBqtBilling" class="account-note">{{ $t('admin.bqtPayInApp') }}</text>
-                      <button v-else class="btn-primary wallet-recharge-btn" @tap="showRecharge = true">
+                      <button v-else-if="topUpOffered" class="btn-primary wallet-recharge-btn" @tap="showRecharge = true">
                         {{ $t('admin.rechargeButton') }}
                       </button>
                     </view>
-                    <view v-if="membershipData" class="wallet-right">
+                    <view v-if="membershipData && showTiers" class="wallet-right">
                       <view class="wallet-tier-row">
                         <text class="wallet-tier-badge">{{ membershipTierName }}</text>
                         <text class="wallet-growth">{{ $t('admin.growthPointsLabel', { points: membershipData.growthPoints || 0 }) }}</text>
@@ -377,7 +380,7 @@
                     </view>
                   </view>
                   <!-- 等级规则：七档表全部来自 getAccountMembership 的 tiers，不在前端硬编码第二份 -->
-                  <view class="wallet-rules">
+                  <view v-if="showTiers" class="wallet-rules">
                     <view class="wallet-rules-head">
                       <text class="wallet-rules-toggle" @tap="tierRulesOpen = !tierRulesOpen">
                         {{ tierRulesOpen ? $t('admin.tierRulesCollapse') : $t('admin.tierRulesToggle') }}
@@ -405,7 +408,7 @@
                 </view>
             </SettingsSection>
 
-            <SettingsSection v-if="subscription" :title="$t('admin.subscriptionTitle')" :description="$t('admin.subscriptionSeparate')">
+            <SettingsSection v-if="subscription && plan" :title="plan.title" :description="$t('admin.subscriptionSeparate')">
               <view v-if="subscription.active" class="provider-card">
                 <text class="provider-name">{{ $t('admin.subscriptionMonth', { used: subscriptionCredits(subscription.monthlyUsedCents), limit: subscriptionCredits(subscription.monthlyLimitCents) }) }}</text>
                 <text class="account-note">{{ $t('admin.subscriptionWeek', { used: subscriptionCredits(subscription.weeklyUsedCents), limit: subscriptionCredits(subscription.weeklyLimitCents) }) }}</text>
@@ -419,9 +422,9 @@
                 </view>
               </view>
               <view v-else class="provider-card">
-                <text class="account-note">{{ $t(isCnSite ? 'admin.subscriptionInactiveNoteCn' : 'admin.subscriptionInactiveNote') }}</text>
+                <text class="account-note">{{ isCnSite ? plan.inactiveOffer : plan.inactiveNote }}</text>
                 <text v-if="isBqtBilling" class="account-note">{{ $t('admin.bqtPayInApp') }}</text>
-                <button v-else class="comp-btn" @tap="isCnSite ? onSubscribePro() : openSubscriptionAccount()">{{ $t(isCnSite ? 'admin.subscriptionSubscribeBtnCn' : 'admin.subscriptionSubscribeBtn') }}</button>
+                <button v-else class="comp-btn" @tap="isCnSite ? onSubscribePro() : openSubscriptionAccount()">{{ isCnSite ? plan.subscribe : $t('admin.subscriptionSubscribeBtn') }}</button>
               </view>
             </SettingsSection>
 
@@ -456,7 +459,7 @@
                     {{ (accountPlatform && accountPlatform.message) || $t('admin.platformUnreachable') }}
                   </text>
                   <!-- 购买在官网完成，桌面端拉一次即可看到新解锁的功能 -->
-                  <text class="account-hint">{{ $t('admin.refreshEntitlementsHint') }}</text>
+                  <text v-if="sellsAnything" class="account-hint">{{ $t('admin.refreshEntitlementsHint') }}</text>
                   <!-- 团队一行（设计 §10.4 第 2 条）：账户与团队是同一件事的两面，
                        在这里看得见「我在不在团队里」，并且能一步走过去。
                        取不到时整行不渲染——不拿「未加入」去顶「没问出来」。 -->
@@ -1096,7 +1099,8 @@
 </template>
 
 <script>
-import { DOWNLOAD_PAGE, SOURCE_URL } from '@/config/brand.js'
+import { DOWNLOAD_PAGE, MEMBERSHIP_TIERS, SOURCE_URL, UPSTREAM_NOTICE, asksCrossBorderConsent } from '@/config/brand.js'
+import { canTopUp, planOf, sellsAnything } from '@/utils/offers.js'
 import { errorText } from '@/utils/errorToast.js'
 import {
   getAdminConfig, saveAdminConfig,
@@ -1244,6 +1248,7 @@ export default {
       // 「关于」区块的三条链接（AGPL §0 告示）。仓库根 LICENSE = AGPL-3.0，
       // 商标说明 = legal/TRADEMARKS.md，都指 master 分支的常驻路径。
       // 品牌没有给源码地址时整行不显示。
+      UPSTREAM_NOTICE,
       LEGAL_URLS: SOURCE_URL ? {
         source: SOURCE_URL,
         license: `${SOURCE_URL}/blob/master/LICENSE`,
@@ -1265,7 +1270,8 @@ export default {
       activeNav: cachedIsAdmin() ? 'ai' : 'personal_settings',
       /** 服务端记录的同意时间戳；空 = 未同意或告知文本已改版需重新征求 */
       crossBorderConsentAt: '',
-      crossBorderApplies: true,
+      crossBorderApplies: asksCrossBorderConsent(siteLinks().current),
+      showTiers: MEMBERSHIP_TIERS,
       // 三组导航（个人 / 系统 / 我的工作）。group 只决定排版分组，可见性一律在 visibleNavItems 里判。
       navItems: [
         // 2026-08-20 从个人中心搬来的四栏（工作记录 / 立案与利冲 / 全部收藏 / 我的待办）现在单列
@@ -1455,7 +1461,7 @@ export default {
     legalProductLine() {
       const v = this.update.effectiveVersion || this.update.appVersion || ''
       const name = this.$t('common.productName')
-      return (v ? name + ' ' + v : name) + ' · ' + this.$t('admin.legalCopyright')
+      return (v ? name + ' ' + v : name) + ' · ' + (UPSTREAM_NOTICE ? `© 2026 ${this.$t('admin.legalOwner')}` : this.$t('admin.legalCopyright'))
     },
     isDesktop() {
       return !!(host.model)
@@ -1597,6 +1603,16 @@ export default {
     // 货币符号按站点：cn 人民币，其余美元。site 还没拉到时用 siteLinks 的缓存/兜底
     isCnSite() {
       return (this.site.current || siteLinks().current) === 'cn'
+    },
+    /** 品牌在当前站点卖的套餐与充值（pricing.json），没有就不显示 */
+    plan() {
+      return planOf(this.site.current || siteLinks().current, this.$t, this.$i18n.locale)
+    },
+    sellsAnything() {
+      return sellsAnything(this.site.current || siteLinks().current)
+    },
+    topUpOffered() {
+      return canTopUp(this.site.current || siteLinks().current)
     },
     walletCurrencySymbol() {
       return this.isCnSite ? '¥' : '$'

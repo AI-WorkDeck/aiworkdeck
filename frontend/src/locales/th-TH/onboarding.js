@@ -56,7 +56,6 @@ export default {
     "loggingIn": "กำลังเข้าสู่ระบบ",
     "loginFailed": "การเข้าสู่ระบบล้มเหลว โปรดลองอีกครั้งในภายหลัง",
     "registered": "สร้างบัญชีและเข้าสู่ระบบแล้ว",
-    "promoLine": "โครงการนักพัฒนาร่วมสร้าง: ลงทะเบียนก่อนวันที่ 30 กันยายน 2026 เพื่อรับเครดิต {amount} Credits",
     "phoneFirst": "โปรดกรอกหมายเลขโทรศัพท์มือถือของคุณ",
     "smsCodeFirst": "โปรดกรอกรหัส SMS",
     "emailCodeFirst": "โปรดกรอกรหัสยืนยันจากอีเมล",
@@ -108,7 +107,7 @@ export default {
     "cancel": "ยกเลิก",
     "switchFailed": "สลับไซต์ไม่สำเร็จ โปรดลองอีกครั้งภายหลัง",
     "rescueFailed": "ยังไม่ปลดล็อกหลังจากสลับไซต์ โปรดตรวจสอบรหัสและลองอีกครั้ง",
-    "proIntroBanner": "รับเครดิตทดลองใช้ฟรีเมื่อสมัคร · Personal Pro ¥9.9/เดือน (3 เดือนแรก)",
+    "proIntroBanner": "รับเครดิตทดลองใช้ฟรีเมื่อสมัคร · {plan} {intro}/เดือน (3 เดือนแรก)",
   },
   "hint": {
     "learnMore": "เรียนรู้เพิ่มเติม",
@@ -120,7 +119,8 @@ export default {
     "purchaseSuccess": "ปลดล็อกแล้ว",
     "purchaseFailed": "การซื้อไม่สำเร็จ",
     "goRecharge": "เติมเงิน",
-    "subscribeProBtn": "Pro ¥9.9",
+    "subscribeProBtn": "Pro {intro}",
+    "noCreditLeft": "เครดิต AI ไม่เพียงพอ คำขอนี้จึงไม่เสร็จสมบูรณ์ โปรดขอให้ผู้ดูแลระบบเพิ่มเครดิต",
     "clipboardProBtn": "สมัคร Personal Pro",
   },
   "identity": {

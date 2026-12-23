@@ -72,9 +72,9 @@ test('member view converts cents to credits and flags failed deductions', () => 
 const admin = read('../../src/components/admin/AdminPane.vue')
 const accountSection = admin.slice(admin.indexOf('<!-- 未连接：'), admin.indexOf('<!-- 文件缓存区存储位置。'))
 const renderAdmin = ssrRenderer(accountSection, 'admin-bqt')
-async function adminHtml(bqt) {
+async function adminHtml(bqt, sells = { showTiers: true, topUpOffered: true, plan: { title: 'admin.subscriptionTitle' } }) {
   const subscription = { active: true, monthlyUsedCents: 0, monthlyLimitCents: 74500, weeklyUsedCents: 0, weeklyLimitCents: 20000 }
-  const app = Vue.createSSRApp({ ssrRender: renderAdmin, data: () => ({ isDesktop: true, redeemBusy: false, redeemCodeInput: '', walletCircleFirm: null, walletBqtQingtian: null, isBqtBilling: bqt, walletBqtMember: bqt ? bqtMemberView(member) : null, account: { connected: true, displayName: 'Signed In' }, accountLoadState: 'ready', keyPasteOpen: false, accountUsageRows: [], teamLine: {}, accountProfile: {}, subscription, walletBalanceText: '¥123.45', membershipData: null, tierRulesOpen: false, membershipTiers: [], accountPlanLabel: '', entitlementBusy: false, accountPlatformReachable: false, accountPlatform: null }), methods: { shownName: (n) => personalName(n) || 'User', getInitial: () => 'S', formatUsageTime: v => String(v || ''), subscriptionCredits: () => '0', onRedeemCode() {}, onLoginAccount() {}, onLoginForMobile() {}, loadAccount() {}, openMembershipRules() {}, openSubscriptionAccount() {}, onRefreshEntitlements() {}, onSignOut() {} } })
+  const app = Vue.createSSRApp({ ssrRender: renderAdmin, data: () => ({ ...sells, isDesktop: true, redeemBusy: false, redeemCodeInput: '', walletCircleFirm: null, walletBqtQingtian: null, isBqtBilling: bqt, walletBqtMember: bqt ? bqtMemberView(member) : null, account: { connected: true, displayName: 'Signed In' }, accountLoadState: 'ready', keyPasteOpen: false, accountUsageRows: [], teamLine: {}, accountProfile: {}, subscription, walletBalanceText: '¥123.45', membershipData: null, tierRulesOpen: false, membershipTiers: [], accountPlanLabel: '', entitlementBusy: false, accountPlatformReachable: false, accountPlatform: null }), methods: { shownName: (n) => personalName(n) || 'User', getInitial: () => 'S', formatUsageTime: v => String(v || ''), subscriptionCredits: () => '0', onRedeemCode() {}, onLoginAccount() {}, onLoginForMobile() {}, loadAccount() {}, openMembershipRules() {}, openSubscriptionAccount() {}, onRefreshEntitlements() {}, onSignOut() {} } })
   app.component('SettingsRow', { render() { return Vue.h('div', this.$slots.default?.()) } })
   app.component('SettingsSection', { props: ['title'], render() { return Vue.h('section', [this.title, this.$slots.default?.()]) } })
   app.config.globalProperties.$t = key => key
@@ -100,6 +100,13 @@ test('standard accounts keep recharge, redeem and subscription entries', async (
   assert.match(html, /admin.walletRedeemTitle/)
   assert.match(html, /admin.subscriptionManage/)
   assert.doesNotMatch(html, /admin.bqt/)
+})
+
+test('a brand that sells no top-up, plan or member levels shows the balance only', async () => {
+  const html = await adminHtml(false, { showTiers: false, topUpOffered: false, plan: null })
+  assert.match(html, /admin.walletBalanceLabel/)
+  assert.match(html, /¥123.45/)
+  assert.doesNotMatch(html, /admin.rechargeButton|admin.subscription|admin.walletCardTitle|admin.tierRules|admin.membershipRulesLink/)
 })
 
 const dialog = read('../../src/components/RechargeDialog.vue')

@@ -55,7 +55,6 @@ export default {
     "loggingIn": "Giriş yapılıyor",
     "loginFailed": "Giriş yapılamadı, lütfen kısa süre sonra tekrar deneyin",
     "registered": "Hesap oluşturuldu ve giriş yapıldı",
-    "promoLine": "Ortak geliştirici programı: {amount} Kredi kazanmak için 30 Eylül 2026'dan önce kaydolun.",
     "phoneFirst": "Lütfen cep telefonu numaranızı girin",
     "smsCodeFirst": "Lütfen SMS kodunu girin",
     "emailCodeFirst": "Lütfen e-posta kodunu girin",
@@ -107,7 +106,7 @@ export default {
     "cancel": "İptal",
     "switchFailed": "Site değiştirilemedi. Daha sonra tekrar deneyin.",
     "rescueFailed": "Site değiştirildikten sonra kilit yine de açılamadı. Kodu kontrol edip tekrar deneyin.",
-    "proIntroBanner": "Kayıtta ücretsiz başlangıç kredisi · Personal Pro ilk 3 ay ¥9.9/ay",
+    "proIntroBanner": "Kayıtta ücretsiz başlangıç kredisi · {plan} ilk 3 ay {intro}/ay",
   },
   "hint": {
     "learnMore": "Daha Fazla Bilgi",
@@ -119,7 +118,8 @@ export default {
     "purchaseSuccess": "Kilit açıldı",
     "purchaseFailed": "Satın alma başarısız",
     "goRecharge": "Bakiye Yükle",
-    "subscribeProBtn": "Pro ¥9.9",
+    "subscribeProBtn": "Pro {intro}",
+    "noCreditLeft": "Yeterli yapay zekâ kredisi yok, bu nedenle istek tamamlanmadı. Yöneticinizden kredi eklemesini isteyin.",
     "clipboardProBtn": "Personal Pro Al",
   },
   "identity": {

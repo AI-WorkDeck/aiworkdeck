@@ -55,7 +55,6 @@ export default {
     "loggingIn": "Bezig met inloggen",
     "loginFailed": "Inloggen mislukt, probeer het straks opnieuw",
     "registered": "Account aangemaakt en ingelogd",
-    "promoLine": "Co-creatie ontwikkelaarsprogramma: meld u aan vóór 30 september 2026 en ontvang {amount} aan Credits.",
     "phoneFirst": "Voer uw mobiele nummer in",
     "smsCodeFirst": "Voer de sms-code in",
     "emailCodeFirst": "Voer de e-mailcode in",
@@ -107,7 +106,7 @@ export default {
     "cancel": "Annuleren",
     "switchFailed": "Kan niet van site wisselen. Probeer het later opnieuw.",
     "rescueFailed": "Na het wisselen van site nog steeds niet ontgrendeld. Controleer de code en probeer het opnieuw.",
-    "proIntroBanner": "Gratis starttegoed bij registratie · Personal Pro ¥9.9/mnd eerste 3 maanden",
+    "proIntroBanner": "Gratis starttegoed bij registratie · {plan} {intro}/mnd eerste 3 maanden",
   },
   "hint": {
     "learnMore": "Meer informatie",
@@ -119,7 +118,8 @@ export default {
     "purchaseSuccess": "Ontgrendeld",
     "purchaseFailed": "Aankoop mislukt",
     "goRecharge": "Opwaarderen",
-    "subscribeProBtn": "Pro ¥9.9",
+    "subscribeProBtn": "Pro {intro}",
+    "noCreditLeft": "Er is niet genoeg AI-tegoed, dus dit verzoek is niet voltooid. Vraag uw beheerder om tegoed toe te voegen.",
     "clipboardProBtn": "Personal Pro",
   },
   "identity": {

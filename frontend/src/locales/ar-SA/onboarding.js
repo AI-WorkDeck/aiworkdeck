@@ -55,7 +55,6 @@ export default {
     "loggingIn": "جارٍ تسجيل الدخول",
     "loginFailed": "فشل تسجيل الدخول، يرجى إعادة المحاولة بعد قليل",
     "registered": "تم إنشاء الحساب وتسجيل الدخول",
-    "promoLine": "برنامج المطورين للإبداع المشترك: سجّل قبل 30 سبتمبر 2026 للحصول على {amount} من Credits.",
     "phoneFirst": "يرجى إدخال رقم جوالك",
     "smsCodeFirst": "يرجى إدخال رمز الرسائل القصيرة SMS",
     "emailCodeFirst": "يرجى إدخال رمز البريد الإلكتروني",
@@ -107,7 +106,7 @@ export default {
     "cancel": "إلغاء",
     "switchFailed": "فشل تبديل الموقع. حاول مرة أخرى لاحقًا.",
     "rescueFailed": "لم يتم إلغاء القفل بعد تبديل الموقع. تحقق من الرمز وحاول مرة أخرى.",
-    "proIntroBanner": "رصيد تجريبي مجاني عند التسجيل · عرض Personal Pro بـ ¥9.9/شهر لأول 3 أشهر",
+    "proIntroBanner": "رصيد تجريبي مجاني عند التسجيل · عرض {plan} بـ {intro}/شهر لأول 3 أشهر",
   },
   "hint": {
     "learnMore": "اعرف المزيد",
@@ -119,7 +118,8 @@ export default {
     "purchaseSuccess": "تم إلغاء القفل",
     "purchaseFailed": "فشل الشراء",
     "goRecharge": "إعادة التعبئة",
-    "subscribeProBtn": "Pro ¥9.9",
+    "subscribeProBtn": "Pro {intro}",
+    "noCreditLeft": "رصيد الذكاء الاصطناعي غير كافٍ، لذلك لم يكتمل هذا الطلب. اطلب من المسؤول إضافة رصيد.",
     "clipboardProBtn": "احصل على Personal Pro",
   },
   "identity": {

@@ -11,6 +11,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
+import '../_lib/our-offers.mjs'
 import { createRequire } from 'node:module'
 import zhAssignments from '../../src/locales/zh-CN/assignments.js'
 import { createInlineReviewHost } from '../../src/composables/inlineReviewHost.js'

@@ -20,6 +20,8 @@
 
 <script>
 import { toUserMessage } from '@/utils/userMessage.js'
+import { canTopUp } from '@/utils/offers.js'
+import { siteLinks } from '@/utils/siteLinks.js'
 
 export default {
   name: 'AwdInlineError',
@@ -44,11 +46,16 @@ export default {
       const desktop = typeof window !== 'undefined' && !!window.checkbaDesktop
       return toUserMessage(e, { desktop, ...this.context })
     },
+    /** The texts for an empty wallet end with "top up in Settings", which this brand does not offer. */
+    cannotTopUp() {
+      return this.message.action === 'topUp' && !canTopUp(siteLinks().current)
+    },
     text() {
+      if (this.cannotTopUp) return this.$t('onboarding.hint.noCreditLeft')
       return this.$t('errors.' + this.message.key, this.message.params || {})
     },
     showAction() {
-      return this.actionable && !!this.message.action
+      return this.actionable && !!this.message.action && !this.cannotTopUp
     },
   },
   methods: {

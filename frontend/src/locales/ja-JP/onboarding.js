@@ -56,7 +56,6 @@ export default {
     "loggingIn": "サインイン中",
     "loginFailed": "サインインに失敗しました。しばらくしてから再試行してください",
     "registered": "アカウントを作成してサインインしました",
-    "promoLine": "共創開発者プログラム：2026 年 9 月 30 日までの登録で {amount} Credits を付与します。",
     "phoneFirst": "携帯電話番号を入力してください",
     "smsCodeFirst": "SMS 確認コードを入力してください",
     "emailCodeFirst": "メール確認コードを入力してください",
@@ -108,7 +107,7 @@ export default {
     "cancel": "キャンセル",
     "switchFailed": "サイトの切り替えに失敗しました。後ほど再試行してください。",
     "rescueFailed": "サイト切り替え後もロックを解除できませんでした。コードを確認して再試行してください。",
-    "proIntroBanner": "登録で無料体験クレジット進呈 · Personal Pro 初回 3 か月 ¥9.9/月",
+    "proIntroBanner": "登録で無料体験クレジット進呈 · {plan} 初回 3 か月 {intro}/月",
   },
   "hint": {
     "learnMore": "詳細を見る",
@@ -120,7 +119,8 @@ export default {
     "purchaseSuccess": "ロック解除済み",
     "purchaseFailed": "購入に失敗しました",
     "goRecharge": "チャージへ",
-    "subscribeProBtn": "Pro ¥9.9",
+    "subscribeProBtn": "Pro {intro}",
+    "noCreditLeft": "AI の利用枠が足りないため、このリクエストは完了しませんでした。管理者に利用枠の追加を依頼してください。",
     "clipboardProBtn": "Personal Pro へ",
   },
   "identity": {

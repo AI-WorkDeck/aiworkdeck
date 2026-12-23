@@ -13,7 +13,7 @@
           <text class="back-arrow">‹</text>
           <text>{{ $t('shell.back') || '返回' }}</text>
         </view>
-        <image class="nav-logo brand-mark awd-brand-logo" src="/static/logo_full_v2.png" mode="heightFix" />
+        <image class="nav-logo brand-mark" :class="{ 'awd-brand-logo': logo.recolour }" :src="logo.src" mode="heightFix" />
       </view>
       <view class="nav-right">
         <text class="nav-item">{{ $t('account.guideNav') }}</text>
@@ -124,6 +124,7 @@
 </template>
 
 <script>
+import { brandLogo } from '@/utils/brandLogo.js'
 import { errorText } from '@/utils/errorToast.js'
 import { login, register, getMyProjects, sendSmsCode, sendMailCode } from '@/services/api.js'
 import { saveSession, getSessionId, getCurrentUser } from '@/utils/auth.js'
@@ -167,6 +168,9 @@ export default {
     if (this.smsCountdownTimer) clearInterval(this.smsCountdownTimer)
   },
   computed: {
+    logo() {
+      return brandLogo(this.$i18n.locale)
+    },
     canGoBack() {
       try {
         return typeof getCurrentPages === 'function' && getCurrentPages().length > 1;

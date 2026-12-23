@@ -55,7 +55,6 @@ export default {
     "loggingIn": "Anmeldung läuft",
     "loginFailed": "Anmeldung fehlgeschlagen, bitte versuchen Sie es in Kürze erneut",
     "registered": "Konto erstellt und angemeldet",
-    "promoLine": "Co-Creation-Entwicklerprogramm: Registrieren Sie sich vor dem 30. September 2026 und erhalten Sie {amount} an Credits.",
     "phoneFirst": "Bitte geben Sie Ihre Mobilnummer ein",
     "smsCodeFirst": "Bitte geben Sie den SMS-Code ein",
     "emailCodeFirst": "Bitte geben Sie den E-Mail-Code ein",
@@ -107,7 +106,7 @@ export default {
     "cancel": "Abbrechen",
     "switchFailed": "Standortwechsel fehlgeschlagen. Versuchen Sie es später erneut.",
     "rescueFailed": "Nach dem Standortwechsel weiterhin nicht freigeschaltet. Prüfen Sie den Code und versuchen Sie es erneut.",
-    "proIntroBanner": "Gratis-Startguthaben bei Registrierung · Personal Pro 3 Monate ¥9.9/Monat",
+    "proIntroBanner": "Gratis-Startguthaben bei Registrierung · {plan} 3 Monate {intro}/Monat",
   },
   "hint": {
     "learnMore": "Mehr erfahren",
@@ -119,7 +118,8 @@ export default {
     "purchaseSuccess": "Freigeschaltet",
     "purchaseFailed": "Kauf fehlgeschlagen",
     "goRecharge": "Aufladen",
-    "subscribeProBtn": "Pro ¥9.9",
+    "subscribeProBtn": "Pro {intro}",
+    "noCreditLeft": "Das KI-Guthaben reicht nicht aus, daher wurde diese Anfrage nicht abgeschlossen. Bitten Sie Ihren Administrator, das Guthaben zu erhöhen.",
     "clipboardProBtn": "Personal Pro holen",
   },
   "identity": {

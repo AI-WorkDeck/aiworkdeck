@@ -2778,6 +2778,7 @@ import {
   getCurrentUser as getCurrentUserApi, // 顶栏头像：补一次真实接口，本地缓存只是首屏兜底
   registerMeetingFromFile, // 右键转写：音频文件注册进会议录音面板（dev-board#227）
   getDocInsight, // 「依据」实体索引预取：窗格关着也要能 Cmd 点正文（dev-board#541）
+  packInfo,
   optionalComponents, // 首次启动的「可选组件」面板（随启动落点从项目列表页搬来，dev-board#1047）
   // 三方合并：逐份落盘 + 三语境收尾（useDocumentMerge 的依赖，spec §5.2）
   postMergeResolveFile,
@@ -2924,8 +2925,10 @@ import MobileReceiveStatus from '@/components/MobileReceiveStatus.vue'
 import CloudTransferStatus from '@/components/collab/CloudTransferStatus.vue'
 import BackendHealthStatus from '@/components/BackendHealthStatus.vue'
 import MobileBackupConsent from '@/components/MobileBackupConsent.vue'
+import { HAS_PACKS, IS_DEFAULT_BRAND } from '@/config/brand.js'
 import {
   shouldPromptOptionalComponents,
+  offeredComponents,
   mergePromptedPackIds,
   PROMPTED_PREF_KEY,
   PROMPTED_PACKS_PREF_KEY,
@@ -7919,7 +7922,8 @@ export default {
           host.update ? host.update.status() : Promise.resolve(null),
         ])
         const unwrap = (v) => (v && v.value !== undefined ? v.value : v)
-        const items = (res && res.components) || []
+        let items = (res && res.components) || []
+        if (!IS_DEFAULT_BRAND) items = await offeredComponents(items, { hasPacks: HAS_PACKS, packInfo })
         const promptedPackIds = unwrap(promptedPacks)
         this.optionalComponentsAppVersion = (status && status.appVersion) || ''
         const shouldShow = shouldPromptOptionalComponents({

@@ -56,7 +56,6 @@ export default {
     "loggingIn": "로그인 중",
     "loginFailed": "로그인에 실패했습니다. 잠시 후 다시 시도하세요",
     "registered": "계정이 생성되었으며 로그인되었습니다",
-    "promoLine": "공동 창작 개발자 프로그램: 2026년 9월 30일 이전에 가입하면 {amount} Credits를 드립니다.",
     "phoneFirst": "휴대폰 번호를 입력하세요",
     "smsCodeFirst": "SMS 인증 코드를 입력하세요",
     "emailCodeFirst": "이메일 인증 코드를 입력하세요",
@@ -108,7 +107,7 @@ export default {
     "cancel": "취소",
     "switchFailed": "사이트 전환에 실패했습니다. 나중에 다시 시도하세요.",
     "rescueFailed": "사이트를 전환한 후에도 잠금 해제되지 않았습니다. 코드를 확인하고 다시 시도하세요.",
-    "proIntroBanner": "가입 시 무료 체험 크레딧 제공 · Personal Pro 첫 3개월 ¥9.9/월",
+    "proIntroBanner": "가입 시 무료 체험 크레딧 제공 · {plan} 첫 3개월 {intro}/월",
   },
   "hint": {
     "learnMore": "자세히 알아보기",
@@ -120,7 +119,8 @@ export default {
     "purchaseSuccess": "잠금 해제됨",
     "purchaseFailed": "구매 실패",
     "goRecharge": "충전하기",
-    "subscribeProBtn": "Pro ¥9.9",
+    "subscribeProBtn": "Pro {intro}",
+    "noCreditLeft": "AI 한도가 부족하여 이 요청을 완료하지 못했습니다. 관리자에게 한도 추가를 요청하세요.",
     "clipboardProBtn": "Personal Pro 시작",
   },
   "identity": {

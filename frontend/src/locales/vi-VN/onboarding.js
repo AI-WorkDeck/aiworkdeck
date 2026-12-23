@@ -56,7 +56,6 @@ export default {
     "loggingIn": "Đang đăng nhập",
     "loginFailed": "Đăng nhập thất bại, vui lòng thử lại sau ít phút",
     "registered": "Đã tạo tài khoản và đăng nhập",
-    "promoLine": "Chương trình nhà phát triển đồng sáng tạo: đăng ký trước ngày 30/09/2026 để nhận {amount} Credits.",
     "phoneFirst": "Vui lòng nhập số điện thoại di động",
     "smsCodeFirst": "Vui lòng nhập mã SMS",
     "emailCodeFirst": "Vui lòng nhập mã xác minh email",
@@ -108,7 +107,7 @@ export default {
     "cancel": "Hủy",
     "switchFailed": "Chuyển trang web thất bại. Vui lòng thử lại sau.",
     "rescueFailed": "Sau khi chuyển trang web vẫn chưa được mở khóa. Vui lòng kiểm tra mã và thử lại.",
-    "proIntroBanner": "Tặng Credits trải nghiệm khi đăng ký · Personal Pro ¥9.9/tháng (3 tháng đầu)",
+    "proIntroBanner": "Tặng Credits trải nghiệm khi đăng ký · {plan} {intro}/tháng (3 tháng đầu)",
   },
   "hint": {
     "learnMore": "Tìm hiểu thêm",
@@ -120,7 +119,8 @@ export default {
     "purchaseSuccess": "Đã mở khóa",
     "purchaseFailed": "Mua thất bại",
     "goRecharge": "Nạp thêm",
-    "subscribeProBtn": "Pro ¥9.9",
+    "subscribeProBtn": "Pro {intro}",
+    "noCreditLeft": "Không đủ tín dụng AI nên yêu cầu này chưa hoàn tất. Hãy nhờ quản trị viên thêm tín dụng.",
     "clipboardProBtn": "Mở Personal Pro",
   },
   "identity": {

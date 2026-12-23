@@ -42,8 +42,8 @@
           </div>
           <span v-if="inputError" class="recharge-error">{{ inputError }}</span>
           <!-- component :is 'button'：uni-h5 会把模板里的 button 标签换成自带样式的 uni-button -->
-          <div v-if="isCnSite" class="recharge-pro-upsell">
-            <span class="recharge-pro-upsell-text">{{ $t('admin.rechargeProUpsellText') }}</span>
+          <div v-if="planOffer" class="recharge-pro-upsell">
+            <span class="recharge-pro-upsell-text">{{ planOffer }}</span>
             <component :is="'button'" type="button" class="recharge-pro-upsell-btn" @click="openProSubscribe">{{ $t('admin.rechargeProUpsellBtn') }}</component>
           </div>
         </template>
@@ -89,20 +89,17 @@
 <script>
 import { errorText } from '@/utils/errorToast.js'
 // Also mounted as a standalone app by requireRecharge: use native elements and click/input events.
-// 充值弹窗（dev-board#184）：档位按站点（cn ¥50/¥100/¥300，intl $10/$20/$50，与官网
-// RechargeDialog 一致）+ 自定义金额；微信站站内渲染二维码，Stripe 站外跳浏览器。
+// 充值弹窗（dev-board#184）：档位按站点取品牌的 pricing.json（与官网同一份）+ 自定义金额；微信站站内渲染二维码，Stripe 站外跳浏览器。
 // 两种形态都轮询 getRechargeStatus，paid 即成功。
 //
 // 轮询清理红线（本仓踩过：Stripe 回跳轮询被 cleanup 掐死）：定时器句柄存在组件实例上，
 // beforeUnmount 与「关闭弹窗」都只清**自己的**定时器，不写任何全局 [open] 态互斥逻辑。
 import { createAccountRecharge, getRechargeStatus, getAccountBalance } from '@/services/api.js'
+import { planOf, topUpAmounts } from '@/utils/offers.js'
 import { isBqtBillingLine, bqtMemberView } from '@/utils/bqtBilling.js'
 import { siteLinks } from '@/utils/siteLinks.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
 
-// 与官网 RechargeDialog 一致的档位（单位：分）
-const PRESETS_CN = [5000, 10000, 30000]
-const PRESETS_INTL = [1000, 2000, 5000]
 // 自定义金额上限：1 万元（与后端 RECHARGE_MAX_CENTS 同）
 const MAX_YUAN = 10000
 // 轮询：3 秒一次，上限 5 分钟
@@ -138,7 +135,11 @@ export default {
       return this.isCnSite ? '¥' : '$'
     },
     presetCents() {
-      return this.isCnSite ? PRESETS_CN : PRESETS_INTL
+      return topUpAmounts(siteLinks().current)
+    },
+    /** 套餐只在国内站能在应用内开通 */
+    planOffer() {
+      return (this.isCnSite && planOf('cn', this.$t, this.$i18n.locale)?.offer) || ''
     },
     amountText() {
       return this.currencySymbol + (this.amountCents / 100).toFixed(2)

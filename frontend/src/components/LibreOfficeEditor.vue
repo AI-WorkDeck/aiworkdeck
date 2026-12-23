@@ -308,6 +308,8 @@ import { isEnglish, getAppLanguage } from '@/utils/appLanguage.js'
 import { stampApplication } from '@/utils/docxAppProps.js'
 import { documentStampApplication } from '@/utils/documentGeneratorSetting.js'
 import { createInlineReviewHost } from '@/composables/inlineReviewHost.js'
+import { canTopUp } from '@/utils/offers.js'
+import { siteLinks } from '@/utils/siteLinks.js'
 import { requireAccount, requireRecharge } from '@/utils/requireAccount.js'
 import { createWritingAssistanceHost } from '@/composables/writingAssistanceHost.js'
 import { loadWritingReviewModels, writingReviewersText } from '@/utils/writingReviewModels.js'
@@ -2583,6 +2585,7 @@ export default {
         language: getAppLanguage(),
         openAccount: () => requireAccount({ reason: 'gateway', force: true }),
         openRecharge: () => requireRecharge(),
+        canTopUp: () => canTopUp(siteLinks().current),
         onRevise: (payload) => this.onWritingRevise(payload),
       })
       this._writingHost.start()

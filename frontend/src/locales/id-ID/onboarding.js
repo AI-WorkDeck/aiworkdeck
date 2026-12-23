@@ -55,7 +55,6 @@ export default {
     "loggingIn": "Sedang masuk",
     "loginFailed": "Gagal masuk, silakan coba lagi sesaat lagi",
     "registered": "Akun berhasil dibuat dan masuk",
-    "promoLine": "Program pengembang kreasi bersama: daftar sebelum 30 September 2026 untuk menerima {amount} Credits.",
     "phoneFirst": "Silakan masukkan nomor ponsel Anda",
     "smsCodeFirst": "Silakan masukkan kode SMS",
     "emailCodeFirst": "Silakan masukkan kode surel",
@@ -107,7 +106,7 @@ export default {
     "cancel": "Batal",
     "switchFailed": "Gagal mengganti situs. Coba lagi nanti.",
     "rescueFailed": "Masih belum terbuka setelah mengganti situs. Periksa kode dan coba lagi.",
-    "proIntroBanner": "Credits gratis saat mendaftar · Promo Personal Pro ¥9.9/bln (3 bulan pertama)",
+    "proIntroBanner": "Credits gratis saat mendaftar · Promo {plan} {intro}/bln (3 bulan pertama)",
   },
   "hint": {
     "learnMore": "Pelajari Lebih Lanjut",
@@ -119,7 +118,8 @@ export default {
     "purchaseSuccess": "Terbuka",
     "purchaseFailed": "Pembelian gagal",
     "goRecharge": "Isi Ulang",
-    "subscribeProBtn": "Pro ¥9.9",
+    "subscribeProBtn": "Pro {intro}",
+    "noCreditLeft": "Kredit AI tidak cukup, sehingga permintaan ini tidak selesai. Minta administrator Anda menambah kredit.",
     "clipboardProBtn": "Dapatkan Personal Pro",
   },
   "identity": {

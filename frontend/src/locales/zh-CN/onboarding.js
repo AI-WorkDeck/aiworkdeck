@@ -61,7 +61,6 @@ export default {
     loginFailed: '登录失败，请稍后重试',
     registered: '已创建账户并登录',
     // 共创开发者计划（注册赠金，北京时间 2026-10-01 起前端不再渲染）
-    promoLine: '共创开发者计划：2026 年 9 月 30 日前注册，账户可获 {amount} Credits 赠金。',
     phoneFirst: '请输入手机号',
     smsCodeFirst: '请输入短信验证码',
     emailCodeFirst: '请输入邮箱验证码',
@@ -115,7 +114,7 @@ export default {
     cancel: '取消',
     switchFailed: '切换站点失败，稍后重试',
     rescueFailed: '切换站点后仍未解锁，检查后重试',
-    "proIntroBanner": "注册即享免费体验额度 · 个人 Pro 前 3 个月特惠 ¥9.9/月",
+    "proIntroBanner": "注册即享免费体验额度 · {plan} 前 3 个月特惠 {intro}/月",
   },
   hint: {
     learnMore: '了解详情',
@@ -128,7 +127,8 @@ export default {
     purchaseSuccess: '已解锁',
     purchaseFailed: '购买失败',
     goRecharge: '去充值',
-    "subscribeProBtn": "个人 Pro ¥9.9",
+    "subscribeProBtn": "个人 Pro {intro}",
+    "noCreditLeft": "AI 额度不够，这次请求没有完成。请联系管理员增加额度。",
     "clipboardProBtn": "开通个人 Pro",
   },
   identity: {

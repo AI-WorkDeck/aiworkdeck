@@ -55,7 +55,6 @@ export default {
     "loggingIn": "Accesso in corso",
     "loginFailed": "Accesso non riuscito, riprova tra poco",
     "registered": "Account creato e accesso effettuato",
-    "promoLine": "Programma sviluppatori co-creazione: registrati entro il 30 settembre 2026 per ricevere {amount} in Credits.",
     "phoneFirst": "Inserisci il tuo numero di cellulare",
     "smsCodeFirst": "Inserisci il codice SMS",
     "emailCodeFirst": "Inserisci il codice ricevuto via e-mail",
@@ -107,7 +106,7 @@ export default {
     "cancel": "Annulla",
     "switchFailed": "Impossibile cambiare sito. Riprova più tardi.",
     "rescueFailed": "Ancora non sbloccato dopo il cambio di sito. Controlla il codice e riprova.",
-    "proIntroBanner": "Crediti di benvenuto alla registrazione · Personal Pro ¥9.9/mese (primi 3 mesi)",
+    "proIntroBanner": "Crediti di benvenuto alla registrazione · {plan} {intro}/mese (primi 3 mesi)",
   },
   "hint": {
     "learnMore": "Scopri di più",
@@ -119,7 +118,8 @@ export default {
     "purchaseSuccess": "Sbloccato",
     "purchaseFailed": "Acquisto non riuscito",
     "goRecharge": "Ricarica",
-    "subscribeProBtn": "Pro ¥9.9",
+    "subscribeProBtn": "Pro {intro}",
+    "noCreditLeft": "Il credito IA non è sufficiente e questa richiesta non è stata completata. Chiedi all'amministratore di aggiungere credito.",
     "clipboardProBtn": "Passa a Personal Pro",
   },
   "identity": {

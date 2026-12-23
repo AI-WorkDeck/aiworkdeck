@@ -60,7 +60,6 @@ export default {
     loginFailed: 'Sign-in failed, please retry shortly',
     registered: 'Account created and signed in',
     // Co-creation developer programme (sign-up grant; hidden from 2026-10-01 Beijing time)
-    promoLine: 'Co-creation developer programme: sign up before 30 September 2026 to receive {amount} in Credits.',
     phoneFirst: 'Please enter your mobile number',
     smsCodeFirst: 'Please enter the SMS code',
     emailCodeFirst: 'Please enter the email code',
@@ -114,7 +113,7 @@ export default {
     cancel: 'Cancel',
     switchFailed: 'Failed to switch site. Try again later.',
     rescueFailed: 'Still not unlocked after switching site. Check the code and try again.',
-    "proIntroBanner": "Free starter Credits on signup · Personal Pro intro ¥9.9/mo (first 3 months)",
+    "proIntroBanner": "Free starter Credits on signup · {plan} intro {intro}/mo (first 3 months)",
   },
   hint: {
     learnMore: 'Learn More',
@@ -127,7 +126,8 @@ export default {
     purchaseSuccess: 'Unlocked',
     purchaseFailed: 'Purchase failed',
     goRecharge: 'Top Up',
-    "subscribeProBtn": "Pro ¥9.9",
+    "subscribeProBtn": "Pro {intro}",
+    "noCreditLeft": "There is not enough AI credit, so this request was not completed. Ask your administrator to add credit.",
     "clipboardProBtn": "Get Personal Pro",
   },
   identity: {

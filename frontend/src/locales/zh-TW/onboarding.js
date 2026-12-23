@@ -56,7 +56,6 @@ export default {
     "loggingIn": "正在登入",
     "loginFailed": "登入失敗，請稍後重試",
     "registered": "已建立帳戶並登入",
-    "promoLine": "共創開發者計畫：2026 年 9 月 30 日前註冊，帳戶可獲 {amount} Credits 贈金。",
     "phoneFirst": "請輸入手機號碼",
     "smsCodeFirst": "請輸入簡訊驗證碼",
     "emailCodeFirst": "請輸入電子郵件信箱驗證碼",
@@ -108,7 +107,7 @@ export default {
     "cancel": "取消",
     "switchFailed": "切換站點失敗，稍後重試",
     "rescueFailed": "切換站點後仍未解鎖，檢查後重試",
-    "proIntroBanner": "註冊即享免費體驗額度 · 個人 Pro 前 3 個月特惠 ¥9.9/月",
+    "proIntroBanner": "註冊即享免費體驗額度 · {plan} 前 3 個月特惠 {intro}/月",
   },
   "hint": {
     "learnMore": "瞭解詳情",
@@ -120,7 +119,8 @@ export default {
     "purchaseSuccess": "已解鎖",
     "purchaseFailed": "購買失敗",
     "goRecharge": "去儲值",
-    "subscribeProBtn": "個人 Pro ¥9.9",
+    "subscribeProBtn": "個人 Pro {intro}",
+    "noCreditLeft": "AI 額度不足，這次請求沒有完成。請聯絡管理員增加額度。",
     "clipboardProBtn": "開通個人 Pro",
   },
   "identity": {

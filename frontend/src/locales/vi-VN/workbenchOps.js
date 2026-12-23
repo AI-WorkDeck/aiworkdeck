@@ -88,7 +88,6 @@ export default {
   "ocrLocalFailedConfirm": "Dùng nhận dạng trên đám mây",
   "ocrAlreadySearchable": "\"{name}\" đã có lớp văn bản và có thể tìm kiếm; không tạo tệp mới",
   "ocrStopped": "Đã dừng; {count} tệp chưa xử lý",
-  "subscribeProBtn": "Pro ¥9.9",
   "tabMenu": {
     "aria": "Thao tác thẻ",
     "close": "Đóng",

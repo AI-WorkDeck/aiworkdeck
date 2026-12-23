@@ -55,7 +55,6 @@ export default {
     "loggingIn": "Σύνδεση σε εξέλιξη",
     "loginFailed": "Η σύνδεση απέτυχε, δοκιμάστε ξανά σύντομα",
     "registered": "Ο λογαριασμός δημιουργήθηκε και συνδεθήκατε",
-    "promoLine": "Πρόγραμμα προγραμματιστών συν-δημιουργίας: εγγραφείτε έως τις 30 Σεπτεμβρίου 2026 για να λάβετε {amount} σε Credits.",
     "phoneFirst": "Εισάγετε τον αριθμό κινητού σας",
     "smsCodeFirst": "Εισάγετε τον κωδικό SMS",
     "emailCodeFirst": "Εισάγετε τον κωδικό email",
@@ -107,7 +106,7 @@ export default {
     "cancel": "Ακύρωση",
     "switchFailed": "Αποτυχία αλλαγής ιστότοπου. Δοκιμάστε ξανά αργότερα.",
     "rescueFailed": "Εξακολουθεί να μην έχει ξεκλειδωθεί μετά την αλλαγή ιστότοπου. Ελέγξτε τον κωδικό και δοκιμάστε ξανά.",
-    "proIntroBanner": "Δωρεάν Credits εκκίνησης στην εγγραφή · Personal Pro ¥9.9/μήνα (3 μήνες)",
+    "proIntroBanner": "Δωρεάν Credits εκκίνησης στην εγγραφή · {plan} {intro}/μήνα (3 μήνες)",
   },
   "hint": {
     "learnMore": "Μάθετε περισσότερα",
@@ -119,7 +118,8 @@ export default {
     "purchaseSuccess": "Ξεκλειδώθηκε",
     "purchaseFailed": "Η αγορά απέτυχε",
     "goRecharge": "Ανανέωση υπολοίπου",
-    "subscribeProBtn": "Pro ¥9.9",
+    "subscribeProBtn": "Pro {intro}",
+    "noCreditLeft": "Δεν υπάρχει αρκετή πίστωση AI, οπότε το αίτημα δεν ολοκληρώθηκε. Ζητήστε από τον διαχειριστή σας να προσθέσει πίστωση.",
     "clipboardProBtn": "Απόκτηση Personal Pro",
   },
   "identity": {

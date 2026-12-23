@@ -73,6 +73,16 @@ test('the line under the sign-in form is the brand\'s own, in every language', a
   assert.equal(await line('aiworkdeck', 'zh-CN'), '让法律人聚焦专业判断')
 })
 
+test('the browser sign-in shows the tagline and the edition of the brand', async () => {
+  const { tagline, edition } = JSON.parse(readFileSync(join(BRANDS, 'fixtures/acme/copy.json'), 'utf8')).copy
+  for (const [locale, lang] of [['zh-CN', 'zh'], ['tr-TR', 'en']]) {
+    const env = { AWD_BRAND_DIR: join(BRANDS, 'fixtures/acme') }
+    assert.equal(show((await emitted(env, locale, 'account.js')).productSubtitle), tagline[lang])
+    assert.equal(show((await emitted(env, locale, 'onboarding.js')).unlock.brand.edition), edition[lang])
+  }
+  assert.equal(show((await emitted({}, 'zh-CN', 'account.js')).productSubtitle), '一站式AI文档工作台')
+})
+
 test('a panel gets its context only when the site in use is known (review 8)', async () => {
   const source = readFileSync(new URL('../../src/components/PluginPane.vue', import.meta.url), 'utf8')
   const method = source.match(/\n    (async )?onFrameLoad\(\) \{[\s\S]*?\n    \},/)[0].trim().replace(/,$/, '')

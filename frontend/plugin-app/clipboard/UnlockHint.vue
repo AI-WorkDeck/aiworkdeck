@@ -1,14 +1,15 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view class="unlock-hint">
+  <view v-if="!offers || offers.unlock" class="unlock-hint">
     <text class="unlock-hint-text">{{ text }}</text>
     <text class="unlock-hint-link" @tap.stop="onLearnMore">{{ linkText }}</text>
     <view
+      v-if="!offers || offers.plan"
       class="unlock-hint-pro"
       @tap.stop="onSubscribePro"
     >
-      <text class="unlock-hint-pro-text">{{ t('onboarding.hint.clipboardProBtn') }}</text>
+      <text class="unlock-hint-pro-text">{{ offers ? offers.plan : t('onboarding.hint.clipboardProBtn') }}</text>
     </view>
     <view
       v-if="skuId"
@@ -26,7 +27,8 @@ import { perform } from './api.js'
 import { t } from '@/i18n'
 export default {
   props: { text: String, linkText: { type: String, default: () => t('onboarding.hint.learnMore') }, skuId: String },
-  data: () => ({ purchasing: false }),
+  // offers: what the brand of the app sells; our own app and an older one do not say, then our words are right
+  data: () => ({ purchasing: false, offers: window.awd.context?.brand?.offers }),
   methods: {
     t,
     async onLearnMore() {

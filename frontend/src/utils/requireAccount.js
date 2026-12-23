@@ -26,6 +26,8 @@ import { i18n } from '@/i18n/index.js'
 import { vAwdModal } from '@/utils/modalEscape.js'
 import { getAccountStatus, getCloudAccountGeneration } from '@/services/api.js'
 import { isDesktopHost } from '@/services/host.js'
+import { canTopUp, planPrices } from '@/utils/offers.js'
+import { siteLinks } from '@/utils/siteLinks.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
 import { refreshEntitlements } from '@/composables/useEntitlement.js'
 import { showDialog } from '@/utils/dialog.js'
@@ -236,6 +238,7 @@ export function requirePluginSubscription({ pluginId = 'aifirm-partner' } = {}) 
 // Keep above the recharge state block below (tests slice from the recharge declaration to EOF).
 let subscribePending = null
 export async function requireSubscription({ auto = false } = {}) {
+  if (!planPrices(siteLinks().current)) return false
   const ok = await requireAccount({ reason: 'account', auto })
   if (!ok) return false
   if (subscribePending) return subscribePending
@@ -277,6 +280,7 @@ export async function requireSubscription({ auto = false } = {}) {
 let rechargePending = null
 let rechargeSuppressedUntil = 0
 export function requireRecharge({ auto = false } = {}) {
+  if (!canTopUp(siteLinks().current)) return Promise.resolve()
   if (rechargePending) return rechargePending
   if (auto && Date.now() < rechargeSuppressedUntil) return Promise.resolve()
   if (typeof document === 'undefined' || !document.body) return Promise.resolve()
