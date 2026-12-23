@@ -881,7 +881,7 @@ public class FileTools implements AgentToolComponent {
                     com.checkba.service.ai.AiDocxExportService.markPageBreaks(
                             com.checkba.service.ai.AiDocxExportService.stripXmlInvalidChars(
                                     markdownContent == null ? "" : markdownContent)));
-            com.checkba.service.ai.AiDocxExportService.dropOutsideImages(document);
+            com.checkba.service.ai.DocxImagePolicy.apply(document);
 
             // Flexmark docx-converter usage pattern:
             File file = targetPath.toFile();

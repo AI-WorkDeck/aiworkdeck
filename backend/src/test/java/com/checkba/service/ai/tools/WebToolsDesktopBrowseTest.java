@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.SsrfGuard;
 import com.sun.net.httpserver.HttpServer;
 import okhttp3.OkHttpClient;
 import org.junit.jupiter.api.AfterEach;
@@ -10,6 +11,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -29,7 +31,9 @@ class WebToolsDesktopBrowseTest {
     private final OkHttpClient client = new OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS)
             .readTimeout(5, TimeUnit.SECONDS).build();
     /** 测试服务器在回环上；真守卫会拦回环，这里只拦 /internal 来模拟「跳到内网」。 */
-    private final Function<String, String> guard = u -> u.contains("/internal") ? "Error: blocked target" : null;
+    private final Function<String, SsrfGuard.Target> guard = u -> u.contains("/internal")
+            ? new SsrfGuard.Target("Error: blocked target", List.of())
+            : new SsrfGuard.Target(null, List.of(InetAddress.getLoopbackAddress()));
 
     @BeforeEach
     void start() throws Exception {
@@ -101,6 +105,16 @@ class WebToolsDesktopBrowseTest {
         assertTrue(WebTools.fetchWithoutBrowser(client, base + "/hop", guard).contains("Caps are enforceable"));
         assertEquals("Error: blocked target", WebTools.fetchWithoutBrowser(client, base + "/to-internal", guard));
         assertTrue(WebTools.fetchWithoutBrowser(client, base + "/loop", guard).contains("too many redirects"));
+    }
+
+    @Test
+    @DisplayName("纯 HTTP 退路：连的是守卫校验过的那个地址，不再解析第二次（防 DNS 重绑定）")
+    void plainFetchConnectsToTheCheckedAddress() {
+        // .invalid 永远解析不出来：读得到正文，说明用的是守卫给的地址
+        // 直连才由我们解析：开发机设了系统代理时，域名会交给代理去解析
+        OkHttpClient direct = client.newBuilder().proxy(java.net.Proxy.NO_PROXY).build();
+        String out = WebTools.fetchWithoutBrowser(direct, "http://rebind.invalid:" + server.getAddress().getPort() + "/page", guard);
+        assertTrue(out.contains("Caps are enforceable"), out);
     }
 
     @Test
