@@ -3,7 +3,7 @@
   "name": "%plugin.name%",
   "version": "1.0.7",
   "description": "%plugin.desc%",
-  "author": "AI WorkDeck",
+  "author": "[[brand]]",
   "frontendEntry": "web/index.html",
   "contributes": {
     "themes": [

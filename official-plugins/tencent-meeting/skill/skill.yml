@@ -4,7 +4,7 @@ id: tencent-meeting-market
 name: 腾讯会议插件工作流
 name_en: Tencent Meeting plugin workflow
 version: 1.0.0
-author: AI WorkDeck
+author: "[[brand]]"
 license: AGPL-3.0-or-later
 description: 从腾讯会议插件归档的项目文件生成有依据的会议纪要和待办。
 description_en: Produce grounded minutes and action items from project files archived by the Tencent Meeting plugin.

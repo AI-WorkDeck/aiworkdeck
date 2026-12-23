@@ -14,8 +14,8 @@ name: 跨境保密协议与 SAFE 审查（草稿）
 name_en: Cross-Border NDA & SAFE Review (Draft)
 description: 审查美国与亚洲（中国大陆、香港、新加坡等）之间的双向保密协议和投后估值 SAFE：准据法与争议解决错配及跨法域执行、剩余信息条款、MFN 与按比例认购权附函陷阱、知识产权归属（反馈、衍生成果、背景知识产权）、清算优先权与 SAFE 转换的衔接。所有修改以字符级修订痕迹落入文档并附批注。清单为待律师复核的草稿，不构成法律意见。
 description_en: Review US–Asia (PRC, Hong Kong, Singapore and others) mutual NDAs and post-money SAFEs for governing-law and dispute-resolution mismatches and cross-border enforceability, residuals clauses, MFN and pro-rata side-letter traps, IP ownership (feedback, derivatives, background IP), and how SAFE conversion and payouts interact with the liquidation preference stack. Every edit lands as a character-level tracked change with a comment. The checklist is a draft for lawyer review, not legal advice.
-author: AI WorkDeck
-author_url: https://github.com/AI-WorkDeck/aiworkdeck
+author: "[[brand]]"
+author_url: "[[source.url]]"
 version: 0.1.0-draft
 license: AGPL-3.0-or-later
 category: 合同审查起草

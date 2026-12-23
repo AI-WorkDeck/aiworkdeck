@@ -305,7 +305,7 @@
   "panel.m.err.gone": "“{name}” sudah tidak ada di proyek. Pilih Sunting di AI WorkDeck lagi.",
   "panel.m.err.tool": "AI WorkDeck tidak dapat memproses file: {reason}",
   "view.card.name": "Summit Legal",
-  "plugin.author": "AI WorkDeck",
+  "plugin.author": "[[brand]]",
   "panel.m.area.taiwan": "Hukum korporasi Taiwan",
   "panel.card.mpLocked": "Pasar kasus (perlu langganan)",
   "panel.card.mpOpen": "{n} permintaan terbuka",

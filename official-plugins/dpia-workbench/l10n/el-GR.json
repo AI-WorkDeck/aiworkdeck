@@ -1,7 +1,7 @@
 {
   "plugin.name": "Εργαστήριο DPIA",
   "plugin.description": "Εκτίμηση Αντίκτυπου Προστασίας Δεδομένων: ανίχνευση πηγής, επιβεβαίωση στοιχείων, ερωταπαντήσεις, κίνδυνοι & διορθωτικές ενέργειες, συνεχής επανεκτίμηση και εκθέσεις με εκδόσεις. Προσαρμοσμένο από το DSH DPIA Workbench του Zhu Lingfeng· απαιτεί Node.js, Python και LibreOffice.",
-  "plugin.author": "AI WorkDeck (Πηγαίος κώδικας: Zhu Lingfeng / The-Data-Galaxy)",
+  "plugin.author": "[[brand]] (Πηγαίος κώδικας: Zhu Lingfeng / The-Data-Galaxy)",
   "setting.nodePath.label": "Εκτελέσιμο Node.js",
   "setting.nodePath.description": "Αφήστε κενό για χρήση του node από το PATH του συστήματος· απαιτεί Node.js 20 ή νεότερο.",
   "setting.pythonPath.label": "Εκτελέσιμο Python",

@@ -913,7 +913,7 @@ public class PluginService {
                 for (String k : obj.keySet()) {
                     Object v = obj.get(k);
                     if (v instanceof String s) {
-                        table.put(k, s);
+                        table.put(k, com.checkba.brand.BrandConfig.get().resolve(s, lang));
                     }
                 }
                 tables.put(lang, table);
@@ -961,8 +961,8 @@ public class PluginService {
                     Map.entry("DPIA 工作台", "DPIA Workbench"),
                     Map.entry("plugin.description", "Data Protection Impact Assessment: source tracing, fact confirmation, Q&A follow-up, risk & remediation, continuous re-assessment, and versioned reports. Adapted from Zhu Lingfeng's DSH DPIA Workbench; requires Node.js, Python, and LibreOffice."),
                     Map.entry("数据保护影响评估：材料溯源、事实确认、问题补答、风险与整改、持续复评及分版本报告。基于朱玲凤的 DSH DPIA Workbench 适配；需 Node.js、Python 和 LibreOffice。", "Data Protection Impact Assessment: source tracing, fact confirmation, Q&A follow-up, risk & remediation, continuous re-assessment, and versioned reports. Adapted from Zhu Lingfeng's DSH DPIA Workbench; requires Node.js, Python, and LibreOffice."),
-                    Map.entry("plugin.author", "AI WorkDeck (Upstream: Zhu Lingfeng / The-Data-Galaxy)"),
-                    Map.entry("AI WorkDeck（上游：朱玲凤 / The-Data-Galaxy）", "AI WorkDeck (Upstream: Zhu Lingfeng / The-Data-Galaxy)"),
+                    Map.entry("plugin.author", LangText.en("[[brand]] (Upstream: Zhu Lingfeng / The-Data-Galaxy)")),
+                    Map.entry(LangText.zh("[[brand]]（上游：朱玲凤 / The-Data-Galaxy）"), LangText.en("[[brand]] (Upstream: Zhu Lingfeng / The-Data-Galaxy)")),
                     Map.entry("setting.nodePath.label", "Node.js Executable"),
                     Map.entry("Node.js 可执行文件", "Node.js Executable"),
                     Map.entry("setting.nodePath.description", "Leave blank to use node from system PATH; requires Node.js 20 or newer."),
@@ -1610,7 +1610,8 @@ public class PluginService {
      * @return 解析后的元数据；id 缺失时返回 null（插件必须有稳定 id 才能启停）
      */
     PluginMetadata parseManifest(String json) {
-        var manifest = cn.hutool.json.JSONUtil.parseObj(json);
+        // [[brand]] 等品牌令牌在载入时换成实际名称（brand/README.md）
+        var manifest = cn.hutool.json.JSONUtil.parseObj(com.checkba.brand.BrandConfig.get().resolveJson(json, "zh-CN"));
         // Hutool's field alias accepts the public spelling only; retain historical manifests too.
         var settings = manifest.getJSONArray("settings");
         if (settings != null) for (int i = 0; i < settings.size(); i++) {

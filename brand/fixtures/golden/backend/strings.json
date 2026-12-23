@@ -1,11 +1,11 @@
 {
  "backend/skills/citation-hallucination-audit/skill.yml": {
-  "1 author: AI WorkDeck": "author: AI WorkDeck",
-  "1 author_url: https://www.aiworkdeck.com": "author_url: https://www.aiworkdeck.com"
+  "1 author: \"AI WorkDeck\"": "author: \"AI WorkDeck\"",
+  "1 author_url: \"https://www.aiworkdeck.com\"": "author_url: \"https://www.aiworkdeck.com\""
  },
  "backend/skills/closing-cp-checklist/skill.yml": {
-  "1 author: AI WorkDeck": "author: AI WorkDeck",
-  "1 author_url: https://www.aiworkdeck.com": "author_url: https://www.aiworkdeck.com"
+  "1 author: \"AI WorkDeck\"": "author: \"AI WorkDeck\"",
+  "1 author_url: \"https://www.aiworkdeck.com\"": "author_url: \"https://www.aiworkdeck.com\""
  },
  "backend/skills/cross-border-nda-safe-review/prompt.en.md": {
   "1 - **External agents over the AI WorkDeck": "- **External agents over the AI WorkDeck local MCP server** use `propose_revision` (pass the `version` from `read_file`"
@@ -14,57 +14,55 @@
   "1 - **通过 AI WorkDeck 本机 MCP 服务器接入的外部 Agent": "- **通过 AI WorkDeck 本机 MCP 服务器接入的外部 Agent** 用 `propose_revision`（`baseVersion` 填 `read_file` 返回的"
  },
  "backend/skills/cross-border-nda-safe-review/skill.yml": {
-  "1 author: AI WorkDeck": "author: AI WorkDeck",
-  "1 author_url: https://github.com/AI-WorkDe": "author_url: https://github.com/AI-WorkDeck/aiworkdeck"
+  "1 author: \"AI WorkDeck\"": "author: \"AI WorkDeck\"",
+  "1 author_url: \"https://github.com/AI-WorkD": "author_url: \"https://github.com/AI-WorkDeck/aiworkdeck\""
  },
  "backend/skills/deal-issues-list/skill.yml": {
-  "1 author: AI WorkDeck": "author: AI WorkDeck",
-  "1 author_url: https://www.aiworkdeck.com": "author_url: https://www.aiworkdeck.com"
+  "1 author: \"AI WorkDeck\"": "author: \"AI WorkDeck\"",
+  "1 author_url: \"https://www.aiworkdeck.com\"": "author_url: \"https://www.aiworkdeck.com\""
  },
  "backend/skills/desensitize/skill.yml": {
-  "1 author: AI WorkDeck": "author: AI WorkDeck",
-  "1 author_url: https://www.aiworkdeck.com": "author_url: https://www.aiworkdeck.com"
+  "1 author: \"AI WorkDeck\"": "author: \"AI WorkDeck\"",
+  "1 author_url: \"https://www.aiworkdeck.com\"": "author_url: \"https://www.aiworkdeck.com\""
  },
  "backend/skills/evidence-linked-report/skill.yml": {
-  "1 author: AI WorkDeck": "author: AI WorkDeck",
-  "1 author_url: https://www.aiworkdeck.com": "author_url: https://www.aiworkdeck.com"
+  "1 author: \"AI WorkDeck\"": "author: \"AI WorkDeck\"",
+  "1 author_url: \"https://www.aiworkdeck.com\"": "author_url: \"https://www.aiworkdeck.com\""
  },
  "backend/skills/file-organization/skill.yml": {
-  "1 author: AI WorkDeck": "author: AI WorkDeck",
-  "1 author_url: https://www.aiworkdeck.com": "author_url: https://www.aiworkdeck.com"
+  "1 author: \"AI WorkDeck\"": "author: \"AI WorkDeck\"",
+  "1 author_url: \"https://www.aiworkdeck.com\"": "author_url: \"https://www.aiworkdeck.com\""
  },
  "backend/skills/legal-news-review/skill.yml": {
-  "1 # Community wish: https://github.com/AI-": "# Community wish: https://github.com/AI-WorkDeck/aiworkdeck/pull/1628 (maryhung0904).",
   "1 - 'Workflow request: maryhung0904 — http": "- 'Workflow request: maryhung0904 — https://github.com/AI-WorkDeck/aiworkdeck/pull/1628'",
-  "1 author: AI WorkDeck": "author: AI WorkDeck",
-  "1 author_url: https://github.com/AI-WorkDe": "author_url: https://github.com/AI-WorkDeck/aiworkdeck"
+  "1 author: \"AI WorkDeck\"": "author: \"AI WorkDeck\"",
+  "1 author_url: \"https://github.com/AI-WorkD": "author_url: \"https://github.com/AI-WorkDeck/aiworkdeck\""
  },
  "backend/skills/litigation-visual/skill.yml": {
-  "1 # skill 本身是 AI Workdeck 编写的；出图引擎是另一码事，署名": "# skill 本身是 AI Workdeck 编写的；出图引擎是另一码事，署名见下面的 credits。",
-  "1 author: AI WorkDeck": "author: AI WorkDeck",
-  "1 author_url: https://www.aiworkdeck.com": "author_url: https://www.aiworkdeck.com"
+  "1 author: \"AI WorkDeck\"": "author: \"AI WorkDeck\"",
+  "1 author_url: \"https://www.aiworkdeck.com\"": "author_url: \"https://www.aiworkdeck.com\""
  },
  "backend/skills/meeting-recorder/skill.yml": {
-  "1 author: AI WorkDeck": "author: AI WorkDeck",
-  "1 author_url: https://www.aiworkdeck.com": "author_url: https://www.aiworkdeck.com"
+  "1 author: \"AI WorkDeck\"": "author: \"AI WorkDeck\"",
+  "1 author_url: \"https://www.aiworkdeck.com\"": "author_url: \"https://www.aiworkdeck.com\""
  },
  "backend/skills/plugin-dev/prompt.md": {
   "1 | `awd.doc.exec(action, params?)` | 原语名 ": "| `awd.doc.exec(action, params?)` | 原语名 + 参数 | 原语的原始返回对象 | **v2.7（宿主 0.27.4+）**：对**当前聚焦文档**执行编辑原语，action/params 与 AI 工具面的下发名同一套（doc_/sheet_/slide_ 安全子集）；白名单外报 `action_not_allowed`；Writer 写入走修订（署名 AI WorkDeck，用户可逐条接受/拒绝），**表格/演示没有修订、写入直接生效**——批量写前先在面板里请用户确认；需 `editor` |",
   "1 你现在是 AI WorkDeck 的插件开发助手。用户（通常是律师，不是程序员）": "你现在是 AI WorkDeck 的插件开发助手。用户（通常是律师，不是程序员）想在本产品里做一个自己的小插件。你的职责：把需求变成能跑的 Web 插件源码，装到本机让用户立刻测试，并按反馈迭代。全程都在本产品内完成，用户不需要任何外部开发工具。"
  },
  "backend/skills/plugin-dev/skill.yml": {
-  "1 author: AI WorkDeck": "author: AI WorkDeck",
-  "1 author_url: https://www.aiworkdeck.com": "author_url: https://www.aiworkdeck.com",
+  "1 author: \"AI WorkDeck\"": "author: \"AI WorkDeck\"",
+  "1 author_url: \"https://www.aiworkdeck.com\"": "author_url: \"https://www.aiworkdeck.com\"",
   "1 description: 在 AI WorkDeck 里直接开发 Web 插件：": "description: 在 AI WorkDeck 里直接开发 Web 插件：AI 按需求生成/修改插件源码（项目「插件开发」目录，文件树可见可编辑），一键安装到本机沙箱运行测试，全程不离开产品。只支持纯 Web 插件（沙箱 iframe + 受控桥），带 JAR 的插件仍须走广场审核签名流程。",
   "1 description_en: \"Develop Web plugins dir": "description_en: \"Develop Web plugins directly inside AI WorkDeck: AI generates and edits plugin source files in the project's Plugin Development folder with one-click installation into the local sandbox for live testing.\""
  },
  "backend/skills/tencent-meeting/skill.yml": {
-  "1 author: AI WorkDeck": "author: AI WorkDeck",
-  "1 author_url: https://www.aiworkdeck.com": "author_url: https://www.aiworkdeck.com"
+  "1 author: \"AI WorkDeck\"": "author: \"AI WorkDeck\"",
+  "1 author_url: \"https://www.aiworkdeck.com\"": "author_url: \"https://www.aiworkdeck.com\""
  },
  "backend/skills/text-to-speech/skill.yml": {
-  "1 author: AI WorkDeck": "author: AI WorkDeck",
-  "1 author_url: https://www.aiworkdeck.com": "author_url: https://www.aiworkdeck.com"
+  "1 author: \"AI WorkDeck\"": "author: \"AI WorkDeck\"",
+  "1 author_url: \"https://www.aiworkdeck.com\"": "author_url: \"https://www.aiworkdeck.com\""
  },
  "backend/src/main/resources/i18n/ai-failure-notices.json": {
   "1 \"ar-SA\": \"> **نفد رصيد خدمة الذكاء الاصط": "\"ar-SA\": \"> **نفد رصيد خدمة الذكاء الاصطناعي**: تم استهلاك الرصيد أو الحصة المخصصة للقناة الحالية. عند استخدام مفتاحك الخاص، اشحن رصيدك لدى المزود (مثل OpenRouter)؛ وعند استخدام قناة سحابة AI WorkDeck، تحقق من تخصيص الرصيد في صفحة الحساب.\",",

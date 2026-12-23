@@ -1,10 +1,10 @@
 {
   "id": "litigation-visual",
   "name": "诉讼可视化",
-  "version": "1.0.33",
+  "version": "1.0.34",
   "minHostVersion": "0.74.1",
   "description": "选择案卷材料，生成并管理可编辑的诉讼图表。",
-  "author": "AI WorkDeck",
+  "author": "[[brand]]",
   "packs": ["litigation-visual"],
   "permissions": ["file_read", "file_write", "ai"],
   "frontendEntry": "web/index.html",

@@ -305,7 +305,7 @@
   "panel.m.err.gone": "«{name}» لم يعد موجودًا في المشروع. اختر «التحرير في AI WorkDeck» مرة أخرى.",
   "panel.m.err.tool": "تعذّر على AI WorkDeck معالجة الملف: {reason}",
   "view.card.name": "Summit Legal",
-  "plugin.author": "AI WorkDeck",
+  "plugin.author": "[[brand]]",
   "panel.m.area.taiwan": "قانون الشركات التايواني",
   "panel.card.mpLocked": "سوق الطلبات (يلزم تفعيل الاشتراك)",
   "panel.card.mpOpen": "{n} طلبات متاحة",

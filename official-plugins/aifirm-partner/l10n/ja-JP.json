@@ -1,6 +1,6 @@
 {
   "plugin.name": "Summit Legal",
-  "plugin.description": "提携弁護士向けの Summit Legal 案件広場と専用デスク：月額・四半期の前払いパスを購入すると、匿名化された案件概要とリスク指摘を閲覧し、1件あたり最大3名まで見積提案を送信できます。クライアントが1名を選定すると連絡先と草案が解禁され、AI WorkDeck 上で修正・協議でき、最終判断はクライアントが行います（手数料0％）。シリコンバレーに対応。",
+  "plugin.description": "提携弁護士向けの Summit Legal 案件広場と専用デスク：月額・四半期の前払いパスを購入すると、匿名化された案件概要とリスク指摘を閲覧し、1件あたり最大3名まで見積提案を送信できます。クライアントが1名を選定すると連絡先と草案が解禁され、[[brand]] 上で修正・協議でき、最終判断はクライアントが行います（手数料0％）。シリコンバレーに対応。",
   "view.main.name": "Summit Legal",
   "panel.eyebrow": "AI WorkDeck",
   "panel.subtitle": "すべての来訪者のニーズと、誰が対応するかを一覧で確認できます。",
@@ -305,7 +305,7 @@
   "panel.m.err.gone": "「{name}」はプロジェクト内に見つかりません。もう一度「AI WorkDeck で編集」を選択してください。",
   "panel.m.err.tool": "AI WorkDeck でファイルを処理できませんでした：{reason}",
   "view.card.name": "Summit Legal",
-  "plugin.author": "AI WorkDeck",
+  "plugin.author": "[[brand]]",
   "panel.m.area.taiwan": "台湾会社法務",
   "panel.card.mpLocked": "案件広場（パス未購入）",
   "panel.card.mpOpen": "募集中案件 {n} 件",

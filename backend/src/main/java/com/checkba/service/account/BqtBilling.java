@@ -36,6 +36,8 @@ public final class BqtBilling {
      * 2026-11-12 起官网对绑定了包晴天的普通账户也回 bqtMember（billingLine 仍是 standard）：照样透传，前端多显示一张积分卡。
      */
     public static void copyBillingFields(Map<String, Object> source, Map<String, Object> target) {
+        // 品牌关掉了包晴天积分计费：一律按普通账户显示
+        if ("false".equals(com.checkba.brand.BrandConfig.get().text("features.baoqingtianPointsBilling"))) source = null;
         Object line = source == null ? null : source.get("billingLine");
         String billingLine = line instanceof String s && BILLING_LINES.contains(s) ? s : "standard";
         Object member = source == null ? null : source.get("bqtMember");

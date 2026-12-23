@@ -305,7 +305,7 @@
   "panel.m.err.gone": "“{name}” artık projede yok. Lütfen AI WorkDeck'te Düzenle'yi yeniden seçin.",
   "panel.m.err.tool": "AI WorkDeck dosyayı işleyemedi: {reason}",
   "view.card.name": "Summit Legal",
-  "plugin.author": "AI WorkDeck",
+  "plugin.author": "[[brand]]",
   "panel.m.area.taiwan": "Tayvan şirketler hukuku",
   "panel.card.mpLocked": "Dava pazarı (abonelik gerekli)",
   "panel.card.mpOpen": "{n} açık talep",
