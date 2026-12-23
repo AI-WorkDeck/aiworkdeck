@@ -7,18 +7,23 @@ import { DIGEST_MS } from '@/utils/taskReminders.js'
 import { adoptProjectFiles, clearProjectTreeSource, expireOverviewPart, loadOverviewPart, overviewPart, setProjectTreeSource } from '@/utils/projectOverviewStore.js'
 import { clientMembership } from '@/components/project-home/overviewNext.js'
 import { errorText } from '@/utils/errorToast.js'
+import { getCurrentUser } from '@/utils/auth.js'
+import { isDesktopHost } from '@/services/host.js'
+import { OVERVIEW_ACCESS_KEY, overviewAudience, overviewCenterMode, recallAccess, rememberAccess } from './overviewAudience.js'
 
 export function projectOverviewPaneData() {
   return {
     // 标签快照恢复完之前不画概览：上次开着文档的话，它会先闪一下再被文档盖掉
     tabsRestored: false,
     projectImporting: false,
-    // 身份、项目、成员的读取已经有结论（含失败）。失败时按只读处理，不让页面一直空着
+    // 身份、项目、成员的读取已经有结论（含失败）
     permissionUserSettled: false,
     projectInfoFailed: false,
     projectMembersFailed: false,
     // 案件库的参与人名单已成功并入 projectMembers
     cloudMembersMerged: false,
+    // 上次在这份案卷里确认过的身份（overviewAudience.js），onLoad 同步读出
+    overviewRemembered: null,
     // 当日事项摘要（全部项目），在底部状态栏显示几秒
     dailyDigest: '',
   }
@@ -30,21 +35,72 @@ export const projectOverviewPaneComputed = {
     return this.hasNamedProject && !this.splitMode && this.leftFiles.length === 0
       && (!this.isChatMode || this.chatCanvasVisible)
   },
-  showProjectNext() {
+  /** 中栏归概览、标签也恢复完了：这时没有标签，标签栏不占空带 */
+  overviewSettled() {
     return this.overviewCenter && this.tabsRestored
   },
-  overviewIsClient() {
-    if (this.isClientView) return true
-    const uid = this.currentUser && this.currentUser.id
-    if (uid == null) return false
-    if (String(this.currentUser.role || '').toUpperCase() === 'CLIENT') return true
-    const me = (this.localProjectMembers || []).find((m) => m.userId != null && String(m.userId) === String(uid))
+  showProjectNext() {
+    return this.overviewSettled && overviewCenterMode({
+      audience: this.overviewAudience,
+      homeOpen: this.leftPaneKey === 'home' && !this.sidebarCollapsed && !this.isChatMode,
+    }) === 'overview'
+  },
+  /** 接口确认过的角色是客户（用户角色，或这份案卷里的成员角色） */
+  overviewClientRole() {
+    const user = this.currentUser
+    if (!user || user.id == null) return false
+    if (String(user.role || '').toUpperCase() === 'CLIENT') return true
+    const me = (this.localProjectMembers || []).find((m) => m.userId != null && String(m.userId) === String(user.id))
     return !!me && String(me.role || '').startsWith('CLIENT')
   },
+  /** 用户、项目、成员名单这一次都读到了（能写的人不必等成员名单） */
+  overviewConfirmed() {
+    return this.canWriteProject
+      || !!(this.permissionUserLoaded && this.projectInfoLoaded && this.localProjectMembersLoaded)
+  },
+  /** 桌面本机免登：localMode 还没读到时按本机算，读到不是才改口 */
+  overviewLocalDesktop() {
+    return isDesktopHost() && this.localMode !== false
+  },
+  overviewAudience() {
+    const user = this.currentUser, project = this.project
+    return overviewAudience({
+      clientView: this.isClientView,
+      clientRole: this.overviewClientRole,
+      canWrite: this.canWriteProject,
+      localDesktop: this.overviewLocalDesktop,
+      ownsProject: this.projectInfoLoaded && !!project && String(project.id) === String(this.projectId)
+        && project.userId != null && !!user && user.id != null && String(project.userId) === String(user.id),
+      remembered: !!this.overviewRemembered && this.overviewRemembered.canEdit !== undefined,
+      unreadable: this.projectInfoFailed || this.projectMembersFailed,
+      settled: this.overviewConfirmed,
+    })
+  },
+  overviewIsClient() {
+    return this.overviewAudience === 'client'
+  },
   overviewAccessReady() {
-    if (this.isClientView || this.canWriteProject || this.projectInfoFailed) return true
-    return this.permissionUserSettled && this.projectInfoLoaded
-      && (this.localProjectMembersLoaded || this.projectMembersFailed)
+    return this.overviewAudience !== 'unknown'
+  },
+  /** 确认之前先用上次的结论（没有记录的本机项目按能写算），确认之后以确认的为准。真正的拦截在后端 */
+  overviewCanEdit() {
+    if (this.overviewAudience !== 'lawyer') return false
+    if (this.overviewConfirmed || this.projectInfoFailed || this.projectMembersFailed) return this.canWriteProject
+    const last = this.overviewRemembered && this.overviewRemembered.canEdit
+    return last === undefined || last === null ? true : last
+  },
+  /** null = 还不知道我是谁（有负责人的任务先不判断）；'' = 读过了也不知道 */
+  overviewUserId() {
+    const id = this.currentUser && this.currentUser.id
+    if (id != null && id !== '') return id
+    if (this.overviewRemembered && this.overviewRemembered.userId != null) return this.overviewRemembered.userId
+    return this.permissionUserSettled ? '' : null
+  },
+  /** 确认过的结论变了就记下来，下次进这份案卷首帧就用得上 */
+  overviewAccessToRemember() {
+    const id = this.currentUser && this.currentUser.id
+    if (!(this.overviewConfirmed || this.overviewClientRole) || id == null || id === '') return ''
+    return [this.projectId, id, this.overviewIsClient ? 'client' : this.canWriteProject ? 'edit' : 'read'].join('|')
   },
   overviewHasClients() {
     return clientMembership({
@@ -70,7 +126,26 @@ export const projectOverviewPaneComputed = {
   },
 }
 
+/** 记录归谁：桌面本机只有一个身份；网页端按登录用户分，没有登录用户就不记 */
+function accessOwner() {
+  if (isDesktopHost()) return 'desktop'
+  const user = getCurrentUser()
+  return user && user.id != null ? 'user:' + user.id : ''
+}
+
 export const projectOverviewPaneMethods = {
+  /** onLoad 里同步调，赶在第一次渲染之前 */
+  recallOverviewAccess() {
+    this.overviewRemembered = recallAccess(uni.getStorageSync(OVERVIEW_ACCESS_KEY), accessOwner(), this.projectId)
+  },
+  rememberOverviewAccess(signature) {
+    const who = accessOwner()
+    if (!signature || !who) return
+    const saved = uni.getStorageSync(OVERVIEW_ACCESS_KEY)
+    const next = rememberAccess(saved, { who, userId: this.currentUser.id, projectId: this.projectId, canEdit: this.canWriteProject, client: this.overviewIsClient })
+    uni.setStorageSync(OVERVIEW_ACCESS_KEY, next)
+    this.overviewRemembered = recallAccess(next, who, this.projectId)
+  },
   refreshProjectOverview() {
     for (const name of ['projectNext', 'projectHome']) {
       const pane = this.$refs[name]

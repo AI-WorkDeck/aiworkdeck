@@ -868,7 +868,7 @@
             :project-id="Number(projectId)"
             :shared-member-count="collabLinked && projectMembers && projectMembers.length ? projectMembers.length : null"
             compact
-            :can-edit="canWriteProject"
+            :can-edit="overviewCanEdit"
             :is-client="overviewIsClient"
             :access-ready="overviewAccessReady"
             @open-conversation="openConversationInPanel"
@@ -1041,7 +1041,7 @@
           <view class="content-area">
             <!-- 顶部 Tab 栏：中栏是项目概览（一个标签都没有）时不占一条空带；对话模式的「收起画布」在这条里，保留。
                  用 v-show：标签条上挂着滚轮监听（rebindTabsWheel），拆掉重建会丢 -->
-            <view v-show="!showProjectNext || isChatMode" class="tabs-bar">
+            <view v-show="!overviewSettled || isChatMode" class="tabs-bar">
               <!-- 左侧窗格的 Tabs -->
               <view class="tabs-pane tabs-pane-left" :class="{ 'half-width': splitMode }">
                 <scroll-view class="tabs-scroll awd-hairline-scroll" scroll-x scroll-with-animation
@@ -1170,8 +1170,8 @@
                   v-if="showProjectNext"
                   ref="projectNext"
                   :project-id="Number(projectId)"
-                  :user-id="currentUser ? currentUser.id : null"
-                  :can-edit="canWriteProject"
+                  :user-id="overviewUserId"
+                  :can-edit="overviewCanEdit"
                   :is-client="overviewIsClient"
                   :access-ready="overviewAccessReady"
                   :has-client-members="overviewHasClients"
@@ -1185,6 +1185,8 @@
                   @choose-files="onOverviewChooseFiles"
                   @import-files="onOverviewImportFiles"
                 />
+                <!-- 客户的首屏：一行标题。任务要他自己打开左栏「项目概览」才出现（overviewAudience.js） -->
+                <view v-else-if="overviewSettled" class="client-quiet"><text class="empty-title">{{ $t('workbench.emptyWorkspace') }}</text></view>
               </view>
               <!-- 初始空状态 (仅当左侧也没有文件时) -->
               <view v-if="!overviewCenter && leftFiles.length === 0 && !splitMode" class="empty-workspace">
@@ -4696,6 +4698,7 @@ export default {
     loadSiteLinks()
     if (query && query.id) {
       this.projectId = Number(query.id)
+      this.recallOverviewAccess?.()
       this.looseWorkspaceHint = query.loose === '1'
       // 以服务端类型决定项目侧初始化，独立文件工作区不进最近项目。
       this._deepLinkConversation = query.conversationId || query.restartConversation || ''
@@ -5348,6 +5351,7 @@ export default {
       if (p && p.sidebarView) this.sidePluginLru = touchSidePool(this.sidePluginLru, p.key)
     },
     shellActiveTabKey() { this.syncShellToActiveTab() },
+    overviewAccessToRemember(signature) { this.rememberOverviewAccess(signature) },
     overviewConversationKey(key, before) { this.syncOverviewConversations(key, before) },
     // 正文检索去抖 250ms；只认最后一次输入的回包，失败时退回标题/预览过滤
     historyFilter(value) {

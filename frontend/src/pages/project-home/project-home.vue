@@ -154,6 +154,7 @@ export default {
           console.warn('[ProjectHome] 读取当前用户失败', e)
         }
       }
+      if (this.userId == null) this.userId = '' // 读过了也不知道我是谁
       this.accessReady = true
     },
     openTask(task) {

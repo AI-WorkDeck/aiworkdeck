@@ -11,6 +11,7 @@ import zhCalendar from '../../src/locales/zh-CN/calendar.js'
 import zhWelcome from '../../src/locales/zh-CN/welcome.js'
 import zhCommon from '../../src/locales/zh-CN/common.js'
 import zhFileTree from '../../src/locales/zh-CN/fileTree.js'
+import zhWorkbench from '../../src/locales/zh-CN/workbench.js'
 
 const require = createRequire(import.meta.url)
 const { JSDOM } = require('jsdom')
@@ -23,7 +24,7 @@ globalThis.requestAnimationFrame = dom.window.requestAnimationFrame = (fn) => se
 dom.window.Element.prototype.scrollIntoView = function () { this.dataset.scrolled = '1' }
 export const Vue = require('vue/dist/vue.cjs.js')
 
-const TABLES = { projects: zhProjects, calendar: zhCalendar, welcome: zhWelcome, common: zhCommon, fileTree: zhFileTree }
+const TABLES = { projects: zhProjects, calendar: zhCalendar, welcome: zhWelcome, common: zhCommon, fileTree: zhFileTree, workbench: zhWorkbench }
 export const t = (key, params, plural) => {
   let v = TABLES
   for (const part of key.split('.')) v = v?.[part]
@@ -52,7 +53,7 @@ function evaluate(code, load, dir) {
 }
 
 /** api：services/api.js 的假实现，没给的调用会抛错（用来证明「没有请求」）。 */
-export function loadApp({ api = {}, host = {} } = {}) {
+export function loadApp({ api = {}, host = {}, desktop = false } = {}) {
   const calls = []
   const toasts = []
   const apiProxy = new Proxy({}, {
@@ -62,12 +63,13 @@ export function loadApp({ api = {}, host = {} } = {}) {
       return api[name](...args)
     },
   })
-  globalThis.uni = { showToast: (o) => toasts.push(o.title), showModal() {}, $on() {}, $off() {}, $emit() {} }
+  globalThis.uni = { showToast: (o) => toasts.push(o.title), showModal() {}, $on() {}, $off() {}, $emit() {}, getStorageSync: () => '', setStorageSync() {} }
   const stubs = {
     vue: Vue,
     [resolve(SRC, 'services/api.js')]: apiProxy,
-    [resolve(SRC, 'services/host.js')]: { host, isDesktopHost: () => true },
+    [resolve(SRC, 'services/host.js')]: { host, isDesktopHost: () => desktop },
     [resolve(SRC, 'i18n')]: { t },
+    [resolve(SRC, 'utils/auth.js')]: { getCurrentUser: () => globalThis.uni.getStorageSync('checkba_user') },
     [resolve(SRC, 'utils/errorToast.js')]: { errorText: (_, fallback) => fallback },
     [resolve(SRC, 'utils/projectHomeFormat.js')]: {
       formatActivityTime: (v) => String(v || ''), formatProfileDate: (v) => v, profileFieldHint: () => '', versionTitle: (v) => v.note || v.message || '',

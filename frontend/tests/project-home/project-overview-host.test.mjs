@@ -14,7 +14,7 @@ function host(over = {}, env = {}) {
   const mod = app.load('pages/project-overview/projectOverviewPane.js')
   const vm = {
     projectId: 3, hasNamedProject: true, splitMode: false, leftFiles: [], isChatMode: false, chatCanvasVisible: false, tabsRestored: true,
-    isClientView: false, currentUser: { id: 1, role: 'USER' }, canWriteProject: false, localProjectMembers: [], localProjectMembersLoaded: true, localProjectMembersProjectId: 3,
+    isClientView: false, currentUser: { id: 1, role: 'USER' }, permissionUserLoaded: true, leftPaneKey: 'files', sidebarCollapsed: false, localMode: false, overviewRemembered: null, canWriteProject: false, localProjectMembers: [], localProjectMembersLoaded: true, localProjectMembersProjectId: 3,
     permissionUserSettled: true, projectInfoLoaded: true, projectInfoFailed: false, projectMembersFailed: false, cloudMembersMerged: false, collabCloud: { linked: false }, projectClientCount: 0,
     $refs: {}, $t: (k) => k, calls: [], ...over,
   }
@@ -33,16 +33,18 @@ test('中栏什么时候是概览：命名项目、不分屏、没有标签；�
   assert.deepEqual(at({ hasNamedProject: false }), [false, false], '无项目态与散文件工作区保持原空态')
   assert.deepEqual(at({ isChatMode: true }), [false, false])
   assert.deepEqual(at({ isChatMode: true, chatCanvasVisible: true }), [true, true])
-  assert.match(PAGE, /<view v-show="!showProjectNext \|\| isChatMode" class="tabs-bar">/, '对话模式保留标签栏里的「收起画布」；v-show 不拆滚轮监听')
+  assert.match(PAGE, /<view v-show="!overviewSettled \|\| isChatMode" class="tabs-bar">/, '对话模式保留标签栏里的「收起画布」；v-show 不拆滚轮监听')
 })
 
-test('身份：负责人立刻可用；其余等成员名单；读失败按只读放行，不让页面一直空着；客户成员识别得出来', () => {
+test('身份：负责人立刻可用；其余等成员名单；读失败按客户处理；客户成员识别得出来', () => {
   const ready = (over) => host(over).vm.overviewAccessReady
   assert.equal(ready({ canWriteProject: true, localProjectMembersLoaded: false }), true)
   assert.equal(ready({ localProjectMembersLoaded: false }), false)
   assert.equal(ready({ localProjectMembersLoaded: false, projectMembersFailed: true }), true)
   assert.equal(ready({ projectInfoLoaded: false, projectInfoFailed: true }), true)
-  assert.equal(ready({ permissionUserSettled: false }), false)
+  assert.equal(ready({ permissionUserLoaded: false }), false)
+  assert.equal(host({ localProjectMembersLoaded: false, projectMembersFailed: true }).vm.overviewIsClient, true)
+  assert.equal(host({ localProjectMembersLoaded: false }).vm.overviewCanEdit, false, '身份未知时不给写按钮')
   const client = (over) => host(over).vm.overviewIsClient
   assert.equal(client({}), false)
   assert.equal(client({ isClientView: true }), true)

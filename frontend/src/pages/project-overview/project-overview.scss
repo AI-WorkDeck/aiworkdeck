@@ -910,6 +910,19 @@ $color-accent: var(--awd-mint); // Mint Green
   background: var(--awd-surface);
 }
 
+/* 客户首屏那一行标题：与空态标题同位同款，没有图标、副标题和链接 */
+.client-quiet {
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  padding-bottom: 5vh;
+  @include flex-center;
+}
+
+.client-quiet .empty-title {
+  margin-top: 0;
+}
+
 .empty-workspace .empty-content {
   gap: 0;
   padding-bottom: 5vh; /* 视觉重心上移，避免被底部工具面板压得像沉底 */

@@ -184,6 +184,7 @@ import { errorText } from '@/utils/errorToast.js'
 import { personalName } from '@/utils/editorAuthor.js'
 import { formatActivityTime } from '@/utils/projectHomeFormat.js'
 import { nativeEvent, nativeDataTransfer, isExternalFileDrag, claimExternalDrop, captureDroppedFiles } from '@/utils/fileTreeExternalDrop.js'
+import { isDone } from '@/components/calendar/taskUtils.js'
 import { taskStore, loadProjectTasks, createTask, updateTask, deleteTask, subscribe } from '@/utils/taskStore.js'
 import { loadOverview, overviewPart, profileField, saveProfileField, rereadProfile } from '@/utils/projectOverviewStore.js'
 import { GROUP_LIMIT, chooseHero, urgentTask, heroActions, heroPeers, peersText, heroTimeLine, taskWhen, buildTaskRows, isMine, fileRows, msToNextMidnight } from '@/components/project-home/overviewNext.js'
@@ -200,7 +201,7 @@ export default {
   components: { AwdInlineError, FileNameText, LinkGlyph },
   props: {
     projectId: { type: [Number, String], required: true },
-    /** 当前用户的本机 id；拿不到时有负责人的任务一律不算「我的」 */
+    /** 当前用户的本机 id。null = 还没读到（有负责人的任务先不判断归谁）；'' = 读不到，那些任务一律不算「我的」 */
     userId: { type: [Number, String], default: null },
     canEdit: { type: Boolean, default: false },
     isClient: { type: Boolean, default: false },
@@ -256,8 +257,13 @@ export default {
     filesReady() {
       return this.rules.isClient || !!overviewPart(this.projectId, 'files')
     },
+    /** 有任务指派给了某个人，而我还不知道自己是谁：这时挑主角会挑错 */
+    whoAmIPending() {
+      return !!this.access && !this.access.isClient && this.access.userId == null
+        && this.tasks.some((t) => t && !isDone(t) && t.assigneeId != null)
+    },
     settled() {
-      return !!this.access && this.tasksReady && this.profileReady && this.filesReady
+      return !!this.access && !this.whoAmIPending && this.tasksReady && this.profileReady && this.filesReady
     },
     /** 没有旧数据可用的那种失败。客户身份下不打扰：他没有可做的重试 */
     loadError() {
@@ -287,7 +293,7 @@ export default {
       return (part && part.data) || NO_CONVERSATIONS
     },
     hero() {
-      if (!this.access || !this.tasksReady) return null
+      if (!this.access || !this.tasksReady || this.whoAmIPending) return null
       // 有到点的任务就不等别的数据；其余情况要等更优先的那几份到齐，不闪错的主角
       const urgent = urgentTask(this.tasks, this.rules, this.now)
       if (urgent) return { kind: 'task', task: urgent }
