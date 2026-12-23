@@ -5,7 +5,7 @@ import kit from './brand.cjs'
 
 export const {
   KIT_DIR, DEFAULT_BRAND_ID, DEFAULT_BRAND_DIR, SCHEMA_VERSION, SITE_IDS, UPSTREAM_NOTICE, LOCALES,
-  brandDir, loadBrand, resolveBrand, tokenValues, enabledSites, assetPath, lockupPath, publicKeys, canonicalLocale,
+  brandDir, loadBrand, resolveBrand, tokenValues, enabledSites, assetPath, lockupPath, missingUnlocks, publicKeys, canonicalLocale,
   TOKEN_RE, resolveTokens, resolveDeep, listTokens,
   isTodo, leaves, getPath, hashTree,
 } = kit

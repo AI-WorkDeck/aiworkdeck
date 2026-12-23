@@ -555,7 +555,7 @@
         },
         "unlocks": {
           "type": "object", "additionalProperties": false,
-          "description": "One-time purchases that lift a free limit of the app.",
+          "description": "One-time purchases that lift a free limit of the app. An unlock without a price here is not sold, and its limit does not apply. Limits that protect a server (storage quota, file size, how long files are kept) are settings of the server and stay.",
           "properties": { "clipboard.unlimited": { "$ref": "#/$defs/unlockPrice" }, "stage.unlimited": { "$ref": "#/$defs/unlockPrice" } }
         },
         "marketplace": {

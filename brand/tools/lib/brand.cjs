@@ -14,6 +14,7 @@ const DEFAULT_BRAND_ID = 'aiworkdeck'
 const DEFAULT_BRAND_DIR = path.join(KIT_DIR, DEFAULT_BRAND_ID)
 const SCHEMA_VERSION = 1
 const SITE_IDS = ['cn', 'intl']
+const UNLOCKS = ['clipboard.unlimited', 'stage.unlimited']
 /** The original project. The licence and notice pages of every other brand show this line word for word. */
 const UPSTREAM_NOTICE = 'Based on AI WorkDeck. Copyright 2026 北京公富信息技术有限公司 and AI WorkDeck contributors. Licensed under AGPL-3.0-or-later. Source: https://github.com/AI-WorkDeck/aiworkdeck'
 
@@ -56,6 +57,17 @@ function leaves(value, prefix = '') {
   return [[prefix, value]]
 }
 
+/**
+ * An unlock without a price means that its limit does not apply. The default brand sells every unlock on every site, so
+ * a gap in its pricing.json is a mistake that would lift our own limits. Returns the problems; [] for other brands.
+ */
+function missingUnlocks(brand, pricing) {
+  if (brand.id !== DEFAULT_BRAND_ID) return []
+  return SITE_IDS.filter((id) => brand.sites[id] && brand.sites[id].enabled).flatMap((id) => UNLOCKS
+    .filter((name) => !(pricing && pricing[id] && pricing[id].unlocks && pricing[id].unlocks[name]))
+    .map((name) => `pricing.json ${id}.unlocks.${name}: is missing; without it the default brand would lose this limit`))
+}
+
 function draftValue(value) {
   if (isTodo(value)) return 'TODO'
   if (Array.isArray(value)) return value.map(draftValue)
@@ -85,6 +97,8 @@ function loadBrand(options = {}) {
   const required = readJson(path.join(KIT_DIR, 'schema', 'brand-schema.json')).required
   const missing = required.filter((k) => brand[k] === undefined)
   if (missing.length) throw new Error(`brand.json of ${dir} lacks: ${missing.join(', ')}`)
+  const gaps = missingUnlocks(brand, files.pricing)
+  if (gaps.length) throw new Error(`${dir}: ${gaps.join('; ')}`)
   if (!draft) {
     const open = Object.entries(files).flatMap(([name, json]) => leaves(json).filter(([, v]) => isTodo(v)).map(([p]) => `${name}.json ${p}`))
     if (open.length) throw new Error(`brand "${brand.id}" still has TODO values (set AWD_BRAND_DRAFT=1 for a development build): ${open.join(', ')}`)
@@ -200,7 +214,7 @@ function hashTree(dir) {
 
 module.exports = {
   KIT_DIR, DEFAULT_BRAND_ID, DEFAULT_BRAND_DIR, SCHEMA_VERSION, SITE_IDS, UPSTREAM_NOTICE, LOCALES,
-  brandDir, loadBrand, resolveBrand, tokenValues, enabledSites, assetPath, lockupPath, publicKeys, canonicalLocale,
+  brandDir, loadBrand, resolveBrand, tokenValues, enabledSites, assetPath, lockupPath, missingUnlocks, publicKeys, canonicalLocale,
   TOKEN_RE, resolveTokens, resolveDeep, listTokens,
   isTodo, leaves, getPath, hashTree,
 }
