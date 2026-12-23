@@ -62,10 +62,14 @@ for (const { code } of language.LOCALE_REGISTRY) {
 }
 
 const pkg = require(path.join(root, 'desktop/package.json'))
-const configFile = path.join(root, 'desktop/electron-builder.config.cjs')
-let builder = pkg.build
-if (fs.existsSync(configFile)) builder = require(configFile)
-if (typeof builder === 'function') builder = builder()
+// package.json "build" extends electron-builder.config.cjs: objects merge, package.json wins, like electron-builder does it.
+const merge = (base, over) => (base && over && typeof base === 'object' && typeof over === 'object' && !Array.isArray(over)
+  ? Object.fromEntries([...new Set([...Object.keys(base), ...Object.keys(over)])].map((k) => [k, k in over ? merge(base[k], over[k]) : base[k]]))
+  : over)
+const { extends: base, ...own } = pkg.build
+const builder = base
+  ? JSON.parse(JSON.stringify(merge(require(path.join(root, 'desktop', base))(), own)).replaceAll(JSON.stringify(root + path.sep).slice(1, -1), ''))
+  : own
 const now = Date.parse('2026-12-23T00:00:00Z')
 process.stdout.write(JSON.stringify({
   strings,

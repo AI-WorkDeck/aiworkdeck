@@ -27,6 +27,7 @@ function harness({ platform = 'darwin', engine = 'lok', failNative = false } = {
       editorUrl: origin => origin + '/editor' },
     './app-language': { getAppLanguage: () => 'zh-CN', getLowaUiLang: () => 'zh-CN' },
     url: require('node:url'),
+    './brand': require('../main/brand'),
   }
   vm.runInNewContext(source.slice(start, end), {
     ipcMain: { handle: (name, handler) => handlers.set(name, handler) },

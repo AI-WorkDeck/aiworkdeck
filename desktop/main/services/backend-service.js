@@ -11,10 +11,10 @@ const { LINK_NAME, ensureBackendLink, alignLibMtimes } = require('./backend-link
 const buildProfile = require('./build-profile')
 const accessToken = require('./backend-access-token')
 
-// 打包态后端端口链：默认 5269，被占则依次降级（5269 是 IANA 注册的 XMPP
+// 打包态后端端口链（品牌的 ids.ports）：默认 5269，被占则依次降级（5269 是 IANA 注册的 XMPP
 // 服务器互联口，桌面软件几乎不用；5369/5169 未注册）。dev 态保持 9696，
 // 与 restart-backend.sh / e2e / CI 的既有工作流一致。
-const DESKTOP_PORT_CHAIN = [5269, 5369, 5169]
+const DESKTOP_PORT_CHAIN = require('../brand').brand.ids.ports
 
 // 端口上监听的是不是我们自己的后端：探 GET /api/admin/wizard，
 // 该端点免鉴权、回环放行，返回体带 "initialized" 特征字段。

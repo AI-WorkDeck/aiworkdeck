@@ -497,7 +497,7 @@ function createMainWindow() {
   // 经 additionalArguments 同步注入 preload → window.checkbaDesktop.apiBaseUrl，
   // 渲染层 api.js 优先读它，取代原先写死的 9696。
   const backendPort = (services && services.ports && services.ports.backend)
-    || Number(process.env.CHECKBA_BACKEND_PORT || (app.isPackaged ? 5269 : 9696))
+    || Number(process.env.CHECKBA_BACKEND_PORT || (app.isPackaged ? require('./brand').brand.ids.ports[0] : 9696))
   // 出生尺寸夹在显示器工作区内（dev-board#459）：工作区窄于 1400x900 的屏上，
   // 裸常量会让窗口一出生就比屏幕大，只能靠「窗口 → 缩放」救回来。
   // workAreaSize 已经扣掉菜单栏/Dock，不要再自行减。
@@ -1896,7 +1896,7 @@ ipcMain.handle('checkba:zetaoffice-editor', async (event, options) => {
       && typeof options?.readOnly === 'boolean' && /\.docx$/i.test(options.name || '')
       && Number.isSafeInteger(options.size) && options.size >= 0 && options.size <= 64 * 1024 * 1024) {
     nativeEditorManager ||= require('./native/editor-ipc').createNativeEditorManager({
-      root: path.join(app.getPath('temp'), 'aiworkdeck-native-editors'),
+      root: path.join(app.getPath('temp'), `${require('./brand').brand.id}-native-editors`),
       configFile: process.env.AWD_NATIVE_EDITOR_CONFIG,
     })
     return nativeEditorManager.open(event.sender, options)
