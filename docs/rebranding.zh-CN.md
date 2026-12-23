@@ -252,8 +252,6 @@ AWD_BRAND_DIR=~/brand-qinghe desktop/scripts/build-app.sh 0.98.0-qinghe.1
 
 ### 手机端
 
-> 尚未完成：下面的 GitHub 流程还没有从别的账号里跑过，跑通后会去掉这句话。
-
 **在 GitHub 上构建**。和桌面端不同，这个文件放在**品牌仓库**里，手机仓库的 fork 一个文件都不用加。
 
 1. 在品牌仓库里打开 Actions。
