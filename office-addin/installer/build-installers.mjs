@@ -35,8 +35,9 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { assetPath, enabledSites, tokenValues } from '../../brand/tools/lib/brand.mjs'
 import { resizePng } from '../../brand/tools/icons.mjs'
-import { escapeXml as xml, loaded } from '../brand.mjs'
+import { loaded } from '../brand.mjs'
 import { icoOf } from './ico.mjs'
+import { infoPlist } from './plist.mjs'
 
 const addinDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const repoDir = path.resolve(addinDir, '..')
@@ -138,26 +139,7 @@ if (!args.skipMac) {
   execFileSync('lipo', ['-create', `${binOut}.arm64`, `${binOut}.x86_64`, '-output', binOut], { stdio: 'inherit' })
   fs.rmSync(`${binOut}.arm64`); fs.rmSync(`${binOut}.x86_64`)
 
-  fs.writeFileSync(path.join(appDir, 'Contents', 'Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-  <key>CFBundleExecutable</key><string>installer</string>
-  <key>CFBundleIconFile</key><string>installer</string>
-  <key>CFBundleIdentifier</key><string>${ids.desktop.appId.replace(/\.[^.]+$/, '')}.office-addin.installer</string>
-  <key>CFBundleName</key><string>${xml(NAME_ZH)} Office 插件安装器</string>
-  <key>CFBundleDisplayName</key><string>安装 ${xml(NAME_ZH)} Office 插件</string>
-  <key>AWDProductName</key><string>${xml(NAME_ZH)}</string>
-  <key>AWDManifestName</key><string>${ids.office.wpsAddinName || loaded.id}-manifest.xml</string>${loaded.isDefault ? '' : `
-  <key>AWDAccent</key><string>${loaded.palette.roles.light.accent}</string>
-  <key>AWDAccentDark</key><string>${loaded.palette.roles.light['accent-hover']}</string>`}
-  <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>${version}</string>
-  <key>CFBundleVersion</key><string>${version}</string>
-  <key>LSMinimumSystemVersion</key><string>11.0</string>
-  <key>NSHighResolutionCapable</key><true/>
-  <key>NSPrincipalClass</key><string>NSApplication</string>
-</dict></plist>
-`)
+  fs.writeFileSync(path.join(appDir, 'Contents', 'Info.plist'), infoPlist(version))
 
   // manifest 两份：包内资源（安装动作的源）+ DMG 根目录（TCC 被拒时的手动拖拽兜底）
   fs.copyFileSync(manifestPath, path.join(resDir, 'manifest.xml'))
