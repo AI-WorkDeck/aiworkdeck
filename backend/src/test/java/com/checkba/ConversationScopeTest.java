@@ -43,15 +43,19 @@ class ConversationScopeTest {
     @Autowired ProjectMemberRepository members;
     @Autowired ProjectAiMessageRepository messages;
     @Autowired ProjectAiMessageAttachmentRepository attachments;
+    @Autowired ProjectFileRepository files;
     @MockBean WebTools webTools;
     /** No model is asked and no request leaves the machine. */
     @MockBean com.checkba.service.ai.ChatModelFactory models;
+
+    private int registered;
 
     record Person(Long id, String session) {}
 
     private Person register(String name) throws Exception {
         String body = om.writeValueAsString(Map.of("username", name + System.nanoTime(), "password", "pw123456", "displayName", name));
-        String session = om.readTree(mvc.perform(MockMvcRequestBuilders.post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(body))
+        String session = om.readTree(mvc.perform(MockMvcRequestBuilders.post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(body)
+                        .with(r -> { r.setRemoteAddr("10.1." + registered / 200 + "." + (1 + registered++ % 200)); return r; }))
                 .andReturn().getResponse().getContentAsString()).path("data").path("sessionId").asText();
         return new Person(AuthController.getUserIdFromSession(session), session);
     }
@@ -103,6 +107,28 @@ class ConversationScopeTest {
         assertTrue(ownerReads.size() >= 2, "the text must reach its owner, else nothing is proven: " + ownerReads);
         assertEquals(Set.of(), leaks);
         assertEquals(Set.of("PARTICIPANT GET /api/projects/{projectId}/conversations"), titles, "titles are for the lawyers of the project (" + walked + " routes)");
+    }
+
+    /** Saving an answer as a Word file adds a file to the project: for people who may add files there. */
+    @Test void onlyPeopleWhoEditTheProjectSaveAnAnswerToIt() throws Exception {
+        Person owner = register("saver");
+        Long project = om.readTree(mvc.perform(MockMvcRequestBuilders.post("/api/projects").header("X-Session-Id", owner.session())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"projectType\":\"BLANK\",\"name\":\"p\"}")).andReturn().getResponse().getContentAsString()).path("id").asLong();
+        for (String role : List.of("noRole", "CLIENT", "CLIENT_NAMED", "READ_ONLY", "PARTICIPANT")) {
+            Person person = register(role);
+            if (!role.equals("noRole")) {
+                ProjectMember m = new ProjectMember();
+                m.setProjectId(project); m.setUserId(person.id()); m.setRole(role); members.save(m);
+            }
+            long before = files.count();
+            for (String parent : List.of("null", "987654")) {
+                if (role.equals("PARTICIPANT") && !parent.equals("null")) continue;
+                int status = mvc.perform(MockMvcRequestBuilders.post("/api/ai/export-docx").header("X-Session-Id", person.session()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"projectId\":" + project + ",\"parentId\":" + parent + ",\"fileName\":\"answer\",\"markdown\":\"text\"}")).andReturn().getResponse().getStatus();
+                assertEquals(role.equals("PARTICIPANT") ? 200 : 403, status, role);
+            }
+            assertEquals(before + (role.equals("PARTICIPANT") ? 1 : 0), files.count(), role);
+        }
     }
 
     private String call(HttpMethod verb, String pattern, org.springframework.web.method.HandlerMethod method, Long project, Long message, String session) {

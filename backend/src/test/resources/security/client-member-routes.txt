@@ -1,4 +1,4 @@
-# Routes that answer a client member of a project. ClientMemberRoutesTest compares this list with the application.
+# Routes that answer a client member of a project or a person without a role in it. ClientMemberRoutesTest compares this list with the application.
 # Add a line only after deciding that a client may call the route, and say what they get.
 
 # Shared with the client on purpose
@@ -22,7 +22,6 @@ GET /api/meetings/projects/{projectId}                   # recordings whose file
 POST /api/projects/{projectId}/search                    # content of files the client may read
 
 # The caller's own data, whatever their role in the project
-GET /api/account/team/usage-sharing/project-names
 GET /api/activity/project-summary
 GET /api/addin/git-links
 DELETE /api/addin/git-links/{id}
@@ -68,11 +67,25 @@ POST /api/mobile/ref/{id}/result
 POST /api/projects/ensure-addin-default
 POST /api/projects/scratch
 POST /api/projects/{projectId}/files/ocr/cancel          # the caller's own job
+POST /api/activity/log                                   # the caller's own activity
+POST /api/addin/panes/bye                                # the caller's own window
+POST /api/agent/office/result                            # answers a request of the caller's own conversation
+POST /api/ai/agent/editor-result                         # same
+POST /api/ai/agent/wps-result                            # same
+POST /api/clipboard/text
+POST /api/ocr/routing/cancel                             # the caller's own choice
 
 # No project data
+POST /api/app/language
+POST /api/license/activate
+POST /api/license/agreement
+POST /api/skills/import/skill-md/preview                 # reads the text in the request
+POST /api/skills/import/tabular-skill                    # same
+POST /api/telemetry/event
+POST /api/telemetry/settings
+PUT /api/document/generator/settings
 GET /api/packs/{id}/in-use
 GET /api/plugins/contributed/style-profiles
-POST /api/plugins/contributed/style-profiles/select
 POST /api/archive/verify                                 # checks an uploaded archive
 GET /api/skills/builtin-workflows
 GET /share/tabular/{token}                               # page of a share link; the token is the permission

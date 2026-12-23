@@ -43,7 +43,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:client-routes;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE;DB_CLOSE_DELAY=-1",
-        "security.local-mode=false"
+        "security.local-mode=false", "security.admin.allow-all-users=false"
 })
 @AutoConfigureMockMvc
 @ActiveProfiles("desktop")
@@ -184,7 +184,7 @@ class ClientMemberRoutesTest {
         String project1 = mvc.perform(MockMvcRequestBuilders.get("/api/projects/" + project).header("X-Session-Id", client.session()))
                 .andReturn().getResponse().getContentAsString();
         assertTrue(project1.contains("shared matter"), project1);
-        Set<String> answered = new TreeSet<>(), leaks = new TreeSet<>(), shownToLawyer = new TreeSet<>();
+        Set<String> answered = new TreeSet<>(), withoutRole = new TreeSet<>(), leaks = new TreeSet<>(), shownToLawyer = new TreeSet<>();
         int walked = 0;
         for (HttpMethod verb : List.of(HttpMethod.GET, HttpMethod.POST, HttpMethod.PUT, HttpMethod.PATCH, HttpMethod.DELETE)) {
             for (var e : new ArrayList<>(mapping.getHandlerMethods().entrySet())) {
@@ -200,7 +200,9 @@ class ClientMemberRoutesTest {
                         if (got.text().contains(PRIVATE)) leaks.add(route);
                         if (got.served() && touchesProjectData(pattern, e.getValue())) answered.add(route);
                     }
-                    if (call(verb, pattern, e.getValue(), ids, stranger.session()).text().contains(PRIVATE)) leaks.add("no role: " + route);
+                    Answer none = call(verb, pattern, e.getValue(), ids, stranger.session());
+                    if (none.text().contains(PRIVATE)) leaks.add("no role: " + route);
+                    if (none.served() && touchesProjectData(pattern, e.getValue())) withoutRole.add(route);
                     if (verb == HttpMethod.GET && call(verb, pattern, e.getValue(), ids, lawyer.session()).text().contains(PRIVATE)) shownToLawyer.add(pattern);
                 }
             }
@@ -213,8 +215,7 @@ class ClientMemberRoutesTest {
                 Set<RequestMethod> verbs = e.getKey().getMethodsCondition().getMethods();
                 if (!e.getValue().getBeanType().getName().startsWith("com.checkba.") || !verbs.contains(RequestMethod.valueOf(verb.name()))) continue;
                 for (String pattern : e.getKey().getPatternValues()) {
-                    if (pattern.startsWith("/api/auth/") || !touchesProjectData(pattern, e.getValue())
-                            && Arrays.stream(e.getValue().getMethodParameters()).noneMatch(p -> p.hasParameterAnnotation(org.springframework.web.bind.annotation.RequestBody.class))) continue;
+                    if (pattern.startsWith("/api/auth/") || !touchesProjectData(pattern, e.getValue())) continue;
                     tried++;
                     Answer lawyers = call(verb, pattern, e.getValue(), ids, lawyer.session());
                     if (!lawyers.served()) notReached.add(verb + " " + pattern + " | " + lawyers.text().replaceAll("\\s+", " ").substring(0, Math.min(110, lawyers.text().replaceAll("\\s+", " ").length())));
@@ -238,16 +239,19 @@ class ClientMemberRoutesTest {
             if (!route.isEmpty()) decided.add(route);
         }
         Set<String> undecided = new TreeSet<>(answered), stale = new TreeSet<>(decided);
+        undecided.addAll(withoutRole);
         undecided.removeAll(decided);
+        System.out.println("WITHOUT-ROLE " + String.join("\nWITHOUT-ROLE ", withoutRole));
         assertEquals(Set.of(), undecided, "decide whether a client member may call the new route, then update security/client-member-routes.txt");
         // reads run first and always the same way; whether a write answers depends on the writes before it
         stale.removeIf(route -> !route.startsWith("GET ") || answered.contains(route));
         assertEquals(Set.of(), stale, "no longer answers a client: remove the line");
     }
 
-    /** Has an id or a project in the path or the parameters, or lists things across projects. */
+    /** Has an id or a project in the path or the parameters, takes a body (which may name one), or lists things across projects. */
     private static boolean touchesProjectData(String pattern, HandlerMethod method) {
         return pattern.contains("{") || pattern.matches("(?i).*(project|calendar|conversation|task|file).*")
+                || Arrays.stream(method.getMethodParameters()).anyMatch(p -> p.hasParameterAnnotation(org.springframework.web.bind.annotation.RequestBody.class))
                 || Arrays.stream(method.getMethodParameters()).filter(p -> p.hasParameterAnnotation(RequestParam.class))
                 .anyMatch(p -> { p.initParameterNameDiscovery(new org.springframework.core.DefaultParameterNameDiscoverer());
                     return ID_NAMES.matcher(name(p)).matches(); });
@@ -329,6 +333,7 @@ class ClientMemberRoutesTest {
     private static Object sampleValue(String name, Class<?> type, Map<String, String> ids) {
         String n = name.toLowerCase(Locale.ROOT);
         if (type == boolean.class || type == Boolean.class) return true;
+        if (n.contains("parent") && !type.isPrimitive()) return null;   // the top folder of the project
         String id = valueFor(name, "", ids);
         if (Number.class.isAssignableFrom(type) || type.isPrimitive()) return id.matches("\\d+") ? Long.valueOf(id) : 1;
         if (n.contains("date") || type == java.time.LocalDate.class) return java.time.LocalDate.now().plusDays(3).toString();
