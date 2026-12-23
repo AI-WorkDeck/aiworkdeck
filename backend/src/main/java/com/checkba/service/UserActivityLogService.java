@@ -118,6 +118,15 @@ public class UserActivityLogService {
     }
 
     /**
+     * 注销账号时删本人的行，须在调用方的事务里执行。
+     * 内容安全审计行按隐私政策留存，不提前删，由 {@link #purgeOld()} 到期清理。
+     */
+    public void deleteForClosedAccount(Long userId) {
+        repository.deleteByUserIdExceptActionType(userId,
+                com.checkba.service.mobile.MobileAssistantContentSafetyService.ACTION_TYPE);
+    }
+
+    /**
      * 定时清理超出保留窗口的活动日志——此前这张表没有 TTL/归档/@Scheduled 清理，
      * 行数随全量历史使用单调增长（不止活跃用户，所有历史用户都在贡献行数）。
      * 写法与同一份代码里 UserSessionService.purgeExpired() 一致。

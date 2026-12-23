@@ -136,7 +136,7 @@ class UserActivityLogServiceTest {
 
     @Test
     void purgeOldDeletesRowsOlderThanRetentionWindow() {
-        when(repository.deleteByTimestampBefore(any())).thenReturn(3L);
+        when(repository.deleteByTimestampBefore(any())).thenReturn(3);
 
         service.purgeOld();
 
