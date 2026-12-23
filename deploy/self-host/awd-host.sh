@@ -474,11 +474,12 @@ X
   systemctl daemon-reload
 
   say "启动"
-  nginx -t 2>&1 | grep -v "deprecated" | tail -2; systemctl reload-or-restart nginx
+  nginx -t 2>&1 | grep -v "deprecated" | tail -2; systemctl restart nginx
   [ "$REHEARSAL" = 1 ] && systemctl enable -q --now aiworkdeck-rehearsal && systemctl restart aiworkdeck-rehearsal
   systemctl enable -q $UNITS awd-health-check.timer aiworkdeck-backup.timer
   systemctl restart $UNITS; systemctl start awd-health-check.timer aiworkdeck-backup.timer
   wait_ready
+  local why; why=$(https_problem); [ -z "$why" ] || { tail -5 /var/log/nginx/error.log; ss -ltnp | grep -E ':(80|443) ' || echo "80 和 443 端口上没有程序在监听"; die "网站打不开：$why"; }
   echo "$RELEASE" > $VAR/installed
 }
 
@@ -500,12 +501,17 @@ cmd_seed() {
 }
 
 # ------------------------------------------------------------------ check
+https_problem() { # 从本机按正式域名访问官网；打不开时输出 curl 的原因
+  local ca=(); [ $SELF_CERT = 1 ] && ca=(--cacert $ETC/tls/ca.crt)
+  curl -sS -m 20 -o /dev/null "${ca[@]}" --resolve "$WWW_HOST:443:127.0.0.1" "https://$WWW_HOST/robots.txt" 2>&1 || true
+}
 cmd_check() {
   load; local bad=0 c="curl -s -m 20"; [ $SELF_CERT = 1 ] && c="$c --cacert $ETC/tls/ca.crt"
   local r=""; local h; for h in $WWW_HOST $CLOUD_HOST $CASE_HOST $APP_HOST; do r="$r --resolve $h:443:127.0.0.1"; done; c="$c $r"
   t() { if [ "$2" = "$3" ]; then echo "通过  $1"; else echo "失败  $1（应为 $2，实际 $3）"; bad=1; fi; }
   code() { $c -o /dev/null -w '%{http_code}' "$@" || true; }
   local u; for u in postgresql@16-main nginx $UNITS awd-health-check.timer aiworkdeck-backup.timer; do t "服务 $u" active "$(systemctl is-active $u || true)"; done
+  local why; why=$(https_problem); [ -z "$why" ] || echo "网站打不开的原因：$why"
   t "官网首页" 200 "$(code https://$WWW_HOST/zh)"
   t "官网数据库" 200 "$(code https://$WWW_HOST/api/registry/plugins)"
   t "网页版编辑器页面" 200 "$(code -L https://$WWW_HOST/web/)"

@@ -71,4 +71,5 @@ jobs:
         if: failure()
         run: |
           for u in website cloud case app; do echo "=== $u"; sudo journalctl -u aiworkdeck-$u -n 60 -o cat --no-pager | cut -c1-300; done
+          sudo nginx -T 2>/dev/null | grep -nE 'listen|server_name|include' | head -40; sudo tail -n 20 /var/log/nginx/error.log; sudo ss -ltnp | grep -E ':(80|443) '; sudo systemctl status nginx --no-pager | tail -15
           sudo sh -c 'tail -n 30 /var/log/aiworkdeck/*.log' || true
