@@ -1129,8 +1129,8 @@ components:
       properties:
         type: { type: string, nullable: true }
         files: { type: array, items: { $ref: '#/components/schemas/MobileAssignmentTriggerFile' } }
-        scheduledFor: { type: string, nullable: true, description: "计划运行的时间。ISO 8601，带电脑所在时区的偏移，如 2026-12-22T09:00:00+08:00；旧版本电脑是不带偏移的「2026-12-22 09:00」，按手机本机时区读" }
-        targetDate: { type: string, nullable: true }
+        scheduledFor: { type: string, format: date-time, nullable: true, description: "计划运行的那个时刻，UTC（到秒、以 Z 结尾），不是电脑上的钟点：按手机本机时区显示，手机与电脑不在同一时区时与电脑上看到的钟点不同；旧版本电脑（0.97）是不带 Z 的「2026-12-22 09:00」，按手机本机时区读", example: "2026-12-22T01:00:00Z" }
+        targetDate: { type: string, format: date, nullable: true, description: "日期，不是时刻，不换算时区", example: "2027-01-15" }
         leadDays: { type: integer, nullable: true }
         targetLabel: { type: string, nullable: true }
         waiting: { type: integer }
@@ -1174,8 +1174,8 @@ components:
             fileName: { type: string, nullable: true }
         nonDestructive: { type: boolean, description: 没有修订建议时为 true }
         canRetry: { type: boolean }
-        createdAt: { type: string, nullable: true, description: "ISO 8601，带电脑所在时区的偏移，如 2026-12-22T09:00:00+08:00；旧版本电脑不带偏移，按手机本机时区读" }
-        finishedAt: { type: string, nullable: true, description: "ISO 8601，带电脑所在时区的偏移，如 2026-12-22T09:00:00+08:00；旧版本电脑不带偏移，按手机本机时区读" }
+        createdAt: { type: string, format: date-time, nullable: true, description: "UTC 时刻，到秒、以 Z 结尾，按手机本机时区显示；旧版本电脑（0.97）不带 Z，按手机本机时区读", example: "2026-12-22T01:00:00Z" }
+        finishedAt: { type: string, format: date-time, nullable: true, description: "UTC 时刻，到秒、以 Z 结尾，按手机本机时区显示；旧版本电脑（0.97）不带 Z，按手机本机时区读", example: "2026-12-22T01:00:00Z" }
     MobileAssignmentInboxData:
       type: object
       required: [desktopOnline, desktopStatus, totalCount, projects, entries]
@@ -1184,7 +1184,7 @@ components:
         desktopStatus: { type: string, enum: [ONLINE, OFFLINE, NO_DESKTOP, TIMEOUT, UPDATE_REQUIRED], description: UPDATE_REQUIRED 只在带 assistantId 时出现 }
         deviceId: { type: string, nullable: true }
         deviceName: { type: string, nullable: true }
-        lastSeenAt: { type: string, nullable: true }
+        lastSeenAt: { type: string, format: date-time, nullable: true, description: "电脑最后在线的时刻，UTC（到秒、以 Z 结尾），由云端给出", example: "2026-12-22T01:00:00Z" }
         pendingCount: { type: integer, format: int64, nullable: true }
         unreadCount: { type: integer, format: int64, nullable: true }
         totalCount: { type: integer }
@@ -1198,7 +1198,7 @@ components:
         desktopStatus: { type: string, enum: [ONLINE, OFFLINE, NO_DESKTOP, TIMEOUT] }
         deviceId: { type: string, nullable: true }
         deviceName: { type: string, nullable: true }
-        lastSeenAt: { type: string, nullable: true }
+        lastSeenAt: { type: string, format: date-time, nullable: true, description: "电脑最后在线的时刻，UTC（到秒、以 Z 结尾），由云端给出", example: "2026-12-22T01:00:00Z" }
         entry: { $ref: '#/components/schemas/MobileAssignmentEntry' }
     MobileAssignmentDecisionData:
       type: object
@@ -1209,7 +1209,7 @@ components:
         desktopStatus: { type: string, enum: [ONLINE, OFFLINE, NO_DESKTOP, TIMEOUT] }
         deviceId: { type: string, nullable: true }
         deviceName: { type: string, nullable: true }
-        lastSeenAt: { type: string, nullable: true }
+        lastSeenAt: { type: string, format: date-time, nullable: true, description: "电脑最后在线的时刻，UTC（到秒、以 Z 结尾），由云端给出", example: "2026-12-22T01:00:00Z" }
         entry: { $ref: '#/components/schemas/MobileAssignmentEntry' }
         pendingCount: { type: integer, format: int64, nullable: true, description: null = 不知道，不是 0 }
     MobileAssistantDesktopStatus:
@@ -1254,8 +1254,8 @@ components:
         activeAssignmentCount: { type: integer, format: int64 }
         monthSpent: { $ref: '#/components/schemas/MobileAssistantMoney' }
         recentMatterName: { type: string, nullable: true, description: 最近更新的一个负责案件的名字；没有、或电脑设了精简模式时为 null（精简模式下 monthSpent 也为 null） }
-        createdAt: { type: string, nullable: true, description: "ISO 8601，带电脑所在时区的偏移，如 2026-12-22T09:00:00+08:00；旧版本电脑不带偏移，按手机本机时区读" }
-        updatedAt: { type: string, nullable: true, description: "ISO 8601，带电脑所在时区的偏移，如 2026-12-22T09:00:00+08:00；旧版本电脑不带偏移，按手机本机时区读" }
+        createdAt: { type: string, format: date-time, nullable: true, description: "UTC 时刻，到秒、以 Z 结尾，按手机本机时区显示；旧版本电脑（0.97）不带 Z，按手机本机时区读", example: "2026-12-22T01:00:00Z" }
+        updatedAt: { type: string, format: date-time, nullable: true, description: "UTC 时刻，到秒、以 Z 结尾，按手机本机时区显示；旧版本电脑（0.97）不带 Z，按手机本机时区读", example: "2026-12-22T01:00:00Z" }
     MobileAssistantTask:
       type: object
       required: [id, title, instruction, projectName, trigger, state, pausedReason, lastRun, nextFireAt, spentMonth, capCents, capCurrency, waitingFiles]
@@ -1271,8 +1271,8 @@ components:
             type: { type: string, enum: [NEW_FILE, SCHEDULE, DATE_APPROACHING] }
             frequency: { type: string, nullable: true }
             dayOfWeek: { type: integer, nullable: true }
-            timeOfDay: { type: string, nullable: true }
-            targetDate: { type: string, nullable: true }
+            timeOfDay: { type: string, nullable: true, description: "每天 / 每周触发的钟点（HH:mm），是电脑上的钟点，不是时刻；下一次的时刻看 nextFireAt" }
+            targetDate: { type: string, format: date, nullable: true, description: "日期，不是时刻，不换算时区", example: "2027-01-15" }
             leadDays: { type: integer, nullable: true }
             targetLabel: { type: string, nullable: true }
         state: { type: string, enum: [ACTIVE, PAUSED, COMPLETED] }
@@ -1285,10 +1285,10 @@ components:
             id: { type: integer, format: int64 }
             status: { type: string }
             decision: { type: string, nullable: true }
-            queuedAt: { type: string, nullable: true, description: "ISO 8601，带电脑所在时区的偏移，如 2026-12-22T09:00:00+08:00；旧版本电脑不带偏移，按手机本机时区读" }
-            startedAt: { type: string, nullable: true, description: "ISO 8601，带电脑所在时区的偏移，如 2026-12-22T09:00:00+08:00；旧版本电脑不带偏移，按手机本机时区读" }
-            finishedAt: { type: string, nullable: true, description: "ISO 8601，带电脑所在时区的偏移，如 2026-12-22T09:00:00+08:00；旧版本电脑不带偏移，按手机本机时区读" }
-        nextFireAt: { type: string, nullable: true, description: "ISO 8601，带电脑所在时区的偏移，如 2026-12-22T09:00:00+08:00；旧版本电脑不带偏移，按手机本机时区读" }
+            queuedAt: { type: string, format: date-time, nullable: true, description: "UTC 时刻，到秒、以 Z 结尾，按手机本机时区显示；旧版本电脑（0.97）不带 Z，按手机本机时区读", example: "2026-12-22T01:00:00Z" }
+            startedAt: { type: string, format: date-time, nullable: true, description: "UTC 时刻，到秒、以 Z 结尾，按手机本机时区显示；旧版本电脑（0.97）不带 Z，按手机本机时区读", example: "2026-12-22T01:00:00Z" }
+            finishedAt: { type: string, format: date-time, nullable: true, description: "UTC 时刻，到秒、以 Z 结尾，按手机本机时区显示；旧版本电脑（0.97）不带 Z，按手机本机时区读", example: "2026-12-22T01:00:00Z" }
+        nextFireAt: { type: string, format: date-time, nullable: true, description: "UTC 时刻，到秒、以 Z 结尾，按手机本机时区显示；旧版本电脑（0.97）不带 Z，按手机本机时区读", example: "2026-12-22T01:00:00Z" }
         spentMonth: { $ref: '#/components/schemas/MobileAssistantMoney' }
         capCents: { type: integer, format: int64, nullable: true }
         capCurrency: { type: string, nullable: true }
@@ -1304,7 +1304,7 @@ components:
         id: { type: string }
         role: { type: string, enum: [user, assistant] }
         text: { type: string, description: 只含给人看的正文（可含 Markdown），最长 2 万字；停下或出错的标记不在里面，看 stopped 与 failure }
-        createdAt: { type: string, nullable: true, description: "ISO 8601，带电脑所在时区的偏移，如 2026-12-22T09:00:00+08:00；旧版本电脑不带偏移，按手机本机时区读" }
+        createdAt: { type: string, format: date-time, nullable: true, description: "UTC 时刻，到秒、以 Z 结尾，按手机本机时区显示；旧版本电脑（0.97）不带 Z，按手机本机时区读", example: "2026-12-22T01:00:00Z" }
         truncated: { type: boolean }
         stopped: { type: boolean, description: "这条回答没写完就停下了：律师点了停止，或更早的一轮出错断掉（最近一轮的出错看 failure）。text 是停下之前已写出的部分，可能为空串。较早一轮出错的消息要到后续轮次开始后才标 stopped，用 after= 增量拉取的客户端看不到这个变化。还没有任何输出就停下的一轮没有这条消息，只有 running=false。用户消息恒为 false；旧版本电脑不带这个字段，按 false" }
     MobileAssistantQuestion:
@@ -1342,7 +1342,7 @@ components:
         desktopStatus: { $ref: '#/components/schemas/MobileAssistantDesktopStatus' }
         deviceId: { type: string, nullable: true }
         deviceName: { type: string, nullable: true }
-        lastSeenAt: { type: string, nullable: true }
+        lastSeenAt: { type: string, format: date-time, nullable: true, description: "电脑最后在线的时刻，UTC（到秒、以 Z 结尾），由云端给出", example: "2026-12-22T01:00:00Z" }
         assistants: { type: array, items: { $ref: '#/components/schemas/MobileAssistantView' } }
         pendingTotal: { type: integer, format: int64, nullable: true, description: null = 不知道，不是 0 }
     MobileAssistantTasksData:
@@ -1353,7 +1353,7 @@ components:
         desktopStatus: { $ref: '#/components/schemas/MobileAssistantDesktopStatus' }
         deviceId: { type: string, nullable: true }
         deviceName: { type: string, nullable: true }
-        lastSeenAt: { type: string, nullable: true }
+        lastSeenAt: { type: string, format: date-time, nullable: true, description: "电脑最后在线的时刻，UTC（到秒、以 Z 结尾），由云端给出", example: "2026-12-22T01:00:00Z" }
         assignments: { type: array, items: { $ref: '#/components/schemas/MobileAssistantTask' } }
     MobileAssistantChatData:
       type: object
@@ -1363,7 +1363,7 @@ components:
         desktopStatus: { $ref: '#/components/schemas/MobileAssistantDesktopStatus' }
         deviceId: { type: string, nullable: true }
         deviceName: { type: string, nullable: true }
-        lastSeenAt: { type: string, nullable: true }
+        lastSeenAt: { type: string, format: date-time, nullable: true, description: "电脑最后在线的时刻，UTC（到秒、以 Z 结尾），由云端给出", example: "2026-12-22T01:00:00Z" }
         conversationId: { type: string, nullable: true }
         messages: { type: array, description: 按时间正序，最多最近 100 条；正在写的回答写完才给, items: { $ref: '#/components/schemas/MobileAssistantChatMessage' } }
         running: { type: boolean }
@@ -1379,7 +1379,7 @@ components:
         desktopStatus: { $ref: '#/components/schemas/MobileAssistantDesktopStatus' }
         deviceId: { type: string, nullable: true }
         deviceName: { type: string, nullable: true }
-        lastSeenAt: { type: string, nullable: true }
+        lastSeenAt: { type: string, format: date-time, nullable: true, description: "电脑最后在线的时刻，UTC（到秒、以 Z 结尾），由云端给出", example: "2026-12-22T01:00:00Z" }
         conversationId: { type: string, nullable: true }
         accepted: { type: boolean }
         kind: { type: string, nullable: true, enum: [REQUEST_REUSED, null], description: accepted=false 且为 REQUEST_REUSED = 同一 requestId 已经发过另一段话，这条没发出去，换一个 requestId 再发 }
@@ -1391,7 +1391,7 @@ components:
         desktopStatus: { $ref: '#/components/schemas/MobileAssistantDesktopStatus' }
         deviceId: { type: string, nullable: true }
         deviceName: { type: string, nullable: true }
-        lastSeenAt: { type: string, nullable: true }
+        lastSeenAt: { type: string, format: date-time, nullable: true, description: "电脑最后在线的时刻，UTC（到秒、以 Z 结尾），由云端给出", example: "2026-12-22T01:00:00Z" }
         accepted: { type: boolean, description: false = 这个提问已经不在等了 }
     MobileAssistantStopData:
       type: object
@@ -1401,7 +1401,7 @@ components:
         desktopStatus: { $ref: '#/components/schemas/MobileAssistantDesktopStatus' }
         deviceId: { type: string, nullable: true }
         deviceName: { type: string, nullable: true }
-        lastSeenAt: { type: string, nullable: true }
+        lastSeenAt: { type: string, format: date-time, nullable: true, description: "电脑最后在线的时刻，UTC（到秒、以 Z 结尾），由云端给出", example: "2026-12-22T01:00:00Z" }
         stopped: { type: boolean, description: false = 当时没有在回答 }
     MobileAssistantListEnvelope:
       type: object
