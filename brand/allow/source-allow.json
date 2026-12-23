@@ -10,6 +10,7 @@
     { "path": "REUSE.toml", "reason": "Copyright statements." },
     { "path": "**/UPSTREAM.md", "reason": "Origin of third-party code." },
     { "path": "legal/**", "reason": "Copyright, licence and trademark statements of the upstream project." },
+    { "path": "brand-kit.lock", "reason": "Names the repo the kit is fetched from (website and mobile repos)." },
     { "path": "docs/**", "reason": "Developer documents of our project, not part of a build." },
     { "path": "rfcs/**", "reason": "Developer documents." },
     { "path": "community/**", "reason": "Community programme of our project." },

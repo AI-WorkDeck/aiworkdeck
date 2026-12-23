@@ -216,7 +216,7 @@ const scan = (files) => withFolder(files, (dir) => scanSource(dir, ['desktop', '
 test('source: hits are counted per file and scope, allowed paths are not', () => {
   const { counts } = scan({
     'desktop/a.js': "const n = 'AI WorkDeck' // https://www.aiworkdeck.com", 'desktop/tests/a.test.js': 'AI WorkDeck', 'frontend/logo.png': logo, 'backend/b.java': 'AI WorkDeck',
-    'docs/x.md': 'AI WorkDeck', 'tools/t.mjs': `// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors\nx`, 'demo/s.docx': zip({ 'word/document.xml': 'AI WorkDeck' }),
+    'docs/x.md': 'AI WorkDeck', 'brand-kit.lock': '{"repo":"https://github.com/AI-WorkDeck/aiworkdeck"}', 'tools/t.mjs': `// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors\nx`, 'demo/s.docx': zip({ 'word/document.xml': 'AI WorkDeck' }),
   })
   assert.deepEqual(counts, { desktop: { 'desktop/a.js': 2 }, frontend: { 'frontend/logo.png': 1 }, 'repo-other': { 'demo/s.docx': 1 } })
   assert.equal(scopeOf('official-plugins/x/manifest.json'), 'plugins')
