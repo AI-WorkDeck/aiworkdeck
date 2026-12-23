@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { KIT_DIR } from '../lib/brand.mjs'
-import { diff } from '../snapshot.mjs'
+import { collect, diff } from '../snapshot.mjs'
 
 const REPO = path.resolve(KIT_DIR, '..')
 const compare = (root) => spawnSync(process.execPath, [path.join(KIT_DIR, 'tools/snapshot.mjs'), '--compare', '--scope', 'plugins', '--root', root], { encoding: 'utf8' })
@@ -42,6 +42,18 @@ test('a changed name fails and is shown; a wrong grammar form too', () => {
   const run = changedPlugins((edit) => edit(file, name, 'Other Desk'))
   assert.equal(run.status, 1)
   assert.match(run.stderr, /DIFF {2}plugins\/strings\.json aifirm-partner\/en-US > .*\n\s+before: .*AI WorkDeck.*\n\s+after: /)
+})
+
+test('tokens in program code resolve in every language, with the right company name', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'brand-snap-'))
+  try {
+    fs.mkdirSync(path.join(root, 'backend/src/main/java'), { recursive: true })
+    const texts = async (source) => { fs.writeFileSync(path.join(root, 'backend/src/main/java/A.java'), source); return Object.values((await collect(root, ['backend'])).backend['strings-code.json'])[0] }
+    const before = await texts(`of("北京公富信息技术有限公司的 AI WorkDeck", "BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED", "AI WorkDeck'te", 'AI WorkDeck\\'i', "AI WorkDeck은")`)
+    const after = await texts(`of("[[company]]的 [[brand]]", "[[company]]", "[[brand:loc]]", '[[brand:acc]]', "[[brand:topic]]")`)
+    assert.equal(Object.keys(before).length, 5)
+    assert.deepEqual(after, before)
+  } finally { fs.rmSync(root, { recursive: true }) }
 })
 
 test('a new text is reported and does not fail; a new config value does', () => {

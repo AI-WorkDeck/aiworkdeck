@@ -104,6 +104,41 @@ node brand/tools/snapshot.mjs --record               # write the golden files ag
 - In the website and mobile repos: `node .brand-kit/brand/tools/snapshot.mjs --compare`, from the repo root. `--golden <folder>` uses another set
   of files.
 
+## Checks
+
+Both scripts take the forbidden values from `aiworkdeck/`: names in every language and form, company, contact, domains,
+filing numbers, IDs, ports, SMS names, keys, tagline and lead, the source address, logos and pictures. Nobody keeps a
+list by hand.
+
+**`check-source.mjs`** keeps new values out of our source. `baseline/<scope>.json` holds how many each file still has.
+A count may go down, never up, and a file that is not listed must have none.
+
+```bash
+node brand/tools/check-source.mjs --scope backend          # scopes: desktop frontend backend office-addin plugins repo-other
+node brand/tools/check-source.mjs --scope backend --list   # every place
+node brand/tools/check-source.mjs --scope backend --lower  # after you removed some: write the smaller counts
+node brand/tools/check-source.mjs --write-forms            # after a text uses a new grammar form
+```
+
+A line that must keep a value gets a comment `brand-ok: <reason>`; the script lists these lines. In the website and
+mobile repos the baseline is `brand-baseline.json` in the repo root; write the first one with `--record`. Delete a
+baseline when it is empty; then every file must have none.
+
+**`check-output.mjs`** proves that a build of another brand holds nothing of ours. A value that the built brand has too
+(a source address, say) is allowed.
+
+```bash
+node brand/tools/check-output.mjs --brand /path/to/your-brand release/mac-arm64 frontend/dist
+```
+
+- It searches UTF-8 and UTF-16 text, file names, and archives inside archives (zip, jar, apk, ipa, docx, asar, tar, gzip,
+  brotli, PDF). A container it cannot open (7z, dmg, NSIS installer, xz) fails: unpack it and check the unpacked folder.
+- It finds a logo as a file, embedded in an icon file and as base64. Give folders with icons generated from the default
+  art with `--extra-art`. It cannot find a logo that was redrawn or saved again, or text drawn in a picture; look at
+  screenshots for those.
+
+`allow/*.json` lists what both accept, each entry with its reason.
+
 ## Interface
 
 `tools/lib/brand.mjs` (ES modules) and `tools/lib/brand.cjs` (CommonJS) export the same functions. They need Node and

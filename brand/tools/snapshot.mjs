@@ -32,16 +32,19 @@ export function detectRepo(root) {
 /** { scope: { file: object or text } } */
 export async function collect(root, scopes) {
   const brand = loadBrand({ dir: DEFAULT_BRAND_DIR, env: {} })
+  // Every table knows the grammar forms of all languages, because one source file can hold texts in several.
+  const forms = Object.fromEntries(Object.values(brand.brand.name.locales).flatMap((l) => Object.entries(l.forms || {}).map(([f, text]) => [`brand:${f}`, text])))
   const tables = new Map()
   const table = (locale) => {
     const code = canonicalLocale(locale) || 'en-US'
-    if (!tables.has(code)) tables.set(code, tokenValues(brand, code))
+    if (!tables.has(code)) tables.set(code, { ...forms, ...tokenValues(brand, code) })
     return tables.get(code)
   }
+  const isChinese = (text) => /\p{Script=Han}/u.test(text) && !/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(text)
   const out = {}
   for (const scope of scopes) {
     const { default: collector } = await import(`./snapshots/${scope}.mjs`)
-    out[scope] = await collector({ root, brand, resolve: (value, locale) => resolveDeep(value, table(locale)) })
+    out[scope] = await collector({ root, brand, resolve: (value, locale) => resolveDeep(value, table(locale)), resolveByText: (text) => resolveDeep(text, table(isChinese(text) ? 'zh-CN' : 'en-US')) })
   }
   return out
 }

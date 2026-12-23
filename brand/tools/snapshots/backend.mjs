@@ -11,7 +11,7 @@ export default async function collect(ctx) {
   for (const dir of ['i18n', 'prompts', 'static', 'plugin-dev'].map((d) => `backend/src/main/resources/${d}`).concat('backend/skills')) {
     for (const file of walk(path.join(ctx.root, dir), /\.(json|md|html|js|css|ya?ml|ts)$/)) {
       // Line by line: a prompt or page has no keys. The number in front keeps equal lines apart.
-      const lines = ctx.resolve(fs.readFileSync(file, 'utf8')).split('\n')
+      const lines = fs.readFileSync(file, 'utf8').split('\n').map((l) => ctx.resolveByText(l))
       const seen = {}
       strings[path.relative(ctx.root, file).split(path.sep).join('/')] = Object.fromEntries(lines.map((l) => l.trim()).filter(Boolean).map((l) => { seen[l] = (seen[l] || 0) + 1; return [`${seen[l]} ${l.slice(0, 40)}`, l] }))
     }

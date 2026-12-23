@@ -115,6 +115,9 @@ export function brandValues(loaded) {
   return out
 }
 
+/** Two Chinese characters are 4 bytes in UTF-16; large binary files contain them by chance. UTF-8 (6 bytes) is searched. */
+const isNoise = (text) => [...text].length < 3
+
 /** A stretch of a picture that is found again when the file is embedded (in an .ico, an .icns, or as base64). */
 function fingerprint(buf) {
   for (let pos = Math.floor(buf.length / 2); pos + 48 <= buf.length; pos += 48) {
@@ -137,7 +140,11 @@ function pictures(dirs) {
  * extraArt: folders with icons that were generated from the default art.
  */
 export function createScanner(def, { built = null, extraArt = [] } = {}) {
-  const own = new Set(built ? brandValues(built).map((v) => v.value.toLowerCase()) : [])
+  const ownValues = built ? brandValues(built) : []
+  const own = new Set(ownValues.map((v) => v.value.toLowerCase()))
+  // An address that the built brand names itself is its own in full, whatever words it contains.
+  const ownAddresses = ownValues.filter((v) => v.kind === 'repo').sort((a, b) => b.value.length - a.value.length).map((v) => KINDS.repo(v.value)).join('|')
+  const blankOwn = ownAddresses ? (text) => text.replace(new RegExp(ownAddresses, 'gi'), (m) => ' '.repeat(m.length)) : (text) => text
   const seen = new Set()
   const rules = brandValues(def)
     .filter((v) => !own.has(v.value.toLowerCase()) && !seen.has(v.value) && seen.add(v.value))
@@ -150,7 +157,8 @@ export function createScanner(def, { built = null, extraArt = [] } = {}) {
   if (built) for (const d of ['logo', 'art']) for (const sha of Object.values(hashTree(path.join(built.dir, d)))) art.delete(sha)
 
   /** Hits in one decoded text: { key, value, text, index }. */
-  function scanText(text, from = 0, to = text.length) {
+  function scanText(original, from = 0, to = original.length) {
+    const text = blankOwn(original)
     const hits = []
     for (const { list, re, each } of sets) {
       re.lastIndex = 0
@@ -163,7 +171,10 @@ export function createScanner(def, { built = null, extraArt = [] } = {}) {
         hits.push({ key: rule.key, value: rule.value, text: m[0], index: m.index, word: wordAround(text, m.index, m[0].length), line: lineAround(text, m.index) })
       }
     }
-    return hits
+    // One place counts once: 公富 inside the full company name is not a second hit.
+    hits.sort((a, b) => a.index - b.index || b.text.length - a.text.length)
+    let end = -1
+    return hits.filter((h) => { const outside = h.index + h.text.length > end; if (outside) end = h.index + h.text.length; return outside })
   }
 
   function scanEncoding(buf, encoding, offset = 0) {
@@ -189,8 +200,12 @@ export function createScanner(def, { built = null, extraArt = [] } = {}) {
     if (picture) return [{ key: picture.key, value: picture.key, text: 'the picture itself', word: '', line: '', encoding: 'file' }]
     const hits = scanEncoding(buf, 'utf8').map((h) => ({ ...h, encoding: 'utf8' }))
     if (buf.includes(0)) {
-      const swapped = Buffer.from(buf.subarray(0, buf.length & ~1)).swap16()
-      for (const [b, name] of [[buf, 'utf16le'], [swapped, 'utf16be']]) for (const o of [0, 1]) hits.push(...scanEncoding(b, 'utf16le', o).map((h) => ({ ...h, encoding: name })))
+      for (const o of [0, 1]) {
+        hits.push(...scanEncoding(buf, 'utf16le', o).filter((h) => !isNoise(h.text)).map((h) => ({ ...h, encoding: 'utf16le' })))
+        // Latin text in the other byte order was found above, one byte further on; only other scripts need the swap.
+        const swapped = Buffer.from(buf.subarray(o, o + ((buf.length - o) & ~1))).swap16()
+        hits.push(...scanEncoding(swapped, 'utf16le').filter((h) => !isNoise(h.text) && /[^\x00-\xff]/.test(h.text)).map((h) => ({ ...h, encoding: 'utf16be' })))
+      }
     }
     for (const { key, parts } of art.values()) if (parts.some((p) => buf.includes(p))) hits.push({ key, value: key, text: 'the picture inside this file', word: '', line: '', encoding: 'embedded' })
     return hits
@@ -231,7 +246,22 @@ function lineAround(text, index) {
   return text.slice(Math.max(a, index - 400), Math.min(b < 0 ? text.length : b, index + 400))
 }
 
-/** Path pattern of the allow lists: ** any folders, * inside one name. */
+/** The rules of an allow list file. allows(hit) and allowsSealed(file) return the reason or null. */
+export function readAllowList(file) {
+  const { paths = [], values = [], unopened = [] } = JSON.parse(fs.readFileSync(file, 'utf8'))
+  for (const e of [...paths, ...values, ...unopened]) if (!e.reason) throw new Error(`${file}: every entry needs a reason`)
+  const byPath = [paths, unopened].map((l) => l.map((e) => ({ re: globToRegExp(e.path), reason: e.reason })))
+  const byValue = values.map((e) => ({ path: globToRegExp(e.path || '**'), re: new RegExp(e.value), reason: e.reason }))
+  const find = (list, name) => list.find((e) => e.re.test(name))?.reason ?? null
+  return {
+    allowsPath: (name) => find(byPath[0], name),
+    allowsSealed: (name) => find(byPath[0], name) ?? find(byPath[1], name),
+    allows: (hit) => find(byPath[0], hit.file) ?? byValue.find((e) => e.path.test(hit.file) && e.re.test(hit.word || hit.text))?.reason ?? null,
+  }
+}
+
+/** Path pattern of the allow lists: ** any folders, * inside one name, {a,b} either. */
 export function globToRegExp(glob) {
-  return new RegExp(`^${glob.split(/(\*\*\/|\*\*|\*)/).map((p) => ({ '**/': '(?:.*/)?', '**': '.*', '*': '[^/]*' })[p] ?? esc(p)).join('')}$`)
+  const parts = { '**/': '(?:.*/)?', '**': '.*', '*': '[^/]*', '{': '(?:', '}': ')', ',': '|' }
+  return new RegExp(`^${glob.split(/(\*\*\/|\*\*|\*|\{|\}|,)/).map((p) => parts[p] ?? esc(p)).join('')}$`)
 }
