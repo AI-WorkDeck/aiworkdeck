@@ -14,8 +14,15 @@ function readBrand({ dir = __dirname, resourcesPath = process.resourcesPath, env
   if (isInstalled(dir)) {
     return JSON.parse(fs.readFileSync(path.join(resourcesPath, 'brand.json'), 'utf8'))
   }
-  const { loadBrand, resolveBrand } = require('../../brand/tools/lib/brand.cjs')
-  return resolveBrand(loadBrand({ env }))
+  const { loadBrand } = require('../../brand/tools/lib/brand.cjs')
+  return appBrand(loadBrand({ env }))
+}
+
+/** What the app needs of a loaded brand folder; also what electron-builder.config.cjs packages. */
+function appBrand(loaded) {
+  const { resolveBrand } = require('../../brand/tools/lib/brand.cjs')
+  const { light, dark = light } = loaded.palette.roles
+  return { ...resolveBrand(loaded), palette: { light, dark } }
 }
 
 const installed = isInstalled(__dirname)
@@ -40,4 +47,15 @@ function appIconPath() {
   return assetPath(loadBrand(), 'appIcon.desktop')
 }
 
-module.exports = { brand, readBrand, installed, brandText, offeredLocale, appIconPath }
+/** Palette roles as CSS variables for the pages the main process draws itself: "--awd-text: <colour>; ..." */
+function paletteCss(mode, roles) {
+  return roles.map((role) => `--awd-${role}: ${brand.palette[mode][role]};`).join(' ')
+}
+
+/** A palette role with transparency. */
+function rgba(mode, role, alpha) {
+  const hex = parseInt(brand.palette[mode][role].slice(1), 16)
+  return `rgba(${hex >> 16}, ${(hex >> 8) & 255}, ${hex & 255}, ${alpha})`
+}
+
+module.exports = { brand, readBrand, appBrand, paletteCss, rgba, installed, brandText, offeredLocale, appIconPath }

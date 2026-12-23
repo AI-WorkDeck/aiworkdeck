@@ -63,6 +63,29 @@ test('another brand: no default value is left in the installer configuration', (
   assert.doesNotMatch(text, /ai\s?workdeck|gong fu/i)
 })
 
+test('a brand without installer pictures gets the drawn ones, never those of another brand', () => {
+  const config = builderConfig(loadBrand({ dir: path.join(DESKTOP, '../brand/fixtures/onesite') }))
+  const drawn = path.join(DESKTOP, 'bundled/brand/art')
+  assert.equal(config.dmg.background, path.join(drawn, 'dmg-background.png'))
+  assert.equal(config.nsis.installerSidebar, path.join(drawn, 'installer-sidebar.bmp'))
+  assert.equal(config.nsis.installerHeader, path.join(drawn, 'installer-header.bmp'))
+})
+
+// Colours are the brand's too: a default colour written into a page or window would show up in every brand.
+test('the shell and the installer pages write no palette colour of the default brand', () => {
+  const { light, dark } = require('../../brand/aiworkdeck/palette.json').roles
+  const roles = ['bg', 'surface', 'surface-2', 'text', 'text-2', 'border', 'accent', 'accent-hover', 'accent-text', 'mint']
+  const hex = new Set([light, dark].flatMap((mode) => roles.map((r) => mode[r])).filter((c) => /^#/.test(c) && !/^#(\w)\1{5}$/.test(c)))
+  const forms = [...hex].flatMap((c) => [c, [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)).join(',')])
+  const pages = ['build/dmg-background.html', ...fs.readdirSync(path.join(DESKTOP, 'build/win')).filter((f) => f.endsWith('.html')).map((f) => `build/win/${f}`)]
+  const files = [...pages, ...fs.readdirSync(path.join(DESKTOP, 'main')).filter((f) => f.endsWith('.js')).map((f) => `main/${f}`)]
+  assert.ok(pages.length >= 6)
+  for (const file of files) {
+    const code = fs.readFileSync(path.join(DESKTOP, file), 'utf8').replace(/(\d), (?=\d)/g, '$1,').toUpperCase()
+    for (const colour of forms) assert.ok(!code.includes(colour.toUpperCase()), `${file} writes ${colour}`)
+  }
+})
+
 test('NSIS defines escape quotes and dollar signs', () => {
   const { brand } = loadBrand({ dir: ACME })
   assert.match(nsisDefines({ ...brand, name: { full: 'A "$B"' } }), /^!define AWD_BRAND_NAME "A \$\\"\$\$B\$\\""$/m)
@@ -77,6 +100,12 @@ test('a source run follows AWD_BRAND_DIR; an installed app reads only the copy i
   assert.throws(() => readBrand(installed), /brand\.json/, 'never falls back to another brand')
   fs.writeFileSync(path.join(resourcesPath, 'brand.json'), '{"id":"packaged"}')
   assert.equal(readBrand(installed).id, 'packaged')
+})
+
+test('a brand with a light theme only gives the shell its light colours in both modes', () => {
+  const { palette, features } = readBrand({ env: { AWD_BRAND_DIR: path.join(DESKTOP, '../brand/fixtures/onesite') } })
+  assert.equal(features.darkMode, false)
+  assert.deepEqual(palette.dark, palette.light)
 })
 
 test('data folder and ports of a running app come from the brand', () => {

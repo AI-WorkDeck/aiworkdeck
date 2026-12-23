@@ -3,7 +3,8 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { brand, appIconPath } = require('./brand');
+const { brand, appIconPath, rgba } = require('./brand');
+const { light, dark } = brand.palette;
 const { execFile } = require('node:child_process');
 
 function getAppLangMod() {
@@ -420,27 +421,27 @@ function buildHelperWindowHtml(initialPayload = {}) {
 <title>${escapeHtml(labels.stepBadge)}</title>
 <style>
 :root {
-  --bg: rgba(249, 251, 250, 0.97);
+  --bg: ${rgba('light', 'surface', 0.97)};
   --surface: #EEF3F0;
-  --surface-hover: #E3EAE6;
-  --text: #0B1F1C;
-  --text-2: #465250;
-  --border: #D2DDD7;
-  --accent: #1E4D45;
-  --accent-soft: rgba(30, 77, 69, 0.12);
+  --surface-hover: ${light['border-subtle']};
+  --text: ${light.text};
+  --text-2: ${light['text-2']};
+  --border: ${light.border};
+  --accent: ${light.accent};
+  --accent-soft: ${rgba('light', 'accent', 0.12)};
   --success: #256F46;
   --success-soft: rgba(37, 111, 70, 0.14);
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: rgba(28, 34, 33, 0.97);
-    --surface: #252C2A;
-    --surface-hover: #303836;
-    --text: #E6EBE9;
-    --text-2: #B5BFBB;
-    --border: #36403D;
-    --accent: #93B9AA;
-    --accent-soft: rgba(147, 185, 170, 0.16);
+    --bg: ${rgba('dark', 'surface', 0.97)};
+    --surface: ${dark['surface-2']};
+    --surface-hover: ${dark['surface-3']};
+    --text: ${dark.text};
+    --text-2: ${dark['text-2']};
+    --border: ${dark.border};
+    --accent: ${dark['accent-text']};
+    --accent-soft: ${rgba('dark', 'accent-text', 0.16)};
     --success: #58B881;
     --success-soft: rgba(88, 184, 129, 0.18);
   }

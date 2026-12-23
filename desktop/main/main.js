@@ -471,7 +471,8 @@ ipcMain.handle('fs:actOnSavedDownload', (_evt, { action, path: filePath } = {}) 
 // 非 'system'，Electron 会把**所有渲染进程**的 prefers-color-scheme 钉死成那个
 // 值，渲染层的 matchMedia 就永远读不到真实系统设置了（appTheme.js 依赖它）。
 function applyNativeTheme(mode) {
-  const m = ['light', 'dark', 'system'].includes(mode) ? mode : 'light'
+  // 只有浅色的品牌（features.darkMode: false）恒为浅色，也不跟随系统
+  const m = require('./brand').brand.features.darkMode !== false && ['light', 'dark', 'system'].includes(mode) ? mode : 'light'
   try { nativeTheme.themeSource = m } catch (e) { /* ignore */ }
   // Windows 右上角原生窗控不归 CSS 管，得跟着主题另推一次（dev-board#865）
   syncTitleBarOverlay()
@@ -514,7 +515,7 @@ function createMainWindow() {
     icon: require('./brand').appIconPath(),
     // 首屏白闪修复（dev-board#731）：Electron 默认白底，页面加载完成前会露出。
     // 取值与 the brand folder's palette.json 的 roles.light.bg / roles.dark.bg 一致。
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#151A19' : '#EDF2F0',
+    backgroundColor: require('./brand').brand.palette[nativeTheme.shouldUseDarkColors ? 'dark' : 'light'].bg,
     // 无边框：窗口控件并进渲染层已有的 .project-header（42px），系统标题栏不再单占
     // 一条。设计见 docs/superpowers/specs/2026-08-16-desktop-chrome-and-command-menu.md。
     titleBarStyle: 'hidden',
@@ -766,7 +767,7 @@ function createMainWindow() {
 // 取值不动。mac 是交通灯、没有覆盖层，一律不碰。
 const TITLE_BAR_OVERLAY = {
   light: { color: '#ffffff', symbolColor: '#3c4043', height: 42 },
-  dark: { color: '#1C2221', symbolColor: '#B5BFBB', height: 42 },
+  dark: { color: require('./brand').brand.palette.dark.surface, symbolColor: require('./brand').brand.palette.dark['text-2'], height: 42 },
 }
 function titleBarOverlayFor(dark) {
   return Object.assign({}, dark ? TITLE_BAR_OVERLAY.dark : TITLE_BAR_OVERLAY.light)
@@ -807,6 +808,7 @@ ipcMain.handle('checkba:ocr-start-selection', async (_evt, payload) => {
   const reqId = `ocrsel_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
   const resultChannel = `checkba:ocr-selection-done:${reqId}`
 
+  const { brand: { palette: { light } }, rgba } = require('./brand')
   // 提示条贴底居中，不压 macOS 左上角红绿灯；window 模式没有网页标签，文案不提「网页」（问题 67）
   const html = `<!doctype html>
 <html>
@@ -816,9 +818,9 @@ ipcMain.handle('checkba:ocr-start-selection', async (_evt, payload) => {
   <style>
     html, body { margin:0; padding:0; width:100%; height:100%; background: transparent; cursor: crosshair; user-select:none; }
     .layer { position: fixed; inset: 0; }
-    .hint { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); white-space: nowrap; padding: 6px 10px; background: rgba(249,251,250,0.88); border: 1px solid rgba(210,221,215,0.7); border-radius: 10px; font-size: 12px; color:#1E4D45; }
+    .hint { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); white-space: nowrap; padding: 6px 10px; background: ${rgba('light', 'surface', 0.88)}; border: 1px solid ${rgba('light', 'border', 0.7)}; border-radius: 10px; font-size: 12px; color:${light['accent-text']}; }
     .shade { position: fixed; inset: 0; background: rgba(0,0,0,0.12); }
-    .rect { position: fixed; border: 2px solid rgba(30,77,69,0.85); background: rgba(30,77,69,0.12); border-radius: 6px; pointer-events:none; display:none; }
+    .rect { position: fixed; border: 2px solid ${rgba('light', 'accent', 0.85)}; background: ${rgba('light', 'accent', 0.12)}; border-radius: 6px; pointer-events:none; display:none; }
   </style>
 </head>
 <body>
@@ -1582,6 +1584,7 @@ ipcMain.handle('checkba:ui-confirm', async (_evt, payload) => {
 
   const reqId = `confirm_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
   const resultChannel = `checkba:ui-confirm-result:${reqId}`
+  const { brand: { palette: { light } }, rgba } = require('./brand')
 
   const html = `<!doctype html>
 <html>
@@ -1592,12 +1595,12 @@ ipcMain.handle('checkba:ui-confirm', async (_evt, payload) => {
     html, body { margin:0; padding:0; width:100%; height:100%; background: transparent; font-family: -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif; }
     /* 只保留小卡片本身：不要“黑色大框/遮罩” */
     body { display:flex; align-items:center; justify-content:center; }
-    .card { width: 420px; max-width: calc(100vw - 24px); background: rgba(249,251,250,0.98); border: 1px solid rgba(210,221,215,0.95); border-radius: 14px; box-shadow: none; overflow: hidden; }
-    .head { padding: 14px 16px 10px; font-weight: 800; font-size: 14px; color: #0B1F1C; }
-    .body { padding: 0 16px 14px; font-size: 13px; color: #465250; line-height: 1.55; white-space: pre-wrap; }
-    .foot { display:flex; gap:10px; padding: 12px; justify-content:flex-end; background: rgba(232,239,234,0.92); border-top: 1px solid rgba(210,221,215,0.9); }
-    button { height: 30px; padding: 0 12px; border-radius: 10px; border: 1px solid rgba(179,195,187,0.55); background: #F9FBFA; font-size: 12px; color: #1E4D45; cursor: pointer; }
-    button.primary { background: #1E4D45; border-color: transparent; color: #fff; }
+    .card { width: 420px; max-width: calc(100vw - 24px); background: ${rgba('light', 'surface', 0.98)}; border: 1px solid ${rgba('light', 'border', 0.95)}; border-radius: 14px; box-shadow: none; overflow: hidden; }
+    .head { padding: 14px 16px 10px; font-weight: 800; font-size: 14px; color: ${light.text}; }
+    .body { padding: 0 16px 14px; font-size: 13px; color: ${light['text-2']}; line-height: 1.55; white-space: pre-wrap; }
+    .foot { display:flex; gap:10px; padding: 12px; justify-content:flex-end; background: ${rgba('light', 'surface-2', 0.92)}; border-top: 1px solid ${rgba('light', 'border', 0.9)}; }
+    button { height: 30px; padding: 0 12px; border-radius: 10px; border: 1px solid ${rgba('light', 'border-strong', 0.55)}; background: ${light.surface}; font-size: 12px; color: ${light['accent-text']}; cursor: pointer; }
+    button.primary { background: ${light.accent}; border-color: transparent; color: ${light['text-on-accent']}; }
   </style>
 </head>
 <body>
