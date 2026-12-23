@@ -1,0 +1,67 @@
+name: Self-host
+
+# Follows docs/self-hosting.zh-CN.md on a clean Ubuntu 24.04 machine, in rehearsal mode: install the previous release,
+# use it, restore a backup, upgrade, roll back. Every step runs a command of the handbook.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'deploy/self-host/**'
+      - '.github/workflows/self-host.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  FROM: v0.97.1
+  TO: v0.97.2
+
+jobs:
+  install:
+    name: Install, restore, upgrade, roll back
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: deploy/self-host
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+      - name: init
+        run: |
+          sudo ./awd-host.sh init
+          sudo sed -i "s/^RELEASE=.*/RELEASE=$FROM/; s/^ENABLE_APP=.*/ENABLE_APP=1/" /etc/aiworkdeck/host.env
+      - name: build
+        run: sudo ./awd-host.sh build
+      - name: install
+        run: sudo ./awd-host.sh install
+      - name: seed and check
+        run: sudo ./awd-host.sh seed && sudo ./awd-host.sh check
+      - name: Use it, and list every outside address it contacts
+        run: |
+          sudo ./awd-host.sh outgoing 90 > /tmp/outgoing.txt & 
+          sleep 3; sudo ./awd-host.sh try; wait
+          cat /tmp/outgoing.txt
+          ! grep -E 'aiworkdeck|workdeck\.ai' /tmp/outgoing.txt
+      - name: Lose everything, restore the backup
+        run: |
+          sudo ./awd-host.sh backup
+          sudo systemctl stop aiworkdeck-website aiworkdeck-cloud aiworkdeck-case aiworkdeck-app
+          for db in cloud case app; do sudo -u postgres dropdb aiworkdeck_$db; sudo -u postgres dropuser aiworkdeck_$db; done
+          sudo rm -rf /data/aiworkdeck-case /opt/aiworkdeck/website/app/data /opt/aiworkdeck/{cloud,app}/{data,home,var}
+          sudo bash -c './awd-host.sh restore /var/backups/aiworkdeck/2*'
+          sudo ./awd-host.sh try
+      - name: upgrade
+        run: sudo ./awd-host.sh upgrade "$TO" && sudo ./awd-host.sh try
+      - name: rollback
+        run: sudo ./awd-host.sh rollback && sudo ./awd-host.sh try && sudo ./awd-host.sh check
+      - name: Logs
+        if: failure()
+        run: |
+          for u in website cloud case app; do echo "=== $u"; sudo journalctl -u aiworkdeck-$u -n 60 -o cat --no-pager | cut -c1-300; done
+          tail -n 30 /tmp/awd-*.log || true

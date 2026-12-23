@@ -13,8 +13,10 @@ the old source file still decides, and both must hold the same value.
 
 ## Make your own brand
 
-1. Copy `brand/fixtures/acme/` to a folder in your own repo, outside this one. Change every value. A value you do not
-   know yet may be `"TODO ..."`.
+Step by step, in Chinese: [docs/rebranding.zh-CN.md](../docs/rebranding.zh-CN.md).
+
+1. `node brand/tools/new-brand.mjs /path/to/your-brand --id ... --domain ...` makes the folder and two key pairs. What it
+   cannot know is a `"TODO ..."` value. The private keys go to `/path/to/your-brand-private`.
 2. Check it: `node brand/tools/validate.mjs --draft /path/to/your-brand`. It lists the open items.
 3. Build with `AWD_BRAND_DIR=/path/to/your-brand` (absolute path) in every build step. For a development build with
    open items, also set `AWD_BRAND_DRAFT=1`; they show as `TODO`.
