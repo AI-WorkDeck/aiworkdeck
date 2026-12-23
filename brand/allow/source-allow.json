@@ -31,6 +31,7 @@
     { "path": "fastlane/metadata/review_information/*.example", "reason": "Our own papers for the stores, not part of a build (mobile repo)." },
     { "path": "{doc,growth,debug,imageprompt}/**", "reason": "Our own papers, not part of a build (website repo)." },
     { "path": "office-addin/appsource/**", "reason": "Our own Microsoft store submission papers, not part of a build." },
+    { "path": "scripts/{verify,live,measure,probe}-*", "reason": "Tests of the default brand (the website keeps them in scripts/)." },
     { "path": "ios/{Tests,UITests}/**", "reason": "Tests of the default brand (mobile repo)." }
   ],
   "values": [
