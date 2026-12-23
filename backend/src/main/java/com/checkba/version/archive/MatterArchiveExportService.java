@@ -11,6 +11,7 @@ import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.ProjectRepository;
 import com.checkba.repository.UserActivityLogRepository;
 import com.checkba.service.LangText;
+import com.checkba.service.UserActivityLogService;
 import com.checkba.storage.ProjectStorageResolver;
 import com.checkba.util.ProductIdentity;
 import com.checkba.version.FileChange;
@@ -84,6 +85,17 @@ public class MatterArchiveExportService {
     public static final int MAX_ARCHIVE_ENTRIES = 10_000;
     public static final long MAX_TOTAL_UNCOMPRESSED_BYTES = 2L * 1024 * 1024 * 1024; // 2 GiB
     public static final int MAX_MANIFEST_BYTES = 32 * 1024 * 1024; // 32 MiB
+
+    /**
+     * Time records of opened files and web pages. They are left out of archives; the manifest and
+     * VERIFY.txt say so ({@code excludedEventTypes} / {@code eventsScopeNote}). These types and rows
+     * older than the retention period are filtered in the database query, so counts and the safety cap only cover rows in scope.
+     */
+    static final List<String> EXCLUDED_ACTIVITY_TYPES = List.of(
+            "OPEN_FILE", "OPEN_URL", "CLOSE_FILE", "CLOSE_URL", "PAGE_VIEW", "WORK");
+    static final String ACTIVITY_SCOPE_NOTE =
+            "操作记录不含打开文件和网页的时长记录，且仅含系统保留期内的操作记录 / "
+            + "The event list excludes time records of opened files and web pages and contains only events within the system retention period";
 
     private static final int DEFAULT_MAX_HISTORY_COMMITS = 10_000;
     private static final int DEFAULT_MAX_ACTIVITY_EVENTS = 50_000;
@@ -401,7 +413,8 @@ public class MatterArchiveExportService {
         }
 
         // 3. Collect redacted Activity Log & AI/Redline conversation audit trail (paginated, no silent truncation).
-        PaginatedTrail activityEventsTrail = collectRedactedActivityEvents(projectId);
+        PaginatedTrail activityEventsTrail = collectRedactedActivityEvents(projectId,
+                LocalDateTime.ofInstant(exportedAt, persistenceZone).minusDays(UserActivityLogService.RETENTION_DAYS));
         PaginatedTrail aiConversationsTrail = collectRedactedAiConversations(projectId);
         List<Map<String, Object>> activityEvents = activityEventsTrail.items();
         List<Map<String, Object>> aiConversations = aiConversationsTrail.items();
@@ -580,7 +593,11 @@ public class MatterArchiveExportService {
 
             Map<String, Object> activityTrail = new LinkedHashMap<>();
             activityTrail.put("redacted", true);
-            activityTrail.put("eventsComplete", !activityEventsTrail.truncated());
+            // Never "complete": EXCLUDED_ACTIVITY_TYPES are always left out. eventsTruncated only
+            // means the safety cap was reached.
+            activityTrail.put("eventsComplete", false);
+            activityTrail.put("excludedEventTypes", EXCLUDED_ACTIVITY_TYPES);
+            activityTrail.put("eventsScopeNote", ACTIVITY_SCOPE_NOTE);
             activityTrail.put("eventsTruncated", activityEventsTrail.truncated());
             activityTrail.put("exportedEventCount", activityEvents.size());
             activityTrail.put("totalEventCount", activityEventsTrail.totalAvailable());
@@ -905,17 +922,17 @@ public class MatterArchiveExportService {
         }
     }
 
-    private PaginatedTrail collectRedactedActivityEvents(long projectId) {
+    private PaginatedTrail collectRedactedActivityEvents(long projectId, LocalDateTime since) {
         if (activityLogRepository == null) return new PaginatedTrail(List.of(), 0L, false);
-        long totalAvailable = activityLogRepository.countByProjectId(projectId);
+        long totalAvailable = activityLogRepository.countForArchive(projectId, since, EXCLUDED_ACTIVITY_TYPES);
         List<Map<String, Object>> out = new ArrayList<>();
         int pageNum = 0;
         boolean truncated = false;
         while (out.size() < maxActivityEvents) {
             int remaining = maxActivityEvents - out.size();
             int pageSize = Math.min(ACTIVITY_PAGE_SIZE, remaining);
-            Page<UserActivityLog> page = activityLogRepository.findByProjectIdOrderByTimestampAsc(
-                    projectId, PageRequest.of(pageNum, pageSize));
+            Page<UserActivityLog> page = activityLogRepository.findForArchive(
+                    projectId, since, EXCLUDED_ACTIVITY_TYPES, PageRequest.of(pageNum, pageSize));
             if (page == null || page.isEmpty()) break;
             for (UserActivityLog row : page.getContent()) {
                 if (out.size() >= maxActivityEvents) {
@@ -1095,6 +1112,7 @@ public class MatterArchiveExportService {
               .append(", activityTruncated=").append(activityTruncated)
               .append("); see manifest.json counts.\n");
         }
+        sb.append("Event list scope / 操作记录范围: ").append(ACTIVITY_SCOPE_NOTE).append("\n");
         sb.append("Manifest SHA-256 / 清单摘要: ").append(manifestDigestHex).append("\n");
         if (sig != null) {
             sb.append("Ed25519 Signature / 数字签名: PRESENT (keyId=").append(sig.keyId())

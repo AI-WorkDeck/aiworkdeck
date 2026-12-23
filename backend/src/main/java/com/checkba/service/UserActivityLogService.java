@@ -25,7 +25,7 @@ import java.util.stream.Collectors;
 public class UserActivityLogService {
 
     /** 用户活动与内容安全审计共用 180 天保留窗口；每日任务删除超过窗口的记录。 */
-    static final long RETENTION_DAYS = 180;
+    public static final long RETENTION_DAYS = 180;
 
     /** 不带日期范围时的老上限（与 findTop500 一致）。 */
     static final int LEGACY_MAX_ROWS = 500;
