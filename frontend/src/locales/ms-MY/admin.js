@@ -464,6 +464,8 @@ export default {
   "ocrSettingsLoadFailed": "Gagal dimuat",
   "ocrSettingsSaveFailed": "Simpan gagal",
   "walletRedeemTitle": "Kod hadiah / Kod jemputan firma Circle",
+  "giftCodeTitle": "Kod hadiah",
+  "giftCodeBtn": "Tebus",
   "walletRedeemPlaceholder": "Masukkan kod hadiah atau kod firma Circle (cth. KW-XXXX-2026)",
   "walletRedeemBtn": "Tebus / Ikat",
   "walletRedeemSubmitting": "Sedang diproses…",

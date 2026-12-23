@@ -106,6 +106,7 @@ export default {
     crossBorderLabelDomestic: "Separate consent: content submitted to AI may involve processing outside mainland China",
     crossBorderNoticeTitleDomestic: "Consent to possible processing outside mainland China",
     crossBorderNoticeBodyDomestic: "The China site connects to Alibaba Cloud Bailian through [[brand]] servers. Text and file excerpts submitted to AI are used for inference and billing; depending on the selected model, this may involve processing outside mainland China. You can withdraw consent in Settings, which disables the platform AI channel.",
+    "crossBorderNoticeBodyNeutral": "AI features use the model service configured by the operator of [[brand]]. Text and file excerpts submitted to AI are used for inference and billing; where they are processed depends on that service and may be outside your country or region. You can withdraw consent in Settings, which disables the platform AI channel.",
     crossBorderRequiredDomestic: "Check the separate consent to possible processing outside mainland China to continue",
     switchSiteTitle: 'Switch Site',
     switchSiteContent: 'Switching to "{name}" will clear local data tied to the current site: the account connection, cached purchased entitlements, platform AI Credits, and any license unlocked with an account key (trial-code unlocks are not affected).',

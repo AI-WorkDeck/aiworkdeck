@@ -363,7 +363,7 @@
                     <text v-else class="account-note">{{ $t('admin.bqtPriorityNote') }}</text>
                   </view>
                   <!-- 兑换码 / Circle 联盟所邀请码绑定入口（储值入口，包晴天积分通道不显示） -->
-                  <view v-if="!isBqtBilling" style="margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(0,0,0,0.06);">
+                  <view v-if="codesOffered && !isBqtBilling" style="margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(0,0,0,0.06);">
                     <text style="font-size: 12px; opacity: 0.75; display: block; margin-bottom: 6px;">{{ $t('admin.walletRedeemTitle') }}</text>
                     <view style="display: flex; gap: 8px; align-items: center;">
                       <input
@@ -1099,7 +1099,7 @@
 </template>
 
 <script>
-import { DOWNLOAD_PAGE, MEMBERSHIP_TIERS, SOURCE_URL, UPSTREAM_NOTICE, asksCrossBorderConsent } from '@/config/brand.js'
+import { CODES, DOWNLOAD_PAGE, MEMBERSHIP_TIERS, SOURCE_URL, UPSTREAM_NOTICE, asksCrossBorderConsent } from '@/config/brand.js'
 import { canTopUp, planOf, sellsAnything } from '@/utils/offers.js'
 import { errorText } from '@/utils/errorToast.js'
 import {
@@ -1272,6 +1272,7 @@ export default {
       crossBorderConsentAt: '',
       crossBorderApplies: asksCrossBorderConsent(siteLinks().current),
       showTiers: MEMBERSHIP_TIERS,
+      codesOffered: CODES,
       // 三组导航（个人 / 系统 / 我的工作）。group 只决定排版分组，可见性一律在 visibleNavItems 里判。
       navItems: [
         // 2026-08-20 从个人中心搬来的四栏（工作记录 / 立案与利冲 / 全部收藏 / 我的待办）现在单列

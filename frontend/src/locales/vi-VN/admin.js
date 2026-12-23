@@ -464,6 +464,8 @@ export default {
   "ocrSettingsLoadFailed": "Tải thất bại",
   "ocrSettingsSaveFailed": "Lưu không thành công",
   "walletRedeemTitle": "Mã quà tặng / Mã mời hãng luật Circle",
+  "giftCodeTitle": "Mã quà tặng",
+  "giftCodeBtn": "Đổi",
   "walletRedeemPlaceholder": "Nhập mã quà tặng hoặc mã hãng luật Circle (vd: KW-XXXX-2026)",
   "walletRedeemBtn": "Đổi / Liên kết",
   "walletRedeemSubmitting": "Đang áp dụng…",

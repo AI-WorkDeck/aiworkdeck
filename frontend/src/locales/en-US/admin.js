@@ -504,6 +504,8 @@ export default {
   ocrSettingsLoadFailed: 'Failed to load',
   ocrSettingsSaveFailed: 'Save failed',
   "walletRedeemTitle": "Gift Code / Circle Firm Invite Code",
+  "giftCodeTitle": "Gift Code",
+  "giftCodeBtn": "Redeem",
   "walletRedeemPlaceholder": "Enter gift code or Circle firm code (e.g. KW-XXXX-2026)",
   "walletRedeemBtn": "Redeem / Bind",
   "walletRedeemSubmitting": "Applying…",

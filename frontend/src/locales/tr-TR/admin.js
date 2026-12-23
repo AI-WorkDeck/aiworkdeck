@@ -464,6 +464,8 @@ export default {
   "ocrSettingsLoadFailed": "Yükleme başarısız",
   "ocrSettingsSaveFailed": "Kaydetme başarısız",
   "walletRedeemTitle": "Hediye kodu / Circle büro davet kodu",
+  "giftCodeTitle": "Hediye kodu",
+  "giftCodeBtn": "Kullan",
   "walletRedeemPlaceholder": "Hediye kodu veya Circle büro kodunu girin (örn. KW-XXXX-2026)",
   "walletRedeemBtn": "Kullan / Bağla",
   "walletRedeemSubmitting": "Uygulanıyor…",

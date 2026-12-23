@@ -464,6 +464,8 @@ export default {
   "ocrSettingsLoadFailed": "로드 실패",
   "ocrSettingsSaveFailed": "저장 실패",
   "walletRedeemTitle": "기프트 코드 / Circle 로펌 초대 코드",
+  "giftCodeTitle": "기프트 코드",
+  "giftCodeBtn": "교환",
   "walletRedeemPlaceholder": "기프트 코드 또는 Circle 로펌 코드 입력 (예: KW-XXXX-2026)",
   "walletRedeemBtn": "교환 / 연결",
   "walletRedeemSubmitting": "처리 중…",

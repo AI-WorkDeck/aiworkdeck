@@ -464,6 +464,8 @@ export default {
   "ocrSettingsLoadFailed": "فشل التحميل",
   "ocrSettingsSaveFailed": "فشل الحفظ",
   "walletRedeemTitle": "رمز هدية / رمز دعوة مكتب Circle",
+  "giftCodeTitle": "رمز هدية",
+  "giftCodeBtn": "استبدال",
   "walletRedeemPlaceholder": "أدخل رمز الهدية أو رمز دعوة Circle (مثل KW-XXXX-2026)",
   "walletRedeemBtn": "استبدال / ربط",
   "walletRedeemSubmitting": "جارٍ التنفيذ…",

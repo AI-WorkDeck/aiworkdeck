@@ -464,6 +464,8 @@ export default {
   "ocrSettingsLoadFailed": "Αποτυχία φόρτωσης",
   "ocrSettingsSaveFailed": "Αποτυχία αποθήκευσης",
   "walletRedeemTitle": "Κωδικός δώρου / Κωδικός πρόσκλησης Circle",
+  "giftCodeTitle": "Κωδικός δώρου",
+  "giftCodeBtn": "Εξαργήρωση",
   "walletRedeemPlaceholder": "Εισαγάγετε κωδικό δώρου ή κωδικό Circle (π.χ. KW-XXXX-2026)",
   "walletRedeemBtn": "Εξαργήρωση / Σύνδεση",
   "walletRedeemSubmitting": "Εφαρμογή…",

@@ -464,6 +464,8 @@ export default {
   "ocrSettingsLoadFailed": "Laden fehlgeschlagen",
   "ocrSettingsSaveFailed": "Speichern fehlgeschlagen",
   "walletRedeemTitle": "Geschenkcode / Circle-Kanzlei-Einladungscode",
+  "giftCodeTitle": "Geschenkcode",
+  "giftCodeBtn": "Einlösen",
   "walletRedeemPlaceholder": "Geschenkcode oder Circle-Kanzlei-Code eingeben (z. B. KW-XXXX-2026)",
   "walletRedeemBtn": "Einlösen / Binden",
   "walletRedeemSubmitting": "Wird angewendet…",

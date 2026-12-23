@@ -99,6 +99,7 @@ export default {
     "crossBorderLabelDomestic": "Persetujuan berasingan: kandungan yang dihantar kepada AI mungkin diproses di luar tanah besar China",
     "crossBorderNoticeTitleDomestic": "Persetujuan terhadap kemungkinan pemprosesan di luar tanah besar China",
     "crossBorderNoticeBodyDomestic": "Laman China bersambung ke Alibaba Cloud Bailian melalui pelayan [[brand]]. Teks dan petikan fail yang dihantar kepada AI digunakan untuk inferens dan pengebilan; bergantung pada model yang dipilih, kandungan itu mungkin diproses di luar tanah besar China. Anda boleh menarik balik persetujuan dalam Tetapan, yang akan melumpuhkan saluran AI platform.",
+    "crossBorderNoticeBodyNeutral": "Ciri AI menggunakan perkhidmatan model yang dikonfigurasikan oleh pengendali [[brand]]. Teks dan petikan fail yang dihantar kepada AI digunakan untuk inferens dan pengebilan; tempat pemprosesan bergantung pada perkhidmatan itu dan mungkin di luar negara atau wilayah anda. Anda boleh menarik balik persetujuan dalam Tetapan, yang akan melumpuhkan saluran AI platform.",
     "crossBorderRequiredDomestic": "Tandakan persetujuan berasingan terhadap kemungkinan pemprosesan di luar tanah besar China untuk meneruskan",
     "switchSiteTitle": "Tukar Tapak",
     "switchSiteContent": "Menukar ke \"{name}\" akan mengosongkan data tempatan yang terikat pada tapak semasa: sambungan akaun, kelayakan dibeli dalam cache, Credits AI platform, dan sebarang lesen yang dibuka kunci dengan kunci akaun (pembukaan kunci kod percubaan tidak terjejas).",

@@ -148,7 +148,7 @@
           </div>
           <div v-if="authFlow === 'setup' || authFlow === 'reset'" class="unlock-desc">{{ $t('accountPassword.passwordHint') }}</div>
           <!-- 国际站注册/设密：可选填 Circle 联盟所邀请码（dev-board#1665） -->
-          <div v-if="!isPhoneSite && (authFlow === 'register' || authFlow === 'setup')" class="unlock-circle-box">
+          <div v-if="partnerInvites && !isPhoneSite && (authFlow === 'register' || authFlow === 'setup')" class="unlock-circle-box">
             <div class="unlock-desc" style="margin-bottom: 4px;">{{ $t('account.circleInviteLabel') }}</div>
             <div class="unlock-field-box">
               <component
@@ -318,7 +318,7 @@
 
 <script>
 import { brandLogo } from '@/utils/brandLogo.js'
-import { SOURCE_URL, asksCrossBorderConsent } from '@/config/brand.js'
+import { IS_DEFAULT_BRAND, SOURCE_URL, asksCrossBorderConsent } from '@/config/brand.js'
 import { planOf } from '@/utils/offers.js'
 import { localizeSites } from '@/utils/siteNames.js'
 import { activateLicense, getLicenseStatus, getSiteStatus, selectSite, sendAccountLoginCode, loginAccount, getAccountCaptchaConfig, getAccountCaptchaChallenge, accountPasswordOperation, createBqtScanSession, pollBqtScanStatus, getAppLanguageRemote, saveAppLanguageRemote } from '@/services/api.js'
@@ -378,6 +378,7 @@ export default {
       email: '',
       smsCode: '',
       inviteCode: '',
+      partnerInvites: IS_DEFAULT_BRAND, // 联盟所邀请码是我们自己的计划，换标产品没有
       bqtSession: null,
       bqtScanEnabled: false,
       bqtLoading: false,

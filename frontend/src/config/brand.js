@@ -56,6 +56,9 @@ export const DOWNLOAD_PAGE = update.majorDownloadPage || home.web.origin
 export const cloudBackend = (siteId) => (sites[siteId]?.enabled ? sites[siteId] : home).hosts.cloudBackend
 export const ADDIN_FILE = `${ids.desktop.artifactBaseName}-Office-Addin`
 
+/** Codes a user can type in for credit or a feature. */
+export const CODES = features.trialCodes !== false
+
 /** Whether a site asks for the separate consent to processing abroad, until the backend has answered. */
 export const asksCrossBorderConsent = (siteId) => (sites[siteId] || home).legal.crossBorderConsent !== false
 

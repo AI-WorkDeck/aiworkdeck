@@ -99,6 +99,7 @@ export default {
     "crossBorderLabelDomestic": "Persetujuan terpisah: konten yang dikirim ke AI dapat diproses di luar Tiongkok daratan",
     "crossBorderNoticeTitleDomestic": "Persetujuan atas kemungkinan pemrosesan di luar Tiongkok daratan",
     "crossBorderNoticeBodyDomestic": "Situs Tiongkok terhubung ke Alibaba Cloud Bailian melalui server [[brand]]. Teks dan cuplikan file yang dikirim ke AI digunakan untuk inferensi dan penagihan; tergantung model yang dipilih, konten tersebut dapat diproses di luar Tiongkok daratan. Anda dapat menarik persetujuan di Pengaturan, yang akan menonaktifkan saluran AI platform.",
+    "crossBorderNoticeBodyNeutral": "Fitur AI menggunakan layanan model yang dikonfigurasi oleh operator [[brand]]. Teks dan cuplikan file yang dikirim ke AI digunakan untuk inferensi dan penagihan; lokasi pemrosesan bergantung pada layanan tersebut dan mungkin berada di luar negara atau wilayah Anda. Anda dapat menarik persetujuan di Pengaturan, yang akan menonaktifkan saluran AI platform.",
     "crossBorderRequiredDomestic": "Centang persetujuan terpisah atas kemungkinan pemrosesan di luar Tiongkok daratan untuk melanjutkan",
     "switchSiteTitle": "Ganti Situs",
     "switchSiteContent": "Beralih ke \"{name}\" akan menghapus data lokal yang terkait dengan situs saat ini: koneksi akun, cache hak akses yang dibeli, Credits AI platform, dan lisensi apa pun yang dibuka dengan kunci akun (pembukaan kunci dengan kode uji coba tidak terpengaruh).",

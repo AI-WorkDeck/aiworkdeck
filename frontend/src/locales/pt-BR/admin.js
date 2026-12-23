@@ -464,6 +464,8 @@ export default {
   "ocrSettingsLoadFailed": "Falha ao carregar",
   "ocrSettingsSaveFailed": "Falha ao salvar",
   "walletRedeemTitle": "Código de presente / Código de convite da Circle",
+  "giftCodeTitle": "Código de presente",
+  "giftCodeBtn": "Resgatar",
   "walletRedeemPlaceholder": "Insira o código de presente ou código da Circle (ex.: KW-XXXX-2026)",
   "walletRedeemBtn": "Resgatar / Vincular",
   "walletRedeemSubmitting": "Aplicando…",

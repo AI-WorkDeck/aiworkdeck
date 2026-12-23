@@ -93,7 +93,13 @@ export async function brandMessages(file, loaded) {
   // The files hold the default brand's own texts in 20 languages; copy.json of another brand has Chinese and English.
   if (!loaded.isDefault) {
     const lang = { 'zh-CN': 'zh', 'zh-TW': 'zh-Hant' }[locale] || 'en'
-    if (name === 'onboarding') messages.unlock.brand = asMessage(signInCopy(loaded.copy.copy, values.brand, lang))
+    if (name === 'onboarding') {
+      messages.unlock.brand = asMessage(signInCopy(loaded.copy.copy, values.brand, lang))
+      // Our notices name the AI providers of our two sites; the operator of another brand has its own.
+      messages.unlock.crossBorderNoticeBody = messages.unlock.crossBorderNoticeBodyDomestic = messages.unlock.crossBorderNoticeBodyNeutral
+    }
+    // Invite codes of partner firms are a program of ours; what another brand hands out are gift codes.
+    if (name === 'admin') Object.assign(messages, { walletRedeemTitle: messages.giftCodeTitle, walletRedeemPlaceholder: messages.giftCodeTitle, walletRedeemBtn: messages.giftCodeBtn })
     if (name === 'account') {
       const texts = asMessage(signInCopy(loaded.copy.copy, values.brand, lang))
       Object.assign(messages, { footerTagline: texts.valueStatement, productSubtitle: texts.tagline })

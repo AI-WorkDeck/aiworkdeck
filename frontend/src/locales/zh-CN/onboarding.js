@@ -107,6 +107,7 @@ export default {
     crossBorderLabelDomestic: "单独同意：送入 AI 的内容可能涉及境外处理",
     crossBorderNoticeTitleDomestic: "可能涉及境外处理的单独同意",
     crossBorderNoticeBodyDomestic: "国内站通过 [[brand]] 服务器接入阿里云百炼。提交给 AI 的文本与相关文件片段用于模型推理和计费；视所选模型，可能涉及境外处理。你可以在设置中撤回同意，撤回后平台 AI 通道停用。",
+    "crossBorderNoticeBodyNeutral": "AI 功能使用 [[brand]] 运营方配置的模型服务。提交给 AI 的文本与相关文件片段用于模型推理和计费；处理地点取决于该服务，可能在你所在的国家或地区以外。你可以在设置中撤回同意，撤回后平台 AI 通道停用。",
     crossBorderRequiredDomestic: "需勾选“可能涉及境外处理”的单独同意后继续",
     switchSiteTitle: '切换站点',
     switchSiteContent: '切换到“{name}”会清掉本机与当前站点相关的数据：账户连接、已购权益缓存、平台 AI 密钥，以及用账户 Key 解锁的授权（试用码解锁不受影响）。',

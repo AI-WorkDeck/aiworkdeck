@@ -464,6 +464,8 @@ export default {
   "ocrSettingsLoadFailed": "Gagal memuat",
   "ocrSettingsSaveFailed": "Gagal menyimpan",
   "walletRedeemTitle": "Kode hadiah / Kode undangan firma Circle",
+  "giftCodeTitle": "Kode hadiah",
+  "giftCodeBtn": "Tukar",
   "walletRedeemPlaceholder": "Masukkan kode hadiah atau kode firma Circle (mis. KW-XXXX-2026)",
   "walletRedeemBtn": "Tukar / Ikat",
   "walletRedeemSubmitting": "Menerapkan…",

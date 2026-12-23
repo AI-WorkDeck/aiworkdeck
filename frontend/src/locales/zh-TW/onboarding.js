@@ -100,6 +100,7 @@ export default {
     "crossBorderLabelDomestic": "單獨同意：送入 AI 的內容可能涉及境外處理",
     "crossBorderNoticeTitleDomestic": "可能涉及境外處理的單獨同意",
     "crossBorderNoticeBodyDomestic": "國內站透過 [[brand]] 伺服器接入阿里雲百鍊。提交給 AI 的文字與相關檔案片段用於模型推論和計費；視所選模型，可能涉及境外處理。你可以在設定中撤回同意，撤回後平台 AI 通道停用。",
+    "crossBorderNoticeBodyNeutral": "AI 功能使用 [[brand]] 營運方設定的模型服務。提交給 AI 的文字與相關檔案片段用於模型推論和計費；處理地點取決於該服務，可能在你所在的國家或地區以外。你可以在設定中撤回同意，撤回後平台 AI 通道停用。",
     "crossBorderRequiredDomestic": "需勾選「可能涉及境外處理」的單獨同意後繼續",
     "switchSiteTitle": "切換站點",
     "switchSiteContent": "切換到「{name}」會清掉本機與目前站點相關的資料：帳戶連線、已購權益快取、平台 AI 金鑰，以及用帳戶 Key 解鎖的授權（試用碼解鎖不受影響）。",

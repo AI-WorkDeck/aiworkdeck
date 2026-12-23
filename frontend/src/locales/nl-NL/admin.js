@@ -464,6 +464,8 @@ export default {
   "ocrSettingsLoadFailed": "Laden mislukt",
   "ocrSettingsSaveFailed": "Opslaan mislukt",
   "walletRedeemTitle": "Cadeaucode / Circle-kantooruitnodigingscode",
+  "giftCodeTitle": "Cadeaucode",
+  "giftCodeBtn": "Inwisselen",
   "walletRedeemPlaceholder": "Voer cadeaucode of Circle-kantoorcode in (bijv. KW-XXXX-2026)",
   "walletRedeemBtn": "Inwisselen / Koppelen",
   "walletRedeemSubmitting": "Bezig met toepassen…",

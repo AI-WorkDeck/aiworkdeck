@@ -99,6 +99,7 @@ export default {
     "crossBorderLabelDomestic": "Ayrı onay: Yapay zekâya gönderilen içerik Çin anakarası dışında işlenebilir",
     "crossBorderNoticeTitleDomestic": "Çin anakarası dışında olası işlemeye onay",
     "crossBorderNoticeBodyDomestic": "Çin sitesi, [[brand]] sunucuları üzerinden Alibaba Cloud Bailian’a bağlanır. Yapay zekâya gönderilen metin ve dosya parçaları çıkarım ve faturalandırma için kullanılır; seçilen modele bağlı olarak Çin anakarası dışında işlenebilir. Onayınızı Ayarlar’dan geri çekebilirsiniz; bu durumda platformun yapay zekâ kanalı devre dışı kalır.",
+    "crossBorderNoticeBodyNeutral": "Yapay zekâ özellikleri, [[brand]] işletmecisinin yapılandırdığı model hizmetini kullanır. Yapay zekâya gönderilen metin ve dosya parçaları çıkarım ve faturalandırma için kullanılır; işlemenin yapıldığı yer bu hizmete bağlıdır ve ülkenizin veya bölgenizin dışında olabilir. Onayınızı Ayarlar’dan geri çekebilirsiniz; bu durumda platformun yapay zekâ kanalı devre dışı kalır.",
     "crossBorderRequiredDomestic": "Devam etmek için Çin anakarası dışında olası işlemeye ilişkin ayrı onayı işaretleyin",
     "switchSiteTitle": "Site Değiştir",
     "switchSiteContent": "\"{name}\" sitesine geçmek, mevcut siteye bağlı yerel verileri temizler: hesap bağlantısı, önbelleğe alınmış satın alınan haklar, platform yapay zeka kredileri ve hesap anahtarıyla açılan lisanslar (deneme koduyla açılanlar etkilenmez).",

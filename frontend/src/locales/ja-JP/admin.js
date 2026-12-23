@@ -464,6 +464,8 @@ export default {
   "ocrSettingsLoadFailed": "読み込みに失敗しました",
   "ocrSettingsSaveFailed": "保存に失敗しました",
   "walletRedeemTitle": "ギフトコード / Circle 律所招待コード",
+  "giftCodeTitle": "ギフトコード",
+  "giftCodeBtn": "引き換え",
   "walletRedeemPlaceholder": "ギフトコードまたは Circle 律所コードを入力（例：KW-XXXX-2026）",
   "walletRedeemBtn": "引き換え / バインド",
   "walletRedeemSubmitting": "処理中…",
