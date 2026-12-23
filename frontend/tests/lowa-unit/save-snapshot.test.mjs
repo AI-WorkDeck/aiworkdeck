@@ -21,7 +21,7 @@ for (const saveSnapshotId of [1, undefined, 0, '1']) {
       post: (cmd, payload) => events.push({ cmd, ...payload }), standInScriptFonts: {}, statedDocx: null,
       editReceipt: () => ({ editSession: 's', editGen: 0 }),
     }
-    const run = new Function(...Object.keys(deps), `let exportInFlight = false, saveSeq = 0; return {${exportMethod}}`)(...Object.values(deps)).export_document
+    const run = new Function(...Object.keys(deps), `let exportInFlight = false, saveSeq = 0; const noteAiAuthor = () => {}; return {${exportMethod}}`)(...Object.values(deps)).export_document
     const result = run({ name: 'test.docx', saveSnapshotId })
     assert.deepEqual([...result.bytes], [1, 2])
     assert.deepEqual(events, saveSnapshotId === 1 ? [{ cmd: 'save-snapshot', saveSnapshotId: 1 }, 'store'] : ['store'])
@@ -40,7 +40,7 @@ test('a docx saved from the Final view is stored as it is, and the result says t
       isWriterDoc: () => true, layoutHidesChanges: () => hidden, standInScriptFonts: {}, statedDocx: null,
       editReceipt: () => ({ editSession: 'doc-session', editGen: 0 }),
     }
-    const exportDocument = new Function(...Object.keys(deps), `let exportInFlight = false, saveSeq = 0; return {${exportMethod}}`)(...Object.values(deps)).export_document
+    const exportDocument = new Function(...Object.keys(deps), `let exportInFlight = false, saveSeq = 0; const noteAiAuthor = () => {}; return {${exportMethod}}`)(...Object.values(deps)).export_document
     return { flag: !!exportDocument({ name, showChanges }).revisionsHiddenInSettings, shown }
   }
   assert.deepEqual(run({ name: 'a.docx' }), { flag: true, shown: 0 })

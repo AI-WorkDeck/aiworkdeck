@@ -3,7 +3,8 @@
 // Gives a Vite build (frontend, editor page, Office add-in) the brand of AWD_BRAND_DIR:
 //
 //   - `virtual:brand` (also `#brand`, which plain Node can resolve through package.json "imports"): resolveBrand(),
-//     one named export per field, so a bundle keeps only the fields it reads, plus `mark`, the logo mark as a data: URL;
+//     one named export per field, so a bundle keeps only the fields it reads, plus `mark`, the logo
+//     mark as a data: URL, and `colours`, the roles of palette.json;
 //   - the AWD-TOKENS blocks of App.vue, uni.scss, editor.html and the add-in's styles.css, plus @font-face rules;
 //   - brand tokens ([[brand]], ...) in HTML pages, in uni-app's pages.json and manifest.json, and in every
 //     src/locales/<locale>/<file>.js, so nothing is left to replace when the program runs;
@@ -25,6 +26,14 @@ import { readPng, resizePng, writePng } from './icons.mjs'
 import { DEFAULT_BRAND_DIR, KIT_DIR, LOCALES, assetPath, listTokens, loadBrand, resolveBrand, resolveDeep, resolveTokens, tokenValues } from './lib/brand.mjs'
 
 const MODULE_IDS = ['virtual:brand', '#brand']
+/** Our hue written as numbers in frontend/src. The default brand keeps these to the digit; another brand gets its roles. */
+const mix = (role) => (_, alpha) => `color-mix(in srgb, var(--awd-${role}) ${+(alpha * 100).toFixed(2)}%, transparent)`
+const OUR_HUES = [
+  [/rgba\(46, ?90, ?80, ?([\d.]+)\)/g, mix('accent')],
+  [/rgba\(137, ?168, ?160, ?([\d.]+)\)/g, mix('mint')],
+  [/rgba\(230, ?249, ?240, ?([\d.]+)\)/g, mix('accent-soft')],
+  [/#2D7A52\b/gi, 'var(--awd-accent-hover)'],
+]
 const MODULE = '\0awd-brand'
 const FIELDS = Object.keys(JSON.parse(fs.readFileSync(path.join(KIT_DIR, 'schema/brand-schema.json'), 'utf8')).properties).filter((k) => /^\w+$/.test(k))
 const PICTURE = '\0awd-brand-picture:'
@@ -32,17 +41,18 @@ const LOCALE_FILE = /\/src\/locales\/([a-z]{2}-[A-Z]{2})\/(\w+)\.js$/
 const REGISTRY_FILE = /\/locales\/registry\.js$/
 const MIME = { '.png': 'image/png', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.otf': 'font/otf', '.woff2': 'font/woff2' }
 
-/** The texts of the sign-in panel (onboarding.unlock.brand.*) in 'zh' or 'en', from copy.json. */
+/** The texts of the sign-in panel (onboarding.unlock.brand.*) from copy.json; lang is 'zh', 'zh-Hant' or 'en'. */
 export function signInCopy(copy, name, lang) {
+  const text = (value) => value[lang] ?? (lang === 'zh-Hant' ? value.zh : undefined)
   return {
     brand: name,
-    edition: copy.edition[lang],
-    tagline: copy.tagline[lang],
-    taglineAccent: copy.tagline.accent[lang],
-    lead: copy.lead[lang],
-    sources: Object.fromEntries(copy.sources.flatMap((s) => [[s.key, s[lang]], ...(s.intl ? [[`${s.key}Intl`, s.intl[lang]]] : [])])),
-    sourcesCaption: copy.sourcesCaption[lang],
-    valueStatement: copy.valueStatement[lang],
+    edition: text(copy.edition),
+    tagline: text(copy.tagline),
+    taglineAccent: text(copy.tagline.accent),
+    lead: text(copy.lead),
+    sources: Object.fromEntries(copy.sources.flatMap((s) => [[s.key, text(s)], ...(s.intl ? [[`${s.key}Intl`, text(s.intl)]] : [])])),
+    sourcesCaption: text(copy.sourcesCaption),
+    valueStatement: text(copy.valueStatement),
   }
 }
 
@@ -130,14 +140,18 @@ export default function brandPlugin({ assets = {}, env = process.env } = {}) {
   const inHtml = (value) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
   const inJson = (value) => JSON.stringify(value).slice(1, -1)
 
+  // The page background that shows before the style sheet arrives is a literal in index.html and pages.json.
+  function pageBackground(text) {
+    if (loaded.isDefault) return text
+    const was = loadBrand({ dir: DEFAULT_BRAND_DIR, env: {} }).palette.roles
+    const { light, dark = light } = loaded.palette.roles
+    return text.replaceAll(was.light.bg, light.bg).replaceAll(was.dark.bg, dark.bg)
+  }
+
   function html(text) {
     if (loaded.isDefault) return text
     text = renderText(text, loaded)
-    // The page background that shows before the style sheet arrives (index.html) is written as a literal.
-    const was = loadBrand({ dir: DEFAULT_BRAND_DIR, env: {} }).palette.roles
-    for (const mode of ['light', 'dark']) {
-      text = text.replaceAll(was[mode].bg, (loaded.palette.roles[mode] || loaded.palette.roles.light).bg)
-    }
+    text = pageBackground(text)
     return fonts.length ? text.replace('</head>', () => `<style>${fontFaces()}</style>\n</head>`) : text
   }
 
@@ -153,16 +167,18 @@ export default function brandPlugin({ assets = {}, env = process.env } = {}) {
       if (LOCALE_FILE.test(id)) return `export default ${JSON.stringify(offers(loaded, id) ? await brandMessages(id, loaded) : {})}`
       if (id === MODULE) {
         // An optional field the brand leaves out is exported as undefined, so a named import never breaks the build.
-        const values = { ...Object.fromEntries(FIELDS.map((k) => [k, undefined])), ...resolveBrand(loaded), mark: markDataUrl(loaded) }
+        const values = { ...Object.fromEntries(FIELDS.map((k) => [k, undefined])), ...resolveBrand(loaded), mark: markDataUrl(loaded), colours: loaded.palette.roles }
         return Object.entries(values).map(([k, v]) => `export const ${k} = ${JSON.stringify(v)}`).join('\n')
       }
       return id.startsWith(PICTURE) ? `export default ${JSON.stringify(base + pictures.get(id.slice(PICTURE.length)))}` : undefined
     },
     transform(code, id) {
-      if (/(pages|manifest)-json-js$/.test(id) && code.includes('[[')) return { code: named(code, inJson), map: null }
+      if (/(pages|manifest)-json-js$/.test(id)) return { code: pageBackground(named(code, inJson)), map: null }
       if (REGISTRY_FILE.test(id) && loaded.brand.features.locales.length < LOCALES.length) return { code: offeredOnly(code, loaded.brand.features.locales), map: null }
-      if (loaded.isDefault || !code.includes('AWD-TOKENS:BEGIN')) return undefined
-      return { code: renderText(code, loaded), map: null }
+      if (loaded.isDefault) return undefined
+      let out = code.includes('AWD-TOKENS:BEGIN') ? renderText(code, loaded) : code
+      if (/\/frontend\/(src|plugin-app)\//.test(id)) for (const [hue, value] of OUR_HUES) out = out.replace(hue, value)
+      return out === code ? undefined : { code: out, map: null }
     },
     transformIndexHtml: { order: 'pre', handler: html },
     configureServer(server) {

@@ -54,7 +54,7 @@ function coversCut(text, name, cut) {
 
 /**
  * 光标此刻落在哪个实体上。命中多个时**取最长的那个写法**
- * （「京微资易科技有限公司」优先于它的简称「京微资易科技」），同长取实体清单里靠前的。
+ * （「示例科技有限公司」优先于它的简称「示例科技」），同长取实体清单里靠前的。
  *
  * @param {{before?:string, after?:string}} context get_cursor_context 的返回
  * @param {Array<{id?:number, name?:string, normKey?:string}>} entities 依据窗格的实体清单

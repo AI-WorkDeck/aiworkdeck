@@ -2409,7 +2409,7 @@ export default {
       await this.remountEditor()
     },
     // 诊断落盘（dev-board#539 要求 7）：桌面壳目前**没有**渲染层→主进程的日志
-    // 通道（~/.aiworkdeck/logs 只有主进程自己在写，checkba:reveal-logs 只负责
+    // 通道（数据目录/logs 只有主进程自己在写，checkba:reveal-logs 只负责
     // 揭示目录），所以这里只往 devtools 打一行结构化记录，不新增任何出站请求。
     // 有了日志 IPC 之后把这一行改成经它落盘即可，字段已经齐了。
     // 装载卡住 / 用户点「重新加载」各打一行（同 logLoadFailure，只进 devtools，不新增出站请求）
@@ -2893,7 +2893,7 @@ export default {
       this._stageChangedAt = Date.now()
       this.stuck = false
       // 当前登录用户名随文档传给 worker：用户本人编辑的修订以用户名署名，
-      // AI 命令产生的修订署名 AI WorkDeck（worker execCommand 按 __agent 切换）。
+      // AI 命令产生的修订署产品名（AI_AUTHOR）（worker execCommand 按 __agent 切换）。
       const authorName = currentAuthorName()
       const t0 = Date.now()
       // 按字节数分级的预算（≤1MB 30s / ≤10MB 90s / 更大 180s，见 editorLoadFailure.js）；
@@ -3967,7 +3967,7 @@ export default {
       }
     },
     // 文档 Generator 元数据（可溯源性设计规范附录 B4）：把导出件 docProps/app.xml 的
-    // <Application> 换成「AI WorkDeck <版本>」。引擎 API 改不到这个字段（oox 导出器硬写
+    // <Application> 换成「<产品名> <版本>」。引擎 API 改不到这个字段（oox 导出器硬写
     // GetGeneratorString()，真机探针实证），只能在拿到字节之后打补丁——细节见 docxAppProps.js。
     //
     // 这条链路上任何异常都不许影响保存：开关读不到、字节不是 zip、补丁自检不过，

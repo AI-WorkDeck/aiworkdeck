@@ -47,6 +47,7 @@ test('another brand gets its colours, fonts, radius and shadows in all four file
   assert.match(editor, /@font-face \{ font-family: 'Acme Sans'; src: url\('\.\/static\/brand-fonts\/AcmeSans-Regular\.ttf'\)/)
   const page = main.transformIndexHtml.handler(read('frontend/index.html'))
   assert.ok(page.includes(`--awd-bg, ${palette.roles.light.bg}`) && page.includes(`content="${palette.roles.dark.bg}"`))
+  assert.ok(main.transform(read('frontend/src/pages.json'), '/src/pages-json-js').code.includes(`"backgroundColor": "${palette.roles.light.bg}"`))
   for (const text of [app, office, editor]) assert.ok(!text.includes(`: ${was};`))
 })
 
@@ -121,6 +122,15 @@ test('locale files carry the name, its grammar forms, the company, the address a
   }
 })
 
+test('zh-TW gets the traditional copy, or the simplified one line by line when it is missing', () => {
+  const { copy } = loadBrand({ dir: DEFAULT_BRAND_DIR }).copy
+  assert.equal(signInCopy(copy, 'x', 'zh-Hant').tagline, '律師的 IDE')
+  const partial = structuredClone(copy)
+  delete partial.lead['zh-Hant']
+  assert.equal(signInCopy(partial, 'x', 'zh-Hant').lead, copy.lead.zh)
+  assert.equal(signInCopy(partial, 'x', 'zh-Hant').edition, copy.edition['zh-Hant'])
+})
+
 test('the sign-in panel shows copy.json of the brand', async () => {
   const file = (locale) => path.join(REPO, 'frontend/src/locales', locale, 'onboarding.js')
   const acme = loadBrand({ dir: ACME })
@@ -183,4 +193,27 @@ test('a brand with one language works on a computer in another one, with old sav
       if (offered.includes('zh-CN')) assert.equal(registry.normalizeLocaleCode('zh-HK'), 'zh-CN')
     })
   }
+})
+
+test('colours that carry our hue as numbers: the default keeps them to the digit, another brand gets its roles (review 3)', () => {
+  const lines = {
+    'frontend/src/components/LibreOfficeEditor.vue': 'background: rgba(230, 249, 240, 0.25); border: 2px dashed',
+    'frontend/src/pages/project-overview/project-overview.vue': 'var(--awd-accent) 0%, #2D7A52 100%',
+    'frontend/src/components/version/VersionTimeline.vue': '$rail-main-line: rgba(46, 90, 80, .28);\n$rail-draft-line: rgba(137, 168, 160, .45);',
+    'frontend/src/utils/appTheme.js': "'--awd-review-comment-bg': 'rgba(137, 168, 160, 0.18)'",
+    'frontend/src/components/media/MediaControls.vue': '--mp-active-bg: rgba(137, 168, 160, 0.24);',
+    'frontend/src/pages/project-overview/project-overview.scss': '0 1px 3px rgba(46, 90, 80, 0.2)',
+  }
+  const own = plugin({}).main
+  const acme = plugin({ AWD_BRAND_DIR: ACME }).main
+  for (const [rel, line] of Object.entries(lines)) {
+    const text = read(rel)
+    const id = path.join(REPO, rel)
+    assert.ok(text.includes(line), `${rel}: ${line}`)
+    assert.equal(own.transform(text, id), undefined, rel)
+    assert.doesNotMatch(acme.transform(text, id).code, /46, ?90, ?80|137, ?168, ?160|230, ?249, ?240|#2D7A52/i, rel)
+  }
+  const timeline = acme.transform(read('frontend/src/components/version/VersionTimeline.vue'), path.join(REPO, 'frontend/src/components/version/VersionTimeline.vue')).code
+  assert.ok(timeline.includes('$rail-main-line: color-mix(in srgb, var(--awd-accent) 28%, transparent);'))
+  assert.equal(own.transform('a { color: rgba(46, 90, 80, .1) }', '/x/node_modules/y.css'), undefined)
 })

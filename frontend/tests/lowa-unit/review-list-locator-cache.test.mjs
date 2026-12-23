@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 const source = fs.readFileSync(new URL('../../src/zetaoffice/public/office_thread.js', import.meta.url), 'utf8')
 // releaseUno lives outside this slice; the fakes here own no engine objects (dev-board#2166).
-const locators = 'function releaseUno() {}\n' + source.slice(source.indexOf('function paraKeyOf('), source.indexOf('// 把视图光标摆到'))
+const locators = "function releaseUno() {}\nconst aiAuthorNames = () => ['AI'];\n" + source.slice(source.indexOf('function paraKeyOf('), source.indexOf('// 把视图光标摆到'))
 const compareRanges = new Function(source.slice(source.indexOf('function rangeStartsEqual('), source.indexOf('// ---- 批注↔修订')) + ';return rangeStartsEqual')()
 const listing = source.slice(source.indexOf('  list_revisions(p) {'), source.indexOf('  goto_revision(p) {'))
 
@@ -67,7 +67,7 @@ function expected() {
   const texts=['bcd','efg','hidden-deletion','uvw','yza','012','ore','','']
   const paragraphs=['abcdefghijklmnopqrst','abcdefghijklmnopqrst','abcdefghijklmnopqrst','uvwxyzabcdefghijklmn','uvwxyzabcdefghijklmn','01234567890123456789','foreign-context','abcdefghijklmnopqrst','uvwxyzabcdefghijklmn']
   const positions=[[0,1,4],[0,4,7],[0,8,8],[1,0,3],[1,4,7],[2,0,3],[-1],[0,20,20],[1,0,0]]
-  return {success:true,count:9,revision:8,documentSeq:4,revisions:texts.map((text,index)=>({
+  return {success:true,count:9,revision:8,documentSeq:4,aiAuthors:['AI'],revisions:texts.map((text,index)=>({
     index,identifier:'r'+index,type:index===2?'Delete':'Insert',movedId:0,author:'Reviewer',comment:'',description:'description',
     date:'2026-10-08 09:01',timestamp:'2026-10-08 09:01:02.3',text,contiguous:index===1,inTable:index===6,
     paragraph:paragraphs[index],paraKey:positions[index][0],...(positions[index][0]<0?{}:{start:positions[index][1],end:positions[index][2]}),

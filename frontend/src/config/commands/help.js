@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // 「帮助」菜单。此前整条菜单不存在——新用户找不到任何入口，使用手册只在官网上。
 
+import { WEBSITE } from '../brand.js'
+
 export const HELP_COMMANDS = [
   // 欢迎（dev-board#1047）：中栏「欢迎」标签（单例），有无项目两态都能开。
   // 关掉「启动时显示欢迎页」之后，这里是除空态链接之外的另一个入口。
@@ -16,7 +18,7 @@ export const HELP_COMMANDS = [
     id: 'help.manual',
     label: { zh: '使用手册', 'zh-TW': '使用手冊', en: 'User Guide' },
     menu: 'help', group: 1,
-    run: 'app:openUrl:https://aiworkdeck.com/start',
+    run: `app:openUrl:${WEBSITE}/start`,
   },
   {
     id: 'help.shortcuts',
@@ -28,7 +30,7 @@ export const HELP_COMMANDS = [
     id: 'help.website',
     label: { zh: '官网', 'zh-TW': '官網', en: 'Website' },
     menu: 'help', group: 1,
-    run: 'app:openUrl:https://aiworkdeck.com',
+    run: `app:openUrl:${WEBSITE}`,
   },
 
   {
