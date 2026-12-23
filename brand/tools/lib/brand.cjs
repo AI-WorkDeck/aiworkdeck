@@ -140,6 +140,7 @@ function tokenValues(loaded, locale, site) {
     'web.backends': [cn, intl].filter(Boolean).map((x) => host(x.hosts.cloudBackend)).filter(Boolean).join(' / '),
     'support.main': b.contact.supportEmail,
     'data.dir': b.ids.dataDirName,
+    'desktop.port': String(b.ids.ports[0]),
     'source.url': (b.source && b.source.url) || '',
   }
 }

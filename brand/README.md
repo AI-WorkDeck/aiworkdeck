@@ -31,6 +31,9 @@ plain fast-forward.
 **Never put a secret in the folder:** no private keys, certificates, keystores, provisioning profiles, API keys or
 passwords. They stay in your CI secrets and on your servers. The validator refuses the usual file types.
 
+For the default brand, `validate.mjs` also compares `trust.registryKeys` with the keys in the backend's
+`application.yml`, for as long as that file holds them. A key added or removed in one place only fails the check.
+
 ## Files
 
 | Path | Content |
@@ -77,6 +80,7 @@ Source texts name the brand with tokens, replaced once when a language is loaded
 | `[[web.cn]]`, `[[web.intl]]`, `[[web.us]]` | host of each site without `www.`; `web.us` is the first extra domain of the `intl` site. Empty when the brand has no such site |
 | `[[web.backends]]` | hosts of the cloud backends, `cn` first, joined with ` / ` |
 | `[[data.dir]]` | name of the data folder in the user's home, for example `.aiworkdeck` |
+| `[[desktop.port]]` | first local port of the desktop app, for example `5269` |
 | `[[source.url]]` | the source address; empty when the brand has no `source` |
 
 **A token can be empty.** A brand may have one site only, or no source address. Whoever shows a text with

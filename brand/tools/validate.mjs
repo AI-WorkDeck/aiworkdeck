@@ -56,6 +56,21 @@ export function contrastErrors({ roles, contrast = {} }, where) {
   return errors
 }
 
+/**
+ * Marketplace keys of the default brand against the ones the backend trusts, while application.yml still holds them.
+ * A key that is missing would refuse good plugins; one that stays would keep a withdrawn key trusted.
+ */
+export function registryKeyErrors(dir, registryKeys, ymlText) {
+  const block = /^( *)registry-public-key:[^\n]*\n((?:\1 +[^\n]*\n|[ \t]*\n)*)/m.exec(ymlText)?.[2] || ''
+  const trusted = Array.from(block.matchAll(/-----BEGIN PUBLIC KEY-----([\s\S]*?)-----END PUBLIC KEY-----/g), (m) => m[1].replace(/\s/g, ''))
+  if (!trusted.length) return []
+  const own = new Map(registryKeys.map((rel) => [fs.readFileSync(path.join(dir, rel), 'utf8').replace(/-----[^-]+-----|\s/g, ''), rel]))
+  return [
+    ...trusted.filter((k) => !own.has(k)).map((k) => `brand.json trust.registryKeys: lacks the key ${k} that backend/src/main/resources/application.yml trusts; add it under keys/`),
+    ...[...own].filter(([k]) => !trusted.includes(k)).map(([, rel]) => `brand.json trust.registryKeys: ${rel} is not trusted by backend/src/main/resources/application.yml; remove it here or add it there`),
+  ]
+}
+
 /** Returns { errors: [text], todos: [text], notes: [text] }. */
 export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_DIR } = {}) {
   const errors = []
@@ -145,6 +160,8 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
   // Two brands on one computer: nothing of the default brand may come back.
   if (brand.id === DEFAULT_BRAND_ID) {
     if (fs.realpathSync(dir) !== fs.realpathSync(defaultDir)) errors.push(`brand.json id: "${DEFAULT_BRAND_ID}" is the default brand; choose another id`)
+    const yml = path.join(KIT_DIR, '..', 'backend/src/main/resources/application.yml')
+    if (!errors.length && fs.existsSync(yml)) errors.push(...registryKeyErrors(dir, brand.trust.registryKeys, fs.readFileSync(yml, 'utf8')))
   } else {
     const def = readJson(path.join(defaultDir, 'brand.json'))
     const pick = (b) => [...leaves(b.ids).map(([p, v]) => [`ids.${p}`, v]), ...leaves(b.update).map(([p, v]) => [`update.${p}`, v]), ...['cn', 'intl'].flatMap((s) => leaves(b.sites[s]?.hosts || {}).map(([p, v]) => [`sites.${s}.hosts.${p}`, v]))]
