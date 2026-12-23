@@ -188,6 +188,10 @@ test('attribution and the Kotlin namespace pass, the application id does not', (
   assert.deepEqual(keys({ 'public/web/editor/notes.md': 'AI WorkDeck' }), ['name.full'])
   assert.deepEqual(keys({ 'public/web/source.zip': zip({ 'a.js': 'AI WorkDeck' }) }), [])
   assert.deepEqual(keys({ 'public/other/source.zip': zip({ 'a.js': 'AI WorkDeck' }) }), ['name.full'])
+  const skill = 'skills/legal-news-review/skill.yml'
+  assert.deepEqual(keys({ [skill]: 'credits: https://github.com/AI-WorkDeck/aiworkdeck/pull/1628' }), [])
+  assert.deepEqual(keys({ [skill]: 'author_url: https://github.com/AI-WorkDeck/aiworkdeck' }), ['source.url'], 'the author link is not the credit')
+  assert.deepEqual(keys({ 'mcp-stdio-bridge/bridge.mjs': 'AI WorkDeck http://localhost:5269' }).sort(), ['ids.ports.0', 'name.full'])
   assert.deepEqual(keys({ 'app/classes2.dex': 'com.aiworkdeck.mobile.data.Catalog$Companion' }), [])
   assert.deepEqual(keys({ 'app/classes2.dex': 'com.aiworkdeck.mobile.cn' }), ['ids.ios.bundleId'])
   assert.deepEqual(keys({ 'app/classes2.dex': '\x20Lcom.aiworkdeck.mobile.App xcom.aiworkdeck.mobile.App' }), [])
@@ -228,9 +232,9 @@ const scan = (files) => withFolder(files, (dir) => scanSource(dir, ['desktop', '
 test('source: hits are counted per file and scope, allowed paths are not', () => {
   const { counts } = scan({
     'desktop/a.js': "const n = 'AI WorkDeck' // https://www.aiworkdeck.com", 'desktop/tests/a.test.js': 'AI WorkDeck', 'frontend/logo.png': logo, 'backend/b.java': 'AI WorkDeck',
-    'docs/x.md': 'AI WorkDeck', 'brand-kit.lock': '{"repo":"https://github.com/AI-WorkDeck/aiworkdeck"}', 'tools/t.mjs': `// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors\nx`, 'demo/s.docx': zip({ 'word/document.xml': 'AI WorkDeck' }),
+    'docs/x.md': 'AI WorkDeck', 'brand-kit.lock': '{"repo":"https://github.com/AI-WorkDeck/aiworkdeck"}', 'tools/t.mjs': `// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors\nx`, 'examples/s.docx': zip({ 'word/document.xml': 'AI WorkDeck' }),
   })
-  assert.deepEqual(counts, { desktop: { 'desktop/a.js': 2 }, frontend: { 'frontend/logo.png': 1 }, 'repo-other': { 'demo/s.docx': 1 } })
+  assert.deepEqual(counts, { desktop: { 'desktop/a.js': 2 }, frontend: { 'frontend/logo.png': 1 }, 'repo-other': { 'examples/s.docx': 1 } })
   assert.equal(scopeOf('official-plugins/x/manifest.json'), 'plugins')
   assert.equal(scopeOf('lib/a.ts', 'website'), 'website')
 })

@@ -32,11 +32,21 @@
     { "path": "{doc,growth,debug,imageprompt}/**", "reason": "Our own papers, not part of a build (website repo)." },
     { "path": "office-addin/appsource/**", "reason": "Our own Microsoft store submission papers, not part of a build." },
     { "path": "scripts/{verify,live,measure,probe}-*", "reason": "Tests of the default brand (the website keeps them in scripts/)." },
+    { "path": "{demo,fixtures}/**", "reason": "Demo and test data of our project, not part of a build." },
+    { "path": "{glama.json,.gitignore,.gitleaks.toml}", "reason": "Settings of our repo." },
+    { "path": "pptx-service/UPGRADE_CHECKBA.md", "reason": "Developer document." },
+    { "path": "tools/mcp-stdio-bridge/{CHANGELOG.md,server.json}", "reason": "Papers of our own npm package. bridge.mjs and package.json ship inside the desktop app and are checked." },
+    { "path": "scripts/{benchmark,eval}/**", "reason": "Measurements of our project, not part of a build." },
+    { "path": "scripts/{brand-recolor.py,build-vault-starter-templates.py,quickstart.sh,repo-metrics.mjs,spdx-scope.mjs,star-history.mjs}", "reason": "Tools of our project, not part of a build." },
+    { "path": "official-plugins/pitch-materials/templates-src/**", "reason": "Makes the template files; the plugin holds the finished ones." },
+    { "path": "**/vault-starter-templates/THIRD-PARTY-NOTICES.md", "reason": "Attribution." },
     { "path": "ios/{Tests,UITests}/**", "reason": "Tests of the default brand (mobile repo)." }
   ],
   "values": [
     { "path": "{android,ios,harmony,contract}/**", "value": "^com[./]aiworkdeck[./]mobile([./](?!(cn|session|huawei)\\b)\\w+)+[.]?$", "reason": "The Kotlin, Swift and ArkTS code namespace. Users never see it." },
-    { "path": "android/**", "value": "^com\\.aiworkdeck\\.mobile$", "reason": "The same namespace in package statements. The application id is in brand.json." }
+    { "path": "android/**", "value": "^com\\.aiworkdeck\\.mobile$", "reason": "The same namespace in package statements. The application id is in brand.json." },
+    { "path": "backend/skills/legal-news-review/skill.yml", "value": "github\\.com/AI-WorkDeck/aiworkdeck/pull/1628", "reason": "Credit to the community member who asked for the skill. The author link in the same file is not covered." },
+    { "path": "official-plugins/aifirm-partner/manifest.json", "value": "ai-firm\\.aiworkdeck\\.com", "reason": "This plugin connects to our own firm portal and is only offered in our marketplace." }
   ],
   "unopened": [
     { "path": "scripts/eval/fixtures/corrupt.docx", "reason": "Damaged on purpose, for a test of the assistant." }
