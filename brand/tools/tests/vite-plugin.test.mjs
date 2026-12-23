@@ -56,10 +56,12 @@ test('a brand without optional fields still exports them', () => {
 
 test('a brand with light colours only and no shadows builds', () => {
   const { main } = plugin({ AWD_BRAND_DIR: path.join(KIT_DIR, 'fixtures/onesite') })
-  const { bg } = loadBrand({ dir: path.join(KIT_DIR, 'fixtures/onesite') }).palette.roles.light
+  const { palette, theme } = loadBrand({ dir: path.join(KIT_DIR, 'fixtures/onesite') })
+  const { bg } = palette.roles.light
+  assert.equal(theme.shadows, undefined)
   const app = main.transform(read('frontend/src/App.vue'), 'App.vue').code
   assert.equal(app.split(`--awd-bg: ${bg};`).length, 3)
-  assert.match(app, /--awd-shadow-island: 0 /)
+  assert.ok(app.includes(`--awd-shadow-island: ${palette.roles.light['shadow-md']};`), 'its own colours, not those of the default brand')
   assert.equal(main.transformIndexHtml.handler(read('frontend/index.html')).split(bg).length, 5)
 })
 

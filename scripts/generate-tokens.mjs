@@ -202,13 +202,12 @@ function renderOffice(palette) {
 const renderFonts = (theme, prefix, names) => [...commentBlock(SHAPE_NOTE, 'css'),
   ...names.map((n) => `${prefix}font-${n}: ${theme.fonts[n]};`)]
 
-/** island / card / btn 三档附加阴影；品牌没给的沿用默认品牌的值，深色没写就用浅色的 */
-function renderShadows(theme, mode) {
-  const own = theme.shadows || {}
-  const base = loadBrand({ dir: DEFAULT_BRAND_DIR }).theme.shadows
-  return [...commentBlock(SHAPE_NOTE, 'css'), ...['island', 'card', 'btn'].map((n) => {
-    const v = own[n] || base[n]
-    return `--awd-shadow-${n}: ${v[mode] || v.light};`
+/** island / card / btn 三档附加阴影；品牌没给这一组时用它自己配色里的 shadow-md / shadow-sm，不借默认品牌的值 */
+function renderShadows({ theme, palette }, mode) {
+  const own = { island: 'shadow-md', card: 'shadow-sm', btn: 'shadow-sm' }
+  return [...commentBlock(SHAPE_NOTE, 'css'), ...Object.entries(own).map(([n, fallback]) => {
+    const v = theme.shadows && theme.shadows[n]
+    return `--awd-shadow-${n}: ${v ? v[mode] || v.light : role(palette, mode, fallback)};`
   })]
 }
 
@@ -254,8 +253,8 @@ const SECTIONS = {
   'app-shape fonts': (b) => renderFonts(b.theme, '--awd-', ['serif', 'sans', 'mono']),
   'app-shape scss-fonts': (b) => renderFonts(b.theme, '$awd-', ['serif', 'sans', 'mono']),
   'app-shape office-font': (b) => renderFonts(b.theme, '--awd-', ['mono']),
-  'app-shape shadows-light': (b) => renderShadows(b.theme, 'light'),
-  'app-shape shadows-dark': (b) => renderShadows(b.theme, 'dark'),
+  'app-shape shadows-light': (b) => renderShadows(b, 'light'),
+  'app-shape shadows-dark': (b) => renderShadows(b, 'dark'),
   'app-shape radius': (b) => renderRadius(b.theme),
 }
 
