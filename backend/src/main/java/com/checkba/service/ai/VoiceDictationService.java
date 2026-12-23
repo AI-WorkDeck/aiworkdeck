@@ -136,7 +136,7 @@ public class VoiceDictationService {
             throw new IllegalArgumentException("Invalid capture dictation budget");
         if (userId == null || platformAiChannel.usesMachineKey(userId) || usageAccountant == null)
             throw new IllegalStateException(LangText.of("采集预读需要账户平台通道", "Capture preview needs an account platform channel"));
-        return transcribeBounded(userId, audioBase64, format, durationMs, timeout, maxOutputTokens, true);
+        return ConsentExemption.call(() -> transcribeBounded(userId, audioBase64, format, durationMs, timeout, maxOutputTokens, true));
     }
 
     private SampleDictation transcribeBounded(Long userId, String audioBase64, String format, long durationMs,
@@ -162,7 +162,7 @@ public class VoiceDictationService {
         }
 
         // Dictation always uses the paid platform channel, even when chat uses local Ollama.
-        requireConsent(userId, !capture);
+        requireConsent(userId);
         platformCreditsGate.ensureCredits(userId);
         PlatformAiKeyService.Resolved resolved = platformAiChannel.resolveFor(userId);
         if (resolved == null) {
@@ -214,7 +214,7 @@ public class VoiceDictationService {
             throw new IllegalStateException(LangText.of("听写请求构造失败", "Failed to build the dictation request"));
         }
 
-        requireConsent(userId, !capture);   // the balance check and the key above can wait on the network; it may be withdrawn meanwhile
+        requireConsent(userId);   // the balance check and the key above can wait on the network; it may be withdrawn meanwhile
         HttpResponse<String> response;
         try {
             response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
@@ -317,11 +317,10 @@ public class VoiceDictationService {
                 OpenRouterStreamingChatModel.ProviderRouting.privacyOnly(r.zdr(model), r.preferredProviders(model));
         return routing == null ? json : OpenRouterStreamingChatModel.withProviderRouting(json, routing);
     }
-    /** @param asking 用户当场在听写（插件会征求同意）；手机采集的预读不是 */
-    private void requireConsent(Long userId, boolean asking) {
+    private void requireConsent(Long userId) {
         if (crossBorderConsent == null) return;
         if (platformAiChannel.usesMachineKey(userId)) crossBorderConsent.requireForPlatformCall();
-        else if (platformAiChannel.usesUserKey(userId)) crossBorderConsent.requireForUserCall(userId, asking);
+        else if (platformAiChannel.usesUserKey(userId)) crossBorderConsent.requireForUserCall(userId, ConsentExemption.active());
     }
 
 }

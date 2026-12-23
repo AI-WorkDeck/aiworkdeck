@@ -200,8 +200,8 @@ public class CrossBorderConsentService {
 
     /**
      * 云端同意闸管到哪里（{@code ai.user-consent.check}）：
-     * {@code asking} 只管当场能征求的地方——插件的对话轮次、听写、插件上传后的自动标签；
-     * {@code all} 连手机采集整理、会话助理、客户问答助手也管，要等桌面端与手机端都有征求入口后才打开；
+     * {@code asking} 除了 {@link ConsentExemption} 里明写的功能都管；
+     * {@code all} 连那些也管，要等桌面端与手机端都有征求入口后才打开；
      * {@code off} 不管（案件库：那台机器有自己的库，还没有任何征求入口）。
      */
     public enum UserCheck { OFF, ASKING, ALL }
@@ -243,13 +243,13 @@ public class CrossBorderConsentService {
         return userConsents.validSince(userId, siteProfileService.currentSite(), NOTICE_VERSION).orElse(null);
     }
 
-    /** @param asking 这次调用出自能当场征求同意的地方 */
-    public boolean blocksUser(Long userId, boolean asking) {
-        return (userCheck == UserCheck.ALL || asking && userCheck == UserCheck.ASKING) && !hasUserConsent(userId);
+    /** @param exempt 这次调用出自还没有征求入口的功能（{@link ConsentExemption}） */
+    public boolean blocksUser(Long userId, boolean exempt) {
+        return (userCheck == UserCheck.ALL || userCheck == UserCheck.ASKING && !exempt) && !hasUserConsent(userId);
     }
 
-    public void requireForUserCall(Long userId, boolean asking) {
-        if (!blocksUser(userId, asking)) return;
+    public void requireForUserCall(Long userId, boolean exempt) {
+        if (!blocksUser(userId, exempt)) return;
         throw new AccountException(AccountException.Kind.CONFLICT, userConsentNotice(), REASON);
     }
 
@@ -265,13 +265,14 @@ public class CrossBorderConsentService {
     public void recordForUser(Long userId) {
         if (!appliesToCurrentSite()) return;
         FirstCreate.run(transactions, () -> {
-            if (validSince(userId) != null) return null;
-            UserCrossBorderConsent row = userConsents.findById(userId).orElseGet(UserCrossBorderConsent::new);
+            String site = siteProfileService.currentSite();
+            // 一条语句里判断并改：已经有效的那行碰都不碰，先点的时间不会被后点的盖掉
+            if (userConsents.renew(userId, site, NOTICE_VERSION, Instant.now()) > 0 || userConsents.existsById(userId)) return null;
+            UserCrossBorderConsent row = new UserCrossBorderConsent();
             row.setUserId(userId);
-            row.setSite(siteProfileService.currentSite());
+            row.setSite(site);
             row.setNoticeVersion(NOTICE_VERSION);
             row.setConsentAt(Instant.now());
-            row.setWithdrawnAt(null);
             return userConsents.saveAndFlush(row);
         });
     }

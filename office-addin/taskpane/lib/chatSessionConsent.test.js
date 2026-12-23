@@ -178,6 +178,47 @@ test('等回包时换了账户：不替后一个人发草稿，也不把前一�
   assert.equal(input.value, '')
 })
 
+test('等着读文档时换了账户（settings 原地改）：前一个人的话不发出去', async () => {
+  store.clear()
+  const settings = { ...SETTINGS }
+  const { calls } = backend()
+  await activateSession({ settings, projectId: 'p9' })
+  input.value = 'A 的问题'
+  await send()
+  let read
+  const word = globalThis.Word
+  globalThis.Word = { run: (cb) => new Promise((r) => { read = () => r(word.run(cb)) }) }
+  const pending = acceptConsent()
+  for (let i = 0; i < 50 && !read; i++) await new Promise((r) => setTimeout(r, 5))
+  settings.token = 'awdt_b'
+  globalThis.Word = word
+  read()
+  await pending
+  assert.equal(calls.chat.length, 1)
+  await activateSession({ settings, projectId: 'p9' })
+})
+
+test('问题卡作答被拒：出卡，同意后原样再发；插话被拒时已在写下一句：草稿不动，插话照样补发', async () => {
+  store.clear()
+  const { calls, state } = backend()
+  await activateSession({ settings: SETTINGS, projectId: 'p10' })
+  await send('{"answer":1}', { displayText: '选第一项' })
+  assert.equal(consentRequired.value, true)
+  await acceptConsent()
+  assert.deepEqual(calls.chat, ['{"answer":1}', '{"answer":1}'])
+  assert.equal(messages.value.filter((m) => m.role === 'user').length, 1)
+
+  state.agreed = false
+  input.value = '只改第三条'
+  const steering = send()
+  input.value = '下一句草稿'
+  await steering
+  assert.equal(messages.value.some((m) => m.steer && m.text === '只改第三条'), true)
+  await acceptConsent()
+  assert.equal(calls.chat.at(-1), '只改第三条')
+  assert.equal(input.value, '下一句草稿')
+})
+
 test('听写要同意：接着转写，不把输入框里没写完的话发出去', async () => {
   store.clear()
   const { calls } = backend()

@@ -674,6 +674,8 @@ const micAvailable = micSupported()
 /** '' | 'recording' | 'transcribing' */
 const dictState = ref('')
 let recorder = null
+let recordingFor = null
+const stillMine = (owner) => owner && owner.token === props.settings.token && owner.serverUrl === props.settings.serverUrl
 let recordTimer = null
 
 async function toggleDictation() {
@@ -683,6 +685,8 @@ async function toggleDictation() {
     return
   }
   banner.value = ''
+  // 录音属于按下麦克风的那个人：录着的时候换了账户，这段声音就不上传
+  recordingFor = { ...props.settings }
   try {
     recorder = await startRecording()
   } catch (e) {
@@ -699,12 +703,13 @@ async function finishDictation() {
   if (!recorder) { dictState.value = ''; return }
   if (recordTimer) { clearTimeout(recordTimer); recordTimer = null }
   const active = recorder
+  const owner = recordingFor
   recorder = null
   dictState.value = 'transcribing'
   try {
     const result = await active.stop()
     if (!result || result.durationMs < 300) { dictState.value = ''; return }
-    await transcribe(result)
+    await transcribe(result, owner)
   } catch (e) {
     banner.value = t('dictateFailed', { message: errorText(e, t('networkError')) })
   } finally {
@@ -712,13 +717,13 @@ async function finishDictation() {
   }
 }
 
-async function transcribe(result) {
-  const token = props.settings.token
+async function transcribe(result, owner) {
+  if (!stillMine(owner)) return
   try {
-    const text = await postDictate(props.settings, {
+    const text = await postDictate(owner, {
       audioBase64: result.base64, format: 'wav', durationMs: result.durationMs
     })
-    if (token !== props.settings.token) return
+    if (!stillMine(owner)) return
     if (text) {
       input.value = input.value ? input.value + text : text
       focusInput()
@@ -726,12 +731,12 @@ async function transcribe(result) {
       banner.value = t('dictateEmpty')
     }
   } catch (e) {
-    if (token !== props.settings.token) return
+    if (!stillMine(owner)) return
     if (e && e.reason === CONSENT_REASON) {
       // 同意后接着转写这段录音，不用重录
       askConsent(async () => {
         dictState.value = 'transcribing'
-        await transcribe(result)
+        await transcribe(result, owner)
         dictState.value = ''
       })
     } else banner.value = t('dictateFailed', { message: errorText(e, t('networkError')) })

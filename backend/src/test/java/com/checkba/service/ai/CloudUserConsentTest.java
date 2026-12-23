@@ -83,6 +83,13 @@ class CloudUserConsentTest {
         when(repo.validSince(any(), any(), any())).thenAnswer(inv -> Optional.ofNullable(rows.get(inv.<Long>getArgument(0)))
                 .filter(r -> r.getWithdrawnAt() == null && r.getSite().equals(inv.getArgument(1)) && r.getNoticeVersion().equals(inv.getArgument(2)))
                 .map(UserCrossBorderConsent::getConsentAt));
+        when(repo.existsById(any())).thenAnswer(inv -> rows.containsKey(inv.<Long>getArgument(0)));
+        when(repo.renew(any(), any(), any(), any())).thenAnswer(inv -> {
+            UserCrossBorderConsent row = rows.get(inv.<Long>getArgument(0));
+            if (row == null || row.getWithdrawnAt() == null && row.getSite().equals(inv.getArgument(1)) && row.getNoticeVersion().equals(inv.getArgument(2))) return 0;
+            row.setSite(inv.getArgument(1)); row.setNoticeVersion(inv.getArgument(2)); row.setConsentAt(inv.getArgument(3)); row.setWithdrawnAt(null);
+            return 1;
+        });
         when(repo.withdraw(any(), any())).thenAnswer(inv -> {
             rows.get(inv.<Long>getArgument(0)).setWithdrawnAt(inv.getArgument(1));
             return 1;
@@ -204,9 +211,12 @@ class CloudUserConsentTest {
     @DisplayName("手机采集、会话助理这类没有征求入口的调用：默认照旧；开关打开后一样拦，写错的开关值不许启动")
     void surfacesWithoutAPlaceToAgreeWaitForTheSwitch() {
         java.util.function.Supplier<Object> assistant = () -> factory.getPlatformChatModel(Duration.ofSeconds(3), 10);
-        assertNotNull(PlatformAiUserScope.call(7L, assistant));
-        consent.setUserCheck("all");
+        refused(() -> PlatformAiUserScope.call(7L, assistant));   // 入口没明写就要同意，不靠缺了什么来推断
+        java.util.function.Supplier<Object> exempt = () -> ConsentExemption.call(assistant);
+        assertNotNull(PlatformAiUserScope.call(7L, exempt));
         refused(() -> PlatformAiUserScope.call(7L, assistant));
+        consent.setUserCheck("all");
+        refused(() -> PlatformAiUserScope.call(7L, exempt));
         consent.recordForUser(7L);
         assertNotNull(PlatformAiUserScope.call(7L, assistant));
         consent.setUserCheck("off");

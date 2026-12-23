@@ -254,7 +254,7 @@ public class ImAgentService {
             requireProjectReplyAccess(snapshot.projectId(),snapshot.userId());
             String prompt=context;
             String answer=PlatformAiUserScope.call(snapshot.userId(),()-> {
-                var platform=models.getPlatformChatModel(Duration.ofSeconds(45),1800);
+                var platform=com.checkba.service.ai.ConsentExemption.call(() -> models.getPlatformChatModel(Duration.ofSeconds(45),1800));
                 var response=platform.model().generate(
                         SystemMessage.from("你是AI WorkDeck的"+snapshot.name()+"。你是明确标识的AI成员，不是真人律师。"
                                 +"仅根据这次提供的会话和资料进行只读讨论。没有编辑、发送、联网、检索文件或任何其他工具；不得声称已执行操作。"

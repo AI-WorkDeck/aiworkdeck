@@ -196,6 +196,13 @@ export function askConsent(then = null) {
   consentRequired.value = true
   afterConsent = then
 }
+/**
+ * 发送前读文档、建连都要等；等的时候换了账户或会话，就不能再把前一个人的话发出去。
+ * settings 是 App 原地改的同一个对象，所以发送用开头拍下的那份，并在每次 POST 前核对。
+ */
+function movedOn(gen, settings) {
+  return gen !== generation || !ctx.settings || ctx.settings.token !== settings.token || ctx.settings.serverUrl !== settings.serverUrl
+}
 /** 被拒绝的那句话在输入框里：同意后把它发出去 */
 function resendInput() {
   return input.value.trim() ? send() : null
@@ -1756,7 +1763,7 @@ async function steerRunningTurn(prompt, fromInput) {
     banner.value = t('fileOperationStale')
     return { needSettings: false }
   }
-  const settings = ctx.settings
+  const settings = { ...ctx.settings }
   const projectId = ctx.projectId
   const gen = generation
   if (fromInput) input.value = ''
@@ -1772,6 +1779,7 @@ async function steerRunningTurn(prompt, fromInput) {
       read = doc ? { doc, hash: await hashContent(doc.inlineContent) } : null
     }
     const context = read ? buildActiveContext(read.doc, read.hash) : readDocumentMeta()
+    if (movedOn(gen, settings)) return { needSettings: false }
     const fields = { clientRequestId, projectId, prompt, submissionMode: 'steer' }
     let receipt
     try {
@@ -1791,10 +1799,19 @@ async function steerRunningTurn(prompt, fromInput) {
   } catch (e) {
     if (gen !== generation) return { needSettings: false }
     if (e && e.reason === CONSENT_REASON) {
-      messages.value.splice(messages.value.indexOf(bubble), 1)
-      const mine = !input.value.trim()
-      if (mine) input.value = prompt
-      askConsent(mine ? resendInput : null)
+      if (!input.value.trim()) {
+        messages.value.splice(messages.value.indexOf(bubble), 1)
+        input.value = prompt
+        askConsent(resendInput)
+      } else {
+        // 已经在写下一句：这句留在对话里，同意后从这里重发，不动草稿
+        bubble.receipt = 'failed'
+        askConsent(() => {
+          const at = messages.value.indexOf(bubble)
+          if (at >= 0) messages.value.splice(at, 1)
+          return send(prompt)
+        })
+      }
       return { needSettings: false }
     }
     bubble.receipt = 'failed'
@@ -1921,7 +1938,7 @@ export async function send(overrideText, sendOpts) {
     if (documentChangedDuringTurn) { banner.value = t('fileOperationStale'); return { needSettings: false } }
   }
 
-  const settings = ctx.settings
+  const settings = { ...ctx.settings }
   const projectId = ctx.projectId
   const gen = generation
   if (override === null) input.value = ''
@@ -1952,6 +1969,8 @@ export async function send(overrideText, sendOpts) {
       includeDocument.value ? readDocumentForSend() : Promise.resolve(null),
       preconnect()
     ])
+
+    if (movedOn(gen, settings)) return { needSettings: false }
 
     // 当前文档内容以内联形式随请求上送（activeContext.inlineContent / inlineContentHash）。
     // 不附带正文时也要上送壳（id/name/fileType，不带 inlineContent）：后端
@@ -1985,6 +2004,7 @@ export async function send(overrideText, sendOpts) {
         console.warn('[Addin] 会话已失效（chat HTTP ' + e.status + '），丢弃并重新签发后重发一次', conversationId)
         if (!(await renewConversation())) return { needSettings: false }
         await ensureConnection()
+        if (movedOn(gen, settings)) return { needSettings: false }
         // 新会话在后端没有正文缓存：重建 activeContext，让省传退回全文，
         // 否则重发的这条消息在模型眼里是一份「只有哈希、没有正文」的空上下文
         let retryContext = activeContext
@@ -2012,8 +2032,17 @@ function failSend(e, assistant, userBubble, prompt, displayText) {
   const text = sendErrorText(e)
   disableDocDedup()
   finishStreaming()
+  const refused = e && e.reason === CONSENT_REASON
   if (displayText) {
-    assistant.error = text
+    assistant.error = refused ? t('consentCardTitle') : text
+    // 问题卡已经记成作答：同意后原样再发一次，不让用户重选
+    if (refused) askConsent(() => {
+      for (const m of [assistant, userBubble]) {
+        const i = messages.value.indexOf(m)
+        if (i >= 0) messages.value.splice(i, 1)
+      }
+      return send(prompt, { displayText })
+    })
     return
   }
   const list = messages.value
@@ -2024,8 +2053,8 @@ function failSend(e, assistant, userBubble, prompt, displayText) {
   if (currentAssistant === assistant) currentAssistant = null
   const mine = !input.value.trim()
   if (mine) input.value = prompt
-  if (e && e.reason === CONSENT_REASON) {
-    askConsent(mine ? resendInput : null)
+  if (refused) {
+    askConsent(mine ? resendInput : () => send(prompt))
     return
   }
   banner.value = text

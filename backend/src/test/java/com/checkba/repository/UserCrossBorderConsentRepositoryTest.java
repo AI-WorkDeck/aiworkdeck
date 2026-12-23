@@ -82,12 +82,14 @@ class UserCrossBorderConsentRepositoryTest {
         for (long user = 100; user < 110; user++) {
             long id = user;
             CyclicBarrier start = new CyclicBarrier(4);
-            Callable<Void> click = () -> { start.await(); consent.recordForUser(id); return null; };
+            Callable<String> click = () -> { start.await(); consent.recordForUser(id); return consent.userConsentAtForDisplay(id); };
+            java.util.Set<String> seen = new java.util.HashSet<>();
             try (var pool = Executors.newFixedThreadPool(4)) {
-                for (Future<Void> f : pool.invokeAll(List.of(click, click, click, click))) f.get();
+                for (Future<String> f : pool.invokeAll(List.of(click, click, click, click))) seen.add(f.get());
             }
             String at = consent.userConsentAtForDisplay(id);
             assertNotEquals("", at);
+            assertEquals(java.util.Set.of(at), seen, "the first click's time is the one that stays");
             consent.recordForUser(id);
             assertEquals(at, consent.userConsentAtForDisplay(id));
         }

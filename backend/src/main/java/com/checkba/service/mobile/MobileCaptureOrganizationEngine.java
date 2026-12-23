@@ -150,7 +150,7 @@ public class MobileCaptureOrganizationEngine {
             } else return unchanged("skipped", original);
             Duration remaining = remaining(deadline);
             if (remaining.toMillis() < 1000) return unchanged("skipped", original);
-            var model = models.getPlatformAuxChatModel(remaining, 700, !"audio".equals(media));
+            var model = com.checkba.service.ai.ConsentExemption.call(() -> models.getPlatformAuxChatModel(remaining, 700, !"audio".equals(media)));
             var response = model.model().generate(List.of(SystemMessage.from(PROMPT + LangText.of("\n用中文提供描述与主题标签；主体名称和编号按材料原文保留。", "\nUse English descriptions and topic tags; preserve names and numbers exactly as written in the material.")), UserMessage.from(input)));
             if (response != null && response.tokenUsage() != null)
                 usage.recordPlatformUsage(null, user, model.modelId(), response.tokenUsage(), "mobile-capture-organization");
