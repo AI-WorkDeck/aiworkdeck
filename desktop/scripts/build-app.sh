@@ -92,6 +92,15 @@ if [ "$(node -p "require('./desktop/main/brand').brand.isDefault")" = false ]; t
   say "Nothing of the default brand may be left"
   node brand/tools/check-output.mjs --brand "$AWD_BRAND_DIR" "desktop/release/$brand/$unpacked"
 fi
+# What an update inside the installed app consists of, for make-update-feed.mjs
+parts=$(mktemp -d)
+cp "desktop/bundled/$platform/backend/app.jar" "$parts/app.jar"
+cp -R frontend/dist/build/h5 "$parts/h5"
+mkdir "$parts/zetaoffice"
+(cd frontend/dist/zetaoffice && find . -mindepth 1 -maxdepth 1 ! -name lowa ! -name 'cjk*' -exec cp -R {} "$parts/zetaoffice/" \;)
+COPYFILE_DISABLE=1 tar -czf "desktop/release/$brand/update-parts.tar.gz" -C "$parts" app.jar h5 zetaoffice
+rm -r "$parts"
+
 say "Done: desktop/release/$brand"
 report() { # what the built files say, not what was configured
   echo "$1"

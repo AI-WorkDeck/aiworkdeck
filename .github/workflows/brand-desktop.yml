@@ -133,4 +133,5 @@ jobs:
           path: |
             desktop/release/*/*.dmg
             desktop/release/*/*.exe
+            desktop/release/*/update-parts.tar.gz
           if-no-files-found: error
