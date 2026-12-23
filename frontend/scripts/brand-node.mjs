@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// What `#brand` is in plain Node (tests, scripts), see "imports" in package.json. A Vite build gets it from
+// brand/tools/vite-plugin-brand.mjs instead.
+import { loadBrand, resolveBrand } from '../../brand/tools/lib/brand.mjs'
+
+export const { features } = resolveBrand(loadBrand())
