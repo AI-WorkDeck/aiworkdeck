@@ -1,0 +1,15 @@
+{
+  "_note": "What check-output.mjs accepts in a build of another brand. Same format as source-allow.json. unopened: containers the script cannot look into and that are known to hold nothing of ours.",
+  "paths": [
+    { "path": "**/LICENSE*", "reason": "Attribution must stay word for word." },
+    { "path": "**/LICENSES/**", "reason": "Attribution must stay word for word." },
+    { "path": "**/THIRD-PARTY-*", "reason": "Attribution must stay word for word." },
+    { "path": "**/*.cdx.json", "reason": "Component list (SBOM)." },
+    { "path": "**/openapi/mobile-v1.yaml", "reason": "API description, not shown to users." }
+  ],
+  "values": [
+    { "path": "**/classes*.dex", "value": "^L?com\\.aiworkdeck\\.mobile(\\.(?!(cn|session|huawei)\\b)\\w+)+", "reason": "Kotlin code namespace. Users never see it." },
+    { "path": "**/{mapping.txt,*.map}", "value": "^L?com\\.aiworkdeck\\.mobile(\\.(?!(cn|session|huawei)\\b)\\w+)+", "reason": "The same namespace in ProGuard mappings." }
+  ],
+  "unopened": []
+}

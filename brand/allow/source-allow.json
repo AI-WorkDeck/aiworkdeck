@@ -1,0 +1,51 @@
+{
+  "_note": "What check-source.mjs does not count. paths: ** is any folders, * is inside one name. values: a regular expression on the word around the hit. deliberate: names that look like ours, match no forbidden value and stay the same in every brand; a test keeps that true.",
+  "paths": [
+    { "path": "brand/aiworkdeck/**", "reason": "The one place where the values of the default brand live." },
+    { "path": "brand/fixtures/**", "reason": "The test brand and the recorded snapshots of the default brand." },
+    { "path": "brand/{schema,allow,baseline,tools}/**", "reason": "The kit itself: examples in the schema, addresses that the snapshots ask for." },
+    { "path": "brand/*.md", "reason": "Documentation of the kit." },
+    { "path": "**/LICENSE*", "reason": "Licence text." },
+    { "path": "LICENSES/**", "reason": "Licence texts." },
+    { "path": "REUSE.toml", "reason": "Copyright statements." },
+    { "path": "**/UPSTREAM.md", "reason": "Origin of third-party code." },
+    { "path": "legal/**", "reason": "Copyright, licence and trademark statements of the upstream project." },
+    { "path": "docs/**", "reason": "Developer documents of our project, not part of a build." },
+    { "path": "rfcs/**", "reason": "Developer documents." },
+    { "path": "community/**", "reason": "Community programme of our project." },
+    { "path": "experiments/**", "reason": "Not part of a build." },
+    { "path": ".claude/**", "reason": "Developer documents." },
+    { "path": "*.md", "reason": "Developer documents in the root folder." },
+    { "path": "**/README*", "reason": "Developer documents." },
+    { "path": ".github/**", "reason": "Our own CI and deployment; it does not run in a fork." },
+    { "path": "deploy/**", "reason": "Our own deployment." },
+    { "path": "scripts/qa-*", "reason": "Our own nightly checks." },
+    { "path": "fastlane/{Appfile,Fastfile,*.md}", "reason": "Our own store deployment (mobile repo)." },
+    { "path": "**/tests/**", "reason": "Tests of the default brand." },
+    { "path": "**/*.test.*", "reason": "Tests of the default brand." },
+    { "path": "**/src/test/**", "reason": "Tests of the default brand." },
+    { "path": "ios/{Tests,UITests}/**", "reason": "Tests of the default brand (mobile repo)." }
+  ],
+  "values": [
+    { "path": "{android,ios,harmony,contract}/**", "value": "^com[./]aiworkdeck[./]mobile([./](?!(cn|session|huawei)\\b)\\w+)+$", "reason": "The Kotlin, Swift and ArkTS code namespace. Users never see it." },
+    { "path": "android/**", "value": "^com\\.aiworkdeck\\.mobile$", "reason": "The same namespace in package statements. The application id is in brand.json." }
+  ],
+  "unopened": [
+    { "path": "scripts/eval/fixtures/corrupt.docx", "reason": "Damaged on purpose, for a test of the assistant." }
+  ],
+  "deliberate": [
+    { "example": "com.checkba.service.ai.AgentOrchestrator", "reason": "Java package." },
+    { "example": "--awd-accent", "reason": "Colour names, a contract with plugins." },
+    { "example": "X-AWD-Session", "reason": "HTTP headers." },
+    { "example": "awd: 1", "reason": "Plugin handshake." },
+    { "example": "checkba://anchor/1", "reason": "Links inside documents." },
+    { "example": "__ai_anchor_1", "reason": "Anchors inside documents." },
+    { "example": "matter/.awd/tree.json", "reason": "Folder inside a matter." },
+    { "example": "agent@users.aiworkdeck.local", "reason": "Author domain in version records." },
+    { "example": "\"@aiworkdeck/mcp-stdio-bridge\"", "reason": "npm package name." },
+    { "example": "\"aiworkdeck-office-addin\"", "reason": "npm package name." },
+    { "example": "AWD_APP_VERSION", "reason": "Environment variables." },
+    { "example": "AIWORKDECK_DESKTOP_DEV=1", "reason": "Environment variables." },
+    { "example": "CHECKBA_UPDATE_MANIFEST_URL", "reason": "Environment variables." }
+  ]
+}

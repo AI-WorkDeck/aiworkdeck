@@ -14,8 +14,13 @@ export default async function collect(ctx) {
   for (const [key, byLocale] of Object.entries(readJson(path.join(root, 'contract/strings.json')))) {
     for (const [locale, text] of Object.entries(byLocale)) (strings[locale] ??= {})[key] = resolve(text, locale)
   }
-  const { loadContract, outputs } = await importFile(path.join(root, 'contract/tools/lib.mjs'))
-  const generated = Object.fromEntries([...outputs(loadContract(root))].map(([rel, text]) => [rel, sha(text)]))
+  const { loadContract, outputs, brandOutputs, identity: brandIdentity } = await importFile(path.join(root, 'contract/tools/lib.mjs'))
+  const contract = loadContract(root)
+  // String tables are compared as resolved texts in strings.json. Brand.* only repeats brand.json. The colour files moved
+  // from the tracked to the ignored outputs, so they are recorded by app and not by path. Header lines do not count.
+  const generated = Object.fromEntries([...outputs(contract), ...(brandOutputs ? brandOutputs(contract) : [])]
+    .filter(([rel]) => !/^(strings|brand)\./i.test(path.basename(rel)))
+    .map(([rel, text]) => [/^tokens\./i.test(path.basename(rel)) ? `${rel.split('/')[0]}/${path.basename(rel)}` : rel, sha(text.split('\n').filter((l) => !l.includes('GENERATED')).join('\n'))]))
 
   const all = (rel, re) => Array.from(read(rel).matchAll(re), (m) => m[1])
   const identity = {
@@ -32,5 +37,7 @@ export default async function collect(ctx) {
     },
     harmony: { bundleName: all('harmony/AppScope/app.json5', /"bundleName": "([^"]+)"/g) },
   }
-  return { 'strings.json': strings, 'strings-code.json': literalStrings(ctx, CODE, /^(?!.*\.test\.).*\.(swift|kt|java|ts|ets)$/), 'generated.json': generated, 'identity.json': identity }
+  // Values that already come from the brand are read from what the build gets.
+  Object.assign(identity, brandIdentity ? brandIdentity(contract) : {})
+  return { 'strings.json': strings, 'strings-code.json': literalStrings(ctx, CODE, /^(?!.*\.test\.)(?!Strings\.(swift|ets)$|strings\.ts$).*\.(swift|kt|java|ts|ets)$/), 'generated.json': generated, 'identity.json': identity }
 }

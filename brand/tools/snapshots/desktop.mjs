@@ -16,7 +16,7 @@ export default async function collect(ctx) {
     const env = { PATH: process.env.PATH, HOME: home, TMPDIR: os.tmpdir(), ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) }
     const probe = JSON.parse(execFileSync(process.execPath, [fileURLToPath(new URL('./desktop-probe.cjs', import.meta.url)), root, home], { env, maxBuffer: 64 * 1024 * 1024 }))
     const { strings, ...rest } = probe
-    const notices = flatten(resolve(readJson(path.join(root, 'desktop/main/legal-notices.json'))))
+    const notices = flatten(Object.fromEntries(Object.entries(readJson(path.join(root, 'desktop/main/legal-notices.json'))).map(([k, byLocale]) => [k, Object.fromEntries(Object.entries(byLocale).map(([l, text]) => [l, resolve(text, l)]))])))
     return {
       'strings.json': { ...strings, 'legal-notices.json': notices },
       'strings-code.json': literalStrings(ctx, ['desktop/main', 'desktop/preload'], /\.js$/),
