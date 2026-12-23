@@ -121,16 +121,17 @@ function tokenValues(loaded, locale, site) {
   const name = b.name.locales[code] || {}
   const siteId = site || b.sites.default
   const s = b.sites[siteId] || {}
-  const company = (v) => (code === 'zh-TW' && v['zh-Hant']) || (code.startsWith('zh') ? v.zh : v.en)
+  const inLanguage = (v) => (code === 'zh-TW' && v['zh-Hant']) || (code.startsWith('zh') ? v.zh : v.en)
   const origin = (s.web && s.web.origin) || ''
   const { cn, intl } = Object.fromEntries(SITE_IDS.map((id) => [id, b.sites[id] && b.sites[id].enabled ? b.sites[id] : null]))
   const host = (url) => (url || '').replace(/^https:\/\/(www\.)?/, '')
   return {
     brand: name.full || b.name.full,
     'brand.short': name.short || b.name.short,
+    'brand.tagline': inLanguage((loaded.copy.copy && loaded.copy.copy.tagline) || {}) || '',
     ...Object.fromEntries(Object.entries(name.forms || {}).map(([form, text]) => [`brand:${form}`, text])),
-    company: company(b.company.legalName),
-    'company.short': company(b.company.shortName),
+    company: inLanguage(b.company.legalName),
+    'company.short': inLanguage(b.company.shortName),
     'support.email': s.contactEmail || b.contact.supportEmail,
     'web.origin': origin,
     'web.host': origin.replace(/^https:\/\//, ''),

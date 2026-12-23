@@ -36,6 +36,7 @@ test('names, forms, company and site values reach the tokens', () => {
   assert.equal(say('[[brand]] [[brand.short]] [[company]]', 'zh-Hans'), '顶点案头 顶点 顶点测试有限公司')
   assert.equal(say('[[company]] {code} [[support.email]] [[web.host]]', 'de-DE', 'intl'), 'Acme Testing Ltd {code} help@acmedesk.test www.acmedesk.test')
   assert.equal(say('[[source.url]]', 'en-US'), '', 'acme names no source address')
+  assert.deepEqual(['zh-CN', 'zh-TW', 'tr-TR'].map((l) => say('[[brand.tagline]]', l)), ['测试品牌的案头', '测试品牌的案头', 'The desk for testing.'])
   assert.equal(say('[[brand:comp]]-Konto', 'de'), 'Acme-Desk-Konto')
   assert.equal(say('~/[[data.dir]]/logs', 'en-US'), '~/.acmedesk/logs')
   assert.equal(say('localhost:[[desktop.port]]/mcp', 'en-US'), 'localhost:5469/mcp')

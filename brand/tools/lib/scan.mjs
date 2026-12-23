@@ -327,7 +327,9 @@ export function readAllowList(file) {
   const byValue = values.map((e) => ({ path: globToRegExp(e.path || '**'), re: new RegExp(e.value, 'g'), reason: e.reason }))
   // The expression must match at the hit itself, not at a harmless name next to it.
   const covers = (re, { word, text, at = 0 }) => Array.from((word || text).matchAll(re)).some((m) => m.index <= at && at + text.length <= m.index + m[0].length)
-  const find = (list, name) => list.find((e) => e.re.test(name))?.reason ?? null
+  // An archive that is allowed is allowed with everything in it.
+  const outer = (name) => name.split('!/').map((_, i, parts) => parts.slice(0, i + 1).join('!/'))
+  const find = (list, name) => list.find((e) => outer(name).some((n) => e.re.test(n)))?.reason ?? null
   return {
     allowsPath: (name) => find(byPath[0], name),
     allowsSealed: (name) => find(byPath[0], name) ?? find(byPath[1], name),
