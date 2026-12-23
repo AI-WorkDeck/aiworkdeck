@@ -72,6 +72,8 @@ rail 短标签走 `workbench.railLabelAssistants`（按钮与 rail 同宽 56px�
 
 Windows 顶栏（dev-board#1370）由 `App.vue` 平台样式分成菜单行与项目/工具行，不重复展示中央 Logo，保留原生窗口控件的右侧安全区。全局平台样式必须显式覆盖 `.page-project-overview.compact-mode`：项目 scoped 样式会增加属性选择器权重，单靠全局加载顺序不能覆盖窄屏的高度和 padding。非 Windows 布局中央保留绝对居中的 100px 品牌标志（`left: 50%` 相对 padding-box），`.header-left` 按 `calc(50% - (var(--awd-header-pad-start) - var(--awd-header-pad-end)) / 2 - 64px)` 限制最大宽度，使长协作状态 chip 与 `.project-meta` 在 1440px 等宽度下优先收缩省略、不压中央标志；`.header-left`、`.project-info`、`.project-title-row` 不得设 `overflow: hidden`，否则会截断 `.switcher-menu` 最近项目下拉。原生拖拽验收同时检查顶栏几何不重叠及真实鼠标菜单开关。
 
+**Windows 顶栏中段必须显示（0.98.0）**：中段 `.header-center` 现在是「对话 | 工作台」开关（dev-board#1479），也是两种视图之间唯一的直接切换入口。#1162 为当时的 Logo 加的 `html.is-win .project-header .header-center { display: none; }` 让开关在所有 Windows 版本上都不可见，已删除；不得再按平台隐藏中段。开关在 Windows 第二行，不进右上 148px 原生窗控区。临时项目的两枚按钮（`.scratch-promote-btn`）可缩、省略并带 title，否则 760px 时会盖住开关。回归：`workbench-header-layout.test.mjs`（无 is-win 隐藏规则）与 `titlebar-alignment-ui.mjs`（三平台 × 中/英/阿、临时项目：开关可见、中心可点中、拖拽区、点击切换两向）。
+
 顶栏对齐（dev-board#1567）：普通与 compact 模式共用 40px 内容高度，避免窗口缩窄时相对 macOS 交通灯下移；项目名保留 block 单行省略，以控件高度减边框作为行高，箭头与状态内容显式居中。768px 以下中央模式组进入正常横向布局，不再把固定高度标题栏改成纵向堆叠。`tests/project-home/titlebar-alignment-ui.mjs` 用合成 API 在真实 H5 上检查中英、四种宽度及三种平台 CSS；平台 CSS 模拟不等于 Windows 原生验收。
 
 ## 离开工作台前必须落盘（已踩）
