@@ -1691,7 +1691,7 @@ public class ToolRegistry {
             payload.put("gatewayKind", kind.name());
             payload.put("reason", needsCredits ? "no_credits" : "gateway");
             payload.put("message", needsCredits
-                    ? LangText.of("AI 额度已用完，这次没有扣费，请充值后重试", "Your AI credit has run out; this request wasn't charged. Top up and retry")
+                    ? com.checkba.service.account.TopUp.text("creditsUsedUp", "AI 额度已用完，这次没有扣费，请充值后重试", "Your AI credit has run out; this request wasn't charged. Top up and retry")
                     : LangText.branded("请登录 [[brand]] 账户后重试", "Sign in to your [[brand]] account and retry"));
         } else if (error instanceof com.checkba.service.account.AccountException accountError) {
             if (accountError.getKind() != com.checkba.service.account.AccountException.Kind.NOT_CONNECTED

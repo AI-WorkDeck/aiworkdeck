@@ -43,6 +43,7 @@
   "panel.cost.ocrApart": "chưa gồm nhận dạng bản quét (tính phí riêng)",
   "panel.ai.signIn": "Đăng nhập để chạy. Các kết quả đã có trong bảng được giữ nguyên.",
   "panel.ai.noBalance": "Không đủ số dư để chạy. Các kết quả đã có trong bảng được giữ nguyên.",
+  "panel.ai.noBalanceNoTopUp": "Không đủ số dư để chạy. Các kết quả đã có trong bảng được giữ nguyên. Vui lòng liên hệ với đơn vị vận hành dịch vụ này.",
   "panel.ai.unavailable": "Hiện chưa dùng được AI. Các kết quả đã có trong bảng được giữ nguyên.",
   "panel.count.files": "{n} tệp",
   "panel.count.cells": "{n} ô",

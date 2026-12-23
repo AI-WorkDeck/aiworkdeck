@@ -421,7 +421,7 @@ public class AccountService {
             }
             if ("no_credits".equals(code)) {
                 throw new AccountException(AccountException.Kind.CONFLICT,
-                        LangText.of("账户 Credits 余额为空，到官网充值后即可使用平台 AI",
+                        TopUp.text("creditsUsedUp", "账户 Credits 余额为空，到官网充值后即可使用平台 AI",
                                 "Your account has no Credits balance. Top up to use the platform AI channel"), "no_credits");
             }
             if ("no_allocation".equals(code)) {
@@ -931,7 +931,7 @@ public class AccountService {
             }
             if ("insufficient_credits".equals(code)) {
                 throw new SkuPurchaseException(AccountException.Kind.CONFLICT, code,
-                        LangText.of("账户 Credits 余额不足，充值后再试",
+                        TopUp.text("creditsUsedUp", "账户 Credits 余额不足，充值后再试",
                                 "Insufficient Credits balance; top up and try again"));
             }
             if ("invalid_sku".equals(code) || "not_purchasable".equals(code)) {

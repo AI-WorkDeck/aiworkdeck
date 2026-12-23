@@ -100,6 +100,7 @@ export const ZH = {
   recharge: '充值',
   rechargeTitle: "在官网账户页充值或开通个人 Pro（浏览器打开，与插件同一账户）",
   quotaExhaustedNotice: '账户额度不足，本轮已中止。充值到账后重发这条消息即可继续。',
+  quotaExhaustedNoticeNoTopUp: "账户额度不足，本轮已中止。请联系本服务的运营方。",
   dataPolicyUnavailableNotice: '模型暂时不可用：请稍后重试，或换一个模型。',
 
   // ---- App.vue：新建项目（dev-board#196）----

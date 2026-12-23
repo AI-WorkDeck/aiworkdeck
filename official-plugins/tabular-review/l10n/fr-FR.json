@@ -43,6 +43,7 @@
   "panel.cost.ocrApart": "hors reconnaissance des numérisations (facturée séparément)",
   "panel.ai.signIn": "Connectez-vous pour lancer. Les résultats déjà présents dans le tableau sont conservés.",
   "panel.ai.noBalance": "Solde insuffisant pour lancer. Les résultats déjà présents dans le tableau sont conservés.",
+  "panel.ai.noBalanceNoTopUp": "Solde insuffisant pour lancer. Les résultats déjà présents dans le tableau sont conservés. Veuillez contacter l’exploitant de ce service.",
   "panel.ai.unavailable": "L'IA n'est pas disponible pour le moment. Les résultats déjà présents dans le tableau sont conservés.",
   "panel.count.files": "{n} fichiers",
   "panel.count.cells": "{n} cellules",

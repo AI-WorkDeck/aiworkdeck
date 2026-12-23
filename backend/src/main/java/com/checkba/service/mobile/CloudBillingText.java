@@ -16,6 +16,6 @@ public final class CloudBillingText {
  }
  public static String get(String token) {
   var values=MESSAGES.get(token);if(values==null) throw new IllegalArgumentException("Unknown cloud billing message token: "+token);
-  return LangText.of(values);
+  return com.checkba.service.account.TopUp.text(token,values);
  }
 }

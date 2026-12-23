@@ -204,7 +204,7 @@ public class PlatformGatewayClient {
         }
         return switch (code) {
             case "no_credits" -> new GatewayException(GatewayException.Kind.NO_CREDITS,
-                    fallback(serverMessage, LangText.of(
+                    fallback(com.checkba.service.account.TopUp.offered() ? serverMessage : null, com.checkba.service.account.TopUp.text("creditsUsedUp",
                             "Credits 余额不足，到官网充值后即可继续",
                             "Your Credits balance is insufficient. Top up on the website to continue")));
             case "service_disabled", "not_configured" -> new GatewayException(

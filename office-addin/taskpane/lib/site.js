@@ -12,15 +12,37 @@
  * 站点映射走白名单而不是「去掉 addin. 前缀」的通用规则：私有部署
  * （addin.yourfirm.com）推导出来的主域上并没有充值页，错链接比没链接更糟。
  */
-import { BRAND_SITES } from './brand.js'
+import { sites } from '#brand'
+import { BRAND_SITES, sells } from './brand.js'
 import { normalizeBaseUrl } from './settings.js'
 
 // 品牌的插件云后端主机名 → 同一站点的官网（有不带 www 的别名就用别名）
 const OFFICIAL_SITES = Object.fromEntries(BRAND_SITES.map((site) =>
   [new URL(site.hosts.cloudBackend).hostname, site.web.aliases?.[0] || site.web.origin]))
 
-/** 官网账户页（钱包+充值在这一页；/account 自动按 locale 跳转）。非官方后端回空串。 */
+/** 这台后端属于哪个站点；私有部署算默认站点。 */
+function siteOf(serverUrl) {
+  const base = normalizeBaseUrl(serverUrl)
+  return Object.keys(sites).find((id) => sites[id]?.hosts && URL.canParse(base) && new URL(sites[id].hosts.cloudBackend).hostname === new URL(base).hostname) || sites.default
+}
+
+/** 这台后端的站点卖不卖充值：不卖时不出充值入口，额度用完的提示改为请用户联系运营方。 */
+export function sellsTopUp(serverUrl) {
+  return sells(siteOf(serverUrl), 'topUp')
+}
+
+/** 充值按钮的悬停说明提到了套餐，站点不卖套餐时只写「充值」。 */
+export function rechargeTitleKey(serverUrl) {
+  return sells(siteOf(serverUrl), 'pro') ? 'rechargeTitle' : 'recharge'
+}
+
+/** 充值入口：官网账户页；站点不卖充值或不是官方后端时回空串，入口隐藏。 */
 export function rechargeUrl(serverUrl) {
+  return sellsTopUp(serverUrl) ? accountUrl(serverUrl) : ''
+}
+
+/** 官网账户页（/account 自动按 locale 跳转）。非官方后端回空串。 */
+function accountUrl(serverUrl) {
   const base = normalizeBaseUrl(serverUrl)
   if (!base) return ''
   try {
@@ -40,18 +62,18 @@ export function rechargeUrl(serverUrl) {
  * 一个单独的注册 URL。非官方后端回空串（私有部署的账户体系不在我们手里，入口隐藏）。
  */
 export function signUpUrl(serverUrl) {
-  return rechargeUrl(serverUrl)
+  return accountUrl(serverUrl)
 }
 
 /**
  * 官网法律文件（服务条款 / 隐私政策），同站根 `/legal/terms`、`/legal/privacy`，
- * 路径按 locale 自动跳转。白名单同 rechargeUrl；kind 不认识或非官方后端回空串。
+ * 路径按 locale 自动跳转。白名单同 accountUrl；kind 不认识或非官方后端回空串。
  *
  * @param kind 'terms' | 'privacy'
  */
 export function legalUrl(serverUrl, kind) {
   if (kind !== 'terms' && kind !== 'privacy') return ''
-  const account = rechargeUrl(serverUrl)
+  const account = accountUrl(serverUrl)
   if (!account) return ''
   return account.replace(/\/account$/, '/legal/' + kind)
 }

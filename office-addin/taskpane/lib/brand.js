@@ -1,13 +1,19 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /** 本次构建的品牌（brand/README.md）。名称、地址、公司与源码链接都从这里取，不写在代码里。 */
-import { features, id, ids, isDefault, sites, source, tokens, upstreamNotice } from '#brand'
+import { features, id, ids, isDefault, pricing, sites, source, tokens, upstreamNotice } from '#brand'
 import { resolveDeep } from '../../../brand/tools/lib/tokens.mjs'
 
 const NAMES = tokens[sites.default]
 
 /** 品牌启用的站点，默认站点在前。 */
 export const BRAND_SITES = Object.keys(tokens).map((site) => sites[site])
+
+/** 品牌在某个站点是否卖这一项（'topUp' 充值 / 'pro' 套餐）。与后端 BrandConfig.sells 同一条规则。 */
+export function sells(siteId, block) {
+  const item = pricing?.[siteId]?.[block]
+  return block === 'pro' ? item?.monthly > 0 : Object.keys(item || {}).length > 0
+}
 
 /** 品牌提供的界面语言。 */
 export const BRAND_LOCALES = features.locales

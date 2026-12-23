@@ -399,7 +399,8 @@ public final class LlmErrorClassifier {
                 || b.contains("quota exceeded") || b.contains("quota exhausted")
                 || b.contains("exceeded your current quota")
                 || b.contains("out of credits") || b.contains("credits exhausted")
-                || b.contains("balance is insufficient") || b.contains("余额不足");
+                || b.contains("balance is insufficient") || b.contains("余额不足")
+                || com.checkba.service.account.TopUp.isUsedUp(b);
     }
 
     /**

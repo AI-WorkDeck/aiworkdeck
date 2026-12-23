@@ -159,7 +159,7 @@ public final class AssignmentTexts {
         String detail = stored == null ? "" : stored.strip();
         if (code == null) code = MODEL_ERROR;
         return switch (code) {
-            case NO_BALANCE -> LangText.of("AI 额度已用完，这次没有运行。充值后在交办列表里恢复。",
+            case NO_BALANCE -> com.checkba.service.account.TopUp.text("assignmentNotRun", "AI 额度已用完，这次没有运行。充值后在交办列表里恢复。",
                     "Your AI credit has run out, so this did not run. Add credit, then resume it from the standing instructions list.");
             case NOT_SIGNED_IN -> LangText.of("需要登录账户，这次没有运行。登录后在交办列表里恢复。",
                     "You need to sign in, so this did not run. Sign in, then resume it in Standing instructions.");

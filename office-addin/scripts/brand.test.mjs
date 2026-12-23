@@ -176,3 +176,15 @@ test('another brand names itself and the original project in the legal notice, w
     fs.rmSync(copy, { recursive: true })
   }
 })
+
+test('where the brand sells no top-up, the add-in offers none and names the operator', () => {
+  const read = (brand, server) => evaluate(brand, `
+    import { rechargeTitleKey, rechargeUrl, sellsTopUp, signUpUrl } from './taskpane/lib/site.js'
+    console.log(JSON.stringify([sellsTopUp('${server}'), rechargeUrl('${server}'), !!signUpUrl('${server}'), rechargeTitleKey('${server}')]))`)
+  assert.deepEqual(read('acme', 'https://api.acmedesk.example'), [true, 'https://acmedesk.example/account', true, 'rechargeTitle'])
+  const own = JSON.parse(fs.readFileSync(path.join(brandDir('onesite'), 'brand.json'), 'utf8')).sites.cn.hosts.cloudBackend
+  assert.deepEqual(read('onesite', own), [false, '', true, 'recharge'])
+  assert.deepEqual(read('onesite', 'https://addin.yourfirm.com'), [false, '', false, 'recharge'])
+  const session = fs.readFileSync(path.join(addin, 'taskpane/lib/chatSession.js'), 'utf8')
+  assert.equal(session.match(/'quotaExhaustedNotice'/g).length, session.match(/sellsTopUp\([^)]*\) \? 'quotaExhaustedNotice' : 'quotaExhaustedNoticeNoTopUp'/g).length)
+})

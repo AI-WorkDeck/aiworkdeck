@@ -43,6 +43,7 @@
   "panel.cost.ocrApart": "不含掃描檔辨識（另行計費）",
   "panel.ai.signIn": "登入後才能執行。表中已有的結果會保留。",
   "panel.ai.noBalance": "餘額不足，無法執行。表中已有的結果會保留。",
+  "panel.ai.noBalanceNoTopUp": "餘額不足，無法執行。表中已有的結果會保留。請聯絡本服務的營運方。",
   "panel.ai.unavailable": "AI 目前無法使用。表中已有的結果會保留。",
   "panel.count.files": "{n} 份檔案",
   "panel.count.cells": "{n} 格",

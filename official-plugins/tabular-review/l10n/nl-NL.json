@@ -43,6 +43,7 @@
   "panel.cost.ocrApart": "exclusief herkenning van scans (apart gefactureerd)",
   "panel.ai.signIn": "Log in om uit te voeren. Resultaten die al in de tabel staan, blijven bewaard.",
   "panel.ai.noBalance": "Onvoldoende saldo om uit te voeren. Resultaten die al in de tabel staan, blijven bewaard.",
+  "panel.ai.noBalanceNoTopUp": "Onvoldoende saldo om uit te voeren. Resultaten die al in de tabel staan, blijven bewaard. Neem contact op met de beheerder van deze dienst.",
   "panel.ai.unavailable": "De AI is momenteel niet beschikbaar. Resultaten die al in de tabel staan, blijven bewaard.",
   "panel.count.files": "{n} bestanden",
   "panel.count.cells": "{n} cellen",

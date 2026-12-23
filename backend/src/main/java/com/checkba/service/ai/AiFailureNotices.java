@@ -144,7 +144,8 @@ public final class AiFailureNotices {
         String n = notice.strip();
         for (String key : List.of(QUOTA_EXHAUSTED, BALANCE_TOO_LOW)) {
             Map<String, String> texts = TEXTS.get(key);
-            if (texts != null && texts.values().stream().anyMatch(t -> t != null && t.strip().equals(n))) return true;
+            if (texts != null && Stream.concat(texts.values().stream(), com.checkba.service.account.TopUp.allLanguages(key).values().stream())
+                    .anyMatch(t -> t != null && t.strip().equals(n))) return true;
         }
         return false;
     }
@@ -157,10 +158,11 @@ public final class AiFailureNotices {
 
     /** 这一句在各语种下的原文。 */
     static List<String> everyForm(String key) {
-        return List.copyOf(TEXTS.get(key).values());
+        return Stream.concat(TEXTS.get(key).values().stream(),
+                com.checkba.service.account.TopUp.allLanguages(key).values().stream()).toList();
     }
 
     static String text(String key) {
-        return LangText.of(TEXTS.get(key));
+        return com.checkba.service.account.TopUp.text(key, TEXTS.get(key));
     }
 }

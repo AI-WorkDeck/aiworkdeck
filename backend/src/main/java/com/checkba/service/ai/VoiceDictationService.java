@@ -225,7 +225,7 @@ public class VoiceDictationService {
         if (response.statusCode() == 402) {
             throw new com.checkba.service.account.AccountException(
                     com.checkba.service.account.AccountException.Kind.CONFLICT,
-                    LangText.of("账户 Credits 余额不足，充值后即可继续听写",
+                    com.checkba.service.account.TopUp.text("creditsUsedUp", "账户 Credits 余额不足，充值后即可继续听写",
                             "Your Credits balance is insufficient. Top up to continue dictation"), "no_credits");
         }
         if (response.statusCode() == 429) {

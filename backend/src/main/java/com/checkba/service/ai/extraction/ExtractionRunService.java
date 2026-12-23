@@ -1760,7 +1760,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
     static boolean fatal(String msg) {
         String m = msg == null ? "" : msg.toLowerCase();
         return m.contains("insufficient") || FATAL_CODE.matcher(m).find()
-                || m.contains("余额不足") || m.contains("not connected") || m.contains("未连接");
+                || m.contains("余额不足") || com.checkba.service.account.TopUp.isUsedUp(m) || m.contains("not connected") || m.contains("未连接");
     }
 
     private boolean pluginActive(String pluginId) {
@@ -2818,6 +2818,8 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             if (balanceUsedUp()) {
                 out.put("ready", false);
                 out.put("reason", "no_balance");
+                // The panel then names the operator instead of asking for a top-up
+                if (!com.checkba.service.account.TopUp.offered()) out.put("topUp", false);
                 return out;
             }
             out.put("ready", true);
