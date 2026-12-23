@@ -583,7 +583,7 @@ cmd_try() {
   load; [ "$REHEARSAL" = 1 ] || die "只有演练模式能用；正式环境请用真手机号走一遍"
   export WWW_HOST CLOUD_HOST CASE_HOST; CA_FILE=$([ $SELF_CERT = 1 ] && echo $ETC/tls/ca.crt) python3 -I "$HERE/rehearsal-test.py"
 }
-cmd_sms_code() { load; [ "$REHEARSAL" = 1 ] || die "只有演练模式能看验证码"; grep '^SMS' $VAR/rehearsal/requests.log | tail -1 | awk '{print $2": "$NF}'; }
+cmd_sms_code() { load; [ "$REHEARSAL" = 1 ] || die "只有演练模式能看验证码"; sed -nE 's/^SMS ([0-9]+) .*"code": ?"([0-9]+)".*/\1 的验证码：\2/p' $VAR/rehearsal/requests.log | tail -1; }
 
 cmd_outgoing() {
   local s=${1:-60}; echo "监听 $s 秒，期间请正常使用系统……"

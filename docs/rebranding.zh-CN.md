@@ -300,7 +300,6 @@ AWD_BRAND_DIR=~/brand-qinghe desktop/scripts/build-app.sh 0.99.0-qinghe.1
 1. 下载两个平台的构建结果，生成要发布的文件夹。在 `aiworkdeck` 文件夹的 `my-brand` 分支上运行，运行编号在 `gh run list` 里：
 
 ```bash
-npm ci --prefix desktop
 gh run download 运行编号 -R 你的组织/aiworkdeck -D results
 AWD_BRAND_DIR=~/brand-qinghe UPDATE_SIGNING_KEY="$(cat ~/brand-qinghe-private/update.key)" \
   node desktop/scripts/make-update-feed.mjs results 0.99.0-qinghe.1 feed --first
