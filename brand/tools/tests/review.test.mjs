@@ -323,6 +323,8 @@ test('7b: a raw token in a finished page is found in every encoding and at every
   pythonZip(path.join(dir, 'c.zip'), 'deep/a.zip', path.join(dir, 'a.zip'))
   for (const f of ['Info.plist', 'a.zip', 'b.zip', 'c.zip']) assert.deepEqual(found({ [f]: fs.readFileSync(path.join(dir, f)) }), ['unreplaced token'], f)
   assert.deepEqual(found({ 'Info.plist': Buffer.from(wide).swap16() }), ['unreplaced token'], 'the other byte order')
+  const encodings = (data) => scratch((d) => { put(d, { 'Info.plist': data }); return checkOutput([d], { brand: load(ACME) }).found.map((h) => h.encoding) })
+  assert.deepEqual([encodings(page), encodings(wide), encodings(Buffer.from(wide).swap16())], [['utf8'], ['utf16le'], ['utf16be']])
 }))
 
 test('8b: a wrong shape gives a field message, not a crash', () => {
