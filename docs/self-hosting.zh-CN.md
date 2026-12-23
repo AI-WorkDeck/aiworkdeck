@@ -232,6 +232,7 @@ cd deploy/self-host
 | 官网构建一直失败，提示 `internal/font/google` | 连不上 Google Fonts，见「准备」 |
 | `check` 里某个服务失败 | `journalctl -u aiworkdeck-<名字> -n 50` 看最后的报错 |
 | 官网能打开，注册时提示发送失败 | 短信没配好。`journalctl -u aiworkdeck-website | grep sms` 能看到短信平台返回的原因 |
+| 提示「80 或 443 端口被别的程序占用」 | 停掉提示里的程序。它只占用另一个 IP 的话，在 `host.env` 的 `LISTEN_IPS` 里写这台服务器自己的 IP |
 | AI 提示不可用 | 百炼的密钥、业务空间编号不对，或 `AI_MODELS` 里的模型没有开通 |
 | 下载按钮显示「安装包尚未发布」 | 正常。发布了自己的桌面安装包后，把 `DOWNLOADS_READY` 改成 `1` 再 `install` |
 

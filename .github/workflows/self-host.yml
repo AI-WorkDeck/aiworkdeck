@@ -33,10 +33,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Free disk space
         run: sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+      # GitHub's own proxy holds port 443 of 127.0.0.2 on some runners, hence LISTEN_IPS
       - name: init
         run: |
           sudo ./awd-host.sh init
-          sudo sed -i "s/^RELEASE=.*/RELEASE=$FROM/; s/^ENABLE_APP=.*/ENABLE_APP=1/" /etc/aiworkdeck/host.env
+          sudo sed -i "s/^RELEASE=.*/RELEASE=$FROM/; s/^ENABLE_APP=.*/ENABLE_APP=1/; s/^LISTEN_IPS=.*/LISTEN_IPS=127.0.0.1/" /etc/aiworkdeck/host.env
       - name: build
         run: sudo ./awd-host.sh build
       - name: install

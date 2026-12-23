@@ -49,10 +49,19 @@ load() {
       || die "$ETC/registry.key 和品牌文件夹里的 keys/registry.pub.pem 不是一对。把建品牌时生成的 registry.key 复制到 $ETC/registry.key（权限 600）"
     openssl pkey -in $ETC/registry.key -pubout -out $ETC/registry.pub.pem 2>/dev/null
   fi
+  LISTEN_IPS=${LISTEN_IPS:-}
   SELF_CERT=0
   if [ -z "$TLS_CERT" ]; then SELF_CERT=1; CERT=$ETC/tls/test.crt; KEY=$ETC/tls/test.key; else CERT=$TLS_CERT; KEY=$TLS_KEY; fi
   APPS="cloud case"; UNITS="aiworkdeck-website aiworkdeck-cloud aiworkdeck-case"
   if [ "$ENABLE_APP" = 1 ]; then APPS="$APPS app"; UNITS="$UNITS aiworkdeck-app"; fi
+}
+ports_free() { # 别的程序占着 80 或 443 时 nginx 起不来，构建前就说清楚
+  local other; other=$(ss -Hltnp '( sport = :80 or sport = :443 )' | awk -v ips="$LISTEN_IPS" '
+    /"nginx"/ { next } { ip = $4; sub(/:[0-9]+$/, "", ip) }
+    !ips || ip ~ /^(0\.0\.0\.0|\*|\[::\])$/ || index(" 127.0.0.1 " ips " ", " " ip " ") { print $4, $6 }')
+  [ -z "$other" ] || die "80 或 443 端口被别的程序占用：
+$other
+停掉它；如果它只占用一个别的地址，就在 $ETC/host.env 的 LISTEN_IPS 里写这台服务器自己的 IP"
 }
 port_of() { case $1 in cloud) echo 9696;; case) echo 9797;; app) echo 9898;; esac; }
 user_of() { case $1 in cloud) echo aiworkdeck;; *) echo "aiworkdeck-$1";; esac; }
@@ -169,7 +178,7 @@ fetch_repo() { # 目录 地址 账号
 }
 
 cmd_build() {
-  load; ensure_test_cert
+  load; ports_free; ensure_test_cert
   say "下载源码"
   fetch_repo $SRC/aiworkdeck "$REPO_MAIN" awdbuild
   fetch_repo $SITE "$REPO_WEB" awdweb
@@ -381,7 +390,7 @@ wait_ready() {
 }
 
 cmd_install() {
-  load; ensure_test_cert
+  load; ports_free; ensure_test_cert
   [ "$(cat $VAR/built 2>/dev/null)" = "$RELEASE" ] || die "$RELEASE 还没有构建，先运行 build"
   if [ "$REHEARSAL" != 1 ] && [ -d $VAR/rehearsal ]; then
     die "这台机器上还有演练数据，里面的账号密码是公开的。先运行 start-over 清空，再 install 和 seed"
@@ -409,7 +418,9 @@ X
     printf '%s\n' 'location = /api/download { default_type text/plain; charset utf-8; return 404 "安装包尚未发布"; }' \
       'location ~ ^/[a-zA-Z-]+/videos(/|$) { return 404; }' > /etc/nginx/awd-downloads.inc
   fi
-  render() { sed -e "s/@WWW@/$WWW_HOST/g; s/@CLOUD@/$CLOUD_HOST/g; s/@CASE@/$CASE_HOST/g; s/@APP@/$APP_HOST/g; s#@CERT@#$CERT#g; s#@KEY@#$KEY#g" "$HERE/$1"; }
+  # 填了 LISTEN_IPS 时，每个地址一行 listen；127.0.0.1 总要有，脚本自己从本机检查
+  render() { awk -v ips="$LISTEN_IPS" '/^ *listen [0-9]/ && ips { n = split("127.0.0.1 " ips, a, " "); split("", seen); for (i = 1; i <= n; i++) if (!seen[a[i]]++) { l = $0; sub(/listen /, "listen " a[i] ":", l); print l }; next } { print }' "$HERE/$1" \
+    | sed -e "s/@WWW@/$WWW_HOST/g; s/@CLOUD@/$CLOUD_HOST/g; s/@CASE@/$CASE_HOST/g; s/@APP@/$APP_HOST/g; s#@CERT@#$CERT#g; s#@KEY@#$KEY#g"; }
   render nginx.conf.tmpl > /etc/nginx/conf.d/aiworkdeck.conf
   if [ "$ENABLE_APP" = 1 ]; then render nginx-app.conf.tmpl > /etc/nginx/conf.d/aiworkdeck-app.conf; else rm -f /etc/nginx/conf.d/aiworkdeck-app.conf; fi
   if [ "$REHEARSAL" = 1 ]; then render nginx-rehearsal.conf.tmpl > /etc/nginx/conf.d/aiworkdeck-rehearsal.conf; else rm -f /etc/nginx/conf.d/aiworkdeck-rehearsal.conf; fi
