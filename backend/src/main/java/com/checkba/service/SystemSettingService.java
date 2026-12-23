@@ -6,9 +6,12 @@ package com.checkba.service;
 import com.checkba.model.entity.SystemSetting;
 import com.checkba.repository.SystemSettingRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -54,29 +57,43 @@ public class SystemSettingService {
         return result;
     }
 
-    /**
-     * 设置 / 更新单个 key 的值
-     */
-    @Transactional
-    public void set(String key, String value) {
-        SystemSetting setting = systemSettingRepository.findByKey(key).orElseGet(SystemSetting::new);
-        setting.setKey(key);
-        setting.setValue(value);
-        systemSettingRepository.save(setting);
+    private TransactionTemplate transactions;
+
+    @Autowired(required = false)
+    void setTransactionManager(PlatformTransactionManager manager) {
+        this.transactions = new TransactionTemplate(manager);
     }
 
     /**
-     * 批量写入配置
+     * 设置 / 更新单个 key 的值
      */
-    @Transactional
+    public void set(String key, String value) {
+        setMany(Collections.singletonMap(key, value));
+    }
+
+    /**
+     * 批量写入配置，要么全部写入要么都不写。同一个键第一次被两个请求同时写也不会失败（FirstCreate）。
+     */
     public void setMany(Map<String, String> values) {
         if (values == null || values.isEmpty()) {
             return;
         }
+        if (transactions == null) {
+            write(values);
+            return;
+        }
+        FirstCreate.run(transactions, () -> {
+            write(values);
+            return null;
+        });
+    }
+
+    private void write(Map<String, String> values) {
         for (Map.Entry<String, String> entry : values.entrySet()) {
-            set(entry.getKey(), entry.getValue());
+            SystemSetting setting = systemSettingRepository.findByKey(entry.getKey()).orElseGet(SystemSetting::new);
+            setting.setKey(entry.getKey());
+            setting.setValue(entry.getValue());
+            systemSettingRepository.save(setting);
         }
     }
 }
-
-
