@@ -96,10 +96,25 @@ export function newBrand({ id, domain, nameZh, nameEn, companyZh, companyEn, ema
       appIcon: { desktop: 'logo/app-icon-desktop.png', mobile: 'logo/app-icon-mobile.png', androidForeground: 'logo/android-foreground.png', androidBackground: '#3B5473', office: 'logo/app-icon-office.png' },
     },
     features: {
-      buildProfile: 'standard', locales: ['zh-CN', 'en-US'], darkMode: false, trialCodes: false, donations: false, openSourceCards: false,
+      // Parts that the desktop app would download later. A server set up with awd-host.sh does not have them.
+      buildProfile: 'standard', excludeServices: ['pptx-service', 'mineru-service', 'kokoro-service'], excludePacks: ['litigation-visual'], locales: ['zh-CN', 'en-US'], darkMode: false, trialCodes: false, donations: false, openSourceCards: false,
       marketingContent: 'none', baoqingtianRechargeHint: false, baoqingtianPointsBilling: false,
     },
   }
+}
+
+/** Placeholder colours for dark mode, in the tone of the light ones, so that dark mode is one switch (features.darkMode). */
+const DARK = {
+  bg: '#17191C', surface: '#1E2125', 'surface-2': '#272B2F', 'surface-3': '#33373B', canvas: '#111316',
+  text: '#E8EAED', 'text-2': '#B9BDC2', 'text-3': '#A4A9AF', 'text-on-accent': '#FFFFFF', 'text-on-mint': '#101C2C',
+  'border-subtle': '#272B2F', border: '#393E44', 'border-strong': '#4F555C',
+  accent: '#4C719F', 'accent-hover': '#5278A8', 'accent-text': '#A3B8D0', 'accent-soft': 'rgba(120, 150, 185, 0.16)', 'accent-wash': 'rgba(120, 150, 185, 0.07)',
+  mint: '#98A4AF', bamboo: '#98A4AF', gold: '#CCCA88', 'gold-line': '#807E55', 'gold-text': '#CCCA88', 'gold-soft': 'rgba(204, 202, 136, 0.13)',
+  danger: '#BC6E38', 'danger-text': '#E29969', 'danger-soft': 'rgba(154, 92, 51, 0.16)', warning: '#B0A92A', 'warning-text': '#C6BF27', 'warning-soft': 'rgba(152, 144, 36, 0.15)',
+  info: '#6C84B0', 'info-text': '#9FAFCD', 'info-soft': 'rgba(66, 87, 127, 0.18)',
+  overlay: 'rgba(0, 0, 0, 0.6)', glass: 'rgba(30, 33, 37, 0.74)', 'glass-border': 'rgba(255, 255, 255, 0.10)',
+  'halo-1': 'rgba(255, 255, 255, 0.045)', 'halo-2': 'rgba(255, 255, 255, 0)', 'halo-page': '#1B1E21',
+  'shadow-sm': '0 1px 2px rgba(0, 0, 0, 0.4)', 'shadow-md': '0 4px 16px rgba(0, 0, 0, 0.45)', 'shadow-lg': '0 12px 32px rgba(0, 0, 0, 0.55)',
 }
 
 /** Writes the folder and the private keys. Refuses to touch anything that exists. */
@@ -111,6 +126,9 @@ export function writeBrand(dir, values) {
   for (const item of ['palette.json', 'theme.json', 'copy.json', 'logo']) fs.cpSync(path.join(model, item), path.join(dir, item), { recursive: true })
   const json = (name, value) => fs.writeFileSync(path.join(dir, name), JSON.stringify(value, null, 2) + '\n')
   json('brand.json', newBrand(values))
+  const palette = JSON.parse(fs.readFileSync(path.join(dir, 'palette.json'), 'utf8'))
+  palette.roles.dark = DARK
+  json('palette.json', palette)
   const copy = JSON.parse(fs.readFileSync(path.join(dir, 'copy.json'), 'utf8'))
   copy.name = `${values.nameEn} brand copy`
   copy.copy.edition = { zh: 'TODO 版本说明：产品名旁边的几个字，如「专业版」', en: 'TODO 版本说明的英文' }

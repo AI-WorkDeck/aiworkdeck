@@ -11,17 +11,24 @@ HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 ETC=/etc/aiworkdeck; OPT=/opt/aiworkdeck; SRC=$OPT/src; VAR=/var/lib/aiworkdeck; CASE_DATA=/data/aiworkdeck-case; LOGS=/var/log/aiworkdeck
 SITE=$OPT/website/app
 NODE_VERSION=22.23.2
-REPO_MAIN=${REPO_MAIN:-https://github.com/AI-WorkDeck/aiworkdeck.git}
+# 源码从这个仓库被克隆的地址下载：克隆的是自己的 fork，就用自己的 fork
+REPO_MAIN=${REPO_MAIN:-$(git -C "$HERE" remote get-url origin 2>/dev/null | grep '^https://' || echo https://github.com/AI-WorkDeck/aiworkdeck.git)}
 REPO_WEB=${REPO_WEB:-https://github.com/AI-WorkDeck/aiworkdeck-website.git}
 UPSTREAM_HOSTS="www.aiworkdeck.com aiworkdeck.com dl.aiworkdeck.com addin.aiworkdeck.com case.aiworkdeck.com www.workdeck.ai workdeck.ai addin.workdeck.ai case.workdeck.ai www.aiworkdeck.us aiworkdeck.us"
 
 say() { printf '\n== %s\n' "$*"; }
 die() { printf '错误：%s\n' "$*" >&2; exit 1; }
+# 这个脚本所在仓库签出的正式版标签；不在标签上就停下，说明怎么换过去
+checked_out_tag() {
+  local t; t=$(git -C "$HERE" tag --points-at HEAD 2>/dev/null | grep '^v[0-9]' | sort -V | tail -1 || true)
+  [ -n "$t" ] || die "这份代码不在正式版标签上。先运行（换成要装的版本）：git -C $(cd "$HERE/../.." && pwd) fetch --tags && git -C $(cd "$HERE/../.." && pwd) checkout v0.99.0"
+  echo "$t"
+}
 usage() {
   cat <<'X'
 用法：awd-host.sh <命令>
   init                 装系统软件、建账号、生成密钥和配置文件 /etc/aiworkdeck/host.env
-  build                下载源码并构建（按 host.env 里的 RELEASE）
+  build                下载源码并构建（版本就是这个脚本所在仓库签出的标签）
   install              安装或更新已构建的版本，启动全部服务
   seed                 给插件市场放入初始技能和官方插件（用自己的密钥签名）
   check                检查全部服务，逐项打印「通过 / 失败」
@@ -31,8 +38,9 @@ usage() {
   outgoing [秒]        监听一段时间，列出服务器连过的外部域名（默认 60 秒）
   backup               立即备份一次（每天 03:00 也会自动备份）
   restore <备份目录>   从备份恢复；现有数据改名保留
-  start-over           演练结束后清空全部账号和数据（旧数据改名保留）
-  upgrade <版本标签>   备份、构建、安装新版本
+  start-over           演练结束后清空全部账号和数据（旧数据改名保留）；正式使用后会拒绝运行
+  check-brand          换了品牌时用：检查网站、加载项、后端里有没有残留上游的名称
+  upgrade <版本标签>   换到新版本的脚本，再备份、构建、安装
   rollback             换回上一个版本的程序（数据不动）
 X
 }
@@ -40,11 +48,13 @@ X
 load() {
   [ -f $ETC/host.env ] || die "没有 $ETC/host.env，先运行 init"
   set -a; . $ETC/host.env; . $ETC/secrets.env; set +a
+  RELEASE=$(cat $VAR/built 2>/dev/null || true)
   if [ -n "$BRAND_DIR" ]; then # 域名和公钥以品牌文件夹为准，不用填两遍
     [ -f "$BRAND_DIR/brand.json" ] || die "BRAND_DIR 里没有 brand.json：$BRAND_DIR"
     local h; h=$(jq -r '.sites[.sites.default] | [.web.origin, .hosts.cloudBackend, (.hosts.caseLibrary // "")] | map(sub("^https://"; "")) | join(" ")' "$BRAND_DIR/brand.json")
     read -r WWW_HOST CLOUD_HOST CASE_HOST <<< "$h"
     [ -n "$CASE_HOST" ] || die "brand.json 里没有 hosts.caseLibrary"
+    [ "$APP_HOST" != app.example.test ] || APP_HOST=app.${WWW_HOST#www.}
     cmp -s <(openssl pkey -in $ETC/registry.key -pubout 2>/dev/null) <(openssl pkey -pubin -in "$BRAND_DIR/keys/registry.pub.pem" 2>/dev/null) \
       || die "$ETC/registry.key 和品牌文件夹里的 keys/registry.pub.pem 不是一对。把建品牌时生成的 registry.key 复制到 $ETC/registry.key（权限 600）"
     openssl pkey -in $ETC/registry.key -pubout -out $ETC/registry.pub.pem 2>/dev/null
@@ -52,6 +62,7 @@ load() {
   LISTEN_IPS=${LISTEN_IPS:-}
   SELF_CERT=0
   if [ -z "$TLS_CERT" ]; then SELF_CERT=1; CERT=$ETC/tls/test.crt; KEY=$ETC/tls/test.key; else CERT=$TLS_CERT; KEY=$TLS_KEY; fi
+  HOSTS="$WWW_HOST $CLOUD_HOST $CASE_HOST"; [ "$ENABLE_APP" = 1 ] && HOSTS="$HOSTS $APP_HOST"
   APPS="cloud case"; UNITS="aiworkdeck-website aiworkdeck-cloud aiworkdeck-case"
   if [ "$ENABLE_APP" = 1 ]; then APPS="$APPS app"; UNITS="$UNITS aiworkdeck-app"; fi
 }
@@ -63,6 +74,14 @@ ports_free() { # 别的程序占着 80 或 443 时 nginx 起不来，构建前�
 $other
 停掉它；如果它只占用一个别的地址，就在 $ETC/host.env 的 LISTEN_IPS 里写这台服务器自己的 IP"
 }
+cert_ok() { # 自己的证书：文件在、是一对、覆盖全部域名、没过期
+  [ $SELF_CERT = 0 ] || return 0
+  local h; for h in "$CERT" "$KEY"; do [ -f "$h" ] || die "找不到证书文件：$h（host.env 里的 TLS_CERT、TLS_KEY）"; done
+  openssl x509 -in "$CERT" -noout 2>/dev/null || die "$CERT 不是 PEM 格式的证书（文件应以 -----BEGIN CERTIFICATE----- 开头）"
+  cmp -s <(openssl x509 -in "$CERT" -noout -pubkey) <(openssl pkey -in "$KEY" -pubout -passin pass: 2>/dev/null) || die "$KEY 和 $CERT 不是一对，或私钥设了密码"
+  openssl x509 -in "$CERT" -noout -checkend 0 >/dev/null || die "证书已经过期：$CERT"
+  for h in $HOSTS; do openssl x509 -in "$CERT" -noout -checkhost "$h" | grep -q 'does match' || die "证书 $CERT 不包含域名 $h"; done
+}
 port_of() { case $1 in cloud) echo 9696;; case) echo 9797;; app) echo 9898;; esac; }
 user_of() { case $1 in cloud) echo aiworkdeck;; *) echo "aiworkdeck-$1";; esac; }
 pg() { (cd / && sudo -u postgres "$@"); }
@@ -73,6 +92,7 @@ jar_of() { find "$1/backend/target" -maxdepth 1 -name 'backend-*.jar' | head -1;
 # ------------------------------------------------------------------ init
 cmd_init() {
   [ "$(uname -m)" = x86_64 ] || die "只在 x86_64 上测试过"
+  checked_out_tag >/dev/null
   say "安装系统软件"
   export DEBIAN_FRONTEND=noninteractive
   # 镜像卡住时 30 秒后重新连接；新机器可能正在自动更新，最多等 10 分钟
@@ -156,7 +176,7 @@ PLUGIN_ALLOWED_ORIGINS=https://$CLOUD_HOST
 AWD_FEEDBACK_INBOX_BASE=https://$CLOUD_HOST
 AWD_FEEDBACK_INBOX_TOKEN=$FEEDBACK
 AWD_PLUGIN_SIGNING_KEY="$(cat $ETC/registry.key)"
-GW_SIGNUP_GRANT_CENTS=$SIGNUP_GRANT_CENTS
+GW_SIGNUP_GRANT_CENTS=$([ "$REHEARSAL" = 1 ] && echo 1990 || echo "$SIGNUP_GRANT_CENTS")
 WEB_AI_ENABLED=1
 X
     if [ "$REHEARSAL" = 1 ]; then
@@ -164,7 +184,7 @@ X
         DASHSCOPE_API_KEY=rehearsal BAILIAN_WORKSPACE_ID=rehearsal BAILIAN_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
     else
       printf '%s\n' "AWD_SMS_ACCESS_KEY_ID=$SMS_ACCESS_KEY_ID" "AWD_SMS_ACCESS_KEY_SECRET=$SMS_ACCESS_KEY_SECRET" "AWD_SMS_SIGN_NAME=$SMS_SIGN_NAME" \
-        "AWD_SMS_TEMPLATE_CODE=$SMS_TEMPLATE_CODE" "DASHSCOPE_API_KEY=$DASHSCOPE_API_KEY" "BAILIAN_WORKSPACE_ID=$BAILIAN_WORKSPACE_ID" "BAILIAN_BASE_URL=$BAILIAN_BASE_URL"
+        "AWD_SMS_TEMPLATE_CODE=$SMS_TEMPLATE_CODE" "DASHSCOPE_API_KEY=$DASHSCOPE_API_KEY" "BAILIAN_WORKSPACE_ID=$BAILIAN_WORKSPACE_ID" "BAILIAN_BASE_URL=${BAILIAN_BASE_URL:-}"
     fi
     echo "BAILIAN_AUTHORIZED_MODELS_FILE=$OPT/website/models.json"; echo "BAILIAN_AVAILABLE_MODELS_FILE=$OPT/website/models.json"
     cat $ETC/website-extra.env
@@ -179,13 +199,13 @@ fetch_repo() { # 目录 地址 账号
 }
 
 cmd_build() {
-  load; ports_free; ensure_test_cert
-  say "下载源码"
+  load; RELEASE=$(checked_out_tag); ports_free; cert_ok; ensure_test_cert
+  say "下载源码（$RELEASE）"
   fetch_repo $SRC/aiworkdeck "$REPO_MAIN" awdbuild
   fetch_repo $SITE "$REPO_WEB" awdweb
   local w=$SRC/build-${RELEASE//\//-} b="sudo -u awdbuild -H env PATH=$PATH JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1"
   [ -n "$BRAND_DIR" ] && b="$b AWD_BRAND_DIR=$BRAND_DIR"
-  local commit; commit=$(sudo -u awdbuild -H git -C $SRC/aiworkdeck rev-parse --verify -q "$RELEASE^{commit}" || sudo -u awdbuild -H git -C $SRC/aiworkdeck rev-parse --verify -q "origin/$RELEASE^{commit}") || die "找不到版本 $RELEASE"
+  local commit; commit=$(sudo -u awdbuild -H git -C $SRC/aiworkdeck rev-parse --verify -q "$RELEASE^{commit}") || die "$REPO_MAIN 里没有版本 $RELEASE"
   if [ -d "$w" ]; then sudo -u awdbuild -H git -C "$w" checkout -q -f --detach "$commit"; else sudo -u awdbuild -H git -C $SRC/aiworkdeck worktree add -q --detach "$w" "$commit"; fi
 
   local done_mark="$w.built" want; want="$commit $CLOUD_HOST $WWW_HOST $ENABLE_APP $BRAND_DIR"
@@ -321,6 +341,7 @@ X
 HOME=$OPT/app/home
 DB_PASSWORD=$DB_APP
 AWD_PLATFORM_KEY_SECRET=$APP_PLATFORM_KEY
+AI_MODEL_PROVIDER=awd-cloud
 SERVER_PORT=9898
 SERVER_FORWARD_HEADERS_STRATEGY=native
 SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/aiworkdeck_app
@@ -390,8 +411,8 @@ wait_ready() {
 }
 
 cmd_install() {
-  load; ports_free; ensure_test_cert
-  [ "$(cat $VAR/built 2>/dev/null)" = "$RELEASE" ] || die "$RELEASE 还没有构建，先运行 build"
+  load; ports_free; cert_ok; ensure_test_cert
+  [ -n "$RELEASE" ] || die "还没有构建，先运行 build"
   if [ "$REHEARSAL" != 1 ] && [ -d $VAR/rehearsal ]; then
     die "这台机器上还有演练数据，里面的账号密码是公开的。先运行 start-over 清空，再 install 和 seed"
   fi
@@ -525,6 +546,7 @@ cmd_check() {
   code() { $c -o /dev/null -w '%{http_code}' "$@" || true; }
   local u; for u in postgresql@16-main nginx $UNITS awd-health-check.timer aiworkdeck-backup.timer; do t "服务 $u" active "$(systemctl is-active $u || true)"; done
   local why; why=$(https_problem); [ -z "$why" ] || echo "网站打不开的原因：$why"
+  [ $SELF_CERT = 1 ] || t "证书还有 14 天以上有效期" 是 "$(openssl x509 -in "$CERT" -noout -checkend 1209600 >/dev/null && echo 是 || echo "否，到期日 $(openssl x509 -in "$CERT" -noout -enddate | cut -d= -f2)")"
   t "官网首页" 200 "$(code https://$WWW_HOST/zh)"
   t "官网数据库" 200 "$(code https://$WWW_HOST/api/registry/plugins)"
   t "网页版编辑器页面" 200 "$(code -L https://$WWW_HOST/web/)"
@@ -569,6 +591,16 @@ cmd_outgoing() {
   echo "（以上是期间查询过的域名和次数；没有列出 = 没有外连）"
 }
 
+# 有残留时最后一行是「有残留」，上面写明在哪个文件里
+cmd_check_brand() {
+  load; [ -n "$BRAND_DIR" ] || die "没有设置 BRAND_DIR，现在就是默认品牌"
+  local w=$SRC/build-${RELEASE//\//-} d bad=0 out
+  for d in $SITE/.next/server $SITE/.next/static $SITE/public $OPT/cloud/web $OPT/case/web $OPT/cloud/backend.jar $([ "$ENABLE_APP" = 1 ] && echo $OPT/app/web); do
+    if out=$(node "$w/brand/tools/check-output.mjs" --brand "$BRAND_DIR" "$d" 2>&1); then echo "通过  $d"; else echo "失败  $d"; tail -12 <<< "$out" | cut -c1-240; bad=1; fi
+  done
+  [ $bad = 0 ] && echo "没有残留" || { echo "有残留"; return 1; }
+}
+
 # ------------------------------------------------------------------ backup / restore
 cmd_backup() {
   load; umask 077; local out="$BACKUP_DIR/$(date +%Y%m%d-%H%M%S)" i; mkdir -p "$out"
@@ -583,6 +615,10 @@ cmd_backup() {
   tar -czf "$out/config.tar.gz" -C $ETC .
   cat $VAR/installed > "$out/RELEASE"; (cd "$out" && sha256sum -- * > SHA256SUMS)
   ls -1d "$BACKUP_DIR"/2* | head -n -"$BACKUP_KEEP" | xargs -r rm -rf
+  if [ -n "${BACKUP_COPY_TO:-}" ]; then
+    rsync -a -e 'ssh -o BatchMode=yes' "$out" "${BACKUP_COPY_TO%/}/" || die "本机备份已完成，但没能复制到 $BACKUP_COPY_TO"
+    echo "已复制到 $BACKUP_COPY_TO"
+  fi
   echo "备份完成：$out（$(du -sh "$out" | cut -f1)）"
 }
 
@@ -590,7 +626,7 @@ cmd_restore() {
   [ -n "${1:-}" ] && [ -f "$1/SHA256SUMS" ] || die "用法：restore <备份目录>"
   local s t i db; s=$(realpath "$1"); t=$(date +%Y%m%d-%H%M%S)
   (cd "$s" && sha256sum -c --quiet SHA256SUMS) || die "备份文件损坏"
-  [ "$(cat $VAR/built 2>/dev/null)" = "$(cat "$s/RELEASE")" ] || die "这份备份来自 $(cat "$s/RELEASE")。先在 host.env 里把 RELEASE 改成它，运行 build，再恢复"
+  [ "$(cat $VAR/built 2>/dev/null)" = "$(cat "$s/RELEASE")" ] || die "这份备份来自 $(cat "$s/RELEASE")。先签出并构建它，再恢复：git -C $HERE checkout $(cat "$s/RELEASE") && $HERE/awd-host.sh build"
   systemctl stop 'aiworkdeck-*.service' 2>/dev/null || true
   [ -d $ETC ] && cp -a $ETC $ETC.before-$t; mkdir -p $ETC; tar -xzf "$s/config.tar.gz" -C $ETC
   load
@@ -611,6 +647,7 @@ cmd_restore() {
 # 演练结束、正式上线之前用：全部账号和数据清零。旧数据只改名，不删除
 cmd_start_over() {
   load; local t i; t=$(date +%Y%m%d-%H%M%S)
+  [ -d $VAR/rehearsal ] || die "这台机器上没有演练数据，已有的都是正式数据，不能清空"
   if [ "${1:-}" != --yes ]; then
     [ -t 0 ] || die "会清空全部账号和数据。确定的话运行 start-over --yes"
     read -r -p "会清空全部账号和数据（旧数据改名保留）。确定请输入 yes：" i; [ "$i" = yes ] || die "已取消"
@@ -629,9 +666,13 @@ cmd_start_over() {
 
 # ------------------------------------------------------------------ upgrade / rollback
 cmd_upgrade() {
-  [ -n "${1:-}" ] || die "用法：upgrade <版本标签>，例如 upgrade v0.98.0"
-  load; cmd_backup; cp -a $VAR/installed $VAR/previous
-  sed -i "s|^RELEASE=.*|RELEASE=$1|" $ETC/host.env
+  [ -n "${1:-}" ] || die "用法：upgrade <版本标签>，例如 upgrade v0.99.1"
+  if [ "$(checked_out_tag 2>/dev/null || true)" != "$1" ]; then # 先换到新版本，再用新版本的脚本继续
+    git -C "$HERE" fetch -q --tags origin; git -C "$HERE" checkout -q "$1" || die "换不到 $1。看看是不是改过 $HERE 所在仓库里的文件"
+    exec "$HERE/awd-host.sh" upgrade "$1"
+  fi
+  load; cmd_backup
+  [ "$(cat $VAR/installed)" = "$1" ] || cp -a $VAR/installed $VAR/previous # 中断后重跑时，不要把新版本记成上一版
   cmd_build; cmd_install; cmd_check
 }
 cmd_rollback() {
@@ -640,7 +681,8 @@ cmd_rollback() {
   systemctl stop $UNITS
   for i in $APPS; do mv $OPT/$i/backend.jar $OPT/$i/backend.jar.bad; mv $OPT/$i/backend.jar.previous $OPT/$i/backend.jar; done
   if [ -d $SITE/.next-old ]; then rm -rf $SITE/.next-bad; mv $SITE/.next $SITE/.next-bad; mv $SITE/.next-old $SITE/.next; fi
-  sed -i "s|^RELEASE=.*|RELEASE=$prev|" $ETC/host.env; echo "$prev" > $VAR/installed; echo "$prev" > $VAR/built; rm -f $VAR/previous
+  git -C "$HERE" checkout -q "$prev" || echo "提醒：没能把 $HERE 换回 $prev，请手动 git checkout"
+  echo "$prev" > $VAR/installed; echo "$prev" > $VAR/built; rm -f $VAR/previous
   systemctl start $UNITS; wait_ready
   echo "已换回 $prev。数据没有回退；如果新版本改坏了数据，再运行 restore"
 }
@@ -650,7 +692,7 @@ mkdir -p $LOGS
 [ "${1:-}" = restore ] && [ -e "${2:-}" ] && set -- restore "$(realpath "$2")"
 cd /   # 服务账号读不到 /root；从那里启动的话 git 和 npm 会报没有权限
 case "${1:-}" in
-  init) cmd_init;; build) cmd_build;; install) cmd_install;; seed) cmd_seed;; check) cmd_check;; try) cmd_try;; admin) cmd_admin;; sms-code) cmd_sms_code;;
+  init) cmd_init;; build) cmd_build;; install) cmd_install;; seed) cmd_seed;; check) cmd_check;; check-brand) cmd_check_brand;; try) cmd_try;; admin) cmd_admin;; sms-code) cmd_sms_code;;
   outgoing) cmd_outgoing "${2:-}";; backup) cmd_backup;; restore) cmd_restore "${2:-}";; start-over) cmd_start_over "${2:-}";; upgrade) cmd_upgrade "${2:-}";; rollback) cmd_rollback;;
   *) usage; exit 2;;
 esac

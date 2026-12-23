@@ -53,3 +53,20 @@ test('nothing of the model brand is left in the texts, and the legal texts are o
   for (const doc of ['terms', 'privacy']) assert.ok(todos.some((x) => x.startsWith(`legal/cn/zh-CN/${doc}.md: TODO`)), doc)
   assert.ok(newBrand(values).company.registrationLabel.zh)
 })
+
+test('dark mode is one switch: the colours are there and readable', (t) => {
+  const { dir } = make(t)
+  const file = path.join(dir, 'brand.json')
+  const brand = JSON.parse(fs.readFileSync(file, 'utf8'))
+  brand.features.darkMode = true
+  fs.writeFileSync(file, JSON.stringify(brand))
+  assert.deepEqual(validateBrand(dir, { draft: true }).errors, [])
+  const { light, dark } = JSON.parse(fs.readFileSync(path.join(dir, 'palette.json'), 'utf8')).roles
+  assert.deepEqual(Object.keys(dark).sort(), Object.keys(light).sort())
+  const lum = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0)
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05) }
+  for (const role of ['text', 'text-2', 'text-3', 'accent-text', 'gold-text', 'danger-text', 'warning-text', 'info-text']) {
+    for (const ground of ['bg', 'surface', 'surface-2', 'surface-3']) assert.ok(ratio(dark[role], dark[ground]) >= 4.5, `${role} on ${ground}`)
+  }
+  for (const accent of ['accent', 'accent-hover']) assert.ok(ratio(dark['text-on-accent'], dark[accent]) >= 4.5, accent)
+})
