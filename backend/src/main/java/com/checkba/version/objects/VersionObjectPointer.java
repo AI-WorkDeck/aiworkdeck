@@ -8,7 +8,7 @@ import java.util.Arrays;
 
 /** NUL makes Git treat pointers as binary: hashes must never be line-merged. */
 public final class VersionObjectPointer {
-    private static final byte[] MAGIC = "\0AIWorkDeck version object v1\n".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] MAGIC = "\0AIWorkDeck version object v1\n".getBytes(StandardCharsets.US_ASCII); // brand-ok: file format of stored versions, the same in every brand
     public static final int MAX_BYTES = 160;
 
     private VersionObjectPointer() {}

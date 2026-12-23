@@ -1625,7 +1625,7 @@ public class DocumentEditTools implements AgentToolComponent {
     }
 
     @ToolMeta(displayName = "添加批注", category = "document", fileEffect = "MODIFIED")
-    @Tool("【批注】在锚点文本上添加 Word 批注，署名 AI WorkDeck，保存为 .docx 后可在 Word 中查看。\n"
+    @Tool("【批注】在锚点文本上添加 Word 批注，署名 [[brand]]，保存为 .docx 后可在 Word 中查看。\n"
             + "何时用：修订文档时，解释、说明、修改理由等不属于正文的内容必须用批注呈现，禁止写入正文。先 doc_find_text 取目标文本的 anchorId 再加批注。")
     public String doc_add_comment(
             @P("doc_find_text 返回的 anchorId（批注附着的目标文本）") String anchorId,
@@ -1658,7 +1658,7 @@ public class DocumentEditTools implements AgentToolComponent {
 
     @ToolMeta(displayName = "更新批注", category = "document", fileEffect = "MODIFIED", access = ToolMeta.Access.WRITE)
     @Tool("回复一条批注，或把它标记为已解决/重新打开。action: reply 回复（需 text），resolve 标记已解决，reopen 取消已解决。\n"
-          + "commentId 来自 doc_get_comments 返回的 id；回复以新批注呈现并附着在同一处文本，署名 AI WorkDeck。"
+          + "commentId 来自 doc_get_comments 返回的 id；回复以新批注呈现并附着在同一处文本，署名 [[brand]]。"
           + "删除批注不在此列，用 doc_delete_comment。")
     public String doc_update_comment(
             @P("批注 id（来自 doc_get_comments）") String commentId,

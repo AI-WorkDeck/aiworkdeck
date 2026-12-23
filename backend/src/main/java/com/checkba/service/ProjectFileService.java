@@ -733,15 +733,15 @@ public class ProjectFileService {
                     java.nio.file.LinkOption.NOFOLLOW_LINKS);
         } catch (java.nio.file.AccessDeniedException e) {
             throw new IllegalArgumentException(LangText.of(
-                    "无权读取源文件（请在 macOS「系统设置 → 隐私与安全性 → 完全磁盘访问权限」中开启 AI WorkDeck）: ",
-                    "Permission denied reading source file (grant Full Disk Access to AI WorkDeck in macOS System Settings): ")
+                    "无权读取源文件（请在 macOS「系统设置 → 隐私与安全性 → 完全磁盘访问权限」中开启 [[brand]]）: ",
+                    "Permission denied reading source file (grant Full Disk Access to [[brand]] in macOS System Settings): ")
                     + sourcePath);
         } catch (java.nio.file.FileSystemException e) {
             String reason = e.getReason() != null ? e.getReason() : e.getMessage();
             if (reason != null && (reason.contains("Operation not permitted") || reason.contains("Permission denied"))) {
                 throw new IllegalArgumentException(LangText.of(
-                        "无权读取源文件（请在 macOS「系统设置 → 隐私与安全性 → 完全磁盘访问权限」中开启 AI WorkDeck）: ",
-                        "Permission denied reading source file (grant Full Disk Access to AI WorkDeck in macOS System Settings): ")
+                        "无权读取源文件（请在 macOS「系统设置 → 隐私与安全性 → 完全磁盘访问权限」中开启 [[brand]]）: ",
+                        "Permission denied reading source file (grant Full Disk Access to [[brand]] in macOS System Settings): ")
                         + sourcePath);
             }
         } catch (Exception ignored) {

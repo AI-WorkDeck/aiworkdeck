@@ -85,7 +85,7 @@ public class DdProjectScopeFilter extends OncePerRequestFilter implements Ordere
 
     private static void reject(HttpServletResponse response, int status) throws IOException {
         response.setStatus(status);
-        response.setHeader(SourceCodeNoticeFilter.HEADER, SourceCodeNoticeFilter.SOURCE_URL);
+        SourceCodeNoticeFilter.addTo(response);
         response.setContentType("application/json;charset=UTF-8");
         response.getWriter().write("{\"code\":" + status + ",\"message\":\""
                 + com.checkba.service.LangText.of("无权访问该项目的资料", "You do not have permission to access materials in this project")

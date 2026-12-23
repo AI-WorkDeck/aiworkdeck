@@ -63,7 +63,6 @@ public class AuthController {
     static final int CODE_PHONE_BINDING_REQUIRED = 4006;
 
     /** 认证器 App 里显示的服务名。 */
-    private static final String TOTP_ISSUER = "AI WorkDeck";
 
     /**
      * awdk 桥接限速的用户名维度占位：与真实用户名共用一套失败锁定，
@@ -185,7 +184,7 @@ public class AuthController {
      * 补绑期已过、账号仍未绑手机号时的拒登信封（spec §5）。
      *
      * <p>调用点必须落在**签发会话/设备令牌之前**——先签发再拒等于已经给出了一个能用的凭据，
-     * 客户端存下来照样能用。文案指向 {@code hi@aiworkdeck.com}：被锁在门外的人只剩这一个出口。
+     * 客户端存下来照样能用。文案指向 客服邮箱：被锁在门外的人只剩这一个出口。
      *
      * @return 需要拒登时返回 4006 信封；返回 null 表示放行，调用方据
      *         {@link PhoneLoginGuard.PhoneGate#MUST_BIND} 决定是否让客户端弹强制补绑。
@@ -197,9 +196,9 @@ public class AuthController {
         result.put("code", CODE_PHONE_BINDING_REQUIRED);
         result.put("message", LangText.of(
                 "该账号未绑定手机号，补绑期已于 " + deadline + " 结束。"
-                        + "请发邮件到 " + PhoneLoginGuard.SUPPORT_EMAIL + " 申请人工代绑。",
+                        + "请发邮件到 " + PhoneLoginGuard.supportEmail() + " 申请人工代绑。",
                 "This account has no phone number linked, and the grace period ended on " + deadline
-                        + ". Please email " + PhoneLoginGuard.SUPPORT_EMAIL + " to have it linked manually."));
+                        + ". Please email " + PhoneLoginGuard.supportEmail() + " to have it linked manually."));
         return result;
     }
 
@@ -689,7 +688,7 @@ public class AuthController {
         Long userId = getUserIdFromSession(sessionId);
         if (userId == null) return Map.of("code", GlobalExceptionHandler.CODE_UNAUTHENTICATED, "message", LangText.of("未登录", "Not signed in"));
         try {
-            var setup = secondFactorService.startSetup(userId, TOTP_ISSUER);
+            var setup = secondFactorService.startSetup(userId, com.checkba.brand.BrandConfig.get().text("ids.totpIssuer"));
             return Map.of("code", 0, "data", Map.of(
                     "secret", setup.secret(),
                     "provisioningUri", setup.provisioningUri()));

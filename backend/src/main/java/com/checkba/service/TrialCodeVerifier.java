@@ -18,7 +18,7 @@ import java.util.Locale;
  * 码格式：`AWD-T-` + RFC4648 大写 base32（无 padding，连字符仅作分组、解析时忽略）。
  * 解码后恰为 70 字节 = payload(6B) + Ed25519 签名(64B，对 payload 签)：
  * payload = [0x01(版本), 0x01(类型 trial), iat_u32_BE(签发时间戳，秒)]
- * 公钥内置于 backend resources/license/trial-public-key.pem（与插件 registry 公钥独立密钥对）。
+ * 公钥在品牌目录 keys/ 下，由 brand.json 的 trust.trialCodeKey 指定（与插件 registry 公钥独立密钥对）。
  */
 public final class TrialCodeVerifier {
 

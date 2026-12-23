@@ -55,7 +55,7 @@ public class OfficialCloudService {
 
     public OfficialCloudService(
             @Value("${cloud.collab.base-url:}") String configuredBaseUrl,
-            @Value("${ai.account.base-url:https://www.aiworkdeck.com}") String accountBaseUrl,
+            @Value("${ai.account.base-url}") String accountBaseUrl,
             AccountService accountService,
             CloudConnectionRepository connectionRepository,
             CloudSyncService cloudSyncService) {
@@ -71,7 +71,7 @@ public class OfficialCloudService {
     @org.springframework.beans.factory.annotation.Autowired
     public OfficialCloudService(
             @Value("${cloud.collab.base-url:}") String configuredBaseUrl,
-            @Value("${ai.account.base-url:https://www.aiworkdeck.com}") String accountBaseUrl,
+            @Value("${ai.account.base-url}") String accountBaseUrl,
             AccountService accountService, CloudConnectionRepository connectionRepository,
             CloudSyncService cloudSyncService, com.checkba.service.site.SiteProfileService siteProfileService) {
         this(configuredBaseUrl, accountBaseUrl, accountService, connectionRepository, cloudSyncService);
@@ -166,8 +166,8 @@ public class OfficialCloudService {
     private static RuntimeException notConnected() {
         return com.checkba.service.account.AccountRequired.exception(
                 com.checkba.service.account.AccountRequired.REASON_TEAM, LangText.of(
-                "这台电脑还没连上 AI WorkDeck 账户，连好账户就能用官方团队案件库了",
-                "This computer is not linked to an AI WorkDeck account yet — link one to use the official Team Case Library"));
+                "这台电脑还没连上 [[brand]] 账户，连好账户就能用官方团队案件库了",
+                "This computer is not linked to an [[brand]] account yet — link one to use the official Team Case Library"));
     }
 
     /**

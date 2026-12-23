@@ -28,11 +28,8 @@ class TrialCodeVerifierTest {
 
     @BeforeAll
     static void loadKey() throws Exception {
-        try (var in = TrialCodeVerifierTest.class.getResourceAsStream("/license/trial-public-key.pem")) {
-            assertNotNull(in, "内置试用码公钥资源应存在");
-            publicKey = TrialCodeVerifier.parsePublicKeyPem(
-                    new String(in.readAllBytes(), StandardCharsets.UTF_8));
-        }
+        publicKey = TrialCodeVerifier.parsePublicKeyPem(
+                com.checkba.brand.BrandConfig.get().publicKeys("trust.trialCodeKey"));
     }
 
     @Test

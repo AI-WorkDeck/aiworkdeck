@@ -216,7 +216,7 @@ public class ProjectObjectController {
 
     @ExceptionHandler(GitAccessDeniedException.class)
     public void denied(GitAccessDeniedException error, HttpServletResponse response) throws IOException {
-        if (error.statusCode() == 401) response.setHeader("WWW-Authenticate", "Basic realm=\"AIWorkdeck Git\"");
+        if (error.statusCode() == 401) response.setHeader("WWW-Authenticate", "Basic realm=\"" + com.checkba.brand.BrandConfig.get().text("name.ascii") + " Git\"");
         response.sendError(error.statusCode());
     }
 

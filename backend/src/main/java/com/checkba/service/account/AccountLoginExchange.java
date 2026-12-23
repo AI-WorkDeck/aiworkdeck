@@ -15,7 +15,7 @@ import java.util.Map;
  *
  * <p>两个调用方形态完全不同却共用同一条契约，所以抽在这里而不是各写一份：
  * <ul>
- *   <li>{@link AccountService}——桌面端，站点可切、结果落 {@code ~/.aiworkdeck/account.json}；</li>
+ *   <li>{@link AccountService}——桌面端，站点可切、结果落 {@code ${awd.data-dir}/account.json}；</li>
  *   <li>{@link AwdkLoginService}——插件云后端，站点钉死、结果换成本服务器的 awdt_ 设备令牌。</li>
  * </ul>
  * 真正要防的是下面那张 error code 表漂成两份：它是与官网仓约定的字面量，官网加一个码
@@ -52,14 +52,14 @@ final class AccountLoginExchange {
         AccountTransport.Reply reply = transport.send("POST", baseUrl + path, null, json);
         if (reply.networkFailure()) {
             throw new AccountException(AccountException.Kind.NETWORK,
-                    LangText.of("无法连接 AI WorkDeck 服务器，请检查网络后重试",
-                            "Could not connect to the AI WorkDeck server, please check your network and retry"));
+                    LangText.of("无法连接 [[brand]] 服务器，请检查网络后重试",
+                            "Could not connect to the [[brand]] server, please check your network and retry"));
         }
         int status = reply.status();
         if (status >= 500) {
             throw new AccountException(AccountException.Kind.NETWORK,
-                    LangText.of("AI WorkDeck 服务器暂时不可用，请稍后重试",
-                            "The AI WorkDeck server is temporarily unavailable, please retry shortly"));
+                    LangText.of("[[brand]] 服务器暂时不可用，请稍后重试",
+                            "The [[brand]] server is temporarily unavailable, please retry shortly"));
         }
         Map<String, Object> parsed = parse(objectMapper, reply.body());
         if (status >= 200 && status < 300) {
@@ -96,14 +96,14 @@ final class AccountLoginExchange {
         AccountTransport.Reply reply = transport.send("GET", baseUrl + path, pollToken, null);
         if (reply.networkFailure()) {
             throw new AccountException(AccountException.Kind.NETWORK,
-                    LangText.of("无法连接 AI WorkDeck 服务器，请检查网络后重试",
-                            "Could not connect to the AI WorkDeck server, please check your network and retry"));
+                    LangText.of("无法连接 [[brand]] 服务器，请检查网络后重试",
+                            "Could not connect to the [[brand]] server, please check your network and retry"));
         }
         int status = reply.status();
         if (status >= 500) {
             throw new AccountException(AccountException.Kind.NETWORK,
-                    LangText.of("AI WorkDeck 服务器暂时不可用，请稍后重试",
-                            "The AI WorkDeck server is temporarily unavailable, please retry shortly"));
+                    LangText.of("[[brand]] 服务器暂时不可用，请稍后重试",
+                            "The [[brand]] server is temporarily unavailable, please retry shortly"));
         }
         Map<String, Object> parsed = parse(objectMapper, reply.body());
         if (status >= 200 && status < 300) {
@@ -145,8 +145,8 @@ final class AccountLoginExchange {
             case "mail_not_configured" -> LangText.of("邮件服务暂不可用，请稍后重试",
                     "Email delivery is temporarily unavailable, please retry shortly");
             case "phone_binding_required" -> LangText.of(
-                    "该账户尚未绑定手机号，且已超过绑定期限。请邮件联系 hi@aiworkdeck.com 处理",
-                    "This account has no linked mobile number and the deadline has passed. Please email hi@aiworkdeck.com");
+                    "该账户尚未绑定手机号，且已超过绑定期限。请邮件联系 [[support.main]] 处理",
+                    "This account has no linked mobile number and the deadline has passed. Please email [[support.main]]");
             case "sms_send_failed" -> LangText.of("短信未能发送，请稍后重试", "SMS delivery failed. Please retry shortly");
             case "mail_send_failed" -> LangText.of("邮件未能发送，请稍后重试", "Email delivery failed. Please retry shortly");
             case "code_send_failed" -> LangText.of("验证码未能发送，请稍后重试", "Verification code delivery failed. Please retry shortly");

@@ -102,7 +102,7 @@ class DdCloudProxyFilterTest {
             run(true, "GET", "/api/dd/projects/7", null, resp);
             verify(migration).migratePending(7L);
             assertEquals("[]", resp.getContentAsString());
-            assertEquals(SourceCodeNoticeFilter.SOURCE_URL, resp.getHeader(SourceCodeNoticeFilter.HEADER));
+            assertEquals(com.checkba.brand.BrandConfig.get().sourceUrl(), resp.getHeader(SourceCodeNoticeFilter.HEADER));
         }
     }
 

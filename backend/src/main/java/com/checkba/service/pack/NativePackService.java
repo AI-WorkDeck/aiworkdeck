@@ -226,7 +226,7 @@ public class NativePackService {
 
     public NativePackService(
             PackProperties props,
-            @Value("${ai.plugins.registry-public-key:}") String publicKeyPem,
+            @Value("${ai.packs.registry-public-key:}") String publicKeyPem,
             @Value("${telemetry.app-version:${AWD_APP_VERSION:dev}}") String appVersion) {
         this.props = props;
         this.publicKeyPem = publicKeyPem;
@@ -1967,7 +1967,7 @@ public class NativePackService {
 
     /**
      * D37：ai.packs.base-urls / revoked-url 在启动期按 site.json 解析一次。全新安装启动时还没选站（按 cn 解析），
-     * 用户在登录弹层里选了国际站之后，进程里拿的仍是大陆地址——一直到重启前，国际站用户的组件清单都先连 www.aiworkdeck.com。
+     * 用户在登录弹层里选了国际站之后，进程里拿的仍是大陆地址——一直到重启前，国际站用户的组件清单都先连 官网。
      * 这里按「当前站」现排：与当前站同域的源排前面，其余保留作兜底（与启动期注入的顺序语义一致）。
      */
     List<String> packBaseUrls() {
@@ -1997,7 +1997,7 @@ public class NativePackService {
         return configured;
     }
 
-    /** 取主机的最后两段（www.workdeck.ai → workdeck.ai），只用于把源按站点归类。 */
+    /** 取主机的最后两段（www.example.ai → example.ai），只用于把源按站点归类。 */
     private static String registrableDomain(String url) {
         try {
             String host = url == null ? null : URI.create(url.trim()).getHost();

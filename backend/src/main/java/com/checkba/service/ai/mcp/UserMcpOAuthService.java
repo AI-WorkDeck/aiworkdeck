@@ -310,7 +310,7 @@ public class UserMcpOAuthService {
                 method = text(previous, "auth_method");
             } else {
                 Request request = new Request.Builder().url(registrationEndpoint).post(RequestBody.create(json(Map.of(
-                        "client_name", "AI WorkDeck", "redirect_uris", List.of(redirect), "grant_types", List.of("authorization_code", "refresh_token"),
+                        "client_name", com.checkba.brand.BrandConfig.get().name(), "redirect_uris", List.of(redirect), "grant_types", List.of("authorization_code", "refresh_token"),
                         "response_types", List.of("code"), "token_endpoint_auth_method", "none")), MediaType.get("application/json"))).build();
                 Reply reply = exchange(op, request, true, null); requireSuccess(reply);
                 clientId = text(reply.body(), "client_id"); secret = text(reply.body(), "client_secret");
