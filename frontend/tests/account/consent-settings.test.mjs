@@ -1,0 +1,109 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// dev-board#2650：设置页的数据处理同意——勾选与撤回当场生效、文字按站点取、提示指对页面。
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, readdirSync } from 'node:fs'
+
+const read = p => readFileSync(new URL('../../src/' + p, import.meta.url), 'utf8')
+const admin = read('components/admin/AdminPane.vue')
+const method = (head, end = '\n    },') => {
+  const from = admin.indexOf(`    ${head} {`)
+  assert.ok(from > 0, head)
+  return admin.slice(from + `    ${head} `.length, admin.indexOf(end, from) + 6)
+}
+
+function pane(at, api) {
+  const toasts = []
+  const vm = { crossBorderConsentAt: at, get crossBorderConsented() { return !!this.crossBorderConsentAt }, $t: (k, p) => (p ? `${k}:${p.page}` : k) }
+  // 与 api.js 一致：写成功后广播，设置页收到广播才换状态
+  const broadcast = fn => fn && (async () => { const r = await fn(); vm._consentSeq = (vm._consentSeq || 0) + 1; vm.crossBorderConsentAt = r.consentAt; return r })
+  const toggle = new Function('acceptCrossBorderConsent', 'withdrawCrossBorderConsent', 'uni',
+    `return async function () ${method('async toggleCrossBorderConsent()')}`)(broadcast(api.accept), broadcast(api.withdraw), { showToast: o => toasts.push(o.title) })
+  return { vm, toasts, toggle: () => toggle.call(vm) }
+}
+
+test('取消勾选当场撤回，再勾当场记下，都不需要「保存配置」', async () => {
+  const calls = []
+  const p = pane('2026-12-23T08:00:00Z', {
+    accept: async () => { calls.push('POST'); return { consentAt: '2026-12-23T09:00:00Z' } },
+    withdraw: async () => { calls.push('DELETE'); return { consentAt: '' } },
+  })
+  await p.toggle()
+  assert.equal(p.vm.crossBorderConsentAt, '')
+  await p.toggle()
+  assert.equal(p.vm.crossBorderConsentAt, '2026-12-23T09:00:00Z')
+  assert.deepEqual(calls, ['DELETE', 'POST'])
+  assert.doesNotMatch(admin, /form\.ai\.crossBorderConsent/, '不再搭「保存配置」的车')
+})
+
+test('没记上就保持原样并说明；处理中重复点击只算一次', async () => {
+  const p = pane('2026-12-23T08:00:00Z', { withdraw: async () => { throw new Error('offline') } })
+  await p.toggle()
+  assert.equal(p.vm.crossBorderConsentAt, '2026-12-23T08:00:00Z')
+  assert.deepEqual(p.toasts, ['onboarding.unlock.consentFailed'])
+  let release, n = 0
+  const q = pane('', { accept: () => { n++; return new Promise(r => { release = r }) } })
+  const first = q.toggle(); await q.toggle(); release({ consentAt: 'x' }); await first
+  assert.equal(n, 1)
+})
+
+test('国内站用已发布的国内文案；没有同意时写明平台 AI 已停用', () => {
+  const box = admin.slice(admin.indexOf("admin.consentTitle'"), admin.indexOf('admin.consentPrivacyLink'))
+  for (const key of ['crossBorderNoticeBodyDomestic', 'crossBorderLabelDomestic', 'admin.consentMissing']) assert.ok(box.includes(key), key)
+  assert.ok(admin.includes("isCnSite ? 'onboarding.unlock.crossBorderNoticeTitleDomestic'"))
+})
+
+test('切换官方通道缺同意时说出页面名并打开那一页；20 个语种都带页面名', async () => {
+  const seen = []
+  const vm = { crossBorderApplies: true, crossBorderConsented: false, $t: (k, p) => (p ? `${k}:${p.page}` : k), onNavTap: n => seen.push(n.key) }
+  await new Function('uni', `return async function () ${method('async switchToOfficialChannel()')}`)({ showToast: o => seen.push(o.title) }).call(vm)
+  assert.deepEqual(seen, ['admin.switchNeedsConsent:admin.navTelemetry', 'telemetry'])
+  const dirs = readdirSync(new URL('../../src/locales/', import.meta.url)).filter(d => /^[a-z]{2}-[A-Z]{2}$/.test(d))
+  assert.equal(dirs.length, 20)
+  for (const d of dirs) {
+    const words = (await import(`../../src/locales/${d}/admin.js`)).default
+    assert.match(words.switchNeedsConsent, /\{page\}/, d)
+    assert.ok(words.consentMissing, d)
+  }
+})
+
+test('发送前就被同意闸拦下时出同意卡，不是笼统的报错；别的功能由工作台弹同意框', () => {
+  const stream = read('composables/useAgentStream.js')
+  assert.match(stream, /if \(err\.reason === 'cross_border_consent_required'\) bubble\.consentRequired = true\s+else bubble\.errorNotice = toUserMessage/)
+  assert.match(read('services/api.js'), /cross_border_consent_required' && options\.accountPrompt !== false\) \{\s+uni\.\$emit\?\.\('awd:consent-required'\)/)
+  const overview = read('pages/project-overview/project-overview.vue')
+  assert.match(overview, /uni\.\$on\('awd:consent-required', this\._onConsentRequired\)/)
+  assert.match(overview, /uni\.\$off\('awd:consent-required', this\._onConsentRequired\)/)
+})
+
+test('启动时的同意框每次启动只问一次：刚撤回同意、从设置返回工作台时不再弹', () => {
+  const overview = read('pages/project-overview/project-overview.vue')
+  assert.match(overview, /\nlet consentCheckedThisRun = false\n/)
+  assert.match(overview, /this\.showConsentPrompt : consentCheckedThisRun\) return/)
+})
+
+test('别处改了同意，设置页跟着变；读得慢的旧响应不盖掉刚做的勾选', async () => {
+  const api = read('services/api.js')
+  assert.match(api, /await request\(\{ url: '\/api\/ai\/cross-border-consent', method \}\)\s+uni\.\$emit\?\.\('awd:consent-changed'/)
+  assert.match(admin, /uni\.\$on\('awd:consent-changed', this\._onConsentChanged\)/)
+  assert.match(admin, /uni\.\$off\('awd:consent-changed', this\._onConsentChanged\)/)
+  assert.match(admin, /async onAccountChanged\(\) \{\s+this\._consentSeq = \(this\._consentSeq \|\| 0\) \+ 1.*\n\s+this\.loadConsent\(\)/)
+  for (const name of ['loadConfig', 'loadConsent']) {
+    let answer
+    const slow = () => new Promise(r => { answer = r })
+    const vm = { form: { ai: {} }, crossBorderConsentAt: 'old', $t: k => k }
+    const load = new Function('getAdminConfig', 'getCrossBorderConsent', 'uni', `return async function () ${method(`async ${name}()`)}`)(slow, slow, { showToast() {} })
+    const reply = { ai: { crossBorderConsentAt: 'old' }, consentAt: 'old' }
+    const late = load.call(vm)
+    vm._consentSeq = 1; vm.crossBorderConsentAt = ''   // 读的途中撤回了
+    answer(reply); await late
+    assert.equal(vm.crossBorderConsentAt, '', name)
+    const next = load.call(vm); answer(reply); await next
+    assert.equal(vm.crossBorderConsentAt, 'old', name + '：没有新动作时照常更新')
+  }
+})
+
+test('自备 Key 的人用听写被拦时也弹同意框', () => {
+  assert.match(read('pages/project-overview/project-overview.vue'), /blocked === true \? !data\.consentAt : data\.required/)
+})

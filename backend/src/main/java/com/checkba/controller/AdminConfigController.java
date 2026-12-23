@@ -354,7 +354,10 @@ public class AdminConfigController {
         // 跨境同意闸门要在写库之前把关：平台通道会把内容直接发往境外的模型服务商，
         // 属「向境外提供个人信息」，需单独同意（个保法第三十九条）。
         // 判定与文案在 crossBorderBlockReason，与首启向导共用同一处定义。
-        String crossBorderBlock = crossBorderBlockReason(request.getAi(), crossBorderConsent);
+        // 只拦「切换到」平台通道：通道没变时照常保存别的设置，撤回同意之后也一样——平台 AI 由运行时闸停着。
+        boolean alreadyPlatform = AiModelProperties.Provider.AWD_CLOUD.name()
+                .equalsIgnoreCase(systemSettingService.get("ai.activeProvider", ""));
+        String crossBorderBlock = alreadyPlatform ? null : crossBorderBlockReason(request.getAi(), crossBorderConsent);
         if (crossBorderBlock != null) {
             return ResponseEntity.badRequest().body(error(crossBorderBlock));
         }

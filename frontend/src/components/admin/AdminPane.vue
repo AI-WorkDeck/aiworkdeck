@@ -276,7 +276,7 @@
                   </view>
                   <view v-if="crossBorderApplies" class="account-consent-row" @tap="keyCrossBorderChecked = !keyCrossBorderChecked">
                     <view class="account-consent-mark" :class="{ checked: keyCrossBorderChecked }"></view>
-                    <text class="account-consent-text">{{ $t('onboarding.unlock.crossBorderLabel') }}</text>
+                    <text class="account-consent-text">{{ $t(isCnSite ? 'onboarding.unlock.crossBorderLabelDomestic' : 'onboarding.unlock.crossBorderLabel') }}</text>
                   </view>
                 </view>
                 <view class="account-connect-actions">
@@ -711,17 +711,18 @@
           class="config-scroll"
         >
           <!-- 隐私与数据：跨境传输同意 / 匿名使用统计开关 / 文档属性 / 本地使用统计 都收在这一页 -->
-          <SettingsSection v-if="crossBorderApplies" :title="$t('admin.consentTitle')">
+          <SettingsSection v-if="crossBorderApplies" :title="$t(isCnSite ? 'onboarding.unlock.crossBorderNoticeTitleDomestic' : 'admin.consentTitle')">
               <!-- 跨境传输的单独同意（个保法第三十九条）。官方通道会把内容送往境外，
                  所以征求同意的站点上它恒显示（站点表 cross-border-consent: false 的站点不显示）。
                  绝不预勾选——预勾选的同意是无效的。 -->
             <view class="consent-box">
-              <text class="consent-body">{{ $t('onboarding.unlock.crossBorderNoticeBody') }}</text>
+              <text class="consent-body">{{ $t(isCnSite ? 'onboarding.unlock.crossBorderNoticeBodyDomestic' : 'onboarding.unlock.crossBorderNoticeBody') }}</text>
               <view class="consent-check" @tap="toggleCrossBorderConsent">
                 <view class="consent-box-mark" :class="{ checked: crossBorderConsented }"></view>
-                <text class="consent-check-label">{{ $t('admin.consentCheckLabel') }}</text>
+                <text class="consent-check-label">{{ $t(isCnSite ? 'onboarding.unlock.crossBorderLabelDomestic' : 'admin.consentCheckLabel') }}</text>
               </view>
               <text v-if="crossBorderConsentAt" class="consent-meta">{{ $t('admin.consentAt', { time: formatConsentAt }) }}</text>
+              <text v-else class="consent-meta" role="status">{{ $t('admin.consentMissing') }}</text>
               <text class="consent-link" @tap="openPrivacyCrossBorder">{{ $t('admin.consentPrivacyLink') }}</text>
             </view>
           </SettingsSection>
@@ -1099,6 +1100,7 @@
 import { errorText } from '@/utils/errorToast.js'
 import {
   getAdminConfig, saveAdminConfig,
+  getCrossBorderConsent, acceptCrossBorderConsent, withdrawCrossBorderConsent,
   getAccountStatus, connectAccount, getAccountUsage,
   getAccountBalance, getAccountMembership, redeemAccountCode, getTeam,
   getStorageLocation, moveStorageLocation, resetStorageLocation,
@@ -1357,7 +1359,6 @@ export default {
           networkRegion: 'auto',
           // 跨境单独同意：null = 本次未动，true/false = 本次勾选/撤回。
           // 绝不初始化为 true——预勾选的同意在个保法下无效。
-          crossBorderConsent: null,
         },
       },
       // 模型目录（GET /api/ai/models）：模型清单 + 区域判定结果与依据。
@@ -1571,8 +1572,6 @@ export default {
     },
     // 已同意 = 本次刚勾选，或服务端有记录且本次没撤回
     crossBorderConsented() {
-      if (this.form.ai.crossBorderConsent === true) return true
-      if (this.form.ai.crossBorderConsent === false) return false
       return !!this.crossBorderConsentAt
     },
     formatConsentAt() {
@@ -1778,6 +1777,11 @@ export default {
     // 登录弹层 / 退出登录之后（任何地方触发的）：账户分区、钱包、资料一起刷新（登录后置，dev-board#1046）
     this._onAccountChanged = () => this.onAccountChanged()
     uni.$on(ACCOUNT_CHANGED_EVENT, this._onAccountChanged)
+    this._onConsentChanged = (at) => {
+      this._consentSeq = (this._consentSeq || 0) + 1
+      this.crossBorderConsentAt = at || ''
+    }
+    uni.$on('awd:consent-changed', this._onConsentChanged)
     if (this.isDesktop) {
       // AI 面板的「AI WorkDeck 云端」选项是否可选，取决于是否已连接账户。
       // status 是后端纯本地读盘，不打官网，可以随页面加载
@@ -1825,6 +1829,10 @@ export default {
     if (this._onAccountChanged) {
       uni.$off(ACCOUNT_CHANGED_EVENT, this._onAccountChanged)
       this._onAccountChanged = null
+    }
+    if (this._onConsentChanged) {
+      uni.$off('awd:consent-changed', this._onConsentChanged)
+      this._onConsentChanged = null
     }
     if (this._onIdentityUpdated) {
       uni.$off('awd:identity-updated', this._onIdentityUpdated)
@@ -2607,10 +2615,18 @@ export default {
       if (opt) this.form.ai[field] = opt.value
     },
     // 供应商单选：不可选项给出下一步，而不是静默不响应
-    toggleCrossBorderConsent() {
-      // 明确的三态：null 跟随服务端，true/false 是本次的显式动作。
-      // 撤回是个保法第十五条给的权利，必须和给予一样容易操作。
-      this.form.ai.crossBorderConsent = !this.crossBorderConsented
+    // 勾选与撤回都当场生效，不等「保存配置」（撤回要和给予一样容易，个保法第十五条）。没记上就保持原样并说明
+    async toggleCrossBorderConsent() {
+      if (this.consentBusy) return
+      this.consentBusy = true
+      try {
+        // 新状态由 awd:consent-changed 写回（_onConsentChanged）
+        await (this.crossBorderConsented ? withdrawCrossBorderConsent() : acceptCrossBorderConsent())
+      } catch (e) {
+        uni.showToast({ title: this.$t('onboarding.unlock.consentFailed'), icon: 'none' })
+      } finally {
+        this.consentBusy = false
+      }
     },
     openPrivacyCrossBorder() {
       // 隐私政策是**按站点**的：两站缔约主体、适用法、出境路径都不同。
@@ -2622,7 +2638,8 @@ export default {
     //（crossBorderBlockReason）仍然把关，没勾同意会回 400，这里提前说清楚省一次往返。
     async switchToOfficialChannel() {
       if (this.crossBorderApplies && !this.crossBorderConsented) {
-        uni.showToast({ title: this.$t('admin.switchNeedsConsent'), icon: 'none' })
+        uni.showToast({ title: this.$t('admin.switchNeedsConsent', { page: this.$t('admin.navTelemetry') }), icon: 'none' })
+        this.onNavTap({ key: 'telemetry' })
         return
       }
       const prev = this.form.ai.activeProvider
@@ -2969,6 +2986,8 @@ export default {
     },
     /** 任何地方登录/退出之后：账户分区、钱包、AI 通道可选性、资料一起按新状态刷新。 */
     async onAccountChanged() {
+      this._consentSeq = (this._consentSeq || 0) + 1   // 上一个账户还没读完的响应作废
+      this.loadConsent()
       await this.loadAccount()
       this.loadWallet()
       if (this.isDesktop) this.loadPlatformAiAvailability()
@@ -3121,7 +3140,16 @@ export default {
         }
       }
     },
+    // 登录、换账户后同意状态会变；读得慢时不许盖掉刚做的勾选
+    async loadConsent() {
+      const seq = this._consentSeq
+      try {
+        const res = await getCrossBorderConsent()
+        if (seq === this._consentSeq) this.crossBorderConsentAt = (res && (res.data || res).consentAt) || ''
+      } catch (e) { /* 保留上次的状态 */ }
+    },
     async loadConfig() {
+      const consentSeq = this._consentSeq
       try {
         const data = await getAdminConfig()
         if (data && data.ai) {
@@ -3131,10 +3159,9 @@ export default {
           this.form.ai.auxModel = data.ai.auxModel || ''
           this.form.ai.subagentModel = data.ai.subagentModel || ''
           this.form.ai.networkRegion = data.ai.networkRegion || 'auto'
-          this.crossBorderConsentAt = data.ai.crossBorderConsentAt || ''
+          if (consentSeq === this._consentSeq) this.crossBorderConsentAt = data.ai.crossBorderConsentAt || ''
           // 站点表 cross-border-consent: false 的站点不征求跨境同意，同意区与相关闸一并隐藏
           this.crossBorderApplies = data.ai.crossBorderConsentApplies !== false
-          this.form.ai.crossBorderConsent = null
         }
       } catch (e) {
         console.error('加载后台配置失败', e)

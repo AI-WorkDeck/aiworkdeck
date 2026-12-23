@@ -482,11 +482,11 @@ public class ChatModelFactory {
         ChatLanguageModel routed = privacyRoutedChatModel(key, baseUrl, target.modelId(), remainingTimeout(timeout, started),
                 maxOutputTokens, platform && connection.bailian(), platform);
         if (routed != null) return routed;
-        return DsmlSafeChatModel.of(OpenAiChatModel.builder().apiKey(key).baseUrl(baseUrl).modelName(target.modelId())
+        return DsmlSafeChatModel.gated(DsmlSafeChatModel.of(OpenAiChatModel.builder().apiKey(key).baseUrl(baseUrl).modelName(target.modelId())
                 .timeout(remainingTimeout(timeout, started)).maxRetries(0)
                 .customHeaders(platform ? turnHeaders(key) : java.util.Map.of())
                 .listeners(platform ? turnListeners(key) : java.util.List.of())
-                .maxTokens(maxOutputTokens).logRequests(false).logResponses(false).build());
+                .maxTokens(maxOutputTokens).logRequests(false).logResponses(false).build()), platform ? consentGate() : null);
     }
 
     /** Explicit account-billed server work must never inherit the server's BYOK/local default. */
@@ -517,7 +517,7 @@ public class ChatModelFactory {
                 .timeout(remainingTimeout(timeout, started)).maxRetries(0).maxTokens(maxOutputTokens)
                 .logRequests(false).logResponses(false).build();
         recordModelUse(AiModelProperties.Provider.AWD_CLOUD.name(), modelId, false);
-        return new PlatformChatModel(DsmlSafeChatModel.of(model), modelId);
+        return new PlatformChatModel(DsmlSafeChatModel.gated(DsmlSafeChatModel.of(model), consentGate()), modelId);
     }
 
     /** Feature key of the capture refusal above, so the capture row can keep the reason and show its notice (dev-board#2377). */
@@ -562,7 +562,7 @@ public class ChatModelFactory {
                 .timeout(remainingTimeout(timeout, started)).maxRetries(0).maxTokens(maxOutputTokens)
                 .logRequests(false).logResponses(false).build();
         recordModelUse(AiModelProperties.Provider.AWD_CLOUD.name(), modelId, false);
-        return new PlatformChatModel(DsmlSafeChatModel.of(model), modelId);
+        return new PlatformChatModel(DsmlSafeChatModel.gated(DsmlSafeChatModel.of(model), consentGate()), modelId);
     }
 
     public record PlatformChatModel(ChatLanguageModel model, String modelId) {}
@@ -761,10 +761,11 @@ public class ChatModelFactory {
         String key = platform ? connection.apiKey() : resolveOpenRouterApiKey();
         String baseUrl = platform ? platformBaseUrl(connection) : resolveOpenRouterBaseUrl();
         recordModelUse(target.channel().name(), target.modelId(), true);
-        return new OpenRouterStreamingChatModel(key, baseUrl, target.modelId(), remainingTimeout(timeout, started),
+        OpenRouterStreamingChatModel model = new OpenRouterStreamingChatModel(key, baseUrl, target.modelId(), remainingTimeout(timeout, started),
                 aiModelProperties.getOpenRouter().getMaxRequestsPerHost(), reviewModel != null ? (AllowedModels.KIMI_K3.getModelId().equals(reviewModel) ? "high" : "low") : automatic ? reasoningEffortFor(target.modelId()) : null,
                 platform && connection.bailian() ? null : forEndpoint(baseUrl, automatic ? providerRoutingFor(target.modelId(), platform)
                         : zdrRoutingFor(target.modelId(), platform)));
+        return platform ? model.withBeforeSend(consentGate()) : model;
     }
 
     /**
@@ -1136,6 +1137,12 @@ public class ChatModelFactory {
         }
     }
 
+    /** 平台通道模型每次发送前过的同意闸（撤回立即生效）；按用户桥接的租户不在此列，返回 null。 */
+    private Runnable consentGate() {
+        return crossBorderConsent != null && platformAiChannel.usesMachineKey(PlatformAiUserScope.current())
+                ? crossBorderConsent::requireForPlatformCall : null;
+    }
+
     /**
      * 平台通道密钥由官网 provision，取不到时**不能**静默回退 BYOK：
      * 那会把用户自己的 key 花掉，也会掩盖「未分配额度」这类需要用户去官网处理的状态。
@@ -1235,14 +1242,14 @@ public class ChatModelFactory {
         if (!turnHeaders.isEmpty()) {
             // Q24：轮次里的辅助调用要带本轮计费标记；缓存实例的请求头是固定的，所以这里单独建一个
             AiModelProperties.OpenRouter config = aiModelProperties.getOpenRouter();
-            return DsmlSafeChatModel.of(OpenAiChatModel.builder().apiKey(apiKey).maxRetries(0).baseUrl(baseUrl).modelName(modelId)
+            return DsmlSafeChatModel.gated(DsmlSafeChatModel.of(OpenAiChatModel.builder().apiKey(apiKey).maxRetries(0).baseUrl(baseUrl).modelName(modelId)
                     .timeout(config.getTimeout()).customHeaders(turnHeaders).listeners(turnListeners(apiKey))
-                    .logRequests(false).logResponses(false).build());
+                    .logRequests(false).logResponses(false).build()), consentGate());
         }
         return modelCache.computeIfAbsent(cacheKey, k -> {
             log.info("Creating new AWD Cloud ChatModel instance for: {}", modelId);
             AiModelProperties.OpenRouter config = aiModelProperties.getOpenRouter();
-            return DsmlSafeChatModel.of(OpenAiChatModel.builder()
+            return DsmlSafeChatModel.gated(DsmlSafeChatModel.of(OpenAiChatModel.builder()
                     .apiKey(apiKey)
                     .maxRetries(0)
                     // 国内只走可信本站网关；国际只走配置中的 OpenRouter 地址。
@@ -1254,7 +1261,7 @@ public class ChatModelFactory {
                     // logRequests 必须为 false，理由见 streamingModel 的 javadoc（请求体物化）
                     .logRequests(false)
                     .logResponses(false)
-                    .build());
+                    .build()), consentGate());
         });
     }
 
@@ -1464,6 +1471,7 @@ public class ChatModelFactory {
             AiModelProperties.OpenRouter config = aiModelProperties.getOpenRouter();
             var model = streamingModel(apiKey, baseUrl, modelId, config.getTimeout(),
                     config.getMaxRequestsPerHost(), effort, connection.bailian() ? null : forEndpoint(baseUrl, providerRoutingFor(modelId, true)));
+            if (model instanceof OpenRouterStreamingChatModel or) or.withBeforeSend(consentGate());
             return !connection.bailian() && model instanceof OpenRouterStreamingChatModel or
                     ? or.withDefaultOutputCap(INTL_PLATFORM_OUTPUT_CAP) : model;
         });
