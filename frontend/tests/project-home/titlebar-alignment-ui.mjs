@@ -14,7 +14,7 @@ try {
   const page = await browser.newPage()
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
-  let language = 'zh-CN'
+  let language = 'zh-CN', projectType = 'BLANK'
   await page.setRequestInterception(true)
   page.on('request', async req => {
     const url = new URL(req.url())
@@ -24,7 +24,7 @@ try {
     }
     const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS' }
     if (req.method() === 'OPTIONS') return req.respond({ status: 204, headers })
-    const project = { id: 42, name: language !== 'en-US' ? '15-合成诉讼项目' : '15-Synthetic Litigation Project', userId: 7, myRole: 'OWNER', projectType: 'BLANK', createdAt: '2026-10-27T12:00:00', manager: 'Synthetic Owner' }
+    const project = { id: 42, name: language !== 'en-US' ? '15-合成诉讼项目' : '15-Synthetic Litigation Project', userId: 7, myRole: 'OWNER', projectType, createdAt: '2026-10-27T12:00:00', manager: 'Synthetic Owner' }
     let body = []
     if (url.pathname === '/api/projects/42') body = project
     else if (url.pathname === '/api/projects/my') body = [project]
@@ -38,13 +38,17 @@ try {
     else if (url.pathname.includes('/telemetry/settings')) body = { enabled: false }
     return req.respond({ status: 200, headers, contentType: 'application/json', body: JSON.stringify(body) })
   })
-  for (const lang of ['zh-CN', 'en-US', 'ar-SA']) {
+  // The temporary (SCRATCH) project adds two buttons to the left section, which must not cover the switch at narrow widths.
+  for (const [lang, type] of [['zh-CN', 'BLANK'], ['en-US', 'BLANK'], ['ar-SA', 'BLANK'], ['zh-CN', 'SCRATCH']]) {
     language = lang
+    projectType = type
     await page.evaluateOnNewDocument(lang => {
       localStorage.setItem('checkba_user', JSON.stringify({ type: 'object', data: { id: 7, username: 'synthetic', role: 'USER' } }))
       localStorage.setItem('app_language', lang)
       localStorage.setItem('awd_app_language', lang)
       localStorage.setItem('awd_theme', 'light')
+      // Work log already set: skip its one-time first-run notice dialog, which covers the header.
+      localStorage.setItem('awd_work_log_recording', JSON.stringify({ type: 'boolean', data: true }))
     }, lang)
     await page.setViewport({ width: 1920, height: 900 })
     await page.goto(base + '/?titlebarLanguage=' + lang + '#/pages/project-overview/project-overview?id=42', { waitUntil: 'networkidle0', timeout: 90000 })
@@ -80,9 +84,15 @@ try {
             const element = document.querySelector(selector)
             if (element) regions[selector] = getComputedStyle(element).getPropertyValue('-webkit-app-region') || getComputedStyle(element).webkitAppRegion || ''
           }
-          return { header, items, regions }
+          // Each switch item must receive a click at its center (nothing in the header may sit on top of it).
+          const switchHits = [...document.querySelectorAll('.project-header .mode-switch-item')].map(item => {
+            const r = item.getBoundingClientRect()
+            const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+            return item.contains(hit) ? 'ok' : String(hit && hit.className)
+          })
+          return { header, items, regions, switchHits }
         })
-        const name = `${lang}-${platform}-${width}`
+        const name = `${lang}${projectType === 'SCRATCH' ? '-scratch' : ''}-${platform}-${width}`
         results.push({ name, ...geometry })
         for (const selector of ['.project-name-edit', '.project-switcher']) {
           const item = geometry.items[selector]
@@ -97,6 +107,7 @@ try {
         // The chat/workbench switch is the only direct toggle between the two views: it must show on every platform.
         const capsule = geometry.items['.mode-switch-capsule']
         if (!capsule || capsule.width < 40) failures.push(`${name}: chat/workbench switch is not visible`)
+        for (const hit of geometry.switchHits) if (hit !== 'ok') failures.push(`${name}: switch item is covered by ${hit}`)
         if (platform === 'win') {
           // Native minimize/maximize/close overlay: top-right, 148px wide (App.vue safe area), 42px tall (main.js TITLE_BAR_OVERLAY).
           for (const [selector, item] of Object.entries(geometry.items)) {
