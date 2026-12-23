@@ -3,7 +3,7 @@
 // Gives a Vite build (frontend, editor page, Office add-in) the brand of AWD_BRAND_DIR:
 //
 //   - `virtual:brand` (also `#brand`, which plain Node can resolve through package.json "imports"): resolveBrand(),
-//     one named export per field, so a bundle keeps only the fields it reads;
+//     one named export per field, so a bundle keeps only the fields it reads, plus `mark`, the logo mark as a data: URL;
 //   - the AWD-TOKENS blocks of App.vue, uni.scss, editor.html and the add-in's styles.css, plus @font-face rules;
 //   - brand tokens ([[brand]], ...) in HTML pages, in uni-app's pages.json and manifest.json, and in every
 //     src/locales/<locale>/<file>.js, so nothing is left to replace when the program runs;
@@ -17,9 +17,11 @@
 //   plugins: [brand({ assets: { 'static/logo.png': 'logo.lockup' } }), vue()]     // put it first
 
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { renderText } from '../../scripts/generate-tokens.mjs'
+import { readPng, resizePng, writePng } from './icons.mjs'
 import { DEFAULT_BRAND_DIR, KIT_DIR, LOCALES, assetPath, listTokens, loadBrand, resolveBrand, resolveDeep, resolveTokens, tokenValues } from './lib/brand.mjs'
 
 const MODULE_IDS = ['virtual:brand', '#brand']
@@ -42,6 +44,22 @@ export function signInCopy(copy, name, lang) {
     sourcesCaption: copy.sourcesCaption[lang],
     valueStatement: copy.valueStatement[lang],
   }
+}
+
+/** The mark as a small square data: URL, for panels that cannot load a file of the app. */
+export function markDataUrl(loaded, size = 128) {
+  const file = assetPath(loaded, 'logo.mark')
+  if (path.extname(file) === '.svg') return `data:image/svg+xml;base64,${fs.readFileSync(file, 'base64')}`
+  const { width, height, data } = readPng(file)
+  const side = Math.max(width, height)
+  const square = Buffer.alloc(side * side * 4)
+  const [dx, dy] = [(side - width) >> 1, (side - height) >> 1]
+  for (let y = 0; y < height; y++) data.copy(square, ((y + dy) * side + dx) * 4, y * width * 4, (y + 1) * width * 4)
+  const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'awd-mark-')), 'mark.png')
+  try {
+    fs.writeFileSync(tmp, writePng({ width: side, height: side, data: square }))
+    return `data:image/png;base64,${resizePng(tmp, Math.min(size, side)).toString('base64')}`
+  } finally { fs.rmSync(path.dirname(tmp), { recursive: true }) }
 }
 
 /** The messages of one locale file (plain data) as a build of this brand shows them. */
@@ -121,7 +139,7 @@ export default function brandPlugin({ assets = {}, env = process.env } = {}) {
       if (LOCALE_FILE.test(id)) return `export default ${JSON.stringify(offers(loaded, id) ? await brandMessages(id, loaded) : {})}`
       if (id === MODULE) {
         // An optional field the brand leaves out is exported as undefined, so a named import never breaks the build.
-        const values = { ...Object.fromEntries(FIELDS.map((k) => [k, undefined])), ...resolveBrand(loaded) }
+        const values = { ...Object.fromEntries(FIELDS.map((k) => [k, undefined])), ...resolveBrand(loaded), mark: markDataUrl(loaded) }
         return Object.entries(values).map(([k, v]) => `export const ${k} = ${JSON.stringify(v)}`).join('\n')
       }
       return id.startsWith(PICTURE) ? `export default ${JSON.stringify(base + pictures.get(id.slice(PICTURE.length)))}` : undefined
