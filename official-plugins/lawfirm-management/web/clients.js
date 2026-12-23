@@ -22,7 +22,7 @@
   const cloudOn = () => Boolean(state.cloud && state.cloud.switches && state.cloud.switches.clients);
 
   function t(key, vars) {
-    let s = TABLE[locale]?.[key] ?? TABLE['en-US']?.[key] ?? TABLE['zh-CN']?.[key] ?? key;
+    let s = (window.awd?.brandText || String)(TABLE[locale]?.[key] ?? TABLE['en-US']?.[key] ?? TABLE['zh-CN']?.[key] ?? key);
     if (vars) s = s.replace(/\{(\w+)\}/g, (m, k) => (vars[k] ?? m));
     return s;
   }

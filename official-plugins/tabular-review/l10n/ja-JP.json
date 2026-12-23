@@ -194,7 +194,7 @@
   "panel.toast.migrated": "旧バージョンの表を「レビュー表（移行）」として取り込みました。旧バージョンの保存内容は不完全な可能性があり、未確認のセルは再実行が必要です。",
   "panel.toast.rereadOk": "「{f}」を再読み込みしました",
   "panel.toast.rereadStill": "「{f}」はまだ読み込めません：{why}。",
-  "panel.err.upgrade": "お使いの AI WorkDeck のバージョンが古すぎます。表審査を使うには更新してください。",
+  "panel.err.upgrade": "お使いの [[brand]] のバージョンが古すぎます。表審査を使うには更新してください。",
   "panel.err.noProject": "先にプロジェクトを開いてください。",
   "panel.err.permission": "この操作を行う権限がありません。",
   "panel.err.quota": "保存容量または利用上限に達しました。しばらくしてからもう一度お試しください。",

@@ -194,7 +194,7 @@
   "panel.toast.migrated": "Su tabla anterior se importó como «Tabla de revisión (migrada)». Es posible que el guardado anterior esté incompleto; las celdas sin confirmar deben volver a ejecutarse.",
   "panel.toast.rereadOk": "Se volvió a leer «{f}»",
   "panel.toast.rereadStill": "«{f}» sigue sin poder leerse: {why}.",
-  "panel.err.upgrade": "Esta versión de AI WorkDeck es demasiado antigua. Actualícela para usar Tabular review.",
+  "panel.err.upgrade": "Esta versión de [[brand]] es demasiado antigua. Actualícela para usar Tabular review.",
   "panel.err.noProject": "Abra primero un proyecto.",
   "panel.err.permission": "No tiene permiso para hacer esto.",
   "panel.err.quota": "Se alcanzó un límite de almacenamiento o de uso. Inténtelo de nuevo más tarde.",

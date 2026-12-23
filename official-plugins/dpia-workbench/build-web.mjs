@@ -11,7 +11,7 @@ await build({
   absWorkingDir: root, entryPoints: ['web-src/main.jsx'], outfile: 'web/panel.js', bundle: true,
   format: 'iife', target: ['es2020'], minify: true, legalComments: 'linked',
   define: { 'process.env.NODE_ENV': '"production"' },
-  banner: { js: '/*! AI WorkDeck DPIA adapter. Includes DSH DPIA Workbench 0.3.11-beta.6 (AGPL-3.0-only), The-Data-Galaxy. See THIRD_PARTY_NOTICES.txt and upstream LICENSE/NOTICE. */' },
+  banner: { js: '/*! DPIA adapter. Includes DSH DPIA Workbench 0.3.11-beta.6 (AGPL-3.0-only), The-Data-Galaxy. See THIRD_PARTY_NOTICES.txt and upstream LICENSE/NOTICE. */' },
   plugins: [{ name: 'dpia-upstream-adapter', setup(builder) {
     builder.onResolve({ filter: /^dpia-upstream-client$/ }, () => ({ path: 'client.js', namespace: 'dpia-upstream' }));
     builder.onLoad({ filter: /.*/, namespace: 'dpia-upstream' }, () => ({ contents: adaptUpstream(upstream), loader: 'js', resolveDir: root }));
