@@ -19,8 +19,14 @@ export function checkSchema(root, schema, value, { path = '', skip = () => false
   const ok = (s, v, p) => { const n = errors.length; walk(s, v, p); return errors.splice(n).length === 0 }
 
   function walk(s, v, p) {
-    if (s === true || skip(v)) return
+    if (s === true) return
     if (s === false) { add(p, 'is not allowed'); return }
+    if (skip(v)) {
+      // An open item stands for one text; where a whole block belongs, everything behind it would break.
+      if (s.$ref) KEYWORDS.$ref(s.$ref, v, p)
+      else if (s.type && ![s.type].flat().includes('string')) add(p, `must be ${[s.type].flat().join(' or ')}; a TODO can only stand for one text`)
+      return
+    }
     for (const [key, arg] of Object.entries(s)) {
       if (NOTES.has(key) || key === 'then') continue
       const run = KEYWORDS[key]

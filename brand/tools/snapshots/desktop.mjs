@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { openContainer } from '../lib/archive.mjs'
-import { flatten, literalStrings, readJson } from './common.mjs'
+import { codeMatches, flatten, literalStrings, readJson } from './common.mjs'
 
 /** One real setting each; snapshot.mjs --self-test changes it and the comparison must notice. The first edit that fits is made. */
 export const mutations = [
@@ -19,7 +19,7 @@ export const mutations = [
 ]
 
 export default async function collect(all) {
-  const ctx = all.when(fs.existsSync(path.join(all.root, 'desktop/main/brand.js')))
+  const ctx = all.when(codeMatches(path.join(all.root, 'desktop/main/app-language.js'), /\bbrandText\(/, /require\(['"]\.\/brand['"]\)/))
   const { root, resolve } = ctx
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-snapshot-'))
   try {

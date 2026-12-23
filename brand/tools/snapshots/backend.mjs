@@ -4,7 +4,7 @@
 // into golden/backend/properties.json, because they need Spring.
 import fs from 'node:fs'
 import path from 'node:path'
-import { literalStrings, walk } from './common.mjs'
+import { codeMatches, literalStrings, walk } from './common.mjs'
 
 /** One real setting each; snapshot.mjs --self-test changes it and the comparison must notice. The first edit that fits is made. */
 export const mutations = [
@@ -15,7 +15,7 @@ export const mutations = [
 export default async function collect(all) {
   // Tokens count as replaced only when LangText, through which every text goes, replaces them.
   const langText = path.join(all.root, 'backend/src/main/java/com/checkba/service/LangText.java')
-  const ctx = all.when(fs.existsSync(langText) && fs.readFileSync(langText, 'utf8').includes('BrandConfig'))
+  const ctx = all.when(codeMatches(langText, /\bBrandConfig\.get\(\)\.resolve\(/))
   const strings = {}
   for (const dir of ['i18n', 'prompts', 'static', 'plugin-dev'].map((d) => `backend/src/main/resources/${d}`).concat('backend/skills')) {
     for (const file of walk(path.join(ctx.root, dir), /\.(json|md|html|js|css|ya?ml|ts)$/)) {

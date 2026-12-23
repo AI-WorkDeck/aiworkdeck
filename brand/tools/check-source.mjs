@@ -33,7 +33,7 @@ export function scanSource(root, scopes, { repo = detectRepo(root), files = trac
   const def = loadBrand({ dir: DEFAULT_BRAND_DIR, env: {} })
   const scanner = createScanner(def)
   const allow = readAllowList(path.join(KIT_DIR, 'allow/source-allow.json'))
-  const out = { counts: Object.fromEntries(scopes.map((s) => [s, {}])), hits: [], exempt: [], sealed: [], forms: {}, formErrors: [] }
+  const out = { counts: Object.fromEntries(scopes.map((s) => [s, {}])), hits: [], exempt: [], sealed: [], forms: {}, formErrors: [], searched: Object.fromEntries(scopes.map((s) => [s, 0])) }
   const useForm = formFinder(def, out)
   for (const file of files) {
     if (allow.allowsPath(file)) continue
@@ -45,6 +45,7 @@ export function scanSource(root, scopes, { repo = detectRepo(root), files = trac
     const scope = scopeOf(file, repo)
     if (!scopes.includes(scope)) continue
     const { found, sealed } = scanner.scanFile(file, buf)
+    out.searched[scope] += 1
     out.sealed.push(...sealed.filter((x) => !allow.allowsSealed(x.file)))
     for (const hit of found) {
       if (allow.allows(hit)) continue
@@ -123,7 +124,8 @@ function main() {
     }
     if (flags.has('--lower') && fewer.length) write(Object.fromEntries(Object.entries(baseline).map(([f, n]) => [f, Math.min(n, now[f] || 0)]).filter(([, n]) => n)))
     const total = Object.values(now).reduce((a, b) => a + b, 0)
-    console.log(`${scope}: ${total} value(s) in ${Object.keys(now).length} file(s)${fewer.length ? `; ${fewer.length} file(s) are below the baseline${flags.has('--lower') ? ', written' : ', run --lower'}` : ''}`)
+    if (!result.searched[scope]) fail(`${scope}: no file was searched`)
+    console.log(`${scope}: ${result.searched[scope]} files searched, ${total} value(s) in ${Object.keys(now).length} file(s)${fewer.length ? `; ${fewer.length} file(s) are below the baseline${flags.has('--lower') ? ', written' : ', run --lower'}` : ''}`)
   }
   for (const s of result.sealed) fail(`${s.file}: cannot be searched (${s.kind})`)
 

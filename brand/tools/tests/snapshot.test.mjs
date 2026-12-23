@@ -18,7 +18,7 @@ function changedPlugins(change, { hostReplacesTokens = true } = {}) {
   try {
     fs.cpSync(path.join(REPO, 'official-plugins'), path.join(root, 'official-plugins'), { recursive: true, filter: (p) => !/[\\/](node_modules|target|backend)$/.test(p) })
     fs.mkdirSync(path.join(root, 'backend/src/main/java'), { recursive: true })
-    fs.writeFileSync(path.join(root, 'backend/src/main/java/PluginTexts.java'), hostReplacesTokens ? '// l10n BrandConfig' : '')
+    fs.writeFileSync(path.join(root, 'backend/src/main/java/PluginTexts.java'), hostReplacesTokens ? 'class PluginTexts { String s = BrandConfig.get().resolve("l10n/en-US.json", "en-US"); }' : '')
     change((rel, from, to) => {
       const file = path.join(root, 'official-plugins', rel)
       const text = fs.readFileSync(file, 'utf8')
@@ -58,7 +58,7 @@ test('tokens in program code resolve in every language, with the right company n
   try {
     fs.mkdirSync(path.join(root, 'backend/src/main/java'), { recursive: true })
     fs.mkdirSync(path.join(root, 'backend/src/main/java/com/checkba/service'), { recursive: true })
-    fs.writeFileSync(path.join(root, 'backend/src/main/java/com/checkba/service/LangText.java'), 'class LangText { BrandConfig b; }')
+    fs.writeFileSync(path.join(root, 'backend/src/main/java/com/checkba/service/LangText.java'), 'class LangText { String of(String s) { return BrandConfig.get().resolve(s, "zh-CN"); } }')
     const texts = async (source) => { fs.writeFileSync(path.join(root, 'backend/src/main/java/A.java'), source); return Object.values((await collect(root, ['backend'])).backend['strings-code.json'])[0] }
     const before = await texts(`of("北京公富信息技术有限公司的 AI WorkDeck", "BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED", "AI WorkDeck'te", 'AI WorkDeck\\'i', "AI WorkDeck은")`)
     const after = await texts(`of("[[company]]的 [[brand]]", "[[company]]", "[[brand:loc]]", '[[brand:acc]]', "[[brand:topic]]")`)

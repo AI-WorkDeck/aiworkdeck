@@ -37,8 +37,8 @@ For the default brand, `validate.mjs` also compares `trust.registryKeys` with th
 
 ### Keep up with our releases
 
-Your fork has two branches. `master` is always the same as ours, so it can only fast-forward. `my-brand` is `master` plus
-the workflow file of your own (next section) and nothing else; we never have a file of that name, so merging cannot
+Your fork has two branches. `master` is always the same as ours, so it can only fast-forward. `my-brand` is one of our
+releases plus the workflow file of your own (next section) and nothing else; we never have a file of that name, so merging cannot
 conflict.
 
 Once:
@@ -46,7 +46,8 @@ Once:
 ```bash
 git clone https://github.com/my-org/aiworkdeck.git && cd aiworkdeck
 git remote add upstream https://github.com/AI-WorkDeck/aiworkdeck.git
-git switch -c my-brand
+git fetch upstream --tags
+git switch -c my-brand v0.98.0      # the release you want to build, not the newest commit
 # add .github/workflows/my-desktop.yml, then:
 git add .github/workflows/my-desktop.yml && git commit -m "Build workflow of my brand"
 git push -u origin my-brand
@@ -60,7 +61,7 @@ For each of our releases:
 ```bash
 git fetch upstream --tags
 git switch master && git merge --ff-only upstream/master && git push origin master
-git switch my-brand && git merge v0.98.0 && git push origin my-brand      # the release you want to build
+git switch my-brand && git merge v0.99.0 && git push origin my-brand      # the next release you want to build
 ```
 
 If `--ff-only` refuses, someone committed to `master` of the fork: move that commit to `my-brand`.
@@ -173,6 +174,8 @@ node brand/tools/snapshot.mjs --record               # write the golden files ag
 - `--compare` looks only at texts that name the brand, so other wording changes on master do not disturb it. When you
   replace names in many files, also run `--against` your base: it finds an accident in any other text.
 - A new text is reported and does not fail. A changed or missing text fails, and so does any change to a value.
+- A token that no program replaces fails, in a new text too: a user would see `[[brand]]`.
+- Every check says how much it looked at, and fails when that is nothing.
 - Texts are read through the program's own functions (`buildMessages()` of the frontend, `t()` of the add-in,
   `getDictionary()` of the website). A token that the program does not replace yet is therefore a difference.
 - `--against` reads each revision with the brand folder of that revision.

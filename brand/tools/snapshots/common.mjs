@@ -35,6 +35,13 @@ export function literals(source) {
   return Array.from(source.matchAll(re), (m) => m.slice(1).find((x) => x !== undefined)).filter(Boolean)
 }
 
+/** Does the code of a file match? Comments are left out: they prove nothing. */
+export function codeMatches(file, ...patterns) {
+  if (!fs.existsSync(file)) return false
+  const code = fs.readFileSync(file, 'utf8').replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\[\s\S])*`|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (m) => (/^\/[/*]/.test(m) ? ' ' : m))
+  return patterns.every((p) => p.test(code))
+}
+
 /** { file: { n: literal } } for every source file below dirs. */
 export function literalStrings(ctx, dirs, re) {
   const out = {}

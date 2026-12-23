@@ -101,11 +101,15 @@ test('the default brand equals the source files that still decide', () => {
 })
 
 test('the Traditional Chinese copy is what the app shows today', async () => {
+  const texts = JSON.parse(read('fixtures/golden/frontend/strings.json'))['zh-TW/onboarding']
   const file = path.resolve(esm.KIT_DIR, '../frontend/src/locales/zh-TW/onboarding.js')
-  const shown = (await import(pathToFileURL(file).href)).default.unlock.brand
+  const now = (await import(pathToFileURL(file).href)).default.unlock.brand
   const { copy } = esm.loadBrand({ env: {} }).copy
   const t = (v) => v['zh-Hant']
-  if (/\[\[/.test(shown.tagline)) return // the app reads copy.json from then on
+  assert.deepEqual([t(copy.tagline), t(copy.lead), t(copy.sourcesCaption), t(copy.valueStatement)], ['tagline', 'lead', 'sourcesCaption', 'valueStatement'].map((k) => texts[`unlock.brand.${k}`]))
+  // The other lines do not name the brand, so they are compared while the app still has them as texts.
+  const shown = now
+  if (JSON.stringify(shown).includes('[[')) return
   assert.deepEqual([t(copy.edition), t(copy.tagline), t(copy.tagline.accent), t(copy.lead), t(copy.sourcesCaption), t(copy.valueStatement)], [shown.edition, shown.tagline, shown.taglineAccent, shown.lead, shown.sourcesCaption, shown.valueStatement])
   for (const s of copy.sources) assert.equal(t(s), shown.sources[s.key], s.key)
 })

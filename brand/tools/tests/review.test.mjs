@@ -230,11 +230,13 @@ test('14: the two-branch procedure of the README takes our updates without a con
   const git = (cwd, ...args) => { const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.example', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=master', ...args], { cwd, env, encoding: 'utf8' }); assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`); return r.stdout.trim() }
   const [ours, fork, work] = ['ours', 'fork.git', 'work'].map((d) => path.join(dir, d))
   put(ours, { 'app.js': 'one\n', '.github/workflows/ci.yml': 'a\n' })
-  git(ours, 'init', '-q'); git(ours, 'add', '-A'); git(ours, 'commit', '-qm', 'one')
+  git(ours, 'init', '-q'); git(ours, 'add', '-A'); git(ours, 'commit', '-qm', 'one'); git(ours, 'tag', 'v0')
+  put(ours, { 'unreleased.js': '' }); git(ours, 'add', '-A'); git(ours, 'commit', '-qm', 'not released yet') // the fork is made from this commit
   git(dir, 'clone', '-q', '--bare', ours, fork); git(dir, 'clone', '-q', fork, work)
-  git(work, 'remote', 'add', 'upstream', ours); git(work, 'switch', '-qc', 'my-brand')
+  git(work, 'remote', 'add', 'upstream', ours); git(work, 'fetch', '-q', 'upstream', '--tags'); git(work, 'switch', '-qc', 'my-brand', 'v0')
   put(work, { '.github/workflows/my-desktop.yml': 'mine\n' })
   git(work, 'add', '.github/workflows/my-desktop.yml'); git(work, 'commit', '-qm', 'Build workflow of my brand'); git(work, 'push', '-qu', 'origin', 'my-brand')
+  assert.equal(git(work, 'diff', '--name-only', 'v0', 'my-brand'), '.github/workflows/my-desktop.yml', 'nothing unreleased in the first build')
   for (const release of ['v1', 'v2']) {
     put(ours, { 'app.js': `${release}\n`, '.github/workflows/ci.yml': `${release}\n`, [`new-${release}.js`]: '' })
     git(ours, 'add', '-A'); git(ours, 'commit', '-qm', release); git(ours, 'tag', release)
@@ -252,3 +254,118 @@ test('14: a new brand needs a square mark; ours is a named exception', () => {
   assert.match(fs.readFileSync(path.join(ACME, 'templates/email/sign-in-code.en-US.html'), 'utf8'), /<title>.+<\/title>/)
   assert.match(validated(({ write }) => write('templates/email/sign-in-code.en-US.html', '<p>{code}</p>')), /sign-in-code\.en-US\.html: has no <title>/)
 })
+
+// ---- Second round (section "Recheck" of the review)
+
+test('2b: a raw token in an assembled text fails, also in a key that is new', () => scratch((dir) => {
+  copyOf(dir, 'official-plugins/voice/manifest.json', 'official-plugins/voice/l10n')
+  put(dir, { 'backend/src/main/java/com/checkba/service/ai/PluginTexts.java': '// l10n BrandConfig.get().resolve(\nclass PluginTexts {}' })
+  const golden = path.join(dir, 'golden')
+  assert.equal(compare(dir, '--record', '--scope', 'plugins', '--golden', golden).status, 0)
+  assert.equal(compare(dir, '--compare', '--scope', 'plugins', '--golden', golden).status, 0)
+  edit(path.join(dir, 'official-plugins/voice/l10n/en-US.json'), (j) => { j['new.key'] = 'Open [[brand.tagline]]' })
+  const run = compare(dir, '--compare', '--scope', 'plugins', '--golden', golden)
+  assert.equal(run.status, 1)
+  assert.match(run.stderr, /RAW {3}plugins\/strings\.json voice\/en-US > new\.key: .*\[\[brand\.tagline\]\]/)
+  assert.notEqual(compare(dir, '--record', '--scope', 'plugins', '--golden', golden).status, 0, 'a raw token is not recorded either')
+}))
+
+test('2b: the Traditional Chinese sign-in texts are recorded', () => {
+  const texts = JSON.parse(fs.readFileSync(path.join(KIT_DIR, 'fixtures/golden/frontend/strings.json'), 'utf8'))['zh-TW/onboarding']
+  const { copy } = load(DEFAULT_BRAND_DIR).copy
+  for (const [key, line] of [['tagline', copy.tagline], ['lead', copy.lead], ['sourcesCaption', copy.sourcesCaption], ['valueStatement', copy.valueStatement]]) assert.equal(texts[`unlock.brand.${key}`], line['zh-Hant'])
+})
+
+test('2b: a text that only one website has is a difference, whichever site it is', async () => {
+  const { textsOfSites } = await import('../snapshots/website.mjs')
+  const { strings, differs } = textsOfSites({ cn: { en: { a: 'x', b: 'same' } }, intl: { en: { b: 'same', c: 'z' } } })
+  assert.deepEqual(strings, { en: { a: 'x', b: 'same' } })
+  assert.deepEqual(differs, { en: { a: null, c: 'z' } })
+})
+
+test('2b: a comment does not prove that a program replaces tokens', () => scratch(async (dir) => {
+  put(dir, {
+    'official-plugins/x/manifest.json': '{"name":"[[brand]]"}', 'backend/src/main/java/com/checkba/service/PluginL10n.java': '// "l10n" BrandConfig.get().resolve(\nclass PluginL10n {}',
+    'backend/src/main/java/com/checkba/service/LangText.java': '/* BrandConfig.get().resolve(x) */ class LangText {}', 'backend/src/main/java/com/checkba/A.java': 'class A { String s = "[[brand]]"; }',
+  })
+  const now = await collect(dir, ['plugins', 'backend'])
+  assert.equal(now.plugins['manifests.json'].x.name, '[[brand]]')
+  assert.match(JSON.stringify(now.backend['strings-code.json']), /\[\[brand\]\]/)
+}))
+
+test('6b: a host is compared without its final dot and in lower case; extra domains and their contacts too', () => {
+  const site = (fn) => validated(({ json }) => json('brand', (b) => fn(b.sites.cn)))
+  for (const origin of ['https://www.aiworkdeck.com.', 'https://WWW.AIWorkDeck.com', 'https://www.aiworkdeck.com:443']) assert.match(site((s) => { s.web.origin = origin }), /sites\.cn\.web\.origin/, origin)
+  assert.match(site((s) => { s.hosts.registry = 'https://WWW.AIWorkDeck.com./api' }), /hosts\.registry: .* default brand/)
+  assert.match(site((s) => { s.web.altHosts = [{ origin: 'https://more.acmedesk.example', contactEmail: 'legal@AIWorkDeck.us.' }] }), /altHosts\.0\.contactEmail: .* default brand/)
+  const brand = structuredClone(load(ACME))
+  brand.brand.sites.cn.web.origin = 'https://www.aiworkdeck.com.'
+  assert.deepEqual(found({ 'a.html': 'https://www.aiworkdeck.com./' }, brand), ['sites.cn.web.origin'], 'only source and links may name an address of ours')
+})
+
+test('7b, 9b: texts are checked where brand.json says they are', () => {
+  const moved = (from, to, set, write, text) => validated(({ dir, json, write: w }) => { fs.renameSync(path.join(dir, from), path.join(dir, to)); json('brand', set); w(write, text) })
+  assert.match(moved('legal/intl', 'policies', (b) => { b.sites.intl.legal.textsDir = 'policies' }, 'policies/en-US/terms.md', 'Write to [[support.mail]]'), /policies\/en-US\/terms\.md: unknown token/)
+  assert.match(moved('legal/intl', 'policies', (b) => { b.sites.intl.legal.textsDir = './policies/' }, 'policies/en-US/terms.md', 'In [[brand:loc]]'), /policies\/en-US\/terms\.md: \[\[brand:loc\]\]/)
+  const mail = moved('templates/email', 'messages', (b) => { b.messaging.mail.templatesDir = 'messages' }, 'messages/sign-in-code.en-US.html', '<p>[[source.url]]</p>')
+  assert.match(mail, /messages\/sign-in-code\.en-US\.html: has no <title>/)
+  assert.match(mail, /messages\/sign-in-code\.en-US\.html: \[\[source\.url\]\] is empty/)
+  assert.match(moved('store', 'listings', (b) => { b.store.dir = 'listings' }, 'listings/appstore/en-US/name.txt', ''), /listings\/appstore\/en-US\/name\.txt: is empty/)
+  assert.match(validated(({ json }) => json('brand', (b) => { b.sites.intl.legal.textsDir = '../elsewhere' })), /textsDir: .*outside the brand folder/)
+})
+
+test('7b: a raw token in a finished page is found in every encoding and at every archive level', () => scratch((dir) => {
+  const page = '<h1>[[brand]]</h1>'
+  const wide = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(page, 'utf16le')])
+  put(dir, { 'index.html': page, 'Info.plist': wide })
+  pythonZip(path.join(dir, 'a.zip'), 'site/index.html', path.join(dir, 'index.html'))
+  pythonZip(path.join(dir, 'b.zip'), 'App/Info.plist', path.join(dir, 'Info.plist'))
+  pythonZip(path.join(dir, 'c.zip'), 'deep/a.zip', path.join(dir, 'a.zip'))
+  for (const f of ['Info.plist', 'a.zip', 'b.zip', 'c.zip']) assert.deepEqual(found({ [f]: fs.readFileSync(path.join(dir, f)) }), ['unreplaced token'], f)
+  assert.deepEqual(found({ 'Info.plist': Buffer.from(wide).swap16() }), ['unreplaced token'], 'the other byte order')
+}))
+
+test('8b: a wrong shape gives a field message, not a crash', () => {
+  assert.match(validated(({ json }) => json('copy', (c) => { c.copy.tagline.en = 5 })), /copy\.json copy\.tagline\.en: must be string/)
+  assert.match(validated(({ write }) => write('copy.json', '{"copy":"TODO copy"}'), { draft: true }), /copy\.json copy: must be object/)
+  for (const [name, text] of [['theme', '{"fonts":"TODO"}'], ['palette', '{"roles":null}'], ['brand', '{"schemaVersion":1,"id":"x","sites":"TODO"}'], ['brand', '[]'], ['copy', 'null']]) assert.notEqual(validated(({ write }) => write(`${name}.json`, text), { draft: true }), '', `${name} ${text}`)
+})
+
+test('10b: the exemption belongs to the declaration, not to its line', () => {
+  const count = (text, rel = 'android/app/build.gradle.kts') => scratch((dir) => { put(dir, { [rel]: text }); return Object.values(scanSource(dir, ['mobile'], { repo: 'mobile', files: [rel] }).counts.mobile).reduce((a, b) => a + b, 0) })
+  assert.equal(count('namespace = "com.aiworkdeck.mobile"; applicationId = "com.aiworkdeck.mobile"'), 1)
+  assert.equal(count('applicationId = "com.aiworkdeck.mobile.preview"'), 1)
+  assert.equal(count('applicationId = "com.aiworkdeck.mobile.anything"'), 1)
+  assert.equal(count('package com.aiworkdeck.mobile; val a = "com.aiworkdeck.mobile"', 'android/A.kt'), 1)
+  assert.equal(count('    namespace = "com.aiworkdeck.mobile"'), 0)
+  assert.equal(count('import com.aiworkdeck.mobile.model.Item', 'android/A.kt'), 0)
+})
+
+test('12b: a byte order mark is no neighbour, and a report is no port', () => {
+  const short = Buffer.from('公富', 'utf16le')
+  assert.deepEqual(found({ 'a.txt': Buffer.concat([Buffer.from([0xff, 0xfe]), short, Buffer.from([0x0a, 0])]) }), ['company.shortName.zh'])
+  for (const text of ['{"report":5269}', 'support: 5269', 'export=5269', 'viewport = 5369']) assert.deepEqual(found({ 'a.json': text }), [], text)
+  for (const text of ['{"serverPort":5269}', 'BACKEND_PORT=5269', '{"port":5269}']) assert.equal(found({ 'a.json': text }).length, 1, text)
+})
+
+test('14b: a mark whose size cannot be read is refused', () => {
+  assert.match(validated(({ write }) => write('logo/mark.png', 'no picture')), /assets\.logo\.mark: the size of logo\/mark\.png cannot be read/)
+  const svg = (text) => validated(({ json, write }) => { json('brand', (b) => { b.assets.logo.mark = 'logo/mark.svg' }); write('logo/mark.svg', text) })
+  assert.match(svg('<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="300"><path d="M0 0"/></svg>'), /must be square.*1024x300/)
+  assert.match(svg('<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>'), /cannot be read/)
+  assert.equal(svg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0"/></svg>'), '')
+})
+
+test('every check says how much it looked at, and nothing at all is a failure', () => scratch((dir) => {
+  put(dir, { 'official-plugins/.keep': '', 'golden/plugins/strings.json': '{}', 'golden/plugins/manifests.json': '{}' })
+  const empty = compare(dir, '--compare', '--scope', 'plugins', '--golden', path.join(dir, 'golden'))
+  assert.notEqual(empty.status, 0)
+  assert.match(empty.stderr, /plugins: nothing was compared/)
+  spawnSync('git', ['init', '-q'], { cwd: dir }); spawnSync('git', ['add', '-A'], { cwd: dir })
+  const source = spawnSync(process.execPath, [path.join(KIT_DIR, 'tools/check-source.mjs'), '--root', dir, '--scope', 'desktop'], { encoding: 'utf8' })
+  assert.equal(source.status, 1)
+  assert.match(source.stderr, /desktop: no file was searched/)
+  const full = spawnSync(process.execPath, ['--no-warnings', path.join(KIT_DIR, 'tools/snapshot.mjs'), '--compare', '--scope', 'plugins', '--root', REPO], { encoding: 'utf8' })
+  assert.match(full.stdout, /plugins: [\d,]+ texts and values compared/)
+  assert.match(spawnSync(process.execPath, [path.join(KIT_DIR, 'tools/validate.mjs'), ACME], { encoding: 'utf8' }).stdout, /valid \(release; \d+ files, \d+ texts checked\)/)
+}))

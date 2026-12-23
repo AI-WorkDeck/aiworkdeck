@@ -2775,6 +2775,10 @@
  },
  "zh-TW/onboarding": {
   "unlock.brand.brand": "AI WorkDeck",
+  "unlock.brand.lead": "為法律人與文件工作者打造的 AI 工作台。文件、溝通、研究，在同一個空間裡有序展開。",
+  "unlock.brand.sourcesCaption": "十類工作來源，匯聚到同一張案頭",
+  "unlock.brand.tagline": "律師的 IDE",
+  "unlock.brand.valueStatement": "幫法律人聚焦專業判斷",
   "unlock.crossBorderNoticeBody": "國內站透過 AI WorkDeck 伺服器接入阿里雲百鍊，國際站使用 OpenRouter。提交給 AI 的文字與相關檔案片段用於模型推論和計費；所選模型可能在境外處理這些內容。你可以在設定中撤回同意，撤回後平台 AI 通道停用。",
   "unlock.crossBorderNoticeBodyDomestic": "國內站透過 AI WorkDeck 伺服器接入阿里雲百鍊。提交給 AI 的文字與相關檔案片段用於模型推論和計費；視所選模型，可能涉及境外處理。你可以在設定中撤回同意，撤回後平台 AI 通道停用。"
  },

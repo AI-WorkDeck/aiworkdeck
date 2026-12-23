@@ -6,7 +6,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { KIT_DIR, enabledSites, hashTree, isTodo, leaves } from './brand.mjs'
+import { KIT_DIR, enabledSites, hashTree, isTodo, leaves, listTokens } from './brand.mjs'
 import { registrableDomain } from '../validate.mjs'
 import { openContainer } from './archive.mjs'
 
@@ -45,7 +45,7 @@ const KINDS = {
   artifact: (v) => `(?<![A-Za-z0-9_/-])${esc(v)}(?![A-Za-z0-9/])`,
   ports: (v) => v.split(',').map((p) => `${p}`).join('\\s*,\\s*'),
   // A bare number says nothing; behind a host or the word port it does.
-  port: (v) => `(?<=(?:localhost|127\\.0\\.0\\.1|\\[::1\\]):|port["']?\\s{0,3}[:=]\\s{0,3}["']?)${v}(?![0-9])`,
+  port: (v) => `(?<=(?:localhost|127\\.0\\.0\\.1|\\[::1\\]):|(?<!re|sup|ex|im|trans|pass|air|view)port["']?\\s{0,3}[:=]\\s{0,3}["']?)${v}(?![0-9])`,
   key: (v) => esc(v),
 }
 const CASE_MATTERS = new Set(['bare', 'key', 'word'])
@@ -225,13 +225,25 @@ function pictures(dirs) {
  * Prepares the search for values of `def` that `built` does not have itself.
  * extraArt: folders with icons that were generated from the default art.
  */
+/** Nothing runs in these files, so a token in them is shown as it is. Scripts replace theirs when they load a language. */
+const FINISHED_PAGE = /\.(html?|plist)$/i
+
+/** The text of a page in the encoding it is written in. */
+function pageText(buf) {
+  if (!buf.includes(0)) return buf.toString('utf8')
+  const even = buf.subarray(0, buf.length & ~1)
+  return `${buf.toString('utf8')}\n${even.toString('utf16le')}\n${Buffer.from(even).swap16().toString('utf16le')}`
+}
+
 export function createScanner(def, { built = null, extraArt = [] } = {}) {
   const ownValues = built ? brandValues(built) : []
+  // The brand's email templates are pages too, but the program fills them in when it sends one.
+  const mailFolder = `/${path.posix.normalize(built?.brand.messaging.mail.templatesDir || 'templates/email').replace(/\/$/, '')}/`
   // A whole domain of ours never becomes free because a brand names one address in it.
   const own = new Set(ownValues.filter((v) => v.kind !== 'domain').map((v) => v.value.toLowerCase()))
-  // An address that the built brand names itself is its own, whatever words it contains: that address and, when it has a
-  // path, what lies below it. Other addresses of the same domain are not.
-  const ownAddresses = built ? [...new Set(leaves({ sites: built.brand.sites, source: built.brand.source, links: built.brand.links, update: built.brand.update }).map(([, v]) => v).filter((v) => /^https:\/\//.test(v)))]
+  // Only as its source address or a link may a brand name an address of ours on purpose; validate refuses it elsewhere.
+  // That address and, when it has a path, what lies below it are free. Other addresses of the same domain are not.
+  const ownAddresses = built ? [...new Set(leaves({ source: built.brand.source, links: built.brand.links }).map(([, v]) => v).filter((v) => /^https:\/\//.test(v)))]
     .map((v) => v.replace(/^https:\/\//, '').replace(/\/$/, '')).sort((a, b) => b.length - a.length)
     .map((v) => `(?<![A-Za-z0-9.-])${esc(v)}(?![A-Za-z0-9_-]|\\.[A-Za-z0-9]${v.includes('/') ? '' : '|/[A-Za-z0-9]'})`).join('|') : ''
   const blankOwn = ownAddresses ? (text) => text.replace(new RegExp(ownAddresses, 'gi'), (m) => ' '.repeat(m.length)) : (text) => text
@@ -262,7 +274,7 @@ export function createScanner(def, { built = null, extraArt = [] } = {}) {
         const rule = list[i]
         // The ASCII name in one case only (aiworkdeck, AIWORKDECK) is an identifier; the id rules judge those.
         if (rule.value === ascii && (m[0] === m[0].toLowerCase() || m[0] === m[0].toUpperCase())) { re.lastIndex = m.index + 1; continue }
-        hits.push({ key: rule.key, value: rule.value, text: m[0], index: m.index, ...wordAround(text, m.index, m[0].length), line: lineAround(text, m.index) })
+        hits.push({ key: rule.key, value: rule.value, text: m[0], index: m.index, ...wordAround(text, m.index, m[0].length), line: lineAround(text, m.index), before: text.slice(Math.max(0, m.index - 60), m.index) })
       }
     }
     // One place counts once: 公富 inside the full company name is not a second hit.
@@ -274,7 +286,7 @@ export function createScanner(def, { built = null, extraArt = [] } = {}) {
   const findCandidates = createFilter(rules, art)
 
   /** Two Chinese characters are only 4 bytes in UTF-16, which large binary files contain by chance; there they must stand alone. */
-  const isNoise = (h, text) => [...h.text].length < 3 && [text[h.index - 1], text[h.index + h.text.length]].some((c) => c !== undefined && c > '\x7f')
+  const isNoise = (h, text) => [...h.text].length < 3 && [text[h.index - 1], text[h.index + h.text.length]].some((c) => c !== undefined && c > '\x7f' && c !== '\ufeff')
 
   /** Hits in the bytes of one file, without opening it. */
   function scanBytes(buf) {
@@ -296,6 +308,7 @@ export function createScanner(def, { built = null, extraArt = [] } = {}) {
   /** Hits in a file and in everything packed inside it. Also returns containers that could not be opened. */
   function scanFile(name, buf, depth = 0) {
     const found = scanBytes(buf).map((h) => ({ file: name, ...h }))
+    if (built && FINISHED_PAGE.test(name) && !name.includes(mailFolder)) for (const t of listTokens(pageText(buf))) found.push({ file: name, key: 'unreplaced token', value: t, text: `[[${t}]]`, word: `[[${t}]]`, line: '', encoding: 'utf8' })
     const sealed = []
     let box
     try {
@@ -333,7 +346,7 @@ export function readAllowList(file) {
   const { paths = [], values = [], unopened = [] } = JSON.parse(fs.readFileSync(file, 'utf8'))
   for (const e of [...paths, ...values, ...unopened]) if (!e.reason) throw new Error(`${file}: every entry needs a reason`)
   const byPath = [paths, unopened].map((l) => l.map((e) => ({ re: globToRegExp(e.path), reason: e.reason })))
-  const byValue = values.map((e) => ({ path: globToRegExp(e.path || '**'), re: new RegExp(e.value, 'g'), line: e.line ? new RegExp(e.line) : null, reason: e.reason }))
+  const byValue = values.map((e) => ({ path: globToRegExp(e.path || '**'), re: new RegExp(e.value, 'g'), before: e.before ? new RegExp(e.before) : null, reason: e.reason }))
   // The expression must match at the hit itself, not at a harmless name next to it.
   const covers = (re, { word, text, at = 0 }) => Array.from((word || text).matchAll(re)).some((m) => m.index <= at && at + text.length <= m.index + m[0].length)
   // An archive that is allowed is allowed with everything in it.
@@ -342,7 +355,7 @@ export function readAllowList(file) {
   return {
     allowsPath: (name) => find(byPath[0], name),
     allowsSealed: (name) => find(byPath[0], name) ?? find(byPath[1], name),
-    allows: (hit) => find(byPath[0], hit.file) ?? byValue.find((e) => e.path.test(hit.file) && covers(e.re, hit) && (!e.line || e.line.test(hit.line)))?.reason ?? null,
+    allows: (hit) => find(byPath[0], hit.file) ?? byValue.find((e) => e.path.test(hit.file) && covers(e.re, hit) && (!e.before || e.before.test(hit.before || '')))?.reason ?? null,
   }
 }
 

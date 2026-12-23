@@ -70,6 +70,15 @@ export function brandTexts(snapshot) {
     : Object.fromEntries(Object.entries(data).map(([g, texts]) => [g, keep(texts, file)]).filter(([, t]) => Object.keys(t).length))]))]))
 }
 
+/** Tokens that nothing replaced, anywhere in what was collected, also in texts that are new. */
+export function rawTokens(snapshot) {
+  const out = []
+  for (const [scope, files] of Object.entries(snapshot)) for (const [file, data] of Object.entries(files)) for (const [at, text] of flat(data)) if (listTokens(text).length) out.push(`${scope}/${file} ${at}: ${text.slice(0, 200)}`)
+  return out
+}
+
+const count = (snapshot, scope) => Object.values(snapshot[scope] || {}).reduce((n, data) => n + (data !== null && typeof data === 'object' && !Object.keys(data).length ? 0 : flat(data).size), 0)
+
 const sortKeys = (v) => (Array.isArray(v) ? v.map(sortKeys) : v !== null && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys(v[k])])) : v)
 export const render = (data) => (typeof data === 'string' ? data : `${JSON.stringify(sortKeys(data), null, 1)}\n`)
 
@@ -196,6 +205,12 @@ async function main() {
   if (packaged) now = { desktop: (await import('./snapshots/desktop.mjs')).collectPackaged(path.resolve(packaged)) }
   else now = await collect(root, scopes)
 
+  const raw = rawTokens(now)
+  for (const r of raw.slice(0, 50)) console.error(`RAW   ${r}`)
+  if (raw.length) {
+    console.error(`${raw.length} text(s) hold a token that the program does not replace; a user would see it as it stands.`)
+    if (mode === '--record') { console.error('Nothing was recorded.'); process.exit(1) }
+  }
   if (mode === '--record') {
     if (!packaged) now = brandTexts(now)
     for (const [scope, files] of Object.entries(now)) {
@@ -219,16 +234,19 @@ async function main() {
     now = JSON.parse(JSON.stringify(brandTexts(now)))
     before = readGolden(golden, scopes)
   }
+  let empty = false
+  for (const s of scopes) if (!count(before, s) || !count(now, s)) { empty = true; console.error(`${s}: nothing was compared; ${count(before, s) ? 'the program gave nothing' : 'there is nothing recorded'}`) }
+  const looked = scopes.reduce((n, s) => n + count(now, s), 0)
   const all = diff(before, now)
   const changed = all.filter((d) => !d.added)
   const added = all.length - changed.length
   for (const d of changed.slice(0, 200)) console.error(`DIFF  ${d.text}`)
   if (changed.length > 200) console.error(`... and ${changed.length - 200} more`)
-  console.log(`${scopes.join(', ')}: ${changed.length} difference(s) ${against ? `from ${against}` : 'from the golden files'}${added ? `, ${added} new text(s)` : ''}`)
+  console.log(`${scopes.join(', ')}: ${looked.toLocaleString('en-US')} texts and values compared, ${changed.length} difference(s) ${against ? `from ${against}` : 'from the golden files'}${added ? `, ${added} new text(s)` : ''}`)
   if (changed.length) {
     if (!against) console.error('The default brand must not change by accident. If a change is meant, run "node brand/tools/snapshot.mjs --record" and give the reason in the PR.')
-    process.exit(1)
   }
+  if (changed.length || raw.length || empty) process.exit(1)
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) await main()

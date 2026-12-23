@@ -17,27 +17,32 @@ export const mutations = [
   { name: 'text', edits: [['dictionaries/en.json', /AI WorkDeck|\[\[brand\]\]/, 'Changed']] },
 ]
 
-export default async function collect({ root }) {
-  const strings = {}
+/**
+ * All texts of the mainland site, and for the international site those that differ; null where it lacks one. Before the
+ * brand folder both sites had the same texts, so a site token in the wrong place, or a text left out, shows up here.
+ */
+export function textsOfSites({ cn, intl }) {
   const differs = {}
+  for (const locale of new Set([...Object.keys(cn), ...Object.keys(intl)])) {
+    const [a, b] = [cn[locale] || {}, intl[locale] || {}]
+    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if (a[k] !== b[k]) (differs[locale] ??= {})[k] = b[k] ?? null
+  }
+  return { strings: cn, differs }
+}
 
-  const out = { 'strings.json': strings, 'css.json': cssVariables([fs.readFileSync(path.join(root, 'app/globals.css'), 'utf8'), ...['app/brand.generated.css'].map((f) => path.join(root, f)).filter(fs.existsSync).map((f) => fs.readFileSync(f, 'utf8'))].join('\n')) }
+export default async function collect({ root }) {
+  const out = { 'css.json': cssVariables([fs.readFileSync(path.join(root, 'app/globals.css'), 'utf8'), ...['app/brand.generated.css'].map((f) => path.join(root, f)).filter(fs.existsSync).map((f) => fs.readFileSync(f, 'utf8'))].join('\n')) }
+  const texts = {}
   for (const site of ['cn', 'intl']) {
     const env = { PATH: process.env.PATH, NEXT_PUBLIC_AWD_SITE: site, NODE_ENV: 'production', NODE_NO_WARNINGS: '1' }
     const probe = JSON.parse(execFileSync(process.execPath, [fileURLToPath(new URL('./website-probe.mjs', import.meta.url)), root], { cwd: root, env, maxBuffer: 256 * 1024 * 1024 }))
     const { legal, dictionaries, ...rest } = probe
-    // All texts of the mainland site, and for the international site those that differ. Before the brand folder both
-    // sites showed the same texts, so a site token in the wrong place shows up here.
-    for (const [locale, texts] of Object.entries(dictionaries)) {
-      const flat = flatten(texts)
-      if (site === 'cn') strings[locale] = flat
-      else for (const [k, t] of Object.entries(flat)) if (t !== strings[locale][k]) (differs[locale] ??= {})[k] = t
-    }
+    texts[site] = Object.fromEntries(Object.entries(dictionaries).map(([locale, d]) => [locale, flatten(d)]))
     out[`site-${site}.json`] = rest
     out[`legal-${site}.json`] = legal
   }
-  out['texts-only-intl.json'] = differs
-  return out
+  const { strings, differs } = textsOfSites(texts)
+  return { 'strings.json': strings, ...out, 'texts-only-intl.json': differs }
 }
 
 /** Every custom property with the block it stands in. The last value for one name in one block wins, as in CSS. */

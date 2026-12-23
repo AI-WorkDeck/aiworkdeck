@@ -18,11 +18,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'
-import { DEFAULT_BRAND_DIR, KIT_DIR, brandDir, listTokens, loadBrand } from './lib/brand.mjs'
+import { DEFAULT_BRAND_DIR, KIT_DIR, brandDir, loadBrand } from './lib/brand.mjs'
 import { createScanner, readAllowList } from './lib/scan.mjs'
 
-/** Nothing runs in these files, so a token in them is shown as it is. Scripts replace theirs when they load a language. */
-const FINISHED_PAGE = /\.(html?|plist)$/i
 const ALLOW_FILE = path.join(KIT_DIR, 'allow/output-allow.json')
 
 /** Everything below the targets: files to search, and names and link targets as texts. */
@@ -48,18 +46,16 @@ function scan({ files, names }, { brand, extraArt = [], allowFile = ALLOW_FILE }
   const allow = readAllowList(allowFile)
   const out = { files: files.length, bytes: files.reduce((n, f) => n + f.size, 0), found: [], allowed: new Map(), sealed: [] }
   const take = (hits) => {
-    for (const { line, ...hit } of hits) {
-      const reason = allow.allows(hit)
+    for (const { line, before, ...hit } of hits.map((h) => ({ before: '', ...h }))) {
+      const reason = allow.allows({ ...hit, before })
       if (reason) out.allowed.set(reason, (out.allowed.get(reason) || 0) + 1)
       else out.found.push(hit)
     }
   }
   for (const { file, text, encoding } of names) take(scanner.scanText(text).map((h) => ({ ...h, file, encoding })))
   for (const { abs, rel } of files) {
-    const buf = fs.readFileSync(abs)
-    const { found, sealed } = scanner.scanFile(rel, buf)
+    const { found, sealed } = scanner.scanFile(rel, fs.readFileSync(abs))
     take(found)
-    if (FINISHED_PAGE.test(rel) && !/(^|\/)templates\/email\//.test(rel)) take(listTokens(buf.toString('utf8')).map((t) => ({ file: rel, key: 'unreplaced token', value: t, text: `[[${t}]]`, word: `[[${t}]]`, encoding: 'utf8' })))
     out.sealed.push(...sealed.filter((s) => !allow.allowsSealed(s.file)))
   }
   return out
