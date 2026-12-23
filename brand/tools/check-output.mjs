@@ -46,8 +46,10 @@ function scan({ files, names }, { brand, extraArt = [], allowFile = ALLOW_FILE }
   const allow = readAllowList(allowFile)
   const out = { files: files.length, bytes: files.reduce((n, f) => n + f.size, 0), found: [], allowed: new Map(), sealed: [] }
   const take = (hits) => {
-    for (const { line, before, ...hit } of hits.map((h) => ({ before: '', ...h }))) {
-      const reason = allow.allows({ ...hit, before })
+    for (const h of hits) {
+      const reason = allow.allows(h)
+      // The text around a hit is long and only the allow list needs it.
+      const hit = { ...h, line: undefined, before: undefined }
       if (reason) out.allowed.set(reason, (out.allowed.get(reason) || 0) + 1)
       else out.found.push(hit)
     }
