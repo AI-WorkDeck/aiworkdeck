@@ -3,6 +3,7 @@
 
 package com.checkba.service.vault;
 
+import com.checkba.service.LangText;
 import com.checkba.service.SystemSettingService;
 import com.checkba.service.account.AccountService;
 import com.checkba.service.ai.context.FileContentExtractorService;
@@ -50,7 +51,7 @@ import java.util.function.BiConsumer;
  *   <li>文件夹监听（与 {@code LocalRootWatchService} 同一套 DirectoryWatcher + mtime 指纹，不读穿 iCloud 占位文件），
  *       防抖后更新内存链接索引并经 {@link VaultEventService} 推给前端。</li>
  * </ul>
- * 不发任何出站请求；团队名只在 {@link #info(boolean)} 显式刷新时经既有的账户接口取一次。
+ * 不发任何出站请求；团队名只经既有的账户接口取（{@link #teamAnswered}）。
  */
 @Service
 public class VaultService {
@@ -58,6 +59,12 @@ public class VaultService {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(VaultService.class);
 
     static final String SCOPE_KEY = "vault.scope";
+    /** 当前范围是哪个账户的答案：同一台电脑换人登录不是「离开团队」。 */
+    static final String SCOPE_ACCOUNT_KEY = "vault.scopeAccount";
+    /** 离开的团队：{@code <scopeKey>\n<文件夹>\n<账户>}。文件夹留在本机、不再更新，界面据此提示一行。 */
+    static final String LEFT_KEY = "vault.left";
+    /** 默认文件夹 → 用着它的范围。 */
+    static final String OWNER_KEY_PREFIX = "vault.folderOwner.";
     static final String PATH_KEY_PREFIX = "vault.path.";
     static final String PERSONAL_SCOPE = "personal";
     static final String PERSONAL_FOLDER = "Personal";
@@ -67,10 +74,12 @@ public class VaultService {
     static final long MAX_RAW_BYTES = 50L * 1024 * 1024;
     static final int MAX_FILES = 50_000;
     static final long DEBOUNCE_MILLIS = 300;
+    /** 上次得到回答多久之后，知识库问答在后台再问一次。 */
+    static final long TEAM_REFRESH_MILLIS = 3 * 60_000L;
 
     /** truncated：文件数超过上限，只索引了前 maxFiles 个——前端据此提示「知识库过大」。 */
     public record Info(String path, String defaultPath, boolean custom, String scope, String scopeName,
-                       int notes, int files, boolean watching, boolean truncated) {}
+                       int notes, int files, boolean watching, boolean truncated, String leftPath) {}
 
     public record Entry(String path, String name, boolean dir, long size, long modified) {}
 
@@ -119,6 +128,8 @@ public class VaultService {
     private final Object lock = new Object();
     private final VaultLinkIndex index = new VaultLinkIndex();
     private Path root;
+    /** 持 lock 修改；每次换范围或换位置加一。 */
+    private volatile long selectionNumber;
     private String scopeKey;
     private String scopeName;
     private DirectoryWatcher watcher;
@@ -129,6 +140,12 @@ public class VaultService {
     /** 同步层设置：路径 → 锁定它的文件夹（对当前成员只读）；null 表示可写。 */
     private volatile java.util.function.Function<String, String> lockGuard = p -> null;
     private boolean truncated;
+    private final java.util.concurrent.atomic.AtomicLong asked = new java.util.concurrent.atomic.AtomicLong();
+    /** 已采用的回答里最新的号（持 lock）与得到它的时间。 */
+    private long answered;
+    private volatile long answeredAt;
+    private final java.util.concurrent.atomic.AtomicBoolean lookingUp = new java.util.concurrent.atomic.AtomicBoolean();
+    private final Map<String, String> syncedOwners = new java.util.concurrent.ConcurrentHashMap<>();
     private List<Entry> treeCache;
 
     private final ExecutorService watchExecutor = Executors.newCachedThreadPool(r -> {
@@ -159,7 +176,54 @@ public class VaultService {
         if (folder != null) throw new VaultException("folder_locked", folder);
     }
 
-    /** 当前 vault 根（realpath）与所属范围（team:&lt;id&gt; / personal），供同步层使用。 */
+    /**
+     * 选中的知识库：属于谁、文件夹在哪、第几次选择。三样一次读出、不再变；换团队、换位置都会得到新的号。
+     * 凡是要同时用到「哪个团队」与「哪个文件夹」的，拿一份用到底，不要分两次问（dev-board#2669）。
+     */
+    public record Selection(String scope, String name, Path root, long number) {
+        public boolean team() {
+            return scope.startsWith("team:");
+        }
+    }
+
+    public interface Op<T> {
+        T run() throws IOException;
+    }
+
+    /** 选中的团队知识库；现在是个人知识库时为 null（也不替人建文件夹）。 */
+    public Selection teamSelection() throws IOException {
+        synchronized (lock) {
+            return scope().startsWith("team:") ? selection() : null;
+        }
+    }
+
+    /** 选中的知识库，个人的也算；文件夹还没有就建出来。 */
+    public Selection selection() throws IOException {
+        synchronized (lock) {
+            Path folder = ensureOpen();
+            return new Selection(scopeKey, scopeName, folder, selectionNumber);
+        }
+    }
+
+    public long selectionNumber() {
+        return selectionNumber;
+    }
+
+    public boolean isSelected(long number) {
+        return number == selectionNumber;
+    }
+
+    /** 做一件事，期间不会换知识库；从取号到现在已经换过就什么都不做，抛 vault_changed。op 里不许联网。 */
+    public <T> T whileSelected(long number, Op<T> op) throws IOException {
+        synchronized (lock) {
+            if (number != selectionNumber) {
+                throw new VaultException("vault_changed", LangText.of("知识库刚换了，请重试", "The knowledge base has just changed; please try again"));
+            }
+            return op.run();
+        }
+    }
+
+    /** 当前 vault 根（realpath）。要同时知道它属于谁时用 {@link #teamSelection()}。 */
     public Path root() throws IOException {
         synchronized (lock) {
             return ensureOpen();
@@ -197,12 +261,12 @@ public class VaultService {
 
     /** 当前 vault 的位置与概况；refreshTeam 时先经账户接口刷新所属团队（失败沿用上次缓存）。 */
     public Info info(boolean refreshTeam) throws IOException {
-        if (refreshTeam) refreshScope();
+        if (refreshTeam) lookUpTeam(true);
         synchronized (lock) {
             Path r = ensureOpen();
             String custom = settings.get(PATH_KEY_PREFIX + scopeKey, "");
             return new Info(r.toString(), defaultPath().toString(), !custom.isBlank(), scopeKey, scopeName,
-                    index.notePaths().size(), index.size(), watcher != null, truncated);
+                    index.notePaths().size(), index.size(), watcher != null, truncated, leftPath(r));
         }
     }
 
@@ -284,38 +348,96 @@ public class VaultService {
         }
     }
 
-    void refreshScope() {
+    /**
+     * 向官网核对是否还在这个团队（{@code VaultSyncService}：运行期间定时、同步被拒时）。不完整的回答、离线、未连接都一切照旧。
+     */
+    public void refreshScope() {
+        lookUpTeam(false);
+    }
+
+    /** 知识库问答：用上次的结论，不等官网；太久没有得到回答就在后台问一次，结果从下一个问题起生效。 */
+    void refreshTeamInBackground() {
+        if (!teamAnswerOlderThan(TEAM_REFRESH_MILLIS) || !scope().startsWith("team:") || !lookingUp.compareAndSet(false, true)) return;
+        watchExecutor.execute(() -> {
+            try {
+                lookUpTeam(false);
+            } finally {
+                lookingUp.set(false);
+            }
+        });
+    }
+
+    private void lookUpTeam(boolean mayJoin) {
         AccountService acc = account.getIfAvailable();
         if (acc == null) return;
-        String key;
-        String name;
+        long number = askTeam();
         try {
-            Map<String, Object> body = acc.fetchTeam();
-            if (body != null && body.get("team") instanceof Map<?, ?> team && team.get("id") != null) {
-                key = "team:" + team.get("id");
-                name = team.get("name") == null ? "" : String.valueOf(team.get("name"));
-            } else {
-                key = PERSONAL_SCOPE;
-                name = "";
-            }
+            teamAnswered(number, TeamAnswer.ofAccount(acc.fetchTeam()), mayJoin);
         } catch (Exception e) {
             // 未连接账户或离线：沿用上次知道的团队，不能因为断网把人切到另一个 vault。
             log.debug("vault: team lookup failed, keeping cached scope: {}", e.toString());
-            return;
         }
+    }
+
+    /** 每个会带回「我在哪个团队」的请求，发出之前取一个号。 */
+    public long askTeam() {
+        return asked.incrementAndGet();
+    }
+
+    public boolean teamAnswerOlderThan(long millis) {
+        return Math.abs(System.currentTimeMillis() - answeredAt) >= millis; // 钟点：睡眠的时间也计入
+    }
+
+    /**
+     * 所有回答都经过这里，这个账户属于哪个团队只在这里决定。先问的回答晚到就丢掉，不管结论是什么、现在是不是个人知识库。
+     * 离开时范围立刻换掉，AI 与同步不再碰旧团队的文件夹；文件留在本机。mayJoin：打开知识库时才从个人知识库换进团队。
+     */
+    public void teamAnswered(long number, TeamAnswer answer, boolean mayJoin) {
+        if (answer == null) return;
         boolean changed;
         synchronized (lock) {
-            if (scopeKey == null) loadScope();
-            changed = !key.equals(scopeKey) || !name.equals(scopeName);
-            if (changed) {
-                settings.set(SCOPE_KEY, key + "\n" + name);
-                boolean rootChanged = !key.equals(scopeKey);
-                scopeKey = key;
-                scopeName = name;
-                if (rootChanged) closeRoot();
-            }
+            if (number < answered) return;
+            answered = number;
+            answeredAt = System.currentTimeMillis();
+            String key = answer.teamKey() == null ? PERSONAL_SCOPE : answer.teamKey();
+            if (!mayJoin && !scope().startsWith("team:")) return;
+            AccountService acc = account.getIfAvailable();
+            String me = acc == null || acc.currentAccountIdOrNull() == null ? "" : acc.currentAccountIdOrNull();
+            String whose = settings.get(SCOPE_ACCOUNT_KEY, "");
+            if (!whose.equals(me)) settings.set(SCOPE_ACCOUNT_KEY, me);
+            if (!mayJoin && key.equals(scopeKey)) return;
+            changed = applyScope(key, answer.name(), whose);
         }
         if (changed) events.reset();
+    }
+
+    /** 离开的团队留在本机的文件夹；没有、已删掉或就是现在的知识库时为 null。 */
+    private String leftPath(Path current) {
+        String[] record = settings.get(LEFT_KEY, "").split("\n", -1);
+        if (record.length < 3 || record[0].equals(scopeKey) || !record[2].equals(settings.get(SCOPE_ACCOUNT_KEY, ""))) return null;
+        Path left = Path.of(record[1]);
+        return Files.isDirectory(left) && !left.equals(current) ? left.toString() : null;
+    }
+
+    /** 持 lock 调用。whose：原来的范围是哪个账户的（空 = 没有记录，当作同一个人）。 */
+    private boolean applyScope(String key, String name, String whose) {
+        if (scopeKey == null) loadScope();
+        boolean changed = !key.equals(scopeKey) || !name.equals(scopeName);
+        if (changed) {
+            if (!key.equals(scopeKey) && scopeKey.startsWith("team:")) {
+                String custom = settings.get(PATH_KEY_PREFIX + scopeKey, "");
+                Path old = root != null ? root : custom.isBlank() ? defaultPath() : Path.of(custom);
+                if (custom.isBlank()) bindFolder(defaultPath());
+                String me = settings.get(SCOPE_ACCOUNT_KEY, "");
+                if (whose.isBlank() || whose.equals(me)) settings.set(LEFT_KEY, scopeKey + "\n" + old + "\n" + me);
+            }
+            settings.set(SCOPE_KEY, key + "\n" + name);
+            boolean rootChanged = !key.equals(scopeKey);
+            scopeKey = key;
+            scopeName = name;
+            if (rootChanged) closeRoot();
+        }
+        return changed;
     }
 
     private void loadScope() {
@@ -333,9 +455,50 @@ public class VaultService {
         }
     }
 
+    /**
+     * 默认文件夹按团队名取；同名的另一个团队（或个人知识库）已经用着它时，加一个由团队 id 算出的短后缀。
+     * 已有的文件夹留在原处，不移动、不转手。
+     */
     Path defaultPath() {
         String folder = PERSONAL_SCOPE.equals(scopeKey) ? PERSONAL_FOLDER : VaultPaths.folderName(scopeName, "Team");
-        return Path.of(System.getProperty("user.home"), VAULT_PARENT, folder);
+        Path path = Path.of(System.getProperty("user.home"), VAULT_PARENT, folder);
+        String owner = settings.get(ownerKey(path), "");
+        if (owner.isBlank() && Files.isDirectory(path)) owner = syncedOwners.computeIfAbsent(path.toString(), p -> syncedOwner(path));
+        return owner.isBlank() || owner.equals(scopeKey) ? path : path.resolveSibling(folder + " " + hash(scopeKey.getBytes(StandardCharsets.UTF_8)).substring(0, 6));
+    }
+
+    private void bindFolder(Path path) {
+        if (settings.get(ownerKey(path), "").isBlank()) settings.set(ownerKey(path), scopeKey);
+    }
+
+    private static String ownerKey(Path folder) {
+        return OWNER_KEY_PREFIX + hash(java.text.Normalizer.normalize(folder.getFileName().toString(), java.text.Normalizer.Form.NFC)
+                .toLowerCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8)).substring(0, 32);
+    }
+
+    /** 早先的版本没有记下文件夹属于谁，但同步过的团队在同步记录里有。没有记录时为空。 */
+    private String syncedOwner(Path folder) {
+        Path records = Path.of(System.getProperty("user.home"), ".aiworkdeck", "vault-sync");
+        if (!Files.isDirectory(records)) return "";
+        String owner = "";
+        try (var dirs = Files.list(records)) {
+            String real = folder.toRealPath().toString();
+            for (Path dir : dirs.toList()) {
+                Path file = dir.resolve("state.json");
+                if (!Files.isRegularFile(file)) continue;
+                try {
+                    var state = new com.fasterxml.jackson.databind.ObjectMapper().readTree(file.toFile());
+                    if (!real.equals(state.path("root").asText()) || state.path("vaultId").asText().isBlank()) continue;
+                    owner = state.path("vaultId").asText();
+                    if (owner.equals(scopeKey)) return owner;
+                } catch (IOException damaged) {
+                    log.debug("vault: unreadable sync record {}", file);
+                }
+            }
+        } catch (IOException e) {
+            log.debug("vault: sync records not readable: {}", e.toString());
+        }
+        return owner;
     }
 
     private Path ensureOpen() throws IOException {
@@ -343,6 +506,7 @@ public class VaultService {
         if (scopeKey == null) loadScope();
         String custom = settings.get(PATH_KEY_PREFIX + scopeKey, "");
         Path p = custom.isBlank() ? defaultPath() : Path.of(custom);
+        if (custom.isBlank()) bindFolder(p);
         Files.createDirectories(p);
         root = p.toRealPath();
         rebuildIndex();
@@ -351,6 +515,7 @@ public class VaultService {
     }
 
     private void closeRoot() {
+        selectionNumber++;
         stopWatch();
         root = null;
         index.clear();

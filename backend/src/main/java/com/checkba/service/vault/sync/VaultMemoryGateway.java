@@ -10,6 +10,7 @@ import com.checkba.service.ai.memory.document.MemoryFileView;
 import com.checkba.service.ai.memory.document.MemoryOrganizationGateway;
 import com.checkba.service.ai.memory.document.MemorySpaceView;
 import com.checkba.service.ai.memory.document.RemoteMemoryOrganizationGateway;
+import com.checkba.service.vault.TeamAnswer;
 import com.checkba.service.vault.VaultService;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
@@ -50,31 +51,49 @@ public class VaultMemoryGateway implements MemoryOrganizationGateway {
         this.vault = vault;
     }
 
-    private boolean local(String spaceId) {
+    /** spaceId 是不是本机同步的团队知识库；是则返回那一次选择，读写都用它。 */
+    private VaultService.Selection local(String spaceId) {
         VaultSyncService.LocalVault lv = sync.localVault();
-        return lv != null && lv.vaultId().equals(spaceId);
+        return lv != null && lv.vaultId().equals(spaceId) ? lv.selection() : null;
+    }
+
+    /** 期间知识库不会换；已经换了就报 409，不去读写另一个知识库的 AI Memory/。 */
+    private <T> T in(VaultService.Selection chosen, VaultService.Op<T> op) {
+        try {
+            return vault.whileSelected(chosen.number(), op);
+        } catch (VaultService.VaultException e) {
+            throw translate(e);
+        } catch (IOException e) {
+            throw new MemoryDocumentException(500, e.getMessage());
+        }
     }
 
     @Override
     public List<MemorySpaceView> listSpaces(Long userId) {
+        long asked = vault.askTeam();
         List<MemorySpaceView> spaces = new ArrayList<>(remote.listSpaces(userId));
+        List<MemorySpaceView> team = spaces.stream().filter(s -> "team".equals(s.scope())).toList();
+        // 每轮对话都会问官网有哪些共享记忆，答案顺带说明这个账户还在不在本机知识库的那个团队
+        if (sync.enabled()) vault.teamAnswered(asked, TeamAnswer.ofSpaces(spaces), false);
         VaultSyncService.LocalVault lv = sync.localVault();
         if (lv == null) return spaces;
+        // 还在这个团队，或官网没有给出有效的回答：数据就在本机的同步文件夹里，照样可用
         boolean writable = sync.lockedFolderForMe(FOLDER + "x.md") == null;
-        for (int i = 0; i < spaces.size(); i++) {
-            MemorySpaceView s = spaces.get(i);
-            if ("team".equals(s.scope()) && (lv.vaultId().equals(s.id()) || !s.available())) {
-                // 官网暂时连不上也照样可用：数据就在本机的同步文件夹里
-                spaces.set(i, new MemorySpaceView(lv.vaultId(), "team", s.label(), true, writable, true, null));
-                return spaces;
-            }
-        }
+        String label = team.isEmpty() ? LangText.of("团队记忆", "Team Memory") : team.get(0).label();
+        MemorySpaceView mine = new MemorySpaceView(lv.vaultId(), "team", label, true, writable, true, null);
+        if (team.isEmpty()) spaces.add(0, mine);
+        else spaces.set(spaces.indexOf(team.get(0)), mine);
         return spaces;
     }
 
     @Override
     public List<MemoryFileView> listFiles(Long userId, String spaceId) {
-        if (!local(spaceId)) return remote.listFiles(userId, spaceId);
+        VaultService.Selection chosen = local(spaceId);
+        if (chosen == null) return remote.listFiles(userId, spaceId);
+        return in(chosen, () -> listFilesLocal());
+    }
+
+    private List<MemoryFileView> listFilesLocal() {
         List<MemoryFileView> out = new ArrayList<>();
         for (String p : notes()) {
             MemoryFileView f = view(p, false);
@@ -85,7 +104,12 @@ public class VaultMemoryGateway implements MemoryOrganizationGateway {
 
     @Override
     public List<MemoryFileView> search(Long userId, String spaceId, String query, int limit) {
-        if (!local(spaceId)) return remote.search(userId, spaceId, query, limit);
+        VaultService.Selection chosen = local(spaceId);
+        if (chosen == null) return remote.search(userId, spaceId, query, limit);
+        return in(chosen, () -> searchLocal(query, limit));
+    }
+
+    private List<MemoryFileView> searchLocal(String query, int limit) {
         String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
         List<MemoryFileView> out = new ArrayList<>();
         for (String p : notes()) {
@@ -102,7 +126,12 @@ public class VaultMemoryGateway implements MemoryOrganizationGateway {
 
     @Override
     public MemoryFileView read(Long userId, String spaceId, String path) {
-        if (!local(spaceId)) return remote.read(userId, spaceId, path);
+        VaultService.Selection chosen = local(spaceId);
+        if (chosen == null) return remote.read(userId, spaceId, path);
+        return in(chosen, () -> readLocal(path));
+    }
+
+    private MemoryFileView readLocal(String path) {
         if (MemoryDocumentService.INDEX_PATH.equals(memoryPath(path))) return index();
         MemoryFileView f = view(memoryPath(path), true);
         if (f == null) throw new MemoryDocumentException(404, LangText.of("记忆文档不存在", "Memory document not found"));
@@ -111,7 +140,12 @@ public class VaultMemoryGateway implements MemoryOrganizationGateway {
 
     @Override
     public MemoryFileView write(Long userId, String spaceId, String path, String content, long expectedRevision) {
-        if (!local(spaceId)) return remote.write(userId, spaceId, path, content, expectedRevision);
+        VaultService.Selection chosen = local(spaceId);
+        if (chosen == null) return remote.write(userId, spaceId, path, content, expectedRevision);
+        return in(chosen, () -> writeLocal(path, content, expectedRevision));
+    }
+
+    private MemoryFileView writeLocal(String path, String content, long expectedRevision) {
         String rel = FOLDER + memoryPath(path);
         try {
             VaultService.NoteView current = readOrNull(rel);
@@ -130,10 +164,18 @@ public class VaultMemoryGateway implements MemoryOrganizationGateway {
 
     @Override
     public void delete(Long userId, String spaceId, String path, long expectedRevision) {
-        if (!local(spaceId)) {
+        VaultService.Selection chosen = local(spaceId);
+        if (chosen == null) {
             remote.delete(userId, spaceId, path, expectedRevision);
             return;
         }
+        in(chosen, () -> {
+            deleteLocal(path, expectedRevision);
+            return null;
+        });
+    }
+
+    private void deleteLocal(String path, long expectedRevision) {
         String rel = FOLDER + memoryPath(path);
         try {
             VaultService.NoteView current = readOrNull(rel);
@@ -151,8 +193,8 @@ public class VaultMemoryGateway implements MemoryOrganizationGateway {
 
     @Override
     public String download(Long userId, String spaceId, String path) {
-        if (!local(spaceId)) return remote.download(userId, spaceId, path);
-        return read(userId, spaceId, path).content();
+        VaultService.Selection chosen = local(spaceId);
+        return chosen == null ? remote.download(userId, spaceId, path) : in(chosen, () -> readLocal(path)).content();
     }
 
     /**
@@ -242,6 +284,7 @@ public class VaultMemoryGateway implements MemoryOrganizationGateway {
         return switch (e.code()) {
             case "folder_locked" -> new MemoryDocumentException(403, LangText.of("团队记忆已被管理员锁定", "Team memory is locked by an admin"));
             case "conflict" -> new MemoryDocumentException(409, LangText.of("记忆已被修改，请重新读取后再写", "Memory changed; read it again before writing"));
+            case "vault_changed" -> new MemoryDocumentException(409, LangText.of("团队知识库刚换了，请重试", "The team knowledge base has just changed; please try again"));
             case "not_found" -> new MemoryDocumentException(404, LangText.of("记忆文档不存在", "Memory document not found"));
             default -> new MemoryDocumentException(400, LangText.of("记忆路径或内容不合法", "Invalid memory path or content"));
         };

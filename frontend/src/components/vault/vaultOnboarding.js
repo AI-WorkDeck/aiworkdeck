@@ -22,6 +22,18 @@ export function costText(estimate, t) {
   return t('vault.obCostAbout', { amount: `${symbol}${(cents / 100).toFixed(2)}` })
 }
 
+/** 笔记写到哪里：团队的要说清全体成员都看得到。 */
+export function placeText(place, t) {
+  if (!place) return ''
+  return place.team ? t('vault.obPlaceTeam', { name: place.name || '' }) : t('vault.obPlacePersonal')
+}
+
+/** 目的地变了、或更早版本留下的任务没有记下目的地：继续前要问的话。 */
+export function askDestination(job, t) {
+  const to = placeText(job.current, t)
+  return job.destination ? t('vault.obAskOther', { from: placeText(job.destination, t), to }) : t('vault.obAskUnknown', { to })
+}
+
 const KIND_ORDER = [['word', 'vault.obKindWord'], ['pdf', 'vault.obKindPdf'], ['text', 'vault.obKindText']]
 
 export function kindRows(kinds) {

@@ -40,6 +40,7 @@ public class VaultReviewService {
     private final VaultService vault;
     private final ObjectProvider<AccountService> account;
     private volatile Team cachedTeam;
+    private volatile String cachedScope;
     private volatile long cachedAt;
     private volatile Team teamOverride;
 
@@ -49,20 +50,34 @@ public class VaultReviewService {
     }
 
     public Team team() {
+        return team(false);
+    }
+
+    /** 知识库问答用：上次知道的，不等官网。 */
+    Team lastKnownTeam() {
+        return team(true);
+    }
+
+    private Team team(boolean known) {
         if (teamOverride != null) return teamOverride;
-        boolean teamVault = vault.scope() != null && vault.scope().startsWith("team:");
+        String scope = vault.scope();
+        boolean teamVault = scope.startsWith("team:");
         AccountService acc = account.getIfAvailable();
         String me = acc == null ? null : acc.currentAccountIdOrNull();
         String myName = acc == null ? null : acc.currentDisplayNameOrNull();
         if (!teamVault) return new Team(false, "", "", 1, null, me, myName);
-        Team c = cachedTeam;
-        if (c != null && System.currentTimeMillis() - cachedAt < TEAM_TTL_MS && same(c.me(), me)) return c;
+        Team c = scope.equals(cachedScope) ? cachedTeam : null;
+        if (c != null && same(c.me(), me) && (known || System.currentTimeMillis() - cachedAt < TEAM_TTL_MS)) return c;
+        if (known) return new Team(true, "", "", 0, null, me, myName);
         String name = "";
         String firm = "";
         int members = 0;
         String role = null;
         try {
+            long asked = vault.askTeam();
             Map<String, Object> body = acc == null ? null : acc.fetchTeam();
+            vault.teamAnswered(asked, TeamAnswer.ofAccount(body), false);
+            if (!scope.equals(vault.scope())) return team(false);
             if (body != null) {
                 if (body.get("team") instanceof Map<?, ?> t && t.get("name") != null) name = String.valueOf(t.get("name"));
                 if (body.get("firm") instanceof Map<?, ?> f && f.get("name") != null) firm = String.valueOf(f.get("name"));
@@ -76,12 +91,14 @@ public class VaultReviewService {
         }
         Team t = new Team(true, name, firm, members, role, me, myName);
         cachedTeam = t;
+        cachedScope = scope;
         cachedAt = System.currentTimeMillis();
         return t;
     }
 
     /** 首页：全部笔记及可编辑 Word 范本的分类与状态（按修改时间新到旧）。 */
     public Home home() throws IOException {
+        long chosen = vault.selectionNumber();
         Team team = team();
         List<NoteMeta> out = new ArrayList<>();
         List<VaultService.Entry> entries = new ArrayList<>(vault.tree());
@@ -98,7 +115,7 @@ public class VaultReviewService {
                 out.add(wordDocMeta(e.path()));
             }
         }
-        return new Home(team, out.size(), out);
+        return vault.isSelected(chosen) ? new Home(team, out.size(), out) : home();
     }
 
     private static boolean isWordDocument(String path) {
@@ -135,7 +152,12 @@ public class VaultReviewService {
 
     /** 标为已核。不允许时抛 forbidden（存入人自己、非管理员、已核过）。 */
     public NoteMeta markChecked(String path) throws IOException {
+        long chosen = vault.selectionNumber();
         Team team = team();
+        return vault.whileSelected(chosen, () -> markChecked(path, team));
+    }
+
+    private NoteMeta markChecked(String path, Team team) throws IOException {
         VaultService.NoteView note = vault.read(path);
         Map<String, String> p = VaultReview.props(note.content());
         if (!VaultReview.canCheck(team.team(), team.myRole(), team.me(), p)) {

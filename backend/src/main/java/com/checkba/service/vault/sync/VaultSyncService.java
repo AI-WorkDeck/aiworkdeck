@@ -42,6 +42,8 @@ public class VaultSyncService {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(VaultSyncService.class);
     static final long POLL_SECONDS = 30;
     static final long DEBOUNCE_MILLIS = 2000;
+    /** 应用运行期间多久核对一次是否还在团队（同步暂停时也核对）。按钟点算，睡眠的时间也计入。 */
+    static final long TEAM_CHECK_MILLIS = 6 * 60 * 60 * 1000L;
     private static final int MAX_CONFLICTS_SHOWN = 20;
     /** 账户站点还没有 vault 同步接口（404/405/501）：不当错误，30 分钟后再探一次。 */
     static final long UNAVAILABLE_RETRY_MILLIS = 30 * 60 * 1000L;
@@ -56,10 +58,15 @@ public class VaultSyncService {
     private final ObjectProvider<AccountService> accounts;
     private final boolean localMode;
 
+    /** 只护着引擎的更换与排程，不跨网络请求、不推送：对话取本机总表、换知识库时都要它。 */
     private final Object lock = new Object();
+    /** 一次只跑一轮同步；历史、恢复、锁定、暂停也排在这里。网络请求只在这把锁里。 */
+    private final java.util.concurrent.locks.ReentrantLock round = new java.util.concurrent.locks.ReentrantLock();
     // 状态字段 volatile：status() 不拿 lock，同步进行中（网络 IO）界面照样能读到状态
     private volatile VaultSyncEngine engine;
     private volatile String engineKey;
+    /** 引擎是为哪一次选择准备的。 */
+    private volatile VaultService.Selection selection;
     private volatile String state = "off";
     private volatile String role;
     private volatile long lastSyncAt;
@@ -121,12 +128,18 @@ public class VaultSyncService {
     }
 
     public Status setPaused(boolean paused) throws IOException {
-        synchronized (lock) {
-            prepare();
-            if (engine != null) {
-                engine.state().data().paused = paused;
-                engine.state().save();
+        long asked = vault.selectionNumber();
+        round.lock();
+        try {
+            requireStillSelected(asked);
+            VaultSyncEngine e = prepared();
+            requireStillSelected(asked);
+            if (e != null) {
+                e.state().data().paused = paused;
+                e.state().save();
             }
+        } finally {
+            round.unlock();
         }
         publish();
         if (!paused) requestSync(0);
@@ -134,52 +147,74 @@ public class VaultSyncService {
     }
 
     public VaultSyncApi.HistoryPage history(String path, Long before, int limit) {
-        synchronized (lock) {
-            VaultSyncEngine e = requireEngine();
-            return e.history(path, before, Math.max(1, Math.min(limit, 200)));
+        long asked = vault.selectionNumber();
+        round.lock();
+        try {
+            return requireEngine(asked).history(path, before, Math.max(1, Math.min(limit, 200)));
+        } finally {
+            round.unlock();
         }
     }
 
     public Status revert(String path, long revisionId) throws IOException {
-        synchronized (lock) {
-            VaultSyncEngine e = requireEngine();
-            record(e.revert(path, revisionId));
+        long asked = vault.selectionNumber();
+        round.lock();
+        try {
+            record(requireEngine(asked).revert(path, revisionId));
+        } catch (VaultSyncEngine.Superseded changed) {
+            // 服务器上已经恢复；本机现在是另一个知识库，不动它
+        } finally {
+            round.unlock();
         }
         publish();
         return status();
     }
 
     public List<VaultSyncApi.Lock> lockFolder(String folder, boolean lockIt) {
-        synchronized (lock) {
-            requireEngine();
+        long asked = vault.selectionNumber();
+        round.lock();
+        try {
+            String id = requireEngine(asked).state().data().vaultId;
             VaultSyncApi api = api();
-            String id = vaultIdOf(engineKey);
-            List<VaultSyncApi.Lock> out = lockIt ? api.lock(id, folder) : api.unlock(id, folder);
-            return out;
+            return lockIt ? api.lock(id, folder) : api.unlock(id, folder);
+        } finally {
+            round.unlock();
         }
+    }
+
+    /** 本机单人使用（桌面端）；多人服务器上没有本机知识库。 */
+    boolean enabled() {
+        return localMode || apiOverride != null;
+    }
+
+    private void checkTeam() {
+        if (enabled() && vault.scope().startsWith("team:") && vault.teamAnswerOlderThan(TEAM_CHECK_MILLIS)) vault.refreshScope();
     }
 
     /** 团队记忆落在本地的哪个 vault（已完成首次同步才算），供记忆工具使用；没有返回 null。 */
     public LocalVault localVault() {
-        VaultSyncEngine e = engine;
-        String key = engineKey;
-        if (e == null) {
-            // 还没准备过引擎（此时也不可能有同步在跑，拿锁不会久等）
-            synchronized (lock) {
-                try {
-                    prepare();
-                } catch (IOException ex) {
-                    return null;
-                }
-                e = engine;
-                key = engineKey;
+        VaultSyncEngine e;
+        VaultService.Selection chosen;
+        synchronized (lock) {
+            try {
+                if (engine == null) prepare(); // 还没准备过引擎
+            } catch (IOException ex) {
+                return null;
             }
+            e = engine;
+            chosen = selection;
         }
-        if (e == null || key == null || !e.state().data().initialized) return null;
-        return new LocalVault(vaultIdOf(key), Path.of(e.state().data().root));
+        if (e == null || !e.state().data().initialized) return null;
+        // 刚离开这个团队，引擎下一轮才换
+        return vault.isSelected(chosen.number()) ? new LocalVault(chosen) : null;
     }
 
-    public record LocalVault(String vaultId, Path root) {}
+    /** 用它读写时经 {@link VaultService#whileSelected}，免得中途换成了另一个知识库。 */
+    public record LocalVault(VaultService.Selection selection) {
+        String vaultId() {
+            return selection.scope();
+        }
+    }
 
     public String lockedFolderForMe(String path) {
         VaultSyncEngine e = engine;
@@ -196,20 +231,24 @@ public class VaultSyncService {
     }
 
     void runOnce(boolean manual) {
-        synchronized (lock) {
+        checkTeam();
+        boolean refused = false;
+        round.lock();
+        try {
+            VaultSyncEngine e;
             String before = state;
             boolean quiet = false;
             try {
-                prepare();
-                if (engine == null) return;
-                if (engine.state().data().paused && !manual) return;
+                e = prepared();
+                if (e == null) return;
+                if (e.state().data().paused && !manual) return;
                 // 站点还没有同步接口：退避期内的定时/改动触发什么也不做，不刷状态、不写日志
                 if ("unavailable".equals(state) && !manual && System.currentTimeMillis() < unavailableUntil) {
                     quiet = true;
                     return;
                 }
                 if (!"unavailable".equals(state)) state = "syncing";
-            } catch (IOException e) {
+            } catch (IOException failed) {
                 state = "error";
                 return;
             } finally {
@@ -217,30 +256,38 @@ public class VaultSyncService {
             }
             try {
                 try {
-                    refreshRole();
-                } catch (VaultSyncApi.ApiException e) {
-                    if (e.status() != 404 && e.status() != 405 && e.status() != 501) throw e;
+                    e.requireSelected();
+                    refreshRole(e);
+                } catch (VaultSyncApi.ApiException missing) {
+                    int status = missing.status();
+                    if (status != 404 && status != 405 && status != 501) throw missing;
                     // 账户站点未部署 vault 同步（旧版官网）：本机知识库照常可用，界面显示「仅存于本机」
                     state = "unavailable";
                     unavailableUntil = System.currentTimeMillis() + UNAVAILABLE_RETRY_MILLIS;
-                    if (!"unavailable".equals(before)) log.info("vault sync not available on the account server (HTTP {}); retrying in 30 min", e.status());
+                    if (!"unavailable".equals(before)) log.info("vault sync not available on the account server (HTTP {}); retrying in 30 min", status);
                     return;
                 }
                 unavailableUntil = 0;
-                record(engine.sync());
-            } catch (VaultSyncApi.OfflineException e) {
+                record(e.sync());
+            } catch (VaultSyncEngine.Superseded changed) {
+                state = "idle"; // 换库的通知会再排一轮，那一轮重新准备引擎
+            } catch (VaultSyncApi.OfflineException offline) {
                 state = "offline";
-            } catch (VaultSyncApi.ApiException e) {
-                state = e.status() == 401 || e.status() == 403 ? (e.status() == 401 ? "signed_out" : "no_access") : "error";
-                if (!state.equals(before)) log.info("vault sync stopped: {} {}", e.status(), e.code());
-            } catch (IOException | RuntimeException e) {
+            } catch (VaultSyncApi.ApiException answer) {
+                refused = answer.status() == 403;
+                state = answer.status() == 401 ? "signed_out" : refused ? "no_access" : "error";
+                if (!state.equals(before)) log.info("vault sync stopped: {} {}", answer.status(), answer.code());
+            } catch (IOException | RuntimeException failed) {
                 state = "error";
-                if (!"error".equals(before)) log.warn("vault sync failed", e);
-                else log.debug("vault sync failed again: {}", e.toString());
+                if (!"error".equals(before)) log.warn("vault sync failed", failed);
+                else log.debug("vault sync failed again: {}", failed.toString());
             } finally {
                 publish();
             }
+        } finally {
+            round.unlock();
         }
+        if (refused) vault.refreshScope(); // 官网不认这个账户在团队里：离开了就换掉范围
     }
 
     private void record(VaultSyncEngine.Report r) {
@@ -256,27 +303,34 @@ public class VaultSyncService {
         }
     }
 
-    private void refreshRole() {
+    private void refreshRole(VaultSyncEngine e) {
         for (VaultSyncApi.VaultInfo v : api().vaults()) {
-            if (v.id().equals(vaultIdOf(engineKey))) {
+            if (v.id().equals(e.state().data().vaultId)) {
                 role = v.role();
                 usedBytes = v.usedBytes();
                 quotaBytes = v.quotaBytes();
-                engine.setAdmin(v.admin());
+                e.setAdmin(v.admin());
                 return;
             }
         }
         throw new VaultSyncApi.ApiException(403, "forbidden", null, null);
     }
 
-    /** 根据当前团队、vault 位置与账户准备（或丢弃）引擎。 */
+    private VaultSyncEngine prepared() throws IOException {
+        synchronized (lock) {
+            prepare();
+            return engine;
+        }
+    }
+
+    /** 根据当前团队、vault 位置与账户准备（或丢弃）引擎。持 lock 调用。 */
     private void prepare() throws IOException {
         if (!localMode && apiOverride == null) {
             dropEngine("off");
             return;
         }
-        String scope = vault.scope();
-        if (scope == null || !scope.startsWith("team:")) {
+        VaultService.Selection chosen = vault.teamSelection();
+        if (chosen == null) {
             dropEngine("off");
             return;
         }
@@ -286,12 +340,18 @@ public class VaultSyncService {
             clearMergeBases(); // 登录过期等不经「断开账户」的退出：明文合并基底同样不留
             return;
         }
-        Path root = vault.root();
+        String scope = chosen.scope();
+        Path root = chosen.root();
         String key = scope + "|" + root + "|" + account;
-        if (key.equals(engineKey) && engine != null) return;
+        if (engine != null && key.equals(engineKey) && chosen.equals(selection)) return;
+        if (!vault.isSelected(chosen.number())) { // 刚又换了：换库的通知会再排一轮
+            dropEngine("off");
+            return;
+        }
         Path dir = syncHome().resolve(VaultSyncEngine.sha256(scope.getBytes()).substring(0, 16));
         VaultSyncState st = VaultSyncState.load(dir, scope, root.toString(), account);
-        engine = new VaultSyncEngine(api(), scope, root, st, false, Clock.systemDefaultZone());
+        engine = new VaultSyncEngine(api(), scope, root, st, false, Clock.systemDefaultZone(), () -> vault.isSelected(chosen.number()));
+        selection = chosen;
         engineKey = key;
         state = st.data().paused ? "paused" : "idle";
         unavailableUntil = 0;
@@ -321,17 +381,26 @@ public class VaultSyncService {
     private void dropEngine(String newState) {
         engine = null;
         engineKey = null;
+        selection = null;
         state = newState;
     }
 
-    private VaultSyncEngine requireEngine() {
+    /** 排队等上一轮的时候知识库换了：这个请求是对着原来那个说的，不能落到现在这个上。 */
+    private void requireStillSelected(long asked) {
+        if (!vault.isSelected(asked)) throw new VaultSyncApi.ApiException(409, "vault_changed", null, null);
+    }
+
+    private VaultSyncEngine requireEngine(long asked) {
+        requireStillSelected(asked);
+        VaultSyncEngine e;
         try {
-            prepare();
-        } catch (IOException e) {
+            e = prepared();
+        } catch (IOException failed) {
             throw new VaultSyncApi.ApiException(500, "error", null, null);
         }
-        if (engine == null) throw new VaultSyncApi.ApiException(409, "sync_unavailable", null, null);
-        return engine;
+        requireStillSelected(asked); // 准备引擎的时候又换了
+        if (e == null) throw new VaultSyncApi.ApiException(409, "sync_unavailable", null, null);
+        return e;
     }
 
     /** 测试用：模拟退出登录。 */

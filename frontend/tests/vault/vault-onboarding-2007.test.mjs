@@ -5,7 +5,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
-  onboardingStage, costText, kindRows, skipReasonKey, progressOf, revealStats, failedItems, askAiPrompt,
+  onboardingStage, costText, kindRows, skipReasonKey, progressOf, revealStats, failedItems, askAiPrompt, placeText, askDestination,
 } from '../../src/components/vault/vaultOnboarding.js'
 import { vaultTabMethods } from '../../src/pages/project-overview/vaultTab.js'
 
@@ -117,4 +117,20 @@ test('the guided flow never shows engineering jargon in its Chinese copy', () =>
     // Obsidian is named only as an example for people who already have a vault
     if (!/^\s+obHaveVaultHint:/.test(line)) assert.doesNotMatch(line, /Obsidian/i, line)
   }
+})
+
+test('the destination of the notes is shown, and asked for when it changed or was never recorded (dev-board#2669)', () => {
+  const team = { team: true, name: 'Acme', number: 3 }
+  const mine = { team: false, name: '', number: 2 }
+  assert.equal(placeText(team, t), 'vault.obPlaceTeam{"name":"Acme"}')
+  assert.equal(placeText(mine, t), 'vault.obPlacePersonal')
+  assert.match(askDestination({ destination: mine, current: team }, t), /^vault\.obAskOther.*obPlacePersonal.*obPlaceTeam/)
+  assert.match(askDestination({ destination: null, current: team }, t), /^vault\.obAskUnknown.*obPlaceTeam/)
+  const vue = readFileSync(new URL('../../src/components/vault/VaultOnboarding.vue', import.meta.url), 'utf8')
+  const resume = vue.slice(vue.indexOf('async resume()'), vue.indexOf('render(content)'))
+  assert.ok(resume.indexOf('destinationChanged') > 0 && resume.indexOf('showDialog') < resume.indexOf('resumeVaultOnboarding('), 'asked before going on')
+  // the button says what it does, and the safe one has the focus
+  assert.match(resume, /current\.team \? 'vault\.obSaveTeam' : 'vault\.obSavePersonal'/)
+  assert.match(resume, /danger: true/)
+  assert.match(vue, /startVaultOnboarding\(this\.scan\.source, this\.scan\.destination && this\.scan\.destination\.number\)/)
 })

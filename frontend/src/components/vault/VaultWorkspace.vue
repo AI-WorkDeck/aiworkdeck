@@ -4,7 +4,7 @@
   <view class="vault-ws" :class="{ 'vault-ws-onboarding': onboarding }">
     <view class="vault-side">
       <view class="vault-side-head">
-        <text class="vault-title" role="button" tabindex="0" :title="$t('vault.home')" @tap="goHome" @keydown.enter="goHome">{{ $t('vault.teamVault') }}</text>
+        <text class="vault-title" role="button" tabindex="0" :title="$t('vault.home')" @tap="goHome" @keydown.enter="goHome">{{ $t(info && info.scope === 'personal' ? 'vault.railLabel' : 'vault.teamVault') }}</text>
         <view class="vault-icon-btn" role="button" :title="$t('vault.newNote')" @tap="newNote('')">＋</view>
         <view class="vault-icon-btn" role="button" :title="$t('vault.newFolder')" @tap="newFolder('')">⊞</view>
         <view class="vault-icon-btn" role="button" :title="$t('vault.refresh')" @tap="reloadAll">↻</view>
@@ -87,6 +87,9 @@
       </scroll-view>
       <view v-if="info && info.truncated" class="vault-foot vault-warn">
         <text>{{ $t('vault.tooLarge') }}</text>
+      </view>
+      <view v-if="info && info.leftPath" class="vault-foot vault-warn" :title="info.leftPath">
+        <text>{{ $t('vault.leftTeam') }}</text>
       </view>
       <view v-if="info" class="vault-foot" :title="info.path">
         <text class="vault-foot-path">{{ info.path }}</text>
@@ -447,7 +450,10 @@ export default {
     async reloadAll(refreshTeam = false) {
       this.loadError = ''
       try {
+        // 核对团队时知识库可能换掉，这时首页已经按换之前的读过了（打开标签时还没订阅事件）
+        const shown = refreshTeam === true ? this.info || (await getVaultInfo(false)) : null
         this.info = await getVaultInfo(refreshTeam === true)
+        if (shown && shown.path !== this.info.path) this.homeKey++
         this.entries = (await getVaultTree()) || []
         this.loaded = true
       } catch (e) {
@@ -672,6 +678,13 @@ export default {
         return
       }
       if (event === 'vault_reset') {
+        this.homeKey++ // 首页列的是换掉之前的那个知识库
+        if (this.openPath && this._editor && (this._editor.dirty || this._editor.saving)) {
+          // 换了知识库（例如离开了团队）而这篇还有没存的字：留着编辑器，由用户决定存进新的知识库还是放弃
+          this.banner = 'deleted'
+          await this.reloadAll()
+          return
+        }
         this.openPath = ''
         this.noteAdapter = null
         this._embedCache = {}

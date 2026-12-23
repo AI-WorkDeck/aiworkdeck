@@ -285,6 +285,7 @@ public class VaultController {
     public ResponseEntity<Map<String, Object>> importFile(@RequestHeader(value = "X-Session-Id", required = false) String sid,
                                                           @RequestBody Map<String, Object> body) {
         return handle(sid, u -> {
+            long chosen = vault.selectionNumber(); // 下面按「是不是团队」决定要不要替换客户名称，写入时必须还是同一个知识库
             ProjectFile file = readableFile(body, u);
             String markdown = converter.toMarkdown(file);
             boolean replace = Boolean.TRUE.equals(body.get("replaceNames"));
@@ -307,7 +308,8 @@ public class VaultController {
             String content = VaultReview.withProps(clean.markdown(),
                     review.savedProps(category, clean.source(), file.getId(), file.getProjectId(), clean.replaced()));
             if (summaryLine != null) content = VaultReview.insertAfterProps(content, summaryLine);
-            return vault.createUnique(folderFor(body, category), clean.name(), content);
+            String finalContent = content;
+            return vault.whileSelected(chosen, () -> vault.createUnique(folderFor(body, category), clean.name(), finalContent));
         });
     }
 
@@ -416,12 +418,17 @@ public class VaultController {
     @PostMapping("/onboarding/start")
     public ResponseEntity<Map<String, Object>> onboardingStart(@RequestHeader(value = "X-Session-Id", required = false) String sid,
                                                                @RequestBody Map<String, Object> body) {
-        return handle(sid, u -> onboarding.start(u, str(body, "path")));
+        return handle(sid, u -> onboarding.start(u, str(body, "path"), longOrNull(str(body, "destination"))));
     }
 
     @PostMapping("/onboarding/resume")
-    public ResponseEntity<Map<String, Object>> onboardingResume(@RequestHeader(value = "X-Session-Id", required = false) String sid) {
-        return handle(sid, u -> onboarding.resume(u));
+    public ResponseEntity<Map<String, Object>> onboardingResume(@RequestHeader(value = "X-Session-Id", required = false) String sid,
+                                                                @RequestBody(required = false) Map<String, Object> body) {
+        return handle(sid, u -> onboarding.resume(u, longOrNull(str(body, "destination"))));
+    }
+
+    private static Long longOrNull(String v) {
+        return v == null || v.isBlank() ? null : parseLong(v);
     }
 
     @PostMapping("/onboarding/pause")

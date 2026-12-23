@@ -5336,8 +5336,8 @@ export const markVaultNoteChecked = (path) => vaultCall('/review/check', 'POST',
 export const askVault = (question) => vaultCall('/ask', 'POST', { question }, 150000);
 // 首次引导（dev-board#2007）：把一个资料文件夹整理成知识库
 export const scanVaultOnboarding = (path) => vaultCall('/onboarding/scan', 'POST', { path });
-export const startVaultOnboarding = (path) => vaultCall('/onboarding/start', 'POST', { path });
-export const resumeVaultOnboarding = () => vaultCall('/onboarding/resume', 'POST', {});
+export const startVaultOnboarding = (path, destination) => vaultCall('/onboarding/start', 'POST', { path, destination });
+export const resumeVaultOnboarding = (destination) => vaultCall('/onboarding/resume', 'POST', { destination });
 export const pauseVaultOnboarding = () => vaultCall('/onboarding/pause', 'POST', {});
 export const getVaultOnboarding = () => vaultCall('/onboarding/status').then((d) => (d && d.job) || null);
 export const dismissVaultOnboarding = () => vaultCall('/onboarding/dismiss', 'POST', {});

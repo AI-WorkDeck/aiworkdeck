@@ -81,7 +81,9 @@ public class VaultAskService {
         String question = question0 == null ? "" : question0.trim();
         if (question.isEmpty()) throw new VaultService.VaultException("invalid_request", "empty question");
         if (question.length() > 2000) question = question.substring(0, 2000);
-        VaultReviewService.Team team = review.team();
+        vault.refreshTeamInBackground();
+        long chosen = vault.selectionNumber();
+        VaultReviewService.Team team = review.lastKnownTeam();
         List<String> all = new ArrayList<>();
         long chars = 0;
         for (VaultService.Entry e : vault.tree()) {
@@ -121,6 +123,7 @@ public class VaultAskService {
                  .append(meta.checked() ? "checked" : "pending").append("\" category=\"").append(meta.category())
                  .append("\"><![CDATA[\n").append(body.replace("]]>", "]]&gt;")).append("\n]]></note>\n");
         }
+        if (!vault.isSelected(chosen)) return ask(userId, question); // 选笔记时知识库换了：重新选，不混着用
         boolean english = LangText.isEnglish();
         String raw = ai.complete(userId, system(english), "<question>" + question + "</question>\n<notes>\n" + notes + "</notes>");
         JsonNode node = parse(raw);
