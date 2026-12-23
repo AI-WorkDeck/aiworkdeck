@@ -1,13 +1,11 @@
 ---
 name: contract-approval-note
+display_name: 合同审批说明
 description: 读完合同后，写一页给业务部门和领导看的审批说明，列出要点、风险和需要谁决定的事。
-license: 仅供本公司使用
-metadata:
-  version: "1.0.0"
-  author: 青禾法律科技
-  language: "zh-CN, en-US"
-  aiworkdeck-display-name: 合同审批说明
-  aiworkdeck-triggers: "合同审批说明, 写审批说明, 审批意见"
+version: 1.0.0
+author: 青禾法律科技
+languages: [zh-CN, en-US]
+triggers: [合同审批说明, 写审批说明, 审批意见]
 ---
 # 合同审批说明
 

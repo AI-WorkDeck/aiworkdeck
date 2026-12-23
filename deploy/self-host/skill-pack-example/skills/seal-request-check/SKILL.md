@@ -1,13 +1,11 @@
 ---
 name: seal-request-check
+display_name: 用印申请核对
 description: 用印前核对申请单、合同定稿和授权文件是否一致，列出不能盖章的原因。
-license: 仅供本公司使用
-metadata:
-  version: "1.0.0"
-  author: 青禾法律科技
-  language: "zh-CN, en-US"
-  aiworkdeck-display-name: 用印申请核对
-  aiworkdeck-triggers: "用印核对, 核对用印, 盖章前检查"
+version: 1.0.0
+author: 青禾法律科技
+languages: [zh-CN, en-US]
+triggers: [用印核对, 核对用印, 盖章前检查]
 ---
 # 用印申请核对
 

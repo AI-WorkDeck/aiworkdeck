@@ -152,6 +152,10 @@ node brand/tools/validate.mjs --draft ~/brand-qinghe
 | 更多界面语言 | 在 `features.locales` 里加语言代码，可选的见 `brand/locales.json` |
 | 试用码、捐赠、开源展示、论坛、聊天室、测验、会员等级 | `features` 里的 `trialCodes`、`donations`、`openSourceCards`、`community`、`chatRoom`、`quiz`、`membershipTiers` 改成 `true` |
 
+### 自己的技能
+
+想让 AI 按你自己的做法处理某类事情，可以写自己的技能，放进自己的插件市场，或随产品预装。做法见[自己的技能包](own-skills.zh-CN.md)。
+
 ### 价格
 
 没有 `pricing.json` 就什么都不卖：没有定价页，没有套餐和充值按钮，插件市场也没有付费项目。要收费，就在品牌文件夹里新建它：
