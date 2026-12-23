@@ -5,6 +5,10 @@
   "description": "Zero-dependency stdio bridge to the AI WorkDeck local MCP server — lets Claude Desktop, Cursor, and other stdio MCP clients propose reviewable Word (.docx) tracked changes.",
   "license": "AGPL-3.0-or-later",
   "type": "module",
+  "app": {
+    "name": "AI WorkDeck",
+    "port": 5269
+  },
   "publishConfig": {
     "access": "public"
   },
