@@ -3,13 +3,12 @@
 <template><BusinessPanel v-if="context" :project-id="Number(context.projectId)" :view-placement="context.surface || 'workspace'" :prepare-file="prepareFile" :generation-request="generationRequest" @open-file="openFile" @request-file-select="selectFile" @request-active-file="activeFile" @request-scope-select="selectScope" /></template>
 <script>
 import BusinessPanel from '@business-panel'
-import { applyI18nLocale, setBrandTexts } from '@/i18n'
+import { applyI18nLocale } from '@/i18n'
 export default {
   components: { BusinessPanel },
   data: () => ({ context: null }),
   async mounted() {
     const context = await window.awd.ready()
-    setBrandTexts(context.brand?.texts)
     applyI18nLocale(context.language)
     this.context = context
     window.awd.events.on('account.changed', () => { this.context = null })

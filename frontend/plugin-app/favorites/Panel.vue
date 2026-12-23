@@ -11,7 +11,7 @@
            .empty-workspace/.empty-logo-tile 范式），不再是一行纯文字。 -->
       <view v-else-if="items.length === 0" class="empty">
         <view class="empty-logo-tile">
-          <image :src="brandMark" class="empty-state-img" mode="aspectFit" />
+          <image v-if="brandMark" :src="brandMark" class="empty-state-img" mode="aspectFit" />
         </view>
         <text class="empty-title">{{ $t('panels.pfEmpty') }}</text>
         <text class="empty-sub">{{ $t('panels.pfEmptyHint') }}</text>
