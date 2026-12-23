@@ -170,10 +170,13 @@ node brand/tools/validate.mjs --release ~/brand-qinghe
 ```bash
 git clone https://github.com/你的组织/aiworkdeck.git && cd aiworkdeck
 git remote add upstream https://github.com/AI-WorkDeck/aiworkdeck.git
-git switch -c my-brand
+git fetch upstream --tags
+git switch -c my-brand v0.98.0
 ```
 
-fork 里有两个分支：`master` 永远和上游一样；`my-brand` 只比它多下面这一个文件。上游没有同名文件，更新时不会冲突。
+`v0.98.0` 换成你要用的正式版。分支要从正式版开始，不要从最新的提交开始。
+
+fork 里有两个分支：`master` 永远和上游一样；`my-brand` 是你选的正式版，再加下面这一个文件。上游没有同名文件，更新时不会冲突。
 
 新建 `.github/workflows/my-desktop.yml`：
 
