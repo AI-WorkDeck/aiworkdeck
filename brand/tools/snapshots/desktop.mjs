@@ -40,9 +40,13 @@ export default async function collect(all) {
 /** The fixed texts of the Windows installer. */
 function nsisDefines(root) {
   const out = {}
-  for (const rel of ['desktop/build/installer.nsh', 'desktop/build/win/file-associations.nsh']) {
-    for (const m of fs.readFileSync(path.join(root, rel), 'utf8').matchAll(/^\s*!define (AWD_\w+) "([^"]*)"/gm)) out[m[1]] = m[2]
+  // The probe loaded the builder config, which wrote brand.nsh (ignored by git).
+  for (const rel of ['desktop/build/win/generated/brand.nsh', 'desktop/build/installer.nsh', 'desktop/build/win/file-associations.nsh']) {
+    const file = path.join(root, rel)
+    if (!fs.existsSync(file)) continue // trees from before the brand folder (--against)
+    for (const m of fs.readFileSync(file, 'utf8').matchAll(/^\s*!define (AWD_\w+) "([^"]*)"/gm)) out[m[1]] = m[2].replaceAll('${AWD_BRAND_NAME}', out.AWD_BRAND_NAME)
   }
+  delete out.AWD_BRAND_NAME // only a helper for the values above
   return out
 }
 

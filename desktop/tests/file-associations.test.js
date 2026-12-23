@@ -6,6 +6,9 @@ const fs = require('node:fs')
 const path = require('node:path')
 const config = require('../package.json').build
 const script = fs.readFileSync(path.join(__dirname, '../build/win/file-associations.nsh'), 'utf8')
+// The brand's defines (build/win/generated/brand.nsh) come from the builder config
+const { nsisDefines } = require('../electron-builder.config.cjs')
+const brandDefines = nsisDefines(require('../main/brand').brand)
 const installer = fs.readFileSync(path.join(__dirname, '../build/installer.nsh'), 'utf8')
 
 test('mac and Windows register the same supported document/image candidates without default takeover', () => {
@@ -27,7 +30,9 @@ test('mac and Windows register the same supported document/image candidates with
 // uninstall preserves other handlers and user defaults; it does not replace a Windows smoke test.
 function registryHarness() {
   const variables = { PRODUCT_FILENAME: 'AI WorkDeck' }
-  for (const [, name, value] of script.matchAll(/^!define (\w+) "([^"]*)"/gm)) variables[name] = value
+  for (const [, name, value] of (brandDefines + script).matchAll(/^!define (\w+) "([^"]*)"/gm)) {
+    variables[name] = value.replace(/\$\{(\w+)\}/g, (_, key) => variables[key])
+  }
   const macros = new Map([...script.matchAll(/^!macro (\w+)([^\n]*)\n([\s\S]*?)^!macroend/gm)]
     .map(([, name, parameters, body]) => [name, { parameters: parameters.trim().split(/\s+/).filter(Boolean), body }]))
   const registry = new Map()
@@ -101,7 +106,7 @@ test('uninstall removes the empty Software\\AI WorkDeck key and keeps it when so
   for (const text of [script, crlf(script)]) {
     const lines = macroLines(text, 'AwdUnregisterFileAssociations')
     const capabilities = lines.indexOf('DeleteRegKey HKCU "${AWD_FILE_CAPABILITIES}"')
-    const parent = lines.indexOf('DeleteRegKey /ifempty HKCU "Software\\AI WorkDeck"')
+    const parent = lines.indexOf('DeleteRegKey /ifempty HKCU "Software\\${AWD_BRAND_NAME}"')
     assert.ok(capabilities >= 0 && parent > capabilities, 'the parent key goes after its Capabilities subkey, and only if empty')
   }
   const h = registryHarness()
@@ -116,7 +121,7 @@ test('uninstall removes the empty Software\\AI WorkDeck key and keeps it when so
 // all-users uninstaller, which runs in the all context; an update (the old uninstaller runs with --updated,
 // ${isUpdated}) must leave it, because electron-builder copies the new setup there right after.
 function uninstallFolderRemovals(isUpdated, installMode = 'CurrentUser', text = installer) {
-  const dir = text.match(/^!define AWD_UPDATER_CACHE_DIR "([^"]*)"/m)[1]
+  const dir = brandDefines.match(/^!define AWD_UPDATER_CACHE_DIR "([^"]*)"/m)[1]
   let context = installMode === 'all' ? 'all' : 'current'
   const removed = []
   const stack = []
