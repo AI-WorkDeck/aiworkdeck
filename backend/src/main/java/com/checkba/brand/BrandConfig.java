@@ -40,7 +40,7 @@ public final class BrandConfig {
 
     private static final List<String> SITE_IDS = List.of("cn", "intl");
     private static final Pattern TOKEN =
-            Pattern.compile("\\[\\[((?:brand|company|support|web|source|data)(?:\\.[a-z]+)?(?::[a-z]{2,8})?)]]");
+            Pattern.compile("\\[\\[((?:brand|company|support|web|source|data|desktop)(?:\\.[a-z]+)?(?::[a-z]{2,8})?)]]");
 
     private static volatile BrandConfig current = load(path ->
             BrandConfig.class.getResourceAsStream("/brand/" + path));
@@ -208,6 +208,7 @@ public final class BrandConfig {
             case "support.main" -> supportEmail();
             case "source.url" -> or(sourceUrl(), "");
             case "data.dir" -> text("ids.dataDirName");
+            case "desktop.port" -> list("ids.ports").get(0);
             default -> token.startsWith("brand:") ? text(name + "forms." + token.substring(6)) : null;
         };
         if (value == null) throw new IllegalStateException("brand token [[" + token + "]] has no value for " + locale);
