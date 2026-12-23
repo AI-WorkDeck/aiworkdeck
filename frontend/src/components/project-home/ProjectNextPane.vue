@@ -184,13 +184,14 @@ import LinkGlyph from '@/components/project-home/LinkGlyph.vue'
 import { ICONS, fileGlyph } from '@/config/icons.js'
 import { fileKindClass } from '@/pages/project-overview/fileKind.js'
 import { host } from '@/services/host.js'
+import { onSessionChanged } from '@/utils/auth.js'
 import { errorText } from '@/utils/errorToast.js'
 import { personalName } from '@/utils/editorAuthor.js'
 import { formatActivityTime } from '@/utils/projectHomeFormat.js'
 import { nativeEvent, nativeDataTransfer, isExternalFileDrag, claimExternalDrop, captureDroppedFiles } from '@/utils/fileTreeExternalDrop.js'
 import { isDone } from '@/components/calendar/taskUtils.js'
 import { taskStore, loadProjectTasks, createTask, updateTask, deleteTask, subscribe } from '@/utils/taskStore.js'
-import { loadOverview, overviewPart, profileField, saveProfileField, rereadProfile } from '@/utils/projectOverviewStore.js'
+import { SLOW_MS, loadOverview, overviewPart, profileField, saveProfileField, rereadProfile } from '@/utils/projectOverviewStore.js'
 import { GROUP_LIMIT, chooseHero, urgentTask, heroActions, heroPeers, peersText, heroTimeLine, taskWhen, buildTaskRows, isMine, fileRows, nextStepDraft, msToNextMidnight } from '@/components/project-home/overviewNext.js'
 import { completeNextStep, undoNextStep, isDraftTwin } from '@/components/project-home/nextStepFlow.js'
 
@@ -226,8 +227,9 @@ export default {
     hideConversations: { type: Boolean, default: false },
   },
   // open-task(task | null=新建)；open-file({fileId})；view-all('files'|'conversations')，任务就地展开；
+  // ready-change(有没有可见内容)：没有时宿主别收标签栏；
   // import-files(File[]) 在 drop 同步阶段就已捕获；new-document(触发按钮的 DOM，菜单贴着它弹)
-  emits: ['open-task', 'open-file', 'open-conversation', 'view-all', 'new-document', 'choose-files', 'import-files'],
+  emits: ['open-task', 'open-file', 'open-conversation', 'view-all', 'new-document', 'choose-files', 'import-files', 'ready-change'],
   data() {
     return {
       now: new Date(),
@@ -429,6 +431,8 @@ export default {
   watch: {
     // 工作台里换项目不会重建组件：半截的状态不许带到另一份案卷
     projectId() {
+      this.access = null
+      this.syncAccess()
       this.resetLocal()
       this.load()
     },
@@ -437,6 +441,9 @@ export default {
     canEdit: 'syncAccess',
     isClient: 'syncAccess',
     userId: 'syncAccess',
+    ready(value) {
+      this.$emit('ready-change', value)
+    },
     heroKey(key, before) {
       if (key && before) this.heroSwapped = true
     },
@@ -457,12 +464,15 @@ export default {
     this.midnightTimer = null
     // 赶在第一次渲染之前：数据在缓存里时，第一帧就是完整的一列
     this.syncAccess()
+    this.$emit('ready-change', this.ready)
   },
   mounted() {
     this.load()
+    this.offSession = onSessionChanged(() => this.forget())
     this.unsubscribe = subscribe((event) => {
       // AI 或别处改了任务：缓存已作废，重取
       if (event.kind === 'external') this.loadTasks()
+      else if (event.kind === 'project-loaded') this.noteListLoaded(event)
       else if (['created', 'updated', 'deleted'].includes(event.kind)) this.noteWritten(event)
     })
     this.scheduleMidnight()
@@ -471,6 +481,7 @@ export default {
   },
   beforeUnmount() {
     if (this.unsubscribe) this.unsubscribe()
+    if (this.offSession) this.offSession()
     clearTimeout(this.undoTimer)
     clearTimeout(this.midnightTimer)
     window.removeEventListener('focus', this.touchNow)
@@ -530,6 +541,11 @@ export default {
       let force = !!(options && options.force) || run.stale
       run.stale = false
       run.loading++
+      const slow = setTimeout(() => {
+        if (run !== this.tasksRun) return
+        this.tasksError = new Error('timeout')
+        this.tasksSettled = true
+      }, SLOW_MS)
       try {
         do {
           await loadProjectTasks(pid, { force })
@@ -544,13 +560,24 @@ export default {
         if (Object.keys(this.written).length) run.stale = true
         if (pid === this.projectId) this.tasksError = e || new Error('tasks')
       }
+      clearTimeout(slow)
       run.loading--
       if (pid === this.projectId) this.tasksSettled = true
     },
-    /** 一次写操作落地（taskStore 在更新缓存的同一拍通知）。列表请求在途才需要记 */
+    /** 别处取回了完整的列表（左栏、资源管理器、日程），自己没有请求在途：它就是最新的，不再盖着 */
+    noteListLoaded({ projectId }) {
+      if (this.tasksRun.loading || String(projectId) !== String(this.projectId)) return
+      this.written = {}
+      this.tasksRun.stale = false
+      this.tasksError = null
+    },
+    /**
+     * 一次写操作落地（taskStore 在更新缓存的同一拍通知）。两种情况要自己记：列表请求在途；
+     * 或缓存已作废（loadedAt 为 0，重取又失败了），taskStore 这时不更新列表，页面还显示着旧的
+     */
     noteWritten({ kind, id, task }) {
       const key = kind === 'deleted' ? id : task.id
-      if (!this.tasksRun.loading) {
+      if (!this.tasksRun.loading && this.taskEntry && this.taskEntry.loadedAt) {
         if (!(key in this.written)) return
         const { [key]: _, ...rest } = this.written
         this.written = rest
@@ -572,12 +599,20 @@ export default {
       // 确认过一次就不再退回「只凭记录」：身份重查期间那三样不闪
       const provisional = this.provisional && (!before || before.provisional)
       this.access = { userId: this.userId, canEdit: this.canEdit && !this.isClient, isClient: this.isClient, provisional }
+      // 变成客户或失去写权限：撤销条里有刚完成的那句话，也撤不了了
+      if (!this.access.canEdit) {
+        clearTimeout(this.undoTimer)
+        this.undoBar = null
+      }
       if (this.$el && !this.isClient && (!before || before.isClient)) loadOverview(this.projectId, this.lawyerParts())
+    },
+    /** 换了身份：上一个人的一概不留。不重取——会话刚没，页面马上要离开，再发请求只会又收到一次「未登录」 */
+    forget() {
+      this.access = null
+      this.resetLocal()
     },
     resetLocal() {
       clearTimeout(this.undoTimer)
-      this.access = null
-      this.syncAccess()
       this.tasksSettled = false
       this.tasksError = null
       this.completingId = null
@@ -650,7 +685,7 @@ export default {
     },
     async undo() {
       const bar = this.undoBar
-      if (!bar || bar.blocked || this.undoing) return
+      if (!this.rules.canEdit || !bar || bar.blocked || this.undoing) return
       this.undoing = true
       const pid = this.projectId
       clearTimeout(this.undoTimer)

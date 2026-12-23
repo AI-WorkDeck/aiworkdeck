@@ -5,7 +5,7 @@
 import { importDroppedFiles, chooseAndImportFiles } from '@/utils/projectImport.js'
 import { DIGEST_MS } from '@/utils/taskReminders.js'
 import { loadProjectTasks } from '@/utils/taskStore.js'
-import { adoptProjectFiles, clearProjectTreeSource, expireOverviewPart, loadOverviewPart, overviewPart, setProjectTreeSource } from '@/utils/projectOverviewStore.js'
+import { SLOW_MS, adoptProjectFiles, clearProjectTreeSource, expireOverviewPart, loadOverviewPart, overviewPart, setProjectTreeSource } from '@/utils/projectOverviewStore.js'
 import { clientMembership } from '@/components/project-home/overviewNext.js'
 import { errorText } from '@/utils/errorToast.js'
 import { getCurrentUser, getSessionId } from '@/utils/auth.js'
@@ -19,6 +19,12 @@ export function projectOverviewPaneData() {
     projectImporting: false,
     // 身份、项目、成员的读取已经有结论（含失败）
     permissionUserSettled: false,
+    // 当前用户没读到（断网、5xx、回包不对）。有新结果才改，重查期间保留上一次的结论
+    permissionUserFailed: false,
+    // 打开之后等了 SLOW_MS，用户、项目、成员三样还没齐：不再干等
+    overviewIdentityLate: false,
+    // 主列有没有可见内容（ProjectNextPane 报上来）
+    overviewReady: false,
     projectInfoFailed: false,
     projectMembersFailed: false,
     // 案件库的参与人名单已成功并入 projectMembers
@@ -42,10 +48,10 @@ export const projectOverviewPaneComputed = {
   },
   /**
    * 中间是律师的概览主列、一个标签都没有：标签栏不占空带，「＋」里的新建在主列里有。
-   * 客户的主列里没有这些入口，他的标签栏始终在（身份未知时也先留着）；对话模式的「收起画布」在这条里，也留着。
+   * 客户的主列里没有这些入口，他的标签栏始终在（身份未知、主列还没有内容时也先留着）；对话模式的「收起画布」在这条里，也留着。
    */
   overviewHidesTabs() {
-    return this.overviewSettled && !this.isChatMode && this.overviewAudience === 'lawyer'
+    return this.overviewSettled && this.overviewReady && !this.isChatMode && this.overviewAudience === 'lawyer'
   },
   showProjectNext() {
     return this.overviewSettled && overviewCenterMode({
@@ -91,7 +97,7 @@ export const projectOverviewPaneComputed = {
       ownsProject: this.projectInfoLoaded && !!project && String(project.id) === String(this.projectId)
         && project.userId != null && !!user && user.id != null && String(project.userId) === String(user.id),
       remembered: !!this.overviewRemembered && this.overviewRemembered.canEdit !== undefined,
-      unreadable: this.projectInfoFailed || this.projectMembersFailed,
+      unreadable: this.permissionUserFailed || this.projectInfoFailed || this.projectMembersFailed || this.overviewIdentityLate,
       settled: this.overviewConfirmed,
     }
   },
@@ -111,7 +117,7 @@ export const projectOverviewPaneComputed = {
   /** 确认之前先用上次的结论（没有记录的本机项目按能写算），确认之后以确认的为准。真正的拦截在后端 */
   overviewCanEdit() {
     if (this.overviewAudience !== 'lawyer') return false
-    if (this.overviewConfirmed || this.projectInfoFailed || this.projectMembersFailed) return this.canWriteProject
+    if (this.overviewConfirmed || this.projectInfoFailed || this.projectMembersFailed || this.permissionUserFailed) return this.canWriteProject
     const last = this.overviewRemembered && this.overviewRemembered.canEdit
     return last === undefined || last === null ? true : last
   },
@@ -120,7 +126,7 @@ export const projectOverviewPaneComputed = {
     const id = this.currentUser && this.currentUser.id
     if (id != null && id !== '') return id
     if (this.overviewRemembered && this.overviewRemembered.userId != null) return this.overviewRemembered.userId
-    return this.permissionUserSettled ? '' : null
+    return this.permissionUserSettled || this.overviewIdentityLate ? '' : null
   },
   /** 确认过的结论变了就记下来，下次进这份案卷首帧就用得上 */
   overviewAccessToRemember() {
@@ -171,12 +177,30 @@ export const projectOverviewPaneMethods = {
    */
   startOverviewEarly(query) {
     if (!this.hasNamedProject) return
+    this._overviewLateTimer = setTimeout(() => { if (!this._overviewWasConfirmed) this.overviewIdentityLate = true }, SLOW_MS)
+    this._overviewWake = () => { if (document.visibilityState !== 'hidden') this.retryCurrentUser() }
+    window.addEventListener('focus', this._overviewWake)
+    document.addEventListener('visibilitychange', this._overviewWake)
     const plainOpen = Object.keys(query || {}).every((k) => k === 'id' || (k === 'pane' && query.pane !== 'projects'))
     if (plainOpen && !this.hasTabsToRestore()) this.tabsRestored = true
     loadProjectTasks(this.projectId).catch((e) => console.warn('[project-overview] 读取事项失败', e))
     if (this.showProjectNext) loadOverviewPart(this.projectId, 'profile')
   },
+  /** 回到前台时当前用户仍没读到就再读一次（窗口聚焦与可见性变化会先后各来一次，在途的不重发） */
+  async retryCurrentUser() {
+    if (!this.permissionUserFailed || this._userRetrying) return
+    this._userRetrying = true
+    try {
+      await this.loadRealUserInfo()
+    } finally {
+      this._userRetrying = false
+    }
+  },
   rememberOverviewAccess(signature) {
+    if (signature) {
+      this._overviewWasConfirmed = true
+      this.overviewIdentityLate = false
+    }
     const who = accessOwner()
     if (!signature || !who) return
     const saved = uni.getStorageSync(OVERVIEW_ACCESS_KEY)
@@ -193,6 +217,7 @@ export const projectOverviewPaneMethods = {
     if (this.overviewRemembered) this.overviewRemembered = { ...this.overviewRemembered, canEdit: undefined }
   },
   refreshProjectOverview() {
+    this.retryCurrentUser()
     for (const name of ['projectNext', 'projectHome']) {
       const pane = this.$refs[name]
       if (pane && pane.refresh) pane.refresh()
@@ -205,6 +230,11 @@ export const projectOverviewPaneMethods = {
   },
   unregisterOverviewTree() {
     clearProjectTreeSource(this._overviewTree)
+    clearTimeout(this._overviewLateTimer)
+    if (this._overviewWake) {
+      window.removeEventListener('focus', this._overviewWake)
+      document.removeEventListener('visibilitychange', this._overviewWake)
+    }
   },
   /**
    * 资源管理器手里那份是不是这个项目的整棵树，而且是它最近一次加载真的写进去的。

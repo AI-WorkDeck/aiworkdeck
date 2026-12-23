@@ -43,8 +43,8 @@
               <svg class="switcher-arrow" :class="{ 'is-open': projectSwitcherOpen }" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9" /></svg>
             </button>
             <view v-if="projectSwitcherOpen" class="switcher-mask" @tap.stop="projectSwitcherOpen = false"></view>
-            <view v-if="projectSwitcherOpen" class="switcher-menu" @tap.stop>
-              <input v-model="projectSwitcherQuery" class="switcher-search" :placeholder="$t('projects.searchPlaceholder')" :aria-label="$t('projects.searchPlaceholder')" @keydown.esc="projectSwitcherOpen = false" />
+            <view v-if="projectSwitcherOpen" class="switcher-menu" @tap.stop @keydown="onSwitcherMenuKeydown">
+              <input v-model="projectSwitcherQuery" class="switcher-search" :placeholder="$t('projects.searchPlaceholder')" :aria-label="$t('projects.searchPlaceholder')" />
               <view class="switcher-title"><text>{{ $t('projects.allProjects') }}</text></view>
               <view v-if="!switcherLoading" class="switcher-list awd-hairline-scroll">
                 <view
@@ -63,23 +63,23 @@
               <view v-else-if="!filteredSwitcherProjects.length" class="switcher-item switcher-empty">
                 <text>{{ $t('projects.noMatch') }}</text>
               </view>
-              <view v-if="hasNamedProject" class="switcher-item switcher-home" @tap="goProjectHome">
+              <view v-if="hasNamedProject" class="switcher-item switcher-home" role="button" tabindex="0" @tap="goProjectHome">
                 <text>{{ $t('workbench.projectHome') }}</text>
               </view>
-              <view v-if="hasNamedProject" class="switcher-item switcher-welcome" @tap="projectSwitcherOpen = false; openWelcomeTab()">
+              <view v-if="hasNamedProject" class="switcher-item switcher-welcome" role="button" tabindex="0" @tap="projectSwitcherOpen = false; openWelcomeTab()">
                 <text>{{ $t('welcome.openWelcome') }}</text>
               </view>
-              <view v-if="hasNamedProject && !isClientView" class="switcher-item" @tap="openMatterArchive('export')">
+              <view v-if="hasNamedProject && !isClientView" class="switcher-item" role="button" tabindex="0" @tap="openMatterArchive('export')">
                 <text>{{ $t('version.archiveMenuExport') }}</text>
               </view>
-              <view v-if="!isClientView" class="switcher-item" @tap="openMatterArchive('verify')">
+              <view v-if="!isClientView" class="switcher-item" role="button" tabindex="0" @tap="openMatterArchive('verify')">
                 <text>{{ $t('version.archiveMenuVerify') }}</text>
               </view>
-              <view class="switcher-item switcher-all" @tap="goAllProjects">
+              <view class="switcher-item switcher-all" role="button" tabindex="0" @tap="goAllProjects">
                 <text>{{ $t('workbench.allProjects') }}</text>
               </view>
               <!-- 问题 14：切换器里也能关项目，执行与菜单「文件 > 关闭项目」同一条 app:closeProject -->
-              <view v-if="hasNamedProject" class="switcher-item switcher-close" @tap="closeProjectFromSwitcher">
+              <view v-if="hasNamedProject" class="switcher-item switcher-close" role="button" tabindex="0" @tap="closeProjectFromSwitcher">
                 <text>{{ $t('workbench.closeProject') }}</text>
               </view>
             </view>
@@ -1185,6 +1185,7 @@
                   @new-document="onOverviewNewDocument"
                   @choose-files="onOverviewChooseFiles"
                   @import-files="onOverviewImportFiles"
+                  @ready-change="overviewReady = $event"
                 />
                 <!-- 客户的首屏：一行标题。任务要他自己打开左栏「项目概览」才出现（overviewAudience.js） -->
                 <view v-else-if="overviewSettled" class="client-quiet"><text class="empty-title">{{ $t('workbench.emptyWorkspace') }}</text></view>
@@ -5529,6 +5530,7 @@ export default {
           this.currentUser = { ...this.currentUser, ...res.data }
           this.permissionUserLoaded = res.data.id != null && res.data.id !== ''
             && ['USER', 'ADMIN', 'CLIENT'].includes(String(res.data.role || '').toUpperCase())
+          this.permissionUserFailed = !this.permissionUserLoaded
           this.userDisplayName = this.currentUser.displayName || this.userDisplayName
           // 身份刷新已作废旧成员请求；确认新身份后补齐同一项目的本机权限快照。
           if (this.permissionUserLoaded) await this.loadProjectMembers()
@@ -5537,7 +5539,10 @@ export default {
         // 缓存仍可显示头像，但身份未确认时不授予文档写权限。
         console.error('获取用户信息失败:', e)
       } finally {
-        if (request === this._permissionUserRequest) this.permissionUserSettled = true
+        if (request === this._permissionUserRequest) {
+          this.permissionUserSettled = true
+          this.permissionUserFailed = !this.permissionUserLoaded
+        }
       }
     },
     // 授权标识：桌面端查授权模式与账户连接状态
@@ -5836,6 +5841,23 @@ export default {
       if (!this.hasNamedProject) return
       this.projectSwitcherOpen = false
       this.toggleLeftPane('home')
+    },
+    /** 下拉里的动作项：回车 / 空格等于点它；Esc 收起下拉，焦点还给切换器按钮 */
+    onSwitcherMenuKeydown(event) {
+      // uni 会把事件换成普通对象，落在哪一项上要从原生事件取
+      const e = window.event && window.event.type === 'keydown' ? window.event : event
+      if (e.isComposing || e.keyCode === 229) return
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        this.projectSwitcherOpen = false
+        document.querySelector('.project-switcher')?.focus()
+        return
+      }
+      if (e.key !== 'Enter' && e.key !== ' ') return
+      const item = e.target.closest('.switcher-item[tabindex]')
+      if (!item) return
+      e.preventDefault()
+      if (!e.repeat) item.click()
     },
     openMatterArchive(mode = 'export') {
       if (this.isClientView) return

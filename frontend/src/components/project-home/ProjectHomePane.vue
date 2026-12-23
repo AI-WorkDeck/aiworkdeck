@@ -80,14 +80,15 @@ export default {
       return this.data('profile') || []
     },
     stats() {
-      return this.data('stats') || {}
+      // 律师一方的统计；缓存里可能还有上一个身份取来的
+      return (this.isLawyer && this.data('stats')) || {}
     },
     // C16：共享案卷的参与人以案件库为准（含客户），本机统计只知道本机这几位
     memberCount() {
       return this.sharedMemberCount == null ? Number(this.stats.memberCount) || 0 : this.sharedMemberCount
     },
     backgroundRuns() {
-      return this.isLawyer && Array.isArray(this.stats.backgroundRuns) ? this.stats.backgroundRuns : []
+      return Array.isArray(this.stats.backgroundRuns) ? this.stats.backgroundRuns : []
     },
     versions() {
       return this.data('versions') || []

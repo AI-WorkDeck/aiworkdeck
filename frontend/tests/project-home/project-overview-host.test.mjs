@@ -17,7 +17,7 @@ function host(over = {}, env = {}) {
   const mod = app.load('pages/project-overview/projectOverviewPane.js')
   const vm = {
     projectId: 3, hasNamedProject: true, splitMode: false, leftFiles: [], isChatMode: false, chatCanvasVisible: false, tabsRestored: true,
-    isClientView: false, currentUser: { id: 1, role: 'USER' }, permissionUserLoaded: true, leftPaneKey: 'files', sidebarCollapsed: false, localMode: false, overviewRemembered: null, canWriteProject: false, localProjectMembers: [], localProjectMembersLoaded: true, localProjectMembersProjectId: 3,
+    overviewReady: true, permissionUserFailed: false, overviewIdentityLate: false, isClientView: false, currentUser: { id: 1, role: 'USER' }, permissionUserLoaded: true, leftPaneKey: 'files', sidebarCollapsed: false, localMode: false, overviewRemembered: null, canWriteProject: false, localProjectMembers: [], localProjectMembersLoaded: true, localProjectMembersProjectId: 3,
     permissionUserSettled: true, projectInfoLoaded: true, projectInfoFailed: false, projectMembersFailed: false, cloudMembersMerged: false, collabCloud: { linked: false }, projectClientCount: 0,
     $refs: {}, $t: (k) => k, calls: [], ...over,
   }
@@ -41,6 +41,7 @@ test('中栏什么时候是概览：命名项目、不分屏、没有标签；�
   assert.equal(hides({}), true)
   assert.equal(hides({ isChatMode: true, chatCanvasVisible: true }), false, '对话模式保留标签栏里的「收起画布」')
   assert.equal(hides({ leftFiles: [{ id: 1 }] }), false)
+  assert.equal(hides({ overviewReady: false }), false, '主列还没有可见内容：标签栏先留着')
   // 客户：安静首屏、自己打开左栏概览后的客户版概览，标签栏与「＋」都照改版前在
   for (const leftPaneKey of ['dd-files', 'home']) {
     assert.equal(hides({ isClientView: true, leftPaneKey }), false)
@@ -55,7 +56,11 @@ test('身份：负责人立刻可用；其余等成员名单；读失败按客�
   assert.equal(ready({ localProjectMembersLoaded: false }), false)
   assert.equal(ready({ localProjectMembersLoaded: false, projectMembersFailed: true }), true)
   assert.equal(ready({ projectInfoLoaded: false, projectInfoFailed: true }), true)
-  assert.equal(ready({ permissionUserLoaded: false }), false)
+  assert.equal(ready({ permissionUserLoaded: false, permissionUserSettled: false }), false, '还在读')
+  for (const over of [{ permissionUserFailed: true }, { permissionUserSettled: false, overviewIdentityLate: true }]) {
+    const { vm } = host({ permissionUserLoaded: false, overviewRemembered: { userId: 1, canEdit: true }, ...over })
+    assert.deepEqual([vm.overviewAudience, vm.overviewProvisional, vm.overviewHidesTabs, vm.overviewUserId], ['client', false, false, 1], '读不到当前用户、或等太久：按客户处理，不停在「未知」')
+  }
   assert.equal(host({ localProjectMembersLoaded: false, projectMembersFailed: true }).vm.overviewIsClient, true)
   assert.equal(host({ localProjectMembersLoaded: false }).vm.overviewCanEdit, false, '身份未知时不给写按钮')
   const client = (over) => host(over).vm.overviewIsClient
@@ -393,9 +398,62 @@ test('左栏一开始就收着：概览自己取一次；确实是空项目才�
   assert.ok(odd.store.overviewPart(3, 'files').error)
 })
 
-test('主列很窄（479px 以下）只收内边距，不藏文件组', () => {
+test('样式源码检查（不是真排版）——主列很窄（479px 以下）只收内边距，不藏文件组', () => {
   const css = readFileSync(new URL('../../src/components/project-home/project-next-pane.scss', import.meta.url), 'utf8')
   const narrowRules = css.match(/@container next-pane \(max-width: 479px\) \{([\s\S]*?)\n\}/)[1]
   assert.deepEqual(narrowRules.trim().split('\n').map((l) => l.trim()), ['.next-column { padding: var(--awd-space-4); }', '.next-hero { padding: var(--awd-space-4); }'])
   assert.doesNotMatch(css, /display: none/)
+})
+
+// ---- 顶栏切换器下拉：真模板 + 真方法 ----
+test('切换器下拉能用键盘走完：动作项都在 Tab 次序里，回车 / 空格打开欢迎页并收起下拉，Esc 收起并把焦点还给按钮', async () => {
+  const { Vue, t } = await import('./_overview-mount.mjs')
+  const from = PAGE.indexOf('<view v-if="projectSwitcherOpen" class="switcher-menu"')
+  // uni 在 H5 上把 @tap 编译成 click
+  const menu = PAGE.slice(from, PAGE.indexOf('<view v-if="isScratchWorkspace"', from)).replaceAll('@tap', '@click')
+  const at = PAGE.indexOf('    onSwitcherMenuKeydown(event) {')
+  const method = new Function(`return ({${PAGE.slice(at, PAGE.indexOf('\n    },', at) + 7)}}).onSwitcherMenuKeydown`)()
+  const ran = []
+  const el = document.createElement('div'); document.body.append(el)
+  const run = (name) => function (arg) { this.projectSwitcherOpen = false; ran.push(typeof arg === 'string' ? name + ':' + arg : name) }
+  const app = Vue.createApp({
+    template: `<div><button class="project-switcher">v</button>${menu}</div>`,
+    data: () => ({ projectSwitcherOpen: true, projectSwitcherQuery: '', switcherLoading: false, switcherLoadFailed: false, filteredSwitcherProjects: [{ id: 1, name: '甲案' }], hasNamedProject: true, isClientView: false }),
+    methods: { onSwitcherMenuKeydown: method, goProjectHome: run('home'), openWelcomeTab: run('welcome'), openMatterArchive: run('archive'), goAllProjects: run('all'), closeProjectFromSwitcher: run('close'), switchToProject() {}, loadSwitcherProjects() {} },
+  })
+  app.config.globalProperties.$t = t
+  app.config.compilerOptions.isCustomElement = (tag) => ['view', 'text'].includes(tag)
+  const vm = app.mount(el)
+  const press = async (target, k) => { const e = new window.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }); target.dispatchEvent(e); await settle(); return e }
+  const items = () => [...el.querySelectorAll('.switcher-menu [tabindex="0"]')]
+  assert.equal(items().length, 6)
+  assert.ok(items().every((i) => i.getAttribute('role') === 'button'))
+  assert.ok(items()[1].classList.contains('switcher-welcome'), '「项目概览」之后就是「打开欢迎页」')
+  const want = ['home', 'welcome', 'archive:export', 'archive:verify', 'all', 'close']
+  for (const k of ['Enter', ' ']) {
+    ran.length = 0
+    for (let i = 0; i < want.length; i++) {
+      vm.projectSwitcherOpen = true; await settle()
+      items()[i].focus()
+      const e = await press(document.activeElement, k)
+      assert.ok(e.defaultPrevented)
+      assert.equal(el.querySelector('.switcher-menu'), null)
+    }
+    assert.deepEqual(ran, want)
+  }
+  for (const pick of ['.switcher-search', '.switcher-welcome']) {
+    vm.projectSwitcherOpen = true; await settle()
+    el.querySelector(pick).focus()
+    await press(document.activeElement, 'Escape')
+    assert.equal(el.querySelector('.switcher-menu'), null)
+    assert.equal(document.activeElement, el.querySelector('.project-switcher'))
+  }
+  // 搜索框里敲空格、回车照常，不当成点了哪一项
+  vm.projectSwitcherOpen = true; await settle()
+  ran.length = 0
+  assert.equal((await press(el.querySelector('.switcher-search'), ' ')).defaultPrevented, false)
+  assert.deepEqual(ran, [])
+  app.unmount(); el.remove()
+  const css = readFileSync(new URL('../../src/pages/project-overview/project-overview.scss', import.meta.url), 'utf8')
+  assert.match(css, /\.switcher-item:focus-visible \{\s*outline:/)
 })

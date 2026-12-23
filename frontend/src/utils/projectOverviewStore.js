@@ -25,6 +25,8 @@ import {
   getVersionTimeline,
   getFileText,
 } from '@/services/api.js'
+import { onSessionChanged } from '@/utils/auth.js'
+import { taskStore } from '@/utils/taskStore.js'
 import { GROUP_LIMIT, summarizeFiles, summarizeConversations } from '@/components/project-home/overviewNext.js'
 import { summarizeTemplateProfile } from '@/utils/projectHomeFormat.js'
 
@@ -45,6 +47,12 @@ export function clearProjectTreeSource(fn) {
 
 /** 两块面板先后挂载、切面板来回：这段时间内的数据算新的，不重复取。 */
 const FRESH_MS = 3000
+/**
+ * 等这么久还没回来就先按失败处理，给出可重试的错误行；迟到的响应回来仍会接上，错误行自己消失。
+ * 取 15 秒：与外壳「仍在启动」的提示同一个点（shellBoot.js），正常启动不到 10 秒；
+ * 不动 request() 自己的超时（uni 缺省 60 秒），桌面端冷启动时请求被暂扣着，掐断了就得用户自己重试。
+ */
+export const SLOW_MS = 15000
 const inflight = new Map()
 const seq = {}
 
@@ -107,6 +115,11 @@ export function loadOverviewPart(projectId, part, { force = false, restart = fal
     if (!force && cached && cached.at && Date.now() - cached.at < FRESH_MS) return Promise.resolve()
   }
   const mine = (seq[key] = (seq[key] || 0) + 1)
+  const slow = setTimeout(() => {
+    if (seq[key] !== mine) return
+    inflight.delete(key) // 重试要能真的再发一次
+    write(projectId, part, { data: cached ? cached.data : null, at: 0, error: new Error('timeout') })
+  }, SLOW_MS)
   const run = (async () => {
     let data = cached ? cached.data : null
     let error = null
@@ -115,6 +128,7 @@ export function loadOverviewPart(projectId, part, { force = false, restart = fal
     } catch (e) {
       error = e || new Error('overview')
     }
+    clearTimeout(slow)
     // 乱序护栏：后发的请求（或直接写入）已经更新过，这次的响应——成功或失败——都作废
     if (seq[key] !== mine) return
     inflight.delete(key)
@@ -135,6 +149,19 @@ export function putOverviewPart(projectId, part, data) {
   inflight.delete(key)
   write(projectId, part, { data, at: Date.now(), error: null })
 }
+
+/**
+ * 换了身份：上一个人取来的一概不留（网页端退出登录不刷新页面，内存还在），在途的响应也作废。
+ * 任务缓存一起清：概览直接画它。
+ */
+export function clearOverviewStore() {
+  for (const key of Object.keys(seq)) seq[key]++
+  inflight.clear()
+  overviewStore.byProject = {}
+  taskStore.byProject = {}
+  taskStore.global = { list: [], summary: null, loadedAt: 0, ranges: [] }
+}
+onSessionChanged(clearOverviewStore)
 
 /** 资源管理器刚拉完整棵树：直接用它，不再为概览多取一次。 */
 export function adoptProjectFiles(projectId, allFiles) {

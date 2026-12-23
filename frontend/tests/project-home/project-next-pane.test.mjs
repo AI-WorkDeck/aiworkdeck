@@ -1287,3 +1287,237 @@ test('点列表行拿到的是重取之后的最新任务；那条已经不在�
   assert.equal(world.db.fields.nextStep, '手填')
   pane.unmount()
 })
+
+test('任务缓存作废、重取又失败，这时点「标为完成」：任务不弹回来当主角；之后别处取回新列表，就以新列表为准', async () => {
+  const world = backend({ tasks: TWO() })
+  const pane = await open(world)
+  const store = pane.app.load('utils/taskStore.js')
+  const lists = slowLists(world)
+  lists.slow()
+  const warn = console.warn; console.warn = () => {}
+  store.noteTasksChangedElsewhere()
+  lists.waits[0].fail(); await settle()
+  console.warn = warn
+  assert.equal(heroOf(pane), 'A', '还显示着旧列表')
+  pane.$('.next-complete').click()
+  await settle()
+  assert.equal(world.db.tasks[0].status, 'DONE')
+  assert.equal(heroOf(pane), 'B')
+  // 别处又把它打开，左栏（不是主列）取回了新列表
+  world.db.tasks[0].status = 'OPEN'
+  const elsewhere = store.loadProjectTasks(3, { force: true })
+  lists.waits.at(-1).go(); await elsewhere; await settle()
+  assert.deepEqual(pane.vm().written, {})
+  assert.equal(heroOf(pane), 'A')
+  pane.unmount()
+})
+
+test('写操作在途时换项目（组件复用）：上一个项目的屏蔽、撤销条与任务不混进新项目', async () => {
+  const world = backend({ tasks: TWO() })
+  const pane = await open(world)
+  world.api.getProjectTasks = async (pid) => ({ data: { tasks: pid === 4 ? [{ id: 40, projectId: 4, title: '四号', dueDate: key(3), status: 'OPEN' }] : world.db.tasks } })
+  const store = pane.app.load('utils/taskStore.js')
+  await store.loadProjectTasks(4)
+  world.api.getProjectTasks = () => new Promise(() => {})
+  pane.vm().refresh()
+  await store.updateTask(2, { title: 'B 改了名' }); await settle()
+  assert.deepEqual(Object.keys(pane.vm().written), ['2'])
+  pane.state.projectId = 4
+  await Vue.nextTick()
+  assert.deepEqual(pane.vm().written, {})
+  await settle()
+  assert.equal(heroOf(pane), '四号')
+  assert.doesNotMatch(pane.el.innerHTML, /B 改了名/)
+  pane.unmount()
+})
+
+test('当场变成客户或失去写权限：撤销条立刻收起，也撤不动；左栏展开着的编辑态退出，下一步原文不留在界面上', async () => {
+  for (const flip of [{ isClient: true, canEdit: false }, { canEdit: false }]) {
+    const world = backend({ nextStep: '跟法官通个气', profile: { client: '甲', counterparty: '乙', matterType: 'x', openedAt: 'y' } })
+    const pane = await open(world)
+    const home = await feed(pane)
+    pane.$('.next-complete').click()
+    await settle()
+    assert.ok(pane.$('.next-undo'))
+    const bar = pane.vm().undoBar
+    world.db.fields.nextStep = '跟法官通个气'
+    home.vm().refresh(); await settle()
+    home.$('.profile-edit-btn').click(); await settle()
+    assert.match(home.text(), /跟法官/)
+    Object.assign(pane.state, flip); Object.assign(home.state, flip)
+    await settle()
+    assert.equal(pane.$('.next-undo'), null)
+    world.db.log.length = 0
+    pane.vm().undoBar = bar
+    await pane.vm().undo()
+    assert.deepEqual(world.db.log, [])
+    assert.doesNotMatch((flip.isClient ? home : { el: home.$('.profile-header') }).el.innerHTML, /跟法官/)
+    assert.equal(home.$('.profile-done-btn'), null)
+    // 保存正好因为没权限失败：不把编辑态又打开
+    home.vm().$refs.profileHeader.restoreEdit('nextStep', '跟法官再约')
+    await settle()
+    assert.equal(home.$('.profile-done-btn'), null)
+    pane.unmount(); home.unmount()
+  }
+})
+
+for (const [what, name] of [['任务', 'getProjectTasks'], ['档案', 'getProjectProfile'], ['文件', 'getProjectFiles']]) {
+  test(`${what}请求一直不回：15 秒后露面并给出可重试的错误行，不画空项目；迟到的响应回来就接上，错误行消失`, async (ctx) => {
+    ctx.mock.timers.enable({ apis: ['setTimeout'] })
+    const world = backend({ files: [file(1), file(2)] })
+    const gate = gated(world, [name])
+    const pane = await open(world)
+    ctx.mock.timers.tick(14900); await settle()
+    assert.ok(hidden(pane)); assert.equal(pane.$('.awd-inline-error'), null)
+    ctx.mock.timers.tick(100); await settle()
+    assert.ok(!hidden(pane))
+    assert.deepEqual(pane.ready, [false, true])
+    assert.ok(pane.$('.awd-inline-error'))
+    assert.equal(pane.$('.next-drop'), null)
+    gate[name](); await settle()
+    assert.equal(pane.$('.awd-inline-error'), null)
+    assert.equal(heroOf(pane), '证据2.docx')
+    pane.unmount()
+    ctx.mock.timers.reset()
+  })
+}
+
+test('等太久之后点重试：真的再发一次请求；先前那次迟到的响应作废', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] })
+  const world = backend({ nextStep: '新的' })
+  const waits = []
+  world.api.getProjectProfile = () => new Promise((r) => waits.push((v) => r({ data: { fields: [{ fieldKey: 'nextStep', fieldValue: v }] } })))
+  const pane = await open(world)
+  ctx.mock.timers.tick(15000); await settle()
+  pane.$('.awd-inline-error').click(); await settle()
+  assert.equal(waits.length, 2)
+  waits[1]('新的'); await settle()
+  waits[0]('旧的'); await settle()
+  assert.equal(heroOf(pane), '新的')
+  pane.unmount()
+  ctx.mock.timers.reset()
+})
+
+test('退出登录或换账号：上一个身份取来的任务、档案、人数全部清空，在途的响应也作废；客户左栏不读统计人数', async () => {
+  const world = backend({ tasks: TWO(), nextStep: '跟法官通个气', profile: { client: '甲' } })
+  world.api.getProjectOverviewStats = async () => ({ data: { memberCount: 9, backgroundRuns: [] } })
+  const pane = await open(world)
+  const home = await feed(pane)
+  assert.match(home.text(), /9 位/)
+  home.state.isClient = true; home.state.canEdit = false
+  await settle()
+  assert.doesNotMatch(home.text(), /9 位/)
+  // 在途的那次是上一个身份发的
+  const gate = gated(world, ['getProjectProfile'])
+  const { loadOverviewPart, overviewStore } = pane.app.load('utils/projectOverviewStore.js')
+  const late = loadOverviewPart(3, 'profile', { force: true })
+  pane.vm().written = { 1: null }
+  const sent = pane.app.calls.length
+  pane.app.changeSession()
+  gate.getProjectProfile(); await late; await settle()
+  assert.equal(pane.app.calls.length, sent, '不拿没了的会话再发请求（401 会再清一次会话，来回打转）')
+  assert.deepEqual(overviewStore.byProject, {})
+  assert.deepEqual(pane.app.load('utils/taskStore.js').taskStore.byProject, {})
+  assert.deepEqual(pane.vm().written, {})
+  assert.doesNotMatch(pane.el.innerHTML + home.el.innerHTML, /跟法官|9 位|核对|>A</)
+  pane.unmount(); home.unmount()
+})
+
+test('会话的真实现：登录、换账号、清除都通知，取消订阅后不再通知；一个回调出错不影响别的', async () => {
+  const source = readFileSync(new URL('../../src/utils/auth.js', import.meta.url), 'utf8').replace(/^import.*$/gm, '').replace(/^export /gm, '')
+  const auth = new Function('uni', 'getAppLanguage', 'console', source + '\nreturn { saveSession, clearSession, onSessionChanged }')({ setStorageSync() {}, removeStorageSync() {}, getStorageSync() {} }, () => 'zh-CN', { error() {} })
+  let n = 0
+  auth.onSessionChanged(() => { throw new Error('x') })
+  const off = auth.onSessionChanged(() => n++)
+  auth.saveSession('s', { id: 1 }); auth.clearSession()
+  assert.equal(n, 2)
+  off(); auth.clearSession()
+  assert.equal(n, 2)
+})
+
+/** 键盘按一下：keydown（按钮上的回车由浏览器变成 click）→ keyup，keyup 落在那时有焦点的元素上 */
+async function pressKey(k, over = {}) {
+  const at = document.activeElement
+  const down = new window.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...over })
+  at.dispatchEvent(down)
+  if (k === 'Enter' && at.tagName === 'BUTTON' && !down.defaultPrevented) at.click()
+  await settle()
+  const now = document.activeElement
+  now.dispatchEvent(new window.KeyboardEvent('keyup', { key: k, bubbles: true, ...over }))
+  if (k === 'Enter' && now.tagName === 'INPUT') now.dispatchEvent(new window.Event('confirm', { bubbles: true })) // uni 的 confirm 挂在 keyup 上
+  await settle()
+}
+async function editing(over = {}) {
+  const world = backend({ profile: { client: '甲', counterparty: '乙', matterType: 'x', openedAt: '2026-12-22' }, nextStep: '原来的' })
+  const get = world.api.getProjectProfile
+  // 立项时间是系统推算的
+  world.api.getProjectProfile = async () => { const r = await get(); r.data.fields.find((f) => f.fieldKey === 'openedAt').source = 'default'; return r }
+  const saves = [], save = world.api.saveProjectProfileField
+  world.api.saveProjectProfileField = async (...a) => { saves.push(a.slice(1)); if (over.fail && saves.length === 1) throw new Error('net'); return save(...a) }
+  const home = await feed({ app: loadApp({ api: world.api }) })
+  home.$('.profile-edit-btn').click(); await settle()
+  const field = (key) => home.$(`[data-field="${key}"]`)
+  const input = () => home.$('.profile-field-input')
+  const type = (v) => { input().value = v; input().dispatchEvent(new window.Event('input', { bubbles: true })) }
+  /** uni 的 input 靠 :focus 自己聚焦，jsdom 里替它做 */
+  const enter = async (key) => {
+    field(key).focus()
+    const at = document.activeElement
+    at.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); at.click()
+    await settle(); window.HTMLElement.prototype.focus.call(input())
+    input().dispatchEvent(new window.KeyboardEvent('keyup', { key: 'Enter', bubbles: true }))
+    input().dispatchEvent(new window.Event('confirm', { bubbles: true }))
+    await settle()
+  }
+  return { world, home, saves, field, input, type, enter }
+}
+
+test('用回车打开字段：同一次按键的 keyup / confirm 不会把它关上；再按回车才保存，焦点回到这个字段', async () => {
+  for (const key of ['client', 'counterparty', 'openedAt', 'nextStep']) {
+    const e = await editing()
+    await e.enter(key)
+    assert.ok(e.input(), key + ' 还开着')
+    assert.equal(document.activeElement, e.input())
+    assert.deepEqual(e.saves, [])
+    e.type('新值')
+    await pressKey('Enter', { isComposing: true })
+    assert.deepEqual(e.saves, [], '输入法上屏的回车不算')
+    await pressKey('Enter')
+    assert.deepEqual(e.saves, [[key, '新值']])
+    assert.equal(e.input(), null)
+    assert.equal(document.activeElement, e.field(key))
+    e.home.unmount()
+  }
+})
+
+test('打开再原样关上（回车、失焦、Esc）：一次保存都不发，系统推算的立项时间不会变成用户填写；Esc 丢弃改到一半的字', async () => {
+  for (const key of ['client', 'counterparty', 'openedAt', 'nextStep']) {
+    for (const how of ['Enter', 'blur', 'Escape']) {
+      const e = await editing()
+      await e.enter(key)
+      if (how === 'blur') { e.input().dispatchEvent(new window.Event('blur')); await settle() } else await pressKey(how)
+      assert.equal(e.input(), null, key + ' ' + how)
+      assert.deepEqual(e.saves, [], key + ' ' + how)
+      e.home.unmount()
+    }
+  }
+  const e = await editing()
+  await e.enter('client')
+  e.type('改到一半')
+  await pressKey('Escape')
+  assert.deepEqual(e.saves, [])
+  assert.equal(e.field('client').textContent, '甲')
+  e.home.unmount()
+})
+
+test('保存失败、字还在框里：不用改动，再按一次回车就是重试', async () => {
+  const e = await editing({ fail: true })
+  await e.enter('client')
+  e.type('新值'); await pressKey('Enter')
+  assert.equal(e.input().value, '新值')
+  window.HTMLElement.prototype.focus.call(e.input())
+  await pressKey('Enter')
+  assert.deepEqual(e.saves, [['client', '新值'], ['client', '新值']])
+  assert.equal(e.input(), null)
+  e.home.unmount()
+})

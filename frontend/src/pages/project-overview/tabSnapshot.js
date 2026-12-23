@@ -449,11 +449,6 @@ export const tabSnapshotMethods = {
     this.writeTabSnapshot()
   },
 
-  /**
-   * onLoad 调一次。返回是否恢复出了至少一个标签。
-   * 文件核对用宿主的 fetchTabSnapshotFileIndex(ids)（仅查快照引用的文件 → Map<String(id), file>），
-   * 拉失败就不核对（文件标签原样保留，打开时编辑器自己会报「文件不存在」）。
-   */
   /** 快照里有没有标签。读不到就当没有，与 restoreTabSnapshot 一致 */
   hasTabsToRestore() {
     try {
@@ -464,6 +459,11 @@ export const tabSnapshotMethods = {
     }
   },
 
+  /**
+   * onLoad 调一次。返回是否恢复出了至少一个标签。
+   * 文件核对用宿主的 fetchTabSnapshotFileIndex(ids)（仅查快照引用的文件 → Map<String(id), file>），
+   * 拉失败就不核对（文件标签原样保留，打开时编辑器自己会报「文件不存在」）。
+   */
   async restoreTabSnapshot() {
     const storage = storageOf(this)
     let snap = null

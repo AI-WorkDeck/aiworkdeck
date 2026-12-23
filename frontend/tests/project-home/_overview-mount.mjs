@@ -22,6 +22,9 @@ for (const key of ['window', 'document', 'Document', 'Element', 'Node', 'Event',
 // 过渡靠 rAF 推进：换成立即执行，离场元素在 settle() 内就摘掉
 globalThis.requestAnimationFrame = dom.window.requestAnimationFrame = (fn) => setImmediate(() => fn(0))
 dom.window.Element.prototype.scrollIntoView = function () { this.dataset.scrolled = '1' }
+// 概览的「等太久」定时器有 15 秒：测试里故意不放行的请求不该让进程陪着等
+const realTimeout = globalThis.setTimeout
+globalThis.setTimeout = (...a) => { const timer = realTimeout(...a); if (timer && timer.unref) timer.unref(); return timer }
 export const Vue = require('vue/dist/vue.cjs.js')
 
 const TABLES = { projects: zhProjects, calendar: zhCalendar, welcome: zhWelcome, common: zhCommon, fileTree: zhFileTree, workbench: zhWorkbench }
@@ -55,6 +58,7 @@ function evaluate(code, load, dir) {
 /** api：services/api.js 的假实现，没给的调用会抛错（用来证明「没有请求」）。 */
 export function loadApp({ api = {}, host = {}, desktop = false } = {}) {
   const calls = []
+  const sessionListeners = new Set()
   const toasts = []
   const apiProxy = new Proxy({}, {
     get: (_, name) => typeof name !== 'string' ? undefined : (...args) => {
@@ -69,7 +73,7 @@ export function loadApp({ api = {}, host = {}, desktop = false } = {}) {
     [resolve(SRC, 'services/api.js')]: apiProxy,
     [resolve(SRC, 'services/host.js')]: { host, isDesktopHost: () => desktop },
     [resolve(SRC, 'i18n')]: { t },
-    [resolve(SRC, 'utils/auth.js')]: { getCurrentUser: () => globalThis.uni.getStorageSync('checkba_user'), getSessionId: () => globalThis.uni.getStorageSync('checkba_session_id') },
+    [resolve(SRC, 'utils/auth.js')]: { getCurrentUser: () => globalThis.uni.getStorageSync('checkba_user'), getSessionId: () => globalThis.uni.getStorageSync('checkba_session_id'), onSessionChanged: (fn) => { sessionListeners.add(fn); return () => sessionListeners.delete(fn) } },
     [resolve(SRC, 'utils/errorToast.js')]: { errorText: (_, fallback) => fallback },
     [resolve(SRC, 'utils/projectHomeFormat.js')]: {
       formatActivityTime: (v) => String(v || ''), formatProfileDate: (v) => v, profileFieldHint: () => '', versionTitle: (v) => v.note || v.message || '',
@@ -93,7 +97,7 @@ export function loadApp({ api = {}, host = {}, desktop = false } = {}) {
     cache.set(file, mod)
     return mod
   }
-  return { load: (rel) => load(resolve(SRC, rel)), calls, toasts, names: () => calls.map((c) => c[0]) }
+  return { load: (rel) => load(resolve(SRC, rel)), calls, toasts, changeSession: () => { for (const fn of [...sessionListeners]) fn() }, names: () => calls.map((c) => c[0]) }
 }
 
 export const settle = async () => { for (let i = 0; i < 6; i++) { await new Promise((r) => setImmediate(r)); await Vue.nextTick() } }
@@ -106,10 +110,10 @@ export function mount(component, props, on = {}) {
   const el = document.createElement('div')
   document.body.append(el)
   const state = Vue.reactive({ ...props })
-  const emitted = []
+  const emitted = [], ready = []
   const listeners = Object.fromEntries((component.emits || []).map((name) => [
     'on' + name.replace(/(^|-)(\w)/g, (_, __, c) => c.toUpperCase()),
-    (...args) => { emitted.push([name, ...args]); if (on[name]) on[name](...args) },
+    (...args) => { if (name === 'ready-change') ready.push(args[0]); else emitted.push([name, ...args]); if (on[name]) on[name](...args) },
   ]))
   let vm
   const app = Vue.createApp({ render: () => Vue.h(component, { ...state, ...listeners, ref: (r) => { if (r) vm = r } }) })
@@ -122,7 +126,7 @@ export function mount(component, props, on = {}) {
   const unmount = () => { if (mounted.delete(unmount)) { app.unmount(); el.remove() } }
   mounted.add(unmount)
   return {
-    el, state, emitted, vm: () => vm,
+    el, state, emitted, ready, vm: () => vm,
     $: (s) => el.querySelector(s), $$: (s) => [...el.querySelectorAll(s)], text: () => el.textContent.replace(/\s+/g, ' ').trim(),
     unmount,
   }

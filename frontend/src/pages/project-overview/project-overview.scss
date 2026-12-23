@@ -315,6 +315,11 @@ $color-accent: var(--awd-mint); // Mint Green
   }
 }
 
+.switcher-item:focus-visible {
+  outline: var(--awd-focus-width) solid var(--awd-accent-text);
+  outline-offset: -2px;
+}
+
 .switcher-item-name {
   font-size: 13px;
   color: var(--awd-text);

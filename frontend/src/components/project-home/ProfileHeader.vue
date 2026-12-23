@@ -49,18 +49,20 @@
             :placeholder="placeholderOf(f.fieldKey)"
             :aria-label="fieldLabel(f)"
             @input="draft = $event.target.value"
-            @keydown.enter="onNextStepEnter"
+            @keydown="onFieldKeydown"
             @blur="commitEdit"
           />
 
+          <!-- 不用 uni 的 confirm：它挂在 keyup 上，用回车打开这个框时，同一次按键的 keyup 会立刻把它提交掉 -->
           <input
             v-else-if="editingKey === f.fieldKey"
             class="profile-field-input"
             :value="draft"
             :placeholder="placeholderOf(f.fieldKey)"
             :focus="true"
-            @input="draft = $event.detail.value"
-            @confirm="commitEdit"
+            :confirm-hold="true"
+            @input="onDraftInput"
+            @keydown="onFieldKeydown"
             @blur="commitEdit"
           />
 
@@ -69,6 +71,7 @@
             v-else
             type="button"
             class="profile-field-value is-editable"
+            :data-field="f.fieldKey"
             :class="{ 'profile-field-empty': !f.fieldValue, 'profile-field-weak': isWeak(f) }"
             :aria-label="fieldLabel(f) + ' ' + (displayValue(f) || placeholderOf(f.fieldKey))"
             @click="startEdit(f.fieldKey)"
@@ -117,7 +120,7 @@ export default {
   },
   emits: ['save'],
   data() {
-    return { editing: false, editingKey: '', draft: '', matterTypes: MATTER_TYPES }
+    return { editing: false, editingKey: '', draft: '', opened: '', matterTypes: MATTER_TYPES }
   },
   computed: {
     shown() {
@@ -147,6 +150,10 @@ export default {
     // 换了项目就把半截的编辑态丢掉，避免把 A 项目的输入提交到 B 项目
     projectId() {
       this.leaveEdit()
+    },
+    // 正展开着编辑时身份变了：编辑态里列着下一步原文，立刻退出
+    canEdit(can) {
+      if (!can) this.leaveEdit()
     },
   },
   methods: {
@@ -186,7 +193,7 @@ export default {
       if (!this.canEdit) return
       const f = this.fields.find((x) => x.fieldKey === fieldKey)
       this.editingKey = fieldKey
-      this.draft = (f && f.fieldValue) || ''
+      this.draft = this.opened = (f && f.fieldValue) || ''
       this.focusNextStep()
     },
     /** 其余字段由 uni 的 input 自己聚焦；这一个是原生 textarea */
@@ -196,25 +203,44 @@ export default {
       const el = [].concat(this.$refs.nextStepInput || [])[0]
       if (el) el.focus()
     },
-    onNextStepEnter(event) {
+    /** uni 的 input 把值放在 detail 里 */
+    onDraftInput(event) {
+      const detail = event.detail
+      this.draft = detail && detail.value != null ? detail.value : event.target.value
+    },
+    /** 只认输入框自己收到的按下：回车保存、Esc 放弃，之后焦点回到这个字段上 */
+    onFieldKeydown(event) {
+      // uni 会把事件换成普通对象，输入法状态与输入框的当前值要从原生事件上取
+      const e = window.event && window.event.type === 'keydown' ? window.event : event
+      if (e.key !== 'Enter' && e.key !== 'Escape') return
       // 输入法上屏的回车不是保存；Shift+回车换行
-      if (event.isComposing || event.keyCode === 229 || event.shiftKey) return
-      event.preventDefault()
-      this.commitEdit()
+      if (e.isComposing || e.keyCode === 229 || e.shiftKey) return
+      e.preventDefault()
+      const field = this.editingKey
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        this.cancelEdit()
+      } else {
+        if (e.target && typeof e.target.value === 'string') this.draft = e.target.value
+        this.commitEdit()
+      }
+      this.$nextTick(() => {
+        const button = this.$el.querySelector && this.$el.querySelector(`[data-field="${field}"]`)
+        if (button) button.focus()
+      })
     },
     cancelEdit() {
       this.editingKey = ''
       this.draft = ''
     },
     commitEdit() {
-      // confirm 与 blur 会先后各来一次，第一次已清空 editingKey，第二次直接返回
+      // 回车与随后的 blur 会先后各来一次，第一次已清空 editingKey，第二次直接返回
       if (!this.editingKey) return
       const fieldKey = this.editingKey
       const value = this.draft
-      const before = this.fields.find((x) => x.fieldKey === fieldKey)
-      // source==='default' 的值是服务端派生的，不算"原值"：照原样再提交一次
-      // 正是把它锁成 source='user' 的正常操作
-      const beforeValue = (before && before.source !== 'default' && before.fieldValue) || ''
+      // 与打开时逐字相同就不存。系统推算的值（source='default'）也一样：
+      // 只是打开看一眼又关上，不能把它变成「用户填写」
+      const beforeValue = this.opened
       this.cancelEdit()
       if (value === beforeValue) return
       this.$emit('save', { fieldKey: fieldKey, value: value })
@@ -229,9 +255,11 @@ export default {
     // 而 draft 已经清空——律师刚敲的可能是带日期的完整句子，丢了只能凭记忆重打，
     // 且不会发觉自己丢了什么。父级容器必须在保存失败的 catch 里调用它，否则用户输入会丢。
     restoreEdit(fieldKey, value) {
+      if (!this.canEdit) return // 保存失败正是因为没权限了：不再打开编辑态
       this.editing = true
       this.editingKey = fieldKey
       this.draft = value
+      this.opened = null // 这句还没存成：原样再按一次回车就是重试
       this.focusNextStep()
     },
   },

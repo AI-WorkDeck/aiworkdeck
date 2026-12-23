@@ -49,29 +49,35 @@ test('上次的身份：换了人就作废，确认是客户就抹掉，最多�
 const page = parse(PAGE).descriptor.template.content
 const from = page.indexOf('<view v-if="overviewCenter" class="project-next-host">')
 const slice = page.slice(from, page.indexOf('<!-- 初始空状态', from))
+const homeFrom = page.indexOf('<ProjectHomePane')
+const homeTag = page.slice(homeFrom, page.indexOf('/>', homeFrom) + 2).replace(/v-else-if="[^"]*"/, '')
+const tabsShown = page.match(/v-show="([^"]*)" class="tabs-bar"/)[1]
 const never = () => new Promise(() => {})
 const day = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 const TASKS = [{ id: 1, projectId: 3, title: '核对签收单', dueDate: day(0), status: 'OPEN' }, { id: 2, projectId: 3, title: '回函', dueDate: day(3), status: 'OPEN' }]
 
-async function workbench(over = {}, { storage = {}, desktop = false, tasks = TASKS, nextStep = '', files = [], conversations = [] } = {}) {
+async function workbench(over = {}, { storage = {}, desktop = false, tasks = TASKS, nextStep = '', files = [], conversations = [], api = {} } = {}) {
   const app = loadApp({ api: {
     getProjectTasks: async () => ({ data: { tasks } }), getProjectProfile: async () => ({ data: { fields: [{ fieldKey: 'nextStep', fieldValue: nextStep }] } }),
     getProjectFiles: async () => files, getProjectConversations: async () => ({ data: { conversations } }),
+    getVersionTimeline: async () => ({ data: { versions: [{ sha: 'a', note: '内部版本', when: '2026-12-01T09:00:00' }] } }),
+    getProjectOverviewStats: async () => ({ data: { memberCount: 9, backgroundRuns: [{ conversationId: 'c', status: 'RUNNING', updatedAt: '2026-12-20T09:00:00' }] } }), ...api,
   }, desktop })
   Object.assign(globalThis.uni, { getStorageSync: (k) => storage[k] ?? '', setStorageSync: (k, v) => { storage[k] = v } })
   const mod = app.load('pages/project-overview/projectOverviewPane.js')
   const Pane = app.load('components/project-home/ProjectNextPane.vue').default
+  const Home = app.load('components/project-home/ProjectHomePane.vue').default
   // 未知身份的起点：页面刚打开，什么请求都还没回来
   const data = {
     ...mod.projectOverviewPaneData(), projectId: 3, project: {}, hasNamedProject: true, splitMode: false, leftFiles: [], isChatMode: false, chatCanvasVisible: false,
     leftPaneKey: 'files', sidebarCollapsed: false, isClientView: false, currentUser: null, canWriteProject: false, localMode: null, tabsRestored: true,
-    permissionUserLoaded: false, projectInfoLoaded: false, localProjectMembers: [], localProjectMembersLoaded: false, localProjectMembersProjectId: null, projectClientCount: 0,
+    permissionUserLoaded: false, projectInfoLoaded: false, localProjectMembers: [], localProjectMembersLoaded: false, localProjectMembersProjectId: null, projectClientCount: 0, projectMembers: [], collabLinked: false, leftHome: false,
     collabCloud: null, showAiPanel: false, rightPaneKey: 'ai', currentConversationId: null, chatHistoryList: [], loadingHistory: false, ...over,
   }
   const el = document.createElement('div'); document.body.append(el)
   const Root = {
-    components: { ProjectNextPane: Pane }, template: `<div class="root">${slice}</div>`, data: () => data,
-    computed: mod.projectOverviewPaneComputed, methods: { ...mod.projectOverviewPaneMethods, openTaskDialog() {}, onTaskOpenFile() {}, openConversationInPanel() {} },
+    components: { ProjectNextPane: Pane, ProjectHomePane: Home }, template: `<div class="root"><div v-if="leftHome" class="left">${homeTag}</div><div v-show="${tabsShown}" class="tabs-bar"></div>${slice}</div>`, data: () => data,
+    computed: mod.projectOverviewPaneComputed, methods: { ...mod.projectOverviewPaneMethods, openTaskDialog() {}, toggleLeftPane() {}, loadProjectMembers: async () => {}, onTaskOpenFile() {}, openConversationInPanel() {} },
     watch: { overviewAccessToRemember(s) { this.rememberOverviewAccess(s) } },
     created() { this.recallOverviewAccess() },
   }
@@ -315,15 +321,111 @@ test('只凭记录、而主角该是手填的下一步：等确认，不先画�
   assert.equal(none.el.querySelector('.next-hero-title').textContent.trim(), '回函')
 })
 
-test('左栏等确认：只凭记录时不算就绪（版本与动态不提前出）', () => {
-  assert.match(PAGE, /<ProjectHomePane[\s\S]{0,420}:access-ready="overviewAccessReady && !overviewProvisional"/)
-  assert.match(PAGE, /<ProjectNextPane[\s\S]{0,420}:access-ready="overviewAccessReady"\s*:provisional="overviewProvisional"/)
+test('左栏等确认：只凭上次的记录时不画动态、对话标题、人数，也不发版本与统计请求；确认是律师才有，确认是客户就一直没有', async () => {
+  const open = () => workbench({ currentUser: { id: 7, role: 'USER' }, leftHome: true, leftPaneKey: 'home' }, { storage: RECORD(), ...RICH })
+  const left = (w) => w.el.querySelector('.left')
+  const sent = (w) => w.app.names().filter((n) => ['getVersionTimeline', 'getProjectOverviewStats'].includes(n))
+  const early = (w) => {
+    assert.equal(w.vm.overviewProvisional, true)
+    assert.equal(left(w).querySelector('.activity-feed'), null)
+    assert.doesNotMatch(left(w).innerHTML, /内部版本|策略咨询|9 位/)
+    assert.deepEqual(sent(w), [])
+  }
+  const lawyer = await open()
+  early(lawyer)
+  Object.assign(lawyer.vm, { ...OTHERS, localProjectMembers: [{ userId: 7, role: 'PARTICIPANT' }], localProjectMembersLoaded: true, canWriteProject: true })
+  await settle()
+  for (const text of [/内部版本/, /策略咨询/]) assert.match(left(lawyer).textContent, text)
+  assert.equal(sent(lawyer).length, 2)
+  unmount()
+  const client = await open()
+  early(client)
+  Object.assign(client.vm, { ...OTHERS, projectMembersFailed: true })
+  await settle()
+  assert.equal(left(client).querySelector('.activity-feed'), null)
+  assert.doesNotMatch(left(client).innerHTML, /内部版本|策略咨询|9 位/)
+  assert.deepEqual(sent(client), [])
 })
 
-test('客户安静首屏：标题落在改版前空态标题的高度（占位等于图标砖与两行小字）', () => {
+test('样式源码检查（不是真排版）——客户安静首屏：标题落在改版前空态标题的高度（占位等于图标砖与两行小字）', () => {
   const css = readFileSync(new URL('../../src/pages/project-overview/project-overview.scss', import.meta.url), 'utf8')
   assert.match(css, /\.empty-logo-tile \{\s*width: 92px;\s*height: 92px;[\s\S]{0,120}border: 1px/)
   assert.match(css, /\.client-quiet::before \{\s*content: '';\s*flex: none;\s*height: 94px;/)
   assert.match(css, /\.client-quiet::after \{\s*@extend \.empty-sub;\s*content: '\\200b\\A\\200b';/)
   assert.doesNotMatch(css, /\.client-quiet \.empty-title \{/, '标题自己的上边距也照旧')
+})
+
+// ---- 当前用户读不到、请求一直不回 ----
+const userSource = PAGE.slice(PAGE.indexOf('    async loadRealUserInfo() {'), PAGE.indexOf('\n    },', PAGE.indexOf('    async loadRealUserInfo() {')) + 7)
+const userLoader = (getCurrentUserApi) => new Function('getCurrentUserApi', 'console', `return ({${userSource}}).loadRealUserInfo`)(getCurrentUserApi, { error() {} })
+const shows = (w) => w.el.querySelector('.tabs-bar').style.display !== 'none'
+
+test('只有「当前用户」读取失败：按客户处理，有一行标题和标签栏，不是一片空白；回前台重取成功就恢复成律师', async () => {
+  const user = { id: 7, role: 'USER' }
+  const known = { projectInfoLoaded: true, project: { id: 3, userId: 1 }, localProjectMembers: [{ userId: 7, role: 'PARTICIPANT' }], localProjectMembersLoaded: true }
+  for (const storage of [{ checkba_user: user }, RECORD()]) {
+    const w = await workbench({ currentUser: user, ...known }, { storage, ...RICH, tasks: [TASKS[1]] })
+    let reads = 0, answer = async () => { throw new Error('offline') }
+    w.vm.$.ctx.loadRealUserInfo = userLoader(() => { reads++; return answer() })
+    await w.vm.$.ctx.loadRealUserInfo.call(w.vm); await settle()
+    assert.equal(w.vm.permissionUserFailed, true)
+    assert.equal(w.text(), '选择文件开始工作')
+    assert.ok(shows(w))
+    // 又失败一次：重查途中与之后都不变
+    let fail; answer = () => new Promise((_, reject) => { fail = () => reject(new Error('offline')) })
+    w.vm.refreshProjectOverview(); w.vm.refreshProjectOverview(); await settle()
+    assert.equal(reads, 2, '在途的不重发')
+    assert.equal(w.text(), '选择文件开始工作')
+    fail(); await settle()
+    answer = async () => ({ code: 0, data: { id: 7, role: 'USER' } })
+    w.vm.refreshProjectOverview()
+    await settle()
+    Object.assign(w.vm, { localProjectMembersLoaded: true, canWriteProject: true }); await settle()
+    assert.equal(w.vm.permissionUserFailed, false)
+    assert.equal(w.el.querySelector('.next-hero').dataset.hero, 'next')
+    assert.ok(!shows(w), '主列有内容了，标签栏才收')
+    w.vm.refreshProjectOverview(); await settle()
+    assert.equal(reads, 3, '读到了就不再重取')
+    unmount()
+  }
+})
+
+test('回前台重取接在窗口聚焦与可见性变化上，离开页面就摘掉', async () => {
+  const w = await workbench({ permissionUserFailed: true })
+  let reads = 0
+  w.vm.$.ctx.loadRealUserInfo = async () => { reads++ }
+  w.vm.hasTabsToRestore = () => true
+  w.vm.startOverviewEarly({ id: '3' })
+  window.dispatchEvent(new window.Event('focus')); document.dispatchEvent(new window.Event('visibilitychange'))
+  await settle()
+  assert.equal(reads, 1, '两个事件只算一次')
+  w.vm.unregisterOverviewTree()
+  window.dispatchEvent(new window.Event('focus')); await settle()
+  assert.equal(reads, 1)
+})
+
+test('身份请求一直不回：15 秒后按客户处理，不无限空白；迟到的结果回来照常恢复；确认过之后不受影响', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] })
+  const user = { id: 7, role: 'USER' }
+  const w = await workbench({ currentUser: user }, { storage: { checkba_user: user } })
+  w.vm.hasTabsToRestore = () => false
+  w.vm.startOverviewEarly({ id: '3' })
+  await settle()
+  assert.equal(w.text(), '')
+  assert.ok(shows(w), '空着的时候标签栏还在')
+  ctx.mock.timers.tick(15000); await settle()
+  assert.equal(w.text(), '选择文件开始工作')
+  Object.assign(w.vm, { ...OTHERS, localProjectMembers: [{ userId: 7, role: 'PARTICIPANT' }], localProjectMembersLoaded: true, canWriteProject: true })
+  await settle()
+  assert.ok(w.el.querySelector('.next-hero'))
+  assert.equal(w.vm.overviewIdentityLate, false)
+  unmount()
+  const ok = await workbench({ currentUser: user, ...OTHERS, localProjectMembers: [{ userId: 7, role: 'READONLY' }] }, { storage: { checkba_user: user } })
+  ok.vm.hasTabsToRestore = () => false
+  ok.vm.startOverviewEarly({ id: '3' })
+  ok.vm.localProjectMembersLoaded = true; await settle()
+  ok.vm.localProjectMembersLoaded = false; await settle()
+  ctx.mock.timers.tick(15000); await settle()
+  assert.equal(ok.vm.overviewIdentityLate, false, '早就确认过，只是正在重查')
+  ctx.mock.timers.reset()
 })

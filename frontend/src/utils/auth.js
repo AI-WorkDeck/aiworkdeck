@@ -8,6 +8,24 @@ import { getAppLanguage } from './appLanguage.js'
 const SESSION_KEY = 'checkba_session_id'
 const USER_KEY = 'checkba_user'
 
+const sessionListeners = new Set()
+
+/** 登录、换账号、退出、会话失效时通知：内存里按上一个身份取来的东西要当场丢掉。返回取消订阅。 */
+export function onSessionChanged(fn) {
+  sessionListeners.add(fn)
+  return () => sessionListeners.delete(fn)
+}
+
+function notifySessionChanged() {
+  for (const fn of [...sessionListeners]) {
+    try {
+      fn()
+    } catch (e) {
+      console.error('会话变更回调出错:', e)
+    }
+  }
+}
+
 /**
  * 保存 sessionId
  */
@@ -18,6 +36,7 @@ export function saveSession(sessionId, user) {
   } catch (e) {
     console.error('保存 session 失败:', e)
   }
+  notifySessionChanged()
 }
 
 /**
@@ -66,6 +85,7 @@ export function clearSession() {
   } catch (e) {
     console.error('清除 session 失败:', e)
   }
+  notifySessionChanged()
 }
 
 /**
