@@ -25,6 +25,6 @@
   "ui.inserted": "Citation inserted as a tracked change.",
   "ui.noDocument": "Open a Word document first, then place the cursor where the citation goes.",
   "ui.permissionDenied": "The host refused this action (permission denied).",
-  "ui.unknownMethod": "This host version does not support the action. Please update AI WorkDeck.",
+  "ui.unknownMethod": "This host version does not support the action. Please update the host app.",
   "ui.genericError": "Failed: {code} {message}"
 }

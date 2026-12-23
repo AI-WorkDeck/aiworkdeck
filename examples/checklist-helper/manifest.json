@@ -4,7 +4,7 @@
   "name": "清单助手",
   "version": "0.2.0",
   "description": "把粘贴文字按行整理为去重清单，支持编号和复选框，格式偏好保存在宿主。",
-  "author": "AI WorkDeck contributors",
+  "author": "Example contributors",
   "permissions": [],
   "frontendEntry": "web/index.html",
   "tools": [],
