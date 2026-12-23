@@ -49,7 +49,7 @@ export function scanSource(root, scopes, { repo = detectRepo(root), files = trac
     for (const hit of found) {
       if (allow.allows(hit)) continue
       const comment = hit.line.length < 800 && OK_COMMENT.exec(hit.line)
-      if (comment) { out.exempt.push({ ...hit, reason: comment[1].replace(/\s*(\*\/|-->).*$/, '') }); continue }
+      if (comment) { out.exempt.push({ ...hit, reason: comment[1].replace(/\s*(\*\/|--!?>).*$/, '') }); continue }
       out.hits.push(hit)
       out.counts[scope][file] = (out.counts[scope][file] || 0) + 1
     }
@@ -64,7 +64,7 @@ function formFinder(def, out) {
   const { locales } = def.brand.name
   const known = Object.entries(locales).flatMap(([locale, v]) => Object.entries(v.forms || {}).map(([form, text]) => ({ locale, form, text })))
   const add = (locale, form) => { (out.forms[locale] ??= new Set()).add(form) }
-  const written = known.map((k) => ({ ...k, re: new RegExp(`${k.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace("'", "['’]")}(?!\\p{L})`, 'u') }))
+  const written = known.map((k) => ({ ...k, re: new RegExp(`${k.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/'/g, "['’]")}(?!\\p{L})`, 'u') }))
   const codes = LOCALES.flatMap((l) => [l.code, l.website, l.mobile])
   return (file, text) => {
     for (const m of text.matchAll(/\[\[brand:([a-z]{2,8})\]\]/g)) {
