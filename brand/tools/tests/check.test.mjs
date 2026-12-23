@@ -171,6 +171,18 @@ test('the record of the engine download and the notice of the original project a
   assert.notDeepEqual(keys({ 'about.html': '<p>AI WorkDeck contributors</p>' }), [])
 })
 
+test('the AI author of old documents is accepted as a constant of the two classes that compare with it', () => {
+  // A string constant of a Java class: a tag, the length in two bytes, the text.
+  const constant = (text) => Buffer.concat([Buffer.from([1, 0, Buffer.byteLength(text)]), Buffer.from(text), Buffer.from([1, 0, 1, 0x78])])
+  const at = 'backend/app.jar/com/checkba/service/ai'
+  for (const name of ['EditStateLedger', 'AgentOrchestrator']) {
+    assert.deepEqual(keys({ [`${at}/${name}.class`]: constant('AI WorkDeck') }), [], name)
+    assert.deepEqual(keys({ [`${at}/${name}.class`]: constant('You are AI WorkDeck') }), ['name.full'], `a prompt in ${name}`)
+    assert.deepEqual(keys({ [`${at}/${name}.class`]: constant('AI WorkDeck helps') }), ['name.full'], `a sentence in ${name}`)
+  }
+  assert.deepEqual(keys({ [`${at}/Other.class`]: constant('AI WorkDeck') }), ['name.full'])
+})
+
 test('values at the border of two read blocks are found once', () => {
   const big = Buffer.alloc(8 * 1024 * 1024 + 100, 0x61)
   big.write(' AI WorkDeck ', 8 * 1024 * 1024 - 6)
