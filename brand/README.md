@@ -159,14 +159,22 @@ AI use costs your users is then only a setting of your own server. To sell somet
 }
 ```
 
-- One entry per site. `cn` counts in fen, `intl` in US cents: `9900` is ¥99.00 or $99.00. `validate.mjs` prints every price in
-  words, so read its lines that begin with `sells`.
+- One entry per site. `cn` counts in fen, `intl` in US cents: `9900` is ¥99.00 or $99.00, `1050` is ¥10.50 or $10.50.
 - Every block is optional and counts by itself: `pro` (the plan, 30 days), `topUp`, `unlocks` (one-time purchases) and
-  `marketplace`. What is absent is not sold on that site.
+  `marketplace`. What is absent is not sold on that site. An empty block is an error.
 - `unlocks` lifts the free limits of the clipboard and the file stage. When you sell no unlock, that limit does not apply.
   Limits that protect your server (storage, file size, how long files are kept) are settings of the server and stay.
 - `intro` is the price for each of the first three months. `credits` is the AI use included, in the same unit.
-- `products` in `pro` and `topUp` holds the product ids you made in the app shops. Without them the phone apps sell nothing.
+- `pro` and `topUp.amounts` apply to the website and the desktop app, for `cn` also to the Android app, which pays with
+  WeChat. **The other phone apps sell only what `products` names:** iOS (`appstore`), the WeChat mini program (`wxvp`) and
+  Android outside mainland China (`googleplay`), each with the product id you made in that shop.
+- A product id has at most 40 small letters, digits, dots and underscores; for `wxvp` no dots, and at most ¥100.00 an item.
+- The file decides about new orders only. An order keeps what was bought and its price, so it is fulfilled after you changed
+  a price or removed a product.
+
+**Before each release, compare the prices with the shops.** `validate.mjs` prints every price on a line of its own that
+begins with `sells`. Put these lines next to the prices in App Store Connect, Google Play Console and the WeChat console.
+Nothing else does that: your server credits the amount in this file, whatever the shop charged.
 
 ### Copyright and the original project
 
