@@ -37,7 +37,7 @@
   "official-plugins/calendar/web/index.html": 1,
   "official-plugins/calendar/web/static/iconmark_v2.png": 1,
   "official-plugins/clipboard/manifest.json": 1,
-  "official-plugins/clipboard/web/assets/index-CNCDs6de.js": 69,
+  "official-plugins/clipboard/web/assets/index-CNCDs6de.js": 73,
   "official-plugins/clipboard/web/index.html": 1,
   "official-plugins/clipboard/web/static/iconmark_v2.png": 1,
   "official-plugins/desensitize/manifest.json": 1,
@@ -223,7 +223,7 @@
   "official-plugins/theme-inkwash-zen/manifest.json": 1,
   "official-plugins/theme-inkwash-zen/web/awd-plugin-sdk.js": 3,
   "official-plugins/voice/manifest.json": 1,
-  "official-plugins/voice/web/assets/index-BXDMM7XU.js": 1100,
+  "official-plugins/voice/web/assets/index-BXDMM7XU.js": 1104,
   "official-plugins/voice/web/index.html": 1,
   "official-plugins/voice/web/static/iconmark_v2.png": 1
  }

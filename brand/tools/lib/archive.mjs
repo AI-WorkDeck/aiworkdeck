@@ -26,7 +26,19 @@ export function openContainer(name, buf) {
     const i = buf.indexOf('\xEF\xBE\xAD\xDENullsoftInst', 0, 'latin1')
     if (i >= 0 && (i - 4) % 512 === 0) return { sealed: 'NSIS installer' }
   }
+  // An executable jar or a self-extracting archive: other bytes in front, the directory of the zip at the end.
+  if (zipEnd(buf) >= 0) return { members: zip(buf) }
   return null
+}
+
+/** Place of the end record of a zip whose directory really is where the record says; -1 when there is none. */
+function zipEnd(buf) {
+  for (let end = buf.lastIndexOf('PK\x05\x06', buf.length - 22, 'latin1'); end >= 0 && end >= buf.length - 22 - 0xffff; end = end ? buf.lastIndexOf('PK\x05\x06', end - 1, 'latin1') : -1) {
+    const count = buf.readUInt16LE(end + 10)
+    const directory = end - buf.readUInt32LE(end + 12)
+    if (count === 0xffff || (count > 0 && directory >= 0 && at(buf, directory, '504b0102'))) return end
+  }
+  return -1
 }
 
 function zip(buf) {

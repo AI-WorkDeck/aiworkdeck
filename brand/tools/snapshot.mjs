@@ -14,7 +14,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { DEFAULT_BRAND_DIR, KIT_DIR, canonicalLocale, loadBrand, resolveDeep, tokenValues } from './lib/brand.mjs'
+import { DEFAULT_BRAND_DIR, KIT_DIR, canonicalLocale, listTokens, loadBrand, resolveDeep, tokenValues } from './lib/brand.mjs'
 import { blankHeaders, createScanner } from './lib/scan.mjs'
 
 const REPO_SCOPES = {
@@ -30,9 +30,16 @@ export function detectRepo(root) {
   throw new Error(`${root} is none of the three repos`)
 }
 
+/** The default brand that a tree itself is built with; a tree from before the brand folder is read with this kit's. */
+export function defaultBrandOf(root) {
+  const own = ['brand/aiworkdeck', '.brand-kit/brand/aiworkdeck'].map((d) => path.join(root, d)).find((d) => fs.existsSync(path.join(d, 'brand.json')))
+  if (!own && fs.existsSync(path.join(root, 'brand-kit.lock'))) throw new Error(`${root} pins a brand kit that is not there; run its scripts/fetch-brand-kit.mjs first`)
+  return own || DEFAULT_BRAND_DIR
+}
+
 /** { scope: { file: object or text } } */
 export async function collect(root, scopes) {
-  const brand = loadBrand({ dir: DEFAULT_BRAND_DIR, env: {} })
+  const brand = loadBrand({ dir: defaultBrandOf(root), env: {} })
   // Every table knows the grammar forms of all languages, because one source file can hold texts in several.
   const forms = Object.fromEntries(Object.values(brand.brand.name.locales).flatMap((l) => Object.entries(l.forms || {}).map(([f, text]) => [`brand:${f}`, text])))
   const tables = new Map()
@@ -45,7 +52,11 @@ export async function collect(root, scopes) {
   const out = {}
   for (const scope of scopes) {
     const { default: collector } = await import(`./snapshots/${scope}.mjs`)
-    out[scope] = await collector({ root, brand, resolve: (value, locale) => resolveDeep(value, table(locale)), resolveByText: (text) => resolveDeep(text, table(isChinese(text) ? 'zh-CN' : 'en-US')) })
+    const resolving = { resolve: (value, locale) => resolveDeep(value, table(locale)), resolveByText: (text) => resolveDeep(text, table(isChinese(text) ? 'zh-CN' : 'en-US')) }
+    const literal = { resolve: (value) => value, resolveByText: (text) => text }
+    const ctx = { root, brand, ...resolving }
+    // A collector that cannot run the program's own replacement says whether the program has one.
+    out[scope] = await collector({ ...ctx, when: (programReplacesTokens) => ({ ...ctx, ...(programReplacesTokens ? resolving : literal) }) })
   }
   return out
 }
@@ -53,7 +64,7 @@ export async function collect(root, scopes) {
 /** Keeps the texts that name the brand; the golden files hold only those. */
 export function brandTexts(snapshot) {
   const { scanText } = createScanner(loadBrand({ dir: DEFAULT_BRAND_DIR, env: {} }))
-  const keep = (group, file) => Object.fromEntries(Object.entries(group).filter(([, t]) => typeof t === 'string' && scanText(blankHeaders(t)).some((h) => file !== 'strings-code.json' || /^(name|company|contact|copy)\./.test(h.key))))
+  const keep = (group, file) => Object.fromEntries(Object.entries(group).filter(([, t]) => typeof t === 'string' && (listTokens(t).length || scanText(blankHeaders(t)).some((h) => file !== 'strings-code.json' || /^(name|company|contact|copy)\./.test(h.key)))))
   const isTexts = (file) => file.startsWith('strings')
   return Object.fromEntries(Object.entries(snapshot).map(([scope, files]) => [scope, Object.fromEntries(Object.entries(files).map(([file, data]) => [file, !isTexts(file) ? data
     : Object.fromEntries(Object.entries(data).map(([g, texts]) => [g, keep(texts, file)]).filter(([, t]) => Object.keys(t).length))]))]))
@@ -99,6 +110,7 @@ export function diff(before, after) {
 
 export function readGolden(dir, scopes) {
   const out = {}
+  for (const [file, by] of RECORDED_ELSEWHERE) if (scopes.includes(file.split('/')[0]) && !fs.existsSync(path.join(dir, file))) throw new Error(`golden file ${file}: is missing; it is recorded by ${by}`)
   for (const scope of scopes) {
     out[scope] = {}
     for (const file of fs.existsSync(path.join(dir, scope)) ? fs.readdirSync(path.join(dir, scope)).sort() : []) {
@@ -111,14 +123,27 @@ export function readGolden(dir, scopes) {
 }
 const RECORDED_ELSEWHERE = new Map([['backend/properties.json', 'BrandSnapshotTest (mvn)'], ['desktop/packaged.json', '--packaged']])
 
+/** An old revision of the website or the phone apps needs the brand kit that it pins, and what it makes from it. */
+function prepareTree(tree, root) {
+  const lock = path.join(tree, 'brand-kit.lock')
+  if (!fs.existsSync(lock)) return
+  const { AWD_BRAND_DIR, ...env } = process.env
+  const run = (...args) => execFileSync(process.execPath, args, { cwd: tree, env, stdio: ['ignore', 'ignore', 'inherit'] })
+  const same = fs.existsSync(path.join(root, 'brand-kit.lock')) && fs.readFileSync(lock, 'utf8') === fs.readFileSync(path.join(root, 'brand-kit.lock'), 'utf8')
+  if (same && fs.existsSync(path.join(root, '.brand-kit'))) fs.cpSync(path.join(root, '.brand-kit'), path.join(tree, '.brand-kit'), { recursive: true })
+  else run('scripts/fetch-brand-kit.mjs')
+  if (detectRepo(tree) === 'website') run('scripts/brand.mjs')
+}
+
 /** Shows that the comparison sees real changes: it breaks one setting at a time in a copy of the repo. */
 async function selfTest(root, scopes, golden) {
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'awd-self-test-')))
   let failed = false
   try {
     const git = (...args) => execFileSync('git', ['ls-files', '-z', ...args], { cwd: root, maxBuffer: 256 * 1024 * 1024 }).toString('utf8').split('\0').filter(Boolean)
-    // The website and the phone apps also need ignored files: the brand kit and what they generate from it. Never .env files.
-    const ignored = detectRepo(root) === 'main' ? [] : git('-o', '-i', '--exclude-standard', '--', '.', ':(exclude,glob)**/node_modules/**', ':(exclude,glob)**/.next*/**', ':(exclude,glob)**/build/**').filter((f) => !/(^|\/)\.env/.test(f) && /brand|generated/i.test(f))
+    // Ignored files that a collector needs: the brand kit, and what the website makes from it. Never .env files.
+    const needed = { main: null, website: /brand|generated/i, mobile: /^\.brand-kit\// }[detectRepo(root)]
+    const ignored = needed ? git('-o', '-i', '--exclude-standard', '--', '.', ':(exclude,glob)**/node_modules/**', ':(exclude,glob)**/.next*/**', ':(exclude,glob)**/build/**').filter((f) => !/(^|\/)\.env/.test(f) && needed.test(f)) : []
     for (const f of [...git('-co', '--exclude-standard'), ...ignored]) {
       if (!fs.lstatSync(path.join(root, f), { throwIfNoEntry: false })?.isFile()) continue
       fs.mkdirSync(path.dirname(path.join(tmp, f)), { recursive: true })
@@ -128,7 +153,8 @@ async function selfTest(root, scopes, golden) {
       execFile(process.execPath, ['--no-warnings', path.join(KIT_DIR, 'tools/snapshot.mjs'), '--compare', '--scope', scope, '--root', tmp, '--golden', golden], { maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => resolve({ ok: !error, differs: /^DIFF /m.test(stderr), text: stderr }))
     })
     for (const scope of scopes) {
-      const { mutations } = await import(`./snapshots/${scope}.mjs`)
+      const { mutations, prepare = () => {} } = await import(`./snapshots/${scope}.mjs`)
+      if (fs.existsSync(path.join(tmp, '.brand-kit'))) prepare(tmp, '.brand-kit/')
       const control = await compare(scope)
       if (!control.ok) { failed = true; console.error(`FAIL  ${scope}: the unchanged copy already differs, so nothing can be shown:\n${control.text.slice(0, 1500)}`); continue }
       for (const { name, edits } of mutations) {
@@ -137,8 +163,10 @@ async function selfTest(root, scopes, golden) {
         const [file, find, replacement] = edit
         const before = fs.readFileSync(path.join(tmp, file), 'utf8')
         fs.writeFileSync(path.join(tmp, file), before.replace(find, replacement))
+        prepare(tmp, file)
         const { differs, text } = await compare(scope)
         fs.writeFileSync(path.join(tmp, file), before)
+        prepare(tmp, file)
         if (differs) console.log(`ok    ${scope}: a changed ${name} is noticed (${file})`)
         else { failed = true; console.error(`FAIL  ${scope}: a changed ${name} in ${file} is NOT noticed${text ? `; the comparison stopped with: ${text.slice(0, 500)}` : ''}`) }
       }
@@ -184,7 +212,7 @@ async function main() {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-against-'))
     const tree = path.join(tmp, 'tree')
     execFileSync('git', ['worktree', 'add', '--detach', '--quiet', tree, against], { cwd: root, stdio: 'inherit' })
-    try { before = await collect(tree, scopes) } finally { execFileSync('git', ['worktree', 'remove', '--force', tree], { cwd: root }); fs.rmSync(tmp, { recursive: true, force: true }) }
+    try { prepareTree(tree, root); before = await collect(tree, scopes) } finally { execFileSync('git', ['worktree', 'remove', '--force', tree], { cwd: root }); fs.rmSync(tmp, { recursive: true, force: true }) }
   } else if (packaged) {
     before = { desktop: { 'packaged.json': JSON.parse(fs.readFileSync(path.join(golden, 'desktop/packaged.json'), 'utf8')) } }
   } else {

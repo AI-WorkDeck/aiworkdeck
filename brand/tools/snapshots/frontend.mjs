@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { flatten, importFile, list } from './common.mjs'
+import { fileURLToPath } from 'node:url'
+import { flatten } from './common.mjs'
 
 const TOKEN_FILES = ['frontend/src/App.vue', 'frontend/src/uni.scss', 'frontend/src/zetaoffice/editor.html', 'office-addin/taskpane/styles.css']
 const SHAPE = /^\s*(--awd-(?:font|radius|shadow|island-radius)[\w-]*|\$awd-font[\w-]*)\s*:\s*(.+);/
@@ -15,14 +16,10 @@ export const mutations = [
   { name: 'text', edits: [['frontend/src/locales/en-US/onboarding.js', /(: '[^'\n]*)(AI WorkDeck|\[\[brand\]\])/, '$1Changed']] },
 ]
 
-export default async function collect({ root, resolve }) {
+export default async function collect({ root, brand }) {
   const strings = {}
-  const dir = path.join(root, 'frontend/src/locales')
-  for (const locale of list(dir, /^[a-z]{2}-[A-Z]{2}$/)) {
-    for (const file of list(path.join(dir, locale), /\.js$/)) {
-      strings[`${locale}/${file.slice(0, -3)}`] = resolve(flatten((await importFile(path.join(dir, locale, file))).default), locale)
-    }
-  }
+  const messages = JSON.parse(execFileSync(process.execPath, ['--no-warnings', fileURLToPath(new URL('./frontend-probe.mjs', import.meta.url)), root, brand.dir], { maxBuffer: 256 * 1024 * 1024, env: { PATH: process.env.PATH } }))
+  for (const [locale, namespaces] of Object.entries(messages)) for (const [ns, texts] of Object.entries(namespaces)) strings[`${locale}/${ns}`] = flatten(texts)
   const tokens = {}
   for (const rel of TOKEN_FILES) {
     const text = fs.readFileSync(path.join(root, rel), 'utf8')

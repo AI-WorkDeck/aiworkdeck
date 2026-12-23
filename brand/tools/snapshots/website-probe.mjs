@@ -28,14 +28,20 @@ const { default: next } = await load('next.config.ts')
 const legalModule = await load('content/legal/index.ts')
 const { i18n } = await load('i18n-config.ts')
 
+const { getDictionary } = await load('get-dictionary.ts')
+const dictionaries = {}
+for (const locale of i18n.locales) dictionaries[locale] = await getDictionary(locale)
+
 const legal = {}
-for (const kind of ['terms', 'privacy']) {
-  for (const locale of i18n.locales) legal[`${kind} ${locale}`] = createHash('sha256').update(JSON.stringify(await legalModule.loadLegalDoc(kind, locale))).digest('hex')
-}
+const record = async (kind, locale, load) => { legal[`${kind} ${locale}`] = createHash('sha256').update(JSON.stringify(await load())).digest('hex') }
+for (const kind of ['terms', 'privacy']) for (const locale of i18n.locales) await record(kind, locale, () => legalModule.loadLegalDoc(kind, locale))
+// The phone apps' privacy text had a module of its own before the legal texts moved to the brand folder.
+const oldModule = fs.existsSync(path.join(root, 'content/legal/mobile-privacy.ts')) ? await load('content/legal/mobile-privacy.ts') : null
+for (const locale of i18n.locales) await record('mobile-privacy', locale, async () => (oldModule ? oldModule.mobilePrivacy(locale, dictionaries[locale]) : (await legalModule.loadLegalDoc('mobile-privacy', locale)).doc))
 process.stdout.write(JSON.stringify({
   siteConfig, siteOrigins, US_SITE_ORIGIN, SITE_LEGAL_EFFECTIVE_DATE, SITE_PRIVACY_EFFECTIVE_DATE,
   otherSite: siteConfigOf(siteConfig.otherSite.id),
   entityByHost: Object.fromEntries(['www.aiworkdeck.com', 'www.workdeck.ai', 'www.aiworkdeck.us'].map((h) => [h, publicEntityForHost(h)])),
   headers: await next.headers(), redirects: next.redirects ? await next.redirects() : [], rewrites: next.rewrites ? await next.rewrites() : [],
-  legal,
+  legal, dictionaries,
 }))

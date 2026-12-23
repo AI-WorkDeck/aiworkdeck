@@ -3,6 +3,7 @@
 // For aiworkdeck-mobile. Reads the files that the builds read: tracked ones, and the ones gen.mjs makes from the brand.
 // Expected values stand in the golden files only. Nothing here may build a value from brand.json: a changed build
 // setting would then go unseen. The merged Info.plist and Android manifest still need a real build.
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { importFile, literals, literalStrings, sha, walk } from './common.mjs'
@@ -26,19 +27,38 @@ export const mutations = [
   { name: 'colour', edits: [['contract/tokens.json', /"accent": "#1E4D45"/, '"accent": "#FF0000"'], ['.brand-kit/brand/aiworkdeck/palette.json', /("L": \{[\s\S]*?"accent": )"#1E4D45"/, '$1"#FF0000"']] },
 ]
 
-export default async function collect(ctx) {
-  const { root, resolve } = ctx
+/** For the self-test: after a change in the brand kit or the contract the files that gen.mjs makes from it are old. */
+export function prepare(root, changedFile) {
+  const brandOnly = changedFile.startsWith('.brand-kit/')
+  if (!brandOnly && !changedFile.startsWith('contract/')) return
+  const { AWD_BRAND_DIR, ...env } = process.env
+  execFileSync(process.execPath, ['contract/tools/gen.mjs', ...(brandOnly ? ['--brand'] : [])], { cwd: root, env, stdio: ['ignore', 'ignore', 'inherit'] })
+}
+
+export default async function collect(base) {
+  const { root } = base
   const { loadContract, outputs, brandOutputs } = await importFile(path.join(root, 'contract/tools/lib.mjs'))
   const contract = loadContract(root)
   const made = brandOutputs ? brandOutputs(contract) : new Map()
+  const ctx = base.when(!!brandOutputs)
+  const { resolve } = ctx
 
-  /** Text of a file a build reads. A generated file on disk must be what the generator gives now. */
+  // Every generated file on disk must hold what the generator gives, byte by byte. Files of the brand are not in git: a
+  // fresh checkout has none of them, and then the generator is asked; once some are there, all must be.
+  const generatedFiles = [...outputs(contract), ...made]
+  const onDisk = (rel) => (fs.existsSync(path.join(root, rel)) ? fs.readFileSync(path.join(root, rel)) : null)
+  const brandWasGenerated = [...made.keys()].some((rel) => onDisk(rel))
+  for (const [rel, content] of generatedFiles) {
+    const now = onDisk(rel)
+    if (now === null) { if (brandWasGenerated || !made.has(rel)) throw new Error(`${rel} is missing; run: node contract/tools/gen.mjs`) }
+    else if (!now.equals(Buffer.from(content))) throw new Error(`${rel} is not what the generator gives for the default brand; run: node contract/tools/gen.mjs (without AWD_BRAND_DIR)`)
+  }
+
+  /** Text of a file a build reads. */
   const read = (rel) => {
-    const file = path.join(root, rel)
-    const onDisk = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null
-    if (!made.has(rel)) { if (onDisk === null) throw new Error(`${rel} does not exist and is not generated`); return onDisk }
-    if (onDisk !== null && onDisk !== String(made.get(rel))) throw new Error(`${rel} is not what the generator gives for the default brand; run: node contract/tools/gen.mjs --brand (without AWD_BRAND_DIR)`)
-    return String(made.get(rel))
+    const text = onDisk(rel) ?? made.get(rel)
+    if (text === undefined) throw new Error(`${rel} does not exist and is not generated`)
+    return String(text)
   }
   const all = (text, re) => Array.from(text.matchAll(re), (m) => m[1])
   const settings = (text) => Object.fromEntries(Array.from(text.matchAll(/^\s*([A-Za-z_]\w*)\s*=\s*(.*?)\s*$/gm), (m) => [m[1], m[2]]))

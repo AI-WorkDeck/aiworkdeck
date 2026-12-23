@@ -11,8 +11,10 @@
       "en": "The desk for testing.",
       "accent": {
         "zh": "案头",
-        "en": "for testing."
-      }
+        "en": "for testing.",
+        "zh-Hant": "案頭"
+      },
+      "zh-Hant": "測試品牌的案頭"
     },
     "lead": {
       "zh": "这是一个虚构品牌，只用来检查换品牌的构建。",

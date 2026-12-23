@@ -8,7 +8,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { DEFAULT_BRAND_DIR, DEFAULT_BRAND_ID, KIT_DIR, brandDir, canonicalLocale, getPath, hashTree, isTodo, leaves, listTokens } from './lib/brand.mjs'
+import { DEFAULT_BRAND_DIR, DEFAULT_BRAND_ID, KIT_DIR, brandDir, canonicalLocale, getPath, hashTree, isTodo, leaves, tokenValues } from './lib/brand.mjs'
 import { checkSchema } from './lib/schema.mjs'
 
 const SECRET_EXTENSIONS = /\.(p12|pfx|jks|keystore|p8|mobileprovision|env)$/i
@@ -21,6 +21,9 @@ const STORES = {
 }
 /** Parts of the default brand that another PR brings. That PR deletes its line; from then on a gap is an error. */
 const PENDING = { harmony: 'PR #2514' }
+/** Older than the rule that a mark is square (778x688). New brands follow the rule. */
+const DEFAULT_MARK = 'logo/mark.png'
+const COLOUR = /^(#[0-9A-Fa-f]{6}|rgba?\([^)]+\))$/
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'))
 
 /** Domains of a brand: the last two labels, or three below suffixes such as com.cn. Takes a URL or host/path. */
@@ -35,6 +38,13 @@ export function registrableDomain(url) {
 export function pngSize(file) {
   const b = fs.readFileSync(file)
   return b.length > 24 && b.toString('latin1', 1, 4) === 'PNG' ? [b.readUInt32BE(16), b.readUInt32BE(20)] : null
+}
+
+/** Width and height of a PNG, or of the viewBox of an SVG. */
+export function pictureSize(file) {
+  if (!file.endsWith('.svg')) return pngSize(file)
+  const box = /viewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/.exec(fs.readFileSync(file, 'utf8'))
+  return box && [Number(box[1]), Number(box[2])]
 }
 
 const keyBody = (file) => crypto.createPublicKey(fs.readFileSync(file, 'utf8')).export({ type: 'spki', format: 'der' }).toString('base64')
@@ -126,6 +136,10 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
   for (const [p, rel] of leaves(brand.assets)) {
     if (p === 'appIcon.androidBackground' && String(rel).startsWith('#')) continue
     if (!exists(rel, `brand.json assets.${p}`)) continue
+    if (p === 'logo.mark' && !(brand.id === DEFAULT_BRAND_ID && rel === DEFAULT_MARK)) {
+      const [w, h] = pictureSize(path.join(dir, rel)) || []
+      if (w !== h || (rel.endsWith('.png') && w < 1024)) errors.push(`brand.json assets.${p}: ${rel} must be square${rel.endsWith('.png') ? ' and at least 1024 px' : ' (width and height of its viewBox)'}, is ${w ?? '?'}x${h ?? '?'}`)
+    }
     const want = IMAGE_SIZES[p]
     const got = want && pngSize(path.join(dir, rel))
     if (want && String(got) !== String(want)) errors.push(`brand.json assets.${p}: ${rel} must be a ${want.join('x')} PNG${got ? `, is ${got.join('x')}` : ''}`)
@@ -147,10 +161,13 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
 
   // An optional group is complete or absent: the apps use every name in it, so a gap would break their build.
   if (darkMode) for (const [name, s] of Object.entries(theme.shadows || {})) if (!name.startsWith('_') && !s.dark) errors.push(`theme.json shadows.${name}.dark: is missing, and features.darkMode is on`)
-  const reference = readJson(path.join(defaultDir, 'palette.json'))
-  for (const group of ['L', 'D', 'S', 'AvL', 'AvD']) {
-    for (const name of Object.keys(reference.mobile[group])) if (!name.startsWith('_') && palette.mobile[group][name] === undefined) errors.push(`palette.json mobile.${group}.${name}: is missing; the phone apps use every colour of this group`)
+  // Role names and their number are in the schema; here only that a colour is a colour.
+  for (const [where, roles] of [['roles', palette.roles], ['web.roles', palette.web?.roles || {}]]) {
+    for (const [mode, set] of Object.entries(roles)) for (const [name, v] of Object.entries(set)) if (!/^(_|shadow-)/.test(name) && !isTodo(v) && !COLOUR.test(v)) errors.push(`palette.json ${where}.${mode}.${name}: "${v}" is not a colour`)
   }
+  const { tagline } = json.copy.copy
+  for (const l of ['zh', 'zh-Hant', 'en']) if (tagline[l] && !tagline.accent[l]) errors.push(`copy.json copy.tagline.accent.${l}: is missing`)
+    else if (tagline[l] && !isTodo(tagline[l]) && !isTodo(tagline.accent[l]) && !tagline[l].endsWith(tagline.accent[l])) errors.push(`copy.json copy.tagline.accent.${l}: must be the end of the tagline`)
   errors.push(...contrastErrors(palette, 'palette.json contrast'))
   if (palette.web) errors.push(...contrastErrors(palette.web, 'palette.json web.contrast'))
 
@@ -171,14 +188,11 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
     if (!has(brand.ids)) continue
     const languages = new Set(files.filter((f) => f.startsWith(`${storeDir}/${channel}/`)).map((f) => f.slice(storeDir.length + channel.length + 2)).filter((f) => f.includes('/')).map((f) => f.split('/')[0]))
     const problems = languages.size ? [...languages].flatMap((l) => needs.map((n) => `${storeDir}/${channel}/${l}/${n}.txt`)).filter((rel) => !files.includes(rel)).map((rel) => `${rel}: is missing`) : [`${storeDir}/${channel}/: has no store texts, but brand.json names an app for this shop`]
-    if (brand.id !== DEFAULT_BRAND_ID) notes.push(...problems)
+    if (brand.id !== DEFAULT_BRAND_ID) (languages.size ? (draft ? todos : errors) : notes).push(...problems)
     else if (PENDING[channel]) notes.push(...problems.map((p) => `${p}; they come with ${PENDING[channel]}`))
     else errors.push(...problems)
   }
-  for (const rel of files.filter((f) => /^(legal|templates|store)\/.*\.(md|html|txt)$/.test(f))) {
-    const text = fs.readFileSync(path.join(dir, rel), 'utf8')
-    for (const m of text.matchAll(/\[\[([^\]]*)\]\]/g)) if (!listTokens(m[0]).length) errors.push(`${rel}: unknown token ${m[0]}`)
-  }
+  errors.push(...textErrors())
 
   // Two brands on one computer: nothing of the default brand may come back.
   if (brand.id === DEFAULT_BRAND_ID) {
@@ -187,7 +201,8 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
     if (!errors.length && fs.existsSync(yml)) errors.push(...registryKeyErrors(dir, brand.trust.registryKeys, fs.readFileSync(yml, 'utf8')))
   } else {
     const def = readJson(path.join(defaultDir, 'brand.json'))
-    const pick = (b) => [...leaves(b.ids).map(([p, v]) => [`ids.${p}`, v]), ...leaves(b.update).map(([p, v]) => [`update.${p}`, v]), ...['cn', 'intl'].flatMap((s) => leaves(b.sites[s]?.hosts || {}).map(([p, v]) => [`sites.${s}.hosts.${p}`, v]))]
+    const mails = (b) => [['contact.supportEmail', b.contact.supportEmail], ...['cn', 'intl'].filter((s) => b.sites[s]).map((s) => [`sites.${s}.contactEmail`, b.sites[s].contactEmail])].map(([p, v]) => [p, String(v).split('@')[1] ? `https://${String(v).split('@')[1]}` : '', v])
+    const pick = (b) => [...['cn', 'intl'].flatMap((s) => leaves(b.sites[s]?.web || {}).filter(([p]) => !p.endsWith('contactEmail')).map(([p, v]) => [`sites.${s}.web.${p}`, v])), ...leaves(b.ids).map(([p, v]) => [`ids.${p}`, v]), ...leaves(b.update).map(([p, v]) => [`update.${p}`, v]), ...['cn', 'intl'].flatMap((s) => leaves(b.sites[s]?.hosts || {}).map(([p, v]) => [`sites.${s}.hosts.${p}`, v]))]
     const comparable = ([p, v]) => p !== 'update.publicKey' && v !== '' && !isTodo(v) && (typeof v === 'string' || typeof v === 'number')
     const taken = new Map(pick(def).filter(comparable).map(([p, v]) => [String(v).toLowerCase(), p]))
     const domains = brandDomains(def)
@@ -196,12 +211,46 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
       if (hit) errors.push(`brand.json ${p}: "${v}" belongs to the default brand (${hit})`)
       else if (domains.has(registrableDomain(v))) errors.push(`brand.json ${p}: "${v}" is an address of the default brand`)
     }
+    for (const [p, address, mail] of mails(brand)) if (domains.has(registrableDomain(address))) errors.push(`brand.json ${p}: "${mail}" is an address of the default brand`)
     const defaultKeys = new Map(Object.keys(hashTree(path.join(defaultDir, 'keys'))).map((f) => [keyBody(path.join(defaultDir, 'keys', f)), f]))
     for (const rel of files.filter((f) => /^keys\/.*\.pub\.pem$/.test(f))) {
       try { if (defaultKeys.has(keyBody(path.join(dir, rel)))) errors.push(`${rel}: is the default brand's key ${defaultKeys.get(keyBody(path.join(dir, rel)))}`) } catch { /* reported above */ }
     }
   }
   return finish()
+
+  /** Texts of the folder, each with the tokens of its own site and language, and values that replace a token. */
+  function textErrors() {
+    const out = []
+    const loaded = { dir, id: brand.id, isDefault: brand.id === DEFAULT_BRAND_ID, draft, brand, palette, theme, copy: json.copy }
+    const tables = (rel) => {
+      const parts = rel.replace(/\.\w+$/, '').split(/[/.]/)
+      const locale = parts.map((p) => canonicalLocale(p)).filter(Boolean).pop()
+      const site = sites.find((id) => rel.startsWith(`${brand.sites[id].legal.textsDir}/`))
+      const locales = locale ? [locale] : brand.features.locales.filter((l) => canonicalLocale(l))
+      return (site ? [site] : sites).flatMap((s) => locales.map((l) => tokenValues(loaded, l, s)))
+    }
+    const check = (where, text, rows) => {
+      for (const token of new Set(Array.from(text.matchAll(/\[\[([^\]]*)\]\]/g), (m) => m[1]))) {
+        const values = rows.map((r) => r[token])
+        if (values.some((v) => typeof v !== 'string')) out.push(token.startsWith('brand:') ? `${where}: [[${token}]] has no value; add forms.${token.slice(6)} for this language under name.locales in brand.json` : `${where}: unknown token [[${token}]]`)
+        else if (values.includes('')) out.push(`${where}: [[${token}]] is empty for this brand; leave the sentence out`)
+      }
+    }
+    for (const rel of files.filter((f) => /^(legal|templates|store)\/.*\.(md|html|txt)$/.test(f) && !/(^|\/)README\.md$/.test(f))) {
+      const text = fs.readFileSync(path.join(dir, rel), 'utf8')
+      if (!text.trim()) out.push(`${rel}: is empty`)
+      else if (isTodo(text.trimStart())) todos.push(`${rel}: ${text.trim().split('\n')[0].slice(0, 100)}`)
+      else check(rel, text, tables(rel))
+      if (/^templates\/email\/.*\.html$/.test(rel) && text.trim() && !/<title>[^<]*\S[^<]*<\/title>/i.test(text)) out.push(`${rel}: has no <title>; it is the subject of the email`)
+    }
+    const { sms } = brand.messaging
+    if (sms?.intlTemplate) check('brand.json messaging.sms.intlTemplate', sms.intlTemplate, sites.map((s) => tokenValues(loaded, 'en-US', s)))
+    for (const [name, value] of [['brand', brand], ['copy', { copy: json.copy.copy }]]) {
+      for (const [p, v] of leaves(value)) if (typeof v === 'string' && p !== 'messaging.sms.intlTemplate' && !p.split('.').pop().startsWith('_') && /\[\[[^\]]*\]\]/.test(v)) out.push(`${name}.json ${p}: holds the token ${/\[\[[^\]]*\]\]/.exec(v)[0]}; tokens are replaced once, so a value must be plain text`)
+    }
+    return out
+  }
 
   function finish() {
     if (!draft) for (const t of todos) errors.push(`open item: ${t}`)

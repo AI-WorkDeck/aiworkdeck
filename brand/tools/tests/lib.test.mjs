@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import test from 'node:test'
 import * as esm from '../lib/brand.mjs'
 import * as tokens from '../lib/tokens.mjs'
@@ -36,7 +37,9 @@ test('names, forms, company and site values reach the tokens', () => {
   assert.equal(say('[[brand]] [[brand.short]] [[company]]', 'zh-Hans'), '顶点案头 顶点 顶点测试有限公司')
   assert.equal(say('[[company]] {code} [[support.email]] [[web.host]]', 'de-DE', 'intl'), 'Acme Testing Ltd {code} help@acmedesk.test www.acmedesk.test')
   assert.equal(say('[[source.url]]', 'en-US'), '', 'acme names no source address')
-  assert.deepEqual(['zh-CN', 'zh-TW', 'tr-TR'].map((l) => say('[[brand.tagline]]', l)), ['测试品牌的案头', '测试品牌的案头', 'The desk for testing.'])
+  assert.deepEqual(['zh-CN', 'zh-TW', 'tr-TR'].map((l) => say('[[brand.tagline]]', l)), ['测试品牌的案头', '測試品牌的案頭', 'The desk for testing.'])
+  const one = esm.loadBrand({ dir: path.join(esm.KIT_DIR, 'fixtures', 'onesite'), env: {} })
+  assert.equal(esm.tokenValues(one, 'zh-TW')['brand.tagline'], one.copy.copy.tagline.zh, 'without a Traditional text zh-TW shows the Chinese one')
   assert.equal(say('[[brand:comp]]-Konto', 'de'), 'Acme-Desk-Konto')
   assert.equal(say('~/[[data.dir]]/logs', 'en-US'), '~/.acmedesk/logs')
   assert.equal(say('localhost:[[desktop.port]]/mcp', 'en-US'), 'localhost:5469/mcp')
@@ -90,10 +93,21 @@ test('the default brand equals the source files that still decide', () => {
   const copyPath = path.join(repo, 'design/copy/brand-copy.json')
   if (fs.existsSync(copyPath)) {
     const { brand: name, ...old } = JSON.parse(fs.readFileSync(copyPath, 'utf8')).copy
-    assert.deepEqual(copy.copy, old)
+    const withoutTraditional = JSON.parse(JSON.stringify(copy.copy, (k, v) => (k === 'zh-Hant' ? undefined : v)))
+    assert.deepEqual(withoutTraditional, old)
     assert.deepEqual(name, { zh: brand.name.full, en: brand.name.full })
   }
   assert.equal(theme.radius.lg, 10)
+})
+
+test('the Traditional Chinese copy is what the app shows today', async () => {
+  const file = path.resolve(esm.KIT_DIR, '../frontend/src/locales/zh-TW/onboarding.js')
+  const shown = (await import(pathToFileURL(file).href)).default.unlock.brand
+  const { copy } = esm.loadBrand({ env: {} }).copy
+  const t = (v) => v['zh-Hant']
+  if (/\[\[/.test(shown.tagline)) return // the app reads copy.json from then on
+  assert.deepEqual([t(copy.edition), t(copy.tagline), t(copy.tagline.accent), t(copy.lead), t(copy.sourcesCaption), t(copy.valueStatement)], [shown.edition, shown.tagline, shown.taglineAccent, shown.lead, shown.sourcesCaption, shown.valueStatement])
+  for (const s of copy.sources) assert.equal(t(s), shown.sources[s.key], s.key)
 })
 
 test('palette.web holds what the website renders today', () => {

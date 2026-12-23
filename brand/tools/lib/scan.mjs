@@ -6,7 +6,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { enabledSites, hashTree, isTodo, leaves } from './brand.mjs'
+import { KIT_DIR, enabledSites, hashTree, isTodo, leaves } from './brand.mjs'
 import { registrableDomain } from '../validate.mjs'
 import { openContainer } from './archive.mjs'
 
@@ -21,7 +21,7 @@ const esc = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
 
 /** One character, also in the escaped spellings that JavaScript, XML and URLs use. */
 function charPattern(c) {
-  if (/\s/.test(c)) return '(?:[ \\u00a0\\u202f]|&nbsp;|&#160;|%20|\\\\u00a0|\\\\xa0)'
+  if (/\s/.test(c)) return '(?:[ \\u00a0\\u202f]|&nbsp;|&#160;|%20|\\\\u00a0|\\\\xa0|\\\\u0020|\\\\x20)'
   const n = c.codePointAt(0)
   if (n < 128) return esc(c)
   const hex = n.toString(16).padStart(4, '0')
@@ -34,16 +34,18 @@ const KINDS = {
   text: (v) => phrase(v),
   // Names of people and short names: whole words only.
   word: (v) => `(?<![A-Za-z])${phrase(v)}(?![A-Za-z])`,
-  // Sub-domains belong to the brand, longer domains (aiworkdeck.com.evil.test) do not.
-  domain: (v) => `(?:(?<![A-Za-z0-9-])|(?<=\\\\[nrt]))${esc(v)}(?![A-Za-z0-9-]|\\.[A-Za-z0-9])`,
+  // Sub-domains belong to the brand, longer domains (aiworkdeck.com.evil.test, workdeck.ai-x.example) do not. A hyphen
+  // with a word behind it is a compound (workdeck.ai-Konto) and counts.
+  domain: (v) => `(?:(?<![A-Za-z0-9-])|(?<=\\\\[nrt]))${esc(v)}(?![A-Za-z0-9]|\\.[A-Za-z0-9]|-[A-Za-z0-9-]*\\.[A-Za-z0-9])`,
   id: (v) => `(?:(?<![A-Za-z0-9_.-])|(?<=\\\\[nrt]))${esc(v)}(?![A-Za-z0-9_-])`,
   // A bare lower-case word such as the WPS registration name.
   bare: (v) => `(?:(?<![A-Za-z0-9_.@-])|(?<=\\\\[nrt]))${esc(v)}(?![A-Za-z0-9_-]|[./][A-Za-z0-9])`,
-  folder: (v) => `(?<![A-Za-z0-9_])${esc(v)}(?![A-Za-z0-9_-]|\\.[A-Za-z0-9])`,
+  folder: (v) => `(?<![A-Za-z0-9_])${esc(v)}(?![A-Za-z0-9_]|\\.[A-Za-z0-9])`,
   repo: (v) => `${esc(v)}(?![A-Za-z0-9_-])`,
   artifact: (v) => `(?<![A-Za-z0-9_/-])${esc(v)}(?![A-Za-z0-9/])`,
   ports: (v) => v.split(',').map((p) => `${p}`).join('\\s*,\\s*'),
-  port: (v) => `(?<=(?:localhost|127\\.0\\.0\\.1|\\[::1\\]):)${v}(?![0-9])`,
+  // A bare number says nothing; behind a host or the word port it does.
+  port: (v) => `(?<=(?:localhost|127\\.0\\.0\\.1|\\[::1\\]):|port["']?\\s{0,3}[:=]\\s{0,3}["']?)${v}(?![0-9])`,
   key: (v) => esc(v),
 }
 const CASE_MATTERS = new Set(['bare', 'key', 'word'])
@@ -68,7 +70,7 @@ export function brandValues(loaded) {
   all('company', { shortName, legalRepresentative }, 'word')
   all('contact', b.contact, 'text')
   const { tagline, lead, valueStatement, sourcesCaption } = loaded.copy.copy
-  for (const [key, v] of Object.entries({ tagline, lead, valueStatement, sourcesCaption })) for (const l of ['zh', 'en']) add(`copy.${key}.${l}`, v && v[l], 'text')
+  for (const [key, v] of Object.entries({ tagline, lead, valueStatement, sourcesCaption })) for (const l of ['zh', 'zh-Hant', 'en']) add(`copy.${key}.${l}`, v && v[l], 'text')
 
   const domains = new Map()
   // Websites before services, so that a hit is named after the address people know.
@@ -125,7 +127,7 @@ export function brandValues(loaded) {
 // ---- First pass. The full rules are slow on large files, so one walk over the bytes looks for a fixed piece of every
 // value in every encoding, and the rules then judge only the text around the pieces found.
 
-const SPACES = [' ', '\u00a0', '\u202f', '&nbsp;', '&#160;', '%20', '\\u00a0', '\\xa0']
+const SPACES = [' ', '\u00a0', '\u202f', '&nbsp;', '&#160;', '%20', '\\u00a0', '\\xa0', '\\u0020', '\\x20']
 const SPELLINGS = [(c) => c, (c) => `\\u${c.codePointAt(0).toString(16).padStart(4, '0')}`, (c) => `&#${c.codePointAt(0)};`, (c) => `&#x${c.codePointAt(0).toString(16)};`, (c) => encodeURIComponent(c)]
 
 /** Texts of which at least one stands in every place that the rule matches (capital letters aside). */
@@ -157,8 +159,6 @@ function createFilter(rules, art) {
   for (const rule of rules) {
     for (const piece of pieces(rule)) {
       add(Buffer.from(piece), 'utf8', false)
-      // Two Chinese characters are only 4 bytes in UTF-16; large binary files contain them by chance.
-      if ([...rule.value].length < 3) continue
       const le = Buffer.from(piece, 'utf16le')
       add(le, 'utf16le', false)
       add(Buffer.from(le).swap16(), 'utf16be', false)
@@ -207,18 +207,16 @@ function windows(positions, length, margin) {
 const charStart = (buf, at) => { let p = at; while (p > 0 && p < buf.length && (buf[p] & 0xc0) === 0x80) p -= 1; return p }
 
 /** A stretch of a picture that is found again when the file is embedded (in an .ico, an .icns, or as base64). */
-function fingerprint(buf) {
-  for (let pos = Math.floor(buf.length / 2); pos + 48 <= buf.length; pos += 48) {
-    const w = buf.subarray(pos, pos + 48)
-    if (new Set(w).size >= 32) return [w, ...[0, 1, 2].map((i) => Buffer.from(w.subarray(i, i + 45).toString('base64')))]
-  }
-  return []
+export function distinctPart(buf) {
+  for (let pos = Math.floor(buf.length / 2); pos + 48 <= buf.length; pos += 48) if (new Set(buf.subarray(pos, pos + 48)).size >= 32) return buf.subarray(pos, pos + 48)
+  return null
 }
+const spellings = (part) => (part ? [part, ...[0, 1, 2].map((i) => Buffer.from(part.subarray(i, i + 45).toString('base64')))] : [])
 
 function pictures(dirs) {
   const out = new Map()
   for (const dir of dirs) {
-    for (const [rel, sha] of Object.entries(hashTree(dir))) if (/\.(png|bmp|ico|icns|svg|webp|jpe?g|gif)$/i.test(rel)) out.set(sha, { key: `${path.basename(dir)}/${rel}`, parts: fingerprint(fs.readFileSync(path.join(dir, rel))) })
+    for (const [rel, sha] of Object.entries(hashTree(dir))) if (/\.(png|bmp|ico|icns|svg|webp|jpe?g|gif)$/i.test(rel)) out.set(sha, { key: `${path.basename(dir)}/${rel}`, parts: spellings(distinctPart(fs.readFileSync(path.join(dir, rel)))) })
   }
   return out
 }
@@ -229,9 +227,13 @@ function pictures(dirs) {
  */
 export function createScanner(def, { built = null, extraArt = [] } = {}) {
   const ownValues = built ? brandValues(built) : []
-  const own = new Set(ownValues.map((v) => v.value.toLowerCase()))
-  // An address that the built brand names itself is its own in full, whatever words it contains.
-  const ownAddresses = ownValues.filter((v) => v.kind === 'repo').sort((a, b) => b.value.length - a.value.length).map((v) => KINDS.repo(v.value)).join('|')
+  // A whole domain of ours never becomes free because a brand names one address in it.
+  const own = new Set(ownValues.filter((v) => v.kind !== 'domain').map((v) => v.value.toLowerCase()))
+  // An address that the built brand names itself is its own, whatever words it contains: that address and, when it has a
+  // path, what lies below it. Other addresses of the same domain are not.
+  const ownAddresses = built ? [...new Set(leaves({ sites: built.brand.sites, source: built.brand.source, links: built.brand.links, update: built.brand.update }).map(([, v]) => v).filter((v) => /^https:\/\//.test(v)))]
+    .map((v) => v.replace(/^https:\/\//, '').replace(/\/$/, '')).sort((a, b) => b.length - a.length)
+    .map((v) => `(?<![A-Za-z0-9.-])${esc(v)}(?![A-Za-z0-9_-]|\\.[A-Za-z0-9]${v.includes('/') ? '' : '|/[A-Za-z0-9]'})`).join('|') : ''
   const blankOwn = ownAddresses ? (text) => text.replace(new RegExp(ownAddresses, 'gi'), (m) => ' '.repeat(m.length)) : (text) => text
   const seen = new Set()
   const rules = brandValues(def)
@@ -242,6 +244,10 @@ export function createScanner(def, { built = null, extraArt = [] } = {}) {
   const sets = [compile(rules.filter((r) => !CASE_MATTERS.has(r.kind)), 'gi'), compile(rules.filter((r) => CASE_MATTERS.has(r.kind)), 'g')].filter(Boolean)
   const ascii = def.brand.name.ascii
   const art = pictures([...['logo', 'art'].map((d) => path.join(def.dir, d)), ...extraArt])
+  for (const { name, sha256, part } of JSON.parse(fs.readFileSync(path.join(KIT_DIR, 'allow/default-art.json'), 'utf8')).pictures) {
+    const sha = sha256.replace('sha256:', '')
+    if (!art.has(sha)) art.set(sha, { key: name, parts: spellings(part && Buffer.from(part, 'base64')) })
+  }
   if (built) for (const d of ['logo', 'art']) for (const sha of Object.values(hashTree(path.join(built.dir, d)))) art.delete(sha)
 
   /** Hits in one decoded text: { key, value, text, index }. */
@@ -267,6 +273,9 @@ export function createScanner(def, { built = null, extraArt = [] } = {}) {
 
   const findCandidates = createFilter(rules, art)
 
+  /** Two Chinese characters are only 4 bytes in UTF-16, which large binary files contain by chance; there they must stand alone. */
+  const isNoise = (h, text) => [...h.text].length < 3 && [text[h.index - 1], text[h.index + h.text.length]].some((c) => c !== undefined && c > '\x7f')
+
   /** Hits in the bytes of one file, without opening it. */
   function scanBytes(buf) {
     const picture = art.get(crypto.createHash('sha256').update(buf).digest('hex'))
@@ -278,7 +287,7 @@ export function createScanner(def, { built = null, extraArt = [] } = {}) {
       for (const [from, to] of windows(positions, buf.length, encoding === 'utf8' ? MARGIN : 2 * MARGIN)) {
         const [a, b] = encoding === 'utf8' ? [charStart(buf, from), charStart(buf, to)] : [from + ((positions[0] - from) & 1), to - ((to - positions[0]) & 1)]
         const text = encoding === 'utf16be' ? Buffer.from(buf.subarray(a, b)).swap16().toString('utf16le') : buf.toString(encoding, a, b)
-        hits.push(...scanText(blankHeaders(text)).map((h) => ({ ...h, encoding })))
+        hits.push(...scanText(blankHeaders(text)).filter((h) => encoding === 'utf8' || !isNoise(h, text)).map((h) => ({ ...h, encoding })))
       }
     }
     return hits
@@ -324,7 +333,7 @@ export function readAllowList(file) {
   const { paths = [], values = [], unopened = [] } = JSON.parse(fs.readFileSync(file, 'utf8'))
   for (const e of [...paths, ...values, ...unopened]) if (!e.reason) throw new Error(`${file}: every entry needs a reason`)
   const byPath = [paths, unopened].map((l) => l.map((e) => ({ re: globToRegExp(e.path), reason: e.reason })))
-  const byValue = values.map((e) => ({ path: globToRegExp(e.path || '**'), re: new RegExp(e.value, 'g'), reason: e.reason }))
+  const byValue = values.map((e) => ({ path: globToRegExp(e.path || '**'), re: new RegExp(e.value, 'g'), line: e.line ? new RegExp(e.line) : null, reason: e.reason }))
   // The expression must match at the hit itself, not at a harmless name next to it.
   const covers = (re, { word, text, at = 0 }) => Array.from((word || text).matchAll(re)).some((m) => m.index <= at && at + text.length <= m.index + m[0].length)
   // An archive that is allowed is allowed with everything in it.
@@ -333,7 +342,7 @@ export function readAllowList(file) {
   return {
     allowsPath: (name) => find(byPath[0], name),
     allowsSealed: (name) => find(byPath[0], name) ?? find(byPath[1], name),
-    allows: (hit) => find(byPath[0], hit.file) ?? byValue.find((e) => e.path.test(hit.file) && covers(e.re, hit))?.reason ?? null,
+    allows: (hit) => find(byPath[0], hit.file) ?? byValue.find((e) => e.path.test(hit.file) && covers(e.re, hit) && (!e.line || e.line.test(hit.line)))?.reason ?? null,
   }
 }
 

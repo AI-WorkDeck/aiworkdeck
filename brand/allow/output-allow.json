@@ -10,7 +10,10 @@
   ],
   "values": [
     { "path": "**/{classes*.dex,AndroidManifest.xml,*.apk,*.aab}", "value": "com[./]aiworkdeck[./]mobile[./](?!(cn|session|huawei|preview)\\b|DYNAMIC_RECEIVER|androidx)\\w+", "reason": "Kotlin code namespace. Users never see it. Names built from the application id (.cn, .preview, ...) stay forbidden." },
-    { "path": "**/{mapping.txt,*.map}", "value": "com[./]aiworkdeck[./]mobile[./](?!(cn|session|huawei|preview)\\b|DYNAMIC_RECEIVER|androidx)\\w+", "reason": "The same namespace in ProGuard mappings." }
+    { "path": "**/{mapping.txt,*.map}", "value": "com[./]aiworkdeck[./]mobile[./](?!(cn|session|huawei|preview)\\b|DYNAMIC_RECEIVER|androidx)\\w+", "reason": "The same namespace in ProGuard mappings." },
+    { "path": "**/com/checkba/version/objects/VersionObjectPointer.class", "value": "AIWorkDeck", "reason": "First bytes of stored version objects, a file format that is the same in every brand." },
+    { "path": "**/META-INF/maven/com.checkba/backend/pom.xml", "value": "brand/aiworkdeck", "reason": "The build file inside the jar names the folder of the default brand." },
+    { "path": "**/skills/legal-news-review/skill.yml", "value": "github\\.com/AI-WorkDeck/aiworkdeck/pull/1628", "reason": "Credit to the community member who asked for the skill. The author link in the same file is not covered." }
   ],
   "unopened": []
 }

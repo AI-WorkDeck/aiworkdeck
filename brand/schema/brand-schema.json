@@ -248,7 +248,7 @@
           "additionalProperties": false,
           "required": ["mark", "lockup"],
           "properties": {
-            "mark": { "$ref": "#/$defs/imagePath", "description": "Square mark on a transparent background, SVG or PNG of at least 1024 px. Example: \"logo/mark.png\"." },
+            "mark": { "$ref": "#/$defs/imagePath", "description": "Square mark on a transparent background, SVG or PNG of at least 1024 px; validate refuses any other shape. The default brand's own mark is older than this rule and is a named exception. Example: \"logo/mark.png\"." },
             "markMono": { "$ref": "#/$defs/imagePath", "description": "One-colour mark (tray icon, Android themed icon, Office ribbon). Leave out to derive nothing: places that need it then use the mark." },
             "lockup": { "$ref": "#/$defs/imagePath", "description": "Mark plus name, horizontal, for the sign-in panel, website header and emails." },
             "lockupOnDark": { "$ref": "#/$defs/imagePath" }
@@ -364,7 +364,7 @@
           "description": "Service addresses. A key that is absent means the service is not offered on this site and no request is made; nothing falls back to the default brand.",
           "properties": {
             "account": { "$ref": "#/$defs/originOrTodo", "description": "Account, licence check and platform AI (ai.account.sites.<id>.base-url). Read by: B, D." },
-            "registry": { "$ref": "#/$defs/urlOrTodo", "description": "Marketplace registry base, <account>/api/registry when absent. Read by: B." },
+            "registry": { "$ref": "#/$defs/urlOrTodo", "description": "Marketplace registry base, usually <account>/api/registry. Absent = no marketplace on this site. Read by: B." },
             "telemetry": { "$ref": "#/$defs/urlOrTodo", "description": "Usage statistics ingest. Absent = statistics are not sent. Read by: B." },
             "packs": { "type": "array", "items": { "$ref": "#/$defs/httpsUrl" }, "description": "Native pack download bases, in order. Read by: B." },
             "accountPage": { "$ref": "#/$defs/urlOrTodo", "description": "Account page opened from the app. Read by: B, F, M." },
@@ -402,6 +402,7 @@
       }
     },
     "hostAndPath": { "type": "string", "pattern": "^([a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(/(?!\\.{1,2}(/|$))[A-Za-z0-9._~-]+)+|TODO.*)$" },
+    "text": { "type": "object", "description": "A text in Chinese and English. zh-Hant is the Traditional Chinese text for zh-TW; without it zh-TW shows zh.", "required": ["zh", "en"], "properties": { "zh": { "type": "string", "minLength": 1 }, "zh-Hant": { "type": "string", "minLength": 1 }, "en": { "type": "string", "minLength": 1 } } },
     "originOrTodo": { "anyOf": [{ "$ref": "#/$defs/origin" }, { "type": "string", "pattern": "^TODO" }] },
     "urlOrTodo": { "anyOf": [{ "$ref": "#/$defs/httpsUrl" }, { "type": "string", "pattern": "^TODO" }] },
 
@@ -438,6 +439,13 @@
         },
         "mobile": {
           "type": "object", "required": ["L", "D", "S", "AvL", "AvD"],
+          "properties": {
+            "L": { "type": "object", "required": ["bg", "sunken", "fg", "fgMuted", "fgFaint", "rule", "ruleStrong", "accent", "accentWash", "grouped", "track"], "additionalProperties": { "$ref": "#/$defs/colour" } },
+            "D": { "type": "object", "required": ["bg", "surface", "fg", "fgMuted", "rule", "groupedBg", "surface2", "surface3", "fgFaint", "ruleStrong", "accent"], "additionalProperties": { "$ref": "#/$defs/colour" } },
+            "S": { "type": "object", "required": ["waiting", "moving", "arrived", "failed", "waitingOnDark", "movingOnDark", "arrivedOnDark", "failedOnDark"], "additionalProperties": { "$ref": "#/$defs/colour" } },
+            "AvL": { "type": "object", "required": ["pineBg", "pineFg", "slateBg", "slateFg", "sandBg", "sandFg", "plumBg", "plumFg", "inkBg", "inkFg"], "additionalProperties": { "$ref": "#/$defs/colour" } },
+            "AvD": { "type": "object", "required": ["pineBg", "pineFg", "slateBg", "slateFg", "sandBg", "sandFg", "plumBg", "plumFg", "inkBg", "inkFg"], "additionalProperties": { "$ref": "#/$defs/colour" } }
+          },
           "description": "Colour groups of the mobile contract (same keys as today's contract/tokens.json: L light, D dark, S status, AvL and AvD avatar tints). Kept as its own block because the phone screens use a white page where the desktop uses a tinted one. Read by: M (contract/tools/gen.mjs)."
         }
       }
@@ -503,6 +511,26 @@
     "copy": {
       "type": "object",
       "required": ["copy"],
+      "properties": {
+        "copy": {
+          "type": "object",
+          "required": ["edition", "tagline", "lead", "sources", "sourcesCaption", "valueStatement"],
+          "properties": {
+            "edition": { "$ref": "#/$defs/text" },
+            "tagline": {
+              "type": "object", "required": ["zh", "en", "accent"],
+              "properties": { "zh": { "type": "string", "minLength": 1 }, "zh-Hant": { "type": "string", "minLength": 1 }, "en": { "type": "string", "minLength": 1 }, "accent": { "$ref": "#/$defs/text", "description": "The end of the tagline, shown in the accent colour." } }
+            },
+            "lead": { "$ref": "#/$defs/text" },
+            "sources": {
+              "type": "array", "minItems": 1,
+              "items": { "type": "object", "required": ["key", "zh", "en"], "properties": { "key": { "type": "string", "pattern": "^[a-z]+$" }, "zh": { "type": "string", "minLength": 1 }, "zh-Hant": { "type": "string", "minLength": 1 }, "en": { "type": "string", "minLength": 1 }, "intl": { "$ref": "#/$defs/text" } } }
+            },
+            "sourcesCaption": { "$ref": "#/$defs/text" },
+            "valueStatement": { "$ref": "#/$defs/text" }
+          }
+        }
+      },
       "description": "copy.json: the short brand texts of the sign-in panel, About window and website first screen. Same shape as today's design/copy/brand-copy.json (edition, tagline with accent, lead, sources, sourcesCaption, valueStatement), each with zh and en. Read by: F (onboarding.unlock.brand.*), D (About window), W (home page), M (store subtitle default)."
     }
   }

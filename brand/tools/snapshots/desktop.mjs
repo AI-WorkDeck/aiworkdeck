@@ -18,7 +18,8 @@ export const mutations = [
   { name: 'Windows file type', edits: [['desktop/build/win/file-associations.nsh', /!define AWD_FILE_PROGID "[^"]+"/, '!define AWD_FILE_PROGID "example.changed"'], ['desktop/electron-builder.config.cjs', /AWD_FILE_PROGID: [^,\n]+/, "AWD_FILE_PROGID: 'example.changed'"]] },
 ]
 
-export default async function collect(ctx) {
+export default async function collect(all) {
+  const ctx = all.when(fs.existsSync(path.join(all.root, 'desktop/main/brand.js')))
   const { root, resolve } = ctx
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-snapshot-'))
   try {

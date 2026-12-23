@@ -158,12 +158,13 @@ test('other IDs, ports and the data folder are found', () => {
   for (const [text, want] of [
     ['x=[5269, 5369, 5169]', 'ids.ports'], ['http://127.0.0.1:5369/mcp', 'ids.ports.1'], ['${user.home}/.aiworkdeck/logs', 'ids.dataDirName'],
     ['appid: wx67b9a7d0449be0b4', 'ids.miniprogram.appId'], ['name:"aiworkdeck"', 'ids.office.wpsAddinName'], ['AIWorkDeck/1.0', 'name.ascii'],
+    ['Ihr workdeck.ai-Konto.', 'sites.intl.web.origin'], ['een aiworkdeck.com-account', 'sites.cn.web.origin'], ['im Ordner .aiworkdeck-Daten', 'ids.dataDirName'],
     ['github.com/AI-WorkDeck/other-repo', 'source.url'], ['AI-WorkDeck-0.98.0.dmg', 'ids.desktop.artifactBaseName'], ['律师的 IDE', 'copy.tagline.zh'],
   ]) assert.deepEqual(keys({ 'a.txt': text }), [want], text)
 })
 
 test('names that only look alike are left alone', () => {
-  const free = ['aiworkdeck.com.evil.test', 'myaiworkdeck.com', 'color:#5269aa;id=15269', 'x.aiworkdeck.local', '办公 富文本', 'Gong Funding', 'SMS_4836550110', 'com.checkba.App']
+  const free = ['aiworkdeck.com.evil.test', 'workdeck.ai-foo.example', 'https://aiworkdeck.com-login.evil.test/x', 'myaiworkdeck.com', 'color:#5269aa;id=15269', 'x.aiworkdeck.local', '办公 富文本', 'Gong Funding', 'SMS_4836550110', 'com.checkba.App']
   for (const text of free) assert.deepEqual(keys({ 'a.txt': text }), [], text)
   const { deliberate } = JSON.parse(fs.readFileSync(path.join(KIT_DIR, 'allow/source-allow.json'), 'utf8'))
   const { scanText } = createScanner(DEFAULT)
@@ -188,6 +189,10 @@ test('attribution and the Kotlin namespace pass, the application id does not', (
   assert.deepEqual(keys({ 'public/web/editor/notes.md': 'AI WorkDeck' }), ['name.full'])
   assert.deepEqual(keys({ 'public/web/source.zip': zip({ 'a.js': 'AI WorkDeck' }) }), [])
   assert.deepEqual(keys({ 'public/other/source.zip': zip({ 'a.js': 'AI WorkDeck' }) }), ['name.full'])
+  const skill = 'skills/legal-news-review/skill.yml'
+  assert.deepEqual(keys({ [skill]: 'credits: https://github.com/AI-WorkDeck/aiworkdeck/pull/1628' }), [])
+  assert.deepEqual(keys({ [skill]: 'author_url: https://github.com/AI-WorkDeck/aiworkdeck' }), ['source.url'], 'the author link is not the credit')
+  assert.deepEqual(keys({ 'mcp-stdio-bridge/bridge.mjs': 'AI WorkDeck http://localhost:5269' }).sort(), ['ids.ports.0', 'name.full'])
   assert.deepEqual(keys({ 'app/classes2.dex': 'com.aiworkdeck.mobile.data.Catalog$Companion' }), [])
   assert.deepEqual(keys({ 'app/classes2.dex': 'com.aiworkdeck.mobile.cn' }), ['ids.ios.bundleId'])
   assert.deepEqual(keys({ 'app/classes2.dex': '\x20Lcom.aiworkdeck.mobile.App xcom.aiworkdeck.mobile.App' }), [])
@@ -228,9 +233,9 @@ const scan = (files) => withFolder(files, (dir) => scanSource(dir, ['desktop', '
 test('source: hits are counted per file and scope, allowed paths are not', () => {
   const { counts } = scan({
     'desktop/a.js': "const n = 'AI WorkDeck' // https://www.aiworkdeck.com", 'desktop/tests/a.test.js': 'AI WorkDeck', 'frontend/logo.png': logo, 'backend/b.java': 'AI WorkDeck',
-    'docs/x.md': 'AI WorkDeck', 'brand-kit.lock': '{"repo":"https://github.com/AI-WorkDeck/aiworkdeck"}', 'tools/t.mjs': `// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors\nx`, 'demo/s.docx': zip({ 'word/document.xml': 'AI WorkDeck' }),
+    'docs/x.md': 'AI WorkDeck', 'brand-kit.lock': '{"repo":"https://github.com/AI-WorkDeck/aiworkdeck"}', 'tools/t.mjs': `// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors\nx`, 'examples/s.docx': zip({ 'word/document.xml': 'AI WorkDeck' }),
   })
-  assert.deepEqual(counts, { desktop: { 'desktop/a.js': 2 }, frontend: { 'frontend/logo.png': 1 }, 'repo-other': { 'demo/s.docx': 1 } })
+  assert.deepEqual(counts, { desktop: { 'desktop/a.js': 2 }, frontend: { 'frontend/logo.png': 1 }, 'repo-other': { 'examples/s.docx': 1 } })
   assert.equal(scopeOf('official-plugins/x/manifest.json'), 'plugins')
   assert.equal(scopeOf('lib/a.ts', 'website'), 'website')
 })

@@ -37,6 +37,7 @@
   "desktop/main/recovery-download.js": 4,
   "desktop/main/services/backend-service.js": 2,
   "desktop/main/services/model-fetch.py": 1,
+  "desktop/main/services/model-inventory.js": 1,
   "desktop/main/services/prefs.js": 2,
   "desktop/main/services/pysvc-runtime.js": 1,
   "desktop/main/services/update-service.js": 4,
