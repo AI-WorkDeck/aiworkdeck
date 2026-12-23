@@ -15,7 +15,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** After a site switch every service uses the addresses it would have after a fresh start on that site. */
+/** After a site switch every service uses the addresses it also has after the next restart. */
 class SiteSwitchAddressesTest {
 
     @TempDir
@@ -41,12 +41,12 @@ class SiteSwitchAddressesTest {
             SiteProbe app = SiteProbe.start(home, "desktop", "cn", Map.of());
             assertEquals("", app.addresses().get("plugins"));
             assertEquals("[]", app.addresses().get("packs"));
-            Map<String, String> after = app.switchTo("intl").addresses();
+            Map<String, String> after = switched(app, "intl").addresses();
             assertEquals("https://www.acmedesk.test/api/registry/plugins", after.get("plugins"));
             assertEquals("https://www.acmedesk.test/api/registry/skills", after.get("skills"));
             assertEquals("https://www.acmedesk.test/api/registry/packs/revoked", after.get("revoked"));
             assertEquals("[https://www.acmedesk.test/plugin-packs]", after.get("packs"));
-            assertEquals("", app.switchTo("cn").addresses().get("plugins"), "and it is gone again on the way back");
+            assertEquals("", switched(app, "cn").addresses().get("plugins"), "and it is gone again on the way back");
         });
     }
 
@@ -56,18 +56,19 @@ class SiteSwitchAddressesTest {
         for (Map<String, String> override : overrides) {
             for (String[] way : new String[][]{{"cn", "intl"}, {"intl", "cn"}, {"", "intl"}}) {
                 SiteProbe app = SiteProbe.start(home, "desktop", way[0], override);
-                Map<String, String> after;
-                try {
-                    after = app.switchTo(way[1]).addresses();
-                } catch (IllegalArgumentException refused) {
-                    continue; // a pinned address, or a site that is switched off or without an address
-                }
+                if (!app.switchTo(way[1])) continue; // a pinned address, or a site that is switched off or without an address
                 switched++;
-                Map<String, String> fresh = SiteProbe.start(home, "desktop", way[1], override).addresses();
+                Map<String, String> after = app.addresses();
+                Map<String, String> fresh = app.restart().addresses();
                 if (!fresh.equals(after)) different.add(override + " " + way[0] + " to " + way[1] + "\n  after the switch " + after + "\n  fresh start      " + fresh);
             }
         }
         assertTrue(switched >= 2 * overrides.size(), "only " + switched + " switches were possible");
         assertEquals("", String.join("\n", different));
+    }
+
+    private static SiteProbe switched(SiteProbe app, String site) {
+        assertTrue(app.switchTo(site));
+        return app;
     }
 }

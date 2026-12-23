@@ -4,11 +4,13 @@
 package com.checkba.service.site;
 
 import org.springframework.boot.SpringApplication;
+import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
 import org.springframework.boot.env.EnvironmentPostProcessor;
 import org.springframework.core.Ordered;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.MutablePropertySources;
+import org.springframework.core.env.PropertySource;
 import org.springframework.core.env.StandardEnvironment;
 
 import java.nio.file.Path;
@@ -83,17 +85,56 @@ public class SiteEnvironmentPostProcessor implements EnvironmentPostProcessor, O
         values.putAll(SiteAddresses.of(environment, siteId));
 
         MutablePropertySources sources = environment.getPropertySources();
-        MapPropertySource source = new MapPropertySource(PROPERTY_SOURCE_NAME, values);
-        if (sources.contains(PROPERTY_SOURCE_NAME)) {
-            sources.replace(PROPERTY_SOURCE_NAME, source); // 切站：一步换掉，读取的一方看不到中间状态
-            return;
+        put(environment, new MapPropertySource(PROPERTY_SOURCE_NAME, values), false);
+
+        String insteadOf = SiteStateFile.read(stateDir(environment)).insteadOf();
+        if (insteadOf != null && insteadOf.equals(fixed(environment))) {
+            choose(environment, siteId);
         }
+    }
+
+    /** 用户在应用里选了站点，而账户地址另被写死时：选中站点的地址放在写死的之前。 */
+    private static final String CHOICE_SOURCE_NAME = "awdSiteChoice";
+
+    /**
+     * 用户切站：先按新站点重算全部地址，再让账户地址与站点跟着用户的选择走，写死的账户地址不能把其中一半拉回去。
+     * 只在允许切站时调用（{@link SiteProfileService#isPinned()} 为 false）。
+     */
+    static void switchTo(ConfigurableEnvironment environment, String siteId) {
+        apply(environment);
+        choose(environment, siteId);
+    }
+
+    private static void choose(ConfigurableEnvironment environment, String siteId) {
+        put(environment, new MapPropertySource(CHOICE_SOURCE_NAME, Map.of(RESOLVED_SITE_KEY, siteId,
+                "ai.account.base-url", environment.getProperty("ai.account.sites." + siteId + ".base-url", ""))), true);
+    }
+
+    /** 运维写死的账户地址与站点，写成一个字符串供 site.json 记下（{@link SiteStateFile.State#insteadOf}）；都没写死为 null。 */
+    static String fixed(ConfigurableEnvironment environment) {
+        String address = fixed(environment, "ai.account.base-url"), site = fixed(environment, RESOLVED_SITE_KEY);
+        return address == null && site == null ? null : (address == null ? "" : address) + " " + (site == null ? "" : site);
+    }
+
+    /** 来自环境变量、命令行、系统属性的值；没有为 null。 */
+    private static String fixed(ConfigurableEnvironment environment, String key) {
+        for (PropertySource<?> source : environment.getPropertySources()) {
+            if (source.getName().equals(PROPERTY_SOURCE_NAME)) return null;
+            if (source.getName().equals(CHOICE_SOURCE_NAME) || ConfigurationPropertySources.isAttachedConfigurationPropertySource(source)) continue;
+            Object value = source.getProperty(key);
+            if (value != null && !value.toString().isBlank()) return value.toString();
+        }
+        return null;
+    }
+
+    /** 放进配置；已经在时一步换掉，读取的一方看不到中间状态。 */
+    private static void put(ConfigurableEnvironment environment, MapPropertySource source, boolean first) {
+        MutablePropertySources sources = environment.getPropertySources();
         String systemEnv = StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME;
-        if (sources.contains(systemEnv)) {
-            sources.addAfter(systemEnv, source);
-        } else {
-            sources.addLast(source);
-        }
+        if (sources.contains(source.getName())) sources.replace(source.getName(), source);
+        else if (first) sources.addFirst(source);
+        else if (sources.contains(systemEnv)) sources.addAfter(systemEnv, source);
+        else sources.addLast(source);
     }
 
     /** 0.91.0：没有 site.json、但本机已有数据库的老安装（不是第一次启动）。 */

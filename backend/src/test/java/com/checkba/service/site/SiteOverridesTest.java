@@ -31,6 +31,15 @@ class SiteOverridesTest {
                 Path.of("src/test/resources/brand/site-overrides.json").toFile(), new com.fasterxml.jackson.core.type.TypeReference<>() { });
         Map<String, Map<String, String>> now = current();
         assertEquals(expected.keySet(), now.keySet());
+        // One deliberate difference: 0.97.2 sent the statistics of one site to the official address of the other when an
+        // override was empty or only the site was fixed. They go to the address of their own site now (dev-board#2645).
+        Map<String, String> official = Map.of("cn", "https://www.aiworkdeck.com/api/telemetry", "intl", "https://www.workdeck.ai/api/telemetry");
+        int corrected = 0;
+        for (Map<String, String> addresses : expected.values()) {
+            String own = official.get(addresses.get("site"));
+            if (official.containsValue(addresses.get("statistics")) && !own.equals(addresses.put("statistics", own))) corrected++;
+        }
+        assertEquals(8, corrected);
         List<String> different = new ArrayList<>();
         expected.forEach((when, addresses) -> addresses.forEach((service, address) -> {
             String found = now.get(when).get(service);

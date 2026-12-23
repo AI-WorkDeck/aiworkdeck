@@ -49,10 +49,10 @@ public class SiteProfileService {
     private final Path stateDir;
 
     /** {@code @Value} 拿到的**有效**账户基址：属性层已把站点解析结果算进去了。 */
-    private volatile String configuredBaseUrl;
+    private final String configuredBaseUrl;
 
     /** 站点被显式钉住（环境变量/命令行覆盖，或团队服务器模式）时为 true，此时不许切站。 */
-    private volatile boolean pinned;
+    private final boolean pinned;
 
     private volatile String currentSiteId;
 
@@ -86,7 +86,8 @@ public class SiteProfileService {
         // 与 LicenseService / AccountService 共用同一条红线（https，回环 http 例外）
         this.configuredBaseUrl = AccountEndpoint.requireSecure(configuredBaseUrl);
         this.currentSiteId = resolveStartupSite(resolvedSite);
-        this.pinned = isPinnedAt(this.currentSiteId);
+        this.pinned = !localMode
+                || !this.configuredBaseUrl.equals(profileOf(this.currentSiteId).baseUrl());
         // 启动强不变式：站点表里配的每个 base-url 都要过协议校验，
         // 否则用户切过去才发现配错，此时本地授权已经被清掉了
         properties.getSites().forEach((id, site) -> {
@@ -110,10 +111,6 @@ public class SiteProfileService {
     }
 
     // ==================== 读 ====================
-
-    private boolean isPinnedAt(String siteId) {
-        return !localMode || !configuredBaseUrl.equals(profileOf(siteId).baseUrl());
-    }
 
     public String currentSite() {
         return currentSiteId;
@@ -180,13 +177,28 @@ public class SiteProfileService {
     }
 
     /**
-     * 随站点走的设置（插件市场、Skill 市场、封禁表、统计）此刻的值。切站会改写配置（{@link #persistSelection}），
+     * 随站点走的设置（插件市场、Skill 市场、封禁表、统计见 {@link #statisticsAddress}）此刻的值。切站会改写配置（{@link #persistSelection}），
      * 所以用的时候来问，不要在启动时存下来。运维在环境变量里直接写死的值照旧优先。
      *
      * @param startup 没有 Spring 环境时（单测、内嵌场景）用的值
      */
     public String address(String key, String startup) {
         return environment == null ? startup : environment.getProperty(key, "");
+    }
+
+    /**
+     * 匿名统计此刻的上报地址。另一个站点的官方地址一律换成当前站点的：数据只发往收集它的站点。国际服务器没有单独配置时，
+     * 配置里就是默认站点的地址。运维给的自建地址原样使用；品牌在当前站点没有统计地址时为空。
+     */
+    public String statisticsAddress(String startup) {
+        String configured = address("telemetry.ingest-url", startup);
+        String site = currentSiteId;
+        for (String other : properties.getSites().keySet()) {
+            if (!other.equals(site) && configured != null && !configured.isBlank() && configured.equals(profileOf(other).telemetryIngestUrl())) {
+                return profileOf(site).telemetryIngestUrl();
+            }
+        }
+        return configured;
     }
 
     /**
@@ -277,7 +289,7 @@ public class SiteProfileService {
                 orDefault(site.getDisplayName(), BrandConfig.get().name()),
                 base,
                 SiteAddresses.registry(siteId, base, site.getRegistryBaseUrl()),
-                orDefault(site.getTelemetryIngestUrl(), ""),
+                orDefault(site.getTelemetryIngestUrl(), orDefault(BrandConfig.get().host(siteId, "telemetry"), "")),
                 orDefault(site.getAccountPageUrl(), base),
                 site.getFeedbackIngestUrl() == null ? "" : site.getFeedbackIngestUrl().trim());
     }
@@ -303,18 +315,13 @@ public class SiteProfileService {
         }
         try {
             SiteStateFile.write(stateDir,
-                    new SiteStateFile.State(siteId, Instant.now().toString(), "user"));
+                    new SiteStateFile.State(siteId, Instant.now().toString(), "user",
+                            environment == null ? null : SiteEnvironmentPostProcessor.fixed(environment)));
         } catch (Exception e) {
             throw new IllegalStateException(LangText.of("站点选择写入失败，请检查磁盘权限", "Failed to save site selection; please check disk permissions"), e);
         }
-        if (environment != null) {
-            // The same steps as at the start, so an address that the operator fixed keeps winning
-            SiteEnvironmentPostProcessor.apply(environment);
-            configuredBaseUrl = AccountEndpoint.requireSecure(environment.getProperty("ai.account.base-url", configuredBaseUrl));
-        }
-        currentSiteId = environment == null ? siteId
-                : resolveStartupSite(environment.getProperty(SiteEnvironmentPostProcessor.RESOLVED_SITE_KEY, siteId));
-        if (environment != null) pinned = isPinnedAt(currentSiteId);
+        if (environment != null) SiteEnvironmentPostProcessor.switchTo(environment, siteId);
+        currentSiteId = siteId;
         log.info("站点已切换到: {}", siteId);
     }
 

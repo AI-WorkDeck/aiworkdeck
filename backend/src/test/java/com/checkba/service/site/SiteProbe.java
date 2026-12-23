@@ -35,6 +35,10 @@ final class SiteProbe {
     private final MarketPurchaseGate gate;
     private final NativePackService packs;
 
+    private Path dir;
+    private String profile;
+    private Map<String, String> variables;
+
     private SiteProbe(ConfigurableEnvironment environment) {
         this.environment = environment;
         Binder binder = Binder.get(environment);
@@ -53,6 +57,15 @@ final class SiteProbe {
     static SiteProbe start(Path home, String profile, String site, Map<String, String> variables) throws Exception {
         Path dir = Files.createTempDirectory(home, "state");
         if (!site.isEmpty()) Files.writeString(dir.resolve("site.json"), "{\"site\":\"" + site + "\"}");
+        return start(dir, profile, variables);
+    }
+
+    /** The app is closed and started again on the same computer. */
+    SiteProbe restart() throws Exception {
+        return start(dir, profile, variables);
+    }
+
+    private static SiteProbe start(Path dir, String profile, Map<String, String> variables) throws Exception {
         Map<String, Object> env = new HashMap<>(variables);
         env.put("SECURITY_LICENSE_DIR", dir.toString());
         StandardEnvironment environment = new StandardEnvironment();
@@ -66,13 +79,21 @@ final class SiteProbe {
         app.setEnvironment(environment);
         app.setAdditionalProfiles(profile);
         app.run().close();
-        return new SiteProbe(environment);
+        SiteProbe probe = new SiteProbe(environment);
+        probe.dir = dir;
+        probe.profile = profile;
+        probe.variables = variables;
+        return probe;
     }
 
-    /** What the site switch does, up to signing out. */
-    SiteProbe switchTo(String site) {
-        sites.persistSelection(site);
-        return this;
+    /** What the site switch does, up to signing out; false when the app refuses. */
+    boolean switchTo(String site) {
+        try {
+            sites.persistSelection(site);
+            return true;
+        } catch (IllegalArgumentException refused) {
+            return false;
+        }
     }
 
     Map<String, String> addresses() {
@@ -84,7 +105,7 @@ final class SiteProbe {
         out.put("skills", String.valueOf(gate.registryUrl(environment.getProperty("ai.skills.registry-url"), "skills")));
         out.put("revoked", String.valueOf((Object) ReflectionTestUtils.invokeMethod(packs, "packsRevokedUrl")));
         out.put("packs", String.valueOf((Object) ReflectionTestUtils.invokeMethod(packs, "packBaseUrls")));
-        out.put("statistics", sites.address("telemetry.ingest-url", null));
+        out.put("statistics", sites.statisticsAddress(null));
         out.put("feedback", sites.profile().feedbackIngestUrl());
         out.put("case library", String.valueOf(OfficialCloudEndpoint.resolve(environment.getProperty("cloud.collab.base-url", ""), account)));
         MobileRelayClientService relay = Mockito.mock(MobileRelayClientService.class, Mockito.CALLS_REAL_METHODS);
