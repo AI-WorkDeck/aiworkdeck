@@ -135,6 +135,7 @@ export default {
     undo: '元に戻す',
     undoBlocked: '次の対応が更新されたため、元に戻しませんでした',
     tasksTitle: '今後のタスク',
+    tasksTitlePlain: 'タスク',
     addTask: 'タスクを追加',
     viewAll: 'すべて表示',
     viewAllCount: 'すべて表示（{count}）',

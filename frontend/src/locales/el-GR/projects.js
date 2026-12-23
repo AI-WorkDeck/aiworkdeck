@@ -135,6 +135,7 @@ export default {
     "undo": "Αναίρεση",
     "undoBlocked": "Το επόμενο βήμα άλλαξε και δεν έγινε αναίρεση",
     "tasksTitle": "Προσεχείς εργασίες",
+    "tasksTitlePlain": "Εργασίες",
     "addTask": "Προσθήκη εργασίας",
     "viewAll": "Προβολή όλων",
     "viewAllCount": "Προβολή όλων ({count})",

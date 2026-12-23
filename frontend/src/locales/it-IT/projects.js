@@ -135,6 +135,7 @@ export default {
     "undo": "Annulla",
     "undoBlocked": "Il prossimo passo è cambiato, nulla è stato annullato",
     "tasksTitle": "Prossime attività",
+    "tasksTitlePlain": "Attività",
     "addTask": "Aggiungi attività",
     "viewAll": "Mostra tutto",
     "viewAllCount": "Mostra tutto ({count})",

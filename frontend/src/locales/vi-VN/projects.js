@@ -135,6 +135,7 @@ export default {
     undo: 'Hoàn tác',
     undoBlocked: 'Bước tiếp theo đã được cập nhật nên không hoàn tác',
     tasksTitle: 'Tác vụ sắp tới',
+    tasksTitlePlain: 'Tác vụ',
     addTask: 'Thêm tác vụ',
     viewAll: 'Xem tất cả',
     viewAllCount: 'Xem tất cả ({count})',

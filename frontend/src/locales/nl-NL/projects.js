@@ -135,6 +135,7 @@ export default {
     "undo": "Ongedaan maken",
     "undoBlocked": "De volgende stap is gewijzigd, niet ongedaan gemaakt",
     "tasksTitle": "Aankomende taken",
+    "tasksTitlePlain": "Taken",
     "addTask": "Taak toevoegen",
     "viewAll": "Alles tonen",
     "viewAllCount": "Alles tonen ({count})",

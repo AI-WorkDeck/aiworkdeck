@@ -110,7 +110,7 @@
       <!-- 之后的任务 -->
       <view v-if="showTasks" class="next-group next-tasks">
         <view class="next-group-head">
-          <text class="next-group-title" role="heading" aria-level="2">{{ $t('projects.next.tasksTitle') }}</text>
+          <text class="next-group-title" role="heading" aria-level="2">{{ $t(hero && (hero.kind === 'task' || hero.kind === 'next') ? 'projects.next.tasksTitle' : 'projects.next.tasksTitlePlain') }}</text>
           <component :is="'button'" v-if="rules.canEdit" type="button" class="next-link next-add-task" @click="$emit('open-task', null)"><LinkGlyph name="plus" />{{ $t('projects.next.addTask') }}</component>
         </view>
         <TransitionGroup name="next-row" tag="div" class="next-rows">

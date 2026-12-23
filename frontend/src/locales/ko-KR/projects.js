@@ -135,6 +135,7 @@ export default {
     undo: '실행 취소',
     undoBlocked: '다음 단계가 변경되어 실행 취소하지 않았습니다',
     tasksTitle: '예정된 작업',
+    tasksTitlePlain: '작업',
     addTask: '작업 추가',
     viewAll: '모두 보기',
     viewAllCount: '모두 보기({count})',

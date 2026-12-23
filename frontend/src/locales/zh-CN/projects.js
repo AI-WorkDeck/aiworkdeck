@@ -151,6 +151,7 @@ export default {
     undo: '撤销',
     undoBlocked: '下一步已被更新，未撤销',
     tasksTitle: '之后的任务',
+    tasksTitlePlain: '任务',
     addTask: '添加任务',
     viewAll: '查看全部',
     viewAllCount: '查看全部（{count}）',

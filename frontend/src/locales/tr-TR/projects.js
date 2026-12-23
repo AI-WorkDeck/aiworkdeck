@@ -135,6 +135,7 @@ export default {
     "undo": "Geri al",
     "undoBlocked": "Sonraki adım değiştiği için geri alınmadı",
     "tasksTitle": "Yaklaşan görevler",
+    "tasksTitlePlain": "Görevler",
     "addTask": "Görev ekle",
     "viewAll": "Tümünü gör",
     "viewAllCount": "Tümünü gör ({count})",

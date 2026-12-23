@@ -135,6 +135,7 @@ export default {
     "undo": "Deshacer",
     "undoBlocked": "El próximo paso ha cambiado y no se ha deshecho",
     "tasksTitle": "Próximas tareas",
+    "tasksTitlePlain": "Tareas",
     "addTask": "Añadir tarea",
     "viewAll": "Ver todo",
     "viewAllCount": "Ver todo ({count})",

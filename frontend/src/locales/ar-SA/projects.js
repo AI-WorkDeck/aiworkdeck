@@ -135,6 +135,7 @@ export default {
     "undo": "تراجع",
     "undoBlocked": "تغيّرت الخطوة التالية، فلم يتم التراجع",
     "tasksTitle": "المهام القادمة",
+    "tasksTitlePlain": "المهام",
     "addTask": "إضافة مهمة",
     "viewAll": "عرض الكل",
     "viewAllCount": "عرض الكل ({count})",

@@ -135,6 +135,7 @@ export default {
     "undo": "Отменить",
     "undoBlocked": "Следующий шаг уже изменён, отмена не выполнена",
     "tasksTitle": "Предстоящие задачи",
+    "tasksTitlePlain": "Задачи",
     "addTask": "Добавить задачу",
     "viewAll": "Показать все",
     "viewAllCount": "Показать все ({count})",

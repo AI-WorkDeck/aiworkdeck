@@ -135,6 +135,7 @@ export default {
     "undo": "Rückgängig",
     "undoBlocked": "Nächster Schritt wurde geändert, nicht rückgängig gemacht",
     "tasksTitle": "Anstehende Aufgaben",
+    "tasksTitlePlain": "Aufgaben",
     "addTask": "Aufgabe hinzufügen",
     "viewAll": "Alle anzeigen",
     "viewAllCount": "Alle anzeigen ({count})",

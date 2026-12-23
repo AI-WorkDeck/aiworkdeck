@@ -135,6 +135,7 @@ export default {
     undo: '復原',
     undoBlocked: '下一步已更新，未復原',
     tasksTitle: '之後的任務',
+    tasksTitlePlain: '任務',
     addTask: '新增任務',
     viewAll: '查看全部',
     viewAllCount: '查看全部（{count}）',

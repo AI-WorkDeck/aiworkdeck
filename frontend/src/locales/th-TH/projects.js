@@ -135,6 +135,7 @@ export default {
     undo: 'เลิกทำ',
     undoBlocked: 'ขั้นตอนถัดไปถูกอัปเดตแล้ว จึงไม่ได้เลิกทำ',
     tasksTitle: 'งานที่รออยู่',
+    tasksTitlePlain: 'งาน',
     addTask: 'เพิ่มงาน',
     viewAll: 'ดูทั้งหมด',
     viewAllCount: 'ดูทั้งหมด ({count})',

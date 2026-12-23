@@ -135,6 +135,7 @@ export default {
     undo: 'Urungkan',
     undoBlocked: 'Langkah berikutnya sudah diperbarui, jadi tidak diurungkan',
     tasksTitle: 'Tugas Mendatang',
+    tasksTitlePlain: 'Tugas',
     addTask: 'Tambah tugas',
     viewAll: 'Lihat semua',
     viewAllCount: 'Lihat semua ({count})',

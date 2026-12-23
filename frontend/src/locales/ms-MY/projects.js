@@ -135,6 +135,7 @@ export default {
     "undo": "Buat asal",
     "undoBlocked": "Langkah seterusnya telah berubah, jadi tidak dibuat asal",
     "tasksTitle": "Tugas akan datang",
+    "tasksTitlePlain": "Tugas",
     "addTask": "Tambah tugas",
     "viewAll": "Lihat semua",
     "viewAllCount": "Lihat semua ({count})",

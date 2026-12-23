@@ -215,6 +215,8 @@ test('客户身份：没有主角；任务只列标题与日期、点不开；�
   const pane = await open(world, { userId: 7, canEdit: false, isClient: true, hasClientMembers: true })
   assert.ok(!pane.app.names().includes('getProjectFiles'))
   assert.equal(pane.$('.next-hero'), null, '负责人是客户本人也不当主角')
+  // 没有「下一步」当主角时，列表不叫「之后的任务」
+  assert.equal(pane.$('.next-tasks .next-group-title').textContent.trim(), '任务')
   assert.deepEqual(pane.$$('.next-task-row').map((r) => r.dataset.rowKey), ['task-1', 'task-2', 'task-3'])
   assert.match(pane.$('[data-row-key="task-1"]').textContent, /内部整理.*已逾期 1 天/)
   assert.doesNotMatch(pane.el.innerHTML, /docx|xlsx|机密底稿|清单|证据|跟法官|苏禾|沈砚|律师备注/)

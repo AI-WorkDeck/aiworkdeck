@@ -150,6 +150,7 @@ export default {
     undo: 'Undo',
     undoBlocked: 'The next step has changed, so it was not undone',
     tasksTitle: 'Upcoming tasks',
+    tasksTitlePlain: 'Tasks',
     addTask: 'Add task',
     viewAll: 'View all',
     viewAllCount: 'View all ({count})',

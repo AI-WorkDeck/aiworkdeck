@@ -135,6 +135,7 @@ export default {
     "undo": "Annuler",
     "undoBlocked": "La prochaine étape a changé, rien n'a été annulé",
     "tasksTitle": "Tâches à venir",
+    "tasksTitlePlain": "Tâches",
     "addTask": "Ajouter une tâche",
     "viewAll": "Tout afficher",
     "viewAllCount": "Tout afficher ({count})",

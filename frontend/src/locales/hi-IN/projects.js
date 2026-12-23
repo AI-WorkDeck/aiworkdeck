@@ -135,6 +135,7 @@ export default {
     "undo": "पूर्ववत करें",
     "undoBlocked": "अगला कदम बदल चुका है, इसलिए पूर्ववत नहीं किया गया",
     "tasksTitle": "आगामी कार्य",
+    "tasksTitlePlain": "कार्य",
     "addTask": "कार्य जोड़ें",
     "viewAll": "सभी देखें",
     "viewAllCount": "सभी देखें ({count})",
