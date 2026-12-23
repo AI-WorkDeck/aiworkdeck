@@ -379,7 +379,7 @@ export default {
       try {
         const res = await listCloudConnections()
         const list = (res && res.data && res.data.connections) || []
-        // 官方案件库一键即连（本机已连 AI WorkDeck 账户就够了），所以「设不设得出
+        // 官方案件库一键即连（本机已连 产品账户就够了），所以「设不设得出
         // 共享入口」的判据不只是"已经有连接"——本站提供官方案件库时同样算有。
         let officialAvailable = false
         try {

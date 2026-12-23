@@ -3,7 +3,8 @@
 // Gives a Vite build (frontend, editor page, Office add-in) the brand of AWD_BRAND_DIR:
 //
 //   - `virtual:brand` (also `#brand`, which plain Node can resolve through package.json "imports"): resolveBrand(),
-//     one named export per field, so a bundle keeps only the fields it reads, plus `mark`, the logo mark as a data: URL;
+//     one named export per field, so a bundle keeps only the fields it reads, plus `mark`, the logo
+//     mark as a data: URL, and `lightColours`, the light roles of palette.json;
 //   - the AWD-TOKENS blocks of App.vue, uni.scss, editor.html and the add-in's styles.css, plus @font-face rules;
 //   - brand tokens ([[brand]], ...) in HTML pages, in uni-app's pages.json and manifest.json, and in every
 //     src/locales/<locale>/<file>.js, so nothing is left to replace when the program runs;
@@ -114,14 +115,18 @@ export default function brandPlugin({ assets = {}, env = process.env } = {}) {
   // Pages and window titles have no language of their own: the first language of the brand names them.
   const named = (text) => resolveTokens(text, tokenValues(loaded, loaded.brand.features.locales[0]))
 
+  // The page background that shows before the style sheet arrives is a literal in index.html and pages.json.
+  function pageBackground(text) {
+    if (loaded.isDefault) return text
+    const was = loadBrand({ dir: DEFAULT_BRAND_DIR, env: {} }).palette.roles
+    const { light, dark = light } = loaded.palette.roles
+    return text.replaceAll(was.light.bg, light.bg).replaceAll(was.dark.bg, dark.bg)
+  }
+
   function html(text) {
     if (loaded.isDefault) return text
     text = renderText(text, loaded)
-    // The page background that shows before the style sheet arrives (index.html) is written as a literal.
-    const was = loadBrand({ dir: DEFAULT_BRAND_DIR, env: {} }).palette.roles
-    for (const mode of ['light', 'dark']) {
-      text = text.replaceAll(was[mode].bg, (loaded.palette.roles[mode] || loaded.palette.roles.light).bg)
-    }
+    text = pageBackground(text)
     return fonts.length ? text.replace('</head>', () => `<style>${fontFaces()}</style>\n</head>`) : text
   }
 
@@ -137,13 +142,13 @@ export default function brandPlugin({ assets = {}, env = process.env } = {}) {
       if (LOCALE_FILE.test(id)) return `export default ${JSON.stringify(offers(loaded, id) ? await brandMessages(id, loaded) : {})}`
       if (id === MODULE) {
         // An optional field the brand leaves out is exported as undefined, so a named import never breaks the build.
-        const values = { ...Object.fromEntries(FIELDS.map((k) => [k, undefined])), ...resolveBrand(loaded), mark: markDataUrl(loaded) }
+        const values = { ...Object.fromEntries(FIELDS.map((k) => [k, undefined])), ...resolveBrand(loaded), mark: markDataUrl(loaded), lightColours: loaded.palette.roles.light }
         return Object.entries(values).map(([k, v]) => `export const ${k} = ${JSON.stringify(v)}`).join('\n')
       }
       return id.startsWith(PICTURE) ? `export default ${JSON.stringify(base + pictures.get(id.slice(PICTURE.length)))}` : undefined
     },
     transform(code, id) {
-      if (/(pages|manifest)-json-js$/.test(id) && code.includes('[[')) return { code: named(code), map: null }
+      if (/(pages|manifest)-json-js$/.test(id) ) return { code: pageBackground(named(code)), map: null }
       if (REGISTRY_FILE.test(id) && loaded.brand.features.locales.length < LOCALES.length) return { code: offeredOnly(code, loaded.brand.features.locales), map: null }
       if (loaded.isDefault || !code.includes('AWD-TOKENS:BEGIN')) return undefined
       return { code: renderText(code, loaded), map: null }

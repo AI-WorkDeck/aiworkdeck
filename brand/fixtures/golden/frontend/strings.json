@@ -55,6 +55,9 @@
   "modelPriceListByok": "سعر القائمة بالدولار من المورد: لا تزال هذه الآلة تستخدم إعداد المفتاح الخاص القديم، وتُفوتر مباشرة إلى حسابك في OpenRouter؛ عد إلى قناة AI WorkDeck الرسمية لتُحتسب الرسوم بالأرصدة",
   "noModels": "لا توجد نماذج بعد. سجّل الدخول إلى حساب AI WorkDeck لاستخدام الذكاء الاصطناعي."
  },
+ "ar-SA/common": {
+  "productName": "AI WorkDeck"
+ },
  "ar-SA/components": {
   "errorStalled": "لم يحدث أي تقدّم لفترة طويلة، لذا توقفنا عن الانتظار. يُرجى إعادة المحاولة؛ وإذا استمرت المشكلة، تحقق من سجل الواجهة الخلفية في ~/.aiworkdeck/logs.",
   "promptNoModel": "يلزم تنزيل {name} (حوالي {runtime} ميجابايت). يُخزَّن في ~/.aiworkdeck ويمكن إزالته من الإعدادات ← المكونات.",
@@ -196,6 +199,9 @@
   "modelPriceListByok": "USD-Listenpreis des Anbieters: Dieses Gerät verwendet noch die alte Einstellung mit eigenem Schlüssel, die direkt über Ihr OpenRouter-Konto abgerechnet wird; wechseln Sie zurück zum offiziellen AI-WorkDeck-Kanal, um in Credits abzurechnen",
   "noModels": "Noch keine Modelle. Melden Sie sich bei Ihrem AI WorkDeck-Konto an, um KI zu nutzen."
  },
+ "de-DE/common": {
+  "productName": "AI WorkDeck"
+ },
  "de-DE/components": {
   "errorStalled": "Seit längerer Zeit kein Fortschritt, daher wurde das Warten beendet. Bitte versuchen Sie es erneut; falls der Fehler weiterhin auftritt, prüfen Sie das Backend-Protokoll unter ~/.aiworkdeck/logs.",
   "promptNoModel": "{name} muss heruntergeladen werden (ca. {runtime} MB). Die Daten werden unter ~/.aiworkdeck gespeichert und können unter Einstellungen → Komponenten entfernt werden.",
@@ -335,6 +341,9 @@
  "el-GR/chat": {
   "modelPriceListByok": "Τιμή καταλόγου προμηθευτή σε USD: αυτή η συσκευή εξακολουθεί να χρησιμοποιεί την παλιά ρύθμιση δικού της κλειδιού, με χρέωση απευθείας στον λογαριασμό OpenRouter· επιστρέψτε στο επίσημο κανάλι του AI WorkDeck για χρέωση σε Credits",
   "noModels": "Δεν υπάρχουν ακόμη μοντέλα. Συνδεθείτε στον λογαριασμό σας AI WorkDeck για να χρησιμοποιήσετε AI."
+ },
+ "el-GR/common": {
+  "productName": "AI WorkDeck"
  },
  "el-GR/components": {
   "errorStalled": "Δεν υπήρξε πρόοδος για μεγάλο διάστημα, επομένως διακόπηκε η αναμονή. Δοκιμάστε ξανά· αν συνεχίσει να αποτυγχάνει, ελέγξτε το αρχείο καταγραφής στο ~/.aiworkdeck/logs.",
@@ -476,6 +485,9 @@
  "en-US/chat": {
   "modelPriceListByok": "Vendor USD list price: this machine still uses the legacy own-key setting, billed directly to your own OpenRouter account; switch back to the official AI WorkDeck channel to be charged in Credits",
   "noModels": "No models yet. Sign in to your AI WorkDeck account to use AI."
+ },
+ "en-US/common": {
+  "productName": "AI WorkDeck"
  },
  "en-US/components": {
   "errorStalled": "No progress for a long time, so we stopped waiting. Please retry; if it keeps failing, check the backend log under ~/.aiworkdeck/logs.",
@@ -622,6 +634,9 @@
   "modelPriceListByok": "Precio de lista en USD del proveedor: este equipo sigue usando la configuración antigua de clave propia, facturada directamente a tu cuenta de OpenRouter; vuelve al canal oficial de AI WorkDeck para pagar con Credits",
   "noModels": "Todavía no hay modelos. Inicia sesión en tu cuenta de AI WorkDeck para usar la IA."
  },
+ "es-ES/common": {
+  "productName": "AI WorkDeck"
+ },
  "es-ES/components": {
   "errorStalled": "No ha habido progreso durante mucho tiempo, por lo que se detuvo la espera. Reinténtelo; si sigue fallando, revise el registro del backend en ~/.aiworkdeck/logs.",
   "promptNoModel": "Es necesario descargar {name} (unos {runtime} MB). Se guarda en ~/.aiworkdeck y puede desinstalarse desde Configuración → Componentes.",
@@ -762,6 +777,9 @@
  "fr-FR/chat": {
   "modelPriceListByok": "Tarif catalogue USD du fournisseur : cet appareil utilise encore l’ancien paramètre de clé personnelle, facturé directement sur votre compte OpenRouter ; revenez au canal officiel AI WorkDeck pour être facturé en Crédits",
   "noModels": "Aucun modèle pour l’instant. Connectez-vous à votre compte AI WorkDeck pour utiliser l’IA."
+ },
+ "fr-FR/common": {
+  "productName": "AI WorkDeck"
  },
  "fr-FR/components": {
   "errorStalled": "Aucune progression depuis longtemps, l'attente a donc été interrompue. Veuillez réessayer ; si le problème persiste, consultez le journal backend dans ~/.aiworkdeck/logs.",
@@ -904,6 +922,9 @@
   "modelPriceListByok": "विक्रेता की USD सूची कीमत: यह मशीन अभी भी पुरानी स्वयं-की सेटिंग का उपयोग कर रही है, बिलिंग सीधे आपके OpenRouter खाते पर होती है; क्रेडिट में शुल्क के लिए आधिकारिक AI WorkDeck चैनल पर वापस स्विच करें",
   "noModels": "अभी कोई मॉडल नहीं है। AI का उपयोग करने के लिए अपने AI WorkDeck खाते में साइन इन करें।"
  },
+ "hi-IN/common": {
+  "productName": "AI WorkDeck"
+ },
  "hi-IN/components": {
   "errorStalled": "काफ़ी समय से कोई प्रगति नहीं हुई, इसलिए प्रतीक्षा रोक दी गई है। कृपया पुनः प्रयास करें; यदि यह बार-बार विफल होता है, तो ~/.aiworkdeck/logs के अंतर्गत बैकएंड लॉग देखें।",
   "promptNoModel": "{name} को डाउनलोड करने की आवश्यकता है (लगभग {runtime} MB)। यह ~/.aiworkdeck के अंतर्गत संग्रहीत होता है और इसे सेटिंग्स → घटक से हटाया जा सकता है।",
@@ -1044,6 +1065,9 @@
  "id-ID/chat": {
   "modelPriceListByok": "Harga daftar USD vendor: mesin ini masih menggunakan pengaturan kunci pribadi lama, ditagih langsung ke akun OpenRouter Anda; beralih kembali ke saluran resmi AI WorkDeck untuk ditagih dalam Kredit",
   "noModels": "Belum ada model. Masuk ke akun AI WorkDeck Anda untuk menggunakan AI."
+ },
+ "id-ID/common": {
+  "productName": "AI WorkDeck"
  },
  "id-ID/components": {
   "errorStalled": "Tidak ada kemajuan dalam waktu lama, sehingga penungguan dihentikan. Silakan coba lagi; jika terus gagal, periksa log backend di ~/.aiworkdeck/logs.",
@@ -1186,6 +1210,9 @@
   "modelPriceListByok": "Prezzo di listino del fornitore in USD: questa macchina utilizza ancora la configurazione legacy con chiave propria, con fatturazione diretta sul tuo account OpenRouter; torna al canale ufficiale AI WorkDeck per essere addebitato in Credits",
   "noModels": "Ancora nessun modello. Accedi al tuo account AI WorkDeck per usare l’IA."
  },
+ "it-IT/common": {
+  "productName": "AI WorkDeck"
+ },
  "it-IT/components": {
   "errorStalled": "Nessun avanzamento da molto tempo, pertanto l'attesa è stata interrotta. Riprova; se l'errore persiste, controlla il log del backend in ~/.aiworkdeck/logs.",
   "promptNoModel": "È necessario scaricare {name} (circa {runtime} MB). Viene salvato in ~/.aiworkdeck e può essere rimosso da Impostazioni → Componenti.",
@@ -1326,6 +1353,9 @@
  "ja-JP/chat": {
   "modelPriceListByok": "ベンダーの米ドル表示価格：このマシンでは従来の独自キー設定が引き続き使用されており、ご自身の OpenRouter アカウントに直接請求されます。公式の AI WorkDeck チャネルに戻すと、クレジットで請求されます",
   "noModels": "まだモデルがありません。AI を使うには AI WorkDeck アカウントにサインインしてください。"
+ },
+ "ja-JP/common": {
+  "productName": "AI WorkDeck"
  },
  "ja-JP/components": {
   "errorStalled": "長時間進行がないため待機を中止しました。再試行してください。繰り返し失敗する場合は ~/.aiworkdeck/logs のバックエンドログを確認してください。",
@@ -1468,6 +1498,9 @@
   "modelPriceListByok": "공급사 USD 정가: 이 장치는 여전히 기존 자체 키 설정을 사용하며 본인의 OpenRouter 계정으로 직접 청구됩니다. 공식 AI WorkDeck 채널로 전환하면 크레딧으로 청구됩니다",
   "noModels": "아직 모델이 없습니다. AI를 사용하려면 AI WorkDeck 계정에 로그인하세요."
  },
+ "ko-KR/common": {
+  "productName": "AI WorkDeck"
+ },
  "ko-KR/components": {
   "errorStalled": "오랫동안 진행이 없어 대기를 중단했습니다. 다시 시도해 주세요. 계속 실패하면 ~/.aiworkdeck/logs 아래의 백엔드 로그를 확인하세요.",
   "promptNoModel": "{name} 다운로드가 필요합니다(약 {runtime} MB). ~/.aiworkdeck에 저장되며 설정 → 구성 요소에서 제거할 수 있습니다.",
@@ -1608,6 +1641,9 @@
  "ms-MY/chat": {
   "modelPriceListByok": "Harga senarai USD vendor: mesin ini masih menggunakan tetapan kunci sendiri yang lama, dibilkan terus ke akaun OpenRouter anda sendiri; kembali ke saluran rasmi AI WorkDeck untuk dicaj dalam Credits",
   "noModels": "Belum ada model. Log masuk ke akaun AI WorkDeck anda untuk menggunakan AI."
+ },
+ "ms-MY/common": {
+  "productName": "AI WorkDeck"
  },
  "ms-MY/components": {
   "errorStalled": "Tiada kemajuan untuk masa yang lama, jadi kami berhenti menunggu. Sila cuba lagi; jika masih gagal, semak log bahagian belakang di bawah ~/.aiworkdeck/logs.",
@@ -1750,6 +1786,9 @@
   "modelPriceListByok": "USD-adviesprijs leverancier: dit apparaat gebruikt nog de oude eigen-sleutelinstelling, rechtstreeks gefactureerd via uw eigen OpenRouter-account; schakel terug naar het officiële AI WorkDeck-kanaal om in Credits af te rekenen",
   "noModels": "Nog geen modellen. Meld u aan bij uw AI WorkDeck-account om AI te gebruiken."
  },
+ "nl-NL/common": {
+  "productName": "AI WorkDeck"
+ },
  "nl-NL/components": {
   "errorStalled": "Er is lange tijd geen voortgang geboekt, dus het wachten is gestopt. Probeer het opnieuw; controleer bij aanhoudende fouten het backend-logboek onder ~/.aiworkdeck/logs.",
   "promptNoModel": "{name} moet worden gedownload (ongeveer {runtime} MB). Het wordt opgeslagen onder ~/.aiworkdeck en kan worden verwijderd via Instellingen → Onderdelen.",
@@ -1890,6 +1929,9 @@
  "pt-BR/chat": {
   "modelPriceListByok": "Preço de tabela em USD do fornecedor: esta máquina ainda usa a configuração antiga de chave própria, cobrada diretamente na sua conta OpenRouter; volte para o canal oficial do AI WorkDeck para ser cobrado em Credits",
   "noModels": "Ainda não há modelos. Entre na sua conta AI WorkDeck para usar IA."
+ },
+ "pt-BR/common": {
+  "productName": "AI WorkDeck"
  },
  "pt-BR/components": {
   "errorStalled": "Sem progresso por muito tempo, então interrompemos a espera. Tente novamente; se continuar falhando, verifique o log do backend em ~/.aiworkdeck/logs.",
@@ -2032,6 +2074,9 @@
   "modelPriceListByok": "Базовая цена поставщика в USD: на этом устройстве всё ещё используется устаревшая настройка собственного ключа, биллинг идёт напрямую на ваш аккаунт OpenRouter; переключитесь обратно на официальный канал AI WorkDeck, чтобы платить кредитами",
   "noModels": "Моделей пока нет. Войдите в аккаунт AI WorkDeck, чтобы пользоваться ИИ."
  },
+ "ru-RU/common": {
+  "productName": "AI WorkDeck"
+ },
  "ru-RU/components": {
   "errorStalled": "Долгое время нет прогресса, ожидание остановлено. Повторите попытку; если ошибка повторяется, проверьте журнал в ~/.aiworkdeck/logs.",
   "promptNoModel": "Требуется скачать компонент «{name}» (около {runtime} МБ). Он сохраняется в ~/.aiworkdeck и может быть удалён в разделе «Настройки → Компоненты».",
@@ -2172,6 +2217,9 @@
  "th-TH/chat": {
   "modelPriceListByok": "ราคาแนะนำ USD ของผู้ให้บริการ: เครื่องนี้ยังใช้การตั้งค่าคีย์ส่วนตัวแบบเดิม โดยเรียกเก็บตรงจากบัญชี OpenRouter ของคุณ เปลี่ยนกลับไปใช้ช่องทางทางการของ AI WorkDeck เพื่อถูกเรียกเก็บเป็นเครดิต",
   "noModels": "ยังไม่มีโมเดล ลงชื่อเข้าใช้บัญชี AI WorkDeck เพื่อใช้ AI"
+ },
+ "th-TH/common": {
+  "productName": "AI WorkDeck"
  },
  "th-TH/components": {
   "errorStalled": "ไม่มีความคืบหน้าเป็นเวลานาน ระบบจึงหยุดรอ โปรดลองอีกครั้ง หากยังล้มเหลวอยู่ โปรดตรวจสอบบันทึกการทำงานของแบ็กเอนด์ที่ ~/.aiworkdeck/logs",
@@ -2314,6 +2362,9 @@
   "modelPriceListByok": "Tedarikçinin USD liste fiyatı: bu makine hâlâ eski kendi-anahtarı ayarını kullanıyor ve doğrudan kendi OpenRouter hesabınıza faturalanıyor; Credits ile ücretlendirilmek için resmî AI WorkDeck kanalına geri dönün",
   "noModels": "Henüz model yok. Yapay zekâyı kullanmak için AI WorkDeck hesabınızda oturum açın."
  },
+ "tr-TR/common": {
+  "productName": "AI WorkDeck"
+ },
  "tr-TR/components": {
   "errorStalled": "Uzun süredir ilerleme kaydedilmediği için beklemeyi durdurduk. Lütfen tekrar deneyin; sorun devam ederse ~/.aiworkdeck/logs altındaki arka uç günlüğünü kontrol edin.",
   "promptNoModel": "{name} indirilmelidir (yaklaşık {runtime} MB). ~/.aiworkdeck altında saklanır ve Ayarlar → Bileşenler bölümünden kaldırılabilir.",
@@ -2455,6 +2506,9 @@
   "modelPriceListByok": "Giá niêm yết USD của nhà cung cấp: máy này vẫn dùng cài đặt khóa riêng cũ, được tính trực tiếp vào tài khoản OpenRouter của bạn; chuyển lại kênh chính thức của AI WorkDeck để được tính bằng Tín dụng",
   "noModels": "Chưa có mô hình nào. Hãy đăng nhập tài khoản AI WorkDeck để dùng AI."
  },
+ "vi-VN/common": {
+  "productName": "AI WorkDeck"
+ },
  "vi-VN/components": {
   "errorStalled": "Không có tiến triển trong thời gian dài nên hệ thống đã ngừng chờ. Vui lòng thử lại; nếu vẫn lỗi, hãy kiểm tra nhật ký backend tại ~/.aiworkdeck/logs.",
   "promptNoModel": "Cần tải xuống {name} (khoảng {runtime} MB). Dữ liệu được lưu tại ~/.aiworkdeck và có thể gỡ bỏ trong Cài đặt → Thành phần.",
@@ -2591,6 +2645,9 @@
  "zh-CN/chat": {
   "modelPriceListByok": "厂商美元标价：这台机器仍在用旧的自备 Key 设置，由你自己的 OpenRouter 账户直接付费；切回 AI WorkDeck 官方通道后按 Credits 扣费",
   "noModels": "暂无可用模型。登录 AI WorkDeck 账户后即可使用 AI。"
+ },
+ "zh-CN/common": {
+  "productName": "AI WorkDeck"
  },
  "zh-CN/components": {
   "errorStalled": "长时间没有进展，已停止等待。请重试；仍失败可查看 ~/.aiworkdeck/logs 下的后端日志。",
@@ -2730,6 +2787,9 @@
  "zh-TW/chat": {
   "modelPriceListByok": "廠商美元標價：這台機器仍在用舊的自備 Key 設定，由你自己的 OpenRouter 帳戶直接付費；切回 AI WorkDeck 官方通道後按 Credits 扣費",
   "noModels": "暫無可用模型。登入 AI WorkDeck 帳戶後即可使用 AI。"
+ },
+ "zh-TW/common": {
+  "productName": "AI WorkDeck"
  },
  "zh-TW/components": {
   "errorStalled": "長時間沒有進展，已停止等待。請重試；仍失敗可檢視 ~/.aiworkdeck/logs 下的後端日誌。",

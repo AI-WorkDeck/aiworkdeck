@@ -1146,7 +1146,7 @@ export default {
           }
           const ed = this.activeEditor()
           if (!ed) return this.noActiveDocument(L('没有打开的文档，doc.exec 只作用于当前聚焦的编辑器', 'No active document. doc.exec only operates on the currently focused editor.'))
-          // __agent: 修订署名 "AI WorkDeck"、Writer 修订模式行为与 AI 管线一致——
+          // __agent: 修订署名 AI_AUTHOR、Writer 修订模式行为与 AI 管线一致——
           // 插件写入可被用户逐条接受/拒绝（executor 之后还有 EDITOR_ACTIONS 第二道既有闸）
           const r = await ed.executor(action, Object.assign({}, params.params || {}, { __agent: true }))
           return { ok: true, result: { result: r == null ? {} : r } }

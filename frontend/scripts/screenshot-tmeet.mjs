@@ -85,7 +85,7 @@ server.listen(PORT, async () => {
     const meetingDetail = {
       id: 1,
       projectId: 1,
-      subject: 'AI WorkDeck 产品与技术架构研讨会',
+      subject: '示范产品 产品与技术架构研讨会',
       meetingCode: '888-999-111',
       startTime: '2026-10-02T14:30:00',
       duration: '45分钟',
@@ -104,7 +104,7 @@ server.listen(PORT, async () => {
 - [ ] 张工：跟进长录音分片同步与异常重试优化
 - [ ] 李工：丰富会议日程多维度标签`,
       transcriptJson: JSON.stringify([
-        { startTime: '00:05', speakerName: '陆知微', text: '各位下午好，今天我们讨论 AI WorkDeck 的腾讯会议官方插件研发进展。目前 tmeet CLI 的封装已经就绪。' },
+        { startTime: '00:05', speakerName: '陆知微', text: '各位下午好，今天我们讨论 示范产品 的腾讯会议官方插件研发进展。目前 tmeet CLI 的封装已经就绪。' },
         { startTime: '00:35', speakerName: '张工', text: '是的，CLI 的 auth status、sync、transcript-get 接口已经完成后端 Service 和 Controller 封装，单测已全部通过。' },
         { startTime: '01:10', speakerName: '李工', text: '前端部分在左侧边栏提供了独立的腾讯会议面板，支持查看当前账号连接状态、配置自动同步频率，以及一键立即同步。' },
         { startTime: '02:05', speakerName: '陆知微', text: '非常棒。在中栏工作台打开逐字稿标签后，用户可以直接查看说话人分离的时间轴，并且可以通过系统自带的 AI 一键生成会议纪要和提取 ToDo List 到日程。' },
@@ -116,7 +116,7 @@ server.listen(PORT, async () => {
       {
         id: 1,
         projectId: 1,
-        subject: 'AI WorkDeck 产品与技术架构研讨会',
+        subject: '示范产品 产品与技术架构研讨会',
         meetingCode: '888-999-111',
         startTime: '2026-10-02T14:30:00',
         duration: '45分钟',
@@ -193,9 +193,9 @@ server.listen(PORT, async () => {
         } else if (url.includes('/api/projects/1/files')) {
           respond([])
         } else if (url.includes('/api/projects/1')) {
-          respond({ id: 1, name: 'AI WorkDeck 研发项目', status: 'ACTIVE' })
+          respond({ id: 1, name: '示范产品 研发项目', status: 'ACTIVE' })
         } else if (url.includes('/api/projects')) {
-          respond([{ id: 1, name: 'AI WorkDeck 研发项目' }])
+          respond([{ id: 1, name: '示范产品 研发项目' }])
         } else {
           respond([])
         }

@@ -15,7 +15,7 @@ const source = readFileSync(file, 'utf8')
 test('装着的 uni-h5 里那段节流还在，补丁能打上，打完不再节流', () => {
   const patched = patchUniInputSync(source)
   assert.notEqual(patched, source)
-  assert.match(patched, /AI WorkDeck \(scripts\/uni-input-sync\.mjs\)/)
+  assert.match(patched, /scripts\/uni-input-sync\.mjs/)
   assert.doesNotMatch(patched.slice(patched.indexOf('function useValueSync'), patched.indexOf('function useAutoFocus')), /throttle\(/)
 })
 

@@ -299,7 +299,7 @@ html[data-theme='dark'] .background-task-indicator {
 
 .minimized-circle:hover {
   transform: scale(1.05);
-  box-shadow: 0 6px 20px rgba(137, 168, 160, 0.2);
+  box-shadow: 0 6px 20px color-mix(in srgb, var(--awd-mint) 20%, transparent);
 }
 
 .progress-ring {
