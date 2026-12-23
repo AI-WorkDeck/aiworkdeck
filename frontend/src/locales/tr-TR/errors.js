@@ -35,6 +35,8 @@ export default {
   "marketplaceUnavailable": "Eklenti Mağazası’na şu anda ulaşılamıyor; yüklü eklentiler çalışmaya devam eder. Bağlantınızı kontrol edin, ardından “Yenile”yi seçin.",
   "pluginInstallFailed": "“{name}” yüklenemedi; başka hiçbir şey değişmedi. Daha sonra tekrar deneyin; yine olmazsa ayrıntılarla birlikte geri bildirim gönderin.",
   "unknown": "Olmadı. Tekrar deneyin; sorun sürerse ayrıntılarla birlikte geri bildirim gönderin.",
+  // The brand sells no top-up on this site: same words as backend/src/main/resources/i18n/no-top-up.json
+  "noTopUp": { "creditsUsedUp": "Krediniz tükendi. Lütfen bu hizmetin işletmecisiyle iletişime geçin.", "balanceTooLowForRequest": "AI bakiyeniz bu istek için yetersiz; bu istek için ücret alınmadı. Lütfen bu hizmetin işletmecisiyle iletişime geçin.", "turnStopped": "AI krediniz tükendiği için yapay zekâ burada durdu. Sınıra ulaşan adım için ücret alınmadı; önceden tamamlanan adımlar bu turun maliyetine dahildir. Lütfen bu hizmetin işletmecisiyle iletişime geçin." },
   "actions": {
     "retry": "Tekrar dene",
     "details": "Ayrıntılar",

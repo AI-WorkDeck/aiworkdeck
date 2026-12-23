@@ -28,6 +28,7 @@ export default {
   alreadyStreamingToast: 'AI is still running. Wait for it to finish or click Stop.',
   // Error messages
   regionBlockedNotice: '> **This model is not available in your current network region**: models hosted overseas are blocked by their providers when accessed from a Mainland China network. Switch to the [[brand]] Cloud channel in Settings, or choose a model marked as available in both regions and resend.',
+  "quotaExhaustedNoTopUp": "> **AI service credits exhausted**: the balance or quota for the current channel has been used up. Please contact the operator of this service.",
   quotaExhaustedNotice: '> **AI service credits exhausted**: the balance or quota for the current channel has been used up. With your own key, top up with your provider (such as OpenRouter); with the [[brand]] Cloud channel, check your credit allocation on the account page.',
   contextOverflowNotice: '> **The conversation exceeds the model context window**: automatic compression was attempted but it still does not fit. Start a new conversation, or attach fewer or shorter files.',
   networkUnreachableNotice: '> **Network connection failed**: could not reach the AI service. The network may be disconnected, or there may be a problem with your network settings. Check your connection and send the message again.',

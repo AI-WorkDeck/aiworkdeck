@@ -121,7 +121,6 @@ export default {
     "purchaseFailed": "購買失敗",
     "goRecharge": "去儲值",
     "subscribeProBtn": "個人 Pro {intro}",
-    "noCreditLeft": "AI 額度不足，這次請求沒有完成。請聯絡管理員增加額度。",
     "clipboardProBtn": "開通個人 Pro",
   },
   "identity": {

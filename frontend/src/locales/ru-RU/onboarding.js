@@ -120,7 +120,6 @@ export default {
     "purchaseFailed": "Ошибка покупки",
     "goRecharge": "Пополнить",
     "subscribeProBtn": "Pro {intro}",
-    "noCreditLeft": "Недостаточно средств для ИИ, поэтому запрос не выполнен. Попросите администратора пополнить лимит.",
     "clipboardProBtn": "Подключить Pro",
   },
   "identity": {

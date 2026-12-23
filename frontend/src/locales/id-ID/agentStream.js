@@ -15,6 +15,7 @@ export default {
   "stopAlreadyFinished": "Proses ini sudah selesai dengan sendirinya; tidak ada yang perlu dihentikan",
   "alreadyStreamingToast": "AI masih berjalan. Tunggu hingga selesai atau klik Hentikan.",
   "regionBlockedNotice": "> **Model ini tidak tersedia di wilayah jaringan Anda saat ini**: model yang dihosting di luar negeri diblokir oleh penyedianya saat diakses dari jaringan Tiongkok Daratan. Beralihlah ke kanal [[brand]] Cloud di Pengaturan, atau pilih model yang ditandai tersedia di kedua wilayah lalu kirim ulang.",
+  "quotaExhaustedNoTopUp": "> **Kredit layanan AI habis**: saldo atau kuota untuk kanal saat ini telah habis. Hubungi pengelola layanan ini.",
   "quotaExhaustedNotice": "> **Kredit layanan AI habis**: saldo atau kuota untuk kanal saat ini telah habis. Jika menggunakan kunci sendiri, isi ulang di penyedia Anda (seperti OpenRouter); jika menggunakan kanal [[brand]] Cloud, periksa alokasi kredit di halaman akun.",
   "contextOverflowNotice": "> **Percakapan melebihi jendela konteks model**: kompresi otomatis telah dicoba tetapi masih tidak muat. Mulailah percakapan baru, atau lampirkan lebih sedikit atau file yang lebih pendek.",
   "networkUnreachableNotice": "> **Koneksi jaringan gagal**: perangkat ini tidak dapat menjangkau layanan AI (jaringan mungkin terputus atau ada masalah pada pengaturan jaringan). Periksa koneksi Anda dan kirim ulang pesan.",

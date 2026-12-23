@@ -19,7 +19,7 @@
 </template>
 
 <script>
-import { toUserMessage } from '@/utils/userMessage.js'
+import { noTopUpKey, toUserMessage } from '@/utils/userMessage.js'
 import { topUpClosed } from '@/utils/siteLinks.js'
 
 export default {
@@ -50,7 +50,7 @@ export default {
       return this.message.action === 'topUp' && topUpClosed()
     },
     text() {
-      if (this.cannotTopUp) return this.$t('onboarding.hint.noCreditLeft')
+      if (this.cannotTopUp) return this.$t('errors.' + noTopUpKey(this.message.key))
       return this.$t('errors.' + this.message.key, this.message.params || {})
     },
     showAction() {

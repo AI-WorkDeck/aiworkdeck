@@ -15,6 +15,7 @@ export default {
   "stopAlreadyFinished": "Lượt chạy này đã kết thúc; không có gì cần dừng",
   "alreadyStreamingToast": "AI vẫn đang chạy. Hãy đợi hoàn tất hoặc nhấp vào Dừng.",
   "regionBlockedNotice": "> **Mô hình này không khả dụng ở khu vực mạng hiện tại của bạn**: các mô hình đặt ở nước ngoài bị nhà cung cấp chặn khi truy cập từ mạng Trung Quốc đại lục. Hãy chuyển sang kênh Đám mây [[brand]] trong Cài đặt, hoặc chọn mô hình được đánh dấu khả dụng ở cả hai khu vực rồi gửi lại.",
+  "quotaExhaustedNoTopUp": "> **Đã hết hạn mức dịch vụ AI**: số dư hoặc hạn ngạch của kênh hiện tại đã hết. Vui lòng liên hệ với đơn vị vận hành dịch vụ này.",
   "quotaExhaustedNotice": "> **Đã hết hạn mức dịch vụ AI**: số dư hoặc hạn ngạch của kênh hiện tại đã hết. Nếu dùng khóa riêng, hãy nạp thêm tại nhà cung cấp (như OpenRouter); nếu dùng kênh Đám mây [[brand]], hãy kiểm tra phân bổ hạn mức trên trang tài khoản.",
   "contextOverflowNotice": "> **Cuộc trò chuyện vượt quá cửa sổ ngữ cảnh của mô hình**: đã thử nén tự động nhưng vẫn vượt giới hạn. Hãy bắt đầu cuộc trò chuyện mới, hoặc đính kèm ít tệp hơn hay tệp ngắn hơn.",
   "networkUnreachableNotice": "> **Kết nối mạng thất bại**: máy này không thể kết nối tới dịch vụ AI (mạng có thể bị ngắt hoặc cài đặt mạng có vấn đề). Hãy kiểm tra kết nối và gửi lại tin nhắn.",

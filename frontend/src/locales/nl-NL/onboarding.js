@@ -120,7 +120,6 @@ export default {
     "purchaseFailed": "Aankoop mislukt",
     "goRecharge": "Opwaarderen",
     "subscribeProBtn": "Pro {intro}",
-    "noCreditLeft": "Er is niet genoeg AI-tegoed, dus dit verzoek is niet voltooid. Vraag uw beheerder om tegoed toe te voegen.",
     "clipboardProBtn": "Personal Pro",
   },
   "identity": {

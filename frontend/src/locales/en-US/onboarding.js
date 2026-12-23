@@ -128,7 +128,6 @@ export default {
     purchaseFailed: 'Purchase failed',
     goRecharge: 'Top Up',
     "subscribeProBtn": "Pro {intro}",
-    "noCreditLeft": "There is not enough AI credit, so this request was not completed. Ask your administrator to add credit.",
     "clipboardProBtn": "Get Personal Pro",
   },
   identity: {

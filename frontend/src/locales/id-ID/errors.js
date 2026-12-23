@@ -35,6 +35,8 @@ export default {
   "marketplaceUnavailable": "Marketplace Plugin tidak dapat dijangkau saat ini; plugin yang sudah terpasang tetap berfungsi. Periksa koneksi, lalu pilih “Segarkan”.",
   "pluginInstallFailed": "Tidak dapat memasang “{name}”; tidak ada hal lain yang berubah. Coba lagi nanti; jika tetap gagal, kirim masukan beserta detailnya.",
   "unknown": "Tindakan tidak berhasil. Coba lagi; jika terus terjadi, kirim masukan beserta detailnya.",
+  // The brand sells no top-up on this site: same words as backend/src/main/resources/i18n/no-top-up.json
+  "noTopUp": { "creditsUsedUp": "Kredit Anda telah habis. Hubungi pengelola layanan ini.", "balanceTooLowForRequest": "Saldo AI Anda tidak cukup untuk permintaan ini; permintaan ini tidak dikenai biaya. Hubungi pengelola layanan ini.", "turnStopped": "Kredit AI Anda telah habis, jadi AI berhenti di sini. Langkah yang mencapai batas tidak dikenai biaya; langkah yang selesai sebelumnya dihitung dalam biaya giliran ini. Hubungi pengelola layanan ini." },
   "actions": {
     "retry": "Coba lagi",
     "details": "Detail",

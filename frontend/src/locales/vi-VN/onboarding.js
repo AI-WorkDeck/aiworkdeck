@@ -121,7 +121,6 @@ export default {
     "purchaseFailed": "Mua thất bại",
     "goRecharge": "Nạp thêm",
     "subscribeProBtn": "Pro {intro}",
-    "noCreditLeft": "Không đủ tín dụng AI nên yêu cầu này chưa hoàn tất. Hãy nhờ quản trị viên thêm tín dụng.",
     "clipboardProBtn": "Mở Personal Pro",
   },
   "identity": {

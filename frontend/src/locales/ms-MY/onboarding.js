@@ -120,7 +120,6 @@ export default {
     "purchaseFailed": "Pembelian gagal",
     "goRecharge": "Tambah Nilai",
     "subscribeProBtn": "Pro {intro}",
-    "noCreditLeft": "Kredit AI tidak mencukupi, jadi permintaan ini tidak selesai. Minta pentadbir anda menambah kredit.",
     "clipboardProBtn": "Dapatkan Personal Pro",
   },
   "identity": {

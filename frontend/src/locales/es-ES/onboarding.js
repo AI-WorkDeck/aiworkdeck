@@ -120,7 +120,6 @@ export default {
     "purchaseFailed": "Error en la compra",
     "goRecharge": "Recargar",
     "subscribeProBtn": "Pro {intro}",
-    "noCreditLeft": "No hay suficiente crédito de IA, por lo que esta solicitud no se completó. Pida a su administrador que añada crédito.",
     "clipboardProBtn": "Obtener Personal Pro",
   },
   "identity": {

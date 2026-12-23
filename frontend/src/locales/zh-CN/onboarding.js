@@ -129,7 +129,6 @@ export default {
     purchaseFailed: '购买失败',
     goRecharge: '去充值',
     "subscribeProBtn": "个人 Pro {intro}",
-    "noCreditLeft": "AI 额度不够，这次请求没有完成。请联系管理员增加额度。",
     "clipboardProBtn": "开通个人 Pro",
   },
   identity: {

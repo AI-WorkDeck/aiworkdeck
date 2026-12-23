@@ -35,6 +35,8 @@ export default {
   "marketplaceUnavailable": "Can't reach the Marketplace right now; installed plugins still work. Check your connection, then select Refresh.",
   "pluginInstallFailed": "Couldn't install “{name}”; nothing else changed. Try again later; if it still fails, send feedback with the details.",
   "unknown": "That didn't work. Try again; if it keeps happening, send feedback with the details.",
+  // The brand sells no top-up on this site: same words as backend/src/main/resources/i18n/no-top-up.json
+  "noTopUp": { "creditsUsedUp": "Your credit is used up. Please contact the operator of this service.", "balanceTooLowForRequest": "Your AI balance is too low for this request; it wasn't charged. Please contact the operator of this service.", "turnStopped": "Your AI credit has run out, so the AI stopped here. The step that hit the limit wasn't charged; steps completed before it count toward this turn's cost. Please contact the operator of this service." },
   "actions": {
     "retry": "Retry",
     "details": "Details",

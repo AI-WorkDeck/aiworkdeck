@@ -121,7 +121,6 @@ export default {
     "purchaseFailed": "구매 실패",
     "goRecharge": "충전하기",
     "subscribeProBtn": "Pro {intro}",
-    "noCreditLeft": "AI 한도가 부족하여 이 요청을 완료하지 못했습니다. 관리자에게 한도 추가를 요청하세요.",
     "clipboardProBtn": "Personal Pro 시작",
   },
   "identity": {

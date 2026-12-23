@@ -38,6 +38,9 @@ const ACTION = {
 // matches this site (MALFORMED, e.g. 「平台 AI 通道配置与当前站点不符，请刷新账户连接」).
 const RECONNECT_KINDS = new Set(['UNAUTHORIZED', 'MALFORMED'])
 
+/** The words under errors.* where the brand sells no top-up: they send the user to the operator of the service. */
+export const noTopUpKey = (key) => 'noTopUp.' + ({ balanceTooLowForRequest: key, balanceLowTurn: 'turnStopped' }[key] || 'creditsUsedUp')
+
 const DETAIL_MAX = 300
 
 function textOf(err) {

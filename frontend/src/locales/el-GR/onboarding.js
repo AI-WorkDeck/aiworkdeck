@@ -120,7 +120,6 @@ export default {
     "purchaseFailed": "Η αγορά απέτυχε",
     "goRecharge": "Ανανέωση υπολοίπου",
     "subscribeProBtn": "Pro {intro}",
-    "noCreditLeft": "Δεν υπάρχει αρκετή πίστωση AI, οπότε το αίτημα δεν ολοκληρώθηκε. Ζητήστε από τον διαχειριστή σας να προσθέσει πίστωση.",
     "clipboardProBtn": "Απόκτηση Personal Pro",
   },
   "identity": {

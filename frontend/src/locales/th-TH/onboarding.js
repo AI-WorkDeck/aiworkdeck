@@ -121,7 +121,6 @@ export default {
     "purchaseFailed": "การซื้อไม่สำเร็จ",
     "goRecharge": "เติมเงิน",
     "subscribeProBtn": "Pro {intro}",
-    "noCreditLeft": "เครดิต AI ไม่เพียงพอ คำขอนี้จึงไม่เสร็จสมบูรณ์ โปรดขอให้ผู้ดูแลระบบเพิ่มเครดิต",
     "clipboardProBtn": "สมัคร Personal Pro",
   },
   "identity": {

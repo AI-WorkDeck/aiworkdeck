@@ -120,7 +120,6 @@ export default {
     "purchaseFailed": "खरीद विफल रही",
     "goRecharge": "टॉप अप करें",
     "subscribeProBtn": "Pro {intro}",
-    "noCreditLeft": "AI क्रेडिट पर्याप्त नहीं है, इसलिए यह अनुरोध पूरा नहीं हुआ। अपने व्यवस्थापक से क्रेडिट जोड़ने को कहें।",
     "clipboardProBtn": "Personal Pro पाएं",
   },
   "identity": {

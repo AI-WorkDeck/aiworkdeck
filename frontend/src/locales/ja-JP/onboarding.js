@@ -121,7 +121,6 @@ export default {
     "purchaseFailed": "購入に失敗しました",
     "goRecharge": "チャージへ",
     "subscribeProBtn": "Pro {intro}",
-    "noCreditLeft": "AI の利用枠が足りないため、このリクエストは完了しませんでした。管理者に利用枠の追加を依頼してください。",
     "clipboardProBtn": "Personal Pro へ",
   },
   "identity": {

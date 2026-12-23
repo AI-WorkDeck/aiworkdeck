@@ -11,6 +11,7 @@ import { deleteAgentInboxItem, getAgentInbox, getApiBaseUrl, getConversationMeta
 import { getSessionId } from '@/utils/auth.js'
 import { createProtocolTagRegex, decodeProtocolTags, decodeProtocolTagsIncremental } from '@/composables/agentTagProtocol.mjs'
 import { t } from '@/i18n'
+import { topUpClosed } from '@/utils/siteLinks.js'
 import { captureChatTimeline } from '@/components/AgentMessage/chatTimeline.mjs'
 import { nextBubbleId } from './bubbleId.js'
 import { documentEditedFromProcesses } from '@/utils/useInDocumentVisibility.js'
@@ -2120,7 +2121,7 @@ export function useAgentStream() {
                     // 配额耗尽（后端 LlmErrorClassifier.QUOTA_EXHAUSTED_MARKER）：终局错误，
                     // 后端不会退避重试也不会换模型——换哪个模型都是同一个没钱的账户
                     currentAssistantBubble.value.content +=
-                        '\n\n' + t('agentStream.quotaExhaustedNotice') + '\n'
+                        '\n\n' + t(topUpClosed() ? 'agentStream.quotaExhaustedNoTopUp' : 'agentStream.quotaExhaustedNotice') + '\n'
                 } else if (errMsg.includes('AI_CONTEXT_OVERFLOW')) {
                     // 上下文超窗（后端 LlmErrorClassifier.CONTEXT_OVERFLOW_MARKER）：
                     // 走到这里说明后端强制压缩后仍装不下（或压不动）

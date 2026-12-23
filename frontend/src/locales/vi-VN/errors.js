@@ -35,6 +35,8 @@ export default {
   "marketplaceUnavailable": "Hiện không thể kết nối tới Chợ plugin; các plugin đã cài vẫn hoạt động. Hãy kiểm tra kết nối, rồi chọn “Làm mới”.",
   "pluginInstallFailed": "Không thể cài “{name}”; không có gì khác bị thay đổi. Hãy thử lại sau; nếu vẫn lỗi, hãy gửi phản hồi kèm chi tiết.",
   "unknown": "Thao tác không thành công. Hãy thử lại; nếu vẫn lặp lại, hãy gửi phản hồi kèm chi tiết.",
+  // The brand sells no top-up on this site: same words as backend/src/main/resources/i18n/no-top-up.json
+  "noTopUp": { "creditsUsedUp": "Bạn đã dùng hết hạn mức. Vui lòng liên hệ với đơn vị vận hành dịch vụ này.", "balanceTooLowForRequest": "Số dư AI của bạn không đủ cho yêu cầu này; yêu cầu này không bị tính phí. Vui lòng liên hệ với đơn vị vận hành dịch vụ này.", "turnStopped": "Bạn đã dùng hết hạn mức AI nên AI dừng tại đây. Bước chạm giới hạn không bị tính phí; các bước đã hoàn thành trước đó được tính vào chi phí của lượt này. Vui lòng liên hệ với đơn vị vận hành dịch vụ này." },
   "actions": {
     "retry": "Thử lại",
     "details": "Chi tiết",

@@ -120,7 +120,6 @@ export default {
     "purchaseFailed": "Kauf fehlgeschlagen",
     "goRecharge": "Aufladen",
     "subscribeProBtn": "Pro {intro}",
-    "noCreditLeft": "Das KI-Guthaben reicht nicht aus, daher wurde diese Anfrage nicht abgeschlossen. Bitten Sie Ihren Administrator, das Guthaben zu erhöhen.",
     "clipboardProBtn": "Personal Pro holen",
   },
   "identity": {

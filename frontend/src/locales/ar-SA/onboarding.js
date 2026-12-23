@@ -120,7 +120,6 @@ export default {
     "purchaseFailed": "فشل الشراء",
     "goRecharge": "إعادة التعبئة",
     "subscribeProBtn": "Pro {intro}",
-    "noCreditLeft": "رصيد الذكاء الاصطناعي غير كافٍ، لذلك لم يكتمل هذا الطلب. اطلب من المسؤول إضافة رصيد.",
     "clipboardProBtn": "احصل على Personal Pro",
   },
   "identity": {

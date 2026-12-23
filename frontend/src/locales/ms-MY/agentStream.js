@@ -15,6 +15,7 @@ export default {
   "stopAlreadyFinished": "Larian ini telah pun selesai; tiada apa yang perlu dihentikan",
   "alreadyStreamingToast": "AI masih berjalan. Tunggu sehingga selesai atau klik Henti.",
   "regionBlockedNotice": "> **Model ini tidak tersedia di rantau rangkaian semasa anda**: model yang dihoskan di luar negara disekat oleh penyedianya apabila diakses dari rangkaian Tanah Besar China. Tukar kepada saluran Awan [[brand]] dalam Tetapan, atau pilih model yang ditandakan tersedia di kedua-dua rantau dan hantar semula.",
+  "quotaExhaustedNoTopUp": "> **Kredit perkhidmatan AI telah habis**: baki atau kuota untuk saluran semasa telah habis digunakan. Sila hubungi pengendali perkhidmatan ini.",
   "quotaExhaustedNotice": "> **Kredit perkhidmatan AI telah habis**: baki atau kuota untuk saluran semasa telah habis digunakan. Dengan kunci anda sendiri, tambah nilai dengan penyedia anda (seperti OpenRouter); dengan saluran Awan [[brand]], semak peruntukan kredit anda pada halaman akaun.",
   "contextOverflowNotice": "> **Perbualan melebihi tetingkap konteks model**: pemampatan automatik telah dicuba tetapi masih tidak muat. Mulakan perbualan baharu, atau lampirkan lebih sedikit atau fail yang lebih pendek.",
   "networkUnreachableNotice": "> **Sambungan rangkaian gagal**: mesin ini tidak dapat menghubungi perkhidmatan AI (rangkaian mungkin terputus atau terdapat masalah pada tetapan rangkaian). Semak sambungan anda dan hantar mesej sekali lagi.",

@@ -120,7 +120,6 @@ export default {
     "purchaseFailed": "Satın alma başarısız",
     "goRecharge": "Bakiye Yükle",
     "subscribeProBtn": "Pro {intro}",
-    "noCreditLeft": "Yeterli yapay zekâ kredisi yok, bu nedenle istek tamamlanmadı. Yöneticinizden kredi eklemesini isteyin.",
     "clipboardProBtn": "Personal Pro Al",
   },
   "identity": {
