@@ -6,9 +6,9 @@ export default {
     "brand": {
       "brand": "[[brand]]",
       "edition": "社群版",
-      "tagline": "律師的 IDE",
+      "tagline": "律師的 IDE",  // brand-ok: default brand copy; other brands use copy.json
       "taglineAccent": "IDE",
-      "lead": "為法律人與文件工作者打造的 AI 工作台。文件、溝通、研究，在同一個空間裡有序展開。",
+      "lead": "為法律人與文件工作者打造的 AI 工作台。文件、溝通、研究，在同一個空間裡有序展開。",  // brand-ok: default brand copy; other brands use copy.json
       "sources": {
         "document": "Word 文件",
         "mail": "電子郵件",
@@ -22,8 +22,8 @@ export default {
         "law": "法規與案例庫",
         "folder": "案件資料夾"
       },
-      "sourcesCaption": "十類工作來源，匯聚到同一張案頭",
-      "valueStatement": "幫法律人聚焦專業判斷"
+      "sourcesCaption": "十類工作來源，匯聚到同一張案頭",  // brand-ok: default brand copy; other brands use copy.json
+      "valueStatement": "幫法律人聚焦專業判斷"  // brand-ok: default brand copy; other brands use copy.json
     },
     "hongKong": "香港",
     "siteCn": "中國大陸",

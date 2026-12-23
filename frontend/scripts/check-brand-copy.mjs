@@ -14,6 +14,7 @@ const frontendRoot = process.cwd()
 const jsonPath = path.resolve(frontendRoot, '../brand/aiworkdeck/copy.json')
 const LANGS = [
   { lang: 'zh', locale: 'zh-CN' },
+  { lang: 'zh-Hant', locale: 'zh-TW' },
   { lang: 'en', locale: 'en-US' },
 ]
 

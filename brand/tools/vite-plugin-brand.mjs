@@ -33,17 +33,18 @@ const LOCALE_FILE = /\/src\/locales\/([a-z]{2}-[A-Z]{2})\/(\w+)\.js$/
 const REGISTRY_FILE = /\/locales\/registry\.js$/
 const MIME = { '.png': 'image/png', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.otf': 'font/otf', '.woff2': 'font/woff2' }
 
-/** The texts of the sign-in panel (onboarding.unlock.brand.*) in 'zh' or 'en', from copy.json. */
+/** The texts of the sign-in panel (onboarding.unlock.brand.*) from copy.json; lang is 'zh', 'zh-Hant' or 'en'. */
 export function signInCopy(copy, name, lang) {
+  const text = (value) => value[lang] ?? (lang === 'zh-Hant' ? value.zh : undefined)
   return {
     brand: name,
-    edition: copy.edition[lang],
-    tagline: copy.tagline[lang],
-    taglineAccent: copy.tagline.accent[lang],
-    lead: copy.lead[lang],
-    sources: Object.fromEntries(copy.sources.flatMap((s) => [[s.key, s[lang]], ...(s.intl ? [[`${s.key}Intl`, s.intl[lang]]] : [])])),
-    sourcesCaption: copy.sourcesCaption[lang],
-    valueStatement: copy.valueStatement[lang],
+    edition: text(copy.edition),
+    tagline: text(copy.tagline),
+    taglineAccent: text(copy.tagline.accent),
+    lead: text(copy.lead),
+    sources: Object.fromEntries(copy.sources.flatMap((s) => [[s.key, text(s)], ...(s.intl ? [[`${s.key}Intl`, text(s.intl)]] : [])])),
+    sourcesCaption: text(copy.sourcesCaption),
+    valueStatement: text(copy.valueStatement),
   }
 }
 
@@ -75,7 +76,7 @@ export async function brandMessages(file, loaded) {
   }
   const messages = resolveDeep(source.default, values)
   // The files hold the default brand's own texts in 20 languages; copy.json of another brand has Chinese and English.
-  if (name === 'onboarding' && !loaded.isDefault) messages.unlock.brand = signInCopy(loaded.copy.copy, values.brand, locale.startsWith('zh') ? 'zh' : 'en')
+  if (name === 'onboarding' && !loaded.isDefault) messages.unlock.brand = signInCopy(loaded.copy.copy, values.brand, { 'zh-CN': 'zh', 'zh-TW': 'zh-Hant' }[locale] || 'en')
   return messages
 }
 
