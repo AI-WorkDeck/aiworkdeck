@@ -99,7 +99,7 @@ class EnterpriseFiguresPolicyTest {
 
     /**
      * dev-board#2625 实录（2604 复测 xp3 / batch）：结果正确的连等式不许触发「更正」提醒，
-     * 也不许在末尾附「系统复算」。改前这两段都会被拆成两处「算错」。
+     * 也不许在末尾附「系统复算」。改前第 1、3 段会被拆成两处「算错」（第 2 段带「天」，master 本来就不报）。
      */
     @Test
     void correctChainedPenaltyAnswersTriggerNoCorrection() {
@@ -113,7 +113,10 @@ class EnterpriseFiguresPolicyTest {
         for (String answer : answers) {
             EnterpriseFiguresPolicy p = new EnterpriseFiguresPolicy();
             assertNull(p.finalAnswerReminder(answer, "乙方逾期20天交付，违约金是多少？"), answer);
-            assertNull(p.finalNotice(answer), answer);
+            // 「系统复算」只在提醒过之后才核：先用一处真错误触发提醒，再把正确的更正轮交给它
+            EnterpriseFiguresPolicy primed = new EnterpriseFiguresPolicy();
+            assertNotNull(primed.finalAnswerReminder("违约金 = 1,200,000 × 0.1% × 20 = 240,000 元", "违约金是多少？"));
+            assertNull(primed.finalNotice(answer), answer);
         }
     }
 
@@ -124,5 +127,21 @@ class EnterpriseFiguresPolicyTest {
         String r = p.finalAnswerReminder("违约金 = 1,200,000 × 0.1% × 20 = 240,000 元", "违约金是多少？");
         assertNotNull(r);
         assertTrue(r.contains("24000"), r);
+        assertNull(p.finalAnswerReminder("违约金 = 1,200,000 × 0.1% × 20 = 240,000 元", "违约金是多少？"), "只提醒一次");
+        String notice = p.finalNotice("违约金 = 1,200,000 × 0.1% × 20 = 240,000 元");
+        assertNotNull(notice);
+        assertTrue(notice.contains("系统复算") && notice.contains("24000"), notice);
+    }
+
+    /** 复核本身出什么错都不能打断这一轮：超长的行不核，其他行照常核；拿不准就当没有问题。 */
+    @Test
+    void recheckFailureNeverBreaksTheTurn() {
+        EnterpriseFiguresPolicy p = new EnterpriseFiguresPolicy();
+        StringBuilder huge = new StringBuilder();
+        for (int i = 0; i < 50_000; i++) huge.append("(");
+        huge.append("\n1 × 2 = 3");
+        assertNotNull(p.finalAnswerReminder(huge.toString(), "违约金是多少？"));
+        String nested = "1" + " × 1".repeat(20_000) + " = 2";
+        assertNull(new EnterpriseFiguresPolicy().finalAnswerReminder(nested, "违约金是多少？"));
     }
 }

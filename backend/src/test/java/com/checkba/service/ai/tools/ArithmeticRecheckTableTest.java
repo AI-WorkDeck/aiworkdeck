@@ -67,7 +67,37 @@ class ArithmeticRecheckTableTest {
                 "违约金比例在 0.05%-0.1% 之间，即 600-1,200 元/日。",
                 "签署日期 2026/12/22，第 5.2 条 = 第 6 条",
                 "合同总价 1,200,000 元，违约金 12,000 元。",
-                "按合同 1,200,000 × 0.05% = 600 元"
+                "按合同 1,200,000 × 0.05% = 600 元",
+                // 复审 r1 B2：认不全整条数值 / 算式边界时一律不报
+                "金额：１２０００００ × 0.08% × 20 = 19,200 元。",
+                "1，200，000 × 0.08% × 20 = 19,200 元。",
+                "１,200 × 20 = 24,000 元",
+                "1 200 000 × 0.1% × 20 = 24,000 元",
+                "1'200'000 × 0.1% × 20 = 24,000",
+                "1,200,000 × 0.08% × 20 = 19.2千元",
+                "1,200,000 × 0.5% × 20 = 0.12 百万元",
+                "1,200,000 × 0.1% × 20 = 24 thousand",
+                "1,200,000 × 0.1% × 20 = 24k",
+                "1200港币 × 0.1% × 20 = 24港币",
+                "1200 \\times 0.1% × 20 = 24",
+                "1200 \\cdot 0.1% × 20 = 24",
+                "1200 · 0.1% × 20 = 24",
+                "[(1200 + 300)] × 0.1% × 20 = 30",
+                "(1200 + 300) ×         0.1% × 20 = 30",
+                "日期 2026/12/22 = 2026年12月22日",
+                "1,200,000 ×\n0.1% × 20 = 24,000 元",
+                "1,200,000 × 0.1%\n× 20 = 24,000 元",
+                "违约金 = 1,200,000 × 0.1% × 20\n= 24,000 元",
+                "1,200,000 × 0.1% × 20 ＝ 24，000 元",
+                "1,200,000 × 0.1% × 20 = 24 000 元",
+                "600-1,200 × 20 = 12,000-24,000 元",
+                "日违约金：1,200,000 × 0.05% = 600 元/天",
+                "24,000 元 ÷ 20 = 1,200 元/日",
+                "12000 = 1200000 × 0.05% × 20",
+                "| 1,200,000 × 0.1% × 20 = 24,000 | 元 |",
+                "利息 = 100万 × 3.85% × 90 / 365 = 9,493.15 元",
+                "120 万元 × 0.1% × 20 = 2.4 万元",
+                "(1) 1,200 × 20 = 2,400 元"
         );
     }
 
@@ -99,8 +129,25 @@ class ArithmeticRecheckTableTest {
                 Arguments.of("* 1,200,000 × 0.1% × 20 = 240,000 元", "24000"),
                 Arguments.of("1. 1,200 × 20 = 2,400 元", "24000"),
                 Arguments.of("38亿 × 0.0348% ≈ 13.2万", "132.24万"),
-                Arguments.of("1,200 ÷ 1,200,000 = 1%", "0.1%")
+                Arguments.of("1,200 ÷ 1,200,000 = 1%", "0.1%"),
+                // 复审 r1 B1：下一行的编号或数字不能把上一行的真错误盖掉
+                Arguments.of("1,200,000 × 0.1% × 20 = 240,000 元\n2. 下一项", "24000"),
+                Arguments.of("1,200,000 × 0.1% × 20 = 240,000 元\n\n20 天逾期", "24000"),
+                Arguments.of("1,200,000 × 0.1% × 20 = 240,000 元\n- 下一项", "24000"),
+                Arguments.of("单价：1,200 × 20 = 2,400 元。", "24000"),
+                Arguments.of("Penalty: 1,200,000 × 0.1% × 20 = 240,000", "24000"),
+                Arguments.of("（1,200 × 20 = 2,400 元）", "24000"),
+                Arguments.of("2. 1,200 × 20 = 2,400 元", "24000")
         );
+    }
+
+    /** 复审 r1 B1 原样：两行各有一处 #1922 的十倍错，两处都要报。 */
+    @org.junit.jupiter.api.Test
+    void anErrorOnTheNextLineDoesNotHideThisOne() {
+        List<Arithmetic.Mismatch> found = Arithmetic.findMismatches("38亿 × 0.01082% = 411.2万元\n2.7137% × 0.983% = 0.00267%");
+        assertEquals(2, found.size(), found.toString());
+        assertEquals("41.116万", found.get(0).recomputed());
+        assertEquals("0.0266757%", found.get(1).recomputed());
     }
 
     @ParameterizedTest
@@ -109,5 +156,34 @@ class ArithmeticRecheckTableTest {
         List<Arithmetic.Mismatch> found = Arithmetic.findMismatches(text);
         assertEquals(1, found.size(), text + " -> " + found);
         assertEquals(recomputed, found.get(0).recomputed(), text);
+    }
+
+    /** 复审 r1 P1：长答复与病态输入都要在有限时间内返回，出错就静默，不抛到编排器。 */
+    @org.junit.jupiter.api.Test
+    void longAnswersAndPathologicalInputStayBoundedAndNeverThrow() {
+        String paragraph = "根据当前合同第五条约定，违约金 = 1,200,000 × 0.08% × 20 = 1,200,000 × 0.0008 × 20 = 19,200 元。"
+                + "每日违约金 1,200,000 × 0.08% = 960 元，逾期 20 天合计 960 × 20 = 19,200 元。另附说明若干文字。\n";
+        StringBuilder answer = new StringBuilder();
+        while (answer.length() < 200_000) answer.append(paragraph);
+        answer.append("最后：1,200,000 × 0.1% × 20 = 240,000 元\n");
+        String[] inputs = {
+                answer.toString(),
+                "1" + " × 1".repeat(990) + " = 2",                                  // 接近单行上限的长连乘
+                ("1 × 1".repeat(1000) + " = 2\n").repeat(50),                       // 很多行超长段（超过单行上限，跳过）
+                "1" + " ".repeat(3_990) + "× 2 = 3",                                  // 长空白
+                "9".repeat(3_000) + " × 9 = 1",                                      // 超长数字
+                ("1," + "000,".repeat(900) + "000 × 2 = 1\n").repeat(40),
+                "(".repeat(200_000),
+                "1 × 2 = 3\n".repeat(20_000),
+        };
+        for (String in : inputs) {
+            long t0 = System.nanoTime();
+            List<Arithmetic.Mismatch> found = Arithmetic.findMismatches(in);
+            long ms = (System.nanoTime() - t0) / 1_000_000;
+            assertTrue(ms < 3_000, "took " + ms + " ms for input of " + in.length() + " chars");
+            assertTrue(found.size() <= 20, "capped: " + found.size());
+        }
+        List<Arithmetic.Mismatch> found = Arithmetic.findMismatches(answer.toString());
+        assertTrue(found.stream().allMatch(m -> m.recomputed().equals("24000")), found.toString());
     }
 }
