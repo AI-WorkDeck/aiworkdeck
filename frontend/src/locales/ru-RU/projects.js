@@ -139,6 +139,7 @@ export default {
     "viewAll": "Показать все",
     "viewAllCount": "Показать все ({count})",
     "filesTitle": "Недавние файлы",
+    "otherFilesTitle": "Другие файлы",
     "newDocument": "Новый документ",
     "conversationsTitle": "Недавние диалоги",
     "dropTitle": "Перетащите сюда материалы дела",

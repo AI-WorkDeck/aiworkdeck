@@ -139,6 +139,7 @@ export default {
     "viewAll": "सभी देखें",
     "viewAllCount": "सभी देखें ({count})",
     "filesTitle": "हाल की फ़ाइलें",
+    "otherFilesTitle": "अन्य फ़ाइलें",
     "newDocument": "नया दस्तावेज़",
     "conversationsTitle": "हाल की बातचीत",
     "dropTitle": "केस की फ़ाइलें यहाँ खींचें",

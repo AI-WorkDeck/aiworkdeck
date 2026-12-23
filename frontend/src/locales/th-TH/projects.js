@@ -139,6 +139,7 @@ export default {
     viewAll: 'ดูทั้งหมด',
     viewAllCount: 'ดูทั้งหมด ({count})',
     filesTitle: 'ไฟล์ล่าสุด',
+    otherFilesTitle: 'ไฟล์อื่น',
     newDocument: 'เอกสารใหม่',
     conversationsTitle: 'บทสนทนาล่าสุด',
     dropTitle: 'ลากแฟ้มคดีมาวางที่นี่',

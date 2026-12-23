@@ -139,6 +139,7 @@ export default {
     "viewAll": "Προβολή όλων",
     "viewAllCount": "Προβολή όλων ({count})",
     "filesTitle": "Πρόσφατα αρχεία",
+    "otherFilesTitle": "Άλλα αρχεία",
     "newDocument": "Νέο έγγραφο",
     "conversationsTitle": "Πρόσφατες συνομιλίες",
     "dropTitle": "Σύρετε εδώ τα αρχεία της υπόθεσης",

@@ -139,6 +139,7 @@ export default {
     viewAll: 'Lihat semua',
     viewAllCount: 'Lihat semua ({count})',
     filesTitle: 'Berkas Terbaru',
+    otherFilesTitle: 'Berkas Lainnya',
     newDocument: 'Dokumen Baru',
     conversationsTitle: 'Percakapan Terbaru',
     dropTitle: 'Seret berkas perkara ke sini',

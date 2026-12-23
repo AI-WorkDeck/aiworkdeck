@@ -139,6 +139,7 @@ export default {
     "viewAll": "Ver todo",
     "viewAllCount": "Ver todo ({count})",
     "filesTitle": "Archivos recientes",
+    "otherFilesTitle": "Otros archivos",
     "newDocument": "Nuevo documento",
     "conversationsTitle": "Conversaciones recientes",
     "dropTitle": "Suelta aquí el expediente",

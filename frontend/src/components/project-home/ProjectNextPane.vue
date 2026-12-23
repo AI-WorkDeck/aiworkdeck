@@ -143,7 +143,7 @@
       <!-- 最近文件；案子里还没有文件时，这个位置是一条矮的投放行 -->
       <view v-if="showFiles" class="next-group next-files">
         <view class="next-group-head">
-          <text class="next-group-title" role="heading" aria-level="2">{{ $t('projects.next.filesTitle') }}</text>
+          <text class="next-group-title" role="heading" aria-level="2">{{ $t(hero && hero.kind === 'file' ? 'projects.next.otherFilesTitle' : 'projects.next.filesTitle') }}</text>
           <component :is="'button'" v-if="rules.canEdit" type="button" class="next-link next-new-doc" aria-haspopup="menu" @click="$emit('new-document', $event.currentTarget)"><LinkGlyph name="plus" />{{ $t('projects.next.newDocument') }}</component>
         </view>
         <TransitionGroup name="next-row" tag="div" class="next-rows">

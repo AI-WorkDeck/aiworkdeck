@@ -139,6 +139,7 @@ export default {
     "viewAll": "Lihat semua",
     "viewAllCount": "Lihat semua ({count})",
     "filesTitle": "Fail terkini",
+    "otherFilesTitle": "Fail lain",
     "newDocument": "Dokumen baharu",
     "conversationsTitle": "Perbualan terkini",
     "dropTitle": "Seret fail kes ke sini",

@@ -139,6 +139,7 @@ export default {
     "viewAll": "Tümünü gör",
     "viewAllCount": "Tümünü gör ({count})",
     "filesTitle": "Son dosyalar",
+    "otherFilesTitle": "Diğer dosyalar",
     "newDocument": "Yeni belge",
     "conversationsTitle": "Son konuşmalar",
     "dropTitle": "Dava evrakını buraya sürükleyin",

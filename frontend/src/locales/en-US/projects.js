@@ -154,6 +154,7 @@ export default {
     viewAll: 'View all',
     viewAllCount: 'View all ({count})',
     filesTitle: 'Recent files',
+    otherFilesTitle: 'Other files',
     newDocument: 'New document',
     conversationsTitle: 'Recent chats',
     dropTitle: 'Drop the case files here',

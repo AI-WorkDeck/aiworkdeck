@@ -573,6 +573,8 @@ test('主角是最近的文件：标题写文件名，按钮只写「打开」�
   assert.equal(pane.$('.next-open').getAttribute('aria-label'), '打开 证据3.docx')
   assert.deepEqual(pane.$$('.next-file-row').map((r) => r.querySelector('.next-row-title').textContent), ['证据2.docx', '证据1.docx'])
   assert.equal(pane.text().split('证据3').length - 1, 1, '同一个文件名只出现一次')
+  // 主角已经叫「最近的文件」，紧挨着的列表不再叫「最近文件」
+  assert.equal(pane.$('.next-files .next-group-title').textContent.trim(), '其他文件')
   assert.equal(pane.$('.next-tasks'), null)
   assert.deepEqual(pane.$$('.next-footer .next-link').map((b) => b.textContent), ['添加任务'])
   assert.ok(!pane.$('.next-footer.is-centered'))
@@ -595,6 +597,7 @@ test('有任务时「添加任务」只在组标题旁，不在页脚再放一�
   assert.equal(pane.$$('.next-add-task').length, 1)
   assert.ok(pane.$('.next-tasks .next-add-task'))
   assert.equal(pane.$('.next-open'), null)
+  assert.equal(pane.$('.next-files .next-group-title').textContent.trim(), '最近文件')
   pane.unmount()
 })
 

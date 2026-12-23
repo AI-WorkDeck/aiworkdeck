@@ -155,6 +155,7 @@ export default {
     viewAll: '查看全部',
     viewAllCount: '查看全部（{count}）',
     filesTitle: '最近文件',
+    otherFilesTitle: '其他文件',
     newDocument: '新建文档',
     conversationsTitle: '最近对话',
     dropTitle: '把案卷拖到这里',

@@ -139,6 +139,7 @@ export default {
     viewAll: 'Xem tất cả',
     viewAllCount: 'Xem tất cả ({count})',
     filesTitle: 'Tệp gần đây',
+    otherFilesTitle: 'Tệp khác',
     newDocument: 'Tài liệu mới',
     conversationsTitle: 'Hội thoại gần đây',
     dropTitle: 'Kéo hồ sơ vụ việc vào đây',

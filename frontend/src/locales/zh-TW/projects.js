@@ -139,6 +139,7 @@ export default {
     viewAll: '查看全部',
     viewAllCount: '查看全部（{count}）',
     filesTitle: '最近檔案',
+    otherFilesTitle: '其他檔案',
     newDocument: '新增文件',
     conversationsTitle: '最近對話',
     dropTitle: '把案卷拖到這裡',

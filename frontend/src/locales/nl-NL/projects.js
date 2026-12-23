@@ -139,6 +139,7 @@ export default {
     "viewAll": "Alles tonen",
     "viewAllCount": "Alles tonen ({count})",
     "filesTitle": "Recente bestanden",
+    "otherFilesTitle": "Andere bestanden",
     "newDocument": "Nieuw document",
     "conversationsTitle": "Recente gesprekken",
     "dropTitle": "Sleep het dossier hierheen",

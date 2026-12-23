@@ -139,6 +139,7 @@ export default {
     "viewAll": "عرض الكل",
     "viewAllCount": "عرض الكل ({count})",
     "filesTitle": "الملفات الأخيرة",
+    "otherFilesTitle": "ملفات أخرى",
     "newDocument": "مستند جديد",
     "conversationsTitle": "المحادثات الأخيرة",
     "dropTitle": "اسحب ملفات القضية إلى هنا",
