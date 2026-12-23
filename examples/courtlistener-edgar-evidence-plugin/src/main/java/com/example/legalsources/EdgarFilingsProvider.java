@@ -42,7 +42,7 @@ public class EdgarFilingsProvider extends SourceSupport implements EvidenceProvi
     static final String SOURCE_ID = "courtlistener-edgar-evidence-plugin.sec-edgar";
     static final String UA_SETTING = "secUserAgent";
     static final String UA_ENV = "SEC_EDGAR_USER_AGENT";
-    static final String PLACEHOLDER_UA = "AI WorkDeck sample evidence plugin admin@example.com";
+    static final String PLACEHOLDER_UA = "Sample evidence plugin admin@example.com";
     private static final Pattern CIK = Pattern.compile("(?i)\\bCIK[\\s:#]*0*(\\d{1,10})\\b");
     private static final Pattern ACCESSION = Pattern.compile("\\b(\\d{10})-(\\d{2})-(\\d{6})\\b");
     private static final Pattern FORM = Pattern.compile(
