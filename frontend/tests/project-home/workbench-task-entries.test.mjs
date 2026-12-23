@@ -72,6 +72,7 @@ test('命令：go.calendar 与 task.new 登记在册', () => {
   assert.equal(byId['go.calendar'].run, 'wb:goCalendar')
   assert.deepEqual(byId['go.calendar'].label, { zh: '日程', 'zh-TW': '日程', en: 'Schedule' })
   assert.equal(byId['go.calendar'].accel, undefined)
+  assert.deepEqual(byId['go.calendar'].when, ['workbench', 'notClient'])
   assert.equal(byId['task.new'].run, 'wb:newTask')
   assert.deepEqual(byId['task.new'].when, ['workbench', 'project', 'notClient'])
 })

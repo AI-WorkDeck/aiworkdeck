@@ -24,7 +24,7 @@
         <text v-if="!isClientUser" class="pt-subtitle">{{ $t('account.todosSubtitle') }}</text>
       </view>
       <view class="pt-actions">
-        <view class="pt-link-btn" @tap="openCalendar">
+        <view v-if="!isClientUser" class="pt-link-btn" @tap="openCalendar">
           <text>{{ $t('calendar.viewFullSchedule') }}</text>
           <svg class="pt-link-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path v-for="(d, gi) in ICONS.arrowUpRight" :key="gi" :d="d" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
         </view>

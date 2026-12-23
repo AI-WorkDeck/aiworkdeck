@@ -11,6 +11,7 @@ import { compileString } from 'sass'
 import * as taskUtils from '../../src/components/calendar/taskUtils.js'
 import { colorForProject } from '../../src/components/calendar/eventColors.js'
 import { ICONS } from '../../src/config/icons.js'
+import { COMMANDS as ALL_COMMANDS, isEnabled } from '../../src/config/commands/index.js'
 
 const read = (path) => readFileSync(new URL('../../src/' + path, import.meta.url), 'utf8')
 const page = read('pages/project-overview/project-overview.vue')
@@ -69,6 +70,7 @@ for (const [path, list] of Object.entries(lists)) {
     for (const text of ['open-task', 'done-task', 'is-done', 'tr-due']) assert.ok(html.includes(text), text)
     assert.match(html, new RegExp(`class="(${list.list} is-read-only|is-read-only ${list.list})"`))
     assert.ok(!html.includes(list.add))
+    assert.ok(!html.includes('viewFullSchedule'), '日程入口不给客户')
     assert.ok(!html.includes('data-stub="TaskDialog"'))
     assert.doesNotMatch(html, /todosSubtitle|emptyTodosHow|assignee|tr-chip-file/)
     assert.doesNotMatch(html, /<view[^>]*class="[^"]*task-row[^>]*(tabindex|role="button")/)
@@ -92,6 +94,7 @@ for (const [path, list] of Object.entries(lists)) {
   test(`${list.root}: a lawyer keeps adding, ticking, editing and deleting`, async () => {
     const { html, vm } = await list.draw(src, false)
     assert.ok(!html.includes('is-read-only'))
+    if (list.root === 'panel-todos') assert.ok(html.includes('viewFullSchedule'))
     for (const text of [list.add, 'tr-check', 'tr-actions', 'data-stub="TaskDialog"']) assert.ok(html.includes(text), text)
     writes.length = 0
     vm.openEdit(tasks[0]); assert.equal(vm.dialogOpen, true); assert.equal(vm.dialogTask.id, 1)
@@ -148,6 +151,14 @@ test('statistics: the background tasks tile is for the lawyer', async () => {
   for (const html of [client, lawyer]) for (const text of ['files', 'folderCountLabel']) assert.ok(html.includes(text), text)
   assert.doesNotMatch(client, /runCountLabel|noRunningTasks/)
   assert.match(lawyer, /runCountLabel[\s\S]*noRunningTasks/)
+  // 两列排布：律师 4 格；客户 3 格，最后一格占满整行；服务器不再给参与人数之后是 2 格
+  const tiles = (html) => (html.match(/class="stat-tile"/g) || []).length
+  assert.deepEqual([tiles(lawyer), tiles(client)], [4, 3])
+  const source = read('components/project-home/OverviewStatsBar.vue')
+  assert.match(source, /\n\.stat-tile:last-child:nth-child\(odd\) \{ grid-column: 1 \/ -1; \}/)
+  const { memberCount, ...without } = stats
+  const { html } = await render(bar, { stats: without, clientView: true })
+  assert.equal(tiles(html), source.includes('v-if="memberCount != null"') ? 2 : 3)
 })
 
 test('workbench: the shared task dialog opens for a lawyer only', () => {
@@ -202,4 +213,39 @@ test('menu: "New Task" follows the client rule of the other write commands', () 
 test("the client's own assistant lives in the client workspace tab and does not use the panel", () => {
   assert.match(read('components/dd/DdClientWorkspace.vue'), /<ClientAgentChat v-else-if="agentAvailable/)
   assert.doesNotMatch(read('components/dd/ClientAgentChat.vue'), /ChatInterface|showAiPanel/)
+})
+
+test('commands: the schedule and the AI review switch are off for a client member and on for a lawyer', () => {
+  const byId = Object.fromEntries(ALL_COMMANDS.map((c) => [c.id, c]))
+  for (const id of ['go.calendar', 'doc.aiReview', 'task.new']) {
+    for (const role of ['CLIENT', 'LAWYER']) {
+      const state = { page: 'workbench', role, flags: { hasProject: true, isDocTab: true } }
+      assert.equal(isEnabled(byId[id], state), role === 'LAWYER', id + ' ' + role)
+    }
+  }
+})
+
+test('documents: what leads to the AI panel is not offered to a client member', async () => {
+  // Word：「段落」面板里「交给 AI」一节；其余段落设置照旧
+  const panel = read('components/ParagraphFormatPanel.vue')
+  const format = await import('../../src/utils/paragraphFormat.js')
+  for (const role of ['CLIENT', 'USER']) {
+    const { html } = await render(component(panel, { ...format, getCurrentUser: () => ({ role }) }, {}), { call: async () => ({}) })
+    assert.ok(html.includes('editor.format.houseStyle'), role)
+    for (const text of ['editor.format.askAi', 'pfp-ta', 'aiChipLabels']) assert.equal(html.includes(text), role === 'USER', role + ' ' + text)
+  }
+  // Word 右键菜单「AI 修订选中内容」：只在可写的文档里弹出，客户账号在哪个项目都不可写
+  assert.match(read('composables/zetaOfficeCompletion.js'), /const contextMenu = async \(e\) => \{\s*if \(disposed \|\| !config\.writable/)
+  const canWrite = new Function(between(page, '    canWriteProject() {', '\n    },'))
+  const project = { permissionUserLoaded: true, projectInfoLoaded: true, projectId: 7, project: { id: 7, userId: 1 } }
+  assert.equal(canWrite.call({ ...project, currentUser: { id: 1, role: 'CLIENT' } }), false)
+  assert.equal(canWrite.call({ ...project, currentUser: { id: 1, role: 'USER' } }), true)
+  // 录音文件上方的「生成纪要 / 笔录 / 待办」
+  assert.equal(page.match(/:recording-actions-enabled="!isClientView"/g).length, 2)
+  assert.doesNotMatch(page, /:recording-actions-enabled="true"/)
+  // Excel、PPT、PDF 自己没有通向 AI 面板的入口：工具栏里唯一的一处在 Word 的段落面板
+  const toolbar = read('components/EditorToolbar.vue')
+  assert.equal(toolbar.match(/@ai-format=/g).length, 1)
+  assert.match(toolbar, /<ParagraphFormatPanel [^>]*@ai-format="onAiFormat"/)
+  assert.doesNotMatch(read('components/PdfPreviewPane.vue') + read('components/OfficeNavigation.vue'), /ai-prompt|ai-format|AI_PROMPT_EVENT/)
 })

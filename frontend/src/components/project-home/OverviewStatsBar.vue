@@ -96,6 +96,9 @@ export default {
   border-radius: var(--awd-radius-sm);
 }
 
+/* 格数为单数时，两列排布的最后一格占满整行 */
+.stat-tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
+
 .stat-value {
   display: block;
   font-size: var(--awd-font-size-body);

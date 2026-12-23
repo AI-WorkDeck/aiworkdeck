@@ -1526,7 +1526,7 @@
                       :project-id="tabProjectId(activeFileLeft)"
                     />
                     <FilePreview
-                      :recording-actions-enabled="true"
+                      :recording-actions-enabled="!isClientView"
                       @ai-prompt="handleMeetingMinutesStart"
                       v-else
                       :file="activeFileLeft"
@@ -1829,7 +1829,7 @@
                       :project-id="tabProjectId(activeFileRight)"
                     />
                     <FilePreview
-                      :recording-actions-enabled="true"
+                      :recording-actions-enabled="!isClientView"
                       @ai-prompt="handleMeetingMinutesStart"
                       v-else
                       :file="activeFileRight"
