@@ -401,7 +401,7 @@ public class SkillRegistry {
         // 1. 可写目录（广场安装落点）。**先扫它**：id 去重是"先扫到优先"，
         //    这样广场装的同 id skill 能覆盖随发行版分发的那份——内置 skill 出了问题
         //    可以走广场热修，不必等下一个客户端版本。被盖住的会打日志。
-        scanSkillDir(new File(properties.getDir()), "writable");
+        scanSkillDir(new File(properties.getDir()), false);
         // 2. 随发行版分发的只读内置目录（打包态由 AI_SKILLS_BUILTIN_DIR 注入）。
         //    dev 态留空——那时内置 skill 就在上面那个相对目录里。
         String builtin = properties.getBuiltinDir();
@@ -410,12 +410,12 @@ public class SkillRegistry {
             // 两处配到同一个目录时别扫两遍（否则每个内置 skill 都要报一次重复告警）。
             // 必须比 canonical 路径：一边可能是相对路径、一边绝对路径，File.equals 只做字面比较。
             if (!sameDir(builtinDir, new File(properties.getDir()))) {
-                scanSkillDir(builtinDir, "builtin");
+                scanSkillDir(builtinDir, true);
             }
         }
         // 3. 插件携带的 skill 目录（manifest.skills，规范 v2.1）
         for (PluginService.PluginSkillDir psd : pluginService.getPluginSkillDirs()) {
-            register(psd.dir(), psd.pluginId());
+            register(psd.dir(), psd.pluginId(), false);
         }
     }
 
@@ -427,9 +427,9 @@ public class SkillRegistry {
         }
     }
 
-    private void scanSkillDir(File dir, String label) {
+    private void scanSkillDir(File dir, boolean preinstalled) {
         if (!dir.isDirectory()) {
-            log.info("Skills dir '{}' ({}) not found, skip", dir.getPath(), label);
+            log.info("Skills dir '{}' ({}) not found, skip", dir.getPath(), preinstalled ? "builtin" : "writable");
             return;
         }
         // Dot-folders are never skills: a staging folder left by an interrupted install (dev-board#2034) sorts first
@@ -438,12 +438,12 @@ public class SkillRegistry {
         if (skillDirs == null) return;
         java.util.Arrays.sort(skillDirs);
         for (File skillDir : skillDirs) {
-            register(skillDir, null);
+            register(skillDir, null, preinstalled);
         }
     }
 
     /** 注册一个 skill 目录；解析失败跳过不阻断 */
-    private void register(File skillDir, String sourcePluginId) {
+    private void register(File skillDir, String sourcePluginId, boolean preinstalled) {
         try {
             SkillDefinition skill = parseSkillDir(skillDir);
             if (skill == null) {
@@ -456,6 +456,9 @@ public class SkillRegistry {
                 return;
             }
             skill.setSourcePluginId(sourcePluginId);
+            // A SKILL.md delivered with the app (a brand may bring some) was not imported by the user: no Uninstall and
+            // no overwriting, only the activation mode, as for our own skills.
+            if (preinstalled) skill.setImportedFormat(null);
             SkillDefinition previous = skills.putIfAbsent(skill.getId(), skill);
             if (previous != null) {
                 log.warn("Duplicate skill id '{}', skip dir: {}", skill.getId(), skillDir);
