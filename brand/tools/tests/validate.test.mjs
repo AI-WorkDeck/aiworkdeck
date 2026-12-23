@@ -7,7 +7,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { DEFAULT_BRAND_DIR, KIT_DIR } from '../lib/brand.mjs'
 import { checkSchema } from '../lib/schema.mjs'
-import { validateBrand } from '../validate.mjs'
+import { registryKeyErrors, validateBrand } from '../validate.mjs'
 
 const ACME = path.join(KIT_DIR, 'fixtures', 'acme')
 
@@ -61,6 +61,18 @@ test('firm portals are host plus path, and never ours in another brand', () => {
   assert.equal(portal('portal.acmedesk.example/all'), '')
   for (const v of ['https://portal.acmedesk.example/all', '*.acmedesk.example/all', 'portal.acmedesk.example/all?x=1', 'portal.acmedesk.example', 'portal.acmedesk.example/', 'portal.acmedesk.example/a/../b', 'portal.acmedesk.example/*']) assert.match(portal(v), /firmPortals\[0\].*does not match/, v)
   for (const v of ['aifirm.aiworkdeck.com/all', 'new.aiworkdeck.com/x', 'x.workdeck.ai/y']) assert.match(portal(v), /hosts\.firmPortals\.0: .* default brand/, v)
+})
+
+test('marketplace keys of the default brand equal the trusted ones: none lost, none left over', () => {
+  const { registryKeys } = JSON.parse(fs.readFileSync(path.join(DEFAULT_BRAND_DIR, 'brand.json'), 'utf8')).trust
+  const pem = (dir, rel) => fs.readFileSync(path.join(dir, rel), 'utf8').trim().split('\n').map((l) => `      ${l}`).join('\n')
+  const yml = (pems) => `ai:\n  plugins:\n    registry-public-key: |\n${pems.join('\n')}\n\n  packs:\n    dir: packs\n`
+  const ours = registryKeys.map((k) => pem(DEFAULT_BRAND_DIR, k))
+  const check = (pems) => registryKeyErrors(DEFAULT_BRAND_DIR, registryKeys, yml(pems))
+  assert.deepEqual(check(ours), [])
+  assert.match(check([...ours, pem(ACME, 'keys/registry.pub.pem')]).join(), /lacks the key/)
+  assert.match(check(ours.slice(1)).join(), /is not trusted by/)
+  assert.deepEqual(registryKeyErrors(DEFAULT_BRAND_DIR, registryKeys, 'ai:\n  plugins:\n    registry-public-key: ${brand.keys.registry}\n'), [], 'nothing to compare once the backend reads the brand')
 })
 
 test('missing files, unknown keys, wrong types and open items are named', () => {

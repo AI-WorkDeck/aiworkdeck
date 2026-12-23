@@ -38,6 +38,8 @@ test('names, forms, company and site values reach the tokens', () => {
   assert.equal(say('[[source.url]]', 'en-US'), '', 'acme names no source address')
   assert.equal(say('[[brand:comp]]-Konto', 'de'), 'Acme-Desk-Konto')
   assert.equal(say('~/[[data.dir]]/logs', 'en-US'), '~/.acmedesk/logs')
+  assert.equal(say('localhost:[[desktop.port]]/mcp', 'en-US'), 'localhost:5469/mcp')
+  assert.equal(esm.resolveTokens('[[desktop.port]]', esm.tokenValues(esm.loadBrand({ env: {} }), 'en-US')), '5269')
   assert.equal(esm.resolveTokens('[[data.dir]]', esm.tokenValues(esm.loadBrand({ env: {} }), 'zh-CN')), '.aiworkdeck')
   assert.throws(() => say('[[brand:acc]]', 'en-US'), /\[\[brand:acc\]\] has no value; add forms\.acc .* brand\.json/)
   assert.equal(say('[[wiki link]] stays', 'en-US'), '[[wiki link]] stays')

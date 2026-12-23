@@ -3,7 +3,7 @@
 // Token replacement: [[brand]], [[brand.short]], [[brand:acc]], [[company]], ... Pure code, safe in a browser.
 // tokens.mjs and tokens.cjs hold the same text apart from the export line; tests/lib.test.mjs checks it.
 
-const TOKEN_RE = /\[\[((?:brand|company|support|web|source|data)(?:\.[a-z]+)?(?::[a-z]{2,8})?)\]\]/g
+const TOKEN_RE = /\[\[((?:brand|company|support|web|source|data|desktop)(?:\.[a-z]+)?(?::[a-z]{2,8})?)\]\]/g
 
 /** Replaces the tokens in one string. values comes from tokenValues() or resolveBrand().tokens[site][locale]. */
 function resolveTokens(text, values) {
