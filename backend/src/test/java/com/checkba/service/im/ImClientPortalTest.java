@@ -133,10 +133,9 @@ class ImClientPortalTest {
                     "role", "CLIENT", "userId", lawyer, "attachmentId", "x", "clientVisible", true, "scope", "project",
                     "scopeKey", "project:" + projectId, "private", true)));
 
-        // The roster stays hidden; only the head count.
-        Map<String, Object> roster = call(client, "members", Map.of("conversationId", group));
-        assertEquals(List.of(), roster.get("members"));
-        assertEquals(2, roster.get("humanCount"));
+        // The roster and the number of people are part of the lawyers' view.
+        assertEquals(Map.of("members", List.of()), call(client, "members", Map.of("conversationId", group)));
+        assertEquals(2, call(lawyer, "members", Map.of("conversationId", group)).get("humanCount"));
         assertTrue(audit.stream().anyMatch(a -> a.endsWith(":" + ImService.DENIED_OUT_OF_SCOPE)));
         assertTrue(audit.stream().anyMatch(a -> a.endsWith(":" + ImService.DENIED_ACTION)));
     }

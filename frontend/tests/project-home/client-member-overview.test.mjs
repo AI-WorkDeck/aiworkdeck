@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// dev-board#2675 / #2652: a client member sees neither how many people work on the project nor who leads it.
-// The real templates are rendered with what the server answers to each of them; lawyers keep all of it.
+// dev-board#2675 / #2652: statistics bar, header and project list, for a lawyer and for a client member.
+// The real templates are rendered with what the server answers to each of them.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -48,7 +48,7 @@ const statsBar = (stats) => {
 }
 const tiles = (html) => (html.match(/class="stat-tile"/g) || []).length
 
-test('stats bar: four tiles for a lawyer, three for a client, and no zero in place of a missing number', async () => {
+test('stats bar: four tiles for a lawyer, three for a client member; a value that is not in the answer has no tile', async () => {
   const stats = { fileCount: 3, folderCount: 2, isLocalRoot: false, backgroundRuns: [] }
   const shown = await statsBar({ ...stats, memberCount: 5 })
   assert.equal(tiles(shown), 4)
@@ -61,7 +61,13 @@ test('stats bar: four tiles for a lawyer, three for a client, and no zero in pla
   assert.equal(tiles(await statsBar({})), 3, 'the numbers could not be read')
 })
 
-test('stats bar: the member list of a client is empty, so the shared count of the workbench adds nothing', () => {
+test('stats bar: with an odd number of tiles the last one fills the row of the two-column grid', () => {
+  const style = between(bar, '<style scoped>', '</style>')
+  assert.match(style, /\n\.stat-tile:last-child:nth-child\(odd\) \{ grid-column: 1 \/ -1; \}/)
+  assert.match(style, /\.stats-tiles \{\s*display: grid;\s*grid-template-columns: 1fr 1fr;/)
+})
+
+test('stats bar: the count of a shared case is used when the workbench has one', () => {
   assert.match(page, /:shared-member-count="collabLinked && projectMembers && projectMembers\.length \? projectMembers\.length : null"/)
   const statsShown = member(pane, 'statsShown', '')
   assert.equal('memberCount' in statsShown.call({ sharedMemberCount: null, stats: { fileCount: 1 } }), false)
@@ -75,7 +81,7 @@ const header = (user) => {
       leadParts: { full: 'lead:Name', name: 'Name', label: 'lead:' }, project: { createdAt: '2026-12-01' }, formatTime: String }) })
 }
 
-test('header: the lead is there for a lawyer and not for a client; the date stays for both', async () => {
+test('header: the date for both, the lead for a lawyer', async () => {
   const shown = await header(lawyer), without = await header(client)
   assert.match(shown, /class="meta-item meta-lead"/)
   assert.match(shown, /Name/)
@@ -99,7 +105,7 @@ const table = (user, card) => {
   })
 }
 
-test('project list: the column with the lead is there for a lawyer and gone, heading included, for a client', async () => {
+test('project list: the members column, heading included, for a lawyer', async () => {
   const shown = await table(lawyer, { managerId: 9, managerName: 'Name' })
   assert.match(shown, /manager-avatar-wrapper[^>]*title="projects\.managerLabel:Name"/)
   assert.equal(shown.match(/col-members/g).length, 2)

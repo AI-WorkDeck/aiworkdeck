@@ -77,7 +77,7 @@ public class ProjectProfileService {
     }
 
     /** 只给律师看的字段（用户 2026-12-23 决定）：对客户按未填返回，形状不变。 */
-    static final java.util.Set<String> STAFF_ONLY_KEYS = java.util.Set.of("nextStep");
+    public static final java.util.Set<String> STAFF_ONLY_KEYS = java.util.Set.of("nextStep");
 
     /** 给某个人看的档案。接口与手机同步一律用这个。 */
     public List<Map<String, Object>> getProfileFor(Long viewerId, Long projectId) {

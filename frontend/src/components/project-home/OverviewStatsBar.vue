@@ -48,7 +48,7 @@ export default {
     folderCount() {
       return Number(this.stats.folderCount || 0)
     },
-    // 服务端不给客户参与人数：没有这个数就整格不渲染，不写成 0
+    // 回答里没有这个数时（例如客户成员）整格不渲染
     memberCount() {
       return this.stats.memberCount == null ? null : Number(this.stats.memberCount)
     },
@@ -95,7 +95,7 @@ export default {
   border-radius: var(--awd-radius-sm);
 }
 
-/* 只有三格时（客户看不到参与人），两列排布的最后一格占满整行，不留空位 */
+/* 格数为单数时，两列排布的最后一格占满整行 */
 .stat-tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
 
 .stat-value {

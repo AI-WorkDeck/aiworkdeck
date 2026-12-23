@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.localcore;
 
+import com.checkba.service.AiAssistantFiles;
+import com.checkba.service.ProjectProfileService;
+
 import javax.sql.DataSource;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -141,8 +144,10 @@ public final class LocalCoreStore {
                     String value = string(field, "fieldValue");
                     if (value != null && !value.isBlank()) profile.put(string(field, "fieldKey"), value);
                 }
+                // 客户成员的卡片与 ProjectService 同一套规则：「下一步」与负责人只给律师
+                if (access.client()) profile.keySet().removeAll(ProjectProfileService.STAFF_ONLY_KEYS);
                 card.put("profile", profile); card.put("myRole", access.role());
-                Actor manager = access.client() ? null : actorById(c, number(project, "userId"));   // 负责人只给律师看，同 ProjectService
+                Actor manager = access.client() ? null : actorById(c, number(project, "userId"));
                 card.put("managerId", manager == null ? null : manager.id());
                 card.put("managerName", manager == null ? null : manager.displayName());
                 card.put("managerAvatarUrl", manager == null ? null : manager.avatarUrl());
@@ -165,7 +170,8 @@ public final class LocalCoreStore {
     public List<Map<String, Object>> projectMembers(long projectId) throws SQLException {
         try (Connection c = dataSource.getConnection()) {
             Map<String, Object> project = project(c, projectId);
-            access(c, project, currentActor(c));
+            // 与 GET /api/projects/{id}/members 同一套规则：名单只给律师
+            if (access(c, project, currentActor(c)).client()) throw denied("MEMBERS_FORBIDDEN", 403);
             List<Map<String, Object>> result = query(c, "SELECT id, user_id, role, joined_at FROM project_member WHERE project_id=? ORDER BY id", projectId);
             long owner = number(project, "userId");
             if (result.stream().noneMatch(m -> number(m, "userId") == owner) && actorById(c, owner) != null) {
@@ -278,12 +284,26 @@ public final class LocalCoreStore {
         }
         Map<String, Object> file = file(c, projectId, fileId);
         if (!Boolean.FALSE.equals(file.get("isFolder"))) throw denied("NOT_A_FILE", 400);
-        if (access.client() && number(file, "userId") != actor.id() && !Boolean.TRUE.equals(file.get("clientVisible"))) throw denied("FILE_FORBIDDEN", 403);
+        // 与 ProjectFileAccessService.canRead 同一套规则
+        if (access.client() && ((number(file, "userId") != actor.id() && !Boolean.TRUE.equals(file.get("clientVisible")))
+                || aiAssistantFile(c, file))) throw denied("FILE_FORBIDDEN", 403);
         Path path = resolvePath(project, file);
         boolean canWrite = access.writable() && !protectedOriginal(c, project, file, path);
         if (write && !canWrite) throw denied("FILE_READ_ONLY", 403);
         return new FileTarget(fileId, projectId, string(file, "uid"), string(file, "filePath"),
                 string(file, "externalPath"), path, actor, canWrite, string(file, "name"), string(file, "fileType"));
+    }
+
+    /** Same answer as {@link AiAssistantFiles#contains}: up the parents to the folder at the project root. */
+    private static boolean aiAssistantFile(Connection c, Map<String, Object> file) throws SQLException {
+        Map<String, Object> current = file;
+        Set<Long> visited = new LinkedHashSet<>();
+        while (current != null && visited.size() < 64 && visited.add(number(current, "id"))) {
+            if (current.get("parentId") == null)
+                return Boolean.TRUE.equals(current.get("isFolder")) && AiAssistantFiles.FOLDER_NAME.equals(current.get("name"));
+            current = one(c, "SELECT id, parent_id, is_folder, name FROM project_file WHERE id=?", number(current, "parentId"));
+        }
+        return false;
     }
 
     private record Access(String role, boolean client, boolean writable) {}
