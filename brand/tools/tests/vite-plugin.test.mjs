@@ -54,6 +54,15 @@ test('a brand without optional fields still exports them', () => {
   assert.match(main.load(main.resolveId('virtual:brand')), /export const source = undefined\n/)
 })
 
+test('a brand with light colours only and no shadows builds', () => {
+  const { main } = plugin({ AWD_BRAND_DIR: path.join(KIT_DIR, 'fixtures/onesite') })
+  const { bg } = loadBrand({ dir: path.join(KIT_DIR, 'fixtures/onesite') }).palette.roles.light
+  const app = main.transform(read('frontend/src/App.vue'), 'App.vue').code
+  assert.equal(app.split(`--awd-bg: ${bg};`).length, 3)
+  assert.match(app, /--awd-shadow-island: 0 /)
+  assert.equal(main.transformIndexHtml.handler(read('frontend/index.html')).split(bg).length, 5)
+})
+
 test('virtual:brand and pictures come from the brand folder', () => {
   const { main } = plugin({ AWD_BRAND_DIR: ACME }, LOGOS)
   assert.equal(main.resolveId('virtual:brand'), main.resolveId('#brand'))

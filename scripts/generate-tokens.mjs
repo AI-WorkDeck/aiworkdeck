@@ -34,8 +34,9 @@ const SHAPE_NOTE = '此段由 scripts/generate-tokens.mjs 生成，勿手改。�
 
 // ---------------------------------------------------------------- 取值
 
+/** 品牌只有浅色（features.darkMode 为 false）时，深色位置也用浅色的值 */
 function role(palette, theme, key) {
-  const v = palette.roles[theme] && palette.roles[theme][key]
+  const v = (palette.roles[theme] || palette.roles.light)[key]
   if (!v) throw new Error(`palette.roles.${theme}.${key} 不存在`)
   return v
 }
