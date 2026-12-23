@@ -96,7 +96,10 @@ try {
     & "$env:JAVA_HOME\bin\javac.exe" -encoding UTF-8 --release 17 -cp $classpath -d $root "$PSScriptRoot\DependencyProbe.java" "$PSScriptRoot\RuntimeInstallProbe.java"
     if ($LASTEXITCODE -ne 0) { throw 'Cannot compile probe against installed production classes' }
     # The keys of the brand this package was built for (trust.packKeys, else trust.registryKeys)
-    $publicKey = (& node -p "const b=require('./brand/tools/lib/brand.cjs'); b.publicKeys(b.loadBrand(),'pack').join('\n')") -join "`n"
+    $brandDir = if ($env:AWD_BRAND_DIR) { $env:AWD_BRAND_DIR } else { Join-Path (Get-Location).Path 'brand/aiworkdeck' }
+    $trust = (Get-Content (Join-Path $brandDir 'brand.json') -Raw -Encoding UTF8 | ConvertFrom-Json).trust
+    $keyFiles = if ($trust.PSObject.Properties['packKeys']) { $trust.packKeys } else { $trust.registryKeys }
+    $publicKey = @($keyFiles | ForEach-Object { (Get-Content (Join-Path $brandDir $_) -Raw).Trim() }) -join "`n"
     if (-not $publicKey) { throw 'Missing published pack verification key' }
     $publicKey | Set-Content "$root\public.pem" -Encoding ascii
     $version = (Get-Content desktop/package.json -Raw | ConvertFrom-Json).version
