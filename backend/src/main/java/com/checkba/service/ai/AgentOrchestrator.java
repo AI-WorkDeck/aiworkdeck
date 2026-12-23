@@ -2543,9 +2543,12 @@ public class AgentOrchestrator {
             if (list == null || !list.isArray() || node.hasNonNull("error")) return null;
             // the editor returns at most the first 500 revisions of any author: a full list may hide AI revisions
             if (list.size() >= EDIT_LEDGER_REVISION_LIMIT) return null;
+            java.util.Set<String> aiAuthors = new java.util.HashSet<>(Set.of(EditStateLedger.ORIGINAL_AI_AUTHOR));
+            node.path("aiAuthors").forEach(name -> aiAuthors.add(name.asText()));
+            aiAuthors.remove("");
             List<EditStateLedger.Revision> out = new java.util.ArrayList<>();
             for (com.fasterxml.jackson.databind.JsonNode r : list) {
-                if (!EditStateLedger.AI_AUTHOR.equals(r.path("author").asText(""))) continue;
+                if (!aiAuthors.contains(r.path("author").asText(""))) continue;
                 String id = r.path("identifier").asText("");
                 out.add(new EditStateLedger.Revision(id.isEmpty() ? null : id, r.path("type").asText(""),
                         r.path("text").asText("")));

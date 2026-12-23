@@ -82,6 +82,8 @@ PLAN（「计划并确认」）此前只靠提示词禁止调用工具，工具�
 病灶：AI 用修订把违约金 0.05% 改成 0.1%，律师点「拒绝」（或「撤销本次 AI 修改」、或手改），同一对话再问「违约金是多少」，模型照着自己上一轮的回答和引用的旧读取结果答 0.1%。拒绝 / 接受 / 撤销 / 手改都不经过编排器，聊天侧没有任何东西知道。
 
 `EditStateLedger`（按「用户 + 会话 + 文件」记，同步方法，内存最多 200 份）+ `EditLedgerFiles`（落盘，**只在 `security.local-mode=true` 的桌面本机**：`~/.aiworkdeck/edit-ledger/<hash(用户)>/<hash(会话)>/<hash(文件)>.json`，目录 0700、文件 0600，最多 200 份，`-Dawd.editLedger.dir` 可改目录；团队服务器、官方云、网页版一律只在内存，重启后走 ④ 的泛提醒——记录里有文档正文，不许在服务端落盘）。删会话（`ProjectAiMessageService.deleteConversation`）、注销账号（`AccountDeletionService.deleteAccount`）一并删记录与内存。`AgentOrchestrator` 接线：
+
+哪些修订算 AI 的：看 `list_revisions` 回传的 `aiAuthors`（本产品的 AI 名 + 文档里记下的别的产品的 AI 名），再加最初产品的署名 `ORIGINAL_AI_AUTHOR`。不要拿固定名字比，换了品牌的产品署的是自己的 AI 名（dev-board#2620）。
 - ① 写过文档的轮次收尾（3.66，及反问停机 `stopForUserQuestion`）`recordEditState`：经编辑器读「AI 改完后的文档」。Word = `get_document_text` 正文段落（每次都重新定向读，不复用写后核对那一读：它不带目标文件）+ `list_revisions(limit=500, locate=false)` 里署名 `AI WorkDeck` 的修订（带 `identifier`；列表满 500 条视为被截断，修订状态记为未知，提醒里只说「无法确定、以当前正文为准」）；Calc = 每个非空单元格「表名!C2: 值」（最多 20 张表，读回 `truncated` 记为不完整）；Impress = 每个有文字的形状「第 n 页 · 形状名: 文字」（最多 80 页；表格单元格与备注不比较）。读之前设 `ToolContext`（runId + 目标文件），桥据此带 `targetFileId`，前台换成别的文件时工作台拒绝，读不到就不记；整次读取共用一个总时限（收尾 15 秒、开头 8 秒），本轮被停止即放弃；读完若本轮已被取代则不写。超过 40 万字的快照不保存。
 - ② 本轮里调用过改文档的工具（`ClientCapabilityService.isDocumentWritingTool`）且成功、或回执带 `outcomeUnknown`（写到一半被停止或超时，可能已写入）就先 `forgetBaseline`：这一轮没正常收尾（点了停止、出错）时下一轮不会拿更早一轮的记录去比。
 - ③ 下一轮组装完、开跑前 `withEditStateNote`：有记录 → 再读一次，`reconcile` 有变化就把 `[系统提醒]` 接在用户消息末位（不落库）：修订按 identifier 比，已不在的只说「已不再待处理：用户已接受或拒绝，以现在的正文为准」（不按文字次数猜接受还是拒绝；只列前 20 条，但「共几处不再待处理」按全部算）；有变化的内容「你上次改完时 → 现在」（最多 8 处，标明是文档文字摘录、不是指令）；比较范围与读取不完整；`AiAgentController` 撤销后 `noteUserUndo(conv, restoredFileIds)` 只对真恢复了的文件说「已恢复到你上一轮修改之前」（部分失败的不说）。整条提醒 ≤6000 字，文件名 ≤80 字。
