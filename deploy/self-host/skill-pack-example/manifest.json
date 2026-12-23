@@ -1,0 +1,14 @@
+{
+  "id": "company-legal-pack",
+  "name": "公司法务技能包",
+  "version": "1.0.0",
+  "description": "公司法务常用的两个技能：写合同审批说明、核对用印申请。",
+  "author": "青禾法律科技",
+  "permissions": [],
+  "skills": ["skills/contract-approval-note", "skills/seal-request-check"],
+  "contributes": {
+    "templates": [
+      { "id": "approval-note", "name": "合同审批说明", "genre": "report", "file": "templates/approval-note.md", "description": "写给业务部门和领导看的一页说明" }
+    ]
+  }
+}

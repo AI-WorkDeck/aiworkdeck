@@ -31,6 +31,7 @@ usage() {
   build                下载源码并构建（版本就是这个脚本所在仓库签出的标签）
   install              安装或更新已构建的版本，启动全部服务
   seed                 给插件市场放入初始技能和官方插件（用自己的密钥签名）
+  publish <文件夹>     把自己的插件或技能包签名后放进插件市场；改了内容要先把 version 改大
   check                检查全部服务，逐项打印「通过 / 失败」
   try                  演练模式下自动走一遍注册、登录、AI、中转、案件库；再次运行则确认数据还在
   admin                显示后台口令和初始管理员口令
@@ -461,6 +462,8 @@ X
     mkdir -p $OPT/app/{data,home,var,web}
     [ -f $OPT/app/data/template.docx ] || cp "$w/docs/template.docx" $OPT/app/data/
     rsync -a --delete "$w/backend/skills/" $OPT/app/builtin-skills/
+    # 品牌文件夹里的 skills 随工作台预装；和上游同名的不放，免得盖住上游的
+    if [ -n "$BRAND_DIR" ] && [ -d "$BRAND_DIR/skills" ]; then for i in "$BRAND_DIR"/skills/*/; do i=$(basename "$i"); [ -e "$w/backend/skills/$i" ] && echo "提醒：技能 $i 和自带的同名，没有预装" || cp -R "$BRAND_DIR/skills/$i" $OPT/app/builtin-skills/; done; fi
     rsync -a --delete --exclude backend --exclude tests "$w/official-plugins/" $OPT/app/official-plugins/
     rsync -a --delete --exclude /zetaoffice "$w/frontend/dist/build/h5/" $OPT/app/web/; rsync -a --delete "$w/frontend/dist/zetaoffice" $OPT/app/web/
     chown -R aiworkdeck-app: $OPT/app; chmod 755 $OPT/app; chmod -R a+rX $OPT/app/web
@@ -517,13 +520,33 @@ X
   echo "$RELEASE" > $VAR/installed
 }
 
-# ------------------------------------------------------------------ seed
+# ------------------------------------------------------------------ seed / publish
+build_publisher() {
+  web node_modules/.bin/esbuild scripts/publish-plugin.mts --bundle --platform=node --format=cjs --external:better-sqlite3 \
+    --tsconfig=tsconfig.json --outfile=.awd-publish-plugin.cjs --log-level=error
+}
+cmd_publish() {
+  local d=${1:-} s z out; [ -f "$d/manifest.json" ] || die "用法：publish <文件夹>，文件夹里要有 manifest.json"
+  jq -e . "$d/manifest.json" >/dev/null || die "manifest.json 不是正确的 JSON"
+  while read -r s; do
+    [ -f "$d/$s/SKILL.md" ] || [ -f "$d/$s/skill.yml" ] || die "manifest.json 里写了技能 $s，但没有文件 $s/SKILL.md"
+  done < <(jq -r '.skills[]?' "$d/manifest.json")
+  load; build_publisher; z=$(mktemp -d); chmod 755 "$z"
+  (cd "$d" && zip -qr "$z/pack.zip" . -x '.*' -x '*/.*'); chmod 644 "$z/pack.zip"
+  out=$(web bash -c "set -a; . ./.env.local; set +a; node .awd-publish-plugin.cjs $z/pack.zip" 2>&1) || true
+  rm -rf "$z" $SITE/.awd-publish-plugin.cjs
+  case $out in
+    *已上架*) echo "已上架：$(jq -r '"\(.name) \(.version)"' "$d/manifest.json")。用户在插件市场里可以安装或更新" ;;
+    *version_not_newer*) die "插件市场里已有这个版本或更新的版本。先把 manifest.json 里的 version 改大" ;;
+    *no_payload*) die "包里没有技能、模板或页面，没有东西可以上架" ;;
+    *) die "没有上架：$(tail -3 <<< "$out" | cut -c1-400)" ;;
+  esac
+}
 cmd_seed() {
   load; local w=$SRC/build-${RELEASE//\//-} z p
   say "初始技能"; web npm run -s seed
   say "官方插件（从源码打包，用自己的密钥签名上架）"
-  web node_modules/.bin/esbuild scripts/publish-plugin.mts --bundle --platform=node --format=cjs --external:better-sqlite3 \
-    --tsconfig=tsconfig.json --outfile=.awd-publish-plugin.cjs --log-level=error
+  build_publisher
   z=$(mktemp -d); chmod 755 "$z"
   for p in ${PLUGINS:-calendar clipboard desensitize favorites insight search voice litigation-visual project-im lawfirm-management tabular-review theme-inkwash-zen theme-aurora-glass theme-anime-twilight}; do
     [ -f "$w/official-plugins/$p/manifest.json" ] || { echo "  没有 $p，跳过"; continue; }
@@ -689,10 +712,10 @@ cmd_rollback() {
 
 [ "$(id -u)" = 0 ] || die "请用 root 运行"
 mkdir -p $LOGS
-[ "${1:-}" = restore ] && [ -e "${2:-}" ] && set -- restore "$(realpath "$2")"
+case "${1:-}" in restore|publish) [ ! -e "${2:-}" ] || set -- "$1" "$(realpath "$2")";; esac
 cd /   # 服务账号读不到 /root；从那里启动的话 git 和 npm 会报没有权限
 case "${1:-}" in
-  init) cmd_init;; build) cmd_build;; install) cmd_install;; seed) cmd_seed;; check) cmd_check;; check-brand) cmd_check_brand;; try) cmd_try;; admin) cmd_admin;; sms-code) cmd_sms_code;;
+  init) cmd_init;; build) cmd_build;; install) cmd_install;; seed) cmd_seed;; publish) cmd_publish "${2:-}";; check) cmd_check;; check-brand) cmd_check_brand;; try) cmd_try;; admin) cmd_admin;; sms-code) cmd_sms_code;;
   outgoing) cmd_outgoing "${2:-}";; backup) cmd_backup;; restore) cmd_restore "${2:-}";; start-over) cmd_start_over "${2:-}";; upgrade) cmd_upgrade "${2:-}";; rollback) cmd_rollback;;
   *) usage; exit 2;;
 esac

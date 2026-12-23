@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Rehearsal mode only: stands in for the SMS service and the AI model, so that a first installation can be tried
 without any provider account. Listens on loopback; the code sent to a phone is written to the log file."""
-import json, os, urllib.parse
+import json, os, re, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 LOG = os.environ.get('REHEARSAL_LOG', '/var/lib/aiworkdeck/rehearsal/requests.log')
 def log(*a):
@@ -38,7 +38,7 @@ class H(BaseHTTPRequestHandler):
         if host=='dashscope.aliyuncs.com':
             log('AI',self.command,self.path,len(data))
             if u.path.endswith('/models'): return self.out(200,{"success":True,"output":{"total":2,"models":[model('qwen3.8-max',"12","36"),model('qwen3.8-flash',"0.8","2.7")]}})
-            r=json.loads(data); txt='这是演练模式的模拟回答，没有调用真实模型。'; usage={"prompt_tokens":100,"completion_tokens":12,"total_tokens":112}
+            r=json.loads(data); txt='这是演练模式的模拟回答，没有调用真实模型。'+''.join('本轮用到的技能：%s。'%n for n in dict.fromkeys(re.findall(r'# Active Skill: ([^\\\n"]+)',json.dumps(r,ensure_ascii=False)))); usage={"prompt_tokens":100,"completion_tokens":12,"total_tokens":112}
             base={"id":"fake-1","model":r.get('model'),"created":1}
             if r.get('stream'):
                 ev=[{**base,"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","content":c},"finish_reason":None}]} for c in txt]
