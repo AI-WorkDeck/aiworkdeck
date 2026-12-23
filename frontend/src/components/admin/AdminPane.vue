@@ -2983,6 +2983,7 @@ export default {
     },
     /** 任何地方登录/退出之后：账户分区、钱包、AI 通道可选性、资料一起按新状态刷新。 */
     async onAccountChanged() {
+      this._consentSeq = (this._consentSeq || 0) + 1   // 上一个账户还没读完的响应作废
       this.loadConsent()
       await this.loadAccount()
       this.loadWallet()

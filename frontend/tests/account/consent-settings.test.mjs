@@ -88,7 +88,7 @@ test('别处改了同意，设置页跟着变；读得慢的旧响应不盖掉�
   assert.match(api, /await request\(\{ url: '\/api\/ai\/cross-border-consent', method \}\)\s+uni\.\$emit\?\.\('awd:consent-changed'/)
   assert.match(admin, /uni\.\$on\('awd:consent-changed', this\._onConsentChanged\)/)
   assert.match(admin, /uni\.\$off\('awd:consent-changed', this\._onConsentChanged\)/)
-  assert.match(admin, /async onAccountChanged\(\) \{\s+this\.loadConsent\(\)/)
+  assert.match(admin, /async onAccountChanged\(\) \{\s+this\._consentSeq = \(this\._consentSeq \|\| 0\) \+ 1.*\n\s+this\.loadConsent\(\)/)
   for (const name of ['loadConfig', 'loadConsent']) {
     let answer
     const slow = () => new Promise(r => { answer = r })

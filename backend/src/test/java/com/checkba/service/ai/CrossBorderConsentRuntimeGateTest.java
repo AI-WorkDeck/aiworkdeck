@@ -191,4 +191,33 @@ class CrossBorderConsentRuntimeGateTest {
         assertEquals(CrossBorderConsentService.REASON, e.getReason());
         verify(platformAiChannel, never()).resolveFor(any());
     }
+
+    @Test
+    @DisplayName("查余额期间撤回了同意：录音不发出")
+    void dictationChecksAgainBeforeSending() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger sent = new java.util.concurrent.atomic.AtomicInteger();
+        com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(
+                new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/", ex -> { sent.incrementAndGet(); ex.sendResponseHeaders(500, -1); ex.close(); });
+        server.start();
+        try {
+            String base = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
+            when(platformAiChannel.usesMachineKey(any())).thenReturn(true);
+            when(platformAiChannel.resolveFor(any())).thenReturn(new PlatformAiKeyService.Resolved(
+                    "awdai_synthetic", "fp", null, "bailian", base, "qwen3.8-max"));
+            doAnswer(inv -> { stored.putAll(inv.getArgument(0)); return null; }).when(settings).setMany(any());
+            consentFor("acct-1", "cn");
+            CrossBorderConsentService consent = (CrossBorderConsentService) ReflectionTestUtils.getField(factory, "crossBorderConsent");
+            PlatformCreditsGate credits = mock(PlatformCreditsGate.class);
+            doAnswer(inv -> { consent.withdraw(); return null; }).when(credits).ensureCredits(any());
+            VoiceDictationService dictation = new VoiceDictationService(platformAiChannel, credits, base, "m");
+            dictation.setCrossBorderConsent(consent);
+            String audio = java.util.Base64.getEncoder().encodeToString(new byte[2048]);
+            AccountException e = assertThrows(AccountException.class, () -> dictation.transcribe(1L, audio, "wav", 1000));
+            assertEquals(CrossBorderConsentService.REASON, e.getReason());
+            assertEquals(0, sent.get());
+        } finally {
+            server.stop(0);
+        }
+    }
 }
