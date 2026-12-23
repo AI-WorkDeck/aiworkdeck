@@ -36,8 +36,23 @@ public final class Arithmetic {
     /** 收尾核对认的运算符：× * ✕ ÷ / + ＋，中文「乘以 / 除以 / 加上 / 减去」，两侧有空格的 x 与 -，以及 −。 */
     private static final String OP = "\\s*(?:[×*✕✖÷/+＋−]|乘以|除以|加上|减去|(?<=\\s)[xX-](?=\\s))\\s*";
     private static final String EQ = "\\s*(=|＝|≈|约等于|等于)\\s*(约|大约|≈)?\\s*";
-    private static final Pattern CLAIM = Pattern.compile(
-            "(" + NUMBER + "(?:" + OP + NUMBER + ")+)" + EQ + "(" + NUMBER + ")");
+    private static final String EQ_NC = "\\s*(?:=|＝|≈|约等于|等于)\\s*(?:约|大约|≈)?\\s*";
+    /** 一段：一个数，或用运算符连起来的几个数。 */
+    private static final String TERM = NUMBER + "(?:" + OP + NUMBER + ")*";
+    /** 连等式：段 = 段 = … = 段（dev-board#2625：整条一起认，不能把下一段算式的第一个数当成结果）。 */
+    private static final Pattern CHAIN = Pattern.compile(TERM + "(?:" + EQ_NC + TERM + ")+");
+    private static final Pattern FIRST_TERM = Pattern.compile(TERM);
+    private static final Pattern NEXT_TERM = Pattern.compile("\\G" + EQ + "(" + TERM + ")");
+    private static final Pattern HAS_OP = Pattern.compile("^" + NUMBER + OP);
+    /**
+     * 算式左边还连着没认进来的部分，拿不准：紧贴半截数字或右括号（{@code 1.5}、{@code (a + b)}），
+     * 或者是「数字 / 右括号 + 运算符」（{@code (a + b) × c = …}、{@code 1,200 元/日 × 20 = …}）。
+     * 行首的列表符号（{@code - }、{@code * }、{@code 1. }）不算。
+     */
+    private static final Pattern CUT_LEFT = Pattern.compile(
+            "(?:[0-9.,)）]|[0-9%％‰万亿元日天月年)）]\\s*(?:[×*✕✖÷/+＋−－=＝≈xX\\-]|乘以|除以|加上|减去)\\s*)$");
+    /** 结果后面还接着运算（如「1,200 元/日 × 20 日」），说明结果不是整条算式的结果，拿不准。 */
+    private static final Pattern CUT_RIGHT = Pattern.compile("^\\s*(?:[0-9×*✕✖÷/+＋−－]|乘以|除以|加上|减去|[xX]\\s)");
 
     /** 一个带单位的数。{@code value} 是基数，{@code scale} 是单位倍数，{@code decimals} 是字面小数位数。 */
     public record Num(BigDecimal value, BigDecimal scale, String unit, int decimals) {
@@ -166,35 +181,72 @@ public final class Arithmetic {
     }
 
     /**
-     * 找出文本里「算式 = 结果」写错的地方。只认左边至少一个运算符、右边一个数字的形式；
-     * 容差取「右边字面最后一位的半个单位」与相对误差（精确 0.5%，写了约 / ≈ 时 3%）中较大者，
-     * 正常四舍五入不会误报，数量级错一定抓到。
+     * 找出文本里「算式 = 结果」写错的地方。整条连等式一起认（{@code A × b × c = A × b' × c = R}），
+     * 最后一段必须是一个数（结果），前面至少一段带运算符。只在下面全部成立时才报：
+     * <ul>
+     *   <li>算式左右边界完整：前面不紧挨运算符、括号或半截数字，结果后面不再接着运算；</li>
+     *   <li>连等式里没有任何一段算出来与结果一致（有一段一致，写出的结果就是对的，中间步骤的笔误不报）；</li>
+     *   <li>中间写出的单个数也都与结果一致（否则是分步写法，拿不准）。</li>
+     * </ul>
+     * 容差取「结果字面最后一位的半个单位」与相对误差（精确 0.5%，写了约 / ≈ 时 3%）中较大者，
+     * 正常四舍五入不会误报，数量级错一定抓到。宁可漏报，不许把对的结果「更正」掉（dev-board#2625）。
      */
     public static List<Mismatch> findMismatches(String text) {
         List<Mismatch> out = new ArrayList<>();
         if (text == null || text.isEmpty()) return out;
         // 模型常把结果写成 **粗体** 或 `代码`：标记夹在数字两侧会让算式认不出来（2026-12-03 评测实录漏掉一处 10 倍错）
-        Matcher m = CLAIM.matcher(text.replace("**", "").replace("__", "").replace("`", ""));
+        String plain = text.replace("**", "").replace("__", "").replace("`", "");
+        Matcher m = CHAIN.matcher(plain);
         while (m.find()) {
-            String expression = m.group(1).trim();
-            Num written = parseNumber(m.group(4));
-            BigDecimal exact;
-            try {
-                exact = evaluate(expression);
-            } catch (IllegalArgumentException e) {
-                continue;
-            }
-            if (written == null) continue;
-            boolean approx = "≈".equals(m.group(2)) || "约等于".equals(m.group(2)) || m.group(3) != null;
-            BigDecimal halfUlp = BigDecimal.ONE.movePointLeft(written.decimals()).multiply(written.scale())
-                    .multiply(new BigDecimal("0.5"));
-            BigDecimal relative = exact.abs().multiply(new BigDecimal(approx ? "0.03" : "0.005"));
-            BigDecimal tolerance = halfUlp.max(relative);
-            if (exact.subtract(written.value()).abs().compareTo(tolerance) > 0) {
-                out.add(new Mismatch(expression, m.group(4).trim(), format(exact, written.scale(), written.unit())));
-            }
+            if (CUT_LEFT.matcher(plain.substring(Math.max(0, m.start() - 8), m.start())).find()) continue;
+            if (CUT_RIGHT.matcher(plain.substring(m.end(), Math.min(plain.length(), m.end() + 4))).find()) continue;
+            Mismatch wrong = checkChain(m.group());
+            if (wrong != null) out.add(wrong);
         }
         return out;
+    }
+
+    /** 核一条连等式；没问题或拿不准返回 null。 */
+    private static Mismatch checkChain(String chain) {
+        List<String> terms = new ArrayList<>();
+        Matcher first = FIRST_TERM.matcher(chain);
+        if (!first.lookingAt()) return null;
+        terms.add(first.group().trim());
+        boolean approx = false;
+        Matcher next = NEXT_TERM.matcher(chain);
+        int pos = first.end();
+        while (pos < chain.length() && next.find(pos) && next.start() == pos) {
+            approx = "≈".equals(next.group(1)) || "约等于".equals(next.group(1)) || next.group(2) != null;
+            terms.add(next.group(3).trim());
+            pos = next.end();
+        }
+        if (pos != chain.length() || terms.size() < 2) return null;
+        String resultText = terms.get(terms.size() - 1);
+        Num written = parseNumber(resultText);
+        if (written == null) return null;
+        BigDecimal halfUlp = BigDecimal.ONE.movePointLeft(written.decimals()).multiply(written.scale())
+                .multiply(new BigDecimal("0.5"));
+        String firstExpression = null;
+        BigDecimal firstValue = null;
+        for (int i = 0; i < terms.size() - 1; i++) {
+            String term = terms.get(i);
+            BigDecimal value;
+            try {
+                value = evaluate(term);
+            } catch (IllegalArgumentException e) {
+                return null;
+            }
+            BigDecimal tolerance = halfUlp.max(value.abs().multiply(new BigDecimal(approx ? "0.03" : "0.005")));
+            boolean agrees = value.subtract(written.value()).abs().compareTo(tolerance) <= 0;
+            if (agrees) return null;
+            if (!HAS_OP.matcher(term).find()) return null;
+            if (firstExpression == null) {
+                firstExpression = term;
+                firstValue = value;
+            }
+        }
+        if (firstExpression == null) return null;
+        return new Mismatch(firstExpression, resultText, format(firstValue, written.scale(), written.unit()));
     }
 
     /** 按给定单位写出一个基数值，保留 6 位有效数字。 */

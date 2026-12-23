@@ -96,4 +96,33 @@ class EnterpriseFiguresPolicyTest {
         // 不是股权问题：「未持有」是别的意思，不管
         assertNull(new EnterpriseFiguresPolicy().finalAnswerReminder("该律师未持有执业证。", "帮我核对律师信息"));
     }
+
+    /**
+     * dev-board#2625 实录（2604 复测 xp3 / batch）：结果正确的连等式不许触发「更正」提醒，
+     * 也不许在末尾附「系统复算」。改前这两段都会被拆成两处「算错」。
+     */
+    @Test
+    void correctChainedPenaltyAnswersTriggerNoCorrection() {
+        String[] answers = {
+                "根据当前表格数据：\n\n金额：1,200,000 元\n日违约金比例：0.08%\n逾期天数：20 天\n\n"
+                        + "违约金 = 1,200,000 × 0.08% × 20 = 1,200,000 × 0.0008 × 20 = 19,200 元",
+                "根据当前合同第五条约定的违约金比例 0.05%，乙方逾期 20 天，违约金计算如下：\n\n"
+                        + "违约金 = 1,200,000 元 × 0.05% × 20 天 = 1,200,000 × 0.0005 × 20 = 12,000 元\n\n乙方应支付违约金 12,000 元。",
+                "违约金 = 1,200,000 × 0.1% × 20 = 1,200,000 × 0.001 × 20 = 24,000 元\n\n乙方逾期 20 天交付，应向甲方支付违约金 24,000 元。",
+        };
+        for (String answer : answers) {
+            EnterpriseFiguresPolicy p = new EnterpriseFiguresPolicy();
+            assertNull(p.finalAnswerReminder(answer, "乙方逾期20天交付，违约金是多少？"), answer);
+            assertNull(p.finalNotice(answer), answer);
+        }
+    }
+
+    /** 真算错的违约金仍然要提醒。 */
+    @Test
+    void wrongPenaltyStillGetsOneReminder() {
+        EnterpriseFiguresPolicy p = new EnterpriseFiguresPolicy();
+        String r = p.finalAnswerReminder("违约金 = 1,200,000 × 0.1% × 20 = 240,000 元", "违约金是多少？");
+        assertNotNull(r);
+        assertTrue(r.contains("24000"), r);
+    }
 }
