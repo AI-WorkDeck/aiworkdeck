@@ -40,6 +40,7 @@
     { "path": "scripts/{brand-recolor.py,build-vault-starter-templates.py,quickstart.sh,repo-metrics.mjs,spdx-scope.mjs,star-history.mjs}", "reason": "Tools of our project, not part of a build." },
     { "path": "official-plugins/pitch-materials/templates-src/**", "reason": "Makes the template files; the plugin holds the finished ones." },
     { "path": "**/vault-starter-templates/THIRD-PARTY-NOTICES.md", "reason": "Attribution." },
+    { "path": "{design/{android-icon,harmony-icon}/**,android/store/icon-512.png}", "reason": "Finished icons of the default brand, used for no other brand (mobile repo). check-output still looks for them in a build." },
     { "path": "ios/{Tests,UITests}/**", "reason": "Tests of the default brand (mobile repo)." }
   ],
   "values": [
