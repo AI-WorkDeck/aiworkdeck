@@ -6,6 +6,14 @@ description: Microsoft Office 与 WPS 插件领域。任务涉及 Word/Excel/PPT
 # Office 插件 领域地图
 
 
+## 品牌（dev-board#2616）
+
+产品名、公司、加载项 id、后端与官网地址、图标都来自品牌目录（`brand/README.md`，`AWD_BRAND_DIR` 选品牌）。页面代码从 `taskpane/lib/brand.js` 取
+（它读 `#brand`：构建时由 `brand/tools/vite-plugin-brand.mjs` 提供，纯 Node 测试与脚本走 `office-addin/brand.mjs`）；文案写 `[[brand]]`、`[[company]]`、
+`[[desktop.port]]`，`i18n.js` 载入字典时替换。`manifest.xml` 与 `wps/*.xml` 是模板，只能用 `build-manifest.mjs` / `build-wps.mjs` 的产物。
+`vite.config.js` 里品牌工具必须运行时载入：静态 import 会被 Vite 打进配置包，报 `Dynamic require of "node:fs"`。
+改动后除 `npm test` 外，用 `acme` 与 `onesite`（单站点、两种语言、没有源码地址）各构建一次，再跑 `brand/tools/check-output.mjs`。
+
 ## 2026-10-28 Excel 原生验证补充（dev-board#1576）
 
 Mac Excel 16.114.1 的隔离 QA 任务窗格已跑实际 `hostBridge.executeCommand` → Office.js。原生首轮暴露 pivot 回执读取未加载 `Worksheet.name`，第二轮暴露日期序列值直接作为 validation bound 导致 `InvalidArgument`；分别补 `sheet.load('name')` 后 sync、将日期/时间纯数值转为常量公式（保留日期字符串/已有公式，不做 epoch/locale 换算），两条专项回归通过。

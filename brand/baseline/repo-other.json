@@ -33,7 +33,6 @@
   "sdk/plugin-sdk/UI-GUIDELINES.md": 2,
   "sdk/plugin-sdk/awd-plugin-sdk.js": 3,
   "sdk/plugin-sdk/manifest.schema.json": 2,
-  "shared/cloud-epoch.mjs": 2,
   "tools/mcp-stdio-bridge/bridge.mjs": 8,
   "tools/mcp-stdio-bridge/package.json": 6
  }

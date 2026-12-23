@@ -12,12 +12,12 @@
  * 站点映射走白名单而不是「去掉 addin. 前缀」的通用规则：私有部署
  * （addin.yourfirm.com）推导出来的主域上并没有充值页，错链接比没链接更糟。
  */
+import { BRAND_SITES } from './brand.js'
 import { normalizeBaseUrl } from './settings.js'
 
-const OFFICIAL_SITES = {
-  'addin.aiworkdeck.com': 'https://aiworkdeck.com',
-  'addin.workdeck.ai': 'https://workdeck.ai'
-}
+// 品牌的插件云后端主机名 → 同一站点的官网（有不带 www 的别名就用别名）
+const OFFICIAL_SITES = Object.fromEntries(BRAND_SITES.map((site) =>
+  [new URL(site.hosts.cloudBackend).hostname, site.web.aliases?.[0] || site.web.origin]))
 
 /** 官网账户页（钱包+充值在这一页；/account 自动按 locale 跳转）。非官方后端回空串。 */
 export function rechargeUrl(serverUrl) {
