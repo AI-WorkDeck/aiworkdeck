@@ -200,11 +200,13 @@ subscribe(dropSuspect)
  */
 export function clearOverviewStore() {
   const projects = Object.keys(taskStore.byProject)
-  suspect.clear()
+  // 刚换过一次（先退出、再用另一个账号登录）：上一轮的可疑响应还可能在路上，留着
+  const recent = Date.now() < suspectUntil
+  if (!recent) suspect.clear()
   retaken.clear()
   suspectUntil = 0
   // 还没人用过任务缓存（在登录页登录）就没有在途的可疑响应，不多发请求
-  if (projects.length || taskStore.global.loadedAt || taskStore.global.summary) {
+  if (recent || projects.length || taskStore.global.loadedAt || taskStore.global.summary) {
     suspectUntil = Date.now() + IN_FLIGHT_MS
     for (const id of projects) suspect.add('project:' + id)
   }
@@ -248,9 +250,9 @@ export async function saveProfileField(projectId, fieldKey, value) {
   return row
 }
 
-/** 绕过缓存重读一次档案（撤销前确认没人改过），读到的顺手写进缓存；失败抛出。 */
-export async function rereadProfile(projectId) {
+/** 绕过缓存重读一次档案（撤销前确认没人改过），读到的顺手写进缓存（keep=false 只读不写）；失败抛出。 */
+export async function rereadProfile(projectId, { keep = true } = {}) {
   const fields = await LOADERS.profile(projectId)
-  putOverviewPart(projectId, 'profile', fields)
+  if (keep) putOverviewPart(projectId, 'profile', fields)
   return fields
 }

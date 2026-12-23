@@ -49,7 +49,7 @@ import { isLiveRun } from '@/components/project-home/overviewNext.js'
 import { templateProfileLine } from '@/utils/projectHomeFormat.js'
 import { taskStore, loadProjectTasks } from '@/utils/taskStore.js'
 import { onSessionChanged } from '@/utils/auth.js'
-import { loadOverview, loadOverviewPart, rereadProfile, overviewPart, saveProfileField } from '@/utils/projectOverviewStore.js'
+import { loadOverview, loadOverviewPart, rereadProfile, overviewPart, putOverviewPart, saveProfileField } from '@/utils/projectOverviewStore.js'
 
 export default {
   name: 'ProjectHomePane',
@@ -62,6 +62,8 @@ export default {
     isClient: { type: Boolean, default: false },
     /** 宿主已经知道当前用户在这份案卷里的身份；确认之前只取案件信息 */
     accessReady: { type: Boolean, default: true },
+    /** 宿主提供：重查我在这份案卷里的身份，有结论（或等够了）才返回 */
+    recheckAccess: { type: Function, default: null },
     /** C16：共享案卷的参与人总数（案件库名单：律师 + 客户）；null = 用本机统计 */
     sharedMemberCount: { type: Number, default: null },
   },
@@ -139,6 +141,7 @@ export default {
     },
   },
   created() {
+    this.loadHeld = false
     this.syncAccess()
   },
   mounted() {
@@ -163,9 +166,13 @@ export default {
       if (!this.accessReady) return
       const wasLawyer = this.isLawyer
       this.access = { canEdit: this.canEdit && !this.isClient, isClient: this.isClient }
-      if (this.isLawyer && !wasLawyer && this.$el) this.load()
+      if (this.$el && (this.loadHeld || (this.isLawyer && !wasLawyer))) this.load()
     },
     load(options) {
+      // 身份还没确认、缓存里又已经有档案：先不重取。新内容写进共用缓存，中间主列会照着旧身份画出来
+      const cached = overviewPart(this.projectId, 'profile')
+      this.loadHeld = !this.access && !!(cached && cached.data)
+      if (this.loadHeld) return
       // 版本记录、统计、文件树都是律师一方的，身份没确认不发，客户永远不发。宿主在本机就能确定是律师时
       // （overviewAudience.js）accessReady 一开始就为真，时间线仍与档案在挂载的同一拍发出，排在最前
       loadOverview(this.projectId, this.isLawyer ? ['profile', 'versions', 'stats', 'files'] : ['profile'], options)
@@ -180,10 +187,19 @@ export default {
       try {
         // 下一步是大家都会改的一整句话：写之前先重读，打开编辑之后别人改过就不盖掉，把新的和自己写的都摆出来
         if (payload.fieldKey === 'nextStep') {
-          const fields = await rereadProfile(pid)
+          const fields = await rereadProfile(pid, { keep: false })
           const latest = String((fields.find((f) => f && f.fieldKey === 'nextStep') || {}).fieldValue || '')
-          if (latest === payload.value) return
-          if (latest !== payload.opened) return restoreEdit({ opened: latest, conflict: latest })
+          if (latest === payload.value) return putOverviewPart(pid, 'profile', fields)
+          if (latest !== payload.opened) {
+            // 别人写的新内容只给律师看，而档案接口不拒绝客户：先确认我现在还是律师，再摆出来、写进共用缓存
+            if (this.recheckAccess) await this.recheckAccess()
+            await this.$nextTick()
+            if (pid !== this.projectId) return
+            if (!this.access || !this.accessReady) return restoreEdit({ opened: payload.opened }) // 没弄清：只还他自己写的
+            if (!this.access.canEdit) return this.$refs.profileHeader && this.$refs.profileHeader.leaveEdit()
+            putOverviewPart(pid, 'profile', fields)
+            return restoreEdit({ opened: latest, conflict: latest })
+          }
         }
         await saveProfileField(pid, payload.fieldKey, payload.value)
       } catch (e) {

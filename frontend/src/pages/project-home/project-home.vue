@@ -16,6 +16,7 @@
           :can-edit="canEdit"
           :is-client="isClient"
           :access-ready="accessReady"
+          :recheck-access="loadAccess"
           @open-conversation="onOpenConversation"
           @view-versions="goWorkbench"
         />
@@ -165,11 +166,10 @@ export default {
       const user = getCurrentUser()
       const role = (card && card.myRole) || ''
       this.projectName = (card && card.name) || ''
-      this.isClient = !!(user && user.role === 'CLIENT') || !role || role.startsWith('CLIENT')
-      this.canEdit = canEditProfile(role) && !this.isClient
+      const isClient = !!(user && user.role === 'CLIENT') || !role || role.startsWith('CLIENT')
       // 本机免登下没有会话缓存：负责人就是我时项目卡上有我的 id，其余情况问一次后端
       let userId = (user && user.id) || (role === 'OWNER' && card.userId) || null
-      if (userId == null && !this.isClient) {
+      if (userId == null && !isClient) {
         try {
           const me = await fetchCurrentUser()
           userId = (me && me.data && me.data.id) || null
@@ -179,8 +179,8 @@ export default {
         if (request !== this._accessRequest) return
       }
       clearTimeout(this._accessTimer)
-      this.userId = userId == null ? '' : userId // '' = 读过了也不知道我是谁
-      this.accessReady = true
+      // 一起赋值：等得太久时上面的定时器已经按客户放行，迟到的结论要整体盖过去
+      Object.assign(this, { isClient, canEdit: canEditProfile(role) && !isClient, userId: userId == null ? '' : userId, accessReady: true }) // userId '' = 读过了也不知道我是谁
     },
     /** 页面重新可见、或换了身份：先弄清我现在是谁，再取新的 */
     async recheck() {

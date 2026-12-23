@@ -197,6 +197,7 @@ export default {
       if (!this.canEdit) return
       const f = this.fields.find((x) => x.fieldKey === fieldKey)
       this.editingKey = fieldKey
+      this.conflict = null // 上一个字段的提示不带过来，否则这个字段失焦不会保存
       this.draft = this.opened = (f && f.fieldValue) || ''
       this.focusNextStep()
     },

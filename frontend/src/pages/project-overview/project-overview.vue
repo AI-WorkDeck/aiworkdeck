@@ -871,6 +871,7 @@
             :can-edit="overviewCanEdit"
             :is-client="overviewIsClient"
             :access-ready="overviewAccessReady && !overviewProvisional"
+            :recheck-access="recheckOverviewAccess"
             @open-conversation="openConversationInPanel"
             @view-versions="toggleLeftPane('version')"
           />

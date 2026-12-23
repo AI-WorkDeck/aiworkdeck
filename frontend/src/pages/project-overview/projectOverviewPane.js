@@ -199,7 +199,10 @@ export const projectOverviewPaneMethods = {
   armIdentityDeadline() {
     if (!this.hasNamedProject || this._collabDisposed) return
     clearTimeout(this._overviewLateTimer)
-    this._overviewLateTimer = setTimeout(() => { if (!this.overviewConfirmed) this.overviewIdentityLate = true }, SLOW_MS)
+    this._overviewLateTimer = setTimeout(() => {
+      if (!this.overviewConfirmed) this.overviewIdentityLate = true
+      this.releaseIdentityWaiters()
+    }, SLOW_MS)
   },
   /** 成员名单这次有了结论（读到、或读失败） */
   onMembersConcluded() {
@@ -208,7 +211,21 @@ export const projectOverviewPaneMethods = {
       clearTimeout(this._overviewLateTimer)
       this.overviewIdentityLate = false
     }
+    this.releaseIdentityWaiters()
+  },
+  /** 有结论了，或等够了：在等身份的都放行 */
+  releaseIdentityWaiters() {
+    for (const done of (this._identityWaiters || []).splice(0)) done()
     this.flushOverviewRefresh()
+  },
+  /** 左栏要显示别人刚写的内容之前，再确认一次我还是不是律师 */
+  recheckOverviewAccess() {
+    if (this.overviewCertainLawyer) return Promise.resolve()
+    return new Promise((done) => {
+      this._identityWaiters = [...(this._identityWaiters || []), done]
+      this.armIdentityDeadline()
+      this.loadProjectMembers()
+    })
   },
   /** 回到前台时当前用户仍没读到就再读一次（窗口聚焦与可见性变化会先后各来一次，在途的不重发） */
   async retryCurrentUser() {
@@ -247,9 +264,12 @@ export const projectOverviewPaneMethods = {
     this._overviewRefreshDue = true
     if (this.overviewCertainLawyer) this.flushOverviewRefresh()
   },
-  async flushOverviewRefresh() {
+  flushOverviewRefresh() {
     if (!this._overviewRefreshDue) return
     this._overviewRefreshDue = false
+    return this.refreshOverviewPanes()
+  },
+  async refreshOverviewPanes() {
     await this.$nextTick() // 新的身份先传进面板
     for (const name of ['projectNext', 'projectHome']) {
       const pane = this.$refs[name]
@@ -265,7 +285,9 @@ export const projectOverviewPaneMethods = {
     this.closeTaskDialog()
     // 本页签自己退出登录：页面马上离开。再发请求只会多收一次「登录已过期」
     if (!getSessionId() && !isDesktopHost() && !(event && event.otherTab)) return
-    this._overviewRefreshDue = true
+    this._overviewRefreshDue = !this.overviewCertainLawyer
+    // 两块面板刚把身份清空了；结论若和之前一样，属性不变就传不进去，直接叫它们重新认一次
+    if (this.overviewAccessReady) this.refreshOverviewPanes()
     await this.loadRealUserInfo()
     this.flushOverviewRefresh()
     loadProjectTasks(this.projectId).catch((e) => console.warn('[project-overview] 读取事项失败', e))

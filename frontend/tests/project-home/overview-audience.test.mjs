@@ -248,13 +248,13 @@ test('桌面端连着要登录的多用户后端（只有开发态）：localMod
 
 // ---- 直链薄壳页 ----
 /** 直链页的真脚本：组件换成记录 refresh 的假面板 */
-function homePage({ getMyProjects, user = '', desktop = false, session = '' }) {
+function homePage({ getMyProjects, me = async () => ({ data: { id: 5 } }), user = '', desktop = false, session = '' }) {
   const source = readFileSync(new URL('../../src/pages/project-home/project-home.vue', import.meta.url), 'utf8')
   const script = source.match(/<script>([\s\S]*?)<\/script>/)[1].replace(/^import.*$/gm, '').replace('export default', 'return')
   let onSession
   const names = ['ProjectHomePane', 'ProjectNextPane', 'TaskDialog', 'TabsPlusMenu', 'errorText', 'loadOverviewPart', 'overviewPart', 'importDroppedFiles', 'chooseAndImportFiles', 'createFile', 'recordProjectVisit']
   const options = new Function(...names, 'getMyProjects', 'getCurrentUser', 'fetchCurrentUser', 'canEditProfile', 'SLOW_MS', 'getSessionId', 'isDesktopHost', 'onSessionChanged', 'uni', 'console', script)(
-    ...names.map(() => () => {}), getMyProjects, () => user, async () => ({ data: { id: 5 } }), (role) => role === 'OWNER' || role === 'PARTICIPANT', 15000, () => session, () => desktop, (fn) => { onSession = fn; return () => { onSession = null } }, globalThis.uni, { warn() {} })
+    ...names.map(() => () => {}), getMyProjects, () => user, me, (role) => role === 'OWNER' || role === 'PARTICIPANT', 15000, () => session, () => desktop, (fn) => { onSession = fn; return () => { onSession = null } }, globalThis.uni, { warn() {} })
   const refreshed = []
   const pane = (name) => ({ template: '<i></i>', methods: { refresh() { refreshed.push(name) } } })
   const el = document.createElement('div'); document.body.append(el)
@@ -592,4 +592,70 @@ test('同一页面换了账号（含另一个页签换的）：不拿内存里�
   w.vm.unregisterOverviewTree()
   w.app.changeSession({ otherTab: true }); await settle()
   assert.equal(reads, 2)
+})
+
+test('直链页：角色已读到、「当前用户」却等过了 15 秒——先按客户放行，迟到的结论整体盖过去，律师不会被固定成客户', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] })
+  let reply
+  const w = homePage({ getMyProjects: async () => [{ id: 3, myRole: 'PARTICIPANT' }], me: () => new Promise((r) => { reply = r }), desktop: true })
+  w.vm.loadAccess(); await settle()
+  ctx.mock.timers.tick(15000); await settle()
+  assert.deepEqual(w.who(), [true, false, true])
+  reply({ data: { id: 5 } }); await settle()
+  assert.deepEqual([...w.who(), w.vm.userId], [false, true, true, 5])
+  ctx.mock.timers.reset()
+})
+
+test('另一个页签重新登录同一账号：项目主人的主列立刻重画，不等「当前用户」；非主人的最多等 15 秒', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] })
+  const user = { id: 1, role: 'USER' }
+  for (const owner of [true, false]) {
+    const storage = { checkba_user: user, checkba_session_id: 's1' }
+    const w = await workbench({ currentUser: user, project: { id: 3, userId: owner ? 1 : 2 }, projectInfoLoaded: true, permissionUserLoaded: true, permissionUserSettled: true, canWriteProject: true, localProjectMembers: [{ userId: 1, role: 'PARTICIPANT' }], localProjectMembersLoaded: true }, { storage })
+    w.vm.registerOverviewTree()
+    w.vm.$.ctx.loadRealUserInfo = () => { w.vm.armIdentityDeadline(); return new Promise(() => {}) }
+    w.vm.canWriteProject = false
+    storage.checkba_session_id = 's2'
+    w.app.changeSession({ otherTab: true })
+    await settle()
+    if (owner) assert.equal(w.el.querySelector('.next-hero-title').textContent.trim(), '核对签收单')
+    ctx.mock.timers.tick(15000); await settle()
+    assert.notEqual(w.text(), '')
+    w.vm.unregisterOverviewTree()
+    unmount()
+  }
+  // 期限到了，还在等的刷新一并放行
+  const late = await workbench({ currentUser: user, project: { id: 3, userId: 1 }, projectInfoLoaded: true }, { storage: { checkba_user: user } })
+  const sent = late.app.calls.length
+  late.vm._overviewRefreshDue = true
+  late.vm.armIdentityDeadline()
+  ctx.mock.timers.tick(15000); await settle()
+  assert.ok(late.app.calls.length > sent)
+  ctx.mock.timers.reset()
+})
+
+test('保存前的身份重查：本机与项目主人不发请求；其余等名单有结论，名单挂住最多等 15 秒', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] })
+  const user = { id: 7, role: 'USER' }
+  let reads = 0
+  const run = async (data, reply, env = {}) => {
+    const w = await workbench({ currentUser: user, projectInfoLoaded: true, permissionUserLoaded: true, ...data }, { storage: { checkba_user: user }, ...env })
+    w.vm.$.ctx.loadProjectMembers = () => memberLoader(() => { reads++; return reply() }).call(w.vm)
+    let done = false
+    w.vm.recheckOverviewAccess().then(() => { done = true })
+    await settle()
+    return { w, done: () => done }
+  }
+  assert.ok((await run({ project: { id: 3, userId: 7 } })).done()); unmount()
+  assert.equal(reads, 0)
+  assert.ok((await run({}, async () => ({ data: [{ userId: 7, role: 'CLIENT' }] }))).done()); unmount()
+  assert.ok((await run({}, async () => { throw Object.assign(new Error('no'), { code: 1 }) })).done()); unmount()
+  const hung = await run({}, () => new Promise(() => {}))
+  assert.equal(hung.done(), false)
+  ctx.mock.timers.tick(15000); await settle()
+  assert.ok(hung.done())
+  assert.equal(reads, 3)
+  ctx.mock.timers.reset()
+  assert.match(PAGE, /<ProjectHomePane[\s\S]{0,500}:recheck-access="recheckOverviewAccess"/)
+  assert.match(readFileSync(new URL('../../src/pages/project-home/project-home.vue', import.meta.url), 'utf8'), /:recheck-access="loadAccess"/)
 })

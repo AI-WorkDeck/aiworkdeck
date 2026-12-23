@@ -1482,7 +1482,9 @@ async function editing(over = {}) {
   world.api.getProjectProfile = async () => { const r = await get(); r.data.fields.find((f) => f.fieldKey === 'openedAt').source = 'default'; return r }
   const saves = [], save = world.api.saveProjectProfileField
   world.api.saveProjectProfileField = async (...a) => { saves.push(a.slice(1)); if (over.fail && saves.length === 1) throw new Error('net'); return save(...a) }
-  const home = await feed({ app: loadApp({ api: world.api }) })
+  const app = loadApp({ api: world.api })
+  const home = await feed({ app })
+  if (over.recheck) { home.state.recheckAccess = () => over.recheck(home); await settle() }
   home.$('.profile-edit-btn').click(); await settle()
   const field = (key) => home.$(`[data-field="${key}"]`)
   const input = () => home.$('.profile-field-input')
@@ -1497,7 +1499,7 @@ async function editing(over = {}) {
     input().dispatchEvent(new window.Event('confirm', { bubbles: true }))
     await settle()
   }
-  return { world, home, saves, field, input, type, enter }
+  return { world, home, app, saves, field, input, type, enter }
 }
 
 test('用回车打开字段：同一次按键的 keyup / confirm 不会把它关上；再按回车才保存，焦点回到这个字段', async () => {
@@ -1731,4 +1733,84 @@ test('换身份后叫自己留着一份任务的面板（日程标签、日历�
   assert.deepEqual(await run({ otherTab: true }, ''), ['external'])
   assert.deepEqual(await run({ otherTab: false }, 's2'), ['external'])
   assert.deepEqual(await run({ otherTab: false }, ''), [])
+})
+
+test('保存撞上别人的新内容：先重查身份。已经是客户就直接收起，界面与共用缓存里都没有那句；没弄清只还他自己写的；仍是律师才摆出来', async () => {
+  const cases = {
+    client: (home) => { home.state.isClient = true; home.state.canEdit = false },
+    unknown: (home) => { home.state.accessReady = false },
+    lawyer: () => {},
+  }
+  for (const [name, flip] of Object.entries(cases)) {
+    let release
+    const e = await editing({ recheck: (home) => new Promise((r) => { release = () => { flip(home); r() } }) })
+    await e.enter('nextStep')
+    e.type('我写的'); e.world.db.fields.nextStep = '新的内部安排'
+    const cache = () => JSON.stringify(e.app.load('utils/projectOverviewStore.js').overviewPart(3, 'profile').data)
+    await pressKey('Enter')
+    assert.doesNotMatch(e.home.el.innerHTML + cache(), /新的内部安排/, name + '：重查有结论之前')
+    release(); await settle()
+    assert.deepEqual(e.saves, [])
+    if (name === 'lawyer') {
+      assert.equal(e.home.$('.profile-conflict-text').textContent, '新的内部安排')
+    } else {
+      assert.doesNotMatch(e.home.el.innerHTML + cache(), /新的内部安排/, name)
+      assert.equal(e.home.$('.profile-conflict'), null)
+    }
+    if (name === 'client') assert.equal(e.home.$('.profile-done-btn'), null)
+    else assert.equal(e.input().value, '我写的')
+    e.home.unmount()
+  }
+})
+
+test('冲突提示还在时去改别的字段：提示不跟过去，那个字段失焦照常保存', async () => {
+  const e = await editing()
+  await e.enter('nextStep')
+  e.type('我写的'); e.world.db.fields.nextStep = '同事刚写的'
+  await pressKey('Enter')
+  assert.ok(e.home.$('.profile-conflict'))
+  await e.enter('client')
+  assert.equal(e.home.$('.profile-conflict'), null)
+  e.type('新客户')
+  e.input().dispatchEvent(new window.Event('blur')); await settle()
+  assert.deepEqual(e.saves, [['client', '新客户']])
+  e.home.unmount()
+})
+
+test('身份重查期间才点开左栏：缓存里有档案就不重取，中间主列不会画出新的下一步；确认之后（律师或客户）再取', async () => {
+  for (const client of [false, true]) {
+    const world = backend({ nextStep: '旧的', profile: { client: '甲' } })
+    const pane = await open(world)
+    world.db.fields.nextStep = '新的内部安排'
+    const reads = () => pane.app.names().filter((n) => n === 'getProjectProfile').length
+    const before = reads()
+    pane.app.load('utils/projectOverviewStore.js').expireOverviewPart(3, 'profile')
+    const home = mount(pane.app.load('components/project-home/ProjectHomePane.vue').default, { projectId: 3, accessReady: false, canEdit: true })
+    await settle()
+    home.vm().refresh(); await settle()
+    assert.equal(reads(), before)
+    assert.match(home.text(), /甲/, '缓存里的案件信息照样显示')
+    assert.equal(heroOf(pane), '旧的')
+    Object.assign(home.state, { accessReady: true, isClient: client, canEdit: !client })
+    await settle()
+    assert.equal(reads(), before + 1)
+    home.unmount(); pane.unmount()
+  }
+})
+
+test('先退出、再用另一个账号登录：第一个人的在途任务落地仍不采信', async () => {
+  const waits = []
+  const app = loadApp({ api: { getProjectTasks: () => new Promise((r) => waits.push((title) => r({ data: { tasks: [{ id: 1, projectId: 3, title, status: 'OPEN' }] } }))) } })
+  app.load('utils/projectOverviewStore.js')
+  const store = app.load('utils/taskStore.js')
+  const seen = []
+  store.subscribe(() => seen.push(JSON.stringify(store.taskStore)))
+  store.loadProjectTasks(3)
+  app.changeSession(); app.changeSession()
+  waits.shift()('上一个人的')
+  await settle(); await tick5(); await settle()
+  assert.equal(waits.length, 1)
+  waits.shift()('新账号的'); await settle()
+  assert.ok(seen.every((t) => !t.includes('上一个人的')))
+  assert.equal(store.taskStore.byProject[3].list[0].title, '新账号的')
 })
