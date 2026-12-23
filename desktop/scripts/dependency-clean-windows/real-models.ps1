@@ -75,7 +75,10 @@ try {
     catch { if ("$_" -match 'exit-code-seven exited 7;') { $rejected = $true } else { throw } }
     if (-not $rejected) { throw 'Native exit-code failure was not detected' }
     # The keys of the brand this package was built for (trust.packKeys, else trust.registryKeys)
-    $keyPem = (& $Node -p "const b=require(process.argv[1]+'/brand/tools/lib/brand.cjs'); b.publicKeys(b.loadBrand(),'pack').join('\n')" $Repo) -join "`n"
+    $brandDir = if ($env:AWD_BRAND_DIR) { $env:AWD_BRAND_DIR } else { Join-Path $Repo 'brand/aiworkdeck' }
+    $trust = (Get-Content (Join-Path $brandDir 'brand.json') -Raw -Encoding UTF8 | ConvertFrom-Json).trust
+    $keyFiles = if ($trust.PSObject.Properties['packKeys']) { $trust.packKeys } else { $trust.registryKeys }
+    $keyPem = @($keyFiles | ForEach-Object { (Get-Content (Join-Path $brandDir $_) -Raw).Trim() }) -join "`n"
     if (-not $keyPem) { throw 'Missing published pack verification key' }
     $keyPem | Set-Content (Join-Path $Output 'public.pem') -Encoding ascii
     $version = (Get-Content (Join-Path $Repo 'desktop\package.json') -Raw | ConvertFrom-Json).version
