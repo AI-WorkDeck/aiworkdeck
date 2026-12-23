@@ -125,7 +125,7 @@ test('locatorQuote：有 quote 才给，截断加省略号；没有就留空不�
 
 // EvidencePanel.vue 的 <script> 里 import 的东西当形参喂进去（@/ 别名进不来）。
 const DEPS = {
-  EvidenceTagPicker: {}, evidenceTagLabel,
+  EvidenceTagPicker: {}, VideoGuideLink: {}, evidenceTagLabel,
   listEvidenceLinks: async () => [], keepEvidenceAnchor: async () => ({}), rebindEvidenceLink: async () => ({}),
   deleteEvidenceLink: async () => ({}), updateEvidenceTarget: async () => ({}), removeEvidenceTarget: async () => ({}),
   getProjectFiles: async () => [],

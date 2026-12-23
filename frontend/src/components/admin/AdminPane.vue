@@ -292,6 +292,7 @@
               <text class="account-intro">
                 {{ account.connected ? $t('account.accountEntry.mobileSyncOn') : $t('account.accountEntry.mobileSyncNeedsLogin') }}
               </text>
+              <VideoGuideLink guide="phoneSync" />
               <view v-if="!account.connected" class="account-connect-actions is-start">
                 <button class="comp-btn account-login-btn" @tap="onLoginForMobile">{{ $t('account.accountEntry.loginButton') }}</button>
               </view>
@@ -1132,6 +1133,7 @@ import RechargeDialog from '@/components/RechargeDialog.vue'
 import { isBqtBillingLine, bqtMemberView } from '@/utils/bqtBilling.js'
 import AwdSelect from '@/components/AwdSelect.vue'
 import AwdSwitch from '@/components/AwdSwitch.vue'
+import VideoGuideLink from '@/components/VideoGuideLink.vue'
 import PersonalWorkLogPanel from '@/components/userprofile/PersonalWorkLogPanel.vue'
 import PersonalCaseIntakePanel from '@/components/userprofile/PersonalCaseIntakePanel.vue'
 import PersonalFavoritesPanel from '@/components/userprofile/PersonalFavoritesPanel.vue'
@@ -1212,6 +1214,7 @@ export function resolveAdminNavKey(key) {
 export default {
   name: 'AdminPane',
   components: {
+    VideoGuideLink,
     AvatarInitial,
     DocGeneratorSetting,
     VaultLocationSetting,
