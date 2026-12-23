@@ -1281,6 +1281,7 @@ public class PptxServiceClient {
         /** 文本 / 图片请求要带的 OpenRouter provider 对象（JSON 文本，零留存等）；null = 不带（#2274） */
         private String textProviderRouting;
         private String imageProviderRouting;
+        private boolean imageOpenRouter;
 
         public ModelConfig() {}
 
@@ -1304,6 +1305,8 @@ public class PptxServiceClient {
         public void setImageModel(String imageModel) { this.imageModel = imageModel; }
         public String getTextProviderRouting() { return textProviderRouting; }
         public void setTextProviderRouting(String textProviderRouting) { this.textProviderRouting = textProviderRouting; }
+        /** The image endpoint is OpenRouter or our relay in front of it: its image options and replies have their own form. */
+        public void setImageOpenRouter(boolean imageOpenRouter) { this.imageOpenRouter = imageOpenRouter; }
         public String getImageProviderRouting() { return imageProviderRouting; }
         public void setImageProviderRouting(String imageProviderRouting) { this.imageProviderRouting = imageProviderRouting; }
 
@@ -1340,6 +1343,7 @@ public class PptxServiceClient {
             // 默认使用 Nano Banana Pro 进行图片生成
             json.set("image_model", imageModel != null ? imageModel : IMAGE_MODEL);
             if (textProviderRouting != null) json.set("text_provider_routing", JSONUtil.parseObj(textProviderRouting));
+            if (imageOpenRouter) json.set("image_openrouter", true);
             if (imageProviderRouting != null) json.set("image_provider_routing", JSONUtil.parseObj(imageProviderRouting));
             return json;
         }

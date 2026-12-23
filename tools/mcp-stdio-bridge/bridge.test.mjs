@@ -5,11 +5,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import { spawn } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
-import { mkdtempSync, symlinkSync } from 'node:fs'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { endpointFrom, clientNameOf, forward, DEFAULT_URL } from './bridge.mjs'
+import { appOf, endpointFrom, clientNameOf, forward, DEFAULT_URL } from './bridge.mjs'
 
 const BRIDGE = fileURLToPath(new URL('./bridge.mjs', import.meta.url))
 
@@ -19,6 +19,14 @@ test('endpoint: loopback http only, so the token never leaves the machine', () =
   assert.throws(() => endpointFrom({ AWD_MCP_URL: 'http://example.com/mcp' }))
   assert.throws(() => endpointFrom({ AWD_MCP_URL: 'https://127.0.0.1/mcp' }))
   assert.throws(() => endpointFrom({ AWD_MCP_URL: 'http://127.0.0.1.evil.example/mcp' }))
+})
+
+test('app name and port: the brand.json of the desktop app, else the values of the npm package', () => {
+  assert.deepEqual(appOf(new URL('./', import.meta.url)), { name: 'AI WorkDeck', port: 5269 })
+  const resources = mkdtempSync(join(tmpdir(), 'bridge-brand-'))
+  mkdirSync(join(resources, 'mcp-stdio-bridge'))
+  writeFileSync(join(resources, 'brand.json'), JSON.stringify({ name: { full: 'Acme Desk' }, ids: { ports: [6100] } }))
+  assert.deepEqual(appOf(pathToFileURL(join(resources, 'mcp-stdio-bridge') + '/')), { name: 'Acme Desk', port: 6100 })
 })
 
 test('client name comes from initialize clientInfo and is sanitized', () => {
