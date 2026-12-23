@@ -251,9 +251,9 @@ public class FileController {
             cleanupAudioPreview(workDir);
             // JavaCV tryLoad 把 Loader 的 LinkageError 包在 IOException 内；不能按外层类型误报磁盘。
             if (hasNativeLinkageFailure(e)) {
-                return previewError(503, com.checkba.service.LangText.of(
-                        "内置音频组件未能加载。请重新安装 AI WorkDeck 后重试；也可先将录音导出为 M4A。",
-                        "The built-in audio component could not load. Reinstall AI WorkDeck and try again, or export the recording as M4A."));
+                return previewError(503, com.checkba.service.LangText.branded(
+                        "内置音频组件未能加载。请重新安装 [[brand]] 后重试；也可先将录音导出为 M4A。",
+                        "The built-in audio component could not load. Reinstall [[brand]] and try again, or export the recording as M4A."));
             }
             boolean codecFailure = e instanceof org.bytedeco.javacv.FrameGrabber.Exception
                     || e instanceof org.bytedeco.javacv.FrameRecorder.Exception;

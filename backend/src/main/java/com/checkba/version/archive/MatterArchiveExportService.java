@@ -1078,8 +1078,8 @@ public class MatterArchiveExportService {
             boolean historyTruncated,
             boolean activityTruncated) {
         StringBuilder sb = new StringBuilder(1024);
-        sb.append("AI WorkDeck Tamper-Evident Matter Archive\n");
-        sb.append("AI WorkDeck 防篡改案卷归档\n");
+        sb.append(LangText.en("[[brand]] Tamper-Evident Matter Archive\n"));
+        sb.append(LangText.zh("[[brand]] 防篡改案卷归档\n"));
         sb.append("=========================================\n\n");
         sb.append("Matter / 案卷: ").append(project.getName()).append(" (ID: ").append(project.getId()).append(")\n");
         sb.append("Exported (UTC) / 导出时间: ").append(formatInstant(exportedAt)).append("\n");
@@ -1112,8 +1112,8 @@ public class MatterArchiveExportService {
         sb.append("   使用独立命令行工具核验（仅需 Node.js >= 18，零第三方依赖）：\n\n");
         sb.append("   node scripts/verify-matter-export.mjs <archive.zip>\n");
         sb.append("   node scripts/verify-matter-export.mjs <archive.zip> --pubkey <firm-public-key.pem>\n\n");
-        sb.append("2. Verify inside AI WorkDeck\n");
-        sb.append("   在 AI WorkDeck 内核验：\n\n");
+        sb.append(LangText.en("2. Verify inside [[brand]]\n"));
+        sb.append(LangText.zh("   在 [[brand]] 内核验：\n\n"));
         sb.append("   Open the matter menu -> Verify archive... and select this .zip file.\n");
         sb.append("   打开项目菜单 -> 核验案卷归档…，选择本 .zip 文件即可自动比对全部哈希与签名。\n\n");
         sb.append("3. Manual spot-check with standard OS tools\n");

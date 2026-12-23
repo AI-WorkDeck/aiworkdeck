@@ -74,7 +74,7 @@ public class ProjectFileTextExtractor {
      * 这条路就不能默默扣钱——宁可说清楚，让用户自己决定要不要去工作台做识别。
      */
     static final String NEEDS_OCR = "这份文件没有可直接提取的文字（扫描件或图片）。"
-            + "参考读取不做文字识别，请让用户在 AI WorkDeck 工作台里对它做一次文字识别后再引用。";
+            + LangText.zh("参考读取不做文字识别，请让用户在 [[brand]] 工作台里对它做一次文字识别后再引用。");
 
     /** 不在项目文件表里的字节（案件库、git）：这几种按 UTF-8 直接解码，不交给 Tika 猜字符集。 */
     private static final Set<String> PLAIN_TEXT_EXTENSIONS = Set.of("txt", "md", "csv", "json");

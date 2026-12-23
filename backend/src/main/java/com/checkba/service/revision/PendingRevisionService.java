@@ -115,8 +115,8 @@ public class PendingRevisionService {
         validate(edits);
         checkFinds(file, edits);
         if (repository.countByFileId(fileId) >= MAX_PENDING_PER_FILE) {
-            throw new RevisionException(LangText.of("该文件待审提案已达上限，请先在 AI WorkDeck 中处理",
-                    "Too many pending proposals for this file; review them in AI WorkDeck first"));
+            throw new RevisionException(LangText.branded("该文件待审提案已达上限，请先在 [[brand]] 中处理",
+                    "Too many pending proposals for this file; review them in [[brand]] first"));
         }
         PendingRevision r = new PendingRevision();
         r.setFileId(fileId);

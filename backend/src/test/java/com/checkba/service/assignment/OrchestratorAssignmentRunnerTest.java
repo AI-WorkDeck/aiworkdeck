@@ -38,7 +38,8 @@ class OrchestratorAssignmentRunnerTest {
 
     private static Map<String, Map<String, String>> notices() throws Exception {
         try (InputStream in = OrchestratorAssignmentRunnerTest.class.getResourceAsStream("/i18n/ai-failure-notices.json")) {
-            return new ObjectMapper().readValue(in, new TypeReference<>() { });
+            return com.checkba.brand.BrandConfig.get().resolveAll(
+                    new ObjectMapper().readValue(in, new TypeReference<Map<String, Map<String, String>>>() { }));
         }
     }
 

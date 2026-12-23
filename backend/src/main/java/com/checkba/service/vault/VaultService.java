@@ -43,7 +43,7 @@ import java.util.function.BiConsumer;
  * 团队 vault（A1）：本机磁盘上一个普通的 Markdown 文件夹，可被 Obsidian 同时打开。
  *
  * <ul>
- *   <li>位置：每个团队一个（无团队为个人 vault），默认 {@code <user.home>/AI WorkDeck Vault/<团队名>}；
+ *   <li>位置：每个团队一个（无团队为个人 vault），默认 {@code <user.home>/<产品名> Vault/<团队名>}；
  *       桌面端用 AWD_HOME 隔离时后端 JVM 的 user.home 已指向隔离目录。用户可改到任意已有文件夹（原样接管）。</li>
  *   <li>所有路径经 {@link VaultPaths} 校验；{@code .obsidian/}、{@code .trash/} 等隐藏目录不列出、不读写。</li>
  *   <li>写入带期望版本（文件 mtime 毫秒），不一致即冲突，不覆盖 Obsidian 刚保存的内容。</li>

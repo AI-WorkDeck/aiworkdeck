@@ -95,8 +95,8 @@ public class SkillMarkdownPackageService {
     );
 
     /**
-     * Explicit allowlist of first-party skills bundled by AI WorkDeck itself.
-     * Export defaults (AI WorkDeck / AGPL-3.0-or-later) are granted ONLY to skills
+     * Explicit allowlist of first-party skills bundled by the product itself.
+     * Export defaults (the product / AGPL-3.0-or-later) are granted ONLY to skills
      * with positive first-party provenance — never to legacy or unknown third-party skills.
      */
     private static final Set<String> FIRST_PARTY_BUILTIN_SKILL_IDS = Set.of(
@@ -635,7 +635,7 @@ public class SkillMarkdownPackageService {
 
     /**
      * Parse standalone {@code table-columns.yaml} or {@code SKILL.md} (with optional companion {@code table-columns.yaml})
-     * into AI WorkDeck Tabular Review column specifications — zero AI calls, deterministic, instant.
+     * into the product Tabular Review column specifications — zero AI calls, deterministic, instant.
      */
     public Map<String, Object> parseTabularPlaybook(String content, String fileName, List<CompanionFile> companions) {
         if (content == null || content.isBlank()) {
@@ -808,7 +808,7 @@ public class SkillMarkdownPackageService {
     // ==================== Export ====================
 
     /**
-     * Export any registered AI WorkDeck skill into a portable, open-standard {@code SKILL.md} document.
+     * Export any registered the product skill into a portable, open-standard {@code SKILL.md} document.
      */
     public ExportResult exportSkillMarkdown(String skillId, String preferredLang) {
         if (skillId == null || skillId.isBlank()) {
@@ -869,7 +869,7 @@ public class SkillMarkdownPackageService {
         if (notBlank(resolvedLicense)) {
             frontmatter.put("license", resolvedLicense);
         }
-        frontmatter.put("compatibility", "AI WorkDeck & Agent Skills SKILL.md v1");
+        frontmatter.put("compatibility", com.checkba.brand.BrandConfig.get().name() + " & Agent Skills SKILL.md v1");
         if (!exportedColumns.isEmpty()) {
             frontmatter.put("kind", "tabular");
         }
@@ -878,7 +878,7 @@ public class SkillMarkdownPackageService {
         metadata.put("version", firstNonBlank(skill.getVersion(), "1.0.0"));
         String resolvedAuthor = notBlank(skill.getAuthor())
                 ? skill.getAuthor().trim()
-                : (isFirstPartyBuiltin ? "AI WorkDeck" : null);
+                : (isFirstPartyBuiltin ? com.checkba.brand.BrandConfig.get().name() : null);
         if (notBlank(resolvedAuthor)) {
             metadata.put("author", resolvedAuthor);
         }
@@ -905,7 +905,7 @@ public class SkillMarkdownPackageService {
         }
         String resolvedProvenance = notBlank(skill.getProvenance())
                 ? skill.getProvenance().trim()
-                : (isFirstPartyBuiltin ? "Exported from AI WorkDeck" : null);
+                : (isFirstPartyBuiltin ? "Exported from " + com.checkba.brand.BrandConfig.get().name() : null);
         if (notBlank(resolvedProvenance)) {
             metadata.put("provenance", resolvedProvenance);
         }
@@ -953,7 +953,7 @@ public class SkillMarkdownPackageService {
 
     // ==================== Tabular Columns Parsing ====================
 
-    /** Parse {@code mike-skills} {@code table-columns.yaml} into AI WorkDeck Tabular Review columns. */
+    /** Parse {@code mike-skills} {@code table-columns.yaml} into the product Tabular Review columns. */
     public List<TabularColumnSpec> parseTableColumnsYaml(String yamlText) {
         if (yamlText == null || yamlText.isBlank()) {
             return List.of();
@@ -1395,8 +1395,8 @@ public class SkillMarkdownPackageService {
     }
 
     private static String dumpYaml(Map<String, Object> map) {
-        String header = "# " + LangText.of("由 AI WorkDeck 从开放标准 SKILL.md 导入（纯文本指令，无脚本执行）",
-                "Imported by AI WorkDeck from open-standard SKILL.md (declarative instructions only)") + "\n";
+        String header = "# " + LangText.branded("由 [[brand]] 从开放标准 SKILL.md 导入（纯文本指令，无脚本执行）",
+                "Imported by [[brand]] from open-standard SKILL.md (declarative instructions only)") + "\n";
         return header + dumpPlainYaml(map);
     }
 
@@ -1495,7 +1495,7 @@ public class SkillMarkdownPackageService {
             } else if (p.startsWith("en") || p.contains("english") || p.contains("英文")) {
                 addUnique(out, "en-US");
             } else {
-                // Other languages (e.g. Finnish, German, French) run under AI WorkDeck's non-Chinese en-US lane.
+                // Other languages (e.g. Finnish, German, French) run under the product's non-Chinese en-US lane.
                 addUnique(out, "en-US");
             }
         }

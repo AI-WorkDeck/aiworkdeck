@@ -290,7 +290,7 @@ public class PdfEditService {
                 hl.setQuadPoints(toQuadPoints(m));
                 hl.setRectangle(union(m));
                 hl.setColor(new PDColor(rgb, PDDeviceRGB.INSTANCE));
-                hl.setTitlePopup("AI WorkDeck");
+                hl.setTitlePopup(com.checkba.brand.BrandConfig.get().text("ids.documentAiAuthor"));
                 if (note != null && !note.isBlank()) {
                     hl.setContents(note);
                 }
@@ -322,7 +322,7 @@ public class PdfEditService {
             note.setName(PDAnnotationText.NAME_COMMENT);
             note.setRectangle(new PDRectangle(last[0] + last[2] + 2, last[1], 18, 18));
             note.setContents(comment);
-            note.setTitlePopup("AI WorkDeck");
+            note.setTitlePopup(com.checkba.brand.BrandConfig.get().text("ids.documentAiAuthor"));
             note.setColor(new PDColor(new float[]{1f, 0.8f, 0f}, PDDeviceRGB.INSTANCE));
             doc.getPage(m.pageIndex).getAnnotations().add(note);
             doc.save(pdfPath.toFile());
@@ -420,7 +420,7 @@ public class PdfEditService {
         boolean needsCjk = replace.chars().anyMatch(c -> c > 127);
         File fontFile = needsCjk ? resolveCjkFontFile() : null;
         if (needsCjk && fontFile == null) {
-            throw new PdfEditException("缺少可用于这段文字的中文字体，未修改 PDF。请修复或重新安装 AI WorkDeck 以恢复内置字体；自定义字体可配置 external.pdf-edit.cjk-font-path（TrueType TTF/TTC）。");
+            throw new PdfEditException(com.checkba.service.LangText.zh("缺少可用于这段文字的中文字体，未修改 PDF。请修复或重新安装 [[brand]] 以恢复内置字体；自定义字体可配置 external.pdf-edit.cjk-font-path（TrueType TTF/TTC）。"));
         }
 
         TrueTypeCollection ttc = null;
@@ -761,7 +761,7 @@ public class PdfEditService {
                 File fontFile = resolveCjkFontFile();
                 if (fontFile == null) {
                     throw new PdfEditException("页码模板含中文但未找到可用的 CJK 字体。"
-                            + "请改用纯英数模板（如 \"{n} / {total}\"），或修复 AI WorkDeck 恢复内置字体。");
+                            + com.checkba.service.LangText.zh("请改用纯英数模板（如 \"{n} / {total}\"），或修复 [[brand]] 恢复内置字体。"));
                 }
                 TrueTypeCollection[] holder = new TrueTypeCollection[1];
                 font = loadEmbeddedCjkFont(doc, fontFile, holder);

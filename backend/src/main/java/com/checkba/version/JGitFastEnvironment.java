@@ -29,7 +29,7 @@ import org.eclipse.jgit.util.SystemReader;
  *       temporary {@code probe-*} files racing with {@link ProjectRepoService#deleteRepository}.</li>
  * </ol>
  *
- * <p>AI WorkDeck's internal version repositories are fully self-contained and never rely on
+ * <p>the product's internal version repositories are fully self-contained and never rely on
  * machine-wide {@code /etc/gitconfig}, {@code ~/.config/jgit/config}, or a user's personal
  * {@code ~/.gitconfig} (which could otherwise inject GPG signing, hooks, autocrlf, or global
  * excludes). Note: isolating {@code ~/.gitconfig} also excludes {@code [http]} proxy/TLS keys
