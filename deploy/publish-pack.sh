@@ -21,7 +21,7 @@
 #     先 check，要求 manifest.json.sig 已经存在（没有就提示先跑 sign）。
 #     传北京 /www/wwwroot/plugin-packs/<id>/<版本号>/（先落 /root/pack-staging 暂存，
 #     逐组件复核 sha256/size 通过才 rename 换入 —— 半截产物不会出现在对外目录）→
-#     新加坡用它自己的 sg_to_bj 密钥从北京拉取同步、同样暂存校验后换入 →
+#     新加坡用它自己的 sg_to_bj_release 只读密钥从北京拉取同步、同样暂存校验后换入 →
 #     两台机各自 curl 公网镜像逐组件核对 sha256/size（终验）→ 全部通过才把
 #     manifest.json + manifest.json.sig 复制为 <id>/manifest.json（+.sig）—— 这是
 #     客户端实际读取的「最新版」指针，指针切换发生在两台机都验证通过之后，
@@ -44,7 +44,7 @@ set -euo pipefail
 BJ_HOST="${BJ_HOST:-root@39.97.39.231}"
 SG_HOST="${SG_HOST:-root@8.222.164.103}"
 SSH_KEY="${SSH_KEY:-$HOME/.ssh/id_ed25519}"
-SG_TO_BJ_KEY="${SG_TO_BJ_KEY:-/root/.ssh/sg_to_bj}"      # 存放在**新加坡**机器上
+SG_TO_BJ_KEY="${SG_TO_BJ_KEY:-/root/.ssh/sg_to_bj_release}"      # 存放在**新加坡**机器上
 PACKS_ROOT="${PACKS_ROOT:-/www/wwwroot/plugin-packs}"
 STAGE_ROOT="${STAGE_ROOT:-/root/pack-staging}"           # web root 之外
 # 官网 Next.js 应用的 env 文件（AWD_PLUGIN_SIGNING_KEY 就存在这里，见
@@ -235,7 +235,7 @@ echo "已换入：$dst"
 REMOTE
 }
 
-# 新加坡侧：用它自己的 sg_to_bj 密钥从北京（此时已换入正式目录）拉取，带重试。
+# 新加坡侧：用它自己的 sg_to_bj_release 只读密钥从北京（此时已换入正式目录）拉取，带重试。
 sg_pull_pack() {
   local id="$1" version="$2"
   $SSH "$SG_HOST" "bash -s -- '$id' '$version' '$BJ_HOST' '$SG_TO_BJ_KEY' '$PACKS_ROOT' '$STAGE_ROOT' '$SYNC_TIMEOUT'" <<'REMOTE'
@@ -345,7 +345,7 @@ cmd_publish() {
   step "北京：校验暂存区并换入正式版本目录（immutable）"
   swap_in_pack "$BJ_HOST" "$id" "$version"
 
-  step "新加坡：用 sg_to_bj 拉取同步并换入"
+  step "新加坡：用 sg_to_bj_release 拉取同步并换入"
   sg_pull_pack "$id" "$version"
 
   step "双机公网终验（manifest + 各组件 sha256）"

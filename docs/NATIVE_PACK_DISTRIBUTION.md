@@ -433,7 +433,7 @@ JAR 插件代码经 Spring 容器取 `NativePackService.currentDir(packId)` 拿�
 审核通过后由平台侧完成（提交者无法触发）：补 `publishedAt` → 用
 `AWD_PLUGIN_SIGNING_KEY` 对 manifest 字节签名 → 产物移入
 `/www/wwwroot/plugin-packs/<id>/<version>/` → 同步新加坡镜像（SG 侧
-`sg_to_bj` 密钥拉取，同 lowa-engine 惯例）→ **双机都验证过才切**
+`sg_to_bj_release` 只读密钥拉取，同 lowa-engine 惯例）→ **双机都验证过才切**
 `<id>/manifest.json` 指针。
 
 ### 8.4 封禁
