@@ -49,7 +49,7 @@ import java.util.regex.Pattern;
  * iOS 1.1.0 因此被 App Review 以 2.1(b) 拒审：审核员用演示账号进来，看不到任何内购入口，
  * 无法验证 App 声明的内购功能。当初拒绝是因为审核身份配的是老板本人的真邮箱，放它 resolve
  * 等于用一把写在审核备注里的公开固定码打开一个真钱包。<b>现在风险改由配置承接</b>：审核身份必须是
- * 一个无真实钱包的专用邮箱（app@aiworkdeck.com），于是审核账号可以按普通新用户走完整路径
+ * 一个无真实钱包的专用邮箱（app@官网域名），于是审核账号可以按普通新用户走完整路径
  * （读余额 {@code create=false} → NOT_CONNECTED；点充值 {@code create=true} → resolve 开户），
  * 审核员看得见入口也走得通流程。{@link MobileBillingKind#REVIEW_ACCOUNT} 枚举与 openapi 里的枚举值
  * <b>保留</b>（四端已对齐，删它会连锁），只是服务端不再产生它。

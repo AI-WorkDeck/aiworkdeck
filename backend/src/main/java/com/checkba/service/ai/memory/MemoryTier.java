@@ -8,7 +8,7 @@ import com.checkba.model.entity.MemoryEntry;
 import java.util.Locale;
 
 /**
- * AI WorkDeck 三级记忆架构（Three-Tier Memory Architecture）。
+ * 本产品 三级记忆架构（Three-Tier Memory Architecture）。
  *
  * <p>对齐认知架构（CoALA Working / Episodic / Semantic、Letta Core / Recall / Archival、
  * Zep/Graphiti 时序证据账本）与本机 Agent「开卡 → 工作 → 回写」闭环规范：

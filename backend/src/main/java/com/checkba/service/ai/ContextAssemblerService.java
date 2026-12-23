@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.service.LangText;
 import com.checkba.service.ai.context.OfficeOutlineText;
 
 import com.checkba.config.AiContextProperties;
@@ -335,6 +336,11 @@ public class ContextAssemblerService {
         return sb.append(']').toString();
     }
 
+    /** 提示词里的 [[brand]] 换成产品名。 */
+    private static String brandNames(String prompt, boolean english) {
+        return english ? LangText.en(prompt) : LangText.zh(prompt);
+    }
+
     /** 读不到返回 null（调用方据此决定不缓存）。 */
     private static String readBasePromptResource(boolean english) {
         try {
@@ -345,8 +351,8 @@ public class ContextAssemblerService {
                 resource = new org.springframework.core.io.ClassPathResource("prompts/system_prompt.md");
             }
             if (!resource.exists()) return null;
-            return org.springframework.util.StreamUtils.copyToString(
-                    resource.getInputStream(), java.nio.charset.StandardCharsets.UTF_8);
+            return brandNames(org.springframework.util.StreamUtils.copyToString(
+                    resource.getInputStream(), java.nio.charset.StandardCharsets.UTF_8), english);
         } catch (Exception e) {
             log.error("Failed to load system prompt for assembly", e);
             return null;
@@ -1043,7 +1049,7 @@ public class ContextAssemblerService {
                     systemText.append("需要修改另一个**打开着**的文档，用 ref_edit，并且只改用户要求改的那个文档，");
                     systemText.append("绝不能把本该写进那个文件的内容改写进当前这份文档。");
                     systemText.append("**未打开的文件一律不能修改**：说明它没有打开，桌面端项目里的文件可用 ref_open 代为打开，");
-                    systemText.append("然后请用户在那个文档里打开 AI WorkDeck 窗格，停下来等用户。\n\n");
+                    systemText.append(com.checkba.service.LangText.zh("然后请用户在那个文档里打开 [[brand]] 窗格，停下来等用户。\n\n"));
                 }
                 case NONE -> {
                     systemText.append("当前客户端没有文档编辑执行器：正文仅供阅读分析，");
@@ -2531,8 +2537,8 @@ public class ContextAssemblerService {
             if (!resource.exists()) {
                 return null;
             }
-            return PromptProfile.apply(org.springframework.util.StreamUtils.copyToString(
-                    resource.getInputStream(), java.nio.charset.StandardCharsets.UTF_8));
+            return PromptProfile.apply(brandNames(org.springframework.util.StreamUtils.copyToString(
+                    resource.getInputStream(), java.nio.charset.StandardCharsets.UTF_8), path.endsWith(".en.md")));
         } catch (Exception e) {
             log.error("Failed to read prompt resource {}", path, e);
             return null;
@@ -2966,7 +2972,7 @@ All doc_* editing and reading tools act directly on this document. You need NOT 
                   .append("never answer for it from an earlier impression. To change another document that is **open**, use ref_edit, ")
                   .append("change only the document the user asked for, and never write content meant for that file into the current one. ")
                   .append("**Files that are not open must never be edited**: say it is not open; a desktop-project file can be opened ")
-                  .append("with ref_open; then ask the user to open the AI WorkDeck task pane in that document, and stop and wait.\n\n");
+                  .append(com.checkba.service.LangText.en("with ref_open; then ask the user to open the [[brand]] task pane in that document, and stop and wait.\n\n"));
             }
             case NONE -> sb.append(EN_GUIDE_NONE);
             default -> {

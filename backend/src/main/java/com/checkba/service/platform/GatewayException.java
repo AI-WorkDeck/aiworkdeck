@@ -8,7 +8,7 @@ package com.checkba.service.platform;
  *
  * <p>刻意与 {@link com.checkba.service.account.AccountException} 分开，而不是往它的 Kind 里塞：
  * 那个类的 Kind 只有 NETWORK / UNAUTHORIZED / CONFLICT / NOT_CONNECTED / MALFORMED 五档，
- * 5xx 一律归 NETWORK、文案是「无法连接 AI WorkDeck 服务器，请检查网络后重试」——
+ * 5xx 一律归 NETWORK、文案是「无法连接 本产品 服务器，请检查网络后重试」——
  * <b>把我们自己的故障说成用户的网络问题</b>，用户会去重启路由器。
  *
  * <p>网关必须能区分三件在用户眼里长得一样、下一步却完全不同的事：
@@ -83,8 +83,8 @@ public class GatewayException extends RuntimeException {
     public String userHint() {
         return switch (kind) {
             case NO_CREDITS -> "账户 Credits 余额不足，充值后重试。";
-            case NOT_CONNECTED -> "请登录 AI WorkDeck 账户后重试。";
-            case SERVICE_DISABLED, UPSTREAM_FAILED, GATEWAY_UNREACHABLE -> "请稍后重试；若持续失败请联系 hi@aiworkdeck.com。";
+            case NOT_CONNECTED -> com.checkba.service.LangText.zh("请登录 [[brand]] 账户后重试。");
+            case SERVICE_DISABLED, UPSTREAM_FAILED, GATEWAY_UNREACHABLE -> com.checkba.service.LangText.zh("请稍后重试；若持续失败请联系 [[support.main]]。");
             default -> "";
         };
     }

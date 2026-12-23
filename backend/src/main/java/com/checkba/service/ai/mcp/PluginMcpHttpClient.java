@@ -126,7 +126,7 @@ public class PluginMcpHttpClient {
         void initialize() {
             version = null;
             JsonNode result = rpc("initialize", Map.of("protocolVersion", "2025-11-25", "capabilities", Map.of(),
-                    "clientInfo", Map.of("name", "AIWorkDeck", "version", "1.0")));
+                    "clientInfo", Map.of("name", com.checkba.brand.BrandConfig.get().text("name.ascii"), "version", "1.0")));
             version = result.path("protocolVersion").asText();
             if (!VERSIONS.contains(version) || !result.path("capabilities").path("tools").isObject())
                 throw error("protocol_error", "The MCP server does not support a compatible tool protocol.");

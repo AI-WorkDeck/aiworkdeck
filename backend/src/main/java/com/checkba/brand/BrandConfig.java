@@ -122,6 +122,12 @@ public final class BrandConfig {
                 ? host(siteId, "account") + "/api/registry" : url;
     }
 
+    /** Whether a host name (exact, any case) is the one of a service of a site. */
+    public boolean isHost(String hostName, String siteId, String service) {
+        String url = host(siteId, service);
+        return url != null && URI.create(url).getHost().equalsIgnoreCase(hostName);
+    }
+
     /** The same service on every site of the brand. */
     public List<String> hosts(String service) {
         return SITE_IDS.stream().map(site -> host(site, service)).filter(url -> url != null).toList();
@@ -170,7 +176,7 @@ public final class BrandConfig {
     }
 
     /** The PEM blocks of the key files named under a path of brand.json, one after the other; empty when none is named. */
-    private String keys(String path) {
+    public String publicKeys(String path) {
         List<String> names = text(path) == null ? list(path) : List.of(text(path));
         StringBuilder pem = new StringBuilder();
         for (String name : names) {
@@ -186,17 +192,27 @@ public final class BrandConfig {
 
     /**
      * Replaces the tokens of a text ([[brand]], [[company]], ...), see "Tokens in texts" in brand/README.md.
-     * Addresses come from the default site: the backend writes one text for both sites.
+     * Addresses come from the default site: the backend writes one text for both sites. A token without a value stays
+     * as it is; BrandTextsTest finds those in our own texts.
      */
     public String resolve(String text, String locale) {
         if (text == null || !text.contains("[[")) return text;
-        return TOKEN.matcher(text).replaceAll(match -> Matcher.quoteReplacement(token(match.group(1), locale)));
+        return TOKEN.matcher(text).replaceAll(match -> {
+            String value = token(match.group(1), locale);
+            return Matcher.quoteReplacement(value == null ? match.group() : value);
+        });
+    }
+
+    /** The same for a message file: message, then language, then text. */
+    public Map<String, Map<String, String>> resolveAll(Map<String, Map<String, String>> messages) {
+        messages.values().forEach(texts -> texts.replaceAll((locale, text) -> resolve(text, locale)));
+        return messages;
     }
 
     private String token(String token, String locale) {
         String name = "name.locales." + locale + ".";
         String site = "sites." + text("sites.default") + ".";
-        String value = switch (token) {
+        return switch (token) {
             case "brand" -> or(text(name + "full"), name());
             case "brand.short" -> or(text(name + "short"), text("name.short"));
             case "company" -> company("company.legalName.", locale);
@@ -216,8 +232,6 @@ public final class BrandConfig {
             case "desktop.port" -> list("ids.ports").get(0);
             default -> token.startsWith("brand:") ? text(name + "forms." + token.substring(6)) : null;
         };
-        if (value == null) throw new IllegalStateException("brand token [[" + token + "]] has no value for " + locale);
-        return value;
     }
 
     private String webHost(String siteId, String path) {
@@ -253,8 +267,8 @@ public final class BrandConfig {
         String sms = "messaging.sms.intlTemplate";
         if (text(sms) != null) out.put("brand." + sms, resolve(text(sms), "en-US"));
         out.put("awd.data-dir", "${user.home}/" + text("ids.dataDirName"));
-        out.put("brand.keys.registry", keys("trust.registryKeys"));
-        if (node("trust.packKeys") != null) out.put("brand.keys.pack", keys("trust.packKeys"));
+        out.put("brand.keys.registry", publicKeys("trust.registryKeys"));
+        if (node("trust.packKeys") != null) out.put("brand.keys.pack", publicKeys("trust.packKeys"));
         return out;
     }
 

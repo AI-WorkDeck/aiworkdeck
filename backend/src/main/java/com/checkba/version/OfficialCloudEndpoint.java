@@ -19,7 +19,7 @@ import java.util.Locale;
  * <ul>
  *   <li>{@code cloud.collab.base-url} 显式配置优先——自建与私有部署靠它把「官方」
  *       指到自己的服务器上（能力保留是拍板项，不做成写死的域名）；</li>
- *   <li>账户连的是国际站（{@code workdeck.ai} 系）时走国际独立案件库：
+ *   <li>账户连的是国际站（品牌 intl 站的域名）时走国际独立案件库：
  *       账户与案卷留在国际站，不回落大陆服务器；国际案件库尚未部署时
  *       （{@link #INTL_CASE_SERVER_LIVE} = false）回 null = 本站没有官方案件库，客户端不去连；</li>
  *   <li>其余（大陆站）走 品牌配置里 cn 站的 {@code hosts.caseLibrary}。</li>
@@ -31,7 +31,7 @@ import java.util.Locale;
 public final class OfficialCloudEndpoint {
 
     /**
-     * 站点有没有官方案件库的唯一开关（dev-board#1659）。大陆站恒有；国际站的 case.workdeck.ai
+     * 站点有没有官方案件库的唯一开关（dev-board#1659）。大陆站恒有；国际站的官方案件库
      * 尚未部署（公网 DNS 里没有这个主机），为 false 时 {@link #resolve} 对国际站回 null，
      * 客户端按站点判定「没有案件库」，不再每次去连一个不存在的主机。国际案件库上线时把这里改成 true。
      * 显式配置的 {@code cloud.collab.base-url} 不受这个开关影响。
@@ -66,8 +66,8 @@ public final class OfficialCloudEndpoint {
     }
 
     /**
-     * 按**主机**判定站点，不用 {@code contains("workdeck.ai")}——那会把
-     * {@code workdeck.ai.evil.com} 也算成国际站（同 AccountEndpoint 不用
+     * 按**主机**判定站点，不用 {@code contains("example.ai")}——那会把
+     * {@code example.ai.evil.com} 也算成国际站（同 AccountEndpoint 不用
      * {@code startsWith("127.")} 判回环的理由）。
      *
      * <p>公开给别处复用（{@code AwdkLoginService.accountIdentity()} 要按站点告诉插件
@@ -88,12 +88,12 @@ public final class OfficialCloudEndpoint {
     }
 
     /**
-     * C49 (CEO 2026-11-30): is this library one of AI WorkDeck's own case servers (where large files are billed to
+     * C49 (CEO 2026-11-30): is this library one of the product's own case servers (where large files are billed to
      * the AWD account and need its backup consent)? Decided by the library URL alone (scheme, host, port), against
      * the two official hosts and the configured {@code cloud.collab.base-url} (staging and private deployments point
      * "official" there), whatever kind of connection reached it: a username/password connection to
-     * case.aiworkdeck.com is still official, so a "custom library" is never a billing bypass. Hosts are compared
-     * exactly (no suffix match: case.aiworkdeck.com.evil.test is custom). An unknown or unparsable URL counts as
+     * our own library is still official, so a "custom library" is never a billing bypass. Hosts are compared
+     * exactly (no suffix match: case.example.com.evil.test is custom). An unknown or unparsable URL counts as
      * official, so doubt keeps the consent path.
      */
     public static boolean isOfficialCaseUrl(String url, String configuredBaseUrl) {

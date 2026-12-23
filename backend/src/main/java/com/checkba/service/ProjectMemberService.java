@@ -268,8 +268,8 @@ public class ProjectMemberService {
         }
         if (denial == Denial.NOT_IN_ORG) {
             return LangText.of(
-                    "对方已有 AI WorkDeck 账户。案件协作需要双方在同一团队或同一律所。对方尚未加入团队时，可在设置「团队」邀请加入；已有团队时，请双方团队负责人确认律所归属",
-                    "This person has an AI WorkDeck account. Case collaboration requires both people to be in the same team or law firm. If they have no team, you can invite them under Settings > Team. If they already have a team, ask both team owners to check their teams' law firm affiliations");
+                    "对方已有 [[brand]] 账户。案件协作需要双方在同一团队或同一律所。对方尚未加入团队时，可在设置「团队」邀请加入；已有团队时，请双方团队负责人确认律所归属",
+                    "This person has an [[brand]] account. Case collaboration requires both people to be in the same team or law firm. If they have no team, you can invite them under Settings > Team. If they already have a team, ask both team owners to check their teams' law firm affiliations");
         }
         if (denial == Denial.REQUESTER_NO_TEAM) {
             return LangText.of(
@@ -279,25 +279,25 @@ public class ProjectMemberService {
         if (denial == Denial.NOT_REGISTERED) {
             if (raw.contains("@")) {
                 return LangText.of(
-                        "还没有人用这个邮箱注册 AI WorkDeck 账户，请让对方先注册并登录一次桌面端",
-                        "Nobody has registered an AI WorkDeck account with that email yet. Ask them to register and sign in to the desktop app once");
+                        "还没有人用这个邮箱注册 [[brand]] 账户，请让对方先注册并登录一次桌面端",
+                        "Nobody has registered an [[brand]] account with that email yet. Ask them to register and sign in to the desktop app once");
             }
             if (phoneForLookup(raw) != null) {
                 return LangText.of(
-                        "还没有人用这个手机号注册 AI WorkDeck 账户，请让对方先注册并登录一次桌面端",
-                        "Nobody has registered an AI WorkDeck account with that phone number yet. Ask them to register and sign in to the desktop app once");
+                        "还没有人用这个手机号注册 [[brand]] 账户，请让对方先注册并登录一次桌面端",
+                        "Nobody has registered an [[brand]] account with that phone number yet. Ask them to register and sign in to the desktop app once");
             }
             return LangText.of("用户不存在: ", "User not found: ") + raw;
         }
         if (raw.contains("@")) {
             return LangText.of(
-                    "对方还没用这个邮箱登录过 AI WorkDeck，请让对方先登录一次再加",
-                    "Nobody has signed in to AI WorkDeck with that email yet - ask them to sign in once, then add them");
+                    "对方还没用这个邮箱登录过 [[brand]]，请让对方先登录一次再加",
+                    "Nobody has signed in to [[brand]] with that email yet - ask them to sign in once, then add them");
         }
         if (phoneForLookup(raw) != null) {
             return LangText.of(
-                    "对方还没用这个手机号登录过 AI WorkDeck，请让对方先登录一次再加",
-                    "Nobody has signed in to AI WorkDeck with that phone number yet - ask them to sign in once, then add them");
+                    "对方还没用这个手机号登录过 [[brand]]，请让对方先登录一次再加",
+                    "Nobody has signed in to [[brand]] with that phone number yet - ask them to sign in once, then add them");
         }
         return LangText.of("用户不存在: ", "User not found: ") + raw;
     }

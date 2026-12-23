@@ -1,4 +1,4 @@
-# 官方托管的插件云后端（addin.aiworkdeck.com）专用 profile。
+# 官方托管的插件云后端专用 profile。
 # 与 application-prod.yml（团队服务器 / restart-backend.sh 在用，MySQL）互不影响。
 #
 # 启动方式：java -jar backend.jar --spring.profiles.active=cloud
@@ -53,7 +53,7 @@ security:
     # 网页版工作台（官网 /web/，W1）：精确列出，不用通配。这份清单同时是「网页来源」的判据——
     # 来自这些 Origin 的 chat / connect 一律按 clientCapability=web 处理（ClientCapabilityService），
     # 网页端漏带字段也拿不到桌面工具。staging 在环境变量 SECURITY_CORS_WEB_ORIGINS 里换成
-    # https://stg-www.aiworkdeck.com。鉴权只走 X-Session-Id 头、不带 cookie。
+    # staging 官网的地址。鉴权只走 X-Session-Id 头、不带 cookie。
     web-origins: ${brand.web-origins}
     # Office 插件正式托管 Origin + 网页版来源；localhost/127.0.0.1 开发态默认放行无需列出。
     # allow-all 绝不能开（会整体旁路 Origin 闸）。

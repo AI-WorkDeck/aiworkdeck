@@ -58,7 +58,7 @@ public class MobileCalendarPushGateway {
     }
     static Map<String,Object> payload(String eventId) {
         // The app ships this key in every supported language; no case content reaches the lock screen.
-        return Map.of("aps",Map.of("alert",Map.of("title","AI WorkDeck","loc-key","personal.reminders"),"sound","default"),
+        return Map.of("aps",Map.of("alert",Map.of("title",com.checkba.brand.BrandConfig.get().name(),"loc-key","personal.reminders"),"sound","default"),
                 "eventId",eventId,"kind","calendar");
     }
     static Result result(int status,String body) {

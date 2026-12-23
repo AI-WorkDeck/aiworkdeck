@@ -3,12 +3,14 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.brand.BrandConfig;
 import com.checkba.service.LangText;
 import com.checkba.util.ZhHantConverter;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -21,10 +23,12 @@ import java.util.stream.Stream;
 public final class AiFailureNotices {
 
     private static final Map<String, Map<String, String>> TEXTS =
-            load("/i18n/ai-failure-notices.json", new TypeReference<>() { });
-    /** 0.94.4 及更早版本写进历史的账户类提示原文（中、英）与兜底前缀；只增不减，新提示靠标记。 */
+            BrandConfig.get().resolveAll(load("/i18n/ai-failure-notices.json", new TypeReference<>() { }));
+    /** 0.94.4 及更早版本写进历史的账户类提示原文（中、英）与兜底前缀；只增不减，新提示靠标记。
+     * 产品名的大小写改过一次，所以不分大小写比。 */
     private static final List<String> OLD = load("/i18n/ai-old-failure-notices.json", new TypeReference<List<String>>() { })
-            .stream().flatMap(t -> Stream.of(t, ZhHantConverter.toTraditional(t))).distinct().toList();
+            .stream().map(t -> BrandConfig.get().resolve(t, "en-US").toLowerCase(Locale.ROOT))
+            .flatMap(t -> Stream.of(t, ZhHantConverter.toTraditional(t))).distinct().toList();
 
     private AiFailureNotices() {
     }
@@ -119,7 +123,7 @@ public final class AiFailureNotices {
 
     /** 本字段上线前落库的失败提示没有标记，只能按当时的原文认（整条就是那一句）。 */
     private static boolean isOldNotice(String content) {
-        String c = content.strip();
+        String c = content.strip().toLowerCase(Locale.ROOT);
         return c.length() < 400 && OLD.stream().anyMatch(c::startsWith);
     }
 

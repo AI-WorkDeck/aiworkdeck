@@ -76,7 +76,7 @@ public class OpenDocSource implements RefSource {
         } catch (RefSourceException e) {
             // 通用超时文案是写给写入命令的（「请不要直接重试这条写入命令」），对读取是误导
             if (e.getMessage() != null && e.getMessage().startsWith(OfficeBridgeService.TIMEOUT_PREFIX)) {
-                throw new RefSourceException(docLabel(t) + "的 AI WorkDeck 窗格没有按时返回内容，可稍后重试；"
+                throw new RefSourceException(docLabel(t) + com.checkba.service.LangText.zh("的 [[brand]] 窗格没有按时返回内容，可稍后重试；")
                         + "若反复超时，请用户确认该文档的窗格仍然打开着。");
             }
             throw e;
@@ -99,7 +99,7 @@ public class OpenDocSource implements RefSource {
             throw new RefSourceException("无法识别的引用，请先用 ref_list 获取 ref。");
         }
         return registry.find(q.userId(), paneId.trim()).orElseThrow(() -> new RefSourceException(
-                "这个文档的窗格已经关闭或超过 90 秒没有响应，请在该文档里重新打开 AI WorkDeck 窗格。"));
+                com.checkba.service.LangText.zh("这个文档的窗格已经关闭或超过 90 秒没有响应，请在该文档里重新打开 [[brand]] 窗格。")));
     }
 
     private Optional<PaneRegistry.PaneInfo> selfPane(RefQuery q) {

@@ -41,7 +41,8 @@ public class LocalModeAccessFilter implements Filter, Ordered {
     private static Map<String, Map<String, String>> loadTexts() {
         try (var input = LocalModeAccessFilter.class.getResourceAsStream("/i18n/local-access.json")) {
             if (input == null) throw new IllegalStateException("Local access messages missing");
-            return JSON.readValue(input, new TypeReference<>() { });
+            return com.checkba.brand.BrandConfig.get().resolveAll(
+                    JSON.readValue(input, new TypeReference<Map<String, Map<String, String>>>() { }));
         } catch (IOException failure) { throw new ExceptionInInitializerError(failure); }
     }
 

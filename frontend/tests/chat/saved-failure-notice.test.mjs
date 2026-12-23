@@ -6,8 +6,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { toUserMessage } from '../../src/utils/userMessage.js'
+import { loadBrand, resolveTokens, tokenValues } from '../../../brand/tools/lib/brand.mjs'
 
 const saved = JSON.parse(readFileSync(new URL('../../../backend/src/main/resources/i18n/ai-failure-notices.json', import.meta.url), 'utf8'))
+// Both sides may name the product with a token. Brand forms are written with a straight apostrophe (tr-TR).
+const brand = loadBrand({ env: {} })
+const shown = (text, locale) => resolveTokens(text, tokenValues(brand, locale)).replaceAll('’', "'")
 const LIVE = {
   regionBlocked: ['agentStream', 'regionBlockedNotice'],
   quotaExhausted: ['agentStream', 'quotaExhaustedNotice'],
@@ -31,7 +35,7 @@ test('saved failure notices match the live ones in every language', async () => 
     assert.equal(Object.keys(saved[key]).length, 20, key)
     for (const [locale, text] of Object.entries(saved[key])) {
       const live = (await import(`../../src/locales/${locale}/${ns}.js`)).default[id]
-      assert.equal(text, ns === 'errors' ? '> ' + live : live, `${key} ${locale}`)
+      assert.equal(shown(text, locale), shown(ns === 'errors' ? '> ' + live : live, locale), `${key} ${locale}`)
     }
   }
 })
