@@ -59,7 +59,7 @@ class TelemetryUploadServiceTest {
         var sites = mock(com.checkba.service.site.SiteProfileService.class);
         when(sites.siteChosen()).thenReturn(true);
         when(sites.mayContact(any())).thenReturn(true);
-        when(sites.currentSite()).thenReturn("cn");
+        when(sites.statisticsSite()).thenReturn("cn");
         when(sites.statisticsAddress(any())).thenAnswer(call -> call.getArgument(0));
         when(settings.rollupEnabled()).thenReturn(true);
         var pending = new TelemetryDailyRollup();
@@ -72,7 +72,7 @@ class TelemetryUploadServiceTest {
                     sent.add(url); return 200;
                 }, sites);
         // The repository is asked for the rows of the new site only (TelemetryStaysOnItsSiteTest), and they go to its address
-        when(sites.currentSite()).thenReturn("intl");
+        when(sites.statisticsSite()).thenReturn("intl");
         when(sites.statisticsAddress(any())).thenReturn("https://intl.invalid/telemetry");
         service.sync();
         assertEquals(java.util.List.of("https://intl.invalid/telemetry/rollup"), sent);
@@ -84,7 +84,7 @@ class TelemetryUploadServiceTest {
         var sites = mock(com.checkba.service.site.SiteProfileService.class);
         when(sites.siteChosen()).thenReturn(true);
         when(sites.mayContact(any())).thenReturn(true);
-        when(sites.currentSite()).thenReturn("cn");
+        when(sites.statisticsSite()).thenReturn("cn");
         when(sites.statisticsAddress(any())).thenAnswer(call -> call.getArgument(0));
         when(settings.rollupEnabled()).thenReturn(true);
         when(settings.eventsEnabled()).thenReturn(true);
@@ -94,7 +94,7 @@ class TelemetryUploadServiceTest {
         var sent = new java.util.ArrayList<String>();
         service = new TelemetryUploadService(rollupRepository, eventRepository, rollupService,
                 settings, identity, "https://example.invalid/telemetry", (url, body) -> {
-                    sent.add(url);when(sites.currentSite()).thenReturn("intl");return 200;
+                    sent.add(url);when(sites.statisticsSite()).thenReturn("intl");return 200;
                 }, sites);
         service.sync();
         assertEquals(1, sent.size());
@@ -149,7 +149,7 @@ class TelemetryUploadServiceTest {
         var sites = mock(com.checkba.service.site.SiteProfileService.class);
         when(sites.siteChosen()).thenReturn(false);
         when(sites.mayContact(any())).thenReturn(false);
-        when(sites.currentSite()).thenReturn("cn");
+        when(sites.statisticsSite()).thenReturn("cn");
         when(sites.statisticsAddress(any())).thenAnswer(call -> call.getArgument(0));
         when(settings.rollupEnabled()).thenReturn(true);
         var pending = new TelemetryDailyRollup();

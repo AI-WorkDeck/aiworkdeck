@@ -119,7 +119,7 @@ class TelemetryUpgradeTest {
 
     private TelemetryUploadService app(TelemetrySettings settings, String site, List<String> sent) {
         SiteProfileService sites = mock(SiteProfileService.class);
-        when(sites.currentSite()).thenReturn(site);
+        when(sites.statisticsSite()).thenReturn(site);
         when(sites.statisticsAddress(any())).thenReturn("https://" + site + ".test/t");
         when(sites.mayContact(any())).thenReturn(true);
         InstallIdentityService identity = new InstallIdentityService(dir.toString());

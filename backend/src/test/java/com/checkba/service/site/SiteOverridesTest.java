@@ -32,14 +32,16 @@ class SiteOverridesTest {
         Map<String, Map<String, String>> now = current();
         assertEquals(expected.keySet(), now.keySet());
         // One deliberate difference: 0.97.2 sent the statistics of one site to the official address of the other when an
-        // override was empty or only the site was fixed. They go to the address of their own site now (dev-board#2645).
+        // override was empty, only the site was fixed, or a server had only an international account address. They go to
+        // the address of their own site now (dev-board#2645): the chosen one on a computer, the one of the account on a server.
         Map<String, String> official = Map.of("cn", "https://www.aiworkdeck.com/api/telemetry", "intl", "https://www.workdeck.ai/api/telemetry");
         int corrected = 0;
-        for (Map<String, String> addresses : expected.values()) {
-            String own = official.get(addresses.get("site"));
+        for (Map.Entry<String, Map<String, String>> entry : expected.entrySet()) {
+            Map<String, String> addresses = entry.getValue();
+            String own = official.get(entry.getKey().startsWith("desktop") ? addresses.get("site") : addresses.get("account").endsWith("workdeck.ai") ? "intl" : "cn");
             if (official.containsValue(addresses.get("statistics")) && !own.equals(addresses.put("statistics", own))) corrected++;
         }
-        assertEquals(8, corrected);
+        assertEquals(10, corrected);
         List<String> different = new ArrayList<>();
         expected.forEach((when, addresses) -> addresses.forEach((service, address) -> {
             String found = now.get(when).get(service);

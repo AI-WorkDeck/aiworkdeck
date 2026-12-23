@@ -17,6 +17,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.core.env.MapPropertySource;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -73,7 +75,7 @@ class TelemetryStaysOnItsSiteTest {
         org.mockito.Mockito.doAnswer(c -> stored.put(c.getArgument(0), c.getArgument(1))).when(settings).set(anyString(), anyString());
         stored.put(TelemetrySettings.KEY_EVENTS, "true");
         sites = mock(SiteProfileService.class);
-        when(sites.currentSite()).thenAnswer(c -> site);
+        when(sites.statisticsSite()).thenAnswer(c -> site);
         when(sites.siteChosen()).thenReturn(true);
         when(sites.statisticsAddress(any())).thenAnswer(c -> ADDRESS.get(site));
         when(sites.mayContact(any())).thenReturn(true);
@@ -174,25 +176,41 @@ class TelemetryStaysOnItsSiteTest {
         assertTrue(rollups.findAll().stream().allMatch(row -> row.isUploaded()));
     }
 
-    /** An international server (AI_ACCOUNT_RESOLVED_SITE=intl) without an own statistics address has the mainland one in its settings. */
+    /**
+     * The two cases of the review, with the real site service (more settings in StatisticsSiteTest): a computer switched to
+     * the international site whose statistics address is the mainland one with a port, and an international server known by
+     * its account address only, with and without a statistics address of its own.
+     */
     @Test
-    void anOfficialAddressFollowsTheSite() {
-        SiteProperties table = new SiteProperties();
-        for (String id : new String[]{"cn", "intl"}) {
-            SiteProperties.Site row = new SiteProperties.Site();
-            row.setBaseUrl("https://" + id + ".test");
-            row.setTelemetryIngestUrl(ADDRESS.get(id));
-            table.getSites().put(id, row);
-        }
-        site = "intl";
-        sites = new SiteProfileService(false, "https://intl.test", "intl", dir.toString(), table);
-        for (String[] address : new String[][]{{ADDRESS.get("cn"), ADDRESS.get("intl")}, {ADDRESS.get("intl"), ADDRESS.get("intl")}, {"https://own.test/t", "https://own.test/t"}}) {
+    void anotherSpellingAndAServerWithoutAStatedSite() {
+        String cn = ADDRESS.get("cn"), intl = ADDRESS.get("intl");
+        for (Object[] start : new Object[][]{
+                {true, "intl", cn.replace(".test", ".test:443"), true}, {true, "intl", "HTTPS://CN.test/t" + "/", true},
+                {false, "", intl, true}, {false, "", cn, false}, {false, "intl", intl, true}}) {
+            SiteProperties table = new SiteProperties();
+            for (String id : new String[]{"cn", "intl"}) {
+                SiteProperties.Site row = new SiteProperties.Site();
+                row.setBaseUrl(id.equals("cn") ? "https://www.aiworkdeck.com" : "https://www.workdeck.ai");
+                row.setTelemetryIngestUrl(ADDRESS.get(id));
+                table.getSites().put(id, row);
+            }
+            sites = new SiteProfileService((boolean) start[0], "https://www.workdeck.ai", (String) start[1], dir.toString(), table);
+            MockEnvironment environment = new MockEnvironment();
+            if ((boolean) start[3]) environment.setProperty("telemetry.ingest-url", (String) start[2]);
+            else environment.getPropertySources().addLast(new MapPropertySource("class path resource [application.yml]", Map.of("telemetry.ingest-url", start[2])));
+            ReflectionTestUtils.setField(sites, "environment", environment);
+            ReflectionTestUtils.setField(sites, "legacyInstall", true); // the site is chosen
+            site = sites.statisticsSite();
+            assertEquals("intl", site);
             use();
             posts.clear();
-            restart(address[0]);
+            restart((String) start[2]);
             app.sync();
-            assertFalse(posts.isEmpty());
-            for (String[] post : posts) assertTrue(post[0].startsWith(address[1] + "/"), address[0] + " -> " + post[0]);
+            assertEquals(2, posts.size(), "daily counts and events");
+            for (String[] post : posts) {
+                assertTrue(post[0].startsWith(intl + "/"), java.util.Arrays.toString(start) + " -> " + post[0]);
+                assertTrue(post[1].contains("\"intl_" + marker + "_"), post[1]);
+            }
         }
     }
 

@@ -841,7 +841,9 @@ cost 为 null 原样保留 —— 对账未完成时显示「待结算」，绝�
    POST {telemetry.ingest-url}/rollup 与 /events；开关在 system_setting 的
    telemetry.rollup.enabled 默认开 / telemetry.events.enabled 默认关，设置页「数据统计」可关）。
    每条事件、用量与日聚合都记着收集时的站点（`telemetry_event.site`、`token_usage.site`、`telemetry_site_rollup`），只发往那个站点；
-   没有站点的旧数据不出本机。新增写入处要带上站点（dev-board#2645，`TelemetryStaysOnItsSiteTest`）。
+   没有站点的旧数据不出本机。新增写入处要带上站点（`SiteProfileService.statisticsSite`）（dev-board#2645，`TelemetryStaysOnItsSiteTest`）。
+   发往哪里只问 `SiteProfileService.statisticsAddress`：桌面端的官方地址（换种写法也算）跟着用户选的站点走，服务器上运维直接写的地址
+   优先；没写 `AI_ACCOUNT_RESOLVED_SITE` 的服务器按账户地址认站点（`StatisticsSiteTest`，含新加坡服务器的实际设置）。
    README 隐私口径已随 PR 改为「匿名聚合统计默认开启可关闭」，动上报行为要同步 legal/PRIVACY.md。
 1. **响应带 code=4010 会被前端当成掉线**。PR4-0 起 `frontend/src/services/api.js` 只认
    code=4010 判定未登录（已不做「登录/未授权/请先」中文子串匹配），命中就清本地会话

@@ -91,7 +91,7 @@ public class TelemetryUploadService {
 
     /** 当前站点；测试不给站点服务时为国内站。 */
     private String currentSite() {
-        return siteProfileService == null ? "cn" : siteProfileService.currentSite();
+        return siteProfileService == null ? "cn" : siteProfileService.statisticsSite();
     }
 
     /** 当前站点的上报地址，切站后随之改变（{@code SiteProfileService#statisticsAddress}）。 */

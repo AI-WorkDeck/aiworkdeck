@@ -48,7 +48,7 @@ class BrandSitesTest {
             for (String[] expected : new String[][]{
                     {"https://accounts.example.org:8443", "cn"}, {"https://accounts.example.org:9443", "intl"},
                     {"HTTPS://Accounts.Example.org:9443/", "intl"}, {"https://accounts.example.org", "cn"},
-                    {"https://us.acmedesk.example", "intl"}, {"https://us.acmedesk.example:443/account", "intl"},
+                    {"https://us.acmedesk.example", "intl"}, {"https://us.acmedesk.example:443/account", "intl"}, {"https://US.acmedesk.example./", "intl"},
                     {"https://www.acmedesk.example", "cn"}, {"https://other.us.acmedesk.example", "cn"},
                     {"https://us.acmedesk.example.evil.test", "cn"}, {"not an address", "cn"}, {null, "cn"}}) {
                 assertEquals(expected[1], OfficialCloudEndpoint.siteOf(expected[0]), expected[0]);

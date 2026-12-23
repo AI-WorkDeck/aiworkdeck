@@ -175,7 +175,18 @@ public final class BrandConfig {
         return SITE_IDS.stream().sorted(java.util.Comparator.comparing(site -> !site.equals(first))).toList();
     }
 
-    /** scheme://host:port in lower case with the port filled in; null when it is no http(s) address. */
+    /** The same address: scheme, host, port and path, whatever the spelling (upper case, default port, trailing dot or slash). */
+    public static boolean sameAddress(String a, String b) {
+        String origin = origin(a);
+        return origin != null && origin.equals(origin(b)) && path(a).equals(path(b));
+    }
+
+    private static String path(String url) {
+        URI u = URI.create(url.trim());
+        return (u.getRawPath() == null ? "" : u.getRawPath().replaceFirst("/+$", "")) + (u.getRawQuery() == null ? "" : "?" + u.getRawQuery());
+    }
+
+    /** scheme://host:port in lower case with the port filled in and no trailing dot; null when it is no http(s) address. */
     private static String origin(String url) {
         try {
             URI u = url == null ? null : URI.create(url.trim());
@@ -183,7 +194,7 @@ public final class BrandConfig {
             String scheme = u.getScheme().toLowerCase(Locale.ROOT);
             if (!scheme.equals("https") && !scheme.equals("http")) return null;
             int port = u.getPort() != -1 ? u.getPort() : scheme.equals("https") ? 443 : 80;
-            return scheme + "://" + u.getHost().toLowerCase(Locale.ROOT) + ":" + port;
+            return scheme + "://" + u.getHost().toLowerCase(Locale.ROOT).replaceFirst("\\.$", "") + ":" + port;
         } catch (IllegalArgumentException e) {
             return null;
         }
