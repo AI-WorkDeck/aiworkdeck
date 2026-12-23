@@ -1,0 +1,87 @@
+{
+  "cn": {
+    "pro": {
+      "name": {
+        "zh": "个人 Pro",
+        "en": "Personal Pro"
+      },
+      "monthly": 14900,
+      "intro": 990,
+      "credits": {
+        "monthly": 74500,
+        "weekly": 20000
+      },
+      "products": {
+        "appstore": "pro.monthly.cny.149"
+      }
+    },
+    "topUp": {
+      "amounts": [
+        5000,
+        10000,
+        30000
+      ],
+      "products": {
+        "appstore": {
+          "credits.cny.50": 5000,
+          "credits.cny.100": 10000,
+          "credits.cny.300": 30000
+        },
+        "wxvp": {
+          "credits_cny_10": 1000,
+          "credits_cny_50": 5000,
+          "credits_cny_100": 10000
+        },
+        "googleplay": {
+          "credits.cny.50": 5000,
+          "credits.cny.100": 10000,
+          "credits.cny.300": 30000
+        }
+      }
+    },
+    "unlocks": {
+      "clipboard.unlimited": 1990,
+      "stage.unlimited": 1990
+    },
+    "marketplace": {
+      "authorPercent": 70,
+      "paidSubmissions": true
+    }
+  },
+  "intl": {
+    "pro": {
+      "name": {
+        "zh": "个人 Pro",
+        "en": "Personal Pro"
+      },
+      "monthly": 1999,
+      "intro": 199,
+      "credits": {
+        "monthly": 10000,
+        "weekly": 2700
+      }
+    },
+    "topUp": {
+      "amounts": [
+        1000,
+        2000,
+        5000
+      ],
+      "products": {
+        "googleplay": {
+          "credits.usd.10": 1000,
+          "credits.usd.20": 2000,
+          "credits.usd.50": 5000
+        }
+      }
+    },
+    "unlocks": {
+      "clipboard.unlimited": 1990,
+      "stage.unlimited": 1990
+    },
+    "marketplace": {
+      "authorPercent": 70,
+      "paidSubmissions": false
+    }
+  }
+}

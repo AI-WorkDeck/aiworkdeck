@@ -125,3 +125,14 @@ test('palette.web holds what the website renders today', () => {
   }
   for (const [name, value] of Object.entries(map)) assert.equal(value, css[`--${name}`], name)
 })
+
+test('prices, edition and lockup per language', () => {
+  const [def, acme, onesite] = ['aiworkdeck', 'fixtures/acme', 'fixtures/onesite'].map((d) => esm.loadBrand({ dir: path.join(esm.KIT_DIR, d), env: {} }))
+  assert.equal(def.pricing.cn.pro.monthly, 14900)
+  assert.deepEqual([onesite.pricing, esm.resolveBrand(onesite).pricing], [null, null])
+  assert.deepEqual(esm.resolveBrand(acme).pricing, acme.pricing)
+  assert.deepEqual(['zh-CN', 'zh-TW', 'de-DE'].map((l) => esm.tokenValues(def, l)['brand.edition']), ['社区版', '社群版', 'Community Edition'])
+  const lockup = (b, ...args) => path.basename(esm.lockupPath(b, ...args))
+  assert.deepEqual([lockup(acme, 'zh-CN'), lockup(acme, 'en'), lockup(acme, 'en-US', { onDark: true }), lockup(acme, 'zh-CN', { onDark: true })], ['lockup.png', 'lockup-en.png', 'lockup-en-dark.png', 'lockup-dark.png'])
+  assert.equal(lockup(onesite, 'en-US', { onDark: true }), 'lockup.png')
+})
