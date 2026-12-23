@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { DEFAULT_BRAND_DIR, KIT_DIR, assetPath, loadBrand } from '../lib/brand.mjs'
@@ -64,6 +65,29 @@ test('a brand with light colours only and no shadows builds', () => {
   assert.ok(app.includes(`--awd-shadow-island: ${palette.roles.light['shadow-md']};`), 'its own colours, not those of the default brand')
   assert.equal(main.transformIndexHtml.handler(read('frontend/index.html')).split(bg).length, 5)
 })
+
+/** A copy of a test brand with changes in its JSON files; run(dir) may be async. */
+async function changed(base, edits, run) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'brand-changed-'))
+  try {
+    fs.cpSync(path.join(KIT_DIR, base), dir, { recursive: true })
+    for (const [name, edit] of Object.entries(edits)) {
+      const file = path.join(dir, `${name}.json`)
+      const json = JSON.parse(fs.readFileSync(file, 'utf8'))
+      edit(json)
+      fs.writeFileSync(file, JSON.stringify(json))
+    }
+    return await run(dir)
+  } finally { fs.rmSync(dir, { recursive: true }) }
+}
+
+test('darkMode false is light from the first frame, also when the palette still has dark colours', () => changed('fixtures/acme', { brand: (b) => { b.features.darkMode = false } }, (dir) => {
+  const { main } = plugin({ AWD_BRAND_DIR: dir })
+  const { light, dark } = loadBrand({ dir }).palette.roles
+  const page = main.transformIndexHtml.handler(read('frontend/index.html'))
+  assert.ok(page.includes(light.bg) && !page.includes(dark.bg))
+  assert.ok(!main.transform(read('frontend/src/App.vue'), 'App.vue').code.includes(dark.accent))
+}))
 
 test('virtual:brand and pictures come from the brand folder', () => {
   const { main } = plugin({ AWD_BRAND_DIR: ACME }, LOGOS)

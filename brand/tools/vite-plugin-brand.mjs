@@ -26,6 +26,8 @@ const MIME = { '.png': 'image/png', '.svg': 'image/svg+xml', '.ttf': 'font/ttf',
 
 export default function brandPlugin({ assets = {}, env = process.env } = {}) {
   const loaded = loadBrand({ env })
+  // Without a dark mode the dark colours of the palette are never used, not even in the first frame.
+  if (loaded.brand.features.darkMode === false) loaded.palette = { ...loaded.palette, roles: { light: loaded.palette.roles.light } }
   const files = new Map() // path in the output -> file in the brand folder
   const pictures = new Map() // path the source asks for -> path in the output (the extension follows the brand's file)
   for (const [publicPath, key] of Object.entries(assets)) {
