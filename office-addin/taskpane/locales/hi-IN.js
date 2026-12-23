@@ -482,7 +482,7 @@ export default {
   "transferNoFilesFound": "No transferable files in this project",
   "transferFileSizeTooLarge": "Exceeds the 200MB limit; not supported yet",
   "transferQuoteLoading": "Calculating cost…",
-  "transferQuoteLine": "Estimated cost: {credits} Credits (based on file size) · Relayed through the website server; charged from your account balance",
+  "transferQuoteLine": "अनुमानित लागत: {credits} Credits (फ़ाइल के आकार के आधार पर) · वेबसाइट के सर्वर से होकर भेजा जाता है; राशि आपके खाते की शेष राशि से काटी जाएगी",
   "transferConfirmPull": "Confirm pull",
   "transferConfirmPush": "Confirm push",
   "transferWaitingUpload": "Waiting for the other device to upload, keep this panel open…",

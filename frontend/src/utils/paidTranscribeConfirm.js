@@ -28,21 +28,19 @@ function fmtDuration(ms) {
 
 /**
  * 价钱（分，可带小数）→ Credits 的显示，按界面语言写数字。
- * 八位小数以内写得完的价照原样写全；写不完的（按时长、字节数算出来的估算）留四位有效数字，外层文案都带「约」。
- * 没有价、不是数、负数或大到浮点数记不准：给 null，由调用方显示「没有报价」，绝不显示成 0。
+ * 八位小数以内写得完的价照原样写全；写不完的（按时长、字节数算出来的估算）最多留四位有效数字、至少四位小数，外层文案都带「约」。
+ * 只收 0 和 1e-10 到 1e11 分之间的数；没有价、不是数、超出这个范围：给 null，由调用方显示「没有报价」，绝不显示成 0。
  */
 export function exactCentsToCreditsText(cents, locale) {
-  if (cents === null || cents === undefined || cents === '') return null
-  const n = Number(cents)
-  if (!(n >= 0) || n > Number.MAX_SAFE_INTEGER) return null
-  const credits = n / 100
-  const isExact = Math.abs(Number(credits.toFixed(8)) - credits) <= credits * 1e-12
-  const digits = isExact ? 8 : Math.min(20, Math.max(4, 3 - Math.floor(Math.log10(credits))))
-  return new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: digits }).format(credits)
+  if (typeof cents !== 'number' || !(cents === 0 || (cents >= 1e-10 && cents <= 1e11))) return null
+  const credits = cents / 100
+  const isExact = Math.abs(Number(credits.toFixed(8)) - credits) <= credits * 1e-15
+  const digits = isExact ? 8 : Math.max(4, 3 - Math.floor(Math.log10(credits)))
+  return new Intl.NumberFormat(locale, { minimumFractionDigits: isExact ? 2 : 4, maximumFractionDigits: digits }).format(credits)
 }
 
 /** 向上取整到整分；先抹掉浮点尾巴（50 × 0.14 = 7.000000000000001），但收费的至少算一分 */
-const wholeCents = (n) => (n > 0 ? Math.max(1, Math.ceil(Number(n.toFixed(9)))) : 0)
+const wholeCents = (n) => (n > 0 ? Math.max(1, Math.ceil(n - n * 2e-15)) : 0)
 
 /**
  * 估算文案所需的数：单价 creditsPerUnit 与余额同为「分」，只认按分钟计价的行。

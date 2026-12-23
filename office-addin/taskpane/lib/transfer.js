@@ -106,17 +106,15 @@ function requireBase(serverUrl) {
 }
 
 /**
- * 价钱（分，可带小数）→ Credits 的显示，按界面语言写数字；没有价或不是数给 null。
+ * 价钱（分，可带小数）→ Credits 的显示，按界面语言写数字；没有价、不是数或超出 0、1e-10 到 1e11 分给 null。
  * 与桌面端 frontend/src/utils/paidTranscribeConfirm.js 的 exactCentsToCreditsText 同一算法，两处一起改。
  */
 export function creditsText(cents, locale = getLangTag()) {
-  if (cents === null || cents === undefined || cents === '') return null
-  const n = Number(cents)
-  if (!(n >= 0) || n > Number.MAX_SAFE_INTEGER) return null
-  const credits = n / 100
-  const isExact = Math.abs(Number(credits.toFixed(8)) - credits) <= credits * 1e-12
-  const digits = isExact ? 8 : Math.min(20, Math.max(4, 3 - Math.floor(Math.log10(credits))))
-  return new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: digits }).format(credits)
+  if (typeof cents !== 'number' || !(cents === 0 || (cents >= 1e-10 && cents <= 1e11))) return null
+  const credits = cents / 100
+  const isExact = Math.abs(Number(credits.toFixed(8)) - credits) <= credits * 1e-15
+  const digits = isExact ? 8 : Math.max(4, 3 - Math.floor(Math.log10(credits)))
+  return new Intl.NumberFormat(locale, { minimumFractionDigits: isExact ? 2 : 4, maximumFractionDigits: digits }).format(credits)
 }
 
 /** GET /api/mobile/transfer/quote?bytes=N → {credits, balanceCents, creditsText}；credits 是分，显示用 creditsText */

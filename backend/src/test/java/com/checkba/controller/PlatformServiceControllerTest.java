@@ -213,6 +213,13 @@ class PlatformServiceControllerTest {
             Object exact = ((Map<String, Object>) data(f.controller().remote(null)).get("asrPrice")).get("exactCentsPerUnit");
             assertEquals(c[1], exact == null ? null : exact.toString());
         }
+        Fixture free = fixture(true, true);
+        when(free.gateway().getPricing(anyInt())).thenReturn(MAPPER.readTree("""
+                {"pricing":[
+                  {"service":"asr","op":"*","unit":"minute","creditsPerUnit":3,"enabled":true},
+                  {"service":"asr","op":"transcribe","unit":"minute","creditsPerUnit":0,"exactCentsPerUnit":0,"enabled":true}
+                ]}"""));
+        assertEquals(Map.of("unit", "minute", "creditsPerUnit", 0, "exactCentsPerUnit", 0), data(free.controller().remote(null)).get("asrPrice"));
     }
 
     @Test

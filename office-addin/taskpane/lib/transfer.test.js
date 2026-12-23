@@ -190,7 +190,8 @@ test('传输报价显示：分换算成 Credits，不足一分照实写全，数
   assert.deepEqual([60, 1, 1.2, 0.0437, 0.178944, 0.005, 0, 100 / 3].map((c) => creditsText(c, 'en-US')),
     ['0.60', '0.01', '0.012', '0.000437', '0.00178944', '0.00005', '0.00', '0.3333'])
   assert.equal(creditsText(123456789, 'de-DE'), '1.234.567,89')
-  for (const bad of [null, undefined, '', 'abc', NaN, Infinity, -1, 1e23]) assert.equal(creditsText(bad, 'en-US'), null, String(bad))
+  assert.deepEqual([10.0000001, 1000000.1234567].map((c) => creditsText(c, 'en-US')), ['0.1000', '10,000.0012'])
+  for (const bad of [null, undefined, '', ' ', 'abc', false, [], NaN, Infinity, -1, 1e-19, 1e23]) assert.equal(creditsText(bad, 'en-US'), null, String(bad))
 })
 
 test('fetchQuote：creditsText 用精确价，旧服务端没有时用整分价；两样都没有就报错，不显示免费', async () => {
@@ -201,5 +202,5 @@ test('fetchQuote：creditsText 用精确价，旧服务端没有时用整分价�
   assert.equal(await quote({ credits: 1, exactCents: 0.0437 }), creditsText(0.0437))
   assert.equal(await quote({ credits: 1, exactCents: 0 }), creditsText(0))
   assert.equal(await quote({ credits: 1 }), creditsText(1))
-  await assert.rejects(() => quote({ credits: null }))
+  for (const none of [{ credits: null }, { credits: ' ' }, { credits: 1, exactCents: false }]) await assert.rejects(() => quote(none))
 })

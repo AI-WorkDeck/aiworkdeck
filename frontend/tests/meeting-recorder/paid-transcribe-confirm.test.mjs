@@ -355,6 +355,7 @@ test('精确单价：每分钟价写全，总价照实显示，余额不足按�
   assert.deepEqual(estimateAsrCost(intl, 58633, 'en-US'), { kind: 'total', credits: '0.001749', needCents: 1 })
   assert.equal(estimateAsrCost(minute(0.14), 50 * 60000).needCents, 7, '浮点尾巴不能多要一分')
   assert.equal(estimateAsrCost(intl, 670601).needCents, 3, '真实的零头（2.0000004224 分）不能抹掉')
+  assert.equal(estimateAsrCost(minute(0.010441), 5746576).needCents, 2, '再小的真实零头（1.00000000026667 分）也不能抹掉')
   const d = deps({ ctx: PLATFORM, balance: 10, price: intl })
   await confirmPaidTranscription({ durationMs: 60 * 60000 }, d)
   assert.match(d.dialogs[0].content, /paidConfirmInsufficient/)
@@ -366,6 +367,10 @@ test('价钱显示：报价给几位就写几位，写不完的留四位有效�
   assert.deepEqual([100 / 3, 0.0437 / 3, 0.0000004, 1234.56789012].map((c) => text(c)), ['0.3333', '0.0001457', '0.000000004', '12.3457'])
 })
 
+test('价钱显示：写不完的估算最多四位有效数字、至少四位小数；上下限内的收费都不显示成 0，整分一分不差', () => {
+  assert.deepEqual([10.0000001, 1000000.1234567, 1e-10, 99999999999].map((c) => text(c)), ['0.1000', '10,000.0012', '0.000000000001', '999,999,999.99'])
+})
+
 test('价钱显示：按界面语言写数字', () => {
   assert.equal(text(123456789, 'de-DE'), '1.234.567,89')
   assert.equal(text(0.0437, 'fr-FR'), '0,000437')
@@ -374,7 +379,7 @@ test('价钱显示：按界面语言写数字', () => {
 })
 
 test('价钱显示：没有价、不是数、负数、大到记不准，一律给 null，不冒充 0', () => {
-  for (const bad of [null, undefined, '', 'abc', NaN, Infinity, -1, 1e23, 1e24]) assert.equal(text(bad), null, String(bad))
+  for (const bad of [null, undefined, '', ' ', 'abc', false, [], [null], NaN, Infinity, -1, 1e-19, Number.MIN_VALUE, Number.MAX_SAFE_INTEGER, 1e23]) assert.equal(text(bad), null, String(bad))
   assert.equal(estimateAsrCost(minute(1e23), 60000), null)
 })
 
@@ -424,5 +429,5 @@ test('桌面端取件确认：显示精确价，旧后端退回整分价；没�
   assert.deepEqual((await catalogDownload({ credits: 1, exactCents: 0.0437 }, 'fr-FR')).params, shown('0,000437'))
   assert.deepEqual((await catalogDownload({ credits: 1, exactCents: 0 }, 'en-US')).params, shown('0.00'))
   assert.deepEqual((await catalogDownload({ credits: 1 }, 'en-US')).params, shown('0.01'))
-  assert.deepEqual(await catalogDownload({ credits: null }, 'en-US'), { params: [], posts: 0, error: 'projects.catalogFailed' })
+  for (const none of [{ credits: null }, {}, { credits: ' ' }, { credits: 1, exactCents: false }]) assert.deepEqual(await catalogDownload(none, 'en-US'), { params: [], posts: 0, error: 'projects.catalogFailed' })
 })
