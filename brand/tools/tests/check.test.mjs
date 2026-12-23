@@ -183,7 +183,12 @@ test('attribution and the Kotlin namespace pass, the application id does not', (
   assert.deepEqual(keys({ 'LICENSE.txt': 'AI WorkDeck', 'web/THIRD-PARTY-NOTICES.txt': 'AI WorkDeck', 'a.js': '/* SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors */x()' }), [])
   assert.deepEqual(keys({ 'app/classes2.dex': 'com.aiworkdeck.mobile.data.Catalog$Companion' }), [])
   assert.deepEqual(keys({ 'app/classes2.dex': 'com.aiworkdeck.mobile.cn' }), ['ids.ios.bundleId'])
-  assert.deepEqual(keys({ 'app/AndroidManifest.xml': 'com.aiworkdeck.mobile.data' }), ['ids.android.applicationIdIntl'])
+  assert.deepEqual(keys({ 'app/classes2.dex': '\x20Lcom.aiworkdeck.mobile.App xcom.aiworkdeck.mobile.App' }), [])
+  assert.deepEqual(keys({ 'app/AndroidManifest.xml': Buffer.from('com.aiworkdeck.mobile.MainActivity', 'utf16le') }), [])
+  assert.deepEqual(keys({ 'app/AndroidManifest.xml': Buffer.from('com.aiworkdeck.mobile', 'utf16le') }), ['ids.android.applicationIdIntl'])
+  assert.deepEqual(keys({ 'app/AndroidManifest.xml': 'com.aiworkdeck.mobile.preview' }), ['ids.android.applicationIdIntl'])
+  assert.deepEqual(keys({ 'app/AndroidManifest.xml': 'com.aiworkdeck.mobile.cn/com.aiworkdeck.mobile.App' }), ['ids.ios.bundleId'], 'a class name does not excuse the id next to it')
+  assert.deepEqual(keys({ 'app/strings.xml': 'com.aiworkdeck.mobile.data' }), ['ids.android.applicationIdIntl'])
 })
 
 test('the search over several threads finds the same', () => {

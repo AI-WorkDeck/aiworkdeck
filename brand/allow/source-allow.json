@@ -25,10 +25,14 @@
     { "path": "**/tests/**", "reason": "Tests of the default brand." },
     { "path": "**/*.test.*", "reason": "Tests of the default brand." },
     { "path": "**/src/test/**", "reason": "Tests of the default brand." },
+    { "path": "contract/api/mobile-v1.yaml", "reason": "Pinned copy of the main repo's API description (mobile repo)." },
+    { "path": "contract/fixtures/**", "reason": "Test data of the four apps (mobile repo)." },
+    { "path": "android/store/{*.md,cn-submission/*.md,play-submission/*,wechat-open/*}", "reason": "Our own papers for the stores, not part of a build (mobile repo)." },
+    { "path": "fastlane/metadata/review_information/*.example", "reason": "Our own papers for the stores, not part of a build (mobile repo)." },
     { "path": "ios/{Tests,UITests}/**", "reason": "Tests of the default brand (mobile repo)." }
   ],
   "values": [
-    { "path": "{android,ios,harmony,contract}/**", "value": "^com[./]aiworkdeck[./]mobile([./](?!(cn|session|huawei)\\b)\\w+)+$", "reason": "The Kotlin, Swift and ArkTS code namespace. Users never see it." },
+    { "path": "{android,ios,harmony,contract}/**", "value": "^com[./]aiworkdeck[./]mobile([./](?!(cn|session|huawei)\\b)\\w+)+[.]?$", "reason": "The Kotlin, Swift and ArkTS code namespace. Users never see it." },
     { "path": "android/**", "value": "^com\\.aiworkdeck\\.mobile$", "reason": "The same namespace in package statements. The application id is in brand.json." }
   ],
   "unopened": [

@@ -256,7 +256,7 @@ export function createScanner(def, { built = null, extraArt = [] } = {}) {
         const rule = list[i]
         // The ASCII name in one case only (aiworkdeck, AIWORKDECK) is an identifier; the id rules judge those.
         if (rule.value === ascii && (m[0] === m[0].toLowerCase() || m[0] === m[0].toUpperCase())) { re.lastIndex = m.index + 1; continue }
-        hits.push({ key: rule.key, value: rule.value, text: m[0], index: m.index, word: wordAround(text, m.index, m[0].length), line: lineAround(text, m.index) })
+        hits.push({ key: rule.key, value: rule.value, text: m[0], index: m.index, ...wordAround(text, m.index, m[0].length), line: lineAround(text, m.index) })
       }
     }
     // One place counts once: 公富 inside the full company name is not a second hit.
@@ -310,7 +310,7 @@ function wordAround(text, index, length) {
   let b = index + length
   while (a > 0 && index - a < 120 && /[\w.$:/@-]/.test(text[a - 1])) a -= 1
   while (b < text.length && b - index - length < 120 && /[\w.$:/@-]/.test(text[b])) b += 1
-  return text.slice(a, b)
+  return { word: text.slice(a, b), at: index - a }
 }
 
 function lineAround(text, index) {
@@ -324,12 +324,14 @@ export function readAllowList(file) {
   const { paths = [], values = [], unopened = [] } = JSON.parse(fs.readFileSync(file, 'utf8'))
   for (const e of [...paths, ...values, ...unopened]) if (!e.reason) throw new Error(`${file}: every entry needs a reason`)
   const byPath = [paths, unopened].map((l) => l.map((e) => ({ re: globToRegExp(e.path), reason: e.reason })))
-  const byValue = values.map((e) => ({ path: globToRegExp(e.path || '**'), re: new RegExp(e.value), reason: e.reason }))
+  const byValue = values.map((e) => ({ path: globToRegExp(e.path || '**'), re: new RegExp(e.value, 'g'), reason: e.reason }))
+  // The expression must match at the hit itself, not at a harmless name next to it.
+  const covers = (re, { word, text, at = 0 }) => Array.from((word || text).matchAll(re)).some((m) => m.index <= at && at + text.length <= m.index + m[0].length)
   const find = (list, name) => list.find((e) => e.re.test(name))?.reason ?? null
   return {
     allowsPath: (name) => find(byPath[0], name),
     allowsSealed: (name) => find(byPath[0], name) ?? find(byPath[1], name),
-    allows: (hit) => find(byPath[0], hit.file) ?? byValue.find((e) => e.path.test(hit.file) && e.re.test(hit.word || hit.text))?.reason ?? null,
+    allows: (hit) => find(byPath[0], hit.file) ?? byValue.find((e) => e.path.test(hit.file) && covers(e.re, hit))?.reason ?? null,
   }
 }
 

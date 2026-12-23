@@ -8,8 +8,8 @@
     { "path": "**/openapi/mobile-v1.yaml", "reason": "API description, not shown to users." }
   ],
   "values": [
-    { "path": "**/classes*.dex", "value": "^L?com\\.aiworkdeck\\.mobile(\\.(?!(cn|session|huawei)\\b)\\w+)+", "reason": "Kotlin code namespace. Users never see it." },
-    { "path": "**/{mapping.txt,*.map}", "value": "^L?com\\.aiworkdeck\\.mobile(\\.(?!(cn|session|huawei)\\b)\\w+)+", "reason": "The same namespace in ProGuard mappings." }
+    { "path": "**/{classes*.dex,AndroidManifest.xml,*.apk,*.aab}", "value": "com[./]aiworkdeck[./]mobile[./](?!(cn|session|huawei|preview)\\b|DYNAMIC_RECEIVER|androidx)\\w+", "reason": "Kotlin code namespace. Users never see it. Names built from the application id (.cn, .preview, ...) stay forbidden." },
+    { "path": "**/{mapping.txt,*.map}", "value": "com[./]aiworkdeck[./]mobile[./](?!(cn|session|huawei|preview)\\b|DYNAMIC_RECEIVER|androidx)\\w+", "reason": "The same namespace in ProGuard mappings." }
   ],
   "unopened": []
 }
