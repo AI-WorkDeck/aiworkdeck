@@ -129,7 +129,7 @@ export default {
     "moreOverdue": "Ακόμη {count} σε καθυστέρηση",
     "open": "Άνοιγμα {name}",
     "openShort": "Άνοιγμα",
-    "complete": "Ολοκλήρωση",
+    "complete": "Σήμανση ως ολοκληρωμένη",
     "addNextStep": "Προσθήκη επόμενου βήματος",
     "completed": "Ολοκληρώθηκε: «{title}»",
     "undo": "Αναίρεση",

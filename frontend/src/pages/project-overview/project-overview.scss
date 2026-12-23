@@ -354,6 +354,11 @@ $color-accent: var(--awd-mint); // Mint Green
   }
 }
 
+.switcher-welcome text {
+  color: var(--awd-accent-text);
+  font-size: var(--awd-font-size-body);
+}
+
 /* 「项目概览」在上、「全部项目…」在下时只保留一条分隔线 */
 .switcher-home + .switcher-all {
   border-top: none;

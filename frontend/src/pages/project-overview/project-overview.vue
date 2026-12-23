@@ -66,6 +66,9 @@
               <view v-if="hasNamedProject" class="switcher-item switcher-home" @tap="goProjectHome">
                 <text>{{ $t('workbench.projectHome') }}</text>
               </view>
+              <view v-if="hasNamedProject" class="switcher-item switcher-welcome" @tap="projectSwitcherOpen = false; openWelcomeTab()">
+                <text>{{ $t('welcome.openWelcome') }}</text>
+              </view>
               <view v-if="hasNamedProject && !isClientView" class="switcher-item" @tap="openMatterArchive('export')">
                 <text>{{ $t('version.archiveMenuExport') }}</text>
               </view>
@@ -1181,7 +1184,6 @@
                   @new-document="onOverviewNewDocument"
                   @choose-files="onOverviewChooseFiles"
                   @import-files="onOverviewImportFiles"
-                  @open-welcome="openWelcomeTab"
                 />
               </view>
               <!-- 初始空状态 (仅当左侧也没有文件时) -->

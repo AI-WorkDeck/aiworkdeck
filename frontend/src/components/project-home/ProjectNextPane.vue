@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
   项目概览的中间主列（dev-board#2641）：打开案子，我现在该做什么。
-  顺序固定：主角 → 之后的任务 → 最近文件 → 最近对话 → 打开欢迎页。
+  顺序固定：主角 → 之后的任务 → 最近文件 → 最近对话。
 
   两个宿主：工作台中栏（没有打开任何标签时，取代「选择文件开始工作」），以及 pages/project-home 直链页。
   规则（谁当主角、给哪些按钮、切几行、时间怎么说）全在 overviewNext.js；数据读 projectOverviewStore 与
@@ -38,7 +38,7 @@
           <view v-else class="next-hero-title" :title="heroTitle"><span class="next-hero-title-text" dir="auto">{{ heroTitle }}</span></view>
 
           <view v-if="heroTime" class="next-hero-meta">
-            <text class="next-hero-when" :class="{ 'is-overdue': heroTime.overdue }">{{ heroTime.lead }}</text>
+            <text class="next-hero-when" :class="heroTime.tone && 'is-' + heroTime.tone">{{ heroTime.lead }}</text>
             <text v-if="heroTime.rest" class="next-hero-date">{{ '· ' + heroTime.rest }}</text>
             <component :is="'button'" v-if="peersLabel" type="button" class="next-link next-hero-peers" @click="expandPeers">{{ peersLabel }}</component>
           </view>
@@ -83,7 +83,7 @@
               type="button"
               class="next-link next-add-next"
               @click="startNextStep"
-            >{{ $t('projects.next.addNextStep') }}</component>
+            ><LinkGlyph name="plus" />{{ $t('projects.next.addNextStep') }}</component>
           </template>
         </view>
       </view>
@@ -111,7 +111,7 @@
       <view v-if="showTasks" class="next-group next-tasks">
         <view class="next-group-head">
           <text class="next-group-title" role="heading" aria-level="2">{{ $t('projects.next.tasksTitle') }}</text>
-          <component :is="'button'" v-if="rules.canEdit" type="button" class="next-link next-add-task" @click="$emit('open-task', null)">{{ $t('projects.next.addTask') }}</component>
+          <component :is="'button'" v-if="rules.canEdit" type="button" class="next-link next-add-task" @click="$emit('open-task', null)"><LinkGlyph name="plus" />{{ $t('projects.next.addTask') }}</component>
         </view>
         <TransitionGroup name="next-row" tag="div" class="next-rows">
           <view v-for="row in taskRows" :key="row.key" class="next-row next-task-row" :data-row-key="row.key">
@@ -133,7 +133,7 @@
             >
               <span class="next-row-title" :title="row.title"><span class="next-row-title-text" dir="auto">{{ row.title }}</span></span>
               <span v-if="row.assignee" class="next-row-meta next-row-assignee" :title="row.assignee">{{ row.assignee }}</span>
-              <span v-if="row.when.text" class="next-row-meta next-row-when" :class="{ 'is-overdue': row.when.overdue }">{{ row.when.text }}</span>
+              <span v-if="row.when.text" class="next-row-meta next-row-when" :class="row.when.tone && 'is-' + row.when.tone">{{ row.when.text }}</span>
             </component>
           </view>
         </TransitionGroup>
@@ -144,7 +144,7 @@
       <view v-if="showFiles" class="next-group next-files">
         <view class="next-group-head">
           <text class="next-group-title" role="heading" aria-level="2">{{ $t('projects.next.filesTitle') }}</text>
-          <component :is="'button'" v-if="rules.canEdit" type="button" class="next-link next-new-doc" aria-haspopup="menu" @click="$emit('new-document', $event.currentTarget)">{{ $t('projects.next.newDocument') }}</component>
+          <component :is="'button'" v-if="rules.canEdit" type="button" class="next-link next-new-doc" aria-haspopup="menu" @click="$emit('new-document', $event.currentTarget)"><LinkGlyph name="plus" />{{ $t('projects.next.newDocument') }}</component>
         </view>
         <TransitionGroup name="next-row" tag="div" class="next-rows">
           <view v-for="f in fileList.rows" :key="f.id" class="next-row next-file-row">
@@ -180,10 +180,9 @@
       </view>
 
       <!-- 页脚：哪一组没画出来，它的入口就落到这里；空项目时居中排在投放区下面 -->
-      <view v-if="settled && (footerAddTask || footerNewDoc || welcomeLink)" class="next-footer" :class="{ 'is-centered': showDropZone }">
-        <component :is="'button'" v-if="footerAddTask" type="button" class="next-link next-add-task" @click="$emit('open-task', null)">{{ $t('projects.next.addTask') }}</component>
-        <component :is="'button'" v-if="footerNewDoc" type="button" class="next-link next-new-doc" aria-haspopup="menu" @click="$emit('new-document', $event.currentTarget)">{{ $t('projects.next.newDocument') }}</component>
-        <component :is="'button'" v-if="welcomeLink" type="button" class="next-link next-welcome" @click="$emit('open-welcome')">{{ $t('welcome.openWelcome') }}</component>
+      <view v-if="settled && (footerAddTask || footerNewDoc)" class="next-footer" :class="{ 'is-centered': showDropZone }">
+        <component :is="'button'" v-if="footerAddTask" type="button" class="next-link next-add-task" @click="$emit('open-task', null)"><LinkGlyph name="plus" />{{ $t('projects.next.addTask') }}</component>
+        <component :is="'button'" v-if="footerNewDoc" type="button" class="next-link next-new-doc" aria-haspopup="menu" @click="$emit('new-document', $event.currentTarget)"><LinkGlyph name="plus" />{{ $t('projects.next.newDocument') }}</component>
       </view>
     </view>
   </view>
@@ -192,6 +191,7 @@
 <script>
 import AwdInlineError from '@/components/AwdInlineError.vue'
 import FileNameText from '@/components/project-home/FileNameText.vue'
+import LinkGlyph from '@/components/project-home/LinkGlyph.vue'
 import { ICONS, fileGlyph } from '@/config/icons.js'
 import { fileKindClass } from '@/pages/project-overview/fileKind.js'
 import { host } from '@/services/host.js'
@@ -212,7 +212,7 @@ const NO_CONVERSATIONS = { rows: [], more: false }
 
 export default {
   name: 'ProjectNextPane',
-  components: { AwdInlineError, FileNameText },
+  components: { AwdInlineError, FileNameText, LinkGlyph },
   props: {
     projectId: { type: [Number, String], required: true },
     /** 当前用户的本机 id；拿不到时有负责人的任务一律不算「我的」 */
@@ -228,13 +228,12 @@ export default {
     hasClientMembers: { type: Boolean, default: null },
     /** 宿主正在导入文件 */
     importing: { type: Boolean, default: false },
-    welcomeLink: { type: Boolean, default: true },
     /** 右侧面板此刻正列着「近期对话」：同屏不列第二遍 */
     hideConversations: { type: Boolean, default: false },
   },
   // open-task(task | null=新建)；open-file({fileId})；view-all('tasks'|'files'|'conversations')；
   // import-files(File[]) 在 drop 同步阶段就已捕获；new-document(触发按钮的 DOM，菜单贴着它弹)
-  emits: ['open-task', 'open-file', 'open-conversation', 'view-all', 'new-document', 'choose-files', 'import-files', 'open-welcome'],
+  emits: ['open-task', 'open-file', 'open-conversation', 'view-all', 'new-document', 'choose-files', 'import-files'],
   data() {
     return {
       now: new Date(),
@@ -343,7 +342,7 @@ export default {
     },
     taskRows() {
       return this.taskList.rows.map((row) => {
-        if (row.kind === 'next') return { key: row.key, task: null, title: row.text, assignee: '', when: { text: '', overdue: false } }
+        if (row.kind === 'next') return { key: row.key, task: null, title: row.text, assignee: '', when: { text: '', tone: '' } }
         const task = row.task
         const others = !this.rules.isClient && task.assigneeId != null && !isMine(task, this.rules)
         return { key: row.key, task, title: task.title || '', assignee: others ? personalName(task.assigneeName) : '', when: taskWhen(task, this.tr, this.now, this.locale) }

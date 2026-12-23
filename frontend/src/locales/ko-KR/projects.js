@@ -129,7 +129,7 @@ export default {
     moreOverdue: '기한 지난 항목 {count}건 더',
     open: '{name} 열기',
     openShort: '열기',
-    complete: '완료',
+    complete: '완료로 표시',
     addNextStep: '다음 단계 추가',
     completed: '“{title}” 완료함',
     undo: '실행 취소',

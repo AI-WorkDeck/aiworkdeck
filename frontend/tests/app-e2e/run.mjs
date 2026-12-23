@@ -864,7 +864,7 @@ try {
     // 组件根类名即 e2e 稳定锚点（仓里既有惯例：.cloud-bar / .adopt-dialog / .clip-panel）。
     // 只等容器是不够的——子组件挂载失败时容器照样在。
     // 动态 / 文件 / 对话没有内容时整组不渲染（dev-board#2641），所以只等恒在的几块。
-    for (const sel of ['.project-home-pane', '.profile-header', '.project-next-pane', '.next-welcome']) {
+    for (const sel of ['.project-home-pane', '.profile-header', '.project-next-pane']) {
       await page.waitForSelector(sel, { timeout: 20000 })
     }
     const t = await textOf()
@@ -3228,7 +3228,7 @@ try {
   await step('J12 反向护栏：不出现工作台中文空态文案', async () => {
     // 只钉这一个具体串（文件名等用户数据本来就含中文，不能全页禁 CJK）。
     const t = await textOf()
-    for (const zh of ['选择文件开始工作', '最近文件', '之后的任务', '打开欢迎页']) {
+    for (const zh of ['选择文件开始工作', '最近文件', '之后的任务']) {
       if (t.includes(zh)) throw new Error('en-US 下工作台仍出现中文空态文案「' + zh + '」')
     }
   })

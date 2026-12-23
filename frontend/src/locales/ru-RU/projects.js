@@ -129,7 +129,7 @@ export default {
     "moreOverdue": "Ещё просрочено: {count}",
     "open": "Открыть {name}",
     "openShort": "Открыть",
-    "complete": "Выполнено",
+    "complete": "Отметить выполненным",
     "addNextStep": "Добавить следующий шаг",
     "completed": "Задача «{title}» выполнена",
     "undo": "Отменить",

@@ -145,7 +145,7 @@ export default {
     moreOverdue: '另有 {count} 件已逾期',
     open: '打开 {name}',
     openShort: '打开',
-    complete: '完成',
+    complete: '标为完成',
     addNextStep: '添加下一步',
     completed: '已完成“{title}”',
     undo: '撤销',

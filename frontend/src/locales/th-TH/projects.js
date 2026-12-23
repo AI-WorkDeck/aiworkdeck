@@ -129,7 +129,7 @@ export default {
     moreOverdue: 'เลยกำหนดอีก {count} รายการ',
     open: 'เปิด {name}',
     openShort: 'เปิด',
-    complete: 'เสร็จแล้ว',
+    complete: 'ทำเครื่องหมายว่าเสร็จ',
     addNextStep: 'เพิ่มขั้นตอนถัดไป',
     completed: 'ทำ “{title}” เสร็จแล้ว',
     undo: 'เลิกทำ',

@@ -681,6 +681,15 @@ check('工作台里「项目概览」是开左栏面板，不是跳页也不是�
   return null
 })
 
+check('打开着项目时，欢迎页从顶栏切换器进（项目概览主列不再放这个链接）', () => {
+  const src = readVue('src/pages/project-overview/project-overview.vue')
+  const at = src.indexOf('switcher-welcome')
+  if (at < 0) return '切换器里缺 .switcher-welcome 一项'
+  if (at < src.indexOf('switcher-home') || at > src.indexOf('switcher-all')) return '「打开欢迎页」应当排在「项目概览」之后、「全部项目…」之前'
+  if (!src.slice(at, at + 160).includes('projectSwitcherOpen = false; openWelcomeTab()')) return '点了应当收起切换器并打开欢迎标签'
+  return null
+})
+
 check('rail 第一项是项目概览，左栏渲染 ProjectHomePane', () => {
   const rail = readFrontend('src/config/leftSidebarPlugins.js')
   const i = rail.indexOf('LEFT_SIDEBAR_PLUGINS = [')

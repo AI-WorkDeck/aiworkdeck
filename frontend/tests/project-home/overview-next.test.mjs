@@ -10,7 +10,7 @@ import enProjects from '../../src/locales/en-US/projects.js'
 import enCalendar from '../../src/locales/en-US/calendar.js'
 import {
   chooseHero, urgentTask, heroActions, heroTimeLine, heroPeers, peersText, buildTaskRows, taskWhen, sliceGroup,
-  summarizeFiles, summarizeConversations, mergeActivity, splitFileName, nextStepDraft, msToNextMidnight, isMine, profileRows, clientMembership, fileRows, isLiveRun, PROFILE_EDIT_ORDER,
+  summarizeFiles, summarizeConversations, mergeActivity, elideMiddle, nextStepDraft, msToNextMidnight, isMine, profileRows, clientMembership, fileRows, isLiveRun, PROFILE_EDIT_ORDER,
 } from '../../src/components/project-home/overviewNext.js'
 
 const tr = (tables) => (key, params = {}, plural) => {
@@ -194,18 +194,18 @@ test('缺字段的任务对象（后端不给客户 assigneeId / assigneeName / 
 
 test('时间文案：逾期写成文字，不只靠颜色', () => {
   const line = (d, over, loc = 'zh-CN', t = zh) => heroTimeLine(task(1, d, over), t, NOW, loc)
-  assert.deepEqual(line('2026-12-20'), { lead: '已逾期 3 天', rest: '12月20日 周日', overdue: true })
-  assert.deepEqual(line('2026-12-23', { dueTime: '14:30:00' }), { lead: '今天截止', rest: '14:30', overdue: false })
-  assert.deepEqual(line('2026-12-23'), { lead: '今天截止', rest: '', overdue: false })
-  assert.deepEqual(line('2026-12-24'), { lead: '明天截止', rest: '12月24日 周四', overdue: false })
+  assert.deepEqual(line('2026-12-20'), { lead: '已逾期 3 天', rest: '12月20日 周日', tone: 'overdue' })
+  assert.deepEqual(line('2026-12-23', { dueTime: '14:30:00' }), { lead: '今天截止', rest: '14:30', tone: 'today' })
+  assert.deepEqual(line('2026-12-23'), { lead: '今天截止', rest: '', tone: 'today' })
+  assert.deepEqual(line('2026-12-24'), { lead: '明天截止', rest: '12月24日 周四', tone: '' })
   assert.equal(line('2026-12-29').lead, '12月29日 周二 截止')
   assert.equal(line('2026-12-22', {}, 'en-US', en).lead, '1 day overdue')
   assert.equal(line('2026-12-24', {}, 'en-US', en).rest, 'Thu, Dec 24')
   assert.equal(heroTimeLine({ title: 'x' }, zh, NOW, 'zh-CN'), null)
   const when = (d, over) => taskWhen(task(1, d, over), zh, NOW, 'zh-CN')
-  assert.deepEqual(when('2026-12-20'), { text: '已逾期 3 天', overdue: true })
-  assert.deepEqual(when('2026-12-23', { dueTime: '09:00' }), { text: '今天 09:00', overdue: false })
-  assert.equal(when('2026-12-24').text, '明天')
+  assert.deepEqual(when('2026-12-20'), { text: '已逾期 3 天', tone: 'overdue' })
+  assert.deepEqual(when('2026-12-23', { dueTime: '09:00' }), { text: '今天 09:00', tone: 'today' })
+  assert.deepEqual(when('2026-12-24'), { text: '明天', tone: '' })
   assert.equal(when('2026-12-25').text, '12月25日 周五')
   assert.equal(when('2027-01-08').text, '2027年1月8日 周五')
 })
@@ -248,12 +248,23 @@ test('手填完成生成的任务：截到 500 字、今天、TODO，不带提�
   assert.deepEqual(Object.keys(d).sort(), ['dueDate', 'notes', 'origin', 'projectId', 'title', 'type'])
 })
 
-test('文件名中间省略：保留扩展名与尾部几个字，拼起来仍是全名', () => {
-  const { head, tail } = splitFileName('关于某某公司设备购销合同纠纷一案的证据目录第三版.docx')
-  assert.ok(tail.endsWith('.docx') && tail.length > 5)
-  assert.equal(head + tail, '关于某某公司设备购销合同纠纷一案的证据目录第三版.docx')
-  assert.deepEqual(splitFileName('a.docx'), { head: 'a.docx', tail: '' })
-  assert.deepEqual(splitFileName(''), { head: '', tail: '' })
+test('文件名中间省略：一整句「前段…后段」，任何宽度下省略号两边都没有空隙，扩展名与末尾几个字始终在', () => {
+  // 中文 13、西文 7、省略号 10：贴近真实字宽，宽度连续变化
+  const measure = (t) => Array.from(t).reduce((n, c) => n + (c === '…' ? 10 : /[ -~]/.test(c) ? 7 : 13), 0)
+  const names = ['附件07-FinalExecuted_EquipmentPurchaseAndInstallationAgreement_Amended 双方 盖章扫描件.docx', '设备到货验收记录与逐项缺陷清单以及双方现场代表签字确认的整改时间安排汇总说明终稿-虚构.docx']
+  for (const name of names) {
+    assert.equal(elideMiddle(name, measure(name), measure), name, '放得下就不动')
+    for (let width = 200; width < measure(name); width += 1) {
+      const out = elideMiddle(name, width, measure)
+      const [head, tail] = out.split('…')
+      assert.ok(measure(out) <= width && width - measure(out) < 13 + 7 * 2, `${width}: 尽量填满`)
+      assert.ok(name.startsWith(head) && name.endsWith(tail) && tail.endsWith('.docx') && tail.length > 7)
+      assert.ok(!/\s…|…\s/.test(out), `${width}: 省略号两边没有空格`)
+    }
+  }
+  assert.equal(elideMiddle('a.docx', 5, measure), '….docx', '再窄也留扩展名')
+  assert.equal(elideMiddle('', 100, measure), '')
+  assert.equal(elideMiddle('没有量到宽度.docx', 0, measure), '没有量到宽度.docx')
 })
 
 test('案件信息：只列已填的，顺序固定，不含下一步；参与人多于 1 位才有', () => {
@@ -261,7 +272,7 @@ test('案件信息：只列已填的，顺序固定，不含下一步；参与�
     { fieldKey: 'client', fieldValue: '甲' }, { fieldKey: 'matterType', fieldValue: null }, { fieldKey: 'openedAt', fieldValue: '2026-12-22', source: 'default' },
     { fieldKey: 'nextStep', fieldValue: '手填' }, { fieldKey: 'counterparty', fieldValue: '乙' },
   ]
-  assert.deepEqual(profileRows(fields, 1), { rows: ['client', 'counterparty', 'openedAt'], members: 0, empty: false, complete: false })
+  assert.deepEqual(profileRows(fields, 1), { lead: '', rows: ['client', 'counterparty', 'openedAt'], members: 0, empty: false, complete: false })
   assert.equal(profileRows(fields, 3).members, 3)
   assert.deepEqual(profileRows([{ fieldKey: 'openedAt', fieldValue: '2026-12-22', source: 'default' }], 1).rows, [], '全空时只剩按钮，不列建档时间')
   assert.equal(profileRows(fields.map((f) => ({ ...f, fieldValue: 'x' })), 1).complete, true)
@@ -302,4 +313,25 @@ test('动态里的后台任务：没了结的才进，已结束 / 已取消的�
   assert.deepEqual(keys([run('a', 'FINISHED'), run('b', 'CANCELLED'), run('c', null), run('d', 'RUNNING'), run('e', 'ERROR')]), ['RUNNING', 'ERROR'])
   for (const s of ['PAUSED', 'AWAITING_APPROVAL', 'AWAITING_INPUT', 'INTERRUPTED']) assert.ok(isLiveRun({ status: s }), s + ' 还没了结')
   assert.deepEqual(keys([run('f', 'FINISHED', { kind: 'assignment' })]), ['FINISHED'])
+})
+
+test('案件信息：事项类型单独在最上面，不在行里重复；没填就没有这一行', () => {
+  const fields = [{ fieldKey: 'client', fieldValue: '甲' }, { fieldKey: 'matterType', fieldValue: '买卖合同纠纷' }, { fieldKey: 'openedAt', fieldValue: null }]
+  const shown = profileRows(fields, 1)
+  assert.deepEqual([shown.lead, shown.rows], ['matterType', ['client']])
+  assert.equal(profileRows([{ fieldKey: 'matterType', fieldValue: '买卖合同纠纷' }], 1).lead, 'matterType', '只填了它也算有内容')
+  assert.equal(profileRows([{ fieldKey: 'matterType', fieldValue: ' ' }, { fieldKey: 'client', fieldValue: '甲' }], 1).lead, '')
+})
+
+test('最近文件：同一分钟里的按文件名自然序升序，不倒着排；主角取排序后的第一个', () => {
+  const at = (name, updatedAt, id) => file(id, { name, updatedAt })
+  const s = summarizeFiles([
+    at('10-附件.docx', '2026-12-20T10:00:01.5', 1), at('02-补充协议.docx', '2026-12-20T10:00:59', 2), at('01-购销合同.docx', '2026-12-20T10:00:00', 3),
+    at('旧.docx', '2026-12-19T23:59:59', 4), at('新.docx', '2026-12-20T10:01:00', 5), at('03-签收单.docx', '2026-12-20T10:00:30', 6), at('04-沟通记录.docx', '2026-12-20T10:00:10', 7), at('没有时间.docx', null, 8),
+  ])
+  assert.deepEqual(s.recent.map((f) => f.name), ['新.docx', '01-购销合同.docx', '02-补充协议.docx', '03-签收单.docx', '04-沟通记录.docx', '10-附件.docx'])
+  assert.equal(chooseHero({ tasks: [], nextStep: '', files: s.recent, access: lawyer, now: NOW }).file.name, '新.docx')
+  const same = summarizeFiles(Array.from({ length: 300 }, (_, i) => at(`${i + 1}.docx`, '2026-12-20T10:00:00', 1000 - i)))
+  assert.deepEqual(same.recent.map((f) => f.name), ['1.docx', '2.docx', '3.docx', '4.docx', '5.docx', '6.docx'])
+  assert.equal(same.total, 300)
 })

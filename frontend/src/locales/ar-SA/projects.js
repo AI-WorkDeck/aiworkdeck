@@ -129,7 +129,7 @@ export default {
     "moreOverdue": "متأخر أيضًا: {count}",
     "open": "فتح {name}",
     "openShort": "فتح",
-    "complete": "تم الإنجاز",
+    "complete": "وضع علامة منجز",
     "addNextStep": "إضافة الخطوة التالية",
     "completed": "تم إنجاز «{title}»",
     "undo": "تراجع",

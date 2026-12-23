@@ -12,8 +12,9 @@
 -->
 <template>
   <view class="project-home-pane" :class="{ 'is-compact': compact }">
-    <view v-if="profileReady" class="home-column">
+    <view class="home-column">
       <ProfileHeader
+        v-if="profileReady"
         ref="profileHeader"
         :project-id="projectId"
         :fields="profileFields"
@@ -26,7 +27,8 @@
         <text class="home-template-line-text">{{ templateLine }}</text>
       </view>
 
-      <!-- 动态是律师一方的工作记录，客户身份下整组没有 -->
+      <!-- 动态是律师一方的工作记录，客户身份下整组没有。版本时间线一回来就画，不等档案、统计和任务；
+           后两样要等身份确认（版本接口后端自己拒绝客户，它有内容就说明不是客户） -->
       <ActivityFeed
         v-if="!isClient"
         :versions="versions"
@@ -58,12 +60,16 @@ export default {
     compact: { type: Boolean, default: false },
     canEdit: { type: Boolean, default: false },
     isClient: { type: Boolean, default: false },
-    /** 宿主已经知道当前用户在这份案卷里的身份；确认之前只取案件信息 */
+    /** 宿主已经知道当前用户在这份案卷里的身份；确认之前只取案件信息与版本记录 */
     accessReady: { type: Boolean, default: true },
     /** C16：共享案卷的参与人总数（案件库名单：律师 + 客户）；null = 用本机统计 */
     sharedMemberCount: { type: Number, default: null },
   },
   emits: ['open-conversation', 'view-versions'],
+  data() {
+    // 确认过一次之后，身份重查期间沿用结论，动态不闪
+    return { accessKnown: this.accessReady }
+  },
   computed: {
     profileReady() {
       return !!overviewPart(this.projectId, 'profile')
@@ -79,7 +85,7 @@ export default {
       return this.sharedMemberCount == null ? Number(this.stats.memberCount) || 0 : this.sharedMemberCount
     },
     backgroundRuns() {
-      return Array.isArray(this.stats.backgroundRuns) ? this.stats.backgroundRuns : []
+      return this.accessKnown && Array.isArray(this.stats.backgroundRuns) ? this.stats.backgroundRuns : []
     },
     versions() {
       return this.data('versions') || []
@@ -88,7 +94,7 @@ export default {
       return (this.data('conversations') || {}).rows || []
     },
     tasks() {
-      const entry = taskStore.byProject[String(this.projectId)]
+      const entry = this.accessKnown ? taskStore.byProject[String(this.projectId)] : null
       return (entry && entry.list) || []
     },
     /** 只有要给进行中的 AI 任务配上对话名时，才需要对话清单 */
@@ -105,10 +111,13 @@ export default {
   watch: {
     // 工作台里换项目不会重建组件，换了 id 就整轮重取
     projectId() {
+      this.accessKnown = this.accessReady
       this.load()
     },
     accessReady(ready) {
-      if (ready) this.load()
+      if (!ready) return
+      this.accessKnown = true
+      this.load()
     },
     needsTitles: {
       immediate: true,
@@ -137,10 +146,11 @@ export default {
       this.load({ force: true })
     },
     load(options) {
-      loadOverview(this.projectId, ['profile'], options)
-      // 其余几份都是律师一方的：版本记录与文件树后端直接拒绝客户，统计里带着文件数与后台任务的标题
+      // 这两份在挂载的同一拍发出，不等身份确认：左栏要显示的主要就是它们，晚一拍整块就晚一拍出来
+      loadOverview(this.projectId, this.isClient ? ['profile'] : ['profile', 'versions'], options)
+      // 其余的等身份：文件树后端直接拒绝客户，统计里带着文件数与后台任务的标题
       if (!this.accessReady || this.isClient) return
-      loadOverview(this.projectId, ['stats', 'versions', 'files'], options)
+      loadOverview(this.projectId, ['stats', 'files'], options)
       loadProjectTasks(this.projectId, options).catch((e) => console.warn('[ProjectHomePane] 读取任务失败', e))
     },
     async onProfileSave(payload) {

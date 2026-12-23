@@ -278,9 +278,10 @@ const SHOTS = [
     id: 'workspace-welcome',
     async prepare(page, { base, projectId }) {
       await openWorkbench(page, base, projectId)
-      // 项目概览的页脚链接，可能在主列的滚动区下面
-      await page.waitForSelector('.next-welcome')
-      await page.$eval('.next-welcome', (el) => el.click())
+      // 顶栏项目切换器里的「打开欢迎页」，点了切换器自己收起
+      await page.click('.project-switcher')
+      await page.waitForSelector('.switcher-welcome', { visible: true })
+      await page.click('.switcher-welcome')
       await waitText(page, '上手指南')
       await waitText(page, '当前项目')
     },

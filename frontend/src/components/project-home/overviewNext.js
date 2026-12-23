@@ -128,7 +128,7 @@ export function formatDay(dateKey, now = new Date(), locale = 'zh-CN') {
 
 const joinTime = (text, time) => (time ? `${text} ${time}` : text)
 
-/** 主角的时间行：{ lead, rest, overdue }；没有日期返回 null。 */
+/** 主角的时间行：{ lead, rest, tone }；没有日期返回 null。tone 只加颜色，话已经说在文字里。 */
 export function heroTimeLine(task, translate, now = new Date(), locale = 'zh-CN') {
   const tier = dueTier(task, now)
   if (tier === 'none') return null
@@ -136,24 +136,24 @@ export function heroTimeLine(task, translate, now = new Date(), locale = 'zh-CN'
   const day = joinTime(formatDay(task.dueDate, now, locale), time)
   if (tier === 'overdue') {
     const count = -daysUntil(task.dueDate, now)
-    return { lead: translate('projects.next.overdueDays', { count }, count), rest: day, overdue: true }
+    return { lead: translate('projects.next.overdueDays', { count }, count), rest: day, tone: 'overdue' }
   }
-  if (tier === 'today') return { lead: translate('projects.next.dueToday'), rest: time, overdue: false }
-  if (tier === 'tomorrow') return { lead: translate('projects.next.dueTomorrow'), rest: day, overdue: false }
-  return { lead: translate('projects.next.dueOn', { date: day }), rest: '', overdue: false }
+  if (tier === 'today') return { lead: translate('projects.next.dueToday'), rest: time, tone: 'today' }
+  if (tier === 'tomorrow') return { lead: translate('projects.next.dueTomorrow'), rest: day, tone: '' }
+  return { lead: translate('projects.next.dueOn', { date: day }), rest: '', tone: '' }
 }
 
-/** 列表行右侧的时间：{ text, overdue }。 */
+/** 列表行右侧的时间：{ text, tone }。 */
 export function taskWhen(task, translate, now = new Date(), locale = 'zh-CN') {
   const tier = dueTier(task, now)
-  if (tier === 'none') return { text: '', overdue: false }
+  if (tier === 'none') return { text: '', tone: '' }
   if (tier === 'overdue') {
     const count = -daysUntil(task.dueDate, now)
-    return { text: translate('projects.next.overdueDays', { count }, count), overdue: true }
+    return { text: translate('projects.next.overdueDays', { count }, count), tone: 'overdue' }
   }
   const day = tier === 'today' ? translate('calendar.dueTodayShort')
     : tier === 'tomorrow' ? translate('calendar.dueTomorrow') : formatDay(task.dueDate, now, locale)
-  return { text: joinTime(day, timeOf(task)), overdue: false }
+  return { text: joinTime(day, timeOf(task)), tone: tier === 'today' ? 'today' : '' }
 }
 
 /** 到本机下一个零点还有多少毫秒。 */
@@ -206,6 +206,28 @@ export function nextStepDraft(projectId, text, now = new Date()) {
 const isRoot = (parentId) => parentId == null || Number(parentId) === 0
 const isDeleted = (f) => !!(f.isDeleted || f.deleted)
 
+const byName = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
+// 界面上时间只到分钟：同一分钟的算一样新，按名字自然序（01、02、10），成批放进来的案卷不会倒着排
+const minuteOf = (f) => String(f.updatedAt || '').slice(0, 16)
+function newerFirst(a, b) {
+  const x = minuteOf(a), y = minuteOf(b)
+  if (x !== y) return x < y ? 1 : -1
+  return byName.compare(String(a.name || ''), String(b.name || '')) || Number(a.id) - Number(b.id)
+}
+
+/** 只要最前面几份：扫一遍，不给几百份文件整个排序。 */
+function newestFiles(files, limit) {
+  const top = []
+  for (const f of files) {
+    if (top.length === limit && newerFirst(f, top[limit - 1]) >= 0) continue
+    let i = top.length
+    while (i > 0 && newerFirst(f, top[i - 1]) < 0) i--
+    top.splice(i, 0, f)
+    if (top.length > limit) top.pop()
+  }
+  return top
+}
+
 /**
  * 整棵文件树 → 概览要的那一点：最近改过的 6 个文件（最近的那份可能当主角，列表仍要够 5 行）、
  * 一共几份、`_模板/画像.json` 的 id、根级名字。
@@ -228,17 +250,11 @@ export function summarizeFiles(list) {
     memo.set(key, hidden)
     return hidden
   }
-  const visible = all
-    .filter((f) => !f.isFolder && !internal(String(f.name || '')) && !hiddenFolder(f.parentId))
-    // ISO 时间直接比字符串；不用 localeCompare，几百份文件时它要好几毫秒
-    .sort((a, b) => {
-      const x = String(a.updatedAt || ''), y = String(b.updatedAt || '')
-      return x === y ? Number(b.id) - Number(a.id) : x < y ? 1 : -1
-    })
+  const visible = all.filter((f) => !f.isFolder && !internal(String(f.name || '')) && !hiddenFolder(f.parentId))
   const template = all.find((f) => f.isFolder && f.name === TEMPLATE_FOLDER_NAME && isRoot(f.parentId))
   const profile = template && all.find((f) => !f.isFolder && f.name === TEMPLATE_PROFILE_FILE && String(f.parentId) === String(template.id))
   return {
-    recent: visible.slice(0, GROUP_LIMIT + 1),
+    recent: newestFiles(visible, GROUP_LIMIT + 1),
     total: visible.length,
     templateFileId: profile ? profile.id : null,
     rootNames: all.filter((f) => isRoot(f.parentId)).map((f) => String(f.name || '')),
@@ -257,13 +273,26 @@ export function summarizeConversations(list) {
   return sliceGroup(list)
 }
 
-/** 文件名拆成可省略的前段与必须看得见的尾段（尾部几个字 + 扩展名），配合 CSS 做中间省略。 */
-export function splitFileName(name) {
+/**
+ * 单行放不下的文件名：省略中间，末尾几个字与扩展名始终在。measure(text) 返回像素宽。
+ * 按宽度算出一整句「前段…后段」，省略号两边没有随宽度变化的空隙。
+ */
+export function elideMiddle(name, width, measure) {
   const full = String(name || '')
-  const dot = full.lastIndexOf('.')
-  const keep = (dot > 0 ? full.length - dot : 0) + 4
-  if (full.length <= keep + 6) return { head: full, tail: '' }
-  return { head: full.slice(0, -keep), tail: full.slice(-keep) }
+  if (!(width > 0) || measure(full) <= width) return full
+  const chars = Array.from(full)
+  const dot = chars.lastIndexOf('.')
+  const keep = Math.min(chars.length - 1, (dot > 0 ? chars.length - dot : 0) + 4)
+  const tail = '…' + chars.slice(-keep).join('').trimStart()
+  const fits = (n) => measure(chars.slice(0, n).join('').trimEnd() + tail) <= width
+  let low = 0
+  let high = chars.length - keep
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2)
+    if (fits(mid)) low = mid
+    else high = mid - 1
+  }
+  return chars.slice(0, low).join('').trimEnd() + tail
 }
 
 // ==================== 左栏 ====================
@@ -273,7 +302,8 @@ const PROFILE_ORDER = ['client', 'counterparty', 'matterType', 'openedAt']
 export const PROFILE_EDIT_ORDER = [...PROFILE_ORDER, 'nextStep']
 
 /**
- * 案件信息常显哪几行。openedAt 只有建档时间兜底（source=default）、别的都没填时整份算空，不列。
+ * 案件信息常显哪几行。事项类型是「这是什么案子」的答案，单独放在最上面（lead），不在行里重复。
+ * openedAt 只有建档时间兜底（source=default）、别的都没填时整份算空，不列。
  * 「下一步」在中间主列，这里不出现。
  */
 export function profileRows(fields, memberCount) {
@@ -282,7 +312,8 @@ export function profileRows(fields, memberCount) {
   const shown = PROFILE_ORDER.map((key) => list.find((f) => f && f.fieldKey === key)).filter(filled)
   const empty = !shown.some((f) => f.source !== 'default')
   return {
-    rows: empty ? [] : shown.map((f) => f.fieldKey),
+    lead: !empty && shown.some((f) => f.fieldKey === 'matterType') ? 'matterType' : '',
+    rows: empty ? [] : shown.map((f) => f.fieldKey).filter((key) => key !== 'matterType'),
     members: !empty && Number(memberCount) > 1 ? Number(memberCount) : 0,
     empty,
     // 「下一步」填没填在中间主列管，不影响这里是「补充」还是「编辑」

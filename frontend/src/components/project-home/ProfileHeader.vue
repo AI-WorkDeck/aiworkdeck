@@ -4,7 +4,8 @@
   <view class="profile-header">
     <!-- 平时：只列已填的 -->
     <template v-if="!editing">
-      <view v-if="shown.rows.length" class="profile-fields">
+      <text v-if="leadField" class="profile-lead" :class="{ 'profile-field-weak': isWeak(leadField) }" :title="hintOf(leadField)">{{ displayValue(leadField) }}</text>
+      <view v-if="shown.rows.length || shown.members" class="profile-fields">
         <view v-for="f in shownFields" :key="f.fieldKey" class="profile-field">
           <text class="profile-field-label">{{ fieldLabel(f) }}</text>
           <text class="profile-field-value" :class="{ 'profile-field-weak': isWeak(f) }" :title="hintOf(f)">{{ displayValue(f) }}</text>
@@ -14,7 +15,7 @@
           <text class="profile-field-value">{{ $t('projects.next.membersCount', { count: shown.members }, shown.members) }}</text>
         </view>
       </view>
-      <component :is="'button'" v-if="canEdit" type="button" class="profile-link profile-edit-btn" @click="enterEdit">{{ $t(shown.complete ? 'projects.next.editProfile' : 'projects.next.fillProfile') }}</component>
+      <component :is="'button'" v-if="canEdit" type="button" class="profile-link profile-edit-btn" @click="enterEdit"><LinkGlyph :name="shown.complete ? 'pencil' : 'plus'" />{{ $t(shown.complete ? 'projects.next.editProfile' : 'projects.next.fillProfile') }}</component>
     </template>
 
     <!-- 编辑：五个字段全列出，点哪个改哪个 -->
@@ -94,6 +95,7 @@ import { profileFieldHint, formatProfileDate } from '@/utils/projectHomeFormat.j
 import { profileRows, PROFILE_EDIT_ORDER } from '@/components/project-home/overviewNext.js'
 import { t } from '@/i18n'
 import AwdSelect from '@/components/AwdSelect.vue'
+import LinkGlyph from '@/components/project-home/LinkGlyph.vue'
 
 // 用 getter 动态取词，确保热切换语言时立即生效
 const PLACEHOLDERS = {
@@ -106,7 +108,7 @@ const PLACEHOLDERS = {
 
 export default {
   name: 'ProfileHeader',
-  components: { AwdSelect },
+  components: { AwdSelect, LinkGlyph },
   props: {
     projectId: { type: Number, required: true },
     fields: { type: Array, default: () => [] },
@@ -120,6 +122,9 @@ export default {
   computed: {
     shown() {
       return profileRows(this.fields, this.memberCount)
+    },
+    leadField() {
+      return this.shown.lead ? this.fields.find((f) => f.fieldKey === this.shown.lead) : null
     },
     shownFields() {
       return this.shown.rows.map((key) => this.fields.find((f) => f.fieldKey === key))
@@ -238,6 +243,18 @@ export default {
   padding: var(--awd-space-2) var(--awd-panel-pad-x) var(--awd-space-3);
 }
 
+/* 事项类型：这是什么案子。比字段值大一号、加粗，不带标签 */
+.profile-lead {
+  --profile-lead-size: 14px;
+  display: block;
+  padding: var(--awd-space-1) 0 6px;
+  color: var(--awd-text);
+  font-size: var(--profile-lead-size);
+  font-weight: 600;
+  line-height: var(--awd-line-height-ui);
+  overflow-wrap: anywhere;
+}
+
 /* 标签列按内容自适应、最多占 45%，各行共用同一条对齐线（subgrid）；太长的标签自己换行，不压值 */
 .profile-fields {
   display: grid;
@@ -274,7 +291,8 @@ export default {
 
 /* 建档时间派生的与 AI 读出来的弱化：不能被当成有人填过的事实 */
 .profile-field-value.profile-field-empty,
-.profile-field-value.profile-field-weak {
+.profile-field-value.profile-field-weak,
+.profile-lead.profile-field-weak {
   color: var(--awd-text-2);
 }
 
@@ -295,6 +313,9 @@ export default {
 }
 
 .profile-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--awd-space-1);
   min-height: var(--awd-control-sm);
   color: var(--awd-accent-text);
   font-size: var(--awd-font-size-body);
@@ -338,7 +359,13 @@ export default {
   display: block;
   margin: 0;
   font-family: inherit;
-  resize: vertical;
+  resize: none; /* 固定三行，更长的在框里滚动 */
+}
+
+/* uni 的 input 不带浏览器描边，原生 textarea 带：换成全站的焦点样式 */
+.profile-field-input.is-multiline:focus {
+  outline: var(--awd-focus-width) solid var(--awd-accent-text);
+  outline-offset: -1px;
 }
 
 .profile-field.is-wide > * {

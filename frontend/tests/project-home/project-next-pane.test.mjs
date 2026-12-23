@@ -62,7 +62,11 @@ test('有截止的任务当主角：文案、按钮、另有 N 件', async () =>
   ], files: [file(1)], nextStep: '手填的' }))
   assert.equal(pane.$('.next-hero').dataset.hero, 'task')
   assert.equal(pane.$('.next-hero-title').textContent.trim(), '核对签收单')
-  assert.match(pane.$('.next-hero-when').textContent, /今天截止/)
+  assert.match(pane.$('.next-hero-when.is-today').textContent, /今天截止/)
+  assert.ok(pane.$('[data-row-key="task-2"] .next-row-when.is-today'))
+  assert.equal(pane.$('.next-complete').textContent.trim(), '标为完成')
+  assert.equal(pane.$('[data-row-key="task-2"] .next-check').getAttribute('aria-label'), '标为完成 回函')
+  assert.ok(pane.$('.next-hero-peers').classList.contains('next-link'))
   assert.equal(pane.$('.next-open').getAttribute('aria-label'), '打开 03-签收单.docx')
   assert.equal(pane.$$('.is-primary').length, 1, '全页只有一个实心按钮')
   assert.deepEqual(pane.$$('.next-task-row').map((r) => r.dataset.rowKey), ['next', 'task-2', 'task-3'])
@@ -82,7 +86,7 @@ test('逾期写成文字；Tab 顺序就是视觉顺序，每个可点的都是�
   assert.match(pane.$('.next-row-when.is-overdue').textContent, /已逾期 1 天/)
   assert.equal(pane.$$('[onclick], [role=button]').length, 0)
   const order = pane.$$('button').map((b) => b.closest('.next-hero, .next-tasks, .next-files, .next-conversations, .next-footer').className.split(' ').at(-1))
-  assert.deepEqual([...new Set(order)], ['next-hero', 'next-tasks', 'next-files', 'next-conversations', 'next-footer'])
+  assert.deepEqual([...new Set(order)], ['next-hero', 'next-tasks', 'next-files', 'next-conversations'])
   pane.unmount()
 })
 
@@ -133,8 +137,8 @@ test('请求纪律：左栏与中间共用一份，一轮不超过 7 个，绝�
 test('空项目：投放区 + 选择文件，下面是新建文档与添加任务；没有主角块', async () => {
   const pane = await open(backend())
   assert.equal(pane.$('.next-hero'), null)
-  assert.equal(pane.text(), '把案卷拖到这里选择文件添加任务新建文档打开欢迎页')
-  assert.deepEqual(pane.$$('.next-footer.is-centered .next-link').map((b) => b.textContent), ['添加任务', '新建文档', '打开欢迎页'], '三个入口在同一行、同一种按钮')
+  assert.equal(pane.text(), '把案卷拖到这里选择文件添加任务新建文档')
+  assert.deepEqual(pane.$$('.next-footer.is-centered .next-link').map((b) => b.textContent), ['添加任务', '新建文档'], '两个入口在同一行、同一种按钮')
   pane.$('.next-choose').click()
   pane.$('.next-add-task').click()
   assert.deepEqual(pane.emitted, [['choose-files'], ['open-task', null]])
@@ -182,7 +186,7 @@ test('只读成员：没有任何写操作；拖进来不高亮、不导入；�
   pane.unmount()
 
   const empty = await open(backend(), { canEdit: false })
-  assert.equal(empty.text(), '这个案子还没有内容打开欢迎页')
+  assert.equal(empty.text(), '这个案子还没有内容')
   assert.equal(empty.$('[data-awd-file-drop]'), null)
   drag(empty, 'dragenter', { types: ['Files'] })
   drag(empty, 'drop', { types: ['Files'], files: [new window.File(['x'], 'a.pdf')], items: [] })
@@ -545,6 +549,7 @@ test('左栏：只列已填字段，编辑状态五个字段全列；保存失�
   const home = mount(app.load('components/project-home/ProjectHomePane.vue').default, { projectId: 3, canEdit: true, sharedMemberCount: 3 })
   await settle()
   assert.deepEqual(home.$$('.profile-field-label').map((x) => x.textContent), ['客户', '对方', '参与人'])
+  assert.equal(home.$('.profile-lead'), null, '没填事项类型就没有那一行')
   assert.doesNotMatch(home.$('.profile-header').textContent, /手填|下一步|文件|后台任务/)
   assert.equal(home.$$('.activity-row').length, 5)
   home.$('.activity-more').click()
@@ -569,19 +574,19 @@ test('主角是最近的文件：标题写文件名，按钮只写「打开」�
   assert.deepEqual(pane.$$('.next-file-row').map((r) => r.querySelector('.next-row-title').textContent), ['证据2.docx', '证据1.docx'])
   assert.equal(pane.text().split('证据3').length - 1, 1, '同一个文件名只出现一次')
   assert.equal(pane.$('.next-tasks'), null)
-  assert.deepEqual(pane.$$('.next-footer .next-link').map((b) => b.textContent), ['添加任务', '打开欢迎页'])
+  assert.deepEqual(pane.$$('.next-footer .next-link').map((b) => b.textContent), ['添加任务'])
   assert.ok(!pane.$('.next-footer.is-centered'))
   pane.unmount()
 
   const one = await open(backend({ files: [file(1)] }))
   assert.equal(one.$('.next-files'), null)
-  assert.deepEqual(one.$$('.next-footer .next-link').map((b) => b.textContent), ['添加任务', '新建文档', '打开欢迎页'])
+  assert.deepEqual(one.$$('.next-footer .next-link').map((b) => b.textContent), ['添加任务', '新建文档'])
   one.$('.next-footer .next-new-doc').click()
   assert.equal(one.emitted[0][0], 'new-document')
   one.unmount()
 
   const readonly = await open(backend({ files: [file(1)] }), { canEdit: false })
-  assert.deepEqual(readonly.$$('.next-footer .next-link').map((b) => b.textContent), ['打开欢迎页'])
+  assert.equal(readonly.$('.next-footer'), null, '一个入口都不需要时整行不画')
   readonly.unmount()
 })
 
@@ -598,11 +603,11 @@ test('hideConversations：右侧正列着近期对话时主列不列、也不请
   assert.equal(pane.$('.next-conversations'), null)
   assert.ok(!pane.app.names().includes('getProjectConversations'))
   const blocks = () => pane.$$('.next-column > *').map((el) => el.className.split(' ').at(-1))
-  assert.deepEqual(blocks(), ['next-hero', 'next-tasks', 'next-files', 'next-footer'])
+  assert.deepEqual(blocks(), ['next-hero', 'next-tasks', 'next-files'])
   const kept = pane.$('.next-tasks')
   pane.state.hideConversations = false
   await settle()
-  assert.deepEqual(blocks(), ['next-hero', 'next-tasks', 'next-files', 'next-conversations', 'next-footer'])
+  assert.deepEqual(blocks(), ['next-hero', 'next-tasks', 'next-files', 'next-conversations'])
   assert.equal(pane.$('.next-tasks'), kept, '前面几组原地不动')
   assert.equal(pane.app.names().filter((n) => n === 'getProjectConversations').length, 1)
   assert.equal(pane.app.names().filter((n) => n === 'getProjectFiles').length, 1)
@@ -642,6 +647,9 @@ test('左栏编辑：顺序与平时一致、退出叫「收起」；下一步�
   const home = mount(app.load('components/project-home/ProjectHomePane.vue').default, { projectId: 3, canEdit: true })
   await settle()
   assert.equal(home.$('.profile-edit-btn').textContent, '编辑案件信息', '只差下一步，不算没填全')
+  assert.equal(home.$('.profile-header').firstElementChild.className.trim(), 'profile-lead', '事项类型在最上面')
+  assert.equal(home.$('.profile-lead').textContent, 'x')
+  assert.deepEqual(home.$$('.profile-field-label').map((v) => v.textContent), ['客户', '对方', '立项时间'], '下面不再重复')
   home.$('.profile-edit-btn').click()
   await settle()
   assert.deepEqual(home.$$('.profile-field-label').map((x) => x.textContent), ['客户', '对方', '事项类型', '立项时间', '下一步'])
@@ -673,7 +681,15 @@ test('版式约束（样式源码）：标签列自适应、撤销条留白、�
   assert.match(next, /\.next-column > \.next-undo \{\s*margin-top: var\(--awd-space-3\)/)
   assert.doesNotMatch(next, /\.next-undo \+ \*/, '下一组保持自己的组间距')
   assert.match(next, /\.next-open \{\s*max-width: 65%/)
-  assert.match(next, /padding-inline: var\(--awd-space-2\);[\s\S]{0,160}&:focus-visible \{[\s\S]{0,120}outline-offset: -4px;\s*border-radius: var\(--awd-radius-sm\)/)
+  assert.match(next, /\.next-row::before \{[\s\S]*?inset: 0 calc\(-1 \* var\(--awd-space-2\)\);[\s\S]*?border-radius: var\(--awd-radius-sm\)/)
+  assert.match(next, /\.next-row:has\(> \.next-row-main:focus-visible\)::before \{\s*inset-block: 3px;\s*outline: var\(--awd-focus-width\) solid var\(--awd-accent-text\);\s*\}/, '整行圆角框，圈和图标都在里面')
+  assert.doesNotMatch(next, /outline-offset: -/, '负偏移会把圆角减成直角')
+  assert.match(next, /\.next-hero-peers \{[\s\S]*?text-decoration: underline;[\s\S]*?&:focus-visible \{ text-decoration-color: currentColor/)
+  assert.match(next, /\.is-today,\s*\.next-row-when\.is-today \{\s*color: var\(--awd-warning-text\)/)
+  assert.match(profile, /\.is-multiline \{[\s\S]*?resize: none/)
+  assert.match(profile, /\.is-multiline:focus \{\s*outline: var\(--awd-focus-width\) solid var\(--awd-accent-text\)/)
+  const app = readFileSync(new URL('../../src/App.vue', import.meta.url), 'utf8')
+  for (const token of ['--awd-warning-text', '--awd-danger-text']) assert.equal(app.split(token + ':').length - 1, 2, token + ' 亮暗各一份')
   assert.match(next, /min-height: 320px;\s*min-height: clamp\(240px, 45cqh, 400px\)/)
   assert.match(next, /&\.is-active \{\s*border-color: var\(--awd-accent\);\s*border-style: solid;\s*background: var\(--awd-accent-soft\)/)
   assert.doesNotMatch(next, /text-align: left|(?:margin|padding)-(?:left|right)|[^-]left:|[^-]right:/, '横向一律用逻辑属性')
@@ -692,4 +708,88 @@ test('20 种语言都有「打开」「收起」与全部项目的当日摘要�
     for (const k of ['todayAndOverdue', 'todayOnly', 'overdueOnly']) assert.ok(p.dailyDigest[k], loc + ' ' + k)
     assert.match(p.dailyDigest.todayAndOverdue, /\{count\}[\s\S]*\{overdue\}/)
   }
+})
+
+test('左栏动态：版本时间线与档案在挂载同一拍发出，不等身份、文件树、统计、任务；它一回来就画', async () => {
+  const never = () => new Promise(() => {})
+  const versions = [{ sha: 'a', note: '初始版本', when: '2026-12-20T09:00:00' }]
+  let reply
+  const app = loadApp({ api: {
+    getProjectProfile: never, getProjectOverviewStats: never, getProjectFiles: never, getProjectTasks: never, getProjectConversations: never,
+    getVersionTimeline: () => new Promise((r) => { reply = () => r({ data: { versions } }) }),
+  } })
+  const home = mount(app.load('components/project-home/ProjectHomePane.vue').default, { projectId: 3, canEdit: false, isClient: false, accessReady: false })
+  assert.deepEqual(app.names(), ['getProjectProfile', 'getVersionTimeline'], '挂载那一刻就已经发出，前面没有别的请求')
+  reply()
+  await settle()
+  assert.equal(home.$('.activity-row').textContent, '初始版本2026-12-20T09:00:00', '其余请求都没回来，动态已经在了')
+  home.state.accessReady = true
+  await settle()
+  assert.equal(app.names().filter((n) => n === 'getVersionTimeline').length, 1, '身份确认后不重发')
+  assert.ok(app.names().includes('getProjectOverviewStats'))
+  home.unmount()
+})
+
+test('左栏动态：后台任务与已完成任务后到后并入；身份确认之前先不画这两样', async () => {
+  const world = backend({ versions: [{ sha: 'a', note: 'V', when: '2026-12-01T09:00:00' }], runs: [{ conversationId: 'c', status: 'ERROR', updatedAt: '2026-12-22T09:00:00' }], tasks: [{ id: 1, title: '回函', dueDate: key(0), status: 'DONE', updatedAt: '2026-12-21T09:00:00' }] })
+  const app = loadApp({ api: world.api })
+  await app.load('utils/taskStore.js').loadProjectTasks(3)
+  const home = mount(app.load('components/project-home/ProjectHomePane.vue').default, { projectId: 3, accessReady: false })
+  await settle()
+  assert.equal(home.$$('.activity-row').length, 1)
+  home.state.accessReady = true
+  await settle()
+  assert.deepEqual(home.$$('.activity-title').map((x) => x.textContent.slice(0, 4)), ['AI 任', '完成了：', 'V'])
+  home.state.accessReady = false
+  await settle()
+  assert.equal(home.$$('.activity-row').length, 3, '身份重查期间不闪')
+  home.unmount()
+})
+
+test('添加 / 新建 / 补充类文字按钮带加号，编辑带铅笔，「查看全部」不带；图标在文字起始侧', async () => {
+  const { ICONS } = loadApp().load('config/icons.js')
+  const glyph = (el) => { const svg = el.querySelector('svg.link-glyph'); return svg && el.firstElementChild === svg ? [...svg.querySelectorAll('path')].map((p) => p.getAttribute('d')).join() : '' }
+  const plus = ICONS.plus.join(), pencil = ICONS.pencil.join()
+  const pane = await open(backend({ tasks: Array.from({ length: 8 }, (_, i) => ({ id: i + 1, title: 'T' + i, dueDate: key(5 + i) })), files: [1, 2, 3, 4, 5, 6].map((n) => file(n)) }))
+  assert.equal(glyph(pane.$('.next-add-task')), plus)
+  assert.equal(glyph(pane.$('.next-new-doc')), plus)
+  for (const b of pane.$$('.next-view-all')) assert.equal(b.querySelector('svg'), null)
+  pane.unmount()
+  const only = await open(backend({ files: [file(1)] }))
+  for (const s of ['.next-add-next', '.next-footer .next-add-task', '.next-footer .next-new-doc']) assert.equal(glyph(only.$(s)), plus, s)
+  only.unmount()
+  for (const [profile, want] of [[{ client: '甲' }, plus], [{ client: '甲', counterparty: '乙', matterType: 'x', openedAt: 'y' }, pencil]]) {
+    const home = await feed({ app: loadApp({ api: backend({ profile }).api }) })
+    assert.equal(glyph(home.$('.profile-edit-btn')), want)
+    home.unmount()
+  }
+  assert.match(readFileSync(new URL('../../src/components/project-home/LinkGlyph.vue', import.meta.url), 'utf8'), /width: 12px;\s*height: 12px/)
+})
+
+test('文件名按实际宽度省略中间：ResizeObserver 给出宽度后显示整句，宽度由看不见的全名撑开', async (ctx) => {
+  const observers = []
+  globalThis.ResizeObserver = class { constructor(fn) { this.fn = fn; observers.push(this) } observe() {} disconnect() { this.off = true } }
+  const getContext = window.HTMLCanvasElement.prototype.getContext
+  window.HTMLCanvasElement.prototype.getContext = () => ({ measureText: (t) => ({ width: t.length * 10 }) })
+  ctx.after(() => { delete globalThis.ResizeObserver; window.HTMLCanvasElement.prototype.getContext = getContext })
+  const name = '设备到货验收记录与逐项缺陷清单终稿.docx'
+  const el = mount(loadApp().load('components/project-home/FileNameText.vue').default, { name })
+  assert.equal(el.text(), name)
+  observers[0].fn([{ contentRect: { width: 160 } }])
+  await settle()
+  assert.equal(el.text(), '设备到货验…清单终稿.docx')
+  assert.equal(el.$('.file-name-text').dataset.name, name)
+  el.state.name = '另一份很长很长很长很长的文件名字.docx'
+  await settle()
+  assert.match(el.text(), /^另一份.*….*\.docx$/)
+  observers[0].fn([{ contentRect: { width: 900 } }])
+  await settle()
+  assert.equal(el.text(), '另一份很长很长很长很长的文件名字.docx')
+  el.unmount()
+  assert.ok(observers[0].off)
+})
+
+test('「标为完成」：各语言都是动作说法，不再是一个光秃秃的「完成」', async () => {
+  const want = { 'zh-CN': '标为完成', 'zh-TW': '標為完成', 'en-US': 'Mark done', 'ko-KR': '완료로 표시', 'th-TH': 'ทำเครื่องหมายว่าเสร็จ', 'ru-RU': 'Отметить выполненным', 'ar-SA': 'وضع علامة منجز', 'vi-VN': 'Đánh dấu xong', 'el-GR': 'Σήμανση ως ολοκληρωμένη' }
+  for (const [loc, text] of Object.entries(want)) assert.equal((await import(`../../src/locales/${loc}/projects.js`)).default.next.complete, text)
 })

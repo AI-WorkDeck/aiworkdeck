@@ -129,7 +129,7 @@ export default {
     moreOverdue: 'Còn {count} việc quá hạn',
     open: 'Mở {name}',
     openShort: 'Mở',
-    complete: 'Xong',
+    complete: 'Đánh dấu xong',
     addNextStep: 'Thêm bước tiếp theo',
     completed: 'Đã hoàn thành “{title}”',
     undo: 'Hoàn tác',

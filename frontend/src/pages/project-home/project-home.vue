@@ -30,7 +30,6 @@
           :access-ready="accessReady"
           :has-client-members="null"
           :importing="importing"
-          :welcome-link="false"
           @open-task="openTask"
           @open-file="onOpenFile"
           @open-conversation="onOpenConversation"

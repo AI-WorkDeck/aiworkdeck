@@ -129,7 +129,7 @@ export default {
     moreOverdue: '另有 {count} 件已逾期',
     open: '開啟 {name}',
     openShort: '開啟',
-    complete: '完成',
+    complete: '標為完成',
     addNextStep: '新增下一步',
     completed: '已完成「{title}」',
     undo: '復原',

@@ -98,6 +98,10 @@ export default {
 <style scoped>
 .activity-feed {
   padding: var(--awd-space-2) var(--awd-panel-pad-x) var(--awd-space-3);
+}
+
+/* 上面有案件信息才需要分隔线 */
+* + .activity-feed {
   border-top: 1px solid var(--awd-border-subtle);
 }
 
