@@ -270,7 +270,10 @@
             class="menu-row"
             @click="pickModel(m.id)"
           >
-            <span class="row-label">{{ m.name }}</span>
+            <span class="row-stack">
+              <span class="row-label">{{ m.name }}</span>
+              <span v-if="m.note === 'long_files'" class="row-meta">{{ t('modelNoteLongFiles') }}</span>
+            </span>
             <span v-if="m.vision === false" class="row-tag">{{ t('modelNoVisionTag') }}</span>
             <span v-if="selectedModel === m.id" class="row-check">✓</span>
           </button>

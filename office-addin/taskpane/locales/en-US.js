@@ -221,6 +221,7 @@ export const EN = {
   defaultModelOption: 'Default model',
   modelSelectTitle: 'Model for this turn',
   modelNoVisionTag: 'No image reading',
+  modelNoteLongFiles: 'Good for long case files',
   visionDowngradeTag: 'will be read as text',
   visionModelPicked: 'This model cannot read images directly; images will be processed as recognized text.',
   visionImagesDowngraded: 'The current model cannot read images directly; attached images will be processed as recognized text.',

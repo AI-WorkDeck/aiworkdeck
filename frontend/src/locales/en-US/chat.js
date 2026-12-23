@@ -266,6 +266,7 @@ export default {
   intlNetworkRequired: 'Requires international network',
   tieredPricing: 'Higher rates for long context',
   noVisionTag: 'No image input',
+  modelNoteLongFiles: 'Good for long case files',
   modelNoVisionToast: 'This model cannot read images directly. Images will be processed as recognized text (OCR).',
   noModels: 'No models yet. Sign in to your AI WorkDeck account to use AI.',
   modelsLoading: 'Loading models…',

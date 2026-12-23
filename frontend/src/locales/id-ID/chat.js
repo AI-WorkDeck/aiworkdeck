@@ -250,6 +250,7 @@ export default {
   "intlNetworkRequired": "Memerlukan jaringan internasional",
   "tieredPricing": "Tarif lebih tinggi untuk konteks panjang",
   "noVisionTag": "Tidak ada input gambar",
+  "modelNoteLongFiles": "Cocok untuk berkas perkara panjang",
   "modelNoVisionToast": "Model ini tidak dapat membaca gambar secara langsung. Gambar akan diproses sebagai teks yang dikenali (OCR).",
   "noModels": "Belum ada model. Masuk ke akun AI WorkDeck Anda untuk menggunakan AI.",
   "modelsLoading": "Memuat model…",

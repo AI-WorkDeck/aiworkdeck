@@ -250,6 +250,7 @@ export default {
   "intlNetworkRequired": "Requiere conexión internacional",
   "tieredPricing": "Tarifas más altas para contextos largos",
   "noVisionTag": "Sin entrada de imágenes",
+  "modelNoteLongFiles": "Adecuado para expedientes largos",
   "modelNoVisionToast": "Este modelo no puede leer imágenes directamente. Las imágenes se procesarán como texto reconocido (OCR).",
   "noModels": "Todavía no hay modelos. Inicia sesión en tu cuenta de AI WorkDeck para usar la IA.",
   "modelsLoading": "Cargando modelos…",

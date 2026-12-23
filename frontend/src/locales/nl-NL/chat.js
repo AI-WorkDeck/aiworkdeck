@@ -250,6 +250,7 @@ export default {
   "intlNetworkRequired": "Vereist internationale netwerkverbinding",
   "tieredPricing": "Hogere tarieven voor lange contexten",
   "noVisionTag": "Geen beeldinvoer",
+  "modelNoteLongFiles": "Geschikt voor lange dossiers",
   "modelNoVisionToast": "Dit model kan afbeeldingen niet direct lezen. Afbeeldingen worden verwerkt als herkende tekst (OCR).",
   "noModels": "Nog geen modellen. Meld u aan bij uw AI WorkDeck-account om AI te gebruiken.",
   "modelsLoading": "Modellen laden…",

@@ -191,6 +191,7 @@ export default {
   "defaultModelOption": "डिफ़ॉल्ट मॉडल",
   "modelSelectTitle": "इस बारी के लिए मॉडल",
   "modelNoVisionTag": "छवि पढ़ना नहीं",
+  "modelNoteLongFiles": "लंबी केस फ़ाइलों के लिए उपयुक्त",
   "visionDowngradeTag": "टेक्स्ट के रूप में पढ़ा जाएगा",
   "visionModelPicked": "यह मॉडल छवियाँ सीधे नहीं पढ़ सकता; छवियाँ पहचाने गए टेक्स्ट के रूप में संसाधित होंगी।",
   "visionImagesDowngraded": "वर्तमान मॉडल छवियाँ सीधे नहीं पढ़ सकता; संलग्न छवियाँ पहचाने गए टेक्स्ट के रूप में संसाधित होंगी।",

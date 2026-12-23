@@ -228,6 +228,7 @@ export const ZH = {
   // 模型的视觉能力（后端 /api/ai/models 的 vision 字段）：只有明确 false 才提示，
   // 字段缺失（旧后端）一律不提示
   modelNoVisionTag: '不支持读图',
+  modelNoteLongFiles: '适合长案卷',
   visionDowngradeTag: '将按文字识别处理',
   visionModelPicked: '该模型不支持直接读图，图片将按文字识别处理。',
   visionImagesDowngraded: '当前模型不支持直接读图，已附的图片将按文字识别处理。',

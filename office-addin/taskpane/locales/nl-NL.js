@@ -191,6 +191,7 @@ export default {
   "defaultModelOption": "Standaardmodel",
   "modelSelectTitle": "Model voor deze beurt",
   "modelNoVisionTag": "Geen afbeeldingslezing",
+  "modelNoteLongFiles": "Geschikt voor lange dossiers",
   "visionDowngradeTag": "zal als tekst worden gelezen",
   "visionModelPicked": "Dit model kan afbeeldingen niet rechtstreeks lezen; afbeeldingen worden verwerkt als herkende tekst.",
   "visionImagesDowngraded": "Het huidige model kan afbeeldingen niet rechtstreeks lezen; bijgevoegde afbeeldingen worden verwerkt als herkende tekst.",

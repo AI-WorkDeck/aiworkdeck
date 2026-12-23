@@ -191,6 +191,7 @@ export default {
   "defaultModelOption": "Modèle par défaut",
   "modelSelectTitle": "Modèle pour ce tour",
   "modelNoVisionTag": "Pas de lecture d'images",
+  "modelNoteLongFiles": "Adapté aux dossiers volumineux",
   "visionDowngradeTag": "seront lues comme du texte",
   "visionModelPicked": "Ce modèle ne peut pas lire les images directement ; les images seront traitées comme du texte reconnu.",
   "visionImagesDowngraded": "Le modèle actuel ne peut pas lire les images directement ; les images jointes seront traitées comme du texte reconnu.",

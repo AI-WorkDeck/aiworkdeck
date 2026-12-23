@@ -158,6 +158,7 @@ public class AiModelCatalogController {
             dto.put("vision", m.supportsVision()); dto.put("tools", m.supportsTools());
             dto.put("inputPricePerM", m.inputPricePerMillion()); dto.put("outputPricePerM", m.outputPricePerMillion());
             dto.put("tiered", m.tiered());
+            if (m.note() != null) dto.put("note", m.note());
             dto.put("displayInputPerM", roundPrice(m.inputPricePerMillion() * factor));
             dto.put("displayOutputPerM", roundPrice(m.outputPricePerMillion() * factor));
             double weighted = (m.inputPricePerMillion() * .8 + m.outputPricePerMillion() * .2);

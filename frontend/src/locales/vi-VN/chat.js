@@ -250,6 +250,7 @@ export default {
   "intlNetworkRequired": "Yêu cầu mạng quốc tế",
   "tieredPricing": "Chi phí cao hơn cho ngữ cảnh dài",
   "noVisionTag": "Không hỗ trợ đầu vào ảnh",
+  "modelNoteLongFiles": "Phù hợp với hồ sơ vụ việc dài",
   "modelNoVisionToast": "Mô hình này không thể đọc ảnh trực tiếp. Ảnh sẽ được xử lý dưới dạng văn bản nhận dạng (OCR).",
   "noModels": "Chưa có mô hình nào. Hãy đăng nhập tài khoản AI WorkDeck để dùng AI.",
   "modelsLoading": "Đang tải mô hình…",
