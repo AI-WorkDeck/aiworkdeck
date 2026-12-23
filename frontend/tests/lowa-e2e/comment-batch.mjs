@@ -4,6 +4,7 @@
 // The fixture retains tracked edits; short plain-text samples missed the bug.
 // Optional: COMMENT_FAULT=point verifies failed range verification, and
 // COMMENT_WORKER_SOURCE selects an older worker for a red/green comparison.
+import { ids } from '#brand'
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -82,7 +83,7 @@ async function inspectXml(page, bytes) {
   const exported = await JSZip.loadAsync(bytes)
   const document = await exported.file('word/document.xml').async('string')
   const comments = await exported.file('word/comments.xml').async('string')
-  return page.evaluate(({ document, comments, jobs, reference }) => {
+  return page.evaluate(({ document, comments, jobs, reference, aiAuthor }) => {
     const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
     const parse = xml => { const doc = new DOMParser().parseFromString(xml, 'application/xml'); if (doc.querySelector('parsererror')) throw new Error('Invalid XML'); return doc }
     const d = parse(document), c = parse(comments), active = new Set(), ranges = new Map()
@@ -120,11 +121,11 @@ async function inspectXml(page, bytes) {
     return { count: entries.length, trackedTextMatches, rows: jobs.map(j => {
       const match = entries.filter(c => c.content === j.comment), range = match.length === 1 ? ranges.get(match[0].id) : null
       return { target: j.target, id: match[0]?.id ?? null, author: match[0]?.author ?? null, contentMatches: match.length, range: range || null,
-        ok: match.length === 1 && match[0].author === 'AI WorkDeck' && range?.starts === 1 && range?.ends === 1 && range?.text === j.target }
+        ok: match.length === 1 && match[0].author === aiAuthor && range?.starts === 1 && range?.ends === 1 && range?.text === j.target }
     }), empty: entries.filter(e => !e.content).map(e => ({ id: e.id, range: ranges.get(e.id) || null })), revisions: {
       ins: d.getElementsByTagNameNS(W, 'ins').length, del: d.getElementsByTagNameNS(W, 'del').length,
     } }
-  }, { document, comments, jobs, reference: cleanDocument })
+  }, { document, comments, jobs, reference: cleanDocument, aiAuthor: ids.documentAiAuthor })
 }
 
 function inspectLive(listed) {
@@ -132,7 +133,7 @@ function inspectLive(listed) {
   return jobs.map(j => {
     const match = (listed.comments || []).filter(c => c.content === j.comment)
     return { target: j.target, id: match[0]?.id ?? null, author: match[0]?.author ?? null, contentMatches: match.length, anchor: match[0]?.anchorText ?? null,
-      ok: match.length === 1 && match[0].author === 'AI WorkDeck' && match[0].anchorText === j.target }
+      ok: match.length === 1 && match[0].author === ids.documentAiAuthor && match[0].anchorText === j.target }
   })
 }
 
