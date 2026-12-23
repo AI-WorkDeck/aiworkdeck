@@ -23,6 +23,8 @@ Signing is automatic in the PR flow: on your first pull request, the CLA Assista
 3. **Commit your changes** with clear, descriptive commit messages.
 4. **Push to your branch** and submit a **Pull Request (PR)**.
 
+If your clone on Windows is older than the `.gitattributes` file, clone the repository again: Git does not change the line ends of files that are already checked out.
+
 For substantial changes (new subsystems, public API or plugin-SDK contract changes), open an [RFC](../rfcs/0000-template.md) first — see [GOVERNANCE.md](../GOVERNANCE.md#rfc-process).
 
 ## Code Style
