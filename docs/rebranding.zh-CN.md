@@ -210,6 +210,10 @@ AWD_BRAND_DIR=~/brand-qinghe desktop/scripts/build-app.sh 0.98.0-qinghe.1
 - Windows：会弹出蓝色的 SmartScreen 警告，写着「未知发布者」，要点「更多信息 → 仍要运行」。公司电脑和杀毒软件可能直接拦下。
 - 只签名、没有公证的 macOS 安装包同样会被拦。
 
+**发布给用户**：把安装包和更新文件放到服务器的 `/opt/aiworkdeck/static/update/desktop/`，官网的下载按钮和已安装的软件都从这里取。
+要放哪些文件、怎么检查，见官网仓库 [docs/self-hosting.md](https://github.com/AI-WorkDeck/aiworkdeck-website/blob/master/docs/self-hosting.md)
+的「Desktop installers and updates」一节。放好后把 `host.env` 里的 `DOWNLOADS_READY` 改成 `1`，再运行 `install`。
+
 ### 手机端
 
 都在 `aiworkdeck-mobile` 仓库里构建，同样先设 `AWD_BRAND_DIR`。具体命令见该仓库的 `ios/`、`android/` 目录和根目录说明。
