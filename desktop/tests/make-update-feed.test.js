@@ -106,7 +106,7 @@ async function workshop(t, { features = {} } = {}) {
 }
 
 /** The update service of an installed app; a local server stands in for the brand's host. */
-async function checkForUpdate(t, { root, env }, out, appVersion) {
+async function checkForUpdate(t, { root, env }, out, appVersion, [platform, arch] = ['darwin', 'arm64']) {
   const server = http.createServer((req, res) => {
     const file = path.join(root, out, decodeURIComponent(req.url))
     if (!fs.existsSync(file)) { res.writeHead(404).end(); return }
@@ -121,9 +121,9 @@ async function checkForUpdate(t, { root, env }, out, appVersion) {
     https.get = (u, o, cb) => { if (!String(u).startsWith('${BASE}')) throw new Error('foreign address ' + u); return http.get(String(u).replace('${BASE}', 'http://127.0.0.1:${server.address().port}/'), o, cb) }
     const { createUpdateService } = require('./main/services/update-service')
     const overlay = require('./main/services/overlay')
-    const ctx = { packaged: true, dataDir: ${JSON.stringify(data)}, appVersion: '${appVersion}', env: {}, argv: [] }
+    const ctx = { packaged: true, dataDir: ${JSON.stringify(data)}, appVersion: '${appVersion}', platform: '${platform}', arch: '${arch}', env: {}, argv: [] }
     const extractTar = async (a, d) => { if (spawnSync('tar', ['-xzf', a, '-C', d]).status) throw new Error('tar') }
-    createUpdateService(ctx, { extractTar, fetchRetryDelaysMs: [] }).check({ interactive: true }).then((s) => { const dir = overlay.componentDir(ctx, 'backend-app'); console.log(JSON.stringify({ phase: s.phase, error: s.error, version: s.effectiveVersion, jar: dir && require('fs').readFileSync(dir + '/app.jar', 'utf8') })) })`
+    createUpdateService(ctx, { extractTar, fetchRetryDelaysMs: [] }).check({ interactive: true }).then((s) => { const dir = overlay.componentDir(ctx, 'backend-app'); console.log(JSON.stringify({ phase: s.phase, error: s.error, major: s.majorAvailable && s.majorAvailable.major, version: s.effectiveVersion, jar: dir && require('fs').readFileSync(dir + '/app.jar', 'utf8') })) })`
   return JSON.parse(await new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ['-e', script], { cwd: DESKTOP, env, stdio: ['ignore', 'pipe', 'inherit'] })
     let all = ''
@@ -162,7 +162,55 @@ test('a licensee makes its update folder, and an older app of the brand takes th
     assert.ok(urls[0].startsWith(BASE), urls[0])
     assert.equal(sha(path.join(w.root, 'www', decodeURIComponent(urls[0].slice(BASE.length)))), sha256)
   }
-  assert.deepEqual(await checkForUpdate(t, w, 'www', '0.98.0-acme.1'), { phase: 'ready', error: null, version: VERSION, jar: 'new jar' })
+  assert.deepEqual(await checkForUpdate(t, w, 'www', '0.98.0-acme.1'), { phase: 'ready', error: null, major: null, version: VERSION, jar: 'new jar' })
+})
+
+// Blind walk: macOS runners were not to be had
+test('a release for one system: the other one gets no update, and gets one again when a release has both', unix, async (t) => {
+  const w = await workshop(t)
+  const [MAC, WIN] = [['darwin', 'arm64'], ['win32', 'x64']]
+  const nothing = { phase: 'idle', error: null, major: null, version: '0.98.0-acme.0', jar: null }
+  await w.build('win-x64', '0.98.0-acme.1', { into: 'r1' })
+  const hint = w.make('0.98.0-acme.1', 'o1', { results: 'r1' })
+  assert.match(hint.stderr, /no build record of mac-arm64.*--platforms win-x64\. Users of mac-arm64 then get no update/)
+  assert.match(w.make('0.98.0-acme.1', 'o1', { results: 'r1', args: ['--first', '--platforms', 'linux'] }).stderr, /--platforms takes mac-arm64 or win-x64/)
+  const only = w.make('0.98.0-acme.1', 'o1', { results: 'r1', args: ['--first', '--platforms', 'win-x64'] })
+  assert.equal(only.status, 0, only.stderr)
+  assert.match(only.stdout, /NOTE: this release is not for mac-arm64\. Mac users get no update/)
+  assert.deepEqual(Object.keys(w.manifest('o1').channels['0.98'].installers), ['win32'])
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(w.root, 'o1/installers/latest.json'), 'utf8')).assets.map((a) => a.name), [installerName('win-x64', '0.98.0-acme.1')])
+  assert.deepEqual(await checkForUpdate(t, w, 'o1', '0.98.0-acme.0', MAC), nothing)
+  assert.equal((await checkForUpdate(t, w, 'o1', '0.98.0-acme.0', WIN)).version, '0.98.0-acme.1')
+  assert.deepEqual(await checkForUpdate(t, w, 'o1', '0.97.0-acme.1', MAC), { ...nothing, version: '0.97.0-acme.1' }, 'no hint at a higher X.Y without an installer for it')
+  assert.equal((await checkForUpdate(t, w, 'o1', '0.97.0-acme.1', WIN)).major, '0.98.0-acme.1')
+
+  const next = async (n, platforms, options = {}) => {
+    for (const p of platforms) await w.build(p, `0.98.0-acme.${n}`, { into: `r${n}`, jar: `jar ${n}`, ...options })
+    return w.make(`0.98.0-acme.${n}`, `o${n}`, { results: `r${n}`, args: ['--online', path.join(w.root, `o${Math.min(n, 4) - 1}/manifest.json`), ...(platforms.length === 1 ? ['--platforms', platforms[0]] : [])] })
+  }
+  const together = await next(2, ['mac-arm64', 'win-x64'])
+  assert.equal(together.status, 0, together.stderr)
+  fs.cpSync(path.join(w.root, 'o1/assets'), path.join(w.root, 'o2/assets'), { recursive: true }) // the server keeps them
+  assert.equal((await checkForUpdate(t, w, 'o2', '0.98.0-acme.0', MAC)).jar, 'jar 2')
+  // Left out once more: what the installed Mac apps have is kept and compared with the release after it
+  assert.equal((await next(3, ['win-x64'])).status, 0)
+  assert.deepEqual(w.manifest('o3').channels['0.98'].installed['mac-arm64'], w.manifest('o2').channels['0.98'].installed['mac-arm64'])
+  assert.match((await next(4, ['mac-arm64', 'win-x64'], { files: { 'skills/a/skill.yml': 'changed' } })).stderr, /Installed mac-arm64 apps of 0\.98 would not get .*skills/)
+  assert.equal((await next(5, ['mac-arm64', 'win-x64'])).status, 0)
+})
+
+test('the default brand is never published for one system only', () => {
+  const env = { ...process.env }
+  delete env.AWD_BRAND_DIR
+  const r = spawnSync(process.execPath, [path.join(DESKTOP, 'scripts/make-update-feed.mjs'), 'x', '0.99.0', 'y', '--platforms', 'win-x64'], { env, encoding: 'utf8' })
+  assert.notEqual(r.status, 0)
+  assert.match(r.stderr, /AI WorkDeck needs both platforms/)
+})
+
+test('the record names the engine, not the server or folder it came from', async () => {
+  const { engineName } = await import('../scripts/build-record.mjs')
+  for (const base of ['https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r16/', 'https://files.example/e/24.2.8-zh-r16', 'file:///D:/my%20engine/24.2.8-zh-r16']) assert.equal(engineName(base), '24.2.8-zh-r16')
+  assert.equal(engineName(undefined), undefined)
 })
 
 // Review 4
@@ -172,7 +220,7 @@ test('a clean edition writes its profile into the feed, and its app takes the up
   await w.build('win-x64', VERSION)
   assert.equal(w.make(VERSION, 'www').status, 0)
   assert.equal(w.manifest('www').profile, 'clean')
-  assert.deepEqual(await checkForUpdate(t, w, 'www', '0.98.0-acme.1'), { phase: 'ready', error: null, version: VERSION, jar: 'new jar' })
+  assert.deepEqual(await checkForUpdate(t, w, 'www', '0.98.0-acme.1'), { phase: 'ready', error: null, major: null, version: VERSION, jar: 'new jar' })
 })
 
 // Review 3

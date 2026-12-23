@@ -287,12 +287,17 @@ function unzipEntry(buf, entryName) {
   throw new Error('zip: entry not found: ' + entryName);
 }
 
-// Fetch a URL (http(s) or file://); resolves {encoding, body:Buffer}. file://
-// has no content-encoding, so it's always identity (null) — a self-built engine
-// dropped into a local directory is served raw.
+// Fetch a URL (http(s) or file://); resolves {encoding, body:Buffer}. A folder has
+// no content-encoding: a self-built engine lies there raw, a plain copy of a
+// server that sends brotli is still brotli (it decompresses to something larger).
 function fetchUrl(url, headers) {
   if (url.startsWith('file://')) {
-    return Promise.resolve({ encoding: null, body: fs.readFileSync(fileURLToPath(url)) });
+    const body = fs.readFileSync(fileURLToPath(url));
+    let encoding = null;
+    if (/\.(wasm|data)$/.test(url)) {
+      try { if (zlib.brotliDecompressSync(body).length > body.length) encoding = 'br'; } catch (e) { /* raw */ }
+    }
+    return Promise.resolve({ encoding, body });
   }
   return get(url, headers);
 }
@@ -455,7 +460,7 @@ function applyTransform(a, bytes, enc) {
 }
 
 // Which base the on-disk runtime came from (lowa/.source.json, written after a
-// complete fetch). A custom LOWA_BASE_URL used to force a re-download on every run
+// complete fetch; the address as its sha256, so that no build result names it). A custom LOWA_BASE_URL used to force a re-download on every run
 // in case the files on disk were a different engine; but CI always sets it, so its
 // restored actions/cache never covered the 42 MB runtime (8-16 min per real-engine
 // job, dev-board#2128). Published engine paths are versioned and never overwritten
@@ -463,7 +468,7 @@ function applyTransform(a, bytes, enc) {
 // that engine. A file:// base is a local build being iterated on: always re-read.
 const SOURCE_STAMP = 'lowa/.source.json';
 function runtimeReusable(stamp, base) {
-  return !!stamp && stamp.base === base && /^https?:\/\//.test(base);
+  return !!stamp && stamp.base === sha256(base) && /^https?:\/\//.test(base);
 }
 function loadSourceStamp() {
   try { return JSON.parse(fs.readFileSync(path.join(distRoot, SOURCE_STAMP), 'utf8')); }
@@ -585,7 +590,7 @@ async function main() {
   assertEditorFontsPresent();
   fs.writeFileSync(path.join(distRoot, 'lowa/.encodings.json'), JSON.stringify(encodings) + '\n');
   // Written last: only a complete, validated runtime is ever stamped reusable.
-  fs.writeFileSync(path.join(distRoot, SOURCE_STAMP), JSON.stringify({ base: LOWA_BASE }) + '\n');
+  fs.writeFileSync(path.join(distRoot, SOURCE_STAMP), JSON.stringify({ base: sha256(LOWA_BASE) }) + '\n');
 
   console.log('LOWA + font baked: ' + (total / 1048576).toFixed(1) + ' MB total under ' + distRoot);
   console.log('  encodings: ' + JSON.stringify(encodings));
@@ -597,4 +602,4 @@ if (require.main === module) {
   main().catch((e) => { console.error('fetch-lowa-assets failed:', e.message || e); process.exit(1); });
 }
 
-module.exports = { checkMagic, runtimeReusable, get, fetchFontCopy, FONT_PINS, METRIC_FONT_PINS, deriveMetricFonts, editorFontFiles, assertEditorFontsPresent, engineBaseFor };
+module.exports = { checkMagic, runtimeReusable, get, fetchUrl, fetchFontCopy, FONT_PINS, METRIC_FONT_PINS, deriveMetricFonts, editorFontFiles, assertEditorFontsPresent, engineBaseFor };

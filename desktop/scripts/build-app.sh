@@ -15,6 +15,9 @@
 #            to notarize also APPLE_API_KEY (path of the .p8 file), APPLE_API_KEY_ID, APPLE_API_ISSUER
 #   Windows  WIN_CSC_LINK + WIN_CSC_KEY_PASSWORD (.pfx file), or Azure Artifact Signing: see scripts/sign-win.js
 #
+# The editor engine is downloaded from our server. To be independent of it keep a copy and set
+#   LOWA_BASE_URL = its address, or an absolute path on this computer; see "The editor engine" in desktop/README.md
+#
 # The result is in desktop/release/<brand id>/, which every build empties first: copy away what you want to keep.
 # Another brand's app is checked with check-output.mjs.
 set -euo pipefail
@@ -58,6 +61,8 @@ if [ -z "${LOWA_BASE_URL:-}" ]; then
   LOWA_BASE_URL=$(sed -n 's/^ *LOWA_BASE_URL: *//p' .github/workflows/desktop-build.yml | head -1 | tr -d '\r')
   [ -n "$LOWA_BASE_URL" ] || { echo "No editor engine: .github/workflows/desktop-build.yml names no LOWA_BASE_URL" >&2; exit 1; }
 fi
+# A path on this computer
+[[ "$LOWA_BASE_URL" == *://* ]] || LOWA_BASE_URL=$(node -p "require('url').pathToFileURL(process.argv[1]).href" "$LOWA_BASE_URL")
 export LOWA_BASE_URL
 node desktop/scripts/fetch-lowa-assets.js
 
@@ -77,7 +82,7 @@ cd desktop
 [ -d node_modules ] || npm ci
 out="release/$brand"
 rm -rf "$out" # nothing of an earlier build may be taken for a result of this one
-package() { npx electron-builder "$target" --publish never "-c.extraMetadata.version=$version" ${release:+"$release"} "$@"; }
+package() { node -r ./scripts/makensis-limit.cjs node_modules/electron-builder/cli.js "$target" --publish never "-c.extraMetadata.version=$version" ${release:+"$release"} "$@"; }
 if [ "$platform" = mac-arm64 ]; then
   ulimit -n 524288 2>/dev/null || ulimit -n "$(ulimit -Hn)" 2>/dev/null || true # many small files
   [ -n "${CSC_NAME:-}" ] || export CSC_IDENTITY_AUTO_DISCOVERY=false

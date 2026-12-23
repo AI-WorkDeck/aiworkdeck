@@ -289,7 +289,9 @@ if (inMainFrame) contextBridge.exposeInMainWorld('checkbaDesktop', {
   shell: {
     openExternal: (url) => ipcRenderer.invoke('checkba:shell-open-external', { url }),
     // 帮助菜单「查看日志」。路径由主进程固定为 <数据目录>/logs，不接受传参。
-    revealLogs: () => ipcRenderer.invoke('checkba:reveal-logs')
+    revealLogs: () => ipcRenderer.invoke('checkba:reveal-logs'),
+    // Help menu on Windows: the About window
+    showAbout: () => ipcRenderer.invoke('checkba:show-about')
   },
   fs: {
     // 注：readFile/writeFile 曾暴露任意路径读/写（渲染进程零调用，属死暴露，其中任意写可覆盖

@@ -8,7 +8,10 @@ const crypto = require('crypto')
 const { parseVersion } = require('../main/services/overlay')
 const { releaseUrls } = require('./build-patch-assets')
 
-async function finalize(dir, version, signingKey) {
+const INSTALLERS = { 'mac-arm64': ['darwin-arm64', '-arm64.dmg'], 'win-x64': ['win32', '.exe'] }
+
+// Our releases always have both platforms; make-update-feed.mjs can name one for another brand.
+async function finalize(dir, version, signingKey, platforms = Object.keys(INSTALLERS)) {
   if (!parseVersion(version)) throw new Error('Invalid release version')
   const key = crypto.createPrivateKey(signingKey)
   const manifestPath = path.join(dir, 'patch', 'manifest.json')
@@ -20,7 +23,7 @@ async function finalize(dir, version, signingKey) {
   const channel = manifest.channels && manifest.channels[major]
   if (!channel || channel.latest !== version) throw new Error('Manifest does not match release')
   const installers = {}
-  for (const [platform, suffix] of [['darwin-arm64', '-arm64.dmg'], ['win32', '.exe']]) {
+  for (const [platform, suffix] of platforms.map((p) => INSTALLERS[p])) {
     const names = fs.readdirSync(dir).filter((n) => n.endsWith(version + suffix) && /[ -]$/.test(n.slice(0, -(version + suffix).length)))
     if (names.length !== 1) throw new Error(`Expected one ${platform} installer`)
     const name = names[0]

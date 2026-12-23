@@ -75,7 +75,8 @@ function toTemplate(item) {
 function pushedItems(menuId) {
   if (!pushed || !Array.isArray(pushed.menus)) return []
   const m = pushed.menus.find((x) => x.id === menuId)
-  return m && Array.isArray(m.items) ? m.items.map(toTemplate) : []
+  // help.about is for the menu bar that Windows draws itself; the first menu here has About already
+  return m && Array.isArray(m.items) ? m.items.filter((x) => !x || x.id !== 'help.about').map(toTemplate) : []
 }
 
 function pushedLabel(menuId, fallback) {

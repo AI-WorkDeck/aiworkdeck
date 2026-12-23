@@ -66,6 +66,23 @@ updates and downloads; its first lines show the call and how to make the signing
 together and says what does not fit: both platforms built from the same commit (a git clone, every change committed), the
 same brand folder as now, a version higher than every published one, and no change that installed apps of the same X.Y
 would miss. An update carries our backend code (`app.jar`), the web UI and the editor pages; anything else needs a higher X.Y.
+To publish for one system only, add `--platforms win-x64` (or `mac-arm64`): users of the other system then get no update and
+no download until a release has both again.
+
+**The editor engine.** The build downloads it from our server (`LOWA_BASE_URL` in `.github/workflows/desktop-build.yml`). To
+build without our server, keep a copy of both variants, the second one is for Windows:
+
+```bash
+for engine in 24.2.8-zh-r16 24.2.8-zh-r16-1g; do   # the version named in desktop-build.yml
+  for f in soffice.js soffice.wasm soffice.data soffice.data.js.metadata; do
+    curl -f --create-dirs -o "engine/$engine/$f" "https://www.aiworkdeck.com/lowa-engine/$engine/$f"
+  done
+done
+```
+
+Then set `LOWA_BASE_URL` to the folder without `-1g`, for every system: `/absolute/path/engine/24.2.8-zh-r16`, or its address
+on your own server (`engine_url` in the workflow). Keep the folder names, they say which engine it is. The build record holds
+that name, not the address.
 The Windows installer itself speaks Simplified Chinese on a Simplified Chinese system and English everywhere else; its
 terms and privacy links open the pages of the brand's default site in that site's main language.
 A brand without installer pictures gets them drawn (needs Chrome, and ImageMagick on Windows).

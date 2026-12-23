@@ -24,6 +24,7 @@ on:
       brand_ref: { type: string, default: '', description: 'Its branch, tag or commit; the default branch when empty' }
       brand_path: { type: string, default: '.', description: 'Folder in it that holds brand.json' }
       version: { type: string, required: true, description: 'X.Y.Z-<brand id>.<n>, for example 0.98.0-mybrand.1' }
+      engine_url: { type: string, default: '', description: 'Your copy of the editor engine (desktop/README.md); our server when empty' }
     secrets:
       BRAND_REPO_TOKEN: { required: false, description: 'Token that can read brand_repo, when that is private' }
       CSC_LINK: { required: false, description: 'macOS: Developer ID Application certificate (.p12) as base64' }
@@ -122,6 +123,7 @@ jobs:
         env:
           BRAND_PATH: ${{ inputs.brand_path }}
           BUILD_VERSION: ${{ inputs.version }}
+          LOWA_BASE_URL: ${{ inputs.engine_url }}
           WIN_CSC_LINK: ${{ runner.os == 'Windows' && secrets.WIN_CSC_LINK || '' }}
           WIN_CSC_KEY_PASSWORD: ${{ runner.os == 'Windows' && secrets.WIN_CSC_KEY_PASSWORD || '' }}
         run: |

@@ -1866,6 +1866,8 @@ ipcMain.handle('checkba:reveal-logs', async () => {
     return { ok: false, message: String((e && e.message) || e) }
   }
 })
+// Windows draws its own menu bar in the page; the native one, which has this entry, is hidden there
+ipcMain.handle('checkba:show-about', () => { require('./about-window').showAboutWindow(mainWindow) })
 ipcMain.handle('checkba:update-status', async () => {
   if (!updateService) {
     return { phase: 'idle', appVersion: app.getVersion(), effectiveVersion: app.getVersion(), disabled: true }

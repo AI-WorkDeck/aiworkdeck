@@ -82,6 +82,21 @@ test('build-app.sh takes the engine that desktop-build.yml ships, and stops with
   assert.match(shipped, /\/lowa-engine\/[^/]+\/$/)
   assert.strictEqual(run(root).stdout, shipped)
   assert.strictEqual(run(root, { LOWA_BASE_URL: 'https://example.com/e/' }).stdout, 'https://example.com/e/')
+  assert.strictEqual(run(root, { LOWA_BASE_URL: '/my copy/24.2.8-zh-r16' }).stdout, 'file:///my%20copy/24.2.8-zh-r16')
+  const licensee = fs.readFileSync(path.join(root, '.github/workflows/brand-desktop.yml'), 'utf8')
+  assert.match(licensee, /LOWA_BASE_URL: \$\{\{ inputs\.engine_url \}\}/)
   const empty = run(os.tmpdir())
   assert.notStrictEqual(empty.status, 0)
+})
+
+test('a plain copy of the engine from a server keeps its brotli files, a raw one stays raw', async (t) => {
+  const { fetchUrl } = require('../scripts/fetch-lowa-assets')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-engine-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const file = path.join(dir, 'soffice.wasm')
+  const url = require('node:url').pathToFileURL(file).href
+  fs.writeFileSync(file, wasmHeader(4096))
+  assert.strictEqual((await fetchUrl(url)).encoding, null)
+  fs.writeFileSync(file, require('node:zlib').brotliCompressSync(wasmHeader(4096)))
+  assert.strictEqual((await fetchUrl(url)).encoding, 'br')
 })

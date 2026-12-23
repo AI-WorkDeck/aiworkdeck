@@ -5,7 +5,7 @@
 // it cannot carry, and the result files. make-update-feed.mjs makes a feed only from records that agree.
 //   node desktop/scripts/build-record.mjs --source                                  the commit; fails when there is none
 //   node desktop/scripts/build-record.mjs <release folder> <mac-arm64|win-x64> <commit or "">
-//                                                                       (LOWA_BASE_URL: the editor engine)
+//                                                                       (LOWA_BASE_URL: where the editor engine came from)
 import { execFileSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -94,6 +94,9 @@ function installedParts(app, resources, version) {
   return Object.fromEntries(Object.entries(parts).map(([part, files]) => [part, sha256(JSON.stringify(files))]))
 }
 
+/** The folder that names the engine's version, 24.2.8-zh-r16: the same from every server and every local copy. */
+export const engineName = (base) => base && decodeURIComponent(path.posix.basename(new URL(base).pathname))
+
 export function buildRecord(dir, platform, { engine, source, brandDir }) {
   const mac = platform === 'mac-arm64'
   const apps = mac ? fs.readdirSync(path.join(dir, 'mac-arm64')).filter((n) => n.endsWith('.app')) : ['win-unpacked']
@@ -113,7 +116,7 @@ export function buildRecord(dir, platform, { engine, source, brandDir }) {
   const described = (file) => ({ name: file, sha256: sha256(fs.readFileSync(path.join(dir, file))) })
   return {
     platform, version, brand: brand.id, profile: brand.features.buildProfile, release: String(pkg.awdReleaseBuild) === 'true',
-    source: source || null, engine, feed: (brand.update.manifestUrls || {}).default || [], brandFiles: brandFiles(brandDir),
+    source: source || null, engine: engineName(engine), feed: (brand.update.manifestUrls || {}).default || [], brandFiles: brandFiles(brandDir),
     installed: installedParts(app, resources, version),
     installer: found.length ? described(installer) : null, // none with --dir
     parts: described('update-parts.tar.gz'),
