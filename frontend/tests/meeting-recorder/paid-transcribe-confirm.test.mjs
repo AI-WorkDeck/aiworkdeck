@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs'
 import { readFileSync as _r, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { confirmPaidTranscription, estimateAsrCost } from '../../src/utils/paidTranscribeConfirm.js'
+import { confirmPaidTranscription, estimateAsrCost, exactCentsToCreditsText } from '../../src/utils/paidTranscribeConfirm.js'
 
 const tKey = (key, params) => (params ? key + JSON.stringify(params) : key)
 const PLATFORM = { provider: 'platform', platformAvailable: true }
@@ -75,10 +75,10 @@ test('平台档：确认后才放行；时长未知给每分钟单价，余额�
 })
 
 test('估算：只认按分钟计价的正单价，其余不估', () => {
-  assert.deepEqual(estimateAsrCost({ unit: 'minute', creditsPerUnit: 10 }, 60000), { kind: 'total', credits: '0.10' })
-  assert.deepEqual(estimateAsrCost({ unit: 'minute', creditsPerUnit: 10 }, 60001), { kind: 'total', credits: '0.11' })
+  assert.deepEqual(estimateAsrCost({ unit: 'minute', creditsPerUnit: 10 }, 60000), { kind: 'total', credits: '0.10', needCents: 10 })
+  assert.deepEqual(estimateAsrCost({ unit: 'minute', creditsPerUnit: 10 }, 60001), { kind: 'total', credits: '0.11', needCents: 11 })
   // 分钟数保留小数、最后才向上取整（网关 asr.ts minutesOf 口径）：61 秒 × 3 分/分钟 = 3.05 → 4 分，不是 2 分钟 × 3 = 6 分
-  assert.deepEqual(estimateAsrCost({ unit: 'minute', creditsPerUnit: 3 }, 61000), { kind: 'total', credits: '0.04' })
+  assert.deepEqual(estimateAsrCost({ unit: 'minute', creditsPerUnit: 3 }, 61000), { kind: 'total', credits: '0.04', needCents: 4 })
   assert.equal(estimateAsrCost({ unit: 'call', creditsPerUnit: 10 }, 60000), null)
   assert.equal(estimateAsrCost({ unit: 'minute', creditsPerUnit: 0 }, 60000), null)
   assert.equal(estimateAsrCost(null, 60000), null)
@@ -338,4 +338,20 @@ test('面板转写：确认后才调 /transcribe', async () => {
   await vm.onTranscribe({ id: 3, durationMs: 60000 })
   assert.equal(calls.confirm.length, 1)
   assert.deepEqual(calls.transcribe, [3])
+})
+
+// ---------- 精确单价（官网 dev-board#2637）：不足一分也照实显示，不显示成 0 ----------
+test('精确单价：每分钟与总价照实显示，余额不足按向上取整的整分判断', async () => {
+  const cn = { unit: 'minute', creditsPerUnit: 1.2, exactCentsPerUnit: 1.2 }, intl = { unit: 'minute', creditsPerUnit: 1, exactCentsPerUnit: 0.178944 }
+  assert.deepEqual(estimateAsrCost(cn), { kind: 'perMinute', credits: '0.012', needCents: 2 })
+  assert.deepEqual(estimateAsrCost(intl), { kind: 'perMinute', credits: '0.0018', needCents: 1 })
+  assert.deepEqual(estimateAsrCost(intl, 60 * 60000), { kind: 'total', credits: '0.11', needCents: 11 })
+  assert.deepEqual(estimateAsrCost(intl, 2 * 60000), { kind: 'total', credits: '0.0036', needCents: 1 })
+  const d = deps({ ctx: PLATFORM, balance: 10, price: intl })
+  await confirmPaidTranscription({ durationMs: 60 * 60000 }, d)
+  assert.match(d.dialogs[0].content, /paidConfirmInsufficient/)
+})
+test('精确价文案：传输报价也用它', () => {
+  assert.deepEqual([0.0437, 0.005, 0, 0.5, 1, 60, 8.947212].map(c => exactCentsToCreditsText(c)), ['0.0004', '<0.0001', '0.00', '0.005', '0.01', '0.60', '0.09'])
+  assert.match(readFileSync(new URL('../../src/components/project-list/AccountProjectCatalog.vue', import.meta.url), 'utf8'), /exactCentsToCreditsText\(quote\.exactCents \?\? quote\.credits\)/)
 })

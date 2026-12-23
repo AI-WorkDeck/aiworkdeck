@@ -32,20 +32,38 @@ export function centsToCreditsText(cents) {
   return Number.isFinite(n) ? (n / 100).toFixed(2) : null
 }
 
+/** 精确价（分，可带小数）→ Credits 的显示：不足一分或单价给到 4 位小数，绝不把收费的东西显示成 0。 */
+export function exactCentsToCreditsText(cents, { rate = false } = {}) {
+  const n = Number(cents)
+  if (!Number.isFinite(n)) return null
+  if (n > 0 && n < 0.01) return '<0.0001'
+  if (n > 0 && (n < 1 || rate)) return (n / 100).toFixed(4).replace(/(\.\d\d\d*?)0+$/, '$1')
+  return (n / 100).toFixed(2)
+}
+
 /**
  * 估算文案所需的数：单价 creditsPerUnit 与余额同为「分」，只认按分钟计价的行。
+ * 官网给了 exactCentsPerUnit（精确单价，不足一分的累计后再扣）就按它算，不再取整。
  * 时长已知 → ceil(带小数的分钟数 × 单价)，与网关结算同一算法（分钟数保留小数、最后才向上取整）；
  * 未知 → 每分钟单价。单位不是分钟就不估。
- * @returns {{kind:'total'|'perMinute', credits:string}|null}
+ * @returns {{kind:'total'|'perMinute', credits:string, needCents:number}|null}
  */
 export function estimateAsrCost(price, durationMs) {
   if (!price || price.unit !== 'minute') return null
+  const exact = Number(price.exactCentsPerUnit)
+  if (exact > 0) {
+    const total = Number(durationMs) > 0 ? Number(durationMs) / 60000 * exact : null
+    return total === null
+      ? { kind: 'perMinute', credits: exactCentsToCreditsText(exact, { rate: true }), needCents: Math.ceil(exact) }
+      : { kind: 'total', credits: exactCentsToCreditsText(total), needCents: Math.ceil(total) }
+  }
   const per = Number(price.creditsPerUnit)
   if (!(per > 0)) return null
   if (Number(durationMs) > 0) {
-    return { kind: 'total', credits: centsToCreditsText(Math.ceil(Number(durationMs) / 60000 * per)) }
+    const cents = Math.ceil(Number(durationMs) / 60000 * per)
+    return { kind: 'total', credits: centsToCreditsText(cents), needCents: cents }
   }
-  return { kind: 'perMinute', credits: centsToCreditsText(per) }
+  return { kind: 'perMinute', credits: centsToCreditsText(per), needCents: Math.ceil(per) }
 }
 
 async function quiet(fn, timeoutMs) {
@@ -65,7 +83,7 @@ async function quiet(fn, timeoutMs) {
  *   getContext: () => Promise<{provider: string|null, platformAvailable: boolean,
  *     existingStatus?: string|null, configured?: boolean}|null>,
  *   getBalanceCents: () => Promise<number|null>,
- *   getAsrPrice: () => Promise<{unit: string, creditsPerUnit: number}|null>,
+ *   getAsrPrice: () => Promise<{unit: string, creditsPerUnit: number, exactCentsPerUnit?: number}|null>,
  *   localPossible: () => boolean,
  *   showDialog: (opts: object) => Promise<{confirm: boolean}>,
  *   t: (key: string, params?: object) => string,
@@ -100,7 +118,7 @@ export async function confirmPaidTranscription(opts, deps) {
   }
   // 余额本身不上屏（录屏 / 投屏会外泄，dev-board#1713 #119），只在不够这次（时长未知时按一分钟）时提示。
   const balance = balanceCents == null ? NaN : Number(balanceCents)
-  const needCents = est ? Math.round(Number(est.credits) * 100) : 0
+  const needCents = est ? est.needCents : 0
   if (Number.isFinite(balance) && (est ? balance < needCents : balance <= 0)) {
     lines.push(t('meeting.paidConfirmInsufficient'))
   }

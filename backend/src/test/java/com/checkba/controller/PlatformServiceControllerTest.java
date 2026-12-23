@@ -192,13 +192,14 @@ class PlatformServiceControllerTest {
         when(f.gateway().getPricing(anyInt())).thenReturn(MAPPER.readTree("""
                 {"pricing":[
                   {"service":"asr","op":"*","unit":"minute","creditsPerUnit":20,"enabled":true},
-                  {"service":"asr","op":"transcribe","unit":"minute","creditsPerUnit":12,"enabled":true},
+                  {"service":"asr","op":"transcribe","unit":"minute","creditsPerUnit":12,"exactCentsPerUnit":0.178944,"enabled":true},
                   {"service":"asr","op":"*","unit":"minute","creditsPerUnit":30,"enabled":true}
                 ]}"""));
 
         Map<String, Object> price = (Map<String, Object>) data(f.controller().remote(null)).get("asrPrice");
 
         assertEquals(12, ((Number) price.get("creditsPerUnit")).intValue());
+        assertEquals(0.178944, ((Number) price.get("exactCentsPerUnit")).doubleValue(), 1e-12);
     }
 
     @Test
