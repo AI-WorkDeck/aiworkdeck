@@ -62,6 +62,10 @@
     "to": "frontend/dist/build/h5"
    },
    {
+    "filter": [
+     "**/*",
+     "!lowa/.source.json"
+    ],
     "from": "../frontend/dist/zetaoffice",
     "to": "frontend/dist/zetaoffice"
    },

@@ -90,9 +90,10 @@ try {
     await until(async () => (await api(app, '/api/desktop/health')).status === 200, `${id}: backend`, 240)
     app.port = Number(new URL(await app.page('return window.checkbaDesktop.apiBaseUrl')).port)
     app.info = await app.main("return { name: electron.app.getName(), userData: electron.app.getPath('userData'), home: electron.app.getPath('home') }")
-    assert.equal(app.info.home, home, 'the app must use the temporary home folder')
+    // macOS writes the same folder as /var/... or /private/var/...
+    assert.equal(fs.realpathSync(app.info.home), home, 'the app must use the temporary home folder')
     check(app.port === ids.ports[0], `${id}: backend on the first port of its own chain (${app.port})`)
-    check(app.info.userData === path.join(home, 'Library/Application Support', ids.desktop.packageName), `${id}: own profile folder ${path.basename(app.info.userData)}`)
+    check(fs.realpathSync(app.info.userData) === path.join(home, 'Library/Application Support', ids.desktop.packageName), `${id}: own profile folder ${path.basename(app.info.userData)}`)
 
     app.matter = path.join(home, 'Documents', `Matter of ${id}`)
     fs.mkdirSync(app.matter)

@@ -86,7 +86,11 @@
       },
       {
         "from": "../frontend/dist/zetaoffice",
-        "to": "frontend/dist/zetaoffice"
+        "to": "frontend/dist/zetaoffice",
+        "filter": [
+          "**/*",
+          "!lowa/.source.json"
+        ]
       },
       {
         "from": "bundled/${os}-${arch}/backend",
