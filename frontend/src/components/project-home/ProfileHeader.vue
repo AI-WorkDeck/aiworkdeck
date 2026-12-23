@@ -106,7 +106,22 @@ export default {
       this.cancelEdit()
     },
   },
+  mounted() {
+    // 捕获阶段：要赶在 AwdSelect 自己的按键处理之前
+    this.$el.addEventListener('keydown', this.blockHeldSelectKey, true)
+  },
+  beforeUnmount() {
+    this.$el.removeEventListener('keydown', this.blockHeldSelectKey, true)
+  },
   methods: {
+    // 按住回车或空格时，第一下打开下拉，后面自动重复的几下会直接选中第一项并保存；
+    // 只放行第一下
+    blockHeldSelectKey(event) {
+      if (!event.repeat || (event.key !== 'Enter' && event.key !== ' ')) return
+      if (!event.target.closest('.awd-select')) return
+      event.preventDefault()
+      event.stopPropagation()
+    },
     fieldLabel(f) {
       const key = 'projects.profileField.' + f.fieldKey
       return this.$te(key) ? this.$t(key) : f.label
@@ -143,11 +158,11 @@ export default {
       // confirm 与 blur 会先后各来一次，第一次已清空 editingKey，第二次直接返回
       if (!this.editingKey) return
       const fieldKey = this.editingKey
-      const value = this.draft
+      const value = this.draft.trim()
       const before = this.fields.find((x) => x.fieldKey === fieldKey)
-      // source==='default' 的值是服务端派生的，不算"原值"：照原样再提交一次
-      // 正是把它锁成 source='user' 的正常操作
-      const beforeValue = (before && before.source !== 'default' && before.fieldValue) || ''
+      // 值没变就不保存，推算出来的值（source='default'）也一样：
+      // 只是点开看一眼，不能把它存成用户填写的
+      const beforeValue = ((before && before.fieldValue) || '').trim()
       this.cancelEdit()
       if (value === beforeValue) return
       this.$emit('save', { fieldKey: fieldKey, value: value })
