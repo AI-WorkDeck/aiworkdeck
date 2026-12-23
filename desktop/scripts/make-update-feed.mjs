@@ -9,7 +9,9 @@
 //
 // The key is the private half of update.publicKey in brand.json. Make the pair once and keep the private half safe:
 //   openssl genpkey -algorithm ed25519 -out update.pem && openssl pkey -in update.pem -pubout -out keys/update.pub.pem
-// The feed now online is read first, so that older versions keep their updates; --first is for the very first release.
+// Both platforms must come from one build: the folder holds build-mac-arm64.json and build-win-x64.json next to the
+// installers they describe. The feed now online is read first, so that older versions keep their updates; --first is
+// for the very first release, --online <file> reads it from a file.
 import { execFileSync, spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -26,6 +28,7 @@ const { finalize } = require('./finalize-update-manifest')
 const stop = (message) => { console.error(message); process.exit(1) }
 const args = process.argv.slice(2)
 const first = args.includes('--first')
+const online = args.includes('--online') ? args.splice(args.indexOf('--online'), 2)[1] : brand.update.enabled && brand.update.manifestUrls.default[0]
 const [results, version, out] = args.filter((a) => a !== '--first')
 if (!results || !version || !out) stop('usage: node desktop/scripts/make-update-feed.mjs <folder with the build results> <version> <new folder> [--first]')
 if (!parseVersion(version)) stop(`The version must look like 0.98.0-${brand.id}.1, got ${version}`)
@@ -37,13 +40,31 @@ let own
 try { own = crypto.createPublicKey(crypto.createPrivateKey(signingKey)) } catch (e) { stop(`UPDATE_SIGNING_KEY is not a private key in PEM form: ${e.message}`) }
 if (!own.equals(crypto.createPublicKey(brand.keys.update))) stop('UPDATE_SIGNING_KEY does not belong to update.publicKey in brand.json: installed apps would refuse the update')
 
-const files = fs.readdirSync(results, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => path.join(f.parentPath, f.name))
-const find = (what, match) => files.find((f) => match(path.basename(f))) || stop(`${what} is not in ${results}`)
-const installers = [
-  find(`The macOS installer (…${version}-arm64.dmg)`, (n) => n.includes(version) && n.endsWith('-arm64.dmg')),
-  find(`The Windows installer (…${version}.exe)`, (n) => n.includes(version) && n.endsWith('.exe')),
-]
-const parts = find('update-parts.tar.gz', (n) => n === 'update-parts.tar.gz')
+const sha256 = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
+const records = fs.readdirSync(results, { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && /^build-(mac-arm64|win-x64)\.json$/.test(f.name))
+  .map((f) => ({ dir: f.parentPath, ...JSON.parse(fs.readFileSync(path.join(f.parentPath, f.name), 'utf8')) }))
+const [mac, win] = ['mac-arm64', 'win-x64'].map((platform) => {
+  const all = records.filter((r) => r.platform === platform)
+  const wanted = all.filter((r) => r.version === version)
+  if (!wanted.length) stop(`${results} has no build record of ${platform} for ${version}${all.length ? `, only for ${all.map((r) => r.version).join(', ')}` : ''}. Copy the whole results of build-app.sh or of the workflow, both platforms.`)
+  if (wanted.length > 1) stop(`${results} has ${wanted.length} build records of ${platform} for ${version}. Keep only the one you want to offer: ${wanted.map((r) => r.dir).join(', ')}`)
+  return wanted[0]
+})
+for (const key of ['brand', 'profile', 'release', 'commit', 'brandContent', 'engine']) {
+  if (mac[key] !== win[key]) stop(`The macOS and the Windows results are not from the same build: ${key} is ${mac[key]} and ${win[key]}`)
+}
+if (mac.brand !== brand.id) stop(`These results are of the brand "${mac.brand}", AWD_BRAND_DIR is "${brand.id}"`)
+if (mac.profile !== brand.features.buildProfile) stop(`These results are the ${mac.profile} edition; the feed in brand.json serves the ${brand.features.buildProfile} edition`)
+if (!mac.release) stop('These results are a development build. Build with a version: desktop/scripts/build-app.sh <version>')
+const described = (record, { name, sha256: expected } = {}) => {
+  if (!name) stop(`The build of ${record.platform} made no installer (--dir)`)
+  const file = path.join(record.dir, name)
+  if (!fs.existsSync(file)) stop(`${file} is missing`)
+  if (sha256(file) !== expected) stop(`${file} is not the file its build record describes`)
+  return file
+}
+const installers = [mac, win].map((record) => described(record, record.installer || undefined))
+const parts = described(mac, mac.parts)
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-update-feed-'))
 process.on('exit', () => fs.rmSync(work, { recursive: true, force: true }))
@@ -52,8 +73,9 @@ execFileSync('tar', ['-xzf', path.resolve(parts), '-C', path.join(work, 'parts')
 for (const file of installers) fs.copyFileSync(file, path.join(work, path.basename(file)))
 const patch = spawnSync(process.execPath, [fileURLToPath(new URL('./build-patch-assets.js', import.meta.url)), '--version', version,
   '--backend', path.join(work, 'parts/app.jar'), '--h5', path.join(work, 'parts/h5'), '--zeta', path.join(work, 'parts/zetaoffice'),
-  ...(first ? [] : ['--prev', brand.update.manifestUrls.default[0]]), '--out', path.join(work, 'patch')], { stdio: 'inherit' })
-if (patch.status !== 0) stop('The update could not be made. If this brand never had a release, add --first.')
+  ...(mac.profile === 'standard' ? [] : ['--profile', mac.profile]), '--shell', mac.shell,
+  ...(first ? [] : ['--prev', online]), '--out', path.join(work, 'patch')], { stdio: 'inherit' })
+if (patch.status !== 0) stop('The update was not made, see above. If this brand never had a release, add --first.')
 await finalize(work, version, signingKey)
 
 for (const dir of ['assets', 'installers']) fs.mkdirSync(path.join(out, dir), { recursive: true })

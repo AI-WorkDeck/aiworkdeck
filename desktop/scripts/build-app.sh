@@ -7,6 +7,7 @@
 #
 #   desktop/scripts/build-app.sh                                          the default brand
 #   AWD_BRAND_DIR=/path/to/my-brand desktop/scripts/build-app.sh 0.98.0-mybrand.1
+#                                        (with a version it is a release build, without one a development build)
 #   ... --dir                                                             only the unpacked app, no installer
 #
 # Signing (without it the installer works, but the system warns the user; the last lines say what was signed):
@@ -32,8 +33,8 @@ case "$(uname -s)-$(uname -m)" in
   *) echo "The desktop app is built on macOS (Apple Silicon) or Windows x64, this is $(uname -s) $(uname -m)" >&2; exit 1 ;;
 esac
 
-version=""
-[[ "${1:-}" == [0-9]* ]] && { version=$1; shift; }
+version="" release=""
+[[ "${1:-}" == [0-9]* ]] && { version=$1; release=-c.extraMetadata.awdReleaseBuild=true; shift; }
 
 say "Brand"
 if [ -n "${AWD_BRAND_DIR:-}" ]; then node brand/tools/validate.mjs --release "$AWD_BRAND_DIR"; fi
@@ -70,7 +71,7 @@ say "App"
 cd desktop
 [ -d node_modules ] || npm ci
 out="release/$brand"
-package() { npx electron-builder "$target" --publish never "-c.extraMetadata.version=$version" "$@"; }
+package() { npx electron-builder "$target" --publish never "-c.extraMetadata.version=$version" ${release:+"$release"} "$@"; }
 if [ "$platform" = mac-arm64 ]; then
   ulimit -n 524288 2>/dev/null || ulimit -n "$(ulimit -Hn)" 2>/dev/null || true # many small files
   [ -n "${CSC_NAME:-}" ] || export CSC_IDENTITY_AUTO_DISCOVERY=false
@@ -100,6 +101,7 @@ mkdir "$parts/zetaoffice"
 (cd frontend/dist/zetaoffice && find . -mindepth 1 -maxdepth 1 ! -name lowa ! -name 'cjk*' -exec cp -R {} "$parts/zetaoffice/" \;)
 COPYFILE_DISABLE=1 tar -czf "desktop/release/$brand/update-parts.tar.gz" -C "$parts" app.jar h5 zetaoffice
 rm -r "$parts"
+echo "Built: $(cd desktop && node scripts/build-record.mjs "release/$brand" "$platform")"
 
 say "Done: desktop/release/$brand"
 report() { # what the built files say, not what was configured

@@ -21,7 +21,7 @@ async function finalize(dir, version, signingKey) {
   if (!channel || channel.latest !== version) throw new Error('Manifest does not match release')
   const installers = {}
   for (const [platform, suffix] of [['darwin-arm64', '-arm64.dmg'], ['win32', '.exe']]) {
-    const names = fs.readdirSync(dir).filter((n) => n.endsWith(suffix) && n.includes(version))
+    const names = fs.readdirSync(dir).filter((n) => n.endsWith(version + suffix) && /[ -]$/.test(n.slice(0, -(version + suffix).length)))
     if (names.length !== 1) throw new Error(`Expected one ${platform} installer`)
     const name = names[0]
     const file = path.join(dir, name)

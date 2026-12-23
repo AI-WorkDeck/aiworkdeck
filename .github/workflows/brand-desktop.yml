@@ -134,4 +134,5 @@ jobs:
             desktop/release/*/*.dmg
             desktop/release/*/*.exe
             desktop/release/*/update-parts.tar.gz
+            desktop/release/*/build-*.json
           if-no-files-found: error
