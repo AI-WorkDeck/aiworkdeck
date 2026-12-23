@@ -96,6 +96,8 @@ export function newBrand({ id, domain, nameZh, nameEn, companyZh, companyEn, ema
       appIcon: { desktop: 'logo/app-icon-desktop.png', mobile: 'logo/app-icon-mobile.png', androidForeground: 'logo/android-foreground.png', androidBackground: '#3B5473', office: 'logo/app-icon-office.png' },
     },
     features: {
+      // A server installed with awd-host.sh does not offer these downloads.
+      excludeServices: ['pptx-service', 'mineru-service', 'kokoro-service'], excludePacks: ['litigation-visual'],
       buildProfile: 'standard', locales: ['zh-CN', 'en-US'], darkMode: false, trialCodes: false, donations: false, openSourceCards: false,
       marketingContent: 'none', community: false, chatRoom: false, quiz: false, membershipTiers: false, baoqingtianRechargeHint: false, baoqingtianPointsBilling: false,
     },
@@ -159,9 +161,10 @@ function main() {
 私钥：      ${privateDir}（离线保存；不要放进任何代码仓）
 下一步：    node brand/tools/validate.mjs --draft ${dir}
 
-三项先按关闭写好，需要时再改：
+四项先按关闭写好，需要时再改：
 - 深色模式：把 brand.json 的 features.darkMode 改成 true。palette.json 里已有一套深色，可以换成你自己的。
 - 内容出境提示：只要有一个 AI 模型在境外运行，就把 sites.cn.legal.crossBorderConsent 改成 true。
+- 可选组件（幻灯片、OCR、语音、诉讼可视化）：用 awd-host.sh 装的服务器不提供下载。自己提供后，从 features.excludeServices 和 excludePacks 里删掉对应的名字。
 - 收费：现在什么都不卖，也不显示价格。要收费就新建 pricing.json，写法见 brand/README.md 的 Prices 一节。`)
 }
 

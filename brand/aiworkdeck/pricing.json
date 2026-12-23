@@ -31,6 +31,11 @@
           "credits_cny_10": 1000,
           "credits_cny_50": 5000,
           "credits_cny_100": 10000
+        },
+        "googleplay": {
+          "credits.cny.50": 5000,
+          "credits.cny.100": 10000,
+          "credits.cny.300": 30000
         }
       }
     },
