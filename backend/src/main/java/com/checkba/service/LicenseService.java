@@ -33,7 +33,7 @@ import java.util.Map;
  * - 试用码（离线）：`AWD-T-...`，内置 Ed25519 公钥验签，见 {@link TrialCodeVerifier}；
  * - 账户 Key（在线）：`awdk_...`，POST 官网 /api/license/verify-key 校验。
  *
- * 状态持久化在 ~/.aiworkdeck/license.json（与 H2 local.mv.db 同级目录）。
+ * 状态持久化在 ${awd.data-dir}/license.json（与 H2 local.mv.db 同级目录）。
  * account 模式启动时机会性复验；断网 30 天宽限，超期 status 回落未解锁并提示联网复验。
  *
  * 非 local-mode（团队服务器）部署不设解锁门：status 恒为已解锁正式版。
@@ -80,7 +80,7 @@ public class LicenseService {
     public LicenseService(
             @Value("${security.local-mode:false}") boolean localMode,
             com.checkba.service.site.SiteProfileService siteProfileService,
-            @Value("${security.license.dir:${user.home}/.aiworkdeck}") String licenseDir,
+            @Value("${security.license.dir:${awd.data-dir}}") String licenseDir,
             @Value("${security.license.trial-code.enabled:true}") boolean trialCodeEnabled,
             @Value("${security.license.trial-code.legacy-grace-until:}") String legacyGraceUntil) {
         this.localMode = localMode;
@@ -92,7 +92,7 @@ public class LicenseService {
         this.licenseFile = Path.of(licenseDir, "license.json");
     }
 
-    /** 持久化结构：~/.aiworkdeck/license.json */
+    /** 持久化结构：${awd.data-dir}/license.json */
     @JsonIgnoreProperties(ignoreUnknown = true)
     static class State {
         public String mode = "none"; // none | trial | account

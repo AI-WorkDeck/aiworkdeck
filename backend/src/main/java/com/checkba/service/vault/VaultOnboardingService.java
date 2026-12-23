@@ -53,7 +53,7 @@ import java.util.concurrent.atomic.AtomicReference;
  *
  * <p>只读源文件夹（原文件不动）；每份文件转成文本 → AI 写标题/摘要/要点/标签/分类 → 一次 AI 归类
  * （主题文件夹 + 相关文件）→ 每份一篇笔记（含 [[链接]] 与原文全文）+ 一篇总目录。
- * 进度存在 {@code <user.home>/.aiworkdeck/vault-onboarding/job.json}：暂停、AI 不可用、应用退出后都能接着做，
+ * 进度存在 {@code ${awd.data-dir}/vault-onboarding/job.json}：暂停、AI 不可用、应用退出后都能接着做，
  * 已读完的文件不重复花 AI 额度，已写出的笔记不重复写。
  */
 @Service
@@ -892,7 +892,7 @@ public class VaultOnboardingService {
     }
 
     private static Path jobFile() {
-        return Path.of(System.getProperty("user.home"), ".aiworkdeck", "vault-onboarding", "job.json");
+        return com.checkba.brand.BrandConfig.get().dataDir().resolve("vault-onboarding/job.json");
     }
 
     private Job job() {

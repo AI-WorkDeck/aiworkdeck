@@ -61,7 +61,6 @@ public class VaultService {
     static final String PATH_KEY_PREFIX = "vault.path.";
     static final String PERSONAL_SCOPE = "personal";
     static final String PERSONAL_FOLDER = "Personal";
-    static final String VAULT_PARENT = "AI WorkDeck Vault";
     static final String TRASH = ".trash";
     static final long MAX_NOTE_BYTES = 5L * 1024 * 1024;
     static final long MAX_RAW_BYTES = 50L * 1024 * 1024;
@@ -249,7 +248,7 @@ public class VaultService {
         }
         String home = lower(homePath);
         if (home.equals(p) || home.startsWith(p + "/")) return true; // 主目录本身或其上级（/Users）
-        for (String inHome : new String[]{"Library", ".Trash", ".aiworkdeck", "AppData"}) {
+        for (String inHome : new String[]{"Library", ".Trash", com.checkba.brand.BrandConfig.get().text("ids.dataDirName"), "AppData"}) {
             if (within(p, home + "/" + inHome.toLowerCase(Locale.ROOT))) return true;
         }
         for (String sys : new String[]{"/System", "/Library", "/Applications", "/bin", "/sbin", "/usr",
@@ -335,7 +334,7 @@ public class VaultService {
 
     Path defaultPath() {
         String folder = PERSONAL_SCOPE.equals(scopeKey) ? PERSONAL_FOLDER : VaultPaths.folderName(scopeName, "Team");
-        return Path.of(System.getProperty("user.home"), VAULT_PARENT, folder);
+        return Path.of(System.getProperty("user.home"), com.checkba.brand.BrandConfig.get().name() + " Vault", folder);
     }
 
     private Path ensureOpen() throws IOException {

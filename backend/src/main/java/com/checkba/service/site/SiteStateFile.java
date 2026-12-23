@@ -9,7 +9,7 @@ import java.util.Locale;
 import java.util.regex.Pattern;
 
 /**
- * {@code ~/.aiworkdeck/site.json} 的读写。
+ * {@code ${awd.data-dir}/site.json} 的读写。
  *
  * <p><b>刻意不依赖 Spring、不依赖 Jackson</b>：这个文件要被
  * {@link SiteEnvironmentPostProcessor} 在容器启动之前读一次（那时没有任何 bean，
