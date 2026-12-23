@@ -53,6 +53,7 @@ export function pictureSize(file) {
 /** A folder named in brand.json, as it begins the path of its files: 'legal/cn' for './legal/cn/'. */
 const folder = (rel) => path.posix.normalize(rel).replace(/\/$/, '')
 
+const hashFile = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
 const keyBody = (file) => crypto.createPublicKey(fs.readFileSync(file, 'utf8')).export({ type: 'spki', format: 'der' }).toString('base64')
 const brandDomains = (brand) => new Set(leaves(brand.sites).filter(([p, v]) => typeof v === 'string' && (v.startsWith('https://') || p.includes('.firmPortals.'))).map(([, v]) => registrableDomain(v)))
 
@@ -141,6 +142,8 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
     if (!fs.existsSync(abs)) { errors.push(`${what}: ${rel} does not exist`); return false }
     return true
   }
+  const model = path.join(KIT_DIR, 'fixtures', 'onesite', 'logo')   // new-brand.mjs starts a folder with these pictures
+  const placeholders = new Set(path.resolve(dir).startsWith(path.join(KIT_DIR, 'fixtures')) ? [] : fs.readdirSync(model).map((f) => hashFile(path.join(model, f))))
   for (const [p, rel] of leaves(brand.assets)) {
     if (p === 'appIcon.androidBackground' && String(rel).startsWith('#')) continue
     if (!exists(rel, `brand.json assets.${p}`)) continue
@@ -151,6 +154,7 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
     }
     const want = IMAGE_SIZES[p]
     const got = want && pngSize(path.join(dir, rel))
+    if (placeholders.has(hashFile(path.join(dir, rel)))) todos.push(`${rel}: is still the placeholder picture; replace it with your own`)
     if (want && String(got) !== String(want)) errors.push(`brand.json assets.${p}: ${rel} must be a ${want.join('x')} PNG${got ? `, is ${got.join('x')}` : ''}`)
   }
   for (const f of theme.fonts.files || []) exists(f.src, 'theme.json fonts.files')

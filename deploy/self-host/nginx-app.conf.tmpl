@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# 浏览器版完整工作台（ENABLE_APP=1 才安装）。编辑器需要 COOP/COEP；带 add_header 的 location 必须重复这两行。
+server {
+    listen 443 ssl http2;
+    server_name @APP@;
+    ssl_certificate @CERT@;
+    ssl_certificate_key @KEY@;
+    root /opt/aiworkdeck/app/web;
+    client_max_body_size 200m;
+    proxy_read_timeout 3600s;
+    include /etc/nginx/awd-proxy.inc;
+    add_header Cross-Origin-Opener-Policy same-origin always;
+    add_header Cross-Origin-Embedder-Policy require-corp always;
+
+    location ^~ /api/internal/ { return 404; }
+    location /api/ { proxy_pass http://127.0.0.1:9898; }
+    location = /zetaoffice/lowa/soffice.wasm {
+        types { } default_type application/wasm;
+        add_header Cross-Origin-Opener-Policy same-origin always;
+        add_header Cross-Origin-Embedder-Policy require-corp always;
+        add_header Content-Encoding br always;
+    }
+    location = /zetaoffice/lowa/soffice.data {
+        types { } default_type application/octet-stream;
+        add_header Cross-Origin-Opener-Policy same-origin always;
+        add_header Cross-Origin-Embedder-Policy require-corp always;
+        add_header Content-Encoding br always;
+    }
+    location = /index.html {
+        add_header Cross-Origin-Opener-Policy same-origin always;
+        add_header Cross-Origin-Embedder-Policy require-corp always;
+        add_header Cache-Control "no-cache" always;
+    }
+    location / { try_files $uri $uri/ /index.html; }
+}

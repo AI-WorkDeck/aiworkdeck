@@ -1,0 +1,240 @@
+<!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
+# 换标手册
+
+把整套产品换成自己的名称、标志、颜色、公司、域名和密钥，并且以后还能直接拉取上游的新版本。
+
+做法只有一条：**你的一切都放在一个「品牌文件夹」里，三个代码仓一个字都不改。** 构建时告诉程序文件夹在哪里，产出就是你的品牌。
+
+例子里的公司「青禾法律科技」是虚构的。
+
+## 目前能用到哪一步
+
+| 部分 | 状态 |
+|---|---|
+| 建品牌文件夹、检查、生成密钥 | 可用 |
+| 官网、后端、Office / WPS 加载项 | 正在接入，v0.98.0 之后的正式版可用 |
+| 桌面端 | 同上 |
+| iOS、安卓、小程序、鸿蒙 | 同上 |
+
+表里「正在接入」的部分，命令已经定下来，但还没有随正式版发布。本手册会在发布时更新这张表。
+
+## 第一步：准备
+
+- 一台 Mac 或 Linux 电脑，装好 git 和 Node.js 22。
+- 把三个仓库 fork 到自己的 GitHub 组织：`aiworkdeck`、`aiworkdeck-website`、`aiworkdeck-mobile`。fork 里不要改任何文件。
+- 再建一个**私有**仓库放品牌文件夹，例如 `brand-qinghe`。以后你只改这一个仓库。
+
+```bash
+git clone https://github.com/AI-WorkDeck/aiworkdeck.git
+cd aiworkdeck
+```
+
+## 第二步：建品牌文件夹
+
+```bash
+node brand/tools/new-brand.mjs ~/brand-qinghe \
+  --id qinghe \
+  --domain qinghe-law.example \
+  --name-zh 青禾案头 \
+  --name-en "Qinghe Desk" \
+  --company-zh 青禾法律科技有限公司 \
+  --company-en "Qinghe Legal Technology Ltd"
+```
+
+| 参数 | 怎么定 |
+|---|---|
+| `--id` | 英文小写代号。**定了就不要改**：它决定电脑上的数据文件夹和安装包标识，改了等于换了一个软件 |
+| `--domain` | 主域名，不带 `www.` |
+| `--name-zh`、`--name-en` | 产品名 |
+| `--company-zh`、`--company-en` | 营业执照上的公司全称，以及对外使用的英文全称 |
+
+会得到两个文件夹：
+
+- `~/brand-qinghe`：品牌文件夹，放进你的私有仓库。
+- `~/brand-qinghe-private`：两把私钥。**离线保存，不要放进任何代码仓。** `update.key` 给桌面端更新签名，`registry.key` 给插件市场签名。
+  丢了 `update.key`，已经装出去的软件就再也收不到更新。
+
+代号和域名能推出来的几十个值已经填好。还要你填的，程序都写成了 `TODO`，并注明去哪里拿。
+
+## 第三步：填写
+
+随时可以看还差什么：
+
+```bash
+node brand/tools/validate.mjs --draft ~/brand-qinghe
+```
+
+每行 `TODO` 是一个没填的值，`FAIL` 是填错的值。填完一个就再看一遍，直到没有 `TODO`。
+
+### 必须自己填的
+
+都在 `brand.json` 里：
+
+| 值 | 是什么 | 从哪里来 | 例 |
+|---|---|---|---|
+| `company.registrationNo` | 统一社会信用代码 | 营业执照 | 18 位代码 |
+| `company.registeredAddress` | 注册地址，中英文 | 营业执照；英文自己译 | `测试市青禾路1号` |
+| `sites.cn.filing.icp` | 网站备案号 | 云服务商的备案系统 | `京ICP备00000000号-1` |
+| `sites.cn.legal.forum` | 发生争议时在哪里解决 | 律师定 | `北京仲裁委员会` |
+| `messaging.sms.signName` | 短信签名 | 短信服务控制台，要先审核通过 | `青禾科技` |
+| `messaging.sms.templateCode` | 验证码短信模板编号 | 同上 | `SMS_000000000` |
+| `ids.ios.teamId` | 苹果开发者 Team ID | 苹果开发者网站「会员资格」 | 10 位字母数字 |
+| `ids.miniprogram.appId` | 小程序 AppID | 微信公众平台「开发设置」 | `wx` 开头 |
+
+不做 iOS 或小程序的话，把 `ids.ios` 或 `ids.miniprogram` 整段删掉。
+
+`copy.json` 里：
+
+| 值 | 是什么 |
+|---|---|
+| `edition` | 产品名旁边的几个字，如「专业版」 |
+| `tagline` | 登录页的大字口号。`accent` 是其中要变色的几个字，必须原样出现在口号里 |
+| `lead` | 口号下面的一两句说明 |
+
+### 必须自己做的文件
+
+| 文件 | 要求 |
+|---|---|
+| `logo/mark.png` | 标志图形，正方形，透明底，1024 像素 |
+| `logo/lockup.png` | 标志加名称，横排，透明底 |
+| `logo/app-icon-desktop.png` | 桌面图标，1024×1024，带底色 |
+| `logo/app-icon-mobile.png` | 手机图标，1024×1024，**不能有透明** |
+| `logo/android-foreground.png` | 安卓图标前景，432×432，图形放在中间三分之二以内 |
+| `logo/app-icon-office.png` | Office 里的小图标，正方形，缩到 16 像素仍能看清 |
+| `legal/cn/zh-CN/terms.md`、`privacy.md` | 你自己的服务条款和隐私政策 |
+
+建文件夹时放进去的图片只是占位图。没换掉，检查会一直提示。
+
+法律文本和邮件模板里可以写 `[[brand]]`、`[[company]]`、`[[support.email]]`，构建时会换成你的名称。
+
+### 已经填好、通常不用改的
+
+| 值 | 填的是什么 | 什么时候改 |
+|---|---|---|
+| `sites.cn.web`、`sites.cn.hosts` | `www`、`addin`、`case` 三个子域名 | 子域名想换别的名字。必须和服务器上的一致 |
+| `contact.supportEmail`、`contactEmail` | `support@你的域名` | 客服邮箱不是这个 |
+| `ids.dataDirName`、`ids.ports`、`ids.desktop`、`ids.office.addinId` | 由代号算出，保证能和上游的软件装在同一台电脑上 | **发布过一次之后不要再改** |
+| `ids.ios.bundleId`、`ids.android` | 域名倒写加代号 | 你已经在应用商店注册了别的标识 |
+| `ids.documentAiAuthor` | AI 在 Word 修订里的作者名 | 想换个写法。会留在用户发出去的文件里 |
+| `update`、`trust` | 更新地址和两把公钥 | 不要改 |
+| `features` | 只开中英文，关掉试用码、捐赠、开源展示、上游的宣传内容 | 需要某项功能 |
+
+### 可选
+
+| 值 | 不填会怎样 |
+|---|---|
+| `palette.json` 里的颜色 | 用占位配色。改颜色时要满足对比度要求，检查会算给你看 |
+| `theme.json` 里的字体和圆角 | 用系统字体 |
+| `assets.art`（安装界面、分享图） | 用你的名称和颜色自动画 |
+| `sites.cn.filing.appIcp`、`publicSecurity` | 页面上不显示 |
+| `source` | 不显示源代码链接 |
+| `store/`（应用商店的文字） | 上架时手工填 |
+| `sites.intl` | 没有国际站，界面里也不出现 |
+
+全部键的说明在 `brand/schema/brand-schema.json`。
+
+## 第四步：检查品牌文件夹
+
+开发时用 `--draft`。正式构建前必须通过这一条：
+
+```bash
+node brand/tools/validate.mjs --release ~/brand-qinghe
+```
+
+最后一行应是 `valid (release)`。
+
+检查会拦住这些事：缺文件、图片尺寸不对、文字对比度不够、用了上游的域名或标识、把私钥放进了文件夹。
+
+## 第五步：构建
+
+每次构建都用环境变量 `AWD_BRAND_DIR` 指出品牌文件夹，写**绝对路径**。不设就会构建出上游的品牌。
+
+### 官网、后端、Office 加载项
+
+按[完整自建手册](self-hosting.zh-CN.md)安装服务器，只多做三件事，都在 `init` 之后、`build` 之前：
+
+1. 把品牌文件夹放到服务器上，例如 `/etc/aiworkdeck/brand`。
+2. 把 `registry.key` 放到 `/etc/aiworkdeck/registry.key`，覆盖自动生成的那把，权限设为 600。
+3. 在 `/etc/aiworkdeck/host.env` 里写 `BRAND_DIR=/etc/aiworkdeck/brand`。
+
+域名会自动从品牌文件夹读取，不用再填。密钥和文件夹对不上时，脚本会停下来说明。
+
+### 桌面端
+
+在 GitHub 上构建，不需要自己准备 Mac 和 Windows 电脑。在 `aiworkdeck` 的 fork 里新建一个文件
+`.github/workflows/my-brand.yml`（这是唯一要加的文件，上游没有同名文件，更新时不会冲突）：
+
+```yaml
+name: 青禾案头
+on:
+  workflow_dispatch:
+    inputs:
+      version: { description: '版本号，例如 0.98.0-qinghe.1', required: true }
+jobs:
+  desktop:
+    uses: ./.github/workflows/desktop-build.yml
+    with:
+      brand_repo: 你的组织/brand-qinghe
+      version: ${{ inputs.version }}
+    permissions: { contents: write, id-token: write }
+    secrets: inherit
+```
+
+品牌仓库是私有的，所以要在 fork 的「Settings → Secrets」里加一个能读它的令牌，名字是 `BRAND_REPO_TOKEN`。
+要给 Mac 安装包签名和公证，再加 `CSC_LINK`、`APPLE_API_*` 这几个密钥。不签名也能构建，但用户打开时系统会拦。
+
+### 手机端
+
+都在 `aiworkdeck-mobile` 仓库里构建，同样先设 `AWD_BRAND_DIR`。具体命令见该仓库的 `ios/`、`android/` 目录和根目录说明。
+
+| 端 | 你要自己准备 |
+|---|---|
+| iOS | 苹果公司开发者账号、一台 Mac |
+| 安卓 | 自己的签名密钥。**丢了就再也不能更新已上架的应用** |
+| 小程序 | 认证过的小程序账号，上传密钥 |
+
+## 第六步：检查有没有残留上游的名字
+
+对每一份构建产物都运行：
+
+```bash
+node brand/tools/check-output.mjs --brand ~/brand-qinghe 构建产物的文件夹
+```
+
+最后一行应是 `0 value(s) of the default brand`。它会查文字、图片、压缩包里的内容，但查不出画在图片里的字，所以还要自己打开软件看一遍：
+登录页、关于窗口、设置页、安装界面、邮件、Word 修订里的作者名。
+
+再确认你没有改动上游的文件，下面这条应该什么都不输出：
+
+```bash
+git status --porcelain
+```
+
+## 版本号
+
+用「上游版本-代号.序号」，例如 `0.98.0-qinghe.1`。
+
+- 上游版本不变、只改了自己的内容：序号加一，`0.98.0-qinghe.2`。已安装的软件会当作小更新收到。
+- 上游版本变了：序号从 1 开始，`0.99.0-qinghe.1`。
+- 改了图标、名称、更新地址这类和安装包有关的内容，小更新带不过去，要等上游版本变了再发，或让用户重新安装。
+
+## 拉取上游的新版本
+
+只跟 `v` 开头的正式版标签。三个 fork 里都没有改过上游的文件，所以更新就是直接前进，不会冲突：
+
+```bash
+git fetch https://github.com/AI-WorkDeck/aiworkdeck.git --tags
+git merge v0.98.0
+```
+
+然后：
+
+1. 看 `brand/CHANGELOG.md`，有没有要新填的值。
+2. 重新运行 `validate.mjs --release`。
+3. 先在测试服务器上升级，再升级正式服务器（见自建手册「升级与回退」）。
+4. 重新构建桌面端和手机端，再做一次残留检查。
+
+如果 `git merge` 提示冲突，说明有人改过上游的文件。把改动移进品牌文件夹，或做成插件。
+
