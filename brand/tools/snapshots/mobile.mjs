@@ -18,7 +18,7 @@ export default async function collect(ctx) {
   const contract = loadContract(root)
   // String tables are compared as resolved texts in strings.json. Brand.* only repeats brand.json. The colour files moved
   // from the tracked to the ignored outputs, so they are recorded by app and not by path. Header lines do not count.
-  const generated = Object.fromEntries([...outputs(contract), ...(brandOutputs ? brandOutputs(contract) : [])]
+  const generated = Object.fromEntries([...outputs(contract), ...(brandOutputs ? [...brandOutputs(contract)].filter(([rel]) => /^tokens\./i.test(path.basename(rel))) : [])]
     .filter(([rel]) => !/^(strings|brand)\./i.test(path.basename(rel)))
     .map(([rel, text]) => [/^tokens\./i.test(path.basename(rel)) ? `${rel.split('/')[0]}/${path.basename(rel)}` : rel, `sha256:${sha(text.split('\n').filter((l) => !l.includes('GENERATED')).join('\n'))}`]))
 
