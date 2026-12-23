@@ -305,7 +305,7 @@ test('手填完成（没有客户成员）：建任务 → 标完成 → 清空�
   world.db.log.length = 0
   pane.$('.next-complete').click()
   await settle()
-  assert.deepEqual(world.db.log, ['create', 'update:DONE', 'clear'])
+  assert.deepEqual(world.db.log, ['create', 'update:DONE', 'getProfile', 'clear'], '清空之前先重读')
   assert.equal(world.db.created.title.length, 500)
   assert.equal(world.db.created.notes, text, '超过 500 字，全文进 notes')
   assert.equal(world.db.created.dueDate, key(0))
@@ -348,7 +348,7 @@ for (const hasClientMembers of [true, null]) {
     world.db.log.length = 0
     pane.$('.next-complete').click()
     await settle()
-    assert.deepEqual(world.db.log, ['clear'])
+    assert.deepEqual(world.db.log, ['getProfile', 'clear'])
     assert.ok(!pane.app.names().includes('createTask'))
     assert.match(pane.$('.next-undo').textContent, /已完成“跟法官通个气”/)
     assert.doesNotMatch(home.text(), /完成了/)
@@ -435,7 +435,7 @@ test('连点只算一次：主按钮、行内勾选、手填完成、撤销', as
   next.db.log.length = 0
   p2.$('.next-complete').click(); p2.$('.next-complete')?.click()
   await settle()
-  assert.deepEqual(next.db.log, ['create', 'update:DONE', 'clear'])
+  assert.deepEqual(next.db.log, ['create', 'update:DONE', 'getProfile', 'clear'])
   p2.unmount()
 })
 
@@ -748,7 +748,7 @@ test('20 种语言都有「打开」「收起」与全部项目的当日摘要�
   }
 })
 
-test('左栏动态：版本时间线与档案在挂载同一拍发出，不等身份、文件树、统计、任务；它一回来就画', async () => {
+test('左栏动态：本机就能确定是律师时，版本时间线与档案在挂载同一拍最先发出，不等文件树、统计、任务；它一回来就画', async () => {
   const never = () => new Promise(() => {})
   const versions = [{ sha: 'a', note: '初始版本', when: '2026-12-20T09:00:00' }]
   let reply
@@ -756,25 +756,22 @@ test('左栏动态：版本时间线与档案在挂载同一拍发出，不等�
     getProjectProfile: never, getProjectOverviewStats: never, getProjectFiles: never, getProjectTasks: never, getProjectConversations: never,
     getVersionTimeline: () => new Promise((r) => { reply = () => r({ data: { versions } }) }),
   } })
-  const home = mount(app.load('components/project-home/ProjectHomePane.vue').default, { projectId: 3, canEdit: false, isClient: false, accessReady: false })
-  assert.deepEqual(app.names(), ['getProjectProfile', 'getVersionTimeline'], '挂载那一刻就已经发出，前面没有别的请求')
+  const home = mount(app.load('components/project-home/ProjectHomePane.vue').default, { projectId: 3, canEdit: true, isClient: false, accessReady: true })
+  assert.deepEqual(app.names().slice(0, 2), ['getProjectProfile', 'getVersionTimeline'], '挂载那一刻就已经发出，前面没有别的请求')
   reply()
   await settle()
   assert.equal(home.$('.activity-row').textContent, '初始版本2026-12-20T09:00:00', '其余请求都没回来，动态已经在了')
-  home.state.accessReady = true
-  await settle()
-  assert.equal(app.names().filter((n) => n === 'getVersionTimeline').length, 1, '身份确认后不重发')
-  assert.ok(app.names().includes('getProjectOverviewStats'))
   home.unmount()
 })
 
-test('左栏动态：后台任务与已完成任务后到后并入；身份确认之前先不画这两样', async () => {
+test('左栏动态：身份未知时不发版本请求、不画动态，确认是律师后才有；重查期间不闪', async () => {
   const world = backend({ versions: [{ sha: 'a', note: 'V', when: '2026-12-01T09:00:00' }], runs: [{ conversationId: 'c', status: 'ERROR', updatedAt: '2026-12-22T09:00:00' }], tasks: [{ id: 1, title: '回函', dueDate: key(0), status: 'DONE', updatedAt: '2026-12-21T09:00:00' }] })
   const app = loadApp({ api: world.api })
   await app.load('utils/taskStore.js').loadProjectTasks(3)
   const home = mount(app.load('components/project-home/ProjectHomePane.vue').default, { projectId: 3, accessReady: false })
   await settle()
-  assert.equal(home.$$('.activity-row').length, 1)
+  assert.equal(home.$('.activity-feed'), null)
+  assert.deepEqual(app.names(), ['getProjectTasks', 'getProjectProfile'], '左栏只取了案件信息')
   home.state.accessReady = true
   await settle()
   assert.deepEqual(home.$$('.activity-title').map((x) => x.textContent.slice(0, 4)), ['AI 任', '完成了：', 'V'])
@@ -830,4 +827,315 @@ test('文件名按实际宽度省略中间：ResizeObserver 给出宽度后显�
 test('「标为完成」：各语言都是动作说法，不再是一个光秃秃的「完成」', async () => {
   const want = { 'zh-CN': '标为完成', 'zh-TW': '標為完成', 'en-US': 'Mark done', 'ko-KR': '완료로 표시', 'th-TH': 'ทำเครื่องหมายว่าเสร็จ', 'ru-RU': 'Отметить выполненным', 'ar-SA': 'وضع علامة منجز', 'vi-VN': 'Đánh dấu xong', 'el-GR': 'Σήμανση ως ολοκληρωμένη' }
   for (const [loc, text] of Object.entries(want)) assert.equal((await import(`../../src/locales/${loc}/projects.js`)).default.next.complete, text)
+})
+
+test('完成手填的下一步之前别人刚改过：不抹掉新内容，刚建的任务删掉，换成一句话（有没有客户成员都一样）', async () => {
+  for (const hasClientMembers of [false, true, null]) {
+    const world = backend({ nextStep: '旧的' })
+    const pane = await open(world, { hasClientMembers })
+    world.db.fields.nextStep = '同事刚写的'
+    pane.$('.next-complete').click()
+    await settle()
+    assert.equal(world.db.fields.nextStep, '同事刚写的')
+    assert.equal(world.db.tasks.length, 0)
+    assert.ok(!world.db.log.includes('clear'))
+    assert.equal(pane.$('.next-hero-title').textContent.trim(), '同事刚写的')
+    assert.equal(pane.$('.next-undo').textContent.trim(), '下一步已被更新，没有标为完成')
+    assert.equal(pane.$('.next-undo-btn'), null)
+    pane.unmount()
+  }
+})
+
+for (const origin of [true, false]) {
+  test(`建任务服务端已落库但回包丢了（回包${origin ? '带' : '不带'}来源字段）：删掉那条，不误删原有的同名任务；删失败再试一次`, async () => {
+    const world = backend({ nextStep: '联系法院', tasks: [{ id: 1, title: '联系法院', dueDate: key(0), assigneeId: 9 }], fail: { delete: (db) => db.log.filter((x) => x === 'delete').length === 1 } })
+    const create = world.api.createTask
+    world.api.createTask = async (body) => {
+      await create(body)
+      world.db.tasks.push({ id: 950, projectId: 3, title: '别人刚加的', dueDate: key(0), status: 'OPEN', assigneeId: 9 })
+      if (!origin) for (const t of world.db.tasks) delete t.origin
+      throw new Error('timeout')
+    }
+    const warn = console.warn, warned = []; console.warn = (...a) => warned.push(a[0])
+    const pane = await open(world)
+    pane.$('.next-complete').click()
+    await settle(); await settle()
+    console.warn = warn
+    assert.deepEqual(world.db.tasks.map((t) => t.id), [1, 950])
+    assert.equal(world.db.log.filter((x) => x === 'delete').length, 2)
+    assert.ok(warned.some((w) => /reply was lost/.test(w)))
+    assert.equal(world.db.fields.nextStep, '联系法院')
+    assert.equal(pane.$('.next-hero-title').textContent.trim(), '联系法院')
+    assert.deepEqual(pane.app.toasts, ['保存失败'])
+    pane.unmount()
+  })
+}
+
+test('撤销还没返回时点不了下一件的完成；迟到的收尾不清掉别人的撤销条', async () => {
+  const world = backend({ tasks: [{ id: 1, title: 'A', dueDate: key(0) }, { id: 2, title: 'B', dueDate: key(1) }] })
+  const update = world.api.updateTask
+  let release
+  world.api.updateTask = async (id, patch) => { if (patch.status === 'OPEN') await new Promise((r) => { release = r }); return update(id, patch) }
+  const pane = await open(world)
+  pane.$('.next-complete').click()
+  await settle()
+  pane.$('.next-undo-btn').click()
+  await settle()
+  cool(pane)
+  pane.$('.next-complete').click()
+  await settle()
+  assert.equal(world.db.tasks[1].status, 'OPEN', '撤销在途：这一下不算')
+  // 就算那一条在途中被换掉，收尾也只认自己的
+  const later = { seq: 99, kind: 'task', taskId: 2, title: 'B', text: '', blocked: '' }
+  pane.vm().undoBar = later
+  release()
+  await settle()
+  assert.match(pane.$('.next-undo').textContent, /已完成“B”/)
+  pane.unmount()
+})
+
+test('键盘勾选列表里的一行：离场动画期间那行还在 DOM，焦点也已经到「撤销」；鼠标点的不抢焦点', async () => {
+  const world = () => backend({ tasks: [{ id: 1, title: 'A', dueDate: key(0) }, { id: 2, title: 'B', dueDate: key(1) }, { id: 3, title: 'C', dueDate: key(2) }] })
+  const pane = await open(world())
+  const check = pane.$('[data-row-key="task-2"] .next-check')
+  check.focus()
+  check.dispatchEvent(new window.MouseEvent('click', { bubbles: true, detail: 0 }))
+  await Vue.nextTick(); await Vue.nextTick()
+  assert.ok(check.isConnected, '离场动画还没完')
+  assert.equal(document.activeElement, pane.$('.next-undo-btn'))
+  pane.unmount()
+  const mouse = await open(world())
+  const box = mouse.$('[data-row-key="task-2"] .next-check')
+  box.focus()
+  box.dispatchEvent(new window.MouseEvent('click', { bubbles: true, detail: 1 }))
+  await settle()
+  assert.notEqual(document.activeElement, mouse.$('.next-undo-btn'), '否则撤销条会一直等着')
+  mouse.unmount()
+})
+
+test('焦点在「撤销」上时 6 秒不走，移开才走；点完撤销焦点交给主角的主按钮，没有就标题或第一行', async (ctx) => {
+  const pane = await open(backend({ tasks: [{ id: 1, title: 'A', dueDate: key(0) }, { id: 2, title: 'B', dueDate: key(1) }] }))
+  ctx.mock.timers.enable({ apis: ['setTimeout'] })
+  pane.$('[data-row-key="task-2"] .next-check').focus()
+  pane.$('[data-row-key="task-2"] .next-check').click()
+  await settle()
+  assert.equal(document.activeElement, pane.$('.next-undo-btn'))
+  ctx.mock.timers.tick(20000)
+  await settle()
+  assert.ok(pane.$('.next-undo'))
+  pane.$('.next-undo').dispatchEvent(new window.Event('mouseenter'))
+  pane.$('.next-undo').dispatchEvent(new window.Event('mouseleave'))
+  ctx.mock.timers.tick(20000)
+  await settle()
+  assert.ok(pane.$('.next-undo'), '指针离开了但焦点还在')
+  pane.$('.next-undo-btn').click()
+  await settle()
+  assert.equal(pane.$('.next-undo'), null)
+  assert.equal(document.activeElement, pane.$('.next-hero-actions button'))
+  cool(pane)
+  pane.$('[data-row-key="task-2"] .next-check').focus()
+  pane.$('[data-row-key="task-2"] .next-check').click()
+  await settle()
+  document.activeElement.blur()
+  ctx.mock.timers.tick(6000)
+  await settle()
+  assert.equal(pane.$('.next-undo'), null)
+  assert.equal(document.activeElement, document.body, '焦点不在撤销条里就不去动它')
+  ctx.mock.timers.reset()
+  pane.unmount()
+})
+
+test('导入进行中再拖入：标记还在（App.vue 不会当成「打开为项目」），不高亮、不导入', async () => {
+  const pane = await open(backend(), { importing: true })
+  assert.ok(pane.$('[data-awd-file-drop]'))
+  const over = drag(pane, 'dragover', { types: ['Files'] })
+  await settle()
+  assert.ok(over.defaultPrevented)
+  assert.equal(pane.vm().dropActive, false)
+  const drop = drag(pane, 'drop', { types: ['Files'], files: [new window.File(['x'], '目录')], items: [] })
+  assert.ok(drop.defaultPrevented)
+  assert.deepEqual(pane.emitted, [])
+  pane.unmount()
+  // 第一批已经落进来、投放区收走了，但导入还没完：标记仍在
+  const half = await open(backend({ files: [file(1)] }), { importing: true })
+  assert.ok(half.$('[data-awd-file-drop]'))
+  half.state.importing = false
+  await settle()
+  assert.equal(half.$('[data-awd-file-drop]'), null)
+  half.unmount()
+})
+
+test('窗口一直开着过了零点：到点自己按新日期重选主角', async (ctx) => {
+  const d = new Date(); d.setHours(23, 59, 0, 0)
+  ctx.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: d.getTime() })
+  const pane = await open(backend({ tasks: [{ id: 1, title: '两天后的', dueDate: key(2) }], nextStep: '手填' }))
+  assert.equal(pane.$('.next-hero').dataset.hero, 'next')
+  ctx.mock.timers.tick(120000)
+  await settle()
+  assert.equal(pane.$('.next-hero').dataset.hero, 'task')
+  pane.unmount()
+  ctx.mock.timers.reset()
+})
+
+test('页面从后台回到前台（visibilitychange）按新日期重算；AI 或别处改了任务就重取', async (ctx) => {
+  const world = backend({ tasks: [{ id: 1, title: '两天后的', dueDate: key(2) }], nextStep: '手填' })
+  const pane = await open(world)
+  world.db.tasks.push({ id: 2, projectId: 3, title: 'AI 新加的', dueDate: key(0), status: 'OPEN' })
+  pane.app.load('utils/taskStore.js').noteTasksChangedElsewhere()
+  await settle()
+  assert.equal(pane.$('.next-hero-title').textContent.trim(), 'AI 新加的')
+  const before = pane.vm().now
+  ctx.mock.timers.enable({ apis: ['Date'], now: Date.now() + 86400000 })
+  document.dispatchEvent(new window.Event('visibilitychange'))
+  assert.notEqual(pane.vm().now, before)
+  ctx.mock.timers.reset()
+  pane.unmount()
+})
+
+test('客户身份重查成员期间：左栏不闪出动态，也从不请求版本记录', async () => {
+  const world = backend({ versions: [{ sha: 'a', note: '内部版本', when: '2026-12-01T09:00:00' }] })
+  const app = loadApp({ api: world.api })
+  const home = mount(app.load('components/project-home/ProjectHomePane.vue').default, { projectId: 3, accessReady: false, canEdit: false, isClient: false })
+  await settle()
+  home.state.accessReady = true; home.state.isClient = true
+  await settle()
+  // 重查：宿主短暂回到「未知」
+  Object.assign(home.state, { accessReady: false, isClient: false })
+  home.vm().refresh()
+  await settle()
+  assert.equal(home.$('.activity-feed'), null)
+  assert.ok(!app.names().includes('getVersionTimeline'))
+  home.unmount()
+})
+
+test('20 种语言都有「下一步已被更新，没有标为完成」，且与撤销那句不同', async () => {
+  const { readdirSync } = await import('node:fs')
+  const dir = new URL('../../src/locales/', import.meta.url)
+  for (const loc of readdirSync(dir).filter((d) => /^[a-z]{2}-[A-Z]{2}$/.test(d))) {
+    const { next } = (await import(new URL(loc + '/projects.js', dir).href)).default
+    assert.ok(next.completeBlocked && next.completeBlocked !== next.undoBlocked, loc)
+  }
+})
+
+/** 列表请求可以逐个放行的后端：发出那一刻就拍下快照，和真服务端一样 */
+function slowLists(world) {
+  const waits = []
+  let slow = false
+  world.api.getProjectTasks = () => {
+    const tasks = world.db.tasks.map((t) => ({ ...t }))
+    return slow ? new Promise((resolve, reject) => waits.push({ go: () => resolve({ data: { tasks } }), fail: () => reject(new Error('net')) })) : Promise.resolve({ data: { tasks } })
+  }
+  return { waits, slow: () => { slow = true } }
+}
+const TWO = () => [{ id: 1, title: 'A', dueDate: key(0) }, { id: 2, title: 'B', dueDate: key(1) }]
+const heroOf = (pane) => pane.$('.next-hero-title')?.textContent.trim()
+
+test('重取在途时点完成：写之前的旧响应回来，主角不回跳；写后只再取一次，回来即以服务端为准', async () => {
+  const world = backend({ tasks: TWO() })
+  const lists = slowLists(world)
+  const pane = await open(world)
+  lists.slow()
+  pane.vm().refresh()
+  pane.$('.next-complete').click()
+  await settle()
+  assert.equal(world.db.tasks[0].status, 'DONE')
+  lists.waits[0].go()
+  await settle()
+  assert.equal(pane.app.load('utils/taskStore.js').taskStore.byProject['3'].list[0].status, 'OPEN', '缓存确实被旧响应盖回去了')
+  assert.equal(heroOf(pane), 'B')
+  assert.equal(lists.waits.length, 2, '写后再取一次')
+  assert.deepEqual(Object.keys(pane.vm().written), ['1'])
+  lists.waits[1].go()
+  await settle()
+  assert.equal(heroOf(pane), 'B')
+  assert.deepEqual(pane.vm().written, {})
+  assert.equal(lists.waits.length, 2, '只一次')
+  // 屏蔽清掉了：别处又打开它，下一次刷新照常当主角
+  world.db.tasks[0].status = 'OPEN'
+  pane.vm().refresh()
+  lists.waits[2].go()
+  await settle()
+  assert.equal(heroOf(pane), 'A')
+  pane.unmount()
+})
+
+test('重取在途时撤销：旧响应还说它已完成，主角也不跳走；写后重取回来状态正确', async () => {
+  const world = backend({ tasks: TWO() })
+  const lists = slowLists(world)
+  const pane = await open(world)
+  pane.$('.next-complete').click()
+  await settle()
+  lists.slow()
+  pane.vm().refresh()
+  pane.$('.next-undo-btn').click()
+  await settle()
+  lists.waits[0].go()
+  await settle()
+  assert.equal(heroOf(pane), 'A')
+  lists.waits[1].go()
+  await settle()
+  assert.equal(heroOf(pane), 'A')
+  assert.deepEqual(pane.vm().written, {})
+  pane.unmount()
+})
+
+test('重取在途时完成手填的下一步、随后撤销删掉那条任务：旧响应里半截的任务不冒出来', async () => {
+  const world = backend({ nextStep: '联系法院', tasks: [{ id: 2, title: 'B', dueDate: key(9) }] })
+  const lists = slowLists(world)
+  const pane = await open(world)
+  const update = world.api.updateTask
+  // 重取正好拍在「建好了、还没标完成」之间
+  world.api.updateTask = async (...a) => { lists.slow(); if (!lists.waits.length) pane.vm().refresh(); return update(...a) }
+  pane.$('.next-complete').click()
+  await settle()
+  lists.waits[0].go()
+  await settle()
+  assert.equal(heroOf(pane), 'B')
+  pane.$('.next-undo-btn').click()
+  await settle()
+  for (let i = 1; i < lists.waits.length; i++) { lists.waits[i].go(); await settle() }
+  assert.deepEqual(world.db.tasks.map((t) => t.id), [2])
+  assert.equal(heroOf(pane), '联系法院')
+  assert.deepEqual(pane.$$('.next-task-row').map((r) => r.dataset.rowKey), ['task-2'])
+  assert.deepEqual(pane.vm().written, {})
+  pane.unmount()
+})
+
+test('写后那次重取失败：仍不回跳，下一次读取一定重新问服务端', async () => {
+  const world = backend({ tasks: TWO() })
+  const lists = slowLists(world)
+  const pane = await open(world)
+  lists.slow()
+  pane.vm().refresh()
+  pane.$('.next-complete').click()
+  await settle()
+  lists.waits[0].go()
+  await settle()
+  const warn = console.warn; console.warn = () => {}
+  lists.waits[1].fail()
+  await settle()
+  console.warn = warn
+  assert.equal(heroOf(pane), 'B')
+  pane.vm().loadTasks()
+  lists.waits[2].go()
+  await settle()
+  assert.equal(heroOf(pane), 'B')
+  assert.deepEqual(pane.vm().written, {})
+  pane.unmount()
+})
+
+test('建任务丢了回包、而列表请求正好在途（写之前发的）：等它回来再取一次，那条孤儿照样删掉', async () => {
+  const world = backend({ nextStep: '联系法院' })
+  const lists = slowLists(world)
+  const pane = await open(world)
+  lists.slow()
+  pane.vm().refresh()
+  const create = world.api.createTask
+  world.api.createTask = async (body) => { await create(body); throw new Error('timeout') }
+  pane.$('.next-complete').click()
+  await settle()
+  for (let i = 0; i < lists.waits.length; i++) { lists.waits[i].go(); await settle() }
+  assert.equal(world.db.tasks.length, 0)
+  assert.equal(heroOf(pane), '联系法院')
+  pane.unmount()
 })

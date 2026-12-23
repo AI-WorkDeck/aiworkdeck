@@ -148,6 +148,7 @@ export default {
     completed: 'Marked “{title}” as done',
     undo: 'Undo',
     undoBlocked: 'The next step has changed, so it was not undone',
+    completeBlocked: 'The next step has changed, so it was not marked done',
     tasksTitle: 'Other tasks',
     tasksTitlePlain: 'Tasks',
     addTask: 'Add task',

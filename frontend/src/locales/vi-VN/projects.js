@@ -133,6 +133,7 @@ export default {
     completed: 'Đã hoàn thành “{title}”',
     undo: 'Hoàn tác',
     undoBlocked: 'Bước tiếp theo đã được cập nhật nên không hoàn tác',
+    completeBlocked: 'Bước tiếp theo đã được cập nhật nên chưa đánh dấu xong',
     tasksTitle: 'Tác vụ khác',
     tasksTitlePlain: 'Tác vụ',
     addTask: 'Thêm tác vụ',

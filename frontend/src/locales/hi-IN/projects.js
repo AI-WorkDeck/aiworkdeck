@@ -133,6 +133,7 @@ export default {
     "completed": "“{title}” पूर्ण हुआ",
     "undo": "पूर्ववत करें",
     "undoBlocked": "अगला कदम बदल चुका है, इसलिए पूर्ववत नहीं किया गया",
+    "completeBlocked": "अगला कदम बदल चुका है, इसलिए पूर्ण चिह्नित नहीं किया गया",
     "tasksTitle": "अन्य कार्य",
     "tasksTitlePlain": "कार्य",
     "addTask": "कार्य जोड़ें",

@@ -133,6 +133,7 @@ export default {
     "completed": "“{title}” voltooid",
     "undo": "Ongedaan maken",
     "undoBlocked": "De volgende stap is gewijzigd, niet ongedaan gemaakt",
+    "completeBlocked": "De volgende stap is gewijzigd en niet als voltooid gemarkeerd",
     "tasksTitle": "Andere taken",
     "tasksTitlePlain": "Taken",
     "addTask": "Taak toevoegen",

@@ -18,7 +18,7 @@
         ref="profileHeader"
         :project-id="projectId"
         :fields="profileFields"
-        :can-edit="canEdit && !isClient"
+        :can-edit="!!access && access.canEdit"
         :member-count="memberCount"
         @save="onProfileSave"
       />
@@ -27,10 +27,9 @@
         <text class="home-template-line-text">{{ templateLine }}</text>
       </view>
 
-      <!-- 动态是律师一方的工作记录，客户身份下整组没有。版本时间线一回来就画，不等档案、统计和任务；
-           后两样要等身份确认（版本接口后端自己拒绝客户，它有内容就说明不是客户） -->
+      <!-- 动态是律师一方的工作记录，客户身份下整组没有。版本时间线一回来就画，不等档案、统计和任务 -->
       <ActivityFeed
-        v-if="!isClient"
+        v-if="isLawyer"
         :versions="versions"
         :background-runs="backgroundRuns"
         :tasks="tasks"
@@ -60,17 +59,20 @@ export default {
     compact: { type: Boolean, default: false },
     canEdit: { type: Boolean, default: false },
     isClient: { type: Boolean, default: false },
-    /** 宿主已经知道当前用户在这份案卷里的身份；确认之前只取案件信息与版本记录 */
+    /** 宿主已经知道当前用户在这份案卷里的身份；确认之前只取案件信息 */
     accessReady: { type: Boolean, default: true },
     /** C16：共享案卷的参与人总数（案件库名单：律师 + 客户）；null = 用本机统计 */
     sharedMemberCount: { type: Number, default: null },
   },
   emits: ['open-conversation', 'view-versions'],
   data() {
-    // 确认过一次之后，身份重查期间沿用结论，动态不闪
-    return { accessKnown: this.accessReady }
+    // 最近一次确认过的身份 { canEdit, isClient }；null = 还没确认。重查期间沿用，两边都不闪
+    return { access: null }
   },
   computed: {
+    isLawyer() {
+      return !!this.access && !this.access.isClient
+    },
     profileReady() {
       return !!overviewPart(this.projectId, 'profile')
     },
@@ -85,7 +87,7 @@ export default {
       return this.sharedMemberCount == null ? Number(this.stats.memberCount) || 0 : this.sharedMemberCount
     },
     backgroundRuns() {
-      return this.accessKnown && Array.isArray(this.stats.backgroundRuns) ? this.stats.backgroundRuns : []
+      return this.isLawyer && Array.isArray(this.stats.backgroundRuns) ? this.stats.backgroundRuns : []
     },
     versions() {
       return this.data('versions') || []
@@ -94,15 +96,15 @@ export default {
       return (this.data('conversations') || {}).rows || []
     },
     tasks() {
-      const entry = this.accessKnown ? taskStore.byProject[String(this.projectId)] : null
+      const entry = this.isLawyer ? taskStore.byProject[String(this.projectId)] : null
       return (entry && entry.list) || []
     },
     /** 只有要给进行中的 AI 任务配上对话名时，才需要对话清单 */
     needsTitles() {
-      return !this.isClient && this.backgroundRuns.some((r) => r.kind !== 'assignment' && isLiveRun(r))
+      return this.backgroundRuns.some((r) => r.kind !== 'assignment' && isLiveRun(r))
     },
     templateFileId() {
-      return this.isClient ? null : (this.data('files') || {}).templateFileId || null
+      return !this.isLawyer ? null : (this.data('files') || {}).templateFileId || null
     },
     templateLine() {
       return this.templateFileId ? templateProfileLine(this.data('template')) : ''
@@ -111,14 +113,13 @@ export default {
   watch: {
     // 工作台里换项目不会重建组件，换了 id 就整轮重取
     projectId() {
-      this.accessKnown = this.accessReady
+      this.access = null
+      this.syncAccess()
       this.load()
     },
-    accessReady(ready) {
-      if (!ready) return
-      this.accessKnown = true
-      this.load()
-    },
+    accessReady: 'syncAccess',
+    canEdit: 'syncAccess',
+    isClient: 'syncAccess',
     needsTitles: {
       immediate: true,
       handler(needed) {
@@ -133,6 +134,9 @@ export default {
       },
     },
   },
+  created() {
+    this.syncAccess()
+  },
   mounted() {
     this.load()
   },
@@ -145,12 +149,17 @@ export default {
     refresh() {
       this.load({ force: true })
     },
+    syncAccess() {
+      if (!this.accessReady) return
+      const wasLawyer = this.isLawyer
+      this.access = { canEdit: this.canEdit && !this.isClient, isClient: this.isClient }
+      if (this.isLawyer && !wasLawyer && this.$el) this.load()
+    },
     load(options) {
-      // 这两份在挂载的同一拍发出，不等身份确认：左栏要显示的主要就是它们，晚一拍整块就晚一拍出来
-      loadOverview(this.projectId, this.isClient ? ['profile'] : ['profile', 'versions'], options)
-      // 其余的等身份：文件树后端直接拒绝客户，统计里带着文件数与后台任务的标题
-      if (!this.accessReady || this.isClient) return
-      loadOverview(this.projectId, ['stats', 'files'], options)
+      // 版本记录、统计、文件树都是律师一方的，身份没确认不发，客户永远不发。宿主在本机就能确定是律师时
+      // （overviewAudience.js）accessReady 一开始就为真，时间线仍与档案在挂载的同一拍发出，排在最前
+      loadOverview(this.projectId, this.isLawyer ? ['profile', 'versions', 'stats', 'files'] : ['profile'], options)
+      if (!this.isLawyer) return
       loadProjectTasks(this.projectId, options).catch((e) => console.warn('[ProjectHomePane] 读取任务失败', e))
     },
     async onProfileSave(payload) {

@@ -133,6 +133,7 @@ export default {
     "completed": "“{title}” tamamlandı",
     "undo": "Geri al",
     "undoBlocked": "Sonraki adım değiştiği için geri alınmadı",
+    "completeBlocked": "Sonraki adım değiştiği için tamamlandı olarak işaretlenmedi",
     "tasksTitle": "Diğer görevler",
     "tasksTitlePlain": "Görevler",
     "addTask": "Görev ekle",

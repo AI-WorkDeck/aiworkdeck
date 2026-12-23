@@ -133,6 +133,7 @@ export default {
     completed: '已完成「{title}」',
     undo: '復原',
     undoBlocked: '下一步已更新，未復原',
+    completeBlocked: '下一步已更新，未標為完成',
     tasksTitle: '其他任務',
     tasksTitlePlain: '任務',
     addTask: '新增任務',

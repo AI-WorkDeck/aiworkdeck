@@ -129,7 +129,7 @@ export default {
       if (this.openFileId) url += `&openFileId=${encodeURIComponent(this.openFileId)}`
       uni.reLaunch({ url })
     },
-    /** 我在这份案卷里是谁。读不到时按只读处理，页面照常显示。 */
+    /** 我在这份案卷里是谁。读不到、或清单里没有这份案卷时按客户处理：宁可少给，不把下一步、负责人、对话给错人。 */
     async loadAccess() {
       let card = null
       try {
@@ -142,11 +142,11 @@ export default {
       const user = getCurrentUser()
       const role = (card && card.myRole) || ''
       this.projectName = (card && card.name) || ''
-      this.isClient = !!(user && user.role === 'CLIENT') || role.startsWith('CLIENT')
+      this.isClient = !!(user && user.role === 'CLIENT') || !role || role.startsWith('CLIENT')
       this.canEdit = canEditProfile(role) && !this.isClient
       // 本机免登下没有会话缓存：负责人就是我时项目卡上有我的 id，其余情况问一次后端
       this.userId = (user && user.id) || (role === 'OWNER' && card.userId) || null
-      if (this.userId == null) {
+      if (this.userId == null && !this.isClient) {
         try {
           const me = await fetchCurrentUser()
           this.userId = (me && me.data && me.data.id) || null

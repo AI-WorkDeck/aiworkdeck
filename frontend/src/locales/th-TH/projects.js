@@ -133,6 +133,7 @@ export default {
     completed: 'ทำ “{title}” เสร็จแล้ว',
     undo: 'เลิกทำ',
     undoBlocked: 'ขั้นตอนถัดไปถูกอัปเดตแล้ว จึงไม่ได้เลิกทำ',
+    completeBlocked: 'ขั้นตอนถัดไปถูกอัปเดตแล้ว จึงไม่ได้ทำเครื่องหมายว่าเสร็จ',
     tasksTitle: 'งานอื่น',
     tasksTitlePlain: 'งาน',
     addTask: 'เพิ่มงาน',

@@ -133,6 +133,7 @@ export default {
     "completed": "«{title}» completato",
     "undo": "Annulla",
     "undoBlocked": "Il prossimo passo è cambiato, nulla è stato annullato",
+    "completeBlocked": "Il prossimo passo è cambiato e non è stato segnato come completato",
     "tasksTitle": "Altre attività",
     "tasksTitlePlain": "Attività",
     "addTask": "Aggiungi attività",

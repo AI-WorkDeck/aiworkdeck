@@ -870,7 +870,7 @@
             compact
             :can-edit="overviewCanEdit"
             :is-client="overviewIsClient"
-            :access-ready="overviewAccessReady"
+            :access-ready="overviewAccessReady && !overviewProvisional"
             @open-conversation="openConversationInPanel"
             @view-versions="toggleLeftPane('version')"
           />
@@ -1174,6 +1174,7 @@
                   :can-edit="overviewCanEdit"
                   :is-client="overviewIsClient"
                   :access-ready="overviewAccessReady"
+                  :provisional="overviewProvisional"
                   :has-client-members="overviewHasClients"
                   :importing="projectImporting"
                   :hide-conversations="overviewHideConversations"
@@ -7697,7 +7698,6 @@ export default {
       const projectId = this.projectId
       const request = this._permissionProjectRequest = (this._permissionProjectRequest || 0) + 1
       this.projectInfoLoaded = false
-      this.projectInfoFailed = false
       this.localProjectMembersLoaded = false
       this._permissionMembersRequest = (this._permissionMembersRequest || 0) + 1
       try {
@@ -7708,6 +7708,7 @@ export default {
         if (data.projectType === 'ASSISTANT') { this.leaveHiddenWorkspace(this._deepLinkConversation); return }
         this.project = data
         this.projectInfoLoaded = true
+        this.projectInfoFailed = false
         if (this.isLooseWorkspace) {
           this.projectSwitcherOpen = false
           this.projectMembers = []
@@ -7763,7 +7764,7 @@ export default {
         const current = () => !this._collabDisposed && projectId === this.projectId
           && request === this._permissionMembersRequest
         this.localProjectMembersLoaded = false
-        this.projectMembersFailed = false
+        // 上一次读失败的结论留到这次有结果再改：先清掉的话，客户的左栏会在重查期间闪出动态
         this.cloudMembersMerged = false
         let local = []
         try {
@@ -7773,12 +7774,16 @@ export default {
             local = res.data
         } catch (e) {
             console.error('Failed to load project members', e)
-            if (current()) this.projectMembersFailed = true
+            if (current()) {
+              this.projectMembersFailed = true
+              this.forgetOverviewAccess?.(e)
+            }
             return
         }
         this.localProjectMembers = local.map(member => ({ ...member }))
         this.localProjectMembersProjectId = projectId
         this.localProjectMembersLoaded = true
+        this.projectMembersFailed = false
         // 本机名单先落地；云端网络结果只更新展示，不改变本机权限快照。
         this.projectMembers = local
         this._membersMissingCloud = !(this.collabCloud && this.collabCloud.linked)

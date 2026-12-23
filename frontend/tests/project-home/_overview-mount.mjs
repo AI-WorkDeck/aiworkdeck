@@ -69,7 +69,7 @@ export function loadApp({ api = {}, host = {}, desktop = false } = {}) {
     [resolve(SRC, 'services/api.js')]: apiProxy,
     [resolve(SRC, 'services/host.js')]: { host, isDesktopHost: () => desktop },
     [resolve(SRC, 'i18n')]: { t },
-    [resolve(SRC, 'utils/auth.js')]: { getCurrentUser: () => globalThis.uni.getStorageSync('checkba_user') },
+    [resolve(SRC, 'utils/auth.js')]: { getCurrentUser: () => globalThis.uni.getStorageSync('checkba_user'), getSessionId: () => globalThis.uni.getStorageSync('checkba_session_id') },
     [resolve(SRC, 'utils/errorToast.js')]: { errorText: (_, fallback) => fallback },
     [resolve(SRC, 'utils/projectHomeFormat.js')]: {
       formatActivityTime: (v) => String(v || ''), formatProfileDate: (v) => v, profileFieldHint: () => '', versionTitle: (v) => v.note || v.message || '',

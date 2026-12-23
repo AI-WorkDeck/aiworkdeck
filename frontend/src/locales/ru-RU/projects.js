@@ -133,6 +133,7 @@ export default {
     "completed": "Задача «{title}» выполнена",
     "undo": "Отменить",
     "undoBlocked": "Следующий шаг уже изменён, отмена не выполнена",
+    "completeBlocked": "Следующий шаг уже изменён, он не отмечен выполненным",
     "tasksTitle": "Другие задачи",
     "tasksTitlePlain": "Задачи",
     "addTask": "Добавить задачу",

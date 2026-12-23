@@ -133,6 +133,7 @@ export default {
     "completed": "“{title}” concluído",
     "undo": "Desfazer",
     "undoBlocked": "O próximo passo mudou, nada foi desfeito",
+    "completeBlocked": "O próximo passo mudou e não foi marcado como concluído",
     "tasksTitle": "Outras tarefas",
     "tasksTitlePlain": "Tarefas",
     "addTask": "Adicionar tarefa",

@@ -133,6 +133,7 @@ export default {
     "completed": "„{title}“ erledigt",
     "undo": "Rückgängig",
     "undoBlocked": "Nächster Schritt wurde geändert, nicht rückgängig gemacht",
+    "completeBlocked": "Nächster Schritt wurde geändert, nicht als erledigt markiert",
     "tasksTitle": "Weitere Aufgaben",
     "tasksTitlePlain": "Aufgaben",
     "addTask": "Aufgabe hinzufügen",

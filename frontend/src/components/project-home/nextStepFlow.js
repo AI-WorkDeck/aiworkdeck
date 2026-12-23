@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// 手填的下一步「完成 / 撤销」的多步写入（dev-board#2641）。零依赖，写接口全部由调用方注入。
+// 手填的下一步「完成 / 撤销」的多步写入（dev-board#2641）。写接口全部由调用方注入。
 //
-// 底线：任何一步失败都不丢原文，也不留下一条重复的任务。
+// 底线：任何一步失败都不丢原文，不抹掉别人刚写的内容，也不留下一条重复的任务。
+import { isDone } from '../calendar/taskUtils.js'
 import { nextStepDraft } from './overviewNext.js'
 
 /** 尽力做一件善后的事：失败再试一次，还不行只记日志（用户该看到的结果不受影响）。 */
@@ -23,22 +24,48 @@ const textOf = (fields) => {
   return String((field && field.fieldValue) || '').trim()
 }
 
+/** 是不是这次点击建出来的那条：点之前没有它、还没完成、标题与日期相同，来源字段有的话也要对得上。 */
+export function isDraftTwin(task, draft, knownIds) {
+  return !!task && !isDone(task) && !knownIds.has(String(task.id))
+    && task.title === draft.title && task.dueDate === draft.dueDate
+    && (task.origin == null || task.origin === draft.origin)
+}
+
+/** 建任务。失败可能只是回包丢了、服务端已经落库：重拉一次，把那条孤儿删掉再报失败。 */
+async function createOrClean(draft, knownIds, deps) {
+  try {
+    return await deps.createTask(draft)
+  } catch (e) {
+    await settle('remove a task whose reply was lost', async () => {
+      for (const task of (await deps.reloadTasks()).filter((t) => isDraftTwin(t, draft, knownIds))) await deps.deleteTask(task.id)
+    })
+    throw e
+  }
+}
+
 /**
- * 完成。返回新任务的 id；没有记成任务时返回 null。失败抛出，且已回到点之前的样子。
+ * 完成。返回 { taskId, changed }；失败抛出，且已回到点之前的样子。
  *   recordTask=true：建任务 → 标完成 → 清空字段，顺序固定，左栏动态里留下一条「完成了」；
  *   recordTask=false（案卷里有客户，或还不知道有没有）：只清空字段——任务客户看得见，
  *   而下一步是律师写给自己的，不能借这一下漏出去。
- * deps: { createTask, updateTask, deleteTask, saveNextStep(text), rereadProfile() }
+ * 清空之前先重读：已经不是点的那句话了就中止（changed=true），别人写的一个字不动，刚建的任务删掉。
+ * knownIds：点之前已有的任务 id（字符串 Set）。
+ * deps: { createTask, updateTask, deleteTask, reloadTasks(), saveNextStep(text), rereadProfile() }
  */
-export async function completeNextStep({ projectId, text, now, recordTask }, deps) {
-  const task = recordTask ? await deps.createTask(nextStepDraft(projectId, text, now)) : null
+export async function completeNextStep({ projectId, text, now, recordTask, knownIds = new Set() }, deps) {
+  const task = recordTask ? await createOrClean(nextStepDraft(projectId, text, now), knownIds, deps) : null
+  const dropTask = async (why) => { if (task) await settle(why, () => deps.deleteTask(task.id)) }
   let clearing = false
   try {
     if (task) await deps.updateTask(task.id, { status: 'DONE' })
+    if (textOf(await deps.rereadProfile()) !== text.trim()) {
+      await dropTask('remove the task: the text had changed')
+      return { taskId: null, changed: true }
+    }
     clearing = true
     await deps.saveNextStep('')
   } catch (e) {
-    if (task) await settle('remove the task after a failed completion', () => deps.deleteTask(task.id))
+    await dropTask('remove the task after a failed completion')
     // 清空那一步可能是「服务端做完了、回包丢了」：重读一次，真空了就把原文写回去
     if (clearing) {
       await settle('restore the text after a failed clear', async () => {
@@ -47,7 +74,7 @@ export async function completeNextStep({ projectId, text, now, recordTask }, dep
     }
     throw e
   }
-  return task ? task.id : null
+  return { taskId: task ? task.id : null, changed: false }
 }
 
 /**

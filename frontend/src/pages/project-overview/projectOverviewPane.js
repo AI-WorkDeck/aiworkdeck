@@ -7,9 +7,9 @@ import { DIGEST_MS } from '@/utils/taskReminders.js'
 import { adoptProjectFiles, clearProjectTreeSource, expireOverviewPart, loadOverviewPart, overviewPart, setProjectTreeSource } from '@/utils/projectOverviewStore.js'
 import { clientMembership } from '@/components/project-home/overviewNext.js'
 import { errorText } from '@/utils/errorToast.js'
-import { getCurrentUser } from '@/utils/auth.js'
+import { getCurrentUser, getSessionId } from '@/utils/auth.js'
 import { isDesktopHost } from '@/services/host.js'
-import { OVERVIEW_ACCESS_KEY, overviewAudience, overviewCenterMode, recallAccess, rememberAccess } from './overviewAudience.js'
+import { OVERVIEW_ACCESS_KEY, isRefusal, overviewAudience, overviewCenterMode, overviewProvisional, recallAccess, rememberAccess } from './overviewAudience.js'
 
 export function projectOverviewPaneData() {
   return {
@@ -45,26 +45,37 @@ export const projectOverviewPaneComputed = {
       homeOpen: this.leftPaneKey === 'home' && !this.sidebarCollapsed && !this.isChatMode,
     }) === 'overview'
   },
+  /** 我在这份案卷里的成员角色；项目主人不一定在名单里 */
+  overviewRole() {
+    const user = this.currentUser
+    if (!user || user.id == null) return ''
+    const me = (this.localProjectMembers || []).find((m) => m.userId != null && String(m.userId) === String(user.id))
+    return String((me && me.role) || (this.project && String(this.project.userId) === String(user.id) ? 'OWNER' : ''))
+  },
   /** 接口确认过的角色是客户（用户角色，或这份案卷里的成员角色） */
   overviewClientRole() {
     const user = this.currentUser
     if (!user || user.id == null) return false
     if (String(user.role || '').toUpperCase() === 'CLIENT') return true
-    const me = (this.localProjectMembers || []).find((m) => m.userId != null && String(m.userId) === String(user.id))
-    return !!me && String(me.role || '').startsWith('CLIENT')
+    return this.overviewRole.startsWith('CLIENT')
   },
   /** 用户、项目、成员名单这一次都读到了（能写的人不必等成员名单） */
   overviewConfirmed() {
     return this.canWriteProject
       || !!(this.permissionUserLoaded && this.projectInfoLoaded && this.localProjectMembersLoaded)
   },
-  /** 桌面本机免登：localMode 还没读到时按本机算，读到不是才改口 */
+  /**
+   * 桌面本机免登。桌面壳只连自己拉起的本机后端（main.js 注入 http://127.0.0.1:端口，没有填远端地址的入口），
+   * 安装包固定用 desktop 配置（local-mode: true），所以 localMode 还没读到时就按本机算。
+   * 例外只有开发态与用环境变量换了 profile 的后端：那是要登录的多用户模式，登录后本机存着会话编号，
+   * 免登的桌面端没有。有会话编号就等 localMode 读到再说。
+   */
   overviewLocalDesktop() {
-    return isDesktopHost() && this.localMode !== false
+    return isDesktopHost() && (this.localMode === true || (this.localMode == null && !getSessionId()))
   },
-  overviewAudience() {
+  overviewSignals() {
     const user = this.currentUser, project = this.project
-    return overviewAudience({
+    return {
       clientView: this.isClientView,
       clientRole: this.overviewClientRole,
       canWrite: this.canWriteProject,
@@ -74,7 +85,14 @@ export const projectOverviewPaneComputed = {
       remembered: !!this.overviewRemembered && this.overviewRemembered.canEdit !== undefined,
       unreadable: this.projectInfoFailed || this.projectMembersFailed,
       settled: this.overviewConfirmed,
-    })
+    }
+  },
+  overviewAudience() {
+    return overviewAudience(this.overviewSignals)
+  },
+  /** 只凭上次的记录判成律师，这次还没确认 */
+  overviewProvisional() {
+    return overviewProvisional(this.overviewSignals)
   },
   overviewIsClient() {
     return this.overviewAudience === 'client'
@@ -100,7 +118,7 @@ export const projectOverviewPaneComputed = {
   overviewAccessToRemember() {
     const id = this.currentUser && this.currentUser.id
     if (!(this.overviewConfirmed || this.overviewClientRole) || id == null || id === '') return ''
-    return [this.projectId, id, this.overviewIsClient ? 'client' : this.canWriteProject ? 'edit' : 'read'].join('|')
+    return [this.projectId, id, this.overviewIsClient ? 'client' : this.canWriteProject ? 'edit' : 'read', this.overviewRole].join('|')
   },
   overviewHasClients() {
     return clientMembership({
@@ -126,9 +144,9 @@ export const projectOverviewPaneComputed = {
   },
 }
 
-/** 记录归谁：桌面本机只有一个身份；网页端按登录用户分，没有登录用户就不记 */
+/** 记录归谁：免登的桌面本机只有一个身份；登录过的（网页端、多用户后端）按登录用户分，没有登录用户就不记 */
 function accessOwner() {
-  if (isDesktopHost()) return 'desktop'
+  if (isDesktopHost() && !getSessionId()) return 'desktop'
   const user = getCurrentUser()
   return user && user.id != null ? 'user:' + user.id : ''
 }
@@ -142,9 +160,17 @@ export const projectOverviewPaneMethods = {
     const who = accessOwner()
     if (!signature || !who) return
     const saved = uni.getStorageSync(OVERVIEW_ACCESS_KEY)
-    const next = rememberAccess(saved, { who, userId: this.currentUser.id, projectId: this.projectId, canEdit: this.canWriteProject, client: this.overviewIsClient })
+    const next = rememberAccess(saved, { who, userId: this.currentUser.id, projectId: this.projectId, canEdit: this.canWriteProject, role: this.overviewRole, at: Date.now(), client: this.overviewIsClient })
     uni.setStorageSync(OVERVIEW_ACCESS_KEY, next)
     this.overviewRemembered = recallAccess(next, who, this.projectId)
+  },
+  /** 成员名单被后端拒绝：他可能已经从律师变成了客户，上次的记录作废。断网、超时不算 */
+  forgetOverviewAccess(error) {
+    if (!isRefusal(error)) return
+    const who = accessOwner()
+    const saved = uni.getStorageSync(OVERVIEW_ACCESS_KEY)
+    if (saved && saved.who === who) uni.setStorageSync(OVERVIEW_ACCESS_KEY, rememberAccess(saved, { who, userId: saved.userId, projectId: this.projectId, client: true }))
+    if (this.overviewRemembered) this.overviewRemembered = { ...this.overviewRemembered, canEdit: undefined }
   },
   refreshProjectOverview() {
     for (const name of ['projectNext', 'projectHome']) {

@@ -5,7 +5,7 @@ import { afterEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { overviewAudience, overviewCenterMode, recallAccess, rememberAccess, OVERVIEW_ACCESS_KEY } from '../../src/pages/project-overview/overviewAudience.js'
+import { overviewAudience, overviewCenterMode, overviewProvisional, isRefusal, recallAccess, rememberAccess, OVERVIEW_ACCESS_KEY } from '../../src/pages/project-overview/overviewAudience.js'
 import { cleanup, loadApp, settle, t, Vue } from './_overview-mount.mjs'
 
 const require = createRequire(import.meta.url)
@@ -40,9 +40,9 @@ test('上次的身份：换了人就作废，确认是客户就抹掉，最多�
   assert.equal(recallAccess(saved, '', 3), null)
   assert.equal(recallAccess('', 'user:1', 3), null)
   assert.equal(recallAccess(rememberAccess(saved, { who: 'user:1', userId: 1, projectId: 3, client: true }), 'user:1', 3).canEdit, undefined)
-  assert.deepEqual(rememberAccess(saved, { who: 'user:2', userId: 2, projectId: 5, canEdit: true }).edit, { 5: true })
-  for (let i = 100; i < 200; i++) saved = rememberAccess(saved, { who: 'user:1', userId: 1, projectId: i, canEdit: true })
-  assert.equal(Object.keys(saved.edit).length, 50)
+  assert.deepEqual(rememberAccess(saved, { who: 'user:2', userId: 2, projectId: 5, canEdit: true, role: 'ADMIN', at: 9 }).projects, { 5: { canEdit: true, role: 'ADMIN', at: 9 } })
+  for (let i = 100; i < 200; i++) saved = rememberAccess(saved, { who: 'user:1', userId: 1, projectId: i, canEdit: true, at: 1000 - i })
+  assert.deepEqual([Object.keys(saved.projects).length, 100 in saved.projects, 199 in saved.projects], [50, true, false], '留最近确认的，不看编号大小')
 })
 
 // ---- 工作台中栏那一段真模板 + 真宿主接线 + 真主列，只假掉网络与页面其余部分 ----
@@ -53,10 +53,10 @@ const never = () => new Promise(() => {})
 const day = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 const TASKS = [{ id: 1, projectId: 3, title: '核对签收单', dueDate: day(0), status: 'OPEN' }, { id: 2, projectId: 3, title: '回函', dueDate: day(3), status: 'OPEN' }]
 
-async function workbench(over = {}, { storage = {}, desktop = false, tasks = TASKS } = {}) {
+async function workbench(over = {}, { storage = {}, desktop = false, tasks = TASKS, nextStep = '', files = [], conversations = [] } = {}) {
   const app = loadApp({ api: {
-    getProjectTasks: async () => ({ data: { tasks } }), getProjectProfile: async () => ({ data: { fields: [] } }),
-    getProjectFiles: async () => [], getProjectConversations: async () => ({ data: { conversations: [] } }),
+    getProjectTasks: async () => ({ data: { tasks } }), getProjectProfile: async () => ({ data: { fields: [{ fieldKey: 'nextStep', fieldValue: nextStep }] } }),
+    getProjectFiles: async () => files, getProjectConversations: async () => ({ data: { conversations } }),
   }, desktop })
   Object.assign(globalThis.uni, { getStorageSync: (k) => storage[k] ?? '', setStorageSync: (k, v) => { storage[k] = v } })
   const mod = app.load('pages/project-overview/projectOverviewPane.js')
@@ -115,10 +115,12 @@ test('桌面本机：首帧就有主角和按钮，不等用户、项目、成�
   assert.equal(w.el.querySelector('.next-hero-title').textContent.trim(), '核对签收单')
   assert.ok(w.el.querySelector('.next-complete'))
   const hero = w.el.querySelector('.next-hero')
-  Object.assign(w.vm, { currentUser: { id: 1, role: 'USER' }, permissionUserLoaded: true, permissionUserSettled: true, projectInfoLoaded: true, canWriteProject: true })
+  Object.assign(w.vm, { currentUser: { id: 1, role: 'USER' }, permissionUserLoaded: true, permissionUserSettled: true, projectInfoLoaded: true, project: { id: 3, userId: 1 }, canWriteProject: true })
   await settle()
   assert.equal(w.el.querySelector('.next-hero'), hero, '确认之后原地不动，不重画')
-  assert.deepEqual(w.storage[OVERVIEW_ACCESS_KEY], { who: 'desktop', userId: 1, edit: { 3: true } })
+  const saved = w.storage[OVERVIEW_ACCESS_KEY]
+  assert.ok(Math.abs(Date.now() - saved.projects[3].at) < 60000, '记着确认时间')
+  assert.deepEqual({ ...saved, projects: { 3: { ...saved.projects[3], at: 0 } } }, { who: 'desktop', userId: 1, projects: { 3: { canEdit: true, role: 'OWNER', at: 0 } } })
 })
 
 test('桌面本机但还不知道我的编号：只有真的存在指派给某个人的任务才等，读到就画；记过一次以后不再等', async () => {
@@ -136,23 +138,23 @@ test('桌面本机但还不知道我的编号：只有真的存在指派给某�
   await settle()
   assert.equal(mixed.el.querySelector('.next-hero-title').textContent.trim(), '核对签收单')
   unmount()
-  const again = await workbench({}, { desktop: true, tasks: assigned, storage: { [OVERVIEW_ACCESS_KEY]: { who: 'desktop', userId: 1, edit: {} } } })
+  const again = await workbench({}, { desktop: true, tasks: assigned, storage: { [OVERVIEW_ACCESS_KEY]: { who: 'desktop', userId: 1, projects: {} } } })
   assert.equal(again.el.querySelector('.next-hero-title').textContent.trim(), '回函')
 })
 
 test('网页版：上次确认过、或项目主人就是当前登录用户，首帧就画；只读的上次记录不给写按钮', async () => {
   const user = { id: 1, role: 'USER' }
-  const seen = await workbench({ currentUser: user }, { storage: { checkba_user: user, [OVERVIEW_ACCESS_KEY]: { who: 'user:1', userId: 1, edit: { 3: true } } } })
+  const seen = await workbench({ currentUser: user }, { storage: { checkba_user: user, [OVERVIEW_ACCESS_KEY]: { who: 'user:1', userId: 1, projects: { 3: { canEdit: true, role: 'PARTICIPANT', at: 1 } } } } })
   assert.ok(seen.el.querySelector('.next-complete'))
   unmount()
-  const readonly = await workbench({ currentUser: user }, { storage: { checkba_user: user, [OVERVIEW_ACCESS_KEY]: { who: 'user:1', userId: 1, edit: { 3: false } } } })
+  const readonly = await workbench({ currentUser: user }, { storage: { checkba_user: user, [OVERVIEW_ACCESS_KEY]: { who: 'user:1', userId: 1, projects: { 3: { canEdit: false, role: 'PARTICIPANT', at: 1 } } } } })
   assert.ok(readonly.el.querySelector('.next-hero'))
   assert.equal(readonly.el.querySelector('.next-complete'), null)
   unmount()
   const owner = await workbench({ currentUser: user, project: { id: 3, userId: 1 }, projectInfoLoaded: true }, { storage: { checkba_user: user } })
   assert.ok(owner.el.querySelector('.next-complete'), '不等 /auth/me 与成员名单')
   unmount()
-  const other = await workbench({ currentUser: user }, { storage: { checkba_user: user, [OVERVIEW_ACCESS_KEY]: { who: 'user:2', userId: 2, edit: { 3: true } } } })
+  const other = await workbench({ currentUser: user }, { storage: { checkba_user: user, [OVERVIEW_ACCESS_KEY]: { who: 'user:2', userId: 2, projects: { 3: { canEdit: true, role: 'PARTICIPANT', at: 1 } } } } })
   assert.equal(other.rows(), 0, '同一台浏览器换了登录用户，别人的记录不算数')
 })
 
@@ -173,7 +175,7 @@ test('网页版首次进入、真的未知：先不画；确认是客户就一�
   Object.assign(l.vm, { permissionUserLoaded: true, permissionUserSettled: true, projectInfoLoaded: true, project: { id: 3, userId: 1 }, localProjectMembers: [{ userId: 7, role: 'READONLY' }], localProjectMembersLoaded: true })
   await settle()
   assert.match(l.text(), /核对签收单/)
-  assert.deepEqual(l.storage[OVERVIEW_ACCESS_KEY].edit, { 3: false })
+  assert.deepEqual({ ...l.storage[OVERVIEW_ACCESS_KEY].projects[3], at: 0 }, { canEdit: false, role: 'READONLY', at: 0 })
   Object.assign(l.vm, { permissionUserLoaded: false, localProjectMembersLoaded: false })
   await settle()
   assert.match(l.text(), /核对签收单/, '窗口切回来重查身份时不闪')
@@ -186,4 +188,134 @@ test('页面接线：onLoad 首帧之前就读出上次的身份；结论变了�
   assert.doesNotMatch(wiring, /services\/api\.js/)
   assert.match(PAGE, /\} else if \(user && user\.role === 'CLIENT'\) \{\s*this\.leftPaneKey = 'dd-files'/)
   assert.match(PAGE, /savedKey && user && user\.role === 'CLIENT'[\s\S]{0,260}this\.leftPaneKey = savedKey === 'projects' \? 'dd-files' : savedKey/)
+})
+
+// ---- 重查成员名单：真页面方法 + 真宿主接线 ----
+const membersSource = PAGE.slice(PAGE.indexOf('    async loadProjectMembers() {'), PAGE.indexOf('    async onInviteMemberSuccess'))
+function memberLoader(getProjectMembers) {
+  const body = membersSource.slice(0, membersSource.lastIndexOf('    },') + 6)
+  return new Function('getProjectMembers', 'getCloudMembers', 'mergeMembers', 'console', `return ({${body}}).loadProjectMembers`)(
+    getProjectMembers, async () => ({ data: [] }), (a) => a, { error() {}, warn() {} })
+}
+
+test('客户重查成员名单期间结论不变：中栏一直是那一行，左栏身份一直是客户', async () => {
+  const user = { id: 7, role: 'USER' }
+  const w = await workbench({ currentUser: user, permissionUserLoaded: true, permissionUserSettled: true, projectInfoLoaded: true, project: { id: 3, userId: 1 }, projectMembersFailed: true }, { storage: { checkba_user: user } })
+  assert.equal(w.vm.overviewIsClient, true)
+  let refuse
+  const load = memberLoader(() => new Promise((_, reject) => { refuse = () => reject(Object.assign(new Error('no'), { code: 403 })) }))
+  const pending = load.call(w.vm)
+  await settle()
+  assert.equal(w.vm.overviewIsClient, true, '请求在途')
+  assert.equal(w.text(), '选择文件开始工作')
+  refuse(); await pending; await settle()
+  assert.equal(w.vm.overviewIsClient, true)
+})
+
+test('律师变成客户：名单被后端拒绝就删掉这份案卷的记录；断网、超时不删', async () => {
+  assert.deepEqual([{ code: 1 }, { status: 403 }, { status: 401 }, { status: 502 }, { code: 'ECONNRESET' }, new Error('offline'), null].map(isRefusal), [true, true, true, false, false, false, false])
+  const user = { id: 1, role: 'USER' }
+  const run = async (error) => {
+    const w = await workbench({ currentUser: user, projectInfoLoaded: true }, { storage: { checkba_user: user, [OVERVIEW_ACCESS_KEY]: { who: 'user:1', userId: 1, projects: { 3: { canEdit: true, role: 'PARTICIPANT', at: 1 }, 4: { canEdit: true, role: 'PARTICIPANT', at: 1 } } } } })
+    assert.equal(w.vm.overviewAudience, 'lawyer')
+    await memberLoader(async () => { throw error }).call(w.vm)
+    await settle()
+    unmount()
+    return Object.keys(w.storage[OVERVIEW_ACCESS_KEY].projects)
+  }
+  assert.deepEqual(await run(Object.assign(new Error('no'), { code: 1 })), ['4'])
+  assert.deepEqual(await run(new Error('timeout')), ['3', '4'])
+})
+
+test('桌面端连着要登录的多用户后端（只有开发态）：localMode 没读到时按未知，记录按登录用户分；免登的本机不受影响', async () => {
+  const user = { id: 7, role: 'USER' }
+  const dev = await workbench({ currentUser: user }, { desktop: true, storage: { checkba_session_id: 's', checkba_user: user, [OVERVIEW_ACCESS_KEY]: { who: 'desktop', userId: 1, projects: { 3: { canEdit: true, role: 'PARTICIPANT', at: 1 } } } } })
+  assert.equal(dev.vm.overviewAudience, 'unknown')
+  dev.vm.localMode = true
+  await settle()
+  assert.equal(dev.vm.overviewAudience, 'lawyer')
+  unmount()
+  // 免登下在设置里改过昵称也会写会话用户，但没有会话编号
+  const local = await workbench({}, { desktop: true, storage: { checkba_user: user } })
+  assert.equal(local.vm.overviewAudience, 'lawyer')
+})
+
+// ---- 直链薄壳页 ----
+test('直链页：项目清单读失败、超时、或没有这份案卷，都按客户处理；读到了照角色来', async () => {
+  const home = readFileSync(new URL('../../src/pages/project-home/project-home.vue', import.meta.url), 'utf8')
+  const source = home.slice(home.indexOf('    async loadAccess() {'), home.indexOf('    openTask(task) {'))
+  const access = async (getMyProjects, user = '') => {
+    const loadAccess = new Function('getMyProjects', 'getCurrentUser', 'fetchCurrentUser', 'canEditProfile', 'console', `return ({${source}}).loadAccess`)(
+      getMyProjects, () => user, async () => ({ data: { id: 5 } }), (role) => role === 'OWNER', { warn() {} })
+    const vm = { projectId: 3 }
+    await loadAccess.call(vm)
+    return [vm.isClient, vm.canEdit, vm.accessReady]
+  }
+  assert.deepEqual(await access(async () => { throw new Error('timeout') }), [true, false, true])
+  assert.deepEqual(await access(async () => []), [true, false, true])
+  assert.deepEqual(await access(async () => [{ id: 3 }]), [true, false, true], '没有角色也不猜')
+  assert.deepEqual(await access(async () => [{ id: 3, myRole: 'CLIENT_CONTACT' }]), [true, false, true])
+  assert.deepEqual(await access(async () => [{ id: 3, myRole: 'OWNER', userId: 1 }]), [false, true, true])
+  assert.deepEqual(await access(async () => [{ id: 3, myRole: 'OWNER', userId: 1 }], { id: 7, role: 'CLIENT' }), [true, false, true])
+})
+
+// ---- 只凭上次的记录提前画 ----
+test('只凭上次的记录：是「先画、还没确认」；本机、项目主人、能写、名单读到都算确定；记录作不了数时不算', () => {
+  assert.equal(overviewProvisional({ remembered: true }), true)
+  for (const k of ['canWrite', 'localDesktop', 'ownsProject', 'settled']) assert.equal(overviewProvisional({ remembered: true, [k]: true }), false, k)
+  for (const k of ['clientView', 'clientRole', 'unreadable']) assert.equal(overviewProvisional({ remembered: true, [k]: true }), false, k)
+  assert.equal(overviewProvisional({}), false)
+})
+
+const RECORD = () => ({ checkba_user: { id: 7, role: 'USER' }, [OVERVIEW_ACCESS_KEY]: { who: 'user:7', userId: 7, projects: { 3: { canEdit: true, role: 'PARTICIPANT', at: 1 } } } })
+const RICH = {
+  tasks: [TASKS[0], { ...TASKS[1], assigneeId: 8, assigneeName: '陆知微' }], nextStep: '跟法官通个气',
+  files: [{ id: 1, name: '底稿.docx', fileType: 'docx', parentId: null, isFolder: false, updatedAt: '2026-12-11T10:00:00' }],
+  conversations: [{ conversationId: 'c', title: '策略咨询' }],
+}
+const OTHERS = { permissionUserLoaded: true, permissionUserSettled: true, projectInfoLoaded: true, project: { id: 3, userId: 1 } }
+
+test('记录说是律师、其实已经变成客户：确认前没有手填下一步、负责人、对话标题；确认后整页换成客户版，记录删掉', async () => {
+  const w = await workbench({ currentUser: { id: 7, role: 'USER' } }, { storage: RECORD(), ...RICH })
+  assert.equal(w.el.querySelector('.next-hero-title').textContent.trim(), '核对签收单', '任务照常首帧就有')
+  assert.ok(w.el.querySelector('.next-complete'))
+  assert.match(w.text(), /底稿/)
+  assert.doesNotMatch(w.el.innerHTML, /跟法官|陆知微|策略咨询/)
+  assert.equal(w.el.querySelector('.next-conversations'), null)
+  Object.assign(w.vm, OTHERS)
+  await memberLoader(async () => { throw Object.assign(new Error('no'), { code: 1 }) }).call(w.vm)
+  await settle()
+  assert.equal(w.text(), '选择文件开始工作')
+  assert.deepEqual(w.storage[OVERVIEW_ACCESS_KEY].projects, {})
+})
+
+test('记录说是律师、实际仍是：确认后补出那三样，主角原地不动；之后重查身份也不再收走', async () => {
+  const w = await workbench({ currentUser: { id: 7, role: 'USER' } }, { storage: RECORD(), ...RICH })
+  const hero = w.el.querySelector('.next-hero')
+  const before = hero.outerHTML
+  Object.assign(w.vm, { ...OTHERS, localProjectMembers: [{ userId: 7, role: 'PARTICIPANT' }], localProjectMembersLoaded: true, canWriteProject: true })
+  await settle()
+  for (const s of [/跟法官通个气/, /陆知微/, /策略咨询/]) assert.match(w.text(), s)
+  assert.equal(w.el.querySelector('.next-hero'), hero)
+  assert.equal(hero.outerHTML, before)
+  Object.assign(w.vm, { localProjectMembersLoaded: false, canWriteProject: false })
+  await settle()
+  assert.equal(w.vm.overviewProvisional, true)
+  for (const s of [/跟法官通个气/, /陆知微/, /策略咨询/]) assert.match(w.text(), s)
+})
+
+test('只凭记录、而主角该是手填的下一步：等确认，不先画别的主角；没有手填的下一步就照常', async () => {
+  const w = await workbench({ currentUser: { id: 7, role: 'USER' } }, { storage: RECORD(), ...RICH, tasks: [TASKS[1]] })
+  assert.equal(w.text(), '')
+  Object.assign(w.vm, { ...OTHERS, localProjectMembers: [{ userId: 7, role: 'PARTICIPANT' }], localProjectMembersLoaded: true })
+  await settle()
+  assert.equal(w.el.querySelector('.next-hero').dataset.hero, 'next')
+  unmount()
+  const none = await workbench({ currentUser: { id: 7, role: 'USER' } }, { storage: RECORD(), ...RICH, tasks: [TASKS[1]], nextStep: '' })
+  assert.equal(none.el.querySelector('.next-hero-title').textContent.trim(), '回函')
+})
+
+test('左栏等确认：只凭记录时不算就绪（版本与动态不提前出）', () => {
+  assert.match(PAGE, /<ProjectHomePane[\s\S]{0,420}:access-ready="overviewAccessReady && !overviewProvisional"/)
+  assert.match(PAGE, /<ProjectNextPane[\s\S]{0,420}:access-ready="overviewAccessReady"\s*:provisional="overviewProvisional"/)
 })

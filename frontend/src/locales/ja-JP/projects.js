@@ -133,6 +133,7 @@ export default {
     completed: '「{title}」を完了しました',
     undo: '元に戻す',
     undoBlocked: '次の対応が更新されたため、元に戻しませんでした',
+    completeBlocked: '次の対応が更新されたため、完了にしませんでした',
     tasksTitle: 'その他のタスク',
     tasksTitlePlain: 'タスク',
     addTask: 'タスクを追加',

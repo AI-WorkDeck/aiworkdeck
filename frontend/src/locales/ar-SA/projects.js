@@ -133,6 +133,7 @@ export default {
     "completed": "تم إنجاز «{title}»",
     "undo": "تراجع",
     "undoBlocked": "تغيّرت الخطوة التالية، فلم يتم التراجع",
+    "completeBlocked": "تغيّرت الخطوة التالية، فلم يتم وضع علامة منجز",
     "tasksTitle": "مهام أخرى",
     "tasksTitlePlain": "المهام",
     "addTask": "إضافة مهمة",

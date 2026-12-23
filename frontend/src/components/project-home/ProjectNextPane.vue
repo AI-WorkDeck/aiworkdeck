@@ -15,7 +15,7 @@
 <template>
   <view
     class="project-next-pane awd-hairline-scroll"
-    :data-awd-file-drop="acceptsDrop ? '' : null"
+    :data-awd-file-drop="dropShown ? '' : null"
     @dragenter="onDragOver"
     @dragover="onDragOver"
     @dragleave="onDragLeave"
@@ -60,7 +60,7 @@
               v-else-if="action.key === 'complete'"
               type="button"
               class="next-btn next-complete"
-              @click="complete(hero.kind === 'next' ? null : hero.task)"
+              @click="complete(hero.kind === 'next' ? null : hero.task, $event)"
             >{{ $t('projects.next.complete') }}</component>
             <component
               :is="'button'"
@@ -75,8 +75,8 @@
 
       <!-- 刚完成的那件：撤销 -->
       <Transition name="next-undo">
-      <view v-if="undoBar" class="next-undo" role="status" @mouseenter="holdUndo" @mouseleave="releaseUndo">
-        <text class="next-undo-text" :title="undoBar.title">{{ undoBar.blocked ? $t('projects.next.undoBlocked') : $t('projects.next.completed', { title: undoBar.title }) }}</text>
+      <view v-if="undoBar" class="next-undo" role="status" @mouseenter="holdUndo('pointer')" @mouseleave="releaseUndo('pointer')" @focusin="holdUndo('focus')" @focusout="releaseUndo('focus')">
+        <text class="next-undo-text" :title="undoBar.title">{{ undoBar.blocked ? $t(undoBar.blocked === 'undo' ? 'projects.next.undoBlocked' : 'projects.next.completeBlocked') : $t('projects.next.completed', { title: undoBar.title }) }}</text>
         <component :is="'button'" v-if="!undoBar.blocked" ref="undoButton" type="button" class="next-link next-undo-btn" @click="undo">{{ $t('projects.next.undo') }}</component>
       </view>
       </Transition>
@@ -107,7 +107,7 @@
               class="next-check"
               :title="$t('projects.next.complete')"
               :aria-label="$t('projects.next.complete') + ' ' + row.title"
-              @click="complete(row.task)"
+              @click="complete(row.task, $event)"
             ><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path v-for="d in GLYPHS.check" :key="d" :d="d" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" /></svg></component>
             <component
               :is="rules.canEdit && row.task ? 'button' : 'div'"
@@ -187,8 +187,8 @@ import { nativeEvent, nativeDataTransfer, isExternalFileDrag, claimExternalDrop,
 import { isDone } from '@/components/calendar/taskUtils.js'
 import { taskStore, loadProjectTasks, createTask, updateTask, deleteTask, subscribe } from '@/utils/taskStore.js'
 import { loadOverview, overviewPart, profileField, saveProfileField, rereadProfile } from '@/utils/projectOverviewStore.js'
-import { GROUP_LIMIT, chooseHero, urgentTask, heroActions, heroPeers, peersText, heroTimeLine, taskWhen, buildTaskRows, isMine, fileRows, msToNextMidnight } from '@/components/project-home/overviewNext.js'
-import { completeNextStep, undoNextStep } from '@/components/project-home/nextStepFlow.js'
+import { GROUP_LIMIT, chooseHero, urgentTask, heroActions, heroPeers, peersText, heroTimeLine, taskWhen, buildTaskRows, isMine, fileRows, nextStepDraft, msToNextMidnight } from '@/components/project-home/overviewNext.js'
+import { completeNextStep, undoNextStep, isDraftTwin } from '@/components/project-home/nextStepFlow.js'
 
 const UNDO_MS = 6000
 /** 连点只算一次：完成后主角立刻换成下一件，第二下会落在下一件的同一个按钮上。 */
@@ -208,6 +208,10 @@ export default {
     /** 宿主已经知道当前用户在这份案卷里的身份 */
     accessReady: { type: Boolean, default: true },
     /**
+     * 这个身份只是上次的记录、这次还没确认：先画任务、文件与按钮，手填的下一步、负责人、对话等确认后再补
+     */
+    provisional: { type: Boolean, default: false },
+    /**
      * 案卷里有没有客户成员：true / false / null（还不知道）。任务客户看得见，下一步是律师写给自己的，
      * 所以只有明确为 false 时，完成手填的下一步才会记成一条任务
      */
@@ -223,14 +227,19 @@ export default {
   data() {
     return {
       now: new Date(),
-      /** 最近一次确认过的身份 { userId, canEdit, isClient }；null = 还没确认 */
+      /** 最近一次确认过的身份 { userId, canEdit, isClient, provisional }；null = 还没有 */
       access: null,
       tasksSettled: false,
       tasksError: null,
       /** 乐观更新：点了完成、请求还没回来的任务 id / 手填的下一步 */
       completingId: null,
-      completingNext: false,
-      /** { kind:'task'|'next', taskId, title, text, blocked } */
+      completingNext: null,
+      /**
+       * 列表请求在途时落地的写操作：{ [任务 id]: 写后的任务 | null=不在这份案卷里了 }。那份响应可能是写之前的，
+       * 用这里的盖住，等写后重取回来就清空
+       */
+      written: {},
+      /** { seq, kind:'task'|'next', taskId, title, text, blocked: ''|'undo'|'complete' } */
       undoBar: null,
       expandTier: '',
       expandAll: false,
@@ -263,7 +272,7 @@ export default {
         && this.tasks.some((t) => t && !isDone(t) && t.assigneeId != null)
     },
     settled() {
-      return !!this.access && !this.whoAmIPending && this.tasksReady && this.profileReady && this.filesReady
+      return !!this.access && !this.whoAmIPending && !this.heroWithheld && this.tasksReady && this.profileReady && this.filesReady
     },
     /** 没有旧数据可用的那种失败。客户身份下不打扰：他没有可做的重试 */
     loadError() {
@@ -278,11 +287,18 @@ export default {
       return taskStore.byProject[String(this.projectId)] || null
     },
     tasks() {
-      const list = (this.taskEntry && this.taskEntry.list) || []
-      return this.completingId == null ? list : list.filter((t) => t.id !== this.completingId)
+      const written = this.written
+      const list = ((this.taskEntry && this.taskEntry.list) || []).filter((t) => !(t.id in written)).concat(Object.values(written).filter(Boolean))
+      // 完成途中：点掉的那条、以及由手填的下一步建出来还没标完成的那条，都先藏起来
+      const making = this.completingNext
+      return list.filter((t) => t.id !== this.completingId && !(making && isDraftTwin(t, making.draft, making.knownIds)))
     },
     nextStep() {
-      return this.completingNext ? '' : profileField(this.projectId, 'nextStep')
+      return this.completingNext || this.rules.provisional ? '' : profileField(this.projectId, 'nextStep')
+    },
+    /** 主角该是手填的下一步，而身份还没确认：整列等一等，不先画别的主角再换掉，也不让列表先出来再被推下去 */
+    heroWithheld() {
+      return this.rules.provisional && !!profileField(this.projectId, 'nextStep') && !urgentTask(this.tasks, this.rules, this.now)
     },
     files() {
       const part = this.rules.isClient ? null : overviewPart(this.projectId, 'files')
@@ -297,7 +313,7 @@ export default {
       // 有到点的任务就不等别的数据；其余情况要等更优先的那几份到齐，不闪错的主角
       const urgent = urgentTask(this.tasks, this.rules, this.now)
       if (urgent) return { kind: 'task', task: urgent }
-      if (this.loadError || !this.profileReady) return null
+      if (this.loadError || !this.profileReady || this.heroWithheld) return null
       const hero = chooseHero({ tasks: this.tasks, nextStep: this.nextStep, files: this.files.recent, access: this.rules, now: this.now })
       return hero && (hero.kind === 'file' || hero.kind === 'empty') && !this.filesReady ? null : hero
     },
@@ -343,7 +359,7 @@ export default {
       return this.taskList.rows.map((row) => {
         if (row.kind === 'next') return { key: row.key, task: null, title: row.text, assignee: '', when: { text: '', tone: '' } }
         const task = row.task
-        const others = !this.rules.isClient && task.assigneeId != null && !isMine(task, this.rules)
+        const others = !this.rules.isClient && !this.rules.provisional && task.assigneeId != null && !isMine(task, this.rules)
         return { key: row.key, task, title: task.title || '', assignee: others ? personalName(task.assigneeName) : '', when: taskWhen(task, this.tr, this.now, this.locale) }
       })
     },
@@ -367,7 +383,7 @@ export default {
     },
     // 对话是律师的工作记录，客户身份下不列
     showConversations() {
-      return this.settled && !this.rules.isClient && !this.hideConversations && this.conversations.rows.length > 0
+      return this.settled && !this.rules.isClient && !this.rules.provisional && !this.hideConversations && this.conversations.rows.length > 0
     },
     footerAddTask() {
       return this.rules.canEdit && !this.showTasks && !this.heroIsFile // 主角是文件时，按钮就在主角块里
@@ -379,8 +395,9 @@ export default {
       return this.settled && !this.rules.canEdit && !this.loadError && (!this.hero || this.hero.kind === 'empty')
         && !this.taskList.rows.length && !this.files.recent.length && !this.showConversations
     },
-    acceptsDrop() {
-      return (this.showDropZone || this.showDropStrip) && !this.importing
+    /** 投放区露着：App.vue 据此不把拖进来的文件夹当成「打开为项目」，导入进行中也一样 */
+    dropShown() {
+      return this.showDropZone || this.showDropStrip || (this.importing && this.rules.canEdit)
     },
   },
   watch: {
@@ -390,6 +407,7 @@ export default {
       this.load()
     },
     accessReady: 'syncAccess',
+    provisional: 'syncAccess',
     canEdit: 'syncAccess',
     isClient: 'syncAccess',
     userId: 'syncAccess',
@@ -402,6 +420,9 @@ export default {
     this.lockedUntil = 0
     this.undoing = false
     this.completion = null
+    this.tasksRun = { loading: 0, stale: false }
+    this.barSeq = 0
+    this.barHeld = { pointer: false, focus: false }
     this.undoTimer = null
     this.midnightTimer = null
   },
@@ -410,7 +431,8 @@ export default {
     this.load()
     this.unsubscribe = subscribe((event) => {
       // AI 或别处改了任务：缓存已作废，重取
-      if (event && event.kind === 'external') this.loadTasks()
+      if (event.kind === 'external') this.loadTasks()
+      else if (['created', 'updated', 'deleted'].includes(event.kind)) this.noteWritten(event)
     })
     this.scheduleMidnight()
     window.addEventListener('focus', this.touchNow)
@@ -446,19 +468,53 @@ export default {
     },
     async loadTasks(options) {
       const pid = this.projectId
+      const run = this.tasksRun
+      // 上次写后重取没成功：这次不能用缓存
+      let force = !!(options && options.force) || run.stale
+      run.stale = false
+      run.loading++
       try {
-        await loadProjectTasks(pid, options)
+        do {
+          await loadProjectTasks(pid, { force })
+          // 在途期间有写操作落地：刚回来的可能是写之前的，再取一次
+          force = run.stale
+          run.stale = false
+        } while (force && run === this.tasksRun)
+        if (run === this.tasksRun && run.loading === 1) this.written = {}
         if (pid === this.projectId) this.tasksError = null
       } catch (e) {
         console.warn('[ProjectNextPane] 读取任务失败', e)
+        if (Object.keys(this.written).length) run.stale = true
         if (pid === this.projectId) this.tasksError = e || new Error('tasks')
       }
+      run.loading--
       if (pid === this.projectId) this.tasksSettled = true
+    },
+    /** 一次写操作落地（taskStore 在更新缓存的同一拍通知）。列表请求在途才需要记 */
+    noteWritten({ kind, id, task }) {
+      const key = kind === 'deleted' ? id : task.id
+      if (!this.tasksRun.loading) {
+        if (!(key in this.written)) return
+        const { [key]: _, ...rest } = this.written
+        this.written = rest
+        return
+      }
+      const here = kind !== 'deleted' && String(task.projectId) === String(this.projectId)
+      this.tasksRun.stale = true
+      this.written = { ...this.written, [key]: here ? task : null }
+    },
+    /** 取写之后的列表：已有请求在途的话，它可能是写之前发的，等它回来再取一次 */
+    async reloadTasks(pid) {
+      const pending = this.tasksRun.loading > 0
+      const list = await loadProjectTasks(pid, { force: true })
+      return pending ? loadProjectTasks(pid, { force: true }) : list
     },
     syncAccess() {
       if (!this.accessReady) return
       const before = this.access
-      this.access = { userId: this.userId, canEdit: this.canEdit && !this.isClient, isClient: this.isClient }
+      // 确认过一次就不再退回「只凭记录」：身份重查期间那三样不闪
+      const provisional = this.provisional && (!before || before.provisional)
+      this.access = { userId: this.userId, canEdit: this.canEdit && !this.isClient, isClient: this.isClient, provisional }
       if (!this.isClient && (!before || before.isClient)) loadOverview(this.projectId, this.lawyerParts())
     },
     resetLocal() {
@@ -468,7 +524,9 @@ export default {
       this.tasksSettled = false
       this.tasksError = null
       this.completingId = null
-      this.completingNext = false
+      this.completingNext = null
+      this.written = {}
+      this.tasksRun = { loading: 0, stale: false }
       this.undoBar = null
       this.expandTier = ''
       this.expandAll = false
@@ -492,34 +550,40 @@ export default {
     },
 
     // ---- 完成 / 撤销 ----
-    /** task 为空 = 手填的下一步 */
-    complete(task) {
-      if (!this.rules.canEdit || this.completion || Date.now() < this.lockedUntil) return
+    /** task 为空 = 手填的下一步；event 只用来分辨键盘触发（click.detail 为 0） */
+    complete(task, event) {
+      if (!this.rules.canEdit || this.completion || this.undoing || Date.now() < this.lockedUntil) return
       this.lockedUntil = Date.now() + DOUBLE_CLICK_MS
       const pid = this.projectId
       const text = this.nextStep
+      const now = new Date()
+      const knownIds = new Set(((this.taskEntry && this.taskEntry.list) || []).map((t) => String(t.id)))
       const bar = task
-        ? { kind: 'task', taskId: task.id, title: task.title || '', text: '', blocked: false }
-        : { kind: 'next', taskId: null, title: text, text, blocked: false }
+        ? { seq: ++this.barSeq, kind: 'task', taskId: task.id, title: task.title || '', text: '', blocked: '' }
+        : { seq: ++this.barSeq, kind: 'next', taskId: null, title: text, text, blocked: '' }
       if (task) this.completingId = task.id
-      else this.completingNext = true
-      this.undoBar = bar
-      this.armUndo()
-      this.keepFocus()
+      else this.completingNext = { draft: nextStepDraft(pid, text, now), knownIds }
+      this.showBar(bar)
+      if (event && event.detail === 0) this.followFocus()
       this.completion = (async () => {
         try {
-          if (task) await updateTask(task.id, { status: 'DONE' })
-          else bar.taskId = await completeNextStep({ projectId: pid, text, now: new Date(), recordTask: this.hasClientMembers === false }, this.nextStepDeps(pid))
-          return true
+          if (task) {
+            await updateTask(task.id, { status: 'DONE' })
+            return true
+          }
+          const done = await completeNextStep({ projectId: pid, text, now, knownIds, recordTask: this.hasClientMembers === false }, this.nextStepDeps(pid))
+          bar.taskId = done.taskId
+          if (done.changed) this.replaceBar(bar, { ...bar, blocked: 'complete' })
+          return !done.changed
         } catch (e) {
-          if (pid === this.projectId) this.undoBar = null
+          this.replaceBar(bar, null)
           uni.showToast({ title: errorText(e, this.$t('projects.saveFailed')), icon: 'none' })
           return false
         } finally {
           // 换了项目的话这几样已经重置过，不动新项目的
           if (pid === this.projectId) {
             this.completingId = null
-            this.completingNext = false
+            this.completingNext = null
             this.completion = null
           }
         }
@@ -538,46 +602,78 @@ export default {
         let changed = false
         if (bar.kind === 'task') await updateTask(bar.taskId, { status: 'OPEN' })
         else changed = (await undoNextStep({ taskId: bar.taskId, text: bar.text }, this.nextStepDeps(pid))) === 'changed'
-        if (pid !== this.projectId) return
-        this.undoBar = changed ? { ...bar, blocked: true } : null
-        if (changed) this.armUndo()
+        this.replaceBar(bar, changed ? { ...bar, blocked: 'undo' } : null)
       } catch (e) {
         uni.showToast({ title: errorText(e, this.$t('projects.saveFailed')), icon: 'none' })
-        if (pid === this.projectId) this.armUndo()
       } finally {
-        if (pid === this.projectId) this.undoing = false
+        if (pid === this.projectId) {
+          this.undoing = false
+          this.armUndo()
+        }
       }
     },
     nextStepDeps(pid) {
       return {
-        createTask: async (draft) => {
-          const task = await createTask(draft)
-          // 标完成之前它是一条今天到期的未完成任务：先藏起来，免得它闪成主角
-          if (pid === this.projectId) this.completingId = task.id
-          return task
-        },
+        createTask,
         updateTask,
         deleteTask,
+        reloadTasks: () => this.reloadTasks(pid),
         saveNextStep: (value) => saveProfileField(pid, 'nextStep', value),
         rereadProfile: () => rereadProfile(pid),
       }
     },
+
+    // ---- 撤销条：6 秒；指针停在上面或焦点在里面时不走 ----
+    showBar(bar) {
+      this.barHeld = { pointer: false, focus: false }
+      this.undoBar = bar
+      this.armUndo()
+    },
+    /** 只动自己那一条：期间换成了别的（换项目、完成了下一件）就不碰 */
+    async replaceBar(bar, next) {
+      if (!this.undoBar || this.undoBar.seq !== bar.seq) return
+      const held = this.barHasFocus()
+      if (next) this.showBar(next)
+      else this.undoBar = null
+      if (!held) return
+      await this.$nextTick()
+      this.focusHero()
+    },
+    barHasFocus() {
+      const bar = this.$el && this.$el.querySelector('.next-undo')
+      return !!bar && bar.contains(document.activeElement)
+    },
     armUndo() {
       clearTimeout(this.undoTimer)
-      this.undoTimer = setTimeout(() => { this.undoBar = null }, UNDO_MS)
+      const bar = this.undoBar
+      if (!bar || this.undoing || this.barHeld.pointer || this.barHeld.focus) return
+      this.undoTimer = setTimeout(() => this.replaceBar(bar, null), UNDO_MS)
     },
-    // 指针停在撤销条上时不让它从手底下消失
-    holdUndo() {
+    holdUndo(by) {
+      this.barHeld[by] = true
       clearTimeout(this.undoTimer)
     },
-    releaseUndo() {
-      if (this.undoBar && !this.undoing) this.armUndo()
+    releaseUndo(by) {
+      this.barHeld[by] = false
+      this.armUndo()
     },
-    /** 被点的按钮随那一件消失时，焦点落到「撤销」，不掉回页面开头 */
-    async keepFocus() {
+    /**
+     * 键盘完成之后：被按的那一行（或按钮）没了，焦点落到「撤销」，不掉回页面开头。
+     * 行在离场动画期间还留在 DOM 里，所以看它还在不在列表数据里，不看 isConnected。
+     */
+    async followFocus() {
       const before = document.activeElement
+      const row = before && before.closest && before.closest('[data-row-key]')
       await this.$nextTick()
-      if (before && before !== document.body && !before.isConnected && this.$refs.undoButton) this.$refs.undoButton.focus()
+      const gone = row ? !this.taskList.rows.some((r) => r.key === row.dataset.rowKey) : !before || !before.isConnected
+      if (gone && this.$refs.undoButton) this.$refs.undoButton.focus()
+    },
+    /** 撤销条没了，焦点交给主角的主按钮；没有就主角标题，再没有就列表第一行 */
+    focusHero() {
+      for (const s of ['.next-hero-actions button', '.next-hero-title.is-link', '.next-task-row button', '.next-row button']) {
+        const el = this.$el.querySelector(s)
+        if (el) return el.focus()
+      }
     },
 
     // ---- 主角块里的其余动作 ----
@@ -605,10 +701,10 @@ export default {
     // ---- 拖文件进来：与资源管理器同一条导入链路（utils/fileTreeExternalDrop.js） ----
     onDragOver(e) {
       const dt = nativeDataTransfer(e)
-      if (!this.acceptsDrop || !isExternalFileDrag(dt)) return
+      if (!this.dropShown || !isExternalFileDrag(dt)) return
       if (e.preventDefault) e.preventDefault()
-      try { dt.dropEffect = 'copy' } catch (_) { /* 只读的 DataTransfer */ }
-      this.dropActive = true
+      try { dt.dropEffect = this.importing ? 'none' : 'copy' } catch (_) { /* 只读的 DataTransfer */ }
+      this.dropActive = !this.importing
     },
     onDragLeave(e) {
       // dragleave 在每个子元素边界都会来；relatedTarget 还在本页里就不算离开
@@ -620,9 +716,10 @@ export default {
     onDrop(e) {
       const dt = nativeDataTransfer(e)
       this.dropActive = false
-      if (!this.acceptsDrop || !isExternalFileDrag(dt)) return
+      if (!this.dropShown || !isExternalFileDrag(dt)) return
       if (e.preventDefault) e.preventDefault()
       if (!claimExternalDrop(nativeEvent(e))) return
+      if (this.importing) return // 上一批还在导入：这次不收，也不让它落到别处
       // files / items 只在派发期间可读：这里同步取，宿主再去导入
       const dropped = captureDroppedFiles(dt, host.fs)
       if (!dropped.length) {

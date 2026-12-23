@@ -133,6 +133,7 @@ export default {
     completed: '“{title}” ditandai selesai',
     undo: 'Urungkan',
     undoBlocked: 'Langkah berikutnya sudah diperbarui, jadi tidak diurungkan',
+    completeBlocked: 'Langkah berikutnya sudah diperbarui, jadi tidak ditandai selesai',
     tasksTitle: 'Tugas Lainnya',
     tasksTitlePlain: 'Tugas',
     addTask: 'Tambah tugas',

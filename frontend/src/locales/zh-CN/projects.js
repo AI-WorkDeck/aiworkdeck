@@ -149,6 +149,7 @@ export default {
     completed: '已完成“{title}”',
     undo: '撤销',
     undoBlocked: '下一步已被更新，未撤销',
+    completeBlocked: '下一步已被更新，没有标为完成',
     tasksTitle: '其他任务',
     tasksTitlePlain: '任务',
     addTask: '添加任务',

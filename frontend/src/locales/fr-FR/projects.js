@@ -133,6 +133,7 @@ export default {
     "completed": "« {title} » terminé",
     "undo": "Annuler",
     "undoBlocked": "La prochaine étape a changé, rien n'a été annulé",
+    "completeBlocked": "La prochaine étape a changé, elle n'a pas été marquée comme terminée",
     "tasksTitle": "Autres tâches",
     "tasksTitlePlain": "Tâches",
     "addTask": "Ajouter une tâche",

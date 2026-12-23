@@ -133,6 +133,7 @@ export default {
     "completed": "“{title}” ditandakan selesai",
     "undo": "Buat asal",
     "undoBlocked": "Langkah seterusnya telah berubah, jadi tidak dibuat asal",
+    "completeBlocked": "Langkah seterusnya telah berubah, jadi tidak ditandakan selesai",
     "tasksTitle": "Tugas lain",
     "tasksTitlePlain": "Tugas",
     "addTask": "Tambah tugas",
