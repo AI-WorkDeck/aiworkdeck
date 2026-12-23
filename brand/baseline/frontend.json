@@ -1,7 +1,0 @@
-{
- "_note": "Values of the default brand still written into source, per file. Only check-source.mjs --lower changes this file; delete it when it is empty.",
- "files": {
-  "frontend/src/locales/zh-TW/onboarding.js": 4,
-  "frontend/src/static/icon.png": 1
- }
-}
