@@ -43,3 +43,13 @@ test('an existing folder is left alone, ports are stable', (t) => {
   assert.deepEqual(portsFor('qinghe'), portsFor('qinghe'))
   assert.equal(newBrand(values).sites.cn.hosts.caseLibrary, 'https://case.qinghe-law.example')
 })
+
+test('nothing of the model brand is left in the texts, and the legal texts are open items', (t) => {
+  const { dir } = make(t)
+  const model = JSON.parse(fs.readFileSync(new URL('../../fixtures/onesite/copy.json', import.meta.url), 'utf8')).copy
+  const { copy } = JSON.parse(fs.readFileSync(path.join(dir, 'copy.json'), 'utf8'))
+  for (const key of Object.keys(model).filter((k) => k !== 'sources')) assert.notDeepEqual(copy[key], model[key], key)
+  const { todos } = validateBrand(dir, { draft: true })
+  for (const doc of ['terms', 'privacy']) assert.ok(todos.some((x) => x.startsWith(`legal/cn/zh-CN/${doc}.md: TODO`)), doc)
+  assert.ok(newBrand(values).company.registrationLabel.zh)
+})

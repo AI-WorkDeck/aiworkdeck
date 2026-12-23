@@ -92,6 +92,7 @@ node brand/tools/validate.mjs --draft ~/brand-qinghe
 | `edition` | 产品名旁边的几个字，如「专业版」 |
 | `tagline` | 登录页的大字口号。`accent` 是最后要变色的几个字，必须和口号的结尾完全一样，标点也算 |
 | `lead` | 口号下面的一两句说明 |
+| `valueStatement` | 登录页底部的一句话 |
 
 ### 必须自己做的文件
 
@@ -103,7 +104,7 @@ node brand/tools/validate.mjs --draft ~/brand-qinghe
 | `logo/app-icon-mobile.png` | 手机图标，1024×1024，**不能有透明** |
 | `logo/android-foreground.png` | 安卓图标前景，432×432，图形放在中间三分之二以内 |
 | `logo/app-icon-office.png` | Office 里的小图标，正方形，缩到 16 像素仍能看清 |
-| `legal/cn/zh-CN/terms.md`、`privacy.md` | 你自己的服务条款和隐私政策 |
+| `legal/cn/zh-CN/terms.md`、`privacy.md` | 你自己的服务条款和隐私政策。文件里有格式示范；换成正文后，删掉第一行 `TODO` |
 
 建文件夹时放进去的图片只是占位图。没换掉，检查会一直提示。
 
@@ -113,6 +114,7 @@ node brand/tools/validate.mjs --draft ~/brand-qinghe
 
 | 值 | 填的是什么 | 什么时候改 |
 |---|---|---|
+| `company.registrationLabel` | 「统一社会信用代码」这几个字 | 公司不在中国内地 |
 | `sites.cn.web`、`sites.cn.hosts` | `www`、`addin`、`case` 三个子域名 | 子域名想换别的名字。必须和服务器上的一致 |
 | `contact.supportEmail`、`contactEmail` | `support@你的域名` | 客服邮箱不是这个 |
 | `ids.dataDirName`、`ids.ports`、`ids.desktop`、`ids.office.addinId` | 由代号算出，保证能和上游的软件装在同一台电脑上 | **发布过一次之后不要再改** |
@@ -204,6 +206,17 @@ git push -u origin my-brand
 
 在 fork 的设置里把 `my-brand` 设为默认分支。GitHub 只给默认分支上的流程显示「Run workflow」按钮。
 
+**关掉用不到的流程**。打开 Actions 后，上游自己用的流程也会在你的 fork 里启用，其中有定时运行的，也有用来发布的。
+用 [gh 命令行工具](https://cli.github.com)登录后，只留下桌面端这两个：
+
+```bash
+R=你的组织/aiworkdeck
+gh workflow list -R $R --limit 100 --json id,path -q '.[] | select(.path | test("/(my-desktop|brand-desktop).yml$") | not) | .id' |
+  while read id; do gh workflow disable $id -R $R; done
+```
+
+以后每次合并上游的新版本，再运行一次：新增的流程默认是启用的。
+
 然后在 Actions 页面运行它。macOS 和 Windows 的安装包在这次运行的「Artifacts」里下载，不会自动发布到任何地方。
 
 下面的密钥都是可选的，在 fork 的「Settings → Secrets and variables → Actions」里添加。运行结束后的摘要会写明哪些没有签名。
@@ -243,6 +256,7 @@ AWD_BRAND_DIR=~/brand-qinghe desktop/scripts/build-app.sh 0.98.0-qinghe.1
 
 1. 在品牌仓库里打开 Actions。
 2. `aiworkdeck-mobile` 的 fork 要设为公开；或者和品牌仓库在同一个组织里，并在 fork 的 Actions 设置里允许组织内其他仓库使用。
+   这个 fork 自己不用打开 Actions，构建都在品牌仓库里运行。
 3. 在品牌仓库里新建 `.github/workflows/phone-apps.yml`：
 
 ```yaml

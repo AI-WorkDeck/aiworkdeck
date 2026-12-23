@@ -37,6 +37,7 @@ export function newBrand({ id, domain, nameZh, nameEn, companyZh, companyEn, ema
       shortName: { zh: companyZh, en: companyEn },
       copyrightHolder: companyEn,
       registrationNo: 'TODO 统一社会信用代码：营业执照上的 18 位代码',
+      registrationLabel: { zh: '统一社会信用代码', en: 'Unified Social Credit Code' },
       registeredAddress: { zh: 'TODO 注册地址：营业执照上的住所', en: 'TODO 注册地址的英文写法' },
     },
     contact: { supportEmail: email },
@@ -115,7 +116,14 @@ export function writeBrand(dir, values) {
   copy.copy.edition = { zh: 'TODO 版本说明：产品名旁边的几个字，如「专业版」', en: 'TODO 版本说明的英文' }
   copy.copy.tagline = { zh: 'TODO 口号：登录页的大字，一句话', en: 'TODO 口号的英文', accent: { zh: 'TODO 口号最后要变色的几个字，必须和口号的结尾一样', en: 'TODO 英文口号最后要变色的词' } }
   copy.copy.lead = { zh: 'TODO 口号下面的一两句说明', en: 'TODO 说明的英文' }
+  copy.copy.sourcesCaption = { zh: '各类工作材料，集中在一处', en: 'All kinds of work, in one place' }
+  copy.copy.valueStatement = { zh: 'TODO 登录页底部的一句话：产品能帮用户做什么', en: 'TODO 这句话的英文' }
   json('copy.json', copy)
+  const legal = path.join(dir, 'legal', 'cn', 'zh-CN')
+  fs.mkdirSync(legal, { recursive: true })
+  for (const [name, title] of [['terms', '服务条款'], ['privacy', '隐私政策']]) {
+    fs.writeFileSync(path.join(legal, `${name}.md`), `TODO ${title}：换成你自己的正文，由律师定稿。写好后删掉这一行。\n\n# [[brand]] ${title}\n\n[[company]]，联系邮箱 [[support.email]]。\n\n## 第一节的标题\n\n正文。段落之间空一行。\n\n- 列表的一项\n`)
+  }
   fs.mkdirSync(path.join(dir, 'keys'))
   fs.mkdirSync(privateDir, { mode: 0o700 })
   for (const name of ['update', 'registry']) {
