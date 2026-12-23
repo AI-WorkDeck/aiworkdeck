@@ -5388,6 +5388,7 @@ $color-accent: var(--awd-mint); // Mint Green
   /* 放不下时（如阿拉伯语 + 临时项目 + 760px 最小窗宽）左段内容会溢出到中段；开关叠在上面，始终点得到。 */
   position: relative;
   z-index: 1;
+  inset: auto; /* 撤掉基础规则里绝对居中用的 top/left: 50% */
   transform: none;
   flex: 0 0 auto;
   margin: 0 12px;
