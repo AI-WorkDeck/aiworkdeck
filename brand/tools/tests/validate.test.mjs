@@ -109,7 +109,14 @@ test('the default brand must have the texts of every shop; another brand gets a 
     fs.rmSync(path.join(copy, 'store/appstore'), { recursive: true })
     assert.match(check(), /store\/appstore\/: has no store texts/)
   } finally { fs.rmSync(copy, { recursive: true }) }
-  assert.match(validateBrand(ACME).notes.join('\n'), /store\/harmony\/: has no store texts/)
+  const other = path.join(copy + '-acme')
+  try {
+    fs.cpSync(ACME, other, { recursive: true })
+    fs.rmSync(path.join(other, 'store/harmony'), { recursive: true })
+    const { errors, notes } = validateBrand(other)
+    assert.deepEqual(errors, [])
+    assert.match(notes.join('\n'), /store\/harmony\/: has no store texts/)
+  } finally { fs.rmSync(other, { recursive: true, force: true }) }
 })
 
 test('contrast is recomputed, for the website colours too', () => {

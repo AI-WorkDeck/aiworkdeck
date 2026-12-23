@@ -5,7 +5,8 @@
 //
 //   node brand/tools/check-output.mjs [--brand <folder>] <file or folder>...
 //   --brand       the brand that was built; default AWD_BRAND_DIR
-//   --extra-art   folder with icons generated from the default brand's art; they are forbidden too (may be repeated)
+//   --extra-art   folder with further icons made from the default brand's art, forbidden too (may be repeated);
+//                 the finished icons of our own releases are known already (brand/allow/default-art.json)
 //   --list        print every place, not only the first 200
 //
 // Text is searched as UTF-8 and UTF-16, in file names, in files, and in zip, jar, apk, ipa, docx, asar, tar, gzip,
@@ -17,9 +18,11 @@ import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'
-import { DEFAULT_BRAND_DIR, KIT_DIR, brandDir, loadBrand } from './lib/brand.mjs'
+import { DEFAULT_BRAND_DIR, KIT_DIR, brandDir, listTokens, loadBrand } from './lib/brand.mjs'
 import { createScanner, readAllowList } from './lib/scan.mjs'
 
+/** Nothing runs in these files, so a token in them is shown as it is. Scripts replace theirs when they load a language. */
+const FINISHED_PAGE = /\.(html?|plist)$/i
 const ALLOW_FILE = path.join(KIT_DIR, 'allow/output-allow.json')
 
 /** Everything below the targets: files to search, and names and link targets as texts. */
@@ -53,8 +56,10 @@ function scan({ files, names }, { brand, extraArt = [], allowFile = ALLOW_FILE }
   }
   for (const { file, text, encoding } of names) take(scanner.scanText(text).map((h) => ({ ...h, file, encoding })))
   for (const { abs, rel } of files) {
-    const { found, sealed } = scanner.scanFile(rel, fs.readFileSync(abs))
+    const buf = fs.readFileSync(abs)
+    const { found, sealed } = scanner.scanFile(rel, buf)
     take(found)
+    if (FINISHED_PAGE.test(rel) && !/(^|\/)templates\/email\//.test(rel)) take(listTokens(buf.toString('utf8')).map((t) => ({ file: rel, key: 'unreplaced token', value: t, text: `[[${t}]]`, word: `[[${t}]]`, encoding: 'utf8' })))
     out.sealed.push(...sealed.filter((s) => !allow.allowsSealed(s.file)))
   }
   return out
@@ -123,7 +128,7 @@ async function main() {
 
   const places = new Map()
   for (const h of found) {
-    const line = `${h.file}: ${h.text}   (${h.key} in the default brand${h.encoding === 'utf8' ? '' : `, ${h.encoding}`})`
+    const line = `${h.file}: ${h.text}   (${h.key}${h.key === 'unreplaced token' ? '' : ' in the default brand'}${h.encoding === 'utf8' ? '' : `, ${h.encoding}`})`
     places.set(line, (places.get(line) || 0) + 1)
   }
   const lines = [...places].map(([l, n]) => `FAIL  ${l}${n > 1 ? ` x${n}` : ''}`)

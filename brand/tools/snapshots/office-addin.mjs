@@ -17,11 +17,19 @@ export const mutations = [
 ]
 
 export default async function collect(ctx) {
-  const { root, resolve } = ctx
+  const { root } = ctx
   const strings = {}
+  // The texts as the task pane shows them: through its own dictionary and t(). No token is replaced here.
+  const { registerLocaleDictionary, setLang, t } = await importFile(path.join(root, 'office-addin/taskpane/lib/i18n.js'))
   const dir = path.join(root, 'office-addin/taskpane/locales')
-  for (const file of list(dir, /^[a-z]{2}-[A-Z]{2}\.js$/)) strings[file.slice(0, -3)] = resolve(flatten((await importFile(path.join(dir, file))).default), file.slice(0, -3))
-  const code = literalStrings(ctx, ['office-addin/wps', 'office-addin/taskpane/lib', 'office-addin/taskpane/components'], /^(?!.*\.test\.).*\.(js|vue)$/)
+  for (const file of list(dir, /^[a-z]{2}-[A-Z]{2}\.js$/)) {
+    const locale = file.slice(0, -3)
+    const dictionary = (await importFile(path.join(dir, file))).default
+    registerLocaleDictionary(locale, dictionary)
+    setLang(locale)
+    strings[locale] = flatten(Object.fromEntries(Object.keys(dictionary).map((k) => [k, t(k)])))
+  }
+  const code = literalStrings(ctx.when(fs.existsSync(path.join(root, 'office-addin/taskpane/lib/brand.js'))), ['office-addin/wps', 'office-addin/taskpane/lib', 'office-addin/taskpane/components'], /^(?!.*\.test\.).*\.(js|vue)$/)
 
   const out = { 'strings.json': strings, 'strings-code.json': code }
   // The builders run in a copy, so that the tree stays clean and no finished add-in build is needed.

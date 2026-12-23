@@ -13,10 +13,12 @@ const REPO = path.resolve(KIT_DIR, '..')
 const compare = (root) => spawnSync(process.execPath, [path.join(KIT_DIR, 'tools/snapshot.mjs'), '--compare', '--scope', 'plugins', '--root', root], { encoding: 'utf8' })
 
 /** A copy of the plugin folder in which change() has edited files. */
-function changedPlugins(change) {
+function changedPlugins(change, { hostReplacesTokens = true } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'brand-snap-'))
   try {
     fs.cpSync(path.join(REPO, 'official-plugins'), path.join(root, 'official-plugins'), { recursive: true, filter: (p) => !/[\\/](node_modules|target|backend)$/.test(p) })
+    fs.mkdirSync(path.join(root, 'backend/src/main/java'), { recursive: true })
+    fs.writeFileSync(path.join(root, 'backend/src/main/java/PluginTexts.java'), hostReplacesTokens ? '// l10n BrandConfig' : '')
     change((rel, from, to) => {
       const file = path.join(root, 'official-plugins', rel)
       const text = fs.readFileSync(file, 'utf8')
@@ -36,6 +38,13 @@ test('names replaced by tokens give the same snapshot, in a language with gramma
   assert.equal(run.status, 0, run.stderr)
 })
 
+test('a token in a plugin text is a difference as long as the plugin host does not replace it', () => {
+  const file = 'aifirm-partner/l10n/en-US.json'
+  const run = changedPlugins((edit) => { if (fs.readFileSync(path.join(REPO, 'official-plugins', file), 'utf8').includes('AI WorkDeck')) edit(file, 'AI WorkDeck', '[[brand]]') }, { hostReplacesTokens: false })
+  assert.equal(run.status, 1)
+  assert.match(run.stderr, /after: .*\[\[brand\]\]/)
+})
+
 test('a changed name fails and is shown; a wrong grammar form too', () => {
   const file = 'aifirm-partner/l10n/en-US.json'
   const name = fs.readFileSync(path.join(REPO, 'official-plugins', file), 'utf8').includes('AI WorkDeck') ? 'AI WorkDeck' : '[[brand]]'
@@ -48,6 +57,8 @@ test('tokens in program code resolve in every language, with the right company n
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'brand-snap-'))
   try {
     fs.mkdirSync(path.join(root, 'backend/src/main/java'), { recursive: true })
+    fs.mkdirSync(path.join(root, 'backend/src/main/java/com/checkba/service'), { recursive: true })
+    fs.writeFileSync(path.join(root, 'backend/src/main/java/com/checkba/service/LangText.java'), 'class LangText { BrandConfig b; }')
     const texts = async (source) => { fs.writeFileSync(path.join(root, 'backend/src/main/java/A.java'), source); return Object.values((await collect(root, ['backend'])).backend['strings-code.json'])[0] }
     const before = await texts(`of("北京公富信息技术有限公司的 AI WorkDeck", "BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED", "AI WorkDeck'te", 'AI WorkDeck\\'i', "AI WorkDeck은")`)
     const after = await texts(`of("[[company]]的 [[brand]]", "[[company]]", "[[brand:loc]]", '[[brand:acc]]', "[[brand:topic]]")`)

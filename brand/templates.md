@@ -9,7 +9,7 @@ the variables listed for it.
 
 ## Emails: `templates/email/<name>.<lang>.html`
 
-`<lang>` is a language code from `locales.json` (`zh-CN`, `en-US`, ...). The `<title>` of the page is the subject.
+`<lang>` is a language code from `locales.json` (`zh-CN`, `en-US`, ...). The `<title>` of the page is the subject; `validate` refuses a file without one.
 The plain-text part is made from the same file. Colours must be inline: mail programs drop style sheets.
 
 | Name | Sent when | Variables | Sent by today |

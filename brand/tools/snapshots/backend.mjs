@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Texts only. The properties and constants are recorded by backend/src/test/java/com/checkba/config/BrandSnapshotTest.java
+// Texts only. The properties and constants are recorded by backend/src/test/java/com/checkba/brand/BrandSnapshotTest.java
 // into golden/backend/properties.json, because they need Spring.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -12,7 +12,10 @@ export const mutations = [
   { name: 'text in Java', edits: [['backend/src/main/java/com/checkba/controller/DdClientConnectionController.java', /("[^"\n]*)(AI WorkDeck|\[\[brand\]\])/, '$1Changed']] },
 ]
 
-export default async function collect(ctx) {
+export default async function collect(all) {
+  // Tokens count as replaced only when LangText, through which every text goes, replaces them.
+  const langText = path.join(all.root, 'backend/src/main/java/com/checkba/service/LangText.java')
+  const ctx = all.when(fs.existsSync(langText) && fs.readFileSync(langText, 'utf8').includes('BrandConfig'))
   const strings = {}
   for (const dir of ['i18n', 'prompts', 'static', 'plugin-dev'].map((d) => `backend/src/main/resources/${d}`).concat('backend/skills')) {
     for (const file of walk(path.join(ctx.root, dir), /\.(json|md|html|js|css|ya?ml|ts)$/)) {

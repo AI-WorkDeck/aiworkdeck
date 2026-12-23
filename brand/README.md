@@ -26,8 +26,8 @@ Number your builds `X.Y.Z-<brand id>.<n>`, for example `0.98.0-acme.2`, where X.
 installed apps as a patch (backend and web UI only), so a change to the desktop shell, the installer or the bundled
 services needs a release with a higher X.Y.
 
-Do not edit any other tracked file. After a full build, `git status --porcelain` must print nothing; then an update is a
-plain fast-forward.
+Do not edit any tracked file. After a full build, `git status --porcelain` must print nothing. See "Keep up with our
+releases".
 
 **Never put a secret in the folder:** no private keys, certificates, keystores, provisioning profiles, API keys or
 passwords. They stay in your CI secrets and on your servers. The validator refuses the usual file types.
@@ -35,9 +35,39 @@ passwords. They stay in your CI secrets and on your servers. The validator refus
 For the default brand, `validate.mjs` also compares `trust.registryKeys` with the keys in the backend's
 `application.yml`, for as long as that file holds them. A key added or removed in one place only fails the check.
 
+### Keep up with our releases
+
+Your fork has two branches. `master` is always the same as ours, so it can only fast-forward. `my-brand` is `master` plus
+the workflow file of your own (next section) and nothing else; we never have a file of that name, so merging cannot
+conflict.
+
+Once:
+
+```bash
+git clone https://github.com/my-org/aiworkdeck.git && cd aiworkdeck
+git remote add upstream https://github.com/AI-WorkDeck/aiworkdeck.git
+git switch -c my-brand
+# add .github/workflows/my-desktop.yml, then:
+git add .github/workflows/my-desktop.yml && git commit -m "Build workflow of my brand"
+git push -u origin my-brand
+```
+
+In the settings of the fork make `my-brand` the default branch. GitHub shows the button "Run workflow" only for files on
+the default branch.
+
+For each of our releases:
+
+```bash
+git fetch upstream --tags
+git switch master && git merge --ff-only upstream/master && git push origin master
+git switch my-brand && git merge v0.98.0 && git push origin my-brand      # the release you want to build
+```
+
+If `--ff-only` refuses, someone committed to `master` of the fork: move that commit to `my-brand`.
+
 ### Build the desktop app on GitHub
 
-Fork this repository, enable Actions in the fork, and add one file, `.github/workflows/my-desktop.yml`:
+Enable Actions in the fork. On the branch `my-brand` this is `.github/workflows/my-desktop.yml`:
 
 ```yaml
 name: My desktop app
@@ -81,7 +111,8 @@ On your own computer: `AWD_BRAND_DIR=/path/to/my-brand desktop/scripts/build-app
 | `templates/` | emails and blank documents, see `templates.md` |
 | `store/<channel>/<locale>/` | store texts, one plain file per field |
 
-A key under `sites.<id>.hosts` that is absent means the service is not offered on that site and no request is made.
+A key under `sites.<id>.hosts` that is absent means the service is not offered on that site and no request is made;
+nothing is derived from another address. Without `registry` there is no marketplace.
 `firmPortals` lists the firm portals that may receive the phone's session, as host plus path
 (`portal.example.com/all`, no `https://`, no wildcard); when it is absent the phone sends its session to no portal.
 
@@ -89,7 +120,7 @@ A key under `sites.<id>.hosts` that is absent means the service is not offered o
 
 | Key | Size | Used for |
 |---|---|---|
-| `logo.mark` | square SVG, or PNG of 1024 px, transparent | favicon, in-app mark, tray |
+| `logo.mark` | square SVG, or square PNG of at least 1024 px, transparent; `validate` refuses other shapes. (Our own mark, 778x688, is older than the rule and the one exception.) | favicon, in-app mark, tray |
 | `logo.markMono` | the same in one colour | tray, Android themed icon |
 | `logo.lockup` | mark and name side by side, transparent | sign-in, website header, emails |
 | `appIcon.desktop`, `appIcon.mobile` | 1024x1024 PNG (mobile: no transparency) | installers, iOS, stores |
@@ -106,7 +137,7 @@ Source texts name the brand with tokens, replaced once when a language is loaded
 | Token | Value |
 |---|---|
 | `[[brand]]`, `[[brand.short]]` | product name in the language |
-| `[[brand.tagline]]` | tagline of `copy.json`, Chinese in zh-CN and zh-TW, English otherwise |
+| `[[brand.tagline]]` | tagline of `copy.json`: `zh` in zh-CN, `zh-Hant` in zh-TW (or `zh` when there is none), `en` otherwise |
 | `[[brand:<form>]]` | name in a changed form, for languages that need one (`forms.json`): Turkish and Korean endings, and `comp` for German compounds (`[[brand:comp]]-Konto` gives `AI-WorkDeck-Konto`) |
 | `[[company]]`, `[[company.short]]` | company name, Chinese in zh-CN and zh-TW, English otherwise |
 | `[[support.email]]`, `[[web.host]]`, `[[web.origin]]` | from the active site |
@@ -142,12 +173,15 @@ node brand/tools/snapshot.mjs --record               # write the golden files ag
 - `--compare` looks only at texts that name the brand, so other wording changes on master do not disturb it. When you
   replace names in many files, also run `--against` your base: it finds an accident in any other text.
 - A new text is reported and does not fail. A changed or missing text fails, and so does any change to a value.
+- Texts are read through the program's own functions (`buildMessages()` of the frontend, `t()` of the add-in,
+  `getDictionary()` of the website). A token that the program does not replace yet is therefore a difference.
+- `--against` reads each revision with the brand folder of that revision.
 - When a value moves (from a constant to `brand.json`), change the collector in `tools/snapshots/<scope>.mjs` so that it
   reads the new place, and its `mutations` list so that the self-test changes the new place. The golden file must stay
   as it is.
 - `strings-code.json` lists names written into program code. An entry goes away when that code reads the brand; record
   again and say so.
-- Two files have their own recorder: `backend/properties.json` (`BrandSnapshotTest` in the backend tests) and
+- Two files have their own recorder: `backend/properties.json` (`BrandSnapshotTest` in the backend tests; the comparison stops when the file is missing) and
   `desktop/packaged.json` (`--packaged <path to the built .app>`, macOS only).
 - In the website and mobile repos: `node .brand-kit/brand/tools/snapshot.mjs --compare`, from the repo root. `--golden <folder>` uses another set
   of files.
@@ -182,8 +216,12 @@ node brand/tools/check-output.mjs --brand /path/to/your-brand release/mac-arm64 
 - It searches UTF-8 and UTF-16 text, file names, and archives inside archives (zip, jar, apk, ipa, docx, asar, tar, gzip,
   brotli, PDF). A container it cannot open (7z, dmg, NSIS installer, xz) fails: unpack it and check the unpacked folder.
 - It finds a logo as a file, embedded in an icon file and as base64. Give folders with icons generated from the default
-  art with `--extra-art`. It cannot find a logo that was redrawn or saved again, or text drawn in a picture; look at
-  screenshots for those.
+  art with `--extra-art`; the finished icons of our own releases are known already (`allow/default-art.json`, kept with
+  `tools/default-art.mjs`).
+- In finished pages (`.html`, `.plist`) a token that was not replaced fails too.
+- **What it cannot find:** a logo that was redrawn or saved again; text drawn in a picture; a name, host or key that a
+  script puts together from pieces when it runs (`"AI Work" + "Deck"`); a port as a bare number; a Chinese name of two
+  characters in UTF-16 with other Chinese text right next to it. Look at screenshots of the finished product as well.
 
 `allow/*.json` lists what both accept, each entry with its reason.
 
