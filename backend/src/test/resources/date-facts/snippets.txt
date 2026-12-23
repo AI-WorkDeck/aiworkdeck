@@ -3,7 +3,7 @@
 1	[文件 传票.docx]\n北京市第一中级人民法院传票\n应到时间：2026年12月25日上午9时30分
     - 2026-12-25 星期五（后天，本周）。
 2	开庭时间：12月25日（星期四）上午9时30分
-    - 12月25日（这个日期没写年份）：如果是今年，就是 2026-12-25 星期五，后天。年份请向律师确认，不要自行判断是哪一年。文件写的是星期四，而 2026-12-25 是星期五，请向律师核对日期和年份。
+    - 12月25日：没有写年份。最近的一个 12月25日 是 2026-12-25（星期五，后天），先按这一天准备。文件印的是星期四，可能是星期印错，也可能不是今年的通知，请马上让律师向法院核实。案号里的年份是立案年份，不是开庭年份。
 3	请于收到本通知之日起15日内提交答辩状，举证期限至1月8日届满。
     (nothing)
 4	贵司11月30日来函收悉，现答复如下
@@ -41,12 +41,12 @@
     (nothing)
 20	[File letter.pdf]\nSmith & Co LLP\n12 High Street, London\nDecember 8, 2025\nDear Mr Lee,\nThe hearing is on December 24 (Wednesday) at 9:30.\nYours sincerely,\nJane Smith\nPartner
     - 2025-12-08 Monday (past, 380 days ago, last year).
-    - December 24 (this date has no year written): if it is this year, it is 2026-12-24 Thursday, tomorrow. Ask the lawyer to confirm the year; do not decide it yourself. The file says Wednesday, while 2026-12-24 is a Thursday; ask the lawyer to check the date and the year.
+    - December 24: no year is written. The nearest December 24 is 2026-12-24 (Thursday, tomorrow); prepare for that day first. The file prints Wednesday, which may be a misprinted weekday or a notice from another year; have the lawyer check with the court right away. The year in a case number is the year the case was filed, not the year of the hearing.
 21	[文件 通知.pdf]\n开庭通知\n开庭时间：12月24日（星期三）上午9时\n某某法院\n2025年12月8日\n联系人：王法官\n电话：010-88888888\n地址：某某路1号
-    - 12月24日（这个日期没写年份）：如果是今年，就是 2026-12-24 星期四，明天。年份请向律师确认，不要自行判断是哪一年。文件写的是星期三，而 2026-12-24 是星期四，请向律师核对日期和年份。
+    - 12月24日：没有写年份。最近的一个 12月24日 是 2026-12-24（星期四，明天），先按这一天准备。文件印的是星期三，可能是星期印错，也可能不是今年的通知，请马上让律师向法院核实。案号里的年份是立案年份，不是开庭年份。
     - 2025-12-08 星期一（已过去，380 天前，去年）。
 22	[文件 通知.pdf]\n开庭通知\n开庭时间：12月24日（星期三）上午9时\n某某法院\n2025年12月8日
-    - 12月24日（这个日期没写年份）：如果是今年，就是 2026-12-24 星期四，明天。年份请向律师确认，不要自行判断是哪一年。文件写的是星期三，而 2026-12-24 是星期四，请向律师核对日期和年份。
+    - 12月24日：没有写年份。最近的一个 12月24日 是 2026-12-24（星期四，明天），先按这一天准备。文件印的是星期三，可能是星期印错，也可能不是今年的通知，请马上让律师向法院核实。案号里的年份是立案年份，不是开庭年份。
     - 2025-12-08 星期一（已过去，380 天前，去年）。
 23	the 25th day of December, 2026
     (nothing)
@@ -113,7 +113,7 @@
     (nothing)
 54	开庭时间12月25日（星期五）；请于12月25日（星期四）到庭
     - 12月25日（这个日期没写年份）：如果是今年，就是 2026-12-25 星期五，后天。年份请向律师确认，不要自行判断是哪一年。
-    - 12月25日（这个日期没写年份）：如果是今年，就是 2026-12-25 星期五，后天。年份请向律师确认，不要自行判断是哪一年。文件写的是星期四，而 2026-12-25 是星期五，请向律师核对日期和年份。
+    - 12月25日：没有写年份。最近的一个 12月25日 是 2026-12-25（星期五，后天），先按这一天准备。文件印的是星期四，可能是星期印错，也可能不是今年的通知，请马上让律师向法院核实。案号里的年份是立案年份，不是开庭年份。
 55	12月31日前答复
     (nothing)
 56	自1月1日起施行
@@ -123,7 +123,7 @@
 58	2026年2月29日
     (nothing)
 59	Dec 25 (Thu)
-    - Dec 25 (this date has no year written): if it is this year, it is 2026-12-25 Friday, the day after tomorrow. Ask the lawyer to confirm the year; do not decide it yourself. The file says Thursday, while 2026-12-25 is a Friday; ask the lawyer to check the date and the year.
+    - Dec 25: no year is written. The nearest Dec 25 is 2026-12-25 (Friday, the day after tomorrow); prepare for that day first. The file prints Thursday, which may be a misprinted weekday or a notice from another year; have the lawyer check with the court right away. The year in a case number is the year the case was filed, not the year of the hearing.
 60	Thu, Dec 25
     (nothing)
 61	December 25 Thursday
@@ -135,7 +135,7 @@
 64	12月25日(四)
     (nothing)
 65	１２月２５日（星期四）
-    - 12月25日（这个日期没写年份）：如果是今年，就是 2026-12-25 星期五，后天。年份请向律师确认，不要自行判断是哪一年。文件写的是星期四，而 2026-12-25 是星期五，请向律师核对日期和年份。
+    - 12月25日：没有写年份。最近的一个 12月25日 是 2026-12-25（星期五，后天），先按这一天准备。文件印的是星期四，可能是星期印错，也可能不是今年的通知，请马上让律师向法院核实。案号里的年份是立案年份，不是开庭年份。
 66	12月25日　星期四　上午
     (nothing)
 67	Hearing at 9:30 December 25, 2026
@@ -216,7 +216,7 @@
 104	每年6月20日和12月20日付息
     (nothing)
 105	本院于12月30日（星期二）作出裁定
-    - 12月30日（这个日期没写年份）：如果是今年，就是 2026-12-30 星期三，下周。年份请向律师确认，不要自行判断是哪一年。文件写的是星期二，而 2026-12-30 是星期三，请向律师核对日期和年份。
+    - 12月30日：没有写年份。最近的一个 12月30日 是 2026-12-30（星期三，下周），先按这一天准备。文件印的是星期二，可能是星期印错，也可能不是今年的通知，请马上让律师向法院核实。案号里的年份是立案年份，不是开庭年份。
 106	Sec. 12 May 5 be amended
     (nothing)
 107	15 U.S.C. § 12, Mar. 3, 1933
@@ -235,7 +235,7 @@
 113	12 月 25 日 星 期 四
     (nothing)
 114	开庭时间：12月25日（星期四）
-    - 12月25日（这个日期没写年份）：如果是今年，就是 2026-12-25 星期五，后天。年份请向律师确认，不要自行判断是哪一年。文件写的是星期四，而 2026-12-25 是星期五，请向律师核对日期和年份。
+    - 12月25日：没有写年份。最近的一个 12月25日 是 2026-12-25（星期五，后天），先按这一天准备。文件印的是星期四，可能是星期印错，也可能不是今年的通知，请马上让律师向法院核实。案号里的年份是立案年份，不是开庭年份。
 115	[文件 裁决书.docx]\n仲裁裁决书\n申请人于2025年1月6日入职。\n2月10日，双方签订合同。\n5月9日（星期五），被申请人停发工资。\n仲裁员 王某\n2026年12月15日
     - 2025-01-06 星期一（已过去，716 天前，去年）。
     - 2026-12-15 星期二（已过去，8 天前）。
@@ -451,7 +451,7 @@ b52@2028-02-28	2月29日到期；3月1日起计息；2月27日已签收
 b53@2028-02-28	2028年2月29日（星期三）到期
     - 2028-02-29 星期二（明天，本周）。文件写的是星期三，日历是星期二。
 b54@2026-12-31	The reply is due on January 4 (Tuesday).
-    - January 4 (this date has no year written): if it is 2027, it is 2027-01-04 Monday, next week. Ask the lawyer to confirm the year; do not decide it yourself. The file says Tuesday, while 2027-01-04 is a Monday; ask the lawyer to check the date and the year.
+    - January 4: no year is written. The nearest January 4 is 2027-01-04 (Monday, next week); prepare for that day first. The file prints Tuesday, which may be a misprinted weekday or a notice from another year; have the lawyer check with the court right away. The year in a case number is the year the case was filed, not the year of the hearing.
 b55	二〇二六年十二月廿八日
     - 2026-12-28 星期一（下周）。
 b56	二零二七年一月五日（星期一）
@@ -621,7 +621,7 @@ c39	开庭时间：2026年12\n月24日
 c40	于2026年12月24\n日前
     (nothing)
 c41	12月24日（星期五）上午9时30分
-    - 12月24日（这个日期没写年份）：如果是今年，就是 2026-12-24 星期四，明天。年份请向律师确认，不要自行判断是哪一年。文件写的是星期五，而 2026-12-24 是星期四，请向律师核对日期和年份。
+    - 12月24日：没有写年份。最近的一个 12月24日 是 2026-12-24（星期四，明天），先按这一天准备。文件印的是星期五，可能是星期印错，也可能不是今年的通知，请马上让律师向法院核实。案号里的年份是立案年份，不是开庭年份。
 c42	12月24日（星期五）0930
     (nothing)
 c43	2025年通知：12月24日（星期三）开庭
@@ -637,7 +637,7 @@ c47	农历12月24日（星期五）
 c48	拘役1月5日（星期二）
     (nothing)
 c49	December 24 (Friday) at 9:30
-    - December 24 (this date has no year written): if it is this year, it is 2026-12-24 Thursday, tomorrow. Ask the lawyer to confirm the year; do not decide it yourself. The file says Friday, while 2026-12-24 is a Thursday; ask the lawyer to check the date and the year.
+    - December 24: no year is written. The nearest December 24 is 2026-12-24 (Thursday, tomorrow); prepare for that day first. The file prints Friday, which may be a misprinted weekday or a notice from another year; have the lawyer check with the court right away. The year in a case number is the year the case was filed, not the year of the hearing.
 c50	December 24 (Friday)\n2025
     (nothing)
 c51	9 December 24 (Friday)
@@ -829,12 +829,12 @@ p9	Last year, on December 28 (Sunday), your client accepted delivery.
 q5	Your client took delivery on December 28 (Sunday) of last year.
     (nothing)
 e1	案号：（2025）京01民初5678号\n现将开庭事项通知如下：\n开庭时间：12月25日（星期四）上午9时30分
-    - 12月25日（这个日期没写年份）：如果是今年，就是 2026-12-25 星期五，后天。年份请向律师确认，不要自行判断是哪一年。文件写的是星期四，而 2026-12-25 是星期五，请向律师核对日期和年份。
+    - 12月25日：没有写年份。最近的一个 12月25日 是 2026-12-25（星期五，后天），先按这一天准备。文件印的是星期四，可能是星期印错，也可能不是今年的通知，请马上让律师向法院核实。案号里的年份是立案年份，不是开庭年份。
 e2	Rent was agreed last year. The hearing is on December 28 (Sunday) at 9:30.
-    - December 28 (this date has no year written): if it is this year, it is 2026-12-28 Monday, next week. Ask the lawyer to confirm the year; do not decide it yourself. The file says Sunday, while 2026-12-28 is a Monday; ask the lawyer to check the date and the year.
+    - December 28: no year is written. The nearest December 28 is 2026-12-28 (Monday, next week); prepare for that day first. The file prints Sunday, which may be a misprinted weekday or a notice from another year; have the lawyer check with the court right away. The year in a case number is the year the case was filed, not the year of the hearing.
 e3	本合同于2025年3月1日签订。\n12月25日（星期四）开庭
     - 2025-03-01 星期六（已过去，662 天前，去年）。
-    - 12月25日（这个日期没写年份）：如果是今年，就是 2026-12-25 星期五，后天。年份请向律师确认，不要自行判断是哪一年。文件写的是星期四，而 2026-12-25 是星期五，请向律师核对日期和年份。
+    - 12月25日：没有写年份。最近的一个 12月25日 是 2026-12-25（星期五，后天），先按这一天准备。文件印的是星期四，可能是星期印错，也可能不是今年的通知，请马上让律师向法院核实。案号里的年份是立案年份，不是开庭年份。
 e4	上年货款未付，对方于12月28日（星期日）来函
     (nothing)
 e5	In the year before, on December 28 (Sunday), Mr. Lee called.

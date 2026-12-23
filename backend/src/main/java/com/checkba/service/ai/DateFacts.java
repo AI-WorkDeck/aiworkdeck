@@ -262,17 +262,28 @@ public final class DateFacts {
                     + (!mismatch ? "" : english ? "The file says " + said + "; the calendar says " + real + ". " : "文件写的是" + said + "，日历是" + real + "。");
         }
         String written = clean(text.substring(f.at(), f.end()));
+        // 星期对不上：47 题里模型把「请确认年份」转述成「可能是往年的通知」，还拿案号的年份当依据。所以先说按哪一天准备，再说为什么要核实
+        if (mismatch) {
+            return english
+                    ? written + ": no year is written. The nearest " + written + " is " + date + " (" + real + ", " + near(date, today, true) + "); prepare for that day first. The file prints " + said
+                            + ", which may be a misprinted weekday or a notice from another year; have the lawyer check with the court right away. The year in a case number is the year the case was filed, not the year of the hearing. "
+                    : written + "：没有写年份。最近的一个 " + written + " 是 " + date + "（" + real + "，" + near(date, today, false) + "），先按这一天准备。文件印的是" + said
+                            + "，可能是星期印错，也可能不是今年的通知，请马上让律师向法院核实。案号里的年份是立案年份，不是开庭年份。";
+        }
         return english
                 ? written + " (this date has no year written): " + ifYear(date, today, true) + ". Ask the lawyer to confirm the year; do not decide it yourself. "
-                        + (mismatch ? "The file says " + said + ", while " + date + " is a " + real + "; ask the lawyer to check the date and the year. " : "")
-                : written + "（这个日期没写年份）：" + ifYear(date, today, false) + "。年份请向律师确认，不要自行判断是哪一年。"
-                        + (mismatch ? "文件写的是" + said + "，而 " + date + " 是" + real + "，请向律师核对日期和年份。" : "");
+                : written + "（这个日期没写年份）：" + ifYear(date, today, false) + "。年份请向律师确认，不要自行判断是哪一年。";
     }
 
-    /** 如果是今年，就是 2026-12-25 星期五，后天。只说一个词，不说「后天，本周」。 */
-    private static String ifYear(LocalDate date, LocalDate today, boolean english) {
+    /** 只说一个词，不说「后天，本周」。 */
+    private static String near(LocalDate date, LocalDate today, boolean english) {
         String relation = DateContext.relation(date, today, english), comma = english ? ", " : "，";
-        if (!relation.startsWith("更晚") && relation.contains(comma)) relation = relation.substring(0, relation.lastIndexOf(comma));
+        return !relation.startsWith("更晚") && relation.contains(comma) ? relation.substring(0, relation.lastIndexOf(comma)) : relation;
+    }
+
+    /** 如果是今年，就是 2026-12-25 星期五，后天。 */
+    private static String ifYear(LocalDate date, LocalDate today, boolean english) {
+        String relation = near(date, today, english);
         boolean thisYear = date.getYear() == today.getYear();
         String day = date + " " + weekdayName(date.getDayOfWeek().getValue(), english);
         return english ? "if it is " + (thisYear ? "this year" : date.getYear()) + ", it is " + day + ", " + relation

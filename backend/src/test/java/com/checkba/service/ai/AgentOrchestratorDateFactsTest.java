@@ -229,7 +229,7 @@ class AgentOrchestratorDateFactsTest {
         ScriptModel model = run("conv-facts-1", "这周有哪些日期？", call("read_matter_file", "{\"matterId\":1,\"fileId\":1}"), AiMessage.from("看完了"));
         String result = text(model.sent.get(1).stream().filter(ToolExecutionResultMessage.class::isInstance).findFirst().orElseThrow());
         assertTrue(result.startsWith(SUMMONS + "\n\n—— 以下由系统按日历算出"), result);
-        assertTrue(result.contains("- 12月25日（这个日期没写年份）：如果是今年，就是 2026-12-25 星期五，后天。年份请向律师确认") && result.contains("文件写的是星期四，而 2026-12-25 是星期五，请向律师核对日期和年份。"), result);
+        assertTrue(result.contains("- 12月25日：没有写年份。最近的一个 12月25日 是 2026-12-25（星期五，后天），先按这一天准备。文件印的是星期四，可能是星期印错，也可能不是今年的通知，请马上让律师向法院核实。案号里的年份是立案年份，不是开庭年份。"), result);
         assertFalse(String.join("", sseData).contains("系统按日历算出"));
         assertTrue(String.join("", sseData).contains("开庭时间"));
         ArgumentCaptor<String> saved = ArgumentCaptor.forClass(String.class);
@@ -347,7 +347,7 @@ class AgentOrchestratorDateFactsTest {
         when(parser.parse(any())).thenReturn(List.of(new XmlToolCallParser.ParsedCall("read_matter_file", "{\"matterId\":1,\"fileId\":1}", "read_matter_file(1)", null)));
         when(parser.extractProcessName(any())).thenReturn(java.util.Optional.empty());
         ScriptModel model = run("conv-xml", "这周有哪些日期？", xml, AiMessage.from("好"));
-        assertTrue(all(model.sent.get(1)).contains("文件写的是星期四，而 2026-12-25 是星期五"), all(model.sent.get(1)));
+        assertTrue(all(model.sent.get(1)).contains("文件印的是星期四"), all(model.sent.get(1)));
         assertFalse(String.join("", sseData).contains("系统按日历算出"));
     }
 

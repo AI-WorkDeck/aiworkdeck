@@ -75,13 +75,17 @@ class DateFactsTest {
 
                 —— 以下由系统按日历算出，供你使用；不是文件原文 ——
                 今天是 2026-12-23（周三）。
-                - 12月25日（这个日期没写年份）：如果是今年，就是 2026-12-25 星期五，后天。年份请向律师确认，不要自行判断是哪一年。文件写的是星期四，而 2026-12-25 是星期五，请向律师核对日期和年份。原文「开庭时间：12月25日（星期四）上午9时30分」
+                - 12月25日：没有写年份。最近的一个 12月25日 是 2026-12-25（星期五，后天），先按这一天准备。文件印的是星期四，可能是星期印错，也可能不是今年的通知，请马上让律师向法院核实。案号里的年份是立案年份，不是开庭年份。原文「开庭时间：12月25日（星期四）上午9时30分」
                 """, zh(NOTICE));
         assertFalse(zh(NOTICE).contains("2025"));
+        // 47 题里模型把这一句转述成「去年的庭，已经开过」：不许有这些字，案号年份那句必须在
+        for (String line : List.of(rows(zh(NOTICE)).get(0), rows(DateFacts.block("Hearing: January 4 (Tuesday)", LocalDate.of(2026, 12, 31), false, true)).get(0))) {
+            for (String banned : List.of("已过去", "去年", "past", "last year", "请向律师确认")) assertFalse(line.contains(banned), line);
+            assertTrue(line.contains("案号里的年份是立案年份，不是开庭年份。") || line.contains("The year in a case number is the year the case was filed, not the year of the hearing."), line);
+        }
         assertEquals("", DateFacts.block(NOTICE, LocalDate.of(2026, 7, 1), false, false));
         String en = DateFacts.block("Hearing: December 25 (Thursday), 9:30", TODAY, false, true);
-        assertTrue(en.endsWith("- December 25 (this date has no year written): if it is this year, it is 2026-12-25 Friday, the day after tomorrow. Ask the lawyer to confirm the year; do not decide it yourself. "
-                + "The file says Thursday, while 2026-12-25 is a Friday; ask the lawyer to check the date and the year. In the file: “Hearing: December 25 (Thursday), 9:30”\n"), en);
+        assertTrue(en.endsWith("- December 25: no year is written. The nearest December 25 is 2026-12-25 (Friday, the day after tomorrow); prepare for that day first. The file prints Thursday, which may be a misprinted weekday or a notice from another year; have the lawyer check with the court right away. The year in a case number is the year the case was filed, not the year of the hearing. In the file: “Hearing: December 25 (Thursday), 9:30”\n"), en);
         assertFalse(chinese(en), en);
     }
 
@@ -90,7 +94,7 @@ class DateFactsTest {
     void aLetterFromLastYear() {
         List<String> rows = rows(DateFacts.block("Smith & Co LLP\nDecember 8, 2025\nDear Mr Lee,\nThe hearing is on December 24 (Wednesday) at 9:30.", TODAY, false, true));
         assertTrue(rows.get(0).startsWith("- 2025-12-08 Monday (past, 380 days ago, last year). "), rows.get(0));
-        assertTrue(rows.get(1).startsWith("- December 24 (this date has no year written): if it is this year, it is 2026-12-24 Thursday, tomorrow. "), rows.get(1));
+        assertTrue(rows.get(1).startsWith("- December 24: no year is written. The nearest December 24 is 2026-12-24 (Thursday, tomorrow); prepare for that day first. "), rows.get(1));
     }
 
     /** 没写年份的：45 天内会到，而且后面紧跟着括号里的星期，才提。 */
