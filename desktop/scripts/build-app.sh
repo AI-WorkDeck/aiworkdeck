@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Builds the complete desktop app on this computer (macOS on Apple Silicon, or Windows x64 in Git Bash):
+# web UI, document editor, backend with its Java runtime, Python runtime, and the installer. Unsigned unless the
+# electron-builder signing variables are set. For our own releases see .github/workflows/desktop-build.yml.
+#
+#   desktop/scripts/build-app.sh                                          the default brand
+#   AWD_BRAND_DIR=/path/to/my-brand desktop/scripts/build-app.sh 0.98.0-mybrand.1
+#   ... --dir                                                             only the unpacked app, no installer
+#
+# The result is in desktop/release/<brand id>/. Another brand's app is checked with check-output.mjs.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+say() { printf '\n== %s\n' "$*"; }
+need() { command -v "$1" >/dev/null || { echo "Missing: $2" >&2; exit 1; }; }
+need node "Node.js 22.12 or newer (https://nodejs.org)"
+node -e "const [a,b]=process.versions.node.split('.').map(Number); process.exit(a>22||(a===22&&b>=12)?0:1)" || { echo "Node.js $(node -v) is too old: 22.12 or newer is needed" >&2; exit 1; }
+need mvn "Maven (https://maven.apache.org)"
+JAVA="${JAVA_HOME:+$JAVA_HOME/bin/}java"
+"$JAVA" -version 2>&1 | grep -q 'version "21' || { echo "Java 21 (a full JDK) is needed: set JAVA_HOME to it. Found: $("$JAVA" -version 2>&1 | head -1)" >&2; exit 1; }
+
+case "$(uname -s)-$(uname -m)" in
+  Darwin-arm64) platform=mac-arm64 natives=macosx-arm64 target=--mac unpacked=mac-arm64 ;;
+  MINGW*-x86_64 | MSYS*-x86_64) platform=win-x64 natives=windows-x86_64 target=--win unpacked=win-unpacked ;;
+  *) echo "The desktop app is built on macOS (Apple Silicon) or Windows x64, this is $(uname -s) $(uname -m)" >&2; exit 1 ;;
+esac
+
+version=""
+[[ "${1:-}" == [0-9]* ]] && { version=$1; shift; }
+
+say "Brand"
+if [ -n "${AWD_BRAND_DIR:-}" ]; then node brand/tools/validate.mjs --release "$AWD_BRAND_DIR"; fi
+read -r brand clean version < <(VERSION=$version node -e "
+  const { brand } = require('./desktop/main/brand')
+  const version = process.env.VERSION || require('./desktop/package.json').version
+  if (!require('./desktop/main/services/overlay').parseVersion(version)) throw new Error('The version must look like 0.98.0-' + brand.id + '.1, got ' + version)
+  console.log(brand.id, process.env.AWD_BUILD_PROFILE === 'clean' || brand.features.buildProfile === 'clean', version)")
+[ -n "$brand" ] || exit 1
+echo "$brand $version for $platform"
+
+say "Web UI and editor"
+(cd frontend && { [ -d node_modules ] || npm ci; } && npm run build:h5 && npm run build:zetaoffice)
+node desktop/scripts/fetch-lowa-assets.js
+
+say "Backend"
+mvn -B -q -f backend/plugin-api/pom.xml install -DskipTests
+# clean: files of the brand built before must not stay in the jar
+mvn -B -q -DskipTests $([ "$clean" = true ] && echo -Dawd.clean=true) "-Djavacpp.platform=$natives" -f backend/pom.xml clean package
+node desktop/scripts/prepare-backend.js --jar backend/target/backend-0.0.1-SNAPSHOT.jar --out "desktop/bundled/$platform" --native-platform "$natives"
+node desktop/scripts/prepare-python-service.js --runtime-only 1 --out "desktop/bundled/$platform"
+
+say "App"
+cd desktop
+[ -d node_modules ] || npm ci
+[ "$platform" = mac-arm64 ] || node scripts/render-oneclick-art.mjs --product desktop --out build/win/generated --version "$version"
+# Without a signing certificate there is nothing to notarize
+[ -n "${CSC_LINK:-}${CSC_NAME:-}" ] || set -- "$@" -c.mac.notarize=false
+npx electron-builder "$target" --publish never "-c.extraMetadata.version=$version" "-c.directories.output=release/$brand" "$@"
+cd ..
+
+if [ "$(node -p "require('./desktop/main/brand').brand.isDefault")" = false ]; then
+  say "Nothing of the default brand may be left"
+  node brand/tools/check-output.mjs --brand "$AWD_BRAND_DIR" "desktop/release/$brand/$unpacked"
+fi
+say "Done: desktop/release/$brand"
