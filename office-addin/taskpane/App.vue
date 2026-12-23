@@ -5,7 +5,7 @@
   <div class="app-shell" :key="langKey">
     <!-- Office 宿主已按 manifest 的 DisplayName 自绘一条标题，这里不重复品牌名，只放 Logo 图形 -->
     <header class="app-header glass">
-      <img class="brand-logo" :src="logoSrc" alt="AI WorkDeck" />
+      <img class="brand-logo" :src="logoSrc" :alt="brandName()" />
       <!-- 项目归属必须一直可见且可切换（dev-board#148/#173）：只要有项目就渲染下拉，
            单项目也渲染——旧版单项目只给只读名牌，用户以为不能选择项目 -->
       <select
@@ -281,7 +281,8 @@ import {
   getLangPreference,
   getLocaleMeta,
   setLang,
-  LOCALE_REGISTRY,
+  OFFERED_LOCALES,
+  brandName,
   SYSTEM_LANGUAGE_MODE,
 } from './lib/i18n.js'
 import { errorText } from './lib/errorText.js'
@@ -428,7 +429,7 @@ const allLangOptions = computed(() => {
     isSystem: true,
     searchTerms: `${followLabel} system auto ${sysEntry.nativeName} ${sysEntry.englishName}`.toLowerCase(),
   }
-  const localeOpts = LOCALE_REGISTRY.map((entry) => ({
+  const localeOpts = OFFERED_LOCALES.map((entry) => ({
     value: entry.code,
     label: entry.nativeName,
     sublabel: entry.englishName !== entry.nativeName ? entry.englishName : '',

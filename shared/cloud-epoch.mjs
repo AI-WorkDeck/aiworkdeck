@@ -1,6 +1,10 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-const origins = new Set(['https://addin.aiworkdeck.com', 'https://addin.workdeck.ai'])
+import { sites, tokens } from '#brand'
+
+// The hosted backends of this brand (tokens has one entry per enabled site)
+const origins = new Set(Object.keys(tokens).map((site) => sites[site].hosts.cloudBackend))
+
 export function needsCloudEpoch(url, method = 'GET', headers = {}) {
   let parsed
   try { parsed = new URL(url) } catch { return false }

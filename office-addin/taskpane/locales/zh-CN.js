@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 export const ZH = {
-  legalCopyright: "版权所有 2026 北京公富信息技术有限公司及 AI WorkDeck 贡献者",
-  legalLicenseTrademark: "本软件依 GNU Affero General Public License v3.0 或更高版本发布，不提供任何担保。“AI WorkDeck”为北京公富信息技术有限公司的商标，再分发修改版时不得使用该名称作为产品名（详见商标说明）。",
-  legalSummary: "AI WorkDeck · AGPL-3.0 · 源代码 · 许可证 · 商标说明",
+  legalCopyright: "版权所有 2026 [[company]]及 [[brand]] 贡献者",
+  legalLicenseTrademark: "本软件依 GNU Affero General Public License v3.0 或更高版本发布，不提供任何担保。“[[brand]]”为[[company]]的商标，再分发修改版时不得使用该名称作为产品名（详见商标说明）。",
+  legalSummary: "[[brand]] · AGPL-3.0 · 源代码 · 许可证 · 商标说明",
   legalSourceLink: "源代码",
   legalLicenseLink: "许可证全文",
   legalTrademarkLink: "商标说明",
@@ -137,7 +137,7 @@ export const ZH = {
   welcomeBenefit2: '逐条处理文档批注，长文档按章节分段校对。',
   welcomeBenefit3: '回答以你自己项目中的文件为依据，Word、Excel、PowerPoint 均可使用。',
   createFreeAccount: '免费注册账户',
-  welcomeFootnote: '插件免费安装。AI 用量从你的 AI WorkDeck 账户余额中扣费，与桌面版是同一个账户。',
+  welcomeFootnote: '插件免费安装。AI 用量从你的 [[brand]] 账户余额中扣费，与桌面版是同一个账户。',
 
   // ---- ChatView.vue：快捷入口 ----
   quickSummarizeLabel: '总结当前文档',
@@ -319,10 +319,10 @@ export const ZH = {
   accountConnectFailed: '账户连接失败',
   advancedSettings: '高级设置',
   advancedHint:
-    '私有部署与团队服务器场景：可填律所自建后端地址，或同机桌面版的 http://127.0.0.1:5269，'
+    '私有部署与团队服务器场景：可填律所自建后端地址，或同机桌面版的 http://127.0.0.1:[[desktop.port]]，'
     + '再用官网 API Key 或手工粘贴的设备令牌连接。',
   serverUrlLabel: '后端地址',
-  serverUrlPlaceholder: '例如 https://ai.yourfirm.com 或 http://127.0.0.1:5269',
+  serverUrlPlaceholder: '例如 https://ai.yourfirm.com 或 http://127.0.0.1:[[desktop.port]]',
   awdkKeyLabel: '官网 API Key（awdk_ 开头）',
   awdkKeyPlaceholder: '粘贴 awdk_ 开头的 API Key',
   connectWithKeyButton: '用 Key 连接',
@@ -331,7 +331,7 @@ export const ZH = {
   connectSuccessWithToken: '连接成功：已换取设备令牌',
   directConnectFailed: '账户直连失败',
   deviceTokenLabel: '设备令牌（awdt_ 开头）',
-  deviceTokenPlaceholder: '粘贴 awdt_ 设备令牌。可在 AI WorkDeck 桌面版个人中心的“账号安全”中生成。',
+  deviceTokenPlaceholder: '粘贴 awdt_ 设备令牌。可在 [[brand]] 桌面版个人中心的“账号安全”中生成。',
   testConnectionButton: '测试连接',
   testing: '测试中...',
   serverAndTokenEmpty: '连接未就绪：请填写后端地址与设备令牌',
@@ -570,7 +570,7 @@ export const ZH = {
   crossDocExecNoResult: '插件执行失败（未返回结果）',
   crossDocWpsNoTracking: '本机 WPS 文字无法标记修订，已拒绝跨文档修改',
   crossDocWordNoTracking: '本机 Word 版本无法标记修订，已拒绝跨文档修改',
-  crossDocCommandUntrackable: '该操作（{command}）在 Word/WPS 文字里无法标记为修订，跨文档执行会留下没有痕迹的修改，已拒绝。请让用户在目标文档自己的 AI WorkDeck 窗格里完成这一步。',
+  crossDocCommandUntrackable: '该操作（{command}）在 Word/WPS 文字里无法标记为修订，跨文档执行会留下没有痕迹的修改，已拒绝。请让用户在目标文档自己的 [[brand]] 窗格里完成这一步。',
   anchorFailureHead: '{kind}：在文档中未找到该文本。已按全角/半角、直弯引号、不间断空格与零宽字符做过归一化后仍无命中。',
   anchorFailureNoCandidate: '文档中没有与之相近的片段，请先用读取类工具确认文档当前内容，不要凭上一轮的印象拼锚点。',
   anchorFailureCandidate: '文档里最接近的一段原文是：“{frag}”（相似度约 {pct}%）。请改用这段原文里逐字照抄的一小段（建议 10-30 字、且在全文唯一）作为锚点重试；若差异来自你自己改写过的措辞，请先重新读取该处的当前内容。',

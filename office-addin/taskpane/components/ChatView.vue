@@ -6,7 +6,7 @@
       <div v-if="!messages.length" class="empty">
         <!-- 未登录空态（dev-board#192）：品牌化欢迎卡替代一句红字 -->
         <div v-if="!configured" class="welcome">
-          <img class="welcome-logo" :src="logoSrc" alt="AI WorkDeck" />
+          <img class="welcome-logo" :src="logoSrc" :alt="brandName()" />
           <!-- AppSource 1100.1.5 首次使用体验：首屏先讲清能做什么，再给登录与注册两个入口 -->
           <div class="welcome-title">{{ t('welcomeTitle') }}</div>
           <ul class="welcome-benefits">
@@ -385,7 +385,7 @@ import { openTransfer } from '../lib/transfer.js'
 import { readDocumentMeta, detectHost, locateInDocument, commandDisplayName } from '../lib/hostBridge.js'
 import { micSupported, startRecording, MAX_RECORD_MS } from '../lib/wavRecorder.js'
 import { postDictate } from '../lib/api.js'
-import { t } from '../lib/i18n.js'
+import { t, brandName } from '../lib/i18n.js'
 import { errorText } from '../lib/errorText.js'
 import { renderMarkdown } from '../lib/markdown.js'
 import { rechargeUrl, signUpUrl, openExternal } from '../lib/site.js'
