@@ -91,6 +91,8 @@ test('an optional group is complete or absent', () => {
   const theme = (fn) => broken(({ edit }) => edit('theme.json', fn))
   assert.match(theme((t) => { delete t.radius.mobile.field }), /theme\.json radius\.mobile\.field: is missing/)
   assert.equal(theme((t) => { delete t.radius.mobile }), '')
+  for (const bad of [12.5, -1, 10000]) assert.match(theme((t) => { t.radius.mobile.md = bad }), /theme\.json radius\.mobile\.md: /, `${bad}`)
+  assert.equal(theme((t) => { t.radius.mobile.sm = 0; t.radius.mobile.pill = 9999; t.radius.md = 7.5 }), '')
   assert.match(theme((t) => { delete t.shadows.card }), /theme\.json shadows\.card: is missing/)
   assert.match(theme((t) => { delete t.shadows.card.dark }), /shadows\.card\.dark: is missing/)
   assert.equal(theme((t) => { delete t.shadows }), '')
