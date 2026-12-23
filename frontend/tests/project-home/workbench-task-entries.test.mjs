@@ -73,7 +73,7 @@ test('命令：go.calendar 与 task.new 登记在册', () => {
   assert.deepEqual(byId['go.calendar'].label, { zh: '日程', 'zh-TW': '日程', en: 'Schedule' })
   assert.equal(byId['go.calendar'].accel, undefined)
   assert.equal(byId['task.new'].run, 'wb:newTask')
-  assert.deepEqual(byId['task.new'].when, ['workbench', 'project'])
+  assert.deepEqual(byId['task.new'].when, ['workbench', 'project', 'notClient'])
 })
 
 test('文件树：旧的内联「设置截止日」弹窗整套删掉，右键改为 emit 给宿主', () => {

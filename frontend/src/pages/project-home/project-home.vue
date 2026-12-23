@@ -12,6 +12,7 @@
       v-if="projectId"
       ref="pane"
       :project-id="projectId"
+      :client-view="isClientView"
       @open-conversation="onOpenConversation"
     />
   </view>
@@ -29,6 +30,7 @@
 // 内容本体与取数全在 components/project-home/ProjectHomePane.vue，本页只做三件事：
 // 读 query、提供顶栏的两个出口、把「打开某条对话」转成进工作台的跳转。
 import ProjectHomePane from '@/components/project-home/ProjectHomePane.vue'
+import { getCurrentUser } from '@/utils/auth.js'
 import { recordProjectVisit } from '@/utils/recentProjects.js'
 
 export default {
@@ -40,6 +42,13 @@ export default {
       openFileId: '',
       firstShowDone: false,
     }
+  },
+  computed: {
+    // 与工作台 isClientView 同一个判断
+    isClientView() {
+      const user = getCurrentUser()
+      return !!(user && user.role === 'CLIENT')
+    },
   },
   onLoad(query) {
     const id = Number((query && query.id) || 0)

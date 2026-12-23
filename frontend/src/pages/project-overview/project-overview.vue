@@ -122,7 +122,7 @@
 
       <!-- Center Logo -->
       <view class="header-center">
-        <view class="mode-switch-capsule" role="tablist" :aria-label="$t('workbench.chatMode.modeSwitchLabel')">
+        <view v-if="!isClientView" class="mode-switch-capsule" role="tablist" :aria-label="$t('workbench.chatMode.modeSwitchLabel')">
           <view class="mode-switch-item" :class="{ active: viewMode === 'chat' }" :title="$t('workbench.chatMode.modeChatTitle')" role="tab" :aria-selected="viewMode === 'chat' ? 'true' : 'false'" @click="switchViewMode('chat')">
             <text class="mode-switch-label">{{ $t('workbench.chatMode.modeChat') }}</text>
           </view>
@@ -864,6 +864,7 @@
             v-else-if="leftPaneKey === 'home'"
             :project-id="Number(projectId)"
             :shared-member-count="collabLinked && projectMembers && projectMembers.length ? projectMembers.length : null"
+            :client-view="isClientView"
             compact
             @open-conversation="openConversationInPanel"
             @open-task-file="onTaskOpenFile"
@@ -1941,11 +1942,12 @@
           </view>
 
           <!-- 右侧 AI 面板（可拖拽宽度） -->
+          <!-- 客户成员没有这块面板，也没有对话模式：客户的 AI 助手在「客户协作」标签里，与这里无关。 -->
           <!-- 懒挂载 + v-show（v0.49.0 BUG-20）：第一次打开才挂，之后开关只切显隐。
                原来整块挂在 v-if="showAiPanel" 上，关一下右栏就把 ChatInterface 连同
                当前会话、消息和进行中的流一起卸掉，再打开是空白新对话。 -->
           <view
-            v-if="aiPanelMounted && (hasProject || activeRightDynamicPlugin)"
+            v-if="aiPanelMounted && !isClientView && (hasProject || activeRightDynamicPlugin)"
             v-show="showAiPanel"
             ref="aiPanel"
             class="side-panel side-panel-ai"
@@ -2597,7 +2599,7 @@
       </view>
       <view class="status-sep"></view>
       <!-- patrol 20261204-0150: says what is logged and leads to the setting that pauses it -->
-      <view v-if="isRecording" class="status-item status-recording status-clickable" role="button" :title="$t('workbench.recordingActiveTip')" :aria-label="$t('workbench.recordingActiveTip')" @tap="openSettingsTab({ nav: 'work_log' })">
+      <view v-if="isRecording" class="status-item status-recording status-clickable" role="button" :title="$t(isDesktopApp ? 'workbench.recordingActiveTip' : 'workbenchOps.recordingActiveTipWeb')" :aria-label="$t(isDesktopApp ? 'workbench.recordingActiveTip' : 'workbenchOps.recordingActiveTipWeb')" @tap="openSettingsTab({ nav: 'work_log' })">
         <view class="status-dot recording"></view>
         <text>{{ $t('workbench.recordingActive') }}</text>
       </view>
@@ -4650,6 +4652,8 @@ export default {
   onLoad(query) {
     this.initializeChatViewMode?.(query || {})
     this.startShellFirst?.()
+    // 客户成员不做工作记录：挂起采集，下面三处也不再开启
+    if (this.isClientView) activityTracker.stop()
     this.initRestartRecovery(query || {})
     this._restartProjectReady = Promise.resolve()
     this._collabDisposed = false
@@ -4834,7 +4838,7 @@ export default {
     this.loadWalletBalance()
 
     // Sync UI state
-    this.isRecording = this.hasNamedProject && activityTracker.getRecordingState()
+    this.isRecording = this.hasNamedProject && !this.isClientView && activityTracker.getRecordingState()
 
     // Reload members to ensure up-to-date list
     if (this.projectId) {
@@ -5870,6 +5874,7 @@ export default {
     },
     // ---------- 事项（dev-board#899）：工作台唯一的 TaskDialog ----------
     openTaskDialog({ mode = 'create', task = null, presetFileIds = [] } = {}) {
+      if (this.isClientView) return
       // 无项目态（dev-board#1047）：日程面板读的是全部项目的事项，新建走全局形态——
       // TaskDialog 不锁项目、给一个项目下拉（候选拉一次项目清单）
       if (!this.hasNamedProject) this.loadTaskDialogProjects()
@@ -7371,7 +7376,7 @@ export default {
     // OCR 帧处理与动作方法组已外置（Phase 3b） → ./ocrActions.js
     // 录制开关是全局持久化的（activityTracker 自己存），这里只管本页恢复 / 挂起计时
     startActivityTracking() {
-        if (!this.hasNamedProject) return
+        if (!this.hasNamedProject || this.isClientView) return
         activityTracker.start()
         this.isRecording = activityTracker.getRecordingState()
         if (this.isRecording) this.trackCurrentTab()
@@ -7380,7 +7385,7 @@ export default {
         if (this.isRecording && activityTracker.takeDefaultOnNotice()) {
             showDialog({
                 title: this.$t('workbench.recordingDefaultOnTitle'),
-                content: this.$t('workbench.recordingDefaultOnBody'),
+                content: this.isDesktopApp ? this.$t('workbench.recordingDefaultOnBody') : this.$t('workbenchOps.recordingDefaultOnBodyWeb'),
                 showCancel: false,
                 optionLabel: this.$t('workbench.recordingDefaultOnTurnOff'),
                 optionChecked: false
@@ -7413,7 +7418,7 @@ export default {
     },
 
     toggleRecording() {
-        if (!this.hasNamedProject) return
+        if (!this.hasNamedProject || this.isClientView) return
         const newState = activityTracker.toggleRecording()
         this.isRecording = newState
 
@@ -8040,6 +8045,7 @@ export default {
     toggleAiPanel() {
       // 无项目态右栏 AI 不渲染（会话按项目隔离，spec 2026-09-29 §4），菜单 / 快捷键进来也不开
       if (!this.hasProject) return
+      if (this.isClientView) return // 客户成员没有这块面板
       // 对话模式下主屏就是对话，关闭按钮不收起 AI 面板
       if (this.isChatMode) return
       this.showAiPanel = !this.showAiPanel
@@ -9394,7 +9400,7 @@ export default {
           uni.$emit('awd:plugin-sidebar-command', payload)
         }, 80)
       }
-      if (payload.aiPrompt) {
+      if (payload.aiPrompt && !this.isClientView) {
         this.showAiPanel = true
         this.aiPanelMounted = true
         this.$nextTick(() => {
@@ -9961,7 +9967,7 @@ export default {
         }
     },
     initializeChatViewMode(query = {}) {
-      this.viewMode = resolveInitialViewMode({
+      this.viewMode = this.isClientView ? 'ide' : resolveInitialViewMode({
         queryMode: query.mode,
         startupEntryMode: uni.getStorageSync(STARTUP_ENTRY_MODE_KEY),
         lastViewMode: uni.getStorageSync(VIEW_MODE_STORAGE_KEY),
@@ -10030,6 +10036,7 @@ export default {
 
     async switchViewMode(targetMode, options = {}) {
       const mode = normalizeViewMode(targetMode)
+      if (mode === 'chat' && this.isClientView) return false
       if (mode === 'chat') {
         try {
           if (!this.hasProject) await this.ensureScratchWorkspaceLoaded()

@@ -97,4 +97,6 @@ export default {
     "closeAll": "Alle schließen"
   },
   "rightPaneHint": "Ziehen Sie einen Tab hierher oder klicken Sie in diesen Bereich und öffnen Sie eine Datei im Dateibaum.",
+  "recordingActiveTipWeb": "Ihre Zeit in Dateien und Webseiten wird pro Projekt auf dem Server protokolliert, 180 Tage aufbewahrt und kann als Zeiteinträge importiert werden. Klicken, um das Protokoll anzuzeigen; pausieren Sie es mit der Aufnahmetaste in der oberen Leiste.",
+  "recordingDefaultOnBodyWeb": "Die Zeit in Dateien und Webseiten wird pro Projekt auf dem Server protokolliert und 180 Tage aufbewahrt. Am Monatsende können Sie sie in Ihre Zeiterfassung importieren.",
 }

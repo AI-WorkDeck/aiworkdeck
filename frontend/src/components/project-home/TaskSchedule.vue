@@ -1,8 +1,8 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view class="task-schedule">
-    <view class="task-header">
+  <view class="task-schedule" :class="{ 'is-read-only': clientView }">
+    <view v-if="!clientView" class="task-header">
       <view class="task-spacer"></view>
       <view class="task-add-btn" @tap="openCreate">
         <text>+ {{ $t('calendar.addQuick') }}</text>
@@ -58,6 +58,7 @@
     </template>
 
     <TaskDialog
+      v-if="!clientView"
       :visible="dialogOpen"
       :mode="dialogTask ? 'edit' : 'create'"
       :task="dialogTask"
@@ -90,6 +91,8 @@ export default {
     projectId: { type: [Number, String], required: true },
     /** 工作台左栏窄栏形态：行用 compact 密度 */
     compact: { type: Boolean, default: false },
+    /** 客户成员只读：没有添加、勾选、编辑、删除 */
+    clientView: { type: Boolean, default: false },
   },
   emits: ['open-file'],
   data() {
@@ -147,10 +150,12 @@ export default {
       }
     },
     openCreate() {
+      if (this.clientView) return
       this.dialogTask = null
       this.dialogOpen = true
     },
     openEdit(task) {
+      if (this.clientView) return
       this.dialogTask = task
       this.dialogOpen = true
     },
@@ -159,6 +164,7 @@ export default {
       this.dialogTask = null
     },
     async onToggle(task) {
+      if (this.clientView) return
       const nextStatus = isDone(task) ? 'OPEN' : 'DONE'
       try {
         await updateTask(task.id, { status: nextStatus })
@@ -167,6 +173,7 @@ export default {
       }
     },
     onDelete(task) {
+      if (this.clientView) return
       uni.showModal({
         title: this.$t('calendar.deleteConfirmTitle'),
         danger: true,
@@ -188,6 +195,15 @@ export default {
 </script>
 
 <style scoped>
+/* 客户成员只读：勾选、类型与编辑/删除不出现，行不响应悬停与点按 */
+.task-schedule.is-read-only :deep(.tr-check),
+.task-schedule.is-read-only :deep(.tr-type-bar),
+.task-schedule.is-read-only :deep(.tr-type-icon),
+.task-schedule.is-read-only :deep(.tr-actions) { display: none; }
+.task-schedule.is-read-only :deep(.task-row) { cursor: default; }
+.task-schedule.is-read-only :deep(.task-row:hover) { background: transparent; }
+.task-schedule.is-read-only :deep(.task-row:hover .tr-side) { opacity: 1; }
+
 .task-header {
   display: flex;
   align-items: center;

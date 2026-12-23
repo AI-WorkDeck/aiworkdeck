@@ -21,14 +21,14 @@
           <text class="pt-title">{{ $t('account.tabTodos') }}</text>
           <text v-if="openCount" class="pt-count">{{ openCount }}</text>
         </view>
-        <text class="pt-subtitle">{{ $t('account.todosSubtitle') }}</text>
+        <text v-if="!isClientUser" class="pt-subtitle">{{ $t('account.todosSubtitle') }}</text>
       </view>
       <view class="pt-actions">
         <view class="pt-link-btn" @tap="openCalendar">
           <text>{{ $t('calendar.viewFullSchedule') }}</text>
           <svg class="pt-link-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path v-for="(d, gi) in ICONS.arrowUpRight" :key="gi" :d="d" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
         </view>
-        <view class="pt-add-btn" @tap="openCreate">
+        <view v-if="!isClientUser" class="pt-add-btn" @tap="openCreate">
           <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path v-for="(d, gi) in ICONS.plus" :key="gi" :d="d" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
           <text>{{ $t('account.addTodoAction') }}</text>
         </view>
@@ -43,10 +43,10 @@
         <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path v-for="(d, gi) in ICONS.listChecks" :key="gi" :d="d" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
       </view>
       <text class="pt-empty-title">{{ $t('account.emptyTodosDesc') }}</text>
-      <text class="pt-empty-desc">{{ $t('account.emptyTodosHow') }}</text>
+      <text v-if="!isClientUser" class="pt-empty-desc">{{ $t('account.emptyTodosHow') }}</text>
     </view>
 
-    <view v-else class="pt-groups">
+    <view v-else class="pt-groups" :class="{ 'is-read-only': isClientUser }">
       <view v-for="grp in openGroups" :key="grp.key" class="pt-group">
         <view class="pt-group-head">
           <text class="pt-group-name" :class="'kind-' + grp.key">{{ grp.label }}</text>
@@ -92,6 +92,7 @@
     </view>
 
     <TaskDialog
+      v-if="!isClientUser"
       :visible="dialogOpen"
       :mode="dialogTask ? 'edit' : 'create'"
       :task="dialogTask"
@@ -105,6 +106,7 @@
 
 <script>
 import { getTaskProjectOptions } from '@/services/api.js'
+import { getCurrentUser } from '@/utils/auth.js'
 import { ICONS } from '@/config/icons.js'
 import { isDone, groupByDue } from '@/components/calendar/taskUtils.js'
 import { writableProjects } from '@/utils/personalCollections.js'
@@ -135,6 +137,11 @@ export default {
   },
   computed: {
     ICONS() { return ICONS },
+    // 客户成员只读（与工作台 isClientView 同一个判断）
+    isClientUser() {
+      const user = getCurrentUser()
+      return !!(user && user.role === 'CLIENT')
+    },
     tasks() {
       return this.loaded ? taskStore.global.list : []
     },
@@ -179,10 +186,12 @@ export default {
       }
     },
     openCreate() {
+      if (this.isClientUser) return
       this.dialogTask = null
       this.dialogOpen = true
     },
     openEdit(task) {
+      if (this.isClientUser) return
       this.dialogTask = task
       this.dialogOpen = true
     },
@@ -217,6 +226,7 @@ export default {
       uni.navigateTo({ url: '/pages/calendar/calendar' })
     },
     async toggleDone(task) {
+      if (this.isClientUser) return
       const nextStatus = isDone(task) ? 'OPEN' : 'DONE'
       try {
         await updateTask(task.id, { status: nextStatus })
@@ -226,6 +236,7 @@ export default {
       }
     },
     requestDelete(task) {
+      if (this.isClientUser) return
       uni.showModal({
         title: this.$t('calendar.deleteConfirmTitle'),
         danger: true,
@@ -249,6 +260,15 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+/* 客户成员只读：勾选、类型与编辑/删除不出现，行不响应悬停与点按 */
+.pt-groups.is-read-only :deep(.tr-check),
+.pt-groups.is-read-only :deep(.tr-type-bar),
+.pt-groups.is-read-only :deep(.tr-type-icon),
+.pt-groups.is-read-only :deep(.tr-actions) { display: none; }
+.pt-groups.is-read-only :deep(.task-row) { cursor: default; }
+.pt-groups.is-read-only :deep(.task-row:hover) { background: transparent; }
+.pt-groups.is-read-only :deep(.task-row:hover .tr-side) { opacity: 1; }
+
 .panel-todos {
   --awd-radius-lg: 10px;
   --awd-font-size-lg: var(--awd-font-size-title);

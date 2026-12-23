@@ -26,7 +26,7 @@
         :class="{ 'is-sidebar': compact }"
         :project-id="projectId"
         :project-name="projectName"
-        :fields="profileFields"
+        :fields="profileFieldsShown"
         :can-edit="canEdit"
         @save="onProfileSave"
       />
@@ -35,9 +35,9 @@
         <text class="home-template-line-text">{{ templateLine }}</text>
       </view>
 
-      <OverviewStatsBar :class="{ 'is-sidebar': compact }" :stats="statsShown" :loading="statsLoading" />
+      <OverviewStatsBar :class="{ 'is-sidebar': compact }" :stats="statsShown" :loading="statsLoading" :client-view="clientView" />
 
-      <view class="home-section">
+      <view v-if="!clientView" class="home-section">
         <text class="home-section-title">{{ $t('projects.activitySectionTitle') }}</text>
         <ActivityFeed
           :versions="versions"
@@ -55,11 +55,12 @@
           ref="taskSchedule"
           :project-id="projectId"
           :compact="compact"
+          :client-view="clientView"
           @open-file="$emit('open-task-file', $event)"
         />
       </view>
 
-      <view class="home-section">
+      <view v-if="!clientView" class="home-section">
         <text class="home-section-title">{{ $t('projects.conversationSectionTitle') }}</text>
         <ConversationList
           :conversations="conversations"
@@ -105,6 +106,8 @@ export default {
     compact: { type: Boolean, default: false },
     /** C16：共享案卷的参与人总数（案件库名单：律师 + 客户）；null = 用本机统计 */
     sharedMemberCount: { type: Number, default: null },
+    /** 宿主的客户视角（isClientView）：事项只读，不显示下一步、动态、AI 对话、后台任务 */
+    clientView: { type: Boolean, default: false },
   },
   // open-task-file：日程块里点了事项关联的文件芯片（{task, fileId}），由宿主决定怎么打开
   emits: ['open-conversation', 'open-task-file'],
@@ -136,6 +139,9 @@ export default {
     statsShown() {
       return this.sharedMemberCount == null ? this.stats : { ...this.stats, memberCount: this.sharedMemberCount }
     },
+    profileFieldsShown() {
+      return this.clientView ? this.profileFields.filter((f) => f.fieldKey !== 'nextStep') : this.profileFields
+    },
     backgroundRuns() {
       return Array.isArray(this.stats.backgroundRuns) ? this.stats.backgroundRuns : []
     },
@@ -164,10 +170,10 @@ export default {
       this.loadProjectCard()
       this.loadProfile()
       this.loadStats()
-      this.loadActivity()
+      if (!this.clientView) this.loadActivity()
       // 日程块自己读 taskStore（挂载与换项目时自取）；这里只在宿主显式刷新时让它强制重拉
       if (this.$refs.taskSchedule) this.$refs.taskSchedule.reload()
-      this.loadConversations({ reset: true })
+      if (!this.clientView) this.loadConversations({ reset: true })
       this.loadTemplateProfile()
     },
     /**

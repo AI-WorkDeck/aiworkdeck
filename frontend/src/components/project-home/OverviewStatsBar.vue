@@ -16,7 +16,7 @@
         <text class="stat-value">{{ $t('projects.memberCountLabel', { count: memberCount }, memberCount) }}</text>
         <text class="stat-caption">{{ $t('projects.memberCaption') }}</text>
       </view>
-      <view class="stat-tile">
+      <view v-if="!clientView" class="stat-tile">
         <text class="stat-value">{{ $t('projects.runCountLabel', { count: runCount }, runCount) }}</text>
         <text class="stat-caption">{{ runCaption }}</text>
       </view>
@@ -37,6 +37,8 @@ export default {
   props: {
     stats: { type: Object, default: () => ({}) },
     loading: { type: Boolean, default: false },
+    /** 客户成员：不显示后台任务一格 */
+    clientView: { type: Boolean, default: false },
   },
   computed: {
     fileLabel() {

@@ -350,7 +350,7 @@ type/priority/notes/assigneeId/remindBefore 与多文件关联表 `project_task_
   `loadSeq` 竞态护栏保留（`tests/project-home/calendar-load-race.test.mjs` 注入 `loadGlobal`）。宿主是工作台中栏「日程」标签，
   契约见下面「日程标签与标签快照」一节。`pages/calendar/calendar` 退成直链薄壳（进来即 reLaunch 工作台开日程标签），
   仍在 `utils/globalBack.js` 的 `SELF_NAV_ROUTES` 里（本页不渲染内容）。
-- **概览页 `TaskSchedule.vue` / 设置页 `PersonalTodosPanel.vue`**：都是 TaskRow + 全局/锁定项目的 TaskDialog；根类名 `task-schedule` / `panel-todos` 是 app-e2e 锚点。
+- **概览页 `TaskSchedule.vue` / 设置页 `PersonalTodosPanel.vue`**：都是 TaskRow + 全局/锁定项目的 TaskDialog；根类名 `task-schedule` / `panel-todos` 是 app-e2e 锚点。客户成员（账号角色 CLIENT）只读：没有新增、勾选、编辑、删除，类型图标不显示；勾选与类型在这两处用 `.is-read-only` 样式隐藏，因为 `TaskRow.vue` 在日程插件包的指纹里。`ProjectHomePane` 的 `clientView`（默认 false）为真时不渲染下一步、动态、AI 对话与后台任务格（dev-board#2665）。
 
 测试：`npm run test:calendar`（tests/calendar/）、`test:project-home` 里的 project-calendar-pane / workbench-task-entries / task-schedule / calendar-load-race。
 
