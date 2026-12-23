@@ -1,0 +1,49 @@
+# One-off server jar build (2026-12-23): the Mac mini build machine was unreachable.
+# Same steps and guards as readiness/ops/awd-server-jar-build.sh: exact commit, stamp, linux natives only.
+name: Server jar (one-off)
+on:
+  push:
+    branches: [ci/server-jar-ab9b9d8]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      COMMIT: ab9b9d8ee02cc6fa7a75d6eeeec89780e1fa8d14
+      SVC: cloud
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ab9b9d8ee02cc6fa7a75d6eeeec89780e1fa8d14
+          fetch-depth: 1
+      - name: Exact commit
+        run: test "$(git rev-parse HEAD)" = "$COMMIT"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: ./.github/actions/maven-setup
+      - run: mvn -B -q -f backend/plugin-api/pom.xml install
+      - name: Stamp and package
+        working-directory: backend
+        run: |
+          printf 'commit=%s\nbase=%s\npicks=\nservice=%s\n' "$COMMIT" "$COMMIT" "$SVC" > src/main/resources/awd-build.properties
+          mvn -B -q clean package -DskipTests -Djavacpp.platform=linux-x86_64
+          ls target/backend-*.jar
+      - name: Guards and kit
+        working-directory: backend
+        run: |
+          set -e
+          jars=(); for j in target/backend-*.jar; do [[ -f $j && $j != *original* ]] && jars+=("$j"); done
+          [[ ${#jars[@]} -eq 1 ]] || { echo "expected one jar"; exit 1; }
+          stamp=$(unzip -p "${jars[0]}" BOOT-INF/classes/awd-build.properties | sed -n 's/^commit=//p')
+          [[ $stamp == "$COMMIT" ]] || { echo "stamp mismatch"; exit 1; }
+          if unzip -l "${jars[0]}" | grep -qE 'BOOT-INF/lib/.*(macosx|windows)'; then echo "non-linux natives"; exit 1; fi
+          mkdir -p ../kit; name="backend-$SVC-${COMMIT:0:9}-linux-x86_64.jar"; cp "${jars[0]}" ../kit/$name
+          (cd ../kit && sha256sum "$name" | tee SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-jar-cloud-ab9b9d8ee
+          path: kit/
+          retention-days: 3
