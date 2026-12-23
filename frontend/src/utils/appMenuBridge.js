@@ -210,6 +210,9 @@ async function runAppCommand(verb, arg) {
       if (r && r.ok === false) toast(r.message || t('shell.menuLogsUnavailable'))
       return
     }
+    case 'showAbout':
+      if (host.shell && host.shell.showAbout) await host.shell.showAbout()
+      return
     case 'showShortcuts': {
       const rows = listAvailableCommands().filter((c) => c.accel)
       const body = rows.map((c) => c.accel.replace(/CmdOrCtrl/g, '⌘').replace(/Alt/g, '⌥').replace(/Shift/g, '⇧').replace(/\+/g, '') + '  ' + c.label)
