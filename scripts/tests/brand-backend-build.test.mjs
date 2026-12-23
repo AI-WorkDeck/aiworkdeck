@@ -23,7 +23,7 @@ test('a backend build holds the files of the current brand only', () => {
   const backend = path.join(root, 'backend')
   const out = path.join(backend, 'target/classes/brand')
   try {
-    for (const part of ['backend/pom.xml', 'backend/src/main/resources', 'official-plugins/lawfirm-management', 'sdk/plugin-sdk', 'brand']) {
+    for (const part of ['backend/pom.xml', 'backend/src/main/resources', 'backend/src/main/brand-build', 'official-plugins/lawfirm-management', 'sdk/plugin-sdk', 'brand']) {
       fs.cpSync(path.join(repo, part), path.join(root, part), { recursive: true, preserveTimestamps: true })
     }
     const ours = path.join(root, 'brand/aiworkdeck')
@@ -40,6 +40,7 @@ test('a backend build holds the files of the current brand only', () => {
       const inJar = execFileSync('jar', ['tf', jar], { encoding: 'utf8' }).split(/\r?\n/)
         .filter((f) => f.startsWith('brand/') && !f.endsWith('/')).map((f) => f.slice('brand/'.length)).sort()
       assert.deepEqual(inJar, expected, `${step}: jar`)
+      assert.match(fs.readFileSync(path.join(backend, 'target/classes/brand-build.properties'), 'utf8'), new RegExp(`^ownProduct=${brand === ours}$`, 'm'), step)
       const unpacked = fs.mkdtempSync(path.join(root, 'jar-'))
       execFileSync('jar', ['xf', jar, 'brand'], { cwd: unpacked })
       for (const file of expected) {

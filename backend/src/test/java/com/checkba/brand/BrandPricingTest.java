@@ -239,18 +239,19 @@ class BrandPricingTest {
     void ourOwnProductDoesNotStartWithoutThePricesOfItsUnlocks() throws Exception {
         Path source = Path.of("../brand/aiworkdeck");
         Files.copy(source.resolve("brand.json"), dir.resolve("brand.json"));
-        assertThrows(RuntimeException.class, () -> BrandConfig.load(dir), "no file");
+        assertThrows(RuntimeException.class, () -> BrandConfig.load(dir, true), "no file");
         Path prices = dir.resolve("pricing.json");
         Files.writeString(prices, "{");
-        assertThrows(RuntimeException.class, () -> BrandConfig.load(dir), "broken file");
+        assertThrows(RuntimeException.class, () -> BrandConfig.load(dir, true), "broken file");
         String all = Files.readString(source.resolve("pricing.json"));
         for (String unlock : List.of("clipboard.unlimited", "stage.unlimited")) {
             Files.writeString(prices, all.replaceFirst("\"" + unlock + "\"", "\"other\""));
-            String message = assertThrows(IllegalStateException.class, () -> BrandConfig.load(dir)).getMessage();
+            String message = assertThrows(IllegalStateException.class, () -> BrandConfig.load(dir, true)).getMessage();
             assertTrue(message.contains(unlock), message);
         }
         Files.writeString(prices, all);
-        assertTrue(BrandConfig.load(dir).isLimited("cn", "stage.unlimited"));
+        assertTrue(BrandConfig.load(dir, true).isLimited("cn", "stage.unlimited"));
+        assertTrue(BrandConfig.get().isLimited("cn", "no such price"), "this build is our own product");
     }
 
     @Test

@@ -16,6 +16,7 @@
     <properties>
         <!-- The brand to build: AWD_BRAND_DIR (profile "brand"), else the default brand. -->
         <awd.brand.dir>${project.basedir}/../brand/aiworkdeck</awd.brand.dir> <!-- brand-ok: the default brand -->
+        <awd.brand.own>true</awd.brand.own>
         <java.version>17</java.version> <!-- Compatible with 21 too -->
         <!-- Boot 3.5.16 是 3.5 线最后一个开源补丁（2026-06），之后的 CVE 只能逐项覆盖 BOM：
              jackson 2.21.4 / tomcat 10.1.55 / commons-lang3 3.17.0 / log4j-api 2.24.3 均有已公开漏洞。
@@ -349,6 +350,7 @@
             </activation>
             <properties>
                 <awd.brand.dir>${env.AWD_BRAND_DIR}</awd.brand.dir>
+                <awd.brand.own>false</awd.brand.own>
             </properties>
         </profile>
         <!-- 默认保留 MySQL 驱动（团队服务器 application-prod.yml）。企业洁净版 mvn -Dawd.clean=true 不含它：
@@ -475,6 +477,11 @@
                     <include>**/*.html</include>
                     <include>templates/**</include>
                 </includes>
+            </resource>
+            <!-- Says whether this is our own product. No class may name the default brand: it would be in the jar of every other brand. -->
+            <resource>
+                <directory>src/main/brand-build</directory>
+                <filtering>true</filtering>
             </resource>
             <!-- 律所管理官方 Web 插件随包内置（dev-board#1282）：源头仍在 official-plugins/，
                  这里只是打进 app.jar 的 bundled-plugins/，由 LawFirmBundledPluginInstaller 落盘。 -->

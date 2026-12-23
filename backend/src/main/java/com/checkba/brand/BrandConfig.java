@@ -42,7 +42,6 @@ public final class BrandConfig {
     /** Opens a file of the brand folder; null when it does not exist. */
     interface Folder { InputStream open(String relativePath) throws IOException; }
 
-    private static final String DEFAULT_BRAND_ID = "aiworkdeck"; // brand-ok: names the default brand
     private static final List<String> SITE_IDS = List.of("cn", "intl");
     /** The one-time purchases that lift a free limit. */
     private static final List<String> UNLOCKS = List.of("clipboard.unlimited", "stage.unlimited");
@@ -50,17 +49,20 @@ public final class BrandConfig {
             Pattern.compile("\\[\\[((?:brand|company|support|web|source|data|desktop)(?:\\.[a-z]+)?(?::[a-z]{2,8})?)]]");
 
     private static volatile BrandConfig current = load(path ->
-            BrandConfig.class.getResourceAsStream("/brand/" + path));
+            BrandConfig.class.getResourceAsStream("/brand/" + path), isOwnProduct());
 
     private final Folder files;
     private final JsonNode brand;
     /** pricing.json: what the brand sells, by site; empty when the brand has no such file. */
     private final JsonNode pricing;
+    /** Whether this is our own product, which always keeps its free limits. */
+    private final boolean ownProduct;
 
-    private BrandConfig(Folder files, JsonNode brand, JsonNode pricing) {
+    private BrandConfig(Folder files, JsonNode brand, JsonNode pricing, boolean ownProduct) {
         this.files = files;
         this.brand = brand;
         this.pricing = pricing;
+        this.ownProduct = ownProduct;
     }
 
     public static BrandConfig get() {
@@ -74,11 +76,30 @@ public final class BrandConfig {
         return before;
     }
 
+    /** Tests only: the brand in a folder, as another brand than ours. */
     static BrandConfig load(Path dir) {
-        return load(path -> Files.exists(dir.resolve(path)) ? Files.newInputStream(dir.resolve(path)) : null);
+        return load(dir, false);
     }
 
-    private static BrandConfig load(Folder files) {
+    static BrandConfig load(Path dir, boolean ownProduct) {
+        return load(path -> Files.exists(dir.resolve(path)) ? Files.newInputStream(dir.resolve(path)) : null, ownProduct);
+    }
+
+    /**
+     * Written by the build (src/main/brand-build). Only an explicit "false" makes it another brand, so our limits stay when
+     * the file is missing. The name of our brand must not be compared here: it would be in the class of every other brand.
+     */
+    private static boolean isOwnProduct() {
+        try (InputStream in = BrandConfig.class.getResourceAsStream("/brand-build.properties")) {
+            java.util.Properties build = new java.util.Properties();
+            if (in != null) build.load(in);
+            return !"false".equals(build.getProperty("ownProduct"));
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot read brand-build.properties", e);
+        }
+    }
+
+    private static BrandConfig load(Folder files, boolean ownProduct) {
         try (InputStream in = files.open("brand.json")) {
             if (in == null) throw new IllegalStateException("brand/brand.json is missing from the classpath; build with Maven");
             JsonNode brand = new ObjectMapper().readTree(in);
@@ -86,7 +107,7 @@ public final class BrandConfig {
             if (brand.path("sites") instanceof ObjectNode sites) {
                 SITE_IDS.stream().filter(id -> sites.has(id) && !sites.get(id).path("enabled").asBoolean(true)).forEach(sites::remove);
             }
-            BrandConfig config = new BrandConfig(files, brand, pricing(files));
+            BrandConfig config = new BrandConfig(files, brand, pricing(files), ownProduct);
             config.requireOwnUnlockPrices();
             return config;
         } catch (IOException e) {
@@ -105,7 +126,7 @@ public final class BrandConfig {
      * a file is missing, so it does not start then (missingUnlocks() in brand/tools/lib/brand.cjs: the same).
      */
     private void requireOwnUnlockPrices() {
-        if (!DEFAULT_BRAND_ID.equals(id())) return;
+        if (!ownProduct) return;
         for (String site : SITE_IDS) {
             if (!isEnabled(site)) continue;
             for (String unlock : UNLOCKS) {
@@ -147,7 +168,7 @@ public final class BrandConfig {
 
     /** Whether the free limit that an unlock lifts applies on a site: only where the unlock can be bought. */
     public boolean isLimited(String siteId, String unlock) {
-        return DEFAULT_BRAND_ID.equals(id()) || price(siteId, "unlocks", unlock) != null;
+        return ownProduct || price(siteId, "unlocks", unlock) != null;
     }
 
     /** The prices of a site; null means the default site. */
