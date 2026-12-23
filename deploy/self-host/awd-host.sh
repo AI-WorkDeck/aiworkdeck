@@ -508,7 +508,7 @@ https_problem() { # 从本机按正式域名访问官网；打不开时输出 cu
 cmd_check() {
   load; local bad=0 c="curl -s -m 20"; [ $SELF_CERT = 1 ] && c="$c --cacert $ETC/tls/ca.crt"
   local r=""; local h; for h in $WWW_HOST $CLOUD_HOST $CASE_HOST $APP_HOST; do r="$r --resolve $h:443:127.0.0.1"; done; c="$c $r"
-  t() { if [ "$2" = "$3" ]; then echo "通过  $1"; else echo "失败  $1（应为 $2，实际 $3）"; bad=1; fi; }
+  t() { if [ "$2" = "$3" ]; then echo "通过  $1"; else echo "失败  $1（应为 ${2:-空}，实际 $3）"; bad=1; fi; }
   code() { $c -o /dev/null -w '%{http_code}' "$@" || true; }
   local u; for u in postgresql@16-main nginx $UNITS awd-health-check.timer aiworkdeck-backup.timer; do t "服务 $u" active "$(systemctl is-active $u || true)"; done
   local why; why=$(https_problem); [ -z "$why" ] || echo "网站打不开的原因：$why"
@@ -528,7 +528,10 @@ cmd_check() {
   t "云后端内部接口对外关闭" 404 "$(code -X POST https://$CLOUD_HOST/api/internal/ref/list)"
   t "案件库内部接口对外关闭" 404 "$(code -X POST https://$CASE_HOST/api/internal/ref/list)"
   if [ "$ENABLE_APP" = 1 ]; then t "浏览器版工作台" 200 "$(code https://$APP_HOST/)"; t "工作台编辑器引擎" "200 br" "$($c -o /dev/null -w '%{http_code} %header{content-encoding}' https://$APP_HOST/zetaoffice/lowa/soffice.wasm)"; fi
-  systemctl start awd-health-check; local hc; hc=$(journalctl -u awd-health-check --since -30s -o cat --no-pager | grep -c '^FAIL' || true); t "监控没有告警" 0 "$hc"
+  # 只看这里启动的这一次巡检；刚刚重启服务时，定时巡检留下的告警不算
+  while [ "$(systemctl is-active awd-health-check)" = activating ]; do sleep 1; done
+  sleep 1; local since hc; since=$(date +%s); systemctl start awd-health-check || true; journalctl --sync
+  hc=$(journalctl -u awd-health-check --since "@$since" -o cat --no-pager | grep '^FAIL' || true); t "监控没有告警" "" "$hc"
   echo; echo "版本：$(cat $VAR/installed 2>/dev/null)；插件市场 $($c https://$WWW_HOST/api/registry/plugins | jq 'if type=="array" then length else (.plugins|length) end') 个插件，$($c https://$WWW_HOST/api/registry/skills | jq 'if type=="array" then length else (.skills|length) end') 个技能；最近备份：$(ls -1d "$BACKUP_DIR"/2* 2>/dev/null | tail -1 || true)"
   [ "$REHEARSAL" = 1 ] && echo "注意：现在是演练模式，短信和 AI 都是模拟的"
   [ $bad = 0 ] && echo "全部通过" || { echo "有失败项"; return 1; }
