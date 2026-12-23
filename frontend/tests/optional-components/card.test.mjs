@@ -5,7 +5,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import zh from '../../src/locales/zh-CN/components.js'
+import zhSource from '../../src/locales/zh-CN/components.js'
+import { brandText } from '../_lib/brand-text.mjs'
+
+const zh = brandText(zhSource)
 
 const source = readFileSync(new URL('../../src/components/OptionalComponentCard.vue', import.meta.url), 'utf8')
 const script = source.slice(source.indexOf('<script>') + 8, source.indexOf('</script>'))
