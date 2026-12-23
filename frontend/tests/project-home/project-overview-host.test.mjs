@@ -615,3 +615,8 @@ test('样式源码检查（不是真排版）——左栏错误框上边距：�
   assert.match(css, /\.home-template-line \{\s*padding: 0 var\(--awd-panel-pad-x\) var\(--awd-space-3\);/)
   assert.equal(pane.split('home-error-line').length - 1, 1)
 })
+
+test('任务弹窗开没开传给主列：工作台与直链页都接了', () => {
+  assert.match(PAGE, /<ProjectNextPane[\s\S]{0,900}:dialog-open="!!\(taskDialog && taskDialog\.visible\)"/)
+  assert.match(readFileSync(new URL('../../src/pages/project-home/project-home.vue', import.meta.url), 'utf8'), /<ProjectNextPane[\s\S]{0,560}:dialog-open="dialog\.visible"/)
+})

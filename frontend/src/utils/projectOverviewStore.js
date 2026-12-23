@@ -244,6 +244,18 @@ export function profileField(projectId, fieldKey) {
   return (field && field.fieldValue) || ''
 }
 
+/**
+ * 同一份档案的写动作排队：左栏存字段、主列完成 / 撤销手填的下一步都从这里过，前一个落地（或失败）了才轮到下一个。
+ * 否则先发的后到会盖掉新值，「完成」会清空一句还在路上的新内容。
+ */
+const profileQueues = new Map()
+export function queueProfileWrite(projectId, run) {
+  const key = String(projectId)
+  const mine = (profileQueues.get(key) || Promise.resolve()).then(run)
+  profileQueues.set(key, mine.catch(() => {}))
+  return mine
+}
+
 /** 保存一个档案字段并就地更新缓存；失败抛出，由调用方回滚。 */
 export async function saveProfileField(projectId, fieldKey, value) {
   const res = await saveProjectProfileField(projectId, fieldKey, value)

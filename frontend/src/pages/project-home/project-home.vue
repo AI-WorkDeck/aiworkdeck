@@ -32,6 +32,7 @@
           :has-client-members="null"
           :recheck-access="loadAccess"
           home-open
+          :dialog-open="dialog.visible"
           :importing="importing"
           @open-task="openTask"
           @open-file="onOpenFile"

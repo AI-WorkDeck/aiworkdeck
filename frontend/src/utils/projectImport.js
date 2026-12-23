@@ -36,13 +36,22 @@ export function importDroppedFiles(projectId, files) {
   return importEach(files, (file) => importDroppedFile(file, host.fs, (path) => importLocalFile(projectId, path, null)))
 }
 
+let choosing = false
+
 /** 系统文件选择框 → 导入。onStart 在用户选定之后、开始复制之前调用；取消时什么都不做。 */
 export async function chooseAndImportFiles(projectId, onStart = () => {}) {
   if (!host.fs || !host.fs.showOpenDialog) {
     uni.showToast({ title: t('fileTree.importDesktopOnly'), icon: 'none' })
     return 0
   }
-  const res = await host.fs.showOpenDialog({ properties: ['openFile', 'multiSelections'] })
+  if (choosing) return 0 // 连点两下不开两个选择框，同一批文件不导两遍
+  choosing = true
+  let res
+  try {
+    res = await host.fs.showOpenDialog({ properties: ['openFile', 'multiSelections'] })
+  } finally {
+    choosing = false
+  }
   const paths = (res && !res.canceled && res.filePaths) || []
   if (!paths.length) return 0
   onStart()

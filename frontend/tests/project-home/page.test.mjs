@@ -149,11 +149,11 @@ test('概览不内嵌 ChatInterface；样式外置；禁 emoji；浅色', () => 
 })
 
 test('保存失败必须通过 ref 调 ProfileHeader.restoreEdit，否则输入静默丢失', () => {
-  const i = PANE.indexOf('async onProfileSave(')
-  assert.ok(i > 0, '找不到 onProfileSave')
+  const i = PANE.indexOf('async saveField(')
+  assert.ok(i > 0, '找不到 saveField')
   const body = PANE.slice(i)
   const catchIdx = body.indexOf('catch')
-  assert.ok(catchIdx > 0, 'onProfileSave 没有 catch 分支')
+  assert.ok(catchIdx > 0, 'saveField 没有 catch 分支')
   const catchBody = body.slice(catchIdx)
   assert.match(catchBody, /restoreEdit\(/, 'catch 里必须调 restoreEdit，否则保存失败时用户刚敲的字会静默消失')
   assert.match(PANE, /<ProfileHeader[\s\S]*?ref="profileHeader"/, 'ProfileHeader 必须挂 ref 才能被父级调用 restoreEdit')

@@ -60,7 +60,7 @@
             class="profile-field-input"
             :value="draft"
             :placeholder="placeholderOf(f.fieldKey)"
-            :focus="true"
+            :focus="takeFocus"
             :confirm-hold="true"
             @input="onDraftInput"
             @keydown="onFieldKeydown"
@@ -104,7 +104,7 @@ import { profileRows, PROFILE_EDIT_ORDER } from '@/components/project-home/overv
 import { t } from '@/i18n'
 import AwdSelect from '@/components/AwdSelect.vue'
 import LinkGlyph from '@/components/project-home/LinkGlyph.vue'
-import { dropEarlyPick } from '@/components/project-home/actionGuard.js'
+import { CONFIRM_MS, dropEarlyPick } from '@/components/project-home/actionGuard.js'
 
 // 用 getter 动态取词，确保热切换语言时立即生效
 const PLACEHOLDERS = {
@@ -128,7 +128,7 @@ export default {
   },
   emits: ['save'],
   data() {
-    return { editing: false, editingKey: '', draft: '', opened: '', /** 别人刚改成的内容；null = 没有冲突 */ conflict: null, matterTypes: MATTER_TYPES }
+    return { editing: false, editingKey: '', draft: '', opened: '', /** 别人刚改成的内容；null = 没有冲突 */ conflict: null, /** 打开输入框时要不要聚焦 */ takeFocus: true, matterTypes: MATTER_TYPES }
   },
   computed: {
     shown() {
@@ -157,14 +157,24 @@ export default {
   watch: {
     // 换了项目就把半截的编辑态丢掉，避免把 A 项目的输入提交到 B 项目
     projectId() {
-      this.leaveEdit()
+      this.discard()
     },
     // 正展开着编辑时身份变了：编辑态里列着下一步原文，立刻退出
     canEdit(can) {
-      if (!can) this.leaveEdit()
+      if (!can) this.discard()
     },
   },
+  beforeUnmount() {
+    // 左栏收起、切到别的面板：等于离开输入框，写到一半的存下来
+    if (!this.editingKey || this.conflict !== null || this.untouched) return
+    const box = this.$el.querySelector('.profile-field-input input, input.profile-field-input, textarea.profile-field-input')
+    if (box) this.draft = box.value
+    this.commitEdit()
+  },
   created() {
+    this.kept = {} // 没存成、又被别的事岔开的字：{ [字段]: { value, conflict } }，再打开那一格时还给他
+    this.conflictAt = 0
+    this.untouched = false // 他在别处时还回来的字，还没动过：失焦不算保存
     this.selectShownAt = 0 // 事项类型的选项是什么时候展开的
   },
   mounted() {
@@ -205,15 +215,32 @@ export default {
       if (blank) this.startEdit(blank.fieldKey)
     },
     leaveEdit() {
+      this.keepDraft()
       this.cancelEdit()
       this.editing = false
     },
+    /** 换了项目、没有权限了：什么都不留 */
+    discard() {
+      this.cancelEdit()
+      this.kept = {}
+      this.editing = false
+    },
+    /** 停在一格上、写的还没存出去（别人改过了、没存成还回来的、选择框不靠失焦保存），又去干别的：先留着 */
+    keepDraft() {
+      if (this.editingKey && this.draft.trim() !== this.opened.trim()) this.kept[this.editingKey] = { value: this.draft, conflict: this.conflict }
+    },
     startEdit(fieldKey, { open = false } = {}) {
       if (!this.canEdit || this.stale) return
+      this.keepDraft()
       const f = this.fields.find((x) => x.fieldKey === fieldKey)
+      const kept = this.kept[fieldKey]
+      delete this.kept[fieldKey]
       this.editingKey = fieldKey
-      this.conflict = null // 上一个字段的提示不带过来，否则这个字段失焦不会保存
       this.draft = this.opened = (f && f.fieldValue) || ''
+      if (kept) this.draft = kept.value
+      this.showConflict(kept && kept.conflict !== null && kept.value !== this.opened ? this.opened : null) // 上一个字段的提示不带过来
+      this.takeFocus = true
+      this.untouched = false
       this.focusNextStep()
       this.takeMatterSelect(open)
     },
@@ -237,16 +264,9 @@ export default {
         if (this.editingKey === 'matterType') this.commitEdit()
         this.focusField('matterType')
       })
-      if (!open) return select.focusTrigger()
-      select.openMenu()
-      await this.$nextTick()
-      // 不带滚动：左栏一滚，AwdSelect 会把刚展开的菜单收掉
-      const item = select.$el.querySelectorAll('.awd-select-item')[Math.max(0, select.value)]
-      if (!item) return
-      item.focus({ preventScroll: true })
-      // 排在末尾的选项：只滚菜单自己，让它露出来
-      const menu = item.closest('.awd-select-menu')
-      menu.scrollTop = Math.max(0, item.offsetTop + item.offsetHeight - menu.clientHeight)
+      // 焦点留在选择框上，不放到选项上：选项上按一下回车就存了。方向键（或再按一下）才进选项
+      if (this.takeFocus) select.focusTrigger()
+      if (open) select.openMenu()
     },
     async focusField(fieldKey) {
       await this.$nextTick()
@@ -262,8 +282,13 @@ export default {
     },
     /** uni 的 input 把值放在 detail 里 */
     onDraftInput(event) {
-      const detail = event.detail
-      this.draft = detail && detail.value != null ? detail.value : event.target.value
+      this.untouched = false
+      this.draft = this.typedValue(event)
+    },
+    typedValue(event) {
+      const { detail, target } = event || {}
+      const value = detail && detail.value != null ? detail.value : target && target.value
+      return typeof value === 'string' ? value : this.draft
     },
     /** 只认输入框自己收到的按下：回车保存、Esc 放弃，之后焦点回到这个字段上 */
     onFieldKeydown(event) {
@@ -273,6 +298,8 @@ export default {
       // 输入法上屏的回车不是保存；Shift+回车换行
       if (e.isComposing || e.keyCode === 229 || e.shiftKey) return
       e.preventDefault()
+      // 提示刚弹出来，焦点是程序给的：上一次保存连按的第二下不能当成「用我的替换」
+      if (e.key === 'Enter' && this.conflict !== null && Date.now() - this.conflictAt < CONFIRM_MS) return
       const field = this.editingKey
       if (e.key === 'Escape') {
         e.stopPropagation()
@@ -288,20 +315,29 @@ export default {
       this.draft = ''
       this.conflict = null
     },
+    showConflict(latest) {
+      this.conflict = latest
+      this.conflictAt = Date.now()
+    },
     /** 离开输入框等于保存；正提示着「别人改过了」时不算，要他自己按回车决定 */
-    onFieldBlur() {
-      if (this.conflict === null) this.commitEdit()
+    onFieldBlur(event) {
+      if (!this.editingKey || this.conflict !== null) return
+      // uni 的 input 事件有 100 毫秒节流、失焦不补发：最后几个字以失焦这一下带来的为准
+      const typed = this.typedValue(event)
+      if (typed !== this.draft) this.untouched = false
+      this.draft = typed
+      if (!this.untouched) this.commitEdit()
     },
     commitEdit() {
       // 回车与随后的 blur 会先后各来一次，第一次已清空 editingKey，第二次直接返回
       if (!this.editingKey) return
       const fieldKey = this.editingKey
       const value = this.draft
-      // 与打开时逐字相同就不存。系统推算的值（source='default'）也一样：
-      // 只是打开看一眼又关上，不能把它变成「用户填写」
+      // 与打开时相同就不存，只差首尾空格也算相同。系统推算的值（source='default'）也一样：
+      // 只是打开看一眼又关上（或连按两下空格），不能把它变成「用户填写」
       const beforeValue = this.opened
       this.cancelEdit()
-      if (value === beforeValue) return
+      if (value.trim() === beforeValue.trim()) return
       this.$emit('save', { fieldKey: fieldKey, value: value, opened: beforeValue })
     },
     // AwdSelect 直接抛下标
@@ -313,18 +349,26 @@ export default {
     // 真实请求可能失败（网络抖动、权限刚好被收回等），届时 fields 不会更新成新值，
     // 而 draft 已经清空——律师刚敲的可能是带日期的完整句子，丢了只能凭记忆重打，
     // 且不会发觉自己丢了什么。父级容器必须在保存失败的 catch 里调用它，否则用户输入会丢。
+    // 正在编辑别的（或同一格里更新的内容）就先留着（再打开那一格时给他），返回 false，由父级说一声没存成。
     // opened 是打开编辑时的原值：改回原样就等于没改，不存；conflict 是别人刚改成的内容。
     restoreEdit(fieldKey, value, { opened = '', conflict = null } = {}) {
-      if (!this.canEdit) return // 保存失败正是因为没权限了：不再打开编辑态
+      if (!this.canEdit) return true // 保存失败正是因为没权限了：不再打开编辑态
+      if (this.editingKey) {
+        this.kept[fieldKey] = { value, conflict }
+        return false
+      }
+      // 存的时候他已经去别处打字了：不抢焦点，否则他接着按回车就等于「用我的替换」
+      const at = document.activeElement
+      this.takeFocus = !at || at === document.body || this.$el.contains(at)
+      this.untouched = !this.takeFocus
       this.editing = true
       this.editingKey = fieldKey
       this.draft = value
       this.opened = opened
-      this.conflict = conflict
-      // 存的时候他已经去别处打字了：不抢焦点，否则他接着按回车就等于「用我的替换」
-      const at = document.activeElement
-      if (!at || at === document.body || this.$el.contains(at)) this.focusNextStep()
+      this.showConflict(conflict)
+      if (this.takeFocus) this.focusNextStep()
       this.takeMatterSelect(false)
+      return true
     },
   },
 }

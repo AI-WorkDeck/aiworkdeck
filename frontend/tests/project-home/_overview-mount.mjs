@@ -52,12 +52,12 @@ function evaluate(code, load, dir) {
     return ''
   })
   const exported = [...body.matchAll(/^export\s+(?:async\s+)?(?:function\*?|const|let|class)\s+([\w$]+)/gm)].map((m) => m[1])
-  const out = body.replace(/^export\s+default\s+/m, 'const __default = ').replace(/^export\s+/gm, '')
+  const out = body.replace(/^export\s*\{[^}]*\}\s*from.*$/gm, '').replace(/^export\s+default\s+/m, 'const __default = ').replace(/^export\s+/gm, '')
   return new Function(...names, `${out}\nreturn { ${[...exported, ...(/const __default = /.test(out) ? ['default: __default'] : [])].join(', ')} }`)(...values)
 }
 
 /** api：services/api.js 的假实现，没给的调用会抛错（用来证明「没有请求」）。 */
-export function loadApp({ api = {}, host = {}, desktop = false, real = [] } = {}) {
+export function loadApp({ api = {}, host = {}, desktop = false, real = [], blank = [] } = {}) {
   const calls = []
   const sessionListeners = new Set()
   const toasts = []
@@ -83,6 +83,8 @@ export function loadApp({ api = {}, host = {}, desktop = false, real = [] } = {}
     [resolve(SRC, 'components/AwdInlineError.vue')]: { default: { name: 'AwdInlineError', props: ['error', 'messageText'], emits: ['action'], template: '<div class="awd-inline-error" tabindex="-1" @click="$emit(\'action\', \'retry\')">{{ messageText }}<i tabindex="0"></i></div>' } },
     [resolve(SRC, 'components/AwdSelect.vue')]: { default: { name: 'AwdSelect', template: '<div><slot /></div>', data: () => ({ open: false }), methods: { focusTrigger() {}, openMenu() {}, focusOption() {} } } },
   }
+  // blank：与这次要看的无关、又带着一串依赖的子组件，画成空的
+  for (const rel of blank) stubs[resolve(SRC, rel)] = { default: { template: '<div></div>' } }
   // real：这几个公共组件用真的（uni 在 H5 上把 @tap 编译成 click）
   for (const rel of real) delete stubs[resolve(SRC, rel)]
   const cache = new Map()
@@ -120,6 +122,7 @@ export function mount(component, props, on = {}) {
   ]))
   let vm
   const app = Vue.createApp({ render: () => Vue.h(component, { ...state, ...listeners, ref: (r) => { if (r) vm = r } }) })
+  app.directive('awd-modal', {})
   app.config.globalProperties.$t = t
   app.config.globalProperties.$i18n = { locale: 'zh-CN' }
   app.config.globalProperties.$te = (key) => t(key) !== key

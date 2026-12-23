@@ -58,7 +58,7 @@ import { isLiveRun, loadErrorText } from '@/components/project-home/overviewNext
 import { templateProfileLine } from '@/utils/projectHomeFormat.js'
 import { taskStore, loadProjectTasks } from '@/utils/taskStore.js'
 import { onSessionChanged } from '@/utils/auth.js'
-import { loadOverview, loadOverviewPart, rereadProfile, overviewPart, putOverviewPart, saveProfileField } from '@/utils/projectOverviewStore.js'
+import { loadOverview, loadOverviewPart, queueProfileWrite, rereadProfile, overviewPart, putOverviewPart, saveProfileField } from '@/utils/projectOverviewStore.js'
 
 export default {
   name: 'ProjectHomePane',
@@ -163,6 +163,8 @@ export default {
   },
   created() {
     this.loadHeld = false
+    this.saveSeq = {}
+    this.saving = {}
     this.syncAccess()
   },
   mounted() {
@@ -212,26 +214,40 @@ export default {
       if (!this.isLawyer) return
       loadProjectTasks(this.projectId, options).catch((e) => console.warn('[ProjectHomePane] 读取任务失败', e))
     },
-    async onProfileSave(payload) {
+    onProfileSave(payload) {
       const pid = this.projectId
+      const key = payload.fieldKey
+      const mine = this.saveSeq[key] = (this.saveSeq[key] || 0) + 1
+      // 打开编辑时，同一个字段上一次改的可能还在路上：它落地之后不算「别人改过」
+      const own = this.saving[key]
+      this.saving[key] = payload.value
+      const latestSave = () => this.saveSeq[key] === mine
+      return queueProfileWrite(pid, () => this.saveField(pid, { ...payload, own }, latestSave))
+    },
+    /** latestSave()：这之后同一个字段没有再存过；payload.own：同一字段上一次还在路上的自己的内容 */
+    async saveField(pid, payload, latestSave) {
+      let unsure = false
+      /** 把编辑框和他写的字还回去。他已经改了更新的、或正在改别的，就不还，说一声没存成 */
       const restoreEdit = (more) => {
-        if (pid === this.projectId && this.$refs.profileHeader) this.$refs.profileHeader.restoreEdit(payload.fieldKey, payload.value, more)
+        if (pid !== this.projectId || !this.$refs.profileHeader) return true
+        return latestSave() && this.$refs.profileHeader.restoreEdit(payload.fieldKey, payload.value, more)
       }
+      const failed = (e) => uni.showToast({ title: errorText(e, this.$t('projects.saveFailed')), icon: 'none' })
       try {
         if (payload.fieldKey === 'nextStep') {
           // 后端对客户把「下一步」当作没填返回，和别人清空了长得一样：动它之前先确认我还是律师
           const verdict = this.recheckAccess ? await this.recheckAccess() : undefined
           await this.$nextTick()
           if (pid !== this.projectId) return
-          if (!this.access || !this.accessReady) return restoreEdit({ opened: payload.opened }) // 没弄清：只还他自己写的
+          if (!this.access || !this.accessReady) return restoreEdit({ opened: payload.opened }) || failed() // 没弄清：只还他自己写的
           // 下一步是大家都会改的一整句话：写之前先重读，打开编辑之后别人改过就不盖掉，把新的和自己写的都摆出来
           const fields = verdict !== false && this.access.canEdit ? await rereadProfile(pid, { keep: false }) : []
           const latest = nextStepIn(fields)
           if (latest === null) return this.$refs.profileHeader && this.$refs.profileHeader.leaveEdit() // 已经是客户
-          if (latest === payload.value) return putOverviewPart(pid, 'profile', fields)
-          if (latest !== payload.opened) {
+          if (latest === payload.value.trim()) return putOverviewPart(pid, 'profile', fields)
+          if (latest !== payload.opened && (payload.own == null || latest !== payload.own.trim())) {
             putOverviewPart(pid, 'profile', fields)
-            return restoreEdit({ opened: latest, conflict: latest })
+            return restoreEdit({ opened: latest, conflict: latest }) || failed()
           }
         }
         await saveProfileField(pid, payload.fieldKey, payload.value)
@@ -239,7 +255,10 @@ export default {
         // ProfileHeader.commitEdit 是乐观退出：emit('save') 后立刻清空编辑态回退显示旧值。
         // 请求真失败时必须把编辑态和刚敲的字还给用户，否则输入静默消失。
         restoreEdit({ opened: payload.opened })
-        uni.showToast({ title: errorText(e, this.$t('projects.saveFailed')), icon: 'none' })
+        failed(e)
+        unsure = true // 也许已经存进去、只是回包丢了：再改一次时读到的若是它，不算别人改的
+      } finally {
+        if (!unsure && latestSave()) delete this.saving[payload.fieldKey]
       }
     },
   },

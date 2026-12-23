@@ -55,7 +55,7 @@ const feed = async (pane) => {
 /** 鼠标点的（detail 为 1）；element.click() 与键盘一样 detail 为 0 */
 const mouseClick = (el) => el.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }))
 /** 越过连点保护（600ms） */
-const cool = (pane) => { pane.vm().$.ctx.guard.until = 0 }
+const cool = (pane) => { Object.assign(pane.vm().$.ctx.guard, { until: 0, keyUndoAt: 0 }) }
 /** 等过了保护期再用鼠标点「撤销」 */
 const clickUndo = (pane) => { cool(pane); mouseClick(pane.$('.next-undo-btn')) }
 
@@ -104,7 +104,7 @@ test('上限 5 行与「查看全部」：任务、文件、对话', async () =>
   assert.equal(pane.$$('.next-file-row').length, 5)
   assert.equal(pane.$$('.next-conversation-row').length, 5)
   assert.equal(pane.$('.next-tasks .next-view-all').textContent, '查看全部（7）')
-  for (const b of pane.$$('.next-view-all')) b.click()
+  for (const b of pane.$$('.next-view-all')) { cool(pane); b.click() }
   assert.deepEqual(pane.emitted.map((e) => e[1]), ['files', 'conversations'], '任务就地展开，不通知宿主')
   pane.unmount()
 })
@@ -513,16 +513,16 @@ test('任务组：标题随主角变；「查看全部」就地展开再收起�
   assert.equal(pane.$('.next-hero-peers').textContent, '另有 6 件已逾期')
   assert.equal(toggle().textContent, '查看全部（8）')
   assert.equal(toggle().getAttribute('aria-expanded'), 'false')
-  toggle().click()
+  cool(pane); toggle().click()
   await settle()
   assert.deepEqual(keys(), ['task-2', 'task-3', 'task-4', 'task-5', 'task-6', 'task-7', 'next', 'task-30'])
   assert.equal(document.activeElement.closest('.next-row').dataset.rowKey, 'task-6', '焦点到新露出来的第一行')
   assert.equal(toggle().textContent, '收起')
   assert.equal(toggle().getAttribute('aria-expanded'), 'true')
-  toggle().click()
+  cool(pane); toggle().click()
   await settle()
   assert.deepEqual(keys(), ['task-2', 'task-3', 'task-4', 'task-5', 'next'])
-  pane.$('.next-hero-peers').click()
+  cool(pane); pane.$('.next-hero-peers').click()
   await settle()
   assert.deepEqual(keys(), ['task-2', 'task-3', 'task-4', 'task-5', 'task-6', 'task-7', 'next'])
   assert.equal(toggle().textContent, '查看全部（8）', '还有以后的没列出来')
@@ -570,7 +570,7 @@ test('换项目：展开的列表、撤销条不带过去，按新项目重新�
   const pane = await open(world)
   pane.$('.next-complete').click()
   await settle()
-  pane.$('.next-tasks .next-view-all').click()
+  cool(pane); pane.$('.next-tasks .next-view-all').click()
   await settle()
   assert.equal(pane.$$('.next-task-row').length, 6)
   pane.state.projectId = 4
@@ -928,7 +928,7 @@ test('键盘勾选列表里的一行：离场动画期间那行还在 DOM，焦�
   mouse.unmount()
 })
 
-test('焦点在「撤销」上时 6 秒不走，移开才走；点完撤销焦点交给主角的主按钮，没有就标题或第一行', async (ctx) => {
+test('焦点在「撤销」上时 6 秒不走，移开才走；点完撤销焦点回到原来那一行的主体', async (ctx) => {
   const pane = await open(backend({ tasks: [{ id: 1, title: 'A', dueDate: key(0) }, { id: 2, title: 'B', dueDate: key(1) }] }))
   ctx.mock.timers.enable({ apis: ['setTimeout'] })
   pane.$('[data-row-key="task-2"] .next-check').focus()
@@ -946,7 +946,7 @@ test('焦点在「撤销」上时 6 秒不走，移开才走；点完撤销焦�
   clickUndo(pane)
   await settle()
   assert.equal(pane.$('.next-undo'), null)
-  assert.equal(document.activeElement, pane.$('.next-hero-actions button'))
+  assert.equal(document.activeElement, pane.$('[data-row-key="task-2"] .next-row-main'))
   cool(pane)
   pane.$('[data-row-key="task-2"] .next-check').focus()
   pane.$('[data-row-key="task-2"] .next-check').click()
@@ -1482,6 +1482,8 @@ async function pressKey(k, over = {}) {
   if (k === 'Enter' && now.tagName === 'INPUT') now.dispatchEvent(new window.Event('confirm', { bubbles: true })) // uni 的 confirm 挂在 keyup 上
   await settle()
 }
+/** 提示看清楚了再按（过了保护期） */
+const readConflict = (home) => { home.vm().$refs.profileHeader.$.ctx.conflictAt = 0 }
 async function editing(over = {}) {
   const world = backend({ profile: { client: '甲', counterparty: '乙', matterType: 'x', openedAt: '2026-12-22' }, nextStep: '原来的' })
   const get = world.api.getProjectProfile
@@ -1574,6 +1576,7 @@ test('左栏改下一步：打开编辑之后别人改过，就不盖掉——�
     assert.deepEqual(e.saves, [], '失焦不自动重存')
     assert.equal(e.input().value, '我写的')
     window.HTMLElement.prototype.focus.call(e.input())
+    if (how === 'Enter') { await pressKey('Enter'); assert.ok(e.input(), '提示刚弹出来就按下的回车不算'); readConflict(e.home) }
     await pressKey(how)
     assert.equal(e.input(), null)
     assert.equal(e.home.$('.profile-conflict'), null)
@@ -1585,7 +1588,7 @@ test('左栏改下一步：打开编辑之后别人改过，就不盖掉——�
   await again.enter('nextStep')
   again.type('我写的'); again.world.db.fields.nextStep = '第一次'
   await pressKey('Enter')
-  again.world.db.fields.nextStep = '第二次'
+  again.world.db.fields.nextStep = '第二次'; readConflict(again.home)
   window.HTMLElement.prototype.focus.call(again.input())
   await pressKey('Enter')
   assert.equal(again.home.$('.profile-conflict-text').textContent, '第二次')
@@ -2009,7 +2012,7 @@ test('重查身份期间成员名单短暂回到「不知道」：仍按点下�
   pane.unmount()
 })
 
-test('键盘按主角上的「标为完成」：焦点到「撤销」；撤销之后回到主角的主按钮。鼠标点的不移焦点', async () => {
+test('键盘按主角上的「标为完成」：焦点到「撤销」；撤销之后回到主角的标题。鼠标点的不移焦点', async () => {
   for (const world of [backend({ tasks: TWO() }), backend({ nextStep: '手填', tasks: [{ id: 2, title: 'B', dueDate: key(9) }] })]) {
     const pane = await open(world)
     pane.$('.next-complete').focus()
@@ -2017,14 +2020,14 @@ test('键盘按主角上的「标为完成」：焦点到「撤销」；撤销�
     await settle()
     assert.equal(document.activeElement, pane.$('.next-undo-btn'))
     clickUndo(pane); await settle()
-    assert.equal(document.activeElement, pane.$('.next-hero-actions button'))
+    assert.equal(document.activeElement, pane.$('.next-hero-title'))
     pane.unmount()
   }
   const mouse = await open(backend({ tasks: TWO() }))
   const button = mouse.$('.next-complete')
   button.focus()
   button.dispatchEvent(new window.MouseEvent('click', { bubbles: true, detail: 1 })); await settle()
-  assert.equal(document.activeElement, button)
+  assert.equal(document.activeElement, document.body, '不去「撤销」；也不留在按钮上——它已经是下一件的了')
   mouse.unmount()
 })
 
@@ -2043,11 +2046,11 @@ async function matterEditing(profile = { client: '甲', counterparty: '乙', mat
 const looked = (home) => { home.vm().$refs.profileHeader.$.ctx.selectShownAt = 0 }
 const optionKey = async (k) => { document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); await settle() }
 
-test('事项类型：点一下（或回车）就展开选项，焦点在选项上；选了、选了同一项、Esc、点别处，焦点都回到这一行', async () => {
-  const pickOther = async (e) => { await optionKey('ArrowDown'); await optionKey('Enter') }
+test('事项类型：点一下（或回车）就展开选项，焦点留在选择框上；选了、选了同一项、Esc、点别处，焦点都回到这一行', async () => {
+  const pickOther = async (e) => { await optionKey('ArrowDown'); await optionKey('ArrowDown'); await optionKey('Enter') }
   const ways = {
     选了另一项: [pickOther, 1],
-    选了同一项: [async (e) => { looked(e.home); await optionKey('Enter') }, 0],
+    选了同一项: [async (e) => { await optionKey('Enter'); assert.equal(document.activeElement, e.items()[0]); looked(e.home); await optionKey('Enter') }, 0],
     Esc: [async () => optionKey('Escape'), 0],
     点别处: [async (e) => { e.home.$('.awd-select-mask').click(); await settle() }, 0],
     鼠标选: [async (e) => { e.items().at(-1).click(); await settle() }, 1],
@@ -2057,13 +2060,9 @@ test('事项类型：点一下（或回车）就展开选项，焦点在选项�
     const current = probe.types[0]
     probe.home.unmount()
     const e = await matterEditing({ client: '甲', counterparty: '乙', matterType: current, openedAt: 'y' })
-    const focus = window.HTMLElement.prototype.focus, scrolls = []
-    window.HTMLElement.prototype.focus = function (o) { if (this.classList.contains('awd-select-item')) scrolls.push(!(o && o.preventScroll)); return focus.call(this, o) }
     e.row().focus(); e.row().click(); await settle()
-    window.HTMLElement.prototype.focus = focus
-    assert.deepEqual(scrolls, [false], '聚焦选项不带动滚动：一滚菜单就被收掉')
     assert.equal(e.items().length, e.types.length, name + '：第一次就展开')
-    assert.equal(document.activeElement, e.items()[0], name + '：焦点在当前项上')
+    assert.equal(document.activeElement, e.trigger(), name + '：焦点不直接放在选项上，选项上按一下就存了')
     await act(e)
     assert.equal(e.items().length, 0)
     assert.equal(e.trigger(), null, name + '：回到平时的样子')
@@ -2209,8 +2208,8 @@ test('按住回车不放：在「补充案件信息」或空的事项类型那�
   await hold('Enter')
   assert.deepEqual(saves, [])
   assert.ok(home.$$('.awd-select-item').length > 0, '第一下照常展开')
-  looked(home); await optionKey('Enter')
-  assert.equal(saves.length, 1, '松开再按一次才算选')
+  await optionKey('ArrowDown'); await optionKey('Enter')
+  assert.equal(saves.length, 1, '用方向键挑过再按才算选')
   home.unmount()
 })
 
@@ -2254,7 +2253,7 @@ test('键盘连按两下、或按住「标为完成」：只算完成，不会�
 test('事项类型保存失败、选择框带着新值还回来：再选同一项就是重试，不是放弃', async () => {
   const e = await matterEditing({ client: '甲', counterparty: '乙', matterType: '公司治理', openedAt: 'y' }, true)
   e.row().focus(); e.row().click(); await settle()
-  await optionKey('ArrowDown'); await optionKey('Enter')
+  await optionKey('ArrowDown'); await optionKey('ArrowDown'); await optionKey('Enter')
   assert.equal(e.saves.length, 1)
   assert.equal(document.activeElement, e.trigger())
   await optionKey('Enter'); looked(e.home); await optionKey('Enter')
@@ -2346,14 +2345,14 @@ test('键盘按「重试」读到之后，焦点到编辑入口；还没读到�
   home.unmount()
 })
 
-test('案子里只有这一件事：键盘完成再撤销，焦点回到主角的主按钮，不掉到页面开头', async () => {
+test('案子里只有这一件事：键盘完成再撤销，焦点回到主角的标题，不掉到页面开头', async () => {
   for (const world of [{ tasks: [{ id: 1, title: 'A', dueDate: key(0) }] }, { nextStep: '手填' }]) {
     const pane = await open(backend(world))
     pane.$('.next-complete').focus(); await hold('Enter', 0)
     assert.equal(document.activeElement, pane.$('.next-undo-btn'))
     cool(pane)
     await hold('Enter', 0)
-    assert.equal(document.activeElement, pane.$('.next-hero-actions button'))
+    assert.equal(document.activeElement, pane.$('.next-hero-title'))
     pane.unmount()
   }
 })
@@ -2426,31 +2425,11 @@ test('键盘连按两下、或按住「撤销」：只撤销，不会接着又�
     await act()
     assert.equal(world.db.fields.nextStep, '手填')
     assert.equal(pane.$('.next-undo'), null)
-    assert.equal(document.activeElement, pane.$('.next-complete'))
+    assert.equal(document.activeElement, pane.$('.next-hero-title'), '不落在会写数据的按钮上')
     cool(pane)
-    await hold('Enter', 0)
+    pane.$('.next-complete').focus(); await hold('Enter', 0)
     assert.equal(world.db.fields.nextStep, '')
     pane.unmount()
-  }
-})
-
-test('事项类型：当前项排在末尾，展开后只滚菜单自己让它露出来；排在前面的不滚', async (ctx) => {
-  const proto = window.HTMLElement.prototype
-  const define = (name, get) => { const old = Object.getOwnPropertyDescriptor(proto, name); Object.defineProperty(proto, name, { configurable: true, get }); ctx.after(() => (old ? Object.defineProperty(proto, name, old) : delete proto[name])) }
-  define('offsetHeight', () => 32)
-  define('offsetTop', function () { return [...this.parentElement.children].indexOf(this) * 32 })
-  const height = Object.getOwnPropertyDescriptor(window.Element.prototype, 'clientHeight')
-  Object.defineProperty(window.Element.prototype, 'clientHeight', { configurable: true, get: () => 280 })
-  ctx.after(() => Object.defineProperty(window.Element.prototype, 'clientHeight', height))
-  for (const [type, top] of [['非法律事务', 11 * 32 - 280], ['公司治理', 0]]) {
-    const e = await matterEditing({ client: '甲', counterparty: '乙', matterType: type, openedAt: 'y' })
-    assert.equal(e.types.length, 11)
-    e.row().click(); await settle()
-    assert.equal(e.home.$('.awd-select-menu').scrollTop, top)
-    assert.match(document.activeElement.textContent, new RegExp(type))
-    assert.equal(e.home.$('.project-home-pane').scrollTop, 0)
-    assert.equal(e.items().length, 11, '菜单没有被收掉')
-    e.home.unmount()
   }
 })
 
@@ -2481,7 +2460,7 @@ for (const [slip, act] of Object.entries(SLIPS)) {
     await act(ctx, pa.$('.next-complete'), () => pa.$('.next-complete'))
     assert.deepEqual(done(a), [1])
     // 完成之后立刻点「撤销」同样不算；过了保护期才算
-    ctx.mock.timers.tick(700)
+    ctx.mock.timers.tick(1300)
     const undoIt = async () => act(ctx, pa.$('.next-undo-btn'), () => pa.$('.next-complete'))
     if (pa.$('.next-undo-btn')) { a.db.log.length = 0; await undoIt(); assert.deepEqual(done(a), []); assert.deepEqual(a.db.log.filter((x) => x.startsWith('update')), ['update:OPEN']) }
     pa.unmount()
@@ -2495,7 +2474,7 @@ for (const [slip, act] of Object.entries(SLIPS)) {
     c.db.log.length = 0
     await act(ctx, pc.$('.next-complete'), () => pc.$('.next-complete'))
     assert.deepEqual(c.db.log.filter((x) => x === 'clear' || x === 'create' || x === 'save'), ['create', 'clear'])
-    ctx.mock.timers.tick(700)
+    ctx.mock.timers.tick(1300)
     c.db.log.length = 0
     await act(ctx, pc.$('.next-undo-btn'), () => pc.$('.next-complete'))
     assert.equal(c.db.fields.nextStep, '手填')
@@ -2600,4 +2579,367 @@ test('档案读失败、有到点的任务：主角是它；左栏概览正开�
   assert.deepEqual(await shows({ homeOpen: false }), ['A', true])
   assert.deepEqual(await shows({ homeOpen: true, provisional: true }), ['A', true], '身份没确认时左栏什么都不说')
   assert.deepEqual(await shows({ homeOpen: true }, { fail: { files: true } }), ['A', true], '文件读不到仍要说')
+})
+
+// ---- 第二批误触：按钮底下换了东西 ----
+const statuses = (w) => w.db.tasks.filter((t) => t.status === 'DONE').map((t) => t.id)
+const EIGHT = () => Array.from({ length: 8 }, (_, i) => ({ id: i + 1, title: 'T' + i, dueDate: key(5 + i) }))
+
+test('「查看全部」连按两下或双击：不会完成刚露出来的任务；焦点落在新露出第一行的主体上', async () => {
+  for (const by of ['键盘', '鼠标']) {
+    const world = backend({ tasks: EIGHT() })
+    const pane = await open(world)
+    const all = pane.$('.next-tasks .next-view-all')
+    all.focus()
+    if (by === '键盘') { await hold('Enter', 0); await hold('Enter', 0) } else {
+      mouseClick(all); await settle()
+      assert.ok(pane.$('[data-row-key="task-7"]'))
+      mouseClick(pane.$('[data-row-key="task-7"] .next-check')); await settle()
+    }
+    assert.deepEqual(statuses(world), [])
+    if (by === '鼠标') assert.equal(document.activeElement, pane.$('[data-row-key="task-7"] .next-row-main'))
+    // 收起那一下同样
+    cool(pane); mouseClick(pane.$('.next-tasks .next-view-all')); await settle()
+    mouseClick(pane.$('[data-row-key="task-2"] .next-check')); await settle()
+    assert.deepEqual(statuses(world), [])
+    cool(pane); mouseClick(pane.$('[data-row-key="task-2"] .next-check')); await settle()
+    assert.deepEqual(statuses(world), [2])
+    pane.unmount()
+  }
+})
+
+test('列表行：完成失败、或撤销之后，焦点回到那一行的主体；接着按回车是打开那件任务，不会完成主角', async () => {
+  for (const [name, row] of [['失败', 'task-2'], ['撤销', 'task-2'], ['失败', 'next'], ['撤销', 'next']]) {
+    const world = backend({ tasks: TWO(), nextStep: '手填', fail: name === '失败' ? { 'update:DONE': true } : {} })
+    const pane = await open(world)
+    pane.$(`[data-row-key="${row}"] .next-check`).focus(); await hold('Enter', 0)
+    if (name === '撤销') { cool(pane); assert.equal(document.activeElement, pane.$('.next-undo-btn')); await hold('Enter', 0) }
+    assert.equal(document.activeElement, pane.$(`[data-row-key="${row}"] .next-row-main`), name + row)
+    cool(pane); await hold('Enter', 0)
+    assert.deepEqual(statuses(world), [])
+    assert.equal(world.db.fields.nextStep, '手填')
+    pane.unmount()
+  }
+})
+
+test('程序移动焦点只有「完成后到撤销」一处落在会写数据的按钮上：只剩主角时回到标题', async () => {
+  const pane = await open(backend({ tasks: [{ id: 1, title: 'A', dueDate: key(0) }] }))
+  pane.$('.next-complete').focus(); await hold('Enter', 0)
+  cool(pane); await hold('Enter', 0)
+  assert.equal(document.activeElement, pane.$('.next-hero-title'))
+  const src = readFileSync(new URL('../../src/components/project-home/ProjectNextPane.vue', import.meta.url), 'utf8')
+  assert.equal((src.match(/undoButton\.focus\(\)/g) || []).length, 1)
+  assert.doesNotMatch(src.slice(src.indexOf('focusBack(bar) {'), src.indexOf('// ---- 主角块里的其余动作')), /next-hero-actions|next-check|next-complete/)
+  pane.unmount()
+})
+
+test('左栏保存失败：同一个字段后来又存成了、或他正在改别的，就不把旧的还回来，只说一声没存成', async () => {
+  const setup = async () => {
+    const world = backend({ profile: { client: '甲', counterparty: '乙', matterType: 'x', openedAt: 'y' } })
+    const save = world.api.saveProjectProfileField, waits = []
+    world.api.saveProjectProfileField = (...a) => new Promise((resolve, reject) => waits.push({ ok: () => save(...a).then(resolve), fail: () => reject(new Error('net')) }))
+    const app = loadApp({ api: world.api })
+    const home = await feed({ app })
+    home.$('.profile-edit-btn').click(); await settle()
+    const edit = async (field, v) => { home.$(`[data-field="${field}"]`).click(); await settle(); const box = home.$('.profile-field-input'); box.value = v; box.dispatchEvent(new window.Event('input', { bubbles: true })); return box }
+    const leave = async () => { home.$('.profile-field-input').dispatchEvent(new window.Event('blur')); await settle() }
+    return { world, app, home, waits, edit, leave }
+  }
+  // 又存了一次更新的：两次按先后落地，旧的失败不还原
+  const a = await setup()
+  await a.edit('client', '第一次'); await a.leave()
+  await a.edit('client', '第二次'); await a.leave()
+  assert.equal(a.waits.length, 1, '排队：前一个没回来，后一个先不发')
+  a.waits[0].fail(); await settle()
+  a.waits[1].ok(); await settle()
+  assert.equal(a.home.$('.profile-field-input'), null)
+  assert.equal(a.world.db.fields.client, '第二次')
+  assert.deepEqual(a.app.toasts, ['保存失败'])
+  a.home.unmount()
+  // 正在改别的：不切走，字还在
+  const b = await setup()
+  await b.edit('client', '新客户'); await b.leave()
+  const box = await b.edit('counterparty', '改到一半')
+  b.waits[0].fail(); await settle()
+  assert.equal(b.home.$('.profile-field-input'), box)
+  assert.equal(box.value, '改到一半')
+  assert.deepEqual(b.app.toasts, ['保存失败'])
+  b.home.unmount()
+})
+
+test('左栏保存失败时他已经去对话框打字：字还回来，但不聚焦、没动过就离开也不自动重存；动过才算', async () => {
+  const chat = chatBox()
+  const e = await editing({ fail: true })
+  await e.enter('client'); e.type('新值')
+  const box = e.input()
+  chat.focus(); box.dispatchEvent(new window.Event('blur')); await settle()
+  assert.equal(e.saves.length, 1)
+  assert.equal(e.input().value, '新值')
+  assert.equal(e.home.vm().$refs.profileHeader.takeFocus, false, 'uni 的 input 靠 :focus 聚焦')
+  assert.equal(document.activeElement, chat)
+  e.input().dispatchEvent(new window.Event('blur')); await settle()
+  assert.equal(e.saves.length, 1)
+  assert.equal(e.input().value, '新值')
+  e.type('再改'); e.input().dispatchEvent(new window.Event('blur')); await settle()
+  assert.equal(e.saves.length, 2)
+  e.home.unmount(); chat.remove()
+})
+
+test('左栏改着下一步，直接点主角的「标为完成」：等那次保存落地再判断，新写的一个字都不丢', async () => {
+  for (const hasClientMembers of [false, null]) {
+    const world = backend({ nextStep: '旧的', profile: { client: '甲', counterparty: '乙', matterType: 'x', openedAt: 'y' } })
+    const save = world.api.saveProjectProfileField
+    let release
+    world.api.saveProjectProfileField = async (pid, k, v) => { if (v === '刚写的新内容') await new Promise((r) => { release = r }); return save(pid, k, v) }
+    const pane = await open(world, { hasClientMembers })
+    const home = await feed(pane)
+    home.$('.profile-edit-btn').click(); await settle()
+    home.$('[data-field="nextStep"]').click(); await settle()
+    const box = home.$('textarea.profile-field-input')
+    box.value = '刚写的新内容'; box.dispatchEvent(new window.Event('input'))
+    box.dispatchEvent(new window.Event('blur')) // 按下鼠标那一刻
+    mouseClick(pane.$('.next-complete')); await settle()
+    release(); await settle(); await settle()
+    assert.equal(world.db.fields.nextStep, '刚写的新内容')
+    assert.equal(world.db.tasks.length, 0)
+    assert.equal(pane.$('.next-undo').textContent.trim(), '下一步已被更新，没有标为完成')
+    assert.equal(heroOf(pane), '刚写的新内容')
+    pane.unmount(); home.unmount()
+  }
+})
+
+test('打完最后几个字马上离开：uni 的 input 事件被节流掉了，也以失焦带来的值为准', async () => {
+  const e = await editing()
+  await e.enter('client')
+  e.type('甲公')
+  const blur = new window.Event('blur'); Object.defineProperty(blur, 'detail', { value: { value: '甲公司' } })
+  e.input().dispatchEvent(blur); await settle()
+  assert.deepEqual(e.saves, [['client', '甲公司']])
+  await e.enter('nextStep')
+  e.input().value = '整句话' // 原生多行框：值在 target 上
+  e.input().dispatchEvent(new window.Event('blur')); await settle()
+  assert.deepEqual(e.saves.at(-1), ['nextStep', '整句话'])
+  e.home.unmount()
+})
+
+test('只差首尾空格不算改动：字段行上连按两下空格，推算的立项时间不会变成用户填写', async () => {
+  for (const how of ['Enter', 'blur']) {
+    const e = await editing()
+    await e.enter('openedAt')
+    e.type(' 2026-12-22 ')
+    if (how === 'Enter') await pressKey('Enter'); else { e.input().dispatchEvent(new window.Event('blur')); await settle() }
+    assert.deepEqual(e.saves, [])
+    await e.enter('client')
+    e.type(' 甲方 '); await pressKey('Enter')
+    assert.equal(e.saves.length, 1, '真改了的照存')
+    e.home.unmount()
+  }
+})
+
+test('任务弹窗：开着时主列一律不写；关上后 0.6 秒内也不写——双击「取消」的第二下穿不到底下', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
+  const world = backend({ tasks: TWO() })
+  const pane = await open(world)
+  pane.state.dialogOpen = true; await settle()
+  ctx.mock.timers.tick(5000)
+  for (const s of ['.next-complete', '.next-task-row .next-check']) { pane.$(s).focus(); await hold('Enter', 0); mouseClick(pane.$(s)); await settle() }
+  assert.deepEqual(statuses(world), [])
+  pane.state.dialogOpen = false; await settle()
+  ctx.mock.timers.tick(300); mouseClick(pane.$('.next-complete')); await settle()
+  assert.deepEqual(statuses(world), [])
+  ctx.mock.timers.tick(300); mouseClick(pane.$('.next-complete')); await settle()
+  assert.deepEqual(statuses(world), [1])
+  pane.unmount()
+  ctx.mock.timers.reset()
+})
+
+test('主角换人、撤销条消失、换项目：都冷却 0.6 秒', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
+  const world = backend({ tasks: [{ id: 5, title: '后来的', dueDate: key(3) }] })
+  const pane = await open(world)
+  const blocked = async (why) => {
+    const n = statuses(world).length
+    ctx.mock.timers.tick(590); mouseClick(pane.$('.next-complete')); await settle()
+    assert.equal(statuses(world).length, n, why)
+    ctx.mock.timers.tick(20); mouseClick(pane.$('.next-complete')); await settle()
+    assert.equal(statuses(world).length, n + 1, why + '：过后照常')
+  }
+  ctx.mock.timers.tick(5000)
+  world.db.tasks.push({ id: 6, projectId: 3, title: '别处刚加的急事', dueDate: key(0), status: 'OPEN' })
+  pane.app.load('utils/taskStore.js').noteTasksChangedElsewhere(); await settle()
+  assert.equal(heroOf(pane), '别处刚加的急事')
+  await blocked('主角换人')
+  ctx.mock.timers.tick(5400); await settle()
+  assert.ok(pane.$('.next-undo'))
+  ctx.mock.timers.tick(620); await settle()
+  assert.equal(pane.$('.next-undo'), null)
+  world.db.tasks.push({ id: 7, projectId: 3, title: 'x', dueDate: key(4), status: 'OPEN' })
+  await blocked('撤销条消失')
+  pane.unmount()
+
+  const other = backend({ tasks: TWO() })
+  other.api.getProjectTasks = async (pid) => ({ data: { tasks: other.db.tasks.map((t) => ({ ...t, projectId: pid, id: pid * 10 + t.id })) } })
+  let sent = 0
+  other.api.updateTask = async (id, patch) => { sent++; return { data: { id, projectId: 4, title: 'x', dueDate: key(0), ...patch } } }
+  const p2 = await open(other)
+  ctx.mock.timers.tick(5000)
+  p2.state.projectId = 4; await settle()
+  mouseClick(p2.$('.next-complete')); await settle()
+  assert.equal(sent, 0, '新项目第一次画出来')
+  ctx.mock.timers.tick(610); mouseClick(p2.$('.next-complete')); await settle()
+  assert.equal(sent, 1)
+  p2.unmount()
+  ctx.mock.timers.reset()
+})
+
+/** 宿主的弹窗：一开就聚焦标题框，标题框里的回车是保存整张表单，另有 Ctrl+回车（真 TaskDialog / MentionInput 就是这两条路） */
+function fakeDialog(pane) {
+  const saves = []
+  const box = document.createElement('textarea')
+  box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.defaultPrevented) saves.push('回车') })
+  const onWindow = (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) saves.push('Ctrl+回车') }
+  return {
+    saves,
+    open: () => { document.body.append(box); window.addEventListener('keydown', onWindow, true); box.focus(); pane.state.dialogOpen = true },
+    close: () => { box.remove(); window.removeEventListener('keydown', onWindow, true); pane.state.dialogOpen = false },
+  }
+}
+
+test('在标题、行、「添加任务」上连按或按住回车：打开弹窗，但什么都没改就不会把整张表单存一遍；动过手再按才算', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
+  const key1 = (type, over = {}) => document.activeElement.dispatchEvent(new window.KeyboardEvent(type, { key: 'Enter', bubbles: true, cancelable: true, ...over }))
+  for (const s of ['.next-hero-title.is-link', '.next-task-row .next-row-main', '.next-tasks .next-add-task']) {
+    const world = backend({ tasks: TWO() })
+    let dialog
+    const app = loadApp({ api: world.api })
+    const pane = mount(app.load('components/project-home/ProjectNextPane.vue').default, lawyer, { 'open-task': () => dialog.open() })
+    dialog = fakeDialog(pane)
+    await settle()
+    pane.$(s).focus(); await hold('Enter', 0)
+    key1('keydown'); key1('keydown', { ctrlKey: true })
+    assert.deepEqual(dialog.saves, [], s + '：连按两下')
+    ctx.mock.timers.tick(2000); key1('keydown', { repeat: true })
+    assert.deepEqual(dialog.saves, [], s + '：一直按着没松')
+    key1('keyup'); key1('keydown')
+    assert.deepEqual(dialog.saves, [], s + '：什么都没改就按回车，不存')
+    key1('keydown', { key: 'a' }); key1('keydown')
+    assert.deepEqual(dialog.saves, ['回车'], s + '：打过字再按才存')
+    dialog.close(); await settle()
+    // 关上就摘除：别处打开的弹窗不受影响
+    dialog.saves.length = 0; dialog.open(); key1('keydown')
+    assert.deepEqual(dialog.saves, ['回车'])
+    dialog.close(); pane.unmount()
+  }
+  // 宿主没有开弹窗：过一会儿自己摘掉
+  const lone = await open(backend({ tasks: TWO() }))
+  lone.$('.next-hero-title.is-link').click()
+  ctx.mock.timers.tick(700)
+  const press = new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, repeat: true })
+  document.body.dispatchEvent(press)
+  assert.equal(press.defaultPrevented, false)
+  lone.unmount()
+  ctx.mock.timers.reset()
+})
+
+test('「撤销」上连按两下回车（间隔 120、350 毫秒）：任务保持未完成，不打开文件、不打开弹窗；焦点在主角标题，过后照常', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
+  for (const gap of [120, 350]) {
+    const world = backend({ tasks: [{ id: 1, title: 'A', dueDate: key(0), files: [{ fileId: 5, fileName: '03-签收单.docx' }] }, { id: 2, title: 'B', dueDate: key(1) }], files: [file(1)] })
+    const pane = await open(world)
+    assert.ok(pane.$('.next-open'))
+    pane.$('.next-complete').focus(); await hold('Enter', 0)
+    ctx.mock.timers.tick(1300)
+    world.db.log.length = 0
+    await hold('Enter', 0)
+    assert.equal(document.activeElement, pane.$('.next-hero-title'))
+    ctx.mock.timers.tick(gap)
+    await hold('Enter', 0)
+    assert.deepEqual(statuses(world), [])
+    assert.deepEqual(world.db.log.filter((x) => x.startsWith('update')), ['update:OPEN'])
+    assert.deepEqual(pane.emitted, [])
+    ctx.mock.timers.tick(700); await hold('Enter', 0)
+    assert.equal(pane.emitted[0][0], 'open-task')
+    pane.unmount()
+  }
+  ctx.mock.timers.reset()
+})
+
+test('冷却期内主列哪儿都点不动：打开文件、标题、任务行、文件行、对话行、「查看全部」、新建文档；过后都照常', async () => {
+  const pane = await open(backend({ tasks: [{ id: 1, title: 'A', dueDate: key(0), files: [{ fileId: 5, fileName: 'x.docx' }] }, ...EIGHT().map((t) => ({ ...t, id: t.id + 10 }))], files: [1, 2, 3, 4, 5, 6, 7].map((n) => file(n)), conversations: [{ conversationId: 'c', title: '咨询' }] }))
+  const spots = ['.next-open', '.next-hero-title', '.next-task-row .next-row-main', '.next-file-row .next-row-main', '.next-conversation-row .next-row-main', '.next-files .next-view-all', '.next-new-doc', '.next-tasks .next-add-task', '.next-tasks .next-view-all']
+  const guard = () => pane.vm().$.ctx.guard
+  guard().cool()
+  const rows = pane.$$('.next-task-row').length
+  for (const s of spots) { mouseClick(pane.$(s)); pane.$(s).click() }
+  await settle()
+  assert.deepEqual(pane.emitted, [])
+  assert.equal(pane.$$('.next-task-row').length, rows)
+  for (const s of spots) { guard().until = 0; mouseClick(pane.$(s)); await settle() }
+  assert.deepEqual(pane.emitted.map((e) => e[0]), ['open-file', 'open-task', 'open-task', 'open-file', 'open-conversation', 'view-all', 'new-document', 'open-task'])
+  assert.ok(pane.$$('.next-task-row').length > rows)
+  pane.unmount()
+})
+
+test('新建文档：连按两下、按住不放都不会选中菜单第一项；松开再按才算；菜单以外的回车不受影响', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
+  const picked = []
+  const menu = document.createElement('div')
+  menu.setAttribute('role', 'menu'); menu.tabIndex = -1
+  menu.addEventListener('keydown', (e) => { if (e.key === 'Enter') picked.push('Word') })
+  const box = document.createElement('textarea')
+  const pane = await open(backend({ tasks: TWO() }), {}, { 'new-document': () => { document.body.append(menu, box); menu.focus() } })
+  const enter = (type, at, over = {}) => { const e = new window.KeyboardEvent(type, { key: 'Enter', bubbles: true, cancelable: true, ...over }); at.dispatchEvent(e); return e }
+  pane.$('.next-new-doc').click()
+  enter('keydown', menu)
+  assert.equal(enter('keydown', box).defaultPrevented, false, '别处打字照常')
+  for (let i = 0; i < 40; i++) { ctx.mock.timers.tick(50); enter('keydown', menu, { repeat: true }) }
+  assert.deepEqual(picked, [], '按住两秒也不选')
+  enter('keyup', menu); enter('keydown', menu)
+  assert.deepEqual(picked, ['Word'])
+  menu.remove(); box.remove(); pane.unmount()
+  ctx.mock.timers.reset()
+})
+
+test('任务弹窗关上之后，别处的回车立刻照常（没动过弹窗里的东西也一样）', async () => {
+  const world = backend({ tasks: TWO() })
+  let dialog
+  const app = loadApp({ api: world.api })
+  const pane = mount(app.load('components/project-home/ProjectNextPane.vue').default, lawyer, { 'open-task': () => dialog.open() })
+  dialog = fakeDialog(pane)
+  await settle()
+  pane.$('.next-hero-title.is-link').click(); await settle()
+  const press = () => { const e = new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }); document.body.dispatchEvent(e); return e.defaultPrevented }
+  assert.equal(press(), true, '弹窗刚打开')
+  dialog.close(); await settle()
+  assert.equal(press(), false)
+  pane.unmount()
+})
+
+test('标为完成其实存进去了、只是回包丢了：不说失败，撤销条留着', async () => {
+  const world = backend({ tasks: TWO() })
+  const real = world.api.updateTask
+  world.api.updateTask = async (...args) => { await real(...args); throw new Error('network') }
+  const pane = await open(world)
+  pane.$('.next-complete').click(); await settle(); await settle()
+  assert.equal(statuses(world).length, 1)
+  assert.ok(pane.$('.next-undo-btn'))
+  assert.deepEqual(pane.app.toasts, [])
+  pane.unmount()
+})
+
+test('换到一份读得慢的案卷：内容画出来的那一刻起再冷却 0.6 秒', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
+  const world = backend({ tasks: TWO() })
+  let sent = 0
+  const pane = await open(world)
+  world.api.getProjectTasks = async (pid) => { await new Promise((r) => setTimeout(r, 2000)); return { data: { tasks: [{ id: 41, projectId: pid, title: 'x', dueDate: key(0), status: 'OPEN' }] } } }
+  world.api.updateTask = async (id, patch) => { sent++; return { data: { id, projectId: 4, title: 'x', dueDate: key(0), ...patch } } }
+  pane.state.projectId = 4; await settle()
+  ctx.mock.timers.tick(2000); await settle()
+  mouseClick(pane.$('.next-complete')); await settle()
+  assert.equal(sent, 0)
+  ctx.mock.timers.tick(620); mouseClick(pane.$('.next-complete')); await settle()
+  assert.equal(sent, 1)
+  pane.unmount()
+  ctx.mock.timers.reset()
 })

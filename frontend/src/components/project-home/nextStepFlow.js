@@ -90,7 +90,16 @@ export async function completeNextStep({ projectId, text, now, recordTask, known
  * 撤销完成。先重读档案：字段现在是空的才写回原文，并删掉记下的那条任务（如果有）；
  * 已经被改成别的内容就什么都不动，返回 'changed'；档案里没有这一项返回 'denied'。同样要先确认身份再来。
  */
-export async function undoNextStep({ taskId, text }, deps) {
+export async function undoNextStep(done, deps) {
+  try {
+    return await undoOnce(done, deps)
+  } catch (e) {
+    if (isRefusal(e)) throw e
+    return undoOnce(done, deps) // 可能写回去了、只是回包丢了：再走一遍，已经是原文就不再写
+  }
+}
+
+async function undoOnce({ taskId, text }, deps) {
   const current = textOf(await deps.rereadProfile())
   if (current === null) return 'denied'
   if (current && current !== text.trim()) return 'changed'

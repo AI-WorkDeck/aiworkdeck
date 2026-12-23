@@ -1179,6 +1179,7 @@
                   :has-client-members="overviewHasClients"
                   :recheck-access="recheckOverviewAccess"
                   :home-open="overviewHomeOpen"
+                  :dialog-open="!!(taskDialog && taskDialog.visible)"
                   :importing="projectImporting"
                   :hide-conversations="overviewHideConversations"
                   @open-task="openTaskDialog({ mode: $event ? 'edit' : 'create', task: $event })"

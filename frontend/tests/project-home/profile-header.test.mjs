@@ -82,7 +82,7 @@ test('行内编辑而不是弹窗（awd-* 样式没有集中定义）', () => {
 })
 
 test('值没变就不发请求（blur 与 confirm 会各触发一次）', () => {
-  assert.ok(SRC.includes('if (value === beforeValue) return'))
+  assert.ok(SRC.includes('if (value.trim() === beforeValue.trim()) return'))
 })
 
 test('不渲染「重新分析」死按钮', () => {

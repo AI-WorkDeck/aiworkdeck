@@ -34,10 +34,10 @@
             type="button"
             class="next-hero-title is-link"
             :title="heroTitle"
-            @click="$emit('open-task', hero.task)"
+            @click="openTask(hero.task)"
           ><span class="next-hero-title-text" dir="auto">{{ heroTitle }}</span></component>
-          <view v-else-if="hero.kind === 'file'" class="next-hero-title" :title="heroTitle"><FileNameText :name="heroTitle" /></view>
-          <view v-else class="next-hero-title" :title="heroTitle"><span class="next-hero-title-text" dir="auto">{{ heroTitle }}</span></view>
+          <view v-else-if="hero.kind === 'file'" class="next-hero-title" tabindex="-1" :title="heroTitle"><FileNameText :name="heroTitle" /></view>
+          <view v-else class="next-hero-title" tabindex="-1" :title="heroTitle"><span class="next-hero-title-text" dir="auto">{{ heroTitle }}</span></view>
 
           <view v-if="heroTime" class="next-hero-meta">
             <text class="next-hero-when" :class="heroTime.tone && 'is-' + heroTime.tone">{{ heroTime.lead }}</text>
@@ -46,7 +46,8 @@
           </view>
         </view>
 
-        <view v-if="actions.length" class="next-hero-actions">
+        <!-- 按主角分：换了人按钮就是新的，停在旧按钮上的焦点不会接着作用到下一件 -->
+        <view v-if="actions.length" :key="heroKey" class="next-hero-actions">
           <template v-for="action in actions" :key="action.key">
             <component
               :is="'button'"
@@ -69,7 +70,7 @@
               v-else
               type="button"
               class="next-link next-add-task"
-              @click="$emit('open-task', null)"
+              @click="openTask(null)"
             ><LinkGlyph name="plus" />{{ $t('projects.next.addTask') }}</component>
           </template>
         </view>
@@ -99,7 +100,7 @@
       <view v-if="showTasks" :key="rules.isClient ? 'client' : 'lawyer'" class="next-group next-tasks">
         <view class="next-group-head">
           <text class="next-group-title" role="heading" aria-level="2">{{ $t(hero && (hero.kind === 'task' || hero.kind === 'next') ? 'projects.next.tasksTitle' : 'projects.next.tasksTitlePlain') }}</text>
-          <component :is="'button'" v-if="rules.canEdit && !heroIsFile" type="button" class="next-link next-add-task" @click="$emit('open-task', null)"><LinkGlyph name="plus" />{{ $t('projects.next.addTask') }}</component>
+          <component :is="'button'" v-if="rules.canEdit && !heroIsFile" type="button" class="next-link next-add-task" @click="openTask(null)"><LinkGlyph name="plus" />{{ $t('projects.next.addTask') }}</component>
         </view>
         <!-- TransitionGroup 每次重画都要逐行量位置，强制整页布局（资源管理器那几百行也算在内）。
              所以它里面只读内容不变就不变的值：taskRows / fileRowList / mayEdit，不直接读 rules、fileList -->
@@ -118,6 +119,7 @@
             <component
               :is="mayEdit && row.taskId != null ? 'button' : 'div'"
               :type="mayEdit && row.taskId != null ? 'button' : null"
+              :tabindex="mayEdit && row.taskId == null ? -1 : null"
               class="next-row-main"
               :class="{ 'is-static': !mayEdit || row.taskId == null }"
               @click="mayEdit && openRow(row)"
@@ -136,7 +138,7 @@
       <view v-if="showFiles" class="next-group next-files">
         <view class="next-group-head">
           <text class="next-group-title" role="heading" aria-level="2">{{ $t(heroIsFile ? 'projects.next.otherFilesTitle' : 'projects.next.filesTitle') }}</text>
-          <component :is="'button'" v-if="rules.canEdit" type="button" class="next-link next-new-doc" aria-haspopup="menu" @click="$emit('new-document', $event.currentTarget)"><LinkGlyph name="plus" />{{ $t('projects.next.newDocument') }}</component>
+          <component :is="'button'" v-if="rules.canEdit" type="button" class="next-link next-new-doc" aria-haspopup="menu" @click="newDocument($event.currentTarget)"><LinkGlyph name="plus" />{{ $t('projects.next.newDocument') }}</component>
         </view>
         <TransitionGroup name="next-row" tag="div" class="next-rows">
           <view v-for="f in fileRowList" :key="f.id" class="next-row next-file-row">
@@ -173,8 +175,8 @@
 
       <!-- 页脚：哪一组没画出来，它的入口就落到这里；空项目时居中排在投放区下面 -->
       <view v-if="settled && conversationsReady && (footerAddTask || footerNewDoc)" class="next-footer" :class="{ 'is-centered': showDropZone }">
-        <component :is="'button'" v-if="footerAddTask" type="button" class="next-link next-add-task" @click="$emit('open-task', null)"><LinkGlyph name="plus" />{{ $t('projects.next.addTask') }}</component>
-        <component :is="'button'" v-if="footerNewDoc" type="button" class="next-link next-new-doc" aria-haspopup="menu" @click="$emit('new-document', $event.currentTarget)"><LinkGlyph name="plus" />{{ $t('projects.next.newDocument') }}</component>
+        <component :is="'button'" v-if="footerAddTask" type="button" class="next-link next-add-task" @click="openTask(null)"><LinkGlyph name="plus" />{{ $t('projects.next.addTask') }}</component>
+        <component :is="'button'" v-if="footerNewDoc" type="button" class="next-link next-new-doc" aria-haspopup="menu" @click="newDocument($event.currentTarget)"><LinkGlyph name="plus" />{{ $t('projects.next.newDocument') }}</component>
       </view>
     </view>
   </view>
@@ -186,6 +188,7 @@ import FileNameText from '@/components/project-home/FileNameText.vue'
 import LinkGlyph from '@/components/project-home/LinkGlyph.vue'
 import { ICONS, fileGlyph } from '@/config/icons.js'
 import { fileKindClass } from '@/pages/project-overview/fileKind.js'
+import { isRefusal } from '@/pages/project-overview/overviewAudience.js'
 import { host } from '@/services/host.js'
 import { onSessionChanged } from '@/utils/auth.js'
 import { errorText } from '@/utils/errorToast.js'
@@ -194,9 +197,9 @@ import { formatActivityTime } from '@/utils/projectHomeFormat.js'
 import { nativeEvent, nativeDataTransfer, isExternalFileDrag, claimExternalDrop, captureDroppedFiles } from '@/utils/fileTreeExternalDrop.js'
 import { isDone } from '@/components/calendar/taskUtils.js'
 import { taskStore, loadProjectTasks, createTask, updateTask, deleteTask, subscribe } from '@/utils/taskStore.js'
-import { SLOW_MS, loadOverview, overviewPart, profileField, saveProfileField, rereadProfile } from '@/utils/projectOverviewStore.js'
+import { SLOW_MS, loadOverview, overviewPart, profileField, queueProfileWrite, saveProfileField, rereadProfile } from '@/utils/projectOverviewStore.js'
 import { GROUP_LIMIT, chooseHero, urgentTask, heroActions, heroPeers, peersText, heroTimeLine, taskWhen, buildTaskRows, isMine, fileRows, loadErrorText, nextStepDraft, msToNextMidnight } from '@/components/project-home/overviewNext.js'
-import { createActionGuard, dropHeldKey } from '@/components/project-home/actionGuard.js'
+import { DOUBLE_CLICK_MS, clickedJustNow, createActionGuard, dropHeldKey, dropKey, pressedOnCover, shieldEnter } from '@/components/project-home/actionGuard.js'
 import { completeNextStep, undoNextStep, isDraftTwin } from '@/components/project-home/nextStepFlow.js'
 
 const UNDO_MS = 6000
@@ -229,6 +232,8 @@ export default {
     recheckAccess: { type: Function, default: null },
     /** 左栏的概览面板正开着（它会显示档案读不到） */
     homeOpen: { type: Boolean, default: false },
+    /** 宿主的任务弹窗正开着：它没有焦点圈，Tab 能走到底下来，这期间主列一律不收写动作 */
+    dialogOpen: { type: Boolean, default: false },
     /** 宿主正在导入文件 */
     importing: { type: Boolean, default: false },
     /** 右侧面板此刻正列着「近期对话」：同屏不列第二遍 */
@@ -462,6 +467,8 @@ export default {
       this.access = null
       this.syncAccess()
       this.resetLocal()
+      this.guard.cool()
+      this.switched = true
       this.load()
     },
     accessReady: 'syncAccess',
@@ -471,9 +478,24 @@ export default {
     userId: 'syncAccess',
     ready(value) {
       this.$emit('ready-change', value)
+      // 换到新项目后第一次画出来：手底下已经是另一份案卷
+      if (value && this.switched) this.guard.cool()
+      if (value) this.switched = false
     },
     heroKey(key, before) {
       if (key && before) this.heroSwapped = true
+      if (before) this.guard.cool()
+    },
+    // 手填的下一步换了一句：按钮还是那个按钮，要完成的已经不是刚才看到的那句
+    nextStep(text, before) {
+      if (before) this.guard.cool()
+    },
+    undoBar() {
+      this.guard.cool()
+    },
+    dialogOpen(open) {
+      this.guard.cool()
+      if (!open) this.dropShield()
     },
     hideConversations(hidden) {
       if (!hidden && this.access && !this.access.isClient) loadOverview(this.projectId, ['conversations'])
@@ -484,6 +506,8 @@ export default {
     this.keptRows = {}
     this.forgotten = false
     this.guard = createActionGuard()
+    this.switched = false
+    this.shield = null
     this.tasksRun = { loading: 0, stale: false }
     this.barSeq = 0
     this.barHeld = { pointer: false, focus: false }
@@ -497,6 +521,10 @@ export default {
     this.load()
     this.offSession = onSessionChanged(() => this.forget())
     this.$el.addEventListener('keydown', dropHeldKey, true)
+    this.$el.addEventListener('click', this.dropEarlyClick, true)
+    if (clickedJustNow()) this.guard.cool() // 关掉最后一个标签、从别处点进来：手底下刚换成这一页
+    window.addEventListener('click', this.onCoverPress, true)
+    window.addEventListener('keydown', this.onCoverPress, true)
     this.unsubscribe = subscribe((event) => {
       // AI 或别处改了任务：缓存已作废，重取
       if (event.kind === 'external') this.loadTasks()
@@ -510,9 +538,12 @@ export default {
   beforeUnmount() {
     if (this.unsubscribe) this.unsubscribe()
     if (this.offSession) this.offSession()
+    this.dropShield()
     clearTimeout(this.undoTimer)
     clearTimeout(this.midnightTimer)
     window.removeEventListener('focus', this.touchNow)
+    window.removeEventListener('click', this.onCoverPress, true)
+    window.removeEventListener('keydown', this.onCoverPress, true)
     document.removeEventListener('visibilitychange', this.onVisible)
   },
   methods: {
@@ -536,13 +567,13 @@ export default {
       return this.tasks.find((t) => t.id === id)
     },
     completeRow(row, event) {
-      if (row.taskId == null) return this.complete(null, event)
+      if (row.taskId == null) return this.complete(null, event, row.key)
       const task = this.taskOf(row.taskId)
-      if (task) this.complete(task, event)
+      if (task) this.complete(task, event, row.key)
     },
     openRow(row) {
       const task = row.taskId != null && this.taskOf(row.taskId)
-      if (task) this.$emit('open-task', task)
+      if (task) this.openTask(task)
     },
     /** 这一份没取到、也没有旧数据可用 */
     partError(name) {
@@ -679,28 +710,59 @@ export default {
       this.midnightTimer = setTimeout(this.touchNow, msToNextMidnight(new Date()) + 50)
     },
 
+    /** task 为空 = 新建。打开之前先把回车挡好，见 shieldEnter */
+    openTask(task) {
+      this.dropShield()
+      this.shield = shieldEnter({ untilTouched: true })
+      this.$emit('open-task', task)
+      // 宿主没有打开弹窗：不留着
+      setTimeout(() => { if (!this.dialogOpen) this.dropShield() }, DOUBLE_CLICK_MS)
+    },
+    /** 菜单一打开焦点就在第一项上：连按两下回车不能替他新建一份 Word */
+    newDocument(trigger) {
+      this.dropShield()
+      this.shield = shieldEnter({ within: '[role=menu]' }) // 只管菜单里的回车，松开过之后就不再拦，留着也无妨
+      this.$emit('new-document', trigger)
+    },
+    dropShield() {
+      if (this.shield) this.shield()
+      this.shield = null
+    },
+
     // ---- 完成 / 撤销 ----
-    /** task 为空 = 手填的下一步；event 只用来分辨键盘触发（click.detail 为 0） */
-    complete(task, event) {
+    /** 冷却期内整个主列的点击都不算（回车也是点击）：不写数据的「打开文件」「打开任务」「查看全部」同样会点错 */
+    dropEarlyClick(event) {
+      if (this.guard.cooling()) dropKey(event)
+    },
+    onCoverPress(event) {
+      if (pressedOnCover(event, this.$el)) this.guard.cool()
+    },
+    /** 所有写动作的唯一入口 */
+    beginWrite() {
+      return this.rules.canEdit && !this.dialogOpen && this.guard.begin()
+    },
+    /** task 为空 = 手填的下一步；event 只用来分辨键盘触发（click.detail 为 0）；rowKey = 从列表哪一行点的，主角上点的为空 */
+    complete(task, event, rowKey = '') {
       const guard = this.guard
-      if (!this.rules.canEdit || !guard.begin()) return
+      if (!this.beginWrite()) return
       const pid = this.projectId
       const text = this.nextStep
       const recordTask = this.hasClientMembers === false // 按点下去那一刻算：重查身份时名单会短暂回到「不知道」
       const now = new Date()
       const knownIds = new Set(((this.taskEntry && this.taskEntry.list) || []).map((t) => String(t.id)))
       const bar = task
-        ? { seq: ++this.barSeq, kind: 'task', taskId: task.id, title: task.title || '', text: '', blocked: '' }
-        : { seq: ++this.barSeq, kind: 'next', taskId: null, title: text, text, blocked: '' }
+        ? { seq: ++this.barSeq, kind: 'task', taskId: task.id, title: task.title || '', text: '', blocked: '', rowKey }
+        : { seq: ++this.barSeq, kind: 'next', taskId: null, title: text, text, blocked: '', rowKey }
       if (task) this.completingId = task.id
       else this.completingNext = { draft: nextStepDraft(pid, text, now), knownIds }
       this.showBar(bar)
       if (event && event.detail === 0) this.followFocus()
       return (async () => {
         try {
-          if (task) return await updateTask(task.id, { status: 'DONE' })
+          if (task) return await this.setStatus(pid, task.id, 'DONE')
           if (!(await this.stillLawyer())) return this.replaceBar(bar, null)
-          const done = await completeNextStep({ projectId: pid, text, now, knownIds, recordTask }, this.nextStepDeps(pid))
+          // 左栏刚改的那句可能还在路上（点这个按钮时输入框才失焦）：排在它后面，以落地后的内容为准
+          const done = await queueProfileWrite(pid, () => completeNextStep({ projectId: pid, text, now, knownIds, recordTask }, this.nextStepDeps(pid)))
           bar.taskId = done.taskId
           if (done.changed) this.replaceBar(bar, done.denied ? null : { ...bar, blocked: 'complete' })
         } catch (e) {
@@ -717,17 +779,29 @@ export default {
         }
       })()
     },
-    async undo() {
+    /** 改状态。失败可能只是回包丢了、服务端已经改好：重取一次，已经是要的样子就算成了 */
+    async setStatus(pid, id, status) {
+      try {
+        await updateTask(id, { status })
+      } catch (e) {
+        if (isRefusal(e)) throw e
+        const list = await this.reloadTasks(pid).catch(() => [])
+        const now = list.find((t) => t.id === id)
+        if (!now || isDone(now) !== (status === 'DONE')) throw e
+      }
+    },
+    async undo(event) {
       const bar = this.undoBar, guard = this.guard
-      if (!this.rules.canEdit || !bar || bar.blocked || !guard.begin()) return
+      if (event && event.detail === 0 && Date.now() < guard.keyUndoAt) return
+      if (!bar || bar.blocked || !this.beginWrite()) return
       const pid = this.projectId
       const held = this.barHasFocus() // 收尾时再看就晚了：主角重新画出来的那一下会把焦点弄丢
       clearTimeout(this.undoTimer)
       try {
         let changed = false
-        if (bar.kind === 'task') await updateTask(bar.taskId, { status: 'OPEN' })
+        if (bar.kind === 'task') await this.setStatus(pid, bar.taskId, 'OPEN')
         else if (!(await this.stillLawyer())) return this.replaceBar(bar, null, held)
-        else changed = (await undoNextStep({ taskId: bar.taskId, text: bar.text }, this.nextStepDeps(pid))) === 'changed'
+        else changed = (await queueProfileWrite(pid, () => undoNextStep({ taskId: bar.taskId, text: bar.text }, this.nextStepDeps(pid)))) === 'changed'
         this.replaceBar(bar, changed ? { ...bar, blocked: 'undo' } : null, held)
       } catch (e) {
         uni.showToast({ title: errorText(e, this.$t('projects.saveFailed')), icon: 'none' })
@@ -774,7 +848,7 @@ export default {
       // 等的时候他已经去别处了（比如在对话框里打字）：不把焦点抢回来，否则接着一个回车又完成了一件
       const at = document.activeElement
       if (at && at !== document.body && !at.closest('.next-undo')) return
-      this.focusHero()
+      this.focusBack(bar)
     },
     barHasFocus() {
       const bar = this.$el && this.$el.querySelector('.next-undo')
@@ -804,16 +878,17 @@ export default {
       if (at && at !== document.body && at !== pressed) return // 已经去别处了
       if (this.$refs.undoButton) this.$refs.undoButton.focus()
     },
-    /** 撤销条没了，焦点交给主角的主按钮；没有就主角标题，再没有就列表第一行 */
-    focusHero() {
-      for (const s of ['.next-hero-actions button', '.next-hero-title.is-link', '.next-task-row button', '.next-row button']) {
-        const el = this.$el.querySelector(s)
+    /** 撤销条没了：从哪一行来的回哪一行，否则到主角标题。都不是会写数据的按钮，接着按回车不会又完成一件 */
+    focusBack(bar) {
+      for (const s of [bar.rowKey && `[data-row-key="${bar.rowKey}"] .next-row-main`, '.next-hero-title', 'button.next-row-main', '.next-footer button, .next-choose']) {
+        const el = s && this.$el.querySelector(s)
         if (el) return el.focus()
       }
     },
 
     // ---- 主角块里的其余动作 ----
     async expandPeers() {
+      this.guard.cool()
       this.expandTier = this.peers.tier
       await this.$nextTick()
       const row = this.$el.querySelector(`[data-row-key="${this.taskList.focusKey}"] .next-row-main`)
@@ -823,13 +898,15 @@ export default {
     },
     /** 就地展开成全部；再点收起。展开后焦点到新露出来的第一行，键盘接着往下走 */
     async toggleAllTasks() {
+      this.guard.cool()
       const { more, rows } = this.taskList
       this.expandAll = more
       if (!more) this.expandTier = ''
       await this.$nextTick()
       if (more) {
+        // 落在行的主体上，不落在勾选圈上：连按两下「查看全部」不会替他完成一件没选过的
         const fresh = this.taskList.rows.find((row) => !rows.some((r) => r.key === row.key))
-        const target = fresh && this.$el.querySelector(`[data-row-key="${fresh.key}"] button`)
+        const target = fresh && this.$el.querySelector(`[data-row-key="${fresh.key}"] .next-row-main`)
         if (target) target.focus({ preventScroll: true })
       } else this.$el.querySelector('.next-tasks').scrollIntoView({ block: 'nearest' })
     },
