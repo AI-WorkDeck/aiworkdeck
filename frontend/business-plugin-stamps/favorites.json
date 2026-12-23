@@ -63,7 +63,7 @@
     "f551c9b51e66398b15ea730740c881cbbd443aad3693a345e006d405c6c52ce9  frontend/src/utils/overlayState.js",
     "aab76978ffd3a00a0fe3a65e6d768c4515c3b5360532faf476b832ff9f2ccdee  frontend/src/utils/personalCollections.js",
     "0af1bba832fd59f4509763b11e5dd83d2b27cfda5a5a818e0de06f169aa8f33e  frontend/src/utils/requestGeneration.js",
-    "550e91f2748bc5f0cb6fb8c3d74c3b881ee477b769c47af9604fb321a0040f41  frontend/vite.business-plugins.config.js",
+    "193a643cd8ff86b32aa62160d317817c11eb8e6665ecaf38e52de1c6bc3c0e0f  frontend/vite.business-plugins.config.js",
     "55ee63c020009de54a5a5da6c24dcf557c33e3b3c1b29ef5f4c0edaa9dc6c561  sdk/plugin-sdk/awd-plugin-sdk.js"
   ],
   "deps": {
@@ -80,12 +80,12 @@
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "338c24317306ea5a4583281df57838190332077d3bbbe1fe3f9989154f98a6c3  official-plugins/favorites/web/assets/index-C2Dutkpb.js",
-    "3ee37294786dcd23ff4777020eafc47444065323056f865362104af01c0325a5  official-plugins/favorites/web/assets/index-C9prn0MZ.css",
-    "2f446c1bf80a00c4503ba664456905c6540fcfbd9d59909bdd383f702b70d10e  official-plugins/favorites/web/assets/pages-panel.o5tLSSZG.js",
-    "15f1feab552f628e76a8f791b78139af9612c6feadab5f039356ff217fc4970a  official-plugins/favorites/web/assets/panel-DxzHY7RU.css",
+    "d74d6c74d1d10767aa2de6019a54165417f3c74a4d29baff6b7ecd4c3d3536ea  official-plugins/favorites/web/assets/index-C9sWI6n5.js",
+    "b28d04599812d2af56926865021a4a38cbc7462f1e57e61f7a79d84344e20025  official-plugins/favorites/web/assets/index-cue8l4Oh.css",
+    "ccf835442c496d662fea14a13efddd2ed024beabb372fdb43b664288a03e30c7  official-plugins/favorites/web/assets/pages-panel.BIwA9oxh.js",
+    "9b74b779aba2985d0a2d27b17fe25c78506984ece523a4cdf6f17e21727f59ab  official-plugins/favorites/web/assets/panel-C6wd7_oR.css",
     "895a6f44e043e76786f2a8e32535351059915fa839a0148fa534956b72b1cf6f  official-plugins/favorites/web/assets/uni.01746ec0.css",
-    "1281456133fa0aecd21131c02248880f18f2d334648e6b1b9f7b86fd99227690  official-plugins/favorites/web/index.html",
+    "8416fdba22fae18a63ab1317365259d11afa8464c90cd166b11c43be2bc0d0bb  official-plugins/favorites/web/index.html",
     "be6ff3648d4af257c95c5255738f697ef30e6c91169e8fe80c288dc6d6d69b44  official-plugins/favorites/web/static/iconmark_v2.png"
   ]
 }
