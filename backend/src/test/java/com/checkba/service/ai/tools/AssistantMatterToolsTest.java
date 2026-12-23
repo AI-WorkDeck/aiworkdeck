@@ -111,7 +111,7 @@ class AssistantMatterToolsTest {
         extractor = mock(ProjectFileTextExtractor.class);
         when(extractor.extractText(any())).thenAnswer(inv -> "正文：" + inv.getArgument(0, ProjectFile.class).getName());
         FileTools fileTools = new FileTools(mock(ProjectFileService.class), files, null, null, null, null, null, null, extractor);
-        fileTools.setProjectMemberService(members);
+        fileTools.setFileAccess(new com.checkba.service.ProjectFileAccessService(members, users, files));
         fileTools.setProjectService(projectService);
         ProjectTaskService tasks = new ProjectTaskService(taskRows, files, taskFiles, users, members, projectService);
         ProjectAiMessageService messages = mock(ProjectAiMessageService.class);

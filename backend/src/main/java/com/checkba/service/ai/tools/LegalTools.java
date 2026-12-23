@@ -43,10 +43,10 @@ public class LegalTools implements AgentToolComponent {
      * 不能进构造器；null 时 read_document 维持原来的项目内围栏口径。
      */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private com.checkba.service.ProjectMemberService projectMemberService;
+    private com.checkba.service.ProjectFileAccessService fileAccess;
 
-    public void setProjectMemberService(com.checkba.service.ProjectMemberService projectMemberService) {
-        this.projectMemberService = projectMemberService;
+    public void setFileAccess(com.checkba.service.ProjectFileAccessService fileAccess) {
+        this.fileAccess = fileAccess;
     }
 
     /** 平台档下法宝检索必须经网关，没连账户时法规与案例工具每次都只会回一句「不可用」。 */
@@ -154,8 +154,10 @@ public class LegalTools implements AgentToolComponent {
             Long fId = Long.parseLong(fileId);
             ProjectFile file = projectFileService.getFile(fId);
             if (file == null) return "Error: File not found.";
-            String denied = ToolFileGuard.rejectIfCannotRead(file, projectMemberService);
-            if (denied != null) return denied;
+            if (ToolFileGuard.rejectIfCannotRead(file, fileAccess) != null) {
+                // 与 getFile 查不到时同一句（见下面的 catch）
+                throw new IllegalArgumentException(com.checkba.service.LangText.of("文件不存在: ", "File not found: ") + fId);
+            }
 
             String name = file.getName();
             String result;

@@ -456,7 +456,7 @@ class ProjectTaskServiceTest {
         service.updateTask(done.getId(), markDone);
         service.createTask(3L, null, "不可见项目", today, null, 10L);
 
-        Map<String, Object> sum = service.summarize(List.of(1L, 2L), today);
+        Map<String, Object> sum = service.summarize(1L, List.of(1L, 2L), today);
         assertEquals(1, sum.get("overdue"));
         assertEquals(2, sum.get("today"));
         assertEquals(3, sum.get("week"));
@@ -464,7 +464,7 @@ class ProjectTaskServiceTest {
         Map<String, Object> next = (Map<String, Object>) sum.get("nextDue");
         assertEquals("今天全天", next.get("title"), "同日全天排在有时刻的前面");
 
-        Map<String, Object> empty = service.summarize(List.of(), today);
+        Map<String, Object> empty = service.summarize(1L, List.of(), today);
         assertEquals(0, empty.get("overdue"));
         assertNull(empty.get("nextDue"));
     }

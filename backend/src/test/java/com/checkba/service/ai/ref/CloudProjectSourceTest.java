@@ -63,7 +63,7 @@ class CloudProjectSourceTest {
     void refusesFileFromUnreadableProject() throws Exception {
         ProjectFile pf = file(5L, 99L, "别人的合同.docx");
         when(fileService.getFile(5L)).thenReturn(pf);
-        when(members.hasReadPermission(99L, 7L)).thenReturn(false);
+        when(access.canRead(pf, 7L)).thenReturn(false);
 
         assertThatThrownBy(() -> src.read(q, "5", null))
                 .isInstanceOf(RefSourceException.class)
@@ -162,7 +162,7 @@ class CloudProjectSourceTest {
         when(access.canRead(hidden, 7L)).thenReturn(false);
         assertThat(src.list(q)).isEmpty();
         assertThatThrownBy(() -> src.read(q, "5", null)).isInstanceOf(RefSourceException.class)
-                .hasMessage(com.checkba.service.ProjectFileAccessService.UNAVAILABLE_MESSAGE);
+                .hasMessage(CloudProjectSource.NOT_FOUND);
         verify(extractor, never()).extract(any());
     }
 

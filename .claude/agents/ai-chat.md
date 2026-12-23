@@ -2078,7 +2078,7 @@ dev-board#285 那条「**本会话能直接编辑的只有上面这一份打开�
 3. **参考材料的正文一个字都不许进日志**：五个来源 + service 的日志只记 scheme / 长度 / 耗时 / 异常类名。git 那条尤其严——**Gitee v5 的令牌在查询串里**，把 URL 或上游响应体拼进 message 就等于写进一次日志（`GitProviderClient` 的类注释把这条写死了）。
 4. **参考材料不计费**：不走 `TransferBillingClient`，与整份文件的 PULL/PUSH 账目完全分离。**OCR 也算计费**（2026-09-20 修）：平台代采档的 OCR 按页扣 Credits，所以参考入口（`ProjectFileTextExtractor.extract` / `extractBytes`）走到 OCR 分支时改为回一句「参考读取不做文字识别，请先在工作台里识别」，而不是默默扣钱——`legal/PRIVACY.md` 中英两版都写着参考材料「不产生 Credits 扣费」。
 5. **`ProjectFileTextExtractor` 是从 `FileTools.extract_file_text` 抽出来的同一条路由**（图片直接 OCR / PDF 先抽文字层抽不出才 OCR / 其余 Tika，dev-board#396 口径；文字层判据 `PdfTextLayer.isUsable`），dev-board#800 起 `read_document` 与文件夹上下文也走它；**但只有工具入口 `extractText(pf)` 真走 OCR**，两个参考入口按上一条拒绝（**缓存命中除外**——返回一条早先由 OCR 得到的正文不花钱，正是 NEEDS_OCR 那句话许诺的结果）。改它等于同时改 `extract_file_text`，`ExtractFileText*Test` 与 `ProjectFileTextExtractorTest` 要一起跑。OCR 的「[System: …]」形态失败一律转成 `OcrFailedException`，**绝不能被当成正文**。
-6. **`cloud:` 的 fileId 是模型抄来的参数**：读之前一律 `hasReadPermission`，判不过与「不存在」回**同一句话**，不回显别人项目的文件名。`case:` / `git:` 同理。
+6. **`cloud:` 的 fileId 是模型抄来的参数**：读之前一律 `ProjectFileAccessService.canRead`，判不过与「不存在」回**同一句话**，不回显别人项目的文件名。`case:` / `git:` 同理。
 
 ### 验证（参考来源面）
 
@@ -2099,8 +2099,8 @@ cd backend && JAVA_HOME=$(/usr/libexec/java_home -v 21) mvn -q test -Dtest='Refe
 ### 2026-10-26 随手工作区与跨项目只读调取（dev-board#1479）
 
 - **跨项目只读上下文芯片**：`AiAgentController.ContextItem` 新增可选 `projectId`、`projectName`、`readOnly`（前端 `chatMode.buildCrossProjectContextItem`、`chatContextLimits.normalizeContextItem`、`chatAttachments`、`useAgentStream` 全链路保留；`ChatInterface.vue` 渲染 `@项目名 / 文件名` 徽标与 `attachCrossProjectFile` / `sendQuickPrompt` 入口）。`ContextAssemblerService` 对跨项目或只读附件在 `<file>` 标签上附加 `project="..." readonly="true"` 属性。
-- **读写权限分流（`ToolFileGuard.rejectIfCannotRead`）**：写/改/删/移类工具继续严格使用 `ToolFileGuard.rejectIfOutsideProject(file)` 锁定当前 `projectId`；只读链路（`LegalTools.read_document`、`FileTools.extract_file_text`、`ContextAssemblerService.loadVisionAttachment`、`FileContextLoader.buildFolderContextInternal`）改走 `ToolFileGuard.rejectIfCannotRead(file, projectMemberService)`——当文件属于其他项目时校验 `projectMemberService.hasReadPermission(file.getProjectId(), userId)`，有读权限即放行只读抽取。新注入协作者均采用 `@Autowired(required = false)` + setter，保持既有构造器签名不变。
-- **跨项目文件检索工具（`FileTools.search_across_projects`）**：按文件名关键字检索当前用户全部可读正式项目（`projectService.getUserProjects(userId)`，不含 `LOOSE_FILES` 与 `SCRATCH`）中的未删除文件，返回 `[项目: <name> (projectId=<pid>)] <path> (fileId=<fid>, type=<ext>)`，归入 `ToolDisclosurePolicy` 的 `"files"` 类目。
+- **读写权限分流（`ToolFileGuard.rejectIfCannotRead`）**：写/改/删/移类工具继续严格使用 `ToolFileGuard.rejectIfOutsideProject(file)` 锁定当前 `projectId`；只读链路（`LegalTools.read_document`、`FileTools.extract_file_text`、`ContextAssemblerService.loadVisionAttachment`、`FileContextLoader.buildFolderContextInternal`）改走 `ToolFileGuard.rejectIfCannotRead(file, fileAccess)`——文件属于其他项目时按 `ProjectFileAccessService.canRead` 判断，与资源管理器、下载、正文搜索同一套规则；列多份文件用 `readFilterForProject`（一个项目只查一次）。不要改回单独的 `hasReadPermission`。拒绝时回 `ToolFileGuard.notFound`，与查不到同一句。新注入协作者均采用 `@Autowired(required = false)` + setter，保持既有构造器签名不变。
+- **跨项目文件检索工具（`FileTools.search_across_projects`）**：按文件名关键字检索当前用户全部可读正式项目（`projectService.getUserProjects(userId)`，不含 `LOOSE_FILES` 与 `SCRATCH`）中本人可读（`readFilterForProject`）的未删除文件，返回 `[项目: <name> (projectId=<pid>)] <path> (fileId=<fid>, type=<ext>)`，归入 `ToolDisclosurePolicy` 的 `"files"` 类目。
 - **回归**：`ScratchProjectAndCrossProjectReadTest`、`frontend/tests/project-home/chat-mode.test.mjs`。
 
 ## 手机个人助理与云摘要（2026-10-27，dev-board#1540/#1541）
