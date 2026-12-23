@@ -2,8 +2,6 @@
   "name": "aiworkdeck-desktop",
   "private": true,
   "version": "0.97.1",
-  "description": "AI WorkDeck",
-  "author": "AI WorkDeck contributors",
   "main": "main/main.js",
   "scripts": {
     "postinstall": "install-electron && node scripts/patch-dmg-builder.js && node scripts/patch-nsis-known-folder.js",

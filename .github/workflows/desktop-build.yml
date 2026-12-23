@@ -13,6 +13,19 @@ on:
         type: choice
         options: [standard, clean]
         default: standard
+  # Another brand: a small workflow of its own in the fork calls this one, nothing here is edited (brand/README.md).
+  #   jobs:
+  #     desktop:
+  #       uses: ./.github/workflows/desktop-build.yml
+  #       with: { brand_repo: my-org/my-brand, version: 0.98.0-mybrand.1 }
+  #       permissions: { contents: write, id-token: write }
+  #       secrets: inherit    # BRAND_REPO_TOKEN when the brand repo is private; CSC_LINK, APPLE_API_* to sign
+  workflow_call:
+    inputs:
+      brand_repo: { type: string, required: true, description: 'Repository that holds the brand folder' }
+      brand_ref: { type: string, default: '', description: 'Branch, tag or commit of it' }
+      brand_path: { type: string, default: '.', description: 'Folder of brand.json in it' }
+      version: { type: string, required: true, description: 'X.Y.Z-<brand id>.<n>' }
   push:
     tags: ['v*']
   # Nightly Windows build of master: catches installer breakage from source-only PRs that skip the
@@ -135,7 +148,7 @@ jobs:
         # macOS runners take 1h+ per build (jlink + dmg + notarization), so PRs
         # only build Windows; macOS builds run on v* release tags and manual
         # workflow_dispatch runs.
-        os: ${{ fromJSON((startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && '["macos-latest", "windows-latest"]' || '["windows-latest"]') }}
+        os: ${{ fromJSON((inputs.brand_repo || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && '["macos-latest", "windows-latest"]' || '["windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     # 组织迁移后 GitHub 启用 immutable OIDC subject（2026-10-10 API 已核对）：
     # repo:AI-WorkDeck@340410259/aiworkdeck@1138989235:environment:windows-signing
@@ -150,6 +163,32 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Get the brand folder
+        if: inputs.brand_repo
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.brand_repo }}
+          ref: ${{ inputs.brand_ref }}
+          token: ${{ secrets.BRAND_REPO_TOKEN || github.token }}
+          path: desktop/bundled/brand-repo
+      - name: Use the brand
+        # AWD_BRAND_DIR for every step below; PRODUCT_NAME is the program's file name
+        shell: bash
+        env:
+          BRAND_REPO: ${{ inputs.brand_repo }}
+          BRAND_PATH: ${{ inputs.brand_path }}
+          BUILD_VERSION: ${{ inputs.version }}
+        run: |
+          if [ -n "$BRAND_REPO" ]; then
+            export AWD_BRAND_DIR="$(node -p "require('path').resolve('desktop/bundled/brand-repo', process.env.BRAND_PATH)")"
+            printf 'AWD_BRAND_DIR=%s\n' "$AWD_BRAND_DIR" >> "$GITHUB_ENV"
+            node brand/tools/validate.mjs --release "$AWD_BRAND_DIR"
+          fi
+          node -e "
+            const { brand } = require('./desktop/main/brand')
+            const version = process.env.BUILD_VERSION || require('./desktop/package.json').version
+            if (!require('./desktop/main/services/overlay').parseVersion(version)) throw new Error('version must look like 0.98.0-' + brand.id + '.1, got ' + version)
+            require('fs').appendFileSync(process.env.GITHUB_ENV, 'PRODUCT_NAME=' + brand.name.full + '\nBUILD_VERSION=' + version + '\n')"
       - uses: actions/setup-java@v4
         id: jdk
         with:
@@ -267,6 +306,8 @@ jobs:
         # drawio 测试曾在 Windows 上锁死 110 分钟不退出（v0.26.0 首发 run）：
         # 正常全量 ≤5 分钟，给 3 倍预算快挂，别再拖到 job 默认 6 小时上限。
         timeout-minutes: 15
+        env:
+          AWD_BRAND_DIR: '' # the tests expect the default brand
         run: npm test
       - name: Electron runtime compatibility
         working-directory: desktop
@@ -509,7 +550,7 @@ jobs:
           sudo launchctl limit maxfiles 524288 524288 || true
           ulimit -n 524288 || ulimit -n "$(ulimit -Hn)" || true
           echo "fd soft=$(ulimit -n) hard=$(ulimit -Hn)"
-          npx electron-builder --publish never -c.extraMetadata.awdReleaseBuild=true
+          npx electron-builder --publish never -c.extraMetadata.awdReleaseBuild=true "-c.extraMetadata.version=$BUILD_VERSION"
       - name: Compress macOS disk image
         if: runner.os == 'macOS'
         working-directory: desktop
@@ -629,7 +670,7 @@ jobs:
         # Windows 单包双架构（dev-board#341）：产出纯 arm64 壳目录供 NSIS
         # customInstall 覆盖用。app.asar 无原生依赖双架构通用，剪掉 resources/
         #（几 GB 的 x64 重资源）后只剩 Electron 运行时约 120MB。
-        # 壳里的 AI WorkDeck.exe 由这次 --dir 构建的 win.sign 钩子签好，installer.nsh
+        # 壳里的应用 exe 由这次 --dir 构建的 win.sign 钩子签好，installer.nsh
         # 随后用 File /r 原样塞进安装器，不会再经过签名。
         if: runner.os == 'Windows'
         working-directory: desktop
@@ -637,8 +678,8 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         shell: pwsh
         run: |
-          npx electron-builder --dir --arm64 '-c.extraMetadata.awdReleaseBuild=true'
-          if (-not (Test-Path 'release\win-arm64-unpacked\AI WorkDeck.exe')) { throw 'arm64 unpacked dir missing' }
+          npx electron-builder --dir --arm64 '-c.extraMetadata.awdReleaseBuild=true' "-c.extraMetadata.version=$env:BUILD_VERSION"
+          if (-not (Test-Path "release\win-arm64-unpacked\$env:PRODUCT_NAME.exe")) { throw 'arm64 unpacked dir missing' }
           Remove-Item -Recurse -Force 'release\win-arm64-unpacked\resources'
           New-Item -ItemType Directory -Force 'build\win\arm64-shell' | Out-Null
           Move-Item 'release\win-arm64-unpacked\*' 'build\win\arm64-shell\'
@@ -650,8 +691,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $v = node -p "require('./desktop/package.json').version"
-          node desktop/scripts/render-oneclick-art.mjs --product desktop --out desktop/build/win/generated --version $v
+          node desktop/scripts/render-oneclick-art.mjs --product desktop --out desktop/build/win/generated --version $env:BUILD_VERSION
       - name: Package installers (Windows)
         if: runner.os == 'Windows'
         working-directory: desktop
@@ -661,14 +701,18 @@ jobs:
           # 未设 AZURE_SIGNING_*（普通 PR / fork PR）时钩子跳过，产物未签名。
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         # pwsh 会把未加引号的 -c.extraMetadata... 在点号处拆开（实测 ENOENT .extraMetadata...），必须整体加引号
-        run: npx electron-builder --publish never '-c.extraMetadata.awdReleaseBuild=true'
+        run: npx electron-builder --publish never '-c.extraMetadata.awdReleaseBuild=true' "-c.extraMetadata.version=$env:BUILD_VERSION"
+      - name: Another brand's app holds nothing of the default brand
+        if: inputs.brand_repo
+        shell: bash
+        run: node brand/tools/check-output.mjs --brand "$AWD_BRAND_DIR" desktop/release/${{ runner.os == 'macOS' && 'mac-arm64' || 'win-unpacked' }}
       - name: Regress NSIS known-folder path copy
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./desktop/scripts/test-nsis-known-folder.ps1
       - name: Smoke test installed Windows file associations
         id: file-associations
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && !inputs.brand_repo
         timeout-minutes: 16
         shell: pwsh
         run: |
@@ -700,8 +744,8 @@ jobs:
           "signtool: $($signtool.FullName)"
           $files = @(Get-ChildItem 'release\*.exe' | ForEach-Object FullName)
           if ($files.Count -eq 0) { throw 'no installer exe in release/' }
-          $files += (Resolve-Path 'release\win-unpacked\AI WorkDeck.exe').Path
-          $files += (Resolve-Path 'build\win\arm64-shell\AI WorkDeck.exe').Path
+          $files += (Resolve-Path "release\win-unpacked\$env:PRODUCT_NAME.exe").Path
+          $files += (Resolve-Path "build\win\arm64-shell\$env:PRODUCT_NAME.exe").Path
           foreach ($f in $files) {
             "=== $f"
             $out = & $signtool.FullName verify /pa /v $f 2>&1 | Out-String
@@ -770,7 +814,7 @@ jobs:
   release:
     name: Create GitHub Release
     needs: [build]
-    if: always() && !cancelled() && needs.build.result == 'success' && startsWith(github.ref, 'refs/tags/v')
+    if: always() && !cancelled() && needs.build.result == 'success' && startsWith(github.ref, 'refs/tags/v') && github.repository_owner == 'AI-WorkDeck'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -833,7 +877,7 @@ jobs:
   sync-mirror:
     name: Sync installers to mirror
     needs: [release]
-    if: always() && !cancelled() && needs.release.result == 'success' && startsWith(github.ref, 'refs/tags/v')
+    if: always() && !cancelled() && needs.release.result == 'success' && startsWith(github.ref, 'refs/tags/v') && github.repository_owner == 'AI-WorkDeck'
     runs-on: ubuntu-latest
     steps:
       - name: Download built installers

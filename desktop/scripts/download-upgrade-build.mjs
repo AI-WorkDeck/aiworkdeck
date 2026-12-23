@@ -7,6 +7,7 @@ import path from 'node:path'
 import { createHash, verify } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { DEFAULT_BRAND_DIR } from '../../brand/tools/lib/brand.mjs'
 
 const repo = 'AI-WorkDeck/aiworkdeck'
 const run = (command, args, options = {}) => execFileSync(command, args, { encoding: 'utf8', timeout: 120000, ...options }).trim()
@@ -84,7 +85,7 @@ export async function downloadBuild(kind, platform, root, evidenceDir) {
     run('gh', ['release', 'download', `v${version}`, '--repo', repo, '--pattern', 'manifest.json', '--pattern', 'manifest.json.sig', '--dir', manifestDir])
     // The key is a constant in builds from before the brand folder, and a file of the default brand since.
     const key = run('git', ['show', `${sha}:desktop/main/services/update-service.js`]).match(/const UPDATE_PUBKEY_PEM = `([^`]+)`/)?.[1]
-      || run('git', ['show', `${sha}:brand/aiworkdeck/keys/update.pub.pem`])
+      || run('git', ['show', `${sha}:brand/${path.basename(DEFAULT_BRAND_DIR)}/keys/update.pub.pem`])
     expected = signedInstaller(fs.readFileSync(path.join(manifestDir, 'manifest.json')), fs.readFileSync(path.join(manifestDir, 'manifest.json.sig'), 'utf8'), key, version, platform)
     assert.equal(release.assets.filter(asset => asset.name === expected.name).length, 1, 'Expected exactly one release installer')
     run('gh', ['release', 'download', `v${version}`, '--repo', repo, '--pattern', expected.name, '--dir', dir], { timeout: 600000 })
