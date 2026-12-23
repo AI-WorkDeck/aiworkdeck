@@ -82,7 +82,8 @@ public class TagService {
 
     /**
      * Several files are tagged at once, often with the same new tag. Inside a caller's transaction this joins it, so the
-     * tag is rolled back with it; the caller then repeats its own step ({@link FirstCreate}).
+     * tag is rolled back with it; a lost race then fails that transaction, because only its owner could repeat it
+     * ({@link FirstCreate}).
      */
     private Tag firstCreate(Supplier<Tag> work) {
         return transactions == null ? work.get() : FirstCreate.run(transactions, work);

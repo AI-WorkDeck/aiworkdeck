@@ -14,6 +14,8 @@ import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabas
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,8 +30,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Several requests can be the first one (dev-board#2651): none of them may fail, and only one record is made. */
@@ -137,5 +141,37 @@ class FirstCreateConcurrencyTest {
             assertEquals("a", settings.get(key, null));
             assertEquals("b", settings.get(key + ".other", null));
         }
+    }
+
+    /** The second try must not see the row of the first: that transaction was rolled back. */
+    @Test
+    @DisplayName("After a lost race the step runs again in a new transaction; it stops after the last attempt")
+    void repeatsInANewTransactionAndEnds() {
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        for (RuntimeException lost : List.of(new DataIntegrityViolationException("duplicate"), new CannotAcquireLockException("deadlock"))) {
+            String name = "重试-" + lost.getMessage();
+            AtomicInteger tries = new AtomicInteger();
+            boolean clean = FirstCreate.run(tx, () -> {
+                boolean empty = tagRows.findByProjectIdAndName(79L, name).isEmpty();
+                tags.createTag(79L, name, null, null, "NORMAL");
+                if (tries.incrementAndGet() == 1) throw lost;
+                return empty;
+            });
+            assertTrue(clean);
+            assertEquals(2, tries.get());
+            assertTrue(tagRows.findByProjectIdAndName(79L, name).isPresent());
+        }
+        AtomicInteger calls = new AtomicInteger();
+        assertThrows(DataIntegrityViolationException.class, () -> FirstCreate.run(tx, () -> {
+            calls.incrementAndGet();
+            throw new DataIntegrityViolationException("too long");
+        }));
+        assertEquals(FirstCreate.ATTEMPTS, calls.get());
+        calls.set(0);
+        assertThrows(DataIntegrityViolationException.class, () -> tx.execute(outer -> FirstCreate.run(tx, () -> {
+            calls.incrementAndGet();
+            throw new DataIntegrityViolationException("inside a larger transaction");
+        })));
+        assertEquals(1, calls.get());
     }
 }
