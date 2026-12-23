@@ -59,6 +59,8 @@ public class AutoTaggingService {
     public void autoTagFile(Long projectId, Long fileId, String storagePath, Long userId) {
         // 桌面端导入/保存不应在用户主动调用 AI 前读取并发送未脱敏正文。
         if (!autoTaggingEnabled) return;
+        // 云端用户还没给跨境同意：正文不送模型，标签就不打（dev-board#2650）
+        if (chatModelFactory.userConsentMissing(userId)) return;
         // 平台通道按用户计费：这次 LLM 调用要落在上传者本人的额度上
         PlatformAiUserScope.run(userId, () -> autoTagFileInScope(projectId, fileId, storagePath, userId));
     }

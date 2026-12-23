@@ -520,5 +520,15 @@ export default {
   "languageFollowSystem": "システムに従う",
   "languageSearchPlaceholder": "Search languages…",
   "languageNoMatch": "No matching languages",
-  "pausedByUser": "(ご要望により一時停止しました。同じタスクを再開するには「続行」と送信してください。)"
+  "pausedByUser": "(ご要望により一時停止しました。同じタスクを再開するには「続行」と送信してください。)",
+  "consentCardTitle": "プラットフォーム AI を使う前に、データ処理への同意を 1 つ確認してください",
+  "consentLabel": "個別同意：AI に送信する内容は中国本土外で処理される場合があります",
+  "consentNoticeTitle": "中国本土外での処理の可能性に関する個別同意",
+  "consentNoticeBody": "中国サイトは AI WorkDeck のサーバー経由で Alibaba Cloud Bailian に接続します。AI に送信するテキストやファイルの抜粋は推論と課金に使用され、選択したモデルによっては中国本土外で処理される場合があります。設定で同意を撤回すると、プラットフォームの AI が無効になります。",
+  "consentView": "通知を表示",
+  "consentHide": "通知を閉じる",
+  "consentAccept": "同意して続ける",
+  "consentFailed": "保存できませんでした。もう一度お試しください",
+  "consentAt": "{time} に同意済み",
+  "consentWithdraw": "同意を撤回"
 }

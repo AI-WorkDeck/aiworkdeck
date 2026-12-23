@@ -295,7 +295,21 @@ public class AiAgentController {
         } catch (com.checkba.service.ai.InlineContentCache.CacheMiss e) {
             return inlineContentCacheMiss();
         }
-        chatModelFactory.ensurePaidAccess(userId);
+        try {
+            chatModelFactory.requireUserConsent(userId);
+            chatModelFactory.ensurePaidAccess(userId);
+        } catch (com.checkba.service.account.AccountException e) {
+            // 旧版插件不看 200 回包里的 code，会一直等下去；它认 SSE 的 error，所以同一句话也从那条路发（dev-board#2650）。
+            // 会话里还有别的回合在跑时不发：旧窗格会把它当成那一回合的终态。refused 让新窗格忽略它（以回包为准）
+            if (com.checkba.service.ai.CrossBorderConsentService.REASON.equals(e.getReason())
+                    && "office".equalsIgnoreCase(request.getClientCapability())
+                    && agentOrchestrator.activeRunId(request.getConversationId()) == null) {
+                java.util.Map<String, Object> refusal = new java.util.LinkedHashMap<>(com.checkba.service.account.AccountRequired.envelope(e));
+                refusal.put("refused", true);
+                sseEmitterService.send(request.getConversationId(), "error", cn.hutool.json.JSONUtil.toJsonStr(refusal));
+            }
+            throw e;
+        }
 
         log.info("Received Agent Chat Request: project={}, conversation={}, mode={}, messageChars={}",
                 request.getProjectId(), request.getConversationId(), request.getAgentMode(), request.getMessage().length());

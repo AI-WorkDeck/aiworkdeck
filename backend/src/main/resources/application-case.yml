@@ -105,6 +105,10 @@ ai:
   model:
     # Due diligence jobs use the publishing lawyer's existing per-user platform key.
     provider: awd-cloud
+  # 案件库有自己的库，也还没有任何客户端在这里征求跨境同意：先不拦（dev-board#2650）。
+  # 桌面端与手机端的征求入口都发布后改成 all。
+  user-consent:
+    check: ${AI_USER_CONSENT_CHECK:off}
   subagent:
     max-parallel: ${AI_SUBAGENT_MAX_PARALLEL:8}
   packs:

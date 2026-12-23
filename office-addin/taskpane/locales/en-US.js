@@ -577,5 +577,15 @@ export const EN = {
   languageSearchPlaceholder: 'Search languages…',
   languageNoMatch: 'No matching languages',
   pausedByUser: '(Paused at your request. Send "continue" to resume the same task.)',
+  consentCardTitle: 'Please confirm one data-processing consent before using platform AI',
+  consentLabel: 'Separate consent: content submitted to AI may involve processing outside mainland China',
+  consentNoticeTitle: 'Consent to possible processing outside mainland China',
+  consentNoticeBody: 'The China site connects to Alibaba Cloud Bailian through AI WorkDeck servers. Text and file excerpts submitted to AI are used for inference and billing; depending on the selected model, this may involve processing outside mainland China. You can withdraw consent in Settings, which disables the platform AI channel.',
+  consentView: 'View notice',
+  consentHide: 'Hide notice',
+  consentAccept: 'Agree and continue',
+  consentFailed: 'Could not save that. Please try again.',
+  consentAt: 'Consented on {time}',
+  consentWithdraw: 'Withdraw consent',
 }
 export default EN

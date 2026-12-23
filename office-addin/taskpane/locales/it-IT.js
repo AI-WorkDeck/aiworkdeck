@@ -520,5 +520,15 @@ export default {
   "languageFollowSystem": "Segui il sistema",
   "languageSearchPlaceholder": "Cerca lingue…",
   "languageNoMatch": "Nessuna lingua corrispondente",
-  "pausedByUser": "(In pausa su tua richiesta. Invia «continua» per riprendere la stessa attività.)"
+  "pausedByUser": "(In pausa su tua richiesta. Invia «continua» per riprendere la stessa attività.)",
+  "consentCardTitle": "Prima di usare l’IA della piattaforma, conferma un consenso al trattamento dei dati",
+  "consentLabel": "Consenso specifico: i contenuti inviati all’IA possono essere trattati al di fuori della Cina continentale",
+  "consentNoticeTitle": "Consenso a un possibile trattamento al di fuori della Cina continentale",
+  "consentNoticeBody": "Il sito Cina si collega ad Alibaba Cloud Bailian tramite i server di AI WorkDeck. Il testo e gli estratti di file inviati all’IA sono usati per l’inferenza e la fatturazione; a seconda del modello scelto, possono essere trattati al di fuori della Cina continentale. Puoi revocare il consenso nelle Impostazioni, disattivando così il canale IA della piattaforma.",
+  "consentView": "Visualizza informativa",
+  "consentHide": "Nascondi informativa",
+  "consentAccept": "Accetta e continua",
+  "consentFailed": "Impossibile salvare. Riprova.",
+  "consentAt": "Consenso prestato il {time}",
+  "consentWithdraw": "Revoca il consenso"
 }

@@ -70,6 +70,10 @@ public record AskUserQuestion(String id, String question, String header,
     /** 回答消息的开头标签（前端拼、后端据此认出「这是对提问的回答」）。 */
     public static final String ANSWER_TAG = "ask_user_answer";
 
+    AskUserQuestion withOptions(List<Option> named) {
+        return new AskUserQuestion(id, question, header, named, multiSelect, allowOther, confirmKind);
+    }
+
     static final int MIN_OPTIONS = 2;
     static final int MAX_OPTIONS = 4;
     static final int MAX_QUESTION_CHARS = 2000;
@@ -95,7 +99,11 @@ public record AskUserQuestion(String id, String question, String header,
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
-    public record Option(String label, String description) {
+    /** matterId 非空：标签原来只有案件编号，已换成案件名（{@link MatterChoices}）；编号只写进标记，不显示。 */
+    public record Option(String label, String description, Long matterId) {
+        public Option(String label, String description) {
+            this(label, description, null);
+        }
     }
 
     /** 一个进程内唯一、不可猜的短 id（只用于把回答对应到提问，不承担鉴权）。 */
@@ -237,6 +245,7 @@ public record AskUserQuestion(String id, String question, String header,
             if (o.description() != null && !o.description().isBlank()) {
                 sb.append(" description=\"").append(attr(o.description())).append('"');
             }
+            if (o.matterId() != null) sb.append(" matter=\"").append(o.matterId()).append('"');
             sb.append('>').append(AgentTagProtocol.escape(o.label())).append("</option>");
         }
         sb.append("\n</question>\n");

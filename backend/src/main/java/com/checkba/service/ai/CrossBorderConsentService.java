@@ -3,13 +3,19 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.repository.UserCrossBorderConsentRepository;
+import com.checkba.service.FirstCreate;
 import com.checkba.service.LangText;
 import com.checkba.service.SystemSettingService;
 import com.checkba.service.account.AccountException;
 import com.checkba.service.account.AccountService;
 import com.checkba.service.site.SiteProfileService;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -152,9 +158,9 @@ public class CrossBorderConsentService {
         // 文案红线：不得含「登录」「未授权」「请先」——前端 api.js 用这三个子串判掉线并清会话
         throw new AccountException(AccountException.Kind.CONFLICT, LangText.of(
                 "平台 AI 通道已停用：当前账户在本站点还没有有效的跨境传输单独同意（或已撤回）。"
-                        + "到「设置 → AI 服务配置」勾选同意后即可继续；不想让内容出境，可以改用本机模型。",
+                        + "到「设置 → 隐私与数据」勾选同意后即可继续；不想让内容出境，可以改用本机模型。",
                 "The platform AI channel is paused: this account has no valid cross-border transfer consent on this site (or it was withdrawn). "
-                        + "Check the consent box under Settings → AI Service Settings to continue, or use a local model to keep content on this device."),
+                        + "Check the consent box under Settings → Privacy & Data to continue, or use a local model to keep content on this device."),
                 REASON);
     }
 
@@ -170,9 +176,118 @@ public class CrossBorderConsentService {
         settings.setMany(updates);
     }
 
+    /**
+     * 撤回同意（个保法第十五条），与给予一样一步完成：清空记录，平台 AI 随即停用——
+     * 闸在每次发送前都查一遍（{@link ChatModelFactory}），已经在跑的任务也走不到下一次调用。
+     */
+    public void withdraw() {
+        Map<String, String> updates = new LinkedHashMap<>();
+        updates.put(KEY_AT, "");
+        updates.put(KEY_VERSION, "");
+        stampIdentity(updates);
+        settings.setMany(updates);
+    }
+
     /** 连着账户、但本账户在本站点没有有效同意：平台通道此刻会被 {@link #requireForPlatformCall()} 拦下。 */
     public boolean isRequired() {
         return currentAccountIdentity() != null && !hasConsent();
+    }
+
+    // ==================== 云端：每个用户自己的同意（dev-board#2650） ====================
+    // 官方云后端替多个用户转发平台 AI（Office / WPS 插件等），「本机连着的账户」那份记录对他们没有意义。
+    // 桌面上给过的同意不带过来：这里只认用户在云端客户端里点过的那一次。
+
+    /**
+     * 云端同意闸管到哪里（{@code ai.user-consent.check}）：
+     * {@code asking} 除了 {@link ConsentExemption} 里明写的功能都管；
+     * {@code all} 连那些也管，要等桌面端与手机端都有征求入口后才打开；
+     * {@code off} 不管（案件库：那台机器有自己的库，还没有任何征求入口）。
+     */
+    public enum UserCheck { OFF, ASKING, ALL }
+
+    private UserCheck userCheck = UserCheck.ASKING;
+
+    @Value("${ai.user-consent.check:asking}")
+    void setUserCheck(String value) {
+        // 写错配置要在启动时就炸，不能静默变成「不管」
+        this.userCheck = UserCheck.valueOf(value.trim().toUpperCase(java.util.Locale.ROOT));
+    }
+
+    private UserCrossBorderConsentRepository userConsents;
+
+    @Autowired(required = false)
+    void setUserConsents(UserCrossBorderConsentRepository userConsents) {
+        this.userConsents = userConsents;
+    }
+
+    private TransactionTemplate transactions;
+
+    @Autowired(required = false)
+    void setTransactionManager(PlatformTransactionManager manager) {
+        this.transactions = new TransactionTemplate(manager);
+    }
+
+    /** 该用户在本站点有没有有效（同版本、未撤回）的同意。读不到记录一律当没有。 */
+    public boolean hasUserConsent(Long userId) {
+        return !appliesToCurrentSite() || validSince(userId) != null;
+    }
+
+    public String userConsentAtForDisplay(Long userId) {
+        Instant at = validSince(userId);
+        return at == null ? "" : at.toString();
+    }
+
+    private Instant validSince(Long userId) {
+        if (userId == null || userConsents == null) return null;
+        return userConsents.validSince(userId, siteProfileService.currentSite(), NOTICE_VERSION).orElse(null);
+    }
+
+    /** @param exempt 这次调用出自还没有征求入口的功能（{@link ConsentExemption}） */
+    public boolean blocksUser(Long userId, boolean exempt) {
+        if (hasUserConsent(userId)) return false;
+        // 说过「不」（撤回、或被问到时没有同意）当场对所有功能生效，与开关无关；开关只管还没被问过的人
+        return userCheck == UserCheck.ALL || userCheck == UserCheck.ASKING && !exempt || saidNo(userId);
+    }
+
+    private boolean saidNo(Long userId) {
+        return userId != null && userConsents != null && userConsents.saidNo(userId, siteProfileService.currentSite());
+    }
+
+    public void requireForUserCall(Long userId, boolean exempt) {
+        if (!blocksUser(userId, exempt)) return;
+        throw new AccountException(AccountException.Kind.CONFLICT, userConsentNotice(), REASON);
+    }
+
+    /** 旧版插件与没有同意卡的地方只会原样显示这句话，所以下一步要写在里面；文案红线同 {@link #requireForPlatformCall()}。 */
+    public static String userConsentNotice() {
+        return LangText.of(
+                "送入 AI 的内容可能涉及境外处理，需要你单独同意后才能使用平台 AI。关闭并重新打开 Word、Excel 或 PowerPoint 里的 AI WorkDeck 插件，再发送一次，即可看到同意选项。",
+                "Content sent to AI may be processed outside mainland China, so platform AI needs your separate consent. "
+                        + "Close and reopen the AI WorkDeck add-in in Word, Excel or PowerPoint, then send again to see the option.");
+    }
+
+    /** 已有有效同意时不改时间；两个窗格同时点也只记第一次。只记当前站点、当前告知版本。 */
+    public void recordForUser(Long userId) {
+        if (!appliesToCurrentSite()) return;
+        FirstCreate.run(transactions, () -> {
+            String site = siteProfileService.currentSite();
+            // 一条语句里判断并改：已经有效的那行碰都不碰，先点的时间不会被后点的盖掉
+            if (userConsents.renew(userId, site, NOTICE_VERSION, Instant.now()) > 0 || validSince(userId) != null) return null;
+            return userConsents.insert(userId, site, NOTICE_VERSION, Instant.now());
+        });
+    }
+
+    /** 撤回；从来没有同意过的人也可以直接说「不」，同样记下来、当场生效。 */
+    public void withdrawForUser(Long userId) {
+        if (!appliesToCurrentSite()) return;
+        FirstCreate.run(transactions, () -> {
+            String site = siteProfileService.currentSite();
+            Instant now = Instant.now();
+            // 只有「不」真的在库里才算完。别的窗格刚插进来一条同意时，插入会撞唯一键，由 FirstCreate 重来并撤回它
+            if (userConsents.withdraw(userId, site, now) > 0 || userConsents.replaceWithNo(userId, site, NOTICE_VERSION, now) > 0
+                    || saidNo(userId)) return null;
+            return userConsents.insertNo(userId, site, NOTICE_VERSION, now);
+        });
     }
 
     /** 当前站点 id（cn / intl），前端按它选「可能涉及境外处理」或「跨境传输」的措辞。 */

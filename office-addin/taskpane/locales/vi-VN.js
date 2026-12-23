@@ -520,5 +520,15 @@ export default {
   "languageFollowSystem": "Theo hệ thống",
   "languageSearchPlaceholder": "Search languages…",
   "languageNoMatch": "No matching languages",
-  "pausedByUser": "(Đã tạm dừng theo yêu cầu của bạn. Gửi “tiếp tục” để làm tiếp cùng tác vụ.)"
+  "pausedByUser": "(Đã tạm dừng theo yêu cầu của bạn. Gửi “tiếp tục” để làm tiếp cùng tác vụ.)",
+  "consentCardTitle": "Trước khi dùng AI của nền tảng, vui lòng xác nhận một sự đồng ý xử lý dữ liệu",
+  "consentLabel": "Đồng ý riêng: nội dung gửi cho AI có thể được xử lý bên ngoài Trung Quốc đại lục",
+  "consentNoticeTitle": "Đồng ý với việc có thể xử lý bên ngoài Trung Quốc đại lục",
+  "consentNoticeBody": "Trang Trung Quốc kết nối với Alibaba Cloud Bailian qua máy chủ AI WorkDeck. Văn bản và đoạn trích tệp gửi cho AI được dùng để suy luận và tính phí; tùy mô hình đã chọn, chúng có thể được xử lý bên ngoài Trung Quốc đại lục. Bạn có thể rút lại sự đồng ý trong Cài đặt, khi đó kênh AI của nền tảng sẽ bị tắt.",
+  "consentView": "Xem thông báo",
+  "consentHide": "Ẩn thông báo",
+  "consentAccept": "Đồng ý và tiếp tục",
+  "consentFailed": "Không lưu được. Vui lòng thử lại.",
+  "consentAt": "Đã đồng ý lúc {time}",
+  "consentWithdraw": "Rút lại sự đồng ý"
 }

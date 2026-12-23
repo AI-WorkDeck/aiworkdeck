@@ -68,6 +68,16 @@ class MemoryQualityTest {
                 .thenReturn(Response.from(Embedding.from(new float[]{0.1f, 0.2f, 0.3f})));
     }
 
+    /** dev-board#2588：账本第一句「今天是…」进提示，按站点的时区，不按服务器的。 */
+    @Test
+    void ledgerSaysTheUsersToday() {
+        java.time.Clock at = java.time.Clock.fixed(java.time.Instant.parse("2026-12-23T17:30:00Z"), java.time.ZoneOffset.UTC);
+        memoryManager.userClock = new com.checkba.service.UserClock(false, "cn", at);
+        assertTrue(memoryManager.formatAsEvidenceLedger(List.of()).startsWith("今天是 2026-12-24"));
+        memoryManager.userClock = new com.checkba.service.UserClock(false, "intl", at);
+        assertTrue(memoryManager.formatAsEvidenceLedger(List.of()).startsWith("今天是 2026-12-23"));
+    }
+
     /** nextDouble 恒定、nextInt 恒为 0 的测试随机源 */
     private static java.util.Random fixedRandom(double d) {
         return new java.util.Random() {

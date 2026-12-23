@@ -659,6 +659,21 @@ RootBubble 出同意卡；「同意并继续」后 ChatInterface `retryAfterCons
 判据 `ChatModelFactory.crossBorderConsentRequired` 与运行时闸同一份；记录走 `POST /api/ai/cross-border-consent`
 → `CrossBorderConsentService.record()`（写法同设置页勾选，盖当前账户与站点）。同意从不预设，只在用户点按钮时记。
 
+**撤回同意（dev-board#2650）**：入口是「设置 → 隐私与数据」，勾与不勾都当场生效（`POST`/`DELETE /api/ai/cross-border-consent`，
+不经设置页的「保存」，`form.ai` 里没有这个字段）。撤回后新的平台调用一律被拒，已经建好的模型对象也在每次发送前重查
+（`ChatModelFactory.consentGate()`：流式、非流式、写作、听写；流式的断线重发与换家也重查）。已经发出去的那一次请求会收完，正在 pptx-service 里跑的演示稿不会中止。
+对话在建立轮次之前就被拦（`POST /api/agent/chat` 直接回业务错误，不走 SSE），`useAgentStream` 的发送失败分支同样要置 `consentRequired`。
+对话以外的功能被拦时 `api.js` 发 `awd:consent-required`，工作台弹同意框；传了 `accountPrompt:false` 的后台请求不弹。
+同意一变就广播 `awd:consent-changed`，开着的设置页据此更新；读配置的旧响应不许盖掉刚做的勾选（`_consentSeq`）。
+启动征求框每次启动只问一次（模块级 `consentCheckedThisRun`），不随工作台页面重建重来。
+后端 `AdminConfigController` 只在「切换到官方通道」时要求同意；已经在官方通道上的人撤回后仍能保存其他设置。
+
+**云端用户各自的同意（dev-board#2650）**：官方云后端上用自己平台密钥的用户（`PlatformAiChannel.usesUserKey`）不看机器级记录，
+看表 `user_cross_border_consent`（一人一行：站点、告知版本、同意时间、撤回时间）。同一道闸 `ChatModelFactory.consentGate()` 按用户分流，听写同理；
+同一组端点 `/api/ai/cross-border-consent` 在云端只动调用者自己那行。桌面给过的同意**不**带到云端，国际站不征求。
+发对话被拦时回包是 HTTP 200 + `code:1`，旧版插件不看这个 code 会一直等，所以 `clientCapability=office` 的请求另从 SSE 发一条 `error`。
+征求入口目前只有插件（对话框上方的卡、账户菜单里撤回），所以 `ai.user-consent.check` 默认 `asking`：都要同意，只有在入口用 `ConsentExemption` 明写的不拦：手机采集整理、手机助理、会话助理、客户问答助手，要等桌面端与手机端都能征求后改成 `all`。案件库（profile `case`，自己的库）先 `off`。说过「不」的人（撤回，或 `DELETE` 时还没有同意过）不看开关，所有功能当场停。
+
 **跨境同意按「账户 + 站点」记录，且有运行时闸（dev-board#1713，问题 130）**：判定与记录只在
 `service/ai/CrossBorderConsentService`。键：`ai.crossBorder.consentAt/consentVersion`（原有）+
 `consentAccount`（官网 accountId，缺时 `fp:`+Key 指纹）+ `consentSite` + `consentPendingAt`。
@@ -1043,6 +1058,7 @@ cost 为 null 原样保留 —— 对账未完成时显示「待结算」，绝�
     OpenRouter Key 不得绕过账户；`ensurePaidAccess(userId)` 给异步任务入口预检，不能代替实际请求前的检查。
     主/子 Agent 每轮重新获取模型，听写与 PPT 的直接取 key 路径也须经过余额闸。
     前端 `requireRecharge` 复用 `RechargeDialog` 就地充值；HTTP（含聊天直连 fetch）与 SSE 按机器码处理，不自动重发付费操作。
+    价格、币种、能不能买只看 `utils/siteLinks.js` 的 `activeSite()`（响应式，没查到站点时是空串，弹窗不出）；`siteLinks()` 带国内站兜底，只许用来拼链接。0.97.2 用兜底定价，国际站客户会看到「¥50」而下的是 50 美元的单（`tests/account/site-before-price.test.mjs`）。
     工具内部的账户失败由 `ToolRegistry` 发 `account_action_required` 非终态 SSE，弹账户操作框同时让模型基于已有信息继续，
     不能借用终态 `error` 事件；普通供应商故障不弹账户框。认证表单自身请求不得自动弹登录层，以免等待自身弹框完成。
     编辑器明确查询（lookup/refresh）账户/余额失败须穿透为结构化异常，不能吞成“未配置 Key”或空结果。

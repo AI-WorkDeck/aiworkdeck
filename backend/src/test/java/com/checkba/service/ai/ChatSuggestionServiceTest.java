@@ -51,6 +51,47 @@ class ChatSuggestionServiceTest {
         verify(repo).save(argThat(item -> item.getUserId().equals(7L) && item.getOutcome().equals("shown")));
         assertNull(PlatformAiUserScope.current());
     }
+    private void turn(String question, String answer, String suggestion) {
+        var user = new ProjectAiMessage(); user.setId(9L); user.setRole("USER"); user.setProjectId(1L); user.setContent(question);
+        assistant.setContent(answer);
+        when(messages.listByConversationIdPage(eq("c"), isNull(), anyInt())).thenAnswer(inv -> inv.getArgument(2).equals(1) ? List.of(assistant) : List.of(user, assistant));
+        when(model.generate(any(dev.langchain4j.data.message.ChatMessage[].class))).thenReturn(Response.from(AiMessage.from(suggestion)));
+    }
+    private String systemSent() {
+        return mockingDetails(model).getInvocations().stream().flatMap(i -> Arrays.stream(i.getArguments())).filter(m -> m instanceof dev.langchain4j.data.message.SystemMessage)
+                .map(m -> ((dev.langchain4j.data.message.SystemMessage) m).text()).reduce((a, b) -> b).orElseThrow();
+    }
+    /** dev-board#2588: a suggestion names the matter, never the day; the prompt gives neither a calendar nor an example date. */
+    @Test void aSuggestionThatNamesADayIsDropped() {
+        turn("哪天开庭？", "12月25日（周五）开庭。", "把12月25日开庭的材料整理出来");
+        assertNull(service.suggest(7L, "c", "chosen"));
+        String instructions = systemSent();
+        assertTrue(instructions.contains("Never write a date, a weekday") && instructions.contains("Never write as the assistant"), instructions);
+        assertFalse(java.util.regex.Pattern.compile("\\d{1,2}月|\\d{4}|(?:January|December)|违约金|Current time").matcher(instructions).find(), instructions);
+        turn("哪天开庭？", "12月25日（周五）开庭。", "明天开庭的材料都准备好了吗？");
+        assertNull(service.suggest(7L, "c", "chosen"));
+        turn("When is the hearing?", "December 25.", "Prepare for Friday's hearing");
+        assertNull(service.suggest(7L, "c", "chosen"));
+        verify(repo, never()).save(any());
+        turn("哪天开庭？", "12月25日（周五）开庭。", "把开庭要用的材料清单列出来");
+        assertEquals("把开庭要用的材料清单列出来", service.suggest(7L, "c", "chosen").text());
+    }
+    /** Real-model run: 8 of 8 English questions got a Chinese suggestion. */
+    @Test void suggestionIsInTheLanguageOfTheQuestion() {
+        turn("When is the hearing?", "The hearing is on December 25.", "把12月25日开庭的材料整理出来");
+        assertNull(service.suggest(7L, "c", "chosen"));
+        assertTrue(systemSent().contains("Write it in English;"));
+        turn("When is the hearing?", "The hearing is on December 25.", "List the evidence for the hearing in 衡川重工诉沐禾贸易");
+        assertNotNull(service.suggest(7L, "c", "chosen"));
+        turn("哪天开庭？", "12月25日开庭。", "List the evidence");
+        assertNull(service.suggest(7L, "c", "chosen"));
+        assertTrue(systemSent().contains("Write it in Simplified Chinese;"));
+        com.checkba.service.AppLanguageScope.run("de-DE", () -> {
+            turn("Wann ist die Verhandlung?", "Am 25.", "Liste die Beweise auf");
+            assertNotNull(service.suggest(7L, "c", "chosen"));
+        });
+        assertTrue(systemSent().contains("Write it in German;"), systemSent().substring(0, 200));
+    }
     @Test void zeroRetentionFollowsTheModelTheServerRecordedForTheTurnNotTheBrowser() {
         when(models.suggestionModelId("auto", "ran")).thenReturn("zdr-helper");
         when(models.resolveEffectiveModelId("zdr-helper")).thenReturn("zdr-helper");

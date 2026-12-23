@@ -292,6 +292,13 @@ export default {
   margin: 8px 0;
 }
 
+.markdown-body :deep(hr) {
+  height: 0;
+  margin: 14px 0;
+  border: 0;
+  border-top: 1px solid var(--awd-border);
+}
+
 .markdown-body :deep(ul),
 .markdown-body :deep(ol) {
   padding-left: 20px;

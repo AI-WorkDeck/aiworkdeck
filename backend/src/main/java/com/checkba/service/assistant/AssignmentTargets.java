@@ -48,7 +48,7 @@ public class AssignmentTargets {
             }
             // 只读：出卡之前不建默认助理（律师可能点取消）
             UserAssistant a = assistants.findForMatter(userId, chatProjectId).orElse(null);
-            return new Target(chatProjectId, nameOf(chatProjectId), a == null ? null : a.getId(), a == null ? null : a.getName(), false, null);
+            return new Target(chatProjectId, nameOf(chatProjectId), a == null ? null : a.getId(), a == null ? null : AssistantTemplates.displayName(a), false, null);
         }
         UserAssistant a = policy.assistantOf(chatProjectId, userId).orElse(null);
         if (a == null) return problem(LangText.of("这个助理已经不在了。", "This assistant no longer exists."));
@@ -60,7 +60,7 @@ public class AssignmentTargets {
             return problem(LangText.of("这个案件不在你负责的范围里，不能为它设交办。",
                     "You don't look after that matter, so a standing instruction can't be set for it."));
         }
-        return new Target(matterId, nameOf(matterId), a.getId(), a.getName(), true, null);
+        return new Target(matterId, nameOf(matterId), a.getId(), AssistantTemplates.displayName(a), true, null);
     }
 
     private String nameOf(Long projectId) {
