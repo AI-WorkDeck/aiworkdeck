@@ -101,6 +101,53 @@ class TaskToolsTest {
     }
 
     @Test
+    @DisplayName("task_list：对话里不论有没有日程都点名当前项目最近进来的文件；交办运行、Office、没有 runId 的调用不附（dev-board#2588）")
+    void listAlwaysNamesRecentFilesInAChat() {
+        var rows = mock(com.checkba.repository.ProjectFileRepository.class);
+        var unreadable = new com.checkba.model.entity.ProjectFile();
+        unreadable.setId(8L);
+        unreadable.setProjectId(1L);
+        unreadable.setName("看不到的通知.docx");
+        unreadable.setCreatedAt(java.time.LocalDateTime.now());
+        var f = new com.checkba.model.entity.ProjectFile();
+        f.setId(7L);
+        f.setProjectId(1L);
+        f.setName("开庭传票.docx");
+        f.setCreatedAt(java.time.LocalDateTime.now());
+        when(rows.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(1L)).thenReturn(List.of(f, unreadable));
+        tools.recentFileRows = rows;
+        tools.fileAccess = mock(com.checkba.service.ProjectFileAccessService.class);
+        when(tools.fileAccess.readFilterForProject(1L, 9L)).thenReturn(file -> !"看不到的通知.docx".equals(file.getName()));
+        tools.clientCapabilities = mock(com.checkba.service.ai.ClientCapabilityService.class);
+        when(tools.clientCapabilities.capabilityOf("office")).thenReturn(com.checkba.service.ai.ClientCapabilityService.Capability.OFFICE);
+        Map<String, Object> row = Map.of("id", 3, "projectId", 1L, "projectName", "P", "title", "核对明细", "dueDate", "2026-12-25", "status", "OPEN");
+        for (List<Map<String, Object>> schedule : List.of(List.<Map<String, Object>>of(), List.of(row))) {
+            when(taskService.listForUser(9L, null, null)).thenReturn(schedule);
+            String out = listIn("chat", "run-1");
+            assertTrue(out.contains("只列当前项目的文件") && out.contains("- fileId=7，开庭传票.docx，进来或更新于 " + LocalDate.now()), out);
+            assertTrue(out.endsWith("问到日期时，这些文件还没读就不能说没有别的期限。"), out);
+            assertTrue(out.contains("（共 1 份）") && !out.contains("看不到的通知"), out);
+            assertFalse(listIn("office", "run-1").contains("传票"));
+            assertFalse(listIn("mcp", null).contains("传票"));
+            com.checkba.service.ai.FileReadLedger.arm("s7-assignment");
+            try {
+                assertFalse(listIn("s7-assignment", "run-1").contains("传票"));
+            } finally {
+                com.checkba.service.ai.FileReadLedger.forget("s7-assignment");
+            }
+        }
+    }
+
+    private String listIn(String conversation, String runId) {
+        ToolContextHolder.set(new ToolContext(1L, conversation, 9L, null, List.of(), null, runId, null, null, null, null, null));
+        try {
+            return tools.task_list(null, null, null, 1L, 9L);
+        } finally {
+            ToolContextHolder.clear();
+        }
+    }
+
+    @Test
     @DisplayName("task_list：空列表返回明确文案，绝不是空字符串")
     void listEmptyReturnsExplicitText() {
         when(taskService.listForUser(9L, null, null)).thenReturn(List.of());
