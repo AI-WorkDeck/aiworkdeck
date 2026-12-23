@@ -202,13 +202,14 @@ export async function executeFileOperation(command, args = {}, env = {}) {
   assertIdentity(env, sourceIdentity)
   const create = env.createProjectFile || createProjectFile
   const upload = env.uploadFileBytes || uploadFileBytes
-  const file = await create(env.settings, env.projectId, { name: fileName, fileType: 'pdf', size: bytes.length })
+  const file = await create(env.settings, env.projectId, { name: fileName, fileType: 'pdf', size: bytes.length, uniqueName: true })
   try {
     await upload(env.settings, file.id, new Blob([bytes], { type: 'application/pdf' }), bytes.length)
   } catch (error) {
-    // The record is created before the bytes: take the empty one back. Only if that also fails is it reported.
+    // The record is created before the bytes: take the empty one back, but only when the server vouches that no
+    // other file (recycle bin included) shares its storage path. Otherwise it is reported and left alone.
     const discard = env.discardProjectFile || discardProjectFile
-    if (await discard(env.settings, env.projectId, file.id)) throw error
+    if (file.uniquePath === true && await discard(env.settings, env.projectId, file.id)) throw error
     error.partialResult = { fileId: file.id, fileName: file.name || fileName, uploaded: false, exported: false, destination: 'project' }; throw error
   }
   return { exported: true, fileId: file.id, fileName: file.name || fileName, byteLength: bytes.length,

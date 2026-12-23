@@ -355,8 +355,9 @@ export async function fetchProjectFiles({ serverUrl, token }, projectId) {
  * 参数对齐桌面端 createFile（frontend/src/services/api.js）：body 是
  * {parentId, name, fileType, fileSize}，存储键与 wpsFileId 都由服务端生成（dev-board#1035，不上送）。
  * 服务端直接返回 ProjectFile 对象本体（无 {code,data} 信封）；失败抛错由界面提示。
+ * uniqueName：同名自动加序号，回执带 uniquePath:true（旧服务端不认，不带）。
  */
-export async function createProjectFile({ serverUrl, token }, projectId, { name, fileType, size }) {
+export async function createProjectFile({ serverUrl, token }, projectId, { name, fileType, size, uniqueName }) {
   const base = normalizeBaseUrl(serverUrl)
   if (!base) throw new Error(t('apiServerUrlEmpty'))
   let resp
@@ -364,7 +365,7 @@ export async function createProjectFile({ serverUrl, token }, projectId, { name,
     resp = await cloudFetch(`${base}/api/projects/${encodeURIComponent(projectId)}/files/file`, {
       method: 'POST',
       headers: headers(token),
-      body: JSON.stringify({ parentId: null, name, fileType, fileSize: size })
+      body: JSON.stringify({ parentId: null, name, fileType, fileSize: size, ...(uniqueName ? { uniqueName: true } : {}) })
     })
   } catch (e) {
     if (e?.cloudAccessChanged) throw e
@@ -385,7 +386,8 @@ function projectFileRefusal(data, fallback) {
 
 /**
  * 彻底删除一条项目文件（DELETE /api/projects/{pid}/files/{fid}/permanent）。只用来撤掉本次刚建、
- * 字节却没传上去的那一条，返回是否真的删掉了，从不抛。
+ * 字节却没传上去、且回执带 uniquePath 的那一条：否则它可能与回收站里的同名文件共用存储，删它会删掉别人的内容。
+ * 返回是否真的删掉了，从不抛。
  */
 export async function discardProjectFile({ serverUrl, token }, projectId, fileId) {
   try {

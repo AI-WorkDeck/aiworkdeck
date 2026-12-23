@@ -491,3 +491,13 @@ test('discardProjectFile：彻底删除那一条；失败回 false 不抛', asyn
   mock = stubFetch((url) => url.includes('cloud-state') ? jsonReply({}, false, 404) : jsonReply({ code: 1 }))
   try { assert.equal(await discardProjectFile(cloud, 3, 12), false) } finally { mock.restore() }
 })
+
+test('createProjectFile：要求独占名字时才带 uniqueName，普通上传的请求体不变', async () => {
+  const f = stubFetch((url) => url.includes('cloud-state') ? jsonReply({}, false, 404) : jsonReply({ id: 5, uniquePath: true }))
+  try {
+    await createProjectFile(cloud, 3, { name: 'a.pdf', fileType: 'pdf', size: 9, uniqueName: true })
+    assert.equal(JSON.parse(f.calls.at(-1).options.body).uniqueName, true)
+    await createProjectFile(cloud, 3, { name: 'a.pdf', fileType: 'pdf', size: 9 })
+    assert.deepEqual(JSON.parse(f.calls.at(-1).options.body), { parentId: null, name: 'a.pdf', fileType: 'pdf', fileSize: 9 })
+  } finally { f.restore() }
+})

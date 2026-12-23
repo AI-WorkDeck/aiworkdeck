@@ -239,6 +239,7 @@ public class PptxTools implements AgentToolComponent {
         // 都要在失败时把这个任务标成 failTask，否则 registerTask 登记的这条 RUNNING 永远留在
         // BackgroundTaskService 的三张表里——hasActiveTasks 恒为 true，前端进度卡永远转下去。
         String taskId = null;
+        ProjectFile registered = null;
         // 直接调 /api/agent/ppt/generate 也会走到这里：洁净版说「本版本不含」，不说「稍后重试」
         String notIncluded = notIncludedInThisEdition();
         if (notIncluded != null) return notIncluded;
@@ -324,9 +325,9 @@ public class PptxTools implements AgentToolComponent {
             
             if (!result.isSuccess()) {
                 if (taskId != null) {
-                    backgroundTaskService.failTask(taskId, result.getError());
+                    backgroundTaskService.failTask(taskId, NewFileFailure.withoutPaths(result.getError()));
                 }
-                return "错误：PPTX 生成失败: " + result.getError();
+                return "错误：PPTX 生成失败: " + NewFileFailure.withoutPaths(result.getError());
             }
             
             // 注册到项目文件库
@@ -334,7 +335,7 @@ public class PptxTools implements AgentToolComponent {
                     java.util.UUID.randomUUID().toString().substring(0, 8);
             
             try {
-                ProjectFile pf = projectFileService.createOrUpdateFile(
+                ProjectFile pf = registered = projectFileService.createOrUpdateFile(
                         projectId, parentId, finalFileName, "pptx", 
                         Files.size(localPath), storagePath, wpsId, AGENT_USER_ID
                 );
@@ -392,12 +393,14 @@ public class PptxTools implements AgentToolComponent {
                 return successMsg.toString();
                 
             } catch (Exception e) {
+                // 登记已经成功、收尾（通知前端等）才出错：文件是好的，交给外层如实说明，绝不能删
+                if (registered != null) throw e;
                 // 文件已生成但注册失败：任务对用户而言并未真正完成（文件不在项目文件树里可用），
                 // 之前这里直接 return，taskId 那条 RUNNING 记录永远留在 BackgroundTaskService 里。
                 log.warn("PPTX file created but DB registration failed", e);
-                if (!existedBefore) Files.deleteIfExists(localPath); // 没登记成就不留一份项目里看不见的文件
+                if (!existedBefore) deleteUnregistered(projectId, storagePath, localPath);
                 if (taskId != null) {
-                    backgroundTaskService.failTask(taskId, "PPTX 已生成但注册到数据库失败: " + e.getMessage());
+                    backgroundTaskService.failTask(taskId, "PPTX 已生成但注册到数据库失败: " + NewFileFailure.detail(e));
                 }
                 return String.format(
                         "错误：PPTX 已生成但注册到数据库失败。\n" +
@@ -416,10 +419,15 @@ public class PptxTools implements AgentToolComponent {
             // 同样必须标失败，否则这条 RUNNING 记录永远回收不了（本条是 dev-board#74 的触发场景：
             // AI 调 pptx_generate、pptx-service 网络失败）。
             log.error("PPTX generation failed", e);
-            if (taskId != null) {
-                backgroundTaskService.failTask(taskId, e.getMessage());
+            if (registered != null) {
+                if (taskId != null) backgroundTaskService.completeTask(taskId, null);
+                return "PPTX 已生成并保存到项目，文件 ID: " + registered.getId() + "，文件名: " + registered.getName()
+                        + "。界面可能没有自动更新，刷新文件列表就能看到；不要重新生成。";
             }
-            return "错误：PPTX 生成过程中出错: " + e.getMessage();
+            if (taskId != null) {
+                backgroundTaskService.failTask(taskId, NewFileFailure.detail(e));
+            }
+            return "错误：PPTX 生成过程中出错: " + NewFileFailure.detail(e);
         }
     }
 
@@ -708,7 +716,7 @@ public class PptxTools implements AgentToolComponent {
             throw e;
         } catch (Exception e) {
             log.error("Failed to export editable PPTX", e);
-            return "错误：可编辑 PPTX 导出失败: " + e.getMessage();
+            return "错误：可编辑 PPTX 导出失败: " + NewFileFailure.detail(e);
         }
     }
 
@@ -744,19 +752,37 @@ public class PptxTools implements AgentToolComponent {
             }
             Files.createDirectories(localPath.getParent());
             String wpsId = "pptx_" + System.currentTimeMillis() + "_" + UUID.randomUUID().toString().substring(0, 8);
+            // 先下到临时文件，再以「目标不存在才搬」的方式进位：published 之后删的才一定是自己写的
+            Path temp = localPath.resolveSibling(".pptx-export-" + UUID.randomUUID() + ".pptx");
+            boolean published = false;
             try {
-                pptxServiceClient.downloadPptx(serviceUrl, localPath.toString());
+                pptxServiceClient.downloadPptx(serviceUrl, temp.toString());
+                Files.move(temp, localPath);
+                published = true;
                 projectFileService.createOrUpdateFile(projectId, null, name, "pptx",
                         Files.size(localPath), storagePath, wpsId, AGENT_USER_ID);
             } catch (Exception e) {
-                Files.deleteIfExists(localPath); // 上面确认过原先没有这个文件：没登记成就不留
+                if (published) deleteUnregistered(projectId, storagePath, localPath);
                 throw e;
+            } finally {
+                Files.deleteIfExists(temp);
             }
-            editorBridgeService.sendRefreshFilesAction();
+            try { editorBridgeService.sendRefreshFilesAction(); }
+            catch (Exception e) { log.warn("PPTX saved, but the file list could not be refreshed", e); }
             return name;
         } catch (Exception e) {
             log.warn("Failed to save editable PPTX into project {}", projectId, e);
             return "错误：" + NewFileFailure.detail(e);
+        }
+    }
+
+    /** 没登记成的生成文件：确认没有任何一条登记（含回收站）指着这个路径才删；查不了就留着。 */
+    private void deleteUnregistered(Long projectId, String storagePath, Path file) {
+        try {
+            if (projectFileRepository.findByProjectId(projectId).stream().anyMatch(f -> storagePath.equals(f.getFilePath()))) return;
+            Files.deleteIfExists(file);
+        } catch (Exception e) {
+            log.warn("Could not remove the unregistered PPTX of project {}", projectId, e);
         }
     }
 

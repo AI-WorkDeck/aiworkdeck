@@ -387,6 +387,9 @@ public class ProjectFileService {
             throw new IllegalArgumentException(LangText.of("用户 ID 不能为空", "User ID must not be empty"));
         }
 
+        // 先查空间再定名：官方云在这里取得所有者锁，两个同名新建排队，后来的看得到先来的名字与磁盘文件
+        if (cloudStorageQuota != null) cloudStorageQuota.requireProjectCapacity(projectId, fileSize == null ? 0 : fileSize);
+
         String finalName = name.trim();
         if (policy == ConflictPolicy.RENAME) {
             finalName = resolveConflictingName(projectId, parentId, finalName);
@@ -394,8 +397,6 @@ public class ProjectFileService {
             // 检查同名文件是否存在（与 RENAME 对称：按 trim 后的名字查，落库的也是 trim 后的名字）
             throw new IllegalArgumentException(LangText.of("该文件夹下已存在同名文件: ", "A file with this name already exists: ") + finalName);
         }
-
-        if (cloudStorageQuota != null) cloudStorageQuota.requireProjectCapacity(projectId, fileSize == null ? 0 : fileSize);
 
         // 获取当前父文件夹下的最大排序序号（单条聚合查询，见 ProjectFileRepository.maxSortOrder）
         Integer maxSortOrder = projectFileRepository.maxSortOrder(projectId, parentId);
@@ -427,8 +428,10 @@ public class ProjectFileService {
         // 于是读路径也被迫保留那个副作用，任何一份正文丢失的文档都会被静默读成空白模板。
         // 建与读拆开后，这里明确表达「创建」，load() 得以回归纯读（文件不存在就报错）。
         boolean officialCloud = cloudStorageQuota != null && cloudStorageQuota.isEnabled();
-        boolean existedBeforeTemplate = officialCloud && storageServiceFactory.getStorageService().exists(filePath);
-        if (officialCloud && !existedBeforeTemplate) removeNewCloudFileOnRollback(projectId, filePath);
+        // 带内容建文件在自托管与桌面也清理：提交失败时不留没有登记的文件。原先就在的文件一律不删。
+        boolean cleansUp = officialCloud || content != null && cloudStorageQuota != null;
+        boolean existedBeforeTemplate = cleansUp && storageServiceFactory.getStorageService().exists(filePath);
+        if (cleansUp && !existedBeforeTemplate) removeNewCloudFileOnRollback(projectId, filePath);
         try {
             if (content != null) {
                 storageServiceFactory.getStorageService().save(filePath, new java.io.ByteArrayInputStream(content));
@@ -1618,6 +1621,34 @@ public class ProjectFileService {
                 });
     }
 
+    /** 覆盖前的内容；不在事务里（没有回滚可言）或原先没有文件时为 null。 */
+    private byte[] bytesToRestore(String key) {
+        var storage = storageServiceFactory.getStorageService();
+        if (!org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()
+                || !storage.exists(key)) return null;
+        try (var in = storage.load(key).getInputStream()) {
+            return in.readAllBytes();
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    /** 覆盖后事务回滚：把原内容写回去，免得登记说没改、磁盘上却已经改了。期间被别人再写过就不动。 */
+    private void restoreContentOnRollback(String key, byte[] before, byte[] written) {
+        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                new org.springframework.transaction.support.TransactionSynchronization() {
+                    @Override public void afterCompletion(int status) {
+                        if (status != STATUS_ROLLED_BACK) return;
+                        var storage = storageServiceFactory.getStorageService();
+                        try {
+                            byte[] now;
+                            try (var in = storage.load(key).getInputStream()) { now = in.readAllBytes(); }
+                            if (java.util.Arrays.equals(now, written)) storage.save(key, new java.io.ByteArrayInputStream(before));
+                        } catch (Exception e) { log.error("Rollback could not restore the previous content: {}", key, e); }
+                    }
+                });
+    }
+
     private String resolveUniqueName(Long projectId, Long parentId, String desiredName) {
         if (!StringUtils.hasText(desiredName)) return desiredName;
         String base = desiredName.trim();
@@ -1898,7 +1929,9 @@ public class ProjectFileService {
             cloudStorageQuota.requireFileCapacity(file, bytes.length, false);
             key = StringUtils.hasText(file.getFilePath()) ? file.getFilePath() : file.getWpsFileId();
         }
+        byte[] before = bytesToRestore(key);
         storageServiceFactory.getStorageService().save(key, new java.io.ByteArrayInputStream(bytes));
+        if (before != null) restoreContentOnRollback(key, before, bytes);
         file.setFileSize((long) bytes.length);
         file.setUpdatedAt(LocalDateTime.now());
         ProjectFile saved = projectFileRepository.save(file);

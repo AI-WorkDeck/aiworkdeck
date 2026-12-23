@@ -87,6 +87,7 @@ class NewFileCloudSpaceTest {
     @TempDir Path dir;
     @Autowired ProjectFileService service;
     @Autowired AiDocxExportService export;
+    @Autowired CloudStorageQuotaService quotaService;
     @Autowired ProjectFileRepository files;
     @Autowired ProjectRepository projects;
     @Autowired UserRepository users;
@@ -399,5 +400,231 @@ class NewFileCloudSpaceTest {
                 "[{\"姓名\":\"甲\"},{\"姓名\":\"乙\"}]", null, null, "per_record", project, null, null);
         assertNothingWasLeft(out);
         assertTrue(out.contains(NO_SPACE), out);
+    }
+
+    // ---- 撤销与回滚：只许动本次自己写出的字节 ----
+
+    /** 两种「别人的同名文件」：回收站里的、磁盘上没登记的。 */
+    enum Theirs { TRASHED, UNREGISTERED }
+
+    private static final byte[] THEIR_BYTES = "别人的内容，一个字节都不许动".getBytes(StandardCharsets.UTF_8);
+
+    /** 在 parent 下放一份别人的同名文件；回收站那种返回行 ID，没登记那种返回 null。 */
+    private Long putTheirs(Theirs kind, Long parent, String name) throws Exception {
+        if (kind == Theirs.TRASHED) {
+            Long id = service.createFileWithContent(project, parent, name, "bin", 1L,
+                    ProjectFileService.ConflictPolicy.FAIL, THEIR_BYTES, null).getId();
+            service.delete(id, 1L);
+            return id;
+        }
+        Path file = theirs(parent, name);
+        Files.createDirectories(file.getParent());
+        Files.write(file, THEIR_BYTES);
+        return null;
+    }
+
+    private Path theirs(Long parent, String name) {
+        return (parent == null ? root : root.resolve("文书")).resolve(name);
+    }
+
+    private void assertTheirsIntact(Long trashedId, Long parent, String name) throws Exception {
+        assertTrue(Files.exists(theirs(parent, name)), "别人的同名文件被删掉了");
+        assertArrayEquals(THEIR_BYTES, Files.readAllBytes(theirs(parent, name)));
+        if (trashedId != null) {
+            service.restore(trashedId, 1L);
+            assertArrayEquals(THEIR_BYTES, service.getFileBytes(trashedId), "要能还原，且内容不变");
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Theirs.class)
+    @DisplayName("加载项导出：建记录 → 上传失败 → 撤掉记录，同名的别人的文件原样还在")
+    void takingBackAnUploadRecordNeverTouchesAnotherFile(Theirs kind) throws Exception {
+        space(CloudStorageQuotaService.PRO_BYTES);
+        Long trashed = putTheirs(kind, null, "document.pdf");
+        var members = mock(com.checkba.service.ProjectMemberService.class);
+        when(members.hasReadPermission(any(), any())).thenReturn(true);
+        when(members.hasWritePermission(any(), any())).thenReturn(true);
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(
+                new com.checkba.controller.ProjectFileController(service, members,
+                        mock(com.checkba.service.ProjectFileAccessService.class), null, null, null, null))
+                .setControllerAdvice(new com.checkba.config.GlobalExceptionHandler()).build();
+        try (var auth = mockStatic(com.checkba.controller.AuthController.class)) {
+            auth.when(() -> com.checkba.controller.AuthController.getUserIdFromSession("s")).thenReturn(1L);
+            var created = new com.fasterxml.jackson.databind.ObjectMapper().readTree(mvc.perform(
+                    org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/projects/" + project + "/files/file")
+                            .header("X-Session-Id", "s").contentType("application/json")
+                            .content("{\"name\":\"document.pdf\",\"fileType\":\"pdf\",\"fileSize\":9,\"uniqueName\":true}"))
+                    .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+            Long id = created.path("id").asLong();
+            assertTrue(id > 0, created.toString());
+            mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(
+                    "/api/projects/" + project + "/files/" + id + "/permanent").header("X-Session-Id", "s"));
+            assertTrue(files.findById(id).isEmpty(), "刚建的记录要撤掉");
+            assertTheirsIntact(trashed, null, "document.pdf");
+            assertEquals(1, onDisk().size(), "自己的占位文件不留");
+            assertEquals("document (1).pdf", created.path("name").asText());
+            assertTrue(created.path("uniquePath").asBoolean(), "回执要告诉客户端可以安全撤掉");
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Theirs.class)
+    @DisplayName("诉讼出图：登记后搬不进去 → 撤掉记录，同名的别人的文件原样还在")
+    void aDiagramThatCannotBeMovedInNeverTouchesAnotherFile(Theirs kind) throws Exception {
+        space(CloudStorageQuotaService.PRO_BYTES);
+        Long trashed = putTheirs(kind, folder, "关系图.svg");
+        Path work = Files.createDirectories(dir.resolve("work"));
+        Path src = Files.writeString(work.resolve("关系图.svg"), "<svg/>");
+        Path blocked = Files.writeString(work.resolve("blocker"), "x");
+        ProjectStorageResolver cannotMove = mock(ProjectStorageResolver.class);
+        when(cannotMove.resolve(anyString())).thenReturn(blocked.resolve("sub/关系图.svg"));
+        LitigationVisualTools diagrams = new LitigationVisualTools(null, null, service, files, cannotMove, null);
+
+        assertNull(diagrams.registerArtifact(project, folder, src, "litviz"));
+
+        assertEquals(0, rows().stream().filter(f -> !Boolean.TRUE.equals(f.getIsDeleted())).count(), "登记要撤掉");
+        assertTheirsIntact(trashed, folder, "关系图.svg");
+        assertEquals(1, onDisk().size(), "自己的占位文件不留");
+    }
+
+    @ParameterizedTest
+    @EnumSource(Theirs.class)
+    @DisplayName("诉讼出图：同名图的文件夹在回收站里（或没登记），新图另起文件夹，不写进那个目录")
+    void aDiagramFolderInTheRecycleBinIsNotReused(Theirs kind) throws Exception {
+        space(CloudStorageQuotaService.PRO_BYTES);
+        Long trashed = putTheirs(kind, folder, "关系图.svg");
+        if (kind == Theirs.TRASHED) service.delete(folder, 1L);
+        else files.deleteById(folder);
+        LitigationVisualTools diagrams = new LitigationVisualTools(null, null, service, files, null, null);
+        ProjectFile chosen = diagrams.diagramFolder(project, null, "文书", List.of("关系图.svg"));
+        assertEquals("文书 (2)", chosen.getName());
+        assertArrayEquals(THEIR_BYTES, Files.readAllBytes(theirs(folder, "关系图.svg")));
+    }
+
+    @Test
+    @DisplayName("真的执行撤销：行和自己的占位文件都没了")
+    void discardRemovesItsOwnRowAndBytes() throws Exception {
+        space(CloudStorageQuotaService.PRO_BYTES);
+        ProjectFile made = service.createFile(project, null, "占位.pdf", "pdf", 5L, null, "w", 1L,
+                ProjectFileService.ConflictPolicy.RENAME);
+        assertEquals(1, onDisk().size());
+        NewFileFailure.discard(service, made, 1L);
+        assertTrue(files.findById(made.getId()).isEmpty());
+        assertEquals(List.of(), onDisk());
+    }
+
+    /** 写盘之后、事务提交那一刻失败。 */
+    private void commitFails() {
+        doAnswer(i -> {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override public void beforeCommit(boolean readOnly) { throw new IllegalStateException("commit refused"); }
+                    });
+            return null;
+        }).when(sessions).onChangeSignal(anyLong(), anyLong(), any());
+    }
+
+    /** 额度关闭 = 自托管与桌面。 */
+    private void quotaOff(org.junit.jupiter.api.function.Executable body) throws Exception {
+        Object target = org.springframework.test.util.AopTestUtils.getTargetObject(quotaService);
+        org.springframework.test.util.ReflectionTestUtils.setField(target, "enabled", false);
+        try { body.execute(); }
+        catch (Exception | Error e) { throw e; }
+        catch (Throwable e) { throw new IllegalStateException(e); }
+        finally { org.springframework.test.util.ReflectionTestUtils.setField(target, "enabled", true); }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Route.class)
+    @DisplayName("写盘后提交失败：官方云与自托管 / 桌面都不留没有登记的文件")
+    void aFailedCommitLeavesNothing(Route route) throws Exception {
+        space(CloudStorageQuotaService.PRO_BYTES);
+        commitFails();
+        assertNothingWasLeft(write(route, "正文"));
+        quotaOff(() -> assertNothingWasLeft(write(route, "正文")));
+    }
+
+    @Test
+    @DisplayName("覆盖已有文件：写盘失败或提交失败，旧内容与登记都不变，且判失败")
+    void aFailedUpdateKeepsTheOldContentAndRow() throws Exception {
+        space(CloudStorageQuotaService.PRO_BYTES);
+        write(Route.TEXT_ROOT, "第一版");
+        long size = rows().get(0).getFileSize();
+        for (boolean off : new boolean[]{false, true}) {
+            org.junit.jupiter.api.function.Executable update = () -> {
+                assertFalse(success(write(Route.TEXT_ROOT, "第二版，更长")));
+                assertEquals("第一版", Files.readString(root.resolve("稿.txt")));
+                assertEquals(1, rows().size());
+                assertEquals(size, rows().get(0).getFileSize());
+                assertEquals(1, onDisk().size());
+            };
+            doThrow(new StorageException("disk")).doCallRealMethod().when(storage).save(anyString(), any());
+            if (off) quotaOff(update); else assertDoesNotThrow(update);
+            doCallRealMethod().when(storage).save(anyString(), any());
+            commitFails();
+            if (off) quotaOff(update); else assertDoesNotThrow(update);
+            reset(sessions);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Route.class)
+    @DisplayName("额度关闭（自托管 / 桌面）：没有订阅也照常新建")
+    void withoutQuotaEverythingWorksAsBefore(Route route) throws Exception {
+        noSpace();
+        quotaOff(() -> {
+            String out = write(route, "正文");
+            assertTrue(success(out), out);
+            assertEquals(route.file, rows().get(0).getName());
+            assertEquals(1, onDisk().size());
+            assertEquals(Files.size(onDisk().get(0)), rows().get(0).getFileSize());
+        });
+        verify(billing, never()).balance(anyLong());
+    }
+
+    @Test
+    @DisplayName("同时新建同名文件：各占各的名字与内容，后写的不盖掉先写的")
+    void concurrentSameNamesKeepBothContents() throws Exception {
+        space(CloudStorageQuotaService.PRO_BYTES);
+        var start = new java.util.concurrent.CountDownLatch(1);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(4);
+        try {
+            var jobs = new java.util.ArrayList<java.util.concurrent.Future<ProjectFile>>();
+            for (int n = 0; n < 4; n++) {
+                byte[] mine = ("第" + n + "份").getBytes(StandardCharsets.UTF_8);
+                jobs.add(pool.submit(() -> {
+                    start.await();
+                    return service.createFileWithContent(project, null, "同名.txt", "txt", 1L,
+                            ProjectFileService.ConflictPolicy.RENAME, mine, null);
+                }));
+            }
+            start.countDown();
+            for (int n = 0; n < 4; n++) {
+                ProjectFile made = jobs.get(n).get(30, java.util.concurrent.TimeUnit.SECONDS);
+                assertEquals("第" + n + "份", new String(service.getFileBytes(made.getId()), StandardCharsets.UTF_8));
+            }
+            assertEquals(4, rows().stream().map(ProjectFile::getFilePath).distinct().count());
+        } finally { pool.shutdownNow(); }
+    }
+
+    @Test
+    @DisplayName("失败说明去掉绝对路径：带空格、括号、Windows 写法、紧跟中文都不漏；网址与相对路径保留")
+    void absolutePathsNeverReachTheModel() {
+        for (String path : List.of("/Users/x/Library/Application Support/AI WorkDeck/data/稿 (1).docx",
+                "/srv/app/data/projects/7/a b/稿.docx", "C:\\Users\\张 三\\My Files (旧)\\稿.docx", "C:/Users/x y/稿.docx",
+                "\\\\server\\share dir\\稿.docx")) {
+            for (String message : List.of("文件保存失败: " + path + ": 磁盘已满", path + " (磁盘已满)", "保存到" + path + ": 磁盘已满",
+                    path + " -> " + path + ": 磁盘已满", "x:" + path)) {
+                String out = NewFileFailure.error(new IllegalStateException(message));
+                for (String leak : List.of("Users", "Support", "srv", "server", "share", "My Files", "张 三", "WorkDeck", "a b", "稿")) {
+                    assertFalse(out.contains(leak), leak + " <- " + message + " => " + out);
+                }
+                if (message.contains("磁盘已满")) assertTrue(out.contains("磁盘已满"), message + " => " + out);
+            }
+        }
+        for (String kept : List.of("见 https://example.com/data/help 说明", "文书/甲 乙/稿.docx 已存在", "2026/12/23 失败")) {
+            assertTrue(NewFileFailure.error(new IllegalStateException(kept)).endsWith(kept), kept);
+        }
     }
 }

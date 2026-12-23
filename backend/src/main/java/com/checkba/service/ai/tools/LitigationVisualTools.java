@@ -545,12 +545,17 @@ public class LitigationVisualTools implements AgentToolComponent {
      */
     ProjectFile diagramFolder(Long projectId, Long parentId, String folderName, List<String> fileNames) {
         for (int n = 1; ; n++) {
-            ProjectFile folder = createFolderTolerant(projectId, parentId, n == 1 ? folderName : folderName + " (" + n + ")");
+            String name = n == 1 ? folderName : folderName + " (" + n + ")";
+            // 回收站里（或磁盘上没登记）的同名文件夹与新建的是同一个目录：换序号，产物才不会撞上里面的旧图
+            if (n < 99 && projectFileRepository.findByProjectIdAndParentIdOrderBySortOrderAsc(projectId, parentId).stream()
+                    .noneMatch(f -> name.equals(f.getName())) && projectFileService.isNameTaken(projectId, parentId, name)) continue;
+            ProjectFile folder = createFolderTolerant(projectId, parentId, name);
             java.util.Set<String> taken = new java.util.HashSet<>();
             for (ProjectFile f : projectFileRepository.findByProjectIdAndParentIdOrderBySortOrderAsc(projectId, folder.getId())) {
                 taken.add(f.getName());
             }
-            if (n >= 99 || fileNames.stream().noneMatch(taken::contains)) return folder;
+            if (n >= 99 || fileNames.stream().noneMatch(f -> taken.contains(f)
+                    || projectFileService.isNameTaken(projectId, folder.getId(), f))) return folder;
         }
     }
 
@@ -580,7 +585,9 @@ public class LitigationVisualTools implements AgentToolComponent {
             String ext = name.contains(".") ? name.substring(name.lastIndexOf('.') + 1) : "";
             pf = projectFileService.createFile(
                     projectId, folderId, name, ext, Files.size(src), null,
-                    newMarker(marker, projectId), AGENT_USER_ID);
+                    newMarker(marker, projectId), AGENT_USER_ID,
+                    // 不与回收站里或没登记的同名文件共用路径：下面的覆盖与失败时的撤销都只碰自己这一份
+                    ProjectFileService.ConflictPolicy.RENAME);
             Path target = storageResolver.resolve(pf.getFilePath());
             Files.createDirectories(target.getParent());
             Files.move(src, target, StandardCopyOption.REPLACE_EXISTING);

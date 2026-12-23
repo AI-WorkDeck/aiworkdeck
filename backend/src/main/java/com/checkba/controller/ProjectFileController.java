@@ -399,6 +399,14 @@ public class ProjectFileController {
         // 存储键一律由服务端按 projectId + 目录结构生成：请求体里的 filePath 曾被原样落库，
         // 可指向他人项目的文件，再借这条记录下载/覆盖对方的文档。
         // wpsFileId 同理由服务端生成（dev-board#1035）：客户端传的一律忽略，免得撞号或冒用会话文件夹的标记
+        // uniqueName：同名自动加序号，新文件不与任何已有文件（含回收站里的、磁盘上没登记的）共用存储路径
+        if (request.isUniqueName()) {
+            ProjectFile unique = projectFileService.createFile(projectId, request.getParentId(), request.getName(),
+                    request.getFileType(), request.getFileSize(), null, projectFileService.generateWpsFileId(projectId),
+                    userId, ProjectFileService.ConflictPolicy.RENAME);
+            unique.setUniquePath(true);
+            return unique;
+        }
         ProjectFile created = projectFileService.createFile(
                 projectId,
                 request.getParentId(),
@@ -946,7 +954,10 @@ public class ProjectFileController {
         private String name;
         private String fileType;
         private Long fileSize;
+        private boolean uniqueName;
 
+        public boolean isUniqueName() { return uniqueName; }
+        public void setUniqueName(boolean uniqueName) { this.uniqueName = uniqueName; }
         public Long getParentId() { return parentId; }
         public void setParentId(Long parentId) { this.parentId = parentId; }
         public String getName() { return name; }

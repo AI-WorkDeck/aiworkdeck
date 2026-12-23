@@ -18,9 +18,14 @@ final class NewFileFailure {
 
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(NewFileFailure.class);
 
-    /** 绝对路径：Unix 至少两级，Windows 盘符或 UNC。前面是字母数字、冒号、斜杠或点的不算（网址、日期、相对路径）。 */
+    /**
+     * 绝对路径：Unix 至少两级，Windows 盘符或 UNC；网址与相对路径不算。目录名可以带空格，所以一直取到
+     * 「: 」「 -> 」、最后一个「 (原因)」、双引号或行尾——宁可多去掉半句，不漏出后半段路径。
+     */
     private static final Pattern ABSOLUTE_PATH = Pattern.compile(
-            "(?<![\\p{L}\\p{N}:/.])/[^\\s/:'\"<>|]+/[^\\s:'\"<>|]*|(?<![\\p{L}\\p{N}])[A-Za-z]:\\\\[^\\s:'\"<>|]*|\\\\\\\\[^\\s:'\"<>|]+");
+            "(?:(?<![\\p{L}\\p{N}/.])/[^\\s/:\"]+/|(?<![A-Za-z0-9./])/(?:Users|home|root|srv|var|opt|tmp|private|Volumes|data|app|mnt|usr|etc)/"
+                    + "|(?<![A-Za-z0-9])[A-Za-z]:[\\\\/]|\\\\\\\\[^\\s\\\\]+\\\\)"
+                    + "(?:(?!: |:$| -> | \\([^/\\\\\\n]*(?:\\n|$))[^\\n\"])*");
 
     private NewFileFailure() {}
 
@@ -53,11 +58,15 @@ final class NewFileFailure {
         }
     }
 
+    static String withoutPaths(String text) {
+        return text == null ? null : ABSOLUTE_PATH.matcher(text).replaceAll("…");
+    }
+
     /** 失败原因，去掉绝对路径；没有说明时给异常类名，免得回一句 null。 */
     static String detail(Throwable e) {
         String message = e.getMessage();
         if (message == null || message.isBlank()) return e.getClass().getSimpleName();
-        return ABSOLUTE_PATH.matcher(message).replaceAll("…");
+        return withoutPaths(message);
     }
 
     /**
