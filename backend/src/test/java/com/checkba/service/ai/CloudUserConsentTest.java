@@ -84,17 +84,16 @@ class CloudUserConsentTest {
         when(repo.validSince(any(), any(), any())).thenAnswer(inv -> Optional.ofNullable(rows.get(inv.<Long>getArgument(0)))
                 .filter(r -> r.getWithdrawnAt() == null && r.getSite().equals(inv.getArgument(1)) && r.getNoticeVersion().equals(inv.getArgument(2)))
                 .map(UserCrossBorderConsent::getConsentAt));
-        when(repo.existsById(any())).thenAnswer(inv -> rows.containsKey(inv.<Long>getArgument(0)));
         when(repo.renew(any(), any(), any(), any())).thenAnswer(inv -> {
             UserCrossBorderConsent row = rows.get(inv.<Long>getArgument(0));
             if (row == null || row.getWithdrawnAt() == null && row.getSite().equals(inv.getArgument(1)) && row.getNoticeVersion().equals(inv.getArgument(2))) return 0;
             row.setSite(inv.getArgument(1)); row.setNoticeVersion(inv.getArgument(2)); row.setConsentAt(inv.getArgument(3)); row.setWithdrawnAt(null);
             return 1;
         });
-        when(repo.withdraw(any(), any())).thenAnswer(inv -> {
+        when(repo.withdraw(any(), any(), any())).thenAnswer(inv -> {
             UserCrossBorderConsent row = rows.get(inv.<Long>getArgument(0));
-            if (row == null || row.getWithdrawnAt() != null) return 0;
-            row.setWithdrawnAt(inv.getArgument(1));
+            if (row == null || row.getWithdrawnAt() != null || !row.getSite().equals(inv.getArgument(1))) return 0;
+            row.setWithdrawnAt(inv.getArgument(2));
             return 1;
         });
         when(repo.insertNo(any(), any(), any(), any())).thenAnswer(inv -> {

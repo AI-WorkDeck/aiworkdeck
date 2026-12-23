@@ -52,11 +52,16 @@ class UserCrossBorderConsentRepositoryTest {
     @BeforeEach
     void setUp() {
         repository.deleteAll();
+        consent = service(repository);
+    }
+
+    private CrossBorderConsentService service(UserCrossBorderConsentRepository consents) {
         SiteProfileService site = mock(SiteProfileService.class);
         when(site.currentSite()).thenReturn("cn");
-        consent = new CrossBorderConsentService(mock(SystemSettingService.class), mock(AccountService.class), site);
-        ReflectionTestUtils.invokeMethod(consent, "setUserConsents", repository);
-        ReflectionTestUtils.invokeMethod(consent, "setTransactionManager", transactions);
+        CrossBorderConsentService service = new CrossBorderConsentService(mock(SystemSettingService.class), mock(AccountService.class), site);
+        ReflectionTestUtils.setField(service, "userConsents", consents);
+        ReflectionTestUtils.setField(service, "transactions", new TransactionTemplate(transactions));
+        return service;
     }
 
     @Test
@@ -89,6 +94,34 @@ class UserCrossBorderConsentRepositoryTest {
         consent.recordForUser(9L);
         assertTrue(consent.hasUserConsent(9L));
         assertFalse(repository.saidNo(9L, "cn"));
+    }
+
+    @Test
+    @DisplayName("那一行记的是别的站点（同意或不同意）：这里说「不」照样记下，不借用那边的同意时间")
+    void aNoReplacesTheRowOfAnotherSite() {
+        repository.insert(11L, "other", CrossBorderConsentService.NOTICE_VERSION, java.time.Instant.now());
+        repository.insertNo(12L, "other", CrossBorderConsentService.NOTICE_VERSION, java.time.Instant.now());
+        for (long user : new long[]{11L, 12L}) {
+            consent.withdrawForUser(user);
+            assertTrue(repository.saidNo(user, "cn"));
+            assertNull(repository.findById(user).orElseThrow().getConsentAt());
+        }
+    }
+
+    @Test
+    @DisplayName("第一次同意恰好在「不」的两条语句之间落库：「不」重来一次并撤回它，不会报成功却没记")
+    void aNoIsNotLostToASimultaneousFirstYes() {
+        UserCrossBorderConsentRepository racing = mock(UserCrossBorderConsentRepository.class, org.mockito.AdditionalAnswers.delegatesTo(repository));
+        java.util.concurrent.atomic.AtomicBoolean once = new java.util.concurrent.atomic.AtomicBoolean();
+        doAnswer(i -> {
+            int changed = repository.withdraw(i.getArgument(0), i.getArgument(1), i.getArgument(2));
+            if (once.compareAndSet(false, true)) CompletableFuture.runAsync(() -> consent.recordForUser(13L)).get();
+            return changed;
+        }).when(racing).withdraw(any(), any(), any());
+        CrossBorderConsentService other = service(racing);
+        other.withdrawForUser(13L);
+        assertTrue(repository.saidNo(13L, "cn"));
+        assertFalse(consent.hasUserConsent(13L));
     }
 
     @Test

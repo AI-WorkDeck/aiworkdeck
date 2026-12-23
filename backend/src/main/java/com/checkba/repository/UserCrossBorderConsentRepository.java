@@ -45,6 +45,13 @@ public interface UserCrossBorderConsentRepository extends JpaRepository<UserCros
 
     @Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("update UserCrossBorderConsent c set c.withdrawnAt = :at where c.userId = :userId and c.withdrawnAt is null")
-    int withdraw(@Param("userId") Long userId, @Param("at") Instant at);
+    @Query("update UserCrossBorderConsent c set c.withdrawnAt = :at where c.userId = :userId and c.site = :site and c.withdrawnAt is null")
+    int withdraw(@Param("userId") Long userId, @Param("site") String site, @Param("at") Instant at);
+
+    /** 那一行记的是别的站点：换成本站点的「不」，不把那边的同意时间说成是这边的。 */
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update UserCrossBorderConsent c set c.site = :site, c.noticeVersion = :version, c.consentAt = null, c.withdrawnAt = :at "
+            + "where c.userId = :userId and c.site <> :site")
+    int replaceWithNo(@Param("userId") Long userId, @Param("site") String site, @Param("version") String version, @Param("at") Instant at);
 }

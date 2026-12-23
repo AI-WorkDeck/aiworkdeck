@@ -272,7 +272,7 @@ public class CrossBorderConsentService {
         FirstCreate.run(transactions, () -> {
             String site = siteProfileService.currentSite();
             // 一条语句里判断并改：已经有效的那行碰都不碰，先点的时间不会被后点的盖掉
-            if (userConsents.renew(userId, site, NOTICE_VERSION, Instant.now()) > 0 || userConsents.existsById(userId)) return null;
+            if (userConsents.renew(userId, site, NOTICE_VERSION, Instant.now()) > 0 || validSince(userId) != null) return null;
             return userConsents.insert(userId, site, NOTICE_VERSION, Instant.now());
         });
     }
@@ -281,8 +281,12 @@ public class CrossBorderConsentService {
     public void withdrawForUser(Long userId) {
         if (!appliesToCurrentSite()) return;
         FirstCreate.run(transactions, () -> {
-            if (userConsents.withdraw(userId, Instant.now()) > 0 || userConsents.existsById(userId)) return null;
-            return userConsents.insertNo(userId, siteProfileService.currentSite(), NOTICE_VERSION, Instant.now());
+            String site = siteProfileService.currentSite();
+            Instant now = Instant.now();
+            // 只有「不」真的在库里才算完。别的窗格刚插进来一条同意时，插入会撞唯一键，由 FirstCreate 重来并撤回它
+            if (userConsents.withdraw(userId, site, now) > 0 || userConsents.replaceWithNo(userId, site, NOTICE_VERSION, now) > 0
+                    || saidNo(userId)) return null;
+            return userConsents.insertNo(userId, site, NOTICE_VERSION, now);
         });
     }
 
