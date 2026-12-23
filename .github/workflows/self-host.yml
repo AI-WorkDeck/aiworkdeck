@@ -4,6 +4,7 @@ name: Self-host
 # use it, restore a backup, upgrade, roll back. Every step runs a command of the handbook.
 on:
   workflow_dispatch:
+  workflow_call:
   pull_request:
     paths:
       - 'deploy/self-host/**'
