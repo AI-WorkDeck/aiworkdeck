@@ -99,8 +99,9 @@ try {
           if (Math.abs(item.textCenterY - item.centerY) > 2) failures.push(`${name} ${selector}: text center differs by ${(item.textCenterY - item.centerY).toFixed(2)}px`)
         }
         const leftContent = ['.project-title-row', '.project-meta'].map(selector => geometry.items[selector]).filter(Boolean)
-        const leftEnd = Math.max(...leftContent.map(item => item.x + item.width))
-        const groups = [{ x: geometry.items['.header-left'].x, width: leftEnd - geometry.items['.header-left'].x }, ...['.header-center', '.header-right'].map(selector => geometry.items[selector]).filter(Boolean)]
+        // Direction-agnostic (Arabic is RTL): the left group is the span of its content, then groups are compared in x order.
+        const leftStart = Math.min(...leftContent.map(item => item.x)), leftEnd = Math.max(...leftContent.map(item => item.x + item.width))
+        const groups = [{ x: leftStart, width: leftEnd - leftStart }, ...['.header-center', '.header-right'].map(selector => geometry.items[selector]).filter(Boolean)].sort((a, b) => a.x - b.x)
         for (let index = 1; index < groups.length; index++) {
           if (groups[index - 1].x + groups[index - 1].width > groups[index].x + 0.5) failures.push(`${name}: header groups overlap`)
         }
@@ -133,8 +134,8 @@ try {
             const items = await page.$$('.project-header .mode-switch-item')
             const target = items[mode === 'chat' ? 0 : 1]
             if (!target) { failures.push(`${name}: mode switch item missing`); break }
-            await target.click()
             try {
+              await target.click()
               await page.waitForFunction(chat => document.querySelector('.page-project-overview').classList.contains('chat-mode') === chat, { timeout: 5000 }, mode === 'chat')
             } catch { failures.push(`${name}: clicking the switch did not enter ${mode}`) }
             if (mode === 'chat' && (width === 1440)) await page.screenshot({ path: `${out}/${name}-chat.png`, clip: { x: 0, y: 0, width, height: 130 } })
