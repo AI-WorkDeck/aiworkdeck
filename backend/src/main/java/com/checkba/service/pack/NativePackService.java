@@ -1622,9 +1622,11 @@ public class NativePackService {
     }
 
     List<RevokedPack> fetchRevoked() {
+        String url = packsRevokedUrl();
+        if (url == null || url.isBlank()) return List.of(); // 这个站点没有插件市场
         byte[] body;
         try {
-            body = httpGetBytes(packsRevokedUrl());
+            body = httpGetBytes(url);
         } catch (Exception e) {
             throw new IllegalStateException("revocation list unreachable: " + e.getMessage());
         }
@@ -1972,6 +1974,13 @@ public class NativePackService {
      */
     List<String> packBaseUrls() {
         List<String> configured = props.getBaseUrls();
+        // 启动时按某个站点的清单注入：切站后换成当前站点自己的清单与顺序
+        if (siteProfileService != null && configured != null && !configured.isEmpty()) {
+            for (com.checkba.service.site.SiteProfile site : siteProfileService.availableSites()) {
+                List<String> sources = siteProfileService.packSources(site.id());
+                if (sources != null && configured.equals(sources)) return siteProfileService.packSources(siteProfileService.currentSite());
+            }
+        }
         String siteDomain = siteProfileService == null ? null : registrableDomain(siteProfileService.baseUrl());
         if (siteDomain == null || configured == null) return configured;
         List<String> own = new ArrayList<>();
@@ -1991,7 +2000,7 @@ public class NativePackService {
             String registry = site.registryBaseUrl();
             if (registry != null && !registry.isBlank() && configured.equals(trimSlash(registry) + "/packs/revoked")) {
                 String current = siteProfileService.profile().registryBaseUrl();
-                return current == null || current.isBlank() ? configured : trimSlash(current) + "/packs/revoked";
+                return current == null || current.isBlank() ? "" : trimSlash(current) + "/packs/revoked";
             }
         }
         return configured;

@@ -3,6 +3,7 @@
 
 package com.checkba.brand;
 
+import com.fasterxml.jackson.core.io.JsonStringEncoder;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -21,6 +22,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -123,9 +125,45 @@ public final class BrandConfig {
 
     /** Address of a service of a site ("account", "caseLibrary", ...); null when the site or the service is absent. */
     public String host(String siteId, String service) {
-        String url = text("sites." + siteId + ".hosts." + service);
-        return url == null && service.equals("registry") && host(siteId, "account") != null
-                ? host(siteId, "account") + "/api/registry" : url;
+        return text("sites." + siteId + ".hosts." + service);
+    }
+
+    /**
+     * The site an account address belongs to: the site whose account host it is, else the site whose website domain it is
+     * in, else (a private or staging address) the default site.
+     */
+    public String siteOf(String accountUrl) {
+        String host = null;
+        try {
+            host = accountUrl == null ? null : URI.create(accountUrl.trim()).getHost();
+        } catch (IllegalArgumentException ignored) {
+            // not an address: the default site
+        }
+        if (host != null) {
+            String name = host.toLowerCase(Locale.ROOT);
+            for (String site : SITE_IDS) if (isHost(name, site, "account")) return site;
+            for (String site : SITE_IDS) {
+                String domain = webDomain(site);
+                if (domain != null && (name.equals(domain) || name.endsWith("." + domain))) return site;
+            }
+        }
+        return text("sites.default");
+    }
+
+    /** Whether the case library of a site can be used. Its address stays known while it is closed (caseLibraryHosts). */
+    public boolean isCaseLibraryOpen(String siteId) {
+        return host(siteId, "caseLibrary") != null && !"false".equals(text("sites." + siteId + ".caseLibraryOpen"));
+    }
+
+    /** Whether the brand offers an interface language. */
+    public boolean offers(String locale) {
+        return list("features.locales").contains(locale);
+    }
+
+    /** Whether a host name (exact, any case) is the one of a service of a site. */
+    public boolean isHost(String hostName, String siteId, String service) {
+        String url = host(siteId, service);
+        return url != null && URI.create(url).getHost().equalsIgnoreCase(hostName);
     }
 
     /** The same service on every site of the brand. */
@@ -159,11 +197,21 @@ public final class BrandConfig {
         return SITE_IDS.stream().map(this::webDomain).filter(d -> d != null).toList();
     }
 
+    /** The folder in the user's home for the database, settings, packs and logs. Spring: ${awd.data-dir}. */
+    public Path dataDir() {
+        return Path.of(System.getProperty("user.home"), text("ids.dataDirName"));
+    }
+
     // ---- files ----
+
+    /** A file of the brand folder; null when it is absent. */
+    public InputStream open(String relativePath) throws IOException {
+        return files.open(relativePath);
+    }
 
     /** Text of a file of the brand folder; null when it is absent. */
     public String file(String relativePath) {
-        try (InputStream in = files.open(relativePath)) {
+        try (InputStream in = open(relativePath)) {
             return in == null ? null : new String(in.readAllBytes(), StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new UncheckedIOException("cannot read brand/" + relativePath, e);
@@ -171,7 +219,7 @@ public final class BrandConfig {
     }
 
     /** The PEM blocks of the key files named under a path of brand.json, one after the other; empty when none is named. */
-    private String keys(String path) {
+    public String publicKeys(String path) {
         List<String> names = text(path) == null ? list(path) : List.of(text(path));
         StringBuilder pem = new StringBuilder();
         for (String name : names) {
@@ -187,18 +235,60 @@ public final class BrandConfig {
 
     /**
      * Replaces the tokens of a text ([[brand]], [[company]], ...), see "Tokens in texts" in brand/README.md.
-     * Addresses come from the default site: the backend writes one text for both sites.
+     * Addresses come from the default site: the backend writes one text for both sites. A token without a value stays
+     * as it is; BrandTextsTest finds those in our own texts.
      */
     public String resolve(String text, String locale) {
-        if (text == null || !text.contains("[[")) return text;
-        return TOKEN.matcher(text).replaceAll(match -> Matcher.quoteReplacement(token(match.group(1), locale)));
+        return resolve(text, locale, UnaryOperator.identity());
     }
 
-    private String token(String token, String locale) {
+    /**
+     * The same for a text in a format of its own: every value goes through the escaping of that format (JSON, HTML,
+     * JavaScript), so any name keeps the document valid. Only for text we ship, before user data goes in.
+     */
+    public String resolve(String text, String locale, UnaryOperator<String> escape) {
+        return resolve(text, locale, text("sites.default"), escape);
+    }
+
+    /** The same with the addresses of one site. */
+    public String resolve(String text, String locale, String siteId, UnaryOperator<String> escape) {
+        if (text == null || !text.contains("[[")) return text;
+        return TOKEN.matcher(text).replaceAll(match -> {
+            String value = token(match.group(1), locale, siteId);
+            return Matcher.quoteReplacement(value == null ? match.group() : escape.apply(value));
+        });
+    }
+
+    public String resolveJson(String json, String locale) {
+        return resolve(json, locale, value -> new String(JsonStringEncoder.getInstance().quoteAsString(value)));
+    }
+
+    /** The same for a message file: message, then language, then text. */
+    public Map<String, Map<String, String>> resolveAll(Map<String, Map<String, String>> messages) {
+        messages.values().forEach(this::resolveLanguages);
+        return messages;
+    }
+
+    /**
+     * One message in several languages. A language the brand does not offer has no names in brand.json, so it gets the
+     * text of an offered one: English, else Chinese.
+     */
+    public Map<String, String> resolveLanguages(Map<String, String> texts) {
+        Map<String, String> original = Map.copyOf(texts);
+        String other = offers("en-US") && original.containsKey("en-US") ? "en-US" : "zh-CN";
+        texts.replaceAll((locale, text) -> {
+            String used = offers(locale) || !original.containsKey(other) ? locale : other;
+            return resolve(original.get(used), used);
+        });
+        return texts;
+    }
+
+    private String token(String token, String locale, String siteId) {
         String name = "name.locales." + locale + ".";
-        String site = "sites." + text("sites.default") + ".";
-        String value = switch (token) {
+        String site = "sites." + siteId + ".";
+        return switch (token) {
             case "brand" -> or(text(name + "full"), name());
+            case "brand.tagline" -> tagline(locale);
             case "brand.short" -> or(text(name + "short"), text("name.short"));
             case "company" -> company("company.legalName.", locale);
             case "company.short" -> company("company.shortName.", locale);
@@ -217,8 +307,19 @@ public final class BrandConfig {
             case "desktop.port" -> list("ids.ports").get(0);
             default -> token.startsWith("brand:") ? text(name + "forms." + token.substring(6)) : null;
         };
-        if (value == null) throw new IllegalStateException("brand token [[" + token + "]] has no value for " + locale);
-        return value;
+    }
+
+    /** From copy.json, by the rule in brand/README.md. */
+    private String tagline(String locale) {
+        try {
+            String copy = file("copy.json");
+            if (copy == null) return null;
+            JsonNode line = new ObjectMapper().readTree(copy).at("/copy/tagline");
+            String hant = "zh-TW".equals(locale) ? line.path("zh-Hant").asText(null) : null;
+            return or(hant, line.path(locale.startsWith("zh") ? "zh" : "en").asText(null));
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot read copy.json", e);
+        }
     }
 
     private String webHost(String siteId, String path) {
@@ -236,14 +337,11 @@ public final class BrandConfig {
     /**
      * brand.json as flat properties: "brand.sites.cn.hosts.account". A list is there twice, comma-separated under its name
      * and by index. Added: brand.default-site.* (the block of the default site), brand.web-origins (of all enabled
-     * sites), brand.keys.registry and brand.keys.pack (PEM text).
+     * sites), brand.registry.*, awd.data-dir, brand.keys.registry and brand.keys.pack (PEM text).
      */
     Map<String, Object> properties() {
         Map<String, Object> out = new LinkedHashMap<>();
         flatten("brand", brand, out);
-        for (String site : SITE_IDS) {
-            if (host(site, "registry") != null) out.put("brand.sites." + site + ".hosts.registry", host(site, "registry"));
-        }
         String site = "brand.sites." + text("sites.default") + ".";
         new LinkedHashMap<>(out).forEach((key, value) -> {
             if (key.startsWith(site)) out.put("brand.default-site." + key.substring(site.length()), value);
@@ -251,10 +349,16 @@ public final class BrandConfig {
         out.put("brand.web-origins", String.join(",", SITE_IDS.stream()
                 .filter(this::isEnabled)
                 .map(id -> text("sites." + id + ".web.origin")).toList()));
+        // Addresses below the registry; empty when the default site has no marketplace
+        String registry = host(text("sites.default"), "registry");
+        for (String kind : List.of("plugins", "skills", "packs/revoked")) {
+            out.put("brand.registry." + kind.replace("packs/", ""), registry == null ? "" : registry + "/" + kind);
+        }
         String sms = "messaging.sms.intlTemplate";
         if (text(sms) != null) out.put("brand." + sms, resolve(text(sms), "en-US"));
-        out.put("brand.keys.registry", keys("trust.registryKeys"));
-        if (node("trust.packKeys") != null) out.put("brand.keys.pack", keys("trust.packKeys"));
+        out.put("awd.data-dir", "${user.home}/" + text("ids.dataDirName"));
+        out.put("brand.keys.registry", publicKeys("trust.registryKeys"));
+        if (node("trust.packKeys") != null) out.put("brand.keys.pack", publicKeys("trust.packKeys"));
         return out;
     }
 

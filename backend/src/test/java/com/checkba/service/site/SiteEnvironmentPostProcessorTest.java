@@ -167,12 +167,11 @@ class SiteEnvironmentPostProcessorTest {
         StandardEnvironment environment = env(true, true);
         environment.getPropertySources().get("applicationConfig");
         java.util.Map<String, Object> extra = new java.util.LinkedHashMap<>();
-        extra.put("ai.account.sites.cn.packs-base-url", CN + "/plugin-packs");
-        extra.put("ai.account.sites.intl.packs-base-url", "https://workdeck.ai/plugin-packs");
+        extra.put("ai.account.sites.cn.packs-base-urls", CN + "/plugin-packs");
+        extra.put("ai.account.sites.intl.packs-base-urls", "https://workdeck.ai/plugin-packs/," + CN + "/plugin-packs");
         environment.getPropertySources().addLast(new MapPropertySource("sitePacks", extra));
         run(environment);
         assertEquals(INTL + "/api/registry/packs/revoked", environment.getProperty("ai.packs.revoked-url"));
-        assertEquals("https://workdeck.ai/plugin-packs", environment.getProperty("ai.packs.base-urls[0]"));
-        assertEquals(CN + "/plugin-packs", environment.getProperty("ai.packs.base-urls[1]"));
+        assertEquals("https://workdeck.ai/plugin-packs," + CN + "/plugin-packs", environment.getProperty("ai.packs.base-urls"));
     }
 }

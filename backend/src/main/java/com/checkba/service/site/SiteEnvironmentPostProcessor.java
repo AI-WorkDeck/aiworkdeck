@@ -84,18 +84,18 @@ public class SiteEnvironmentPostProcessor implements EnvironmentPostProcessor, O
         if (telemetry != null) values.put("telemetry.ingest-url", telemetry);
 
         String registryBase = environment.getProperty(prefix + "registry-base-url");
-        if (registryBase != null && !registryBase.isBlank()) {
-            String base = trimTrailingSlash(registryBase);
-            values.put("ai.plugins.registry-url", base + "/plugins");
-            values.put("ai.skills.registry-url", base + "/skills");
+        if (registryBase != null) {
+            // 写了但为空 = 这个站点没有插件市场，不能沿用默认站点的地址
+            String base = registryBase.isBlank() ? null : trimTrailingSlash(registryBase);
+            values.put("ai.plugins.registry-url", base == null ? "" : base + "/plugins");
+            values.put("ai.skills.registry-url", base == null ? "" : base + "/skills");
             // 0.91.0：组件包封禁表与下载源也跟站点走（国际站不先连大陆镜像）
-            values.put("ai.packs.revoked-url", base + "/packs/revoked");
+            values.put("ai.packs.revoked-url", base == null ? "" : base + "/packs/revoked");
         }
-        String packsBase = environment.getProperty(prefix + "packs-base-url");
-        if (packsBase != null && !packsBase.isBlank()) {
-            values.put("ai.packs.base-urls[0]", trimTrailingSlash(packsBase));
-            String other = otherPacksBase(environment, siteId);
-            if (other != null) values.put("ai.packs.base-urls[1]", other);
+        String packs = environment.getProperty(prefix + "packs-base-urls");
+        if (packs != null || environment.getProperty(prefix + "packs-base-url") != null) {
+            values.put("ai.packs.base-urls", String.join(",", SiteProperties.packSources(
+                    environment.getProperty(prefix + "packs-base-url"), packs)));
         }
 
         if (values.size() == 1) return; // 只有站点 id，说明站点表没配，别插一个空源
@@ -122,15 +122,6 @@ public class SiteEnvironmentPostProcessor implements EnvironmentPostProcessor, O
     private static boolean legacyInstall(ConfigurableEnvironment environment) {
         Path dir = stateDir(environment);
         return SiteStateFile.read(dir).site() == null && java.nio.file.Files.exists(dir.resolve("local.mv.db"));
-    }
-
-    private static String otherPacksBase(ConfigurableEnvironment environment, String siteId) {
-        for (String other : java.util.List.of("cn", "intl")) {
-            if (other.equals(siteId)) continue;
-            String base = environment.getProperty("ai.account.sites." + other + ".packs-base-url");
-            if (base != null && !base.isBlank()) return trimTrailingSlash(base);
-        }
-        return null;
     }
 
     /** site.json 的选择优先，其次 default-site；解析出的站点必须存在且 enabled。 */

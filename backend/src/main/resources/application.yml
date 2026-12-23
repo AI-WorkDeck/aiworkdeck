@@ -312,6 +312,8 @@ ai:
         registry-base-url: ${brand.sites.cn.hosts.registry:}
         telemetry-ingest-url: ${brand.sites.cn.hosts.telemetry:}
         packs-base-url: ${brand.sites.cn.hosts.packs[0]:}
+        # 全部下载源，按顺序；上一行只为按站点覆盖第一个源（环境变量）
+        packs-base-urls: ${brand.sites.cn.hosts.packs:}
         account-page-url: ${brand.sites.cn.hosts.accountPage:}
         # 反馈收件箱随站点走（dev-board#1905）：国内站在北京的插件云后端
         feedback-ingest-url: ${brand.sites.cn.hosts.feedbackIngest:}
@@ -326,6 +328,7 @@ ai:
         registry-base-url: ${brand.sites.intl.hosts.registry:}
         telemetry-ingest-url: ${brand.sites.intl.hosts.telemetry:}
         packs-base-url: ${brand.sites.intl.hosts.packs[0]:}
+        packs-base-urls: ${brand.sites.intl.hosts.packs:}
         account-page-url: ${brand.sites.intl.hosts.accountPage:}
         # 国际站反馈进新加坡的插件云后端（addin.workdeck.ai 已开 feedback.ingest，2026-12-02 只读核实）
         feedback-ingest-url: ${brand.sites.intl.hosts.feedbackIngest:}
@@ -528,7 +531,7 @@ ai:
     # 启停名单内存缓存 TTL（毫秒）
     disabled-cache-ttl-ms: 5000
     # 在线插件广场注册表地址
-    registry-url: ${brand.default-site.hosts.registry}/plugins
+    registry-url: ${brand.registry.plugins}
     # 平台签名公钥（Ed25519 SPKI PEM）。安装在线插件时用它验签，
     # 留空则拒绝一切在线安装。私钥仅存在于官网服务器的 AWD_PLUGIN_SIGNING_KEY。
     # 换密钥需同步更新此处并随版本发布，见 docs/PLUGIN_DISTRIBUTION.md §5。
@@ -562,7 +565,7 @@ ai:
     # 平台封禁表（形制同插件封禁表）；端点不可达时静默跳过
     # 品牌单独给资源包配了公钥（trust.packKeys）才与上面 ai.plugins 那把不同
     registry-public-key: ${brand.keys.pack:${ai.plugins.registry-public-key}}
-    revoked-url: ${brand.default-site.hosts.registry}/packs/revoked
+    revoked-url: ${brand.registry.revoked}
 
   # Skill 体系配置（对应 SkillProperties，规范见 docs/SKILL_SPEC.md）
   skills:
@@ -586,7 +589,7 @@ ai:
     # 启停名单内存缓存 TTL（毫秒）
     disabled-cache-ttl-ms: 5000
     # 在线 Skill 广场注册表地址（官网公共注册表，见 SkillMarketService）
-    registry-url: ${brand.default-site.hosts.registry}/skills
+    registry-url: ${brand.registry.skills}
   tools:
     # 演示桩：企查查工具命中固定公司名时返回预置 JSON，不打真实网关。
     # 留空 = 关闭（默认），不影响任何现有行为。指向一个目录，

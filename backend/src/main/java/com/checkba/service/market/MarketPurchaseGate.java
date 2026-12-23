@@ -44,7 +44,7 @@ public class MarketPurchaseGate {
 
     /** 没选站时只拦落在站点上的注册表地址；测试替身、自建源照常可用。 */
     public boolean mayContact(String url) {
-        return sites == null || sites.mayContact(url);
+        return url != null && !url.isBlank() && (sites == null || sites.mayContact(url));
     }
 
     public String registryUrl(String configured, String kind) {
@@ -53,7 +53,10 @@ public class MarketPurchaseGate {
         for (String site : java.util.List.of("cn", "intl")) {
             if ((brand.host(site, "registry") + "/" + kind).equals(configured)
                     || brand.webOrigins(site).stream().anyMatch(origin -> (origin + "/api/registry/" + kind).equals(configured)))
-                return sites.profile().registryBaseUrl() + "/" + kind;
+            {
+                String current = sites.profile().registryBaseUrl();
+                return current.isBlank() ? "" : current + "/" + kind;
+            }
         }
         return configured;
     }

@@ -124,6 +124,7 @@ public class SiteProfileService {
      * 「没选站之前不发站点相关请求」拦的是默认落到站点上的请求，不拦显式指到别处的源。
      */
     public boolean mayContact(String url) {
+        if (url == null || url.isBlank()) return false; // 品牌在这个站点没有这项服务
         if (siteChosen()) return true;
         String host = hostOf(url);
         if (host == null) return true;
@@ -167,6 +168,12 @@ public class SiteProfileService {
      */
     public String baseUrl() {
         return pinned ? configuredBaseUrl : profile().baseUrl();
+    }
+
+    /** 某个站点的组件包下载源，按顺序；站点表里没有时为空。 */
+    public List<String> packSources(String siteId) {
+        SiteProperties.Site site = properties.getSites().get(siteId);
+        return site == null ? List.of() : site.packSources();
     }
 
     /** 当前站点展示名，用于错误文案与设置页。 */
@@ -223,8 +230,8 @@ public class SiteProfileService {
                 siteId,
                 orDefault(site.getDisplayName(), BrandConfig.get().name()),
                 base,
-                orDefault(trimTrailingSlash(site.getRegistryBaseUrl()), base + "/api/registry"),
-                orDefault(site.getTelemetryIngestUrl(), base + "/api/telemetry"),
+                orDefault(trimTrailingSlash(site.getRegistryBaseUrl()), ""),
+                orDefault(site.getTelemetryIngestUrl(), ""),
                 orDefault(site.getAccountPageUrl(), base),
                 site.getFeedbackIngestUrl() == null ? "" : site.getFeedbackIngestUrl().trim());
     }

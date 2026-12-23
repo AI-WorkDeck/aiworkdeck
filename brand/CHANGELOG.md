@@ -9,3 +9,8 @@ never fall back to a value of the default brand. `schemaVersion` goes up only wh
 ## schemaVersion 1
 
 First version.
+
+- `sites.<id>.caseLibraryOpen` (optional): `false` while the server at `hosts.caseLibrary` is not running yet. The app then
+  does not offer the case library of that site, but still treats the address as an official one. A missing key means open.
+  This one is on by default because naming `hosts.caseLibrary` is already the choice to offer it; a brand without a case
+  library leaves out the address.

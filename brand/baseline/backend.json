@@ -142,7 +142,6 @@
   "backend/src/main/java/com/checkba/util/AppLocale.java": 1,
   "backend/src/main/java/com/checkba/util/ProductIdentity.java": 4,
   "backend/src/main/java/com/checkba/version/JGitFastEnvironment.java": 1,
-  "backend/src/main/java/com/checkba/version/OfficialCloudEndpoint.java": 5,
   "backend/src/main/java/com/checkba/version/OfficialCloudService.java": 2,
   "backend/src/main/java/com/checkba/version/ProjectRepoService.java": 1,
   "backend/src/main/java/com/checkba/version/WorkSessionService.java": 4,
