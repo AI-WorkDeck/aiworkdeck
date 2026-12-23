@@ -911,7 +911,7 @@ import { getCloudLocalOnly } from '@/services/api.js'
 import { nativeEvent, nativeDataTransfer, isExternalFileDrag, compatibleDropEffect, claimExternalDrop, captureDroppedFiles, importDroppedFile } from '@/utils/fileTreeExternalDrop.js'
 import { prefetchLocalFilePath, startExternalFileDrag, clearLocalPathCache } from '@/utils/fileLocalDrag.js'
 import { isTranscribableMedia as isTranscribableMediaItem } from '@/utils/audioAttachment.js'
-import { canConvertItemToPdf, canMergeItemsToPdf, pdfConversionRecoveryOptions, pdfDoneTitle } from '@/utils/fileTreePdfActions.js'
+import { canConvertItemToPdf, canMergeItemsToPdf, pdfConversionRecoveryOptions, pdfDoneTitle, builtInPdfFallbackTarget } from '@/utils/fileTreePdfActions.js'
 import { canPrintItem, canExtractItem, canMoveItems, canCompressItems, printPdfBlob } from '@/utils/fileTreeExtraActions.js'
 import { isWithinSubmenuAim } from '@/utils/menuAim.js'
 import { copyToClipboard } from '@/utils/chatClipboard.js'
@@ -3201,6 +3201,12 @@ export default {
       } catch (e) {
         console.error('转 PDF 失败:', e)
         uni.hideLoading()
+        // 本机没有 LibreOffice（dev-board#2608）：直接走内置引擎，不先弹「转 PDF 失败」
+        const fallback = builtInPdfFallbackTarget(e, [item])
+        if (fallback) {
+          if (this.projectId === projectId) this.$emit('file-export-pdf', fallback)
+          return
+        }
         uni.showModal(pdfConversionRecoveryOptions({
           error: e, items: [item], t: (key) => this.$t(key),
           openFile: (file) => this.$emit('file-open', file),

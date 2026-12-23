@@ -3,7 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { pdfConversionRecoveryOptions } from '../../src/utils/fileTreePdfActions.js'
+import { pdfConversionRecoveryOptions, builtInPdfFallbackTarget } from '../../src/utils/fileTreePdfActions.js'
 const source = readFileSync(new URL('../../src/components/FileTree.vue', import.meta.url), 'utf8')
 
 test('failed Office conversion shows persistent recovery and continues built-in PDF export through a dedicated event', async () => {
@@ -11,8 +11,8 @@ test('failed Office conversion shows persistent recovery and continues built-in 
   let modal, toasts = [], emitted = []
   const item = { id: 7, name: '合同.docx', fileType: 'docx' }
   const uni = { showLoading() {}, hideLoading() {}, showModal: o => { modal = o }, showToast: o => toasts.push(o) }
-  const run = new Function('uni', 'convertFileToPdf', 'pdfConversionRecoveryOptions', `return async function () { ${body} }`)(
-    uni, async () => { throw new Error('LibreOffice unavailable') }, pdfConversionRecoveryOptions)
+  const run = new Function('uni', 'convertFileToPdf', 'pdfConversionRecoveryOptions', 'builtInPdfFallbackTarget', `return async function () { ${body} }`)(
+    uni, async () => { throw new Error('LibreOffice unavailable') }, pdfConversionRecoveryOptions, builtInPdfFallbackTarget)
   await run.call({ contextMenu: { targetItem: item }, projectId: 1, closeContextMenu() {}, $t: k => k, $emit: (...args) => emitted.push(args) })
   assert.equal(toasts.length, 0)
   assert.equal(modal.showCancel, true)
@@ -35,4 +35,39 @@ test('image/PDF errors do not offer an inapplicable Office editor recovery', () 
   const options = pdfConversionRecoveryOptions({ error: new Error('invalid image'), items: [{ name: 'x.png' }], t: k => k, openFile: f => opened.push(f) })
   assert.equal(options.showCancel, false)
   options.success({ confirm: true }); assert.deepEqual(opened, [])
+})
+
+// dev-board#2608：本机没有 LibreOffice 时，右键「转为 PDF」不先弹「转 PDF 失败」，直接走内置引擎。
+function runConvert(error, item) {
+  const body = source.match(/    async handleContextConvertToPdf\(\) \{\n([\s\S]*?)\n    \},/)[1]
+  const calls = { modal: null, toasts: [], emitted: [] }
+  const uni = { showLoading() {}, hideLoading() {}, showModal: o => { calls.modal = o }, showToast: o => calls.toasts.push(o) }
+  const run = new Function('uni', 'convertFileToPdf', 'pdfConversionRecoveryOptions', 'builtInPdfFallbackTarget', `return async function () { ${body} }`)(
+    uni, async () => { throw error }, pdfConversionRecoveryOptions, builtInPdfFallbackTarget)
+  return run.call({ contextMenu: { targetItem: item }, projectId: 1, closeContextMenu() {}, $t: k => k, $emit: (...args) => calls.emitted.push(args) }).then(() => calls)
+}
+
+test('no LibreOffice: goes straight to the built-in engine with no failure modal', async () => {
+  const item = { id: 7, name: '合同.docx', fileType: 'docx' }
+  const err = Object.assign(new Error('LibreOffice was not found'), { reason: 'libreoffice_unavailable' })
+  const calls = await runConvert(err, item)
+  assert.equal(calls.modal, null)
+  assert.deepEqual(calls.emitted, [['file-export-pdf', item]])
+})
+
+test('LibreOffice present but the conversion fails: the error modal is still shown, nothing starts by itself', async () => {
+  const item = { id: 7, name: '合同.docx', fileType: 'docx' }
+  const calls = await runConvert(new Error('LibreOffice conversion failed (exit code 7)'), item)
+  assert.ok(calls.modal)
+  assert.deepEqual(calls.emitted, [])
+})
+
+test('builtInPdfFallbackTarget only applies to one Office file', () => {
+  const err = { reason: 'libreoffice_unavailable' }
+  const doc = { name: 'a.docx' }
+  assert.equal(builtInPdfFallbackTarget(err, [doc]), doc)
+  assert.equal(builtInPdfFallbackTarget(err, [doc, { name: 'b.docx' }]), null)
+  assert.equal(builtInPdfFallbackTarget(err, [{ name: 'x.png' }]), null)
+  assert.equal(builtInPdfFallbackTarget({ reason: 'other' }, [doc]), null)
+  assert.equal(builtInPdfFallbackTarget(new Error('x'), [doc]), null)
 })

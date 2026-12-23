@@ -280,6 +280,26 @@ public class GlobalExceptionHandler {
                 && UrlPathHelper.defaultInstance.getPathWithinApplication(current.getRequest()).startsWith("/api/mobile/");
     }
 
+    /**
+     * Office 转 PDF 时本机没有可用的 LibreOffice（dev-board#2608）。信封与下面的
+     * IllegalArgumentException 完全一致（code=1 + message），只多一个机器可读的 reason，
+     * 前端据此直接改走内置引擎导出，而不是先弹「转 PDF 失败」。message 经 LangText
+     * 会随部署语言变化，前端不能拿它做分支。
+     * 只有「引擎根本起不来」的三种失败带 reason；超时、退出码非零、无产物这类可能是文档本身
+     * 的问题，仍然是普通错误。
+     */
+    @ExceptionHandler(com.checkba.service.LibreOfficePdfConverter.ConversionException.class)
+    public ResponseEntity<Map<String, Object>> handleLibreOfficeConversion(
+            com.checkba.service.LibreOfficePdfConverter.ConversionException e) {
+        ResponseEntity<Map<String, Object>> base = handleIllegalArgumentException(e);
+        Map<String, Object> body = new HashMap<>(base.getBody());
+        switch (e.failure) {
+            case NOT_INSTALLED, NOT_EXECUTABLE, START_FAILED -> body.put("reason", "libreoffice_unavailable");
+            default -> { }
+        }
+        return ResponseEntity.ok().body(body);
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, Object>> handleIllegalArgumentException(IllegalArgumentException e) {
         if (phoneRequest()) log.warn("Phone request refused: {}", e.getClass().getSimpleName());
