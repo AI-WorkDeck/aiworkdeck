@@ -217,13 +217,15 @@ gh workflow list -R $R --limit 100 --json id,path -q '.[] | select(.path | test(
 
 以后每次合并上游的新版本，再运行一次：新增的流程默认是启用的。
 
-然后在 Actions 页面运行它。macOS 和 Windows 的安装包在这次运行的「Artifacts」里下载，不会自动发布到任何地方。
+然后在 Actions 页面运行它，大约半小时。macOS 和 Windows 的安装包在这次运行的「Artifacts」里下载，不会自动发布到任何地方。
+
+提示「not acquired by Runner」说明 GitHub 暂时没有空闲的电脑，等一会儿点「Re-run failed jobs」就行。
 
 下面的密钥都是可选的，在 fork 的「Settings → Secrets and variables → Actions」里添加。运行结束后的摘要会写明哪些没有签名。
 
 | 密钥 | 用途 |
 |---|---|
-| `BRAND_REPO_TOKEN` | 品牌仓库是私有的时候，用来读取它 |
+| `BRAND_REPO_TOKEN` | 品牌仓库是私有的时候，用来读取它。**这种情况还没有实际测过** |
 | `CSC_LINK`、`CSC_KEY_PASSWORD` | macOS 签名：Developer ID Application 证书（.p12 转成 base64）和密码 |
 | `APPLE_API_KEY_B64`、`APPLE_API_KEY_ID`、`APPLE_API_ISSUER` | macOS 公证：App Store Connect API 密钥（.p8 转成 base64） |
 | `WIN_CSC_LINK`、`WIN_CSC_KEY_PASSWORD` | Windows 签名：证书（.pfx 转成 base64）和密码 |

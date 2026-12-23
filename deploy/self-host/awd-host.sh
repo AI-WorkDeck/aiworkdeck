@@ -65,14 +65,16 @@ cmd_init() {
   [ "$(uname -m)" = x86_64 ] || die "只在 x86_64 上测试过"
   say "安装系统软件"
   export DEBIAN_FRONTEND=noninteractive
-  apt-get update -qq
-  apt-get install -y -qq git curl ca-certificates xz-utils unzip zip rsync build-essential python3 brotli openssl jq sudo \
+  # 镜像卡住时 30 秒后重新连接；新机器可能正在自动更新，最多等 10 分钟
+  local apt="apt-get -o DPkg::Lock::Timeout=600 -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
+  $apt update -qq
+  $apt install -y -qq git curl ca-certificates xz-utils unzip zip rsync build-essential python3 brotli openssl jq sudo \
     tcpdump openjdk-21-jdk-headless maven nginx postgresql postgresql-16-pgvector > $LOGS/apt.log 2>&1 || { tail -20 $LOGS/apt.log; die "软件安装失败"; }
   systemctl enable -q --now postgresql@16-main nginx
   if [ "$(node -v 2>/dev/null || true)" != "v$NODE_VERSION" ]; then
     local f=node-v$NODE_VERSION-linux-x64.tar.xz
-    curl -fsSL --retry 5 -o /tmp/$f https://nodejs.org/dist/v$NODE_VERSION/$f
-    curl -fsSL --retry 5 https://nodejs.org/dist/v$NODE_VERSION/SHASUMS256.txt | grep "$f\$" | (cd /tmp && sha256sum -c --quiet -) || die "Node.js 校验失败"
+    curl -fsSL --retry 5 --connect-timeout 30 --speed-limit 1000 --speed-time 30 -o /tmp/$f https://nodejs.org/dist/v$NODE_VERSION/$f
+    curl -fsSL --retry 5 --connect-timeout 30 --speed-limit 1000 --speed-time 30 https://nodejs.org/dist/v$NODE_VERSION/SHASUMS256.txt | grep "$f\$" | (cd /tmp && sha256sum -c --quiet -) || die "Node.js 校验失败"
     tar -xJf /tmp/$f -C /usr/local --strip-components=1; rm -f /tmp/$f
   fi
   say "建目录和账号（每个服务一个账号，互相读不到数据）"
