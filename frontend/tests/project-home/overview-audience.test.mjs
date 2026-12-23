@@ -657,5 +657,24 @@ test('保存前的身份重查：本机与项目主人不发请求；其余等�
   assert.equal(reads, 3)
   ctx.mock.timers.reset()
   assert.match(PAGE, /<ProjectHomePane[\s\S]{0,500}:recheck-access="recheckOverviewAccess"/)
-  assert.match(readFileSync(new URL('../../src/pages/project-home/project-home.vue', import.meta.url), 'utf8'), /:recheck-access="loadAccess"/)
+  assert.match(PAGE, /<ProjectNextPane[\s\S]{0,700}:recheck-access="recheckOverviewAccess"/)
+  assert.equal(readFileSync(new URL('../../src/pages/project-home/project-home.vue', import.meta.url), 'utf8').split(':recheck-access="loadAccess"').length - 1, 2)
+})
+
+test('整条路径（真宿主 + 真主列）：非主人的律师点「标为完成」时名单被拒——主列换成客户首屏，一个写请求都没有；仍是律师就照常完成', async () => {
+  const user = { id: 7, role: 'USER' }
+  for (const [role, reply] of [['client', async () => { throw Object.assign(new Error('no'), { code: 1 }) }], ['lawyer', async () => ({ data: [{ userId: 7, role: 'PARTICIPANT' }] })]]) {
+    const written = []
+    const write = (name) => async (...a) => { written.push(name); return { data: name === 'save' ? { fieldKey: 'nextStep', fieldValue: null } : { id: 9, projectId: 3, title: 'x', status: 'DONE', ...a[1] } } }
+    const w = await workbench({ currentUser: user, ...OTHERS, localProjectMembers: [{ userId: 7, role: 'PARTICIPANT' }], localProjectMembersLoaded: true, canWriteProject: true }, {
+      storage: RECORD(), tasks: [], nextStep: '跟法官通个气', api: { saveProjectProfileField: write('save'), createTask: write('create'), updateTask: write('update'), deleteTask: write('delete') } })
+    w.vm.$.ctx.loadProjectMembers = () => { w.vm.canWriteProject = false; return memberLoader(async () => { const r = await reply(); w.vm.canWriteProject = true; return r }).call(w.vm) }
+    w.el.querySelector('.next-complete').click()
+    await settle(); await settle()
+    if (role === 'client') {
+      assert.deepEqual(written, [])
+      assert.equal(w.text(), '选择文件开始工作')
+    } else assert.ok(written.includes('save'))
+    unmount()
+  }
 })

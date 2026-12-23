@@ -1350,6 +1350,8 @@ test('当场变成客户或失去写权限：撤销条立刻收起，也撤不�
     world.db.log.length = 0
     pane.vm().undoBar = bar
     await pane.vm().undo()
+    pane.vm().undoBar = { ...bar, kind: 'task', taskId: 900 }
+    await pane.vm().undo()
     assert.deepEqual(world.db.log, [])
     assert.doesNotMatch((flip.isClient ? home : { el: home.$('.profile-header') }).el.innerHTML, /跟法官/)
     assert.equal(home.$('.profile-done-btn'), null)
@@ -1813,4 +1815,191 @@ test('先退出、再用另一个账号登录：第一个人的在途任务落�
   waits.shift()('新账号的'); await settle()
   assert.ok(seen.every((t) => !t.includes('上一个人的')))
   assert.equal(store.taskStore.byProject[3].list[0].title, '新账号的')
+})
+
+// ---- 他当场被改成客户、页面没刷新。响应形状照后端（#2571）：
+//   GET profile 仍是 5 项，nextStep 那一项还在、fieldValue 与 source 为 null（ProjectProfileService.getProfileFor）；
+//   GET tasks 没有 source=next_step 的事项，其余只留标题、状态、日期，files 为 []，别的键都在但为 null（ProjectTaskService.forViewer）；
+//   PUT profile、POST / PUT / DELETE tasks 一律 HTTP 200 + {code:1,message}，request() 抛出 err.code=1
+const CLIENT_FIELDS = ['id', 'uid', 'projectId', 'projectName', 'title', 'status', 'dueDate', 'dueTime']
+function demote(world) {
+  const { api } = world
+  const refused = (name) => async () => { world.db.log.push('refused:' + name); throw Object.assign(new Error('无权修改该项目'), { code: 1 }) }
+  const profile = api.getProjectProfile, tasks = api.getProjectTasks
+  api.getProjectProfile = async () => { const r = await profile(); return { ...r, data: { fields: r.data.fields.map((f) => (f.fieldKey === 'nextStep' ? { ...f, fieldValue: null, source: null } : f)) } } }
+  api.getProjectTasks = async () => ({ data: { tasks: (await tasks()).data.tasks.filter((t) => t.source !== 'next_step').map((t) => Object.fromEntries(Object.entries({ notes: null, assigneeId: null, source: null, files: null, ...t }).map(([k, v]) => [k, CLIENT_FIELDS.includes(k) ? v : k === 'files' ? [] : null]))) } })
+  Object.assign(api, { saveProjectProfileField: refused('profile'), createTask: refused('create'), updateTask: refused('update'), deleteTask: refused('delete') })
+  world.db.log.length = 0
+}
+const writes = (world) => world.db.log.filter((x) => /refused|create|update|delete|save|clear/.test(x))
+/** 宿主的重查：查出来是客户，把结论传回面板 */
+const nowClient = (...panes) => async () => { for (const p of panes) Object.assign(p.state, { isClient: true, canEdit: false }) }
+
+test('被改成客户后点「标为完成」或「撤销」（手填的下一步）：一个写请求都不发，不说「已被更新」，按客户显示', async () => {
+  for (const hasClientMembers of [false, null]) {
+    for (const act of ['complete', 'undo']) {
+      const world = backend({ nextStep: '跟法官通个气', tasks: [{ id: 1, title: '提供营业执照', dueDate: key(9) }] })
+      const pane = await open(world, { hasClientMembers })
+      if (act === 'undo') { pane.$('.next-complete').click(); await settle() }
+      demote(world)
+      pane.state.recheckAccess = nowClient(pane)
+      await settle()
+      pane.$(act === 'undo' ? '.next-undo-btn' : '.next-complete').click()
+      await settle()
+      assert.deepEqual(writes(world), [], act)
+      assert.equal(pane.$('.next-undo'), null)
+      assert.equal(pane.$('.next-hero'), null)
+      assert.match(pane.text(), /提供营业执照/)
+      assert.doesNotMatch(pane.text(), /已被更新|跟法官/)
+      assert.deepEqual(pane.app.toasts, [])
+      pane.unmount()
+    }
+  }
+})
+
+test('被改成客户后在左栏改下一步按回车：不写，不把「读不到」当成别人清空了，编辑态收起', async () => {
+  const e = await editing({ recheck: (home) => nowClient(home)() })
+  await e.enter('nextStep')
+  e.type('我写的')
+  demote(e.world)
+  await pressKey('Enter')
+  assert.deepEqual(writes(e.world), [])
+  assert.deepEqual(e.saves, [])
+  assert.equal(e.home.$('.profile-conflict'), null)
+  assert.equal(e.home.$('.profile-done-btn'), null)
+  assert.doesNotMatch(e.home.text(), /我写的|原来的|已被更新/)
+  e.home.unmount()
+})
+
+test('同样是空值，仍是律师就照「别人清空了」处理：完成与撤销各走各的，左栏提示已更新', async () => {
+  const world = backend({ nextStep: '旧的' })
+  const pane = await open(world, { recheckAccess: async () => {} })
+  world.db.fields.nextStep = null
+  pane.$('.next-complete').click(); await settle()
+  assert.equal(pane.$('.next-undo').textContent.trim(), '下一步已被更新，没有标为完成')
+  assert.equal(world.db.tasks.length, 0)
+  pane.unmount()
+  const e = await editing({ recheck: async () => {} })
+  await e.enter('nextStep')
+  e.type('我写的'); e.world.db.fields.nextStep = null
+  await pressKey('Enter')
+  assert.ok(e.home.$('.profile-conflict-title'))
+  assert.equal(e.home.$('.profile-conflict-text'), null, '清空了，没有新内容可列')
+  assert.deepEqual(e.saves, [])
+  e.home.unmount()
+})
+
+test('被改成客户后切回页签重取：手填的下一步从主角与列表里消失，由它记下的事项也不见，不触发任何写请求', async () => {
+  for (const dueDate of [key(0), key(9)]) { // 列表里有 / 当主角
+    const world = backend({ nextStep: '跟法官通个气', tasks: [{ id: 1, title: '提供营业执照', dueDate, notes: '备注' }, { id: 2, title: '内部安排', dueDate: key(1), source: 'next_step', assigneeId: 1 }] })
+    const pane = await open(world)
+    const home = await feed(pane)
+    assert.match(pane.text(), /跟法官通个气/)
+    demote(world)
+    await nowClient(pane, home)()
+    await settle()
+    pane.vm().refresh(); home.vm().refresh(); await settle()
+    assert.doesNotMatch(pane.el.innerHTML + home.el.innerHTML, /跟法官|内部安排|备注/)
+    assert.deepEqual(pane.$$('.next-task-row').map((r) => r.dataset.rowKey), ['task-1'])
+    assert.deepEqual(writes(world), [])
+    pane.unmount(); home.unmount()
+  }
+})
+
+test('身份重查没赶上、写接口直接被拒（code 1）：回到点之前的样子，提示一次，不反复重试，不拿空值去「写回」', async () => {
+  const run = async (world, props, click) => {
+    const pane = await open(world, props)
+    await click(pane)
+    await settle()
+    return pane
+  }
+  // 建任务就被拒
+  const a = backend({ nextStep: '联系法院' })
+  const pa = await run(a, {}, async (pane) => { demote(a); pane.$('.next-complete').click() })
+  assert.deepEqual(writes(a), ['refused:create'])
+  // 清空被拒：重读到的空值是「看不到了」，不是「已经清空」
+  const b = backend({ nextStep: '联系法院' })
+  const pb = await run(b, { hasClientMembers: null }, async (pane) => {
+    const save = b.api.saveProjectProfileField
+    b.api.saveProjectProfileField = async () => { demote(b); return b.api.saveProjectProfileField() }
+    assert.ok(save); pane.$('.next-complete').click()
+  })
+  assert.deepEqual(writes(b), ['refused:profile'])
+  // 建好之后标完成时被拒：删也被拒，只试一次
+  const c = backend({ nextStep: '联系法院' })
+  const warn = console.warn; console.warn = () => {}
+  const pc = await run(c, {}, async (pane) => {
+    c.api.updateTask = async () => { demote(c); return c.api.updateTask() }
+    pane.$('.next-complete').click()
+  })
+  console.warn = warn
+  assert.deepEqual(writes(c), ['refused:update', 'refused:delete'])
+  // 普通任务
+  const d = backend({ tasks: [{ id: 1, title: 'A', dueDate: key(0) }] })
+  const pd = await run(d, {}, async (pane) => { demote(d); pane.$('.next-complete').click() })
+  assert.deepEqual(writes(d), ['refused:update'])
+  for (const [pane, title] of [[pa, '联系法院'], [pb, '联系法院'], [pc, '联系法院'], [pd, 'A']]) {
+    assert.equal(heroOf(pane), title)
+    assert.equal(pane.$('.next-undo'), null)
+    assert.deepEqual(pane.app.toasts, ['保存失败'])
+    pane.unmount()
+  }
+  // 左栏其余字段：字还给他，提示一次
+  const e = await editing()
+  await e.enter('client'); e.type('新值')
+  demote(e.world)
+  await pressKey('Enter')
+  assert.deepEqual(writes(e.world), ['refused:profile'])
+  assert.equal(e.input().value, '新值')
+  assert.deepEqual(e.app.toasts, ['保存失败'])
+  e.home.unmount()
+})
+
+test('回来的档案里没有「下一步」这一项（不是空值）：按无权看处理，不写、不提示、不报错', async () => {
+  const drop = (world) => { const get = world.api.getProjectProfile; world.api.getProjectProfile = async () => { const r = await get(); return { data: { fields: r.data.fields.filter((f) => f.fieldKey !== 'nextStep') } } } }
+  for (const act of ['complete', 'undo']) {
+    const world = backend({ nextStep: '联系法院', tasks: [] })
+    const pane = await open(world, { hasClientMembers: null })
+    if (act === 'undo') { pane.$('.next-complete').click(); await settle() }
+    drop(world); world.db.log.length = 0
+    pane.$(act === 'undo' ? '.next-undo-btn' : '.next-complete').click(); await settle()
+    assert.deepEqual(writes(world), [])
+    assert.equal(pane.$('.next-undo'), null)
+    assert.doesNotMatch(pane.text(), /联系法院|已被更新/)
+    pane.unmount()
+  }
+  const e = await editing()
+  await e.enter('nextStep'); e.type('我写的'); drop(e.world)
+  await pressKey('Enter')
+  assert.deepEqual(e.saves, [])
+  assert.equal(e.home.$('.profile-done-btn'), null)
+  e.home.vm().refresh(); await settle()
+  e.home.$('.profile-edit-btn').click(); await settle()
+  assert.deepEqual(e.home.$$('.profile-field-label').map((x) => x.textContent), ['客户', '对方', '事项类型', '立项时间'], '缺一项照样列其余四项')
+  e.home.unmount()
+})
+
+test('建任务丢了回包时，同一刻别人自己建的同名同日事项（source=user）不会被当成孤儿删掉', async () => {
+  const world = backend({ nextStep: '联系法院' })
+  const create = world.api.createTask
+  world.api.createTask = async (body) => {
+    await create(body)
+    world.db.tasks.at(-1).source = 'next_step'
+    world.db.tasks.push({ id: 950, projectId: 3, title: '联系法院', dueDate: key(0), status: 'OPEN', source: 'user', assigneeId: 9 })
+    throw new Error('timeout')
+  }
+  const pane = await open(world)
+  pane.$('.next-complete').click(); await settle()
+  assert.deepEqual(world.db.tasks.map((t) => t.id), [950])
+  pane.unmount()
+})
+
+test('重查身份期间成员名单短暂回到「不知道」：仍按点下去那一刻决定要不要记成任务', async () => {
+  const world = backend({ nextStep: '联系法院' })
+  const pane = await open(world)
+  pane.state.recheckAccess = async () => { pane.state.hasClientMembers = null }
+  await settle()
+  pane.$('.next-complete').click(); await settle()
+  assert.equal(world.db.tasks[0].status, 'DONE')
+  pane.unmount()
 })

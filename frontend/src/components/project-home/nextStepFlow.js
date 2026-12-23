@@ -3,10 +3,11 @@
 // 手填的下一步「完成 / 撤销」的多步写入（dev-board#2641）。写接口全部由调用方注入。
 //
 // 底线：任何一步失败都不丢原文，不抹掉别人刚写的内容，也不留下一条重复的任务。
+import { isRefusal } from '../../pages/project-overview/overviewAudience.js'
 import { isDone } from '../calendar/taskUtils.js'
 import { nextStepDraft } from './overviewNext.js'
 
-/** 尽力做一件善后的事：失败再试一次，还不行只记日志（用户该看到的结果不受影响）。 */
+/** 尽力做一件善后的事：没问到就再试一次（后端明确拒绝的不再试），还不行只记日志（用户该看到的结果不受影响）。 */
 async function settle(what, run) {
   for (let i = 0; i < 2; i++) {
     try {
@@ -14,21 +15,27 @@ async function settle(what, run) {
       return true
     } catch (e) {
       console.warn('[nextStep] ' + what, e)
+      if (isRefusal(e)) return false
     }
   }
   return false
 }
 
-const textOf = (fields) => {
+/** '' = 这一项在、值为空；null = 回来的档案里根本没有这一项，按无权看处理，什么都不写 */
+export function nextStepIn(fields) {
   const field = (fields || []).find((f) => f && f.fieldKey === 'nextStep')
-  return String((field && field.fieldValue) || '').trim()
+  return field ? String(field.fieldValue || '') : null
+}
+const textOf = (fields) => {
+  const text = nextStepIn(fields)
+  return text === null ? null : text.trim()
 }
 
-/** 是不是这次点击建出来的那条：点之前没有它、还没完成、标题与日期相同，来源字段有的话也要对得上。 */
+/** 是不是这次点击建出来的那条：点之前没有它、还没完成、标题与日期相同，来源（接口里叫 source）有的话也要对得上。 */
 export function isDraftTwin(task, draft, knownIds) {
   return !!task && !isDone(task) && !knownIds.has(String(task.id))
     && task.title === draft.title && task.dueDate === draft.dueDate
-    && (task.origin == null || task.origin === draft.origin)
+    && (task.source == null || task.source === draft.origin)
 }
 
 /** 建任务。失败可能只是回包丢了、服务端已经落库：重拉一次，把那条孤儿删掉再报失败。 */
@@ -44,7 +51,8 @@ async function createOrClean(draft, knownIds, deps) {
 }
 
 /**
- * 完成。返回 { taskId, changed }；失败抛出，且已回到点之前的样子。
+ * 完成。返回 { taskId, changed, denied }；失败抛出，且已回到点之前的样子。
+ * 后端对客户把「下一步」当作没填返回，与别人真的清空了长得一样：调用方要先确认我还是律师再来。
  *   recordTask=true：建任务 → 标完成 → 清空字段，顺序固定，左栏动态里留下一条「完成了」；
  *   recordTask=false（案卷里有客户，或还不知道有没有）：只清空字段——任务客户看得见，
  *   而下一步是律师写给自己的，不能借这一下漏出去。
@@ -58,31 +66,33 @@ export async function completeNextStep({ projectId, text, now, recordTask, known
   let clearing = false
   try {
     if (task) await deps.updateTask(task.id, { status: 'DONE' })
-    if (textOf(await deps.rereadProfile()) !== text.trim()) {
+    const current = textOf(await deps.rereadProfile())
+    if (current !== text.trim()) {
       await dropTask('remove the task: the text had changed')
-      return { taskId: null, changed: true }
+      return { taskId: null, changed: true, denied: current === null }
     }
     clearing = true
     await deps.saveNextStep('')
   } catch (e) {
     await dropTask('remove the task after a failed completion')
-    // 清空那一步可能是「服务端做完了、回包丢了」：重读一次，真空了就把原文写回去
-    if (clearing) {
+    // 清空那一步可能是「服务端做完了、回包丢了」：重读一次，真空了就把原文写回去。后端明确拒绝的没有这回事
+    if (clearing && !isRefusal(e)) {
       await settle('restore the text after a failed clear', async () => {
-        if (!textOf(await deps.rereadProfile())) await deps.saveNextStep(text)
+        if (textOf(await deps.rereadProfile()) === '') await deps.saveNextStep(text)
       })
     }
     throw e
   }
-  return { taskId: task ? task.id : null, changed: false }
+  return { taskId: task ? task.id : null, changed: false, denied: false }
 }
 
 /**
  * 撤销完成。先重读档案：字段现在是空的才写回原文，并删掉记下的那条任务（如果有）；
- * 已经被改成别的内容就什么都不动，返回 'changed'。
+ * 已经被改成别的内容就什么都不动，返回 'changed'；档案里没有这一项返回 'denied'。同样要先确认身份再来。
  */
 export async function undoNextStep({ taskId, text }, deps) {
   const current = textOf(await deps.rereadProfile())
+  if (current === null) return 'denied'
   if (current && current !== text.trim()) return 'changed'
   if (!current) await deps.saveNextStep(text)
   if (taskId != null) await settle('remove the task after undo', () => deps.deleteTask(taskId))

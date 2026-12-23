@@ -1177,6 +1177,7 @@
                   :access-ready="overviewAccessReady"
                   :provisional="overviewProvisional"
                   :has-client-members="overviewHasClients"
+                  :recheck-access="recheckOverviewAccess"
                   :importing="projectImporting"
                   :hide-conversations="overviewHideConversations"
                   @open-task="openTaskDialog({ mode: $event ? 'edit' : 'create', task: $event })"

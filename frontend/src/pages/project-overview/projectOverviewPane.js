@@ -218,14 +218,18 @@ export const projectOverviewPaneMethods = {
     for (const done of (this._identityWaiters || []).splice(0)) done()
     this.flushOverviewRefresh()
   },
-  /** 左栏要显示别人刚写的内容之前，再确认一次我还是不是律师 */
+  /**
+   * 动「下一步」之前再确认一次：返回我现在能不能改这份案卷。
+   * 结论直接返回，不只靠属性传下去：变成客户的那一刻主列就卸载了，收不到新属性
+   */
   recheckOverviewAccess() {
-    if (this.overviewCertainLawyer) return Promise.resolve()
+    const verdict = () => this.overviewAudience === 'lawyer' && this.overviewCanEdit
+    if (this.overviewCertainLawyer) return Promise.resolve(verdict())
     return new Promise((done) => {
       this._identityWaiters = [...(this._identityWaiters || []), done]
       this.armIdentityDeadline()
       this.loadProjectMembers()
-    })
+    }).then(verdict)
   },
   /** 回到前台时当前用户仍没读到就再读一次（窗口聚焦与可见性变化会先后各来一次，在途的不重发） */
   async retryCurrentUser() {

@@ -42,6 +42,7 @@
 </template>
 
 <script>
+import { nextStepIn } from '@/components/project-home/nextStepFlow.js'
 import { errorText } from '@/utils/errorToast.js'
 import ProfileHeader from '@/components/project-home/ProfileHeader.vue'
 import ActivityFeed from '@/components/project-home/ActivityFeed.vue'
@@ -62,7 +63,7 @@ export default {
     isClient: { type: Boolean, default: false },
     /** 宿主已经知道当前用户在这份案卷里的身份；确认之前只取案件信息 */
     accessReady: { type: Boolean, default: true },
-    /** 宿主提供：重查我在这份案卷里的身份，有结论（或等够了）才返回 */
+    /** 宿主提供：重查我在这份案卷里的身份，有结论（或等够了）才返回我现在能不能改 */
     recheckAccess: { type: Function, default: null },
     /** C16：共享案卷的参与人总数（案件库名单：律师 + 客户）；null = 用本机统计 */
     sharedMemberCount: { type: Number, default: null },
@@ -185,18 +186,18 @@ export default {
         if (pid === this.projectId && this.$refs.profileHeader) this.$refs.profileHeader.restoreEdit(payload.fieldKey, payload.value, more)
       }
       try {
-        // 下一步是大家都会改的一整句话：写之前先重读，打开编辑之后别人改过就不盖掉，把新的和自己写的都摆出来
         if (payload.fieldKey === 'nextStep') {
-          const fields = await rereadProfile(pid, { keep: false })
-          const latest = String((fields.find((f) => f && f.fieldKey === 'nextStep') || {}).fieldValue || '')
+          // 后端对客户把「下一步」当作没填返回，和别人清空了长得一样：动它之前先确认我还是律师
+          const verdict = this.recheckAccess ? await this.recheckAccess() : undefined
+          await this.$nextTick()
+          if (pid !== this.projectId) return
+          if (!this.access || !this.accessReady) return restoreEdit({ opened: payload.opened }) // 没弄清：只还他自己写的
+          // 下一步是大家都会改的一整句话：写之前先重读，打开编辑之后别人改过就不盖掉，把新的和自己写的都摆出来
+          const fields = verdict !== false && this.access.canEdit ? await rereadProfile(pid, { keep: false }) : []
+          const latest = nextStepIn(fields)
+          if (latest === null) return this.$refs.profileHeader && this.$refs.profileHeader.leaveEdit() // 已经是客户
           if (latest === payload.value) return putOverviewPart(pid, 'profile', fields)
           if (latest !== payload.opened) {
-            // 别人写的新内容只给律师看，而档案接口不拒绝客户：先确认我现在还是律师，再摆出来、写进共用缓存
-            if (this.recheckAccess) await this.recheckAccess()
-            await this.$nextTick()
-            if (pid !== this.projectId) return
-            if (!this.access || !this.accessReady) return restoreEdit({ opened: payload.opened }) // 没弄清：只还他自己写的
-            if (!this.access.canEdit) return this.$refs.profileHeader && this.$refs.profileHeader.leaveEdit()
             putOverviewPart(pid, 'profile', fields)
             return restoreEdit({ opened: latest, conflict: latest })
           }

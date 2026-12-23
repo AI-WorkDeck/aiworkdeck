@@ -221,6 +221,8 @@ export default {
      * 所以只有明确为 false 时，完成手填的下一步才会记成一条任务
      */
     hasClientMembers: { type: Boolean, default: null },
+    /** 宿主提供：重查我在这份案卷里的身份，有结论（或等够了）才返回我现在能不能改 */
+    recheckAccess: { type: Function, default: null },
     /** 宿主正在导入文件 */
     importing: { type: Boolean, default: false },
     /** 右侧面板此刻正列着「近期对话」：同屏不列第二遍 */
@@ -658,6 +660,7 @@ export default {
       this.lockedUntil = Date.now() + DOUBLE_CLICK_MS
       const pid = this.projectId
       const text = this.nextStep
+      const recordTask = this.hasClientMembers === false // 按点下去那一刻算：重查身份时名单会短暂回到「不知道」
       const now = new Date()
       const knownIds = new Set(((this.taskEntry && this.taskEntry.list) || []).map((t) => String(t.id)))
       const bar = task
@@ -673,9 +676,13 @@ export default {
             await updateTask(task.id, { status: 'DONE' })
             return true
           }
-          const done = await completeNextStep({ projectId: pid, text, now, knownIds, recordTask: this.hasClientMembers === false }, this.nextStepDeps(pid))
+          if (!(await this.stillLawyer())) {
+            this.replaceBar(bar, null)
+            return false
+          }
+          const done = await completeNextStep({ projectId: pid, text, now, knownIds, recordTask }, this.nextStepDeps(pid))
           bar.taskId = done.taskId
-          if (done.changed) this.replaceBar(bar, { ...bar, blocked: 'complete' })
+          if (done.changed) this.replaceBar(bar, done.denied ? null : { ...bar, blocked: 'complete' })
           return !done.changed
         } catch (e) {
           this.replaceBar(bar, null)
@@ -703,6 +710,7 @@ export default {
         if (this.completion && !(await this.completion)) return
         let changed = false
         if (bar.kind === 'task') await updateTask(bar.taskId, { status: 'OPEN' })
+        else if (!(await this.stillLawyer())) return this.replaceBar(bar, null)
         else changed = (await undoNextStep({ taskId: bar.taskId, text: bar.text }, this.nextStepDeps(pid))) === 'changed'
         this.replaceBar(bar, changed ? { ...bar, blocked: 'undo' } : null)
       } catch (e) {
@@ -713,6 +721,17 @@ export default {
           this.armUndo()
         }
       }
+    },
+    /**
+     * 动手填的下一步之前先确认我还是律师：后端对客户把它当作没填返回，页面没刷新时分不清
+     * 「别人清空了」和「我已经看不到了」，照着空值去写就错了。桌面本机与项目主人不发请求
+     */
+    async stillLawyer() {
+      const pid = this.projectId
+      const verdict = this.recheckAccess ? await this.recheckAccess() : undefined
+      await this.$nextTick()
+      if (pid !== this.projectId) return false
+      return typeof verdict === 'boolean' ? verdict : this.accessReady && this.rules.canEdit
     },
     nextStepDeps(pid) {
       return {

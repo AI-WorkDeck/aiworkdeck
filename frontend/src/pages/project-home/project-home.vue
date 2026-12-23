@@ -30,6 +30,7 @@
           :is-client="isClient"
           :access-ready="accessReady"
           :has-client-members="null"
+          :recheck-access="loadAccess"
           :importing="importing"
           @open-task="openTask"
           @open-file="onOpenFile"
@@ -181,6 +182,7 @@ export default {
       clearTimeout(this._accessTimer)
       // 一起赋值：等得太久时上面的定时器已经按客户放行，迟到的结论要整体盖过去
       Object.assign(this, { isClient, canEdit: canEditProfile(role) && !isClient, userId: userId == null ? '' : userId, accessReady: true }) // userId '' = 读过了也不知道我是谁
+      return this.canEdit
     },
     /** 页面重新可见、或换了身份：先弄清我现在是谁，再取新的 */
     async recheck() {
