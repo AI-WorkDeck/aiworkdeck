@@ -71,6 +71,10 @@ class AgentOrchestratorWithdrawnEditsTest {
     /** The open workbook's cell C2 and the open deck's body text (Calc / Impress, no tracked changes). */
     private volatile String rateCell;
     private volatile String slideBody;
+    /** Earlier turns as the assembler replays them (between the system prompt and the new user message). */
+    private volatile List<ChatMessage> history = List.of();
+    /** Stop the run right after the AI's edit (the user presses Stop mid-turn). */
+    private volatile String stopAfterEdit;
 
     private static final class ScriptModel implements StreamingChatLanguageModel {
         private final List<AiMessage> script;
@@ -96,8 +100,18 @@ class AgentOrchestratorWithdrawnEditsTest {
         }
     }
 
+    @org.junit.jupiter.api.io.TempDir
+    java.nio.file.Path ledgerDir;
+
+    @org.junit.jupiter.api.AfterEach
+    void tearDown() {
+        System.clearProperty("awd.editLedger.dir");
+    }
+
     @BeforeEach
     void setUp() {
+        // each test gets its own on-disk ledger (records survive restarts in production)
+        System.setProperty("awd.editLedger.dir", ledgerDir.toString());
         chatModelFactory = mock(ChatModelFactory.class);
         SseEmitterService sse = mock(SseEmitterService.class);
 
@@ -109,18 +123,19 @@ class AgentOrchestratorWithdrawnEditsTest {
 
         ContextAssemblerService assembler = mock(ContextAssemblerService.class);
         when(assembler.assemble(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
-                .thenAnswer(inv -> new ArrayList<ChatMessage>(List.of(
-                        SystemMessage.from("system"), UserMessage.from((String) inv.getArgument(2)))));
+                .thenAnswer(inv -> assembled(inv.getArgument(2)));
         when(assembler.assemble(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
-                .thenAnswer(inv -> new ArrayList<ChatMessage>(List.of(
-                        SystemMessage.from("system"), UserMessage.from((String) inv.getArgument(2)))));
+                .thenAnswer(inv -> assembled(inv.getArgument(2)));
 
         ToolRegistry toolRegistry = mock(ToolRegistry.class);
         when(toolRegistry.getAllSpecifications(any())).thenReturn(List.of());
         when(toolRegistry.resolve(anyString())).thenReturn(java.util.Optional.empty());
         when(toolRegistry.execute(any(), any(), any())).thenAnswer(inv -> {
             // the AI's own edit: 0.05% → 0.1% as a tracked change, applied by the editor
-            if ("doc_find_replace".equals(inv.getArgument(0))) aiEdit();
+            if ("doc_find_replace".equals(inv.getArgument(0))) {
+                aiEdit();
+                if (stopAfterEdit != null) orchestrator.setCancelled(stopAfterEdit);
+            }
             if ("sheet_write_cells".equals(inv.getArgument(0))) rateCell = "0.1%";
             if ("slide_replace_text".equals(inv.getArgument(0))) slideBody = "日违约金比例：0.1%";
             return new ToolRegistry.ToolResult("{\"success\":true}", null, true);
@@ -159,7 +174,27 @@ class AgentOrchestratorWithdrawnEditsTest {
         slideBody = "日违约金比例：0.05%";
     }
 
+    private List<ChatMessage> assembled(String userPrompt) {
+        List<ChatMessage> out = new ArrayList<>();
+        out.add(SystemMessage.from("system"));
+        out.addAll(history);
+        out.add(UserMessage.from(userPrompt));
+        return out;
+    }
+
+    /** An earlier reply as HistoryReplayShape replays it: prose plus the note naming the tools it ran. */
+    private static AiMessage earlierReply(String prose, String tools) {
+        return AiMessage.from(prose + "\n\n[Tools run in this earlier reply: " + tools
+                + ". Their raw calls and results are not repeated here; call a tool again if you need its result now.]");
+    }
+
+    /** The editor cannot be read (another file in front, editor gone). */
+    private volatile boolean editorUnreadable;
+
     private String editor(String action) throws Exception {
+        if (editorUnreadable && ("get_document_text".equals(action) || "list_revisions".equals(action))) {
+            return "{\"error\":\"editor is showing another file\"}";
+        }
         if ("get_document_text".equals(action)) {
             List<Map<String, Object>> list = new ArrayList<>();
             for (int i = 0; i < paragraphs.size(); i++) list.add(Map.of("index", i, "text", paragraphs.get(i)));
@@ -243,11 +278,12 @@ class AgentOrchestratorWithdrawnEditsTest {
 
         String prompt = askPenalty("conv-reject");
 
-        assertTrue(prompt.contains("：已撤回"), "the model must be told its edit is withdrawn:\n" + prompt);
+        assertTrue(prompt.contains("新增「0.1」：已不再待处理"), "the model must be told its edit is resolved:\n" + prompt);
         assertTrue(prompt.contains("新增「0.1」"), prompt);
         assertTrue(prompt.contains("现：「" + PENALTY_OLD + "」"), "the current clause must be quoted:\n" + prompt);
         assertTrue(prompt.contains("不要再当作文档现在的措辞引用"), prompt);
         assertFalse(prompt.contains("仍待处理"), "a rejected edit is not pending:\n" + prompt);
+        assertFalse(prompt.contains("撤销本次 AI 修改"), "Reject is not Undo:\n" + prompt);
     }
 
     @Test
@@ -260,7 +296,7 @@ class AgentOrchestratorWithdrawnEditsTest {
 
         String prompt = askPenalty("conv-undo");
 
-        assertTrue(prompt.contains("：已撤回"), prompt);
+        assertTrue(prompt.contains("已不再待处理"), prompt);
         assertTrue(prompt.contains("原：「" + PENALTY_AI + "」"), "what the AI left must be shown as the old state:\n" + prompt);
         assertTrue(prompt.contains("现：「" + PENALTY_OLD + "」"), prompt);
     }
@@ -276,7 +312,7 @@ class AgentOrchestratorWithdrawnEditsTest {
 
         assertTrue(prompt.contains("原：「" + PAYMENT + "」"), prompt);
         assertTrue(prompt.contains("现：「" + PAYMENT_MANUAL + "」"), prompt);
-        assertFalse(prompt.contains("：已撤回"), "the AI's edit was not withdrawn:\n" + prompt);
+        assertFalse(prompt.contains("已不再待处理"), "the AI's edit is still pending:\n" + prompt);
     }
 
     @Test
@@ -287,8 +323,8 @@ class AgentOrchestratorWithdrawnEditsTest {
 
         String prompt = askPenalty("conv-accept");
 
-        assertTrue(prompt.contains("用户已接受"), prompt);
-        assertFalse(prompt.contains("：已撤回"), prompt);
+        assertTrue(prompt.contains("新增「0.1」：已不再待处理"), prompt);
+        assertFalse(prompt.contains("有变化的内容"), "accepting changes no text:\n" + prompt);
     }
 
     @Test
@@ -330,5 +366,110 @@ class AgentOrchestratorWithdrawnEditsTest {
 
         assertTrue(prompt.contains("内容 2: 日违约金比例：0.1%"), prompt);
         assertTrue(prompt.contains("现：「第 1 页 · 内容 2: 日违约金比例：0.08%」"), prompt);
+    }
+
+    @Test
+    @DisplayName("重启后接着聊：历史里有 AI 改过文档、没有状态记录 → 提醒先读当前正文，不读编辑器")
+    void restartedChatWithEarlierEditsGetsTheNoRecordNote() {
+        history = List.of(UserMessage.from("把违约金改成0.1%"),
+                earlierReply("已将第五条违约金比例由0.05%修改为0.1%。", "doc_find_text (SUCCESS), doc_find_replace (SUCCESS)"));
+
+        String prompt = askPenalty("conv-restart");
+
+        assertTrue(prompt.contains("没有那之后的文档状态记录"), prompt);
+        assertTrue(prompt.contains("以文档当前正文为准"), prompt);
+        // one cheap list_revisions read, no full-document read: the rejected edit is not "not yet accepted"
+        assertTrue(prompt.contains("文档里现在没有待处理的 AI 修订"), prompt);
+        org.mockito.Mockito.verify(bridge, org.mockito.Mockito.never())
+                .executeEditorCommand(org.mockito.ArgumentMatchers.eq("get_document_text"), any(), anyInt());
+    }
+
+    @Test
+    @DisplayName("历史里没读过、没改过文档：不加提醒")
+    void chatWithoutDocumentToolsGetsNoNote() {
+        history = List.of(UserMessage.from("违约金一般怎么约定"),
+                earlierReply("一般按日计算。", "law_search (SUCCESS)"));
+
+        String prompt = askPenalty("conv-plain");
+
+        assertFalse(prompt.contains("[系统提醒]"), prompt);
+        org.mockito.Mockito.verify(bridge, org.mockito.Mockito.never()).executeEditorCommand(anyString(), any(), anyInt());
+    }
+
+    @Test
+    @DisplayName("AI 改完一轮后，下一轮改到一半被停止：不再拿更早那一轮的记录比较，改为提醒先读当前正文")
+    void stoppedTurnAfterAnEarlierRecordGetsTheNoRecordNote() {
+        aiChangesThePenaltyRate("conv-stop");
+        // the user rejects, then asks for the edit again and presses Stop right after the AI wrote
+        paragraphs = List.of("设备采购合同", PAYMENT, PENALTY_OLD);
+        revisions = List.of();
+        stopAfterEdit = "conv-stop";
+        turn("conv-stop", "再改一次成0.1%",
+                AiMessage.from(List.of(ToolExecutionRequest.builder().id("2").name("doc_find_replace")
+                        .arguments("{\"findText\":\"0.05%\",\"replaceText\":\"0.1%\"}").build())),
+                AiMessage.from("<final>已改。</final>"));
+        stopAfterEdit = null;
+        // the user rejects again
+        paragraphs = List.of("设备采购合同", PAYMENT, PENALTY_OLD);
+        revisions = List.of();
+        history = List.of(UserMessage.from("再改一次成0.1%"),
+                earlierReply("[已中断]", "doc_find_replace (SUCCESS)"));
+
+        String prompt = askPenalty("conv-stop");
+
+        assertTrue(prompt.contains("没有那之后的文档状态记录"), prompt);
+        assertTrue(prompt.contains("新增「0.1」：已不再待处理"), "the change resolved before the stopped turn is kept:\n" + prompt);
+    }
+
+    @Test
+    @DisplayName("撤销整轮经撤销接口告知：恢复了这份文件才说已恢复；只恢复了别的文件就不说")
+    void undoNoteNamesOnlyRestoredFiles() {
+        aiChangesThePenaltyRate("conv-undo-ok");
+        paragraphs = List.of("设备采购合同", PAYMENT, PENALTY_OLD);
+        revisions = List.of();
+        orchestrator.noteUserUndo("conv-undo-ok", List.of(42L));
+        assertTrue(askPenalty("conv-undo-ok").contains("这份文件已恢复到你上一轮修改之前"));
+
+        aiChangesThePenaltyRate("conv-undo-other");
+        paragraphs = List.of("设备采购合同", PAYMENT, PENALTY_OLD);
+        revisions = List.of();
+        orchestrator.noteUserUndo("conv-undo-other", List.of(99L));
+        String prompt = askPenalty("conv-undo-other");
+        assertFalse(prompt.contains("撤销本次 AI 修改"), prompt);
+        assertTrue(prompt.contains("已不再待处理"), prompt);
+    }
+
+    @Test
+    @DisplayName("开头读不到这份文件（前台是别的文件、编辑器不在）：不给比较结果，改为提醒先读当前正文")
+    void unreadableEditorFallsBackToTheNoRecordNote() {
+        aiChangesThePenaltyRate("conv-unreadable");
+        paragraphs = List.of("设备采购合同", PAYMENT, PENALTY_OLD);
+        revisions = List.of();
+        editorUnreadable = true;
+        history = List.of(UserMessage.from("把违约金改成0.1%"),
+                earlierReply("已改为0.1%。", "doc_find_replace (SUCCESS)"));
+
+        String prompt = askPenalty("conv-unreadable");
+
+        assertTrue(prompt.contains("没有那之后的文档状态记录"), prompt);
+        assertFalse(prompt.contains("有变化的内容"), prompt);
+        // the pending list could not be read: say how to tell pending changes from the injected text
+        assertTrue(prompt.contains("没有这种标记的地方"), prompt);
+    }
+
+    @Test
+    @DisplayName("应用退出重开（后端重启）：记录在盘上，下一轮照样比较出「0.1% → 0.05%」，不是只给一句泛泛的提醒")
+    void recordSurvivesAnAppRelaunch() {
+        aiChangesThePenaltyRate("conv-relaunch");
+        // quit and relaunch: a new orchestrator on the same data folder; the user had rejected the change
+        setUp();
+        history = List.of(UserMessage.from("把违约金改成0.1%"),
+                earlierReply("已将第五条违约金比例由0.05%修改为0.1%。", "doc_find_replace (SUCCESS)"));
+
+        String prompt = askPenalty("conv-relaunch");
+
+        assertTrue(prompt.contains("原：「" + PENALTY_AI + "」"), prompt);
+        assertTrue(prompt.contains("现：「" + PENALTY_OLD + "」"), prompt);
+        assertFalse(prompt.contains("没有那之后的文档状态记录"), prompt);
     }
 }

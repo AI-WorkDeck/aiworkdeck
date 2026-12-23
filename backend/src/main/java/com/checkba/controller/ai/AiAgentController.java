@@ -479,7 +479,8 @@ public class AiAgentController {
         }
         var outcome = result.outcome();
         // dev-board#2604: the next turn must know its edits were undone, not quote them from its earlier reply
-        if (!outcome.restored().isEmpty()) agentOrchestrator.noteUserUndo(conversationId);
+        // dev-board#2604: only the files actually restored are reported as undone to the next turn
+        if (!outcome.restoredFileIds().isEmpty()) agentOrchestrator.noteUserUndo(conversationId, outcome.restoredFileIds());
         java.util.List<java.util.Map<String, Object>> failures = outcome.failures().stream()
                 .map(f -> java.util.Map.<String, Object>of(
                         "fileId", f.fileId(),
