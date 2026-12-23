@@ -3,13 +3,16 @@
 // Token replacement: [[brand]], [[brand.short]], [[brand:acc]], [[company]], ... Pure code, safe in a browser.
 // tokens.mjs and tokens.cjs hold the same text apart from the export line; tests/lib.test.mjs checks it.
 
-const TOKEN_RE = /\[\[((?:brand|company|support|web|source)(?:\.[a-z]+)?(?::[a-z]{2,8})?)\]\]/g
+const TOKEN_RE = /\[\[((?:brand|company|support|web|source|data)(?:\.[a-z]+)?(?::[a-z]{2,8})?)\]\]/g
 
 /** Replaces the tokens in one string. values comes from tokenValues() or resolveBrand().tokens[site][locale]. */
 function resolveTokens(text, values) {
   if (typeof text !== 'string' || !text.includes('[[')) return text
   return text.replace(TOKEN_RE, (token, key) => {
-    if (typeof values[key] !== 'string') throw new Error(`brand token ${token} has no value`)
+    if (typeof values[key] !== 'string') {
+      const form = key.split(':')[1]
+      throw new Error(`brand token ${token} has no value${form ? `; add forms.${form} for this language under name.locales in brand.json` : '; brand/README.md lists the tokens'}`)
+    }
     return values[key]
   })
 }

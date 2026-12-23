@@ -76,6 +76,7 @@ Source texts name the brand with tokens, replaced once when a language is loaded
 | `[[support.main]]` | the brand's main address, `contact.supportEmail` |
 | `[[web.cn]]`, `[[web.intl]]`, `[[web.us]]` | host of each site without `www.`; `web.us` is the first extra domain of the `intl` site. Empty when the brand has no such site |
 | `[[web.backends]]` | hosts of the cloud backends, `cn` first, joined with ` / ` |
+| `[[data.dir]]` | name of the data folder in the user's home, for example `.aiworkdeck` |
 | `[[source.url]]` | the source address; empty when the brand has no `source` |
 
 **A token can be empty.** A brand may have one site only, or no source address. Whoever shows a text with
