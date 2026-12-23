@@ -618,7 +618,7 @@ public class SkillController {
 
     private Map<String, Object> toPreviewMap(SkillMarkdownPackageService.ParsedSkillPackage parsed) {
         SkillDefinition existing = skillRegistry.getSkill(parsed.id()).orElse(null);
-        boolean alreadyExists = existing != null;
+        boolean alreadyExists = existing != null || skillRegistry.isTakenOnDisk(parsed.id());
         boolean canOverwrite = existing != null
                 && !existing.isBuiltinWorkflow()
                 && existing.getSourcePluginId() == null
