@@ -428,7 +428,7 @@ test('没有案件：头部写「还没有案件」，旁边的「新建案件�
   assert.equal(none.$('.ast-none').tagName, 'SPAN', '是状态，不是按钮')
   assert.equal(none.$('.ast-scope').textContent, '新建案件')
   none.$('.ast-scope').click(); await tick()
-  assert.equal(env.called('host.createMatter').length, 1)
+  assert.deepEqual(env.called('host.createMatter'), [['host.createMatter', 1]], '带上助理，返回时回到它')
   none.unmount()
   const partial = await head({ coversAll: false, matterCount: 0 })
   assert.equal(partial.$('.ast-scope').textContent, '负责 0 个案件')

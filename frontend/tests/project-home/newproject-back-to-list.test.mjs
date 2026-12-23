@@ -28,10 +28,11 @@ function extractBody(name) {
 }
 
 function build(pages) {
-  const calls = { navigateTo: [], navigateBack: [], redirectTo: [] }
+  const calls = { navigateTo: [], navigateBack: [], redirectTo: [], reLaunch: [] }
   const uni = {
     navigateTo: (o) => calls.navigateTo.push(o.url),
     redirectTo: (o) => calls.redirectTo.push(o.url),
+    reLaunch: (o) => calls.reLaunch.push(o.url),
     navigateBack: (o) => calls.navigateBack.push(o && o.delta),
   }
   const getCurrentPages = () => pages
@@ -70,4 +71,16 @@ test('菜单「文件 > 新建项目…」reLaunch 进向导（栈只有本页�
 test('菜单源码确实是 reLaunch 进向导（上一条测试的前提）', () => {
   const bridge = readFileSync(new URL('../../src/utils/appMenuBridge.js', import.meta.url), 'utf8')
   assert.match(bridge, /uni\.reLaunch\(\{ url: '\/pages\/newproject\/index' \}\)/)
+})
+
+test('从助理的「负责的案件」进向导时，返回用 reLaunch 回到那个助理（工作台参与的跳转）', () => {
+  const { fn, calls } = build([{ route: 'pages/newproject/index' }])
+
+  fn.call({ assistantId: '7' })
+
+  assert.deepEqual(calls.reLaunch, ['/pages/project-overview/project-overview?tab=assistant&assistantId=7'])
+  assert.deepEqual(calls.redirectTo, [])
+  assert.match(src, /this\.assistantId = \(query && query\.assistantId\) \|\| ''/)
+  const overview = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
+  assert.match(overview, /createMatter: \(id\) => this\.leaveWorkbench\('\/pages\/newproject\/index\?assistantId=' \+ encodeURIComponent\(id\)\)/)
 })

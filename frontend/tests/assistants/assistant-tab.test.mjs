@@ -839,3 +839,7 @@ test('头像：色调加一个字，缺省取名字首字，认不出的色调�
   assert.equal(formatAvatar({ tone: 'plum', glyph: '合同' }), 'plum:合')
   assert.equal(AVATAR_TONES.length, 5)
 })
+
+test('助理对话里自动命中的技能不留标签：没有技能入口，标签摘不掉也没处看说明', () => {
+  assert.match(read('components/ChatInterface.vue'), /const skillChips = computed\(\(\) =>\n\s+skillDisabledByMode\.value \|\| props\.assistantMode \? \[\] :/)
+})
