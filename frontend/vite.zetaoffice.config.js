@@ -12,12 +12,14 @@
 
 import { defineConfig } from 'vite'
 import { fileURLToPath, URL } from 'node:url'
+import brand from '../brand/tools/vite-plugin-brand.mjs'
 
 const r = (p) => fileURLToPath(new URL(p, import.meta.url))
 
 export default defineConfig({
   root: r('src/zetaoffice'),
   base: './',
+  plugins: [brand()],
   build: {
     outDir: r('dist/zetaoffice'),
     emptyOutDir: true,

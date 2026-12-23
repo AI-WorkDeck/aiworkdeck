@@ -256,7 +256,7 @@ public class ImAgentService {
             String answer=PlatformAiUserScope.call(snapshot.userId(),()-> {
                 var platform=models.getPlatformChatModel(Duration.ofSeconds(45),1800);
                 var response=platform.model().generate(
-                        SystemMessage.from("你是AI WorkDeck的"+snapshot.name()+"。你是明确标识的AI成员，不是真人律师。"
+                        SystemMessage.from(LangText.zh("你是[[brand]]的")+snapshot.name()+"。你是明确标识的AI成员，不是真人律师。"
                                 +"仅根据这次提供的会话和资料进行只读讨论。没有编辑、发送、联网、检索文件或任何其他工具；不得声称已执行操作。"
                                 +"不知道的事实应明确说明并索取必要信息。附件仅提供名称时，明确未读取正文。"
                                 +"项目标识只是沟通范围，不赋予读取项目、其他群、其他团队或律所材料的权限。"
@@ -377,14 +377,14 @@ public class ImAgentService {
 
     private static String failureMessage(Exception failure) {
         if (failure instanceof com.checkba.service.account.AccountException account) return switch(account.getKind()) {
-            case NOT_CONNECTED, UNAUTHORIZED -> com.checkba.service.LangText.of("请重新连接AI WorkDeck账户后重试", "Please reconnect your AI WorkDeck account and try again");
+            case NOT_CONNECTED, UNAUTHORIZED -> com.checkba.service.LangText.of("请重新连接[[brand]]账户后重试", "Please reconnect your [[brand]] account and try again");
             case CONFLICT -> com.checkba.service.LangText.of("当前账户的AI额度不可用，请检查账户余额与额度后重试", "AI quota is unavailable for this account; please check your balance and quota and try again");
             case NETWORK -> com.checkba.service.LangText.of("账户服务暂时无法连接，请稍后重试", "Account service is temporarily unreachable; please try again later");
             default -> com.checkba.service.LangText.of("账户暂时无法使用AI，请检查账户设置后重试", "Account cannot use AI right now; please check your account settings and try again");
         };
         if (failure instanceof com.checkba.service.platform.GatewayException gateway) return switch(gateway.getKind()) {
             case NO_CREDITS -> com.checkba.service.LangText.of("账户Credits余额不足，充值后重试", "Insufficient account Credits balance; please top up and try again");
-            case NOT_CONNECTED, UNAUTHORIZED -> com.checkba.service.LangText.of("请重新连接AI WorkDeck账户后重试", "Please reconnect your AI WorkDeck account and try again");
+            case NOT_CONNECTED, UNAUTHORIZED -> com.checkba.service.LangText.of("请重新连接[[brand]]账户后重试", "Please reconnect your [[brand]] account and try again");
             default -> com.checkba.service.LangText.of("AI服务暂时不可用，请稍后重试", "AI service is temporarily unavailable; please try again later");
         };
         return com.checkba.service.LangText.of("助手未能完成回复，或会话权限已变化。请检查后重试", "Assistant could not complete the reply, or conversation permissions changed. Please check and try again");

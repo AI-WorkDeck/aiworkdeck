@@ -18,7 +18,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * 一个 vault 在本机的同步状态，存在数据目录（{@code <user.home>/.aiworkdeck/vault-sync/<vault>/}），
+ * 一个 vault 在本机的同步状态，存在数据目录（{@code ${awd.data-dir}/vault-sync/<vault>/}），
  * 不放进 vault 文件夹本身——Obsidian 与网盘看不到它。
  *
  * <ul>

@@ -3,47 +3,39 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
  * 生产部署产物生成器（仅用 node 内置模块，无新依赖）：
- * 1. 把 manifest.xml 里的开发态 URL（https://localhost:3000）整体替换为部署地址；
+ * 1. 把 manifest.xml 模板里的开发态 URL（https://localhost:3000）整体替换为部署地址，
+ *    并按品牌（AWD_BRAND_DIR，缺省为默认品牌）填入产品名、加载项 id 与图标；
  * 2. 若 dist/ 存在（先跑 npm run build），把 dist 整体拷入输出目录，得到可直接
  *    上传托管的完整目录（页面 + 图标 + manifest）；
  * 3. --china：世纪互联（21Vianet）运营的中国版 Microsoft 365 环境要求 office.js
  *    从其专属 CDN 加载，替换输出目录中 taskpane.html 的 office.js 地址。
  *    dev 流程不受影响（源文件 taskpane.html 始终指向全球版 CDN）。
- * 4. 品牌站地址（SupportUrl / GetStarted.LearnMoreUrl）按托管地址的 host 派生，
- *    见 BRAND_SITE_BY_ADDIN_HOST。这两个链接会出现在 Office 的加载项信息面板里，
+ * 4. 官网地址（SupportUrl / GetStarted.LearnMoreUrl）按托管地址的 host 派生：
+ *    brand.json 里 hosts.cloudBackend 是这个 host 的站点。这两个链接会出现在 Office 的加载项信息面板里，
  *    是用户直接点得到的位置——国际站的插件挂着国内中文站是品牌串台（2026-08-29 实测）。
  *
  * 用法：
- *   node scripts/build-manifest.mjs --url https://addin.yourfirm.com [--china]
+ *   node scripts/build-manifest.mjs [--url https://addin.yourfirm.com] [--china]
  *                                   [--brand-url https://yourfirm.com] [--out dist-deploy]
- *   部署地址也可用环境变量 ADDIN_BASE_URL 提供。
+ *   不给 --url（或环境变量 ADDIN_BASE_URL）就用品牌默认站点的 <hosts.cloudBackend>/office-addin。
+ *   开发态清单：--url https://localhost:3000 --out dist-dev
  *
  * 校验：npx office-addin-manifest validate <out>/manifest.xml
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { enabledSites, resolveTokens, tokenValues } from '../../brand/tools/lib/brand.mjs'
+import { loaded } from '../brand.mjs'
 
 const DEV_BASE_URL = 'https://localhost:3000'
 const GLOBAL_OFFICE_JS = 'https://appsforoffice.microsoft.com/lib/1/hosted/office.js'
 const CHINA_OFFICE_JS = 'https://appsforoffice.cdn.partner.office365.cn/appsforoffice/lib/1/hosted/office.js'
 
-/**
- * manifest 源里写死的品牌站地址（SupportUrl 与 GetStarted.LearnMoreUrl 两处）。
- * 它不是托管地址——托管地址走 DEV_BASE_URL 那条整体替换。
- */
-const DEV_BRAND_URL = 'https://www.aiworkdeck.com'
-
-/**
- * 托管 host → 品牌站 origin。双主站架构下两站各有自己的品牌站，
- * 国际站的插件如果挂国内中文站，用户在 Office 加载项信息面板点「支持」会被带去
- * 另一个站（2026-08-29 发版后核对实测到）。
- * 不在表里的 host（律所私有部署）保持源文件里的默认值，或用 --brand-url 显式指定。
- */
-const BRAND_SITE_BY_ADDIN_HOST = {
-  'addin.aiworkdeck.com': 'https://www.aiworkdeck.com',
-  'addin.workdeck.ai': 'https://www.workdeck.ai'
-}
+/** 托管 host → 官网。不在表里的 host（律所私有部署）用默认站点的官网，或用 --brand-url 显式指定。 */
+const SITES = enabledSites(loaded).map((id) => loaded.brand.sites[id])
+const WEB_BY_ADDIN_HOST = Object.fromEntries(SITES.map((site) => [new URL(site.hosts.cloudBackend).host, site.web.origin]))
+const DEFAULT_WEB = SITES[0].web.origin
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -71,12 +63,11 @@ function fail(message) {
 
 const args = parseArgs(process.argv.slice(2))
 if (args.help) {
-  console.log('用法：node scripts/build-manifest.mjs --url https://addin.yourfirm.com [--china] [--out dist-deploy]')
+  console.log('用法：node scripts/build-manifest.mjs [--url https://addin.yourfirm.com] [--china] [--out dist-deploy]')
   process.exit(args.help === true && process.argv.length > 2 ? 1 : 0)
 }
 
-const baseUrl = (args.url || '').trim().replace(/\/+$/, '')
-if (!baseUrl) fail('缺少部署地址：--url https://addin.yourfirm.com（或环境变量 ADDIN_BASE_URL）')
+const baseUrl = (args.url || `${SITES[0].hosts.cloudBackend}/office-addin`).trim().replace(/\/+$/, '')
 if (!/^https:\/\/[^\s/]+/.test(baseUrl)) {
   fail(`部署地址必须是 https origin（Office 只加载 https 任务窗格页面）：${baseUrl}`)
 }
@@ -92,7 +83,7 @@ if (!manifestSrc.includes(DEV_BASE_URL)) {
 let manifestOut = manifestSrc.split(DEV_BASE_URL).join(baseUrl)
 
 // AppDomain 只能是 origin（scheme + host），不能带路径：Partner Center 的包校验对
-// `https://addin.workdeck.ai/office-addin` 直接报 "Invalid Manifest AppDomain Urls"
+// 带路径的地址直接报 "Invalid Manifest AppDomain Urls"
 // （2026-09-16 提交实测）。托管地址带子路径时上面的整体替换会把路径也写进去，这里单独收口。
 const addinOrigin = new URL(baseUrl).origin
 manifestOut = manifestOut.replace(/<AppDomain>([^<]+)<\/AppDomain>/g, (whole, url) => {
@@ -106,26 +97,26 @@ if (!manifestOut.includes(`<AppDomain>${addinOrigin}</AppDomain>`)) {
   fail(`AppDomain 未收口为 origin：期望 <AppDomain>${addinOrigin}</AppDomain>`)
 }
 
-// 品牌站地址：显式 --brand-url 优先，否则按托管 host 派生；都没有就保持源文件默认值。
-// 先替换托管地址再替换品牌站，两者字面不同、互不吃掉（品牌站是 www.aiworkdeck.com，
-// 托管地址是 localhost:3000），顺序其实无关，这里按可读性排。
+// 官网地址：显式 --brand-url 优先，否则按托管 host 派生
 const addinHost = new URL(baseUrl).host
-const brandUrl = (args.brandUrl || BRAND_SITE_BY_ADDIN_HOST[addinHost] || '').trim().replace(/\/+$/, '')
-if (brandUrl) {
-  if (!/^https:\/\/[^\s/]+/.test(brandUrl)) fail(`品牌站地址必须是 https origin：${brandUrl}`)
-  if (brandUrl !== DEV_BRAND_URL) {
-    const brandParts = manifestOut.split(DEV_BRAND_URL)
-    if (brandParts.length < 2) {
-      fail(`manifest.xml 中未找到品牌站地址 ${DEV_BRAND_URL}，模板可能已被改动`)
-    }
-    manifestOut = brandParts.join(brandUrl)
-  }
-} else {
-  console.warn(`[build-manifest] 警告：${addinHost} 未登记品牌站，SupportUrl/LearnMoreUrl 保持 ${DEV_BRAND_URL}（需要的话用 --brand-url 指定）`)
+const webUrl = (args.brandUrl || WEB_BY_ADDIN_HOST[addinHost] || '').trim().replace(/\/+$/, '')
+if (webUrl && !/^https:\/\/[^\s/]+/.test(webUrl)) fail(`官网地址必须是 https origin：${webUrl}`)
+if (!webUrl) {
+  console.warn(`[build-manifest] 警告：${addinHost} 不是品牌的插件主站，SupportUrl/LearnMoreUrl 用 ${DEFAULT_WEB}（需要的话用 --brand-url 指定）`)
 }
 
+// 品牌：每个 Override 用它自己语言的产品名，其余位置用清单的 DefaultLocale（zh-CN）
+const names = (locale) => tokenValues(loaded, locale)
+manifestOut = manifestOut
+  .replaceAll('{{addinId}}', loaded.brand.ids.office.addinId)
+  .replaceAll('{{webOrigin}}', webUrl || DEFAULT_WEB)
+  .replace(/<(?:bt:)?Override Locale="([^"]+)"[^>]*>/g, (tag, locale) => resolveTokens(tag, names(locale)))
+manifestOut = resolveTokens(manifestOut, names('zh-CN'))
+const left = manifestOut.match(/\{\{\w+\}\}/)
+if (left) fail(`manifest.xml 里的 ${left[0]} 没有对应的品牌值`)
+
 fs.writeFileSync(path.join(outDir, 'manifest.xml'), manifestOut)
-console.log(`[build-manifest] manifest.xml -> ${path.relative(rootDir, outDir)}/manifest.xml（URL: ${baseUrl}，品牌站: ${brandUrl || DEV_BRAND_URL}）`)
+console.log(`[build-manifest] manifest.xml -> ${path.relative(rootDir, outDir)}/manifest.xml（品牌: ${loaded.id}，URL: ${baseUrl}，官网: ${webUrl || DEFAULT_WEB}）`)
 
 // 2. dist：拷入输出目录，得到完整可托管产物
 const distDir = path.join(rootDir, 'dist')

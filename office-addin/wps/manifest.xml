@@ -11,6 +11,6 @@
 -->
 <JsPlugin>
   <ApiVersion>1.0.0</ApiVersion>
-  <Name>aiworkdeck</Name>
-  <Description>AI WorkDeck 法律 AI 工作台</Description>
+  <Name>{{addonName}}</Name>
+  <Description>[[brand]] 法律 AI 工作台</Description>
 </JsPlugin>

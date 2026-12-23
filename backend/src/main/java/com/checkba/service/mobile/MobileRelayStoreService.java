@@ -188,7 +188,7 @@ public class MobileRelayStoreService {
         if (cloudUsers != null) cloudUsers.lockStorageOwner(userId);
 
         // 空清单防顶掉守卫（dev-board#75 后续实测的系统性风险）：同一台机器上多个后端实例
-        // （e2e/dev/优化者）会共享同一份 ~/.aiworkdeck/mobile-relay.json 的 relay 身份，测试
+        // （e2e/dev/优化者）会共享同一份 ${awd.data-dir}/mobile-relay.json 的 relay 身份，测试
         // 实例本地库是空的，一次空清单 PUT 就把真桌面端推过的目录整批顶成 0 行。语义权衡
         // 已裁决：用户真删光全部项目时目录短暂陈旧可接受，被测试实例清空目录不可接受——
         // 空清单 + 现存目录行非空时跳过整批替换，保留现有行（心跳在控制器里已照常 touch）。
@@ -482,8 +482,8 @@ public class MobileRelayStoreService {
         long usedBytes = inboxRepository.sumPendingBytes(userId) + transferRequestRepository.sumPendingBytes(userId);
         if (usedBytes + Math.max(0, declaredSize) > QUOTA_BYTES) {
             throw new IllegalArgumentException(LangText.of(
-                    "云端临时中转空间已满（200MB）：请在桌面端打开 AI WorkDeck 收取已上传的文件后重试",
-                    "Cloud relay storage is full (200MB). Open AI WorkDeck on your desktop to collect pending items, then retry."));
+                    "云端临时中转空间已满（200MB）：请在桌面端打开 [[brand]] 收取已上传的文件后重试",
+                    "Cloud relay storage is full (200MB). Open [[brand]] on your desktop to collect pending items, then retry."));
         }
 
         MobileRelayBlobStore.StoredBlob stored;

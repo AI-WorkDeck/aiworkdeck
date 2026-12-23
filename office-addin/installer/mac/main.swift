@@ -1,9 +1,9 @@
-// AI WorkDeck Office 插件安装器（用户态 .app，随 DMG 分发）。
+// Office 插件安装器（用户态 .app，随 DMG 分发）。
 // 把 Contents/Resources/manifest.xml 拷进 Word/Excel/PowerPoint 三容器的 wef sideload 目录。
 // 为什么是用户态 app 而不是 pkg（dev-board#68）：pkg 的 root 脚本被 macOS 26+
 // 应用容器保护直接 EPERM（无授权弹窗），只有用户会话内的 app 能经
 // 「访问其他 App 的数据」授权弹窗拿到写入权。
-// 卸载 = 删掉三个 wef 目录里的 aiworkdeck-manifest.xml。
+// 卸载 = 删掉三个 wef 目录里的清单文件（文件名见 Info.plist 的 AWDManifestName）。
 //
 // UI：单窗口 AppKit（不用 SwiftUI，目标 macOS 11）。安装由按钮触发而非启动即写——
 // 用户先看到要发生什么，TCC 授权弹窗也有了上下文；失败态在窗口内给指引而不是弹一串 Alert。
@@ -16,9 +16,14 @@ func rgb(_ hex: UInt32, _ alpha: CGFloat = 1) -> NSColor {
             green: CGFloat((hex >> 8) & 0xFF) / 255,
             blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
 }
-let colForest = rgb(0x2E5A50)
-let colForestDark = rgb(0x254A41)
-let colMintDeep = rgb(0x2E5A50)
+/// Another brand puts its own accent colours into Info.plist (build-installers.mjs)
+func brandColor(_ key: String, _ fallback: UInt32) -> NSColor {
+    let hex = Bundle.main.object(forInfoDictionaryKey: key) as? String ?? ""
+    return rgb(UInt32(hex.dropFirst(), radix: 16) ?? fallback)
+}
+let colForest = brandColor("AWDAccent", 0x2E5A50)
+let colForestDark = brandColor("AWDAccentDark", 0x254A41)
+let colMintDeep = colForest
 let colInk = rgb(0x2B2A26)
 let colGray = rgb(0xA8A296)
 let colCard = rgb(0xF1EFE7)
@@ -51,12 +56,15 @@ final class Installer: NSObject, NSApplicationDelegate {
     var secondaryButton: NSButton!
 
     let fm = FileManager.default
+    // 由 build-installers.mjs 按品牌写进 Info.plist
+    let product = Bundle.main.object(forInfoDictionaryKey: "AWDProductName") as! String
+    let manifestName = Bundle.main.object(forInfoDictionaryKey: "AWDManifestName") as! String
     var manifest: URL? { Bundle.main.url(forResource: "manifest", withExtension: "xml") }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     func buildUI() {
-        window.title = "安装 AI WorkDeck Office 插件"
+        window.title = "安装 \(product) Office 插件"
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.isMovableByWindowBackground = true
@@ -71,12 +79,12 @@ final class Installer: NSObject, NSApplicationDelegate {
         icon.imageScaling = .scaleProportionallyUpOrDown
         root.addSubview(icon)
 
-        let title = label("AI WorkDeck Office 插件", size: 21, weight: .semibold, color: colInk)
+        let title = label("\(product) Office 插件", size: 21, weight: .semibold, color: colInk)
         title.alignment = .center
         title.frame = NSRect(x: 0, y: 148, width: 440, height: 28)
         root.addSubview(title)
 
-        let subtitle = label("将 AI WorkDeck 任务窗格安装到 Microsoft Office", size: 13, weight: .regular, color: colGray)
+        let subtitle = label("将 \(product) 任务窗格安装到 Microsoft Office", size: 13, weight: .regular, color: colGray)
         subtitle.alignment = .center
         subtitle.frame = NSRect(x: 0, y: 182, width: 440, height: 18)
         root.addSubview(subtitle)
@@ -190,7 +198,7 @@ final class Installer: NSObject, NSApplicationDelegate {
             let wef = home.appendingPathComponent("Library/Containers/\(host.bundle)/Data/Documents/wef")
             do {
                 try fm.createDirectory(at: wef, withIntermediateDirectories: true)
-                let dst = wef.appendingPathComponent("aiworkdeck-manifest.xml")
+                let dst = wef.appendingPathComponent(manifestName)
                 // 用读内容重写而不是 copyItem：避免把 DMG 的 quarantine 扩展属性带进容器
                 let data = try Data(contentsOf: manifest)
                 try data.write(to: dst, options: .atomic)
@@ -210,9 +218,9 @@ final class Installer: NSObject, NSApplicationDelegate {
             // （微软旁加载文档原话：「the add-in's buttons may not appear on the ribbon」，
             // 解法是去「加载项」浮层里选一次）。这里如实写出来，别让用户以为装失败了。
             infoLabel.stringValue = "安装完成。完全退出并重新打开 Word / Excel / PowerPoint 后，"
-                + "「开始」选项卡上会出现「AI WorkDeck」按钮。\n"
+                + "「开始」选项卡上会出现「\(product)」按钮。\n"
                 + "若某个应用（PowerPoint 较常见）没出现，点「开始 → 加载项」，"
-                + "在浮层的「开发人员加载项」里选一次 AI WorkDeck 即可。"
+                + "在浮层的「开发人员加载项」里选一次 \(product) 即可。"
             infoLabel.textColor = colForest
             infoLabel.alignment = .center
             secondaryButton.isHidden = true

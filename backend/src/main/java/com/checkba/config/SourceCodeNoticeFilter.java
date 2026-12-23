@@ -3,6 +3,7 @@
 
 package com.checkba.config;
 
+import com.checkba.brand.BrandConfig;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -33,7 +34,6 @@ public class SourceCodeNoticeFilter extends OncePerRequestFilter implements Orde
 
     /** AGPL §13 要求可取得的「对应源码」位置。 */
     static final String HEADER = "X-Source-Code";
-    static final String SOURCE_URL = "https://github.com/AI-WorkDeck/aiworkdeck";
 
     /**
      * 排在最后（最靠近 DispatcherServlet）：告示是纯附加信息，不该抢在准入闸
@@ -52,9 +52,13 @@ public class SourceCodeNoticeFilter extends OncePerRequestFilter implements Orde
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                     FilterChain chain) throws ServletException, IOException {
-        if (!response.containsHeader(HEADER)) {
-            response.setHeader(HEADER, SOURCE_URL);
-        }
+        if (!response.containsHeader(HEADER)) addTo(response);
         chain.doFilter(request, response);
+    }
+
+    /** 地址来自品牌的 source.url；品牌没有这一项就不发这个头。 */
+    static void addTo(HttpServletResponse response) {
+        String sourceUrl = BrandConfig.get().sourceUrl();
+        if (sourceUrl != null) response.setHeader(HEADER, sourceUrl);
     }
 }

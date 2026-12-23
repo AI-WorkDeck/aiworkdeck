@@ -31,7 +31,7 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * AI WorkDeck 作为 MCP 服务器（第一期：本机、只读，docs/plans/stella-alignment/mcp-server.md）。
+ * 本产品 作为 MCP 服务器（第一期：本机、只读，docs/plans/stella-alignment/mcp-server.md）。
  *
  * <ul>
  *   <li>{@code POST /mcp}：MCP Streamable HTTP 端点，只回 application/json，不开 SSE 流。
@@ -103,7 +103,7 @@ public class LocalMcpServerController {
         body.put("enabled", true);
         body.put("endpoint", endpoint);
         body.put("token", token);
-        body.put("claudeCodeCommand", "claude mcp add --transport http aiworkdeck " + endpoint
+        body.put("claudeCodeCommand", "claude mcp add --transport http " + com.checkba.brand.BrandConfig.get().id() + " " + endpoint
                 + " --header \"Authorization: Bearer " + token + "\"");
         return ResponseEntity.ok(body);
     }
@@ -142,7 +142,7 @@ public class LocalMcpServerController {
         String token = auth != null && auth.regionMatches(true, 0, "Bearer ", 0, 7) ? auth.substring(7).trim() : null;
         if (!settings.verify(token)) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                    .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer realm=\"aiworkdeck-mcp\"").build();
+                    .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer realm=\"" + com.checkba.brand.BrandConfig.get().id() + "-mcp\"").build();
         }
         if (request.getContentLengthLong() > MAX_BODY_BYTES) {
             return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).build();
@@ -200,9 +200,9 @@ public class LocalMcpServerController {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("protocolVersion", version);
         result.put("capabilities", Map.of("tools", Map.of("listChanged", false)));
-        result.put("serverInfo", Map.of("name", "aiworkdeck", "title", ProductIdentity.PRODUCT_NAME,
+        result.put("serverInfo", Map.of("name", com.checkba.brand.BrandConfig.get().id(), "title", ProductIdentity.productName(),
                 "version", ProductIdentity.version()));
-        result.put("instructions", "Local AI WorkDeck projects. Start with list_projects, then list_project_files or search_project, then read_file. "
+        result.put("instructions", LangText.en("Local [[brand]] projects. Start with list_projects, then list_project_files or search_project, then read_file. ")
                 + "Files are never edited directly: propose_revision queues edits (use read_file's version as baseVersion) "
                 + "that the user reviews and accepts as tracked changes.");
         return result;

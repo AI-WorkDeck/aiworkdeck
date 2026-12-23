@@ -120,7 +120,7 @@ public class SkillDefinition {
      */
     private boolean builtinWorkflow = false;
 
-    /** 展示用作者名（skill.yml: author），如 "AI WorkDeck" */
+    /** 展示用作者名（skill.yml: author），如 "本产品" */
     private String author;
 
     /** 作者主页/仓库链接（skill.yml: author_url） */

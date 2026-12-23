@@ -15,7 +15,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
- * 同时读多个云端收件箱（dev-board#1914：国内站 addin.aiworkdeck.com 与国际站 addin.workdeck.ai，各带自己的 token）。
+ * 同时读多个云端收件箱（dev-board#1914：国内站与国际站的插件云后端，各带自己的 token）。
  *
  * <p>每条反馈记住自己来自哪个收件箱，回执、附件与控制台链接都回到那一个；非主收件箱的反馈打上
  * {@link UserFeedback#getInbox() inbox} 标记，通知与分支名经 {@link FeedbackRef} 区分两边相同的 id。

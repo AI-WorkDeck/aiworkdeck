@@ -63,7 +63,7 @@ public class TelemetryUploadService {
                                   TelemetryRollupService rollupService,
                                   TelemetrySettings settings,
                                   InstallIdentityService identity,
-                                  @Value("${telemetry.ingest-url:https://www.aiworkdeck.com/api/telemetry}") String ingestBaseUrl) {
+                                  @Value("${telemetry.ingest-url:}") String ingestBaseUrl) {
         this(rollupRepository, eventRepository, rollupService, settings, identity, ingestBaseUrl, (HttpTransport) null);
     }
 
@@ -73,7 +73,7 @@ public class TelemetryUploadService {
                                   TelemetryRollupService rollupService,
                                   TelemetrySettings settings,
                                   InstallIdentityService identity,
-                                  @Value("${telemetry.ingest-url:https://www.aiworkdeck.com/api/telemetry}") String ingestBaseUrl,
+                                  @Value("${telemetry.ingest-url:}") String ingestBaseUrl,
                                   com.checkba.service.site.SiteProfileService sites) {
         this(rollupRepository, eventRepository, rollupService, settings, identity, ingestBaseUrl, null, sites);
     }
@@ -143,6 +143,7 @@ public class TelemetryUploadService {
         try {
             backfillMissingRollups();
             if (!settings.rollupEnabled() || !uploadSiteUnchanged()) return;
+            if (ingestBaseUrl == null || ingestBaseUrl.isBlank()) return; // 品牌没有统计地址 = 不上报
             // 0.91.0：全新安装还没选站时不上报（默认站是国内站，海外用户的第一次统计不能先发到大陆）
             if (siteProfileService != null && !siteProfileService.mayContact(ingestBaseUrl)) return;
             uploadPendingRollups();

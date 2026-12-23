@@ -1089,7 +1089,15 @@ public class ToolRegistry {
         return offerable(spec, false);
     }
 
-    private static ToolSpecification offerable(ToolSpecification spec, boolean assistantChat) {
+    /** 工具说明写在注解里，只能是常量：品牌令牌在这里换成实际名称。 */
+    private static ToolSpecification named(ToolSpecification spec) {
+        String description = LangText.zh(spec.description());
+        return java.util.Objects.equals(description, spec.description()) ? spec : ToolSpecification.builder()
+                .name(spec.name()).description(description).parameters(spec.parameters()).build();
+    }
+
+    private static ToolSpecification offerable(ToolSpecification original, boolean assistantChat) {
+        ToolSpecification spec = named(original);
         dev.langchain4j.model.chat.request.json.JsonObjectSchema params = spec.parameters();
         if (params == null || params.properties() == null || params.properties().isEmpty()) {
             return spec;
@@ -1684,7 +1692,7 @@ public class ToolRegistry {
             payload.put("reason", needsCredits ? "no_credits" : "gateway");
             payload.put("message", needsCredits
                     ? LangText.of("AI 额度已用完，这次没有扣费，请充值后重试", "Your AI credit has run out; this request wasn't charged. Top up and retry")
-                    : LangText.of("请登录 AI WorkDeck 账户后重试", "Sign in to your AI WorkDeck account and retry"));
+                    : LangText.of("请登录 [[brand]] 账户后重试", "Sign in to your [[brand]] account and retry"));
         } else if (error instanceof com.checkba.service.account.AccountException accountError) {
             if (accountError.getKind() != com.checkba.service.account.AccountException.Kind.NOT_CONNECTED
                     && accountError.getKind() != com.checkba.service.account.AccountException.Kind.UNAUTHORIZED

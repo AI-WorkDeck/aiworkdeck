@@ -71,10 +71,12 @@ public class PluginConnectionService {
     public record Connection(String id, String label, String baseUrl, String authType, String authorizationUrl,
             String tokenUrl, String clientId, List<String> scopes, Map<String, Operation> operations,
             String statusOperation, String checkoutUrl) {}
-    private static final Set<String> AWD_ACCOUNT_ALLOWED_HOSTS = Set.of(
-            "ai-firm.aiworkdeck.com", "aifirm.aiworkdeck.com",
-            // BSH's deployment of the lawyer desk (aifirm-partner-bsh, dev-board #1933)
-            "app.bshventures.com");
+    /** Hosts that may receive a signed account identity: the brand's firm portals and one partner deployment. */
+    private static boolean isAwdAccountHost(String host) {
+        // BSH's deployment of the lawyer desk (aifirm-partner-bsh, dev-board #1933)
+        return "app.bshventures.com".equals(host) || com.checkba.brand.BrandConfig.get().list("sites.cn.hosts.firmPortals")
+                .stream().anyMatch(portal -> portal.split("/")[0].equals(host));
+    }
     private static final Set<String> AWD_ACCOUNT_CONFLICT_CODES = Set.of(
             "slots_full", "already_bid", "already_selected", "profile_incomplete", "bid_closed");
     private record Pending(String pluginId, Long userId, Connection connection, String scope,
@@ -361,7 +363,7 @@ public class PluginConnectionService {
     }
 
     protected boolean isAwdAccountHostAllowed(String host) {
-        return host != null && AWD_ACCOUNT_ALLOWED_HOSTS.contains(host.toLowerCase(Locale.ROOT));
+        return host != null && isAwdAccountHost(host.toLowerCase(Locale.ROOT));
     }
 
     protected boolean isAwdAccountPluginTrusted(String pluginId) {

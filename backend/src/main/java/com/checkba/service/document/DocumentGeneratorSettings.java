@@ -9,7 +9,7 @@ import org.springframework.stereotype.Service;
  * 文档 Generator 元数据开关（可溯源性设计规范附录 B4）。
  *
  * <p>语义：开启时，我们生成或另存的 OOXML 文件在 {@code docProps/app.xml} 里带上
- * {@code <Application>AI WorkDeck &lt;version&gt;</Application>}。只写产品名与版本，
+ * {@code <Application>&lt;产品名&gt; &lt;version&gt;</Application>}。只写产品名与版本，
  * 不含任何用户身份信息。关掉之后一个字段都不写（有些律所交付前要清除文档元数据）。
  *
  * <p>写法照 {@code TelemetrySettings}：一个 SystemSettingService 键，缺省 true。

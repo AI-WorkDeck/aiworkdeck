@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// 配色令牌生成器：把 design/tokens/awd-palette.json 的 roles.light / roles.dark
-// 渲染进本仓三个令牌文件里由标记包住的区段。
+// 令牌生成器：把默认品牌的配色（brand/aiworkdeck/palette.json 的 roles.light / roles.dark）和
+// 字体、圆角、附加阴影（brand/aiworkdeck/theme.json）渲染进本仓四个令牌文件里由标记包住的区段。
 //
 //   frontend/src/App.vue            --awd-* 浅/深两套（插件 SDK 下发的那一套）
 //   frontend/src/uni.scss           $awd-* SCSS 变量
@@ -16,8 +16,8 @@
 //      本文件只把名字映射到语义角色，**永远不改名**；
 //   3. 幂等——连跑两次结果必须一致（check-palette.mjs 会拿这一点当判据对拍）。
 //
-// 改配色的办法是改 design/tokens/awd-palette.json，然后重跑本脚本；
-// 三个仓各存一份逐字节相同的色源，由各自的 check-palette.mjs 用 sha256 锁住。
+// 改配色的办法是改 brand/aiworkdeck/palette.json，然后重跑本脚本。
+// 入库的区段永远是默认品牌的值；别的品牌由 brand/tools/vite-plugin-brand.mjs 在构建时用 renderText() 换掉，不改文件。
 //
 // 用法： node scripts/generate-tokens.mjs           写回文件
 //        node scripts/generate-tokens.mjs --check   只对拍，不写（等价于 check 的 (b) 步）
@@ -25,16 +25,18 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { DEFAULT_BRAND_DIR, loadBrand } from '../brand/tools/lib/brand.mjs'
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-export const PALETTE_PATH = resolve(ROOT, 'design/tokens/awd-palette.json')
 
-const GENERATED_NOTE = '此段由 scripts/generate-tokens.mjs 生成，勿手改。色源：design/tokens/awd-palette.json'
+const GENERATED_NOTE = '此段由 scripts/generate-tokens.mjs 生成，勿手改。色源：brand/aiworkdeck/palette.json'
+const SHAPE_NOTE = '此段由 scripts/generate-tokens.mjs 生成，勿手改。来源：brand/aiworkdeck/theme.json'
 
 // ---------------------------------------------------------------- 取值
 
+/** 品牌只有浅色（features.darkMode 为 false）时，深色位置也用浅色的值 */
 function role(palette, theme, key) {
-  const v = palette.roles[theme] && palette.roles[theme][key]
+  const v = (palette.roles[theme] || palette.roles.light)[key]
   if (!v) throw new Error(`palette.roles.${theme}.${key} 不存在`)
   return v
 }
@@ -197,6 +199,23 @@ function renderOffice(palette) {
   return out
 }
 
+const renderFonts = (theme, prefix, names) => [...commentBlock(SHAPE_NOTE, 'css'),
+  ...names.map((n) => `${prefix}font-${n}: ${theme.fonts[n]};`)]
+
+/** island / card / btn 三档附加阴影；品牌没给的沿用默认品牌的值，深色没写就用浅色的 */
+function renderShadows(theme, mode) {
+  const own = theme.shadows || {}
+  const base = loadBrand({ dir: DEFAULT_BRAND_DIR }).theme.shadows
+  return [...commentBlock(SHAPE_NOTE, 'css'), ...['island', 'card', 'btn'].map((n) => {
+    const v = own[n] || base[n]
+    return `--awd-shadow-${n}: ${v[mode] || v.light};`
+  })]
+}
+
+const renderRadius = (theme) => [...commentBlock(SHAPE_NOTE, 'css'),
+  ...['sm', 'md', 'dialog', 'lg'].map((n) => `--awd-radius-${n}: ${theme.radius[n]}px;`),
+  `--awd-island-radius: ${theme.radius.lg}px;`]
+
 // ---------------------------------------------------------------- 区段替换
 
 const MARK_BEGIN = (name) => `AWD-TOKENS:BEGIN ${name}`
@@ -224,28 +243,44 @@ function replaceSection(text, file, name, body) {
 
 // ---------------------------------------------------------------- 目标表
 
+/** 区段名 → 由 { palette, theme } 生成的行 */
+const SECTIONS = {
+  'app-light': (b) => renderApp(b.palette, 'light'),
+  'app-dark': (b) => renderApp(b.palette, 'dark'),
+  'uni-scss': (b) => renderScss(b.palette),
+  'office-taskpane': (b) => renderOffice(b.palette),
+  'editor-light': (b) => renderApp(b.palette, 'light'),
+  'editor-dark': (b) => renderApp(b.palette, 'dark'),
+  'app-shape fonts': (b) => renderFonts(b.theme, '--awd-', ['serif', 'sans', 'mono']),
+  'app-shape scss-fonts': (b) => renderFonts(b.theme, '$awd-', ['serif', 'sans', 'mono']),
+  'app-shape office-font': (b) => renderFonts(b.theme, '--awd-', ['mono']),
+  'app-shape shadows-light': (b) => renderShadows(b.theme, 'light'),
+  'app-shape shadows-dark': (b) => renderShadows(b.theme, 'dark'),
+  'app-shape radius': (b) => renderRadius(b.theme),
+}
+
+/** 每个文件必须有的区段；少一个就报错。 */
+const TARGETS = {
+  'frontend/src/App.vue': ['app-light', 'app-dark', 'app-shape fonts', 'app-shape shadows-light', 'app-shape shadows-dark', 'app-shape radius'],
+  'frontend/src/uni.scss': ['uni-scss', 'app-shape scss-fonts'],
+  'office-addin/taskpane/styles.css': ['office-taskpane', 'app-shape office-font'],
+  'frontend/src/zetaoffice/editor.html': ['editor-light', 'editor-dark'],
+}
+
+/** 把一段文本里出现的区段换成某个品牌的值；没有标记的文本原样返回。brand 是 loadBrand() 的结果。 */
+export function renderText(text, brand, file = 'text') {
+  for (const name of Object.keys(SECTIONS)) {
+    if (text.includes(MARK_BEGIN(name) + ' ')) text = replaceSection(text, file, name, SECTIONS[name](brand))
+  }
+  return text
+}
+
 export function renderAll() {
-  const palette = JSON.parse(readFileSync(PALETTE_PATH, 'utf8'))
-  const targets = [
-    ['frontend/src/App.vue', [
-      ['app-light', renderApp(palette, 'light')],
-      ['app-dark', renderApp(palette, 'dark')],
-    ]],
-    ['frontend/src/uni.scss', [
-      ['uni-scss', renderScss(palette)],
-    ]],
-    ['office-addin/taskpane/styles.css', [
-      ['office-taskpane', renderOffice(palette)],
-    ]],
-    ['frontend/src/zetaoffice/editor.html', [
-      ['editor-light', renderApp(palette, 'light')],
-      ['editor-dark', renderApp(palette, 'dark')],
-    ]],
-  ]
+  const brand = loadBrand({ dir: DEFAULT_BRAND_DIR })
   const out = new Map()
-  for (const [rel, sections] of targets) {
+  for (const [rel, names] of Object.entries(TARGETS)) {
     let text = readFileSync(resolve(ROOT, rel), 'utf8')
-    for (const [name, body] of sections) text = replaceSection(text, rel, name, body)
+    for (const name of names) text = replaceSection(text, rel, name, SECTIONS[name](brand))
     out.set(rel, text)
   }
   return out

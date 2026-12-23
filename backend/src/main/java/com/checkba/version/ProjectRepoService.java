@@ -2228,7 +2228,7 @@ public class ProjectRepoService {
                     var commit = new org.eclipse.jgit.lib.CommitBuilder();
                     commit.setTreeId(filtered.writeTree(inserter));
                     commit.setParentId(previous);
-                    var author = new org.eclipse.jgit.lib.PersonIdent("AI WorkDeck", "system@aiworkdeck.local");
+                    var author = new org.eclipse.jgit.lib.PersonIdent(com.checkba.brand.BrandConfig.get().name(), "system@aiworkdeck.local");
                     commit.setAuthor(author);
                     commit.setCommitter(author);
                     commit.setMessage("整理项目记录\n\nX-AWD-Kind: auto\n"

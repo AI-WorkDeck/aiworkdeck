@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url'
 export const BUSINESS_PLUGINS = ['search', 'voice', 'desensitize', 'litigation-visual', 'calendar', 'favorites', 'clipboard', 'insight']
 export const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 // Inputs every bundle depends on besides its module graph.
-export const BUILD_FILES = ['frontend/vite.business-plugins.config.js', 'frontend/scripts/build-business-plugins.mjs', 'frontend/src/static/iconmark_v2.png']
+export const BUILD_FILES = ['frontend/vite.business-plugins.config.js', 'frontend/scripts/build-business-plugins.mjs', 'brand/aiworkdeck/logo/mark.png']
 // Kept outside official-plugins/<id> so plugin packaging does not ship it.
 export const stampPath = id => resolve(REPO, 'frontend/business-plugin-stamps', id + '.json')
 export const tmpInputsPath = id => resolve(tmpdir(), `awd-business-plugin-inputs-${id}-${process.env.AWD_BUILD_STAMP_RUN || 'manual'}.json`)

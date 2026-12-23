@@ -613,7 +613,7 @@ public class EditorBridgeService {
             fields.put("fileType", file.getFileType());
             fields.put("wpsFileId", file.getWpsFileId() != null ? file.getWpsFileId() : "");
             fields.put("trackRevisions", true);
-            fields.put("userName", "AI WorkDeck");
+            fields.put("userName", com.checkba.brand.BrandConfig.get().text("ids.documentAiAuthor"));
             // 项目有模板画像时随打开指令带下去（只在非 house-default 时），前端在该文件的编辑器
             // 就绪后追发 set_style_profile——worker 是按文档实例起的，画像必须打在打开后的那个
             // worker 上，不能在这里直接发 editor_command（会落到上一份文档或"编辑器未就绪"）。
