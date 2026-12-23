@@ -5,6 +5,7 @@
 # 在一台 Ubuntu 24.04（x86_64）服务器上安装、升级、备份整套系统。手册：docs/self-hosting.zh-CN.md
 # 每条命令都可以重复运行。以 root 运行。
 set -euo pipefail
+unset XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME   # 不把当前用户的目录带给服务账号
 
 HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 ETC=/etc/aiworkdeck; OPT=/opt/aiworkdeck; SRC=$OPT/src; VAR=/var/lib/aiworkdeck; CASE_DATA=/data/aiworkdeck-case; LOGS=/var/log/aiworkdeck
@@ -120,7 +121,7 @@ ensure_test_cert() {
 # ------------------------------------------------------------------ build
 website_ref() { # 官网提交：auto = RELEASE 标签时刻之前的最后一次提交
   if [ "$WEBSITE_REF" != auto ]; then echo "$WEBSITE_REF"; return; fi
-  local at; at=$(sudo -u awdbuild git -C $SRC/aiworkdeck log -1 --format=%cI "$RELEASE")
+  local at; at=$(sudo -u awdbuild -H git -C $SRC/aiworkdeck log -1 --format=%cI "$RELEASE")
   web git log -1 --before="$at" --format=%H origin/HEAD
 }
 write_website_env() {
@@ -172,14 +173,22 @@ cmd_build() {
   fetch_repo $SITE "$REPO_WEB" awdweb
   local w=$SRC/build-${RELEASE//\//-} b="sudo -u awdbuild -H env PATH=$PATH JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1"
   [ -n "$BRAND_DIR" ] && b="$b AWD_BRAND_DIR=$BRAND_DIR"
-  local commit; commit=$(sudo -u awdbuild git -C $SRC/aiworkdeck rev-parse --verify -q "$RELEASE^{commit}" || sudo -u awdbuild git -C $SRC/aiworkdeck rev-parse --verify -q "origin/$RELEASE^{commit}") || die "找不到版本 $RELEASE"
-  if [ -d "$w" ]; then sudo -u awdbuild git -C "$w" checkout -q -f --detach "$commit"; else sudo -u awdbuild git -C $SRC/aiworkdeck worktree add -q --detach "$w" "$commit"; fi
+  local commit; commit=$(sudo -u awdbuild -H git -C $SRC/aiworkdeck rev-parse --verify -q "$RELEASE^{commit}" || sudo -u awdbuild -H git -C $SRC/aiworkdeck rev-parse --verify -q "origin/$RELEASE^{commit}") || die "找不到版本 $RELEASE"
+  if [ -d "$w" ]; then sudo -u awdbuild -H git -C "$w" checkout -q -f --detach "$commit"; else sudo -u awdbuild -H git -C $SRC/aiworkdeck worktree add -q --detach "$w" "$commit"; fi
 
   local done_mark="$w/.awd-built" want; want="$commit $CLOUD_HOST $WWW_HOST $ENABLE_APP $BRAND_DIR"
   [ -n "$BRAND_DIR" ] && want="$want $(cd "$BRAND_DIR" && find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)"
   if [ "$(cat "$done_mark" 2>/dev/null)" = "$want" ]; then say "后端、加载项、客户门户已经构建过，跳过"; else
     say "构建后端 $RELEASE（约 5–10 分钟）"
-    (cd "$w" && $b mvn -B -q -DskipTests -f backend/plugin-api/pom.xml install && $b mvn -B -q -DskipTests -Djavacpp.platform=linux-x86_64 -f backend/pom.xml clean package) > $LOGS/backend.log 2>&1 || { grep -m8 -E 'ERROR|BUILD' $LOGS/backend.log; die "后端构建失败，完整日志 $LOGS/backend.log"; }
+    # 依赖有上千个文件，网络断一下就失败；已下载的会保留，所以重试很快
+    local n
+    for n in 1 2 3; do
+      (cd "$w" && $b mvn -B -U -q -DskipTests -f backend/plugin-api/pom.xml install && $b mvn -B -U -q -DskipTests -Djavacpp.platform=linux-x86_64 -f backend/pom.xml clean package) > $LOGS/backend.log 2>&1 && break
+      grep -m3 -E 'ERROR|BUILD' $LOGS/backend.log | cut -c1-400
+      [ $n = 3 ] && die "后端构建失败，完整日志 $LOGS/backend.log"
+      grep -qE 'Could not transfer|could not be resolved|Could not resolve' $LOGS/backend.log || die "后端构建失败，完整日志 $LOGS/backend.log"
+      echo "依赖下载中断，一分钟后重试第 $n 次"; sleep 60
+    done
     say "构建 Office / WPS 加载项"
     (cd "$w/office-addin" && $b npm ci --no-audit --no-fund && $b VITE_ADDIN_SERVER_URL=https://$CLOUD_HOST npm run -s build \
       && $b npm run -s build:deploy -- --url https://$CLOUD_HOST/office-addin --brand-url https://$WWW_HOST && $b npm run -s build:wps -- --url https://$CLOUD_HOST/wps-addin) > $LOGS/addin.log 2>&1 || { tail -20 $LOGS/addin.log; die "加载项构建失败"; }
