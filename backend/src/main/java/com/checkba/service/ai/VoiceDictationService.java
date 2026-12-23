@@ -106,6 +106,14 @@ public class VoiceDictationService {
         this.usageAccountant = usageAccountant;
     }
 
+    /** 与对话同一道同意闸：听写同样把内容送进平台 AI。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setCrossBorderConsent(CrossBorderConsentService crossBorderConsent) {
+        this.crossBorderConsent = crossBorderConsent;
+    }
+
+    private CrossBorderConsentService crossBorderConsent;
+
     public record Dictation(String text) {}
 
     /**
@@ -154,6 +162,7 @@ public class VoiceDictationService {
         }
 
         // Dictation always uses the paid platform channel, even when chat uses local Ollama.
+        if (crossBorderConsent != null && platformAiChannel.usesMachineKey(userId)) crossBorderConsent.requireForPlatformCall();
         platformCreditsGate.ensureCredits(userId);
         PlatformAiKeyService.Resolved resolved = platformAiChannel.resolveFor(userId);
         if (resolved == null) {

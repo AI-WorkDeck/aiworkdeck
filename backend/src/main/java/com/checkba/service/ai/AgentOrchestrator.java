@@ -1027,8 +1027,14 @@ public class AgentOrchestrator {
                                     dev.langchain4j.model.StreamingResponseHandler<
                                             dev.langchain4j.data.message.AiMessage> handler) {
         if (model instanceof OpenRouterStreamingChatModel cancellable) {
-            // 句柄总是掐当前那次请求：首字节前换家重发后第一次的 Call 已作废（dev-board#1061）
-            return cancellable.generateWithCanceller(messages, tools, handler);
+            try {
+                // 句柄总是掐当前那次请求：首字节前换家重发后第一次的 Call 已作废（dev-board#1061）
+                return cancellable.generateWithCanceller(messages, tools, handler);
+            } catch (com.checkba.service.account.AccountException e) {
+                // 发送前被拦（轮次中途撤回了同意）：走与流内账户错误同一条收尾，已写出的内容照常保留
+                handler.onError(e);
+                return null;
+            }
         }
         model.generate(messages, tools, handler);
         return null;

@@ -1,0 +1,76 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// dev-board#2650：设置页的数据处理同意——勾选与撤回当场生效、文字按站点取、提示指对页面。
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, readdirSync } from 'node:fs'
+
+const read = p => readFileSync(new URL('../../src/' + p, import.meta.url), 'utf8')
+const admin = read('components/admin/AdminPane.vue')
+const method = (head, end = '\n    },') => {
+  const from = admin.indexOf(`    ${head} {`)
+  assert.ok(from > 0, head)
+  return admin.slice(from + `    ${head} `.length, admin.indexOf(end, from) + 6)
+}
+
+function pane(at, api) {
+  const toasts = []
+  const vm = { crossBorderConsentAt: at, get crossBorderConsented() { return !!this.crossBorderConsentAt }, $t: (k, p) => (p ? `${k}:${p.page}` : k) }
+  const toggle = new Function('acceptCrossBorderConsent', 'withdrawCrossBorderConsent', 'uni',
+    `return async function () ${method('async toggleCrossBorderConsent()')}`)(api.accept, api.withdraw, { showToast: o => toasts.push(o.title) })
+  return { vm, toasts, toggle: () => toggle.call(vm) }
+}
+
+test('取消勾选当场撤回，再勾当场记下，都不需要「保存配置」', async () => {
+  const calls = []
+  const p = pane('2026-12-23T08:00:00Z', {
+    accept: async () => { calls.push('POST'); return { consentAt: '2026-12-23T09:00:00Z' } },
+    withdraw: async () => { calls.push('DELETE'); return { consentAt: '' } },
+  })
+  await p.toggle()
+  assert.equal(p.vm.crossBorderConsentAt, '')
+  await p.toggle()
+  assert.equal(p.vm.crossBorderConsentAt, '2026-12-23T09:00:00Z')
+  assert.deepEqual(calls, ['DELETE', 'POST'])
+  assert.doesNotMatch(admin, /form\.ai\.crossBorderConsent/, '不再搭「保存配置」的车')
+})
+
+test('没记上就保持原样并说明；处理中重复点击只算一次', async () => {
+  const p = pane('2026-12-23T08:00:00Z', { withdraw: async () => { throw new Error('offline') } })
+  await p.toggle()
+  assert.equal(p.vm.crossBorderConsentAt, '2026-12-23T08:00:00Z')
+  assert.deepEqual(p.toasts, ['onboarding.unlock.consentFailed'])
+  let release, n = 0
+  const q = pane('', { accept: () => { n++; return new Promise(r => { release = r }) } })
+  const first = q.toggle(); await q.toggle(); release({ consentAt: 'x' }); await first
+  assert.equal(n, 1)
+})
+
+test('国内站用已发布的国内文案；没有同意时写明平台 AI 已停用', () => {
+  const box = admin.slice(admin.indexOf("admin.consentTitle'"), admin.indexOf('admin.consentPrivacyLink'))
+  for (const key of ['crossBorderNoticeBodyDomestic', 'crossBorderLabelDomestic', 'admin.consentMissing']) assert.ok(box.includes(key), key)
+  assert.ok(admin.includes("isCnSite ? 'onboarding.unlock.crossBorderNoticeTitleDomestic'"))
+})
+
+test('切换官方通道缺同意时说出页面名并打开那一页；20 个语种都带页面名', async () => {
+  const seen = []
+  const vm = { crossBorderApplies: true, crossBorderConsented: false, $t: (k, p) => (p ? `${k}:${p.page}` : k), onNavTap: n => seen.push(n.key) }
+  await new Function('uni', `return async function () ${method('async switchToOfficialChannel()')}`)({ showToast: o => seen.push(o.title) }).call(vm)
+  assert.deepEqual(seen, ['admin.switchNeedsConsent:admin.navTelemetry', 'telemetry'])
+  const dirs = readdirSync(new URL('../../src/locales/', import.meta.url)).filter(d => /^[a-z]{2}-[A-Z]{2}$/.test(d))
+  assert.equal(dirs.length, 20)
+  for (const d of dirs) {
+    const words = (await import(`../../src/locales/${d}/admin.js`)).default
+    assert.match(words.switchNeedsConsent, /\{page\}/, d)
+    assert.ok(words.consentMissing, d)
+  }
+})
+
+test('发送前就被同意闸拦下时出同意卡，不是笼统的报错；别的功能由工作台弹同意框', () => {
+  const stream = read('composables/useAgentStream.js')
+  assert.match(stream, /if \(err\.reason === 'cross_border_consent_required'\) bubble\.consentRequired = true\s+else bubble\.errorNotice = toUserMessage/)
+  assert.match(read('services/api.js'), /cross_border_consent_required' && options\.accountPrompt !== false\) \{\s+uni\.\$emit\?\.\('awd:consent-required'\)/)
+  const overview = read('pages/project-overview/project-overview.vue')
+  assert.match(overview, /uni\.\$on\('awd:consent-required', this\._onConsentRequired\)/)
+  assert.match(overview, /uni\.\$off\('awd:consent-required', this\._onConsentRequired\)/)
+})

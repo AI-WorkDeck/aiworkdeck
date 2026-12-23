@@ -2489,7 +2489,7 @@
       <view v-awd-modal="() => (showConsentPrompt = false)" v-if="showConsentPrompt" class="awd-dialog-mask" @tap="showConsentPrompt = false">
         <view class="awd-dialog" @tap.stop>
           <view class="awd-dialog-body">
-            <CrossBorderConsentCard bare :site="consentPromptSite" @accepted="showConsentPrompt = false" />
+            <CrossBorderConsentCard bare :site="consentPromptSite" @accepted="showConsentPrompt = false; _consentAskedAfterBlock = false" />
           </view>
           <view class="awd-dialog-footer">
             <button class="awd-btn awd-btn-secondary" @tap="showConsentPrompt = false">{{ $t('onboarding.unlock.consentLater') }}</button>
@@ -4486,6 +4486,10 @@ export default {
       uni.$off('awd:identity-updated', this._onIdentityUpdated)
       this._onIdentityUpdated = null
     }
+    if (this._onConsentRequired) {
+      uni.$off('awd:consent-required', this._onConsentRequired)
+      this._onConsentRequired = null
+    }
     if (this._onOpenSettings) {
       uni.$off('awd:open-settings', this._onOpenSettings)
       this._onOpenSettings = null
@@ -4983,6 +4987,10 @@ export default {
     uni.$on('awd:identity-updated', this._onIdentityUpdated)
     // UnlockHint 应用内化（dev-board#187）：解锁引导不再外跳官网，改为打开设置
     // 「账户与用量」标签。只让活跃实例响应——openSettingsTab 会动本实例的标签列表。
+    this._onConsentRequired = () => {
+      if (this.isActiveOverviewInstance()) this.checkCrossBorderConsentOnce(true)
+    }
+    uni.$on('awd:consent-required', this._onConsentRequired)
     this._onOpenSettings = (opts) => {
       if (!this.isActiveOverviewInstance()) return
       this.openSettingsTab(opts || {})
@@ -5489,8 +5497,10 @@ export default {
     // 授权标识：桌面端查授权模式与账户连接状态
     // （已连接账户 → 不显示 chip；未连接且 mode=trial → 「试用版」chip；dev-board#221）
     // 每次启动最多问一次；查不到就不问（对话里还有同意卡兜底）
-    async checkCrossBorderConsentOnce() {
-      if (this._consentChecked) return
+    async checkCrossBorderConsentOnce(blocked) {
+      // 刚有功能被拦下时再问；用户点过「以后再说」就不追着弹，提示文字里写着去哪里勾
+      if (blocked === true ? this._consentAskedAfterBlock || this.showConsentPrompt : this._consentChecked) return
+      if (blocked === true) this._consentAskedAfterBlock = true
       this._consentChecked = true
       try {
         const res = await getCrossBorderConsent()

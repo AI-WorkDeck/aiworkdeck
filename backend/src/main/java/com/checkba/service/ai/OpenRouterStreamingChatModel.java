@@ -396,6 +396,14 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         return this;
     }
 
+    /** 每次发送前执行，抛异常即不发（平台通道的同意闸）；没有为 null。 */
+    private volatile Runnable beforeSend;
+
+    OpenRouterStreamingChatModel withBeforeSend(Runnable gate) {
+        this.beforeSend = gate;
+        return this;
+    }
+
     Integer defaultOutputCap() {
         return defaultOutputCap;
     }
@@ -493,6 +501,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
 
     private Inflight send(List<ChatMessage> messages, List<ToolSpecification> toolSpecifications,
                           Integer maxOutputTokens, StreamingResponseHandler<AiMessage> handler, String consultToolChoice) {
+        if (beforeSend != null) beforeSend.run();
         // 分界标记绝不能漏进报文，三条路各自处理（都在序列化之前做）：
         //   显式缓存（Anthropic/Qwen）→ 留着标记，markSystemForCaching 按它拆 content block；
         //   自动缓存且形态已验证 → 按标记拆成两条 system 消息（dev-board#750，见 splitVolatileSystem）；
