@@ -49,7 +49,7 @@
   // still drives it (older hosts rely on that alone). The backend throttles to 5 minutes.
   let autoTimer = null, autoEnabled = false, autoChecked = null;
   const AUTO_TICK_MS = 60000;
-  const t = (key) => window.AWD_TMEET_L10N[locale]?.['panel.' + key] ?? window.AWD_TMEET_L10N['en-US']?.['panel.' + key] ?? copy[language][key];
+  const t = (key) => (window.awd?.brandText || String)(window.AWD_TMEET_L10N[locale]?.['panel.' + key] ?? window.AWD_TMEET_L10N['en-US']?.['panel.' + key] ?? copy[language][key]);
   const value = (input) => typeof input === 'string' || typeof input === 'number' ? String(input) : '';
   const stale = () => Object.assign(new Error('stale'), { stale: true });
   function feedback(message, error = false) { $('feedback').textContent = message; $('feedback').dataset.error = String(error); }
@@ -341,7 +341,7 @@
     if (!context.language) locale = 'zh-CN';
     language = locale.startsWith('zh') ? 'zh' : 'en';
     document.body.dataset.surface = ['sidebar', 'workspace'].includes(context.surface) ? context.surface : 'combined';
-    document.documentElement.lang = locale; document.documentElement.dir = locale === 'ar-SA' ? 'rtl' : 'ltr'; document.title = t('title') + ' · AI WorkDeck';
+    document.documentElement.lang = locale; document.documentElement.dir = locale === 'ar-SA' ? 'rtl' : 'ltr'; document.title = t('title');
     document.querySelectorAll('[data-i18n]').forEach((element) => { element.textContent = t(element.dataset.i18n); });
     $('workspace').setAttribute('aria-label', t('title')); $('meeting-browser').setAttribute('aria-label', t('recordings'));
     $('search').placeholder = t('search'); $('search').setAttribute('aria-label', t('search'));

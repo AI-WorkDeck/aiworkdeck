@@ -194,7 +194,7 @@
   "panel.toast.migrated": "Bảng cũ của bạn đã được nhập thành \"Bảng rà soát (đã chuyển)\". Bản lưu cũ có thể chưa đầy đủ; các ô chưa xác nhận cần được chạy lại.",
   "panel.toast.rereadOk": "Đã đọc lại \"{f}\"",
   "panel.toast.rereadStill": "\"{f}\" vẫn không đọc được: {why}.",
-  "panel.err.upgrade": "Phiên bản AI WorkDeck này quá cũ. Hãy cập nhật để dùng Rà soát dạng bảng.",
+  "panel.err.upgrade": "Phiên bản [[brand]] này quá cũ. Hãy cập nhật để dùng Rà soát dạng bảng.",
   "panel.err.noProject": "Hãy mở một dự án trước.",
   "panel.err.permission": "Bạn không có quyền thực hiện thao tác này.",
   "panel.err.quota": "Đã đạt giới hạn lưu trữ hoặc sử dụng. Vui lòng thử lại sau.",

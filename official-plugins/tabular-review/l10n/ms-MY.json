@@ -194,7 +194,7 @@
   "panel.toast.migrated": "Jadual lama anda diimport sebagai \"Jadual semakan (dimigrasikan)\". Simpanan lama mungkin tidak lengkap; sel yang belum disahkan perlu dijalankan semula.",
   "panel.toast.rereadOk": "\"{f}\" telah dibaca semula",
   "panel.toast.rereadStill": "\"{f}\" masih tidak dapat dibaca: {why}.",
-  "panel.err.upgrade": "Versi AI WorkDeck ini terlalu lama. Sila kemas kini untuk menggunakan Semakan Berjadual.",
+  "panel.err.upgrade": "Versi [[brand]] ini terlalu lama. Sila kemas kini untuk menggunakan Semakan Berjadual.",
   "panel.err.noProject": "Buka projek dahulu.",
   "panel.err.permission": "Anda tidak mempunyai kebenaran untuk melakukan ini.",
   "panel.err.quota": "Had storan atau penggunaan telah dicapai. Sila cuba lagi kemudian.",

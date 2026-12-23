@@ -15,7 +15,7 @@
   let loadError = '';
 
   function t(key, vars) {
-    const raw = TABLE[locale]?.[key] ?? TABLE['en-US']?.[key] ?? TABLE['zh-CN']?.[key] ?? key;
+    const raw = (window.awd?.brandText || String)(TABLE[locale]?.[key] ?? TABLE['en-US']?.[key] ?? TABLE['zh-CN']?.[key] ?? key);
     return vars ? raw.replace(/\{(\w+)\}/g, (m, k) => (vars[k] ?? m)) : raw;
   }
 
