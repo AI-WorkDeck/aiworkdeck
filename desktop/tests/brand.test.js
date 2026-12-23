@@ -22,7 +22,7 @@ test('the default brand gives the installer exactly the identity it always had',
     appId: 'com.aiworkdeck.desktop',
     productName: 'AI WorkDeck',
     copyright: 'Copyright 2026 BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED and AI WorkDeck contributors. Licensed under the GNU AGPL v3.0 or later. Source: https://github.com/AI-WorkDeck/aiworkdeck',
-    extraMetadata: { name: 'aiworkdeck-desktop', description: 'AI WorkDeck', author: 'AI WorkDeck contributors' },
+    extraMetadata: { name: 'aiworkdeck-desktop', description: 'AI WorkDeck', author: { name: 'AI WorkDeck contributors' } },
     mac: { icon },
     win: { icon, signtoolOptions: { sign: 'scripts/sign-win.js' } },
     dmg: { title: 'AI WorkDeck ${version}', background: path.join(dir, 'art/dmg-background.png') },
@@ -45,6 +45,12 @@ test('the default brand gives the installer exactly the identity it always had',
   assert.equal(require('../package.json').name, 'aiworkdeck-desktop')
 })
 
+test('every checkout has the same line ends, so that a build on Windows changes no committed file', () => {
+  const files = ['frontend/business-plugin-stamps/search.json', 'backend/src/main/resources/style-profiles/house-default.json']
+  const out = execFileSync('git', ['check-attr', 'eol', '--', ...files], { cwd: path.join(DESKTOP, '..'), encoding: 'utf8' })
+  assert.deepEqual(out.trim().split(/\r?\n/), files.map((file) => `${file}: eol: lf`))
+})
+
 test('package.json "build" extends the brand part and holds no brand value itself', () => {
   const { build } = require('../package.json')
   assert.equal(build.extends, 'electron-builder.config.cjs')
@@ -57,7 +63,7 @@ test('another brand: no default value is left in the installer configuration', (
   const config = builderConfig(loaded)
   assert.equal(config.appId, 'example.acmedesk.desktop')
   assert.equal(config.extraMetadata.name, 'acmedesk-desktop')
-  assert.equal(config.extraMetadata.author, 'Acme Testing Ltd')
+  assert.deepEqual(config.extraMetadata.author, { name: 'Acme Testing Ltd' })
   assert.equal(config.copyright, 'Copyright 2026 Acme Testing Ltd. Licensed under the GNU AGPL v3.0 or later.', 'no source link in this brand, so no sentence about it')
   const text = JSON.stringify(config).replaceAll(JSON.stringify(ACME).slice(1, -1), '') + nsisDefines(loaded.brand)
   assert.doesNotMatch(text, /ai\s?workdeck|gong fu/i)

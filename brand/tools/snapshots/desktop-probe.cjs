@@ -70,6 +70,8 @@ const { extends: base, ...own } = pkg.build
 const builder = base
   ? JSON.parse(JSON.stringify(merge(require(path.join(root, 'desktop', base))(), own)).replaceAll(JSON.stringify(root + path.sep).slice(1, -1), ''))
   : own
+// electron-builder shows author.name as company and publisher in Windows; text set here it does not read
+if (builder.extraMetadata) builder.extraMetadata.author = builder.extraMetadata.author?.name
 const now = Date.parse('2026-12-23T00:00:00Z')
 // Loading the configuration wrote the brand.json that is packaged; an installed app reads that file, not the folder.
 const packagedFile = path.join(root, 'desktop/bundled/brand/brand.json')

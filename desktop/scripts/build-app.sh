@@ -50,7 +50,9 @@ echo "$brand $version for $platform"
 source=$(node desktop/scripts/build-record.mjs --source) || { source=""; [ -z "$release" ] || echo "NOTE: because of this, make-update-feed.mjs will not accept the results of this build." >&2; }
 
 say "Web UI and editor"
-(cd frontend && { [ -d node_modules ] || npm ci; } && npm run build:h5 && npm run build:zetaoffice)
+# The plugin panels are committed and the same for every brand. Building them again only when their source changed:
+# on Windows they come out different (dev-board#2619), and the build must not change committed files.
+(cd frontend && { [ -d node_modules ] || npm ci; } && { node scripts/check-business-plugin-bundles.mjs || npm run build:plugins; } && npx uni build && npm run build:zetaoffice)
 # The editor engine of our releases; without this address the script would take a generic one without the Chinese UI
 if [ -z "${LOWA_BASE_URL:-}" ]; then
   LOWA_BASE_URL=$(sed -n 's/^ *LOWA_BASE_URL: *//p' .github/workflows/desktop-build.yml | head -1 | tr -d '\r')

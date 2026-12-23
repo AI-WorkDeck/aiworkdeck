@@ -124,11 +124,12 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
   const { brandDir } = require('../../brand/tools/lib/brand.cjs')
   const [dir, platform, before] = process.argv.slice(2)
   let source = null
-  try { source = sourceCommit(ROOT, brandDir()) } catch (e) { if (dir === '--source') { console.error(e.message); process.exit(1) } }
+  let reason = 'another commit is checked out'
+  try { source = sourceCommit(ROOT, brandDir()) } catch (e) { reason = e.message; if (dir === '--source') { console.error(reason); process.exit(1) } }
   if (dir === '--source') console.log(source)
   else {
     // The commit at the start of the build and now: a switch or an edit in between leaves no known source
-    if (before && source !== before) console.error('NOTE: the source changed during the build (git status shows what), so make-update-feed.mjs will not accept these results.')
+    if (before && source !== before) console.error(`NOTE: the source changed during the build, so make-update-feed.mjs will not accept these results: ${reason}`)
     const record = buildRecord(dir, platform, { engine: process.env.LOWA_BASE_URL, source: source === before ? source : null, brandDir: brandDir() })
     fs.writeFileSync(path.join(dir, `build-${platform}.json`), `${JSON.stringify(record, null, 2)}\n`)
     console.log(`Built: ${record.brand} ${record.version} (${record.profile}, ${record.release ? 'release' : 'development'} build)`)

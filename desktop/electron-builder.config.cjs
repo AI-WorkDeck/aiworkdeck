@@ -60,7 +60,8 @@ function builderConfig(loaded) {
     extraMetadata: {
       name: ids.desktop.packageName, // Electron's userData folder and the single-instance lock follow it
       description: name.full,
-      author: loaded.isDefault ? `${name.full} contributors` : company.legalName.en, // Windows "Company" property
+      // Company and publisher in Windows. As an object: electron-builder reads author.name and does not convert text here
+      author: { name: loaded.isDefault ? `${name.full} contributors` : company.legalName.en },
     },
     mac: { icon },
     // A certificate file (WIN_CSC_LINK) is used by electron-builder itself; otherwise the Azure hook, which skips without its settings
