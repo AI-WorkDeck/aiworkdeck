@@ -81,7 +81,7 @@
     "478ce3f14793d89f3332adef7ebb538befb14cbac280cd465ad203efeb40f19f  frontend/src/utils/dialogCore.js",
     "6d955cb5d227902fa9d07922eb6fb2504f7de0cbd3fb42a3150c06b5130ac685  frontend/src/utils/modalEscape.js",
     "f551c9b51e66398b15ea730740c881cbbd443aad3693a345e006d405c6c52ce9  frontend/src/utils/overlayState.js",
-    "313bb67b03da12f2548d0319d0ee084df43b839edda3c81d3127cc5f12bcecf1  frontend/src/utils/tagTypes.js",
+    "d92364cf75dd99b52a27b06101d6191d0912d24afbf767404a85a6f83c652ab4  frontend/src/utils/tagTypes.js",
     "119dde24f3dc6a58fd348eb710db869114c156db92c6955ae31aee6019eede7d  frontend/vite.business-plugins.config.js",
     "e0fb272850466140ee5974ee2532978496ff0047274d9d0ba6127e097e58a79a  sdk/plugin-sdk/awd-plugin-sdk.js"
   ],

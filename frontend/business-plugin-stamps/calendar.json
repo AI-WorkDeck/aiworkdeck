@@ -23,7 +23,7 @@
     "64ab4ac532efc7918133104e1952a630a2749987f94aafca368011012bcaec83  frontend/src/components/calendar/MentionInput.vue",
     "a175dd2db79617a125d89a7916dd5b2aff8aed478336824eb790a23f00da92d2  frontend/src/components/calendar/TaskRow.vue",
     "786702d63840b22cb0d52439b8185afcc9aee684246d12002dac4ca2e889bd65  frontend/src/components/calendar/calendar-pane.scss",
-    "9b126ab730778be67b89d7201bcb75d8361bb111bc514a86b81b9a55489e1499  frontend/src/components/calendar/eventColors.js",
+    "fa04a508efbdcfe42fff45773dc482a09333a3f8bca6d0898fa3604e196e2cc6  frontend/src/components/calendar/eventColors.js",
     "4759af3b0bc7af6d6c414c47109d73a06231fc395d0dd22aeebf904d9c3c4182  frontend/src/components/calendar/holidayMarks.js",
     "97e5a1864201ee29bb812480535603f3708f7d29210e172262c1b069d9607efb  frontend/src/components/calendar/mentionText.js",
     "ac08eef9ecb80baa3491165addf3a8bde52da04a3f3f980fcc27ff636e367d48  frontend/src/components/calendar/taskUtils.js",
