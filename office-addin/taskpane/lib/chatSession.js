@@ -192,7 +192,16 @@ export const sendFailed = ref(false)
 export const consentRequired = ref(false)
 /** 同意之后接着做刚被拒绝的那件事（发那句话、转写那段录音）；没有就只收卡，用户没写完的草稿不替他发 */
 let afterConsent = null
-export function askConsent(then = null) {
+export function askConsent(then = null, modelId = '') {
+  const model = modelId && modelCatalog.value ? modelCatalog.value.models.find((m) => m.id === modelId) : null
+  consentModel.value = model || null
+  const settings = ctx.settings
+  consentMainland.value = null
+  if (settings) {
+    crossBorderConsent(settings).then((state) => {
+      if (ctx.settings === settings) consentMainland.value = (state && state.mainlandModel) || null
+    }).catch(() => { /* 没有名单就用原来那套文字 */ })
+  }
   // 只是又被拦了一次（比如原来那一轮的下一步）时，别把已经等着的那件事冲掉
   if (then || !consentRequired.value) afterConsent = then
   consentRequired.value = true
@@ -554,6 +563,51 @@ async function refreshCatalogs() {
     skillList.value = usable
     selectedSkillIds.value = selectedSkillIds.value.filter((id) => usable.some((s) => s.id === id))
   }).catch(() => {})
+}
+
+/**
+ * 模型在哪里处理（dev-board#2650）：`mainland` 由后端按官网名单给；名单为空时没有这个字段，菜单照旧不分组。
+ * 有名单而某个模型没有标记，按「可能离开」算。
+ */
+export const modelGroups = computed(() => {
+  const models = (modelCatalog.value && modelCatalog.value.models) || []
+  if (!models.some((m) => typeof m.mainland === 'boolean')) return [{ key: '', title: '', models }]
+  return [
+    { key: 'stay', title: t('modelsStayMainland'), models: models.filter((m) => m.mainland === true) },
+    { key: 'leave', title: t('modelsMayLeaveMainland'), models: models.filter((m) => m.mainland !== true) }
+  ].filter((g) => g.models.length)
+})
+function mayLeave(modelId) {
+  return modelGroups.value.some((g) => g.key === 'leave' && g.models.some((m) => m.id === modelId))
+}
+/** 同意卡上说的是哪个模型、能换成哪个；没有名单时都为空，卡片用原来那套文字 */
+export const consentModel = ref(null)
+export const consentMainland = ref(null)
+
+/** 菜单里点了一个模型：可能离开内地又还没同意，就先出卡，点了才换过去；输入框不动 */
+export async function pickModel(modelId) {
+  if (!mayLeave(modelId)) return chooseModel(modelId)
+  const settings = { ...ctx.settings }
+  const gen = generation
+  let state = null
+  // 查不到就照样出卡：后端那道闸也会拦
+  try { state = await crossBorderConsent(settings) } catch (e) { /* 出卡 */ }
+  if (movedOn(gen, settings)) return
+  if (state && state.consentAt) return chooseModel(modelId)
+  askConsent(() => chooseModel(modelId), modelId)
+}
+
+/** 「改用内地模型」：换过去，再做刚被拦下的那件事（发那句话） */
+export async function useMainlandModel() {
+  const model = consentMainland.value
+  if (!model) return
+  chooseModel(model.id)
+  consentRequired.value = false
+  const then = consentModel.value ? null : afterConsent
+  afterConsent = null
+  consentModel.value = null
+  notice.value = t('modelConsentSwitched', { name: model.name })
+  if (then) await then()
 }
 
 export function chooseModel(modelId) {

@@ -530,5 +530,13 @@ export default {
   "consentAccept": "موافقة ومتابعة",
   "consentFailed": "تعذّر الحفظ. يُرجى المحاولة مرة أخرى.",
   "consentAt": "تمت الموافقة في {time}",
+  "modelsStayMainland": "يبقى المحتوى في البر الرئيسي للصين",
+  "modelsMayLeaveMainland": "قد يغادر المحتوى البر الرئيسي للصين",
+  "modelConsentTitle": "استخدام {name}؟",
+  "modelConsentText": "مع هذا النوع من النماذج، قد تُعالَج أسئلتك ومحتوى الملفات المستخدمة خارج البر الرئيسي للصين.",
+  "modelConsentAccept": "الموافقة والاستخدام",
+  "modelConsentUseMainland": "استخدام نموذج داخل البر الرئيسي",
+  "modelConsentSwitched": "تم التبديل إلى {name}. يبقى المحتوى في البر الرئيسي للصين.",
+  "modelConsentOnce": "يُطرح السؤال مرة واحدة فقط. يمكنك سحب الموافقة من قائمة الحساب.",
   "consentWithdraw": "سحب الموافقة"
 }

@@ -23,11 +23,11 @@
         <text class="model-auto-name">{{ $t('chat.autoModelName') }}</text>
         <text class="model-auto-badge">{{ $t('chat.autoModelBadge') }}</text>
       </view>
-      <text class="model-auto-desc">{{ $t('chat.autoModelDesc') }}</text>
+      <text class="model-auto-desc">{{ $t(autoStaysInMainland ? 'chat.autoModelDescMainland' : 'chat.autoModelDesc') }}</text>
     </view>
     <view v-for="g in groups" :key="g.key" class="model-group">
       <view class="model-group-head">
-        <text class="model-group-vendor">{{ g.vendor }}</text>
+        <text class="model-group-vendor" :class="{ processing: g.processing }">{{ g.vendor }}</text>
       </view>
       <view v-for="m in g.models" :key="m.id"
             class="model-option"
@@ -115,6 +115,10 @@ export default {
         name: this.$t('chat.autoModelName'),
         vision: true,
       }
+    },
+    // 有确认留在内地的模型时，自动选择只在它们里面选（后端 adaptPlatformRoute）
+    autoStaysInMainland() {
+      return this.groups.some(g => g.key === 'stay')
     },
     display() {
       return normalizePriceDisplay(this.priceDisplay)
@@ -244,6 +248,9 @@ export default {
 }
 
 /* ===== 按厂商分组，国际档在后并标注需国际网络 ===== */
+.model-group {
+  padding-bottom: 4px;
+}
 .model-group + .model-group {
   border-top: 1px solid var(--awd-border-subtle);
 }
@@ -257,6 +264,11 @@ export default {
   font-size: 11px;
   color: var(--awd-text-3);
   letter-spacing: 0.5px;
+}
+.model-group-vendor.processing {
+  font-weight: 600;
+  color: var(--awd-text-2);
+  letter-spacing: 0;
 }
 
 

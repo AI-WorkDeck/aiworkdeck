@@ -530,5 +530,13 @@ export default {
   "consentAccept": "同意して続ける",
   "consentFailed": "保存できませんでした。もう一度お試しください",
   "consentAt": "{time} に同意済み",
+  "modelsStayMainland": "内容は中国本土にとどまります",
+  "modelsMayLeaveMainland": "内容が中国本土の外に出る場合があります",
+  "modelConsentTitle": "{name} を使用しますか？",
+  "modelConsentText": "この種のモデルでは、質問と使用するファイルの内容が中国本土以外で処理される場合があります。",
+  "modelConsentAccept": "同意して使用",
+  "modelConsentUseMainland": "本土のモデルを使用",
+  "modelConsentSwitched": "{name} に切り替えました。内容は中国本土にとどまります。",
+  "modelConsentOnce": "確認は一度だけです。アカウントメニューで撤回できます。",
   "consentWithdraw": "同意を撤回"
 }

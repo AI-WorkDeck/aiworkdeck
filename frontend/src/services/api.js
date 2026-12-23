@@ -9,6 +9,7 @@
 import { getAuthHeaders, getSessionId, clearSession } from '@/utils/auth.js'
 import { host, isDesktopHost } from '@/services/host.js'
 import { t } from '@/i18n'
+import { requireCloudConsent } from '@/services/cloudAiConsent.js'
 import { accountRequiredError, isCreditsRequired, isAccountRequired } from '@/utils/requireAccountCore.js'
 import { createCloudConnectivity } from '@/utils/cloudConnectivity.js'
 import { withTransferProgress } from '@/utils/transferProgress.js'
@@ -5147,7 +5148,9 @@ export function setMobileBackupConsent(data) {
   return request({ url: '/api/mobile-receive/backup-consent', method: 'PUT', data })
 }
 
-export function requestPluginIm(pluginId, projectId, action, params) {
+export async function requestPluginIm(pluginId, projectId, action, params) {
+  // 会话助理在云端用 AI：第一次叫它时先问（dev-board#2650）；人与人的消息不受影响
+  if (action === 'agentReply') await requireCloudConsent()
   return request({
     url: `/api/plugins/${encodeURIComponent(pluginId)}/im`,
     method: 'POST', data: { projectId, action, params }, timeout: 120000

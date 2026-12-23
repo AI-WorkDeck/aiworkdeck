@@ -530,5 +530,13 @@ export default {
   "consentAccept": "Concordar e continuar",
   "consentFailed": "Não foi possível salvar. Tente novamente.",
   "consentAt": "Consentimento concedido em {time}",
+  "modelsStayMainland": "O conteúdo permanece na China continental",
+  "modelsMayLeaveMainland": "O conteúdo pode sair da China continental",
+  "modelConsentTitle": "Usar {name}?",
+  "modelConsentText": "Com esse tipo de modelo, suas perguntas e o conteúdo dos arquivos usados podem ser processados fora da China continental.",
+  "modelConsentAccept": "Concordar e usar",
+  "modelConsentUseMainland": "Usar um modelo continental",
+  "modelConsentSwitched": "Alterado para {name}. O conteúdo permanece na China continental.",
+  "modelConsentOnce": "Perguntado só uma vez. Você pode retirar no menu da conta.",
   "consentWithdraw": "Retirar o consentimento"
 }

@@ -23,6 +23,9 @@ public interface UserCrossBorderConsentRepository extends JpaRepository<UserCros
     @Query("select count(c) > 0 from UserCrossBorderConsent c where c.userId = :userId and c.site = :site and c.withdrawnAt is not null")
     boolean saidNo(@Param("userId") Long userId, @Param("site") String site);
 
+    @Query("select c.withdrawnAt from UserCrossBorderConsent c where c.userId = :userId and c.site = :site and c.withdrawnAt is not null")
+    Optional<Instant> noSince(@Param("userId") Long userId, @Param("site") String site);
+
     @Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(nativeQuery = true, value = "insert into user_cross_border_consent (user_id, site, notice_version, withdrawn_at) "

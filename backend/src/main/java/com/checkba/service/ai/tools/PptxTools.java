@@ -843,6 +843,7 @@ public class PptxTools implements AgentToolComponent {
             chatModelFactory.ensurePaidAccess(com.checkba.service.ai.PlatformAiUserScope.current());
             if (platformAiChannel.isBailian()) {
                 imageModel = "qwen-image-3.0";
+                chatModelFactory.requireConsentForFixedModel(imageModel);
             }
             apiKey = platformAiChannel.apiKey();
             // Q24：pptx-service 在外部进程里直连网关，请求带不上本轮计费标记；页脚据此注明「不含演示文稿生成」

@@ -60,6 +60,11 @@ class OrchestratorAssignmentRunner implements AssignmentRunner {
     }
 
     @Override
+    public String replacedModel(AssistantAssignment assignment) {
+        return models.unattendedReplacementName(assignment.getUserId(), assignment.getModelId());
+    }
+
+    @Override
     public boolean platformChannel() {
         try {
             return models.resolveProvider() == com.checkba.config.AiModelProperties.Provider.AWD_CLOUD;

@@ -43,13 +43,22 @@ public class CrossBorderConsentController {
     }
 
     private Map<String, Object> view(Long userId) {
-        return Map.of(
+        var mainland = chatModelFactory.mainlandChoice(userId);
+        Map<String, Object> view = new java.util.LinkedHashMap<>(Map.of(
                 "required", chatModelFactory.crossBorderConsentRequired(userId),
                 "applies", crossBorderConsent.appliesToCurrentSite(),
                 "consentAt", ownRecord(userId) ? crossBorderConsent.userConsentAtForDisplay(userId)
                         : crossBorderConsent.consentAtForDisplay(),
                 "site", crossBorderConsent.currentSite(),
-                "noticeVersion", CrossBorderConsentService.NOTICE_VERSION);
+                "noticeVersion", CrossBorderConsentService.NOTICE_VERSION));
+        if (ownRecord(userId)) {
+            view.put("answer", crossBorderConsent.userAnswer(userId));
+            view.put("answeredAt", crossBorderConsent.userAnsweredAt(userId));
+            view.put("cloud", chatModelFactory.cloudConsentState(userId));
+        }
+        // 有名单时才有：界面据此换成「可能离开内地的模型」那一套说法，并给出「改用内地模型」
+        if (mainland != null) view.put("mainlandModel", Map.of("id", mainland.id(), "name", mainland.name()));
+        return view;
     }
 
     @PostMapping("/cross-border-consent")

@@ -530,5 +530,13 @@ export default {
   "consentAccept": "ยินยอมและดำเนินการต่อ",
   "consentFailed": "บันทึกไม่สำเร็จ โปรดลองอีกครั้ง",
   "consentAt": "ยินยอมเมื่อ {time}",
+  "modelsStayMainland": "เนื้อหาอยู่ในจีนแผ่นดินใหญ่",
+  "modelsMayLeaveMainland": "เนื้อหาอาจออกนอกจีนแผ่นดินใหญ่",
+  "modelConsentTitle": "ใช้ {name} หรือไม่",
+  "modelConsentText": "เมื่อใช้โมเดลลักษณะนี้ คำถามของคุณและเนื้อหาไฟล์ที่ใช้อาจถูกประมวลผลนอกจีนแผ่นดินใหญ่",
+  "modelConsentAccept": "ยินยอมและใช้",
+  "modelConsentUseMainland": "ใช้โมเดลในแผ่นดินใหญ่",
+  "modelConsentSwitched": "เปลี่ยนเป็น {name} แล้ว เนื้อหาอยู่ในจีนแผ่นดินใหญ่",
+  "modelConsentOnce": "ถามเพียงครั้งเดียว ถอนได้ที่เมนูบัญชี",
   "consentWithdraw": "ถอนความยินยอม"
 }

@@ -598,6 +598,14 @@ export const ZH = {
   consentAccept: '同意并继续',
   consentFailed: '没有记上，请再点一次',
   consentAt: '已于 {time} 同意',
+  modelsStayMainland: '内容留在中国内地',
+  modelsMayLeaveMainland: '内容可能离开中国内地',
+  modelConsentTitle: '使用 {name}？',
+  modelConsentText: '使用这类模型时，你的问题和用到的文件内容可能会传到中国内地以外处理。',
+  modelConsentAccept: '同意并使用',
+  modelConsentUseMainland: '改用内地模型',
+  modelConsentSwitched: '已改用 {name}，内容留在中国内地。',
+  modelConsentOnce: '只问这一次，可在账户菜单中撤回。',
   consentWithdraw: '撤回同意',
 }
 export default ZH

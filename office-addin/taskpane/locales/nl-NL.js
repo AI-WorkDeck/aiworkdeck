@@ -530,5 +530,13 @@ export default {
   "consentAccept": "Akkoord en doorgaan",
   "consentFailed": "Opslaan mislukt. Probeer het opnieuw.",
   "consentAt": "Toestemming gegeven op {time}",
+  "modelsStayMainland": "Inhoud blijft op het Chinese vasteland",
+  "modelsMayLeaveMainland": "Inhoud kan het Chinese vasteland verlaten",
+  "modelConsentTitle": "{name} gebruiken?",
+  "modelConsentText": "Bij zulke modellen kunnen uw vragen en de gebruikte bestandsinhoud buiten het Chinese vasteland worden verwerkt.",
+  "modelConsentAccept": "Akkoord en gebruiken",
+  "modelConsentUseMainland": "Vastelandmodel gebruiken",
+  "modelConsentSwitched": "Overgeschakeld naar {name}. Inhoud blijft op het Chinese vasteland.",
+  "modelConsentOnce": "Wordt maar één keer gevraagd. Intrekken kan via het accountmenu.",
   "consentWithdraw": "Toestemming intrekken"
 }

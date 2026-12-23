@@ -1044,6 +1044,13 @@ public class AssignmentEngine {
         return names.size() > BASIS_NAMES ? names.subList(0, BASIS_NAMES) : names;
     }
 
+    /** 换了模型就在结果里说明：没有人在场时不悄悄换（dev-board#2650）。 */
+    static String withReplacedModel(String basis, String model) {
+        if (model == null) return basis;
+        String line = AssignmentTexts.replacedModel(model);
+        return basis == null || basis.isBlank() ? line : basis + "\n\n" + line;
+    }
+
     private void harvest(AssistantAssignmentRun r, String answer, LocalDateTime now) {
         if (closing) return;   // 退出中不存结果文件、不改运行行：留给下次启动的 recover
         AssistantAssignment a = assignments.findById(r.getAssignmentId()).orElse(null);
@@ -1056,7 +1063,7 @@ public class AssignmentEngine {
             if (!AssistantAssignmentRun.RUNNING.equals(latest.getStatus())) return;
             // 按开跑前存下的标签认回报块：重启后进程密钥换了也认得
             AssignmentPrompt.Entry entry = AssignmentPrompt.parse(answer, a.getTitle(), latest.getEntryTag())
-                    .withBasis(basisLineFor(a, runner.fileReads(latest)));
+                    .withBasis(withReplacedModel(basisLineFor(a, runner.fileReads(latest)), runner.replacedModel(a)));
             if (a.isProposeRevision()) {
                 harvestRevisionProposal(a, latest, answer, entry, now);
                 return;

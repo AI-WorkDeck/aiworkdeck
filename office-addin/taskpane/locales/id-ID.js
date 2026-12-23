@@ -530,5 +530,13 @@ export default {
   "consentAccept": "Setuju dan lanjutkan",
   "consentFailed": "Gagal menyimpan. Silakan coba lagi.",
   "consentAt": "Menyetujui pada {time}",
+  "modelsStayMainland": "Konten tetap di Tiongkok daratan",
+  "modelsMayLeaveMainland": "Konten dapat keluar dari Tiongkok daratan",
+  "modelConsentTitle": "Gunakan {name}?",
+  "modelConsentText": "Dengan model seperti ini, pertanyaan Anda dan isi berkas yang digunakan dapat diproses di luar Tiongkok daratan.",
+  "modelConsentAccept": "Setuju dan gunakan",
+  "modelConsentUseMainland": "Gunakan model daratan",
+  "modelConsentSwitched": "Beralih ke {name}. Konten tetap di Tiongkok daratan.",
+  "modelConsentOnce": "Hanya ditanyakan sekali. Dapat ditarik di menu akun.",
   "consentWithdraw": "Tarik persetujuan"
 }

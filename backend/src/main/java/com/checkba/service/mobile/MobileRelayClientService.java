@@ -360,6 +360,19 @@ public class MobileRelayClientService {
     }
 
     /** Consent belongs to the connected account, never to this installation. */
+    /** 本账户在云端服务器上的 AI 单独同意（dev-board#2650）：GET 查、POST 同意、DELETE 不同意。没有连着账户返回 null。 */
+    public JsonNode aiConsent(String method) {
+        if (!active()) return null;
+        try {
+            HttpResponse<String> response = catalogExchange(beginCatalogSession(catalogAccountScope()), method, "/api/ai/cross-border-consent", null);
+            JsonNode data = response.statusCode() == 200 ? mapper.readTree(response.body()) : null;
+            if (data == null || !data.path("applies").isBoolean()) throw new IOException("Consent request failed");
+            return data;
+        } catch (IOException e) {
+            throw new IllegalStateException(LangText.of("云端请求失败", "Cloud request failed"), e);
+        }
+    }
+
     public JsonNode backupConsent() { return backupConsent(false); }
 
     /** {@code retry}: the user opened backup settings (not the 60 s background refresh). */

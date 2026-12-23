@@ -7,6 +7,7 @@ import { JSDOM } from 'jsdom'
 import { parse } from '@vue/compiler-sfc'
 import { compile } from '@vue/compiler-dom'
 import * as pricing from '../../src/utils/modelPricing.js'
+import * as processing from '../../src/utils/modelProcessing.js'
 
 const dom = new JSDOM('<body></body>')
 for (const key of ['window', 'document', 'Element', 'HTMLElement', 'SVGElement', 'Node']) globalThis[key] = dom.window[key]
@@ -25,7 +26,7 @@ const models = [{ id: 'model-a', name: 'Model A', vendor: 'Vendor', vision: true
 let requests = [], saved = 'model-a', catalog = { models, defaultModel: 'model-a' }
 globalThis.uni = { getStorageSync: () => saved }
 const Welcome = component('../../src/components/welcome/WelcomePane.vue', {
-  ModelSelectorDropdown: dropdown, CloudAcceptDialog: stub, FolderCatalog: stub, AccountProjectCatalog: stub,
+  ...processing, ModelSelectorDropdown: dropdown, CloudAcceptDialog: stub, FolderCatalog: stub, AccountProjectCatalog: stub,
   fetchAiModels: async options => { requests.push(options); return catalog },
   getMyProjects: async () => [], getTelemetrySettings: async () => ({ enabled: false }), getRecentProjectIds: () => [],
   getCurrentUser: () => null, isDesktopHost: () => false, host: {}, siteBaseUrl: () => '', setGlobalOverlay: noop,
@@ -83,7 +84,7 @@ test('host applies selected model before sending, including entry without prompt
 test('real Vue parent ref exposes production model selection before welcome send', async () => {
   const source = readFileSync(new URL('../../src/components/ChatInterface.vue', import.meta.url), 'utf8')
   const exposeSource = source.match(/\/\/ Expose methods for parent ref access\s*(expose\(\{[\s\S]*?\}\))/)[1]
-  const selectSource = source.match(/const selectModel = \(m\) => \{([\s\S]*?)\n    \}/)[1]
+  const selectSource = source.match(/const useModel = \(m\) => \{([\s\S]*?)\n    \}/)[1]
   const selected = Vue.ref('model-a'), persisted = [], calls = []
   const selectModel = new Function('applyModelSelection', 'persistModelId', 'showModelDropdown', 'noticeIfNoVision', `return m => {${selectSource}}`)(
     id => { selected.value = id }, id => persisted.push(id), Vue.ref(true), noop,

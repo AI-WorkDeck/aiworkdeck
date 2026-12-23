@@ -530,5 +530,13 @@ export default {
   "consentAccept": "Setuju dan teruskan",
   "consentFailed": "Tidak dapat disimpan. Sila cuba lagi.",
   "consentAt": "Bersetuju pada {time}",
+  "modelsStayMainland": "Kandungan kekal di tanah besar China",
+  "modelsMayLeaveMainland": "Kandungan mungkin keluar dari tanah besar China",
+  "modelConsentTitle": "Gunakan {name}?",
+  "modelConsentText": "Dengan model seperti ini, soalan anda dan kandungan fail yang digunakan mungkin diproses di luar tanah besar China.",
+  "modelConsentAccept": "Setuju dan gunakan",
+  "modelConsentUseMainland": "Guna model tanah besar",
+  "modelConsentSwitched": "Ditukar kepada {name}. Kandungan kekal di tanah besar China.",
+  "modelConsentOnce": "Ditanya sekali sahaja. Boleh ditarik balik di menu akaun.",
   "consentWithdraw": "Tarik balik persetujuan"
 }

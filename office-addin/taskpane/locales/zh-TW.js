@@ -530,5 +530,13 @@ export default {
   "consentAccept": "同意並繼續",
   "consentFailed": "沒有記上，請再點一次",
   "consentAt": "已於 {time} 同意",
+  "modelsStayMainland": "內容留在中國內地",
+  "modelsMayLeaveMainland": "內容可能離開中國內地",
+  "modelConsentTitle": "使用 {name}？",
+  "modelConsentText": "使用這類模型時，你的問題和用到的檔案內容可能會傳到中國內地以外處理。",
+  "modelConsentAccept": "同意並使用",
+  "modelConsentUseMainland": "改用內地模型",
+  "modelConsentSwitched": "已改用 {name}，內容留在中國內地。",
+  "modelConsentOnce": "只問這一次，可在帳戶選單中撤回。",
   "consentWithdraw": "撤回同意"
 }

@@ -249,13 +249,26 @@ public class CrossBorderConsentService {
         return userCheck == UserCheck.ALL || userCheck == UserCheck.ASKING && !exempt || saidNo(userId);
     }
 
+    /** "yes" / "no" / ""（还没有回答；同意过的是旧告知也算还没有，说过的「不」一直算）。桌面端与手机端据此决定要不要问。 */
+    public String userAnswer(Long userId) {
+        return validSince(userId) != null ? "yes" : saidNo(userId) ? "no" : "";
+    }
+
+    /** 现在这个回答是什么时候给的；没有回答为空。桌面端据此判断两台服务器上哪个回答更新。 */
+    public String userAnsweredAt(Long userId) {
+        Instant at = validSince(userId);
+        if (at == null && userId != null && userConsents != null)
+            at = userConsents.noSince(userId, siteProfileService.currentSite()).orElse(null);
+        return at == null ? "" : at.toString();
+    }
+
     private boolean saidNo(Long userId) {
         return userId != null && userConsents != null && userConsents.saidNo(userId, siteProfileService.currentSite());
     }
 
     public void requireForUserCall(Long userId, boolean exempt) {
         if (!blocksUser(userId, exempt)) return;
-        throw new AccountException(AccountException.Kind.CONFLICT, userConsentNotice(), REASON);
+        throw new AccountException(AccountException.Kind.CONFLICT, exempt ? cloudConsentNotice() : userConsentNotice(), REASON);
     }
 
     /** 旧版插件与没有同意卡的地方只会原样显示这句话，所以下一步要写在里面；文案红线同 {@link #requireForPlatformCall()}。 */
@@ -264,6 +277,13 @@ public class CrossBorderConsentService {
                 "送入 AI 的内容可能涉及境外处理，需要你单独同意后才能使用平台 AI。关闭并重新打开 Word、Excel 或 PowerPoint 里的 AI WorkDeck 插件，再发送一次，即可看到同意选项。",
                 "Content sent to AI may be processed outside mainland China, so platform AI needs your separate consent. "
                         + "Close and reopen the AI WorkDeck add-in in Word, Excel or PowerPoint, then send again to see the option.");
+    }
+
+    /** 云端功能被本人的「不」拦下时说的一句话；桌面端与手机端在旁边给「同意」。 */
+    public static String cloudConsentNotice() {
+        return LangText.of(
+                "此功能在云端使用 AI，需要你同意后才能继续。可在 AI WorkDeck 桌面端「设置 → 隐私与数据」中同意。",
+                "This feature uses AI in the cloud and needs your consent. You can agree in the AI WorkDeck desktop app under Settings → Privacy & Data.");
     }
 
     /** 已有有效同意时不改时间；两个窗格同时点也只记第一次。只记当前站点、当前告知版本。 */

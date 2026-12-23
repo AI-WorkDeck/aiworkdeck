@@ -19,6 +19,7 @@
       <p v-else-if="hasFailure" class="receive-error">{{ $t('workbench.mobileReceive.needsActionHint') }}</p>
       <p v-else-if="connectionTrouble">{{ $t('workbench.mobileReceive.error_connection') }}</p>
       <p v-else>{{ $t('workbench.mobileReceive.schedule') }}</p>
+      <CloudAiConsentCard v-if="consentNeeded" blocked inline @answered="consentNeeded = !$event" />
       <view class="receive-identity">
         <strong>{{ status.deviceName }}</strong>
         <span>{{ $t('workbench.mobileReceive.device') }}: {{ status.deviceId }}</span>
@@ -50,10 +51,13 @@
 
 <script>
 import { getMobileReceiveStatus, checkMobileReceive } from '@/services/api.js'
+import { requireCloudConsent } from '@/services/cloudAiConsent.js'
+import CloudAiConsentCard from '@/components/account/CloudAiConsentCard.vue'
 export default {
+  components: { CloudAiConsentCard },
   props: { projectId: { type: [String, Number], default: '' } },
   emits: ['received'],
-  data: () => ({ open: false, status: { active: false, items: [] }, loadError: false, requesting: false, timer: null, stopped: false, savedIds: new Set(), requestId: 0 }),
+  data: () => ({ open: false, consentNeeded: false, status: { active: false, items: [] }, loadError: false, requesting: false, timer: null, stopped: false, savedIds: new Set(), requestId: 0 }),
   computed: {
     items() { return [...(this.status.items || [])].reverse() },
     // 开通过：最近一次成功读到的状态里 active 为真（读失败时保留上一次的状态）
@@ -91,10 +95,12 @@ export default {
       return this.status.checking ? this.$t('workbench.mobileReceive.checking') : this.$t('workbench.mobileReceive.automatic')
     },
   },
-  watch: { projectId() { this.refresh() }, open() { this.refresh() } },
+  watch: { projectId() { this.refresh() }, open(value) { this.refresh(); if (value && this.configured) this.askConsent() } },
   mounted() { this.refresh() },
   beforeUnmount() { this.stopped = true; clearTimeout(this.timer) },
   methods: {
+    // 手机采集整理在云端用 AI：打开这里时问一次（dev-board#2650）；收文件本身不受影响
+    async askConsent() { try { await requireCloudConsent({ opening: true }); this.consentNeeded = false } catch (_) { this.consentNeeded = true } },
     mustFix(item) { return item.phase === 'failed' && ['project', 'save'].includes(item.message) },
     dateTime(value) { return value ? new Date(value).toLocaleString() : '—' },
     time(value) { return value ? new Date(value).toLocaleTimeString() : this.$t('workbench.mobileReceive.notChecked') },

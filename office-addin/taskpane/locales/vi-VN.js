@@ -530,5 +530,13 @@ export default {
   "consentAccept": "Đồng ý và tiếp tục",
   "consentFailed": "Không lưu được. Vui lòng thử lại.",
   "consentAt": "Đã đồng ý lúc {time}",
+  "modelsStayMainland": "Nội dung ở lại Trung Quốc đại lục",
+  "modelsMayLeaveMainland": "Nội dung có thể rời Trung Quốc đại lục",
+  "modelConsentTitle": "Dùng {name}?",
+  "modelConsentText": "Với loại mô hình này, câu hỏi của bạn và nội dung tệp được dùng có thể được xử lý ngoài Trung Quốc đại lục.",
+  "modelConsentAccept": "Đồng ý và dùng",
+  "modelConsentUseMainland": "Dùng mô hình đại lục",
+  "modelConsentSwitched": "Đã chuyển sang {name}. Nội dung ở lại Trung Quốc đại lục.",
+  "modelConsentOnce": "Chỉ hỏi một lần. Có thể rút lại trong menu tài khoản.",
   "consentWithdraw": "Rút lại sự đồng ý"
 }
