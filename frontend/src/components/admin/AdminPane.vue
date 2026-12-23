@@ -2696,8 +2696,8 @@ export default {
         if (requestId !== this._accountRequestId) return
         if (!s || typeof s.connected !== 'boolean') throw new Error('Invalid account status')
         this.platformAiAvailable = !!(s && s.platformAiAvailable)
-        // 换了账户：新账户的名字下面不能先挂着上一个账户的扣费
-        if ((s.keyMasked || '') !== this.account.keyMasked) this.clearAccountUsage()
+        // 可能换了账户：新账户的名字下面不能先挂着上一个账户的扣费（keyMasked 只有末四位，认不出是不是同一个）
+        this.clearAccountUsage()
         this.account = {
           connected: !!(s && s.connected),
           displayName: (s && s.displayName) || '',
