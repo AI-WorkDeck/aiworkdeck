@@ -661,9 +661,10 @@ RootBubble 出同意卡；「同意并继续」后 ChatInterface `retryAfterCons
 
 **撤回同意（dev-board#2650）**：入口是「设置 → 隐私与数据」，勾与不勾都当场生效（`POST`/`DELETE /api/ai/cross-border-consent`，
 不经设置页的「保存」，`form.ai` 里没有这个字段）。撤回后新的平台调用一律被拒，已经建好的模型对象也在每次发送前重查
-（`ChatModelFactory.consentGate()`：流式、非流式、写作、听写）。已经发出去的那一次请求会收完，正在 pptx-service 里跑的演示稿不会中止。
+（`ChatModelFactory.consentGate()`：流式、非流式、写作、听写；流式的断线重发与换家也重查）。已经发出去的那一次请求会收完，正在 pptx-service 里跑的演示稿不会中止。
 对话在建立轮次之前就被拦（`POST /api/agent/chat` 直接回业务错误，不走 SSE），`useAgentStream` 的发送失败分支同样要置 `consentRequired`。
 对话以外的功能被拦时 `api.js` 发 `awd:consent-required`，工作台弹同意框；传了 `accountPrompt:false` 的后台请求不弹。
+同意一变就广播 `awd:consent-changed`，开着的设置页据此更新；读配置的旧响应不许盖掉刚做的勾选（`_consentSeq`）。
 启动征求框每次启动只问一次（模块级 `consentCheckedThisRun`），不随工作台页面重建重来。
 后端 `AdminConfigController` 只在「切换到官方通道」时要求同意；已经在官方通道上的人撤回后仍能保存其他设置。
 

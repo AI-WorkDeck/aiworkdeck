@@ -16,8 +16,10 @@ const method = (head, end = '\n    },') => {
 function pane(at, api) {
   const toasts = []
   const vm = { crossBorderConsentAt: at, get crossBorderConsented() { return !!this.crossBorderConsentAt }, $t: (k, p) => (p ? `${k}:${p.page}` : k) }
+  // 与 api.js 一致：写成功后广播，设置页收到广播才换状态
+  const broadcast = fn => fn && (async () => { const r = await fn(); vm._consentSeq = (vm._consentSeq || 0) + 1; vm.crossBorderConsentAt = r.consentAt; return r })
   const toggle = new Function('acceptCrossBorderConsent', 'withdrawCrossBorderConsent', 'uni',
-    `return async function () ${method('async toggleCrossBorderConsent()')}`)(api.accept, api.withdraw, { showToast: o => toasts.push(o.title) })
+    `return async function () ${method('async toggleCrossBorderConsent()')}`)(broadcast(api.accept), broadcast(api.withdraw), { showToast: o => toasts.push(o.title) })
   return { vm, toasts, toggle: () => toggle.call(vm) }
 }
 
@@ -79,4 +81,29 @@ test('启动时的同意框每次启动只问一次：刚撤回同意、从设�
   const overview = read('pages/project-overview/project-overview.vue')
   assert.match(overview, /\nlet consentCheckedThisRun = false\n/)
   assert.match(overview, /this\.showConsentPrompt : consentCheckedThisRun\) return/)
+})
+
+test('别处改了同意，设置页跟着变；读得慢的旧响应不盖掉刚做的勾选', async () => {
+  const api = read('services/api.js')
+  assert.match(api, /await request\(\{ url: '\/api\/ai\/cross-border-consent', method \}\)\s+uni\.\$emit\?\.\('awd:consent-changed'/)
+  assert.match(admin, /uni\.\$on\('awd:consent-changed', this\._onConsentChanged\)/)
+  assert.match(admin, /uni\.\$off\('awd:consent-changed', this\._onConsentChanged\)/)
+  assert.match(admin, /async onAccountChanged\(\) \{\s+this\.loadConsent\(\)/)
+  for (const name of ['loadConfig', 'loadConsent']) {
+    let answer
+    const slow = () => new Promise(r => { answer = r })
+    const vm = { form: { ai: {} }, crossBorderConsentAt: 'old', $t: k => k }
+    const load = new Function('getAdminConfig', 'getCrossBorderConsent', 'uni', `return async function () ${method(`async ${name}()`)}`)(slow, slow, { showToast() {} })
+    const reply = { ai: { crossBorderConsentAt: 'old' }, consentAt: 'old' }
+    const late = load.call(vm)
+    vm._consentSeq = 1; vm.crossBorderConsentAt = ''   // 读的途中撤回了
+    answer(reply); await late
+    assert.equal(vm.crossBorderConsentAt, '', name)
+    const next = load.call(vm); answer(reply); await next
+    assert.equal(vm.crossBorderConsentAt, 'old', name + '：没有新动作时照常更新')
+  }
+})
+
+test('自备 Key 的人用听写被拦时也弹同意框', () => {
+  assert.match(read('pages/project-overview/project-overview.vue'), /blocked === true \? !data\.consentAt : data\.required/)
 })

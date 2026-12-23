@@ -5507,7 +5507,8 @@ export default {
       try {
         const res = await getCrossBorderConsent()
         const data = (res && res.data) || res || {}
-        if (data.required) {
+        // required 只说「当前对话通道」要不要；自备 Key 的人用听写被拦时，看的是有没有这份同意
+        if (blocked === true ? !data.consentAt : data.required) {
           this.consentPromptSite = data.site || ''
           this.showConsentPrompt = true
         }

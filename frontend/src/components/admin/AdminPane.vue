@@ -1100,7 +1100,7 @@
 import { errorText } from '@/utils/errorToast.js'
 import {
   getAdminConfig, saveAdminConfig,
-  acceptCrossBorderConsent, withdrawCrossBorderConsent,
+  getCrossBorderConsent, acceptCrossBorderConsent, withdrawCrossBorderConsent,
   getAccountStatus, connectAccount, getAccountUsage,
   getAccountBalance, getAccountMembership, redeemAccountCode, getTeam,
   getStorageLocation, moveStorageLocation, resetStorageLocation,
@@ -1774,6 +1774,11 @@ export default {
     // 登录弹层 / 退出登录之后（任何地方触发的）：账户分区、钱包、资料一起刷新（登录后置，dev-board#1046）
     this._onAccountChanged = () => this.onAccountChanged()
     uni.$on(ACCOUNT_CHANGED_EVENT, this._onAccountChanged)
+    this._onConsentChanged = (at) => {
+      this._consentSeq = (this._consentSeq || 0) + 1
+      this.crossBorderConsentAt = at || ''
+    }
+    uni.$on('awd:consent-changed', this._onConsentChanged)
     if (this.isDesktop) {
       // AI 面板的「AI WorkDeck 云端」选项是否可选，取决于是否已连接账户。
       // status 是后端纯本地读盘，不打官网，可以随页面加载
@@ -1821,6 +1826,10 @@ export default {
     if (this._onAccountChanged) {
       uni.$off(ACCOUNT_CHANGED_EVENT, this._onAccountChanged)
       this._onAccountChanged = null
+    }
+    if (this._onConsentChanged) {
+      uni.$off('awd:consent-changed', this._onConsentChanged)
+      this._onConsentChanged = null
     }
     if (this._onIdentityUpdated) {
       uni.$off('awd:identity-updated', this._onIdentityUpdated)
@@ -2608,8 +2617,8 @@ export default {
       if (this.consentBusy) return
       this.consentBusy = true
       try {
-        const res = await (this.crossBorderConsented ? withdrawCrossBorderConsent() : acceptCrossBorderConsent())
-        this.crossBorderConsentAt = (res && (res.data || res).consentAt) || ''
+        // 新状态由 awd:consent-changed 写回（_onConsentChanged）
+        await (this.crossBorderConsented ? withdrawCrossBorderConsent() : acceptCrossBorderConsent())
       } catch (e) {
         uni.showToast({ title: this.$t('onboarding.unlock.consentFailed'), icon: 'none' })
       } finally {
@@ -2974,6 +2983,7 @@ export default {
     },
     /** 任何地方登录/退出之后：账户分区、钱包、AI 通道可选性、资料一起按新状态刷新。 */
     async onAccountChanged() {
+      this.loadConsent()
       await this.loadAccount()
       this.loadWallet()
       if (this.isDesktop) this.loadPlatformAiAvailability()
@@ -3126,7 +3136,16 @@ export default {
         }
       }
     },
+    // 登录、换账户后同意状态会变；读得慢时不许盖掉刚做的勾选
+    async loadConsent() {
+      const seq = this._consentSeq
+      try {
+        const res = await getCrossBorderConsent()
+        if (seq === this._consentSeq) this.crossBorderConsentAt = (res && (res.data || res).consentAt) || ''
+      } catch (e) { /* 保留上次的状态 */ }
+    },
     async loadConfig() {
+      const consentSeq = this._consentSeq
       try {
         const data = await getAdminConfig()
         if (data && data.ai) {
@@ -3136,7 +3155,7 @@ export default {
           this.form.ai.auxModel = data.ai.auxModel || ''
           this.form.ai.subagentModel = data.ai.subagentModel || ''
           this.form.ai.networkRegion = data.ai.networkRegion || 'auto'
-          this.crossBorderConsentAt = data.ai.crossBorderConsentAt || ''
+          if (consentSeq === this._consentSeq) this.crossBorderConsentAt = data.ai.crossBorderConsentAt || ''
           // 站点表 cross-border-consent: false 的站点不征求跨境同意，同意区与相关闸一并隐藏
           this.crossBorderApplies = data.ai.crossBorderConsentApplies !== false
         }

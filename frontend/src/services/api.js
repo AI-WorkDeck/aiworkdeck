@@ -1568,12 +1568,19 @@ export function getCrossBorderConsent() {
   return request({ url: '/api/ai/cross-border-consent', method: 'GET' })
 }
 
+// 改完广播当前状态：设置页可能同时开着（在对话的同意卡里点了同意）
+async function changeCrossBorderConsent(method) {
+  const res = await request({ url: '/api/ai/cross-border-consent', method })
+  uni.$emit?.('awd:consent-changed', (res && (res.data || res).consentAt) || '')
+  return res
+}
+
 export function acceptCrossBorderConsent() {
-  return request({ url: '/api/ai/cross-border-consent', method: 'POST' })
+  return changeCrossBorderConsent('POST')
 }
 
 export function withdrawCrossBorderConsent() {
-  return request({ url: '/api/ai/cross-border-consent', method: 'DELETE' })
+  return changeCrossBorderConsent('DELETE')
 }
 
 export function getSiteStatus() {
