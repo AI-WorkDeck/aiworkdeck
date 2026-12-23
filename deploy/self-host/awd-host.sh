@@ -66,7 +66,8 @@ $other
 port_of() { case $1 in cloud) echo 9696;; case) echo 9797;; app) echo 9898;; esac; }
 user_of() { case $1 in cloud) echo aiworkdeck;; *) echo "aiworkdeck-$1";; esac; }
 pg() { (cd / && sudo -u postgres "$@"); }
-web() { (cd $SITE && sudo -u awdweb -H env NODE_EXTRA_CA_CERTS=$ETC/tls/ca.crt PATH="$PATH" "$@"); }
+# 官网的命令都要知道品牌，否则会写回默认品牌的文字
+web() { (cd $SITE && sudo -u awdweb -H env ${BRAND_DIR:+"AWD_BRAND_DIR=$BRAND_DIR"} NODE_EXTRA_CA_CERTS=$ETC/tls/ca.crt PATH="$PATH" "$@"); }
 jar_of() { find "$1/backend/target" -maxdepth 1 -name 'backend-*.jar' | head -1; }
 
 # ------------------------------------------------------------------ init
@@ -218,14 +219,13 @@ cmd_build() {
   local ref; ref=$(website_ref); [ -n "$ref" ] || die "找不到对应的官网提交，请在 host.env 里写明 WEBSITE_REF"
   echo "官网提交：$ref"
   web git checkout -q -f --detach "$ref"; write_website_env
-  local wb=(env); [ -n "$BRAND_DIR" ] && wb+=("AWD_BRAND_DIR=$BRAND_DIR")
   { web npm ci --no-audit --no-fund && web npm ci --prefix web-workbench --no-audit --no-fund; } > $LOGS/web.log 2>&1 || { tail -20 $LOGS/web.log; die "官网依赖安装失败"; }
   local i
   for i in 1 2 3; do web npm run -s prepare:assets --prefix web-workbench >> $LOGS/web.log 2>&1 && break; [ $i = 3 ] && { tail -5 $LOGS/web.log; die "网页版编辑器的引擎或字体下载失败"; }; done
-  { web "${wb[@]}" npm run -s --if-present brand && web "${wb[@]}" npm run -s build:web && web node scripts/web-artifact.mjs pack && web node scripts/web-artifact.mjs verify public/web "$(web git rev-parse HEAD)"; } >> $LOGS/web.log 2>&1 || { tail -20 $LOGS/web.log; die "网页版编辑器构建失败"; }
+  { web npm run -s --if-present brand && web npm run -s build:web && web node scripts/web-artifact.mjs pack && web node scripts/web-artifact.mjs verify public/web "$(web git rev-parse HEAD)"; } >> $LOGS/web.log 2>&1 || { tail -20 $LOGS/web.log; die "网页版编辑器构建失败"; }
   # 构建时要从 Google 下载几百个字体文件，断一个就失败，所以重试
   for i in 1 2 3 4 5; do
-    web "${wb[@]}" bash scripts/deploy-build-swap.sh > $LOGS/next.log 2>&1 && break
+    web bash scripts/deploy-build-swap.sh > $LOGS/next.log 2>&1 && break
     echo "第 $i 次构建失败：$(grep -m1 -E "Can't resolve|Failed to|rror:" $LOGS/next.log | cut -c1-160)"
     [ $i = 5 ] && { tail -20 $LOGS/next.log; die "官网构建失败。若提示 internal/font/google，说明这台机器连不上 fonts.googleapis.com 和 fonts.gstatic.com"; }
   done
@@ -622,6 +622,7 @@ cmd_start_over() {
   for i in $OPT/cloud/data $OPT/cloud/home $OPT/cloud/var $OPT/app/data $OPT/app/home $OPT/app/var $CASE_DATA $SITE/data; do
     if [ -e "$i" ]; then mv "$i" "$i.before-$t"; fi
   done
+  web git checkout -q -f -- data # 官网仓自带的文件也放在 data 里
   rm -rf $VAR/rehearsal
   echo "已清空。旧数据在 *.before-$t 和数据库 *_before_$t。下一步：install，再 seed"
 }
