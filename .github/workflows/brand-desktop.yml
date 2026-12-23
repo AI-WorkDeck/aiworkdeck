@@ -20,9 +20,9 @@ name: Desktop app for a brand
 on:
   workflow_call:
     inputs:
-      brand_repo: { type: string, required: true, description: Repository that holds the brand folder }
-      brand_ref: { type: string, default: '', description: Its branch, tag or commit; the default branch when empty }
-      brand_path: { type: string, default: '.', description: Folder in it that holds brand.json }
+      brand_repo: { type: string, required: true, description: 'Repository that holds the brand folder' }
+      brand_ref: { type: string, default: '', description: 'Its branch, tag or commit; the default branch when empty' }
+      brand_path: { type: string, default: '.', description: 'Folder in it that holds brand.json' }
       version: { type: string, required: true, description: 'X.Y.Z-<brand id>.<n>, for example 0.98.0-mybrand.1' }
     secrets:
       BRAND_REPO_TOKEN: { required: false, description: 'Token that can read brand_repo, when that is private' }
