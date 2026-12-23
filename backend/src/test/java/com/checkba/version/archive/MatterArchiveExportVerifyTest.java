@@ -147,10 +147,10 @@ class MatterArchiveExportVerifyTest {
         act.setDuration(45_000L);
         act.setSourceAddress("10.0.0.99");
         act.setMetaInfo("{\"note\":\"used " + syntheticBearer + " and " + syntheticApiToken + "\"}");
-        when(activityLogRepository.countForArchive(eq(PROJECT_ID), any())).thenReturn(1L);
-        when(activityLogRepository.findForArchive(eq(PROJECT_ID), any(), any(Pageable.class)))
+        when(activityLogRepository.countForArchive(eq(PROJECT_ID), any(), any())).thenReturn(1L);
+        when(activityLogRepository.findForArchive(eq(PROJECT_ID), any(), any(), any(Pageable.class)))
                 .thenAnswer(inv -> {
-                    Pageable p = inv.getArgument(2);
+                    Pageable p = inv.getArgument(3);
                     if (p.getPageNumber() == 0) {
                         return new PageImpl<>(List.of(act), p, 1L);
                     }
@@ -616,10 +616,10 @@ class MatterArchiveExportVerifyTest {
             ev.setTimestamp(LocalDateTime.of(2026, 12, 19, 10, i));
             threeEvents.add(ev);
         }
-        when(activityLogRepository.countForArchive(eq(PROJECT_ID), any())).thenReturn(3L);
-        when(activityLogRepository.findForArchive(eq(PROJECT_ID), any(), any(Pageable.class)))
+        when(activityLogRepository.countForArchive(eq(PROJECT_ID), any(), any())).thenReturn(3L);
+        when(activityLogRepository.findForArchive(eq(PROJECT_ID), any(), any(), any(Pageable.class)))
                 .thenAnswer(inv -> {
-                    Pageable p = inv.getArgument(2);
+                    Pageable p = inv.getArgument(3);
                     int start = (int) p.getOffset();
                     int end = Math.min(start + p.getPageSize(), threeEvents.size());
                     List<UserActivityLog> slice = start >= threeEvents.size() ? List.of() : threeEvents.subList(start, end);
@@ -865,23 +865,24 @@ class MatterArchiveExportVerifyTest {
                 if (nodeBin == null || nodeBin.isBlank()) nodeBin = "node";
                 Path pubFile = tempDir.resolve("surrogate-firm.pub.pem");
                 Files.writeString(pubFile, keyStatus.publicKeyPem(), StandardCharsets.UTF_8);
+                Process proc = null;
                 try {
-                    Process proc = new ProcessBuilder(nodeBin, cliScript.toAbsolutePath().normalize().toString(),
+                    proc = new ProcessBuilder(nodeBin, cliScript.toAbsolutePath().normalize().toString(),
                             exported.archiveFile().toAbsolutePath().toString(),
                             "--pubkey", pubFile.toAbsolutePath().toString(),
                             "--json")
                             .redirectErrorStream(true)
                             .start();
-                    String stdout = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-                    int code = proc.waitFor();
-                    assertEquals(0, code, "Node CLI must verify Java lone-surrogate ZIP identically: " + stdout);
-                    Map<String, Object> cliReport = mapper.readValue(stdout, new TypeReference<>() {});
-                    assertEquals("verified", cliReport.get("status"));
-                    assertEquals(exported.manifestDigest(), cliReport.get("manifestDigest"));
-                    assertEquals("Dispute \uFFFD Matter", cliReport.get("matterName"));
-                } catch (java.io.IOException ignored) {
-                    // node unavailable
+                } catch (java.io.IOException nodeNotInstalled) {
+                    Assumptions.abort("node is not installed; the standalone verifier was not run");
                 }
+                String stdout = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+                int code = proc.waitFor();
+                assertEquals(0, code, "Node CLI must verify Java lone-surrogate ZIP identically: " + stdout);
+                Map<String, Object> cliReport = mapper.readValue(stdout, new TypeReference<>() {});
+                assertEquals("verified", cliReport.get("status"));
+                assertEquals(exported.manifestDigest(), cliReport.get("manifestDigest"));
+                assertEquals("Dispute \uFFFD Matter", cliReport.get("matterName"));
             }
         } finally {
             Files.deleteIfExists(exported.archiveFile());

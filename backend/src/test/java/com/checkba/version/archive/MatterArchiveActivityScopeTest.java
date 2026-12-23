@@ -61,8 +61,8 @@ class MatterArchiveActivityScopeTest {
     private static final List<String> EXCLUDED =
             List.of("OPEN_FILE", "OPEN_URL", "CLOSE_FILE", "CLOSE_URL", "PAGE_VIEW", "WORK");
     private static final String SCOPE_NOTE =
-            "不含打开文件和网页的时长记录；仅含系统保留期内的记录 / "
-            + "Excludes time records of opened files and web pages; contains only records within the system retention period";
+            "操作记录不含打开文件和网页的时长记录，且仅含系统保留期内的操作记录 / "
+            + "The event list excludes time records of opened files and web pages and contains only events within the system retention period";
 
     @TempDir
     Path tempDir;
@@ -98,10 +98,18 @@ class MatterArchiveActivityScopeTest {
         verifyService = new MatterArchiveVerifyService(keys);
     }
 
+    // 相对当前时间：导出只取保留期内的行，写死日期的话测试半年后会自己变红。
+    private static final LocalDateTime BASE = LocalDateTime.now().minusDays(1).withNano(0);
+    private static final LocalDateTime SINCE = BASE.minusDays(1);
+
     private void insert(long projectId, String type, String target, int minute, Long duration, String meta) {
+        insertAt(projectId, type, target, BASE.plusMinutes(minute), duration, meta);
+    }
+
+    private void insertAt(long projectId, String type, String target, LocalDateTime at, Long duration, String meta) {
         jdbc.update("insert into user_activity_log (user_id, project_id, action_type, target_name, timestamp, duration, meta_info)"
                         + " values (7, ?, ?, ?, ?, ?, ?)",
-                projectId, type, target, LocalDateTime.of(2026, 12, 19, 10, minute), duration, meta);
+                projectId, type, target, at, duration, meta);
     }
 
     /** 六种排除类型各一条，中间夹三条要保留的（ai_tool 两条、类型为 null 一条），外加别的项目一条。 */
@@ -122,8 +130,8 @@ class MatterArchiveActivityScopeTest {
     void archiveQueriesFilterInTheDatabaseAndKeepUntypedRows() {
         insertMixedRows();
 
-        Page<UserActivityLog> first = repository.findForArchive(PROJECT_ID, EXCLUDED, PageRequest.of(0, 2));
-        Page<UserActivityLog> second = repository.findForArchive(PROJECT_ID, EXCLUDED, PageRequest.of(1, 2));
+        Page<UserActivityLog> first = repository.findForArchive(PROJECT_ID, SINCE, EXCLUDED, PageRequest.of(0, 2));
+        Page<UserActivityLog> second = repository.findForArchive(PROJECT_ID, SINCE, EXCLUDED, PageRequest.of(1, 2));
 
         assertEquals(List.of("doc_replace_text", "untyped-row"),
                 first.getContent().stream().map(UserActivityLog::getTargetName).toList());
@@ -133,7 +141,7 @@ class MatterArchiveActivityScopeTest {
         assertEquals(3, first.getTotalElements());
         assertTrue(first.hasNext());
         assertFalse(second.hasNext());
-        assertEquals(3, repository.countForArchive(PROJECT_ID, EXCLUDED));
+        assertEquals(3, repository.countForArchive(PROJECT_ID, SINCE, EXCLUDED));
     }
 
     /** 同一时刻的行按 id 排，跨页才不重不漏。索引让同刻的行天然按 id 倒序读出，去掉查询里的 id 排序这里就会红。 */
@@ -145,7 +153,7 @@ class MatterArchiveActivityScopeTest {
 
         List<String> names = new ArrayList<>();
         for (int page = 0; page < 2; page++) {
-            repository.findForArchive(PROJECT_ID, EXCLUDED, PageRequest.of(page, 1))
+            repository.findForArchive(PROJECT_ID, SINCE, EXCLUDED, PageRequest.of(page, 1))
                     .forEach(row -> names.add(row.getTargetName()));
         }
         assertEquals(List.of("first", "second"), names);
@@ -196,6 +204,28 @@ class MatterArchiveActivityScopeTest {
         assertFalse(verifyTxt.contains("Trail safety cap reached"));
 
         assertBothVerifiersAccept(zip, 3);
+    }
+
+    /** 清理任务还没跑到时，库里会有超过保留期的行；导出自己按保留期取，不靠清理。 */
+    @Test
+    void rowsPastTheRetentionPeriodAreLeftOutEvenWhenStillStored() throws Exception {
+        LocalDateTime now = LocalDateTime.now();
+        insertAt(PROJECT_ID, "ai_tool", "expired-tool", now.minusDays(200), 5L, null);
+        insertAt(PROJECT_ID, "ai_tool", "kept-tool", now.minusDays(179), 5L, null);
+        // 上限等于应导出的条数：计数若没用同一个下限，这里会误报截断。
+        exportService.setTrailCapsForTest(100, 1, 100);
+
+        byte[] zip = export();
+        String manifestText = new String(unzip(zip).get("manifest.json"), StandardCharsets.UTF_8);
+        assertFalse(manifestText.contains("expired-tool"), "row past the retention period must not be exported");
+        assertTrue(manifestText.contains("kept-tool"));
+        Map<String, Object> manifest = mapper.readValue(manifestText, new TypeReference<>() {});
+        Map<String, Object> trail = child(manifest, "activityTrail");
+        assertEquals(1, trail.get("exportedEventCount"));
+        assertEquals(1, trail.get("totalEventCount"));
+        assertEquals(Boolean.FALSE, trail.get("eventsTruncated"));
+        assertEquals(1, child(manifest, "summary").get("totalActivityEventCount"));
+        assertBothVerifiersAccept(zip, 1);
     }
 
     /** 范围外的行再多也不算截断；范围说明在没有任何活动时也照写。 */

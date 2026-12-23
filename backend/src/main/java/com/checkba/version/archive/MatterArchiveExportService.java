@@ -11,6 +11,7 @@ import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.ProjectRepository;
 import com.checkba.repository.UserActivityLogRepository;
 import com.checkba.service.LangText;
+import com.checkba.service.UserActivityLogService;
 import com.checkba.storage.ProjectStorageResolver;
 import com.checkba.util.ProductIdentity;
 import com.checkba.version.FileChange;
@@ -87,14 +88,14 @@ public class MatterArchiveExportService {
 
     /**
      * Time records of opened files and web pages. They are left out of archives; the manifest and
-     * VERIFY.txt say so ({@code excludedEventTypes} / {@code eventsScopeNote}). Filtered in the
-     * database query, so counts and the safety cap only cover rows in scope.
+     * VERIFY.txt say so ({@code excludedEventTypes} / {@code eventsScopeNote}). These types and rows
+     * older than the retention period are filtered in the database query, so counts and the safety cap only cover rows in scope.
      */
     static final List<String> EXCLUDED_ACTIVITY_TYPES = List.of(
             "OPEN_FILE", "OPEN_URL", "CLOSE_FILE", "CLOSE_URL", "PAGE_VIEW", "WORK");
     static final String ACTIVITY_SCOPE_NOTE =
-            "不含打开文件和网页的时长记录；仅含系统保留期内的记录 / "
-            + "Excludes time records of opened files and web pages; contains only records within the system retention period";
+            "操作记录不含打开文件和网页的时长记录，且仅含系统保留期内的操作记录 / "
+            + "The event list excludes time records of opened files and web pages and contains only events within the system retention period";
 
     private static final int DEFAULT_MAX_HISTORY_COMMITS = 10_000;
     private static final int DEFAULT_MAX_ACTIVITY_EVENTS = 50_000;
@@ -412,7 +413,8 @@ public class MatterArchiveExportService {
         }
 
         // 3. Collect redacted Activity Log & AI/Redline conversation audit trail (paginated, no silent truncation).
-        PaginatedTrail activityEventsTrail = collectRedactedActivityEvents(projectId);
+        PaginatedTrail activityEventsTrail = collectRedactedActivityEvents(projectId,
+                LocalDateTime.ofInstant(exportedAt, persistenceZone).minusDays(UserActivityLogService.RETENTION_DAYS));
         PaginatedTrail aiConversationsTrail = collectRedactedAiConversations(projectId);
         List<Map<String, Object>> activityEvents = activityEventsTrail.items();
         List<Map<String, Object>> aiConversations = aiConversationsTrail.items();
@@ -920,9 +922,9 @@ public class MatterArchiveExportService {
         }
     }
 
-    private PaginatedTrail collectRedactedActivityEvents(long projectId) {
+    private PaginatedTrail collectRedactedActivityEvents(long projectId, LocalDateTime since) {
         if (activityLogRepository == null) return new PaginatedTrail(List.of(), 0L, false);
-        long totalAvailable = activityLogRepository.countForArchive(projectId, EXCLUDED_ACTIVITY_TYPES);
+        long totalAvailable = activityLogRepository.countForArchive(projectId, since, EXCLUDED_ACTIVITY_TYPES);
         List<Map<String, Object>> out = new ArrayList<>();
         int pageNum = 0;
         boolean truncated = false;
@@ -930,7 +932,7 @@ public class MatterArchiveExportService {
             int remaining = maxActivityEvents - out.size();
             int pageSize = Math.min(ACTIVITY_PAGE_SIZE, remaining);
             Page<UserActivityLog> page = activityLogRepository.findForArchive(
-                    projectId, EXCLUDED_ACTIVITY_TYPES, PageRequest.of(pageNum, pageSize));
+                    projectId, since, EXCLUDED_ACTIVITY_TYPES, PageRequest.of(pageNum, pageSize));
             if (page == null || page.isEmpty()) break;
             for (UserActivityLog row : page.getContent()) {
                 if (out.size() >= maxActivityEvents) {
@@ -1110,7 +1112,7 @@ public class MatterArchiveExportService {
               .append(", activityTruncated=").append(activityTruncated)
               .append("); see manifest.json counts.\n");
         }
-        sb.append("Activity scope / 活动记录范围: ").append(ACTIVITY_SCOPE_NOTE).append("\n");
+        sb.append("Event list scope / 操作记录范围: ").append(ACTIVITY_SCOPE_NOTE).append("\n");
         sb.append("Manifest SHA-256 / 清单摘要: ").append(manifestDigestHex).append("\n");
         if (sig != null) {
             sb.append("Ed25519 Signature / 数字签名: PRESENT (keyId=").append(sig.keyId())

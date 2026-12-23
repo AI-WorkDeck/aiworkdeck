@@ -34,19 +34,20 @@ public interface UserActivityLogRepository extends JpaRepository<UserActivityLog
     List<UserActivityLog> findTop20000ByUserIdAndProjectIdOrderByTimestampAsc(Long userId, Long projectId);
 
     /**
-     * 项目级防篡改归档导出用：按时间升序分页读取类型不在 excludedTypes 内的活动记录（由导出服务脱敏）。
+     * 项目级防篡改归档导出用：按时间升序分页读取 since 起、类型不在 excludedTypes 内的活动记录（由导出服务脱敏）。
+     * since 是保留期下限：每日清理有间隙，库里可能还有超期的行，不能靠清理来保证。
      * action_type 为 null 的行要保留：SQL 里 {@code null not in (...)} 不为真，不单独写 is null 会被一起滤掉。
      * 同一时刻的行再按 id 排，翻页才不会重复或漏行。
      */
-    @Query("select a from UserActivityLog a where a.projectId = :projectId"
+    @Query("select a from UserActivityLog a where a.projectId = :projectId and a.timestamp >= :since"
             + " and (a.actionType is null or a.actionType not in :excludedTypes) order by a.timestamp asc, a.id asc")
-    Page<UserActivityLog> findForArchive(@Param("projectId") Long projectId,
+    Page<UserActivityLog> findForArchive(@Param("projectId") Long projectId, @Param("since") LocalDateTime since,
             @Param("excludedTypes") java.util.Collection<String> excludedTypes, Pageable pageable);
 
     /** 项目级防篡改归档导出用：与 findForArchive 同一范围的条数（用于标注截断边界）。 */
-    @Query("select count(a) from UserActivityLog a where a.projectId = :projectId"
+    @Query("select count(a) from UserActivityLog a where a.projectId = :projectId and a.timestamp >= :since"
             + " and (a.actionType is null or a.actionType not in :excludedTypes)")
-    long countForArchive(@Param("projectId") Long projectId,
+    long countForArchive(@Param("projectId") Long projectId, @Param("since") LocalDateTime since,
             @Param("excludedTypes") java.util.Collection<String> excludedTypes);
 
     /** 兼容保留：按时间升序取该项目最多 500 条活动轨迹。 */
