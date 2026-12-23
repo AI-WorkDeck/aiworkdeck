@@ -25,7 +25,7 @@
       />
 
       <!-- 读不到就说读不到：画成「补充案件信息」会让律师以为没填过，填了就盖掉原来的 -->
-      <view v-if="profileError" class="home-template-line">
+      <view v-if="profileError" class="home-template-line home-error-line">
         <AwdInlineError :error="profileError" :message-text="loadErrorText(profileError, $t)" @action="retryProfile" />
       </view>
 
@@ -50,6 +50,7 @@
 <script>
 import { nextStepIn } from '@/components/project-home/nextStepFlow.js'
 import AwdInlineError from '@/components/AwdInlineError.vue'
+import { dropHeldKey } from '@/components/project-home/actionGuard.js'
 import { errorText } from '@/utils/errorToast.js'
 import ProfileHeader from '@/components/project-home/ProfileHeader.vue'
 import ActivityFeed from '@/components/project-home/ActivityFeed.vue'
@@ -165,6 +166,7 @@ export default {
     this.syncAccess()
   },
   mounted() {
+    this.$el.addEventListener('keydown', dropHeldKey, true)
     this.load()
     // 换了身份：身份重新确认之前（宿主会让本面板 refresh）按「还不知道」处理
     this.offSession = onSessionChanged(() => { this.access = null })

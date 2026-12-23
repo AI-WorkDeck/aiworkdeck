@@ -83,7 +83,7 @@
       </view>
       </Transition>
 
-      <AwdInlineError v-if="settled && loadError" :error="loadError" :message-text="loadErrorText(loadError, tr)" @action="refresh" />
+      <AwdInlineError v-if="settled && shownError" :error="shownError" :message-text="loadErrorText(shownError, tr)" @action="refresh" />
 
       <!-- 空项目 -->
       <template v-if="showDropZone">
@@ -196,11 +196,10 @@ import { isDone } from '@/components/calendar/taskUtils.js'
 import { taskStore, loadProjectTasks, createTask, updateTask, deleteTask, subscribe } from '@/utils/taskStore.js'
 import { SLOW_MS, loadOverview, overviewPart, profileField, saveProfileField, rereadProfile } from '@/utils/projectOverviewStore.js'
 import { GROUP_LIMIT, chooseHero, urgentTask, heroActions, heroPeers, peersText, heroTimeLine, taskWhen, buildTaskRows, isMine, fileRows, loadErrorText, nextStepDraft, msToNextMidnight } from '@/components/project-home/overviewNext.js'
+import { createActionGuard, dropHeldKey } from '@/components/project-home/actionGuard.js'
 import { completeNextStep, undoNextStep, isDraftTwin } from '@/components/project-home/nextStepFlow.js'
 
 const UNDO_MS = 6000
-/** 连点只算一次：完成后主角立刻换成下一件，第二下会落在下一件的同一个按钮上。 */
-const DOUBLE_CLICK_MS = 600
 /** 占位行只要「有这一行」：算行时就不把下一步的文字带进来 */
 const RESERVED = 'reserved'
 const NO_FILES = { recent: [], total: 0, templateFileId: null, rootNames: [] }
@@ -228,6 +227,8 @@ export default {
     hasClientMembers: { type: Boolean, default: null },
     /** 宿主提供：重查我在这份案卷里的身份，有结论（或等够了）才返回我现在能不能改 */
     recheckAccess: { type: Function, default: null },
+    /** 左栏的概览面板正开着（它会显示档案读不到） */
+    homeOpen: { type: Boolean, default: false },
     /** 宿主正在导入文件 */
     importing: { type: Boolean, default: false },
     /** 右侧面板此刻正列着「近期对话」：同屏不列第二遍 */
@@ -308,10 +309,21 @@ export default {
     loadError() {
       return this.coreError || this.partError('files')
     },
+    /**
+     * 画出来的那条。档案读不到时左栏也会说：它正说着、而主角是到点的任务（与档案无关）时，这里不重复。
+     * 没有到点的任务时一定要说：主角本该可能是手填的下一步，不能拿别的事顶上。
+     */
+    shownError() {
+      if (this.tasksUnread) return this.tasksUnread
+      const told = this.homeOpen && !this.rules.provisional && !!urgentTask(this.tasks, this.rules, this.now)
+      return (!told && this.partError('profile')) || this.partError('files')
+    },
+    tasksUnread() {
+      return this.rules.isClient || (this.taskEntry && this.taskEntry.loadedAt) ? null : this.tasksError
+    },
     /** 任务或档案没取到：除了到点的任务，谁当主角说不准 */
     coreError() {
-      if (this.rules.isClient) return null
-      return (this.tasksError && !(this.taskEntry && this.taskEntry.loadedAt) && this.tasksError) || this.partError('profile')
+      return this.tasksUnread || this.partError('profile')
     },
     taskEntry() {
       return taskStore.byProject[String(this.projectId)] || null
@@ -468,12 +480,10 @@ export default {
     },
   },
   created() {
-    // 不进响应式：上一次的行、定时器、在途标志
+    // 不进响应式：上一次的行、定时器、写动作的闸
     this.keptRows = {}
     this.forgotten = false
-    this.lockedUntil = 0
-    this.undoing = false
-    this.completion = null
+    this.guard = createActionGuard()
     this.tasksRun = { loading: 0, stale: false }
     this.barSeq = 0
     this.barHeld = { pointer: false, focus: false }
@@ -486,7 +496,7 @@ export default {
   mounted() {
     this.load()
     this.offSession = onSessionChanged(() => this.forget())
-    this.$el.addEventListener('keydown', this.dropHeldKey, true)
+    this.$el.addEventListener('keydown', dropHeldKey, true)
     this.unsubscribe = subscribe((event) => {
       // AI 或别处改了任务：缓存已作废，重取
       if (event.kind === 'external') this.loadTasks()
@@ -653,9 +663,7 @@ export default {
       this.dropActive = false
       this.heroSwapped = false
       this.nextRevealed = false
-      this.lockedUntil = 0
-      this.undoing = false
-      this.completion = null
+      this.guard = createActionGuard()
     },
 
     // ---- 现在几点：主角按本机日期算，跨过零点要重选 ----
@@ -674,8 +682,8 @@ export default {
     // ---- 完成 / 撤销 ----
     /** task 为空 = 手填的下一步；event 只用来分辨键盘触发（click.detail 为 0） */
     complete(task, event) {
-      if (!this.rules.canEdit || this.completion || this.undoing || Date.now() < this.lockedUntil) return
-      this.lockedUntil = Date.now() + DOUBLE_CLICK_MS
+      const guard = this.guard
+      if (!this.rules.canEdit || !guard.begin()) return
       const pid = this.projectId
       const text = this.nextStep
       const recordTask = this.hasClientMembers === false // 按点下去那一刻算：重查身份时名单会短暂回到「不知道」
@@ -688,51 +696,34 @@ export default {
       else this.completingNext = { draft: nextStepDraft(pid, text, now), knownIds }
       this.showBar(bar)
       if (event && event.detail === 0) this.followFocus()
-      this.completion = (async () => {
+      return (async () => {
         try {
-          if (task) {
-            await updateTask(task.id, { status: 'DONE' })
-            return true
-          }
-          if (!(await this.stillLawyer())) {
-            this.replaceBar(bar, null)
-            return false
-          }
+          if (task) return await updateTask(task.id, { status: 'DONE' })
+          if (!(await this.stillLawyer())) return this.replaceBar(bar, null)
           const done = await completeNextStep({ projectId: pid, text, now, knownIds, recordTask }, this.nextStepDeps(pid))
           bar.taskId = done.taskId
           if (done.changed) this.replaceBar(bar, done.denied ? null : { ...bar, blocked: 'complete' })
-          return !done.changed
         } catch (e) {
           this.replaceBar(bar, null)
           uni.showToast({ title: errorText(e, this.$t('projects.saveFailed')), icon: 'none' })
-          return false
         } finally {
+          guard.end()
           // 换了项目的话这几样已经重置过，不动新项目的
           if (pid === this.projectId) {
             this.completingId = null
             this.completingNext = null
-            this.completion = null
+            this.armUndo() // 6 秒从能撤的时候算起
           }
         }
       })()
-      return this.completion
     },
-    /** 按住回车不放会连着触发点击：完成之后焦点到了「撤销」，接着就撤销了。重复的一律不算 */
-    dropHeldKey(event) {
-      if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
-    },
-    async undo(event) {
-      const bar = this.undoBar
-      // 键盘连按两下「标为完成」：第二下落在刚接过焦点的「撤销」上，不算
-      if (event && event.detail === 0 && Date.now() < this.lockedUntil) return
-      if (!this.rules.canEdit || !bar || bar.blocked || this.undoing) return
-      this.undoing = true
+    async undo() {
+      const bar = this.undoBar, guard = this.guard
+      if (!this.rules.canEdit || !bar || bar.blocked || !guard.begin()) return
       const pid = this.projectId
       const held = this.barHasFocus() // 收尾时再看就晚了：主角重新画出来的那一下会把焦点弄丢
       clearTimeout(this.undoTimer)
       try {
-        // 手太快：完成还没落定就点了撤销，等它落定再撤
-        if (this.completion && !(await this.completion)) return
         let changed = false
         if (bar.kind === 'task') await updateTask(bar.taskId, { status: 'OPEN' })
         else if (!(await this.stillLawyer())) return this.replaceBar(bar, null, held)
@@ -741,10 +732,8 @@ export default {
       } catch (e) {
         uni.showToast({ title: errorText(e, this.$t('projects.saveFailed')), icon: 'none' })
       } finally {
-        if (pid === this.projectId) {
-          this.undoing = false
-          this.armUndo()
-        }
+        guard.end()
+        if (pid === this.projectId) this.armUndo()
       }
     },
     /**
@@ -782,6 +771,9 @@ export default {
       else this.undoBar = null
       if (!held) return
       await this.$nextTick()
+      // 等的时候他已经去别处了（比如在对话框里打字）：不把焦点抢回来，否则接着一个回车又完成了一件
+      const at = document.activeElement
+      if (at && at !== document.body && !at.closest('.next-undo')) return
       this.focusHero()
     },
     barHasFocus() {
@@ -791,7 +783,7 @@ export default {
     armUndo() {
       clearTimeout(this.undoTimer)
       const bar = this.undoBar
-      if (!bar || this.undoing || this.barHeld.pointer || this.barHeld.focus) return
+      if (!bar || this.guard.busy || this.barHeld.pointer || this.barHeld.focus) return
       this.undoTimer = setTimeout(() => this.replaceBar(bar, null), UNDO_MS)
     },
     holdUndo(by) {
@@ -806,7 +798,10 @@ export default {
      * 键盘完成之后焦点落到「撤销」：列表行没了会掉回页面开头；主角的按钮还在，但已经是下一件的了
      */
     async followFocus() {
+      const pressed = document.activeElement
       await this.$nextTick()
+      const at = document.activeElement
+      if (at && at !== document.body && at !== pressed) return // 已经去别处了
       if (this.$refs.undoButton) this.$refs.undoButton.focus()
     },
     /** 撤销条没了，焦点交给主角的主按钮；没有就主角标题，再没有就列表第一行 */

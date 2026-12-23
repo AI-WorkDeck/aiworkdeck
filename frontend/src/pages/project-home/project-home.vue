@@ -31,6 +31,7 @@
           :access-ready="accessReady"
           :has-client-members="null"
           :recheck-access="loadAccess"
+          home-open
           :importing="importing"
           @open-task="openTask"
           @open-file="onOpenFile"

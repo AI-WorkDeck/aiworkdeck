@@ -104,6 +104,7 @@ import { profileRows, PROFILE_EDIT_ORDER } from '@/components/project-home/overv
 import { t } from '@/i18n'
 import AwdSelect from '@/components/AwdSelect.vue'
 import LinkGlyph from '@/components/project-home/LinkGlyph.vue'
+import { dropEarlyPick } from '@/components/project-home/actionGuard.js'
 
 // 用 getter 动态取词，确保热切换语言时立即生效
 const PLACEHOLDERS = {
@@ -163,20 +164,17 @@ export default {
       if (!can) this.leaveEdit()
     },
   },
+  created() {
+    this.selectShownAt = 0 // 事项类型的选项是什么时候展开的
+  },
   mounted() {
-    // 捕获段：赶在按钮、字段行与 AwdSelect 各自的回车处理之前
-    this.$el.addEventListener('keydown', this.dropHeldKey, true)
+    // 捕获段：赶在 AwdSelect 自己的回车处理之前。按住不放的重复键由 ProjectHomePane 在外层统一拦掉
+    this.$el.addEventListener('keydown', this.onPanelKey, true)
   },
   methods: {
-    /**
-     * 按住回车 / 空格不放，系统会连发 keydown：第一下进编辑，后面几下接着展开选项、选中第一项，
-     * 就替律师存了一个他没选过的事项类型。重复的一律不算；在输入框里连打空格、Shift+回车换行照常。
-     */
-    dropHeldKey(event) {
-      if (!event.repeat || (event.key !== 'Enter' && event.key !== ' ')) return
-      if (['INPUT', 'TEXTAREA'].includes(event.target.tagName) && (event.key === ' ' || event.shiftKey)) return
-      event.preventDefault()
-      event.stopPropagation()
+    onPanelKey(event) {
+      if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) this.selectShownAt = 0 // 动手挑了，就不是误触
+      dropEarlyPick(event, this.selectShownAt)
     },
     fieldLabel(f) {
       const key = 'projects.profileField.' + f.fieldKey
@@ -231,7 +229,10 @@ export default {
       const select = [].concat(this.$refs.matterSelect || [])[0]
       if (!select) return
       this.stopSelectWatch = this.$watch(() => select.open, (shown) => {
-        if (shown) return
+        if (shown) {
+          this.selectShownAt = Date.now()
+          return
+        }
         // 取消已经由 cancel 事件处理过；还停在这一格说明又选了同一项：没变就不存，上次没存成的再试一次
         if (this.editingKey === 'matterType') this.commitEdit()
         this.focusField('matterType')
@@ -240,7 +241,12 @@ export default {
       select.openMenu()
       await this.$nextTick()
       // 不带滚动：左栏一滚，AwdSelect 会把刚展开的菜单收掉
-      select.$el.querySelectorAll('.awd-select-item')[Math.max(0, select.value)]?.focus({ preventScroll: true })
+      const item = select.$el.querySelectorAll('.awd-select-item')[Math.max(0, select.value)]
+      if (!item) return
+      item.focus({ preventScroll: true })
+      // 排在末尾的选项：只滚菜单自己，让它露出来
+      const menu = item.closest('.awd-select-menu')
+      menu.scrollTop = Math.max(0, item.offsetTop + item.offsetHeight - menu.clientHeight)
     },
     async focusField(fieldKey) {
       await this.$nextTick()
@@ -315,7 +321,9 @@ export default {
       this.draft = value
       this.opened = opened
       this.conflict = conflict
-      this.focusNextStep()
+      // 存的时候他已经去别处打字了：不抢焦点，否则他接着按回车就等于「用我的替换」
+      const at = document.activeElement
+      if (!at || at === document.body || this.$el.contains(at)) this.focusNextStep()
       this.takeMatterSelect(false)
     },
   },

@@ -597,3 +597,21 @@ test('样式源码检查（不是真排版）——切换器下拉的两项案�
   const items = [...PAGE.matchAll(/class="([^"]*\bswitcher-archive\b[^"]*)"[^>]*@tap="([^"]*)"/g)].map((m) => [m[1], m[2]])
   assert.deepEqual(items, [['switcher-item switcher-archive', "openMatterArchive('export')"], ['switcher-item switcher-archive', "openMatterArchive('verify')"]])
 })
+
+test('「左栏概览正开着」传给主列：开着才为真，收起、别的面板、对话模式都不算；直链页恒为真', () => {
+  const open = (over) => host({ leftPaneKey: 'home', sidebarCollapsed: false, ...over }).vm.overviewHomeOpen
+  assert.equal(open({}), true)
+  for (const over of [{ sidebarCollapsed: true }, { leftPaneKey: 'files' }, { isChatMode: true }]) assert.equal(open(over), false)
+  assert.match(PAGE, /<ProjectNextPane[\s\S]{0,800}:home-open="overviewHomeOpen"/)
+  assert.match(readFileSync(new URL('../../src/pages/project-home/project-home.vue', import.meta.url), 'utf8'), /<ProjectNextPane[\s\S]{0,500}\n\s+home-open\n/)
+})
+
+test('样式源码检查（不是真排版）——左栏错误框上边距：上面没有案件信息块时补 12px，与接在它下面时相同；别的行不变', () => {
+  const css = readFileSync(new URL('../../src/components/project-home/project-home-pane.scss', import.meta.url), 'utf8')
+  const pane = readFileSync(new URL('../../src/components/project-home/ProjectHomePane.vue', import.meta.url), 'utf8')
+  const header = readFileSync(new URL('../../src/components/project-home/ProfileHeader.vue', import.meta.url), 'utf8')
+  assert.match(css, /\.home-error-line:first-child \{\s*padding-top: var\(--awd-space-3\);\s*\}/)
+  assert.match(header, /\.profile-header \{\s*padding: var\(--awd-space-2\) var\(--awd-panel-pad-x\) var\(--awd-space-3\);/, '接在案件信息块下面时，间距来自它的下内边距')
+  assert.match(css, /\.home-template-line \{\s*padding: 0 var\(--awd-panel-pad-x\) var\(--awd-space-3\);/)
+  assert.equal(pane.split('home-error-line').length - 1, 1)
+})

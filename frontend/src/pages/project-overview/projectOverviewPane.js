@@ -53,10 +53,14 @@ export const projectOverviewPaneComputed = {
   overviewHidesTabs() {
     return this.overviewSettled && this.overviewReady && !this.isChatMode && this.overviewAudience === 'lawyer'
   },
+  /** 左栏的「项目概览」面板正露着 */
+  overviewHomeOpen() {
+    return this.leftPaneKey === 'home' && !this.sidebarCollapsed && !this.isChatMode
+  },
   showProjectNext() {
     return this.overviewSettled && overviewCenterMode({
       audience: this.overviewAudience,
-      homeOpen: this.leftPaneKey === 'home' && !this.sidebarCollapsed && !this.isChatMode,
+      homeOpen: this.overviewHomeOpen,
     }) === 'overview'
   },
   /** 我在这份案卷里的成员角色；项目主人不一定在名单里 */
