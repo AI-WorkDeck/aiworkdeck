@@ -305,7 +305,7 @@
   "panel.m.err.gone": "“{name}” không còn trong dự án. Hãy chọn lại Sửa trong AI WorkDeck.",
   "panel.m.err.tool": "AI WorkDeck không xử lý được tệp: {reason}",
   "view.card.name": "Summit Legal",
-  "plugin.author": "AI WorkDeck",
+  "plugin.author": "[[brand]]",
   "panel.m.area.taiwan": "Luật doanh nghiệp Đài Loan",
   "panel.card.mpLocked": "Sàn hồ sơ (cần gói truy cập)",
   "panel.card.mpOpen": "{n} yêu cầu đang mở",

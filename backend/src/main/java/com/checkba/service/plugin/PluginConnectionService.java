@@ -74,8 +74,7 @@ public class PluginConnectionService {
     /** Hosts that may receive a signed account identity: the brand's firm portals and one partner deployment. */
     private static boolean isAwdAccountHost(String host) {
         // BSH's deployment of the lawyer desk (aifirm-partner-bsh, dev-board #1933)
-        return "app.bshventures.com".equals(host) || com.checkba.brand.BrandConfig.get().list("sites.cn.hosts.firmPortals")
-                .stream().anyMatch(portal -> portal.split("/")[0].equals(host));
+        return "app.bshventures.com".equals(host) || com.checkba.brand.BrandConfig.get().firmPortalHosts().contains(host);
     }
     private static final Set<String> AWD_ACCOUNT_CONFLICT_CODES = Set.of(
             "slots_full", "already_bid", "already_selected", "profile_incomplete", "bid_closed");

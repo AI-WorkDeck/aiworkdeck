@@ -1,7 +1,7 @@
 {
   "plugin.name": "DPIA 워크벤치",
   "plugin.description": "데이터 보호 영향 평가: 소스 추적, 사실 확인, Q&A 후속 조치, 위험 및 개선, 지속적인 재평가, 버전 관리된 보고서. Zhu Lingfeng의 DSH DPIA Workbench를 각색한 것으로 Node.js, Python, LibreOffice가 필요합니다.",
-  "plugin.author": "AI WorkDeck (업스트림: Zhu Lingfeng / The-Data-Galaxy)",
+  "plugin.author": "[[brand]] (업스트림: Zhu Lingfeng / The-Data-Galaxy)",
   "setting.nodePath.label": "Node.js 실행 파일",
   "setting.nodePath.description": "비워 두면 시스템 PATH의 node를 사용합니다. Node.js 20 이상이 필요합니다.",
   "setting.pythonPath.label": "Python 실행 파일",

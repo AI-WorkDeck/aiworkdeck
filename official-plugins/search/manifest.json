@@ -1,9 +1,9 @@
 {
   "id": "search",
   "name": "项目搜索",
-  "version": "1.0.23",
+  "version": "1.0.24",
   "description": "按正文、标签搜索项目文件，并定位到文档。",
-  "author": "AI WorkDeck",
+  "author": "[[brand]]",
   "permissions": ["file_read"],
   "frontendEntry": "web/index.html",
   "contributes": {

@@ -2,7 +2,7 @@
  "aifirm-partner": {
   "author": "AI WorkDeck",
   "backendJars": [
-   "aifirm-partner-1.0.15.jar"
+   "aifirm-partner-1.0.16.jar"
   ],
   "contributes": {
    "connections": [
@@ -192,7 +192,7 @@
  "baoqingtian": {
   "author": "AI WorkDeck",
   "backendJars": [
-   "baoqingtian-1.0.7.jar"
+   "baoqingtian-1.0.8.jar"
   ],
   "description": "连接包晴天律师账号，在独立工作区浏览案源广场、管理平台图文笔记和草稿。先打开一个项目再使用。",
   "frontendEntry": "web/index.html",
@@ -1205,7 +1205,7 @@
  "tencent-meeting": {
   "author": "AI WorkDeck",
   "backendJars": [
-   "tencent-meeting-1.1.5.jar"
+   "tencent-meeting-1.1.6.jar"
   ],
   "contributes": {
    "views": [

@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.skill;
 
+import com.checkba.service.LangText;
 import com.checkba.service.SystemSettingService;
 import com.checkba.service.ai.PluginService;
 import com.checkba.service.pack.BuildProfile;
@@ -529,6 +530,9 @@ public class SkillRegistry {
             Map<String, Object> cast = (Map<String, Object>) parsed;
             raw = cast;
         }
+        // Only a skill that asks for it gets the names of the brand: the ones we ship do. What a user wrote stays as written.
+        boolean branded = Boolean.TRUE.equals(raw.get("brand_tokens")) && !Boolean.TRUE.equals(asBoolean(raw.get("authored_locally")));
+        if (branded) raw = withBrandNames(raw);
 
         SkillDefinition skill = new SkillDefinition();
         skill.setId(asString(raw.get("id")));
@@ -593,13 +597,15 @@ public class SkillRegistry {
                     skill.getId(), skill.getPromptFile(), skillDir);
             return null;
         }
-        skill.setPromptTemplate(Files.readString(prompt.toPath(), StandardCharsets.UTF_8));
+        String zh = Files.readString(prompt.toPath(), StandardCharsets.UTF_8);
+        skill.setPromptTemplate(branded ? LangText.zh(zh) : zh);
 
         // 英文 prompt 模板（约定文件名 prompt.en.md，可选）：存在即加载，英文模式注入时优先用它。
         // 扫描期两版都读进内存——语言是运行期设置，切换语言不需要 rescan。
         File promptEn = new File(skillDir, "prompt.en.md");
         if (promptEn.isFile()) {
-            skill.setPromptTemplateEn(Files.readString(promptEn.toPath(), StandardCharsets.UTF_8));
+            String en = Files.readString(promptEn.toPath(), StandardCharsets.UTF_8);
+            skill.setPromptTemplateEn(branded ? LangText.en(en) : en);
         }
         // 法域清单（约定目录 checklists/*.md，可选，dev-board#1957）：按文件名排序追加到中英两版 prompt 末尾。
         // 清单按「文档的语言/法域」取用而不是按应用语言，所以两版都带全；每份清单自己写明适用条件。
@@ -616,6 +622,17 @@ public class SkillRegistry {
             }
         }
         return skill;
+    }
+
+    /** [[brand]] 等品牌令牌换成实际名称；键名以 _en 结尾的是英文文案。 */
+    private static Map<String, Object> withBrandNames(Map<String, Object> yml) {
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        yml.forEach((key, value) -> {
+            java.util.function.UnaryOperator<Object> named = v -> !(v instanceof String text) ? v
+                    : key.endsWith("_en") ? LangText.en(text) : LangText.zh(text);
+            out.put(key, value instanceof List<?> list ? list.stream().map(named).collect(java.util.stream.Collectors.toList()) : named.apply(value));
+        });
+        return out;
     }
 
     /**

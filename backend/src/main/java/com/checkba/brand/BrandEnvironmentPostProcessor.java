@@ -24,6 +24,9 @@ public class BrandEnvironmentPostProcessor implements EnvironmentPostProcessor, 
 
     @Override
     public void postProcessEnvironment(ConfigurableEnvironment environment, SpringApplication application) {
+        // For plugin jars, which run in this process and know no brand
+        System.setProperty("awd.host.name", BrandConfig.get().name());
+        System.setProperty("awd.host.data-dir", BrandConfig.get().dataDir().toString());
         environment.getPropertySources().addLast(new MapPropertySource("awdBrand", BrandConfig.get().properties()));
     }
 }

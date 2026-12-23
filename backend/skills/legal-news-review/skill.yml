@@ -1,13 +1,14 @@
 # SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Community wish: https://github.com/AI-WorkDeck/aiworkdeck/pull/1628 (maryhung0904).
+# Community wish: pull request 1628 (maryhung0904).
 id: legal-news-review
 name: 法律资讯审校
 name_en: Legal News Review
 description: 发布法律资讯、月刊或法律通讯前，按约定范围逐项核对法规、案例、日期、链接与署名，输出有来源的问题清单；无法核实的事项保留待确认，仅在用户要求时修订原稿。
 description_en: Review legal news, newsletters or monthly bulletins before publication, checking authorities, cases, dates, links and attribution within the agreed scope. Provide sourced findings, flag unresolved checks, and edit the draft only when requested.
-author: AI WorkDeck
-author_url: https://github.com/AI-WorkDeck/aiworkdeck
+brand_tokens: true
+author: "[[brand]]"
+author_url: "[[source.url]]"
 version: 1.0.0
 license: AGPL-3.0-or-later
 credits:

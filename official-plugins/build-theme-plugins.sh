@@ -17,5 +17,6 @@ for plugin in ['theme-inkwash-zen','theme-anime-twilight','theme-aurora-glass']:
    assert not f.is_symlink()
    info=zipfile.ZipInfo(str(f.relative_to(base)),(2026,10,27,0,0,0));info.compress_type=zipfile.ZIP_DEFLATED;info.external_attr=0o100644<<16
    z.writestr(info,f.read_bytes())
+ import subprocess;subprocess.run([sys.executable,str(root/'brand_zip.py'),str(target)],check=True)
  print(target)
 PY

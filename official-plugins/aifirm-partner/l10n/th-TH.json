@@ -305,7 +305,7 @@
   "panel.m.err.gone": "ไม่พบ “{name}” ในโปรเจกต์แล้ว โปรดเลือก แก้ไขใน AI WorkDeck อีกครั้ง",
   "panel.m.err.tool": "AI WorkDeck ไม่สามารถจัดการไฟล์ได้: {reason}",
   "view.card.name": "Summit Legal",
-  "plugin.author": "AI WorkDeck",
+  "plugin.author": "[[brand]]",
   "panel.m.area.taiwan": "กฎหมายบริษัทไต้หวัน",
   "panel.card.mpLocked": "ตลาดคดีความ (ต้องมีบัตรผ่าน)",
   "panel.card.mpOpen": "คำขอที่เปิดอยู่ {n} รายการ",

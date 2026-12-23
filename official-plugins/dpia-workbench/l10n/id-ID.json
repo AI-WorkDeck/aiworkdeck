@@ -1,7 +1,7 @@
 {
   "plugin.name": "Meja Kerja DPIA",
   "plugin.description": "Penilaian Dampak Perlindungan Data: penelusuran sumber, konfirmasi fakta, tindak lanjut tanya jawab, risiko & perbaikan, penilaian ulang berkelanjutan, dan laporan berversi. Diadaptasi dari DSH DPIA Workbench milik Zhu Lingfeng; memerlukan Node.js, Python, dan LibreOffice.",
-  "plugin.author": "AI WorkDeck (Hulu: Zhu Lingfeng / The-Data-Galaxy)",
+  "plugin.author": "[[brand]] (Hulu: Zhu Lingfeng / The-Data-Galaxy)",
   "setting.nodePath.label": "Executable Node.js",
   "setting.nodePath.description": "Biarkan kosong untuk menggunakan node dari PATH sistem; memerlukan Node.js 20 atau lebih baru.",
   "setting.pythonPath.label": "Executable Python",
