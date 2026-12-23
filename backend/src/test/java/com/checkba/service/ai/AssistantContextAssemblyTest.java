@@ -103,7 +103,7 @@ class AssistantContextAssemblyTest {
         for (boolean assistantChat : new boolean[] {false, true}) {
             if (assistantChat) chatWithAssistant();
             var sent = assembler.assemble("conv", "run-1", answer, null, null, null, null, "88", AgentMode.AGENT, 1L, null);
-            assertEquals(assistantChat, sent.get(sent.size() - 1).toString().contains("[张三案: matterId=21]"));
+            assertEquals(assistantChat, sent.get(sent.size() - 1).toString().contains("[matterId=21：张三案]"));
         }
     }
 

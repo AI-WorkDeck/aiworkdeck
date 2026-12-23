@@ -115,6 +115,11 @@ export default {
     async persistOnce() {
       const patch = this.changes()
       if (!patch) return
+      // 给没改过名的默认助理起名：头像上跟着旧名字的首字换成新名字的，不然会露出库里旧名字的首字
+      if (patch.name != null && this.saved.name !== this._storedName) {
+        const avatar = swapInitial(this.draft.avatar, this.saved.name, patch.name)
+        if (avatar !== this.saved.avatar) patch.avatar = this.draft.avatar = avatar
+      }
       try {
         // 只换了色调：首字按库里的名字存，切换语言时还能跟着变
         const sent = patch.avatar == null || patch.name != null ? patch : { ...patch, avatar: swapInitial(patch.avatar, this.saved.name, this._storedName) }

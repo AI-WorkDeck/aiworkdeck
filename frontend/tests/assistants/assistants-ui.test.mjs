@@ -208,6 +208,19 @@ test('默认助理的头像：设定里首字跟着显示的名字，只换色�
   assert.equal(view.$('.ast-glyph').value, '我')
 })
 
+test('默认助理改名：头像上的首字换成新名字的，不露出库里旧名字的首字；自己选的字不动', async t => {
+  for (const [avatar, saved] of [['plum:M', { name: '小林', avatar: 'plum:小' }], ['plum:律', { name: '小林' }]]) {
+    const env = setup(t, { getAssistant: async id => ({ id, name: 'My assistant', avatar, persona: '' }) })
+    const view = env.mount('assistants/AssistantProfile.vue', { assistant: LIST[0] }); await tick()
+    const name = view.$('input[type=text]')
+    type(name, '小林'); name.dispatchEvent(new dom.window.Event('blur')); await tick()
+    assert.deepEqual(env.called('updateAssistant'), [['updateAssistant', 1, saved]])
+    assert.deepEqual(env.called('host.patch'), [['host.patch', { id: 1, ...saved }]])
+    assert.equal(view.$('.ast-glyph').value, avatar === 'plum:M' ? '小' : '律')
+    view.unmount()
+  }
+})
+
 test('新建失败：对话框留着、写过的字还在、说明原因', async t => {
   const env = setup(t, {}, { create: async () => { throw new Error('x') } })
   const view = env.mount('assistants/AssistantsPane.vue', { state: loaded() })

@@ -7,14 +7,16 @@ import com.checkba.service.LangText;
 import com.checkba.service.assistant.AssistantPrompt;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 助理对话里模型用 {@code ask_user} 让律师选案件时，有的选项标签整个就是一个编号（「案件ID 5」，dev-board#2588 走查）：
- * 给律师看案件名，律师选了之后把编号告诉模型。只看整个标签，不改标签里的一段，也不碰问题与说明；系统自己的确认卡不走这里。
+ * 助理对话里模型用 {@code ask_user} 让律师选案件时，有的选项标签或说明整个就是一个编号（「案件ID 5」，dev-board#2588 走查）：
+ * 给律师看案件名，律师选了之后把编号告诉模型。只认整段就是编号的，不改别的文字里的一段，也不碰问题；系统自己的确认卡不走这里。
  */
 final class MatterChoices {
 
@@ -26,28 +28,30 @@ final class MatterChoices {
     private MatterChoices() {
     }
 
-    /** matters：这个助理负责、本人此刻能用的案件；真有只写编号的选项时才取。 */
+    /** matters：这个助理负责、本人此刻能用的案件；真有只写编号的标签或说明时才取。 */
     static AskUserQuestion named(AskUserQuestion q, Supplier<List<Project>> matters) {
         List<AskUserQuestion.Option> options = q.options();
-        if (options.stream().noneMatch(o -> idIn(o.label()) != null)) return q;
-        List<Project> covered = matters.get();
-        List<String> names = new ArrayList<>();
+        if (options.stream().noneMatch(o -> idIn(o.label()) != null || idIn(o.description()) != null)) return q;
+        Map<Long, String> covered = new HashMap<>();
+        matters.get().forEach(p -> covered.put(p.getId(), AssistantPrompt.oneLine(p.getName(), 200)));
+        covered.values().removeIf(String::isEmpty);
+        List<String> names = new ArrayList<>(), labels = new ArrayList<>(), descriptions = new ArrayList<>();
         for (AskUserQuestion.Option o : options) {
-            Long id = idIn(o.label());
-            names.add(id == null ? null : covered.stream().filter(p -> id.equals(p.getId())).findFirst()
-                    .map(p -> AssistantPrompt.oneLine(p.getName(), 200)).filter(n -> !n.isEmpty()).orElse(null));
-        }
-        List<String> labels = new ArrayList<>();
-        for (int i = 0; i < options.size(); i++) {
-            labels.add(names.get(i) != null ? names.get(i) : options.get(i).label());
+            String name = covered.get(idIn(o.label())), described = covered.get(idIn(o.description()));
+            names.add(name == null ? null : cut(name, AskUserQuestion.MAX_LABEL_CHARS));
+            labels.add(name == null ? o.label() : names.get(names.size() - 1));
+            // 说明整个就是编号：标签已经是这个案件的名字就去掉，否则换成案件名
+            descriptions.add(described == null ? o.description() : described.equals(name == null ? o.label().strip() : name) ? "" : described);
         }
         // 同名的案件：名字后面接上模型给的说明；还分不开就都留原来的标签（看得见编号好过分不清）
         List<String> told = new ArrayList<>(labels);
         for (int i = 0; i < options.size(); i++) {
-            String description = AssistantPrompt.oneLine(options.get(i).description(), 200);
-            if (names.get(i) != null && count(labels, labels.get(i)) > 1 && !description.isBlank()) {
-                told.set(i, labels.get(i) + LangText.of("：", ": ") + description);
-            }
+            String description = AssistantPrompt.oneLine(descriptions.get(i), 200);
+            if (names.get(i) == null || count(labels, labels.get(i)) < 2 || description.isEmpty()) continue;
+            String full = labels.get(i) + LangText.of("：", ": ") + description;
+            // 太长时先截名字，说明才是分得开的那一段
+            told.set(i, full.length() <= AskUserQuestion.MAX_LABEL_CHARS ? full
+                    : cut(cut(labels.get(i), AskUserQuestion.MAX_LABEL_CHARS / 2) + LangText.of("：", ": ") + description, AskUserQuestion.MAX_LABEL_CHARS));
         }
         List<AskUserQuestion.Option> out = new ArrayList<>();
         for (int i = 0; i < options.size(); i++) {
@@ -57,7 +61,8 @@ final class MatterChoices {
             for (int j = 0; name != null && j < options.size(); j++) {
                 clash |= labels.get(j).equals(name) && count(told, told.get(j)) > 1;
             }
-            out.add(name == null || clash ? o : new AskUserQuestion.Option(told.get(i), o.description(), idIn(o.label())));
+            Long id = name != null ? idIn(o.label()) : covered.containsKey(idIn(o.description())) ? idIn(o.description()) : null;
+            out.add(id == null || clash ? o : new AskUserQuestion.Option(told.get(i), descriptions.get(i), id));
         }
         return q.withOptions(List.copyOf(out));
     }
@@ -73,17 +78,24 @@ final class MatterChoices {
             StringBuilder sb = new StringBuilder();
             Matcher option = MATTER_OPTION.matcher(history.get(i).substring(at));
             while (option.find()) {
-                // 换过名字的标签都是一行、没有尖括号（oneLine），问题卡原样放进回答
-                if (chosen.contains(option.group(2))) sb.append("\n[").append(option.group(2)).append(": matterId=").append(option.group(1)).append(']');
+                // 与问题卡拼回答时同一个写法（askUserAnswer.mjs、MobileChatText）
+                String label = option.group(2).replace('<', '＜').replace('>', '＞').strip();
+                if (chosen.contains(label)) sb.append("\n[matterId=").append(option.group(1)).append('：').append(label.replaceAll("[\\[\\]\\s]+", " ").strip()).append(']');
             }
             return sb.toString();
         }
         return "";
     }
 
-    private static Long idIn(String label) {
-        Matcher m = ID_ONLY.matcher(label.strip());
+    private static Long idIn(String text) {
+        Matcher m = ID_ONLY.matcher(text == null ? "" : text.strip());
         return m.matches() ? Long.valueOf(m.group(1) != null ? m.group(1) : m.group(2)) : null;
+    }
+
+    private static String cut(String s, int max) {
+        if (s.length() <= max) return s;
+        int end = Character.isHighSurrogate(s.charAt(max - 2)) ? max - 2 : max - 1;
+        return s.substring(0, end).strip() + "…";
     }
 
     private static long count(List<String> labels, String label) {
