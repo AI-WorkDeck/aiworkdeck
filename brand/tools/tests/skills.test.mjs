@@ -55,7 +55,7 @@ test('what the app needs must be there', () => {
   bad((t) => t.replace('Read the letter', '[[brand]] reads the letter'), /holds the token \[\[brand\]\]; write the name itself/)
   assert.match(errors({ 'one-skill/readme.md': 'x' }), /skills\/one-skill\/SKILL\.md: is missing/)
   assert.match(errors({ 'note.txt': 'x' }), /skills\/note\.txt: only folders belong here/)
-  assert.match(errors(named('One_Skill')), /skills\/One_Skill: a folder name has 2 to 50 small letters, digits and hyphens/)
+  for (const name of ['One_Skill', 'one--skill', 'one-', 'x', 'a'.repeat(51)]) assert.match(errors(named(name)), new RegExp(`skills/${name}: a folder name has 2 to 50 small letters, digits and single hyphens`), name)
 })
 
 test('no scripts, no programs, nothing the app would ignore', () => {
@@ -72,5 +72,7 @@ test('no scripts, no programs, nothing the app would ignore', () => {
 test('an id of our own skills is refused', () => {
   const own = fs.readdirSync(path.join(KIT_DIR, '../backend/skills'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name)
   assert.ok(own.length > 10)
+  own.push('dpia-assessment', 'pitch-materials-workflow', 'tencent-meeting-market') // skills of the built-in plugins
+  own.sort()
   assert.match(errors(Object.assign({}, ...own.map((n) => named(n)))), new RegExp(own.map((n) => `skills/${n}: .*already`).join('[^]*')))
 })

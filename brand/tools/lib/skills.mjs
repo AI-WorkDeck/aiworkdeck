@@ -7,7 +7,7 @@ import path from 'node:path'
 import { KIT_DIR, canonicalLocale, isTodo, listTokens } from './brand.mjs'
 
 // The limits of SkillMarkdownPackageService.java.
-const ID = /^[a-z0-9][a-z0-9-]{1,49}$/
+const ID = /^(?=.{2,50}$)[a-z0-9]+(-[a-z0-9]+)*$/
 const FILES = /^(SKILL\.md|[^/]+\.md|(references|checklists)\/.+\.(md|txt)|table-columns\.ya?ml|(LICENSE|NOTICE)(\.txt)?)$/
 const LARGEST = { 'SKILL.md': 200, other: 100 }
 const MOST = { files: 20, all: 512 }
@@ -46,21 +46,28 @@ export function readHeader(text) {
   }
 }
 
+/** Ids of the skills that come with the app: backend/skills and the built-in plugins. The website and mobile repos have neither. */
+function productSkills(repo) {
+  const folders = (rel) => (fs.existsSync(path.join(repo, rel)) ? fs.readdirSync(path.join(repo, rel)).map((name) => path.join(repo, rel, name)) : [])
+  const manifest = (dir) => (fs.existsSync(path.join(dir, 'manifest.json')) ? JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')) : {})
+  const skills = [...folders('backend/skills'), ...folders('official-plugins').flatMap((dir) => (manifest(dir).skills || []).map((s) => path.join(dir, s)))]
+  return new Set(skills.filter((dir) => fs.existsSync(path.join(dir, 'skill.yml'))).map((dir) => /^id:\s*["']?([\w-]+)/m.exec(fs.readFileSync(path.join(dir, 'skill.yml'), 'utf8'))?.[1]))
+}
+
 /** Returns { errors: [text], todos: [text] }. */
 export function checkSkills(dir) {
   const root = path.join(dir, 'skills')
   const errors = []
   const todos = []
   if (!fs.existsSync(root)) return { errors, todos }
-  const ownSkills = path.join(KIT_DIR, '../backend/skills')
+  const taken = productSkills(path.join(KIT_DIR, '..'))
   const entries = (d) => fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.name !== '.DS_Store').sort((a, b) => (a.name < b.name ? -1 : 1))
   for (const entry of entries(root)) {
     const id = entry.name
     const at = `skills/${id}`
     if (!entry.isDirectory()) { errors.push(`${at}: only folders belong here, one for each skill`); continue }
-    if (!ID.test(id)) errors.push(`${at}: a folder name has 2 to 50 small letters, digits and hyphens`)
-    // Only this repo has them; the website and mobile repos do not build skills.
-    if (fs.existsSync(path.join(ownSkills, id))) errors.push(`${at}: the product already has a skill with this name; choose another`)
+    if (!ID.test(id)) errors.push(`${at}: a folder name has 2 to 50 small letters, digits and single hyphens`)
+    if (taken.has(id)) errors.push(`${at}: the product already has a skill with this name; choose another`)
     let files = 0
     let bytes = 0
     const visit = (folder, prefix) => {
