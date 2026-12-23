@@ -167,8 +167,6 @@ node brand/tools/validate.mjs --release ~/brand-qinghe
 
 ### 桌面端
 
-> 尚未完成：下面的 GitHub 流程还没有成功跑过一次，跑通后会去掉这句话。
-
 **在 GitHub 上构建**，不需要自己准备 Mac 和 Windows 电脑。先在 `aiworkdeck` 的 fork 里打开 Actions，再下载 fork，建一个自己的分支：
 
 ```bash
@@ -221,7 +219,8 @@ gh workflow list -R $R --limit 100 --json id,path -q '.[] | select(.path | test(
 
 然后在 Actions 页面运行它，大约半小时。macOS 和 Windows 的安装包在这次运行的「Artifacts」里下载，不会自动发布到任何地方。
 
-提示「not acquired by Runner」说明 GitHub 暂时没有空闲的电脑，等一会儿点「Re-run failed jobs」就行。
+提示「not acquired by Runner」说明 GitHub 暂时没有空闲的电脑，过一会儿点「Re-run failed jobs」。
+macOS 的机器有时要排队几个小时；着急的话，在自己的 Mac 上构建，见下面。
 
 下面的密钥都是可选的，在 fork 的「Settings → Secrets and variables → Actions」里添加。运行结束后的摘要会写明哪些没有签名。
 
