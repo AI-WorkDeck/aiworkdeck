@@ -23,7 +23,7 @@
     { "path": "scripts/qa-*", "reason": "Our own nightly checks." },
     { "path": "fastlane/{Appfile,Fastfile,*.md}", "reason": "Our own store deployment (mobile repo)." },
     { "path": "desktop/scripts/test-*", "reason": "Acceptance runs of our own installers on our CI." },
-    { "path": "desktop/scripts/{download-upgrade-build.mjs,check-no-real-home.sh,dependency-clean-windows/*.ps1}", "reason": "The same runs, and a guard for our demo recordings." },
+    { "path": "desktop/scripts/{patch-gate.sh,download-upgrade-build.mjs,check-no-real-home.sh,dependency-clean-windows/*.ps1}", "reason": "The same runs, and a guard for our demo recordings." },
     { "path": "desktop/lowa-build/**", "reason": "How we build the editor engine; the app downloads the finished engine." },
     { "path": "desktop/prototypes/**", "reason": "Experiments, not packaged." },
     { "path": "**/tests/**", "reason": "Tests of the default brand." },

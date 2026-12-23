@@ -138,6 +138,8 @@ ManifestDPIAware true
   !define WS_EX_TRANSPARENT 0x00000020
 !endif
 ; WS_CAPTION（= WS_BORDER|WS_DLGFRAME）：初始化时剥掉，进度卡期间加回当拖动带
+; 进度条、轨道与外框的颜色：render-oneclick-art.mjs 按品牌写进位图目录
+!include "${AWD_UI_ART}\native-colours.nsh"
 !define AWDUI_WS_CAPTION 0x00C00000
 !define AWDUI_HTCAPTION 2
 
@@ -215,6 +217,7 @@ Function AwdGuiInit
     StrCpy $AwdScale 100
   ${EndIf}
 
+  ; 安装器只有简体中文与英文两种界面：简体中文系统用中文，其余一律英文
   ${If} $LANGUAGE == 2052
     StrCpy $AwdLang "zh"
   ${Else}
@@ -626,14 +629,14 @@ Function AwdInstFilesShow
   System::Call 'user32::GetWindowLong(p $HWNDPARENT, i -16) i .r0'
   IntOp $0 $0 | ${AWDUI_WS_CAPTION}
   System::Call 'user32::SetWindowLong(p $HWNDPARENT, i -16, i r0)'
-  ; Win11：标题带与文字染成卡片白、边框染成位图自带的 1px 框色 #DCE5DF，看起来只是
+  ; Win11：标题带与文字染成卡片白、边框染成 1px 框色 AWD_UI_FRAME_BGR，看起来只是
   ; 卡片顶上多了一条空白。DWMWA_CAPTION_COLOR=35 / TEXT_COLOR=36 / BORDER_COLOR=34，
   ; 值是 COLORREF（BGR）；Win10 及更早不认这几个属性，调用失败无害，显示系统标题带。
   System::Call '*(i 0x00FFFFFF) p .r1'
   System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 35, p r1, i 4)'
   System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 36, p r1, i 4)'
   System::Free $1
-  System::Call '*(i 0x00DFE5DC) p .r1'
+  System::Call '*(i ${AWD_UI_FRAME_BGR}) p .r1'
   System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 34, p r1, i 4)'
   System::Free $1
   System::Call 'user32::GetWindowLong(p $HWNDPARENT, i -20) i .r1'
@@ -688,8 +691,8 @@ Function AwdInstFilesShow
   ${AwdPx} $R4 ${AWDUI_BAR_H}
   System::Call 'user32::SetWindowPos(p r0, i 0, i R1, i R2, i R3, i R4, i 0x14)'
   System::Call 'uxtheme::SetWindowTheme(p r0, w "", w "")'
-  SendMessage $0 0x0409 0 0x004C7A1E    ; PBM_SETBARCOLOR = 品牌绿 #1E7A4C（COLORREF BGR）
-  SendMessage $0 0x2001 0 0x00EEF2EC    ; PBM_SETBKCOLOR = 轨道浅薄荷 #ECF2EE
+  SendMessage $0 0x0409 0 ${AWD_UI_BAR_BGR}    ; PBM_SETBARCOLOR = 品牌主色（COLORREF BGR）
+  SendMessage $0 0x2001 0 ${AWD_UI_TRACK_BGR}    ; PBM_SETBKCOLOR = 轨道浅色
 FunctionEnd
 
 ; ---------- 完成页：角落完成卡 ----------

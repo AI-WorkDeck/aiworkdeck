@@ -86,6 +86,32 @@ test('the shell and the installer pages write no palette colour of the default b
   }
 })
 
+test('installer file names: ours stay as released, another brand uses ids.desktop.artifactBaseName', () => {
+  const ours = builderConfig(loadBrand({ dir: path.join(DESKTOP, '../brand/aiworkdeck') }))
+  // electron-builder's own names give "AI WorkDeck-0.97.2-arm64.dmg" and "AI WorkDeck Setup 0.97.2.exe" (fixtures/released-0.97.2.json)
+  assert.equal(ours.dmg.artifactName, undefined)
+  assert.equal(ours.nsis.artifactName, undefined)
+  const onesite = builderConfig(loadBrand({ dir: path.join(DESKTOP, '../brand/fixtures/onesite') }))
+  assert.equal(onesite.dmg.artifactName, 'Solo-Desk-${version}-${arch}.${ext}')
+  assert.equal(onesite.nsis.artifactName, 'Solo-Desk-Setup-${version}.${ext}')
+})
+
+// The progress bar and the frame of the one-click installer are drawn by Windows, not by the pictures
+test('native colours of the Windows installer: ours stay as they were, another brand has its own', () => {
+  const colours = (dir) => {
+    const env = { ...process.env, AWD_BRAND_DIR: dir }
+    delete env.NODE_TEST_CONTEXT
+    return execFileSync(process.execPath, ['--input-type=module', '-e', "import { nativeColours } from './scripts/installer-art.mjs'; console.log(nativeColours())"], { cwd: DESKTOP, env, encoding: 'utf8' }).trim().split('\n')
+  }
+  assert.deepEqual(colours(''), ['!define AWD_UI_BAR_BGR 0x004C7A1E', '!define AWD_UI_TRACK_BGR 0x00EEF2EC', '!define AWD_UI_FRAME_BGR 0x00DFE5DC'])
+  const acme = colours(ACME)
+  const { accent } = loadBrand({ dir: ACME }).palette.roles.light
+  assert.equal(acme[0], `!define AWD_UI_BAR_BGR 0x00${accent.slice(5, 7)}${accent.slice(3, 5)}${accent.slice(1, 3)}`.replace(/0x\w+$/, (h) => `0x${h.slice(2).toUpperCase()}`))
+  const engine = fs.readFileSync(path.join(DESKTOP, 'build/win/awd-oneclick-ui.nsh'), 'utf8')
+  for (const line of acme) assert.ok(engine.includes('${' + line.split(' ')[1] + '}'), line)
+  assert.doesNotMatch(engine, /0x004C7A1E|0x00EEF2EC|0x00DFE5DC/)
+})
+
 test('the installer opens the legal pages of the main site', () => {
   const { brand } = loadBrand({ dir: ACME })
   assert.match(nsisDefines({ ...brand, sites: { ...brand.sites, default: 'intl' } }), /AWD_UI_TERMS_URL "https:\/\/www\.acmedesk\.test\/en\/legal\/terms"/)

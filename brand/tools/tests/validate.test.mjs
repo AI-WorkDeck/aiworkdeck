@@ -61,6 +61,10 @@ test('an id that is a word for test versions is refused: 0.98.0-rc.1 must stay o
   for (const id of ['rcdesk', 'my-beta-firm']) assert.doesNotMatch(broken(({ edit }) => edit('brand.json', (b) => { b.id = id })), /test versions/, id)
 })
 
+test('a URL scheme is reserved: no app registers one yet', () => {
+  assert.match(broken(({ edit }) => edit('brand.json', (b) => { b.ids.urlScheme = 'acmedesk' })), /ids\.urlScheme: reserved/)
+})
+
 test('firm portals are host plus path, and never ours in another brand', () => {
   const portal = (v) => broken(({ edit }) => edit('brand.json', (b) => { b.sites.cn.hosts.firmPortals = [v] }))
   assert.equal(portal('portal.acmedesk.example/all'), '')

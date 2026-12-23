@@ -35,8 +35,8 @@ export function buildRecord(dir, platform, { engine = '', commit = 'unknown' } =
   for (const file of walk(path.join(resources, 'skills'))) shell.push([path.relative(resources, file).replaceAll('\\', '/'), sha256(fs.readFileSync(file))])
   for (const file of walk(path.join(resources, 'backend/lib'))) shell.push([path.basename(file), '']) // signing changes the bytes, the name holds the version
 
-  const suffix = mac ? `-${version}-arm64.dmg` : ` ${version}.exe`
-  const installer = names.filter((n) => n.endsWith(suffix))
+  const suffix = mac ? `${version}-arm64.dmg` : `${version}.exe`
+  const installer = names.filter((n) => n.endsWith(suffix) && /[ -]$/.test(n.slice(0, -suffix.length)))
   const described = (name) => ({ name, sha256: sha256(fs.readFileSync(path.join(dir, name))) })
   return {
     platform, version, brand: brand.id, profile: brand.features.buildProfile, release: String(pkg.awdReleaseBuild) === 'true', commit,

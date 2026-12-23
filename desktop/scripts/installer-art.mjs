@@ -50,6 +50,14 @@ process.on('exit', () => fs.rmSync(pages, { recursive: true, force: true }))
 /** Changes whenever the pictures would. */
 export const artStamp = JSON.stringify([brand.id, brand.brand.name, brand.copy.copy.tagline, colours])
 
+/** What Windows itself paints in the one-click installer, for awd-oneclick-ui.nsh (COLORREF is 0x00BBGGRR). */
+export function nativeColours() {
+  const bgr = (rgb) => `0x00${[...rgb].reverse().map((c) => c.toString(16).padStart(2, '0')).join('').toUpperCase()}`
+  // The default brand's were picked by hand
+  const [bar, track, frame] = brand.isDefault ? [[0x1e, 0x7a, 0x4c], [0xec, 0xf2, 0xee], [0xdc, 0xe5, 0xdf]] : [solid('accent'), solid('surface-2'), solid('border')]
+  return `!define AWD_UI_BAR_BGR ${bgr(bar)}\n!define AWD_UI_TRACK_BGR ${bgr(track)}\n!define AWD_UI_FRAME_BGR ${bgr(frame)}\n`
+}
+
 let chrome
 function findChrome() {
   const candidates = [process.env.CHROME_PATH, ...(process.platform === 'darwin'

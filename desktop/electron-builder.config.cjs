@@ -49,6 +49,8 @@ function nsisDefines({ name, ids, sites }) {
 function builderConfig(loaded) {
   const { name, ids, company, source } = loaded.brand
   const icon = assetPath(loaded, 'appIcon.desktop')
+  // The default brand keeps electron-builder's names, which its download pages and update feed know
+  const artifact = (name) => (loaded.isDefault ? {} : { artifactName: `${ids.desktop.artifactBaseName}-${name}.\${ext}` })
   const sidebar = installerArt(loaded, 'installerSidebar')
   return {
     appId: ids.desktop.appId,
@@ -63,8 +65,9 @@ function builderConfig(loaded) {
     mac: { icon },
     // A certificate file (WIN_CSC_LINK) is used by electron-builder itself; otherwise the Azure hook, which skips without its settings
     win: { icon, signtoolOptions: { sign: process.env.WIN_CSC_LINK ? null : 'scripts/sign-win.js' } },
-    dmg: { title: `${name.full} \${version}`, background: installerArt(loaded, 'dmgBackground') },
+    dmg: { ...artifact('${version}-${arch}'), title: `${name.full} \${version}`, background: installerArt(loaded, 'dmgBackground') },
     nsis: {
+      ...artifact('Setup-${version}'),
       installerSidebar: sidebar,
       uninstallerSidebar: sidebar,
       installerHeader: installerArt(loaded, 'installerHeader'),
