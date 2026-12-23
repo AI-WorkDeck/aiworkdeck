@@ -20,7 +20,7 @@ const STORES = {
   harmony: { has: (ids) => ids.harmony, needs: ['name', 'short_description', 'full_description'] },
 }
 /** Parts of the default brand that another PR brings. That PR deletes its line; from then on a gap is an error. */
-const PENDING = { legal: 'PR #2520', harmony: 'PR #2514' }
+const PENDING = { harmony: 'PR #2514' }
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'))
 
 /** Domains of a brand: the last two labels, or three below suffixes such as com.cn. Takes a URL or host/path. */
