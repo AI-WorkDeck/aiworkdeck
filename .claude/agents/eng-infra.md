@@ -211,7 +211,7 @@ Mac 后台打包会实跑 `UserMcpStdioClientTest`。其进程树夹具的 child
    `build-installers.mjs --skip-mac`，按 `desktop/package.json` 的版本号出国内/国际两份，
    分目录上传避免同名覆盖）——v0.31.0 发版实测：引擎修好了本机却出不了包，这条路是补上的。
    mac 那一半（swiftc + Developer ID 签名 + 公证）仍只能在维护者 Mac 上跑 `--skip-win`。
-   **两份变体必须分别上架到两台机**：北京 `8.152.169.44` 与新加坡 `8.219.94.204` 各有一份
+   **两份变体必须分别上架到两台机**：北京 `39.97.39.231` 与新加坡 `8.219.94.204` 各有一份
    `/opt/aiworkdeck/cloud/web/office-addin/dl/`，托管地址焙进包内 manifest，不是通用包；
    0.30.0 那次两台挂的是同一份（字节数一模一样），国际用户装到的包指向 addin.aiworkdeck.com，
    已在 0.31.0 纠正。**核对法：两站 `curl -L .../AI-WorkDeck-Office-Addin.exe` 的字节数应当不同**

@@ -41,7 +41,7 @@
 
 set -euo pipefail
 
-BJ_HOST="${BJ_HOST:-root@8.152.169.44}"
+BJ_HOST="${BJ_HOST:-root@39.97.39.231}"
 SG_HOST="${SG_HOST:-root@8.222.164.103}"
 SSH_KEY="${SSH_KEY:-$HOME/.ssh/id_ed25519}"
 SG_TO_BJ_KEY="${SG_TO_BJ_KEY:-/root/.ssh/sg_to_bj}"      # 存放在**新加坡**机器上
