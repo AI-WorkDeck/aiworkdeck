@@ -990,7 +990,7 @@ public class MobileRelayClientService {
             @Value("${mobile.relay.enabled:true}") boolean enabled,
             @Value("${security.local-mode:false}") boolean localMode,
             @Value("${mobile.relay.base-url:}") String configuredBaseUrl,
-            @Value("${ai.account.base-url:https://www.aiworkdeck.com}") String accountBaseUrl,
+            @Value("${ai.account.base-url}") String accountBaseUrl,
             @Value("${security.license.dir:${user.home}/.aiworkdeck}") String stateDir,
             AccountService accountService,
             LocalIdentityService localIdentityService,
@@ -2627,8 +2627,8 @@ public class MobileRelayClientService {
 
     private String relayBaseUrl(String accountBaseUrl) {
         if (!configuredBaseUrl.isBlank()) return configuredBaseUrl;
-        return com.checkba.version.OfficialCloudEndpoint.isInternationalSite(accountBaseUrl)
-                ? "https://addin.workdeck.ai" : "https://addin.aiworkdeck.com";
+        return com.checkba.brand.BrandConfig.get().host(
+                com.checkba.version.OfficialCloudEndpoint.siteOf(accountBaseUrl), "cloudBackend");
     }
 
     private String tokenBaseUrl(String token) {

@@ -3,6 +3,7 @@
 
 package com.checkba.version;
 
+import com.checkba.brand.BrandConfig;
 import com.checkba.service.account.AccountEndpoint;
 
 import java.net.URI;
@@ -21,18 +22,13 @@ import java.util.Locale;
  *   <li>账户连的是国际站（{@code workdeck.ai} 系）时走国际独立案件库：
  *       账户与案卷留在国际站，不回落大陆服务器；国际案件库尚未部署时
  *       （{@link #INTL_CASE_SERVER_LIVE} = false）回 null = 本站没有官方案件库，客户端不去连；</li>
- *   <li>其余（大陆站）走 {@link #CN_OFFICIAL_BASE_URL}。</li>
+ *   <li>其余（大陆站）走 品牌配置里 cn 站的 {@code hosts.caseLibrary}。</li>
  * </ul>
  *
  * <p>这条通道上跑的是长期设备令牌，所以一律过 {@link AccountEndpoint#requireSecure}
  * （https，回环 http 例外供本地联调）——与账户 Key 那条通道同一条红线。
  */
 public final class OfficialCloudEndpoint {
-
-    /** 大陆站的官方团队案件库（与官网、插件云同一台 ECS 上的独立 case profile 实例）。 */
-    public static final String CN_OFFICIAL_BASE_URL = "https://case.aiworkdeck.com";
-
-    public static final String INTL_OFFICIAL_BASE_URL = "https://case.workdeck.ai";
 
     /**
      * 站点有没有官方案件库的唯一开关（dev-board#1659）。大陆站恒有；国际站的 case.workdeck.ai
@@ -60,10 +56,13 @@ public final class OfficialCloudEndpoint {
         if (configuredBaseUrl != null && !configuredBaseUrl.isBlank()) {
             return AccountEndpoint.requireSecure(configuredBaseUrl.trim());
         }
-        if (isInternationalSite(accountBaseUrl)) {
-            return intlCaseServerLive ? INTL_OFFICIAL_BASE_URL : null;
-        }
-        return CN_OFFICIAL_BASE_URL;
+        String site = siteOf(accountBaseUrl);
+        return site.equals("intl") && !intlCaseServerLive ? null : BrandConfig.get().host(site, "caseLibrary");
+    }
+
+    /** 账户地址属于哪个站点：国际站的域名是 "intl"，其余都是 "cn"。 */
+    public static String siteOf(String accountBaseUrl) {
+        return isInternationalSite(accountBaseUrl) ? "intl" : "cn";
     }
 
     /**
@@ -81,7 +80,8 @@ public final class OfficialCloudEndpoint {
             String host = URI.create(accountBaseUrl.trim()).getHost();
             if (host == null) return false;
             String normalized = host.toLowerCase(Locale.ROOT);
-            return normalized.equals("workdeck.ai") || normalized.endsWith(".workdeck.ai");
+            String domain = BrandConfig.get().webDomain("intl");
+            return domain != null && (normalized.equals(domain) || normalized.endsWith("." + domain));
         } catch (Exception e) {
             return false;
         }
@@ -102,7 +102,7 @@ public final class OfficialCloudEndpoint {
         // CEO guard (C49): our own case hosts are official whatever the scheme or port, so http:// or another port
         // can't turn them into a "custom" library that skips AWD consent. Exact host match only (no suffix match).
         String host = URI.create(url.trim()).getHost().toLowerCase(Locale.ROOT);
-        if (host.equals(URI.create(CN_OFFICIAL_BASE_URL).getHost()) || host.equals(URI.create(INTL_OFFICIAL_BASE_URL).getHost())) return true;
+        if (BrandConfig.get().caseLibraryHosts().contains(host)) return true;
         String configured = configuredBaseUrl == null || configuredBaseUrl.isBlank() ? null : origin(configuredBaseUrl);
         return origin.equals(configured);
     }

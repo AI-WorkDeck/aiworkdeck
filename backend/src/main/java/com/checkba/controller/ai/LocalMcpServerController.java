@@ -200,7 +200,7 @@ public class LocalMcpServerController {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("protocolVersion", version);
         result.put("capabilities", Map.of("tools", Map.of("listChanged", false)));
-        result.put("serverInfo", Map.of("name", "aiworkdeck", "title", ProductIdentity.PRODUCT_NAME,
+        result.put("serverInfo", Map.of("name", com.checkba.brand.BrandConfig.get().id(), "title", ProductIdentity.productName(),
                 "version", ProductIdentity.version()));
         result.put("instructions", "Local AI WorkDeck projects. Start with list_projects, then list_project_files or search_project, then read_file. "
                 + "Files are never edited directly: propose_revision queues edits (use read_file's version as baseVersion) "
