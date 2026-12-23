@@ -4,8 +4,10 @@
 import { IS_DEFAULT_BRAND, offers, planName } from '../config/brand.js'
 
 
-/** 990 on the China site -> ¥9.9 */
-const money = (site, cents) => (site === 'cn' ? '¥' : '$') + cents / 100
+/** 5000 -> 50, 1050 -> 10.50: never rounded. */
+export const exactAmount = (cents) => (cents % 100 ? (cents / 100).toFixed(2) : String(cents / 100))
+/** With the currency of the site. Our own texts say ¥9.9. */
+const money = (site, cents) => (site === 'cn' ? '¥' : '$') + (IS_DEFAULT_BRAND ? cents / 100 : exactAmount(cents))
 
 /** The top-up amounts of a site in cents; empty: the wallet cannot be topped up. */
 export const topUpAmounts = (site) => offers(site).topUp?.amounts || []

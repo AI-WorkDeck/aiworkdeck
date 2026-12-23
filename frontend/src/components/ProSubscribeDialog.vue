@@ -82,7 +82,7 @@
 import { createAccountSubscriptionOrder, getRechargeStatus, getAccountBalance } from '@/services/api.js'
 import { planOf, planPrices } from '@/utils/offers.js'
 import { isBqtBillingLine } from '@/utils/bqtBilling.js'
-import { siteLinks, accountPageUrl } from '@/utils/siteLinks.js'
+import { activeSite, loadSiteLinks, accountPageUrl } from '@/utils/siteLinks.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { refreshEntitlements } from '@/composables/useEntitlement.js'
 
@@ -108,14 +108,18 @@ export default {
     }
   },
   computed: {
+    /** The site in use, '' until it is known: then there is no window, price or order. */
+    site() {
+      return activeSite()
+    },
     prices() {
-      return planPrices(siteLinks().current)
+      return planPrices(this.site)
     },
     plan() {
-      return planOf(siteLinks().current, this.$t, this.$i18n.locale)
+      return planOf(this.site, this.$t, this.$i18n.locale)
     },
     isCnSite() {
-      return siteLinks().current === 'cn'
+      return this.site === 'cn'
     },
     isIntro() {
       return this.skuId === 'pro_monthly_intro' || this.amountCents === this.prices?.intro
@@ -132,6 +136,11 @@ export default {
     },
   },
   watch: {
+    site(now) {
+      // An order belongs to the site it was made on. (From unknown to known initAndStart goes on by itself.)
+      if (now && this.visible && this.lastSite && now !== this.lastSite) this.initAndStart()
+      if (now) this.lastSite = now
+    },
     visible: {
       immediate: true,
       handler(v) {
@@ -149,7 +158,7 @@ export default {
   methods: {
     /** What the order will be before the server has answered: a first-time buyer pays the introductory price. */
     expectedOrder() {
-      const { intro, monthly } = planPrices(siteLinks().current) || {}
+      const { intro, monthly } = planPrices(activeSite()) || {}
       return { skuId: intro ? 'pro_monthly_intro' : 'pro_monthly', amountCents: intro || monthly }
     },
     resetState() {
@@ -165,6 +174,16 @@ export default {
     },
     async initAndStart() {
       this.resetState()
+      await loadSiteLinks()
+      if (!this.visible) return
+      if (!this.site) {
+        uni.showToast({ title: this.$t('admin.proSubscribeFailed'), icon: 'none' })
+        this.close()
+        return
+      }
+      if (!this.plan) return this.close() // this site sells no plan
+      this.resetState() // now with the price of the site
+      this.lastSite = this.site
       try {
         const balance = await getAccountBalance()
         if (!this.visible) return
@@ -183,9 +202,10 @@ export default {
       this.qrDataUrl = ''
       this.outTradeNo = ''
       this.pollTimedOut = false
+      const { site } = this
       try {
         const res = await createAccountSubscriptionOrder()
-        if (!this.visible) return
+        if (!this.visible || site !== this.site) return
         if (res && res.skuId) this.skuId = String(res.skuId)
         if (res && typeof res.amount === 'number' && Number.isFinite(res.amount)) {
           this.amountCents = res.amount

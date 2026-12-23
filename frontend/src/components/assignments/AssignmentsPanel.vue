@@ -127,8 +127,7 @@ import { listAssistantAssignments } from '@/services/assistants.js'
 import { triggerSentence, lastRunText, monthSpendText, matterMonthSpendText, stateLabel, capFromInput, capToInput, shouldShowInstructionSubtitle, instructionSubtitle } from '@/utils/assignmentFormat.js'
 import { showDialog } from '@/utils/dialog.js'
 import { errorText } from '@/utils/errorToast.js'
-import { canTopUp } from '@/utils/offers.js'
-import { siteLinks } from '@/utils/siteLinks.js'
+import { topUpClosed } from '@/utils/siteLinks.js'
 import { requireRecharge } from '@/utils/requireAccount.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
 import { getAppLanguage } from '@/utils/appLanguage.js'
@@ -338,7 +337,7 @@ export default {
     },
     currencyName(currency) { return currency === 'USD' || currency === 'CNY' ? this.$t('assignments.currency.' + currency) : (currency || '') },
     needsTopUp(item) {
-      return item.state === 'PAUSED' && item.pausedReason === 'NO_BALANCE' && canTopUp(siteLinks().current)
+      return item.state === 'PAUSED' && item.pausedReason === 'NO_BALANCE' && !topUpClosed()
     },
     topUp(event) {
       if (event && event.detail > 0 && event.currentTarget && typeof event.currentTarget.blur === 'function') event.currentTarget.blur()

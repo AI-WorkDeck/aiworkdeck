@@ -9,8 +9,7 @@ import {
 import { createTask, updateTask, deleteTask } from '@/utils/taskStore.js'
 import { getSessionId } from '@/utils/auth.js'
 import { refreshEntitlements } from '@/composables/useEntitlement.js'
-import { canTopUp } from '@/utils/offers.js'
-import { siteLinks } from '@/utils/siteLinks.js'
+import { topUpClosed } from '@/utils/siteLinks.js'
 import { t } from '@/i18n'
 
 const fail = (code, message = code) => { throw Object.assign(new Error(message), { code }) }
@@ -225,7 +224,7 @@ export function createPluginCollectionServices({ projectId, permissions, isCurre
           catch (error) {
             check()
             if (error.reason === 'insufficient_credits') {
-              const topUp = canTopUp(siteLinks().current)
+              const topUp = !topUpClosed()
               if (await wait(modal({ title: t('onboarding.hint.purchaseFailed'), content: error.message || '', showCancel: topUp, confirmText: t(topUp ? 'onboarding.hint.goRecharge' : 'workbenchOps.okKnown') })) && topUp) await action('openAccount')
               return { purchased: false }
             }

@@ -422,7 +422,7 @@ export default {
     },
     /** 套餐的体验价只在国内站能买；品牌没有定价就没有这一行 */
     planBanner() {
-      return (this.isPhoneSite && planOf('cn', this.$t, this.$i18n.locale)?.banner) || ''
+      return (this.siteStatus.current === 'cn' && planOf('cn', this.$t, this.$i18n.locale)?.banner) || ''
     },
     isEn() {
       return this.uiLang === 'en-US' || !String(this.uiLang || 'zh-CN').startsWith('zh')

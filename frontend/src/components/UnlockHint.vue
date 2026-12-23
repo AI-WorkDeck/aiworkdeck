@@ -37,9 +37,9 @@ import { openExternalUrl } from '@/utils/externalLink.js'
 import { purchaseFeatureSku } from '@/services/api.js'
 import { refreshEntitlements } from '@/composables/useEntitlement.js'
 import { requireRecharge, requireSubscription } from '@/utils/requireAccount.js'
-import { canTopUp, canUnlock, planOf } from '@/utils/offers.js'
+import { canUnlock, planOf } from '@/utils/offers.js'
 import { getAppLanguage } from '@/utils/appLanguage.js'
-import { siteLinks } from '@/utils/siteLinks.js'
+import { activeSite, topUpClosed } from '@/utils/siteLinks.js'
 import { t } from '@/i18n'
 
 export default {
@@ -73,10 +73,10 @@ export default {
   computed: {
     /** 套餐只在国内站能在应用内开通 */
     planButton() {
-      return (siteLinks().current === 'cn' && planOf('cn', t, getAppLanguage())?.button) || ''
+      return (activeSite() === 'cn' && planOf('cn', t, getAppLanguage())?.button) || ''
     },
     unlockable() {
-      return canUnlock(siteLinks().current, this.skuId)
+      return canUnlock(activeSite(), this.skuId)
     },
   },
   methods: {
@@ -115,7 +115,7 @@ export default {
       } catch (e) {
         if (e && e.reason === 'insufficient_credits') {
           // 余额不足：直接打开应用内充值弹层
-          const topUp = canTopUp(siteLinks().current)
+          const topUp = !topUpClosed()
           uni.showModal({
             title: t('onboarding.hint.purchaseFailed'),
             content: (e && e.message) || '',
