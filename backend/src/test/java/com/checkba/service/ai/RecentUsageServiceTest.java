@@ -47,6 +47,7 @@ class RecentUsageServiceTest {
             for (Object tag : (Iterable<?>) inv.getArgument(0)) if (stored.containsKey(tag)) out.add(stored.get(tag));
             return out;
         });
+        when(account.billingAccountOrNull()).thenReturn("intl:a");
         rate("USD", 1);
         when(catalog.current()).thenReturn(list("USD"));
         service = new RecentUsageService(charges, turnCost, prices, catalog, account);
@@ -220,8 +221,9 @@ class RecentUsageServiceTest {
         var lines = service.lines(1L, List.of(a, b, old), 50, WAIT);
         assertEquals(List.of(3600L, 2400L), lines.stream().map(RecentUsageService.Line::micros).toList());
         verifyNoInteractions(turnCost);
-        when(account.billingAccountOrNull()).thenReturn(null);
-        assertEquals(3, service.lines(1L, List.of(a, b, old), 50, WAIT).size());
+        when(account.billingAccountOrNull()).thenReturn(null);   // connected, but the site did not say who
+        assertEquals(List.of(3600L), service.lines(1L, List.of(a, b, old), 50, WAIT).stream()
+                .map(RecentUsageService.Line::micros).toList());
     }
 
     @Test
@@ -264,6 +266,7 @@ class RecentUsageServiceTest {
         TokenUsage r = row(TAG, "m", "0.001", Duration.ofMinutes(9));
         for (String payer : new String[]{null, "intl:b"}) {
             r.setBilledTo(payer);
+            when(account.billingAccountOrNull()).thenReturn(payer);
             assertEquals("estimate", service.lines(1L, List.of(r), 50, WAIT).get(0).state());
         }
     }

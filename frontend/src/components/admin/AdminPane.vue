@@ -2696,6 +2696,8 @@ export default {
         if (requestId !== this._accountRequestId) return
         if (!s || typeof s.connected !== 'boolean') throw new Error('Invalid account status')
         this.platformAiAvailable = !!(s && s.platformAiAvailable)
+        // 换了账户：新账户的名字下面不能先挂着上一个账户的扣费
+        if ((s.keyMasked || '') !== this.account.keyMasked) this.clearAccountUsage()
         this.account = {
           connected: !!(s && s.connected),
           displayName: (s && s.displayName) || '',
@@ -2713,9 +2715,7 @@ export default {
         this.loadTeamLine()
         this.loadAccountProfile()
       } else {
-        this.usageRequest = (this.usageRequest || 0) + 1
-        clearTimeout(this.usageTimer)
-        this.accountUsage = null
+        this.clearAccountUsage()
         this.teamLine = { loaded: false, teamName: '', firmName: '' }
       }
     },
@@ -2736,6 +2736,12 @@ export default {
       } catch (e) {
         this.teamLine = { loaded: false, teamName: '', firmName: '' }
       }
+    },
+    /** 清掉用量，并让还在路上的读取作废。 */
+    clearAccountUsage() {
+      this.usageRequest = (this.usageRequest || 0) + 1
+      clearTimeout(this.usageTimer)
+      this.accountUsage = null
     },
     async loadAccountUsage() {
       const request = this.usageRequest = (this.usageRequest || 0) + 1

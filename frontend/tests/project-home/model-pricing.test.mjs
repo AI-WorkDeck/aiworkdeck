@@ -211,3 +211,23 @@ test('用量明细：迟到的回包不覆盖新账户，只有停在账户页�
   replies[2]({ owner: 'B', rows: [{ state: 'unavailable' }] }); await new Promise(r => setImmediate(r))
   assert.equal(timer, null)
 })
+
+test('用量明细：换账户时先清掉上一个账户的用量，同一账户重读不闪空', async () => {
+  const admin = readFileSync(new URL('../../src/components/admin/AdminPane.vue', import.meta.url), 'utf8')
+  const method = (head, ...names) => {
+    const from = admin.indexOf(`    ${head} {`)
+    return new Function(...names, `return (async function () ${admin.slice(from + `    ${head} `.length, admin.indexOf('\n    },', from) + 6)}).call(this)`)
+  }
+  let key = 'awdk_…b'
+  const pane = {
+    account: { connected: true, keyMasked: 'awdk_…a' }, accountUsage: { owner: 'A' },
+    clearAccountUsage() { method('clearAccountUsage()', 'clearTimeout').call(this, () => {}) },
+    loadAccountUsage() {}, loadTeamLine() {}, loadAccountProfile() {},
+  }
+  const load = () => method('async loadAccount()', 'getAccountStatus').call(pane, async () => ({ connected: true, keyMasked: key }))
+  await load()
+  assert.equal(pane.accountUsage, null)
+  pane.accountUsage = { owner: 'B' }
+  await load()
+  assert.equal(pane.accountUsage.owner, 'B')
+})

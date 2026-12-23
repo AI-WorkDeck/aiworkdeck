@@ -82,8 +82,10 @@ class PlatformTurnChargeRepositoryTest {
         em.flush();
         em.clear();
 
+        AccountService account = mock(AccountService.class);
+        org.mockito.Mockito.when(account.billingAccountOrNull()).thenReturn("intl:a");
         RecentUsageService service = new RecentUsageService(charges, mock(TurnCostService.class),
-                mock(ModelPriceDisplayService.class), mock(PlatformModelCatalog.class), mock(AccountService.class));
+                mock(ModelPriceDisplayService.class), mock(PlatformModelCatalog.class), account);
         List<TokenUsage> read = usage.findByUserId(7L);
         long t0 = System.nanoTime();
         var lines = service.lines(7L, read, 50, Duration.ofSeconds(2));

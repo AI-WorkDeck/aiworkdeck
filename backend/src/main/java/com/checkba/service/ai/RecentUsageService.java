@@ -99,7 +99,7 @@ public class RecentUsageService {
         String account = accountService.billingAccountOrNull();
         Map<Object, List<TokenUsage>> groups = new LinkedHashMap<>();
         rows.stream()
-                .filter(r -> !isPlatform(r) || account == null || r.getBilledTo() == null || account.equals(r.getBilledTo()))
+                .filter(r -> !isPlatform(r) || r.getBilledTo() == null || r.getBilledTo().equals(account))
                 .sorted(Comparator.comparing(TokenUsage::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
                 .forEach(r -> groups.computeIfAbsent(isPlatform(r) && r.getTurnTag() != null ? r.getTurnTag() : new Object(),
                         k -> new ArrayList<>()).add(r));
