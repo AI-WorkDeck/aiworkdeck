@@ -425,6 +425,7 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
 换品牌要 `mvn clean`）。yml 里写 `${brand.sites.cn.hosts.account}`，Java 里用 `com.checkba.brand.BrandConfig`；环境变量仍能覆盖 yml。
 品牌缺的值是空，绝不回落到默认品牌的值。测试：`BrandSnapshotTest`（默认品牌逐值不变）、`OtherBrandTest`（`acme` / `onesite` 里没有我们的值）；
 单独读 yml 的测试用 `BrandTestSupport.defaultBrandProperties()` 补上 `brand.*`。
+数据目录名是 `ids.dataDirName`：Spring 里写 `${awd.data-dir}`，Java 里用 `BrandConfig.get().dataDir()`，不要再写 `.aiworkdeck`。
 
 **站点（双主站，2026-08-08）**
 - 设计文档 `docs/superpowers/specs/2026-08-08-dual-site-architecture.md`（含实施记录一节，与设计有出入以那节为准）。

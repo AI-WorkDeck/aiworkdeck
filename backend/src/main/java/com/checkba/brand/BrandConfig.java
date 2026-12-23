@@ -159,6 +159,11 @@ public final class BrandConfig {
         return SITE_IDS.stream().map(this::webDomain).filter(d -> d != null).toList();
     }
 
+    /** The folder in the user's home for the database, settings, packs and logs. Spring: ${awd.data-dir}. */
+    public Path dataDir() {
+        return Path.of(System.getProperty("user.home"), text("ids.dataDirName"));
+    }
+
     // ---- files ----
 
     /** Text of a file of the brand folder; null when it is absent. */
@@ -236,7 +241,7 @@ public final class BrandConfig {
     /**
      * brand.json as flat properties: "brand.sites.cn.hosts.account". A list is there twice, comma-separated under its name
      * and by index. Added: brand.default-site.* (the block of the default site), brand.web-origins (of all enabled
-     * sites), brand.keys.registry and brand.keys.pack (PEM text).
+     * sites), awd.data-dir, brand.keys.registry and brand.keys.pack (PEM text).
      */
     Map<String, Object> properties() {
         Map<String, Object> out = new LinkedHashMap<>();
@@ -253,6 +258,7 @@ public final class BrandConfig {
                 .map(id -> text("sites." + id + ".web.origin")).toList()));
         String sms = "messaging.sms.intlTemplate";
         if (text(sms) != null) out.put("brand." + sms, resolve(text(sms), "en-US"));
+        out.put("awd.data-dir", "${user.home}/" + text("ids.dataDirName"));
         out.put("brand.keys.registry", keys("trust.registryKeys"));
         if (node("trust.packKeys") != null) out.put("brand.keys.pack", keys("trust.packKeys"));
         return out;

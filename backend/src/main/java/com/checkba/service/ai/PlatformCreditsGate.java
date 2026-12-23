@@ -47,7 +47,7 @@ public class PlatformCreditsGate {
 
     @Autowired
     public PlatformCreditsGate(AccountService accountService, PlatformAiChannel channel,
-                               @Value("${security.license.dir:${user.home}/.aiworkdeck}") String stateDir) {
+                               @Value("${security.license.dir:${awd.data-dir}}") String stateDir) {
         this(accountService, channel, System::currentTimeMillis, PlatformCreditsGate::daemon,
                 Path.of(stateDir, "platform-credits.json"));
     }

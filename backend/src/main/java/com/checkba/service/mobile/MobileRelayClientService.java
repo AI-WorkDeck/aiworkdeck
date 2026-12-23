@@ -57,7 +57,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *
  * <p>账户已连接（本机持有 awdk_）时自动工作，零配置：
  * <ul>
- *   <li>用 awdk_ 到云中转后端换 awdt_ 设备令牌（存 ~/.aiworkdeck/mobile-relay.json，0600）；</li>
+ *   <li>用 awdk_ 到云中转后端换 awdt_ 设备令牌（存 ${awd.data-dir}/mobile-relay.json，0600）；</li>
  *   <li>周期把本机项目清单 {key, name} 推到云端目录（手机端「选择项目」的数据源）；</li>
  *   <li>轮询中转区取回现场影像，落到项目「现场影像/YYYY-MM-DD/」，落盘成功即 ACK
  *       （云端 ACK 后立即删 blob——落地即删）。</li>
@@ -977,7 +977,7 @@ public class MobileRelayClientService {
         while (receiptItems.size() > 100) receiptItems.remove(receiptItems.keySet().iterator().next());
     }
 
-    /** 持久化结构：~/.aiworkdeck/mobile-relay.json */
+    /** 持久化结构：${awd.data-dir}/mobile-relay.json */
     public static class RelayState {
         public String deviceId;
         public String token;
@@ -991,7 +991,7 @@ public class MobileRelayClientService {
             @Value("${security.local-mode:false}") boolean localMode,
             @Value("${mobile.relay.base-url:}") String configuredBaseUrl,
             @Value("${ai.account.base-url}") String accountBaseUrl,
-            @Value("${security.license.dir:${user.home}/.aiworkdeck}") String stateDir,
+            @Value("${security.license.dir:${awd.data-dir}}") String stateDir,
             AccountService accountService,
             LocalIdentityService localIdentityService,
             ProjectRepository projectRepository,
@@ -1232,7 +1232,7 @@ public class MobileRelayClientService {
                 if (cloudId != null) e.put("cloudProjectId", cloudId);
             }
             // 空清单不推送：同一台机器上 e2e/dev/优化者等多个后端实例共享同一份
-            // ~/.aiworkdeck/mobile-relay.json 的 relay 身份，测试实例本地库是空的，
+            // ${awd.data-dir}/mobile-relay.json 的 relay 身份，测试实例本地库是空的，
             // 推空清单会把真桌面端的云端目录整批顶成 0 行（服务端也有守卫，这里从源头掐掉）。
             if (arr.isEmpty()) {
                 log.info("手机同步：本机项目清单为空，跳过目录推送（防空清单顶掉云端目录）");

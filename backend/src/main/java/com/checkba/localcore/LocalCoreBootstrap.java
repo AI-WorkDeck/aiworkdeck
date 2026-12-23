@@ -295,7 +295,8 @@ public final class LocalCoreBootstrap implements ApplicationListener<Application
     static Path storageRoot(ConfigurableEnvironment env) {
         StorageProperties properties = Binder.get(env).bind("storage", StorageProperties.class).orElseGet(StorageProperties::new);
         Path configured = ProjectStorageResolver.resolveConfiguredPath(properties.getLocal().getRootPath());
-        Path state = Path.of(env.getProperty("security.license.dir", env.getProperty("user.home") + "/.aiworkdeck"), "storage-location.json");
+        Path state = Path.of(env.getProperty("security.license.dir",
+                env.getProperty("user.home") + "/" + com.checkba.brand.BrandConfig.get().text("ids.dataDirName")), "storage-location.json");
         StoredLocation location;
         try {
             location = Files.exists(state) ? new ObjectMapper().readValue(Files.readAllBytes(state), StoredLocation.class) : null;

@@ -294,7 +294,7 @@ ai:
   # 必须是 https：这条通道上跑的是明文 awdk_ 账户 Key，配成 http 会被启动期直接拒绝。
   #
   # 双主站（设计见 docs/superpowers/specs/2026-08-08-dual-site-architecture.md）：
-  # local-mode 下这个值由 SiteEnvironmentPostProcessor 按 ~/.aiworkdeck/site.json 选中的站点
+  # local-mode 下这个值由 SiteEnvironmentPostProcessor 按 ${awd.data-dir}/site.json 选中的站点
   # 在启动期覆盖；下面这一行是 site.json 缺失时的兜底，与 sites.cn.base-url 逐字相同，
   # 所以存量安装的行为零变化。环境变量 AI_ACCOUNT_BASE_URL 优先级更高（本地联调用）。
   account:
@@ -523,7 +523,7 @@ ai:
     model: ""
   # 插件体系配置（规范见 docs/PLUGIN_SPEC.md，在线分发见 docs/PLUGIN_DISTRIBUTION.md）
   plugins:
-    # 插件扫描目录（相对服务端工作目录；打包桌面版落在 ~/.aiworkdeck/plugins/）
+    # 插件扫描目录（相对服务端工作目录；打包桌面版落在 ${awd.data-dir}/plugins/）
     dir: plugins
     # 启停名单内存缓存 TTL（毫秒）
     disabled-cache-ttl-ms: 5000
@@ -550,7 +550,7 @@ ai:
   # 验签沿用上面 ai.plugins.registry-public-key 那把公钥（pack 与 JAR 插件同属
   # 「广场分发的可执行内容」这一信任层级），公钥留空同样是拒绝一切安装。
   packs:
-    # 资源包落盘目录（相对服务端工作目录，惯例同 ai.plugins.dir；打包态在 ~/.aiworkdeck/packs/）
+    # 资源包落盘目录（相对服务端工作目录，惯例同 ai.plugins.dir；打包态在 ${awd.data-dir}/packs/）
     dir: packs
     # 下载源，按序降级。镜像必须排在 GitHub 之前：境内直连 GitHub 实测 12 KB/s。
     base-urls: ${brand.default-site.hosts.packs:}
@@ -631,7 +631,7 @@ telemetry:
 # 用户反馈（桌面端右下角浮窗）。设计见 docs/FEEDBACK_OPTIMIZER_DESIGN.md
 feedback:
   # 附在反馈里的后端日志尾巴取自这些文件（逗号分隔，取第一个存在且非空的）。
-  # 留空 = 用默认：~/.aiworkdeck/logs/backend.log（打包态）与 app.log（dev 态）
+  # 留空 = 用默认：${awd.data-dir}/logs/backend.log（打包态）与 app.log（dev 态）
   log-files: ""
   # 上传到云端收件箱：本机先落库，再异步补传（断网/关机不丢，节奏同 telemetry）。
   # 反馈是用户主动提交给我们的内容，默认开；不想外发把 enabled 置 false 即可，
