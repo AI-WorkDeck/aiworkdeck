@@ -1,7 +1,4 @@
 {
- "backend/src/main/java/com/checkba/config/PhoneLoginGuard.java": {
-  "fe8338f5b087": "hi@aiworkdeck.com"
- },
  "backend/src/main/java/com/checkba/controller/AdminConfigController.java": {
   "507ab0c2344b": "\"AI WorkDeck Cloud\" sends the content you give the AI to a model provider outside mainland China for processing. ",
   "b12bc389ab1c": "「AI WorkDeck 云端」会把你送入 AI 的内容发往境外的模型服务商处理。"
@@ -291,9 +288,6 @@
   "00f67a47be7c": "Too many pending proposals for this file; review them in AI WorkDeck first",
   "36775019f32c": "该文件待审提案已达上限，请先在 AI WorkDeck 中处理"
  },
- "backend/src/main/java/com/checkba/service/site/SiteProfileService.java": {
-  "fafb5fe48a82": "AI WorkDeck"
- },
  "backend/src/main/java/com/checkba/service/sms/TwilioSmsGateway.java": {
   "39fe47403af8": "${sms.intl.template:Your AI WorkDeck verification code is {code}. It expires in 5 minutes.}"
  },
@@ -310,10 +304,6 @@
  },
  "backend/src/main/java/com/checkba/service/vault/VaultService.java": {
   "b74c9a66f0ef": "AI WorkDeck Vault"
- },
- "backend/src/main/java/com/checkba/util/ProductIdentity.java": {
-  "5f0a9902e32d": "AIWorkDeck",
-  "fafb5fe48a82": "AI WorkDeck"
  },
  "backend/src/main/java/com/checkba/version/OfficialCloudService.java": {
   "51da72bbab60": "This computer is not linked to an AI WorkDeck account yet — link one to use the official Team Case Library",

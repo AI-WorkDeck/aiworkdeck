@@ -4,6 +4,7 @@
 package com.checkba.service.market;
 
 import cn.hutool.json.JSONUtil;
+import com.checkba.brand.BrandConfig;
 import com.checkba.service.account.AccountService;
 import com.checkba.service.entitlement.EntitlementService;
 import org.springframework.stereotype.Service;
@@ -48,8 +49,10 @@ public class MarketPurchaseGate {
 
     public String registryUrl(String configured, String kind) {
         if (sites == null) return configured;
-        for (String host : java.util.List.of("www.aiworkdeck.com", "aiworkdeck.com", "www.workdeck.ai", "workdeck.ai")) {
-            if (("https://" + host + "/api/registry/" + kind).equals(configured))
+        BrandConfig brand = BrandConfig.get();
+        for (String site : java.util.List.of("cn", "intl")) {
+            if ((brand.host(site, "registry") + "/" + kind).equals(configured)
+                    || brand.webOrigins(site).stream().anyMatch(origin -> (origin + "/api/registry/" + kind).equals(configured)))
                 return sites.profile().registryBaseUrl() + "/" + kind;
         }
         return configured;

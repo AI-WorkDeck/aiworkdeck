@@ -79,7 +79,9 @@ public class SiteEnvironmentPostProcessor implements EnvironmentPostProcessor, O
         values.put(RESOLVED_SITE_KEY, siteId);
         if (legacy) values.put(LEGACY_INSTALL_KEY, "true");
         copy(environment, values, prefix + "base-url", "ai.account.base-url");
-        copy(environment, values, prefix + "telemetry-ingest-url", "telemetry.ingest-url");
+        // 写了但为空 = 这个站点不收统计，不能沿用默认站点的地址
+        String telemetry = environment.getProperty(prefix + "telemetry-ingest-url");
+        if (telemetry != null) values.put("telemetry.ingest-url", telemetry);
 
         String registryBase = environment.getProperty(prefix + "registry-base-url");
         if (registryBase != null && !registryBase.isBlank()) {

@@ -226,7 +226,7 @@ public class NativePackService {
 
     public NativePackService(
             PackProperties props,
-            @Value("${ai.plugins.registry-public-key:}") String publicKeyPem,
+            @Value("${ai.packs.registry-public-key:}") String publicKeyPem,
             @Value("${telemetry.app-version:${AWD_APP_VERSION:dev}}") String appVersion) {
         this.props = props;
         this.publicKeyPem = publicKeyPem;
