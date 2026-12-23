@@ -52,7 +52,12 @@
         "cloudBackend": "https://addin.aiworkdeck.com",
         "feedbackIngest": "https://addin.aiworkdeck.com/api/feedback/ingest",
         "caseLibrary": "https://case.aiworkdeck.com",
-        "downloads": "https://dl.aiworkdeck.com"
+        "downloads": "https://dl.aiworkdeck.com",
+        "firmPortals": [
+          "aifirm.aiworkdeck.com/all", "aifirm.aiworkdeck.com/sv", "aifirm.aiworkdeck.com/tw",
+          "aifirm.aiworkdeck.com/jp", "aifirm.aiworkdeck.com/sg",
+          "ai-firm.aiworkdeck.com/sv", "ai-firm.aiworkdeck.com/tw"
+        ]
       },
       "filing": { "icp": "京ICP备15041282号-3", "publicSecurity": "", "appIcp": "京ICP备2024096997号-13A" },
       "legal": {
