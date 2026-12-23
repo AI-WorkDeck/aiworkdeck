@@ -8,7 +8,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { DEFAULT_BRAND_DIR, DEFAULT_BRAND_ID, KIT_DIR, brandDir, canonicalLocale, getPath, hashTree, isTodo, leaves, missingUnlocks, tokenValues } from './lib/brand.mjs'
+import { DEFAULT_BRAND_DIR, DEFAULT_BRAND_ID, KIT_DIR, SITE_IDS, brandDir, canonicalLocale, getPath, hashTree, isTodo, leaves, missingUnlocks, tokenValues } from './lib/brand.mjs'
 import { checkSchema } from './lib/schema.mjs'
 
 const SECRET_EXTENSIONS = /\.(p12|pfx|jks|keystore|p8|mobileprovision|env)$/i
@@ -97,29 +97,61 @@ export function registryKeyErrors(dir, registryKeys, ymlText) {
 
 /** What the schema cannot say about pricing.json. */
 export function priceErrors(pricing, sites) {
-  const errors = []
-  for (const id of ['cn', 'intl'].filter((s) => pricing?.[s])) {
+  const errors = emptyBlocks(pricing)
+  for (const id of SITE_IDS.filter((s) => pricing?.[s])) {
     const { pro, topUp } = pricing[id]
     const at = `pricing.json ${id}`
     if (!sites.includes(id)) errors.push(`${at}: the site is not enabled in brand.json`)
     if (pro && pro.intro >= pro.monthly) errors.push(`${at}.pro.intro: must be below monthly`)
     if (pro && pro.credits.weekly > pro.credits.monthly) errors.push(`${at}.pro.credits.weekly: must not be above credits.monthly`)
     if (topUp?.amounts.some((n, i, all) => i && n <= all[i - 1])) errors.push(`${at}.topUp.amounts: must be in rising order`)
+    const plan = pro?.products?.appstore
+    if (plan && topUp?.products?.appstore?.[plan]) errors.push(`${at}: ${plan} is the plan and a top-up; each product needs an id of its own`)
   }
   return errors
 }
 
-/** The prices in words, so that a forgotten pair of zeros is seen. */
+/** Empty blocks: "nothing is sold" is said by leaving a block out, so an empty one is an accident. */
+function emptyBlocks(pricing) {
+  if (pricing && !SITE_IDS.some((id) => pricing[id])) return ['pricing.json: names no site; leave the file out when nothing is sold']
+  const errors = []
+  const visit = (value, at) => {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return
+    if (!Object.keys(value).length) errors.push(`pricing.json ${at}: is empty; leave it out when nothing is sold there`)
+    for (const [k, v] of Object.entries(value)) visit(v, at ? `${at}.${k}` : k)
+  }
+  visit(pricing, '')
+  return errors
+}
+
+/** The default brand's prices against the recorded ones: a typing error there would be charged to our customers. */
+function changedPrices(pricing) {
+  const flat = (o) => new Map(leaves(o || {}).filter(([p]) => p !== '$schema'))
+  const [now, recorded] = [flat(pricing), flat(readJson(path.join(KIT_DIR, 'fixtures/golden/pricing.json')))]
+  const hint = 'if the change is wanted, change brand/fixtures/golden/pricing.json too'
+  return [
+    ...[...recorded].filter(([p, v]) => now.get(p) !== v).map(([p, v]) => `pricing.json ${p}: is ${now.has(p) ? JSON.stringify(now.get(p)) : 'missing'}, recorded is ${JSON.stringify(v)}; ${hint}`),
+    ...[...now].filter(([p]) => !recorded.has(p)).map(([p, v]) => `pricing.json ${p}: is ${JSON.stringify(v)}, not recorded; ${hint}`),
+  ]
+}
+
+const SHOP_NAMES = { appstore: 'App Store', wxvp: 'WeChat mini program', googleplay: 'Google Play' }
+
+/** Every price in words, one a line, so that a forgotten pair of zeros is seen. */
 export function priceLines(pricing) {
-  const lines = ['cn', 'intl'].filter((id) => pricing?.[id]).map((id) => {
-    const { pro, topUp, unlocks, marketplace } = pricing[id]
+  const lines = SITE_IDS.filter((id) => pricing?.[id]).flatMap((id) => {
+    const { pro, topUp, unlocks = {}, marketplace } = pricing[id]
     const money = (n) => `${id === 'cn' ? '¥' : '$'}${(n / 100).toFixed(2)}`
-    return `${id}: ${[
-      pro && `${pro.name.en} ${money(pro.monthly)} for 30 days${pro.intro ? ` (first three months ${money(pro.intro)} each)` : ''}`,
-      topUp && `top-up ${topUp.amounts.map(money).join(', ')}`,
-      ...Object.entries(unlocks || {}).map(([k, n]) => `${k} ${money(n)}`),
-      marketplace && `marketplace with ${marketplace.authorPercent}% for the author`,
-    ].filter(Boolean).join('; ') || 'nothing'}`
+    const credits = (n) => String(n / 100)
+    const own = id === 'cn' ? 'website, desktop app and Android' : 'website and desktop app'
+    return [
+      ...(pro ? [`${pro.name.en}, 30 days: ${money(pro.monthly)}${pro.intro ? `, each of the first three months ${money(pro.intro)}` : ''}; ${credits(pro.credits.monthly)} credits included, at most ${credits(pro.credits.weekly)} in a week`] : []),
+      ...Object.entries(pro?.products || {}).map(([shop, product]) => `${pro.name.en}, ${SHOP_NAMES[shop]} ${product}: ${money(pro.monthly)}`),
+      ...(topUp?.amounts || []).map((n) => `top-up, ${own}: ${money(n)} for ${credits(n)} credits`),
+      ...Object.entries(topUp?.products || {}).flatMap(([shop, products]) => Object.entries(products).map(([product, n]) => `top-up, ${SHOP_NAMES[shop]} ${product}: ${money(n)} for ${credits(n)} credits`)),
+      ...Object.entries(unlocks).map(([name, n]) => `unlock ${name}: ${money(n)}`),
+      ...(marketplace ? [`marketplace: ${marketplace.authorPercent}% for the author, ${marketplace.paidSubmissions ? 'authors may hand in paid items' : 'no paid items from authors'}`] : []),
+    ].map((line) => `${id.padEnd(4)}  ${line}`)
   })
   return lines.length ? lines : ['nothing; a pricing.json would hold prices']
 }
@@ -244,7 +276,7 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
     else if (PENDING[channel]) notes.push(...problems.map((p) => `${p}; they come with ${PENDING[channel]}`))
     else errors.push(...problems)
   }
-  errors.push(...textErrors(), ...priceErrors(json.pricing, sites), ...missingUnlocks(brand, json.pricing))
+  errors.push(...textErrors(), ...priceErrors(json.pricing, sites), ...missingUnlocks(brand, json.pricing), ...(brand.id === DEFAULT_BRAND_ID ? changedPrices(json.pricing) : []))
 
   // Two brands on one computer: nothing of the default brand may come back.
   if (brand.id === DEFAULT_BRAND_ID) {
