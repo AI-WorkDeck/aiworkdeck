@@ -173,6 +173,9 @@ test('7: a finished page that shows a raw token fails the output check', () => {
     for (const page of ['feedback-console', 'tabular-share']) assert.deepEqual(found({ [`${root}/${page}/index.html`]: '<title>[[brand]]</title>' }), [], `the backend fills in ${root}/${page}`)
     assert.deepEqual(found({ [`${root}/other/index.html`]: '<title>[[brand]]</title>' }), ['unreplaced token'], 'the backend fills in no other page')
   }
+  const panel = 'app.jar/bundled-plugins/lawfirm-management/web/index.html'
+  assert.deepEqual(found({ [panel]: '<title>律所管理 · [[brand]]</title>' }), [], 'panel.js fills in the title')
+  assert.deepEqual(found({ [panel]: '<title>x</title><h1>[[brand]]</h1>' }), ['unreplaced token'], 'panel.js does not fill in the text of the page in Chinese')
 })
 
 test('8: copy.json is checked field by field', () => {
