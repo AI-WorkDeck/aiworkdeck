@@ -521,7 +521,7 @@ public class DesktopAssistantRelayService {
         }
         if (run == null) {
             inbox.discardUnstarted(item.getId());
-            throw new IllegalArgumentException(LangText.of("电脑上的 [[brand]] 正在重启，请稍后再试。",
+            throw new IllegalArgumentException(LangText.branded("电脑上的 [[brand]] 正在重启，请稍后再试。",
                     "[[brand]] on your computer is restarting. Please try again in a moment."));
         }
     }

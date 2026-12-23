@@ -20,7 +20,7 @@ public class DdClientConnectionController {
     public DdClientConnectionController(DdClientConnectionService service) { this.service = service; }
     private Long user(String session) {
         Long id = AuthController.getUserIdFromSession(session);
-        if (id == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, com.checkba.service.LangText.of("请先打开 [[brand]]", "Please open [[brand]] first"));
+        if (id == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, com.checkba.service.LangText.branded("请先打开 [[brand]]", "Please open [[brand]] first"));
         return id;
     }
     public record Connect(String code, Long cloudConnectionId) {}

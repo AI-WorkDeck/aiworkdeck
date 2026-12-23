@@ -585,7 +585,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             Map<String, Object> ai = aiStatus(userId);
             if (!Boolean.TRUE.equals(ai.get("ready"))) {
                 throw new PluginBridgeException("ai_unavailable", "sign_in".equals(ai.get("reason"))
-                        ? LangText.of("请先登录 [[brand]] 账户", "Sign in to your [[brand]] account first")
+                        ? LangText.branded("请先登录 [[brand]] 账户", "Sign in to your [[brand]] account first")
                         : "no_balance".equals(ai.get("reason"))
                         ? LangText.of("账户余额不足", "Your account balance is used up")
                         : LangText.of("AI 暂不可用", "AI is not available right now"));
@@ -2727,7 +2727,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         Map<String, Object> ai = aiStatus(userId);
         if (!Boolean.TRUE.equals(ai.get("ready"))) {
             throw new PluginBridgeException("ai_unavailable", "sign_in".equals(ai.get("reason"))
-                    ? LangText.of("请先登录 [[brand]] 账户", "Sign in to your [[brand]] account first")
+                    ? LangText.branded("请先登录 [[brand]] 账户", "Sign in to your [[brand]] account first")
                     : "no_balance".equals(ai.get("reason"))
                     ? LangText.of("账户余额不足", "Your account balance is used up")
                     : LangText.of("AI 暂不可用", "AI is not available right now"));

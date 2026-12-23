@@ -1395,7 +1395,7 @@ public class SkillMarkdownPackageService {
     }
 
     private static String dumpYaml(Map<String, Object> map) {
-        String header = "# " + LangText.of("由 [[brand]] 从开放标准 SKILL.md 导入（纯文本指令，无脚本执行）",
+        String header = "# " + LangText.branded("由 [[brand]] 从开放标准 SKILL.md 导入（纯文本指令，无脚本执行）",
                 "Imported by [[brand]] from open-standard SKILL.md (declarative instructions only)") + "\n";
         return header + dumpPlainYaml(map);
     }

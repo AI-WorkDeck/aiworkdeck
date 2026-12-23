@@ -799,7 +799,7 @@ public class AdminConfigController {
             return null;
         }
         if (hasCrossBorderConsent(ai, consent)) return null;
-        return LangText.of(
+        return LangText.branded(
                 "「[[brand]] 云端」会把你送入 AI 的内容发往境外的模型服务商处理。"
                         + "勾选跨境传输同意后才能启用；不想让内容出境的话，可以改用本机模型或境内供应商。",
                 "\"[[brand]] Cloud\" sends the content you give the AI to a model provider outside mainland China for processing. "

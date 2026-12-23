@@ -160,7 +160,7 @@ public class VoiceDictationService {
             if (!platformAiChannel.availableFor(userId)) {
                 // 没有账户（桌面未连接 / 云端未桥接）：4011，调用方就地弹登录（登录后置，dev-board#1046）
                 throw com.checkba.service.account.AccountRequired.exception(
-                        com.checkba.service.account.AccountRequired.REASON_DICTATION, LangText.of(
+                        com.checkba.service.account.AccountRequired.REASON_DICTATION, LangText.branded(
                                 "语音听写走平台通道，需要连接 [[brand]] 账户",
                                 "Dictation uses the platform channel and needs a connected [[brand]] account"));
             }

@@ -227,18 +227,18 @@ public class PlatformAiChannel {
         if (perUserApplies(userId)) {
             return perUser.resolve(userId).orElseThrow(() -> new AccountException(
                     AccountException.Kind.CONFLICT,
-                    LangText.of("本账号的「[[brand]] 云端」额度尚未就绪，断开账户后重新连接即可刷新额度",
+                    LangText.branded("本账号的「[[brand]] 云端」额度尚未就绪，断开账户后重新连接即可刷新额度",
                             "This account's \"[[brand]] Cloud\" Credits are not ready yet; disconnect your account and connect it again to refresh them")));
         }
         if (strictMultiTenant()) {
             // 多租户实例上回落机器级 key = 拿别人的额度花钱，宁可报错
             if (userId == null) {
                 throw new AccountException(AccountException.Kind.CONFLICT,
-                        LangText.of("本次 AI 调用未携带用户身份，「[[brand]] 云端」无法确定额度归属",
+                        LangText.branded("本次 AI 调用未携带用户身份，「[[brand]] 云端」无法确定额度归属",
                                 "This AI call did not carry a user identity; \"[[brand]] Cloud\" cannot determine whose Credits to use"));
             }
             throw new AccountException(AccountException.Kind.CONFLICT,
-                    LangText.of("本账号尚未连接 [[brand]] 账户，暂不能使用「[[brand]] 云端」通道；连接 [[brand]] 账户后即可使用",
+                    LangText.branded("本账号尚未连接 [[brand]] 账户，暂不能使用「[[brand]] 云端」通道；连接 [[brand]] 账户后即可使用",
                             "This account isn't connected to an [[brand]] account yet, so \"[[brand]] Cloud\" is unavailable; connect your [[brand]] account to use it"));
         }
         if (!accountService.isConnected()) {

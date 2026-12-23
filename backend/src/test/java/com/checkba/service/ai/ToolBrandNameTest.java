@@ -26,7 +26,7 @@ class ToolBrandNameTest {
             for (Method method : type.getDeclaredMethods()) {
                 if (!method.isAnnotationPresent(Tool.class)) continue;
                 ToolSpecification raw = ToolSpecifications.toolSpecificationFrom(method);
-                ToolSpecification sent = ToolRegistry.offerable(raw);
+                ToolSpecification sent = ToolRegistry.offerable(ToolRegistry.builtinSpecification(method));
                 assertFalse(sent.description().contains("[[brand"), sent.name());
                 if (!raw.description().contains("[[brand]]")) continue;
                 named++;

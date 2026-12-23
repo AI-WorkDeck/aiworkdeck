@@ -377,14 +377,14 @@ public class ImAgentService {
 
     private static String failureMessage(Exception failure) {
         if (failure instanceof com.checkba.service.account.AccountException account) return switch(account.getKind()) {
-            case NOT_CONNECTED, UNAUTHORIZED -> com.checkba.service.LangText.of("请重新连接[[brand]]账户后重试", "Please reconnect your [[brand]] account and try again");
+            case NOT_CONNECTED, UNAUTHORIZED -> com.checkba.service.LangText.branded("请重新连接[[brand]]账户后重试", "Please reconnect your [[brand]] account and try again");
             case CONFLICT -> com.checkba.service.LangText.of("当前账户的AI额度不可用，请检查账户余额与额度后重试", "AI quota is unavailable for this account; please check your balance and quota and try again");
             case NETWORK -> com.checkba.service.LangText.of("账户服务暂时无法连接，请稍后重试", "Account service is temporarily unreachable; please try again later");
             default -> com.checkba.service.LangText.of("账户暂时无法使用AI，请检查账户设置后重试", "Account cannot use AI right now; please check your account settings and try again");
         };
         if (failure instanceof com.checkba.service.platform.GatewayException gateway) return switch(gateway.getKind()) {
             case NO_CREDITS -> com.checkba.service.LangText.of("账户Credits余额不足，充值后重试", "Insufficient account Credits balance; please top up and try again");
-            case NOT_CONNECTED, UNAUTHORIZED -> com.checkba.service.LangText.of("请重新连接[[brand]]账户后重试", "Please reconnect your [[brand]] account and try again");
+            case NOT_CONNECTED, UNAUTHORIZED -> com.checkba.service.LangText.branded("请重新连接[[brand]]账户后重试", "Please reconnect your [[brand]] account and try again");
             default -> com.checkba.service.LangText.of("AI服务暂时不可用，请稍后重试", "AI service is temporarily unavailable; please try again later");
         };
         return com.checkba.service.LangText.of("助手未能完成回复，或会话权限已变化。请检查后重试", "Assistant could not complete the reply, or conversation permissions changed. Please check and try again");

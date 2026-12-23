@@ -3,7 +3,7 @@
 
 package com.checkba.config;
 
-import com.checkba.service.LangText;
+import com.checkba.brand.BrandConfig;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.Resource;
 import org.springframework.util.StreamUtils;
@@ -11,8 +11,12 @@ import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import org.springframework.web.servlet.resource.TransformedResource;
 
+import org.springframework.web.util.HtmlUtils;
+import org.springframework.web.util.JavaScriptUtils;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.function.UnaryOperator;
 
 /** The two pages the backend serves itself name the product with [[brand]]; it is filled in here. */
 @Configuration
@@ -32,6 +36,8 @@ public class BrandPagesConfig implements WebMvcConfigurer {
         String name = String.valueOf(resource.getFilename());
         if (!name.endsWith(".html") && !name.endsWith(".js")) return resource;
         String text = StreamUtils.copyToString(resource.getInputStream(), StandardCharsets.UTF_8);
-        return new TransformedResource(resource, LangText.en(text).getBytes(StandardCharsets.UTF_8));
+        UnaryOperator<String> escape = name.endsWith(".js") ? JavaScriptUtils::javaScriptEscape
+                : value -> HtmlUtils.htmlEscape(value, "UTF-8");
+        return new TransformedResource(resource, BrandConfig.get().resolve(text, "en-US", escape).getBytes(StandardCharsets.UTF_8));
     }
 }

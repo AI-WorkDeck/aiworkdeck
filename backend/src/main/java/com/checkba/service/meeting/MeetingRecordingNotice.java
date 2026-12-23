@@ -56,7 +56,7 @@ public final class MeetingRecordingNotice {
      * 只讲风险不给出路的告知，用户唯一能做的是放弃这个功能。
      */
     public static String body() {
-        return LangText.of(
+        return LangText.branded(
                 "开始录音前知悉：选择「平台代采」转写时，录音文件会上传到 [[brand]] 的对象存储（境内），"
                         + "再转给阿里云通义听悟完成转写；转写结束后我们即刻删除该文件，另有 24 小时的存储桶"
                         + "生命周期规则兜底清理。转写稿与录音本身仍留在你本机的项目文件里。"

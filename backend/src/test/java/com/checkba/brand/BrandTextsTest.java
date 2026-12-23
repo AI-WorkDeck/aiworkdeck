@@ -37,6 +37,17 @@ class BrandTextsTest {
         }
     }
 
+    /** LangText.of returns its text as it is, because it often contains data of the user. */
+    @Test
+    void aTextWithATokenIsNotReadThroughLangTextOf() throws Exception {
+        Pattern call = Pattern.compile("LangText\\.of\\((?:(?!LangText\\.|;\\s*\\n)[\\s\\S])*?" + TOKEN.pattern());
+        try (Stream<Path> files = Files.walk(Path.of("src/main/java"))) {
+            for (Path file : files.filter(f -> f.toString().endsWith(".java") && !f.endsWith("LangText.java")).toList()) {
+                assertFalse(call.matcher(Files.readString(file)).find(), file + ": use LangText.branded");
+            }
+        }
+    }
+
     @Test
     void messageFilesResolveInEveryLanguage() throws Exception {
         for (String name : List.of("ai-failure-notices", "local-access", "storage", "packs", "tabular", "cloud-billing", "ingestion")) {
@@ -50,7 +61,7 @@ class BrandTextsTest {
     @Test
     void anotherBrandUsesItsOwnNamePerLanguage() throws Exception {
         BrandTestSupport.with("acme", () -> {
-            assertEquals("请登录 顶点案头 账户", LangText.of("请登录 [[brand]] 账户", "Sign in to [[brand]]"));
+            assertEquals("请登录 顶点案头 账户", LangText.branded("请登录 [[brand]] 账户", "Sign in to [[brand]]"));
             assertEquals("Sign in to Acme Desk", LangText.en("Sign in to [[brand]]"));
             assertEquals("애크미 데스크를", BrandConfig.get().resolve("[[brand:obj]]", "ko-KR"));
             assertEquals("Acme Desk'in", BrandConfig.get().resolve("[[brand:gen]]", "tr-TR"));

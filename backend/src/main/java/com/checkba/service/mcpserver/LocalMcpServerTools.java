@@ -286,7 +286,7 @@ public class LocalMcpServerTools {
             out.put("proposalId", r.getId());
             out.put("status", r.getStatus());
             out.put("edits", edits.size());
-            out.put("note", LangText.of("已提交待审，未修改文件；等待用户在 [[brand]] 中审阅。",
+            out.put("note", LangText.branded("已提交待审，未修改文件；等待用户在 [[brand]] 中审阅。",
                     "Queued for review; the file was not changed. The user reviews it in [[brand]]."));
             return out;
         } catch (PendingRevisionService.RevisionException e) {

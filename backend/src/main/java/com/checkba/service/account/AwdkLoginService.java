@@ -377,7 +377,7 @@ public class AwdkLoginService {
         AccountTransport.Reply reply = transport.send("GET", baseUrl + "/api/account/me", key, null);
         if (reply.networkFailure()) {
             throw new AccountException(AccountException.Kind.NETWORK,
-                    LangText.of("无法连接 [[brand]] 服务器，请检查网络后重试", "Could not connect to the [[brand]] server, please check your network and retry"));
+                    LangText.branded("无法连接 [[brand]] 服务器，请检查网络后重试", "Could not connect to the [[brand]] server, please check your network and retry"));
         }
         int status = reply.status();
         if (status == 401 || status == 403) {
@@ -386,7 +386,7 @@ public class AwdkLoginService {
         }
         if (status >= 500) {
             throw new AccountException(AccountException.Kind.NETWORK,
-                    LangText.of("[[brand]] 服务器暂时不可用，请稍后重试", "The [[brand]] server is temporarily unavailable, please retry shortly"));
+                    LangText.branded("[[brand]] 服务器暂时不可用，请稍后重试", "The [[brand]] server is temporarily unavailable, please retry shortly"));
         }
         if (status < 200 || status >= 300) {
             throw new AccountException(AccountException.Kind.MALFORMED,

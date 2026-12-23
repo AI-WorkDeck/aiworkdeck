@@ -82,14 +82,23 @@ public final class LangText {
         return AppLocale.fromCode(localeCode());
     }
 
-    /** 中英双语入口兼容既有调用方；繁体中文由简体中文自动转换。 */
+    /** 中英双语入口兼容既有调用方；繁体中文由简体中文自动转换。文字原样返回：里面常常已经拼进用户的数据。 */
     public static String of(String zh, String en) {
+        if (isEnglish()) return en;
+        return locale() == AppLocale.ZH_TW ? ZhHantConverter.toTraditional(zh) : zh;
+    }
+
+    /**
+     * 同 {@link #of(String, String)}，并把 [[brand]] 等品牌令牌换成实际名称（brand/README.md「Tokens in texts」）。
+     * 只传代码里写死的文字，用户的数据在返回值后面拼：用户自己写的 [[company]]（例如知识库链接）不能被替换。
+     */
+    public static String branded(String zh, String en) {
         if (isEnglish()) return en(en);
         if (locale() == AppLocale.ZH_TW) return named(ZhHantConverter.toTraditional(zh), AppLocale.ZH_TW);
         return zh(zh);
     }
 
-    /** 只有中文的文案：把 [[brand]] 等品牌令牌换成实际名称（brand/README.md「Tokens in texts」）。 */
+    /** 只有中文的文案，令牌规则同 {@link #branded}。 */
     public static String zh(String text) {
         return named(text, AppLocale.ZH_CN);
     }
@@ -101,9 +110,7 @@ public final class LangText {
 
     /** 多语种文案表，品牌令牌已换好。常量表用它定义，直接比对其中文字的代码也就不用再处理令牌。 */
     public static Map<String, String> table(Map<String, String> localized) {
-        Map<String, String> out = new java.util.LinkedHashMap<>(localized);
-        out.replaceAll((locale, text) -> BrandConfig.get().resolve(text, locale));
-        return Map.copyOf(out);
+        return Map.copyOf(BrandConfig.get().resolveLanguages(new java.util.LinkedHashMap<>(localized)));
     }
 
     private static String named(String text, AppLocale locale) {
@@ -113,13 +120,16 @@ public final class LangText {
     public static String of(Map<String, String> localized) {
         if (localized == null) return null;
         AppLocale current = locale();
-        for (AppLocale candidate : current.fallbackChain()) {
-            String value = localized.get(candidate.code());
-            if (value == null || value.isBlank()) continue;
-            if (current == AppLocale.ZH_TW && candidate == AppLocale.ZH_CN) {
-                return named(ZhHantConverter.toTraditional(value), current);
+        // First the languages the brand offers; a text that exists in no offered language is better than none
+        for (boolean offeredOnly : new boolean[]{true, false}) {
+            for (AppLocale candidate : current.fallbackChain()) {
+                String value = localized.get(candidate.code());
+                if (value == null || value.isBlank() || offeredOnly && !BrandConfig.get().offers(candidate.code())) continue;
+                if (current == AppLocale.ZH_TW && candidate == AppLocale.ZH_CN) {
+                    return ZhHantConverter.toTraditional(value);
+                }
+                return value;
             }
-            return named(value, candidate);
         }
         return null;
     }

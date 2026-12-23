@@ -79,7 +79,7 @@ public class PlatformGatewayClient {
         AccountService.ConnectionSnapshot connection = accountService.connectionSnapshot();
         String key = connection.key();
         if (key == null) throw new GatewayException(GatewayException.Kind.NOT_CONNECTED,
-                LangText.of("请登录 [[brand]] 账户后使用此功能", "Sign in to your [[brand]] account to use this feature"));
+                LangText.branded("请登录 [[brand]] 账户后使用此功能", "Sign in to your [[brand]] account to use this feature"));
         long requestVersion = connection.generation();
         String body;
         try {
@@ -109,7 +109,7 @@ public class PlatformGatewayClient {
         AccountService.ConnectionSnapshot connection = accountService.connectionSnapshot();
         String key = connection.key();
         if (key == null) throw new GatewayException(GatewayException.Kind.NOT_CONNECTED,
-                LangText.of("请登录 [[brand]] 账户后使用此功能", "Sign in to your [[brand]] account to use this feature"));
+                LangText.branded("请登录 [[brand]] 账户后使用此功能", "Sign in to your [[brand]] account to use this feature"));
         long requestVersion = connection.generation();
         PlatformGatewayTransport.Reply reply =
                 transport.send("GET", connection.baseUrl() + path, key, null, null, timeoutSeconds);
@@ -160,7 +160,7 @@ public class PlatformGatewayClient {
         if (key == null) {
             // 不发请求。发出去只会拿回 401，而 401 在桌面端会被判成凭据失效并清空权益缓存。
             throw new GatewayException(GatewayException.Kind.NOT_CONNECTED,
-                    LangText.of("请登录 [[brand]] 账户后使用此功能",
+                    LangText.branded("请登录 [[brand]] 账户后使用此功能",
                             "Sign in to your [[brand]] account to use this feature"));
         }
         return key;
@@ -251,7 +251,7 @@ public class PlatformGatewayClient {
      * 而真实原因往往是我们正在发版。
      */
     private String unreachableMessage() {
-        return LangText.of(
+        return LangText.branded(
                 "[[brand]] 平台服务暂时不可用（不是你的网络问题），请稍后重试",
                 "The [[brand]] platform service is temporarily unavailable (not a problem with your network). "
                         + "Please try again later");

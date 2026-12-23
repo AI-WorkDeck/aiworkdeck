@@ -42,7 +42,7 @@ public class DdAiGateway {
         return PlatformAiUserScope.call(userId, () -> {
             models.ensurePaidAccess(userId);
             var credentials = models.decisionCredentials(null, models.resolveProvider());
-            if (credentials == null) throw new DdProcessingException(com.checkba.service.LangText.of("参考图需要图像生成服务，请在设置中选择 [[brand]] 云端或 OpenRouter", "Reference image generation requires an image service; please select [[brand]] Cloud or OpenRouter in Settings"));
+            if (credentials == null) throw new DdProcessingException(com.checkba.service.LangText.branded("参考图需要图像生成服务，请在设置中选择 [[brand]] 云端或 OpenRouter", "Reference image generation requires an image service; please select [[brand]] Cloud or OpenRouter in Settings"));
             String model = EXAMPLE_MODEL;
             String prompt = "仅为一种材料制作一张可供客户照着准备文件的中文示例，材料名称：‘" + title
                     + "’。这一项的提交要求：‘" + Objects.toString(requirements, "") + "’。"

@@ -146,7 +146,7 @@ public class ImService {
             if ("join".equals(action)) {
                 // A chat invitation code is for the product accounts; say so instead of a generic refusal.
                 portalDenied(userId, portalProjectId, DENIED_ACTION);
-                throw new ImAccessDeniedException(DENIED_ACTION, com.checkba.service.LangText.of(CHAT_INVITE_FOR_ACCOUNTS,
+                throw new ImAccessDeniedException(DENIED_ACTION, com.checkba.service.LangText.branded(CHAT_INVITE_FOR_ACCOUNTS,
                         "This invitation is for [[brand]] accounts. You can talk to your lawyers in this project's chat here."));
             }
             if (!CLIENT_PORTAL_ACTIONS.contains(action)) throw portalDenied(userId, portalProjectId, DENIED_ACTION);

@@ -463,7 +463,7 @@ public class LicenseService {
     }
 
     private String legacyTrialExpiredMessage() {
-        return LangText.of(
+        return LangText.branded(
                 "试用期已结束。你的项目和文件都还在这台电脑上，一条都没有丢失——"
                         + "登录账户后即可照常打开。遇到问题联系 [[support.main]]。",
                 "Your trial has ended. Every project and file is still on this computer and "
@@ -472,7 +472,7 @@ public class LicenseService {
     }
 
     private String offlineGraceExpiredMessage() {
-        return LangText.of(
+        return LangText.branded(
                 "账户授权已超过 30 天未联网复验，需联网重新验证。"
                         + "如果这台电脑长期无法访问外网，联系 [[support.main]] 申请离线授权。",
                 "This account has not been re-verified online for over 30 days and needs to "

@@ -64,7 +64,7 @@ public class TeamProjectNameNotice {
      * 管理者可以自己给短码起别名。只讲风险不给出路的告知，用户唯一能做的是放弃这个功能。
      */
     public String body() {
-        return LangText.of(
+        return LangText.branded(
                 "下面这些项目名会随每日使用统计一起上传到你的 [[brand]] 账户，"
                         + "并出现在团队看板的项目表里：团队与律所的管理者能看到全部，普通成员只看到自己的。"
                         + "选择「只传匿名编号」的话，项目名不出本机，看板上只显示不可逆短码，"
