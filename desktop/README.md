@@ -61,7 +61,9 @@ AWD_BRAND_DIR=/path/to/my-brand desktop/scripts/build-app.sh 0.98.0-mybrand.1
 ```
 
 On GitHub, one small workflow in your fork calls `.github/workflows/brand-desktop.yml`; the example and the signing secrets
-are at the top of that file. A brand without installer pictures gets them drawn (needs Chrome, and ImageMagick on Windows).
+are at the top of that file. `node desktop/scripts/make-update-feed.mjs` turns the results of both platforms into the folder your server offers for
+updates and downloads; its first lines show the call and how to make the signing key.
+A brand without installer pictures gets them drawn (needs Chrome, and ImageMagick on Windows).
 
 ### Clean Enterprise Build（dev-board#1941）
 
