@@ -15,7 +15,7 @@ export default {
   "recentEmpty": "Noch keine Projekte. Erstellen Sie einen Projektordner oder öffnen Sie einen bereits auf diesem Computer vorhandenen Mandatsordner.",
   "recentCurrent": "Aktuelles Projekt",
   "recentUpdated": "Geändert am {date}",
-  "guideStart": "Legen Sie mit AI WorkDeck los",
+  "guideStart": "Legen Sie mit [[brand]] los",
   "guideStartDesc": "Der Onboarding-Prozess auf unserer Website: Projekt erstellen, Materialien hinzufügen, KI entwerfen lassen.",
   "guideAiEdit": "Dokument von der KI überarbeiten lassen",
   "guideAiEditDesc": "Sehen Sie, wie Anwälte damit Verträge überarbeiten, Schriftsätze entwerfen und Materialien prüfen.",

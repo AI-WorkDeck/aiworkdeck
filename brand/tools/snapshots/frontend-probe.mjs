@@ -15,14 +15,15 @@ registerHooks({
 const plugin = path.join(root, 'brand/tools/vite-plugin-brand.mjs')
 const config = path.join(root, 'frontend/vite.config.js')
 const usesPlugin = fs.existsSync(plugin) && fs.existsSync(config) && fs.readFileSync(config, 'utf8').includes('vite-plugin-brand')
-let load = async (file) => (await import(pathToFileURL(file).href)).default
+const source = async (file) => (await import(pathToFileURL(file).href)).default
+let load = source
 if (usesPlugin) {
-  const { brandMessages } = await import(url('brand/tools/vite-plugin-brand.mjs'))
-  // A plugin without brandMessages() does not touch the locale files yet: the client gets them as they are.
-  if (brandMessages) {
-    const { loadBrand } = await import(url('brand/tools/lib/brand.mjs'))
-    const loaded = loadBrand({ dir: brandDir, env: {} })
-    load = (file) => brandMessages(file, loaded)
+  // Through the hook Vite calls. A file the hook leaves alone reaches the client as it is, tokens included.
+  const { default: brandPlugin } = await import(url('brand/tools/vite-plugin-brand.mjs'))
+  const [main] = brandPlugin({ env: { AWD_BRAND_DIR: path.resolve(brandDir) } })
+  load = async (file) => {
+    const code = await main.load(file.split(path.sep).join('/'))
+    return code === undefined || code === null ? source(file) : JSON.parse(code.replace(/^export default /, ''))
   }
 }
 const modules = {}

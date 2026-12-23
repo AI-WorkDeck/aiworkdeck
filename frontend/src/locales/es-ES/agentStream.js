@@ -14,8 +14,8 @@ export default {
   "stoppedWithError": "Error de generación, interrumpido",
   "stopAlreadyFinished": "Esta ejecución ya había terminado; no había nada que detener",
   "alreadyStreamingToast": "La IA sigue en ejecución. Espera a que termine o haz clic en Detener.",
-  "regionBlockedNotice": "> **Este modelo no está disponible en tu región de red actual**: los proveedores bloquean el acceso a los modelos alojados en el extranjero desde redes de China continental. Cambia al canal AI WorkDeck Cloud en Ajustes, o elige un modelo marcado como disponible en ambas regiones y reenvía.",
-  "quotaExhaustedNotice": "> **Créditos del servicio de IA agotados**: el saldo o la cuota del canal actual se han agotado. Con tu propia clave, recarga con tu proveedor (como OpenRouter); con el canal AI WorkDeck Cloud, consulta tu asignación de créditos en la página de cuenta.",
+  "regionBlockedNotice": "> **Este modelo no está disponible en tu región de red actual**: los proveedores bloquean el acceso a los modelos alojados en el extranjero desde redes de China continental. Cambia al canal [[brand]] Cloud en Ajustes, o elige un modelo marcado como disponible en ambas regiones y reenvía.",
+  "quotaExhaustedNotice": "> **Créditos del servicio de IA agotados**: el saldo o la cuota del canal actual se han agotado. Con tu propia clave, recarga con tu proveedor (como OpenRouter); con el canal [[brand]] Cloud, consulta tu asignación de créditos en la página de cuenta.",
   "contextOverflowNotice": "> **La conversación supera la ventana de contexto del modelo**: se intentó la compresión automática, pero aún no cabe. Inicia una nueva conversación o adjunta menos archivos o más cortos.",
   "networkUnreachableNotice": "> **Fallo de conexión de red**: esta máquina no pudo alcanzar el servicio de IA (la red puede estar desconectada o puede haber un problema con la configuración de red). Comprueba tu conexión y envía el mensaje de nuevo.",
   "dataPolicyUnavailableNotice": "> **El modelo no está disponible temporalmente.** Vuelva a intentarlo en un momento o elija otro modelo.",
@@ -63,6 +63,6 @@ export default {
   "bqtInsufficientPoints": "No hay suficientes puntos de Baoqingtian. Recarga puntos en la app de Baoqingtian e inténtalo de nuevo.",
   "bqtOutstandingDebt": "Una deducción de puntos anterior ha fallado. Recarga puntos en la app de Baoqingtian y contacta con soporte.",
   "bqtUnavailable": "El servicio de Baoqingtian no está disponible temporalmente. Inténtalo de nuevo más tarde.",
-  "bqtRechargeViaBqt": "Los miembros de Baoqingtian recargan o renuevan en la app de Baoqingtian; AI WorkDeck no admite pagos para esta cuenta.",
+  "bqtRechargeViaBqt": "Los miembros de Baoqingtian recargan o renuevan en la app de Baoqingtian; [[brand]] no admite pagos para esta cuenta.",
   "stopConfirmedWithEdits": "Detenido. Ya se habían aplicado {count} ediciones de documentos."
 }

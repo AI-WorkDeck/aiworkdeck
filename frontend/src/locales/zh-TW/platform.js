@@ -22,7 +22,7 @@ export default {
   "tierDisabled": "未開放",
   "tierDisabledNote": "這項服務我們還沒有開放，不是出錯了。開放後會在這裡直接可用。",
   "holdNotice": "有 {credits} Credits 正被一項進行中的轉寫任務佔用，完成後按實際用量結算。",
-  "tierPlatformNote": "由 AI WorkDeck 統一採購，按用量折算 Credits 從帳戶餘額扣，你不用自己去開帳號。",
+  "tierPlatformNote": "由 [[brand]] 統一採購，按用量折算 Credits 從帳戶餘額扣，你不用自己去開帳號。",
   "tierLocalNote": "在本機執行，資料不出本機，不消耗 Credits。",
   "notConnectedTitle": "尚未連結帳戶",
   "notConnectedBody": "平台代購要用官網帳戶結算。在帳戶頁貼上一枚 awdk_ 開頭的帳戶 Key 即可連結。",
@@ -46,7 +46,7 @@ export default {
   "budgetInvalid": "金額取值不合法，填 0 表示不啟用",
   "lowBalanceNotice": "帳戶餘額 {credits} Credits，已低於你設定的 {threshold} Credits。",
   "aiRowName": "AI 對話與寫作",
-  "aiRowDesc": "AI 不走平台服務這條通路：模型請求由本機直接發往所選供應商，不經過 AI WorkDeck 的伺服器。供應商、模型與帳戶餘額在「AI 功能設定」裡配。",
+  "aiRowDesc": "AI 不走平台服務這條通路：模型請求由本機直接發往所選供應商，不經過 [[brand]] 的伺服器。供應商、模型與帳戶餘額在「AI 功能設定」裡配。",
   "goAiSettings": "前往 AI 功能設定",
   "localAsrPending": "本機轉寫模型還沒下載好，所以「本地」這一檔暫時不在選項裡。到會議錄音面板開啟「錄音不出本機」即可就地下載（約 1.5GB），或在「元件管理」裡下載。"
 }

@@ -22,7 +22,7 @@ export default {
   "tierDisabled": "Henüz kullanılamıyor",
   "tierDisabledNote": "Bu hizmeti henüz açmadık; bu bir hata değildir. Açıldığında burada kullanılabilecektir.",
   "holdNotice": "Devam eden bir transkripsiyon tarafından {credits} Credits ayrılmıştır; nihai tutar işlem bittiğinde netleştirilir.",
-  "tierPlatformNote": "AI WorkDeck tarafından sağlanır ve hesap bakiyenizden kullanıma göre Credits olarak faturalandırılır; kendiniz tedarikçi hesabı açmanız gerekmez.",
+  "tierPlatformNote": "[[brand]] tarafından sağlanır ve hesap bakiyenizden kullanıma göre Credits olarak faturalandırılır; kendiniz tedarikçi hesabı açmanız gerekmez.",
   "tierLocalNote": "Bu cihazda çalışır. Hiçbir veri makineden çıkmaz ve Credits kullanılmaz.",
   "notConnectedTitle": "Henüz bağlı bir hesap yok",
   "notConnectedBody": "Platform kaynaklı hizmetler web sitesi hesabınıza göre faturalandırılır. Bağlamak için hesap sayfasında awdk_ ile başlayan bir hesap anahtarı yapıştırın.",
@@ -46,7 +46,7 @@ export default {
   "budgetInvalid": "Geçersiz tutar. Eşiği kapatmak için 0 kullanın.",
   "lowBalanceNotice": "Hesap bakiyesi {credits} Credits, belirlediğiniz {threshold} Credits'in altında.",
   "aiRowName": "AI Sohbet ve Yazma",
-  "aiRowDesc": "AI bu yolu kullanmaz: model istekleri bu cihazdan doğrudan seçtiğiniz sağlayıcıya gider ve hiçbir zaman AI WorkDeck sunucularından geçmez. Sağlayıcı, model ve hesap bakiyesi AI Ayarları altında yapılandırılır.",
+  "aiRowDesc": "AI bu yolu kullanmaz: model istekleri bu cihazdan doğrudan seçtiğiniz sağlayıcıya gider ve hiçbir zaman [[brand]] sunucularından geçmez. Sağlayıcı, model ve hesap bakiyesi AI Ayarları altında yapılandırılır.",
   "goAiSettings": "AI Ayarlarını Aç",
   "localAsrPending": "Cihaz üzerindeki transkripsiyon modeli indirilmediği için \"Bu cihazda\" seçeneği henüz sunulmuyor. İndirmek için toplantı panelinde \"Kayıtları bu cihazda tut\" seçeneğini açın (yaklaşık 1,5GB) veya Bileşenler altından indirin."
 }

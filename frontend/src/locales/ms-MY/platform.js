@@ -22,7 +22,7 @@ export default {
   "tierDisabled": "Belum tersedia",
   "tierDisabledNote": "Kami belum membuka perkhidmatan ini; ia bukan ralat. Ia boleh digunakan di sini sebaik sahaja dibuka.",
   "holdNotice": "{credits} Credits ditempah oleh transkripsi yang sedang berjalan; jumlah akhir akan diselesaikan apabila ia selesai.",
-  "tierPlatformNote": "Diperoleh oleh AI WorkDeck dan dibilkan sebagai Credits daripada baki akaun anda mengikut penggunaan, jadi anda tidak perlu membuka akaun vendor sendiri.",
+  "tierPlatformNote": "Diperoleh oleh [[brand]] dan dibilkan sebagai Credits daripada baki akaun anda mengikut penggunaan, jadi anda tidak perlu membuka akaun vendor sendiri.",
   "tierLocalNote": "Berjalan pada peranti ini. Tiada data keluar dari mesin dan tiada Credits digunakan.",
   "notConnectedTitle": "Tiada akaun disambungkan lagi",
   "notConnectedBody": "Perkhidmatan bersumberkan platform diselesaikan melalui akaun laman web anda. Tampal kunci akaun yang bermula dengan awdk_ pada halaman akaun untuk menyambung.",
@@ -46,7 +46,7 @@ export default {
   "budgetInvalid": "Jumlah tidak sah. Gunakan 0 untuk mematikan ambang.",
   "lowBalanceNotice": "Baki akaun ialah {credits} Credits, di bawah {threshold} Credits yang anda tetapkan.",
   "aiRowName": "AI Chat & Penulisan",
-  "aiRowDesc": "AI tidak menggunakan laluan ini: permintaan model dihantar terus daripada peranti ini ke pembekal yang anda pilih dan tidak pernah melalui pelayan AI WorkDeck. Pembekal, model dan baki akaun dikonfigurasikan di bawah Tetapan AI.",
+  "aiRowDesc": "AI tidak menggunakan laluan ini: permintaan model dihantar terus daripada peranti ini ke pembekal yang anda pilih dan tidak pernah melalui pelayan [[brand]]. Pembekal, model dan baki akaun dikonfigurasikan di bawah Tetapan AI.",
   "goAiSettings": "Buka Tetapan AI",
   "localAsrPending": "Model transkripsi pada peranti belum dimuat turun, jadi peringkat \"Pada peranti ini\" belum ditawarkan. Aktifkan \"Simpan rakaman pada peranti ini\" dalam panel mesyuarat untuk memuat turunnya di sana (kira-kira 1.5GB), atau muat turun di bawah Komponen."
 }

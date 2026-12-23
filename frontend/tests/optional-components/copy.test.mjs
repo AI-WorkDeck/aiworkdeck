@@ -26,7 +26,7 @@ test('提示模板带全部占位符：组件名 / 运行时体积 / 含模型�
     }
     assert.ok(m.promptNoModel.includes('{name}') && m.promptNoModel.includes('{runtime}'))
     assert.ok(!m.promptNoModel.includes('{total}'), '无模型的组件不该出现「含模型约」')
-    assert.ok(m.promptWithModel.includes('~/.aiworkdeck'), `${lang} 没写落盘位置`)
+    assert.ok(m.promptWithModel.includes('~/[[data.dir]]'), `${lang} 没写落盘位置`)
     assert.ok(m.promptUsage.includes('{unlocks}') && m.promptUsage.includes('{impact}'),
       `${lang} promptUsage 必须同时说「用于什么」与「不装则什么不可用」`)
   }

@@ -154,7 +154,7 @@ export default {
   "catalogDeviceUnavailable": "Menunggu komputer · {device}",
   "catalogLoadingFiles": "Sedang memuatkan fail. Anda boleh menutup senarai ini atau memilih projek lain.",
   "catalogCancelled": "Berhenti menunggu",
-  "catalogDeviceUnavailableHelp": "Buka AI WorkDeck pada {device}, kemudian muat semula untuk mendapatkan fail.",
+  "catalogDeviceUnavailableHelp": "Buka [[brand]] pada {device}, kemudian muat semula untuk mendapatkan fail.",
   "catalogOtherLocations": "Lokasi lain",
   "catalogAvailabilityLocal": "Di sini",
   "catalogAvailabilityCloud": "Awan",

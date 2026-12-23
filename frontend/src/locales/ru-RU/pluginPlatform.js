@@ -36,7 +36,7 @@ export default {
   "reopenCheckout": "Открыть страницу оплаты снова",
   "checkPaymentStatus": "Оплачено — проверить статус",
   "confirmSubscribe": "Оплатить {amount}",
-  "signInRequiredNotice": "Подключите аккаунт AI WorkDeck для покупки и активации пропуска",
+  "signInRequiredNotice": "Подключите аккаунт [[brand]] для покупки и активации пропуска",
   "extractSpendTitle": "Подтвердите стоимость AI-извлечения",
   "extractSpendBody": "{plugin} обратится к AI примерно {calls} раз. Ориентировочная стоимость — около {amount}; итоговая сумма рассчитывается по завершении. Начать извлечение?",
   "extractSpendBodyNoAmount": "{plugin} обратится к AI примерно {calls} раз. Стоимость рассчитывается по завершении. Начать извлечение?",

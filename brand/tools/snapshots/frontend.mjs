@@ -14,6 +14,7 @@ export const mutations = [
   { name: 'colour', edits: [['frontend/src/App.vue', /--awd-accent: #1E4D45/, '--awd-accent: #FF0000']] },
   { name: 'font', edits: [['frontend/src/App.vue', /(--awd-font-sans: )[^;]+/, '$1serif']] },
   { name: 'text', edits: [['frontend/src/locales/en-US/onboarding.js', /(: '[^'\n]*)(AI WorkDeck|\[\[brand\]\])/, '$1Changed']] },
+  { name: 'Vite hook that leaves a language out', edits: [['brand/tools/vite-plugin-brand.mjs', /if \(LOCALE_FILE\.test\(id\)\) return/, "if (LOCALE_FILE.test(id) && !id.includes('tr-TR')) return"]] },
 ]
 
 export default async function collect({ root, brand }) {

@@ -38,9 +38,9 @@ export default {
   "acceptedImmutable": "Le voci accettate non possono essere modificate.",
   "offline": {
     "offlineTitle": "L’app desktop è offline",
-    "offlineBody": "Gli incarichi permanenti vengono eseguiti su AI WorkDeck desktop. Aprilo sul computer e controlla di nuovo qui.",
+    "offlineBody": "Gli incarichi permanenti vengono eseguiti su [[brand]] desktop. Aprilo sul computer e controlla di nuovo qui.",
     "noDesktopTitle": "Nessun desktop connesso",
-    "noDesktopBody": "Accedi con questo account su AI WorkDeck desktop e imposta un incarico permanente.",
+    "noDesktopBody": "Accedi con questo account su [[brand]] desktop e imposta un incarico permanente.",
     "timeoutTitle": "Impossibile raggiungere il desktop",
     "timeoutBody": "L’app desktop non ha risposto in tempo. Verifica la connessione e riprova.",
     "lastSeen": "Ultimo accesso: {time}"

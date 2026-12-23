@@ -3,7 +3,7 @@
 export default {
   "unlock": {
     "brand": {
-      "brand": "AI WorkDeck",
+      "brand": "[[brand]]",
       "edition": "Community-editie",
       "tagline": "De IDE voor advocaten.",
       "taglineAccent": "voor advocaten.",
@@ -93,13 +93,13 @@ export default {
     "consentFailed": "Opslaan mislukt. Probeer het opnieuw.",
     "consentLater": "Later",
     "crossBorderNoticeTitle": "Kennisgeving grensoverschrijdende doorgifte",
-    "crossBorderNoticeBody": "De Chinese site maakt via AI WorkDeck-servers verbinding met Alibaba Cloud Bailian; de internationale site gebruikt OpenRouter. Tekst en bestandsfragmenten die naar AI worden gestuurd, worden gebruikt voor inferentie en facturering. Afhankelijk van het model kan verwerking buiten het Chinese vasteland plaatsvinden. Als u uw toestemming in Instellingen intrekt, wordt het AI-kanaal van het platform uitgeschakeld.",
+    "crossBorderNoticeBody": "De Chinese site maakt via [[brand]]-servers verbinding met Alibaba Cloud Bailian; de internationale site gebruikt OpenRouter. Tekst en bestandsfragmenten die naar AI worden gestuurd, worden gebruikt voor inferentie en facturering. Afhankelijk van het model kan verwerking buiten het Chinese vasteland plaatsvinden. Als u uw toestemming in Instellingen intrekt, wordt het AI-kanaal van het platform uitgeschakeld.",
     "agreementRequired": "Vink het vakje aan om akkoord te gaan met de Servicevoorwaarden en het Privacybeleid om door te gaan",
     "crossBorderRequired": "Vink de afzonderlijke toestemming voor grensoverschrijdende doorgifte aan om door te gaan",
     "consentBothRequired": "Vink eerst beide toestemmingen aan",
     "crossBorderLabelDomestic": "Afzonderlijke toestemming: inhoud die naar de AI wordt gestuurd, kan buiten het Chinese vasteland worden verwerkt",
     "crossBorderNoticeTitleDomestic": "Toestemming voor mogelijke verwerking buiten het Chinese vasteland",
-    "crossBorderNoticeBodyDomestic": "De China-site maakt via AI WorkDeck-servers verbinding met Alibaba Cloud Bailian. Tekst en bestandsfragmenten die naar de AI worden gestuurd, worden gebruikt voor inferentie en facturering; afhankelijk van het gekozen model kan verwerking buiten het Chinese vasteland plaatsvinden. Je kunt je toestemming intrekken in Instellingen, waardoor het AI-kanaal van het platform wordt uitgeschakeld.",
+    "crossBorderNoticeBodyDomestic": "De China-site maakt via [[brand]]-servers verbinding met Alibaba Cloud Bailian. Tekst en bestandsfragmenten die naar de AI worden gestuurd, worden gebruikt voor inferentie en facturering; afhankelijk van het gekozen model kan verwerking buiten het Chinese vasteland plaatsvinden. Je kunt je toestemming intrekken in Instellingen, waardoor het AI-kanaal van het platform wordt uitgeschakeld.",
     "crossBorderRequiredDomestic": "Vink de afzonderlijke toestemming voor mogelijke verwerking buiten het Chinese vasteland aan om door te gaan",
     "switchSiteTitle": "Van site wisselen",
     "switchSiteContent": "Door te wisselen naar \"{name}\" worden lokale gegevens gewist die aan de huidige site zijn gekoppeld: de accountkoppeling, gecachte gekochte rechten, platform-AI-Credits en elke licentie die met een accountsleutel is ontgrendeld (ontgrendelingen met een proefcode blijven behouden).",

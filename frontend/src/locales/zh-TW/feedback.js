@@ -23,7 +23,7 @@ export default {
   "audioHint": "沒配轉寫服務時，這段錄音會原樣留給維護者聽，不會被丟掉。",
   "contextToggleExpand": "檢視隨回饋一起傳送的現場資訊（{summary}）",
   "contextToggleCollapse": "收起隨回饋一起傳送的現場資訊（{summary}）",
-  "submitHint": "提交後會發給 AI WorkDeck 維護者；本機也會留一份，在「設定 → 使用者回饋」裡能查。",
+  "submitHint": "提交後會發給 [[brand]] 維護者；本機也會留一份，在「設定 → 使用者回饋」裡能查。",
   "viewProgress": "檢視進度",
   "retry": "重試",
   "loading": "載入中…",
