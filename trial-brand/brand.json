@@ -1,0 +1,164 @@
+{
+  "schemaVersion": 1,
+  "id": "qinghe",
+  "name": {
+    "full": "青禾案头",
+    "short": "青禾案头",
+    "ascii": "QingheDesk",
+    "locales": {
+      "en-US": {
+        "full": "Qinghe Desk",
+        "short": "Qinghe Desk"
+      }
+    }
+  },
+  "company": {
+    "legalName": {
+      "zh": "青禾法律科技有限公司",
+      "en": "Qinghe Legal Technology Ltd"
+    },
+    "shortName": {
+      "zh": "青禾法律科技有限公司",
+      "en": "Qinghe Legal Technology Ltd"
+    },
+    "copyrightHolder": "Qinghe Legal Technology Ltd",
+    "registrationNo": "000000000000000002",
+    "registeredAddress": {
+      "zh": "测试市青禾路1号",
+      "en": "1 Qinghe Road, Testville"
+    }
+  },
+  "contact": {
+    "supportEmail": "support@qinghe-law.example"
+  },
+  "sites": {
+    "default": "cn",
+    "cn": {
+      "enabled": true,
+      "displayName": {
+        "zh": "青禾案头",
+        "en": "Qinghe Desk"
+      },
+      "contactEmail": "support@qinghe-law.example",
+      "web": {
+        "origin": "https://www.qinghe-law.example",
+        "aliases": [
+          "https://qinghe-law.example"
+        ]
+      },
+      "hosts": {
+        "account": "https://www.qinghe-law.example",
+        "registry": "https://www.qinghe-law.example/api/registry",
+        "telemetry": "https://www.qinghe-law.example/api/telemetry",
+        "packs": [
+          "https://www.qinghe-law.example/plugin-packs"
+        ],
+        "accountPage": "https://www.qinghe-law.example/zh/account",
+        "cloudBackend": "https://addin.qinghe-law.example",
+        "feedbackIngest": "https://addin.qinghe-law.example/api/feedback/ingest",
+        "caseLibrary": "https://case.qinghe-law.example",
+        "downloads": "https://www.qinghe-law.example"
+      },
+      "filing": {
+        "icp": "测ICP备00000002号"
+      },
+      "legal": {
+        "textsDir": "legal/cn",
+        "forum": {
+          "zh": "测试市仲裁委员会",
+          "en": "Testville Arbitration Commission"
+        },
+        "governingLaw": {
+          "zh": "中华人民共和国内地法律",
+          "en": "the laws of mainland China"
+        },
+        "crossBorderConsent": true
+      }
+    }
+  },
+  "update": {
+    "enabled": true,
+    "manifestUrls": {
+      "default": [
+        "https://www.qinghe-law.example/update/desktop/manifest.json"
+      ]
+    },
+    "publicKey": "keys/update.pub.pem",
+    "majorDownloadPage": "https://www.qinghe-law.example"
+  },
+  "trust": {
+    "registryKeys": [
+      "keys/registry.pub.pem"
+    ],
+    "trialCodeKey": null
+  },
+  "ids": {
+    "dataDirName": ".qinghe",
+    "ports": [
+      26555,
+      26655,
+      26755
+    ],
+    "urlScheme": null,
+    "documentAiAuthor": "青禾案头 AI",
+    "totpIssuer": "青禾案头",
+    "desktop": {
+      "appId": "example.qinghelaw.qinghe.desktop",
+      "packageName": "qinghe-desktop",
+      "winProgId": "example.qinghelaw.qinghe.desktop.Document",
+      "artifactBaseName": "Qinghe-Desk"
+    },
+    "office": {
+      "addinId": "6904abe7-937e-4c94-8837-c9eb4cf8865b",
+      "wpsAddinName": "qinghe"
+    },
+    "ios": {
+      "teamId": "QINGHE0000",
+      "bundleId": "example.qinghelaw.qinghe.mobile"
+    },
+    "android": {
+      "applicationIdCn": "example.qinghelaw.qinghe.mobile.cn",
+      "wxpayAppId": "",
+      "signingKeyAlias": "qinghe"
+    },
+    "miniprogram": {
+      "appId": "wx0000000000000002"
+    }
+  },
+  "messaging": {
+    "sms": {
+      "signName": "青禾科技",
+      "templateCode": "SMS_000000003"
+    },
+    "mail": {
+      "fromName": "青禾案头"
+    }
+  },
+  "assets": {
+    "logo": {
+      "mark": "logo/mark.png",
+      "lockup": "logo/lockup.png"
+    },
+    "appIcon": {
+      "desktop": "logo/app-icon-desktop.png",
+      "mobile": "logo/app-icon-mobile.png",
+      "androidForeground": "logo/android-foreground.png",
+      "androidBackground": "#3B5473",
+      "office": "logo/app-icon-office.png"
+    }
+  },
+  "features": {
+    "buildProfile": "standard",
+    "locales": [
+      "zh-CN",
+      "en-US"
+    ],
+    "darkMode": false,
+    "trialCodes": false,
+    "donations": false,
+    "openSourceCards": false,
+    "marketingContent": "none",
+    "baoqingtianRechargeHint": false,
+    "baoqingtianPointsBilling": false
+  }
+}

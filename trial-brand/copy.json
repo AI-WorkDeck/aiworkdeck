@@ -1,0 +1,82 @@
+{
+  "version": "1.0.0",
+  "name": "Qinghe Desk brand copy",
+  "copy": {
+    "edition": {
+      "zh": "律师版",
+      "en": "Lawyer Edition"
+    },
+    "tagline": {
+      "zh": "案卷在手，文书不愁",
+      "en": "Every matter, every draft.",
+      "accent": {
+        "zh": "文书不愁",
+        "en": "every draft."
+      }
+    },
+    "lead": {
+      "zh": "把案卷、文书和依据放在一起。",
+      "en": "Matters, drafts and sources in one place."
+    },
+    "sources": [
+      {
+        "key": "document",
+        "zh": "Word 文档",
+        "en": "Word documents"
+      },
+      {
+        "key": "mail",
+        "zh": "邮件",
+        "en": "Email"
+      },
+      {
+        "key": "chat",
+        "zh": "微信与沟通",
+        "en": "Team conversations"
+      },
+      {
+        "key": "data",
+        "zh": "数据表",
+        "en": "Data tables"
+      },
+      {
+        "key": "recorder",
+        "zh": "录音笔",
+        "en": "Voice recorder"
+      },
+      {
+        "key": "phone",
+        "zh": "手机",
+        "en": "Mobile"
+      },
+      {
+        "key": "camera",
+        "zh": "相机",
+        "en": "Camera"
+      },
+      {
+        "key": "pdf",
+        "zh": "PDF 材料",
+        "en": "PDF files"
+      },
+      {
+        "key": "law",
+        "zh": "法规与案例库",
+        "en": "Legal research"
+      },
+      {
+        "key": "folder",
+        "zh": "案件文件夹",
+        "en": "Matter files"
+      }
+    ],
+    "sourcesCaption": {
+      "zh": "十类单站来源",
+      "en": "Ten kinds of one-site input"
+    },
+    "valueStatement": {
+      "zh": "缺的部分整句不显示",
+      "en": "What is absent leaves no gap"
+    }
+  }
+}
