@@ -93,18 +93,26 @@ test('a panel that only mentions brandText in a comment shows its tokens, and th
     edit(file, '(window.awd?.brandText || String)(', '/* window.awd.brandText */ (')
   })
   assert.equal(run.status, 1)
-  assert.match(run.stderr, /pitch-materials\/[\w-]+ > panel\.err\./)
+  assert.match(run.stderr, /pitch-materials > .*panel\.err\./)
 })
 
-test('the files a panel ships are compared, not only what they were made from; an older app too', () => {
+test('a panel is compared as it ships: its own text function, its dictionary, its SDK; in an older app too', () => {
   for (const [file, from, to, shown] of [
-    ['project-im/web/panel-l10n.js', '"panel.inviteJoinHow": "', '"panel.inviteJoinHow": "Changed ', /project-im\/en-US > /],
-    ['lawfirm-management/web/expenses-l10n.js', '"cloud.intro": "', '"cloud.intro": "Changed ', /lawfirm-management\/en-US > /],
-    ['project-im/web/panel-l10n.js', '"panel.inviteJoinHow"', '"panel.renamed"', /project-im\/en-US > /],
+    ['project-im/web/panel-l10n.js', '"panel.inviteJoinHow": "', '"panel.inviteJoinHow": "Changed ', /project-im > .*en-US.*panel\.inviteJoinHow/],
+    ['lawfirm-management/web/expenses-l10n.js', '"cloud.intro": "', '"cloud.intro": "Changed ', /lawfirm-management > .*en-US.*cloud\.intro/],
+    ['project-im/web/panel-l10n.js', '"panel.inviteJoinHow"', '"panel.renamed"', /project-im > .*en-US.*panel\.inviteJoinHow/],
+    // The two changes the reviewer planted: the text function without the brand (the title still has it), a language that is gone
+    ['project-im/web/panel.js', "const t = (key, vars = {}) => (window.awd?.brandText || String)(", 'const t = (key, vars = {}) => String(', /project-im > .*en-US.*panel\.inviteJoinHow[^]*sign in to the \[\[brand\]\] app/],
+    ['project-im/web/panel-l10n.js', '"en-US": {', '"en-XX": {', /project-im > .*en-US[^]*no texts for this language/],
     ['tencent-meeting/web/awd-plugin-sdk.js', 'return values[key];', "return 'Changed';", /tencent-meeting\/en-US > /],
-    ['tencent-meeting/web/awd-plugin-sdk.js', 'packaged[context.language]', 'packaged.none', /tencent-meeting\/[\w-]+ > [^]*in an older app/],
+    ['tencent-meeting/web/awd-plugin-sdk.js', 'packaged[context.language]', 'packaged.none', /tencent-meeting > .*in an older app/],
+    ['tencent-meeting/web/panel.js', 'const t = (key) =>', 'const words = (key) =>', /tencent-meeting > [^]*no text function/],
+    ['calendar/web/assets/', 'window.awd.brandText(', 'String(', /calendar > .*assets/],
   ]) {
-    const run = changedPlugins((edit) => edit(file, from, to))
+    const run = changedPlugins((edit) => {
+      const at = path.join(REPO, 'official-plugins', file)
+      edit(file.endsWith('/') ? file + fs.readdirSync(at).find((f) => fs.readFileSync(path.join(at, f), 'utf8').includes(from)) : file, from, to)
+    })
     assert.equal(run.status, 1, `${file}: ${from}`)
     assert.match(run.stderr, shown)
   }
