@@ -1,4 +1,4 @@
-; AI WorkDeck「搜狗式」一键安装 UI 引擎（桌面端与 Office 插件端共用，dev-board#339）。
+; 「搜狗式」一键安装 UI 引擎（桌面端与 Office 插件端共用，dev-board#339）。
 ; 形态：单张无边框大卡片（大图背景 + 透明热区当按钮），点「立即安装」后主窗收起为
 ; 桌面右上角小卡片跑进度，完成后小卡片给「立即体验/完成」。
 ;
@@ -10,7 +10,7 @@
 ; 调用契约（include 本文件之前定义）：
 ;   !define AWD_UI_ART "<已渲染位图目录>"      ; render-oneclick-art.mjs 的产物目录
 ;   !define AWD_UI_DIR_CHOICE                  ; 可选：启用「自定义安装」路径展开（桌面端）
-;   !define AWD_UI_DIR_LEAF "AI WorkDeck"      ; DIR_CHOICE 时必填：自选目录强制追加的子目录名
+;   !define AWD_UI_DIR_LEAF "<应用名>"      ; DIR_CHOICE 时必填：自选目录强制追加的子目录名
 ;   !define AWD_UI_REQUIRED_KB "<n>"           ; 可选：安装所需磁盘空间（KB）。设了才有磁盘闸；
 ;                                              ;   桌面端直接给 electron-builder 的 APP_64_UNPACKED_SIZE
 ;   !define AWD_UI_REQUIRED_EXTRA_KB "<n>"     ; 可选：所需空间之外的余量（KB），默认 0

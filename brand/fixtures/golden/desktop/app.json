@@ -7,7 +7,7 @@
    "output": "release"
   },
   "dmg": {
-   "background": "build/background.png",
+   "background": "brand/aiworkdeck/art/dmg-background.png",
    "contents": [
     {
      "x": 170,
@@ -51,6 +51,11 @@
    "zh-CN",
    "zh-TW"
   ],
+  "extraMetadata": {
+   "author": "AI WorkDeck contributors",
+   "description": "AI WorkDeck",
+   "name": "aiworkdeck-desktop"
+  },
   "extraResources": [
    {
     "from": "../frontend/dist/build/h5",
@@ -132,11 +137,22 @@
     ],
     "from": "../official-plugins",
     "to": "official-plugins"
+   },
+   {
+    "from": "bundled/brand/brand.json",
+    "to": "brand.json"
    }
   ],
   "files": [
    "main/**",
-   "preload/**"
+   "preload/**",
+   {
+    "filter": [
+     "tokens.cjs"
+    ],
+    "from": "../brand/tools/lib",
+    "to": "main/brand-kit"
+   }
   ],
   "mac": {
    "category": "public.app-category.productivity",
@@ -216,6 +232,7 @@
    ],
    "gatekeeperAssess": false,
    "hardenedRuntime": true,
+   "icon": "brand/aiworkdeck/logo/app-icon-desktop.png",
    "minimumSystemVersion": "13.0",
    "notarize": true,
    "target": [
@@ -232,15 +249,16 @@
    "deleteAppDataOnUninstall": false,
    "differentialPackage": false,
    "include": "build/installer.nsh",
-   "installerHeader": "build/win/installerHeader.bmp",
-   "installerSidebar": "build/win/installerSidebar.bmp",
+   "installerHeader": "brand/aiworkdeck/art/installer-header.bmp",
+   "installerSidebar": "brand/aiworkdeck/art/installer-sidebar.bmp",
    "oneClick": false,
    "perMachine": false,
    "shortcutName": "AI WorkDeck",
-   "uninstallerSidebar": "build/win/installerSidebar.bmp"
+   "uninstallerSidebar": "brand/aiworkdeck/art/installer-sidebar.bmp"
   },
   "productName": "AI WorkDeck",
   "win": {
+   "icon": "brand/aiworkdeck/logo/app-icon-desktop.png",
    "signtoolOptions": {
     "sign": "scripts/sign-win.js",
     "signingHashAlgorithms": [
@@ -259,8 +277,6 @@
  },
  "dataDir": ".aiworkdeck",
  "package": {
-  "author": "AI WorkDeck contributors",
-  "description": "AI WorkDeck",
   "name": "aiworkdeck-desktop",
   "productName": null
  },

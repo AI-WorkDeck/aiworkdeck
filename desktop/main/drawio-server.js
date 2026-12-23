@@ -36,13 +36,13 @@ function electronApp() {
 }
 
 // native pack（docs/NATIVE_PACK_DISTRIBUTION.md）：诉讼可视化的 draw.io 资源摘出
-// 安装包之后，广场下载安装到 <home>/.aiworkdeck/packs/litigation-visual/<version>/drawio。
+// 安装包之后，广场下载安装到 <数据目录>/packs/litigation-visual/<version>/drawio。
 const PACK_ID = 'litigation-visual'
 const PACK_COMPONENT = 'drawio'
 
 // packs 根目录：AIWORKDECK_PACKS_DIR 覆盖仅供单测/开发指向临时目录，
 // 与 AIWORKDECK_DRAWIO_DIR 是同一套「显式覆盖」思路，正常运行时走
-// <home>/.aiworkdeck/packs（与 overlay.js 的 dataDir 同一个 home 惯例）。
+// <数据目录>/packs（与 overlay.js 的 dataDir 同一个 home 惯例）。
 function packsBaseDir() {
   if (process.env.AIWORKDECK_PACKS_DIR) return process.env.AIWORKDECK_PACKS_DIR
   return path.join(require('./awd-home').dataDir(), 'packs')

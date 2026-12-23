@@ -74,8 +74,8 @@ try {
     try { Run-Checked $python @('-c','import time,sys; time.sleep(.2); sys.exit(7)') 'exit-code-seven' 10 }
     catch { if ("$_" -match 'exit-code-seven exited 7;') { $rejected = $true } else { throw } }
     if (-not $rejected) { throw 'Native exit-code failure was not detected' }
-    $config = Get-Content (Join-Path $Repo 'backend\src\main\resources\application.yml') -Raw
-    $keyPem = [regex]::Match($config, '(?s)-----BEGIN PUBLIC KEY-----.*?-----END PUBLIC KEY-----').Value -replace '(?m)^\s+', ''
+    # The keys of the brand this package was built for (trust.packKeys, else trust.registryKeys)
+    $keyPem = (& $Node -p "const b=require(process.argv[1]+'/brand/tools/lib/brand.cjs'); b.publicKeys(b.loadBrand(),'pack').join('\n')" $Repo) -join "`n"
     if (-not $keyPem) { throw 'Missing published pack verification key' }
     $keyPem | Set-Content (Join-Path $Output 'public.pem') -Encoding ascii
     $version = (Get-Content (Join-Path $Repo 'desktop\package.json') -Raw | ConvertFrom-Json).version

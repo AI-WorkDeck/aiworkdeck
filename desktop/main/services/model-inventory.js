@@ -5,7 +5,7 @@ const path = require('path')
 
 // Structure checks are local readiness evidence, not a cryptographic claim about model weights.
 // Inventory sizes are captured only after the downloader succeeds, then checked without reading GBs.
-const MARKER = '.aiworkdeck-complete'
+const MARKER = `${require('../brand').brand.ids.dataDirName}-complete` // ModelPresence.java looks for the same file
 const HF = {
   'asr-models': ['Systran/faster-whisper-medium', ['config.json', 'tokenizer.json', 'model.bin']],
   'kokoro-models': ['hexgrad/Kokoro-82M-v1.1-zh', ['config.json', 'kokoro-v1_1-zh.pth',

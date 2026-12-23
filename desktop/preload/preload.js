@@ -3,7 +3,7 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
 // 本应用界面不用 WebRTC。页面一做 ICE 收集（setLocalDescription；阿里云验证码这类第三方脚本、
-// 第三方插件都可能做），网络服务进程（AI WorkDeck Helper）就在 0.0.0.0/:: 上绑 UDP，macOS 防火墙
+// 第三方插件都可能做），网络服务进程（<应用名> Helper）就在 0.0.0.0/:: 上绑 UDP，macOS 防火墙
 // 弹「想接受传入连接」；IP 处理策略挡不住这两个通配端口（dev-board#2506 复核）。所以在每个框架的
 // 页面脚本跑之前拿掉构造器。主窗口为此开了 nodeIntegrationInSubFrames：本文件也在插件 iframe 等
 // 子框架里跑，只做这一步（外加拦 javascript: 孙框架，见下），桥只给主框架。浏览器面板没有 preload，用户网页的 WebRTC 不受影响。
@@ -242,7 +242,7 @@ if (inMainFrame) contextBridge.exposeInMainWorld('checkbaDesktop', {
   services: {
     ensure: (name) => ipcRenderer.invoke('checkba:service-ensure', { name })
   },
-  // 本机偏好（落 ~/.aiworkdeck/prefs.json）。只做 KV 转发，键名与语义在渲染层。
+  // 本机偏好（落 <数据目录>/prefs.json）。只做 KV 转发，键名与语义在渲染层。
   prefs: {
     get: (key) => ipcRenderer.invoke('checkba:prefs-get', { key }),
     set: (key, value) => ipcRenderer.invoke('checkba:prefs-set', { key, value })
@@ -288,7 +288,7 @@ if (inMainFrame) contextBridge.exposeInMainWorld('checkbaDesktop', {
   // setWindowOpenHandler 转成无人消费的事件而静默失效。
   shell: {
     openExternal: (url) => ipcRenderer.invoke('checkba:shell-open-external', { url }),
-    // 帮助菜单「查看日志」。路径由主进程固定为 ~/.aiworkdeck/logs，不接受传参。
+    // 帮助菜单「查看日志」。路径由主进程固定为 <数据目录>/logs，不接受传参。
     revealLogs: () => ipcRenderer.invoke('checkba:reveal-logs')
   },
   fs: {
@@ -397,7 +397,7 @@ if (inMainFrame) contextBridge.exposeInMainWorld('checkbaDesktop', {
   },
   // macOS 系统权限引导与拖拽授权浮窗（dev-board#1433）：
   // 排查完全磁盘访问（微信沙盒容器拖入必需）、屏幕录制、麦克风、辅助功能，
-  // 打开对应系统设置页并弹出可原生拖出 AI WorkDeck.app 的悬浮小窗。
+  // 打开对应系统设置页并弹出可原生拖出 <应用名>.app 的悬浮小窗。
   permissions: {
     getStatus: () => ipcRenderer.invoke('checkba:permissions-status'),
     request: (id, opts) => ipcRenderer.invoke('checkba:permissions-request', { id, ...(opts && typeof opts === 'object' ? opts : {}) }),

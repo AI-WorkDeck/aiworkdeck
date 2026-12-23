@@ -75,7 +75,7 @@ _OPENER = urllib.request.build_opener(
 
 def _open(url, headers=None):
     _note_host(url)
-    req = urllib.request.Request(url, headers={"User-Agent": "AIWorkDeck-model-fetch", **(headers or {})})
+    req = urllib.request.Request(url, headers={"User-Agent": os.environ.get("AWD_USER_AGENT", "model-fetch"), **(headers or {})})
     return _OPENER.open(req, timeout=TIMEOUT)
 
 

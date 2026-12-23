@@ -1,4 +1,4 @@
-; AI WorkDeck 桌面端 NSIS 定制（electron-builder assisted 安装器的 include 钩子）。
+; 桌面端 NSIS 定制（electron-builder assisted 安装器的 include 钩子）。
 ; 一键安装 UI（搜狗式大卡片 + 右上角进度小卡片，dev-board#339）：视觉与交互全在
 ; win/awd-oneclick-ui.nsh 引擎里，这里只做桌面端接线：
 ;   - 位图由 scripts/render-oneclick-art.mjs 在打包前渲染到 build/win/generated/
@@ -34,11 +34,11 @@
 SetCompressor lzma
 SetCompressorDictSize 32
 
+; Name, ProgID, legal links and updater folder of the brand; written by electron-builder.config.cjs.
+!include "win\generated\brand.nsh"
 !define AWD_UI_ART "${BUILD_RESOURCES_DIR}/win/generated"
 !define AWD_UI_DIR_CHOICE
-!define AWD_UI_DIR_LEAF "AI WorkDeck"
-!define AWD_UI_TERMS_URL "https://www.aiworkdeck.com/zh/legal/terms"
-!define AWD_UI_PRIVACY_URL "https://www.aiworkdeck.com/zh/legal/privacy"
+!define AWD_UI_DIR_LEAF "${AWD_BRAND_NAME}"
 
 !macro AwdUiOnLaunch
   ; 这段宏在 electron-builder 生成脚本的最前部展开，晚于它的一切都引用不得：
@@ -116,7 +116,7 @@ SetCompressorDictSize 32
   ; 壳目录由 desktop-build.yml 在打包前用 electron-builder --dir --arm64 生成并
   ; 剪掉 resources/；本地无此目录时降级为纯 x64 安装器（只提示不报错，-WX 下
   ; !warning 会打断编译）。
-  !if /FileExists "${BUILD_RESOURCES_DIR}\win\arm64-shell\AI WorkDeck.exe"
+  !if /FileExists "${BUILD_RESOURCES_DIR}\win\arm64-shell\${PRODUCT_FILENAME}.exe"
     ReadRegStr $0 HKLM "SYSTEM\CurrentControlSet\Control\Session Manager\Environment" "PROCESSOR_ARCHITECTURE"
     ${If} $0 == "ARM64"
       SetOutPath $INSTDIR
@@ -130,9 +130,8 @@ SetCompressorDictSize 32
 ; dev-board#2388: every install copies its own setup (about 600 MB) to $LOCALAPPDATA\<package name>-updater\installer.exe
 ; (electron-builder's APP_INSTALLER_STORE_FILE, kept for differential updates that this app does not use). A real
 ; uninstall removes that folder. An update runs this same uninstaller with ${isUpdated} set, and electron-builder copies
-; the new setup there right after, so the folder is left alone then. User data (.aiworkdeck, projects) and Electron's
+; the new setup there right after, so the folder is left alone then. User data (data folder, projects) and Electron's
 ; %APPDATA% folder stay, as before (deleteAppDataOnUninstall: false).
-!define AWD_UPDATER_CACHE_DIR "aiworkdeck-desktop-updater"
 
 !macro AwdRemoveUpdaterCache
   ${ifNot} ${isUpdated}

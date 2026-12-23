@@ -134,15 +134,14 @@ async function buildCdsForPackage(context, resourcesDir, build = require('./back
 }
 
 /**
- * Clean Enterprise Build (dev-board#1941): the plugins the clean profile leaves out
- * (legal/licence-policy.json profiles.clean.excludePlugins) are removed from the bundled
- * official-plugins before signing. The profile comes from -c.extraMetadata.awdBuildProfile,
- * the same flag the app reads at runtime. Standard builds are untouched.
+ * The plugins this edition leaves out are removed from the bundled official-plugins before signing: the brand's
+ * features.excludePlugins, and for the clean profile (dev-board#1941) legal/licence-policy.json
+ * profiles.clean.excludePlugins. Both are read from the packaged brand.json, the file the app itself reads.
  */
-function pruneExcludedPlugins(context, resourcesDir,
-        excluded = require('../../legal/licence-policy.json').profiles.clean.excludePlugins) {
-    const profile = String(context.packager?.config?.extraMetadata?.awdBuildProfile || 'standard').trim().toLowerCase();
-    if (profile !== 'clean') return [];
+function pruneExcludedPlugins(resourcesDir, cleanPlugins = require('../../legal/licence-policy.json').profiles.clean.excludePlugins) {
+    const { features } = JSON.parse(fs.readFileSync(path.join(resourcesDir, 'brand.json'), 'utf8'));
+    const excluded = [...new Set([...(features.buildProfile === 'clean' ? cleanPlugins : []), ...(features.excludePlugins || [])])];
+    if (!excluded.length) return [];
     const root = path.join(resourcesDir, 'official-plugins');
     if (!fs.existsSync(root)) throw new Error(`bundled official-plugins not found: ${root}`);
     const removed = [];
@@ -152,21 +151,21 @@ function pruneExcludedPlugins(context, resourcesDir,
         fs.rmSync(dir, { recursive: true, force: true });
         removed.push(id);
     }
-    for (const id of excluded) if (fs.existsSync(path.join(root, id))) throw new Error(`clean build still bundles ${id}`);
-    console.log(`  • clean profile: removed bundled plugins ${removed.join(', ') || '(none present)'}`);
+    for (const id of excluded) if (fs.existsSync(path.join(root, id))) throw new Error(`build still bundles ${id}`);
+    console.log(`  • removed bundled plugins  ${removed.join(', ') || '(none present)'}`);
     return removed;
 }
 
 /** electron-builder afterPack 钩子。 */
 module.exports = async (context) => {
     if (context.electronPlatformName !== 'darwin') {
-        pruneExcludedPlugins(context, path.join(context.appOutDir, 'resources'));
+        pruneExcludedPlugins(path.join(context.appOutDir, 'resources'));
         await buildCdsForPackage(context, path.join(context.appOutDir, 'resources'));
         return;
     }
 
     const appDir = path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`);
-    pruneExcludedPlugins(context, path.join(appDir, 'Contents', 'Resources'));
+    pruneExcludedPlugins(path.join(appDir, 'Contents', 'Resources'));
     const writable = makeJreLegalFilesOwnerWritable(path.join(appDir, 'Contents/Resources/jre/legal'));
     console.log(`  • prepare JRE legal permissions  ownerWritable=${writable}`);
     const resourcesDir = path.join(

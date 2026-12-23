@@ -10,6 +10,7 @@ An exception after mutation is an unknown outcome, never permission to replay.
 """
 from contextlib import contextmanager
 from datetime import datetime
+import os
 import uuid
 
 ANNOTATION = 'com.sun.star.text.TextField.Annotation'
@@ -122,7 +123,7 @@ def text_param(params, name):
 
 def author_name(context, uno_mod, params, reply=False):
     if reply and (params.get('asUser') is not True or params.get('__agent')):
-        return 'AI WorkDeck'
+        return os.environ['AWD_AI_AUTHOR']
     provider = context.ServiceManager.createInstanceWithContext(
         'com.sun.star.configuration.ConfigurationProvider', context)
     node = uno_mod.createUnoStruct('com.sun.star.beans.PropertyValue')
