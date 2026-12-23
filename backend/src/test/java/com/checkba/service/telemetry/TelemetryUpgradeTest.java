@@ -119,7 +119,8 @@ class TelemetryUpgradeTest {
 
     private TelemetryUploadService app(TelemetrySettings settings, String site, List<String> sent) {
         SiteProfileService sites = mock(SiteProfileService.class);
-        when(sites.currentSite()).thenReturn(site);
+        when(sites.statisticsSite()).thenReturn(site);
+        when(sites.statisticsAddress(any())).thenAnswer(c -> c.getArgument(0));
         when(sites.mayContact(any())).thenReturn(true);
         InstallIdentityService identity = new InstallIdentityService(dir.toString());
         TelemetryRollupService rollup = new TelemetryRollupService(events, rollups, tokens, identity, new TelemetryService(events, identity, "1"));

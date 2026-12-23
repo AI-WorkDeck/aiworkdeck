@@ -34,7 +34,7 @@ public class TokenUsageService {
     /** 一条新用量，记着此刻所在的站点（匿名统计只发往那里）。 */
     private com.checkba.model.entity.TokenUsage newUsage() {
         com.checkba.model.entity.TokenUsage entity = new com.checkba.model.entity.TokenUsage();
-        if (sites != null) entity.setSite(sites.currentSite());
+        if (sites != null) entity.setSite(sites.statisticsSite());
         return entity;
     }
 

@@ -81,7 +81,7 @@ public class TelemetryService {
     }
 
     private String site() {
-        return sites == null ? null : sites.currentSite();
+        return sites == null ? null : sites.statisticsSite();
     }
 
     /** 记录一条事件；attrs 可为 null。任何异常吞掉，不影响业务。 */

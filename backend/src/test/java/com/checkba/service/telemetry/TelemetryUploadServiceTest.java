@@ -56,9 +56,10 @@ class TelemetryUploadServiceTest {
     @Test
     void siteSwitchPausesUploadsWithoutDiscardingPendingDataAndSwitchBackResumes() {
         var sites = mock(com.checkba.service.site.SiteProfileService.class);
+        when(sites.statisticsAddress(any())).thenAnswer(c -> c.getArgument(0));
         when(sites.siteChosen()).thenReturn(true);
         when(sites.mayContact(any())).thenReturn(true);
-        when(sites.currentSite()).thenReturn("cn");
+        when(sites.statisticsSite()).thenReturn("cn");
         when(settings.rollupEnabled()).thenReturn(true);
         var pending = new TelemetryDailyRollup();
         pending.setDate(LocalDate.now().minusDays(1));
@@ -69,12 +70,12 @@ class TelemetryUploadServiceTest {
                 settings, identity, "https://custom.invalid/telemetry", (url, body) -> {
                     sent.add(url); return 200;
                 }, sites);
-        when(sites.currentSite()).thenReturn("intl");
+        when(sites.statisticsSite()).thenReturn("intl");
         service.sync();
         assertEquals(java.util.List.of(), sent);
         verify(rollupRepository, never()).save(any());
         verify(eventRepository, never()).findBySiteAndTsAfterOrderByTsAsc(any(), any());
-        when(sites.currentSite()).thenReturn("cn");
+        when(sites.statisticsSite()).thenReturn("cn");
         service.sync();
         assertEquals(java.util.List.of("https://custom.invalid/telemetry/rollup"), sent);
         verify(rollupRepository).save(pending);
@@ -83,9 +84,10 @@ class TelemetryUploadServiceTest {
     @Test
     void siteSwitchDuringBatchStopsRemainingUploads() {
         var sites = mock(com.checkba.service.site.SiteProfileService.class);
+        when(sites.statisticsAddress(any())).thenAnswer(c -> c.getArgument(0));
         when(sites.siteChosen()).thenReturn(true);
         when(sites.mayContact(any())).thenReturn(true);
-        when(sites.currentSite()).thenReturn("cn");
+        when(sites.statisticsSite()).thenReturn("cn");
         when(settings.rollupEnabled()).thenReturn(true);
         when(settings.eventsEnabled()).thenReturn(true);
         var first = new TelemetryDailyRollup();first.setPayload("{}");
@@ -94,7 +96,7 @@ class TelemetryUploadServiceTest {
         var sent = new java.util.ArrayList<String>();
         service = new TelemetryUploadService(rollupRepository, eventRepository, rollupService,
                 settings, identity, "https://example.invalid/telemetry", (url, body) -> {
-                    sent.add(url);when(sites.currentSite()).thenReturn("intl");return 200;
+                    sent.add(url);when(sites.statisticsSite()).thenReturn("intl");return 200;
                 }, sites);
         service.sync();
         assertEquals(1, sent.size());
@@ -147,9 +149,10 @@ class TelemetryUploadServiceTest {
     @Test
     void freshInstallWithoutASiteChoiceUploadsNothing() {
         var sites = mock(com.checkba.service.site.SiteProfileService.class);
+        when(sites.statisticsAddress(any())).thenAnswer(c -> c.getArgument(0));
         when(sites.siteChosen()).thenReturn(false);
         when(sites.mayContact(any())).thenReturn(false);
-        when(sites.currentSite()).thenReturn("cn");
+        when(sites.statisticsSite()).thenReturn("cn");
         when(settings.rollupEnabled()).thenReturn(true);
         var pending = new TelemetryDailyRollup();
         pending.setDate(LocalDate.now().minusDays(1));

@@ -89,23 +89,15 @@ public class TelemetryUploadService {
                            HttpTransport transport, com.checkba.service.site.SiteProfileService sites) {
         this(rollupRepository, eventRepository, rollupService, settings, identity, ingestBaseUrl, transport);
         this.siteProfileService = sites;
-        this.startupSite = sites.currentSite();
+        this.startupSite = sites.statisticsSite();
     }
 
-    /** 上报地址。配置里写的是另一个站点的官方地址时（国际服务器没有单独配置就是这样）换成本站点的；自建地址原样使用。 */
     private String ingestUrl() {
-        if (siteProfileService == null) return ingestBaseUrl;
-        for (String other : List.of("cn", "intl")) {
-            var profile = other.equals(startupSite) ? null : siteProfileService.profileOf(other);
-            if (profile != null && other.equals(profile.id()) && profile.telemetryIngestUrl().equals(ingestBaseUrl)) {
-                return siteProfileService.profileOf(startupSite).telemetryIngestUrl();
-            }
-        }
-        return ingestBaseUrl;
+        return siteProfileService == null ? ingestBaseUrl : siteProfileService.statisticsAddress(ingestBaseUrl);
     }
 
     private boolean uploadSiteUnchanged() {
-        return siteProfileService == null || java.util.Objects.equals(startupSite, siteProfileService.currentSite());
+        return siteProfileService == null || java.util.Objects.equals(startupSite, siteProfileService.statisticsSite());
     }
 
     TelemetryUploadService(TelemetryDailyRollupRepository rollupRepository,
