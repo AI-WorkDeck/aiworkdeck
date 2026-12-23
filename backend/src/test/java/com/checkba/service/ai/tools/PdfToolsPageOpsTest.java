@@ -402,7 +402,7 @@ class PdfToolsPageOpsTest {
                 tools.pdf_add_page_numbers(theirs, null, null, "{n}"),
                 tools.pdf_inspect(theirs, null, null))) {
             assertTrue(output.startsWith("Error:"), output);
-            assertTrue(output.contains("does not belong"), output);
+            assertTrue(output.contains("no file with ID"), output);
         }
     }
 }

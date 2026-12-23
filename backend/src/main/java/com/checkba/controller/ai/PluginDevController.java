@@ -30,7 +30,7 @@ import java.util.Map;
  * - POST /uninstall {id}                        卸载开发安装（只认 .awd-dev 标记）
  *
  * 鉴权与 PluginController 的市场写操作同口径：写操作仅 admin（桌面单机全员管理员），
- * status 登录即可。错误一律 {code:1, message}（校验错误是业务错误，不是掉线，绝不带 4010）。
+ * status 要求是项目里的律师。错误一律 {code:1, message}（校验错误是业务错误，不是掉线，绝不带 4010）。
  */
 @RestController
 @RequestMapping("/api/plugins/dev")
@@ -41,6 +41,7 @@ public class PluginDevController {
     private final UserRepository userRepository;
     private final AdminAccessService adminAccessService;
     private final com.checkba.service.telemetry.TelemetryService telemetryService;
+    private final com.checkba.service.ProjectMemberService projectMembers;
 
     @PostMapping("/scaffold")
     public ResponseEntity<Map<String, Object>> scaffold(
@@ -68,8 +69,12 @@ public class PluginDevController {
     public ResponseEntity<Map<String, Object>> status(
             @RequestParam("projectId") Long projectId,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        if (AuthController.getUserIdFromSession(sessionId) == null) {
+        Long userId = AuthController.getUserIdFromSession(sessionId);
+        if (userId == null) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(error(LangText.of("未登录", "Not signed in")));
+        }
+        if (!projectMembers.hasReadPermission(projectId, userId) || projectMembers.isClient(projectId, userId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(error(LangText.of("无权限访问该项目", "No access to this project")));
         }
         try {
             Map<String, Object> result = ok();

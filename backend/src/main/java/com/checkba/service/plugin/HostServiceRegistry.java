@@ -192,7 +192,7 @@ public class HostServiceRegistry {
 
     private Object calendarList(Call call) {
         Long projectId = requireProject(call, false);
-        return tasks.listByProject(projectId, date(call.args(), "from"), date(call.args(), "to"));
+        return tasks.listByProjectFor(call.userId(), projectId, date(call.args(), "from"), date(call.args(), "to"), null);
     }
 
     private Object calendarListForUser(Call call) {

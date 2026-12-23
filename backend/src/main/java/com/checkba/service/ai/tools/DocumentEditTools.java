@@ -173,12 +173,10 @@ public class DocumentEditTools implements AgentToolComponent {
     ) {
         log.info("Tool: doc_open_file called for fileId={}", fileId);
         try {
-            ProjectFile file = projectFileService.getFile(fileId);
+            ProjectFile file = ToolFileGuard.inProject(projectFileService, fileId);
             if (file == null) {
-                return "Error: 文件不存在，ID=" + fileId;
+                return ToolFileGuard.notInProject(fileId);
             }
-            String denied = ToolFileGuard.rejectIfOutsideProject(file);
-            if (denied != null) return denied;
 
             if (!isEditableDocument(file.getName())) {
                 // 纯文本不进文档编辑器（dev-board#37 起走轻量文本编辑器），给模型指对路
@@ -297,7 +295,8 @@ public class DocumentEditTools implements AgentToolComponent {
             return null;
         }
         ProjectFile folder = projectFileRepository.findById(parentFolderId).orElse(null);
-        if (folder == null || Boolean.TRUE.equals(folder.getIsDeleted())) {
+        if (folder == null || Boolean.TRUE.equals(folder.getIsDeleted())
+                || projectId != null && !projectId.equals(folder.getProjectId())) {
             throw new IllegalArgumentException("目标文件夹不存在：parentFolderId=" + parentFolderId
                     + "。请调用 doc_list_project_files(foldersOnly=true) 取正确的文件夹 ID；确实没有这个文件夹就问用户，不要凭空填。");
         }
@@ -305,10 +304,6 @@ public class DocumentEditTools implements AgentToolComponent {
             throw new IllegalArgumentException("parentFolderId=" + parentFolderId
                     + " 指向的是文件而不是文件夹：" + folder.getName()
                     + "。文件夹 ID 用 doc_list_project_files(foldersOnly=true) 取。");
-        }
-        if (projectId != null && !projectId.equals(folder.getProjectId())) {
-            throw new IllegalArgumentException("目标文件夹 " + parentFolderId
-                    + " 不属于项目 " + projectId + "，拒绝在跨项目的文件夹里建文件。");
         }
         return folder.getId();
     }
@@ -394,12 +389,10 @@ public class DocumentEditTools implements AgentToolComponent {
                 // 通知前端刷新文件列表
                 editorBridgeService.sendRefreshFilesAction();
             } else {
-                file = projectFileService.getFile(fileId);
+                file = ToolFileGuard.inProject(projectFileService, fileId);
                 if (file == null) {
-                    return "Error: 文件不存在，ID=" + fileId;
+                    return ToolFileGuard.notInProject(fileId);
                 }
-                String denied = ToolFileGuard.rejectIfOutsideProject(file);
-                if (denied != null) return denied;
             }
 
             // 2. 同步打开文件 (Wait for Ready)
@@ -2040,11 +2033,8 @@ public class DocumentEditTools implements AgentToolComponent {
     /** 报告文件预校验：存在、属于本项目、未删除、不是文件夹、是 Writer 文档。不通过返回给模型的错误串。 */
     private String rejectDocFile(Long projectId, Long docFileId) {
         ProjectFile doc = projectFileRepository.findById(docFileId).orElse(null);
-        if (doc == null || Boolean.TRUE.equals(doc.getIsDeleted())) {
-            return "Error: 报告文件不存在，docFileId=" + docFileId;
-        }
-        if (!projectId.equals(doc.getProjectId())) {
-            return "Error: 报告文件不属于当前项目，docFileId=" + docFileId;
+        if (doc == null || Boolean.TRUE.equals(doc.getIsDeleted()) || !projectId.equals(doc.getProjectId())) {
+            return "Error: 本项目里没有这份报告文件，docFileId=" + docFileId;
         }
         if (Boolean.TRUE.equals(doc.getIsFolder())) {
             return "Error: docFileId 指向的是文件夹，不是报告文档";
@@ -2191,12 +2181,10 @@ public class DocumentEditTools implements AgentToolComponent {
         if (fileId == null) {
             return new String[] {"Error: 缺少 fileId 参数", null};
         }
-        ProjectFile file = projectFileService.getFile(fileId);
+        ProjectFile file = ToolFileGuard.inProject(projectFileService, fileId);
         if (file == null) {
-            return new String[] {"Error: 文件不存在，ID=" + fileId, null};
+            return new String[] {ToolFileGuard.notInProject(fileId), null};
         }
-        String denied = ToolFileGuard.rejectIfOutsideProject(file);
-        if (denied != null) return new String[] {denied, null};
         if (!isImageFile(file.getName())) {
             return new String[] {"Error: 该文件不是支持的图片格式（jpg/jpeg/png/gif/bmp/webp）: " + file.getName(), null};
         }

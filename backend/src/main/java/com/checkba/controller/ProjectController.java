@@ -182,7 +182,7 @@ public class ProjectController {
         if (userId == null) {
             throw new IllegalArgumentException("请先登录");
         }
-        if (!projectMemberService.hasReadPermission(id, userId)) {
+        if (!projectMemberService.hasReadPermission(id, userId) || projectMemberService.isClient(id, userId)) {
             throw new IllegalArgumentException(com.checkba.service.LangText.of("无权访问此项目", "You do not have access to this project"));
         }
         java.nio.file.Path root = storageResolver.projectRoot(id);
@@ -207,7 +207,13 @@ public class ProjectController {
         if (!projectMemberService.hasReadPermission(id, userId)) {
             throw new IllegalArgumentException(com.checkba.service.LangText.of("无权访问此项目", "You do not have access to this project"));
         }
-        return projectService.getProject(id);
+        Project project = projectService.getProject(id);
+        if (!projectMemberService.isClient(id, userId)) return project;
+        // 客户不看律师电脑上的文件夹位置；返回副本，不改受管实体
+        Project shown = new Project();
+        org.springframework.beans.BeanUtils.copyProperties(project, shown);
+        shown.setLocalRoot(null);
+        return shown;
     }
 
     /**

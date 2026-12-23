@@ -747,7 +747,8 @@ class PluginHostImpl implements PluginHost {
             if (j == null || !pluginId.equals(j.getPluginId())) return null;
             if (j.getProjectId() != null) {
                 boolean ok = write ? f.projectMemberService.hasWritePermission(j.getProjectId(), c.userId())
-                        : f.projectMemberService.hasReadPermission(j.getProjectId(), c.userId());
+                        : f.projectMemberService.hasReadPermission(j.getProjectId(), c.userId())
+                                && !f.projectMemberService.isClient(j.getProjectId(), c.userId());
                 if (!ok) {
                     throw new IllegalArgumentException(write
                             ? LangText.of("无权限修改该项目", "No write access to this project")
