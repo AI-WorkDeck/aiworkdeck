@@ -9,7 +9,7 @@
 第一次请按「一、演练」做一遍。演练不需要域名、证书，也不需要短信和 AI 账号，大约一小时，大部分时间在等构建。
 演练通过后，再按「二、正式上线」换成真的。
 
-手册里的版本 `v0.99.0` 是第一个带有本脚本的正式版。装更新的版本时，把它换成[发布页](https://github.com/AI-WorkDeck/aiworkdeck/releases)上最新的标签。
+手册里的版本 `v0.100.0` 是第一个带有本脚本的正式版。装更新的版本时，把它换成[发布页](https://github.com/AI-WorkDeck/aiworkdeck/releases)上最新的标签。
 
 要换成自己的名称和标志，先看[换标手册](rebranding.zh-CN.md)。只想要最小的后端加网页，看 [self-hosting.md](self-hosting.md)。
 
@@ -32,7 +32,7 @@
 
 ```bash
 apt-get update && apt-get install -y git
-git clone --branch v0.99.0 https://github.com/AI-WorkDeck/aiworkdeck.git /root/aiworkdeck
+git clone --branch v0.100.0 https://github.com/AI-WorkDeck/aiworkdeck.git /root/aiworkdeck
 cd /root/aiworkdeck/deploy/self-host
 ```
 
@@ -272,10 +272,10 @@ tar -xzf /root/20261223-030000/config.tar.gz -C /etc/aiworkdeck
 
 ```bash
 cd /root/aiworkdeck/deploy/self-host
-./awd-host.sh upgrade v0.99.1
+./awd-host.sh upgrade v0.100.1
 ```
 
-`v0.99.1` 换成要装的新版本。这条命令会先换到新版本的脚本，再依次备份、构建、安装、检查。构建期间网站照常服务，换版本时中断约 1 分钟。
+`v0.100.1` 换成要装的新版本。这条命令会先换到新版本的脚本，再依次备份、构建、安装、检查。构建期间网站照常服务，换版本时中断约 1 分钟。
 
 新版本有问题时，换回上一版的程序：
 

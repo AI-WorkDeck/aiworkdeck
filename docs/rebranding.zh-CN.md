@@ -9,7 +9,7 @@
 
 例子里的公司「青禾法律科技」是虚构的。
 
-手册里的上游版本 `v0.99.0` 是第一个支持换标的正式版。用更新的版本时，把它换成
+手册里的上游版本 `v0.100.0` 是第一个支持换标的正式版。用更新的版本时，把它换成
 [发布页](https://github.com/AI-WorkDeck/aiworkdeck/releases)上最新的标签。
 
 ## 目前能用到哪一步
@@ -31,7 +31,7 @@
 git clone https://github.com/你的组织/aiworkdeck.git && cd aiworkdeck
 git remote add upstream https://github.com/AI-WorkDeck/aiworkdeck.git
 git fetch upstream --tags
-git switch -c my-brand v0.99.0
+git switch -c my-brand v0.100.0
 ```
 
 fork 里有两个分支：`master` 永远和上游一样；`my-brand` 是你选的正式版，再加你自己的流程文件。
@@ -237,7 +237,7 @@ name: My desktop app
 on:
   workflow_dispatch:
     inputs:
-      version: { description: '0.99.0-qinghe.1', required: true }
+      version: { description: '0.100.0-qinghe.1', required: true }
 jobs:
   desktop:
     uses: ./.github/workflows/brand-desktop.yml
@@ -287,7 +287,7 @@ macOS 的机器有时要排队几个小时；着急的话，在自己的 Mac 上
 **在自己的电脑上构建**：
 
 ```bash
-AWD_BRAND_DIR=~/brand-qinghe desktop/scripts/build-app.sh 0.99.0-qinghe.1
+AWD_BRAND_DIR=~/brand-qinghe desktop/scripts/build-app.sh 0.100.0-qinghe.1
 ```
 
 只能构建当前系统的版本：Apple 芯片的 Mac 出 macOS 版，Windows x64（在 Git Bash 里运行）出 Windows 版。
@@ -306,7 +306,7 @@ AWD_BRAND_DIR=~/brand-qinghe desktop/scripts/build-app.sh 0.99.0-qinghe.1
 ```bash
 gh run download 运行编号 -R 你的组织/aiworkdeck -D results
 AWD_BRAND_DIR=~/brand-qinghe UPDATE_SIGNING_KEY="$(cat ~/brand-qinghe-private/update.key)" \
-  node desktop/scripts/make-update-feed.mjs results 0.99.0-qinghe.1 feed --first
+  node desktop/scripts/make-update-feed.mjs results 0.100.0-qinghe.1 feed --first
 ```
 
 `--first` 只在第一次发布时写，以后去掉。只做一个平台的话，加 `--platforms win-x64` 或 `--platforms mac-arm64`；另一个平台就没有更新和下载。
@@ -403,25 +403,25 @@ node brand/tools/check-output.mjs --brand ~/brand-qinghe results
 再确认你没有改动上游的文件。下面这条只应列出你自己新增的流程文件：
 
 ```bash
-git diff --stat v0.99.0 my-brand
+git diff --stat v0.100.0 my-brand
 ```
 
 ## 版本号
 
-用「上游版本-代号.序号」，例如 `0.99.0-qinghe.1`。
+用「上游版本-代号.序号」，例如 `0.100.0-qinghe.1`。每一段都按数字比大小：`0.100.0` 比 `0.99.0` 新，`qinghe.10` 比 `qinghe.9` 新。
 
-- 上游版本不变、只改了自己的内容：序号加一，`0.99.0-qinghe.2`。已安装的软件会当作小更新收到。
-- 上游版本变了：序号从 1 开始，`0.99.1-qinghe.1`。
+- 上游版本不变、只改了自己的内容：序号加一，`0.100.0-qinghe.2`。已安装的软件会当作小更新收到。
+- 上游版本变了：序号从 1 开始，`0.100.1-qinghe.1`。
 - 改了图标、名称、更新地址这类和安装包有关的内容，小更新带不过去，要等上游版本变了再发，或让用户重新安装。
 
 ## 拉取上游的新版本
 
-在 `aiworkdeck` 的 fork 里，每次上游发布正式版（`v` 开头的标签）时运行，把 `v0.99.1` 换成要用的版本：
+在 `aiworkdeck` 的 fork 里，每次上游发布正式版（`v` 开头的标签）时运行，把 `v0.100.1` 换成要用的版本：
 
 ```bash
 git fetch upstream --tags
 git switch master && git merge --ff-only upstream/master && git push origin master
-git switch my-brand && git merge v0.99.1 && git push origin my-brand
+git switch my-brand && git merge v0.100.1 && git push origin my-brand
 ```
 
 `--ff-only` 被拒绝，说明有人在 fork 的 `master` 上提交过东西，把那次提交移到 `my-brand`。
@@ -433,17 +433,17 @@ git switch my-brand && git merge v0.99.1 && git push origin my-brand
 3. 先在测试服务器上升级，再升级正式服务器（见自建手册「升级与回退」）。
 4. 重新构建桌面端和手机端，再做一次残留检查。
 
-如果合并时提示冲突，先运行 `git merge --abort`，再看有没有人改过上游的文件（把 `v0.99.0` 换成现在用的版本）：
+如果合并时提示冲突，先运行 `git merge --abort`，再看有没有人改过上游的文件（把 `v0.100.0` 换成现在用的版本）：
 
 ```bash
-git diff --stat v0.99.0 my-brand
+git diff --stat v0.100.0 my-brand
 ```
 
 - 列出了上游的文件：把那些改动移进品牌文件夹，或做成插件，再合并。
 - 只有自己的流程文件：从新版本重新开始，把流程文件带过去：
 
 ```bash
-git switch -c my-brand-new v0.99.1
+git switch -c my-brand-new v0.100.1
 git checkout my-brand -- .github/workflows/my-desktop.yml
 git commit -m "Build workflow of my brand"
 git push origin my-brand-new
