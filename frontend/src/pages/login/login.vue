@@ -23,7 +23,7 @@
     </view>
 
     <view class="main-layout">
-      <!-- 左栏：与桌面解锁页同一套品牌展示（BrandShowcase，文案以 design/copy/brand-copy.json 为准）。
+      <!-- 左栏：与桌面解锁页同一套品牌展示（BrandShowcase，文案以 brand/aiworkdeck/copy.json 为准）。
            只换视觉，登录逻辑一行不动（设计 2026-09-23 §2.5）。 -->
       <view class="showcase-section">
         <BrandShowcase />
@@ -35,7 +35,7 @@
           <view class="card-header">
             <image class="card-logo" src="/static/iconmark_v2.png" mode="heightFix" />
             <view class="card-texts">
-              <text class="product-name">AI WorkDeck</text>
+              <text class="product-name">{{ $t('common.productName') }}</text>
               <text class="product-subtitle">{{ $t('account.productSubtitle') }}</text>
             </view>
           </view>

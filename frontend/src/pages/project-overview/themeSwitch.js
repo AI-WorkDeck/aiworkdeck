@@ -9,7 +9,7 @@
 //
 // 经展开进组件 data/methods（同 railSort.js 的形制），`this` 即 project-overview 页面实例。
 
-import { DARK_MODE } from '@/config/brand.js'
+import { DARK_MODE, IS_DEFAULT_BRAND, LIGHT_COLOURS } from '@/config/brand.js'
 import { track } from '@/utils/telemetryClient.js'
 import { getThemeMode, getResolvedTheme, setThemeMode, getActiveSkinRef, setActiveSkin, APP_THEME_EVENT } from '@/utils/appTheme.js'
 import { getContributedThemes, selectContributedTheme } from '@/services/api.js'
@@ -186,8 +186,8 @@ export const themeSwitchComputed = {
     return [
       {
         ref: '',
-        name: this.$t('workbench.skinDefaultName'),
-        previewSwatches: ['#EDF2F0', '#1E4D45', '#8FA89B', '#0B1F1C'],
+        name: this.$t(IS_DEFAULT_BRAND ? 'workbench.skinDefaultName' : 'common.productName'),
+        previewSwatches: ['bg', 'accent', 'mint', 'text'].map((role) => LIGHT_COLOURS[role]),
       },
       ...(this.contributedSkins || []),
     ]

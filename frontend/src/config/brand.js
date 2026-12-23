@@ -1,10 +1,35 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The brand this app was built for (brand/README.md).
-import { features, id, mark, sites, tokens } from '#brand'
+// The brand this app was built for (brand/README.md). Texts do not need this file: the locale files name the product
+// with [[brand]], and `common.productName` is the bare name.
+import { features, id, ids, isDefault, lightColours, mark, sites, source, theme, tokens, update } from '#brand'
+
+export const BRAND_ID = id
+export const IS_DEFAULT_BRAND = isDefault
 
 /** false: the brand has light colours only, so there is no dark choice and a dark system changes nothing. */
 export const DARK_MODE = features.darkMode !== false
+export const LIGHT_COLOURS = lightColours
+/** Background of the sign-in panel, undefined when the brand has none. */
+export const SIGN_IN_GRADIENT = theme.gradients?.signIn
+
+/** Author of tracked changes and comments the AI writes into documents. */
+export const AI_AUTHOR = ids.documentAiAuthor
+
+/** Public source repository, '' when the brand names none: hide the link and its text then. */
+export const SOURCE_URL = source?.url || ''
+
+const home = sites[sites.default]
+export const DEFAULT_SITE = { id: sites.default, origin: home.web.origin, accountPage: home.hosts.accountPage || home.web.origin }
+/** The website for the Help menu: the short address when the site has one. */
+export const WEBSITE = home.web.aliases?.[0] || home.web.origin
+export const DOWNLOAD_PAGE = update.majorDownloadPage || home.web.origin
+/** Host of the Office add-in download of a site; an unknown site gets the default one. */
+export const cloudBackend = (siteId) => (sites[siteId]?.enabled ? sites[siteId] : home).hosts.cloudBackend
+export const ADDIN_FILE = `${ids.desktop.artifactBaseName}-Office-Addin`
+
+/** Whether the default site has a case library, which the client assistants are published to. */
+export const HAS_CASE_LIBRARY = !!home.hosts.caseLibrary
 
 /** What a plugin panel gets with its context: the names, the mark and the value of every [[token]] in one language,
  * with the addresses of the site in use. */

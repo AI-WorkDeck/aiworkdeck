@@ -316,7 +316,7 @@ export const agentClientActionMethods = {
         try {
             // stream_insert：worker 端按行剥离 markdown 标记并按标准格式落字
             //（楷体_GB2312/Arial、段后 18 磅、首行缩进 2 字符、表格 Grid 1.5 磅等）
-            // __agent：流式落字是 AI 写的，修订要署名 AI WorkDeck——与 handleEditorCommand
+            // __agent：流式落字是 AI 写的，修订要署产品名（AI_AUTHOR）——与 handleEditorCommand
             // 同一标记；漏了它，这一路的修订全记在用户名下（dev-board#367）。
             const result = await this.libreOfficeExecutor.executeCommand('stream_insert', { text, __agent: true })
             // worker 的失败一律 resolve（libreofficeExecutorClient 的 entry.resolve(d.result)），
@@ -1185,7 +1185,7 @@ export const agentClientActionMethods = {
             const readSourceFileId = isAgentDocReadAction && typeof this.resolveLibreExecutorFileId === 'function'
                 ? (this.resolveLibreExecutorFileId(this.libreOfficeExecutor) ?? null)
                 : null
-            // __agent 标记：worker 据此把这条命令产生的修订署名为 AI WorkDeck
+            // __agent 标记：worker 据此把这条命令产生的修订署名为 AI_AUTHOR
             //（用户本人的 IME 输入等不带标记，署用户名），修订面板里可区分来源。
             const result = await this.libreOfficeExecutor.executeCommand(
                 commandAction, Object.assign({}, params, { __agent: true }))

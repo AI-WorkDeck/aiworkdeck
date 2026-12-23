@@ -12,6 +12,7 @@
 // inline（默认）模式只有位置，真实悬停命中后才读取该条元数据。启动、滚动及
 // 文档变化只清缓存，不让后台全文扫描挡住正文的首次绘制。
 
+import { AI_AUTHOR } from '../config/brand.js'
 import { reviewLabels } from './reviewLabels.js'
 
 export function hoverViewportMetrics(canvasRect, view) {
@@ -53,7 +54,7 @@ export function revisionTypeLabel(type, locale = 'zh', labels = reviewLabels(loc
 export function revisionHoverCard(item, selfAuthor, locale = 'zh', labels = reviewLabels(locale)) {
   const d = item?.data || {}
   const author = String(d.author || '')
-  const mine = !!author && author === selfAuthor && author !== 'AI WorkDeck'
+  const mine = !!author && author === selfAuthor && author !== AI_AUTHOR
   const text = String(d.text || d.description || '')
   return {
     type: revisionTypeLabel(d.type, locale, labels),

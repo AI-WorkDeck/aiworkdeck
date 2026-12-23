@@ -47,6 +47,7 @@ test('another brand gets its colours, fonts, radius and shadows in all four file
   assert.match(editor, /@font-face \{ font-family: 'Acme Sans'; src: url\('\.\/static\/brand-fonts\/AcmeSans-Regular\.ttf'\)/)
   const page = main.transformIndexHtml.handler(read('frontend/index.html'))
   assert.ok(page.includes(`--awd-bg, ${palette.roles.light.bg}`) && page.includes(`content="${palette.roles.dark.bg}"`))
+  assert.ok(main.transform(read('frontend/src/pages.json'), '/src/pages-json-js').code.includes(`"backgroundColor": "${palette.roles.light.bg}"`))
   for (const text of [app, office, editor]) assert.ok(!text.includes(`: ${was};`))
 })
 

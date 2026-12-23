@@ -2,9 +2,9 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
   <!-- 登录页左栏（桌面解锁页与云端浏览器登录页共用）。纯展示，没有任何可点的东西。
-       文案全部来自 onboarding.unlock.brand.*，其值与 design/copy/brand-copy.json 逐字相等
+       文案全部来自 onboarding.unlock.brand.*，其值与 brand/aiworkdeck/copy.json 逐字相等
        （scripts/check-brand-copy.mjs 对拍），这里不许再写任何一句宣传语。 -->
-  <view class="brand-showcase" :class="{ 'is-en': en }">
+  <view class="brand-showcase" :class="{ 'is-en': en, 'on-gradient': gradient }" :style="{ background: gradient }">
     <view class="bs-stage" :style="{ transform: stageTransform }">
       <text class="bs-eyebrow">{{ $t('onboarding.unlock.brand.brand') }} · {{ $t('onboarding.unlock.brand.edition') }}</text>
       <view class="bs-title">
@@ -31,6 +31,7 @@
 </template>
 
 <script>
+import { SIGN_IN_GRADIENT } from '@/config/brand.js'
 import { host } from '@/services/host.js'
 
 // 十类工作来源，与官网 ConvergenceHero 同名同序（顺序由 check-brand-copy 钉住）。
@@ -59,6 +60,7 @@ export default {
   },
   data() {
     return {
+      gradient: SIGN_IN_GRADIENT,
       version: '',
       px: 0.5,
       py: 0.5,
@@ -270,5 +272,8 @@ export default {
     transition: none;
     transform: none !important;
   }
+}
+.on-gradient {
+  .bs-eyebrow, .bs-title, .bs-title-accent, .bs-lead, .bs-caption, .bs-foot, .bs-entity-name { color: var(--awd-text-on-accent); }
 }
 </style>
