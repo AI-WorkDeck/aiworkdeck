@@ -64,3 +64,18 @@ test('渲染层能推主题过来（IPC + preload 两端都在）', () => {
   assert.match(CODE, /ipcMain\.handle\(\s*'checkba:set-theme'/, '缺少主进程 handler')
   assert.match(PRELOAD, /checkba:set-theme/, 'preload 没暴露通道，渲染层推不过来')
 })
+
+test('只有浅色的品牌恒为浅色，不跟随系统；其它品牌照旧透传', () => {
+  const body = CODE.match(/function applyNativeTheme[\s\S]*?\n}/)[0]
+  const themeFor = (darkMode, mode) => {
+    const nativeTheme = {}
+    new Function('nativeTheme', 'syncTitleBarOverlay', 'require', `${body}; applyNativeTheme(${JSON.stringify(mode)})`)(
+      nativeTheme, () => {}, () => ({ brand: { features: { darkMode } } }))
+    return nativeTheme.themeSource
+  }
+  for (const mode of ['light', 'dark', 'system']) {
+    assert.equal(themeFor(true, mode), mode)
+    assert.equal(themeFor(undefined, mode), mode, 'darkMode 缺省即为有深色')
+    assert.equal(themeFor(false, mode), 'light')
+  }
+})

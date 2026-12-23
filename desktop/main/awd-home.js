@@ -2,16 +2,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // awd-home.js — 本机数据目录的唯一来源，以及隔离实例开关 AWD_HOME（问题 20，dev-board#1713）。
 //
-// 不设 AWD_HOME：数据目录 = <home>/.aiworkdeck，home 取 Electron 的 app.getPath('home')
+// 不设 AWD_HOME：数据目录 = <home>/<品牌的 ids.dataDirName>，home 取 Electron 的 app.getPath('home')
 // （macOS 上它不认 $HOME），行为与以前完全一样。
 // 设了 AWD_HOME=<目录>：它就是这个实例的「家」——
-//   数据目录      <AWD_HOME>/.aiworkdeck（prefs/overlay/logs/packs/models/H2 库…）
+//   数据目录      <AWD_HOME>/<数据目录名>（prefs/overlay/logs/packs/models/H2 库…）
 //   Electron 的 userData  <AWD_HOME>/userdata（命令行显式给了 --user-data-dir 时以命令行为准）
-//   后端 JVM      -Duser.home=<AWD_HOME>（后端所有 ${user.home}/.aiworkdeck 自然跟过来）
+//   后端 JVM      -Duser.home=<AWD_HOME>（后端所有 数据目录 自然跟过来）
 //   子进程        HOME / USERPROFILE=<AWD_HOME>
 // 主进程自己的 os.homedir() 不改：废纸篓保护、完全磁盘访问探测、用户字体目录说的都是真实主目录。
 const path = require('path')
 const os = require('os')
+const { brand } = require('./brand')
 
 function awdHome(env = process.env) {
   const v = String((env && env.AWD_HOME) || '').trim()
@@ -28,9 +29,9 @@ function homeDir(env = process.env) {
   return os.homedir()
 }
 
-/** 本机数据目录（原 ~/.aiworkdeck）。所有派生路径都从这里取。 */
+/** 本机数据目录。所有派生路径都从这里取。 */
 function dataDir(env = process.env) {
-  return path.join(homeDir(env), '.aiworkdeck')
+  return path.join(homeDir(env), brand.ids.dataDirName)
 }
 
 /**

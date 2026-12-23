@@ -5,9 +5,11 @@
 const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
+const { parseVersion } = require('../main/services/overlay')
+const { releaseUrls } = require('./build-patch-assets')
 
 async function finalize(dir, version, signingKey) {
-  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Invalid release version')
+  if (!parseVersion(version)) throw new Error('Invalid release version')
   const key = crypto.createPrivateKey(signingKey)
   const manifestPath = path.join(dir, 'patch', 'manifest.json')
   const bytes = fs.readFileSync(manifestPath)
@@ -19,7 +21,7 @@ async function finalize(dir, version, signingKey) {
   if (!channel || channel.latest !== version) throw new Error('Manifest does not match release')
   const installers = {}
   for (const [platform, suffix] of [['darwin-arm64', '-arm64.dmg'], ['win32', '.exe']]) {
-    const names = fs.readdirSync(dir).filter((n) => n.endsWith(suffix) && n.includes(version))
+    const names = fs.readdirSync(dir).filter((n) => n.endsWith(version + suffix) && /[ -]$/.test(n.slice(0, -(version + suffix).length)))
     if (names.length !== 1) throw new Error(`Expected one ${platform} installer`)
     const name = names[0]
     const file = path.join(dir, name)
@@ -27,10 +29,7 @@ async function finalize(dir, version, signingKey) {
     const assetName = name.replace(/ /g, '.')
     const hash = crypto.createHash('sha256')
     for await (const chunk of fs.createReadStream(file)) hash.update(chunk)
-    installers[platform] = { version, size: fs.statSync(file).size, sha256: hash.digest('hex'), urls: [
-      `https://www.aiworkdeck.com/update/desktop/installers/${encodeURIComponent(assetName)}`,
-      `https://github.com/AI-WorkDeck/aiworkdeck/releases/download/v${version}/${encodeURIComponent(assetName)}`
-    ] }
+    installers[platform] = { version, size: fs.statSync(file).size, sha256: hash.digest('hex'), urls: releaseUrls('installers', version, encodeURIComponent(assetName)) }
   }
   channel.installers = installers
   // Two signed views of the same release (0.91.1 finding): the cn mirror serves manifest-cn.json (mirror first)

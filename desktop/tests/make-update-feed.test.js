@@ -1,0 +1,184 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// From build results to an installed app of another brand that updates itself from the folder on the server.
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { spawnSync, execFileSync, spawn } = require('node:child_process')
+const crypto = require('node:crypto')
+const fs = require('node:fs')
+const http = require('node:http')
+const os = require('node:os')
+const path = require('node:path')
+
+const DESKTOP = path.join(__dirname, '..')
+const VERSION = '0.98.0-acme.2'
+
+const asar = require('@electron/asar')
+const BASE = 'https://www.acmedesk.example/update/desktop/'
+const sha = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
+
+/** A brand folder with a key of its own, and results of both platforms as build-app.sh leaves them. */
+async function workshop(t, { features = {} } = {}) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'awd-feed-')))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const key = crypto.generateKeyPairSync('ed25519')
+  const brandDir = path.join(root, 'brand')
+  fs.cpSync(path.join(DESKTOP, '../brand/fixtures/acme'), brandDir, { recursive: true })
+  fs.writeFileSync(path.join(brandDir, 'keys/update.pub.pem'), key.publicKey.export({ type: 'spki', format: 'pem' }))
+  const brandFile = path.join(brandDir, 'brand.json')
+  const brandJson = JSON.parse(fs.readFileSync(brandFile, 'utf8'))
+  fs.writeFileSync(brandFile, JSON.stringify({ ...brandJson, features: { ...brandJson.features, ...features } }))
+  const env = { ...process.env, AWD_BRAND_DIR: brandDir, UPDATE_SIGNING_KEY: key.privateKey.export({ type: 'pkcs8', format: 'pem' }) }
+  for (const k of ['CHECKBA_UPDATE_MANIFEST_URL', 'BUILD_PROFILE', 'AWD_BUILD_PROFILE']) delete env[k]
+
+  /** One platform's results with a real app.asar, described by build-record.mjs. */
+  async function build(platform, version, { into = 'results', shell = 'shell', jar = 'new jar', marker = 'true', commit = 'c1' } = {}) {
+    const mac = platform === 'mac-arm64'
+    const dir = path.join(root, into, `${platform}-${version}`)
+    const resources = path.join(dir, mac ? 'mac-arm64/Acme Desk.app/Contents/Resources' : 'win-unpacked/resources')
+    const src = path.join(root, `src-${platform}-${version}-${shell}`)
+    fs.mkdirSync(path.join(src, 'main'), { recursive: true })
+    fs.mkdirSync(resources, { recursive: true })
+    fs.writeFileSync(path.join(src, 'main/main.js'), shell)
+    fs.writeFileSync(path.join(src, 'package.json'), JSON.stringify({ name: 'acmedesk-desktop', version, ...(marker && { awdReleaseBuild: marker }) }))
+    // createPackage() lists files with glob, which the overrides in package.json make unusable for it
+    await asar.createPackageFromFiles(src, path.join(resources, 'app.asar'), ['main', 'main/main.js', 'package.json'].map((f) => path.join(src, f)))
+    execFileSync(process.execPath, ['-e', "const c=require('./electron-builder.config.cjs'),{loadBrand}=require('../brand/tools/lib/brand.cjs');require('fs').writeFileSync(process.argv[1],JSON.stringify(c.packagedBrand(loadBrand())))", path.join(resources, 'brand.json')], { cwd: DESKTOP, env })
+    fs.writeFileSync(path.join(dir, mac ? `Acme Desk-${version}-arm64.dmg` : `Acme Desk Setup ${version}.exe`), `${platform} ${version}`)
+    const parts = path.join(root, `parts-${platform}-${version}`)
+    for (const d of ['h5', 'zetaoffice']) fs.mkdirSync(path.join(parts, d), { recursive: true })
+    fs.writeFileSync(path.join(parts, 'app.jar'), jar)
+    fs.writeFileSync(path.join(parts, 'h5/index.html'), 'new page')
+    fs.writeFileSync(path.join(parts, 'zetaoffice/editor.html'), 'editor')
+    execFileSync('tar', ['-czf', path.join(dir, 'update-parts.tar.gz'), '-C', parts, 'app.jar', 'h5', 'zetaoffice'])
+    const { buildRecord } = await import('../scripts/build-record.mjs')
+    fs.writeFileSync(path.join(dir, `build-${platform}.json`), JSON.stringify(buildRecord(dir, platform, { engine: 'https://engine.example/r1/', commit })))
+    return dir
+  }
+  const make = (version, out, { results = 'results', args = ['--first'], env: more = {} } = {}) =>
+    spawnSync(process.execPath, [path.join(DESKTOP, 'scripts/make-update-feed.mjs'), path.join(root, results), version, path.join(root, out), ...args], { env: { ...env, ...more }, encoding: 'utf8' })
+  return { root, env, build, make, manifest: (out) => JSON.parse(fs.readFileSync(path.join(root, out, 'manifest.json'), 'utf8')) }
+}
+
+/** The update service of an installed app; a local server stands in for the brand's host. */
+async function checkForUpdate(t, { root, env }, out, appVersion) {
+  const server = http.createServer((req, res) => {
+    const file = path.join(root, out, decodeURIComponent(req.url))
+    if (!fs.existsSync(file)) { res.writeHead(404).end(); return }
+    res.end(fs.readFileSync(file))
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => server.close())
+  const data = fs.mkdtempSync(path.join(root, 'data-'))
+  fs.writeFileSync(path.join(data, 'site.json'), '{"site":"cn"}')
+  const script = `
+    const https = require('https'), http = require('http'), { spawnSync } = require('child_process')
+    https.get = (u, o, cb) => { if (!String(u).startsWith('${BASE}')) throw new Error('foreign address ' + u); return http.get(String(u).replace('${BASE}', 'http://127.0.0.1:${server.address().port}/'), o, cb) }
+    const { createUpdateService } = require('./main/services/update-service')
+    const overlay = require('./main/services/overlay')
+    const ctx = { packaged: true, dataDir: ${JSON.stringify(data)}, appVersion: '${appVersion}', env: {}, argv: [] }
+    const extractTar = async (a, d) => { if (spawnSync('tar', ['-xzf', a, '-C', d]).status) throw new Error('tar') }
+    createUpdateService(ctx, { extractTar, fetchRetryDelaysMs: [] }).check({ interactive: true }).then((s) => { const dir = overlay.componentDir(ctx, 'backend-app'); console.log(JSON.stringify({ phase: s.phase, error: s.error, version: s.effectiveVersion, jar: dir && require('fs').readFileSync(dir + '/app.jar', 'utf8') })) })`
+  return JSON.parse(await new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['-e', script], { cwd: DESKTOP, env, stdio: ['ignore', 'pipe', 'inherit'] })
+    let all = ''
+    child.stdout.on('data', (d) => { all += d })
+    child.on('error', reject)
+    child.on('close', () => resolve(all))
+  }))
+}
+
+const unix = { skip: process.platform === 'win32' }
+
+test('a licensee makes its update folder, and an older app of the brand takes the update from it', unix, async (t) => {
+  const w = await workshop(t)
+  const mac = await w.build('mac-arm64', VERSION)
+  assert.match(w.make(VERSION, 'www').stderr, /no build record of win-x64/)
+  const win = await w.build('win-x64', VERSION)
+  const other = crypto.generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' })
+  assert.match(w.make(VERSION, 'www', { env: { UPDATE_SIGNING_KEY: other } }).stderr, /does not belong to update\.publicKey/)
+  const made = w.make(VERSION, 'www')
+  assert.equal(made.status, 0, made.stderr)
+  assert.match(made.stdout, /ready for https:\/\/www\.acmedesk\.example\/update\/desktop\//)
+  const files = [path.join(mac, `Acme Desk-${VERSION}-arm64.dmg`), path.join(win, `Acme Desk Setup ${VERSION}.exe`)]
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(w.root, 'www/installers/latest.json'), 'utf8')), { tag: `v${VERSION}`,
+    assets: files.map((f) => ({ name: path.basename(f).replaceAll(' ', '.'), size: fs.statSync(f).size })) })
+
+  // Every address in the signed manifest is a file in the folder, with the bytes it promises
+  const manifest = w.manifest('www')
+  assert.equal(manifest.brand, 'acme')
+  assert.equal(manifest.profile, undefined, 'a standard manifest keeps the format every client knows')
+  const { components, installers } = manifest.channels['0.98']
+  const offered = [...components, ...Object.values(installers)]
+  assert.equal(offered.length, 5)
+  for (const { urls, sha256 } of offered) {
+    assert.equal(urls.length, 1)
+    assert.ok(urls[0].startsWith(BASE), urls[0])
+    assert.equal(sha(path.join(w.root, 'www', decodeURIComponent(urls[0].slice(BASE.length)))), sha256)
+  }
+  assert.deepEqual(await checkForUpdate(t, w, 'www', '0.98.0-acme.1'), { phase: 'ready', error: null, version: VERSION, jar: 'new jar' })
+})
+
+// Review 4
+test('a clean edition writes its profile into the feed, and its app takes the update', unix, async (t) => {
+  const w = await workshop(t, { features: { buildProfile: 'clean' } })
+  await w.build('mac-arm64', VERSION)
+  await w.build('win-x64', VERSION)
+  assert.equal(w.make(VERSION, 'www').status, 0)
+  assert.equal(w.manifest('www').profile, 'clean')
+  assert.deepEqual(await checkForUpdate(t, w, 'www', '0.98.0-acme.1'), { phase: 'ready', error: null, version: VERSION, jar: 'new jar' })
+})
+
+// Review 3
+test('results of another version, or of two different builds, never become a feed', unix, async (t) => {
+  const w = await workshop(t)
+  await w.build('mac-arm64', '0.98.0-acme.10')
+  await w.build('win-x64', '0.98.0-acme.10')
+  const refused = (version, reason) => { const r = w.make(version, 'www'); assert.notEqual(r.status, 0); assert.match(r.stderr, reason); assert.ok(!fs.existsSync(path.join(w.root, 'www/manifest.json'))) }
+  refused('0.98.0-acme.1', /no build record of mac-arm64 for 0\.98\.0-acme\.1.*0\.98\.0-acme\.10/)
+  await w.build('mac-arm64', '0.98.0-acme.1')
+  await w.build('win-x64', '0.98.0-acme.1', { commit: 'c2' })
+  refused('0.98.0-acme.1', /not from the same build: commit/)
+  const win = await w.build('win-x64', '0.98.0-acme.1')
+  fs.writeFileSync(path.join(win, 'Acme Desk Setup 0.98.0-acme.1.exe'), 'something else')
+  refused('0.98.0-acme.1', /is not the file its build record describes/)
+  await w.build('win-x64', '0.98.0-acme.1')
+  const copy = path.join(w.root, 'results/copy')
+  fs.cpSync(win, copy, { recursive: true })
+  refused('0.98.0-acme.1', /2 build records of win-x64/)
+  fs.rmSync(copy, { recursive: true })
+  assert.equal(w.make('0.98.0-acme.1', 'www').status, 0)
+  assert.match(w.manifest('www').channels['0.98'].installers.win32.urls[0], /0\.98\.0-acme\.1\.exe$/)
+})
+
+// Review 5
+test('a development build is refused; the record reads the marker from the app itself', unix, async (t) => {
+  const w = await workshop(t)
+  await w.build('mac-arm64', VERSION, { marker: null })
+  await w.build('win-x64', VERSION, { marker: null })
+  assert.match(w.make(VERSION, 'www').stderr, /development build/)
+})
+
+// Review 2
+test('a change that an update inside the app cannot carry needs a higher X.Y', unix, async (t) => {
+  const w = await workshop(t)
+  for (const p of ['mac-arm64', 'win-x64']) await w.build(p, '0.98.0-acme.1')
+  assert.equal(w.make('0.98.0-acme.1', 'www').status, 0)
+  const online = path.join(w.root, 'www/manifest.json')
+  const next = async (version, results, options) => {
+    for (const p of ['mac-arm64', 'win-x64']) await w.build(p, version, { into: results, ...options })
+    return w.make(version, `out-${results}`, { results, args: ['--online', online] })
+  }
+  const same = await next('0.98.0-acme.2', 'r2', { jar: 'newer jar' })
+  assert.equal(same.status, 0, same.stderr)
+  const changed = await next('0.98.0-acme.3', 'r3', { shell: 'changed shell' })
+  assert.notEqual(changed.status, 0)
+  assert.match(changed.stderr, /installed apps of 0\.98 would not get .* higher X\.Y/)
+  assert.equal((await next('0.99.0-acme.1', 'r4', { shell: 'changed shell' })).status, 0)
+  // The brand in the shell counts as well
+  const file = path.join(w.env.AWD_BRAND_DIR, 'palette.json')
+  const palette = JSON.parse(fs.readFileSync(file, 'utf8'))
+  palette.roles.light.border = '#123456'
+  fs.writeFileSync(file, JSON.stringify(palette))
+  assert.notEqual((await next('0.98.0-acme.4', 'r5')).status, 0)
+})

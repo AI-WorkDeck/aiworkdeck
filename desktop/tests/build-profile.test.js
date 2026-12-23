@@ -10,19 +10,23 @@ const profile = require('../main/services/build-profile.js')
 const backend = require('../main/services/backend-service.js')
 const { createPptxDescriptor } = require('../main/services/pptx-service.js')
 const { createKokoroDescriptor } = require('../main/services/kokoro-service.js')
+const { createMineruDescriptor } = require('../main/services/mineru-service.js')
 const { createAsrDescriptor } = require('../main/services/asr-service.js')
 const { assertServiceIncluded } = require('../scripts/prepare-python-service.js')
-const pkg = require('../package.json')
+const { brand } = require('../main/brand')
+const { packagedBrand } = require('../electron-builder.config.cjs')
+const { loadBrand } = require('../../brand/tools/lib/brand.cjs')
 const { createUpdateService } = require('../main/services/update-service.js')
 
-function withProfile({ env, stamp }, fn) {
+// stamp: the profile the packaged brand.json carries; env: AWD_BUILD_PROFILE of a source run
+function withProfile({ env, stamp = 'standard', features = {}, update }, fn) {
   const savedEnv = process.env.AWD_BUILD_PROFILE
-  const savedStamp = pkg.awdBuildProfile
+  const saved = { features: brand.features, update: brand.update }
   if (env === undefined) delete process.env.AWD_BUILD_PROFILE; else process.env.AWD_BUILD_PROFILE = env
-  if (stamp === undefined) delete pkg.awdBuildProfile; else pkg.awdBuildProfile = stamp
+  Object.assign(brand, { features: { ...brand.features, buildProfile: stamp, ...features } }, update && { update })
   try { return fn() } finally {
     if (savedEnv === undefined) delete process.env.AWD_BUILD_PROFILE; else process.env.AWD_BUILD_PROFILE = savedEnv
-    if (savedStamp === undefined) delete pkg.awdBuildProfile; else pkg.awdBuildProfile = savedStamp
+    Object.assign(brand, saved)
   }
 }
 
@@ -33,23 +37,31 @@ test('the excluded set is the one the licence policy gives the clean profile', (
   assert.deepEqual([...profile.CLEAN_EXCLUDED_SERVICES].sort(), [...policy.profiles.clean.excludeServices].sort())
 })
 
-test('standard by default; the source tree never carries the stamp', () => {
-  assert.equal(pkg.awdBuildProfile, undefined)
+test('standard by default', () => {
+  assert.equal(brand.features.buildProfile, 'standard')
   withProfile({}, () => {
     assert.equal(profile.profileName(), 'standard')
     assert.equal(profile.isServiceExcluded('pptx-service'), false)
   })
 })
 
-test('the package stamp wins over the environment: a clean installer cannot be flipped back', () => {
+test('a clean installer cannot be flipped back by the environment; a source run can ask for clean', () => {
   withProfile({ stamp: 'clean', env: 'standard' }, () => assert.equal(profile.isClean(), true))
-  withProfile({ stamp: undefined, env: 'CLEAN' }, () => assert.equal(profile.isClean(), true))
+  withProfile({ env: 'CLEAN' }, () => assert.equal(profile.isClean(), true))
 })
 
 test('clean excludes pptx-service and kokoro-service only', () => {
   withProfile({ stamp: 'clean' }, () => {
     for (const s of ['pptx-service', 'kokoro-service']) assert.equal(profile.isServiceExcluded(s), true, s)
     for (const s of ['mineru-service', 'asr-service', 'backend']) assert.equal(profile.isServiceExcluded(s), false, s)
+  })
+})
+
+test('a brand can leave out more services than the profile does', () => {
+  withProfile({ features: { excludeServices: ['mineru-service', 'asr-service'] } }, () => {
+    assert.deepEqual(['pptx-service', 'kokoro-service', 'mineru-service', 'asr-service'].filter(profile.isServiceExcluded), ['mineru-service', 'asr-service'])
+    assert.equal(createAsrDescriptor().enabled(ctx(false)), false)
+    assert.equal(createMineruDescriptor({ isInstalled: () => true }).enabled(ctx(false)), false)
   })
 })
 
@@ -92,20 +104,38 @@ test('the CLI exits non-zero for pptx-service in the clean profile', () => {
   assert.match(r.stderr, /not part of the clean build profile/)
 })
 
-test('desktop-build.yml: a manual run can ask for the clean profile and stamps the installer and the jar', () => {
+test('desktop-build.yml: a manual run can ask for the clean profile; the builder config and the jar follow it', () => {
   // Windows CI checks out CRLF
   const wf = fs.readFileSync(path.join(__dirname, '../../.github/workflows/desktop-build.yml'), 'utf8').replace(/\r\n/g, '\n')
   assert.match(wf, /build_profile:[\s\S]*options: \[standard, clean\]/)
   assert.match(wf, /^env:\n  BUILD_PROFILE: \$\{\{ inputs\.build_profile \|\| 'standard' \}\}/m)
   const builder = wf.split('\n').filter(l => /npx electron-builder\b/.test(l) && !l.trim().startsWith('#'))
   assert.ok(builder.length >= 3)
-  for (const l of builder) assert.match(l, /-c\.extraMetadata\.awdBuildProfile=(\$\{BUILD_PROFILE:-standard\}|\$env:BUILD_PROFILE)/, l.trim())
+  assert.deepEqual(Object.keys(require('js-yaml').load(wf).env).sort(), ['BUILD_PROFILE', 'CLEAN_UPDATE_MANIFEST_URL', 'CLEAN_UPDATE_PUBKEY'], 'job-wide, so every electron-builder step has them')
   const mvn = wf.split('\n').filter(l => /mvn -B -q .*backend\/pom\.xml package/.test(l))
   assert.equal(mvn.length, 2)
   for (const l of mvn) assert.match(l, /mvn -B -q \$CLEAN_FLAG /, l.trim())
   assert.equal((wf.match(/CLEAN_FLAG=-Dawd\.clean=true/g) || []).length, 2)
   // The stamp input must not be named like the variable the app reads: the unit-test steps of the same job would then run in the clean profile (run 47379270516)
   assert.ok(!/AWD_BUILD_PROFILE/.test(wf))
+})
+
+// A3 (d), dev-board#1941: a clean package updates only from its own feed, never from the feed of the standard edition.
+test('packaged brand.json: a clean build gets its own feed and key, or no feed at all', () => {
+  const loaded = loadBrand({ env: {} })
+  const url = 'https://www.aiworkdeck.com/update/desktop-clean/manifest.json'
+  assert.equal(packagedBrand(loaded, { BUILD_PROFILE: 'standard', CLEAN_UPDATE_MANIFEST_URL: url }).update, loaded.brand.update, 'means nothing to a standard build')
+  for (const env of [{ BUILD_PROFILE: 'clean' }, { AWD_BUILD_PROFILE: 'clean' }, { BUILD_PROFILE: 'clean', CLEAN_UPDATE_MANIFEST_URL: 'http://insecure.example/manifest.json' }]) {
+    const packaged = packagedBrand(loaded, env)
+    assert.equal(packaged.features.buildProfile, 'clean')
+    assert.deepEqual(packaged.update, { enabled: false }, JSON.stringify(env))
+  }
+  const packaged = packagedBrand(loaded, { BUILD_PROFILE: 'clean', CLEAN_UPDATE_MANIFEST_URL: url, CLEAN_UPDATE_PUBKEY: 'AAAA' })
+  assert.deepEqual(packaged.update.manifestUrls, { default: [url] })
+  assert.match(packaged.keys.update, /^-----BEGIN PUBLIC KEY-----\nAAAA\n/)
+  assert.equal(packagedBrand(loaded, { BUILD_PROFILE: 'clean', CLEAN_UPDATE_MANIFEST_URL: url }).keys.update, packagedBrand(loaded, {}).keys.update)
+  const cleanBrand = { ...loaded, brand: { ...loaded.brand, features: { ...loaded.brand.features, buildProfile: 'clean' } } }
+  assert.equal(packagedBrand(cleanBrand, { BUILD_PROFILE: 'clean' }).update, loaded.brand.update, 'the feed of a clean brand already serves clean packages')
 })
 
 test('a clean build never updates itself from the public feed (it would bring the excluded sidecars back)', async () => {
@@ -116,15 +146,19 @@ test('a clean build never updates itself from the public feed (it would bring th
   delete process.env.CHECKBA_UPDATE_MANIFEST_URL
   try {
     const ctxFor = () => ({ packaged: true, dataDir: dir, appVersion: '0.92.1', env: {} })
-    withProfile({ stamp: 'clean' }, () => {
+    withProfile({ stamp: 'clean', update: { enabled: false } }, () => {
       const svc = createUpdateService(ctxFor(), {})
       assert.equal(svc.getState().disabled, true)
+    })
+    withProfile({ env: 'clean' }, () => {
+      const svc = createUpdateService(ctxFor(), {})
+      assert.equal(svc.getState().disabled, true, 'a source run in the clean profile')
     })
     withProfile({}, () => {
       const svc = createUpdateService(ctxFor(), {})
       assert.notEqual(svc.getState().disabled, true, 'standard builds keep updating')
     })
-    withProfile({ stamp: 'clean' }, () => {
+    withProfile({ stamp: 'clean', update: { enabled: false } }, () => {
       const svc = createUpdateService({ ...ctxFor(), env: { CHECKBA_UPDATE_MANIFEST_URL: 'https://updates.example.invalid/manifest.json' } }, {})
       assert.notEqual(svc.getState().disabled, true, 'an enterprise feed set explicitly is honoured')
     })
@@ -146,7 +180,7 @@ test('clean: spellcheck dictionaries never download from the public CDN, in ever
   const fakeSession = () => ({ urls: [], setSpellCheckerDictionaryDownloadURL(u) { this.urls.push(u) } })
 
   const std = fakeApp()
-  assert.equal(withProfile({ env: undefined, stamp: undefined }, () => profile.guardSpellcheckDictionaryDownloads(std)), false)
+  assert.equal(withProfile({ env: undefined }, () => profile.guardSpellcheckDictionaryDownloads(std)), false)
   assert.equal(std.listenerCount('session-created'), 0, 'standard build keeps Chromium defaults')
 
   const clean = fakeApp()

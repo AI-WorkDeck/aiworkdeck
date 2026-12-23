@@ -19,7 +19,7 @@ const { relaunchApp } = require('./relaunch')
 //
 // 没有这把锁时，双击启动两次会各自独立走到 whenReady() 之后的
 // services.allocatePorts() → services.startEager()，两个进程都对着同一个
-// ~/.aiworkdeck 数据目录（H2 单机库）各起一套 Java 后端——真正撞上这条路径的不是
+// 数据目录（H2 单机库）各起一套 Java 后端——真正撞上这条路径的不是
 // "端口已被占用"那么简单（后面 backend-service.js 的端口链 + isOurBackend 复用探测
 // 本来就处理得了这种情况），而是两种更窄的时序竞态：① 首启瞬间两个进程的
 // allocateBackendPort() 几乎同时跑，各自 canBind() 探测到同一个端口"当下空闲"就都
@@ -40,7 +40,7 @@ if (!singleInstanceLock) {
 if (app.isPackaged && process.platform === 'win32' && require('./services/full-update').deferWindowsLaunch(require('./awd-home').dataDir(), undefined, () => {
   const { t: langT } = require('./app-language')
   require('electron').dialog.showErrorBox(
-    langT({ zh: 'AI WorkDeck 更新仍在进行', en: 'AI WorkDeck Update Still in Progress' }),
+    langT({ zh: '[[brand]] 更新仍在进行', en: '[[brand]] Update Still in Progress' }),
     langT({
       zh: '安装过程超过预期，请检查正在运行的安装程序后再打开应用。',
       en: 'Installation is taking longer than expected. Check the running installer before reopening the app.'
@@ -68,14 +68,14 @@ require('./services/build-profile').guardSpellcheckDictionaryDownloads(app)
 }
 // PDF 查看器的墨迹批注不落盘，启动期关掉（dev-board#1969，见 chromium-features.js）
 require('./chromium-features').applyChromiumSwitches(app)
-// WebRTC 不在网卡上开端口，免得 macOS 防火墙弹「AI WorkDeck Helper 想接受传入连接」（见 webrtc-policy.js）
+// WebRTC 不在网卡上开端口，免得 macOS 防火墙弹「<应用名> Helper 想接受传入连接」（见 webrtc-policy.js）
 const webrtcPolicy = require('./webrtc-policy')
 webrtcPolicy.installWebRtcPolicy(app)
 
 const DEV_SERVER_URL = process.env.CHECKBA_DEV_SERVER_URL || 'http://localhost:5173'
 const IS_DEV = process.env.AIWORKDECK_DESKTOP_DEV === '1'
 
-// 主进程自己的事件日志：~/.aiworkdeck/logs/desktop.log，JSONL 一行一条
+// 主进程自己的事件日志：<数据目录>/logs/desktop.log，JSONL 一行一条
 // （格式与路径都与 update-service 的 update.log 同源，不另起一套日志体系）。
 // 存在的理由是 dev-board#602：应用整体消失时，主进程这一侧一个字都没留下，
 // 事后只能去翻 macOS 统一日志反推。
@@ -208,7 +208,7 @@ let clipboardWatchTimer = null
 let lastClipboardText = ''
 
 // checkba:fs-read-file 的读取授权表。渲染层可能被注入脚本控制（markdown v-html 等），
-// 路径黑名单挡不住 ~/.aiworkdeck/local.mv.db、~/Library、~/Documents 这些真正要害的位置，
+// 路径黑名单挡不住 <数据目录>/local.mv.db、~/Library、~/Documents 这些真正要害的位置，
 // 因此改为只读主进程登记过的路径——登记只发生在用户自己复制文件时，渲染层无法凭空构造。
 /** @type {Set<string>} */
 const grantedReadPaths = new Set()
@@ -471,7 +471,8 @@ ipcMain.handle('fs:actOnSavedDownload', (_evt, { action, path: filePath } = {}) 
 // 非 'system'，Electron 会把**所有渲染进程**的 prefers-color-scheme 钉死成那个
 // 值，渲染层的 matchMedia 就永远读不到真实系统设置了（appTheme.js 依赖它）。
 function applyNativeTheme(mode) {
-  const m = ['light', 'dark', 'system'].includes(mode) ? mode : 'light'
+  // 只有浅色的品牌（features.darkMode: false）恒为浅色，也不跟随系统
+  const m = require('./brand').brand.features.darkMode !== false && ['light', 'dark', 'system'].includes(mode) ? mode : 'light'
   try { nativeTheme.themeSource = m } catch (e) { /* ignore */ }
   // Windows 右上角原生窗控不归 CSS 管，得跟着主题另推一次（dev-board#865）
   syncTitleBarOverlay()
@@ -497,7 +498,7 @@ function createMainWindow() {
   // 经 additionalArguments 同步注入 preload → window.checkbaDesktop.apiBaseUrl，
   // 渲染层 api.js 优先读它，取代原先写死的 9696。
   const backendPort = (services && services.ports && services.ports.backend)
-    || Number(process.env.CHECKBA_BACKEND_PORT || (app.isPackaged ? 5269 : 9696))
+    || Number(process.env.CHECKBA_BACKEND_PORT || (app.isPackaged ? require('./brand').brand.ids.ports[0] : 9696))
   // 出生尺寸夹在显示器工作区内（dev-board#459）：工作区窄于 1400x900 的屏上，
   // 裸常量会让窗口一出生就比屏幕大，只能靠「窗口 → 缩放」救回来。
   // workAreaSize 已经扣掉菜单栏/Dock，不要再自行减。
@@ -511,10 +512,10 @@ function createMainWindow() {
     // Q28 / X-S10：再窄顶栏连紧凑形态都放不下（工作台开关压到语言选择上）。
     minWidth: 760,
     minHeight: 520,
-    icon: path.join(__dirname, '../../frontend/src/static/icon.png'),
+    icon: require('./brand').appIconPath(),
     // 首屏白闪修复（dev-board#731）：Electron 默认白底，页面加载完成前会露出。
-    // 取值与 design/tokens/awd-palette.json 的 roles.light.bg / roles.dark.bg 一致。
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#151A19' : '#EDF2F0',
+    // 取值与 the brand folder's palette.json 的 roles.light.bg / roles.dark.bg 一致。
+    backgroundColor: require('./brand').brand.palette[nativeTheme.shouldUseDarkColors ? 'dark' : 'light'].bg,
     // 无边框：窗口控件并进渲染层已有的 .project-header（42px），系统标题栏不再单占
     // 一条。设计见 docs/superpowers/specs/2026-08-16-desktop-chrome-and-command-menu.md。
     titleBarStyle: 'hidden',
@@ -761,12 +762,12 @@ function createMainWindow() {
 // 最小化/最大化/关闭三颗按钮由系统画在一块覆盖层上，不吃渲染层的 CSS——主题切到
 // 深色后顶栏变深，这一块若不跟着推就还是白底黑字。底色对齐顶栏 .project-header
 // 的 --awd-surface，符号色对齐顶栏图标的 --awd-text-2；深色取值必须与色源
-// design/tokens/awd-palette.json 的 roles.dark 一致（主进程读不到 CSS 变量，只能是
+// the brand folder's palette.json 的 roles.dark 一致（主进程读不到 CSS 变量，只能是
 // 字面量，desktop/tests/titlebar-overlay-theme.test.js 对拍色源）。浅色保持改造前的
 // 取值不动。mac 是交通灯、没有覆盖层，一律不碰。
 const TITLE_BAR_OVERLAY = {
   light: { color: '#ffffff', symbolColor: '#3c4043', height: 42 },
-  dark: { color: '#1C2221', symbolColor: '#B5BFBB', height: 42 },
+  dark: { color: require('./brand').brand.palette.dark.surface, symbolColor: require('./brand').brand.palette.dark['text-2'], height: 42 },
 }
 function titleBarOverlayFor(dark) {
   return Object.assign({}, dark ? TITLE_BAR_OVERLAY.dark : TITLE_BAR_OVERLAY.light)
@@ -807,6 +808,7 @@ ipcMain.handle('checkba:ocr-start-selection', async (_evt, payload) => {
   const reqId = `ocrsel_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
   const resultChannel = `checkba:ocr-selection-done:${reqId}`
 
+  const { brand: { palette: { light } }, rgba } = require('./brand')
   // 提示条贴底居中，不压 macOS 左上角红绿灯；window 模式没有网页标签，文案不提「网页」（问题 67）
   const html = `<!doctype html>
 <html>
@@ -816,9 +818,9 @@ ipcMain.handle('checkba:ocr-start-selection', async (_evt, payload) => {
   <style>
     html, body { margin:0; padding:0; width:100%; height:100%; background: transparent; cursor: crosshair; user-select:none; }
     .layer { position: fixed; inset: 0; }
-    .hint { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); white-space: nowrap; padding: 6px 10px; background: rgba(249,251,250,0.88); border: 1px solid rgba(210,221,215,0.7); border-radius: 10px; font-size: 12px; color:#1E4D45; }
+    .hint { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); white-space: nowrap; padding: 6px 10px; background: ${rgba('light', 'surface', 0.88)}; border: 1px solid ${rgba('light', 'border', 0.7)}; border-radius: 10px; font-size: 12px; color:${light['accent-text']}; }
     .shade { position: fixed; inset: 0; background: rgba(0,0,0,0.12); }
-    .rect { position: fixed; border: 2px solid rgba(30,77,69,0.85); background: rgba(30,77,69,0.12); border-radius: 6px; pointer-events:none; display:none; }
+    .rect { position: fixed; border: 2px solid ${rgba('light', 'accent', 0.85)}; background: ${rgba('light', 'accent', 0.12)}; border-radius: 6px; pointer-events:none; display:none; }
   </style>
 </head>
 <body>
@@ -1404,7 +1406,7 @@ ipcMain.handle('checkba:fs-read-file', async (_evt, payload) => {
   const fs = require('fs')
   try {
     // 该接口只服务"用户复制的文件"这一条流程，路径由主进程在剪贴板事件里登记
-    // （grantReadPath）。此前是敏感路径黑名单，但黑名单挡不住 ~/.aiworkdeck、
+    // （grantReadPath）。此前是敏感路径黑名单，但黑名单挡不住 <数据目录>、
     // ~/Library、~/Documents，被注入的渲染脚本可据此读走本机任意文件，故改为白名单。
     // 大小上限继续保留，避免被诱导读超大文件撑爆内存。
     let real
@@ -1582,6 +1584,7 @@ ipcMain.handle('checkba:ui-confirm', async (_evt, payload) => {
 
   const reqId = `confirm_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
   const resultChannel = `checkba:ui-confirm-result:${reqId}`
+  const { brand: { palette: { light } }, rgba } = require('./brand')
 
   const html = `<!doctype html>
 <html>
@@ -1592,12 +1595,12 @@ ipcMain.handle('checkba:ui-confirm', async (_evt, payload) => {
     html, body { margin:0; padding:0; width:100%; height:100%; background: transparent; font-family: -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif; }
     /* 只保留小卡片本身：不要“黑色大框/遮罩” */
     body { display:flex; align-items:center; justify-content:center; }
-    .card { width: 420px; max-width: calc(100vw - 24px); background: rgba(249,251,250,0.98); border: 1px solid rgba(210,221,215,0.95); border-radius: 14px; box-shadow: none; overflow: hidden; }
-    .head { padding: 14px 16px 10px; font-weight: 800; font-size: 14px; color: #0B1F1C; }
-    .body { padding: 0 16px 14px; font-size: 13px; color: #465250; line-height: 1.55; white-space: pre-wrap; }
-    .foot { display:flex; gap:10px; padding: 12px; justify-content:flex-end; background: rgba(232,239,234,0.92); border-top: 1px solid rgba(210,221,215,0.9); }
-    button { height: 30px; padding: 0 12px; border-radius: 10px; border: 1px solid rgba(179,195,187,0.55); background: #F9FBFA; font-size: 12px; color: #1E4D45; cursor: pointer; }
-    button.primary { background: #1E4D45; border-color: transparent; color: #fff; }
+    .card { width: 420px; max-width: calc(100vw - 24px); background: ${rgba('light', 'surface', 0.98)}; border: 1px solid ${rgba('light', 'border', 0.95)}; border-radius: 14px; box-shadow: none; overflow: hidden; }
+    .head { padding: 14px 16px 10px; font-weight: 800; font-size: 14px; color: ${light.text}; }
+    .body { padding: 0 16px 14px; font-size: 13px; color: ${light['text-2']}; line-height: 1.55; white-space: pre-wrap; }
+    .foot { display:flex; gap:10px; padding: 12px; justify-content:flex-end; background: ${rgba('light', 'surface-2', 0.92)}; border-top: 1px solid ${rgba('light', 'border', 0.9)}; }
+    button { height: 30px; padding: 0 12px; border-radius: 10px; border: 1px solid ${rgba('light', 'border-strong', 0.55)}; background: ${light.surface}; font-size: 12px; color: ${light['accent-text']}; cursor: pointer; }
+    button.primary { background: ${light.accent}; border-color: transparent; color: ${light['text-on-accent']}; }
   </style>
 </head>
 <body>
@@ -1710,8 +1713,8 @@ function retireFirstLaunchSplash() {
 }
 
 function createServices() {
-  // 打包模式下 jar/JRE/python 从 resourcesPath 解析（Epic #18 T2），数据落 ~/.aiworkdeck；
-  // 四个 Python 服务的 lib/app 落 ~/.aiworkdeck/packs/<service>-runtime/<version>/（设计 §3.2）
+  // 打包模式下 jar/JRE/python 从 resourcesPath 解析（Epic #18 T2），数据落 <数据目录>；
+  // 四个 Python 服务的 lib/app 落 <数据目录>/packs/<service>-runtime/<version>/（设计 §3.2）
   const dataDir = require('./awd-home').dataDir()
   const projectRoot = path.join(__dirname, '..', '..')
   if (!modelManager) {
@@ -1813,7 +1816,7 @@ ipcMain.handle('checkba:service-ensure', async (_evt, payload) => {
   }
 })
 
-// 本机偏好（~/.aiworkdeck/prefs.json）。目前只有「可选组件面板提示过没有」一个键，
+// 本机偏好（<数据目录>/prefs.json）。目前只有「可选组件面板提示过没有」一个键，
 // 键名与取值由渲染层决定，主进程只负责落盘。
 let prefs = null
 function getPrefs() {
@@ -1851,7 +1854,7 @@ ipcMain.handle('checkba:clipboard-set-paused', (_evt, payload) => {
 // 应用内更新 IPC 面（增量更新 P1）：状态查询 / 手动检查 / 重启生效。
 // 版本口径：appVersion = 壳（安装包）版本，effectiveVersion = 补丁生效版本。
 // 帮助菜单「查看日志」：在访达/资源管理器里高亮日志目录。
-// 路径固定为 ~/.aiworkdeck/logs（与 service-manager / update-service 同源），
+// 路径固定为 <数据目录>/logs（与 service-manager / update-service 同源），
 // 不接受渲染层传路径——那等于把任意目录揭示给渲染层。
 ipcMain.handle('checkba:reveal-logs', async () => {
   try {
@@ -1896,7 +1899,7 @@ ipcMain.handle('checkba:zetaoffice-editor', async (event, options) => {
       && typeof options?.readOnly === 'boolean' && /\.docx$/i.test(options.name || '')
       && Number.isSafeInteger(options.size) && options.size >= 0 && options.size <= 64 * 1024 * 1024) {
     nativeEditorManager ||= require('./native/editor-ipc').createNativeEditorManager({
-      root: path.join(app.getPath('temp'), 'aiworkdeck-native-editors'),
+      root: path.join(app.getPath('temp'), `${require('./brand').brand.id}-native-editors`),
       configFile: process.env.AWD_NATIVE_EDITOR_CONFIG,
     })
     return nativeEditorManager.open(event.sender, options)
@@ -2113,7 +2116,7 @@ app.whenReady().then(() => {
               const { t: tL } = require('./app-language')
               if (evt.type === 'ready' && Notification.isSupported()) {
                 new Notification({
-                  title: tL({ zh: 'AI WorkDeck 更新已就绪', en: 'AI WorkDeck Update Ready' }),
+                  title: tL({ zh: '[[brand]] 更新已就绪', en: '[[brand]] Update Ready' }),
                   body: tL({
                     zh: `新版本 ${evt.version} 已下载完成，重启应用后生效。`,
                     en: `Version ${evt.version} has been downloaded. Restart the app to apply it.`,
@@ -2121,7 +2124,7 @@ app.whenReady().then(() => {
                 }).show()
               } else if (evt.type === 'major-available' && Notification.isSupported()) {
                 new Notification({
-                  title: tL({ zh: 'AI WorkDeck 新版本发布', en: 'New AI WorkDeck Release' }),
+                  title: tL({ zh: '[[brand]] 新版本发布', en: 'New [[brand]] Release' }),
                   body: tL({
                     zh: `大版本 ${evt.major} 已发布，请前往官网下载完整安装包。`,
                     en: `Major version ${evt.major} is available. Download the full installer from the website.`,

@@ -7,7 +7,7 @@ const fs = require('node:fs')
 const Module = require('node:module')
 const path = require('node:path')
 
-const [root, home] = process.argv.slice(2)
+const [root, home] = process.argv.slice(2).map((dir) => fs.realpathSync(dir))
 const main = path.join(root, 'desktop/main')
 const windows = []
 let menu = null
@@ -62,15 +62,23 @@ for (const { code } of language.LOCALE_REGISTRY) {
 }
 
 const pkg = require(path.join(root, 'desktop/package.json'))
-const configFile = path.join(root, 'desktop/electron-builder.config.cjs')
-let builder = pkg.build
-if (fs.existsSync(configFile)) builder = require(configFile)
-if (typeof builder === 'function') builder = builder()
+// package.json "build" extends electron-builder.config.cjs: objects merge, package.json wins, like electron-builder does it.
+const merge = (base, over) => (base && over && typeof base === 'object' && typeof over === 'object' && !Array.isArray(over)
+  ? Object.fromEntries([...new Set([...Object.keys(base), ...Object.keys(over)])].map((k) => [k, k in over ? merge(base[k], over[k]) : base[k]]))
+  : over)
+const { extends: base, ...own } = pkg.build
+const builder = base
+  ? JSON.parse(JSON.stringify(merge(require(path.join(root, 'desktop', base))(), own)).replaceAll(JSON.stringify(root + path.sep).slice(1, -1), ''))
+  : own
 const now = Date.parse('2026-12-23T00:00:00Z')
+// Loading the configuration wrote the brand.json that is packaged; an installed app reads that file, not the folder.
+const packagedFile = path.join(root, 'desktop/bundled/brand/brand.json')
+const packaged = base ? (({ ids, update, keys, features }) => ({ dataDir: ids.dataDirName, ports: ids.ports, manifestUrls: update.manifestUrls, publicKey: keys.update, buildProfile: features.buildProfile }))(JSON.parse(fs.readFileSync(packagedFile, 'utf8'))) : undefined
 process.stdout.write(JSON.stringify({
   strings,
   package: { name: pkg.name, productName: pkg.productName || null, description: pkg.description, author: pkg.author },
   builder,
+  packaged,
   dataDir: path.relative(home, dataDir({})),
   ports: DESKTOP_PORT_CHAIN,
   update: { cn: update.manifestUrls('cn', now), intl: update.manifestUrls('intl', now), none: update.manifestUrls(null, now), publicKey: update.UPDATE_PUBKEY_PEM },

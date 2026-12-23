@@ -1,0 +1,138 @@
+name: Desktop app for a brand
+
+# For a team that ships this app under its own brand (brand/README.md): builds the macOS and Windows installers from
+# a fork and keeps them as artefacts of the run. It publishes nothing. The fork needs one small workflow file:
+#
+#   name: My desktop app
+#   on:
+#     workflow_dispatch:
+#       inputs:
+#         version: { description: '0.98.0-mybrand.1', required: true }
+#   jobs:
+#     desktop:
+#       uses: ./.github/workflows/brand-desktop.yml
+#       with:
+#         brand_repo: my-org/my-brand
+#         version: ${{ inputs.version }}
+#       secrets: inherit
+#
+# Every secret is optional; what is missing is said in the summary of the run.
+on:
+  workflow_call:
+    inputs:
+      brand_repo: { type: string, required: true, description: 'Repository that holds the brand folder' }
+      brand_ref: { type: string, default: '', description: 'Its branch, tag or commit; the default branch when empty' }
+      brand_path: { type: string, default: '.', description: 'Folder in it that holds brand.json' }
+      version: { type: string, required: true, description: 'X.Y.Z-<brand id>.<n>, for example 0.98.0-mybrand.1' }
+    secrets:
+      BRAND_REPO_TOKEN: { required: false, description: 'Token that can read brand_repo, when that is private' }
+      CSC_LINK: { required: false, description: 'macOS: Developer ID Application certificate (.p12) as base64' }
+      CSC_KEY_PASSWORD: { required: false, description: 'macOS: password of that file' }
+      APPLE_API_KEY_B64: { required: false, description: 'macOS notarization: App Store Connect API key (.p8) as base64' }
+      APPLE_API_KEY_ID: { required: false, description: 'macOS notarization: key id' }
+      APPLE_API_ISSUER: { required: false, description: 'macOS notarization: issuer id' }
+      WIN_CSC_LINK: { required: false, description: 'Windows: code signing certificate (.pfx) as base64' }
+      WIN_CSC_KEY_PASSWORD: { required: false, description: 'Windows: password of that file' }
+      AZURE_SIGNING_TENANT_ID: { required: false, description: 'Windows with Azure Artifact Signing, instead of a .pfx' }
+      AZURE_SIGNING_CLIENT_ID: { required: false }
+      AZURE_SIGNING_CLIENT_SECRET: { required: false }
+      AZURE_SIGNING_ENDPOINT: { required: false }
+      AZURE_SIGNING_ACCOUNT: { required: false }
+      AZURE_SIGNING_PROFILE: { required: false }
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: Desktop app (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+    env:
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the brand folder
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.brand_repo }}
+          ref: ${{ inputs.brand_ref }}
+          token: ${{ secrets.BRAND_REPO_TOKEN || github.token }}
+          path: desktop/bundled/brand-repo
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: ./.github/actions/maven-setup
+      - name: macOS signing certificate
+        if: runner.os == 'macOS'
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY_B64: ${{ secrets.APPLE_API_KEY_B64 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          [ -n "$CSC_LINK" ] || exit 0
+          keychain="$RUNNER_TEMP/sign.keychain-db"
+          password=$(uuidgen)
+          printf '%s' "$CSC_LINK" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$CSC_KEY_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          name=$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"Developer ID Application: \(.*\)"/\1/p' | head -1)
+          [ -n "$name" ] || { echo "::error::CSC_LINK holds no valid Developer ID Application certificate"; exit 1; }
+          { echo "CSC_NAME=$name"; echo "CSC_KEYCHAIN=$keychain"; } >> "$GITHUB_ENV"
+          if [ -n "$APPLE_API_KEY_B64" ]; then
+            printf '%s' "$APPLE_API_KEY_B64" | base64 --decode > "$RUNNER_TEMP/AuthKey.p8"
+            { echo "APPLE_API_KEY=$RUNNER_TEMP/AuthKey.p8"; echo "APPLE_API_KEY_ID=$APPLE_API_KEY_ID"; echo "APPLE_API_ISSUER=$APPLE_API_ISSUER"; } >> "$GITHUB_ENV"
+          fi
+      - name: Windows signing with Azure
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          TENANT: ${{ secrets.AZURE_SIGNING_TENANT_ID }}
+          CLIENT: ${{ secrets.AZURE_SIGNING_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.AZURE_SIGNING_CLIENT_SECRET }}
+          ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          PROFILE_NAME: ${{ secrets.AZURE_SIGNING_PROFILE }}
+        run: |
+          if (-not $env:CLIENT_SECRET) { exit 0 }
+          az login --service-principal --tenant $env:TENANT --username $env:CLIENT --password $env:CLIENT_SECRET --allow-no-subscriptions --output none
+          if ($LASTEXITCODE -ne 0) { throw 'Azure sign-in failed: check the AZURE_SIGNING_* secrets' }
+          Install-Module -Name ArtifactSigning -RequiredVersion 0.1.20 -Repository PSGallery -Scope CurrentUser -Force
+          "AZURE_SIGNING_ENDPOINT=$env:ENDPOINT", "AZURE_SIGNING_ACCOUNT=$env:ACCOUNT", "AZURE_SIGNING_PROFILE=$env:PROFILE_NAME" | Add-Content $env:GITHUB_ENV
+      - name: Build, check and package
+        env:
+          BRAND_PATH: ${{ inputs.brand_path }}
+          BUILD_VERSION: ${{ inputs.version }}
+          WIN_CSC_LINK: ${{ runner.os == 'Windows' && secrets.WIN_CSC_LINK || '' }}
+          WIN_CSC_KEY_PASSWORD: ${{ runner.os == 'Windows' && secrets.WIN_CSC_KEY_PASSWORD || '' }}
+        run: |
+          export AWD_BRAND_DIR="$(node -p "require('path').resolve('desktop/bundled/brand-repo', process.env.BRAND_PATH)")"
+          desktop/scripts/build-app.sh "$BUILD_VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ runner.os }}
+          path: |
+            desktop/release/*/*.dmg
+            desktop/release/*/*.exe
+            desktop/release/*/update-parts.tar.gz
+            desktop/release/*/build-*.json
+          if-no-files-found: error

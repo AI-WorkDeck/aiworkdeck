@@ -56,6 +56,15 @@ test('values of the default brand are refused', () => {
   assert.match(broken(({ dir }) => fs.copyFileSync(path.join(DEFAULT_BRAND_DIR, 'keys/update.pub.pem'), path.join(dir, 'keys/update.pub.pem'))), /is the default brand's key update\.pub\.pem/)
 })
 
+test('an id that is a word for test versions is refused: 0.98.0-rc.1 must stay older than 0.98.0', () => {
+  for (const id of ['rc', 'beta', 'alpha2', 'preview']) assert.match(broken(({ edit }) => edit('brand.json', (b) => { b.id = id })), /is a word for test versions/, id)
+  for (const id of ['rcdesk', 'my-beta-firm']) assert.doesNotMatch(broken(({ edit }) => edit('brand.json', (b) => { b.id = id })), /test versions/, id)
+})
+
+test('a URL scheme is reserved: no app registers one yet', () => {
+  assert.match(broken(({ edit }) => edit('brand.json', (b) => { b.ids.urlScheme = 'acmedesk' })), /ids\.urlScheme: reserved/)
+})
+
 test('firm portals are host plus path, and never ours in another brand', () => {
   const portal = (v) => broken(({ edit }) => edit('brand.json', (b) => { b.sites.cn.hosts.firmPortals = [v] }))
   assert.equal(portal('portal.acmedesk.example/all'), '')

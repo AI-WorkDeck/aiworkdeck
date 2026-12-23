@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 const path = require('path')
 const fs = require('fs')
+const { brand } = require('../brand')
 
 /**
  * overlay.js — 增量更新覆盖层（设计文档 docs/INCREMENTAL_UPDATE_DESIGN.md §3）。
@@ -33,17 +34,22 @@ const fs = require('fs')
 
 const CURRENT_FILE = 'current.json'
 
+// X.Y.Z, or a licensee's X.Y.Z-<brand id>.<n>: its n-th build of our X.Y.Z, newer than plain X.Y.Z (n = 0).
+// Any other suffix (-rc.1, another brand) stays invalid; the default brand has no suffix, as in every release so far.
+// validate.mjs refuses a brand id that is a word for test versions; here such an id gets no suffix either.
+const SUFFIX = brand.isDefault || /^(alpha|beta|rc|pre|preview|dev|nightly|canary)\d*$/.test(brand.id) ? '' : `(?:-${brand.id}\\.(\\d+))?`
+const VERSION = new RegExp(`^(\\d+)\\.(\\d+)\\.(\\d+)${SUFFIX}$`)
+
 function parseVersion(v) {
-  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(String(v || '').trim())
-  if (!m) return null
-  return [Number(m[1]), Number(m[2]), Number(m[3])]
+  const m = VERSION.exec(String(v || '').trim())
+  return m ? m.slice(1).map((n) => Number(n || 0)) : null
 }
 
 // a > b => 1, a == b => 0, a < b => -1；非法版本视为最小
 function compareVersions(a, b) {
   const pa = parseVersion(a) || [-1, -1, -1]
   const pb = parseVersion(b) || [-1, -1, -1]
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 4; i++) {
     if (pa[i] !== pb[i]) return pa[i] > pb[i] ? 1 : -1
   }
   return 0

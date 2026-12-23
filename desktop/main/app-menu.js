@@ -23,14 +23,14 @@ const { isReloadLocked } = require('./reload-guard')
 const { showAboutWindow } = require('./about-window')
 
 // 菜单里的应用名写死，**不要用 app.name**：desktop/package.json 没有顶层 productName，
-// Electron 于是拿 name 字段当 app.name，菜单会显示「关于 aiworkdeck-desktop」。
+// Electron 于是拿 name 字段当 app.name，菜单会显示「关于 <package name>」。
 // 而补一个顶层 productName 会连带把 app.getPath('userData') 从
-// ~/Library/Application Support/aiworkdeck-desktop 改名到「AI WorkDeck」，
+// ~/Library/Application Support/<package name> 改名到「<应用名>」，
 // 存量用户的 Local Storage（登录态、uni 存储）当场全丢——不值得为一个显示名冒这个险。
 // 注：macOS 菜单栏最左边那个粗体应用名不由这里决定，它取自运行中 .app 包的
-// CFBundleName（打包版=AI WorkDeck；dev 跑 node_modules 里的 Electron.app，
+// CFBundleName（打包版=<应用名>；dev 跑 node_modules 里的 Electron.app，
 // 见 scripts/brand-dev-electron.js）。
-const APP_DISPLAY_NAME = 'AI WorkDeck'
+const appName = () => t({ zh: '[[brand]]', en: '[[brand]]' })
 
 let getWindow = () => null
 // 渲染层最近一次下发的业务菜单。null = 渲染层还没就绪，先只挂骨架。
@@ -191,18 +191,18 @@ function buildTemplate() {
 
   // ── 应用菜单：roles 恒定，中间夹渲染层下发的「检查更新/设置/账户/语言」
   template.push({
-    label: APP_DISPLAY_NAME,
+    label: appName(),
     submenu: [
-      { label: t({ zh: '关于 ', en: 'About ' }) + APP_DISPLAY_NAME, click: () => showAboutWindow(getWindow()) },
+      { label: t({ zh: '关于 [[brand]]', en: 'About [[brand]]' }), click: () => showAboutWindow(getWindow()) },
       ...(pushedItems('app').length ? [{ type: 'separator' }, ...pushedItems('app')] : []),
       { type: 'separator' },
       { role: 'services', label: t({ zh: '服务', en: 'Services' }) },
       { type: 'separator' },
-      { role: 'hide', label: t({ zh: '隐藏 ', en: 'Hide ' }) + APP_DISPLAY_NAME },
+      { role: 'hide', label: t({ zh: '隐藏 [[brand]]', en: 'Hide [[brand]]' }) },
       { role: 'hideOthers', label: t({ zh: '隐藏其他', en: 'Hide Others' }) },
       { role: 'unhide', label: t({ zh: '全部显示', en: 'Show All' }) },
       { type: 'separator' },
-      { role: 'quit', label: t({ zh: '退出 ', en: 'Quit ' }) + APP_DISPLAY_NAME },
+      { role: 'quit', label: t({ zh: '退出 [[brand]]', en: 'Quit [[brand]]' }) },
     ],
   })
 

@@ -115,10 +115,13 @@ for (const [jobId, dependency] of [['release', 'build'], ['sync-mirror', 'releas
     for (const result of ['success', 'failure', 'cancelled', 'skipped']) {
       for (const isCancelled of [false, true]) {
         for (const ref of ['refs/tags/v0.68.0', 'refs/heads/master', 'refs/pull/1176/merge']) {
-          const actual = evaluate(() => true, () => isCancelled,
-            { [dependency]: { result } }, { ref }, (value, prefix) => value.startsWith(prefix))
-          assert.equal(actual, result === 'success' && !isCancelled && ref.startsWith('refs/tags/v'),
-            `${jobId}: ${dependency}=${result}, cancelled=${isCancelled}, ref=${ref}`)
+          // A fork never publishes to our release page or servers
+          for (const owner of ['AI-WorkDeck', 'some-licensee']) {
+            const actual = evaluate(() => true, () => isCancelled,
+              { [dependency]: { result } }, { ref, repository_owner: owner }, (value, prefix) => value.startsWith(prefix))
+            assert.equal(actual, result === 'success' && !isCancelled && ref.startsWith('refs/tags/v') && owner === 'AI-WorkDeck',
+              `${jobId}: ${dependency}=${result}, cancelled=${isCancelled}, ref=${ref}, owner=${owner}`)
+          }
         }
       }
     }

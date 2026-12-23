@@ -210,6 +210,11 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
   }
   errors.push(...textErrors())
 
+  // Versions of a brand are X.Y.Z-<id>.<n> and newer than X.Y.Z; X.Y.Z-rc.1 is older (desktop/main/services/overlay.js).
+  if (/^(alpha|beta|rc|pre|preview|dev|nightly|canary)\d*$/.test(brand.id)) errors.push(`brand.json id: "${brand.id}" is a word for test versions, and version numbers contain the id; choose another id`)
+
+  if (brand.ids.urlScheme) errors.push('brand.json ids.urlScheme: reserved; the app does not register a scheme yet, write null')
+
   // Two brands on one computer: nothing of the default brand may come back.
   if (brand.id === DEFAULT_BRAND_ID) {
     if (fs.realpathSync(dir) !== fs.realpathSync(defaultDir)) errors.push(`brand.json id: "${DEFAULT_BRAND_ID}" is the default brand; choose another id`)

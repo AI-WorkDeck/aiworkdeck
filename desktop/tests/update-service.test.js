@@ -849,98 +849,135 @@ test('db#2160: three background manifest rejections in a row set verifyBlocked (
   assert.strictEqual(state.error, null)
 })
 
-// A3 (d), dev-board#1941: a clean installer updates only from the feed stamped into its package.json, never from the
-// commercial feed, and accepts only a signed manifest that says profile "clean".
-function withStamp(t, stamp) {
-  const pkg = require('../package.json')
-  const keys = ['awdBuildProfile', 'awdUpdateManifestUrl', 'awdUpdatePubkey']
-  const saved = Object.fromEntries(keys.map((k) => [k, pkg[k]]))
+// The update channel belongs to the brand (brand/README.md): its own addresses, key and manifests.
+const { brand } = require('../main/brand')
+const { loadBrand, resolveBrand } = require('../../brand/tools/lib/brand.cjs')
+const acme = () => resolveBrand(loadBrand({ dir: path.join(__dirname, '../../brand/fixtures/acme') }))
+
+/** Runs the rest of the test as another brand, or with some of the brand's values changed. */
+function asBrand(t, values) {
+  const saved = { ...brand }
   const savedEnv = process.env.AWD_BUILD_PROFILE
   delete process.env.AWD_BUILD_PROFILE
-  for (const k of keys) { if (stamp[k] === undefined) delete pkg[k]; else pkg[k] = stamp[k] }
+  Object.assign(brand, values)
   t.after(() => {
-    for (const k of keys) { if (saved[k] === undefined) delete pkg[k]; else pkg[k] = saved[k] }
+    for (const k of Object.keys(brand)) if (!(k in saved)) delete brand[k]
+    Object.assign(brand, saved)
     if (savedEnv !== undefined) process.env.AWD_BUILD_PROFILE = savedEnv
   })
 }
 
-test('clean build: only the stamped feed, never the commercial one; no stamp = updates off', (t) => {
-  const { manifestUrls, updatesDisabledReason } = require('../main/services/update-service')
+function withoutUrlOverride(t) {
   const saved = process.env.CHECKBA_UPDATE_MANIFEST_URL
   delete process.env.CHECKBA_UPDATE_MANIFEST_URL
   t.after(() => { if (saved !== undefined) process.env.CHECKBA_UPDATE_MANIFEST_URL = saved })
+}
 
-  withStamp(t, { awdBuildProfile: 'clean' })
-  for (const site of ['cn', 'intl', null]) assert.deepStrictEqual(manifestUrls(site), [], `no stamp, site ${site}`)
-  assert.equal(updatesDisabledReason({}, ['app']), 'clean-build-no-public-feed')
-
-  withStamp(t, { awdBuildProfile: 'clean', awdUpdateManifestUrl: 'http://insecure.example/manifest.json' })
-  assert.deepStrictEqual(manifestUrls('cn'), [], 'a non-https stamp is ignored')
-  assert.equal(updatesDisabledReason({}, ['app']), 'clean-build-no-public-feed')
-
-  const url = 'https://www.aiworkdeck.com/update/desktop-clean/manifest.json'
-  withStamp(t, { awdBuildProfile: 'clean', awdUpdateManifestUrl: url })
-  for (const site of ['cn', 'intl', null]) assert.deepStrictEqual(manifestUrls(site), [url], `site ${site}`)
-  assert.equal(updatesDisabledReason({}, ['app']), null)
-
-  // the stamp means nothing to a standard build
-  withStamp(t, { awdUpdateManifestUrl: url })
-  assert.ok(manifestUrls('cn').includes('https://www.aiworkdeck.com/update/desktop/manifest.json'))
-  assert.ok(!manifestUrls('cn').includes(url))
+test('the default brand checks the same two addresses with the same key as before', (t) => {
+  withoutUrlOverride(t)
+  const { manifestUrls, UPDATE_PUBKEY_PEM } = require('../main/services/update-service')
+  const mirror = 'https://www.aiworkdeck.com/update/desktop/manifest.json'
+  const github = 'https://github.com/AI-WorkDeck/aiworkdeck/releases/latest/download/manifest.json'
+  for (const site of ['cn', null]) assert.deepStrictEqual(manifestUrls(site), [mirror, github])
+  assert.deepStrictEqual(manifestUrls('intl', Date.parse('2026-12-23T00:00:00Z')), [github, mirror])
+  assert.equal(UPDATE_PUBKEY_PEM.replace(/\r\n/g, '\n'), '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEARzNmFaY6rOsiGPnduwi+O09OROxpYidwiQNLUXksFMs=\n-----END PUBLIC KEY-----')
 })
 
-async function profileCheck(t, { stamp, manifestProfile, signWith = privateKey, keyFile = true }) {
+test('another brand checks only its own feed; one without a feed makes no request at all', async (t) => {
+  withoutUrlOverride(t)
+  const { manifestUrls, updatesDisabledReason } = require('../main/services/update-service')
+  asBrand(t, acme())
+  for (const site of ['cn', 'intl', null]) assert.deepStrictEqual(manifestUrls(site), ['https://www.acmedesk.example/update/desktop/manifest.json'])
+  assert.equal(updatesDisabledReason({}, ['app']), null)
+
+  brand.update = { enabled: false }
+  for (const site of ['cn', 'intl', null]) assert.deepStrictEqual(manifestUrls(site), [])
+  assert.equal(updatesDisabledReason({}, ['app']), 'no-update-feed')
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'upd-'))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
-  const manifest = { schema: 1, latestMajor: '0.11', channels: { '0.11': { latest: '0.11.0', components: [] } } }
-  if (manifestProfile) manifest.profile = manifestProfile
+  fs.writeFileSync(path.join(root, 'site.json'), '{"site":"cn"}')
+  const requests = []
+  for (const mod of [require('http'), require('https')]) {
+    for (const fn of ['get', 'request']) t.mock.method(mod, fn, (...args) => { requests.push(args[0]); throw new Error('no network in this test') })
+  }
+  const svc = createUpdateService({ packaged: true, dataDir: root, appVersion: '0.98.0', env: {}, argv: ['app'] }, { extractTar })
+  svc.start()
+  const state = await svc.check({ interactive: true })
+  svc.stop()
+  assert.equal(state.disabled, true)
+  assert.deepStrictEqual(requests, [])
+})
+
+/** One check of a signed manifest, by the running brand. */
+async function manifestCheck(t, { fields = {}, signWith = privateKey, keyFile = true, appVersion = '0.11.0' }) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'upd-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const manifest = { schema: 1, latestMajor: '0.11', channels: { '0.11': { latest: '0.11.0', components: [] } }, ...fields }
   const { server, origin } = await serve(signedManifestRoutes(manifest, {}, signWith))
   t.after(() => server.close())
   testEnv(t, origin, pubPem)
   if (!keyFile) delete process.env.CHECKBA_UPDATE_PUBKEY_FILE
-  withStamp(t, stamp)
-  const svc = createUpdateService({ packaged: true, dataDir: root, appVersion: '0.11.0' }, { extractTar })
+  const svc = createUpdateService({ packaged: true, dataDir: root, appVersion }, { extractTar })
   return svc.check({ interactive: true })
 }
 
-test('clean build rejects a signed standard manifest; standard rejects a clean one', async (t) => {
-  let s = await profileCheck(t, { stamp: { awdBuildProfile: 'clean' } })
-  assert.equal(s.phase, 'error')
-  assert.match(String(s.error), /profile standard != clean/)
-
-  s = await profileCheck(t, { stamp: { awdBuildProfile: 'clean' }, manifestProfile: 'clean' })
+test('a manifest of another brand is refused, whoever signed it', async (t) => {
+  let s = await manifestCheck(t, {})
   assert.notEqual(s.phase, 'error', String(s.error))
+  s = await manifestCheck(t, { fields: { brand: 'aiworkdeck' } })
+  assert.notEqual(s.phase, 'error', String(s.error))
+  s = await manifestCheck(t, { fields: { brand: 'acme' } })
+  assert.match(String(s.error), /manifest brand acme != aiworkdeck/)
 
-  s = await profileCheck(t, { stamp: {}, manifestProfile: 'clean' })
-  assert.equal(s.phase, 'error')
+  asBrand(t, acme())
+  s = await manifestCheck(t, {})
+  assert.match(String(s.error), /manifest brand \(none\) != acme/, 'a default manifest carries no brand')
+  s = await manifestCheck(t, { fields: { brand: 'acme' } })
+  assert.notEqual(s.phase, 'error', String(s.error))
+  s = await manifestCheck(t, { fields: { brand: 'acme' }, keyFile: false })
+  assert.match(String(s.error), /验签失败/, 'signed with a key that is not this brand\'s')
+})
+
+test('a clean build rejects a signed standard manifest; standard rejects a clean one', async (t) => {
+  let s = await manifestCheck(t, { fields: { profile: 'clean' } })
   assert.match(String(s.error), /profile clean != standard/)
-
-  s = await profileCheck(t, { stamp: {} })
+  asBrand(t, { features: { ...brand.features, buildProfile: 'clean' } })
+  s = await manifestCheck(t, {})
+  assert.match(String(s.error), /profile standard != clean/)
+  s = await manifestCheck(t, { fields: { profile: 'clean' } })
   assert.notEqual(s.phase, 'error', String(s.error))
 })
 
-test('clean build verifies with the stamped key, not the built-in one', async (t) => {
+test('the manifest is verified with the key of the packaged brand', async (t) => {
   const own = crypto.generateKeyPairSync('ed25519')
-  const b64 = own.publicKey.export({ type: 'spki', format: 'der' }).toString('base64')
-  const url = 'https://feed.example/manifest.json'
-  let s = await profileCheck(t, { stamp: { awdBuildProfile: 'clean', awdUpdateManifestUrl: url, awdUpdatePubkey: b64 }, manifestProfile: 'clean', signWith: own.privateKey, keyFile: false })
+  asBrand(t, { keys: { ...brand.keys, update: own.publicKey.export({ type: 'spki', format: 'pem' }) } })
+  let s = await manifestCheck(t, { signWith: own.privateKey, keyFile: false })
   assert.notEqual(s.phase, 'error', String(s.error))
-  s = await profileCheck(t, { stamp: { awdBuildProfile: 'clean', awdUpdateManifestUrl: url, awdUpdatePubkey: b64 }, manifestProfile: 'clean', keyFile: false })
-  assert.equal(s.phase, 'error', 'signed with another key')
+  s = await manifestCheck(t, { keyFile: false })
   assert.match(String(s.error), /验签失败/)
 })
 
-test('every installer build stamps the clean feed next to the build profile', () => {
-  const wf = fs.readFileSync(path.join(__dirname, '../../.github/workflows/desktop-build.yml'), 'utf8')
-  const builds = wf.split('\n').filter((l) => /npx electron-builder/.test(l))
-  assert.ok(builds.length >= 3)
-  for (const l of builds) {
-    assert.match(l, /extraMetadata\.awdBuildProfile=/, l)
-    assert.match(l, /extraMetadata\.awdUpdateManifestUrl=\$(env:)?CLEAN_UPDATE_MANIFEST_URL/, l)
-    assert.match(l, /extraMetadata\.awdUpdatePubkey=\$(env:)?CLEAN_UPDATE_PUBKEY/, l)
-  }
-  assert.match(wf, /CLEAN_UPDATE_MANIFEST_URL: \$\{\{ inputs\.build_profile == 'clean' && /)
-  assert.ok(!/desktop\/manifest\.json/.test(wf.match(/CLEAN_UPDATE_MANIFEST_URL:.*/)[0]), 'clean feed is not the commercial path')
+// A licensee numbers its builds of our X.Y.Z as X.Y.Z-<brand id>.<n>, passed at build time.
+test('licensee versions order by build number; every other suffix stays invalid', (t) => {
+  const script = `const o = require('./main/services/overlay')
+    const c = (a, b) => o.compareVersions(a, b)
+    console.log(JSON.stringify([
+      c('0.98.0-acme.2', '0.98.0-acme.1'), c('0.98.0-acme.10', '0.98.0-acme.9'), c('0.98.1-acme.1', '0.98.0-acme.2'),
+      c('0.98.0-acme.1', '0.98.0'), c('0.98.1', '0.98.0-acme.7'),
+      c('0.98.0-rc.1', '0.98.0'), c('0.98.0-other.9', '0.98.0-acme.1'), c('0.98.0-acme', '0.98.0'),
+      o.majorOf('0.98.0-acme.2'), o.majorOf('0.98.0-rc.1'),
+    ]))`
+  const run = (dir) => JSON.parse(require('child_process').execFileSync(process.execPath, ['-e', script], {
+    cwd: path.join(__dirname, '..'), env: { ...process.env, AWD_BRAND_DIR: dir }, encoding: 'utf8' }))
+  assert.deepStrictEqual(run(path.join(__dirname, '../../brand/fixtures/acme')), [1, 1, 1, 1, 1, -1, -1, -1, '0.98', null])
+  assert.deepStrictEqual(run(''), [0, 0, 0, -1, 1, -1, 0, -1, null, null], 'the default brand knows no suffix of another brand')
+  // validate refuses such an id; if it gets this far, a release candidate still stays older
+  const rcBrand = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-rc-brand-'))
+  t.after(() => fs.rmSync(rcBrand, { recursive: true, force: true }))
+  fs.cpSync(path.join(__dirname, '../../brand/fixtures/acme'), rcBrand, { recursive: true })
+  fs.writeFileSync(path.join(rcBrand, 'brand.json'), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(rcBrand, 'brand.json'), 'utf8')), id: 'rc' }))
+  assert.equal(run(rcBrand)[5], -1)
+  for (const [a, b, want] of [['0.98.0', '0.97.9', 1], ['0.98.0', '0.98.0', 0], ['0.9.10', '0.9.9', 1], ['1.0.0', '0.99.99', 1]]) assert.equal(overlay.compareVersions(a, b), want)
 })
 
 // dev-board#2389: from Beijing the GitHub manifest resets the first connection or two. One check tries again after
@@ -966,7 +1003,7 @@ function flakyManifestServer(t, { resets, manifest, signWith = privateKey, statu
 }
 
 function quietService(t, hooks = {}) {
-  withStamp(t, {})   // a standard build, whatever stamp an earlier test left on the shared package.json object
+  asBrand(t, {})   // a standard build, whatever stamp an earlier test left on the shared package.json object
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'upd-'))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const svc = createUpdateService({ packaged: true, dataDir: root, appVersion: '0.94.1' }, { extractTar, retryDelaysMs: [], fetchRetryDelaysMs: [20, 40], ...hooks })
@@ -1011,7 +1048,7 @@ test('db#2389: a rejected signature or a 404 is not retried inside the check', a
 // through to the mainland copy of the same signed manifest (same built-in key) instead of never updating.
 test('db#2482: intl falls back to the mainland manifest when GitHub resets the connection', async (t) => {
   const https = require('https')
-  withStamp(t, {})   // standard build
+  asBrand(t, {})   // standard build
   const good = signedManifestRoutes({ schema: 1, latestMajor: '0.94', channels: { '0.94': { latest: '0.94.1', components: [] } } })
   const hits = []
   const s = http.createServer((req, res) => {

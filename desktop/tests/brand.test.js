@@ -1,0 +1,159 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The desktop shell takes its identity from the brand folder (brand/README.md).
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { execFileSync } = require('node:child_process')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+
+const { readBrand } = require('../main/brand')
+const { loadBrand } = require('../../brand/tools/lib/brand.cjs')
+const { builderConfig, nsisDefines } = require('../electron-builder.config.cjs')
+
+const DESKTOP = path.join(__dirname, '..')
+const ACME = path.join(DESKTOP, '../brand/fixtures/acme')
+
+test('the default brand gives the installer exactly the identity it always had', () => {
+  const dir = path.join(DESKTOP, '../brand/aiworkdeck')
+  const icon = path.join(dir, 'logo/app-icon-desktop.png')
+  assert.deepEqual(builderConfig(loadBrand({ dir })), {
+    appId: 'com.aiworkdeck.desktop',
+    productName: 'AI WorkDeck',
+    copyright: 'Copyright 2026 BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED and AI WorkDeck contributors. Licensed under the GNU AGPL v3.0 or later. Source: https://github.com/AI-WorkDeck/aiworkdeck',
+    extraMetadata: { name: 'aiworkdeck-desktop', description: 'AI WorkDeck', author: 'AI WorkDeck contributors' },
+    mac: { icon },
+    win: { icon, signtoolOptions: { sign: 'scripts/sign-win.js' } },
+    dmg: { title: 'AI WorkDeck ${version}', background: path.join(dir, 'art/dmg-background.png') },
+    nsis: {
+      installerSidebar: path.join(dir, 'art/installer-sidebar.bmp'),
+      uninstallerSidebar: path.join(dir, 'art/installer-sidebar.bmp'),
+      installerHeader: path.join(dir, 'art/installer-header.bmp'),
+      shortcutName: 'AI WorkDeck',
+    },
+  })
+  assert.equal(nsisDefines(loadBrand({ dir }).brand), [
+    '!define AWD_BRAND_NAME "AI WorkDeck"',
+    '!define AWD_FILE_PROGID "com.aiworkdeck.desktop.Document"',
+    '!define AWD_UPDATER_CACHE_DIR "aiworkdeck-desktop-updater"',
+    '!define AWD_UI_TERMS_URL "https://www.aiworkdeck.com/zh/legal/terms"',
+    '!define AWD_UI_PRIVACY_URL "https://www.aiworkdeck.com/zh/legal/privacy"',
+    '',
+  ].join('\n'))
+  // package.json keeps the npm name: Electron takes the userData folder of a source run from it
+  assert.equal(require('../package.json').name, 'aiworkdeck-desktop')
+})
+
+test('package.json "build" extends the brand part and holds no brand value itself', () => {
+  const { build } = require('../package.json')
+  assert.equal(build.extends, 'electron-builder.config.cjs')
+  assert.doesNotMatch(JSON.stringify(build), /ai\s?workdeck|gong fu/i)
+  assert.deepEqual(build.extraResources.at(-1), { from: 'bundled/brand/brand.json', to: 'brand.json' })
+})
+
+test('another brand: no default value is left in the installer configuration', () => {
+  const loaded = loadBrand({ dir: ACME })
+  const config = builderConfig(loaded)
+  assert.equal(config.appId, 'example.acmedesk.desktop')
+  assert.equal(config.extraMetadata.name, 'acmedesk-desktop')
+  assert.equal(config.extraMetadata.author, 'Acme Testing Ltd')
+  assert.equal(config.copyright, 'Copyright 2026 Acme Testing Ltd. Licensed under the GNU AGPL v3.0 or later.', 'no source link in this brand, so no sentence about it')
+  const text = JSON.stringify(config).replaceAll(JSON.stringify(ACME).slice(1, -1), '') + nsisDefines(loaded.brand)
+  assert.doesNotMatch(text, /ai\s?workdeck|gong fu/i)
+})
+
+test('a brand without installer pictures gets the drawn ones, never those of another brand', () => {
+  const config = builderConfig(loadBrand({ dir: path.join(DESKTOP, '../brand/fixtures/onesite') }))
+  const drawn = path.join(DESKTOP, 'bundled/brand/art')
+  assert.equal(config.dmg.background, path.join(drawn, 'dmg-background.png'))
+  assert.equal(config.nsis.installerSidebar, path.join(drawn, 'installer-sidebar.bmp'))
+  assert.equal(config.nsis.installerHeader, path.join(drawn, 'installer-header.bmp'))
+})
+
+// Colours are the brand's too: a default colour written into a page or window would show up in every brand.
+test('the shell and the installer pages write no palette colour of the default brand', () => {
+  const { light, dark } = require('../../brand/aiworkdeck/palette.json').roles
+  const roles = ['bg', 'surface', 'surface-2', 'text', 'text-2', 'border', 'accent', 'accent-hover', 'accent-text', 'mint']
+  const hex = new Set([light, dark].flatMap((mode) => roles.map((r) => mode[r])).filter((c) => /^#/.test(c) && !/^#(\w)\1{5}$/.test(c)))
+  const forms = [...hex].flatMap((c) => [c, [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)).join(',')])
+  const pages = ['build/dmg-background.html', ...fs.readdirSync(path.join(DESKTOP, 'build/win')).filter((f) => f.endsWith('.html')).map((f) => `build/win/${f}`)]
+  const files = [...pages, ...fs.readdirSync(path.join(DESKTOP, 'main')).filter((f) => f.endsWith('.js')).map((f) => `main/${f}`)]
+  assert.ok(pages.length >= 6)
+  for (const file of files) {
+    const code = fs.readFileSync(path.join(DESKTOP, file), 'utf8').replace(/(\d), (?=\d)/g, '$1,').toUpperCase()
+    for (const colour of forms) assert.ok(!code.includes(colour.toUpperCase()), `${file} writes ${colour}`)
+  }
+})
+
+test('installer file names: ours stay as released, another brand uses ids.desktop.artifactBaseName', () => {
+  const ours = builderConfig(loadBrand({ dir: path.join(DESKTOP, '../brand/aiworkdeck') }))
+  // electron-builder's own names give "AI WorkDeck-0.97.2-arm64.dmg" and "AI WorkDeck Setup 0.97.2.exe" (fixtures/released-0.97.2.json)
+  assert.equal(ours.dmg.artifactName, undefined)
+  assert.equal(ours.nsis.artifactName, undefined)
+  const onesite = builderConfig(loadBrand({ dir: path.join(DESKTOP, '../brand/fixtures/onesite') }))
+  assert.equal(onesite.dmg.artifactName, 'Solo-Desk-${version}-${arch}.${ext}')
+  assert.equal(onesite.nsis.artifactName, 'Solo-Desk-Setup-${version}.${ext}')
+})
+
+// The progress bar and the frame of the one-click installer are drawn by Windows, not by the pictures
+test('native colours of the Windows installer: ours stay as they were, another brand has its own', () => {
+  const colours = (dir) => {
+    const env = { ...process.env, AWD_BRAND_DIR: dir }
+    delete env.NODE_TEST_CONTEXT
+    return execFileSync(process.execPath, ['--input-type=module', '-e', "import { nativeColours } from './scripts/installer-art.mjs'; console.log(nativeColours())"], { cwd: DESKTOP, env, encoding: 'utf8' }).trim().split('\n')
+  }
+  assert.deepEqual(colours(''), ['!define AWD_UI_BAR_BGR 0x004C7A1E', '!define AWD_UI_TRACK_BGR 0x00EEF2EC', '!define AWD_UI_FRAME_BGR 0x00DFE5DC'])
+  const acme = colours(ACME)
+  const { accent } = loadBrand({ dir: ACME }).palette.roles.light
+  assert.equal(acme[0], `!define AWD_UI_BAR_BGR 0x00${accent.slice(5, 7)}${accent.slice(3, 5)}${accent.slice(1, 3)}`.replace(/0x\w+$/, (h) => `0x${h.slice(2).toUpperCase()}`))
+  const engine = fs.readFileSync(path.join(DESKTOP, 'build/win/awd-oneclick-ui.nsh'), 'utf8')
+  for (const line of acme) assert.ok(engine.includes('${' + line.split(' ')[1] + '}'), line)
+  assert.doesNotMatch(engine, /0x004C7A1E|0x00EEF2EC|0x00DFE5DC/)
+})
+
+test('the installer opens the legal pages of the main site', () => {
+  const { brand } = loadBrand({ dir: ACME })
+  assert.match(nsisDefines({ ...brand, sites: { ...brand.sites, default: 'intl' } }), /AWD_UI_TERMS_URL "https:\/\/www\.acmedesk\.test\/en\/legal\/terms"/)
+})
+
+test('NSIS defines escape quotes and dollar signs', () => {
+  const { brand } = loadBrand({ dir: ACME })
+  assert.match(nsisDefines({ ...brand, name: { full: 'A "$B"' } }), /^!define AWD_BRAND_NAME "A \$\\"\$\$B\$\\""$/m)
+})
+
+test('a source run follows AWD_BRAND_DIR; an installed app reads only the copy in its resources', (t) => {
+  assert.equal(readBrand({ env: {} }).id, 'aiworkdeck')
+  assert.equal(readBrand({ env: { AWD_BRAND_DIR: ACME } }).id, 'acme')
+  const resourcesPath = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-brand-'))
+  t.after(() => fs.rmSync(resourcesPath, { recursive: true, force: true }))
+  const installed = { dir: path.join(resourcesPath, 'app.asar', 'main'), resourcesPath, env: { AWD_BRAND_DIR: ACME } }
+  assert.throws(() => readBrand(installed), /brand\.json/, 'never falls back to another brand')
+  fs.writeFileSync(path.join(resourcesPath, 'brand.json'), '{"id":"packaged"}')
+  assert.equal(readBrand(installed).id, 'packaged')
+})
+
+test('a palette colour may be written as rgb() or rgba() too', () => {
+  const { channels } = require('../main/brand')
+  assert.deepEqual(channels('#0B1F1C'), [11, 31, 28, 1])
+  assert.deepEqual(channels('rgb(1, 2, 3)'), [1, 2, 3, 1])
+  assert.deepEqual(channels('rgba(10,20,30,0.2)'), [10, 20, 30, 0.2])
+})
+
+test('a brand with a light theme only gives the shell its light colours in both modes', () => {
+  const { palette, features } = readBrand({ env: { AWD_BRAND_DIR: path.join(DESKTOP, '../brand/fixtures/onesite') } })
+  assert.equal(features.darkMode, false)
+  assert.deepEqual(palette.dark, palette.light)
+})
+
+test('data folder and ports of a running app come from the brand', () => {
+  const script = `const os = require('os'), path = require('path')
+    console.log(JSON.stringify([path.relative(os.homedir(), require('./main/awd-home').dataDir({})), require('./main/services/backend-service').DESKTOP_PORT_CHAIN]))`
+  const run = (dir) => {
+    const env = { ...process.env, AWD_BRAND_DIR: dir }
+    delete env.NODE_TEST_CONTEXT
+    return JSON.parse(execFileSync(process.execPath, ['-e', script], { cwd: DESKTOP, env, encoding: 'utf8' }))
+  }
+  assert.deepEqual(run(''), ['.aiworkdeck', [5269, 5369, 5169]])
+  assert.deepEqual(run(ACME), ['.acmedesk', [5469, 5569, 5669]])
+})

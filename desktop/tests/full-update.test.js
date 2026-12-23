@@ -84,6 +84,9 @@ test('发布汇总：缺任一平台拒绝，齐套后将真实字节哈希绑�
   fs.writeFileSync(path.join(dir, 'AI WorkDeck-0.12.0-arm64.dmg'), 'synthetic dmg')
   await assert.rejects(finalize(dir, '0.12.0', key), /win32/)
   assert.deepEqual(fs.readFileSync(file), bytes)
+  // names that only contain the version are other versions
+  for (const name of ['AI WorkDeck Setup 0.12.0-acme.1.exe', 'AI WorkDeck Setup 10.12.0.exe', 'AI WorkDeck Setup 0.12.01.exe']) fs.writeFileSync(path.join(dir, name), 'other')
+  await assert.rejects(finalize(dir, '0.12.0', key), /win32/)
   fs.writeFileSync(path.join(dir, 'AI WorkDeck Setup 0.12.0.exe'), 'synthetic exe')
   await finalize(dir, '0.12.0', key)
   assert.ok(crypto.verify(null, fs.readFileSync(file), publicKey, Buffer.from(fs.readFileSync(file + '.sig', 'utf8'), 'base64')))
