@@ -6,6 +6,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { literalStrings, walk } from './common.mjs'
 
+/** One real setting each; snapshot.mjs --self-test changes it and the comparison must notice. The first edit that fits is made. */
+export const mutations = [
+  { name: 'text', edits: [['backend/src/main/resources/i18n/local-access.json', /AI WorkDeck|\[\[brand\]\]/, 'Changed']] },
+  { name: 'text in Java', edits: [['backend/src/main/java/com/checkba/controller/DdClientConnectionController.java', /("[^"\n]*)(AI WorkDeck|\[\[brand\]\])/, '$1Changed']] },
+]
+
 export default async function collect(ctx) {
   const strings = {}
   for (const dir of ['i18n', 'prompts', 'static', 'plugin-dev'].map((d) => `backend/src/main/resources/${d}`).concat('backend/skills')) {

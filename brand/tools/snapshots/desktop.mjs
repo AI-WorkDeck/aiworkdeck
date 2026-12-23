@@ -8,6 +8,16 @@ import { fileURLToPath } from 'node:url'
 import { openContainer } from '../lib/archive.mjs'
 import { flatten, literalStrings, readJson } from './common.mjs'
 
+/** One real setting each; snapshot.mjs --self-test changes it and the comparison must notice. The first edit that fits is made. */
+export const mutations = [
+  { name: 'bundle id', edits: [['desktop/package.json', /"appId": "[^"]+"/, '"appId": "example.changed"'], ['desktop/electron-builder.config.cjs', /appId: [^,\n]+/, "appId: 'example.changed'"]] },
+  { name: 'product name', edits: [['desktop/package.json', /"productName": "[^"]+"/, '"productName": "Changed"'], ['desktop/electron-builder.config.cjs', /productName: [^,\n]+/, "productName: 'Changed'"]] },
+  { name: 'update feed', edits: [['desktop/main/services/update-service.js', /'https:\/\/www\.aiworkdeck\.com\/update\/desktop\/manifest\.json'/, "'https://changed.example/manifest.json'"], ['desktop/main/services/update-service.js', /= brand\.update\.manifestUrls\b/, "= { default: ['https://changed.example/manifest.json'] }"]] },
+  { name: 'data folder', edits: [['desktop/main/awd-home.js', /(homeDir\(env\), )[^)]+\)/, "$1'.changed')"]] },
+  { name: 'port', edits: [['desktop/main/services/backend-service.js', /DESKTOP_PORT_CHAIN = .+/, 'DESKTOP_PORT_CHAIN = [5269, 5369, 6169]']] },
+  { name: 'Windows file type', edits: [['desktop/build/win/file-associations.nsh', /!define AWD_FILE_PROGID "[^"]+"/, '!define AWD_FILE_PROGID "example.changed"'], ['desktop/electron-builder.config.cjs', /AWD_FILE_PROGID: [^,\n]+/, "AWD_FILE_PROGID: 'example.changed'"]] },
+]
+
 export default async function collect(ctx) {
   const { root, resolve } = ctx
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-snapshot-'))

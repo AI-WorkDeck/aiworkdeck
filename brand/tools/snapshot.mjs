@@ -6,9 +6,10 @@
 //   node brand/tools/snapshot.mjs --compare               compare with brand/fixtures/golden (what CI runs)
 //   node brand/tools/snapshot.mjs --record                write the golden files again; the PR says why
 //   node brand/tools/snapshot.mjs --against <git ref>     compare every text and value with another commit
+//   node brand/tools/snapshot.mjs --self-test             change one real setting at a time in a copy; each must be noticed
 //   options: --scope desktop,frontend   --root <repo>   --golden <folder>   --packaged <path to the built .app>
 
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -110,13 +111,49 @@ export function readGolden(dir, scopes) {
 }
 const RECORDED_ELSEWHERE = new Map([['backend/properties.json', 'BrandSnapshotTest (mvn)'], ['desktop/packaged.json', '--packaged']])
 
+/** Shows that the comparison sees real changes: it breaks one setting at a time in a copy of the repo. */
+async function selfTest(root, scopes, golden) {
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'awd-self-test-')))
+  let failed = false
+  try {
+    const git = (...args) => execFileSync('git', ['ls-files', '-z', ...args], { cwd: root, maxBuffer: 256 * 1024 * 1024 }).toString('utf8').split('\0').filter(Boolean)
+    // The website and the phone apps also need ignored files: the brand kit and what they generate from it. Never .env files.
+    const ignored = detectRepo(root) === 'main' ? [] : git('-o', '-i', '--exclude-standard', '--', '.', ':(exclude,glob)**/node_modules/**', ':(exclude,glob)**/.next*/**', ':(exclude,glob)**/build/**').filter((f) => !/(^|\/)\.env/.test(f) && /brand|generated/i.test(f))
+    for (const f of [...git('-co', '--exclude-standard'), ...ignored]) {
+      if (!fs.lstatSync(path.join(root, f), { throwIfNoEntry: false })?.isFile()) continue
+      fs.mkdirSync(path.dirname(path.join(tmp, f)), { recursive: true })
+      fs.copyFileSync(path.join(root, f), path.join(tmp, f), fs.constants.COPYFILE_FICLONE)
+    }
+    const compare = (scope) => new Promise((resolve) => {
+      execFile(process.execPath, ['--no-warnings', path.join(KIT_DIR, 'tools/snapshot.mjs'), '--compare', '--scope', scope, '--root', tmp, '--golden', golden], { maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => resolve({ ok: !error, differs: /^DIFF /m.test(stderr), text: stderr }))
+    })
+    for (const scope of scopes) {
+      const { mutations } = await import(`./snapshots/${scope}.mjs`)
+      const control = await compare(scope)
+      if (!control.ok) { failed = true; console.error(`FAIL  ${scope}: the unchanged copy already differs, so nothing can be shown:\n${control.text.slice(0, 1500)}`); continue }
+      for (const { name, edits } of mutations) {
+        const edit = edits.find(([file, find]) => fs.existsSync(path.join(tmp, file)) && find.test(fs.readFileSync(path.join(tmp, file), 'utf8')))
+        if (!edit) { failed = true; console.error(`FAIL  ${scope}: ${name}: the setting has moved; add its new place to "mutations" in brand/tools/snapshots/${scope}.mjs`); continue }
+        const [file, find, replacement] = edit
+        const before = fs.readFileSync(path.join(tmp, file), 'utf8')
+        fs.writeFileSync(path.join(tmp, file), before.replace(find, replacement))
+        const { differs, text } = await compare(scope)
+        fs.writeFileSync(path.join(tmp, file), before)
+        if (differs) console.log(`ok    ${scope}: a changed ${name} is noticed (${file})`)
+        else { failed = true; console.error(`FAIL  ${scope}: a changed ${name} in ${file} is NOT noticed${text ? `; the comparison stopped with: ${text.slice(0, 500)}` : ''}`) }
+      }
+    }
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
+  if (failed) process.exit(1)
+}
+
 async function main() {
   const args = process.argv.slice(2)
   const value = (name) => { const i = args.indexOf(name); if (i < 0) return null; const v = args[i + 1]; if (!v || v.startsWith('--')) throw new Error(`${name} needs a value`); args.splice(i, 2); return v }
   const [scopeArg, rootArg, goldenArg, against, packaged] = ['--scope', '--root', '--golden', '--against', '--packaged'].map(value)
   const mode = against ? '--against' : args.shift()
-  if (args.length || !['--compare', '--record', '--against'].includes(mode)) {
-    console.error('usage: node brand/tools/snapshot.mjs --compare | --record | --against <ref>  [--scope a,b] [--root dir] [--golden dir] [--packaged app]')
+  if (args.length || !['--compare', '--record', '--against', '--self-test'].includes(mode)) {
+    console.error('usage: node brand/tools/snapshot.mjs --compare | --record | --self-test | --against <ref>  [--scope a,b] [--root dir] [--golden dir] [--packaged app]')
     process.exit(2)
   }
   const root = path.resolve(rootArg || execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim())
@@ -124,6 +161,8 @@ async function main() {
   const known = REPO_SCOPES[detectRepo(root)]
   const scopes = packaged ? ['desktop'] : scopeArg ? scopeArg.split(',') : known
   for (const s of scopes) if (!known.includes(s)) throw new Error(`unknown scope "${s}"; this repo has ${known.join(', ')}`)
+
+  if (mode === '--self-test') { await selfTest(root, scopes, golden); return }
 
   let now
   if (packaged) now = { desktop: (await import('./snapshots/desktop.mjs')).collectPackaged(path.resolve(packaged)) }

@@ -135,11 +135,16 @@ node brand/tools/snapshot.mjs --against origin/master # every text and value, al
 node brand/tools/snapshot.mjs --record               # write the golden files again; say why in the PR
 ```
 
+- `--self-test` proves that the comparison is not blind: it changes one real setting at a time in a copy of the repo
+  (bundle id, update feed, data folder, port, host, colour, text) and fails when a change goes unseen.
+- The golden files hold the expected values, the collectors read what the code or the build really gives. A collector
+  must never build a value from `brand.json` itself: both sides would then come from the brand and always agree.
 - `--compare` looks only at texts that name the brand, so other wording changes on master do not disturb it. When you
   replace names in many files, also run `--against` your base: it finds an accident in any other text.
 - A new text is reported and does not fail. A changed or missing text fails, and so does any change to a value.
 - When a value moves (from a constant to `brand.json`), change the collector in `tools/snapshots/<scope>.mjs` so that it
-  reads the new place. The golden file must stay as it is.
+  reads the new place, and its `mutations` list so that the self-test changes the new place. The golden file must stay
+  as it is.
 - `strings-code.json` lists names written into program code. An entry goes away when that code reads the brand; record
   again and say so.
 - Two files have their own recorder: `backend/properties.json` (`BrandSnapshotTest` in the backend tests) and

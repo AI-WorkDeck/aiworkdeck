@@ -4,6 +4,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { flatten, list, readJson } from './common.mjs'
 
+/** One real setting each; snapshot.mjs --self-test changes it and the comparison must notice. The first edit that fits is made. */
+export const mutations = [
+  { name: 'manifest', edits: [['official-plugins/voice/manifest.json', /"author": "[^"]+"/, '"author": "Changed"']] },
+  { name: 'text', edits: [['official-plugins/aifirm-partner/l10n/tr-TR.json', /AI WorkDeck|\[\[brand\]\]/, 'Changed']] },
+]
+
 export default async function collect({ root, resolve }) {
   const strings = {}
   const manifests = {}

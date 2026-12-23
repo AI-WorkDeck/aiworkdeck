@@ -14,6 +14,13 @@ import { checkSchema } from './lib/schema.mjs'
 const SECRET_EXTENSIONS = /\.(p12|pfx|jks|keystore|p8|mobileprovision|env)$/i
 const MAIN_LANGUAGE = { cn: 'zh-CN', intl: 'en-US' }
 const IMAGE_SIZES = { 'appIcon.desktop': [1024, 1024], 'appIcon.mobile': [1024, 1024], 'appIcon.androidForeground': [432, 432], 'appIcon.androidMonochrome': [432, 432] }
+const STORES = {
+  appstore: { has: (ids) => ids.ios, needs: ['name', 'subtitle', 'description', 'keywords'] },
+  googleplay: { has: (ids) => ids.android?.applicationIdIntl, needs: ['title', 'short_description', 'full_description'] },
+  harmony: { has: (ids) => ids.harmony, needs: ['name', 'short_description', 'full_description'] },
+}
+/** Parts of the default brand that another PR brings. That PR deletes its line; from then on a gap is an error. */
+const PENDING = { legal: 'PR #2520', harmony: 'PR #2514' }
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'))
 
 /** Domains of a brand: the last two labels, or three below suffixes such as com.cn. Takes a URL or host/path. */
@@ -138,6 +145,12 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
   }
   if (darkMode && !palette.roles.dark) errors.push('palette.json roles.dark: is missing, and features.darkMode is on')
 
+  // An optional group is complete or absent: the apps use every name in it, so a gap would break their build.
+  if (darkMode) for (const [name, s] of Object.entries(theme.shadows || {})) if (!name.startsWith('_') && !s.dark) errors.push(`theme.json shadows.${name}.dark: is missing, and features.darkMode is on`)
+  const reference = readJson(path.join(defaultDir, 'palette.json'))
+  for (const group of ['L', 'D', 'S', 'AvL', 'AvD']) {
+    for (const name of Object.keys(reference.mobile[group])) if (!name.startsWith('_') && palette.mobile[group][name] === undefined) errors.push(`palette.json mobile.${group}.${name}: is missing; the phone apps use every colour of this group`)
+  }
   errors.push(...contrastErrors(palette, 'palette.json contrast'))
   if (palette.web) errors.push(...contrastErrors(palette.web, 'palette.json web.contrast'))
 
@@ -148,9 +161,19 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
     for (const doc of ['terms.md', 'privacy.md']) {
       const rel = `${brand.sites[id].legal.textsDir}/${MAIN_LANGUAGE[id]}/${doc}`
       if (fs.existsSync(path.join(dir, rel))) continue
-      if (brand.id === DEFAULT_BRAND_ID) notes.push(`${rel}: not in the default brand yet; the text is still in the website repo`)
+      if (brand.id === DEFAULT_BRAND_ID && PENDING.legal) notes.push(`${rel}: not in the default brand yet; it comes with ${PENDING.legal}`)
       else (draft ? todos : errors).push(`${rel}: is missing; a brand must bring its own legal texts`)
     }
+  }
+  // Store texts, for every shop that the ids name an app for. Without them an app build would drop its listing in silence.
+  const storeDir = brand.store?.dir || 'store'
+  for (const [channel, { has, needs }] of Object.entries(STORES)) {
+    if (!has(brand.ids)) continue
+    const languages = new Set(files.filter((f) => f.startsWith(`${storeDir}/${channel}/`)).map((f) => f.slice(storeDir.length + channel.length + 2)).filter((f) => f.includes('/')).map((f) => f.split('/')[0]))
+    const problems = languages.size ? [...languages].flatMap((l) => needs.map((n) => `${storeDir}/${channel}/${l}/${n}.txt`)).filter((rel) => !files.includes(rel)).map((rel) => `${rel}: is missing`) : [`${storeDir}/${channel}/: has no store texts, but brand.json names an app for this shop`]
+    if (brand.id !== DEFAULT_BRAND_ID) notes.push(...problems)
+    else if (PENDING[channel]) notes.push(...problems.map((p) => `${p}; they come with ${PENDING[channel]}`))
+    else errors.push(...problems)
   }
   for (const rel of files.filter((f) => /^(legal|templates|store)\/.*\.(md|html|txt)$/.test(f))) {
     const text = fs.readFileSync(path.join(dir, rel), 'utf8')

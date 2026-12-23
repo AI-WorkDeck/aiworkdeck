@@ -31,5 +31,7 @@ jobs:
         run: node --test brand/tools/tests/*.test.mjs
       - name: Compare the default brand with the recorded product
         run: node --no-warnings brand/tools/snapshot.mjs --compare
+      - name: The comparison notices changed settings
+        run: node brand/tools/snapshot.mjs --self-test
       - name: No new value of the default brand in source
         run: node brand/tools/check-source.mjs

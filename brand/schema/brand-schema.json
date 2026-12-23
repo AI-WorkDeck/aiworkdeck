@@ -462,8 +462,8 @@
             "sans": { "type": "string", "description": "CSS font-family list for the interface (--awd-font-sans, website --font-sans, mobile font.sans)." },
             "serif": { "type": "string", "description": "CSS font-family list for reading and display text (--awd-font-serif, website .font-display)." },
             "mono": { "type": "string" },
-            "web": { "type": "object", "additionalProperties": false, "properties": { "sans": { "type": "string" }, "display": { "type": "string" }, "mono": { "type": "string" } }, "description": "Lists for the website when they differ from the ones above (--font-sans, .font-display, --font-mono)." },
-            "mobile": { "type": "object", "additionalProperties": false, "properties": { "sans": { "type": "string" }, "mono": { "type": "string" } }, "description": "Lists for the phone apps when they differ from the ones above (contract font.sans, font.mono)." },
+            "web": { "type": "object", "additionalProperties": false, "required": ["sans", "display", "mono"], "properties": { "sans": { "type": "string" }, "display": { "type": "string" }, "mono": { "type": "string" } }, "description": "Lists for the website when they differ from the ones above (--font-sans, .font-display, --font-mono)." },
+            "mobile": { "type": "object", "additionalProperties": false, "required": ["sans", "mono"], "properties": { "sans": { "type": "string" }, "mono": { "type": "string" } }, "description": "Lists for the phone apps when they differ from the ones above (contract font.sans, font.mono)." },
             "files": {
               "type": "array",
               "description": "Font files to bundle. Leave empty to use system fonts only. The brand must hold the right to redistribute each file.",
@@ -483,12 +483,13 @@
           "description": "Corner radius in px for --awd-radius-sm, -md, -dialog, -lg. 'mobile' gives the contract R group (sm, md, lg, field, pill).",
           "properties": {
             "sm": { "type": "number" }, "md": { "type": "number" }, "dialog": { "type": "number" }, "lg": { "type": "number" },
-            "mobile": { "type": "object", "additionalProperties": { "type": "number" } }
+            "mobile": { "type": "object", "required": ["sm", "md", "lg", "field", "pill"], "additionalProperties": { "type": "number" }, "description": "All five or none; without it the phone apps use neutral values." }
           }
         },
         "shadows": {
           "type": "object",
-          "description": "The three extra elevation shadows that are not in the palette: island, card, btn, each with a light and a dark value (--awd-shadow-island, -card, -btn).",
+          "description": "The three extra elevation shadows that are not in the palette: island, card, btn, each with a light and a dark value (--awd-shadow-island, -card, -btn). All three or none; without it neutral shadows are used.",
+          "required": ["island", "card", "btn"],
           "additionalProperties": { "type": "object", "additionalProperties": false, "required": ["light"], "properties": { "light": { "type": "string" }, "dark": { "type": "string" } } }
         },
         "gradients": {

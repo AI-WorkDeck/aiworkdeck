@@ -8,6 +8,13 @@ import { flatten, importFile, list } from './common.mjs'
 const TOKEN_FILES = ['frontend/src/App.vue', 'frontend/src/uni.scss', 'frontend/src/zetaoffice/editor.html', 'office-addin/taskpane/styles.css']
 const SHAPE = /^\s*(--awd-(?:font|radius|shadow|island-radius)[\w-]*|\$awd-font[\w-]*)\s*:\s*(.+);/
 
+/** One real setting each; snapshot.mjs --self-test changes it and the comparison must notice. The first edit that fits is made. */
+export const mutations = [
+  { name: 'colour', edits: [['frontend/src/App.vue', /--awd-accent: #1E4D45/, '--awd-accent: #FF0000']] },
+  { name: 'font', edits: [['frontend/src/App.vue', /(--awd-font-sans: )[^;]+/, '$1serif']] },
+  { name: 'text', edits: [['frontend/src/locales/en-US/onboarding.js', /(: '[^'\n]*)(AI WorkDeck|\[\[brand\]\])/, '$1Changed']] },
+]
+
 export default async function collect({ root, resolve }) {
   const strings = {}
   const dir = path.join(root, 'frontend/src/locales')

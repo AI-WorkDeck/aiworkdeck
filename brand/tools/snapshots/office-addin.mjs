@@ -8,6 +8,14 @@ import { flatten, importFile, list, literalStrings, sha, walk } from './common.m
 
 const HOSTS = { cn: 'https://addin.aiworkdeck.com', intl: 'https://addin.workdeck.ai/office-addin', private: 'https://addin.lawfirm.example' }
 
+/** One real setting each; snapshot.mjs --self-test changes it and the comparison must notice. The first edit that fits is made. */
+export const mutations = [
+  { name: 'add-in id', edits: [['office-addin/manifest.xml', /<Id>[^<]+<\/Id>/, '<Id>00000000-0000-4000-8000-000000000000</Id>']] },
+  { name: 'backend host', edits: [['office-addin/taskpane/lib/settings.js', /OFFICIAL_ADDIN_ORIGINS = .+/, "OFFICIAL_ADDIN_ORIGINS = ['https://changed.example']"]] },
+  { name: 'WPS add-in name', edits: [['office-addin/scripts/build-wps.mjs', /const ADDON_NAME = .+/, "const ADDON_NAME = 'changed'"]] },
+  { name: 'text', edits: [['office-addin/taskpane/locales/de-DE.js', /(legalSummary"?: ")(AI WorkDeck|\[\[brand\]\])/, '$1Changed']] },
+]
+
 export default async function collect(ctx) {
   const { root, resolve } = ctx
   const strings = {}

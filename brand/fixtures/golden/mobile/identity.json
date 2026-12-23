@@ -6,8 +6,8 @@
   ],
   "labels": [
    "AI WorkDeck",
-   "AWD Dev",
-   "AI WorkDeck Dev"
+   "AI WorkDeck Dev",
+   "AWD Dev"
   ],
   "wxpayAppId": [
    "wx1dcd3c3bc2db3fe1"
@@ -23,6 +23,9 @@
    "com.aiworkdeck.mobile.cn",
    "com.aiworkdeck.mobile.cn.LiveActivity",
    "com.aiworkdeck.mobile.cn.watchkitapp"
+  ],
+  "companionBundleIds": [
+   "com.aiworkdeck.mobile.cn"
   ],
   "displayNames": [
    "AI WorkDeck",

@@ -87,6 +87,31 @@ test('missing files, unknown keys, wrong types and open items are named', () => 
   assert.equal(broken(todo, { draft: true }), '')
 })
 
+test('an optional group is complete or absent', () => {
+  const theme = (fn) => broken(({ edit }) => edit('theme.json', fn))
+  assert.match(theme((t) => { delete t.radius.mobile.field }), /theme\.json radius\.mobile\.field: is missing/)
+  assert.equal(theme((t) => { delete t.radius.mobile }), '')
+  assert.match(theme((t) => { delete t.shadows.card }), /theme\.json shadows\.card: is missing/)
+  assert.match(theme((t) => { delete t.shadows.card.dark }), /shadows\.card\.dark: is missing/)
+  assert.equal(theme((t) => { delete t.shadows }), '')
+  assert.match(theme((t) => { t.fonts.mobile = { sans: 'serif' } }), /theme\.json fonts\.mobile\.mono: is missing/)
+  assert.match(broken(({ edit }) => edit('palette.json', (p) => { delete p.mobile.L.track })), /palette\.json mobile\.L\.track: is missing/)
+})
+
+test('the default brand must have the texts of every shop; another brand gets a note', () => {
+  const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'brand-'))
+  try {
+    fs.cpSync(DEFAULT_BRAND_DIR, copy, { recursive: true })
+    const check = () => validateBrand(copy, { defaultDir: copy }).errors.join('\n')
+    assert.equal(check(), '')
+    fs.rmSync(path.join(copy, 'store/googleplay/en-US/title.txt'))
+    assert.match(check(), /store\/googleplay\/en-US\/title\.txt: is missing/)
+    fs.rmSync(path.join(copy, 'store/appstore'), { recursive: true })
+    assert.match(check(), /store\/appstore\/: has no store texts/)
+  } finally { fs.rmSync(copy, { recursive: true }) }
+  assert.match(validateBrand(ACME).notes.join('\n'), /store\/harmony\/: has no store texts/)
+})
+
 test('contrast is recomputed, for the website colours too', () => {
   assert.match(broken(({ edit }) => edit('palette.json', (p) => { p.roles.light['text-2'] = '#CCCCCC' })), /contrast light\/text-2-on-bg: declared .* is 1\./)
   assert.match(broken(({ edit }) => edit('palette.json', (p) => { p.web = { roles: { light: { ...p.roles.light, accent: '#999999' } }, contrast: { 'light/accent-on-bg': 2.5 } } })), /web\.contrast light\/accent-on-bg/)

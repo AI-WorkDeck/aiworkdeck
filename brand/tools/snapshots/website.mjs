@@ -7,6 +7,14 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { flatten, list, readJson } from './common.mjs'
 
+/** One real setting each; snapshot.mjs --self-test changes it and the comparison must notice. The first edit that fits is made. */
+export const mutations = [
+  { name: 'website origin', edits: [['lib/site-config.ts', /  origin: 'https:\/\/www\.aiworkdeck\.com'/, "  origin: 'https://changed.example'"], ['lib/site-config.ts', /    origin: site\.web\.origin/, "    origin: 'https://changed.example'"]] },
+  { name: 'backend host', edits: [['lib/site-config.ts', /  addinOrigin: [^,\n;]+,/, "  addinOrigin: 'https://changed.example',"]] },
+  { name: 'colour', edits: [['app/globals.css', /--king-gold: #D7C5A1/, '--king-gold: #FF0000']] },
+  { name: 'text', edits: [['dictionaries/en.json', /AI WorkDeck|\[\[brand\]\]/, 'Changed']] },
+]
+
 export default async function collect({ root, resolve }) {
   const strings = {}
   for (const file of list(path.join(root, 'dictionaries'), /\.json$/)) strings[file.slice(0, -5)] = resolve(flatten(readJson(path.join(root, 'dictionaries', file))), file.slice(0, -5))
