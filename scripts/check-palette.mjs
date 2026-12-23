@@ -1,25 +1,19 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// 配色体系守卫。三件事：
+// 配色体系守卫。两件事：
 //
-//   (a) 色源对拍：design/tokens/awd-palette.json 的 sha256 必须等于下面的
-//       EXPECTED_SHA256。三个仓（checkba_cloud / aiworkdeckweb / aiworkdeck_mobile）
-//       各存一份色源副本，靠这个常量锁住「三份逐字节相同」。
-//       **改配色时三个仓要同步更新这个常量**，否则另外两仓的 CI 会红。
-//   (b) 令牌漂移：重新跑一遍 generate-tokens.mjs 的渲染，与入库文件逐字节比对。
+//   (a) 令牌漂移：重新跑一遍 generate-tokens.mjs 的渲染，与入库文件逐字节比对。
 //       有人手改了生成区段 = 红。
-//   (c) 对比度：按 WCAG 2.1 相对亮度公式复算色源 contrast 块声明的每一项，
+//   (b) 对比度：按 WCAG 2.1 相对亮度公式复算色源 contrast 块声明的每一项，
 //       与声明值相差超过 0.05 即红；并强制正文/强调项 ≥ 4.5、其余 ≥ 3.0。
 //
 // 不依赖任何构建产物，node scripts/check-palette.mjs 直接跑。
 
-import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { renderAll, ROOT, PALETTE_PATH } from './generate-tokens.mjs'
-
-const EXPECTED_SHA256 = 'bb7cdc8549148f591f2d558c1ea1d55487b224cb3acbdf06c85cfea001f08c95'
+import { DEFAULT_BRAND_DIR, loadBrand } from '../brand/tools/lib/brand.mjs'
+import { renderAll, ROOT } from './generate-tokens.mjs'
 
 /** 声明值与复算值允许的偏差（作者手算时的四舍五入余量） */
 const CONTRAST_TOLERANCE = 0.05
@@ -32,20 +26,9 @@ const failures = []
 const fail = (msg) => { failures.push(msg); console.error(`FAIL  ${msg}`) }
 const pass = (msg) => console.log(`ok    ${msg}`)
 
-// ---------------------------------------------------------------- (a) 色源 sha256
+const { palette } = loadBrand({ dir: DEFAULT_BRAND_DIR })
 
-const paletteRaw = readFileSync(PALETTE_PATH)
-const sha = createHash('sha256').update(paletteRaw).digest('hex')
-if (sha !== EXPECTED_SHA256) {
-  fail(`色源 sha256 不匹配\n      实际 ${sha}\n      期望 ${EXPECTED_SHA256}\n`
-    + '      色源变了就同步更新三个仓 check-palette.mjs 里的 EXPECTED_SHA256，并重跑 generate-tokens.mjs。')
-} else {
-  pass(`色源 sha256 = ${sha}`)
-}
-
-const palette = JSON.parse(paletteRaw.toString('utf8'))
-
-// ---------------------------------------------------------------- (b) 令牌漂移
+// ---------------------------------------------------------------- (a) 令牌漂移
 
 function unifiedish(a, b, label) {
   const A = a.split('\n')
@@ -78,7 +61,7 @@ for (const [rel, next] of rendered) {
   }
 }
 
-// ---------------------------------------------------------------- (c) 对比度
+// ---------------------------------------------------------------- (b) 对比度
 
 function relativeLuminance(hex) {
   const m = /^#([0-9a-fA-F]{6})$/.exec(hex)

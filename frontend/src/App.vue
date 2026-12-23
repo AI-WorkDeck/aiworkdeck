@@ -257,12 +257,14 @@ export default {
 
    此前全仓没有 html/body 字体规则：页面里的组件各自带字体没露馅，挂在 document.body
    上的 uni 弹层（<uni-toast>，以及接管前的 <uni-modal>）却直接掉到浏览器默认衬线字。
-   字栈与 uni.scss 的 $awd-font-serif / $awd-font-sans / $awd-font-mono 逐字一致
-   （字体不属于配色体系，不进 generate-tokens / check-palette，改一处要手动同步另一处）。 */
+   字栈与 uni.scss 的 $awd-font-serif / $awd-font-sans / $awd-font-mono 同源（theme.json）。 */
 :root {
+    /* AWD-TOKENS:BEGIN app-shape fonts */
+    /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。来源：brand/aiworkdeck/theme.json */
     --awd-font-serif: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'STSong', 'SimSun', Georgia, serif;
     --awd-font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
     --awd-font-mono: 'JetBrains Mono', 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Courier New', monospace;
+    /* AWD-TOKENS:END app-shape fonts */
 }
 
 html,
@@ -292,14 +294,14 @@ uni-form > span {
    切换机制：utils/theme.js 在 documentElement 上挂 data-theme="light|dark"
    （「跟随系统」解析成其中之一后再挂，页面里不出现第三种状态）。
 
-   **下面两个 AWD-TOKENS 区段由脚本生成，不要手改。**
-   色源是 design/tokens/awd-palette.json（三个仓各存一份逐字节相同的副本），
+   **AWD-TOKENS 区段由脚本生成，不要手改。**
+   来源是默认品牌的 brand/aiworkdeck/palette.json 与 theme.json，
    改配色只改那里，然后跑 node scripts/generate-tokens.mjs 重新生成；
-   scripts/check-palette.mjs 在 CI 里对拍 sha256、令牌漂移与对比度。 */
+   scripts/check-palette.mjs 在 CI 里对拍令牌漂移与对比度。 */
 html,
 html[data-theme='light'] {
     /* AWD-TOKENS:BEGIN app-light */
-    /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。色源：design/tokens/awd-palette.json */
+    /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。色源：brand/aiworkdeck/palette.json */
     /* 表面：底色 → 卡片 → 悬停/凹陷 → 更重的填充 */
     --awd-bg: #EDF2F0;
     --awd-surface: #F9FBFA;
@@ -363,7 +365,7 @@ html[data-theme='light'] {
        Markdown 用中性灰（它是纯文本，不属于任何一家），图片取紫——六个色相里
        只有紫既离前五种最远、又不是任何办公套件的品牌色，一眼能认出「这不是文档」。
        这六个是宿主软件的官方品牌色，是识别线索不是装饰，**不随配色体系变化**，
-       所以刻意留在生成区段之外（色源 awd-palette.json 的 frozen 块同此约定）。 */
+       所以刻意留在生成区段之外（palette.json 的 frozen 块同此约定）。 */
     --awd-file-word: #185ABD;
     --awd-file-ppt: #C43E1C;
     --awd-file-excel: #1D6F42;
@@ -373,9 +375,12 @@ html[data-theme='light'] {
     /* 宋韵精工（Neo-Oriental Editorial）建筑层次与高光令牌 */
     --awd-surface-elevated: #FFFFFF;
     --awd-specular: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    /* AWD-TOKENS:BEGIN app-shape shadows-light */
+    /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。来源：brand/aiworkdeck/theme.json */
     --awd-shadow-island: 0 2px 10px rgba(42, 38, 30, 0.05), 0 0 0 1px rgba(46, 42, 34, 0.09);
     --awd-shadow-card: 0 1px 3px rgba(42, 38, 30, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.8);
     --awd-shadow-btn: 0 1px 2px rgba(42, 38, 30, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    /* AWD-TOKENS:END app-shape shadows-light */
     color-scheme: light;
 }
 
@@ -392,7 +397,7 @@ html[data-theme='dark'] {
        空态光晕不沿用浅色的带色雾——半透明色铺在深底上会糊成一团脏雾，
        改成不带色相的极淡提亮。 */
     /* AWD-TOKENS:BEGIN app-dark */
-    /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。色源：design/tokens/awd-palette.json */
+    /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。色源：brand/aiworkdeck/palette.json */
     /* 表面：底色 → 卡片 → 悬停/凹陷 → 更重的填充 */
     --awd-bg: #151A19;
     --awd-surface: #1C2221;
@@ -463,9 +468,12 @@ html[data-theme='dark'] {
     /* 宋韵精工·徽墨夜览（Neo-Oriental Editorial Dark）建筑层次与高光令牌 */
     --awd-surface-elevated: #2A2620;
     --awd-specular: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    /* AWD-TOKENS:BEGIN app-shape shadows-dark */
+    /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。来源：brand/aiworkdeck/theme.json */
     --awd-shadow-island: 0 4px 18px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.07);
     --awd-shadow-card: 0 2px 6px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.05);
     --awd-shadow-btn: 0 1px 2px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    /* AWD-TOKENS:END app-shape shadows-dark */
     color-scheme: dark;
 }
 
@@ -518,11 +526,14 @@ html {
     --awd-control-md: 32px;
     --awd-control-height: 32px;
     --awd-control-height-touch: 48px;
+    /* AWD-TOKENS:BEGIN app-shape radius */
+    /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。来源：brand/aiworkdeck/theme.json */
     --awd-radius-sm: 4px;
     --awd-radius-md: 6px;
     --awd-radius-dialog: 8px;
     --awd-radius-lg: 10px;
     --awd-island-radius: 10px;
+    /* AWD-TOKENS:END app-shape radius */
     --awd-island-gap: 6px;
     --awd-font-size-body: 13px;
     --awd-font-size-reading: 15px;
