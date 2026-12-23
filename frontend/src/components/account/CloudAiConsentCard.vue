@@ -69,4 +69,8 @@ export default {
 .cloud-consent-link { border: 0; padding: 0; background: none; color: var(--awd-accent); font: inherit; cursor: pointer; }
 .cloud-consent-once { font-size: 12px; color: var(--awd-text-2); }
 .cloud-consent-error { color: var(--awd-danger-text); }
+@media (max-width: 320px), (max-height: 240px) {
+  .cloud-consent-title { font-size: 11px; line-height: 1.25; }
+  .cloud-consent-btn { min-width: 0; max-width: 100%; height: auto; padding: 2px 8px; font-size: 11px; }
+}
 </style>
