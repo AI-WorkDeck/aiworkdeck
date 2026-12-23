@@ -149,7 +149,7 @@ class DateFactsTest {
         assertTrue(quoted.startsWith("…") && quoted.endsWith("…") && line.contains(quoted.substring(1, quoted.length() - 1)), quoted);
     }
 
-    /** 一份文件不能卡住对话：空白、数字、重复的日期都在半秒内。 */
+    /** 一份文件不能卡住对话：空白、数字、重复的日期都在三秒内（本机几十毫秒）。 */
     @Test
     void nothingIsSuperLinear() {
         List<String> hostile = new ArrayList<>(List.of("12月1日" + " ".repeat(80_000) + "x12月2日", "12月1日" + "\n".repeat(80_000) + "x12月2日", "December 1" + " ".repeat(80_000) + "December 2"));
@@ -165,7 +165,7 @@ class DateFactsTest {
             }
             DateFacts.asked(text, TODAY, false);
             long ms = (cpu() - start) / 1_000_000;
-            assertTrue(ms < 500, ms + " ms for block + asked: " + text.substring(0, 12));
+            assertTrue(ms < 3000, ms + " ms for block + asked: " + text.substring(0, 12));   // 卡住时是 6 秒到一分钟以上；CI 的机器上 620 毫秒也出现过
         }
     }
 

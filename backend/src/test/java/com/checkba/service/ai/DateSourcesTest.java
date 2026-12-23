@@ -15,6 +15,17 @@ import static org.junit.jupiter.api.Assertions.*;
 /** 读文件结果后面的附加块与「没读的近期文件」提示（dev-board#2588）。 */
 class DateSourcesTest {
 
+    /** 时间上限按墙上时钟算：CI 的机器慢，40 万字的样本会超时而不给清单。这里的测试不测超时（测超时的那一条自己设）。 */
+    @org.junit.jupiter.api.BeforeEach
+    void roomyBudget() {
+        DateFacts.budgetMillis = 60_000;
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void usualBudget() {
+        DateFacts.budgetMillis = 200;
+    }
+
     private static final LocalDate TODAY = LocalDate.of(2026, 12, 23);
     private static final String ZH_LIST = "文件（共 4 份）：\n- fileId=1，法院/传票.docx，进来或更新于 2026-12-23\n- fileId=2，来函.docx，进来或更新于 2026-12-20\n"
             + "- fileId=3，扫描件.pdf，更新于 2026-12-19\n- fileId=9，旧合同.docx，更新于 2026-11-01\n";
