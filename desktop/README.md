@@ -65,7 +65,7 @@ are at the top of that file. `node desktop/scripts/make-update-feed.mjs` turns t
 updates and downloads; its first lines show the call and how to make the signing key. It accepts only results that belong
 together and says what does not fit: both platforms built from the same commit (a git clone, every change committed), the
 same brand folder as now, a version higher than every published one, and no change that installed apps of the same X.Y
-would miss. An update carries the backend, the web UI and the editor pages; anything else needs a higher X.Y.
+would miss. An update carries our backend code (`app.jar`), the web UI and the editor pages; anything else needs a higher X.Y.
 The Windows installer itself speaks Simplified Chinese on a Simplified Chinese system and English everywhere else; its
 terms and privacy links open the pages of the brand's default site in that site's main language.
 A brand without installer pictures gets them drawn (needs Chrome, and ImageMagick on Windows).

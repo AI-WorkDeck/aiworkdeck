@@ -20,11 +20,11 @@ import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { brandFiles } from './build-record.mjs'
+import { brandFiles, PARTS } from './build-record.mjs'
 
 const require = createRequire(import.meta.url)
 const { brand } = require('../main/brand')
-const { brandDir } = require('../../brand/tools/lib/brand.cjs')
+const { brandDir, DEFAULT_BRAND_ID } = require('../../brand/tools/lib/brand.cjs')
 const { parseVersion, compareVersions, majorOf } = require('../main/services/overlay')
 const { finalize } = require('./finalize-update-manifest')
 
@@ -60,6 +60,7 @@ for (const record of [mac, win]) {
   if (record.installer === null) fail('it has no installer (built with --dir)')
   if (record.release === false) fail('it is a development build. Build with a version: desktop/scripts/build-app.sh <version>')
   const missing = ['brand', 'profile', 'release', 'source', 'engine', 'feed', 'brandFiles', 'installed', 'installer', 'parts'].filter((key) => !record[key])
+  missing.push(...PARTS.filter((part) => !/^[0-9a-f]{64}$/.test((record.installed || {})[part])).map((part) => `installed ${part}`))
   if (missing.length) fail(`its build record lacks ${missing.join(', ')}. Build it again`)
 }
 // The records agree with each other, and with the brand folder this feed is for
@@ -100,7 +101,7 @@ if (!first) {
   } catch (e) { stop(`The feed that is online could not be read from ${online} and ${online}.sig: ${e.message}. Only if this brand never had a release, add --first`) }
   const fail = (what) => stop(`${online} is not the feed this release continues: ${what}`)
   if (!crypto.verify(null, published, own, signature)) fail('its signature does not belong to update.publicKey in brand.json')
-  const { brand: of = 'aiworkdeck', profile = 'standard', channels } = JSON.parse(published)
+  const { brand: of = DEFAULT_BRAND_ID, profile = 'standard', channels } = JSON.parse(published)
   if (of !== brand.id) fail(`it is of the brand "${of}"`)
   if (profile !== mac.profile) fail(`it is of the ${profile} edition, these results are the ${mac.profile} edition`)
   const newer = Object.values(channels).map((c) => c.latest).find((v) => compareVersions(v, version) >= 0)
@@ -108,7 +109,7 @@ if (!first) {
   const channel = channels[majorOf(version)]
   for (const { platform, installed } of channel ? [mac, win] : []) {
     const stay = differences((channel.installed || {})[platform] || {}, installed)
-    if (stay.length) stop(`Installed ${platform} apps of ${majorOf(version)} would not get all of ${version}: ${stay.join(', ')} changed since ${channel.latest}, and an update carries only the backend, the web UI and the editor pages. Give it a higher X.Y`)
+    if (stay.length) stop(`Installed ${platform} apps of ${majorOf(version)} would not get all of ${version}: ${stay.join(', ')} changed since ${channel.latest}, and an update carries only our backend code (app.jar), the web UI and the editor pages. Give it a higher X.Y`)
   }
 }
 

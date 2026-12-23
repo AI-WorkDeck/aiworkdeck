@@ -9,6 +9,7 @@ const fs = require('node:fs')
 const http = require('node:http')
 const os = require('node:os')
 const path = require('node:path')
+const zlib = require('node:zlib')
 
 const DESKTOP = path.join(__dirname, '..')
 const VERSION = '0.98.0-acme.2'
@@ -17,6 +18,33 @@ const asar = require('@electron/asar')
 const BASE = 'https://www.acmedesk.example/update/desktop/'
 const installerName = (platform, version) => (platform === 'mac-arm64' ? `Acme-Desk-${version}-arm64.dmg` : `Acme-Desk-Setup-${version}.exe`)
 const sha = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
+
+/** A jar as two builds make it: the same entries, other times. */
+function jar(entries, time = Math.floor(Math.random() * 40000)) {
+  const [files, directory] = [[], []]
+  let at = 0
+  for (const [name, text] of Object.entries(entries)) {
+    const [n, data] = [Buffer.from(name), Buffer.from(text)]
+    const common = Buffer.alloc(26)
+    common.writeUInt16LE(20, 0)
+    common.writeUInt16LE(time, 6)
+    common.writeUInt32LE(zlib.crc32(data), 10)
+    for (const o of [14, 18]) common.writeUInt32LE(data.length, o)
+    common.writeUInt16LE(n.length, 22)
+    const tail = Buffer.alloc(14)
+    tail.writeUInt32LE(at, 10)
+    files.push(Buffer.from('PK\x03\x04'), common, n, data)
+    directory.push(Buffer.from('PK\x01\x02\x14\0'), common, tail, n)
+    at += 30 + n.length + data.length
+  }
+  const end = Buffer.alloc(18)
+  for (const o of [4, 6]) end.writeUInt16LE(Object.keys(entries).length, o)
+  end.writeUInt32LE(Buffer.concat(directory).length, 8)
+  end.writeUInt32LE(at, 12)
+  return Buffer.concat([...files, ...directory, Buffer.from('PK\x05\x06'), end])
+}
+const javaClass = (text) => Buffer.concat([Buffer.from('cafebabe00000041', 'hex'), Buffer.from(text)])
+const signedProgram = () => Buffer.concat([Buffer.from('cffaedfe', 'hex'), crypto.randomBytes(20)])
 
 /** A brand folder with a key of its own, and results of both platforms as build-app.sh leaves them. */
 async function workshop(t, { features = {} } = {}) {
@@ -33,7 +61,7 @@ async function workshop(t, { features = {} } = {}) {
   for (const k of ['CHECKBA_UPDATE_MANIFEST_URL', 'BUILD_PROFILE', 'AWD_BUILD_PROFILE']) delete env[k]
 
   /** One platform's results with a real app.asar, described by build-record.mjs. */
-  async function build(platform, version, { into = 'results', shell = 'shell', jar = 'new jar', marker = 'true', source = 'c1', files = {}, installer = true, before = () => {} } = {}) {
+  async function build(platform, version, { into = 'results', shell = 'shell', jar: appJar = 'new jar', marker = 'true', source = 'c1', files = {}, installer = true, before = () => {} } = {}) {
     const mac = platform === 'mac-arm64'
     const dir = path.join(root, into, `${platform}-${version}`)
     const resources = path.join(dir, mac ? 'mac-arm64/Acme Desk.app/Contents/Resources' : 'win-unpacked/resources')
@@ -41,14 +69,19 @@ async function workshop(t, { features = {} } = {}) {
     fs.mkdirSync(path.join(src, 'main'), { recursive: true })
     fs.mkdirSync(resources, { recursive: true })
     fs.writeFileSync(path.join(src, 'main/main.js'), shell)
-    fs.writeFileSync(path.join(src, 'package.json'), JSON.stringify({ name: 'acmedesk-desktop', version, ...(marker && { awdReleaseBuild: marker }) }))
+    const packageJson = JSON.stringify({ name: 'acmedesk-desktop', version, ...(marker && { awdReleaseBuild: marker }) })
+    fs.writeFileSync(path.join(src, 'package.json'), packageJson)
     // createPackage() lists files with glob, which the overrides in package.json make unusable for it
     await asar.createPackageFromFiles(src, path.join(resources, 'app.asar'), ['main', 'main/main.js', 'package.json'].map((f) => path.join(src, f)))
+    // It returns before its last bytes are on disk
+    while (!fs.readFileSync(path.join(resources, 'app.asar')).includes(packageJson)) await new Promise((resolve) => setTimeout(resolve, 5))
     execFileSync(process.execPath, ['-e', "const c=require('./electron-builder.config.cjs'),{loadBrand}=require('../brand/tools/lib/brand.cjs');require('fs').writeFileSync(process.argv[1],JSON.stringify(c.packagedBrand(loadBrand())))", path.join(resources, 'brand.json')], { cwd: DESKTOP, env })
     // What the installed app holds besides the shell: the first group travels in an update, the second does not
     for (const [name, text] of Object.entries({
-      'backend/app.jar': jar, 'frontend/dist/build/h5/index.html': 'new page', 'frontend/dist/zetaoffice/editor.html': 'editor',
-      'backend/lib/poi-5.jar': `signed ${Math.random()}`, 'mcp-stdio-bridge/bridge.mjs': 'bridge', 'frontend/dist/zetaoffice/cjk.ttc': 'font',
+      'backend/app.jar': appJar, 'frontend/dist/build/h5/index.html': 'new page', 'frontend/dist/zetaoffice/editor.html': 'editor',
+      'backend/lib/poi-5.jar': jar({ 'a/A.class': javaClass('a'), 'lib/a.dylib': signedProgram(), 'inner.zip': jar({ 'b.txt': 'b' }) }),
+      'backend/lib/plugin-api-1.4.0.jar': jar({ 'p/Files.class': javaClass('v1'), 'META-INF/MANIFEST.MF': 'm' }),
+      'jre/release': '21', 'python/lib/site.py': 'py', 'official-plugins/search/manifest.json': '{}', 'mcp-stdio-bridge/bridge.mjs': 'bridge', 'frontend/dist/zetaoffice/cjk.ttc': 'font',
       'frontend/dist/zetaoffice/lowa/soffice.wasm': 'engine', 'skills/a/skill.yml': 'skill', ...files,
     })) {
       fs.mkdirSync(path.dirname(path.join(resources, name)), { recursive: true })
@@ -58,7 +91,7 @@ async function workshop(t, { features = {} } = {}) {
     before(dir)
     const parts = fs.mkdtempSync(path.join(root, 'parts-'))
     for (const d of ['h5', 'zetaoffice']) fs.mkdirSync(path.join(parts, d), { recursive: true })
-    fs.writeFileSync(path.join(parts, 'app.jar'), jar)
+    fs.writeFileSync(path.join(parts, 'app.jar'), appJar)
     fs.writeFileSync(path.join(parts, 'h5/index.html'), 'new page')
     fs.writeFileSync(path.join(parts, 'zetaoffice/editor.html'), 'editor')
     execFileSync('tar', ['-czf', path.join(dir, 'update-parts.tar.gz'), '-C', parts, 'app.jar', 'h5', 'zetaoffice'])
@@ -195,7 +228,9 @@ test('a change that an update inside the app cannot carry needs a higher X.Y, on
   await refused('app.asar', { shell: 'changed shell' })
   await refused('app.asar', { shell: 'changed shell' }, 'win-x64')
   await refused('backend', { files: { 'backend/lib/new-1.jar': 'x' } }, 'win-x64')
-  await refused('backend', { files: { 'backend/lib/plugin-api-1.4.0.jar': 'x' } })
+  await refused('backend', { files: { 'backend/lib/plugin-api-1.4.0.jar': jar({ 'p/Files.class': javaClass('v2'), 'META-INF/MANIFEST.MF': 'm' }) } })
+  await refused('backend', { files: { 'backend/lib/plugin-api-1.4.0.jar': jar({ 'p/Renamed.class': javaClass('v1'), 'META-INF/MANIFEST.MF': 'm' }) } })
+  await refused('backend', { files: { 'backend/lib/poi-5.jar': jar({ 'a/A.class': javaClass('a'), 'lib/a.dylib': signedProgram(), 'inner.zip': jar({ 'b.txt': 'changed' }) }) } })
   await refused('mcp-stdio-bridge', { files: { 'mcp-stdio-bridge/bridge.mjs': 'changed' } })
   await refused('frontend', { files: { 'frontend/dist/zetaoffice/cjk-new.ttf': 'font' } })
   await refused('frontend', { files: { 'frontend/dist/zetaoffice/lowa/soffice.wasm': 'other engine' } }, 'win-x64')
@@ -206,6 +241,21 @@ test('a change that an update inside the app cannot carry needs a higher X.Y, on
   // The brand in the shell counts as well
   changeJson(path.join(w.env.AWD_BRAND_DIR, 'palette.json'), (p) => { p.roles.light.border = '#123456' })
   await refused('brand.json', {})
+})
+
+test('a record that lacks a part of one platform is refused before anything is signed', unix, async (t) => {
+  const w = await workshop(t)
+  const refused = async (platform, change, reason) => {
+    await w.both(VERSION)
+    changeJson(path.join(w.root, `results/${platform}-${VERSION}/build-${platform}.json`), change)
+    const r = w.make(VERSION, 'www')
+    assert.notEqual(r.status, 0, String(reason))
+    assert.match(r.stderr, reason)
+    assert.ok(!fs.existsSync(path.join(w.root, 'www')))
+  }
+  await refused('win-x64', (r) => { r.installed = {} }, /win-x64 .*lacks .*Electron.*app\.asar.*backend.*jre.*python/)
+  await refused('mac-arm64', (r) => { delete r.installed.jre }, /mac-arm64 .*lacks installed jre\./)
+  await refused('win-x64', (r) => { r.installed.backend = 'x' }, /win-x64 .*lacks installed backend\./)
 })
 
 test('without the published feed there is no new one; a first release is said with --first', unix, async (t) => {

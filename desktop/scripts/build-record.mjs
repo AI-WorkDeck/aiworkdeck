@@ -12,6 +12,7 @@ import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { openContainer } from '../../brand/tools/lib/archive.mjs'
 
 const require = createRequire(import.meta.url)
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -45,27 +46,42 @@ function inUpdate(name) {
   return name === 'backend/app.jar' || name.startsWith('frontend/dist/build/h5/') || (!!editor && !zetaExcluded(editor[1]))
 }
 
+/** The parts every complete app has: what package.json puts into its resources, the shell and Electron itself. */
+export const PARTS = ['Electron', 'app.asar', ...new Set(require('../package.json').build.extraResources.map(({ to }) => to.split('/')[0]))]
+
+/**
+ * What a file holds, the same for two builds of one source. An archive counts by the names and contents of its entries,
+ * not by their times or order. Programs count with their name only, because signing changes them (Mach-O, Windows; a
+ * Java class starts like a Mach-O for several processors, whose count is small), and so do the caches of Java and
+ * Python and Java's module file (jre/release holds the version).
+ */
+function contentOf(name, data) {
+  const magic = data.toString('hex', 0, 4)
+  if (magic === 'cffaedfe' || (magic === 'cafebabe' && data.readUInt32BE(4) < 40) || magic.startsWith('4d5a')) return ''
+  if (/\.(jsa|pyc)$|^jre\/lib\/modules$/.test(name)) return ''
+  if (magic === '504b0304' || magic.startsWith('1f8b08')) {
+    const entries = openContainer(name, data).members.map((m) => [m.name, contentOf(m.name, typeof m.data === 'function' ? m.data() : m.data)])
+    return sha256(JSON.stringify(entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))))
+  }
+  return sha256(data)
+}
+
 /**
  * { part: hash } of everything in the finished app that an update does not carry; a part is a file or folder of its
- * resources, the rest is "Electron". Some files differ between two builds of the same source and count with their name
- * only: programs and jars that signing changes (the jar's name holds the version; plugin-api is our own), Java's and
- * Python's caches, Java's module file (jre/release holds the version).
+ * resources, the rest is "Electron".
  */
 function installedParts(app, resources, version) {
   const parts = {}
   const add = (part, name, content) => (parts[part] ||= []).push([name, content])
   add('Electron', 'version', require('electron/package.json').version)
-  const nameOnly = (name, data) => /\.(jsa|pyc)$|^jre\/lib\/modules$/.test(name) || (/\.jar$/.test(name) && !/\/plugin-api-/.test(name)) ||
-    ['cffaedfe', 'cafebabe'].includes(data.toString('hex', 0, 4)) || data.toString('latin1', 0, 2) === 'MZ'
   for (const file of filesOf(app)) {
     const inResources = path.relative(resources, file)
     const own = !inResources.startsWith('..')
     const name = posix(own ? inResources : path.relative(app, file))
     if (own ? inUpdate(name) || name === 'app.asar' : /(^|\/)(_CodeSignature\/|CodeResources$)/.test(name)) continue
     const data = fs.readFileSync(file)
-    let content = ''
+    let content = contentOf(name, data)
     if (name.endsWith('Info.plist')) content = data.toString().replaceAll(version, '').replace(/<key>ElectronAsarIntegrity<\/key>\s*<dict>[\s\S]*?<\/dict>\s*<\/dict>/, '')
-    else if (!nameOnly(name, data)) content = sha256(data)
     add(own ? name.split('/')[0] : 'Electron', name, content)
   }
   const asar = require('@electron/asar')
@@ -73,7 +89,7 @@ function installedParts(app, resources, version) {
   for (const file of asar.listPackage(archive).map((f) => f.replace(/^[\\/]/, '')).sort()) {
     if ('files' in asar.statFile(archive, file)) continue
     const data = asar.extractFile(archive, file)
-    add('app.asar', file.replaceAll('\\', '/'), file === 'package.json' ? JSON.stringify({ ...JSON.parse(data), version: '' }) : sha256(data))
+    add('app.asar', file.replaceAll('\\', '/'), file === 'package.json' ? JSON.stringify({ ...JSON.parse(data), version: '' }) : contentOf(file, data))
   }
   return Object.fromEntries(Object.entries(parts).map(([part, files]) => [part, sha256(JSON.stringify(files))]))
 }
