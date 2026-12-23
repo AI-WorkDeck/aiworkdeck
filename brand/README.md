@@ -1,0 +1,95 @@
+<!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
+# Brand folder
+
+A brand is one folder: names, company, addresses, keys, IDs, colours, fonts, pictures, legal texts and switches. All
+three repos (this one, aiworkdeck-website, aiworkdeck-mobile) build from it. `aiworkdeck/` is the default brand and
+`fixtures/acme/` is a made-up brand for tests.
+
+**State:** step 0. The folder and its tools exist; the product does not read them yet. Until a reader has moved here,
+the old source file still decides, and both must hold the same value.
+
+## Make your own brand
+
+1. Copy `brand/fixtures/acme/` to a folder in your own repo, outside this one. Change every value. A value you do not
+   know yet may be `"TODO ..."`.
+2. Check it: `node brand/tools/validate.mjs --draft /path/to/your-brand`. It lists the open items.
+3. Build with `AWD_BRAND_DIR=/path/to/your-brand` (absolute path) in every build step. For a development build with
+   open items, also set `AWD_BRAND_DRAFT=1`; they show as `TODO`.
+4. Before a release: `node brand/tools/validate.mjs --release /path/to/your-brand` must pass, and
+   `node brand/tools/check-output.mjs --brand /path/to/your-brand <build output>` must find nothing.
+
+Do not edit any other tracked file. After a full build, `git status --porcelain` must print nothing; then an update is a
+plain fast-forward.
+
+**Never put a secret in the folder:** no private keys, certificates, keystores, provisioning profiles, API keys or
+passwords. They stay in your CI secrets and on your servers. The validator refuses the usual file types.
+
+## Files
+
+| Path | Content |
+|---|---|
+| `brand.json` | names, company, sites and hosts, update feed, keys, IDs, messages, switches; every key is described in `schema/brand-schema.json` |
+| `palette.json` | colours for light and dark, and the phone colour groups |
+| `theme.json` | fonts, corner radius, shadows, gradients |
+| `copy.json` | tagline, lead and other short lines |
+| `logo/`, `art/`, `fonts/` | pictures and font files named in the JSON files |
+| `keys/*.pub.pem` | public keys, one Ed25519 key per file |
+| `legal/<site>/<lang>/` | `terms.md`, `privacy.md`, `mobile-privacy.md`, `marketplace-terms.md`. A brand must bring the first two for each of its sites (`cn`: `zh-CN`, `intl`: `en-US`) |
+| `templates/` | emails and blank documents, see `templates.md` |
+| `store/<channel>/<locale>/` | store texts, one plain file per field |
+
+### Pictures
+
+| Key | Size | Used for |
+|---|---|---|
+| `logo.mark` | square SVG, or PNG of 1024 px, transparent | favicon, in-app mark, tray |
+| `logo.markMono` | the same in one colour | tray, Android themed icon |
+| `logo.lockup` | mark and name side by side, transparent | sign-in, website header, emails |
+| `appIcon.desktop`, `appIcon.mobile` | 1024x1024 PNG (mobile: no transparency) | installers, iOS, stores |
+| `appIcon.androidForeground`, `.androidMonochrome` | 432x432 PNG, drawing inside the middle 66% | Android launcher |
+| `appIcon.office` | square PNG, readable at 16 px | Office and WPS ribbon |
+| `art.dmgBackground` | 660x420 PNG, and `@2x` next to it | macOS installer window |
+| `art.installerSidebar`, `.installerHeader` | 164x314 and 150x57 BMP | Windows installer |
+| `art.og` | 1200x630 PNG | share picture of the website |
+
+## Tokens in texts
+
+Source texts name the brand with tokens, replaced once when a language is loaded, never on text a user typed.
+
+| Token | Value |
+|---|---|
+| `[[brand]]`, `[[brand.short]]` | product name in the language |
+| `[[brand:<form>]]` | inflected name, for languages that attach endings (`forms.json`: Turkish and Korean) |
+| `[[company]]`, `[[company.short]]` | company name, Chinese in zh-CN and zh-TW, English otherwise |
+| `[[support.email]]`, `[[web.host]]`, `[[web.origin]]` | from the active site |
+| `[[source.url]]` | empty when the brand has no `source`; hide the sentence in that case |
+
+A form in `brand.json` is the whole inflected text (`"loc": "AI WorkDeck'te"`).
+
+## Interface
+
+`tools/lib/brand.mjs` (ES modules) and `tools/lib/brand.cjs` (CommonJS) export the same functions. They need Node and
+nothing else. **Names, arguments and fields are only ever added.**
+
+```js
+import { loadBrand, resolveBrand, resolveTokens } from '../brand/tools/lib/brand.mjs'
+
+const loaded = loadBrand()              // AWD_BRAND_DIR or the default brand; throws on TODO unless AWD_BRAND_DRAFT=1
+loaded.brand.ids.desktop.appId          // brand.json, palette.json, theme.json and copy.json as they are
+const brand = resolveBrand(loaded)      // one JSON object to ship inside a build
+resolveTokens('About [[brand]]', brand.tokens.cn['en-US'])
+```
+
+| Export | Result |
+|---|---|
+| `loadBrand({ dir, env, draft })` | `{ dir, id, isDefault, draft, brand, palette, theme, copy }` |
+| `resolveBrand(loaded)` | `brand.json` plus `isDefault`, `draft`, `copy`, `theme`, `keys` (`update` and `trial`: PEM or null; `registry` and `pack`: list of PEM) and `tokens[site][locale]` |
+| `tokenValues(loaded, locale, site)` | the token table of one language; accepts the locale codes of all three repos |
+| `resolveTokens(text, table)`, `resolveDeep(value, table)` | text or nested texts with tokens replaced; an unknown form throws |
+| `assetPath(loaded, 'logo.mark')` | absolute path, or null when the brand has none |
+| `publicKeys(loaded, 'update' \| 'registry' \| 'pack' \| 'trial')` | PEM text |
+| `enabledSites(loaded)`, `canonicalLocale(code)`, `brandDir(env)` | small helpers |
+
+Browser code imports `tools/lib/tokens.mjs`, which holds only the token functions and has no Node imports.

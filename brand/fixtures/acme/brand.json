@@ -1,0 +1,279 @@
+{
+  "$schema": "../../schema/brand-schema.json",
+  "schemaVersion": 1,
+  "id": "acme",
+  "name": {
+    "full": "Acme Desk",
+    "short": "Acme",
+    "ascii": "AcmeDesk",
+    "locales": {
+      "zh-CN": {
+        "full": "顶点案头",
+        "short": "顶点",
+        "secondLine": "虚构的测试品牌"
+      },
+      "zh-TW": {
+        "full": "頂點案頭",
+        "short": "頂點"
+      },
+      "tr-TR": {
+        "forms": {
+          "acc": "Acme Desk'i",
+          "dat": "Acme Desk'e",
+          "gen": "Acme Desk'in",
+          "loc": "Acme Desk'te",
+          "abl": "Acme Desk'ten",
+          "rel": "Acme Desk'teki"
+        }
+      },
+      "ko-KR": {
+        "full": "애크미 데스크",
+        "short": "애크미",
+        "forms": {
+          "subj": "애크미 데스크가",
+          "obj": "애크미 데스크를",
+          "topic": "애크미 데스크는",
+          "with": "애크미 데스크와",
+          "dir": "애크미 데스크로"
+        }
+      }
+    }
+  },
+  "company": {
+    "legalName": {
+      "zh": "顶点测试有限公司",
+      "en": "Acme Testing Ltd"
+    },
+    "shortName": {
+      "zh": "顶点测试",
+      "en": "Acme Testing"
+    },
+    "copyrightHolder": "Acme Testing Ltd",
+    "registrationNo": "000000000000000000",
+    "registrationLabel": {
+      "zh": "统一社会信用代码",
+      "en": "Unified Social Credit Code"
+    },
+    "registeredAddress": {
+      "zh": "测试市测试路1号",
+      "en": "1 Test Road, Testville"
+    },
+    "incorporatedOn": "2000-01-01",
+    "registrationAuthority": {
+      "zh": "测试市登记机关",
+      "en": "Testville Registry"
+    },
+    "legalRepresentative": {
+      "zh": "测试代表",
+      "en": "Test Representative"
+    }
+  },
+  "contact": {
+    "supportEmail": "help@acmedesk.example"
+  },
+  "sites": {
+    "default": "cn",
+    "cn": {
+      "enabled": true,
+      "displayName": {
+        "zh": "顶点案头 测试站甲",
+        "en": "Acme Desk Test Site A"
+      },
+      "contactEmail": "help@acmedesk.example",
+      "web": {
+        "origin": "https://www.acmedesk.example",
+        "aliases": [
+          "https://acmedesk.example"
+        ]
+      },
+      "hosts": {
+        "account": "https://www.acmedesk.example",
+        "registry": "https://www.acmedesk.example/api/registry",
+        "telemetry": "https://www.acmedesk.example/api/telemetry",
+        "packs": [
+          "https://www.acmedesk.example/plugin-packs"
+        ],
+        "accountPage": "https://www.acmedesk.example/account",
+        "cloudBackend": "https://api.acmedesk.example",
+        "feedbackIngest": "https://api.acmedesk.example/api/feedback/ingest",
+        "caseLibrary": "https://library.acmedesk.example",
+        "downloads": "https://files.acmedesk.example"
+      },
+      "filing": {
+        "icp": "测ICP备00000000号-1",
+        "appIcp": "测ICP备00000000号-1A"
+      },
+      "legal": {
+        "textsDir": "legal/cn",
+        "forum": {
+          "zh": "测试仲裁机构",
+          "en": "Test Arbitration Body"
+        },
+        "governingLaw": {
+          "zh": "测试法域法律",
+          "en": "the laws of Testland"
+        },
+        "termsEffective": "2026-01-01",
+        "privacyEffective": "2026-01-01",
+        "crossBorderConsent": true
+      }
+    },
+    "intl": {
+      "enabled": true,
+      "displayName": {
+        "zh": "顶点案头 测试站乙",
+        "en": "Acme Desk Test Site B"
+      },
+      "contactEmail": "help@acmedesk.test",
+      "web": {
+        "origin": "https://www.acmedesk.test",
+        "aliases": [
+          "https://acmedesk.test"
+        ]
+      },
+      "hosts": {
+        "account": "https://www.acmedesk.test",
+        "registry": "https://www.acmedesk.test/api/registry",
+        "telemetry": "https://www.acmedesk.test/api/telemetry",
+        "packs": [
+          "https://www.acmedesk.test/plugin-packs"
+        ],
+        "accountPage": "https://www.acmedesk.test/account",
+        "cloudBackend": "https://api.acmedesk.test",
+        "feedbackIngest": "https://api.acmedesk.test/api/feedback/ingest",
+        "caseLibrary": "https://library.acmedesk.test",
+        "downloads": "https://files.acmedesk.test"
+      },
+      "filing": {},
+      "legal": {
+        "textsDir": "legal/intl",
+        "forum": {
+          "zh": "测试仲裁机构",
+          "en": "Test Arbitration Body"
+        },
+        "governingLaw": {
+          "zh": "测试法域法律",
+          "en": "the laws of Testland"
+        },
+        "termsEffective": "2026-01-01",
+        "privacyEffective": "2026-01-01",
+        "crossBorderConsent": false
+      }
+    }
+  },
+  "update": {
+    "enabled": true,
+    "manifestUrls": {
+      "default": [
+        "https://www.acmedesk.example/update/desktop/manifest.json"
+      ]
+    },
+    "publicKey": "keys/update.pub.pem",
+    "majorDownloadPage": "https://www.acmedesk.example"
+  },
+  "trust": {
+    "registryKeys": [
+      "keys/registry.pub.pem"
+    ],
+    "trialCodeKey": "keys/trial.pub.pem"
+  },
+  "ids": {
+    "dataDirName": ".acmedesk",
+    "ports": [
+      5469,
+      5569,
+      5669
+    ],
+    "urlScheme": null,
+    "documentAiAuthor": "Acme AI",
+    "totpIssuer": "Acme Desk",
+    "desktop": {
+      "appId": "example.acmedesk.desktop",
+      "packageName": "acmedesk-desktop",
+      "winProgId": "example.acmedesk.desktop.Document",
+      "artifactBaseName": "Acme-Desk"
+    },
+    "office": {
+      "addinId": "20733bd9-b712-41b2-9606-2d3b52bf759f",
+      "wpsAddinName": "acmedesk"
+    },
+    "ios": {
+      "teamId": "ACMETEST00",
+      "bundleId": "example.acmedesk.mobile"
+    },
+    "android": {
+      "applicationIdIntl": "example.acmedesk.mobile.intl",
+      "applicationIdCn": "example.acmedesk.mobile.cn",
+      "wxpayAppId": "",
+      "signingKeyAlias": "acmedesk"
+    },
+    "miniprogram": {
+      "appId": "wx00000000000000ac",
+      "projectName": "Acme Desk Mini"
+    },
+    "harmony": {
+      "bundleName": "example.acmedesk.mobile.harmony"
+    }
+  },
+  "messaging": {
+    "sms": {
+      "signName": "顶点测试",
+      "templateCode": "SMS_000000001",
+      "intlTemplate": "Your [[brand]] code is {code}. It expires in 5 minutes."
+    },
+    "mail": {
+      "fromName": "Acme Desk",
+      "templatesDir": "templates/email"
+    }
+  },
+  "assets": {
+    "logo": {
+      "mark": "logo/mark.png",
+      "markMono": "logo/mark-mono.svg",
+      "lockup": "logo/lockup.png"
+    },
+    "appIcon": {
+      "desktop": "logo/app-icon-desktop.png",
+      "mobile": "logo/app-icon-mobile.png",
+      "androidForeground": "logo/android-foreground.png",
+      "androidBackground": "#614586",
+      "office": "logo/app-icon-office.png"
+    },
+    "art": {
+      "dmgBackground": "art/dmg-background.png",
+      "installerSidebar": "art/installer-sidebar.bmp",
+      "installerHeader": "art/installer-header.bmp",
+      "og": "art/og.png"
+    }
+  },
+  "features": {
+    "buildProfile": "standard",
+    "excludeServices": [
+      "kokoro-service"
+    ],
+    "excludePacks": [],
+    "excludePlugins": [
+      "theme-anime-twilight"
+    ],
+    "locales": [
+      "en-US",
+      "zh-CN",
+      "zh-TW",
+      "ja-JP",
+      "ko-KR",
+      "tr-TR"
+    ],
+    "darkMode": true,
+    "trialCodes": true,
+    "donations": false,
+    "openSourceCards": false,
+    "marketingContent": "none",
+    "mobileAssistantUpsell": true,
+    "baoqingtianRechargeHint": false,
+    "baoqingtianPointsBilling": false
+  },
+  "store": {
+    "dir": "store",
+    "primaryCategory": "BUSINESS"
+  }
+}

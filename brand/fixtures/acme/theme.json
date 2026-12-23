@@ -1,0 +1,46 @@
+{
+  "fonts": {
+    "sans": "'Acme Sans', 'Segoe UI', sans-serif",
+    "serif": "'Acme Sans', Georgia, serif",
+    "mono": "Consolas, monospace",
+    "files": [
+      {
+        "family": "Acme Sans",
+        "src": "fonts/AcmeSans-Regular.ttf",
+        "weight": "400",
+        "style": "normal",
+        "licence": "Made for this fixture; one glyph (A)."
+      }
+    ]
+  },
+  "radius": {
+    "sm": 8,
+    "md": 12,
+    "dialog": 16,
+    "lg": 20,
+    "mobile": {
+      "sm": 12,
+      "md": 18,
+      "lg": 26,
+      "field": 26,
+      "pill": 999
+    }
+  },
+  "shadows": {
+    "island": {
+      "light": "0 2px 10px rgba(39, 39, 28, 0.05), 0 0 0 1px rgba(43, 43, 32, 0.09)",
+      "dark": "0 4px 18px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.07)"
+    },
+    "card": {
+      "light": "0 1px 3px rgba(39, 39, 28, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.8)",
+      "dark": "0 2px 6px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.05)"
+    },
+    "btn": {
+      "light": "0 1px 2px rgba(39, 39, 28, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.85)",
+      "dark": "0 1px 2px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.08)"
+    }
+  },
+  "gradients": {
+    "signIn": "linear-gradient(135deg, #573383, #432666)"
+  }
+}

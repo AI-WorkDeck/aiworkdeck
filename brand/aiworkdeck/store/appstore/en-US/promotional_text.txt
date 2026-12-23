@@ -1,0 +1,1 @@
+For lawyers, auditors and inspection engineers: shoot on your phone, and it's filed with a SHA-256 digest, time and coordinates into your project folder.

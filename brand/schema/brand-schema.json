@@ -1,0 +1,496 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "brand-schema.json",
+  "title": "AI WorkDeck brand folder, schema version 1",
+  "description": "Validates brand.json. The other JSON files of a brand folder are validated by the definitions under $defs: palette.json -> #/$defs/palette, theme.json -> #/$defs/theme, copy.json -> #/$defs/copy. 'Read by' in each description names the repos that consume the key: D = aiworkdeck (desktop shell), F = aiworkdeck (frontend), B = aiworkdeck (backend), O = aiworkdeck (Office and WPS add-in), P = aiworkdeck (official plugins), W = aiworkdeck-website, M = aiworkdeck-mobile. Any string value that starts with 'TODO' is an open item: 'brand validate --draft' lists it and carries on, 'brand validate --release' fails on it. All paths are relative to the brand folder. No secret may appear in any file of the folder.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "id", "name", "company", "contact", "sites", "update", "trust", "ids", "messaging", "assets", "features"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "schemaVersion": { "const": 1, "description": "Bumped only when a required key is added or a key changes meaning. brand/CHANGELOG.md lists what a brand folder must add for each bump. Read by: all." },
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,30}$", "description": "Machine name of the brand. 'aiworkdeck' is the default brand; every other id is a non-default build and is subject to the leak check. Used in build artefact names and generated folder names. Read by: all. Example: \"baoqingtian\"." },
+
+    "name": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["full", "short", "ascii", "locales"],
+      "description": "Product name. Read by: all.",
+      "properties": {
+        "full": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "^[^@|{}\\[\\]<>\"\\\\]+$", "description": "Name used where no language applies: window title before the language is known, installer and bundle name, log lines, the default of name.locales.*.full. Example: \"AI WorkDeck\"." },
+        "short": { "type": "string", "minLength": 1, "maxLength": 16, "pattern": "^[^@|{}\\[\\]<>\"\\\\]+$", "description": "Short name for tight places (home-screen label, dock, Android launcher, one-word mentions such as 'your [[brand.short]] account'). Example: \"AI WorkDeck\" (default brand: same as full)." },
+        "ascii": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9]{1,30}$", "description": "ASCII token with no spaces, for the HTTP User-Agent product, file names of installers and other places that cannot hold spaces or CJK. Example: \"AIWorkDeck\"." },
+        "locales": {
+          "type": "object",
+          "description": "Per-language names, keyed by the desktop locale code (zh-CN, zh-TW, en-US, ar-SA, de-DE, el-GR, es-ES, fr-FR, hi-IN, id-ID, it-IT, ja-JP, ko-KR, ms-MY, nl-NL, pt-BR, ru-RU, th-TH, tr-TR, vi-VN). brand/locales.json in the kit maps these codes to the website codes (zh, zh-hant, en, pt, ...) and the mobile codes (zh-Hans, zh-Hant, ...). A language that is missing here uses name.full and name.short. Every language listed in features.locales must provide the grammar forms that brand/forms.json lists for it.",
+          "propertyNames": { "pattern": "^[a-z]{2}-[A-Z]{2}$" },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "full": { "type": "string", "minLength": 1, "maxLength": 40, "description": "Token [[brand]] in this language." },
+              "short": { "type": "string", "minLength": 1, "maxLength": 16, "description": "Token [[brand.short]] in this language." },
+              "secondLine": { "type": "string", "maxLength": 40, "description": "Optional second line shown under the name on the sign-in panel, the About window and the website header in this language only. Leave out for no second line; the default brand has none." },
+              "forms": {
+                "type": "object",
+                "description": "Inflected forms of the full name, for languages that attach endings to it. Key = form id used in source as [[brand:<form>]]; value = the complete inflected text. Needed today: tr-TR {acc, dat, gen, loc, abl, rel} and ko-KR {subj, obj, topic, with, dir}. Example tr-TR: {\"acc\": \"AI WorkDeck'i\", \"loc\": \"AI WorkDeck'te\"}.",
+                "propertyNames": { "pattern": "^[a-z]{2,8}$" },
+                "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 60 }
+              }
+            }
+          }
+        }
+      }
+    },
+
+    "company": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["legalName", "shortName", "copyrightHolder"],
+      "description": "The operating company shown to users. Read by: D (About window, installer), F (settings page), B (emails), O (legal notice), W (footer, company page, legal pages), M (settings, store listing).",
+      "properties": {
+        "legalName": { "$ref": "#/$defs/zhEn", "description": "Token [[company]]. Example: {\"zh\": \"北京公富信息技术有限公司\", \"en\": \"BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED\"}." },
+        "shortName": { "$ref": "#/$defs/zhEn", "description": "Token [[company.short]]." },
+        "copyrightHolder": { "type": "string", "description": "Text after 'Copyright <year>' in the installer, bundle metadata and About window. Example: \"BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED and AI WorkDeck contributors\"." },
+        "registrationNo": { "type": "string", "description": "Company registration number (统一社会信用代码). Read by: W." },
+        "registrationLabel": { "$ref": "#/$defs/zhEn" },
+        "registeredAddress": { "$ref": "#/$defs/zhEn", "description": "Required by the website build for any site that sells to consumers (the build fails on an empty address, as today)." },
+        "incorporatedOn": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "registrationAuthority": { "$ref": "#/$defs/zhEn" },
+        "legalRepresentative": { "$ref": "#/$defs/zhEn" }
+      }
+    },
+
+    "contact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["supportEmail"],
+      "description": "Contact details that do not depend on the site. Per-site addresses are under sites.<id>.contactEmail.",
+      "properties": {
+        "supportEmail": { "type": "string", "format": "email", "description": "Token [[support.email]] when the active site gives none. Read by: B (error texts), F, M. Example: \"hi@aiworkdeck.com\"." },
+        "securityEmail": { "type": "string", "format": "email" },
+        "phone": { "type": "string" }
+      }
+    },
+
+    "sites": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["default"],
+      "description": "The product knows two account sites, 'cn' and 'intl' (site.json on the desktop, SITE_ID on the website, AccountRegion on mobile). A brand gives one or both. A site that is absent or has enabled=false is not offered anywhere, and the site picker is hidden when only one remains. Read by: all.",
+      "properties": {
+        "default": { "enum": ["cn", "intl"], "description": "Site used when the user has not chosen (ai.account.default-site)." },
+        "cn": { "$ref": "#/$defs/site" },
+        "intl": { "$ref": "#/$defs/site" }
+      },
+      "anyOf": [{ "required": ["cn"] }, { "required": ["intl"] }]
+    },
+
+    "update": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled"],
+      "description": "Desktop in-app update. Read by: D (update-service.js), W (serves the feed), release CI (signs the manifest with the matching private key, which is a CI secret and never in this folder).",
+      "properties": {
+        "enabled": { "type": "boolean", "description": "false = the app never checks for updates (no request is made)." },
+        "manifestUrls": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["default"],
+          "description": "Signed manifest addresses, tried in order. 'default' is used for site cn and before a site is chosen; 'intl' (optional) is the order for site intl. A non-default brand must not list any address of the default brand: the validator rejects it.",
+          "properties": {
+            "default": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/httpsUrl" } },
+            "intl": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/httpsUrl" } }
+          }
+        },
+        "publicKey": { "$ref": "#/$defs/pubKeyPath", "description": "Ed25519 public key that verifies the manifest. Example: \"keys/update.pub.pem\"." },
+        "majorDownloadPage": { "$ref": "#/$defs/httpsUrl", "description": "Page opened when a full new version cannot be installed in place." }
+      },
+      "if": { "properties": { "enabled": { "const": true } } },
+      "then": { "required": ["manifestUrls", "publicKey", "majorDownloadPage"] }
+    },
+
+    "trust": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["registryKeys"],
+      "description": "Public keys the product trusts for downloaded code. Read by: B (ai.plugins.registry-public-key, PackProperties, LicenseService), W (signs with the matching private keys from its own environment).",
+      "properties": {
+        "registryKeys": { "type": "array", "items": { "$ref": "#/$defs/pubKeyPath" }, "description": "Keys that verify marketplace plugins and skills. Several keys are allowed during a rotation. Empty list = every online install is refused." },
+        "packKeys": { "type": "array", "items": { "$ref": "#/$defs/pubKeyPath" }, "description": "Keys that verify native packs. Leave out to use registryKeys (today's behaviour)." },
+        "trialCodeKey": { "anyOf": [{ "$ref": "#/$defs/pubKeyPath" }, { "type": "null" }], "description": "Key that verifies offline trial codes. null = trial codes are switched off." }
+      }
+    },
+
+    "ids": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dataDirName", "ports", "desktop", "documentAiAuthor", "totpIssuer"],
+      "description": "Identifiers that keep two brands apart on one computer or phone. The validator rejects a non-default brand that reuses any value of the default brand in this block.",
+      "properties": {
+        "dataDirName": { "type": "string", "pattern": "^\\.[a-z][a-z0-9-]{2,30}$", "description": "Folder under the user's home that holds the local database, preferences, logs, packs and models. Read by: D (awd-home.js), B (BrandPaths). Example: \".aiworkdeck\"." },
+        "ports": { "type": "array", "minItems": 3, "maxItems": 3, "uniqueItems": true, "items": { "type": "integer", "minimum": 1024, "maximum": 65535 }, "description": "Local backend port chain of the packaged desktop app, first free one wins. Read by: D (backend-service.js), O (settings.js probes the same chain). Example: [5269, 5369, 5169]." },
+        "urlScheme": { "anyOf": [{ "type": "string", "pattern": "^[a-z][a-z0-9+.-]{2,30}$" }, { "type": "null" }], "description": "OS-registered URL scheme of the desktop app. null = none is registered (today's behaviour). 'checkba' is not allowed here: checkba:// is the in-document link format and stays the same in every brand." },
+        "documentAiAuthor": { "type": "string", "minLength": 1, "maxLength": 40, "description": "Author name written on AI tracked changes and comments inside the user's Word files. Read by: F (zetaoffice office_thread.js), B, O. Example: \"AI WorkDeck\"." },
+        "totpIssuer": { "type": "string", "description": "Issuer shown in the user's authenticator app. Read by: B, W." },
+        "desktop": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["appId", "packageName", "winProgId", "artifactBaseName"],
+          "properties": {
+            "appId": { "$ref": "#/$defs/reverseDns", "description": "macOS bundle id and Windows AppUserModelID. Example: \"com.aiworkdeck.desktop\". Read by: D (electron-builder config)." },
+            "packageName": { "type": "string", "pattern": "^[a-z][a-z0-9-]{2,40}$", "description": "Electron package name; decides the Electron userData folder name on Windows and Linux installs made before productName existed. Example: \"aiworkdeck-desktop\"." },
+            "winProgId": { "type": "string", "description": "Windows file-association ProgID. Example: \"com.aiworkdeck.desktop.Document\". Read by: D (file-associations.nsh)." },
+            "artifactBaseName": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,40}$", "description": "First part of installer file names. Example: \"AI-WorkDeck\"." }
+          }
+        },
+        "office": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["addinId"],
+          "properties": {
+            "addinId": { "type": "string", "format": "uuid", "description": "<Id> of the Office add-in manifest. Read by: O (build-manifest.mjs). Example: \"5d9024e8-b355-46a1-ad19-e47aa9f12f65\"." },
+            "wpsAddinName": { "type": "string", "description": "Name under which the WPS add-in registers itself. Read by: O (build-wps.mjs)." }
+          }
+        },
+        "ios": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["teamId", "bundleId"],
+          "description": "Read by: M (ios/project.yml through Brand.xcconfig, fastlane).",
+          "properties": {
+            "teamId": { "type": "string", "pattern": "^([A-Z0-9]{10}|TODO.*)$" },
+            "bundleId": { "$ref": "#/$defs/reverseDns", "description": "Main app. The Live Activity and Watch bundle ids are derived: <bundleId>.LiveActivity and <bundleId>.watchkitapp." },
+            "keychainService": { "type": "string", "description": "Keychain service name for the saved session. Leave out to use <bundleId>.session. The default brand sets \"com.aiworkdeck.mobile.session\" so existing users stay signed in." }
+          }
+        },
+        "android": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Read by: M (android/app/build.gradle.kts). The Kotlin code namespace stays com.aiworkdeck.mobile in every brand; only the application ids change.",
+          "properties": {
+            "applicationIdIntl": { "$ref": "#/$defs/reverseDns", "description": "Google Play flavour. Example: \"com.aiworkdeck.mobile\"." },
+            "applicationIdCn": { "$ref": "#/$defs/reverseDns", "description": "Mainland flavour. Example: \"com.aiworkdeck.mobile.cn\"." },
+            "wxpayAppId": { "type": "string", "description": "WeChat Open Platform app id for in-app WeChat Pay (public id, not a secret). Empty string = WeChat Pay is off." },
+            "signingKeyAlias": { "type": "string", "description": "Alias prefix inside the release keystore. The keystore and its passwords are secrets and stay outside this folder." }
+          }
+        },
+        "miniprogram": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["appId"],
+          "description": "Read by: M (project.config.json is generated).",
+          "properties": {
+            "appId": { "type": "string", "pattern": "^(wx[0-9a-f]{16}|TODO.*)$" },
+            "projectName": { "type": "string" }
+          }
+        },
+        "harmony": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "bundleName": { "$ref": "#/$defs/reverseDns" } }
+        }
+      }
+    },
+
+    "messaging": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mail"],
+      "description": "Names and wording of messages the servers send. Access keys, SMTP passwords and sender addresses stay in the server environment. Read by: B (application.yml sms.*, mail.*), W (lib/sms-constants.ts, lib/mail-constants.ts).",
+      "properties": {
+        "sms": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "signName": { "type": "string", "description": "Aliyun SMS signature registered by the operating company. Example: \"京微资易科技\"." },
+            "templateCode": { "type": "string", "description": "Aliyun template for sign-in codes. Example: \"SMS_483655011\"." },
+            "intlTemplate": { "type": "string", "description": "Text for numbers outside mainland China; {code} is replaced. Example: \"Your [[brand]] verification code is {code}. It expires in 5 minutes.\"" }
+          }
+        },
+        "mail": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["fromName"],
+          "properties": {
+            "fromName": { "type": "string", "description": "Display name of the sender. Example: \"AI WorkDeck\"." },
+            "templatesDir": { "type": "string", "description": "Folder with email templates. Default \"templates/email\". File names are fixed by the kit (brand/templates.md): sign-in-code.<lang>.html, team-invite.<lang>.html, ..." }
+          }
+        }
+      }
+    },
+
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url"],
+      "description": "The source-code link shown in Settings, the About window, the add-in task pane and the X-Source-Code response header. Optional: when a brand leaves this block out, the link and its text are hidden everywhere and the header is not sent. Read by: D, F, B (SourceCodeNoticeFilter), O, W, M.",
+      "properties": {
+        "url": { "anyOf": [{ "$ref": "#/$defs/httpsUrl" }, { "type": "string", "pattern": "^TODO" }], "description": "Example: \"https://github.com/AI-WorkDeck/aiworkdeck\"." },
+        "noticeText": { "$ref": "#/$defs/zhEn", "description": "Optional replacement for the licence line next to the link." }
+      }
+    },
+
+    "links": {
+      "type": "object",
+      "description": "Optional public links by name (github, docs, community, status). A link that is absent is not rendered. Read by: F, W, M.",
+      "additionalProperties": { "$ref": "#/$defs/httpsUrl" }
+    },
+
+    "assets": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["logo", "appIcon"],
+      "description": "Master art. The kit generates every size from these files; nobody edits a generated icon. Sizes are listed in brand/README.md.",
+      "properties": {
+        "logo": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mark", "lockup"],
+          "properties": {
+            "mark": { "$ref": "#/$defs/imagePath", "description": "Square mark on a transparent background, SVG or PNG of at least 1024 px. Example: \"logo/mark.png\"." },
+            "markMono": { "$ref": "#/$defs/imagePath", "description": "One-colour mark (tray icon, Android themed icon, Office ribbon). Leave out to derive nothing: places that need it then use the mark." },
+            "lockup": { "$ref": "#/$defs/imagePath", "description": "Mark plus name, horizontal, for the sign-in panel, website header and emails." },
+            "lockupOnDark": { "$ref": "#/$defs/imagePath" }
+          }
+        },
+        "appIcon": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["desktop"],
+          "properties": {
+            "desktop": { "$ref": "#/$defs/imagePath", "description": "1024x1024 PNG with its own background (becomes icon.icns, icon.ico, Linux PNGs)." },
+            "mobile": { "$ref": "#/$defs/imagePath", "description": "1024x1024 PNG, no transparency (iOS AppIcon set, mini program icon, store icons)." },
+            "androidForeground": { "$ref": "#/$defs/imagePath", "description": "432x432 adaptive-icon foreground with safe zone." },
+            "androidBackground": { "type": "string", "description": "Hex colour or image path for the adaptive-icon background." },
+            "androidMonochrome": { "$ref": "#/$defs/imagePath", "description": "432x432 one-colour layer of the themed icon, same safe zone. Leave out to derive it from logo.markMono." },
+            "office": { "$ref": "#/$defs/imagePath", "description": "Square icon for the add-in (16, 32, 64, 80 px are generated)." }
+          }
+        },
+        "art": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Optional finished pictures. A key that is absent uses the neutral built-in layout (plain background in the brand colours, mark and name).",
+          "properties": {
+            "signIn": { "$ref": "#/$defs/imagePath", "description": "Picture for the left column of the sign-in page. Read by: F (BrandShowcase.vue), W." },
+            "splash": { "$ref": "#/$defs/imagePath", "description": "Start-up picture. Read by: D, M." },
+            "dmgBackground": { "$ref": "#/$defs/imagePath", "description": "660x420 PNG (and @2x next to it). Read by: D." },
+            "installerSidebar": { "$ref": "#/$defs/imagePath", "description": "164x314 BMP. Read by: D (NSIS)." },
+            "installerHeader": { "$ref": "#/$defs/imagePath", "description": "150x57 BMP. Read by: D (NSIS)." },
+            "og": { "$ref": "#/$defs/imagePath", "description": "1200x630 share picture. Read by: W." }
+          }
+        }
+      }
+    },
+
+    "features": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["buildProfile", "locales"],
+      "description": "What a build of this brand leaves out. Nothing is deleted from the source: excluded parts are not packaged and the app says 'not included in this edition', exactly as the existing clean build does.",
+      "properties": {
+        "buildProfile": { "enum": ["standard", "clean"], "description": "Base profile from legal/licence-policy.json. 'clean' leaves out pptx-service, kokoro-service, the litigation-visual pack and plugin, and dpia-workbench. Read by: D (build-profile.js), B (BuildProfile.java), licence gate." },
+        "excludeServices": { "type": "array", "uniqueItems": true, "items": { "enum": ["pptx-service", "kokoro-service", "mineru-service", "asr-service"] }, "description": "Extra sidecar services to leave out, added to the profile's list." },
+        "excludePacks": { "type": "array", "uniqueItems": true, "items": { "type": "string" }, "description": "Extra native packs never downloaded." },
+        "excludePlugins": { "type": "array", "uniqueItems": true, "items": { "type": "string" }, "description": "Extra official plugins not bundled and not installable (folder names under official-plugins/). Example: [\"tabular-review\"]." },
+        "locales": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z]{2}-[A-Z]{2}$" }, "description": "Languages offered in the language menus of every client. Must contain en-US or zh-CN. The default brand lists all 20." },
+        "darkMode": { "type": "boolean", "default": true, "description": "false = only the light theme is offered and palette.json may leave roles.dark out." },
+        "trialCodes": { "type": "boolean", "default": true },
+        "donations": { "type": "boolean", "default": false, "description": "Donation entry on the website and in the app. Read by: W, F." },
+        "openSourceCards": { "type": "boolean", "default": false, "description": "GitHub star count, contributor wall, bounty and transparency pages. Read by: W, F." },
+        "marketingContent": { "enum": ["default", "none"], "default": "none", "description": "'default' builds the articles, videos, FAQ and release notes that ship in the website repo (they are written for the default brand). 'none' leaves those routes out; the home page is then built from copy.json. Read by: W." },
+        "mobileAssistantUpsell": { "type": "boolean", "default": true, "description": "Recharge and subscription screens in the mobile apps. Read by: M." },
+        "baoqingtianRechargeHint": { "type": "boolean", "default": false, "description": "Phone hint that sends 包晴天 accounts to the 包晴天 app to recharge. Read by: M. Default brand: true (today's behaviour)." },
+        "baoqingtianPointsBilling": { "type": "boolean", "default": false, "description": "Billing through 包晴天 points (billingLine=bqt). Read by: B, F, W, M. Default brand: true (today's behaviour)." }
+      }
+    },
+
+    "store": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Store listings. The texts are plain files so that translators and reviewers can read them: store/<channel>/<locale>/{name,subtitle,description,keywords,release_notes,promotional_text}.txt with channel one of appstore, googleplay, yingyongbao, miniprogram, harmony. Read by: M (fastlane metadata and android/store/listing are generated from them).",
+      "properties": {
+        "dir": { "type": "string", "default": "store" },
+        "primaryCategory": { "type": "string" },
+        "secondaryCategory": { "type": "string" },
+        "reviewContact": { "type": "string", "description": "Name of a CI secret group that holds the review contact; never the contact itself." }
+      }
+    }
+  },
+
+  "$defs": {
+    "zhEn": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["zh", "en"],
+      "properties": { "zh": { "type": "string" }, "en": { "type": "string" }, "zh-Hant": { "type": "string" } }
+    },
+    "httpsUrl": { "type": "string", "pattern": "^https://[^\\s]+$" },
+    "origin": { "type": "string", "pattern": "^https://[a-z0-9.-]+(:\\d+)?$" },
+    "reverseDns": { "type": "string", "pattern": "^([a-z][a-z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+|TODO.*)$" },
+    "pubKeyPath": { "type": "string", "pattern": "^(keys/[A-Za-z0-9._-]+\\.pub\\.pem|TODO.*)$", "description": "A PEM file under keys/ that holds one public key. The validator fails if any file in the brand folder contains the words PRIVATE KEY." },
+    "imagePath": { "type": "string", "pattern": "^((logo|art)/[A-Za-z0-9._@/-]+\\.(png|svg|bmp|webp|jpg)|TODO.*)$" },
+
+    "site": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "displayName", "web", "hosts", "contactEmail", "legal"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "displayName": { "$ref": "#/$defs/zhEn", "description": "Name in the site picker. Example: {\"zh\": \"AI WorkDeck 国内站\", \"en\": \"AI WorkDeck China\"}." },
+        "contactEmail": { "type": "string", "description": "Token [[support.email]] for this site. Example: \"hi@aiworkdeck.com\"." },
+        "web": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["origin"],
+          "description": "The public website of this site. Read by: W (lib/site-config.ts), B, D, M.",
+          "properties": {
+            "origin": { "anyOf": [{ "$ref": "#/$defs/origin" }, { "type": "string", "pattern": "^TODO" }], "description": "Example: \"https://www.aiworkdeck.com\"." },
+            "aliases": { "type": "array", "items": { "$ref": "#/$defs/origin" }, "description": "Other origins that serve the same site (same-site request policy). Example: [\"https://aiworkdeck.com\"]." },
+            "altHosts": {
+              "type": "array",
+              "description": "Extra domains served by this site that show a different contact address (today: aiworkdeck.us on the intl site).",
+              "items": {
+                "type": "object", "additionalProperties": false, "required": ["origin", "contactEmail"],
+                "properties": { "origin": { "$ref": "#/$defs/origin" }, "aliases": { "type": "array", "items": { "$ref": "#/$defs/origin" } }, "contactEmail": { "type": "string" } }
+              }
+            }
+          }
+        },
+        "hosts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["account", "cloudBackend"],
+          "description": "Service addresses. A key that is absent means the service is not offered on this site and no request is made; nothing falls back to the default brand.",
+          "properties": {
+            "account": { "$ref": "#/$defs/originOrTodo", "description": "Account, licence check and platform AI (ai.account.sites.<id>.base-url). Read by: B, D." },
+            "registry": { "$ref": "#/$defs/urlOrTodo", "description": "Marketplace registry base, <account>/api/registry when absent. Read by: B." },
+            "telemetry": { "$ref": "#/$defs/urlOrTodo", "description": "Usage statistics ingest. Absent = statistics are not sent. Read by: B." },
+            "packs": { "type": "array", "items": { "$ref": "#/$defs/httpsUrl" }, "description": "Native pack download bases, in order. Read by: B." },
+            "accountPage": { "$ref": "#/$defs/urlOrTodo", "description": "Account page opened from the app. Read by: B, F, M." },
+            "cloudBackend": { "$ref": "#/$defs/originOrTodo", "description": "Hosted backend used by the Office add-in, the mobile apps and the mobile relay. Example: \"https://addin.aiworkdeck.com\". Read by: O, M, B (CORS allow list, relay default), W (addinOrigin)." },
+            "feedbackIngest": { "$ref": "#/$defs/urlOrTodo", "description": "Where in-app feedback is sent. Absent = the feedback button is hidden. Read by: B." },
+            "caseLibrary": { "$ref": "#/$defs/originOrTodo", "description": "Team case library. Also the only host accepted by the library switch guard (CloudGitEpochClient). Absent = local version records only. Read by: B, M." },
+            "downloads": { "$ref": "#/$defs/originOrTodo", "description": "CDN for installers, videos and engine assets. Read by: W, D (fetch-lowa-assets)." }
+          }
+        },
+        "filing": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Government filing numbers, shown exactly as given. Empty or absent = not rendered.",
+          "properties": {
+            "icp": { "type": "string", "description": "Website ICP number. Example: \"京ICP备15041282号-3\". Read by: W (footer)." },
+            "publicSecurity": { "type": "string", "description": "公网安备 number. Read by: W." },
+            "appIcp": { "type": "string", "description": "App filing number shown in the mobile apps. Example: \"京ICP备2024096997号-13A\". Read by: M." },
+            "miniProgramIcp": { "type": "string", "description": "Read by: M." }
+          }
+        },
+        "legal": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["textsDir"],
+          "properties": {
+            "textsDir": { "type": "string", "description": "Folder with the legal texts of this site: <textsDir>/<lang>/{terms,privacy,mobile-privacy,marketplace-terms}.md. Example: \"legal/cn\". Tokens ([[brand]], [[company]], ...) are allowed inside. Read by: W (legal pages), M (mini program legal text), B (in-app copy), O." },
+            "forum": { "$ref": "#/$defs/zhEn" },
+            "governingLaw": { "$ref": "#/$defs/zhEn" },
+            "termsEffective": { "type": "string", "pattern": "^(\\d{4}-\\d{2}-\\d{2}|TODO.*)$" },
+            "privacyEffective": { "type": "string", "pattern": "^(\\d{4}-\\d{2}-\\d{2}|TODO.*)$" },
+            "crossBorderConsent": { "type": "boolean", "default": true, "description": "Ask for separate consent before content is sent to a model provider abroad (ai.account.sites.<id>.cross-border-consent)." }
+          }
+        }
+      }
+    },
+    "originOrTodo": { "anyOf": [{ "$ref": "#/$defs/origin" }, { "type": "string", "pattern": "^TODO" }] },
+    "urlOrTodo": { "anyOf": [{ "$ref": "#/$defs/httpsUrl" }, { "type": "string", "pattern": "^TODO" }] },
+
+    "palette": {
+      "type": "object",
+      "description": "palette.json. Same format as today's design/tokens/awd-palette.json (version 3), so scripts/generate-tokens.mjs and check-palette.mjs keep working, plus one block for the mobile apps. Keys that start with '_' are notes and are ignored.",
+      "required": ["version", "name", "roles", "frozen", "logo", "mobile"],
+      "properties": {
+        "version": { "type": "string" },
+        "name": { "type": "string" },
+        "base": { "type": "object", "description": "Named source colours, for people. Generators read roles only." },
+        "roles": {
+          "type": "object",
+          "required": ["light"],
+          "properties": { "light": { "$ref": "#/$defs/paletteRoles" }, "dark": { "$ref": "#/$defs/paletteRoles" } },
+          "description": "Read by: F (App.vue --awd-* tokens, uni.scss, zetaoffice editor.html), O (taskpane styles.css), W (globals.css --king-* tokens, plugin template), P (through the host theme message)."
+        },
+        "frozen": { "type": "object", "description": "File-type colours (Word blue, Excel green, ...). Third-party identification marks; a brand should copy them unchanged." },
+        "contrast": { "type": "object", "description": "Declared contrast ratios; check-palette.mjs recomputes them and enforces 4.5 for text and 3.0 for controls." },
+        "logo": {
+          "type": "object", "required": ["mark-deep", "mark-light"],
+          "description": "The two colours of the mark, used when the kit draws the neutral built-in art.",
+          "properties": { "mark-deep": { "$ref": "#/$defs/colour" }, "mark-light": { "$ref": "#/$defs/colour" } }
+        },
+        "mobile": {
+          "type": "object", "required": ["L", "D", "S", "AvL", "AvD"],
+          "description": "Colour groups of the mobile contract (same keys as today's contract/tokens.json: L light, D dark, S status, AvL and AvD avatar tints). Kept as its own block because the phone screens use a white page where the desktop uses a tinted one. Read by: M (contract/tools/gen.mjs)."
+        }
+      }
+    },
+    "paletteRoles": {
+      "type": "object",
+      "required": ["bg", "surface", "surface-2", "surface-3", "canvas", "text", "text-2", "text-3", "text-on-accent", "text-on-mint", "border-subtle", "border", "border-strong", "accent", "accent-hover", "accent-text", "accent-soft", "accent-wash", "mint", "bamboo", "gold", "gold-line", "gold-text", "gold-soft", "danger", "danger-text", "danger-soft", "warning", "warning-text", "warning-soft", "info", "info-text", "info-soft", "overlay", "glass", "glass-border", "halo-1", "halo-2", "halo-page", "shadow-sm", "shadow-md", "shadow-lg"],
+      "description": "The 42 semantic roles of palette version 3. Role names are a public contract with third-party plugins and never change; a brand changes values only.",
+      "additionalProperties": { "type": "string" }
+    },
+    "colour": { "type": "string", "pattern": "^(#[0-9A-Fa-f]{6}|rgba?\\([^)]+\\)|TODO.*)$" },
+
+    "theme": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fonts", "radius"],
+      "description": "theme.json: the visual rules that are not colours. Each value is written into an existing CSS variable or mobile token; there is no theme engine and no new variable names.",
+      "properties": {
+        "fonts": {
+          "type": "object", "additionalProperties": false, "required": ["sans", "serif", "mono"],
+          "properties": {
+            "sans": { "type": "string", "description": "CSS font-family list for the interface (--awd-font-sans, website --font-sans, mobile font.sans)." },
+            "serif": { "type": "string", "description": "CSS font-family list for reading and display text (--awd-font-serif, website .font-display)." },
+            "mono": { "type": "string" },
+            "web": { "type": "object", "additionalProperties": false, "properties": { "sans": { "type": "string" }, "display": { "type": "string" }, "mono": { "type": "string" } }, "description": "Lists for the website when they differ from the ones above (--font-sans, .font-display, --font-mono)." },
+            "mobile": { "type": "object", "additionalProperties": false, "properties": { "sans": { "type": "string" }, "mono": { "type": "string" } }, "description": "Lists for the phone apps when they differ from the ones above (contract font.sans, font.mono)." },
+            "files": {
+              "type": "array",
+              "description": "Font files to bundle. Leave empty to use system fonts only. The brand must hold the right to redistribute each file.",
+              "items": {
+                "type": "object", "additionalProperties": false, "required": ["family", "src", "weight"],
+                "properties": {
+                  "family": { "type": "string" }, "src": { "type": "string", "pattern": "^fonts/[A-Za-z0-9._-]+\\.(woff2|ttf|otf)$" },
+                  "weight": { "type": "string", "pattern": "^\\d{3}( \\d{3})?$" }, "style": { "enum": ["normal", "italic"] },
+                  "unicodeRange": { "type": "string" }, "licence": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "radius": {
+          "type": "object", "additionalProperties": false, "required": ["sm", "md", "dialog", "lg"],
+          "description": "Corner radius in px for --awd-radius-sm, -md, -dialog, -lg. 'mobile' gives the contract R group (sm, md, lg, field, pill).",
+          "properties": {
+            "sm": { "type": "number" }, "md": { "type": "number" }, "dialog": { "type": "number" }, "lg": { "type": "number" },
+            "mobile": { "type": "object", "additionalProperties": { "type": "number" } }
+          }
+        },
+        "shadows": {
+          "type": "object",
+          "description": "The three extra elevation shadows that are not in the palette: island, card, btn, each with a light and a dark value (--awd-shadow-island, -card, -btn).",
+          "additionalProperties": { "type": "object", "additionalProperties": false, "required": ["light"], "properties": { "light": { "type": "string" }, "dark": { "type": "string" } } }
+        },
+        "gradients": {
+          "type": "object",
+          "description": "Optional named background gradients: signIn (sign-in panel), hero (website first screen), splash. Absent = the existing halo backgrounds built from the palette roles halo-1, halo-2 and accent-wash.",
+          "additionalProperties": { "type": "string" }
+        }
+      }
+    },
+
+    "copy": {
+      "type": "object",
+      "required": ["copy"],
+      "description": "copy.json: the short brand texts of the sign-in panel, About window and website first screen. Same shape as today's design/copy/brand-copy.json (edition, tagline with accent, lead, sources, sourcesCaption, valueStatement), each with zh and en. Read by: F (onboarding.unlock.brand.*), D (About window), W (home page), M (store subtitle default)."
+    }
+  }
+}

@@ -1,0 +1,77 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import { DEFAULT_BRAND_DIR, KIT_DIR } from '../lib/brand.mjs'
+import { checkSchema } from '../lib/schema.mjs'
+import { validateBrand } from '../validate.mjs'
+
+const ACME = path.join(KIT_DIR, 'fixtures', 'acme')
+
+/** Validates a changed copy of acme and returns the errors as one text. */
+function broken(change, options) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'brand-'))
+  try {
+    fs.cpSync(ACME, dir, { recursive: true })
+    const edit = (name, fn) => {
+      const file = path.join(dir, name)
+      const json = JSON.parse(fs.readFileSync(file, 'utf8'))
+      fn(json)
+      fs.writeFileSync(file, JSON.stringify(json))
+    }
+    change({ dir, edit, write: (rel, data) => fs.writeFileSync(path.join(dir, rel), data) })
+    return validateBrand(dir, options).errors.join('\n')
+  } finally { fs.rmSync(dir, { recursive: true }) }
+}
+
+test('the default brand and acme are ready for release', () => {
+  assert.deepEqual(validateBrand(DEFAULT_BRAND_DIR).errors, [])
+  assert.deepEqual(validateBrand(ACME).errors, [])
+})
+
+test('secrets are refused', () => {
+  const word = ['PRIVATE', 'KEY'].join(' ')
+  assert.match(broken(({ write }) => write('keys/update.pub.pem', `-----BEGIN ${word}-----\nx\n-----END ${word}-----\n`)), /contains the words PRIVATE KEY/)
+  assert.match(broken(({ write }) => write('logo/note.txt', Buffer.from(word, 'utf16le'))), /note\.txt: contains the words PRIVATE KEY/)
+  assert.match(broken(({ write }) => write('store/release.jks', 'x')), /release\.jks: this file type can hold a secret/)
+  assert.match(broken(({ write }) => write('.env', 'A=1')), /\.env: this file type/)
+})
+
+test('a missing grammar form is named', () => {
+  assert.match(broken(({ edit }) => edit('brand.json', (b) => { delete b.name.locales['tr-TR'].forms.loc })), /name\.locales\.tr-TR\.forms\.loc: is missing/)
+  assert.equal(broken(({ edit }) => edit('brand.json', (b) => { delete b.name.locales['tr-TR']; b.features.locales = ['en-US', 'zh-CN'] })), '', 'languages that are not offered need no forms')
+})
+
+test('values of the default brand are refused', () => {
+  const change = (fn) => broken(({ edit }) => edit('brand.json', fn))
+  assert.match(change((b) => { b.ids.ports[1] = 5269 }), /ids\.ports\.1: "5269" belongs to the default brand/)
+  assert.match(change((b) => { b.ids.dataDirName = '.aiworkdeck' }), /ids\.dataDirName/)
+  assert.match(change((b) => { b.sites.cn.hosts.registry = 'https://other.aiworkdeck.com/api' }), /sites\.cn\.hosts\.registry: .* is an address of the default brand/)
+  assert.match(change((b) => { b.update.manifestUrls.default.push('https://github.com/AI-WorkDeck/aiworkdeck/releases/latest/download/manifest.json') }), /update\.manifestUrls\.default\.1/)
+  assert.match(change((b) => { b.id = 'aiworkdeck' }), /choose another id/)
+  assert.match(broken(({ dir }) => fs.copyFileSync(path.join(DEFAULT_BRAND_DIR, 'keys/update.pub.pem'), path.join(dir, 'keys/update.pub.pem'))), /is the default brand's key update\.pub\.pem/)
+})
+
+test('missing files, unknown keys, wrong types and open items are named', () => {
+  assert.match(broken(({ dir }) => fs.rmSync(path.join(dir, 'logo/mark.png'))), /assets\.logo\.mark: logo\/mark\.png does not exist/)
+  assert.match(broken(({ dir }) => fs.rmSync(path.join(dir, 'legal/intl/en-US/terms.md'))), /legal\/intl\/en-US\/terms\.md: is missing/)
+  assert.match(broken(({ edit }) => edit('brand.json', (b) => { b.colour = 'red' })), /brand\.json colour: is not a known key/)
+  assert.match(broken(({ edit }) => edit('brand.json', (b) => { b.update.enabled = 'yes' })), /update\.enabled: must be boolean/)
+  assert.match(broken(({ edit }) => edit('palette.json', (p) => { delete p.roles.dark })), /roles\.dark: is missing/)
+  assert.match(broken(({ write }) => write('legal/cn/zh-CN/terms.md', '[[brnad]]')), /unknown token \[\[brnad\]\]/)
+  const todo = ({ edit }) => edit('brand.json', (b) => { b.contact.supportEmail = 'TODO ask them' })
+  assert.match(broken(todo), /open item: brand\.json contact\.supportEmail: TODO ask them/)
+  assert.equal(broken(todo, { draft: true }), '')
+})
+
+test('the source block is optional', () => {
+  assert.equal(JSON.parse(fs.readFileSync(path.join(ACME, 'brand.json'), 'utf8')).source, undefined)
+  assert.equal(broken(({ edit }) => edit('brand.json', (b) => { b.source = { url: 'https://code.example/acme' } })), '')
+})
+
+test('a schema keyword without an implementation is an error', () => {
+  assert.throws(() => checkSchema({}, { oneOf: [] }, 1), /does not implement/)
+})
