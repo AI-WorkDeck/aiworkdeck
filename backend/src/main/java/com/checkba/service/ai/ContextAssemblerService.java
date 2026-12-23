@@ -1441,7 +1441,9 @@ public class ContextAssemblerService {
         // Steering keeps the newest user message but not the newly assembled system prompt.
         // Keep its complete, persisted attachment scope reachable in that user message as well.
         if (assistantWorkspace) {
-            userText += assistantAttachmentNote(contextItems, projectIdLong, english);
+            userText += assistantAttachmentNote(contextItems, projectIdLong, english)
+                    + MatterChoices.note(userPrompt, historyEntities.stream().filter(e -> "ASSISTANT".equalsIgnoreCase(e.role()) && e.content() != null)
+                            .map(com.checkba.repository.ProjectAiMessageRepository.HistoryLine::content).toList());
         } else if (contextItems != null && !contextItems.isEmpty() && ledger.attachmentMessageId() != null) {
             userText += "\n[Attachment scope: " + contextItems.size() + " references attached to messageId="
                     + ledger.attachmentMessageId() + ". Call list_attached_files(messageId="

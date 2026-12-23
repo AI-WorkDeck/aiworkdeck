@@ -2998,7 +2998,7 @@ export default {
         openFile: (id, file) => this.openAssistantFile(id, file),
         fileAction: (id, event) => this.assistantFileAction(id, event),
         openMatterFile: (fileId, projectId) => this.openFileInMatter(fileId, projectId),
-        createMatter: () => this.onWelcomeNewProject(),
+        createMatter: (id) => this.leaveWorkbench('/pages/newproject/index?assistantId=' + encodeURIComponent(id)),
         openEntryFile: (entry, options) => this.openMessageTarget({ kind: 'assignment', projectId: entry.projectId, recordId: entry.id }, 'local:assignment:' + entry.id, options),
         openArtifact: (artifact) => this.handleArtifactOpenTab(artifact),
         messageAction: (action) => this.handleChatInterfaceAction(action),
@@ -9328,6 +9328,7 @@ export default {
 
     refreshLocalizedLabels() {
       if (typeof this.$t !== 'function') return
+      this.nameAssistants()
       if (!this.currentUser || !this.currentUser.displayName) {
         this.userDisplayName = this.$t('workbench.defaultUserName')
       }

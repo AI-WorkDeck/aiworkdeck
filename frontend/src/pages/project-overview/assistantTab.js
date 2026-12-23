@@ -10,6 +10,8 @@
 // 编辑器一律用 tabProjectId(file) / canWriteTab(file)，工作台的项目不跟着换；这种标签不是当前案件的文档，
 // 不进案件对话的上下文（activeTabContext.js），快照也按它自己的规则恢复（tabSnapshot.js）。
 
+import { defaultAssistantName } from '../../utils/assistantNames.js'
+import { swapInitial } from '../../utils/assistantAvatar.js'
 import { createPollGate } from '../../utils/pollGate.js'
 
 export const ASSISTANT_TAB_TYPE = 'assistant'
@@ -54,7 +56,7 @@ export const assistantTabMethods = {
       state.pendingTotal = Number(result && result.pendingTotal) || 0
       state.loaded = true
       state.error = null
-      this.syncAssistantTabs()
+      this.nameAssistants()
       return true
     } catch (error) {
       // 读不到时保留上一次的清单与角标
@@ -63,6 +65,21 @@ export const assistantTabMethods = {
     } finally {
       if (seq === this._assistantSeq) state.loading = false
     }
+  },
+
+  /**
+   * 默认助理没改过名时显示当前语言的名字，头像上的首字也跟着（清单里的 name、avatar 是显示用的，
+   * storedName、storedAvatar 是库里的）；标签跟着对齐。
+   * 读到清单、改了名字、切换界面语言时各走一次。
+   */
+  nameAssistants() {
+    if (!this.assistantState.loaded) return
+    for (const item of this.assistantState.items) {
+      if (!item.isDefault) continue
+      item.name = defaultAssistantName(item.storedName ??= item.name, key => this.$t(key))
+      item.avatar = swapInitial(item.storedAvatar ??= item.avatar, item.storedName, item.name)
+    }
+    this.syncAssistantTabs()
   },
 
   syncAssistantTabs() {
@@ -122,8 +139,8 @@ export const assistantTabMethods = {
     if (!assistant) return
     this._assistantSeq = (this._assistantSeq || 0) + 1
     this.assistantState.loading = false
-    Object.assign(assistant, next)
-    this.syncAssistantTabs()
+    Object.assign(assistant, next, next.name == null ? null : { storedName: next.name }, next.avatar == null ? null : { storedAvatar: next.avatar })
+    this.nameAssistants()
   },
 
   /**
