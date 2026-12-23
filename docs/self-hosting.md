@@ -9,6 +9,7 @@ This page describes the smallest way to run the AI WorkDeck main stack on your o
 the Java backend, the H5 frontend, and nginx. It needs no hosting platform, only Docker (for the database), JDK 21,
 Node.js, and nginx.
 
+> - 完整部署（官网、云后端、案件库、手机中转、Office 加载项、备份、升级）见 [self-hosting.zh-CN.md](self-hosting.zh-CN.md)。
 > - 只想本机体验或开发：用 [`scripts/quickstart.sh`](getting-started.md#run-the-local-demo--本地一键演示)，那是 dev profile（独立账号自动登录 + 模拟 AI），**不能**用于服务器。
 > - 律师个人评估：用[桌面版](firm-eval-topology-a.md)，不需要服务器。
 > - 浏览器里的文档编辑器（LOWA）可在自托管服务器上使用，但必须按下面第 3 步另外构建，并且**必须用 HTTPS 访问**。
@@ -83,6 +84,32 @@ The backend reads and writes `data/`, `skills/`, and `plugins/` relative to its 
 `AI_PLUGINS_BUNDLED_DIR` points at the bundled plugins shipped with the release (the repo's `official-plugins/`). On start
 the backend installs them into `plugins/` (tabular review included); without it, browser users do not get them. Update
 this folder together with the backend.
+
+## 换成你的品牌 / Your own brand
+
+产品名、公司、地址、公钥、颜色、图标、邮件都来自一个品牌目录。做法见 [`brand/README.md`](../brand/README.md)；不要改仓库里的其他文件，
+这样升级就是一次快进。在上面每一步构建之前设好 `AWD_BRAND_DIR`（绝对路径），后端要用 `clean` 重新构建：
+Names, company, addresses, keys, colours, icons and emails come from one brand folder; see `brand/README.md`. Change no other
+file in the repo, and an update stays a fast-forward. Set `AWD_BRAND_DIR` (absolute path) before every build step above, and
+build the backend with `clean`:
+
+```bash
+export AWD_BRAND_DIR=/path/to/your-brand
+node brand/tools/validate.mjs --release "$AWD_BRAND_DIR"        # 缺什么、写在哪里，都会列出来 / lists what is missing and where
+mvn -B -q -f backend/plugin-api/pom.xml install
+mvn -B -DskipTests -f backend/pom.xml clean package
+node brand/tools/check-output.mjs --brand "$AWD_BRAND_DIR" backend/target/backend-*.jar   # 必须是 0 / must find 0 values
+```
+
+- 品牌在构建时写进 jar，运行时改不了。服务器上原有的环境变量（`SMS_SIGN_NAME`、`MAIL_FROM_NAME`、`AI_ACCOUNT_BASE_URL` 等）仍然优先。
+  The brand is fixed in the jar. Environment variables such as `SMS_SIGN_NAME`, `MAIL_FROM_NAME` or `AI_ACCOUNT_BASE_URL` still win.
+- 自己设计验证码邮件：把 `sign-in-code.zh-CN.html` 等放进品牌目录的 `templates/email/`，文件名与变量见
+  [`brand/templates.md`](../brand/templates.md)。不放就用内置的纯文本邮件。
+  To design the code emails yourself, put the files named in `brand/templates.md` into `templates/email/` of your brand folder.
+- `AI_PLUGINS_BUNDLED_DIR` 和 `AI_SKILLS_BUILTIN_DIR` 照旧指向仓库目录，后端载入时会换成你的名称。
+  Keep pointing `AI_PLUGINS_BUNDLED_DIR` and `AI_SKILLS_BUILTIN_DIR` at the repo; the backend fills in your names when it loads them.
+- 自己签名的插件市场：`official-plugins/*/build.sh` 会按 `AWD_BRAND_DIR` 打出写好名称的 zip。
+  For your own marketplace, `official-plugins/*/build.sh` writes your names into the zip.
 
 ## 首次登录与 AI / First sign-in and AI
 

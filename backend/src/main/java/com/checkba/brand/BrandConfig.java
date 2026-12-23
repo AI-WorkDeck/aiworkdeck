@@ -172,9 +172,14 @@ public final class BrandConfig {
 
     // ---- files ----
 
+    /** A file of the brand folder; null when it is absent. */
+    public InputStream open(String relativePath) throws IOException {
+        return files.open(relativePath);
+    }
+
     /** Text of a file of the brand folder; null when it is absent. */
     public String file(String relativePath) {
-        try (InputStream in = files.open(relativePath)) {
+        try (InputStream in = open(relativePath)) {
             return in == null ? null : new String(in.readAllBytes(), StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new UncheckedIOException("cannot read brand/" + relativePath, e);
@@ -230,6 +235,7 @@ public final class BrandConfig {
         String site = "sites." + text("sites.default") + ".";
         return switch (token) {
             case "brand" -> or(text(name + "full"), name());
+            case "brand.tagline" -> tagline(locale);
             case "brand.short" -> or(text(name + "short"), text("name.short"));
             case "company" -> company("company.legalName.", locale);
             case "company.short" -> company("company.shortName.", locale);
@@ -248,6 +254,19 @@ public final class BrandConfig {
             case "desktop.port" -> list("ids.ports").get(0);
             default -> token.startsWith("brand:") ? text(name + "forms." + token.substring(6)) : null;
         };
+    }
+
+    /** From copy.json, by the rule in brand/README.md. */
+    private String tagline(String locale) {
+        try {
+            String copy = file("copy.json");
+            if (copy == null) return null;
+            JsonNode line = new ObjectMapper().readTree(copy).at("/copy/tagline");
+            String hant = "zh-TW".equals(locale) ? line.path("zh-Hant").asText(null) : null;
+            return or(hant, line.path(locale.startsWith("zh") ? "zh" : "en").asText(null));
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot read copy.json", e);
+        }
     }
 
     private String webHost(String siteId, String path) {
