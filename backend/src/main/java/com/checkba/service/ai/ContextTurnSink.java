@@ -83,6 +83,10 @@ public interface ContextTurnSink {
     default void activeDocumentTruncated(String name, int suppliedChars) {
     }
 
+    /** 这个附件（或打开着的文档）的正文这一轮没有给模型：failed = 读不出来，否则是留着没读（超出份数或字数）。 */
+    default void bodyMissing(String fileId, String name, boolean failed) {
+    }
+
     /** Persistent cancellation gate; parsers may consume a thread interruption. */
     default boolean cancelled() { return false; }
 

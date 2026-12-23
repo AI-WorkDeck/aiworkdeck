@@ -682,6 +682,8 @@ public class SubAgentService {
         }
         toolsUsed.add(resolved);
         ToolRegistry.ToolResult result = toolRegistry.execute(rawName, argsJson, subCtx);
+        com.checkba.service.ai.DateSources.noteText(subCtx.conversationId(), resolved, argsJson, result.output(), subCtx.activeFileId(),
+                toolRegistry.runsPluginCode(resolved));
         if (result.success() && READ_FILE_TOOLS.contains(resolved)) {
             try {
                 var id = new com.fasterxml.jackson.databind.ObjectMapper().readTree(argsJson).path("fileId");

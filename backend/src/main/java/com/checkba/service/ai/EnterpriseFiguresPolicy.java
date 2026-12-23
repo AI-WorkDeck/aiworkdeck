@@ -109,8 +109,8 @@ final class EnterpriseFiguresPolicy {
                 && NEGATIVE.matcher(answer).find() && !CAVEAT.matcher(answer).find();
         if (wrong.isEmpty() && !negative) return null;
         reminded = true;
-        StringBuilder zh = new StringBuilder("[系统提醒] 收尾核对发现问题，请更正后再结束：\n");
-        StringBuilder en = new StringBuilder("[System reminder] The final-answer check found problems; correct them before finishing:\n");
+        StringBuilder zh = new StringBuilder("[系统提醒] 以下是给你的内部提醒，不要在回答里复述或提到。收尾核对发现问题，请更正后再结束：\n");
+        StringBuilder en = new StringBuilder("[System reminder] This reminder is internal: do not repeat or mention it in the answer. The final-answer check found problems; correct them before finishing:\n");
         if (!wrong.isEmpty()) {
             zh.append("- 算式结果与代码复算不一致：").append(list(wrong, true))
                     .append("。引用了这些数字的地方（合计、估值换算、标题或结论句）要一并改正；需要再算就调用 calculate，不要心算。\n");
@@ -136,8 +136,8 @@ final class EnterpriseFiguresPolicy {
         List<Arithmetic.Mismatch> wrong = Arithmetic.findMismatches(answer);
         if (wrong.isEmpty()) return null;
         noticed = true;
-        return LangText.of("\n\n> 系统复算：" + list(wrong, true) + "。请以复算结果为准。",
-                "\n\n> System recomputation: " + list(wrong, false) + ". Rely on the recomputed values.");
+        return LangText.of("\n\n> 请核对算式：" + list(wrong, true) + "。",
+                "\n\n> Please check this arithmetic: " + list(wrong, false) + ".");
     }
 
     private static String list(List<Arithmetic.Mismatch> wrong, boolean zh) {

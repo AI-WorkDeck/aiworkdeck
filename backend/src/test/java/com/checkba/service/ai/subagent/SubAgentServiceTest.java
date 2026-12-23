@@ -131,6 +131,14 @@ class SubAgentServiceTest {
         } finally { release.countDown(); }
     }
 
+    /** 子 Agent 读过的文件，主对话里不能再说「没打开」（dev-board#2588）。 */
+    @Test void aFileReadByASubAgentIsRegisteredForTheConversation() {
+        when(model.generate(anyList(), anyList())).thenReturn(toolCallTurn("read_document", "{\"fileId\":\"321\"}")).thenReturn(textTurn("读完"));
+        newService().dispatch("读文件", "摘要", List.of("read_document"),
+                new ToolContext(42L, "conv-sub-reads", 7L, AUX_MODEL, List.of(), null, "parent-run", null));
+        assertTrue(com.checkba.service.ai.FileReadLedger.chat("conv-sub-reads").touched().contains(321L));
+    }
+
     @Test void implicitDocumentEditUsesInheritedIdentityAndSuccessfulOpenUpdatesIt() {
         when(registry.getAllSpecifications(any())).thenReturn(List.of(ToolSpecification.builder().name("doc_open_file").description("test").build(), ToolSpecification.builder().name("doc_find_replace").description("test").build()));
         var meta = mock(com.checkba.service.ai.tools.ToolMeta.class);

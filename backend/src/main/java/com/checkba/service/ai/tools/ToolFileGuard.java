@@ -159,4 +159,20 @@ public final class ToolFileGuard {
         }
         return sb.toString();
     }
+
+    private static final java.util.regex.Pattern PAGED_HEAD = java.util.regex.Pattern.compile("\\A\\[文件 [^\\n]*，全文 (\\d{1,9}) 字符，[^\\n]*\\]\\n");
+    private static final java.util.regex.Pattern UNREAD_TAIL = java.util.regex.Pattern.compile("\\n\\[还有 (\\d{1,9}) 字符未读，nextStart=(\\d{1,9})：[^\\n]*\\]\\z");
+
+    /**
+     * {@link #pageToolText} 的回执只到这个字符为止、后面还有没读的；读到文末（或不是分页回执）为 null。
+     * 抬头与末行的数字要对得上：文件最后一行自己写成这个样子的不算。
+     */
+    public static Integer unreadFrom(String output) {
+        if (output == null) return null;
+        java.util.regex.Matcher head = PAGED_HEAD.matcher(output);
+        java.util.regex.Matcher tail = UNREAD_TAIL.matcher(output.substring(Math.max(0, output.length() - 300)));
+        if (!head.find() || !tail.find()) return null;
+        int next = Integer.parseInt(tail.group(2));
+        return next + Integer.parseInt(tail.group(1)) == Integer.parseInt(head.group(1)) ? next : null;
+    }
 }

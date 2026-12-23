@@ -116,6 +116,9 @@ test('POST /api/agent/chat 的请求体带 appLanguage（池线程上的那一�
     assert.equal(payload.appLanguage, 'en-US',
       'chat 请求体必须带 appLanguage：只靠请求头的话，异步编排那一轮拿不到语言')
     assert.equal(chat[0].options.headers['X-App-Language'], 'en-US')
+    // 负责人决定不发送时区（dev-board#2588）：请求体没有时区字段，也不为它去问 /api/site。别加回来
+    assert.deepEqual(Object.keys(payload).filter((key) => /time_?zone|utc_?offset|^tz$/i.test(key)), [])
+    assert.equal(f.calls.some((c) => c.url.endsWith('/api/site')), false)
   } finally {
     await stop()
     f.restore()
