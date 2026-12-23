@@ -3,6 +3,7 @@
 
 package com.checkba.service;
 
+import com.checkba.brand.BrandConfig;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
@@ -84,7 +85,9 @@ public class LicenseService {
             @Value("${security.license.trial-code.enabled:true}") boolean trialCodeEnabled,
             @Value("${security.license.trial-code.legacy-grace-until:}") String legacyGraceUntil) {
         this.localMode = localMode;
-        this.trialCodeEnabled = trialCodeEnabled;
+        // 品牌没有试用码公钥，或关掉了试用码，这条解锁路就不存在
+        this.trialCodeEnabled = trialCodeEnabled && BrandConfig.get().text("trust.trialCodeKey") != null
+                && !"false".equals(BrandConfig.get().text("features.trialCodes"));
         this.legacyTrialGraceUntil = parseGraceDate(legacyGraceUntil);
         // 授权服务器地址由站点决定（协议校验在 SiteProfileService 里，与 AccountService 共用
         // AccountEndpoint 那一份实现：https，回环 http 例外）。切站后当场改指向。
@@ -462,19 +465,19 @@ public class LicenseService {
     private String legacyTrialExpiredMessage() {
         return LangText.of(
                 "试用期已结束。你的项目和文件都还在这台电脑上，一条都没有丢失——"
-                        + "登录账户后即可照常打开。遇到问题联系 hi@aiworkdeck.com。",
+                        + "登录账户后即可照常打开。遇到问题联系 [[support.main]]。",
                 "Your trial has ended. Every project and file is still on this computer and "
                         + "nothing has been lost - sign in to your account to open them as usual. "
-                        + "Contact hi@aiworkdeck.com if you need help.");
+                        + "Contact [[support.main]] if you need help.");
     }
 
     private String offlineGraceExpiredMessage() {
         return LangText.of(
                 "账户授权已超过 30 天未联网复验，需联网重新验证。"
-                        + "如果这台电脑长期无法访问外网，联系 hi@aiworkdeck.com 申请离线授权。",
+                        + "如果这台电脑长期无法访问外网，联系 [[support.main]] 申请离线授权。",
                 "This account has not been re-verified online for over 30 days and needs to "
                         + "reconnect. If this computer has no internet access, contact "
-                        + "hi@aiworkdeck.com for an offline licence.");
+                        + "[[support.main]] for an offline licence.");
     }
 
     State loadState() {
@@ -516,13 +519,9 @@ public class LicenseService {
     private PublicKey trialPublicKey() throws Exception {
         PublicKey key = trialPublicKey;
         if (key != null) return key;
-        try (var in = LicenseService.class.getResourceAsStream("/license/trial-public-key.pem")) {
-            if (in == null) throw new IllegalStateException("缺少内置试用码公钥资源");
-            String pem = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-            key = TrialCodeVerifier.parsePublicKeyPem(pem);
-            trialPublicKey = key;
-            return key;
-        }
+        key = TrialCodeVerifier.parsePublicKeyPem(BrandConfig.get().publicKeys("trust.trialCodeKey"));
+        trialPublicKey = key;
+        return key;
     }
 
     private static Map<String, Object> unlockedStatus(String mode, String plan, String activatedAt) {

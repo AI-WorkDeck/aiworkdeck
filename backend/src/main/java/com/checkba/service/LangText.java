@@ -3,6 +3,7 @@
 
 package com.checkba.service;
 
+import com.checkba.brand.BrandConfig;
 import com.checkba.util.AppLocale;
 import com.checkba.util.ZhHantConverter;
 
@@ -83,9 +84,30 @@ public final class LangText {
 
     /** 中英双语入口兼容既有调用方；繁体中文由简体中文自动转换。 */
     public static String of(String zh, String en) {
-        if (isEnglish()) return en;
-        if (locale() == AppLocale.ZH_TW) return ZhHantConverter.toTraditional(zh);
-        return zh;
+        if (isEnglish()) return en(en);
+        if (locale() == AppLocale.ZH_TW) return named(ZhHantConverter.toTraditional(zh), AppLocale.ZH_TW);
+        return zh(zh);
+    }
+
+    /** 只有中文的文案：把 [[brand]] 等品牌令牌换成实际名称（brand/README.md「Tokens in texts」）。 */
+    public static String zh(String text) {
+        return named(text, AppLocale.ZH_CN);
+    }
+
+    /** 只有英文的文案，同上。 */
+    public static String en(String text) {
+        return named(text, AppLocale.EN_US);
+    }
+
+    /** 多语种文案表，品牌令牌已换好。常量表用它定义，直接比对其中文字的代码也就不用再处理令牌。 */
+    public static Map<String, String> table(Map<String, String> localized) {
+        Map<String, String> out = new java.util.LinkedHashMap<>(localized);
+        out.replaceAll((locale, text) -> BrandConfig.get().resolve(text, locale));
+        return Map.copyOf(out);
+    }
+
+    private static String named(String text, AppLocale locale) {
+        return BrandConfig.get().resolve(text, locale.code());
     }
 
     public static String of(Map<String, String> localized) {
@@ -95,9 +117,9 @@ public final class LangText {
             String value = localized.get(candidate.code());
             if (value == null || value.isBlank()) continue;
             if (current == AppLocale.ZH_TW && candidate == AppLocale.ZH_CN) {
-                return ZhHantConverter.toTraditional(value);
+                return named(ZhHantConverter.toTraditional(value), current);
             }
-            return value;
+            return named(value, candidate);
         }
         return null;
     }

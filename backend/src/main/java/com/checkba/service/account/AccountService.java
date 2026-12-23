@@ -38,10 +38,10 @@ import java.util.UUID;
 @Slf4j
 public class AccountService {
     /** 未连接账户的提示。zh-TW 显式给出（ZhHantConverter 缺「点/钮」时会半繁半简）。 */
-    public static final java.util.Map<String, String> NOT_CONNECTED_MESSAGE = java.util.Map.of(
-            "zh-CN", "尚未连接 AI WorkDeck 账户，可点右上角的账户按钮连接",
-            "zh-TW", "尚未連接 AI WorkDeck 帳戶，可點右上角的帳戶按鈕連接",
-            "en-US", "No AI WorkDeck account connected yet. Use Sign in at the top right.");
+    public static final java.util.Map<String, String> NOT_CONNECTED_MESSAGE = com.checkba.service.LangText.table(java.util.Map.of(
+            "zh-CN", "尚未连接 [[brand]] 账户，可点右上角的账户按钮连接",
+            "zh-TW", "尚未連接 [[brand]] 帳戶，可點右上角的帳戶按鈕連接",
+            "en-US", "No [[brand]] account connected yet. Use Sign in at the top right."));
 
 
     private static final String KEY_PREFIX = "awdk_";
@@ -140,7 +140,7 @@ public class AccountService {
         if (licenseService != null) {
             licenseService.markAccountUnlocked(key);
         }
-        log.info("已连接 AI WorkDeck 账户: {}", state.username);
+        log.info("已连接账户: {}", state.username);
         return status();
     }
 
@@ -1633,7 +1633,7 @@ public class AccountService {
         }
         if (status >= 500) {
             throw new AccountException(AccountException.Kind.NETWORK,
-                    LangText.of("AI WorkDeck 服务器暂时不可用，请稍后重试", "The AI WorkDeck server is temporarily unavailable, please retry shortly"));
+                    LangText.of("[[brand]] 服务器暂时不可用，请稍后重试", "The [[brand]] server is temporarily unavailable, please retry shortly"));
         }
         if (status < 200 || status >= 300) {
             throw new AccountException(AccountException.Kind.MALFORMED,
@@ -1674,7 +1674,7 @@ public class AccountService {
 
     private static AccountException networkError() {
         return new AccountException(AccountException.Kind.NETWORK,
-                LangText.of("无法连接 AI WorkDeck 服务器，请检查网络后重试", "Could not connect to the AI WorkDeck server, please check your network and retry"));
+                LangText.of("无法连接 [[brand]] 服务器，请检查网络后重试", "Could not connect to the [[brand]] server, please check your network and retry"));
     }
 
     private Map<String, Object> parse(String body) {

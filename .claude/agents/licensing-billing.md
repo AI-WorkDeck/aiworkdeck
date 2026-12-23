@@ -426,6 +426,8 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
 品牌缺的值是空，绝不回落到默认品牌的值。测试：`BrandSnapshotTest`（默认品牌逐值不变）、`OtherBrandTest`（`acme` / `onesite` 里没有我们的值）；
 单独读 yml 的测试用 `BrandTestSupport.defaultBrandProperties()` 补上 `brand.*`。
 数据目录名是 `ids.dataDirName`：Spring 里写 `${awd.data-dir}`，Java 里用 `BrandConfig.get().dataDir()`，不要再写 `.aiworkdeck`。
+文案里不写产品名、公司名、客服邮箱，写令牌 `[[brand]]`、`[[company]]`、`[[support.main]]`（全表见 `brand/README.md`）：`LangText.of(...)`、`i18n/*.json`、
+`prompts/*.md`、`@Tool` 说明与 `static/` 两个页面会自动替换；只有一种语言的字符串用 `LangText.zh(...)` / `LangText.en(...)` 包一层。
 
 **站点（双主站，2026-08-08）**
 - **一个账户属于哪个站点、随站点走的地址是什么，只在一处回答（dev-board#2616）**：账户地址归哪个站问 `BrandConfig.siteOf`（按品牌站点表里的

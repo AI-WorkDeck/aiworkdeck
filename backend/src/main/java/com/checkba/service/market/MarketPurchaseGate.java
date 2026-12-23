@@ -156,7 +156,7 @@ public class MarketPurchaseGate {
         String price = priceCents > 0 ? "（" + yuan(priceCents) + "）" : "";
         // 不再指路「去设置页」：4011 到了前端会就地弹登录层（登录后置，dev-board#1046）
         return "「" + itemName + "」是付费项目" + price
-                + "，连接 AI WorkDeck 账户后才能安装";
+                + com.checkba.service.LangText.zh("，连接 [[brand]] 账户后才能安装");
     }
 
     /** 付费项 + 未连账户 → AccountException(NOT_CONNECTED, reason=market)，全局处理器回 4011。 */

@@ -458,8 +458,8 @@ public class MeetingTranscriptionService {
                     // 前端就地弹登录层，登录后再点一次转写即可（登录后置，dev-board#1046）
                     throw com.checkba.service.account.AccountRequired.exception(
                             com.checkba.service.account.AccountRequired.REASON_MEETING, LangText.of(
-                            "平台转写需要连接 AI WorkDeck 账户；也可到 系统管理-会议转写 改用自己的阿里云凭证",
-                            "Platform transcription needs a connected AI WorkDeck account; "
+                            "平台转写需要连接 [[brand]] 账户；也可到 系统管理-会议转写 改用自己的阿里云凭证",
+                            "Platform transcription needs a connected [[brand]] account; "
                                     + "or switch to your own Aliyun credentials in System settings"));
                 }
                 if (recordingNoticePending()) {

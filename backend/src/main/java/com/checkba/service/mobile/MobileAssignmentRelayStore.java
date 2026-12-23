@@ -307,7 +307,7 @@ public class MobileAssignmentRelayStore {
 
     private static Map<String, Object> timeout() {
         return Map.of("ok", false, "timeout", true, "error",
-                LangText.of("桌面端暂时没有回应，请确认电脑上的 AI WorkDeck 在线后重试。",
-                        "Your desktop app did not respond in time. Check that AI WorkDeck is open and try again."));
+                LangText.of("桌面端暂时没有回应，请确认电脑上的 [[brand]] 在线后重试。",
+                        "Your desktop app did not respond in time. Check that [[brand]] is open and try again."));
     }
 }

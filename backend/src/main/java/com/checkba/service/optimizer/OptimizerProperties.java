@@ -53,7 +53,7 @@ public class OptimizerProperties {
     private final Remote remote = new Remote();
 
     /**
-     * 其余云端收件箱（dev-board#1914：国际站反馈存在新加坡 addin.workdeck.ai），各带自己的 token。
+     * 其余云端收件箱（dev-board#1914：国际站反馈存在新加坡的插件云后端），各带自己的 token。
      * base-url 与 token 都留空的条目视为未配置、跳过；只配一半拒绝启动。
      */
     private java.util.List<Remote> extraRemotes = new java.util.ArrayList<>();
@@ -82,7 +82,7 @@ public class OptimizerProperties {
          * 主收件箱（optimizer.remote）不用填，保持原来的编号。
          */
         private String name = "";
-        /** 云端收件箱地址，如 https://addin.aiworkdeck.com */
+        /** 云端收件箱地址，如 https://addin.example.com */
         private String baseUrl = "";
         /** 与收件箱 feedback.optimizer-token 相同的共享密钥 */
         private String token = "";
@@ -90,7 +90,7 @@ public class OptimizerProperties {
          * 通知正文里「在浏览器里看这条反馈」的地址模板，{id} 会被替换成反馈 id。
          * 留空用默认的云端反馈控制台（baseUrl + /feedback-console/?fb={id}）；
          * 官网 admin 并入反馈看板后可指到那里，如
-         * https://www.aiworkdeck.com/zh/admin?tab=feedback&fb={id}
+         * https://www.example.com/zh/admin?tab=feedback&fb={id}
          */
         private String consoleUrl = "";
     }
@@ -127,6 +127,6 @@ public class OptimizerProperties {
         private boolean enabled = true;
         /** 收件人（维护者），逗号分隔。留空 = 邮件出口不可用，会退化成只写库并记 FAILED。 */
         private String to = "";
-        private String subjectPrefix = "[AI WorkDeck 优化者]";
+        private String subjectPrefix = "[" + com.checkba.brand.BrandConfig.get().name() + " 优化者]";
     }
 }

@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
  *
  * <p>官网是余额与扣点的唯一权威：桌面只把 {@code billingLine}/{@code bqtMember} 原样转给前端，
  * 并把网关/账户端点回的 {@code bqt_*} 错误码翻成「去包晴天 App 处理」的提示。
- * 这些码都不是凭据失效，绝不能走 401/403 的掉线分支，也不能打开 AI WorkDeck 的充值弹层。
+ * 这些码都不是凭据失效，绝不能走 401/403 的掉线分支，也不能打开 本产品 的充值弹层。
  */
 public final class BqtBilling {
 

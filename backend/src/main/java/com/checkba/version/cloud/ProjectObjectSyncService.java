@@ -103,7 +103,7 @@ public class ProjectObjectSyncService {
     private org.springframework.beans.factory.ObjectProvider<ProjectObjectPlanService> objectPlans;
 
     /**
-     * C49: only AI WorkDeck's own case servers bill large files to the AWD account, so only they need its backup
+     * C49: only the product's own case servers bill large files to the AWD account, so only they need its backup
      * consent. A library the firm runs itself is the firm's storage (its own server quota still applies): no AWD
      * consent, every object uploads. Decided by the library URL ({@link com.checkba.version.OfficialCloudEndpoint
      * #isOfficialCaseUrl}). Unset (hand-built in tests) = official, the consent path.
