@@ -202,7 +202,7 @@ public final class LocalCoreApplication implements LocalCoreBootstrap.Callbacks,
         var properties = Binder.get(environment).bind("ai.account", Bindable.of(SiteProperties.class))
                 .orElseGet(SiteProperties::new);
         String stateDir = environment.getProperty("security.license.dir",
-                environment.getRequiredProperty("user.home") + "/.aiworkdeck");
+                environment.getRequiredProperty("user.home") + "/" + BrandConfig.get().text("ids.dataDirName"));
         var site = new SiteProfileService(true, environment.getProperty("ai.account.base-url", BrandConfig.get().host(BrandConfig.get().text("sites.default"), "account")),
                 environment.getProperty("ai.account.resolved-site", ""), stateDir, properties);
         var license = new LicenseService(true, site, stateDir,

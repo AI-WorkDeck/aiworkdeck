@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class OtherBrandTest {
 
     private static final Pattern DEFAULT_BRAND = Pattern.compile(
-            "aiworkdeck\\.|workdeck\\.ai|AI ?WorkDeck|公富|京微|SMS_483655011|MCowBQYDK2VwAyEA(jAbnyl44|60REQYKp)");
+            "\\.aiworkdeck|aiworkdeck\\.|workdeck\\.ai|AI ?WorkDeck|公富|京微|SMS_483655011|MCowBQYDK2VwAyEA(jAbnyl44|60REQYKp)");
 
     @ParameterizedTest
     @ValueSource(strings = {"", "desktop", "cloud", "case"})
@@ -30,6 +30,7 @@ class OtherBrandTest {
             all.forEach((key, value) -> assertFalse(DEFAULT_BRAND.matcher(value).find(), key + " = " + value));
             assertEquals("https://www.acmedesk.example", all.get("ai.account.base-url"));
             assertEquals("https://www.acmedesk.test/api/registry", all.get("ai.account.sites.intl.registry-base-url"));
+            if (profile.equals("desktop")) assertTrue(all.get("spring.datasource.url").startsWith("jdbc:h2:file:~/.acmedesk/local;"));
             assertEquals("Your Acme Desk code is {code}. It expires in 5 minutes.", all.get("sms.intl.template"));
         });
     }
@@ -45,6 +46,13 @@ class OtherBrandTest {
             assertFalse(OfficialCloudEndpoint.isInternationalSite("https://www.workdeck.ai"));
             assertTrue(ProductIdentity.userAgent("x").startsWith("AcmeDesk/"));
         });
+    }
+
+    @Test
+    void theDataFolderIsNamedByTheBrand() throws Exception {
+        Path home = Path.of(System.getProperty("user.home"));
+        assertEquals(home.resolve(".aiworkdeck"), BrandConfig.get().dataDir());
+        BrandTestSupport.with("acme", () -> assertEquals(home.resolve(".acmedesk"), BrandConfig.get().dataDir()));
     }
 
     /** onesite has the mainland site only and none of the optional blocks. */

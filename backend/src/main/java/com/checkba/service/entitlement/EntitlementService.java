@@ -33,7 +33,7 @@ import java.util.Set;
  *   <li><b>本地票据</b>：PR-A 的 {@link LicenseService} —— 试用码/账户 Key 解锁应用本体，
  *       映射为 {@link FeatureCatalog#APP_UNLOCKED}；</li>
  *   <li><b>账户同步</b>：GET /api/account/entitlements 的结果，落盘缓存
- *       {@code ~/.aiworkdeck/entitlements.json}。</li>
+ *       {@code ${awd.data-dir}/entitlements.json}。</li>
  * </ol>
  *
  * 断网宽限 30 天（与 license 同机制、同时长）：缓存里的 syncedAt 超过 30 天，
@@ -82,13 +82,13 @@ public class EntitlementService {
     public EntitlementService(
             LicenseService licenseService,
             AccountService accountService,
-            @Value("${security.license.dir:${user.home}/.aiworkdeck}") String stateDir) {
+            @Value("${security.license.dir:${awd.data-dir}}") String stateDir) {
         this.licenseService = licenseService;
         this.accountService = accountService;
         this.cacheFile = Path.of(stateDir, "entitlements.json");
     }
 
-    /** 持久化结构：~/.aiworkdeck/entitlements.json */
+    /** 持久化结构：${awd.data-dir}/entitlements.json */
     @JsonIgnoreProperties(ignoreUnknown = true)
     static class Cache {
         public String syncedAt;

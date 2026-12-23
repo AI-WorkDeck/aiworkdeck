@@ -62,7 +62,7 @@ public class ClipboardService {
      * 算法：{@code hidden = 总数 − min(3天内的条数, 20)}。</p>
      *
      * <p>非单机模式（团队案件库服务器）不执行额度：{@link EntitlementService} 是按本机的
-     * （无 userId 维度，来源是本机 {@code ~/.aiworkdeck} 状态），服务器上恒为空集，
+     * （无 userId 维度，来源是本机 {@code ${awd.data-dir}} 状态），服务器上恒为空集，
      * 真照着执行会把每个接入成员的剪贴板都截到 20 条且永远无法解锁。
      * 这个 SKU 卖的是单机版的本地能力，与 {@code LicenseController}
      * 「非 local-mode 恒为已解锁正式版」同口径。</p>

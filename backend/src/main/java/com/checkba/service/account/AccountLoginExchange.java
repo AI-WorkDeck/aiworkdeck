@@ -15,7 +15,7 @@ import java.util.Map;
  *
  * <p>两个调用方形态完全不同却共用同一条契约，所以抽在这里而不是各写一份：
  * <ul>
- *   <li>{@link AccountService}——桌面端，站点可切、结果落 {@code ~/.aiworkdeck/account.json}；</li>
+ *   <li>{@link AccountService}——桌面端，站点可切、结果落 {@code ${awd.data-dir}/account.json}；</li>
  *   <li>{@link AwdkLoginService}——插件云后端，站点钉死、结果换成本服务器的 awdt_ 设备令牌。</li>
  * </ul>
  * 真正要防的是下面那张 error code 表漂成两份：它是与官网仓约定的字面量，官网加一个码

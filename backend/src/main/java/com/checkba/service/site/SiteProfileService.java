@@ -60,7 +60,7 @@ public class SiteProfileService {
             @Value("${security.local-mode:false}") boolean localMode,
             @Value("${ai.account.base-url}") String configuredBaseUrl,
             @Value("${ai.account.resolved-site:}") String resolvedSite,
-            @Value("${security.license.dir:${user.home}/.aiworkdeck}") String stateDir,
+            @Value("${security.license.dir:${awd.data-dir}}") String stateDir,
             SiteProperties properties) {
         this(localMode, configuredBaseUrl, resolvedSite, stateDir, properties, false);
     }
@@ -70,7 +70,7 @@ public class SiteProfileService {
             @Value("${security.local-mode:false}") boolean localMode,
             @Value("${ai.account.base-url}") String configuredBaseUrl,
             @Value("${ai.account.resolved-site:}") String resolvedSite,
-            @Value("${security.license.dir:${user.home}/.aiworkdeck}") String stateDir,
+            @Value("${security.license.dir:${awd.data-dir}}") String stateDir,
             SiteProperties properties,
             @Value("${ai.account.legacy-install:false}") boolean legacyInstall) {
         this.legacyInstall = legacyInstall;
