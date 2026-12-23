@@ -1,6 +1,9 @@
 {
   "name": "uni-preset-vue",
   "version": "0.0.0",
+  "imports": {
+    "#brand": "./scripts/brand-node.mjs"
+  },
   "scripts": {
     "postinstall": "node scripts/patch-uni-h5-scrollview.mjs && node scripts/patch-uni-h5-slots.mjs",
     "check:emits": "node scripts/check-emit-bindings.mjs",
