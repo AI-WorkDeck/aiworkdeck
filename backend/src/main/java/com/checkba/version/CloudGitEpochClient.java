@@ -85,7 +85,7 @@ public final class CloudGitEpochClient {
         try {uri=URI.create(remote);}catch(RuntimeException invalid){return null;}
         String host=uri.getHost();
         if(!"https".equalsIgnoreCase(uri.getScheme()) || uri.getUserInfo()!=null || (uri.getPort()!=-1 && uri.getPort()!=443)
-                || host==null || !Set.of("case.aiworkdeck.com","case.workdeck.ai").contains(host.toLowerCase(Locale.ROOT)))return null;
+                || host==null || !com.checkba.brand.BrandConfig.get().caseLibraryHosts().contains(host.toLowerCase(Locale.ROOT)))return null;
         String path=uri.getRawPath();
         int objects=path.indexOf("/awd-objects");
         if(objects>=0)path=path.substring(0,objects);

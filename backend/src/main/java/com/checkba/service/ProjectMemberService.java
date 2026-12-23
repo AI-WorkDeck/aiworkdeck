@@ -55,7 +55,7 @@ public class ProjectMemberService {
     @Autowired(required = false)
     private AccountBindingRepository accountBindingRepository;
 
-    @Value("${ai.account.base-url:https://www.aiworkdeck.com}")
+    @Value("${ai.account.base-url}")
     private String accountBaseUrl;
 
     // 本地查不到时回官网名录找账户 + 资格门（spec 2026-09-10）。同样**字段注入**，理由同上。

@@ -29,7 +29,7 @@ public class MobileCalendarPushGateway {
             @Value("${mobile.calendar.apns.team-id:}") String team,
             @Value("${mobile.calendar.apns.key-id:}") String keyId,
             @Value("${mobile.calendar.apns.key-path:}") String keyPath,
-            @Value("${mobile.calendar.apns.topic:com.aiworkdeck.mobile.cn}") String topic) {
+            @Value("${mobile.calendar.apns.topic:${brand.ids.ios.bundleId:}}") String topic) {
         this.enabled=enabled;this.team=team;this.keyId=keyId;this.keyPath=keyPath;this.topic=topic;
         this.http=HttpClient.newBuilder().version(HttpClient.Version.HTTP_2).connectTimeout(Duration.ofSeconds(10)).build();
     }

@@ -214,7 +214,7 @@ public class LocalModeAccessFilter implements Filter, Ordered {
     private boolean originAllowed(HttpServletRequest request, String method, String origin) {
         // Explicit origins support installed Office/WPS add-ins. Credentials remain mandatory.
         if (allowedOrigins.contains(origin)) return true;
-        if (CorsConfig.LOCAL_ADDIN_ORIGINS.contains(origin)) return true;
+        if (CorsConfig.localAddinOrigins().contains(origin)) return true;
         // Packaged file:// and sandbox plugin requests have an opaque origin. This grants
         // no authority: every non-preflight request still needs a valid credential.
         if ("null".equals(origin)) return true;

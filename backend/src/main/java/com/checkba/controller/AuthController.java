@@ -197,9 +197,9 @@ public class AuthController {
         result.put("code", CODE_PHONE_BINDING_REQUIRED);
         result.put("message", LangText.of(
                 "该账号未绑定手机号，补绑期已于 " + deadline + " 结束。"
-                        + "请发邮件到 " + PhoneLoginGuard.SUPPORT_EMAIL + " 申请人工代绑。",
+                        + "请发邮件到 " + PhoneLoginGuard.supportEmail() + " 申请人工代绑。",
                 "This account has no phone number linked, and the grace period ended on " + deadline
-                        + ". Please email " + PhoneLoginGuard.SUPPORT_EMAIL + " to have it linked manually."));
+                        + ". Please email " + PhoneLoginGuard.supportEmail() + " to have it linked manually."));
         return result;
     }
 

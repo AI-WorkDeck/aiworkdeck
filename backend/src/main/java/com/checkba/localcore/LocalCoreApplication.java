@@ -202,7 +202,7 @@ public final class LocalCoreApplication implements LocalCoreBootstrap.Callbacks,
                 .orElseGet(SiteProperties::new);
         String stateDir = environment.getProperty("security.license.dir",
                 environment.getRequiredProperty("user.home") + "/.aiworkdeck");
-        var site = new SiteProfileService(true, environment.getProperty("ai.account.base-url", "https://www.aiworkdeck.com"),
+        var site = new SiteProfileService(true, environment.getRequiredProperty("ai.account.base-url"),
                 environment.getProperty("ai.account.resolved-site", ""), stateDir, properties);
         var license = new LicenseService(true, site, stateDir,
                 environment.getProperty("security.license.trial-code.enabled", Boolean.class, true),
