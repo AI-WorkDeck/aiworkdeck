@@ -4,8 +4,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { posix, win32 } from 'node:path'
-import { DEFAULT_BRAND_DIR, loadBrand } from '../../../brand/tools/lib/brand.mjs'
-import { brandMessages } from '../../../brand/tools/vite-plugin-brand.mjs'
 
 // Execute the real config hook with each platform's path implementation. Uni
 // compilation is covered by build:h5; these tests do not reproduce the rewrite.
@@ -62,9 +60,9 @@ test('litigation plugin includes the install translation namespace and declares 
   // Use the real loader; substitute only compilation to retain readable messages.
   const compiledSource = source.replace('baseCompile(value, { mode: \'normal\' }).code', 'JSON.stringify(value)')
   const readable = new Function('__dirname', 'resolve', 'process', 'defineConfig', 'uni',
-    'SUPPORTED_LOCALE_CODES', 'brandMessages', 'loadBrand', 'DEFAULT_BRAND_DIR', compiledSource)(
+    'SUPPORTED_LOCALE_CODES', 'pathToFileURL', compiledSource)(
     root, posix.resolve, { env: { AWD_BUSINESS_PLUGIN: 'litigation-visual' } }, value => value, () => ({}),
-    ['zh-CN', 'en-US'], brandMessages, loadBrand, DEFAULT_BRAND_DIR)
+    ['zh-CN', 'en-US'], (await import('node:url')).pathToFileURL)
   const output = await readable.plugins[0].load('\0business-messages')
   const messages = new Function(output.replace('export default', 'return'))()
   assert.equal(messages['zh-CN'].market.install, '安装')

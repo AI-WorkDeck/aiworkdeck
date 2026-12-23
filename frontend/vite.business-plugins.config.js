@@ -3,13 +3,12 @@
 import { defineConfig } from 'vite'
 import uni from '@dcloudio/vite-plugin-uni'
 import { dirname, relative, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { readdir } from 'node:fs/promises'
 import { writeFileSync } from 'node:fs'
 import { baseCompile } from '@intlify/message-compiler'
 import { SUPPORTED_LOCALE_CODES } from './src/locales/registry.js'
 import { collectInputs, tmpInputsPath } from './scripts/business-plugin-stamp.mjs'
-import { DEFAULT_BRAND_DIR, loadBrand } from '../brand/tools/lib/brand.mjs'
-import { brandMessages } from '../brand/tools/vite-plugin-brand.mjs'
 // Vite module IDs use forward slashes even when node:path resolves Windows paths.
 const normalizePath = path => path.replace(/\\/g, '/')
 const root = normalizePath(resolve(__dirname))
@@ -47,7 +46,10 @@ export default defineConfig({
         const files = pluginNamespaces ? pluginNamespaces.map(ns => ns + '.js') : (await readdir(dir)).filter(f => f.endsWith('.js'))
         for (const file of files) {
           stampExtras.push(resolve(dir, file))
-          locales[language][file.slice(0, -3)] = await brandMessages(resolve(dir, file), loadBrand({ dir: DEFAULT_BRAND_DIR }))
+          const messages = (await import(pathToFileURL(resolve(dir, file)).href)).default
+          // The sign-in panel's own copy is no panel text; everything else keeps its [[...]] tokens for the host.
+          if (file === 'onboarding.js') delete messages.unlock.brand
+          locales[language][file.slice(0, -3)] = messages
         }
       }
       return 'export default ' + compile(locales)
