@@ -66,7 +66,7 @@ public class ContributedTemplateTools implements AgentToolComponent {
                     projectId, userId, pluginId, templateId, parentFolderId, name);
             return "已创建：fileId=" + file.getId() + " 文件名=" + file.getName();
         } catch (Exception e) {
-            return "Error: " + e.getMessage();
+            return NewFileFailure.error(e);
         }
     }
 }

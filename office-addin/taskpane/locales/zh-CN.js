@@ -38,6 +38,7 @@ export const ZH = {
   fileOperationStale: "文档已切换，请重新读取当前文档后重试。",
   fileOperationInvalidArguments: "文件操作参数无效。",
   fileOperationInvalidBytes: "未返回有效且完整的文件字节。",
+  projectSaveNoCloudSpace: "没有保存到项目：这个账户还没有云端空间。",
   cmdFileCreate: "新建文件",
   cmdFileSave: "保存当前文件",
   cmdFileExportPdf: "导出 PDF 到项目",

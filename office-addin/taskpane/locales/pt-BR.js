@@ -39,6 +39,7 @@ export default {
   fileOperationStale: "O documento mudou. Leia o documento atual antes de tentar novamente.",
   fileOperationInvalidArguments: "Parâmetros de operação de arquivo inválidos.",
   fileOperationInvalidBytes: "Nenhum dado de arquivo válido e completo foi retornado.",
+  projectSaveNoCloudSpace: "Não foi salvo no projeto: esta conta ainda não tem espaço na nuvem.",
   cmdFileCreate: "Criar arquivo",
   cmdFileSave: "Salvar arquivo atual",
   cmdFileExportPdf: "Exportar PDF para o projeto",

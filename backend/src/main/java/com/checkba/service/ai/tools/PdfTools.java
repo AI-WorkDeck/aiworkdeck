@@ -576,10 +576,11 @@ public class PdfTools implements AgentToolComponent {
                 Path projectRoot = storageResolver.projectRoot(file.getProjectId());
                 Files.createDirectories(projectRoot);
                 Path tempOut = projectRoot.resolve(".pdf2docx-" + System.currentTimeMillis() + ".docx");
+                ProjectFile docx = null;
                 try {
                     pptxServiceClient.convertPdfToDocx(localPath.toString(), tempOut.toString());
 
-                    ProjectFile docx = projectFileService.createFile(
+                    docx = projectFileService.createFile(
                             file.getProjectId(), parentId, docxName, "docx",
                             Files.size(tempOut), null,
                             "project_" + file.getProjectId() + "_ai_" + System.currentTimeMillis(),
@@ -598,9 +599,12 @@ public class PdfTools implements AgentToolComponent {
                             "接下来可用 doc_* 编辑工具修改该 docx（修改带修订痕迹，用户可逐条接受/拒绝）。",
                             file.getName(), docx.getName(), docx.getId()));
                 } finally {
+                    // tempOut 还在 = 转换结果没搬进位：刚登记的那一行只有占位内容，一起撤掉
+                    if (docx != null && Files.exists(tempOut)) NewFileFailure.discard(projectFileService, docx, AGENT_USER_ID);
                     Files.deleteIfExists(tempOut);
                 }
             } catch (Exception e) {
+                if (NewFileFailure.outOfSpace(e)) throw e; // 与转换质量无关：换结构级也一样存不下
                 log.warn("Layout-level pdf2docx conversion failed", e);
                 // 组件没装或正在下载（dev-board#1016）：请用户下载，本轮到此为止，装好后前端自动重发。
                 // 此前这里「一边弹下载提示、一边照做结构级转换」——结构级只剩文字、表格全丢，
@@ -749,7 +753,7 @@ public class PdfTools implements AgentToolComponent {
     private Path resolveExisting(ProjectFile file) {
         Path localPath = storageResolver.resolve(file.getFilePath());
         if (!Files.exists(localPath)) {
-            throw new PdfEditService.PdfEditException("文件不存在于本地磁盘: " + localPath);
+            throw new PdfEditService.PdfEditException("文件不存在于本地磁盘: " + file.getName());
         }
         return localPath;
     }
@@ -796,6 +800,7 @@ public class PdfTools implements AgentToolComponent {
     private String produce(ProjectFile source, String outputName, PdfProducer producer) {
         String name = sanitizeName(outputName);
         Path temp = null;
+        ProjectFile created = null;
         try {
             Path projectRoot = storageResolver.projectRoot(source.getProjectId());
             Files.createDirectories(projectRoot);
@@ -803,7 +808,7 @@ public class PdfTools implements AgentToolComponent {
 
             String summary = producer.writeTo(temp);
 
-            ProjectFile created = projectFileService.createFile(
+            created = projectFileService.createFile(
                     source.getProjectId(), source.getParentId(), name, "pdf",
                     Files.size(temp), null,
                     "project_" + source.getProjectId() + "_ai_" + System.currentTimeMillis(),
@@ -821,8 +826,9 @@ public class PdfTools implements AgentToolComponent {
             return "Error: " + e.getMessage();
         } catch (Exception e) {
             log.error("PDF 页操作失败: {}", name, e);
-            // message 可能是 null（NPE 之类），直接拼会得到一句 "Error: null" 让模型无从下手
-            return "Error: " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+            // temp 还在 = 字节没搬进位：刚登记的那一行只有占位内容，一起撤掉
+            if (created != null && temp != null) NewFileFailure.discard(projectFileService, created, AGENT_USER_ID);
+            return NewFileFailure.outOfSpace(e) ? NewFileFailure.error(e) : "Error: " + NewFileFailure.detail(e);
         } finally {
             if (temp != null) {
                 try {
@@ -891,7 +897,7 @@ public class PdfTools implements AgentToolComponent {
             return "Error: " + e.getMessage();
         }
         log.error(prefix, e);
-        return "Error: " + prefix + ": " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+        return NewFileFailure.outOfSpace(e) ? NewFileFailure.error(e) : "Error: " + prefix + ": " + NewFileFailure.detail(e);
     }
 
     private String brief(String s) {

@@ -39,6 +39,7 @@ export default {
   fileOperationStale: "दस्तावेज़ बदल गया है। फिर से प्रयास करने से पहले वर्तमान दस्तावेज़ पढ़ें।",
   fileOperationInvalidArguments: "फ़ाइल कार्रवाई के पैरामीटर अमान्य हैं।",
   fileOperationInvalidBytes: "मान्य और पूर्ण फ़ाइल डेटा वापस नहीं मिला।",
+  projectSaveNoCloudSpace: "प्रोजेक्ट में सहेजा नहीं गया: इस खाते में अभी क्लाउड स्टोरेज नहीं है।",
   cmdFileCreate: "नई फ़ाइल बनाएँ",
   cmdFileSave: "वर्तमान फ़ाइल सहेजें",
   cmdFileExportPdf: "प्रोजेक्ट में PDF निर्यात करें",

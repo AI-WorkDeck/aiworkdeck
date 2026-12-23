@@ -38,6 +38,7 @@ export const EN = {
   fileOperationStale: "The document changed. Read the current document before retrying.",
   fileOperationInvalidArguments: "Invalid file operation arguments.",
   fileOperationInvalidBytes: "No valid complete file bytes were returned.",
+  projectSaveNoCloudSpace: "Not saved to the project: this account has no cloud storage yet.",
   cmdFileCreate: "Create a new file",
   cmdFileSave: "Save current file",
   cmdFileExportPdf: "Export PDF to project",

@@ -33,7 +33,7 @@ Mac Excel 16.114.1 的隔离 QA 任务窗格已跑实际 `hostBridge.executeComm
 - PDF 使用 Office PdfFile 1.1 + 平台检查或 WPS ExportAsFixedFormat，经项目 create/upload
   完成后返回真实fileId。Office逐片读取前校验File.size并finally关闭File；WPS删除临时PDF。
   WPS二进制读取之后才校验50 MB，不得声称已经具备同等的预读内存限制。
-  上传失败保留 `partialResult`（含未完整上传的fileId）；hostBridge → chatSession data →
+  没有云端空间（`reason:NO_CLOUD_SPACE`）时提示 `projectSaveNoCloudSpace`；上传失败先彻底删掉刚建的空记录，删不掉才保留 `partialResult`（含未完整上传的fileId）；hostBridge → chatSession data →
   OfficeBridgeService error-first JSON的partialResult全链保留，整体仍为失败。
 
 WPS 的 `Application.FileSystem` / `Application.Env` 属于加载项 JS 根对象（`wps` 是官方别名），

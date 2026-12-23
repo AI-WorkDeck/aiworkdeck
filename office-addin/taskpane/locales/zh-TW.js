@@ -39,6 +39,7 @@ export default {
   fileOperationStale: "文件已切換，請重新讀取目前文件後再試。",
   fileOperationInvalidArguments: "檔案操作引數無效。",
   fileOperationInvalidBytes: "未傳回有效且完整的檔案位元組。",
+  projectSaveNoCloudSpace: "沒有儲存到專案：這個帳戶還沒有雲端空間。",
   cmdFileCreate: "新增檔案",
   cmdFileSave: "儲存目前檔案",
   cmdFileExportPdf: "匯出 PDF 至專案",

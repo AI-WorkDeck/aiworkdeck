@@ -39,6 +39,7 @@ export default {
   fileOperationStale: "Tài liệu đã thay đổi. Hãy đọc tài liệu hiện tại trước khi thử lại.",
   fileOperationInvalidArguments: "Tham số thao tác tệp không hợp lệ.",
   fileOperationInvalidBytes: "Không nhận được dữ liệu tệp hợp lệ và đầy đủ.",
+  projectSaveNoCloudSpace: "Chưa lưu vào dự án: tài khoản này chưa có dung lượng lưu trữ đám mây.",
   cmdFileCreate: "Tạo tệp mới",
   cmdFileSave: "Lưu tệp hiện tại",
   cmdFileExportPdf: "Xuất PDF vào dự án",

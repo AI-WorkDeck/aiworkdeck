@@ -39,6 +39,7 @@ export default {
   fileOperationStale: "تم تبديل المستند. اقرأ المستند الحالي قبل المحاولة مجددًا.",
   fileOperationInvalidArguments: "معلمات عملية الملف غير صالحة.",
   fileOperationInvalidBytes: "لم يتم إرجاع بيانات ملف صالحة وكاملة.",
+  projectSaveNoCloudSpace: "لم يُحفظ في المشروع: لا تتوفر لهذا الحساب مساحة تخزين سحابية بعد.",
   cmdFileCreate: "إنشاء ملف جديد",
   cmdFileSave: "حفظ الملف الحالي",
   cmdFileExportPdf: "تصدير PDF إلى المشروع",

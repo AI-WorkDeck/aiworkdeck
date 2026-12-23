@@ -344,9 +344,33 @@ public class ProjectFileService {
     @Transactional
     public ProjectFile createFileWithContent(Long projectId, Long parentId, String name, String fileType, Long userId,
                                              ConflictPolicy policy, byte[] content, String metaJson) {
+        return createFileWithContent(projectId, parentId, name, fileType, userId, policy, content, metaJson, null);
+    }
+
+    /** 同上，另带调用方的 wpsFileId（AI 导出的 Word 用）。 */
+    @Transactional
+    public ProjectFile createFileWithContent(Long projectId, Long parentId, String name, String fileType, Long userId,
+                                             ConflictPolicy policy, byte[] content, String metaJson, String wpsFileId) {
         if (content == null) throw new IllegalArgumentException("content must not be null");
-        return createFileInternal(projectId, parentId, name, fileType, (long) content.length, null, null, userId, policy,
+        return createFileInternal(projectId, parentId, name, fileType, (long) content.length, null, wpsFileId, userId, policy,
                 content, metaJson);
+    }
+
+    /**
+     * write_file：同名已登记就就地覆盖内容，否则一次建好带内容的文件。两条路都先查空间再写盘；
+     * 失败时整笔回滚，不留没有登记的文件。磁盘上有同名但没有登记的文件时换个序号，不碰那一份。
+     */
+    @Transactional
+    public ProjectFile writeFileContent(Long projectId, Long parentId, String name, String fileType, byte[] content,
+                                        Long userId) {
+        parentId = resolveParentId(projectId, parentId);
+        Optional<ProjectFile> existing = projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(
+                projectId, parentId, name.trim());
+        if (existing.isPresent()) {
+            requireManagedFile(existing.get());
+            return overwriteBinaryContent(projectId, existing.get().getId(), content, userId);
+        }
+        return createFileWithContent(projectId, parentId, name, fileType, userId, ConflictPolicy.RENAME, content, null);
     }
 
     private ProjectFile createFileInternal(Long projectId, Long parentId, String name, String fileType,

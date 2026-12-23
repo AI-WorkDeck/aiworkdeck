@@ -39,6 +39,7 @@ export default {
   fileOperationStale: "문서가 전환되었습니다. 현재 문서를 다시 읽은 후 시도하세요.",
   fileOperationInvalidArguments: "파일 작업 인수가 잘못되었습니다.",
   fileOperationInvalidBytes: "유효하고 완전한 파일 데이터가 반환되지 않았습니다.",
+  projectSaveNoCloudSpace: "프로젝트에 저장되지 않았습니다: 이 계정에는 아직 클라우드 저장 공간이 없습니다.",
   cmdFileCreate: "새 파일 만들기",
   cmdFileSave: "현재 파일 저장",
   cmdFileExportPdf: "프로젝트로 PDF 내보내기",

@@ -22,12 +22,13 @@ import {
   postAccountLoginChallenge,
   postAccountLoginSendCode,
   postAccountLoginSendEmailCode,
-  fetchMobileDevices,
+  fetchMobileDevices, createProjectFile, discardProjectFile,
   ensureAddinDefaultProject,
   postPaneHeartbeat,
   sendPaneBye,
   postOfficeResult,
 } from './api.js'
+import { t } from './i18n.js'
 
 /** 替换 globalThis.fetch，返回 {calls, restore} */
 function stubFetch(handler) {
@@ -460,4 +461,33 @@ test('任一 API 调用撞上 401 或 code=4010 都通知登录失效处理器�
   } finally {
     setAuthExpiredHandler(null)
   }
+})
+
+// ==================== 写入项目被拒（云端空间） ====================
+
+const cloud = { serverUrl: 'https://addin.example.com', token: 'awdt_xxx' }
+
+test('createProjectFile：没有云端空间时说清楚，用满或其他拒绝用服务端自己的说明', async () => {
+  const cases = [
+    [{ code: 1, reason: 'NO_CLOUD_SPACE', message: 'storage limit' }, t('projectSaveNoCloudSpace')],
+    [{ code: 1, reason: 'QUOTA_FULL', message: 'storage limit' }, 'storage limit'],
+    [{ code: 1 }, t('apiBadResponseFormat')]
+  ]
+  for (const [body, message] of cases) {
+    const mock = stubFetch((url) => url.includes('cloud-state') ? jsonReply({}, false, 404) : jsonReply(body))
+    try {
+      await assert.rejects(createProjectFile(cloud, 3, { name: 'a.pdf', fileType: 'pdf', size: 9 }), e => e.message === message)
+    } finally { mock.restore() }
+  }
+})
+
+test('discardProjectFile：彻底删除那一条；失败回 false 不抛', async () => {
+  let mock = stubFetch((url) => url.includes('cloud-state') ? jsonReply({}, false, 404) : jsonReply({ code: 0 }))
+  try {
+    assert.equal(await discardProjectFile(cloud, 3, 12), true)
+    assert.equal(mock.calls.at(-1).url, 'https://addin.example.com/api/projects/3/files/12/permanent')
+    assert.equal(mock.calls.at(-1).options.method, 'DELETE')
+  } finally { mock.restore() }
+  mock = stubFetch((url) => url.includes('cloud-state') ? jsonReply({}, false, 404) : jsonReply({ code: 1 }))
+  try { assert.equal(await discardProjectFile(cloud, 3, 12), false) } finally { mock.restore() }
 })

@@ -57,11 +57,9 @@ public class WebVerifyTools implements AgentToolComponent {
             WebVerifyImportService.ImportResult r = webVerifyImportService.importArchive(userId, projectId, partyName,
                     unifiedSocialCreditCode, splitSites(sites), docFileId, bytes, "ai");
             return summarize(r);
-        } catch (IllegalArgumentException e) {
-            return "Error: " + e.getMessage();
         } catch (Exception e) {
             log.error("web_verify_import failed", e);
-            return "Error: " + e.getMessage();
+            return NewFileFailure.outOfSpace(e) ? NewFileFailure.error(e) : "Error: " + NewFileFailure.detail(e);
         }
     }
 

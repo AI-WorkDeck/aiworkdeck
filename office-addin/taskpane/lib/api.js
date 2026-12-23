@@ -374,7 +374,25 @@ export async function createProjectFile({ serverUrl, token }, projectId, { name,
   let data = null
   try { data = await resp.json() } catch (e) { throw new Error(t('apiBadResponseFormat')) }
   if (data && data.id != null) return data
-  throw new Error(t('apiBadResponseFormat'))
+  throw projectFileRefusal(data, t('apiBadResponseFormat'))
+}
+
+/** 服务端拒绝写入项目时的说法：没有云端空间单独说清，其余用服务端自己的说明，都没有才用兜底。 */
+function projectFileRefusal(data, fallback) {
+  if (data?.reason === 'NO_CLOUD_SPACE') return new Error(t('projectSaveNoCloudSpace'))
+  return new Error(data?.message ? String(data.message) : fallback)
+}
+
+/**
+ * 彻底删除一条项目文件（DELETE /api/projects/{pid}/files/{fid}/permanent）。只用来撤掉本次刚建、
+ * 字节却没传上去的那一条，返回是否真的删掉了，从不抛。
+ */
+export async function discardProjectFile({ serverUrl, token }, projectId, fileId) {
+  try {
+    const resp = await cloudFetch(`${normalizeBaseUrl(serverUrl)}/api/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/permanent`,
+      { method: 'DELETE', headers: headers(token) })
+    return resp.ok && (await resp.json())?.code === 0
+  } catch (e) { return false }
 }
 
 /**

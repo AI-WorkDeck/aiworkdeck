@@ -39,6 +39,7 @@ export default {
   fileOperationStale: "Das Dokument wurde gewechselt. Lesen Sie das aktuelle Dokument vor einem erneuten Versuch.",
   fileOperationInvalidArguments: "Ungültige Parameter für den Dateivorgang.",
   fileOperationInvalidBytes: "Es wurden keine gültigen vollständigen Dateidaten zurückgegeben.",
+  projectSaveNoCloudSpace: "Nicht im Projekt gespeichert: Dieses Konto hat noch keinen Cloud-Speicher.",
   cmdFileCreate: "Neue Datei erstellen",
   cmdFileSave: "Aktuelle Datei speichern",
   cmdFileExportPdf: "PDF ins Projekt exportieren",

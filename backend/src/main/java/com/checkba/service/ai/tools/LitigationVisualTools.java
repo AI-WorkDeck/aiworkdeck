@@ -574,10 +574,11 @@ public class LitigationVisualTools implements AgentToolComponent {
 
     /** 把引擎产物搬进项目存储并登记进文件树。失败只跳过这一个文件，不毁掉整次交付。 */
     ProjectFile registerArtifact(Long projectId, Long folderId, Path src, String marker) {
+        ProjectFile pf = null;
         try {
             String name = src.getFileName().toString();
             String ext = name.contains(".") ? name.substring(name.lastIndexOf('.') + 1) : "";
-            ProjectFile pf = projectFileService.createFile(
+            pf = projectFileService.createFile(
                     projectId, folderId, name, ext, Files.size(src), null,
                     newMarker(marker, projectId), AGENT_USER_ID);
             Path target = storageResolver.resolve(pf.getFilePath());
@@ -588,6 +589,8 @@ public class LitigationVisualTools implements AgentToolComponent {
             return pf;
         } catch (Exception e) {
             log.warn("登记出图产物失败，跳过：{}", src, e);
+            // src 还在 = 产物没搬进位：刚登记的那一行只有占位内容，一起撤掉
+            if (pf != null && Files.exists(src)) NewFileFailure.discard(projectFileService, pf, AGENT_USER_ID);
             return null;
         }
     }

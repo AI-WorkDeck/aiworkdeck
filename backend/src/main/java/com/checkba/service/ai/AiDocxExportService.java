@@ -6,9 +6,6 @@ package com.checkba.service.ai;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.service.ProjectFileService;
 import com.checkba.service.ai.ProjectRagService;
-import com.checkba.storage.StorageException;
-import com.checkba.storage.StorageService;
-import com.checkba.storage.StorageServiceFactory;
 import com.checkba.util.style.StyleProfile;
 import com.vladsch.flexmark.docx.converter.DocxRenderer;
 import com.vladsch.flexmark.parser.Parser;
@@ -21,15 +18,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.time.LocalDateTime;
 
 /**
  * AI 导出 Word 文档服务：
  * - 接收 markdown 文本
- * - 在后端生成 docx 并通过 StorageService 落盘
- * - 创建 ProjectFile 记录，供前端和 WPS 使用
+ * - 在后端生成 docx
+ * - 经 ProjectFileService 一次建好记录与磁盘文件，供前端和 WPS 使用
  */
 @Service
 @RequiredArgsConstructor
@@ -38,7 +33,6 @@ public class AiDocxExportService {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AiDocxExportService.class);
 
     private final ProjectFileService projectFileService;
-    private final StorageServiceFactory storageServiceFactory;
     private final ProjectRagService projectRagService;
     private final StyleProfileResolver styleProfileResolver;
 
@@ -337,56 +331,28 @@ public class AiDocxExportService {
         // 生成 WPS 文件 ID，供在线编辑与回调使用
         String wpsFileId = "project_" + projectId + "_ai_" + System.currentTimeMillis();
 
-        // 1. 先通过项目文件服务创建 ProjectFile 记录（会自动生成 filePath）
-        // 同名时自动编号而非报错：AI 导出/OCR 转换是后端内部落盘调用点，不应该因为
-        // 用户已有一份同名文档就整个失败。
-        ProjectFile file = projectFileService.createFile(
-                projectId,
-                parentId,
-                fileName,
-                "docx",
-                null,
-                null,
-                wpsFileId,
-                userId,
-                ProjectFileService.ConflictPolicy.RENAME
-        );
-
-        // 2. 使用 flexmark-docx-converter 根据 markdown 生成 docx
-        String filePath = file.getFilePath();
-        StorageService storageService = storageServiceFactory.getStorageService();
-
+        byte[] bytes;
         try {
-            ByteArrayOutputStream bos = renderDocx(projectId, markdownContent, profile);
-
-            ByteArrayInputStream bis = new ByteArrayInputStream(bos.toByteArray());
-            String savedPath = storageService.save(filePath, bis);
-
-            log.info("AI 导出 Word 成功: projectId={}, fileId={}, path={}", projectId, file.getId(), savedPath);
-
-            // 更新文件大小和路径信息
-            file.setFilePath(savedPath);
-            file.setFileSize((long) bos.size());
-            file.setUpdatedAt(LocalDateTime.now());
-
-            // 刷新项目知识库（增量）
-            try {
-                projectRagService.refreshProjectKnowledgeIncremental(
-                        String.valueOf(projectId),
-                        savedPath
-                );
-            } catch (Exception ragEx) {
-                log.warn("刷新项目知识库失败: projectId={}, path={}", projectId, savedPath, ragEx);
-            }
-
-            return file;
-        } catch (StorageException se) {
-            log.error("AI 导出 Word 保存失败, filePath={}", filePath, se);
-            throw new RuntimeException("保存 Word 文件失败: " + se.getMessage(), se);
+            bytes = renderDocx(projectId, markdownContent, profile).toByteArray();
         } catch (Exception e) {
             log.error("AI 导出 Word 生成失败", e);
             throw new RuntimeException("生成 Word 文件失败: " + e.getMessage(), e);
         }
+
+        // 先有完整字节再建行：空间按实际大小检查，建不成就什么都不留。
+        // 同名时自动编号而非报错：AI 导出/OCR 转换是后端内部落盘调用点，不应该因为
+        // 用户已有一份同名文档就整个失败。
+        ProjectFile file = projectFileService.createFileWithContent(projectId, parentId, fileName, "docx", userId,
+                ProjectFileService.ConflictPolicy.RENAME, bytes, null, wpsFileId);
+        log.info("AI 导出 Word 成功: projectId={}, fileId={}, path={}", projectId, file.getId(), file.getFilePath());
+
+        // 刷新项目知识库（增量）
+        try {
+            projectRagService.refreshProjectKnowledgeIncremental(String.valueOf(projectId), file.getFilePath());
+        } catch (Exception ragEx) {
+            log.warn("刷新项目知识库失败: projectId={}, path={}", projectId, file.getFilePath(), ragEx);
+        }
+        return file;
     }
 
     /**

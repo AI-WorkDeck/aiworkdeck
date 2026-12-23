@@ -39,6 +39,7 @@ export default {
   fileOperationStale: "Το έγγραφο άλλαξε. Διαβάστε το τρέχον έγγραφο πριν δοκιμάσετε ξανά.",
   fileOperationInvalidArguments: "Μη έγκυρες παράμετροι λειτουργίας αρχείου.",
   fileOperationInvalidBytes: "Δεν επιστράφηκαν έγκυρα και πλήρη δεδομένα αρχείου.",
+  projectSaveNoCloudSpace: "Δεν αποθηκεύτηκε στο έργο: αυτός ο λογαριασμός δεν διαθέτει ακόμη αποθηκευτικό χώρο cloud.",
   cmdFileCreate: "Δημιουργία αρχείου",
   cmdFileSave: "Αποθήκευση τρέχοντος αρχείου",
   cmdFileExportPdf: "Εξαγωγή PDF στο έργο",
