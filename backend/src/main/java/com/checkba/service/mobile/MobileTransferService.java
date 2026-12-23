@@ -732,8 +732,8 @@ public class MobileTransferService {
         long used = mediaInboxRepository.sumPendingBytes(userId) + repository.sumPendingBytes(userId);
         if (used + Math.max(0, declaredSize) > MobileRelayStoreService.QUOTA_BYTES) {
             throw new IllegalArgumentException(LangText.of(
-                    "云端临时中转空间已满（200MB）：请在桌面端打开 AI WorkDeck 收取已上传的文件后重试",
-                    "Cloud relay storage is full (200MB). Open AI WorkDeck on your desktop to collect pending items, then retry."));
+                    "云端临时中转空间已满（200MB）：请在桌面端打开 [[brand]] 收取已上传的文件后重试",
+                    "Cloud relay storage is full (200MB). Open [[brand]] on your desktop to collect pending items, then retry."));
         }
     }
 

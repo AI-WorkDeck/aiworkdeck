@@ -221,7 +221,7 @@ auth:
   # /login、/device-token、/mail-login/verify 三条会签发凭据的路径上。
   # awdk_ 桥（/awdk-login）不受这条闸管——它不走密码也不走手机号。
   phone-login-required: ${AUTH_PHONE_LOGIN_REQUIRED:false}
-  # 存量用户补绑手机号的硬期限；过期未绑一律拒登，文案指向 hi@aiworkdeck.com。
+  # 存量用户补绑手机号的硬期限；过期未绑一律拒登，文案指向 客服邮箱。
   # 写成配置而不是硬编码，要延期改这里即可。当天仍算期限内（次日 0 点起才拒）。
   # 格式非法会回落默认值而不是无限期放行——配错就静默延期是最难发现的失效。
   # **与官网 lib/phone-policy.ts 的 DEFAULT_BINDING_DEADLINE 同值，改一边就要改另一边。**
@@ -269,7 +269,7 @@ mail:
   # 它是一条新的匿名登录入口，攻击面与密码登录不同——邮箱被盗即账号被盗。
   # 关闭时邮箱仍可作为登录二次验证使用（那条不需要这个开关）。
   passwordless-login-enabled: ${MAIL_PASSWORDLESS_LOGIN_ENABLED:false}
-  # 国内主流邮箱（QQ/163/126/139…）走这条：阿里云邮件推送，发信域名 dm.aiworkdeck.com。
+  # 国内主流邮箱（QQ/163/126/139…）走这条：阿里云邮件推送，发信域名 以 dm. 开头。
   # 用户名就是发信地址本身；密码是控制台「发信地址 → 设置SMTP密码」设的那个，不是 AccessKey。
   domestic:
     enabled: ${MAIL_DOMESTIC_ENABLED:false}
@@ -278,7 +278,7 @@ mail:
     username: ${MAIL_DOMESTIC_USERNAME:}
     password: ${MAIL_DOMESTIC_PASSWORD:}
     from: ${MAIL_DOMESTIC_FROM:}
-  # 其余邮箱（Gmail/Outlook/企业自有域名…）走这条：Resend，发信域名 send.aiworkdeck.com。
+  # 其余邮箱（Gmail/Outlook/企业自有域名…）走这条：Resend，发信域名 以 send. 开头。
   # 用户名固定字面量 resend，密码填 API key（re_ 开头），不是账号邮箱。
   global:
     enabled: ${MAIL_GLOBAL_ENABLED:false}
@@ -327,7 +327,7 @@ ai:
         telemetry-ingest-url: ${brand.sites.intl.hosts.telemetry:}
         packs-base-url: ${brand.sites.intl.hosts.packs[0]:}
         account-page-url: ${brand.sites.intl.hosts.accountPage:}
-        # 国际站反馈进新加坡的插件云后端（addin.workdeck.ai 已开 feedback.ingest，2026-12-02 只读核实）
+        # 国际站反馈进新加坡的插件云后端（插件云后端 已开 feedback.ingest，2026-12-02 只读核实）
         feedback-ingest-url: ${brand.sites.intl.hosts.feedbackIngest:}
         # 国际站服务境外用户：不征求个保法第三十九条的跨境单独同意（大陆站不写这一行 = 默认要征求）。
         # AI 服务商处理说明放在隐私政策里，随「服务条款 / 隐私政策」那一项一并同意。
@@ -683,9 +683,9 @@ optimizer:
     token: ${OPTIMIZER_REMOTE_TOKEN:}
     # 通知正文「在浏览器里看这条反馈」的地址模板（{id} 占位）；
     # 留空 = 云端反馈控制台；官网 admin 并入反馈看板后可指到
-    # https://www.aiworkdeck.com/zh/admin?tab=feedback&fb={id}
+    # https://<官网>/zh/admin?tab=feedback&fb={id}
     console-url: ${OPTIMIZER_REMOTE_CONSOLE_URL:}
-  # 其余云端收件箱（dev-board#1914）：国际站反馈存在新加坡 addin.workdeck.ai，token 是那台的
+  # 其余云端收件箱（dev-board#1914）：国际站反馈存在新加坡 插件云后端，token 是那台的
   # FEEDBACK_OPTIMIZER_TOKEN（与国内站不同）。url 与 token 都空 = 不读；只配一半拒绝启动。
   # 国际站反馈在通知与分支里编号为 intl#12 / feedback-intl-12，与国内站的 #12 不冲突。
   extra-remotes:
@@ -722,7 +722,7 @@ optimizer:
 # 默认本地盘（storage.local.root-path/mobile-relay）；云后端配齐 MOBILE_RELAY_OSS_*
 # 环境变量即切 OSS 私有桶（中转是短生命周期暂存，与项目文档存储无关）。
 # 团队案件库（协作）。留空 = 官方案件库地址按 ai.account.base-url 所属站点派生
-# （大陆站 → https://case.aiworkdeck.com；国际站暂不提供，只留本地版本记录）。
+# （大陆站 → 品牌的 hosts.caseLibrary；国际站暂不提供，只留本地版本记录）。
 # 填了就原样用——自建与私有部署靠它把「官方案件库」指到自己的服务器上。
 # 必须 https（回环 http 例外供本地联调）：这条通道上跑的是长期设备令牌。
 # 派生规则的唯一出口是 com.checkba.version.OfficialCloudEndpoint。

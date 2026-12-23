@@ -129,7 +129,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
      *
      * <p>不配就是 OkHttp 的默认值 <b>5</b>——而我们所有流量都打同一个 host，
      * 也就是说全进程同时最多 5 轮对话在途。桌面单用户感觉不到，云后端
-     * （addin.aiworkdeck.com 服务多个插件用户）会在第 6 个并发会话上开始排队：
+     * （插件云后端 服务多个插件用户）会在第 6 个并发会话上开始排队：
      * 请求停在 {@code readyAsyncCalls} 里根本没发出去，用户看到的是「一直转圈、没有报错」，
      * 而看门狗的首字节 60s 还会先把它判成死流去重试/切模型，把排队进一步放大。
      *

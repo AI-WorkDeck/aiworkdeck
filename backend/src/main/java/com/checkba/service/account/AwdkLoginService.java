@@ -238,7 +238,7 @@ public class AwdkLoginService {
      * <p>为什么由本服务器给而不是官网：官网的 {@code /api/auth/captcha-config} 至今只带
      * 控件参数，没有站点信息；而本服务器本来就知道自己桥到哪个站（{@code ai.account.base-url}）。
      * 判定复用 {@link com.checkba.version.OfficialCloudEndpoint#isInternationalSite}
-     * 那份**按主机**的实现，不是 {@code contains("workdeck.ai")}。
+     * 那份**按主机**的实现，不是 {@code contains(域名)}。
      *
      * <p>官网不可达或回了没法解析的内容时照样给出 accountIdentity：它只取决于本机配置，
      * 与这次出站的成败无关——把「站点是哪个」和「控件开没开」绑在一起，等于官网一抖
@@ -377,7 +377,7 @@ public class AwdkLoginService {
         AccountTransport.Reply reply = transport.send("GET", baseUrl + "/api/account/me", key, null);
         if (reply.networkFailure()) {
             throw new AccountException(AccountException.Kind.NETWORK,
-                    LangText.of("无法连接 AI WorkDeck 服务器，请检查网络后重试", "Could not connect to the AI WorkDeck server, please check your network and retry"));
+                    LangText.of("无法连接 [[brand]] 服务器，请检查网络后重试", "Could not connect to the [[brand]] server, please check your network and retry"));
         }
         int status = reply.status();
         if (status == 401 || status == 403) {
@@ -386,7 +386,7 @@ public class AwdkLoginService {
         }
         if (status >= 500) {
             throw new AccountException(AccountException.Kind.NETWORK,
-                    LangText.of("AI WorkDeck 服务器暂时不可用，请稍后重试", "The AI WorkDeck server is temporarily unavailable, please retry shortly"));
+                    LangText.of("[[brand]] 服务器暂时不可用，请稍后重试", "The [[brand]] server is temporarily unavailable, please retry shortly"));
         }
         if (status < 200 || status >= 300) {
             throw new AccountException(AccountException.Kind.MALFORMED,

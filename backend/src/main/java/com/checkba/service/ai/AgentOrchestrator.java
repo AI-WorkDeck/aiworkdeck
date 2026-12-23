@@ -4002,7 +4002,7 @@ public class AgentOrchestrator {
                     : request.getFileIds() != null && !request.getFileIds().isEmpty();
             prepareToolCategoryPutBack(guard, request.getMessage(), agentMode, messages);
             // 运行期不可用的工具也在同一处算定（dev-board#750）：账户没连时那些工具每次都只会回
-            // 一句「尚未连接 AI WorkDeck 账户」，而模型会为此白花一整轮（3~5 秒）
+            // 一句「尚未连接 本产品 账户」，而模型会为此白花一整轮（3~5 秒）
             guard.unusableTools = toolRegistry.unusableToolNames();
             if (guard.assignmentRun) {
                 java.util.Set<String> hidden = new java.util.HashSet<>(guard.unusableTools);

@@ -187,7 +187,7 @@ public class DesktopSource implements RefSource {
         await(q.userId(), p[0], store.submit(q.userId(), p[0], "OPEN", p[1], p[2], null),
                 System.currentTimeMillis() + waitMillis);
         return "已在设备《" + deviceName(q.userId(), p[0]) + "》上用默认程序打开该文件。"
-                + "请用户在该文档里打开 AI WorkDeck 窗格后继续。";
+                + com.checkba.service.LangText.zh("请用户在该文档里打开 [[brand]] 窗格后继续。");
     }
 
     /** body = deviceId:projectKey:path；path 可含 ':'，只按前两个 ':' 切。path 为空 = 项目条目。 */

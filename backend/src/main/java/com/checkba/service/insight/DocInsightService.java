@@ -1046,7 +1046,7 @@ public class DocInsightService {
      * 拿全称重打一次 REST。<b>网关失败一律 UNAVAILABLE + userHint</b>，不当成「查无此企业」。
      *
      * <p>唯一的例外是上游说「查询无结果」：那是一次跑完的检索，落 <b>NOT_FOUND 而不是 UNAVAILABLE</b>，
-     * 也不该摆一句「请联系 hi@aiworkdeck.com」——对着一家文中虚构的公司让用户去找客服（dev-board#395）。
+     * 也不该摆一句「请联系 客服邮箱」——对着一家文中虚构的公司让用户去找客服（dev-board#395）。
      */
     private void retrieveCompany(DocInsightEntity row) {
         String name = row.getName();

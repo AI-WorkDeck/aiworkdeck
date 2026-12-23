@@ -38,7 +38,7 @@ class LocalAccessTokenTest {
             var body = mapper.readTree(response.getContentAsString());
             assertEquals("LOCAL_CREDENTIAL_REQUIRED", body.get("reason").asText());
             assertEquals("localAccessDenied", body.get("messageKey").asText());
-            assertEquals(texts.get(locale.code()).asText(), body.get("message").asText());
+            assertEquals(com.checkba.brand.BrandConfig.get().resolve(texts.get(locale.code()).asText(), locale.code()), body.get("message").asText());
             assertFalse(body.get("message").asText().isBlank());
         }
     }

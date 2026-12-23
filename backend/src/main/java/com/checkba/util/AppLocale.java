@@ -13,7 +13,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Canonical 20-locale catalog for AI WorkDeck.
+ * Canonical 20-locale catalog for the product.
  *
  * <p>Provides locale normalization (handling legacy aliases, BCP-47 tags, and
  * {@code Accept-Language} headers), metadata ({@code nativeName}, {@code englishName},
