@@ -102,7 +102,7 @@ test('named fonts are not colors; unknown awd references are rejected', () => {
 
 test('switch thumb and track boundary maintain 3:1 contrast in light/dark and on/off states', () => {
   const css = read('frontend/src/components/AwdSwitch.vue').split('<style scoped>')[1]
-  const palette = JSON.parse(read('design/tokens/awd-palette.json'))
+  const palette = JSON.parse(read('brand/aiworkdeck/palette.json'))
   const block = selector => css.slice(css.indexOf(selector + ' {') + selector.length + 2).split('}')[0]
   const role = (selector, prop) => block(selector).match(new RegExp(prop + ':\\s*(?:1px solid )?var\\(--awd-([^)]*)\\)'))?.[1]
   function luminance(hex) {
