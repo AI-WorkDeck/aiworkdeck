@@ -6,6 +6,7 @@ const http = require('http')
 const https = require('https')
 const crypto = require('crypto')
 const overlay = require('./overlay')
+const { brand } = require('../brand')
 
 /**
  * update-service.js — 应用内增量更新（设计文档 docs/INCREMENTAL_UPDATE_DESIGN.md §5-§7）。
@@ -20,19 +21,10 @@ const overlay = require('./overlay')
  *   - 绝不激活未验证内容。
  */
 
-// 更新通道公钥（Ed25519）。私钥在 CI secret UPDATE_SIGNING_KEY，
-// 备份在维护者本机 ~/.ssh/aiworkdeck_update_signing.pem。换钥需发大版本。
-const UPDATE_PUBKEY_PEM = `-----BEGIN PUBLIC KEY-----
-MCowBQYDK2VwAyEARzNmFaY6rOsiGPnduwi+O09OROxpYidwiQNLUXksFMs=
------END PUBLIC KEY-----`
-
-// manifest 地址：官网镜像优先（大陆可达），GitHub Release 兜底。
+// 更新通道公钥（Ed25519）与 manifest 地址都来自品牌的 update（brand/README.md）。默认品牌的私钥在 CI secret
+// UPDATE_SIGNING_KEY，备份在维护者本机 ~/.ssh/aiworkdeck_update_signing.pem。换钥需发大版本。
 // CHECKBA_UPDATE_MANIFEST_URL 供 e2e/排障显式覆盖（叠加自定义公钥需同时设
 // CHECKBA_UPDATE_PUBKEY_FILE——仅本机环境变量可设，不扩大远程攻击面）。
-const DEFAULT_MANIFEST_URLS = [
-  'https://www.aiworkdeck.com/update/desktop/manifest.json',
-  'https://github.com/AI-WorkDeck/aiworkdeck/releases/latest/download/manifest.json'
-]
 
 const CHECK_DELAY_MS = 10 * 1000            // 启动后 10s 自动首查，尽早后台拉取更新包
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000 // 周期检查
@@ -68,31 +60,27 @@ function chosenSite(dataDir) {
 // 隐私说明若需提前通知（如 30 天），把它改成新条款的生效日：此前的版本仍只连 GitHub，到点自动开启，无需再发版、也不新增任何远程开关。
 const INTL_MAINLAND_FALLBACK_FROM = Date.parse('2026-12-19T00:00:00+08:00')
 
+// The brand has a feed for this edition. A source run switched to clean by AWD_BUILD_PROFILE has none: the brand's feed
+// serves the standard edition, which would bring the excluded parts back.
+function hasFeed() {
+  return brand.update.enabled && require('./build-profile').profileName() === brand.features.buildProfile
+}
+
 function manifestUrls(site, now = Date.now()) {
   if (process.env.CHECKBA_UPDATE_MANIFEST_URL) return [process.env.CHECKBA_UPDATE_MANIFEST_URL]
-  // 洁净版只认安装包里标记的自有更新源，绝不回落到标准版的公网源（A3 d，dev-board#1941）
-  const buildProfile = require('./build-profile')
-  if (buildProfile.isClean()) {
-    const feed = buildProfile.cleanUpdateFeed()
-    return feed ? [feed.manifestUrl] : []
-  }
-  // 国际站 GitHub 优先；大陆网络下 GitHub 常被重置连接（dev-board#2482），再回落官网镜像。
-  // 两处是同一份签名清单、同一把内置公钥验签，回落不改变信任边界。
-  if (site === 'intl') {
-    return now >= INTL_MAINLAND_FALLBACK_FROM
-      ? [DEFAULT_MANIFEST_URLS[1], DEFAULT_MANIFEST_URLS[0]]
-      : [DEFAULT_MANIFEST_URLS[1]]
-  }
-  return DEFAULT_MANIFEST_URLS
+  if (!hasFeed()) return []
+  // 国际站的顺序可以不同（默认品牌：GitHub 优先；大陆网络下 GitHub 常被重置连接，dev-board#2482，再回落官网镜像）。
+  // 各处是同一份签名清单、同一把公钥验签，回落不改变信任边界。
+  const { default: urls, intl = urls } = brand.update.manifestUrls
+  if (site === 'intl') return now >= INTL_MAINLAND_FALLBACK_FROM ? intl : intl.slice(0, 1)
+  return urls
 }
 
 function publicKey() {
-  // e2e 覆盖：从本机文件读测试公钥；生产路径永远用内置常量
+  // e2e 覆盖：从本机文件读测试公钥；生产路径永远用品牌的公钥
   const f = process.env.CHECKBA_UPDATE_PUBKEY_FILE
   if (f) return crypto.createPublicKey(fs.readFileSync(f, 'utf8'))
-  const feed = require('./build-profile').cleanUpdateFeed()
-  if (feed && feed.publicKeyPem) return crypto.createPublicKey(feed.publicKeyPem)
-  return crypto.createPublicKey(UPDATE_PUBKEY_PEM)
+  return crypto.createPublicKey(brand.keys.update)
 }
 
 // GET 一个 URL，跟随最多 5 次重定向（GitHub Release asset 会 302 到对象存储）。
@@ -196,10 +184,8 @@ function updatesDisabledReason(env = process.env, argv = process.argv) {
   if (env && env.AWD_DISABLE_UPDATES === '1') return 'AWD_DISABLE_UPDATES'
   if (require('../awd-home').awdHome(env)) return 'AWD_HOME'
   if ((argv || []).some((a) => /^--user-data-dir(=|$)/.test(String(a)))) return 'user-data-dir'
-  // 企业洁净版（dev-board#1941）：公网更新源发的是标准版，装上去会把拿掉的 AGPL/GPL 侧车换回来。
-  // 只有安装包里标记了洁净版自己的更新源（awdUpdateManifestUrl），或显式配置了 CHECKBA_UPDATE_MANIFEST_URL，才更新。
-  const buildProfile = require('./build-profile')
-  if (buildProfile.isClean() && !(env && env.CHECKBA_UPDATE_MANIFEST_URL) && !buildProfile.cleanUpdateFeed()) return 'clean-build-no-public-feed'
+  // 没有更新源的品牌或构建（例如没配自己更新源的洁净版，见 electron-builder.config.cjs）：一次请求都不发。
+  if (!hasFeed() && !(env && env.CHECKBA_UPDATE_MANIFEST_URL)) return 'no-update-feed'
   return null
 }
 
@@ -295,6 +281,10 @@ function createUpdateService(ctx, hooks = {}) {
         if ((parsed.profile || 'standard') !== want) {
           throw Object.assign(new Error(`manifest profile ${parsed.profile || 'standard'} != ${want}: ${url}`), { manifestRejected: true })
         }
+        // 另一个品牌的清单装不进来。默认品牌的清单不写 brand，别的品牌必须写自己的 id。
+        if (parsed.brand ? parsed.brand !== brand.id : !brand.isDefault) {
+          throw Object.assign(new Error(`manifest brand ${parsed.brand || '(none)'} != ${brand.id}: ${url}`), { manifestRejected: true })
+        }
         return parsed
       } catch (e) {
         lastErr = e
@@ -365,7 +355,7 @@ function createUpdateService(ctx, hooks = {}) {
   }
 
   async function downloadInstaller(installer) {
-    if (!/^\d+\.\d+\.\d+$/.test(installer.version) || !/^[a-f0-9]{64}$/i.test(installer.sha256 || '') ||
+    if (!overlay.parseVersion(installer.version) || !/^[a-f0-9]{64}$/i.test(installer.sha256 || '') ||
         !Number.isSafeInteger(installer.size) || installer.size <= 0 || installer.size > MAX_INSTALLER_BYTES) {
       throw new Error('完整安装包清单无效')
     }
@@ -429,7 +419,7 @@ function createUpdateService(ctx, hooks = {}) {
         if (manifest.latestMajor && overlay.compareVersions(manifest.latestMajor + '.0', myMajor + '.0') > 0) {
           const majorChannel = manifest.channels && manifest.channels[manifest.latestMajor]
           const majorVersion = (majorChannel && majorChannel.latest) || manifest.latestMajor
-          const fallbackMajorInfo = { major: majorVersion, page: manifest.majorDownloadPage || 'https://www.aiworkdeck.com' }
+          const fallbackMajorInfo = { major: majorVersion, page: manifest.majorDownloadPage || brand.update.majorDownloadPage }
           const platform = ctx.platform || process.platform
           const key = platform === 'win32' ? 'win32' : `${platform}-${ctx.arch || process.arch}`
           const installer = majorChannel && majorChannel.installers && majorChannel.installers[key]
@@ -526,4 +516,4 @@ function createUpdateService(ctx, hooks = {}) {
   return { start, stop, check, getState: snapshot, logEvent }
 }
 
-module.exports = { createUpdateService, updatesDisabledReason, fetchUrl, FALLBACK_RATE, UPDATE_PUBKEY_PEM, chosenSite, manifestUrls, INTL_MAINLAND_FALLBACK_FROM }
+module.exports = { createUpdateService, updatesDisabledReason, fetchUrl, FALLBACK_RATE, UPDATE_PUBKEY_PEM: brand.keys.update, chosenSite, manifestUrls, INTL_MAINLAND_FALLBACK_FROM }

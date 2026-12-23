@@ -50,6 +50,23 @@ function builderConfig(loaded) {
   }
 }
 
+// The brand as this package carries it. The workflow can also build the clean edition of a brand (BUILD_PROFILE=clean,
+// AWD_BUILD_PROFILE=clean for a local build). The brand's own feed serves its normal edition, which would bring the
+// excluded parts back, so that package updates only from CLEAN_UPDATE_MANIFEST_URL, or never.
+function packagedBrand(loaded, env = process.env) {
+  const brand = resolveBrand(loaded)
+  const clean = String(env.BUILD_PROFILE || env.AWD_BUILD_PROFILE || '').trim().toLowerCase() === 'clean'
+  if (!clean || brand.features.buildProfile === 'clean') return brand
+  const url = String(env.CLEAN_UPDATE_MANIFEST_URL || '').trim()
+  const key = String(env.CLEAN_UPDATE_PUBKEY || '').trim() // Ed25519 SPKI, base64 on one line
+  return {
+    ...brand,
+    features: { ...brand.features, buildProfile: 'clean' },
+    update: /^https:\/\/\S+$/.test(url) ? { ...brand.update, enabled: true, manifestUrls: { default: [url] } } : { enabled: false },
+    keys: key ? { ...brand.keys, update: `-----BEGIN PUBLIC KEY-----\n${key}\n-----END PUBLIC KEY-----` } : brand.keys,
+  }
+}
+
 function write(file, text) {
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(file, text)
@@ -57,9 +74,10 @@ function write(file, text) {
 
 module.exports = () => {
   const loaded = loadBrand()
-  write(path.join(__dirname, 'bundled/brand/brand.json'), JSON.stringify(resolveBrand(loaded), null, 2))
+  write(path.join(__dirname, 'bundled/brand/brand.json'), JSON.stringify(packagedBrand(loaded), null, 2))
   write(path.join(__dirname, 'build/win/generated/brand.nsh'), nsisDefines(loaded.brand))
   return builderConfig(loaded)
 }
 module.exports.builderConfig = builderConfig
 module.exports.nsisDefines = nsisDefines
+module.exports.packagedBrand = packagedBrand

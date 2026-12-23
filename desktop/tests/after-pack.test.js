@@ -33,7 +33,14 @@ function makeApp(root, productFilename = 'AI WorkDeck') {
   fs.mkdirSync(path.join(resourcesDir, 'MainMenu.nib'))
   fs.writeFileSync(path.join(resourcesDir, 'MainMenu.nib', 'keyedobjects.nib'), 'nib')
   fs.mkdirSync(path.join(root, `${productFilename}.app`, 'Contents/Resources/jre/legal'), { recursive: true })
+  writeBrand(path.join(root, `${productFilename}.app`, 'Contents/Resources'))
+  writeBrand(path.join(root, 'resources'))
   return { resourcesDir, sizes }
+}
+
+function writeBrand(resources, features = { buildProfile: 'standard' }) {
+  fs.mkdirSync(resources, { recursive: true })
+  fs.writeFileSync(path.join(resources, 'brand.json'), JSON.stringify({ features }))
 }
 
 function mkTmp() {
@@ -166,10 +173,15 @@ test('Mac JRE legal notice permits the real quarantine removal required by ShipI
 
 // Clean Enterprise Build (dev-board#1941): the plugins legal/licence-policy.json leaves out of the clean
 // profile are removed from the bundled official-plugins; a standard build keeps every plugin.
-test('clean profile removes the excluded bundled plugins, standard keeps them', async () => {
+test('clean profile and features.excludePlugins remove bundled plugins, standard keeps them', async () => {
   const policy = require('../../legal/licence-policy.json')
   assert.deepStrictEqual([...policy.profiles.clean.excludePlugins].sort(), ['dpia-workbench', 'litigation-visual'])
-  for (const profile of ['clean', 'standard']) {
+  for (const [features, left] of [
+    [{ buildProfile: 'clean' }, ['search']],
+    [{ buildProfile: 'standard' }, ['litigation-visual', 'search']],
+    [{ buildProfile: 'standard', excludePlugins: ['search', 'not-bundled'] }, ['litigation-visual']],
+    [{ buildProfile: 'clean', excludePlugins: ['search'] }, []],
+  ]) {
     const root = mkTmp()
     try {
       const plugins = path.join(root, 'resources', 'official-plugins')
@@ -177,14 +189,14 @@ test('clean profile removes the excluded bundled plugins, standard keeps them', 
         fs.mkdirSync(path.join(plugins, id, 'web'), { recursive: true })
         fs.writeFileSync(path.join(plugins, id, 'manifest.json'), '{}')
       }
+      writeBrand(path.join(root, 'resources'), features)
       await afterPack({
         appOutDir: root,
         electronPlatformName: 'win32',
         arch: 1,
-        packager: { appInfo: { productFilename: 'AI WorkDeck' }, config: { extraMetadata: { awdBuildProfile: profile } } },
+        packager: { appInfo: { productFilename: 'AI WorkDeck' } },
       })
-      assert.deepStrictEqual(fs.readdirSync(plugins).sort(),
-        profile === 'clean' ? ['search'] : ['litigation-visual', 'search'], profile)
+      assert.deepStrictEqual(fs.readdirSync(plugins).sort(), left, JSON.stringify(features))
     } finally {
       fs.rmSync(root, { recursive: true, force: true })
     }
@@ -194,8 +206,8 @@ test('clean profile removes the excluded bundled plugins, standard keeps them', 
 test('clean profile fails loudly when the bundled plugin folder is missing', () => {
   const root = mkTmp()
   try {
-    const ctx = { packager: { config: { extraMetadata: { awdBuildProfile: 'clean' } } } }
-    assert.throws(() => afterPack.pruneExcludedPlugins(ctx, path.join(root, 'resources')), /official-plugins not found/)
+    writeBrand(path.join(root, 'resources'), { buildProfile: 'clean' })
+    assert.throws(() => afterPack.pruneExcludedPlugins(path.join(root, 'resources')), /official-plugins not found/)
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }
