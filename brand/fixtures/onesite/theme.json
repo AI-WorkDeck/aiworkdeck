@@ -1,0 +1,13 @@
+{
+  "fonts": {
+    "sans": "'PingFang SC', 'Microsoft YaHei', sans-serif",
+    "serif": "'Songti SC', SimSun, serif",
+    "mono": "Consolas, monospace"
+  },
+  "radius": {
+    "sm": 2,
+    "md": 4,
+    "dialog": 6,
+    "lg": 8
+  }
+}

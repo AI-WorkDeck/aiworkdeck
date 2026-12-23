@@ -110,7 +110,10 @@ function publicKeys(loaded, kind) {
   throw new Error(`unknown key kind "${kind}"`)
 }
 
-/** Token values for one language and one site: { brand, 'brand.short', 'brand:acc', company, ... }. */
+/**
+ * Token values for one language and one site: { brand, 'brand.short', 'brand:acc', company, ... }.
+ * A value is '' when the brand has no such thing (one site only, no source address); the caller leaves that sentence out.
+ */
 function tokenValues(loaded, locale, site) {
   const b = loaded.brand
   const code = canonicalLocale(locale)
@@ -120,6 +123,8 @@ function tokenValues(loaded, locale, site) {
   const s = b.sites[siteId] || {}
   const company = (v) => (code === 'zh-TW' && v['zh-Hant']) || (code.startsWith('zh') ? v.zh : v.en)
   const origin = (s.web && s.web.origin) || ''
+  const { cn, intl } = Object.fromEntries(SITE_IDS.map((id) => [id, b.sites[id] && b.sites[id].enabled ? b.sites[id] : null]))
+  const host = (url) => (url || '').replace(/^https:\/\/(www\.)?/, '')
   return {
     brand: name.full || b.name.full,
     'brand.short': name.short || b.name.short,
@@ -129,6 +134,11 @@ function tokenValues(loaded, locale, site) {
     'support.email': s.contactEmail || b.contact.supportEmail,
     'web.origin': origin,
     'web.host': origin.replace(/^https:\/\//, ''),
+    'web.cn': host(cn && cn.web.origin),
+    'web.intl': host(intl && intl.web.origin),
+    'web.us': host(intl && intl.web.altHosts && intl.web.altHosts[0] && intl.web.altHosts[0].origin),
+    'web.backends': [cn, intl].filter(Boolean).map((x) => host(x.hosts.cloudBackend)).filter(Boolean).join(' / '),
+    'support.main': b.contact.supportEmail,
     'source.url': (b.source && b.source.url) || '',
   }
 }

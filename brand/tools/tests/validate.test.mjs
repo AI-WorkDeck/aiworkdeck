@@ -27,9 +27,10 @@ function broken(change, options) {
   } finally { fs.rmSync(dir, { recursive: true }) }
 }
 
-test('the default brand and acme are ready for release', () => {
+test('the default brand and both test brands are ready for release', () => {
   assert.deepEqual(validateBrand(DEFAULT_BRAND_DIR).errors, [])
   assert.deepEqual(validateBrand(ACME).errors, [])
+  assert.deepEqual(validateBrand(path.join(KIT_DIR, 'fixtures', 'onesite')).errors, [])
 })
 
 test('secrets are refused', () => {
