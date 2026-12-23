@@ -506,24 +506,24 @@ class AiAgentControllerTest {
             when(messageService.canUseConversation("conv-1", 7L)).thenReturn(false);
             assertEquals(403, controller.undoRun("conv-1", "s").getStatusCode().value());
             assertEquals(403, controller.undoStatus("conv-1", "s").getStatusCode().value());
-            verify(checkpoints, never()).restoreForUser(any());
-            verify(checkpoints, never()).describeCheckpoint(any());
+            verify(checkpoints, never()).restoreForUser(any(), any());
+            verify(checkpoints, never()).describeCheckpoint(any(), any());
 
             when(messageService.canUseConversation("conv-1", 7L)).thenReturn(true);
             when(agentOrchestrator.hasActiveRun("conv-1")).thenReturn(true);
             ResponseEntity<?> busy = controller.undoRun("conv-1", "s");
             assertEquals(409, busy.getStatusCode().value());
             assertEquals("RUN_ACTIVE", ((java.util.Map<?, ?>) busy.getBody()).get("code"));
-            verify(checkpoints, never()).restoreForUser(any());
+            verify(checkpoints, never()).restoreForUser(any(), any());
 
             when(agentOrchestrator.hasActiveRun("conv-1")).thenReturn(false);
-            when(checkpoints.restoreForUser("conv-1")).thenReturn(new com.checkba.service.ai.DocumentCheckpointService.UserRestoreResult(
+            when(checkpoints.restoreForUser(eq("conv-1"), any())).thenReturn(new com.checkba.service.ai.DocumentCheckpointService.UserRestoreResult(
                     com.checkba.service.ai.DocumentCheckpointService.UserRestoreStatus.NO_CHECKPOINT, null));
             ResponseEntity<?> none = controller.undoRun("conv-1", "s");
             assertEquals(404, none.getStatusCode().value());
             assertEquals("NO_CHECKPOINT", ((java.util.Map<?, ?>) none.getBody()).get("code"));
 
-            when(checkpoints.restoreForUser("conv-1")).thenReturn(new com.checkba.service.ai.DocumentCheckpointService.UserRestoreResult(
+            when(checkpoints.restoreForUser(eq("conv-1"), any())).thenReturn(new com.checkba.service.ai.DocumentCheckpointService.UserRestoreResult(
                     com.checkba.service.ai.DocumentCheckpointService.UserRestoreStatus.DONE,
                     new com.checkba.service.ai.DocumentCheckpointService.RestoreOutcome(java.util.List.of("A.docx"), java.util.List.of(
                             new com.checkba.service.ai.DocumentCheckpointService.RestoreFailure(2L, "B.docx", "reload failed", false)),
@@ -539,9 +539,9 @@ class AiAgentControllerTest {
             verify(agentOrchestrator).noteUserUndo(org.mockito.ArgumentMatchers.any(),
                     org.mockito.ArgumentMatchers.eq("conv-1"), org.mockito.ArgumentMatchers.eq(java.util.List.of(1L)));
 
-            when(checkpoints.describeCheckpoint("conv-1")).thenReturn(java.util.List.of());
+            when(checkpoints.describeCheckpoint(eq("conv-1"), any())).thenReturn(java.util.List.of());
             assertEquals(Boolean.FALSE, ((java.util.Map<?, ?>) controller.undoStatus("conv-1", "s").getBody()).get("available"));
-            when(checkpoints.describeCheckpoint("conv-1")).thenReturn(java.util.List.of(java.util.Map.of("fileId", 1L, "name", "A.docx")));
+            when(checkpoints.describeCheckpoint(eq("conv-1"), any())).thenReturn(java.util.List.of(java.util.Map.of("fileId", 1L, "name", "A.docx")));
             var status = (java.util.Map<?, ?>) controller.undoStatus("conv-1", "s").getBody();
             assertEquals(Boolean.TRUE, status.get("available"));
             assertTrue(String.valueOf(status.get("files")).contains("A.docx"));
