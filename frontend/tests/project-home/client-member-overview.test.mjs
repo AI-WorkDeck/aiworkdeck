@@ -44,7 +44,7 @@ const statsBar = (stats) => {
   const script = between(bar, 'export default {', '</script>').replace('export default', 'return')
   const component = new Function('fileCountLabel', 'runStatusLabel', script)((s) => 'files:' + s.fileCount, String)
   return render({ ...component, template: between(bar, '<template>', '</template>').slice('<template>'.length), data: () => ({}), props: undefined,
-    setup: () => ({ stats, loading: false }) })
+    setup: () => ({ stats, loading: false, clientView: false }) })
 }
 const tiles = (html) => (html.match(/class="stat-tile"/g) || []).length
 
