@@ -20,6 +20,15 @@ public interface UserCrossBorderConsentRepository extends JpaRepository<UserCros
             + "and c.noticeVersion = :version and c.withdrawnAt is null")
     Optional<Instant> validSince(@Param("userId") Long userId, @Param("site") String site, @Param("version") String version);
 
+    @Query("select count(c) > 0 from UserCrossBorderConsent c where c.userId = :userId and c.site = :site and c.withdrawnAt is not null")
+    boolean saidNo(@Param("userId") Long userId, @Param("site") String site);
+
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(nativeQuery = true, value = "insert into user_cross_border_consent (user_id, site, notice_version, withdrawn_at) "
+            + "values (:userId, :site, :version, :at)")
+    int insertNo(@Param("userId") Long userId, @Param("site") String site, @Param("version") String version, @Param("at") Instant at);
+
     /** 撤回过、或是对别的站点 / 旧告知的同意换成新的一次；已经有效的不动。 */
     @Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)

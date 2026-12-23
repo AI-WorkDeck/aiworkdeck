@@ -244,7 +244,13 @@ public class CrossBorderConsentService {
 
     /** @param exempt 这次调用出自还没有征求入口的功能（{@link ConsentExemption}） */
     public boolean blocksUser(Long userId, boolean exempt) {
-        return (userCheck == UserCheck.ALL || userCheck == UserCheck.ASKING && !exempt) && !hasUserConsent(userId);
+        if (hasUserConsent(userId)) return false;
+        // 说过「不」（撤回、或被问到时没有同意）当场对所有功能生效，与开关无关；开关只管还没被问过的人
+        return userCheck == UserCheck.ALL || userCheck == UserCheck.ASKING && !exempt || saidNo(userId);
+    }
+
+    private boolean saidNo(Long userId) {
+        return userId != null && userConsents != null && userConsents.saidNo(userId, siteProfileService.currentSite());
     }
 
     public void requireForUserCall(Long userId, boolean exempt) {
@@ -271,8 +277,13 @@ public class CrossBorderConsentService {
         });
     }
 
+    /** 撤回；从来没有同意过的人也可以直接说「不」，同样记下来、当场生效。 */
     public void withdrawForUser(Long userId) {
-        userConsents.withdraw(userId, Instant.now());
+        if (!appliesToCurrentSite()) return;
+        FirstCreate.run(transactions, () -> {
+            if (userConsents.withdraw(userId, Instant.now()) > 0 || userConsents.existsById(userId)) return null;
+            return userConsents.insertNo(userId, siteProfileService.currentSite(), NOTICE_VERSION, Instant.now());
+        });
     }
 
     /** 当前站点 id（cn / intl），前端按它选「可能涉及境外处理」或「跨境传输」的措辞。 */

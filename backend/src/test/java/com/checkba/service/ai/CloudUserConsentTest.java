@@ -92,8 +92,20 @@ class CloudUserConsentTest {
             return 1;
         });
         when(repo.withdraw(any(), any())).thenAnswer(inv -> {
-            rows.get(inv.<Long>getArgument(0)).setWithdrawnAt(inv.getArgument(1));
+            UserCrossBorderConsent row = rows.get(inv.<Long>getArgument(0));
+            if (row == null || row.getWithdrawnAt() != null) return 0;
+            row.setWithdrawnAt(inv.getArgument(1));
             return 1;
+        });
+        when(repo.insertNo(any(), any(), any(), any())).thenAnswer(inv -> {
+            UserCrossBorderConsent row = new UserCrossBorderConsent();
+            row.setUserId(inv.getArgument(0)); row.setSite(inv.getArgument(1)); row.setNoticeVersion(inv.getArgument(2)); row.setWithdrawnAt(inv.getArgument(3));
+            rows.put(row.getUserId(), row);
+            return 1;
+        });
+        when(repo.saidNo(any(), any())).thenAnswer(inv -> {
+            UserCrossBorderConsent row = rows.get(inv.<Long>getArgument(0));
+            return row != null && row.getWithdrawnAt() != null && row.getSite().equals(inv.getArgument(1));
         });
         AccountService account = mock(AccountService.class);
         when(account.currentAccountIdOrNull()).thenReturn("server-account");
@@ -224,6 +236,26 @@ class CloudUserConsentTest {
         factory.requireUserConsent(8L);
         assertNotNull(inTurn(8L, assistant));
         assertThrows(IllegalArgumentException.class, () -> consent.setUserCheck("aks"));
+    }
+
+    @Test
+    @DisplayName("说了「不」当场对所有功能生效：还没有征求入口的那些也停，开关关着也一样；改口同意立即恢复")
+    void aNoCountsEverywhereAtOnce() {
+        java.util.function.Supplier<Object> exempt = () -> ConsentExemption.call(() -> factory.getPlatformChatModel(Duration.ofSeconds(3), 10));
+        for (String mode : new String[] {"asking", "off", "all"}) {
+            consent.setUserCheck(mode);
+            rows.clear();
+            if (!"all".equals(mode)) assertNotNull(PlatformAiUserScope.call(7L, exempt), "never asked");
+            consent.withdrawForUser(7L);
+            assertNull(rows.get(7L).getConsentAt(), "no consent is invented for someone who only said no");
+            refused(() -> PlatformAiUserScope.call(7L, exempt));
+            if (!"all".equals(mode)) assertNotNull(PlatformAiUserScope.call(8L, exempt), "others are not affected");
+            consent.recordForUser(7L);
+            assertNotNull(PlatformAiUserScope.call(7L, exempt));
+            assertNotNull(rows.get(7L).getConsentAt());
+            consent.withdrawForUser(7L);
+            refused(() -> PlatformAiUserScope.call(7L, exempt));
+        }
     }
 
     @Test

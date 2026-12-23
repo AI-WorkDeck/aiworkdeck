@@ -79,6 +79,19 @@ class UserCrossBorderConsentRepositoryTest {
     }
 
     @Test
+    @DisplayName("没有同意过就说「不」：记下回答，不编造同意时间；之后同意照常")
+    void aNoWithoutAnEarlierYes() {
+        consent.withdrawForUser(9L);
+        assertTrue(repository.saidNo(9L, "cn"));
+        assertFalse(repository.saidNo(9L, "other"));
+        assertNull(repository.findById(9L).orElseThrow().getConsentAt());
+        consent.withdrawForUser(9L);
+        consent.recordForUser(9L);
+        assertTrue(consent.hasUserConsent(9L));
+        assertFalse(repository.saidNo(9L, "cn"));
+    }
+
+    @Test
     @DisplayName("第一次就在几个窗格里同时点：都成功，只有一行，时间不再变")
     void simultaneousFirstClicksAllSucceed() throws Exception {
         for (long user = 100; user < 110; user++) {

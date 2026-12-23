@@ -30,8 +30,9 @@ public class UserCrossBorderConsent {
     @Column(nullable = false, length = 32)
     private String noticeVersion;
 
-    @Column(nullable = false)
+    /** 从来没有同意过、直接说「不」的人为空。 */
     private Instant consentAt;
 
+    /** 有值 = 这个人现在的回答是「不」（撤回，或被问到时没有同意）。 */
     private Instant withdrawnAt;
 }
