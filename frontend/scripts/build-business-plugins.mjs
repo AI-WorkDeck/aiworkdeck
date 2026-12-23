@@ -27,7 +27,7 @@ for (const id of ids.length ? ids : BUSINESS_PLUGINS) {
   if (result.status !== 0) process.exit(result.status || 1)
   const assets = resolve(root, '../official-plugins', id, 'web/static')
   await mkdir(assets, { recursive: true })
-  await copyFile(resolve(root, 'src/static/iconmark_v2.png'), resolve(assets, 'iconmark_v2.png'))
+  await copyFile(resolve(root, '../brand/aiworkdeck/logo/mark.png'), resolve(assets, 'iconmark_v2.png'))
   await licenseAssets(resolve(root, '../official-plugins', id, 'web'))
   // Freshness stamp checked in CI (scripts/check-business-plugin-bundles.mjs, dev-board#2044).
   const inputs = JSON.parse(await readFile(tmpInputsPath(id), 'utf8'))

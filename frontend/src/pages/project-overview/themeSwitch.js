@@ -9,6 +9,7 @@
 //
 // 经展开进组件 data/methods（同 railSort.js 的形制），`this` 即 project-overview 页面实例。
 
+import { DARK_MODE } from '@/config/brand.js'
 import { track } from '@/utils/telemetryClient.js'
 import { getThemeMode, getResolvedTheme, setThemeMode, getActiveSkinRef, setActiveSkin, APP_THEME_EVENT } from '@/utils/appTheme.js'
 import { getContributedThemes, selectContributedTheme } from '@/services/api.js'
@@ -174,6 +175,7 @@ export const themeSwitchMethods = {
 
 export const themeSwitchComputed = {
   themeOptions() {
+    if (!DARK_MODE) return [{ value: 'light', label: this.$t('workbench.appearanceLight') }]
     return [
       { value: 'light', label: this.$t('workbench.appearanceLight') },
       { value: 'dark', label: this.$t('workbench.appearanceDark') },

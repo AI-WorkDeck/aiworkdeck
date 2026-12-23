@@ -12,7 +12,7 @@
   "backend/skills/desensitize/skill.yml": 2,
   "backend/skills/evidence-linked-report/skill.yml": 2,
   "backend/skills/file-organization/skill.yml": 2,
-  "backend/skills/legal-news-review/skill.yml": 4,
+  "backend/skills/legal-news-review/skill.yml": 2,
   "backend/skills/litigation-visual/skill.yml": 3,
   "backend/skills/meeting-recorder/skill.yml": 2,
   "backend/skills/plugin-dev/prompt.md": 2,
@@ -177,7 +177,6 @@
   "backend/src/main/resources/prompts/tools-web.md": 1,
   "backend/src/main/resources/static/feedback-console/index.html": 2,
   "backend/src/main/resources/static/tabular-share/index.html": 3,
-  "backend/src/main/resources/static/tabular-share/share.js": 1,
-  "backend/src/main/resources/vault-starter-templates/THIRD-PARTY-NOTICES.md": 1
+  "backend/src/main/resources/static/tabular-share/share.js": 1
  }
 }
