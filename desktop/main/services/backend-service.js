@@ -178,7 +178,7 @@ function cdsArchive(ctx) {
 }
 
 function javaLaunchArgs(ctx, javaCmd) {
-  // 隔离实例（AWD_HOME，问题 20）：后端所有 ${user.home}/.aiworkdeck 跟着落到 AWD_HOME 下。
+  // 隔离实例（AWD_HOME，问题 20）：后端所有 数据目录 跟着落到 AWD_HOME 下。
   // macOS 上 JVM 的 user.home 取自账户记录、不认 $HOME，只能显式传。
   const home = ctx.awdHome ? ['-Duser.home=' + ctx.awdHome] : []
   const layout = backendLayout(ctx)

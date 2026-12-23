@@ -16,6 +16,7 @@ const { spawn } = require('child_process')
 
 const { MARKER, checkInventory, saveInventory } = require('./model-inventory')
 const { isServiceExcluded } = require('./build-profile')
+const { brand } = require('../brand')
 const DOWNLOAD_STALL_MS = 3 * 60 * 1000
 const DOWNLOAD_TOTAL_MS = 2 * 60 * 60 * 1000
 const PROGRESS_POLL_MS = 1000
@@ -80,7 +81,7 @@ const SOURCE_LABELS = {
 function hfRepoSpec(ctx, service, repo, source) {
   const dir = path.join(ctx.dataDir, 'models', service.replace(/-service$/, ''))
   // 包内 Python 不写 .pyc：往已签名 .app 里落 __pycache__ 会破坏签名封印（问题 91）
-  const base = { ...process.env, PYTHONDONTWRITEBYTECODE: '1', PYTHONPATH: libDirFor(ctx, service), HF_HOME: dir }
+  const base = { ...process.env, AWD_USER_AGENT: `${brand.name.ascii}-model-fetch`, PYTHONDONTWRITEBYTECODE: '1', PYTHONPATH: libDirFor(ctx, service), HF_HOME: dir }
   if (source === 'modelscope') {
     return {
       cmd: pyBin(ctx.resourcesPath),
