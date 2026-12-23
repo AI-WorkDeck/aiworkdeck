@@ -23,7 +23,7 @@ dependencies = [
     "img2pdf>=0.5.1",
     "lazyllm>=0.7.3",
     "volcengine-python-sdk[ark]>=5.0.9",
-    "pypdf>=6.21.4",
+    "pypdf>=7.2.0",
     "PyMuPDF>=1.24.0",
     "pdf2docx>=0.5.13",  # [checkba] /api/pdf/to-docx；连带 pymupdf / opencv-python-headless
 ]
