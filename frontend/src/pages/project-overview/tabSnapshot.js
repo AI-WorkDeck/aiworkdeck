@@ -454,6 +454,16 @@ export const tabSnapshotMethods = {
    * 文件核对用宿主的 fetchTabSnapshotFileIndex(ids)（仅查快照引用的文件 → Map<String(id), file>），
    * 拉失败就不核对（文件标签原样保留，打开时编辑器自己会报「文件不存在」）。
    */
+  /** 快照里有没有标签。读不到就当没有，与 restoreTabSnapshot 一致 */
+  hasTabsToRestore() {
+    try {
+      const snap = storageOf(this).getStorageSync(this.tabSnapshotKey())
+      return !!snap && [snap.left, snap.right].some((list) => Array.isArray(list) && list.length > 0)
+    } catch (e) {
+      return false
+    }
+  },
+
   async restoreTabSnapshot() {
     const storage = storageOf(this)
     let snap = null

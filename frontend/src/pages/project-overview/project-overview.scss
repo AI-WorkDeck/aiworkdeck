@@ -910,8 +910,10 @@ $color-accent: var(--awd-mint); // Mint Green
   background: var(--awd-surface);
 }
 
-/* 客户首屏那一行标题：与空态标题同位同款，没有图标、副标题和链接 */
+/* 客户首屏那一行标题：与空态标题同位同款，没有图标、副标题和链接。
+   前后两块占位等于空态里的图标砖（92 + 上下描边 2 + 间距 22）与下面两行小字，标题因此落在原来的高度 */
 .client-quiet {
+  flex-direction: column;
   width: 100%;
   height: 100%;
   box-sizing: border-box;
@@ -919,8 +921,18 @@ $color-accent: var(--awd-mint); // Mint Green
   @include flex-center;
 }
 
-.client-quiet .empty-title {
-  margin-top: 0;
+.client-quiet::before {
+  content: '';
+  flex: none;
+  height: 94px;
+}
+
+.client-quiet::after {
+  @extend .empty-sub;
+  content: '\200b\A\200b';
+  flex: none;
+  padding-bottom: 10px;
+  white-space: pre;
 }
 
 .empty-workspace .empty-content {

@@ -4,10 +4,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { loadApp } from './_overview-mount.mjs'
+import { afterEach } from 'node:test'
+import { cleanup, loadApp, mount, settle } from './_overview-mount.mjs'
 
 const PAGE = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
 const APP = readFileSync(new URL('../../src/App.vue', import.meta.url), 'utf8')
+
+afterEach(cleanup)
 
 function host(over = {}, env = {}) {
   const app = loadApp(env)
@@ -33,7 +36,17 @@ test('中栏什么时候是概览：命名项目、不分屏、没有标签；�
   assert.deepEqual(at({ hasNamedProject: false }), [false, false], '无项目态与散文件工作区保持原空态')
   assert.deepEqual(at({ isChatMode: true }), [false, false])
   assert.deepEqual(at({ isChatMode: true, chatCanvasVisible: true }), [true, true])
-  assert.match(PAGE, /<view v-show="!overviewSettled \|\| isChatMode" class="tabs-bar">/, '对话模式保留标签栏里的「收起画布」；v-show 不拆滚轮监听')
+  assert.match(PAGE, /<view v-show="!overviewHidesTabs" class="tabs-bar">/, 'v-show 不拆滚轮监听')
+  const hides = (over) => host(over).vm.overviewHidesTabs
+  assert.equal(hides({}), true)
+  assert.equal(hides({ isChatMode: true, chatCanvasVisible: true }), false, '对话模式保留标签栏里的「收起画布」')
+  assert.equal(hides({ leftFiles: [{ id: 1 }] }), false)
+  // 客户：安静首屏、自己打开左栏概览后的客户版概览，标签栏与「＋」都照改版前在
+  for (const leftPaneKey of ['dd-files', 'home']) {
+    assert.equal(hides({ isClientView: true, leftPaneKey }), false)
+    assert.equal(hides({ localProjectMembers: [{ userId: 1, role: 'CLIENT' }], leftPaneKey }), false)
+  }
+  assert.equal(hides({ localProjectMembersLoaded: false }), false, '还不知道是不是客户时先留着')
 })
 
 test('身份：负责人立刻可用；其余等成员名单；读失败按客户处理；客户成员识别得出来', () => {
@@ -76,7 +89,7 @@ test('查看全部各落到既有入口；资源管理器已经开着时不会�
 
 test('文件清单变了：资源管理器刚拉过就直接用，不多发请求；它不在场才重取；客户身份什么都不做', async () => {
   const files = [{ id: 1, name: 'a.docx', updatedAt: '2026-12-01' }, { id: 2, name: 'staged.docx', parentId: 77, updatedAt: '2026-12-09' }]
-  const tree = { showTree: true, viewMode: 'files', allFiles: files }
+  const tree = { showTree: true, viewMode: 'files', projectId: 3, fileLoadRequest: 1, _treeLoadedBy: 1, allFiles: files }
   const a = host({ $refs: { fileTree: tree } })
   a.vm.syncOverviewFiles({ projectId: 3 })
   assert.deepEqual(a.store.overviewPart(3, 'files').data.recent.map((f) => f.id), [1], '暂存区那一层已被滤掉，里面的文件不进最近文件')
@@ -160,7 +173,7 @@ test('一次打开只发一次整树请求：资源管理器在场时概览等�
     return h
   }
   let done
-  const tree = { showTree: true, viewMode: 'files', allFiles: [], loadError: null, _fileLoadPromise: new Promise((r) => { done = r }) }
+  const tree = { showTree: true, viewMode: 'files', projectId: 3, fileLoadRequest: 1, allFiles: [], loadError: null, _fileLoadPromise: new Promise((r) => { done = r }) }
   const a = world(tree)
   const loading = a.store.loadOverviewPart(3, 'files')
   // 等的过程中资源管理器又重拉了一次：以新的那次为准
@@ -169,12 +182,12 @@ test('一次打开只发一次整树请求：资源管理器在场时概览等�
   done()
   await new Promise((r) => setImmediate(r))
   assert.equal(a.store.overviewPart(3, 'files'), undefined)
-  tree.allFiles = files; done2()
+  tree.allFiles = files; tree._treeLoadedBy = 1; done2()
   await loading
   assert.deepEqual(a.store.overviewPart(3, 'files').data.recent.map((f) => f.id), [1])
   assert.deepEqual(a.app.calls, [], '概览自己没有发请求')
 
-  for (const other of [null, { ...tree, loadError: new Error('x') }, { ...tree, viewMode: 'recycle' }]) {
+  for (const other of [null, { ...tree, fileLoadRequest: 2 }, { ...tree, viewMode: 'recycle' }]) {
     const b = world(other)
     await b.store.loadOverviewPart(3, 'files')
     assert.deepEqual(b.app.names(), ['getProjectFiles'])
@@ -205,4 +218,184 @@ test('当日摘要：每天一次、写明全部项目，显示在状态栏而�
   ctx.mock.timers.reset()
   assert.match(PAGE, /<view class="status-bar" v-if="!isClientView">[\s\S]*?v-if="dailyDigest" class="status-item status-digest" role="status"[\s\S]*?class="status-spacer"/)
   assert.match(PAGE, /if \(!this\.isClientView\) todayDigest\(\{ show: \(text\) => this\.showDailyDigest\(text\) \}\)/)
+})
+
+test('300 个文件的树：概览只在缓存里留一份不做响应式的小摘要；整棵树只扫一遍，读的是原始数据；资源管理器那次响应不再扫第二遍', async () => {
+  const { Vue } = await import('./_overview-mount.mjs')
+  const make = (n) => {
+    let reads = 0
+    const raw = Array.from({ length: n }, (_, i) => {
+      const f = { id: i + 1, fileType: 'docx', parentId: null, updatedAt: new Date(2026, 0, 1, 0, i).toISOString() }
+      Object.defineProperty(f, 'name', { enumerable: true, get() { reads++; return `f${i}.docx` } })
+      return f
+    })
+    // 资源管理器组件 data() 里的那份：深层响应式。隔着代理读一项，就会替那一项建一个代理
+    const wrapped = Vue.reactive({ allFiles: raw })
+    return { tree: { showTree: true, viewMode: 'files', projectId: 3, fileLoadRequest: 1, _treeLoadedBy: 1, loadError: null, allFiles: wrapped.allFiles }, reads: () => reads }
+  }
+  const perFile = []
+  for (const n of [30, 300]) {
+    const { tree, reads } = make(n)
+    const h = host({ $refs: { fileTree: tree } })
+    h.vm.registerOverviewTree()
+    let done
+    tree._fileLoadPromise = new Promise((r) => { done = r })
+    const loading = h.store.loadOverviewPart(3, 'files')
+    await new Promise((r) => setImmediate(r))
+    h.vm.syncOverviewFiles({ projectId: 3 }) // 树回来的同一拍里发的 awd:files-changed
+    const once = reads()
+    done(); await loading
+    assert.equal(reads(), once, '不扫第二遍')
+    perFile.push(once / n)
+    const { data } = h.store.overviewPart(3, 'files')
+    assert.equal(data.recent.length, 6)
+    assert.equal(data.total, n)
+    for (const x of [data, data.recent, data.recent[0], data.rootNames]) assert.equal(Vue.isReactive(x), false)
+  }
+  assert.ok(perFile[1] <= perFile[0] + 0.5, `每个文件读几次不随总数涨：${perFile}`)
+})
+
+test('打开项目：没有标签可恢复时第一次渲染之前就归概览，任务与档案当场发出；有标签、直链带别的东西时等恢复', async () => {
+  const start = (query, { snap = null, over = {} } = {}) => {
+    const h = host({ tabsRestored: false, canWriteProject: true, tabSnapshotKey: () => 'k', ...over }, { api: { getProjectTasks: async () => ({ data: { tasks: [] } }), getProjectProfile: async () => ({ data: { fields: [] } }) } })
+    const { tabSnapshotMethods } = h.app.load('pages/project-overview/tabSnapshot.js')
+    h.vm.$tabStorage = { getStorageSync: () => snap }
+    h.vm.hasTabsToRestore = tabSnapshotMethods.hasTabsToRestore
+    h.vm.startOverviewEarly(query)
+    return [h.vm.tabsRestored, h.app.names(), h]
+  }
+  const [restored, names, h] = start({ id: '3' })
+  assert.deepEqual([restored, names], [true, ['getProjectTasks', 'getProjectProfile']], '同步就发，不等项目信息')
+  // 后面主列挂载、项目信息回来各要一次，都不多发
+  await Promise.all([h.store.loadOverviewPart(3, 'profile'), h.app.load('utils/taskStore.js').loadProjectTasks(3)])
+  await h.app.load('utils/taskStore.js').loadProjectTasks(3)
+  assert.equal(h.app.calls.length, 2)
+  assert.deepEqual(start({ id: '3', pane: 'files' })[0], true)
+  assert.deepEqual(start({ id: '3' }, { snap: { left: [], right: [] } })[0], true)
+  assert.deepEqual(start({ id: '3' }, { snap: { left: [{ id: 1 }] } }).slice(0, 2), [false, ['getProjectTasks']], '上次开着文档：不闪概览，也不为它取档案')
+  for (const q of [{ id: '3', openFileId: '5' }, { id: '3', tab: 'calendar' }, { id: '3', pane: 'projects' }]) assert.equal(start(q)[0], false)
+  assert.deepEqual(start({}, { over: { hasNamedProject: false } }).slice(0, 2), [false, []])
+  assert.match(PAGE, /this\.startOverviewEarly\?\.\(query\)\s*this\.restoreTabSnapshot\(\)\.then\(/)
+})
+
+// ---- 资源管理器的真加载方法 + 真宿主接线 + 真主列：窄窗口里左栏会在加载途中被收起 ----
+const TREE = readFileSync(new URL('../../src/components/FileTree.vue', import.meta.url), 'utf8')
+const treeMethod = (head) => { const from = TREE.indexOf('\n    ' + head); return TREE.slice(from, TREE.indexOf('\n    },', from) + 7) }
+function explorer(getProjectFiles) {
+  const source = treeMethod('loadFiles() {') + treeMethod('async loadFilesRequest() {')
+  const quiet = { log() {}, error() {}, warn() {} }
+  const methods = new Function('getProjectFiles', 'getRecycleBinFiles', 'clearLocalPathCache', 'errorText', 'console', 'uni', `return ({${source}})`)(
+    getProjectFiles, async () => [], () => {}, () => '', quiet, globalThis.uni)
+  const tree = { projectId: 3, parentId: null, showTree: true, viewMode: 'files', fileLoadRequest: 0, allFiles: [], files: [], loadError: null, loading: false, buildTreeView: (all) => all, refreshProjectTags() {}, scheduleRefCountsFetch() {}, $t: (k) => k, ...methods }
+  return { tree, unmount: () => { tree.fileLoadRequest++ } }
+}
+const FILES = [1, 2, 3].map((id) => ({ id, name: `证据${id}.docx`, fileType: 'docx', parentId: null, isFolder: false, updatedAt: `2026-12-1${id}T10:00:00` }))
+/** 每次整树请求单独放行；owner 记是谁发的 */
+async function narrow({ files = FILES, explorerOpen = true } = {}) {
+  const reqs = []
+  const ask = (owner) => () => new Promise((resolve, reject) => reqs.push({ owner, ok: () => resolve(files.map((f) => ({ ...f }))), fail: () => reject(new Error('net')) }))
+  const h = host({ canWriteProject: true, $refs: {} }, { api: { getProjectFiles: ask('overview'), getProjectTasks: async () => ({ data: { tasks: [] } }), getProjectProfile: async () => ({ data: { fields: [] } }), getProjectConversations: async () => ({ data: { conversations: [] } }) } })
+  globalThis.uni.$emit = (name, event) => { if (name === 'awd:files-changed') h.vm.syncOverviewFiles(event) }
+  const ex = explorer(ask('explorer'))
+  h.vm.registerOverviewTree()
+  if (explorerOpen) { h.vm.$refs.fileTree = ex.tree; ex.tree.loadFiles() }
+  const pane = mount(h.app.load('components/project-home/ProjectNextPane.vue').default, { projectId: 3, userId: 1, canEdit: true, accessReady: true, hasClientMembers: false })
+  await settle()
+  const collapse = async () => { ex.unmount(); delete h.vm.$refs.fileTree; await settle() }
+  return { ...h, reqs, tree: ex.tree, pane, collapse, owners: () => reqs.map((r) => r.owner), rows: () => pane.$$('.next-file-row').length, noDrop: () => assert.equal(pane.$('.next-drop'), null) }
+}
+
+test('加载途中左栏被收起（资源管理器卸载、那次加载作废）：概览自己取，显示文件，全程不出现投放区', async () => {
+  const w = await narrow()
+  assert.deepEqual(w.owners(), ['explorer'])
+  await w.collapse()
+  w.reqs[0].ok(); await settle()
+  assert.deepEqual(w.tree.allFiles, [], '资源管理器那份还是初始的空数组')
+  w.noDrop()
+  assert.deepEqual(w.owners(), ['explorer', 'overview'])
+  w.reqs[1].ok(); await settle()
+  assert.equal(w.pane.$('.next-hero-title').textContent.trim(), '证据3.docx')
+  assert.equal(w.rows(), 2)
+  w.noDrop()
+})
+
+test('资源管理器的加载失败、返回了但没写入、停到回收站：都不算「没有文件」，概览自己取', async () => {
+  const cases = {
+    失败: (w) => w.reqs[0].fail(),
+    作废: (w) => { w.tree.fileLoadRequest++; w.reqs[0].ok() },
+    回收站: (w) => { w.tree.viewMode = 'recycle'; w.tree.loadFiles(); w.reqs[0].ok() },
+  }
+  for (const [name, act] of Object.entries(cases)) {
+    const w = await narrow()
+    act(w); await settle()
+    w.noDrop()
+    assert.deepEqual(w.owners().filter((o) => o === 'overview'), ['overview'], name + '：自己取，且只取一次')
+    w.reqs.at(-1).ok(); await settle()
+    assert.equal(w.rows(), 2, name)
+    w.noDrop()
+    w.pane.unmount()
+  }
+})
+
+test('被新一轮加载顶掉：等新的那次，不另发；别处发来「文件变了」而它还没加载完，也不拿空数组当真', async () => {
+  const w = await narrow()
+  globalThis.uni.$emit('awd:files-changed', { projectId: 3 })
+  await settle()
+  w.noDrop()
+  w.tree.loadFiles()
+  w.reqs[0].ok(); await settle()
+  w.noDrop()
+  w.reqs[1].ok(); await settle()
+  assert.equal(w.rows(), 2)
+  assert.deepEqual(w.owners(), ['explorer', 'explorer'])
+})
+
+test('左栏一直在：整树只请求一次；之后收起、再展开、再收起，文件组与主角都不变', async () => {
+  const w = await narrow()
+  w.reqs[0].ok(); await settle()
+  assert.deepEqual(w.owners(), ['explorer'])
+  const text = w.pane.text()
+  assert.equal(w.rows(), 2)
+  await w.collapse()
+  assert.equal(w.pane.text(), text)
+  const again = explorer(() => new Promise((resolve) => w.reqs.push({ owner: 'explorer', ok: () => resolve(FILES) })))
+  w.vm.$refs.fileTree = again.tree
+  again.tree.loadFiles(); await settle()
+  assert.equal(w.pane.text(), text, '重新展开、它还没加载完')
+  again.unmount(); delete w.vm.$refs.fileTree
+  w.reqs.at(-1).ok(); await settle()
+  assert.equal(w.pane.text(), text)
+  w.noDrop()
+  assert.deepEqual(w.owners(), ['explorer', 'explorer'], '概览没有为开合多取')
+})
+
+test('左栏一开始就收着：概览自己取一次；确实是空项目才画投放区，取失败、或回来的不是清单都不画', async () => {
+  const w = await narrow({ explorerOpen: false })
+  assert.deepEqual(w.owners(), ['overview'])
+  w.noDrop()
+  w.reqs[0].ok(); await settle()
+  assert.equal(w.rows(), 2)
+  w.pane.unmount()
+  for (const explorerOpen of [true, false]) {
+    const empty = await narrow({ files: [], explorerOpen })
+    empty.noDrop()
+    empty.reqs[0].ok(); await settle()
+    assert.ok(empty.pane.$('.next-drop'))
+    assert.equal(empty.reqs.length, 1)
+    empty.pane.unmount()
+  }
+  const failed = await narrow({ explorerOpen: false })
+  failed.reqs[0].fail(); await settle()
+  failed.noDrop()
+  assert.ok(failed.pane.$('.awd-inline-error'))
+  const odd = host({}, { api: { getProjectFiles: async () => undefined } })
+  await odd.store.loadOverviewPart(3, 'files')
+  assert.ok(odd.store.overviewPart(3, 'files').error)
+})
+
+test('主列很窄（479px 以下）只收内边距，不藏文件组', () => {
+  const css = readFileSync(new URL('../../src/components/project-home/project-next-pane.scss', import.meta.url), 'utf8')
+  const narrowRules = css.match(/@container next-pane \(max-width: 479px\) \{([\s\S]*?)\n\}/)[1]
+  assert.deepEqual(narrowRules.trim().split('\n').map((l) => l.trim()), ['.next-column { padding: var(--awd-space-4); }', '.next-hero { padding: var(--awd-space-4); }'])
+  assert.doesNotMatch(css, /display: none/)
 })

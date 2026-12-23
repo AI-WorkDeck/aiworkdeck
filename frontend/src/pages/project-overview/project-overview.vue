@@ -1039,9 +1039,9 @@
         <view class="workbench-main">
           <!-- 中间内容区 -->
           <view class="content-area">
-            <!-- 顶部 Tab 栏：中栏是项目概览（一个标签都没有）时不占一条空带；对话模式的「收起画布」在这条里，保留。
+            <!-- 顶部 Tab 栏：中间是律师的项目概览（一个标签都没有）时不占一条空带，见 overviewHidesTabs。
                  用 v-show：标签条上挂着滚轮监听（rebindTabsWheel），拆掉重建会丢 -->
-            <view v-show="!overviewSettled || isChatMode" class="tabs-bar">
+            <view v-show="!overviewHidesTabs" class="tabs-bar">
               <!-- 左侧窗格的 Tabs -->
               <view class="tabs-pane tabs-pane-left" :class="{ 'half-width': splitMode }">
                 <scroll-view class="tabs-scroll awd-hairline-scroll" scroll-x scroll-with-animation
@@ -4800,6 +4800,7 @@ export default {
     // 的旧记忆）。恢复完再决定要不要开欢迎页、要不要开日程深链——
     // 无项目态启动时「启动时显示欢迎页」只在什么都没恢复出来时生效（同 VS Code 的 startupEditor：
     // 恢复了编辑器就不另开欢迎页；快照里本来就有欢迎标签则照恢复）。
+    this.startOverviewEarly?.(query)
     this.restoreTabSnapshot().then(async (restored) => {
       if (!this.hasProject && !this.isChatMode && this.showWelcomeOnStartup && !restored) this.openWelcomeTab()
       // 兼容旧项目列表直链，等快照恢复后再激活欢迎页目录。

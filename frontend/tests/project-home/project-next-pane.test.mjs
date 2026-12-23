@@ -801,24 +801,35 @@ test('添加 / 新建 / 补充类文字按钮带加号，编辑带铅笔，「�
   assert.match(readFileSync(new URL('../../src/components/project-home/LinkGlyph.vue', import.meta.url), 'utf8'), /width: 12px;\s*height: 12px/)
 })
 
-test('文件名按实际宽度省略中间：ResizeObserver 给出宽度后显示整句，宽度由看不见的全名撑开', async (ctx) => {
+test('文件名按实际宽度省略中间：只在 ResizeObserver 回调里读尺寸；放得下的不量字宽；改名时不强制布局', async (ctx) => {
   const observers = []
+  let canvases = 0, fonts = 0, full = 0
   globalThis.ResizeObserver = class { constructor(fn) { this.fn = fn; observers.push(this) } observe() {} disconnect() { this.off = true } }
-  const getContext = window.HTMLCanvasElement.prototype.getContext
-  window.HTMLCanvasElement.prototype.getContext = () => ({ measureText: (t) => ({ width: t.length * 10 }) })
-  ctx.after(() => { delete globalThis.ResizeObserver; window.HTMLCanvasElement.prototype.getContext = getContext })
+  const proto = window.HTMLElement.prototype
+  const getContext = window.HTMLCanvasElement.prototype.getContext, realStyle = globalThis.getComputedStyle
+  let box = 0, reads = 0
+  Object.defineProperty(proto, 'scrollWidth', { configurable: true, get() { reads++; return Math.max(full, box) } })
+  Object.defineProperty(proto, 'clientWidth', { configurable: true, get() { reads++; return box } })
+  window.HTMLCanvasElement.prototype.getContext = () => { canvases++; return { measureText: (t) => ({ width: t.length * 10 }) } }
+  globalThis.getComputedStyle = (...a) => { fonts++; return realStyle(...a) }
+  ctx.after(() => { delete globalThis.ResizeObserver; window.HTMLCanvasElement.prototype.getContext = getContext; globalThis.getComputedStyle = realStyle; delete proto.scrollWidth; delete proto.clientWidth })
+  const resize = async (width, name) => { box = width; full = name.length * 10; observers[0].fn([{ contentRect: { width } }]); await settle() }
   const name = '设备到货验收记录与逐项缺陷清单终稿.docx'
   const el = mount(loadApp().load('components/project-home/FileNameText.vue').default, { name })
   assert.equal(el.text(), name)
-  observers[0].fn([{ contentRect: { width: 160 } }])
-  await settle()
+  assert.deepEqual([reads, fonts, canvases], [0, 0, 0], '首帧不读布局')
+  await resize(900, name)
+  assert.equal(el.text(), name)
+  assert.deepEqual([fonts, canvases], [0, 0], '放得下：不取字体，不建画布')
+  await resize(160, name)
   assert.equal(el.text(), '设备到货验…清单终稿.docx')
   assert.equal(el.$('.file-name-text').dataset.name, name)
+  const before = [reads, fonts]
   el.state.name = '另一份很长很长很长很长的文件名字.docx'
   await settle()
   assert.match(el.text(), /^另一份.*….*\.docx$/)
-  observers[0].fn([{ contentRect: { width: 900 } }])
-  await settle()
+  assert.deepEqual([reads, fonts], before, '改名时布局是脏的，不去读它')
+  await resize(900, el.state.name)
   assert.equal(el.text(), '另一份很长很长很长很长的文件名字.docx')
   el.unmount()
   assert.ok(observers[0].off)
@@ -1137,5 +1148,142 @@ test('建任务丢了回包、而列表请求正好在途（写之前发的）�
   for (let i = 0; i < lists.waits.length; i++) { lists.waits[i].go(); await settle() }
   assert.equal(world.db.tasks.length, 0)
   assert.equal(heroOf(pane), '联系法院')
+  pane.unmount()
+})
+
+const hidden = (pane) => pane.$('.project-next-pane').style.display === 'none'
+/** 每一份数据都手动放行 */
+function gated(world, names) {
+  const gate = {}
+  for (const name of names) {
+    const real = world.api[name]
+    world.api[name] = (...a) => new Promise((resolve, reject) => { gate[name] = () => Promise.resolve(real(...a)).then(resolve, reject) })
+  }
+  return gate
+}
+
+test('数据没到之前主列不露面，也不画投放区；空项目要等文件确认', async () => {
+  const world = backend()
+  const gate = gated(world, ['getProjectTasks', 'getProjectProfile', 'getProjectFiles'])
+  const pane = await open(world)
+  const blank = () => { assert.ok(hidden(pane)); assert.equal(pane.text(), ''); assert.equal(pane.$('.next-drop'), null) }
+  blank()
+  gate.getProjectTasks(); await settle(); blank()
+  gate.getProjectProfile(); await settle(); blank()
+  gate.getProjectFiles(); await settle()
+  assert.ok(!hidden(pane))
+  assert.ok(pane.$('.next-drop'))
+  pane.unmount()
+})
+
+for (const [what, tasks, nextStep, hero] of [['到点的任务', [{ id: 1, title: 'A', dueDate: key(0) }, { id: 2, title: 'B', dueDate: key(9) }], '', 'task'], ['以后的任务', [{ id: 1, title: 'A', dueDate: key(8) }, { id: 2, title: 'B', dueDate: key(9) }], '', 'task'], ['手填的下一步', [{ id: 2, title: 'B', dueDate: key(9) }], '手填', 'next']]) {
+  test(`主角是${what}：主角和任务列表一起出现，不等文件；文件、对话、页脚后到，只加在下面，上面原地不动`, async () => {
+    const world = backend({ tasks, nextStep, files: [file(1)], conversations: [{ conversationId: 'c', title: '咨询' }] })
+    const gate = gated(world, ['getProjectTasks', 'getProjectProfile', 'getProjectFiles', 'getProjectConversations'])
+    const pane = await open(world)
+    const blocks = () => pane.$$('.next-column > *').map((el) => el.className.split(' ').at(-1))
+    gate.getProjectTasks(); await settle()
+    assert.ok(hidden(pane), '只有任务：手填的下一步还不知道，不先画半列')
+    gate.getProjectConversations(); gate.getProjectProfile(); await settle()
+    assert.ok(!hidden(pane))
+    assert.equal(pane.$('.next-hero').dataset.hero, hero)
+    assert.deepEqual(blocks(), ['next-hero', 'next-tasks'], '对话先到也不抢文件的位置，不闪投放行和页脚')
+    const kept = [pane.$('.next-hero'), pane.$('.next-tasks')], html = kept.map((el) => el.outerHTML)
+    gate.getProjectFiles(); await settle()
+    assert.deepEqual(blocks(), ['next-hero', 'next-tasks', 'next-files', 'next-conversations'])
+    assert.deepEqual([pane.$('.next-hero'), pane.$('.next-tasks')], kept)
+    assert.deepEqual(kept.map((el) => el.outerHTML), html)
+    pane.unmount()
+  })
+}
+
+test('轮到最近的文件、或只有别人的任务：等文件到了再一起画，不先画成没有主角', async () => {
+  for (const tasks of [[], [{ id: 1, title: '别人的', dueDate: key(0), assigneeId: 9 }]]) {
+    const world = backend({ tasks, files: [file(1), file(2)] })
+    const gate = gated(world, ['getProjectFiles'])
+    const pane = await open(world)
+    assert.ok(hidden(pane)); assert.equal(pane.text(), '')
+    gate.getProjectFiles(); await settle()
+    assert.equal(pane.$('.next-hero').dataset.hero, 'file')
+    pane.unmount()
+  }
+})
+
+test('页脚等对话到了再画，不先出来再被推下去', async () => {
+  const world = backend({ tasks: [{ id: 1, title: 'A', dueDate: key(3) }], conversations: [{ conversationId: 'c', title: '咨询' }] })
+  const gate = gated(world, ['getProjectConversations'])
+  const pane = await open(world)
+  assert.ok(pane.$('.next-drop.is-strip'))
+  assert.equal(pane.$('.next-footer'), null)
+  gate.getProjectConversations(); await settle()
+  assert.ok(pane.$('.next-footer'))
+  pane.unmount()
+})
+
+test('回到同一个项目：缓存里有数据，挂载的那一刻（不等任何一拍）就是完整的一列，主角不淡入；换掉主角时才淡入', async () => {
+  const world = backend({ tasks: TWO(), files: [file(1)], conversations: [{ conversationId: 'c', title: '咨询' }] })
+  const first = await open(world)
+  const text = first.text()
+  first.unmount()
+  const again = mount(first.app.load('components/project-home/ProjectNextPane.vue').default, lawyer)
+  assert.ok(!hidden(again))
+  assert.equal(heroOf(again), 'A')
+  assert.equal(again.text(), text)
+  assert.ok(!again.$('.next-hero-text').classList.contains('is-swapped'))
+  const cold = await open(backend({ tasks: TWO() }))
+  assert.ok(!cold.$('.next-hero-text').classList.contains('is-swapped'), '冷开第一次出现也不淡入')
+  cold.unmount()
+  await settle()
+  again.$('.next-complete').click()
+  await settle()
+  assert.ok(again.$('.next-hero-text').classList.contains('is-swapped'))
+  // 换到别的项目再换回来：组件不重建，也当场就有
+  again.state.projectId = 4
+  await settle()
+  again.state.projectId = 3
+  await Vue.nextTick()
+  assert.ok(!hidden(again))
+  assert.equal(heroOf(again), 'B')
+  again.unmount()
+})
+
+test('行没变时不量位置：文件、对话后到，或窗口里别的东西变了，任务列表不强制整页布局；行真的变了才量', async (ctx) => {
+  const world = backend({ tasks: [...TWO(), { id: 3, title: 'C', dueDate: key(4) }], files: [file(1), file(2)], conversations: [{ conversationId: 'c', title: '咨询' }] })
+  const gate = gated(world, ['getProjectFiles', 'getProjectConversations'])
+  const proto = window.Element.prototype, real = proto.getBoundingClientRect
+  let measured = 0
+  proto.getBoundingClientRect = function () { measured++; return real.call(this) }
+  ctx.after(() => { proto.getBoundingClientRect = real })
+  const pane = await open(world)
+  assert.equal(pane.$$('.next-task-row').length, 2)
+  gate.getProjectFiles(); await settle()
+  gate.getProjectConversations(); await settle()
+  pane.state.hasClientMembers = true; pane.state.importing = true
+  await settle()
+  pane.vm().refresh(); await settle() // 重取回来的内容一样
+  gate.getProjectFiles(); gate.getProjectConversations(); await settle()
+  assert.ok(pane.$('.next-files') && pane.$('.next-conversations'))
+  assert.equal(measured, 0)
+  pane.$('[data-row-key="task-2"] .next-check').click()
+  await settle()
+  assert.ok(measured > 0, '补位动画还在')
+  assert.deepEqual(pane.$$('.next-task-row').map((r) => r.dataset.rowKey), ['task-3'])
+  pane.unmount()
+})
+
+test('点列表行拿到的是重取之后的最新任务；那条已经不在了就什么都不做，不会当成手填的下一步或新建', async () => {
+  const world = backend({ tasks: TWO(), nextStep: '手填' })
+  const pane = await open(world)
+  world.db.tasks[1].notes = '刚补的'
+  pane.vm().refresh(); await settle()
+  pane.$('[data-row-key="task-2"] .next-row-main').click()
+  assert.equal(pane.emitted.at(-1)[1].notes, '刚补的')
+  const n = pane.emitted.length
+  world.db.log.length = 0
+  pane.vm().openRow({ taskId: 77 }); pane.vm().completeRow({ taskId: 77 })
+  await settle()
+  assert.equal(pane.emitted.length, n)
+  assert.deepEqual(world.db.log, [])
+  assert.equal(world.db.fields.nextStep, '手填')
   pane.unmount()
 })

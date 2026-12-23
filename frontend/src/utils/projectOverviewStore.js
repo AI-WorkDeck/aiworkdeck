@@ -15,7 +15,7 @@
 //
 // 纪律：不起定时器；**绝不调版本状态接口**——它在开启时会跑两次 git add，并与工作台争 per-project 锁。
 // 客户身份不许取 files（后端也会拒），由调用方按身份决定传哪些 part。
-import { reactive } from 'vue'
+import { markRaw, reactive, toRaw } from 'vue'
 import {
   getProjectProfile,
   saveProjectProfileField,
@@ -53,7 +53,15 @@ const dataOf = (res) => (res && res.data) || {}
 const LOADERS = {
   profile: async (pid) => dataOf(await getProjectProfile(pid)).fields || [],
   conversations: async (pid) => summarizeConversations(dataOf(await getProjectConversations(pid, { limit: GROUP_LIMIT + 1 })).conversations),
-  files: async (pid) => summarizeFiles((treeSource && await treeSource(pid)) || await getProjectFiles(pid, null, true)),
+  files: async (pid, current) => {
+    const tree = treeSource && await treeSource(pid)
+    // 等的时候已经有更新的一份（资源管理器那次响应由 adoptProjectFiles 直接写进来了）：不再扫一遍，也不另发请求
+    if (!current()) return null
+    const all = tree || await getProjectFiles(pid, null, true)
+    // 不是一份清单就当取失败：不许把它当成「没有文件」
+    if (!Array.isArray(all)) throw new Error('project files: not a list')
+    return summarizeFiles(toRaw(all))
+  },
   stats: async (pid) => dataOf(await getProjectOverviewStats(pid)),
   versions: async (pid) => dataOf(await getVersionTimeline(pid, GROUP_LIMIT + 1)).versions || [],
   // 没学过模板、画像读坏了都是常态：返回 null，整行不渲染
@@ -79,6 +87,8 @@ export function overviewPart(projectId, part) {
 function write(projectId, part, value) {
   const key = String(projectId)
   if (!overviewStore.byProject[key]) overviewStore.byProject[key] = {}
+  // 整份换、不就地改：数据本身不做深层响应式（根目录有几百个名字时，那是几百项代理）
+  if (value.data && typeof value.data === 'object') markRaw(value.data)
   overviewStore.byProject[key][part] = value
 }
 
@@ -101,7 +111,7 @@ export function loadOverviewPart(projectId, part, { force = false, restart = fal
     let data = cached ? cached.data : null
     let error = null
     try {
-      data = await LOADERS[part](projectId)
+      data = await LOADERS[part](projectId, () => seq[key] === mine)
     } catch (e) {
       error = e || new Error('overview')
     }
@@ -128,7 +138,8 @@ export function putOverviewPart(projectId, part, data) {
 
 /** 资源管理器刚拉完整棵树：直接用它，不再为概览多取一次。 */
 export function adoptProjectFiles(projectId, allFiles) {
-  putOverviewPart(projectId, 'files', summarizeFiles(allFiles))
+  // toRaw：资源管理器的清单是深层响应式的，隔着代理读几百个文件要慢一个量级
+  putOverviewPart(projectId, 'files', summarizeFiles(toRaw(allFiles)))
 }
 
 /** 下次有人要用时重取（现在没人在看，不发请求）。 */

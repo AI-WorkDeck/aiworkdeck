@@ -1690,6 +1690,8 @@ export default {
           // 过滤掉系统文件夹（在 allFiles 层面过滤，确保所有地方都不会显示）
           const hiddenNames = new Set(['.stagezone', '__staging_area__'])
           this.allFiles = (allFiles || []).filter(f => !hiddenNames.has(f.name))
+          // 整棵树确实写进来的是哪一次：概览借用 allFiles 之前凭它判断（卸载、被顶掉、失败时与 fileLoadRequest 对不上）
+          this._treeLoadedBy = requestId
 
           this.files = this.buildTreeView(this.allFiles, this.parentId)
           if (typeof this.saveSnapshotToCache === 'function') this.saveSnapshotToCache()

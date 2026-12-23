@@ -13,7 +13,9 @@
   确认过之后身份重查期间沿用上一次的结论，按钮不闪。
 -->
 <template>
+  <!-- 内容到齐之前整块不露面：宿主的底色与原来的空态相同，不先冒出一块空白面板 -->
   <view
+    v-show="ready"
     class="project-next-pane awd-hairline-scroll"
     :data-awd-file-drop="dropShown ? '' : null"
     @dragenter="onDragOver"
@@ -24,7 +26,7 @@
     <view class="next-column">
       <!-- 主角 -->
       <view v-if="hero && hero.kind !== 'empty'" class="next-hero" :data-hero="hero.kind">
-        <view :key="heroKey" class="next-hero-text">
+        <view :key="heroKey" class="next-hero-text" :class="{ 'is-swapped': heroSwapped }">
           <text class="next-hero-eyebrow">{{ $t(hero.kind === 'file' ? 'projects.next.recentEyebrow' : 'projects.next.eyebrow') }}</text>
           <component
             :is="'button'"
@@ -98,23 +100,25 @@
           <text class="next-group-title" role="heading" aria-level="2">{{ $t(hero && (hero.kind === 'task' || hero.kind === 'next') ? 'projects.next.tasksTitle' : 'projects.next.tasksTitlePlain') }}</text>
           <component :is="'button'" v-if="rules.canEdit && !heroIsFile" type="button" class="next-link next-add-task" @click="$emit('open-task', null)"><LinkGlyph name="plus" />{{ $t('projects.next.addTask') }}</component>
         </view>
+        <!-- TransitionGroup 每次重画都要逐行量位置，强制整页布局（资源管理器那几百行也算在内）。
+             所以它里面只读内容不变就不变的值：taskRows / fileRowList / mayEdit，不直接读 rules、fileList -->
         <TransitionGroup name="next-row" tag="div" class="next-rows">
           <view v-for="row in taskRows" :key="row.key" class="next-row next-task-row" :data-row-key="row.key">
             <component
               :is="'button'"
-              v-if="rules.canEdit"
+              v-if="mayEdit"
               type="button"
               class="next-check"
               :title="$t('projects.next.complete')"
               :aria-label="$t('projects.next.complete') + ' ' + row.title"
-              @click="complete(row.task, $event)"
+              @click="completeRow(row, $event)"
             ><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path v-for="d in GLYPHS.check" :key="d" :d="d" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" /></svg></component>
             <component
-              :is="rules.canEdit && row.task ? 'button' : 'div'"
-              :type="rules.canEdit && row.task ? 'button' : null"
+              :is="mayEdit && row.taskId != null ? 'button' : 'div'"
+              :type="mayEdit && row.taskId != null ? 'button' : null"
               class="next-row-main"
-              :class="{ 'is-static': !rules.canEdit || !row.task }"
-              @click="rules.canEdit && row.task && $emit('open-task', row.task)"
+              :class="{ 'is-static': !mayEdit || row.taskId == null }"
+              @click="mayEdit && openRow(row)"
             >
               <span class="next-row-title" :title="row.title"><span class="next-row-title-text" dir="auto">{{ row.title }}</span></span>
               <span v-if="row.assignee" class="next-row-meta next-row-assignee" :title="row.assignee">{{ row.assignee }}</span>
@@ -132,11 +136,11 @@
           <component :is="'button'" v-if="rules.canEdit" type="button" class="next-link next-new-doc" aria-haspopup="menu" @click="$emit('new-document', $event.currentTarget)"><LinkGlyph name="plus" />{{ $t('projects.next.newDocument') }}</component>
         </view>
         <TransitionGroup name="next-row" tag="div" class="next-rows">
-          <view v-for="f in fileList.rows" :key="f.id" class="next-row next-file-row">
+          <view v-for="f in fileRowList" :key="f.id" class="next-row next-file-row">
             <component :is="'button'" type="button" class="next-row-main" :title="f.name" :aria-label="f.name" @click="$emit('open-file', { fileId: f.id })">
               <svg class="next-row-icon" :class="fileKindClass(f.fileType)" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path v-for="d in fileGlyph(f.fileType)" :key="d" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
               <span class="next-row-title"><FileNameText :name="f.name" /></span>
-              <span class="next-row-meta">{{ formatActivityTime(f.updatedAt, now) }}</span>
+              <span class="next-row-meta">{{ f.when }}</span>
             </component>
           </view>
         </TransitionGroup>
@@ -165,7 +169,7 @@
       </view>
 
       <!-- 页脚：哪一组没画出来，它的入口就落到这里；空项目时居中排在投放区下面 -->
-      <view v-if="settled && (footerAddTask || footerNewDoc)" class="next-footer" :class="{ 'is-centered': showDropZone }">
+      <view v-if="settled && conversationsReady && (footerAddTask || footerNewDoc)" class="next-footer" :class="{ 'is-centered': showDropZone }">
         <component :is="'button'" v-if="footerAddTask" type="button" class="next-link next-add-task" @click="$emit('open-task', null)"><LinkGlyph name="plus" />{{ $t('projects.next.addTask') }}</component>
         <component :is="'button'" v-if="footerNewDoc" type="button" class="next-link next-new-doc" aria-haspopup="menu" @click="$emit('new-document', $event.currentTarget)"><LinkGlyph name="plus" />{{ $t('projects.next.newDocument') }}</component>
       </view>
@@ -244,6 +248,8 @@ export default {
       expandTier: '',
       expandAll: false,
       dropActive: false,
+      /** 主角在眼前换过人：换的那一下淡入，第一次出现不淡 */
+      heroSwapped: false,
     }
   },
   computed: {
@@ -271,17 +277,30 @@ export default {
       return !!this.access && !this.access.isClient && this.access.userId == null
         && this.tasks.some((t) => t && !isDone(t) && t.assigneeId != null)
     },
+    /** 主角要不要等文件：轮到「最近的文件」或空项目时才要 */
+    heroNeedsFiles() {
+      const hero = chooseHero({ tasks: this.tasks, nextStep: this.nextStep, files: [], access: this.rules, now: this.now })
+      return !hero || hero.kind === 'empty'
+    },
+    /** 主角与任务列表一起出现；只有文件、对话可以晚到，它们排在下面，不推动上面 */
+    ready() {
+      return !!this.access && !this.whoAmIPending && !this.heroWithheld && this.tasksReady && this.profileReady && (this.filesReady || !this.heroNeedsFiles)
+    },
     settled() {
-      return !!this.access && !this.whoAmIPending && !this.heroWithheld && this.tasksReady && this.profileReady && this.filesReady
+      return this.ready && this.filesReady
+    },
+    /** 页脚排在对话之后：对话到了（或不列）才画 */
+    conversationsReady() {
+      return this.rules.isClient || this.rules.provisional || this.hideConversations || !!overviewPart(this.projectId, 'conversations')
     },
     /** 没有旧数据可用的那种失败。客户身份下不打扰：他没有可做的重试 */
     loadError() {
+      return this.coreError || this.partError('files')
+    },
+    /** 任务或档案没取到：除了到点的任务，谁当主角说不准 */
+    coreError() {
       if (this.rules.isClient) return null
-      const failed = (name) => {
-        const part = overviewPart(this.projectId, name)
-        return part && part.error && !part.data ? part.error : null
-      }
-      return (this.tasksError && !(this.taskEntry && this.taskEntry.loadedAt) && this.tasksError) || failed('profile') || failed('files')
+      return (this.tasksError && !(this.taskEntry && this.taskEntry.loadedAt) && this.tasksError) || this.partError('profile')
     },
     taskEntry() {
       return taskStore.byProject[String(this.projectId)] || null
@@ -309,13 +328,12 @@ export default {
       return (part && part.data) || NO_CONVERSATIONS
     },
     hero() {
-      if (!this.access || !this.tasksReady || this.whoAmIPending) return null
-      // 有到点的任务就不等别的数据；其余情况要等更优先的那几份到齐，不闪错的主角
+      if (!this.ready) return null
       const urgent = urgentTask(this.tasks, this.rules, this.now)
       if (urgent) return { kind: 'task', task: urgent }
-      if (this.loadError || !this.profileReady || this.heroWithheld) return null
+      if (this.coreError) return null
       const hero = chooseHero({ tasks: this.tasks, nextStep: this.nextStep, files: this.files.recent, access: this.rules, now: this.now })
-      return hero && (hero.kind === 'file' || hero.kind === 'empty') && !this.filesReady ? null : hero
+      return this.loadError && hero && (hero.kind === 'file' || hero.kind === 'empty') ? null : hero
     },
     heroKey() {
       const hero = this.hero
@@ -356,15 +374,23 @@ export default {
       return !!this.hero && this.hero.kind === 'file'
     },
     taskRows() {
-      return this.taskList.rows.map((row) => {
-        if (row.kind === 'next') return { key: row.key, task: null, title: row.text, assignee: '', when: { text: '', tone: '' } }
+      const rows = this.taskList.rows.map((row) => {
+        if (row.kind === 'next') return { key: row.key, taskId: null, title: row.text, assignee: '', when: { text: '', tone: '' } }
         const task = row.task
         const others = !this.rules.isClient && !this.rules.provisional && task.assigneeId != null && !isMine(task, this.rules)
-        return { key: row.key, task, title: task.title || '', assignee: others ? personalName(task.assigneeName) : '', when: taskWhen(task, this.tr, this.now, this.locale) }
+        return { key: row.key, taskId: task.id, title: task.title || '', assignee: others ? personalName(task.assigneeName) : '', when: taskWhen(task, this.tr, this.now, this.locale) }
       })
+      return this.keepRows('tasks', rows, (r) => [r.key, r.title, r.assignee, r.when.text, r.when.tone])
     },
     fileList() {
       return fileRows(this.files, this.hero)
+    },
+    fileRowList() {
+      const rows = this.fileList.rows.map((f) => ({ id: f.id, name: f.name, fileType: f.fileType, when: formatActivityTime(f.updatedAt, this.now) }))
+      return this.keepRows('files', rows, (f) => [f.id, f.name, f.fileType, f.when])
+    },
+    mayEdit() {
+      return this.rules.canEdit
     },
     isEmptyProject() {
       return this.settled && !!this.hero && this.hero.kind === 'empty'
@@ -376,7 +402,7 @@ export default {
       return this.settled && this.rules.canEdit && !this.isEmptyProject && !this.loadError && !this.files.recent.length
     },
     showTasks() {
-      return this.settled && this.taskList.rows.length > 0
+      return this.ready && this.taskList.rows.length > 0
     },
     showFiles() {
       return this.settled && !this.rules.isClient && this.fileList.rows.length > 0
@@ -411,12 +437,16 @@ export default {
     canEdit: 'syncAccess',
     isClient: 'syncAccess',
     userId: 'syncAccess',
+    heroKey(key, before) {
+      if (key && before) this.heroSwapped = true
+    },
     hideConversations(hidden) {
       if (!hidden && this.access && !this.access.isClient) loadOverview(this.projectId, ['conversations'])
     },
   },
   created() {
-    // 不进响应式：定时器、在途标志
+    // 不进响应式：上一次的行、定时器、在途标志
+    this.keptRows = {}
     this.lockedUntil = 0
     this.undoing = false
     this.completion = null
@@ -425,9 +455,10 @@ export default {
     this.barHeld = { pointer: false, focus: false }
     this.undoTimer = null
     this.midnightTimer = null
+    // 赶在第一次渲染之前：数据在缓存里时，第一帧就是完整的一列
+    this.syncAccess()
   },
   mounted() {
-    this.syncAccess()
     this.load()
     this.unsubscribe = subscribe((event) => {
       // AI 或别处改了任务：缓存已作废，重取
@@ -451,6 +482,32 @@ export default {
     formatActivityTime,
     tr(key, params, plural) {
       return plural === undefined ? this.$t(key, params || {}) : this.$t(key, params, plural)
+    },
+    /** 重算出来的行与上一次逐项相同，就还给上一次那个数组：读它的 TransitionGroup 不必重画 */
+    keepRows(name, rows, parts) {
+      const next = rows.flatMap(parts)
+      const kept = this.keptRows[name]
+      if (kept && kept.parts.length === next.length && next.every((v, i) => v === kept.parts[i])) return kept.rows
+      this.keptRows[name] = { rows, parts: next }
+      return rows
+    },
+    /** 行里只记编号：重取回来的任务是新对象，点的时候再按编号拿最新的那份。已经不在了就什么都不做 */
+    taskOf(id) {
+      return this.tasks.find((t) => t.id === id)
+    },
+    completeRow(row, event) {
+      if (row.taskId == null) return this.complete(null, event)
+      const task = this.taskOf(row.taskId)
+      if (task) this.complete(task, event)
+    },
+    openRow(row) {
+      const task = row.taskId != null && this.taskOf(row.taskId)
+      if (task) this.$emit('open-task', task)
+    },
+    /** 这一份没取到、也没有旧数据可用 */
+    partError(name) {
+      const part = this.rules.isClient ? null : overviewPart(this.projectId, name)
+      return part && part.error && !part.data ? part.error : null
     },
     /** 宿主显式刷新（页面重新可见） */
     refresh() {
@@ -515,7 +572,7 @@ export default {
       // 确认过一次就不再退回「只凭记录」：身份重查期间那三样不闪
       const provisional = this.provisional && (!before || before.provisional)
       this.access = { userId: this.userId, canEdit: this.canEdit && !this.isClient, isClient: this.isClient, provisional }
-      if (!this.isClient && (!before || before.isClient)) loadOverview(this.projectId, this.lawyerParts())
+      if (this.$el && !this.isClient && (!before || before.isClient)) loadOverview(this.projectId, this.lawyerParts())
     },
     resetLocal() {
       clearTimeout(this.undoTimer)
@@ -531,6 +588,7 @@ export default {
       this.expandTier = ''
       this.expandAll = false
       this.dropActive = false
+      this.heroSwapped = false
       this.lockedUntil = 0
       this.undoing = false
       this.completion = null

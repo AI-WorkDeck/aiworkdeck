@@ -108,7 +108,7 @@
   background: var(--awd-accent-soft);
 }
 
-.next-hero-text {
+.next-hero-text.is-swapped {
   animation: next-fade var(--awd-motion-base) ease-out;
 }
 
@@ -484,7 +484,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .next-hero-text { animation: none; }
+  .next-hero-text.is-swapped { animation: none; }
   .next-undo-enter-active,
   .next-undo-leave-active,
   .next-btn,

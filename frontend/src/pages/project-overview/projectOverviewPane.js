@@ -4,6 +4,7 @@
 // 概览里点出去的动作各落到哪个既有入口。方法组经展开进页面，`this` 即 project-overview 页面实例。
 import { importDroppedFiles, chooseAndImportFiles } from '@/utils/projectImport.js'
 import { DIGEST_MS } from '@/utils/taskReminders.js'
+import { loadProjectTasks } from '@/utils/taskStore.js'
 import { adoptProjectFiles, clearProjectTreeSource, expireOverviewPart, loadOverviewPart, overviewPart, setProjectTreeSource } from '@/utils/projectOverviewStore.js'
 import { clientMembership } from '@/components/project-home/overviewNext.js'
 import { errorText } from '@/utils/errorToast.js'
@@ -35,9 +36,16 @@ export const projectOverviewPaneComputed = {
     return this.hasNamedProject && !this.splitMode && this.leftFiles.length === 0
       && (!this.isChatMode || this.chatCanvasVisible)
   },
-  /** 中栏归概览、标签也恢复完了：这时没有标签，标签栏不占空带 */
+  /** 中栏归概览、标签也恢复完了 */
   overviewSettled() {
     return this.overviewCenter && this.tabsRestored
+  },
+  /**
+   * 中间是律师的概览主列、一个标签都没有：标签栏不占空带，「＋」里的新建在主列里有。
+   * 客户的主列里没有这些入口，他的标签栏始终在（身份未知时也先留着）；对话模式的「收起画布」在这条里，也留着。
+   */
+  overviewHidesTabs() {
+    return this.overviewSettled && !this.isChatMode && this.overviewAudience === 'lawyer'
   },
   showProjectNext() {
     return this.overviewSettled && overviewCenterMode({
@@ -156,6 +164,18 @@ export const projectOverviewPaneMethods = {
   recallOverviewAccess() {
     this.overviewRemembered = recallAccess(uni.getStorageSync(OVERVIEW_ACCESS_KEY), accessOwner(), this.projectId)
   },
+  /**
+   * onLoad 里、第一次渲染之前调。
+   * 没有标签可恢复、直链也不带别的东西时，中栏现在就归概览：不多等一轮、不让整页白画一遍，缓存里有数据时第一帧就是内容。
+   * 任务与档案和项目信息同一拍发出；后面各处照旧要，但都会复用这一次（taskStore 与 projectOverviewStore 都合并在途的）。
+   */
+  startOverviewEarly(query) {
+    if (!this.hasNamedProject) return
+    const plainOpen = Object.keys(query || {}).every((k) => k === 'id' || (k === 'pane' && query.pane !== 'projects'))
+    if (plainOpen && !this.hasTabsToRestore()) this.tabsRestored = true
+    loadProjectTasks(this.projectId).catch((e) => console.warn('[project-overview] 读取事项失败', e))
+    if (this.showProjectNext) loadOverviewPart(this.projectId, 'profile')
+  },
   rememberOverviewAccess(signature) {
     const who = accessOwner()
     if (!signature || !who) return
@@ -186,6 +206,17 @@ export const projectOverviewPaneMethods = {
   unregisterOverviewTree() {
     clearProjectTreeSource(this._overviewTree)
   },
+  /**
+   * 资源管理器手里那份是不是这个项目的整棵树，而且是它最近一次加载真的写进去的。
+   * allFiles 一开始就是空数组，加载途中被卸载（窄窗口自动收起左栏）、作废、失败时也还是空数组：
+   * 「没有文件」只能来自一次确实完成的加载，否则文件还在的案子会被画成空项目。
+   */
+  explorerHasTree(tree) {
+    return !!tree && tree === this.$refs.fileTree && tree.showTree
+      && String(tree.projectId) === String(this.projectId) && Array.isArray(tree.allFiles)
+      && tree._treeLoadedBy != null && tree._treeLoadedBy === tree.fileLoadRequest
+  },
+  /** 返回 null = 这里拿不到，概览自己取 */
   async explorerTree() {
     const tree = this.$refs.fileTree
     if (!tree || !tree.showTree || tree.viewMode === 'recycle' || !tree._fileLoadPromise) return null
@@ -194,7 +225,7 @@ export const projectOverviewPaneMethods = {
       pending = tree._fileLoadPromise
       await pending
     }
-    return tree.loadError || tree.viewMode === 'recycle' || !Array.isArray(tree.allFiles) ? null : tree.allFiles
+    return this.explorerHasTree(tree) ? tree.allFiles : null
   },
   showDailyDigest(text) {
     this.dailyDigest = text
@@ -207,7 +238,7 @@ export const projectOverviewPaneMethods = {
     if (!this.hasNamedProject || this.overviewIsClient) return
     if (event && event.projectId != null && String(event.projectId) !== String(pid)) return
     const tree = this.$refs.fileTree
-    if (tree && tree.showTree && tree.viewMode !== 'recycle' && Array.isArray(tree.allFiles)) adoptProjectFiles(pid, tree.allFiles)
+    if (this.explorerHasTree(tree)) adoptProjectFiles(pid, tree.allFiles)
     else if (this.showProjectNext) loadOverviewPart(pid, 'files', { restart: true })
     else expireOverviewPart(pid, 'files')
   },

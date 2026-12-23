@@ -319,3 +319,11 @@ test('左栏等确认：只凭记录时不算就绪（版本与动态不提前�
   assert.match(PAGE, /<ProjectHomePane[\s\S]{0,420}:access-ready="overviewAccessReady && !overviewProvisional"/)
   assert.match(PAGE, /<ProjectNextPane[\s\S]{0,420}:access-ready="overviewAccessReady"\s*:provisional="overviewProvisional"/)
 })
+
+test('客户安静首屏：标题落在改版前空态标题的高度（占位等于图标砖与两行小字）', () => {
+  const css = readFileSync(new URL('../../src/pages/project-overview/project-overview.scss', import.meta.url), 'utf8')
+  assert.match(css, /\.empty-logo-tile \{\s*width: 92px;\s*height: 92px;[\s\S]{0,120}border: 1px/)
+  assert.match(css, /\.client-quiet::before \{\s*content: '';\s*flex: none;\s*height: 94px;/)
+  assert.match(css, /\.client-quiet::after \{\s*@extend \.empty-sub;\s*content: '\\200b\\A\\200b';/)
+  assert.doesNotMatch(css, /\.client-quiet \.empty-title \{/, '标题自己的上边距也照旧')
+})
