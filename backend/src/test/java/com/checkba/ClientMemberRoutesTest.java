@@ -184,6 +184,18 @@ class ClientMemberRoutesTest {
         String project1 = mvc.perform(MockMvcRequestBuilders.get("/api/projects/" + project).header("X-Session-Id", client.session()))
                 .andReturn().getResponse().getContentAsString();
         assertTrue(project1.contains("shared matter"), project1);
+        for (Person p : List.of(lawyer, client, account)) {
+            boolean staff = p == lawyer;
+            JsonNode stats = om.readTree(mvc.perform(MockMvcRequestBuilders.get("/api/projects/" + project + "/overview/stats").header("X-Session-Id", p.session()))
+                    .andReturn().getResponse().getContentAsString()).path("data");
+            assertTrue(stats.has("fileCount"), stats.toString());
+            assertEquals(staff, stats.has("memberCount"), stats.toString());
+            JsonNode card = om.readTree(mvc.perform(MockMvcRequestBuilders.get("/api/projects/my").header("X-Session-Id", p.session()))
+                    .andReturn().getResponse().getContentAsString()).path(0);
+            assertEquals("shared matter", card.path("name").asText(), card.toString());
+            for (String field : List.of("managerId", "managerName")) assertEquals(staff, card.hasNonNull(field), card.toString());
+            assertFalse(!staff && card.hasNonNull("managerAvatarUrl"), card.toString());
+        }
         Set<String> answered = new TreeSet<>(), withoutRole = new TreeSet<>(), leaks = new TreeSet<>(), shownToLawyer = new TreeSet<>();
         int walked = 0;
         for (HttpMethod verb : List.of(HttpMethod.GET, HttpMethod.POST, HttpMethod.PUT, HttpMethod.PATCH, HttpMethod.DELETE)) {

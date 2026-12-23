@@ -1324,7 +1324,7 @@ rail 上**没有设置齿轮**：设置入口是下拉里的「设置」（`goTo
 
 ## 相关文件
 
-> **客户能看到什么（用户 2026-12-23 决定，dev-board#2644，服务端过滤）**：事项只有标题、状态、日期（`ProjectTaskService.forViewer` 的 `CLIENT_FIELDS`）；备注、负责人、关联文件只给律师。`source=next_step` 的事项（`POST /api/tasks` 带 `origin:"next_step"`）与档案的「下一步」（`ProjectProfileService.STAFF_ONLY_KEYS`）只给律师。项目的 AI 对话标题客户不可见。
+> **客户能看到什么（用户 2026-12-23 决定，dev-board#2644，服务端过滤）**：事项只有标题、状态、日期（`ProjectTaskService.forViewer` 的 `CLIENT_FIELDS`）；备注、负责人、关联文件只给律师。`source=next_step` 的事项（`POST /api/tasks` 带 `origin:"next_step"`）与档案的「下一步」（`ProjectProfileService.STAFF_ONLY_KEYS`）只给律师。项目的 AI 对话标题客户不可见。参与人数（`overview/stats` 的 `memberCount`，对客户不带这个键）与项目卡片的负责人（`managerId` / `managerName` / `managerAvatarUrl`，对客户为 null；桌面启动期的 `LocalCoreStore.projectCards` 同口径）只给律师，前端没有值就整格不渲染，不写 0（dev-board#2675 / #2652）。
 > 新增一个会答复客户的接口时，`ClientMemberRoutesTest` 通常会失败：先决定客户能不能看，再改 `backend/src/test/resources/security/client-member-routes.txt`。它看不到的（要特殊请求体或上传的接口、`message-center/action` 背后的动作、没有预置的数据）写在该测试的类注释里，照样要自己想清楚。
 
 - `frontend/src/services/host.js` — **访问桌面壳能力的唯一出口**（浏览器面板/截图/剪贴板/组件下载/自动更新/本地文件对话框/应用菜单等）。业务代码一律 `import { host } from '@/services/host.js'`，**不要再写 `window.checkbaDesktop`**；「是不是桌面壳」用 `isDesktopHost()`。桌面态逐字段透传、Web 态缺席，所以既有的 `if (host.browser && ...)` 子对象守卫必须保留（守卫就是能力探测）。详见 doc-editor.md 的「宿主能力层与编辑器容器」。

@@ -12,7 +12,7 @@
         <text class="stat-value">{{ $t('projects.folderCountLabel', { count: folderCount }, folderCount) }}</text>
         <text class="stat-caption">{{ $t('projects.folderCaption') }}</text>
       </view>
-      <view class="stat-tile">
+      <view v-if="memberCount != null" class="stat-tile">
         <text class="stat-value">{{ $t('projects.memberCountLabel', { count: memberCount }, memberCount) }}</text>
         <text class="stat-caption">{{ $t('projects.memberCaption') }}</text>
       </view>
@@ -48,8 +48,9 @@ export default {
     folderCount() {
       return Number(this.stats.folderCount || 0)
     },
+    // 服务端不给客户参与人数：没有这个数就整格不渲染，不写成 0
     memberCount() {
-      return Number(this.stats.memberCount || 0)
+      return this.stats.memberCount == null ? null : Number(this.stats.memberCount)
     },
     runs() {
       return Array.isArray(this.stats.backgroundRuns) ? this.stats.backgroundRuns : []
@@ -93,6 +94,9 @@ export default {
   border-left: 3px solid var(--awd-mint);
   border-radius: var(--awd-radius-sm);
 }
+
+/* 只有三格时（客户看不到参与人），两列排布的最后一格占满整行，不留空位 */
+.stat-tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
 
 .stat-value {
   display: block;

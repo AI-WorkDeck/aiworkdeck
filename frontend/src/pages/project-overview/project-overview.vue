@@ -102,7 +102,7 @@
           <view v-if="hasNamedProject && !isScratchWorkspace" class="project-meta">
             <!-- C43 follow-up: name first in the DOM, laid out row-reverse + wrap in a one-line box, so when room runs out
                  the 「负责人：」 label wraps onto the hidden line and the name stays (never 「负责人：…」) -->
-            <view v-if="!soloLocalProject" class="meta-item meta-lead" :title="leadParts.full">
+            <view v-if="!soloLocalProject && !isClientView" class="meta-item meta-lead" :title="leadParts.full">
               <text class="meta-lead-name">{{ leadParts.name }}</text>
               <text class="meta-lead-label">{{ leadParts.label }}</text>
             </view>

@@ -142,7 +142,7 @@ public final class LocalCoreStore {
                     if (value != null && !value.isBlank()) profile.put(string(field, "fieldKey"), value);
                 }
                 card.put("profile", profile); card.put("myRole", access.role());
-                Actor manager = actorById(c, number(project, "userId"));
+                Actor manager = access.client() ? null : actorById(c, number(project, "userId"));   // 负责人只给律师看，同 ProjectService
                 card.put("managerId", manager == null ? null : manager.id());
                 card.put("managerName", manager == null ? null : manager.displayName());
                 card.put("managerAvatarUrl", manager == null ? null : manager.avatarUrl());

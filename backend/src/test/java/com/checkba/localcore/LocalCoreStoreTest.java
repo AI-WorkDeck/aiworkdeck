@@ -122,6 +122,12 @@ class LocalCoreStoreTest {
         assertEquals("project-101", store.projectDetail(101).get("uid"));
         store.selectIdentity(22);
         assertEquals("PARTICIPANT", store.projectCards().get(0).get("myRole"));
+        assertEquals("owner display", store.projectCards().get(0).get("managerName"));
+        for (long client : List.of(44L, 55L)) {
+            store.selectIdentity(client);
+            for (String field : List.of("managerId", "managerName", "managerAvatarUrl")) assertNull(store.projectCards().get(0).get(field), field);
+        }
+        store.selectIdentity(22);
         assertCode("PROJECT_FORBIDDEN", () -> store.projectDetail(202));
     }
 

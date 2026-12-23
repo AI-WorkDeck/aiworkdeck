@@ -43,6 +43,7 @@ class DirectProjectRoutesTest {
     @Autowired ProjectTaskRepository taskRows;
     @Autowired ProjectTaskFileRepository taskFiles;
     @Autowired ProjectProfileFieldRepository profileRows;
+    @Autowired AgentRunRecordRepository agentRuns;
 
     ProjectMemberService members;
     WritingContextService writing;
@@ -213,6 +214,33 @@ class DirectProjectRoutesTest {
             assertEquals("private-client", fields.get(0).get("fieldValue"));
             assertFalse(fields.toString().contains("private-nextStep"), fields.toString());
             assertEquals(Map.of("client", "private-client"), cards.getUserProjectCardDTOs(client).get(0).getProfile());
+        }
+    }
+
+    /** How many people work on the project and who leads it: on the project card and in the overview, for staff only. */
+    @Test void memberCountAndLeadAreForStaff() {
+        User lead = users.findById(owner).orElseThrow();
+        lead.setDisplayName("private-lead"); lead.setAvatarUrl("private-avatar");
+        users.save(lead);
+        ProjectService cards = new ProjectService(projects, projectMembers, users, files, profileRows, null, null, null,
+                null, null, null, null, null, mock(org.springframework.context.ApplicationEventPublisher.class));
+        ProjectOverviewService overview = new ProjectOverviewService(files, projectMembers, projects, agentRuns,
+                mock(com.checkba.storage.ProjectStorageResolver.class));
+        overview.setFileAccess(new ProjectFileAccessService(members, users, files));
+        for (Long staff : List.of(owner, reader)) {
+            assertEquals(4, overview.stats(project, staff).get("memberCount"));
+            var card = cards.getUserProjectCardDTOs(staff).get(0);
+            assertEquals(owner, card.getManagerId());
+            assertEquals("private-lead", card.getManagerName());
+            assertEquals("private-avatar", card.getManagerAvatarUrl());
+        }
+        for (Long client : List.of(clientAccount, clientMember)) {
+            assertEquals(Set.of("fileCount", "folderCount", "isLocalRoot", "backgroundRuns"), overview.stats(project, client).keySet());
+            var card = cards.getUserProjectCardDTOs(client).get(0);
+            assertEquals("p", card.getName());
+            assertNull(card.getManagerId());
+            assertNull(card.getManagerName());
+            assertNull(card.getManagerAvatarUrl());
         }
     }
 
