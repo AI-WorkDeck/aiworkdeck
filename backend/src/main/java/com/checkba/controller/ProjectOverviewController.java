@@ -124,11 +124,9 @@ public class ProjectOverviewController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @RequestParam(required = false) Long fileId,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        requireRead(projectId, sessionId);
+        Long userId = requireRead(projectId, sessionId);
         // fileId 可选（dev-board#895）：旧列 file_id 或关联表任一命中即返回，文件树「查看事项」用
-        List<Map<String, Object>> tasks = fileId == null
-                ? projectTaskService.listByProject(projectId, from, to)
-                : projectTaskService.listByProject(projectId, from, to, fileId);
+        List<Map<String, Object>> tasks = projectTaskService.listByProjectFor(userId, projectId, from, to, fileId);
         return ok(Map.of("tasks", tasks));
     }
 
@@ -140,8 +138,8 @@ public class ProjectOverviewController {
     public ResponseEntity<Map<String, Object>> tasksSummary(
             @PathVariable Long projectId,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        requireRead(projectId, sessionId);
-        return ok(projectTaskService.summarize(List.of(projectId)));
+        Long userId = requireRead(projectId, sessionId);
+        return ok(projectTaskService.summarize(userId, List.of(projectId)));
     }
 
     // ==================== 项目档案 ====================

@@ -274,7 +274,7 @@ public class TaskTools implements AgentToolComponent {
         }
         List<Map<String, Object>> tasks = crossProject
                 ? projectTaskService.listForUser(userId, fromDate, toDate)
-                : projectTaskService.listByProject(narrowed.getId(), fromDate, toDate);
+                : projectTaskService.listByProjectFor(userId, narrowed.getId(), fromDate, toDate, null);
         if (tasks.isEmpty()) {
             // 空列表必须给明确文案，不能返回空字符串——空白工具输出会掀翻整轮对话
             // （ToolExecutionResultMessage.ensureNotBlank，见 .claude/agents/ai-chat.md 已知地雷）。

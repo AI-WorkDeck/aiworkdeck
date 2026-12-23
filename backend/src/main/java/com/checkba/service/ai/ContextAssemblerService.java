@@ -162,10 +162,10 @@ public class ContextAssemblerService {
      * null 时视觉附件维持原来的项目内围栏。
      */
     @Autowired(required = false)
-    private com.checkba.service.ProjectMemberService projectMemberService;
+    private com.checkba.service.ProjectFileAccessService fileAccess;
 
-    public void setProjectMemberService(com.checkba.service.ProjectMemberService projectMemberService) {
-        this.projectMemberService = projectMemberService;
+    public void setFileAccess(com.checkba.service.ProjectFileAccessService fileAccess) {
+        this.fileAccess = fileAccess;
     }
 
     /**
@@ -312,7 +312,9 @@ public class ContextAssemblerService {
         Long fileId = item.getId() == null ? null : parseLongOrNull(item.getId().trim());
         if (fileId == null) return false;
         com.checkba.model.entity.ProjectFile file = projectFileService.findFile(fileId).orElse(null);
-        return file != null && !java.util.Objects.equals(workspaceId, file.getProjectId())
+        // 律师本人也读不到的文件不单独说明，走「读不了」那条路，与查不到的编号一样
+        return file != null && fileAccess != null && fileAccess.canRead(file, ProjectContextHolder.getUserId())
+                && !java.util.Objects.equals(workspaceId, file.getProjectId())
                 && !ProjectContextHolder.mayReadProject(file.getProjectId());
     }
 
@@ -1651,7 +1653,7 @@ public class ContextAssemblerService {
                 return null;
             }
             String denied = com.checkba.service.ai.tools.ToolFileGuard
-                    .rejectIfCannotRead(file, projectMemberService);
+                    .rejectIfCannotRead(file, fileAccess);
             if (denied != null) {
                 log.warn("[Vision] Refusing image attachment id={}: {}", item.getId(), denied);
                 return null;

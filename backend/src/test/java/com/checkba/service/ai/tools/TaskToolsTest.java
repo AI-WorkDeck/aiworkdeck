@@ -204,7 +204,7 @@ class TaskToolsTest {
 
         assertTrue(out.contains("举证期限"), out);
         assertTrue(out.contains("项目：金冠纾困"), out);
-        verify(taskService, never()).listByProject(any(), any(), any());
+        verify(taskService, never()).listByProjectFor(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -223,7 +223,7 @@ class TaskToolsTest {
 
         assertTrue(out.contains("我的案"), out);
         assertFalse(out.contains("非成员案"), out);
-        verify(taskService, never()).listByProject(any(), any(), any());
+        verify(taskService, never()).listByProjectFor(any(), any(), any(), any(), any());
     }
 
     private static Map<String, Object> taskRow(long id, long projectId, String projectName, String title) {
@@ -254,7 +254,7 @@ class TaskToolsTest {
         assertTrue(mine > here && mine < others, "current project's task sits in its block: " + out);
         assertTrue(out.indexOf("提交代理意见") > others && out.indexOf("缴纳上诉费") > others, out);
         assertTrue(out.contains("项目：星河科技买卖合同纠纷"), "rows keep their project name: " + out);
-        verify(taskService, never()).listByProject(any(), any(), any());
+        verify(taskService, never()).listByProjectFor(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -286,14 +286,14 @@ class TaskToolsTest {
         row.put("dueDate", LocalDate.of(2026, 11, 6));
         row.put("status", "OPEN");
         when(taskService.resolveProjects(9L, "星河并购", false)).thenReturn(List.of(project(3L, "股权转让项目-星河并购")));
-        when(taskService.listByProject(3L, null, null)).thenReturn(List.of(row));
+        when(taskService.listByProjectFor(9L, 3L, null, null, null)).thenReturn(List.of(row));
         String out = tools.task_list(null, null, "星河并购", 1L, 9L);
         assertTrue(out.contains("项目：股权转让项目-星河并购") && out.contains("2026-11-06 周五"), out);
 
         when(taskService.resolveProjects(9L, "星河", false)).thenReturn(List.of(project(3L, "股权转让项目-星河并购"), project(4L, "星河租赁合同纠纷")));
         String amb = tools.task_list(null, null, "星河", 1L, 9L);
         assertTrue(amb.startsWith("错误") && amb.contains("ask_user") && amb.contains("星河租赁合同纠纷"), amb);
-        verify(taskService, never()).listByProject(eq(4L), any(), any());
+        verify(taskService, never()).listByProjectFor(any(), eq(4L), any(), any(), any());
     }
 
     @Test
