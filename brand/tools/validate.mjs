@@ -20,7 +20,7 @@ const STORES = {
   harmony: { has: (ids) => ids.harmony, needs: ['name', 'short_description', 'full_description'] },
 }
 /** Parts of the default brand that another PR brings. That PR deletes its line; from then on a gap is an error. */
-const PENDING = { legal: 'PR #2520', harmony: 'PR #2514' }
+const PENDING = { harmony: 'PR #2514' }
 /** Older than the rule that a mark is square (778x688). New brands follow the rule. */
 const DEFAULT_MARK = 'logo/mark.png'
 const COLOUR = /^(#[0-9A-Fa-f]{6}|rgba?\([^)]+\))$/
