@@ -193,9 +193,9 @@ const processTitle = computed(() => {
     return title
 })
 
-// 只有一次工具调用的卡：标题就是那个工具名时不要头部，只留那一行；标题不同时状态只在头部写一次
+// 只有一次工具调用的卡（思考不算）：标题就是那个工具名时不要头部，只留那一行；标题不同时状态只在头部写一次
 const soleTool = computed(() => {
-    const items = props.process.items || []
+    const items = (props.process.items || []).filter(item => item.type !== 'thinking')
     return items.length === 1 && items[0].type === 'tool' ? items[0] : null
 })
 const noHeader = computed(() => isHeadless.value || (!!soleTool.value && formatToolLabel(soleTool.value) === processTitle.value))

@@ -639,6 +639,23 @@ class AssistantMatterToolsTest {
         assertEquals(1, assignmentRows.count());
     }
 
+    /** 确认卡「交给：…」与确认后的回话都用这个名字：默认助理没改过名就跟着当前语言，改过的原样。 */
+    @Test
+    void theCardNamesAnUntouchedDefaultAssistantInTheCurrentLanguage() {
+        Long id = assistants.ensureDefault(alice).getId();
+        java.util.function.Function<Long, List<String>> named = chat -> java.util.stream.Stream.of("zh-CN", "en-US").map(lang ->
+                com.checkba.service.AppLanguageScope.call(lang, () -> targets.resolve("{" + DRAFT + (chat.equals(covered) ? "" : ",\"matterId\":" + covered) + "}", chat, alice).assistantName())).toList();
+        Long home = assistantRows.findById(id).orElseThrow().getHomeProjectId();
+        for (String stored : List.of("我的助理", "My assistant")) {
+            assistants.update(alice, id, stored, null, null);
+            assertEquals(List.of("我的助理", "My assistant"), named.apply(covered), "from the matter's chat");
+            assertEquals(List.of("我的助理", "My assistant"), named.apply(home), "from its own chat");
+        }
+        assistants.update(alice, id, "小林", null, null);
+        assertEquals(List.of("小林", "小林"), named.apply(covered));
+        assertEquals(List.of("小林", "小林"), named.apply(home));
+    }
+
     @Test
     void checkingBeforeTheCardCreatesNoAssistant() {
         Long bobs = project(bob, "LITIGATION", "王五案");

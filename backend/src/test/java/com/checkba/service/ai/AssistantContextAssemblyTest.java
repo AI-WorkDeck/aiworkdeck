@@ -94,6 +94,19 @@ class AssistantContextAssemblyTest {
         when(policy.readableProjects(88L, 1L)).thenReturn(id -> id == 21L);
     }
 
+    /** 律师看见的是案件名；模型读到的那条回答后面补上编号，普通对话不补。 */
+    @Test
+    void theAnswerTellsTheModelWhichMatterWasChosen() {
+        when(messages.listHistoryForAssembly("conv")).thenReturn(List.of(new com.checkba.repository.ProjectAiMessageRepository.HistoryLine("ASSISTANT",
+                "\n<question kind=\"ask_user\" id=\"ask-1\">哪个案件？\n<option matter=\"21\">张三案</option>\n<option>都要</option>\n</question>\n")));
+        String answer = "<ask_user_answer id=\"ask-1\">\nSelected:\n- 张三案\n</ask_user_answer>";
+        for (boolean assistantChat : new boolean[] {false, true}) {
+            if (assistantChat) chatWithAssistant();
+            var sent = assembler.assemble("conv", "run-1", answer, null, null, null, null, "88", AgentMode.AGENT, 1L, null);
+            assertEquals(assistantChat, sent.get(sent.size() - 1).toString().contains("[张三案: matterId=21]"));
+        }
+    }
+
     @Test
     void profileThenMemoriesThenMatters() {
         chatWithAssistant();

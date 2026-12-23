@@ -3555,6 +3555,13 @@ public class AgentOrchestrator {
         if (closed != null) throw new SecurityException(closed);
     }
 
+    /** 助理对话里模型的提问：只写编号的选项换成案件名（{@link MatterChoices}）；别的对话原样。 */
+    private AskUserQuestion withMatterNames(RunGuard guard, AskUserQuestion question, String projectId, Long userId) {
+        var policy = this.assistantChatPolicy;
+        if (question == null || policy == null || guard == null || !guard.assistantChat) return question;
+        return MatterChoices.named(question, () -> policy.assistantOf(Long.valueOf(projectId), userId).map(policy::matters).orElse(List.of()));
+    }
+
     private String assistantChatRefusal(RunGuard guard, String toolName, Long projectId) {
         return guard == null || !guard.assistantChat ? null : toolRegistry.assistantChatRefusal(toolName, projectId);
     }
@@ -4881,7 +4888,7 @@ public class AgentOrchestrator {
                     }
                     // ask_user（dev-board#868）：校验通过即结束本轮。过程卡里给一句人话而不是工具回执。
                     AskUserQuestion askUser = confirmGate != null ? confirmGate
-                            : success ? askUserFrom(req.name(), req.arguments()) : null;
+                            : success ? withMatterNames(guard, askUserFrom(req.name(), req.arguments()), projectId, userId) : null;
                     if (askUser != null) {
                         result = askUserProcessNote();
                     }
@@ -5112,7 +5119,7 @@ public class AgentOrchestrator {
                     }
                     // ask_user（同原生分支）：XML 兜底是弱模型的主路径，只接原生分支等于换个模型就不停机
                     AskUserQuestion xmlAskUser = xmlConfirmGate != null ? xmlConfirmGate
-                            : xmlToolSuccess ? askUserFrom(call.toolName(), call.argsJson()) : null;
+                            : xmlToolSuccess ? withMatterNames(guard, askUserFrom(call.toolName(), call.argsJson()), projectId, userId) : null;
                     if (xmlAskUser != null) {
                         result = askUserProcessNote();
                     }

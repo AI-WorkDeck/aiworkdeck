@@ -11,6 +11,7 @@
 // 不进案件对话的上下文（activeTabContext.js），快照也按它自己的规则恢复（tabSnapshot.js）。
 
 import { defaultAssistantName } from '../../utils/assistantNames.js'
+import { swapInitial } from '../../utils/assistantAvatar.js'
 import { createPollGate } from '../../utils/pollGate.js'
 
 export const ASSISTANT_TAB_TYPE = 'assistant'
@@ -67,13 +68,16 @@ export const assistantTabMethods = {
   },
 
   /**
-   * 默认助理没改过名时显示当前语言的名字（清单里的 name 是显示用的，storedName 是库里的）；标签跟着对齐。
+   * 默认助理没改过名时显示当前语言的名字，头像上的首字也跟着（清单里的 name、avatar 是显示用的，
+   * storedName、storedAvatar 是库里的）；标签跟着对齐。
    * 读到清单、改了名字、切换界面语言时各走一次。
    */
   nameAssistants() {
     if (!this.assistantState.loaded) return
     for (const item of this.assistantState.items) {
-      if (item.isDefault) item.name = defaultAssistantName(item.storedName ??= item.name, key => this.$t(key))
+      if (!item.isDefault) continue
+      item.name = defaultAssistantName(item.storedName ??= item.name, key => this.$t(key))
+      item.avatar = swapInitial(item.storedAvatar ??= item.avatar, item.storedName, item.name)
     }
     this.syncAssistantTabs()
   },
@@ -135,7 +139,7 @@ export const assistantTabMethods = {
     if (!assistant) return
     this._assistantSeq = (this._assistantSeq || 0) + 1
     this.assistantState.loading = false
-    Object.assign(assistant, next, next.name == null ? null : { storedName: next.name })
+    Object.assign(assistant, next, next.name == null ? null : { storedName: next.name }, next.avatar == null ? null : { storedAvatar: next.avatar })
     this.nameAssistants()
   },
 

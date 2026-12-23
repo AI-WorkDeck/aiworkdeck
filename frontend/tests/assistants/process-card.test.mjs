@@ -45,6 +45,11 @@ test('一次调用、标题是另一句话：两行文字都在，状态只在�
   assert.deepEqual([title, status], [['核对本周期限', '查看案件日程'], ['chat.statusSuccess']])
 })
 
+test('思考加一次调用：同样只写一次，思考还在', () => {
+  const { title, status, el } = card('查看案件日程', [{ type: 'thinking', status: 'done', content: 'x' }, tool('list_matter_tasks({})')])
+  assert.deepEqual([title, status, el.querySelectorAll('.thinking').length], [['查看案件日程'], ['chat.done'], 1])
+})
+
 test('几次调用：头部与每一行都照旧', () => {
   const { title, status } = card('查看案件日程', [tool('list_matter_tasks({})'), tool('list_matter_files({})', 'loading')])
   assert.deepEqual(title, ['查看案件日程', '查看案件日程', '查看案件文件'])

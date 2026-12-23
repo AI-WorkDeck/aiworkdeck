@@ -76,6 +76,21 @@ test('默认助理没改过名：清单与标签跟着界面语言，切语言�
   assert.match(read('pages/project-overview/project-overview.vue'), /refreshLocalizedLabels\(\) \{\n.*\n\s+this\.nameAssistants\(\)/, '切语言时走一次')
 })
 
+test('默认助理头像上的首字跟着显示的名字；自己选的字、改过名的、别的助理的不动', async () => {
+  let name = 'Mon assistant'
+  const wb = workbench({ list: [mine({ avatar: 'plum:我' }), other({ avatar: 'pine:我', name: '我的助理' })], $t: key => key === 'assistants.defaultName' ? name : key })
+  await wb.refreshAssistants()
+  const avatars = () => wb.assistantState.items.map(item => item.avatar)
+  assert.deepEqual(avatars(), ['plum:M', 'pine:我'])
+  name = 'アシスタント'
+  wb.nameAssistants()
+  assert.deepEqual(avatars(), ['plum:ア', 'pine:我'], '切换语言再跟一次，色调留着')
+  wb.patchAssistant({ id: 1, avatar: 'plum:律' })
+  assert.deepEqual(avatars(), ['plum:律', 'pine:我'])
+  wb.patchAssistant({ id: 1, name: '小林', avatar: 'plum:我' })
+  assert.deepEqual(avatars(), ['plum:我', 'pine:我'])
+})
+
 test('已在右栏的助理就地聚焦；深链给了不存在的 id 或没给，打开默认助理', async () => {
   const wb = workbench({ rightFiles: [{ id: 'assistant:2', tabType: 'assistant', assistantId: 2, name: '诉讼助理' }] })
   await wb.openAssistantTab('2')

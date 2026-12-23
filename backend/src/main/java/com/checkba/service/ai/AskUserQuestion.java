@@ -70,6 +70,10 @@ public record AskUserQuestion(String id, String question, String header,
     /** 回答消息的开头标签（前端拼、后端据此认出「这是对提问的回答」）。 */
     public static final String ANSWER_TAG = "ask_user_answer";
 
+    AskUserQuestion withOptions(List<Option> named) {
+        return new AskUserQuestion(id, question, header, named, multiSelect, allowOther, confirmKind);
+    }
+
     static final int MIN_OPTIONS = 2;
     static final int MAX_OPTIONS = 4;
     static final int MAX_QUESTION_CHARS = 2000;
@@ -92,15 +96,14 @@ public record AskUserQuestion(String id, String question, String header,
     private static final Pattern FILL_IN_TAIL = Pattern.compile(
             "\\s*[—–\\-:：,，(（]+\\s*(?:请|please|type|fill|在).*$", Pattern.CASE_INSENSITIVE);
 
-    /** 案件的内部编号（「案件ID 5」「（案件 ID：6）」「matter ID: 5」）：只给工具用，提问卡上不出现（dev-board#2588）。 */
-    private static final String MATTER_ID_CORE = "(?:案件|matter)\\s*ID\\s*[:：=#]?\\s*\\d+";
-    private static final Pattern MATTER_ID = Pattern.compile("\\s*[（(【\\[]\\s*" + MATTER_ID_CORE + "\\s*[）)】\\]]"
-            + "|[\\s，,、;；·|]*(?<![a-z])" + MATTER_ID_CORE, Pattern.CASE_INSENSITIVE);
-
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
-    public record Option(String label, String description) {
+    /** matterId 非空：标签原来只有案件编号，已换成案件名（{@link MatterChoices}）；编号只写进标记，不显示。 */
+    public record Option(String label, String description, Long matterId) {
+        public Option(String label, String description) {
+            this(label, description, null);
+        }
     }
 
     /** 一个进程内唯一、不可猜的短 id（只用于把回答对应到提问，不承担鉴权）。 */
@@ -118,7 +121,7 @@ public record AskUserQuestion(String id, String question, String header,
      */
     public static AskUserQuestion of(String question, String optionsRaw, Boolean multiSelect,
                                      String header, String id) {
-        String q = withoutMatterId(clean(question));
+        String q = clean(question);
         if (q.isEmpty()) {
             throw new IllegalArgumentException("'question' is required: write the one thing you need the user to decide.");
         }
@@ -202,18 +205,6 @@ public record AskUserQuestion(String id, String question, String header,
                 label = clean(item == null ? "" : String.valueOf(item));
             }
             label = label.replace('\n', ' ').replace('\r', ' ');
-            boolean labelled = !label.isEmpty();
-            label = withoutMatterId(label);
-            description = withoutMatterId(description);
-            if (labelled && label.isEmpty()) {
-                // 选项只写了编号：说明里有名字就用它，没有就让模型写上案件名重发
-                if (description.isEmpty()) {
-                    throw new IllegalArgumentException("An option names a matter only by its internal ID. "
-                            + "Use the matter's name as the label.");
-                }
-                label = description;
-                description = "";
-            }
             if (label.isEmpty() || OTHER_LABELS.contains(label.toLowerCase(Locale.ROOT))) {
                 continue;
             }
@@ -254,6 +245,7 @@ public record AskUserQuestion(String id, String question, String header,
             if (o.description() != null && !o.description().isBlank()) {
                 sb.append(" description=\"").append(attr(o.description())).append('"');
             }
+            if (o.matterId() != null) sb.append(" matter=\"").append(o.matterId()).append('"');
             sb.append('>').append(AgentTagProtocol.escape(o.label())).append("</option>");
         }
         sb.append("\n</question>\n");
@@ -295,11 +287,6 @@ public record AskUserQuestion(String id, String question, String header,
         if (s == null) return "";
         return s.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;")
                 .replace("\n", " ").replace("\r", " ");
-    }
-
-    private static String withoutMatterId(String s) {
-        String out = MATTER_ID.matcher(s).replaceAll("");
-        return out.equals(s) ? s : out.replaceFirst("^[\\s，,、;；:：·|—-]+", "").strip();
     }
 
     private static String clean(String s) {

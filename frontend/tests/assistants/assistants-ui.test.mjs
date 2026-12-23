@@ -198,6 +198,16 @@ test('默认助理的名字：没改过就显示当前语言的，设定里也�
   assert.deepEqual(panel.$$('.as-meta-cost .as-link').map(el => el.textContent), ['我的助理', '小林', 'My assistant'])
 })
 
+test('默认助理的头像：设定里首字跟着显示的名字，只换色调时按库里名字的首字存，切换语言后还能跟着变', async t => {
+  const env = setup(t, { getAssistant: async id => ({ id, name: 'My assistant', avatar: 'pine:M', persona: '' }) })
+  const view = env.mount('assistants/AssistantProfile.vue', { assistant: LIST[0] }); await tick()
+  assert.equal(view.$('.ast-glyph').value, '我')
+  view.$('[data-tone=plum]').click(); await wait(850); await tick()
+  assert.deepEqual(env.called('updateAssistant'), [['updateAssistant', 1, { avatar: 'plum:M' }]])
+  assert.deepEqual(env.called('host.patch'), [['host.patch', { id: 1, avatar: 'plum:M' }]])
+  assert.equal(view.$('.ast-glyph').value, '我')
+})
+
 test('新建失败：对话框留着、写过的字还在、说明原因', async t => {
   const env = setup(t, {}, { create: async () => { throw new Error('x') } })
   const view = env.mount('assistants/AssistantsPane.vue', { state: loaded() })
