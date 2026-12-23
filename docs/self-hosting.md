@@ -11,7 +11,7 @@ Node.js, and nginx.
 
 > - 只想本机体验或开发：用 [`scripts/quickstart.sh`](getting-started.md#run-the-local-demo--本地一键演示)，那是 dev profile（独立账号自动登录 + 模拟 AI），**不能**用于服务器。
 > - 律师个人评估：用[桌面版](firm-eval-topology-a.md)，不需要服务器。
-> - 浏览器里的文档编辑器（LOWA）在纯 Web 部署下的限制见 [`deploy/web/README.md`](../deploy/web/README.md)。
+> - 浏览器里的文档编辑器（LOWA）可在自托管服务器上使用，但必须按下面第 3 步另外构建，并且**必须用 HTTPS 访问**。
 > - For local trials or development use `scripts/quickstart.sh`. It runs the `dev` profile (automatic isolated-account sign-in, mock AI) and
 >   **must not** run on a server. Individual lawyers evaluating the product should use the desktop app.
 
@@ -21,7 +21,7 @@ Node.js, and nginx.
 |---|---|---|
 | PostgreSQL 16 + pgvector | `docker-compose.dev.yml` 或你自己的实例 | `127.0.0.1:55432`（或你的端口） |
 | 后端 Backend | `java -jar`，默认 profile（服务器模式，需账号登录） | `127.0.0.1:9696` |
-| 前端 Frontend | `npm run build:h5` 的静态文件，由 nginx 提供 | nginx `:443` |
+| 前端 Frontend | `npm run build:h5` 的静态文件，加编辑器（`build:zetaoffice` + LOWA 引擎），由 nginx 提供 | nginx `:443` |
 | nginx | 反代 `/api/` 到后端，加 TLS 与 COOP/COEP 头 | `:443` |
 
 OCR、PPT、语音等旁路服务不在最小栈里；需要时按 [docker-sidecars.md](docker-sidecars.md) 另起，只发布到回环。
@@ -37,6 +37,9 @@ export DB_PASSWORD='换成强口令'
 docker compose -f docker-compose.dev.yml up -d --wait
 
 # 2. 后端（JDK 21）
+#    plugin-api 是独立工程，后端以普通依赖引用 com.checkba:plugin-api。干净机器的本机 Maven 仓库里没有它，
+#    必须先装一次，否则下一条会报 "Could not find artifact com.checkba:plugin-api:1.4.0"。
+mvn -B -q -f backend/plugin-api/pom.xml install
 mvn -B -DskipTests -f backend/pom.xml package
 cd backend
 SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:55432/checkba \
@@ -47,9 +50,22 @@ AI_PLUGINS_BUNDLED_DIR="$PWD/../official-plugins" \
 cd ..
 
 # 3. 前端静态文件（同源部署，无需设置 VITE_API_BASE_URL）
-cd frontend && npm ci && npm run build:h5 && cd ..
-#    产物在 frontend/dist/build/h5/，拷到 nginx 的站点目录
+cd frontend && npm ci && npm run build:h5 && npm run build:zetaoffice && cd ..
+#    文档编辑器要的引擎（LOWA 运行时 + CJK 字体）不在仓库里，另外下载，落到 frontend/dist/zetaoffice/lowa/
+node desktop/scripts/fetch-lowa-assets.js
+#    站点目录布局：frontend/dist/build/h5/*  ->  nginx root（如 /opt/aiworkdeck/web/）
+#                  frontend/dist/zetaoffice/* -> <root>/zetaoffice/
 ```
+
+第 3 步里编辑器那两条（`build:zetaoffice`、`fetch-lowa-assets.js`）只在 `deploy/web/README.md` 里写过；少了它们，
+少了它们编辑器没有可加载的引擎。
+The editor needs two extra steps beyond `build:h5`: `npm run build:zetaoffice` and `node desktop/scripts/fetch-lowa-assets.js`
+(downloads the LOWA engine and CJK fonts). Without them there is no engine for the editor to load.
+
+**必须用 HTTPS。** 编辑器要求页面是跨源隔离的安全上下文（COOP/COEP 头加 HTTPS，`localhost` 除外）。用普通 HTTP 访问服务器地址时，
+编辑器会一直停在加载界面（2026-12-22 实测）。证书部署好之后再验收，不要用 `http://服务器IP` 判断编辑器是否可用。
+**HTTPS is required.** The editor needs a cross-origin-isolated secure context. Over plain HTTP (except `localhost`) it
+stays on the loading screen (observed 2026-12-22).
 
 4. nginx 配置以 [`deploy/web/nginx.conf.example`](../deploy/web/nginx.conf.example) 为模板，改域名和证书。
    它把 `/api/` 反代到 `127.0.0.1:9696`，并加上编辑器需要的 COOP/COEP 头。
@@ -74,12 +90,17 @@ this folder together with the backend.
   再给同事开账号（见 [`deploy/web/README.md`](../deploy/web/README.md)）。
   The default profile runs in server mode. On first start it creates an `admin` account and prints a random initial
   password once in the startup log. Change it right away.
-- AI 在设置页里配置供应商。当前前端对所有云端供应商（含自备 OpenRouter Key）都会要求就地登录 AI WorkDeck 账户，
-  只有本地 Ollama 档免账户（只支持问答模式）。服务器上不要开 `ai.mock.enabled`：它只允许 dev profile，
-  与 prod/cloud/case/desktop 同开时后端拒绝启动。
-  Configure the AI provider in Settings. The frontend currently asks for an AI WorkDeck account for every cloud
-  provider, including your own OpenRouter key; only local Ollama (Ask mode only) works without one. Do not enable the
-  mock model on a server; it is restricted to the `dev` profile.
+- AI 在设置页里配置供应商。自备模型接口（bring-your-own-key）这条路在服务器上**不需要**登录 AI WorkDeck 账户，
+  只需要你自己服务器的用户账号。注意：这一点 2026-12-22 的实测只用**模拟模型**验证过（走通了自备接口的调用链），
+  没有用真实的模型供应商和真实密钥测过；用平台提供的模型通道、计费或账户额度仍然要登录 AI WorkDeck 账户。
+  服务器上不要开 `ai.mock.enabled`：它只允许 dev profile，与 prod/cloud/case/desktop 同开时后端拒绝启动。
+  没配任何模型时，AI 只回「没成功，请重试」，不会提示去配置——先到设置页配好供应商。
+  Configure the AI provider in Settings. The bring-your-own-key path does **not** require signing in to an AI WorkDeck
+  account on your server, only a user account on your own server. Caveat: this was verified on 2026-12-22 with the mock
+  model only (it exercises the bring-your-own-key call path), not with a real provider and real key. Platform-provided
+  model channels and billing still need an AI WorkDeck account. Do not enable the mock model on a server; it is
+  restricted to the `dev` profile. With no model configured the AI only says "it did not succeed, retry", without
+  pointing to Settings.
 
 ## 安全底线 / Security baseline
 
